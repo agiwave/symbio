@@ -158,6 +158,89 @@ async fn pump_with_silent_sink_emits_nothing() {
 
 // ── execute：一条路径，两种降级 ───────────────────────────────────────
 
+/// 超长行只返回预算内的原始前缀，排空操作不能吃掉下一行。
+#[tokio::test]
+async fn output_line_reader_bounds_memory_and_preserves_the_next_line() {
+    let mut input = vec![b'x'; MAX_LINE_BYTES + 32];
+    input.extend_from_slice(b"\nafter\n");
+    let mut reader = input.as_slice();
+
+    match read_output_line(&mut reader, &ExecAbortSignal::new())
+        .await
+        .unwrap()
+    {
+        OutputLine::Truncated(bytes) => assert_eq!(bytes.len(), MAX_LINE_BYTES),
+        _ => panic!("超长无换行行必须返回有界截断前缀"),
+    }
+    match read_output_line(&mut reader, &ExecAbortSignal::new())
+        .await
+        .unwrap()
+    {
+        OutputLine::Complete(bytes) => assert_eq!(bytes, b"after\n"),
+        _ => panic!("排空超长行后必须保留下一行"),
+    }
+    assert!(matches!(
+        read_output_line(&mut reader, &ExecAbortSignal::new())
+            .await
+            .unwrap(),
+        OutputLine::Eof
+    ));
+}
+
+/// 正好落在单行读取上限内的换行行仍完整保留，不能误报截断。
+#[tokio::test]
+async fn output_line_reader_accepts_a_line_at_the_limit() {
+    let mut input = vec![b'x'; MAX_LINE_BYTES - 1];
+    input.push(b'\n');
+    let mut reader = input.as_slice();
+    match read_output_line(&mut reader, &ExecAbortSignal::new())
+        .await
+        .unwrap()
+    {
+        OutputLine::Complete(bytes) => {
+            assert_eq!(bytes.len(), MAX_LINE_BYTES);
+            assert_eq!(bytes.last(), Some(&b'\n'));
+        }
+        _ => panic!("读取上限内的完整行不得截断"),
+    }
+}
+
+/// EOF 上的短行即使没有换行也完整保留，不能误判为超限截断。
+#[tokio::test]
+async fn output_line_reader_keeps_a_short_unterminated_eof_line() {
+    let mut reader = &b"tail"[..];
+    match read_output_line(&mut reader, &ExecAbortSignal::new())
+        .await
+        .unwrap()
+    {
+        OutputLine::Complete(bytes) => assert_eq!(bytes, b"tail"),
+        _ => panic!("短的无换行 EOF 行不是超限行"),
+    }
+}
+
+/// 多行累计达到输出预算后，后续正文也必须明确计入截断状态。
+#[test]
+fn output_truncation_counts_across_lines() {
+    let mut output = String::new();
+    assert!(!append_bounded(&mut output, &"x".repeat(MAX_OUTPUT_BYTES)));
+    assert!(append_bounded(&mut output, "tail"));
+    assert_eq!(output.len(), MAX_OUTPUT_BYTES);
+}
+
+/// 多字节字符跨读取上限时，保留正文仍必须落在字符边界上。
+#[test]
+fn output_truncation_keeps_utf8_characters_intact() {
+    let text = "界".repeat(MAX_OUTPUT_BYTES / 3 + 2);
+    let mut output = String::new();
+    assert!(append_bounded(&mut output, &text));
+    assert!(output.len() <= MAX_OUTPUT_BYTES);
+    assert_eq!(output.chars().last(), Some('界'));
+    assert!(
+        !output.contains('\u{fffd}'),
+        "完整 UTF-8 不应被替换成坏字符"
+    );
+}
+
 /// 会话内执行：返回工具结果本身（不再是 `Session` 通道），完整输出在 `output` 字段里。
 #[tokio::test]
 async fn execute_returns_data_payload_with_full_output() {
@@ -206,6 +289,53 @@ async fn execute_many_lines_completes_without_backpressure() {
     assert!(out.contains("line4"), "输出缺失: {out}");
     let ops = ops.lock().unwrap();
     assert_all_snapshots_use_derived_ids(&ops, "tc-1-result", "tc-1");
+}
+
+/// 无换行的超长单行：读取阶段必须有界，排空后命令仍正常退出，正文明确标记截断。
+#[tokio::test]
+async fn execute_bounds_an_unterminated_oversized_line() {
+    let command = if cfg!(target_os = "windows") {
+        use base64::Engine;
+        let script = format!(
+            "[Console]::Out.Write([string]::new('x', {}))",
+            MAX_OUTPUT_BYTES + 65_536
+        );
+        let encoded: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        format!(
+            "powershell.exe -NoProfile -EncodedCommand {}",
+            base64::engine::general_purpose::STANDARD.encode(encoded)
+        )
+    } else {
+        format!(
+            "head -c {} /dev/zero | tr '\\000' x",
+            MAX_OUTPUT_BYTES + 65_536
+        )
+    };
+    let tool = ShellTool::new(developer_policy(), 60);
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx(&command, sink, None);
+
+    let value = exec(&tool, ctx).await.unwrap();
+    let output = value["output"].as_str().unwrap();
+    assert_eq!(
+        value["exit_code"].as_i64(),
+        Some(0),
+        "排空管道后命令应正常退出"
+    );
+    assert!(
+        output.contains("[输出已截断]"),
+        "达到输出上限必须明确标记截断，实际尾部: {}",
+        &output[output.len().saturating_sub(80)..]
+    );
+    assert_eq!(
+        output.bytes().take_while(|b| *b == b'x').count(),
+        MAX_OUTPUT_BYTES,
+        "只保留输出预算内的正文"
+    );
+    assert!(
+        output.len() <= MAX_OUTPUT_BYTES + 64,
+        "标记与退出说明之外不得夹带额外正文"
+    );
 }
 
 /// 参数非法 ⇒ `Err`（不再是「错误哨兵帧」）：错误由 `tool_executor` 统一收敛。

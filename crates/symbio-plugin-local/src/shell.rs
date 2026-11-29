@@ -47,9 +47,11 @@ use symbio_plugin_api::{
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
     PortInput, PortOutcome, WORKDIR,
 };
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
 const MAX_OUTPUT_BYTES: usize = 1_048_576;
+/// 单行最多读取的原始字节：正文预算加一个换行符。
+const MAX_LINE_BYTES: usize = MAX_OUTPUT_BYTES + 1;
 
 /// 流式快照帧的节流间隔：避免高频输出（如 ping/大文件 cat）打爆通道与前端
 const STREAM_EMIT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(120);
@@ -282,7 +284,7 @@ impl ShellTool {
         let stdout_acc: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
         let stderr_acc: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
 
-        let mut pump_handles: Vec<tokio::task::JoinHandle<()>> = Vec::new();
+        let mut pump_handles: Vec<tokio::task::JoinHandle<bool>> = Vec::new();
         if let Some(out) = stdout {
             pump_handles.push(pump_lines(
                 out,
@@ -326,9 +328,10 @@ impl ShellTool {
                 .ok();
         }
 
+        let mut output_truncated = false;
         let pumps = async {
             for h in pump_handles.iter_mut() {
-                reap_pump(h).await;
+                output_truncated |= reap_pump(h).await;
             }
         };
         let mut pumps_timed_out = false;
@@ -354,11 +357,13 @@ impl ShellTool {
         let stderr_text = stderr_acc.lock().unwrap().clone();
         let mut full = compose_output(&stdout_text, &stderr_text);
         // 最终截断：落在字符边界上，避免中文输出被硬切导致 panic
-        if full.len() > MAX_OUTPUT_BYTES {
-            full.truncate(symbio_plugin_api::text_floor_char_boundary(
-                &full,
-                MAX_OUTPUT_BYTES,
-            ));
+        if full.len() > MAX_OUTPUT_BYTES || output_truncated {
+            if full.len() > MAX_OUTPUT_BYTES {
+                full.truncate(symbio_plugin_api::text_floor_char_boundary(
+                    &full,
+                    MAX_OUTPUT_BYTES,
+                ));
+            }
             full.push_str("\n... [输出已截断]");
         }
         if let Some(reason) = termination {
@@ -393,13 +398,74 @@ impl ShellTool {
 ///
 /// 语义与原先的 `let _ = h.await` 完全一致（包括「只 await 尚未结束的 handle」：
 /// 对已完成的 `JoinHandle` 再次 await 会 panic），只是把 `Err` 从丢掉改成记一笔。
-async fn reap_pump(h: &mut tokio::task::JoinHandle<()>) {
-    if let Err(e) = h.await {
-        symbio_plugin_api::plugin_warn!(
-            "local",
-            "shell 输出泵异常退出（该路输出可能被截断）：{}",
-            e
-        );
+async fn reap_pump(h: &mut tokio::task::JoinHandle<bool>) -> bool {
+    match h.await {
+        Ok(truncated) => truncated,
+        Err(e) => {
+            symbio_plugin_api::plugin_warn!(
+                "local",
+                "shell 输出泵异常退出（该路输出可能被截断）：{}",
+                e
+            );
+            true
+        }
+    }
+}
+
+fn append_bounded(output: &mut String, text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if output.len() >= MAX_OUTPUT_BYTES {
+        return true;
+    }
+    let remain = MAX_OUTPUT_BYTES - output.len();
+    let take = symbio_plugin_api::text_floor_char_boundary(text, remain);
+    output.push_str(&text[..take]);
+    take < text.len()
+}
+
+enum OutputLine {
+    Complete(Vec<u8>),
+    Truncated(Vec<u8>),
+    Eof,
+}
+
+/// 读取一行，但原始字节最多只保留 `MAX_LINE_BYTES`；超限后继续排空到换行或 EOF。
+async fn read_output_line<R>(reader: &mut R, abort: &ExecAbortSignal) -> std::io::Result<OutputLine>
+where
+    R: AsyncBufRead + Unpin,
+{
+    let mut line = Vec::new();
+    let mut limited = (&mut *reader).take(MAX_LINE_BYTES as u64);
+    let read = tokio::select! {
+        biased;
+        _ = abort.cancelled() => return Ok(OutputLine::Eof),
+        result = limited.read_until(b'\n', &mut line) => result,
+    };
+    match read {
+        Ok(0) => return Ok(OutputLine::Eof),
+        Ok(_) if line.last() == Some(&b'\n') => return Ok(OutputLine::Complete(line)),
+        Ok(_) if line.len() < MAX_LINE_BYTES => return Ok(OutputLine::Complete(line)),
+        Ok(_) => {}
+        Err(error) => return Err(error),
+    }
+
+    loop {
+        let buffered = tokio::select! {
+            biased;
+            _ = abort.cancelled() => return Ok(OutputLine::Eof),
+            result = reader.fill_buf() => result?,
+        };
+        if buffered.is_empty() {
+            return Ok(OutputLine::Truncated(line));
+        }
+        if let Some(end) = buffered.iter().position(|byte| *byte == b'\n') {
+            reader.consume(end + 1);
+            return Ok(OutputLine::Truncated(line));
+        }
+        let len = buffered.len();
+        reader.consume(len);
     }
 }
 
@@ -418,112 +484,96 @@ fn pump_lines<R>(
     sink: ExecEventSink,
     abort: ExecAbortSignal,
     target: Option<SnapshotTarget>,
-) -> tokio::task::JoinHandle<()>
+) -> tokio::task::JoinHandle<bool>
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
         let mut reader = BufReader::new(reader);
-        let mut buf: Vec<u8> = Vec::new();
         let mut last_emit = tokio::time::Instant::now() - STREAM_EMIT_INTERVAL;
         // 已发送内容跟踪（delta 切分依据）：sent_prefix + sent_len = 已广播的累积文本。
         let mut sent_prefix: Vec<u8> = Vec::new();
         let mut sent_len: usize = 0;
+        let mut output_truncated = false;
         loop {
-            buf.clear();
-            let n = tokio::select! {
-                biased;
-                _ = abort.cancelled() => break,
-                r = reader.read_until(b'\n', &mut buf) => r,
-            };
-            match n {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    let line = decode_output(&buf);
-                    {
-                        let mut a = own.lock().unwrap();
-                        // 硬上限保护：只保留前 MAX_OUTPUT_BYTES，超出部分丢弃
-                        // （避免 cat 大文件把内存打爆；最终帧无需再截断）
-                        if a.len() < MAX_OUTPUT_BYTES {
-                            let remain = MAX_OUTPUT_BYTES - a.len();
-                            let take = symbio_plugin_api::text_floor_char_boundary(&line, remain);
-                            if take > 0 {
-                                a.push_str(&line[..take]);
-                            }
-                        }
-                    }
-                    // 节流广播：只发**新增增量**（`delta` = 尾部追加语义）。
-                    // 全量重发会把同一内容传多次——`content` 只留给「正文被改写」那一种情形。
-                    // stdout 与 stderr 交替增长时新文本未必是累积文本的后缀（如 stderr
-                    // 段整体前移）：此时改用 `content`（整条替换）对齐——消费端永远不需要
-                    // 面对「拼接还是替换」的歧义，帧自己说清了是哪一种。
-                    if last_emit.elapsed() >= STREAM_EMIT_INTERVAL {
-                        last_emit = tokio::time::Instant::now();
-                        let Some(target) = target.as_ref() else {
-                            continue;
-                        };
-                        let snapshot = {
-                            let (a, b) = if is_stderr {
-                                (other.lock().unwrap(), own.lock().unwrap())
-                            } else {
-                                (own.lock().unwrap(), other.lock().unwrap())
-                            };
-                            compose_output(&a, &b)
-                        };
-                        let delta = if snapshot.len() > sent_len
-                            && snapshot.as_bytes().starts_with(&sent_prefix)
-                        {
-                            snapshot[sent_len..].to_string()
-                        } else {
-                            // 非后缀增长：正文被改写（转义序列回退等）——用一条
-                            // `content`（整条替换）帧对齐：`delta` 只表达"追加"，
-                            // 表达不了"这一段被换掉了"，而节点本身还在（不该用
-                            // 删除帧宣告它没了）。
-                            sink.emit(ChatNode {
-                                id: target.msg_id.clone(),
-                                parent_id: Some(target.tool_call_id.clone()),
-                                // 帧要自给自足：这张卡是**本工具的结果流**，
-                                // 族归工具自己（名字就是本插件注册的能力名，见 `meta()`）。
-                                // `role` 格不再手写：`principal.kind` 折叠出同一读法。
-                                principal: Some(
-                                    symbio_plugin_api::principal::Principal::tool_principal(
-                                        get_os_info().2,
-                                    ),
-                                ),
-                                msg_type: Some(NodeKind::Body),
-                                status: Some(NodeStatus::Streaming),
-                                content: Some(MessageContent::Text(snapshot.clone())),
-                                ..Default::default()
-                            })
-                            .await;
-                            sent_len = snapshot.len();
-                            sent_prefix = snapshot.into_bytes();
-                            continue;
-                        };
-                        if delta.is_empty() {
-                            continue;
-                        }
-                        sink.emit(ChatNode {
-                            id: target.msg_id.clone(),
-                            parent_id: Some(target.tool_call_id.clone()),
-                            // 与上面 `content` 帧同一身份
-                            principal: Some(
-                                symbio_plugin_api::principal::Principal::tool_principal(
-                                    get_os_info().2,
-                                ),
-                            ),
-                            msg_type: Some(NodeKind::Body),
-                            status: Some(NodeStatus::Streaming),
-                            delta: Some(delta),
-                            ..Default::default()
-                        })
-                        .await;
-                        sent_len = snapshot.len();
-                        sent_prefix = snapshot.into_bytes();
-                    }
+            let bytes = match read_output_line(&mut reader, &abort).await {
+                Ok(OutputLine::Complete(bytes)) => bytes,
+                Ok(OutputLine::Truncated(bytes)) => {
+                    output_truncated = true;
+                    bytes
                 }
+                Ok(OutputLine::Eof) => break,
+                Err(_) => break,
+            };
+            let line = decode_output(&bytes);
+            output_truncated |= append_bounded(&mut own.lock().unwrap(), &line);
+            // 节流广播：只发**新增增量**（`delta` = 尾部追加语义）。
+            // 全量重发会把同一内容传多次——`content` 只留给「正文被改写」那一种情形。
+            // stdout 与 stderr 交替增长时新文本未必是累积文本的后缀（如 stderr
+            // 段整体前移）：此时改用 `content`（整条替换）对齐——消费端永远不需要
+            // 面对「拼接还是替换」的歧义，帧自己说清了是哪一种。
+            if last_emit.elapsed() >= STREAM_EMIT_INTERVAL {
+                last_emit = tokio::time::Instant::now();
+                let Some(target) = target.as_ref() else {
+                    continue;
+                };
+                let snapshot = {
+                    let (a, b) = if is_stderr {
+                        (other.lock().unwrap(), own.lock().unwrap())
+                    } else {
+                        (own.lock().unwrap(), other.lock().unwrap())
+                    };
+                    compose_output(&a, &b)
+                };
+                let delta = if snapshot.len() > sent_len
+                    && snapshot.as_bytes().starts_with(&sent_prefix)
+                {
+                    snapshot[sent_len..].to_string()
+                } else {
+                    // 非后缀增长：正文被改写（转义序列回退等）——用一条
+                    // `content`（整条替换）帧对齐：`delta` 只表达"追加"，
+                    // 表达不了"这一段被换掉了"，而节点本身还在（不该用
+                    // 删除帧宣告它没了）。
+                    sink.emit(ChatNode {
+                        id: target.msg_id.clone(),
+                        parent_id: Some(target.tool_call_id.clone()),
+                        // 帧要自给自足：这张卡是**本工具的结果流**，
+                        // 族归工具自己（名字就是本插件注册的能力名，见 `meta()`）。
+                        // `role` 格不再手写：`principal.kind` 折叠出同一读法。
+                        principal: Some(symbio_plugin_api::principal::Principal::tool_principal(
+                            get_os_info().2,
+                        )),
+                        msg_type: Some(NodeKind::Body),
+                        status: Some(NodeStatus::Streaming),
+                        content: Some(MessageContent::Text(snapshot.clone())),
+                        ..Default::default()
+                    })
+                    .await;
+                    sent_len = snapshot.len();
+                    sent_prefix = snapshot.into_bytes();
+                    continue;
+                };
+                if delta.is_empty() {
+                    continue;
+                }
+                sink.emit(ChatNode {
+                    id: target.msg_id.clone(),
+                    parent_id: Some(target.tool_call_id.clone()),
+                    // 与上面 `content` 帧同一身份
+                    principal: Some(symbio_plugin_api::principal::Principal::tool_principal(
+                        get_os_info().2,
+                    )),
+                    msg_type: Some(NodeKind::Body),
+                    status: Some(NodeStatus::Streaming),
+                    delta: Some(delta),
+                    ..Default::default()
+                })
+                .await;
+                sent_len = snapshot.len();
+                sent_prefix = snapshot.into_bytes();
             }
         }
+        output_truncated
     })
 }
 
