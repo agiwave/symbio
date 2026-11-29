@@ -21,8 +21,9 @@
  *   `baseline-allow` 同一条约定）。
  * - **PN-003** 登记项必须有对应的命中代码：登记了而代码里已经没有 ⇒ 红。
  *   否则豁免只增不减，最后变成一张没人维护的清单。
- * - **只减棘轮**（`BASELINE.panicSites`）：命中总数只许降。清掉一处登记必须同时
- *   删掉那一处代码——这是让「显式事实」不退化成「历史包袱」的唯一办法。
+ * - **只减棘轮**（`BASELINE.panicSites` / `BASELINE.appPanicSites`）：crates 与 apps
+ *   分别计数、分别只许降。清掉一处登记必须同时删掉那一处代码——这是让「显式事实」
+ *   不退化成一堆历史包袱的唯一办法。
  *
  * ## 取范围的三个约定（每一处都对应一种真实的漏法）
  *
@@ -34,7 +35,7 @@
  * 2. **不判注释**：命中在 `//` / `///` / `/*` 之后的不算（注释里提到 `unwrap()` 是
  *    常态，写「这里不能用 unwrap」就会自我命中）。
  * 3. **所属函数取「向上最近的 `fn` 定义行」**。rustfmt 下「一行一个签名」很稳；
- *    实测 267 份非测试 .rs、命中 0 处取不到所属函数（回归测试钉住这一条）。
+ *    回归测试钉住「取不到所属函数」的失效形态。
  *
  * 用法：node scripts/audits/panic-audit.mjs [--root=<仓库根>] [--strict]
  * 退出码：0 = 通过；1 = 有失效；2 = 审计范围读不出。
@@ -56,11 +57,8 @@ const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const REPO_ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
 
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio', 'archive', 'docs'])
-/** 生产源码根。 拆 crate 后所有生产 .rs 都在 `crates/<crate>/` 下，一个根即覆盖全部；
- *  内核 crate 也在其中，**不再单列**——`crates/symbio-platform/src/kernel` 是 `crates` 的子目录，
- *  并列两项会让内核文件被收集两遍（实测多算 4 个登记项 / 4 处 panic 面，把只减棘轮抬高）。
- *  收集后再按绝对路径去重，防止将来目录重新嵌套时同一个洞复发。 */
-const SRC_DIRS = [path.join('crates')]
+/** 生产源码根：crates 与 apps 分别覆盖，收集后按绝对路径去重。 */
+const SRC_DIRS = [path.join('crates'), path.join('apps')]
 /** 命中形态：与 M6 的 S-012 同一族的「形状」判据，不取词表。
  *  `HIT`（非全局）给 `.test` 用；`HIT_G`（全局）给 `matchAll` 数出现次数用——
  *  带 `g` 的正则做 `.test` 是**有状态**的（`lastIndex` 会留在上一次匹配之后），
@@ -211,11 +209,12 @@ const regExpEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 console.log('--- panic-audit: 健壮性面登记对账（PN-001…003） ---')
 
-const srcDirs = SRC_DIRS.map((rel) => path.join(REPO_ROOT, rel)).filter((d) => fs.existsSync(d))
-if (srcDirs.length === 0) {
-  console.log(red(`[ERROR] PN-001 审计范围读不出：${SRC_DIRS.join(' / ')} 都不存在（${REPO_ROOT}）`))
+const missingRoots = SRC_DIRS.filter((rel) => !fs.existsSync(path.join(REPO_ROOT, rel)))
+if (missingRoots.length > 0) {
+  console.log(red(`[ERROR] PN-001 审计范围不完整：${missingRoots.join(' / ')} 不存在（${REPO_ROOT}）`))
   process.exit(2)
 }
+const srcDirs = SRC_DIRS.map((rel) => path.join(REPO_ROOT, rel))
 
 // 去重：多个根若存在嵌套，同一个文件会被收集两遍，panic 面随之翻倍计入棘轮。
 const files = [...new Set(srcDirs.flatMap((d) => collectRs(d)).map((f) => path.resolve(f)))]
@@ -227,17 +226,24 @@ if (files.length === 0) {
 let errors = 0
 let totalSites = 0
 let totalKeys = 0
+const sitesByRoot = new Map([
+  ['crates', 0],
+  ['apps', 0],
+])
 const allKeys = new Map()
 const allRegs = new Map()
 
 for (const abs of files) {
   const rel = path.relative(REPO_ROOT, abs).replace(/\\/g, '/')
+  const sourceRoot = rel.split('/')[0]
   const sites = sitesOf(rel, abs)
   const regs = registrationsOf(rel, abs)
   for (const [k, v] of sites) allKeys.set(k, v)
   for (const [k, v] of regs) allRegs.set(k, { reason: v, rel })
   totalKeys += sites.size
-  totalSites += [...sites.values()].reduce((n, l) => n + l.reduce((m, h) => m + h.n, 0), 0)
+  const count = [...sites.values()].reduce((n, l) => n + l.reduce((m, h) => m + h.n, 0), 0)
+  totalSites += count
+  sitesByRoot.set(sourceRoot, (sitesByRoot.get(sourceRoot) ?? 0) + count)
 }
 
 for (const [key, hits] of allKeys) {
@@ -264,21 +270,23 @@ for (const [key, reg] of allRegs) {
   console.log(red(`[ERROR] PN-003 ${key} 有登记但代码里已无对应 panic 面 ⇒ 登记只增不减就成了一堆过期豁免`))
 }
 
-// 只减棘轮。与其它棘轮走**同一个来源**（`BASELINE` 在 `_shared.mjs`，不在这里另立
-// 一份），但方向相反：本数**涨了就是债**。
-//
-// 为什么涨也要判红：新增一处 `.unwrap()` 已被 PN-001 拦住（必须带非空理由的登记），
-// 若计数上涨就此放过，这道棘轮就会在无人察觉的情况下被削——正是本仓反复栽的那一类
-// （黄字天天打、门禁天天绿）。涨要**显式**改 `BASELINE.panicSites` 并写明理由，
-// 那一步本身就是一次判断。
-if (totalSites > BASELINE.panicSites) {
-  errors++
-  console.log(
-    red(
-      `      ↳ panic 面 ${totalSites} > 基线 ${BASELINE.panicSites}：健壮性面变多了。` +
-        `要么去掉那一处，要么改 scripts/gate.d/_shared.mjs 的 BASELINE.panicSites 并写明为什么这一处值得留着`,
-    ),
-  )
+// 两个只减棘轮。与其它棘轮走同一个来源（`BASELINE` 在 `_shared.mjs`），
+// 但方向相反：crates 与 apps 各自涨了就是债。
+for (const [root, key] of [
+  ['crates', 'panicSites'],
+  ['apps', 'appPanicSites'],
+]) {
+  const actual = sitesByRoot.get(root) ?? 0
+  const baseline = BASELINE[key]
+  if (actual > baseline) {
+    errors++
+    console.log(
+      red(
+        `      ↳ ${root} panic 面 ${actual} > 基线 ${baseline}：健壮性面变多了。` +
+          `要么去掉那一处，要么改 scripts/gate.d/_shared.mjs 的 BASELINE.${key} 并写明为什么这一处值得留着`,
+      ),
+    )
+  }
 }
 
 function rel1(key) {
@@ -287,13 +295,13 @@ function rel1(key) {
 
 if (errors) {
   console.log(
-    `panic-audit 未通过：${errors} 处（${totalKeys} 个登记项 / ${totalSites} 处 panic 面 / ${files.length} 份非测试 .rs）`,
+    `panic-audit 未通过：${errors} 处（${totalKeys} 个登记项 / ${totalSites} 处 panic 面：crates ${sitesByRoot.get('crates')} / apps ${sitesByRoot.get('apps')} / ${files.length} 份非测试 .rs）`,
   )
   process.exit(1)
 }
 console.log(
   green(
     `panic-audit 通过：${totalKeys} 个登记项全部有非空理由，${totalSites} 处 panic 面全部登记` +
-      `（${files.length} 份非测试 .rs）`,
+      `（crates ${sitesByRoot.get('crates')} / apps ${sitesByRoot.get('apps')}；${files.length} 份非测试 .rs）`,
   ),
 )

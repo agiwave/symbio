@@ -259,8 +259,17 @@ const TEST_COUNT_KEYS = new Set([
   'rustTests', 'kernelRustTests', 'cliRustTests', 'tauriRustTests', 'ciRustTestsTotal',
   'vitestFiles', 'vitestTests', 'e2eCases',
 ])
+const PANIC_BASELINE_KEYS = new Set(['panicSites', 'appPanicSites'])
 const qualityBaselineCells = (text) =>
-  new Map([...parseBaselineCells(text)].filter(([key]) => !TEST_COUNT_KEYS.has(key)))
+  new Map([...parseBaselineCells(text)].filter(([key]) => !TEST_COUNT_KEYS.has(key) && !PANIC_BASELINE_KEYS.has(key)))
+
+function panicBaselineCells(text) {
+  const cells = parseBaselineCells(text)
+  const out = new Map()
+  if (cells.has('panicSites')) out.set('crates', cells.get('panicSites'))
+  if (cells.has('appPanicSites')) out.set('apps', cells.get('appPanicSites'))
+  return out
+}
 
 // ── 棘轮清单 ──────────────────────────────────────────────────────────
 // `dir`：`floor` = 只增（下限），`ceiling` = 只减（上限）。
@@ -275,6 +284,14 @@ const RATCHETS = [
     cellsOf: qualityBaselineCells,
     waivers: waiverReader('baseline-allow'),
     label: 'BASELINE（verify 程序数与断言数；测试数量不作棘轮）',
+  },
+  {
+    id: 'panic-sites',
+    file: 'scripts/gate.d/_shared.mjs',
+    dir: 'ceiling',
+    cellsOf: panicBaselineCells,
+    waivers: () => new Map(),
+    label: 'panic 面（crates / apps，只许降）',
   },
   {
     // 形状三格（`pub trait` 数 / `fn` 成员总数 / 带默认体的成员数）。放宽的**资格**由
@@ -524,6 +541,8 @@ function envLoosened(ratchet, defaults) {
   }
   return bad.length ? { bad } : null
 }
+
+export { panicBaselineCells, qualityBaselineCells, RATCHETS }
 
 export default {
   id: 'baseline',

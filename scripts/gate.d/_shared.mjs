@@ -91,24 +91,13 @@ export const BASELINE = {
   // 之前；硬跑只会得到「每条收束格都缺 reason」的假红，那不是判据错了。
   // baseline-allow verifyAsserts: §四.1 裁决删按轮配对判据（`final_unique_per_turn` / `open_unique_per_turn` / `unresolved_turns`）——判据资产与实现同批退场，`invariants.rs` 的 I1DoubleFinal / I3NoClosure 两处反向用例随之删除（256→254），配对改由义务环五事实机制自己记账。非放宽。
   verifyAsserts: 254,
-  // 唯一一处**向上**的 panic 面（实测 77）：段归档与它的读侧——
-  // `WalStore::archive_before`、归档段并集的缓存（`archive_events` 拿读锁 + 写回写锁）、
-  // `range` 拼接时的读锁，都要拿同一个 `RwLock`，沿用本模块既有的「锁当无中毒用」约定
-  // （同 `len`/`head` 的 `expect("WalStore 锁中毒")`）。`SessionStore` 事实源
-  // 句柄表（`facts` / `snapshot` / `delete_session`）重复同一条约定：表锁只在持锁期间
-  // panic 时中毒，本仓不把中毒当可恢复状态。每一处均已按 PN-001 登记，理由同构：
-  // 改成毒后恢复是行为变更，需单独 ADR。这不是放宽棘轮——新增的都是既有约定的复制，
-  // 不是新引入的健壮性缺口。（把 `len` 的 expect 收进 `cfg(test)` 后实测曾降到 72；
-  // 那一轮按 floor 口径保留 73，这里一并落定为实际值 77。）
-  // 另加两处同构的复制：`runtime_facts`（读事实源表锁）与 `runtime_cache`
-  // （运行态投影缓存表锁）。两处都只是既有「锁当无中毒用」约定的又一个持有者，
-  // 不引入新的健壮性缺口；基线随之 77 → 79。
-  // 抽内核：`invariants/mod.rs` 的四个检查改成「解析层构造内核输入 + 判定走
-  // kernel.rs」后，各加一处 `expect` 把「内核返回的下标/id 必来自本切片」钉成显式
-  // 约定（解析层与内核的输入约定若破，这里当场响而不是静默错位）——四条理由同构、
-  // 均为穷尽性不变量，已按 PN-001 登记在 mod.rs。基线随之 79 → 83。
-  // baseline-allow panicSites:  的报表登记判据改用 Result（不 panic），这里是撤销上一笔的临时上调，不是放松。
-  panicSites: 83,
+  // crates / apps 的 panic 面各自只减，实测 56 / 7。apps 的 7 处全在
+  // apps/cli/build.rs::main：两处 cargo 环境变量、一处仓库根解析、三处 OUT_DIR 写入、
+  // 一处 release 缺产物的硬失败——全是构建期不变量（build.rs 失败即构建失败，改成
+  // Result 只是把同一处失败挪到调用点，不减少健壮性面）。crates 的旧上限 83 是
+  // 目录重排与多轮收口前的遗留松值，本次按实测收紧。
+  panicSites: 56,
+  appPanicSites: 7,
 }
 
 

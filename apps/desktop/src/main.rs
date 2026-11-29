@@ -26,7 +26,7 @@ use tauri::{Manager, WindowEvent};
 /// CLI serve 子进程句柄；窗口关闭时终止它，避免留下孤儿后端进程。
 struct CliProcess(Mutex<Option<Child>>);
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     tauri::Builder::default()
         .setup(|app| {
             let port = server_port();
@@ -89,8 +89,8 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
-        .expect("Tauri 应用运行失败");
+        .run(tauri::generate_context!())?;
+    Ok(())
 }
 
 /// CLI serve 端口：与 CLI 默认值一致，可用环境变量覆盖。

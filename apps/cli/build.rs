@@ -19,9 +19,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-// panic-allow apps/cli/build.rs::main: 构建期不变量——cargo 必须提供 CARGO_MANIFEST_DIR / OUT_DIR，环境变量缺失意味着构建环境损坏，继续只会生成指向错误位置的产物。
-// panic-allow apps/cli/build.rs::main: 构建期不变量——crate 必须位于仓库的 apps/cli/ 下，解析不出仓库根就没法定位 packages/ui/dist。
-// panic-allow apps/cli/build.rs::main: 构建期不变量——OUT_DIR 必须可写，写不出生成代码时后续 include! 必然编译失败，早崩比晚崩更易定位。
+// panic-allow apps/cli/build.rs::main: 7 处均为构建期不变量——cargo 必给 CARGO_MANIFEST_DIR / OUT_DIR、crate 必在 <repo>/apps/cli 下（否则定位不到 packages/ui/dist）、OUT_DIR 必可写（写不出生成代码时 include! 必然编译失败，早崩更易定位）；release 缺真实 dist 时那处 panic! 是刻意的硬失败，不许把占位页打进交付物。
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     // crate 在 <repo>/apps/cli，向上两级到仓库根。
