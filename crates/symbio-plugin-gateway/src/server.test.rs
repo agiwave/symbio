@@ -4,11 +4,11 @@ use super::*;
 
 use serde_json::json;
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Duration;
 use symbio_plugin_api::{PluginError, PluginFrame, PluginInvokeResponse, PluginMeta};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::Mutex;
 
 #[test]
 fn build_ctx_marks_untrusted_gateway_calls_as_model_and_overwrites_forged_metadata() {
@@ -87,10 +87,7 @@ impl Plugin for RecordingRouter {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = context.get(PATH).unwrap_or_default();
         let caller = context.get(VDFS_CALLER);
-        self.calls
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .push((path, caller));
+        self.calls.lock().await.push((path, caller));
         Ok(PluginPayload::new(&json!({ "ok": true })))
     }
 
@@ -119,22 +116,122 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
         .invoke(message("vdfs/write"), CancellationToken::new())
         .await
         .is_err());
-    assert!(router
-        .calls
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .is_empty());
+    assert!(router.calls.lock().await.is_empty());
     assert!(ingress
-        .invoke(message("vdfs/list"), CancellationToken::new())
+        .invoke(message("vdfs/root"), CancellationToken::new())
         .await
         .is_ok());
-    let calls = router
-        .calls
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let calls = router.calls.lock().await;
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "vdfs/list");
+    assert_eq!(calls[0].0, "vdfs/root");
     assert_eq!(calls[0].1, Some(VdfsCaller::Model));
+    drop(calls);
+    assert!(ingress
+        .invoke_trusted(message("vdfs/list"), CancellationToken::new())
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn model_policy_runs_before_routing_and_manager_keeps_management_access() {
+    let router = RecordingRouter::new();
+    let ingress = GatewayIngress::new(router.clone(), false);
+    for path in ["hook/list", "session/stats", "local/cmd"] {
+        assert!(ingress
+            .invoke(
+                PluginMessageWire {
+                    metadata: json!({ "path": path }),
+                    payload: json!({})
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .is_err());
+    }
+    assert!(ingress
+        .invoke(
+            PluginMessageWire {
+                metadata: json!({ "path": "vdfs/read" }),
+                payload: json!({ "path": "@vfs/gateway/PLUGIN.yml" }),
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .is_err());
+    assert!(router.calls.lock().await.is_empty());
+    ingress
+        .invoke_trusted(
+            PluginMessageWire {
+                metadata: json!({ "path": "hook/list" }),
+                payload: json!({}),
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .expect("manager route");
+    assert_eq!(router.calls.lock().await[0].0, "hook/list");
+}
+
+#[tokio::test]
+async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
+    let mut subscription = PluginMessageWire {
+        metadata: json!({ "path": "event_bus/subscribe", "session_id": "s1" }),
+        payload: json!({}),
+    };
+    let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
+    let (upstream, producer) = PluginChannel::pair(8);
+    let mut downstream = filter_model_channel(upstream, scope);
+    producer.tx.send(PluginFrame::data(json!({
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s2/message" } }
+    }))).await.unwrap();
+    producer.tx.send(PluginFrame::data(json!({
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s1/message" } }
+    }))).await.unwrap();
+    producer
+        .tx
+        .send(PluginFrame::data(json!({
+            "type": "bus_event", "data": { "kind": "vdfs", "type": "resync" }
+        })))
+        .await
+        .unwrap();
+    for expected in ["@vfs/session/s1/message", "resync"] {
+        let frame = tokio::time::timeout(Duration::from_secs(2), downstream.rx.recv())
+            .await
+            .expect("frame")
+            .expect("open");
+        let value = frame.value().unwrap();
+        if expected == "resync" {
+            assert_eq!(value["data"]["type"], "resync");
+        } else {
+            assert_eq!(value["data"]["data"]["path"], expected);
+        }
+    }
+    downstream.cancel_token.cancel();
+    assert!(upstream_cancelled(&producer.cancel_token).await);
+}
+
+async fn upstream_cancelled(token: &CancellationToken) -> bool {
+    tokio::time::timeout(Duration::from_secs(2), token.cancelled())
+        .await
+        .is_ok()
+}
+
+#[tokio::test]
+async fn model_channel_closes_when_upstream_closes() {
+    let mut subscription = PluginMessageWire {
+        metadata: json!({ "path": "event_bus/subscribe" }),
+        payload: json!({}),
+    };
+    let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
+    let (upstream, producer) = PluginChannel::pair(1);
+    let mut downstream = filter_model_channel(upstream, scope);
+    drop(producer);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), downstream.rx.recv())
+            .await
+            .expect("upstream close should propagate")
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -153,10 +250,7 @@ async fn trusted_transport_uses_manager_and_overwrites_forged_caller() {
         .invoke_trusted(message, CancellationToken::new())
         .await
         .expect("trusted invoke");
-    let calls = router
-        .calls
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let calls = router.calls.lock().await;
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].1, Some(VdfsCaller::Manager));
 }
@@ -194,14 +288,7 @@ async fn http_invoke_reserves_idempotency_before_dispatch() {
             .status,
         409
     );
-    assert_eq!(
-        router
-            .calls
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .len(),
-        1
-    );
+    assert_eq!(router.calls.lock().await.len(), 1);
     assert_eq!(
         ingress
             .handle_invoke(request("bad key"), CancellationToken::new())

@@ -32,7 +32,7 @@ impl: done
 - **流式**：WS 场景下把 `Session(PluginChannel)` 帧逐条推送（会话需双向通道）；SSE
   （`GET /api/v1/events`）只做单向只读的同构包装，帧形状不变。两端在连接结束时都
   **主动取消**通道的 cancel 令牌——只 drop 通道不会让 `event_bus` 的反注册任务触发。
-- **入站边界**：令牌只走 `Authorization`（浏览器 WS 走子协议 `bearer.<token>`，握手只回选
+- **入站边界**：有效令牌或同源证据赋予 Manager，其余请求为外部 Model；Model 在 Runtime 分发前只放行公开聊天面（根地址、事件订阅、会话域读/监听与收件箱文本写入），metadata 清洗为固定来源，实时帧按会话域过滤。内部 worker / 子智能体的 Model 语义不变。令牌只走 `Authorization`（浏览器 WS 走子协议 `bearer.<token>`，握手只回选
  `symbio.v1`），不接受查询串令牌；`inbound_max_connections` 经 `Semaphore` 在 `accept`
  之前取配额（背压交给内核队列）；`POST /api/v1/invoke` 的 `Idempotency-Key` 在分派前登记，
  重复即 409、失败释放。语义与理由见本插件专题设计 `src/docs/114-HTTP入站网关.md` §5.1.1 / §5.2 / §6。

@@ -83,18 +83,31 @@ export default defineCase(
       assertEq(local.require_approval_for_medium_risk, true, '缺省中风险操作必须审批');
       assertEq(local.block_high_risk_commands, false, '缺省高风险操作保留一次性审批机会');
 
-      const modelRead = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/invoke`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { path: 'vdfs/read' },
-          payload: { path: `${rootAddr}/local/PLUGIN.yml` },
-        }),
-      });
-      const modelBody = await modelRead.json();
+      const modelRead = await cli.invokeModel('vdfs/read', { path: `${rootAddr}/local/PLUGIN.yml` });
+      const modelBody = modelRead.body;
       const modelMessage = JSON.stringify(modelBody);
-      assert(modelRead.status >= 400 || modelBody?.data == null, `Model 不得读到配置正文：${modelMessage}`);
-      assert(modelMessage.includes('只有管理界面'), `Model 配置拒绝须点名 Manager 边界：${modelMessage}`);
+      assertEq(modelRead.status, 400, `外部 Model 配置读取应被入口拒绝：${modelMessage}`);
+      assert(modelMessage.includes('会话地址域'), `Model 配置拒绝须点名会话域边界：${modelMessage}`);
+
+      for (const [path, payload] of [
+        ['session/stats', {}],
+        ['hook/list', {}],
+        ['local/cmd', { command: 'echo nope' }],
+        ['vdfs/delete', { path: `${rootAddr}/session/unused-t118` }],
+        ['vdfs/write', { path: `${rootAddr}/local/not-inbox.txt`, text: 'nope' }],
+        ['vdfs/write', { path: `${rootAddr}/session/unused-t118/inbox`, b64: 'bm9wZQ==' }],
+        ['vdfs/read', { path: `${rootAddr}/session/../local/PLUGIN.yml` }],
+      ]) {
+        const denied = await cli.invokeModel(path, payload);
+        assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
+      }
+      assertEq((await cli.invokeModel('vdfs/root', {})).status, 200, '公开 Model 仍可获取地址根');
+      const spoofed = await cli.invokeModel(
+        'vdfs/read',
+        { path: `${rootAddr}/session/unused-t118` },
+        { source_principal: 'agent:spoofed', workdir: hd.homedir, session_id: 'other' },
+      );
+      assertEq(spoofed.status, 400, '伪造 session_id 不得越过地址一致性校验');
     } finally {
       cli.stop();
       cleanupHomedir(hd);

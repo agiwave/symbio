@@ -7,8 +7,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::Value;
+#[cfg(not(test))]
+use symbio_http::ingress_policy::authorize_model_message;
+#[cfg(test)]
+use symbio_http::ingress_policy::authorize_model_message_at;
+use symbio_http::ingress_policy::{
+    is_readonly_allowed, reserve_idempotency, Idempotency, ModelRealtimeScope,
+};
 use symbio_http::{
-    ingress_policy::{is_readonly_allowed, reserve_idempotency, Idempotency},
     payload_response, start as start_http, stop as stop_http, CancellationToken, HttpRequest,
     HttpResponse, Ingress, IngressReply, ServerConfig,
 };
@@ -107,7 +113,7 @@ impl Ingress for GatewayIngress {
                     serde_json::json!({ "error": "只读模式下不开放实时订阅" }),
                 ));
             }
-            return match self.subscribe().await {
+            return match self.subscribe(request.trusted_transport).await {
                 Ok(channel) => IngressReply::Events(channel),
                 Err(error) => IngressReply::Response(HttpResponse::json(
                     500,
@@ -150,6 +156,10 @@ impl GatewayIngress {
         caller: VdfsCaller,
         _cancel: CancellationToken,
     ) -> Result<PluginPayload, String> {
+        let mut message = message;
+        if caller == VdfsCaller::Model {
+            authorize_model(&mut message)?;
+        }
         let path = message
             .metadata
             .get("path")
@@ -167,28 +177,44 @@ impl GatewayIngress {
 
         debug!(trace_id = %trace_id, path = %path, "网关路由");
         if let Some(result) = symbio_http::dispatch_session_invoke(message.clone(), caller).await {
-            return result.map_err(|error| {
+            let result = result.map_err(|error| {
                 error!(trace_id = %trace_id, path = %path, error = %error, "运行时分发失败");
                 error
-            });
+            })?;
+            return filter_model_payload(result, caller, &message.metadata);
         }
         // 没有 RuntimeHost 分发器时（独立 ingress 单测）仍走构造期注入的插件树。
         let context = build_ctx(&message, caller);
-        self.parent.clone().route(context).await.map_err(|error| {
+        let payload = self.parent.clone().route(context).await.map_err(|error| {
             error!(trace_id = %trace_id, path = %path, error = %error, "网关路由失败");
             error.to_string()
-        })
+        })?;
+        filter_model_payload(payload, caller, &message.metadata)
     }
 
-    async fn subscribe(&self) -> Result<PluginChannel, String> {
+    async fn subscribe(&self, trusted: bool) -> Result<PluginChannel, String> {
+        let caller = if trusted {
+            VdfsCaller::Manager
+        } else {
+            VdfsCaller::Model
+        };
         let context = Arc::new(PluginSimpleRequest::new(None, None));
-        context.set(VDFS_CALLER, VdfsCaller::Model);
+        context.set(VDFS_CALLER, caller);
         context.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
         context
             .set_payload(serde_json::json!({}))
             .map_err(|error| error.to_string())?;
         match self.parent.clone().route(context).await {
-            Ok(PluginPayload::Session(channel)) => Ok(channel),
+            Ok(PluginPayload::Session(channel)) => {
+                if caller == VdfsCaller::Model {
+                    Ok(filter_model_channel(
+                        channel,
+                        model_scope(&Value::Object(Default::default()))?,
+                    ))
+                } else {
+                    Ok(channel)
+                }
+            }
             Ok(_) => Err("event_bus/subscribe 返回了非会话载荷".to_string()),
             Err(error) => Err(error.to_string()),
         }
@@ -241,6 +267,84 @@ impl GatewayIngress {
                 error.into_response()
             }
         }
+    }
+}
+
+fn filter_model_payload(
+    payload: PluginPayload,
+    caller: VdfsCaller,
+    metadata: &Value,
+) -> Result<PluginPayload, String> {
+    match (caller, payload) {
+        (VdfsCaller::Model, PluginPayload::Session(channel)) => Ok(PluginPayload::Session(
+            filter_model_channel(channel, model_scope(metadata)?),
+        )),
+        (_, payload) => Ok(payload),
+    }
+}
+
+fn model_scope(metadata: &Value) -> Result<ModelRealtimeScope, String> {
+    let mut message = PluginMessageWire {
+        metadata: metadata.clone(),
+        payload: serde_json::json!({}),
+    };
+    message.metadata["path"] = Value::String(ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
+    authorize_model(&mut message)
+}
+
+fn authorize_model(message: &mut PluginMessageWire) -> Result<ModelRealtimeScope, String> {
+    // Gateway 单测不链接 VDFS provider；生产根名只来自运行期声明。
+    #[cfg(test)]
+    {
+        authorize_model_message_at(message, Some("@vfs"))
+    }
+    #[cfg(not(test))]
+    {
+        authorize_model_message(message)
+    }
+}
+
+fn filter_model_channel(upstream: PluginChannel, scope: ModelRealtimeScope) -> PluginChannel {
+    // 总线是进程级广播，外部 Model 必须在出口按会话域过滤。
+    let (downstream, output_rx) = PluginChannel::pair(4096);
+    let downstream_tx = downstream.tx.clone();
+    let downstream_cancel = downstream.cancel_token.clone();
+    let mut upstream_rx = upstream.rx;
+    let upstream_tx = upstream.tx;
+    let upstream_cancel = upstream.cancel_token.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = downstream_cancel.cancelled() => {
+                    upstream_cancel.cancel();
+                    break;
+                }
+                _ = upstream_cancel.cancelled() => {
+                    downstream_cancel.cancel();
+                    break;
+                }
+                frame = upstream_rx.recv() => {
+                    match frame {
+                        Some(frame) if scope.allows_frame(&frame) => {
+                            if downstream_tx.send(frame).await.is_err() {
+                                upstream_cancel.cancel();
+                                break;
+                            }
+                        }
+                        Some(_) => {}
+                        None => {
+                            downstream_cancel.cancel();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    });
+    PluginChannel {
+        tx: upstream_tx,
+        rx: output_rx.rx,
+        cancel_token: downstream.cancel_token,
     }
 }
 

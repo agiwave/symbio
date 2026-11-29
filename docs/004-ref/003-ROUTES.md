@@ -27,8 +27,8 @@ lists: [route-contracts=owner]
 | `event_bus/ping` | 仓内无调用方 | pong + 当前订阅数 | 存活探测 |
 | `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs/watch` 配对（曾漏后者） |
 | `gateway/status` | 前端（进程内 route，不经 HTTP） | 运行状态 JSON | `gateway/*` 显式排除于只读白名单 |
-| `home/get_homedir` | 前端（`services/home.ts`） | `home_get_homedir::Response` | 只读；**经 gateway 不可达**（home 是 worker 的父，入站 router 不向上转发） |
-| `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；同样经 gateway 不可达 |
+| `home/get_homedir` | 前端（`services/home.ts`） | `home_get_homedir::Response` | 只读；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
+| `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
 | `hook/fire` | `session`（工具执行器）等插件 | `SimpleResponse` | 生命周期点调用；宿主常量 `crate::routes::ROUTE_HOOK_FIRE` |
@@ -40,12 +40,12 @@ lists: [route-contracts=owner]
 | `session/changes` | 前端（`services/sessionChanges.ts`，会话头「变更」抽屉）/ e2e | `SessionChanges` | 只读读数：本会话改过的文件（`artifact.added` 的投影）；行呈现就绪（`{path, address, op, label, turn, changes}`），前端不解析工具参数；`address` 是**相对会话容器**的 `workdir/<path>`（与会话地址拼成完整地址）；`has_wal` / `readable` 把「没跑过」「不给看」「没改过」分成三种空 |
 | `session/stats` | 前端（`services/sessionStats.ts`）/ CLI（`client.rs`） | `SessionStats` | 只读读数；不得另写统计口径（DE-016 §4 复算判据） |
 | `skill/execute` | 仓内无调用方 | `SkillResponse` | 载荷 `{name, args}`，返回技能定义正文 |
-| `telegram/get_updates` | 外部客户端（gateway 原样转发） | 更新数组 | 长轮询 |
-| `telegram/send` | 外部客户端（gateway 原样转发） | `telegram_send::Response` | — |
-| `telegram/set_chat_id` | 外部客户端（gateway 原样转发） | 绑定结果 JSON | 绑定目标 chat id |
-| `telegram/start_listener` | 外部客户端（gateway 原样转发） | `{success, message}` | 长轮询入队，走会话地址面 |
-| `telegram/status` | 外部客户端（gateway 原样转发） | `telegram_status::Response` | 通道运行状态 |
-| `telegram/stop_listener` | 外部客户端（gateway 原样转发） | `{success, message}` | — |
+| `telegram/get_updates` | 外部客户端（可信 Manager 经 gateway 转发） | 更新数组 | 长轮询 |
+| `telegram/send` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_send::Response` | — |
+| `telegram/set_chat_id` | 外部客户端（可信 Manager 经 gateway 转发） | 绑定结果 JSON | 绑定目标 chat id |
+| `telegram/start_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | 长轮询入队，走会话地址面 |
+| `telegram/status` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_status::Response` | 通道运行状态 |
+| `telegram/stop_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | — |
 
 > 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 臂，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
 
@@ -252,7 +252,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 > 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs/write` →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。`gateway/*` 自身接口**恒走 native**（前端不经 HTTP 访问本插件）。
 >
-> 安全：非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs/root|list|tree|stat|read|search`；`gateway/*` 显式排除，且 `vdfs/read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
+> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（`vdfs/root`、事件订阅、会话域 VDFS 读/监听和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs/root|list|tree|stat|read|search`；`gateway/*` 显式排除，且 `vdfs/read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
 ---
 

@@ -36,7 +36,7 @@ impl: done
 | 分形路由唯一入口 | `root.route(ctx)`；入口参数是上下文键值对（`crates/symbio-platform/src/sdk/keys/`） | 服务只做"请求 → `PluginSimpleRequest`"翻译，业务零改动 |
 | 默认装配清单 | `crates/symbio-plugin-home/src/plugin.rs` 的 `SYSTEM_PLUGINS`，经 ctx 键 `REQUIRED_PLUGINS` 随构造传入 | 容器据此补目录 / 配置文件并实例化（容器**不内置**任何清单）；`gateway` 是可选插件，需先从插件市场安装、目录进入容器根后才被扫描挂载 |
 | 插件构造 | `Composite::build` **扫描自己的目录（系统根）**，逐目录 `creator_create_object`，并把插件自身目录经 `PLUGIN_DIR` 告知它 | 网关的开关就是它自己 `PLUGIN.yml` 里的 `inbound_enabled` |
-| 插件配置 | **没有第二条配置协议**：配置 = 插件目录里的 `PLUGIN.yml`（`<根>/gateway/PLUGIN.yml`），读写走 `vdfs/read` / `vdfs/write` | 网关只要把自己的 `PluginConfigFile` 声明出去即可被设置页与 LLM 同时读写 |
+| 插件配置 | **没有第二条配置协议**：配置 = 插件目录里的 `PLUGIN.yml`（`<根>/gateway/PLUGIN.yml`），可信 Manager 经 `vdfs/read` / `vdfs/write` 读写 | Model 只能查看不含正文的节点元数据；网关只要把自己的 `PluginConfigFile` 声明出去即可被设置页使用 |
 | 设置页清单 | `ConfigurableVisitor` 收集通道（`crates/symbio-platform/src/sdk/capability/configurable.rs`）：插件在 `traverse` 里 `capability_announce_configurable` 一次 | 网关的「开放接口」自动出现在设置页，**前端零改动** |
 | 设置页表单 | 由配置的**拥有者**产出 `DetailDefinition`（作为节点 `schema` 下发） | 网关表单由后端下发定义，前端表单渲染器自动渲染 |
 | 宿主级上下文注册表先例 | `HomedirRegistry`（`crates/symbio-plugin-home/src/homedir.rs`） | 全局弱引用登记表的同款风格（见 §4.1 的 `parent` 转发） |
@@ -88,15 +88,29 @@ crates/symbio-plugin-gateway/src/
 且会被宿主身份覆盖。该身份随 worker 请求帧与收件箱记录传递，进程内执行体与容器执行体
 都不重新提升权限。
 
-**由此划定的可达面**：未获传输层信任的 `Model` 入站请求到得了 worker 子树里的每条
-插件路由，**到不了 home 自己的四条臂**（`home/get_homedir` · `home/reload` ·
-`home/set_workspace` · `home/get_workspace`）——home 是 composite 的**父**，而
-`Composite::route` 不向上转发（实测回 400，判据 e2e `t69` ⑦）。RuntimeHost 对
-`Model` 的接管清单也不包含这些控制面路由。带同源证据的本地请求与持有效令牌的请求
-获得 `Manager` 身份，由 RuntimeHost 按管理调用路由到 root；这是管理面的授权边界，
-不改变未授权请求的可达面。若将来调整该边界，先重审只读白名单
-（[RE-001](../../../../docs/004-ref/001-CONFIGURATION.md "RE-001-CONFIGURATION") 的
-「白名单与可达面必须一致」）再改这里。
+**Runtime 分派不是外部授权白名单**。未获传输层信任的 `Model` 入站在到达 Runtime 或
+`parent.route` 之前，先由共享入站策略执行默认拒绝：
+
+- 只允许 `vdfs/root`、`event_bus/subscribe`，以及会话地址域内的
+  `vdfs/list|tree|stat|read|search|watch|unwatch`；
+- `vdfs/write` 只允许纯文本写入 `<根>/session/<id>/inbox`，不接受二进制；
+- 其余路由一律拒绝，包括 `session/*` 内部编排、`hook/*`、`telegram/*`、`home/*`、
+  `sandbox/*`、`plugin_manager/*`、`local/*` 与任意 `vdfs/action|delete|mkdir|edit`；
+- 会话地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
+  NTFS 备用数据流；`message/<虚拟节点 ID>` 的末段允许 `round:` / `opening:` / `report:` 等
+  节点身份冒号，它不是物理文件名。根名由运行期声明提供，入口不写字面量；
+- Model metadata 只保留 `path`、`trace_id` 与可选 `session_id`，并固定记来源为
+  `person/gateway`。`workdir`、`source_principal`、运行模式、provider、风险、沙箱与审批
+  等字段全部剥离，不能借收件箱或 worker 上下文伪造执行参数；
+- Model 的 `event_bus/subscribe` 与 SSE 通道只转发会话地址域内的 VDFS 变更；系统握手与
+  resync 标记保留。总线本身没有按连接过滤，入口过滤因此不可省略，否则其他 Manager
+  客户端 watch 的会话正文会广播给外部 Model。
+
+带同源证据的本地请求与持有效令牌的请求获得 `Manager` 身份，由 RuntimeHost 按管理调用
+路由到 root；这是远程完整应用控制的授权边界。普通 Model 的会话地址限制是**公开聊天的
+最小数据面，不是用户级 ACL**：未配置令牌时服务仅允许回环绑定，远程接入必须使用令牌，
+因此当前没有“免令牌远程多用户”承诺。只读模式与 Model 白名单同时生效，白名单只收窄，
+不会因开启只读而放开管理或写入路由。
 
 ### 4.2 启动 / 重启 / 停止
 
@@ -135,7 +149,6 @@ POST /api/v1/invoke
 
 → `200` + `PluginPayloadWire`：`{ "type": "Data", "data": {...} }`
 → 后端返回 `Session` 通道时：服务端消费到 EOF 后回**最后一帧**；30s 无新帧返回 `504 TIMEOUT`，取消返回 `499 ABORTED`，无数据关闭或错误帧返回 `502 STREAM_ERROR`，均不伪装成 `200/null`
-→ 后端返回 `Native` 时：`400 {"error":"该路径返回进程内原生对象，不支持跨传输调用"}`（**不静默返回 null**）
 
 #### 5.1.1 重放防护：`Idempotency-Key`
 
@@ -175,7 +188,8 @@ Authorization: Bearer <token>
 3. 后端返回一次性数据 → 回一帧后关闭。
 
 并发请求由客户端开多条连接承担，因此不需要 `connection_id` / 请求 id 一类的复用机制。
-这也是"只搬运行李，不改行李内容"的落点：任何能走 `route_v2` 的路径都能原样走 WS。
+这也是"只搬运行李，不改行李内容"的落点：可信 Manager 可走与 `route_v2` 相同的路由面；
+外部 Model 只走 §4.1 的公开聊天白名单。
 
 **令牌的两种携带方式**（WS 握手不能自定义任意头，但**能**带 `Authorization` 与子协议）：
 
@@ -190,9 +204,11 @@ Authorization: Bearer <token>
  这是有意的：**令牌不能靠「被选中」回显**。
 - 两者都给时以 `Authorization` 为准；都不给且已配置令牌 ⇒ `401`。
 
-服务端内部：首帧 → `build_ctx`（`metadata` 逐键注入上下文；传输层确认可信时强制
-`VdfsCaller::Manager`，否则强制 `Model`，均覆盖客户端伪造值）→ 宿主分发桥（仅 worker
-会话调用与 `vdfs/*`）→ 未接管时 `parent.route(ctx)` → 按 `PluginPayload` 四态分派（见 §4.1）。
+服务端内部：首帧 → Model 入站策略（§4.1：路由/地址白名单与 metadata 清洗；Manager 保持
+原管理面）→ `build_ctx`（`metadata` 逐键注入上下文，并强制写入传输层确认的 `VdfsCaller`）
+→ 宿主分发桥（仅 worker 会话调用与 `vdfs/*`）→ 未接管时 `parent.route(ctx)` → 按
+`PluginPayload` 三态分派。Model 返回会话通道时，入口在通道外包一层
+会话地址过滤；Manager 通道保持完整管理面。
 
 ### 5.3 ⚠️ AI 流式输出：WebSocket 之后还必须**再开一条** `vdfs/watch`
 
@@ -209,7 +225,13 @@ Authorization: Bearer <token>
 **因此第三方必须再建一条 WS 连接，两步缺一不可**：
 
 1. `event_bus/subscribe` —— 开**通道**（载荷空，按 `kind` 在客户端过滤）；
-2. `vdfs/watch` —— 开**闸**：后端只向**登记过路径**的订阅者投递变更。
+2. `vdfs/watch` —— 开**闸**：登记决定哪些路径的变更会发布；总线仍广播给所有订阅者，
+   外部 Model 的会话域过滤由入口完成。
+
+外部 Model 按 §4.1 使用同一条公开聊天契约，但 watch 地址必须落在会话地址域内；若在
+订阅与 watch 的 metadata 都声明同一个 `session_id`，实时帧进一步收窄到该会话。未声明时
+只保证不越过整个会话域，不能把它当作不同会话之间的授权隔离。Manager 客户端的 watch
+与订阅不受这层公开聊天限制。
 
 ```jsonc
 // 第二条连接：订阅总线 + 登记会话子树（发消息那条用完即走，不是同一条）
@@ -315,11 +337,15 @@ data: {"type":"bus_event","data":{"kind":"system","session_id":null,"data":{"eve
  出口投影，插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。
  生产调用经 RuntimeHost 分发桥接管 worker 会话调用与 `vdfs/*`，统一注入宿主上下文；
 共享传输只把已通过令牌鉴权、或带明确同源证据的本地请求标为可信并赋予 `Manager`，
-其余保留 `VdfsCaller::Model`。其余路由仍由 worker 子树裁决。只有没有运行时的独立 ingress
+其余保留 `VdfsCaller::Model`。Model 在进入分发桥之前先过 §4.1 的外部调用面策略，
+Runtime 的转发条件不是授权白名单。只有没有运行时的独立 ingress
 测试才走构造期插件树兜底，网关不自行推导 homedir 或维护第二套保护根。
+- **外部 Model 调用面**（§4.1）：只放行地址根、事件订阅、会话域 VDFS 读/监听与收件箱文本写入；
+ 路由、地址与 metadata 在 Runtime / worker 之前校验和清洗，实时帧只在外部 Model 通道上按会话域过滤。
+ 这是外部客户端的公开聊天协议，不改变宿主内部 worker / 子智能体的 Model 语义。
 - 危险操作分级（`local/cmd`（Windows）/ `local/sh` 类、`vdfs/write|delete` 归为
- `danger`）：**预留**，现行只有只读白名单一层。home 的臂不在任何分级里——`Model`
- 入站走不到（§4.1），可信管理调用仍须经过网关只读白名单。
+ `danger`）：**预留**，现行只有只读白名单与外部 Model 白名单两层。home 的臂不在任何分级里——
+ 外部 `Model` 入站拒绝（§4.1），可信 Manager 仍须经过网关只读白名单。
 - 审计：`trace_id` 随 `metadata` 透传进上下文，invoke 记入 tracing。
 - **HTTPS**：不做。策略：默认纯 HTTP + 回环绑定；远程/HTTPS 交由外部反代（Caddy / ssh tunnel / cloudflared）。
  依赖不是阻碍——HTTP 出口的 TLS 走平台原生栈，不引入 C 编译；若要让网关

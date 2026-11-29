@@ -131,6 +131,182 @@ fn idempotency_key_shape_is_bounded() {
     ));
 }
 
+fn model_message(path: &str, payload: Value) -> PluginMessageWire {
+    PluginMessageWire {
+        metadata: json!({ "path": path }),
+        payload,
+    }
+}
+
+fn authorize(path: &str, payload: Value) -> Result<PluginMessageWire, String> {
+    let mut message = model_message(path, payload);
+    authorize_model_message_at(&mut message, Some("@vfs"))?;
+    Ok(message)
+}
+
+#[test]
+fn model_allows_public_chat_routes() {
+    for path in [
+        "vdfs/list",
+        "vdfs/tree",
+        "vdfs/stat",
+        "vdfs/read",
+        "vdfs/search",
+        "vdfs/watch",
+        "vdfs/unwatch",
+    ] {
+        assert!(
+            authorize(path, json!({ "path": "@vfs/session" })).is_ok(),
+            "{path}"
+        );
+    }
+    assert!(authorize("vdfs/root", json!({})).is_ok());
+    assert!(authorize("event_bus/subscribe", json!({})).is_ok());
+    assert!(authorize(
+        "vdfs/write",
+        json!({ "path": "@vfs/session/s1/inbox", "text": "hello" })
+    )
+    .is_ok());
+}
+
+#[test]
+fn model_denies_internal_and_management_routes() {
+    for path in [
+        "session/stats",
+        "session/worker/ready",
+        "hook/list",
+        "telegram/status",
+        "home/get_homedir",
+        "sandbox/grants",
+        "plugin_manager/list",
+        "local/cmd",
+        "gateway/status",
+        "vdfs/action",
+        "vdfs/delete",
+        "vdfs/mkdir",
+        "vdfs/edit",
+    ] {
+        assert!(authorize(path, json!({})).is_err(), "{path}");
+    }
+}
+
+#[test]
+fn model_rejects_scope_and_alias_escapes() {
+    for addr in [
+        "gateway/PLUGIN.yml",
+        "@vfs/gateway/PLUGIN.yml",
+        "@vfs/sessionish/s1",
+        "@vfs/session/../gateway/PLUGIN.yml",
+        r"@vfs\session\..\gateway\PLUGIN.yml",
+        "/@vfs/session/s1",
+        "C:/@vfs/session/s1",
+        "@vfs/session/s1/inbox/../other",
+        "@vfs/session/PLUGIN.yml",
+    ] {
+        assert!(
+            authorize("vdfs/read", json!({ "path": addr })).is_err(),
+            "地址必须拒绝：{addr}"
+        );
+    }
+    #[cfg(windows)]
+    for addr in [
+        "@vfs/session/s1/inbox.",
+        "@vfs/session/s1/inbox ",
+        "@vfs/session/s1/inbox::$DATA",
+    ] {
+        assert!(
+            authorize("vdfs/read", json!({ "path": addr })).is_err(),
+            "Windows 地址必须拒绝：{addr:?}"
+        );
+    }
+}
+
+#[test]
+fn model_normalizes_allowed_addresses_and_strips_metadata() {
+    let mut message = model_message("vdfs/read", json!({ "path": " @vfs/session//s1/message" }));
+    message.metadata["trace_id"] = json!("trace-1");
+    message.metadata["session_id"] = json!("s1");
+    message.metadata["source_principal"] = json!("agent:spoofed");
+    message.metadata["workdir"] = json!("/etc");
+    message.metadata["approval_grants"] = json!(["*"]);
+    message.metadata["unknown"] = json!("drop");
+    authorize_model_message_at(&mut message, Some("@vfs")).expect("allowed");
+    assert_eq!(message.payload["path"], "@vfs/session/s1/message");
+    assert_eq!(
+        message.metadata,
+        json!({
+            "path": "vdfs/read",
+            "trace_id": "trace-1",
+            "source_principal": "person/gateway",
+            "session_id": "s1"
+        })
+    );
+}
+
+#[test]
+fn model_checks_session_and_pagination_confinement() {
+    let mut mismatched = model_message("vdfs/read", json!({ "path": "@vfs/session/s1" }));
+    mismatched.metadata["session_id"] = json!("s2");
+    assert!(authorize_model_message_at(&mut mismatched, Some("@vfs")).is_err());
+
+    let mut paged = model_message(
+        "vdfs/list",
+        json!({ "path": "@vfs/session/s1", "before": "@vfs/session/s1/old" }),
+    );
+    paged.metadata["session_id"] = json!("s1");
+    assert!(authorize_model_message_at(&mut paged, Some("@vfs")).is_ok());
+    assert!(authorize(
+        "vdfs/list",
+        json!({ "path": "@vfs/session", "before": "@vfs/gateway/PLUGIN.yml" })
+    )
+    .is_err());
+}
+
+#[test]
+fn model_inbox_write_is_text_only_and_exact() {
+    for payload in [
+        json!({ "path": "@vfs/session/s1/inbox", "b64": "aGVsbG8=" }),
+        json!({ "path": "@vfs/session/s1/inbox", "text": "x", "b64": "eA==" }),
+        json!({ "path": "@vfs/session/s1/message", "text": "x" }),
+        json!({ "path": "@vfs/session/s1/inbox/extra", "text": "x" }),
+        json!({ "path": "@vfs/session/s1/inbox", "text": 4 }),
+    ] {
+        assert!(authorize("vdfs/write", payload).is_err());
+    }
+}
+
+#[test]
+fn model_realtime_scope_filters_paths_and_control_frames() {
+    let mut message = model_message("event_bus/subscribe", json!({ "session_id": "s1" }));
+    message.metadata["session_id"] = json!("s1");
+    let scope = authorize_model_message_at(&mut message, Some("@vfs")).expect("scope");
+    let vdfs = |path: &str| {
+        PluginFrame::data(json!({
+            "type": "bus_event",
+            "data": { "kind": "vdfs", "data": { "path": path } }
+        }))
+    };
+    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message")));
+    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/round:r1")));
+    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/opening:u1")));
+    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/report:1")));
+    assert!(!scope.allows_frame(&vdfs("@vfs/session/s2/message")));
+    assert!(!scope.allows_frame(&vdfs("@vfs/gateway/PLUGIN.yml")));
+    assert!(!scope.allows_frame(&PluginFrame::data(json!({
+        "type": "bus_event",
+        "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s1/../s2" } }
+    }))));
+    assert!(scope.allows_frame(&PluginFrame::data(json!({
+        "type": "bus_event",
+        "data": { "kind": "vdfs", "type": "resync" }
+    }))));
+    assert!(scope.allows_frame(&PluginFrame::data(json!({
+        "type": "bus_event",
+        "data": { "kind": "system", "data": { "event": "connected" } }
+    }))));
+    assert!(!scope.allows_frame(&PluginFrame::Error("secret".into(), None)));
+}
+
 fn request_with_key(key: Option<&str>) -> HttpRequest {
     let mut headers = HashMap::new();
     if let Some(key) = key {

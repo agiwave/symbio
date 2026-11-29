@@ -698,7 +698,7 @@ const CLI_BUILTIN_GATEWAY_PORT = 9231; // gateway 默认端口（gateway/config.
  * 进程内插件树连同 gateway 一起消失——「发送」与「中止」两个入口要同时活着，
  * 只有常驻进程能做到（与浏览器前端同构）。
  */
-export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode = 'auto', provider = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = {} }) {
+export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode = 'auto', provider = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
   const argv = [
     '--homedir', homedir, '--workdir', workdir,
     '--mode', mode, '--session', session, '--repl', '--quiet',
@@ -771,6 +771,15 @@ export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode
       const r = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/invoke`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...baseHeaders, ...headers },
+        body: JSON.stringify({ metadata: { path, ...metadata }, payload }),
+      });
+      const body = await r.json().catch(() => null);
+      return { status: r.status, body };
+    },
+    async invokeModel(path, payload, metadata = {}) {
+      const r = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/invoke`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ metadata: { path, ...metadata }, payload }),
       });
       const body = await r.json().catch(() => null);

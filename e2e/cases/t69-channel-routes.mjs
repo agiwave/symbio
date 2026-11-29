@@ -30,11 +30,9 @@ import './_selfrun.mjs';
 //
 // ## 顺带钉住的一条边界事实：无同源证据的 `Model` 入站到不了 `home/*`
 //
-// `gateway` 插件挂在 **worker composite 之下**（`gateway/plugin.rs` 模块文档）。
-// 未带令牌、Origin 或 `Sec-Fetch-Site: same-origin` 的裸 HTTP 调用保持 `Model` 身份，
-// router 是 worker composite；`home` 是 composite 的**父**，`Composite::route` 不向上转发，
-// 因此 home 的四条臂对这种入站**不可达**（实测 400）。带明确同源证据的本地浏览器请求
-// 或持有效令牌的请求才获得 `Manager` 身份，并由 RuntimeHost 路由到 root。
+// 未带令牌、Origin 或 `Sec-Fetch-Site: same-origin` 的裸 HTTP 调用保持 `Model` 身份。
+// Gateway 在 Runtime 分发前执行外部 Model 白名单，管理与内部路由一律拒绝；带明确同源证据的
+// 本地浏览器请求或持有效令牌的请求获得 `Manager` 身份，可驱动 hook / telegram / home 等管理面。
 //
 // 这条断言钉住的是**未授权裸调用的边界**，不是否认可信管理面的可达性；若传输层身份
 // 推导变化，本断言会变红，届时按新的边界重审。
@@ -168,9 +166,14 @@ export default defineCase(
       assertEq(stop.status, 200, `telegram/stop_listener 应 200（实得 ${stop.status}）`);
       assertEq(stop.body?.data?.success, true, '未运行时 stop_listener 也应成功返回');
 
-      // ⑦ 边界事实：无同源证据的 Model 裸调用到不了 root 的 home 臂。
+      // ⑦ 边界事实：Model 裸调用拒绝管理/内部路由；同源 Manager 仍可访问 home。
+      for (const path of ['home/get_homedir', 'hook/list', 'telegram/status', 'session/stats']) {
+        const denied = await cli.invokeModel(path, {});
+        assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝（实得 ${denied.status}）`);
+        assert(JSON.stringify(denied.body).includes('外部 Model 不允许调用'), `${path} 应命中入口白名单`);
+      }
       const home = await cli.invoke('home/get_homedir', {});
-      assertEq(home.status, 400, `home/get_homedir 对 Model 裸调用应不可达（实得 ${home.status}）`);
+      assertEq(home.status, 200, `home/get_homedir 对可信 Manager 应可达（实得 ${home.status}）`);
 
       // ⑧ 再负向：又一次未注册事件 → 靶子计数不增（证明 ⑤ 的「收到」是注册带来的）。
       const seen = (await hookHits()).length;
