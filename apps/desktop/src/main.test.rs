@@ -6,6 +6,35 @@
 use super::*;
 
 #[test]
+fn tauri_csp_keeps_scripts_strict_in_dev_and_release() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri config");
+    let csp = config["app"]["security"]["csp"]
+        .as_str()
+        .expect("desktop CSP must be configured");
+    assert!(csp.contains("default-src 'self'"));
+    assert!(csp.contains("script-src 'self'"));
+    assert!(csp.contains("style-src 'self'"));
+    assert!(csp.contains("connect-src 'self' http: https: ws: wss:"));
+    assert!(csp.contains("img-src 'self' data: blob: http: https:"));
+    assert!(csp.contains("object-src 'none'"));
+    assert!(csp.contains("frame-src 'none'"));
+    assert!(csp.contains("worker-src 'none'"));
+    assert!(!csp.contains("unsafe-inline"));
+    assert!(!csp.contains("unsafe-eval"));
+
+    let dev_csp = config["app"]["security"]["devCsp"]
+        .as_str()
+        .expect("desktop dev CSP must be configured");
+    assert!(dev_csp.contains("script-src 'self'"));
+    assert!(dev_csp.contains("style-src 'self' 'unsafe-inline'"));
+    assert!(!dev_csp.contains("unsafe-eval"));
+    assert!(!dev_csp
+        .replace("style-src 'self' 'unsafe-inline'", "")
+        .contains("unsafe-inline"));
+}
+
+#[test]
 fn cli_exe_name_matches_platform() {
     let expected = if cfg!(windows) {
         "symbio-cli.exe"

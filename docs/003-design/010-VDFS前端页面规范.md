@@ -282,8 +282,11 @@ deps: [DE-009-VDFS规范]
 - **前端纵深剪枝**：`iconFromSvg` 用 `DOMParser` 再按同一标签 / 属性白名单检查，
   从白名单元素重建规范片段后才进入 `innerHTML`；解析失败或不支持该环境同样回退。
   内置 `svgIcon` 常量属于可信前端资产，不经这条插件数据通道。
-- **边界**：以上是图标数据的白名单收敛，**不承诺 CSP**，也不把 CSP 当作本契约的
-  替代品。CSP 策略与部署配置留作后续独立工作。
+- **独立 CSP 层**：图标白名单不是 CSP 的替代品。桌面 WebView、CLI 静态响应与 Vite
+  预览响应统一使用 `script-src 'self'`、`style-src 'self'`，不允许 `unsafe-inline` /
+  `unsafe-eval`；首屏主题脚本必须保持同源外置。Vite / Tauri 开发态仅因样式热更新
+  注入而允许 `style-src 'unsafe-inline'`，脚本策略不变。图片与远端连接按产品能力分别
+  放行 `data:` / `blob:` / HTTP(S) 与 WS(S)，插件与工具数据仍须各自执行输入校验。
 
 ---
 

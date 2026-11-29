@@ -9,6 +9,7 @@ impl EmbeddedUi for TestEmbeddedUi {
     fn get(path: &str) -> Option<&'static [u8]> {
         match path {
             "index.html" => Some(b"<html>test ui</html>" as &[u8]),
+            "theme-init.js" => Some(b"document.documentElement.dataset.theme = 'light'" as &[u8]),
             "assets/app.js" => Some(b"console.log(1)" as &[u8]),
             _ => None,
         }
@@ -21,6 +22,14 @@ impl EmbeddedUi for TestEmbeddedUi {
             _ => "application/octet-stream",
         }
     }
+}
+
+fn header_value<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
+    response
+        .headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
 }
 
 #[test]
@@ -48,10 +57,25 @@ async fn embedded_assets_serve_spa_fallback() {
     let index = ingress.static_response("/sessions/123").await;
     assert_eq!(index.status, 200);
     assert_eq!(index.content_type, "text/html; charset=utf-8");
+    assert_eq!(
+        header_value(&index, "Content-Security-Policy"),
+        Some(FRONTEND_CSP)
+    );
     // 根路径经资源表的别名映射到 index.html；MIME 必须按实际资源名取，不能是空串的 octet-stream。
     let root = ingress.static_response("/").await;
     assert_eq!(root.status, 200);
     assert_eq!(root.content_type, "text/html; charset=utf-8");
+    assert_eq!(
+        header_value(&root, "Content-Security-Policy"),
+        Some(FRONTEND_CSP)
+    );
+    let theme = ingress.static_response("/theme-init.js").await;
+    assert_eq!(theme.status, 200);
+    assert_eq!(header_value(&theme, "Cache-Control"), Some("no-cache"));
+    assert_eq!(
+        header_value(&theme, "Content-Security-Policy"),
+        Some(FRONTEND_CSP)
+    );
     assert_eq!(ingress.static_response("/%2e%2e/secret").await.status, 403);
 }
 
@@ -68,9 +92,21 @@ async fn serves_spa_fallback_and_static_assets() {
     let fallback = ingress.static_response("/sessions/123").await;
     assert_eq!(fallback.status, 200);
     assert_eq!(fallback.content_type, "text/html; charset=utf-8");
+    assert_eq!(
+        header_value(&fallback, "Content-Security-Policy"),
+        Some(FRONTEND_CSP)
+    );
     let asset = ingress.static_response("/assets/app.js").await;
     assert_eq!(asset.status, 200);
     assert_eq!(asset.content_type, "text/javascript; charset=utf-8");
+    assert_eq!(
+        header_value(&asset, "Cache-Control"),
+        Some("public, max-age=31536000, immutable")
+    );
+    assert_eq!(
+        header_value(&asset, "Content-Security-Policy"),
+        Some(FRONTEND_CSP)
+    );
     assert_eq!(ingress.static_response("/%2e%2e/secret").await.status, 403);
 }
 

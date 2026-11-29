@@ -9,7 +9,9 @@ import {
   validateFrontendDist,
   validateReleaseVersion,
 } from './release-check.mjs'
+import viteConfig from '../packages/ui/vite.config.ts'
 
+const repositoryRoot = path.resolve(import.meta.dirname, '..')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'symbio-release-check-'))
 const write = (rel, content) => {
   const file = path.join(root, rel)
@@ -28,6 +30,20 @@ after(() => {
   } catch {
     /* 临时目录交给 OS 回收 */
   }
+})
+
+test('Tauri、CLI 与 Vite 的 CSP 策略不漂移', () => {
+  const tauri = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'apps/desktop/tauri.conf.json'), 'utf8'))
+  const runtime = fs.readFileSync(path.join(repositoryRoot, 'crates/symbio-runtime/src/server.rs'), 'utf8')
+  const runtimeCsp = /const FRONTEND_CSP: &str = "([^"]+)";/.exec(runtime)?.[1]
+  const productionCsp = viteConfig.preview?.headers?.['Content-Security-Policy']
+  const developmentCsp = viteConfig.server?.headers?.['Content-Security-Policy']
+  assert.equal(productionCsp, tauri.app.security.csp)
+  assert.equal(runtimeCsp, productionCsp)
+  assert.equal(developmentCsp, tauri.app.security.devCsp)
+  assert.equal(developmentCsp, productionCsp?.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'"))
+  assert(!productionCsp.includes('unsafe-inline'))
+  assert(!productionCsp.includes('unsafe-eval'))
 })
 
 test('workspace 版本与 UI、Tauri 一致才允许发布', () => {
@@ -57,8 +73,22 @@ test('真实 dist 必须有应用挂载点；占位页拒绝', () => {
   assert.throws(() => validateFrontendDist(root), /缺少 packages\/ui\/dist\/index.html/)
   write('packages/ui/dist/index.html', '<h1>Frontend assets not built</h1>')
   assert.throws(() => validateFrontendDist(root), /不含应用挂载点/)
-  write('packages/ui/dist/index.html', '<div id="app"></div>')
+  write('packages/ui/dist/index.html', '<div id="app"></div><script src="/theme-init.js"></script>')
+  write('packages/ui/dist/theme-init.js', 'document.documentElement.dataset.theme = "light"')
   validateFrontendDist(root)
+})
+
+test('发布前端必须外置首屏脚本且不含内联脚本', () => {
+  write('packages/ui/dist/index.html', '<div id="app"></div><script src="/theme-init.js"></script>')
+  write('packages/ui/dist/theme-init.js', 'document.documentElement.dataset.theme = "light"')
+  validateFrontendDist(root)
+  write('packages/ui/dist/index.html', '<div id="app"></div><script src="/theme-init.js"></script><script>alert(1)</script>')
+  assert.throws(() => validateFrontendDist(root), /内联脚本/)
+  write('packages/ui/dist/index.html', '<div id="app"></div><script src="/assets/app.js"></script>')
+  assert.throws(() => validateFrontendDist(root), /首屏主题初始化脚本/)
+  write('packages/ui/dist/index.html', '<div id="app"></div><script src="/theme-init.js"></script>')
+  write('packages/ui/dist/theme-init.js', '')
+  assert.throws(() => validateFrontendDist(root), /theme-init\.js/)
 })
 
 test('四个平台产物缺一个或为空就拒绝发布', () => {

@@ -76,6 +76,17 @@ export function validateFrontendDist(repo) {
   if (!html.includes('id="app"') && !html.includes("id='app'")) {
     fail('packages/ui/dist/index.html 不含应用挂载点，可能是占位页或损坏产物')
   }
+  const scripts = html.match(/<script\b[^>]*>/gi) ?? []
+  if (scripts.some((tag) => !/\bsrc\s*=/i.test(tag))) {
+    fail('packages/ui/dist/index.html 含内联脚本，与 script-src \'self\' CSP 冲突')
+  }
+  if (!scripts.some((tag) => /\bsrc=["']\/theme-init\.js["']/i.test(tag))) {
+    fail('packages/ui/dist/index.html 缺少外置首屏主题初始化脚本')
+  }
+  const themeInit = path.join(repo, 'packages', 'ui', 'dist', 'theme-init.js')
+  if (!fs.existsSync(themeInit) || !fs.statSync(themeInit).isFile() || !fs.statSync(themeInit).size) {
+    fail('发布构建缺少 packages/ui/dist/theme-init.js')
+  }
 }
 
 export function validateBuiltArtifacts(artifactsDir) {
@@ -155,17 +166,24 @@ export async function smokeTestEmbeddedUi(binaryPath) {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
     if (!response.ok) fail(`发布二进制 UI 首页返回 HTTP ${response.status}：${url}`)
     const html = await response.text()
+    const csp = response.headers.get('content-security-policy') ?? ''
+    if (!csp.includes("default-src 'self'") || !csp.includes("script-src 'self'") || csp.includes('unsafe-inline') || csp.includes('unsafe-eval')) {
+      fail('发布二进制 UI 首页缺少严格 CSP')
+    }
     if (!html.includes('id="app"') && !html.includes("id='app'")) {
       fail('发布二进制 serve 的首页缺少应用挂载点，内嵌 UI 不可用')
     }
-    const asset = /(?:src|href)=["']([^"']+\.(?:js|css))["']/i.exec(html)?.[1]
+    const asset = /(?:src|href)=["']([^"']*\/assets\/[^"']+\.(?:js|css))["']/i.exec(html)?.[1]
     if (!asset) fail('发布二进制 UI 首页没有可校验的 JS/CSS 资源')
     const assetUrl = new URL(asset, url)
     const assetResponse = await fetch(assetUrl, { signal: AbortSignal.timeout(10_000) })
     if (!assetResponse.ok || !(await assetResponse.arrayBuffer()).byteLength) {
       fail(`发布二进制 UI 资源不可用：${assetUrl}`)
     }
-    return `${url}（首页与前端资源可访问）`
+    if (assetResponse.headers.get('content-security-policy') !== csp) {
+      fail('发布二进制 UI 资源与首页的 CSP 不一致')
+    }
+    return `${url}（首页与前端资源可访问，CSP 已校验）`
   } finally {
     await cleanup()
   }

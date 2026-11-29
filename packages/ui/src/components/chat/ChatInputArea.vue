@@ -41,7 +41,7 @@
         type="file"
         accept="image/*"
         multiple
-        style="display: none"
+        class="visually-hidden-input"
         aria-label="选择图片"
         @change="handleImageSelect"
       />
@@ -436,6 +436,18 @@ watch(modelValue, syncHeight)
 </script>
 
 <style scoped>
+.visually-hidden-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .chat-input-area {
   display: flex;
   flex-direction: column;

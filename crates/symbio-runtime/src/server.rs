@@ -405,22 +405,35 @@ impl ServerIngress {
     }
 }
 
+const FRONTEND_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: http: https:; connect-src 'self' http: https: ws: wss:; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
 /// 两条资源来源共用的 200 响应：不可变资源长缓存，HTML 不缓存。
 fn static_ok(path: &str, content_type: &str, body: &[u8]) -> HttpResponse {
-    let immutable = path.rsplit_once('.').is_some_and(|(_, ext)| ext != "html");
+    // 主题脚本使用稳定 URL，升级后必须重新校验，不能套用哈希资源的一年缓存。
+    let revalidate = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "theme-init.js");
+    let immutable = !revalidate && path.rsplit_once('.').is_some_and(|(_, ext)| ext != "html");
     HttpResponse {
         status: 200,
         content_type: content_type.to_string(),
         body: body.to_vec(),
-        headers: vec![(
-            "Cache-Control".to_string(),
-            if immutable {
-                "public, max-age=31536000, immutable"
-            } else {
-                "no-cache"
-            }
-            .to_string(),
-        )],
+        headers: vec![
+            (
+                "Cache-Control".to_string(),
+                if immutable {
+                    "public, max-age=31536000, immutable"
+                } else {
+                    "no-cache"
+                }
+                .to_string(),
+            ),
+            (
+                "Content-Security-Policy".to_string(),
+                FRONTEND_CSP.to_string(),
+            ),
+        ],
     }
 }
 

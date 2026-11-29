@@ -6,6 +6,7 @@ import './_selfrun.mjs';
 //    相对路径取产物，这里必然 404；能返回 index.html 就证明资源在二进制里。
 // 2. 取 UI 引用的 JS 资源，确认 MIME 与内容非空（内嵌表不是只有空壳 index）。
 // 3. SPA 回退：任意前端路由仍返回 HTML，不是 JSON 404。
+// 4. HTML、打包脚本与 SPA 回退返回同一严格 CSP，首屏主题脚本被真实内嵌。
 
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -52,8 +53,17 @@ export default defineCase(
       const index = await fetch(`${base}/`);
       assertEq(index.status, 200, '内嵌 index.html 应返回 200');
       assert((index.headers.get('content-type') ?? '').includes('text/html'), 'index 应为 HTML');
+      const csp = index.headers.get('content-security-policy') ?? '';
+      assert(csp.includes("default-src 'self'"), '内嵌 HTML 应返回 CSP');
+      assert(csp.includes("script-src 'self'"), 'CSP 应只允许同源脚本');
+      assert(!csp.includes('unsafe-inline') && !csp.includes('unsafe-eval'), 'CSP 不应放行内联脚本或 eval');
       const html = await index.text();
       assert(html.includes('<div id="app"></div>') || html.includes('id="app"'), '内嵌 index 应含应用挂载点');
+      const theme = await fetch(`${base}/theme-init.js`);
+      assertEq(theme.status, 200, '首屏主题初始化脚本应被内嵌并提供');
+      assert((await theme.text()).includes('symbio.appearance'), '首屏主题初始化脚本内容不完整');
+      assertEq(theme.headers.get('content-security-policy'), csp, '静态资源应使用同一 CSP');
+      assertEq(theme.headers.get('cache-control'), 'no-cache', '未哈希的主题脚本升级后必须重新校验');
 
       // 从 HTML 里取一个真实 JS 资源，验证内嵌表提供了完整内容
       const jsRef = /src="\/(assets\/[^"]+\.js)"/.exec(html)?.[1];
@@ -61,11 +71,13 @@ export default defineCase(
       const js = await fetch(`${base}/${jsRef}`);
       assertEq(js.status, 200, `内嵌 JS 资源 ${jsRef} 应返回 200`);
       assert((js.headers.get('content-type') ?? '').includes('javascript'), 'JS 资源 MIME 应为 javascript');
+      assertEq(js.headers.get('content-security-policy'), csp, '打包 JS 应使用同一 CSP');
       assert((await js.text()).length > 1000, '内嵌 JS 资源不应为空壳');
 
       // SPA 回退：前端路由未命中时仍返回 index，而不是 JSON 404
       const spa = await fetch(`${base}/sessions/any-route`);
       assertEq(spa.status, 200, 'SPA 路由应回退到内嵌 index.html');
+      assertEq(spa.headers.get('content-security-policy'), csp, 'SPA 回退应使用同一 CSP');
       assert((await spa.text()).includes('id="app"'), 'SPA 回退应返回应用 HTML');
     } finally {
       child.kill();
