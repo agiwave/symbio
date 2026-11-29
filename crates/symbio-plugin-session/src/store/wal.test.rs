@@ -110,6 +110,104 @@ fn torn_tail_line_is_not_committed() {
     assert_eq!(again.head().value(), 4, "截断后重启不重放撕裂残片");
 }
 
+/// 换行是提交符：JSON 已完整但换行尚未落下，仍不是已提交事件。
+#[test]
+fn complete_json_without_commit_newline_is_not_replayed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    let event = ev("e0", "user.message", Entity::Scope, Verb::Opened, 0, "hi");
+    std::fs::write(&path, serde_json::to_vec(&event).unwrap()).unwrap();
+
+    let readonly = EventWalStore::open_readonly(&path).unwrap();
+    assert_eq!(readonly.len(), 0);
+    assert_eq!(readonly.head().value(), 0);
+
+    let recovered = EventWalStore::open(&path).unwrap();
+    assert_eq!(recovered.len(), 0);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+}
+
+/// 中部坏行后仍有完整记录：它不是撕裂尾部，写方不得截掉后续历史。
+#[test]
+fn committed_corruption_in_the_middle_fails_without_truncation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    {
+        let store = EventWalStore::open(&path).unwrap();
+        for i in 0..3 {
+            store
+                .append(ev(
+                    &format!("e{i}"),
+                    "user.message",
+                    Entity::Scope,
+                    Verb::Opened,
+                    i as u64,
+                    &format!("消息 {i}"),
+                ))
+                .unwrap();
+        }
+    }
+    let original = std::fs::read(&path).unwrap();
+    let first_end = original.iter().position(|b| *b == b'\n').unwrap() + 1;
+    let mut damaged = original.clone();
+    damaged.splice(first_end..first_end + 1, b"X".iter().copied());
+    std::fs::write(&path, &damaged).unwrap();
+
+    for error in [
+        EventWalStore::open(&path)
+            .err()
+            .expect("写方必须拒绝中部损坏"),
+        EventWalStore::open_readonly(&path)
+            .err()
+            .expect("读方必须拒绝中部损坏"),
+    ] {
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        let message = error.to_string();
+        assert!(
+            message.contains("events.jsonl"),
+            "错误应指出事实源：{message}"
+        );
+        assert!(
+            message.contains(&format!("字节 {first_end}")),
+            "错误应指出损坏起点：{message}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        damaged,
+        "原文件必须逐字节保留"
+    );
+}
+
+/// 已换行的末行同样是损坏记录，不是进程写了一半留下的未提交残片。
+#[test]
+fn malformed_terminated_tail_is_not_silently_discarded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.jsonl");
+    {
+        let store = EventWalStore::open(&path).unwrap();
+        store
+            .append(ev(
+                "e0",
+                "user.message",
+                Entity::Scope,
+                Verb::Opened,
+                0,
+                "hi",
+            ))
+            .unwrap();
+    }
+    let mut raw = std::fs::read(&path).unwrap();
+    raw.extend_from_slice(b"not-json\n");
+    std::fs::write(&path, &raw).unwrap();
+
+    let error = EventWalStore::open(&path)
+        .err()
+        .expect("完整坏行不能当作撕裂尾部");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(std::fs::read(&path).unwrap(), raw);
+}
+
 /// 验收 2 / C11 / N2：从 `seq=0` 重放得到的投影 == 崩溃前投影（逐字节）。
 #[test]
 fn recovery_projection_is_byte_identical_to_pre_crash() {

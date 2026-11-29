@@ -56,9 +56,9 @@
 //!
 //! ## 提交边界与撕裂行
 //!
-//! 「已提交」= 完整落在盘上的最后一行。进程写到一半被杀 ⇒ 最后一行是撕裂的
-//! （不完整 JSON）⇒ 恢复时丢弃并截断到最后一行完整记录——这是**恢复语义的
-//! 一部分**，不是错误。反向用例（DE-035 §6.4）证明该边界真实存在。
+//! 「已提交」= 带上换行提交符的完整记录。进程在记录或换行落盘前被杀 ⇒ 末行未提交，
+//! 恢复时丢弃并截断；即使残片恰好是完整 JSON 也不算已提交。这是**恢复语义的一部分**，
+//! 不是错误。已换行的坏行则是存储损坏：打开必须报错并保留原文件，不能把其后历史截掉。
 //!
 //! 截断是**写方**的语义，因此只有持令牌者才做（`open_readonly`
 //! 从不截断，拿不到令牌的降级写者也不截断）。
@@ -256,8 +256,8 @@ impl WalStore {
     /// `NotTheWriter` 的实例——降级不是失败，
     /// 是「这次你不是写者」这个事实本身。
     ///
-    /// **恢复在这里发生**：持令牌者重放所有完整行，撕裂的尾行被丢弃并截断
-    /// （提交边界，DE-035 §6.1）；非写者只重放，不动文件。
+    /// **恢复在这里发生**：持令牌者重放所有已提交行，未换行的尾行被丢弃并截断
+    /// （提交边界，DE-035 §1）；非写者只重放，不动文件。已换行的坏行使两种打开都失败。
     pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         // 先取令牌、再重放（见模块头「重放必须在持锁之后做」）。锁文件用 `create`
@@ -314,11 +314,11 @@ impl WalStore {
 
     /// **只读**打开：只解析，不动文件、不取令牌。
     ///
-    /// 与 `open` 的差别只在「谁有资格写」：恢复（截断撕裂尾行）
+    /// 与 `open` 的差别只在「谁有资格写」：恢复（截断未提交尾行）
     /// 是**写方**的语义，读方不能顺手做——读数口在会话进行中随时可能被调用，
     /// 而写点恒在当前 EOF：读方若在写方落一行的中途截断了它，剩下的字节会接在
     /// 被截掉的位置之后 ⇒ 那一行静默损坏。解析器仍是同一个（`replay`），
-    /// 撕裂尾行同样丢弃，只是**不改文件**。
+    /// 未提交尾行同样丢弃，只是**不改文件**；已提交的坏行仍使打开失败。
     ///
     /// 文件不存在 ⇒ 空仓（「还没有事实源」是常态，读方不该为了读而创建文件）。
     pub fn open_readonly(path: impl AsRef<Path>) -> std::io::Result<Self> {
@@ -327,31 +327,47 @@ impl WalStore {
         Ok(Self::build(path, events, None))
     }
 
-    /// 重放到最后一行完整记录（撕裂尾行丢弃——**提交边界**，DE-035 §6.1）。
+    /// 重放已提交记录（换行是提交边界，DE-035 §1）。
     ///
     /// 返回 `(事件, 最后一条完整记录的结束偏移)`；文件不存在 ⇒ 空。
-    /// 不写文件：写不写由调用方决定（`open` 截断 /
-    /// `open_readonly` 不动）。
+    /// 未换行的末行一律不算已提交，即使 JSON 恰好完整：`append` 先写记录再写换行，
+    /// 缺换行说明提交动作没有完成。已换行的坏行则是存储损坏，必须报错，不能截断其后
+    /// 历史或把前缀伪装成完整事实源。不写文件：恢复截断只由持令牌的 `open` 执行。
     fn replay(path: &Path) -> std::io::Result<(Vec<Event>, u64)> {
         let mut events = Vec::new();
         if !path.exists() {
             return Ok((events, 0));
         }
         let file = std::fs::File::open(path)?;
+        let mut reader = BufReader::new(file);
         let mut offset = 0u64;
         let mut good_len = 0u64;
-        for line in BufReader::new(file).split(b'\n') {
-            let bytes = line?;
-            let total = bytes.len() as u64 + 1; // 含换行（末行可能无）
+        let mut bytes = Vec::new();
+        loop {
+            bytes.clear();
+            let read = reader.read_until(b'\n', &mut bytes)?;
+            if read == 0 {
+                break;
+            }
+            if bytes.last() != Some(&b'\n') {
+                break;
+            }
+            bytes.pop();
             match serde_json::from_slice::<Event>(&bytes) {
                 Ok(event) => {
                     events.push(event);
-                    offset += total;
+                    offset += read as u64;
                     good_len = offset;
                 }
-                Err(_) => {
-                    // 撕裂尾行：停止重放（后面的内容一律不可信）。
-                    break;
+                Err(error) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!(
+                            "WAL 记录损坏（{}，字节 {offset}，第 {} 行）：{error}",
+                            path.display(),
+                            events.len() + 1
+                        ),
+                    ));
                 }
             }
         }
