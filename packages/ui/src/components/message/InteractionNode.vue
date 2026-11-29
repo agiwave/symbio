@@ -161,9 +161,9 @@
           仅批准只对这一次调用生效，不改变后续权限<template v-if="showSessionScope">；本会话同档免问仅持续到当前会话结束</template><template v-if="showPermanentScope">；此工具永久免问同档会保存到当前审批卡绑定的沙箱档案<template v-if="!confirmPolicy">（当前绑定无效，暂不可保存）</template>，跨会话生效，可在沙箱设置中撤销</template>。
         </p>
         <!-- 审批控制的是「让不让做」，不是「在隔离环境里做」；未选档使用 default，
-             显式 none 才不限制，但两者都不提供进程、容器或网络隔离。 -->
+             显式 none 才不限制。容器隔离是否成立取决于实际启用的 worker 环境。 -->
         <p class="up-sandbox-hint">
-          注意：沙箱审批不等于隔离，工具仍直接在选定的工作目录中执行；本产品不提供进程、容器或网络隔离。
+          注意：沙箱审批不等于隔离；工具在运行时选定的执行环境中执行，容器隔离是否可用取决于实际 worker 配置。
         </p>
       </template>
     </div>

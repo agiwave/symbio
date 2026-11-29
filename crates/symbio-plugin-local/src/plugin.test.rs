@@ -27,6 +27,21 @@ fn codebase_search_is_registered() {
     );
 }
 
+#[test]
+fn missing_config_fields_use_supervised_workspace_defaults() {
+    let defaults = LocalConfig::default();
+    assert_eq!(defaults.autonomy, AutonomyLevel::Supervised);
+    assert!(defaults.workspace_only);
+    assert!(defaults.require_approval_for_medium_risk);
+    assert!(!defaults.block_high_risk_commands);
+
+    let migrated: LocalConfig = serde_json::from_str("{}").unwrap();
+    assert_eq!(migrated.autonomy, AutonomyLevel::Supervised);
+    assert!(migrated.workspace_only);
+    assert!(migrated.require_approval_for_medium_risk);
+    assert!(!migrated.block_high_risk_commands);
+}
+
 /// 工具没有第二条执行面：按工具名走 `route` 一律 `NotFound`。
 ///
 /// 「判闸 + 造 `PortExecContext` + 执行 + 拆信封」只发生在 `port.tool` 的逐调用簿记里；

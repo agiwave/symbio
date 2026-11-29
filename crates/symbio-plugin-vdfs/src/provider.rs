@@ -61,13 +61,11 @@ fn outside_workdir(workdir: &str, addr: &str) -> bool {
     !PathBuf::from(audit_path_key(&target)).starts_with(PathBuf::from(audit_path_key(base)))
 }
 
-/// 工作区外**变更**的审计点：记，不拦。
+/// 工作区外**变更尝试**的审计点。
 ///
-/// `workspace_only` 的缺省仍是放开——改成「只允许工作区」会改变地址规则里
-/// 文档承诺的绝对路径语义，而当前配置面没有白名单根的入口；在拿到真实使用分布
-/// 之前，用审计让这类动作可追溯，而不是替用户做决定（与  同一取舍）。
-/// 只记**变更**（写 / 编辑 / 删除 / 建目录），不记读取：审计要回答「改了什么」，
-/// 不是全量访问日志。
+/// 默认物理层会拒绝工作区外变更；这里在派发前记录尝试，便于区分「模型提出了越界请求」
+/// 与「请求已穿过路径守卫」。若物理层策略被显式放宽，同一审计点仍能追溯实际放行的变更。
+/// 只记**变更**（写 / 编辑 / 删除 / 建目录），不记读取。
 fn audit_outside_workdir(
     ctx: &Arc<dyn PluginInvokeRequest>,
     vctx: &VdfsContext,
@@ -86,7 +84,7 @@ fn audit_outside_workdir(
             .unwrap_or_else(|| "-".to_string());
         symbio_plugin_api::plugin_warn!(
             "vdfs",
-            "LLM 工作区外变更：session={session} op={op} path={addr} workdir={workdir}"
+            "LLM 工作区外变更尝试：session={session} op={op} path={addr} workdir={workdir}"
         );
     }
 }

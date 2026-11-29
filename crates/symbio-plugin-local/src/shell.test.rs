@@ -224,12 +224,67 @@ async fn execute_rejects_empty_command() {
 }
 
 fn supervised_policy() -> Arc<SecurityPolicy> {
+    Arc::new(SecurityPolicy::default())
+}
+
+fn developer_policy() -> Arc<SecurityPolicy> {
     Arc::new(SecurityPolicy::new(crate::policy::PolicyRules {
-        autonomy: crate::policy::AutonomyLevel::Supervised,
-        require_approval_for_medium_risk: true,
-        block_high_risk_commands: false,
+        autonomy: crate::policy::AutonomyLevel::Full,
+        workspace_only: false,
         ..Default::default()
     }))
+}
+
+#[tokio::test]
+async fn prepare_enforces_workspace_paths_by_default() {
+    let outside = tempfile::tempdir().unwrap();
+    let outside_file = outside.path().join("secret.txt");
+    std::fs::write(&outside_file, "secret").unwrap();
+    let outside_file = outside_file.to_string_lossy().replace('\\', "/");
+    let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 60);
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx("cat README.md", sink, None);
+
+    tool.prepare(
+        &json!({ "command": "cat README.md" }),
+        ctx.as_ref(),
+        CapabilityRiskLevel::Medium,
+        &ExecAbortSignal::new(),
+    )
+    .await
+    .expect("工作区相对路径应允许");
+
+    let err = tool
+        .prepare(
+            &json!({ "command": format!("cat \"{outside_file}\"") }),
+            ctx.as_ref(),
+            CapabilityRiskLevel::Medium,
+            &ExecAbortSignal::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PluginError::Forbidden(_)), "{err}");
+}
+
+#[tokio::test]
+async fn developer_mode_can_explicitly_read_outside_workspace() {
+    let outside = tempfile::tempdir().unwrap();
+    let outside_file = outside.path().join("visible.txt");
+    std::fs::write(&outside_file, "visible").unwrap();
+    let outside_file = outside_file.to_string_lossy().replace('\\', "/");
+    let command = format!("cat \"{outside_file}\"");
+    let tool = ShellTool::new(developer_policy(), 60);
+    let (sink, _) = recording_sink();
+    let ctx = make_ctx(&command, sink, None);
+
+    tool.prepare(
+        &json!({ "command": command }),
+        ctx.as_ref(),
+        CapabilityRiskLevel::Medium,
+        &ExecAbortSignal::new(),
+    )
+    .await
+    .expect("显式开发者模式可关闭本地工作区限制");
 }
 
 /// 模型参数自称 approved 不能通过 shell 自己的策略前置。
@@ -364,7 +419,7 @@ mod process_tree_tests {
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("timeout.pid");
         let command = powershell_sleep_command(&pid_file);
-        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 5);
+        let tool = ShellTool::new(developer_policy(), 5);
         let (sink, _) = recording_sink();
         let ctx = make_ctx(&command, sink, Some("tc-timeout-tree"));
 
@@ -385,7 +440,7 @@ mod process_tree_tests {
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("cancel.pid");
         let command = powershell_sleep_command(&pid_file);
-        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 30);
+        let tool = ShellTool::new(developer_policy(), 30);
         let (sink, _) = recording_sink();
         let abort = ExecAbortSignal::new();
         let ctx = make_ctx_with_abort(&command, sink, Some("tc-cancel-tree"), abort.clone());

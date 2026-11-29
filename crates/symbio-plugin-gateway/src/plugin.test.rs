@@ -83,7 +83,7 @@ async fn config_document_reads_current_config() {
     };
     let plugin = Arc::new(GatewayPlugin::new(None, cfg, tdir()));
     let content = plugin
-        .dispatch(&vctx(), PLUGIN_FILE, VdfsRequest::Read)
+        .dispatch(&manager_vctx(), PLUGIN_FILE, VdfsRequest::Read)
         .await
         .unwrap()
         .into_read()

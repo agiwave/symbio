@@ -38,8 +38,8 @@ pub fn is_safe_relative_path(path: &str) -> bool {
 /// 策略规则（可运行期热更的部分；动作计数独立在 `tracker`）。
 ///
 /// 字段与 local 插件的配置文档（`LocalConfig`）一一对应——配置文档是人类入口，
-/// 这里是运行期真源。**默认值即「全放开」是裁决，不是默认没做**：安全边界在审批闸
-/// （工具级风险 + 命令级 `risk_for`），这里管的是用户自己的执行偏好——分层与理由见
+/// 这里是运行期真源。默认值为监督姿态：工作区内执行，中风险需审批，高风险保留
+/// 一次性审批机会；显式 `full` 才关闭本地监督审批。
 #[derive(Debug, Clone)]
 pub struct PolicyRules {
     pub autonomy: AutonomyLevel,
@@ -59,13 +59,13 @@ pub struct PolicyRules {
 impl Default for PolicyRules {
     fn default() -> Self {
         Self {
-            autonomy: AutonomyLevel::Full,
-            workspace_only: false,
+            autonomy: AutonomyLevel::Supervised,
+            workspace_only: true,
             allowed_commands: Vec::new(),
             forbidden_paths: Vec::new(),
             allowed_roots: Vec::new(),
             max_actions_per_hour: 0,
-            require_approval_for_medium_risk: false,
+            require_approval_for_medium_risk: true,
             block_high_risk_commands: false,
         }
     }

@@ -33,7 +33,7 @@
 //! 出口缺席（`route()` 直连调用，如 MCP 网关）⇒ `ExecEventSink::of` 给 `Null`：
 //! 同一份代码照跑，只是不发增量。
 
-use super::policy::SecurityPolicy;
+use super::policy::{command_intent_facts, SecurityPolicy};
 use super::system::{decode_output, validate_params};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,7 @@ use symbio_plugin_api::{
     chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus},
     missing_caller, port_result, CapabilityMeta, ExecAbortSignal, ExecEnv, ExecEventSink,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
-    PortInput, PortOutcome,
+    PortInput, PortOutcome, WORKDIR,
 };
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
@@ -184,6 +184,22 @@ impl ShellTool {
             .security
             .validate_command_execution(&command, approved, threshold)
             .map_err(PluginError::InternalError)?;
+
+        let workdir = ctx.get(WORKDIR).unwrap_or_default();
+        let workspace_dir = std::path::PathBuf::from(shellexpand::tilde(&workdir).into_owned());
+        for fact in command_intent_facts(&command, Some(&workdir)) {
+            if fact.kind == "vdfs_path"
+                && !self
+                    .security
+                    .is_path_allowed_for_read(std::path::Path::new(&fact.value), &workspace_dir)
+                    .await
+            {
+                return Err(PluginError::Forbidden(format!(
+                    "命令路径不在允许的工作区内: {}",
+                    fact.value
+                )));
+            }
+        }
 
         // 频率限制：超限不报错，等待到最早记录滑出窗口后继续；abort 可打断等待。
         // 名额的「判定 + 记录」在 tracker 内原子完成，并发下不会超卖。

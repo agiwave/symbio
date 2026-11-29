@@ -122,9 +122,8 @@ fn has_alternate_data_stream(path: &str) -> bool {
 
 /// 物理文件层的访问策略。
 ///
-/// 只有三类规则：`forbidden_paths` 黑名单、宿主注入的 `protected_roots`，以及可选的
-/// 「限定在工作区 / 白名单根之内」（[`FsPolicy::workspace_only`]，缺省关闭 = 全盘可读，
-/// 仅黑名单兜底）。
+/// 只有三类规则：`forbidden_paths` 黑名单、宿主注入的 `protected_roots`，以及默认开启的
+/// 「限定在工作区 / 白名单根之内」（[`FsPolicy::workspace_only`]）。
 ///
 /// 黑名单按**路径段**比，认的正是 `/` 打头与 `~` 打头的形态：`/etc/passwd` 命中
 /// `/etc`、`~/secrets` 命中 `~/…`。绝对锚点地址（见 [`join_target`]）能走到这里，
@@ -144,7 +143,7 @@ pub struct FsPolicy {
 impl Default for FsPolicy {
     fn default() -> Self {
         Self {
-            workspace_only: false,
+            workspace_only: true,
             allowed_roots: Vec::new(),
             forbidden_paths: vec![
                 "/etc".into(),

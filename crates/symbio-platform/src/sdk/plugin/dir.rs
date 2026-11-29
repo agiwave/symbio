@@ -906,6 +906,17 @@ pub trait PluginConfigMount: Send + Sync + 'static {
 /// 在宿主 crate 里为 `T: PluginConfigMount` 实现外来 trait 会撞 orphan 规则。
 /// 故改为「一个自由函数 + 一个展开宏」：函数仍是唯一实现，各插件用
 /// `impl_config_mount_vdfs!` 声明自己走这条骨架。
+fn ensure_config_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("插件配置缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn config_mount_dispatch<T: PluginConfigMount + ?Sized>(
     this: &T,
     ctx: &VdfsContext,
@@ -941,17 +952,14 @@ pub async fn config_mount_dispatch<T: PluginConfigMount + ?Sized>(
         }
         VdfsRequest::Read => {
             if path == PLUGIN_FILE {
+                ensure_config_manager(ctx)?;
                 return Ok(VdfsResponse::Read(file.read(this.config_slot()).await?));
             }
             Err(not_found())
         }
         VdfsRequest::Write { content } => {
             if path == PLUGIN_FILE {
-                let host = vdfs_host_ctx(ctx)
-                    .map_err(|_| VdfsError::Forbidden("插件配置缺少可信宿主上下文".into()))?;
-                if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-                    return Err(VdfsError::Forbidden("只有管理界面可以修改插件配置".into()));
-                }
+                ensure_config_manager(ctx)?;
                 let resp = file.apply(this.config_slot(), &content).await?;
                 // 副作用在 apply 之后：新配置已进槽 / 已落盘 / 已广播
                 this.after_write().await;

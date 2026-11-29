@@ -880,7 +880,8 @@ describe('MessageNode：工具确认的授权范围', () => {
     const note = w.find('.up-sandbox-hint')
     expect(note.exists()).toBe(true)
     expect(note.text()).toContain('不等于隔离')
-    expect(note.text()).toContain('不提供进程、容器或网络隔离')
+    expect(note.text()).toContain('取决于实际 worker 配置')
+    expect(note.text()).not.toContain('不提供进程、容器或网络隔离')
   })
 
   it('旧审批卡没有 scope/policy 仍可渲染：once 与拒绝可用，不猜长期放行', () => {

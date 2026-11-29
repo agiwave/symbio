@@ -116,7 +116,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `session_enabled` / `session_max_bytes` / `session_inject_max_bytes`（会话作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `setting` | `<根>/setting/PLUGIN.yml` | `agents_file_name`（两级指令文件名，默认 `AGENTS.md`；工作区级存在即覆盖智能体级） / `display_name` / `description` / `reply_language` / `verbosity`（字段全表见 `setting/config.rs::SettingConfig`） |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
-| `local` | `<根>/local/PLUGIN.yml` | `shell_enabled` / `file_enabled` / `shell_timeout` / `autonomy`（readonly\|supervised\|full，默认 full）/ `workspace_only` / `allowed_commands`（**空 = 不限制**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk` / `block_high_risk_commands`（字段全表见 `local/local_config.rs::LocalConfig`） |
+| `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |
 | `gateway` | `<根>/gateway/PLUGIN.yml` | 见下 |
 | `telegram` | `<根>/telegram/PLUGIN.yml` | 见下 |
 | `model` | `<根>/model/PLUGIN.yml` | `default_provider_id`（只有跨条目状态；每个 Provider 的明细是资源，见下） |
@@ -126,6 +126,11 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | `skill` | `<根>/skill/PLUGIN.yml` | `skill_compile_enabled`（字段全表见 `skill/types.rs::SkillConfig`） |
 | `conation` | `<根>/conation/PLUGIN.yml` | `conation_enabled`（字段全表见 `conation/config.rs::ConationConfig`） |
 | `task` | `<根>/task/PLUGIN.yml` | `readyset_cap`（字段全表见 `task/config.rs::TaskConfig`） |
+
+`local` 缺省采用监督姿态：中风险命令需要批准，高风险命令默认仍提供一次性审批机会，
+`workspace_only=true` 同时约束文件操作与 shell 命令中的工作区外路径。`autonomy=full`
+是显式开发者选择，只关闭本地监督审批，不关闭平台审批、路径守卫或 VDFS 访问控制。
+普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。
 
 > **对话面两个插件的 `model` 填的是 provider 条目的 id**（`<根>/model/<id>/`），不是模型名——
 > **温度是条目的参数**（`provider.json`），因此它们各自不需要 `temperature` 键：换条目就是换温度。

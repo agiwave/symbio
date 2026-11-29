@@ -412,9 +412,13 @@ async fn a_physical_path_into_the_package_is_judged_too() {
     vdfs.read(&ctx, &dir.join("memory/AGENTS.md").to_string_lossy())
         .await
         .unwrap();
-    // 目录外的绝对路径不归它管：闸门放行，物理层照常读（它确实存在）。
+    // 目录外的绝对路径不归 Agent 清单管，但默认物理层仍必须拒绝工作区外访问。
     let outside = std::env::temp_dir().join(format!("symbio-outside-{}.txt", std::process::id()));
     std::fs::write(&outside, "包外").unwrap();
-    vdfs.read(&ctx, &outside.to_string_lossy()).await.unwrap();
+    let rejected = vdfs.read(&ctx, &outside.to_string_lossy()).await;
+    assert!(
+        matches!(rejected, Err(symbio_plugin_api::VdfsError::Forbidden(_))),
+        "{rejected:?}"
+    );
     let _ = std::fs::remove_file(&outside);
 }

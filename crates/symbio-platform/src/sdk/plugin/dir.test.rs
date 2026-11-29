@@ -503,6 +503,95 @@ fn saving_config_sanitizes_carried_icon() {
         .contains_key(PLUGIN_KEY_ICON));
 }
 
+struct TestConfigMount {
+    file: PluginConfigFile,
+    config: RwLock<Value>,
+}
+
+impl PluginConfigMount for TestConfigMount {
+    type Config = Value;
+    const TITLE: &'static str = "测试配置";
+
+    fn config_file(&self) -> &PluginConfigFile {
+        &self.file
+    }
+
+    fn config_slot(&self) -> &RwLock<Self::Config> {
+        &self.config
+    }
+}
+
+fn config_mount_at(tmp: &Path) -> TestConfigMount {
+    TestConfigMount {
+        file: PluginConfigFile::new(dir_at(tmp), "测试配置", definition()),
+        config: RwLock::new(json!({ "port": 8080, "api_key": "secret" })),
+    }
+}
+
+fn config_ctx(caller: Option<VdfsCaller>) -> VdfsContext {
+    let host: std::sync::Arc<dyn crate::kernel::plugin::PluginInvokeRequest> =
+        std::sync::Arc::new(crate::kernel::plugin::PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        host.set(VDFS_CALLER, caller);
+    }
+    crate::sdk::vdfs::vdfs_context(&host)
+}
+
+#[tokio::test]
+async fn config_body_requires_manager_but_metadata_stays_visible() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let mount = config_mount_at(tmp.path());
+
+    for caller in [None, Some(VdfsCaller::Model)] {
+        let ctx = config_ctx(caller);
+        assert!(
+            config_mount_dispatch(&mount, &ctx, "", VdfsRequest::List {})
+                .await
+                .is_ok()
+        );
+        assert!(config_mount_dispatch(&mount, &ctx, "", VdfsRequest::Stat)
+            .await
+            .is_ok());
+        let read = config_mount_dispatch(&mount, &ctx, PLUGIN_FILE, VdfsRequest::Read).await;
+        assert!(matches!(read, Err(VdfsError::Forbidden(_))), "{read:?}");
+        let write = config_mount_dispatch(
+            &mount,
+            &ctx,
+            PLUGIN_FILE,
+            VdfsRequest::Write {
+                content: VdfsContent::text(r#"{"port": 1}"#),
+            },
+        )
+        .await;
+        assert!(matches!(write, Err(VdfsError::Forbidden(_))), "{write:?}");
+    }
+    assert_eq!(
+        *mount.config.read().await,
+        json!({ "port": 8080, "api_key": "secret" })
+    );
+
+    let manager = config_ctx(Some(VdfsCaller::Manager));
+    let VdfsResponse::Read(content) =
+        config_mount_dispatch(&mount, &manager, PLUGIN_FILE, VdfsRequest::Read)
+            .await
+            .unwrap()
+    else {
+        panic!("应为 Read 响应");
+    };
+    assert!(content.text.unwrap().contains("secret"));
+    config_mount_dispatch(
+        &mount,
+        &manager,
+        PLUGIN_FILE,
+        VdfsRequest::Write {
+            content: VdfsContent::text(r#"{"port": 9090}"#),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(*mount.config.read().await, json!({ "port": 9090 }));
+}
+
 /// 插件写自己的配置**不得冲掉身份与装配位**——它们不是配置
 ///
 /// 否则「在设置页保存一次配置」就等于把停用的插件启用了，或把用户改过的标题

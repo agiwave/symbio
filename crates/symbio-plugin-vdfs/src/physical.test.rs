@@ -79,8 +79,8 @@ async fn writes_then_reads_back_relative_address() {
         .dispatch(&ctx, "/symbio-anchor-probe-a7c1.txt", VdfsRequest::Read)
         .await;
     assert!(
-        matches!(anchored, Err(VdfsError::NotFound(_))),
-        "锚点地址不该命中工作区里的 a.txt：{anchored:?}"
+        matches!(anchored, Err(VdfsError::Forbidden(_))),
+        "默认工作区策略应拒绝锚点地址，而不是命中工作区里的 a.txt：{anchored:?}"
     );
     let _ = std::fs::remove_dir_all(&base);
 }
@@ -796,21 +796,19 @@ async fn missing_workdir_param_is_internal_error() {
 #[test]
 fn forbidden_prefix_blocks_both_directions() {
     let p = FsPolicy::default();
-    let ws = PathBuf::from("/tmp/ws");
+    let ws = temp("ws");
     assert!(!p.readable(Path::new("/etc/passwd"), &ws));
     assert!(!p.writable(Path::new("/etc/passwd"), &ws));
-    assert!(p.readable(Path::new("/tmp/ok.txt"), &ws));
+    assert!(p.readable(&ws.join("ok.txt"), &ws));
 }
 
-/// `workspace_only` 开启后，工作区外的绝对路径被拒、白名单根仍放行
+/// 默认策略限定工作区：工作区外的绝对路径被拒、白名单根仍放行。
 #[test]
-fn workspace_only_confines_absolute_paths() {
+fn default_policy_confines_absolute_paths() {
     let ws = temp("ws");
     let outside = temp("outside");
-    let p = FsPolicy {
-        workspace_only: true,
-        ..Default::default()
-    };
+    let p = FsPolicy::default();
+    assert!(p.workspace_only);
     assert!(p.readable(&ws.join("a.txt"), &ws));
     assert!(!p.readable(&outside.join("a.txt"), &ws));
 
@@ -828,10 +826,45 @@ fn workspace_only_confines_absolute_paths() {
 // （规则只有一份实现，测试随之只有一份）。这里只验**策略集成**：
 // 规则接上 `FsPolicy` 之后，哪些路径被真的拦住。
 
+#[tokio::test]
+async fn default_fs_rejects_outside_reads_and_mutations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("workspace");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("sentinel.txt"), "keep").unwrap();
+    let fs = PhysicalFs::new();
+    let ctx = ctx_in(&base);
+    let outside_addr = outside.to_string_lossy().into_owned();
+
+    for request in [
+        VdfsRequest::Read,
+        VdfsRequest::List {},
+        VdfsRequest::Stat,
+        VdfsRequest::Write {
+            content: VdfsContent::text("owned"),
+        },
+        VdfsRequest::Mkdir,
+        VdfsRequest::Delete { recursive: true },
+    ] {
+        let result = fs.dispatch(&ctx, &outside_addr, request).await;
+        assert!(matches!(result, Err(VdfsError::Forbidden(_))), "{result:?}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(outside.join("sentinel.txt")).unwrap(),
+        "keep"
+    );
+    assert!(!outside.join("owned").exists());
+}
+
 /// 黑名单命中即拒：`/etcfoo` 放行、`/etc` 拦截
 #[test]
 fn blacklist_rejects_only_real_hits() {
-    let p = FsPolicy::default();
+    let p = FsPolicy {
+        workspace_only: false,
+        ..Default::default()
+    };
     let ws = temp("ws");
     assert!(!p.readable(Path::new("/etc/passwd"), &ws));
     assert!(p.readable(Path::new("/etcfoo/a.txt"), &ws));

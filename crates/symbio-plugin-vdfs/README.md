@@ -60,12 +60,13 @@ impl: done
 - **变更投递不经本插件**：provider 回调由访问层接到事件总线
  （`host::event_bus_sink`），少一跳、少一个长驻任务。
 - **隐藏是机制级**：`VdfsNode.hidden` —— 列表不出现、可达性不变。
-- **路径守卫**：物理层黑名单 + 解析符号链接后复验（防链接逃逸）；写路径拒绝符号链接。
- Windows `canonicalize` 的 `\\?\` 前缀在比较前剥掉（`normalize_for_comparison`）。
-- **物理层策略与形状**：`FsPolicy` = `forbidden_paths` 黑名单 + 可选的
- `workspace_only` / `allowed_roots`（缺省关闭 = 全盘可读、仅黑名单兜底）；
- LLM 链路对**工作目录之外的绝对地址**做写 / 编辑 / 删除 / 建目录时记一条告警
- （`provider.rs::audit_outside_workdir`，记而不拦；相对地址恒在工作目录内，不记读）；
+- **路径守卫**：物理层默认限定当前工作区，黑名单与宿主保护根在读、列、`stat` 和所有变更上
+  统一拒绝；解析符号链接后复验（防链接逃逸）；写路径拒绝符号链接。绝对地址仍是合法语法，
+   但不等于工作区外授权。Windows `canonicalize` 的 `\\?\` 前缀在比较前剥掉
+  （`normalize_for_comparison`）。
+- **物理层策略与形状**：`FsPolicy` = `forbidden_paths` 黑名单 + 默认开启的
+  `workspace_only` / `allowed_roots`；LLM 链路对**工作目录之外的变更尝试**记一条告警
+  （`provider.rs::audit_outside_workdir`），默认由物理层拒绝；相对地址恒在工作目录内，不记读；
  读上限 10MB、列目录上限 2000 项、非 UTF-8 名称跳过；`list` 目录在前、各自按名
  升序，文件 `rw` / 目录 `wlt`；图片扩展名映射为 `binary = true` + MIME，`read`
  返回 base64（多模态）。

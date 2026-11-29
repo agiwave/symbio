@@ -51,8 +51,10 @@ fn config_definition() -> DetailDefinition {
                     },
                     DetailOption {
                         value: "full".into(),
-                        label: "完全自主".into(),
-                        description: None,
+                        label: "完全自主（开发者模式）".into(),
+                        description: Some(
+                            "关闭本地命令的监督审批；平台审批与路径守卫仍然生效".into(),
+                        ),
                     },
                 ],
                 match d.autonomy {
@@ -97,8 +99,8 @@ fn config_definition() -> DetailDefinition {
             ),
             DetailField::toggle(
                 "workspace_only",
-                "限制读取在工作区内",
-                "开启后绝对路径读取仅限工作区与下方白名单根目录",
+                "限制文件访问在工作区内",
+                "开启后命令与文件读取的绝对路径仅限工作区与下方白名单根目录",
                 d.workspace_only,
             ),
             DetailField::list(
@@ -113,8 +115,8 @@ fn config_definition() -> DetailDefinition {
             ),
             DetailField::list(
                 "allowed_roots",
-                "额外允许的读取根目录",
-                "每行一个绝对路径，仅在「限制读取在工作区内」开启时生效",
+                "额外允许的根目录",
+                "每行一个绝对路径，仅在「限制文件访问在工作区内」开启时生效",
             ),
         ],
     });

@@ -4,9 +4,8 @@ use super::policy::{AutonomyLevel, PolicyRules};
 
 /// 本地工具配置（`<根>/local/PLUGIN.yml`）
 ///
-/// 策略字段的默认值即「全放开」——与 [`PolicyRules::default`] 同一口径
-/// （理由见其文档）。容器级 `#[serde(default)]`：旧配置文件缺字段时逐字段
-/// 回落默认值，不要求用户配置全量键。
+/// 策略字段默认采用监督姿态：限定工作区，中风险命令需审批，高风险命令保留审批机会。
+/// 容器级 `#[serde(default)]`：旧配置文件缺字段时逐字段回落默认值，不要求用户配置全量键。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LocalConfig {
@@ -25,18 +24,18 @@ pub struct LocalConfig {
     pub block_high_risk_commands: bool,
 }
 
-// 手写而非 derive：`AutonomyLevel` 的 derive 默认是 Supervised，与「默认全放开」相悖
+// 手写而非 derive：默认安全姿态必须与配置文档和运行期策略保持同一口径。
 impl Default for LocalConfig {
     fn default() -> Self {
         Self {
             shell_timeout: 60,
-            autonomy: AutonomyLevel::Full,
-            workspace_only: false,
+            autonomy: AutonomyLevel::Supervised,
+            workspace_only: true,
             allowed_commands: Vec::new(),
             forbidden_paths: Vec::new(),
             allowed_roots: Vec::new(),
             max_actions_per_hour: 0,
-            require_approval_for_medium_risk: false,
+            require_approval_for_medium_risk: true,
             block_high_risk_commands: false,
         }
     }
