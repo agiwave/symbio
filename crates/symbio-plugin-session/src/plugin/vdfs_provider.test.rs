@@ -13,7 +13,9 @@ use symbio_platform::kernel::vdfs::VdfsProvider;
 // 地址构造辅助：只被本测试用，故不经 `plugin.rs` 的共享面转出（那里会让
 // `unused_imports` 误报——它看不见「仅经 glob 链使用」的再导出）。
 use crate::plugin::nodes::{message_dir_path, message_path};
+use symbio_platform::kernel::keys::SymbioKey;
 use symbio_platform::kernel::vdfs::VdfsChange;
+use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 // 每例独占存储根；guard 在插件之后释放，失败时也会清理。
 fn fixture() -> (tempfile::TempDir, SessionPlugin) {
     let dir = tempfile::tempdir().unwrap();
@@ -280,7 +282,7 @@ async fn resume_waits_for_active_turn_before_reattaching_round() {
 // ==================== VDFS provider ====================
 
 fn vctx() -> VdfsContext {
-    VdfsContext::empty()
+    manager_vctx()
 }
 
 fn manager_vctx() -> VdfsContext {
@@ -900,6 +902,143 @@ async fn write_merges_metadata_shallowly() {
     );
     assert_eq!(s.metadata["title"], serde_json::json!("改名"));
     assert_eq!(s.display_title(), "改名");
+}
+
+#[tokio::test]
+async fn model_cannot_create_or_mutate_session_policy_metadata() {
+    let (_dir, p) = fixture();
+    p.dispatch(
+        &manager_vctx(),
+        "s1",
+        VdfsRequest::Write {
+            content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"default","title":"原题"}}"#)
+                .with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let before = p.session_of("s1").await.unwrap().metadata;
+    let req: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    req.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Model,
+    );
+    let ctx = symbio_plugin_api::vdfs_context(&req);
+
+    for (path, body) in [
+        ("s1", r#"{"metadata":{"sandbox_id":"none"}}"#),
+        ("s2", r#"{"metadata":{"sandbox_id":"none"}}"#),
+    ] {
+        let err = p
+            .dispatch(
+                &ctx,
+                path,
+                VdfsRequest::Write {
+                    content: VdfsContent::text(body).with_create(),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    }
+    assert_eq!(p.session_of("s1").await.unwrap().metadata, before);
+    assert!(matches!(
+        p.session_of("s2").await,
+        Err(VdfsError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn session_metadata_authority_cannot_be_spoofed_through_request_metadata() {
+    let (_dir, p) = fixture();
+    let req: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::from_parts(
+            serde_json::json!({}),
+            Some(&serde_json::Map::from_iter([(
+                TRUSTED_VDFS_WRITE.name().to_string(),
+                serde_json::json!("true"),
+            )])),
+        ));
+    let key_only: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    key_only.set(TRUSTED_VDFS_WRITE, ());
+    for ctx in [
+        VdfsContext::empty(),
+        symbio_plugin_api::vdfs_context(&req),
+        symbio_plugin_api::vdfs_context(&key_only),
+    ] {
+        let err = p
+            .dispatch(
+                &ctx,
+                "s1",
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"none"}}"#)
+                        .with_create(),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    }
+    assert!(matches!(
+        p.session_of("s1").await,
+        Err(VdfsError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn trusted_internal_authority_only_creates_a_named_session() {
+    let (_dir, p) = fixture();
+    p.dispatch(
+        &manager_vctx(),
+        "parent",
+        VdfsRequest::Write {
+            content: VdfsContent::text("{}").with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let req: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    req.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Model,
+    );
+    req.set(TRUSTED_VDFS_WRITE, ());
+    let ctx = symbio_plugin_api::vdfs_context(&req);
+
+    let created = p
+        .dispatch(
+            &ctx,
+            "child",
+            VdfsRequest::Write {
+                content: VdfsContent::text(
+                    r#"{"metadata":{"parent_session_id":"parent","title":"子会话"}}"#,
+                )
+                .with_create(),
+            },
+        )
+        .await
+        .unwrap()
+        .into_write()
+        .unwrap();
+    assert!(created.created);
+    let before = p.session_of("child").await.unwrap().metadata;
+    for (path, content) in [
+        ("child", VdfsContent::text(r#"{"title":"覆盖"}"#)),
+        (
+            "",
+            VdfsContent::text(r#"{"metadata":{"title":"匿名"}}"#).with_create(),
+        ),
+    ] {
+        let err = p
+            .dispatch(&ctx, path, VdfsRequest::Write { content })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    }
+    assert_eq!(p.session_of("child").await.unwrap().metadata, before);
 }
 
 /// 配置写入：校验先于一切（字段级错误），坏值不会改动内存。

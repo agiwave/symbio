@@ -35,13 +35,14 @@ use super::plugin::SessionPlugin;
 use super::types::{is_packed, workspace_key, Session};
 use serde_json::{json, Value};
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::kernel::plugin::PluginError;
+use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequestExt};
 use symbio_plugin_api::clock_now_ms;
 
 use symbio_platform::kernel::vdfs::{
-    VdfsContent, VdfsError, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    VdfsContent, VdfsContext, VdfsError, VdfsResponse, VdfsResult, VdfsWriteResponse,
 };
-use symbio_plugin_api::vdfs_from_plugin_error;
+use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
+use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
 
 /// 「重置会话」动作的标识（`action(<id>, ACTION_RESET)`）。
 ///
@@ -60,9 +61,21 @@ impl SessionPlugin {
     /// 新建分支另有一层优先级（路径名 → 显式 `title`）。
     pub(crate) async fn session_upsert(
         &self,
+        ctx: &VdfsContext,
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<VdfsResponse> {
+        let host = vdfs_host_ctx(ctx)
+            .map_err(|_| VdfsError::Forbidden("会话 metadata 缺少可信宿主上下文".into()))?;
+        let caller = host.get(VDFS_CALLER);
+        let manager = caller == Some(VdfsCaller::Manager);
+        let internal_create =
+            caller == Some(VdfsCaller::Model) && host.get(TRUSTED_VDFS_WRITE).is_some();
+        if !manager && !internal_create {
+            return Err(VdfsError::Forbidden(
+                "只有管理界面或会话内部编排可以写会话 metadata".into(),
+            ));
+        }
         let text = content.text.as_deref().unwrap_or("");
         let value: Value = if text.trim().is_empty() {
             json!({})
@@ -89,6 +102,11 @@ impl SessionPlugin {
             },
             None => None,
         };
+        if !manager && (existing.is_some() || !content.create || named.is_none()) {
+            return Err(VdfsError::Forbidden(
+                "会话内部创建凭据只能新建具名会话，不能覆盖或匿名创建".into(),
+            ));
+        }
 
         // 一工作区一活跃会话：**匿名新建**（UI 的「新建会话」——只说建在哪，不说
         // 叫什么）若目标工作区已有活跃会话，不建第二份，直接把既有会话的 id 交回

@@ -24,12 +24,13 @@ use super::setting::HeartbeatConfig;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
+use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
 use symbio_plugin_api::PLUGIN_ID_SESSION;
 use symbio_plugin_api::{
-    missing_caller, port_result, vdfs_context, CapabilityMeta, DynVdfsProvider, ExecEnv,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
-    PortInput, PortOutcome, SandboxFact, VdfsContent, VdfsContext, VdfsRequest, VdfsResponse,
-    SESSION_ID,
+    descend_addr, join_addr, missing_caller, port_result, vdfs_context, CapabilityMeta,
+    DynVdfsProvider, ExecEnv, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginMessageWire, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFact,
+    VdfsCaller, VdfsContent, VdfsContext, VdfsRequest, VdfsResponse, SESSION_ID,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -234,6 +235,21 @@ async fn save(
     hb: &HeartbeatConfig,
 ) -> Result<(), PluginError> {
     let body = json!({ "metadata": { "heartbeat": hb.view() } });
+    let addr = join_addr(
+        &descend_addr("", ""),
+        &format!("{PLUGIN_ID_SESSION}/{session_id}"),
+    );
+    let invoke = PluginMessageWire {
+        metadata: json!({ "path": ROUTE_VDFS_WRITE }),
+        payload: json!({
+            "path": addr,
+            "text": body.to_string(),
+        }),
+    };
+    // 写入目标与切片由工具代码固定，经可信分发桥执行，不把 Manager 身份暴露给 Model。
+    if let Some(result) = symbio_http::dispatch_session_invoke(invoke, VdfsCaller::Manager).await {
+        return result.map(|_| ()).map_err(PluginError::InternalError);
+    }
     provider
         .dispatch(
             vctx,

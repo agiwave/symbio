@@ -543,7 +543,12 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         .clone()
         .get_vfs_provider()
         .expect("容器有组合视图");
-    let vctx = vdfs_context(&host());
+    let host = host();
+    host.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Manager,
+    );
+    let vctx = vdfs_context(&host);
     let mut create = VdfsContent::text("");
     create.create = true;
     provider

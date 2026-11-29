@@ -107,7 +107,7 @@ impl SessionPlugin {
                         "写会话挂载根需要 create 意图：目录自身没有可覆盖的目标",
                     ));
                 }
-                self.session_upsert(path, &content).await
+                self.session_upsert(ctx, path, &content).await
             }
             VdfsRequest::Delete { .. } => {
                 Err(VdfsError::Forbidden("会话挂载根不可删除".to_string()))
@@ -122,6 +122,7 @@ impl SessionPlugin {
     /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**会话内部**视图。
     pub(super) async fn session_at(
         &self,
+        ctx: &VdfsContext,
         path: &str,
         id: &str,
         req: VdfsRequest,
@@ -176,7 +177,7 @@ impl SessionPlugin {
             // 会话本身（`path` 即会话 id —— 具名新建时它就是**身份**，见
             // `session_upsert` 的 `create` 分支；`id` 由地址末段给出，不再由
             // provider 另生成一个）
-            VdfsRequest::Write { content } => self.session_upsert(path, &content).await,
+            VdfsRequest::Write { content } => self.session_upsert(ctx, path, &content).await,
             VdfsRequest::Delete { .. } => {
                 // 存在性校验：删除不存在的会话应报 NotFound 而非静默成功
                 self.session_of(id).await?;

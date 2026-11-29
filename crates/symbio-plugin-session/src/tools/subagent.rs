@@ -54,7 +54,7 @@ use super::behavior::{ASSIGN_WORK, DELEGATION_PROMISE};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use symbio_platform::sdk::keys::SOURCE_PRINCIPAL;
+use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
 use symbio_plugin_api::chat_node::{
     ChatNode, MessageContent, NodeKind, NodeRole, NodeStatus, ResumeAction, ResumeRequest,
 };
@@ -945,9 +945,11 @@ async fn register_subsession(
     })?;
     let addr = format!("{PLUGIN_ID_SESSION}/{session_id}");
     let body = json!({ "metadata": metadata }).to_string();
+    let write_ctx = ctx.fork();
+    write_ctx.set(TRUSTED_VDFS_WRITE, ());
     provider
         .dispatch(
-            &vdfs_context(ctx),
+            &vdfs_context(&write_ctx),
             &addr,
             VdfsRequest::Write {
                 content: VdfsContent::text(body).with_create(),

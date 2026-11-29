@@ -292,6 +292,12 @@ export default defineCase(
       const rows = [];
       for (const sid of [SID_OK, SID_BROAD]) {
         const texts = await userTexts(sid).catch((e) => `读取失败: ${e?.message ?? e}`);
+        const msgs = (await readSessionMessages(cli, sid).catch((e) => `读取失败: ${e?.message ?? e}`)) ?? [];
+        const toolResults = Array.isArray(msgs)
+          ? msgs
+              .filter((m) => msgRoleOf(m) === 'tool')
+              .map((m) => ({ parent_id: m.parent_id, status: m.status, content: m.content, meta: m.meta }))
+          : msgs;
         const ready = await statsOf(sid)
           .then((d) => d?.readyset ?? null)
           .catch((e) => `读取失败: ${e?.message ?? e}`);
@@ -300,7 +306,7 @@ export default defineCase(
           ? { status: node.status, updated_at: node.updated_at, heartbeat: node.metadata?.heartbeat ?? null }
           : node;
         rows.push(
-          `  ${sid}｜转写用户发言=${JSON.stringify(texts)}｜就绪集=${JSON.stringify(ready)}｜调度输入=${JSON.stringify(timing)}`,
+          `  ${sid}｜转写用户发言=${JSON.stringify(texts)}｜工具结果=${JSON.stringify(toolResults)}｜就绪集=${JSON.stringify(ready)}｜调度输入=${JSON.stringify(timing)}`,
         );
       }
       const reqCount = await llm.requests().then((r) => r.length).catch(() => -1);

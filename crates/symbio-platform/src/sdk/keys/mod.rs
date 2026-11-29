@@ -148,6 +148,27 @@ impl SymbioKey for VdfsCallerKey {
     }
 }
 pub const VDFS_CALLER: VdfsCallerKey = VdfsCallerKey;
+
+/// 进程内编排显式授予的 VDFS 写凭据；不是调用主体，也不替代 provider 的权限判定。
+pub struct TrustedVdfsWriteKey;
+impl SymbioKey for TrustedVdfsWriteKey {
+    type Value = ();
+    const WIRE: bool = false;
+
+    fn name(&self) -> &'static str {
+        "trusted_vdfs_write"
+    }
+
+    fn parse(&self, _s: &str) -> Option<Self::Value> {
+        None
+    }
+
+    fn format(&self, _v: &Self::Value) -> String {
+        self.name().to_string()
+    }
+}
+pub const TRUSTED_VDFS_WRITE: TrustedVdfsWriteKey = TrustedVdfsWriteKey;
+
 // 入站请求的**来源主体**（DE-001 §12 跨体承诺的「向谁宣告」）：调用方经请求
 // `metadata.source_principal` 声明「这条消息是谁发的」（完整主体名，如
 // `agent:main`）；网关 `build_ctx` 把 metadata 落进 ctx，会话插件的收件箱入队口

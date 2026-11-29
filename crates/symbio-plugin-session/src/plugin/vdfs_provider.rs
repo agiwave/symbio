@@ -64,7 +64,7 @@ impl VdfsProvider for SessionPlugin {
         }
         match parse_session_path(path)? {
             VdfsSessionPath::Root => self.root_at(ctx, path, req).await,
-            VdfsSessionPath::Session(id) => self.session_at(path, id, req).await,
+            VdfsSessionPath::Session(id) => self.session_at(ctx, path, id, req).await,
             VdfsSessionPath::Messages { id, mid } => {
                 self.messages_at(ctx, path, id, mid, req).await
             }
