@@ -151,6 +151,7 @@
             :key="store.activeAddr || 'none'"
             :sessionId="store.activeId ?? ''"
             :sessionAddr="store.activeAddr"
+            :read-only="readOnly"
           />
         </div>
       </template>
@@ -217,7 +218,7 @@ import ReadingMeter from '@/components/common/ReadingMeter.vue'
 import LoadingElapsed from '@/components/common/LoadingElapsed.vue'
 import SessionChangesList from './SessionChangesList.vue'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
-import { mergeDetailActions, vdfsJoin, type DetailAction } from '@/schemas/vdfs'
+import { vdfsJoin, type DetailAction } from '@/schemas/vdfs'
 import { readSessionStats, type SessionStats } from '@/services/sessionStats'
 import { connectionStatus } from '@/services/connectionStatus'
 import {
@@ -227,33 +228,37 @@ import {
 } from '@/services/sessionChanges'
 
 const props = defineProps<{
-  /** 会话自有动作（如「进入下一级」），由 Session ← VdfsSessionDetail 从节点定义投影 */
+  /** 会话动作（如「进入下一级」「重置」），由 Session ← VdfsSessionDetail 从节点定义投影 */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（定义 `disabled_when` 的投影结果） */
   actionDisabled?: boolean[]
-  /** 机制动作注入（页面单一定义点计算：删除等），与自身按钮并排渲染 */
-  mechanismActions?: DetailAction[]
-  /** 正在执行的机制动作 id（驱动其进行中文案） */
-  mechanismBusy?: string | null
+  /** 动作执行中（精确到 id；只让该按钮显示进行中文案） */
+  busyActionId?: string | null
+  /**
+   * 只读（节点访问位不含 `w`）：不出现输入面，转写照常可读。
+   *
+   * 由会话详情按**节点访问位**传入（见 `Session.vue`），这里不再自己从 store
+   * 推断——节点是这一页的权威来源，且「只读」是机制语义而非会话业务。
+   */
+  readOnly?: boolean
 }>()
 
 const emit = defineEmits<{
-  /** 动作上抛（Session 分发到页面层机制通道：delete / open-container） */
+  /** 动作上抛（Session 译成页面层统一的两参契约）；执行归后端 / 页面机制 */
   (e: 'action', action: DetailAction): void
-  /** 打开一个 VDFS 节点（变更行指向的文件）；呈现方式由页面层决定 */
-  (e: 'open-node', addr: string): void
+  /** 渲染器自己完成的事（如变更行导航）→ 交给页面执行的后续动作 */
+  (e: 'effect', effect: unknown): void
 }>()
 
-/** 动作区 = 自有 + 机制（去重合并、位置与忙态/禁用对齐由机制唯一实现） */
-const merged = computed(() =>
-  mergeDetailActions(
-    props.actions ?? [],
-    props.mechanismActions ?? [],
-    [],
-    props.actionDisabled ?? [],
-    props.mechanismBusy ?? null
-  )
-)
+/** 动作区 = 节点自述的动作（后端声明），忙态 / 禁用按索引对齐 */
+const merged = computed(() => {
+  const actions = props.actions ?? []
+  return {
+    actions,
+    busy: actions.map((a) => a.id === props.busyActionId),
+    disabled: props.actionDisabled ?? [],
+  }
+})
 
 const store = useSessionsStore()
 // 连接状态是只读视图（写口在 `services/connectionStatus`，由事件总线调用）。
@@ -567,7 +572,7 @@ async function loadChanges() {
  */
 function openChange(row: ChangeRow) {
   if (!store.activeAddr) return
-  emit('open-node', vdfsJoin(store.activeAddr, row.address))
+  emit('effect', { kind: 'reveal', address: vdfsJoin(store.activeAddr, row.address) })
 }
 </script>
 

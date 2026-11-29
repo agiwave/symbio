@@ -1,22 +1,20 @@
 /**
  * VdfsFormDetail — VDFS `form` 渲染器的**传参基线**（happy-dom）
  *
- * 本渲染器只做两件事：把详情定义适配成 DetailForm 的 `binding: 'option'` 通道，
- * 并把**页面算好的**机制动作（重命名 / 删除）与取值原样下传。
- *
- * 它**不自行判断**机制动作该不该出现——那是页面的单点职责
- * （`useVdfs.mechanismActions`）；机制动作与定义动作的合并、同 id 去重则归
- * `mergeDetailActions`（见 `schemas/__tests__/vdfs-form.spec.ts`）。
+ * 本渲染器只做一件事：把详情定义适配成 DetailForm 的 `binding: 'option'` 通道。
+ * 动作按钮来自**节点自述**（`node.schema.actions`，后端声明），没有「机制动作
+ * 注入」这第二来源；渲染器只把 DetailForm 的 `action(id, payload)` 原样上抛，
+ * 执行方式（写回 / 后端动作 / 纯前端效果）归页面层。
  *
  * 故这里只锁定一条：「谁生产、谁消费，中间这一跳是直通的」——传参不被吞掉、
- * 不被改写、也不凭空补一个。去重规则若在此处再实现一遍，就又回到 G1 的三份实现。
+ * 不被改写、也不凭空补一个。
  */
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VdfsFormDetail from '../VdfsFormDetail.vue'
 import DetailForm from '../DetailForm.vue'
-import type { DetailAction, DetailDefinition, VdfsItem } from '@/schemas/vdfs'
+import type { DetailDefinition, VdfsItem } from '@/schemas/vdfs'
 
 function formNode(schema: Partial<DetailDefinition>): VdfsItem {
   return {
@@ -32,31 +30,6 @@ function formNode(schema: Partial<DetailDefinition>): VdfsItem {
 }
 
 describe('VdfsFormDetail 传参基线（通道适配 + 直通）', () => {
-  it('机制动作与忙态原样下传给 DetailForm，渲染器不做二次判断', () => {
-    const actions: DetailAction[] = [{ id: 'delete', label: '删除', style: 'danger' }]
-    const w = mount(VdfsFormDetail, {
-      props: {
-        node: formNode({}),
-        data: null,
-        mechanismActions: actions,
-        mechanismBusy: 'delete',
-      },
-    })
-
-    const form = w.findComponent(DetailForm)
-    expect(form.props('mechanismActions')).toEqual(actions)
-    expect(form.props('mechanismBusy')).toBe('delete')
-  })
-
-  it('未注入机制动作时下传空集——渲染器不自带任何机制动作', () => {
-    const w = mount(VdfsFormDetail, {
-      props: { node: formNode({}), data: null },
-    })
-
-    expect(w.findComponent(DetailForm).props('mechanismActions')).toEqual([])
-    expect(w.findComponent(DetailForm).props('mechanismBusy')).toBeNull()
-  })
-
   it('取值显式下传：read 解析结果 → DetailForm 的 values，节点原样 → node', () => {
     const node = formNode({})
     const w = mount(VdfsFormDetail, {
@@ -152,10 +125,12 @@ describe('VdfsFormDetail 传参基线（通道适配 + 直通）', () => {
       props: { node: formNode({}), data: {} },
     })
     const form = w.findComponent(DetailForm)
-    form.vm.$emit('save', { name: '离线' }, { skip_validation: true })
-    form.vm.$emit('test', { model: '草稿模型' })
-    expect(w.emitted('save')).toEqual([[{ name: '离线' }, { skip_validation: true }]])
-    expect(w.emitted('action')).toEqual([['test', { model: '草稿模型' }]])
+    form.vm.$emit('action', 'save', { fields: { name: '离线' }, skip_validation: true })
+    form.vm.$emit('action', 'test', { model: '草稿模型' })
+    expect(w.emitted('action')).toEqual([
+      ['save', { fields: { name: '离线' }, skip_validation: true }],
+      ['test', { model: '草稿模型' }],
+    ])
   })
 
   it('动作忙态也禁用保存，避免带 payload 的保存失去表单忙态', async () => {
@@ -184,7 +159,7 @@ describe('VdfsFormDetail 传参基线（通道适配 + 直通）', () => {
     })
     const button = w.find<HTMLButtonElement>('button[title="设为默认 Provider"]')
     await button.trigger('click')
-    expect(w.emitted('action')).toEqual([['set-default']])
+    expect(w.emitted('action')).toEqual([['set-default', undefined]])
 
     await w.setProps({ testing: true })
     expect(w.findComponent(DetailForm).props('testing')).toBe(true)

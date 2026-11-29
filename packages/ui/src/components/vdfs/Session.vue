@@ -3,11 +3,10 @@
 
   会话在后端就是一个 `VdfsProvider` 提供的节点：清单来自 `<根>/session` 的
   `vdfs/list`（节点自带 message_count / metadata / meta_tags），正文是会话叶子的
-  内容（`<根>/session/<id>` 的 `vdfs/read`），删除经 `@delete` 由页面层统一走
-  `vdfs/delete`。本组件只承载会话的"详情差异化"：
+  内容（`<根>/session/<id>` 的 `vdfs/read`）。本组件只承载会话的"详情差异化"：
 
   - node 有 id（选中态）：聊天工作区 = ChatMainPanel（工作目录的层级浏览不在
-    详情页——经机制动作「进入下一级」进入会话同名目录
+    详情页——经动作「进入下一级」进入会话同名目录
     `<id>/workdir[/<rel>]`，与子会话并列，见 docs/003-design/009-VDFS规范.md）；
   - node 无 id（机制「新建」态 = **草稿节点**，见 `useVdfs.startNew`）：新建会话
     引导——输入区与现有会话完全一致（`ChatComposer` 草稿态：目录/模型/模式/
@@ -17,14 +16,15 @@
 
   选中同步：机制选中（:key 重挂载）是唯一真相，watch node.path（**地址**，
   含「住在哪个空间」）→ store.selectSession。
-  创建经 emit('created') 回到机制页面层。
 
-  动作分两来源（合并与渲染都交给 ChatMainPanel 头部的一处）：
-  - **自有**（`actions`）= 「进入下一级」——进入会话同名目录，纯导航；
-  - **机制**（`mechanismActions`）= 删除，由页面按访问位单点算好注入。
+  动作**只有一个来源**：节点自述 `schema.actions`（后端声明；可写节点通常由
+  访问层注入「删除」，而会话的定义自己声明——它两处投递、须逐字节一致）。本组件
+  不解释动作语义，统一上抛 `action(id, payload)`；执行后的后续动作（刷新列表 /
+  选中新会话 / 打开地址）由后端 `data.effects` 决定。
+  创建会话是渲染器自己完成的事，经 `effect` 事件交回同一执行入口。
 
-  详情页只有专属渲染器 / 机制化两种形态，机制动作一律在详情页内部渲染，
-  页面不得另加外框。
+  详情页只有专属渲染器 / 机制化两种形态，动作一律在详情页内部渲染，页面不得
+  另加外框。
 -->
 <template>
   <div v-if="hasId" class="session-editor">
@@ -32,10 +32,10 @@
       class="col-chat"
       :actions="actions"
       :action-disabled="actionDisabled"
-      :mechanism-actions="mechanismActions"
-      :mechanism-busy="mechanismBusy"
+      :busy-action-id="busyActionId"
+      :read-only="isReadOnlyNode"
       @action="onAction"
-      @open-node="(addr: string) => emit('open-node', addr)"
+      @effect="(effect: unknown) => emit('effect', effect)"
     />
   </div>
 
@@ -62,6 +62,7 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import {
   isVdfsDraft,
+  vdfsAccessOf,
   vdfsBase,
   vdfsJoin,
   type DetailAction,
@@ -79,26 +80,26 @@ import ChatComposer from '@/components/chat/ChatComposer.vue'
 const props = defineProps<{
   /** 会话条目（`<根>/session/<id>`）；无地址 = 新建草稿态 */
   node: VdfsItem | null
-  /** 会话自有动作（由 VdfsSessionDetail 从节点定义投影而来，本组件不解释） */
+  /** 会话动作（由 VdfsSessionDetail 从节点定义投影而来，本组件不解释） */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（`disabled_when` 的投影结果） */
   actionDisabled?: boolean[]
-  /** 机制动作注入（页面单一定义点计算：删除等） */
-  mechanismActions?: DetailAction[]
-  /** 正在执行的机制动作 id（驱动其进行中文案） */
-  mechanismBusy?: string | null
+  /** 动作执行中（驱动 `busy_label`；同时最多一个） */
+  testing?: boolean
+  /** 正在执行的动作 id（只让该按钮显示进行中文案） */
+  busyActionId?: string | null
   saving?: boolean
 }>()
 
 const emit = defineEmits<{
-  /** 机制约定：详情渲染完成资源创建后上报 id，页面刷新清单并选中之 */
-  (e: 'created', id: string): void
-  /** 机制约定：请求删除当前选中节点（VDFS 下由 `vdfs/delete` 承载） */
-  (e: 'delete'): void
-  /** 机制约定：请求进入节点内部（VDFS 下 `enter(node.path)`；payload.kind 指定子类别） */
-  (e: 'open-container', kind: string): void
-  /** 机制约定：请求打开另一个 VDFS 节点（如变更行指向的文件）；由页面层决定呈现 */
-  (e: 'open-node', addr: string): void
+  /**
+   * 动作上抛（`id` + 声明载荷，与 `DetailForm` 同一契约）。
+   * 本组件不解释动作语义——后端声明、后端执行，执行后的后续动作由结果里的
+   * `effects` 决定。
+   */
+  (e: 'action', id: string, payload?: unknown): void
+  /** 渲染器自己完成的事（创建会话）→ 交给页面执行的后续动作 */
+  (e: 'effect', effect: unknown): void
 }>()
 
 const store = useSessionsStore()
@@ -114,6 +115,15 @@ const creating = ref(false)
  * 不再需要第二种页面形态，也不再各写一份「有没有名字」的判据。
  */
 const hasId = computed(() => !isVdfsDraft(props.node))
+
+/**
+ * 会话是否**只读**——由节点访问位回答（`access` 不含 `w`），不看任何业务字段。
+ *
+ * 后端把「还能不能继续对话」表达为访问位：活跃会话 `rw`、归档备份与子会话 `r`
+ * （见 `session_node` / `session_node_readonly`）。前端因此不需要认识 `packed`
+ * 这类场景标记——「只读 ⇒ 不给输入面」是机制规则，对任何资源都成立。
+ */
+const isReadOnlyNode = computed(() => !vdfsAccessOf(props.node).write)
 
 /**
  * 草稿态的选项定义 = 新建类型自带的 `schema`。
@@ -157,11 +167,14 @@ onBeforeUnmount(() => {
   // 转交邮箱还是回收，不能在卸载时提前 revoke。
 })
 
-/** 动作分发（ChatMainPanel 头部按钮 → 页面层机制通道） */
-function onAction(a: DetailAction) {
-  if (a.id === 'delete') emit('delete')
-  else if (a.id === 'open-container')
-    emit('open-container', String((a.payload as Record<string, unknown> | undefined)?.kind ?? ''))
+/**
+ * 动作分发：本组件**不解释任何动作语义**，原样上抛 `(id, payload)`。
+ *
+ * 按钮由后端随节点定义下发（重置 / 进入下一级 / 删除），执行与执行后的后续
+ * 动作（刷新列表 / 选中新会话 / 打开地址）都由页面层机制与后端 `effects` 决定。
+ */
+function onAction(action: DetailAction) {
+  emit('action', action.id, action.payload as Record<string, unknown> | undefined)
 }
 
 // 机制选中是唯一真相：渲染器挂载/切换（:key 重挂载触发 watch）即选中该会话
@@ -241,7 +254,13 @@ async function onSendFirst() {
     )
     // 成功即转移给邮箱 / 新会话面板；本发送方不再持有，也不得 revoke。
     claimedImageUrls.clear()
-    if (!disposed) emit('created', id)
+    if (!disposed) {
+      // 创建完成是渲染器自己知道的事：交回两个**后续动作**（刷新清单 → 选中
+      // 新会话），由页面层与后端 effects 走同一个执行入口。没有 `created` 这类
+      // 业务事件——落点只由动作序列表达。
+      emit('effect', { kind: 'refresh-list' })
+      emit('effect', { kind: 'select', id })
+    }
   } catch (e) {
     // 创建失败（后端没落库）→ 必须说出来，否则「点了没反应」；草稿内容原样保留，可重试。
     // 若切换 / 卸载后还没有接收方，回收本次接手的 URL。

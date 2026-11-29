@@ -234,14 +234,9 @@
         :field-errors="fieldErrors"
         :saving="saving"
         :testing="actionBusy"
-        :mechanism-actions="mechanismActions"
-        :mechanism-busy="mechanismBusyId"
-        @save="onSave"
-        @delete="onDelete"
+        :busy-action-id="actionBusyId"
         @action="onAction"
-        @created="onCreated"
-        @browse="browseInto"
-        @open-node="onOpenNode"
+        @effect="onEffect"
         @dirty-change="onDetailDirty"
       />
 
@@ -314,11 +309,11 @@ import {
   cardTagsOf,
 } from '@/registry/vdfsCards'
 import {
+  clientActionEffectsOf,
   isVdfsDir,
   isVdfsDraft,
-  vdfsBase,
   vdfsJoin,
-  vdfsParent,
+  type VdfsActionEffect,
   type VdfsItem,
   type VdfsTreeNode as VdfsTreeNodeData,
 } from '@/schemas/vdfs'
@@ -392,14 +387,13 @@ const {
   testResult,
   clearTestResult,
   fieldErrors,
-  mechanismActions,
-  mechanismBusyId,
   saveFields,
   saveText,
   write,
   runAction,
   runPackAction,
-  removeSelected,
+  applyEffects,
+  actionBusyId,
   startNew,
   creatableType,
   canCreate,
@@ -407,6 +401,9 @@ const {
 } = useVdfs({
   addr: computed(() => props.addr),
   select: computed(() => props.select ?? null),
+  onOpen: (address: string, select?: string) => {
+    guardLeave(() => emit('open', address, select))
+  },
 })
 
 // ==================== 当前空间声明 ====================
@@ -816,24 +813,11 @@ useHotkeys('vdfs-workbench', [
  * 详情「浏览内部」/ open-container：钻入容器目录的数据地址
  * （emit `open`）。会话节点本身是**叶子**（点击 = 聊天详情，语义不变）；
  * 其内部结构挂在**同名目录路径**之下（`<id>/subsession`、`<id>/workdir`）。
- */
-function browseInto() {
-  const n = selectedNode.value
-  if (!n) return
-  guardLeave(() => emit('open', n.path))
-}
-
-/**
- * 详情请求打开**另一个节点**（如会话变更面板里的一行）。
  *
- * 文件没有自己的地址页：三栏的右栏才是详情，所以「打开文件」= 打开它所在的
- * 父目录页 + 顺带选中它。拆分用地址代数（`vdfsParent` / `vdfsBase`），本控件
- * 仍然不认识路径里任何一段的含义。
+ * 具体实现已下沉到**动作声明**：定义里的 `open-container` 是
+ * `execute = client` + `effects: [{kind: "open"}]`，由 `onAction` 统一执行
+ * （`open` 缺省地址 = 当前选中节点自己的地址）。
  */
-function onOpenNode(addr: string) {
-  if (!addr) return
-  guardLeave(() => emit('open', vdfsParent(addr), vdfsBase(addr)))
-}
 
 // ==================== 详情装配 ====================
 
@@ -883,22 +867,86 @@ const rendererData = computed<unknown>(() => {
 
 const rendererRef = ref<{ markSaved?: () => void; currentTitle?: () => string } | null>(null)
 
-function onSave(values: unknown, actionPayload?: Record<string, unknown>) {
+/**
+ * 详情动作的**唯一执行入口**（渲染器只发 `action(id, payload)`，不认识执行方式）。
+ *
+ * 按动作声明里的 `execute` 分两类执行（见 `DetailAction` 文档）：
+ * - `client`：纯前端行为，直接执行声明里的 `effects`（如「进入下一级」= 打开
+ *   当前节点地址页），**不打扰后端**；
+ * - `server`（缺省）：送 `vdfs/action`，后端执行后按回执的 `data.effects` 收尾。
+ *
+ * 机制动词就地收口：`save`（字段 / 正文在渲染器里，序列化后写回）与 `delete`
+ * （先确认，再走 server 动作——删除与后续效果都由后端回答）。
+ */
+function onAction(id: string, payload?: unknown, file?: File) {
+  if (file) {
+    void runPackAction(id, file, payload)
+    return
+  }
+  if (id === 'save') {
+    onSaveAction(payload)
+    return
+  }
+  if (id === 'delete') {
+    onDelete()
+    return
+  }
+  const clientEffects = clientActionEffectsOf(selectedNode.value, id)
+  if (clientEffects) {
+    void applyEffects(clientEffects)
+    return
+  }
+  if (payload === undefined) void runAction(id)
+  else void runAction(id, payload)
+}
+
+/**
+ * 渲染器自报的后续动作（它自己完成的事，如首条消息创建成功）。
+ *
+ * 与后端回执的 `data.effects` 走同一个执行入口；事件是单个 effect，这里归一
+ * 成列表交给 `applyEffects`（顺序即语义，一次只可能有一个来源）。
+ */
+function onEffect(effect: VdfsActionEffect) {
+  if (effect) void applyEffects([effect])
+}
+
+/**
+ * `save` 动作：按渲染器的数据形态序列化，再写回。
+ *
+ * 表单渲染器交来的是 `{fields, ...定义载荷}`；其余渲染器交来的就是正文 / 选中项。
+ * 「有没有额外载荷」看 `fields` 之外是否还有键——这是**形状判定**，不是动作判定。
+ */
+function onSaveAction(payload?: unknown): void {
   const r = renderer.value
   const sourceNode = selectedNode.value
   const sourceDraftSeq = draftSeq.value
-  const done = isFormRenderer(r)
-    ? actionPayload
-      ? runAction('save', { ...actionPayload, fields: values })
-      : saveFields((values ?? {}) as Record<string, unknown>)
-    : r && rendererReadsNodeSchema(r)
-      ? // 市场这类选择器页：候选在 `schema`，保存载荷是用户选中的项；写回当前
-        // 目录由 `write` 按草稿规则完成（无需读正文，见 useVdfs.write）
-      write(values as Record<string, unknown>)
-      : r && rendererPayloadIsText(r)
-        ? // 外观面板：载荷已是偏好配置的 JSON 文本，原样写回
-        write(String(values ?? ''))
-        : saveText()
+  const extra =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? { ...(payload as Record<string, unknown>) }
+      : null
+  let done: Promise<boolean>
+  if (isFormRenderer(r)) {
+    const fields =
+      extra && extra.fields && typeof extra.fields === 'object'
+        ? (extra.fields as Record<string, unknown>)
+        : (extra ?? {})
+    if (extra) delete extra.fields
+    done = extra && Object.keys(extra).length
+      ? runAction('save', { ...extra, fields })
+      : saveFields(fields)
+  } else if (r && rendererReadsNodeSchema(r)) {
+    // 市场这类选择器页：候选在 `schema`，保存载荷是用户选中的项；写回当前
+    // 目录由 `write` 按草稿规则完成（无需读正文，见 useVdfs.write）
+    done = write(extra ?? {})
+  } else if (r && rendererPayloadIsText(r)) {
+    // 外观面板：载荷已是偏好配置的 JSON 文本，原样写回
+    done = write(typeof payload === 'string' ? payload : String(payload ?? ''))
+  } else if (typeof payload === 'string') {
+    // 文本渲染器：交回的就是编辑器里的正文
+    done = write(payload)
+  } else {
+    done = saveText()
+  }
   // 保存成功后 renderer 重新读入同一节点，身份门闩不会重跑预填 ⇒ 表单基线仍停在旧值，
   // dirty 会误留。显式把新值树立为基线，dirty 归零，避免保存后又弹「放弃修改」。
   void done.then((ok) => {
@@ -939,33 +987,12 @@ function confirmDelete() {
   pendingDelete.value = false
   const target = deleteTarget.value
   deleteTarget.value = null
-  if (target) void removeSelected(target)
+  if (target) void runAction('delete')
 }
 
 function cancelDelete() {
   pendingDelete.value = false
   deleteTarget.value = null
-}
-
-/** 转发动作标识、声明载荷与可选文件；文件编码归 useVdfs。 */
-function onAction(id: string, payload?: unknown, file?: File) {
-  if (file) void runPackAction(id, file, payload)
-  else if (payload === undefined) void runAction(id)
-  else void runAction(id, payload)
-}
-
-/**
- * 详情渲染器完成资源创建后上报新节点的 **id**（如新建会话落库）：刷新清单并选中它。
- *
- * 草稿态由机制进入、创建由渲染器发起（只有它知道怎么建），落点再交回机制统一
- * 处理——于是「新建 → 详情页 → 创建 → 选中」是一条闭合通道，本控件不需要认识
- * 任何具体资源类型。
- */
-async function onCreated(id: string) {
-  if (!id) return
-  await refresh()
-  const target = items.value.find((n) => n.path === vdfsJoin(cwd.value, id))
-  if (target) void select(target)
 }
 
 defineExpose({ confirmRouteLeave })

@@ -47,9 +47,9 @@ use symbio_plugin_api::routes::{
 use symbio_plugin_api::vdfs_context;
 use symbio_plugin_api::EVENT_BUS_KIND_VDFS;
 use symbio_plugin_api::{
-    vdfs_derive_ext, vdfs_has_parent_segment, DynVdfsProvider, VdfsAccess, VdfsChange,
-    VdfsChangeSink, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNode, VdfsParams,
-    VdfsProvider, VdfsResult, VdfsWriteResponse, VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT,
+    vdfs_derive_ext, vdfs_has_parent_segment, DynVdfsProvider, VdfsAccess, VdfsActionResult,
+    VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNode,
+    VdfsParams, VdfsProvider, VdfsResult, VdfsWriteResponse, VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT,
     VDFS_PARAM_WITH_HIDDEN, VDFS_PARAM_WORKDIR,
 };
 use symbio_plugin_api::{
@@ -254,6 +254,99 @@ fn dir_self(addr: &str) -> VdfsNode {
     VdfsNode::dir(name.clone(), name, VdfsAccess::dir(true, true))
 }
 
+// ==================== 内置动作（机制唯一实现） ====================
+//
+// 详情右上角的按钮由**节点自述**（`schema.actions`）决定，前端只渲染、只把
+// `(id, payload)` 交回。这里补的是**与资源无关**的那几个默认动作：任何可写
+// 节点都能被删除，因此「删除」通常不写在 provider 的定义里，而由访问层按
+// 访问位 `w` 给**单实例 schema** 补一次——与「provider 只声明自己特有的动作」
+// 同一分工。
+//
+// 例外是**定义被多处投递**的 provider（如会话：清单条目的 `schema` 与目录
+// `new_type.schema` 是同一份，要求逐字节相同）：机制动作必须由它写进定义，
+// 单侧注入会破坏「一处真相、两处投递」。故 `new_type.schema` 在这里只补执行侧。
+//
+// 动作的执行也在本层收口（见 [`action`]）：内置动词的后续效果（刷新列表 /
+// 清空选中 / 跳转）由后端回答（`data.effects`），前端不认识任何具体动作。
+
+/// 机制内置动作标识：删除（任何可写节点）
+const ACTION_DELETE: &str = "delete";
+/// 机制内置动作标识：进入节点内部（纯导航）
+const ACTION_OPEN_CONTAINER: &str = "open-container";
+
+/// 动作区（`schema.actions`）里是否已声明 `id`。
+fn declares_action(schema: &serde_json::Value, id: &str) -> bool {
+    schema
+        .get("actions")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(id))
+        })
+        .unwrap_or(false)
+}
+
+/// 为已声明的纯前端动作补执行侧（`schema.client_action_effects`，只补不覆盖）。
+///
+/// `open-container` 只是「打开当前节点自己的地址页」：前端据此直接执行，
+/// 不产生后端往返，provider 也不必实现一个必然 `NotImplemented` 的动作。
+fn inject_frontend_effects(schema: &mut serde_json::Value) {
+    if !declares_action(schema, ACTION_OPEN_CONTAINER) {
+        return;
+    }
+    let Some(obj) = schema.as_object_mut() else {
+        return;
+    };
+    let sidecar = obj
+        .entry("client_action_effects")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(map) = sidecar.as_object_mut() {
+        map.entry(ACTION_OPEN_CONTAINER)
+            .or_insert_with(|| serde_json::json!([{ "kind": "open" }]));
+    }
+}
+
+/// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
+///
+/// - **可写 ⇒ 有删除**：实例节点的 `schema.actions` 里补一条 `delete`（provider
+///   自己声明了更贴切的文案就保留它的）；
+/// - **导航 ⇒ 纯前端**：实例与 `new_type` 的定义里，为 `open-container` 标出
+///   声明式副作用（`open`）。
+///
+/// 只作用在**已经带 schema 的节点**上：`schema` 是 provider 的自述，访问层不
+/// 凭空造一份（`stat` 按设计不带定义，见 `session/docs/107-session-options.md`）。
+/// `new_type.schema` 只补执行侧、不补删除——它代表尚未创建的元素，删除无从谈起。
+///
+/// 为什么放在 `schema` 的自由字段里：`DetailAction` 属于内核公共数据面，只许
+/// 收窄；执行侧是**访问层的机制知识**，不该往内核结构里加字段。
+fn inject_actions(node: &mut VdfsNode) {
+    let writable = node.access.write;
+    if let Some(schema) = node.schema.as_mut() {
+        inject_frontend_effects(schema);
+        if writable && !declares_action(schema, ACTION_DELETE) {
+            if let Some(obj) = schema.as_object_mut() {
+                let actions = obj
+                    .entry("actions")
+                    .or_insert_with(|| serde_json::json!([]));
+                if !actions.is_array() {
+                    *actions = serde_json::json!([]);
+                }
+                if let Some(arr) = actions.as_array_mut() {
+                    arr.push(serde_json::json!({
+                        "id": ACTION_DELETE,
+                        "label": "删除",
+                        "style": "danger",
+                        "busy_label": "删除中…",
+                    }));
+                }
+            }
+        }
+    }
+    if let Some(schema) = node.new_type.as_mut().and_then(|t| t.schema.as_mut()) {
+        inject_frontend_effects(schema);
+    }
+}
+
 // ==================== 统一分发 ====================
 
 /// `vdfs/*` 统一分发入口。
@@ -373,6 +466,9 @@ async fn list_at(
         .into_list()
         .ok_or_else(|| VdfsError::internal("provider 响应类型不匹配"))?;
     fill_paths(&addr, &mut items);
+    for it in items.iter_mut() {
+        inject_actions(&mut it.node);
+    }
 
     // 目录自身节点：provider 未实现 stat 时按目录形态兜底
     let mut node = match root.dispatch(&vctx, &addr, VdfsRequest::Stat).await {
@@ -397,6 +493,7 @@ async fn list_at(
     // 天然会分叉（网页端用 20 条、桌面端用 5 条、CLI 干脆不做），而这里的
     // 判据是全局一份。provider 若有更强的依据，用自己的声明覆盖（`Some`）。
     node.search = Some(node.search.unwrap_or(items.len() >= LIST_SEARCH_MIN_ITEMS));
+    inject_actions(&mut node);
 
     Ok(PluginPayload::new(&VdfsListResponse {
         path: addr,
@@ -423,6 +520,7 @@ async fn stat(
     if n.ext.is_none() {
         n.ext = vdfs_derive_ext(&n.name);
     }
+    inject_actions(&mut n);
     Ok(PluginPayload::new(&n))
 }
 
@@ -498,10 +596,19 @@ async fn mkdir(
     }))
 }
 
-/// `vdfs/action` —— 执行 provider 自持的节点动作（如「测试连接」）。
+/// `vdfs/action` —— 执行**后端侧**的节点动作（如「测试连接」「删除」）。
 ///
-/// 本层不认识任何动作语义：只把 `(地址, 动作标识, 载荷)` 原样转发过去。
-/// 动作是否存在、成功与否由对应的一层回答（未实现 → `NotImplemented`）。
+/// 本层对**资源语义**一无所知：provider 自持的动作只把 `(地址, 动作标识, 载荷)`
+/// 原样转发（未实现 → `NotImplemented`）。「删除」是唯一由本层收口的机制内置
+/// 动作：任何可写节点都能删，不必每个 provider 再实现一遍；成功后回答
+/// 「刷新列表 + 清空选中」两个后续效果。
+///
+/// **纯前端动作不经过这里**：导航类按钮在定义里声明 `execute = client` 与
+/// 声明式 `effects`，前端直接执行，避免为一个必然 `NotImplemented` 的动作
+/// 产生往返。
+///
+/// 结果里的 `data.effects` 是**后续动作**（前端只按 `kind` 执行），与 provider
+/// 自带的 `data` 并列，互不解释。
 async fn action(
     root: &DynVdfsProvider,
     vctx: &VdfsContext,
@@ -512,6 +619,29 @@ async fn action(
         return Err(VdfsError::invalid("动作标识不能为空").into());
     }
     let addr = normalize_addr(&req.path)?;
+
+    if req.action == ACTION_DELETE {
+        if addr.is_empty() {
+            return Err(VdfsError::invalid("不能删除资源根").into());
+        }
+        // 一律 `recursive = true`：文件忽略该标记（按自身类型删），目录则允许一次
+        // 删净。这样不必先 `stat` 判断形态——多一次分发只会在同一次动作里制造
+        // 两次上下文切换（会话删除时的 worker 作用域会因此失效）。
+        root.dispatch(vctx, &addr, VdfsRequest::Delete { recursive: true })
+            .await?;
+        return Ok(PluginPayload::new(&VdfsActionResult {
+            action: req.action,
+            ok: true,
+            message: "已删除".to_string(),
+            data: Some(serde_json::json!({
+                "effects": [
+                    { "kind": "refresh-list" },
+                    { "kind": "clear-selection" },
+                ],
+            })),
+        }));
+    }
+
     let res = root
         .dispatch(
             vctx,
@@ -799,6 +929,9 @@ async fn tree(
             }
         };
         fill_paths(&dir, &mut children);
+        for child in children.iter_mut() {
+            inject_actions(&mut child.node);
+        }
 
         let mut listed_all = true;
         for child in children {

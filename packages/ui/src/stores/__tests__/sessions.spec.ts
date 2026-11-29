@@ -241,6 +241,26 @@ describe('sessions store — VDFS 变更的清单收敛', () => {
     expect(store.consumePendingFirstMessage('s9')?.text).toBe('第一条')
   })
 
+  it('后端复用既有工作区会话（created: false）时：不插重复条目，首条消息落到既有 id', async () => {
+    // 第一次建出新会话
+    vdfsApi.writeVdfs.mockResolvedValueOnce({ name: 's9', created: true })
+    const store = useSessionsStore()
+    await store.createSessionWithFirstMessage({ workdir: 'D:/work' }, { text: '第一条' })
+    const countAfterFirst = store.list.length
+
+    // 第二次同工作区：后端判定已有活跃会话，直接交回既有 id
+    vdfsApi.writeVdfs.mockResolvedValueOnce({ name: 's9', created: false })
+    const id = await store.createSessionWithFirstMessage(
+      { workdir: 'D:/work' },
+      { text: '第二条' }
+    )
+
+    expect(id).toBe('s9')
+    expect(store.list).toHaveLength(countAfterFirst)
+    // 首条消息随 id 落到既有会话（不会丢）
+    expect(store.consumePendingFirstMessage('s9')?.text).toBe('第二条')
+  })
+
   it('订阅恰好建立一次，作用域 = 会话叶子的直接子项', () => {
     expect(captured.handlers).toHaveLength(1)
     expect(captured.scopes[0]).toEqual({

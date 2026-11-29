@@ -1,4 +1,6 @@
 import './_selfrun.mjs';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 // T36 自主层接线（`AutonomousInitiator` + `IntentGate`）：
 // 会话空闲到点 ⇒ 心跳触发一轮 ⇒ 「欲」过闸门 ⇒ 过了才真的发出那一轮。
 //
@@ -214,10 +216,14 @@ export default defineCase(
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
+      // 两个会话若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
+      const workdir = join(hd.workdir, sid);
+      mkdirSync(workdir, { recursive: true });
       const created = await cli.invoke('vdfs/write', {
         path: sessionAddr,
         create: true,
-        text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }),
+        text: JSON.stringify({ metadata: { workdir, mode: 'auto', risk_level: 'medium' } }),
       });
       assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
       const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });

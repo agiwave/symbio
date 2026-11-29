@@ -32,11 +32,15 @@ fn control_ctx(path: &str, payload: serde_json::Value) -> Arc<dyn PluginInvokeRe
 }
 
 fn test_plugin() -> Arc<SandboxPlugin> {
-    test_plugin_in(std::env::temp_dir().join(format!(
+    let dir = std::env::temp_dir().join(format!(
         "sandbox-test-{}-{}",
         std::process::id(),
         TEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    )))
+    ));
+    // pid 与序号会被后续测试进程复用，历史残留目录里可能留有上一轮写入的
+    // 坏档案（`broken` 等），会让本轮首次 reload 就失败。先清空再建。
+    let _ = std::fs::remove_dir_all(&dir);
+    test_plugin_in(dir)
 }
 
 fn test_plugin_in(dir: std::path::PathBuf) -> Arc<SandboxPlugin> {

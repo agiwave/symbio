@@ -30,7 +30,7 @@ const hoisted = vi.hoisted(() => {
     startNew: vi.fn(),
     runAction: vi.fn(),
     runPackAction: vi.fn(),
-    removeSelected: vi.fn(),
+    applyEffects: vi.fn(),
     loadMore: vi.fn(),
     loadTreeChildren: vi.fn(),
     refresh: vi.fn(),
@@ -61,21 +61,25 @@ import { NEW_RESOURCE_EVENT } from '@/utils/newResource'
 /**
  * 详情渲染器桩：它只做两件事——
  *
- * - 把页面注入的**机制动作**渲染出来（证明「机制动作经控件注入所有渲染器」
- *   这条约定仍在：控件不自己渲染删除按钮）；
- * - 作为**动作上抛的源头**（本文件要测的就是控件怎么接这一抛）。
+ * - 把**节点自述**里的动作渲染出来（证明按钮来自 `node.schema.actions`，
+ *   控件不自己造任何动作）；
+ * - 作为**动作 / 后续动作上抛的源头**（本文件要测的就是控件怎么接这一抛）。
  *
  * 用 `$emit` 直接触发而不是渲染按钮，是为了让用例只依赖「上抛了什么」，
  * 不依赖渲染器内部长什么样——那是各渲染器自己的测试该管的事。
  */
 const RendererStub = defineComponent({
   name: 'RendererStub',
-  props: { mechanismActions: { type: Array, default: () => [] } },
+  props: { node: { type: Object, default: null } },
   // 声明而非留给 fallthrough：`action` 是本桩要上抛的事件，不是要往下传的 attr
-  emits: ['action', 'delete', 'dirty-change'],
+  emits: ['action', 'effect', 'dirty-change'],
   setup(props, { expose }) {
     expose({ currentTitle: () => hoisted.rendererTitle })
-    return () => h(DetailShell, { actions: props.mechanismActions as DetailAction[] })
+    const actions = computed<DetailAction[]>(() => {
+      const schema = (props.node as { schema?: { actions?: DetailAction[] } } | null)?.schema
+      return schema?.actions ?? []
+    })
+    return () => h(DetailShell, { actions: actions.value })
   },
 })
 // `session` 是本文件节点（`makeNode`）的渲染器键（ext → renderer 由 vdfsTypes 解析）
@@ -85,7 +89,7 @@ registerVdfsRenderer('session', RendererStub)
 const FormRendererStub = defineComponent({
   name: 'FormRendererStub',
   props: { data: { type: Object, default: null }, error: { type: String, default: '' } },
-  emits: ['save'],
+  emits: ['action'],
   setup(props, { expose }) {
     expose({ markSaved: () => hoisted.fns.markSaved() })
     const name = ref('')
@@ -265,11 +269,6 @@ function installStub(
     clearTestResult: () => { testResult.value = null },
     detailError,
     fieldErrors: ref([]),
-    // 机制动作（当前只有「删除」）由页面算好注入渲染器；可写节点才有它
-    mechanismActions: computed<DetailAction[]>(() =>
-      opts.selected ? [{ id: 'delete', label: '删除', style: 'secondary' }] : []
-    ),
-    mechanismBusyId: ref<string | null>(null),
     saveFields: vi.fn(),
     saveText: vi.fn(),
     // 可新建类型**来自当前目录节点的自述**（前端不做任何推导）——与真实现同源：
@@ -446,13 +445,14 @@ describe('VdfsWorkbench 动作转发：按**载荷形状**分流', () => {
 })
 
 describe('VdfsWorkbench 详情槽', () => {
-  it('机制动作由页面算好、经控件注入渲染器（控件不自己渲染删除）', () => {
-    installStub({ selected: makeNode('s1') })
+  it('动作按钮来自节点自述——控件不自己造任何动作', () => {
+    const node = makeNode('s1')
+    installStub({ selected: node })
     const w = bench()
 
-    expect(w.findComponent({ name: 'RendererStub' }).props('mechanismActions')).toEqual([
-      { id: 'delete', label: '删除', style: 'secondary' },
-    ])
+    // 节点没有 schema.actions ⇒ 渲染器无按钮可渲染（控件不补「删除」）
+    expect(w.findComponent({ name: 'RendererStub' }).props('node')).toEqual(node)
+    expect(w.findAll('.ea-btn')).toHaveLength(0)
   })
 
   it('★ 慢读时骨架优先，真实表单与旧字段值都不渲染', () => {
@@ -502,12 +502,12 @@ describe('VdfsWorkbench 详情槽', () => {
     const w = bench()
     const form = w.findComponent({ name: 'FormRendererStub' })
 
-    form.vm.$emit('save', { name: '普通保存' })
+    form.vm.$emit('action', 'save', { fields: { name: '普通保存' } })
     expect(saveFields).toHaveBeenCalledWith({ name: '普通保存' })
     expect(hoisted.fns.runAction).not.toHaveBeenCalled()
 
-    form.vm.$emit('save', { name: '离线保存' }, {
-      fields: { name: '动作声明值' },
+    form.vm.$emit('action', 'save', {
+      fields: { name: '离线保存' },
       skip_validation: true,
     })
     expect(saveFields).toHaveBeenCalledTimes(1)
@@ -529,9 +529,9 @@ describe('VdfsWorkbench 详情槽', () => {
     const w = bench()
 
     w.findComponent({ name: 'FormRendererStub' }).vm.$emit(
+      'action',
       'save',
-      { name: 'saved' },
-      { skip_validation: true },
+      { fields: { name: 'saved' }, skip_validation: true },
     )
     stubRefs!.selectedNode.value = second
     await nextTick()
@@ -566,7 +566,7 @@ describe('VdfsWorkbench 详情槽', () => {
     const w = bench()
     const renderer = w.findComponent({ name: 'RendererStub' })
 
-    renderer.vm.$emit('delete')
+    renderer.vm.$emit('action', 'delete')
     await nextTick()
     expect(w.text()).toContain('将删除「重命名后的标题」')
 
@@ -576,9 +576,8 @@ describe('VdfsWorkbench 详情槽', () => {
 
     const dialog = w.findAllComponents(ConfirmDialog)[0]
     dialog.vm.$emit('confirm')
-    expect(hoisted.fns.removeSelected).toHaveBeenCalledWith(
-      expect.objectContaining({ path: target.path, title: '重命名后的标题' }),
-    )
+    // 删除执行与后续效果（刷新列表 / 清空选中）都由后端动作回答
+    expect(hoisted.fns.runAction).toHaveBeenCalledWith('delete')
   })
 
   it('路由离开确认在取消后保留 dirty，确认后放行', async () => {

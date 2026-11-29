@@ -178,10 +178,67 @@ export interface DetailBadge {
 }
 
 /**
+ * 动作完成后的**后续动作**（机制级，前端只按 `kind` 执行）。
+ *
+ * 两个来源，形状一致：
+ * 1. **声明式**（`DetailAction.effects`）：`execute = client` 的纯前端动作直接执行；
+ * 2. **回执式**（`VdfsActionResponse.data.effects`）：`execute = server` 的动作由
+ *    后端执行后回答。
+ *
+ * 前端因此不认识任何业务动作，只做这几件机制上的事：
+ *
+ * - `refresh-list`：重拉当前目录；
+ * - `refresh-detail`：重读当前选中项（内容可能被动作改写）；
+ * - `select`：按 `id`（相对当前目录）或 `address` 选中一项；
+ * - `clear-selection`：清空选中（如删除后）；
+ * - `open`：打开一个地址页（容器寻址）；**缺省地址 = 当前选中节点自己的地址**
+ *   （纯导航动作由声明表达，不需要后端往返）；
+ * - `reveal`：打开某地址的父目录并选中它（文件详情在右栏）；
+ * - `download`：下载动作产出的文件。
+ *
+ * 顺序即执行顺序——「先刷新列表，再按新 id 选中」依赖这一点。
+ */
+export type VdfsActionEffect =
+  | { kind: 'refresh-list' }
+  | { kind: 'refresh-detail' }
+  | { kind: 'select'; id?: string; address?: string }
+  | { kind: 'clear-selection' }
+  | { kind: 'open'; address?: string }
+  | { kind: 'reveal'; address: string }
+  | { kind: 'download'; filename: string; b64: string }
+
+/** 读取动作结果里的后续动作清单（未声明 / 形状非法 ⇒ 空数组）。 */
+export function actionEffectsOf(data: unknown): VdfsActionEffect[] {
+  if (!data || typeof data !== 'object') return []
+  const raw = (data as { effects?: unknown }).effects
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (e): e is VdfsActionEffect =>
+      !!e &&
+      typeof e === 'object' &&
+      typeof (e as { kind?: unknown }).kind === 'string',
+  )
+}
+
+/**
  * 动作按钮。id ∈ save|test|delete|set-default|open-container（payload.kind 指定子类别）、
  * 或 provider 自持的 VDFS 节点动作（`import` / `export` / `truncate`…，经 `vdfs/action` 转发）。
  * icon：图标名（可选）——语义动作 id 自带默认图标映射；仅当需要区分同 id 多形态
  * （如「跳过校验保存」）或自定义动作需要图标时显式指定；未知图标名回落为文字按钮。
+ *
+ * ## 执行侧（机制层，不在 `DetailAction` 上加字段）
+ *
+ * 不是每个按钮都需要后端往返。执行侧由**访问层注入到节点自述**：
+ *
+ * - 普通动作（缺省）：**后端执行 + 前端后续动作**。前端把 `(id, payload)` 送
+ *   `vdfs/action`，后端执行（可能校验 / 落盘 / 打包），结果里的 `data.effects`
+ *   决定前端随后做什么（刷新列表 / 选中 / 跳转 / 下载）。
+ * - 纯前端动作：访问层在 `node.schema.client_action_effects[id]` 里声明它的
+ *   后续动作（如 `open-container → [{kind:"open"}]`），前端直接执行，不打扰
+ *   后端——新增同类导航按钮不需要 provider 实现任何动作。
+ *
+ * 为什么不写成 `DetailAction` 的字段：它属于内核公共数据面（只许收窄），
+ * 执行侧是访问层的机制知识，放在 `schema` 的自由字段里即可。
  */
 export interface DetailAction {
   id: string
@@ -373,6 +430,41 @@ export function compactFieldText(f: DetailField, value: unknown): string {
 }
 
 // ==================== 动作区装配（机制唯一实现） ====================
+
+/**
+ * 节点自述里的动作（后端声明：标题 / 图标 / 条件 / 载荷）。
+ *
+ * 自定义渲染器（文本 / 只读 / 会话）不再从页面接收「机制动作注入」——按钮就在
+ * 节点自己的 `schema.actions` 里（可写节点通常由访问层补「删除」；定义被多处
+ * 投递的 provider 自行声明，见后端 `host::inject_actions`）。本函数是读取它的
+ * 唯一点，免得各渲染器各写一份形状判断。
+ */
+export function declaredActionsOf(
+  node: { schema?: unknown } | null | undefined,
+): DetailAction[] {
+  const schema = node?.schema
+  if (!schema || typeof schema !== 'object') return []
+  const actions = (schema as { actions?: unknown }).actions
+  return Array.isArray(actions) ? (actions as DetailAction[]) : []
+}
+
+/**
+ * 纯前端动作的声明式副作用（访问层注入在 `schema.client_action_effects`）。
+ *
+ * 返回 `null` = 该动作需要后端执行（送 `vdfs/action`）；返回数组（可为空）= 纯
+ * 前端动作，直接执行这些后续动作，不产生后端往返。
+ */
+export function clientActionEffectsOf(
+  node: { schema?: unknown } | null | undefined,
+  id: string,
+): VdfsActionEffect[] | null {
+  const schema = node?.schema
+  if (!schema || typeof schema !== 'object') return null
+  const map = (schema as { client_action_effects?: unknown }).client_action_effects
+  if (!map || typeof map !== 'object') return null
+  const effects = (map as Record<string, unknown>)[id]
+  return Array.isArray(effects) ? (effects as VdfsActionEffect[]) : null
+}
 
 /** 动作分组的视觉分隔符（`VdfsActions` 已内置其渲染） */
 export const DETAIL_ACTION_DIVIDER: DetailAction = { id: 'divider', label: '', style: 'divider' }

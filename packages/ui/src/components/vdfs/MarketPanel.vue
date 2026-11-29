@@ -40,7 +40,10 @@ import { computed } from 'vue'
 import type { VdfsRendererProps } from './rendererContract'
 
 const props = defineProps<VdfsRendererProps>()
-const emit = defineEmits<{ (e: 'save', payload: Record<string, unknown>): void }>()
+const emit = defineEmits<{
+  /** 动作上抛（安装 = 保存一张草稿；执行归页面机制） */
+  (e: 'action', id: string, payload?: unknown): void
+}>()
 
 interface Candidate {
   name: string
@@ -87,7 +90,7 @@ function sourceLabel(source: string): string {
  */
 function install(c: Candidate): void {
   if (installing.value) return
-  emit('save', { [providerField.value]: c.provider })
+  emit('action', 'save', { [providerField.value]: c.provider })
 }
 </script>
 

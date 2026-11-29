@@ -129,14 +129,16 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(w.find('.change-row').text()).toContain('写入')
   })
 
-  it('★ 点行只上抛 `open-node`：会话地址 + 后端给的相对地址，渲染器不导航', async () => {
+  it('★ 点行只上抛后续动作 `reveal`：会话地址 + 后端给的相对地址，渲染器不导航', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
 
     await w.find('.change-row').trigger('click')
 
-    expect(w.emitted('open-node')?.[0]).toEqual(['@vfs/session/s1/workdir/docs/a.md'])
+    expect(w.emitted('effect')?.[0]).toEqual([
+      { kind: 'reveal', address: '@vfs/session/s1/workdir/docs/a.md' },
+    ])
   })
 
   it('切会话且抽屉开着 ⇒ 旧行作废，为新会话重读', async () => {

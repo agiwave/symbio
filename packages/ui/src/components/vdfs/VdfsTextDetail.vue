@@ -14,8 +14,6 @@
     :actions="actions"
     :busy="busy"
     :disabled="disabledFlags"
-    :mechanism-actions="mechanismActions"
-    :mechanism-busy="mechanismBusy"
     :error="error"
     @run="onAction"
   >
@@ -41,12 +39,13 @@ import CodeEditor from '@/components/CodeEditor.vue'
 import DetailShell from './DetailShell.vue'
 import type { VdfsRendererProps } from './rendererContract'
 import { vdfsAccessOf, type DetailAction } from '@/schemas/vdfs'
+import { declaredActionsOf } from '@/schemas/vdfs-form'
 
 const props = defineProps<VdfsRendererProps>()
 
 const emit = defineEmits<{
-  (e: 'save', text: string): void
-  (e: 'delete'): void
+  /** 动作上抛（保存交正文；其余如删除由后端 / 页面机制执行） */
+  (e: 'action', id: string, payload?: unknown): void
   (e: 'dirty-change', dirty: boolean): void
 }>()
 
@@ -55,27 +54,42 @@ const base = computed(() => (typeof props.data === 'string' ? props.data : ''))
 const draft = ref(base.value)
 const dirty = computed(() => draft.value !== base.value)
 
-/** 本渲染器自有动作（机制动作由页面注入并合并，见 DetailShell） */
-const actions = computed<DetailAction[]>(() => [
-  { id: 'save', label: '保存', style: 'primary', busy_label: '保存中…' },
-  { id: 'reset', label: '还原', style: 'secondary' },
-])
+/**
+ * 本渲染器自有动作 = 保存 / 还原；节点自述里的动作（后端按访问位注入的删除等）
+ * 原样跟在后面——按钮由**后端**决定，渲染器只补自己特有的两个。
+ */
+const actions = computed<DetailAction[]>(() => {
+  const own: DetailAction[] = [
+    { id: 'save', label: '保存', style: 'primary', busy_label: '保存中…' },
+    { id: 'reset', label: '还原', style: 'secondary' },
+  ]
+  const ids = new Set(own.map((a) => a.id))
+  return [...own, ...declaredActionsOf(props.node).filter((a) => !ids.has(a.id))]
+})
 
-/** 自有动作的进行中标记（按索引对齐；写操作在途时两者都锁） */
-const busy = computed(() => actions.value.map(() => Boolean(props.saving)))
+/** 动作的进行中标记（按索引对齐；保存看 `saving`，其余动作看 `testing`） */
+const busy = computed(() =>
+  actions.value.map((a) =>
+    a.id === 'save'
+      ? Boolean(props.saving)
+      : props.busyActionId
+        ? props.busyActionId === a.id
+        : Boolean(props.testing),
+  ),
+)
 
-/** 自有动作的禁用条件（保存键在无改动或只读时不可用；还原键在只读时也无文本可还） */
+/** 动作的禁用条件（保存键在无改动或只读时不可用；还原键在只读时也无文本可还） */
 const disabledFlags = computed(() =>
   actions.value.map((a) =>
     a.id === 'save' ? !dirty.value || readonly.value : a.id === 'reset' ? readonly.value : false
   )
 )
 
-/** 自有动作就地处理；机制动作（delete）原样上抛给页面 */
+/** 自有动作就地处理；其余（如删除）原样上抛给页面机制 */
 function onAction(a: DetailAction): void {
   if (a.id === 'save') save()
   else if (a.id === 'reset') reset()
-  else if (a.id === 'delete') emit('delete')
+  else emit('action', a.id, a.payload)
 }
 
 // 节点切换 ⇒ 一定重置草稿；同一节点的后端内容帧 ⇒ 仅在未编辑时同步。
@@ -103,7 +117,7 @@ watch(dirty, (d) => emit('dirty-change', d), { immediate: true })
 
 function save() {
   if (readonly.value) return
-  emit('save', draft.value)
+  emit('action', 'save', draft.value)
 }
 function reset() {
   draft.value = base.value

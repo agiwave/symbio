@@ -11,6 +11,11 @@
  *  - created_via: "ui" | "api"
  *  - last_message_preview: 首条消息的简短摘要（用于列表显示优化）
  *  - heartbeat: 会话心跳任务配置（空闲指定时间后自动触发提示词）
+ *  - packed:   已打包归档（「重置会话」封存的备份）。**只影响清单归属**：
+ *              这类会话不进「工作区活跃会话」清单，只在会话内部 `history`
+ *              目录出现；是否可写由节点**访问位**表达（归档会话是只读 `r`），
+ *              前端不据此判断输入面。
+ *  - packed_at: 归档时刻（秒级时间戳，与 packed 一起写）
  *
  * ## 会话参数统一模型
  *
@@ -87,6 +92,10 @@ export interface SessionMetadata {
   last_message_preview?: string;
   /** 心跳任务配置：会话空闲 interval_seconds 后自动以 prompt 触发一次对话 */
   heartbeat?: SessionHeartbeatConfig;
+  /** 已打包归档（「重置会话」的备份；缺省 = 活跃会话）——只影响清单归属 */
+  packed?: boolean;
+  /** 归档时刻（秒级时间戳；与 packed 同时写入） */
+  packed_at?: number;
   [key: string]: unknown;
 }
 

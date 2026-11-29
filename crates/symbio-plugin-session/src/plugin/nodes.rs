@@ -106,10 +106,29 @@ impl SessionRuntime {
 /// `meta_tags`，以及 `context_watermark` 那一格读数）——它们是**场景数据**，
 /// VDFS 只透传；会话清单由此可直接用 `vdfs/list` 一次取全。
 ///
+/// ## 访问位 = 「能不能继续对话」的**唯一**表达式
+///
+/// 活跃会话 `rw`（可读可写）；归档备份 `r`（只读，见 `commands::reset_session`）。
+/// 前端据此决定给不给输入框——不再看 `metadata.packed` 这类场景字段：那等于让
+/// 同一件事（只读）有两个机制口径，而「有没有写能力」本来就该由访问位回答。
+///
 /// 运行态由 [`SessionRuntime`] 投影：`status` 是运行态本身，`outcome` / `error`
 /// 是它的两个场景属性（消费者据此选提示音音色、渲染会话级错误条）。
 pub(crate) fn session_node(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode {
-    let mut n = VdfsNode::file(&s.id, s.title.clone(), VdfsAccess::READ_WRITE);
+    session_node_with_access(s, rt, !is_packed(&s.metadata))
+}
+
+/// **只读**会话节点（访问位 `r`）：子会话记录、历史打包会话。
+///
+/// 与 [`session_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子会话
+/// 是「父会话派出去的一段执行记录」、历史会话是「重置封存的备份」——两者都不该
+/// 再被写入，因此都从这里出节点（判据在 access，不在任何场景字段上）。
+pub(crate) fn session_node_readonly(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode {
+    session_node_with_access(s, rt, false)
+}
+
+fn session_node_with_access(s: &SessionSummary, rt: &SessionRuntime, writable: bool) -> VdfsNode {
+    let mut n = VdfsNode::file(&s.id, s.title.clone(), VdfsAccess::file(writable));
     n.kind = PLUGIN_ID_SESSION.to_string();
     n.ext = Some(EXT_SESSION.to_string());
     n.status = rt.status().to_string();
@@ -410,6 +429,27 @@ pub(crate) fn inbox_item_path(session_id: &str, iid: &str) -> String {
 /// 工具结果存档目录的**展示名**（`title`）。只影响 UI，不参与寻址。
 pub(crate) const TITLE_TOOL_ARCHIVES: &str = "工具存档";
 
+/// 历史打包会话目录的路径段与展示名（同 `messages` / `inbox` 的配对约定）。
+///
+/// 「重置会话」之后，旧会话带着 `metadata.packed = true` 归档（见 `commands`
+/// 的 `reset_session`）。它们**仍然按会话寻址**（凭自己的 id 直取），但不再属于
+/// 任何工作区的活跃会话；这里给它们一个**只读的集合入口**：同工作区的全部
+/// packed 会话，按更新时间倒序。没有输入面——写入 / 删除一律拒绝（备份不是
+/// 可以再编辑的东西）。
+pub(crate) const SEG_HISTORY: &str = "history";
+pub(crate) const TITLE_HISTORY: &str = "历史会话";
+
+/// 默认工作区在清单里的显示名（会话未声明 `workdir` 时归入默认工作区）。
+pub(crate) const DEFAULT_WORKSPACE_NAME: &str = "默认工作区";
+
+/// 历史打包会话目录节点（`list` 与 `stat` 共用同一份形状）。
+///
+/// **进导航**（不 `hidden`）：它是「进入下一级」之后用户能看到的一段资源，
+/// 与转写 / 收件箱那些内部机制段不同。访问位只有 `l`（只读集合）。
+pub(crate) fn history_dir_node() -> VdfsNode {
+    VdfsNode::dir(SEG_HISTORY, TITLE_HISTORY, VdfsAccess::LIST)
+}
+
 /// 工具结果存档目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// 它是**内部机制**（超限工具结果的全文存档，供模型按需取回），不是用户要浏览的
@@ -580,6 +620,9 @@ pub(crate) enum VdfsSessionPath<'a> {
     /// `<id>/tool_archives[/<file>]`工具结果存档（只读取回）；
     /// `rel` 空 = 存档目录根
     ToolArchives { id: &'a str, rel: &'a str },
+    /// `<id>/history[/<packed>]`：历史打包会话（只读集合）；
+    /// `rel` 空 = 集合目录本身，非空 = 其中一个打包会话（凭自身 id 寻址）
+    History { id: &'a str, rel: &'a str },
 }
 
 /// 解析会话挂载点内的相对路径（首段 = 会话 id，次段 = 内部区段）。
@@ -633,6 +676,10 @@ pub(crate) fn parse_session_path(path: &str) -> VdfsResult<VdfsSessionPath<'_>> 
             id,
             rel: sub.unwrap_or(""),
         }),
+        SEG_HISTORY => Ok(VdfsSessionPath::History {
+            id,
+            rel: sub.unwrap_or(""),
+        }),
         _ => Err(not_found()),
     }
 }
@@ -651,6 +698,7 @@ pub(crate) fn internal_dirs(has_workdir: bool) -> Vec<VdfsNode> {
         messages_dir_node(),
         inbox_dir_node(),
         super::super::workdir::sub_sessions_dir_node(),
+        history_dir_node(),
     ];
     if has_workdir {
         out.push(super::super::workdir::workdir_dir_node());

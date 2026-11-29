@@ -48,7 +48,6 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue
 import {
   arrayBufferToBase64,
   base64ToBytes,
-  deleteVdfs,
   downloadBlob,
   listVdfs,
   readVdfs,
@@ -59,6 +58,7 @@ import {
 import { READBACK_REASON } from '@/services/readback'
 import { subscribeVdfsChanged } from '@/services/eventBus'
 import {
+  actionEffectsOf,
   actionFileOf,
   isVdfsDir,
   isVdfsDraft,
@@ -69,7 +69,7 @@ import {
   vdfsBase,
   vdfsJoin,
   vdfsParent,
-  type DetailAction,
+  type VdfsActionEffect,
   type VdfsChange,
   type VdfsFieldError,
   type VdfsItem,
@@ -135,6 +135,13 @@ export interface UseVdfsOptions {
    * 文件所在的那一层反而看不到。用户随后自己点左栏/列表即离开这个定住态。
    */
   select?: Ref<string | null>
+  /**
+   * 打开一个**地址页**（动作效果 `open` / `reveal` 的落点）。
+   *
+   * 控件不持有浏览器路由：效果只说「去这个地址」，呈现方式（push 新页）由宿主决定。
+   * `select` 非空时表示「打开该目录页并选中这一项」（文件没有独立地址页）。
+   */
+  onOpen?: (address: string, select?: string) => void
 }
 
 export function useVdfs(opts: UseVdfsOptions) {
@@ -792,6 +799,8 @@ export function useVdfs(opts: UseVdfsOptions) {
   const saving = ref(false)
   /** 动作执行中（与 saving 分开：动作不写数据，别让保存态跟着转） */
   const actionBusy = ref(false)
+  /** 正在执行的动作 id（只驱动**那一个**按钮的进行中文案，不牵连同排其他按钮） */
+  const actionBusyId = ref<string | null>(null)
   /** 保存 / 动作 / 删除失败（纯文本）；与读取失败分开，失败后保留当前详情。 */
   const detailError = ref('')
   /** 字段级校验错误（provider 自持校验的产物；机制不解释其含义） */
@@ -977,42 +986,14 @@ export function useVdfs(opts: UseVdfsOptions) {
     await select(node)
   }
 
-  // ==================== 机制动作（单一定义点） ====================
-  //
-  // 「删除」不是某个资源的私有动作，而是**任何已落盘且可写的节点**都能做的默认
-  // 动作。它由本层算一次，经控件注入所有详情渲染器；渲染器只声明自己特有的动作
-  // （save / reset / test / open-container…）。
-  //
-  // 此前这组动作有 4 份实现（form / session / text / readonly 各算一遍，形态还
-  // 有两种），而后端 `detail_definition.actions` 又对同一概念各声明一次——同一件
-  // 事三个来源。收敛到此处后，**存在与否只有一个来源**；渲染器若要用更贴切的
-  // 文案重新声明同名动作，由渲染器声明的那一份胜出（见 DetailShell.mergeActions）。
-  //
-  // 判据只用**访问位**：可写位 `w` ⇒ 可删除。
-  //
-  // **曾经还有「重命名」**（= 同一地址空间内移动），随 `vdfs/move` 整条下线了：
-  // 移动不是 VDFS 的核心原语（跨子树时它是 copy+delete，见 `VdfsRequest` 的
-  // 「没有 `Move`」一节），当前外层也没有提供。要加回来时它属于**访问层的组合
-  // 操作**，不是渲染器动作——别再从这里塞一个必然报错的按钮。
-  //
-  // 草稿（新建态）不给删除：还没落盘的东西无从删除。
-
-  /** 页面对当前节点的默认动作集（渲染器自有的动作不在此列） */
-  const mechanismActions = computed<DetailAction[]>(() => {
-    const node = selectedNode.value
-    if (!node || isVdfsDraft(node) || !vdfsAccessOf(node).write) return []
-    return [{ id: 'delete', label: '删除', style: 'danger', busy_label: '删除中…' }]
-  })
-
-  /**
-   * 正在执行的机制动作 id（当前只有 `'delete'` / null）。
-   *
-   * 只驱动按钮的进行中文案（`busy_label`）与禁用态，不参与任何判据——「有写操作
-   * 在途」那个更宽的概念是 `saving`，它还要锁住列表上的新建 / 刷新按钮。
-   */
-  const mechanismBusyId = ref<string | null>(null)
-
   // ==================== 写入 / 删除 / 新建 ====================
+  //
+  // 详情动作的**存在与否**不在这里算：按钮由节点自述（`schema.actions`）决定，
+  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs/list`（以及带 schema 的
+  // `vdfs/stat`）时补进节点自述；定义被多处投递的 provider（会话）把「删除」
+  // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `host::inject_actions`）。
+  // 动作执行后的后续动作由后端在结果 `data.effects` 里回答，本层只按 `kind`
+  // 执行（见 `applyEffects`）。
   function readableError(err: unknown): string {
     const parsed = parseVdfsValidation(err)
     if (parsed?.message) return parsed.message
@@ -1094,18 +1075,70 @@ export function useVdfs(opts: UseVdfsOptions) {
   }
 
   /**
-   * 执行**节点动作**（如「测试连接」「导入整包」「导出」）。
+   * 应用**后续动作**（`VdfsActionEffect`）。
    *
-   * 动作标识由详情定义声明、由 provider 解释，本层只负责把它送到
-   * `vdfs/action` 并把结果（成功 / 失败 + 说明）呈现出来；**前端不认识
-   * 任何具体动作**，新增动作无需改动这里。
+   * 来源有两处，形状与执行完全一致：
+   * - 后端动作结果里的 `data.effects`（如删除 → 刷新列表 + 清空选中；
+   *   重置会话 → 刷新列表 + 选中新会话）；
+   * - 渲染器自己完成的事（如会话首条消息创建成功）经 `effect` 事件交回。
    *
-   * 唯一例外是**文件载荷**，且两个方向都是形状判定而非动作判定：
-   * - 结果里带 `filename` + `b64` → 下载它（见 `actionFileOf`，如「导出」）；
-   * - 动作声明了 `pack` → 载荷是一个本地文件（见 `runPackAction`，如「导入」）。
+   * 前端因此**不认识任何业务动作**——只按 `kind` 执行机制级的刷新 / 选中 /
+   * 跳转 / 下载。顺序即后端给出的顺序（「先刷新，再按新 id 选中」依赖这一点）。
+   */
+  async function applyEffects(effects: VdfsActionEffect[]): Promise<void> {
+    for (const effect of effects) {
+      switch (effect.kind) {
+        case 'refresh-list':
+          await refresh()
+          break
+        case 'refresh-detail': {
+          const current = selectedNode.value
+          if (current && !isVdfsDraft(current)) await select(current)
+          break
+        }
+        case 'select': {
+          const address =
+            effect.address || (effect.id ? vdfsJoin(cwd.value, effect.id) : '')
+          const target = address ? items.value.find((n) => n.path === address) : null
+          if (target) {
+            await select(target)
+          } else if (address) {
+            clearSelection()
+            showToast('info', '已执行，但未能在列表中定位目标，请从列表中选择')
+          }
+          break
+        }
+        case 'clear-selection':
+          clearSelection(true)
+          break
+        case 'open':
+          // 地址缺省 = 当前选中节点自己的地址：纯导航动作只说「打开这一项」，
+          // 不必在声明里重复地址（声明是静态的，地址是运行时的）。
+          if (effect.address) opts.onOpen?.(effect.address)
+          else if (selectedNode.value) opts.onOpen?.(selectedNode.value.path)
+          break
+        case 'reveal':
+          if (effect.address) {
+            opts.onOpen?.(vdfsParent(effect.address), vdfsBase(effect.address))
+          }
+          break
+        case 'download':
+          downloadBlob(effect.filename, base64ToBytes(effect.b64))
+          break
+      }
+    }
+  }
+
+  /**
+   * 执行**节点动作**（如「测试连接」「删除」「重置会话」）。
    *
-   * 目标地址与 `write` 同一条规则：**草稿（新建态）打在当前目录上**——使用方
-   * 只说「在这个目录里做这件事」，名字 / 落点由 provider 决定。
+   * 动作标识由详情定义声明、由 provider（或访问层的机制内置动作）解释，本层只
+   * 负责把它送到 `vdfs/action` 并把结果（成功 / 失败 + 说明）呈现出来；**前端
+   * 不认识任何具体动作**，新增动作无需改动这里。
+   *
+   * 动作完成后的「刷新列表 / 选中新条目 / 跳转 / 下载」一律由结果里的
+   * `data.effects` 驱动（见 [`applyEffects`]）。只有未声明 effects 的 provider
+   * 动作才走旧的保守收敛（重拉当前目录）。
    */
   async function runAction(action: string, payload?: unknown): Promise<boolean> {
     // 详情未读到时禁止写入 / 动作：不能让旧快照或空模型被保存到真实节点上。
@@ -1115,42 +1148,57 @@ export function useVdfs(opts: UseVdfsOptions) {
     const target = isVdfsDraft(node) ? cwd.value : node.path
     const draftToken = draftSeq.value
     actionBusy.value = true
+    actionBusyId.value = action
     detailError.value = ''
     clearTestResult()
     try {
       const r = await runVdfsAction(target, action, payload)
       if (r?.ok) {
-        showToast('success', r.message || '执行成功')
+        if (r.message) showToast('success', r.message)
+        // 文件载荷是**形状判定**而非动作判定（任何动作带回该形状都能被下载）。
         const file = actionFileOf(r.data)
         if (file) downloadBlob(file.filename, base64ToBytes(file.b64))
       } else {
         detailError.value = r?.message || '执行失败'
         showToast('error', detailError.value)
       }
-      // 动作可能改变条目集合（导入建出一条、清空删掉一片）→ 重拉收敛
-      await refresh()
+
+      const effects = r?.ok ? actionEffectsOf(r.data) : []
+      if (effects.length) {
+        await applyEffects(effects)
+      } else {
+        // 未声明 effects 的动作：保守重拉收敛（旧行为），并按回执里的 `id`
+        // 落到新建出来的条目上（草稿保存这类动作的通用回执形状）。
+        await refresh()
+        const current = selectedNode.value
+        const selectionUnchanged = isVdfsDraft(node)
+          ? current === node && draftSeq.value === draftToken
+          : current?.path === node.path
+        const selectionLost = selectedNode.value === null
+        if (r?.ok && action !== VDFS_ACTION_TEST && (selectionUnchanged || selectionLost)) {
+          const data = r.data
+          const createdId = data && typeof data === 'object' && 'id' in data
+            ? (data as { id?: unknown }).id
+            : undefined
+          if (typeof createdId === 'string' && createdId) {
+            const next = items.value.find((n) => n.path === vdfsJoin(cwd.value, createdId))
+            if (next) void select(next)
+            else if (isVdfsDraft(node)) {
+              clearSelection()
+              showToast('info', '已保存，但未能在列表中定位，请从列表中选择')
+            }
+          } else if (isVdfsDraft(node)) {
+            clearSelection()
+          }
+        }
+      }
+
       const current = selectedNode.value
       const selectionUnchanged = isVdfsDraft(node)
         ? current === node && draftSeq.value === draftToken
         : current?.path === node.path
       if (action === VDFS_ACTION_TEST && r?.ok && selectionUnchanged) {
         testResult.value = { ok: true, message: r.message }
-      }
-      if (r?.ok && action !== VDFS_ACTION_TEST && selectionUnchanged) {
-        const data = r.data
-        const createdId = data && typeof data === 'object' && 'id' in data
-          ? (data as { id?: unknown }).id
-          : undefined
-        if (typeof createdId === 'string' && createdId) {
-          const target = items.value.find((n) => n.path === vdfsJoin(cwd.value, createdId))
-          if (target) void select(target)
-          else if (isVdfsDraft(node)) {
-            clearSelection()
-            showToast('info', '已保存，但未能在列表中定位，请从列表中选择')
-          }
-        } else if (isVdfsDraft(node)) {
-          clearSelection()
-        }
       }
       return r?.ok === true
     } catch (err) {
@@ -1159,31 +1207,7 @@ export function useVdfs(opts: UseVdfsOptions) {
       return false
     } finally {
       actionBusy.value = false
-    }
-  }
-
-  /** 删除选中节点（目录递归）；可显式传入确认时冻结的目标 */
-  async function removeSelected(target?: VdfsItem): Promise<boolean> {
-    // 详情未读到时禁止写入 / 动作：不能让旧快照或空模型被保存到真实节点上。
-    if (saving.value || actionBusy.value || loadingDetail.value || detailLoadError.value) return false
-    const node = target ?? selectedNode.value
-    if (!node) return false
-    saving.value = true
-    mechanismBusyId.value = 'delete'
-    detailError.value = ''
-    try {
-      await deleteVdfs(node.path, isVdfsDir(node))
-      showToast('success', `已删除「${node.title || node.name}」`)
-      clearSelection(true)
-      await refresh()
-      return true
-    } catch (err) {
-      detailError.value = captureError(err)
-      showToast('error', `删除失败：${detailError.value}`)
-      return false
-    } finally {
-      saving.value = false
-      mechanismBusyId.value = null
+      actionBusyId.value = null
     }
   }
 
@@ -1427,9 +1451,6 @@ export function useVdfs(opts: UseVdfsOptions) {
     testResult,
     clearTestResult,
     clearSelection,
-    // 机制动作（单一定义点，经控件注入所有渲染器）
-    mechanismActions,
-    mechanismBusyId,
     // 操作
     saveFields,
     saveText,
@@ -1437,7 +1458,10 @@ export function useVdfs(opts: UseVdfsOptions) {
     write,
     runAction,
     runPackAction,
-    removeSelected,
+    /** 正在执行的动作 id（渲染器据此只给该按钮显示进行中文案） */
+    actionBusyId,
+    /** 执行后续动作（渲染器自报的 effect 与后端 effects 同一执行入口） */
+    applyEffects,
     startNew,
     draftSeq,
     creatableType,

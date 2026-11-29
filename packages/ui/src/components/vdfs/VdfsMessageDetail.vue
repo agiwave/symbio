@@ -32,7 +32,7 @@
      增量」无关。见 `schemas/vdfs.VdfsChange` 的形状表。
 -->
 <template>
-  <DetailShell :mechanism-actions="mechanismActions" :mechanism-busy="mechanismBusy" :error="error">
+  <DetailShell :error="error">
     <!-- 头部即「角色 / 类型 / 状态 / 序号」四枚小标，没有标题文本 -->
     <template #title>
       <span class="role" :class="`role-${roleKey}`">{{ roleText }}</span>

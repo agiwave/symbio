@@ -11,8 +11,8 @@
 <template>
   <DetailShell
     :title="node.title || node.name"
-    :mechanism-actions="mechanismActions"
-    :mechanism-busy="mechanismBusy"
+    :actions="actions"
+    :busy="busy"
     :error="error"
     @run="onAction"
   >
@@ -56,20 +56,31 @@ import { computed } from 'vue'
 import DetailShell from './DetailShell.vue'
 import type { VdfsRendererProps } from './rendererContract'
 import { vdfsAccessOf, type DetailAction } from '@/schemas/vdfs'
+import { declaredActionsOf } from '@/schemas/vdfs-form'
 import { formatDateTime } from '@/utils/time'
 
 const props = defineProps<VdfsRendererProps>()
 
 const emit = defineEmits<{
-  (e: 'save', payload: unknown): void
-  (e: 'delete'): void
+  /** 动作上抛（按钮由节点自述声明，执行归页面机制） */
+  (e: 'action', id: string, payload?: unknown): void
 }>()
 
 const access = computed(() => vdfsAccessOf(props.node))
 
-/** 本渲染器无自有动作：机制动作原样上抛给页面执行 */
+/**
+ * 本渲染器**没有自有动作**：动作区完全来自节点自述（`schema.actions`，后端
+ * 按访问位声明，如可写节点的「删除」）。
+ */
+const actions = computed<DetailAction[]>(() => declaredActionsOf(props.node))
+const busy = computed(() =>
+  actions.value.map((a) =>
+    props.busyActionId ? props.busyActionId === a.id : Boolean(props.testing),
+  ),
+)
+
 function onAction(a: DetailAction): void {
-  if (a.id === 'delete') emit('delete')
+  emit('action', a.id, a.payload)
 }
 
 const accessText = computed(() => {

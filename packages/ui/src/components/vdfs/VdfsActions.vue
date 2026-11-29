@@ -7,19 +7,19 @@
   .header-btn）同构的简洁形态。
 
   消费方（全部在详情页内部渲染，页面不得另加外框）：
-  - DetailForm（定义驱动：定义动作 + 机制动作注入，同排）；
-  - 自定义渲染器（经 mechanism-actions prop 接收，渲染在自己的动作区）；
-  - 通用只读兜底面板（VDFS 下为 VdfsReadonlyDetail）。
+  - DetailForm（定义驱动）；
+  - 自定义渲染器（文本 / 只读 / 会话：读节点自述的 `schema.actions`）。
 
   busy / disabled 为与 actions 等长的标记数组（按索引对齐，允许同 id
-  多动作各自具备进行中/禁用状态）。
+  多动作各自具备进行中/禁用状态）。忙态由调用方**精确到 id** 给出
+  （`busyActionId`），不牵连同排其他按钮。
 
   ## 「进入下一级」的位置与形态
 
-  `open-container`（进入节点同名目录）是**导航**，不是对资源的操作。它的位置
-  由 `mergeDetailActions` 保证恒在行尾，本组件再加一段左侧留白把它与前排操作
-  按钮分开；图标也换成「进入」形（见 registry/vdfsIcons 的 ACTION_ICONS）。
-  两件事都属机制，各渲染器不需要各自处理。
+  `open-container`（进入节点同名目录）是**导航**，不是对资源的操作：访问层在
+  `schema.client_action_effects` 里把它标成纯前端动作（`open`），前端直接打开
+  地址页，不产生后端往返。这里只负责视觉上把它与操作按钮分开（图标换成「进入」形，
+  见 registry/vdfsIcons 的 ACTION_ICONS）——所有渲染器共用，无需各自处理。
 -->
 <template>
   <template v-for="(a, i) in actions" :key="a.id + ':' + i">

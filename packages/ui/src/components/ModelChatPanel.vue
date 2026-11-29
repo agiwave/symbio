@@ -141,8 +141,10 @@
       </section>
     </div>
 
-    <!-- 输入控制区域：水位 + 输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半） -->
-    <div class="chat-controls">
+    <!-- 输入控制区域：水位 + 输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半）。
+         只读会话（访问位不含 `w`：归档备份 / 子会话记录）没有输入面——不可写就
+         无处落笔。判据由后端访问位给出，这里只按机制呈现。 -->
+    <div v-if="!isReadOnly" class="chat-controls">
       <ChatComposer
         ref="composerRef"
         v-model="inputText"
@@ -155,6 +157,12 @@
         :meter="optionItem?.context_watermark"
         @submit="handleSendOrAbort"
       />
+    </div>
+    <div v-else class="chat-readonly">
+      <span class="chat-readonly-icon" aria-hidden="true">🔒</span>
+      <span class="chat-readonly-text">
+        只读会话，只能查看历史记录。
+      </span>
     </div>
   </div>
 </template>
@@ -214,6 +222,13 @@ const props = defineProps<{
    * 里可以有同名 id，只带 id 就等于把「住在哪个空间」丢掉。
    */
   sessionAddr: string
+  /**
+   * 只读（节点访问位不含 `w`）：不渲染输入区。
+   *
+   * 由会话详情按**节点访问位**传入（见 `Session.vue` / `ChatMainPanel`）——
+   * 「能不能写」由后端用访问位回答，本面板不认识任何业务标记。
+   */
+  readOnly?: boolean
   onSendComplete?: () => void
   /** 内部 useChatConnection 的 isLoading 变化回调（用于跨组件状态同步） */
   onLoadingChange?: (loading: boolean) => void
@@ -457,6 +472,14 @@ const optionValues = computed<Record<string, unknown>>(
 const optionScope = computed<Record<string, unknown>>(() => ({
   message_count: optionItem.value?.message_count,
 }))
+
+/**
+ * 只读：没有写能力（访问位不含 `w`，由会话详情传入）。
+ *
+ * 机制判据只有这一条：**节点不可写 ⇒ 没有输入面**。它同时覆盖归档备份、子会话
+ * 记录等一切只读会话——不需要前端认识 `packed` 之类的业务标记。
+ */
+const isReadOnly = computed(() => props.readOnly === true)
 
 // --- 计算属性 ---
   // 会话级错误条（"错误是状态、不是节点"的兜底展示）。
@@ -1046,6 +1069,28 @@ watch(sessionError, (now) => {
   border-top: 1px solid var(--border-default);
   background: var(--surface-panel);
   flex-shrink: 0;
+}
+
+/* 归档会话的只读条：占据输入区的位置，说明「为什么没有输入框」 */
+.chat-readonly {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border-default);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  flex-shrink: 0;
+}
+
+.chat-readonly-icon {
+  flex-shrink: 0;
+  font-size: 0.875rem;
+}
+
+.chat-readonly-text {
+  line-height: var(--line-height-normal);
 }
 
 /* 注：会话级错误条不再在此处持有样式——它现在与容器级错误条、工具级错误条

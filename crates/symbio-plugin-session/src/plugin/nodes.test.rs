@@ -338,12 +338,12 @@ fn inbox_item_node_reuses_message_shape() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
 }
 
-/// 会话内部的虚拟子目录：转写列表、收件箱与子会话恒在，
+/// 会话内部的虚拟子目录：转写列表、收件箱、子会话与历史打包会话恒在，
 /// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
     let without = internal_dirs(false);
-    assert_eq!(without.len(), 3);
+    assert_eq!(without.len(), 4);
     assert_eq!(without[0].name, SEG_MESSAGES, "转写列表恒在（会话的本体）");
     assert_eq!(
         without[0].name, "message",
@@ -373,24 +373,27 @@ fn vdfs_internal_dirs_conditional() {
         workdir::KIND_SUB_SESSIONS,
         "子会话区段的 kind 是稳定协议词，不随段名变化"
     );
+    // 历史打包会话是「进入下一级」之后的资源，同样进导航（不 hidden）。
+    assert_eq!(without[3].name, SEG_HISTORY, "重置归档的会话集合");
+    assert_eq!(without[3].title, TITLE_HISTORY, "展示名才是中文");
     assert!(
         without.iter().all(|n| n.is_dir() && !n.access.write),
-        "三个区段都是只读目录"
+        "四个区段都是只读目录"
     );
 
     let with = internal_dirs(true);
-    assert_eq!(with.len(), 4);
-    assert_eq!(with[3].name, workdir::SEG_WORKDIR);
+    assert_eq!(with.len(), 5);
+    assert_eq!(with[4].name, workdir::SEG_WORKDIR);
     assert_eq!(
-        with[3].kind,
+        with[4].kind,
         workdir::KIND_WORKDIR,
         "工作目录区段的 kind 与目录树节点同词（同一类资源的两种位置）"
     );
     assert!(
-        with[3].is_dir() && !with[3].access.write,
+        with[4].is_dir() && !with[4].access.write,
         "工作目录是只读目录（不提供新建）"
     );
-    assert!(!with[3].hidden, "工作目录要出现在导航里");
+    assert!(!with[4].hidden, "工作目录要出现在导航里");
 }
 
 /// 转写列表项：`ext = message`、只读、正文进内容、结构进 `attributes`

@@ -264,7 +264,11 @@ impl WorkerSupervisor {
             .get(PATH.name())
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if route != ROUTE_VDFS_DELETE || !session_node_in(&message.payload) {
+        // 「删除会话」有两条等价入口：`vdfs/delete` 与 `vdfs/action {action:"delete"}`。
+        // 后者是详情按钮的统一动作通道。二者都必须先拆掉该会话的 worker 树、再走
+        // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
+        // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
+        if !is_session_delete(route, &message.payload) || !session_node_in(&message.payload) {
             return Ok(None);
         }
         let _routing = self.inner.routing.write().await;
@@ -528,6 +532,16 @@ fn session_node_in(payload: &Value) -> bool {
         .filter(|segment| !segment.is_empty())
         .count();
     session_path_target(payload).is_some_and(|(_, end)| end + 1 == count)
+}
+
+/// 是否「删除会话」请求：`vdfs/delete` 或 `vdfs/action {action:"delete"}`。
+///
+/// 两条入口在协议上是等价的（前者是数据操作，后者是详情按钮的统一动作通道），
+/// 生命周期处理必须一致：都要先拆 worker 树，再走控制面删除。
+fn is_session_delete(route: &str, payload: &Value) -> bool {
+    route == ROUTE_VDFS_DELETE
+        || (route == ROUTE_VDFS_ACTION
+            && payload.get("action").and_then(Value::as_str) == Some("delete"))
 }
 
 impl WorkerSupervisor {

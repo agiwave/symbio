@@ -307,7 +307,10 @@ describe('Session 懒创建附件所有权', () => {
       text: '',
       images: [expect.objectContaining({ thumbnailUrl: 'blob:panel-1' })],
     }))
-    expect(w!.emitted('created')).toEqual([['s9']])
+    expect(w!.emitted('effect')).toEqual([
+      [{ kind: 'refresh-list' }],
+      [{ kind: 'select', id: 's9' }],
+    ])
     expect(revokeSpy).not.toHaveBeenCalled()
 
     w!.unmount()

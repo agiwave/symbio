@@ -20,7 +20,7 @@
         :values="values"
         :capabilities="EMPTY_CAPABILITIES"
         :saving="saving"
-        @save="onSave"
+        @action="onAction"
         @cancel="$emit('close')"
       />
     </BaseModal>
@@ -67,8 +67,17 @@ const definition = computed<DetailDefinition>(() => {
   }
 })
 
-function onSave(values: Record<string, unknown>) {
-  emit('save', values)
+function onAction(id: string, payload?: unknown) {
+  if (id === 'cancel') {
+    emit('close')
+    return
+  }
+  if (id !== 'save') return
+  const fields =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as { fields?: unknown }).fields
+      : undefined
+  if (fields && typeof fields === 'object') emit('save', fields as Record<string, unknown>)
 }
 </script>
 

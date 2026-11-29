@@ -78,7 +78,9 @@ function mountPanel(data: unknown, saving = false) {
 }
 
 function savedPayloads(w: ReturnType<typeof mountPanel>): Array<Record<string, unknown>> {
-  return (w.emitted('save') ?? []).map(([payload]) => JSON.parse(String(payload)) as Record<string, unknown>)
+  return (w.emitted('action') ?? [])
+    .filter(([id]) => id === 'save')
+    .map(([, payload]) => JSON.parse(String(payload)) as Record<string, unknown>)
 }
 
 async function setVolume(w: ReturnType<typeof mountPanel>, value: number): Promise<void> {
@@ -104,7 +106,7 @@ describe('Appearance 的后端权威与首屏快照', () => {
     expect(sound.enabled).toBe(false)
     expect(sound.volume).toBe(0.8)
 
-    expect(w.emitted('save')).toBeFalsy()
+    expect(w.emitted('action')).toBeFalsy()
   })
 
   it('用户改动写回完整配置 JSON，而不是只交字段差量', async () => {
@@ -114,9 +116,9 @@ describe('Appearance 的后端权威与首屏快照', () => {
     // 主题分组的第一个按钮 = 浅色
     await w.findAll('.seg-btn')[0].trigger('click')
 
-    const saved = w.emitted('save')
+    const saved = w.emitted('action')
     expect(saved).toBeTruthy()
-    const payload = JSON.parse(String(saved?.[0]?.[0])) as Record<string, unknown>
+    const payload = JSON.parse(String(saved?.[0]?.[1])) as Record<string, unknown>
     expect(payload.theme).toBe('light')
     for (const key of [
       'theme',
@@ -141,7 +143,7 @@ describe('Appearance 的后端权威与首屏快照', () => {
 
     expect(useAppearanceStore().theme).toBe('dark')
     expect(useAppearanceStore().fontSize).toBe('large')
-    expect(w.emitted('save')).toBeFalsy()
+    expect(w.emitted('action')).toBeFalsy()
   })
 
   it('损坏的后端正文按缺席处理，不抛错也不清空首屏值', async () => {
@@ -150,7 +152,7 @@ describe('Appearance 的后端权威与首屏快照', () => {
     await nextTick()
 
     expect(useAppearanceStore().theme).toBe('dark')
-    expect(w.emitted('save')).toBeFalsy()
+    expect(w.emitted('action')).toBeFalsy()
   })
 })
 
@@ -304,6 +306,6 @@ describe('Appearance 的新手引导重开入口', () => {
     await btn!.trigger('click')
 
     expect(openManually).toHaveBeenCalledOnce()
-    expect(w.emitted('save')).toBeFalsy()
+    expect(w.emitted('action')).toBeFalsy()
   })
 })

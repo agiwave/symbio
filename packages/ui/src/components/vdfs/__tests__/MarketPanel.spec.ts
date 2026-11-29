@@ -50,13 +50,13 @@ describe('MarketPanel', () => {
     expect(w.findAll('.install-btn')).toHaveLength(2)
   })
 
-  it('点击安装只抛 save 载荷，不自己写 VDFS', async () => {
+  it('点击安装只抛 save 动作载荷，不自己写 VDFS', async () => {
     const w = mount(MarketPanel, {
       props: { node: marketDraft(), data: data([candidate('demo')]) },
     })
     await w.find('.install-btn').trigger('click')
 
-    expect(w.emitted('save')).toEqual([[{ provider: 'demo' }]])
+    expect(w.emitted('action')).toEqual([['save', { provider: 'demo' }]])
   })
 
   it('安装中禁用全部入口并静默拒绝重复点击，结束后恢复', async () => {
@@ -74,12 +74,12 @@ describe('MarketPanel', () => {
       expect(button.text()).toBe('安装中…')
       await button.trigger('click')
     }
-    expect(w.emitted('save')).toBeUndefined()
+    expect(w.emitted('action')).toBeUndefined()
 
     await w.setProps({ saving: false })
     for (const button of buttons) expect(button.element.disabled).toBe(false)
     await buttons[0].trigger('click')
-    expect(w.emitted('save')).toEqual([[{ provider: 'demo' }]])
+    expect(w.emitted('action')).toEqual([['save', { provider: 'demo' }]])
   })
 
   it('安装载荷的键名来自后端下发的 provider_field，不硬编码', async () => {
@@ -89,7 +89,7 @@ describe('MarketPanel', () => {
     await w.find('.install-btn').trigger('click')
 
     // 键名完全跟随后端定义——后端若改用别的键，前端无需改一行即可跟上。
-    expect(w.emitted('save')).toEqual([[{ plugin_provider: 'demo' }]])
+    expect(w.emitted('action')).toEqual([['save', { plugin_provider: 'demo' }]])
   })
 
   it('安装失败时把宿主的 error 留在页面上，不静默', () => {

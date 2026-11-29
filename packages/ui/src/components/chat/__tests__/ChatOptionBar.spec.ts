@@ -339,7 +339,9 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
     await btn(w, 2).trigger('click')
 
     const payload = { enabled: true, interval_seconds: 60 }
-    w.findComponent(OptionFormDialog).findComponent(DetailForm).vm.$emit('save', payload)
+    w.findComponent(OptionFormDialog).findComponent(DetailForm).vm.$emit('action', 'save', {
+      fields: payload,
+    })
     await flushPromises()
 
     expect(hoisted.updateSession).toHaveBeenCalledWith('s1', { gamma: payload })
@@ -351,7 +353,9 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
     const w = mountBar({ sessionId: 's1' })
     await btn(w, 2).trigger('click')
 
-    w.findComponent(OptionFormDialog).findComponent(DetailForm).vm.$emit('save', { enabled: true })
+    w.findComponent(OptionFormDialog).findComponent(DetailForm).vm.$emit('action', 'save', {
+      fields: { enabled: true },
+    })
     await flushPromises()
 
     // 失败不得被吞掉：按钮文本不因失败而变，且不留下半开的弹窗

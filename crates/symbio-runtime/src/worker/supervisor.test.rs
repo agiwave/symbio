@@ -421,6 +421,31 @@ fn nested_session_paths_route_to_the_leaf_worker() {
     assert!(session_node_in(&nested));
 }
 
+#[test]
+fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
+    let path = session_node_path("s1").expect("session path");
+    // 数据操作入口
+    assert!(is_session_delete(
+        ROUTE_VDFS_DELETE,
+        &json!({ "path": path })
+    ));
+    // 详情按钮的统一动作入口：同样是「删除会话」，必须走同一条生命周期
+    assert!(is_session_delete(
+        ROUTE_VDFS_ACTION,
+        &json!({ "path": path, "action": "delete" })
+    ));
+    // 其他动作（重置 / 测试）仍进 worker，不能被这条短路
+    assert!(!is_session_delete(
+        ROUTE_VDFS_ACTION,
+        &json!({ "path": path, "action": "reset" })
+    ));
+    // 非删除动作的其他路由不受影响
+    assert!(!is_session_delete(
+        ROUTE_VDFS_WRITE,
+        &json!({ "path": path })
+    ));
+}
+
 #[tokio::test]
 async fn deleting_a_session_stops_its_worker_subtree_only() {
     let temp = tempfile::tempdir().expect("tempdir");

@@ -85,8 +85,19 @@ pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
 
 /// 从会话元数据取工作目录（缺失/为空 = 该会话无 tree 数据）
 pub fn workdir_of(session: &Session) -> Option<String> {
-    session
-        .metadata
+    workdir_of_metadata(&session.metadata)
+}
+
+/// 清单投影的同款取值（`SessionSummary` 没有携带 `Session`，但 metadata 同源）。
+///
+/// 「同一工作区」的判定（重置守卫、历史打包会话集合）在清单层面进行，判据必须与
+/// 会话层面**同一份**——这里抽出的是共享实现，不是第二套口径。
+pub fn workdir_of_summary(summary: &crate::types::SessionSummary) -> Option<String> {
+    workdir_of_metadata(&summary.metadata)
+}
+
+fn workdir_of_metadata(metadata: &serde_json::Value) -> Option<String> {
+    metadata
         .get("workdir")
         .and_then(|v| v.as_str())
         .map(str::trim)

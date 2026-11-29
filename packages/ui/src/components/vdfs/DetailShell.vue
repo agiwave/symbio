@@ -45,11 +45,11 @@
         </slot>
         <slot name="meta" />
       </div>
-      <div v-if="merged.actions.length" class="head-actions">
+      <div v-if="actions.length" class="head-actions">
         <VdfsActions
-          :actions="merged.actions"
-          :busy="merged.busy"
-          :disabled="merged.disabled"
+          :actions="actions"
+          :busy="busy"
+          :disabled="disabled"
           @run="$emit('run', $event)"
         />
       </div>
@@ -62,25 +62,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { vOverlayScrollbar } from '@/directives/overlayScrollbar'
 import VdfsActions from './VdfsActions.vue'
-import { mergeDetailActions, type DetailAction } from '@/schemas/vdfs'
+import type { DetailAction } from '@/schemas/vdfs'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     /** 标题文本（需要更复杂的标题块时用 `#title` 插槽覆盖） */
     title?: string
-    /** 渲染器自有动作 */
+    /** 动作（渲染器自己声明的 + 节点自述 `schema.actions` 里的，均已在调用方投影） */
     actions?: DetailAction[]
-    /** 自有动作的进行中标记（与 `actions` 等长，按索引对齐） */
+    /** 动作的进行中标记（与 `actions` 等长，按索引对齐） */
     busy?: boolean[]
-    /** 自有动作的禁用标记（与 `actions` 等长，按索引对齐） */
+    /** 动作的禁用标记（与 `actions` 等长，按索引对齐） */
     disabled?: boolean[]
-    /** 机制级默认动作（页面单点计算后注入） */
-    mechanismActions?: DetailAction[]
-    /** 正在执行的机制动作 id */
-    mechanismBusy?: string | null
     /** 详情级错误（纯文本） */
     error?: string
     /** 面板形态（表单页：标题行自带内边距与下边框，滚动交给内容区） */
@@ -91,25 +86,12 @@ const props = withDefaults(
     actions: () => [],
     busy: () => [],
     disabled: () => [],
-    mechanismActions: () => [],
-    mechanismBusy: null,
     error: '',
     panel: false,
   }
 )
 
 defineEmits<{ (e: 'run', action: DetailAction): void }>()
-
-/** 自有动作 + 机制动作的合并结果（三个数组等长、按索引对齐） */
-const merged = computed(() =>
-  mergeDetailActions(
-    props.actions,
-    props.mechanismActions,
-    props.busy,
-    props.disabled,
-    props.mechanismBusy
-  )
-)
 </script>
 
 <style scoped>

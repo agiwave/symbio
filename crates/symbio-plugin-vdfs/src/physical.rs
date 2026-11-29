@@ -417,6 +417,10 @@ async fn preserve_file_permissions(
         );
         let output = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            // 父进程可能是 PowerShell 7：它导出的 `PSModulePath` 指向 PS7 模块目录，
+            // Windows PowerShell 5.1 继承后会找不到自己的 `Microsoft.PowerShell.Security`
+            // （`Get-Acl` 无法自动加载，写文件就整体失败）。清掉它，让 5.1 用默认模块路径。
+            .env_remove("PSModulePath")
             .output()
             .map_err(|e| VdfsError::internal(format!("调用 PowerShell 保留 ACL 失败：{e}")))?;
         if output.status.success() {

@@ -27,7 +27,7 @@
 
 use super::chat_session::PersistentChatSession;
 pub use super::config::{PresentationTree, SessionConfig};
-use super::types::{Session, SessionSummary};
+use super::types::{is_packed, Session, SessionSummary};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -733,10 +733,11 @@ mod words;
 // 模块内共享面：`nodes` 与 `vdfs_*` 四个域文件经 `use super::*;` 取用，测试（`plugin.test.rs`）亦同。
 // 未被本文件引用的项由编译器 `unused_imports` 兜底。
 pub(crate) use self::nodes::{
-    inbox_dir_node, inbox_item_node, inbox_item_path, internal_dirs, message_node, message_of,
-    message_path, message_text, messages_dir_node, ordered, overlay_live, parse_inbox_message,
-    parse_session_path, session_content, session_node, subtree_nodes, tool_archives_dir_node,
-    transcript_window, trigger_declaration, window_params, SessionRuntime, VdfsSessionPath,
+    history_dir_node, inbox_dir_node, inbox_item_node, inbox_item_path, internal_dirs,
+    message_node, message_of, message_path, message_text, messages_dir_node, ordered, overlay_live,
+    parse_inbox_message, parse_session_path, session_content, session_node, session_node_readonly,
+    subtree_nodes, tool_archives_dir_node, transcript_window, trigger_declaration, window_params,
+    SessionRuntime, VdfsSessionPath, DEFAULT_WORKSPACE_NAME,
 };
 pub(crate) use self::words::{
     EXT_MESSAGE, EXT_SESSION, KIND_INBOX, KIND_MESSAGES, OUTCOME_ABORTED, OUTCOME_COMPLETED,

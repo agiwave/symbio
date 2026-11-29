@@ -12,18 +12,21 @@
  * |---|---|---|
  * | 条目 | `node` | 页面（useVdfs 的选中项 = `VdfsItem`） |
  * | 渲染数据 | `data` / `error` / `fieldErrors` / `saving` / `testing` | 页面 |
- * | 机制动作 | `mechanismActions` / `mechanismBusy` | 页面**单点算好**（useVdfs.mechanismActions） |
+ *
+ * 动作不在这里：按钮由节点自述（`node.schema.actions`，后端声明，含图标 / 标题 /
+ * 条件），渲染器只发 `action(id, payload)`；执行后的后续动作（刷新列表 / 选中 /
+ * 跳转）由后端在 `data.effects` 里回答。渲染器不接收「机制动作」注入。
  *
  * ## 为什么「未用到的项也要声明」
  *
  * Vue 会把**未声明**的 attribute 透传到组件根元素上。页面恒传 `node` / `data` /
- * `testing` / `mechanism-actions`…，渲染器不声明它们，它们就会作为 DOM 属性落到
- * 根节点（`<div testing="false">`）。此前 Appearance / About 靠
+ * `testing`…，渲染器不声明它们，它们就会作为 DOM 属性落到根节点
+ * （`<div testing="false">`）。此前 Appearance / About 靠
  * `inheritAttrs: false` 单独兜住，而 VdfsTextDetail / VdfsReadonlyDetail 一直在
  * 往 DOM 上写机制字段。声明全量 = 契约完整 = 不需要任何兜底。
  */
 
-import type { DetailAction, VdfsFieldError, VdfsItem } from '@/schemas/vdfs'
+import type { VdfsFieldError, VdfsItem } from '@/schemas/vdfs'
 
 export interface VdfsRendererProps {
   /**
@@ -47,8 +50,6 @@ export interface VdfsRendererProps {
   saving?: boolean
   /** 节点动作执行中（如「测试连接」；与 saving 分开：动作不写数据） */
   testing?: boolean
-  /** 机制级默认动作（重命名 / 删除），由页面单点计算后注入 */
-  mechanismActions?: DetailAction[]
-  /** 正在执行的机制动作 id（驱动其 `busy_label`；同时最多一个） */
-  mechanismBusy?: string | null
+  /** 正在执行的动作 id（只让该按钮显示 `busy_label`，不牵连同排） */
+  busyActionId?: string | null
 }

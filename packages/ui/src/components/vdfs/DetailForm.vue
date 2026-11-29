@@ -35,8 +35,6 @@
     :actions="visibleActions"
     :busy="busyFlags"
     :disabled="disabledFlags"
-    :mechanism-actions="mechanismActions"
-    :mechanism-busy="mechanismBusy"
     panel
     @run="runAction"
   >
@@ -353,7 +351,7 @@
           :values="subValues"
           :capabilities="EMPTY_CAPABILITIES"
           :readonly="readonly"
-          @save="onSubSave"
+          @action="onSubAction"
           @cancel="closeSubForm"
         />
       </BaseModal>
@@ -441,40 +439,32 @@ const props = withDefaults(
   fieldErrors?: VdfsFieldError[]
   capabilities: Record<string, boolean>
     /** 资源只读态：由调用方从 cap.mutable 适配；无资源语义的子表单不启用。 */
-    readonly?: boolean
-    /** 机制动作注入（页面单一定义点计算：重命名 / 删除），与定义动作同排渲染于动作区。
-     *  同 id 时**定义声明的那一份胜出**（去重规则见 schemas/vdfs-form.mergeDetailActions）。 */
-    mechanismActions?: DetailAction[]
-    saving?: boolean
-    testing?: boolean
-    /** 正在执行的机制动作 id（`delete` 的忙态来源于此——无论删除由谁声明，
-     *  执行者都是页面的 `vdfs/delete`） */
-    mechanismBusy?: string | null
-    /** 新建模式下用于 ID 去重的现有 id 列表 */
-    existingIds?: string[]
-  }>(),
+  readonly?: boolean
+  saving?: boolean
+  testing?: boolean
+  /** 正在执行的动作 id（精确到按钮；缺省时退回 `testing` 的整体忙态） */
+  busyActionId?: string | null
+  /** 新建模式下用于 ID 去重的现有 id 列表 */
+  existingIds?: string[]
+}>(),
   {
     values: null,
     fieldErrors: () => [],
     readonly: false,
-    mechanismActions: () => [],
     saving: false,
     testing: false,
-    mechanismBusy: null,
+    busyActionId: null,
     existingIds: () => [],
   }
 )
 
 const emit = defineEmits<{
-  /** 保存字段值与动作载荷分离；upload 绑定额外派生 id。 */
-  save: [values: Record<string, unknown>, actionPayload?: Record<string, unknown>]
-  test: [draft: Record<string, unknown>]
-  delete: []
-  'set-default': []
-  /** 机制导航动作：进入节点内部（payload.kind 指定子类别） */
-  'open-container': [kind: string]
-  /** 转发未内置动作的标识、声明载荷与可选文件；语义归 provider。 */
-  action: [id: string, payload?: Record<string, unknown>, file?: File]
+  /**
+   * 动作上抛（**与自定义渲染器同一契约**）：`id` + 声明载荷（可选文件）。
+   * 保存 / 删除 / 进入下一级 / provider 动作都走这一个通道——本渲染器不实现
+   * 执行方式，由页面层统一决定（写回 / `vdfs/action` / 导航）。
+   */
+  action: [id: string, payload?: unknown, file?: File]
   cancel: []
   /**
    * 表单是否有未保存改动。页面据此在切换节点 / 目录离开前弹确认，避免静默丢弃。
@@ -614,8 +604,25 @@ function closeSubForm() {
   subField.value = null
 }
 
-function onSubSave(values: Record<string, unknown>) {
-  if (subField.value && !props.readonly) form[subField.value.key] = values
+/**
+ * 子表单的动作：只处理它自己的 `save` / `cancel`。
+ *
+ * 子表单与外层走同一个动作契约（`action`），没有第二条「save 事件」通道；
+ * 它的保存结果仍是外层表单模型的一个键，随外层一次提交。
+ */
+function onSubAction(id: string, payload?: unknown) {
+  if (id === 'cancel') {
+    closeSubForm()
+    return
+  }
+  if (id !== 'save' || !subField.value) return
+  const fields =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as { fields?: unknown }).fields
+      : undefined
+  if (!props.readonly && fields && typeof fields === 'object') {
+    form[subField.value.key] = fields
+  }
   subField.value = null
 }
 
@@ -853,14 +860,14 @@ const visibleActions = computed<DetailAction[]>(() =>
 /**
  * 定义动作的忙态。
  *
- * 删除单独一路：无论「删除」是详情定义声明的还是机制兜底注入的，执行者都是
- * 页面的 `vdfs/delete`（经 `@delete`），故它的忙态一律取机制动作忙态。
- * 其余动作（内置 `test`，以及 provider 自持的 VDFS 动作如 `export`）共用
- * 页面层的单一动作忙态——同一时刻只可能有一个动作在执行。
+ * 同一时刻只可能有一个动作在执行：`save` 的忙态来自 `saving`（写回），其余动作
+ * （测试 / 删除 / provider 动作）共用页面的动作忙态（`testing`）。
  */
 function actionBusy(a: DetailAction): boolean {
-  if (a.id === 'save') return props.saving || props.testing
-  if (a.id === 'delete') return props.mechanismBusy === 'delete'
+  if (a.id === 'save') {
+    return props.saving || props.busyActionId === 'save' || (!props.busyActionId && props.testing)
+  }
+  if (props.busyActionId) return props.busyActionId === a.id
   return props.testing
 }
 
@@ -909,28 +916,29 @@ function runAction(a: DetailAction) {
           return
         }
       }
-      const values = buildSave(saveCtx())
-      emit('save', values, a.payload as Record<string, unknown> | undefined)
+      const extra =
+        a.payload && typeof a.payload === 'object' && !Array.isArray(a.payload)
+          ? (a.payload as Record<string, unknown>)
+          : undefined
+      // 字段值是表单模型（只在前端），故本渲染器只负责**序列化**；写回由页面层
+      // 统一完成（`fields` 之外若还有定义载荷，如 `skip_validation`，一并带上）。
+      emit('action', 'save', { ...(extra ?? {}), fields: buildSave(saveCtx()) })
       return
     }
     case 'cancel':
       emit('cancel')
       return
     case 'test':
-      emit('test', buildSave(saveCtx()))
+      emit('action', 'test', buildSave(saveCtx()))
       return
     case 'delete':
-      emit('delete')
-      return
     case 'set-default':
-      emit('set-default')
-      return
     case 'open-container':
-      emit('open-container', String((a.payload as Record<string, unknown> | undefined)?.kind ?? ''))
+      emit('action', a.id, a.payload as Record<string, unknown> | undefined)
       return
     default:
-      // 未内置的动作：原样上抛（VDFS 节点动作走这里，如 `export` / `import`）。
-      // 声明了 `pack` 的动作先取本地文件——载荷形状归机制层，本渲染器只交 File。
+      // 其余动作用户自定义：声明了 `pack` 的先取本地文件——载荷形状归机制层，
+      // 本渲染器只交 File。
       if (a.pack) openPack(a)
       else emit('action', a.id, a.payload as Record<string, unknown> | undefined)
   }

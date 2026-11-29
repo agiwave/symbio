@@ -202,7 +202,7 @@ import type { CompletionKind } from '@/schemas/vdfs'
 // `data` 是 ui_prefs 下发的 JSON 正文（后端权威值）；store 保留为
 // 首屏同步快照与离线降级——main.ts 在挂载前同步 apply()，这条路径不能改成异步读。
 const props = defineProps<VdfsRendererProps>()
-const emit = defineEmits<{ (e: 'save', payload: string): void }>()
+const emit = defineEmits<{ (e: 'action', id: string, payload?: unknown): void }>()
 
 const appearance = useAppearanceStore()
 const sound = useSoundSettingsStore()
@@ -276,7 +276,7 @@ watch(
     // 先清空再 emit：父层可能同步经历 true → false，watch 重入也不能重复发送。
     const payload = queuedPayload
     queuedPayload = null
-    emit('save', payload)
+    emit('action', 'save', payload)
   },
   // 父层可能在同一轮更新里把 saving 置 true 后又置 false；同步观察每次边沿。
   { flush: 'sync' },
@@ -297,7 +297,7 @@ function persist(): void {
     queuedPayload = payload
     return
   }
-  emit('save', payload)
+  emit('action', 'save', payload)
 }
 
 function setTheme(v: ThemeMode): void {

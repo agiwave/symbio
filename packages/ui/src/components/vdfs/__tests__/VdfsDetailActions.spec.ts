@@ -1,13 +1,12 @@
 /**
  * 三个渲染器的**动作装配**护栏（happy-dom）
  *
- * P2/P3 把「机制动作」从各渲染器自算改成页面单点计算、`DetailShell` 统一合并
- * （`mergeDetailActions`）。合并规则本身由 `schemas/__tests__/vdfs-form.spec.ts`
- * 覆盖；这里锁的是**每个渲染器声明的自有动作**与**注入动作的落位**。
+ * 动作按钮只有**一个来源**：节点自述 `schema.actions`（后端声明，可写节点由
+ * 访问层注入「删除」）。渲染器最多补自己独有的两个（文本的保存 / 还原）；
+ * 不再有「机制动作注入」这第二来源，也没有合并 / divider 这一步。
  *
- * 为什么值得单独一测：规则收敛之后，最容易出的两种错都是「点下去才发现不对」——
- * 某个渲染器**又把机制动作自己拼了一遍**（同页两个删除按钮），或者**把注入项吞掉**
- * （删除整段消失）。两侧都断言，两个方向就都关上了。
+ * 这里锁的是**每个渲染器声明的自有动作**与**节点自述动作的落位**，以及动作
+ * 是否统一经 `action(id, payload)` 上抛。
  */
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
@@ -30,10 +29,18 @@ function node(partial: Partial<VdfsItem> = {}): VdfsItem {
   }
 }
 
-/** 页面注入的机制动作（任何已落盘可写节点都有：删除） */
-const MECHANISM: DetailAction[] = [
-  { id: 'delete', label: '删除', style: 'danger', busy_label: '删除中…' },
-]
+/** 后端注入的「删除」动作（任何已落盘可写节点都有） */
+const DELETE_ACTION: DetailAction = {
+  id: 'delete',
+  label: '删除',
+  style: 'danger',
+  busy_label: '删除中…',
+}
+
+/** 带后端自述动作的节点 */
+function nodeWithActions(actions: DetailAction[], partial: Partial<VdfsItem> = {}): VdfsItem {
+  return node({ schema: { actions }, ...partial })
+}
 
 /** 动作区按钮的 tooltip 序列（图标按钮的 tooltip 就是动作名） */
 function titles(w: ReturnType<typeof mount>): (string | undefined)[] {
@@ -41,29 +48,28 @@ function titles(w: ReturnType<typeof mount>): (string | undefined)[] {
 }
 
 describe('VdfsTextDetail 动作装配', () => {
-  function mountText(mechanism: DetailAction[] = MECHANISM) {
+  function mountText(actions: DetailAction[] = [DELETE_ACTION]) {
     return mount(VdfsTextDetail, {
-      props: { node: node(), data: '# hi', mechanismActions: mechanism },
+      props: { node: nodeWithActions(actions), data: '# hi' },
       // 编辑器与本测无关：只关心动作区
       global: { stubs: { CodeEditor: true } },
     })
   }
 
-  it('自有动作（保存 / 还原）在前，机制动作经 divider 在后', () => {
+  it('自有动作（保存 / 还原）在前，节点自述的删除在后（无注入 divider）', () => {
     const w = mountText()
     expect(titles(w)).toEqual(['保存', '还原', '删除'])
-    expect(w.find('.ea-divider').exists()).toBe(true)
+    expect(w.find('.ea-divider').exists()).toBe(false)
   })
 
-  it('机制动作 delete 原样上抛给页面（渲染器不自行处理）', async () => {
+  it('节点自述动作原样经 action 通道上抛（渲染器不自行处理）', async () => {
     const w = mountText()
     await w.find('button[title="删除"]').trigger('click')
-    expect(w.emitted('delete')).toHaveLength(1)
-    // 渲染器没有 save 被误触（自有动作未被机制动作带跑）
+    expect(w.emitted('action')).toEqual([['delete', undefined]])
     expect(w.emitted('save')).toBeUndefined()
   })
 
-  it('页面未注入机制动作时只剩自有动作（只读 / 草稿 / 系统地址的形态）', () => {
+  it('节点没有自述动作时只剩自有动作（只读 / 草稿 / 系统地址的形态）', () => {
     const w = mountText([])
     expect(titles(w)).toEqual(['保存', '还原'])
     expect(w.find('.ea-divider').exists()).toBe(false)
@@ -71,23 +77,23 @@ describe('VdfsTextDetail 动作装配', () => {
 })
 
 describe('VdfsReadonlyDetail 动作装配', () => {
-  it('无自有动作：动作区完全由机制注入构成，且不插 divider', () => {
+  it('无自有动作：动作区完全来自节点自述', () => {
     const w = mount(VdfsReadonlyDetail, {
-      props: { node: node(), mechanismActions: MECHANISM },
+      props: { node: nodeWithActions([DELETE_ACTION]) },
     })
     expect(titles(w)).toEqual(['删除'])
     expect(w.find('.ea-divider').exists()).toBe(false)
   })
 
-  it('机制动作 delete 原样上抛给页面', async () => {
+  it('节点自述动作原样经 action 通道上抛', async () => {
     const w = mount(VdfsReadonlyDetail, {
-      props: { node: node(), mechanismActions: MECHANISM },
+      props: { node: nodeWithActions([DELETE_ACTION]) },
     })
     await w.find('button[title="删除"]').trigger('click')
-    expect(w.emitted('delete')).toHaveLength(1)
+    expect(w.emitted('action')).toEqual([['delete', undefined]])
   })
 
-  it('未注入机制动作时动作区为空（外部只读文件：无事可做）', () => {
+  it('节点没有自述动作时动作区为空（外部只读文件：无事可做）', () => {
     const w = mount(VdfsReadonlyDetail, { props: { node: node() } })
     expect(w.findAll('.ea-btn')).toHaveLength(0)
   })
@@ -95,9 +101,12 @@ describe('VdfsReadonlyDetail 动作装配', () => {
   it('描述、错误与动作优先，机制字段默认收进技术信息', () => {
     const w = mount(VdfsReadonlyDetail, {
       props: {
-        node: node({ description: '资源说明', ext: 'json', custom_field: '扩展值' }),
+        node: nodeWithActions([DELETE_ACTION], {
+          description: '资源说明',
+          ext: 'json',
+          custom_field: '扩展值',
+        }),
         error: '读取失败',
-        mechanismActions: MECHANISM,
       },
     })
     expect(w.find('.desc').text()).toBe('资源说明')
@@ -118,7 +127,7 @@ describe('VdfsSessionDetail 动作装配', () => {
   /** Session 的子图很重（聊天工作区）：用桩只保留 props 通道 */
   const SessionStub = {
     name: 'Session',
-    props: ['node', 'actions', 'actionDisabled', 'mechanismActions', 'mechanismBusy', 'saving'],
+    props: ['node', 'actions', 'actionDisabled', 'testing', 'busyActionId', 'saving'],
     template: '<div class="session-stub" />',
   }
 
@@ -166,9 +175,9 @@ describe('VdfsSessionDetail 动作装配', () => {
     return node({ kind: 'session', ext: 'session', schema: SESSION_DEFINITION, ...partial })
   }
 
-  function mountSession(target: VdfsItem, mechanism: DetailAction[] = MECHANISM) {
+  function mountSession(target: VdfsItem, busyActionId: string | null = null) {
     return mount(VdfsSessionDetail, {
-      props: { node: target, mechanismActions: mechanism, mechanismBusy: 'delete' },
+      props: { node: target, busyActionId },
       global: { stubs: { Session: SessionStub } },
     })
   }
@@ -198,10 +207,14 @@ describe('VdfsSessionDetail 动作装配', () => {
     expect(w.findComponent(SessionStub).props('actions')).toEqual([])
   })
 
-  it('机制动作与忙态原样下传给 Session（渲染器不自算、不改写）', () => {
+  it('动作执行中的 id 原样下传给 Session，由动作区精确驱动忙态', () => {
+    const w = mountSession(sessionNode(), 'delete')
+    expect(w.findComponent(SessionStub).props('busyActionId')).toBe('delete')
+  })
+
+  it('Session 上抛的动作按 `id + 载荷` 转发（页面层只认这个形状）', async () => {
     const w = mountSession(sessionNode())
-    const s = w.findComponent(SessionStub)
-    expect(s.props('mechanismActions')).toEqual(MECHANISM)
-    expect(s.props('mechanismBusy')).toBe('delete')
+    w.findComponent(SessionStub).vm.$emit('action', 'reset', { k: 1 })
+    expect(w.emitted('action')?.[0]).toEqual(['reset', { k: 1 }])
   })
 })

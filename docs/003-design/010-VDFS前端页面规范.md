@@ -73,7 +73,7 @@ deps: [DE-009-VDFS规范]
 |---|---|
 | `schemas/vdfs.ts` | 数据契约 + 路径代数 |
 | `services/vdfs.ts` | 路径 → 请求的机械翻译 |
-| `composables/useVdfs.ts` | 页面逻辑（目录 / 选中 / 详情 / 实时）；**机制动作单点**（`mechanismActions`） |
+| `composables/useVdfs.ts` | 页面逻辑（目录 / 选中 / 详情 / 实时）；**动作执行与后续效果单点**（`runAction` + `applyEffects`） |
 | `registry/vdfsTypes.ts` | `ext → 渲染器标识`（零组件导入） |
 | `registry/vdfsRenderers.ts` | `标识 → 组件`（唯一装配点） |
 | `registry/messageTypes.ts` | 消息域的**入口名**（只做转发）：消费方与机制审计文案都指它，判定不住在这里 |
@@ -235,9 +235,11 @@ deps: [DE-009-VDFS规范]
 ### 4.4 「浏览内部」= push 页面
 
 - **触发**：详情定义声明 `open-container` 动作（如会话「浏览内部」、
- agent 概览「管理内部实体」），点击后 **push 进容器同名目录的地址页**
- （`/vdfs/<容器>/<id>`），由**同一个 VdfsView** 承接——全 App 只有一份三栏实现，
- 没有浮层组件。
+ agent 概览「管理内部实体」）。访问层把它标成**纯前端动作**——在节点自述的
+ `schema.client_action_effects` 里给出声明式副作用 `[{kind: "open"}]`；
+ 点击后 **push 进容器同名目录的地址页**（`/vdfs/<容器>/<id>`），由**同一个
+ VdfsView** 承接——全 App 只有一份三栏实现，没有浮层组件。纯导航不需要后端
+ 往返，也不要求 provider 实现一个动作。
 - **形态**：与首页完全一致（同一个控件 `VdfsWorkbench`，只是绑定的数据地址
  不同）：左栏 = **绑定地址**（`<根>/<容器>/<id>`）的子目录导航、
  中栏 = 选中子目录内容、右栏 = 按 `ext` 分发的详情渲染器。
@@ -255,10 +257,10 @@ deps: [DE-009-VDFS规范]
 文件没有自己的地址页（详情就是三栏的右栏，见 §4.3），因此「打开某个文件」的
 地址形态只有一种：**它所在的目录页 + `?select=<末段名>`**。
 
-- **谁发起**：详情渲染器只 `emit('open-node', addr)`（渲染器不导航）；三栏控件用
- 路径代数拆成「父目录 + 末段名」并 `emit('open', parent, select)`；宿主
- `VdfsView` push `{ path: 父目录, query: { select } }`。渲染器不认识路由，也不需要
- 知道目标是不是文件——它只是请求「打开这个地址」。
+- **谁发起**：详情渲染器只上报后续动作 `effect({kind: 'reveal', address})`（渲染器
+ 不导航）；三栏控件用路径代数拆成「父目录 + 末段名」并 `emit('open', parent, select)`；
+ 宿主 `VdfsView` push `{ path: 父目录, query: { select } }`。渲染器不认识路由，也不
+ 需要知道目标是不是文件——它只是请求「打开这个地址」。
 - **到达后的落位**（`useVdfs`）：`?select=` 把当前目录**定在绑定地址自身**。三栏的
  缺省是「选第一个子目录」，否则文件所在的那一层根本不在中栏；随后在本页条目里
  选中它，不在本页（有界列表只取最新一页）就按地址 `stat` 一次。

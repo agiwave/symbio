@@ -68,6 +68,7 @@ impl VdfsProvider for SessionPlugin {
             VdfsSessionPath::ToolArchives { id, rel } => {
                 self.tool_archives_at(path, id, rel, req).await
             }
+            VdfsSessionPath::History { id, rel } => self.history_at(path, id, rel, req).await,
         }
     }
 }
@@ -184,15 +185,40 @@ impl SessionPlugin {
     ///
     /// 逐项取名册的运行态（不再整段持名册读锁跨过存储读取）：每一项的合并规则
     /// 由 `ActiveSessionManager::runtime_of` 单点承担。
+    ///
+    /// 访问位：活跃会话 `rw`、归档备份 `r`（见 [`session_node`]）。
     pub(super) async fn nodes_of_sessions(
         &self,
         sessions: &[SessionSummary],
         schema: &Option<Value>,
     ) -> Vec<VdfsNode> {
+        self.nodes_of_sessions_with(sessions, schema, session_node)
+            .await
+    }
+
+    /// **只读**会话清单（子会话记录 / 历史打包会话）：所有项访问位都是 `r`。
+    ///
+    /// 与 [`Self::nodes_of_sessions`] 同一份装配，差的是节点构造——只读集合里的
+    /// 东西不该再被写入，于是连「可写」这个形态都不出现。
+    pub(super) async fn nodes_of_readonly_sessions(
+        &self,
+        sessions: &[SessionSummary],
+        schema: &Option<Value>,
+    ) -> Vec<VdfsNode> {
+        self.nodes_of_sessions_with(sessions, schema, session_node_readonly)
+            .await
+    }
+
+    async fn nodes_of_sessions_with(
+        &self,
+        sessions: &[SessionSummary],
+        schema: &Option<Value>,
+        build: impl Fn(&SessionSummary, &SessionRuntime) -> VdfsNode,
+    ) -> Vec<VdfsNode> {
         let mut out = Vec::with_capacity(sessions.len());
         for s in sessions {
             let rt = self.runtime_of(&s.id).await;
-            let mut n = session_node(s, &rt);
+            let mut n = build(s, &rt);
             // 选项定义：清单一次取全（前端零额外请求，见设计文档 §7）
             n.schema = schema.clone();
             out.push(n);
@@ -204,7 +230,7 @@ impl SessionPlugin {
     ///
     /// 事实投影只是 `Option`（无 WAL 的 v1 会话没有），名册的合并规则
     /// 决定「缓存优先、无缓存读投影」（见 `ActiveSessionManager::runtime_of`）。
-    pub(super) async fn runtime_of(&self, id: &str) -> SessionRuntime {
+    pub(crate) async fn runtime_of(&self, id: &str) -> SessionRuntime {
         // 运行态只读：用只读快照，绝不 `open` 写句柄——会话清单常在开轮之前被前端
         // 拉取，若这里抢到写者令牌，随后 worker 落 user.message 会收到 NotTheWriter。
         let facts = match self.get_store().await {

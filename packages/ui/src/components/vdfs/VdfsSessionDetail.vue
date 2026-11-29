@@ -6,16 +6,15 @@
 
   ## 动作归属
 
-  - **自有动作**（`进入下一级`）**不在本组件声明**：它由后端随会话定义下发
-    （`plugins/session/options::session_detail_actions`，与会话选项同一份 `schema`）。
-    本组件只做**投影**——按机制键 `is_existing` 求值 `when` / `disabled_when`
-    （唯一实现 `projectDetailActions`），草稿（新建态）因此自然不出现它。
-    这与 agent / model / mcp 的 `detail_definition` 是同一条通道：**后端声明动作，
-    前端只渲染**，本组件不再硬编码任何一条类型专属动作。
-  - **重命名 / 删除**（机制）：由页面按访问位单点算好，经 `mechanism-actions`
-    注入——本组件不再自己算一遍（那曾是同一组动作的第 2 份实现）。
-    会话是 `<根>` 系统资源，机制因此只注入「删除」，重命名由聊天头部按
-    **会话标题**语义承载（改名与改标题不是一回事）。
+  - 动作**全部来自节点自述**（`node.schema.actions`，后端声明）：`plugins/session/
+    options::session_detail_actions` 声明「重置 / 进入下一级 / 删除」——「删除」写在
+    定义里而不是交给访问层补，因为这份定义两处投递（条目 `schema` 与草稿
+    `new_type.schema`），必须逐字节一致。本组件只做**投影**——按机制键 `is_existing`
+    求值 `when` / `disabled_when`（唯一实现 `projectDetailActions`），草稿（新建态）
+    因此自然不出现依赖已落盘的动作。
+  - 执行侧由**访问层注入**的 `schema.client_action_effects` 决定：「进入下一级」
+    在其中（纯前端打开地址页）；其余动作送 `vdfs/action`，后续动作由
+    `data.effects` 回答。本组件不硬编码任何一条类型专属动作，也不计算「机制动作」。
 
   这正是「ext 决定渲染器」这一约定的价值：详情实现只有一份。
 -->
@@ -24,13 +23,11 @@
     :node="node"
     :actions="projected.actions"
     :action-disabled="projected.disabled"
-    :mechanism-actions="mechanismActions"
-    :mechanism-busy="mechanismBusy"
     :saving="saving"
-    @created="(id) => $emit('created', id)"
-    @delete="$emit('delete')"
-    @open-container="$emit('browse')"
-    @open-node="(addr: string) => $emit('open-node', addr)"
+    :testing="testing"
+    :busy-action-id="busyActionId"
+    @action="(id: string, payload?: unknown) => $emit('action', id, payload)"
+    @effect="(effect) => $emit('effect', effect)"
   />
 </template>
 
@@ -38,19 +35,20 @@
 import { computed } from 'vue'
 import Session from './Session.vue'
 import type { VdfsRendererProps } from './rendererContract'
-import { isVdfsDraft, type DetailDefinition } from '@/schemas/vdfs'
-import { mechanismDetailValueOf, projectDetailActions } from '@/schemas/vdfs-form'
+import { isVdfsDraft, vdfsAccessOf, type DetailDefinition } from '@/schemas/vdfs'
+import {
+  DETAIL_ACTION_OPEN_CONTAINER,
+  mechanismDetailValueOf,
+  projectDetailActions,
+} from '@/schemas/vdfs-form'
 
 const props = defineProps<VdfsRendererProps>()
 
 defineEmits<{
-  (e: 'created', id: string): void
-  (e: 'delete'): void
-  /** 进入会话内部（子会话 / 工作目录树）——由页面层 `browseInto(节点路径)` 完成 */
-  (e: 'browse'): void
-  /** 打开会话内部的一个具体节点（如变更行指向的文件）——由页面层决定呈现 */
-  (e: 'open-node', addr: string): void
-  (e: 'save', payload: unknown): void
+  /** 会话动作上抛（`id` + 声明载荷）；执行与后续动作归页面层机制 */
+  (e: 'action', id: string, payload?: unknown): void
+  /** 渲染器自己完成的事（如首条消息创建成功）→ 交给页面执行的后续动作 */
+  (e: 'effect', effect: unknown): void
 }>()
 
 /**
@@ -60,11 +58,26 @@ defineEmits<{
  * 作用域只有机制键 `is_existing`（`schemas/vdfs-form.mechanismDetailValueOf`）：
  * 已落盘 = true、草稿 = false。于是「草稿不出现『进入下一级』」这条判据由**定义**
  * 表达（`when = is_existing`），前端不再按草稿特判。
+ *
+ * ## 只读节点只保留导航动作
+ *
+ * 只读由**节点访问位**表达（不含 `w`：归档备份 / 子会话记录）。机制语义是
+ * 「不可写 ⇒ 不做任何会写的事」，故只留纯导航的「进入下一级」；写类动作
+ * （重置等）在这一页不出现——它们本会被后端拒绝，摆出来只是给用户一个必然
+ * 失败、且没有说明原因的按钮。
  */
-const projected = computed(() =>
-  projectDetailActions(
+const projected = computed(() => {
+  const p = projectDetailActions(
     (props.node.schema as DetailDefinition | undefined)?.actions,
     mechanismDetailValueOf(!isVdfsDraft(props.node)),
-  ),
-)
+  )
+  if (vdfsAccessOf(props.node).write) return p
+  const idx = p.actions
+    .map((a, i) => (a.id === DETAIL_ACTION_OPEN_CONTAINER ? i : -1))
+    .filter((i) => i >= 0)
+  return {
+    actions: idx.map((i) => p.actions[i]),
+    disabled: idx.map((i) => p.disabled[i]),
+  }
+})
 </script>

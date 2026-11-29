@@ -115,3 +115,41 @@ describe('Session：选中会话时的地址重落', () => {
     expect(mocks.selectSession).toHaveBeenCalledWith(`${MOUNT}/s2`, expect.objectContaining({ path: `${MOUNT}/s2` }))
   })
 })
+
+/**
+ * 动作契约：`ChatMainPanel` 的 `action` 载荷是**动作对象**（`VdfsActions` 的
+ * `run`），页面层要的是**动作 id + 声明载荷**。这一跳曾是静默丢动作的地方——
+ * 「重置」被当成对象送到后端，后端读不到动作标识，用户看到「动作标识不能为空」。
+ */
+describe('Session：动作契约（对象 → id + 载荷）', () => {
+  beforeEach(() => {
+    mocks.selectSession.mockClear()
+    mocks.sessionSpaceOf.mockReset()
+    mocks.sessionSpaceOf.mockResolvedValue(MOUNT)
+  })
+
+  function panelOf(wrapper: ReturnType<typeof mountWith>) {
+    return wrapper.findComponent({ name: 'ChatMainPanel' })
+  }
+
+  it('delete 也按统一动作契约上抛（执行与确认归页面机制）', async () => {
+    const w = mountWith(sessionItem(`${MOUNT}/s1`))
+    await flushPromises()
+    panelOf(w).vm.$emit('action', { id: 'delete', label: '删除' })
+    expect(w.emitted('action')?.[0]).toEqual(['delete', undefined])
+  })
+
+  it('其他动作按 id + 载荷上抛（重置不会被丢成对象）', async () => {
+    const w = mountWith(sessionItem(`${MOUNT}/s1`))
+    await flushPromises()
+    panelOf(w).vm.$emit('action', { id: 'reset', label: '重置会话', payload: { k: 1 } })
+    expect(w.emitted('action')?.[0]).toEqual(['reset', { k: 1 }])
+  })
+
+  it('open-container 带声明载荷上抛（是否纯前端由定义里的 execute 决定）', async () => {
+    const w = mountWith(sessionItem(`${MOUNT}/s1`))
+    await flushPromises()
+    panelOf(w).vm.$emit('action', { id: 'open-container', payload: { kind: 'session' } })
+    expect(w.emitted('action')?.[0]).toEqual(['open-container', { kind: 'session' }])
+  })
+})

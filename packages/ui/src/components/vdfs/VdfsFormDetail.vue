@@ -45,16 +45,10 @@
       :field-errors="fieldErrors"
       :capabilities="capabilities"
       :readonly="!capabilities.mutable"
-      :mechanism-actions="mechanismActions"
-      :mechanism-busy="mechanismBusy"
       :saving="saving"
       :testing="testing"
-      @save="(v, payload) => $emit('save', v, payload)"
-      @delete="$emit('delete')"
-      @set-default="$emit('action', 'set-default')"
-      @open-container="$emit('browse')"
-      @test="(draft) => $emit('action', 'test', draft)"
-      @action="(id, payload, file) => $emit('action', id, payload, file)"
+      :busy-action-id="busyActionId"
+      @action="onAction"
       @dirty-change="(dirty) => $emit('dirty-change', dirty)"
     />
   </div>
@@ -81,23 +75,19 @@ const props = withDefaults(defineProps<VdfsRendererProps>(), {
   fieldErrors: () => [],
   saving: false,
   testing: false,
-  mechanismActions: () => [],
-  mechanismBusy: null,
 })
 
-defineEmits<{
-  (e: 'save', values: Record<string, unknown>, payload?: Record<string, unknown>): void
-  (e: 'delete'): void
-  /** 转发节点动作标识、声明载荷与可选文件；执行与结果归页面层。 */
+const emit = defineEmits<{
+  /** 转发动作标识、声明载荷与可选文件；执行与结果归页面层。 */
   (e: 'action', id: string, payload?: unknown, file?: File): void
-  /**
-   * 进入节点内部（容器寻址：`<id>/<子类别>`）。由**详情定义**声明
-   * （`open-container` 动作）触发——是否有内部结构是 provider 的知识，
-   * 前端只负责把动作转发给页面层 `browseInto`。
-   */
-  (e: 'browse'): void
   (e: 'dirty-change', dirty: boolean): void
 }>()
+
+/** 动作原样上抛：本渲染器不实现执行方式（保存 / 删除 / 导航归页面层机制）。 */
+function onAction(id: string, payload?: unknown, file?: File): void {
+  if (file) emit('action', id, payload, file)
+  else emit('action', id, payload)
+}
 
 const access = computed(() => vdfsAccessOf(props.node))
 

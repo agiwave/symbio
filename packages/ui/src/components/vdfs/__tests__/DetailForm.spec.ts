@@ -39,6 +39,23 @@ function def(partial: Partial<DetailDefinition>): DetailDefinition {
   }
 }
 
+/** 动作区统一走 `action(id, payload)`：取最近一次 save 的完整载荷 */
+function savePayload(w: ReturnType<typeof mount>): Record<string, unknown> {
+  const evs = (w.emitted('action') ?? []).filter(([id]) => id === 'save')
+  const ev = evs[evs.length - 1]
+  return (ev?.[1] ?? {}) as Record<string, unknown>
+}
+
+/** 表单字段值（载荷里的 `fields`） */
+function savedFields(w: ReturnType<typeof mount>): Record<string, unknown> {
+  return (savePayload(w).fields ?? {}) as Record<string, unknown>
+}
+
+/** 某个动作是否被上抛 */
+function emittedAction(w: ReturnType<typeof mount>, id: string): Array<unknown[]> {
+  return (w.emitted('action') ?? []).filter(([action]) => action === id)
+}
+
 /** 一个可编辑的资源节点（`name` 即父目录内的路径段 = 保存时的 id） */
 function node(partial: Partial<VdfsNode> & { name: string }): VdfsNode {
   return {
@@ -84,7 +101,7 @@ describe('DetailForm upload 绑定：list / map 序列化', () => {
     await textareas[1].setValue('K=V\nE=')
     await w.find('button[title="保存"]').trigger('click')
 
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     // upload 绑定额外带上 id（= 节点名），其余就是序列化后的字段值
     expect(payload.id).toBe('srv')
     expect(payload.args).toEqual(['x', 'y', 'z'])
@@ -116,7 +133,7 @@ describe('DetailForm 保存：空数字不提交空串', () => {
     })
 
     await w.find('button[title="保存"]').trigger('click')
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     expect(payload).not.toHaveProperty('max_tokens')
     // 文本空串仍然提交：清空文本字段是用户意图，不能与「没填」混为一谈
     expect(payload.name).toBe('')
@@ -168,7 +185,7 @@ describe('DetailForm visible_when：字段条件显隐', () => {
     await w.find('input[type="text"]').setValue('https://example.com')
     await w.find('button[title="保存"]').trigger('click')
 
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     expect(payload.type).toBe('http')
     expect(payload.url).toBe('https://example.com')
     expect(payload.command).toBeUndefined()
@@ -218,7 +235,7 @@ describe('DetailForm info 绑定：只读概览 + open-container', () => {
     expect(w.text()).toContain('工作区级')
     expect(w.text()).toContain('2')
     // info 绑定无保存语义
-    expect(w.emitted('save')).toBeUndefined()
+    expect(emittedAction(w, 'save')).toHaveLength(0)
   })
 
   it('static 字段无节点值时展示声明的固定文案', () => {
@@ -232,50 +249,56 @@ describe('DetailForm info 绑定：只读概览 + open-container', () => {
     expect(w.find('.static-value').text()).toBe('不提供容器隔离')
   })
 
-  it('open-container 动作携带 payload.kind 上抛，delete 走机制通道', async () => {
+  it('open-container / delete 都经统一 action 通道上抛（不做业务特判）', async () => {
     const w = mount(DetailForm, {
       props: { definition: infoDef(), node: agentDirNode, capabilities: { mutable: true } },
     })
     const buttons = w.findAll('.ea-btn')
     await buttons[0].trigger('click')
     await buttons[1].trigger('click')
-    expect(w.emitted('open-container')).toEqual([['subagent']])
-    expect(w.emitted('delete')).toHaveLength(1)
+    expect(w.emitted('action')).toEqual([
+      ['open-container', { kind: 'subagent' }],
+      ['delete', undefined],
+    ])
   })
 
-  it('mechanismActions 注入与定义动作同排（divider 分隔），机制删除走 busy 通道', async () => {
+  it('动作区完全由定义声明决定：渲染顺序与 busy_label 由定义驱动', () => {
     const definition = def({
       sections: [],
-      actions: [{ id: 'save', label: '保存', style: 'primary' }],
+      actions: [
+        { id: 'save', label: '保存', style: 'primary' },
+        { id: 'delete', label: '删除', style: 'danger', busy_label: '删除中…' },
+      ],
     })
     const w = mount(DetailForm, {
       props: {
         definition,
         node: node({ name: 'b1', title: 'B', kind: 'subagent' }),
         capabilities: { mutable: true },
-        mechanismActions: [
-          { id: 'delete', label: '删除', style: 'danger', busy_label: '删除中…' },
-        ],
-        // 机制动作忙态由页面单点给出（替换旧的 `deleting` 布尔）
-        mechanismBusy: 'delete',
+        testing: true,
       },
     })
     // 图标优先渲染：tooltip（title）= 动作名 / 进行中 busy_label
     const titles = w.findAll('.ea-btn').map((b) => b.attributes('title'))
-    // 定义动作在前，机制动作经 divider 注入在后
     expect(titles).toEqual(['保存', '删除中…'])
-    expect(w.find('.ea-divider').exists()).toBe(true)
   })
 
-  it('定义未声明动作时仅渲染注入的机制动作', () => {
+  it('定义声明什么就渲染什么——没有第二组「机制动作」注入', () => {
     const w = mount(DetailForm, {
       props: {
-        definition: def({ sections: [] }),
+        definition: def({
+          sections: [],
+          actions: [
+            {
+              id: 'open-container',
+              label: '浏览内部（子会话）',
+              style: 'primary',
+              payload: { kind: 'session' },
+            },
+          ],
+        }),
         node: node({ name: 's1', title: 'S', kind: 'session' }),
         capabilities: { mutable: true },
-        mechanismActions: [
-          { id: 'open-container', label: '浏览内部（子会话）', style: 'primary', payload: { kind: 'session' } },
-        ],
       },
     })
     const titles = w.findAll('.ea-btn').map((b) => b.attributes('title'))
@@ -332,7 +355,7 @@ describe('DetailForm table：行编排与单元格错误', () => {
     await w.find('button[aria-label="下移第 1 行"]').trigger('click')
     await w.find('button[aria-label="复制第 1 行"]').trigger('click')
     await w.find('button[title="保存"]').trigger('click')
-    expect((w.emitted('save')![0][0] as Record<string, unknown>).items).toEqual([
+    expect((savedFields(w)).items).toEqual([
       { kind: 'a', value: 'second' },
       { kind: 'a', value: 'second' },
       { kind: 'a', value: 'first' },
@@ -360,7 +383,7 @@ describe('DetailForm table：行编排与单元格错误', () => {
     })
     expect(w.findAll('.table-grid tbody tr')).toHaveLength(1)
     await w.find('button[title="保存"]').trigger('click')
-    expect((w.emitted('save')![0][0] as Record<string, unknown>).rules).toEqual([{ value: 'keep' }])
+    expect((savedFields(w)).rules).toEqual([{ value: 'keep' }])
   })
 
   it('表格 select 保留空选择，datalist 允许输入自定义事实种类', async () => {
@@ -391,7 +414,7 @@ describe('DetailForm table：行编排与单元格错误', () => {
     expect(w.find('datalist option').attributes('value')).toBe('url')
     await kind.setValue('custom_fact')
     await w.find('button[title="保存"]').trigger('click')
-    expect((w.emitted('save')![0][0] as Record<string, unknown>).rules).toEqual([
+    expect((savedFields(w)).rules).toEqual([
       { kind: 'custom_fact', action: '' },
     ])
   })
@@ -489,7 +512,7 @@ describe('DetailForm 资源只读与字段可访问性', () => {
     for (const control of controls) expect(control.attributes('disabled')).toBeDefined()
     expect(w.find<HTMLButtonElement>('.ea-btn').element.disabled).toBe(true)
     await w.find('.ea-btn').trigger('click')
-    expect(w.emitted('save')).toBeUndefined()
+    expect(emittedAction(w, 'save')).toHaveLength(0)
   })
 
   it('说明关联到控件，必填控件补齐 aria-required，错误与说明可同时读取', async () => {
@@ -556,7 +579,7 @@ describe('DetailForm 资源只读与字段可访问性', () => {
     })
 
     await w.find('button[title="保存"]').trigger('click')
-    expect(w.emitted('save')).toBeUndefined()
+    expect(emittedAction(w, 'save')).toHaveLength(0)
     expect(w.find('.form-required-error').text()).toBe('请填写必填项：名称、端点')
     expect(w.findAll('.field-error')).toHaveLength(2)
 
@@ -570,7 +593,7 @@ describe('DetailForm 资源只读与字段可访问性', () => {
     expect(w.find('.form-required-error').exists()).toBe(false)
     expect(w.findAll('.field-error')).toHaveLength(0)
     await w.find('button[title="保存"]').trigger('click')
-    expect(w.emitted('save')![0][0]).toEqual({
+    expect(savedFields(w)).toEqual({
       name: '  名称  ',
       endpoint: ' https://example.com ',
     })
@@ -677,7 +700,7 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
     })
     expect(w.text()).not.toContain('隐藏载荷')
     await w.find('button[title="保存"]').trigger('click')
-    expect(w.emitted('save')![0][0]).toEqual({ mode: 'off' })
+    expect(savedFields(w)).toEqual({ mode: 'off' })
   })
 
   it('option 绑定保存只交回纯字段值（不带 id，也不被动作载荷污染）', async () => {
@@ -694,9 +717,9 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
       },
     })
     await w.find('button[title="保存"]').trigger('click')
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     expect(payload).toEqual({ interval: 7 })
-    expect(w.emitted('save')![0][1]).toEqual({ skip_validation: true })
+    expect(savePayload(w).skip_validation).toBe(true)
   })
 
   it('测试连接上交当前草稿，不写回已保存值', async () => {
@@ -714,8 +737,9 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
     })
     await w.find('input').setValue('draft-model')
     await w.find('button[title="测试连接"]').trigger('click')
-    expect(w.emitted('test')![0][0]).toEqual({ model: 'draft-model' })
-    expect(w.emitted('save')).toBeUndefined()
+    const testEvs = emittedAction(w, 'test')
+    expect(testEvs[testEvs.length - 1]?.[1]).toEqual({ model: 'draft-model' })
+    expect(emittedAction(w, 'save')).toHaveLength(0)
   })
 })
 
@@ -742,7 +766,7 @@ describe('DetailForm path 取值', () => {
     picker.vm.$emit('select', '/srv/new')
     await w.find('button[title="保存"]').trigger('click')
 
-    expect(w.emitted('save')![0][0]).toEqual(expect.objectContaining({ location: '/srv/new' }))
+    expect(savedFields(w)).toEqual(expect.objectContaining({ location: '/srv/new' }))
   })
 })
 
@@ -766,7 +790,7 @@ describe('DetailForm json widget：格式化编辑 + 语法拦截', () => {
     const ta = w.find('textarea')
     expect((ta.element as HTMLTextAreaElement).value).toContain('\n')
     await w.find('button[title="保存"]').trigger('click')
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     expect(payload.facts).toEqual({ shell_command: ['git status'] })
   })
 
@@ -782,7 +806,7 @@ describe('DetailForm json widget：格式化编辑 + 语法拦截', () => {
     await w.find('textarea').setValue('{ broken')
     expect(w.find('.field-error').text()).toContain('JSON 格式错误')
     await w.find('button[title="保存"]').trigger('click')
-    expect(w.emitted('save')).toBeUndefined()
+    expect(emittedAction(w, 'save')).toHaveLength(0)
   })
 
   it('留空 json 字段省略该键（不提交空串）——留空 = 不限制', async () => {
@@ -795,7 +819,7 @@ describe('DetailForm json widget：格式化编辑 + 语法拦截', () => {
       },
     })
     await w.find('button[title="保存"]').trigger('click')
-    const payload = w.emitted('save')![0][0] as Record<string, unknown>
+    const payload = savedFields(w)
     expect(payload).not.toHaveProperty('facts')
   })
 })
