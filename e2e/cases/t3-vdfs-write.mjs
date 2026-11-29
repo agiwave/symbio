@@ -116,7 +116,12 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const victim = msgs.find((m) => msgRoleOf(m) === 'user' && textOf(m).includes('帮我写文件'));
     assert(victim?.id, '应找到原始用户消息作为历史改写目标');
     const victimText = textOf(victim);
-    api.stop();
+    const firstReadback = api;
+    firstReadback.stop();
+    await waitFor(
+      () => firstReadback.proc.exitCode !== null || firstReadback.proc.signalCode !== null,
+      { what: '首轮读回 CLI 退出', timeoutMs: 10_000 },
+    );
     api = null;
 
     await llm.setPlan([
@@ -155,8 +160,20 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const persisted = after.find((m) => m.id === victim.id);
     assert(persisted, '重启后原始用户消息仍存在');
     assertEq(textOf(persisted), victimText, 'Model 不得改写已落盘的历史消息');
-    const historyCall = after.find((m) => m.id === 'call_history' && msgTypeOf(m) === 'tool_call');
-    assert(historyCall, '历史改写尝试必须留下 tool_call 事实');
+    const writeCalls = after.filter(
+      (m) => msgTypeOf(m) === 'tool_call' && m.meta?.tool_name === 'vdfs_write',
+    );
+    assertEq(
+      writeCalls.length,
+      4,
+      `历史改写尝试必须留下 tool_call 事实（实际: ${JSON.stringify(
+        after.filter((m) => msgTypeOf(m) === 'tool_call').map((m) => ({
+          id: m.id,
+          tool_name: m.meta?.tool_name,
+        })),
+      )}）`,
+    );
+    const historyCall = writeCalls.at(-1);
     const historyResult = after.find((m) => m.parent_id === historyCall.id && msgRoleOf(m) === 'tool');
     assert(historyResult, '历史改写被拒必须回传工具结果');
     assert(
