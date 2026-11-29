@@ -138,8 +138,9 @@ run_repl(client, &args).await // ④ 终端默认进 REPL
 ## 5. REPL 内置命令
 
 `/help`、`/new`（新建会话）、`/session <ID>`（切换/续接）、`/provider <ID>`（`default` =
-回退系统默认）、`/workdir <路径>`、`/exit`（`/quit`）。命令在 `handle_command` 中处理，`/new`
-用 `chrono_like_stamp`（基于 `SystemTime` 的简易十六进制戳，避免为这一个用途引入时间库）生成会话 id。
+回退系统默认）、`/workdir <路径>`、`/stats`（后端读数面板）、`/transport`（本机传输指标）、
+`/exit`（`/quit`）。命令在 `handle_command` 中处理，`/new` 用 `chrono_like_stamp`（基于
+`SystemTime` 的简易十六进制戳，避免为这一个用途引入时间库）生成会话 id。
 
 ## 6. 交互卡的边界：只播报，不应答
 
@@ -149,3 +150,23 @@ run_repl(client, &args).await // ④ 终端默认进 REPL
 **终端内应答入口不做**：旧方案的渲染对象 `UserPrompt` 已随 ChatNode 机制化退役，行编辑与
 `responds_to` 回填需要在终端侧另立一套交互协议，不在当前承诺内。承诺的边界宁可写得窄，
 也不要给出「看起来能答、实际没回填」的假出口。
+
+## 7. 本机传输指标（`transport_metrics.rs`）
+
+进程内传输没有连接对象可抓包，也没有网关日志可查。逐行留痕（`SYMBIO_ROUTE_LOG=1`）只能人工数，
+所以把「一次会话发了多少趟路由」「帧到了但没被认出来吗」收成一组**本端单调计数**：
+
+| 格 | 记数点 |
+| --- | --- |
+| 路由调用 / 传输错误 | `SymbioClient::route`，按路由名分账；载荷构造、invoke、响应解析的失败都算传输错误 |
+| 错误载荷 | `ensure_session` / `ask` 看到响应里的 `error`：传输成功但业务失败，**与传输错误分开** |
+| 下行帧 | 转发任务的入口分类：变更 / 其他频道 / 坏帧；`vdfs` 信封既解不出变更也不是 resync 才算坏帧 |
+| resync | 同一个入口记一次，`ask` 与心跳守护两个消费路径都不重复记 |
+| 等待超时 / 轮次 | `ask` 的兜底上限命中次数与进入轮次的次数 |
+
+读出口是 `/transport`（只读本端计数，不触发任何后端路由调用）；`SYMBIO_ROUTE_LOG=1` 时在
+全局收尾再打一次，让非交互 / 管道模式也能拿到。stdout 仍是纯正文。
+
+**不对后端协议做任何事**：路由名来自本端调用点，帧分类走 core 已有的解包入口，超时来自本端
+`tokio::time::timeout`——没有新字段过线上信封，也没有新路由要后端配合。进程退出即清零，
+不落盘、不上传。

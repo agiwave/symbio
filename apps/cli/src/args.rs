@@ -101,6 +101,7 @@ Server 模式:
   /provider <ID>          切换 Provider（default = 系统默认）
   /workdir <路径>         切换工作目录
   /stats                  查看当前会话读数
+  /transport              查看本机传输指标（路由/帧/resync/超时，仅进程内）
   /exit, /quit            退出
 
 输出约定:

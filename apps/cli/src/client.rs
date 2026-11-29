@@ -61,6 +61,7 @@ use symbio_plugin_api::{event_bus_resync_of, event_bus_vdfs_change_of, EVENT_BUS
 use symbio_platform::kernel::present::{ReadingPanel, ReadingTone};
 
 use crate::render::Renderer;
+use crate::transport_metrics::{FrameClass, TransportMetrics};
 
 /// 单轮等待上限。取一个远大于真实模型耗时的值，只在「后端彻底无响应」时兜底失败。
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
@@ -118,11 +119,36 @@ pub enum Frame {
 /// 两个入口都在 core：[`event_bus_vdfs_change_of`] 解变更，[`event_bus_resync_of`] 认指令
 /// （与产帧方 `event_bus_build_envelope` 同域：**形状改了那边先响）。顺序不可颠倒——
 /// resync 标记不是变更（刻意不带 `path`），它靠「解不出变更」与真变更区分。
-fn bus_frame_of(frame: PluginFrame) -> Option<Frame> {
+///
+/// 计数与分派同走这一处：解不出变更的帧再判一次「是不是 vdfs 信封」，把别的频道的正常帧
+/// 与 vdfs 的坏帧分开——否则「一条帧都没到」与「帧到了但形状变了」在读数里会同形。
+fn bus_frame_of(frame: PluginFrame, metrics: &TransportMetrics) -> Option<Frame> {
     if let Some(c) = event_bus_vdfs_change_of(&frame) {
+        metrics.note_frame(FrameClass::Change);
         return Some(Frame::Change(Box::new(c)));
     }
-    event_bus_resync_of(&frame, EVENT_BUS_KIND_VDFS).then_some(Frame::Resync)
+    if event_bus_resync_of(&frame, EVENT_BUS_KIND_VDFS) {
+        metrics.note_frame(FrameClass::Resync);
+        return Some(Frame::Resync);
+    }
+    let class = if is_vdfs_bus_frame(&frame) {
+        FrameClass::Bad
+    } else {
+        FrameClass::Other
+    };
+    metrics.note_frame(class);
+    None
+}
+
+/// 只看信封形状（`data.kind == "vdfs"`），不碰载荷——用于区分「正常丢弃」与「坏帧」。
+fn is_vdfs_bus_frame(frame: &PluginFrame) -> bool {
+    let PluginFrame::Data(v) = frame else {
+        return false;
+    };
+    v.get("data")
+        .and_then(|bus| bus.get("kind"))
+        .and_then(Value::as_str)
+        == Some(EVENT_BUS_KIND_VDFS)
 }
 
 pub struct SymbioClient {
@@ -141,6 +167,8 @@ pub struct SymbioClient {
     pub agent: Option<String>,
     /// VDFS 根地址（启动期经 `vdfs/root` 取回；会话地址从它往下拼）
     root_addr: String,
+    /// 本机传输读数（进程内诊断；见 `transport_metrics`）
+    metrics: Arc<TransportMetrics>,
     /// 本端运行选项自上次 `ensure_session` 以来变过 —— 置位则**下一次发送前**
     /// 先补写会话 metadata。见 `switch_provider`。
     ///
@@ -183,10 +211,13 @@ impl SymbioClient {
         let mut stream = host.subscribe().await?;
 
         // 一个转发任务：解包后送进无界通道，主逻辑只面对 [`Frame`]。
+        // 指标与它共享一份句柄：帧分类在入口记一次，两个消费路径（ask / 心跳）都不重复记。
+        let metrics = Arc::new(TransportMetrics::default());
+        let forward_metrics = Arc::clone(&metrics);
         let (tx, events) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             while let Some(frame) = stream.rx.recv().await {
-                let Some(f) = bus_frame_of(frame) else {
+                let Some(f) = bus_frame_of(frame, &forward_metrics) else {
                     continue;
                 };
                 if tx.send(f).is_err() {
@@ -207,6 +238,7 @@ impl SymbioClient {
             mode,
             agent,
             root_addr: String::new(),
+            metrics,
             options_dirty: false,
         };
         // 会话初始化要往 `<根>/session/<id>` 写，因此先把根地址取回来。
@@ -248,8 +280,11 @@ impl SymbioClient {
                 None => eprintln!("[route] {path}"),
             }
         }
-        let payload = serde_json::to_value(payload)
-            .map_err(|error| format!("构造 {path} 载荷失败: {error}"))?;
+        self.metrics.note_route_call(path);
+        let payload = serde_json::to_value(payload).map_err(|error| {
+            self.metrics.note_route_error(path);
+            format!("构造 {path} 载荷失败: {error}")
+        })?;
         let mut metadata = serde_json::Map::new();
         metadata.insert(PATH.name().to_string(), json!(path));
         metadata.insert(WORKDIR.name().to_string(), json!(self.workdir));
@@ -263,10 +298,14 @@ impl SymbioClient {
                 payload,
             })
             .await
-            .map_err(|error| format!("{path} 调用失败: {error}"))?;
-        reply
-            .get::<Value>()
-            .map_err(|error| format!("{path} 响应解析失败: {error}"))
+            .map_err(|error| {
+                self.metrics.note_route_error(path);
+                format!("{path} 调用失败: {error}")
+            })?;
+        reply.get::<Value>().map_err(|error| {
+            self.metrics.note_route_error(path);
+            format!("{path} 响应解析失败: {error}")
+        })
     }
 
     /// 把会话元数据写入存储（workdir / provider / mode / risk_level）。
@@ -325,6 +364,7 @@ impl SymbioClient {
         // 否则会退化成「响应解析失败」这种看不出原因的消息。
         if let Some(err) = resp.get("error").and_then(Value::as_str) {
             if !err.is_empty() {
+                self.metrics.note_error_payload();
                 return Err(format!("会话初始化未成功: {err}"));
             }
         }
@@ -388,6 +428,7 @@ impl SymbioClient {
     pub async fn ask(&mut self, text: &str, r: &mut Renderer) -> Result<(), String> {
         self.drain_stale();
         r.begin_turn();
+        self.metrics.note_round();
 
         // 本端选项自上次落库以来变过，才先把它们落成会话 metadata。
         //
@@ -431,6 +472,7 @@ impl SymbioClient {
         // 否则会退化成「响应解析失败」这种看不出原因的消息。
         if let Some(err) = resp.get("error").and_then(Value::as_str) {
             if !err.is_empty() {
+                self.metrics.note_error_payload();
                 return Err(format!("消息入队未成功: {err}"));
             }
         }
@@ -447,7 +489,10 @@ impl SymbioClient {
         loop {
             let next = tokio::time::timeout(ROUND_TIMEOUT, self.events.recv())
                 .await
-                .map_err(|_| "等待模型响应超时".to_string())?;
+                .map_err(|_| {
+                    self.metrics.note_timeout();
+                    "等待模型响应超时".to_string()
+                })?;
             let Some(frame) = next else {
                 return Err("下行连接已关闭".to_string());
             };
@@ -668,9 +713,20 @@ impl SymbioClient {
             .unwrap_or_else(|| "default（系统目录配置）".to_string())
     }
 
+    /// `/transport`：把本机传输读数打到 stderr。只读本端计数，不触发任何路由调用。
+    pub fn print_transport_metrics(&self) {
+        eprint!("{}", self.metrics.snapshot().render());
+    }
+
     /// 全局收尾：先停会话 worker，再对整棵插件树发一次
     /// `stop(PluginStopReason::Shutdown)`。调用点 = `main` 的**唯一出口**。
+    ///
+    /// `SYMBIO_ROUTE_LOG=1` 时顺带打一次传输读数：非交互 / 管道模式没有 REPL，
+    /// 这是拿到同一组诊断数的唯一出口（stdout 仍只含正文）。
     pub async fn shutdown(&self) {
+        if route_log_enabled() {
+            self.print_transport_metrics();
+        }
         if let Err(e) = self.host.shutdown().await {
             eprintln!("收尾运行时失败: {e}");
         }
@@ -720,3 +776,7 @@ impl SymbioClient {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "client.test.rs"]
+mod tests;

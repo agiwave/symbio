@@ -13,6 +13,7 @@ mod embedded_ui;
 mod protocol;
 mod render;
 mod server;
+mod transport_metrics;
 
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
@@ -340,7 +341,7 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
         "exit" | "quit" | "q" => Ok(false),
         "help" | "h" | "?" => {
             eprintln!(
-                "命令:\n  /new                新建会话\n  /session <ID>       切换/续接会话\n  /provider [ID]      查看或切换 Provider（ID 传 default = 系统默认）\n  /workdir [路径]     查看或切换工作目录\n  /stats              查看当前会话读数\n  /exit | /quit       退出"
+                "命令:\n  /new                新建会话\n  /session <ID>       切换/续接会话\n  /provider [ID]      查看或切换 Provider（ID 传 default = 系统默认）\n  /workdir [路径]     查看或切换工作目录\n  /stats              查看当前会话读数\n  /transport          查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit       退出"
             );
             Ok(true)
         }
@@ -402,6 +403,11 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
             // 这里与浏览器前端的 `ReadingPanel` 组件**吃同一份描述**，两个前端都
             // 是渲染器——差别只在排版（终端 vs DOM）。
             client.print_stats().await?;
+            Ok(true)
+        }
+        "transport" => {
+            // 本机传输诊断：只读本端计数，不触发任何后端路由调用。
+            client.print_transport_metrics();
             Ok(true)
         }
         other => {

@@ -95,7 +95,9 @@ Server 默认只允许同源访问；跨源部署必须同时提供 `--token` �
 
 ### REPL 内置命令
 
-`/help`、`/new`、`/session <ID>`、`/provider <ID>`、`/workdir <路径>`、`/exit`。
+`/help`、`/new`、`/session <ID>`、`/provider <ID>`、`/workdir <路径>`、`/stats`、`/transport`、`/exit`。
+`/transport` 只读本端计数（路由调用 / 错误、坏帧、resync、等待超时），不打后端路由；
+`SYMBIO_ROUTE_LOG=1` 时退出前会自动再打一次，供非交互模式诊断。
 
 ## 输出通道约定
 
