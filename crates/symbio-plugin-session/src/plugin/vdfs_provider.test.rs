@@ -1266,6 +1266,65 @@ async fn seed_nodes(p: &SessionPlugin, id: &str, nodes: Vec<cm::ChatNode>) {
     }
 }
 
+#[tokio::test]
+async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() {
+    let (_dir, p) = fixture();
+    let id = unique_id("msg-write-auth");
+    seed_messages(&p, &id, &["原始发言"]).await;
+    let seen = watch_changes(&p);
+    let wal = p
+        .get_store()
+        .await
+        .unwrap()
+        .session_dir(&id)
+        .expect("会话目录")
+        .join(crate::paths::V2_WAL_FILE);
+    let before = std::fs::read(&wal).expect("读取事实源");
+
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let req: std::sync::Arc<dyn PluginInvokeRequest> =
+            std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            req.set(symbio_plugin_api::VDFS_CALLER, caller);
+        }
+        let ctx = symbio_plugin_api::vdfs_context(&req);
+        let err = p
+            .dispatch(
+                &ctx,
+                &message_path(&id, "m0"),
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"content":"伪造历史"}"#),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    }
+
+    assert_eq!(
+        std::fs::read(&wal).unwrap(),
+        before,
+        "被拒写入不得改动事实源"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "被拒写入不得发出变更帧");
+    let msgs = p.transcript_of(&id).await.unwrap();
+    assert_eq!(message_text(message_of(&msgs, "m0").unwrap()), "原始发言");
+
+    p.dispatch(
+        &manager_vctx(),
+        &message_path(&id, "m0"),
+        VdfsRequest::Write {
+            content: VdfsContent::text(r#"{"content":"管理员修订"}"#),
+        },
+    )
+    .await
+    .unwrap();
+    let msgs = p.transcript_of(&id).await.unwrap();
+    assert_eq!(message_text(message_of(&msgs, "m0").unwrap()), "管理员修订");
+    assert_ne!(std::fs::read(&wal).unwrap(), before, "Manager 修订必须落格");
+    assert_eq!(seen.lock().unwrap().len(), 1, "Manager 修订发一条变更帧");
+}
+
 /// 种一条带 wire id 的工具卡；恢复动作认的是 wire id，不是节点地址。
 async fn seed_resumable_tool(p: &SessionPlugin, id: &str) {
     use symbio_platform::kernel::event::{Entity, Event, Verb};

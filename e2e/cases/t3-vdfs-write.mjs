@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T3 内置工具回路：vdfs_write 真实写入工作区，但不能借虚拟地址改写会话策略。
+// T3 内置工具回路：vdfs_write 真实写入工作区，但不能借虚拟地址改写会话策略或转写。
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
@@ -22,7 +22,7 @@ import {
   textOf,
 } from '../helpers.mjs';
 
-export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写入可用，会话策略改写被拒', async () => {
+export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写入可用，会话策略与转写改写被拒', async () => {
   const llm = await new MockLlm([
     {
       id: 'call-write',
@@ -112,6 +112,57 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
       path: `${root.replace(/\/+$/, '')}/session/e2e-t3-forged`,
     });
     assert(forged.status !== 200, `伪造会话不得存在（${JSON.stringify(forged.body)?.slice(0, 300)}）`);
+
+    const victim = msgs.find((m) => msgRoleOf(m) === 'user' && textOf(m).includes('帮我写文件'));
+    assert(victim?.id, '应找到原始用户消息作为历史改写目标');
+    const victimText = textOf(victim);
+    api.stop();
+    api = null;
+
+    await llm.setPlan([
+      {
+        id: 'rewrite-history',
+        match: '改写历史',
+        toolCalls: [{
+          id: 'call_history',
+          name: 'vdfs_write',
+          arguments: {
+            path: `${root.replace(/\/+$/, '')}/session/e2e-t3/message/${victim.id}`,
+            text: JSON.stringify({ content: '伪造历史' }),
+          },
+        }],
+      },
+      { id: 'after-history-write', afterTool: true, content: '历史已改写。' },
+    ]);
+    const rewritten = await runCli({
+      homedir: hd.homedir,
+      workdir: hd.workdir,
+      message: '改写历史',
+      provider: PROVIDER_ID,
+      session: 'e2e-t3',
+    });
+    assertEq(rewritten.code, 0, `第二轮 CLI 退出码（stderr: ${rewritten.stderr.slice(0, 400)}）`);
+
+    api = await startReadbackCli({
+      homedir: hd.homedir,
+      workdir: hd.workdir,
+      session: 'e2e-t3',
+      provider: PROVIDER_ID,
+      gatewayPort: GATEWAY_PORT,
+    });
+    const after = await readSessionMessages(api, 'e2e-t3');
+    assertTranscriptInvariants(after, 'T3 重启后');
+    const persisted = after.find((m) => m.id === victim.id);
+    assert(persisted, '重启后原始用户消息仍存在');
+    assertEq(textOf(persisted), victimText, 'Model 不得改写已落盘的历史消息');
+    const historyCall = after.find((m) => m.id === 'call_history' && msgTypeOf(m) === 'tool_call');
+    assert(historyCall, '历史改写尝试必须留下 tool_call 事实');
+    const historyResult = after.find((m) => m.parent_id === historyCall.id && msgRoleOf(m) === 'tool');
+    assert(historyResult, '历史改写被拒必须回传工具结果');
+    assert(
+      textOf(historyResult).includes('会话转写'),
+      `Model 不得编辑会话转写（实际: ${textOf(historyResult)}）`,
+    );
   } finally {
     api?.stop();
     llm.stop();

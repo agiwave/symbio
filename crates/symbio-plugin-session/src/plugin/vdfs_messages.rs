@@ -20,7 +20,7 @@ use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_USER_ANSWER};
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::SESSION_ID;
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx};
+use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
 
 impl SessionPlugin {
     /// 转写区段（`<id>/message[/mid]`）：列表与单条消息。
@@ -75,58 +75,67 @@ impl SessionPlugin {
                 }
                 None => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
             },
-            VdfsRequest::Write { content } => match mid {
-                Some(mid) => {
-                    if content.create {
-                        return Err(VdfsError::invalid(
-                            "消息不支持 create 意图：新增消息即发言，请走聊天协议\
-                             （一次发言触发一整轮编排）",
-                        ));
-                    }
-                    if content.binary {
-                        return Err(VdfsError::invalid(
-                            "消息是文本（JSON 字段补丁），不接受二进制内容",
-                        ));
-                    }
-                    // 补丁缺 `id` 时由**地址**补上：地址是消息身份的唯一权威，
-                    // 因此「不给 id」（`{"content":"..."}`）是合法用法，而「给了别的
-                    // id」是错误（由 `patch_message` 报出）。
-                    //
-                    // 必须在这里补而不是靠 `ChatNode` 的 serde 默认值：`id` 在
-                    // 该结构里是必填字段（它也是存储层的主键），反序列化会**先一步**
-                    // 拒绝掉不带 id 的补丁——那样「补丁是字段子集、未提供的保持不变」
-                    // 这条承诺在 `id` 上就是假的，调用方被迫把地址里已有的信息
-                    // 再抄一遍。
-                    let raw = content.text.as_deref().unwrap_or("").trim();
-                    let mut value: Value = serde_json::from_str(raw).map_err(|e| {
-                        VdfsError::invalid(format!(
-                            "消息补丁需要合法 JSON（ChatNode 字段子集）：{e}"
-                        ))
-                    })?;
-                    let obj = value.as_object_mut().ok_or_else(|| {
-                        VdfsError::invalid("消息补丁需要 JSON 对象（ChatNode 字段子集）")
-                    })?;
-                    if !obj.contains_key("id") {
-                        obj.insert("id".to_string(), Value::String(mid.to_string()));
-                    }
-                    let patch: cm::ChatNode = serde_json::from_value(value).map_err(|e| {
-                        VdfsError::invalid(format!(
-                            "消息补丁需要合法 JSON（ChatNode 字段子集）：{e}"
-                        ))
-                    })?;
-                    self.patch_message(id, mid, &patch)
-                        .await
-                        .map_err(vdfs_from_plugin_error)?;
-                    Ok(VdfsResponse::Write(VdfsWriteResponse {
-                        name: None,
-                        created: false,
-                    }))
+            VdfsRequest::Write { content } => {
+                let host = vdfs_host_ctx(ctx)
+                    .map_err(|_| VdfsError::Forbidden("会话转写缺少可信宿主上下文".to_string()))?;
+                if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                    return Err(VdfsError::Forbidden(
+                        "只有管理界面可以编辑会话转写".to_string(),
+                    ));
                 }
-                // 转写列表本身：**仍只读**。往里放一条 = 发言 = 动作，不是写入。
-                None => Err(VdfsError::Forbidden(
-                    "转写列表只读：发言请走聊天协议（一次发言触发一整轮编排）".to_string(),
-                )),
-            },
+                match mid {
+                    Some(mid) => {
+                        if content.create {
+                            return Err(VdfsError::invalid(
+                                "消息不支持 create 意图：新增消息即发言，请走聊天协议\
+                                 （一次发言触发一整轮编排）",
+                            ));
+                        }
+                        if content.binary {
+                            return Err(VdfsError::invalid(
+                                "消息是文本（JSON 字段补丁），不接受二进制内容",
+                            ));
+                        }
+                        // 补丁缺 `id` 时由**地址**补上：地址是消息身份的唯一权威，
+                        // 因此「不给 id」（`{"content":"..."}`）是合法用法，而「给了别的
+                        // id」是错误（由 `patch_message` 报出）。
+                        //
+                        // 必须在这里补而不是靠 `ChatNode` 的 serde 默认值：`id` 在
+                        // 该结构里是必填字段（它也是存储层的主键），反序列化会**先一步**
+                        // 拒绝掉不带 id 的补丁——那样「补丁是字段子集、未提供的保持不变」
+                        // 这条承诺在 `id` 上就是假的，调用方被迫把地址里已有的信息
+                        // 再抄一遍。
+                        let raw = content.text.as_deref().unwrap_or("").trim();
+                        let mut value: Value = serde_json::from_str(raw).map_err(|e| {
+                            VdfsError::invalid(format!(
+                                "消息补丁需要合法 JSON（ChatNode 字段子集）：{e}"
+                            ))
+                        })?;
+                        let obj = value.as_object_mut().ok_or_else(|| {
+                            VdfsError::invalid("消息补丁需要 JSON 对象（ChatNode 字段子集）")
+                        })?;
+                        if !obj.contains_key("id") {
+                            obj.insert("id".to_string(), Value::String(mid.to_string()));
+                        }
+                        let patch: cm::ChatNode = serde_json::from_value(value).map_err(|e| {
+                            VdfsError::invalid(format!(
+                                "消息补丁需要合法 JSON（ChatNode 字段子集）：{e}"
+                            ))
+                        })?;
+                        self.patch_message(id, mid, &patch)
+                            .await
+                            .map_err(vdfs_from_plugin_error)?;
+                        Ok(VdfsResponse::Write(VdfsWriteResponse {
+                            name: None,
+                            created: false,
+                        }))
+                    }
+                    // 转写列表本身：**仍只读**。往里放一条 = 发言 = 动作，不是写入。
+                    None => Err(VdfsError::Forbidden(
+                        "转写列表只读：发言请走聊天协议（一次发言触发一整轮编排）".to_string(),
+                    )),
+                }
+            }
             VdfsRequest::Delete { .. } => {
                 // 转写区段（列表与单条）**不可 delete**：`delete` 的全局语义是
                 // 「**这一个**节点没了」，而「从这条删到末尾」是一种**区间**语义，
