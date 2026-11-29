@@ -38,8 +38,8 @@
 //!
 //! - spawn 后必须设置 `kill_on_drop(true)`（保证 panic / drop 时回收子进程）
 //! - kill 后调用 `wait()` 回收，避免 zombie
-//! - `read_until` 使用 `tokio::time::timeout` 防止 server 卡住时永久阻塞
-//! - stderr 启动独立 task 持续读取，避免 pipe 缓冲区满导致子进程阻塞
+//! - stdout JSON-RPC 单行限制 8 MiB，超限失败关闭；读取带超时
+//! - stderr 单行只保留 64 KiB 诊断前缀，超限后继续排空，避免管道阻塞
 
 use super::manager::{McpManager, TestConnectionResult};
 use super::types::{
@@ -49,12 +49,14 @@ use super::types::{
 use crate::schemas::mcp_config::McpServerConfig;
 use serde_json::{json, Value};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tracing::{debug, info, warn};
 
 /// graceful shutdown 等待时间（先关闭 stdin，超时后强制终止）
 const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_JSONRPC_LINE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_STDERR_LINE_BYTES: usize = 64 * 1024;
 
 /// 构造 `initialize` 请求的 `params`
 ///
@@ -430,23 +432,62 @@ async fn stdio_tools_list<R: tokio::io::AsyncBufRead + Unpin>(
     Ok(all_tools)
 }
 
+async fn drain_until_newline<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+) -> std::io::Result<()> {
+    loop {
+        let buffered = reader.fill_buf().await?;
+        if buffered.is_empty() {
+            return Ok(());
+        }
+        if let Some(end) = buffered.iter().position(|byte| *byte == b'\n') {
+            reader.consume(end + 1);
+            return Ok(());
+        }
+        let len = buffered.len();
+        reader.consume(len);
+    }
+}
+
+async fn read_line_bounded<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    limit: usize,
+    drain_on_overflow: bool,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut line = Vec::new();
+    let mut limited = (&mut *reader).take((limit + 1) as u64);
+    let read = limited.read_until(b'\n', &mut line).await?;
+    if read <= limit || line.last() == Some(&b'\n') {
+        return Ok((line, false));
+    }
+    line.truncate(limit);
+    if drain_on_overflow {
+        drain_until_newline(reader).await?;
+    }
+    Ok((line, true))
+}
+
 /// 从 child 的 stderr 持续 drain 出来（避免 pipe 满导致子进程阻塞）
 fn drain_stderr(child: &mut tokio::process::Child) {
     if let Some(stderr) = child.stderr.take() {
         tokio::spawn(async move {
             let mut reader = tokio::io::BufReader::new(stderr);
-            let mut buf = Vec::new();
             loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf).await {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        let line = decode_line(&buf);
-                        if !line.is_empty() {
-                            tracing::debug!(target: "mcp_stderr", "{}", line);
-                        }
-                    }
-                    Err(_) => break,
+                let (bytes, truncated) =
+                    match read_line_bounded(&mut reader, MAX_STDERR_LINE_BYTES, true).await {
+                        Ok(result) => result,
+                        Err(_) => break,
+                    };
+                if bytes.is_empty() && !truncated {
+                    break;
+                }
+                if truncated {
+                    tracing::debug!(target: "mcp_stderr", "MCP stderr line truncated");
+                    continue;
+                }
+                let line = decode_line(&bytes);
+                if !line.is_empty() {
+                    tracing::debug!(target: "mcp_stderr", "{}", line);
                 }
             }
         });
@@ -458,12 +499,19 @@ async fn read_one_jsonrpc_line<R: tokio::io::AsyncBufRead + Unpin>(
     reader: &mut R,
     timeout: Duration,
 ) -> Result<JsonRpcResponse, String> {
-    let mut buf = Vec::new();
-    let n = tokio::time::timeout(timeout, reader.read_until(b'\n', &mut buf))
-        .await
-        .map_err(|_| format!("MCP stdio read timed out after {timeout:?}"))?
-        .map_err(|e| format!("MCP stdio read error: {e}"))?;
-    if n == 0 {
+    let (buf, truncated) = tokio::time::timeout(
+        timeout,
+        read_line_bounded(reader, MAX_JSONRPC_LINE_BYTES, false),
+    )
+    .await
+    .map_err(|_| format!("MCP stdio read timed out after {timeout:?}"))?
+    .map_err(|e| format!("MCP stdio read error: {e}"))?;
+    if truncated {
+        return Err(format!(
+            "MCP stdio response line exceeds the {MAX_JSONRPC_LINE_BYTES}-byte limit"
+        ));
+    }
+    if buf.is_empty() {
         return Err("MCP stdio EOF before response".to_string());
     }
     let line = decode_line(&buf);

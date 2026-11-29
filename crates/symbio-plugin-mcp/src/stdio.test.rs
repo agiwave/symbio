@@ -70,3 +70,68 @@ async fn graceful_shutdown_allows_eof_child_to_exit_successfully() {
         started.elapsed()
     );
 }
+
+#[tokio::test]
+async fn bounded_stderr_line_drain_preserves_the_next_line() {
+    let mut input = vec![b'x'; MAX_STDERR_LINE_BYTES + 32];
+    input.extend_from_slice(b"\nafter\n");
+    let mut reader = input.as_slice();
+
+    let (line, truncated) = read_line_bounded(&mut reader, MAX_STDERR_LINE_BYTES, true)
+        .await
+        .unwrap();
+    assert!(truncated);
+    assert_eq!(line.len(), MAX_STDERR_LINE_BYTES);
+    let (line, truncated) = read_line_bounded(&mut reader, MAX_STDERR_LINE_BYTES, true)
+        .await
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(decode_line(&line), "after");
+}
+
+#[tokio::test]
+async fn bounded_reader_accepts_a_line_at_the_limit() {
+    let mut input = vec![b'x'; 8];
+    input.push(b'\n');
+    let mut reader = input.as_slice();
+    let (line, truncated) = read_line_bounded(&mut reader, 8, false).await.unwrap();
+    assert!(!truncated);
+    assert_eq!(line.len(), 9);
+}
+
+#[tokio::test]
+async fn oversized_jsonrpc_line_from_a_real_child_is_rejected() {
+    let mut command = if cfg!(target_os = "windows") {
+        let script = format!(
+            "[Console]::Out.Write([string]::new('x', {}))",
+            MAX_JSONRPC_LINE_BYTES + 1
+        );
+        let mut command = tokio::process::Command::new("powershell.exe");
+        command.args(["-NoProfile", "-Command", &script]);
+        command
+    } else {
+        let mut command = tokio::process::Command::new("sh");
+        command.args([
+            "-c",
+            &format!(
+                "head -c {} /dev/zero | tr '\\000' x",
+                MAX_JSONRPC_LINE_BYTES + 1
+            ),
+        ]);
+        command
+    };
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdout = tokio::io::BufReader::new(child.stdout.take().unwrap());
+
+    let error = read_one_jsonrpc_line(&mut stdout, Duration::from_secs(30))
+        .await
+        .unwrap_err();
+    assert!(error.contains("exceeds"), "超限必须失败关闭: {error}");
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+}
