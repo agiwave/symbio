@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-cost"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: cost"
 authors = ["Symbio Team"]
 license = "MIT"

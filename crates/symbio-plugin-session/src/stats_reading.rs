@@ -893,6 +893,11 @@ pub(crate) fn context_reading_of(wm: &serde_json::Value) -> Option<ReadingSectio
     let request = num("request_tokens");
     let limit = num("limit_tokens");
     let compress = num("compress_tokens");
+    let dropped = wm
+        .get("section_fit")
+        .and_then(|fit| fit.get("dropped_sections"))
+        .and_then(serde_json::Value::as_array)
+        .filter(|sections| !sections.is_empty());
 
     let mut rows: Vec<ReadingRow> = Vec::new();
     let mut level: Option<f64> = None;
@@ -946,6 +951,46 @@ pub(crate) fn context_reading_of(wm: &serde_json::Value) -> Option<ReadingSectio
         }
     }
 
+    if let Some(dropped) = dropped {
+        let names = dropped
+            .iter()
+            .map(|section| {
+                let slot = section
+                    .get("slot")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("未命名段");
+                let label = context_slot_label(slot);
+                match section.get("tokens").and_then(serde_json::Value::as_u64) {
+                    Some(tokens) => format!("{label}（{}）", format_tokens(tokens)),
+                    None => label.to_string(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let kept = wm
+            .get("section_fit")
+            .and_then(|fit| fit.get("kept_sections"))
+            .and_then(serde_json::Value::as_u64);
+        let value = match kept {
+            Some(kept) => format!("保留 {kept} 段 · 裁剪 {} 段", dropped.len()),
+            None => format!("裁剪 {} 段", dropped.len()),
+        };
+        let mut hint = match wm
+            .get("section_fit")
+            .and_then(|fit| fit.get("budget_tokens"))
+            .and_then(serde_json::Value::as_u64)
+        {
+            Some(budget) => format!("本轮段预算 {}；", format_tokens(budget)),
+            None => String::new(),
+        };
+        hint.push_str(&format!("已裁剪：{}", names.join("、")));
+        rows.push(ReadingRow {
+            label: "上下文裁剪".into(),
+            value,
+            hint: Some(hint),
+            tone: ReadingTone::Normal,
+        });
+    }
+
     if rows.is_empty() {
         return None;
     }
@@ -962,6 +1007,17 @@ pub(crate) fn context_reading_of(wm: &serde_json::Value) -> Option<ReadingSectio
         rows,
         bar,
     })
+}
+
+fn context_slot_label(slot: &str) -> &str {
+    match slot {
+        "recall_context" => "长期记忆",
+        "readyset" => "就绪任务",
+        "delegate_context" => "委派上下文",
+        "vdfs_path" => "文件位置",
+        "glossary_context" => "术语表",
+        other => other,
+    }
 }
 
 /// 条形几何：分子 / 分母，**截到 1.0**。

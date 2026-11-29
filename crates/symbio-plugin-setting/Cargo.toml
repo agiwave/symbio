@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-setting"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: setting"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -25,6 +25,7 @@ fn request_with(headers: &[(&str, &str)]) -> HttpRequest {
             .map(|(name, value)| (name.to_lowercase(), value.to_string()))
             .collect(),
         body: Vec::new(),
+        trusted_transport: false,
     }
 }
 
@@ -64,18 +65,26 @@ impl Ingress for TestIngress {
         }
         if request.method == "POST" && request.path.starts_with("/api/v1/invoke") {
             return match serde_json::from_slice::<PluginMessageWire>(&request.body) {
-                Ok(message) => match self.invoke(message, cancel).await {
-                    Ok(payload) => match payload_response(payload).await {
-                        Ok(response) => IngressReply::Response(response),
+                Ok(message) => {
+                    let result = if request.trusted_transport {
+                        self.invoke_trusted(message, cancel).await
+                    } else {
+                        self.invoke(message, cancel).await
+                    };
+                    match result {
+                        Ok(payload) => match payload_response(payload).await {
+                            Ok(response) => IngressReply::Response(response),
+                            Err(error) => IngressReply::Response(HttpResponse::json(
+                                400,
+                                json!({ "error": error }),
+                            )),
+                        },
                         Err(error) => IngressReply::Response(HttpResponse::json(
                             400,
                             json!({ "error": error }),
                         )),
-                    },
-                    Err(error) => {
-                        IngressReply::Response(HttpResponse::json(400, json!({ "error": error })))
                     }
-                },
+                }
                 Err(error) => IngressReply::Response(HttpResponse::json(
                     400,
                     json!({ "error": format!("invalid request: {error}") }),
@@ -113,6 +122,17 @@ impl Ingress for TestIngress {
             "fail" => Err("动作 \"abort\" 不存在".to_string()),
             _ => Err("unknown test route".to_string()),
         }
+    }
+
+    async fn invoke_trusted(
+        &self,
+        message: PluginMessageWire,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<PluginPayload, String> {
+        if message.metadata.get("path").and_then(Value::as_str) == Some("trusted") {
+            return Ok(PluginPayload::new(&json!({ "trusted": true })));
+        }
+        self.invoke(message, cancel).await
     }
 }
 
@@ -156,7 +176,7 @@ async fn get_once(address: std::net::SocketAddr, request: &str) -> String {
 
 fn invoke_request(path: &str) -> String {
     format!(
-        "POST /api/v1/invoke HTTP/1.1\r\nHost: probe\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        "POST /api/v1/invoke HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
         json!({ "metadata": { "path": path }, "payload": {} }).to_string().len(),
         json!({ "metadata": { "path": path }, "payload": {} })
     )
@@ -177,6 +197,34 @@ fn websocket_accept_matches_rfc6455_example() {
     let accept = base64::engine::general_purpose::STANDARD
         .encode(sha1(format!("{key}{WS_GUID}").as_bytes()));
     assert_eq!(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+}
+
+#[tokio::test]
+async fn management_trust_requires_same_origin_evidence_or_valid_token() {
+    let (handle, address) = start_server("", false).await;
+    let plain = get_once(address, &invoke_request("trusted")).await;
+    assert!(plain.starts_with("HTTP/1.1 400"), "{plain}");
+    for header in [
+        "Sec-Fetch-Site: same-origin\r\n",
+        "Origin: http://127.0.0.1\r\n",
+    ] {
+        let request = invoke_request("trusted")
+            .replace("Content-Length:", &format!("{header}Content-Length:"));
+        let response = get_once(address, &request).await;
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.contains("\"trusted\":true"), "{response}");
+    }
+    stop(handle).await;
+
+    let (handle, address) = start_server("s3cret", true).await;
+    let request = invoke_request("trusted").replace(
+        "Content-Length:",
+        "Authorization: Bearer s3cret\r\nContent-Length:",
+    );
+    let response = get_once(address, &request).await;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("\"trusted\":true"), "{response}");
+    stop(handle).await;
 }
 
 #[test]
@@ -206,6 +254,14 @@ fn non_loopback_without_token_is_rejected() {
         assert!(require_token_for_non_loopback(bind, "").is_err());
     }
     assert!(require_token_for_non_loopback("0.0.0.0", "s3cret").is_ok());
+}
+
+#[tokio::test]
+async fn wildcard_cors_requires_a_token_before_binding() {
+    match start(config("", true), Arc::new(TestIngress)).await {
+        Err(error) => assert!(error.contains("跨源 Origin") && error.contains("访问令牌")),
+        Ok(_) => panic!("wildcard CORS without token must fail"),
+    }
 }
 
 #[tokio::test]
@@ -441,10 +497,10 @@ async fn websocket_frames_roundtrip_all_length_forms() {
 
 #[tokio::test]
 async fn stop_closes_the_listener() {
-    let (handle, address) = start_server("", true).await;
+    let (handle, address) = start_server("", false).await;
     let response = get_once(
         address,
-        "GET /api/v1/health HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(response.starts_with("HTTP/1.1 200 OK"));
@@ -477,10 +533,10 @@ fn sse_data_line_keeps_one_event_per_envelope() {
 
 #[tokio::test]
 async fn sse_endpoint_streams_the_envelope_verbatim() {
-    let (handle, address) = start_server("", true).await;
+    let (handle, address) = start_server("", false).await;
     let response = get_once(
         address,
-        "GET /api/v1/events HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
@@ -495,13 +551,13 @@ async fn sse_endpoint_requires_bearer_auth() {
     let (handle, address) = start_server("s3cret", true).await;
     let denied = get_once(
         address,
-        "GET /api/v1/events HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(denied.starts_with("HTTP/1.1 401 Unauthorized"));
     let allowed = get_once(
         address,
-        "GET /api/v1/events HTTP/1.1\r\nHost: probe\r\nAuthorization: Bearer s3cret\r\n\r\n",
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer s3cret\r\n\r\n",
     )
     .await;
     assert!(allowed.starts_with("HTTP/1.1 200 OK"));
@@ -510,7 +566,7 @@ async fn sse_endpoint_requires_bearer_auth() {
 
 #[tokio::test]
 async fn http_invoke_delivers_once_empty_and_last_stream_frame() {
-    let (handle, address) = start_server("", true).await;
+    let (handle, address) = start_server("", false).await;
     for (path, expected) in [
         ("once", json!({ "type": "Data", "data": { "ok": true } })),
         ("empty", json!({ "type": "Data", "data": null })),
@@ -526,7 +582,7 @@ async fn http_invoke_delivers_once_empty_and_last_stream_frame() {
 
 #[tokio::test]
 async fn http_invoke_errors_are_valid_json() {
-    let (handle, address) = start_server("", true).await;
+    let (handle, address) = start_server("", false).await;
     let response = get_once(address, &invoke_request("fail")).await;
     assert!(response.starts_with("HTTP/1.1 400 Bad Request"));
     let (_, body) = response.split_once("\r\n\r\n").expect("HTTP body");
@@ -566,7 +622,7 @@ async fn websocket_invoke_errors_are_safely_serialized() {
     let mut stream = TcpStream::connect(address).await.expect("connect");
     stream
         .write_all(
-            b"GET /api/v1/ws HTTP/1.1\r\nHost: probe\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: symbio.v1, bearer.s3cret\r\n\r\n",
+            b"GET /api/v1/ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: symbio.v1, bearer.s3cret\r\n\r\n",
         )
         .await
         .expect("handshake request");
@@ -654,10 +710,10 @@ async fn websocket_cross_origin_is_rejected_before_upgrade() {
 
 #[tokio::test(start_paused = true)]
 async fn incomplete_request_times_out_without_holding_a_connection_forever() {
-    let (handle, address) = start_server("", true).await;
+    let (handle, address) = start_server("", false).await;
     let mut stream = TcpStream::connect(address).await.expect("connect");
     stream
-        .write_all(b"GET /api/v1/health HTTP/1.1\r\nHost: probe\r\n")
+        .write_all(b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
         .await
         .expect("partial request");
     tokio::time::advance(REQUEST_TIMEOUT + Duration::from_secs(1)).await;
@@ -739,14 +795,14 @@ async fn stop_drains_realtime_connections_and_notifies_ingress() {
         sender: Mutex::new(None),
         closed: AtomicUsize::new(0),
     });
-    let handle = start(config("", true), ingress.clone())
+    let handle = start(config("", false), ingress.clone())
         .await
         .expect("server");
     let mut stream = TcpStream::connect(handle.local_addr())
         .await
         .expect("connect");
     stream
-        .write_all(b"GET /api/v1/events HTTP/1.1\r\nHost: probe\r\n\r\n")
+        .write_all(b"GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
         .await
         .expect("SSE request");
     let headers = read_headers(&mut stream).await;

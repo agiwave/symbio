@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-glossary"
-version = "0.1.0"
+version.workspace = true
 description = "Symbio plugin: project glossary"
 authors = ["Symbio Team"]
 license = "MIT"

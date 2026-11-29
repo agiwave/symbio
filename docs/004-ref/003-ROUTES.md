@@ -66,7 +66,7 @@ lists: [route-contracts=owner]
 
 ### 配置管理（**没有配置路由**）
 
-配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs/read` / `vdfs/write`——与任何其它资源同一条链路、同一套寻址，因此前端与 LLM 用同一种方式改配置。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-VDFS前端页面规范.md) §3 地址模型）。
+配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs/read` / `vdfs/write`——与其它资源同一条链路、同一套寻址；但配置写入只接受可信宿主注入的 `VdfsCaller::Manager`，Model 与缺失调用身份的请求一律拒绝。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-VDFS前端页面规范.md) §3 地址模型）。
 
 `<根>/plugin_manager/<插件名>` 是配置管理视图的**寻址别名**，不是第二条路由协议：
 读取与写入均转发到该插件的 `PLUGIN.yml`，读取额外叠加只用于呈现的装配态投影键。该别名
@@ -88,7 +88,7 @@ lists: [route-contracts=owner]
 
 ## 子智能体插件
 
-**本插件无自有协议路由**：agent 目录的访问 / 新建 / 删除 / 导出全部由 VDFS 承担（`<根>/subagent/…`）——`vdfs/list` / `vdfs/read` / `vdfs/write`（新建类型 `zip`，即整包导入）/`vdfs/delete` / 节点动作 `export`（`vdfs/action`）。故 `route` 直接返回 `NotFound` 并指引到 VDFS。
+**本插件无自有协议路由**：agent 目录的访问 / 新建 / 删除 / 导出全部由 VDFS 承担（`<根>/subagent/…`）——`vdfs/list` / `vdfs/read` / `vdfs/write`（新建类型 `zip`，即整包导入）/`vdfs/delete` / 节点动作 `export`（`vdfs/action`）。整 Agent 的导入、导出与删除只接受可信 Manager；普通子树文件操作仍按原资源授权转发。故 `route` 直接返回 `NotFound` 并指引到 VDFS。
 
 **能力贡献（不是路由）**：唯一 LLM 工具 `agent_run`（启动 / 续跑子智能体，实现细节见该插件自述文档），由模型经能力调用触达，不经 `route`。**LLM 可见工具清单以 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表") 为准**，本文件不重复登记。
 
@@ -163,7 +163,7 @@ lists: [route-contracts=owner]
 
 ## Model 插件
 
-**本插件无自有路由**：模型往返由环按端口名 `model` 取到本插件注册的 `PortProvider`，执行体在插件内部完成一次往返；配置读写全在 VDFS 上（`<根>/model/<id>` 与 `<根>/model/PLUGIN.yml`）。
+**本插件无自有路由**：模型往返由环按端口名 `model` 取到本插件注册的 `PortProvider`，执行体在插件内部完成一次往返；配置读写全在 VDFS 上（`<根>/model/<id>` 与 `<根>/model/PLUGIN.yml`）。Provider 的写入、删除与节点动作只接受可信 Manager；通用 `read` 将 `api_key` 置空并移除 `api_base` 的 userinfo、查询串与 fragment，提交未变化的脱敏端点时保留原端点凭据。
 
 ### 支持的协议
 
@@ -202,7 +202,7 @@ lists: [route-contracts=owner]
 
 > 唯一静态路由 `skill/execute`（契约见上表）。
 
-> 本插件**不设配置文档**。技能清单与内容不设私有路由：已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻）。
+> 本插件**不设配置文档**。技能清单与内容不设私有路由：已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻）。技能包的写入、删除、导入与导出只接受可信 Manager；普通读取、列举与执行不随之收紧。
 
 ### Skill 结构
 

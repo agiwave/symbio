@@ -283,6 +283,16 @@ fn vctx() -> VdfsContext {
     VdfsContext::empty()
 }
 
+fn manager_vctx() -> VdfsContext {
+    let req: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    req.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Manager,
+    );
+    symbio_plugin_api::vdfs_context(&req)
+}
+
 /// 带**宿主请求**的上下文：`switch_branch` 的 actor 取自请求主体（写事实要知道是谁写的），
 /// 所以这一条动作不能走 [`vctx`] 那个空上下文。
 fn host_vctx() -> VdfsContext {
@@ -903,13 +913,43 @@ async fn config_write_validates_before_applying() {
     let before = p.config.read().await.max_messages;
     let bad = VdfsContent::text(r#"{"max_messages": "不是数字"}"#);
     match p
-        .dispatch(&vctx(), PLUGIN_FILE, VdfsRequest::Write { content: bad })
+        .dispatch(
+            &manager_vctx(),
+            PLUGIN_FILE,
+            VdfsRequest::Write { content: bad },
+        )
         .await
     {
         Err(VdfsError::Invalid(v)) => assert_eq!(v.fields[0].field, "max_messages"),
         other => panic!("应为字段级校验错误，实得 {other:?}"),
     }
     assert_eq!(p.config.read().await.max_messages, before);
+}
+
+#[tokio::test]
+async fn config_mutation_requires_a_trusted_manager() {
+    let (_dir, p) = fixture();
+    let before = p.config.read().await.max_messages;
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let req: std::sync::Arc<dyn PluginInvokeRequest> =
+            std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            req.set(symbio_plugin_api::VDFS_CALLER, caller);
+        }
+        let ctx = symbio_plugin_api::vdfs_context(&req);
+        let err = p
+            .dispatch(
+                &ctx,
+                PLUGIN_FILE,
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"max_messages":1}"#),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        assert_eq!(p.config.read().await.max_messages, before);
+    }
 }
 
 // ==================== 会话记忆地址已迁出 ====================

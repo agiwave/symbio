@@ -1,4 +1,4 @@
-//! Gateway 入站策略：只读白名单、Model 调用上下文、幂等与事件总线订阅。
+//! Gateway 入站策略：只读白名单、可信管理 / Model 身份、幂等与事件总线订阅。
 //!
 //! HTTP/1.1、WebSocket、SSE、鉴权和大小限制由 `symbio-http` 提供；本模块只实现
 //! 该传输的 [`Ingress`] 端口，不复制线路机制。
@@ -38,7 +38,7 @@ pub async fn start(
             port: config.inbound_port,
             token: config.inbound_token.clone(),
             max_connections: config.inbound_max_connections,
-            cors: true,
+            cors: !config.inbound_token.is_empty(),
             allowed_origin: None,
         },
         ingress,
@@ -129,6 +129,25 @@ impl Ingress for GatewayIngress {
     async fn invoke(
         &self,
         message: PluginMessageWire,
+        cancel: CancellationToken,
+    ) -> Result<PluginPayload, String> {
+        self.invoke_as(message, VdfsCaller::Model, cancel).await
+    }
+
+    async fn invoke_trusted(
+        &self,
+        message: PluginMessageWire,
+        cancel: CancellationToken,
+    ) -> Result<PluginPayload, String> {
+        self.invoke_as(message, VdfsCaller::Manager, cancel).await
+    }
+}
+
+impl GatewayIngress {
+    async fn invoke_as(
+        &self,
+        message: PluginMessageWire,
+        caller: VdfsCaller,
         _cancel: CancellationToken,
     ) -> Result<PluginPayload, String> {
         let path = message
@@ -147,24 +166,20 @@ impl Ingress for GatewayIngress {
         }
 
         debug!(trace_id = %trace_id, path = %path, "网关路由");
-        if let Some(result) =
-            symbio_http::dispatch_session_invoke(message.clone(), VdfsCaller::Model).await
-        {
+        if let Some(result) = symbio_http::dispatch_session_invoke(message.clone(), caller).await {
             return result.map_err(|error| {
                 error!(trace_id = %trace_id, path = %path, error = %error, "运行时分发失败");
                 error
             });
         }
         // 没有 RuntimeHost 分发器时（独立 ingress 单测）仍走构造期注入的插件树。
-        let context = build_ctx(&message);
+        let context = build_ctx(&message, caller);
         self.parent.clone().route(context).await.map_err(|error| {
             error!(trace_id = %trace_id, path = %path, error = %error, "网关路由失败");
             error.to_string()
         })
     }
-}
 
-impl GatewayIngress {
     async fn subscribe(&self) -> Result<PluginChannel, String> {
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         context.set(VDFS_CALLER, VdfsCaller::Model);
@@ -204,7 +219,11 @@ impl GatewayIngress {
             }
         };
 
-        let payload = match self.invoke(message, cancel).await {
+        let payload = match if request.trusted_transport {
+            self.invoke_trusted(message, cancel).await
+        } else {
+            self.invoke(message, cancel).await
+        } {
             Ok(payload) => payload,
             Err(error) => {
                 if let Some(ticket) = &ticket {
@@ -226,12 +245,12 @@ impl GatewayIngress {
 }
 
 /// 由线路消息构造与桌面调用一致的上下文，并覆盖客户端伪造的 caller。
-fn build_ctx(message: &PluginMessageWire) -> Arc<dyn PluginInvokeRequest> {
+fn build_ctx(message: &PluginMessageWire, caller: VdfsCaller) -> Arc<dyn PluginInvokeRequest> {
     let context = Arc::new(PluginSimpleRequest::from_parts(
         message.payload.clone(),
         message.metadata.as_object(),
     ));
-    context.set(VDFS_CALLER, VdfsCaller::Model);
+    context.set(VDFS_CALLER, caller);
     context
 }
 

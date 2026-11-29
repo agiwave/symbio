@@ -36,6 +36,7 @@ export default defineCase(
       workdir: hd.workdir,
       session: 'unused-t113',
       gatewayPort: port,
+      headers: { 'sec-fetch-site': 'same-origin' },
     });
     const dataOf = (resp, what) => {
       assertEq(resp.status, 200, `${what} 应受理（${JSON.stringify(resp.body)?.slice(0, 300)}）`);

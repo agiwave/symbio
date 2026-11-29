@@ -14,15 +14,18 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { validateFrontendDist } from '../release-check.mjs'
 import { maybeSandboxDeleteHint, blockedBySandboxDelete } from './_shared.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
+const invokedDirectly = process.argv[1] != null && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 const frontendDir = path.join(repoRoot, 'packages', 'ui')
 const dist = path.join(frontendDir, 'dist')
 const bin = (p) => path.join(frontendDir, 'node_modules', p)
 
-export default {
+const frontendBuildStage = {
   id: 'frontend-build',
   title: '前端构建（vite build）',
   // Rust / e2e 改动也必须构建：T116 会从 CLI 内嵌资源验证完整 UI，而 backend 可能先于
@@ -52,9 +55,31 @@ export default {
           if (!fs.existsSync(path.join(dist, 'index.html'))) {
             return { ok: false, note: 'vite build 未产出 packages/ui/dist/index.html' }
           }
+          validateFrontendDist(repoRoot)
           return { ok: true }
         },
       },
     ]
   },
+}
+
+export default frontendBuildStage
+
+if (invokedDirectly) {
+  const ctx = {
+    async run({ label, cmd, args, cwd }) {
+      const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+      if (r.error) throw r.error
+      return { ok: r.status === 0, code: r.status, output: `${r.stdout || ''}\n${r.stderr || ''}` }
+    },
+  }
+  try {
+    const outcomes = await Promise.all(frontendBuildStage.tasks(ctx).map((task) => task.run()))
+    const failed = outcomes.find((outcome) => outcome && outcome.ok === false)
+    if (failed) throw new Error(failed.note || 'frontend build failed')
+    console.log('      ✓ 前端产物已构建并校验')
+  } catch (error) {
+    console.error(`前端构建失败：${error.message}`)
+    process.exitCode = 1
+  }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "symbio"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio host: assembly policy, init and the plugin tree facade"
 authors = ["Symbio Team"]
 license = "MIT"

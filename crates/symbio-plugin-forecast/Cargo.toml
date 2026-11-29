@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-forecast"
-version = "0.1.0"
+version.workspace = true
 description = "Symbio plugin: forecast"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-memory"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: memory"
 authors = ["Symbio Team"]
 license = "MIT"

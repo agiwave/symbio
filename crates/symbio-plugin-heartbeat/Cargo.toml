@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-heartbeat"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: heartbeat"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-providers"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio providers: service implementations owned by the assembly root"
 authors = ["Symbio Team"]
 license = "MIT"

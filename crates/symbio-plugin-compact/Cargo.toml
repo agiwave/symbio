@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-compact"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: compact"
 authors = ["Symbio Team"]
 license = "MIT"

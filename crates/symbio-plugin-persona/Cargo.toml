@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-persona"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: persona"
 authors = ["Symbio Team"]
 license = "MIT"

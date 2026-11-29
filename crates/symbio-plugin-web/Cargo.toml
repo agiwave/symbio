@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-web"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: web"
 authors = ["Symbio Team"]
 license = "MIT"

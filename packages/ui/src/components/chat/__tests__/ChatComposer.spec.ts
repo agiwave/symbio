@@ -81,6 +81,36 @@ describe('ChatComposer：装配', () => {
     // 草稿态（会话还没落盘）没有读数可比 ⇒ 不出现，而不是出现一条空条
     expect(mount(ChatComposer).find('.reading-meter').exists()).toBe(false)
   })
+
+  it('切会话后接受只有裁剪行的读数，并随缺数整条收起', async () => {
+    const w = mount(ChatComposer, {
+      props: {
+        meter: {
+          rows: [{ label: '已用', value: '45k / 128k' }],
+          bar: { level: 0.35, marks: [0.7] },
+        },
+      },
+    })
+    await w.setProps({
+      meter: {
+        rows: [
+          {
+            label: '上下文裁剪',
+            value: '保留 1 段 · 裁剪 2 段',
+            hint: '本轮段预算 1k；已裁剪：长期记忆（800）、术语表（200）',
+          },
+        ],
+      },
+    })
+
+    expect(w.text()).toContain('上下文裁剪')
+    expect(w.text()).not.toContain('45k / 128k')
+    expect(w.find('.meter-track').exists()).toBe(false)
+    expect(w.find('.meter-row').attributes('title')).toContain('长期记忆（800）')
+
+    await w.setProps({ meter: undefined })
+    expect(w.find('.reading-meter').exists()).toBe(false)
+  })
 })
 
 describe('ChatComposer：sessionId 两种模式', () => {

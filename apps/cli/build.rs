@@ -12,9 +12,8 @@
 //!
 //! ## 产物不存在时
 //!
-//! 用一份占位页面而不是让编译失败：`msrv` / `verify` 等只编 Rust 的阶段没有
-//! npm 产物，不能因为「没跑前端构建」就整体红。占位页明确提示如何构建，且
-//! `is_placeholder()` 让运行期能识别——绝不静默当成正常产物。
+//! 日常开发与 MSRV 可以用占位页编译；发布构建必须拿到真实前端产物。
+//! `CARGO_PROFILE` 为 `release` 时缺 index.html 直接失败，避免把占位页打进交付物。
 
 use std::env;
 use std::fs;
@@ -38,7 +37,14 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let generated = out_dir.join("embedded_assets.rs");
 
-    let real = dist.join("index.html").is_file();
+    let real = dist.join("index.html").is_file()
+        && fs::read_to_string(dist.join("index.html"))
+            .is_ok_and(|html| html.contains("id=\"app\"") || html.contains("id='app'"));
+    if !real && env::var("CARGO_PROFILE").as_deref() == Ok("release") {
+        panic!(
+            "release build requires packages/ui/dist/index.html; run `npm --prefix packages/ui run build` first"
+        );
+    }
     let asset_root = if real {
         dist
     } else {

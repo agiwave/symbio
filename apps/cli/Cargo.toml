@@ -1,6 +1,6 @@
 [package]
 name = "symbio-cli"
-version = "0.1.0"
+version.workspace = true
 description = "Symbio 命令行客户端与浏览器 Server（同一二进制）"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -94,6 +94,7 @@ async fn invoke_and_events_routes_reach_runtime() {
                     "payload": {},
                 }))
                 .expect("request"),
+                trusted_transport: true,
             },
             CancellationToken::new(),
         )
@@ -110,6 +111,7 @@ async fn invoke_and_events_routes_reach_runtime() {
                 path: "/api/v1/events".to_string(),
                 headers: Default::default(),
                 body: Vec::new(),
+                trusted_transport: true,
             },
             CancellationToken::new(),
         )
@@ -140,6 +142,7 @@ async fn invoke_rejects_non_json_content_type() {
                     "payload": {},
                 }))
                 .expect("request"),
+                trusted_transport: true,
             },
             CancellationToken::new(),
         )
@@ -171,6 +174,7 @@ async fn invoke_rejects_replayed_idempotency_key() {
             "payload": {},
         }))
         .expect("request"),
+        trusted_transport: true,
     };
 
     let reply = ingress

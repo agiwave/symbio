@@ -1,6 +1,6 @@
 [package]
 name = "symbio-desktop"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio 桌面交付物：Tauri 原生窗口，加载本机 CLI serve 提供的 UI"
 authors = ["Symbio Team"]
 license = "MIT"

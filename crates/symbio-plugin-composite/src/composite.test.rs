@@ -604,9 +604,14 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
         .get_vfs_provider()
         .expect("容器有组合视图");
 
+    let host = host();
+    host.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Manager,
+    );
     let err = provider
         .dispatch(
-            &vdfs_context(&host()),
+            &vdfs_context(&host),
             "session",
             VdfsRequest::Delete { recursive: true },
         )

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-ui_prefs"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: ui_prefs"
 authors = ["Symbio Team"]
 license = "MIT"

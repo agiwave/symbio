@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-tool"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: tool（工具世界的 port.tool 提供者）"
 authors = ["Symbio Team"]
 license = "MIT"

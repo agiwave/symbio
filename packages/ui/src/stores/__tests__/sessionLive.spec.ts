@@ -61,7 +61,15 @@ describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
       id: 's1',
       context_watermark: { rows: [{ label: '已用', value: '45k / 128k' }], bar: { level: 0.35 } },
     })
-    const next = { rows: [{ label: '已用', value: '77k / 128k' }], bar: { level: 0.6 } }
+    const next = {
+      rows: [
+        {
+          label: '上下文裁剪',
+          value: '保留 1 段 · 裁剪 2 段',
+          hint: '本轮段预算 1k；已裁剪：长期记忆（800）、术语表（200）',
+        },
+      ],
+    }
 
     expect(listItemPatchOf({ title: '', context_watermark: next }, prev, 'active').context_watermark)
       .toEqual(next)

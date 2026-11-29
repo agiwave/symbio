@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-model"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: model"
 authors = ["Symbio Team"]
 license = "MIT"

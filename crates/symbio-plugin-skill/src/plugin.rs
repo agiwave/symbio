@@ -200,11 +200,13 @@ impl SkillPlugin {
 // 本模块只剩 **skill 特有的两件事**——SKILL.md 的摘要解析（frontmatter →
 // 标题/摘要/config）与写前的表单校验。
 
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNewType, VdfsNode,
-    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_ACTION_EXPORT,
-    VDFS_ACTION_IMPORT, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
+    vdfs_from_plugin_error, vdfs_host_ctx, vdfs_unwatch_changes, vdfs_watch_changes,
+};
+use symbio_plugin_api::{
+    VdfsAccess, VdfsActionResult, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsNewType,
+    VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
 
@@ -305,14 +307,34 @@ fn new_manifest(id: &str) -> serde_json::Value {
     })
 }
 
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("技能包管理缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以修改、导入或导出技能包".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl VdfsProvider for SkillPlugin {
     async fn dispatch(
         &self,
-        _ctx: &VdfsContext,
+        ctx: &VdfsContext,
         path: &str,
         req: VdfsRequest,
     ) -> VdfsResult<VdfsResponse> {
+        if matches!(&req, VdfsRequest::Write { .. } | VdfsRequest::Delete { .. })
+            || matches!(
+                &req,
+                VdfsRequest::Action { action, .. }
+                    if matches!(action.as_str(), VDFS_ACTION_IMPORT | VDFS_ACTION_EXPORT)
+            )
+        {
+            ensure_manager(ctx)?;
+        }
         match req {
             VdfsRequest::List { .. } => {
                 if !path.is_empty() {

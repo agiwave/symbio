@@ -34,6 +34,7 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
     session: 'unused-t112',
     provider: PROVIDER_ID,
     gatewayPort: port,
+    headers: { 'sec-fetch-site': 'same-origin' },
   });
   try {
     await cli.waitGatewayReady();

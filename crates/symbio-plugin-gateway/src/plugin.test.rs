@@ -6,7 +6,7 @@ use super::*;
 
 use symbio_plugin_api::{
     Plugin, PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
-    VdfsContent, VdfsRequest, PLUGIN_FILE, VDFS_EXT_FORM,
+    VdfsCaller, VdfsContent, VdfsRequest, PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
 };
 use symbio_plugin_api::{VdfsContext, VdfsError, VdfsProvider};
 
@@ -37,6 +37,12 @@ async fn call(
 
 fn vctx() -> VdfsContext {
     VdfsContext::empty()
+}
+
+fn manager_vctx() -> VdfsContext {
+    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    host.set(VDFS_CALLER, VdfsCaller::Manager);
+    symbio_plugin_api::vdfs_context(&host)
 }
 
 /// 测试用目录：这些用例都不触发落盘（坏值在写盘之前就被拦下），
@@ -94,7 +100,11 @@ async fn config_document_write_validates_before_applying() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     let bad = VdfsContent::text(r#"{"inbound_port": 70000}"#);
     match plugin
-        .dispatch(&vctx(), PLUGIN_FILE, VdfsRequest::Write { content: bad })
+        .dispatch(
+            &manager_vctx(),
+            PLUGIN_FILE,
+            VdfsRequest::Write { content: bad },
+        )
         .await
     {
         Err(VdfsError::Invalid(v)) => assert_eq!(v.fields[0].field, "inbound_port"),
@@ -102,6 +112,30 @@ async fn config_document_write_validates_before_applying() {
     }
     // 未被改动
     assert_eq!(plugin.config.read().await.inbound_port, 9231);
+}
+
+#[tokio::test]
+async fn config_mutation_requires_a_trusted_manager() {
+    let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            host.set(symbio_plugin_api::VDFS_CALLER, caller);
+        }
+        let ctx = symbio_plugin_api::vdfs_context(&host);
+        let err = plugin
+            .dispatch(
+                &ctx,
+                PLUGIN_FILE,
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"inbound_port": 9232}"#),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        assert_eq!(plugin.config.read().await.inbound_port, 9231);
+    }
 }
 
 #[tokio::test]

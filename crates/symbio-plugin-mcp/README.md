@@ -24,6 +24,18 @@ Model Context Protocol 工具扩展插件。
 > 主文件 `server.json`），「测试连接」是节点动作 `vdfs/action { action: "test" }`。
 > 见 `docs/004-ref/003-ROUTES.md` §MCP 插件（**权威**）。
 
+## 配置安全边界
+
+- 通用 `read` 是脱敏投影：`env` 与 `headers` 返回 `null`，URL 删除 userinfo、查询串
+  与 fragment；投影失败必须报错，不得回退为原文。存储中的配置与运行期 transport
+  仍保留完整凭据。
+- 写入、删除、导入、导出与连接测试只接受可信宿主上下文中的 `VdfsCaller::Manager`。
+  Model 与缺少宿主身份的调用均失败关闭；连接测试会启动配置中的本地命令，不能作为
+  普通读动作开放。
+- 编辑既有配置时，省略或为 `null` 的 `env` / `headers` 表示保留旧值，空对象表示清空。
+  若提交的 URL 与旧配置的脱敏 URL 相同，保留旧 URL 中的 userinfo、查询串与
+  fragment；提交不同 URL 时按新值替换。新建配置按提交值落盘。
+
 ## 配置示例
 
 ```json

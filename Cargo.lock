@@ -4426,7 +4426,7 @@ dependencies = [
 
 [[package]]
 name = "symbio-cli"
-version = "0.1.0"
+version = "0.1.14"
 dependencies = [
  "include_dir",
  "serde",
@@ -4595,7 +4595,7 @@ dependencies = [
 
 [[package]]
 name = "symbio-plugin-forecast"
-version = "0.1.0"
+version = "0.1.14"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -4621,7 +4621,7 @@ dependencies = [
 
 [[package]]
 name = "symbio-plugin-glossary"
-version = "0.1.0"
+version = "0.1.14"
 dependencies = [
  "async-trait",
  "serde",

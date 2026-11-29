@@ -141,6 +141,7 @@ fn request_with_key(key: Option<&str>) -> HttpRequest {
         path: "/api/v1/invoke".to_string(),
         headers,
         body: Vec::new(),
+        trusted_transport: false,
     }
 }
 

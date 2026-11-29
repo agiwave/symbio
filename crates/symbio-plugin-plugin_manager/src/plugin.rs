@@ -62,9 +62,9 @@ use symbio_plugin_api::{
     PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsProvider,
-    VdfsRequest, VdfsResponse, VdfsResult, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE,
-    VDFS_ACTION_PLUGINS, VDFS_EXT_FORM, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
+    VdfsAccess, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode,
+    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE,
+    VDFS_ACTION_PLUGINS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
     VDFS_PLUGIN_PROVIDER_FIELD, VDFS_STATUS_NONE,
 };
 
@@ -165,6 +165,17 @@ fn leaf(path: &str) -> VdfsResult<&str> {
         return Err(VdfsError::not_found(format!("未知插件：{path}")));
     }
     Ok(p)
+}
+
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("插件管理缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以修改插件装配或配置".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// 装配态是标签而不是运行态：借用 `status` 会让前端把装配位误画成绿点。
@@ -731,7 +742,10 @@ impl VdfsProvider for PluginManagerPlugin {
             return match req {
                 VdfsRequest::List { .. } => Ok(VdfsResponse::list(self.list_items(ctx).await?)),
                 VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.root_node(ctx).await)),
-                VdfsRequest::Write { content } => self.install(ctx, content).await,
+                VdfsRequest::Write { content } => {
+                    ensure_manager(ctx)?;
+                    self.install(ctx, content).await
+                }
                 _ => Err(VdfsError::invalid(
                     "插件管理根不是可操作节点，请给出 <插件名> 路径",
                 )),
@@ -746,6 +760,7 @@ impl VdfsProvider for PluginManagerPlugin {
                 VdfsRequest::Stat => Ok(VdfsResponse::Stat(section_node(s))),
                 VdfsRequest::Read => self.forward(ctx, s.body, VdfsRequest::Read).await,
                 VdfsRequest::Write { content } => {
+                    ensure_manager(ctx)?;
                     self.forward(ctx, s.body, VdfsRequest::Write { content })
                         .await
                 }
@@ -763,9 +778,18 @@ impl VdfsProvider for PluginManagerPlugin {
                 let entry = self.entry_of(ctx, name).await?;
                 self.read_entry(ctx, &entry).await
             }
-            VdfsRequest::Write { content } => self.write_entry(ctx, name, content).await,
-            VdfsRequest::Action { action, payload } => self.act(ctx, name, action, payload).await,
-            VdfsRequest::Delete { recursive } => self.uninstall(ctx, name, recursive).await,
+            VdfsRequest::Write { content } => {
+                ensure_manager(ctx)?;
+                self.write_entry(ctx, name, content).await
+            }
+            VdfsRequest::Action { action, payload } => {
+                ensure_manager(ctx)?;
+                self.act(ctx, name, action, payload).await
+            }
+            VdfsRequest::Delete { recursive } => {
+                ensure_manager(ctx)?;
+                self.uninstall(ctx, name, recursive).await
+            }
             VdfsRequest::List { .. } | VdfsRequest::Mkdir => Err(VdfsError::invalid(format!(
                 "插件条目不是目录，没有子项：{path}"
             ))),

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-http"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio shared HTTP/1.1, WebSocket, and SSE ingress transport"
 authors = ["Symbio Team"]
 license = "MIT"

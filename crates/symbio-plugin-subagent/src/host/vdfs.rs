@@ -38,13 +38,25 @@ use symbio_plugin_api::{
     vdfs_watch_changes, PluginInvokeRequestExt, AGENT_VDFS,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
-    VdfsWriteResponse, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_EXT_FORM, VDFS_STATUS_NONE,
+    VdfsAccess, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext,
+    VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse,
+    VdfsResult, VdfsWriteResponse, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_CALLER,
+    VDFS_EXT_FORM, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, VdfsPack, VdfsUnpack};
 
 const LABEL: &str = "子智能体";
+
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("子智能体包管理缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以导入、导出或删除子智能体包".into(),
+        ));
+    }
+    Ok(())
+}
 
 // ==================== 路径解析 ====================
 
@@ -518,6 +530,7 @@ impl AgentPlugin {
                 .ok_or_else(mismatch);
         }
         let id = id_of(path);
+        ensure_manager(ctx)?;
         store
             .delete(&id)
             .map_err(|e| VdfsError::invalid(format!("删除{LABEL}失败：{e}")))?;
@@ -578,6 +591,9 @@ impl AgentPlugin {
                     .ok_or_else(mismatch);
             }
             return Err(VdfsError::NotImplemented);
+        }
+        if matches!(action, VDFS_ACTION_IMPORT | VDFS_ACTION_EXPORT) {
+            ensure_manager(ctx)?;
         }
         if action == VDFS_ACTION_IMPORT {
             if !matches!(parse_rel_path(path), RelPath::Root) {

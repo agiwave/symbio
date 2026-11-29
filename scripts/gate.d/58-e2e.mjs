@@ -50,6 +50,15 @@ export default {
     const tasks = []
     if (!fs.existsSync(path.join(cliDir, 'Cargo.toml'))) return tasks
 
+    // e2e 直接调用时也必须先产出真实 UI，否则 T116 会验证到占位页；完整门禁已在
+    // frontend-build 阶段构建，这里靠 vite 自身的增量判断保持低成本。
+    tasks.push({
+      label: 'frontend: 构建 e2e 所需的内嵌 UI',
+      cmd: process.execPath,
+      args: [path.join(scriptDir, '56-frontend-build.mjs')],
+      cwd: repoRoot,
+    })
+
     // 被测系统先就位。**无条件执行**：判「要不要重建」的是 `cli-binary.mjs` 的
     // 内容指纹，不是这里的 `when`。
     //

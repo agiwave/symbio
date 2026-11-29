@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-slo"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: slo"
 authors = ["Symbio Team"]
 license = "MIT"

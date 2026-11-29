@@ -103,7 +103,7 @@ pub async fn start(
     ingress: Arc<dyn Ingress>,
 ) -> Result<ServerHandle, String> {
     require_token_for_non_loopback(&config.bind, &config.token)?;
-    if config.allowed_origin.is_some() && config.token.is_empty() {
+    if (config.cors || config.allowed_origin.is_some()) && config.token.is_empty() {
         return Err("显式允许跨源 Origin 时必须设置访问令牌".to_string());
     }
     if config
@@ -236,26 +236,38 @@ fn same_origin(host: &str, origin: &str) -> bool {
     scheme == "http" && authority.eq_ignore_ascii_case(host)
 }
 
+fn has_same_origin_evidence(request: &HttpRequest) -> bool {
+    if request
+        .headers
+        .get("sec-fetch-site")
+        .is_some_and(|value| value.eq_ignore_ascii_case("same-origin"))
+    {
+        return true;
+    }
+    match (request.headers.get("host"), request.headers.get("origin")) {
+        (Some(host), Some(origin)) => same_origin(host, origin),
+        _ => false,
+    }
+}
+
 fn validate_request(config: &ServerConfig, request: &HttpRequest) -> Result<(), &'static str> {
     let host = request
         .headers
         .get("host")
         .map(String::as_str)
         .unwrap_or("");
-    if !config.cors && config.allowed_origin.is_none() {
-        let is_loopback = config.bind.eq_ignore_ascii_case("localhost")
-            || config
-                .bind
-                .parse::<IpAddr>()
-                .map(|address| address.is_loopback())
-                .unwrap_or(false);
-        if is_loopback {
-            let allowed = host_without_port(host).eq_ignore_ascii_case(&config.bind)
-                || host_without_port(host).eq_ignore_ascii_case("localhost")
-                || matches!(host_without_port(host), "127.0.0.1" | "::1" | "[::1]");
-            if !allowed {
-                return Err("invalid Host");
-            }
+    let is_loopback = config.bind.eq_ignore_ascii_case("localhost")
+        || config
+            .bind
+            .parse::<IpAddr>()
+            .map(|address| address.is_loopback())
+            .unwrap_or(false);
+    if is_loopback {
+        let allowed = host_without_port(host).eq_ignore_ascii_case(&config.bind)
+            || host_without_port(host).eq_ignore_ascii_case("localhost")
+            || matches!(host_without_port(host), "127.0.0.1" | "::1" | "[::1]");
+        if !allowed {
+            return Err("invalid Host");
         }
     }
 
@@ -516,7 +528,17 @@ async fn handle_conn(
         return;
     }
 
+    let trusted_transport = if config.token.is_empty() {
+        has_same_origin_evidence(&request)
+    } else if is_websocket {
+        ws_token(&request).as_deref() == Some(config.token.as_str())
+    } else {
+        check_auth(&config.token, &request)
+    };
+
     let upgrade_headers = request.headers.clone();
+    let mut request = request;
+    request.trusted_transport = trusted_transport;
     match ingress.handle(request, request_cancel.clone()).await {
         IngressReply::Response(response) => {
             request_cancel.cancel();
@@ -535,6 +557,7 @@ async fn handle_conn(
                 path: String::new(),
                 headers: upgrade_headers,
                 body: Vec::new(),
+                trusted_transport,
             };
             if ws_handshake(&mut stream, &request).await.is_err() {
                 warn!("[http] WebSocket 握手失败");
@@ -542,7 +565,7 @@ async fn handle_conn(
                 ingress.realtime_closed(request_cancel.clone()).await;
                 return;
             }
-            handle_ws(stream, ingress, request_cancel).await;
+            handle_ws(stream, ingress, request_cancel, trusted_transport).await;
         }
     }
 }
@@ -662,6 +685,7 @@ async fn read_request<R: AsyncRead + Unpin>(stream: &mut R) -> Result<HttpReques
         path,
         headers,
         body,
+        trusted_transport: false,
     })
 }
 
@@ -817,8 +841,13 @@ fn ws_error(message: impl Into<String>) -> String {
     serde_json::json!({ "Error": [message.into()] }).to_string()
 }
 
-async fn handle_ws(stream: TcpStream, ingress: Arc<dyn Ingress>, cancel: CancellationToken) {
-    handle_ws_inner(stream, ingress.clone(), cancel.clone()).await;
+async fn handle_ws(
+    stream: TcpStream,
+    ingress: Arc<dyn Ingress>,
+    cancel: CancellationToken,
+    trusted_transport: bool,
+) {
+    handle_ws_inner(stream, ingress.clone(), cancel.clone(), trusted_transport).await;
     cancel.cancel();
     ingress.realtime_closed(cancel.clone()).await;
 }
@@ -835,7 +864,12 @@ async fn send_ws_plugin_frame(
     }
 }
 
-async fn handle_ws_inner(stream: TcpStream, ingress: Arc<dyn Ingress>, cancel: CancellationToken) {
+async fn handle_ws_inner(
+    stream: TcpStream,
+    ingress: Arc<dyn Ingress>,
+    cancel: CancellationToken,
+    trusted_transport: bool,
+) {
     let (mut read_half, mut write_half) = stream.into_split();
     let text = tokio::select! {
         _ = cancel.cancelled() => {
@@ -867,11 +901,13 @@ async fn handle_ws_inner(stream: TcpStream, ingress: Arc<dyn Ingress>, cancel: C
         }
     };
 
-    let delivery = ingress
-        .invoke(message, cancel.clone())
-        .await
-        .map_err(|error| error.to_string())
-        .and_then(classify_payload);
+    let delivery = if trusted_transport {
+        ingress.invoke_trusted(message, cancel.clone()).await
+    } else {
+        ingress.invoke(message, cancel.clone()).await
+    }
+    .map_err(|error| error.to_string())
+    .and_then(classify_payload);
     match delivery {
         Ok(PayloadDelivery::Stream(channel)) => {
             let channel_token = channel.cancel_token.clone();

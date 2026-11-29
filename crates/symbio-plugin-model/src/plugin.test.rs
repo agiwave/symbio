@@ -8,6 +8,19 @@ use crate::model_providers::ModelPricing;
 use crate::round::ModelUsage;
 use symbio_plugin_api::VdfsChange;
 
+fn caller_ctx(caller: Option<symbio_plugin_api::VdfsCaller>) -> VdfsContext {
+    let host: Arc<dyn symbio_plugin_api::PluginInvokeRequest> =
+        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        host.set(symbio_plugin_api::VDFS_CALLER, caller);
+    }
+    symbio_plugin_api::vdfs_context(&host)
+}
+
+fn manager_ctx() -> VdfsContext {
+    caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager))
+}
+
 /// 路径末段才是 id：`<根>/model/<id>.model` 与裸 `<id>` 同解
 #[test]
 fn id_of_strips_presentation_extension() {
@@ -155,7 +168,7 @@ async fn new_type_declares_the_landing_detail() {
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
     // 走 `Stat("")`，与更深层节点同一条通道（`VdfsNode::new_type`）。
     let root = ModelPlugin::default()
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Stat)
+        .dispatch(&manager_ctx(), "", VdfsRequest::Stat)
         .await
         .unwrap()
         .into_stat()
@@ -260,7 +273,7 @@ async fn default_fallback_is_stable_across_disable_delete_recreate_and_restart()
         dir.clone(),
     );
     load_storage(&plugin).await;
-    let ctx = VdfsContext::empty();
+    let ctx = manager_ctx();
 
     plugin
         .dispatch(
@@ -371,7 +384,7 @@ async fn cross_entry_operations_wait_for_the_resource_mutation_lock() {
         tokio::spawn(async move {
             plugin
                 .dispatch(
-                    &VdfsContext::empty(),
+                    &manager_ctx(),
                     "b-provider",
                     VdfsRequest::Write {
                         content: VdfsContent::text(
@@ -387,7 +400,7 @@ async fn cross_entry_operations_wait_for_the_resource_mutation_lock() {
         tokio::spawn(async move {
             plugin
                 .dispatch(
-                    &VdfsContext::empty(),
+                    &manager_ctx(),
                     "a-provider",
                     VdfsRequest::Delete { recursive: false },
                 )
@@ -399,7 +412,7 @@ async fn cross_entry_operations_wait_for_the_resource_mutation_lock() {
         tokio::spawn(async move {
             plugin
                 .dispatch(
-                    &VdfsContext::empty(),
+                    &manager_ctx(),
                     "b-provider",
                     VdfsRequest::Action {
                         action: "set-default".into(),
@@ -455,7 +468,7 @@ async fn write_patches_existing_provider_without_erasing_hidden_fields() {
 
     let response = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "openai-1",
             VdfsRequest::Write {
                 content: VdfsContent::text(
@@ -508,7 +521,7 @@ async fn failed_provider_write_keeps_registry_and_mirror_unchanged() {
     std::fs::create_dir(&manifest).unwrap();
     let failed = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "openai-1",
             VdfsRequest::Write {
                 content: VdfsContent::text(
@@ -547,7 +560,7 @@ async fn save_action_skips_connection_without_persisting_control_keys() {
 
     let result = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "openai-1",
             VdfsRequest::Action {
                 action: "save".into(),
@@ -598,7 +611,7 @@ async fn test_action_validates_the_draft_without_saving_it() {
 
     let result = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "openai-1",
             VdfsRequest::Action {
                 action: VDFS_ACTION_TEST.into(),
@@ -629,7 +642,7 @@ async fn draft_test_action_validates_without_creating_an_entry() {
 
     let result = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "",
             VdfsRequest::Action {
                 action: VDFS_ACTION_TEST.into(),
@@ -680,7 +693,7 @@ async fn test_action_reports_tested_model_protocol_and_latency() {
     draft["api_protocol"] = json!("openai_chat");
     let result = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "",
             VdfsRequest::Action {
                 action: VDFS_ACTION_TEST.into(),
@@ -722,7 +735,7 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
 
     let rejected = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "a-provider",
             VdfsRequest::Action {
                 action: "set-default".into(),
@@ -735,7 +748,7 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
 
     let result = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "b-provider",
             VdfsRequest::Action {
                 action: "set-default".into(),
@@ -765,7 +778,7 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
     std::fs::create_dir(&config_path).unwrap();
     let failed = plugin
         .dispatch(
-            &VdfsContext::empty(),
+            &manager_ctx(),
             "c-provider",
             VdfsRequest::Action {
                 action: "set-default".into(),
@@ -800,7 +813,7 @@ async fn set_default_announces_both_changed_default_markers() {
     load_storage(&plugin).await;
 
     let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let ctx = VdfsContext::empty();
+    let ctx = manager_ctx();
     for id in ["a-default", "b-default"] {
         let sink = {
             let seen = seen.clone();
@@ -861,6 +874,7 @@ async fn read_redacts_api_key_without_touching_storage() {
     );
     let mut stored = sample_value();
     stored["api_key"] = json!("test-only-secret");
+    stored["api_base"] = json!("https://user:password@example.com/v1?token=query-secret#fragment");
     stored["future_extension"] = json!({ "keep": true });
     let original = serde_json::to_string_pretty(&stored).unwrap();
     plugin
@@ -870,18 +884,122 @@ async fn read_redacts_api_key_without_touching_storage() {
         .unwrap();
 
     let content = plugin
-        .dispatch(&VdfsContext::empty(), "openai-1", VdfsRequest::Read)
+        .dispatch(
+            &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Model)),
+            "openai-1",
+            VdfsRequest::Read,
+        )
         .await
         .unwrap()
         .into_read()
         .unwrap();
     let projected: Value = serde_json::from_str(content.as_text().unwrap()).unwrap();
     assert_eq!(projected["api_key"], Value::Null);
+    assert_eq!(projected["api_base"], json!("https://example.com/v1"));
     assert_eq!(projected["future_extension"], json!({ "keep": true }));
     assert_eq!(
         plugin.store().read_text("openai-1").await.unwrap(),
         original
     );
+}
+
+#[tokio::test]
+async fn saving_projected_endpoint_preserves_credentials_until_the_url_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = ModelPlugin::new(
+        ModelProvidersConfig::default(),
+        PluginDir::at(tmp.path().join("model"), "model"),
+    );
+    let mut stored = sample_value();
+    stored["api_key"] = json!("test-only-secret");
+    stored["api_base"] = json!("https://user:password@example.com/v1?token=query-secret#fragment");
+    plugin
+        .store()
+        .write_text("openai-1", &serde_json::to_string_pretty(&stored).unwrap())
+        .await
+        .unwrap();
+
+    let content = plugin
+        .dispatch(
+            &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Model)),
+            "openai-1",
+            VdfsRequest::Read,
+        )
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let mut projected: Value = serde_json::from_str(content.as_text().unwrap()).unwrap();
+    projected["name"] = json!("改名但保留端点凭据");
+    projected["skip_validation"] = Value::Bool(true);
+    plugin
+        .dispatch(
+            &manager_ctx(),
+            "openai-1",
+            VdfsRequest::Write {
+                content: VdfsContent::text(projected.to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let saved: Value =
+        serde_json::from_str(&plugin.store().read_text("openai-1").await.unwrap()).unwrap();
+    assert_eq!(saved["api_key"], "test-only-secret");
+    assert_eq!(saved["api_base"], stored["api_base"]);
+
+    let mut changed = saved;
+    changed["api_base"] = json!("https://new.example/v2");
+    changed["skip_validation"] = Value::Bool(true);
+    plugin
+        .dispatch(
+            &manager_ctx(),
+            "openai-1",
+            VdfsRequest::Write {
+                content: VdfsContent::text(changed.to_string()),
+            },
+        )
+        .await
+        .unwrap();
+    let saved: Value =
+        serde_json::from_str(&plugin.store().read_text("openai-1").await.unwrap()).unwrap();
+    assert_eq!(saved["api_base"], "https://new.example/v2");
+}
+
+#[tokio::test]
+async fn provider_mutations_require_a_trusted_manager() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = ModelPlugin::new(
+        ModelProvidersConfig::default(),
+        PluginDir::at(tmp.path().join("model"), "model"),
+    );
+    let original = serde_json::to_string_pretty(&sample_value()).unwrap();
+    plugin
+        .store()
+        .write_text("openai-1", &original)
+        .await
+        .unwrap();
+
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let ctx = caller_ctx(caller);
+        for request in [
+            VdfsRequest::Write {
+                content: VdfsContent::text(json!({ "name": "未授权" }).to_string()),
+            },
+            VdfsRequest::Delete { recursive: false },
+            VdfsRequest::Action {
+                action: "set-default".into(),
+                payload: None,
+            },
+        ] {
+            let error = plugin.dispatch(&ctx, "openai-1", request).await.err();
+            assert!(error.is_some(), "管理面 mutation 必须拒绝未授权调用");
+        }
+    }
+    assert_eq!(
+        plugin.store().read_text("openai-1").await.unwrap(),
+        original
+    );
+    assert!(plugin.providers.read().await.default_provider_id.is_none());
 }
 
 // ── 计价：规范化与折算 ─────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-event_bus"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: event_bus"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -28,8 +28,9 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_MCP;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, CapabilityMeta, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
+    plugin_dir_from_ctx, vdfs_host_ctx, CapabilityMeta, Plugin, PluginDir, PluginError,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
+    VdfsCaller, VDFS_CALLER,
 };
 use symbio_providers::DirVdfs;
 use tokio::sync::RwLock;
@@ -222,6 +223,33 @@ fn detail_definition() -> serde_json::Value {
     serde_json::to_value(super::detail::mcp_detail_definition()).unwrap_or(serde_json::Value::Null)
 }
 
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("MCP 管理缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以修改或执行 MCP Server 配置".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn redacted_server_url(raw: &str) -> VdfsResult<String> {
+    let mut url = url::Url::parse(raw)
+        .map_err(|e| VdfsError::internal(format!("MCP Server URL 无法安全投影: {e}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(VdfsError::internal(
+            "MCP Server URL 无法安全投影：仅支持 HTTP(S)",
+        ));
+    }
+    url.set_username("")
+        .and_then(|_| url.set_password(None))
+        .map_err(|_| VdfsError::internal("MCP Server URL userinfo 投影失败"))?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.to_string())
+}
+
 fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
     let mut n = VdfsNode::file(id, id, VdfsAccess::READ_WRITE);
     n.kind = PLUGIN_ID_MCP.to_string();
@@ -237,7 +265,12 @@ fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
     } else {
         VDFS_STATUS_DISABLED.to_string()
     };
-    n.description = server.command.clone().or_else(|| server.url.clone());
+    n.description = server.command.clone().or_else(|| {
+        server
+            .url
+            .as_deref()
+            .and_then(|raw| redacted_server_url(raw).ok())
+    });
     n.attributes.insert(
         "transport".to_string(),
         format!("{:?}", server.transport_type).to_lowercase().into(),
@@ -250,7 +283,7 @@ fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
 /// 表单 manifest 与 server.json 同构（`type` = 传输类型），多余键（`name`/`id` 等）
 /// 由 serde 忽略；此处校验 transport 必填项并序列化回规范化 JSON。
 /// zip 导入路径（目录内 server.json 原文）不经过本函数。
-fn validate_manifest(manifest: &serde_json::Value) -> Result<serde_json::Value, PluginError> {
+fn validate_manifest(manifest: &serde_json::Value) -> Result<McpServerConfig, PluginError> {
     let server: McpServerConfig = serde_json::from_value(manifest.clone())
         .map_err(|e| PluginError::ValidationError(format!("MCP Server 配置无效: {e}")))?;
     match server.transport_type {
@@ -269,8 +302,24 @@ fn validate_manifest(manifest: &serde_json::Value) -> Result<serde_json::Value, 
             }
         }
     }
-    serde_json::to_value(&server)
-        .map_err(|e| PluginError::InternalError(format!("序列化 server.json 失败: {e}")))
+    Ok(server)
+}
+
+fn restore_projected_credentials(server: &mut McpServerConfig, previous: Option<&McpServerConfig>) {
+    let Some(previous) = previous else {
+        return;
+    };
+    if server.env.is_none() {
+        server.env = previous.env.clone();
+    }
+    if server.headers.is_none() {
+        server.headers = previous.headers.clone();
+    }
+    if let (Some(url), Some(previous_url)) = (&server.url, &previous.url) {
+        if redacted_server_url(previous_url).is_ok_and(|projected| projected == *url) {
+            server.url = Some(previous_url.clone());
+        }
+    }
 }
 
 /// `write { create }` 的最小清单。
@@ -291,10 +340,16 @@ fn new_manifest(id: &str) -> serde_json::Value {
 impl VdfsProvider for McpPlugin {
     async fn dispatch(
         &self,
-        _ctx: &VdfsContext,
+        ctx: &VdfsContext,
         path: &str,
         req: VdfsRequest,
     ) -> VdfsResult<VdfsResponse> {
+        if matches!(
+            &req,
+            VdfsRequest::Write { .. } | VdfsRequest::Delete { .. } | VdfsRequest::Action { .. }
+        ) {
+            ensure_manager(ctx)?;
+        }
         match req {
             VdfsRequest::List { .. } => {
                 if !path.is_empty() {
@@ -356,8 +411,20 @@ impl VdfsProvider for McpPlugin {
                 let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
                     VdfsError::internal(format!("MCP Server「{id}」配置不是合法 JSON: {e}"))
                 })?;
-                if let Some(obj) = value.as_object_mut() {
-                    obj.insert("name".into(), serde_json::json!(id));
+                let obj = value.as_object_mut().ok_or_else(|| {
+                    VdfsError::internal(format!("MCP Server「{id}」配置不是 JSON 对象"))
+                })?;
+                obj.insert("name".into(), serde_json::json!(id));
+                obj.insert("env".into(), serde_json::Value::Null);
+                obj.insert("headers".into(), serde_json::Value::Null);
+                if let Some(url) = obj.get("url") {
+                    if !url.is_null() {
+                        let raw = url.as_str().ok_or_else(|| {
+                            VdfsError::internal(format!("MCP Server「{id}」URL 不是字符串"))
+                        })?;
+                        let redacted = redacted_server_url(raw)?;
+                        obj.insert("url".into(), serde_json::Value::String(redacted));
+                    }
                 }
                 let text = serde_json::to_string_pretty(&value)
                     .map_err(|e| VdfsError::internal(format!("序列化 MCP 详情失败：{e}")))?;
@@ -393,7 +460,18 @@ impl VdfsProvider for McpPlugin {
                 // 「条目 id 由路径承载」：编辑链路下发的 manifest 不含 id，校验前先补齐
                 // （`validate_manifest` 会反序列化到 id 必填的结构体）
                 let manifest = with_id(&manifest, &id);
-                let normalized = validate_manifest(&manifest).map_err(vdfs_from_plugin_error)?;
+                let previous = match store.entry(&id).await {
+                    Ok(entry) => entry
+                        .raw
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<McpServerConfig>(raw).ok()),
+                    Err(VdfsError::NotFound(_)) => None,
+                    Err(error) => return Err(error),
+                };
+                let mut server = validate_manifest(&manifest).map_err(vdfs_from_plugin_error)?;
+                restore_projected_credentials(&mut server, previous.as_ref());
+                let normalized = serde_json::to_value(&server)
+                    .map_err(|e| VdfsError::internal(format!("序列化 MCP 配置失败：{e}")))?;
                 let created = store.write_json(&id, &normalized).await?;
                 // 落盘成功后把 server 从磁盘回灌到内存 config（并失效相关缓存）
                 self.reload_server_from_storage(&id).await?;

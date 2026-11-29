@@ -5,6 +5,45 @@
 
 use super::*;
 
+#[tokio::test]
+async fn package_mutations_require_a_trusted_manager() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = SkillPlugin::new(
+        SkillConfig::default(),
+        PluginDir::at(tmp.path().join(PLUGIN_ID_SKILL), PLUGIN_ID_SKILL),
+    );
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let host: std::sync::Arc<dyn PluginInvokeRequest> =
+            std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            host.set(symbio_plugin_api::VDFS_CALLER, caller);
+        }
+        let ctx = symbio_plugin_api::vdfs_context(&host);
+        for req in [
+            VdfsRequest::Write {
+                content: VdfsContent::text(r#"{"id":"demo"}"#).with_create(),
+            },
+            VdfsRequest::Delete { recursive: true },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_IMPORT.into(),
+                payload: None,
+            },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_EXPORT.into(),
+                payload: None,
+            },
+        ] {
+            let err = plugin.dispatch(&ctx, "", req).await.unwrap_err();
+            assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        }
+        plugin
+            .dispatch(&ctx, "", VdfsRequest::List {})
+            .await
+            .unwrap();
+    }
+    assert!(!tmp.path().join(PLUGIN_ID_SKILL).join("demo").exists());
+}
+
 /// 路径末段才是 id：`<根>/skill/<id>.skill` 与裸 `<id>` 同解
 #[test]
 fn id_of_strips_presentation_extension() {

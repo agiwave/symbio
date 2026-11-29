@@ -29,6 +29,16 @@ fn vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> VdfsContext {
     vdfs_context(&ctx)
 }
 
+fn manager_vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> VdfsContext {
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set(VDFS_CALLER, VdfsCaller::Manager);
+    if let Some(w) = workdir {
+        ctx.set(WORKDIR, w.to_string());
+    }
+    symbio_providers::attach_scope_providers(&*ctx, agent_dir, workdir.map(Path::new), None);
+    vdfs_context(&ctx)
+}
+
 /// 构造同时带会话目录的 VDFS 调用上下文
 fn vctx_with_session(session_dir: &str, agent_dir: Option<&Path>) -> VdfsContext {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
@@ -407,7 +417,7 @@ async fn config_write_leaves_memory_and_disk_in_agreement() {
     let p = plugin_in(tmp.path());
 
     p.dispatch(
-        &vctx(None, Some(tmp.path())),
+        &manager_vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
         VdfsRequest::Write {
             content: VdfsContent::text(r#"{"workspace_enabled": false, "memory_max_bytes": 999}"#),
@@ -514,7 +524,7 @@ async fn config_write_only_touches_gates() {
 
     // 写配置：只带闸门
     p.dispatch(
-        &vctx(None, Some(tmp.path())),
+        &manager_vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
         VdfsRequest::Write {
             content: VdfsContent::text(r#"{"memory_max_bytes":777}"#),
@@ -534,6 +544,41 @@ async fn config_write_only_touches_gates() {
             .unwrap(),
         "原记忆正文"
     );
+}
+
+#[tokio::test]
+async fn only_config_mutation_requires_a_manager() {
+    let tmp = TempDir::new().unwrap();
+    let p = plugin_in(tmp.path());
+    for caller in [None, Some(VdfsCaller::Model)] {
+        let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            host.set(VDFS_CALLER, caller);
+        }
+        symbio_providers::attach_scope_providers(&*host, Some(tmp.path()), None, None);
+        let ctx = vdfs_context(&host);
+        let err = p
+            .dispatch(
+                &ctx,
+                PLUGIN_FILE,
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"memory_max_bytes":1}"#),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        assert_ne!(p.config_slot().read().await.memory_max_bytes, 1);
+        p.dispatch(
+            &ctx,
+            MEMORY_FILE,
+            VdfsRequest::Write {
+                content: VdfsContent::text("普通记忆仍可写"),
+            },
+        )
+        .await
+        .unwrap();
+    }
 }
 
 /// 未知路径如实报未知（不为「看起来像记忆」的路径编造语义）

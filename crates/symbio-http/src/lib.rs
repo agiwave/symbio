@@ -31,7 +31,8 @@ pub struct ServerConfig {
     pub token: String,
     pub max_connections: usize,
     pub cors: bool,
-    /// 显式允许的浏览器 Origin；`None` 时只允许同源，`cors = true` 保留 Gateway 的通配策略。
+    /// 显式允许的浏览器 Origin；`None` 时只允许同源。`cors = true` 使用通配策略，
+    /// 因此启动时必须配置非空令牌。
     pub allowed_origin: Option<String>,
 }
 
@@ -42,6 +43,8 @@ pub struct HttpRequest {
     pub path: String,
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
+    /// 传输层已完成令牌鉴权，或确认请求带同源证据；不来自客户端 metadata。
+    pub trusted_transport: bool,
 }
 
 impl HttpRequest {
@@ -115,6 +118,15 @@ pub trait Ingress: Send + Sync + 'static {
         message: PluginMessageWire,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<PluginPayload, String>;
+
+    /// 传输层确认可信后执行管理身份调用；默认实现保持原有 Model 边界。
+    async fn invoke_trusted(
+        &self,
+        message: PluginMessageWire,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<PluginPayload, String> {
+        self.invoke(message, cancel).await
+    }
 
     /// 实时通道退出后通知 ingress，供宿主在热重载前 drain 所有浏览器连接。
     async fn realtime_closed(&self, _cancel: tokio_util::sync::CancellationToken) {}

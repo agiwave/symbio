@@ -86,12 +86,14 @@
 //! 自己的 `write` 里。
 
 use crate::kernel::keys::SymbioKey;
+use crate::kernel::plugin::PluginInvokeRequestExt;
 use crate::kernel::present::DetailDefinition;
 use crate::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsRequest, VdfsResponse, VdfsResult,
-    VdfsWriteResponse, VDFS_EXT_FORM,
+    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse,
+    VdfsResult, VdfsWriteResponse, VDFS_EXT_FORM,
 };
-use crate::sdk::vdfs::vdfs_notify_change;
+use crate::sdk::keys::{VdfsCaller, VDFS_CALLER};
+use crate::sdk::vdfs::{vdfs_host_ctx, vdfs_notify_change};
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -867,6 +869,7 @@ pub trait PluginConfigMount: Send + Sync + 'static {
 /// `impl_config_mount_vdfs!` 声明自己走这条骨架。
 pub async fn config_mount_dispatch<T: PluginConfigMount + ?Sized>(
     this: &T,
+    ctx: &VdfsContext,
     path: &str,
     req: VdfsRequest,
 ) -> VdfsResult<VdfsResponse> {
@@ -905,6 +908,11 @@ pub async fn config_mount_dispatch<T: PluginConfigMount + ?Sized>(
         }
         VdfsRequest::Write { content } => {
             if path == PLUGIN_FILE {
+                let host = vdfs_host_ctx(ctx)
+                    .map_err(|_| VdfsError::Forbidden("插件配置缺少可信宿主上下文".into()))?;
+                if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                    return Err(VdfsError::Forbidden("只有管理界面可以修改插件配置".into()));
+                }
                 let resp = file.apply(this.config_slot(), &content).await?;
                 // 副作用在 apply 之后：新配置已进槽 / 已落盘 / 已广播
                 this.after_write().await;
@@ -943,11 +951,11 @@ macro_rules! impl_config_mount_vdfs {
         impl $crate::sdk::vdfs::VdfsProvider for $ty {
             async fn dispatch(
                 &self,
-                _ctx: &$crate::sdk::vdfs::VdfsContext,
+                ctx: &$crate::sdk::vdfs::VdfsContext,
                 path: &str,
                 req: $crate::sdk::vdfs::VdfsRequest,
             ) -> $crate::sdk::vdfs::VdfsResult<$crate::sdk::vdfs::VdfsResponse> {
-                $crate::sdk::plugin::config_mount_dispatch(self, path, req).await
+                $crate::sdk::plugin::config_mount_dispatch(self, ctx, path, req).await
             }
         }
     };

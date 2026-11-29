@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-reputation"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: reputation"
 authors = ["Symbio Team"]
 license = "MIT"

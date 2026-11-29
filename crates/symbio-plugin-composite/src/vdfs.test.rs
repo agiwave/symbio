@@ -187,6 +187,14 @@ fn host_ctx() -> VdfsContext {
     vdfs_context(&host)
 }
 
+fn caller_ctx(caller: Option<symbio_plugin_api::VdfsCaller>) -> VdfsContext {
+    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        host.set(symbio_plugin_api::VDFS_CALLER, caller);
+    }
+    vdfs_context(&host)
+}
+
 /// 子插件的子目录以**自己 meta 的 name** 作为标题出现在本目录下，并按 order 升序
 #[tokio::test]
 async fn self_listing_shows_child_dirs_by_registered_name() {
@@ -561,6 +569,77 @@ async fn guards_self_and_child_dir_roots() {
 
 // ==================== 子目录根的删除 = 卸载 ====================
 
+/// 装配面的安装 / 启停 / 卸载只接受可信 Manager；普通读取不受影响。
+#[tokio::test]
+async fn plugin_assembly_verbs_require_a_trusted_manager() {
+    use symbio_plugin_api::{VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE};
+
+    let root = temp_root("assembly-authz");
+    put_manifest(&root, "alpha", "甲");
+    let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
+    map.insert(
+        "alpha".to_string(),
+        Arc::new(FakeChild {
+            dir: "alpha",
+            label: "甲",
+            order: 1,
+            hidden: false,
+        }),
+    );
+    let vdfs = CompositeVdfs::new(Arc::new(PluginRegistry::with_instances(
+        Arc::new(RwLock::new(map)),
+        root.clone(),
+        Vec::new(),
+    )));
+
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let ctx = caller_ctx(caller);
+        assert!(matches!(
+            vdfs.dispatch(&ctx, "alpha", VdfsRequest::Delete { recursive: false },)
+                .await
+                .unwrap_err(),
+            VdfsError::Forbidden(_)
+        ));
+        for action in [VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE] {
+            assert!(matches!(
+                vdfs.dispatch(
+                    &ctx,
+                    "",
+                    VdfsRequest::Action {
+                        action: action.into(),
+                        payload: Some(serde_json::json!({ VDFS_PLUGIN_NAME_FIELD: "alpha" })),
+                    },
+                )
+                .await
+                .unwrap_err(),
+                VdfsError::Forbidden(_)
+            ));
+        }
+        assert!(matches!(
+            vdfs.dispatch(
+                &ctx,
+                "",
+                VdfsRequest::Write {
+                    content: VdfsContent::text("{}").with_create(),
+                },
+            )
+            .await
+            .unwrap_err(),
+            VdfsError::Forbidden(_)
+        ));
+        assert!(root.join("alpha").exists());
+    }
+    assert!(vdfs
+        .dispatch(
+            &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+            "alpha/a.txt",
+            VdfsRequest::Read,
+        )
+        .await
+        .is_ok());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("symbio-composite-{tag}-{}", std::process::id()));
@@ -600,7 +679,7 @@ async fn deleting_child_dir_root_uninstalls_the_plugin() {
     )));
 
     vdfs.dispatch(
-        &host_ctx(),
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
         "alpha",
         VdfsRequest::Delete { recursive: false },
     )
@@ -631,7 +710,7 @@ async fn deleting_unmounted_plugin_dir_uninstalls_it() {
     )));
 
     vdfs.dispatch(
-        &host_ctx(),
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
         "alpha",
         VdfsRequest::Delete { recursive: false },
     )

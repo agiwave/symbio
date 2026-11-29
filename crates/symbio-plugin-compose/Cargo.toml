@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-compose"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: compose"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -3,6 +3,59 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use symbio_plugin_api::{PluginDir, PluginInvokeRequest};
+
+#[tokio::test]
+async fn whole_agent_package_operations_require_a_manager() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join(PLUGIN_ID_SUBAGENT);
+    std::fs::create_dir_all(&root).unwrap();
+    agent_fixture(&root, "demo", &[]);
+    let plugin = AgentPlugin::new_with_dir(PluginDir::at(root.clone(), PLUGIN_ID_SUBAGENT));
+    let cases = [
+        ("demo", VdfsRequest::Delete { recursive: true }),
+        (
+            "",
+            VdfsRequest::Action {
+                action: VDFS_ACTION_IMPORT.into(),
+                payload: None,
+            },
+        ),
+        (
+            "demo",
+            VdfsRequest::Action {
+                action: VDFS_ACTION_EXPORT.into(),
+                payload: None,
+            },
+        ),
+    ];
+    for caller in [None, Some(VdfsCaller::Model)] {
+        let host: Arc<dyn PluginInvokeRequest> =
+            Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+        if let Some(caller) = caller {
+            host.set(VDFS_CALLER, caller);
+        }
+        let ctx = vdfs_context(&host);
+        for (path, req) in cases.clone() {
+            let err = plugin.dispatch(&ctx, path, req).await.unwrap_err();
+            assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        }
+    }
+    assert!(tmp.path().join(PLUGIN_ID_SUBAGENT).join("demo").exists());
+
+    let host: Arc<dyn PluginInvokeRequest> =
+        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    host.set(VDFS_CALLER, VdfsCaller::Manager);
+    plugin
+        .dispatch(
+            &vdfs_context(&host),
+            "demo",
+            VdfsRequest::Delete { recursive: true },
+        )
+        .await
+        .unwrap();
+    assert!(!tmp.path().join(PLUGIN_ID_SUBAGENT).join("demo").exists());
+}
 
 /// `<id>` 之后是 Agent 目录内的任意相对路径（可多段）
 #[test]

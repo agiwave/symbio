@@ -253,9 +253,9 @@ fn section_budget_subtracts_history_and_overhead() {
     );
 }
 
-/// 没测到输入用量 ⇒ 载荷里**没有** `context`（缺数不出行，不写 0）。
+/// 没测到输入用量且本轮没有上下文段 ⇒ 载荷里没有 `context`（缺数不出行，不写 0）。
 #[tokio::test]
-async fn a_final_answer_without_measured_usage_omits_the_watermark() {
+async fn a_final_answer_without_measured_usage_or_sections_omits_the_watermark() {
     let outcome = executor(FakeOutcome::FinalWithoutUsage)
         .execute(
             exec_context(),
@@ -272,6 +272,50 @@ async fn a_final_answer_without_measured_usage_omits_the_watermark() {
     assert!(outcome.success());
     let fact = &outcome.facts[0];
     assert!(fact.get("context").is_none(), "没测到输入用量 ≠ 用量 0");
+}
+
+#[test]
+fn section_fit_explanation_reports_trimmed_sources_without_leaking_content() {
+    let fit = SectionFit {
+        budget: 100,
+        demanded: 300,
+        kept_cost: 100,
+        dropped: vec![("recall_context", 120), ("glossary_context", 80)],
+    };
+    let watermark = context_watermark(&RoundOutput::default(), 4096, Some(&fit), 3).unwrap();
+
+    assert!(watermark.get("request_tokens").is_none());
+    assert!(watermark.get("limit_tokens").is_none());
+    assert_eq!(
+        watermark["section_fit"],
+        json!({
+            "budget_tokens": 100,
+            "demanded_tokens": 300,
+            "kept_tokens": 100,
+            "over_tokens": 200,
+            "kept_sections": 1,
+            "dropped_sections": [
+                { "slot": "recall_context", "tokens": 120 },
+                { "slot": "glossary_context", "tokens": 80 },
+            ],
+        })
+    );
+    assert!(!watermark.to_string().contains("正文"));
+}
+
+#[test]
+fn section_fit_explanation_keeps_untrimmed_counts() {
+    let fit = SectionFit {
+        budget: 100,
+        demanded: 80,
+        kept_cost: 80,
+        dropped: Vec::new(),
+    };
+    let watermark = context_watermark(&RoundOutput::default(), 4096, Some(&fit), 2).unwrap();
+
+    assert_eq!(watermark["section_fit"]["kept_sections"], 2);
+    assert_eq!(watermark["section_fit"]["dropped_sections"], json!([]));
+    assert_eq!(watermark["section_fit"]["over_tokens"], 0);
 }
 
 #[tokio::test]

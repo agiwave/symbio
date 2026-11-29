@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-classify"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: classify"
 authors = ["Symbio Team"]
 license = "MIT"

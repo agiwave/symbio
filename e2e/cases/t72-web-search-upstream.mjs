@@ -101,6 +101,7 @@ export default defineCase(
       session: 'unused-t72',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
+      headers: { 'sec-fetch-site': 'same-origin' },
     });
 
     let rt = null;

@@ -271,6 +271,52 @@ fn a_missing_number_loses_its_row_instead_of_becoming_zero() {
 }
 
 #[test]
+fn trimmed_sections_are_explained_even_without_measured_usage() {
+    let got = context_reading_of(&json!({
+        "section_fit": {
+            "budget_tokens": 1_000,
+            "kept_sections": 1,
+            "dropped_sections": [
+                { "slot": "recall_context", "tokens": 800 },
+                { "slot": "glossary_context", "tokens": 200 }
+            ]
+        }
+    }));
+
+    assert_eq!(
+        water_rows(&got),
+        vec![(
+            "上下文裁剪".to_string(),
+            "保留 1 段 · 裁剪 2 段".to_string()
+        )]
+    );
+    assert_eq!(
+        got.as_ref().unwrap().rows[0].hint.as_deref(),
+        Some("本轮段预算 1k；已裁剪：长期记忆（800）、术语表（200）")
+    );
+    assert!(got.as_ref().unwrap().bar.is_none(), "没有用量就不画水位条");
+}
+
+#[test]
+fn section_fit_without_drops_or_partial_drop_fields_adds_no_row() {
+    assert!(context_reading_of(&json!({
+        "section_fit": { "budget_tokens": 100, "dropped_sections": [] }
+    }))
+    .is_none());
+    let got = context_reading_of(&json!({
+        "section_fit": { "dropped_sections": [{ "slot": "plugin_slot" }] }
+    }));
+    assert_eq!(
+        water_rows(&got),
+        vec![("上下文裁剪".to_string(), "裁剪 1 段".to_string())]
+    );
+    assert_eq!(
+        got.as_ref().unwrap().rows[0].hint.as_deref(),
+        Some("已裁剪：plugin_slot")
+    );
+}
+
+#[test]
 fn over_the_limit_the_bar_is_full_but_the_text_stays_the_measured_number() {
     // 真实失败形态（输入超限）：条形截到满，文本仍报实测的 150k——
     // 把数也截成 128k 就是把失败读成正常。

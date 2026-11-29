@@ -18,7 +18,7 @@ fn build_ctx_marks_untrusted_gateway_calls_as_model_and_overwrites_forged_metada
     };
     for caller in ["model", "manager"] {
         message.metadata[VDFS_CALLER.name()] = Value::String(caller.into());
-        let context = build_ctx(&message);
+        let context = build_ctx(&message, VdfsCaller::Model);
         assert_eq!(context.get(VDFS_CALLER), Some(VdfsCaller::Model));
     }
 }
@@ -138,6 +138,30 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
 }
 
 #[tokio::test]
+async fn trusted_transport_uses_manager_and_overwrites_forged_caller() {
+    let router = RecordingRouter::new();
+    let ingress = GatewayIngress::new(router.clone(), false);
+    let message = PluginMessageWire {
+        metadata: json!({
+            "path": "vdfs/write",
+            VDFS_CALLER.name(): "model",
+        }),
+        payload: json!({}),
+    };
+
+    ingress
+        .invoke_trusted(message, CancellationToken::new())
+        .await
+        .expect("trusted invoke");
+    let calls = router
+        .calls
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, Some(VdfsCaller::Manager));
+}
+
+#[tokio::test]
 async fn http_invoke_reserves_idempotency_before_dispatch() {
     let router = RecordingRouter::new();
     let ingress = GatewayIngress::new(router.clone(), false);
@@ -153,6 +177,7 @@ async fn http_invoke_reserves_idempotency_before_dispatch() {
             payload: json!({}),
         })
         .unwrap(),
+        trusted_transport: true,
     };
 
     assert_eq!(
@@ -276,7 +301,7 @@ async fn health_is_public_even_when_gateway_token_is_configured() {
     let (handle, address) = start_gateway(false, "s3cret").await;
     let response = get_once(
         address,
-        "GET /api/v1/health HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(response.starts_with("HTTP/1.1 200 OK"));
@@ -285,11 +310,37 @@ async fn health_is_public_even_when_gateway_token_is_configured() {
 }
 
 #[tokio::test]
+async fn empty_token_disables_cors_and_rejects_foreign_origins() {
+    let (handle, address) = start_gateway(false, "").await;
+    let preflight = get_once(
+        address,
+        "OPTIONS /api/v1/invoke HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://attacker.example\r\nAccess-Control-Request-Method: POST\r\n\r\n",
+    )
+    .await;
+    assert!(preflight.starts_with("HTTP/1.1 403 Forbidden"));
+    assert!(!preflight.contains("Access-Control-Allow-Origin"));
+    stop(handle).await;
+}
+
+#[tokio::test]
+async fn configured_token_enables_cors_preflight_without_bypassing_auth() {
+    let (handle, address) = start_gateway(false, "s3cret").await;
+    let preflight = get_once(
+        address,
+        "OPTIONS /api/v1/invoke HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://console.example\r\nAccess-Control-Request-Method: POST\r\n\r\n",
+    )
+    .await;
+    assert!(preflight.starts_with("HTTP/1.1 204 No Content"));
+    assert!(preflight.contains("Access-Control-Allow-Origin: *"));
+    stop(handle).await;
+}
+
+#[tokio::test]
 async fn readonly_mode_forbids_sse_and_normal_mode_uses_model_subscription() {
     let (readonly_handle, readonly_address) = start_gateway(true, "").await;
     let denied = get_once(
         readonly_address,
-        "GET /api/v1/events HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(denied.starts_with("HTTP/1.1 403 Forbidden"));
@@ -299,7 +350,7 @@ async fn readonly_mode_forbids_sse_and_normal_mode_uses_model_subscription() {
     let (handle, address) = start_gateway(false, "").await;
     let allowed = get_once(
         address,
-        "GET /api/v1/events HTTP/1.1\r\nHost: probe\r\n\r\n",
+        "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(allowed.starts_with("HTTP/1.1 200 OK"));

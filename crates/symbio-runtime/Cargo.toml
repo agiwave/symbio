@@ -1,6 +1,6 @@
 [package]
 name = "symbio-runtime"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio runtime: the in-process host, the shared RuntimeHost, session workers and the browser server"
 authors = ["Symbio Team"]
 license = "MIT"

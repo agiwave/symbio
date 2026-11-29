@@ -2,7 +2,8 @@
 
 use super::*;
 use symbio_plugin_api::{
-    vdfs_context, PluginSimpleRequest, VdfsContent, VdfsProvider, VdfsRequest, PLUGIN_FILE,
+    vdfs_context, PluginInvokeRequestExt, PluginSimpleRequest, VdfsCaller, VdfsContent,
+    VdfsProvider, VdfsRequest, PLUGIN_FILE, VDFS_CALLER,
 };
 use tempfile::TempDir;
 
@@ -15,6 +16,12 @@ fn plugin(tmp: &TempDir, config: UiPrefsConfig) -> Arc<UiPrefsPlugin> {
 
 fn vctx() -> symbio_plugin_api::VdfsContext {
     vdfs_context(&(Arc::new(PluginSimpleRequest::new(None, None)) as Arc<dyn PluginInvokeRequest>))
+}
+
+fn manager_vctx() -> symbio_plugin_api::VdfsContext {
+    let host = Arc::new(PluginSimpleRequest::new(None, None)) as Arc<dyn PluginInvokeRequest>;
+    host.set(VDFS_CALLER, VdfsCaller::Manager);
+    vdfs_context(&host)
 }
 
 /// 挂载根下恒为一份配置文档（普通文件形态，ext = form）
@@ -42,7 +49,7 @@ async fn mount_serves_the_config_document() {
 async fn write_updates_slot_and_persists() {
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, UiPrefsConfig::default());
-    let ctx = vctx();
+    let ctx = manager_vctx();
 
     let mut value = serde_json::to_value(UiPrefsConfig::default()).unwrap();
     value["theme"] = serde_json::json!("dark");
@@ -77,12 +84,44 @@ async fn write_updates_slot_and_persists() {
     assert!(text.contains("\"large\""));
 }
 
+#[tokio::test]
+async fn config_mutation_requires_a_trusted_manager() {
+    let tmp = TempDir::new().unwrap();
+    let p = plugin(&tmp, UiPrefsConfig::default());
+    for caller in [None, Some(VdfsCaller::Model)] {
+        let host = Arc::new(PluginSimpleRequest::new(None, None)) as Arc<dyn PluginInvokeRequest>;
+        if let Some(caller) = caller {
+            host.set(VDFS_CALLER, caller);
+        }
+        let err = p
+            .dispatch(
+                &vdfs_context(&host),
+                PLUGIN_FILE,
+                VdfsRequest::Write {
+                    content: VdfsContent::text(r#"{"theme":"dark"}"#),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, symbio_plugin_api::VdfsError::Forbidden(_)),
+            "{err:?}"
+        );
+        assert_eq!(p.config.read().await.theme, "light");
+        assert!(!tmp
+            .path()
+            .join(PLUGIN_ID_UI_PREFS)
+            .join(PLUGIN_FILE)
+            .exists());
+    }
+}
+
 /// 无效写入被定义拒绝：配置槽与磁盘都不动
 #[tokio::test]
 async fn invalid_write_is_rejected() {
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, UiPrefsConfig::default());
-    let ctx = vctx();
+    let ctx = manager_vctx();
 
     let mut value = serde_json::to_value(UiPrefsConfig::default()).unwrap();
     value["theme"] = serde_json::json!("neon");

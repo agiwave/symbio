@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-plugin_manager"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: plugin_manager"
 authors = ["Symbio Team"]
 license = "MIT"

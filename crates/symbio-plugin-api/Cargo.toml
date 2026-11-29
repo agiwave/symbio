@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-api"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin API: the host surface a plugin may depend on (routes, hooks)"
 authors = ["Symbio Team"]
 license = "MIT"

@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-local"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: local"
 authors = ["Symbio Team"]
 license = "MIT"

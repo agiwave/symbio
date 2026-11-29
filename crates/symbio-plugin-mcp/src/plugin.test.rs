@@ -4,6 +4,55 @@
 //! `plugin.rs` 只保留生产代码，测试全部放本文件。
 
 use super::*;
+use symbio_plugin_api::PluginSimpleRequest;
+
+fn caller_ctx(caller: Option<VdfsCaller>) -> VdfsContext {
+    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        host.set(VDFS_CALLER, caller);
+    }
+    symbio_plugin_api::vdfs_context(&host)
+}
+
+fn test_plugin(dir: &std::path::Path) -> McpPlugin {
+    McpPlugin::new(McpConfig::default(), PluginDir::at(dir, PLUGIN_ID_MCP))
+}
+
+async fn write_config(
+    plugin: &McpPlugin,
+    ctx: &VdfsContext,
+    id: &str,
+    manifest: serde_json::Value,
+) {
+    plugin
+        .dispatch(
+            ctx,
+            id,
+            VdfsRequest::Write {
+                content: VdfsContent::text(manifest.to_string()).with_create(),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+async fn read_config(plugin: &McpPlugin, id: &str) -> serde_json::Value {
+    let response = plugin
+        .dispatch(&VdfsContext::empty(), id, VdfsRequest::Read)
+        .await
+        .unwrap();
+    let content = response.into_read().unwrap();
+    serde_json::from_str(content.as_text().unwrap()).unwrap()
+}
+
+fn remote_manifest() -> serde_json::Value {
+    serde_json::json!({
+        "type": "http",
+        "url": "https://alice:top-secret@example.com/mcp?token=query-secret",
+        "headers": { "Authorization": "Bearer header-secret" },
+        "enabled": true
+    })
+}
 
 /// 「点新建」必须直接进入该类型的详情页（用户第 1 / 2 点）。
 ///
@@ -80,4 +129,158 @@ fn with_id_locks_parity_with_model() {
             .and_then(|v| v.as_str()),
         Some("mcp-demo")
     );
+}
+
+#[tokio::test]
+async fn read_redacts_credentials_without_mutating_storage() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugin = test_plugin(temp.path());
+    let manager = caller_ctx(Some(VdfsCaller::Manager));
+    write_config(&plugin, &manager, "remote", remote_manifest()).await;
+
+    let projected = read_config(&plugin, "remote").await;
+    assert_eq!(projected["env"], serde_json::Value::Null);
+    assert_eq!(projected["headers"], serde_json::Value::Null);
+    assert_eq!(projected["url"].as_str(), Some("https://example.com/mcp"));
+    let serialized = serde_json::to_string(&projected).unwrap();
+    assert!(!serialized.contains("alice"));
+    assert!(!serialized.contains("top-secret"));
+    assert!(!serialized.contains("header-secret"));
+    assert!(!serialized.contains("query-secret"));
+
+    let stored = plugin.store().read_text("remote").await.unwrap();
+    assert!(stored.contains("top-secret"));
+    assert!(stored.contains("header-secret"));
+}
+
+#[tokio::test]
+async fn saving_projected_form_preserves_credentials_until_explicitly_cleared() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugin = test_plugin(temp.path());
+    let manager = caller_ctx(Some(VdfsCaller::Manager));
+    write_config(&plugin, &manager, "remote", remote_manifest()).await;
+
+    let mut projected = read_config(&plugin, "remote").await;
+    projected["enabled"] = serde_json::json!(false);
+    write_config(&plugin, &manager, "remote", projected).await;
+
+    let stored: serde_json::Value =
+        serde_json::from_str(&plugin.store().read_text("remote").await.unwrap()).unwrap();
+    assert_eq!(stored["headers"]["Authorization"], "Bearer header-secret");
+    assert_eq!(
+        stored["url"].as_str(),
+        Some("https://alice:top-secret@example.com/mcp?token=query-secret")
+    );
+    assert_eq!(stored["enabled"], false);
+
+    let mut cleared = read_config(&plugin, "remote").await;
+    cleared["headers"] = serde_json::json!({});
+    cleared["env"] = serde_json::json!({});
+    cleared["url"] = serde_json::json!("https://example.com/mcp-v2");
+    write_config(&plugin, &manager, "remote", cleared).await;
+    let stored: serde_json::Value =
+        serde_json::from_str(&plugin.store().read_text("remote").await.unwrap()).unwrap();
+    assert_eq!(stored["headers"], serde_json::json!({}));
+    assert_eq!(stored["env"], serde_json::json!({}));
+    assert_eq!(stored["url"].as_str(), Some("https://example.com/mcp-v2"));
+}
+
+#[tokio::test]
+async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugin = test_plugin(temp.path());
+    let manager = caller_ctx(Some(VdfsCaller::Manager));
+    write_config(
+        &plugin,
+        &manager,
+        "local",
+        serde_json::json!({
+            "type": "stdio",
+            "command": "definitely-not-a-real-mcp-command",
+            "env": { "TOKEN": "secret" }
+        }),
+    )
+    .await;
+
+    for ctx in [caller_ctx(Some(VdfsCaller::Model)), VdfsContext::empty()] {
+        for request in [
+            VdfsRequest::Write {
+                content: VdfsContent::text(remote_manifest().to_string()).with_create(),
+            },
+            VdfsRequest::Delete { recursive: true },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_TEST.to_string(),
+                payload: None,
+            },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_EXPORT.to_string(),
+                payload: None,
+            },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_IMPORT.to_string(),
+                payload: None,
+            },
+        ] {
+            let error = plugin.dispatch(&ctx, "local", request).await.unwrap_err();
+            assert!(matches!(error, VdfsError::Forbidden(_)), "{error:?}");
+        }
+    }
+    assert!(plugin.store().exists("local"));
+}
+
+#[tokio::test]
+async fn list_and_stat_never_expose_url_userinfo() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugin = test_plugin(temp.path());
+    let manager = caller_ctx(Some(VdfsCaller::Manager));
+    write_config(&plugin, &manager, "remote", remote_manifest()).await;
+
+    let list = plugin
+        .dispatch(&VdfsContext::empty(), "", VdfsRequest::List {})
+        .await
+        .unwrap()
+        .into_list()
+        .unwrap();
+    let stat = plugin
+        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    for projected in [
+        serde_json::to_string(&list).unwrap(),
+        serde_json::to_string(&stat).unwrap(),
+    ] {
+        assert!(!projected.contains("alice"));
+        assert!(!projected.contains("top-secret"));
+        assert!(!projected.contains("query-secret"));
+    }
+}
+
+#[tokio::test]
+async fn unparseable_url_fails_closed_instead_of_returning_raw_credentials() {
+    let temp = tempfile::tempdir().unwrap();
+    let plugin = test_plugin(temp.path());
+    let manager = caller_ctx(Some(VdfsCaller::Manager));
+    write_config(
+        &plugin,
+        &manager,
+        "broken",
+        serde_json::json!({
+            "type": "http",
+            "url": "https://alice:top-secret@[invalid",
+            "headers": { "Authorization": "header-secret" }
+        }),
+    )
+    .await;
+
+    let error = plugin
+        .dispatch(&VdfsContext::empty(), "broken", VdfsRequest::Read)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, VdfsError::Internal(_)));
+    let message = error.to_string();
+    assert!(!message.contains("alice"));
+    assert!(!message.contains("top-secret"));
+    assert!(!message.contains("header-secret"));
 }

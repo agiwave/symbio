@@ -83,24 +83,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Get version from tag
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Get version from workspace
         id: get_version
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            VERSION=${GITHUB_REF#refs/tags/v}
-          else
-            VERSION=${{ github.event.inputs.create_release && github.sha || '0.0.0' }}
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          VERSION=$(node scripts/release-check.mjs version)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Verify version matches
         run: |
-          TAG_VERSION=${{ steps.get_version.outputs.version }}
-          CARGO_VERSION=$(grep '^version = ' Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-          echo "Tag version: $TAG_VERSION"
-          echo "Cargo version: $CARGO_VERSION"
-          if [[ "$TAG_VERSION" != "$CARGO_VERSION" && "$TAG_VERSION" != "0.0.0" ]]; then
-            echo "::warning::版本不一致: tag=$TAG_VERSION, cargo=$CARGO_VERSION"
+          set -eu
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            node scripts/release-check.mjs validate-tag "$GITHUB_REF"
+          else
+            node scripts/release-check.mjs version
           fi
 
   # Windows 构建
@@ -131,8 +131,14 @@ jobs:
         working-directory: packages/ui
         run: npm run build
 
+      - name: Validate release frontend
+        run: node scripts/release-check.mjs validate-frontend
+
       - name: Build CLI and desktop launcher
         run: cargo build --release -p symbio-cli -p symbio-desktop
+
+      - name: Smoke test CLI
+        run: node scripts/release-check.mjs smoke target/release/symbio-cli.exe
 
       - name: Create portable ZIP
         shell: pwsh
@@ -190,8 +196,14 @@ jobs:
         working-directory: packages/ui
         run: npm run build
 
+      - name: Validate release frontend
+        run: node scripts/release-check.mjs validate-frontend
+
       - name: Build CLI and desktop launcher
         run: cargo build --release --target ${{ matrix.target }} -p symbio-cli -p symbio-desktop
+
+      - name: Smoke test CLI
+        run: node scripts/release-check.mjs smoke target/${{ matrix.target }}/release/symbio-cli
 
       - name: Create portable archive
         run: |
@@ -239,8 +251,14 @@ jobs:
         working-directory: packages/ui
         run: npm run build
 
+      - name: Validate release frontend
+        run: node scripts/release-check.mjs validate-frontend
+
       - name: Build CLI and desktop launcher
         run: cargo build --release -p symbio-cli -p symbio-desktop
+
+      - name: Smoke test CLI
+        run: node scripts/release-check.mjs smoke target/release/symbio-cli
 
       - name: Create portable archive
         run: |
@@ -265,6 +283,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -272,6 +295,20 @@ jobs:
 
       - name: List downloaded artifacts
         run: find artifacts/ -type f
+
+      - name: Validate required artifacts
+        run: node scripts/release-check.mjs validate-artifacts artifacts
+
+      - name: Generate SHA256 checksums
+        run: |
+          set -eu
+          cd artifacts
+          (
+            cd windows-x64-portable && sha256sum *.zip
+            cd ../macos-x86_64 && sha256sum *.tar.gz
+            cd ../macos-aarch64 && sha256sum *.tar.gz
+            cd ../linux-binaries && sha256sum *.tar.gz
+          ) > SHA256SUMS
 
       - name: Prepare release notes
         id: release_notes
@@ -311,6 +348,7 @@ jobs:
             artifacts/macos-x86_64/*.tar.gz
             artifacts/macos-aarch64/*.tar.gz
             artifacts/linux-binaries/*.tar.gz
-          fail_on_unmatched_files: false
+            artifacts/SHA256SUMS
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

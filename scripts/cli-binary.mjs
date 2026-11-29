@@ -50,6 +50,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { validateFrontendDist } from './release-check.mjs'
 
 const EXE = `symbio-cli${process.platform === 'win32' ? '.exe' : ''}`
 
@@ -131,7 +132,8 @@ export function cliBuildInputs(repoRoot) {
   }
   for (const p of walkFiles(path.join(repoRoot, 'apps', 'cli'))) push(p)
   for (const p of walkFiles(path.join(repoRoot, 'crates'))) push(p)
-  // 编译期内嵌产物：dist 是生成物、常被清理，缺失时跳过（build.rs 会嵌占位页）。
+  // 编译期内嵌产物：e2e 的 T116 要求真实 UI；缺失时必须拒绝构建，不能把占位页
+  // 当作可测试的交付物。独立构建脚本同样在调用前执行 validate-frontend。
   const dist = path.join(repoRoot, 'packages', 'ui', 'dist')
   if (fs.existsSync(dist)) for (const p of walkFiles(dist)) push(p)
   for (const rel of ['Cargo.toml', 'Cargo.lock', '.cargo/config.toml']) {
@@ -214,6 +216,8 @@ export function ensureCliBinary(repoRoot, { build = true, log = null } = {}) {
         `请先构建：node scripts/cli-binary.mjs（等价于 cargo build -p symbio-cli --release）`,
     )
   }
+
+  validateFrontendDist(repoRoot)
 
   if (log) log(`${before.staleReason} ⇒ cargo build --release`)
 

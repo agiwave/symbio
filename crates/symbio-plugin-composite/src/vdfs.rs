@@ -82,10 +82,11 @@ use symbio_plugin_api::{
     CONFIGURABLE_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext, VdfsError,
-    VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
-    VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS, VDFS_EXT_FORM,
-    VDFS_PARAM_WITH_HIDDEN, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD, VDFS_PLUGIN_PROVIDER_FIELD,
+    VdfsAccess, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext,
+    VdfsError, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
+    VdfsWriteResponse, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS, VDFS_CALLER,
+    VDFS_EXT_FORM, VDFS_PARAM_WITH_HIDDEN, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
+    VDFS_PLUGIN_PROVIDER_FIELD,
 };
 
 use symbio_plugin_api::collectors::new_registry;
@@ -106,6 +107,17 @@ pub struct CompositeVdfs {
 fn include_hidden(ctx: &VdfsContext) -> bool {
     ctx.param_as::<bool>(VDFS_PARAM_WITH_HIDDEN)
         .unwrap_or(false)
+}
+
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("插件装配缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以安装、启停或卸载插件".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// 拆分树内路径：`(首段, 其余)`；根（空路径）返回 `None`
@@ -520,6 +532,7 @@ impl VdfsProvider for CompositeVdfs {
         // 未挂载的目录，也能给出「必需插件不可删」的准确理由，直接交给它。
         let name = path.trim_matches('/');
         if matches!(req, VdfsRequest::Delete { .. }) && !name.is_empty() && !name.contains('/') {
+            ensure_manager(ctx)?;
             return self
                 .registry
                 .uninstall(name)
@@ -561,16 +574,21 @@ impl VdfsProvider for CompositeVdfs {
                     self.list_registry(action)
                 }
                 VdfsRequest::Action { action, payload } if action == VDFS_ACTION_ENABLE => {
+                    ensure_manager(ctx)?;
                     self.set_plugin_enabled(action, payload.as_ref(), true)
                         .await
                 }
                 VdfsRequest::Action { action, payload } if action == VDFS_ACTION_DISABLE => {
+                    ensure_manager(ctx)?;
                     self.set_plugin_enabled(action, payload.as_ref(), false)
                         .await
                 }
                 // 根上的写 = **安装**：与「新建一项资源」同形（往目录里加一个东西，
                 // 名字由 provider 生成并经 `VdfsWriteResponse::name` 交回）。
-                VdfsRequest::Write { content } => self.install_plugin(&content),
+                VdfsRequest::Write { content } => {
+                    ensure_manager(ctx)?;
+                    self.install_plugin(&content)
+                }
                 _ => Err(VdfsError::invalid(
                     "目录不是可操作节点，请给出 <子目录>/... 路径",
                 )),
@@ -642,6 +660,7 @@ impl VdfsProvider for CompositeVdfs {
                     // 就是它装没装的**唯一凭据**（见 `registry.rs`）。必需插件由注册表
                     // 拒绝：可以停用，但不可删除。`recursive` 不参与判定：卸载本就是整棵
                     // 子树的事，注册表一次做完，调用方不需要先知道这棵树有多深。
+                    ensure_manager(ctx)?;
                     self.registry
                         .uninstall(&dir)
                         .await

@@ -57,10 +57,11 @@ use symbio_plugin_api::PLUGIN_FILE;
 use symbio_plugin_api::PLUGIN_ID_MEMORY;
 use symbio_plugin_api::{
     vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+    PluginInvokeRequestExt,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsProvider, VdfsRequest,
-    VdfsResponse, VdfsResult, VdfsWriteResponse,
+    VdfsAccess, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsProvider,
+    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_CALLER,
 };
 
 const LABEL: &str = PLUGIN_TITLE;
@@ -226,11 +227,18 @@ impl VdfsProvider for MemoryPlugin {
                     }))
                 }
                 // 配置文档（只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
-                PLUGIN_FILE => Ok(VdfsResponse::Write(
-                    self.config_file()
-                        .apply(self.config_slot(), &content)
-                        .await?,
-                )),
+                PLUGIN_FILE => {
+                    let host = vdfs_host_ctx(ctx)
+                        .map_err(|_| VdfsError::Forbidden("记忆配置缺少可信宿主上下文".into()))?;
+                    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                        return Err(VdfsError::Forbidden("只有管理界面可以修改记忆配置".into()));
+                    }
+                    Ok(VdfsResponse::Write(
+                        self.config_file()
+                            .apply(self.config_slot(), &content)
+                            .await?,
+                    ))
+                }
                 other => Err(VdfsError::not_found(format!("未知路径：{other}"))),
             },
             // 记忆**不可删除**（见模块文档）：要清空就写入空内容

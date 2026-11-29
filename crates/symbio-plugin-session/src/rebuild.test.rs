@@ -286,7 +286,15 @@ fn final_payload_context_folds_into_the_turn_skeleton_meta() {
             "tool_calls": [],
             "rounds": [],
             "status": "completed",
-            "context": { "request_tokens": 4096, "limit_tokens": 131_072 },
+            "context": {
+                "request_tokens": 4096,
+                "limit_tokens": 131_072,
+                "section_fit": {
+                    "budget_tokens": 1000,
+                    "kept_sections": 1,
+                    "dropped_sections": [{ "slot": "recall_context", "tokens": 800 }]
+                }
+            },
         })),
     ];
 
@@ -296,9 +304,14 @@ fn final_payload_context_folds_into_the_turn_skeleton_meta() {
     let meta = root.meta.as_ref().expect("水位随载荷入格");
     assert_eq!(meta["context"]["request_tokens"], 4096);
     assert_eq!(meta["context"]["limit_tokens"], 131_072);
+    assert_eq!(meta["context"]["section_fit"]["kept_sections"], 1);
+    assert_eq!(
+        meta["context"]["section_fit"]["dropped_sections"][0]["slot"],
+        "recall_context"
+    );
 }
 
-/// 载荷没有 `context`（旧事实 / provider 没回报用量）⇒ 骨架**不带** meta
+/// 载荷没有 `context`（旧事实 / 无段且 provider 没回报用量）⇒ 骨架**不带** meta
 /// ——「没记录过」与「水位是 0」是两件事。
 #[test]
 fn final_without_context_payload_leaves_the_skeleton_meta_empty() {

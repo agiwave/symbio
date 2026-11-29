@@ -11,6 +11,7 @@ use super::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use symbio_plugin_api::DetailDefinition;
+use symbio_plugin_api::PluginSimpleRequest;
 use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse, VDFS_STATUS_NONE};
 
 // ==================== 容器替身 ====================
@@ -155,6 +156,14 @@ fn plugin_without_registry() -> PluginManagerPlugin {
 
 fn vctx() -> VdfsContext {
     VdfsContext::empty()
+}
+
+fn caller_ctx(caller: Option<symbio_plugin_api::VdfsCaller>) -> VdfsContext {
+    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        host.set(symbio_plugin_api::VDFS_CALLER, caller);
+    }
+    symbio_plugin_api::vdfs_context(&host)
 }
 
 async fn list(p: &PluginManagerPlugin, ctx: &VdfsContext) -> Vec<VdfsItem> {
@@ -666,7 +675,7 @@ async fn disable_forwards_the_plugin_name_in_the_payload() {
     let p = plugin_with(Arc::clone(&fake));
 
     p.dispatch(
-        &vctx(),
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
         "beta",
         VdfsRequest::Action {
             action: VDFS_ACTION_DISABLE.to_string(),
@@ -696,9 +705,13 @@ async fn uninstall_forwards_delete_to_the_container() {
     )]));
     let p = plugin_with(Arc::clone(&fake));
 
-    p.dispatch(&vctx(), "beta", VdfsRequest::Delete { recursive: false })
-        .await
-        .unwrap();
+    p.dispatch(
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+        "beta",
+        VdfsRequest::Delete { recursive: false },
+    )
+    .await
+    .unwrap();
     assert_eq!(*fake.deletes.lock().unwrap(), vec!["beta".to_string()]);
 }
 
@@ -710,7 +723,11 @@ async fn install_forwards_write_to_the_container_root() {
 
     let content = VdfsContent::text(r#"{"provider": "telegram"}"#).with_create();
     let w = p
-        .dispatch(&vctx(), "", VdfsRequest::Write { content })
+        .dispatch(
+            &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+            "",
+            VdfsRequest::Write { content },
+        )
         .await
         .unwrap()
         .into_write()
@@ -768,7 +785,7 @@ async fn appearance_read_write_forward_to_ui_prefs() {
     assert!(text.contains("\"dark\""), "读回的是 ui_prefs 的权威配置");
 
     p.dispatch(
-        &vctx(),
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
         "appearance",
         VdfsRequest::Write {
             content: VdfsContent::text("{\"theme\":\"light\"}"),
@@ -906,13 +923,67 @@ async fn install_forwards_create_intent() {
     let p = plugin_with(fake.clone());
     let content = VdfsContent::text(r#"{"provider": "slo"}"#).with_create();
 
-    p.dispatch(&vctx(), "", VdfsRequest::Write { content })
-        .await
-        .unwrap();
+    p.dispatch(
+        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+        "",
+        VdfsRequest::Write { content },
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         fake.writes_create.lock().unwrap().as_slice(),
         &[true],
         "容器只接受带 create 意图的根写"
     );
+}
+
+/// 管理门面自身也拒绝模型与缺失主体；不能只依赖下游容器兜底。
+#[tokio::test]
+async fn manager_mutations_require_a_trusted_manager() {
+    let fake = Arc::new(FakeRegistry::new(vec![entry(
+        "beta",
+        "beta_factory",
+        false,
+        true,
+    )]));
+    let p = plugin_with(fake.clone());
+    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+        let ctx = caller_ctx(caller);
+        for req in [
+            VdfsRequest::Write {
+                content: VdfsContent::text("{}").with_create(),
+            },
+            VdfsRequest::Delete { recursive: false },
+            VdfsRequest::Action {
+                action: VDFS_ACTION_DISABLE.into(),
+                payload: None,
+            },
+        ] {
+            let path = if matches!(req, VdfsRequest::Write { .. }) {
+                ""
+            } else {
+                "beta"
+            };
+            assert!(matches!(
+                p.dispatch(&ctx, path, req).await.unwrap_err(),
+                VdfsError::Forbidden(_)
+            ));
+        }
+        assert!(matches!(
+            p.dispatch(
+                &ctx,
+                "appearance",
+                VdfsRequest::Write {
+                    content: VdfsContent::text("{}"),
+                },
+            )
+            .await
+            .unwrap_err(),
+            VdfsError::Forbidden(_)
+        ));
+    }
+    assert!(fake.acts.lock().unwrap().is_empty());
+    assert!(fake.deletes.lock().unwrap().is_empty());
+    assert!(fake.writes.lock().unwrap().is_empty());
 }

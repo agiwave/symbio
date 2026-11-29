@@ -28,20 +28,16 @@ import './_selfrun.mjs';
 // 主判据会让这条用例变成「平台行为记录」而不是「钩子机制判据」。`Http` 钩子
 // 跨平台、且能把「事件 JSON 透传」一并钉住，故主判据取它。
 //
-// ## 顺带钉住的一条边界事实：`home/*` 不经 gateway
+// ## 顺带钉住的一条边界事实：无同源证据的 `Model` 入站到不了 `home/*`
 //
-// `gateway` 插件挂在 **worker composite 之下**（`gateway/plugin.rs` 模块文档），
-// 入站请求的 router 是它的 `parent` = worker composite。而 `home` 是 composite 的
-// **父**（`home` 挂 worker），`Composite::route` 对认不出的名字直接 `NotFound`、
-// **不向上转发** ⇒ home 的四条臂（`home/get_homedir` · `home/reload` ·
-// `home/set_workspace` · `home/get_workspace`）
-// 经 gateway **不可达**（实测 400）。它们的生产驱动面是浏览器前端的 `callPlugin`
-// （`packages/ui/src/services/home.ts`，经 HTTP `POST /api/v1/invoke`），归前端形态 e2e。
+// `gateway` 插件挂在 **worker composite 之下**（`gateway/plugin.rs` 模块文档）。
+// 未带令牌、Origin 或 `Sec-Fetch-Site: same-origin` 的裸 HTTP 调用保持 `Model` 身份，
+// router 是 worker composite；`home` 是 composite 的**父**，`Composite::route` 不向上转发，
+// 因此 home 的四条臂对这种入站**不可达**（实测 400）。带明确同源证据的本地浏览器请求
+// 或持有效令牌的请求才获得 `Manager` 身份，并由 RuntimeHost 路由到 root。
 //
-// 这条断言是**事实钉住**而不是「期望如此」：若将来 gateway 的 router 抬到 home
-// （已按裁决②「收白名单」收口——只读白名单删掉两条走不到的死条目、
-// `server.rs` 模块文档改为「在 worker 子树内一致」；路①「抬边界」的撤销条件
-// 写在 `config.rs`），本断言会变红——那正是它该做的事，届时按新的边界重审。
+// 这条断言钉住的是**未授权裸调用的边界**，不是否认可信管理面的可达性；若传输层身份
+// 推导变化，本断言会变红，届时按新的边界重审。
 //
 // ## telegram：六条路由里**三条是纯本地**的，本轮先落这三条
 //
@@ -71,7 +67,7 @@ const REGISTERED_EVENT = {
 const IDLE_EVENT = { event: 'SessionEnd', data: { reason: 't69 done' } };
 
 export default defineCase(
-  'T69 通道面路由级：hook 三路由 + telegram 本地三路由经 gateway 直发（home 不经 gateway）',
+  'T69 通道面路由级：hook 三路由 + telegram 本地三路由经 gateway 直发（Model 裸调用到不了 home）',
   async () => {
     const mock = await new MockHttp({ marker: 'T69HOOKMARK', slowMs: 0 }).start();
     const GATEWAY_PORT = nextPort();
@@ -172,9 +168,9 @@ export default defineCase(
       assertEq(stop.status, 200, `telegram/stop_listener 应 200（实得 ${stop.status}）`);
       assertEq(stop.body?.data?.success, true, '未运行时 stop_listener 也应成功返回');
 
-      // ⑦ 边界事实：home 的臂经 gateway 不可达（router 是 worker composite，不向上转发）。
+      // ⑦ 边界事实：无同源证据的 Model 裸调用到不了 root 的 home 臂。
       const home = await cli.invoke('home/get_homedir', {});
-      assertEq(home.status, 400, `home/get_homedir 经 gateway 应不可达（实得 ${home.status}）`);
+      assertEq(home.status, 400, `home/get_homedir 对 Model 裸调用应不可达（实得 ${home.status}）`);
 
       // ⑧ 再负向：又一次未注册事件 → 靶子计数不增（证明 ⑤ 的「收到」是注册带来的）。
       const seen = (await hookHits()).length;

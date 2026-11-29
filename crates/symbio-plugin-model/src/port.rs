@@ -12,7 +12,7 @@ use symbio_plugin_api::chat_node::{
     ChatNode, MessageContent, NodeKind, NodeRole, CHAT_STYLE_TAG_RUN, CHAT_STYLE_TAG_TOOL,
 };
 use symbio_plugin_api::context::{
-    sections, Cadence, ContextRequest, ContextSection, DelegateVerdict, LiveInputs,
+    sections, Cadence, ContextRequest, ContextSection, DelegateVerdict, LiveInputs, SectionFit,
 };
 use symbio_plugin_api::debt::{STAMP_KEY, STAMP_ROLE};
 use symbio_plugin_api::events::{
@@ -590,6 +590,7 @@ impl PortExecutor for ModelExecutor {
             let tok = default_tokenizer();
             symbio_plugin_api::context::fit_sections(context, budget, |text| tok.count(text))
         };
+        let section_count = context.len() + fit.dropped.len();
         if fit.trimmed() {
             // 只在真的裁了才出声：各段皆空是常态，逐轮打印会把日志淹掉。
             symbio_plugin_api::plugin_info!(
@@ -701,11 +702,15 @@ impl PortExecutor for ModelExecutor {
                 let mut payload =
                     outcome_payload(&request, Some(&output), &rows.snapshot(), started, None);
                 // 上下文水位：收束轮才写（中途工具轮的请求体积不代表最终水位）。
-                // 实测输入用量缺席 ⇒ 整格不写——「没测到」不是「用量 0」。
+                // 实测输入用量缺席时只缺「已用」读数，段预算读数仍独立成立。
                 if is_final {
-                    if let Some(watermark) =
-                        context_watermark(&output, provider.effective_context_tokens().await)
-                    {
+                    let watermark = context_watermark(
+                        &output,
+                        provider.effective_context_tokens().await,
+                        (section_count > 0).then_some(&fit),
+                        section_count,
+                    );
+                    if let Some(watermark) = watermark {
                         payload["context"] = watermark;
                     }
                     // 收束格必须写明这一轮为什么停（`closure_reason_closed`）：自然结束
@@ -938,17 +943,45 @@ fn heuristic_prompt_tokens(
 
 /// 收束轮的上下文水位（终答载荷的 `context` 格，读侧折进 Turn 骨架 `meta.context`）。
 ///
-/// 只写**测得到**的数：`request_tokens` 取 provider 回报的实测输入用量，缺席 ⇒ 整格
-/// 缺席（不补 0）；`limit_tokens` 取本 provider 的有效上下文上限。
+/// 只写**测得到**的数：`request_tokens` 取 provider 回报的实测输入用量，缺席 ⇒ 该读数
+/// 缺席（不补 0）；`limit_tokens` 取本 provider 的有效上下文上限。段预算是请求构造时
+/// 的真实裁决结果，独立于 provider 是否回报 usage，因此只要有段就一并交出。
 ///
 /// `compress_tokens` 需要 provider 的 `reserved_tokens`，而 `ModelProvider` 不暴露它——
 /// 按「不为读数扩 trait」留缺：读数退化成「已用 / 上限」，不自己发明阈值。
-fn context_watermark(output: &RoundOutput, limit: u32) -> Option<serde_json::Value> {
-    let request_tokens = output.usage.as_ref().and_then(|usage| usage.input)?;
-    Some(serde_json::json!({
-        "request_tokens": request_tokens,
-        "limit_tokens": limit,
-    }))
+fn context_watermark(
+    output: &RoundOutput,
+    limit: u32,
+    fit: Option<&SectionFit>,
+    section_count: usize,
+) -> Option<serde_json::Value> {
+    let request_tokens = output.usage.as_ref().and_then(|usage| usage.input);
+    if request_tokens.is_none() && fit.is_none() {
+        return None;
+    }
+    let mut watermark = serde_json::Map::new();
+    if let Some(request_tokens) = request_tokens {
+        watermark.insert("request_tokens".into(), serde_json::json!(request_tokens));
+    }
+    if request_tokens.is_some() {
+        watermark.insert("limit_tokens".into(), serde_json::json!(limit));
+    }
+    if let Some(fit) = fit {
+        watermark.insert(
+            "section_fit".into(),
+            serde_json::json!({
+                "budget_tokens": fit.budget,
+                "demanded_tokens": fit.demanded,
+                "kept_tokens": fit.kept_cost,
+                "over_tokens": fit.over(),
+                "kept_sections": section_count - fit.dropped.len(),
+                "dropped_sections": fit.dropped.iter().map(|(slot, cost)| {
+                    serde_json::json!({ "slot": slot, "tokens": cost })
+                }).collect::<Vec<_>>(),
+            }),
+        );
+    }
+    Some(serde_json::Value::Object(watermark))
 }
 
 /// 一次往返写进 `response` / `failed` 的载荷（行契约归本插件）。

@@ -41,9 +41,18 @@ impl VdfsProvider for SessionPlugin {
                 VdfsRequest::Read => Ok(VdfsResponse::Read(
                     self.config_file.read(&self.config).await?,
                 )),
-                VdfsRequest::Write { content } => Ok(VdfsResponse::Write(
-                    self.config_file.apply(&self.config, &content).await?,
-                )),
+                VdfsRequest::Write { content } => {
+                    let host = symbio_plugin_api::vdfs_host_ctx(ctx)
+                        .map_err(|_| VdfsError::Forbidden("会话配置缺少可信宿主上下文".into()))?;
+                    if host.get(symbio_plugin_api::VDFS_CALLER)
+                        != Some(symbio_plugin_api::VdfsCaller::Manager)
+                    {
+                        return Err(VdfsError::Forbidden("只有管理界面可以修改会话配置".into()));
+                    }
+                    Ok(VdfsResponse::Write(
+                        self.config_file.apply(&self.config, &content).await?,
+                    ))
+                }
                 VdfsRequest::List { .. } => Err(VdfsError::not_found(format!(
                     "配置文件是文档，没有子项：{path}"
                 ))),

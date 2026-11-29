@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_MODEL;
 use symbio_plugin_api::{
-    capability_report_error, creator_create_object, plugin_dir_from_ctx, CapabilityRow, Plugin,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PluginSimpleRequest,
+    capability_report_error, creator_create_object, plugin_dir_from_ctx, vdfs_host_ctx,
+    CapabilityRow, Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, VdfsCaller, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailField, DetailOption};
 use symbio_providers::{MemoryVdfs, SingleFileVdfs};
@@ -29,6 +29,17 @@ use {
 
 /// Provider 主文件名（磁盘布局：`<本插件目录>/<id>/provider.json`）
 const MANIFEST: &str = "provider.json";
+
+fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
+    let host = vdfs_host_ctx(ctx)
+        .map_err(|_| VdfsError::Forbidden("模型管理缺少可信宿主上下文".into()))?;
+    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以修改或执行模型 Provider 配置".into(),
+        ));
+    }
+    Ok(())
+}
 
 /// 跨条目的插件配置（`<本插件目录>/PLUGIN.yml`）
 ///
@@ -416,6 +427,29 @@ fn with_id(manifest: &Value, id: &str) -> Value {
     m
 }
 
+fn redacted_api_base(raw: &str) -> String {
+    let Ok(mut url) = reqwest::Url::parse(raw) else {
+        return "[invalid endpoint]".to_string();
+    };
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    url.to_string()
+}
+
+fn redact_manifest(value: &mut Value) -> VdfsResult<()> {
+    let map = value
+        .as_object_mut()
+        .ok_or_else(|| VdfsError::internal("Provider 读取投影失败：清单必须是对象".to_string()))?;
+    map.insert("api_key".to_string(), Value::Null);
+    if let Some(api_base) = map.get("api_base").and_then(Value::as_str) {
+        let projected = redacted_api_base(api_base);
+        map.insert("api_base".to_string(), Value::String(projected));
+    }
+    Ok(())
+}
+
 /// 既有资源的顶层补丁：省略保留、显式替换；敏感空值与旧标记有专门语义。
 fn merge_manifest(id: &str, previous: Option<&str>, patch: &Value) -> Result<Value, PluginError> {
     let previous = previous
@@ -426,11 +460,21 @@ fn merge_manifest(id: &str, previous: Option<&str>, patch: &Value) -> Result<Val
     let previous = previous
         .as_object()
         .ok_or_else(|| PluginError::ValidationError("既有 Provider 配置必须是对象".into()))?;
-    let patch = patch
+    let mut patch = patch
         .as_object()
-        .ok_or_else(|| PluginError::ValidationError("Provider 补丁必须是对象".into()))?;
+        .ok_or_else(|| PluginError::ValidationError("Provider 补丁必须是对象".into()))?
+        .clone();
+    if let (Some(submitted), Some(previous)) = (
+        patch.get("api_base").and_then(Value::as_str),
+        previous.get("api_base").and_then(Value::as_str),
+    ) {
+        let projected = redacted_api_base(previous);
+        if submitted == projected {
+            patch.insert("api_base".to_string(), Value::String(previous.to_string()));
+        }
+    }
     let mut merged = previous.clone();
-    for (key, value) in patch {
+    for (key, value) in &patch {
         if key != "is_default" {
             merged.insert(key.clone(), value.clone());
         }
@@ -703,10 +747,16 @@ impl ModelPlugin {
 impl VdfsProvider for ModelPlugin {
     async fn dispatch(
         &self,
-        _ctx: &VdfsContext,
+        ctx: &VdfsContext,
         path: &str,
         req: VdfsRequest,
     ) -> VdfsResult<VdfsResponse> {
+        if matches!(
+            req,
+            VdfsRequest::Write { .. } | VdfsRequest::Delete { .. } | VdfsRequest::Action { .. }
+        ) {
+            ensure_manager(ctx)?;
+        }
         match req {
             VdfsRequest::List { .. } => {
                 if !path.is_empty() {
@@ -766,15 +816,13 @@ impl VdfsProvider for ModelPlugin {
                         Self::id_of(path)
                     ))
                 })?;
-                value
-                    .as_object_mut()
-                    .ok_or_else(|| {
-                        VdfsError::internal(format!(
-                            "Provider「{}」的清单必须是对象",
-                            Self::id_of(path)
-                        ))
-                    })?
-                    .insert("api_key".to_string(), Value::Null);
+                value.as_object_mut().ok_or_else(|| {
+                    VdfsError::internal(format!(
+                        "Provider「{}」的清单必须是对象",
+                        Self::id_of(path)
+                    ))
+                })?;
+                redact_manifest(&mut value)?;
                 let projected = serde_json::to_string_pretty(&value)
                     .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
                 Ok(VdfsResponse::Read(

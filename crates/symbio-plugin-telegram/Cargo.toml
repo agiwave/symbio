@@ -1,6 +1,6 @@
 [package]
 name = "symbio-plugin-telegram"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio plugin: telegram"
 authors = ["Symbio Team"]
 license = "MIT"

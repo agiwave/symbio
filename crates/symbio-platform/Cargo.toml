@@ -1,6 +1,6 @@
 [package]
 name = "symbio-platform"
-version = "0.1.14"
+version.workspace = true
 description = "Symbio platform: closed syntax (kernel), host mechanisms (sdk), plugin ABI shapes (contract) and deploy facts (deploy)"
 authors = ["Symbio Team"]
 license = "MIT"
