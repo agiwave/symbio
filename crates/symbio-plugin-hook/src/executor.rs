@@ -1,9 +1,37 @@
 use std::process::Stdio;
 use symbio_plugin_api::hooks::{HookEvent, HookOutput};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::time::{timeout, Duration};
 
 use super::registry::{HookConfigEntry, HookExecutionResult, HookType};
+
+const MAX_OUTPUT_BYTES: usize = 1_048_576;
+const OUTPUT_LIMIT_ERROR: &str = "Hook output exceeded the 1 MiB limit";
+
+fn append_bounded(output: &mut Vec<u8>, chunk: &[u8]) -> bool {
+    let remain = MAX_OUTPUT_BYTES + 1 - output.len();
+    let take = remain.min(chunk.len());
+    output.extend_from_slice(&chunk[..take]);
+    output.len() > MAX_OUTPUT_BYTES
+}
+
+async fn read_bounded<R>(mut reader: R) -> std::io::Result<(Vec<u8>, bool)>
+where
+    R: AsyncRead + Unpin,
+{
+    let mut output = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let read = reader.read(&mut buf).await?;
+        if read == 0 {
+            return Ok((output, false));
+        }
+        if append_bounded(&mut output, &buf[..read]) {
+            return Ok((output, true));
+        }
+    }
+}
 
 pub struct HookExecutor {
     default_timeout_ms: u64,
@@ -38,6 +66,10 @@ impl HookExecutor {
 
             if let Some(ctx) = result.output.context {
                 if let Some(existing) = aggregated_output.context.take() {
+                    if existing.len().saturating_add(ctx.len()).saturating_add(2) > MAX_OUTPUT_BYTES
+                    {
+                        return HookOutput::deny(OUTPUT_LIMIT_ERROR);
+                    }
                     aggregated_output.context = Some(format!("{existing}\n\n{ctx}"));
                 } else {
                     aggregated_output.context = Some(ctx);
@@ -72,7 +104,7 @@ impl HookExecutor {
         workdir: &str,
         timeout_ms: u64,
     ) -> HookExecutionResult {
-        let command = match &config.command {
+        let command_text = match &config.command {
             Some(cmd) => cmd,
             None => {
                 return HookExecutionResult {
@@ -134,50 +166,96 @@ impl HookExecutor {
         // `kill_on_drop`：**超时必须真的杀掉进程，而不只是「不再等它」**。
         //
         // 不加这一条时（2026-11-01 实测），`timeout(300ms, output)` 只丢弃了那个 future，
-        // 而 `Command::output()` 的读管道跑在 tokio 的阻塞任务上、**丢弃 future 不会取消它**，
-        // 于是运行时收尾时仍在等子进程自然退出：钩子已经报超时，进程却继续跑完、继续写文件。
+        // 而输出读取与等待跑在异步任务里、**丢弃 future 不会取消它**，于是运行时收尾时仍在等
+        // 子进程自然退出：钩子已经报超时，进程却继续跑完、继续写文件。
         // 「timed out」于是成了假话——它只说明调用方不等了。加了之后子进程随 future 一起结束。
         //
         // ⚠️ Windows 上杀的是 `cmd.exe`：它起的孙进程（如 `ping`）仍可能继续运行并持有
-        // 继承来的管道句柄，所以 `output()` 的那次等待依然以**子进程自己的寿命**为下界。
-        // 这条约束对判据的影响写在 `executor.test.rs` 的 `timeout_is_enforced_and_reported`。
-        let output = if cfg!(target_os = "windows") {
-            Command::new("cmd")
-                .arg("/C")
-                .arg(command)
-                .arg(&event_path)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .current_dir(workdir)
-                .kill_on_drop(true)
-                .output()
+        // 继承来的管道句柄，因此收集 future 仍可能等到管道 EOF。这条约束写在
+        // `executor.test.rs` 的 `timeout_is_enforced_and_reported`。
+        let mut command = if cfg!(target_os = "windows") {
+            let mut command = Command::new("cmd");
+            command.arg("/C").arg(command_text).arg(&event_path);
+            command
         } else {
-            Command::new("sh")
+            let mut command = Command::new("sh");
+            command
                 .arg("-c")
-                .arg(command)
-                .arg("symbio-hook") // 占位 `$0`
-                .arg(&event_path) // `$1`
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .current_dir(workdir)
-                .kill_on_drop(true)
-                .output()
+                .arg(command_text)
+                .arg("symbio-hook")
+                .arg(&event_path);
+            command
+        };
+        let mut child = match command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .current_dir(workdir)
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(e) => {
+                return HookExecutionResult {
+                    success: false,
+                    output: HookOutput::default(),
+                    error: Some(format!("Command error: {e}")),
+                };
+            }
+        };
+        let stdout = match child.stdout.take() {
+            Some(stdout) => stdout,
+            None => {
+                return HookExecutionResult {
+                    success: false,
+                    output: HookOutput::default(),
+                    error: Some("Command stdout pipe unavailable".into()),
+                };
+            }
+        };
+        let stderr = match child.stderr.take() {
+            Some(stderr) => stderr,
+            None => {
+                return HookExecutionResult {
+                    success: false,
+                    output: HookOutput::default(),
+                    error: Some("Command stderr pipe unavailable".into()),
+                };
+            }
         };
 
-        let result = timeout(Duration::from_millis(timeout_ms), output).await;
+        let collected = timeout(Duration::from_millis(timeout_ms), async {
+            let (stdout_result, stderr_result) =
+                tokio::join!(read_bounded(stdout), read_bounded(stderr));
+            let (stdout, stdout_truncated) = stdout_result?;
+            let (stderr, stderr_truncated) = stderr_result?;
+            if stdout_truncated || stderr_truncated {
+                if let Err(error) = child.kill().await {
+                    symbio_plugin_api::plugin_warn!("hook", "终止输出超限的钩子进程失败：{error}");
+                }
+                if let Err(error) = child.wait().await {
+                    symbio_plugin_api::plugin_warn!("hook", "回收输出超限的钩子进程失败：{error}");
+                }
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    OUTPUT_LIMIT_ERROR,
+                ));
+            }
+            let status = child.wait().await?;
+            Ok::<_, std::io::Error>((stdout, stderr, status))
+        })
+        .await;
 
         // 清理交给 `tmp_dir` 的 Drop（RAII）：早先把 `&& rm -f <file>` 拼进命令串，
         // 于是「清理」变成了命令的一部分——命令失败就不清理，Windows 上更是
         // 根本没有 `rm`。命令跑完（成败皆然）目录随 drop 消失。
         drop(tmp_dir);
 
-        match result {
-            Ok(Ok(output)) => {
-                let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                let exit_code = output.status.code().unwrap_or(-1);
+        match collected {
+            Ok(Ok((stdout, stderr, status))) => {
+                let stdout = String::from_utf8_lossy(&stdout).to_string();
+                let stderr = String::from_utf8_lossy(&stderr).to_string();
+                let exit_code = status.code().unwrap_or(-1);
 
                 let hook_output = if exit_code == 0 {
                     if let Ok(output) = serde_json::from_str::<HookOutput>(stdout.trim()) {
@@ -250,7 +328,32 @@ impl HookExecutor {
         match request.send().await {
             Ok(response) => {
                 let status = response.status();
-                let body = response.text().await.unwrap_or_default();
+                let mut response = response;
+                let mut body = Vec::new();
+                let body_result: Result<String, String> = async {
+                    loop {
+                        let chunk = match response.chunk().await {
+                            Ok(Some(chunk)) => chunk,
+                            Ok(None) => break,
+                            Err(e) => return Err(format!("HTTP request failed: {e}")),
+                        };
+                        if append_bounded(&mut body, &chunk) {
+                            return Err(OUTPUT_LIMIT_ERROR.into());
+                        }
+                    }
+                    Ok(String::from_utf8_lossy(&body).into_owned())
+                }
+                .await;
+                let body = match body_result {
+                    Ok(body) => body,
+                    Err(error) => {
+                        return HookExecutionResult {
+                            success: false,
+                            output: HookOutput::default(),
+                            error: Some(error),
+                        };
+                    }
+                };
                 let exit_code = if status.is_success() { 0 } else { 1 };
 
                 let hook_output = if exit_code == 0 {

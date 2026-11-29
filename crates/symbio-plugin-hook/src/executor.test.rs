@@ -331,3 +331,99 @@ fn default_timeout_is_sixty_seconds() {
     // `HookConfigEntry.timeout_ms` 为 None 时的回退值，改了要有人来改这条断言
     assert_eq!(HookExecutor::new().default_timeout_ms, 60_000);
 }
+
+#[tokio::test]
+async fn oversized_command_output_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = dir.path().join("large.txt");
+    std::fs::write(&payload, "x".repeat(MAX_OUTPUT_BYTES + 65_536)).unwrap();
+    let command = if cfg!(target_os = "windows") {
+        format!(
+            "type {} & type {} 1>&2 & rem",
+            payload.display(),
+            payload.display()
+        )
+    } else {
+        format!(
+            "cat '{}'; cat '{}' >&2; :",
+            payload.display(),
+            payload.display()
+        )
+    };
+
+    let output = HookExecutor::new()
+        .execute(
+            &[cmd_hook(command)],
+            &HookEvent::PreCompact,
+            "s1",
+            &dir.path().to_string_lossy(),
+        )
+        .await;
+
+    assert!(
+        output
+            .block_reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains(OUTPUT_LIMIT_ERROR)),
+        "超限输出不得被当作放行: {output:?}"
+    );
+}
+
+#[tokio::test]
+async fn oversized_http_response_is_rejected() {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 4096];
+        let _ = socket.read(&mut request).await.unwrap();
+        let body = "x".repeat(MAX_OUTPUT_BYTES + 1);
+        let headers = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = socket.write_all(headers.as_bytes()).await;
+        let _ = socket.write_all(body.as_bytes()).await;
+    });
+    let cfg = HookConfigEntry {
+        name: "http".into(),
+        hook_type: HookType::Http,
+        command: None,
+        url: Some(format!("http://{address}/hook")),
+        timeout_ms: Some(30_000),
+    };
+
+    let result = HookExecutor::new()
+        .execute_single(&cfg, &HookEvent::PreCompact, "")
+        .await;
+    server.await.unwrap();
+
+    assert!(!result.success);
+    assert_eq!(result.error.as_deref(), Some(OUTPUT_LIMIT_ERROR));
+}
+
+#[tokio::test]
+async fn aggregated_context_is_bounded_across_hooks() {
+    let dir = tempfile::tempdir().unwrap();
+    let payload = dir.path().join("context.txt");
+    std::fs::write(&payload, "x".repeat(MAX_OUTPUT_BYTES * 3 / 5)).unwrap();
+    let print = if cfg!(target_os = "windows") {
+        format!("type {} & rem", payload.display())
+    } else {
+        format!("cat '{}'; :", payload.display())
+    };
+
+    let output = HookExecutor::new()
+        .execute(
+            &[cmd_hook(print.clone()), cmd_hook(print)],
+            &HookEvent::PreCompact,
+            "s1",
+            &dir.path().to_string_lossy(),
+        )
+        .await;
+
+    assert!(output.is_blocking(), "跨钩子聚合也不得突破总预算");
+    assert_eq!(output.block_reason.as_deref(), Some(OUTPUT_LIMIT_ERROR));
+}
