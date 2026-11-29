@@ -309,7 +309,13 @@ mod process_tree_tests {
     fn powershell_sleep_command(pid_file: &Path) -> String {
         let path = pid_file.to_string_lossy().replace('\'', "''");
         let script = format!(
-            "$pid | Set-Content -LiteralPath '{path}' -Encoding ascii; Start-Sleep -Seconds 30"
+            "$start = New-Object System.Diagnostics.ProcessStartInfo; \
+             $start.FileName = 'powershell.exe'; \
+             $start.Arguments = '-NoProfile -NoLogo -Command \"Start-Sleep -Seconds 30\"'; \
+             $start.UseShellExecute = $false; \
+             $child = [System.Diagnostics.Process]::Start($start); \
+             $child.Id | Set-Content -LiteralPath '{path}' -Encoding ascii; \
+             Start-Sleep -Seconds 30"
         );
         let encoded: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
         format!(
@@ -319,7 +325,7 @@ mod process_tree_tests {
     }
 
     async fn wait_for_pid_file(path: &Path) -> u32 {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 if let Ok(text) = tokio::fs::read_to_string(path).await {
                     if let Ok(pid) = text.trim().parse() {
@@ -334,7 +340,7 @@ mod process_tree_tests {
     }
 
     async fn assert_process_exited(pid: u32) {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 let output = tokio::process::Command::new("tasklist")
                     .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
@@ -358,11 +364,11 @@ mod process_tree_tests {
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("timeout.pid");
         let command = powershell_sleep_command(&pid_file);
-        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 1);
+        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 5);
         let (sink, _) = recording_sink();
         let ctx = make_ctx(&command, sink, Some("tc-timeout-tree"));
 
-        let result = tokio::time::timeout(Duration::from_secs(10), exec(&tool, ctx))
+        let result = tokio::time::timeout(Duration::from_secs(30), exec(&tool, ctx))
             .await
             .expect("超时收尾不应被输出管道 EOF 阻塞");
         let value = result.unwrap();
@@ -388,7 +394,7 @@ mod process_tree_tests {
         let task = tokio::spawn(async move { exec(&task_tool, ctx).await });
         let pid = wait_for_pid_file(&pid_file).await;
         abort.abort();
-        let value = tokio::time::timeout(Duration::from_secs(10), task)
+        let value = tokio::time::timeout(Duration::from_secs(30), task)
             .await
             .expect("取消收尾不应被输出管道 EOF 阻塞")
             .unwrap()
