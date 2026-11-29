@@ -486,25 +486,35 @@ async fn entries_without_config_get_a_readonly_overview() {
     assert_eq!(stat(&p, &vctx(), "beta").await.title, "beta 的名字");
 }
 
-/// 插件自报的 SVG 图元内容透传到节点顶层属性（`plugin_icon`）——前端直接渲染，
-/// 图标长什么样全由插件决定，不再让未登记的插件一律退成齿轮。后端只透传内容，不解释视觉。
+/// 插件自报图标经同一后端函数规范化后投影到节点；非法值不占 `plugin_icon`。
 #[tokio::test]
-async fn entry_carries_self_declared_icon_svg() {
-    let svg = r#"<polygon points="22 2 15 22 11 13 2 9 22 2"/>"#;
+async fn entry_carries_only_normalized_self_declared_icon_svg() {
+    let raw = r#"<rect ry='2' x='1' width='4' height='5' rx='3' y='2'/>"#;
+    let canonical = r#"<rect x="1" y="2" width="4" height="5" rx="3" ry="2"/>"#;
     let with_icon = PluginEntry {
-        icon: Some(svg.to_string()),
+        icon: Some(raw.to_string()),
         ..entry("telegram", "telegram_factory", false, true)
     };
+    let unsafe_icon = PluginEntry {
+        icon: Some(r#"<path onclick="alert(1)"/>"#.to_string()),
+        ..entry("unsafe", "unsafe_factory", false, true)
+    };
     let without_icon = entry("hook", "hook_factory", false, true);
-    let fake = Arc::new(FakeRegistry::new(vec![with_icon, without_icon]));
+    let fake = Arc::new(FakeRegistry::new(vec![
+        with_icon,
+        unsafe_icon,
+        without_icon,
+    ]));
     let p = plugin_with(fake);
 
     let node = stat(&p, &vctx(), "telegram").await;
     assert_eq!(
         node.attributes.get("plugin_icon").and_then(|v| v.as_str()),
-        Some(svg),
-        "SVG 图元内容原样透传到节点顶层属性"
+        Some(canonical),
+        "投影前重新规范化，不透传注册表条目的原串"
     );
+    let unsafe_node = stat(&p, &vctx(), "unsafe").await;
+    assert!(!unsafe_node.attributes.contains_key("plugin_icon"));
     let plain = stat(&p, &vctx(), "hook").await;
     assert!(
         plain.attributes.get("plugin_icon").is_none(),

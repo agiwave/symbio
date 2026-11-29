@@ -209,7 +209,7 @@ impl Ingress for ServerIngress {
                             if let Some(ticket) = &ticket {
                                 ticket.release();
                             }
-                            error_reply(500, &error)
+                            IngressReply::Response(error.into_response())
                         }
                     },
                     Err(error) => {

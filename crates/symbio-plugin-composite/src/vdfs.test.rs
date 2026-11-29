@@ -86,12 +86,17 @@ type PluginInvokeResponse = symbio_plugin_api::PluginInvokeResponse<PluginPayloa
 struct ProviderChild {
     dir: &'static str,
     provider: Arc<dyn VdfsProvider>,
+    icon: Option<&'static str>,
 }
 
 #[async_trait]
 impl Plugin for ProviderChild {
     fn meta(&self) -> PluginMeta {
-        PluginMeta::new(self.dir, self.dir)
+        let mut meta = PluginMeta::new(self.dir, self.dir);
+        if let Some(icon) = self.icon {
+            meta = meta.with_icon(icon);
+        }
+        meta
     }
 
     async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
@@ -178,7 +183,14 @@ fn container(children: Vec<FakeChild>) -> CompositeVdfs {
 /// 只含一个子插件的容器，子插件把 `provider` 暴露在 `dir` 下
 fn container_of(dir: &'static str, provider: Arc<dyn VdfsProvider>) -> CompositeVdfs {
     let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
-    map.insert(dir.to_string(), Arc::new(ProviderChild { dir, provider }));
+    map.insert(
+        dir.to_string(),
+        Arc::new(ProviderChild {
+            dir,
+            provider,
+            icon: None,
+        }),
+    );
     container_map(map)
 }
 
@@ -239,6 +251,47 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     // 节点是纯自述：它不带地址，容器也不知道自己的挂载名
     assert!(root_node.name.is_empty(), "挂载名由使用方在注册时选定");
     assert!(root_node.is_dir());
+}
+
+/// 挂载点直接从 `PluginMeta.icon` 发射，也必须经统一规范化；非法值不占 `plugin_icon`。
+#[tokio::test]
+async fn mount_nodes_only_emit_normalized_meta_icons() {
+    let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
+    map.insert(
+        "safe".to_string(),
+        Arc::new(ProviderChild {
+            dir: "safe",
+            provider: Arc::new(LeafProvider),
+            icon: Some(r#"<circle r='10' cy='12' cx='12'/>"#),
+        }),
+    );
+    map.insert(
+        "unsafe".to_string(),
+        Arc::new(ProviderChild {
+            dir: "unsafe",
+            provider: Arc::new(LeafProvider),
+            icon: Some(r#"<path onclick="alert(1)"/>"#),
+        }),
+    );
+    let vdfs = container_map(map);
+
+    let VdfsResponse::List(items) = vdfs
+        .dispatch(&host_ctx(), "", VdfsRequest::List {})
+        .await
+        .unwrap()
+    else {
+        panic!("应为 List 响应");
+    };
+    let safe = items.iter().find(|it| it.node.name == "safe").unwrap();
+    assert_eq!(
+        safe.node
+            .attributes
+            .get("plugin_icon")
+            .and_then(|v| v.as_str()),
+        Some(r#"<circle cx="12" cy="12" r="10"/>"#)
+    );
+    let unsafe_node = items.iter().find(|it| it.node.name == "unsafe").unwrap();
+    assert!(!unsafe_node.node.attributes.contains_key("plugin_icon"));
 }
 
 /// 隐藏属性：`meta.hidden` 的子目录不出现在列表里，但**照常可寻址**
@@ -897,6 +950,7 @@ async fn sub_provider_fetched_via_trait_method() {
         Arc::new(ProviderChild {
             dir: "agent",
             provider: Arc::new(EchoProvider { label: "outer" }),
+            icon: None,
         }),
     );
     let vdfs = container_map(map);

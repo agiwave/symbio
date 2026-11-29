@@ -74,10 +74,7 @@ impl Ingress for TestIngress {
                     match result {
                         Ok(payload) => match payload_response(payload).await {
                             Ok(response) => IngressReply::Response(response),
-                            Err(error) => IngressReply::Response(HttpResponse::json(
-                                400,
-                                json!({ "error": error }),
-                            )),
+                            Err(error) => IngressReply::Response(error.into_response()),
                         },
                         Err(error) => IngressReply::Response(HttpResponse::json(
                             400,
@@ -761,6 +758,77 @@ async fn stalled_response_write_times_out() {
         result.expect_err("stalled write").kind(),
         std::io::ErrorKind::TimedOut
     );
+}
+
+fn error_body(response: HttpResponse) -> Value {
+    serde_json::from_slice(&response.body).expect("error JSON")
+}
+
+#[tokio::test(start_paused = true)]
+async fn silent_stream_times_out_instead_of_returning_the_last_value() {
+    let (peer, producer) = PluginChannel::pair(1);
+    producer
+        .tx
+        .send(PluginFrame::data(json!({ "partial": true })))
+        .await
+        .expect("partial frame");
+    let response = payload_response(PluginPayload::Session(peer))
+        .await
+        .expect_err("silent stream")
+        .into_response();
+    assert_eq!(response.status, 504);
+    let body = error_body(response);
+    assert_eq!(body["error"]["code"], "TIMEOUT");
+    assert!(body["error"]["message"].as_str().unwrap().contains("30 秒"));
+    assert!(producer.cancel_token.is_cancelled());
+}
+
+#[tokio::test]
+async fn closed_stream_without_data_is_a_bad_gateway() {
+    let (peer, producer) = PluginChannel::pair(1);
+    drop(producer);
+    let response = payload_response(PluginPayload::Session(peer))
+        .await
+        .expect_err("empty stream")
+        .into_response();
+    assert_eq!(response.status, 502);
+    assert_eq!(error_body(response)["error"]["code"], "STREAM_ERROR");
+}
+
+#[tokio::test]
+async fn cancelled_stream_is_distinct_from_an_empty_stream() {
+    let (peer, producer) = PluginChannel::pair(1);
+    producer.cancel_token.cancel();
+    let response = payload_response(PluginPayload::Session(peer))
+        .await
+        .expect_err("cancelled stream")
+        .into_response();
+    assert_eq!(response.status, 499);
+    assert_eq!(error_body(response)["error"]["code"], "ABORTED");
+}
+
+#[tokio::test]
+async fn stream_error_frame_preserves_details_and_maps_abort() {
+    for (code, status) in [("INTERNAL_ERROR", 502), ("ABORTED", 499)] {
+        let (peer, producer) = PluginChannel::pair(1);
+        producer
+            .tx
+            .send(PluginFrame::Error(
+                "upstream failed".to_string(),
+                Some(json!({ "code": code })),
+            ))
+            .await
+            .expect("error frame");
+        drop(producer);
+        let response = payload_response(PluginPayload::Session(peer))
+            .await
+            .expect_err("stream error")
+            .into_response();
+        assert_eq!(response.status, status);
+        let body = error_body(response);
+        assert_eq!(body["error"]["message"], "upstream failed");
+        assert_eq!(body["error"]["details"]["code"], code);
+    }
 }
 
 struct ObservedIngress {

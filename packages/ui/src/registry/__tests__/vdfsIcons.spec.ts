@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 /**
- * VDFS 图标注册表 — 前端纯 UI 映射单测（node 环境）
+ * VDFS 图标注册表 — 前端纯 UI 映射单测（happy-dom，覆盖 DOMParser 剪枝）
  *
  * 注册表只登记两件事：
  * - kind（或 kind:ext）→ 图标组件
@@ -8,7 +9,7 @@
  * 资源的**存在 / 能力 / 寻址 / 顺序 / 标签**一律来自后端（VDFS 挂载点与节点），
  * 前端不硬编码类型清单；详情组件的装配在 `registry/vdfsRenderers.ts`，不在此断言。
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { getActionIcon, iconForNode, iconFromSvg, registerVdfsIcon } from '../vdfsIcons'
 
@@ -236,6 +237,70 @@ describe('插件自报图标（SVG 内容即图标，前端零字典）', () => 
     const icons = svgs.map((svg) => iconForNode({ kind: 'plugin_manager', name: 'p', plugin_icon: svg }))
     expect(icons.every(Boolean)).toBe(true)
     expect(new Set(icons).size).toBe(svgs.length)
+  })
+
+  it('合法片段按白名单顺序与 XML 转义重建，再缓存组件', () => {
+    const raw = `<rect ry='2' x='1' width = "4" height="5" rx = '3' y='2' /> <path d='M1 &amp; 2'/>`
+    const canonical = '<rect x="1" y="2" width="4" height="5" rx="3" ry="2"/><path d="M1 &amp; 2"/>'
+    expect(iconFromSvg(raw)).toBe(iconFromSvg(canonical))
+    expect(iconFromSvg(` \n${raw}\t `)).toBe(iconFromSvg(canonical))
+  })
+
+  it('全部允许的图元与几何属性均可渲染', () => {
+    const svg =
+      '<path d="M1 1h2"/><circle cx="1" cy="2" r="3"/>' +
+      '<ellipse cx="1" cy="2" rx="3" ry="4"/><rect x="1" y="2" width="3" height="4" rx="5" ry="6"/>' +
+      '<line x1="1" y1="2" x2="3" y2="4"/><polyline points="1,2 3,4"/><polygon points="1,2 3,4 5,6"/>'
+    expect(iconFromSvg(svg)).toBeTruthy()
+  })
+
+  it.each([
+    ['事件属性', '<path d="M1 1" onload="alert(1)"/>'],
+    ['javascript 引用', '<path d="M1 1" href="javascript:alert(1)"/>'],
+    ['外部 src', '<path d="M1 1" src="https://example.invalid/x.png"/>'],
+    ['foreignObject', '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>'],
+    ['嵌套 svg', '<svg><path d="M1 1"/></svg>'],
+    ['重复属性', '<path d="M1 1" d="M2 2"/>'],
+    ['命名空间前缀', '<svg:path d="M1 1"/>'],
+    ['命名空间声明', '<path xmlns="http://www.w3.org/2000/svg" d="M1 1"/>'],
+    ['script', '<script>alert(1)</script>'],
+    ['image', '<image href="https://example.invalid/x.png"/>'],
+    ['use', '<use href="#x"/>'],
+    ['style / class / id', '<path d="M1 1" style="fill:red" class="x" id="x"/>'],
+    ['animate', '<animate attributeName="href" values="javascript:alert(1)"/>'],
+    ['文本', '<path d="M1 1">not-a-shape</path>'],
+    ['注释', '<!-- hidden --><path d="M1 1"/>'],
+    ['CDATA', '<path d="M1 1"><![CDATA[x]]></path>'],
+    ['DOCTYPE', '<!DOCTYPE svg><path d="M1 1"/>'],
+    ['解析失败', '<path d="M1 1">'],
+  ])('拒绝 %s', (_label, svg) => {
+    expect(iconFromSvg(svg)).toBeUndefined()
+  })
+
+  it('拒绝超过 16KiB、64 个元素或深度 4 的片段', () => {
+    expect(iconFromSvg(`<path d="${'x'.repeat(16 * 1024)}"/>`)).toBeUndefined()
+    expect(iconFromSvg(`<path d="${'é'.repeat(9000)}"/>`)).toBeUndefined()
+    expect(iconFromSvg('<circle cx="1" cy="1" r="1"/>'.repeat(65))).toBeUndefined()
+    expect(
+      iconFromSvg('<path><circle><rect><line><polyline><polygon/></polyline></line></rect></circle></path>')
+    ).toBeUndefined()
+    expect(iconFromSvg('<circle cx="1" cy="1" r="1"/>'.repeat(64))).toBeTruthy()
+  })
+
+  it('DOMParser 不可用时按未声明处理', () => {
+    vi.stubGlobal('DOMParser', undefined)
+    try {
+      expect(iconFromSvg(PATH_A)).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('非法 plugin_icon 回退到既有登记链', () => {
+    const fallback = iconForNode({ kind: 'plugin_manager', name: 'session' })
+    expect(
+      iconForNode({ kind: 'plugin_manager', name: 'session', plugin_icon: '<path onclick="x()"/>' })
+    ).toBe(fallback)
   })
 })
 

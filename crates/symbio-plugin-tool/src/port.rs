@@ -37,7 +37,8 @@ use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{json, Map, Value};
+use url::Url;
 
 use crate::breaker::{CircuitBreaker, GateDecision};
 use crate::declarations::EVENT_AUTHZ_DENIED;
@@ -2647,9 +2648,9 @@ fn resolve(wire: &str, aliases: &std::collections::BTreeMap<String, String>) -> 
     Some(first.0.clone())
 }
 
-/// 参数摘要：截断到 `max_bytes`，落在字符边界上（多字节字符安全）。
+/// 参数摘要：仅保留诊断白名单字段，其余值只记录形状；截断落在字符边界上。
 fn args_summary(args: &serde_json::Value, max_bytes: usize) -> String {
-    let s = args.to_string();
+    let s = log_args(args).to_string();
     if s.len() <= max_bytes {
         s
     } else {
@@ -2657,7 +2658,88 @@ fn args_summary(args: &serde_json::Value, max_bytes: usize) -> String {
         while end > 0 && !s.is_char_boundary(end) {
             end -= 1;
         }
-        format!("{}…(len={})", &s[..end], s.len())
+        format!("{}…(len={})", &s[..end], args.to_string().len())
+    }
+}
+
+fn log_args(args: &Value) -> Value {
+    let Some(fields) = args.as_object() else {
+        return log_redacted_shape(args);
+    };
+    let mut summary = Map::new();
+    for (key, value) in fields {
+        let normalized = key.to_ascii_lowercase();
+        let projected = if is_safe_log_key(&normalized) {
+            log_safe_value(&normalized, value)
+        } else {
+            log_redacted_shape(value)
+        };
+        summary.insert(key.clone(), projected);
+    }
+    Value::Object(summary)
+}
+
+fn is_safe_log_key(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().as_str(),
+        "path"
+            | "paths"
+            | "workdir"
+            | "cwd"
+            | "session_id"
+            | "agent_id"
+            | "tool_call_id"
+            | "timeout"
+            | "timeout_secs"
+            | "limit"
+            | "offset"
+            | "depth"
+            | "recursive"
+            | "method"
+            | "operation"
+            | "enabled"
+            | "dry_run"
+            | "url"
+            | "base_url"
+    )
+}
+
+fn log_safe_value(key: &str, value: &Value) -> Value {
+    match value {
+        Value::String(text) if matches!(key, "url" | "base_url") => log_url(text),
+        Value::Array(items) if key == "paths" => Value::Array(items.iter().map(log_path).collect()),
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => value.clone(),
+        _ => log_redacted_shape(value),
+    }
+}
+
+fn log_path(value: &Value) -> Value {
+    match value {
+        Value::String(path) => Value::String(path.clone()),
+        _ => log_redacted_shape(value),
+    }
+}
+
+fn log_url(raw: &str) -> Value {
+    match Url::parse(raw) {
+        Ok(mut url) => {
+            if url.set_username("").is_err() || url.set_password(None).is_err() {
+                return log_redacted_shape(&Value::String(raw.to_string()));
+            }
+            url.set_query(None);
+            url.set_fragment(None);
+            Value::String(url.to_string())
+        }
+        Err(_) => log_redacted_shape(&Value::String(raw.to_string())),
+    }
+}
+
+fn log_redacted_shape(value: &Value) -> Value {
+    match value {
+        Value::String(text) => json!({ "redacted": "string", "bytes": text.len() }),
+        Value::Array(items) => json!({ "redacted": "array", "len": items.len() }),
+        Value::Object(fields) => json!({ "redacted": "object", "keys": fields.len() }),
+        _ => json!({ "redacted": true }),
     }
 }
 

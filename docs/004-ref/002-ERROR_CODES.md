@@ -43,7 +43,7 @@ impl PluginError {
 | `NOT_FOUND` | 404 | 路由路径不存在或子插件未找到 | 路径拼写错误、插件未注册 |
 | `VALIDATION_ERROR` | 400 | 输入参数格式或内容校验不通过 | payload 缺少必填字段 |
 | `INTERNAL_ERROR` | 500 | 内部执行异常 | 代码 panic、外部 API 异常 |
-| `TIMEOUT` | 408 | 请求超时 | 网络延迟、LLM 响应慢 |
+| `TIMEOUT` | 408 / 504 | 请求或上游流超时 | 请求读取超时；一次性调用消费流时 30 秒无新帧 |
 | `FORBIDDEN` | 403 | 权限不足或触发安全策略 | Shell 命令被策略拦截 |
 | `NOT_IMPLEMENTED` | 501 | 插件调用未实现 | 插件未实现该子路径 |
 | `RATE_LIMITED` | 429 | 请求频率受限 | 触发限流策略 |

@@ -4474,6 +4474,7 @@ dependencies = [
  "dirs 6.0.0",
  "indexmap 2.14.2",
  "inventory",
+ "quick-xml",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -4705,6 +4706,7 @@ dependencies = [
  "url",
  "uuid",
  "which",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -4940,6 +4942,7 @@ dependencies = [
  "symbio-providers",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

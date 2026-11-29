@@ -34,13 +34,22 @@ fn make_ctx(
     sink: ExecEventSink,
     target: Option<&str>,
 ) -> Arc<dyn PluginInvokeRequest> {
+    make_ctx_with_abort(command, sink, target, ExecAbortSignal::new())
+}
+
+fn make_ctx_with_abort(
+    command: &str,
+    sink: ExecEventSink,
+    target: Option<&str>,
+    abort: ExecAbortSignal,
+) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(None, None);
     req.set(symbio_plugin_api::WORKDIR, ".".to_string());
     if let Some(tool_call_id) = target {
         req.set(symbio_plugin_api::TOOL_CALL_ID, tool_call_id.to_string());
     }
     req.set(symbio_plugin_api::EVENT_SINK, sink);
-    req.set(symbio_plugin_api::ABORT_SIGNAL, ExecAbortSignal::new());
+    req.set(symbio_plugin_api::ABORT_SIGNAL, abort);
     // 用裸字面量而非 PLUGIN_PAYLOAD_KEY：本行同时验证「桶名就是 "payload"」这一契约。
     // 这里刻意不带 approved：模型参数不是授权，测试夹具也不能伪造授权。
     req.set_raw("payload", Arc::new(json!({ "command": command })));
@@ -289,6 +298,107 @@ async fn prepare_trusts_only_the_collector_ctx_marker() {
         .await
         .expect("collector 可信标记应允许已批准的高风险命令");
     assert_eq!(risk, CapabilityRiskLevel::High);
+}
+
+#[cfg(windows)]
+mod process_tree_tests {
+    use super::*;
+    use base64::Engine;
+    use std::path::Path;
+
+    fn powershell_sleep_command(pid_file: &Path) -> String {
+        let path = pid_file.to_string_lossy().replace('\'', "''");
+        let script = format!(
+            "$pid | Set-Content -LiteralPath '{path}' -Encoding ascii; Start-Sleep -Seconds 30"
+        );
+        let encoded: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        format!(
+            "powershell.exe -NoProfile -EncodedCommand {}",
+            base64::engine::general_purpose::STANDARD.encode(encoded)
+        )
+    }
+
+    async fn wait_for_pid_file(path: &Path) -> u32 {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(text) = tokio::fs::read_to_string(path).await {
+                    if let Ok(pid) = text.trim().parse() {
+                        return pid;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("PowerShell 子进程应写入 PID")
+    }
+
+    async fn assert_process_exited(pid: u32) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let output = tokio::process::Command::new("tasklist")
+                    .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+                    .output()
+                    .await
+                    .expect("查询子进程状态");
+                assert!(output.status.success(), "tasklist 应成功");
+                let listing = String::from_utf8_lossy(&output.stdout);
+                if !listing.contains(&format!("\"{pid}\"")) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("孙进程 {pid} 在终止后仍存活"));
+    }
+
+    #[tokio::test]
+    async fn timeout_terminates_descendants_holding_output_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("timeout.pid");
+        let command = powershell_sleep_command(&pid_file);
+        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 1);
+        let (sink, _) = recording_sink();
+        let ctx = make_ctx(&command, sink, Some("tc-timeout-tree"));
+
+        let result = tokio::time::timeout(Duration::from_secs(10), exec(&tool, ctx))
+            .await
+            .expect("超时收尾不应被输出管道 EOF 阻塞");
+        let value = result.unwrap();
+        let output = value["output"].as_str().unwrap();
+        assert!(
+            output.contains("[terminated: timeout]"),
+            "unexpected output: {output}"
+        );
+        assert_process_exited(wait_for_pid_file(&pid_file).await).await;
+    }
+
+    #[tokio::test]
+    async fn cancellation_terminates_descendants_holding_output_pipes() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("cancel.pid");
+        let command = powershell_sleep_command(&pid_file);
+        let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 30);
+        let (sink, _) = recording_sink();
+        let abort = ExecAbortSignal::new();
+        let ctx = make_ctx_with_abort(&command, sink, Some("tc-cancel-tree"), abort.clone());
+
+        let task_tool = tool.clone();
+        let task = tokio::spawn(async move { exec(&task_tool, ctx).await });
+        let pid = wait_for_pid_file(&pid_file).await;
+        abort.abort();
+        let value = tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .expect("取消收尾不应被输出管道 EOF 阻塞")
+            .unwrap()
+            .unwrap();
+        assert!(value["output"]
+            .as_str()
+            .unwrap()
+            .contains("[terminated: cancelled]"));
+        assert_process_exited(pid).await;
+    }
 }
 
 // ── ctx 读取口径 ──────────────────────────────────────────────────────

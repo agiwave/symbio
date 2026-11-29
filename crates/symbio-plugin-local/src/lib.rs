@@ -8,6 +8,7 @@ mod content_search;
 mod local_config;
 mod plugin;
 mod policy;
+mod process_tree;
 mod shell;
 mod system;
 mod todo_write;

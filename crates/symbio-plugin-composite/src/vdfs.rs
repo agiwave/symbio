@@ -78,7 +78,7 @@ use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::{descend_addr, vdfs_host_ctx};
 use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption};
 use symbio_plugin_api::{
-    Plugin, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, Registry,
+    Plugin, PluginDir, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, Registry,
     CONFIGURABLE_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
 };
 use symbio_plugin_api::{
@@ -302,9 +302,9 @@ impl CompositeVdfs {
             meta.root_access,
         );
         n.description = identity.description;
-        // 图标 SVG 内容：挂载点已构造，直接取 `PluginMeta.icon`（与身份投影同源；
-        // 停用的挂载点本就不存在）。前端直接渲染这段内容，未声明则走类别兜底。
-        if let Some(icon) = meta.icon.as_deref() {
+        // 图标与 manifest 走同一道严格校验 / 规范化，绝不把 `PluginMeta` 原串发上线。
+        // 停用的挂载点本就不存在；非法值按未声明处理，由前端走类别兜底。
+        if let Some(icon) = meta.icon.as_deref().and_then(PluginDir::normalize_svg_icon) {
             n.attributes
                 .insert("plugin_icon".to_string(), serde_json::json!(icon));
         }

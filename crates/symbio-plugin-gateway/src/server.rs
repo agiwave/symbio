@@ -238,7 +238,7 @@ impl GatewayIngress {
                 if let Some(ticket) = &ticket {
                     ticket.release();
                 }
-                HttpResponse::json(400, serde_json::json!({ "error": error }))
+                error.into_response()
             }
         }
     }

@@ -20,8 +20,9 @@ pub use tokio_util::sync::CancellationToken;
 /// 将插件载荷按一次性 HTTP 语义交付。
 ///
 /// `Data` / `Empty` 立即成为 JSON 响应；`Session` 消费到 EOF（单帧等待 30 秒），
-/// 保留最后一帧数据并主动取消订阅。WebSocket 与 SSE 使用同一份载荷分类。
-pub use server::payload_response;
+/// 保留最后一帧数据并主动取消订阅。静默超时、取消、空流与流错误分别返回
+/// `504 TIMEOUT`、`499 ABORTED`、`502 STREAM_ERROR`。WebSocket 与 SSE 使用同一份载荷分类。
+pub use server::{payload_response, PayloadResponseError};
 
 /// 入站监听配置。
 #[derive(Debug, Clone)]

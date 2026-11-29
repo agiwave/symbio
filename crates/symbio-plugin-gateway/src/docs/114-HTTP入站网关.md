@@ -134,7 +134,7 @@ POST /api/v1/invoke
 ```
 
 → `200` + `PluginPayloadWire`：`{ "type": "Data", "data": {...} }`
-→ 后端返回 `Session` 通道时：服务端消费到 EOF（30s 超时兜底）后回**最后一帧**（语义对齐前端 `callPlugin` 的一次性调用）
+→ 后端返回 `Session` 通道时：服务端消费到 EOF 后回**最后一帧**；30s 无新帧返回 `504 TIMEOUT`，取消返回 `499 ABORTED`，无数据关闭或错误帧返回 `502 STREAM_ERROR`，均不伪装成 `200/null`
 → 后端返回 `Native` 时：`400 {"error":"该路径返回进程内原生对象，不支持跨传输调用"}`（**不静默返回 null**）
 
 #### 5.1.1 重放防护：`Idempotency-Key`

@@ -56,7 +56,7 @@ use symbio_plugin_api::{
     DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
 };
 use symbio_plugin_api::{
-    Plugin, PluginEntry, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    Plugin, PluginDir, PluginEntry, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, CONFIGURABLE_VISITOR, PLUGIN_FILE,
     PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER,
     PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
@@ -233,14 +233,15 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
     let mut n = VdfsNode::file(entry.name.clone(), title, VdfsAccess::READ_WRITE);
     n.kind = PLUGIN_ID_MANAGER.to_string();
     n.ext = Some(VDFS_EXT_FORM.to_string());
-    // 插件在 `PluginMeta.icon` 自给的 SVG 图元内容（经 manifest 投影，停用也有）
-    // 透传到节点顶层属性——前端 `iconForNode` 直接渲染这段内容，图形由插件决定，
-    // 未声明的插件才走齿轮兜底。后端只透传内容，不解释视觉。
-    if let Some(icon) = entry.icon.as_deref() {
-        n.attributes.insert(
-            "plugin_icon".to_string(),
-            serde_json::Value::String(icon.to_string()),
-        );
+    // 注册表身份已经过规范化；投影节点前再调用同一函数，避免其它合法构造
+    // `PluginEntry` 的路径绕过收口。非法值不带该属性，由前端走类别兜底。
+    if let Some(icon) = entry
+        .icon
+        .as_deref()
+        .and_then(PluginDir::normalize_svg_icon)
+    {
+        n.attributes
+            .insert("plugin_icon".to_string(), serde_json::Value::String(icon));
     }
     let mut tags = vec![Value::String(assembly_label(entry).to_string())];
     if entry.required {

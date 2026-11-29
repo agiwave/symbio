@@ -193,7 +193,7 @@ fn args_summary_handles_multibyte_args() {
     use serde_json::json;
 
     let payload = "参数摘要：截断到 max_chars，用于日志打印（避免超长参数刷屏）。".repeat(8);
-    let args = json!({ "path": "a.rs", "content": payload });
+    let args = json!({ "path": payload, "content": "正文不进入日志" });
 
     for max in [1usize, 2, 3, 199, 200, 201, 512] {
         let s = args_summary(&args, max);
@@ -207,8 +207,58 @@ fn args_summary_handles_multibyte_args() {
     let long = args_summary(&args, 200);
     assert!(long.ends_with(&format!("(len={})", args.to_string().len())));
     assert!(long.contains('…'));
+}
 
-    assert_eq!(args_summary(&json!({"a": 1}), 200), "{\"a\":1}");
+#[test]
+fn args_summary_redacts_credentials_bodies_commands_and_unknown_values() {
+    use serde_json::json;
+
+    let args = json!({
+        "path": "src/main.rs",
+        "paths": ["src/lib.rs", "src/main.rs"],
+        "URL": "https://user:pass@example.com/api?token=secret#fragment",
+        "content": "private file body",
+        "command": "curl -H 'Authorization: Bearer secret'",
+        "api_key": "sk-secret",
+        "headers": { "Authorization": "Bearer secret" },
+        "env": { "TOKEN": "secret" },
+        "messages": [{ "role": "user", "content": "private prompt" }],
+        "unknown": { "nested": "do-not-log" },
+        "timeout": 30,
+        "dry_run": false
+    });
+    let summary = args_summary(&args, 4096);
+    let projected: serde_json::Value = serde_json::from_str(&summary).expect("summary JSON");
+
+    assert_eq!(projected["path"], "src/main.rs");
+    assert_eq!(projected["paths"], json!(["src/lib.rs", "src/main.rs"]));
+    assert_eq!(projected["timeout"], 30);
+    assert_eq!(projected["dry_run"], false);
+    assert_eq!(projected["URL"], "https://example.com/api");
+    for key in [
+        "content", "command", "api_key", "headers", "env", "messages", "unknown",
+    ] {
+        assert!(
+            projected[key].get("redacted").is_some(),
+            "{key} 必须只记录形状"
+        );
+    }
+    for secret in [
+        "private file body",
+        "Authorization",
+        "sk-secret",
+        "Bearer secret",
+        "private prompt",
+        "do-not-log",
+        "user:pass",
+        "token=secret",
+        "#fragment",
+    ] {
+        assert!(
+            !summary.contains(secret),
+            "日志摘要泄漏了 {secret}: {summary}"
+        );
+    }
 }
 
 // ==================== 工具执行期间的中止感知 ====================

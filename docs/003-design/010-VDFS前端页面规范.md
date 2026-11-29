@@ -80,7 +80,7 @@ deps: [DE-009-VDFS规范]
 | `registry/messageFacts.ts` / `messagePresentation.ts` / `messageRouting.ts` | 消息域按职责分到的三块：`节点 → facets`（摊平与谓词）/ `facets → 呈现取值`（文案与折叠策略）/ `标识 → 组件`的登记表 |
 | `registry/messageRenderers.ts` | `标识 → 组件`（唯一装配点，登记具体组件） |
 | `registry/factory.ts` | 「标识 → 组件 + 兜底」注册表机制（上列两域各声明一次，机制只有一份） |
-| `registry/vdfsIcons.ts` | 图标映射（`kind` / `kind:ext` → SVG）+ 动作图标 |
+| `registry/vdfsIcons.ts` | 图标映射（`kind` / `kind:ext` → SVG）+ 动作图标 + 插件 SVG 白名单剪枝 |
 | `components/common/Workbench.vue` | **三栏容器原语**（纯插槽装配，无数据逻辑）：左导航 + 中列表 + 右详情 |
 | `components/common/VdfsCard.vue` | 资源卡片（中栏列表项的呈现件） |
 | `components/vdfs/DetailShell.vue` | 详情渲染器公共外壳（标题 + 动作区 + 错误条） |
@@ -268,6 +268,22 @@ deps: [DE-009-VDFS规范]
   目录即离开定住态；之后的重同步 / 刷新收敛不得把路由里那次到达的选择抢回来。
 - **形状不对不猜**：带分隔符 / `..` / 空值的选中项一律当作「没选中」，落到目录页
  （不拿一个能拼出界外地址的字符串去做 join）。
+
+### 4.6 插件图标的信任契约
+
+- **插件只声明图元，不获得 HTML / SVG 执行能力**：`PluginMeta.icon` 与 manifest 的
+  `plugin_icon` 都是 SVG 片段。后端统一用 XML 解析器严格校验并重建，只允许
+  `path/circle/ellipse/rect/line/polyline/polygon` 及逐标签几何属性；外壳、命名空间、
+  文本、注释、CDATA、DOCTYPE、事件属性、引用与样式属性均拒绝。输入上限为 16KiB、
+  64 个元素、深度 4。
+- **两条发射链同一口径**：manifest 身份经规范化后进入 `PluginEntry`，挂载点直接从
+  `PluginMeta.icon` 发射时也调用同一函数；插件管理投影不得绕过。非法值一律视为
+  **未声明图标**，不插入 `plugin_icon`，前端回退到既有 `kind` / 名字登记链。
+- **前端纵深剪枝**：`iconFromSvg` 用 `DOMParser` 再按同一标签 / 属性白名单检查，
+  从白名单元素重建规范片段后才进入 `innerHTML`；解析失败或不支持该环境同样回退。
+  内置 `svgIcon` 常量属于可信前端资产，不经这条插件数据通道。
+- **边界**：以上是图标数据的白名单收敛，**不承诺 CSP**，也不把 CSP 当作本契约的
+  替代品。CSP 策略与部署配置留作后续独立工作。
 
 ---
 

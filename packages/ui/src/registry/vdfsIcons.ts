@@ -5,9 +5,9 @@
  * - 资源的**存在性/能力/寻址/顺序/标签**一律来自 VDFS（`<根>` 挂载点与节点），
  *   前端不硬编码类型清单；
  * - **插件图标由插件自己给**：插件在 `PluginMeta.icon` 里写 SVG 图元内容本身
- *   （`<path .../>` 串），经 manifest 投影、后端透传到节点 `plugin_icon`；
- *   前端拿过来直接包进 `<svg>` 壳渲染（[`iconFromSvg`]），**不维护任何名字→图
- *   字典**——图标长什么样完全由插件决定，前端只提供统一的画布与尺寸。
+ *   （`<path .../>` 串），经 manifest 严格规范化、后端投影到节点 `plugin_icon`；
+ *   前端用 `DOMParser` 再按同一白名单剪枝并重建，才包进 `<svg>` 壳渲染
+ *   （[`iconFromSvg`]），**不维护任何名字→图字典**。非法图标回退到内置登记链。
  * - 本模块另维护**机制级**的少量映射：动作按钮图标、详情字段的 emoji 图标
  *   （这两类由后端给语义名，前端映射到视觉，与插件自报图标是两套机制）。
  *
@@ -56,8 +56,8 @@ export function registerVdfsIcon(kind: string, icon: Component): void {
  * ## 回退链：**具体在前、笼统在后**
  *
  * 0. `plugin_icon`      —— **自报优先**：插件在 `PluginMeta.icon` 写的 SVG 图元内容
- *                          （节点顶层属性 `plugin_icon`），前端直接包进 `<svg>` 壳渲染。
- *                          这是「每个插件自己决定图标」的落点——内容来自插件，前端零字典。
+ *                          （节点顶层属性 `plugin_icon`），经后端规范化与本模块剪枝后
+ *                          包进 `<svg>` 壳渲染。非法内容按未自报处理，退回登记链。
  * 1. `kind:config_type` —— 项级（同一 kind 下按分区/扩展名分图）
  * 2. `config_type`      —— 配置键（部分分区把图标登记在**裸分区名**上：
  *                          `appearance` / `session` / `about` …）
@@ -93,9 +93,9 @@ export function iconForNode(node: {
   const kind = node.kind ?? ''
   const name = node.name ?? ''
   const ext = extOf(node as VdfsIconTarget)
-  // 0. 自报优先：`plugin_icon` 携带的是插件自述里给出的 **SVG 图元内容本身**
-  //    （如 `<path d="..."/>`），不是图标名——前端不维护任何「名→图」字典，
-  //    拿过来直接渲染。非字符串 / 空串按「未自报」处理，退回登记链兜底。
+  // 0. 自报优先：`plugin_icon` 是插件自述的 SVG 图元内容，不是图标名。
+  //    后端已规范化；这里再用 DOMParser 剪枝重建。非字符串 / 空串 / 非法内容
+  //    都按「未自报」处理，退回登记链兜底。
   const selfDeclared = iconFromSvg((node as VdfsIconTarget).plugin_icon)
   return (
     selfDeclared ?? //                                0. 插件自报的 SVG 内容
@@ -208,26 +208,136 @@ function svgIcon(inner: string): Component {
 /**
  * 把插件自报的 SVG 图元内容变成图标组件（**内容即图标**，无名字字典）。
  *
- * 内容来自 `node.plugin_icon`——插件在 `PluginMeta.icon` 里写的 SVG 图元串
- * （如 `<path d="..."/><circle .../>`），经 manifest 投影、后端透传至此。
- * 前端不解释、不查表，只把它包进统一的 `<svg viewBox="0 0 24 24">` 壳里；
- * 因此图标长什么样完全由插件决定。同串缓存复用，避免同一图标反复建组件。
- *
- * ⚠️ 只认**图元内容**：以 `<` 起头才画。旧版清单存的是图标**名字**
- * （`session` / `terminal` … 前的语义），把它当内容包进 `<svg>` 会渲染出
- * 一片空白——图标位空着正是这么来的。这类旧值按「未自报」处理，让 `iconForNode`
- * 回退到既有登记链；装配期后端会把它迁移成插件自给的图元串。
+ * 内容先由后端严格校验并规范化；前端仍不信任线路数据，而是用 `DOMParser`
+ * 按同一标签 / 属性白名单剪枝并重建，只有重建后的片段才进入 `innerHTML`。
+ * 解析失败、环境不支持或内容非法均返回 `undefined`，由 `iconForNode` 回退。
+ * 规范串缓存复用，避免同一图标反复建组件。
  */
 const svgComponentCache = new Map<string, Component>()
 
 export function iconFromSvg(value: unknown): Component | undefined {
   if (typeof value !== 'string' || !value.trim().startsWith('<')) return undefined
-  let comp = svgComponentCache.get(value)
+  const normalized = normalizePluginSvg(value)
+  if (!normalized) return undefined
+  let comp = svgComponentCache.get(normalized)
   if (!comp) {
-    comp = svgIcon(value)
-    svgComponentCache.set(value, comp)
+    comp = svgIcon(normalized)
+    svgComponentCache.set(normalized, comp)
   }
   return comp
+}
+
+/** 与后端一致的分片上限和逐标签属性白名单。 */
+const SVG_ICON_MAX_BYTES = 16 * 1024
+const SVG_ICON_MAX_ELEMENTS = 64
+const SVG_ICON_MAX_DEPTH = 4
+const SVG_SHAPE_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  path: ['d'],
+  circle: ['cx', 'cy', 'r'],
+  ellipse: ['cx', 'cy', 'rx', 'ry'],
+  rect: ['x', 'y', 'width', 'height', 'rx', 'ry'],
+  line: ['x1', 'y1', 'x2', 'y2'],
+  polyline: ['points'],
+  polygon: ['points'],
+}
+
+function escapeSvgAttribute(value: string): string {
+  const escaped: Record<string, string> = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&apos;',
+  }
+  return value.replace(/[&<>"']/g, (char) => escaped[char] ?? char)
+}
+
+/** 某些 DOM 实现会丢弃重复属性；在原始起始标签上先查重，保证各环境一致。 */
+function hasDuplicateSvgAttributes(value: string): boolean {
+  const startTag = /<([A-Za-z_][\w:.-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g
+  for (const tag of value.matchAll(startTag)) {
+    const seen = new Set<string>()
+    const attribute = /([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'))?/g
+    for (const attr of (tag[2] ?? '').matchAll(attribute)) {
+      const name = attr[1]
+      if (!name) continue
+      if (seen.has(name)) return true
+      seen.add(name)
+    }
+  }
+  return false
+}
+
+/** 只从已解析的白名单元素重建字符串；不把原始节点或原始属性序列化回 innerHTML。 */
+function pruneSvgChildren(
+  parent: Element,
+  depth: number,
+  state: { elements: number },
+): string | null {
+  let out = ''
+  for (const node of Array.from(parent.childNodes)) {
+    if (node.nodeType === 3) {
+      if (!/^[\t\n\r ]*$/.test(node.textContent ?? '')) return null
+      continue
+    }
+    if (node.nodeType !== 1 || depth > SVG_ICON_MAX_DEPTH) return null
+    const element = node as Element
+    const tag = element.tagName
+    const allowed = SVG_SHAPE_ATTRIBUTES[tag]
+    // XML 解析下的无命名空间片段没有 namespaceURI；任何显式命名空间都拒绝。
+    if (!allowed || tag.includes(':') || element.namespaceURI !== null) return null
+
+    state.elements += 1
+    if (state.elements > SVG_ICON_MAX_ELEMENTS) return null
+    const attrs = Array.from(element.attributes)
+    if (attrs.length > allowed.length) return null
+    const seen = new Set<string>()
+    for (const attr of attrs) {
+      if (
+        attr.namespaceURI !== null ||
+        attr.name.includes(':') ||
+        !allowed.includes(attr.name) ||
+        seen.has(attr.name)
+      ) {
+        return null
+      }
+      seen.add(attr.name)
+    }
+
+    out += `<${tag}`
+    for (const name of allowed) {
+      if (!seen.has(name)) continue
+      out += ` ${name}="${escapeSvgAttribute(element.getAttribute(name) ?? '')}"`
+    }
+    const children = pruneSvgChildren(element, depth + 1, state)
+    if (children === null) return null
+    out += children ? `>${children}</${tag}>` : '/>'
+  }
+  return out
+}
+
+/** 前端纵深防御：解析失败 / 不支持 DOMParser 时按未声明处理。 */
+function normalizePluginSvg(value: string): string | undefined {
+  if (
+    typeof DOMParser === 'undefined' ||
+    typeof TextEncoder === 'undefined' ||
+    value.length > SVG_ICON_MAX_BYTES ||
+    hasDuplicateSvgAttributes(value) ||
+    new TextEncoder().encode(value).byteLength > SVG_ICON_MAX_BYTES
+  ) {
+    return undefined
+  }
+  try {
+    // 包一层仅用于把多个片段根解析成 XML；外壳本身随后被拒绝，绝不进入输出。
+    const doc = new DOMParser().parseFromString(`<svg>${value}</svg>`, 'image/svg+xml')
+    if (doc.getElementsByTagName('parsererror').length > 0) return undefined
+    const root = doc.documentElement
+    if (root.tagName !== 'svg' || root.attributes.length > 0) return undefined
+    const normalized = pruneSvgChildren(root, 1, { elements: 0 })
+    return normalized || undefined
+  } catch {
+    return undefined
+  }
 }
 
 // 设置分区图标

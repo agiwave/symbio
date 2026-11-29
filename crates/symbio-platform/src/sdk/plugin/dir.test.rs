@@ -234,7 +234,7 @@ fn seed_identity_fills_missing_keys_only() {
         .with_description("一句话说明")
         .with_version("1.2.0")
         .with_author("someone")
-        // 图标内容由插件自给：一段 SVG 图元串，原样投影、前端直接渲染
+        // 图标内容由插件自给：一段 SVG 图元串，严格校验后规范化投影
         .with_icon(r#"<circle cx="12" cy="12" r="10"/>"#);
 
     // 全缺失 → 全补
@@ -266,7 +266,7 @@ fn seed_identity_fills_missing_keys_only() {
     assert_eq!(
         id.icon.as_deref(),
         Some(r#"<circle cx="12" cy="12" r="10"/>"#),
-        "SVG 图元内容原样随投影补齐（含引号，YAML 往返不丢）"
+        "规范化图元内容随投影补齐（含引号，YAML 往返不丢）"
     );
 }
 
@@ -332,6 +332,175 @@ fn seed_identity_preserves_declared_svg_icon() {
     d.seed_identity(&PluginMeta::new("demo", "演示").with_icon(r#"<path d="M1 1h1"/>"#))
         .unwrap();
     assert_eq!(d.identity().icon.as_deref(), Some(custom));
+}
+
+/// 统一收口：合法片段按白名单重建，绝不透传原始属性顺序 / 引号 / 空白。
+#[test]
+fn svg_icon_is_strictly_normalized() {
+    let raw =
+        r#" <rect ry='2' x='1' width = "4" height="5" rx = '3' y='2' /> <path d='M1 &amp; 2'/> "#;
+    assert_eq!(
+        PluginDir::normalize_svg_icon(raw).as_deref(),
+        Some(r#"<rect x="1" y="2" width="4" height="5" rx="3" ry="2"/><path d="M1 &amp; 2"/>"#)
+    );
+
+    let all_shapes = concat!(
+        r#"<path d="M1 1h2"/><circle cx="1" cy="2" r="3"/>"#,
+        r#"<ellipse cx="1" cy="2" rx="3" ry="4"/>"#,
+        r#"<rect x="1" y="2" width="3" height="4" rx="5" ry="6"/>"#,
+        r#"<line x1="1" y1="2" x2="3" y2="4"/>"#,
+        r#"<polyline points="1,2 3,4"/><polygon points="1,2 3,4 5,6"/>"#,
+    );
+    assert_eq!(
+        PluginDir::normalize_svg_icon(all_shapes).as_deref(),
+        Some(all_shapes)
+    );
+    assert!(PluginDir::normalize_svg_icon(" \n\t").is_none());
+}
+
+#[test]
+fn svg_icon_rejects_active_markup_and_non_whitelist_syntax() {
+    let rejected = [
+        r#"<svg><path d="M1 1"/></svg>"#,
+        r#"<svg:path d="M1 1"/>"#,
+        r#"<path xmlns="http://www.w3.org/2000/svg" d="M1 1"/>"#,
+        r#"<path xlink:href="javascript:alert(1)" d="M1 1"/>"#,
+        r#"<script>alert(1)</script>"#,
+        r#"<foreignObject><div>xmlns</div></foreignObject>"#,
+        r#"<image href="https://example.invalid/x.png"/>"#,
+        r##"<use href="#x"/><a href="javascript:alert(1)"/>"##,
+        r#"<style>path{fill:red}</style>"#,
+        r#"<animate attributeName="href" values="javascript:alert(1)"/>"#,
+        r#"<text>not-a-shape</text>"#,
+        r#"<path d="M1 1">text</path>"#,
+        r#"<!-- hidden --><path d="M1 1"/>"#,
+        r#"<path d="M1 1"><![CDATA[x]]></path>"#,
+        r#"<!DOCTYPE svg><path d="M1 1"/>"#,
+        r#"<?xml version="1.0"?><path d="M1 1"/>"#,
+        r#"<path d="M1 1" d="M2 2"/>"#,
+        r#"<path d="M1 1" onload="alert(1)"/>"#,
+        r#"<path d="M1 1" href="javascript:alert(1)"/>"#,
+        r#"<path d="M1 1" src="https://example.invalid/x.png"/>"#,
+        r#"<path d="M1 1" style="fill:red" class="x" id="x"/>"#,
+        r#"<circle cx="1" cy="1" r="1" width="2"/>"#,
+        r#"<path d="M1 1">"#,
+        r#"<path></circle>"#,
+    ];
+    for input in rejected {
+        assert!(
+            PluginDir::normalize_svg_icon(input).is_none(),
+            "非法图标不应通过：{input}"
+        );
+    }
+}
+
+#[test]
+fn svg_icon_enforces_size_element_and_depth_limits() {
+    assert!(
+        PluginDir::normalize_svg_icon(&format!(r#"<path d="{}"/>"#, "é".repeat(9000))).is_none()
+    );
+    assert!(
+        PluginDir::normalize_svg_icon(&"<circle cx=\"1\" cy=\"1\" r=\"1\"/>".repeat(65)).is_none()
+    );
+    assert!(
+        PluginDir::normalize_svg_icon(&"<circle cx=\"1\" cy=\"1\" r=\"1\"/>".repeat(64)).is_some()
+    );
+    assert!(PluginDir::normalize_svg_icon(
+        "<path><circle><rect><line><polyline><polygon/></polyline></line></rect></circle></path>"
+    )
+    .is_none());
+    assert!(PluginDir::normalize_svg_icon(
+        "<path><circle><rect><line><polyline/></line></rect></circle></path>"
+    )
+    .is_none());
+    assert!(
+        PluginDir::normalize_svg_icon("<path><circle><rect><line/></rect></circle></path>")
+            .is_some()
+    );
+}
+
+/// identity 是运行期发射口：即使 manifest 被手改，也只能拿到规范片段或 `None`。
+#[test]
+fn identity_normalizes_manifest_icon_and_drops_illegal_values() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let d = dir_at(tmp.path());
+    let raw = r#"<rect ry='2' x='1' width='4' height='5' rx='3' y='2'/>"#;
+    std::fs::write(
+        d.config_path(),
+        serde_json::json!({ PLUGIN_KEY_ICON: raw }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        d.identity().icon.as_deref(),
+        Some(r#"<rect x="1" y="2" width="4" height="5" rx="3" ry="2"/>"#)
+    );
+
+    for bad in [
+        "session",
+        r#"<path onclick="alert(1)"/>"#,
+        r#"<svg><path d="M1 1"/></svg>"#,
+    ] {
+        std::fs::write(
+            d.config_path(),
+            serde_json::json!({ PLUGIN_KEY_ICON: bad }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(d.identity().icon, None, "非法值按未声明处理：{bad}");
+    }
+}
+
+/// seed 同时规范化出厂声明与 manifest 旧值；非法出厂声明不会落盘。
+#[test]
+fn seed_identity_normalizes_both_icon_sources() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let d = dir_at(tmp.path());
+    let meta = PluginMeta::new("demo", "演示").with_icon(r#"<circle r='10' cy='12' cx='12'/>"#);
+    d.seed_identity(&meta).unwrap();
+    assert_eq!(
+        d.read_manifest().unwrap().unwrap()[PLUGIN_KEY_ICON],
+        json!(r#"<circle cx="12" cy="12" r="10"/>"#)
+    );
+
+    std::fs::write(
+        d.config_path(),
+        serde_json::json!({ PLUGIN_KEY_ICON: r#"<path onclick="alert(1)"/>"# }).to_string(),
+    )
+    .unwrap();
+    d.seed_identity(&meta).unwrap();
+    assert_eq!(
+        d.identity().icon.as_deref(),
+        Some(r#"<circle cx="12" cy="12" r="10"/>"#),
+        "manifest 非法图标被合法出厂声明替换"
+    );
+
+    let other = tempfile::TempDir::new().unwrap();
+    let other = dir_at(other.path());
+    other
+        .seed_identity(&PluginMeta::new("demo", "演示").with_icon("session"))
+        .unwrap();
+    assert!(!other
+        .read_manifest()
+        .unwrap()
+        .unwrap()
+        .contains_key(PLUGIN_KEY_ICON));
+}
+
+/// 插件保存配置的保留键路径也不能把非法图标带回 manifest。
+#[test]
+fn saving_config_sanitizes_carried_icon() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let d = dir_at(tmp.path());
+    std::fs::write(
+        d.config_path(),
+        serde_json::json!({ PLUGIN_KEY_ICON: r#"<path href="javascript:alert(1)"/>"# }).to_string(),
+    )
+    .unwrap();
+    d.save(&json!({ "port": 8080 })).unwrap();
+    assert!(!d
+        .read_manifest()
+        .unwrap()
+        .unwrap()
+        .contains_key(PLUGIN_KEY_ICON));
 }
 
 /// 插件写自己的配置**不得冲掉身份与装配位**——它们不是配置

@@ -162,9 +162,9 @@ pub const PLUGIN_KEY_VERSION: &str = "plugin_version";
 pub const PLUGIN_KEY_AUTHOR: &str = "plugin_author";
 /// 身份键：图标的 SVG 图元内容（原 `PluginMeta::icon`）
 ///
-/// 值就是一段 SVG 图元串（如 `<path d="..."/>`），由插件自己写出；后端原样透传、
-/// 前端直接渲染，**没有任何「名字 → 图」映射**。与标题 / 描述一样投影进 manifest
-/// ——停用插件不被构造，列表仍要显示它的图标。
+/// 值是一段经严格校验并重建的 SVG 图元串（如 `<path d="..."/>`），由插件自己声明；
+/// 后端只允许白名单图元与几何属性，前端再做一次剪枝后渲染。与标题 / 描述一样投影进
+/// manifest——停用插件不被构造，列表仍要显示它的图标。
 pub const PLUGIN_KEY_ICON: &str = "plugin_icon";
 
 // ==================== 第三方插件保留键（A5：本期只定义与解析，不强制） ====================
@@ -418,9 +418,9 @@ impl PluginDir {
     /// 之所以能从 manifest 读（而不问 `Plugin::meta()`）：**停用的插件不被构造**，
     /// 而插件列表必须能显示它的名字。。
     ///
-    /// 图标键只接受 SVG 图元内容：老清单里残留的图标**名字**（如
-    /// `session`）不是内容，按未声明处理，交给前端回退链；装配成功的插件会在
-    /// [`Self::seed_identity`] 里把它迁移成插件自给的内容。
+    /// 图标键只接受严格白名单内的 SVG 图元片段。非法值（包括旧清单里的图标
+    /// **名字**，如 `session`）按未声明处理，交给前端回退链；装配成功的插件会在
+    /// [`Self::seed_identity`] 里用插件自给的合法内容替换它。
     pub fn identity(&self) -> PluginIdentity {
         let map = self.read_manifest().ok().flatten().unwrap_or_default();
         PluginIdentity {
@@ -428,8 +428,18 @@ impl PluginDir {
             description: optional_string_of(&map, PLUGIN_KEY_DESCRIPTION),
             version: optional_string_of(&map, PLUGIN_KEY_VERSION),
             author: optional_string_of(&map, PLUGIN_KEY_AUTHOR),
-            icon: optional_string_of(&map, PLUGIN_KEY_ICON).filter(|s| is_svg_icon(s)),
+            icon: optional_string_of(&map, PLUGIN_KEY_ICON)
+                .as_deref()
+                .and_then(PluginDir::normalize_svg_icon),
         }
+    }
+
+    /// 严格校验并重建插件图标片段；非法输入返回 `None`。
+    ///
+    /// 这是 manifest、注册表投影与 VDFS 挂载点共用的唯一后端收口。绝不透传原串：
+    /// 只保留有限图元和逐标签几何属性，并输出固定属性顺序的 XML 片段。
+    pub fn normalize_svg_icon(value: &str) -> Option<String> {
+        normalize_svg_icon_fragment(value)
     }
 
     /// 装配期**一次性投影**出厂身份（`Plugin::meta()`）进 manifest
@@ -438,9 +448,9 @@ impl PluginDir {
     /// 键都在时**不碰文件**——无谓的写盘会搅乱 mtime，而变更通知的消费者只关心
     /// 真正的变化。
     ///
-    /// 图标键有一个例外：旧版清单里存的是图标**名字**，而  起这个键
-    /// 的语义是插件自给的 SVG 图元内容。名字不是内容，按「未落位」处理，用当前
-    /// 插件的出厂内容覆盖；已是 SVG 的值（含用户手写的内容）不覆盖。
+    /// 图标键有一个例外：旧版清单里存的是图标**名字**，或其它不符合白名单的值。
+    /// 它们按「未落位」处理：合法值先规范化，非法值删除，再用当前插件的合法出厂
+    /// 内容补齐；用户手写的合法内容不会被出厂声明覆盖。
     ///
     /// 调用点在容器的装配路径（子插件构造**成功之后**）——那时手里才有 `PluginMeta`。
     /// 停用的插件不被构造、因此不会走到这里；它的身份早在首次装配时就已落位，
@@ -451,6 +461,22 @@ impl PluginDir {
         // 若放在写入前调用，图标迁移刚写下的新值又会被同名旧值盖回去。
         self.carry_over_reserved(&mut map);
         let mut changed = false;
+
+        // manifest 是权威，但其中已有的图标也必须先过同一道收口：合法值规范化，
+        // 非法值按未声明处理，随后才可由出厂声明补回。
+        if let Some(raw) = map.get(PLUGIN_KEY_ICON).and_then(Value::as_str) {
+            match PluginDir::normalize_svg_icon(raw) {
+                Some(icon) if icon != raw => {
+                    map.insert(PLUGIN_KEY_ICON.to_string(), Value::String(icon));
+                    changed = true;
+                }
+                Some(_) => {}
+                None => {
+                    map.remove(PLUGIN_KEY_ICON);
+                    changed = true;
+                }
+            }
+        }
 
         // 逐字段「缺失才补」——与 `identity()` 的字段一一对应，顺序即优先级
         let seeds: [(&str, Option<&str>); 5] = [
@@ -464,19 +490,18 @@ impl PluginDir {
             let Some(text) = value.filter(|s| !s.is_empty()) else {
                 continue;
             };
-            let stale_icon = key == PLUGIN_KEY_ICON
-                && !map
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(is_svg_icon);
-            if map.contains_key(key) && !stale_icon {
+            if map.contains_key(key) {
                 continue;
             }
-            // 不把「名字」重新投影进 manifest——那正是要迁移走的东西。
-            if key == PLUGIN_KEY_ICON && !is_svg_icon(text) {
-                continue;
+            if key == PLUGIN_KEY_ICON {
+                // 不把名字或任何非法 SVG 重新投影进 manifest。
+                let Some(icon) = PluginDir::normalize_svg_icon(text) else {
+                    continue;
+                };
+                map.insert(key.to_string(), Value::String(icon));
+            } else {
+                map.insert(key.to_string(), Value::String(text.to_string()));
             }
-            map.insert(key.to_string(), Value::String(text.to_string()));
             changed = true;
         }
 
@@ -593,9 +618,23 @@ impl PluginDir {
     }
 
     fn write_map(&self, map: &Map<String, Value>) -> Result<(), String> {
+        // 所有写盘路径共用同一道收口，插件保存自己的配置时也不能把旧的 / 手写的
+        // 非法图标原样带回 manifest。
+        let mut map = map.clone();
+        if let Some(raw) = map.get(PLUGIN_KEY_ICON).and_then(Value::as_str) {
+            match PluginDir::normalize_svg_icon(raw) {
+                Some(icon) if icon != raw => {
+                    map.insert(PLUGIN_KEY_ICON.to_string(), Value::String(icon));
+                }
+                Some(_) => {}
+                None => {
+                    map.remove(PLUGIN_KEY_ICON);
+                }
+            }
+        }
         std::fs::create_dir_all(&self.dir)
             .map_err(|e| format!("创建插件目录 {} 失败：{e}", self.dir.display()))?;
-        let text = serde_yaml_ng::to_string(map).map_err(|e| format!("配置序列化失败：{e}"))?;
+        let text = serde_yaml_ng::to_string(&map).map_err(|e| format!("配置序列化失败：{e}"))?;
 
         // 原子写：先写临时文件再 rename 覆盖，避免并发写交错留下半截 YAML
         let path = self.config_path();
@@ -639,7 +678,7 @@ pub struct PluginEntry {
     /// 版本（同上，可为空）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// SVG 图元内容（来自 manifest 的 `plugin_icon`；使用方直接渲染）
+    /// SVG 图元内容（来自 manifest 的 `plugin_icon`，已经严格校验并规范化）
     ///
     /// 与标题 / 描述同源：停用插件不被构造，仍能从 manifest 读到，列表照常显示。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -987,13 +1026,143 @@ fn optional_string_of(map: &Map<String, Value>, key: &str) -> Option<String> {
     }
 }
 
-/// `plugin_icon` 的值是**图元内容**还是旧版遗留的图标名。
+/// 插件图标片段的资源上限。后端与前端使用同一组数值做纵深防御。
+const SVG_ICON_MAX_BYTES: usize = 16 * 1024;
+const SVG_ICON_MAX_ELEMENTS: usize = 64;
+const SVG_ICON_MAX_DEPTH: usize = 4;
+
+/// 返回规范标签名与逐标签属性白名单；任何未列出的标签（包括 `svg` 外壳）均拒绝。
+fn svg_shape_spec(name: &str) -> Option<(&'static str, &'static [&'static str])> {
+    match name {
+        "path" => Some(("path", &["d"])),
+        "circle" => Some(("circle", &["cx", "cy", "r"])),
+        "ellipse" => Some(("ellipse", &["cx", "cy", "rx", "ry"])),
+        "rect" => Some(("rect", &["x", "y", "width", "height", "rx", "ry"])),
+        "line" => Some(("line", &["x1", "y1", "x2", "y2"])),
+        "polyline" => Some(("polyline", &["points"])),
+        "polygon" => Some(("polygon", &["points"])),
+        _ => None,
+    }
+}
+
+fn push_svg_start(out: &mut String, tag: &str, attrs: &[(&str, String)]) {
+    out.push('<');
+    out.push_str(tag);
+    // `attrs` 只含已校验的白名单键；按白名单顺序输出，保证同一语义得到同一规范串。
+    if let Some((_, allowed)) = svg_shape_spec(tag) {
+        for key in allowed {
+            if let Some((_, value)) = attrs.iter().find(|(name, _)| name == key) {
+                out.push(' ');
+                out.push_str(key);
+                out.push_str("=\"");
+                out.push_str(&quick_xml::escape::escape(value.as_str()));
+                out.push('"');
+            }
+        }
+    }
+}
+
+/// 严格解析 SVG **片段**并重建；非法值视为未声明图标。
 ///
-/// 判据只取最小形状——去空白后以 `<` 起头。旧值（`session` / `terminal` /
-/// `settings` …）不含 `<`，因此能被准确认出；图元串（`<path …/><circle …/>`）
-/// 则原样透传，后端不解析、不校验 SVG 语法，那是渲染方的事。
-fn is_svg_icon(value: &str) -> bool {
-    value.trim_start().starts_with('<')
+/// 不接受外壳、命名空间、事件 / 引用 / 样式属性、文本、注释、CDATA、DOCTYPE 或
+/// 处理指令。仅空白文本可出现在图元之间；嵌套深度与元素数也有硬上限。
+fn normalize_svg_icon_fragment(value: &str) -> Option<String> {
+    if value.is_empty() || value.len() > SVG_ICON_MAX_BYTES {
+        return None;
+    }
+
+    let mut reader = quick_xml::Reader::from_str(value);
+    let mut out = String::with_capacity(value.len());
+    let mut stack: Vec<&'static str> = Vec::new();
+    let mut elements = 0usize;
+
+    loop {
+        match reader.read_event().ok()? {
+            quick_xml::events::Event::Start(start) => {
+                let name = start.name().into_inner();
+                let (tag, allowed) = svg_shape_spec(name)?;
+                if name.contains(':') || stack.len() >= SVG_ICON_MAX_DEPTH {
+                    return None;
+                }
+                elements += 1;
+                if elements > SVG_ICON_MAX_ELEMENTS {
+                    return None;
+                }
+
+                let mut attrs: Vec<(&str, String)> = Vec::new();
+                for attr in start.attributes() {
+                    let attr = attr.ok()?;
+                    let key = attr.key.into_inner();
+                    if key.contains(':') || !allowed.contains(&key) {
+                        return None;
+                    }
+                    if attrs.iter().any(|(seen, _)| *seen == key) {
+                        return None;
+                    }
+                    let decoded = attr
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .ok()?;
+                    attrs.push((key, decoded.into_owned()));
+                }
+                push_svg_start(&mut out, tag, &attrs);
+                out.push('>');
+                stack.push(tag);
+            }
+            quick_xml::events::Event::Empty(empty) => {
+                let name = empty.name().into_inner();
+                let (tag, allowed) = svg_shape_spec(name)?;
+                if name.contains(':') || stack.len() >= SVG_ICON_MAX_DEPTH {
+                    return None;
+                }
+                elements += 1;
+                if elements > SVG_ICON_MAX_ELEMENTS {
+                    return None;
+                }
+
+                let mut attrs: Vec<(&str, String)> = Vec::new();
+                for attr in empty.attributes() {
+                    let attr = attr.ok()?;
+                    let key = attr.key.into_inner();
+                    if key.contains(':') || !allowed.contains(&key) {
+                        return None;
+                    }
+                    if attrs.iter().any(|(seen, _)| *seen == key) {
+                        return None;
+                    }
+                    let decoded = attr
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .ok()?;
+                    attrs.push((key, decoded.into_owned()));
+                }
+                push_svg_start(&mut out, tag, &attrs);
+                out.push_str("/>");
+            }
+            quick_xml::events::Event::End(end) => {
+                let tag = stack.pop()?;
+                if end.name().into_inner() != tag {
+                    return None;
+                }
+                out.push_str("</");
+                out.push_str(tag);
+                out.push('>');
+            }
+            quick_xml::events::Event::Text(text)
+                if text
+                    .as_ref()
+                    .bytes()
+                    .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n')) =>
+            {
+                // 片段间空白不进入规范输出。
+            }
+            quick_xml::events::Event::Eof => {
+                if !stack.is_empty() || elements == 0 {
+                    return None;
+                }
+                return Some(out);
+            }
+            _ => return None,
+        }
+    }
 }
 
 #[cfg(test)]

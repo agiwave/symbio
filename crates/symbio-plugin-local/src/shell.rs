@@ -32,6 +32,7 @@
 //!
 //! 出口缺席（`route()` 直连调用，如 MCP 网关）⇒ `ExecEventSink::of` 给 `Null`：
 //! 同一份代码照跑，只是不发增量。
+
 use super::policy::SecurityPolicy;
 use super::system::{decode_output, validate_params};
 use async_trait::async_trait;
@@ -49,8 +50,10 @@ use symbio_plugin_api::{
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 const MAX_OUTPUT_BYTES: usize = 1_048_576;
+
 /// 流式快照帧的节流间隔：避免高频输出（如 ping/大文件 cat）打爆通道与前端
 const STREAM_EMIT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(120);
+const PROCESS_CLEANUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Response {
@@ -251,9 +254,10 @@ impl ShellTool {
             }
         }
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| PluginError::InternalError(format!("命令执行失败: {e}")))?;
+        let (mut child, process_tree): (tokio::process::Child, super::process_tree::ProcessTree) =
+            super::process_tree::spawn(cmd)
+                .await
+                .map_err(|e| PluginError::InternalError(format!("命令执行失败: {e}")))?;
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -286,33 +290,47 @@ impl ShellTool {
             ));
         }
 
-        // 等待 EOF（正常结束）或超时/中止（kill 后管道关闭 → pump EOF）
+        let mut status = None;
+        let mut termination = None;
         tokio::select! {
-            // pump 任务全部退出（EOF）即认为输出读取完毕
-            _ = async {
-                for h in pump_handles.iter_mut() {
-                    reap_pump(h).await;
-                }
-            } => {}
+            biased;
+            result = child.wait() => status = Some(result),
             _ = tokio::time::sleep(Duration::from_secs(self.timeout_secs)) => {
-                // kill 失败最常见的原因是**子进程已经自己退出了**（正常路径）；
-                // 真出问题也有随后的 `child.wait()` 兜底，故此处不必留痕。
-                let _ = child.kill().await; // grep-audit-allow S-002-bonus: 子进程常已自行退出，且 child.wait() 兜底
+                termination = Some("timeout");
+                process_tree.stop(&mut child);
             }
             _ = abort.cancelled() => {
-                let _ = child.kill().await; // grep-audit-allow S-002-bonus: 同上，子进程常已自行退出，且 child.wait() 兜底
+                termination = Some("cancelled");
+                process_tree.stop(&mut child);
             }
         }
-        // 收尾：确保 pump 全部退出 + 子进程被回收（kill 后管道关闭，pump 很快 EOF）。
-        // 注意：select 分支可能已消费部分 JoinHandle（await 返回 Ready），
-        // 对已完成的 JoinHandle 再次 await 会 panic（polled after completion），
-        // 因此只等待尚未结束的 pump。
-        for h in pump_handles.iter_mut() {
-            if !h.is_finished() {
+        if status.is_none() {
+            status = tokio::time::timeout(PROCESS_CLEANUP_TIMEOUT, child.wait())
+                .await
+                .ok();
+        }
+
+        let pumps = async {
+            for h in pump_handles.iter_mut() {
                 reap_pump(h).await;
             }
+        };
+        let mut pumps_timed_out = false;
+        if tokio::time::timeout(PROCESS_CLEANUP_TIMEOUT, pumps)
+            .await
+            .is_err()
+        {
+            pumps_timed_out = true;
+            for h in pump_handles.iter_mut() {
+                h.abort();
+            }
         }
-        let status = child.wait().await;
+        let status = status.unwrap_or_else(|| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "子进程未在清理期限内退出",
+            ))
+        });
 
         // 完整输出即**返回值**——不再需要"哨兵帧"：执行期没有帧面可言
         //（出口只承载增量快照，终态由 `tool_executor` 定稿）。
@@ -326,6 +344,12 @@ impl ShellTool {
                 MAX_OUTPUT_BYTES,
             ));
             full.push_str("\n... [输出已截断]");
+        }
+        if let Some(reason) = termination {
+            full.push_str(&format!("\n[terminated: {reason}]"));
+        }
+        if pumps_timed_out {
+            full.push_str("\n[output collection timed out; output may be incomplete]");
         }
         let exit_note = match status.as_ref() {
             Ok(s) => match s.code() {

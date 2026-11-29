@@ -25,6 +25,7 @@ const MAX_WS_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const SSE_HEARTBEAT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_CONNECTION_CAP: usize = 1024;
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -695,17 +696,61 @@ enum PayloadDelivery {
     Stream(PluginChannel),
 }
 
-fn classify_payload(payload: PluginPayload) -> Result<PayloadDelivery, String> {
+#[derive(Debug)]
+pub struct PayloadResponseError {
+    status: u16,
+    code: &'static str,
+    message: String,
+    details: Option<Value>,
+}
+
+impl PayloadResponseError {
+    fn new(
+        status: u16,
+        code: &'static str,
+        message: impl Into<String>,
+        details: Option<Value>,
+    ) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            details,
+        }
+    }
+
+    pub fn into_response(self) -> HttpResponse {
+        let mut error = serde_json::json!({
+            "code": self.code,
+            "message": self.message,
+        });
+        if let Some(details) = self.details {
+            error["details"] = details;
+        }
+        HttpResponse::json(self.status, serde_json::json!({ "error": error }))
+    }
+}
+
+fn classify_payload(payload: PluginPayload) -> Result<PayloadDelivery, PayloadResponseError> {
     match payload {
-        PluginPayload::Data(data) => Ok(PayloadDelivery::Once(
-            data.serialize().map_err(|error| error.to_string())?,
-        )),
+        PluginPayload::Data(data) => Ok(PayloadDelivery::Once(data.serialize().map_err(
+            |error| {
+                PayloadResponseError::new(
+                    500,
+                    "INTERNAL_ERROR",
+                    format!("响应载荷序列化失败：{error}"),
+                    None,
+                )
+            },
+        )?)),
         PluginPayload::Empty => Ok(PayloadDelivery::Empty),
         PluginPayload::Session(channel) => Ok(PayloadDelivery::Stream(channel)),
     }
 }
 
-pub async fn payload_response(payload: PluginPayload) -> Result<HttpResponse, String> {
+pub async fn payload_response(
+    payload: PluginPayload,
+) -> Result<HttpResponse, PayloadResponseError> {
     match classify_payload(payload)? {
         PayloadDelivery::Empty => Ok(HttpResponse::json(
             200,
@@ -714,25 +759,66 @@ pub async fn payload_response(payload: PluginPayload) -> Result<HttpResponse, St
         PayloadDelivery::Once(value) => Ok(HttpResponse::json(200, PluginPayloadWire::Data(value))),
         PayloadDelivery::Stream(mut channel) => {
             let mut last = None;
-            let mut failed = None;
-            loop {
-                match tokio::time::timeout(Duration::from_secs(30), channel.rx.recv()).await {
-                    Ok(Some(PluginFrame::Data(value))) => last = Some(value),
-                    Ok(Some(PluginFrame::Error(message, _))) => {
-                        failed = Some(message);
-                        break;
+            let outcome = loop {
+                tokio::select! {
+                    biased;
+                    _ = channel.cancel_token.cancelled() => {
+                        break Err(PayloadResponseError::new(
+                            499,
+                            "ABORTED",
+                            "流式响应已取消，未返回完整结果",
+                            None,
+                        ));
                     }
-                    Ok(None) => break,
-                    Err(_) => break,
+                    frame = tokio::time::timeout(STREAM_IDLE_TIMEOUT, channel.rx.recv()) => {
+                        match frame {
+                            Ok(Some(frame)) => {
+                                let aborted = frame.is_abort();
+                                match frame {
+                                    PluginFrame::Data(value) => last = Some(value),
+                                    PluginFrame::Error(message, details) => {
+                                        let (status, code) = if aborted {
+                                            (499, "ABORTED")
+                                        } else {
+                                            (502, "STREAM_ERROR")
+                                        };
+                                        break Err(PayloadResponseError::new(
+                                            status,
+                                            code,
+                                            message,
+                                            details,
+                                        ));
+                                    }
+                                }
+                            }
+                            Ok(None) => break Ok(()),
+                            Err(_) => {
+                                break Err(PayloadResponseError::new(
+                                    504,
+                                    "TIMEOUT",
+                                    format!(
+                                        "流式响应 {} 秒无新帧，已中止",
+                                        STREAM_IDLE_TIMEOUT.as_secs()
+                                    ),
+                                    None,
+                                ));
+                            }
+                        }
+                    }
                 }
-            }
+            };
             channel.cancel_token.cancel();
-            if let Some(message) = failed {
-                return Err(message);
-            }
+            outcome?;
             let value = match last {
                 Some(value) => Arc::try_unwrap(value).unwrap_or_else(|shared| (*shared).clone()),
-                None => Value::Null,
+                None => {
+                    return Err(PayloadResponseError::new(
+                        502,
+                        "STREAM_ERROR",
+                        "流式响应在返回数据前关闭",
+                        None,
+                    ));
+                }
             };
             Ok(HttpResponse::json(200, PluginPayloadWire::Data(value)))
         }
@@ -906,8 +992,9 @@ async fn handle_ws_inner(
     } else {
         ingress.invoke(message, cancel.clone()).await
     }
-    .map_err(|error| error.to_string())
-    .and_then(classify_payload);
+    .map_err(|error| PayloadResponseError::new(400, "VALIDATION_ERROR", error, None))
+    .and_then(classify_payload)
+    .map_err(|error| error.message);
     match delivery {
         Ok(PayloadDelivery::Stream(channel)) => {
             let channel_token = channel.cancel_token.clone();

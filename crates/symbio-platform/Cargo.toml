@@ -21,6 +21,7 @@ dashmap = { workspace = true }
 dirs = { workspace = true }
 indexmap = { workspace = true }
 inventory = { workspace = true }
+quick-xml = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
