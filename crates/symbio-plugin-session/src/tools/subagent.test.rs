@@ -12,6 +12,7 @@
 use super::*;
 
 use symbio_platform::sdk::keys::SOURCE_PRINCIPAL;
+use symbio_plugin_api::chat_node::{MessageContent, NodeKind};
 use symbio_plugin_api::principal::{Principal, PrincipalKind};
 use symbio_plugin_api::{
     PluginSimpleRequest, SymbioKey, VdfsAccess, VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED,

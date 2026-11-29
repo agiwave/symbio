@@ -55,9 +55,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
-use symbio_plugin_api::chat_node::{
-    ChatNode, MessageContent, NodeKind, NodeRole, NodeStatus, ResumeAction, ResumeRequest,
-};
+use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction, ResumeRequest};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::{
     ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_ROOT, ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH,
@@ -382,19 +380,10 @@ impl AgentRunCapability {
         // ── 子会话 id + 续跑请求 + 首条消息（三者按调用形态确定）──
         // 三种调用形态：审批恢复（session_id + target_id）/ 续会话（仅
         // session_id，LLM 携带上次结果的子会话 id 继续对话）/ 新建（都省略）。
-        let user_message = || ChatNode {
-            id: uuid::Uuid::new_v4().as_simple().to_string(),
-            principal: Some(symbio_plugin_api::principal::Principal::from_legacy(
-                symbio_plugin_api::PRINCIPAL_USER,
-            )),
-            msg_type: Some(NodeKind::Body),
-            content: Some(MessageContent::Text(req.prompt.clone())),
-            ..Default::default()
-        };
         let (child_session_id, resume_req, first_message): (
             String,
             Option<ResumeRequest>,
-            Option<ChatNode>,
+            Option<String>,
         ) = match (req.session_id.as_deref(), req.target_id.as_deref()) {
             (Some(sid), Some(tid)) if !sid.is_empty() && !tid.is_empty() => {
                 let stored = validate_subsession_exists(parent.clone(), &ctx, sid).await?;
@@ -419,7 +408,7 @@ impl AgentRunCapability {
                 let stored = validate_subsession_exists(parent.clone(), &ctx, sid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
                 ensure_continuation_agent(req.agent_id.as_deref(), stored.agent_id.as_deref())?;
-                (sid.to_string(), None, Some(user_message()))
+                (sid.to_string(), None, Some(req.prompt.clone()))
             }
             _ => {
                 // 首次调用：创建子会话并落元数据。
@@ -454,7 +443,7 @@ impl AgentRunCapability {
                         "登记子会话安全元数据失败，已中止委托：{e}"
                     )));
                 }
-                (sid, None, Some(user_message()))
+                (sid, None, Some(req.prompt.clone()))
             }
         };
 
@@ -524,8 +513,7 @@ impl AgentRunCapability {
                     ),
                     payload: json!({
                         "path": format!("{session_addr}/{SEG_INBOX}"),
-                        "text": serde_json::to_string(m)
-                            .map_err(|error| PluginError::InternalError(error.to_string()))?,
+                        "text": m.clone(),
                     }),
                 }
             } else if let Some(r) = &resume_req {
@@ -603,19 +591,13 @@ impl AgentRunCapability {
             } else {
                 Ok(())
             }
-        } else if let Some(m) = first_message {
-            // 写体是这条消息的 JSON：判别式「以 `{` 开头」⇒ 它是 [`ChatNode`] 的
-            // 字段子集，`id` 因此仍是**地址之外**的第二个身份来源，由 provider 归一。
-            // 其余缺省由 `parse_inbox_message` 补（`role` / `msg_type` 缺省、
-            // `status` 归一为 `Completed`——与多条消息合并时 `merge_many` 的取值一致）。
-            // 不带 `create`：收件箱的两种形态都是新建队列项，那个位在这里没有区分度
-            // （provider 侧不回执它的真假）。
+        } else if let Some(message) = first_message {
             provider
                 .dispatch(
                     &vctx,
                     &format!("{rel}/{SEG_INBOX}"),
                     VdfsRequest::Write {
-                        content: VdfsContent::text(serde_json::to_string(&m).unwrap_or_default()),
+                        content: VdfsContent::text(message),
                     },
                 )
                 .await

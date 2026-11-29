@@ -10,9 +10,10 @@ use symbio_platform::kernel::vdfs::{
     VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse,
     VdfsResult, VdfsWriteResponse, VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR,
 };
+use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::vdfs_host_ctx;
-use symbio_plugin_api::SESSION_ID;
+use symbio_plugin_api::{VdfsCaller, SESSION_ID, VDFS_CALLER};
 
 impl SessionPlugin {
     /// 收件箱（`<id>/inbox[/iid]`）：**待消费**的用户消息。
@@ -105,7 +106,18 @@ impl SessionPlugin {
                 // 按会话自己的 metadata 推导，见下）——普通写入路径仍然只把它当校验。
                 let session = self.session_of(id).await?;
                 let raw = content.text.as_deref().unwrap_or("");
-                let message = parse_inbox_message(raw)?;
+                let host = vdfs_host_ctx(ctx).map_err(|_| {
+                    VdfsError::Forbidden("会话收件箱缺少可信宿主上下文".to_string())
+                })?;
+                let caller = host.get(VDFS_CALLER);
+                let structured = caller == Some(VdfsCaller::Manager)
+                    || (caller == Some(VdfsCaller::Model)
+                        && host.get(TRUSTED_VDFS_WRITE).is_some());
+                let message = if structured {
+                    parse_trusted_inbox_message(raw)?
+                } else {
+                    parse_inbox_message(raw)?
+                };
                 // 写体声明了 `meta.trigger` ⇒ 这条写入在说「这是一次自主触发」，
                 // 于是它**先落事实才准入队**：存储所有者的写窗口纪律住在
                 // `transcript/autonomous.rs`，

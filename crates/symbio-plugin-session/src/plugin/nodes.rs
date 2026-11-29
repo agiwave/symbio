@@ -463,34 +463,49 @@ pub(crate) fn tool_archives_dir_node() -> VdfsNode {
 
 /// 收件箱写入的**正文** → 一条待消费的用户消息。
 ///
-/// ## 两种形状，判别式只有一条
-///
-/// - **以 `{` 起头** ⇒ 它声明自己是 JSON 对象 —— 必须解析成 [`cm::ChatNode`]
-///   的**字段子集**，解析失败即报错（不静默降级成"把这串 JSON 当正文"）；
-/// - **其余** ⇒ 整段正文就是消息文本（发一条消息的自然写法）。
-///
-/// 判据取"以 `{` 开头"而不是"能不能解析成 JSON"：后者会让一个手滑的
-/// `{content}` 被当成正文静默发出去，而调用方以为自己在写结构化字段。
-///
-/// 缺省全由消息自身的约定补：`role` = `user`、`type` = `text`、`status` =
-/// `completed`（它是一条**待发**消息，不是流式中的消息）。`id` 缺失时补**空串
-/// 占位**，由 [`SessionPlugin::enqueue_inbox`] 落到真正的条目 id 上——身份有三个
-/// 来源（地址末段 > 写体里的 `id` > provider 生成），判别收在一处，不在这里各判一次。
+/// 普通调用只拥有正文：纯文本原样成为消息文本；JSON 对象仅接受 `content` 字段。
+/// 身份、角色、类型、状态与 meta 都由宿主生成，写体声明即拒绝，避免调用方伪装消息来源
+/// 或自主触发。以 `{` 起头即声明自己是 JSON 对象，解析失败不降级成纯文本。
 pub(crate) fn parse_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
     let body = raw.trim();
     if !body.starts_with('{') {
-        return Ok(cm::ChatNode {
-            principal: Some(
-                symbio_platform::kernel::chat::principal::Principal::from_legacy(
-                    symbio_plugin_api::PRINCIPAL_USER,
-                ),
+        return Ok(inbox_user_message(cm::MessageContent::Text(
+            raw.to_string(),
+        )));
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct InboxBody {
+        content: cm::MessageContent,
+    }
+    let input: InboxBody = serde_json::from_str(body).map_err(|e| {
+        VdfsError::invalid(format!(
+            "收件箱普通写入只接受 content 字段，身份与触发声明由宿主生成：{e}"
+        ))
+    })?;
+    Ok(inbox_user_message(input.content))
+}
+
+fn inbox_user_message(content: cm::MessageContent) -> cm::ChatNode {
+    cm::ChatNode {
+        principal: Some(
+            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+                symbio_plugin_api::PRINCIPAL_USER,
             ),
-            msg_type: Some(cm::NodeKind::Body),
-            content: Some(cm::MessageContent::Text(raw.to_string())),
-            status: Some(cm::NodeStatus::Completed),
-            timestamp: Some(symbio_plugin_api::clock_now_ms()),
-            ..Default::default()
-        });
+        ),
+        msg_type: Some(cm::NodeKind::Body),
+        content: Some(content),
+        status: Some(cm::NodeStatus::Completed),
+        timestamp: Some(symbio_plugin_api::clock_now_ms()),
+        ..Default::default()
+    }
+}
+
+/// 可信编排的完整消息写体：保留心跳等调度器显式声明的身份与触发 meta。
+pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
+    let body = raw.trim();
+    if !body.starts_with('{') {
+        return parse_inbox_message(raw);
     }
     let mut value: Value = serde_json::from_str(body).map_err(|e| {
         VdfsError::invalid(format!("收件箱条目需要合法 JSON（ChatNode 字段子集）：{e}"))
@@ -500,18 +515,11 @@ pub(crate) fn parse_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
             "收件箱条目需要 JSON 对象（ChatNode 字段子集）",
         ));
     };
-    // `id` 在 `ChatNode` 里是必填字段，但**身份由地址给**：缺它时补一个空串
-    // 占位，由 `enqueue_inbox` 统一落到条目 id 上——不这样做，最自然的那份
-    // 写体（`{"content":"..."}`）会先一步被 serde 拒掉，而调用方被迫把地址里
-    // 已有的信息再抄一遍（与消息补丁的处理同源，见 `vdfs_provider` 的 `write`）。
     obj.entry("id".to_string())
         .or_insert_with(|| Value::String(String::new()));
     let mut message: cm::ChatNode = serde_json::from_value(value).map_err(|e| {
         VdfsError::invalid(format!("收件箱条目需要合法 JSON（ChatNode 字段子集）：{e}"))
     })?;
-    // 缺省补齐（见上：只补"不补就不可用"的那三个，不覆盖来者指定的值）。
-    // 身份缺省是 `person/local`（写体没标身份 = 这是一条用户发言）；写体里带
-    // `principal` 或存量 `role` 的，按它自己声明的形状走。
     if message.principal.is_none() && message.legacy_role().is_none() {
         message.principal = Some(
             symbio_platform::kernel::chat::principal::Principal::from_legacy(

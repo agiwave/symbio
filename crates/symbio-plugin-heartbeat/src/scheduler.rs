@@ -30,9 +30,9 @@ use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
 use symbio_plugin_api::PLUGIN_ID_SESSION;
 use symbio_plugin_api::{
     clock_now_ms, descend_addr, join_addr, vdfs_context, DynVdfsProvider, PluginInvokeRequest,
-    PluginMessageWire, PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsContext, VdfsError,
-    VdfsNode, VdfsRequest, VdfsResponse, VdfsResult, EVENT_TRIGGER_KIND_SCHEDULED,
-    EVENT_TRIGGER_META_KEY, VDFS_STATUS_WORKING,
+    PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest, VdfsCaller, VdfsContent,
+    VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse, VdfsResult,
+    EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
 };
 
 /// 扫描间隔（秒）
@@ -202,6 +202,7 @@ impl HeartbeatPlugin {
         //  裁决三）。这里给的是「无前端会话、无配置」的那个宿主。
         let req: Arc<dyn PluginInvokeRequest> =
             Arc::new(PluginSimpleRequest::new(self.parent_handle(), None));
+        req.set(VDFS_CALLER, VdfsCaller::Manager);
         let vctx = vdfs_context(&req);
         let now = clock_now_ms();
 

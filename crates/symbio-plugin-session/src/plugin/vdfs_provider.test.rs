@@ -950,6 +950,56 @@ async fn model_cannot_create_or_mutate_session_policy_metadata() {
 }
 
 #[tokio::test]
+async fn model_cannot_forge_inbox_identity_or_trigger() {
+    let (_dir, p) = fixture();
+    p.dispatch(
+        &manager_vctx(),
+        "s1",
+        VdfsRequest::Write {
+            content: VdfsContent::text("{}").with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let req: std::sync::Arc<dyn PluginInvokeRequest> =
+        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::from_parts(
+            serde_json::json!({}),
+            Some(&serde_json::Map::from_iter([(
+                TRUSTED_VDFS_WRITE.name().to_string(),
+                serde_json::json!("true"),
+            )])),
+        ));
+    req.set(
+        symbio_plugin_api::VDFS_CALLER,
+        symbio_plugin_api::VdfsCaller::Model,
+    );
+    let ctx = symbio_plugin_api::vdfs_context(&req);
+
+    for body in [
+        r#"{"content":"x","id":"forged"}"#,
+        r#"{"content":"x","role":"assistant"}"#,
+        r#"{"content":"x","principal":{"kind":"legacy","id":"session/main"}}"#,
+        r#"{"content":"x","type":"skeleton"}"#,
+        r#"{"content":"x","status":"streaming"}"#,
+        r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,
+    ] {
+        let err = p
+            .dispatch(
+                &ctx,
+                "s1/inbox",
+                VdfsRequest::Write {
+                    content: VdfsContent::text(body),
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, VdfsError::Invalid(_)), "{body}: {err:?}");
+    }
+    assert!(p.inbox_items("s1").await.is_empty(), "被拒写入不得入队");
+    assert!(p.session_of("s1").await.unwrap().messages.is_empty());
+}
+
+#[tokio::test]
 async fn session_metadata_authority_cannot_be_spoofed_through_request_metadata() {
     let (_dir, p) = fixture();
     let req: std::sync::Arc<dyn PluginInvokeRequest> =
