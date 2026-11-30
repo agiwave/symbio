@@ -16,6 +16,11 @@
 //! 同时是消息种类。字面量扫描会把不同概念判成重复，因此它们只由「同名 const 在
 //! 两个 crate」那一半守；消费方仍应 import，不要写字面量。
 
+/// 群聊参与方发现与成员来源通知的共同相对路由。
+pub const PARTICIPANTS_LIST: &str = "participants/list";
+pub const CHAT_NOTIFY: &str = "notify";
+pub const CHAT_ROOM_DELETED: &str = "room_deleted";
+
 /// 一次性问答端口：`model` 声明，`classify` / `compact` / `compose` / `notes` /
 /// `session` 调用。
 pub const PORT_MODEL_ASSIST: &str = "model.assist";
@@ -23,11 +28,7 @@ pub const PORT_MODEL_ASSIST: &str = "model.assist";
 /// 工具端口：`tool` 声明，`model` 在债表里等它。
 pub const PORT_TOOL: &str = "tool";
 
-/// 模型端口：`model` 声明，本轮往返的 `response` / `failed` 载荷 `port` 取它。
-///
-/// 与 [`PORT_TOOL`] 同属**多义拼写**（载荷里的 `model` 字段是模型 id），字面量扫描
-/// 会把不同概念判成重复，因此只由「同名 const 在两个 crate」那一半守；消费方 import，
-/// 不要写字面量。
+/// 模型端口；与 [`PORT_TOOL`] 同属多义拼写，消费方应 import 常量。
 pub const PORT_MODEL: &str = "model";
 
 /// `todo_write` 的落格行为：`local` 声明工具，`task` 实现行为。
@@ -39,9 +40,7 @@ pub const PORT_SESSION_SUBAGENT: &str = "session.subagent";
 /// 会话收件箱路径段：`agent` / `heartbeat` / `telegram` / `session` 共用。
 pub const SEG_INBOX: &str = "inbox";
 
-/// 详情表单的能力位条件键：前端把 `cap.<能力>` 解析成表单能力表
-/// （`packages/ui/src/components/vdfs/DetailForm.vue`）；`mcp` 与 `model` 的详情动作
-/// 各写一次同一个键，故它的 Rust 侧住处在这里。
+/// 详情表单能力位条件键；`mcp` 与 `model` 的详情动作共用。
 pub const COND_CAP_TEST_CONNECTION: &str = "cap.test_connection";
 
 /// 派活能力名（治理层 `Capability::AssignWork` 的书写形态）。
