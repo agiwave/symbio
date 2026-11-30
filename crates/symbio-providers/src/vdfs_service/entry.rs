@@ -630,7 +630,7 @@ pub(crate) async fn read_entry_locked(
     reject_manifest_reparse_points(&dir, manifest_file).await?;
     validate_base(base).await?;
     reject_manifest_reparse_points(&dir, manifest_file).await?;
-    let meta = match tokio::fs::metadata(&path).await {
+    let meta = match tokio::fs::symlink_metadata(&path).await {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(VdfsError::NotFound(format!("未找到条目「{id}」：{path:?}")))
@@ -851,7 +851,7 @@ pub fn entry_exists(base: &Path, id: &str) -> bool {
 
 /// 目录 mtime（拿不到就 `None`——时间戳是展示信息，不值得为此失败）
 async fn stat_mtime(path: &Path) -> Option<i64> {
-    tokio::fs::metadata(path)
+    tokio::fs::symlink_metadata(path)
         .await
         .ok()?
         .modified()
