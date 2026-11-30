@@ -84,6 +84,9 @@ pub const ROUTE_VDFS_DELETE: &str = "vdfs/delete";
 /// vdfs/list — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
 pub const ROUTE_VDFS_LIST: &str = "vdfs/list";
 
+/// vdfs/mkdir — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
+pub const ROUTE_VDFS_MKDIR: &str = "vdfs/mkdir";
+
 /// vdfs/read — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
 pub const ROUTE_VDFS_READ: &str = "vdfs/read";
 
