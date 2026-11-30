@@ -857,10 +857,12 @@ async fn list_files(root: &Path, rest: &[&str]) -> Result<Vec<VdfsNode>, String>
             .await
             .map_err(|e| format!("读取扩展元数据失败：{e}"))?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if metadata.is_dir() {
+        if name.ends_with(".stream") {
+            nodes.push(stream_file_node(&name));
+        } else if metadata.is_dir() {
             nodes.push(VdfsNode::dir(&name, &name, VdfsAccess::LIST_WRITE_TRAVERSE));
         } else {
-            nodes.push(VdfsNode::file(&name, &name, VdfsAccess::READ_WRITE));
+            nodes.push(extension_file_node(&name, &dir.join(&name)).await);
         }
     }
     nodes.sort_by(|a, b| a.name.cmp(&b.name));
@@ -885,11 +887,61 @@ async fn stat_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
         .await
         .map_err(|e| VdfsError::not_found(format!("扩展路径不存在：{e}")))?;
     let name = rest.last().copied().unwrap_or_default();
-    if metadata.is_dir() {
+    if name.ends_with(".stream") {
+        Ok(stream_file_node(name))
+    } else if metadata.is_dir() {
         Ok(VdfsNode::dir(name, name, VdfsAccess::LIST_WRITE_TRAVERSE))
     } else {
-        Ok(VdfsNode::file(name, name, VdfsAccess::READ_WRITE))
+        Ok(extension_file_node(name, &path).await)
     }
+}
+
+/// 工作流以**文件**形态呈现：目录优先于扩展名，只有文件才能进右栏按 `ext`
+/// 分发。其内部 `.message` 列表由 `stream` 渲染器自行 `list` 读取。
+fn stream_file_node(name: &str) -> VdfsNode {
+    VdfsNode::file(name, name, VdfsAccess::READ).with_ext("stream")
+}
+
+async fn extension_file_node(name: &str, path: &Path) -> VdfsNode {
+    if !name.ends_with(".message") {
+        return VdfsNode::file(name, name, VdfsAccess::READ_WRITE);
+    }
+    let mut node = VdfsNode::file(name, name, VdfsAccess::READ_WRITE).with_ext("message");
+    if let Ok(bytes) = tokio::fs::read(path).await {
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            for key in ["id", "principal", "type", "status", "seq", "meta"] {
+                if let Some(value) = value.get(key).filter(|value| !value.is_null()) {
+                    node.attributes.insert(key.into(), value.clone());
+                }
+            }
+            let tool_call_id = value
+                .get("tool_call_id")
+                .or_else(|| value.get("meta").and_then(|meta| meta.get("tool_call_id")));
+            if let Some(call_id) = tool_call_id.filter(|value| !value.is_null()) {
+                node.attributes
+                    .insert("tool_call_id".into(), call_id.clone());
+            }
+            if let Some(title) = value.get("title").and_then(Value::as_str) {
+                node.name = title.into();
+            }
+            let content = value.get("content");
+            let text = content
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    content.and_then(|content| content.as_array()).map(|parts| {
+                        parts
+                            .iter()
+                            .filter_map(|part| part.get("text").and_then(Value::as_str))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                })
+                .unwrap_or_default();
+            node.description = Some(text.chars().take(120).collect());
+        }
+    }
+    node
 }
 
 async fn read_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsContent> {
@@ -900,6 +952,28 @@ async fn read_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsContent> {
     let bytes = tokio::fs::read(root.join(rest.join("/")))
         .await
         .map_err(|e| VdfsError::internal(format!("读取扩展文件失败：{e}")))?;
+    if rest.last().is_some_and(|name| name.ends_with(".message")) {
+        if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            let text = value
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    value
+                        .get("content")
+                        .and_then(|content| content.as_array())
+                        .map(|parts| {
+                            parts
+                                .iter()
+                                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                })
+                .unwrap_or_default();
+            return Ok(VdfsContent::text(text));
+        }
+    }
     if let Ok(text) = String::from_utf8(bytes.clone()) {
         Ok(VdfsContent::text(text))
     } else {

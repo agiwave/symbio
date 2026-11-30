@@ -18,7 +18,7 @@ impl: done
 - `create`、`send`、`join`、`leave`、`progress`、`update`：房间动作。
 - 删除完整房间节点会递归移除消息、进展和 `participant_data` 扩展数据。
 
-消息按单调 `seq` 排序。扩展数据位于 `participant_data/<principal id 的十六进制>/`，节点形状与消息一致，可由通用界面展示。
+消息按单调 `seq` 排序。扩展数据位于 `participant_data/<principal id 的十六进制>/`，可由通用界面展示。以 `.stream` 结尾的目录投影为只读**文件节点**（`ext=stream`）——目录优先于扩展名，只有文件形态才能进入三栏右栏按 `ext` 分发；其内部 `.message` 文件投影为 `ext=message`，结构进入节点 attributes，`content` 文本通过 `read` 返回。chat 不解释这些消息的角色或业务，只提供与房间同生命周期的通用存储。
 
 ## 参与方接入
 

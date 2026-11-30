@@ -739,3 +739,51 @@ async fn windows_atomic_json_write_replaces_existing_room() {
         "原子替换后不应残留临时文件：{leftovers:?}"
     );
 }
+
+#[tokio::test]
+async fn extension_streams_and_messages_use_generic_vdfs_projection() {
+    let dir = TestDir::new();
+    let root = dir.0.join("extensions");
+    tokio::fs::create_dir_all(root.join("work.stream"))
+        .await
+        .unwrap();
+    let message = json!({
+        "id": "m1",
+        "principal": { "id": "agent/main", "title": "助手" },
+        "type": "body",
+        "status": "completed",
+        "meta": { "tool_call_id": "call-1" },
+        "content": "工具执行完毕"
+    });
+    write_file(
+        &root,
+        &["work.stream", "00000001.message"],
+        &VdfsContent::text(message.to_string()),
+    )
+    .await
+    .unwrap();
+
+    let items = list_files(&root, &["work.stream"]).await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].ext.as_deref(), Some("message"));
+    assert_eq!(items[0].attributes["principal"]["id"], "agent/main");
+    assert_eq!(items[0].attributes["tool_call_id"], "call-1");
+    let stream = stat_file(&root, &["work.stream"]).await.unwrap();
+    assert_eq!(stream.ext.as_deref(), Some("stream"));
+    assert!(
+        !stream.access.list,
+        "工作流必须以文件形态进入右栏，而不是被当作目录钻入"
+    );
+    let parent = list_files(&root, &[]).await.unwrap();
+    assert_eq!(
+        parent
+            .iter()
+            .find(|node| node.name == "work.stream")
+            .map(|node| (node.kind.as_str(), node.access.list)),
+        Some(("file", false))
+    );
+    let content = read_file(&root, &["work.stream", "00000001.message"])
+        .await
+        .unwrap();
+    assert_eq!(content.text.as_deref(), Some("工具执行完毕"));
+}
