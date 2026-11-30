@@ -500,6 +500,13 @@ impl Plugin for SandboxPlugin {
         _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.get(symbio_plugin_api::CONFIGURABLE_VISITOR).is_some()
+            && ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_none()
+            && ctx.get(symbio_plugin_api::OPTION_VISITOR).is_none()
+        {
+            return Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()));
+        }
+
         // 收集期重建注册表（读磁盘）保证候选与句柄都是最新的。
         self.reload().await;
 

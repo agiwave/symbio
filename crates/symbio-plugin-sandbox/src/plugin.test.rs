@@ -84,6 +84,25 @@ async fn traverse_publishes_a_handle_into_the_shared_slot() {
 }
 
 #[tokio::test]
+async fn config_only_traverse_does_not_reload_or_publish_capabilities() {
+    let plugin = test_plugin();
+    let c = ctx();
+    let configs: Arc<dyn symbio_plugin_api::Registry> =
+        symbio_plugin_api::collectors::new_registry();
+    c.set(symbio_plugin_api::CONFIGURABLE_VISITOR, configs);
+    let _reload = plugin.reload_lock.lock().await;
+
+    let result = tokio::time::timeout(std::time::Duration::from_millis(100), async {
+        plugin.clone().traverse(String::new(), c.clone()).await
+    })
+    .await
+    .expect("纯配置声明广播不应等待沙箱重载");
+    assert!(result.is_ok());
+    assert!(symbio_plugin_api::sandbox_of(&*c).is_none());
+    assert!(symbio_plugin_api::collectors::approval_policy_of(&*c).is_none());
+}
+
+#[tokio::test]
 async fn reload_seeds_builtin_profiles() {
     let plugin = test_plugin();
     plugin.reload().await;
