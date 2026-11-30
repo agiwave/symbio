@@ -156,6 +156,20 @@ describe('冷启动落点', () => {
     expect(hoisted.ensureSessionMountDir).not.toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
+  it('群聊静态页与房间深链都不被冷启动落点改写', async () => {
+    const router = await freshRouter()
+    await router.push('/chat')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/chat')
+    expect(router.currentRoute.value.name).toBe('chat')
+
+    await router.push('/chat/r1')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/chat/r1')
+    expect(router.currentRoute.value.params.room).toBe('r1')
+    expect(hoisted.ensureSessionMountDir).not.toHaveBeenCalled()
+  }, ROUTER_RELOAD_TIMEOUT)
+
   it('落点用 replace ⇒ `/` 不进历史（避免返回键回到 `/` 再被重定向）', async () => {
     const router = await freshRouter()
     await router.push('/vdfs/model')

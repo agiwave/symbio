@@ -4385,7 +4385,9 @@ dependencies = [
  "inventory",
  "serde_json",
  "symbio-platform",
+ "symbio-plugin-agent",
  "symbio-plugin-api",
+ "symbio-plugin-chat",
  "symbio-plugin-classify",
  "symbio-plugin-compact",
  "symbio-plugin-compose",
@@ -4405,6 +4407,7 @@ dependencies = [
  "symbio-plugin-model",
  "symbio-plugin-persona",
  "symbio-plugin-plugin_manager",
+ "symbio-plugin-profile",
  "symbio-plugin-reputation",
  "symbio-plugin-sandbox",
  "symbio-plugin-session",
@@ -4490,6 +4493,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "symbio-plugin-agent"
+version = "0.1.14"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "symbio-plugin-api",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "symbio-plugin-api"
 version = "0.1.14"
 dependencies = [
@@ -4499,6 +4514,19 @@ dependencies = [
  "serde_json",
  "symbio-platform",
  "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "symbio-plugin-chat"
+version = "0.1.14"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "symbio-plugin-api",
  "tokio",
  "tracing",
 ]
@@ -4792,6 +4820,19 @@ dependencies = [
  "symbio-plugin-api",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "symbio-plugin-profile"
+version = "0.1.14"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "symbio-plugin-api",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

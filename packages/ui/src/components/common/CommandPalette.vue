@@ -240,11 +240,15 @@ function activate(key?: string) {
   const isNewCommand = entry.action === 'new'
   emit('close')
   // 测试里的 router.push 桩返回 void，生产里是 Promise——统一包一层再链式。
-  const target = entry.select
-    ? { path: vdfsBrowserPathOf(entry.addr), query: { select: entry.select } }
-    : vdfsBrowserPathOf(entry.addr)
+  const target = entry.path
+    ? entry.select
+      ? { path: entry.path, query: { select: entry.select } }
+      : entry.path
+    : entry.select
+      ? { path: vdfsBrowserPathOf(entry.addr ?? ''), query: { select: entry.select } }
+      : vdfsBrowserPathOf(entry.addr ?? '')
   void Promise.resolve(router.push(target)).then(() => {
-    if (isNewCommand) void nextTick(() => requestNewResource(entry.addr))
+    if (isNewCommand && entry.addr) void nextTick(() => requestNewResource(entry.addr))
   })
 }
 </script>

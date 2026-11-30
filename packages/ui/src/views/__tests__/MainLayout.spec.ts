@@ -248,10 +248,11 @@ describe('全局键（外壳这张表）', () => {
     })
   })
 
-  it('命令面板收到外壳注入的外观设置命令', async () => {
+  it('命令面板收到外壳注入的群聊与外观设置命令', async () => {
     const w = await bench()
-    const commands = w.findComponent(CommandPalette).props('commands') as Array<{ key: string; select?: string }>
+    const commands = w.findComponent(CommandPalette).props('commands') as Array<{ key: string; path?: string; select?: string }>
     expect(commands).toEqual([
+      expect.objectContaining({ key: 'chat:rooms', path: '/chat' }),
       expect.objectContaining({ key: 'settings:appearance', select: 'appearance' }),
     ])
   })

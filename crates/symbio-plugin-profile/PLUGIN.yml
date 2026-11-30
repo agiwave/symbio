@@ -1,0 +1,4 @@
+plugin_id: profile
+plugin_comment: 我的：当前用户资料与固定自动入群成员
+plugin_assembly: sub_agent
+plugin_order: 26

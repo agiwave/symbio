@@ -770,7 +770,7 @@ const NOUN_BASELINE = {
   //    家族词汇而非插件依赖）。
   // 只许降，整张表的目标仍是空表。
   'crates/symbio-platform/src/kernel/capability/family.rs': 1,
-  'crates/symbio-platform/src/kernel/chat/principal.rs': 4,
+  'crates/symbio-platform/src/kernel/chat/principal.rs': 0,
 }
 
 const NOUN_ALLOW_RE =

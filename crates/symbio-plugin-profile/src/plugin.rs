@@ -1,0 +1,409 @@
+use async_trait::async_trait;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+use symbio_plugin_api::routes::ROUTE_VDFS_ROOT;
+use symbio_plugin_api::vocab::PARTICIPANTS_LIST;
+use symbio_plugin_api::{
+    plugin_dir_from_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+    DetailDefinition, DetailField, Plugin, PluginDir, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
+    VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNode, VdfsProvider,
+    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, PATH,
+};
+use tokio::sync::Mutex;
+
+const PLUGIN_ID: &str = "profile";
+const PROFILE_FILE: &str = "profile.json";
+const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Profile {
+    name: String,
+    #[serde(default)]
+    bio: String,
+    #[serde(default)]
+    avatar_ext: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Participant {
+    principal: Principal,
+    source_plugin: String,
+    description: String,
+    detail_ref: String,
+    membership: Membership,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Principal {
+    id: String,
+    title: String,
+    avatar_ref: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Membership {
+    auto_join: bool,
+    required: bool,
+    removable: bool,
+}
+
+pub struct ProfilePlugin {
+    dir: PluginDir,
+    router: Option<Weak<dyn Plugin>>,
+    mutation: Mutex<()>,
+}
+
+impl ProfilePlugin {
+    pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
+        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID);
+        let plugin = Self {
+            dir,
+            router: ctx.parent(),
+            mutation: Mutex::new(()),
+        };
+        if let Err(error) = plugin.ensure_default_sync() {
+            symbio_plugin_api::plugin_warn!("profile", "初始化用户资料失败：{error}");
+        }
+        Arc::new(plugin) as Arc<dyn Plugin>
+    }
+
+    pub fn metadata() -> PluginMeta {
+        PluginMeta::new("profile", "我的")
+            .with_description("当前用户资料与群聊固定成员")
+            .with_version("0.1.0")
+            .with_root_access(VdfsAccess::LIST_TRAVERSE)
+    }
+
+    fn profile_path(&self) -> PathBuf {
+        self.dir.dir().join("me").join(PROFILE_FILE)
+    }
+
+    fn ensure_default_sync(&self) -> Result<(), String> {
+        if self.profile_path().exists() {
+            return Ok(());
+        }
+        if let Some(parent) = self.profile_path().parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let profile = Profile {
+            name: "我".to_string(),
+            ..Default::default()
+        };
+        let text = serde_json::to_vec_pretty(&profile).map_err(|e| e.to_string())?;
+        std::fs::write(self.profile_path(), text).map_err(|e| e.to_string())
+    }
+
+    async fn load(&self) -> Result<Profile, String> {
+        let text = tokio::fs::read_to_string(self.profile_path())
+            .await
+            .map_err(|e| format!("读取用户资料失败：{e}"))?;
+        serde_json::from_str(&text).map_err(|e| format!("解析用户资料失败：{e}"))
+    }
+
+    async fn save(&self, profile: &Profile) -> Result<(), String> {
+        let text = serde_json::to_vec_pretty(profile).map_err(|e| e.to_string())?;
+        let tmp = self.profile_path().with_extension("tmp");
+        tokio::fs::write(&tmp, text)
+            .await
+            .map_err(|e| format!("写入用户资料失败：{e}"))?;
+        tokio::fs::rename(tmp, self.profile_path())
+            .await
+            .map_err(|e| format!("替换用户资料失败：{e}"))
+    }
+
+    async fn participant(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> Result<Participant, PluginError> {
+        let profile = self.load().await.map_err(PluginError::InternalError)?;
+        let root = self.root_addr(ctx).await?;
+        Ok(Participant {
+            principal: Principal {
+                id: "me".to_string(),
+                title: profile.name,
+                avatar_ref: format!("{root}/{PLUGIN_ID}/me/avatar"),
+            },
+            source_plugin: PLUGIN_ID.to_string(),
+            description: profile.bio,
+            detail_ref: format!("{root}/{PLUGIN_ID}/me/{PROFILE_FILE}"),
+            membership: Membership {
+                auto_join: true,
+                required: true,
+                removable: false,
+            },
+        })
+    }
+
+    async fn upload_avatar(&self, payload: &Value) -> VdfsResult<()> {
+        let b64 = payload
+            .get("b64")
+            .and_then(Value::as_str)
+            .ok_or_else(|| VdfsError::invalid("头像缺少 b64 内容"))?;
+        let mime = payload
+            .get("mime")
+            .and_then(Value::as_str)
+            .unwrap_or("image/png");
+        let bytes = BASE64
+            .decode(b64)
+            .map_err(|e| VdfsError::invalid(format!("头像 base64 非法：{e}")))?;
+        if bytes.is_empty() || bytes.len() > MAX_AVATAR_BYTES {
+            return Err(VdfsError::invalid("头像必须小于 2 MiB"));
+        }
+        let ext = match (mime, &bytes[..4]) {
+            ("image/png", [0x89, b'P', b'N', b'G']) => "png",
+            ("image/jpeg", [0xff, 0xd8, 0xff, _]) => "jpg",
+            ("image/gif", b"GIF8") => "gif",
+            ("image/webp", _) if bytes.len() > 12 && &bytes[8..12] == b"WEBP" => "webp",
+            _ => return Err(VdfsError::invalid("头像仅支持 PNG、JPEG、GIF 或 WebP")),
+        };
+        let mut profile = self.load().await.map_err(VdfsError::internal)?;
+        if !profile.avatar_ext.is_empty() && profile.avatar_ext != ext {
+            let old = self
+                .dir
+                .dir()
+                .join("me")
+                .join(format!("avatar.{}", profile.avatar_ext));
+            if let Err(error) = tokio::fs::remove_file(old).await {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    symbio_plugin_api::plugin_warn!("profile", "删除旧头像失败：{error}");
+                }
+            }
+        }
+        tokio::fs::write(
+            self.dir.dir().join("me").join(format!("avatar.{ext}")),
+            bytes,
+        )
+        .await
+        .map_err(|e| VdfsError::internal(format!("保存头像失败：{e}")))?;
+        profile.avatar_ext = ext.to_string();
+        self.save(&profile).await.map_err(VdfsError::internal)?;
+        vdfs_notify_change(PLUGIN_ID, "me/avatar");
+        Ok(())
+    }
+
+    async fn root_addr(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Result<String, PluginError> {
+        let router = self
+            .router
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))?;
+        let call = ctx.fork();
+        call.set(PATH, ROUTE_VDFS_ROOT.to_string());
+        call.set_payload(json!({}))?;
+        let response = router.route(call).await?;
+        let value = response
+            .get::<Value>()
+            .map_err(PluginError::InternalError)?;
+        value
+            .get("path")
+            .and_then(Value::as_str)
+            .map(|path| path.trim_end_matches('/').to_string())
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| PluginError::InternalError("vdfs/root 未返回根地址".into()))
+    }
+}
+
+#[async_trait]
+impl VdfsProvider for ProfilePlugin {
+    async fn dispatch(
+        &self,
+        _ctx: &VdfsContext,
+        path: &str,
+        req: VdfsRequest,
+    ) -> VdfsResult<VdfsResponse> {
+        let path = path.trim_matches('/');
+        match req {
+            VdfsRequest::List { .. } => {
+                let items = match path {
+                    "" => vec![VdfsItem::new(VdfsNode::dir(
+                        "me",
+                        "我",
+                        VdfsAccess::LIST_TRAVERSE,
+                    ))],
+                    "me" => vec![
+                        VdfsItem::new(
+                            VdfsNode::file(PROFILE_FILE, "个人资料", VdfsAccess::READ_WRITE)
+                                .with_ext("form"),
+                        ),
+                        VdfsItem::new(
+                            VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image"),
+                        ),
+                    ],
+                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}"))),
+                };
+                Ok(VdfsResponse::List(items))
+            }
+            VdfsRequest::Stat => {
+                let node = match path {
+                    "" => VdfsNode::dir("", "我的", VdfsAccess::LIST_TRAVERSE),
+                    "me" => VdfsNode::dir("me", "我", VdfsAccess::LIST_TRAVERSE),
+                    "me/profile.json" => {
+                        let mut node =
+                            VdfsNode::file(PROFILE_FILE, "个人资料", VdfsAccess::READ_WRITE)
+                                .with_ext("form");
+                        node.schema = serde_json::to_value(profile_definition()).ok();
+                        node
+                    }
+                    "me/avatar" => {
+                        VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image")
+                    }
+                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}"))),
+                };
+                Ok(VdfsResponse::Stat(node))
+            }
+            VdfsRequest::Read => match path {
+                "me/profile.json" => {
+                    let profile = self.load().await.map_err(VdfsError::internal)?;
+                    Ok(VdfsResponse::Read(
+                        VdfsContent::text(
+                            serde_json::to_string_pretty(&profile)
+                                .map_err(|e| VdfsError::internal(e.to_string()))?,
+                        )
+                        .with_mime("application/json"),
+                    ))
+                }
+                "me/avatar" => {
+                    let profile = self.load().await.map_err(VdfsError::internal)?;
+                    if profile.avatar_ext.is_empty() {
+                        return Err(VdfsError::not_found("尚未设置头像"));
+                    }
+                    let bytes = tokio::fs::read(
+                        self.dir
+                            .dir()
+                            .join("me")
+                            .join(format!("avatar.{}", profile.avatar_ext)),
+                    )
+                    .await
+                    .map_err(|e| VdfsError::internal(format!("读取头像失败：{e}")))?;
+                    let mime = match profile.avatar_ext.as_str() {
+                        "jpg" => "image/jpeg",
+                        "gif" => "image/gif",
+                        "webp" => "image/webp",
+                        _ => "image/png",
+                    };
+                    let len = bytes.len() as u64;
+                    let encoded = BASE64.encode(bytes);
+                    Ok(VdfsResponse::Read(
+                        VdfsContent::binary(encoded, len).with_mime(mime),
+                    ))
+                }
+                _ => Err(VdfsError::invalid("该路径不是可读文件")),
+            },
+            VdfsRequest::Write { content } => {
+                let _guard = self.mutation.lock().await;
+                if path != "me/profile.json" {
+                    return Err(forbidden("头像必须通过 upload 动作更新"));
+                }
+                let mut profile: Profile =
+                    serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
+                        .map_err(|e| VdfsError::invalid(format!("个人资料格式错误：{e}")))?;
+                profile.name = profile
+                    .name
+                    .trim()
+                    .chars()
+                    .take(40)
+                    .collect::<String>()
+                    .trim()
+                    .to_string();
+                if profile.name.is_empty() {
+                    return Err(VdfsError::invalid("名称不能为空"));
+                }
+                if profile.bio.chars().count() > 300 {
+                    return Err(VdfsError::invalid("介绍不能超过 300 个字符"));
+                }
+                let current = self.load().await.map_err(VdfsError::internal)?;
+                profile.avatar_ext = current.avatar_ext;
+                self.save(&profile).await.map_err(VdfsError::internal)?;
+                drop(_guard);
+                vdfs_notify_change(PLUGIN_ID, "me/profile.json");
+                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                    name: None,
+                    created: false,
+                }))
+            }
+            VdfsRequest::Action { action, payload } => {
+                if path != "me/avatar" || action != "upload" {
+                    return Err(VdfsError::not_found(format!("未知动作：{action}")));
+                }
+                let _guard = self.mutation.lock().await;
+                self.upload_avatar(payload.as_ref().unwrap_or(&json!({})))
+                    .await?;
+                Ok(VdfsResponse::Action(VdfsActionResult {
+                    action,
+                    ok: true,
+                    message: "头像已更新".into(),
+                    data: None,
+                }))
+            }
+            VdfsRequest::Delete { .. } => Err(forbidden("个人资料不可删除")),
+            VdfsRequest::Mkdir => Err(forbidden("资料目录由系统管理")),
+            VdfsRequest::Watch { sink } => {
+                vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
+                Ok(VdfsResponse::Unit)
+            }
+            VdfsRequest::Unwatch => {
+                vdfs_unwatch_changes(PLUGIN_ID, path).await?;
+                Ok(VdfsResponse::Unit)
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl Plugin for ProfilePlugin {
+    fn meta(&self) -> PluginMeta {
+        Self::metadata()
+    }
+
+    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
+        Some(self)
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let path = ctx.get(PATH).unwrap_or_default();
+        let path = path.strip_prefix('/').unwrap_or(&path);
+        if path == PARTICIPANTS_LIST {
+            let participant = self.participant(&ctx).await?;
+            return Ok(PluginPayload::new(&vec![participant]));
+        }
+        Err(PluginError::NotFound("[profile] 未知路由".into()))
+    }
+
+    async fn traverse(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        Ok(PluginPayload::new(&Vec::<Value>::new()))
+    }
+}
+
+symbio_plugin_api::submit_object_creator!(PLUGIN_ID, ProfilePlugin::build, dyn Plugin);
+
+fn profile_definition() -> DetailDefinition {
+    DetailDefinition::form(
+        "个人资料",
+        vec![
+            DetailField::text("name", "名称", "群聊中显示的名称"),
+            DetailField {
+                widget: "textarea".into(),
+                ..DetailField::text("bio", "介绍", "一句话介绍你自己")
+            },
+        ],
+    )
+}
+
+fn forbidden(message: &str) -> VdfsError {
+    VdfsError::Forbidden(message.to_string())
+}
+
+#[cfg(test)]
+#[path = "plugin.test.rs"]
+mod tests;

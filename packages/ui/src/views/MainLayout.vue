@@ -87,6 +87,13 @@ const sessionDir = ref('')
 /** 全局设置命令由外壳注入；命令面板本身只认识通用“命令项”形状。 */
 const globalCommands = computed<PaletteEntry[]>(() => [
   {
+    key: 'chat:rooms',
+    title: '群聊',
+    hint: '打开群聊',
+    keywords: ['群聊', '聊天', '房间', 'chat'],
+    path: '/chat',
+  },
+  {
     key: 'settings:appearance',
     title: '外观与提示音',
     hint: '主题、字体大小、会话结束提示音',

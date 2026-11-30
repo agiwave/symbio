@@ -1,0 +1,4 @@
+plugin_id: chat
+plugin_comment: 通用群聊：房间、成员、消息与参与方接入，不认识智能体
+plugin_assembly: sub_agent
+plugin_order: 25

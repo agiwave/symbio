@@ -1,0 +1,22 @@
+[package]
+name = "symbio-plugin-chat"
+version.workspace = true
+description = "Symbio plugin: generic group chat"
+authors = ["Symbio Team"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.91"
+
+[lints.rust]
+unused_imports = "warn"
+unused_variables = "warn"
+dead_code = "warn"
+
+[dependencies]
+symbio-plugin-api = { path = "../symbio-plugin-api" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
+base64 = { workspace = true }
+tracing = { workspace = true }

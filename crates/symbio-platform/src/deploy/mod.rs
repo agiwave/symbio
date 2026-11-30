@@ -6,6 +6,14 @@
 
 // ============ 插件工厂 id（部署身份） ============
 
+/// 协同智能体：成员发现、默认智能体与群聊回复
+// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
+pub const PLUGIN_ID_AGENT: &str = "agent";
+
+/// 通用群聊：房间、成员、消息与参与方接入，不认识智能体
+// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
+pub const PLUGIN_ID_CHAT: &str = "chat";
+
 /// 对话面·判决（无它 ⇒ 全部输入直接进工具循环）
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_CLASSIFY: &str = "classify";
@@ -82,6 +90,10 @@ pub const PLUGIN_ID_PERSONA: &str = "persona";
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_MANAGER: &str = "plugin_manager";
 
+/// 我的：当前用户资料与固定自动入群成员
+// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
+pub const PLUGIN_ID_PROFILE: &str = "profile";
+
 /// 声誉台账：把承诺三格折成各主体的守约与违约账（淘汰裁决与出口共用的那一个口径）
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_REPUTATION: &str = "reputation";
@@ -139,6 +151,9 @@ pub const PLUGIN_ID_WEB: &str = "web";
 pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[
     "plugin_manager", // 插件管理与配置入口
     "event_bus", // 事件总线
+    "chat", // 通用群聊：房间、成员、消息与参与方接入，不认识智能体
+    "profile", // 我的：当前用户资料与固定自动入群成员
+    "agent", // 协同智能体：成员发现、默认智能体与群聊回复
     "session", // 会话
     "task", // 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
     "heartbeat", // 心跳调度：会话空闲后自主开一轮（经地址面写会话收件箱，随每棵子树分形）
@@ -174,6 +189,9 @@ pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[
 pub const ASSEMBLY_CORE_PLUGINS: &[&str] = &[
     "plugin_manager", // 插件管理与配置入口
     "event_bus", // 事件总线
+    "chat", // 通用群聊：房间、成员、消息与参与方接入，不认识智能体
+    "profile", // 我的：当前用户资料与固定自动入群成员
+    "agent", // 协同智能体：成员发现、默认智能体与群聊回复
     "session", // 会话
     "task", // 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
     "classify", // 对话面·判决（无它 ⇒ 全部输入直接进工具循环）

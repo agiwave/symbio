@@ -154,6 +154,21 @@ describe('呈现与导航', () => {
     expect(hoisted.requestNewResource).toHaveBeenCalledWith('@vfs/plugin_manager')
   })
 
+  it('静态页面命令直接推浏览器路由，不经过 VDFS 地址换算', async () => {
+    const chat: PaletteEntry = {
+      key: 'chat:rooms',
+      title: '群聊',
+      hint: '打开群聊',
+      path: '/chat',
+    }
+    const w = arrange(undefined, { commands: [chat] })
+    await flushPromises()
+    await w.get('.pa-row').trigger('click')
+    await flushPromises()
+    expect(hoisted.push).toHaveBeenCalledWith('/chat')
+    expect(hoisted.requestNewResource).not.toHaveBeenCalled()
+  })
+
   it('设置命令保留搜索别名与目录内选中项，也只导航', async () => {
     const w = arrange(undefined, { commands: [APPEARANCE] })
     await flushPromises()

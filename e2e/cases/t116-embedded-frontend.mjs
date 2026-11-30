@@ -72,13 +72,18 @@ export default defineCase(
       assertEq(js.status, 200, `内嵌 JS 资源 ${jsRef} 应返回 200`);
       assert((js.headers.get('content-type') ?? '').includes('javascript'), 'JS 资源 MIME 应为 javascript');
       assertEq(js.headers.get('content-security-policy'), csp, '打包 JS 应使用同一 CSP');
-      assert((await js.text()).length > 1000, '内嵌 JS 资源不应为空壳');
+      const jsText = await js.text();
+      assert(jsText.length > 1000, '内嵌 JS 资源不应为空壳');
+      assert(jsText.includes('chat/:room?'), '内嵌包应包含群聊路由，不能只验证 SPA 空壳');
 
       // SPA 回退：前端路由未命中时仍返回 index，而不是 JSON 404
       const spa = await fetch(`${base}/sessions/any-route`);
       assertEq(spa.status, 200, 'SPA 路由应回退到内嵌 index.html');
       assertEq(spa.headers.get('content-security-policy'), csp, 'SPA 回退应使用同一 CSP');
       assert((await spa.text()).includes('id="app"'), 'SPA 回退应返回应用 HTML');
+      const chat = await fetch(`${base}/chat/demo-room`);
+      assertEq(chat.status, 200, '群聊深链应回退到内嵌前端');
+      assert((await chat.text()).includes('id="app"'), '群聊深链应返回应用 HTML');
     } finally {
       child.kill();
       try {

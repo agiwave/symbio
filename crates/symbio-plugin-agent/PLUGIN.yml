@@ -1,0 +1,4 @@
+plugin_id: agent
+plugin_comment: 协同智能体：成员发现、默认智能体与群聊回复
+plugin_assembly: sub_agent
+plugin_order: 27

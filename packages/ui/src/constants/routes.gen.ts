@@ -28,6 +28,12 @@
 
 // dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 臂是唯一注册处）
 
+// ==================== agent ====================
+
+export const ROUTE_AGENT_NOTIFY = 'agent/notify'
+export const ROUTE_AGENT_PARTICIPANTS_LIST = 'agent/participants/list'
+export const ROUTE_AGENT_ROOM_DELETED = 'agent/room_deleted'
+
 // ==================== classify ====================
 
 export const ROUTE_CLASSIFY_DECIDE = 'classify/decide'

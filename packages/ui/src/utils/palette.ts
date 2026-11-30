@@ -35,7 +35,9 @@ export interface PaletteEntry {
   /** 次级说明（类别命令 = 浏览/新建动作，资源项 = 地址相对段） */
   hint: string
   /** 目标**数据地址**（浏览器地址由宿主经 `vdfsBrowserPathOf` 换算） */
-  addr: string
+  addr?: string
+  /** 非 VDFS 的静态页面可直接给浏览器路由；与 addr 二选一 */
+  path?: string
   /** 缺省 = 导航；新建命令必须显式标 `new`，不能靠 key 前缀猜 */
   action?: PaletteAction
   /** 到达目录后顺带选中的末段名（全局设置等“目录中的一项”用） */
