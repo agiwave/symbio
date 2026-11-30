@@ -39,6 +39,7 @@ export type VdfsRenderer =
   | 'form'
   | 'session'
   | 'message'
+  | 'stream'
   | 'markdown'
   | 'json'
   | 'text'
@@ -99,6 +100,12 @@ export function isSchemaDrivenExt(ext: string | null | undefined): boolean {
   return r ? rendererReadsNodeSchema(r) : false
 }
 
+const MESSAGE_EXTENSIONS: ReadonlySet<string> = new Set([VDFS_EXT_MESSAGE])
+
+export function isMessageExt(ext: string | null | undefined): boolean {
+  return MESSAGE_EXTENSIONS.has(ext ?? '')
+}
+
 /** 节点的项级类型是不是会话（ext 判据的唯一出处，框架层只问这个谓词）。 */
 export function isSessionExt(ext: string | null | undefined): boolean {
   return ext === VDFS_EXT_SESSION
@@ -152,6 +159,7 @@ const EXT_RENDERERS: Record<string, VdfsRenderer> = {
   // 角色 / 类型 / 状态 / 错误，正文取节点内容——与「正文在内容、结构在 attributes」
   // 的分工一一对应。正文是文本缓冲，由 `useVdfs` 的一次 `read` 填充。
   [VDFS_EXT_MESSAGE]: 'message',
+  stream: 'stream',
   [VDFS_EXT_MARKDOWN]: 'markdown',
   [VDFS_EXT_JSON]: 'json',
   [VDFS_EXT_TEXT]: 'text',

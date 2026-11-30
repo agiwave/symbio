@@ -225,7 +225,7 @@ import { READBACK_REASON } from '@/services/readback'
 import { readVdfs, runVdfsAction, writeVdfs, arrayBufferToBase64 } from '@/services/vdfs'
 import { subscribeVdfsChanged } from '@/services/eventBus'
 import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
-import { vdfsJoin } from '@/schemas/vdfs'
+import { vdfsBase, vdfsJoin, vdfsParent } from '@/schemas/vdfs'
 import { vdfsRoot } from '@/schemas/vdfsRoot'
 import { formatDateTime } from '@/utils/time'
 import {
@@ -421,7 +421,13 @@ function goRooms(): void {
 
 function openMember(member: ChatMember | ChatParticipant): void {
   const target = chatMemberDetailRef(member)
-  if (target) void router.push(vdfsBrowserPathOf(target))
+  if (!target) return
+  // 资源详情住在三栏右栏：地址形态是「父目录 + ?select=末段名」（§4.5），
+  // 不能把资源地址本身当页面地址 push——那会落到它的子级浏览。
+  void router.push({
+    path: vdfsBrowserPathOf(vdfsParent(target)),
+    query: { select: vdfsBase(target) },
+  })
 }
 
 function snapshotMember(member: ChatMember | ChatParticipant): ChatMember | undefined {

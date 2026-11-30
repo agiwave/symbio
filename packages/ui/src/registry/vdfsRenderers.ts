@@ -16,6 +16,7 @@ import VdfsTextDetail from '@/components/vdfs/VdfsTextDetail.vue'
 import VdfsReadonlyDetail from '@/components/vdfs/VdfsReadonlyDetail.vue'
 import VdfsSessionDetail from '@/components/vdfs/VdfsSessionDetail.vue'
 import VdfsMessageDetail from '@/components/vdfs/VdfsMessageDetail.vue'
+import VdfsStreamDetail from '@/components/vdfs/VdfsStreamDetail.vue'
 import Appearance from '@/components/settings/Appearance.vue'
 import MarketPanel from '@/components/vdfs/MarketPanel.vue'
 import { registerVdfsRenderer } from './vdfsTypes'
@@ -25,6 +26,7 @@ registerVdfsRenderer('form', markRaw(VdfsFormDetail))
 registerVdfsRenderer('session', markRaw(VdfsSessionDetail))
 // 转写列表项的只读视图（正文 + 结构分工，见组件头注释）
 registerVdfsRenderer('message', markRaw(VdfsMessageDetail))
+registerVdfsRenderer('stream', markRaw(VdfsStreamDetail))
 registerVdfsRenderer('markdown', markRaw(VdfsTextDetail))
 registerVdfsRenderer('json', markRaw(VdfsTextDetail))
 registerVdfsRenderer('text', markRaw(VdfsTextDetail))

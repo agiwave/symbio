@@ -145,10 +145,13 @@ describe('ChatView 快照与呈现', () => {
     expect(w.find('.members-pane').exists()).toBe(true)
   })
 
-  it('成员详情优先 progress.detail_ref，并经 vdfsBrowserPathOf 导航', async () => {
+  it('成员详情优先 progress.detail_ref，并以父目录 + select 打开', async () => {
     const w = await bench()
     await w.get('.member-open').trigger('click')
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/progress/p1')
+    expect(hoisted.push).toHaveBeenCalledWith({
+      path: '/vdfs/progress',
+      query: { select: 'p1' },
+    })
   })
 
   it('progress 无详情时回退 member.detail_ref，不拼 session/agent 路径', async () => {
@@ -162,7 +165,10 @@ describe('ChatView 快照与呈现', () => {
     })
     const w = await bench()
     await w.get('.member-open').trigger('click')
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/profile/p1/detail')
+    expect(hoisted.push).toHaveBeenCalledWith({
+      path: '/vdfs/profile/p1',
+      query: { select: 'detail' },
+    })
   })
 
   it('订阅房间根，变更后刷新快照，卸载时取消订阅', async () => {
