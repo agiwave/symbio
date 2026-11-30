@@ -194,6 +194,10 @@ pub trait PluginInvokeRequestExt: PluginInvokeRequest {
         self.get(PLUGIN_PARENT).flatten()
     }
 
+    fn set_parent(&self, parent: Option<std::sync::Weak<dyn crate::kernel::plugin::Plugin>>) {
+        self.set(PLUGIN_PARENT, parent);
+    }
+
     /// 获取配置信息 (Value)
     fn config(&self) -> Option<serde_json::Value> {
         self.get(CONFIG)

@@ -354,6 +354,21 @@ pub struct PortExecContext {
     pub source: String,
 }
 
+impl PortExecContext {
+    pub fn bind_authority(holder: &str, principal: &str) -> impl Drop {
+        crate::sdk::authz::bind_root(holder, principal);
+        AuthorityGuard(holder.to_string())
+    }
+}
+
+struct AuthorityGuard(String);
+
+impl Drop for AuthorityGuard {
+    fn drop(&mut self) {
+        crate::sdk::authz::unbind_session(&self.0);
+    }
+}
+
 /// 宿主交给执行体的**不透明句柄束**：环只原样转交，不读取、不解释其中任何字段。
 ///
 /// 这几个值不是环的知识——`ctx` 里装什么、`scratch_dir` 指向哪里、`sink` 把帧送去
