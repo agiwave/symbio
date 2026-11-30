@@ -241,7 +241,6 @@ pub const ASSEMBLY_UNDISABLABLE_PLUGINS: &[&str] = &[
 #[rustfmt::skip]
 pub const ASSEMBLY_REQUIRED_PLUGINS: &[&str] = &[
     "plugin_manager", // 插件管理与配置入口
-    "session", // 会话
     "model", // 模型服务（子智能体自己的模型；子树会话自行解析）
     "vdfs", // VDFS 根（单槽归系统 Agent）
     "ui_prefs", // 界面偏好（外观 / 提示音 / 关于）的后端权威数据

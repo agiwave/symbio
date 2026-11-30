@@ -594,12 +594,12 @@ use symbio_plugin_api::VdfsError;
 #[tokio::test]
 async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() {
     let root = guard_root("required");
-    put_plugin_dir(&root, "session", "session");
+    put_plugin_dir(&root, "vdfs", "vdfs");
     put_plugin_dir(&root, "model", "model");
     let registry = Arc::new(PluginRegistry::with_instances(
         plugin_map(Vec::new()),
         root.clone(),
-        vec!["session".to_string()],
+        vec!["model".to_string()],
     ));
     registry.mount_all();
     assert_eq!(registry.snapshot().len(), 2, "两个工厂都构造出来了");
@@ -617,7 +617,7 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
     let err = provider
         .dispatch(
             &vdfs_context(&host),
-            "session",
+            "vdfs",
             VdfsRequest::Delete { recursive: true },
         )
         .await
@@ -630,7 +630,7 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
         other => panic!("错的错误形状：应当是 Invalid，实际 {other:?}"),
     }
     assert!(
-        root.join("session").exists(),
+        root.join("vdfs").exists(),
         "拒绝之后目录必须还在（否则拒绝只是句空话）"
     );
     assert_eq!(registry.snapshot().len(), 2, "装配表一项都没少");

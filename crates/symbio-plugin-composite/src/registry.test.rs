@@ -14,7 +14,7 @@ use super::*;
 
 use std::path::Path;
 use symbio_plugin_api::{PluginError, PluginPayload};
-use symbio_plugin_api::{PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER, PLUGIN_ID_SESSION};
+use symbio_plugin_api::{PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER, PLUGIN_ID_SESSION, PLUGIN_ID_VDFS};
 
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
@@ -445,17 +445,13 @@ async fn disabling_writes_the_flag_and_drops_the_instance() {
 #[tokio::test]
 async fn uninstall_refuses_required_and_unknown_plugins() {
     let root = temp_root("uninstall");
-    put_plugin(
-        &root,
-        PLUGIN_ID_SESSION,
-        r#"{"plugin_provider": "session"}"#,
-    );
+    put_plugin(&root, PLUGIN_ID_VDFS, r#"{"plugin_provider": "vdfs"}"#);
     put_plugin(&root, "alpha", r#"{"plugin_provider": "alpha"}"#);
     let reg = registry_at(&root, vec!["alpha".to_string()]);
 
-    let err = reg.uninstall(PLUGIN_ID_SESSION).await.unwrap_err();
+    let err = reg.uninstall(PLUGIN_ID_VDFS).await.unwrap_err();
     assert!(err.contains("必需插件"), "必装插件只能停用：{err}");
-    assert!(root.join(PLUGIN_ID_SESSION).exists(), "拒绝时不得动目录");
+    assert!(root.join(PLUGIN_ID_VDFS).exists(), "拒绝时不得动目录");
 
     // alpha 虽在注入的默认装配清单里，但不在必装集 ⇒ 允许卸载。
     reg.uninstall("alpha").await.unwrap();
