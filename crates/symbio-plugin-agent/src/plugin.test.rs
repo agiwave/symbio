@@ -87,59 +87,11 @@ impl Plugin for RootRouter {
     }
 }
 
-struct SessionListRouter {
-    deleted: std::sync::Mutex<Vec<String>>,
-}
-
-#[async_trait]
-impl Plugin for SessionListRouter {
-    fn meta(&self) -> PluginMeta {
-        PluginMeta::new("test-sessions", "测试会话")
-    }
-
-    async fn route(
-        self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        match ctx.get(PATH).as_deref() {
-            Some(ROUTE_VDFS_ROOT) => Ok(PluginPayload::new(&json!({ "path": "root" }))),
-            Some(ROUTE_VDFS_LIST) => {
-                let target = session_id("room", "assistant");
-                let other_room = session_id("other", "assistant");
-                Ok(PluginPayload::new(&json!({
-                    "items": [
-                        { "name": target },
-                        { "name": other_room },
-                        { "name": "ordinary-session" }
-                    ]
-                })))
-            }
-            Some(ROUTE_VDFS_DELETE) => {
-                let payload: Value = ctx.payload()?;
-                self.deleted
-                    .lock()
-                    .unwrap()
-                    .push(payload["path"].as_str().unwrap_or_default().to_string());
-                Ok(PluginPayload::new(&json!({})))
-            }
-            _ => Err(PluginError::NotFound("unexpected route".into())),
-        }
-    }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&json!([])))
-    }
-}
-
 fn room_message(seq: u64, title: &str, text: String) -> RoomMessage {
     RoomMessage {
         seq,
         principal: Principal {
-            id: format!("agent:{title}"),
+            id: format!("agents/{title}"),
             title: title.into(),
             avatar_ref: None,
         },
@@ -380,7 +332,7 @@ async fn participants_filter_disabled_agents_and_serialize_without_kind() {
             .iter()
             .map(|p| p.principal.id.as_str())
             .collect::<Vec<_>>(),
-        ["agent:assistant", "agent:visible"]
+        ["agents/assistant", "agents/visible"]
     );
     let participant = &participants[1];
     assert_eq!(participant.principal.title, visible.name);
@@ -392,21 +344,19 @@ async fn participants_filter_disabled_agents_and_serialize_without_kind() {
     let value = serde_json::to_value(participant).unwrap();
     assert_eq!(
         value["principal"],
-        json!({ "id": "agent:visible", "title": visible.name })
+        json!({ "id": "agents/visible", "title": visible.name })
     );
     assert!(value["principal"].get("kind").is_none());
 }
 
 #[test]
-fn session_ids_are_stable_fixed_width_and_separate_rooms_and_agents() {
-    let id = session_id("room-1", "assistant");
-    assert_eq!(id, session_id("room-1", "assistant"));
-    assert_ne!(id, session_id("room-2", "assistant"));
-    assert_ne!(id, session_id("room-1", "other"));
-    assert!(id.starts_with("chat-"));
-    assert_eq!(id.len(), "chat-".len() + 32);
-    assert!(id["chat-".len()..].bytes().all(|b| b.is_ascii_hexdigit()));
-    assert_ne!(stable_hash("ab"), stable_hash("a"));
+fn work_streams_are_stable_room_scoped_and_principal_scoped() {
+    let one = work_path("root", "room-1", "agents/assistant");
+    assert_eq!(one, work_path("root", "room-1", "agents/assistant"));
+    assert_ne!(one, work_path("root", "room-2", "agents/assistant"));
+    assert_ne!(one, work_path("root", "room-1", "agents/other"));
+    assert!(one.ends_with("/participant_data/6167656e74732f617373697374616e74/work.stream"));
+    assert!(!one.contains("/session/"));
 }
 
 #[test]
@@ -468,7 +418,7 @@ fn prompt_keeps_the_latest_message_even_when_it_exceeds_the_history_budget() {
 async fn failed_rounds_retry_a_bounded_number_of_times() {
     let dir = TestDir::new();
     let plugin = dir.plugin();
-    let key = ("room".into(), "agent:assistant".into());
+    let key = ("room".into(), "agents/assistant".into());
     plugin.states.lock().await.insert(
         key.clone(),
         RoomAgentState {
@@ -506,7 +456,7 @@ async fn failed_rounds_retry_a_bounded_number_of_times() {
 async fn deleting_a_room_aborts_in_flight_tasks_and_blocks_rescheduling() {
     let dir = TestDir::new();
     let plugin = dir.plugin();
-    let key = ("room".into(), "agent:assistant".into());
+    let key = ("room".into(), "agents/assistant".into());
     let task = tokio::spawn(async { std::future::pending::<()>().await });
     plugin.tasks.lock().await.insert(key, task);
 
@@ -518,23 +468,22 @@ async fn deleting_a_room_aborts_in_flight_tasks_and_blocks_rescheduling() {
 }
 
 #[tokio::test]
-async fn deleting_a_room_cleans_persisted_sessions_without_memory_state() {
+async fn deleting_a_room_needs_no_router_and_clears_only_its_state() {
     let dir = TestDir::new();
-    let router = Arc::new(SessionListRouter {
-        deleted: std::sync::Mutex::new(Vec::new()),
-    });
-    let plugin = Arc::new(AgentPlugin::new(
-        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
-        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    ));
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-
-    plugin.delete_room_sessions(&ctx, "room").await;
-
-    assert_eq!(
-        router.deleted.lock().unwrap().as_slice(),
-        &[format!("root/session/{}", session_id("room", "assistant"))]
-    );
+    let plugin = dir.plugin();
+    for room in ["room", "other"] {
+        plugin.states.lock().await.insert(
+            (room.into(), "agents/assistant".into()),
+            RoomAgentState::default(),
+        );
+    }
+    plugin.delete_room_work("room").await;
+    assert_eq!(plugin.states.lock().await.len(), 1);
+    assert!(plugin
+        .states
+        .lock()
+        .await
+        .contains_key(&("other".into(), "agents/assistant".into())));
 }
 
 #[tokio::test]

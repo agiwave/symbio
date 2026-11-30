@@ -6,8 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::routes::{
-    ROUTE_VDFS_ACTION, ROUTE_VDFS_DELETE, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_ROOT,
-    ROUTE_VDFS_WRITE,
+    ROUTE_VDFS_ACTION, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_ROOT, ROUTE_VDFS_WRITE,
 };
 use symbio_plugin_api::{
     plugin_dir_from_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
@@ -360,8 +359,7 @@ impl AgentPlugin {
         let router = self.router()?;
         let root = root_addr(&router, ctx).await.map_err(|e| e.to_string())?;
         let principal_id = principal_id(&agent.id);
-        let session_id = session_id(room_id, &agent.id);
-        let detail_ref = format!("{root}/session/{session_id}");
+        let detail_ref = work_path(&root, room_id, &principal_id);
         self.report_progress(
             ctx,
             room_id,
@@ -373,13 +371,20 @@ impl AgentPlugin {
         .await;
         let prompt = build_prompt(agent, snapshot);
         let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
-        let title = format!("{} · {}", snapshot.room.title, agent.name);
+        let round_seq = snapshot
+            .messages
+            .last()
+            .map(|message| message.seq)
+            .unwrap_or(snapshot.room.last_seq);
         let round = crate::round::run_round(
             router.clone(),
             ctx,
-            &session_id,
-            &title,
-            &prompt,
+            room_id,
+            &agent.id,
+            &principal_id,
+            round_seq,
+            prompt,
+            detail_ref.clone(),
             progress_tx,
         );
         tokio::pin!(round);
@@ -401,7 +406,7 @@ impl AgentPlugin {
                     &router,
                     ctx,
                     ROUTE_VDFS_ACTION,
-                    &session_id,
+                    &detail_ref,
                     json!({
                         "path": format!("{root}/chat/{room_id}"),
                         "action": "send",
@@ -547,50 +552,8 @@ impl AgentPlugin {
         count
     }
 
-    async fn delete_room_sessions(&self, ctx: &Arc<dyn PluginInvokeRequest>, room_id: &str) {
+    async fn delete_room_work(&self, room_id: &str) {
         self.cancel_room(room_id).await;
-        let Ok(router) = self.router() else { return };
-        let Ok(root) = root_addr(&router, ctx).await else {
-            return;
-        };
-        let prefix = format!("chat-{:016x}", stable_hash(room_id));
-        let sessions = match route_json(
-            &router,
-            ctx,
-            ROUTE_VDFS_LIST,
-            room_id,
-            json!({ "path": format!("{root}/session") }),
-        )
-        .await
-        {
-            Ok(sessions) => sessions,
-            Err(error) => {
-                symbio_plugin_api::plugin_warn!("agent", "读取会话清单失败：{error}");
-                return;
-            }
-        };
-        let Some(items) = sessions.get("items").and_then(Value::as_array) else {
-            return;
-        };
-        for item in items {
-            let Some(id) = item.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            if !id.starts_with(&prefix) {
-                continue;
-            }
-            if let Err(error) = route_json(
-                &router,
-                ctx,
-                ROUTE_VDFS_DELETE,
-                id,
-                json!({ "path": format!("{root}/session/{id}") }),
-            )
-            .await
-            {
-                symbio_plugin_api::plugin_warn!("agent", "删除群聊会话 {id} 失败：{error}");
-            }
-        }
         self.states
             .lock()
             .await
@@ -780,13 +743,12 @@ impl Plugin for AgentPlugin {
                 tokio::spawn(async move { plugin.schedule(&ctx, &room_id, false).await });
                 Ok(PluginPayload::new(&json!({ "ok": true })))
             }
-            // 控制：房间删除后清理其命名会话。
+            // 控制：房间删除后停止其任务；工作流由 chat 随扩展目录一并删除。
             "room_deleted" => {
                 let notification: Notification = ctx.payload()?;
                 let plugin = self.clone();
-                let ctx = ctx.clone();
                 let room_id = notification.room_id;
-                tokio::spawn(async move { plugin.delete_room_sessions(&ctx, &room_id).await });
+                tokio::spawn(async move { plugin.delete_room_work(&room_id).await });
                 Ok(PluginPayload::new(&json!({ "ok": true })))
             }
             _ => Err(PluginError::NotFound("[agent] 未知路由".into())),
@@ -809,24 +771,7 @@ fn forbidden(message: &str) -> VdfsError {
 }
 
 fn principal_id(id: &str) -> String {
-    format!("agent:{id}")
-}
-
-fn session_id(room_id: &str, agent_id: &str) -> String {
-    format!(
-        "chat-{:016x}{:016x}",
-        stable_hash(room_id),
-        stable_hash(agent_id)
-    )
-}
-
-fn stable_hash(value: &str) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in value.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
+    format!("agents/{id}")
 }
 
 fn state_path(root: &str, room_id: &str, principal_id: &str) -> String {
@@ -836,6 +781,13 @@ fn state_path(root: &str, room_id: &str, principal_id: &str) -> String {
 
 fn member_key(value: &str) -> String {
     value.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn work_path(root: &str, room_id: &str, principal_id: &str) -> String {
+    format!(
+        "{root}/chat/{room_id}/participant_data/{}/work.stream",
+        member_key(principal_id)
+    )
 }
 
 fn agent_node(agent: &AgentDefinition) -> VdfsNode {
