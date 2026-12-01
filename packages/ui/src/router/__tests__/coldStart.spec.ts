@@ -156,18 +156,19 @@ describe('冷启动落点', () => {
     expect(hoisted.ensureSessionMountDir).not.toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
-  it('群聊静态页与房间深链都不被冷启动落点改写', async () => {
+  it('群聊不是独立页面：`/chat` 已随整页工作区下线，回落到资源页', async () => {
+    // 群聊曾经有一条专用整页路由（`/chat/:room`）。它改成三栏工作台里的房间清单 +
+    // 房间工作区之后，这条路由连同它的深链一起删除——旧书签落到兜底（回首页，
+    // 由守卫接手落点），而不是留着一个没人维护的第二种界面。
     const router = await freshRouter()
     await router.push('/chat')
     await router.isReady()
-    expect(router.currentRoute.value.path).toBe('/chat')
-    expect(router.currentRoute.value.name).toBe('chat')
+    expect(router.currentRoute.value.path).toBe('/vdfs/session')
 
     await router.push('/chat/r1')
     await router.isReady()
-    expect(router.currentRoute.value.path).toBe('/chat/r1')
-    expect(router.currentRoute.value.params.room).toBe('r1')
-    expect(hoisted.ensureSessionMountDir).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.name).toBe('vdfs')
   }, ROUTER_RELOAD_TIMEOUT)
 
   it('落点用 replace ⇒ `/` 不进历史（避免返回键回到 `/` 再被重定向）', async () => {

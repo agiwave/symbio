@@ -222,12 +222,10 @@ export function useVdfs(opts: UseVdfsOptions) {
   )
 
   /**
-   * 左栏导航 = `addr` 的子目录（图标为纯 UI 映射），高亮 = 选中项。
+   * 左栏导航 = `addr` 的子目录，高亮 = 选中项。
    *
-   * 图标查找**必须与列表卡片同一函数**（[`iconForNode`]，回退链与其顺序规则见该
-   * 函数文档）。这一行曾引发重大回归：`<根>` 的挂载点 `kind` 全是 `"dir"`，
-   * 按 kind 优先会让六个挂载点整排退成同一张默认图——完整记录见
-   * `../../../../docs/003-design/020-前端UI-UX.md` §9。护栏见本文件同目录的 spec。
+   * 图标从**节点自述**读：`plugin_icon` 是后端声明的 SVG 图元内容。前端不持有
+   * 挂载名 → 图标字典；过去那种字典会让新增挂载点静默退化成整排同款文件夹。
    */
   const navItems = computed<WorkbenchRailItem[]>(() => {
     // 挂载层的高亮是**当前挂载**（地址导出的身份），不是 selectedName——
@@ -990,7 +988,9 @@ export function useVdfs(opts: UseVdfsOptions) {
   //
   // 详情动作的**存在与否**不在这里算：按钮由节点自述（`schema.actions`）决定，
   // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs/list`（以及带 schema 的
-  // `vdfs/stat`）时补进节点自述；定义被多处投递的 provider（会话）把「删除」
+  // `vdfs/stat`）时补进节点自述——单例资源（`deletable = false`，如个人资料）
+  // 不补，前端因此不会摆出一个必然失败的入口；
+  // 定义被多处投递的 provider（会话）把「删除」
   // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `host::inject_actions`）。
   // 动作执行后的后续动作由后端在结果 `data.effects` 里回答，本层只按 `kind`
   // 执行（见 `applyEffects`）。

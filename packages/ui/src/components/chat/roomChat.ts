@@ -1,10 +1,16 @@
-/** 群聊页附近的协议类型与纯解析函数；不进入 schemas/registry 业务登记面。 */
+/**
+ * 群聊工作区附近的协议类型与纯解析函数；不进入 schemas/registry 业务登记面。
+ *
+ * 载荷形状与后端 `crates/symbio-plugin-chat/src/model.rs` 的 `RoomWorkspace` 对齐：
+ * **一次读全**（房间 + 成员 + 消息 + 可邀请候选），面板因此只有一个加载态、
+ * 一个失败态，不必为三个来源各写一遍。
+ */
 
 export type ChatTimestamp = number | string
 
 export interface ChatPrincipal {
   id: string
-  title: string
+  title?: string | null
   avatar_ref?: string | null
 }
 
@@ -20,21 +26,6 @@ export interface ChatParticipant {
   description?: string
   detail_ref?: string | null
   membership: ChatMembership
-}
-
-export interface ChatRoomSummary {
-  id: string
-  title: string
-  created_at: ChatTimestamp
-  created_by: string
-  message_count: number
-  last_message?: string | null
-  last_seq?: number | null
-}
-
-export interface ChatIndex {
-  rooms: ChatRoomSummary[]
-  participants: ChatParticipant[]
 }
 
 export interface ChatMemberProgress {
@@ -61,6 +52,23 @@ export interface ChatMessage {
   principal: ChatPrincipal
   text: string
   created_at: ChatTimestamp
+  /** 这条消息带的图片（空 = 纯文本） */
+  images: ChatMessageImage[]
+}
+
+/**
+ * 消息里的一张图片**引用**。
+ *
+ * 字节不在载荷里：群聊与单人会话一样能发图，但房间是目录——图片存在房间的
+ * `attachments/` 下，消息只带相对地址与 MIME。面板按地址读一次二进制、用 `mime`
+ * 拼 data URL，于是「读一份工作区」的体积不随图片数量增长。
+ */
+export interface ChatMessageImage {
+  /** 相对房间地址的路径（与 `node.path` 拼成完整地址去读） */
+  path: string
+  mime: string
+  name?: string
+  size: number
 }
 
 export interface ChatRoom {
@@ -70,15 +78,14 @@ export interface ChatRoom {
   created_by: string
 }
 
-export interface ChatRoomSnapshot {
+/** 房间地址（`read`）交回的整份工作区载荷 */
+export interface ChatRoomWorkspace {
   room: ChatRoom
   members: ChatMember[]
+  /** 已按 `seq` 升序：顺序是后端的口径（`store.list_messages`），前端不重排 */
   messages: ChatMessage[]
-}
-
-export interface ChatProfile {
-  name: string
-  bio?: string
+  /** 可邀请候选；某个参与方来源故障时后端降级为空数组 */
+  participants: ChatParticipant[]
 }
 
 function record(value: unknown, field: string): Record<string, unknown> {
@@ -114,11 +121,20 @@ function array(value: unknown, field: string): unknown[] {
   return value
 }
 
+function numberValue(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${field} 必须是数字`)
+  }
+  return value
+}
+
 function principal(value: unknown): ChatPrincipal {
   const raw = record(value, 'principal')
+  const id = text(raw.id, 'principal.id')
   return {
-    id: text(raw.id, 'principal.id'),
-    title: text(raw.title, 'principal.title'),
+    id,
+    // 标题在协议里可缺省：缺了就用 id 顶上（界面上不能出现没有名字的气泡）
+    title: optionalText(raw.title, 'principal.title') ?? id,
     avatar_ref: optionalText(raw.avatar_ref, 'principal.avatar_ref'),
   }
 }
@@ -141,26 +157,6 @@ function participant(value: unknown): ChatParticipant {
     detail_ref: optionalText(raw.detail_ref, 'participant.detail_ref'),
     membership: membership(raw.membership),
   }
-}
-
-function roomSummary(value: unknown): ChatRoomSummary {
-  const raw = record(value, 'room')
-  return {
-    id: text(raw.id, 'room.id'),
-    title: text(raw.title, 'room.title'),
-    created_at: timestamp(raw.created_at, 'room.created_at'),
-    created_by: text(raw.created_by, 'room.created_by'),
-    message_count: numberValue(raw.message_count, 'room.message_count'),
-    last_message: optionalText(raw.last_message, 'room.last_message'),
-    last_seq: raw.last_seq == null ? null : numberValue(raw.last_seq, 'room.last_seq'),
-  }
-}
-
-function numberValue(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`${field} 必须是数字`)
-  }
-  return value
 }
 
 function progress(value: unknown): ChatMemberProgress | null | undefined {
@@ -188,6 +184,16 @@ function member(value: unknown): ChatMember {
   }
 }
 
+function messageImage(value: unknown): ChatMessageImage {
+  const raw = record(value, 'message.images[]')
+  return {
+    path: text(raw.path, 'message.images[].path'),
+    mime: text(raw.mime, 'message.images[].mime'),
+    name: optionalText(raw.name, 'message.images[].name'),
+    size: numberValue(raw.size, 'message.images[].size'),
+  }
+}
+
 function message(value: unknown): ChatMessage {
   const raw = record(value, 'message')
   return {
@@ -196,6 +202,18 @@ function message(value: unknown): ChatMessage {
     principal: principal(raw.principal),
     text: text(raw.text, 'message.text'),
     created_at: timestamp(raw.created_at, 'message.created_at'),
+    // 老房间 / 纯文本消息没有这一段：缺省即「没有图片」，不是载荷坏了
+    images: raw.images == null ? [] : array(raw.images, 'message.images').map(messageImage),
+  }
+}
+
+function room(value: unknown): ChatRoom {
+  const raw = record(value, 'room')
+  return {
+    id: text(raw.id, 'room.id'),
+    title: text(raw.title, 'room.title'),
+    created_at: timestamp(raw.created_at, 'room.created_at'),
+    created_by: text(raw.created_by, 'room.created_by'),
   }
 }
 
@@ -203,49 +221,20 @@ function inputOf(input: unknown): unknown {
   return typeof input === 'string' ? JSON.parse(input) : input
 }
 
-export function parseChatIndex(input: unknown): ChatIndex {
-  const raw = record(inputOf(input), 'chat index')
+export function parseRoomWorkspace(input: unknown): ChatRoomWorkspace {
+  const raw = record(inputOf(input), 'room workspace')
   return {
-    rooms: array(raw.rooms, 'rooms').map(roomSummary),
-    participants: array(raw.participants, 'participants').map(participant),
-  }
-}
-
-export function parseChatRoom(input: unknown): ChatRoomSnapshot {
-  const raw = record(inputOf(input), 'chat room')
-  const room = record(raw.room, 'room')
-  return {
-    room: {
-      id: text(room.id, 'room.id'),
-      title: text(room.title, 'room.title'),
-      created_at: timestamp(room.created_at, 'room.created_at'),
-      created_by: text(room.created_by, 'room.created_by'),
-    },
+    room: room(raw.room),
     members: array(raw.members, 'members').map(member),
     messages: array(raw.messages, 'messages').map(message),
+    // 候选缺省按空处理：老后端 / 降级时没有这一段，房间仍要打得开
+    participants: raw.participants == null
+      ? []
+      : array(raw.participants, 'participants').map(participant),
   }
 }
 
-export function parseChatProfile(input: unknown): ChatProfile {
-  const raw = record(inputOf(input), 'profile')
-  return {
-    name: text(raw.name, 'profile.name'),
-    bio: optionalText(raw.bio, 'profile.bio'),
-  }
-}
-
-/** 排序只认协议序号；同号时保留服务端给出的相对顺序。 */
-export function sortChatMessages(messages: readonly ChatMessage[]): ChatMessage[] {
-  return messages
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => a.item.seq - b.item.seq || a.index - b.index)
-    .map(({ item }) => item)
-}
-
-/** 成员详情以后台给出的地址为唯一真相，前端不推导 session/agent 路径。 */
-export function chatMemberDetailRef(
-  item: Pick<ChatMember, 'progress' | 'detail_ref'> | ChatParticipant,
-): string | undefined {
-  if ('progress' in item) return item.progress?.detail_ref || item.detail_ref || undefined
-  return item.detail_ref || undefined
+/** 展示名：`title` 缺省时退回 id（成员标题一般不缺，但协议里它是可缺的）。 */
+export function principalName(who: { principal: ChatPrincipal }): string {
+  return who.principal.title || who.principal.id
 }

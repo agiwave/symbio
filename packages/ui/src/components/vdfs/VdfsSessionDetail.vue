@@ -37,9 +37,9 @@ import Session from './Session.vue'
 import type { VdfsRendererProps } from './rendererContract'
 import { isVdfsDraft, vdfsAccessOf, type DetailDefinition } from '@/schemas/vdfs'
 import {
-  DETAIL_ACTION_OPEN_CONTAINER,
   mechanismDetailValueOf,
   projectDetailActions,
+  projectReadOnlyActions,
 } from '@/schemas/vdfs-form'
 
 const props = defineProps<VdfsRendererProps>()
@@ -71,13 +71,7 @@ const projected = computed(() => {
     (props.node.schema as DetailDefinition | undefined)?.actions,
     mechanismDetailValueOf(!isVdfsDraft(props.node)),
   )
-  if (vdfsAccessOf(props.node).write) return p
-  const idx = p.actions
-    .map((a, i) => (a.id === DETAIL_ACTION_OPEN_CONTAINER ? i : -1))
-    .filter((i) => i >= 0)
-  return {
-    actions: idx.map((i) => p.actions[i]),
-    disabled: idx.map((i) => p.disabled[i]),
-  }
+  // 只读 ⇒ 只留纯导航动作（规则唯一实现在 `projectReadOnlyActions`）
+  return vdfsAccessOf(props.node).write ? p : projectReadOnlyActions(p)
 })
 </script>

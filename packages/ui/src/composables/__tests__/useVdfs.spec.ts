@@ -1179,98 +1179,90 @@ describe('useVdfs 节点动作：成功后自动选中新资源', () => {
 })
 
 /**
- * 左栏导航图标（回归）
+ * 左栏导航图标 —— 后端节点自述是唯一来源
  *
- * ## 坏掉的是什么
- *
- * 主界面左栏是 `useVdfs({ addr: '<根>' })` 渲染的：六个挂载点
- * （会话 / 模型 / 智能体 / MCP / 技能 / 插件管理）整排图标。
- *
- * ## 怎么会整排一起坏
- *
- * `<根>` 的挂载点节点由后端 `composite/vdfs.rs::dir_node()` 用
- * `VdfsNode::dir(...)` 造 —— 它的 `kind` 恒为 **`"dir"`**（`VDFS_KIND_DIR`），
- * 且**不带 `config_type`**。挂载点的图标却是登记在**裸名字**上的
- * （`session` / `model` / …，见 `vdfsIcons.ts` 的「主导航 kind 级图标」一节）。
- *
- * 于是「先查 kind、查不到就收手」的写法对这六个会**全部**落空：`kind="dir"`
- * 查不到、`config_type` 又没有，六个不同的图标一起退成同一个默认文件夹。
- *
- * ## 为什么这条用例必须走 useVdfs 而不是只测 iconForNode
- *
- * `iconForNode` 的单测能钉住查找链本身，钉不住**调用点**：回归恰恰出在调用点
- * 换成了另一条链（`dirIconOf(n.name)` → 只查 kind）。这里让真实节点形状流过
- * 真实的 `navItems`，调用点一旦再改回单级查找就会红。
+ * 前端不再按 kind / name / config_type 猜图：六个挂载点的 `kind` 都是 `dir`，
+ * 过去靠前端字典兜底，新增挂载点时漏改前端就静默退化成整排同款文件夹。
+ * 现在图标只能来自后端投影到节点的 `plugin_icon`。
  */
-describe('useVdfs 左栏导航图标（回归：挂载点 kind 恒为 dir，必须按名字兜底）', () => {
+describe('useVdfs 左栏导航图标（只读 plugin_icon）', () => {
   const ROOT_DIR = '@vfs'
 
-  /**
-   * `<根>` 的挂载点目录节点 —— **形状照抄后端 `VdfsNode::dir(...)`**：
-   * `kind = "dir"`、没有 `config_type`，身份只有 `name` / `title`。
-   *
-   * ⚠️ 这里**不能**写成 `kind: ''`：后端从来不发空 kind，用它做夹具等于测一个
-   * 不存在的形状，真回归来了照样绿。夹具失真比没有夹具更危险。
-   */
-  function mountPoint(name: string, title: string): VdfsNode {
-    return { path: `${ROOT_DIR}/${name}`, name, title, kind: 'dir', status: '', access: 'l' }
+  function mountPoint(name: string, title: string, icon: string): VdfsNode {
+    return {
+      path: `${ROOT_DIR}/${name}`,
+      name,
+      title,
+      kind: 'dir',
+      status: '',
+      access: 'l',
+      plugin_icon: icon,
+    }
   }
 
-  const SIX_MOUNTS: Array<[string, string]> = [
-    ['session', '会话'],
-    ['model', '模型'],
-    ['subagent', '子智能体'],
-    ['mcp', 'MCP'],
-    ['skill', '技能'],
-    ['plugin_manager', '插件管理'],
+  // 夹具用**合成**的挂载名与图标，不照抄真实类别清单（会话 / 模型 / 子智能体…）：
+  // 那样写等于在前端留一份「名字 → 图标」的真相，而图标只该由后端注册、前端只读
+  // 节点上的 `plugin_icon`。拿合成数据测，才能证明这条链路与类别无关。
+  const MOUNTS: Array<[string, string, string]> = [
+    ['alpha', '类目一', '<path d="M1 1L2 2"/>'],
+    ['beta', '类目二', '<circle cx="12" cy="12" r="10"/>'],
+    ['gamma', '类目三', '<rect x="1" y="1" width="8" height="8"/>'],
   ]
 
-  it('六个主导航挂载点各得一张**非空且互不相同**的图标', async () => {
+  it('后端声明的 plugin_icon 流到 navItems，且互不相同', async () => {
     mocks.listVdfs.mockResolvedValue({
       path: ROOT_DIR,
       node: { path: ROOT_DIR, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
-      items: SIX_MOUNTS.map(([name, title]) => mountPoint(name, title)),
+      items: MOUNTS.map(([name, title, icon]) => mountPoint(name, title, icon)),
     })
 
     const { api, wrapper } = mountHost(ROOT_DIR)
     await settle()
 
     const items = api.navItems.value
-    expect(items, '左栏 = 绑定地址的六个子目录').toHaveLength(SIX_MOUNTS.length)
-
-    const missing = items.filter((it) => !it.icon).map((it) => it.key)
-    expect(
-      missing,
-      `这些挂载点取不到图标（会整排退成同一个默认图）：${missing.join(', ')}`,
-    ).toEqual([])
-
-    expect(
-      new Set(items.map((it) => it.icon)).size,
-      `图标重复 ⇒ 又退成了同一个默认图：[${items.map((it) => `${it.key}=${it.icon ? 'ok' : 'null'}`).join(', ')}]`,
-    ).toBe(items.length)
-
+    expect(items).toHaveLength(MOUNTS.length)
+    expect(items.every((it) => Boolean(it.icon))).toBe(true)
+    expect(new Set(items.map((it) => it.icon)).size).toBe(items.length)
     wrapper.unmount()
   })
 
-  it('卡片与左栏取**同一张**图标（同一个资源不允许两处不同图）', async () => {
+  it('卡片与左栏取同一张自报图标', async () => {
     mocks.listVdfs.mockResolvedValue({
       path: ROOT_DIR,
       node: { path: ROOT_DIR, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
-      items: SIX_MOUNTS.map(([name, title]) => mountPoint(name, title)),
+      items: MOUNTS.map(([name, title, icon]) => mountPoint(name, title, icon)),
     })
 
     const { api, wrapper } = mountHost(ROOT_DIR)
     await settle()
 
     const byKey = new Map(api.navItems.value.map((it) => [it.key, it.icon]))
-    for (const [name] of SIX_MOUNTS) {
-      const node = mountPoint(name, name)
-      expect(
-        cardIconOf(node),
-        `「${name}」在卡片与左栏必须同图 —— 这正是从前两处各写一遍回退链的症状`,
-      ).toBe(byKey.get(name))
+    for (const [name, , icon] of MOUNTS) {
+      expect(cardIconOf(mountPoint(name, name, icon))).toBe(byKey.get(name))
     }
+    wrapper.unmount()
+  })
 
+  it('左栏项只有「后端自报的图标」这一处可选呈现：没有直达路由这类旁路', async () => {
+    // 左栏项只有「数据地址导航」这一种行为：没有任何「另开一条路由」的旁路。
+    // （直达路由这类机制若回来，这里会红：它是第二套界面与第二套数据入口。）
+    mocks.listVdfs.mockResolvedValue({
+      path: ROOT_DIR,
+      node: { path: ROOT_DIR, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
+      items: [
+        mountPoint('chat', '群聊', '<path d="M1 1L2 2"/>'),
+        mountPoint('agent', '智能体', '<circle cx="1" cy="1" r="1"/>'),
+      ],
+    })
+
+    const { api, wrapper } = mountHost(ROOT_DIR)
+    await settle()
+
+    const items = api.navItems.value
+    expect(items.map((it) => it.key)).toEqual(['chat', 'agent'])
+    for (const item of items) {
+      expect(Object.keys(item).sort()).toEqual(['active', 'icon', 'key', 'label'])
+    }
     wrapper.unmount()
   })
 })

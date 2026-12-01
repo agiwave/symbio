@@ -10,9 +10,9 @@ use symbio_plugin_api::routes::{
 };
 use symbio_plugin_api::{
     plugin_dir_from_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-    DetailDefinition, DetailField, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
-    VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsProvider,
+    DetailDefinition, DetailField, DetailSection, Plugin, PluginDir, PluginError,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
+    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsProvider,
     VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, PATH,
 };
 use tokio::sync::{mpsc, Mutex};
@@ -21,6 +21,8 @@ const PLUGIN_ID: &str = "agent";
 const AGENT_FILE: &str = "agent.json";
 const STATE_FILE: &str = "agent-state.json";
 const MAX_ROUND_ATTEMPTS: u8 = 3;
+/// 机器人（与插件挂载点同一张图）：条目也用它，左栏与列表不会各画一个样。
+const ICON_AGENT: &str = r#"<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M9 17h6"/>"#;
 
 #[derive(Debug, Default)]
 struct RoomAgentState {
@@ -70,6 +72,8 @@ impl AgentPlugin {
         PluginMeta::new("agent", "智能体")
             .with_description("协同智能体定义、参与方发现与群聊回复")
             .with_version("0.1.0")
+            // 机器人：与「子智能体」（会话派生的分身，用户头像）刻意不同形。
+            .with_icon(ICON_AGENT)
             .with_root_access(VdfsAccess::LIST_WRITE_TRAVERSE)
     }
 
@@ -593,7 +597,11 @@ impl AgentPlugin {
             let mut node =
                 VdfsNode::dir("", "智能体", VdfsAccess::LIST_WRITE_TRAVERSE).with_ext(PLUGIN_ID);
             node.new_type = Some(Box::new(
-                VdfsNewType::new(PLUGIN_ID, "新建智能体")
+                // 类型名就是这类东西的名字（工作台自己拼「新建 X」/「新建第一个 X」）；
+                // 写成「新建智能体」会渲染成「新建 新建智能体」。
+                VdfsNewType::new(PLUGIN_ID, "智能体")
+                    .with_description("新建智能体——填好基本信息与参与行为后保存，即可被邀请进群聊")
+                    .with_icon(ICON_AGENT)
                     .with_node_ext("form")
                     .with_schema(serde_json::to_value(agent_definition()).unwrap_or(Value::Null)),
             ));
@@ -631,9 +639,9 @@ impl AgentPlugin {
         let value = if path == "agents.json" {
             json!(self.store.list().await.map_err(VdfsError::internal)?)
         } else {
-            let id = path
-                .strip_suffix(&format!("/{AGENT_FILE}"))
-                .ok_or_else(|| VdfsError::invalid("该路径不是可读文件"))?;
+            // 条目节点本身就是表单资源（`ext = form`）：详情页读的是 `agent/<id>`，
+            // 写接口的兼容形态是 `agent/<id>/agent.json`——两种都指向同一份定义。
+            let id = path.strip_suffix(&format!("/{AGENT_FILE}")).unwrap_or(path);
             let agent = self
                 .store
                 .list()
@@ -654,24 +662,31 @@ impl AgentPlugin {
         if path == "agents.json" {
             return Err(forbidden("智能体清单由各条目维护"));
         }
-        let id = if path.contains('/') {
-            path.strip_suffix(&format!("/{AGENT_FILE}"))
-                .ok_or_else(|| forbidden("只能写智能体定义"))?
-        } else {
-            path
-        };
         let mut agent: AgentDefinition =
             serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                 .map_err(|e| VdfsError::invalid(format!("智能体定义格式错误：{e}")))?;
-        agent.id = id.to_string();
+        let id = if path.contains('/') {
+            path.strip_suffix(&format!("/{AGENT_FILE}"))
+                .ok_or_else(|| forbidden("只能写智能体定义"))?
+                .to_string()
+        } else if path.trim().is_empty() {
+            // 新建草稿写的是挂载点目录自身：使用方没给名字（通用表单不提交 id），
+            // id 由 provider 生成——与 model / mcp / skill 的新建形态一致。
+            new_agent_id(&agent.name)
+        } else {
+            path.to_string()
+        };
+        agent.id = id.clone();
         let created = self
             .store
             .upsert(&agent)
             .await
             .map_err(VdfsError::invalid)?;
-        vdfs_notify_change(PLUGIN_ID, id);
+        vdfs_notify_change(PLUGIN_ID, &id);
         Ok(VdfsWriteResponse {
-            name: (!created).then_some(agent.id),
+            // 回执里只有**匿名写**才给名字：地址里已经带了名字的（`<id>/agent.json`
+            // 或 `<id>`）由调用方自己知道，再回一遍只会让人以为名字变了。
+            name: path.trim().is_empty().then_some(agent.id),
             created,
         })
     }
@@ -790,31 +805,120 @@ fn work_path(root: &str, room_id: &str, principal_id: &str) -> String {
     )
 }
 
+/// 新建智能体的 id：按名称派生 slug，再拼一个时间尾数（与群聊房间同一套形态）。
+///
+/// 名称可以是中文——路径段允许非 ASCII，别把用户取的名字悄悄变成 `resource`。
+/// 名字为空时退成 `agent`；尾数保证同名可共存（id 不是展示名，改名字不影响它）。
+fn new_agent_id(name: &str) -> String {
+    let slug: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
+    let slug = if slug.is_empty() {
+        "agent".to_string()
+    } else {
+        slug
+    };
+    let tail = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_micros())
+        .unwrap_or(0);
+    format!("{slug}-{tail}")
+}
+
+/// 智能体条目节点：**表单资源**（`ext = form` + 后端下发的定义）。
+///
+/// 条目自带详情定义，点一下就是可编辑的表单——不必先「进入目录」再点
+/// `agent.json`。形状与 model / mcp / skill 的条目一致。
+/// 智能体条目 → VDFS 节点（`ext = form` + 后端下发的详情定义）。
+///
+/// 与**子智能体**的条目同一形态——两者都是「一份静态配置」，
+/// 界面上该读起来是同一类东西：
+///
+/// - 都**显式无状态**（`status` 清空）：缺省是 `active`，不清掉就会在列表里给每一条
+///   画一个并不存在的绿点；
+/// - 标签由后端定口径（`meta_tags`），列表卡片上直接看出「能不能邀请、会不会自动回复」；
+/// - 默认智能体**不给删除入口**（`undeletable`）：`store::delete` 恒拒绝它，摆一个
+///   必然失败的按钮只会让用户以为界面坏了。
 fn agent_node(agent: &AgentDefinition) -> VdfsNode {
-    let mut node =
-        VdfsNode::dir(&agent.id, &agent.name, VdfsAccess::LIST_WRITE_TRAVERSE).with_ext("json");
+    let mut node = VdfsNode::file(&agent.id, &agent.name, VdfsAccess::READ_WRITE)
+        .with_ext("form")
+        .with_icon(ICON_AGENT);
+    node.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
     node.description = Some(agent.description.clone());
-    node.children = Some(1);
+    node.schema = serde_json::to_value(agent_definition()).ok();
     node.attributes
         .insert("enabled".into(), json!(agent.enabled));
+    node.attributes
+        .insert("auto_reply".into(), json!(agent.auto_reply));
+    let mut tags = vec![if agent.enabled {
+        "已启用"
+    } else {
+        "已停用"
+    }];
+    if agent.auto_reply {
+        tags.push("自动回复");
+    }
+    node.attributes.insert("meta_tags".into(), json!(tags));
+    if agent.id == AgentDefinition::default_assistant().id {
+        node = node.undeletable();
+    }
     node
 }
 
+/// 智能体详情定义：**按段组织**，与子智能体的概览页同一读法。
+///
+/// 分组不是装饰：子智能体的详情是「一段说它能干什么、一段说它从哪来」；一张平铺
+/// 的裸表（名字、介绍、指令、两个开关混排）看不出「哪些是身份、哪些是行为」。
+/// 这里沿用同一套骨架——
+///
+/// - **基本信息**：它叫什么（群聊里显示的名字与一句话职责）；
+/// - **参与行为**：它怎么参与（每轮注入的指令、是否可被邀请、是否自动回复）；
+/// - **元数据**：只读的标识（其它插件按这个 id 认它）。
+///
+/// 保存动作沿用骨架自带的「保存配置」（`DetailDefinition::form` 的 `binding = option`：
+/// 取值来自 `vdfs/read`，保存只交回纯字段值）；「删除」由访问层按访问位补，
+/// 默认智能体在节点上声明 `undeletable` 因此不会出现。
 fn agent_definition() -> DetailDefinition {
-    DetailDefinition::form(
+    let mut definition = DetailDefinition::form(
         "智能体",
         vec![
             DetailField::text("name", "名称", "群聊中显示的名称"),
             DetailField::text("description", "介绍", "一句话说明职责"),
+        ],
+    );
+    definition.sections[0].title = Some("基本信息".to_string());
+    definition.sections.push(DetailSection {
+        title: Some("参与行为".to_string()),
+        collapsed: false,
+        fields: vec![
             DetailField {
                 widget: "textarea".into(),
                 full_width: true,
                 ..DetailField::text("instructions", "指令", "每轮参与群聊时注入的职责与回复规则")
             },
-            DetailField::text("enabled", "启用", "true 或 false"),
-            DetailField::text("auto_reply", "自动回复", "true 或 false"),
+            DetailField::toggle("enabled", "启用", "关闭后不作为可邀请参与方出现", true),
+            DetailField::toggle(
+                "auto_reply",
+                "自动回复",
+                "新消息到达后是否自动决定是否回复（关闭则只由显式触发执行）",
+                true,
+            ),
         ],
-    )
+    });
+    // 元数据段只读：`id` 不是可编辑字段（它由 provider 按地址回填），但它是其它
+    // 插件引用这个智能体时用的名字，用户需要看得见。
+    definition.sections.push(DetailSection {
+        title: Some("元数据".to_string()),
+        collapsed: false,
+        fields: vec![DetailField {
+            widget: "static".into(),
+            full_width: true,
+            ..DetailField::text("id", "标识", "")
+        }],
+    });
+    definition
 }
 
 fn build_prompt(agent: &AgentDefinition, snapshot: &RoomSnapshot) -> String {

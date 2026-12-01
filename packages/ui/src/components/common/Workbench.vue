@@ -122,7 +122,7 @@ export interface WorkbenchRailItem {
   /** 类别键（provider kind / 容器子类别 kind / VDFS 挂载名） */
   key: string
   label: string
-  /** 类别图标（registry/vdfsIcons 注册表映射；缺省回退通用文件图标） */
+  /** 类别图标（后端节点自报的 plugin_icon 解析结果；缺省由调用方兜底） */
   icon?: Component | null
   /** 计数角标（0/undefined 不显示） */
   count?: number

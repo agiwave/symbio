@@ -41,7 +41,13 @@ struct Participant {
 struct Principal {
     id: String,
     title: String,
-    avatar_ref: String,
+    /// 头像地址；**没设置头像时为 `None`**
+    ///
+    /// 不能无条件给地址：前端拿到地址就会去读，读到「尚未设置头像」就是一次
+    /// 必然失败的请求（控制台里满屏 400）。「有没有头像」只有 provider 知道，
+    /// 所以由这里如实回答。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    avatar_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +81,8 @@ impl ProfilePlugin {
         PluginMeta::new("profile", "我的")
             .with_description("当前用户资料与群聊固定成员")
             .with_version("0.1.0")
+            // 单人头像：当前用户在群聊里的身份与资料。
+            .with_icon(r#"<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>"#)
             .with_root_access(VdfsAccess::LIST_TRAVERSE)
     }
 
@@ -125,11 +133,14 @@ impl ProfilePlugin {
             principal: Principal {
                 id: "me".to_string(),
                 title: profile.name,
-                avatar_ref: format!("{root}/{PLUGIN_ID}/me/avatar"),
+                avatar_ref: (!profile.avatar_ext.trim().is_empty())
+                    .then(|| format!("{root}/{PLUGIN_ID}/me/avatar")),
             },
             source_plugin: PLUGIN_ID.to_string(),
             description: profile.bio,
-            detail_ref: format!("{root}/{PLUGIN_ID}/me/{PROFILE_FILE}"),
+            // 资料条目本身就是表单资源：`me` 即详情地址（`me/profile.json` 仍可读，
+            // 但那是兼容形态，UI 打开父目录 + 选中 `me` 才落在表单上）。
+            detail_ref: format!("{root}/{PLUGIN_ID}/me"),
             membership: Membership {
                 auto_join: true,
                 required: true,
@@ -219,11 +230,10 @@ impl VdfsProvider for ProfilePlugin {
         match req {
             VdfsRequest::List { .. } => {
                 let items = match path {
-                    "" => vec![VdfsItem::new(VdfsNode::dir(
-                        "me",
-                        "我",
-                        VdfsAccess::LIST_TRAVERSE,
-                    ))],
+                    // 「我的」= 一张资料表：条目本身是表单资源，点一下就能改，
+                    // 不必先进入目录再点 `profile.json`。
+                    "" => vec![VdfsItem::new(profile_node())],
+                    // 兼容旧地址：`me/profile.json` 与 `me/avatar` 仍可寻址。
                     "me" => vec![
                         VdfsItem::new(
                             VdfsNode::file(PROFILE_FILE, "个人资料", VdfsAccess::READ_WRITE)
@@ -240,7 +250,7 @@ impl VdfsProvider for ProfilePlugin {
             VdfsRequest::Stat => {
                 let node = match path {
                     "" => VdfsNode::dir("", "我的", VdfsAccess::LIST_TRAVERSE),
-                    "me" => VdfsNode::dir("me", "我", VdfsAccess::LIST_TRAVERSE),
+                    "me" => profile_node(),
                     "me/profile.json" => {
                         let mut node =
                             VdfsNode::file(PROFILE_FILE, "个人资料", VdfsAccess::READ_WRITE)
@@ -256,7 +266,7 @@ impl VdfsProvider for ProfilePlugin {
                 Ok(VdfsResponse::Stat(node))
             }
             VdfsRequest::Read => match path {
-                "me/profile.json" => {
+                "me" | "me/profile.json" => {
                     let profile = self.load().await.map_err(VdfsError::internal)?;
                     Ok(VdfsResponse::Read(
                         VdfsContent::text(
@@ -295,7 +305,7 @@ impl VdfsProvider for ProfilePlugin {
             },
             VdfsRequest::Write { content } => {
                 let _guard = self.mutation.lock().await;
-                if path != "me/profile.json" {
+                if path != "me" && path != "me/profile.json" {
                     return Err(forbidden("头像必须通过 upload 动作更新"));
                 }
                 let mut profile: Profile =
@@ -386,6 +396,19 @@ impl Plugin for ProfilePlugin {
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID, ProfilePlugin::build, dyn Plugin);
+
+/// 「我的」条目节点：个人资料表单（后端下发定义，前端只按 `ext = form` 渲染）。
+fn profile_node() -> VdfsNode {
+    // `undeletable`：「我的」是**单例**——删除它既没有语义（下一个 `read` 又会
+    // 落回默认资料），`Delete` 也恒被本插件拒绝。由 provider 声明不可删，
+    // 机制便不再补那个注定失败的按钮。
+    let mut node = VdfsNode::file("me", "个人资料", VdfsAccess::READ_WRITE)
+        .with_ext("form")
+        .undeletable();
+    node.description = Some("群聊中显示的名称与介绍".to_string());
+    node.schema = serde_json::to_value(profile_definition()).ok();
+    node
+}
 
 fn profile_definition() -> DetailDefinition {
     DetailDefinition::form(

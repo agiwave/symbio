@@ -83,7 +83,7 @@ export interface DetailColumn {
 }
 
 /**
- * 表单字段定义。widget ∈ text|password|number|select|textarea|toggle|datalist|list|map|static|path|form
+ * 表单字段定义。widget ∈ text|password|number|select|multi_select|textarea|toggle|datalist|list|map|static|path|form
  * 结构化 widget 表单模型约定（渲染器与后端 validate_manifest 两侧一致）：
  * - list：字符串数组，编辑态每行一项
  * - map：字符串键值对，编辑态每行 KEY=VALUE
@@ -111,7 +111,7 @@ export interface DetailField {
   step?: number
   rows?: number
   /**
-   * 候选项（`widget = "select"` 时渲染为候选菜单）。
+   * 候选项（`widget = "select" | "multi_select"` 时渲染为候选菜单）。
    *
    * 对**没有候选菜单**的 widget（`path` / `form`），它退化为一张**值→标签表**：
    * 紧凑渲染形态（选项栏）按它把当前值压成一句话（规则见 `compactFieldText`）。
@@ -375,6 +375,30 @@ export function projectDetailActions(
     disabled.push(a.disabled_when ? evalDetailCondition(a.disabled_when, valueOf) : false)
   }
   return { actions: visible, disabled }
+}
+
+/**
+ * **只读**节点（访问位不含 `w`）的动作投影：只留纯导航动作。
+ *
+ * 只读的机制语义是「不可写 ⇒ 不做任何会写的事」。写类动作（删除 / 重置）在这一页
+ * 不出现——它们本会被后端拒绝，摆出来只是给用户一个必然失败、又没有说明原因的
+ * 按钮。
+ *
+ * 与 [`projectDetailActions`] 收在同一处的理由也一样：会话与群聊两个工作区渲染器
+ * 都要这条规则，各写一遍必然漂移，而漂移的表现是**同一个只读节点在两种详情里
+ * 给出两种能力**（一处还留着「删除」）——不报错，只不一致。
+ */
+export function projectReadOnlyActions(projected: {
+  actions: DetailAction[]
+  disabled: boolean[]
+}): { actions: DetailAction[]; disabled: boolean[] } {
+  const idx = projected.actions
+    .map((a, i) => (a.id === DETAIL_ACTION_OPEN_CONTAINER ? i : -1))
+    .filter((i) => i >= 0)
+  return {
+    actions: idx.map((i) => projected.actions[i]),
+    disabled: idx.map((i) => projected.disabled[i]),
+  }
 }
 
 // ==================== 紧凑渲染形态（选项栏）的取值规则 ====================

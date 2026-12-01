@@ -18,11 +18,11 @@
       </div>
     </div>
     <p v-if="attachedImages.length > 0" class="attachment-note">
-      未发送图片仅保留在当前输入，切换会话后会清除
+      未发送图片仅保留在当前输入，离开这一页后会清除
     </p>
     
     <div ref="wrapperRef" class="input-wrapper">
-      <!-- 图片上传按钮 -->
+      <!-- 图片上传按钮：所有聊天面（会话 / 群聊）都收图片，所以这个入口恒在。 -->
       <button
         class="attach-btn"
         type="button"
@@ -109,11 +109,14 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 const { showToast } = useToast()
 
-const props = defineProps<{
-  isLoading: boolean
-  /** 挂载即聚焦输入框（新建引导等「一进来就该能打字」的场景） */
-  autofocus?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    isLoading: boolean
+    /** 挂载即聚焦输入框（新建引导等「一进来就该能打字」的场景） */
+    autofocus?: boolean
+  }>(),
+  { autofocus: false },
+)
 
 const modelValue = defineModel<string>({ default: '' })
 const attachedImages = defineModel<ImageAttachment[]>('attachedImages', { default: () => [] })
@@ -216,6 +219,7 @@ async function handleImageSelect(event: Event) {
 }
 
 async function handlePaste(event: ClipboardEvent) {
+  // 目标端不收附件：粘贴图片交给浏览器默认行为（不进输入框，也不悄悄攒着）
   const files = event.clipboardData?.files
   const items = event.clipboardData?.items
   

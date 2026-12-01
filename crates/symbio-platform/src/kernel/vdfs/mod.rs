@@ -31,7 +31,7 @@ pub use change::{VdfsChange, VdfsChangeSink};
 pub use content::VdfsContent;
 pub use context::{VdfsContext, VdfsParams};
 pub use error::{VdfsError, VdfsFieldError, VdfsResult, VdfsValidationError};
-pub use node::{vdfs_derive_ext, VdfsItem, VdfsNewType, VdfsNode};
+pub use node::{vdfs_derive_ext, VdfsItem, VdfsNewType, VdfsNode, NODE_KEY_ICON};
 pub use path::{
     vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
     vdfs_resolve_path,

@@ -280,7 +280,12 @@ export const CONTRACT_BASELINE = 31
 // 111 → 112（``）：`vdfs_resolve_path` 同属地址契约的共享纯语法，按有效 WORKDIR 解析相对路径；三个插件必须共用，不能各自解释盘符相对路径与工作目录。
 // 112 → 111（``）：`PluginPayloadWire` 是线路载荷，消费方转为共享传输
 // `symbio-http`；插件门面不再为桌面 IPC / HTTP 双协议转发它。
-export const GRAMMAR_BASELINE = 111
+// 111 → 113（本轮：挂载点自报呈现）：挂载点要带插件自报的图标与直达路由，而投影发生在
+// **容器插件**（`symbio-plugin-composite`）里——它写的必须是内核自述的同一组键名
+// `NODE_KEY_ICON` / `NODE_KEY_HOME_ROUTE`。插件不得直依赖 `symbio_kernel`（HS-001），
+// 各写一份字面量又会静默漂移（键名一改，投影就悄悄不生效），故经门面转出这两个常量：
+// 转的是**键名**，不是新增的可写路径。
+export const GRAMMAR_BASELINE = 113
 
 /**
  * 模块级转发的基线：**只许不涨**（）。

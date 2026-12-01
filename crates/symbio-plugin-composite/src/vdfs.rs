@@ -84,8 +84,8 @@ use symbio_plugin_api::{
 use symbio_plugin_api::{
     VdfsAccess, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext,
     VdfsError, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
-    VdfsWriteResponse, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS, VDFS_CALLER,
-    VDFS_EXT_FORM, VDFS_PARAM_WITH_HIDDEN, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
+    VdfsWriteResponse, NODE_KEY_ICON, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS,
+    VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARAM_WITH_HIDDEN, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
     VDFS_PLUGIN_PROVIDER_FIELD,
 };
 
@@ -306,7 +306,7 @@ impl CompositeVdfs {
         // 停用的挂载点本就不存在；非法值按未声明处理，由前端走类别兜底。
         if let Some(icon) = meta.icon.as_deref().and_then(PluginDir::normalize_svg_icon) {
             n.attributes
-                .insert("plugin_icon".to_string(), serde_json::json!(icon));
+                .insert(NODE_KEY_ICON.to_string(), serde_json::json!(icon));
         }
         // 子目录节点：它的隐藏属性来自子插件的根声明
         n.hidden = meta.hidden;

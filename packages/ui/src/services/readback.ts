@@ -43,6 +43,8 @@ export const READBACK_REASON = {
   VDFS_BROWSER: 'vdfs-browser',
   /** **命令面板**：面板打开时取一次全库候选（`vdfs/tree`），筛词在本地做、不再发请求 */
   PALETTE_SEARCH: 'palette-search',
+  /** **跳转落点**：按「哪一项是某个面板」在树里找目标（如 Cmd+, 打开外观面板） */
+  JUMP_TARGET: 'jump-target',
   /** **整份转写重读**：打开会话时取历史（与实时面无关） */
   TRANSCRIPT_LOAD: 'transcript-load',
 } as const

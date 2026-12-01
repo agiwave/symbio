@@ -157,7 +157,7 @@ pub use symbio_platform::kernel::vdfs::{
     vdfs_resolve_path, DynVdfsProvider, VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink,
     VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsListResponse, VdfsNewType, VdfsNode,
     VdfsParams, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsValidationError,
-    VdfsWriteResponse, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_EXPORT,
+    VdfsWriteResponse, NODE_KEY_ICON, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_EXPORT,
     VDFS_ACTION_IMPORT, VDFS_ACTION_PLUGINS, VDFS_ACTION_TEST, VDFS_EXT_FORM, VDFS_EXT_ZIP,
     VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT, VDFS_PARAM_WITH_HIDDEN, VDFS_PARAM_WORKDIR,
     VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD, VDFS_PLUGIN_PROVIDER_FIELD, VDFS_STATUS_ACTIVE,

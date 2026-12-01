@@ -70,6 +70,34 @@ fn node_is_dir_by_access_not_kind() {
     assert!(!VdfsNode::file("a.md", "a", VdfsAccess::READ).is_dir());
 }
 
+/// `deletable`：**默认可删**，只有单例资源显式关掉；线上形状仅在 `false` 时多一位。
+///
+/// 这两条决定了两件事：既有 provider 的 JSON 一字不变（缺省不序列化），
+/// 而「关掉」这个意图能穿过任何一次 serde 往返（它有值，就不会被丢掉）。
+#[test]
+fn deletable_defaults_to_true_and_survives_roundtrip() {
+    let plain = VdfsNode::file("a.md", "a", VdfsAccess::READ_WRITE);
+    assert!(plain.deletable, "缺省必须可删（既有语义不变）");
+    assert!(
+        serde_json::to_value(&plain)
+            .unwrap()
+            .get("deletable")
+            .is_none(),
+        "缺省不得序列化"
+    );
+    // 老消费者发来的形状（没有这一位）→ 仍是可删
+    let loose: VdfsNode =
+        serde_json::from_value(serde_json::json!({ "name": "a", "access": "rw" })).unwrap();
+    assert!(loose.deletable);
+
+    let singleton = VdfsNode::file("me", "资料", VdfsAccess::READ_WRITE).undeletable();
+    assert!(!singleton.deletable);
+    let v = serde_json::to_value(&singleton).unwrap();
+    assert_eq!(v["deletable"], serde_json::json!(false));
+    let back: VdfsNode = serde_json::from_value(v).unwrap();
+    assert!(!back.deletable, "「不可删」必须穿过 serde 往返");
+}
+
 /// 可接受的新建类型：**至多一种**、目录节点携带、文件节点无、缺省不序列化
 #[test]
 fn new_type_is_single_dir_scoped_and_omitted_when_absent() {

@@ -181,6 +181,132 @@ async fn crud_round_trips_definitions_and_sorts_ids() {
 }
 
 #[tokio::test]
+async fn draft_write_at_mount_root_generates_an_id_from_the_name() {
+    // 机制形态：点「新建」直接进详情页填，保存时**写到挂载点目录自身**
+    // （`path = ""`、带 create）。此时使用方没有给 id——通用表单不提交 id，
+    // id 必须由 provider 生成并在回执里交回，否则会落出一个 id 为空的条目。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    let draft = json!({
+        "name": "产品 经理",
+        "description": "负责需求梳理",
+        "instructions": "先给结论",
+        "enabled": true,
+        "auto_reply": false,
+    });
+    let response = dispatch_async(
+        &plugin,
+        "",
+        VdfsRequest::Write {
+            content: VdfsContent::text(draft.to_string()),
+        },
+    )
+    .await
+    .unwrap();
+    let VdfsResponse::Write(written) = response else {
+        panic!("应返回写入回执")
+    };
+    assert!(written.created);
+    let id = written
+        .name
+        .expect("新建必须回执名字（前端据此定位新条目）");
+    // 名字里的空格不进标识；中文保留（路径段允许非 ASCII）
+    assert!(id.starts_with("产品经理-"), "标识应按名称派生：{id}");
+    assert!(
+        id.rsplit('-')
+            .next()
+            .unwrap()
+            .chars()
+            .all(|c| c.is_ascii_digit()),
+        "尾数应是数字：{id}"
+    );
+    let saved = plugin
+        .store
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|agent| agent.id == id)
+        .expect("新建的条约应可回读");
+    assert_eq!(saved.name, "产品 经理");
+    assert!(!saved.auto_reply);
+}
+
+#[tokio::test]
+async fn agent_node_is_a_form_resource_with_the_backend_definition() {
+    // 条目自述必须是「点一下就是表单」：`ext = form` + `schema` + 读写位。
+    // 少了 ext 就退成只读兜底；少了 schema 表单渲染器会白屏。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    let node = match dispatch_async(&plugin, "assistant", VdfsRequest::Stat)
+        .await
+        .unwrap()
+    {
+        VdfsResponse::Stat(node) => node,
+        _ => panic!("应返回节点自述"),
+    };
+    assert_eq!(node.ext.as_deref(), Some("form"));
+    assert!(node.access.read && node.access.write);
+    // 静态配置不该带运行态：缺省 `active` 会在列表里画一个并不存在的绿点
+    // （与子智能体同一处置）。
+    assert_eq!(node.status, "", "智能体没有运行态");
+    let schema = node.schema.expect("条目必须下发详情定义");
+
+    // 详情**按段组织**，与子智能体的概览页同一读法：身份 / 行为 / 元数据。
+    let sections: Vec<(Option<&str>, Vec<&str>)> = schema["sections"]
+        .as_array()
+        .expect("定义必须有分区")
+        .iter()
+        .map(|section| {
+            (
+                section["title"].as_str(),
+                section["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|f| f["key"].as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sections,
+        vec![
+            (Some("基本信息"), vec!["name", "description"]),
+            (
+                Some("参与行为"),
+                vec!["instructions", "enabled", "auto_reply"]
+            ),
+            (Some("元数据"), vec!["id"]),
+        ]
+    );
+
+    // 布尔字段是开关：`toggle` 承载「是 / 否」，不需要用户手打 true / false
+    let behavior = schema["sections"][1]["fields"].as_array().unwrap();
+    for key in ["enabled", "auto_reply"] {
+        let field = behavior.iter().find(|f| f["key"] == key).unwrap();
+        assert_eq!(field["widget"], "toggle", "{key} 应是开关");
+    }
+    // 元数据是只读展示（标识不是可编辑字段：它由 provider 按地址回填）
+    assert_eq!(schema["sections"][2]["fields"][0]["widget"], "static");
+    // 列表标签由后端定口径：一眼看出能不能邀请、会不会自动回复
+    assert_eq!(
+        node.attributes["meta_tags"],
+        serde_json::json!(["已启用", "自动回复"])
+    );
+    // 详情页读的是条目地址本身（不是 `<id>/agent.json`）
+    let content = match dispatch_async(&plugin, "assistant", VdfsRequest::Read)
+        .await
+        .unwrap()
+    {
+        VdfsResponse::Read(content) => content,
+        _ => panic!("应返回内容"),
+    };
+    let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(value["id"], "assistant");
+}
+
+#[tokio::test]
 async fn vdfs_create_uses_path_identity_and_rejects_bad_writes() {
     let dir = TestDir::new();
     let plugin = dir.plugin();

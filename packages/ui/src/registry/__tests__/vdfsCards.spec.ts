@@ -1,5 +1,9 @@
+// @vitest-environment happy-dom
 /**
- * VDFS 列表卡片呈现注册表 — 纯 UI 映射单测（node 环境）
+ * VDFS 列表卡片呈现注册表 — 纯 UI 映射单测
+ *
+ * 图标那几条走 happy-dom：`iconFromSvg` 需要 `DOMParser` 做白名单剪枝，
+ * node 环境下它按「未声明」处理——那样测出来的绿是环境的绿，不是实现的绿。
  *
  * 这五条映射原先内联在 `VdfsWorkbench.vue` 里，各自带一段「不许这么改」的注释：
  * 徽标只给目录、状态文案不泄漏后端枚举、不渲染机制级字段。注释钉不住回归，
@@ -156,40 +160,14 @@ describe('cardTagsOf', () => {
 })
 
 describe('cardIconOf', () => {
-  it('目录按**协议 kind** 优先（kind 是稳定协议词，段名会随地址模型变）', () => {
-    // kind 命中时，段名是什么都不影响
-    expect(cardIconOf(node({ access: DIR, kind: 'subsession', name: 'whatever' }))).toBeTruthy()
+  it('只读后端 plugin_icon，与 kind / name 无关', () => {
+    const svg = '<path d="M1 1L2 2"/>'
+    expect(cardIconOf(node({ access: DIR, kind: 'unknown', name: 'unknown', plugin_icon: svg }))).toBeTruthy()
+    expect(cardIconOf(node({ access: DIR, kind: 'subsession', name: 'whatever' }))).toBeUndefined()
   })
 
-  it('目录 kind 未登记时回退目录名（`<根>` 挂载点只有名字、没有 kind）', () => {
-    expect(cardIconOf(node({ access: DIR, kind: 'unknown-kind', name: 'session' }))).toBeTruthy()
-    expect(cardIconOf(node({ access: DIR, kind: 'unknown-kind', name: 'model' }))).toBeTruthy()
-  })
-
-  it('kind 与目录名都未登记 → undefined（由卡片决定不画，而不是画个错的）', () => {
-    expect(
-      cardIconOf(node({ access: DIR, kind: 'no-such-kind-xyz', name: 'no-such-dir-xyz' }))
-    ).toBeUndefined()
-  })
-
-  it('文件优先按 config_type（项级扩展名）查图标', () => {
-    const withType = cardIconOf(node({ config_type: 'session' }))
-    const withoutType = cardIconOf(node({ name: 'session' }))
-    expect(withType).toBeTruthy()
-    expect(withType).toBe(withoutType)
-  })
-
-  it('config_type 是空串 / 非字符串时回落节点名', () => {
-    expect(cardIconOf(node({ name: 'model', config_type: '' }))).toBeTruthy()
-    expect(cardIconOf(node({ name: 'model', config_type: 42 }))).toBeTruthy()
-  })
-
-  it('文件查不到项级图标时回退 kind 级', () => {
-    // kind 已登记、config_type 未登记：应当仍能拿到 kind 级图标
-    expect(cardIconOf(node({ kind: 'mcp', config_type: 'no-such-type' }))).toBeTruthy()
-  })
-
-  it('三级全未命中 → undefined（不画图标，而不是画个错的）', () => {
-    expect(cardIconOf(node({ kind: 'no-such-kind', name: 'no-such-name' }))).toBeUndefined()
+  it('未声明 plugin_icon → undefined（由卡片决定兜底，不画错图）', () => {
+    expect(cardIconOf(node({ access: DIR, kind: 'subsession', name: 'whatever' }))).toBeUndefined()
+    expect(cardIconOf(node({ plugin_icon: 'session' }))).toBeUndefined()
   })
 })

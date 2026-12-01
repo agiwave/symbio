@@ -3,6 +3,9 @@ use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentDefinition {
+    /// 条目标识 = 存储目录名。**由 provider 按地址回填**，不在详情表单里出现
+    /// （通用表单只提交字段值，因此反序列化不能要求它）。
+    #[serde(default)]
     pub id: String,
     pub name: String,
     #[serde(default)]

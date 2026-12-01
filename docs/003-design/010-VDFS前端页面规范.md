@@ -45,8 +45,9 @@ deps: [DE-009-VDFS规范]
  见 §3）。
 2. **能力只看访问位**：前端**不得**按 `kind` 判定能力，只能依据 `access`（`r/w/l/t`）。
 3. **ext 决定详情**：节点 `ext` 是前端选择详情渲染器的**唯一键**。
-4. **前端零资源知识**：前端只持有 `ext → 渲染器`、`子目录名 → 图标` 这类纯 UI
- 映射；**不得**硬编码资源类型清单、标签、路径模板、能力开关。
+4. **前端零资源知识**：前端只持有 `ext → 渲染器` 这一张纯 UI 映射；**不得**硬编码
+ 资源类型清单、标签、**图标**、路径模板、能力开关。图标是后端主动注册的（§4.6）：
+ 挂载点与树的每一层都自带 `plugin_icon`，前端没有任何「名字 / `kind` → 图」的字典。
 5. **实时靠订阅，禁止轮询**：列表刷新一律经事件总线 `vdfs` 频道 + `vdfs/watch`。
 
 ---
@@ -80,12 +81,12 @@ deps: [DE-009-VDFS规范]
 | `registry/messageFacts.ts` / `messagePresentation.ts` / `messageRouting.ts` | 消息域按职责分到的三块：`节点 → facets`（摊平与谓词）/ `facets → 呈现取值`（文案与折叠策略）/ `标识 → 组件`的登记表 |
 | `registry/messageRenderers.ts` | `标识 → 组件`（唯一装配点，登记具体组件） |
 | `registry/factory.ts` | 「标识 → 组件 + 兜底」注册表机制（上列两域各声明一次，机制只有一份） |
-| `registry/vdfsIcons.ts` | 图标映射（`kind` / `kind:ext` → SVG）+ 动作图标 + 插件 SVG 白名单剪枝 |
+| `registry/vdfsIcons.ts` | 节点图标**只**读节点自报的 `plugin_icon`（SVG 白名单剪枝后渲染）+ 动作 / 字段图标的语义名映射（机制词汇，非资源词汇） |
 | `components/common/Workbench.vue` | **三栏容器原语**（纯插槽装配，无数据逻辑）：左导航 + 中列表 + 右详情 |
 | `components/common/VdfsCard.vue` | 资源卡片（中栏列表项的呈现件） |
 | `components/vdfs/DetailShell.vue` | 详情渲染器公共外壳（标题 + 动作区 + 错误条） |
 | `components/vdfs/rendererContract.ts` | 渲染器统一契约（所有渲染器共用的 props 一份接口） |
-| `components/vdfs/*.vue` | form / text / session / message / readonly 五个详情渲染器 |
+| `components/vdfs/*.vue` | form / text / session / room / message 等详情渲染器 |
 | `components/vdfs/VdfsWorkbench.vue` | **VDFS 三栏工作台（全 App 唯一）**：绑定数据地址，自取左栏 / 中栏 / 详情 |
 | `views/VdfsView.vue` | 路由宿主：浏览器地址 ↔ 数据地址换算 + 宿主件注入（返回键 / logo / 数据位置） |
 | `router/index.ts` | `/vdfs/:dir(.*)*`（`MainLayout` 子路由；深链/返回键多级地址） |
@@ -157,11 +158,18 @@ deps: [DE-009-VDFS规范]
  `<根>` 时由访问层**合成**（见 [VDFS 插件](../../crates/symbio-plugin-vdfs/README.md "crates/symbio-plugin-vdfs/README")），
  返回普通目录节点集合（`kind = dir`），前端只做形状映射，
  **不消费** `vdfs/providers` 端点（该端点已随 `VdfsMountInfo` 一并删除）。
-- **每一项携带**：`name`（子目录名）、`title`（展示标题）、`icon`（纯 UI 映射）、
- `description`（语义说明）、`new_type`（可新建的那一种东西，§5）。
+- **每一项携带**：`name`（子目录名）、`title`（展示标题）、`plugin_icon`（后端声明的
+ SVG 图元，见 §4.6）、`description`
+ （语义说明）、`new_type`（可新建的那一种东西，§5）。
 - **渲染**：图标 + 标题为主，`description` 作 tooltip；高亮 = 当前选中的子目录。
 - **点击**：**就地切换**当前目录（中栏显示其列表），**不是路由跳转**。
  **挂载层例外**（见下条）。
+- **左栏项的形态是闭集**：只有「图标 + 标题 + 说明 + 新建类型」四样，**没有「另开一条
+ 路由」这类旁路**。曾有过一个 `home_route`（插件自报 `/chat` 这种整页专用工作区、
+  前端据它 push），它让「某个类别」可以有第二套界面与第二套数据入口——群聊正是唯一
+  使用方，结果长出了一个与三栏工作台完全不同构的整页界面。该机制已整体下线：群聊
+  改回**工作区资源**（`ext = room`，见 §4.3），左栏项恒为普通数据节点。**新增类别
+  也不得再引入直达路由**——界面随 `ext` 分发，落点恒为 `/vdfs/<挂载名>`。
 - **挂载层例外：绑定地址是 `<根>` 的直接子节点（`<根>/<挂载名>`）时，左栏是
  *类别清单***（根的子目录，当前挂载高亮），点击 = **换到那个类别的地址页**
  （宿主 push），而不是就地切换。冷启动落点 `/vdfs/session` 正是这一形态。
@@ -227,8 +235,12 @@ deps: [DE-009-VDFS规范]
  `schemas/vdfs.ts`（契约）→ `registry/vdfsTypes.ts`（ext → 渲染器标识，零组件）
  → `registry/vdfsRenderers.ts`（标识 → 组件，唯一装配点）。
 - **既有渲染器**：`form`（定义驱动表单，解析 `node.schema`）、`session`（会话工作区）、
- `markdown` / `json` / `text`（文本类编辑器）、`appearance` / `about`（前端状态自持的
- 专属面板）、`dir` / `fallback`（只读兜底）。
+ `room`（群聊房间工作区——与 `session` 同构：一次读全的消息流 + 成员抽屉 + 输入面，
+ 差别只在成员那点细节）、`markdown` / `json` / `text`（文本类编辑器）、
+ `appearance` / `about`（前端状态自持的专属面板）、`dir` / `fallback`（只读兜底）。
+- **工作区资源 ≠ 表单**：`session` / `room` 这类渲染器自己按地址读一份**整份载荷**、
+  自管加载态 / 失败重试 / 变更订阅（`rendererReadsNodeText === false`），因此它们的
+  `schema` 里只有**动作**、没有字段；`form` 的字段值来自正文，两类不能混用。
 - **校验错误消费**：`write` 失败时按 `parseVdfsValidation` 还原字段级错误，
  逐字段高亮（`013-vdfs.md` §8）。
 
@@ -278,7 +290,9 @@ deps: [DE-009-VDFS规范]
   64 个元素、深度 4。
 - **两条发射链同一口径**：manifest 身份经规范化后进入 `PluginEntry`，挂载点直接从
   `PluginMeta.icon` 发射时也调用同一函数；插件管理投影不得绕过。非法值一律视为
-  **未声明图标**，不插入 `plugin_icon`，前端回退到既有 `kind` / 名字登记链。
+  **未声明图标**，不插入 `plugin_icon`，前端便不画图标——**不存在名字 / `kind`
+  登记链**：图标只有后端节点这一个 owner（挂载点读 `plugin_icon`，子区段与树节点
+  读 provider 在节点上自报的同名属性）。
 - **前端纵深剪枝**：`iconFromSvg` 用 `DOMParser` 再按同一标签 / 属性白名单检查，
   从白名单元素重建规范片段后才进入 `innerHTML`；解析失败或不支持该环境同样回退。
   内置 `svgIcon` 常量属于可信前端资产，不经这条插件数据通道。
@@ -465,8 +479,9 @@ pub struct VdfsNewType {
 - 前端**不得**出现 `/` 口径的地址常量或拼接——一切路径运算经 `schemas/vdfs.ts`
  的路径代数，口径恒为 `<根>`。
 - 地址翻译**只允许**出现在 `services/vdfs.ts` 一处；页面与渲染器不得感知线路口径。
-- 前端**不得**硬编码资源类型、标签、能力或路径模板；只允许 `ext → 渲染器`、
- `子目录名 → 图标` 这类纯 UI 映射。
+- 前端**不得**硬编码资源类型、标签、图标、能力或路径模板；只允许 `ext → 渲染器`
+ 这一张纯 UI 映射。图标、标题、说明、可删除性都由节点自述（`plugin_icon` /
+ `title` / `deletable`），前端不登记、不兜底、不按名字猜。
 - 新建入口**只能**由节点声明的 `new_type` 驱动（点添加 = 进该类型的详情页）；
  前端不得凭 `kind` 或写死的类型表推断可新建性，也不得为「新建」另立第二种入口。
 - 新建类型的**详情呈现只能**由类型自己声明的 `node_ext` / `schema` 决定；前端不得

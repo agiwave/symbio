@@ -1,8 +1,27 @@
 use super::model::{
-    member_key, now_ms, Member, Message, PrincipalRef, Progress, Room, RoomFile, RoomSnapshot,
+    member_key, now_ms, ImageUpload, Member, Message, MessageImage, PrincipalRef, Progress, Room,
+    RoomFile, RoomSnapshot,
 };
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{de::DeserializeOwned, Serialize};
 use std::path::{Path, PathBuf};
+
+/// 附件目录名（房间目录下）。地址 `attachments/<消息 id>-<序号>.<ext>` 的第一段。
+pub const ATTACHMENTS_DIR: &str = "attachments";
+
+/// 图片 MIME → 落盘扩展名。
+///
+/// 只影响人在目录里看文件名时的辨识度：展示用的 MIME 随消息一起存（`MessageImage.mime`），
+/// 前端拼 `data:` URL 不靠扩展名猜。认不出的 MIME 一律 `.bin`。
+fn image_extension(mime: &str) -> &'static str {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => "png",
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "bin",
+    }
+}
 
 #[derive(Debug)]
 pub struct Store {
@@ -42,7 +61,8 @@ impl Store {
             .map_err(|e| format!("替换 {} 失败：{e}", path.display()))
     }
 
-    pub async fn list_rooms(&self) -> Result<Vec<Room>, String> {
+    /// 全部房间（含成员）——列表节点要带成员候选，才能与详情页同一张表单。
+    pub async fn list_rooms(&self) -> Result<Vec<RoomFile>, String> {
         if !self.root.exists() {
             return Ok(Vec::new());
         }
@@ -65,10 +85,10 @@ impl Store {
             }
             let path = entry.path().join("room.json");
             if path.exists() {
-                rooms.push(self.read_json::<RoomFile>(&path).await?.room);
+                rooms.push(self.read_json::<RoomFile>(&path).await?);
             }
         }
-        rooms.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        rooms.sort_by(|a, b| b.room.created_at.cmp(&a.room.created_at));
         Ok(rooms)
     }
 
@@ -109,6 +129,7 @@ impl Store {
         id: &str,
         principal: PrincipalRef,
         text: String,
+        uploads: Vec<ImageUpload>,
     ) -> Result<Message, String> {
         let mut file = self.load_room(id).await?;
         let messages = self.list_messages(id).await?;
@@ -119,12 +140,16 @@ impl Store {
             .max()
             .unwrap_or(0)
             + 1;
+        let message_id = format!("{seq:020}");
+        // 图片先落盘再写消息：消息文件里只有引用，读消息的人不该等字节。
+        let images = self.write_images(id, &message_id, &uploads).await?;
         let message = Message {
-            id: format!("{seq:020}"),
+            id: message_id,
             seq,
             principal,
             created_at: now_ms(),
             text: text.clone(),
+            images,
         };
         self.write_json(&self.message_path(id, seq), &message)
             .await?;
@@ -133,6 +158,42 @@ impl Store {
         file.room.last_message = Some(text);
         self.save_room(&file).await?;
         Ok(message)
+    }
+
+    /// 把这条消息的图片写成 `attachments/<消息 id>-<序号>.<ext>`，返回引用表。
+    ///
+    /// 全成功才返回：一张图落盘失败就让整条消息失败，而不是留下「消息说有三张图、
+    /// 目录里只有两张」的半截状态。
+    async fn write_images(
+        &self,
+        room: &str,
+        message_id: &str,
+        uploads: &[ImageUpload],
+    ) -> Result<Vec<MessageImage>, String> {
+        if uploads.is_empty() {
+            return Ok(Vec::new());
+        }
+        let dir = self.room_dir(room).join(ATTACHMENTS_DIR);
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| format!("创建附件目录失败：{e}"))?;
+        let mut images = Vec::with_capacity(uploads.len());
+        for (index, upload) in uploads.iter().enumerate() {
+            let bytes = BASE64
+                .decode(upload.b64.trim())
+                .map_err(|e| format!("图片内容不是合法 base64：{e}"))?;
+            let name = format!("{message_id}-{index}.{}", image_extension(&upload.mime));
+            tokio::fs::write(dir.join(&name), &bytes)
+                .await
+                .map_err(|e| format!("写入附件失败：{e}"))?;
+            images.push(MessageImage {
+                path: format!("{ATTACHMENTS_DIR}/{name}"),
+                mime: upload.mime.clone(),
+                name: upload.name.clone(),
+                size: bytes.len() as u64,
+            });
+        }
+        Ok(images)
     }
 
     pub async fn list_messages(&self, id: &str) -> Result<Vec<Message>, String> {

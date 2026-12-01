@@ -235,6 +235,21 @@
               <option v-for="o in fieldOptions(f)" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
 
+            <!-- multi_select（多选下拉：值是字符串数组，候选项由后端下发） -->
+            <select
+              v-else-if="specOf(f).tag === 'multi_select'"
+              :id="fieldControlId(f)"
+              v-model="form[f.key]"
+              multiple
+              :size="Math.min(6, fieldOptions(f).length) || 3"
+              :aria-label="f.label"
+              :aria-required="f.required ? 'true' : undefined"
+              :aria-describedby="fieldDescribedBy(f)"
+              :disabled="fieldDisabled(f)"
+            >
+              <option v-for="o in fieldOptions(f)" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+
             <!-- textarea / list（每行一项）/ map（每行 KEY=VALUE） -->
             <textarea
               v-else-if="specOf(f).tag === 'textarea'"

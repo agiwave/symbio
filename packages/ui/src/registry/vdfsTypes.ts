@@ -14,6 +14,7 @@ import {
   VDFS_EXT_JSON,
   VDFS_EXT_MARKDOWN,
   VDFS_EXT_MESSAGE,
+  VDFS_EXT_ROOM,
   VDFS_EXT_SESSION,
   VDFS_EXT_TEXT,
   VDFS_KIND_INBOX,
@@ -29,6 +30,7 @@ import {
  * - `dir`        目录 → 中栏列表 / 树
  * - `form`       定义驱动表单（解析 node.schema）
  * - `session`    会话工作区
+ * - `room`       群聊房间工作区（消息流 + 成员 + 输入面，与会话同构）
  * - `message`    单条对话消息（**转写列表项**的只读视图）
  * - `markdown` / `json` / `text` 文本类编辑器
  * - `appearance` 配置型插件 ui_prefs 的专属面板（外观 + 提示音）
@@ -38,6 +40,7 @@ export type VdfsRenderer =
   | 'dir'
   | 'form'
   | 'session'
+  | 'room'
   | 'message'
   | 'stream'
   | 'markdown'
@@ -132,7 +135,9 @@ export function isInboxSeg(node: { kind?: string }): boolean {
  * = 文本缓冲类 ∪ `form` ∪ `appearance`：表单字段值同样取自正文（`vdfs/read` 的
  * `text`，前端 parse 成对象后作为显式入参交给渲染器）；外观面板的偏好值来自
  * `ui_prefs` 的配置文档（一份 JSON 正文），同样必须先读。
- * 其余（`dir` / `session` / `market` / `fallback`）各有自己的数据来源——
+ * 其余（`dir` / `session` / `room` / `market` / `fallback`）各有自己的数据来源——
+ * 会话与房间读的是「整份工作区载荷」（消息 / 成员 / 候选），由渲染器自己按地址
+ * 取一次并自管加载态，机制替它们读正文只会多出一份白读的数据和第二个失败态；
  * 市场的候选随 `new_type.schema` 下发（见 `rendererReadsNodeSchema`），替它们读正文
  * 是白读。
  */
@@ -155,6 +160,9 @@ export function rendererPayloadIsText(r: VdfsRenderer): boolean {
 const EXT_RENDERERS: Record<string, VdfsRenderer> = {
   [VDFS_EXT_FORM]: 'form',
   [VDFS_EXT_SESSION]: 'session',
+  // 群聊房间：与 `session` 同一形态的工作区（消息流 + 成员 + 输入面）。
+  // `form` 只留给新建草稿，房间本身是工作区资源。
+  [VDFS_EXT_ROOM]: 'room',
   // 消息是**只读列表项**（访问位只有 `r`）：专用只读视图按 `attributes` 展示
   // 角色 / 类型 / 状态 / 错误，正文取节点内容——与「正文在内容、结构在 attributes」
   // 的分工一一对应。正文是文本缓冲，由 `useVdfs` 的一次 `read` 填充。

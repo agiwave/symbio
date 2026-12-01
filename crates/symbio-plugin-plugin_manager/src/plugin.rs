@@ -105,6 +105,10 @@ fn section_node(s: &SectionSpec) -> VdfsNode {
     n.kind = PLUGIN_ID_UI_PREFS.to_string();
     n.ext = Some(s.id.to_string());
     n.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
+    // 图标由后端节点自述给出（与 ui_prefs 挂载点同一张图）；前端不再按 kind 猜图。
+    n = n.with_icon(
+        r#"<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>"#,
+    );
     n
 }
 

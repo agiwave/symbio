@@ -40,8 +40,15 @@ pub const KIND_SUB_SESSIONS: &str = "subsession";
 /// 「树根」与「树节点」是同一类资源在同一场景下的两种位置。
 pub const KIND_WORKDIR: &str = TREE_KIND;
 
-/// 子类别的项级图标分发键（前端 `registry/vdfsIcons` 按 `config_type` 取图）
+/// 子类别的项级分发键（保持兼容；图标已改由节点 `plugin_icon` 自述）。
 const ATTR_CONFIG_TYPE: &str = "config_type";
+
+/// 子会话区段的图标图元（分叉的对话：本会话派出去的分支）。
+const ICON_SUB_SESSIONS: &str = r#"<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/><polyline points="15 12 18 15 15 18"/>"#;
+/// 工作目录树根节点 / 目录项的图标图元。
+const ICON_DIRECTORY: &str = r#"<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>"#;
+/// 工作目录树文件项的图标图元。
+const ICON_FILE: &str = r#"<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>"#;
 
 /// 会话内部：子会话清单的**路径段**（ASCII，进地址）
 pub const SEG_SUB_SESSIONS: &str = "subsession";
@@ -62,7 +69,8 @@ pub fn sub_sessions_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         SEG_SUB_SESSIONS,
         TITLE_SUB_SESSIONS,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST,
-    );
+    )
+    .with_icon(ICON_SUB_SESSIONS);
     n.kind = KIND_SUB_SESSIONS.to_string();
     n
 }
@@ -78,7 +86,8 @@ pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
         SEG_WORKDIR,
         TITLE_WORKDIR,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST_TRAVERSE,
-    );
+    )
+    .with_icon(ICON_DIRECTORY);
     n.kind = KIND_WORKDIR.to_string();
     n
 }
@@ -209,9 +218,9 @@ pub async fn list_children(
 fn tree_node(name: &str, meta: &std::fs::Metadata) -> VdfsNode {
     let is_dir = meta.is_dir();
     let mut n = if is_dir {
-        VdfsNode::dir(name, name, VdfsAccess::LIST_TRAVERSE)
+        VdfsNode::dir(name, name, VdfsAccess::LIST_TRAVERSE).with_icon(ICON_DIRECTORY)
     } else {
-        let mut f = VdfsNode::file(name, name, VdfsAccess::READ_WRITE);
+        let mut f = VdfsNode::file(name, name, VdfsAccess::READ_WRITE).with_icon(ICON_FILE);
         f.size = Some(meta.len());
         f.ext = Some("text".to_string());
         f

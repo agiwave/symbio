@@ -98,7 +98,7 @@ export function draftNodeOf(type: VdfsNewType): VdfsItem {
     // 类型自己的说明（如「在详情页里填好，保存时一次写入」）——草稿页据此
     // 告诉用户这一步要做什么
     description: type.description,
-    // 图标键读 `config_type`（与清单项同源）——纯 UI 映射，草稿照给
-    config_type: type.ext,
+    // 图标仍是后端自报的 SVG 图元内容；草稿没有自己的节点，只能沿用类型自述
+    plugin_icon: type.icon,
   }
 }

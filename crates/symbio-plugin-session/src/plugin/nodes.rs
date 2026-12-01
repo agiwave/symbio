@@ -368,13 +368,17 @@ use symbio_plugin_api::SEG_MESSAGES;
 /// 转写列表的**展示名**（`title`）。**只影响 UI**，不参与寻址。
 pub(crate) const TITLE_MESSAGES: &str = "消息";
 
+/// 转写区段的图标图元（后端自述，前端零字典）。
+const ICON_MESSAGES: &str = r#"<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>"#;
+
 /// 转写列表目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// `name` = 路径段（[`SEG_MESSAGES`]，ASCII）、`title` = 展示名（[`TITLE_MESSAGES`]）。
 /// `kind` 承担对外标识：消费者按它发现这一段，不必把段名写进自己的地址模板
 /// （见 `packages/ui/src/services/vdfsScheme.ts::resolveMessagesSeg`）。
 pub(crate) fn messages_dir_node() -> VdfsNode {
-    let mut node = VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST);
+    let mut node =
+        VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST).with_icon(ICON_MESSAGES);
     node.kind = KIND_MESSAGES.to_string();
     // **不进导航**：转写已经在会话正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<sid>/message` 的寻址照常，
@@ -410,9 +414,12 @@ pub(crate) use symbio_plugin_api::vocab::SEG_INBOX;
 /// 收件箱的**展示名**（`title`）。只影响 UI，不参与寻址。
 pub(crate) const TITLE_INBOX: &str = "收件箱";
 
+/// 收件箱区段的图标图元（信封：还没被消费的那句）。
+const ICON_INBOX: &str = r#"<path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22 7 12 13 2 7"/>"#;
+
 /// 收件箱目录节点（`list` 与 `stat` 共用同一份形状）
 pub(crate) fn inbox_dir_node() -> VdfsNode {
-    let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST);
+    let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST).with_icon(ICON_INBOX);
     node.kind = KIND_INBOX.to_string();
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
     // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<sid>/inbox/<iid>` 照常可入队，

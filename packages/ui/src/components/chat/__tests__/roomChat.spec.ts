@@ -1,37 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import {
-  chatMemberDetailRef,
-  parseChatIndex,
-  parseChatProfile,
-  parseChatRoom,
-  sortChatMessages,
-} from '../roomChat'
+import { parseRoomWorkspace, principalName } from '../roomChat'
 
-const principal = { id: 'p1', title: '参与者一', avatar_ref: '@vfs/profile/p1/avatar.png' }
 const membership = { auto_join: false, required: false, removable: true }
 const participant = {
-  principal,
+  principal: { id: 'p1', title: '参与者一', avatar_ref: '@vfs/profile/p1/avatar.png' },
   source_plugin: 'generic',
   description: '描述',
   detail_ref: '@vfs/profile/p1/detail',
   membership,
 }
 
-const indexWire = {
-  rooms: [{
-    id: 'r1',
-    title: '房间一',
-    created_at: 1700000000,
-    created_by: 'p1',
-    message_count: 2,
-    last_message: '第二条',
-    last_seq: 2,
-  }],
-  participants: [participant],
-}
-
-const roomWire = {
-  room: { id: 'r1', title: '房间一', created_at: 1700000000, created_by: 'p1' },
+const wire = {
+  room: { id: 'r1', title: '房间一', created_at: 1700000000000, created_by: 'p1' },
   members: [{
     ...participant,
     auto_join: false,
@@ -45,51 +25,63 @@ const roomWire = {
     },
   }],
   messages: [
-    { id: 'm2', seq: 2, principal, text: '第二条', created_at: 1700000002 },
-    { id: 'm1', seq: 1, principal, text: '第一条', created_at: 1700000001 },
+    { id: 'm2', seq: 2, principal: participant.principal, text: '第二条', created_at: 1700000002000 },
+    { id: 'm1', seq: 1, principal: participant.principal, text: '第一条', created_at: 1700000001000 },
   ],
+  participants: [participant, { ...participant, principal: { id: 'p2', title: '参与者二' } }],
 }
 
-describe('群聊协议解析', () => {
-  it('从 VDFS 文本解析根快照并保留成员协议字段', () => {
-    const parsed = parseChatIndex(JSON.stringify(indexWire))
-    expect(parsed.rooms[0]).toMatchObject({ id: 'r1', message_count: 2, last_seq: 2 })
-    expect(parsed.participants[0]).toEqual(participant)
-  })
-
-  it('解析房间快照，消息按 seq 排序且同号保持稳定', () => {
-    const parsed = parseChatRoom(roomWire)
+describe('群聊工作区载荷解析', () => {
+  it('一次读全：房间 / 成员 / 消息 / 候选都在同一份载荷里', () => {
+    const parsed = parseRoomWorkspace(JSON.stringify(wire))
+    expect(parsed.room).toMatchObject({ id: 'r1', title: '房间一' })
     expect(parsed.members[0].progress).toMatchObject({ status: 'working', text: '处理中' })
-    expect(sortChatMessages(parsed.messages).map((item) => item.id)).toEqual(['m1', 'm2'])
-    expect(sortChatMessages([parsed.messages[0], parsed.messages[1]]).map((item) => item.seq)).toEqual([1, 2])
+    expect(parsed.participants.map((p) => p.principal.id)).toEqual(['p1', 'p2'])
+  })
 
-    const sameSeq = sortChatMessages([
-      { ...parsed.messages[0], id: 'b', seq: 1 },
-      { ...parsed.messages[0], id: 'a', seq: 1 },
+  it('消息顺序即后端给的顺序（`seq` 升序是后端的口径，前端不重排）', () => {
+    const parsed = parseRoomWorkspace(wire)
+    // 载荷里 seq 2 排在 seq 1 前面时，前端**原样保留**：排序是后端的事，
+    // 重排一次就等于把那条决定搬到前端，两边不一致时界面还会替后端掩盖错误。
+    expect(parsed.messages.map((item) => item.id)).toEqual(['m2', 'm1'])
+  })
+
+  it('候选缺省按空处理：参与方来源故障时房间仍打得开', () => {
+    const withoutCandidates = { ...wire, participants: undefined }
+    expect(parseRoomWorkspace(withoutCandidates).participants).toEqual([])
+  })
+
+  it('展示名缺省时退回 id，不出现没有名字的气泡', () => {
+    const parsed = parseRoomWorkspace({
+      ...wire,
+      messages: [{ id: 'm', seq: 1, principal: { id: 'p9' }, text: '你好', created_at: 1 }],
+    })
+    expect(parsed.messages[0].principal.title).toBe('p9')
+    expect(principalName(parsed.messages[0])).toBe('p9')
+  })
+
+  it('图片只解析引用（地址 + MIME + 大小），字节不随载荷走', () => {
+    const parsed = parseRoomWorkspace({
+      ...wire,
+      messages: [{
+        id: 'm1',
+        seq: 1,
+        principal: participant.principal,
+        text: '',
+        created_at: 1700000001000,
+        images: [{ path: 'attachments/00000000000000000001-0.png', mime: 'image/png', name: '猫.png', size: 42 }],
+      }],
+    })
+    expect(parsed.messages[0].images).toEqual([
+      { path: 'attachments/00000000000000000001-0.png', mime: 'image/png', name: '猫.png', size: 42 },
     ])
-    expect(sameSeq.map((item) => item.id)).toEqual(['b', 'a'])
+    // 纯文本消息没有这一段：缺省即「没有图片」，不是载荷坏了
+    expect(parseRoomWorkspace(wire).messages[0].images).toEqual([])
   })
 
-  it('个人资料只解析 name/bio', () => {
-    expect(parseChatProfile('{"name":"我","bio":"签名"}')).toEqual({ name: '我', bio: '签名' })
-  })
-
-  it('协议形状错误时抛错，不把坏快照渲染成空房间', () => {
-    expect(() => parseChatIndex({ rooms: [], participants: [{}] })).toThrow('principal')
-    expect(() => parseChatRoom({ ...roomWire, messages: [{ id: 'bad' }] })).toThrow('message.seq')
-    expect(() => parseChatProfile('{bad json')).toThrow()
-  })
-})
-
-describe('成员详情地址', () => {
-  it('progress.detail_ref 优先，缺省时回退 member.detail_ref', () => {
-    const member = parseChatRoom(roomWire).members[0]
-    expect(chatMemberDetailRef(member)).toBe('@vfs/progress/p1')
-    expect(chatMemberDetailRef({ ...member, progress: { ...member.progress!, detail_ref: null } })).toBe('@vfs/profile/p1/detail')
-    expect(chatMemberDetailRef({ ...member, progress: null, detail_ref: null })).toBeUndefined()
-  })
-
-  it('根清单参与者使用自身 detail_ref', () => {
-    expect(chatMemberDetailRef(participant)).toBe('@vfs/profile/p1/detail')
+  it('协议形状错误时抛错，不把坏载荷渲染成空房间', () => {
+    expect(() => parseRoomWorkspace({ ...wire, messages: [{ id: 'bad' }] })).toThrow('message.seq')
+    expect(() => parseRoomWorkspace({ ...wire, members: [{}] })).toThrow('principal')
+    expect(() => parseRoomWorkspace('{bad json')).toThrow()
   })
 })

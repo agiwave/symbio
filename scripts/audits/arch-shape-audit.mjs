@@ -311,14 +311,15 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // core-shape-allow structFields:  默认收集器整组从 providers 迁入 sdk——DefaultToolVisitor 的 rows/families 两格随既有实现换地址进入 CS-009 扫描面，没有新增类型、字段或业务词汇；GatedExecutor 收为 crate 内部实现，其执行状态不再占公共数据面。当前基线钉到迁后实测 609，不留余量。
 // 2026-11-16（）：实测已收到 608（614 是  /  时点的上限），基线同批
 // 钉到 608——余量不白留给下一次新增。2026-11-20（）：608 → 609，`DriveTarget`
-// 增 `session_dir` 一格（放宽行见上）。2026-11-21（）：609 → 611，图标自报的两个投影载体（放宽行见上）。2026-11-23（）：611 → 613，`SandboxFact` 的两格意图事实（放宽行见上）；同日 613 → 615，`Request.sandbox_id` / `DriveTarget.sandbox_id` 两格随会话选档入装订点（放宽行见上）。2026-11-24（）：615 → 622，`DetailColumn` 六格 + `DetailField.columns` 一格随通用表格 widget 入数据面（放宽行见上）。同日（）：622 → 630，`SandboxDecision` 七格 + `ApprovalGrant` 一格；枚举 256 → 258，`VdfsCaller` 两格（放宽行见上），此后照旧只许降。2026-11-28（）：609 → 613，审批策略协议四格（放宽行见上）。
+// 增 `session_dir` 一格（放宽行见上）。2026-11-21（）：609 → 611，图标自报的两个投影载体（放宽行见上）。2026-11-23（）：611 → 613，`SandboxFact` 的两格意图事实（放宽行见上）；同日 613 → 615，`Request.sandbox_id` / `DriveTarget.sandbox_id` 两格随会话选档入装订点（放宽行见上）。2026-11-24（）：615 → 622，`DetailColumn` 六格 + `DetailField.columns` 一格随通用表格 widget 入数据面（放宽行见上）。同日（）：622 → 630，`SandboxDecision` 七格 + `ApprovalGrant` 一格；枚举 256 → 258，`VdfsCaller` 两格（放宽行见上），此后照旧只许降。2026-11-28（）：609 → 613，审批策略协议四格（放宽行见上）。2026-12-01（）：613 → 615，`PluginMeta.home_route` 与 `VdfsNode.deletable` 各一格（放宽行见上）。2026-12-01（）：615 → 614，`PluginMeta.home_route` 随直达路由机制整体下线一并退场（群聊不再走 `/chat` 整页工作区，而是三栏工作台里 `ext = room` 的工作区资源），只剩 `VdfsNode.deletable` 一格。
 // core-shape-allow structFields:  审批策略协议需要四格——`PolicyBinding{profile_id, revision}` 两格把一次性批准绑到档案快照（删档重建不得复用、无关档案变化不得失效），`ApprovalEvaluation` 与 `ApprovalScopes` 各一格不透明 tuple 把策略裁决与服务端授权范围交给跨 crate 的平台/前端；内部表示均为私有 enum / 位集，不认工具名、路径策略或业务词。降 pub(crate) 跨不过 crate，折成一格必丢一条约束；决策见 [DE-058](../../docs/003-design/058-沙箱机制.md "DE-058-沙箱机制") D-001。基线钉到实测 613，不留余量。
+// core-shape-allow structFields:  挂载点自报的能力位——`VdfsNode.deletable`(1) 是 provider 对「本节点可删」的唯一表态（`VdfsNode::undeletable`），与同族机制位 `hidden` 同形；放进 `attributes` 会让访问层靠字符串键约定判能力，而能力只该由类型承载、不该靠键名猜（单例资源给不出删除入口的判据见 [009-VDFS规范](../../docs/003-design/009-VDFS规范.md "009-VDFS规范") §3.2）。这一格没有新增世界域名 / 端口名 / 事实名，也不含任何业务词。基线钉到实测 614，不留余量。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 613, enumVariants: 250 }
+  : { structFields: 614, enumVariants: 250 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

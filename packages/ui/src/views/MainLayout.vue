@@ -29,14 +29,16 @@
     <Onboarding />
     <!-- 全局命令面板（Cmd/Ctrl+K）：显隐只由快捷键表决定，不放进任何 store
          ——面板是本壳的职责（本文件是唯一持有它的人），第二份真相无益 -->
-    <CommandPalette :visible="paletteOpen" :commands="globalCommands" @close="paletteOpen = false" />
+    <!-- 不注入任何「写死的类别命令」：面板自己按 `vdfs/tree` 搜得到每一个类别与
+         它下面的面板，再补一张前端表中的名字就等于第二份真相。 -->
+    <CommandPalette :visible="paletteOpen" @close="paletteOpen = false" />
     <!-- 快捷键速查（Cmd+/）：内容直接读登记表，所以它永远不会和真实键位不一致 -->
     <HotkeySheet :visible="sheetOpen" @close="sheetOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import { startSessionTranscriptSync, stopSessionTranscriptSync, registerTranscriptMount } from '@/stores/sessionTranscriptSync'
 import { startSessionNodeSync, stopSessionNodeSync, registerSessionMount } from '@/stores/sessionNodeSync'
@@ -44,14 +46,14 @@ import { startSessionInboxSync, stopSessionInboxSync, registerInboxMount } from 
 import { setChimeSettingsSource } from '@/services/completionChime'
 import { getWorkspacePath } from '@/services/home'
 import { ensureSessionMountDir } from '@/services/vdfsScheme'
-import { statVdfs } from '@/services/vdfs'
+import { statVdfs, treeVdfs } from '@/services/vdfs'
 import { READBACK_REASON } from '@/services/readback'
-import { isSessionExt } from '@/registry/vdfsTypes'
+import { isSessionExt, resolveVdfsRenderer } from '@/registry/vdfsTypes'
 import { dispatchHotkeys, useHotkeys } from '@/composables/useHotkeys'
+import { useToast } from '@/composables/useToast'
 import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
-import { vdfsJoin } from '@/schemas/vdfs'
+import { vdfsParent } from '@/schemas/vdfs'
 import { vdfsRoot } from '@/schemas/vdfsRoot'
-import type { PaletteEntry } from '@/utils/palette'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSoundSettingsStore } from '@/stores/soundSettings'
 import { useOnboardingStore } from '@/stores/onboarding'
@@ -64,6 +66,7 @@ import HotkeySheet from '@/components/common/HotkeySheet.vue'
 
 const router = useRouter()
 const sessions = useSessionsStore()
+const { showToast } = useToast()
 let disposed = false
 
 /**
@@ -84,29 +87,26 @@ const sheetOpen = ref(false)
  */
 const sessionDir = ref('')
 
-/** 全局设置命令由外壳注入；命令面板本身只认识通用“命令项”形状。 */
-const globalCommands = computed<PaletteEntry[]>(() => [
-  {
-    key: 'chat:rooms',
-    title: '群聊',
-    hint: '打开群聊',
-    keywords: ['群聊', '聊天', '房间', 'chat'],
-    path: '/chat',
-  },
-  {
-    key: 'settings:appearance',
-    title: '外观与提示音',
-    hint: '主题、字体大小、会话结束提示音',
-    keywords: ['外观', '主题', '字体', '提示音', '声音', '设置'],
-    addr: vdfsJoin(vdfsRoot(), 'plugin_manager'),
-    select: 'appearance',
-  },
-])
-
-function openAppearance(): void {
+/**
+ * 外观面板的地址 = **认出来的**，不是写死的 `<根>/<某个挂载名>/appearance`。
+ *
+ * 「哪个类别下面挂着这份面板」是后端的决定：前端只用手上那张纯 UI 映射
+ * （`ext → 渲染器`，`registry/vdfsTypes`）在树里找第一个渲染器为 `appearance`
+ * 的节点。写死挂载名会让「把面板挂到别的类别下」变成一次前端改动——正是
+ * 「后端决策在前端固化」。
+ */
+async function openAppearance(): Promise<void> {
+  const resp = await treeVdfs(READBACK_REASON.JUMP_TARGET, vdfsRoot(), { depth: 2 })
+  const target = (resp.nodes ?? []).find((node) => resolveVdfsRenderer(node) === 'appearance')
+  if (!target) {
+    showToast('error', '没有找到外观设置面板')
+    return
+  }
+  // 打开一个**文件**节点的机制形状是「父目录 + `?select=<末段名>`」（`VdfsView.onOpen`
+  // 与 `router/guard` 同一约定）；推文件自己的地址没有意义——那是「列一份文件的清单」。
   void router.push({
-    path: vdfsBrowserPathOf(vdfsJoin(vdfsRoot(), 'plugin_manager')),
-    query: { select: 'appearance' },
+    path: vdfsBrowserPathOf(vdfsParent(target.path)),
+    query: { select: target.name },
   })
 }
 

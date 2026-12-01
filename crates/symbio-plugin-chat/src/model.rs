@@ -58,7 +58,12 @@ impl From<ParticipantDescriptor> for Member {
             detail_ref: value.detail_ref,
             auto_join: value.membership.auto_join,
             required: value.membership.required,
-            removable: value.membership.removable,
+            // 「能不能移出」在这里就是**唯一结论**：必留成员（房间创建者这类）一并
+            // 归并进来，`leave` 的判据（`plugin.rs` 的 `removable`）与界面上的
+            // 「退出」按钮因此读的是同一个布尔。否则前端得再拿 `required` 否决一次
+            // ——同一条规则的第二份实现，两边一旦漂移，界面就会给出一个点了必然
+            // 失败的按钮。
+            removable: value.membership.removable && !value.membership.required,
             progress: None,
         }
     }
@@ -102,6 +107,40 @@ pub struct Message {
     pub principal: PrincipalRef,
     pub text: String,
     pub created_at: i64,
+    /// 这条消息带的图片（空 = 纯文本；`skip` 让既有消息文件的形状不变）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<MessageImage>,
+}
+
+/// 消息里的一张图片**引用**（字节不在消息文件里）。
+///
+/// 群聊与单人会话一样能发图，但存法不同：房间是目录，图片就是目录里的文件
+/// （`attachments/<消息 id>-<序号>.<ext>`）。理由有两条——
+/// 1. 工作区载荷是「一次读全」的：把 base64 塞进消息，每次读房间都要把所有图片
+///    搬一遍，代价落在每个成员身上；
+/// 2. 后端已经能按地址读二进制（`VdfsContent::binary`），前端拿 `mime` 拼 data URL
+///    即可，不需要在协议里另开一条图片通道。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MessageImage {
+    /// 相对房间目录的地址（前端与房间地址拼成完整地址去读）
+    pub path: String,
+    /// MIME（前端拼 `data:` URL 用；不在读文件时猜扩展名）
+    pub mime: String,
+    /// 原始文件名（展示用，可缺）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// 字节数
+    pub size: u64,
+}
+
+/// 发送时随消息上传的一张图片（**只出现在请求里**，落盘后变成 [`MessageImage`]）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImageUpload {
+    pub mime: String,
+    /// 不含 `data:` 前缀的标准 base64
+    pub b64: String,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,18 +156,54 @@ pub struct RootSnapshot {
     pub participants: Vec<ParticipantDescriptor>,
 }
 
+/// 房间详情页（`ext = room` 工作区）**一次读全**的载荷。
+///
+/// 面板要同时铺出消息流、成员栏与「可加入」候选，三者分开读就是三次往返、三个
+/// 各自的失败态；合成一份后「读不到房间」是一件事，面板只有一个加载与一个重试。
+/// 候选在发现失败时降级为空数组——房间本身仍要打得开。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomWorkspace {
+    pub room: Room,
+    pub members: Vec<Member>,
+    pub messages: Vec<Message>,
+    /// **可加入**的候选（已排除当前成员）：差集由后端做，前端不再二次过滤
+    pub participants: Vec<ParticipantDescriptor>,
+}
+
+impl RoomWorkspace {
+    pub fn new(snapshot: RoomSnapshot, participants: Vec<ParticipantDescriptor>) -> Self {
+        Self {
+            room: snapshot.room,
+            members: snapshot.members,
+            messages: snapshot.messages,
+            participants,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateRoomRequest {
-    pub title: String,
+    /// 调用方指定的房间标识；`None`（通用表单不提交 id）= 由 provider 按标题派生。
+    ///
+    /// 显式给了就必须是安全路径段：`Some("")` 按非法标识拒绝，不做静默兜底。
     #[serde(default)]
-    pub members: Vec<String>,
+    pub id: Option<String>,
+    pub title: String,
+    /// `None` = 没提交成员字段（编辑时保留原成员）；`Some([])` = 显式清空可选成员。
+    #[serde(default)]
+    pub members: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SendMessageRequest {
+    /// 正文；带图片时可以为空（一张图不配字也是合法消息）
+    #[serde(default)]
     pub text: String,
     #[serde(default)]
     pub principal_id: Option<String>,
+    /// 随这条消息上传的图片（顺序即展示顺序）
+    #[serde(default)]
+    pub images: Vec<ImageUpload>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

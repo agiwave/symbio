@@ -235,6 +235,11 @@ const ALIASES = [
     what: '单条对话消息的呈现扩展名',
   },
   {
+    ts: 'VDFS_EXT_ROOM',
+    rust: { file: 'crates/symbio-plugin-chat/src/plugin.rs', name: 'EXT_ROOM' },
+    what: '群聊房间工作区（消息流 + 成员 + 输入面）的呈现扩展名',
+  },
+  {
     ts: 'VDFS_EXT_MODEL',
     rust: { file: 'crates/symbio-platform/src/deploy/mod.rs', name: 'PLUGIN_ID_MODEL' },
     what: '「模型」类别的挂载点自述（首启引导据此认出「模型配在哪」）',

@@ -6,6 +6,10 @@ use serde_json::Value;
 use super::access::VdfsAccess;
 use super::words::{VDFS_KIND_DIR, VDFS_KIND_FILE, VDFS_STATUS_ACTIVE};
 
+/// 节点自述上的图标键：与 `PluginMeta.icon` 投影到挂载点的 `plugin_icon` 同名，
+/// 前端 `iconForNode` 只读这一处（见 `packages/ui/src/registry/vdfsIcons.ts`）。
+pub const NODE_KEY_ICON: &str = "plugin_icon";
+
 // ==================== 可接受的新建类型 ====================
 
 /// 目录**可接受的新建元素类型**——「新建」入口的类型。
@@ -185,6 +189,17 @@ pub struct VdfsNode {
     /// 典型用法：没有用户资源、只有一份配置文档的目录不必出现在导航列表里。
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// **是否可删除**：机制级默认动作「删除」的判据。
+    ///
+    /// 可写节点默认可删（与 `w` 位的历史语义一致），因此绝大多数 provider
+    /// 不必声明。**单例资源**（个人资料、系统配置这类删了也没有意义、`Delete`
+    /// 恒被 provider 拒绝的节点）由 provider 关掉它——否则访问层会给一个
+    /// 点下去必然失败的入口，用户只会觉得「这个产品坏了」。
+    ///
+    /// 语义边界：只影响**机制补的那一个**删除动作（访问层 `inject_actions`）；
+    /// provider 若在自己的详情定义里显式声明了 `delete`，那是它的判断，机制不撤。
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub deletable: bool,
     /// 自描述呈现描述（**宿主方言，VDFS 只透传**）。
     ///
     /// 约定：当 `ext` 命中某个需要结构描述（如表单）的渲染器时，渲染器所需数据
@@ -246,6 +261,11 @@ fn default_status() -> String {
     VDFS_STATUS_ACTIVE.to_string()
 }
 
+/// serde 辅助：`deletable` 缺省为 `true`（可删是默认形态）
+fn default_true() -> bool {
+    true
+}
+
 impl Default for VdfsNode {
     fn default() -> Self {
         Self {
@@ -261,6 +281,7 @@ impl Default for VdfsNode {
             children: None,
             binary: false,
             hidden: false,
+            deletable: true,
             schema: None,
             search: None,
             new_type: None,
@@ -354,11 +375,33 @@ impl VdfsNode {
         self
     }
 
+    /// 声明本节点的图标（SVG 图元内容，不是图标名）
+    ///
+    /// 图标的**唯一 owner 是后端节点**：插件在 `PluginMeta.icon` 自报挂载点图标，
+    /// provider 在这里为挂载点之下的子区段 / 树节点自报各自的图元。前端只做
+    /// 剪枝与渲染，不再持有任何「名字 → 图」字典（见 `vdfsIcons.ts`）。
+    /// 值与 `PluginMeta.icon` 走同一条白名单（前端再剪枝一次）。
+    pub fn with_icon(mut self, svg_primitives: impl Into<String>) -> Self {
+        self.attributes.insert(
+            NODE_KEY_ICON.to_string(),
+            Value::String(svg_primitives.into()),
+        );
+        self
+    }
+
+    /// 声明本节点**不可删除**（单例资源：删了也没有意义）
+    ///
+    /// 只影响机制补的那一个删除动作（见 [`VdfsNode::deletable`]）：访问层不再
+    /// 给可写节点补「删除」，前端便不会摆出一个点下去必然失败的按钮。
+    pub fn undeletable(mut self) -> Self {
+        self.deletable = false;
+        self
+    }
+
     /// 是否为目录形态（机制判定只看访问位）
     pub fn is_dir(&self) -> bool {
         self.access.list
     }
-
     /// 生效的呈现扩展名：显式 `ext` 优先，否则由 `name` 的字面扩展名推导
     pub fn effective_ext(&self) -> Option<String> {
         self.ext
@@ -439,4 +482,9 @@ impl From<VdfsNode> for VdfsItem {
 /// false** 的布尔位——省掉它们能让既有消费者的 JSON 形状一字不变。
 pub(super) fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// serde 辅助：`true` 不序列化（缺省即 `true` 的字段保持线上形状不变）
+pub(super) fn is_true(b: &bool) -> bool {
+    *b
 }

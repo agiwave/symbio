@@ -364,6 +364,26 @@ async fn list_injects_delete_action_for_writable_nodes_only() {
     assert!(node.schema.is_none(), "stat 不带定义，访问层也不得补");
 }
 
+/// 单例资源（`undeletable`）即使可写、即使带 schema，也**不补**删除动作：
+/// provider 的 `Delete` 恒被它自己拒绝，补一个入口等于在界面上摆一个死路。
+#[test]
+fn undeletable_nodes_get_no_delete_action() {
+    let mut singleton = VdfsNode::file("me", "个人资料", VdfsAccess::READ_WRITE)
+        .with_schema(json!({ "sections": [] }))
+        .undeletable();
+    inject_actions(&mut singleton);
+    assert!(
+        !has_action(&singleton, "delete"),
+        "不可删节点不得被补上删除动作"
+    );
+
+    // 同一形状但可删：对照，证明差别只来自 provider 的声明
+    let mut ordinary =
+        VdfsNode::file("a", "a", VdfsAccess::READ_WRITE).with_schema(json!({ "sections": [] }));
+    inject_actions(&mut ordinary);
+    assert!(has_action(&ordinary, "delete"));
+}
+
 /// 定义被两处投递（条目 schema + `new_type.schema`）时，执行侧必须同时补上，
 /// 否则同一份定义在两个载体上不再一致。
 #[test]

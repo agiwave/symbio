@@ -119,7 +119,7 @@ pub const DETAIL_PICK_DIRECTORY: &str = "directory";
 #[allow(dead_code)] // dead-code-allow R-002: schema 细节选项契约（消费方=protocol-mirror C 组集合比对（唯一定义处在前端 vdfs-form.ts））
 pub const DETAIL_PICK_FILE: &str = "file";
 
-/// 表单字段定义。`widget` ∈ text | password | number | select | textarea |
+/// 表单字段定义。`widget` ∈ text | password | number | select | multi_select | textarea |
 /// toggle | datalist | list | map | static | path | form | json | table；
 /// `options`/`suggestions`
 /// 为静态候选，`*_from_preset` 为真时候选来自当前预设的 `options[key]`
@@ -187,7 +187,7 @@ pub struct DetailField {
     /// textarea 行数
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<u32>,
-    /// 候选项（`widget = "select"` 时渲染为候选菜单）。
+    /// 候选项（`widget = "select" | "multi_select"` 时渲染为候选菜单）。
     ///
     /// 对**没有候选菜单**的 widget（`path` / `form`），它退化为一张**值→标签表**：
     /// 紧凑渲染形态（会话选项栏）按它把当前值压成一句话（前端
@@ -434,6 +434,14 @@ impl DetailField {
             ..Self::base(key, label, "select", "")
         }
     }
+
+    /// 多选字段（静态候选）：值是字符串数组，候选语义与 `select` 相同。
+    pub fn multi_select(key: &str, label: &str, options: Vec<DetailOption>) -> Self {
+        Self {
+            options,
+            ..Self::base(key, label, "multi_select", "")
+        }
+    }
 }
 
 impl DetailDefinition {
@@ -552,7 +560,23 @@ impl DetailField {
                 }
                 None
             }
-            "list" => (!v.is_array()).then(|| "必须是字符串数组".to_string()),
+            "list" | "multi_select" => {
+                let Some(items) = v.as_array() else {
+                    return Some("必须是字符串数组".to_string());
+                };
+                if !items.iter().all(|item| item.is_string()) {
+                    return Some("必须是字符串数组".to_string());
+                }
+                if self.widget == "multi_select" && !self.options.is_empty() {
+                    for item in items {
+                        let value = item.as_str().unwrap_or_default();
+                        if !self.options.iter().any(|o| o.value == value) {
+                            return Some(format!("候选项「{value}」不在允许列表中"));
+                        }
+                    }
+                }
+                None
+            }
             "map" => {
                 // 值是字符串是 `map` 的**类型事实**（文档：字符串键值对）。只判
                 // 「是不是对象」会让一张 `{K: 7}` 通过校验、再在消费方反序列化时

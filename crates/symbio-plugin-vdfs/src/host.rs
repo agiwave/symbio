@@ -260,7 +260,8 @@ fn dir_self(addr: &str) -> VdfsNode {
 // `(id, payload)` 交回。这里补的是**与资源无关**的那几个默认动作：任何可写
 // 节点都能被删除，因此「删除」通常不写在 provider 的定义里，而由访问层按
 // 访问位 `w` 给**单实例 schema** 补一次——与「provider 只声明自己特有的动作」
-// 同一分工。
+// 同一分工。唯一的例外由 provider 自己声明（`VdfsNode::undeletable`）：单例
+// 资源的 `Delete` 恒被拒绝，补出来就是死路。
 //
 // 例外是**定义被多处投递**的 provider（如会话：清单条目的 `schema` 与目录
 // `new_type.schema` 是同一份，要求逐字节相同）：机制动作必须由它写进定义，
@@ -309,7 +310,8 @@ fn inject_frontend_effects(schema: &mut serde_json::Value) {
 /// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
 ///
 /// - **可写 ⇒ 有删除**：实例节点的 `schema.actions` 里补一条 `delete`（provider
-///   自己声明了更贴切的文案就保留它的）；
+///   自己声明了更贴切的文案就保留它的；声明了 `deletable = false` 的单例资源
+///   不补——它的 `Delete` 恒被 provider 拒绝，给入口等于给死路）；
 /// - **导航 ⇒ 纯前端**：实例与 `new_type` 的定义里，为 `open-container` 标出
 ///   声明式副作用（`open`）。
 ///
@@ -320,7 +322,7 @@ fn inject_frontend_effects(schema: &mut serde_json::Value) {
 /// 为什么放在 `schema` 的自由字段里：`DetailAction` 属于内核公共数据面，只许
 /// 收窄；执行侧是**访问层的机制知识**，不该往内核结构里加字段。
 fn inject_actions(node: &mut VdfsNode) {
-    let writable = node.access.write;
+    let writable = node.access.write && node.deletable;
     if let Some(schema) = node.schema.as_mut() {
         inject_frontend_effects(schema);
         if writable && !declares_action(schema, ACTION_DELETE) {

@@ -42,6 +42,7 @@ export type FormWidget =
   | 'list'
   | 'map'
   | 'select'
+  | 'multi_select'
   | 'toggle'
   | 'static'
   | 'path'
@@ -61,7 +62,7 @@ export type FormWidget =
  *              （渲染为「摘要 + 打开子表单」，见 `DetailForm`）
  * - `table`    对象数组：值由字段 `columns` 描述列，渲染为可增删行的表格
  */
-export type FormWidgetTag = 'static' | 'toggle' | 'select' | 'textarea' | 'input' | 'form' | 'table'
+export type FormWidgetTag = 'static' | 'toggle' | 'select' | 'multi_select' | 'textarea' | 'input' | 'form' | 'table'
 
 export interface FormWidgetSpec {
   tag: FormWidgetTag
@@ -124,6 +125,8 @@ const WIDGET_SPECS: Record<FormWidget, FormWidgetSpec> = {
     fullWidth: true, readonly: false, placeholder: '每行一项：KEY=VALUE',
   },
   select: { tag: 'select', initial: '', toEdit: identity, fromEdit: identity, fullWidth: false, readonly: false },
+  // 多选下拉：编辑态与存储态都是字符串数组，候选项来自后端 options。
+  multi_select: { tag: 'multi_select', initial: [], toEdit: identity, fromEdit: identity, fullWidth: true, readonly: false },
   toggle: { tag: 'toggle', initial: false, toEdit: identity, fromEdit: identity, fullWidth: false, readonly: false },
   static: { tag: 'static', initial: '', toEdit: identity, fromEdit: identity, fullWidth: false, readonly: true },
   // 路径：单行文本 + 原生选择入口（入口由字段 `pick` 声明，见 schemas/vdfs-form）

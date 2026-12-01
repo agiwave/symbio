@@ -396,10 +396,10 @@ async fn create_room_selects_auto_join_and_requested_members() {
     let written = plugin
         .dispatch(
             &vctx(),
-            "written-room",
+            "",
             VdfsRequest::Write {
                 content: VdfsContent::text(
-                    json!({ "title": "写入创建", "members": [] }).to_string(),
+                    json!({ "id": "written-room", "title": "写入创建", "members": [] }).to_string(),
                 ),
             },
         )
@@ -422,10 +422,10 @@ async fn create_room_selects_auto_join_and_requested_members() {
     let error = plugin
         .create_room(
             &vctx(),
-            id.to_string(),
             CreateRoomRequest {
+                id: Some(id.to_string()),
                 title: "重复".into(),
-                members: vec![],
+                members: Some(vec![]),
             },
         )
         .await
@@ -669,10 +669,10 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         let error = plugin
             .create_room(
                 &VdfsContext::empty(),
-                id.to_string(),
                 CreateRoomRequest {
+                    id: Some(id.to_string()),
                     title: "非法".into(),
-                    members: vec![],
+                    members: Some(vec![]),
                 },
             )
             .await
@@ -786,4 +786,375 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
         .await
         .unwrap();
     assert_eq!(content.text.as_deref(), Some("工具执行完毕"));
+}
+
+#[tokio::test]
+async fn root_stat_never_discovers_participants() {
+    // 回归：根自述会在**容器合成根清单**时被取（`composite::dir_node_full` 对每个
+    // 子 provider 发一次 `Stat(\"\")`），而「发现参与方」要先列父容器根——那会转回
+    // 来再问一次本插件的根自述，形成无限递归（嵌套复合视图下表现为栈溢出）。
+    // 这条用例把插件造成**没有路由**的形状：根 `Stat` 一旦去发现参与方就会
+    // `Err(内部错误)`，而不是悄悄把合成路径拖进递归。
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    let node = plugin
+        .dispatch(&vctx(), "", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    let new_type = node.new_type.expect("根必须声明可新建类型");
+    assert_eq!(new_type.node_ext.as_deref(), Some("form"));
+    assert!(
+        new_type.schema.is_some(),
+        "草稿必须带定义（哪怕只问名字），否则表单退成只读兜底"
+    );
+}
+
+#[tokio::test]
+async fn draft_is_a_form_but_the_room_itself_is_a_workspace_resource() {
+    // 新建草稿与房间详情**不是同一种呈现**，这是有意的分工：
+    // - 草稿：还没有房间，唯一要问的是「叫什么」→ 通用表单（`node_ext = form`）；
+    // - 房间：消息流 + 成员 + 输入面 → 工作区渲染器（`ext = room`），与会话同构。
+    // 反例：房间若声明成表单，点开就只剩一张表——没有消息、也没有输入面。
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+
+    let root = plugin
+        .dispatch(&vctx(), "", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    let new_type = root.new_type.expect("根必须声明可新建类型");
+    assert_eq!(
+        new_type.node_ext.as_deref(),
+        Some("form"),
+        "草稿是表单（只问名字）"
+    );
+    let draft = new_type.schema.expect("草稿必须带详情定义");
+    let draft_fields: Vec<&str> = draft["sections"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["key"].as_str())
+        .collect();
+    assert_eq!(draft_fields, ["title"]);
+
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+    let node = plugin
+        .dispatch(&vctx(), "room", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    assert_eq!(node.ext.as_deref(), Some("room"), "房间是工作区资源");
+    assert!(node.access.read && node.access.write, "房间条目应可读写");
+
+    // 房间的定义只有动作、没有字段：界面由工作区渲染器铺，字段表单在这里没有位置。
+    let existing = node.schema.expect("房间条目必须带定义（动作区来自它）");
+    assert!(
+        existing["sections"].as_array().is_none_or(|s| s
+            .iter()
+            .all(|sec| sec["fields"].as_array().is_none_or(|f| f.is_empty()))),
+        "房间定义不该再声明字段：{existing}"
+    );
+    let open = existing["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == "open-container")
+        .expect("房间应能进入下一级（消息 / 成员 / 扩展数据）");
+    assert_eq!(open["when"]["key"], "is_existing");
+
+    // 房间没有运行态：列表上不画状态点（空串 = 该资源没有运行态）
+    assert_eq!(node.status, "");
+}
+
+#[tokio::test]
+async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
+    // 面板要一次铺出消息流 / 成员 / 可邀请候选：三个来源合成一份载荷，
+    // 「房间读不到」才是一件事（一个加载态、一个重试）。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant("me", true, true),
+            participant("optional", false, false),
+        ],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+    action(
+        &plugin,
+        "room",
+        "send",
+        json!({ "text": "第一条", "principal_id": "me" }),
+    )
+    .await;
+
+    let content = plugin
+        .dispatch(&vctx(), "room", VdfsRequest::Read)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(value["room"]["title"], "测试房间");
+    assert_eq!(value["messages"][0]["text"], "第一条");
+    assert_eq!(value["members"][0]["principal"]["id"], "me");
+    let candidates: Vec<&str> = value["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["principal"]["id"].as_str())
+        .collect();
+    assert_eq!(
+        candidates,
+        ["optional"],
+        "候选只给**可加入的**：已是成员的 me 由后端排除，前端不再做差集"
+    );
+}
+
+#[tokio::test]
+async fn room_read_survives_a_broken_participant_source() {
+    // 候选只是「邀请谁」的输入：某个来源故障时房间仍要打得开（候选空、错误进日志），
+    // 否则一个外挂参与的插件会把整个房间变成「读不到」。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: Vec::new(),
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    seed_room(&plugin, "room", Vec::new()).await;
+    let content = plugin
+        .dispatch(&vctx(), "room", VdfsRequest::Read)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(value["room"]["title"], "测试房间");
+    assert!(value["participants"].as_array().is_some(), "降级为空候选");
+}
+
+#[tokio::test]
+async fn room_address_write_updates_title_and_members() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant("me", true, true),
+            participant("optional", false, false),
+        ],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+
+    let written = plugin
+        .dispatch(
+            &vctx(),
+            "room",
+            VdfsRequest::Write {
+                content: VdfsContent::text(
+                    json!({ "title": "改过的房间", "members": ["me", "optional"] }).to_string(),
+                ),
+            },
+        )
+        .await
+        .unwrap()
+        .into_write()
+        .unwrap();
+    assert!(!written.created);
+    let file = plugin.store.load_room("room").await.unwrap();
+    assert_eq!(file.room.title, "改过的房间");
+    assert_eq!(
+        file.members
+            .iter()
+            .map(|m| m.principal.id.as_str())
+            .collect::<Vec<_>>(),
+        ["me", "optional"]
+    );
+
+    // 重命名是房间唯一的「改自己」动作（工作区头部就地改名走它）。
+    let data = action(&plugin, "room", "update", json!({ "title": "再改一次" })).await;
+    assert_eq!(data["title"], "再改一次");
+    assert_eq!(
+        plugin.store.load_room("room").await.unwrap().room.title,
+        "再改一次"
+    );
+}
+
+/// 一张 1×1 PNG 的 base64：内容不重要，重要的是「原样去、原样回」。
+const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+async fn read_workspace(plugin: &ChatPlugin, room: &str) -> Value {
+    let content = plugin
+        .dispatch(&vctx(), room, VdfsRequest::Read)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    serde_json::from_str(content.text.as_deref().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_refs() {
+    // 群聊与单人会话一样能发图。字节不进消息文件：房间是目录，图片就是目录里的
+    // 文件——否则「一次读全」的工作区载荷会被图片撑大，每个成员都要搬一遍。
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+
+    action(
+        &plugin,
+        "room",
+        "send",
+        json!({
+            "text": "",
+            "images": [{ "mime": "image/png", "b64": PNG_B64, "name": "点.png" }],
+        }),
+    )
+    .await;
+
+    let workspace = read_workspace(&plugin, "room").await;
+    let message = &workspace["messages"][0];
+    // 一张图不配字也是合法消息
+    assert_eq!(message["text"], "");
+    let image = &message["images"][0];
+    assert_eq!(image["path"], "attachments/00000000000000000001-0.png");
+    assert_eq!(image["mime"], "image/png");
+    assert_eq!(image["name"], "点.png");
+    assert!(image["size"].as_u64().unwrap() > 0);
+
+    // 按引用读回来的是同一份字节：二进制通道原样交回，不猜类型
+    let content = plugin
+        .dispatch(
+            &vctx(),
+            "room/attachments/00000000000000000001-0.png",
+            VdfsRequest::Read,
+        )
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    assert!(content.binary);
+    assert_eq!(content.b64.as_deref(), Some(PNG_B64));
+
+    // 图片目录列得出来（房间是目录，藏在里面的文件不该是黑洞），但不可写
+    let listed = plugin
+        .dispatch(
+            &vctx(),
+            &format!("room/{}", crate::store::ATTACHMENTS_DIR),
+            VdfsRequest::List {},
+        )
+        .await
+        .unwrap()
+        .into_list()
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].node.name, "00000000000000000001-0.png");
+}
+
+#[tokio::test]
+async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+    action(&plugin, "room", "send", json!({ "text": "纯文本" })).await;
+
+    // 没有图片时消息里不出现 `images` 键：既有消息文件的形状不变
+    let workspace = read_workspace(&plugin, "room").await;
+    assert!(workspace["messages"][0].get("images").is_none());
+
+    let reject = |payload: Value| {
+        let plugin = &plugin;
+        async move {
+            plugin
+                .dispatch(
+                    &vctx(),
+                    "/room",
+                    VdfsRequest::Action {
+                        action: "send".to_string(),
+                        payload: Some(payload),
+                    },
+                )
+                .await
+                .unwrap_err()
+        }
+    };
+
+    // 空消息（既没字也没图）不是消息
+    assert!(matches!(
+        reject(json!({ "text": "  " })).await,
+        VdfsError::Invalid(_)
+    ));
+    // 只收图片：其它 MIME 一律拒
+    assert!(matches!(
+        reject(json!({
+            "text": "",
+            "images": [{ "mime": "text/plain", "b64": PNG_B64 }],
+        }))
+        .await,
+        VdfsError::Invalid(_)
+    ));
+    // 超过条数上限
+    let too_many: Vec<Value> = (0..MAX_IMAGES + 1)
+        .map(|_| json!({ "mime": "image/png", "b64": PNG_B64 }))
+        .collect();
+    assert!(matches!(
+        reject(json!({ "text": "", "images": too_many })).await,
+        VdfsError::Invalid(_)
+    ));
+}
+
+/// 「能否移出」只有**一个**结论：`Member.removable`。
+///
+/// 来源把「必留」和「可移除」同时声明成 `true` 时，归并发生在建 `Member` 的地方
+/// （`From<ParticipantDescriptor>`），于是 `leave` 的判据与界面上的「退出」按钮读
+/// 的是同一个布尔。若让前端再拿 `required` 否决一次，就是同一条规则的第二份实现
+/// ——两边一旦漂移，界面会给出一个点了必然失败的按钮。
+#[test]
+fn required_members_are_never_reported_as_removable() {
+    // 来源声明「必留」**且**「可移除」（两个字段各说各的）
+    let mut source = participant("owner", false, true);
+    source.membership.removable = true;
+    let member = Member::from(source);
+    assert!(member.required, "必留的标记照原样保留（它是描述性的）");
+    assert!(!member.removable, "但「可移出」的结论只有 false 一种");
+
+    // 非必留成员的可移除性照来源走
+    assert!(Member::from(participant("guest", false, false)).removable);
+    assert!(!Member::from(participant("auditor", false, false)).required);
 }

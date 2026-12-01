@@ -50,7 +50,31 @@ vi.mock('@/services/completionChime', () => ({ setChimeSettingsSource: vi.fn() }
 // 面板打开会取一次清单；本文件断言的是**键**，不是取数（取数由面板自己的单测钉）。
 // 不拦这一层，测试会去打真实的 Server HTTP 并喷一屏 fetch 失败堆栈。
 vi.mock('@/services/vdfs', () => ({
-  treeVdfs: vi.fn(async () => ({ nodes: [], truncated: false })),
+  // 树里放一份**后端声明**的外观面板：外壳按 `ext → 渲染器` 认出它，而不是按
+  // 「挂在哪个目录下」猜（写死挂载名就是后端决策在前端固化）。
+  treeVdfs: vi.fn(async () => ({
+    nodes: [
+      {
+        path: '@vfs/plugin_manager',
+        name: 'plugin_manager',
+        title: '插件管理',
+        kind: 'dir',
+        status: '',
+        access: 'l',
+        ext: 'plugin_manager',
+      },
+      {
+        path: '@vfs/plugin_manager/appearance',
+        name: 'appearance',
+        title: '外观与提示音',
+        kind: 'file',
+        status: '',
+        access: 'rw',
+        ext: 'appearance',
+      },
+    ],
+    truncated: false,
+  })),
   listVdfs: vi.fn(async () => ({ items: [] })),
   // 会话空间登记前会 stat 一次节点自述，确认它真是会话挂载点。
   statVdfs: vi.fn(async () => ({ new_type: { ext: 'session' } })),
@@ -237,24 +261,25 @@ describe('全局键（外壳这张表）', () => {
     expect(sheetVisible(w)).toBe(true)
   })
 
-  it('Ctrl+, 直达外观与提示音，并保留目录内选中项', async () => {
+  it('Ctrl+, 打开外观面板：落点是按节点自述认出来的，不是写死的挂载名', async () => {
     const w = await bench()
 
     const evt = await press(w, { key: ',', ctrlKey: true })
     expect(evt.defaultPrevented).toBe(true)
+    await flushPromises()
+    // 目标 = 树里那个渲染器为 `appearance` 的节点，外壳不认识它挂在谁下面；
+    // 打开文件节点的形状是「父目录 + ?select=<末段名>」，不是推文件自己的地址
     expect(hoisted.push).toHaveBeenCalledWith({
       path: '/vdfs/plugin_manager',
       query: { select: 'appearance' },
     })
   })
 
-  it('命令面板收到外壳注入的群聊与外观设置命令', async () => {
+  it('命令面板不由外壳注入写死的类别命令（它自己按树搜得到每个类别）', async () => {
     const w = await bench()
-    const commands = w.findComponent(CommandPalette).props('commands') as Array<{ key: string; path?: string; select?: string }>
-    expect(commands).toEqual([
-      expect.objectContaining({ key: 'chat:rooms', path: '/chat' }),
-      expect.objectContaining({ key: 'settings:appearance', select: 'appearance' }),
-    ])
+    // 注入一张「群聊 → /vdfs/chat」「外观 → /vdfs/plugin_manager」的表，等于在前端
+    // 再抄一份挂载名清单；面板按 `vdfs/tree` 搜索即可，不许有第二份真相。
+    expect(w.findComponent(CommandPalette).props('commands')).toBeUndefined()
   })
 
   it('★ Cmd+N 推**认出来的**会话目录；目的地就是那一类目录（工作台自动铺草稿）', async () => {

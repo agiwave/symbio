@@ -134,6 +134,7 @@ describe('draftNodeOf —— 新建草稿节点', () => {
     node_ext: 'form',
     title: '模型',
     description: '在详情页里填好，保存时一次写入',
+    icon: '<path d="M1 1L2 2"/>',
     schema: { fields: ['name'] },
   }
 
@@ -155,6 +156,6 @@ describe('draftNodeOf —— 新建草稿节点', () => {
     const draft = draftNodeOf(type)
     expect(draft.schema).toBe(type.schema)
     expect(draft.description).toBe(type.description)
-    expect(draft.config_type).toBe('model')
+    expect(draft.plugin_icon).toBe(type.icon)
   })
 })

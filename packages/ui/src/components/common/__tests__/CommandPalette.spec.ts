@@ -154,18 +154,19 @@ describe('呈现与导航', () => {
     expect(hoisted.requestNewResource).toHaveBeenCalledWith('@vfs/plugin_manager')
   })
 
-  it('静态页面命令直接推浏览器路由，不经过 VDFS 地址换算', async () => {
-    const chat: PaletteEntry = {
+  it('命令面板只推浏览器路由，不代替宿主创建资源', async () => {
+    const rooms: PaletteEntry = {
       key: 'chat:rooms',
       title: '群聊',
       hint: '打开群聊',
-      path: '/chat',
+      // 落点仍是浏览器地址（工作台自己按地址读数据），面板不认识 `path` 的含义
+      path: '/vdfs/chat',
     }
-    const w = arrange(undefined, { commands: [chat] })
+    const w = arrange(undefined, { commands: [rooms] })
     await flushPromises()
     await w.get('.pa-row').trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/chat')
+    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/chat')
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 

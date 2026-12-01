@@ -124,6 +124,14 @@ export function isFailedStatus(status?: string | null): boolean {
 export const VDFS_EXT_FORM = 'form'
 export const VDFS_EXT_SESSION = 'session'
 /**
+ * 群聊房间（`ext = room`）：消息流 + 成员 + 输入面组成的工作区。
+ *
+ * 与 `session` 同一分工——房间不是一张表单，它是**工作区资源**；`form` 只留给
+ * 新建草稿（那时确实只有「叫什么」一个字段可问）。两个常量都在这里，是因为
+ * 「房间是工作区」这条判据前端要能问出口，而不是靠场景名字面量判断。
+ */
+export const VDFS_EXT_ROOM = 'room'
+/**
  * 「模型」类别的挂载点自述（`new_type.ext`）。
  *
  * 前端**不持有类别清单**——左栏、列表、详情由后端下发，这里多一个常量只因为
