@@ -12,6 +12,7 @@ const participant = {
 
 const wire = {
   room: { id: 'r1', title: '房间一', created_at: 1700000000000, created_by: 'p1' },
+  self_id: 'p1',
   members: [{
     ...participant,
     auto_join: false,
@@ -77,6 +78,12 @@ describe('群聊工作区载荷解析', () => {
     ])
     // 纯文本消息没有这一段：缺省即「没有图片」，不是载荷坏了
     expect(parseRoomWorkspace(wire).messages[0].images).toEqual([])
+  })
+
+  it('self_id 按后端给的原样读；缺省是空串（老后端不猜「我是谁」）', () => {
+    expect(parseRoomWorkspace(wire).self_id).toBe('p1')
+    const { self_id: _drop, ...legacy } = wire
+    expect(parseRoomWorkspace(legacy).self_id).toBe('')
   })
 
   it('协议形状错误时抛错，不把坏载荷渲染成空房间', () => {

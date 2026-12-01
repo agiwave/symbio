@@ -26,6 +26,7 @@ import {
   cliBuildInputs,
   cliStampPath,
   ensureCliBinary,
+  explainBuildFailure,
 } from './cli-binary.mjs'
 
 const EXE = `symbio-cli${process.platform === 'win32' ? '.exe' : ''}`
@@ -170,4 +171,32 @@ test('路径是 <root>/target/<profile>/<exe>，没有第二个去处', () => {
 test('相对写法与绝对路径指向同一处（文档指路照它抄）', () => {
   assert.equal(cliArtifactRelPath('debug'), `target/debug/${EXE}`)
   assert.equal(path.join(root, cliArtifactRelPath('release')), cliBinaryPath(root))
+})
+
+// ================= 失败归因：只有一种情况是「进程占着」 =================
+
+test('链接期换不掉 exe（拒绝访问）⇒ 判为「二进制被占用」', () => {
+  const tail = [
+    '   Compiling symbio-cli v0.1.14 (C:\\Bing\\symbio\\apps\\cli)',
+    'error: failed to remove file `C:\\Bing\\symbio\\target\\release\\symbio-cli.exe`',
+    '',
+    'Caused by:',
+    '  拒绝访问。 (os error 5)',
+  ].join('\n')
+  assert.equal(explainBuildFailure(tail), 'binary-in-use')
+  assert.equal(explainBuildFailure(tail.replace('拒绝访问。 (os error 5)', 'Access is denied. (os error 5)')), 'binary-in-use')
+})
+
+test('普通编译错误不许被读成「进程占用」（会把排查引向反方向）', () => {
+  for (const tail of [
+    'error[E0425]: cannot find value `x` in this scope',
+    'error: linking with `link.exe` failed: exit code: 1120',
+    // 只有 os error 5、没有「删不掉 exe」：那是权限问题，不是有进程在跑
+    'error: couldn\'t create file `target\\release\\x.pdb`: 拒绝访问。 (os error 5)',
+    // 只有「删不掉」、没有权限报错：换成目录删不掉这类完全不同的成因
+    'error: failed to remove file `C:\\Bing\\symbio\\target\\release\\symbio-cli.exe`: device busy',
+    '',
+  ]) {
+    assert.equal(explainBuildFailure(tail), null, tail)
+  }
 })

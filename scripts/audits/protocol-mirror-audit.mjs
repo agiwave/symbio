@@ -240,6 +240,11 @@ const ALIASES = [
     what: '群聊房间工作区（消息流 + 成员 + 输入面）的呈现扩展名',
   },
   {
+    ts: 'VDFS_EXT_AGENT',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin.rs', name: 'EXT_AGENT' },
+    what: '智能体对话工作区（节点流 + 输入面）的呈现扩展名',
+  },
+  {
     ts: 'VDFS_EXT_MODEL',
     rust: { file: 'crates/symbio-platform/src/deploy/mod.rs', name: 'PLUGIN_ID_MODEL' },
     what: '「模型」类别的挂载点自述（首启引导据此认出「模型配在哪」）',
@@ -627,6 +632,14 @@ const META_KEYS = [
     key: 'agent_id',
     owner: 'crates/symbio-plugin-session/src/tools/subagent.rs',
     what: '子会话所属智能体',
+  },
+  {
+    // 智能体对话里用户消息的图片引用（`ConversationImage[]`：地址 / MIME / 大小，
+    // 字节在对话目录的 `attachments/` 下）。取值口唯一在
+    // `packages/ui/src/registry/messageFacts.ts`（M-001：组件不得直读 meta）。
+    key: 'images',
+    owner: 'crates/symbio-plugin-agent/src/plugin.rs',
+    what: '用户消息带的图片引用（对话工作区按地址惰性读二进制）',
   },
   {
     key: 'heartbeat',

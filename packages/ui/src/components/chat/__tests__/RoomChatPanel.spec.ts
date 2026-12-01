@@ -36,6 +36,8 @@ const other = { id: 'assistant', title: '助手' }
 
 const workspace = {
   room: { id: 'r1', title: '房间一', created_at: 1700000000000, created_by: 'me' },
+  // 「我是谁」由后端给：界面据此把消息分到左右两侧（不按名字猜、不假设第一个成员）
+  self_id: 'me',
   members: [
     {
       principal: author,
@@ -120,6 +122,28 @@ describe('RoomChatPanel 读取与呈现', () => {
     expect(w.findAll('.message-text').map((node) => node.text())).toEqual(['第一条', '第二条'])
     expect(w.get('.room-name').text()).toBe('房间一')
     expect(w.get('.room-members').text()).toBe('2 位成员')
+  })
+
+  it('自己发的靠右、别人发的靠左（判据是后端给的 self_id）', async () => {
+    const w = await bench()
+    const articles = w.findAll('.message')
+    expect(articles).toHaveLength(2)
+    // 第一条是 me 发的：右对齐、且不重复写名字（头像与位置已经说明了）
+    expect(articles[0].classes()).toContain('is-self')
+    expect(articles[0].find('.message-meta strong').exists()).toBe(false)
+    // 第二条是别人：左对齐、带名字
+    expect(articles[1].classes()).not.toContain('is-self')
+    expect(articles[1].get('.message-meta strong').text()).toBe('助手')
+  })
+
+  it('缺 self_id 时谁都不算「我」：消息一律靠左，而不是乱猜', async () => {
+    hoisted.readVdfs.mockResolvedValue({
+      text: JSON.stringify({ ...workspace, self_id: '' }),
+      binary: false,
+      size: 1,
+    })
+    const w = await bench()
+    expect(w.findAll('.message.is-self')).toHaveLength(0)
   })
 
   it('订阅房间地址的变更：别处来的新消息不必刷新页面', async () => {

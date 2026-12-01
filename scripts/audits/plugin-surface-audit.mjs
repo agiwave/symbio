@@ -242,8 +242,12 @@ export const SDK_BASELINE = 117
  * 地址搬迁，不是新增承诺——sdk 侧同批 −3，两臂合计读数不变）。
  * 22 → 25（``）：text 域三条同判据迁入（sdk 侧同批 −3）。
  * 25 → 31（``）：event_bus 域六条线上契约同判据迁入（sdk 侧同批 −6，两臂合计不变）。
+ * 31 → 32：`SEG_ATTACHMENTS` 一条——消息附件目录段，群聊房间与智能体对话两个插件
+ * 各写一份就会漂移（`shared-name-audit` 的 SV-001 首次抓到），与 `SEG_MESSAGES`
+ * 同一判据（纯路径段字面量，≥2 个扩展消费方）；门面转出块以 `rustfmt::skip`
+ * 单行承载，facade-loc 基线净零。
  */
-export const CONTRACT_BASELINE = 31
+export const CONTRACT_BASELINE = 32
 
 /**
  * 语法臂基线：**只许不涨**（）。

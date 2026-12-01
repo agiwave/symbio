@@ -435,6 +435,16 @@ function killTree(child) {
   }
 }
 
+/**
+ * 本轮**正在跑**的子进程。存在的唯一理由是中断时要能收掉整棵树（见 SIGINT 段）。
+ *
+ * 不收的代价是**跨轮**的：e2e 用例起的 `symbio-cli.exe` 活过了父进程，下一轮 cargo
+ * 在链接期报 `failed to remove file ... 拒绝访问`（运行中的 exe 不可替换）。那条失败
+ * 会先占住 `.cargo-lock` 让别的构建排队，再被每个用例重试一遍——一次 Ctrl+C
+ * 于是变成「下一轮门禁 9 分钟且全红」。所以中断必须与超时一样做整树回收。
+ */
+const liveChildren = new Set()
+
 function run(o) {
   const {
     label,
@@ -502,6 +512,8 @@ function run(o) {
     })
 
     const child = spawn(cmd, args, { cwd, shell: false, env: { ...process.env, ...env } })
+    liveChildren.add(child)
+    child.on('close', () => liveChildren.delete(child))
     let timer = null
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
@@ -1331,6 +1343,11 @@ function report(interrupted = false) {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     console.log(yellow(`\n  收到 ${sig}，收尾中…`))
+    // 先收子进程树再出汇总：`report()` 以 `process.exit` 收尾，会把仍在跑的子进程
+    // 变成孤儿。孤儿里最贵的是 e2e 起的 `symbio-cli.exe`——它占着被链接的产物，
+    // 让下一轮构建死在「换不掉文件」上（见 `liveChildren` 的说明）。
+    for (const child of liveChildren) killTree(child)
+    liveChildren.clear()
     report(true)
   })
 }

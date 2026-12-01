@@ -469,6 +469,23 @@ impl DetailDefinition {
             ..Default::default()
         }
     }
+
+    /// **只呈现、不提问**的骨架：没有字段，也没有「保存配置」。
+    ///
+    /// 给「详情页由专用渲染器铺开、字段级表单在这里没有位置」的资源用（如群聊房间
+    /// ——它是消息流 + 成员 + 输入面）。仍然需要一份定义，因为动作区由**节点自述**
+    /// 决定：`open-container` 这类导航动作、以及访问层按访问位补的「删除」，都住在
+    /// `actions` 上。
+    ///
+    /// 为什么不复用 [`DetailDefinition::form`] 再清空动作：`form` 的语义就是
+    /// 「一张可保存的表单」，它的 `save` 与 `binding = option` 是一体的。零字段的
+    /// `form` 会渲染出一个**没有输入框却让你保存**的按钮——用户看不出该保存什么。
+    pub fn plain(title: impl Into<String>) -> Self {
+        Self {
+            title_fallback: Some(title.into()),
+            ..Default::default()
+        }
+    }
 }
 
 // ==================== 定义自带校验 ====================

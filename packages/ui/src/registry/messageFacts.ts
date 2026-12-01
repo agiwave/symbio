@@ -130,6 +130,53 @@ export function toolNameOf(node: Pick<ChatNode, 'meta'>): string | undefined {
   return (node.meta as { tool_name?: string } | undefined)?.tool_name
 }
 
+/** 对话里一张图片的**引用**（后端 `ConversationImage`：字节在 `attachments/` 下） */
+export interface ConversationImage {
+  path: string
+  mime: string
+  name?: string
+  size: number
+}
+
+/**
+ * 智能体对话里一条用户消息带的图片引用（唯一住 `meta.images`）。
+ *
+ * 与群聊的 `ChatMessage.images`（顶层字段）是两个住处：群聊的消息模型把图片
+ * 当一等字段，会话转写模型里场景细节都住 meta——同一件事在两种载荷里各按
+ * 自己的形状住，读法各自唯一。字节不在引用里：面板按地址读一次二进制拼
+ * data URL（与群聊同一套惰性读），「读一份工作区」的体积因此不随图片数量增长。
+ */
+export function conversationImagesOf(node: Pick<ChatNode, 'meta'>): ConversationImage[] {
+  const raw = (node.meta as { images?: unknown } | undefined)?.images
+  if (!Array.isArray(raw)) return []
+  return raw.map(conversationImageOf)
+}
+
+function conversationImageOf(value: unknown): ConversationImage {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('meta.images[] 必须是对象')
+  }
+  const raw = value as Record<string, unknown>
+  return {
+    path: str(raw.path, 'images[].path'),
+    mime: str(raw.mime, 'images[].mime'),
+    name: raw.name == null ? undefined : str(raw.name, 'images[].name'),
+    size: num(raw.size, 'images[].size'),
+  }
+}
+
+function str(value: unknown, field: string): string {
+  if (typeof value !== 'string') throw new Error(`${field} 必须是字符串`)
+  return value
+}
+
+function num(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${field} 必须是数字`)
+  }
+  return value
+}
+
 /**
  * 消息节点的显示名（骨架容器用）。
  *

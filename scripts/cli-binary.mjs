@@ -197,6 +197,58 @@ export function cliBinaryState(repoRoot) {
 }
 
 /**
+ * 构建失败的**原因归类**：把 cargo 的原始 tail 翻成一句能直接照着做的话。
+ *
+ * 链接期换不掉 `symbio-cli.exe` 只有一个成因：**有进程正跑着这份二进制**（运行中的
+ * 可执行文件不可删除 / 覆盖，cargo 以 `os error 5` 收场）。原始 tail 只说「拒绝访问」，
+ * 读者得自己把它重新归因到「有个残留进程」——而这条归因决定下一步做什么
+ * （结束残留进程 vs 查链接器），猜错方向就是白跑一轮。
+ *
+ * 判据要求两个信号**同时**出现：只认 `os error 5` 会把权限问题也吞进来，只认
+ * `failed to remove file` 会漏掉非链接期的同形输出。别的失败一概不动——把编译错误
+ * 误判成「进程占用」比不判更坏。
+ *
+ * @returns 'binary-in-use' 或 null
+ */
+export function explainBuildFailure(text) {
+  const t = String(text ?? '')
+  const replaceFailed = /failed to remove file [`'"]?.*symbio-cli/i.test(t)
+  const denied = /拒绝访问|Access is denied|os error 5/i.test(t)
+  return replaceFailed && denied ? 'binary-in-use' : null
+}
+
+/**
+ * 谁占着这份二进制。只在构建失败时问一次（约 0.3s），正常路径零成本。
+ *
+ * 拿不到（无权限 / 平台工具缺失 / 超时）就返回空数组：诊断信息可以缺，
+ * 但它不许把一个「构建失败」变成「构建失败 + 另一个异常」。
+ */
+function binaryHolders() {
+  const parse = (s) =>
+    String(s ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => /^\d+$/.test(l))
+      .map(Number)
+  try {
+    if (process.platform === 'win32') {
+      // 按**进程名**匹配而不是按 `ExecutablePath`：提权进程的 `ExecutablePath` 读不到，
+      // 那种情况下按路径过滤会安静地返回空集，正好漏掉最需要指认的那个。
+      const ps = `Get-CimInstance Win32_Process -Filter "Name='${EXE}'" | ForEach-Object { $_.ProcessId }`
+      const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+        encoding: 'utf8',
+        timeout: 5000,
+      })
+      return parse(r.stdout)
+    }
+    const r = spawnSync('pgrep', ['-x', EXE], { encoding: 'utf8', timeout: 5000 })
+    return parse(r.stdout)
+  } catch {
+    return []
+  }
+}
+
+/**
  * 保证「接下来用的二进制对应当前源码」。
  *
  * - 已新鲜 ⇒ 直接返回（不启动 cargo）。
@@ -231,6 +283,18 @@ export function ensureCliBinary(repoRoot, { build = true, log = null } = {}) {
   }
   if (r.status !== 0) {
     const tail = `${r.stderr || ''}\n${r.stdout || ''}`.trim().split('\n').slice(-12).join('\n')
+    if (explainBuildFailure(tail) === 'binary-in-use') {
+      const holders = binaryHolders()
+      throw new Error(
+        `cargo build --release 失败（exit=${r.status}）：${path.basename(before.binaryPath)} 正被占用，` +
+          `链接器换不掉它\n` +
+          (holders.length
+            ? `占用进程：${holders.map((pid) => `PID ${pid}`).join('、')}（多半是上一轮 e2e 留下的 CLI）\n`
+            : '占用进程：未取到（无权限或进程已退出）；任务管理器里找同名进程\n') +
+          '处理：结束这些进程后重跑。别直接重跑门禁——占着不放时每一轮链接都失败在同一个地方。\n' +
+          tail,
+      )
+    }
     throw new Error(`cargo build --release 失败（exit=${r.status}）\n${tail}`)
   }
 

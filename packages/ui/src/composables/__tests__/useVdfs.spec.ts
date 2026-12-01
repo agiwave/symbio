@@ -647,6 +647,41 @@ describe('useVdfs 新建 = 选中一张草稿节点（与「选中一项」同�
     wrapper.unmount()
   })
 
+  it('声明 `direct` 的类型：点新建**直接落成**，不打开草稿页', async () => {
+    // 群聊就是这一类：它没有配置，标题由 provider 自动生成，之后随时能重命名。
+    // 开草稿页会让用户对着一张没有任何字段的表单，右上角一个「保存」。
+    const typeWithoutFields = { ext: 'chat-room', title: '群聊', direct: true }
+    const created = {
+      path: `${MODEL_DIR}/room-1`,
+      name: 'room-1',
+      title: '群聊 1',
+      kind: 'chat',
+      status: '',
+      access: 'rw',
+      ext: 'room',
+    }
+    // 第一次 list = 进目录（空），写完 refresh = 已含新房间
+    mocks.listVdfs
+      .mockResolvedValueOnce({ path: MODEL_DIR, node: { ...dirNode(), new_type: typeWithoutFields }, items: [] })
+      .mockResolvedValue({ path: MODEL_DIR, node: { ...dirNode(), new_type: typeWithoutFields }, items: [created] })
+    const { api, wrapper } = mountHost(MODEL_DIR)
+    await settle()
+
+    mocks.writeVdfs.mockResolvedValue({ path: `${MODEL_DIR}/room-1`, name: 'room-1', created: true })
+    await api.startNew()
+    await settle()
+
+    // 空载荷 + create 意图：名字 / 标题都由 provider 定
+    const [path, text, opts] = mocks.writeVdfs.mock.calls[0] as [string, string, { create?: boolean }]
+    expect(path).toBe(MODEL_DIR)
+    expect(JSON.parse(text)).toEqual({})
+    expect(opts.create).toBe(true)
+    // 落点 = provider 刚建出来的那一项（不是一张已经失效的草稿页）
+    expect(api.selectedNode.value?.path).toBe(`${MODEL_DIR}/room-1`)
+    expect(api.selectedNode.value?.ext).toBe('room')
+    wrapper.unmount()
+  })
+
   it('草稿保存：写到**目录自身**并带 create 意图（名字由后端生成）', async () => {
     mocks.listVdfs.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [] })
     const { api, wrapper } = mountHost(MODEL_DIR)

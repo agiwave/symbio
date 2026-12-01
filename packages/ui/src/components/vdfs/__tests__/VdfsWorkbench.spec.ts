@@ -796,6 +796,22 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
     expect(hoisted.fns.startNew).toHaveBeenCalledTimes(1)
   })
 
+  it('★ 声明 `direct` 的类型（群聊）⇒ 不自动开：点开空目录不该被塞进一个真房间', () => {
+    installStub({
+      cwd: '@vfs/chat',
+      cwdNode: {
+        ...mountNode,
+        path: '@vfs/chat',
+        name: 'chat',
+        new_type: { ext: 'chat-room', title: '群聊', direct: true },
+      },
+    })
+    bench()
+
+    // 「点新建就落成」的类型没有草稿态可言：自动走一次就是替用户建了一个房间
+    expect(hoisted.fns.startNew).not.toHaveBeenCalled()
+  })
+
   it('★ 空的可新建目录不区分类型（模型 / MCP / 技能同样自动开）', () => {
     installStub({
       cwd: '@vfs/mcp',

@@ -132,6 +132,13 @@ export const VDFS_EXT_SESSION = 'session'
  */
 export const VDFS_EXT_ROOM = 'room'
 /**
+ * 智能体条目（`ext = agent`）：一段与这个智能体的对话组成的工作区。
+ *
+ * 与 `room` 同一分工——点开一个智能体的默认结果是**跟它说话**，条目不是一张
+ * 表单；配置退到条目右上角的动作里（`configure` → 打开定义页）。
+ */
+export const VDFS_EXT_AGENT = 'agent'
+/**
  * 「模型」类别的挂载点自述（`new_type.ext`）。
  *
  * 前端**不持有类别清单**——左栏、列表、详情由后端下发，这里多一个常量只因为
@@ -201,6 +208,14 @@ export interface VdfsNewType {
   node_ext?: string
   /** 新元素的呈现描述（与节点 `schema` 同义）；草稿详情页据此渲染出同一张详情 */
   schema?: unknown
+  /**
+   * **点新建即落成**：不打开草稿页，直接把空载荷 `create` 到当前目录，名字 / 标题
+   * 等由 provider 自己给（群聊：没有配置，标题自动生成，之后可重命名）。
+   *
+   * 缺省 = 先开草稿页（绝大多数类型）。与 `schema` 是两件事：会话的草稿就是一张
+   * 空的对话面，它有 `schema`（动作区来自它）却仍要先开草稿页。
+   */
+  direct?: boolean
 }
 
 /**

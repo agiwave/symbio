@@ -109,11 +109,19 @@
       <template v-else>
         <div ref="messagesRef" class="messages" aria-live="polite">
           <p v-if="!messages.length" class="empty-chat">还没有消息，先打个招呼吧。</p>
-          <article v-for="message in messages" :key="message.id" class="message">
+          <!-- 自己发的一律靠右、别人靠左（与所有聊天产品同一个约定）：判据只有
+               节点给出的 `self_id`，不按名字猜、也不假设「第一个成员是我」。 -->
+          <article
+            v-for="message in messages"
+            :key="message.id"
+            class="message"
+            :class="{ 'is-self': isSelf(message) }"
+          >
             <ChatAvatar :title="principalName(message)" :avatar-ref="message.principal.avatar_ref" />
             <div class="message-main">
               <div class="message-meta">
-                <strong>{{ principalName(message) }}</strong>
+                <!-- 自己的消息不重复写名字：头像与位置已经说明了「这是我」 -->
+                <strong v-if="!isSelf(message)">{{ principalName(message) }}</strong>
                 <time :datetime="isoTime(message.created_at)">
                   {{ displayTime(message.created_at) }}
                 </time>
@@ -297,6 +305,11 @@ const inputRef = ref<{ resetHeight: () => void } | null>(null)
 const messages = computed(() => workspace.value?.messages ?? [])
 const members = computed(() => workspace.value?.members ?? [])
 const title = computed(() => workspace.value?.room.title || props.node.title || props.node.name)
+/** 这条消息是不是「我」发的（判据来自后端载荷的 `self_id`） */
+function isSelf(message: { principal: { id: string } }): boolean {
+  const me = workspace.value?.self_id
+  return Boolean(me) && message.principal.id === me
+}
 const busyFlags = computed(() => props.actions.map((a) => a.id === props.busyActionId))
 
 /**
@@ -710,9 +723,30 @@ function isoTime(value: ChatTimestamp): string | undefined {
   gap: 0.75rem;
 }
 
+/* 自己发的靠右：整条（头像 + 内容）从右往左排，正文仍左起读——与常见聊天
+   产品一致（把整块推到右侧，而不是把文字逐行右对齐）。 */
+.message.is-self {
+  flex-direction: row-reverse;
+}
+
+.message.is-self .message-meta {
+  justify-content: flex-end;
+}
+
 .message-main {
   min-width: 0;
-  flex: 1;
+  /* 一条消息不铺满整行：左右两侧因此有肉眼可见的「谁在说」的余地 */
+  max-width: 78%;
+}
+
+.message.is-self .message-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.message.is-self .message-text {
+  text-align: left;
 }
 
 .message-meta {

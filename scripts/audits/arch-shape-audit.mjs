@@ -276,6 +276,7 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // core-shape-allow enumVariants:  领域轴必须有一个扩展位——`Domain` 是一次性架构决策，换的是此后 notes / calendar 这类新领域的零 kernel diff；被否候选（`Entity` 改开放字符串会丢 F5 闭集、塞进 `Memory`/`Task` 会让读侧靠载荷猜）见 DE-025
 // core-shape-allow structFields:  折叠的第二半只有 owner 知道——`ViewDecl::agg` 补的是「N 份读数怎么合成一个数」（分位数取法 / 率的可加性 / 合计的重排）；读方自己折是两份口径（）、跨插件调 owner 是 E-009、反序列化成同名类型是两个形状 owner，三条都堵死。可选字段而非新面：六条读数折叠共用，`None` 报 `NotAggregable` 不静默恒等，见 DE-025
 // core-shape-allow structFields:  读数视图读的断言格没有格子可站——`AssertionRead`（3 格）+ `Frozen.assertion_reads`（1 格）是「有事件格位、没有事实声明」这一种读法的**报告名单**，与既有的 `overlaps` 同一条通道：冻结成功才存在、装载入口打日志、用例可查，不产生缺口。它补的是判据 3 的输入缺席（`FactDecl.fields` 不存在），不是放宽它——名字真拼错仍判 `UnknownFact`；被否候选（放宽 `OrphanFact` 会让可卸载的能力包变成 loop 的硬依赖，违反 T3）见 DE-024
+// core-shape-allow structFields:  `VdfsNewType.direct`(1) 是「这一类新建有没有草稿页」的唯一表态。它与同族的 `schema` 不可互相推断：会话声明了 `schema`（动作区来自它）却仍要先开草稿页（草稿就是一张空对话面），群聊没有 schema 且不需要草稿（标题自动生成、之后就地在头部改名）。缺这一格只有两条歪路——前端按 `schema` 有无去猜（猜错的表现是「点开空目录被塞进一个真房间」或「对着一张零字段表单点保存」），或者在前端留一份「哪些类型直接建」的类型名清单（正是本轮拆掉的形状）。放进 `attributes` 没有载体（`VdfsNewType` 不是节点），也不该用字符串键约定判新建形态。见 [009-VDFS规范](../../docs/003-design/009-VDFS规范.md "009-VDFS规范") §9。基线钉到实测 615，不留余量。
 // core-shape-allow enumVariants:  授权事实的域必须能说「跨轮」——`authz.granted/denied` 随  的写方迁移进端口执行体后，不再是轮内事实；挂 `Turn` 会逼新写方引用即将拆除的词根，turn-root 棘轮也会把写方迁移误判成新增 turn。`Scope` 只换这一族事实的格位（载荷 / 幂等键 / 行认领都不动）；被否候选（复用 `Control` / `Thread`）会让读侧靠载荷猜域，且 `authz.denied` 的 `StopsScope` 角色会被误读成控制面事实
 // core-shape-allow structFields:  `SessionView` 是 `session-config` 回体八格的唯一投影（端口交给环的交付值），八格逐字对应回体键名、改动即协议改动；它不是新增的数据面——随 P2-3b2-1（1069f346）从会话插件的请求构造搬进 sdk，正是 `port=session` 世界端口要求的那份「值」。既不能降 `pub(crate)`（消费方 loop 是另一个 crate），也不能合并进既有结构（八格只该有这一处形状，见 DE-048 / ）
 //
@@ -319,7 +320,7 @@ const DATA_BASELINE = process.env.CORE_DATA_BASELINE
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 614, enumVariants: 250 }
+  : { structFields: 615, enumVariants: 250 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

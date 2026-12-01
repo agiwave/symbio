@@ -16,6 +16,7 @@ import VdfsTextDetail from '@/components/vdfs/VdfsTextDetail.vue'
 import VdfsReadonlyDetail from '@/components/vdfs/VdfsReadonlyDetail.vue'
 import VdfsSessionDetail from '@/components/vdfs/VdfsSessionDetail.vue'
 import VdfsRoomDetail from '@/components/vdfs/VdfsRoomDetail.vue'
+import VdfsAgentDetail from '@/components/vdfs/VdfsAgentDetail.vue'
 import VdfsMessageDetail from '@/components/vdfs/VdfsMessageDetail.vue'
 import VdfsStreamDetail from '@/components/vdfs/VdfsStreamDetail.vue'
 import Appearance from '@/components/settings/Appearance.vue'
@@ -27,6 +28,8 @@ registerVdfsRenderer('form', markRaw(VdfsFormDetail))
 registerVdfsRenderer('session', markRaw(VdfsSessionDetail))
 // 群聊房间工作区：与 `session` 同一形态（消息流 + 成员 + 输入面），差别只在成员那点细节
 registerVdfsRenderer('room', markRaw(VdfsRoomDetail))
+// 智能体对话工作区：与 `room` 同一形态（节点流 + 输入面），配置退到右上角动作里
+registerVdfsRenderer('agent', markRaw(VdfsAgentDetail))
 // 转写列表项的只读视图（正文 + 结构分工，见组件头注释）
 registerVdfsRenderer('message', markRaw(VdfsMessageDetail))
 registerVdfsRenderer('stream', markRaw(VdfsStreamDetail))

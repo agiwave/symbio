@@ -233,9 +233,10 @@ async fn draft_write_at_mount_root_generates_an_id_from_the_name() {
 }
 
 #[tokio::test]
-async fn agent_node_is_a_form_resource_with_the_backend_definition() {
-    // 条目自述必须是「点一下就是表单」：`ext = form` + `schema` + 读写位。
-    // 少了 ext 就退成只读兜底；少了 schema 表单渲染器会白屏。
+async fn agent_entry_is_a_conversation_workspace_not_a_form() {
+    // 点开一个智能体的默认结果是**跟它说话**：条目必须自述为工作区
+    // （`ext = agent` + 读写位），而不是配置表单。表单退到动作里
+    // （`configure` → 打开 `<id>/agent.json`）。
     let dir = TestDir::new();
     let plugin = dir.plugin();
     let node = match dispatch_async(&plugin, "assistant", VdfsRequest::Stat)
@@ -245,14 +246,78 @@ async fn agent_node_is_a_form_resource_with_the_backend_definition() {
         VdfsResponse::Stat(node) => node,
         _ => panic!("应返回节点自述"),
     };
-    assert_eq!(node.ext.as_deref(), Some("form"));
+    assert_eq!(node.ext.as_deref(), Some("agent"));
     assert!(node.access.read && node.access.write);
-    // 静态配置不该带运行态：缺省 `active` 会在列表里画一个并不存在的绿点
-    // （与子智能体同一处置）。
-    assert_eq!(node.status, "", "智能体没有运行态");
-    let schema = node.schema.expect("条目必须下发详情定义");
+    // 运行态由对话状态给（停用优先），不再是「一律留空」
+    assert_eq!(node.status, symbio_plugin_api::VDFS_STATUS_ACTIVE);
+    // 没聊过：不显示一个凭空的时间，描述退回职责说明
+    assert!(node.updated_at.is_none(), "没聊过不该有时间");
+    assert_eq!(node.description.as_deref(), Some("默认协同智能体"));
 
-    // 详情**按段组织**，与子智能体的概览页同一读法：身份 / 行为 / 元数据。
+    // 详情定义**没有字段**，只有一条 `configure`：这一页能做的只有「去配置」
+    let schema = node.schema.expect("条目必须下发详情定义");
+    assert!(
+        schema["sections"].as_array().is_none_or(Vec::is_empty),
+        "工作区不该带表单字段：{schema}"
+    );
+    let action = &schema["actions"][0];
+    assert_eq!(action["id"], "configure");
+    assert_eq!(action["style"], "icon");
+    assert_eq!(action["icon"], "settings");
+    assert!(schema["actions"][1].is_null(), "只该有一个动作");
+
+    // 标签由后端定口径：一眼看出有没有聊过、会不会自动回复
+    assert_eq!(
+        node.attributes["meta_tags"],
+        serde_json::json!(["还没聊过", "自动回复"])
+    );
+    assert_eq!(node.attributes["message_count"], json!(0));
+}
+
+#[tokio::test]
+async fn agent_entry_reads_back_the_whole_workspace_payload() {
+    // 条目地址一次 `read` 交回整份工作面（智能体 + 对话 + 运行态）：面板因此只有
+    // 一个加载态。定义正文留在 `<id>/agent.json`（配置页读它）。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    let content = match dispatch_async(&plugin, "assistant", VdfsRequest::Read)
+        .await
+        .unwrap()
+    {
+        VdfsResponse::Read(content) => content,
+        _ => panic!("应返回内容"),
+    };
+    let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(value["agent"]["id"], "assistant");
+    assert_eq!(value["agent"]["name"], "助手");
+    assert_eq!(value["self_id"], "user", "本机这一侧的主体");
+    assert_eq!(value["messages"], json!([]));
+    assert_eq!(value["status"], symbio_plugin_api::VDFS_STATUS_ACTIVE);
+    // 指令不外发：面板不渲染它，也不该把「每轮注入的提示」塞进工作区载荷
+    assert!(value["agent"].get("instructions").is_none());
+
+    // 配置页读的是定义正文
+    let content = match dispatch_async(&plugin, "assistant/agent.json", VdfsRequest::Read)
+        .await
+        .unwrap()
+    {
+        VdfsResponse::Read(content) => content,
+        _ => panic!("应返回内容"),
+    };
+    let definition: serde_json::Value =
+        serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(definition["id"], "assistant");
+
+    // 表单定义仍按段组织（身份 / 行为 / 元数据），与子智能体的概览页同一读法
+    let node = match dispatch_async(&plugin, "assistant/agent.json", VdfsRequest::Stat)
+        .await
+        .unwrap()
+    {
+        VdfsResponse::Stat(node) => node,
+        _ => panic!("应返回节点自述"),
+    };
+    assert_eq!(node.ext.as_deref(), Some("form"));
+    let schema = node.schema.expect("配置页必须下发字段定义");
     let sections: Vec<(Option<&str>, Vec<&str>)> = schema["sections"]
         .as_array()
         .expect("定义必须有分区")
@@ -280,7 +345,6 @@ async fn agent_node_is_a_form_resource_with_the_backend_definition() {
             (Some("元数据"), vec!["id"]),
         ]
     );
-
     // 布尔字段是开关：`toggle` 承载「是 / 否」，不需要用户手打 true / false
     let behavior = schema["sections"][1]["fields"].as_array().unwrap();
     for key in ["enabled", "auto_reply"] {
@@ -289,21 +353,37 @@ async fn agent_node_is_a_form_resource_with_the_backend_definition() {
     }
     // 元数据是只读展示（标识不是可编辑字段：它由 provider 按地址回填）
     assert_eq!(schema["sections"][2]["fields"][0]["widget"], "static");
-    // 列表标签由后端定口径：一眼看出能不能邀请、会不会自动回复
-    assert_eq!(
-        node.attributes["meta_tags"],
-        serde_json::json!(["已启用", "自动回复"])
-    );
-    // 详情页读的是条目地址本身（不是 `<id>/agent.json`）
-    let content = match dispatch_async(&plugin, "assistant", VdfsRequest::Read)
+}
+
+#[tokio::test]
+async fn disabling_the_agent_reads_as_disabled_before_anything_else() {
+    // 停用的智能体哪怕上一次跑挂了，也不该显示成「失败」——用户第一件事是把它
+    // 打开，而不是去查那次失败。标签同样先报停用。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    let mut disabled = agent("off");
+    disabled.enabled = false;
+    plugin.store.upsert(&disabled).await.unwrap();
+    plugin
+        .store
+        .update_state("off", |state| {
+            state.status = "failed".into();
+            state.activity = "模型未配置".into();
+        })
+        .await
+        .unwrap();
+    let node = match dispatch_async(&plugin, "off", VdfsRequest::Stat)
         .await
         .unwrap()
     {
-        VdfsResponse::Read(content) => content,
-        _ => panic!("应返回内容"),
+        VdfsResponse::Stat(node) => node,
+        _ => panic!("应返回节点自述"),
     };
-    let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
-    assert_eq!(value["id"], "assistant");
+    assert_eq!(node.status, symbio_plugin_api::VDFS_STATUS_DISABLED);
+    // 最新动态照给：停用不影响「它上一次做了什么」
+    assert_eq!(node.description.as_deref(), Some("模型未配置"));
+    let tags = node.attributes["meta_tags"].as_array().unwrap().clone();
+    assert!(tags.contains(&json!("已停用")), "标签应报停用：{tags:?}");
 }
 
 #[tokio::test]
@@ -353,6 +433,127 @@ async fn vdfs_create_uses_path_identity_and_rejects_bad_writes() {
     .unwrap_err();
     assert!(matches!(forbidden, VdfsError::Forbidden(_)));
     assert_eq!(plugin.store.list().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn send_lands_a_user_message_and_marks_the_round_pending() {
+    // `send` 是对话唯一的写入口：消息落成 `<id>/conversation/<序号>.message`，
+    // 待办序号推进、运行态变 `working`。执行体不在场（没有路由）也无所谓——
+    // 消息与待办已经落盘，跑者起来后自会消费。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    let response = dispatch_async(
+        &plugin,
+        "assistant",
+        VdfsRequest::Action {
+            action: "send".into(),
+            payload: Some(json!({ "text": " 你好，介绍一下自己 " })),
+        },
+    )
+    .await
+    .unwrap();
+    let VdfsResponse::Action(result) = response else {
+        panic!("应返回动作结果")
+    };
+    assert!(result.ok);
+    let seq = result.data.as_ref().unwrap()["seq"].as_u64().unwrap();
+    assert_eq!(seq, 1, "第一条消息从 1 起（0 是「没有待办」的哨兵）");
+
+    let state = plugin.store.read_state("assistant").await;
+    assert_eq!(state.pending, 1);
+    assert_eq!(state.answered, 0, "没人回应过");
+    assert_eq!(state.status, "working");
+    assert_eq!(state.last_message, "你好，介绍一下自己");
+
+    // 消息按真实文件名可读：列表给的名字必须就是读的路径
+    let nodes = plugin.store.read_nodes("assistant", 0).await.unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(
+        nodes[0].node_role(),
+        Some(symbio_plugin_api::chat_node::NodeRole::User)
+    );
+    let item = dispatch_async(&plugin, "assistant/conversation", VdfsRequest::List {})
+        .await
+        .unwrap();
+    let VdfsResponse::List(items) = item else {
+        panic!("应返回清单")
+    };
+    assert!(
+        items
+            .iter()
+            .any(|item| item.node.name == "00000001.message"),
+        "清单应给真实文件名：{:?}",
+        items.iter().map(|i| &i.node.name).collect::<Vec<_>>()
+    );
+
+    // 空消息 / 停用智能体都不收
+    let empty = dispatch_async(
+        &plugin,
+        "assistant",
+        VdfsRequest::Action {
+            action: "send".into(),
+            payload: Some(json!({ "text": "   " })),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(empty, VdfsError::Invalid(_)));
+    let mut off = agent("off");
+    off.enabled = false;
+    plugin.store.upsert(&off).await.unwrap();
+    let disabled = dispatch_async(
+        &plugin,
+        "off",
+        VdfsRequest::Action {
+            action: "send".into(),
+            payload: Some(json!({ "text": "在吗" })),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(disabled, VdfsError::Forbidden(_)));
+}
+
+#[tokio::test]
+async fn conversation_entries_are_read_only_and_removed_with_the_agent() {
+    // 对话目录对外只读：能写它的人就能伪造「智能体说过的话」。删除智能体时
+    // 对话一起消失——没有主人的对话目录既没有入口，也不该留痕迹。
+    let dir = TestDir::new();
+    let plugin = dir.plugin();
+    // 默认智能体不可删（undeletable），用普通条目验证「随删」
+    plugin.store.upsert(&agent("guest")).await.unwrap();
+    plugin
+        .store
+        .update_state("guest", |state| state.pending = 1)
+        .await
+        .unwrap();
+
+    // 造一条对话文件再走 VDFS 读 / 列，确认只读与随删
+    let node = ChatNode {
+        id: "user-1".into(),
+        msg_type: Some(NodeKind::Body),
+        content: Some(MessageContent::Text("你好".into())),
+        ..Default::default()
+    };
+    plugin.store.put_node("guest", 1, &node).await.unwrap();
+    let write = dispatch_async(
+        &plugin,
+        "guest/conversation/00000001.message",
+        VdfsRequest::Write {
+            content: VdfsContent::text("{}"),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(write, VdfsError::Forbidden(_)),
+        "直接写对话必须被拒绝：{write:?}"
+    );
+
+    dispatch_async(&plugin, "guest", VdfsRequest::Delete { recursive: false })
+        .await
+        .unwrap();
+    assert!(!plugin.store.agent_dir("guest").exists());
 }
 
 #[test]

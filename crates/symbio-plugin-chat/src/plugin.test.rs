@@ -804,19 +804,55 @@ async fn root_stat_never_discovers_participants() {
         .into_stat()
         .unwrap();
     let new_type = node.new_type.expect("根必须声明可新建类型");
-    assert_eq!(new_type.node_ext.as_deref(), Some("form"));
+    // **点「新建」直接落成**：群聊没有要先填的东西，标题由 provider 自动生成，
+    // 之后随时能在头部重命名。摆一张只问名字的草稿页，只是把「起名」挡在使用之前。
+    assert!(new_type.direct, "群聊新建应直接落成，不打开草稿页");
+    assert!(new_type.schema.is_none(), "没有草稿页就没有草稿定义可下发");
+}
+
+#[tokio::test]
+async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resources() {
+    // 新建不问名字：空载荷 `create` 也要能建出来，标题由 provider 起，
+    // 而且能认出来是第几个（用户随后在头部就地改名）。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant("me", true, true)],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+
+    action(&plugin, "", "create", json!({ "title": "" })).await;
+
+    let rooms = plugin
+        .dispatch(&vctx(), "", VdfsRequest::List {})
+        .await
+        .unwrap()
+        .into_list()
+        .unwrap();
+    let titles: Vec<&str> = rooms.iter().map(|item| item.node.title.as_str()).collect();
+    assert_eq!(
+        titles.len(),
+        2,
+        "空标题不该被拒，provider 自己起名：{titles:?}"
+    );
     assert!(
-        new_type.schema.is_some(),
-        "草稿必须带定义（哪怕只问名字），否则表单退成只读兜底"
+        titles.iter().any(|t| t.starts_with("群聊 ")),
+        "自动标题要能看出是自动起的：{titles:?}"
     );
 }
 
 #[tokio::test]
-async fn draft_is_a_form_but_the_room_itself_is_a_workspace_resource() {
-    // 新建草稿与房间详情**不是同一种呈现**，这是有意的分工：
-    // - 草稿：还没有房间，唯一要问的是「叫什么」→ 通用表单（`node_ext = form`）；
-    // - 房间：消息流 + 成员 + 输入面 → 工作区渲染器（`ext = room`），与会话同构。
-    // 反例：房间若声明成表单，点开就只剩一张表——没有消息、也没有输入面。
+async fn the_room_is_a_workspace_resource_without_a_save_action() {
+    // 房间不是表单：消息流 + 成员 + 输入面 → 工作区渲染器（`ext = room`），与会话
+    // 同构。反例：声明成表单，点开就只剩一张表——没有消息、也没有输入面。
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
 
@@ -827,20 +863,15 @@ async fn draft_is_a_form_but_the_room_itself_is_a_workspace_resource() {
         .into_stat()
         .unwrap();
     let new_type = root.new_type.expect("根必须声明可新建类型");
-    assert_eq!(
-        new_type.node_ext.as_deref(),
-        Some("form"),
-        "草稿是表单（只问名字）"
+    // 「点一下即落成」是新建的**形态**判据：群聊没有要先填的东西，摆草稿页只是把
+    // 起名挡在使用之前。`direct` 与 `schema` 各问各的——这里两样都要成立（不挂定义、
+    // 直接落成），才叫「新建菜单上点一下就得到一间能聊的房间」。
+    assert_eq!(new_type.ext, "chat-room");
+    assert!(new_type.direct, "群聊应点即落成，不开草稿页");
+    assert!(
+        new_type.schema.is_none(),
+        "群聊没有配置可问，新建类型不该挂定义"
     );
-    let draft = new_type.schema.expect("草稿必须带详情定义");
-    let draft_fields: Vec<&str> = draft["sections"][0]["fields"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|f| f["key"].as_str())
-        .collect();
-    assert_eq!(draft_fields, ["title"]);
-
     seed_room(
         &plugin,
         "room",
@@ -864,13 +895,18 @@ async fn draft_is_a_form_but_the_room_itself_is_a_workspace_resource() {
             .all(|sec| sec["fields"].as_array().is_none_or(|f| f.is_empty()))),
         "房间定义不该再声明字段：{existing}"
     );
-    let open = existing["actions"]
-        .as_array()
-        .unwrap()
+    let actions = existing["actions"].as_array().unwrap();
+    let open = actions
         .iter()
         .find(|a| a["id"] == "open-container")
         .expect("房间应能进入下一级（消息 / 成员 / 扩展数据）");
     assert_eq!(open["when"]["key"], "is_existing");
+    // **没有「保存配置」**：这一页没有可保存的东西（标题由头部重命名改）。
+    // 「保存」只属于字段表单——零字段的 `form` 会渲染出一个没有输入框的保存按钮。
+    assert!(
+        !actions.iter().any(|a| a["id"] == "save"),
+        "房间详情不该有保存动作：{existing}"
+    );
 
     // 房间没有运行态：列表上不画状态点（空串 = 该资源没有运行态）
     assert_eq!(node.status, "");
@@ -1157,4 +1193,69 @@ fn required_members_are_never_reported_as_removable() {
     // 非必留成员的可移除性照来源走
     assert!(Member::from(participant("guest", false, false)).removable);
     assert!(!Member::from(participant("auditor", false, false)).required);
+}
+
+/// 群聊列表必须和**会话列表同一种东西**：平铺卡片，不是一棵可展开的树。
+///
+/// 判据只有根节点的访问位——声明了 `t`（traverse）中栏就换成树形态。房间是叶子，
+/// 它的内部目录从详情的「进入下一级」进，不该让「群聊列表」长成另一种界面。
+#[tokio::test]
+async fn the_room_list_is_a_flat_list_not_a_tree() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    let node = plugin
+        .dispatch(&vctx(), "", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    assert!(node.access.list, "要能列房间");
+    assert!(node.access.write, "要能新建房间");
+    assert!(!node.access.traverse, "房间是叶子：中栏不该铺成目录树");
+    assert!(!ChatPlugin::metadata().root_access.traverse, "挂载点同理");
+}
+
+/// 列表卡片的信息密度对齐会话：**最近活动时间**跟最后一条消息、
+/// 标签说出「几人在场、聊了多少」，载荷里带上「我是谁」。
+#[tokio::test]
+async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![
+            Member::from(participant("me", true, true)),
+            Member::from(participant("peer", false, false)),
+        ],
+    )
+    .await;
+    let before = plugin.store.load_room("room").await.unwrap().room;
+
+    action(&plugin, "room", "send", json!({ "text": "开会了" })).await;
+
+    let node = plugin
+        .dispatch(&vctx(), "room", VdfsRequest::Stat)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    // 老房间文件没有 `updated_at` 时退回创建时间；发过消息就必须是那条消息的时间
+    assert!(
+        node.updated_at.unwrap() >= before.created_at,
+        "最近活动时间不该早于创建时间"
+    );
+    let file = plugin.store.load_room("room").await.unwrap();
+    assert_eq!(file.room.updated_at, node.updated_at.unwrap());
+    assert!(
+        node.updated_at.unwrap() > before.updated_at,
+        "最后一条消息推动了它"
+    );
+
+    let tags: Vec<String> = serde_json::from_value(node.attributes["meta_tags"].clone()).unwrap();
+    assert_eq!(tags, ["2 位成员".to_string(), "1 条消息".to_string()]);
+
+    // 「我」由后端指明，界面据此把消息分到左右两侧
+    let workspace = read_workspace(&plugin, "room").await;
+    assert_eq!(workspace["self_id"], "me");
 }

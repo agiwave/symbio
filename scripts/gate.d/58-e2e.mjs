@@ -23,6 +23,7 @@ import { machine } from './_machine.mjs'
 import { latestE2ELogs } from './_logs.mjs'
 // 起跑顺序（LPT）与耗时缓存：与 `e2e/run-tests.mjs` 共用同一份实现与同一个文件。
 import { orderForStart, loadTimes, recordTimes, suggestConcurrency } from '../e2e-order.mjs'
+import { cliBinaryState } from '../cli-binary.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
@@ -156,6 +157,22 @@ export default {
       run: async () => {
         const cases = discoverCases()
         if (cases.length === 0) return { ok: false, note: '未发现任何用例（e2e/cases/）' }
+
+        // **前置不成立就不发车**：每个用例自己在 `helpers.mjs` 里调 `ensureCliBinary`，
+        // 于是在这里放行等于「N 个用例各自重试一次同一个失败的构建」。
+        // 实测代价：`symbio-cli.exe` 被残留进程占着时，链接每次都失败在同一行，
+        // 单个用例要付 cargo 的 `Blocking waiting for file lock` ~30-45s，
+        // 96 个用例把一次构建失败放大成 9 分钟的全红——台上看起来就是「门禁卡死」。
+        // 判据只看二进制是否新鲜（与用例自己用的是同一个真相），不看某个任务红没红：
+        // 用例可能被单独调起（`--only=e2e`），那时前面那条构建任务根本没跑过。
+        const bin = cliBinaryState(repoRoot)
+        if (!bin.fresh) {
+          console.log(red(`      ↳ ${bin.staleReason}，${cases.length} 个用例一个都没跑`))
+          return {
+            ok: false,
+            note: `前置二进制不可信（${bin.staleReason}），${cases.length} 个用例未执行——不拿不可信产物跑出一整排同因红`,
+          }
+        }
 
         // 并发的两个来源，各管一头，缺一不可：
         // - `machine().slots.e2e`：**这台机器**开得动几路（已按逻辑核/内存/启动负载

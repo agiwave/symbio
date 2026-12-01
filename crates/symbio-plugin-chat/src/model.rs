@@ -84,6 +84,13 @@ pub struct Room {
     pub id: String,
     pub title: String,
     pub created_at: i64,
+    /// 最近活动时间（最后一条消息的时间；还没有消息时等于 `created_at`）。
+    ///
+    /// 老房间文件里没有这一格：`0` 表示「没记过」，读者退回 `created_at`
+    /// （见 `plugin.rs` 的 `room_node`）——**默认值 0 而不是 created_at**，因为
+    /// serde 的默认值拿不到别的字段。
+    #[serde(default)]
+    pub updated_at: i64,
     pub created_by: String,
     #[serde(default)]
     pub last_seq: u64,
@@ -164,6 +171,12 @@ pub struct RootSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomWorkspace {
     pub room: Room,
+    /// **本机这一侧的主体**（房间的创建者）——界面上「我的消息靠右」的判据。
+    ///
+    /// 由后端给，不让前端自己推：前端既拿不到「我是谁」，也就只能猜（比如拿
+    /// 第一个成员当自己、或按名字比对）。猜错的表现是消息全跑到同一侧，而且
+    /// 不会报错。
+    pub self_id: String,
     pub members: Vec<Member>,
     pub messages: Vec<Message>,
     /// **可加入**的候选（已排除当前成员）：差集由后端做，前端不再二次过滤
@@ -173,6 +186,7 @@ pub struct RoomWorkspace {
 impl RoomWorkspace {
     pub fn new(snapshot: RoomSnapshot, participants: Vec<ParticipantDescriptor>) -> Self {
         Self {
+            self_id: snapshot.room.created_by.clone(),
             room: snapshot.room,
             members: snapshot.members,
             messages: snapshot.messages,

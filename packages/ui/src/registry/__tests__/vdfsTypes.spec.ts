@@ -43,6 +43,8 @@ describe('resolveVdfsRenderer', () => {
     expect(resolveVdfsRenderer(node({ name: 'abc', ext: 'session' }))).toBe('session')
     // 群聊房间与单人会话同一形态：工作区资源，不是表单（`form` 只留给新建草稿）
     expect(resolveVdfsRenderer(node({ name: 'r1', ext: 'room' }))).toBe('room')
+    // 智能体条目：与 room 同一形态的工作区（点开一个智能体 = 跟它说话）
+    expect(resolveVdfsRenderer(node({ name: 'a1', ext: 'agent' }))).toBe('agent')
     expect(resolveVdfsRenderer(node({ name: 'a.md' }))).toBe('markdown')
     expect(resolveVdfsRenderer(node({ name: 'a.json' }))).toBe('json')
     expect(resolveVdfsRenderer(node({ name: 'a.log' }))).toBe('text')

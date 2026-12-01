@@ -9,6 +9,7 @@
 
 import { createRendererRegistry } from './factory'
 import {
+  VDFS_EXT_AGENT,
   VDFS_EXT_DIR,
   VDFS_EXT_FORM,
   VDFS_EXT_JSON,
@@ -31,6 +32,7 @@ import {
  * - `form`       定义驱动表单（解析 node.schema）
  * - `session`    会话工作区
  * - `room`       群聊房间工作区（消息流 + 成员 + 输入面，与会话同构）
+ * - `agent`      智能体对话工作区（节点流 + 输入面，与 room 同构）
  * - `message`    单条对话消息（**转写列表项**的只读视图）
  * - `markdown` / `json` / `text` 文本类编辑器
  * - `appearance` 配置型插件 ui_prefs 的专属面板（外观 + 提示音）
@@ -41,6 +43,7 @@ export type VdfsRenderer =
   | 'form'
   | 'session'
   | 'room'
+  | 'agent'
   | 'message'
   | 'stream'
   | 'markdown'
@@ -163,6 +166,9 @@ const EXT_RENDERERS: Record<string, VdfsRenderer> = {
   // 群聊房间：与 `session` 同一形态的工作区（消息流 + 成员 + 输入面）。
   // `form` 只留给新建草稿，房间本身是工作区资源。
   [VDFS_EXT_ROOM]: 'room',
+  // 智能体条目：与 `room` 同一形态的工作区（一段对话 + 输入面），差别只在
+  // 成员固定为「我 + 这个智能体」。
+  [VDFS_EXT_AGENT]: 'agent',
   // 消息是**只读列表项**（访问位只有 `r`）：专用只读视图按 `attributes` 展示
   // 角色 / 类型 / 状态 / 错误，正文取节点内容——与「正文在内容、结构在 attributes」
   // 的分工一一对应。正文是文本缓冲，由 `useVdfs` 的一次 `read` 填充。

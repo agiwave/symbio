@@ -1254,12 +1254,47 @@ export function useVdfs(opts: UseVdfsOptions) {
    */
   const draftSeq = ref(0)
 
-  /** 进入新建态：选中一张该类型的草稿节点（详情区按 `ext` 渲染） */
-  function startNew() {
+  /**
+   * 新建。
+   *
+   * 判据只有一条：**类型声明了 `direct` 没有**。
+   *
+   * - 没有（缺省）⇒ 选中一张草稿节点，详情区按该类型的渲染器铺开，保存才落成
+   *   （会话 / 模型这些「先得知道点什么」的资源）。
+   * - 有 ⇒ **点一下就落成**：直接把空载荷 `create` 到当前目录，名字 / 标题由
+   *   provider 自己给，随后选中新建出来的那一项（群聊：没有配置，标题自动生成，
+   *   之后在头部重命名）。
+   */
+  async function startNew(): Promise<void> {
     const type = creatableType.value
     if (!type) return
-    draftSeq.value += 1
-    void select(draftNodeOf(type))
+    if (!type.direct) {
+      draftSeq.value += 1
+      void select(draftNodeOf(type))
+      return
+    }
+    if (saving.value || actionBusy.value) return
+    saving.value = true
+    detailError.value = ''
+    fieldErrors.value = []
+    try {
+      const resp = await writeVdfs(cwd.value, '{}', { create: true })
+      await refresh()
+      const created = items.value.find((n) => n.name === resp.name)
+      if (created) {
+        await select(created)
+      } else {
+        // 回执没给名字 / 名字被 provider 归一化：已建成，落点交给列表
+        logger.warn('useVdfs', `直接新建成功但未能定位条目：${resp.name}`)
+        clearSelection()
+        showToast('info', '已新建，但未能在列表中定位，请从列表中选择')
+      }
+    } catch (err) {
+      detailError.value = captureError(err)
+      showToast('error', `新建失败：${detailError.value}`)
+    } finally {
+      saving.value = false
+    }
   }
 
   /**

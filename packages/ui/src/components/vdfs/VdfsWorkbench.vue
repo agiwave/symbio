@@ -474,7 +474,10 @@ watch(
     if (prev && prev.dir !== ctx.dir) autoDraftDone = false
     if (pendingNewTarget !== undefined) return
     if (autoDraftDone || ctx.loading || ctx.loadError || ctx.selfAddr !== ctx.dir) return
-    if (!ctx.type || isSchemaDrivenExt(ctx.type.node_ext ?? ctx.type.ext)) return
+    // 自动草稿只对「点新建会开一张草稿页」的类型成立（判据同 `useVdfs.startNew`：
+    // `direct` 的类型点新建就**直接落成**）。对它们自动新建等于「点开一个空目录
+    // 就被塞进一个真房间」——那是替用户做决定，不是引导。
+    if (!ctx.type || ctx.type.direct || isSchemaDrivenExt(ctx.type.node_ext ?? ctx.type.ext)) return
     if (ctx.itemCount > 0 || ctx.selected || ctx.deepLinked) return
     autoDraftDone = true
     startNew()

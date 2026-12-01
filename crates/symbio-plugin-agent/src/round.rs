@@ -47,36 +47,45 @@ impl PortFactReader for Facts {
 }
 
 struct WorkWriter {
-    router: Arc<dyn Plugin>,
-    ctx: Arc<dyn PluginInvokeRequest>,
-    path: String,
+    sink: Arc<dyn NodeSink>,
     principal: String,
     progress: mpsc::UnboundedSender<ProgressUpdate>,
     nodes: Mutex<HashMap<String, ChatNode>>,
     indices: Mutex<HashMap<String, usize>>,
     written: Mutex<HashMap<String, Instant>>,
-    counter: Mutex<usize>,
+}
+
+/// 工作消息的**落点**：一轮执行产生的节点写到哪儿。
+///
+/// 两个落点、同一份执行体：
+/// - **群聊**：房间的 `participant_data/<成员>/work.stream`，经 VDFS 路由写（房间是
+///   另一个插件的目录，它才有权写进去）；
+/// - **对话**：智能体自己的 `conversation/`，直接落盘并广播变更——不走 VDFS 写，
+///   因为那个地址对外只读：能写它的人就能伪造「智能体说过的话」。
+///
+/// 抽象放在这里而不是给 `WorkWriter` 加分支：执行体不该知道「这轮属于谁」，
+/// 否则每加一种触发方式（群聊 / 对话 / 将来的定时任务）都要改一遍执行体。
+#[async_trait]
+pub trait NodeSink: Send + Sync {
+    /// 为一个**新**节点分配落盘序号（同一节点后续更新沿用第一次分配到的号）
+    async fn alloc(&self) -> Result<usize, String>;
+    /// 写 / 覆盖一个节点
+    async fn write(&self, index: usize, node: &ChatNode) -> Result<(), String>;
 }
 
 impl WorkWriter {
     fn new(
-        router: Arc<dyn Plugin>,
-        ctx: Arc<dyn PluginInvokeRequest>,
-        path: String,
+        sink: Arc<dyn NodeSink>,
         principal: String,
         progress: mpsc::UnboundedSender<ProgressUpdate>,
-        next_index: usize,
     ) -> Self {
         Self {
-            router,
-            ctx,
-            path,
+            sink,
             principal,
             progress,
             nodes: Mutex::new(HashMap::new()),
             indices: Mutex::new(HashMap::new()),
             written: Mutex::new(HashMap::new()),
-            counter: Mutex::new(next_index),
         }
     }
 
@@ -123,23 +132,24 @@ impl WorkWriter {
     }
 
     async fn write_node(&self, key: &str, node: &ChatNode) -> Result<(), String> {
-        let index = {
-            let mut indices = self.indices.lock().unwrap_or_else(|e| e.into_inner());
-            *indices.entry(key.to_string()).or_insert_with(|| {
-                let mut counter = self.counter.lock().unwrap_or_else(|e| e.into_inner());
-                *counter += 1;
-                *counter
-            })
+        let known = self
+            .indices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .copied();
+        let index = match known {
+            Some(index) => index,
+            None => {
+                let index = self.sink.alloc().await?;
+                self.indices
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key.to_string(), index);
+                index
+            }
         };
-        let path = format!("{}/{index:08}.message", self.path);
-        route_json(
-            &self.router,
-            &self.ctx,
-            ROUTE_VDFS_WRITE,
-            "agent-work",
-            json!({ "path": path, "text": serde_json::to_string(node).map_err(|e| e.to_string())? }),
-        )
-        .await?;
+        self.sink.write(index, node).await?;
         self.written
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -233,18 +243,97 @@ fn message_description(node: &ChatNode) -> Option<String> {
     Some(text)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// 群聊工作消息的落点：房间的扩展目录，经 VDFS 写（那是**别的插件**的目录，
+/// 只有它能往里写，因此这里必须走路由而不是自己动文件系统）。
+pub struct VdfsSink {
+    router: Arc<dyn Plugin>,
+    ctx: Arc<dyn PluginInvokeRequest>,
+    dir: String,
+    next: Mutex<usize>,
+}
+
+impl VdfsSink {
+    pub async fn create(
+        router: Arc<dyn Plugin>,
+        ctx: Arc<dyn PluginInvokeRequest>,
+        dir: String,
+    ) -> Result<Self, String> {
+        route_json(
+            &router,
+            &ctx,
+            ROUTE_VDFS_MKDIR,
+            "agent-work",
+            json!({ "path": dir }),
+        )
+        .await?;
+        let next = next_work_index(&router, &ctx, &dir).await?;
+        Ok(Self {
+            router,
+            ctx,
+            dir,
+            next: Mutex::new(next),
+        })
+    }
+}
+
+#[async_trait]
+impl NodeSink for VdfsSink {
+    async fn alloc(&self) -> Result<usize, String> {
+        let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());
+        *next += 1;
+        Ok(*next)
+    }
+
+    async fn write(&self, index: usize, node: &ChatNode) -> Result<(), String> {
+        let path = format!("{}/{index:08}.message", self.dir);
+        route_json(
+            &self.router,
+            &self.ctx,
+            ROUTE_VDFS_WRITE,
+            "agent-work",
+            json!({
+                "path": path,
+                "text": serde_json::to_string(node).map_err(|e| e.to_string())?,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// 一轮执行的全部输入（与「写到哪儿」分开：落点由 [`NodeSink`] 决定）。
+pub struct RoundInput {
+    /// 作用域标识：群聊房间 id / 对话的智能体 id。用于幂等键与主体持有者。
+    pub scope: String,
+    pub agent_id: String,
+    pub principal: String,
+    /// 本轮起点序号（判「这一轮对应哪条触发消息」）
+    pub round_seq: u64,
+    /// 系统提示（指令 + 历史上下文）
+    pub prompt: String,
+    /// 本轮要回应的用户文本（作为模型事实里的那条 user message）
+    pub user_text: String,
+    /// 起点节点：对话是用户那条消息，群聊是提示词快照。`None` = 不写起点。
+    pub seed: Option<ChatNode>,
+}
+
 pub async fn run_round(
     router: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    room_id: &str,
-    agent_id: &str,
-    principal: &str,
-    round_seq: u64,
-    prompt: String,
-    work_path: String,
+    input: RoundInput,
+    sink: Arc<dyn NodeSink>,
     progress: mpsc::UnboundedSender<ProgressUpdate>,
 ) -> Result<String, String> {
+    let RoundInput {
+        scope: room_id,
+        agent_id,
+        principal,
+        round_seq,
+        prompt,
+        user_text,
+        seed,
+    } = input;
+    let principal = principal.as_str();
     if ctx
         .get(WORKDIR)
         .is_none_or(|workdir| workdir.trim().is_empty())
@@ -286,35 +375,12 @@ pub async fn run_round(
         .collect();
     let holder = format!("agent:{room_id}:{agent_id}:{round_seq}");
     let _authority = PortExecContext::bind_authority(&holder, principal);
-    route_json(
-        &router,
-        ctx,
-        ROUTE_VDFS_MKDIR,
-        "agent-work",
-        json!({ "path": work_path }),
-    )
-    .await?;
-    let next_index = next_work_index(&router, ctx, &work_path).await?;
-    let writer = Arc::new(WorkWriter::new(
-        router.clone(),
-        ctx.clone(),
-        work_path,
-        principal.into(),
-        progress.clone(),
-        next_index,
-    ));
-    writer
-        .apply(attributed(
-            ChatNode {
-                id: format!("prompt-{round_seq}"),
-                msg_type: Some(NodeKind::Body),
-                content: Some(MessageContent::Text(prompt.clone())),
-                status: Some(NodeStatus::Completed),
-                ..Default::default()
-            },
-            symbio_plugin_api::principal::Principal::from_legacy("user"),
-        ))
-        .await;
+    let writer = Arc::new(WorkWriter::new(sink, principal.into(), progress.clone()));
+    // 起点节点由调用方给：对话里它是「用户刚发的那条」，群聊里它是提示词快照。
+    // 执行体不该自己造这条——它对「这一轮为什么跑」没有答案。
+    if let Some(seed) = seed {
+        writer.apply(seed).await;
+    }
     let facts = Arc::new(Facts::default());
     facts.push(PortFact {
         id: format!("config-{round_seq}"),
@@ -330,7 +396,7 @@ pub async fn run_round(
         id: format!("user-{round_seq}"),
         port: String::new(),
         kind: EVENT_USER_MESSAGE.into(),
-        payload: json!({ "text": "请根据以上群聊上下文完成本轮工作。" }),
+        payload: json!({ "text": user_text }),
     });
     let abort = ExecAbortSignal::new();
     let run = async {
@@ -393,7 +459,9 @@ pub async fn run_round(
                                 ChatNode {
                                     id: format!("request-{call_id}"),
                                     msg_type: Some(NodeKind::Skeleton),
-                                    meta: Some(json!({ "style_tag": "tool" })),
+                                    // `tool_name` 是骨架标题的唯一取值口（前端
+                                    // `toolNameOf`）；`style_tag` 只管样式。
+                                    meta: Some(json!({ "style_tag": "tool", "tool_name": name })),
                                     content: Some(MessageContent::Text(format!(
                                         "@{name} {arguments}"
                                     ))),
@@ -446,6 +514,9 @@ pub async fn run_round(
                         let result_node = attributed(
                             ChatNode {
                                 id: format!("result-{call_id}"),
+                                // 挂到请求骨架下（与会话转写同一结构）：工具返回是
+                                // 「那次调用的一段」，不是对话里的独立发言。
+                                parent_id: Some(format!("request-{call_id}")),
                                 msg_type: Some(NodeKind::Body),
                                 content: Some(MessageContent::Text(text.clone())),
                                 tool_call_id: Some(call_id.clone()),

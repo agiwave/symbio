@@ -65,6 +65,14 @@ pub struct AssistReply {
 ///  追记。
 pub const SEG_MESSAGES: &str = "message";
 
+/// 消息**附件目录**的路径段（ASCII，进地址）。
+///
+/// 两个扩展消费方各有一份对话面：群聊房间把图片落成
+/// `<房间>/attachments/<消息 id>-<序号>.<ext>`，智能体对话落成
+/// `<对话>/attachments/<序号>-<序>.<ext>`——同一段名住在两个插件里就会漂移
+/// （`shared-name-audit` 的 SV-001），住契约层与 [`SEG_MESSAGES`] 同一条判据。
+pub const SEG_ATTACHMENTS: &str = "attachments";
+
 #[cfg(test)]
 #[path = "chat.test.rs"]
 mod tests;

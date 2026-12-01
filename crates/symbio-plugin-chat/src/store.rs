@@ -7,7 +7,8 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::path::{Path, PathBuf};
 
 /// 附件目录名（房间目录下）。地址 `attachments/<消息 id>-<序号>.<ext>` 的第一段。
-pub const ATTACHMENTS_DIR: &str = "attachments";
+/// 段名是跨插件共享词汇（智能体对话同一段）。
+pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
 
 /// 图片 MIME → 落盘扩展名。
 ///
@@ -108,11 +109,14 @@ impl Store {
         created_by: String,
         members: Vec<Member>,
     ) -> Result<RoomFile, String> {
+        let created_at = now_ms();
         let file = RoomFile {
             room: Room {
                 id,
                 title,
-                created_at: now_ms(),
+                created_at,
+                // 新房间的「最近活动」就是创建时刻；第一条消息会把它推到更晚
+                updated_at: created_at,
                 created_by,
                 last_seq: 0,
                 message_count: 0,
@@ -156,6 +160,9 @@ impl Store {
         file.room.last_seq = seq;
         file.room.message_count += 1;
         file.room.last_message = Some(text);
+        // 「最近活动」= 最后一条消息的时间：清单卡片上的相对时间读它。缺了这一格
+        // 就只能退回 `created_at`，一个刚聊过的房间会被显示成「创建于几天前」。
+        file.room.updated_at = message.created_at;
         self.save_room(&file).await?;
         Ok(message)
     }

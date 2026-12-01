@@ -86,7 +86,7 @@ deps: [DE-009-VDFS规范]
 | `components/common/VdfsCard.vue` | 资源卡片（中栏列表项的呈现件） |
 | `components/vdfs/DetailShell.vue` | 详情渲染器公共外壳（标题 + 动作区 + 错误条） |
 | `components/vdfs/rendererContract.ts` | 渲染器统一契约（所有渲染器共用的 props 一份接口） |
-| `components/vdfs/*.vue` | form / text / session / room / message 等详情渲染器 |
+| `components/vdfs/*.vue` | form / text / session / room / agent / message 等详情渲染器 |
 | `components/vdfs/VdfsWorkbench.vue` | **VDFS 三栏工作台（全 App 唯一）**：绑定数据地址，自取左栏 / 中栏 / 详情 |
 | `views/VdfsView.vue` | 路由宿主：浏览器地址 ↔ 数据地址换算 + 宿主件注入（返回键 / logo / 数据位置） |
 | `router/index.ts` | `/vdfs/:dir(.*)*`（`MainLayout` 子路由；深链/返回键多级地址） |
@@ -236,9 +236,12 @@ deps: [DE-009-VDFS规范]
  → `registry/vdfsRenderers.ts`（标识 → 组件，唯一装配点）。
 - **既有渲染器**：`form`（定义驱动表单，解析 `node.schema`）、`session`（会话工作区）、
  `room`（群聊房间工作区——与 `session` 同构：一次读全的消息流 + 成员抽屉 + 输入面，
- 差别只在成员那点细节）、`markdown` / `json` / `text`（文本类编辑器）、
+ 差别只在成员那点细节）、`agent`（智能体对话工作区——与 `room` 同构：一次读全的
+ 节点流（会话转写同一模型）+ 输入面，配置退到右上角动作里；成员固定为
+ 「我 + 这个智能体」）、`markdown` / `json` / `text`（文本类编辑器）、
  `appearance` / `about`（前端状态自持的专属面板）、`dir` / `fallback`（只读兜底）。
-- **工作区资源 ≠ 表单**：`session` / `room` 这类渲染器自己按地址读一份**整份载荷**、
+- **工作区资源 ≠ 表单**：`session` / `room` / `agent` 这类渲染器自己按地址读一份
+  **整份载荷**、
   自管加载态 / 失败重试 / 变更订阅（`rendererReadsNodeText === false`），因此它们的
   `schema` 里只有**动作**、没有字段；`form` 的字段值来自正文，两类不能混用。
 - **校验错误消费**：`write` 失败时按 `parseVdfsValidation` 还原字段级错误，

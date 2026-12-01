@@ -81,6 +81,14 @@ export interface ChatRoom {
 /** 房间地址（`read`）交回的整份工作区载荷 */
 export interface ChatRoomWorkspace {
   room: ChatRoom
+  /**
+   * **本机这一侧的主体 id**（后端给）——「我的消息靠右」的判据。
+   *
+   * 前端不自己推「我是谁」：手上只有成员清单，猜（第一个成员 / 按名字比对）猜错
+   * 的表现是整段对话全跑到同一侧，而且不报错。缺省按空串处理（老后端）：此时
+   * 谁都不算「我」，消息一律靠左，而不是乱猜。
+   */
+  self_id: string
   members: ChatMember[]
   /** 已按 `seq` 升序：顺序是后端的口径（`store.list_messages`），前端不重排 */
   messages: ChatMessage[]
@@ -225,6 +233,7 @@ export function parseRoomWorkspace(input: unknown): ChatRoomWorkspace {
   const raw = record(inputOf(input), 'room workspace')
   return {
     room: room(raw.room),
+    self_id: raw.self_id == null ? '' : text(raw.self_id, 'self_id'),
     members: array(raw.members, 'members').map(member),
     messages: array(raw.messages, 'messages').map(message),
     // 候选缺省按空处理：老后端 / 降级时没有这一段，房间仍要打得开

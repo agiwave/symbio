@@ -72,6 +72,22 @@ pub struct VdfsNewType {
     /// 由 provider 下发——草稿详情页据此渲染出与落成后**同一张**表单。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<Value>,
+    /// **点新建即落成**：不打开草稿页，直接把空载荷 `create` 到当前目录，
+    /// 名字 / 标题等由 provider 自己定，随后选中落成的那一项。
+    ///
+    /// 给「没有要先问的东西」的类型用（群聊：没有配置，标题自动生成，之后可随时
+    /// 重命名）。缺省 `false` = 先开草稿页——那是绝大多数类型的行为，也是「新建」
+    /// 这件事在机制上的默认形态。
+    ///
+    /// ⚠️ 与 [`Self::schema`] 是**两件事**，不能互相推断：
+    /// - 有 `schema` 但 `direct` ⇒ 落成后详情按该定义渲染，只是新建时不问；
+    /// - 没有 `schema` 且不 `direct` ⇒ 草稿页由工作区渲染器自己铺（会话是这一类：
+    ///   它的草稿就是一张空的对话面）。
+    ///
+    /// 前端据此分派：`direct` ⇒ 直接建；否则进入草稿态。同时它也是「空目录自动
+    /// 备好一张草稿」的排除条件——自动新建一个真资源不是引导，是替用户做决定。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
 }
 
 impl VdfsNewType {
@@ -84,6 +100,7 @@ impl VdfsNewType {
             icon: None,
             node_ext: None,
             schema: None,
+            direct: false,
         }
     }
 
@@ -106,6 +123,12 @@ impl VdfsNewType {
     /// 新元素的呈现描述（草稿详情页据此渲染出与落成后同一张详情）
     pub fn with_schema(mut self, schema: Value) -> Self {
         self.schema = Some(schema);
+        self
+    }
+
+    /// 点新建即落成（不打开草稿页），见 [`Self::direct`]
+    pub fn with_direct(mut self) -> Self {
+        self.direct = true;
         self
     }
 

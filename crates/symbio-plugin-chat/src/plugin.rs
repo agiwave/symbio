@@ -9,11 +9,11 @@ use std::time::Duration;
 use symbio_plugin_api::vocab::{CHAT_NOTIFY, CHAT_ROOM_DELETED, PARTICIPANTS_LIST};
 use symbio_plugin_api::{
     plugin_dir_from_ctx, vdfs_context, vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes, DetailAction, DetailCondition, DetailDefinition, DetailField, Plugin,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
-    VdfsWriteResponse, PATH,
+    vdfs_watch_changes, DetailAction, DetailCondition, DetailDefinition, Plugin, PluginDir,
+    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
+    PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem,
+    VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    PATH,
 };
 use tokio::sync::Mutex;
 
@@ -73,7 +73,11 @@ impl ChatPlugin {
             .with_version("0.1.0")
             // 双人气泡：与单人会话的单气泡区分，左栏第一眼就能认出这是群聊。
             .with_icon(ICON_CHAT)
-            .with_root_access(VdfsAccess::LIST_TRAVERSE)
+            // 与**会话**同一形态：只列不钻（`lw`，没有 `t`）。房间是叶子，它的内部
+            // 目录（消息 / 成员 / 参与方扩展数据）从详情的「进入下一级」进，不该在
+            // 中栏铺成一棵可展开的树——那会让群聊列表长成与会话列表完全不同的一种
+            // 东西（树的行 vs 卡片）。
+            .with_root_access(VdfsAccess::dir(true, false))
     }
 
     async fn source_names(&self, ctx: &VdfsContext) -> VdfsResult<Vec<String>> {
@@ -141,10 +145,24 @@ impl ChatPlugin {
         ctx: &VdfsContext,
         request: CreateRoomRequest,
     ) -> VdfsResult<VdfsWriteResponse> {
-        let title = request.title.trim().to_string();
-        if title.is_empty() || title.chars().count() > 80 {
+        // **标题自动生成**：新建不问名字（群聊没有需要先填的字段），由 provider
+        // 起一个能认出来是「第几个」的名字；用户随时能在头部就地重命名。
+        // 显式给了标题（老客户端 / 改名）仍按 1 到 80 字符校验。
+        let requested = request.title.trim().to_string();
+        if requested.chars().count() > 80 {
             return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
         }
+        let title = if requested.is_empty() {
+            let existing = self
+                .store
+                .list_rooms()
+                .await
+                .map_err(VdfsError::internal)?
+                .len();
+            format!("群聊 {}", existing + 1)
+        } else {
+            requested
+        };
         // 标识由 **provider 决定**：调用方没给（通用表单不提交 id）就按标题派生；
         // 给了就必须是安全路径段——`Some("")` 是调用方的错，不做兜底。
         let id = match request.id.as_deref() {
@@ -592,16 +610,17 @@ impl ChatPlugin {
 
     async fn stat(&self, _ctx: &VdfsContext, path: &str) -> VdfsResult<VdfsNode> {
         if path.is_empty() {
+            // 只列不钻（`lwt` → `lw`）：见 `metadata()` 的说明。
             let mut node =
-                VdfsNode::dir("", "群聊", VdfsAccess::LIST_WRITE_TRAVERSE).with_ext(PLUGIN_ID);
+                VdfsNode::dir("", "群聊", VdfsAccess::dir(true, false)).with_ext(PLUGIN_ID);
+            // **点「新建」直接落成**（`direct`）：群聊没有要先填的东西，标题由
+            // provider 自动生成，之后随时能在头部重命名。摆一张只问名字的草稿页，
+            // 只是把「起名」这一步挡在使用之前。
             node.new_type = Some(Box::new(
                 VdfsNewType::new("chat-room", "群聊")
-                    .with_description("创建一个群聊；建好后可在房间里邀请成员")
+                    .with_description("点一下即可建好，标题自动生成，之后可随时重命名")
                     .with_icon(ICON_CHAT)
-                    .with_node_ext("form")
-                    .with_schema(
-                        serde_json::to_value(room_draft_definition()).unwrap_or(Value::Null),
-                    ),
+                    .with_direct(),
             ));
             return Ok(node);
         }
@@ -961,34 +980,19 @@ fn room_id_of(title: &str) -> String {
     format!("{slug}-{}", now_ms() % 1_000_000)
 }
 
-/// 群聊名称字段（草稿与房间详情共用同一份形状，两处不许各写一遍）。
-fn room_title_field() -> DetailField {
-    DetailField::text("title", "群聊名称", "1 到 80 个字符")
-}
-
-/// **新建草稿**的定义：只问名字。
-///
-/// 这里**不能**发现参与方（`discover`）：挂载点自述会在容器合成根清单时被取
-/// （`composite::dir_node_full` 向每个子 provider 发一次 `Stat("")`），而发现
-/// 参与方要先列**父容器的根**——那会转回来再问一次本插件的 `Stat("")`，形成
-/// 递归（嵌套复合视图下直接栈溢出）。所以「邀请谁」留到房间详情里做：那时
-/// 是用户点选触发的 `Stat(room)`，不在合成路径上。
-fn room_draft_definition() -> DetailDefinition {
-    let mut definition = DetailDefinition::form("群聊", vec![room_title_field()]);
-    definition.title_fallback = Some("新建群聊".to_string());
-    definition
-}
-
-/// **房间详情**的呈现描述：只有动作，没有字段。
+/// **房间详情**的呈现描述：没有字段，也没有「保存配置」。
 ///
 /// 房间是**工作区资源**（`ext = room`）：详情页由前端 `room` 渲染器铺成聊天界面，
-/// 字段级表单在这里没有位置。定义仍要下发，因为动作区由**节点自述**决定——
-/// 「进入下一级」进的是房间同名目录（消息 / 成员 / 参与方扩展数据），与会话的
-/// 内部结构同一分工。「删除」不在这里声明：房间的定义只投递在清单与自述两处，
-/// 由访问层按访问位 `w` 补（单实例 schema 注入，见 `symbio-plugin-vdfs`）。
+/// 字段级表单在这里没有位置。群聊也**没有配置**——标题在新建时自动生成，之后由
+/// 头部那个「重命名」就地改（与会话同一个形态）。于是这里用 [`DetailDefinition::plain`]
+/// 而不是 `form`：`form` 骨架自带一条「保存配置」，而这一页根本没有可保存的东西，
+/// 摆出来只会让人以为漏填了什么。
+///
+/// 定义仍要下发，因为动作区由**节点自述**决定——「进入下一级」进的是房间同名目录
+/// （消息 / 成员 / 参与方扩展数据），与会话的内部结构同一分工。「删除」不在这里
+/// 声明：由访问层按访问位 `w` 补（单实例 schema 注入，见 `symbio-plugin-vdfs`）。
 fn room_definition() -> DetailDefinition {
-    let mut definition = DetailDefinition::form("群聊", Vec::new());
-    definition.title_fallback = Some("群聊".to_string());
+    let mut definition = DetailDefinition::plain("群聊");
     definition.actions.push(DetailAction {
         id: "open-container".to_string(),
         label: "进入下一级".to_string(),
@@ -1016,19 +1020,26 @@ fn room_node(file: &crate::model::RoomFile) -> VdfsNode {
     // 活跃状态属于成员，不属于房间本身。
     node.status = String::new();
     node.description = room.last_message.clone();
-    node.updated_at = Some(room.created_at);
+    // 老房间文件没有 `updated_at`（0）⇒ 退回创建时间；有消息的房间用它自己那一格，
+    // 否则「昨天聊过」在列表上会显示成「创建于上周」。
+    node.updated_at = Some(if room.updated_at > 0 {
+        room.updated_at
+    } else {
+        room.created_at
+    });
     node.schema = serde_json::to_value(room_definition()).ok();
     node.attributes
         .insert("message_count".into(), json!(room.message_count));
     node.attributes
         .insert("last_seq".into(), json!(room.last_seq));
     // 清单卡片上的标签由后端定口径（前端只渲染 `meta_tags`，不加解释）。
+    // 与会话卡片同一个信息密度：几人在场、聊了多少——「谁在这个房间」是群聊相对
+    // 单人会话最该一眼看到的那件事。
+    let mut tags = vec![format!("{} 位成员", file.members.len())];
     if room.message_count > 0 {
-        node.attributes.insert(
-            "meta_tags".into(),
-            json!([format!("{} 条消息", room.message_count)]),
-        );
+        tags.push(format!("{} 条消息", room.message_count));
     }
+    node.attributes.insert("meta_tags".into(), json!(tags));
     node
 }
 
