@@ -1184,32 +1184,31 @@ export async function resumeSession(cli, sid, targetId, action, payload = {}, me
 }
 
 /**
- * 造一个 v2 子智能体目录：`<homedir>/subagent/<id>/{manifest.yaml,AGENTS.md,model/<provider>/provider.json}`。
+ * 造一个智能体目录：`<homedir>/agent/<id>/agent.json`。
  *
- * 三件东西各自有主，缺一不可：
- * - `manifest.yaml` 声明 `agent-dir/v2`（不合规即**拒绝接入**，§10）；
- * - `AGENTS.md` 是**这个智能体自己**的指令层（子树里 `agent` 实例的宿主目录
- *   就是 agent 目录，因此它会给本空间的会话注入这一段）；
- * - `model/<id>/provider.json`——子树的 `model` 插件读**自己的目录**，
- *   「子智能体有自己的模型服务」因此不是声明，而是必须落在这个包里的事实。
- *
- * `permissions`：可选的 `permissions:` YAML 块原文（块内缩进由调用方给足，
- * 从 `permissions:` 那一行开始）。不给 = 清单里没有权限段 = **零授权**
- * （ grant 语义：空清单即拒）——多数用例要的就是这个形状，
- * 少数要验「声明了真放行」的用例才显式给块。
+ * 智能体由 `agent` 插件拥有，**每个智能体就是一个目录**（定义、状态、对话同住）。
+ * 定义正文只带名称 / 介绍 / 指令与参与开关；模型与沙箱沿会话（继承根 provider），
+ * 因此 `providerId` / `providerPort` / `permissions` 参数不再参与落盘，只为调用方
+ * 兼容保留。
  */
-export function makeAgentDir(homedir, { id, name = id, persona = '', providerId, providerPort, permissions = null }) {
-  const dir = join(homedir, 'subagent', id);
+export function makeAgentDir(homedir, { id, name = id, persona = '' }) {
+  const dir = join(homedir, 'agent', id);
   mkdirSync(dir, { recursive: true });
-  const permBlock = permissions ? `${permissions}\n` : '';
   writeFileSync(
-    join(dir, 'manifest.yaml'),
-    `spec: "agent-dir/v2"\nid: "${id}"\nname: "${name}"\nversion: "1.0.0"\nrequires:\n  spec: "^2"\n${permBlock}`,
+    join(dir, 'agent.json'),
+    JSON.stringify(
+      {
+        id,
+        name,
+        description: `${name} 的测试定义`,
+        instructions: persona,
+        enabled: true,
+        auto_reply: true,
+      },
+      null,
+      2,
+    ),
   );
-  writeFileSync(join(dir, 'AGENTS.md'), persona);
-  const pdir = join(dir, 'model', providerId);
-  mkdirSync(pdir, { recursive: true });
-  writeFileSync(join(pdir, 'provider.json'), JSON.stringify(providerConfig(providerPort)));
   return dir;
 }
 

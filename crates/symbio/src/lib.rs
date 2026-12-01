@@ -64,7 +64,6 @@ use symbio_plugin_session as _;
 use symbio_plugin_setting as _;
 use symbio_plugin_skill as _;
 use symbio_plugin_slo as _;
-use symbio_plugin_subagent as _;
 use symbio_plugin_task as _;
 use symbio_plugin_telegram as _;
 use symbio_plugin_tool as _;

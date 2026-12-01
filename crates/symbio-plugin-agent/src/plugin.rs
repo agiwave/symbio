@@ -13,16 +13,16 @@ use symbio_plugin_api::routes::{
 };
 use symbio_plugin_api::{
     plugin_dir_from_ctx, vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes, DetailAction, DetailDefinition, DetailField, DetailSection, Plugin,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
-    VdfsWriteResponse, PATH,
+    vdfs_watch_changes, CapabilityRow, DetailAction, DetailDefinition, DetailField, DetailOption,
+    DetailSection, Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent,
+    VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest,
+    VdfsResponse, VdfsResult, VdfsWriteResponse, OPTION_VISITOR, PATH, TRAVERSE_AVAILABLE_OPTIONS,
 };
 use tokio::sync::{mpsc, Mutex};
 
 const PLUGIN_ID: &str = "agent";
-const AGENT_FILE: &str = "agent.json";
+use crate::store::AGENT_FILE;
 const STATE_FILE: &str = "agent-state.json";
 const MAX_ROUND_ATTEMPTS: u8 = 3;
 /// 智能体条目的**呈现扩展名**：工作区（对话）渲染器。
@@ -46,7 +46,7 @@ const MAX_MESSAGE_CHARS: usize = 32_000;
 /// 一条消息能带几张图（与前端输入区的上限一致）
 const MAX_IMAGES: usize = 9;
 /// 机器人（与插件挂载点同一张图）：条目也用它，左栏与列表不会各画一个样。
-const ICON_AGENT: &str = r#"<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M9 17h6"/>"#;
+const ICON_AGENT: &str = r#"<rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="M12 7V3.5"/><circle cx="12" cy="2.5" r="1.25"/><path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01"/><path d="M8.5 17h7"/>"#;
 
 #[derive(Debug, Default)]
 struct RoomAgentState {
@@ -773,11 +773,6 @@ impl AgentPlugin {
             ));
             return Ok(node);
         }
-        if path == "agents.json" {
-            return Ok(
-                VdfsNode::file("agents.json", "智能体清单", VdfsAccess::READ).with_ext("json"),
-            );
-        }
         let mut segments = path.split('/');
         let id = segments.next().unwrap_or_default();
         let rest: Vec<&str> = segments.collect();
@@ -891,8 +886,11 @@ impl AgentPlugin {
     }
 
     async fn write(&self, path: &str, content: &VdfsContent) -> VdfsResult<VdfsWriteResponse> {
-        if path == "agents.json" {
-            return Err(forbidden("智能体清单由各条目维护"));
+        // 单段路径只能指向**已存在**的智能体目录（改名 / 改配置）。新建一律走
+        // 根地址，否则任意单段名都会被当成一个 id 落成目录（`agents.json` 就是
+        // 一个例子）。
+        if !path.is_empty() && !path.contains('/') && !self.store.agent_dir(path).is_dir() {
+            return Err(forbidden("智能体不存在；新建请使用当前目录的新建入口"));
         }
         // 对话目录对外只读：能写它的人就能伪造「智能体说过的话」。
         if path.split('/').nth(1) == Some(CONVERSATION_DIR) {
@@ -1280,9 +1278,60 @@ impl Plugin for AgentPlugin {
     async fn traverse(
         self: Arc<Self>,
         _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.get(PATH).unwrap_or_default() == TRAVERSE_AVAILABLE_OPTIONS {
+            if let Some(visitor) = ctx.get(OPTION_VISITOR) {
+                let agents = self.store.list().await.unwrap_or_else(|error| {
+                    symbio_plugin_api::plugin_warn!("agent", "贡献会话选项时读智能体失聵：{error}");
+                    Vec::new()
+                });
+                visitor
+                    .put(CapabilityRow::option(
+                        ORDER_AGENT,
+                        agent_option_field(&agents),
+                    ))
+                    .await;
+            }
+        }
         Ok(PluginPayload::new(&Vec::<Value>::new()))
+    }
+}
+
+/// 会话选项「智能体」的展示顺序号段（见 `session::options` 模块文档的号段约定）。
+const ORDER_AGENT: i32 = 20;
+
+/// 会话选项「智能体」的字段声明。
+///
+/// **只有一个来源**：候选就是 agent 插件自己的成员清单——不存在第二份「可用智能体」
+/// 枚举。值写进会话 `metadata.agent_id`（与其它选项同一落库通道），会话驱动据此
+/// 设主体键；空串 = 不绑定智能体（以宿主身份运行）。
+fn agent_option_field(agents: &[AgentDefinition]) -> DetailField {
+    let mut options = vec![DetailOption {
+        value: String::new(),
+        label: "不使用智能体".to_string(),
+        description: Some("会话以宿主身份运行，不注入智能体指令".to_string()),
+    }];
+    options.extend(agents.iter().map(|agent| DetailOption {
+        value: agent.id.clone(),
+        label: agent.name.clone(),
+        description: Some(if agent.description.trim().is_empty() {
+            agent.id.clone()
+        } else {
+            agent.description.clone()
+        }),
+    }));
+    DetailField {
+        key: "agent_id".to_string(),
+        label: "智能体".to_string(),
+        widget: "select".to_string(),
+        options,
+        default: Some(Value::String(String::new())),
+        ..DetailField::text(
+            "agent_id",
+            "智能体",
+            "选择这一轮由哪个智能体参与，不选则以宿主身份运行",
+        )
     }
 }
 

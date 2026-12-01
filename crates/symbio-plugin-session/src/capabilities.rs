@@ -148,20 +148,16 @@ pub async fn collect_capabilities(
     manager
 }
 
-/// 选中了智能体 ⇒ 收集期必须发布权限作用域；发布不到就拒绝本轮。
+/// 取出本轮生效的 Agent 权限作用域（如果某个插件发布了它）。
 ///
-/// 「没有作用域」有两种含义，不能合并：本会话**没有选中**智能体（宿主态，
-/// 工具按宿主权限处理）与本会话**选中了**智能体但插件没有发布声明。
-/// 后者若按宿主态放行，出站闸门就读不到任何 deny 名单——t84 的
-/// 「该拒而没拒」窗口。这里把后者钉成显式失败，宁可本轮不可用，也不静默放宽。
+/// 智能体目录的 owner 插件退场后，**没有任何插件再发布作用域**——会话仍可绑定
+/// `metadata.agent_id`（选项栏 / 子会话委托用它做身份与展示），但权限回落到宿主态。
+/// 因此这里以「发布者缺席」为正常路径：发布到了就校验 id 一致，没发布就不设闸。
 pub(crate) fn require_agent_scope(
     bound: Option<&str>,
     published: Option<AgentScope>,
 ) -> Result<Option<AgentScope>, PluginError> {
     match (bound, published) {
-        (Some(id), None) => Err(PluginError::InternalError(format!(
-            "会话绑定智能体 {id}，但能力收集期没有发布权限作用域；拒绝按宿主态放行"
-        ))),
         (Some(id), Some(scope)) if scope.id != id => Err(PluginError::InternalError(format!(
             "会话绑定智能体 {id}，但能力收集期发布的是 {}；拒绝错配作用域",
             scope.id

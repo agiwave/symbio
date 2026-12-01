@@ -128,8 +128,7 @@ pub use symbio_platform::contract::dialog::{
     REASON_GREETING, REASON_NEEDS_WORK, REASON_REFUSE, REASON_THANKS, REASON_UNCLASSIFIED,
 };
 pub use symbio_platform::kernel::capability::{
-    family, CapabilityCategory, CapabilityFamily, CapabilityMeta, CapabilityRiskLevel,
-    CapabilityRow, Registry,
+    family, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel, CapabilityRow, Registry,
 };
 pub use symbio_platform::kernel::chat::{chat_node, principal};
 pub use symbio_platform::kernel::decl::{ring, FactDecl, PluginDeclarations, ViewDecl};
@@ -183,12 +182,11 @@ pub use symbio_platform::contract::event_bus::{
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-pub use symbio_platform::sdk::agent::{agent_perms_of, AgentPermissions, AgentScope, AGENT_PERMS};
+pub use symbio_platform::sdk::agent::{agent_perms_of, AgentScope, AGENT_PERMS};
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,
     capability_vdfs_root, ApprovalGrant, CAPABILITY_VISITOR, CONFIGURABLE_VISITOR, OPTION_VISITOR,
-    SCOPE_TWIN,
 };
 pub use symbio_platform::sdk::chat::chat_node::message_of_node;
 pub use symbio_platform::sdk::clock::clock_now_ms;

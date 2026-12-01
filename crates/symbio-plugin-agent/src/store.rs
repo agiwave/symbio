@@ -7,6 +7,11 @@ use tokio::sync::Mutex;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
+/// 智能体定义文件名（智能体目录下）。**每个智能体就是一个目录**：
+/// `<插件目录>/<id>/agent.json`。没有集中清单——一份 `agents.json` 会让「一个
+/// 智能体」分裂成清单里的一行与目录里的对话两份互不拥有的状态，删除 / 新建
+/// 也就有了两条写路径。
+pub const AGENT_FILE: &str = "agent.json";
 /// 对话目录名（智能体目录下）。节点按 `NNNNNNNN.message` 顺序编号。
 pub const CONVERSATION_DIR: &str = "conversation";
 /// 对话状态文件名（智能体目录下）。
@@ -54,34 +59,71 @@ impl Store {
 
     pub fn ensure_default_sync(&self) -> Result<(), String> {
         self.initialize()?;
-        let path = self.root.join("agents.json");
+        let agent = AgentDefinition::default_assistant();
+        let path = self.agent_dir(&agent.id).join(AGENT_FILE);
         if !path.exists() {
-            self.write_sync(&path, &vec![AgentDefinition::default_assistant()])?;
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("创建智能体目录失败：{e}"))?;
+            }
+            self.write_sync(&path, &agent)?;
         }
         Ok(())
     }
 
+    /// 扫目录得到全部智能体：**目录名就是 id**，定义正文来自 `<id>/agent.json`。
+    ///
+    /// 没有 `agent.json` 的目录不是智能体（可能是别的东西落在那儿），跳过；
+    /// 单个坏定义也跳过，不让一个坏文件把整份清单打不开。
     pub async fn list(&self) -> Result<Vec<AgentDefinition>, String> {
-        let path = self.root.join("agents.json");
-        if !path.exists() {
-            return Ok(vec![AgentDefinition::default_assistant()]);
+        let mut entries = match tokio::fs::read_dir(&self.root).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(vec![AgentDefinition::default_assistant()])
+            }
+            Err(error) => return Err(format!("读取智能体目录失败：{error}")),
+        };
+        let mut agents = Vec::new();
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|e| format!("遍历智能体目录失败：{e}"))?
+        {
+            let is_dir = entry
+                .file_type()
+                .await
+                .map(|kind| kind.is_dir())
+                .unwrap_or(false);
+            if !is_dir {
+                continue;
+            }
+            let id = entry.file_name().to_string_lossy().into_owned();
+            let Ok(mut agent) = self
+                .read_json::<AgentDefinition>(&entry.path().join(AGENT_FILE))
+                .await
+            else {
+                continue;
+            };
+            // id 是目录身份，不由文件正文决定——正文缺 id 或写错都以目录为准。
+            agent.id = id;
+            agents.push(agent);
         }
-        self.read_json(&path).await
+        agents.sort_by(|a, b| a.id.cmp(&b.id));
+        if agents.is_empty() {
+            agents.push(AgentDefinition::default_assistant());
+        }
+        Ok(agents)
     }
 
     pub async fn upsert(&self, agent: &AgentDefinition) -> Result<bool, String> {
         agent.validate()?;
         let _guard = self.mutation.lock().await;
-        let mut agents = self.list().await?;
-        let created = !agents.iter().any(|item| item.id == agent.id);
-        if let Some(existing) = agents.iter_mut().find(|item| item.id == agent.id) {
-            *existing = agent.clone();
-        } else {
-            agents.push(agent.clone());
-        }
-        agents.sort_by(|a, b| a.id.cmp(&b.id));
-        self.write_json(&self.root.join("agents.json"), &agents)
-            .await?;
+        let dir = self.agent_dir(&agent.id);
+        let path = dir.join(AGENT_FILE);
+        let created = !path.exists();
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| format!("创建智能体目录失败：{e}"))?;
+        self.write_json(&path, agent).await?;
         Ok(created)
     }
 
@@ -90,14 +132,13 @@ impl Store {
             return Err("默认智能体不可删除".into());
         }
         let _guard = self.mutation.lock().await;
-        let mut agents = self.list().await?;
-        let before = agents.len();
-        agents.retain(|agent| agent.id != id);
-        if agents.len() == before {
+        let dir = self.agent_dir(id);
+        if !dir.join(AGENT_FILE).exists() {
             return Err(format!("智能体「{id}」不存在"));
         }
-        self.write_json(&self.root.join("agents.json"), &agents)
+        tokio::fs::remove_dir_all(&dir)
             .await
+            .map_err(|e| format!("删除智能体目录失败：{e}"))
     }
 
     // ==================== 对话：每个智能体恰好一份 ====================
@@ -286,7 +327,8 @@ impl Store {
         })
     }
 
-    /// 删掉整个智能体目录（定义之外的一切：对话、附件、状态）。
+    /// 删掉整个智能体目录（定义、对话、附件、状态）。删除条目之后调用时目录
+    /// 可能已被 [`Self::delete`] 移除——NotFound 视为成功。
     pub async fn delete_conversation(&self, id: &str) -> Result<(), String> {
         let dir = self.agent_dir(id);
         match tokio::fs::remove_dir_all(&dir).await {

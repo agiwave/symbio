@@ -182,7 +182,7 @@ board.columns: [impl]
 > ⚠️ **本区块由 `node scripts/audits/registry-audit.mjs --write` 维护（标记之间），请勿手改标记区内内容。**
 > 状态的唯一登记处是各条目文件本身，本区块是投影。字段规范见 [SP-001](../005-spec/001.md)，机制见 [DE-017 · 登记与汇总机制](017-登记与汇总机制.md "DE-017-登记与汇总机制")。
 
-**计数**：active 107 · draft 0 · retired 1（共 108）
+**计数**：active 106 · draft 0 · retired 1（共 107）
 
 ## 现行设计（active）
 
@@ -198,7 +198,7 @@ board.columns: [impl]
 | [`DE-008-能力注册表与能力坐标系`](008-能力注册表与能力坐标系.md) | 能力注册表与能力坐标系 | 与代码一致 |
 | [`DE-009-VDFS规范`](009-VDFS规范.md) | VDFS 虚拟动态文件系统规范 | 与代码一致 |
 | [`DE-010-VDFS前端页面规范`](010-VDFS前端页面规范.md) | VDFS 前端页面规范 | 与代码一致 |
-| [`DE-011-Agent目录规范`](011-Agent目录规范.md) | Agent 目录规范 | 部分落地 |
+| [`DE-011-Agent目录规范`](011-Agent目录规范.md) | Agent 目录规范 | 与代码一致 |
 | [`DE-012-会话输入与地址`](012-会话输入与地址.md) | 会话输入与地址 | 与代码一致 |
 | [`DE-013-HTTP开放接口`](013-HTTP开放接口.md) | HTTP 开放接口 | 与代码一致 |
 | [`DE-016-工程落地与验证`](016-工程落地与验证.md) | 工程落地与验证 | 与代码一致 |
@@ -285,7 +285,6 @@ board.columns: [impl]
 | [`crates/symbio-plugin-setting/README`](../../crates/symbio-plugin-setting/README.md) | Setting 插件 | 与代码一致 |
 | [`crates/symbio-plugin-skill/README`](../../crates/symbio-plugin-skill/README.md) | Skill 插件 | 与代码一致 |
 | [`crates/symbio-plugin-slo/README`](../../crates/symbio-plugin-slo/README.md) | 时延分层能力包（slo） | 与代码一致 |
-| [`crates/symbio-plugin-subagent/README`](../../crates/symbio-plugin-subagent/README.md) | 子智能体插件 | 与代码一致 |
 | [`crates/symbio-plugin-task/README`](../../crates/symbio-plugin-task/README.md) | 任务能力包（task） | 与代码一致 |
 | [`crates/symbio-plugin-telegram/README`](../../crates/symbio-plugin-telegram/README.md) | Telegram 插件 | 与代码一致 |
 | [`crates/symbio-plugin-tool/README`](../../crates/symbio-plugin-tool/README.md) | 工具世界能力包（tool） | 与代码一致 |

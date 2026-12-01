@@ -140,43 +140,6 @@ export default defineCase(
       } finally {
         cleanupHomedir(hd3);
       }
-
-      // ── ④ 子智能体挂载：根工具不少 + 同名前缀副本被去重 ──────────────────
-      await llm.reset();
-      const hd4 = makeHomedir({
-        providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
-        pluginConfigs: { ...dialogFaceOff() },
-      });
-      makeAgentDir(hd4.homedir, {
-        id: 't59-agent',
-        name: 'T59 智能体',
-        persona: '你是 T59 智能体。',
-        providerId: PROVIDER_ID,
-        providerPort: llm.port,
-      });
-      try {
-        const r4 = await runCli({
-          homedir: hd4.homedir,
-          workdir: hd4.workdir,
-          message: U,
-          provider: PROVIDER_ID,
-          agent: 't59-agent',
-          session: 'e2e-t59-d',
-        });
-        assertEq(r4.code, 0, `agent 面 CLI 退出码（stderr: ${r4.stderr.slice(0, 600)}）`);
-        const reqs = await llm.requests();
-        assertEq(reqs.length, 1, 'agent 面应恰好一次请求');
-        assertAgentToolSurfaceDeduped(reqs[reqs.length - 1], 't59-agent', 'T59④ agent 去重');
-        // 去重后的工具面应与出厂集**逐项相等**：根工具一个不少，前缀副本一个不留，
-        // 也不许有「子树独有」的未声明工具（那是收集广播把别的东西也带进来了）。
-        // shell 平台变体两侧同一规则，归一后比。
-        assertToolSurface(reqs[reqs.length - 1], {}, 'T59④ agent 去重后的工具面');
-        console.log(
-          `  agent 面工具数：${(reqs[reqs.length - 1].body?.tools ?? []).length}（去重前为根工具 + 同名前缀副本两份）`,
-        );
-      } finally {
-        cleanupHomedir(hd4);
-      }
     } finally {
       llm.stop();
     }

@@ -78,10 +78,9 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const root = dataOf(await cli.invoke('vdfs/root', {}), '读取 VDFS 根').path.replace(/\/+$/, '');
     const rootItems = dataOf(await cli.invoke('vdfs/list', { path: root }), '读取根挂载').items;
     assert(rootItems.some((item) => item.path.replace(/\/+$/, '').endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
-    const agents = await readJson(`${root}/agent/agents.json`, '读取默认智能体');
-    assertEq(agents.length, 1, '首次启动只创建默认智能体');
-    assertEq(agents[0].id, 'assistant');
-    assertEq(agents[0].auto_reply, true);
+    const assistantDefinition = await readJson(`${root}/agent/assistant/agent.json`, '读取默认智能体');
+    assertEq(assistantDefinition.id, 'assistant');
+    assertEq(assistantDefinition.auto_reply, true);
 
     const index = await readJson(`${root}/chat/room.json`, '读取动态参与方');
     const me = index.participants.find((item) => item.principal.id === 'me');

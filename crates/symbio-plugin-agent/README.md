@@ -9,14 +9,17 @@ impl: done
 
 # 协同智能体插件
 
-管理多个协同智能体，并作为群聊参与方自行决定是否回复。既有 `session` / `subagent` 行为不变。
+管理多个协同智能体（每个智能体一个目录），并作为群聊参与方自行决定是否回复。
 
 ## 资源与默认成员
 
-- `<根>/agents/agents.json`：只读定义清单。
-- `<根>/agents/<id>/agent.json`：名称、介绍、每轮指令、启用与自动回复开关。
-- 首次启动幂等创建默认 `assistant`；默认成员不可删除。
+**每个智能体就是一个目录**：`<根>/agent/<id>/`。
+
+- `agent.json`：名称、介绍、每轮指令、启用与自动回复开关；`id` 由目录名回填。
+- `state.json` / `conversation/` / `attachments/`：这个智能体自己的对话状态与内容。
+- 首次启动幂等创建默认 `assistant` 目录；默认成员不可删除。
 - `participants/list` 只公开启用成员，身份为 `agents/<id>`，不向 chat 协议添加类型字段。
+- **会话选项**：在 `traverse(available_options)` 贡献 `agent_id` 字段（号段 20），候选来自本插件的成员清单；会话把它落成 `metadata.agent_id`。
 
 ## 群聊轮次
 
@@ -28,4 +31,4 @@ impl: done
 
 ## 边界
 
-本插件只依赖插件 API，经父容器、VDFS、通用端口与 chat 交互；与旧 session/subagent 无运行依赖。身份使用 `agents/<id>`，本轮授权通过 `PortExecContext::bind_authority` 的进程内绑定生命周期收口，不借用 session 主体。
+本插件只依赖插件 API，经父容器、VDFS、通用端口与 chat 交互；与 session 无运行依赖。身份使用 `agents/<id>`，本轮授权通过 `PortExecContext::bind_authority` 的进程内绑定生命周期收口，不借用 session 主体。

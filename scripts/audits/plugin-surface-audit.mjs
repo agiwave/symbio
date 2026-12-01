@@ -232,7 +232,8 @@ export const WHITELIST_BASELINE = 0
 // 内部生产边净减 6。实现符号仍住在平台，不在根出口逐条铺开。
 // 118 → 117（``）：`TaskVocab` 的唯一生产消费方是 task，类型与常量归位插件，
 // 删除 SDK 文件与门面转出；模块级转发保持 13，门面生产行数 1272 → 1271。
-export const SDK_BASELINE = 117
+// 117 → 115：subagent 插件退场，`AgentPermissions` / `SCOPE_TWIN` 随最后一个生产消费方删除。
+export const SDK_BASELINE = 115
 
 /**
  * 契约臂基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
@@ -289,7 +290,8 @@ export const CONTRACT_BASELINE = 32
 // `NODE_KEY_ICON` / `NODE_KEY_HOME_ROUTE`。插件不得直依赖 `symbio_kernel`（HS-001），
 // 各写一份字面量又会静默漂移（键名一改，投影就悄悄不生效），故经门面转出这两个常量：
 // 转的是**键名**，不是新增的可写路径。
-export const GRAMMAR_BASELINE = 113
+// 113 → 111：`CapabilityFamily` 只剩测试面消费者，移入 `testkit`，语法臂随实删下调。
+export const GRAMMAR_BASELINE = 111
 
 /**
  * 模块级转发的基线：**只许不涨**（）。

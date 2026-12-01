@@ -111,14 +111,25 @@ fn snapshot(messages: Vec<RoomMessage>) -> RoomSnapshot {
 }
 
 #[test]
+fn agent_option_lists_definitions_and_allows_no_agent() {
+    let field = agent_option_field(&[agent("reviewer"), agent("writer")]);
+    assert_eq!(field.key, "agent_id");
+    assert_eq!(field.widget, "select");
+    let values: Vec<&str> = field.options.iter().map(|o| o.value.as_str()).collect();
+    assert_eq!(values, ["", "reviewer", "writer"]);
+    assert_eq!(field.options[0].label, "不使用智能体");
+    assert_eq!(field.default, Some(serde_json::json!("")));
+}
+
+#[test]
 fn default_assistant_is_created_once_and_preserved() {
     let dir = TestDir::new();
     let store = Store::new(dir.0.join("agents"));
     store.ensure_default_sync().unwrap();
-    let path = dir.0.join("agents/agents.json");
+    let path = dir.0.join("agents/assistant/agent.json");
     let mut saved = AgentDefinition::default_assistant();
     saved.name = "自定义默认助手".into();
-    std::fs::write(&path, serde_json::to_vec(&vec![saved.clone()]).unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
 
     store.ensure_default_sync().unwrap();
     let agents = block_on(store.list()).unwrap();

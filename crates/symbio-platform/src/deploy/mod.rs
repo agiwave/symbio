@@ -118,10 +118,6 @@ pub const PLUGIN_ID_SKILL: &str = "skill";
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_SLO: &str = "slo";
 
-/// 子智能体（子 Agent 的管理与连接 —— 分形）
-// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
-pub const PLUGIN_ID_SUBAGENT: &str = "subagent";
-
 /// 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_TASK: &str = "task";
@@ -174,7 +170,6 @@ pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[
     "mcp", // 工具
     "telegram", // 消息渠道
     "hook", // 钩子
-    "subagent", // 子智能体（子 Agent 的管理与连接 —— 分形）
     "skill", // 技能
     "gateway", // 外部 API 网关
     "vdfs", // VDFS 根（单槽归系统 Agent）
@@ -204,7 +199,6 @@ pub const ASSEMBLY_CORE_PLUGINS: &[&str] = &[
     "web", // 网络访问
     "mcp", // 工具
     "hook", // 钩子
-    "subagent", // 子智能体（子 Agent 的管理与连接 —— 分形）
     "skill", // 技能
     "vdfs", // VDFS 根（单槽归系统 Agent）
     "memory", // 记忆：智能体自身（分形）+ 工作区（WORKDIR 继承父会话），两作用域同属一个所有者

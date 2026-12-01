@@ -73,8 +73,6 @@ const PARENT_SID = 'e2e-t30-parent';
 /** 子会话（`--agent reviewer` ⇒ 主体 `session/reviewer`） */
 const CHILD_SID = 'e2e-t30-child';
 
-/** 子智能体的人格——它只出现在**子会话**的请求包里，是「不串」的正向探针。 */
-const PERSONA = '你是评审子智能体：只回答「评审：通过」。';
 
 const P1 = '父会话第一问：请回答。';
 const C1 = '子会话独立问题：请回答。';
@@ -209,12 +207,7 @@ export default defineCase(
         ...dialogFaceOff(),
       },
     });
-    makeAgentDir(hd.homedir, {
-      id: 'reviewer',
-      persona: PERSONA,
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
-    });
+    makeAgentDir(hd.homedir, { id: 'reviewer' });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
 
@@ -350,14 +343,14 @@ export default defineCase(
           p2Reqs.every((r) => threadBody(r).includes(P1)),
           '父第 2 轮应回带父自己的上一轮正文（从自己的 store 重建）',
         );
-        // 子会话的请求包是子空间自己的（人格只在子的那侧）。
+        // 子会话的请求包是子空间自己的：正文各归各的线程，主体不串。
         assert(
-          childReqs.some((r) => JSON.stringify(r.body).includes(PERSONA)),
-          '子会话请求包应带子智能体人格',
+          childReqs.every((r) => !threadBody(r).includes(P1)),
+          '子会话请求包不应带父会话的正文',
         );
         assert(
-          parentReqs.every((r) => !JSON.stringify(r.body).includes(PERSONA)),
-          '父会话请求包不应带子智能体人格',
+          parentReqs.every((r) => !threadBody(r).includes(C1)),
+          '父会话请求包不应带子会话的正文',
         );
 
       // ── 证据 ③：代际立约从**生产出口**读得到 ─────────────────────────────

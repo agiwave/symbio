@@ -26,13 +26,12 @@ async fn collect_without_parent_returns_empty() {
 }
 
 #[test]
-fn bound_agent_without_published_scope_is_rejected() {
-    let err = require_agent_scope(Some("t84-zero"), None)
-        .expect_err("选中了智能体却没有作用域，必须拒绝本轮");
-    assert!(
-        err.to_string().contains("t84-zero"),
-        "错误要能指认是哪个智能体：{err}"
-    );
+fn bound_agent_without_published_scope_falls_back_to_host() {
+    // 智能体目录 owner 退场后没有插件发布作用域：绑定 agent_id 仍是合法身份，
+    // 权限回落到宿主态，而不是拒绝整轮。
+    assert!(require_agent_scope(Some("t84-zero"), None)
+        .expect("没有发布作用域不是失败")
+        .is_none());
 }
 
 #[test]
@@ -68,15 +67,10 @@ fn published_scope_with_a_different_id_is_rejected() {
     );
 }
 
-/// 「槽空 ≠ 不限制」的真值表（**不依赖并发**）：只有**没选智能体**才是宿主态，
-/// 此时 `None` 合法；一旦会话绑定了智能体而作用域槽为空，`None` 就是「该拒」，
-/// 不是「没有限制」的同义词。
-///
-/// 放在本层（会话）而不是 `net_guard`：只有这里知道「会话绑定了谁」。
-/// `net_guard` 收到的 `None` 按契约是宿主态，它看不到绑定关系，在那里判会把
-/// 宿主态一并判死。
+/// 作用域校验的真值表（**不依赖并发**）：发布者缺席是正常路径（会话以宿主身份
+/// 运行）；发布到了就必须与绑定 id 一致，错配仍拒绝。
 #[test]
-fn empty_slot_is_not_unrestricted_when_an_agent_is_bound() {
+fn scope_passes_through_or_rejects_a_mismatched_id() {
     let scope = AgentScope {
         id: "t84-zero".into(),
         root: std::path::PathBuf::from("/tmp/agent/t84-zero"),
@@ -86,17 +80,19 @@ fn empty_slot_is_not_unrestricted_when_an_agent_is_bound() {
     let cases: [(Option<&str>, Option<AgentScope>, bool); 4] = [
         (None, None, true),
         (None, Some(scope.clone()), true),
-        (Some("t84-zero"), None, false),
+        (Some("t84-zero"), None, true),
         (Some("t84-zero"), Some(scope.clone()), true),
     ];
     for (bound, published, want_ok) in cases {
         let got = require_agent_scope(bound, published);
-        assert_eq!(
-            got.is_ok(),
-            want_ok,
-            "bound={bound:?} 的放行判定翻转——槽空被当成了不限制"
-        );
+        assert_eq!(got.is_ok(), want_ok, "bound={bound:?} 的放行判定翻转");
     }
+    let mismatched = AgentScope {
+        id: "t84-other".into(),
+        root: std::path::PathBuf::from("/tmp/agent/t84-other"),
+        permissions: Default::default(),
+    };
+    assert!(require_agent_scope(Some("t84-zero"), Some(mismatched)).is_err());
 }
 
 // ==================== 装配期端口判重（接线判据） ====================

@@ -42,18 +42,6 @@ fn question_mark_matches_exactly_one_character() {
     assert!(!glob_matches("v?.md", "v.md"));
 }
 
-#[test]
-fn a_declaration_with_a_parent_segment_is_invalid() {
-    // `..` 一进清单，整份 glob 就失去意义（`../../..` + `**` = 整个磁盘）。
-    assert!(!glob_is_valid("../**"));
-    assert!(!glob_is_valid("a/../../b"));
-    assert!(!glob_is_valid("..\\..\\x"));
-    assert!(!glob_is_valid("   "));
-    assert!(glob_is_valid("assets/**"));
-    assert!(glob_is_valid("."));
-    assert!(glob_is_valid("memory/AGENTS.md"));
-}
-
 // ── fs 清单：空即拒 ────────────────────────────────────────────────────────
 
 #[test]
@@ -107,27 +95,6 @@ fn a_bare_star_allows_every_host() {
     assert!(p.host_allowed("anything.example.org"));
 }
 
-// ── limits：装载期判据 ─────────────────────────────────────────────────────
-
-#[test]
-fn limits_are_judged_against_declared_ceilings() {
-    let p = perms(serde_json::json!({ "limits": { "max_tools": 2, "max_prompt_bytes": 10 } }));
-    assert!(p.tools_ok(2), "等于上限 ⇒ 过");
-    assert!(!p.tools_ok(3), "超一件 ⇒ 拒载");
-    assert!(p.prompt_bytes_ok(10));
-    assert!(!p.prompt_bytes_ok(11));
-}
-
-#[test]
-fn undeclared_limits_fall_back_to_defaults_not_to_no_check() {
-    // 没写 limits ≠ 不判：缺省值就是判据（否则「声明一个上限」可以靠省略绕过）。
-    let p = perms(serde_json::json!({}));
-    assert!(p.tools_ok(32));
-    assert!(!p.tools_ok(33));
-    assert!(p.prompt_bytes_ok(65_536));
-    assert!(!p.prompt_bytes_ok(65_537));
-}
-
 // ── 作用域：自己的包 ───────────────────────────────────────────────────────
 
 fn scope(id: &str, root: &str, yaml: serde_json::Value) -> AgentScope {
@@ -145,12 +112,12 @@ fn the_virtual_address_of_ones_own_package_is_judged() {
         "/home/me/.symbio/agent/reviewer",
         serde_json::json!({ "fs": { "read": ["assets/**"] } }),
     );
-    assert!(s.path_allowed_addr("@vfs", "@vfs/subagent/reviewer/assets/x.png", false));
+    assert!(s.path_allowed_addr("@vfs", "@vfs/agent/reviewer/assets/x.png", false));
     // 根本身（条目概览）也要读权限——`. ` 或 `**` 才放行。
-    assert!(!s.path_allowed_addr("@vfs", "@vfs/subagent/reviewer", false));
-    assert!(!s.path_allowed_addr("@vfs", "@vfs/subagent/reviewer/AGENTS.md", false));
+    assert!(!s.path_allowed_addr("@vfs", "@vfs/agent/reviewer", false));
+    assert!(!s.path_allowed_addr("@vfs", "@vfs/agent/reviewer/AGENTS.md", false));
     // 别人的包不归本声明管（没有谁的 manifest 能描述别人的树）。
-    assert!(s.path_allowed_addr("@vfs", "@vfs/subagent/other/AGENTS.md", false));
+    assert!(s.path_allowed_addr("@vfs", "@vfs/agent/other/AGENTS.md", false));
     // 用户的工作目录也不归它管。
     assert!(s.path_allowed_addr("@vfs", "src/main.rs", false));
 }
@@ -214,7 +181,7 @@ fn a_sibling_directory_named_after_the_root_is_not_inside_it() {
     assert!(s.own_rel("@vfs", inside).is_some(), "自己在里面");
     assert!(s.own_rel("@vfs", sibling).is_none(), "兄弟目录不在里面");
     // 虚拟侧同案：前缀带尾部分隔符，`reviewer-evil` 匹不上。
-    assert!(s.own_rel("@vfs", "@vfs/subagent/reviewer-evil/x").is_none());
+    assert!(s.own_rel("@vfs", "@vfs/agent/reviewer-evil/x").is_none());
 }
 
 // ── ctx 通道：建槽 → 发布 → 读 ────────────────────────────────────────────

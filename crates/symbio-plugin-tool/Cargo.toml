@@ -13,7 +13,7 @@ unused_variables = "warn"
 dead_code = "warn"
 
 [dependencies]
-symbio-plugin-api = { path = "../symbio-plugin-api" }
+symbio-plugin-api = { path = "../symbio-plugin-api", features = ["test-fixtures"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 async-trait = { workspace = true }

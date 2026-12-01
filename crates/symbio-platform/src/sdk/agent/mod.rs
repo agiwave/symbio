@@ -21,7 +21,6 @@
 //! |---|---|---|
 //! | `network.domains` | `web` 三工具出站前 | [`AgentPermissions::host_allowed`] |
 //! | `fs.read` / `fs.write` | `vdfs` 路径入口（LLM 链路） | [`AgentPermissions::path_allowed`] |
-//! | `limits` | 装载期（能力收集那一趟） | [`AgentPermissions::tools_ok`] / [`AgentPermissions::prompt_bytes_ok`] |
 //!
 //! **不在守的范围**（写在这里，省得下一个人以为漏了）：shell 的整条命令是**不透明**
 //! 的，按参数字符串做 glob 判定是安全表演（命令可以 `cat`、可以 `python -c`、可以
@@ -32,7 +31,7 @@
 //! ## glob 的管辖范围：**自己的包**
 //!
 //! `fs` 的 glob 相对 **Agent 目录根**判定（规范 §4.3），管的是 Agent 访问
-//! **它自己那个目录**（`<根>/subagent/<id>/…`，含它子树里的 `memory/AGENTS.md`）。
+//! **它自己那个目录**（`<根>/agent/<id>/…`，含它子树里的 `memory/AGENTS.md`）。
 //! 用户工作目录里的文件不归它管——那是宿主策略（工作区闸 + 审批）的地界；
 //! **别的** Agent 的包也不归它管（没有谁的 manifest 能描述别人的树）。
 
@@ -66,9 +65,6 @@ pub struct AgentPermissions {
     /// 文件系统权限：相对 Agent 目录根的 glob（读 / 写分开）
     #[serde(skip_serializing_if = "FsPermissions::is_empty")]
     pub fs: FsPermissions,
-    /// 资源限额（装载期判，超限即拒载）
-    #[serde(skip_serializing_if = "ResourceLimits::is_empty")]
-    pub limits: ResourceLimits,
 }
 
 impl AgentPermissions {
@@ -101,38 +97,6 @@ impl AgentPermissions {
             return false;
         }
         globs.iter().any(|g| glob_matches(g, rel))
-    }
-
-    /// 装载期判据之一：子智能体贡献的工具数是否超限。
-    pub fn tools_ok(&self, count: usize) -> bool {
-        count <= self.limits.max_tools
-    }
-
-    /// 装载期判据之二：人格文件（`AGENTS.md`）字节数是否超限。
-    pub fn prompt_bytes_ok(&self, bytes: usize) -> bool {
-        bytes <= self.limits.max_prompt_bytes
-    }
-
-    /// 装载期 glob 校验（规范 §5.1）：读 / 写清单里不得有空白、不得含 `..`。
-    ///
-    /// 判据住在本类型上而不是 manifest 解析器：glob 是**执行面的输入**
-    /// （`vdfs` 路径入口照它放行），一个含 `..` 的 glob 会让整份读 / 写清单
-    /// 失去意义（`../../..` + `**` = 整个磁盘）。装载期拒，而不是运行期逐次
-    /// 拒——后者要把同一个判据抄进每一个调用点。
-    pub fn check_globs(&self) -> Result<(), String> {
-        for (field, globs) in [
-            ("permissions.fs.read", &self.fs.read),
-            ("permissions.fs.write", &self.fs.write),
-        ] {
-            for g in globs {
-                if !glob_is_valid(g) {
-                    return Err(format!(
-                        "{field} 的 glob `{g}` 不合法：不得为空白、不得含 `..`（§5.1）"
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -187,32 +151,6 @@ impl FsPermissions {
     /// 读 / 写两个清单都为空（= 对自己的包零授权）。
     pub fn is_empty(&self) -> bool {
         self.read.is_empty() && self.write.is_empty()
-    }
-}
-
-/// 资源限额（装载期判，**不是运行时截断**）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ResourceLimits {
-    /// 本 Agent 贡献的工具数上限（超出 ⇒ 拒绝接入）
-    pub max_tools: usize,
-    /// 人格文件（`AGENTS.md`）字节数上限（超出 ⇒ 拒绝接入）
-    pub max_prompt_bytes: usize,
-}
-
-impl Default for ResourceLimits {
-    fn default() -> Self {
-        Self {
-            max_tools: 32,
-            max_prompt_bytes: 65_536,
-        }
-    }
-}
-
-impl ResourceLimits {
-    /// 恒不空：两个字段都有缺省值，"没声明" = 用缺省，不是跳过判定。
-    pub fn is_empty(&self) -> bool {
-        false
     }
 }
 
@@ -278,21 +216,6 @@ fn seg_rec(p: &[char], t: &[char]) -> bool {
     }
 }
 
-/// manifest 里的 glob 是否合法（规范 §5.1：不得含 `..`）。
-///
-/// 装载期判：一个能穿越到目录外的 glob 让整个读 / 写清单失去意义
-/// （`../../..` + `**` 就是「整个磁盘」）。空模式同样拒——它什么都匹不中，
-/// 写在那里只会让人以为read/write 清单里有一条。
-///
-/// 只经 [`AgentPermissions::check_globs`] 一个入口调用（域内私有：
-/// 合法性与匹配同住，消费方经那一个方法拿到判据）。
-fn glob_is_valid(pattern: &str) -> bool {
-    if pattern.trim().is_empty() || pattern.contains('\0') {
-        return false;
-    }
-    !pattern.split(['/', '\\']).any(|seg| seg.trim() == "..")
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // 运行期作用域（解析后的那一份，住 ctx）
 // ═══════════════════════════════════════════════════════════════════════════
@@ -304,9 +227,9 @@ fn glob_is_valid(pattern: &str) -> bool {
 /// （带目录根，因为文件闸要判物理路径）。
 #[derive(Debug, Clone)]
 pub struct AgentScope {
-    /// Agent id（= 会话 `metadata.agent_id`，也是 `<根>/subagent/<id>` 的那一段）
+    /// Agent id（= 会话 `metadata.agent_id`，也是 `<根>/agent/<id>` 的那一段）
     pub id: String,
-    /// Agent 目录根（`{homedir}/subagent/<id>`）
+    /// Agent 目录根（`{homedir}/agent/<id>`）
     pub root: PathBuf,
     /// 它的声明
     pub permissions: AgentPermissions,
@@ -316,7 +239,7 @@ impl AgentScope {
     /// 目标是否落在**本 Agent 自己的目录**内；是则给出目录内相对路径。
     ///
     /// 两种形态都认（漏一个就是一条能绕过的旁路）：
-    /// 1. 虚拟地址 `<根>/subagent/<id>` 或 `<根>/subagent/<id>/<rel>`——模型从提示词里
+    /// 1. 虚拟地址 `<根>/agent/<id>` 或 `<根>/agent/<id>/<rel>`——模型从提示词里
     ///    拿到的可编辑地址；
     /// 2. 物理绝对路径落在 [`Self::root`] 下——模型从 `vdfs_list` 的 `dir`
     ///    属性里看得见真实目录（`agent_dir_info` 把它印在概览里），
@@ -326,7 +249,7 @@ impl AgentScope {
     /// **绝对锚点**，会原样保留——POSIX 下它因此落进形态 2）。
     pub fn own_rel(&self, root_name: &str, addr: &str) -> Option<String> {
         // 形态 1：虚拟地址。root_name 由 vdfs 插件经静态声明给出（core 对根名零知识）。
-        let base = format!("{root_name}/subagent/{}", self.id);
+        let base = format!("{root_name}/agent/{}", self.id);
         if addr == base {
             return Some(String::new());
         }

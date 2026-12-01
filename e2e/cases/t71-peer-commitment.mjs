@@ -56,7 +56,6 @@ const MAIN_SID = 'e2e-t71-main';
 const PEER_SID = 'e2e-t71-peer';
 
 /** 对等智能体的人格——它只出现在**对等会话**的请求包里，是「不串」的正向探针。 */
-const PERSONA_PEER = '你是协作对等体：只做工具调用，不做寒暄。';
 
 const MAIN_Q = '主会话第一问：请回答。';
 const PEER_Q = '对等体请把这件事委托出去并汇报。';
@@ -161,13 +160,7 @@ export default defineCase(
       },
     });
     // 对等智能体目录：会话绑定 `peer-b` 时能力收集要求它存在（与 t30 同一硬约束）。
-    makeAgentDir(hd.homedir, {
-      id: 'peer-b',
-      name: '对等体',
-      persona: PERSONA_PEER,
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
-    });
+    makeAgentDir(hd.homedir, { id: 'peer-b', name: '对等体' });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
     const peerWalPath = join(hd.homedir, 'session', PEER_SID, V2_WAL);
@@ -252,24 +245,16 @@ export default defineCase(
           2,
           `对等会话恰好两发（工具轮 + 结果回灌；实际 ${peerReqs.length}）`,
         );
-        // 主会话：不带对等体的人格；线程里没有对等体的正文。
+        // 主会话：线程里没有对等体的正文。
         for (const r of mainReqs) {
-          assert(
-            !JSON.stringify(r.body).includes(PERSONA_PEER),
-            '主会话请求包不应带对等体人格',
-          );
           const at = threadBody(r).indexOf(PEER_Q);
           assert(
             at < 0,
             `主会话**线程**带进了对等体的正文：…${threadBody(r).slice(Math.max(0, at - 200), at + 200)}…`,
           );
         }
-        // 对等会话：带它自己的人格；线程里没有主会话的正文（召回段是声明通道，不算）。
+        // 对等会话：线程里没有主会话的正文（召回段是声明通道，不算）。
         for (const r of peerReqs) {
-          assert(
-            JSON.stringify(r.body).includes(PERSONA_PEER),
-            '对等会话请求包应带对等体人格（绑定 peer-b 的请求包）',
-          );
           const at = threadBody(r).indexOf(MAIN_Q);
           assert(
             at < 0,

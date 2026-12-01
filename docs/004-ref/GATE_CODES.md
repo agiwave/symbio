@@ -23,7 +23,6 @@ lists: [gate-codes=owner]
 | 前缀 | 归属 | 声明脚本 | 已用号段 | 下一个可用号 |
 |---|---|---|---|---|
 | **AD** | 架构树零调用判据 | `scripts/audits/arch-dead-code-audit.mjs` | AD-001–004 | `AD-005` |
-| **AO** | Agent 归属表对账（模块文档 ↔ 装配清单 ↔ 插件目录） | `scripts/audits/agent-ownership-audit.mjs` | AO-001–006 | `AO-007` |
 | **BS** | 棘轮基线面的变更审 | `scripts/audits/baseline-scope-audit.mjs` | BS-001–007 | `BS-008` |
 | **CP** | 控制面形状（唯一循环体 / 机制层无域名 / 机制面指纹 / 第二推进循环） | `scripts/audits/control-plane-audit.mjs` | CP-001、CP-004、CP-006、CP-009 | `CP-010` |
 | **CS** | core 形状 | `scripts/audits/arch-shape-audit.mjs` · `scripts/audits/shared-event-vocab-audit.mjs` | CS-001–011 | `CS-012` |
@@ -79,12 +78,6 @@ lists: [gate-codes=owner]
 | **AD-002** | `scripts/audits/arch-dead-code-audit.mjs` |
 | **AD-003** | `scripts/audits/arch-dead-code-audit.mjs` |
 | **AD-004** | `scripts/audits/arch-dead-code-audit.mjs` |
-| **AO-001** | `scripts/audits/agent-ownership-audit.mjs` |
-| **AO-002** | `scripts/audits/agent-ownership-audit.mjs` |
-| **AO-003** | `scripts/audits/agent-ownership-audit.mjs` |
-| **AO-004** | `scripts/audits/agent-ownership-audit.mjs` |
-| **AO-005** | `scripts/audits/agent-ownership-audit.mjs` |
-| **AO-006** | `scripts/audits/agent-ownership-audit.mjs` |
 | **BS-001** | `scripts/audits/baseline-scope-audit.mjs` |
 | **BS-002** | `scripts/audits/baseline-scope-audit.mjs` |
 | **BS-003** | `scripts/audits/baseline-scope-audit.mjs` |

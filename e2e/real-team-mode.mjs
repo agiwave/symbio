@@ -71,8 +71,6 @@ const MAIN_Q =
 const PEER_Q =
   '请务必通过 agent_run 工具，把任务「写出冒泡排序的时间复杂度，并用一句话解释」委托给 researcher 智能体执行。';
 
-const PERSONA_WORKER = '你是严谨的研究员：直接给出结论，不做寒暄。';
-const PERSONA_PEER = '你是协作对等体：只做工具调用，不做寒暄。';
 
 /** 拒启动：真实 provider 入口不允许含糊其辞地继续跑。 */
 function refuse(why) {
@@ -120,18 +118,25 @@ async function requireServer(cfg) {
   console.error(`[real] provider ${cfg.id} → ${base} · 模型 ${cfg.model} ✓`);
 }
 
-/** 真实 provider 版的智能体目录（e2e 的 makeAgentDir 写的是 mock provider，不能复用）。 */
-function makeRealAgentDir(homedir, { id, name, persona, providerCfg }) {
+/** 真实 provider 版的智能体目录：与 `makeAgentDir` 同形，模型沿会话继承根 provider。 */
+function makeRealAgentDir(homedir, { id, name }) {
   const dir = join(homedir, 'agent', id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
-    join(dir, 'manifest.yaml'),
-    `spec: "agent-dir/v2"\nid: "${id}"\nname: "${name}"\nversion: "1.0.0"\nrequires:\n  spec: "^2"\n`,
+    join(dir, 'agent.json'),
+    JSON.stringify(
+      {
+        id,
+        name,
+        description: `${name} 的测试定义`,
+        instructions: '',
+        enabled: true,
+        auto_reply: true,
+      },
+      null,
+      2,
+    ),
   );
-  writeFileSync(join(dir, 'AGENTS.md'), persona);
-  const pdir = join(dir, 'model', providerCfg.id);
-  mkdirSync(pdir, { recursive: true });
-  writeFileSync(join(pdir, 'provider.json'), JSON.stringify(providerCfg));
   return dir;
 }
 
@@ -209,10 +214,10 @@ const hd = makeHomedir({
   },
 });
 for (const a of [
-  { id: 'researcher', name: '研究员', persona: PERSONA_WORKER },
-  { id: 'peer-b', name: '对等体', persona: PERSONA_PEER },
+  { id: 'researcher', name: '研究员' },
+  { id: 'peer-b', name: '对等体' },
 ]) {
-  makeRealAgentDir(hd.homedir, { ...a, providerCfg: cfg });
+  makeRealAgentDir(hd.homedir, a);
 }
 
 let api = null;

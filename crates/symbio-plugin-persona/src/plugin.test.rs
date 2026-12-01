@@ -12,9 +12,8 @@
 use super::*;
 use std::path::Path;
 use std::sync::Arc;
-use symbio_plugin_api::{
-    CapabilityFamily, PluginConfigMount, PluginInvokeRequestExt, PluginSimpleRequest, Registry,
-};
+use symbio_plugin_api::testkit::CapabilityFamily;
+use symbio_plugin_api::{PluginConfigMount, PluginInvokeRequestExt, PluginSimpleRequest, Registry};
 use tempfile::TempDir;
 use tokio::sync::RwLock;
 

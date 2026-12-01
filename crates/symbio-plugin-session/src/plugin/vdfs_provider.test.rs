@@ -190,48 +190,6 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
 }
 
 #[tokio::test]
-async fn resume_after_worker_restart_fails_closed_without_agent_scope() {
-    let (_dir, p) = fixture();
-    let id = unique_id("resume-after-restart-no-scope");
-    seed_resumable_tool(&p, &id).await;
-    let mut session = p.session_of(&id).await.unwrap();
-    session.metadata["agent_id"] = json!("resume-unpublished-reviewer");
-    p.save_session(&session).await.unwrap();
-    p.restore_session_identity(&id).await.unwrap();
-
-    let error = p
-        .dispatch(
-            &resume_vctx("remote:resume-unpublished-reviewer"),
-            &message_path(&id, "approval-card"),
-            VdfsRequest::Action {
-                action: "approve".into(),
-                payload: Some(json!({ "answer": true, "mode": "once" })),
-            },
-        )
-        .await
-        .expect_err("绑定 Agent 却未发布作用域时必须拒绝恢复");
-    assert!(
-        error.to_string().contains("拒绝按宿主态放行"),
-        "错误应指认 fail-closed 原因：{error}"
-    );
-    assert!(
-        fact_kinds(&p, &id)
-            .await
-            .iter()
-            .all(|kind| kind != symbio_plugin_api::events::EVENT_USER_ANSWER),
-        "准备失败时不得落下审批事实"
-    );
-    wait_session_idle(&p, &id).await;
-    let state = p.active_mgr.get_or_create(&id).await;
-    assert!(state.abort_signal.read().unwrap().is_none());
-    assert_eq!(
-        state.inner.read().await.last_outcome.as_deref(),
-        Some("failed")
-    );
-    symbio_platform::sdk::authz::unbind_session(&id);
-}
-
-#[tokio::test]
 async fn resume_waits_for_active_turn_before_reattaching_round() {
     let (_dir, plugin) = fixture();
     let p = Arc::new(plugin);

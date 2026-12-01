@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
 //! 转播桥的循环体本身要 provider / sink / abort 信号才跑得动，端到端覆盖在
-//! `e2e/cases/t15-subagent-inbox.mjs`；这里钉的是**编排之外的四组判据**——
+//! `e2e/cases/t30-multi-principal.mjs`；这里钉的是**编排之外的四组判据**——
 //! 「本轮是否结束」（[`round_end_of`]：两个读数来源共用一份判据）、地址形状（[`is_message_item_addr`]）、
 //! 冒泡识别（[`pending_bubble_of`]）、消息过滤（[`message_fate`]）与节点改写
 //! （[`relabel_for_parent`]，含「主体改写排在角色改写之后」那条顺序依赖）。

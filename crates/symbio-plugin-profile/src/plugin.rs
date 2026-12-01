@@ -82,7 +82,7 @@ impl ProfilePlugin {
             .with_description("当前用户资料与群聊固定成员")
             .with_version("0.1.0")
             // 单人头像：当前用户在群聊里的身份与资料。
-            .with_icon(r#"<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>"#)
+            .with_icon(r#"<circle cx="12" cy="7.5" r="4.5"/><path d="M3 21v-1a9 9 0 0 1 18 0v1"/>"#)
             .with_root_access(VdfsAccess::LIST_TRAVERSE)
     }
 

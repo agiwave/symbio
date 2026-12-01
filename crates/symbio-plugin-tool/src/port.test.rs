@@ -11,12 +11,13 @@ use tokio::sync::RwLock;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use symbio_plugin_api::testkit::CapabilityFamily;
 use symbio_plugin_api::{
-    port_result, CapabilityFamily, CapabilityMeta, CapabilityRiskLevel, CapabilityRow,
-    ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginInvokeRequest,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, PortBindings,
-    PortErrorClass, PortExecContext, PortExecutor, PortInput, PortOutcome, Registry,
-    CAPABILITY_VISITOR, PORT_BINDINGS, RISK_LEVEL, TOOL_CALL_ID, TOOL_NODE_ID,
+    port_result, CapabilityMeta, CapabilityRiskLevel, CapabilityRow, ExecAbortSignal, ExecEnv,
+    ExecEventSink, Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta,
+    PluginPayload, PluginSimpleRequest, PortBindings, PortErrorClass, PortExecContext,
+    PortExecutor, PortInput, PortOutcome, Registry, CAPABILITY_VISITOR, PORT_BINDINGS, RISK_LEVEL,
+    TOOL_CALL_ID, TOOL_NODE_ID,
 };
 
 // ==================== 记账 fail-closed：造格型的账没落就不许报成功 ====================

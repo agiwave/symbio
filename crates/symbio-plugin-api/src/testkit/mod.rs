@@ -8,6 +8,7 @@ mod stubs;
 pub use stubs::trivial_actor_spec;
 
 pub use crate::EVENT_BUS_RESYNC_MARKER_TYPE;
+pub use symbio_platform::kernel::capability::CapabilityFamily;
 pub use symbio_platform::kernel::decl::Builder;
 pub use symbio_platform::kernel::event::EVENT_RETRY;
 pub use symbio_platform::kernel::store::{EventStore, Store};

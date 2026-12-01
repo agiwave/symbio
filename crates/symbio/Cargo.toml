@@ -48,7 +48,6 @@ symbio-plugin-session = { path = "../symbio-plugin-session" }
 symbio-plugin-setting = { path = "../symbio-plugin-setting" }
 symbio-plugin-skill = { path = "../symbio-plugin-skill" }
 symbio-plugin-slo = { path = "../symbio-plugin-slo" }
-symbio-plugin-subagent = { path = "../symbio-plugin-subagent" }
 symbio-plugin-task = { path = "../symbio-plugin-task" }
 symbio-plugin-telegram = { path = "../symbio-plugin-telegram" }
 symbio-plugin-tool = { path = "../symbio-plugin-tool" }
