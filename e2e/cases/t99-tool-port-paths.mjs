@@ -6,7 +6,7 @@ import './_selfrun.mjs';
 //
 // | 路径 | 装配 | 判据 |
 // |---|---|---|
-// | 不装 | 停用 local / web / mcp / skill / agent（工具贡献插件；agent 自  起不再贡献工具，停它钉的是「委托工具不随 agent 目录走」） | 纯对话照常跑完；工具面失去 local / web / skill 的工具、底座（vdfs）与**会话级原语**（agent_run）仍在 |
+// | 不装 | 停用 local / web / mcp / skill（工具贡献插件） | 纯对话照常跑完；工具面失去 local / web / skill 的工具、底座（vdfs）与**会话级原语**（agent_run）仍在 |
 // | 缺失 | 同一装配，mock 强发一次对停用工具（`web_search`）的调用 | 响亮失败：错误文本落成工具结果子节点（meta.success=false）、父节点终态 completed，模型第二轮**看到错误**并照常收尾 |
 //
 // ## 为什么「缺失」不是「端口行缺席」
@@ -95,7 +95,6 @@ export default defineCase(
         web: { plugin_enabled: false },
         mcp: { plugin_enabled: false },
         skill: { plugin_enabled: false },
-        agent: { plugin_enabled: false },
       },
     });
     const cli = startLongLivedCli({
@@ -115,7 +114,7 @@ export default defineCase(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const addr = `${root.replace(/\/+$/, '')}/session/${SID}`;
+      const addr = `${root.replace(/\/+$/, '')}/agent/${SID}`;
       const created = await cli.invoke(
         'vdfs/write',
         {

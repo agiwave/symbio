@@ -7,7 +7,7 @@
   ## 动作归属
 
   - 动作**全部来自节点自述**（`node.schema.actions`，后端声明）：`plugins/session/
-    options::session_detail_actions` 声明「重置 / 进入下一级 / 删除」——「删除」写在
+    options::session_detail_actions` 声明「进入下一级 / 删除」——「删除」写在
     定义里而不是交给访问层补，因为这份定义两处投递（条目 `schema` 与草稿
     `new_type.schema`），必须逐字节一致。本组件只做**投影**——按机制键 `is_existing`
     求值 `when` / `disabled_when`（唯一实现 `projectDetailActions`），草稿（新建态）

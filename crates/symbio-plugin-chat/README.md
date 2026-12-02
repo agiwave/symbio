@@ -17,6 +17,9 @@ impl: done
 - `<根>/chat/<房间>/room.json`：房间、成员、消息和进展快照。
 - `<根>/chat/<房间>/attachments/`：消息里的图片（只读目录）。
 - `create`、`send`、`join`、`leave`、`progress`、`update`：房间动作。
+- `send` 的载荷包含 `text`、`principal_id`（发送者）、`quote`（被引用消息的 `id`）与
+  `mentions`（被 @ 的成员主体 id）。群聊插件只提供这条**与发言者类型无关**的接口：
+  智能体、Telegram 等通道各自适配，插件不为某一种发言者提供工具。
 - 删除完整房间节点会递归移除消息、进展、附件和 `participant_data` 扩展数据。
 
 消息按单调 `seq` 排序。消息可以带正文、图片或两者（`send` 的 `images` 是一次上行，落盘后变成 `attachments/<消息 id>-<序号>.<ext>`，消息里只留地址 / MIME / 大小的引用）——房间是目录，图片就是目录里的文件，于是「读一份工作区」的体积不随图片数量增长。扩展数据位于 `participant_data/<principal id 的十六进制>/`，可由通用界面展示。以 `.stream` 结尾的目录投影为只读**文件节点**（`ext=stream`）——目录优先于扩展名，只有文件形态才能进入三栏右栏按 `ext` 分发；其内部 `.message` 文件投影为 `ext=message`，结构进入节点 attributes，`content` 文本通过 `read` 返回。chat 不解释这些消息的角色或业务，只提供与房间同生命周期的通用存储。
@@ -29,4 +32,5 @@ impl: done
 
 ## 边界
 
-成员发送与进展更新由受信宿主路由调用；`principal_id` 是协议字段，不是凭证。插件间只经父容器路由、VDFS 和事件交互，不存在 Rust 编译依赖。
+成员发送与进展更新由受信宿主路由调用；`principal_id` 是协议字段，不是凭证。调用方
+必须自行用可信身份填充它（例如智能体工具取上下文里的 `agent_id`），不接受模型自报。插件间只经父容器路由、VDFS 和事件交互，不存在 Rust 编译依赖。

@@ -803,7 +803,7 @@ export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode
  * 地址」而不是编译错误，而 e2e 的断言恰恰要靠地址形状判定行为（收件箱写入
  * 落在 `<根>/<SESSION_SEG>/<sid>/inbox`）。
  */
-export const SESSION_SEG = 'session';
+export const SESSION_SEG = 'agent';
 
 /** 会话下的**消息集合段名**（后端 `crates/symbio-plugin-session` 的 `SEG_MESSAGES`）。 */
 export const SEG_MESSAGES = 'message';
@@ -837,7 +837,7 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
   const rootAddr = root.replace(/\/+$/, '');
-  const watchPath = `${rootAddr}/session`;
+  const watchPath = `${rootAddr}/${SESSION_SEG}`;
   /** 本次观测的作用域（订阅的父目录的**子集**） */
   const scope = `${watchPath}/${sessionId}`;
 

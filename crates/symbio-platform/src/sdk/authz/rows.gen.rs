@@ -25,9 +25,7 @@ use super::VisScope;
 /// 本机主体清单（生成物；理由住在 `PRINCIPAL_*` 常量的文档上）。
 #[rustfmt::skip]
 pub(crate) const ROWS: &[(&str, &[&str], VisScope)] = &[
-    // ============ local ============
-    (PRINCIPAL_TOOL_CONTENT_SEARCH, &["produce.artifact"], VisScope::ThreadPrivate),
-    // ============ session ============
+    // ============ agent ============
     (PRINCIPAL_MAIN, &["judge.intent", "reply", "define.work", "produce.artifact", "assign.work"], VisScope::ThreadPrivate),
     (PRINCIPAL_AUTONOMOUS, &["define.work"], VisScope::ThreadPrivate),
     (PRINCIPAL_REFLEX, &["judge.intent"], VisScope::ThreadPrivate),
@@ -38,6 +36,8 @@ pub(crate) const ROWS: &[(&str, &[&str], VisScope)] = &[
     (PRINCIPAL_WORKER, &["produce.artifact"], VisScope::ThreadPrivate),
     (PRINCIPAL_PLANNER, &["define.work"], VisScope::ThreadPrivate),
     (PRINCIPAL_VERIFIER, &["assert.verification"], VisScope::ThreadPrivate),
+    // ============ local ============
+    (PRINCIPAL_TOOL_CONTENT_SEARCH, &["produce.artifact"], VisScope::ThreadPrivate),
     // ============ task ============
     (PRINCIPAL_SCHEDULER, &["assign.work"], VisScope::ThreadPrivate),
     // ============ vdfs ============

@@ -6,7 +6,7 @@
 
 // ============ 插件工厂 id（部署身份） ============
 
-/// 协同智能体：成员发现、默认智能体与群聊回复
+/// 智能体
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_AGENT: &str = "agent";
 
@@ -102,10 +102,6 @@ pub const PLUGIN_ID_REPUTATION: &str = "reputation";
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_SANDBOX: &str = "sandbox";
 
-/// 会话
-// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
-pub const PLUGIN_ID_SESSION: &str = "session";
-
 /// 智能体自身的信息设置与指令（分形：系统树与每棵子树各有一份）
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_SETTING: &str = "setting";
@@ -149,8 +145,7 @@ pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[
     "event_bus", // 事件总线
     "chat", // 通用群聊：房间、成员、消息与参与方接入，不认识智能体
     "profile", // 我的：当前用户资料与固定自动入群成员
-    "agent", // 协同智能体：成员发现、默认智能体与群聊回复
-    "session", // 会话
+    "agent", // 智能体
     "task", // 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
     "heartbeat", // 心跳调度：会话空闲后自主开一轮（经地址面写会话收件箱，随每棵子树分形）
     "persona", // 人格：一处定义「我是谁」，两条输出面（轮内正文 / 对话措辞）读同一段
@@ -186,8 +181,7 @@ pub const ASSEMBLY_CORE_PLUGINS: &[&str] = &[
     "event_bus", // 事件总线
     "chat", // 通用群聊：房间、成员、消息与参与方接入，不认识智能体
     "profile", // 我的：当前用户资料与固定自动入群成员
-    "agent", // 协同智能体：成员发现、默认智能体与群聊回复
-    "session", // 会话
+    "agent", // 智能体
     "task", // 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
     "classify", // 对话面·判决（无它 ⇒ 全部输入直接进工具循环）
     "compose", // 对话面·措辞（无它 ⇒ 无对话面文本，worker 正文照旧）

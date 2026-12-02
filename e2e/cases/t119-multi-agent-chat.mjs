@@ -23,14 +23,31 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
         { id: 'chat-read', name: 'vdfs_read', arguments: { path: 'agent-note.md' } },
       ],
     },
-    { id: 'chat-reply', afterTool: true, content: '你好，我是协同助手。' },
+    {
+      id: 'chat-send', afterTool: true, once: true, toolCalls: [
+        {
+          id: 'chat-send-call',
+          name: 'chat_send',
+          arguments: { text: '你好，我是协同助手。', quote: '00000000000000000001', mentions: ['me'] },
+        },
+      ],
+    },
+    // 第二轮（用户说「再补充一句」）：再发一次消息，然后收尾。
+    {
+      // 第二轮的提示词里带着「再补充一句」这条历史，用 system 匹配区分轮次
+      id: 'chat-send-round2', matchSystem: '再补充一句', afterTool: true, times: 1, toolCalls: [
+        { id: 'chat-send-call-2', name: 'chat_send', arguments: { text: '第二轮回复' } },
+      ],
+    },
+    // 群里已经通过 chat_send 发过言了；这段正文不应再被发到房间（模型不能把
+    // 最后一段文本当成第二次发言）。非空是为了避开上游空流的重试判据。
+    { id: 'chat-done', afterTool: true, content: '（本轮结束）' },
   ]).start();
   const gatewayPort = nextPort();
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
     pluginConfigs: {
       sandbox: {},
-      session: { plugin_enabled: false },
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',
@@ -78,9 +95,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const root = dataOf(await cli.invoke('vdfs/root', {}), '读取 VDFS 根').path.replace(/\/+$/, '');
     const rootItems = dataOf(await cli.invoke('vdfs/list', { path: root }), '读取根挂载').items;
     assert(rootItems.some((item) => item.path.replace(/\/+$/, '').endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
-    const assistantDefinition = await readJson(`${root}/agent/assistant/agent.json`, '读取默认智能体');
+    const assistantDefinition = await readJson(`${root}/agent/assistant`, '读取默认智能体');
     assertEq(assistantDefinition.id, 'assistant');
-    assertEq(assistantDefinition.auto_reply, true);
+    assertEq(assistantDefinition.metadata.auto_reply, true);
+    assertEq(assistantDefinition.metadata.title, '助手');
 
     const index = await readJson(`${root}/chat/room.json`, '读取动态参与方');
     const me = index.participants.find((item) => item.principal.id === 'me');
@@ -122,7 +140,13 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const reply = snapshot.messages.find((message) => message.principal.id === 'agents/assistant');
     const requests = await llm.requests();
     assertEq(reply.text, '你好，我是协同助手。');
-    assert(requests.length >= 2, '工具结果应回灌并触发下一次模型往返');
+    assertEq(reply.principal.id, 'agents/assistant', '发言者应是调用工具的那个智能体');
+    assertEq(reply.quote, '00000000000000000001', '引用目标消息 id 应落库');
+    assertEq(reply.mentions, ['me'], '@ 名单应落库');
+    assert(requests.length >= 3, '工具结果应回灌并触发下一轮模型往返（含 chat_send）');
+    const toolSurface = JSON.stringify(requests[0].body);
+    assert(toolSurface.includes('chat_send'), '群聊轮的工具面应包含 chat_send');
+    assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
     assert(JSON.stringify(requests[1].body).includes('独立智能体读取'), '工具结果应进入模型事实');
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
     const progress = snapshot.members.find((item) => item.principal.id === 'agents/assistant').progress;
@@ -135,10 +159,14 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vdfs/read'), '工具响应应归工具主体');
     const statePath = `${roomPath}/participant_data/${Buffer.from('agents/assistant').toString('hex')}/agent-state.json`;
     let watermark;
-    await waitFor(async () => {
-      watermark = (await readJson(statePath, '等待回复水位')).last_seq;
-      return watermark >= snapshot.messages[0].seq;
-    }, { what: '智能体回复后持久化水位', timeoutMs: 10_000 });
+    try {
+      await waitFor(async () => {
+        watermark = (await readJson(statePath, '等待回复水位')).last_seq;
+        return watermark >= snapshot.messages[0].seq;
+      }, { what: '智能体回复后持久化水位', timeoutMs: 10_000 });
+    } catch (error) {
+      throw new Error(`${error.message}\n--- CLI stderr ---\n${cli.out.stderr.slice(-6000)}`);
+    }
     assert(watermark >= snapshot.messages[0].seq, '回复水位必须覆盖触发本轮的用户消息');
 
     assert(requests.some((request) => JSON.stringify(request.body).includes('协同验证')), '智能体提示词应包含房间历史');
@@ -149,6 +177,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       snapshot = await readJson(`${roomPath}/room.json`, '等待智能体第二次回复');
       return snapshot.messages.filter((message) => message.principal.id === 'agents/assistant').length >= 2;
     }, { what: '同一房间可触发第二轮回复', timeoutMs: 30_000 });
+    assert(
+      !snapshot.messages.some((message) => message.principal.id === 'agents/assistant' && message.text === '（本轮结束）'),
+      '模型最后一段正文不得被当成发言',
+    );
     const secondRound = dataOf(
       await cli.invoke('vdfs/list', { path: progress.detail_ref }),
       '读取第二轮工作消息流',

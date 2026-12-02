@@ -108,13 +108,22 @@
 
       <template v-else>
         <div ref="messagesRef" class="messages" aria-live="polite">
-          <p v-if="!messages.length" class="empty-chat">还没有消息，先打个招呼吧。</p>
+          <div v-if="!messages.length" class="empty-chat">
+            <p v-if="members.length <= 1">这个群聊还没有其他成员。邀请一个智能体，它才能看到并回复消息。</p>
+            <p v-else>还没有消息，先打个招呼吧。</p>
+            <button
+              v-if="members.length <= 1 && !readOnly"
+              class="empty-chat-btn"
+              @click="membersOpen = true"
+            >邀请成员</button>
+          </div>
           <!-- 自己发的一律靠右、别人靠左（与所有聊天产品同一个约定）：判据只有
                节点给出的 `self_id`，不按名字猜、也不假设「第一个成员是我」。 -->
           <article
             v-for="message in messages"
             :key="message.id"
             class="message"
+            :data-message-id="message.id"
             :class="{ 'is-self': isSelf(message) }"
           >
             <ChatAvatar :title="principalName(message)" :avatar-ref="message.principal.avatar_ref" />
@@ -125,6 +134,27 @@
                 <time :datetime="isoTime(message.created_at)">
                   {{ displayTime(message.created_at) }}
                 </time>
+                <button
+                  class="message-reply-btn"
+                  type="button"
+                  title="引用这条消息"
+                  @click="startQuote(message)"
+                >引用</button>
+              </div>
+              <button
+                v-if="message.quote"
+                type="button"
+                class="message-reply"
+                title="跳到被引用的消息"
+                @click="scrollToMessage(message.quote)"
+              >
+                <span class="message-reply-label">引用</span>
+                <span class="message-reply-text">{{ quotedPreview(message) }}</span>
+              </button>
+              <div v-if="message.mentions.length" class="message-mentions">
+                <span v-for="id in message.mentions" :key="id" class="message-mention">
+                  @{{ mentionName(id) }}
+                </span>
               </div>
               <p v-if="message.text" class="message-text">{{ message.text }}</p>
               <div v-if="message.images.length" class="message-images">
@@ -148,6 +178,43 @@
         </div>
 
         <div v-if="!readOnly" class="composer">
+          <!-- 发言的**指向信息**（引用哪条 / @ 谁）与正文分开：它们是消息的
+               寻址字段，不是让用户手打 `@名字` 再靠文本解析的约定。 -->
+          <div v-if="quoteTarget || mentionedIds.length || mentionPickerOpen" class="composer-context">
+            <div v-if="quoteTarget" class="context-line">
+              <span class="context-label">引用</span>
+              <span class="context-text">{{ quoteDraftPreview }}</span>
+              <button class="context-close" type="button" title="取消引用" @click="quoteTarget = null">×</button>
+            </div>
+            <div class="context-line mention-line">
+              <button
+                class="mention-trigger"
+                :class="{ 'is-active': mentionPickerOpen }"
+                type="button"
+                @click="mentionPickerOpen = !mentionPickerOpen"
+              >@ 提及</button>
+              <span v-for="member in mentionedMembers" :key="member.principal.id" class="mention-chip">
+                {{ principalName(member) }}
+                <button
+                  class="mention-remove"
+                  type="button"
+                  :title="`取消提及 ${principalName(member)}`"
+                  @click="toggleMention(member.principal.id)"
+                >×</button>
+              </span>
+              <div v-if="mentionPickerOpen" class="mention-picker">
+                <p v-if="!mentionCandidates.length" class="mention-empty">没有可提及的其他成员</p>
+                <button
+                  v-for="member in mentionCandidates"
+                  :key="member.principal.id"
+                  class="mention-option"
+                  :class="{ 'is-picked': mentionedIds.includes(member.principal.id) }"
+                  type="button"
+                  @click="toggleMention(member.principal.id)"
+                >{{ principalName(member) }}</button>
+              </div>
+            </div>
+          </div>
           <!-- 输入区与会话**同一个控件、同一套能力**：群聊和单人会话都能发图片，
                差别只在谁在听（这里收到的是房间地址的 send 动作）。 -->
           <ChatInputArea
@@ -158,6 +225,21 @@
             autofocus
             @submit="send"
           />
+          <!-- 成员进展（思考 / 失败）贴在这，而不是只在抽屉里：用户发完话
+               最想知道的是「有没有人在处理」。 -->
+          <div v-if="activeMembers.length" class="member-activity" aria-live="polite">
+            <span
+              v-for="member in activeMembers"
+              :key="member.principal.id"
+              class="activity-item"
+              :class="{ 'is-error': member.progress?.status === 'error' }"
+            >
+              {{ principalName(member) }}
+              {{ member.progress?.status === 'error'
+                ? `处理失败：${activityText(member) || '未知错误'}`
+                : (activityText(member) || '正在处理') }}
+            </span>
+          </div>
         </div>
         <p v-else class="composer-readonly">这个群聊当前只读：可以看消息，不能发言。</p>
       </template>
@@ -188,7 +270,7 @@
                 <span v-if="member.description" class="member-sub">{{ member.description }}</span>
                 <span v-if="member.progress" class="member-progress">
                   <span class="member-status">{{ member.progress.status }}</span>
-                  <span v-if="member.progress.text">{{ member.progress.text }}</span>
+                  <span v-if="member.progress.text" class="member-progress-text">{{ activityText(member) }}</span>
                 </span>
               </div>
               <!-- 「能不能退出」只读后端的 `removable`（必留成员已归并进去），
@@ -256,6 +338,7 @@ import {
   parseRoomWorkspace,
   principalName,
   type ChatMember,
+  type ChatMessage,
   type ChatMessageImage,
   type ChatParticipant,
   type ChatRoomWorkspace,
@@ -297,6 +380,11 @@ const sending = ref(false)
 const membersOpen = ref(false)
 const memberBusy = ref<string | null>(null)
 const pendingLeave = ref<ChatMember | null>(null)
+/** 这次发言引用哪条消息（对象是消息，不是「回复给谁」） */
+const quoteTarget = ref<ChatMessage | null>(null)
+/** 这次发言 @ 谁（主体 id；后端据此唤醒对应智能体） */
+const mentionedIds = ref<string[]>([])
+const mentionPickerOpen = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const inputRef = ref<{ resetHeight: () => void } | null>(null)
 
@@ -309,6 +397,78 @@ const title = computed(() => workspace.value?.room.title || props.node.title || 
 function isSelf(message: { principal: { id: string } }): boolean {
   const me = workspace.value?.self_id
   return Boolean(me) && message.principal.id === me
+}
+
+/** 一条消息的单行摘要（引用条与引用草稿共用同一口径）。 */
+function messagePreview(message: ChatMessage): string {
+  return `${principalName(message)}：${message.text.replace(/\s+/g, ' ').slice(0, 80)}`
+}
+
+/** 引用目标在本地历史里的摘要；目标不在窗口内时说明而不是猜内容。 */
+function quotedPreview(message: ChatMessage): string {
+  if (!message.quote) return ''
+  const target = messages.value.find((item) => item.id === message.quote)
+  return target ? messagePreview(target) : '原消息不在当前历史中'
+}
+
+const quoteDraftPreview = computed(() =>
+  quoteTarget.value ? messagePreview(quoteTarget.value) : '',
+)
+
+/** 可 @ 的人 = 除我自己以外的成员；不在正文里解析 `@名字`，只提交主体 id。 */
+const mentionCandidates = computed(() =>
+  members.value.filter((member) => member.principal.id !== workspace.value?.self_id),
+)
+const mentionedMembers = computed(() =>
+  mentionedIds.value
+    .map((id) => members.value.find((member) => member.principal.id === id))
+    .filter((member): member is ChatMember => Boolean(member)),
+)
+
+/**
+ * 正在处理 / 失败的成员。
+ *
+ * `idle` 一般是「本轮已结束」：发过言时消息本身就是反馈，不必再占一行；
+ * 但「本轮结束」= 模型选择不说话，界面上什么都没有，用户会以为没收到——
+ * 这一种要留在活动条里。
+ */
+const activeMembers = computed(() =>
+  members.value.filter((member) => {
+    const progress = member.progress
+    if (!progress?.status) return false
+    return progress.status !== 'idle' || progress.text === '本轮结束'
+  }),
+)
+
+function startQuote(message: ChatMessage): void {
+  quoteTarget.value = message
+}
+
+function toggleMention(id: string): void {
+  mentionedIds.value = mentionedIds.value.includes(id)
+    ? mentionedIds.value.filter((item) => item !== id)
+    : [...mentionedIds.value, id]
+}
+
+/// 活动条只放一行短状态：模型进展正文可能很长（甚至是一段推理），
+/// 原样铺开会把聊天区变成日志窗。
+function activityText(member: ChatMember): string {
+  const text = (member.progress?.text ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+}
+
+function scrollToMessage(id?: string): void {
+  if (!id || !messagesRef.value) return
+  const target = Array.from(messagesRef.value.querySelectorAll<HTMLElement>('.message')).find(
+    (node) => node.dataset.messageId === id,
+  )
+  target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+}
+
+/** 被 @ 的成员展示名；成员已退出时退回主体 id。 */
+function mentionName(id: string): string {
+  const member = members.value.find((item) => item.principal.id === id)
+  return member ? principalName(member) : id
 }
 const busyFlags = computed(() => props.actions.map((a) => a.id === props.busyActionId))
 
@@ -419,6 +579,10 @@ watch(
   (path) => {
     workspace.value = null
     loadError.value = ''
+    // 引用 / @ 都属于「这一间房、这一刻」的草稿：换房不能把它们带过去。
+    quoteTarget.value = null
+    mentionedIds.value = []
+    mentionPickerOpen.value = false
     unsubscribe?.()
     unsubscribe = path
       ? subscribeVdfsChanged({ prefix: path }, queueReload, queueReload)
@@ -440,6 +604,19 @@ watch(
 
 /** 新读到的消息带着新图片 → 补读它们的字节（已缓存的跳过） */
 watch(messages, () => void loadImages(), { immediate: true })
+
+// 引用的目标被删 / 被截出当前窗口，或 @ 的成员已退出：草稿里对应项也失效，
+// 不能带着一个后端必然拒绝的 id 去发送。
+watch(messages, (list) => {
+  if (quoteTarget.value && !list.some((message) => message.id === quoteTarget.value?.id)) {
+    quoteTarget.value = null
+  }
+})
+watch(members, (list) => {
+  mentionedIds.value = mentionedIds.value.filter((id) =>
+    list.some((member) => member.principal.id === id),
+  )
+})
 
 onBeforeUnmount(() => {
   guard.advance()
@@ -463,10 +640,15 @@ async function send(): Promise<void> {
         b64: image.base64,
         name: image.fileName,
       })),
+      ...(quoteTarget.value ? { quote: quoteTarget.value.id } : {}),
+      ...(mentionedIds.value.length ? { mentions: [...mentionedIds.value] } : {}),
     })
     if (!response.ok) throw new Error(response.message || '发送失败')
     draft.value = ''
     attachedImages.value = []
+    quoteTarget.value = null
+    mentionedIds.value = []
+    mentionPickerOpen.value = false
     inputRef.value?.resetHeight()
     await load()
   } catch (error) {
@@ -713,8 +895,31 @@ function isoTime(value: ChatTimestamp): string | undefined {
 
 .empty-chat {
   margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: center;
   color: var(--text-muted);
   font-size: 0.9rem;
+}
+
+.empty-chat p {
+  margin: 0;
+}
+
+.empty-chat-btn {
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.empty-chat-btn:hover {
+  background: var(--surface-hover);
 }
 
 .message {
@@ -761,6 +966,79 @@ function isoTime(value: ChatTimestamp): string | undefined {
   font-size: var(--font-size-xs);
 }
 
+/* 引用：贴在气泡上方的一条窄引文，说明这条消息引用了哪一条。
+   可点击跳回原消息，所以是一个按钮而不是一块不可交互的 div。 */
+.message-reply {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  max-width: 100%;
+  margin-bottom: 0.25rem;
+  padding: 0.2rem 0.45rem;
+  border: 0;
+  border-left: 2px solid var(--border-default);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.message-reply:hover {
+  border-left-color: var(--accent);
+  color: var(--text-secondary);
+}
+
+.message-reply-label {
+  flex: none;
+  font-weight: 600;
+}
+
+.message-reply-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 消息上的操作只在悬停 / 聚焦时出现，不抢占正文视线。 */
+.message-reply-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.message:hover .message-reply-btn,
+.message-reply-btn:focus-visible {
+  opacity: 1;
+}
+
+.message-reply-btn:hover {
+  color: var(--text-primary);
+}
+
+/* @ 名单：只显示被点名的成员，不解析正文里的 @ 文本 */
+.message-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.message-mention {
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
 .message-text {
   margin: 0;
   white-space: pre-wrap;
@@ -800,6 +1078,164 @@ function isoTime(value: ChatTimestamp): string | undefined {
   flex-shrink: 0;
   padding: 0.5rem 1rem 0.75rem;
   border-top: 1px solid var(--border-default);
+}
+
+/* 发言的指向信息（引用 / @）放在输入框上方，发送前随时可撤。 */
+.composer-context {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.4rem;
+}
+
+.context-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.context-label {
+  flex: none;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-weight: 600;
+}
+
+.context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-close {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.context-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.mention-line {
+  position: relative;
+  flex-wrap: wrap;
+}
+
+.mention-trigger {
+  flex: none;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.mention-trigger:hover,
+.mention-trigger.is-active {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.05rem 0.35rem 0.05rem 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+
+.mention-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: 1;
+  padding: 0;
+}
+
+.mention-remove:hover {
+  color: var(--text-primary);
+}
+
+/* 成员选择器在流内展开（占满一行），不用浮层：浮层会盖住上方的引用条，
+   而这里本来就有随输入区增高的余地。 */
+.mention-picker {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  max-height: 8rem;
+  overflow-y: auto;
+  margin-top: 0.2rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+}
+
+.mention-option {
+  padding: 0.3rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mention-option:hover,
+.mention-option.is-picked {
+  background: var(--surface-hover);
+}
+
+.mention-option.is-picked::after {
+  content: ' ✓';
+  color: var(--accent);
+}
+
+.mention-empty {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.member-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.35rem;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.activity-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-item.is-error {
+  color: var(--danger-fg);
 }
 
 .composer-readonly {
@@ -994,6 +1430,13 @@ function isoTime(value: ChatTimestamp): string | undefined {
 .member-progress {
   display: flex;
   gap: 0.35rem;
+  min-width: 0;
+}
+
+.member-progress-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .member-status {

@@ -211,6 +211,26 @@ describe('AgentChatPanel 发送', () => {
     expect(hoisted.readVdfs).toHaveBeenCalledTimes(2)
   })
 
+  it('处理中再点发送键是「停止」，走 abort 而不是再发一条', async () => {
+    hoisted.readVdfs.mockResolvedValue({
+      text: JSON.stringify({ ...workspace, status: 'working', activity: '正在思考' }),
+      binary: false,
+      size: 1,
+    })
+    const w = await bench()
+    await w.get('textarea').setValue('这条不应该被发出')
+    // 运行中 Enter 是换行（输入区自己的口径），停止键才是中止入口
+    await w.get('button[aria-label="停止"]').trigger('click')
+    await flushPromises()
+
+    expect(hoisted.runVdfsAction).toHaveBeenCalledWith('@vfs/agent/assistant', 'abort')
+    expect(hoisted.runVdfsAction).not.toHaveBeenCalledWith(
+      '@vfs/agent/assistant',
+      'send',
+      expect.anything(),
+    )
+  })
+
   it('发送图片：与群聊同一个输入区，图片随 send 一起走', async () => {
     const w = await bench()
     w.findComponent(ChatInputArea).vm.$emit('update:attachedImages', [

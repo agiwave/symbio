@@ -39,6 +39,8 @@ const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 /// 图片不进消息文件、只进附件目录，所以这里限的是**一次上行载荷**（base64 已经
 /// 膨胀 4/3），不是房间的体积。
 const MAX_IMAGES_TOTAL_BYTES: usize = 24 * 1024 * 1024;
+/// 一条消息最多 @ 多少位成员。
+const MAX_MENTIONS: usize = 20;
 /// 群聊气泡：挂载点与房间列表共用同一份自报图标。
 const ICON_CHAT: &str = r#"<path d="M22 11.5a9.4 9.4 0 0 1-10.2 9.3 10 10 0 0 1-3.8-.7L2 22l2.3-6.6A9.4 9.4 0 0 1 12.5 2.4a9.4 9.4 0 0 1 9.5 9.1z"/><path d="M8 11.5h.01M12 11.5h.01M16 11.5h.01"/>"#;
 /// 房间内「消息」区段的自报图标（后端即图标 owner）。
@@ -253,7 +255,7 @@ impl ChatPlugin {
         })
     }
 
-    async fn send_message(
+    pub(crate) async fn send_message(
         &self,
         _ctx: &VdfsContext,
         room_id: &str,
@@ -297,11 +299,47 @@ impl ChatPlugin {
                 MAX_IMAGES_TOTAL_BYTES / 1024 / 1024
             )));
         }
+        let mut mentions: Vec<String> = Vec::new();
+        for mention in request.mentions {
+            let mention = mention.trim().to_string();
+            if mention.is_empty() || mentions.contains(&mention) {
+                continue;
+            }
+            mentions.push(mention);
+        }
+        if mentions.len() > MAX_MENTIONS {
+            return Err(VdfsError::invalid(format!(
+                "一条消息最多 @ {MAX_MENTIONS} 位成员"
+            )));
+        }
         let mut file = self
             .store
             .load_room(room_id)
             .await
             .map_err(VdfsError::not_found)?;
+        for mention in &mentions {
+            if !file
+                .members
+                .iter()
+                .any(|member| member.principal.id == *mention)
+            {
+                return Err(VdfsError::invalid(format!("不能 @ 非房间成员：{mention}")));
+            }
+        }
+        let quote = request
+            .quote
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        if let Some(quote) = &quote {
+            let messages = self
+                .store
+                .list_messages(room_id)
+                .await
+                .map_err(VdfsError::internal)?;
+            if !messages.iter().any(|message| &message.id == quote) {
+                return Err(VdfsError::invalid(format!("引用的目标消息不存在：{quote}")));
+            }
+        }
         let principal_id = request.principal_id.unwrap_or_else(|| {
             file.members
                 .iter()
@@ -325,7 +363,14 @@ impl ChatPlugin {
             .map_err(VdfsError::internal)?;
         let message = self
             .store
-            .append_message(room_id, member.principal, text, request.images)
+            .append_message(
+                room_id,
+                member.principal,
+                text,
+                request.images,
+                quote,
+                mentions,
+            )
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(
@@ -335,7 +380,7 @@ impl ChatPlugin {
         Ok(message)
     }
 
-    async fn notify_sources(&self, ctx: &VdfsContext, room_id: &str, event: &str) {
+    pub(crate) async fn notify_sources(&self, ctx: &VdfsContext, room_id: &str, event: &str) {
         let Ok(file) = self.store.load_room(room_id).await else {
             return;
         };

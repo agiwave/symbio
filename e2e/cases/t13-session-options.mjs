@@ -110,7 +110,7 @@ export default defineCase(
       // ① 进入地址空间：根地址是**运行期数据**（根叫什么归 vdfs 插件，使用方不写死）
       const rootPath = dataOf(await cli.invoke('vdfs/root', {}), 'vdfs/root').path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-      const mount = `${rootPath.replace(/\/+$/, '')}/session`;
+      const mount = `${rootPath.replace(/\/+$/, '')}/agent`;
 
       /** 列会话清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
       const listMount = async (what) => dataOf(await cli.invoke('vdfs/list', { path: mount }), what);

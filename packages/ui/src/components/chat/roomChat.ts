@@ -54,6 +54,10 @@ export interface ChatMessage {
   created_at: ChatTimestamp
   /** 这条消息带的图片（空 = 纯文本） */
   images: ChatMessageImage[]
+  /** 被引用的消息 id（`undefined` = 普通发言） */
+  quote?: string
+  /** 被 @ 的成员主体 id（空 = 没有点名） */
+  mentions: string[]
 }
 
 /**
@@ -212,6 +216,11 @@ function message(value: unknown): ChatMessage {
     created_at: timestamp(raw.created_at, 'message.created_at'),
     // 老房间 / 纯文本消息没有这一段：缺省即「没有图片」，不是载荷坏了
     images: raw.images == null ? [] : array(raw.images, 'message.images').map(messageImage),
+    // 老消息没有被引用消息；缺省即普通发言
+    quote: optionalText(raw.quote, 'message.quote'),
+    mentions: raw.mentions == null
+      ? []
+      : array(raw.mentions, 'message.mentions').map((item, i) => text(item, `message.mentions[${i}]`)),
   }
 }
 

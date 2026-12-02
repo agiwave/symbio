@@ -30,9 +30,14 @@
 
 // ==================== agent ====================
 
+export const ROUTE_AGENT_CHANGES = 'agent/changes'
+export const ROUTE_AGENT_CONSUME = 'agent/consume'
 export const ROUTE_AGENT_NOTIFY = 'agent/notify'
 export const ROUTE_AGENT_PARTICIPANTS_LIST = 'agent/participants/list'
+export const ROUTE_AGENT_PROJECT = 'agent/project'
 export const ROUTE_AGENT_ROOM_DELETED = 'agent/room_deleted'
+export const ROUTE_AGENT_STATS = 'agent/stats'
+export const ROUTE_AGENT_WORKER_READY = 'agent/worker_ready'
 
 // ==================== classify ====================
 
@@ -74,14 +79,6 @@ export const ROUTE_MODEL_PROJECT_TOOLS = 'model/project_tools'
 export const ROUTE_SANDBOX_GRANT = 'sandbox/grant'
 export const ROUTE_SANDBOX_GRANTS = 'sandbox/grants'
 export const ROUTE_SANDBOX_REVOKE = 'sandbox/revoke'
-
-// ==================== session ====================
-
-export const ROUTE_SESSION_CHANGES = 'session/changes'
-export const ROUTE_SESSION_CONSUME = 'session/consume'
-export const ROUTE_SESSION_PROJECT = 'session/project'
-export const ROUTE_SESSION_STATS = 'session/stats'
-export const ROUTE_SESSION_WORKER_READY = 'session/worker_ready'
 
 // ==================== skill ====================
 

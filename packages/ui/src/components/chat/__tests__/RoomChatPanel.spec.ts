@@ -136,6 +136,44 @@ describe('RoomChatPanel 读取与呈现', () => {
     expect(articles[1].get('.message-meta strong').text()).toBe('助手')
   })
 
+  it('引用与 @ 在消息气泡里可见，且 @ 用成员展示名', async () => {
+    hoisted.readVdfs.mockResolvedValue({
+      text: JSON.stringify({
+        ...workspace,
+        messages: [
+          workspace.messages[0],
+          {
+            ...workspace.messages[1],
+            quote: 'm1',
+            mentions: ['me', 'assistant'],
+          },
+        ],
+      }),
+      binary: false,
+      size: 1,
+    })
+    const w = await bench()
+    const second = w.findAll('.message')[1]
+    expect(second.get('.message-reply-label').text()).toBe('引用')
+    expect(second.get('.message-reply-text').text()).toContain('我：第一条')
+    expect(second.findAll('.message-mention').map((node) => node.text())).toEqual([
+      '@我',
+      '@助手',
+    ])
+  })
+
+  it('只有自己一个成员时，空态给出邀请入口而不是「先打个招呼」', async () => {
+    hoisted.readVdfs.mockResolvedValue({
+      text: JSON.stringify({ ...workspace, members: [workspace.members[0]], messages: [] }),
+      binary: false,
+      size: 1,
+    })
+    const w = await bench()
+    expect(w.get('.empty-chat').text()).toContain('邀请一个智能体')
+    await w.get('.empty-chat-btn').trigger('click')
+    expect(w.find('.members-drawer').exists()).toBe(true)
+  })
+
   it('缺 self_id 时谁都不算「我」：消息一律靠左，而不是乱猜', async () => {
     hoisted.readVdfs.mockResolvedValue({
       text: JSON.stringify({ ...workspace, self_id: '' }),
@@ -203,6 +241,48 @@ describe('RoomChatPanel 发送', () => {
     })
     expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('')
     expect(hoisted.readVdfs).toHaveBeenCalledTimes(2)
+  })
+
+  it('引用消息与 @ 成员是独立字段，不被当成正文里的约定', async () => {
+    const w = await bench()
+    // 引用第二条消息（助手发的）
+    await w.findAll('.message')[1].get('.message-reply-btn').trigger('click')
+    expect(w.get('.context-label').text()).toBe('引用')
+    expect(w.get('.context-text').text()).toContain('助手：第二条')
+    // @ 助手
+    await w.get('.mention-trigger').trigger('click')
+    await w.get('.mention-option').trigger('click')
+    await w.get('textarea').setValue('收到')
+    await w.get('textarea').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    expect(hoisted.runVdfsAction).toHaveBeenCalledWith('@vfs/chat/r1', 'send', {
+      text: '收到',
+      images: [],
+      quote: 'm2',
+      mentions: ['assistant'],
+    })
+    // 发送成功即清空指向草稿，不会误带到下一条消息
+    expect(w.find('.composer-context').exists()).toBe(false)
+  })
+
+  it('只带图片时也能保留引用与 @ 的指向', async () => {
+    const w = await bench()
+    await w.findAll('.message')[1].get('.message-reply-btn').trigger('click')
+    await w.get('.mention-trigger').trigger('click')
+    await w.get('.mention-option').trigger('click')
+    w.findComponent(ChatInputArea).vm.$emit('update:attachedImages', [
+      { base64: 'QUJD', mimeType: 'image/png', fileName: '猫.png' },
+    ])
+    await flushPromises()
+    w.findComponent(ChatInputArea).vm.$emit('submit')
+    await flushPromises()
+    expect(hoisted.runVdfsAction).toHaveBeenCalledWith('@vfs/chat/r1', 'send', {
+      text: '',
+      images: [{ mime: 'image/png', b64: 'QUJD', name: '猫.png' }],
+      quote: 'm2',
+      mentions: ['assistant'],
+    })
   })
 
   it('发送图片：与会话同一个输入区，图片随 send 一起走', async () => {

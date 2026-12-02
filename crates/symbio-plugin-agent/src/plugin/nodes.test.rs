@@ -395,7 +395,7 @@ fn vdfs_internal_dirs_conditional() {
         "子会话区段的 kind 是稳定协议词，不随段名变化"
     );
     // 历史打包会话是「进入下一级」之后的资源，同样进导航（不 hidden）。
-    assert_eq!(without[3].name, SEG_HISTORY, "重置归档的会话集合");
+    assert_eq!(without[3].name, SEG_HISTORY, "归档备份的会话集合");
     assert_eq!(without[3].title, TITLE_HISTORY, "展示名才是中文");
     assert!(
         without.iter().all(|n| n.is_dir() && !n.access.write),

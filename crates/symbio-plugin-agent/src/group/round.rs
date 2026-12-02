@@ -13,10 +13,32 @@ use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PortExecContext, PortInput, AGENT_ID, CAPABILITY_VISITOR, PATH,
-    PORT_BINDINGS, SESSION_ID, WORKDIR,
+    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, CAPABILITY_VISITOR,
+    PATH, PORT_BINDINGS, SESSION_ID, WORKDIR,
 };
 use tokio::sync::mpsc;
+
+/// 群聊轮的房间 id：只在本插件内部从轮次上下文传给 `chat_send` 工具，
+/// 不是跨插件的共享词汇——房间里已有地址，别的通道不需要这个键。
+pub(crate) struct ChatRoomIdKey;
+
+impl SymbioKey for ChatRoomIdKey {
+    type Value = String;
+
+    fn name(&self) -> &'static str {
+        "chat_room_id"
+    }
+
+    fn parse(&self, value: &str) -> Option<Self::Value> {
+        Some(value.to_string())
+    }
+
+    fn format(&self, value: &Self::Value) -> String {
+        value.clone()
+    }
+}
+
+pub(crate) const CHAT_ROOM_ID: ChatRoomIdKey = ChatRoomIdKey;
 
 const STAMP_KEY: &str = "stamp";
 const STAMP_ROLE: &str = "role";
@@ -315,6 +337,8 @@ pub struct RoundInput {
     pub user_text: String,
     /// 起点节点：对话是用户那条消息，群聊是提示词快照。`None` = 不写起点。
     pub seed: Option<ChatNode>,
+    /// 群聊轮的房间 id（对话轮为 `None`）。轮内工具可据此识别「当前群聊」。
+    pub room_id: Option<String>,
 }
 
 pub async fn run_round(
@@ -332,8 +356,12 @@ pub async fn run_round(
         prompt,
         user_text,
         seed,
+        room_id: chat_room_id,
     } = input;
     let principal = principal.as_str();
+    if let Some(room_id) = &chat_room_id {
+        ctx.set(CHAT_ROOM_ID, room_id.clone());
+    }
     if ctx
         .get(WORKDIR)
         .is_none_or(|workdir| workdir.trim().is_empty())

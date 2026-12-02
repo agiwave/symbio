@@ -108,7 +108,7 @@ impl SessionRuntime {
 ///
 /// ## 访问位 = 「能不能继续对话」的**唯一**表达式
 ///
-/// 活跃会话 `rw`（可读可写）；归档备份 `r`（只读，见 `commands::reset_session`）。
+/// 活跃会话 `rw`（可读可写）；归档备份 `r`（只读）。
 /// 前端据此决定给不给输入框——不再看 `metadata.packed` 这类场景字段：那等于让
 /// 同一件事（只读）有两个机制口径，而「有没有写能力」本来就该由访问位回答。
 ///
@@ -121,7 +121,7 @@ pub(crate) fn session_node(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode 
 /// **只读**会话节点（访问位 `r`）：子会话记录、历史打包会话。
 ///
 /// 与 [`session_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子会话
-/// 是「父会话派出去的一段执行记录」、历史会话是「重置封存的备份」——两者都不该
+/// 是「父会话派出去的一段执行记录」、历史会话是「归档备份」——两者都不该
 /// 再被写入，因此都从这里出节点（判据在 access，不在任何场景字段上）。
 pub(crate) fn session_node_readonly(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode {
     session_node_with_access(s, rt, false)
@@ -438,16 +438,13 @@ pub(crate) const TITLE_TOOL_ARCHIVES: &str = "工具存档";
 
 /// 历史打包会话目录的路径段与展示名（同 `messages` / `inbox` 的配对约定）。
 ///
-/// 「重置会话」之后，旧会话带着 `metadata.packed = true` 归档（见 `commands`
-/// 的 `reset_session`）。它们**仍然按会话寻址**（凭自己的 id 直取），但不再属于
+/// 旧会话带着 `metadata.packed = true` 归档。它们**仍然按会话寻址**
+/// （凭自己的 id 直取），但不再属于
 /// 任何工作区的活跃会话；这里给它们一个**只读的集合入口**：同工作区的全部
 /// packed 会话，按更新时间倒序。没有输入面——写入 / 删除一律拒绝（备份不是
 /// 可以再编辑的东西）。
 pub(crate) const SEG_HISTORY: &str = "history";
 pub(crate) const TITLE_HISTORY: &str = "历史会话";
-
-/// 默认工作区在清单里的显示名（会话未声明 `workdir` 时归入默认工作区）。
-pub(crate) const DEFAULT_WORKSPACE_NAME: &str = "默认工作区";
 
 /// 历史打包会话目录节点（`list` 与 `stat` 共用同一份形状）。
 ///

@@ -223,7 +223,7 @@ async fn continuation_facts_read_the_target_sessions_stored_workdir() {
     );
     assert_eq!(
         provider.seen_path.lock().unwrap().as_deref(),
-        Some("session/child-1")
+        Some("agent/child-1")
     );
 }
 
@@ -348,18 +348,18 @@ fn principal_frame(id: &str, kind: PrincipalKind, who: &str) -> ChatNode {
 /// 转播进父视图；少认 ⇒ 流式正文收不到。所以四个反例都要钉住。
 #[test]
 fn only_message_item_addresses_are_relayed() {
-    let prefix = "session/child-1/message/";
-    assert!(is_message_item_addr(prefix, "session/child-1/message/m-9"));
+    let prefix = "agent/child-1/message/";
+    assert!(is_message_item_addr(prefix, "agent/child-1/message/m-9"));
     assert!(
-        !is_message_item_addr(prefix, "session/child-1/message"),
+        !is_message_item_addr(prefix, "agent/child-1/message"),
         "集合目录本身不是消息"
     );
     assert!(
-        !is_message_item_addr(prefix, "session/child-1/message/m-9/attachments/a"),
+        !is_message_item_addr(prefix, "agent/child-1/message/m-9/attachments/a"),
         "更深一层不是消息"
     );
     assert!(
-        !is_message_item_addr(prefix, "session/child-1/memory/m-9"),
+        !is_message_item_addr(prefix, "agent/child-1/memory/m-9"),
         "别的集合段不是消息"
     );
     assert!(
@@ -367,7 +367,7 @@ fn only_message_item_addresses_are_relayed() {
         "别的会话的消息与本桥无关"
     );
     assert!(
-        !is_message_item_addr(prefix, "session/child-1/inbox"),
+        !is_message_item_addr(prefix, "agent/child-1/inbox"),
         "输入面不是转播面"
     );
 }

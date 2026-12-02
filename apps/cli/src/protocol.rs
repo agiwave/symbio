@@ -16,7 +16,7 @@ use serde_json::Value;
 use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeStatus};
 
 /// 会话域的**挂载段名**（ASCII）。
-pub(crate) const SESSION_SEG: &str = "session";
+pub(crate) const SESSION_SEG: &str = "agent";
 
 /// 消息集合的**路径段**（ASCII）。
 pub(crate) const MESSAGES_SEG: &str = "message";

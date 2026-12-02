@@ -1,0 +1,732 @@
+//! 群聊参与：每个 Agent（= 一份会话）都是可邀请到群聊的成员。
+//!
+//! 群聊插件只认「成员描述符」与 VDFS `send` 接口；本模块把 Agent 会话投影成
+//! 成员，并在房间有新消息时启动一轮与单人对话相同的执行体
+//! （[`round::run_round`]）。发言者身份由运行时注入，`chat_send` 只是适配层。
+
+use super::plugin::{root_addr, route_json, SessionPlugin};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use symbio_platform::kernel::plugin::{Plugin, PluginError, PluginInvokeRequest};
+use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
+use symbio_plugin_api::routes::{
+    ROUTE_VDFS_ACTION, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_WRITE,
+};
+use symbio_plugin_api::PLUGIN_ID_SESSION;
+use tokio::sync::{mpsc, Mutex};
+
+pub(crate) mod round;
+pub(crate) mod tool;
+
+const MAX_ROUND_ATTEMPTS: u8 = 3;
+const STATE_FILE: &str = "agent-state.json";
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Notification {
+    pub room_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RoomSnapshot {
+    pub room: Room,
+    pub members: Vec<Value>,
+    pub messages: Vec<RoomMessage>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Room {
+    pub title: String,
+    #[serde(default)]
+    pub last_seq: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RoomMessage {
+    #[serde(default)]
+    pub id: String,
+    pub seq: u64,
+    pub principal: Principal,
+    pub text: String,
+    #[serde(default)]
+    pub quote: Option<String>,
+    #[serde(default)]
+    pub mentions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Principal {
+    pub id: String,
+    pub title: String,
+}
+
+/// 一个可参与群聊的 Agent：会话即成员，定义从会话元数据读。
+#[derive(Debug, Clone)]
+pub(crate) struct GroupAgent {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    pub enabled: bool,
+    pub auto_reply: bool,
+}
+
+impl GroupAgent {
+    fn from_summary(summary: &super::types::SessionSummary) -> Self {
+        let meta = &summary.metadata;
+        let default = crate::group::default_instructions();
+        Self {
+            id: summary.id.clone(),
+            name: summary.title.clone(),
+            description: meta
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+                .or_else(|| summary.summary.clone())
+                .unwrap_or_default(),
+            instructions: meta
+                .get("instructions")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+                .unwrap_or(default),
+            enabled: meta.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            auto_reply: meta
+                .get("auto_reply")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        }
+    }
+}
+
+pub(crate) fn default_instructions() -> String {
+    "你是与用户协作的智能体。请结合历史回答用户最新的消息；在群聊中需要发言时调用 chat_send \
+     工具，可以多次发言，也可以在有价值时主动发言。"
+        .to_string()
+}
+
+pub(crate) fn principal_id(id: &str) -> String {
+    format!("agents/{id}")
+}
+
+#[derive(Debug, Default)]
+struct RoomAgentState {
+    last_seq: u64,
+    observed_seq: u64,
+    running_seq: u64,
+    running: bool,
+    dirty: bool,
+    failures: u8,
+}
+
+/// 群聊运行的进程内状态：水位、在跑的任务、已删除房间的墓碑。
+#[derive(Default)]
+pub(crate) struct GroupRuntime {
+    states: Mutex<HashMap<(String, String), RoomAgentState>>,
+    tasks: Mutex<HashMap<(String, String), tokio::task::JoinHandle<()>>>,
+    deleted: Mutex<HashSet<String>>,
+    lifecycle: Mutex<()>,
+}
+
+/// 本插件在群聊里的成员清单（`participants/list`）。
+///
+/// 每个顶层 Agent 会话都是一名可邀请成员；子 Agent 不直接出现在群聊成员表里，
+/// 它们由父 Agent 通过 `agent_run` 委托。
+pub(crate) async fn participants(
+    plugin: &SessionPlugin,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+) -> Result<Vec<Value>, PluginError> {
+    let router = plugin.group_router()?;
+    let root = root_addr(&router, ctx).await?;
+    let store = plugin.convergence.get_store().await?;
+    let agents = store.list_sessions_window(None, None).await?;
+    let mut out = Vec::new();
+    for summary in agents
+        .into_iter()
+        .filter(|s| !crate::types::is_packed(&s.metadata))
+    {
+        let agent = GroupAgent::from_summary(&summary);
+        if !agent.enabled {
+            continue;
+        }
+        out.push(json!({
+            "principal": {
+                "id": principal_id(&agent.id),
+                "title": agent.name,
+            },
+            "source_plugin": PLUGIN_ID_SESSION,
+            "description": agent.description,
+            "detail_ref": format!("{root}/{PLUGIN_ID_SESSION}/{}", agent.id),
+            "membership": {
+                "auto_join": false,
+                "required": false,
+                "removable": true,
+            }
+        }));
+    }
+    Ok(out)
+}
+
+impl SessionPlugin {
+    pub(crate) fn group_router(&self) -> Result<Arc<dyn Plugin>, PluginError> {
+        self.get_parent()
+            .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))
+    }
+
+    /// 房间有新消息：按成员水位与被 @ 情况为每个 Agent 排一轮。
+    pub(crate) fn schedule_group(
+        self: &Arc<Self>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        dirty_only: bool,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        let plugin = self.clone();
+        let ctx = ctx.clone();
+        let room_id = room_id.to_string();
+        Box::pin(async move {
+            if let Err(error) = plugin
+                .schedule_group_inner(&ctx, &room_id, dirty_only)
+                .await
+            {
+                symbio_plugin_api::plugin_warn!("agent", "调度群聊 {room_id} 失败：{error}");
+            }
+        })
+    }
+
+    async fn schedule_group_inner(
+        self: &Arc<Self>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        dirty_only: bool,
+    ) -> Result<(), String> {
+        if self.group.deleted.lock().await.contains(room_id) {
+            return Ok(());
+        }
+        let router = self.group_router().map_err(|error| error.to_string())?;
+        let root = root_addr(&router, ctx).await.map_err(|e| e.to_string())?;
+        let content = route_json(
+            &router,
+            ctx,
+            ROUTE_VDFS_READ,
+            room_id,
+            json!({ "path": format!("{root}/chat/{room_id}/room.json") }),
+        )
+        .await?;
+        let text = content
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "群聊快照缺少 text 字段".to_string())?;
+        let snapshot: RoomSnapshot =
+            serde_json::from_str(text).map_err(|e| format!("解析群聊快照失败：{e}"))?;
+        let latest = snapshot
+            .messages
+            .last()
+            .map(|message| message.seq)
+            .unwrap_or(snapshot.room.last_seq);
+        let store = self
+            .convergence
+            .get_store()
+            .await
+            .map_err(|error| error.to_string())?;
+        let agents = store
+            .list_sessions_window(None, None)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut starts = Vec::new();
+        for summary in agents
+            .into_iter()
+            .filter(|s| !crate::types::is_packed(&s.metadata))
+        {
+            let agent = GroupAgent::from_summary(&summary);
+            if !agent.enabled {
+                continue;
+            }
+            let principal_id = principal_id(&agent.id);
+            if !snapshot.members.iter().any(|member| {
+                member
+                    .get("principal")
+                    .and_then(|value| value.get("id"))
+                    .and_then(Value::as_str)
+                    == Some(principal_id.as_str())
+            }) {
+                continue;
+            }
+            let persisted = self
+                .read_watermark(&router, ctx, &root, room_id, &principal_id)
+                .await;
+            let key = (room_id.to_string(), principal_id.clone());
+            let mut states = self.group.states.lock().await;
+            let state = states.entry(key.clone()).or_insert(RoomAgentState {
+                last_seq: persisted,
+                observed_seq: persisted,
+                ..Default::default()
+            });
+            let unseen = snapshot.messages.iter().any(|message| {
+                message.seq > state.observed_seq && message.principal.id != principal_id
+            });
+            let mentioned = snapshot.messages.iter().any(|message| {
+                message.seq > state.observed_seq
+                    && message.principal.id != principal_id
+                    && message.mentions.contains(&principal_id)
+            });
+            state.observed_seq = state.observed_seq.max(latest);
+            let start = if dirty_only {
+                if state.dirty {
+                    state.dirty = false;
+                    if state.running {
+                        state.dirty = true;
+                        false
+                    } else {
+                        state.running = true;
+                        state.running_seq = latest;
+                        true
+                    }
+                } else {
+                    false
+                }
+            } else if mentioned || (agent.auto_reply && unseen) {
+                if state.running {
+                    state.dirty = true;
+                    false
+                } else {
+                    state.running = true;
+                    state.running_seq = latest;
+                    state.failures = 0;
+                    true
+                }
+            } else {
+                false
+            };
+            drop(states);
+            if start {
+                starts.push((key, agent, snapshot.clone()));
+            }
+        }
+        for (key, agent, snapshot) in starts {
+            let _guard = self.group.lifecycle.lock().await;
+            if self.group.deleted.lock().await.contains(room_id) {
+                if let Some(state) = self.group.states.lock().await.get_mut(&key) {
+                    state.running = false;
+                }
+                continue;
+            }
+            self.group
+                .tasks
+                .lock()
+                .await
+                .retain(|_, task| !task.is_finished());
+            let plugin = self.clone();
+            let ctx = ctx.clone();
+            let room_id = room_id.to_string();
+            let task_key = key.clone();
+            let task = tokio::spawn(async move {
+                plugin
+                    .run_group_agent(task_key, ctx, room_id, agent, snapshot)
+                    .await;
+            });
+            self.group.tasks.lock().await.insert(key, task);
+        }
+        Ok(())
+    }
+
+    async fn run_group_agent(
+        self: Arc<Self>,
+        key: (String, String),
+        ctx: Arc<dyn PluginInvokeRequest>,
+        room_id: String,
+        agent: GroupAgent,
+        snapshot: RoomSnapshot,
+    ) {
+        let round_seq = snapshot
+            .messages
+            .last()
+            .map(|message| message.seq)
+            .unwrap_or(snapshot.room.last_seq);
+        let result = self
+            .run_group_agent_inner(&ctx, &room_id, &agent, &snapshot)
+            .await;
+        if let Err(error) = &result {
+            symbio_plugin_api::plugin_warn!(
+                "agent",
+                "群聊 {room_id} 中的 {} 失败：{error}",
+                agent.id
+            );
+        }
+        let mut succeeded = result.is_ok();
+        if succeeded {
+            if let Ok(router) = self.group_router() {
+                match root_addr(&router, &ctx).await {
+                    Ok(root) => {
+                        if let Err(error) = self
+                            .write_watermark(
+                                &router,
+                                &ctx,
+                                &root,
+                                &room_id,
+                                &principal_id(&agent.id),
+                                round_seq,
+                            )
+                            .await
+                        {
+                            symbio_plugin_api::plugin_warn!("agent", "写入群聊水位失败：{error}");
+                            succeeded = false;
+                        }
+                    }
+                    Err(error) => {
+                        symbio_plugin_api::plugin_warn!("agent", "写入群聊水位失败：{error}");
+                        succeeded = false;
+                    }
+                }
+            } else {
+                succeeded = false;
+            }
+        }
+        self.complete_group_round(&key, succeeded, round_seq).await;
+        self.schedule_group(&ctx, &room_id, true).await;
+    }
+
+    async fn complete_group_round(&self, key: &(String, String), succeeded: bool, round_seq: u64) {
+        let mut states = self.group.states.lock().await;
+        if let Some(state) = states.get_mut(key) {
+            state.running = false;
+            if succeeded {
+                state.last_seq = state.last_seq.max(round_seq);
+                state.failures = 0;
+            } else {
+                state.failures = state.failures.saturating_add(1);
+                state.dirty = state.failures < MAX_ROUND_ATTEMPTS;
+            }
+        }
+    }
+
+    async fn run_group_agent_inner(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        agent: &GroupAgent,
+        snapshot: &RoomSnapshot,
+    ) -> Result<(), String> {
+        let router = self.group_router().map_err(|e| e.to_string())?;
+        let root = root_addr(&router, ctx).await.map_err(|e| e.to_string())?;
+        let principal_id = principal_id(&agent.id);
+        let detail_ref = work_path(&root, room_id, &principal_id);
+        self.report_progress(
+            ctx,
+            room_id,
+            &principal_id,
+            "working",
+            "正在读取群聊",
+            &detail_ref,
+        )
+        .await;
+        let prompt = build_prompt(agent, room_id, snapshot);
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
+        let round_seq = snapshot
+            .messages
+            .last()
+            .map(|message| message.seq)
+            .unwrap_or(snapshot.room.last_seq);
+        let sink = Arc::new(
+            round::VdfsSink::create(router.clone(), ctx.clone(), detail_ref.clone()).await?,
+        );
+        let seed = ChatNode {
+            id: format!("prompt-{round_seq}"),
+            msg_type: Some(NodeKind::Body),
+            content: Some(MessageContent::Text(prompt.clone())),
+            status: Some(NodeStatus::Completed),
+            ..Default::default()
+        };
+        let input = round::RoundInput {
+            scope: room_id.to_string(),
+            agent_id: agent.id.clone(),
+            principal: principal_id.clone(),
+            round_seq,
+            prompt,
+            user_text: "请根据以上群聊上下文完成本轮工作。".into(),
+            seed: Some(seed),
+            room_id: Some(room_id.to_string()),
+        };
+        let round = round::run_round(router.clone(), ctx, input, sink, progress_tx);
+        tokio::pin!(round);
+        let outcome = loop {
+            tokio::select! {
+                result = &mut round => break result,
+                Some(update) = progress_rx.recv() => {
+                    let text = if update.status == "failed" || update.status == "aborted" {
+                        update.text.clone()
+                    } else {
+                        "正在处理".to_string()
+                    };
+                    self.report_progress(ctx, room_id, &principal_id, &update.status, &text, &detail_ref).await;
+                }
+            }
+        };
+        match outcome {
+            Ok(_) => {
+                let replied = room_last_seq(&router, ctx, &root, room_id)
+                    .await
+                    .is_some_and(|seq| seq > snapshot.room.last_seq);
+                let text = if replied { "已回复" } else { "本轮结束" };
+                self.report_progress(ctx, room_id, &principal_id, "idle", text, &detail_ref)
+                    .await;
+            }
+            Err(error) => {
+                self.report_progress(ctx, room_id, &principal_id, "error", &error, &detail_ref)
+                    .await;
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    async fn report_progress(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        principal_id: &str,
+        status: &str,
+        text: &str,
+        detail_ref: &str,
+    ) {
+        let Ok(router) = self.group_router() else {
+            return;
+        };
+        let Ok(root) = root_addr(&router, ctx).await else {
+            return;
+        };
+        if let Err(error) = route_json(
+            &router,
+            ctx,
+            ROUTE_VDFS_ACTION,
+            "agent-progress",
+            json!({
+                "path": format!("{root}/chat/{room_id}"),
+                "action": "progress",
+                "payload": {
+                    "principal_id": principal_id,
+                    "status": status,
+                    "text": text.chars().take(4000).collect::<String>(),
+                    "detail_ref": detail_ref
+                }
+            }),
+        )
+        .await
+        {
+            symbio_plugin_api::plugin_warn!("agent", "更新成员进展失败：{error}");
+        }
+    }
+
+    async fn read_watermark(
+        &self,
+        router: &Arc<dyn Plugin>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        root: &str,
+        room_id: &str,
+        principal_id: &str,
+    ) -> u64 {
+        let path = state_path(root, room_id, principal_id);
+        match route_json(
+            router,
+            ctx,
+            ROUTE_VDFS_READ,
+            "agent-state",
+            json!({ "path": path }),
+        )
+        .await
+        {
+            Ok(value) => value
+                .get("text")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|value| value.get("last_seq").and_then(Value::as_u64))
+                .unwrap_or_default(),
+            Err(_) => 0,
+        }
+    }
+
+    async fn write_watermark(
+        &self,
+        router: &Arc<dyn Plugin>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        root: &str,
+        room_id: &str,
+        principal_id: &str,
+        last_seq: u64,
+    ) -> Result<(), String> {
+        let path = state_path(root, room_id, principal_id);
+        route_json(
+            router,
+            ctx,
+            ROUTE_VDFS_WRITE,
+            "agent-state",
+            json!({
+                "path": path,
+                "text": json!({ "last_seq": last_seq }).to_string()
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn cancel_group_room(&self, room_id: &str) -> usize {
+        let tasks = {
+            let _guard = self.group.lifecycle.lock().await;
+            self.group.deleted.lock().await.insert(room_id.to_string());
+            let mut tasks = self.group.tasks.lock().await;
+            let keys = tasks
+                .keys()
+                .filter(|(room, _)| room == room_id)
+                .cloned()
+                .collect::<Vec<_>>();
+            keys.into_iter()
+                .filter_map(|key| tasks.remove(&key))
+                .collect::<Vec<_>>()
+        };
+        let count = tasks.len();
+        for task in tasks {
+            task.abort();
+            match task.await {
+                Ok(()) => {}
+                Err(error) if error.is_cancelled() => {}
+                Err(error) => symbio_plugin_api::plugin_warn!(
+                    "agent",
+                    "等待群聊 {room_id} 任务退出失败：{error}"
+                ),
+            }
+        }
+        count
+    }
+
+    pub(crate) async fn delete_group_room_work(&self, room_id: &str) {
+        self.cancel_group_room(room_id).await;
+        self.group
+            .states
+            .lock()
+            .await
+            .retain(|(room, _), _| room != room_id);
+    }
+
+    /// 装配后的恢复：把已有房间里还没接上的成员重新排一轮。
+    pub(crate) async fn recover_group_rooms(self: &Arc<Self>, ctx: &Arc<dyn PluginInvokeRequest>) {
+        let Ok(router) = self.group_router() else {
+            return;
+        };
+        let Ok(root) = root_addr(&router, ctx).await else {
+            return;
+        };
+        let Ok(response) = route_json(
+            &router,
+            ctx,
+            ROUTE_VDFS_LIST,
+            "agent-recover",
+            json!({ "path": format!("{root}/chat") }),
+        )
+        .await
+        else {
+            return;
+        };
+        let Some(items) = response.get("items").and_then(Value::as_array) else {
+            return;
+        };
+        for item in items {
+            if item.get("kind").and_then(Value::as_str) != Some("dir") {
+                continue;
+            }
+            let Some(room_id) = item.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let room_id = room_id.to_string();
+            let plugin = self.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                plugin.schedule_group(&ctx, &room_id, false).await;
+            });
+        }
+    }
+}
+
+fn state_path(root: &str, room_id: &str, principal_id: &str) -> String {
+    let key = member_key(principal_id);
+    format!("{root}/chat/{room_id}/participant_data/{key}/{STATE_FILE}")
+}
+
+fn member_key(value: &str) -> String {
+    value.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn work_path(root: &str, room_id: &str, principal_id: &str) -> String {
+    format!(
+        "{root}/chat/{room_id}/participant_data/{}/work.stream",
+        member_key(principal_id)
+    )
+}
+
+fn build_prompt(agent: &GroupAgent, room_id: &str, snapshot: &RoomSnapshot) -> String {
+    let mut history = Vec::new();
+    let mut total = 0usize;
+    for message in snapshot.messages.iter().rev() {
+        let text: String = message.text.chars().take(4000).collect();
+        let mut marks = Vec::new();
+        if let Some(quote) = &message.quote {
+            marks.push(format!("引用 {quote}"));
+        }
+        if !message.mentions.is_empty() {
+            marks.push(format!("@ {}", message.mentions.join("、")));
+        }
+        let marks = if marks.is_empty() {
+            String::new()
+        } else {
+            format!("（{}）", marks.join("；"))
+        };
+        let line = format!(
+            "[{}] {}. {}（{}）{}：{}",
+            message.id, message.seq, message.principal.title, message.principal.id, marks, text
+        );
+        total += line.len();
+        if total > 32 * 1024 && !history.is_empty() {
+            break;
+        }
+        history.push(line);
+    }
+    history.reverse();
+    format!(
+        concat!(
+            "{}\\n\\n你正在参与群聊「{}」（房间 id：{}）。以下是最近历史：\\n{}\\n\\n",
+            "要在这个群聊中发言，请调用 chat_send 工具；本轮可以调用多次来发送多条消息，",
+            "也可以用 quote 引用哪条消息（用历史每行方括号里的消息 id）",
+            "或用 mentions 点名成员（用括号里的主体 id）。也可以在没有人要求你说话时主动发言。",
+            "历史行里的「引用 <id>」和「@ <主体 id>」是别的成员留下的指向信息；",
+            "有人 @ 你时应当回应，回应时用 quote 指向那条消息。",
+            "没有要说的就不要调用工具，直接结束本轮即可——不要输出 [NO_REPLY] 之类的占位符。",
+            "不要复述工具调用过程。"
+        ),
+        agent.instructions,
+        snapshot.room.title,
+        room_id,
+        history.join("\\n")
+    )
+}
+
+async fn room_last_seq(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    root: &str,
+    room_id: &str,
+) -> Option<u64> {
+    let value = route_json(
+        router,
+        ctx,
+        ROUTE_VDFS_READ,
+        room_id,
+        json!({ "path": format!("{root}/chat/{room_id}/room.json") }),
+    )
+    .await
+    .ok()?;
+    let text = value.get("text")?.as_str()?;
+    let snapshot: RoomSnapshot = serde_json::from_str(text).ok()?;
+    Some(snapshot.room.last_seq)
+}

@@ -44,7 +44,6 @@ symbio-plugin-plugin_manager = { path = "../symbio-plugin-plugin_manager" }
 symbio-plugin-profile = { path = "../symbio-plugin-profile" }
 symbio-plugin-reputation = { path = "../symbio-plugin-reputation" }
 symbio-plugin-sandbox = { path = "../symbio-plugin-sandbox" }
-symbio-plugin-session = { path = "../symbio-plugin-session" }
 symbio-plugin-setting = { path = "../symbio-plugin-setting" }
 symbio-plugin-skill = { path = "../symbio-plugin-skill" }
 symbio-plugin-slo = { path = "../symbio-plugin-slo" }

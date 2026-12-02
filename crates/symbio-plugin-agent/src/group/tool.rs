@@ -1,0 +1,171 @@
+//! `chat_send`：智能体在群聊里发言的模型侧工具。
+//!
+//! 工具归 **agent**，不归 chat：发言者可能是智能体，也可能是 Telegram 等其它通道；
+//! 群聊插件只提供与身份无关的 VDFS `send` 接口（发送者、引用目标、@ 名单都是接口
+//! 字段），本工具只是「智能体这一种发言者」的适配层。
+//!
+//! 发送者身份来自运行时上下文（[`AGENT_ID`]），不从模型参数读取——模型不能自报
+//! 成别人。引用目标用房间历史里本来就可见的消息 id；@ 名单用成员主体 id，由群聊
+//! 插件校验成员资格。
+
+use super::round::CHAT_ROOM_ID;
+use crate::plugin::{root_addr, route_json, SessionPlugin};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use std::sync::{Arc, Weak};
+use symbio_plugin_api::routes::ROUTE_VDFS_ACTION;
+use symbio_plugin_api::{
+    missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
+    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
+    PortInput, PortOutcome, AGENT_ID,
+};
+
+pub struct ChatSendTool {
+    plugin: Weak<SessionPlugin>,
+}
+
+impl ChatSendTool {
+    pub fn new(plugin: Weak<SessionPlugin>) -> Self {
+        Self { plugin }
+    }
+
+    pub fn meta(&self) -> CapabilityMeta {
+        CapabilityMeta {
+            name: "chat_send".to_string(),
+            description: "向群聊发送一条消息。发送者由运行时自动确定（当前智能体），不能伪造。\
+                群聊轮中可省略 room_id；用 quote 引用某条消息（房间历史里的方括号 id），\
+                用 mentions 指定要 @ 的成员主体 id（引用消息与 @ 成员是两个不同的概念）。\
+                一轮可以多次调用发送多条消息，也可以主动发言；没有要说的就不要调用。"
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "要发送的正文"
+                    },
+                    "room_id": {
+                        "type": "string",
+                        "description": "群聊房间 id；在群聊轮中省略即当前房间"
+                    },
+                    "quote": {
+                        "type": "string",
+                        "description": "要引用的消息 id（房间历史每行方括号里的值，可选）"
+                    },
+                    "mentions": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "要 @ 的成员主体 id 列表（可选，必须是房间成员）"
+                    }
+                },
+                "required": ["text"]
+            }),
+            category: Some(CapabilityCategory::Chat),
+            // 发言是普通会话行为；默认 Medium 会让每次自动回复都停在审批闸门前。
+            risk: Some(CapabilityRiskLevel::Low),
+            ..Default::default()
+        }
+    }
+}
+
+#[async_trait]
+impl PortExecutor for ChatSendTool {
+    async fn execute(&self, exec: PortExecContext, input: PortInput) -> PortOutcome {
+        let Some(ctx) = exec.ctx else {
+            return missing_caller();
+        };
+        port_result(self.run(input.payload, ctx).await)
+    }
+}
+
+impl ChatSendTool {
+    async fn run(
+        &self,
+        args: Value,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> Result<Value, PluginError> {
+        let plugin = self.plugin.upgrade().ok_or_else(|| {
+            PluginError::InternalError("智能体工具的宿主插件已被释放".to_string())
+        })?;
+        let router = plugin.group_router()?;
+        let room_id = args
+            .get("room_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| ctx.get(CHAT_ROOM_ID))
+            .ok_or_else(|| {
+                PluginError::ValidationError(
+                    "缺少 room_id：不在群聊轮中调用时需显式指定房间".to_string(),
+                )
+            })?;
+        let text = args
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            return Err(PluginError::ValidationError("消息正文不能为空".to_string()));
+        }
+        // 发送者只能来自运行时：模型参数里没有 principal_id 这一格。
+        let principal = ctx
+            .get(AGENT_ID)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                PluginError::ValidationError("缺少调用者身份，无法确定发言者".to_string())
+            })?;
+        let quote = match args.get("quote") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) if !value.trim().is_empty() => {
+                Some(value.trim().to_string())
+            }
+            Some(_) => {
+                return Err(PluginError::ValidationError(
+                    "quote 必须是被引用消息的 id（字符串）".to_string(),
+                ))
+            }
+        };
+        let mentions = match args.get("mentions") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str().map(str::to_string).ok_or_else(|| {
+                        PluginError::ValidationError(
+                            "mentions 必须是由主体 id 组成的字符串数组".to_string(),
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => {
+                return Err(PluginError::ValidationError(
+                    "mentions 必须是字符串数组".to_string(),
+                ))
+            }
+        };
+        let root = root_addr(&router, &ctx)
+            .await
+            .map_err(|error| PluginError::InternalError(error.to_string()))?;
+        let data = route_json(
+            &router,
+            &ctx,
+            ROUTE_VDFS_ACTION,
+            "agent-chat-send",
+            json!({
+                "path": format!("{root}/chat/{room_id}"),
+                "action": "send",
+                "payload": {
+                    "text": text,
+                    "principal_id": principal,
+                    "quote": quote,
+                    "mentions": mentions,
+                }
+            }),
+        )
+        .await
+        .map_err(PluginError::InternalError)?;
+        Ok(data.get("data").cloned().unwrap_or(Value::Null))
+    }
+}

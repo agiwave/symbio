@@ -16,7 +16,7 @@ impl: done
 > 文件清单与行数属**结构事实**，由代码生成，
 > 见 [当前事实表](../../../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表")，本文件不抄。
 > 相关：`crates/symbio-providers/src/orchestrator/mod.rs`（环的形状与收口点，编排 runner 的现行 owner）、
-> [`../README.md`](../../README.md "crates/symbio-plugin-session/README")（现行机制与配置面）
+> [../README.md](../../README.md "crates/symbio-plugin-agent/README")（现行机制与配置面）
 
 ---
 

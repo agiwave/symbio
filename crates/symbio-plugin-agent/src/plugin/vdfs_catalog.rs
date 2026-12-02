@@ -31,14 +31,18 @@ impl SessionPlugin {
                 // （否则列表底部会多一个「设置」项）。
                 //
                 // **本清单即工作区清单**：只列活跃会话，同一工作区只留最近一条
-                // （见 `types::active_workspace_sessions`）。投影在截页**之前**做，
+                // 过滤在截页**之前**做，
                 // 否则被折叠掉的条目会占掉一页的名额，用户看到的页长与游标就对不上；
                 // 因此这里取全量、投影、再按游标截页。
                 let all = self
                     .list_sessions_window(None, None)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                let projected = super::super::types::active_workspace_sessions(all);
+                // 不按工作区折叠：每个 Agent 都独立列出；归档备份不进主清单。
+                let projected: Vec<_> = all
+                    .into_iter()
+                    .filter(|s| !super::super::types::is_packed(&s.metadata))
+                    .collect();
                 let start = before
                     .and_then(|cursor| projected.iter().position(|s| s.id == cursor))
                     .map(|i| i + 1)
@@ -50,29 +54,7 @@ impl SessionPlugin {
                     .collect();
                 // 选项定义与「是哪个会话」无关 ⇒ 一次算好，清单里逐项复用
                 let schema = self.session_schema().await;
-                let mut nodes = self.nodes_of_sessions(&sessions, &schema).await;
-                // **本清单即工作区清单**（一个工作区一个活跃会话）：条目名用工作区的
-                // 短目录名，而不是会话自己的话题标题——用户在这一层找的是「哪个项目」。
-                // 没有 workdir 的会话属于默认工作区。标题已承担工作区名，标签里那份
-                // 同名标签随之收掉（同一事实不在一张卡片上出现两次）。
-                for n in &mut nodes {
-                    let base = n
-                        .attributes
-                        .get("metadata")
-                        .and_then(super::super::types::workdir_basename);
-                    n.title = base
-                        .clone()
-                        .unwrap_or_else(|| DEFAULT_WORKSPACE_NAME.to_string());
-                    if let Some(base) = base {
-                        if let Some(tags) = n
-                            .attributes
-                            .get_mut("meta_tags")
-                            .and_then(serde_json::Value::as_array_mut)
-                        {
-                            tags.retain(|t| t.as_str() != Some(base.as_str()));
-                        }
-                    }
-                }
+                let nodes = self.nodes_of_sessions(&sessions, &schema).await;
                 Ok(VdfsResponse::list(nodes))
             }
             VdfsRequest::Stat => {
@@ -88,9 +70,9 @@ impl SessionPlugin {
                 // 含 agent 目录扫描），因此**列 / stat 会话挂载根**比 stat 某个会话贵。
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
                 Ok(VdfsResponse::Stat(
-                    VdfsNode::dir("", "会话", VdfsAccess::LIST).with_new_type(Some(
-                        VdfsNewType::new(EXT_SESSION, "会话")
-                            .with_description("新建会话")
+                    VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
+                        VdfsNewType::new(EXT_SESSION, "智能体")
+                            .with_description("新建智能体")
                             .with_schema_opt(self.session_schema().await),
                     )),
                 ))
@@ -207,37 +189,6 @@ impl SessionPlugin {
                     data: None,
                 }))
             }
-            // 重置（见 `commands::reset_session`）：把当前会话打包成备份，同工作区
-            // 另起一个继承配置的新会话。守卫失败（运行中 / 已打包 / 工作区已有
-            // 活跃会话）不是调用方错误，用 `ok: false` + 文案回答——动作本身
-            // 已受理，只是被守卫拒绝。
-            VdfsRequest::Action { action, .. }
-                if action == super::super::commands::ACTION_RESET =>
-            {
-                self.session_of(id).await?;
-                match self.reset_session(id).await {
-                    Ok(new_id) => Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
-                        ok: true,
-                        message: "已打包历史并新建会话".to_string(),
-                        // `effects`：动作完成后的后续动作（前端只按 kind 执行）。
-                        // 重置把旧会话归档、另建一条，故列表要刷新，选中落到新会话。
-                        data: Some(serde_json::json!({
-                            "id": new_id,
-                            "effects": [
-                                { "kind": "refresh-list" },
-                                { "kind": "select", "id": new_id },
-                            ],
-                        })),
-                    })),
-                    Err(e) => Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
-                        ok: false,
-                        message: e.to_string(),
-                        data: None,
-                    })),
-                }
-            }
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -334,9 +285,9 @@ impl SessionPlugin {
         }
     }
 
-    /// 历史打包会话（`<id>/history[/<packed>]`）：重置归档的**只读集合**。
+    /// 历史打包会话（`<id>/history[/<packed>]`）：归档备份的**只读集合**。
     ///
-    /// 成员判据只有两条，且都从数据推导（见 `commands::reset_session`）：
+    /// 成员判据只有两条，且都从数据推导：
     /// `metadata.packed == true` + 与锚会话**同一工作区**（`workdir` 相等；两者都
     /// 无 `workdir` = 同属默认工作区）。锚会话自己不算成员——它就是「当前」。
     ///

@@ -100,7 +100,7 @@ impl SessionPlugin {
             // 「值来自外部（节点 metadata），提交只回纯字段值」——与各贡献方的
             // `form` 字段（如 `heartbeat`）同一绑定
             binding: "option".to_string(),
-            title_fallback: Some("会话选项".to_string()),
+            title_fallback: Some("智能体选项".to_string()),
             sections: vec![DetailSection {
                 title: None,
                 collapsed: false,
@@ -118,11 +118,6 @@ impl SessionPlugin {
 ///   历史打包会话 / 工作目录树）在 VDFS 上是「会话同名目录」，由页面层
 ///   `browseInto(节点路径)` 进入。它是**纯导航**、与访问位无关，位置由前端机制
 ///   固定在动作区最右端（`mergeDetailActions`）。
-/// - **重置会话**（`reset`）：打包当前会话为备份、同工作区另起一个继承配置的
-///   新会话（实现见 `commands::reset_session`，经 `vdfs/action` 执行）。守卫
-///   （运行中 / 已打包 / 工作区已有活跃会话）在后端回答——前端动作区只渲染，
-///   不预先判断。
-///
 /// - **删除**（`delete`）：机制内置动作（任何可写节点都能删）。这里**自己声明**
 ///   而不交给访问层补：本定义同时挂在清单条目与 `new_type.schema` 两处，要求逐字节
 ///   相同（一处真相、两处投递）；访问层只补「单实例 schema」，补在这里会只落在
@@ -133,17 +128,6 @@ impl SessionPlugin {
 /// 机制键，前端只有一份求值实现。
 fn session_detail_actions() -> Vec<DetailAction> {
     vec![
-        DetailAction {
-            id: super::commands::ACTION_RESET.to_string(),
-            label: "重置会话".to_string(),
-            style: "secondary".to_string(),
-            when: Some(DetailCondition {
-                key: "is_existing".to_string(),
-                equals: Some(json!(true)),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
         DetailAction {
             id: "open-container".to_string(),
             label: "进入下一级".to_string(),

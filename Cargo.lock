@@ -4410,7 +4410,6 @@ dependencies = [
  "symbio-plugin-profile",
  "symbio-plugin-reputation",
  "symbio-plugin-sandbox",
- "symbio-plugin-session",
  "symbio-plugin-setting",
  "symbio-plugin-skill",
  "symbio-plugin-slo",
@@ -4496,12 +4495,24 @@ name = "symbio-plugin-agent"
 version = "0.1.14"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "dashmap",
+ "futures",
+ "glob",
+ "grep",
+ "indexmap 2.14.2",
+ "notify",
  "serde",
  "serde_json",
+ "symbio-platform",
  "symbio-plugin-api",
+ "symbio-providers",
+ "tempfile",
+ "time",
  "tokio",
  "tracing",
+ "url",
+ "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -4856,31 +4867,6 @@ dependencies = [
  "symbio-providers",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "symbio-plugin-session"
-version = "0.1.14"
-dependencies = [
- "async-trait",
- "dashmap",
- "futures",
- "glob",
- "grep",
- "indexmap 2.14.2",
- "notify",
- "serde",
- "serde_json",
- "symbio-platform",
- "symbio-plugin-api",
- "symbio-providers",
- "tempfile",
- "time",
- "tokio",
- "tracing",
- "url",
- "uuid",
- "zip",
 ]
 
 [[package]]

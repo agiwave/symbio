@@ -32,7 +32,7 @@
 use super::chat_session::MessageChange;
 use super::paths::session_id_from_new_path;
 use super::plugin::SessionPlugin;
-use super::types::{is_packed, workspace_key, Session};
+use super::types::Session;
 use serde_json::{json, Value};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequestExt};
@@ -43,13 +43,6 @@ use symbio_platform::kernel::vdfs::{
 };
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
-
-/// 「重置会话」动作的标识（`action(<id>, ACTION_RESET)`）。
-///
-/// 会话域自有词汇：把当前会话打包归档（`metadata.packed`），并在同一工作区
-/// 新建一个继承配置的活跃会话。与「删除」「清空」不同，它不销毁任何历史——
-/// 旧会话整体成为备份（见 [`SessionPlugin::reset_session`]）。
-pub(crate) const ACTION_RESET: &str = "reset";
 
 impl SessionPlugin {
     // ==================== 会话本体：新建 / 覆盖 ====================
@@ -106,39 +99,6 @@ impl SessionPlugin {
             return Err(VdfsError::Forbidden(
                 "会话内部创建凭据只能新建具名会话，不能覆盖或匿名创建".into(),
             ));
-        }
-
-        // 一工作区一活跃会话：**匿名新建**（UI 的「新建会话」——只说建在哪，不说
-        // 叫什么）若目标工作区已有活跃会话，不建第二份，直接把既有会话的 id 交回
-        // （`created: false`）。调用方按 id 选中即可，前端因此不需要认识「工作区」
-        // 或「既有会话」这类业务概念——它只看到「新建返回了一个 id」。
-        //
-        // 具名目标是显式指定身份（CLI `--session`），不走这条：那里的语义是
-        // 「在这个地址上建/改」，与「新建会话」不是同一件事。
-        if existing.is_none() && content.create && named.is_none() {
-            let workdir = obj
-                .get("metadata")
-                .and_then(|m| m.get("workdir"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
-            let all = store
-                .list_sessions_window(None, None)
-                .await
-                .map_err(vdfs_from_plugin_error)?;
-            // 判据与主清单同源（`active_workspace_sessions`）：同一工作区键
-            // （缺省 = 默认工作区）只允许一个活跃会话，已有就交回它。
-            if let Some(active) = all
-                .iter()
-                .find(|s| !is_packed(&s.metadata) && workspace_key(&s.metadata) == workdir)
-            {
-                return Ok(VdfsResponse::Write(VdfsWriteResponse {
-                    name: Some(active.id.clone()),
-                    created: false,
-                }));
-            }
         }
 
         // 新建：`create` 意图 + 目标不存在。
@@ -284,105 +244,6 @@ impl SessionPlugin {
         }
         // 兜底：连续 8 次都撞（概率约 1e-67）时宁可长一点也要保证唯一
         uuid::Uuid::new_v4().to_string()
-    }
-
-    /// 重置会话：**打包当前会话为备份，同工作区另起一个继承配置的新会话**。
-    ///
-    /// 「一个工作区只有一个活跃会话」的配套出口：历史不值得继续但工作区还要用
-    /// 时，用户需要的是「旧账封存、从零再来」，而不是把备份删掉。做法因此是：
-    ///
-    /// 1. 当前会话打 `packed = true`（+ `packed_at` 秒级时间戳）——此后它从主
-    ///    清单的活跃投影里消失，只在 `<id>/history` 只读集合里出现；
-    /// 2. 新建一个会话，metadata **继承当前会话**（workdir / agent / model /
-    ///    风险等级 / 心跳…），但**不继承**身份与内容类键（`title` 由新会话自己
-    ///    从首条消息派生；`packed` / `last_message_preview` 是旧内容的投影；
-    ///    `parent_session_id` 是旧会话的归属）；
-    /// 3. 返回新会话 id——调用方（前端机制）据此把选中切过去。
-    ///
-    /// ## 守卫（三道，按序）
-    ///
-    /// - **运行中不重置**：在途一轮的落库还没结束，此刻打包会把半截转写封存
-    ///   成备份。先中止（`action abort`）再重置。
-    /// - **已打包不重置**：备份不是可以再编辑的东西，对它重置等于把备份顶替成
-    ///   活跃会话，历史就丢了。
-    /// - **工作区已有活跃会话不重置**：正常不变式下不可达（重置出的新会话就是
-    ///   唯一活跃会话）；可达即说明不变式已破，此时再建一个只会越破越深。
-    ///
-    /// ## 变更发射
-    ///
-    /// 旧会话（`packed` 标记）与新会话各发一次粗粒度信号：前者让主清单把它摘出
-    ///    活跃投影，后者让清单多出新条目。两次都不可省（见模块头「变更发射都在
-    ///    这里」）。
-    pub(crate) async fn reset_session(&self, id: &str) -> Result<String, PluginError> {
-        let mut session = self.session_of(id).await.map_err(|e| match e {
-            VdfsError::NotFound(m) => PluginError::NotFound(m),
-            other => PluginError::InternalError(other.to_string()),
-        })?;
-        if self.runtime_of(id).await.working {
-            return Err(PluginError::ValidationError(
-                "会话正在运行，请先中止在途轮次再重置".to_string(),
-            ));
-        }
-        if is_packed(&session.metadata) {
-            return Err(PluginError::ValidationError(
-                "已归档的备份会话不可重置".to_string(),
-            ));
-        }
-        let workdir = super::workdir::workdir_of(&session);
-        let store = self.get_store().await?;
-        let all = store.list_sessions_window(None, None).await?;
-        if let Some(conflict) = all.iter().find(|s| {
-            s.id != session.id
-                && !is_packed(&s.metadata)
-                && super::workdir::workdir_of_summary(s) == workdir
-        }) {
-            return Err(PluginError::ValidationError(format!(
-                "该工作区已有活跃会话（{}），不能重置出第二个",
-                conflict.title
-            )));
-        }
-
-        // 1. 打包：浅合并走 [`Session::merge_metadata_object`]（metadata 写入的
-        //    唯一实现），保存即重算清单投影（`meta_tags` 会出现「已归档」）。
-        let packed_at = clock_now_ms() / 1000;
-        session.merge_metadata_object(&json!({ "metadata": {
-            "packed": true, "packed_at": packed_at,
-        } }));
-        session.updated_at = clock_now_ms();
-        self.save_session(&session).await?;
-
-        // 2. 新会话：继承 metadata（排除身份与内容类键），`created_via` 记录来源。
-        let new_id = self.new_session_id().await;
-        let mut fresh = Session::new(&new_id);
-        let mut meta = serde_json::Map::new();
-        if let Some(old) = session.metadata.as_object() {
-            for (k, v) in old {
-                if !matches!(
-                    k.as_str(),
-                    "title"
-                        | "packed"
-                        | "packed_at"
-                        | "last_message_preview"
-                        | "parent_session_id"
-                        | "created_via"
-                ) {
-                    meta.insert(k.clone(), v.clone());
-                }
-            }
-        }
-        meta.insert(
-            "created_via".to_string(),
-            Value::String("reset".to_string()),
-        );
-        fresh.metadata = Value::Object(meta);
-        fresh.updated_at = clock_now_ms();
-        self.save_session(&fresh).await?;
-        self.bind_session_identity(&fresh).await;
-
-        // 3. 两条粗粒度信号：旧会话摘出活跃投影、新会话进清单。
-        self.notify_change(id);
-        self.notify_change(&new_id);
-        Ok(new_id)
     }
 
     // ==================== 消息的两个变更操作（VDFS 入口的实现） ====================

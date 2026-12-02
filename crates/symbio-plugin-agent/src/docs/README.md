@@ -1,6 +1,6 @@
 ---
 kind: design
-id: crates/symbio-plugin-session/src/docs/README
+id: crates/symbio-plugin-agent/src/docs/README
 title: Session 插件文档
 status: active
 created: 2026-09-16
@@ -17,7 +17,7 @@ impl: done
 
 | 文档 | 写什么 |
 |---|---|
-| [`../README.md`](../../README.md "crates/symbio-plugin-session/README") | **现行机制 + 配置面**：五大压缩策略、参数 Schema、策略对比矩阵。要查"当前行为是什么"看这里。 |
+| [../README.md](../../README.md "crates/symbio-plugin-agent/README") | **现行机制 + 配置面**：五大压缩策略、参数 Schema、策略对比矩阵。要查"当前行为是什么"看这里。 |
 | 本目录 | **深度设计与专题**：核心循环怎么收口、模块怎么分工、历史审计结论、前端性能、VDFS 会话消息映射等。要查"为什么这样设计"看这里。 |
 
 ## 文档清单
@@ -41,8 +41,8 @@ impl: done
 
 ## 建议阅读路径
 
-- **要改核心循环** → `crates/symbio-providers/src/orchestrator/mod.rs`（环的形状与收口点）→ [`../README.md`](../../README.md "crates/symbio-plugin-session/README") 五大策略 → [`017-module-layout.md`](104-module-layout.md "DE-104-module-layout") 找文件落点
-- **要改压缩** → [`014-context-compression-design.md`](101-context-compression-design.md "DE-101-context-compression-design")（分层与不变量）→ [`../README.md`](../../README.md "crates/symbio-plugin-session/README")（阈值与函数）
+- **要改核心循环** → `crates/symbio-providers/src/orchestrator/mod.rs`（环的形状与收口点）→ [../README.md](../../README.md "crates/symbio-plugin-agent/README") 五大策略 → [`017-module-layout.md`](104-module-layout.md "DE-104-module-layout") 找文件落点
+- **要改压缩** → [`014-context-compression-design.md`](101-context-compression-design.md "DE-101-context-compression-design")（分层与不变量）→ [../README.md](../../README.md "crates/symbio-plugin-agent/README")（阈值与函数）
 - **要查历史为什么这么改** → 已归档的审计与迁移记录（见上表下方），以及 `git log --grep=<词>` / `git log -S<符号>`（本仓库不另维护变更日志）
 - **要动前端转写/会话列表** → [`019-perf.md`](106-perf.md "DE-106-perf") → [`022-vdfs-session-messages.md`](109-vdfs-session-messages.md "DE-109-vdfs-session-messages")
 

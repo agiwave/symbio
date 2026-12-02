@@ -182,7 +182,7 @@ board.columns: [impl]
 > ⚠️ **本区块由 `node scripts/audits/registry-audit.mjs --write` 维护（标记之间），请勿手改标记区内内容。**
 > 状态的唯一登记处是各条目文件本身，本区块是投影。字段规范见 [SP-001](../005-spec/001.md)，机制见 [DE-017 · 登记与汇总机制](017-登记与汇总机制.md "DE-017-登记与汇总机制")。
 
-**计数**：active 106 · draft 0 · retired 1（共 107）
+**计数**：active 105 · draft 0 · retired 1（共 106）
 
 ## 现行设计（active）
 
@@ -241,13 +241,13 @@ board.columns: [impl]
 | [`DE-058-沙箱机制`](058-沙箱机制.md) | 沙箱机制 | 部分落地 |
 | [`DE-059-通用表格列定义裁决`](059-通用表格列定义裁决.md) | 通用表格列定义裁决 | 与代码一致 |
 | [`DE-060-Server运行时与会话执行`](060-Server运行时与会话执行.md) | Server 运行时与会话执行 | 部分落地 |
-| [`DE-101-context-compression-design`](../../crates/symbio-plugin-session/src/docs/101-context-compression-design.md) | 会话上下文压缩设计 | 与代码一致 |
-| [`DE-104-module-layout`](../../crates/symbio-plugin-session/src/docs/104-module-layout.md) | Session / Loop 插件模块分工 | 与代码一致 |
-| [`DE-105-node-state-streaming`](../../crates/symbio-plugin-session/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |
-| [`DE-106-perf`](../../crates/symbio-plugin-session/src/docs/106-perf.md) | 会话 / 转写的前端性能设计 | 与代码一致 |
-| [`DE-107-session-options`](../../crates/symbio-plugin-session/src/docs/107-session-options.md) | 会话选项 = 会话配置表单 | 与代码一致 |
-| [`DE-108-turn-tool-mechanisms`](../../crates/symbio-plugin-session/src/docs/108-turn-tool-mechanisms.md) | 工具失败回传与 Turn 终态机制 | 与代码一致 |
-| [`DE-109-vdfs-session-messages`](../../crates/symbio-plugin-session/src/docs/109-vdfs-session-messages.md) | 会话消息的 VDFS 化 —— 转写即列表，流式即追加 | 与代码一致 |
+| [`DE-101-context-compression-design`](../../crates/symbio-plugin-agent/src/docs/101-context-compression-design.md) | 会话上下文压缩设计 | 与代码一致 |
+| [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Session / Loop 插件模块分工 | 与代码一致 |
+| [`DE-105-node-state-streaming`](../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |
+| [`DE-106-perf`](../../crates/symbio-plugin-agent/src/docs/106-perf.md) | 会话 / 转写的前端性能设计 | 与代码一致 |
+| [`DE-107-session-options`](../../crates/symbio-plugin-agent/src/docs/107-session-options.md) | 会话选项 = 会话配置表单 | 与代码一致 |
+| [`DE-108-turn-tool-mechanisms`](../../crates/symbio-plugin-agent/src/docs/108-turn-tool-mechanisms.md) | 工具失败回传与 Turn 终态机制 | 与代码一致 |
+| [`DE-109-vdfs-session-messages`](../../crates/symbio-plugin-agent/src/docs/109-vdfs-session-messages.md) | 会话消息的 VDFS 化 —— 转写即列表，流式即追加 | 与代码一致 |
 | [`DE-110-FRONTEND`](../../packages/ui/docs/110-FRONTEND.md) | 前端架构 | 与代码一致 |
 | [`DE-111-INTERACTION`](../../packages/ui/docs/111-INTERACTION.md) | 前端交互面（用户视角） | 与代码一致 |
 | [`DE-112-architecture`](../../apps/cli/docs/112-architecture.md) | 架构 | 与代码一致 |
@@ -256,7 +256,8 @@ board.columns: [impl]
 | [`DE-115-技能编译与自我改进`](../../crates/symbio-plugin-skill/src/docs/115-技能编译与自我改进.md) | 技能编译与自我改进（插件专题设计） | 与代码一致 |
 | [`DE-116-长期记忆与语义检索`](../../crates/symbio-plugin-memory/src/docs/116-长期记忆与语义检索.md) | 长期记忆与语义检索（插件专题设计） | 与代码一致 |
 | [`apps/desktop/README`](../../apps/desktop/README.md) | 桌面交付物（Tauri 原生窗口） | 与代码一致 |
-| [`crates/symbio-plugin-agent/README`](../../crates/symbio-plugin-agent/README.md) | 协同智能体插件 | 与代码一致 |
+| [`crates/symbio-plugin-agent/README`](../../crates/symbio-plugin-agent/README.md) | Session Orchestration Architecture (会话编排架构说明书) | 与代码一致 |
+| [`crates/symbio-plugin-agent/src/docs/README`](../../crates/symbio-plugin-agent/src/docs/README.md) | Session 插件文档 | 与代码一致 |
 | [`crates/symbio-plugin-chat/README`](../../crates/symbio-plugin-chat/README.md) | 通用群聊插件 | 与代码一致 |
 | [`crates/symbio-plugin-classify/README`](../../crates/symbio-plugin-classify/README.md) | Classify 插件（对话面：判决） | 与代码一致 |
 | [`crates/symbio-plugin-compact/README`](../../crates/symbio-plugin-compact/README.md) | 上下文压缩能力包（compact） | 与代码一致 |
@@ -280,8 +281,6 @@ board.columns: [impl]
 | [`crates/symbio-plugin-profile/README`](../../crates/symbio-plugin-profile/README.md) | 我的资料插件 | 与代码一致 |
 | [`crates/symbio-plugin-reputation/README`](../../crates/symbio-plugin-reputation/README.md) | 声誉能力包（声誉台账折叠） | 与代码一致 |
 | [`crates/symbio-plugin-sandbox/README`](../../crates/symbio-plugin-sandbox/README.md) | 安全运行环境插件（sandbox） | 部分落地 |
-| [`crates/symbio-plugin-session/README`](../../crates/symbio-plugin-session/README.md) | Session Orchestration Architecture (会话编排架构说明书) | 与代码一致 |
-| [`crates/symbio-plugin-session/src/docs/README`](../../crates/symbio-plugin-session/src/docs/README.md) | Session 插件文档 | 与代码一致 |
 | [`crates/symbio-plugin-setting/README`](../../crates/symbio-plugin-setting/README.md) | Setting 插件 | 与代码一致 |
 | [`crates/symbio-plugin-skill/README`](../../crates/symbio-plugin-skill/README.md) | Skill 插件 | 与代码一致 |
 | [`crates/symbio-plugin-slo/README`](../../crates/symbio-plugin-slo/README.md) | 时延分层能力包（slo） | 与代码一致 |

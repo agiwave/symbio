@@ -280,7 +280,7 @@ fn resume_vctx(source_principal: &str) -> VdfsContext {
 async fn vdfs_self_description_has_no_mount() {
     let (_dir, p) = fixture();
     let meta = p.meta();
-    assert_eq!(meta.name, "会话");
+    assert_eq!(meta.name, "智能体");
     assert!(
         meta.icon.as_deref().is_some_and(|s| s.contains("<path")),
         "图标由插件自给：meta.icon 是一段 SVG 图元内容"
@@ -303,7 +303,7 @@ async fn vdfs_self_description_has_no_mount() {
         .expect("根节点自述");
     let t = root.new_type.expect("根下可新建会话");
     assert_eq!(t.ext, EXT_SESSION);
-    assert_eq!(t.title, "会话");
+    assert_eq!(t.title, "智能体");
     // 草稿节点与落成后走**同一个渲染器**（`ext = session`，不是通用表单），
     // 故不声明 `node_ext`：新建会话直接进会话详情页
     assert!(t.node_ext.is_none());
@@ -509,7 +509,7 @@ async fn session_list_carries_the_option_definition() {
     assert_eq!(schema["binding"], serde_json::json!("option"));
     assert_eq!(
         schema["title_fallback"],
-        serde_json::json!("会话选项"),
+        serde_json::json!("智能体选项"),
         "定义要能自述——它是 `node.schema` 上唯一的呈现契约"
     );
     // 本 fixture 未装配容器 ⇒ 收集不到贡献方 ⇒ 字段表为空；生产路径由容器广播出
@@ -589,11 +589,9 @@ async fn named_create_uses_the_address_as_the_session_id() {
     assert_eq!(s.display_title(), "新对话", "无标题 ⇒ 仍由首条消息派生");
 }
 
-/// 匿名新建（UI「新建会话」）撞上已有工作区 ⇒ **复用既有会话**：
-/// 回执给出它的 id 且 `created: false`，不再建第二份——「一工作区一活跃会话」
-/// 由后端判定，前端不需要认识工作区概念。
+/// 匿名新建每次都建立独立 Agent；同一工作目录可以有多名成员。
 #[tokio::test]
-async fn anonymous_create_reuses_the_workspace_active_session() {
+async fn anonymous_create_does_not_reuse_a_workspace_agent() {
     let (_dir, p) = fixture();
     let first = p
         .dispatch(
@@ -608,8 +606,6 @@ async fn anonymous_create_reuses_the_workspace_active_session() {
         .into_write()
         .unwrap();
     assert!(first.created);
-    let existing_id = first.name.clone().expect("匿名写回传新 id");
-
     let second = p
         .dispatch(
             &vctx(),
@@ -622,18 +618,49 @@ async fn anonymous_create_reuses_the_workspace_active_session() {
         .unwrap()
         .into_write()
         .unwrap();
-    assert!(!second.created, "同一工作区不新建第二个会话");
-    assert_eq!(second.name.as_deref(), Some(existing_id.as_str()));
+    assert!(second.created, "同一工作区也可以新建第二个 Agent");
+    assert_ne!(second.name, first.name);
 
-    // 存储里确实只有一个该工作区的会话
     let store = p.get_store().await.unwrap();
     let all = store.list_sessions_window(None, None).await.unwrap();
     assert_eq!(
         all.iter()
             .filter(|s| crate::types::workdir_basename(&s.metadata).as_deref() == Some("a"))
             .count(),
-        1
+        2
     );
+}
+
+/// 匿名新建没有 workdir 时同样每次建立独立 Agent。
+#[tokio::test]
+async fn anonymous_create_without_workdir_creates_new_agent() {
+    let (_dir, p) = fixture();
+    let first = p
+        .dispatch(
+            &vctx(),
+            "",
+            VdfsRequest::Write {
+                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
+            },
+        )
+        .await
+        .unwrap()
+        .into_write()
+        .unwrap();
+    let second = p
+        .dispatch(
+            &vctx(),
+            "",
+            VdfsRequest::Write {
+                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
+            },
+        )
+        .await
+        .unwrap()
+        .into_write()
+        .unwrap();
+    assert!(second.created, "每次新建都是一个独立 Agent");
+    assert_ne!(second.name, first.name);
 }
 
 /// 具名目标**已存在** + `create` ⇒ 覆盖（浅合并），**不重复创建**。
@@ -2045,16 +2072,7 @@ const READ: VdfsRequest = VdfsRequest::Read;
 const DEL: VdfsRequest = VdfsRequest::Delete { recursive: false };
 const UNWATCH: VdfsRequest = VdfsRequest::Unwatch;
 
-// ==================== 重置会话 / 历史打包会话 ====================
-
-fn reset_req() -> VdfsRequest {
-    VdfsRequest::Action {
-        action: crate::commands::ACTION_RESET.to_string(),
-        payload: None,
-    }
-}
-
-/// 造一个带 workdir 的会话（消息为空不影响重置语义：重置只关心归档与继承）
+/// 造一个带 workdir 的会话。
 async fn seed(p: &SessionPlugin, id: &str, workdir: &str) -> Session {
     let mut s = Session::new(id);
     s.metadata = serde_json::json!({
@@ -2067,119 +2085,6 @@ async fn seed(p: &SessionPlugin, id: &str, workdir: &str) -> Session {
     });
     p.save_session(&s).await.unwrap();
     s
-}
-
-/// 清单里某 id 的 metadata（`None` = 不在清单里）
-async fn listed_meta(p: &SessionPlugin, id: &str) -> Option<Value> {
-    let store = p.get_store().await.unwrap();
-    store
-        .list_sessions_window(None, None)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|s| s.id == id)
-        .map(|s| s.metadata)
-}
-
-/// 重置：旧会话打 packed 标记、新会话继承配置（不继承身份 / 内容键）、
-/// 动作回执带回新 id。
-#[tokio::test]
-async fn reset_packs_old_and_inherits_config() {
-    let (_dir, p) = fixture();
-    seed(&p, "old", "/ws/a").await;
-
-    let res = p
-        .dispatch(&vctx(), "old", reset_req())
-        .await
-        .unwrap()
-        .into_action()
-        .expect("重置是动作");
-    assert_eq!(res.action, crate::commands::ACTION_RESET);
-    assert!(res.ok, "重置应成功：{}", res.message);
-    let new_id = res.data.as_ref().unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert_ne!(new_id, "old");
-
-    // 旧会话：已打包，tag 里带「已归档」
-    let old_meta = listed_meta(&p, "old").await.expect("旧会话仍在存储里");
-    assert_eq!(old_meta["packed"], serde_json::json!(true));
-    assert!(
-        old_meta["packed_at"].as_i64().is_some(),
-        "归档时刻随 packed 一起写"
-    );
-    let store = p.get_store().await.unwrap();
-    let old_summary = store
-        .list_sessions_window(None, None)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|s| s.id == "old")
-        .unwrap();
-    assert!(
-        old_summary.meta_tags.iter().any(|t| t == "已归档"),
-        "归档标签由 session_meta_tags 单点产出"
-    );
-
-    // 新会话：继承配置，不继承标题 / 打包标记 / 内容预览
-    let new_meta = listed_meta(&p, &new_id).await.expect("新会话已落盘");
-    assert_eq!(new_meta["workdir"], serde_json::json!("/ws/a"));
-    assert_eq!(new_meta["agent_id"], serde_json::json!("a1"));
-    assert_eq!(new_meta["provider_id"], serde_json::json!("p1"));
-    assert_eq!(new_meta["mode"], serde_json::json!("interactive"));
-    assert_eq!(new_meta["risk_level"], serde_json::json!("medium"));
-    assert_eq!(new_meta["created_via"], serde_json::json!("reset"));
-    assert!(new_meta.get("title").is_none(), "标题由新会话自己派生");
-    assert!(new_meta.get("packed").is_none(), "新会话是活跃会话");
-}
-
-/// 重置守卫：已打包的备份不可重置（否则备份被顶替成活跃会话，历史就丢了）。
-#[tokio::test]
-async fn reset_rejects_packed_session() {
-    let (_dir, p) = fixture();
-    let mut s = seed(&p, "backup", "/ws/a").await;
-    s.metadata["packed"] = serde_json::json!(true);
-    p.save_session(&s).await.unwrap();
-
-    let res = p
-        .dispatch(&vctx(), "backup", reset_req())
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
-    assert!(!res.ok);
-    assert!(res.message.contains("归档"), "应说明原因：{}", res.message);
-}
-
-/// 重置守卫：同工作区已有另一个活跃会话时拒绝（否则一工作区出现两个活跃会话）。
-#[tokio::test]
-async fn reset_rejects_when_workspace_has_active_session() {
-    let (_dir, p) = fixture();
-    seed(&p, "one", "/ws/a").await;
-    seed(&p, "two", "/ws/a").await;
-
-    let res = p
-        .dispatch(&vctx(), "one", reset_req())
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
-    assert!(!res.ok);
-    assert!(
-        res.message.contains("活跃会话"),
-        "应说明原因：{}",
-        res.message
-    );
-    // 守卫失败不产生任何写入效果
-    assert!(
-        listed_meta(&p, "one")
-            .await
-            .unwrap()
-            .get("packed")
-            .is_none(),
-        "守卫失败时旧会话不得被打包"
-    );
 }
 
 /// 历史打包会话集合：只列**同工作区**的 packed 会话，且不含锚会话自己；
@@ -2278,10 +2183,9 @@ async fn session_internal_dirs_include_history() {
     );
 }
 
-/// 会话清单即工作区清单：条目名是工作区的**短目录名**，无 workdir = 默认工作区；
-/// 工作区名进了标题就不再重复出现在标签里。
+/// 主清单是 Agent 清单：标题是 Agent 名，不按工作区折叠。
 #[tokio::test]
-async fn root_list_titles_are_workspace_names() {
+async fn root_list_titles_are_agent_names() {
     let (_dir, p) = fixture();
     seed(&p, "alpha-session", "/projects/alpha").await;
     let mut plain = Session::new("plain");
@@ -2300,39 +2204,31 @@ async fn root_list_titles_are_workspace_names() {
             .find(|i| i.node.name == id)
             .unwrap_or_else(|| panic!("清单里应有 {id}"))
     };
-    assert_eq!(find("alpha-session").node.title, "alpha", "显示短目录名");
-    assert_eq!(
-        find("plain").node.title,
-        "默认工作区",
-        "无 workdir = 默认工作区"
-    );
+    assert_eq!(find("alpha-session").node.title, "alpha-session-title");
+    assert_eq!(find("plain").node.title, "新对话");
     let tags = find("alpha-session").node.attributes["meta_tags"]
         .as_array()
         .unwrap();
     assert!(
-        !tags.iter().any(|t| t.as_str() == Some("alpha")),
-        "工作区名已由标题承担，标签不再重复：{tags:?}"
+        tags.iter().any(|t| t.as_str() == Some("alpha")),
+        "工作区仍作为标签保留：{tags:?}"
     );
 }
 
-/// 主清单就是工作区清单：同一工作区只出现最近的一条，归档备份不出现。
-/// 判据在**后端**（前端不做任何二次过滤）。
+/// 两个 Agent 可以共用同一个工作目录，主清单必须都列出；归档备份不出现。
 #[tokio::test]
-async fn root_list_is_the_workspace_list() {
+async fn root_list_lists_every_agent() {
     let (_dir, p) = fixture();
-    // 同一工作区的两条（历史数据里可能存在；新写法不会产生）
     let mut older = seed(&p, "older", "/ws/a").await;
     older.updated_at = 1_000;
     p.save_session(&older).await.unwrap();
     let mut newer = seed(&p, "newer", "/ws/a").await;
     newer.updated_at = 2_000;
     p.save_session(&newer).await.unwrap();
-    // 归档备份（同工作区）不进主清单
     let mut archived = seed(&p, "arch", "/ws/a").await;
     archived.metadata["packed"] = serde_json::json!(true);
     archived.updated_at = 3_000;
     p.save_session(&archived).await.unwrap();
-    // 另一个工作区照常出现
     seed(&p, "other", "/ws/b").await;
 
     let names: Vec<String> = p
@@ -2344,24 +2240,11 @@ async fn root_list_is_the_workspace_list() {
         .into_iter()
         .map(|n| n.node.name)
         .collect();
-    assert!(
-        names.contains(&"newer".to_string()),
-        "该工作区最近的活跃会话：{names:?}"
-    );
-    assert!(
-        !names.contains(&"older".to_string()),
-        "同工作区只留一条：{names:?}"
-    );
-    assert!(
-        !names.contains(&"arch".to_string()),
-        "归档备份不进主清单：{names:?}"
-    );
-    assert!(
-        names.contains(&"other".to_string()),
-        "别的工区不受影响：{names:?}"
-    );
+    assert!(names.contains(&"newer".to_string()), "{names:?}");
+    assert!(names.contains(&"older".to_string()), "{names:?}");
+    assert!(!names.contains(&"arch".to_string()), "{names:?}");
+    assert!(names.contains(&"other".to_string()), "{names:?}");
 
-    // 被顶替的旧会话**不丢**：它出现在该工作区的历史集合里
     let hist: Vec<String> = p
         .dispatch(&vctx(), "newer/history", LIST)
         .await
@@ -2371,46 +2254,7 @@ async fn root_list_is_the_workspace_list() {
         .into_iter()
         .map(|n| n.node.name)
         .collect();
-    assert!(
-        hist.contains(&"older".to_string()),
-        "旧会话可在历史里看到：{hist:?}"
-    );
-    assert!(
-        hist.contains(&"arch".to_string()),
-        "归档备份也在历史里：{hist:?}"
-    );
-}
-
-/// 匿名新建没有 workdir ⇒ 默认工作区同样只允许一个活跃会话（复用既有）。
-#[tokio::test]
-async fn anonymous_create_reuses_the_default_workspace_session() {
-    let (_dir, p) = fixture();
-    let first = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
-    let second = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
-    assert!(!second.created, "默认工作区也不建第二个");
-    assert_eq!(second.name, first.name);
+    assert!(hist.contains(&"arch".to_string()), "{hist:?}");
 }
 
 /// 只读由**访问位**表达，不由任何业务字段表达：

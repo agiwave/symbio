@@ -90,6 +90,21 @@ async fn action(plugin: &ChatPlugin, path: &str, action: &str, payload: Value) -
         .unwrap()
 }
 
+async fn send_error(plugin: &ChatPlugin, path: &str, payload: Value) -> String {
+    plugin
+        .dispatch(
+            &vctx(),
+            path,
+            VdfsRequest::Action {
+                action: "send".to_string(),
+                payload: Some(payload),
+            },
+        )
+        .await
+        .expect_err("发送应被拒绝")
+        .to_string()
+}
+
 struct FakeRouter {
     participants: Vec<ParticipantDescriptor>,
 }
@@ -342,6 +357,73 @@ async fn deleting_room_notifies_sources_that_are_no_longer_members() {
         router.deleted.lock().unwrap().as_slice(),
         &[format!("former-source/{CHAT_ROOM_DELETED}")]
     );
+}
+
+#[tokio::test]
+async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
+    // 前端「新建」直接落成时提交的就是 `{}`（群聊没有必须先填的字段）。
+    // `title` 若仍是必填，serde 会在这里先拒绝，按钮看起来像没反应。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant("me", true, true)],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+
+    let result = action(&plugin, "", "create", json!({})).await;
+    let id = result["id"].as_str().unwrap();
+    let file = plugin.store.load_room(id).await.unwrap();
+    assert_eq!(file.room.title, "群聊 1");
+}
+
+#[tokio::test]
+async fn send_validates_reply_target_and_mentions_against_the_room() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant("me", true, true),
+            participant("auto", true, false),
+        ],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    let created = action(&plugin, "", "create", json!({})).await;
+    let id = created["id"].as_str().unwrap();
+
+    let error = send_error(&plugin, id, json!({ "text": "hi", "quote": "missing" })).await;
+    assert!(error.contains("目标消息不存在"), "{error}");
+
+    let error = send_error(&plugin, id, json!({ "text": "hi", "mentions": ["ghost"] })).await;
+    assert!(error.contains("非房间成员"), "{error}");
+
+    let first = action(&plugin, id, "send", json!({ "text": "第一条" })).await;
+    let first_id = first["id"].as_str().unwrap().to_string();
+    let sent = action(
+        &plugin,
+        id,
+        "send",
+        json!({
+            "text": "回复你",
+            "principal_id": "auto",
+            "quote": first_id,
+            "mentions": ["me"]
+        }),
+    )
+    .await;
+    let message = plugin
+        .store
+        .list_messages(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|message| message.id == sent["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(message.quote.as_deref(), Some(first_id.as_str()));
+    assert_eq!(message.mentions, vec!["me".to_string()]);
 }
 
 #[tokio::test]

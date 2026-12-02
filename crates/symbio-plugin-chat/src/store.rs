@@ -134,6 +134,8 @@ impl Store {
         principal: PrincipalRef,
         text: String,
         uploads: Vec<ImageUpload>,
+        quote: Option<String>,
+        mentions: Vec<String>,
     ) -> Result<Message, String> {
         let mut file = self.load_room(id).await?;
         let messages = self.list_messages(id).await?;
@@ -154,6 +156,8 @@ impl Store {
             created_at: now_ms(),
             text: text.clone(),
             images,
+            quote,
+            mentions,
         };
         self.write_json(&self.message_path(id, seq), &message)
             .await?;

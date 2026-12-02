@@ -228,7 +228,7 @@ import {
 } from '@/services/sessionChanges'
 
 const props = defineProps<{
-  /** 会话动作（如「进入下一级」「重置」），由 Session ← VdfsSessionDetail 从节点定义投影 */
+  /** 会话动作（如「进入下一级」「删除」），由 Session ← VdfsSessionDetail 从节点定义投影 */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（定义 `disabled_when` 的投影结果） */
   actionDisabled?: boolean[]

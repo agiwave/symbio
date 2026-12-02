@@ -117,6 +117,13 @@ pub struct Message {
     /// 这条消息带的图片（空 = 纯文本；`skip` 让既有消息文件的形状不变）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<MessageImage>,
+    /// **引用的**那条消息 id（`None` = 普通发言）。这里存的是「被引用的消息」，
+    /// 不是「回复给谁」——对象是消息，@ 的对象才是成员。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// 被 @ 的成员主体 id（空 = 没有点名）。只存 id，展示名由成员清单解析。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<String>,
 }
 
 /// 消息里的一张图片**引用**（字节不在消息文件里）。
@@ -202,6 +209,9 @@ pub struct CreateRoomRequest {
     /// 显式给了就必须是安全路径段：`Some("")` 按非法标识拒绝，不做静默兜底。
     #[serde(default)]
     pub id: Option<String>,
+    /// 标题。直接新建只提交 `{}`（标题由 provider 自动生成），所以允许缺省；
+    /// 改名 / 表单提交仍按 1..80 字符校验。
+    #[serde(default)]
     pub title: String,
     /// `None` = 没提交成员字段（编辑时保留原成员）；`Some([])` = 显式清空可选成员。
     #[serde(default)]
@@ -213,11 +223,19 @@ pub struct SendMessageRequest {
     /// 正文；带图片时可以为空（一张图不配字也是合法消息）
     #[serde(default)]
     pub text: String,
+    /// 发送者主体 id。缺省时由实现取房间的必留成员（前端旧调用）；模型工具
+    /// **必须**由运行时注入，不能从参数里自报。
     #[serde(default)]
     pub principal_id: Option<String>,
     /// 随这条消息上传的图片（顺序即展示顺序）
     #[serde(default)]
     pub images: Vec<ImageUpload>,
+    /// 引用的消息 id（可选）
+    #[serde(default)]
+    pub quote: Option<String>,
+    /// 被 @ 的成员主体 id（可选）
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

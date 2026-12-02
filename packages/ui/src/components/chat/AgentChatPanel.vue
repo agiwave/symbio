@@ -111,7 +111,7 @@
             v-model:attached-images="attachedImages"
             :is-loading="isWorking"
             autofocus
-            @submit="send"
+            @submit="onSubmit"
           />
         </div>
         <p v-else class="composer-readonly">
@@ -325,6 +325,27 @@ onBeforeUnmount(() => {
 })
 
 // ==================== 写（本渲染器自己的数据操作） ====================
+
+/// 输入区在跑的时候那个按钮是「停止」，不是「再发一条」：
+/// 会话面板同一语义，智能体对话不另造一套。
+function onSubmit(): void {
+  if (isWorking.value) void stop()
+  else void send()
+}
+
+async function stop(): Promise<void> {
+  if (sending.value || props.readOnly) return
+  sending.value = true
+  try {
+    const response = await runVdfsAction(agentPath.value, 'abort')
+    if (!response.ok) throw new Error(response.message || '停止失败')
+    await load()
+  } catch (error) {
+    showToast('error', `停止失败：${errorText(error)}`)
+  } finally {
+    sending.value = false
+  }
+}
 
 async function send(): Promise<void> {
   const text = draft.value.trim()

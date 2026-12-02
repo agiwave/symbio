@@ -123,12 +123,10 @@ fn is_rootless_legacy_text(node: &ChatNode) -> bool {
     node.parent_id.is_none() && node.msg_type.is_none() && node.status.is_none()
 }
 
-/// 会话是否已打包归档（`metadata.packed == true`，由 `commands::reset_session`
-/// 写入）。
+/// 会话是否已打包归档（`metadata.packed == true`）。
 ///
-/// packed 是「备份」的机制级声明：主清单的「一工作区一活跃会话」投影、历史打包
-/// 会话目录的成员判定、详情页的只读呈现，全部从这一个字段推导——不另立第二份
-/// 「是不是备份」的口径。
+/// packed 是「备份」的机制级声明：历史集合的成员判定、详情页的只读呈现，都从
+/// 这一个字段推导——不另立第二份「是不是备份」的口径。
 pub fn is_packed(metadata: &serde_json::Value) -> bool {
     metadata
         .get("packed")
@@ -160,7 +158,7 @@ pub fn workdir_basename(metadata: &serde_json::Value) -> Option<String> {
 
 /// 会话归属的**工作区键**：`workdir` 原值；没有 workdir = 默认工作区。
 ///
-/// 「一个工作区只有一个活跃会话」的判据就是它——同一键只保留最近一条。
+/// 历史页按它筛选已归档的旧 Agent；工作区不再限制活跃数量。
 pub fn workspace_key(metadata: &serde_json::Value) -> Option<String> {
     metadata
         .get("workdir")
@@ -170,40 +168,16 @@ pub fn workspace_key(metadata: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// **工作区清单投影**：只留活跃会话，同一工作区只留最近一条。
+/// 某工作区的**归档备份**：`history` 的成员。
 ///
-/// 入参必须按 `updated_at` 降序（存储清单的既有顺序），因此「第一条」就是
-/// 「最近的一条」。这是清单**唯一**的政策点：主清单（挂载根的 `list`）从这里出
-/// 条目，前端不做任何二次过滤——工作区是后端概念，不该泄漏成前端规则。
-///
-/// 归档（`packed`）会话不占工作区：它们只在会话内部的 `history` 目录出现。
-pub fn active_workspace_sessions(all: Vec<SessionSummary>) -> Vec<SessionSummary> {
-    let mut seen: std::collections::HashSet<Option<String>> = std::collections::HashSet::new();
-    all.into_iter()
-        .filter(|s| {
-            if is_packed(&s.metadata) {
-                return false;
-            }
-            seen.insert(workspace_key(&s.metadata))
-        })
-        .collect()
-}
-
-/// 某工作区的**非活跃**会话（归档备份 + 被更新会话顶替的旧会话）：`history` 的成员。
-///
-/// 与 [`active_workspace_sessions`] 互补：主清单看得见的就不在这里，于是旧会话
-/// 不会因为「不是 packed 但已不在清单里」而变得无处可看。
+/// 主清单不再按工作区折叠，历史只收集已打包（`packed`）的旧 Agent；
+/// 活跃 Agent 不在这里重复出现。
 pub fn archived_workspace_sessions(
     all: &[SessionSummary],
     workdir: Option<&str>,
 ) -> Vec<SessionSummary> {
-    let active = active_workspace_sessions(all.to_vec());
-    let active_ids: std::collections::HashSet<&str> =
-        active.iter().map(|s| s.id.as_str()).collect();
     all.iter()
-        .filter(|s| {
-            !active_ids.contains(s.id.as_str()) && workspace_key(&s.metadata).as_deref() == workdir
-        })
+        .filter(|s| is_packed(&s.metadata) && workspace_key(&s.metadata).as_deref() == workdir)
         .cloned()
         .collect()
 }
