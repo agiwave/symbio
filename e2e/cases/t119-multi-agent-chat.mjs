@@ -34,8 +34,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     },
     // 第二轮（用户说「再补充一句」）：再发一次消息，然后收尾。
     {
-      // 第二轮的提示词里带着「再补充一句」这条历史，用 system 匹配区分轮次
-      id: 'chat-send-round2', matchSystem: '再补充一句', afterTool: true, times: 1, toolCalls: [
+      // 群消息作为用户输入投递，第二轮的用户消息里带着「再补充一句」。
+      id: 'chat-send-round2', match: '再补充一句', afterTool: true, times: 1, toolCalls: [
         { id: 'chat-send-call-2', name: 'chat_send', arguments: { text: '第二轮回复' } },
       ],
     },

@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
-use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_USER_MESSAGE};
+use symbio_plugin_api::events::{
+    EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_MESSAGE_ADDED, EVENT_USER_MESSAGE,
+};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
 use symbio_plugin_api::routes::{ROUTE_VDFS_LIST, ROUTE_VDFS_MKDIR, ROUTE_VDFS_WRITE};
@@ -17,6 +19,17 @@ use symbio_plugin_api::{
     CAPABILITY_VISITOR, PATH, PORT_BINDINGS, WORKDIR,
 };
 use tokio::sync::mpsc;
+
+/// 轮次运行期间不断到达、应当**插入当前轮次**的消息来源。
+///
+/// 群聊里成员在干活时房间不会停下来：新消息属于正在进行的工作上下文，
+/// 不该等这一轮结束再「唤醒一次」。返回的文本会作为一条 user 消息追加到本轮
+/// 事实里，模型在下一步请求中就能看到并决定是否继续回应。
+#[async_trait]
+pub trait IncomingMessages: Send + Sync {
+    /// 取出上次投递之后到达的消息；没有新消息返回 `None`。
+    async fn next(&self) -> Option<String>;
+}
 
 /// 群聊轮的房间 id：只在本插件内部从轮次上下文传给 `chat_send` 工具，
 /// 不是跨插件的共享词汇——房间里已有地址，别的通道不需要这个键。
@@ -359,6 +372,8 @@ pub struct RoundInput {
     pub seed: Option<ChatNode>,
     /// 群聊轮的房间 id（对话轮为 `None`）。轮内工具可据此识别「当前群聊」。
     pub room_id: Option<String>,
+    /// 运行期间插入本轮的后续消息（群聊用；对话轮为 `None`）。
+    pub incoming: Option<Arc<dyn IncomingMessages>>,
 }
 
 pub async fn run_round(
@@ -377,6 +392,7 @@ pub async fn run_round(
         user_text,
         seed,
         room_id: chat_room_id,
+        incoming,
     } = input;
     let principal = principal.as_str();
     if let Some(room_id) = &chat_room_id {
@@ -447,8 +463,14 @@ pub async fn run_round(
         payload: json!({ "text": user_text }),
     });
     let abort = ExecAbortSignal::new();
+    let mut incoming_count = 0u32;
+    let round_key = format!("{room_id}:{round_seq}");
     let run = async {
         for step in 0..MAX_MODEL_ROUNDS {
+            // 上一轮工作期间房间又来了消息：先插入上下文，再请求模型。
+            if let Some(fact) = collect_incoming(&incoming, &round_key, &mut incoming_count).await {
+                facts.push(fact);
+            }
             let outcome = model
                 .execute(
                     PortExecContext {
@@ -611,6 +633,12 @@ pub async fn run_round(
                     .await;
             }
             writer.flush().await?;
+            // 回答生成期间房间又来了消息：把它插入本轮上下文继续处理，
+            // 而不是等这一轮结束、再单独「唤醒」一次。
+            if let Some(fact) = collect_incoming(&incoming, &round_key, &mut incoming_count).await {
+                facts.push(fact);
+                continue;
+            }
             return Ok(answer);
         }
         Err("模型工具轮次超过上限".into())
@@ -627,6 +655,41 @@ pub async fn run_round(
         symbio_plugin_api::plugin_warn!("agent", "收束工作消息失败：{error}");
     }
     result
+}
+
+/// 把运行期间到达的新消息变成一条 `message.added` 事实，追加到本轮上下文。
+///
+/// 用 `message.added` 而不是 `user.message`：前者只追加一条消息，不会重置模型端的
+/// 请求轮次与「首幕」类上下文段；后者会被读成一次新的用户发言。
+async fn collect_incoming(
+    incoming: &Option<Arc<dyn IncomingMessages>>,
+    round_key: &str,
+    count: &mut u32,
+) -> Option<PortFact> {
+    let text = incoming.as_ref()?.next().await?;
+    *count = count.saturating_add(1);
+    let id = format!("incoming-{round_key}-{count}");
+    let node = ChatNode {
+        id: id.clone(),
+        // 对模型而言这是一条「收到的消息」，按用户角色读入；发言者身份写在正文里。
+        principal: Some(
+            symbio_plugin_api::principal::Principal::new(
+                symbio_plugin_api::principal::PrincipalKind::Person,
+                format!("chat/{round_key}"),
+            )
+            .with_title("群聊"),
+        ),
+        msg_type: Some(NodeKind::Body),
+        content: Some(MessageContent::Text(text)),
+        status: Some(NodeStatus::Completed),
+        ..Default::default()
+    };
+    Some(PortFact {
+        id,
+        port: String::new(),
+        kind: EVENT_MESSAGE_ADDED.into(),
+        payload: json!({ "messages": [serde_json::to_value(node).ok()?] }),
+    })
 }
 
 fn attributed(node: ChatNode, principal: symbio_plugin_api::principal::Principal) -> ChatNode {

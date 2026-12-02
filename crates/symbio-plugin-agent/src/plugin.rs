@@ -641,13 +641,13 @@ impl Plugin for AgentPlugin {
                     &super::group::participants(&self, &ctx).await?,
                 ));
             }
-            // 群聊新消息：按水位与被 @ 情况给成员排一轮。
+            // 群聊新消息：把消息投递给房间里的每位成员，由成员自行决定是否/如何回复。
             "notify" => {
                 let notification: super::group::Notification = ctx.payload()?;
                 let plugin = self.clone();
                 let ctx = ctx.clone();
                 let room_id = notification.room_id;
-                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id, false).await });
+                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
                 return Ok(PluginPayload::new(&json!({ "ok": true })));
             }
             // 房间删除：停止该房间的所有成员任务。
