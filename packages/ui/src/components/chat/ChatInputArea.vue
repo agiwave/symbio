@@ -45,6 +45,8 @@
         aria-label="选择图片"
         @change="handleImageSelect"
       />
+      <!-- 调用方自己的输入区动作（如群聊 @ 成员）：不把群聊专有能力塞进通用输入框。 -->
+      <slot name="actions" />
       <textarea
         ref="textareaRef"
         v-model="modelValue"

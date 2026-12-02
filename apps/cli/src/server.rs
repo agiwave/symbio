@@ -35,6 +35,10 @@ pub async fn run(args: ServeArgs) -> ExitCode {
         return ExitCode::FAILURE;
     }
     std::env::set_var("SYMBIO_HOMEDIR", &args.homedir);
+    // 让插件知道控制面已经占用的端口：同一个端口上再起一个网关监听会把静态 UI
+    // 和 API 随机分到两棵树上（见 gateway 的 effective_config）。
+    std::env::set_var("SYMBIO_PROCESS_ROLE", "server");
+    std::env::set_var("SYMBIO_SERVER_PORT", args.config.port.to_string());
     if !super::has_model_entry(&args.homedir) {
         eprintln!(
             "提示: 系统目录 {} 下没有模型配置，浏览器中的模型调用可能不可用。",

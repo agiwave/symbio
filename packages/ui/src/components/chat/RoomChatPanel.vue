@@ -224,7 +224,19 @@
             :is-loading="false"
             autofocus
             @submit="send"
-          />
+          >
+            <!-- @ 是发言的独立指向，不该要求先引用一条消息才能用。 -->
+            <template v-if="mentionCandidates.length" #actions>
+              <button
+                class="composer-mention"
+                :class="{ 'is-active': mentionPickerOpen }"
+                type="button"
+                title="提及成员"
+                aria-label="提及成员"
+                @click="mentionPickerOpen = !mentionPickerOpen"
+              >@</button>
+            </template>
+          </ChatInputArea>
           <!-- 成员进展（思考 / 失败）贴在这，而不是只在抽屉里：用户发完话
                最想知道的是「有没有人在处理」。 -->
           <div v-if="activeMembers.length" class="member-activity" aria-live="polite">
@@ -1078,6 +1090,33 @@ function isoTime(value: ChatTimestamp): string | undefined {
   flex-shrink: 0;
   padding: 0.5rem 1rem 0.75rem;
   border-top: 1px solid var(--border-default);
+}
+
+/* 输入区里的 @ 入口：与图片按钮同尺寸，放在正文左侧。 */
+.composer-mention {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-mention:hover,
+.composer-mention.is-active {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.composer-mention:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* 发言的指向信息（引用 / @）放在输入框上方，发送前随时可撤。 */

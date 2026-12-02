@@ -243,6 +243,22 @@ describe('RoomChatPanel 发送', () => {
     expect(hoisted.readVdfs).toHaveBeenCalledTimes(2)
   })
 
+  it('不引用消息也能直接从输入区 @ 成员', async () => {
+    const w = await bench()
+    await w.get('.composer-mention').trigger('click')
+    expect(w.find('.mention-option').exists()).toBe(true)
+    await w.get('.mention-option').trigger('click')
+    await w.get('textarea').setValue('请看一下')
+    await w.get('textarea').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+
+    expect(hoisted.runVdfsAction).toHaveBeenCalledWith('@vfs/chat/r1', 'send', {
+      text: '请看一下',
+      images: [],
+      mentions: ['assistant'],
+    })
+  })
+
   it('引用消息与 @ 成员是独立字段，不被当成正文里的约定', async () => {
     const w = await bench()
     // 引用第二条消息（助手发的）

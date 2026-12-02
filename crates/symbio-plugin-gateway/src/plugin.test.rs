@@ -16,8 +16,19 @@ fn worker_role_disables_inbound_even_when_host_config_enables_it() {
         inbound_enabled: true,
         ..GatewayConfig::default()
     };
-    assert!(!effective_config(config.clone(), Some("worker")).inbound_enabled);
-    assert!(effective_config(config, None).inbound_enabled);
+    assert!(!effective_config(config.clone(), Some("worker"), None).inbound_enabled);
+    assert!(effective_config(config, None, None).inbound_enabled);
+}
+
+#[test]
+fn serve_skips_inbound_only_when_it_shares_the_control_port() {
+    let config = GatewayConfig {
+        inbound_enabled: true,
+        inbound_port: 9231,
+        ..GatewayConfig::default()
+    };
+    assert!(!effective_config(config.clone(), Some("server"), Some(9231)).inbound_enabled);
+    assert!(effective_config(config, Some("server"), Some(9232)).inbound_enabled);
 }
 
 /// 以子插件直接收的**已剥离前缀**路径（如 `status`）调用 route，

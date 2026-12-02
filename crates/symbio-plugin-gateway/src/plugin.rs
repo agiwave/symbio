@@ -90,8 +90,18 @@ fn config_definition() -> DetailDefinition {
 
 /// worker 构造完整插件树是为了拿到执行端口，不是为了对外服务：让它照宿主的入站配置
 /// 监听会与控制面的同一个端口打架，请求随机落到没有分发桥的那棵树上。
-fn effective_config(mut config: GatewayConfig, process_role: Option<&str>) -> GatewayConfig {
-    if process_role == Some("worker") {
+///
+/// `serve` 也是同样的问题：控制面已经在该端口提供静态 UI 和 API，网关再绑一次会让
+/// `GET /` 随机变成网关的 404。serve 通过 `SYMBIO_SERVER_PORT` 告知实际端口，
+/// 同端口时不再重复监听；需要对外入站时把 `gateway.inbound_port` 配成另一个端口。
+fn effective_config(
+    mut config: GatewayConfig,
+    process_role: Option<&str>,
+    serve_port: Option<u16>,
+) -> GatewayConfig {
+    if process_role == Some("worker")
+        || (process_role == Some("server") && serve_port == Some(config.inbound_port))
+    {
         config.inbound_enabled = false;
     }
     config
@@ -120,7 +130,19 @@ impl GatewayPlugin {
             }
         };
         let role = std::env::var("SYMBIO_PROCESS_ROLE").ok();
-        let config = effective_config(config, role.as_deref());
+        let serve_port = std::env::var("SYMBIO_SERVER_PORT")
+            .ok()
+            .and_then(|port| port.parse().ok());
+        let shared_with_server = role.as_deref() == Some("server")
+            && serve_port == Some(config.inbound_port)
+            && config.inbound_enabled;
+        let config = effective_config(config, role.as_deref(), serve_port);
+        if shared_with_server {
+            symbio_plugin_api::plugin_warn!(
+                "gateway",
+                "入站端口与控制面相同，跳过网关监听；如需对外入站，请把 gateway.inbound_port 改为其它端口"
+            );
+        }
         let parent = ctx.parent();
         let arc = Arc::new(Self::new(parent, config, dir));
         // 启动期若已启用入站服务，则拉起监听（配置变更后由 VDFS 写入路径重建）
