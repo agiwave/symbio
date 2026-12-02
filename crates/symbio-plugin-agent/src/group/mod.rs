@@ -123,6 +123,31 @@ struct RoomAgentState {
     failures: u8,
 }
 
+/// 本轮为什么被唤醒。成员自己驱动时，模型需要知道本轮是「被点名」「有新消息」
+/// 还是「上一轮失败重试」，才能正确判断该回复谁、是否值得回复。
+#[derive(Debug, Clone)]
+enum WakeReason {
+    Mentioned {
+        message_ids: Vec<String>,
+        new_messages: usize,
+    },
+    /// 房间里只有你和对方两人：对方的新消息默认就是直接对你说的。
+    Direct {
+        new_messages: usize,
+    },
+    NewMessages {
+        new_messages: usize,
+    },
+    Retry,
+}
+
+/// 唤醒一轮所需的上下文：原因 + 上次查看到的位置。
+#[derive(Debug, Clone)]
+struct WakeContext {
+    reason: WakeReason,
+    unseen_from: u64,
+}
+
 /// 群聊运行的进程内状态：水位、在跑的任务、已删除房间的墓碑。
 #[derive(Default)]
 pub(crate) struct GroupRuntime {
@@ -267,45 +292,52 @@ impl AgentPlugin {
                 observed_seq: persisted,
                 ..Default::default()
             });
-            let unseen = snapshot.messages.iter().any(|message| {
-                message.seq > state.observed_seq && message.principal.id != principal_id
-            });
-            let mentioned = snapshot.messages.iter().any(|message| {
-                message.seq > state.observed_seq
-                    && message.principal.id != principal_id
-                    && message.mentions.contains(&principal_id)
-            });
+            let unseen_from = state.observed_seq;
+            let fresh: Vec<&RoomMessage> = snapshot
+                .messages
+                .iter()
+                .filter(|message| message.seq > unseen_from && message.principal.id != principal_id)
+                .collect();
+            let mentioned_ids: Vec<String> = fresh
+                .iter()
+                .filter(|message| message.mentions.contains(&principal_id))
+                .map(|message| message.id.clone())
+                .collect();
             state.observed_seq = state.observed_seq.max(latest);
-            let start = if dirty_only {
-                if state.dirty {
-                    state.dirty = false;
-                    if state.running {
+            let wanted = if dirty_only {
+                state.dirty.then_some(WakeReason::Retry)
+            } else {
+                wake_reason(
+                    &mentioned_ids,
+                    &fresh,
+                    snapshot.members.len(),
+                    agent.auto_reply,
+                )
+            };
+            let wake = match wanted {
+                None => None,
+                Some(_) if state.running => {
+                    if !dirty_only {
                         state.dirty = true;
-                        false
-                    } else {
-                        state.running = true;
-                        state.running_seq = latest;
-                        true
                     }
-                } else {
-                    false
+                    None
                 }
-            } else if mentioned || (agent.auto_reply && unseen) {
-                if state.running {
-                    state.dirty = true;
-                    false
-                } else {
+                Some(reason) => {
+                    state.dirty = false;
                     state.running = true;
                     state.running_seq = latest;
-                    state.failures = 0;
-                    true
+                    if !dirty_only {
+                        state.failures = 0;
+                    }
+                    Some(WakeContext {
+                        reason,
+                        unseen_from,
+                    })
                 }
-            } else {
-                false
             };
             drop(states);
-            if start {
-                starts.push((key, agent, snapshot.clone()));
+            if let Some(wake) = wake {
+                starts.push((key, agent, snapshot.clone(), wake));
             }
         }
         // 被 @ 但已经没有在线会话的智能体成员（会话被删除 / 打包 / 进程重启后未恢复）：
@@ -356,7 +388,7 @@ impl AgentPlugin {
             )
             .await;
         }
-        for (key, agent, snapshot) in starts {
+        for (key, agent, snapshot, wake) in starts {
             let _guard = self.group.lifecycle.lock().await;
             if self.group.deleted.lock().await.contains(room_id) {
                 if let Some(state) = self.group.states.lock().await.get_mut(&key) {
@@ -375,7 +407,7 @@ impl AgentPlugin {
             let task_key = key.clone();
             let task = tokio::spawn(async move {
                 plugin
-                    .run_group_agent(task_key, ctx, room_id, agent, snapshot)
+                    .run_group_agent(task_key, ctx, room_id, agent, snapshot, wake)
                     .await;
             });
             self.group.tasks.lock().await.insert(key, task);
@@ -390,6 +422,7 @@ impl AgentPlugin {
         room_id: String,
         agent: GroupAgent,
         snapshot: RoomSnapshot,
+        wake: WakeContext,
     ) {
         let round_seq = snapshot
             .messages
@@ -397,7 +430,7 @@ impl AgentPlugin {
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
         let result = self
-            .run_group_agent_inner(&ctx, &room_id, &agent, &snapshot)
+            .run_group_agent_inner(&ctx, &room_id, &agent, &snapshot, &wake)
             .await;
         if let Err(error) = &result {
             symbio_plugin_api::plugin_warn!(
@@ -459,6 +492,7 @@ impl AgentPlugin {
         room_id: &str,
         agent: &GroupAgent,
         snapshot: &RoomSnapshot,
+        wake: &WakeContext,
     ) -> Result<(), String> {
         let router = self.group_router().map_err(|e| e.to_string())?;
         let root = root_addr(&router, ctx).await.map_err(|e| e.to_string())?;
@@ -473,7 +507,7 @@ impl AgentPlugin {
             &detail_ref,
         )
         .await;
-        let prompt = build_prompt(agent, room_id, snapshot);
+        let prompt = build_prompt(agent, room_id, snapshot, &wake.reason, wake.unseen_from);
         let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
         let round_seq = snapshot
             .messages
@@ -740,7 +774,52 @@ fn work_path(root: &str, room_id: &str, principal_id: &str) -> String {
     )
 }
 
-fn build_prompt(agent: &GroupAgent, room_id: &str, snapshot: &RoomSnapshot) -> String {
+/// 成员是否应当因为本轮的新消息启动自己的回合。
+///
+/// - 被点名：必启动。
+/// - 两人房间：对方发言默认就是直接对你说，启动。
+/// - 多人房间：有新消息且开启自动回复时启动，由模型自行判断说不说。
+/// - 只有智能体之间的消息且没有点名：不自动接力，避免成员之间无限互回。
+fn wake_reason(
+    mentioned_ids: &[String],
+    fresh: &[&RoomMessage],
+    members: usize,
+    auto_reply: bool,
+) -> Option<WakeReason> {
+    if !mentioned_ids.is_empty() {
+        return Some(WakeReason::Mentioned {
+            message_ids: mentioned_ids.to_vec(),
+            new_messages: fresh.len(),
+        });
+    }
+    if fresh.is_empty() || !auto_reply {
+        return None;
+    }
+    if fresh
+        .iter()
+        .all(|message| message.principal.id.starts_with("agents/"))
+    {
+        return None;
+    }
+    Some(if members == 2 {
+        WakeReason::Direct {
+            new_messages: fresh.len(),
+        }
+    } else {
+        WakeReason::NewMessages {
+            new_messages: fresh.len(),
+        }
+    })
+}
+
+fn build_prompt(
+    agent: &GroupAgent,
+    room_id: &str,
+    snapshot: &RoomSnapshot,
+    reason: &WakeReason,
+    unseen_from: u64,
+) -> String {
+    let self_id = principal_id(&agent.id);
     let mut history = Vec::new();
     let mut total = 0usize;
     for message in snapshot.messages.iter().rev() {
@@ -757,9 +836,17 @@ fn build_prompt(agent: &GroupAgent, room_id: &str, snapshot: &RoomSnapshot) -> S
         } else {
             format!("（{}）", marks.join("；"))
         };
+        // 上次查看之后出现、且不是自己发的消息：打上「★新」，让模型明确本轮要看什么。
+        let fresh = message.seq > unseen_from && message.principal.id != self_id;
         let line = format!(
-            "[{}] {}. {}（{}）{}：{}",
-            message.id, message.seq, message.principal.title, message.principal.id, marks, text
+            "{}[{}] {}. {}（{}）{}：{}",
+            if fresh { "★新 " } else { "" },
+            message.id,
+            message.seq,
+            message.principal.title,
+            message.principal.id,
+            marks,
+            text
         );
         total += line.len();
         if total > 32 * 1024 && !history.is_empty() {
@@ -768,21 +855,71 @@ fn build_prompt(agent: &GroupAgent, room_id: &str, snapshot: &RoomSnapshot) -> S
         history.push(line);
     }
     history.reverse();
-    format!(
-        concat!(
-            "{}\\n\\n你正在参与群聊「{}」（房间 id：{}）。以下是最近历史：\\n{}\\n\\n",
-            "要在这个群聊中发言，请调用 chat_send 工具；本轮可以调用多次来发送多条消息，",
-            "也可以用 quote 引用哪条消息（用历史每行方括号里的消息 id）",
-            "或用 mentions 点名成员（用括号里的主体 id）。也可以在没有人要求你说话时主动发言。",
-            "历史行里的「引用 <id>」和「@ <主体 id>」是别的成员留下的指向信息；",
-            "有人 @ 你时应当回应，回应时用 quote 指向那条消息。",
-            "没有要说的就不要调用工具，直接结束本轮即可——不要输出 [NO_REPLY] 之类的占位符。",
-            "不要复述工具调用过程。"
+    let mut roster = Vec::new();
+    for member in &snapshot.members {
+        let Some(principal) = member.get("principal") else {
+            continue;
+        };
+        let Some(id) = principal.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let title = principal.get("title").and_then(Value::as_str).unwrap_or(id);
+        let tag = if id == self_id {
+            "，你"
+        } else if id.starts_with("agents/") {
+            "，智能体"
+        } else {
+            ""
+        };
+        roster.push(format!("- {id}（{title}{tag}）"));
+    }
+    let roster = if roster.is_empty() {
+        "（成员列表为空）".to_string()
+    } else {
+        roster.join("\n")
+    };
+    let trigger = match reason {
+        WakeReason::Mentioned {
+            message_ids,
+            new_messages,
+        } => format!(
+            "本轮触发：你被点名（@ 你的消息 id：{}）。本轮共有 {new_messages} 条新消息，历史中标为「★新」。\
+             被点名时应当回应，回复时用 quote 指向对方那条消息；如果确实无需回应，也可以不发送。",
+            message_ids.join("、")
         ),
-        agent.instructions,
-        snapshot.room.title,
-        room_id,
-        history.join("\\n")
+        WakeReason::Direct { new_messages } => format!(
+            "本轮触发：本房间只有你和对方两位成员，对方的 {new_messages} 条新消息默认就是发给你的。\
+             通常应当回应；如果确实没有可说的，也可以结束本轮。"
+        ),
+        WakeReason::NewMessages { new_messages } => format!(
+            "本轮触发：本房间有 {new_messages} 条新消息（历史中标为「★新」），没有人点你。\
+             你可以自行判断是否值得发言；没有要说的就直接结束本轮。"
+        ),
+        WakeReason::Retry => {
+            "本轮触发：上一轮没有完成，正在重试，请依据下面的房间上下文继续。".to_string()
+        }
+    };
+    format!(
+        "{instructions}\n\n\
+         你正在参与群聊「{title}」（房间 id：{room_id}）。{trigger}\n\
+         本房间共有 {members} 位成员：\n{roster}\n\n\
+         下面的「最近历史」里，标着「★新」的是上次查看之后出现的消息；其余是更早的上下文。\n\
+         判断是否该发言：只有你和对方两人时，对方的发言通常就是直接对你说的，应当回应；\
+         多人房间里，没有点名你的消息可能是在对别人或全体说话，按需要决定是否发言。\n\
+         你只依据本房间的内容判断和回复；其它群聊与本轮无关，不要臆测。\n\n\
+         要在这个群聊中发言，请调用 chat_send 工具；本轮可以调用多次来发送多条消息，\
+         也可以用 quote 引用哪条消息（用历史每行方括号里的消息 id），\
+         或用 mentions 点名成员（用括号里的主体 id）。也可以在没有人要求你说话时主动发言。\n\
+         历史行里的「引用 <id>」和「@ <主体 id>」是别的成员留下的指向信息。\n\
+         没有要说的就不要调用工具，直接结束本轮即可——不要输出 [NO_REPLY] 之类的占位符。\
+         不要复述工具调用过程。\n\n\
+         历史：\n{history}",
+        instructions = agent.instructions,
+        title = snapshot.room.title,
+        members = snapshot.members.len(),
+        roster = roster,
+        trigger = trigger,
+        history = history.join("\n")
     )
 }
 
@@ -805,3 +942,7 @@ async fn room_last_seq(
     let snapshot: RoomSnapshot = serde_json::from_str(text).ok()?;
     Some(snapshot.room.last_seq)
 }
+
+#[cfg(test)]
+#[path = "mod.test.rs"]
+mod tests;
