@@ -29,16 +29,16 @@
     <Onboarding />
     <!-- 全局命令面板（Cmd/Ctrl+K）：显隐只由快捷键表决定，不放进任何 store
          ——面板是本壳的职责（本文件是唯一持有它的人），第二份真相无益 -->
-    <!-- 不注入任何「写死的类别命令」：面板自己按 `vdfs/tree` 搜得到每一个类别与
-         它下面的面板，再补一张前端表中的名字就等于第二份真相。 -->
-    <CommandPalette :visible="paletteOpen" @close="paletteOpen = false" />
+    <!-- 资源与类别命令由面板自己按 `vdfs/tree` 搜出来（补一张前端表就是第二份
+         真相）；这里只注入**树里到不了**的壳级设置，见 `globalCommands`。 -->
+    <CommandPalette :visible="paletteOpen" :commands="globalCommands" @close="paletteOpen = false" />
     <!-- 快捷键速查（Cmd+/）：内容直接读登记表，所以它永远不会和真实键位不一致 -->
     <HotkeySheet :visible="sheetOpen" @close="sheetOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, computed, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import { startAgentTranscriptSync, stopAgentTranscriptSync, registerTranscriptMount } from '@/stores/agentTranscriptSync'
 import { startAgentNodeSync, stopAgentNodeSync, registerAgentMount } from '@/stores/agentNodeSync'
@@ -46,19 +46,20 @@ import { startAgentInboxSync, stopAgentInboxSync, registerInboxMount } from '@/s
 import { setChimeSettingsSource } from '@/services/completionChime'
 import { getWorkspacePath } from '@/services/home'
 import { ensureAgentMountDir } from '@/services/vdfsScheme'
-import { statVdfs, treeVdfs } from '@/services/vdfs'
+import { statVdfs, treeVdfs, listVdfs } from '@/services/vdfs'
 import { READBACK_REASON } from '@/services/readback'
 import { isAgentExt, resolveVdfsRenderer } from '@/registry/vdfsTypes'
 import { dispatchHotkeys, useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
 import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
-import { vdfsParent } from '@/schemas/vdfs'
+import { vdfsParent, isVdfsDir, type VdfsItem } from '@/schemas/vdfs'
 import { vdfsRoot } from '@/schemas/vdfsRoot'
 import { useAgentsStore } from '@/stores/agents'
 import { useSoundSettingsStore } from '@/stores/soundSettings'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { logger } from '@/utils/logger'
 import { requestNewResource } from '@/utils/newResource'
+import type { PaletteEntry } from '@/utils/palette'
 import Toast from '@/components/common/Toast.vue'
 import Onboarding from '@/components/common/Onboarding.vue'
 import CommandPalette from '@/components/common/CommandPalette.vue'
@@ -91,13 +92,20 @@ const agentDir = ref('')
  * 外观面板的地址 = **认出来的**，不是写死的 `<根>/<某个挂载名>/appearance`。
  *
  * 「哪个类别下面挂着这份面板」是后端的决定：前端只用手上那张纯 UI 映射
- * （`ext → 渲染器`，`registry/vdfsTypes`）在树里找第一个渲染器为 `appearance`
+ * （`ext → 渲染器`，`registry/vdfsTypes`）去找第一个渲染器为 `appearance`
  * 的节点。写死挂载名会让「把面板挂到别的类别下」变成一次前端改动——正是
  * 「后端决策在前端固化」。
+ *
+ * ## 为什么要两级找
+ *
+ * 树的判定是**逐层自述可遍历**（`t` 位）。配置门面（插件管理）不自述可遍历，
+ * 所以它的分区——外观面板就是其中之一——在 `vdfs/tree` 里永远不出现。只查树时
+ * `Ctrl+,` 一律报「没有找到外观设置面板」（实测），这不是面板没有，而是**找法
+ * 漏了一层**。于是：先查树（一层就够，绝大多数类别都在），树里没有就退回
+ * 「列一层」——对根下每个目录各发一次 list，仍按渲染器认领。两次都不认名字。
  */
 async function openAppearance(): Promise<void> {
-  const resp = await treeVdfs(READBACK_REASON.JUMP_TARGET, vdfsRoot(), { depth: 2 })
-  const target = (resp.nodes ?? []).find((node) => resolveVdfsRenderer(node) === 'appearance')
+  const target = await findAppearancePanel()
   if (!target) {
     showToast('error', '没有找到外观设置面板')
     return
@@ -109,6 +117,40 @@ async function openAppearance(): Promise<void> {
     query: { select: target.name },
   })
 }
+
+/** 找外观面板的节点（渲染器认领；树优先，落空退回逐类目一层） */
+async function findAppearancePanel(): Promise<VdfsItem | null> {
+  const root = vdfsRoot()
+  const { nodes } = await treeVdfs(READBACK_REASON.JUMP_TARGET, root, { depth: 2 })
+  const tree = nodes ?? []
+  const inTree = tree.find((node) => resolveVdfsRenderer(node) === 'appearance')
+  if (inTree) return inTree
+  for (const dir of tree.filter((n) => n.path !== root && isVdfsDir(n))) {
+    // 读失败已被 service 吞成空清单（并留了诊断行）：一个类别读不到不终止搜索。
+    const { items } = await listVdfs(READBACK_REASON.JUMP_TARGET, dir.path)
+    const found = (items ?? []).find((item) => resolveVdfsRenderer(item) === 'appearance')
+    if (found) return found
+  }
+  return null
+}
+
+/**
+ * 命令面板里**由本壳提供**的命令。
+ *
+ * 资源与类别不在这里：它们是 `vdfs/tree` 的事实，面板自己搜得到，补一张前端表
+ * 就是第二份真相。这里只有「树里到不了」的壳级设置——外表面板挂在配置门面下，
+ * 门面不自述可遍历，所以给它一条显式命令，执行体就是 `openAppearance`（它自己
+ * 负责找到目的地，本文件不写死任何挂载名）。
+ */
+const globalCommands = computed<PaletteEntry[]>(() => [
+  {
+    key: 'settings:appearance',
+    title: '外观与提示音',
+    hint: '主题、字体大小、会话结束提示音',
+    keywords: ['外观', '界面', '主题', '深色', '浅色', '字体', '字号', '提示音', '声音', '设置'],
+    run: openAppearance,
+  },
+])
 
 /**
  * 这张表是**快捷键的唯一登记处**，也是速查面板的唯一信源。

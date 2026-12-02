@@ -184,6 +184,29 @@ describe('呈现与导航', () => {
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 
+  it('★ 带执行体的命令（run）：回车执行它，既不推地址也不发新建', async () => {
+    // 设置类命令的目的地不是地址（外观面板挂在配置门面下，树里到不了），
+    // 由执行体自己找；宿主只负责调到它一次。
+    const run = vi.fn()
+    const cmd: PaletteEntry = {
+      key: 'settings:appearance',
+      title: '外观与提示音',
+      hint: '主题、字体大小、会话结束提示音',
+      keywords: ['外观'],
+      run,
+    }
+    const w = arrange(undefined, { commands: [cmd] })
+    await flushPromises()
+    await w.find('input').setValue('外观')
+    await w.find('input').trigger('keydown.enter')
+    await flushPromises()
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(hoisted.push).not.toHaveBeenCalled()
+    expect(hoisted.requestNewResource).not.toHaveBeenCalled()
+    expect(w.emitted('close')).toBeTruthy()
+  })
+
   it('★ Enter 前往高亮那一条：推浏览器地址、发新建请求并收面板', async () => {
     const w = arrange()
     await flushPromises()

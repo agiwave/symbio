@@ -762,6 +762,10 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
     assert_eq!(s.status, VDFS_STATUS_NONE, "静态入口没有「运行中」可言");
     assert_eq!(s.access, VdfsAccess::READ_WRITE, "有后端正文，可读写");
     assert_eq!(s.title, "界面");
+    let desc = s.description.unwrap_or_default();
+    for kw in ["外观", "主题", "字体", "提示音"] {
+        assert!(desc.contains(kw), "自述要带用户会搜的词「{kw}」：{desc}");
+    }
     assert!(p
         .dispatch(&vctx(), "appearance", VdfsRequest::List {})
         .await

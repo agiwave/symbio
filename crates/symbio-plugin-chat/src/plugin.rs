@@ -168,13 +168,8 @@ impl ChatPlugin {
             return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
         }
         let title = if requested.is_empty() {
-            let existing = self
-                .store
-                .list_rooms()
-                .await
-                .map_err(VdfsError::internal)?
-                .len();
-            format!("群聊 {}", existing + 1)
+            let rooms = self.store.list_rooms().await.map_err(VdfsError::internal)?;
+            next_auto_room_title(&rooms)
         } else {
             requested
         };
@@ -1031,6 +1026,23 @@ fn forbidden(message: &str) -> VdfsError {
 /// 写路径的串行粒度：所有写入口都以房间 id 作为首段。
 fn room_of(path: &str) -> &str {
     path.split('/').next().unwrap_or_default()
+}
+
+/// 自动标题的下一个序号。
+///
+/// 从**现有标题**里取已用的最大序号 + 1，而不是房间数 + 1：房间可以被重命名、
+/// 删除，数量与「最大序号」不是一回事。数到 `3` 时若列表里已有「群聊 3」（早期
+/// 删改留下的），再建就会撞名——列表里两个一模一样的房间，用户分不清谁是谁。
+/// 只认 `群聊 N` 这一族（用户自己起的名不参与），空列表从 1 起。
+fn next_auto_room_title(rooms: &[RoomFile]) -> String {
+    const PREFIX: &str = "群聊 ";
+    let max = rooms
+        .iter()
+        .filter_map(|file| file.room.title.strip_prefix(PREFIX))
+        .filter_map(|rest| rest.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("{PREFIX}{}", max + 1)
 }
 
 fn room_id_of(title: &str) -> String {

@@ -25,6 +25,9 @@ const hoisted = vi.hoisted(() => ({
   ensureAgentMountDir: vi.fn(),
   agentDir: '@vfs/agent' as string | null,
   agentsState: { agentSpace: '', list: [] as Array<{ id: string }> },
+  // 树与清单的夹具（每个用例在 `beforeEach` 里铺默认形状）
+  treeNodes: [] as Array<Record<string, unknown>>,
+  listByPath: {} as Record<string, Array<Record<string, unknown>>>,
 }))
 
 vi.mock('vue-router', () => ({
@@ -50,32 +53,13 @@ vi.mock('@/services/completionChime', () => ({ setChimeSettingsSource: vi.fn() }
 // 面板打开会取一次清单；本文件断言的是**键**，不是取数（取数由面板自己的单测钉）。
 // 不拦这一层，测试会去打真实的 Server HTTP 并喷一屏 fetch 失败堆栈。
 vi.mock('@/services/vdfs', () => ({
-  // 树里放一份**后端声明**的外观面板：外壳按 `ext → 渲染器` 认出它，而不是按
-  // 「挂在哪个目录下」猜（写死挂载名就是后端决策在前端固化）。
-  treeVdfs: vi.fn(async () => ({
-    nodes: [
-      {
-        path: '@vfs/plugin_manager',
-        name: 'plugin_manager',
-        title: '插件管理',
-        kind: 'dir',
-        status: '',
-        access: 'l',
-        ext: 'plugin_manager',
-      },
-      {
-        path: '@vfs/plugin_manager/appearance',
-        name: 'appearance',
-        title: '外观与提示音',
-        kind: 'file',
-        status: '',
-        access: 'rw',
-        ext: 'appearance',
-      },
-    ],
-    truncated: false,
+  // 默认夹具是**真实形状**：树只到类别这一层（`plugin_manager` 自述 `access: 'l'`，
+  // 不遍历），外观面板只出现在它自己的 `list` 里。外壳必须按渲染器认领，且要能
+  // 退回「列一层」才找得到——把面板塞进树的夹具会让 `Ctrl+,` 测试假绿。
+  treeVdfs: vi.fn(async () => ({ nodes: hoisted.treeNodes, truncated: false })),
+  listVdfs: vi.fn(async (_reason: unknown, path?: string) => ({
+    items: hoisted.listByPath[path ?? ''] ?? [],
   })),
-  listVdfs: vi.fn(async () => ({ items: [] })),
   // 会话空间登记前会 stat 一次节点自述，确认它真是会话挂载点。
   statVdfs: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
 }))
@@ -116,8 +100,30 @@ import { setVdfsRoot } from '@/schemas/vdfsRoot'
 import { registerAgentMount, stopAgentNodeSync } from '@/stores/agentNodeSync'
 import { registerTranscriptMount, stopAgentTranscriptSync } from '@/stores/agentTranscriptSync'
 import { registerInboxMount, stopAgentInboxSync } from '@/stores/agentInboxSync'
-import { statVdfs } from '@/services/vdfs'
+import { statVdfs, listVdfs } from '@/services/vdfs'
 import { useAgentsStore } from '@/stores/agents'
+import type { PaletteEntry } from '@/utils/palette'
+
+/** 类别目录：自述「可列目录」，**不可遍历**（真实形状——配置门面不会下钻进树） */
+const PM_CATEGORY = {
+  path: '@vfs/plugin_manager',
+  name: 'plugin_manager',
+  title: '插件管理',
+  kind: 'dir',
+  status: '',
+  access: 'l',
+  ext: 'plugin_manager',
+}
+/** 外观面板：它只出现在类别自己的 `list` 里，树里没有 */
+const APPEARANCE_ITEM = {
+  path: '@vfs/plugin_manager/appearance',
+  name: 'appearance',
+  title: '外观与提示音',
+  kind: 'file',
+  status: '',
+  access: 'rw',
+  ext: 'appearance',
+}
 
 setVdfsRoot('@vfs')
 
@@ -150,9 +156,12 @@ async function bench() {
 beforeEach(() => {
   hoisted.push.mockClear()
   hoisted.maybeOpen.mockClear()
+  hoisted.treeNodes = [PM_CATEGORY]
+  hoisted.listByPath = { [PM_CATEGORY.path]: [APPEARANCE_ITEM] }
   hoisted.agentsState.agentSpace = ''
   hoisted.agentsState.list.length = 0
   vi.mocked(statVdfs).mockClear()
+  vi.mocked(listVdfs).mockClear()
   vi.mocked(registerAgentMount).mockClear()
   vi.mocked(registerTranscriptMount).mockClear()
   vi.mocked(registerInboxMount).mockClear()
@@ -261,25 +270,43 @@ describe('全局键（外壳这张表）', () => {
     expect(sheetVisible(w)).toBe(true)
   })
 
-  it('Ctrl+, 打开外观面板：落点是按节点自述认出来的，不是写死的挂载名', async () => {
+  it('Ctrl+, 打开外观面板：树里没有它时退回「列一层」，仍按渲染器认领', async () => {
     const w = await bench()
 
     const evt = await press(w, { key: ',', ctrlKey: true })
     expect(evt.defaultPrevented).toBe(true)
     await flushPromises()
-    // 目标 = 树里那个渲染器为 `appearance` 的节点，外壳不认识它挂在谁下面；
-    // 打开文件节点的形状是「父目录 + ?select=<末段名>」，不是推文件自己的地址
+    // 默认夹具是真实形状：树只到类别层（配置门面不自述可遍历），面板在它自己的
+    // list 里。只查树会报「没有找到外观设置面板」——这正是用户报的那条。
     expect(hoisted.push).toHaveBeenCalledWith({
       path: '/vdfs/plugin_manager',
       query: { select: 'appearance' },
     })
   })
 
-  it('命令面板不由外壳注入写死的类别命令（它自己按树搜得到每个类别）', async () => {
+  it('Ctrl+, 在树里就有面板时不必再列目录（首选路径不变）', async () => {
+    hoisted.treeNodes = [PM_CATEGORY, APPEARANCE_ITEM]
     const w = await bench()
-    // 注入一张「群聊 → /vdfs/chat」「外观 → /vdfs/plugin_manager」的表，等于在前端
-    // 再抄一份挂载名清单；面板按 `vdfs/tree` 搜索即可，不许有第二份真相。
-    expect(w.findComponent(CommandPalette).props('commands')).toBeUndefined()
+
+    await press(w, { key: ',', ctrlKey: true })
+    await flushPromises()
+
+    expect(hoisted.push).toHaveBeenCalledWith({
+      path: '/vdfs/plugin_manager',
+      query: { select: 'appearance' },
+    })
+    expect(vi.mocked(listVdfs)).not.toHaveBeenCalled()
+  })
+
+  it('命令面板只收「壳级命令」：无地址、无挂载名，目的地由执行体自己找', async () => {
+    const w = await bench()
+    // 树能搜到的资源与类别，外壳一律不注入——补一张「群聊 → /vdfs/chat」的表就是
+    // 前端再抄一份挂载名清单。只有树里到不了的壳级设置（外表面板挂在配置门面下）
+    // 才由外壳提供，且它们**不带地址**：目的地由执行体按渲染器认领。
+    const commands = w.findComponent(CommandPalette).props('commands') as PaletteEntry[]
+    expect(commands.length).toBeGreaterThan(0)
+    expect(commands.every((c) => !c.addr && !c.path && typeof c.run === 'function')).toBe(true)
+    expect(commands.map((c) => c.key)).toEqual(['settings:appearance'])
   })
 
   it('★ Cmd+N 推**认出来的**会话目录；目的地就是那一类目录（工作台自动铺草稿）', async () => {

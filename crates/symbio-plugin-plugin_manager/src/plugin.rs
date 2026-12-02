@@ -105,6 +105,12 @@ fn section_node(s: &SectionSpec) -> VdfsNode {
     n.kind = PLUGIN_ID_UI_PREFS.to_string();
     n.ext = Some(s.id.to_string());
     n.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
+    // 用户不会用内部的 `appearance` / 「界面」称呼这个面板，他们说的是「外观」「主题」
+    // 「字体」「提示音」。自述带上这些词，列表行与面板副标题才是人话（不再是一个光秃
+    // 秃的「界面」）；入口的发现由前端那条壳级命令负责，不依赖这里。
+    if s.id == "appearance" {
+        n.description = Some("外观与提示音：主题、字体大小、会话结束提示音".to_string());
+    }
     // 图标由后端节点自述给出（与 ui_prefs 挂载点同一张图）；前端不再按 kind 猜图。
     n = n.with_icon(
         r#"<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>"#,

@@ -98,6 +98,7 @@ import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
 import type { VdfsItem } from '@/schemas/vdfs'
 import { buildPalette, flattenGroups, type PaletteEntry } from '@/utils/palette'
 import { requestNewResource } from '@/utils/newResource'
+import { logger } from '@/utils/logger'
 
 const props = defineProps<{ visible: boolean; commands?: PaletteEntry[] }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
@@ -237,6 +238,12 @@ function move(step: number) {
 function activate(key?: string) {
   const entry = key ? flat.value.find((e) => e.key === key) : flat.value[activeIndex.value]
   if (!entry) return
+  // 带执行体的命令（设置 / 动作）没有目的地可推：自己就是终点。
+  if (entry.run) {
+    emit('close')
+    void Promise.resolve(entry.run()).catch((err) => logger.warn('palette', '命令执行失败', err))
+    return
+  }
   const isNewCommand = entry.action === 'new'
   emit('close')
   // 测试里的 router.push 桩返回 void，生产里是 Promise——统一包一层再链式。

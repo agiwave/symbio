@@ -379,6 +379,60 @@ async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
 }
 
 #[tokio::test]
+async fn auto_title_uses_max_existing_number_not_room_count() {
+    // 撞名实测：删掉中间的房间、或把「群聊 2」改名后，房间数与最大序号脱钩。
+    // 旧实现按 `len()+1` 命名，列表里就会出现两个「群聊 3」。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant("me", true, true)],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+
+    seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
+    let mut renamed = plugin.store.load_room("r1").await.unwrap();
+    renamed.room.title = "群聊 3".to_string();
+    plugin.store.save_room(&renamed).await.unwrap();
+    seed_room(&plugin, "r2", vec![participant("me", true, true).into()]).await;
+
+    let result = action(&plugin, "", "create", json!({})).await;
+    let id = result["id"].as_str().unwrap();
+    let file = plugin.store.load_room(id).await.unwrap();
+    assert_eq!(file.room.title, "群聊 4");
+
+    let titles: Vec<String> = plugin
+        .store
+        .list_rooms()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|f| f.room.title)
+        .collect();
+    assert_eq!(titles.iter().filter(|t| *t == "群聊 4").count(), 1);
+}
+
+#[tokio::test]
+async fn auto_title_ignores_user_named_rooms() {
+    // 用户自己起的名不占自动序号：「ccc」不该让下一个自动标题变成「群聊 2」。
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant("me", true, true)],
+    });
+    let plugin = ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    );
+    seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
+
+    let result = action(&plugin, "", "create", json!({})).await;
+    let id = result["id"].as_str().unwrap();
+    let file = plugin.store.load_room(id).await.unwrap();
+    assert_eq!(file.room.title, "群聊 1");
+}
+
+#[tokio::test]
 async fn send_validates_reply_target_and_mentions_against_the_room() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
