@@ -35,3 +35,59 @@ fn principal_is_the_wire_identity() {
     assert!(wire.get("principal").is_some());
     assert!(wire.get("role").is_none());
 }
+
+struct NullSink;
+
+#[async_trait]
+impl NodeSink for NullSink {
+    async fn alloc(&self) -> Result<usize, String> {
+        Ok(0)
+    }
+
+    async fn write(&self, _index: usize, _node: &ChatNode) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn streaming_node(id: &str) -> ChatNode {
+    ChatNode {
+        id: id.into(),
+        content: Some(MessageContent::Text("增量".into())),
+        status: Some(NodeStatus::Streaming),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn streaming_progress_is_throttled() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let writer = WorkWriter::new(Arc::new(NullSink), "agents/main".into(), tx);
+    for index in 0..10 {
+        writer.apply(streaming_node(&format!("n{index}"))).await;
+    }
+    assert_eq!(rx.try_recv().expect("首块应立即上报").status, "streaming");
+    assert!(
+        rx.try_recv().is_err(),
+        "间隔内的流式增量不应重复触发跨插件写"
+    );
+}
+
+#[tokio::test]
+async fn terminal_progress_is_never_throttled() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let writer = WorkWriter::new(Arc::new(NullSink), "agents/main".into(), tx);
+    writer.apply(streaming_node("n1")).await;
+    writer
+        .apply(ChatNode {
+            id: "n1".into(),
+            content: Some(MessageContent::Text("完成".into())),
+            status: Some(NodeStatus::Completed),
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(rx.try_recv().expect("流式首块").status, "streaming");
+    assert_eq!(
+        rx.try_recv().expect("终态必须上报").status,
+        NodeStatus::Completed.as_str()
+    );
+}

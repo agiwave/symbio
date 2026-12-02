@@ -237,6 +237,7 @@ impl AgentPlugin {
             .await
             .map_err(|error| error.to_string())?;
         let mut starts = Vec::new();
+        let mut live = HashSet::new();
         for summary in agents
             .into_iter()
             .filter(|s| !crate::types::is_packed(&s.metadata))
@@ -255,6 +256,7 @@ impl AgentPlugin {
             }) {
                 continue;
             }
+            live.insert(principal_id.clone());
             let persisted = self
                 .read_watermark(&router, ctx, &root, room_id, &principal_id)
                 .await;
@@ -305,6 +307,54 @@ impl AgentPlugin {
             if start {
                 starts.push((key, agent, snapshot.clone()));
             }
+        }
+        // 被 @ 但已经没有在线会话的智能体成员（会话被删除 / 打包 / 进程重启后未恢复）：
+        // 轮次永远不会启动，用户得不到任何反馈。这里为该成员写一条一次性的可见说明。
+        for member in &snapshot.members {
+            let Some(id) = member
+                .get("principal")
+                .and_then(|value| value.get("id"))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if !id.starts_with("agents/") || live.contains(id) {
+                continue;
+            }
+            let key = (room_id.to_string(), id.to_string());
+            let mentioned = {
+                let mut states = self.group.states.lock().await;
+                let state = states.entry(key).or_insert_with(|| RoomAgentState {
+                    last_seq: 0,
+                    observed_seq: 0,
+                    ..Default::default()
+                });
+                let mentioned = snapshot.messages.iter().any(|message| {
+                    message.seq > state.observed_seq
+                        && message.principal.id != id
+                        && message
+                            .mentions
+                            .iter()
+                            .any(|mention| mention.as_str() == id)
+                });
+                if mentioned {
+                    state.observed_seq = state.observed_seq.max(latest);
+                }
+                mentioned
+            };
+            if !mentioned {
+                continue;
+            }
+            let detail = work_path(&root, room_id, id);
+            self.report_progress(
+                ctx,
+                room_id,
+                id,
+                "error",
+                "该成员当前不可用（会话已失效），请在群聊成员中重新添加",
+                &detail,
+            )
+            .await;
         }
         for (key, agent, snapshot) in starts {
             let _guard = self.group.lifecycle.lock().await;
@@ -404,7 +454,7 @@ impl AgentPlugin {
     }
 
     async fn run_group_agent_inner(
-        &self,
+        self: &Arc<Self>,
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
         agent: &GroupAgent,
@@ -451,20 +501,45 @@ impl AgentPlugin {
             room_id: Some(room_id.to_string()),
         };
         let round = round::run_round(router.clone(), ctx, input, sink, progress_tx);
-        tokio::pin!(round);
-        let outcome = loop {
-            tokio::select! {
-                result = &mut round => break result,
-                Some(update) = progress_rx.recv() => {
+        // 进展上报**必须**与轮次落在不同任务上。
+        //
+        // 轮次的展示帧要经 VDFS 写进房间，而群聊插件的写入口全程持着一把全局
+        // `mutation` 锁（写目录 / 写进度共享它）。若在同一个任务里用 `select!`
+        // 同时等「轮次完成」和「进度上报」，就会出现：轮次在持锁的 `await` 上让出，
+        // 同一个任务的进度分支去抢同一把锁——自己等自己，永不唤醒。表现是模型流
+        // 已停止但节点不落库、UI 永久「正在处理」，且群聊的所有写操作一起冻住。
+        // 拆成两个任务后，锁只会在持有者交出控制权后被另一方拿到。
+        let drain = {
+            let plugin = self.clone();
+            let ctx = ctx.clone();
+            let room_id = room_id.to_string();
+            let principal_id = principal_id.clone();
+            let detail_ref = detail_ref.clone();
+            tokio::spawn(async move {
+                while let Some(update) = progress_rx.recv().await {
                     let text = if update.status == "failed" || update.status == "aborted" {
                         update.text.clone()
                     } else {
                         "正在处理".to_string()
                     };
-                    self.report_progress(ctx, room_id, &principal_id, &update.status, &text, &detail_ref).await;
+                    plugin
+                        .report_progress(
+                            &ctx,
+                            &room_id,
+                            &principal_id,
+                            &update.status,
+                            &text,
+                            &detail_ref,
+                        )
+                        .await;
                 }
-            }
+            })
         };
+        let outcome = round.await;
+        // 轮次结束即关闭进度通道；等队列排空，保证「已回复 / 失败」写在最后。
+        if let Err(error) = drain.await {
+            symbio_plugin_api::plugin_warn!("agent", "群聊进度上报任务异常结束：{error}");
+        }
         match outcome {
             Ok(_) => {
                 let replied = room_last_seq(&router, ctx, &root, room_id)

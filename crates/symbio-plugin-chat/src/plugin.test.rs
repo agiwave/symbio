@@ -634,6 +634,61 @@ async fn progress_round_trips_and_rejects_non_members() {
 }
 
 #[tokio::test]
+async fn stale_working_progress_projects_as_interrupted() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant("me", true, true))],
+    )
+    .await;
+    let stale = now_ms() - crate::store::STALE_WORKING_MS - 1;
+    plugin
+        .store
+        .write_progress(
+            "room",
+            "me",
+            &Progress {
+                status: "working".into(),
+                text: "正在处理".into(),
+                updated_at: stale,
+                detail_ref: "work.stream".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // 读投影：超时的 working 展示为已中断。
+    let snapshot = plugin.store.snapshot("room").await.unwrap();
+    let progress = snapshot.members[0].progress.as_ref().unwrap();
+    assert_eq!(progress.status, "idle");
+    assert_eq!(progress.text, "上一轮已中断");
+    // 盘上仍是原值：投影不改状态，等真实进度覆盖。
+    let raw = plugin
+        .store
+        .load_progress("room", "me")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(raw.status, "working");
+
+    // 新写入的 working 不受影响。
+    action(
+        &plugin,
+        "room",
+        "progress",
+        json!({ "principal_id": "me", "status": "working", "text": "新一轮" }),
+    )
+    .await;
+    let snapshot = plugin.store.snapshot("room").await.unwrap();
+    assert_eq!(
+        snapshot.members[0].progress.as_ref().unwrap().status,
+        "working"
+    );
+}
+
+#[tokio::test]
 async fn delete_room_removes_messages_progress_and_listing() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);

@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 /// 段名是跨插件共享词汇（智能体对话同一段）。
 pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
 
+/// 超过这个时长仍停在 `working` 的进度视为上一轮已中断（仅读投影，见 `snapshot`）。
+pub(crate) const STALE_WORKING_MS: i64 = 10 * 60 * 1000;
+
 /// 图片 MIME → 落盘扩展名。
 ///
 /// 只影响人在目录里看文件名时的辨识度：展示用的 MIME 随消息一起存（`MessageImage.mime`），
@@ -231,8 +234,19 @@ impl Store {
 
     pub async fn snapshot(&self, id: &str) -> Result<RoomSnapshot, String> {
         let mut file = self.load_room(id).await?;
+        let now = now_ms();
         for member in &mut file.members {
             member.progress = self.load_progress(id, &member.principal.id).await?;
+            // 进程重启或轮次被杀后，盘上的 working 不会有人来收尾。这里只做读投影：
+            // 超时未更新的 working 展示为「上一轮已中断」，不改盘，下一次真实进度覆盖即可。
+            if let Some(progress) = member.progress.as_mut() {
+                if progress.status == "working"
+                    && now.saturating_sub(progress.updated_at) > STALE_WORKING_MS
+                {
+                    progress.status = "idle".into();
+                    progress.text = "上一轮已中断".into();
+                }
+            }
         }
         Ok(RoomSnapshot {
             room: file.room,
