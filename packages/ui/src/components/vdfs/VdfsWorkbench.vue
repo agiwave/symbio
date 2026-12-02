@@ -907,10 +907,18 @@ function onAction(id: string, payload?: unknown, file?: File) {
  * 渲染器自报的后续动作（它自己完成的事，如首条消息创建成功）。
  *
  * 与后端回执的 `data.effects` 走同一个执行入口；事件是单个 effect，这里归一
- * 成列表交给 `applyEffects`（顺序即语义，一次只可能有一个来源）。
+ * 成列表交给 `applyEffects`。
+ *
+ * ⚠️ 一次交互可能连发**多个有序** effect（如会话首条消息创建成功：`refresh-list`
+ * 紧跟 `select`）。`applyEffects` 的顺序保证只在**同一次调用**内成立；若每个事件
+ * 各自 `void applyEffects([effect])`，后一个会和前一个的 `refresh` 并发，`select`
+ * 在清单还没填上新项时去找目标 → 新建后「没有任何一项被选中」。
+ * 用一条 promise 链把跨事件的到达顺序串成执行顺序：后一个必须等前一个跑完。
  */
+let effectChain: Promise<void> = Promise.resolve()
 function onEffect(effect: VdfsActionEffect) {
-  if (effect) void applyEffects([effect])
+  if (!effect) return
+  effectChain = effectChain.then(() => applyEffects([effect]))
 }
 
 /**

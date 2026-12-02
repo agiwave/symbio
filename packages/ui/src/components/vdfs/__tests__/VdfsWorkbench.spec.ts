@@ -1439,3 +1439,46 @@ describe('VdfsWorkbench 当前空间声明（会话挂载目录）', () => {
     expect(hoisted.agents.setAgentSpace).not.toHaveBeenCalled()
   })
 })
+
+describe('VdfsWorkbench 渲染器 effect 顺序', () => {
+  /** 从渲染器桩上抛一个后续动作（新建会话首条消息成功连发 refresh-list + select）。 */
+  function emitEffect(w: VueWrapper, effect: Record<string, unknown>) {
+    w.findComponent({ name: 'RendererStub' }).vm.$emit('effect', effect)
+  }
+
+  it('★ 连发的多个 effect 按到达顺序执行：后一个等前一个跑完（刷新→选中不并发）', async () => {
+    installStub({ renderer: 'agent', selected: makeNode('s1') })
+    const w = bench()
+
+    // 让第一个 applyEffects 可控地"没跑完"，看第二个会不会抢跑。
+    const seen: string[] = []
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })
+    const applyEffects = vi.mocked(hoisted.fns.applyEffects)
+    applyEffects.mockImplementationOnce((effects) => {
+      seen.push(`start:${(effects as { kind: string }[])[0].kind}`)
+      return firstGate.then(() => { seen.push('done:refresh-list') })
+    })
+    applyEffects.mockImplementationOnce((effects) => {
+      seen.push(`start:${(effects as { kind: string }[])[0].kind}`)
+      return Promise.resolve()
+    })
+
+    emitEffect(w, { kind: 'refresh-list' })
+    emitEffect(w, { kind: 'select', id: 's1' })
+    await w.vm.$nextTick()
+
+    // 第一个还卡着：第二个绝不能已经开始（并发正是「新建后没选中」的根因）。
+    expect(seen).toEqual(['start:refresh-list'])
+
+    releaseFirst()
+    await firstGate
+    // promise 链：done:refresh-list → then(select) 各占一个微任务，多冲几拍。
+    await w.vm.$nextTick()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(seen).toEqual(['start:refresh-list', 'done:refresh-list', 'start:select'])
+    w.unmount()
+  })
+})

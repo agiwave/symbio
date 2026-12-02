@@ -1097,12 +1097,28 @@ export function useVdfs(opts: UseVdfsOptions) {
           break
         }
         case 'select': {
-          const address =
-            effect.address || (effect.id ? vdfsJoin(cwd.value, effect.id) : '')
-          const target = address ? items.value.find((n) => n.path === address) : null
+          // `cwd` 是**请求地址**（虚拟根下，如 `@vfs/agent`），而列表回执里的
+          // `item.path` 是后端解析后的**数据地址**（真实挂载根下）。两者不同族，
+          // 拿请求地址拼 id 会永远对不上，于是「新建会话并首条消息」就在刷新后
+          // 掉进「未能在列表中定位目标」——列表里明明已经有那一项。
+          // 以 list 回执同源的 `cwdAddr` 为准；请求地址与末段名只作兜底。
+          const id = effect.id
+          const candidates = effect.address
+            ? [effect.address]
+            : id
+              ? [
+                  ...(cwdAddr.value ? [vdfsJoin(cwdAddr.value, id)] : []),
+                  vdfsJoin(cwd.value, id),
+                ]
+              : []
+          const target =
+            candidates
+              .map((address) => items.value.find((n) => n.path === address))
+              .find((n) => n != null) ??
+            (id ? items.value.find((n) => vdfsBase(n.path) === id) : undefined)
           if (target) {
             await select(target)
-          } else if (address) {
+          } else if (candidates.length) {
             clearSelection()
             showToast('info', '已执行，但未能在列表中定位目标，请从列表中选择')
           }
@@ -1181,7 +1197,13 @@ export function useVdfs(opts: UseVdfsOptions) {
             ? (data as { id?: unknown }).id
             : undefined
           if (typeof createdId === 'string' && createdId) {
-            const next = items.value.find((n) => n.path === vdfsJoin(cwd.value, createdId))
+            // 与 applyEffects 的 `select` 同一判据：list 回执地址优先，末段名兜底。
+            const next =
+              items.value.find((n) =>
+                [cwdAddr.value, cwd.value]
+                  .filter(Boolean)
+                  .some((dir) => n.path === vdfsJoin(dir, createdId)),
+              ) ?? items.value.find((n) => vdfsBase(n.path) === createdId)
             if (next) void select(next)
             else if (isVdfsDraft(node)) {
               clearSelection()

@@ -130,10 +130,10 @@ describe('RoomChatPanel 读取与呈现', () => {
     expect(articles).toHaveLength(2)
     // 第一条是 me 发的：右对齐、且不重复写名字（头像与位置已经说明了）
     expect(articles[0].classes()).toContain('is-self')
-    expect(articles[0].find('.message-meta strong').exists()).toBe(false)
-    // 第二条是别人：左对齐、带名字
+    expect(articles[0].find('.message-meta .message-sender').exists()).toBe(false)
+    // 第二条是别人：左对齐、带弱化的来源名（小字灰色，不是粗体标题）
     expect(articles[1].classes()).not.toContain('is-self')
-    expect(articles[1].get('.message-meta strong').text()).toBe('助手')
+    expect(articles[1].get('.message-meta .message-sender').text()).toBe('助手')
   })
 
   it('引用与 @ 在消息气泡里可见，且 @ 用成员展示名', async () => {

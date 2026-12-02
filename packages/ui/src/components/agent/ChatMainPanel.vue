@@ -125,16 +125,10 @@
         </div>
       </template>
 
-      <!-- 工作目录判断：放在"会话详情已加载"之后（编辑器获得当前会话详情后再判定）。
-           会话自身是否有 workdir 以详情/metadata 为准，不再仅凭列表卡片即时弹引导。
-           ⚠️ 但**不在本空间清单里的会话**（子会话）不走这道门：它住在父会话内部的
-           清单目录下，后端清单永远不会列它，而它是一段**已经跑完的转写**——没有
-           工作区可挑。拿「请先选工作目录」挡住它，转写就永远看不到（用户报的
-           「点开子会话只有一个没有工作目录的界面」）。 -->
-      <template v-else-if="!store.activeWorkdir && store.activeAgentListed">
-        <EmptyWorkdirState />
-      </template>
-
+      <!-- 没有工作目录也是一段正常的会话：照常打开转写与输入区。
+           工作目录决定的是**文件工具的作用范围**，不是会话能否存在；把它当打开
+           会话的前置条件，会让没有工具区的智能体点开只有「请选择目录」而看不到
+           对话（用户实测）。目录仍可在下方选项栏里随时指定，只是不再挡路。 -->
       <template v-else>
         <div class="chat-with-banner">
           <!-- 历史加载失败后点「忽略」：不再假装消息全没了，常驻一条可重试的
@@ -210,7 +204,6 @@ import { useAgentsStore } from '@/stores/agents'
 import { logger } from '@/utils/logger'
 import { isImeComposing } from '@/utils/keyboard'
 import { useToast } from '@/composables/useToast'
-import EmptyWorkdirState from './EmptyWorkdirState.vue'
 import ModelChatPanel from '../ModelChatPanel.vue'
 import VdfsActions from '@/components/vdfs/VdfsActions.vue'
 import ReadingPanel from '@/components/common/ReadingPanel.vue'

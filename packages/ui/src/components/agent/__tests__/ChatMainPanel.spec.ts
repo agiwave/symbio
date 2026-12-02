@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * ChatMainPanel —— 「没有工作目录」这道门什么时候该拦
+ * ChatMainPanel —— 没有工作目录不再拦住会话
  *
- * 这道门是给**本空间清单里的会话**准备的：用户在会话里干活需要一个工作区，
- * 没有就先挑一个。但子会话不住在清单里（它住在父会话内部的 `subagent` 下，
- * 后端清单永远不会列它），它是一段**已经跑完的转写**——没有工作区可挑。
- * 拿这道门拦住它，用户点开子会话就只能看到「请先选工作目录」，转写明明读到了
- * 也不显示（真实回归）。
+ * 工作目录只决定文件工具的作用范围，不是会话能否打开的前置条件。无论会话在不在
+ * 本空间清单里（子会话住在父会话内部的 `subagent` 下），只要详情已加载，就照常
+ * 给转写与输入区；否则没有工具区的智能体点开只有「请选择目录」，对话看不到。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
@@ -44,22 +42,21 @@ describe('ChatMainPanel：没有工作目录时的分支', () => {
     mocks.store.loadMessages.mockImplementation(async () => [])
   })
 
-  it('不在清单里的会话（子会话）：不给「请先选工作目录」，直接给转写面板', async () => {
+  it('不在清单里的会话（子会话）：直接给转写面板', async () => {
     const w = mountPanel()
     await flushPromises()
 
     expect(w.html()).toContain('model-chat-panel-stub')
-    expect(w.html(), '子会话没有工作区可挑，这道门不该拦它').not.toContain(
-      'empty-workdir-state-stub',
-    )
+    expect(w.html()).not.toContain('empty-workdir-state-stub')
   })
 
-  it('清单里的会话没有工作目录：仍然是「请先选工作目录」', async () => {
+  it('清单里的会话没有工作目录：也照常打开对话，不再弹选目录引导', async () => {
     mocks.store.activeAgentListed = true
     const w = mountPanel()
     await flushPromises()
 
-    expect(w.html()).toContain('empty-workdir-state-stub')
+    expect(w.html()).toContain('model-chat-panel-stub')
+    expect(w.html(), '没有工具区也是正常会话').not.toContain('empty-workdir-state-stub')
   })
 
   it('有工作目录的会话：与「在不在清单里」无关，照常给转写面板', async () => {

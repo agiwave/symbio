@@ -1213,6 +1213,44 @@ describe('useVdfs 节点动作：成功后自动选中新资源', () => {
   })
 })
 
+describe('useVdfs 后续动作 select：请求地址与回执地址不同族', () => {
+  // 请求地址走虚拟根（@vfs/…），list 回执里的 item.path 是后端解析后的真实挂载根
+  // 下的数据地址。本用例用合成的 `/data` 根模拟「与请求地址不同族」，不照抄真实
+  // 挂载根名（那是插件的私有真相，前端夹具不该持有）。
+  const DATA_ROOT = '/data/agent'
+  it('用 list 回执的 `path` 定位新建项并选中（不再拿 @vfs 请求地址拼 id）', async () => {
+    const created: VdfsItem = {
+      path: `${DATA_ROOT}/s9`,
+      name: 's9',
+      title: '智能体 · s9',
+      kind: 'agent',
+      status: 'active',
+      access: 'rw',
+      ext: 'agent',
+    }
+    mocks.listVdfs.mockResolvedValue({
+      path: DATA_ROOT,
+      node: {
+        path: DATA_ROOT,
+        name: 'agent',
+        title: '智能体',
+        kind: 'dir',
+        status: 'active',
+        access: 'l',
+      },
+      items: [created],
+    })
+    const { api, wrapper } = mountHost('@vfs/agent')
+    await settle()
+
+    await api.applyEffects([{ kind: 'refresh-list' }, { kind: 'select', id: 's9' }])
+    await settle()
+
+    expect(api.selectedNode.value?.path).toBe(created.path)
+    wrapper.unmount()
+  })
+})
+
 /**
  * 左栏导航图标 —— 后端节点自述是唯一来源
  *

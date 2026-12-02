@@ -586,7 +586,11 @@ async fn named_create_uses_the_address_as_the_agent_id() {
         s.metadata.get("title").is_none(),
         "名字是**身份**不是标题：把 id 抄成标题会让 `--agent cli18f3a2` 污染侧栏"
     );
-    assert_eq!(s.display_title(), "新对话", "无标题 ⇒ 仍由首条消息派生");
+    assert_eq!(
+        s.display_title(),
+        "智能体 · cli-ab",
+        "无标题 ⇒ 派生智能体式名字（取 id 短码，不拿 id 全量当标题）"
+    );
 }
 
 /// 匿名新建每次都建立独立 Agent；同一工作目录可以有多名成员。
@@ -2205,7 +2209,7 @@ async fn root_list_titles_are_agent_names() {
             .unwrap_or_else(|| panic!("清单里应有 {id}"))
     };
     assert_eq!(find("alpha-agent").node.title, "alpha-agent-title");
-    assert_eq!(find("plain").node.title, "新对话");
+    assert_eq!(find("plain").node.title, "智能体 · plain");
     let tags = find("alpha-agent").node.attributes["meta_tags"]
         .as_array()
         .unwrap();

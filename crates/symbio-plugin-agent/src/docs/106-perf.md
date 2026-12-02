@@ -213,7 +213,7 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 | 字段 | 原来源 | 拆分后 |
 |---|---|---|
-| 标题 | `display_title` → `metadata.title` 否则 `derive_agent_title(&messages)` | 落盘 `title` |
+| 标题 | `display_title` → `metadata.title` 否则 `derive_agent_title(&agent)` | 落盘 `title` |
 | `message_count` | `s.messages.len` | 落盘 `message_count` |
 | `description` | `derive_agent_summary(&messages)` | 落盘 `summary` |
 | `meta_tags` | `agent_meta_tags(s)` | 落盘 `meta_tags` |

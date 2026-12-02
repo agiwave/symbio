@@ -139,8 +139,8 @@ impl AgentPlugin {
             }
             // 标题只认**显式** `title`（或 metadata 里的 `title` 键）：
             // 名字已经是 id，拿它当标题会让 `--agent cli18f3a2` 这类机器生成的
-            // id 直接变成侧栏标题。无标题时由 `display_title` 从首条消息派生
-            // （那条规则只有一处实现，使用方不预造）。
+            // id 直接变成侧栏标题。无标题时由 `display_title` 派生一个智能体式
+            // 名字（那条规则只有一处实现，使用方不预造）。
             if let Some(t) = obj.get("title").and_then(Value::as_str) {
                 if !t.trim().is_empty() {
                     meta.insert("title".to_string(), Value::String(t.trim().to_string()));

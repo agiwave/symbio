@@ -38,43 +38,39 @@ fn user_msg(text: &str) -> ChatNode {
 }
 
 #[test]
-fn derive_title_takes_last_user_line() {
-    // 取**最后一条**用户消息（列表名跟随最近在聊什么），且取它的**首行**
-    let msgs = vec![
-        user_msg("第一条消息\n它的第二行"),
-        user_msg("最后一条消息\n它的第二行"),
-    ];
-    assert_eq!(derive_agent_title(&msgs).as_deref(), Some("最后一条消息"));
-}
-
-#[test]
-fn derive_title_truncates_long_text() {
-    let long = "这是一个特别特别长的用户首条消息用来验证截断逻辑是否正常工作";
-    let t = derive_agent_title(&[user_msg(long)]).unwrap();
-    assert!(t.ends_with('…'));
-    assert!(t.chars().count() <= 25);
-}
-
-#[test]
-fn derive_title_skips_empty_and_non_user() {
-    use symbio_platform::kernel::chat::chat_node as cm;
-    let empty = ChatNode {
-        id: "m0".into(),
-        principal: Some(principal_for(cm::NodeRole::User)),
-        content: Some(cm::MessageContent::Text("   \n  ".into())),
-        ..Default::default()
-    };
-    assert_eq!(derive_agent_title(&[empty]), None);
-}
-
-#[test]
-fn display_title_prefers_metadata_then_content_then_default() {
+fn derive_title_uses_agent_name_and_short_id_not_content() {
     let mut s = Agent::new("sess-123");
-    assert_eq!(s.display_title(), "新对话");
+    s.messages = vec![user_msg("你现在有哪些能力？\n这是消息正文")];
+    assert_eq!(derive_agent_title(&s), "智能体 · sess-1");
+
+    // 绑定了具体智能体时用它的名字；地址形式只取末段
+    s.metadata = json!({ "agent_id": "agent/fullstack-dev" });
+    assert_eq!(derive_agent_title(&s), "fullstack-dev · sess-1");
+
+    // 名字与短码都不从消息来：换掉整段对话，标题不变
+    s.messages = vec![user_msg("完全不同的内容")];
+    assert_eq!(derive_agent_title(&s), "fullstack-dev · sess-1");
+}
+
+#[test]
+fn derive_title_handles_blank_binding_and_empty_id() {
+    let mut s = Agent::new("s");
+    s.metadata = json!({ "agent_id": "  " });
+    assert_eq!(derive_agent_title(&s), "智能体 · s");
+
+    let blank = Agent::new("");
+    assert_eq!(derive_agent_title(&blank), "智能体");
+}
+
+#[test]
+fn display_title_prefers_explicit_metadata_title() {
+    let mut s = Agent::new("sess-123");
     s.messages = vec![user_msg("帮我查天气")];
-    assert_eq!(s.display_title(), "帮我查天气");
-    s.metadata = serde_json::json!({ "title": "自定义名" });
+    assert_eq!(s.display_title(), "智能体 · sess-1");
+    s.metadata = json!({ "title": "自定义名" });
     assert_eq!(s.display_title(), "自定义名");
+    s.metadata = json!({ "title": "   " });
+    assert_eq!(s.display_title(), "智能体 · sess-1", "空标题不算显式命名");
 }
 
 fn assistant_msg(text: &str) -> ChatNode {

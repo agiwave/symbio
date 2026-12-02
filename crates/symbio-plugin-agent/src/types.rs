@@ -14,8 +14,8 @@ use symbio_platform::kernel::chat::chat_node::{
 
 /// 会话列表一行摘要：**最新一条助手回复**的首行（压缩空白、限长 60 字符）。
 ///
-/// 与 [`derive_agent_title`] 配对：标题 = 用户最后说的话，摘要 = 助手最后的回答。
-/// 列表一行因此读作「用户问了什么 → 助手回了什么」，而不是同一句话出现两遍。
+/// 与 [`derive_agent_title`] 分工：标题回答「这是哪个智能体」，摘要回答「聊到哪了」。
+/// 列表一行因此读作「智能体名 → 最近的回答」，而不是把用户第一句话当标题。
 /// 供会话节点的 `description` 驱动列表「实时缩略」预览；**清单投影**的一部分
 /// （见 [`AgentSummary`]）。
 ///
@@ -284,19 +284,19 @@ impl Agent {
         }
     }
 
-    /// 会话显示名：metadata.title 优先；否则从内容自动生成；再否则回落 id。
+    /// 会话显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
     ///
-    /// 「从内容生成」= 第一条含文本的用户消息首行（压缩空白、限长），见
-    /// [`derive_agent_title`]。列表（`vdfs/list`）与本方法共用同一规则，
-    /// 保证自动命名会话在任何入口看到的名称一致。
+    /// 用户自己起的名字永远优先。自动派生的名字取绑定的 agent_id（未绑定则用
+    /// 「智能体」）+ 会话 id 短码，见 [`derive_agent_title`]；列表（`vdfs/list`）
+    /// 与详情共用同一规则，保证任何入口看到的名称一致。会话内容**不参与命名**——
+    /// 那是「用户第一句话」而不是这个智能体的名字。
     pub fn display_title(&self) -> String {
         self.metadata
             .get("title")
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
-            .or_else(|| derive_agent_title(&self.messages))
-            .unwrap_or_else(|| "新对话".to_string())
+            .unwrap_or_else(|| derive_agent_title(self))
     }
 
     /// 把使用方给的 JSON 对象浅合并进 `metadata`。
@@ -353,60 +353,31 @@ impl Agent {
     }
 }
 
-/// 从会话消息内容自动生成会话标题（无显式命名时的兜底）。
+/// 自动派生的会话标题（无显式命名时的兜底）：**智能体名字 + 会话短码**。
 ///
-/// 规则：**最后一条**含文本的用户消息 → 首行 → 压缩连续空白 → 限长
-/// `AGENT_TITLE_MAX_CHARS` 字符（超长追加省略号）。找不到文本时返回 None。
-///
-/// 取**最后一条**而非第一条：列表里的会话名该反映「最近在聊什么」，不该被
-/// 第一句话永久钉住。显式命名（`metadata.title`）仍然优先——用户自己起的名字
-/// 不该被自动派生顶掉（见 [`Agent::display_title`]）。
-pub(crate) fn derive_agent_title(messages: &[ChatNode]) -> Option<String> {
-    const AGENT_TITLE_MAX_CHARS: usize = 24;
-    for m in messages.iter().rev() {
-        if !matches!(
-            m.node_role(),
-            Some(symbio_platform::kernel::chat::chat_node::NodeRole::User)
-        ) {
-            continue;
-        }
-        let text = match &m.content {
-            Some(symbio_platform::kernel::chat::chat_node::MessageContent::Text(s)) => s.clone(),
-            Some(symbio_platform::kernel::chat::chat_node::MessageContent::Parts(parts)) => parts
-                .iter()
-                .filter_map(|p| match p {
-                    symbio_platform::kernel::chat::chat_node::ContentPart::Text { text } => {
-                        Some(text.clone())
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join(" "),
-            None => continue,
-        };
-        // 首行 + 压缩空白 + 限长
-        let first_line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-        let mut out = String::new();
-        let mut chars = first_line.chars();
-        for _ in 0..AGENT_TITLE_MAX_CHARS {
-            match chars.next() {
-                Some(c) if c.is_whitespace() => {
-                    if !out.ends_with(' ') {
-                        out.push(' ');
-                    }
-                }
-                Some(c) => out.push(c),
-                None => break,
-            }
-        }
-        let truncated = out.trim_end();
-        return Some(if chars.next().is_some() {
-            format!("{truncated}…")
-        } else {
-            truncated.to_string()
-        });
+/// 标题要回答「这是哪一个智能体」，不是「用户刚才说了什么」；后者由摘要行承担
+/// （见 [`derive_agent_summary`]）。名字取 `metadata.agent_id` 的末段（地址形式
+/// `agent/foo` 也只取 `foo`），未绑定则用「智能体」；短码取会话 id 的前 6 个字符，
+/// 让同一智能体的多个会话在列表里仍然分得清。两者都不读消息——标题因此不随
+/// 聊天内容漂移。显式命名始终优先（见 [`Agent::display_title`]）。
+pub(crate) fn derive_agent_title(agent: &Agent) -> String {
+    const DEFAULT_AGENT_NAME: &str = "智能体";
+    const SHORT_ID_CHARS: usize = 6;
+
+    let name = agent
+        .metadata
+        .get("agent_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.rsplit('/').next().unwrap_or(s))
+        .unwrap_or(DEFAULT_AGENT_NAME);
+    let short_id: String = agent.id.chars().take(SHORT_ID_CHARS).collect();
+    if short_id.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name} · {short_id}")
     }
-    None
 }
 
 #[cfg(test)]

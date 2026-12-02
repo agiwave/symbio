@@ -437,8 +437,8 @@ async fn save_persists_the_list_projection() {
     let listed = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(listed.len(), 1);
     let p = &listed[0];
-    // 标题 = 第一条用户消息的首行（限长）
-    assert_eq!(p.title, "帮我看看这个仓库的结构");
+    // 标题 = 智能体式名字（绑定名 + 会话短码），消息内容由摘要承担
+    assert_eq!(p.title, "智能体 · sess_p");
     assert_eq!(p.message_count, 2);
     assert_eq!(p.summary.as_deref(), Some("好的，我先看一下目录。"));
     assert_eq!(p.meta_tags, vec!["demo".to_string(), "2 条".to_string()]);
@@ -547,8 +547,8 @@ async fn legacy_inline_agent_keeps_a_friendly_title() {
     let listed = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(
-        listed[0].title, "老会话的标题",
-        "投影缺失时必须用内联消息就地补算，否则清单会显示 id"
+        listed[0].title, "智能体 · sess_l",
+        "投影缺失时仍要就地补算；现在补出的是智能体式名字，不是一串裸 id"
     );
     assert_ne!(listed[0].title, listed[0].id);
     assert_eq!(listed[0].message_count, 2);
@@ -579,16 +579,16 @@ async fn migrate_splits_legacy_and_is_idempotent() {
     store.migrate_split_messages().await.unwrap();
     assert!(dir.join(MESSAGES_FILE_NAME).is_file(), "消息应被拆出去");
 
-    // 迁移后清单仍有友好名，且元数据里不再内联消息
+    // 迁移后清单仍有友好名（智能体式，不是裸 id），且元数据里不再内联消息
     let listed = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(listed[0].title, "迁移前的话");
+    assert_eq!(listed[0].title, "智能体 · sess_m");
     let meta_text = std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap();
     assert!(!meta_text.contains("\"messages\""));
 
     // 幂等：再跑一次不报错、内容不变
     store.migrate_split_messages().await.unwrap();
     let again = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(again[0].title, "迁移前的话");
+    assert_eq!(again[0].title, "智能体 · sess_m");
     assert_eq!(again[0].message_count, 1);
 }
 

@@ -129,8 +129,10 @@
             <ChatAvatar :title="principalName(message)" :avatar-ref="message.principal.avatar_ref" />
             <div class="message-main">
               <div class="message-meta">
-                <!-- 自己的消息不重复写名字：头像与位置已经说明了「这是我」 -->
-                <strong v-if="!isSelf(message)">{{ principalName(message) }}</strong>
+                <!-- 自己的消息不重复写名字：头像与位置已经说明了「这是我」。
+                     别人的名字只是来源提示（微信式小字灰色），不是消息的主标题：
+                     正文才是主角，名字抢视觉重点会让长串对话读起来很吵。 -->
+                <span v-if="!isSelf(message)" class="message-sender">{{ principalName(message) }}</span>
                 <time :datetime="isoTime(message.created_at)">
                   {{ displayTime(message.created_at) }}
                 </time>
@@ -971,6 +973,14 @@ function isoTime(value: ChatTimestamp): string | undefined {
   align-items: baseline;
   gap: 0.5rem;
   margin-bottom: 0.15rem;
+}
+
+/* 发送者名字与时间戳同级：小字、弱化、不加粗。 */
+.message-sender {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  line-height: 1;
 }
 
 .message-meta time {
