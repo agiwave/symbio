@@ -128,7 +128,7 @@ fn ensure_user_tail_appends_only_after_agent() {
     assert_eq!(wire.len(), 1, "已经是用户结尾，不得追加");
 
     wire.push(ChatNode {
-        principal: Some(Principal::new(PrincipalKind::Agent, "session/main")),
+        principal: Some(Principal::new(PrincipalKind::Agent, "agent/main")),
         content: Some(MessageContent::Text("答".into())),
         ..Default::default()
     });

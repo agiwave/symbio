@@ -3,11 +3,11 @@
 //! | 行 | 端口 | 执行体在哪 | 做什么 |
 //! |---|---|---|---|
 //! | `compact-summarize` | `model.assist`（model 插件） | model | 一次问答：把本轮转写压成摘要 |
-//! | `compact-write` | `compact`（本插件） | 本插件 | 读回摘要，落 `session.consolidated` |
+//! | `compact-write` | `compact`（本插件） | 本插件 | 读回摘要，落 `agent.consolidated` |
 //!
 //! ## 为什么必须两行
 //!
-//! 执行体归**端口提供方**：`model.assist` 的执行体不认识 `session.consolidated`，
+//! 执行体归**端口提供方**：`model.assist` 的执行体不认识 `agent.consolidated`，
 //! 本插件的执行体不调模型。一行做完等于让模型插件写会话世界的事实（ 裁决 2）。
 //!
 //! ## 四谓词
@@ -50,9 +50,9 @@ use symbio_plugin_api::events::{
 use symbio_plugin_api::text::{default_tokenizer, Tokenizer};
 use symbio_plugin_api::CapabilityRow;
 
-use crate::port::{COMPACT_PORT, SESSION_CONSOLIDATED};
+use crate::port::{AGENT_CONSOLIDATED, COMPACT_PORT};
 
-/// 触发阈值（水位占比）。**住插件内**：不下发 `session.config`，不进契约。
+/// 触发阈值（水位占比）。**住插件内**：不下发 `agent.config`，不进契约。
 const COMPACT_AT: f64 = 0.7;
 
 /// 摘要输入占窗口的比例（k）。
@@ -109,7 +109,7 @@ impl DebtSource for CompactDebts {
         // 成功后代才前进 ⇒ 下一轮有资格再压；本轮刚落的压缩不算代，否则同一轮
         // 立刻换一把键、把同一段重压一遍（`unless_id` 也钉不住）。
         let generation = facts
-            .facts_of(SESSION_CONSOLIDATED)
+            .facts_of(AGENT_CONSOLIDATED)
             .into_iter()
             .rev()
             .find(|(_, payload)| payload.get("root_id").and_then(Value::as_str) != Some(user_id))
@@ -140,7 +140,7 @@ impl DebtSource for CompactDebts {
                 )
             }
         };
-        let consolidated_id = format!("{SESSION_CONSOLIDATED}:{key}");
+        let consolidated_id = format!("{AGENT_CONSOLIDATED}:{key}");
         let summarize_id = format!("{SUMMARIZE_ROW}:{key}");
         let slice = json!({
             "from": plan.from,
@@ -164,7 +164,7 @@ impl DebtSource for CompactDebts {
             )
             .when(EVENT_CHAT_ASSISTANT_FINAL)
             .when_id(EVENT_CHAT_ASSISTANT_FINAL, final_id.clone())
-            .unless_id(SESSION_CONSOLIDATED, consolidated_id.clone())
+            .unless_id(AGENT_CONSOLIDATED, consolidated_id.clone())
             .after(format!("model:{root_id}")),
             // 落压缩事实：必须等**本轮那笔 summarize** 收束；`after` 写的是它的债键，
             // 不是尝试号派生出来的键（失败后重试的尝试号与本行的判据无关）。
@@ -189,7 +189,7 @@ impl DebtSource for CompactDebts {
             )
             .when(EVENT_CHAT_ASSISTANT_FINAL)
             .when_id(EVENT_CHAT_ASSISTANT_FINAL, final_id)
-            .unless_id(SESSION_CONSOLIDATED, consolidated_id)
+            .unless_id(AGENT_CONSOLIDATED, consolidated_id)
             .after(summarize_id)
             .failure_card(FailureProjection::Compression),
         ]

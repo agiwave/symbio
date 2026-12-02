@@ -4,7 +4,7 @@
 //! 成员，并在房间有新消息时启动一轮与单人对话相同的执行体
 //! （[`round::run_round`]）。发言者身份由运行时注入，`chat_send` 只是适配层。
 
-use super::plugin::{root_addr, route_json, SessionPlugin};
+use super::plugin::{root_addr, route_json, AgentPlugin};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -16,7 +16,7 @@ use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatu
 use symbio_plugin_api::routes::{
     ROUTE_VDFS_ACTION, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_WRITE,
 };
-use symbio_plugin_api::PLUGIN_ID_SESSION;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use tokio::sync::{mpsc, Mutex};
 
 pub(crate) mod round;
@@ -75,7 +75,7 @@ pub(crate) struct GroupAgent {
 }
 
 impl GroupAgent {
-    fn from_summary(summary: &super::types::SessionSummary) -> Self {
+    fn from_summary(summary: &super::types::AgentSummary) -> Self {
         let meta = &summary.metadata;
         let default = crate::group::default_instructions();
         Self {
@@ -137,13 +137,13 @@ pub(crate) struct GroupRuntime {
 /// 每个顶层 Agent 会话都是一名可邀请成员；子 Agent 不直接出现在群聊成员表里，
 /// 它们由父 Agent 通过 `agent_run` 委托。
 pub(crate) async fn participants(
-    plugin: &SessionPlugin,
+    plugin: &AgentPlugin,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<Vec<Value>, PluginError> {
     let router = plugin.group_router()?;
     let root = root_addr(&router, ctx).await?;
     let store = plugin.convergence.get_store().await?;
-    let agents = store.list_sessions_window(None, None).await?;
+    let agents = store.list_agents_window(None, None).await?;
     let mut out = Vec::new();
     for summary in agents
         .into_iter()
@@ -158,9 +158,9 @@ pub(crate) async fn participants(
                 "id": principal_id(&agent.id),
                 "title": agent.name,
             },
-            "source_plugin": PLUGIN_ID_SESSION,
+            "source_plugin": PLUGIN_ID_AGENT,
             "description": agent.description,
-            "detail_ref": format!("{root}/{PLUGIN_ID_SESSION}/{}", agent.id),
+            "detail_ref": format!("{root}/{PLUGIN_ID_AGENT}/{}", agent.id),
             "membership": {
                 "auto_join": false,
                 "required": false,
@@ -171,7 +171,7 @@ pub(crate) async fn participants(
     Ok(out)
 }
 
-impl SessionPlugin {
+impl AgentPlugin {
     pub(crate) fn group_router(&self) -> Result<Arc<dyn Plugin>, PluginError> {
         self.get_parent()
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))
@@ -233,7 +233,7 @@ impl SessionPlugin {
             .await
             .map_err(|error| error.to_string())?;
         let agents = store
-            .list_sessions_window(None, None)
+            .list_agents_window(None, None)
             .await
             .map_err(|error| error.to_string())?;
         let mut starts = Vec::new();

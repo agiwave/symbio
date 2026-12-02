@@ -5,7 +5,7 @@
 //! ## 落库树在这里是**本地 fixture**
 //!
 //! 真正的构造器（`llm_build_assistant_messages` / `RoundStreamChildIds` /
-//! `RoundOutput::into_messages`）生产上只有 session 一个消费方，已 从
+//! `RoundOutput::into_messages`）生产上只有 agent 一个消费方，已 从
 //! `symbio_plugin_api::llm::turn` 下沉到 `crates/symbio-plugin-model/src/message_builder.rs`；
 //! 插件之间禁止互引（`plugin-entry-audit` E-009），本文件不能再调它。
 //!
@@ -26,7 +26,7 @@ fn principal_for(role: NodeRole) -> symbio_plugin_api::principal::Principal {
     use symbio_plugin_api::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("session/main"),
+        NodeRole::Assistant => Principal::from_legacy("agent/main"),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
         NodeRole::System => Principal::from_legacy("system/local"),
     }
@@ -723,7 +723,7 @@ fn compression_nodes_are_excluded_from_request_view() {
 /// 这是**唯一**一条能挡住"界面文本污染模型上下文"的约束，而且它违反时
 /// **不会产生任何错误信号**（C-D3 属于 J3 那一类）——因此必须在这里被钉住。
 ///
-/// 场景取自真实形态：判决说「要干活」时，`session` 会先落一条面向用户的首响
+/// 场景取自真实形态：判决说「要干活」时，`agent` 会先落一条面向用户的首响
 /// （「好的，我去看看」）再进工具循环。那条首响是**根级 `role = assistant`**，
 /// 若不剔除，同一轮的请求包会变成 `user → assistant(首响) → assistant(tool_calls)`——
 /// 连续两条 `assistant`，部分协议直接 400。

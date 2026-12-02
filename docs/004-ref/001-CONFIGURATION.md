@@ -20,7 +20,7 @@ created: 2026-09-07
 | 文件 | 用途 |
 |------|------|
 | `~/.symbio/PLUGIN.yml` | 系统级插件（`home`）的配置——工作区与最近记录 |
-| `~/.symbio/<插件>/PLUGIN.yml` | 各插件的配置（`session` / `model` / `web` / `local` / `gateway` / `telegram` …） |
+| `~/.symbio/<插件>/PLUGIN.yml` | 各插件的配置（`agent` / `model` / `web` / `local` / `gateway` / `telegram` …） |
 | `~/.symbio/<插件>/<id>/<主文件>` | 插件资源条目（`model/<id>/provider.json`、`mcp/<id>/server.json`、`skill/<id>/SKILL.md`…） |
 | `~/.symbio/agent/<id>/` | agent 目录（`agent.json` 定义 + `state.json` + `conversation/`；由 `agent` 插件自管） |
 
@@ -89,7 +89,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 |------|------|----------|
 | **插件配置** | `<homedir>/<插件>/PLUGIN.yml`（系统级插件在 `<homedir>/PLUGIN.yml`） | 配置的**拥有者**自己读写（`PluginConfigFile`）；地址 `<根>/<插件>/PLUGIN.yml`，**没有第二条配置协议** |
 | 插件资源（model / mcp / skill 等） | `<homedir>/<类别>/<id>/<主文件>` | 类别段名 = 插件名（如 `model/<id>/provider.json`、`mcp/<id>/server.json`、`skill/<id>/SKILL.md`）；由 `crates/symbio-providers/src/vdfs_service/` 的集中实现读写，**不可配置、无第二种后端** |
-| 会话与其消息 | 会话自己的 store（`SessionStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：会话恒为磁盘 `<根>/<id>/{session.json, messages.json}`；临时会话（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `session/store/mod.rs` 顶部「它不是什么」|
+| 会话与其消息 | 会话自己的 store（`AgentStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：会话恒为磁盘 `<根>/<id>/{agent.json, messages.json}`；临时会话（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `agent/store/mod.rs` 顶部「它不是什么」|
 | Agent 目录 | agent 目录（工作区级 + 全局级双层，`AgentDirStore` 自管） | 工作区切换，不经 `vdfs_service` |
 | 应用级状态 | `<homedir>/PLUGIN.yml` | homedir 由前端「系统目录」切换（`home/reload`） |
 
@@ -112,8 +112,8 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | 插件 | 配置地址 | 主要键 |
 |---|---|---|
 | `home` | `<根>/PLUGIN.yml` | `work.workdir` / `work.recent_workspaces` |
-| `session` | `<根>/session/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `approval_grants`；字段全表见 `session/config.rs::SessionConfig`，覆盖性由单测 `config_definition_covers_every_session_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。会话存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
-| `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `session_enabled` / `session_max_bytes` / `session_inject_max_bytes`（会话作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
+| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `approval_grants`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。会话存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
+| `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（会话作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `setting` | `<根>/setting/PLUGIN.yml` | `agents_file_name`（两级指令文件名，默认 `AGENTS.md`；工作区级存在即覆盖智能体级） / `display_name` / `description` / `reply_language` / `verbosity`（字段全表见 `setting/config.rs::SettingConfig`） |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
 | `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |
@@ -266,7 +266,7 @@ inbound_max_connections: 64
 >
 > 只读白名单是独立第二层限制：精确放行 `vdfs/root`、`vdfs/list`、`vdfs/tree`、`vdfs/stat`、`vdfs/read`、`vdfs/search`；`vdfs/watch` / `unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条臂不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
-> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs/root`、`event_bus/subscribe`，以及 `<根>/session` 域内的 `vdfs/list|tree|stat|read|search|watch|unwatch`；`vdfs/write` 仅允许文本写入精确的 `<根>/session/<id>/inbox`。`session/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs/action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `session_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`trace_id` 与校验后的 `session_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
+> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs/root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs/list|tree|stat|read|search|watch|unwatch`；`vdfs/write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs/action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`trace_id` 与校验后的 `agent_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
 >
 > **配置文件本身不在白名单内**：`vdfs/read` 只要地址落在任一插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就一律拒绝（`reads_config_document`）——配置可能含凭据（网关访问令牌、搜索服务 API Key），放行等于只读模式下就能把它们读走。判定先做共享 VDFS 词法归一化，`PLUGIN.yml/.`、反斜杠和重复分隔符与规范地址同禁；Windows 的 NTFS 备用数据流别名（如 `PLUGIN.yml::$DATA`）也在文件 I/O 前拒绝，`canonicalize` 会隐藏流名，不能作为唯一判据；虚拟根名运行期取自 `vdfs/root`，不写字面量。模型 `provider.json` 的 `api_key` 由 provider 在通用 `read` 出口投影为空，HTTP 层不维护资源类型表；插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。网关自身的 `gateway/*` 接口也恒走 native（前端不经 HTTP 访问本插件）。
 

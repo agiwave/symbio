@@ -6,7 +6,7 @@
  * - **取的时机**：每次打开取一次（不缓存刚建好的那一项），关着时一次都不取；
  * - **键盘**：↑↓ 移动高亮并回环，Enter 前往高亮那一条并收面板；
  * - **地址口径**：推出去的是**浏览器地址**（`/vdfs/<rel>`），不是数据地址（`<根>/<rel>`）
- *   —— 直接把 `@vfs/session/abc` 塞进 URL 会开出一个谁也不认识的空页面；
+ *   —— 直接把 `@vfs/agent/abc` 塞进 URL 会开出一个谁也不认识的空页面；
  * - **截断要说出来**：后端说没取完，界面就不能把「没有匹配」演成「不存在」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,10 +36,10 @@ function node(over: Partial<VdfsItem> & { path: string; name: string }): VdfsIte
 
 const CATEGORIES: VdfsItem[] = [
   node({
-    path: '@vfs/session',
-    name: 'session',
+    path: '@vfs/agent',
+    name: 'agent',
     title: '会话',
-    new_type: { ext: 'session', title: '会话' },
+    new_type: { ext: 'agent', title: '会话' },
   }),
   node({ path: '@vfs/model', name: 'model', title: '模型', new_type: { ext: 'model', title: '模型' } }),
   node({
@@ -61,8 +61,8 @@ const APPEARANCE: PaletteEntry = {
 
 const ITEMS: VdfsItem[] = [
   ...CATEGORIES,
-  node({ path: '@vfs/session/abc', name: 'abc', title: 'abc 报表' }),
-  node({ path: '@vfs/session/s1', name: 's1', title: '登录问题' }),
+  node({ path: '@vfs/agent/abc', name: 'abc', title: 'abc 报表' }),
+  node({ path: '@vfs/agent/s1', name: 's1', title: '登录问题' }),
   node({ path: '@vfs/model/gpt', name: 'gpt', title: 'GPT-4o' }),
 ]
 
@@ -218,7 +218,7 @@ describe('呈现与导航', () => {
     expect(w.findAll('.pa-title').map((r) => r.text())).toEqual(['abc 报表'])
     await w.find('.pa-row').trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/session/abc')
+    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent/abc')
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 
@@ -232,7 +232,7 @@ describe('呈现与导航', () => {
     const many = [
       ...CATEGORIES,
       ...Array.from({ length: 13 }, (_, i) =>
-        node({ path: `@vfs/session/x${i}`, name: `x${i}`, title: `x${i}` }),
+        node({ path: `@vfs/agent/x${i}`, name: `x${i}`, title: `x${i}` }),
       ),
     ]
     const w = arrange({ nodes: many })

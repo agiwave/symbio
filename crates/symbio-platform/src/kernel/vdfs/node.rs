@@ -22,12 +22,12 @@ pub const NODE_KEY_ICON: &str = "plugin_icon";
 ///
 /// ## 为什么是「一种」而不是一张清单
 ///
-/// 一个目录接受的是**一类**东西：`session` 目录只收会话、`model` 目录只收模型。
+/// 一个目录接受的是**一类**东西：`agent` 目录只收会话、`model` 目录只收模型。
 /// `skill` / `mcp` 各登记两项，但那是**同一个
 /// 资源类型的两种入口形态**（表单新建 / 整包导入），不是两种类型：落成后它们
 /// 是同一形状的节点、走同一个渲染器。把「入口形态」混进「类型清单」的代价是
 /// 消费端必须先去重再判定，而任何「按类型」的判定（如 `vdfsScheme` 靠
-/// `ext = session` 认挂载点）都要遍历清单才能表达「是不是这种类型」。
+/// `ext = agent` 认挂载点）都要遍历清单才能表达「是不是这种类型」。
 ///
 /// 现在只留**类型**这一层：本结构描述「这类东西落成后长什么样」，由 provider
 /// 自持。**导入不是类型的一种**，它是详情页上的一条动作
@@ -145,7 +145,7 @@ impl VdfsNewType {
 /// 虚拟文件系统节点（文件或目录）——**一份自述，不含地址**。
 ///
 /// 目录与文件共用同一结构：由 [`VdfsAccess`] 的 `l`（可列）与 `r`（可读）区分形态；
-/// `kind` 只承载**场景语义**（如 `session` / `model`），不参与机制判定。
+/// `kind` 只承载**场景语义**（如 `agent` / `model`），不参与机制判定。
 ///
 /// ## 为什么这里没有 `path`
 ///
@@ -179,7 +179,7 @@ pub struct VdfsNode {
     pub access: VdfsAccess,
     /// 扩展名 —— **宿主选择详情呈现方式的键**。
     /// 缺省由 `name` 的字面扩展名推导（`config.json` → `json`）；
-    /// provider 可显式覆盖（如设置分区的 `form`、会话工作区的 `session`）。
+    /// provider 可显式覆盖（如设置分区的 `form`、会话工作区的 `agent`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ext: Option<String>,
     /// 字节数（文件）
@@ -188,7 +188,7 @@ pub struct VdfsNode {
     /// 最后更新时间（**Unix 时间戳，秒或毫秒都可**）
     ///
     /// 机制不规定精度：物理层用秒（文件系统 `mtime`），会话层用毫秒
-    /// （`session/update` 的时间戳口径）。消费者按量级判别
+    /// （`agent/update` 的时间戳口径）。消费者按量级判别
     /// （`ts < 1e12` 视为秒），前端 `relativeTime()` 即此规则。
     /// 这里不做归一——归一需要精度信息，而字段只有一个整数。
     #[serde(default, skip_serializing_if = "Option::is_none")]

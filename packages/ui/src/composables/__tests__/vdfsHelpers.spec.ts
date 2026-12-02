@@ -31,7 +31,7 @@ function item(path: string, extra: Partial<VdfsItem> = {}): VdfsItem {
 
 describe('focusNameOf —— 路由选中项归一化', () => {
   it('接受一个普通末段名，并去掉首尾空白', () => {
-    expect(focusNameOf('  session-1  ')).toBe('session-1')
+    expect(focusNameOf('  agent-1  ')).toBe('agent-1')
   })
 
   it.each([null, '', '   ', '.', '..', 'a/b', 'a\\b'])('拒绝越界形状 %j', (raw) => {
@@ -40,7 +40,7 @@ describe('focusNameOf —— 路由选中项归一化', () => {
 })
 
 describe('nodeMatchesFilter —— 列表筛选判据', () => {
-  const base = item('@vfs/session/s1', {
+  const base = item('@vfs/agent/s1', {
     name: 'S1',
     title: '第一次对话',
     description: '关于架构的讨论',
@@ -82,26 +82,26 @@ describe('nodeMatchesFilter —— 列表筛选判据', () => {
 describe('findTreeNode —— 按完整地址在树中查找', () => {
   const tree: VdfsTreeNode[] = [
     {
-      item: item('@vfs/session'),
+      item: item('@vfs/agent'),
       children: [
         {
-          item: item('@vfs/session/s1'),
-          children: [{ item: item('@vfs/session/s1/message/m1'), children: [] }],
+          item: item('@vfs/agent/s1'),
+          children: [{ item: item('@vfs/agent/s1/message/m1'), children: [] }],
         },
       ],
     },
   ]
 
   it('命中顶层 / 嵌套 / 深层节点', () => {
-    expect(findTreeNode(tree, '@vfs/session')?.item.path).toBe('@vfs/session')
-    expect(findTreeNode(tree, '@vfs/session/s1')?.item.path).toBe('@vfs/session/s1')
-    expect(findTreeNode(tree, '@vfs/session/s1/message/m1')?.item.path).toBe(
-      '@vfs/session/s1/message/m1'
+    expect(findTreeNode(tree, '@vfs/agent')?.item.path).toBe('@vfs/agent')
+    expect(findTreeNode(tree, '@vfs/agent/s1')?.item.path).toBe('@vfs/agent/s1')
+    expect(findTreeNode(tree, '@vfs/agent/s1/message/m1')?.item.path).toBe(
+      '@vfs/agent/s1/message/m1'
     )
   })
 
   it('找不到返回 null（空树 / 不存在的路径）', () => {
-    expect(findTreeNode([], '@vfs/session')).toBeNull()
+    expect(findTreeNode([], '@vfs/agent')).toBeNull()
     expect(findTreeNode(tree, '@vfs/model')).toBeNull()
   })
 })
@@ -110,18 +110,18 @@ describe('affects —— 变更是否影响目录的条目集合', () => {
   beforeEach(() => setVdfsRoot('@vfs'))
   afterEach(() => resetVdfsRoot())
 
-  const dir = '@vfs/session'
+  const dir = '@vfs/agent'
 
   it.each([
-    ['目录自身', '@vfs/session'],
-    ['直接子项', '@vfs/session/s1'],
+    ['目录自身', '@vfs/agent'],
+    ['直接子项', '@vfs/agent/s1'],
     ['祖先', '@vfs'],
   ])('命中%s', (_label, changePath) => {
     expect(affects(dir, changePath)).toBe(true)
   })
 
   it.each([
-    ['孙辈（会话转写的逐帧变更）', '@vfs/session/s1/message/m1'],
+    ['孙辈（会话转写的逐帧变更）', '@vfs/agent/s1/message/m1'],
     ['兄弟目录', '@vfs/model'],
   ])('不命中%s', (_label, changePath) => {
     expect(affects(dir, changePath)).toBe(false)
@@ -149,7 +149,7 @@ describe('draftNodeOf —— 新建草稿节点', () => {
   })
 
   it('node_ext 缺省时渲染器键回落到 ext', () => {
-    expect(draftNodeOf({ ext: 'session', title: '会话' }).ext).toBe('session')
+    expect(draftNodeOf({ ext: 'agent', title: '会话' }).ext).toBe('agent')
   })
 
   it('呈现描述 / 说明 / 图标键随类型下发', () => {

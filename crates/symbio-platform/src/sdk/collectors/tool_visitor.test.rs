@@ -380,7 +380,7 @@ async fn configurable_declaration_keeps_order_and_overwrites_same_name() {
     ))))
     .await;
     mgr.put(CapabilityRow::configurable(capability_entry_of(&config(
-        "session", "会话",
+        "agent", "会话",
     ))))
     .await;
     mgr.put(CapabilityRow::configurable(capability_entry_of(&config(
@@ -394,7 +394,7 @@ async fn configurable_declaration_keeps_order_and_overwrites_same_name() {
         list.iter()
             .map(|it| it.node.name.as_str())
             .collect::<Vec<_>>(),
-        vec!["web", "session"]
+        vec!["web", "agent"]
     );
     assert_eq!(list[0].node.title, "网络工具（改）");
 }

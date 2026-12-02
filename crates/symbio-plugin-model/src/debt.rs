@@ -7,12 +7,12 @@
 //!
 //! ## 输入依赖写进 `when`（不是屏障）
 //!
-//! 模型执行体要读 `session.config` 的**工具表与系统提示词**；请求缺了它只能发半成品
-//! （空工具、空提示词）。所以两行的可派发条件里都带 `when_id(session.config, …)`：
+//! 模型执行体要读 `agent.config` 的**工具表与系统提示词**；请求缺了它只能发半成品
+//! （空工具、空提示词）。所以两行的可派发条件里都带 `when_id(agent.config, …)`：
 //! 必须是**这一轮** `user.message` 名下的那条 config，上一轮留下的不算。
 //!
 //! 这不是「等配置就绪」的时序补丁，而是**依赖声明**：行说清楚自己读哪条输入，
-//! 环按输入的存在性选债。写方（session 开轮单元）保证 config 一定会落——
+//! 环按输入的存在性选债。写方（agent 开轮单元）保证 config 一定会落——
 //! 空表也落，见 `consume_inbox_turn` 的兜底。
 //!
 //! `unless_id` 认**种类 + 身份**：终答是独立事实种类（`chat.assistant.final`），
@@ -52,9 +52,9 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use symbio_plugin_api::debt::{session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::{
-    EVENT_ARTIFACT_ADDED, EVENT_CHAT_ASSISTANT_FINAL, EVENT_SESSION_CONFIG,
+    EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_CHAT_ASSISTANT_FINAL,
     EVENT_TOOL_CALL_REQUESTED, EVENT_TOOL_REQUESTED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::rows::PLUGIN_ROW;
@@ -107,12 +107,12 @@ impl DebtSource for ModelDebts {
         // 这一轮的 config 身份 = 由这条 user.message 的 id 派生（写方同源）。
         // 判决 / 首响 / 终答这类行债都在 `plugin_row` 端口：本行只等**端口**这一圈的
         // 认领，不认行名（见模块文档）。没人认领 ⇒ 前提已了，本行直接可还。
-        let config_id = session_config_id(user_id);
+        let config_id = agent_config_id(user_id);
         let payload = json!({
             "provider": request.provider,
             "root_id": user_id,
             // 会话主体随驱动请求而来（开面时从 `agent_id` 解析）；不再写死 `"user"`，
-            // 与信封归属（`@principal` → `session/*`）同源。
+            // 与信封归属（`@principal` → `agent/*`）同源。
             "principal": request.principal,
         });
         let reply = DebtSpec::new(
@@ -122,7 +122,7 @@ impl DebtSource for ModelDebts {
             payload.clone(),
         )
         .when(EVENT_USER_MESSAGE)
-        .when_id(EVENT_SESSION_CONFIG, config_id.clone())
+        .when_id(EVENT_AGENT_CONFIG, config_id.clone())
         .unless_id(FINAL_FACT_PREFIX, format!("{FINAL_FACT_PREFIX}:{user_id}"))
         .after_port(PLUGIN_ROW)
         .reader_facing()
@@ -152,7 +152,7 @@ impl DebtSource for ModelDebts {
                 payload,
             )
             .when(EVENT_TOOL_REQUESTED)
-            .when_id(EVENT_SESSION_CONFIG, config_id);
+            .when_id(EVENT_AGENT_CONFIG, config_id);
             spec = match call_set_of(facts) {
                 // 只认本次请求的那几笔调用：同端口上一笔迟归的旧债不挡。
                 Some(ids) => {

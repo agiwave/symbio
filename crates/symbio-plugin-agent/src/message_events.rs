@@ -4,7 +4,7 @@
 //! 重建，被截断的消息会**复活**、编辑过的内容会**回退**——这是**正确性**问题，
 //! 不是缓存新鲜度问题。本模块是这两件事**入格**的写方：
 //! `commands::patch_message` / `commands::truncate_messages` 经唯一写入口
-//! `chat_session::apply` 各调一次——**先于**写缓存（ 决策 2 的
+//! `chat_agent::apply` 各调一次——**先于**写缓存（ 决策 2 的
 //! 顺序反转），所以这里失败时缓存还没动过。
 //!
 //! ## 追加，不是改写
@@ -26,7 +26,7 @@
 //! - [`AppendOutcome::NoAnchor`]：事实源里没有可用的溯源锚——v1 遗留会话 / 从未走过
 //!   v2 轮。这类会话的读侧本就回落 `messages.json`，缓存仍是真源 ⇒ **豁免**；
 //! - [`AppendOutcome::Failed`]：事实源打不开 / 追加被拒。**这是真失败**：主读已切 WAL，
-//!   这次变更在重建后会丢。`chat_session::apply` 在写缓存**之前**把它变成可见错误
+//!   这次变更在重建后会丢。`chat_agent::apply` 在写缓存**之前**把它变成可见错误
 //!   ——报失败是如实，不是「把成功的动作说成失败」。
 //!
 //! 一条边界不变：存储层的 IO 灾难仍会 panic——那是 [`Store::append`] 自己的契约
@@ -43,19 +43,19 @@
 //! - 拿不到令牌时，把这条变更**写进寄存区**（与会话 WAL 同域的
 //!   `transcripts/pending/`，一条变更一个文件，见 [`park`]）；
 //! - 持令牌的一方在下一个写窗口调 [`drain_parked`]（生产调用点是会话开面：
-//!   `plugin.rs::fact_source` → `SessionStore::drain_parked`），把寄存的变更补落进
+//!   `plugin.rs::fact_source` → `AgentStore::drain_parked`），把寄存的变更补落进
 //!   事实源，落一条删一条。
 //!
 //! 「寄存」而不是「重试 / 阻塞等待」：编辑是**用户对列表的操作**，它的发起方
 //! （VDFS 路由）在不持令牌的那条链上；阻塞等待一轮跑完（可能几分钟）会把用户界面
 //! 拖死，而重试同样要等。「寄存 + 由令牌持有方落」是**唯一**能同时满足「事实必须
-//! 落格」与「落格必须持令牌」两条约束的形态——与 `SessionContext::consolidated`
+//! 落格」与「落格必须持令牌」两条约束的形态——与 `AgentContext::consolidated`
 //! 完全同一条纪律（见该字段文档）。
 //!
 //! ## 为什么寄存区在盘上而不是内存里（项三）
 //!
 //! 触发条件先收窄过一次：[DE-014 §2.2 推论 3](../../../docs/003-design/014-单环一表.md "DE-014-单环一表")
-//! 的「一写者」落地后（`SessionStore::facts` 按会话缓存**唯一**一个 RW 句柄），
+//! 的「一写者」落地后（`AgentStore::facts` 按会话缓存**唯一**一个 RW 句柄），
 //! 同进程里第二个 RW 持令牌者的形态**不存在** ⇒ 今天还能拿到 `NotWriter` 的
 //! 只剩**跨进程**这一种。而进程内静态寄存区恰好在这种形态下**永远救不回来**：
 //! 寄存躺在没令牌的那个进程的内存里，持令牌的进程在另一个地址空间，它的
@@ -187,13 +187,13 @@ fn park(store_dir: &Path, change: &ParkedChange) -> Result<(), String> {
         let dropped = &parked[0];
         if let Err(e) = std::fs::remove_file(dropped) {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[message] 寄存区已满且最旧一件删不掉（{}）：{e}",
                 dropped.display()
             );
         }
         symbio_plugin_api::plugin_warn!(
-            "session",
+            "agent",
             "[message] 寄存区已满（{PARK_CAP}），丢弃最旧的一件寄存变更\
              ——没有持写者令牌的窗口出现，请排查"
         );
@@ -235,7 +235,7 @@ fn park(store_dir: &Path, change: &ParkedChange) -> Result<(), String> {
 /// ## 调用时机
 ///
 /// 在 [`EventWalStore::open`] 成功**之后**、本轮的其它落格**之前**（生产调用点是
-/// 会话开面 `plugin.rs::fact_source` → `SessionStore::drain_parked`：开轮写口构造
+/// 会话开面 `plugin.rs::fact_source` → `AgentStore::drain_parked`：开轮写口构造
 /// 本轮事实源之前），且必须在**读切片之前**——补落改的就是那份切片，本轮后面的
 /// turn 号 / 续写锚 / 幂等键都从切片折，先落完才不会站在一份缺了那次编辑的状态上
 /// 做判断。
@@ -257,7 +257,7 @@ fn park(store_dir: &Path, change: &ParkedChange) -> Result<(), String> {
 /// 按文件名升序逐件落；**拿不到令牌就整队停下**（文件本来就在盘上，不需要重新寄存）。
 /// 跳过它继续落后面的，等于把后寄存的变更排在先寄存的**之前**落格——折叠顺序一旦错
 /// 开，「同一条消息编辑两次」就变成了倒放。
-pub fn drain_parked(store: &EventWalStore, session_id: &str) {
+pub fn drain_parked(store: &EventWalStore, agent_id: &str) {
     let dir = pending_dir(store.dir());
     for path in pending_listing(&dir) {
         if !is_parked(&path) {
@@ -267,7 +267,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
         }
         let Ok(bytes) = std::fs::read(&path) else {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[message] 寄存件读不出来，已放弃（{}）——该次变更丢失",
                 path.display()
             );
@@ -276,7 +276,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
         };
         let Ok(change) = serde_json::from_slice::<ParkedChange>(&bytes) else {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[message] 寄存件不是合法形状，已放弃（{}）——该次变更丢失",
                 path.display()
             );
@@ -285,7 +285,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
         };
         match append_into(
             store,
-            session_id,
+            agent_id,
             &change.kind,
             change.verb,
             &change.id_prefix,
@@ -297,7 +297,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
                     // 已经落了，删不掉只是下一次多问一次幂等键（`Duplicate`），
                     // 不是正确性问题——故 warn 而不改判。
                     symbio_plugin_api::plugin_warn!(
-                        "session",
+                        "agent",
                         "[message] 寄存件已补落但删不掉（{}）：{e}",
                         path.display()
                     );
@@ -308,7 +308,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
             // 无锚：寄存救不了它（这个会话从未走过 v2），也不能让它永远堆在寄存区里。
             Err(TryAppendError::NoAnchor) => {
                 symbio_plugin_api::plugin_warn!(
-                    "session",
+                    "agent",
                     "[message] 寄存的变更补落时无可用溯源锚，已放弃（{} {}）",
                     change.kind,
                     change.target
@@ -335,7 +335,7 @@ pub fn drain_parked(store: &EventWalStore, session_id: &str) {
             // 回执发给了用户），出声并出队。
             Err(TryAppendError::Failed(why)) => {
                 symbio_plugin_api::plugin_error!(
-                    "session",
+                    "agent",
                     "[message] 寄存的变更补落失败，该次变更已丢失（重建后不可见）：{}",
                     why
                 );
@@ -357,7 +357,7 @@ const NODE_ID_KEYS: &[&str] = &["id", "text_id", "reasoning_id", "tool_call_id",
 ///
 /// `msg` 是**补丁应用后**的整条消息（不是补丁本身）——重建与转写都按 id 整条替换，
 /// 拿到整条就不必再猜「这次改的是哪几个字段」（理由见 `EVENT_MESSAGE_EDITED`）。
-pub(crate) fn edited(store: &EventWalStore, session_id: &str, msg: &ChatNode) -> AppendOutcome {
+pub(crate) fn edited(store: &EventWalStore, agent_id: &str, msg: &ChatNode) -> AppendOutcome {
     let payload = match serde_json::to_value(msg) {
         Ok(v) => v,
         // 序列化失败是**本模块自己的**失败（与事实源无关）：调用方同样不能当它没发生。
@@ -367,7 +367,7 @@ pub(crate) fn edited(store: &EventWalStore, session_id: &str, msg: &ChatNode) ->
     };
     append(
         store,
-        session_id,
+        agent_id,
         EVENT_MESSAGE_EDITED,
         Verb::Asserted,
         "m-edit",
@@ -383,7 +383,7 @@ pub(crate) fn edited(store: &EventWalStore, session_id: &str, msg: &ChatNode) ->
 /// 否则同一条节点有两个 owner（ 理由 1）。
 ///
 /// 空列表不落格：「没有节点诞生」不该在事实源上留下痕迹，与 [`removed`] 同一条判据。
-pub(crate) fn added(store: &EventWalStore, session_id: &str, msgs: &[ChatNode]) -> AppendOutcome {
+pub(crate) fn added(store: &EventWalStore, agent_id: &str, msgs: &[ChatNode]) -> AppendOutcome {
     if msgs.is_empty() {
         return AppendOutcome::Nothing;
     }
@@ -395,7 +395,7 @@ pub(crate) fn added(store: &EventWalStore, session_id: &str, msgs: &[ChatNode]) 
     };
     append(
         store,
-        session_id,
+        agent_id,
         EVENT_MESSAGE_ADDED,
         Verb::Opened,
         "m-add",
@@ -410,13 +410,13 @@ pub(crate) fn added(store: &EventWalStore, session_id: &str, msgs: &[ChatNode]) 
 /// `ids` 是**被删节点 id 的完整列表**（与 `truncate_messages` 回执里那份同源）。
 /// 空列表不落格：「什么都没删」不该在事实源上留下痕迹——与
 /// `truncate_messages` 不发任何变更帧同一条判据。
-pub(crate) fn removed(store: &EventWalStore, session_id: &str, ids: &[String]) -> AppendOutcome {
+pub(crate) fn removed(store: &EventWalStore, agent_id: &str, ids: &[String]) -> AppendOutcome {
     if ids.is_empty() {
         return AppendOutcome::Nothing;
     }
     append(
         store,
-        session_id,
+        agent_id,
         EVENT_MESSAGE_REMOVED,
         Verb::Closed,
         "m-del",
@@ -463,7 +463,7 @@ enum TryAppendError {
 /// `target` = 本次变更作用在哪个节点上（用于解溯源锚）；`id_prefix` 是幂等键前缀。
 fn append(
     store: &EventWalStore,
-    session_id: &str,
+    agent_id: &str,
     kind: &str,
     verb: Verb,
     id_prefix: &str,
@@ -472,7 +472,7 @@ fn append(
 ) -> AppendOutcome {
     match append_into(
         store,
-        session_id,
+        agent_id,
         kind,
         verb,
         id_prefix,
@@ -572,7 +572,7 @@ fn actor_and_ts(payload: &Value) -> (String, i64) {
 /// 一次（本模块不再自己拼路径 `open`。
 fn append_into(
     store: &EventWalStore,
-    session_id: &str,
+    agent_id: &str,
     kind: &str,
     verb: Verb,
     id_prefix: &str,
@@ -595,8 +595,8 @@ fn append_into(
         // 之前**就是空切片的话，说明这个会话从未走过 v2——那时「编辑一条 v1 遗留
         // 消息」本就无锚可指，与「令牌被占」是两回事，故仍按 Discarded 出声。
         symbio_plugin_api::plugin_warn!(
-            "session",
-            "[message] 变更事实未入格（会话 {session_id}）：切片内没有可用的溯源锚（{kind} {target}）"
+            "agent",
+            "[message] 变更事实未入格（会话 {agent_id}）：切片内没有可用的溯源锚（{kind} {target}）"
         );
         return Err(TryAppendError::NoAnchor);
     };
@@ -641,7 +641,7 @@ fn append_into(
         // 就地落格发生在写缓存**之前**、补落发生在**之后**，同一句话对两条路径
         // 不可能都成立（修掉的那句假话）。
         Err(e) => Err(TryAppendError::Failed(format!(
-            "追加被拒（{e:?}）：{kind} {target}（会话 {session_id}）"
+            "追加被拒（{e:?}）：{kind} {target}（会话 {agent_id}）"
         ))),
     }
 }

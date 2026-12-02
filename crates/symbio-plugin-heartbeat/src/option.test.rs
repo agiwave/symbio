@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）。
 //!
 //! 这里锁的是会话选项栏**本插件那一格**的声明。前三条随调度从
-//! `crates/symbio-plugin-session/src/options/tests.rs` 一起搬来（那条字段不再由会话声明，
+//! `crates/symbio-plugin-agent/src/options/tests.rs` 一起搬来（那条字段不再由会话声明，
 //! 判据却一条没少——搬文件不等于搬掉回归）。
 
 use super::*;
@@ -83,7 +83,7 @@ fn heartbeat_defaults_match_the_config_default() {
 
 /// 「立即心跳」按钮**已取消** —— 防回归。
 ///
-/// 它原是一个独立命令选项（图标 `play`，点了直接调 `session/heartbeat/trigger`）。
+/// 它原是一个独立命令选项（图标 `play`，点了直接调 `agent/heartbeat/trigger`）。
 /// 取消的理由是**它的作用与「在输入框里直接发一条消息」完全重复**——心跳的实质
 /// 就是往会话发一轮提示词，想立刻做一次直接在输入框发即可。若哪天有人把它加回来，
 /// 同一件事就又有了两个入口，且按钮那个绕开了对话本身。
@@ -104,7 +104,7 @@ fn heartbeat_trigger_option_is_gone() {
     assert_eq!(actions, vec!["save"]);
 }
 
-/// 号段 `60` 是登记在 `crates/symbio-plugin-session/src/options/mod.rs` 模块文档里的**跨插件约定**
+/// 号段 `60` 是登记在 `crates/symbio-plugin-agent/src/options/mod.rs` 模块文档里的**跨插件约定**
 /// （插件之间不可见，只能靠号段）。撞车的表现是两行叠在一起，而不是编译错误。
 #[test]
 fn order_slot_is_the_registered_one() {

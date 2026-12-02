@@ -23,18 +23,18 @@ web 走 browser HTTP / 离线兜底。CLI 的 REPL 形态不走 Vue，直接进�
  apps/desktop/ ──────▶│ route_v2 (IPC) │──┐
  └────────────────────┘ │ ┌───────────────────────────┐
  ├─────▶│ home → worker(composite) │
- ┌────────────────────┐ │ │ ├─ session │
+ ┌────────────────────┐ │ │ ├─ agent │
  apps/cli/ ─▶│ root.route(ctx) │──┘ │ ├─ model │
  │ （进程内直连） │ │ ├─ event_bus … │
  └────────────────────┘ └───────────────────────────┘
 ```
 
-走到后端时，三端调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `SESSION_ID` / `WORKDIR` / …）
+走到后端时，三端调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `AGENT_ID` / `WORKDIR` / …）
 与**同一份协议**，因此本 CLI 的引入**没有改动 `symbio/` 的任何一行代码，也没有动协议**。
 
 - 上行：`PluginSimpleRequest` 装上下文 → `root.route(ctx)`（`Arc<dyn Plugin>` 进程内直连）
-- 下行：**两条连接，各归其域**——消息实时面订阅 **`session/stream`**（消息帧：
- `session_id` + 流内单调 `seq` + 一条 `ChatMessage`，按 `content` / `delta` / `status`
+- 下行：**两条连接，各归其域**——消息实时面订阅 **`agent/stream`**（消息帧：
+ `agent_id` + 流内单调 `seq` + 一条 `ChatMessage`，按 `content` / `delta` / `status`
  直接落地到终端视图）；会话运行态
  订阅 **event_bus**（`kind = "vdfs"` 的变更帧，承载会话节点的 `status` / `outcome`）。
  两条都与「当前打开哪个会话」解耦 —— 订阅一次，之后切会话不必重建连接。
@@ -95,7 +95,7 @@ Server 默认只允许同源访问；跨源部署必须同时提供 `--token` �
 
 ### REPL 内置命令
 
-`/help`、`/new`、`/session <ID>`、`/provider <ID>`、`/workdir <路径>`、`/stats`、`/transport`、`/exit`。
+`/help`、`/new`、`/agent <ID>`、`/provider <ID>`、`/workdir <路径>`、`/stats`、`/transport`、`/exit`。
 `/transport` 只读本端计数（路由调用 / 错误、坏帧、resync、等待超时），不打后端路由；
 `SYMBIO_ROUTE_LOG=1` 时退出前会自动再打一次，供非交互模式诊断。
 
@@ -133,7 +133,7 @@ subscriber（默认过滤级别 `info,symbio=debug`），把插件日志混进�
 
 - **不做工具审批交互**。默认 `--mode auto`：遇到需要审批的工具，后端返回友好错误后
  继续，不会挂起等待。人在环的审批卡片属于浏览器前端的职责。
-- **不做消息树持久渲染**。终端只做流式增量输出；历史回看用 `--session <ID>` 续接会话
+- **不做消息树持久渲染**。终端只做流式增量输出；历史回看用 `--agent <ID>` 续接会话
  （上下文由后端从存储加载），而不是在本进程重放整棵树。
 - 插件树是**全量**启动的，因此 `gateway` 插件会尝试监听 `127.0.0.1:9231`、
  `telegram` 插件会读它自己的配置。与正在运行的 CLI serve 实例并存时，gateway 端口

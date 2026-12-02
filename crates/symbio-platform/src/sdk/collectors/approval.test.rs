@@ -20,7 +20,7 @@ use crate::sdk::collectors::{
     approval_policy_init_slot, approval_policy_publish, ApprovalEvaluation, ApprovalPolicy,
     ApprovalScopes,
 };
-use crate::sdk::keys::{SANDBOX_ID, SESSION_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{AGENT_ID, SANDBOX_ID, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_init_slot, sandbox_publish, SandboxDecision, SandboxFace};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -156,9 +156,9 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
     assert!(!tool.executed.load(Ordering::SeqCst));
 }
 
-fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session_id: &str) {
+fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
-    ctx.set(SESSION_ID, session_id.to_string());
+    ctx.set(AGENT_ID, agent_id.to_string());
 }
 
 /// 端口执行上下文：与派发侧同形（ctx 是唯一被用到的字段）。
@@ -170,7 +170,7 @@ fn exec_ctx(c: Arc<dyn PluginInvokeRequest>) -> PortExecContext {
         emit: PortFactEmit::silent(),
         ctx: Some(c),
         subject: String::new(),
-        session_id: "s".to_string(),
+        agent_id: "s".to_string(),
         origin: None,
         scratch_dir: None,
         reader: None,
@@ -278,7 +278,7 @@ fn low_risk_passes_through_default_threshold() {
 fn raw_approved_argument_cannot_bypass_the_gate() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let c = ctx();
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     c.set_raw(TRUSTED_APPROVED, Arc::new("true".to_string()));
     let payload = approval_gate(
         &c,
@@ -310,13 +310,13 @@ fn valid_grant_passes_once_and_replay_is_consumed() {
         profile_version: 7,
         ..Default::default()
     });
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let args = json!({"path": "tmp/x"});
     ApprovalGrant::issue(
         "call-1",
         "vdfs_delete",
         &args,
-        Some("session-1".into()),
+        Some("agent-1".into()),
         Some(PolicyBinding::new("default", 7)),
         Duration::from_secs(60),
     )
@@ -349,9 +349,9 @@ fn valid_grant_passes_once_and_replay_is_consumed() {
     assert_eq!(sandbox.decide_calls.load(Ordering::SeqCst), 2);
 }
 
-/// grant 的 call/tool/args/session/profile binding 任一变化都不能放行。
+/// grant 的 call/tool/args/agent/profile binding 任一变化都不能放行。
 #[test]
-fn grant_is_bound_to_call_tool_args_session_and_policy_binding() {
+fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let original = json!({"path": "tmp/x"});
     let cases = [
@@ -359,57 +359,57 @@ fn grant_is_bound_to_call_tool_args_session_and_policy_binding() {
             "other-call",
             "vdfs_delete",
             original.clone(),
-            "session-1",
+            "agent-1",
             PolicyBinding::new("default", 7),
         ),
         (
             "call-1",
             "other_tool",
             original.clone(),
-            "session-1",
+            "agent-1",
             PolicyBinding::new("default", 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             json!({"path": "tmp/y"}),
-            "session-1",
+            "agent-1",
             PolicyBinding::new("default", 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
-            "other-session",
+            "other-agent",
             PolicyBinding::new("default", 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
-            "session-1",
+            "agent-1",
             PolicyBinding::new("strict", 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
-            "session-1",
+            "agent-1",
             PolicyBinding::new("default", 6),
         ),
     ];
-    for (call_id, granted_tool, args, session_id, binding) in cases {
+    for (call_id, granted_tool, args, agent_id, binding) in cases {
         let (c, _) = ctx_with_sandbox(SandboxDecision {
             permitted: true,
             profile_version: 7,
             ..Default::default()
         });
-        bind_call(&c, "call-1", "session-1");
+        bind_call(&c, "call-1", "agent-1");
         ApprovalGrant::issue(
             call_id,
             granted_tool,
             &original,
-            Some(session_id.into()),
+            Some(agent_id.into()),
             Some(binding.clone()),
             Duration::from_secs(60),
         )
@@ -422,7 +422,7 @@ fn grant_is_bound_to_call_tool_args_session_and_policy_binding() {
                 &args,
             )
             .is_some(),
-            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, session={session_id}, binding={binding:?}"
+            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, agent={agent_id}, binding={binding:?}"
         );
     }
 }
@@ -431,13 +431,13 @@ fn grant_is_bound_to_call_tool_args_session_and_policy_binding() {
 async fn expired_grant_cannot_pass() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let c = ctx();
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let args = json!({"path": "tmp/x"});
     ApprovalGrant::issue(
         "call-1",
         "vdfs_delete",
         &args,
-        Some("session-1".into()),
+        Some("agent-1".into()),
         None,
         Duration::from_millis(1),
     )
@@ -502,12 +502,12 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let args = json!({"path": "tmp/x"});
     let (c, _) = ctx_with_sandbox(SandboxDecision::denied("policy says no"));
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     ApprovalGrant::issue(
         "call-1",
         "vdfs_delete",
         &args,
-        Some("session-1".into()),
+        Some("agent-1".into()),
         None,
         Duration::from_secs(60),
     )
@@ -524,7 +524,7 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
             "call-1",
             "vdfs_delete",
             &args,
-            Some("session-1"),
+            Some("agent-1"),
             None,
         ),
         "沙箱 deny 必须先于 grant 消费"
@@ -546,7 +546,7 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
 
 /// 会话阈值 `high` 抬高 ⇒ High 风险也放行（`>` 是严格大于）。
 #[test]
-fn session_threshold_high_allows_high_risk_tool() {
+fn agent_threshold_high_allows_high_risk_tool() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let c = ctx();
     c.set(RISK_LEVEL, "high".to_string());
@@ -561,7 +561,7 @@ fn session_threshold_high_allows_high_risk_tool() {
 
 /// 会话阈值 `low` 降低 ⇒ Medium 风险也要审批（新阈值生效即改变行为——本 ADR 覆盖点）。
 #[test]
-fn session_threshold_low_gates_medium_risk_tool() {
+fn agent_threshold_low_gates_medium_risk_tool() {
     let tool = StubTool::new("write_file", CapabilityRiskLevel::Medium);
     let c = ctx();
     c.set(RISK_LEVEL, "low".to_string());
@@ -689,13 +689,13 @@ async fn executor_executes_inner_with_a_valid_grant() {
         permitted: true,
         ..Default::default()
     });
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let args = json!({"path": "tmp/x"});
     ApprovalGrant::issue(
         "call-1",
         "vdfs_delete",
         &args,
-        Some("session-1".into()),
+        Some("agent-1".into()),
         None,
         Duration::from_secs(60),
     )
@@ -733,7 +733,7 @@ async fn executor_ignores_raw_approved_argument() {
         permitted: true,
         ..Default::default()
     });
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let out = g
         .execute(
             exec_ctx(c),
@@ -815,7 +815,7 @@ impl ApprovalPolicy for StaticPolicy {
         _tool_name: &str,
         _args: &Value,
         _tool_risk: CapabilityRiskLevel,
-        _session_threshold: CapabilityRiskLevel,
+        _agent_threshold: CapabilityRiskLevel,
     ) -> ApprovalEvaluation {
         self.evaluation.clone()
     }
@@ -849,7 +849,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
         Some("删除文件需要确认".into()),
         None,
     ));
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let out = g
         .execute(
             exec_ctx(c.clone()),
@@ -865,7 +865,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
     );
     assert_eq!(
         result_of(&out)["prompt"]["approval_scopes"],
-        json!(["once", "session", "permanent"]),
+        json!(["once", "agent", "permanent"]),
     );
     assert_eq!(
         result_of(&out)["prompt"]["approval_reason"],
@@ -877,7 +877,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
         "call-1",
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
-        Some("session-1".into()),
+        Some("agent-1".into()),
         Some(PolicyBinding::new("default", 3)),
         Duration::from_secs(60),
     )
@@ -896,7 +896,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
 }
 
 #[tokio::test]
-async fn auto_session_denies_instead_of_producing_a_card_for_interactive_policy() {
+async fn auto_agent_denies_instead_of_producing_a_card_for_interactive_policy() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let g = gated(&tool);
     let c = ctx_with_policy(ApprovalEvaluation::require_approval(
@@ -907,7 +907,7 @@ async fn auto_session_denies_instead_of_producing_a_card_for_interactive_policy(
         None,
     ));
     c.set(MODE, "auto".to_string());
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     let out = g
         .execute(
             exec_ctx(c),
@@ -931,12 +931,12 @@ async fn policy_deny_cannot_be_overridden_by_a_valid_grant() {
     let tool = StubTool::new("vdfs_delete", CapabilityRiskLevel::High);
     let g = gated(&tool);
     let c = ctx_with_policy(ApprovalEvaluation::deny("profile blocks deletes"));
-    bind_call(&c, "call-1", "session-1");
+    bind_call(&c, "call-1", "agent-1");
     ApprovalGrant::issue(
         "call-1",
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
-        Some("session-1".into()),
+        Some("agent-1".into()),
         Some(PolicyBinding::new("default", 3)),
         Duration::from_secs(60),
     )

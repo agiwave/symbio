@@ -11,26 +11,26 @@
 //!
 //! 于是「谁来发起」在这里不重要：今天唯一的入口是收件箱写臂（`write(<会话地址>/inbox)`，
 //! 写体带 `meta.trigger` 触发声明，识别在 `plugin/nodes.rs::trigger_declaration`），
-//! 它经 [`SessionPlugin::request_autonomous_round`] 开这一轮。任何触发器（心跳、巡检、
+//! 它经 [`AgentPlugin::request_autonomous_round`] 开这一轮。任何触发器（心跳、巡检、
 //! 外部调度、网关）声明同一件事，落的都是这同三格——**发起者的身份不是这段代码的输入**。
 //!
 //! ## 失败落在队列之外，不落队首
 //!
 //! 「落格没成就别开轮」这条链子必须在**入队之前**判：收件箱是一支 FIFO
 //! （见 `inbox` 模块头），一条永远跑不起来的队首会把它后面的用户消息一起堵死。
-//! 所以 [`SessionPlugin::record_autonomous_trigger`] 返回 `false` 时，调用方连队列都不碰，
+//! 所以 [`AgentPlugin::record_autonomous_trigger`] 返回 `false` 时，调用方连队列都不碰，
 //! 重试回到调度侧（一个 tick 之后），而不是压在队列里等一个永不到来的条件。
 
 use super::super::active::InboxItem;
-use super::super::plugin::SessionPlugin;
+use super::super::plugin::AgentPlugin;
 use crate::declarations::{EVENT_SYSTEM_HEALTH, EVENT_SYSTEM_TRIGGERED};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::event::Event;
 use symbio_platform::kernel::store::Store;
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 use symbio_plugin_api::PRINCIPAL_AUTONOMOUS;
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 为一次自主触发**开一轮**：先落事实，落成了才带着服务端推导的运行参数入队。
     ///
     /// 返回 `None` = 这一趟没开（原因在 [`Self::record_autonomous_trigger`] 里逐条记了日志），
@@ -40,7 +40,7 @@ impl SessionPlugin {
     /// 运行参数（`mode` / `include_history`）在这里由**服务端按会话自己的数据**推导，
     /// 不从调用方随身带（地址写入面不承载运行选项，见
     ///  决策 4）：
-    /// 会话 metadata 是这两格唯一的 owner，与 `resolve_session_params` 的元数据回退同一口径
+    /// 会话 metadata 是这两格唯一的 owner，与 `resolve_agent_params` 的元数据回退同一口径
     /// （`orchestrator/entry.rs` 的 `req > metadata > 默认`）。
     ///
     /// `iid` 透传给 [`Self::enqueue_inbox`]：收件箱的两种地址形态（写目录自身 = 条目名
@@ -49,7 +49,7 @@ impl SessionPlugin {
     /// 但内容是空的」条目。
     pub(crate) async fn request_autonomous_round(
         &self,
-        session_id: &str,
+        agent_id: &str,
         iid: Option<String>,
         metadata: &serde_json::Value,
         message: cm::ChatNode,
@@ -62,7 +62,7 @@ impl SessionPlugin {
             .map(|c| c.to_text())
             .unwrap_or_default();
         if !self
-            .record_autonomous_trigger(session_id, idle_ms, &goal)
+            .record_autonomous_trigger(agent_id, idle_ms, &goal)
             .await
         {
             return None;
@@ -73,18 +73,18 @@ impl SessionPlugin {
             .and_then(|v| v.get("include_history"))
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        let params = session_chat::Request {
-            session_id: Some(session_id.to_string()),
+        let params = agent_chat::Request {
+            agent_id: Some(agent_id.to_string()),
             include_history: Some(include_history),
             // 运行选项唯一真源是会话 metadata；自主触发不得在消息级 Request 里
             // 另选 sandbox_id / mode，否则同一会话会随触发来源出现两套安全语义。
-            // `agent_id` / `provider_id` / `sandbox_id` 均由 resolve_session_params
+            // `agent_id` / `provider_id` / `sandbox_id` 均由 resolve_agent_params
             // 回退到会话 metadata，工作目录同（`start_turn` 的 `ctx > metadata > 报错`
             // 第一档之前没有更早的来源）。自主触发是**本机**路径，无「来源声明」。
             ..Default::default()
         };
         Some(
-            self.enqueue_inbox(session_id, iid, message, params, None)
+            self.enqueue_inbox(agent_id, iid, message, params, None)
                 .await,
         )
     }
@@ -116,19 +116,19 @@ impl SessionPlugin {
     /// 本函数不放大它：检查紧跟开档、格子逐条落、失败逐条记日志。
     pub(crate) async fn record_autonomous_trigger(
         &self,
-        session_id: &str,
+        agent_id: &str,
         idle_ms: i64,
         goal: &str,
     ) -> bool {
         {
-            let sessions = self.active_mgr.sessions.read().await;
-            if let Some(state) = sessions.get(session_id) {
+            let agents = self.active_mgr.agents.read().await;
+            if let Some(state) = agents.get(agent_id) {
                 let inner = state.inner.read().await;
                 if inner.is_working() {
                     symbio_plugin_api::plugin_info!(
-                        "session",
+                        "agent",
                         "[Autonomous] 会话 {} 有写方在写，本次触发不落格（下个 tick 重试）",
-                        session_id
+                        agent_id
                     );
                     return false;
                 }
@@ -140,9 +140,9 @@ impl SessionPlugin {
             Ok(store) => store,
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
-                    "session",
+                    "agent",
                     "[Autonomous] 会话 {} 存储句柄不可用：{}",
-                    session_id,
+                    agent_id,
                     e
                 );
                 return false;
@@ -151,21 +151,21 @@ impl SessionPlugin {
         // 溯源锚 = 上一格的 seq：触发是"从当时的状态出发"的，指过去的事件而不是
         // 指自己。`head == 0` 既包含"事实源不存在"也包含"空文件"——两种都没有上一格。
         // 会话目录不存在 ⇒ `Ok(None)`：同样没有事实源，不触发。
-        let store = match store.facts(session_id) {
+        let store = match store.facts(agent_id) {
             Ok(Some(store)) => store,
             Ok(None) => {
                 symbio_plugin_api::plugin_info!(
-                    "session",
+                    "agent",
                     "[Autonomous] 会话 {} 还没有事实源，本次不触发（无可指的溯源锚）",
-                    session_id
+                    agent_id
                 );
                 return false;
             }
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
-                    "session",
+                    "agent",
                     "[Autonomous] 会话 {} 事实源开档失败：{}",
-                    session_id,
+                    agent_id,
                     e
                 );
                 return false;
@@ -174,9 +174,9 @@ impl SessionPlugin {
         let head = store.head().value();
         if head == 0 {
             symbio_plugin_api::plugin_info!(
-                "session",
+                "agent",
                 "[Autonomous] 会话 {} 还没有事实源，本次不触发（无可指的溯源锚）",
-                session_id
+                agent_id
             );
             return false;
         }
@@ -187,9 +187,9 @@ impl SessionPlugin {
             Ok(seq) => seq.value(),
             Err(e) => {
                 symbio_plugin_api::plugin_error!(
-                    "session",
+                    "agent",
                     "[Autonomous] 触发事实未入格（会话 {}）：{:?}",
-                    session_id,
+                    agent_id,
                     e
                 );
                 return false;
@@ -198,9 +198,9 @@ impl SessionPlugin {
         // 自检紧跟触发：触发是主事实，自检是这次触发的观测附录（`system × progressed`）。
         if let Err(e) = store.append(initiator.health_event(triggered_seq, idle_ms)) {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[Autonomous] 健康自检未入格（会话 {}）：{:?}",
-                session_id,
+                agent_id,
                 e
             );
         }
@@ -208,9 +208,9 @@ impl SessionPlugin {
         // 「欲」先入格（E1：欲是数据），闸门再决定它要不要升格成任务。
         if let Err(e) = store.append(initiator.express_intent(goal, triggered_seq)) {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[Autonomous] 意图未入格（会话 {}）：{:?}",
-                session_id,
+                agent_id,
                 e
             );
             // 触发已经落格 ⇒ 这一轮照常开跑（意图没写成不该连累触发）。

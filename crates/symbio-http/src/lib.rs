@@ -19,7 +19,7 @@ pub use tokio_util::sync::CancellationToken;
 
 /// 将插件载荷按一次性 HTTP 语义交付。
 ///
-/// `Data` / `Empty` 立即成为 JSON 响应；`Session` 消费到 EOF（单帧等待 30 秒），
+/// `Data` / `Empty` 立即成为 JSON 响应；`Agent` 消费到 EOF（单帧等待 30 秒），
 /// 保留最后一帧数据并主动取消订阅。静默超时、取消、空流与流错误分别返回
 /// `504 TIMEOUT`、`499 ABORTED`、`502 STREAM_ERROR`。WebSocket 与 SSE 使用同一份载荷分类。
 pub use server::{payload_response, PayloadResponseError};
@@ -137,7 +137,7 @@ pub trait Ingress: Send + Sync + 'static {
 #[async_trait]
 pub trait InvokeDispatcher: Send + Sync {
     /// 接管 worker 会话调用与 `vdfs/*`；返回 `None` 让 ingress 保留自己的控制面边界。
-    async fn invoke_session(
+    async fn invoke_agent(
         &self,
         _message: PluginMessageWire,
         _caller: VdfsCaller,
@@ -161,7 +161,7 @@ pub fn clear_invoke_dispatcher() {
 }
 
 /// `None` = 该分发器不接管这条会话调用；调用方保留自己的控制面边界。
-pub async fn dispatch_session_invoke(
+pub async fn dispatch_agent_invoke(
     message: PluginMessageWire,
     caller: VdfsCaller,
 ) -> Option<Result<PluginPayload, String>> {
@@ -169,7 +169,7 @@ pub async fn dispatch_session_invoke(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()?;
-    dispatcher.invoke_session(message, caller).await
+    dispatcher.invoke_agent(message, caller).await
 }
 
 /// 普通 HTTP 请求的处理结果。

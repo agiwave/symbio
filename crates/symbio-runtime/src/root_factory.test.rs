@@ -29,7 +29,7 @@ impl Plugin for TestRoot {
             }
             Some(symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE) => {
                 let (peer, _channel) = PluginChannel::pair(1);
-                Ok(PluginPayload::Session(peer))
+                Ok(PluginPayload::Agent(peer))
             }
             _ => Ok(PluginPayload::Empty),
         }

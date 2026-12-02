@@ -17,7 +17,7 @@ fn every_registered_slot_is_rendered_exactly_once() {
     let keys: Vec<&str> = columns.keys().map(String::as_str).collect();
     assert_eq!(
         keys, slots,
-        "session/stats 顶层报表键必须与已登记 slot 一个不多一个不少（少一个 = 某个 slot 悄悄没渲染）"
+        "agent/stats 顶层报表键必须与已登记 slot 一个不多一个不少（少一个 = 某个 slot 悄悄没渲染）"
     );
 }
 

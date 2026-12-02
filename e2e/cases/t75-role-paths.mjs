@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T75 角色主体执行路径（相应批次，S02/S03）：
-// `session/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它调
+// `agent/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它调
 // `todo_write` 被**任务表写侧闸**诚实拒止（纯产出主体不立任务，C15 的精神）。
 //
 // ## 本用例钉的是什么
@@ -11,14 +11,14 @@ import './_selfrun.mjs';
 // | 格 | 单测钉在哪 | 这里钉什么 |
 // |---|---|---|
 // | 委派 ⇒ 子会话拿登记窄行 | `chat_loop/state.test.rs`（五字段真值） | 子会话真跑一轮，`ActorSpec` 的后果落在格子上 |
-// | 产物收束（作者 = 工人） | `turn_runner.test.rs`（收束闸分种类） | 真实轮次的 `artifact.added` actor = `session/worker`、转写无助手正文 |
+// | 产物收束（作者 = 工人） | `turn_runner.test.rs`（收束闸分种类） | 真实轮次的 `artifact.added` actor = `agent/worker`、转写无助手正文 |
 // | 收窄生效（vs 派生整套） | `authz.test.rs`（行窄于派生） | 未登记的 `worker` 会派生出助手正文；登记的**没有** |
 // | 任务表闸拒纯产出主体 | `tool_executor.test.rs`（闸的接线） | 拒因回灌进模型下一发请求 |
 //
 // ## 场景（两个轮次）
 //
-// - **轮 1**（正对照）：`session/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
-//   任务格作者 = `session/main`。缺了这一格，「闸恒拒」也能全绿。
+// - **轮 1**（正对照）：`agent/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
+//   任务格作者 = `agent/main`。缺了这一格，「闸恒拒」也能全绿。
 // - **轮 2**：`agent_run` 委派 `worker` ⇒ 子会话三发请求：真调 `vdfs_read`（产物格）、
 //   调 `todo_write`（被拒）、收尾正文（发言闸拒 ⇒ 转写里没有助手正文，产物收束已足）。
 //
@@ -36,7 +36,7 @@ import {
   nextPort,
   runCli,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   readFileSyncSafe,
   assert,
@@ -50,7 +50,7 @@ import {
 import { join } from 'node:path';
 
 /** 主会话：两轮（轮 1 立任务；轮 2 委派工人）。 */
-const SID = 'e2e-t75-roles';
+const AID = 'e2e-t75-roles';
 
 /** 轮 1 触发串：声明任务图（`todo_write`）。 */
 const Q1 = '登记任务';
@@ -66,7 +66,7 @@ const TODOS = [
   { id: 't2', content: '落地实现', status: 'pending', priority: 'medium', depends_on: ['t1'] },
 ];
 
-/** v2 事实源文件名（与 `crates/symbio-plugin-session/src/paths.rs::V2_WAL_FILE` 同一常量口径）。 */
+/** v2 事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同一常量口径）。 */
 const V2_WAL = 'v2-events.wal';
 
 /** 读一份 WAL 文件的行（逐行 JSON）——与 t71 / t74 同一条直读口径。 */
@@ -87,7 +87,7 @@ function lastUserText(r) {
 }
 
 export default defineCase(
-  'T75 角色主体执行路径：worker 委派真跑一轮（产物格作者 = session/worker）+ 任务表闸拒纯产出主体',
+  'T75 角色主体执行路径：worker 委派真跑一轮（产物格作者 = agent/worker）+ 任务表闸拒纯产出主体',
   async () => {
     const llm = await new MockLlm([
       // ── 主会话轮 1：声明任务图（工具真的执行——正对照）────────────────────
@@ -162,11 +162,11 @@ export default defineCase(
     });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
-    const mainWal = join(hd.homedir, 'session', SID, V2_WAL);
+    const mainWal = join(hd.homedir, 'agent', AID, V2_WAL);
 
     try {
       // ── ① 轮 1：主会话立任务（正对照——闸不打断现有流）───────────────────
-      const r1 = await runCli({ ...base, session: SID, message: `请${Q1}` });
+      const r1 = await runCli({ ...base, agent: AID, message: `请${Q1}` });
       assertEq(r1.code, 0, `轮 1 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -178,22 +178,22 @@ export default defineCase(
       assert(taskOpened, `轮 1 应落任务格（实际 kinds: ${JSON.stringify(r1Events.map((e) => e.kind))}）`);
       assertEq(
         taskOpened.actor,
-        'session/main',
+        'agent/main',
         '主智能体持 define.work ⇒ 任务格照常落（作者 = 会话主体）',
       );
 
       // ── ② 轮 2：委派工人 ⇒ 子会话真跑一轮 ────────────────────────────────
-      const r2 = await runCli({ ...base, session: SID, message: `请${Q2}`, timeoutMs: 180_000 });
+      const r2 = await runCli({ ...base, agent: AID, message: `请${Q2}`, timeoutMs: 180_000 });
       assertEq(r2.code, 0, `轮 2 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
       assert(
         r2.stdout.includes('已收到工人的成果'),
         `轮 2 stdout 应为收尾正文（实际: ${JSON.stringify(r2.stdout)}）`,
       );
 
-      // 子会话 id：`agent_run` 的结果正文带回 `[subagent_session_id: <id>]`
+      // 子会话 id：`agent_run` 的结果正文带回 `[subagent_agent_id: <id>]`
       // （父会话 WAL 里的产物格载着那条结果——读方与生产同一条路）。
       //
-      // 子会话的目录是**嵌套**的：`<session>/<父>/sessions/<子>/`（子会话不住顶层，
+      // 子会话的目录是**嵌套**的：`<agent>/<父>/agents/<子>/`（子会话不住顶层，
       // 见 `store` 模块头「子会话嵌套存储」）——这正是部署级读侧（淘汰闸覆盖层 /
       // stats 实例聚合）必须下探一层的原因，本用例的路径按生产布局拼。
       const r2Events = walLines(mainWal);
@@ -201,12 +201,12 @@ export default defineCase(
         (e) => e.kind === 'artifact.added' && e.payload?.tool === 'agent_run',
       );
       assert(delegateArtifact, `轮 2 应有 agent_run 的产物格（实际 kinds: ${JSON.stringify(r2Events.map((e) => e.kind))}）`);
-      const sidMatch = /\[subagent_session_id: ([0-9a-f-]+)\]/.exec(
+      const sidMatch = /\[subagent_agent_id: ([0-9a-f-]+)\]/.exec(
         delegateArtifact.payload?.text ?? '',
       );
       assert(sidMatch, `agent_run 结果应带回子会话 id（实际: ${(delegateArtifact.payload?.text ?? '').slice(0, 300)}）`);
       const childSid = sidMatch[1];
-      const childWal = join(hd.homedir, 'session', SID, 'sessions', childSid, V2_WAL);
+      const childWal = join(hd.homedir, 'agent', AID, 'agents', childSid, V2_WAL);
 
       await waitFor(() => readFileSyncSafe(childWal).includes('artifact.added'), {
         what: '工人子会话的产物格入格',
@@ -223,7 +223,7 @@ export default defineCase(
       // 产物收束：工具结果入格，**作者 = 工人自己**。
       const artifact = childEvents.find((e) => e.kind === 'artifact.added');
       assert(artifact, `工人子会话必须落产物格（实际 kinds: ${JSON.stringify(kinds)}）`);
-      assertEq(artifact.actor, 'session/worker', '产物格的作者 = 工人（委派链上的登记窄行主体）');
+      assertEq(artifact.actor, 'agent/worker', '产物格的作者 = 工人（委派链上的登记窄行主体）');
       assertEq(artifact.payload?.tool, 'vdfs_read', '产物来自工人真调的那个工具');
       // I2 的溯源位由宿主按 `provenance_at` 取「本会话刚落地的那条事实」给出：
       // 产物是**这次工具请求**的直接结果，因此断言指向的是一条 `request` 事实
@@ -258,17 +258,17 @@ export default defineCase(
       // ── ⑤ 生产读出口：子会话不变量为空（C4 认产物收束）+ 父会话承诺了结 ──
       const api = startLongLivedCli({
         ...base,
-        session: SID,
+        agent: AID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
 
-        const childStats = await api.invoke('session/stats', {}, { session_id: childSid });
+        const childStats = await api.invoke('agent/stats', {}, { agent_id: childSid });
         assertEq(
           childStats.status,
           200,
-          `子会话 session/stats 应成功（实际: ${JSON.stringify(childStats.body)}）`,
+          `子会话 agent/stats 应成功（实际: ${JSON.stringify(childStats.body)}）`,
         );
         assertEq(
           childStats.body?.data?.invariants.length,
@@ -278,12 +278,12 @@ export default defineCase(
 
         // 声誉列（两个事实各断一面）：
         // ① own 列的主体 = **目标会话自己的**主体（子会话 metadata.agent_id=worker
-        //    → session/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
+        //    → agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
         //    时两者不同，接错就会把「别人看我的声誉」读成「别人的声誉」。
         // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。
         const rep = childStats.body?.data?.reputation;
-        assertEq(rep?.own?.principal, 'session/worker', 'own 列的主体 = 目标会话自己的主体（工人）');
+        assertEq(rep?.own?.principal, 'agent/worker', 'own 列的主体 = 目标会话自己的主体（工人）');
         assertEq(
           Object.keys(rep?.by_principal ?? {}).length,
           0,
@@ -293,22 +293,22 @@ export default defineCase(
         // 工人无发言权 ⇒ 子会话转写里没有对话面节点（surface=reply）。
         // 注意不能按「有没有助手正文」判：工人的收尾正文仍是工作线文本节点，
         // 被闸掉的只是它成为本会话**发言**的那一步。
-        const childMsgs = await readSessionMessages(api, childSid);
+        const childMsgs = await readAgentMessages(api, childSid);
         assert(
           !childMsgs.some((m) => m.meta?.surface === 'reply'),
           '工人无发言权 ⇒ 子会话转写不应出现对话面节点（surface=reply）',
         );
 
         // 父会话的承诺了结：不直读事种，改判声誉列——委派成功 ⇒ offered 1、kept 1。
-        const parentStats = await api.invoke('session/stats', {}, { session_id: SID });
+        const parentStats = await api.invoke('agent/stats', {}, { agent_id: AID });
         const parentRep =
-          parentStats.body?.data?.reputation?.by_principal?.['session/main'];
+          parentStats.body?.data?.reputation?.by_principal?.['agent/main'];
         assert(parentRep, `父会话声誉列应有主体条目（实际: ${JSON.stringify(parentStats.body?.data?.reputation)}）`);
         assertEq(parentRep.offered, 1, '委派立约 1 次');
         assertEq(parentRep.kept, 1, '工人真跑完 ⇒ 守约了结');
         assertEq(parentRep.broken, 0, '不是违约');
 
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T75 主会话');
         const toolNodes = msgs.filter((m) => msgRoleOf(m) === 'tool');
         assert(

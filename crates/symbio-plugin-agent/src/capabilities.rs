@@ -1,4 +1,4 @@
-//! 会话收集器 —— 工具能力与选项字段的 traverse 收集（session 插件内部设施）
+//! 会话收集器 —— 工具能力与选项字段的 traverse 收集（agent 插件内部设施）
 //!
 //! 两个收集器是**同一件事的两半**（`collect_capabilities` 收工具、
 //! `collect_options` 收选项字段），同处本文件；「收集机制」的契约
@@ -7,18 +7,18 @@
 //! ## 背景
 //!
 //! 重构前，会话的工具集由 **子智能体插件**在 `agent/chat` 路由里独家装配：
-//! session 把 chat 请求整个转交给 agent，agent 再 `parent.traverse` 收工具、
+//! agent 把 chat 请求整个转交给 agent，agent 再 `parent.traverse` 收工具、
 //! 装 system prompt、最后转交 model。这让 子智能体插件成为会话链路上的**特权节点**——
 //! 其它插件（local / web / mcp / skill）都只是 `traverse` 的参与者，唯独 agent 既
-//! 参与 `traverse` 又独占 chat 路由，且 session 必须选出一个 agent 才能对话。
+//! 参与 `traverse` 又独占 chat 路由，且 agent 必须选出一个 agent 才能对话。
 //!
 //! ## 重构后
 //!
-//! **会话编排权归 session 插件**。`traverse(TRAVERSE_AVAILABLE_TOOLS)` 是唯一且
+//! **会话编排权归 agent 插件**。`traverse(TRAVERSE_AVAILABLE_TOOLS)` 是唯一且
 //! 统一的工具贡献机制，所有插件（含 agent）在同一机制下按相同契约向会话附加能力：
 //!
 //! ```text
-//! session ──collect_capabilities(parent, ctx)──▶ parent.traverse(available_tools)
+//! agent ──collect_capabilities(parent, ctx)──▶ parent.traverse(available_tools)
 //!                                                  ├─ local   : 文件/搜索/shell
 //!                                                  ├─ web     : 搜索/抓取
 //!                                                  ├─ mcp     : 外部 MCP 工具
@@ -30,15 +30,15 @@
 //! agent 是否贡献工具完全由 `ctx[AGENT_ID]` 决定——**不选择 agent 的会话照常运行**，
 //! 只是没有智能体相关的工具与人格。
 //!
-//! ## 为什么放在 session 插件
+//! ## 为什么放在 agent 插件
 //!
-//! 本管线的唯一驱动方是 session 编排器：子智能体（委托工具 `agent_run`，本插件
+//! 本管线的唯一驱动方是 agent 编排器：子智能体（委托工具 `agent_run`，本插件
 //! 提供）需要嵌套会话时，经收件箱地址写入（`vdfs/write <子会话地址>/inbox`）
 //! 复用本管线，而非由委托工具直接调用——管线不再是跨插件共享设施，故从旧 core
-//! 下沉到 session 插件内部。
+//! 下沉到 agent 插件内部。
 //!
 //! 仍留在 `symbio-sdk` 的是**收集期错误通道**（`capability_error.rs`：写侧为任意
-//! 参与 traverse 的插件、读侧为 session 编排方，属跨插件契约）；本文件仅消费。
+//! 参与 traverse 的插件、读侧为 agent 编排方，属跨插件契约）；本文件仅消费。
 
 use std::sync::Arc;
 use symbio_platform::kernel::capability::Registry;
@@ -49,7 +49,7 @@ use symbio_platform::sdk::capability::{capability_init_error_bucket, CAPABILITY_
 use symbio_plugin_api::collectors::new_registry;
 use symbio_plugin_api::AgentScope;
 use symbio_plugin_api::OPTION_VISITOR;
-use symbio_plugin_api::{AGENT_ID, PATH};
+use symbio_plugin_api::{BOUND_AGENT_ID, PATH};
 use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 
 /// 向所有插件广播"贡献工具"，返回装配好的能力管理器。
@@ -58,7 +58,7 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 ///
 /// 调用方需在 `ctx` 中预先设置好各插件判定所需的上下文键：
 /// - `WORKDIR`（可选）：工作目录，决定 local / skill / agent 的作用域
-/// - `SESSION_ID`：会话标识
+/// - `AGENT_ID`：会话标识
 ///
 /// `agent_scope`（可选）：会话绑定的智能体作用域。收集器把它设成通用的
 /// `AGENT_ID` 键——由 **子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树；
@@ -86,7 +86,7 @@ pub async fn collect_capabilities(
     // 各插件自行决定认不认——子智能体插件据此把子树的 prompt rows / 工具按
     // `agent/<id>/…` 展开。收集器**只做展开**，不认识「人格」「记忆」这些段名。
     if let Some(scope) = agent_scope.map(str::trim).filter(|s| !s.is_empty()) {
-        traverse_ctx.set(AGENT_ID, scope.to_string());
+        traverse_ctx.set(BOUND_AGENT_ID, scope.to_string());
     }
     traverse_ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     traverse_ctx.set(symbio_plugin_api::CAPABILITY_VISITOR, manager.clone());
@@ -168,7 +168,7 @@ pub(crate) fn require_agent_scope(
 
 // 错误通道（CapabilityError / CAPABILITY_ERRORS / capability_report_error / capability_take_errors）
 // 见 `symbio_platform::sdk::capability::CapabilityError`：写侧是任意参与 traverse 的插件，
-// 读侧是 session 编排方（orchestrator 在收集结束后 `capability_take_errors` 统一裁决）。
+// 读侧是 agent 编排方（orchestrator 在收集结束后 `capability_take_errors` 统一裁决）。
 
 // ==================== 选项收集机制（宿主侧） ====================
 //
@@ -212,7 +212,7 @@ pub async fn collect_options(
 
     if let Err(e) = parent.clone().traverse(String::new(), traverse_ctx).await {
         symbio_plugin_api::plugin_warn!(
-            "session",
+            "agent",
             "collect_options: traverse 失败（选项集可能不完整）: {:?}",
             e
         );

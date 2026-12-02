@@ -10,7 +10,7 @@ use symbio_platform::sdk::capability::capability_option_fields;
 // ==================== 选项收集管线（宿主侧） ====================
 //
 // 原在旧 core 的 `capability/option` 用例，随 `collect_options` 一起搬来
-// （先到 `session/options.rs`，后随收集器合一迁到本文件）。
+// （先到 `agent/options.rs`，后随收集器合一迁到本文件）。
 // 测的是**无父插件时的降级**，不是契约——契约由 `capability/option.rs` 的读协议文档钉住。
 //
 // 选项行本身的两条（排序 / 去重）是表语义，守门人随 4e 迁到
@@ -177,7 +177,7 @@ async fn collection_preserves_request_scoped_host_ports() {
     let host_bindings = Arc::new(symbio_plugin_api::port::PortBindings::default());
     assert!(host_bindings
         .bind(
-            &["session.subagent".to_string()],
+            &["agent.subagent".to_string()],
             "server.worker",
             Some(Arc::new(FixtureExecutor)),
         )
@@ -194,9 +194,9 @@ async fn collection_preserves_request_scoped_host_ports() {
         .get(symbio_plugin_api::port::PORT_BINDINGS)
         .expect("收集器必须发布本轮端口容器");
     assert!(!Arc::ptr_eq(&host_bindings, &collected));
-    assert_eq!(host_bindings.bound(), vec!["session.subagent".to_string()]);
+    assert_eq!(host_bindings.bound(), vec!["agent.subagent".to_string()]);
     assert!(collected
-        .get("session.subagent")
+        .get("agent.subagent")
         .expect("宿主绑定必须可读")
         .is_some());
     assert!(collected
@@ -214,7 +214,7 @@ async fn duplicate_port_providers_are_reported_through_the_collection_ctx() {
     let parent: Arc<dyn Plugin> = Arc::new(DuplicatePortParent);
     collect_capabilities(Some(&parent), &ctx, None).await;
 
-    // 经 plugin-api 的转出口读（与生产 turn 同一条出口；session 的 sdk 用法是冻结集）。
+    // 经 plugin-api 的转出口读（与生产 turn 同一条出口；agent 的 sdk 用法是冻结集）。
     let errors = symbio_plugin_api::capability_take_errors(&ctx).await;
     assert_eq!(
         errors.len(),

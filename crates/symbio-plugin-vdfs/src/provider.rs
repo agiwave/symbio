@@ -79,12 +79,12 @@ fn audit_outside_workdir(
         return;
     };
     if outside_workdir(workdir, &addr) {
-        let session = ctx
-            .get(symbio_plugin_api::SESSION_ID)
+        let agent = ctx
+            .get(symbio_plugin_api::AGENT_ID)
             .unwrap_or_else(|| "-".to_string());
         symbio_plugin_api::plugin_warn!(
             "vdfs",
-            "LLM 工作区外变更尝试：session={session} op={op} path={addr} workdir={workdir}"
+            "LLM 工作区外变更尝试：agent={agent} op={op} path={addr} workdir={workdir}"
         );
     }
 }

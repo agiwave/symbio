@@ -1,12 +1,12 @@
 //! 落库回包：「谁落库、谁发帧」这条硬不变量的**唯一落地点**
-//! （`../docs/109-vdfs-session-messages.md` §3.4）。
+//! （`../docs/109-vdfs-agent-messages.md` §3.4）。
 //!
 //! ## 为什么这一段原来住在宿主外壳、现在住在转写域
 //!
 //! 它原先在 `plugin.rs` 里，于是被切的两片（驱动器、上下文）都反过来 `use super::plugin::`
 //! 拿它——那是  前置 P3 判据点名的
 //! 「跨片调用走表或端口」里最机械的一类：这个函数的真实依赖是**会话引擎**
-//! （`PersistentChatSession::apply`）与**两条发布通道**（执行期 sink / 活跃名册），
+//! （`PersistentChatAgent::apply`）与**两条发布通道**（执行期 sink / 活跃名册），
 //! 插件那一格从未参与。owner 跟着真实依赖走，它就搬进转写域（消息级变更的唯一写入点与发射器）。
 //!
 //! ## 为什么单独立一个文件，而不是并进 `deliver.rs`
@@ -21,12 +21,12 @@
 //! 它是三条路径共用的出口，脱离调用方单测等于把同一段语义钉两遍
 //! （见 `../docs/104-module-layout.md` §2）。
 
-use super::super::active::ActiveSessionManager;
-use super::super::chat_session::{Carrier, MessageChange, PersistentChatSession};
+use super::super::active::ActiveAgentManager;
+use super::super::chat_agent::{Carrier, MessageChange, PersistentChatAgent};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::PluginError;
 
-/// 落库 + **落库回包**的唯一实现（`../docs/109-vdfs-session-messages.md` §3.4）。
+/// 落库 + **落库回包**的唯一实现（`../docs/109-vdfs-agent-messages.md` §3.4）。
 ///
 /// 两步顺序写死在这里：`apply(Born)` 落库（存储在临界区内给消息补权威 `seq` /
 /// `timestamp`，交回**权威副本**），随即把权威副本逐条下发——权威号由此换入实时面。
@@ -49,7 +49,7 @@ use symbio_platform::kernel::plugin::PluginError;
 /// 的地方则必然漏：建消息的写点有七八处（用户发言 / 助手正文 / 工具结果 / 压缩
 /// 记录 / 系统说明），漏一处就造出「有身份、没有身份」两种同义消息。
 ///
-/// `session_principal` 是**本会话主体**，谁说话按 role 分：人（`user`）不随会话变，
+/// `agent_principal` 是**本会话主体**，谁说话按 role 分：人（`user`）不随会话变，
 /// 其余都是本会话主体说的。
 ///
 /// ## 用户发言那条为什么也在这个出口里
@@ -61,28 +61,28 @@ use symbio_platform::kernel::plugin::PluginError;
 /// 降级策略各不相同（chat_loop 发 `Warn` 继续、编排广播失败结局并中断、压缩只记日志），
 /// 那是各自的领域判定，不该被这个出口统一掉。
 pub(crate) async fn append_and_publish(
-    session: &PersistentChatSession,
+    agent: &PersistentChatAgent,
     messages: Vec<cm::ChatNode>,
     carrier: Carrier,
-    mgr: &ActiveSessionManager,
-    session_id: &str,
-    session_principal: &str,
+    mgr: &ActiveAgentManager,
+    agent_id: &str,
+    agent_principal: &str,
 ) -> Result<Vec<cm::ChatNode>, PluginError> {
     // 事实落格收在 `apply` 里（ 决策 2 的顺序反转）：`carrier` 声明
     // 「这条节点的诞生事实由谁落」——运行器承载的（用户发言 / 助手正文 / 工具结果）
     // 不另落，没有承载格的（压缩记录）落 `message.added`。
-    let persisted = session
+    let persisted = agent
         .apply(MessageChange::Born {
             nodes: messages
                 .into_iter()
-                .map(|m| attributed(m, session_principal))
+                .map(|m| attributed(m, agent_principal))
                 .collect(),
             carrier,
         })
         .await?;
     for message in &persisted {
         mgr.transcript_apply(
-            session_id,
+            agent_id,
             symbio_platform::sdk::llm::round::llm_message_frame(message),
         )
         .await;
@@ -98,14 +98,14 @@ pub(crate) async fn append_and_publish(
 /// 人说的话是 `user`（会话外的一方，不随会话变），其余（助手正文、工具结果、
 /// 压缩记录、系统说明）都是本会话主体说的。见 [`append_and_publish`]：为什么补
 /// 在落库这一个点上、而不是各处建消息时。
-fn attributed(m: cm::ChatNode, session_principal: &str) -> cm::ChatNode {
+fn attributed(m: cm::ChatNode, agent_principal: &str) -> cm::ChatNode {
     if m.principal.is_some() {
         return m;
     }
     use symbio_platform::kernel::chat::principal::Principal;
     let mut out = m;
     // 归属判据与字符串主体一致，这里只把它折成 `Principal` 结构体：
-    // `person/local` ⇒ Person 一族，`session/*` ⇒ Agent 一族（`from_legacy` 按 namespace 派生）。
+    // `person/local` ⇒ Person 一族，`agent/*` ⇒ Agent 一族（`from_legacy` 按 namespace 派生）。
     //
     // `role = tool` 的结果节点归**工具自己**（Tool 一族，地址由
     // `meta.tool_name` 合成）——authz 登记的主体行（`vdfs/write`…）就是这批值。
@@ -114,9 +114,9 @@ fn attributed(m: cm::ChatNode, session_principal: &str) -> cm::ChatNode {
         Some(cm::NodeRole::User) => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
         Some(cm::NodeRole::Tool) => match out.tool_name() {
             Some(name) => Principal::tool_principal(name),
-            None => Principal::from_legacy(session_principal),
+            None => Principal::from_legacy(agent_principal),
         },
-        _ => Principal::from_legacy(session_principal),
+        _ => Principal::from_legacy(agent_principal),
     });
     out
 }

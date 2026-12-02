@@ -26,7 +26,7 @@
  *
  * 它数的是**core 这一侧的投影面**，不是「core 有多少 `.rs`」：`vocab.rs` 是共享参数表，
  * `mod.rs` 是目录入口——它们长宽都不判。任务词汇面已随唯一消费方归 task（）。
- *  后两格已收平为 0 / 0：会话转写、分支、变更、汇报与造树实现归 session，
+ *  后两格已收平为 0 / 0：会话转写、分支、变更、汇报与造树实现归 agent，
  * core 不再持有 `Projection::new` 构造器。owner 的折叠仍由 PP-001 / 002 / 003 覆盖。
  * `readyset` 在 `` 随 owner 搬进 `crates/symbio-plugin-task` 后是声明视图的
  * `eval`（`ViewDecl`），不在本脚本的判定面上；其确定性由 owner 包内双跑用例与 e2e 守。
@@ -266,7 +266,7 @@ for (const [key, cap] of Object.entries(PROJ_BASELINE)) {
       `PP-004 ${PROJ_CELL_LABEL[key]}变宽：实测 ${now} > 基线 ${cap} —— ` +
         `能力折叠住进 \`symbio_platform::sdk::projection/\` 就等于「加一个能力要改架构模块」（DE-025 ）。` +
         '唯一合法的路径按序走：① 数它有几个 crate 在读——只有一个 owner 在读就**下沉给那个 owner**' +
-        '（先例：checkpoint / changes 归 session，fallback / slo / span 归 slo 能力包，consolidate 归 memory）；' +
+        '（先例：checkpoint / changes 归 agent，fallback / slo / span 归 slo 能力包，consolidate 归 memory）；' +
         '② 别的插件想读 owner 的折叠，由 owner 用 `submit_reports!` 把视图登记成报表列' +
         '（`ReportDecl.views`），读方遍历 `reports()`——不在 core 里再写一份；' +
         '③ 三条路都不通才谈放宽：' +

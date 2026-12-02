@@ -19,7 +19,7 @@
 //! `turn_input` 的 messages（那里只收 `port == model`），所以问答不会污染对话历史。
 //!
 //! `reasoning` / `reasoning_id` / `cost_ms` 也随回执走：思考段是一次真实往返的
-//! 产出，读方（如 `session` 的终答落格）照实复刻，**不在落格侧造理由**。
+//! 产出，读方（如 `agent` 的终答落格）照实复刻，**不在落格侧造理由**。
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -354,8 +354,8 @@ fn transcript_nodes(
                 fact.payload.get("text"),
             ),
             EVENT_CHAT_ASSISTANT_FINAL => (
-                // plugin-entry-allow E-005: `session/main` 是会话主体 id（Principal），不是插件路由地址
-                Principal::new(PrincipalKind::Agent, "session/main"),
+                // plugin-entry-allow E-005: `agent/main` 是会话主体 id（Principal），不是插件路由地址
+                Principal::new(PrincipalKind::Agent, "agent/main"),
                 fact.payload
                     .get("text")
                     .or_else(|| fact.payload.get("answer")),

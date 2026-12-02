@@ -122,7 +122,7 @@ impl Clone for PluginSerializeData {
 /// **3 态穷尽枚举**，按「怎么交付给对端」分成两类——分类点唯一
 /// （入站网关插件的 `classify_payload`，实现锚点见其自述文档）：
 /// - **一次性**：`Data` / `Empty` —— 可直接转成线上载荷；
-/// - **长连接**：`Session` —— 返回通道，后续用帧通信。
+/// - **长连接**：`Agent` —— 返回通道，后续用帧通信。
 ///
 /// ## 为什么没有「原生对象」变体
 ///
@@ -142,8 +142,8 @@ pub enum PluginPayload {
     Empty,
     /// 可序列化的原生数据（延迟序列化，进程内零拷贝）
     Data(PluginSerializeData),
-    /// 异步通道 (用于 Session 模式)
-    Session(PluginChannel),
+    /// 异步通道 (用于 Agent 模式)
+    Agent(PluginChannel),
 }
 
 impl PluginPayload {
@@ -166,7 +166,7 @@ impl PluginPayload {
                     .map_err(|e| format!("Failed to deserialize data: {}", e))
             }
             Self::Empty => Err("Cannot deserialize Empty payload".to_string()),
-            Self::Session(_) => Err("Cannot deserialize Session payload".to_string()),
+            Self::Agent(_) => Err("Cannot deserialize Agent payload".to_string()),
         }
     }
 
@@ -175,7 +175,7 @@ impl PluginPayload {
         match self {
             Self::Data(obj) => obj.serialize(),
             Self::Empty => Ok(Value::Null),
-            Self::Session(_) => Err("Cannot serialize Session payload".to_string()),
+            Self::Agent(_) => Err("Cannot serialize Agent payload".to_string()),
         }
     }
 }
@@ -185,7 +185,7 @@ impl fmt::Debug for PluginPayload {
         match self {
             Self::Empty => write!(f, "Empty"),
             Self::Data(_) => write!(f, "Data(PluginSerializeData)"),
-            Self::Session(_) => write!(f, "Session(PluginChannel)"),
+            Self::Agent(_) => write!(f, "Agent(PluginChannel)"),
         }
     }
 }

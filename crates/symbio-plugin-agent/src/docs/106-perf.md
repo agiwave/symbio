@@ -30,7 +30,7 @@ impl: done
 | H10 | 每 token 强制同步布局（读 `scrollHeight`） | 布局抖动 |
 | H11 | 整份 `fetchTranscript` | 打开即读全部历史 |
 
-**后端侧**：`vdfs/list <根>/session` 只读结构、不解析**含全部消息的** `session.json`——否则清单
+**后端侧**：`vdfs/list <根>/agent` 只读结构、不解析**含全部消息的** `agent.json`——否则清单
 成本 = O(所有会话的全部历史)（见 §11）。
 
 ---
@@ -61,8 +61,8 @@ impl: done
 ### 4.1 窗口单位 = 根节点（Turn 页），不是消息条数
 
 ```text
-<根>/session/<id>/message ← 列表（seq 升序，含在途消息）
-<根>/session/<id>/message/<mid> ← 列表项（正文按需 read）
+<根>/agent/<id>/message ← 列表（seq 升序，含在途消息）
+<根>/agent/<id>/message/<mid> ← 列表项（正文按需 read）
 
 一页 = 一段连续的根节点 + 它们的全部子孙
  ┌─ 根 A ─┬ 子 a1 ── 孙 a1x
@@ -138,12 +138,12 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 0 | 前端止血（H2 / H4 / H6 / H7 / H8 / H10），**零协议改动** | ✅ |
-| 1 | 存储拆分：`session.json`（元数据+投影）/ `messages.json`（消息），清单只读前者（§11） | ✅ |
+| 1 | 存储拆分：`agent.json`（元数据+投影）/ `messages.json`（消息），清单只读前者（§11） | ✅ |
 | 2 | 有界 `list`：后端 `limit`+`before`；**中栏前端**（首屏一页 + 滚到底续页） | ✅ |
 | 2.5 | 转写树化（复合节点成目录） | 推迟 |
 | 3 | 删除归一 | 推迟 |
 
-另：`<根>/session` 清单**只列会话**——插件配置文件不再并列其中（可达性不变，
+另：`<根>/agent` 清单**只列会话**——插件配置文件不再并列其中（可达性不变，
 进设置菜单走可配置声明通道（`CONFIGURABLE_VISITOR`）。
 
 **当前基线**：`cargo test --lib` **528 用例**（原 518）；前端 vitest **18 文件 / 146 用例**。
@@ -191,47 +191,47 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 ### 11.1 问题
 
-`Session { id, messages, created_at, updated_at, metadata }` —— 消息**内联**在
-`session.json` 里。于是列一次清单 = 读 + 解析**所有会话的全部历史**；
+`Agent { id, messages, created_at, updated_at, metadata }` —— 消息**内联**在
+`agent.json` 里。于是列一次清单 = 读 + 解析**所有会话的全部历史**；
 有界窗口只减少「读几个文件」，**不减少每个文件的大小**，治不了这个。
 
 ### 11.2 方案：一个目录两个文件
 
 ```text
-<根>/<safe_id>/session.json ← 元数据 + 清单投影（小，与聊多久无关）
+<根>/<safe_id>/agent.json ← 元数据 + 清单投影（小，与聊多久无关）
 <根>/<safe_id>/messages.json ← 消息（大，只有打开会话才读）
 ```
 
 - `save` 写两个文件（各原子写：tmp + rename），**先消息、后元数据**（先数据后索引）；
 - `load` 读两个文件；
-- `list` **只读 `session.json`** —— 这是全部收益的来源。
+- `list` **只读 `agent.json`** —— 这是全部收益的来源。
 
 ### 11.3 关键：清单投影必须落盘（**以及必须兜底**）
 
-「清单不读消息」的前提是：清单需要的字段不能来自消息。而 `session_node`
+「清单不读消息」的前提是：清单需要的字段不能来自消息。而 `agent_node`
 原本正是从消息算的：
 
 | 字段 | 原来源 | 拆分后 |
 |---|---|---|
-| 标题 | `display_title` → `metadata.title` 否则 `derive_session_title(&messages)` | 落盘 `title` |
+| 标题 | `display_title` → `metadata.title` 否则 `derive_agent_title(&messages)` | 落盘 `title` |
 | `message_count` | `s.messages.len` | 落盘 `message_count` |
-| `description` | `derive_session_summary(&messages)` | 落盘 `summary` |
-| `meta_tags` | `session_meta_tags(s)` | 落盘 `meta_tags` |
+| `description` | `derive_agent_summary(&messages)` | 落盘 `summary` |
+| `meta_tags` | `agent_meta_tags(s)` | 落盘 `meta_tags` |
 
-它们是**投影**（可重算），不是第二份真相；计算入口唯一：`SessionSummary::of`。
+它们是**投影**（可重算），不是第二份真相；计算入口唯一：`AgentSummary::of`。
 
 ⚠️ **翻过的车（务必保留的教训）**：投影字段是后加的 `#[serde(default)]`，
 **存量文件里没有**，于是清单读到空标题 → 前端回落节点 `name` = 会话 id
 → **侧栏一夜之间全变成短 guid**。补救是两条，缺一不可：
 
-1. **读时兜底**：`SessionMetaFile::into_summary` 发现 `title` 为空时，
+1. **读时兜底**：`AgentMetaFile::into_summary` 发现 `title` 为空时，
  用**内联消息**就地补算投影（`display_title` 恒返回非空，所以空标题＝投影缺失）；
 2. **迁移时补算**：`split_inline_messages` 搬消息的同时把投影写进元数据，
  而不是只清空内联副本。
 
 ### 11.4 兼容与迁移
 
-- **读兼容**：`messages.json` 缺失 → 回落 `session.json` 里的内联 `messages`；
+- **读兼容**：`messages.json` 缺失 → 回落 `agent.json` 里的内联 `messages`；
 - **写即迁移**：任何会话被保存一次就自动拆开；
 - **一次性迁移 / 修复** `migrate_split_messages`：幂等，两个方向
  （旧布局 → 拆；已拆但投影为空 → 用消息文件重算）。
@@ -244,9 +244,9 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 | 文件 | 改动 |
 |---|---|
 | `store/mod.rs` | 两个文件形状 + 读写 + 投影 + 兜底 + 迁移 |
-| `types.rs` | `SessionSummary`；`derive_session_summary` / `session_meta_tags` 移入 |
-| `plugin.rs` | `session_node` / `nodes_of_sessions` 改收 `&SessionSummary` |
-| 全量 `list_sessions` | 生产路径上唯一的清单读者是 VDFS 的**有界**窗口（`list_sessions_window`）；无界那份只剩存储层用例与迁移在读。**外来读者不读 store**：心跳调度读的是地址面 `vdfs/list(session)`，它住独立的心跳调度插件（落点见 [心跳插件自述](../../../symbio-plugin-heartbeat/README.md "crates/symbio-plugin-heartbeat/README")） |
+| `types.rs` | `AgentSummary`；`derive_agent_summary` / `agent_meta_tags` 移入 |
+| `plugin.rs` | `agent_node` / `nodes_of_agents` 改收 `&AgentSummary` |
+| 全量 `list_agents` | 生产路径上唯一的清单读者是 VDFS 的**有界**窗口（`list_agents_window`）；无界那份只剩存储层用例与迁移在读。**外来读者不读 store**：心跳调度读的是地址面 `vdfs/list(agent)`，它住独立的心跳调度插件（落点见 [心跳插件自述](../../../symbio-plugin-heartbeat/README.md "crates/symbio-plugin-heartbeat/README")） |
 
-**不动**：内存中 `Session.messages` 语义、VDFS 对外地址、前端协议。
+**不动**：内存中 `Agent.messages` 语义、VDFS 对外地址、前端协议。
 拆的是**磁盘布局**，不是契约。

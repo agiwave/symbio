@@ -96,7 +96,7 @@ export default defineCase(
         // 对话面显式全开：本用例要读的就是「措辞」那条请求，不能依赖默认值。
         classify: { classify_enabled: true },
         compose: { compose_enabled: true },
-        session: { progress_enabled: false },
+        agent: { progress_enabled: false },
         // 人格的**全部**输入：一段正文。没有它，本插件一条段都不交。
         persona: { persona: PERSONA },
       },
@@ -116,7 +116,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID_ON,
+        agent: SID_ON,
         stdinText: TURNS_ON,
       });
       assertEq(on.code, 0, `CLI 退出码（stderr: ${on.stderr.slice(0, 600)}）`);
@@ -153,7 +153,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID_OFF,
+        agent: SID_OFF,
         stdinText: `${U_WORK}\n`,
       });
       assertEq(off.code, 0, `停用后 CLI 仍应正常退出（stderr: ${off.stderr.slice(0, 600)}）`);

@@ -9,7 +9,7 @@ impl: done
 
 # 架构
 
-`symbio-cli` 与 `apps/desktop/` 调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `SESSION_ID` /
+`symbio-cli` 与 `apps/desktop/` 调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `AGENT_ID` /
 `WORKDIR` / …）和**同一份协议**，差别只在「传输层」。浏览器前端走 HTTP/WS 网关；本 CLI 直接拿到
 `Arc<dyn Plugin>` 根节点在**进程内**调用 `root.route(ctx)`。因此本 CLI 的引入**零侵入**
 `symbio/` 与协议。
@@ -19,7 +19,7 @@ impl: done
  apps/desktop/ ──────▶│ route_v2 (IPC) │──┐
  └────────────────────┘ │ ┌───────────────────────────┐
  ├─────▶│ home → worker(composite) │
- ┌────────────────────┐ │ │ ├─ session │
+ ┌────────────────────┐ │ │ ├─ agent │
  cli/ ──────▶│ root.route(ctx) │──┘ │ ├─ model │
  │ （进程内直连） │ │ ├─ event_bus … │
  └────────────────────┘ └───────────────────────────┘
@@ -34,7 +34,7 @@ impl: done
  必须在任何 `HomedirRegistry::get` 之前设置（插件树构造期就会读它）。
 2. `create_root_plugin.await` 构造整个进程内插件树。
 3. **一条下行订阅**（见下节）：`event_bus/subscribe` —— `vdfs` 频道（消息 +
- 会话运行态 + 资源信号），归属由信封的 `path` 给出（`<根>/session/<sid>/…`）。
+ 会话运行态 + 资源信号），归属由信封的 `path` 给出（`<根>/agent/<aid>/…`）。
 4. 该订阅起一个 `tokio::spawn` 转发任务，把 `PluginFrame` 解包成 `Frame`
  （`Change` / `Resync`）后塞进 `mpsc::UnboundedReceiver`——调用侧只面对一个接收端。
 
@@ -53,15 +53,15 @@ impl: done
 
 | 帧 | 来源 | 处理 |
 | --- | --- | --- |
-| `Frame::Change`（落点 = 那条消息节点自身 `<sid>/message/<mid>`） | `vdfs` 频道 | `data` 就是那条 `ChatMessage`，直接落地（`on_message`）：`delta` ⇒ 追加、`content` ⇒ 整条替换、`status = removed` ⇒ 丢快照 |
-| `Frame::Change`（落点 = 会话节点自身 `<sid>`） | `vdfs` 频道 | **会话运行态**：`data` 带全量节点视图（零回读）；`status == working` ⇒ 提示「处理中」；离开 `working` ⇒ **本轮结束**，退出循环。**无载荷 ⇒ 丢弃**（见下） |
+| `Frame::Change`（落点 = 那条消息节点自身 `<aid>/message/<mid>`） | `vdfs` 频道 | `data` 就是那条 `ChatMessage`，直接落地（`on_message`）：`delta` ⇒ 追加、`content` ⇒ 整条替换、`status = removed` ⇒ 丢快照 |
+| `Frame::Change`（落点 = 会话节点自身 `<aid>`） | `vdfs` 频道 | **会话运行态**：`data` 带全量节点视图（零回读）；`status == working` ⇒ 提示「处理中」；离开 `working` ⇒ **本轮结束**，退出循环。**无载荷 ⇒ 丢弃**（见下） |
 | `Frame::Change`（其余路径） | `vdfs` 频道 | 记忆 / 工作目录 / 插件等资源信号，与本轮渲染无关，丢弃 |
 | `Frame::Resync` | `vdfs` 频道 | 后端的背压标记（通道曾满）：**回读一次**会话节点，若已离开 `working` 就按结局收尾（见下） |
 
-> 「过滤非当前会话」按**地址形状**分派（`<根>/session/<sid>` 剥前缀：恰一段 = 会话
+> 「过滤非当前会话」按**地址形状**分派（`<根>/agent/<aid>` 剥前缀：恰一段 = 会话
 > 节点自身，恰三段且中段是消息段 = 一条消息）。会话是**容器**，其下是若干并列的集合
 > （消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），集合项的形状
-> 统一为 `<sid>/<集合段>/<项 id>`——**身份就是地址末段**（`ChatMessage.id` /
+> 统一为 `<aid>/<集合段>/<项 id>`——**身份就是地址末段**（`ChatMessage.id` /
 > `VdfsNode.name` 与它是同一个事实，以地址为准）。早先落点是**目录**而身份在 `data.id`，
 > 消费端得反推地址，且推广不到第二类集合。
 
@@ -89,7 +89,7 @@ impl: done
 | 无载荷的来源 | 若回读 `stat` |
 | --- | --- |
 | 资源信号（标题 / metadata / 创建，见后端 `symbio_platform::sdk::vdfs::host::vdfs_notify_change`） | 会话还在、`status` 没变 ⇒ 空转 |
-| `emit_session_state` 取不到视图（**唯一原因**：会话已不在） | `stat` 同样 `NotFound` ⇒ 仍然丢弃 |
+| `emit_agent_state` 取不到视图（**唯一原因**：会话已不在） | `stat` 同样 `NotFound` ⇒ 仍然丢弃 |
 
 无载荷一律丢弃、不回读；**回读只挂在 `Frame::Resync` 上**——后端明示可能漏帧时才回读一次，
 那一次救的是「漏掉的收尾帧」（运行态是可恢复的当前值，而消息正文不可回收，只能告警留痕）。
@@ -137,7 +137,7 @@ run_repl(client, &args).await // ④ 终端默认进 REPL
 
 ## 5. REPL 内置命令
 
-`/help`、`/new`（新建会话）、`/session <ID>`（切换/续接）、`/provider <ID>`（`default` =
+`/help`、`/new`（新建会话）、`/agent <ID>`（切换/续接）、`/provider <ID>`（`default` =
 回退系统默认）、`/workdir <路径>`、`/stats`（后端读数面板）、`/transport`（本机传输指标）、
 `/exit`（`/quit`）。命令在 `handle_command` 中处理，`/new` 用 `chrono_like_stamp`（基于
 `SystemTime` 的简易十六进制戳，避免为这一个用途引入时间库）生成会话 id。
@@ -159,7 +159,7 @@ run_repl(client, &args).await // ④ 终端默认进 REPL
 | 格 | 记数点 |
 | --- | --- |
 | 路由调用 / 传输错误 | `SymbioClient::route`，按路由名分账；载荷构造、invoke、响应解析的失败都算传输错误 |
-| 错误载荷 | `ensure_session` / `ask` 看到响应里的 `error`：传输成功但业务失败，**与传输错误分开** |
+| 错误载荷 | `ensure_agent` / `ask` 看到响应里的 `error`：传输成功但业务失败，**与传输错误分开** |
 | 下行帧 | 转发任务的入口分类：变更 / 其他频道 / 坏帧；`vdfs` 信封既解不出变更也不是 resync 才算坏帧 |
 | resync | 同一个入口记一次，`ask` 与心跳守护两个消费路径都不重复记 |
 | 等待超时 / 轮次 | `ask` 的兜底上限命中次数与进入轮次的次数 |

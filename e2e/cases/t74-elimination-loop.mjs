@@ -15,7 +15,7 @@ import './_selfrun.mjs';
 //
 // ## 场景（三个轮次）
 //
-// - **A 轮 1**（正对照）：`session/main` 委托一个**不存在**的智能体 ⇒ 工具失败 ⇒
+// - **A 轮 1**（正对照）：`agent/main` 委托一个**不存在**的智能体 ⇒ 工具失败 ⇒
 //   立约 + 违约 ⇒ 声誉 −1 ⇒ 轮末落裁决。这一轮的 `agent_run` **放行**（闸只在
 //   裁决之后才可能拒）——正对照与淘汰同批，缺了它「闸恒拒」也能全绿。
 // - **A 轮 2**：再委托 ⇒ 闸拒（同会话，覆盖层里已有那条撤销）；轮末不再落第二条
@@ -39,7 +39,7 @@ import {
   nextPort,
   runCli,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -136,15 +136,15 @@ export default defineCase(
 
     try {
       // ── ① A 轮 1：委托失败 ⇒ 违约 ⇒ 轮末落裁决 ──────────────────────────
-      const a1 = await runCli({ ...base, session: A_SID, message: A_Q1 });
+      const a1 = await runCli({ ...base, agent: A_SID, message: A_Q1 });
       assertEq(a1.code, 0, `A 轮 1 退出码（stderr: ${a1.stderr.slice(0, 400)}）`);
 
       // ── ② A 轮 2：再委托 ⇒ 闸拒（裁决可审计性由 ④ 的拒因与 ⑤ 的声誉列判）──
-      const a2 = await runCli({ ...base, session: A_SID, message: A_Q2 });
+      const a2 = await runCli({ ...base, agent: A_SID, message: A_Q2 });
       assertEq(a2.code, 0, `A 轮 2 退出码（stderr: ${a2.stderr.slice(0, 400)}）`);
 
       // ── ③ B 会话：部署级口径——别处的裁决在这里照样拒 ────────────────────
-      const b = await runCli({ ...base, session: B_SID, message: B_Q });
+      const b = await runCli({ ...base, agent: B_SID, message: B_Q });
       assertEq(b.code, 0, `B 会话退出码（stderr: ${b.stderr.slice(0, 400)}）`);
 
       // ── ④ 请求留痕：拒因真的回灌进了模型（用户与模型都看得见）────────────
@@ -173,13 +173,13 @@ export default defineCase(
       // ── ⑤ 生产读出口：转写不变量 + 读数 ─────────────────────────────────
       const api = startLongLivedCli({
         ...base,
-        session: A_SID,
+        agent: A_SID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
 
-        const aMsgs = await readSessionMessages(api, A_SID);
+        const aMsgs = await readAgentMessages(api, A_SID);
         assertTranscriptInvariants(aMsgs, 'T74 会话 A');
         const aToolNodes = aMsgs.filter((m) => msgRoleOf(m) === 'tool');
         assertEq(aToolNodes.length, 2, '会话 A 两个工具结果节点（轮 1 真跑 + 轮 2 被拒）');
@@ -188,7 +188,7 @@ export default defineCase(
           `轮 2 的工具节点应带拒因（实际: ${JSON.stringify(aToolNodes[1]).slice(0, 300)}）`,
         );
 
-        const bMsgs = await readSessionMessages(api, B_SID);
+        const bMsgs = await readAgentMessages(api, B_SID);
         assertTranscriptInvariants(bMsgs, 'T74 会话 B');
         assert(
           bMsgs.some((m) => msgRoleOf(m) === 'tool' && JSON.stringify(m).includes('Refused')),
@@ -196,17 +196,17 @@ export default defineCase(
         );
 
         // 读数：A 的声誉（−2：两笔违约）与不变量为空。
-        const stats = await api.invoke('session/stats', {}, { session_id: A_SID });
-        assertEq(stats.status, 200, `session/stats 应成功（实际: ${JSON.stringify(stats.body)}）`);
+        const stats = await api.invoke('agent/stats', {}, { agent_id: A_SID });
+        assertEq(stats.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(stats.body)}）`);
         const data = stats.body?.data;
         assert(data, `响应应带 data 载荷（实际: ${JSON.stringify(stats.body)}）`);
         assertEq(
-          data.reputation.by_principal['session/main']?.score,
+          data.reputation.by_principal['agent/main']?.score,
           -2,
           '两轮各一笔违约 ⇒ 声誉 −2（闸拒的那笔也如实记账）',
         );
         assertEq(
-          data.reputation.by_principal['session/main']?.broken,
+          data.reputation.by_principal['agent/main']?.broken,
           2,
           '违约两笔',
         );

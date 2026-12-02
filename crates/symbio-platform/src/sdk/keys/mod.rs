@@ -110,17 +110,18 @@ macro_rules! define_vdfs_key {
 define_string_key!(PathKey, PATH, "path");
 define_string_key!(WorkdirKey, WORKDIR, "workdir");
 define_string_key!(AgentIdKey, AGENT_ID, "agent_id");
-define_string_key!(SessionIdKey, SESSION_ID, "session_id");
+// 绑定的 Agent 档案 id（metadata 的 `agent_id`；空串 = 无绑定 ⇒ `agent/main`）。
+// 与实例身份 `AGENT_ID` 分家：前者是主体归属，后者是目录 / 事实源身份。
+define_string_key!(BoundAgentIdKey, BOUND_AGENT_ID, "bound_agent_id");
 // 会话级插件数据目录：由会话插件按自己的唯一存储布局解析，宿主随本轮基础
 // 上下文统一递给插件。能力插件只读这个目录存取自己的会话数据（记忆文件是首例），
 // **不得**拿它拼事实源路径或重新打开 WAL（ / FB-002）。
-define_string_key!(SessionDirKey, SESSION_DIR, "session_dir");
-// 三个作用域存储视图：分别对应 agent_dir / work_dir / session_dir。
-// 它们取代 WORKDIR / SESSION_DIR 在插件侧的消费面；后两者仍是对外协议键
+define_string_key!(AgentDirKey, AGENT_DIR, "agent_dir");
+// 三个作用域存储视图：分别对应 agent_dir / work_dir / agent_dir。
+// 它们取代 WORKDIR / AGENT_DIR 在插件侧的消费面；后两者仍是对外协议键
 // （metadata / CLI / 前端头），只是插件不再拿它们拼物理路径。
 define_vdfs_key!(AgentVdfsKey, AGENT_VDFS, "agent_vdfs_provider");
 define_vdfs_key!(WorkspaceVdfsKey, WORKSPACE_VDFS, "workspace_vdfs_provider");
-define_vdfs_key!(SessionVdfsKey, SESSION_VDFS, "session_vdfs_provider");
 
 /// VDFS 调用主体。只有宿主入口能写入，模型经元数据提供的同名字符串不会通过类型检查。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -180,7 +181,7 @@ define_string_key!(SourcePrincipalKey, SOURCE_PRINCIPAL, "source_principal");
 // 线上形态 = 请求 `metadata.trace_id`，因此读它的地方就是读 metadata 的地方
 // （壳层 `route_v2`、网关 `dispatch_once`）。
 define_string_key!(TraceIdKey, TRACE_ID, "trace_id");
-// 当前父地址：本插件在地址空间中挂载点的绝对地址。与 `WORKDIR` / `SESSION_ID`
+// 当前父地址：本插件在地址空间中挂载点的绝对地址。与 `WORKDIR` / `AGENT_ID`
 // 同类的**上下文数据**：父插件把请求转发给子插件时（route / traverse）改写它，
 // 子插件在少数需要协议级绝对地址的场合读它拼接（见 `crate::sdk::vdfs::address`）。
 // 缺省（顶层请求 / 无 vdfs 装配）为空。
@@ -193,7 +194,7 @@ define_string_key!(ToolCallIdKey, TOOL_CALL_ID, "tool_call_id");
 define_string_key!(ToolNodeIdKey, TOOL_NODE_ID, "tool_node_id");
 // 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，失败可交互，但 confirm/ask_user 仍不弹框）
 define_string_key!(ModeKey, MODE, "mode");
-// 会话选定的 Model Provider ID（与 agent_id 同级别：随 chat_send 传输 + session.metadata 持久化）
+// 会话选定的 Model Provider ID（与 agent_id 同级别：随 chat_send 传输 + agent.metadata 持久化）
 define_string_key!(ProviderIdKey, PROVIDER_ID, "provider_id");
 // 会话自动放行偏好：low / medium / high；最终有效阈值由 sandbox 档案与本偏好取较小值。
 define_string_key!(RiskLevelKey, RISK_LEVEL, "risk_level");
@@ -266,7 +267,7 @@ pub const REQUIRED_PLUGINS: RequiredPluginsKey = RequiredPluginsKey;
 // 判定用的主体名与实际写入的主体名各写一份字符串会漂，故只在这里定义一次（与上面的协议键
 // 同族：都是「宿主方言的字符串」）。`authz` 的授权表与 `chat` 的缺省主体都从这里取。
 /// 主会话主体。
-pub const PRINCIPAL_MAIN: &str = "session/main";
+pub const PRINCIPAL_MAIN: &str = "agent/main";
 /// 用户主体。
 pub const PRINCIPAL_USER: &str = "person/local";
 /// 调度器主体。

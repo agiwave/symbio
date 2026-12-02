@@ -41,7 +41,7 @@ const CHAT_TS = 'packages/ui/src/schemas/chat_node.ts'
 const DETAIL_RS = 'crates/symbio-platform/src/kernel/present/detail.rs'
 const FORM_TS = 'packages/ui/src/schemas/vdfs-form.ts'
 const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
-const SESSION_META_TS = 'packages/ui/src/schemas/session_meta.ts'
+const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
 const READING_TS = 'packages/ui/src/schemas/reading.ts'
 const TRANSPORT_RS = 'crates/symbio-platform/src/kernel/plugin/transport.rs'
@@ -164,7 +164,7 @@ const ROUTE_RS_SRC = [
 /** 后端 vdfs 词表（A 组的另一常量源；词表常量住在 `vdfs/words.rs`） */
 const VDFS_WORDS_RS_SRC = [
   'pub const VDFS_KIND_MESSAGES: &str = "messages";',
-  'pub const VDFS_EXT_SESSION: &str = "session";',
+  'pub const VDFS_EXT_AGENT: &str = "agent";',
   'pub const VDFS_EXT_MESSAGE: &str = "message";',
 ].join('\n')
 
@@ -194,7 +194,7 @@ const VDFS_TS_SRC = [
   "export const VDFS_ROOT_OP = 'vdfs/root'",
   "export const VDFS_EVENT_KIND = 'vdfs'",
   "export const VDFS_KIND_MESSAGES = 'messages'",
-  "export const VDFS_EXT_SESSION = 'session'",
+  "export const VDFS_EXT_AGENT = 'agent'",
   "export const VDFS_EXT_MESSAGE = 'message'",
   '',
   tsIface('VdfsNode', 'path', 'name'),
@@ -332,12 +332,12 @@ const RISK_LEVEL_RS_SRC = [
   rsEnum('AutonomyLevel', ['ReadOnly', 'Supervised', 'Full'], 'lowercase'),
 ].join('\n')
 
-/** 前端 session_meta.ts：`RiskLevel` 的镜像词表 */
-const SESSION_META_TS_SRC = [
-  tsArray('SESSION_RISK_LEVELS', "'low'", "'medium'", "'high'"),
+/** 前端 agent_meta.ts：`RiskLevel` 的镜像词表 */
+const AGENT_META_TS_SRC = [
+  tsArray('AGENT_RISK_LEVELS', "'low'", "'medium'", "'high'"),
   '',
-  // 与 `RiskLevel` 同处的 `SessionMode`：后端**没有**对应枚举，故不进 C 组
-  tsArray('SESSION_MODES', "'auto'", "'interactive'"),
+  // 与 `RiskLevel` 同处的 `AgentMode`：后端**没有**对应枚举，故不进 C 组
+  tsArray('AGENT_MODES', "'auto'", "'interactive'"),
 ].join('\n')
 
 /** 后端 present/reading.rs：读数方言的 4 个结构体 + 1 个闭集 */
@@ -481,14 +481,14 @@ const BASE = {
   [DETAIL_RS]: DETAIL_RS_SRC,
   [FORM_TS]: FORM_TS_SRC,
   [RISK_LEVEL_RS]: RISK_LEVEL_RS_SRC,
-  [SESSION_META_TS]: SESSION_META_TS_SRC,
+  [AGENT_META_TS]: AGENT_META_TS_SRC,
   [READING_RS]: READING_RS_SRC,
   [READING_TS]: READING_TS_SRC,
   // D 组模块限定一族 + E 组反方向（前端 `Corresponding Backend`）
   [HOME_SCHEMAS_RS]: HOME_SCHEMAS_RS_SRC,
   [HOME_TS]: HOME_TS_SRC,
   [META_READER_TS]: META_READER_TS_SRC,
-  'packages/ui/src/services/session.ts': 'export const x = 1\n',
+  'packages/ui/src/services/agent.ts': 'export const x = 1\n',
   // D 组：线路层信封（后端唯一真源 ↔ 前端手写副本）
   [TRANSPORT_RS]: rsStruct('PluginMessageWire', 'metadata', 'payload'),
   [PLUGIN_TS]: tsIface('PluginMessage', 'metadata', 'payload'),
@@ -544,7 +544,7 @@ test('后端改了转写列表的 kind、前端没跟 → 变红', () => {
   const r = mirror({
     'crates/symbio-platform/src/kernel/vdfs/words.rs': [
       'pub const VDFS_KIND_MESSAGES: &str = "transcript";',
-      'pub const VDFS_EXT_SESSION: &str = "session";',
+      'pub const VDFS_EXT_AGENT: &str = "agent";',
       'pub const VDFS_EXT_MESSAGE: &str = "message";',
     ].join('\n'),
   })
@@ -557,12 +557,12 @@ test('后端改了会话 ext、前端没跟 → 变红', () => {
   const r = mirror({
     'crates/symbio-platform/src/kernel/vdfs/words.rs': [
       'pub const VDFS_KIND_MESSAGES: &str = "messages";',
-      'pub const VDFS_EXT_SESSION: &str = "conversation";',
+      'pub const VDFS_EXT_AGENT: &str = "conversation";',
       'pub const VDFS_EXT_MESSAGE: &str = "message";',
     ].join('\n'),
   })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_EXT_SESSION/)
+  assert.match(r.stdout, /VDFS_EXT_AGENT/)
   assert.match(r.stdout, /取值不一致/)
 })
 
@@ -621,15 +621,15 @@ test('前端常量源文件被删 → 变红（不是静默跳过）', () => {
 
 test('把会话挂载段常量写回前端生产代码 → 变红', () => {
   const r = mirror({
-    'packages/ui/src/services/session.ts': "export const VDFS_SESSION_DIR = 'session'\n",
+    'packages/ui/src/services/agent.ts': "export const VDFS_AGENT_DIR = 'agent'\n",
   })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_SESSION_DIR/)
+  assert.match(r.stdout, /VDFS_AGENT_DIR/)
 })
 
 test('把转写段常量写回前端生产代码 → 变红', () => {
   const r = mirror({
-    'packages/ui/src/services/session.ts': "export const VDFS_SEG_MESSAGES = '消息'\n",
+    'packages/ui/src/services/agent.ts': "export const VDFS_SEG_MESSAGES = '消息'\n",
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /VDFS_SEG_MESSAGES/)
@@ -637,8 +637,8 @@ test('把转写段常量写回前端生产代码 → 变红', () => {
 
 test('同样的常量写在 __tests__ 里 → 不红（测试持有协议夹具是它的职责）', () => {
   const r = mirror({
-    'packages/ui/src/services/__tests__/session.spec.ts':
-      "const SCHEME = { mountDir: '.vdfs/session', messagesSeg: '消息' }\nexport const VDFS_SESSION_DIR = 'session'\n",
+    'packages/ui/src/services/__tests__/agent.spec.ts':
+      "const SCHEME = { mountDir: '.vdfs/agent', messagesSeg: '消息' }\nexport const VDFS_AGENT_DIR = 'agent'\n",
   })
   assert.equal(r.status, 0, r.stdout)
 })

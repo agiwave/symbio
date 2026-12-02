@@ -29,7 +29,7 @@ const KERNEL_MOD = `pub const EVENT_REQUEST: &str = "request";
 pub const EVENT_MESSAGE_ADDED: &str = "message.added";
 `
 const KERNEL_GRID = `pub const CELLS: &[EventDecl] = &[
-    EventDecl::new(EVENT_REQUEST, (Entity::Session, Verb::Opened)),
+    EventDecl::new(EVENT_REQUEST, (Entity::Agent, Verb::Opened)),
     EventDecl::new(EVENT_MESSAGE_ADDED, (Entity::Message, Verb::Added)),
 ];
 `
@@ -49,10 +49,10 @@ pub const ROLES: &[FactRole] = &[
 ];
 `,
 }
-/** 外部消费方：session 在生产代码里引用同一条名字。 */
+/** 外部消费方：agent 在生产代码里引用同一条名字。 */
 const CONSUMER = {
-  'crates/symbio-plugin-session/PLUGIN.yml': 'id: session\n',
-  'crates/symbio-plugin-session/src/stats.rs': `pub fn counts(kind: &str) -> bool {
+  'crates/symbio-plugin-agent/PLUGIN.yml': 'id: agent\n',
+  'crates/symbio-plugin-agent/src/stats.rs': `pub fn counts(kind: &str) -> bool {
     kind == "memory.encoded"
 }
 `,
@@ -79,10 +79,10 @@ const clean = (extra = {}) => ({
   ...extra,
 })
 
-auditCase('① 干净夹具：owner 登记 + owner 声明 + 外部消费方 + 内核表无此行 ⇒ 绿', () => audit(clean()), 0, [/✓ CS-007/, /memory\.encoded←loop→session/])
+auditCase('① 干净夹具：owner 登记 + owner 声明 + 外部消费方 + 内核表无此行 ⇒ 绿', () => audit(clean()), 0, [/✓ CS-007/, /memory\.encoded←loop→agent/])
 
 test('② 除 owner 外没人引用 ⇒ 红：共享表不许收单消费方的名字', () => {
-  const r = audit(clean({ 'crates/symbio-plugin-session/src/stats.rs': 'pub fn f() {}\n' }))
+  const r = audit(clean({ 'crates/symbio-plugin-agent/src/stats.rs': 'pub fn f() {}\n' }))
   assert.equal(r.status, 1)
   assert.match(r.stdout, /✗ CS-007/)
   assert.match(r.stdout, /没有任何插件在生产代码里引用/)
@@ -121,8 +121,8 @@ test('④ 幽灵名字：清单登记了、owner 没提交 `EventDecl` ⇒ 非 0
 test('④ 一条名字两个 owner ⇒ 非 0：owner 唯一是这条正道的前提', () => {
   const r = audit(
     clean({
-      'crates/symbio-plugin-session/PLUGIN.yml': 'id: session\nshared_events: memory.encoded\n',
-      'crates/symbio-plugin-session/src/stats.rs': `pub const EVENTS: &[symbio_platform::sdk::EventDecl] = &[
+      'crates/symbio-plugin-agent/PLUGIN.yml': 'id: agent\nshared_events: memory.encoded\n',
+      'crates/symbio-plugin-agent/src/stats.rs': `pub const EVENTS: &[symbio_platform::sdk::EventDecl] = &[
     symbio_platform::sdk::EventDecl::new("memory.encoded", (symbio_platform::sdk::Entity::Memory, symbio_platform::sdk::Verb::Opened)),
 ];
 `,
@@ -136,7 +136,7 @@ auditCase('⑤ 内核表上的多消费方存量：只报数，不判红', () =>
     clean({
       'crates/symbio-platform/src/kernel/event/mod.rs': `${KERNEL_MOD}pub const EVENT_TASK_HELD: &str = "task.held";\n`,
       'crates/symbio-plugin-loop/src/hold.rs': 'pub const K: &str = "task.held";\n',
-      'crates/symbio-plugin-session/src/hold.rs': 'pub const K: &str = "task.held";\n',
+      'crates/symbio-plugin-agent/src/hold.rs': 'pub const K: &str = "task.held";\n',
     }),
   ), 0, [/内核表上的「task\.held」/])
 

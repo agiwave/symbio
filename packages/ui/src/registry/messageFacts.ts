@@ -124,7 +124,7 @@ export function messageStatusOf(node: Pick<ChatNode, 'status'>): NodeStatus {
  * 工具名（顶层 `name` 已退役，工具名唯一住 `meta.tool_name`）。
  *
  * 与后端 `ChatNode::tool_name()` 同一条读法；历史数据的 attrs `tool_name`
- * 已在 `sessionTranscriptSync.messageOfNode` 折进 meta，这里不必再兜旧形态。
+ * 已在 `agentTranscriptSync.messageOfNode` 折进 meta，这里不必再兜旧形态。
  */
 export function toolNameOf(node: Pick<ChatNode, 'meta'>): string | undefined {
   return (node.meta as { tool_name?: string } | undefined)?.tool_name
@@ -188,13 +188,13 @@ function num(value: unknown, field: string): number {
  */
 export function agentNameOf(
   node: Pick<ChatNode, 'meta'>,
-  subSession: boolean,
+  subAgent: boolean,
 ): string {
   const meta = node.meta as Record<string, unknown> | undefined
   const fromMeta = meta?.agent_id
   return (
     (typeof fromMeta === 'string' ? fromMeta : '') ||
-    (subSession ? '子智能体' : '助手')
+    (subAgent ? '子智能体' : '助手')
   )
 }
 
@@ -223,17 +223,16 @@ export interface PrincipalPresentation {
  * 命名空间 → 身份呈现。键与后端 `AGENT_NAMESPACES` / `Principal::tool_principal`
  * 合成的地址段、 登记的主体行对齐（`vdfs` / `web` / `local` 是插件归属，
  * `mcp` / `agent` / `legacy` 是后端合成的工具地址段，`person` / `system` 是概念命名空间，
- * `session` 是本机 agent）。
+ * `agent` 是本机 agent）。
  */
 const PRINCIPAL_NS_PRESENTATION: Readonly<Record<string, PrincipalPresentation>> = {
   person: { icon: '👤', tone: 'person', label: '用户' },
-  session: { icon: '🤖', tone: 'agent', label: '智能体' },
+  agent: { icon: '🤖', tone: 'agent', label: '智能体' },
   system: { icon: '⚙️', tone: 'system', label: '系统' },
   vdfs: { icon: '🗄️', tone: 'tool', label: '文件工具' },
   web: { icon: '🌐', tone: 'tool', label: '联网工具' },
   local: { icon: '🖥️', tone: 'tool', label: '本地工具' },
   mcp: { icon: '🔌', tone: 'tool', label: 'MCP 工具' },
-  agent: { icon: '🧩', tone: 'tool', label: '外部智能体' },
   legacy: { icon: '🔧', tone: 'tool', label: '工具' },
 }
 
@@ -306,7 +305,7 @@ export interface MessageFacets {
   /** principal 身份呈现（[] 独立表：命名空间优先、kind 兜底，无主体 → `undefined`） */
   principal?: PrincipalPresentation
   /** 子会话骨架（`role = tool` 的骨架）：某工具「过程」段 */
-  subSession: boolean
+  subAgent: boolean
   /** `interaction` 的子类（`meta.prompt.kind`） */
   promptKind?: MessagePromptKind
   /** 合成「请求」子节点（`meta.__toolRequest`，前端渲染期提升，不落存储） */
@@ -358,7 +357,7 @@ export function facetsOf(node: ChatNode, hasParent = false): MessageFacets {
     // principal 身份呈现（[] 独立表；组件据此画徽标，缺主体则不画）
     principal: principalPresentationOf(node.principal),
     // 子会话过程段 = `role=tool` 的骨架：与根级骨架同构（都走容器递归），但无组级操作
-    subSession: type === NODE_KIND_SKELETON && role === CHAT_ROLE_TOOL,
+    subAgent: type === NODE_KIND_SKELETON && role === CHAT_ROLE_TOOL,
     promptKind: promptKindOf(node),
     // 合成「请求」子节点：渲染期把骨架自身 content 提升为独立子节点时打的标
     toolRequest: messageIsToolRequest(node),
@@ -448,8 +447,8 @@ export function messageStartedAt(node: Pick<ChatNode, 'meta'>): number | null {
 }
 
 /** 子会话锚点（子会话工具调用的恢复需路由回子会话） */
-export function messageParentSessionId(node: Pick<ChatNode, 'meta'>): string | undefined {
-  const raw = (node.meta as Record<string, unknown> | undefined)?.parent_session_id
+export function messageParentAgentId(node: Pick<ChatNode, 'meta'>): string | undefined {
+  const raw = (node.meta as Record<string, unknown> | undefined)?.parent_agent_id
   return typeof raw === 'string' ? raw : undefined
 }
 

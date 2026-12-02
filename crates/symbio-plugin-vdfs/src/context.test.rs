@@ -7,7 +7,7 @@ use symbio_plugin_api::{Cadence, ContextProvider, ContextRequest};
 fn request<'a>() -> ContextRequest<'a> {
     ContextRequest {
         request_round: 0,
-        principal: "session/a",
+        principal: "agent/a",
         query: None,
         facts: &[],
         recall: None,

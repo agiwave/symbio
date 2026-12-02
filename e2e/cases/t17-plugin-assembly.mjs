@@ -13,9 +13,9 @@ import {
   MockLlm,
   makeHomedir,
   cleanupHomedir,
-  startRealtimeSession,
+  startRealtimeAgent,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   sendAndSettle,
   waitFor,
   assert,
@@ -74,7 +74,7 @@ export default defineCase(
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT };
     try {
       // ── 第一轮：长活 CLI + 实时面（订阅先于发消息，不漏首帧）──────────────
-      const { cli, sub } = await startRealtimeSession({ ...base, session: SID_ON });
+      const { cli, sub } = await startRealtimeAgent({ ...base, agent: SID_ON });
       let cli2 = null;
       try {
         // ① 装配期的对话轮：工具调用真的执行、转写收到结果
@@ -100,7 +100,7 @@ export default defineCase(
         const written = readFileSync(join(hd.workdir, 'notes.md'), 'utf8');
         assert(written.includes('# T17'), `文件内容应写入工作目录（实际: ${JSON.stringify(written)}）`);
 
-        const msgs = await readSessionMessages(cli, SID_ON);
+        const msgs = await readAgentMessages(cli, SID_ON);
         assertTranscriptInvariants(msgs, 'T17');
         const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
         assert(tc, '应有 tool_call 节点');
@@ -111,7 +111,7 @@ export default defineCase(
         //
         //    取的是**带工具的那一次请求**，不是 `requests[0]`：对话面出厂开启，而它的
         //    判决请求（`classify/decide`）是**无工具**的内部请求——它排在 worker 之前。
-        //    本用例的主题是装配（不能预置 `session/PLUGIN.yml` 去关掉对话面，那会破坏
+        //    本用例的主题是装配（不能预置 `agent/PLUGIN.yml` 去关掉对话面，那会破坏
         //    「插件树全部由这次运行装配出来」的前提），因此按"有没有 tools"挑。
         const workerTools = (reqs) =>
           (reqs.find((r) => (r.body.tools ?? []).length > 0)?.body.tools ?? []).map(
@@ -133,7 +133,7 @@ export default defineCase(
         cli.stop();
         await waitFor(() => cli.out.code !== '', { what: 'CLI #1 退出' });
 
-        cli2 = startLongLivedCli({ ...base, session: SID_OFF });
+        cli2 = startLongLivedCli({ ...base, agent: SID_OFF });
         await cli2.waitGatewayReady(20_000, 'CLI #2（停用后）');
         cli2.send('帮我写文件');
         await waitFor(

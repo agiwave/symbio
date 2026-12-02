@@ -1,4 +1,4 @@
-// T8 上下文压缩：水位越过阈值 → `compact` 插件落 `session.consolidated`
+// T8 上下文压缩：水位越过阈值 → `compact` 插件落 `agent.consolidated`
 // （摘要 Notice + 本轮终答），重建面从这份快照开始折。
 import './_selfrun.mjs';
 //
@@ -12,13 +12,13 @@ import './_selfrun.mjs';
 //
 // - 摘要由 `model.assist` 端口取（system = compact 插件的摘要指令，正文 = 按角色投影
 //   的整段对话线）；
-// - 结果由 `compact` 端口落 `session.consolidated`，载荷 `messages` =
+// - 结果由 `compact` 端口落 `agent.consolidated`，载荷 `messages` =
 //   `Notice`（`meta.style_tag = compression`，正文即摘要）+ 本轮终答；
 // - 生产读出口（`vdfs/read` 会话叶 = 前端 `loadMessages` 同一出口）从这份快照开始
 //   重建，被压掉的前缀不再出现。
 //
 // 本用例钉的不变量：
-// - 真的落了一条 `session.consolidated`（触发线没越 ⇒ 这里红，不许跳过）；
+// - 真的落了一条 `agent.consolidated`（触发线没越 ⇒ 这里红，不许跳过）；
 // - 载荷首节点是 `notice` + `style_tag = compression`，正文是摘要；
 // - 重建后的历史里被压掉的用户消息消失、压缩节点在；
 // - 压缩不炸会话：触发轮回复照常完成。
@@ -30,8 +30,8 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
-  sessionWalEvents,
+  readAgentMessages,
+  agentWalEvents,
   waitFor,
   assert,
   assertEq,
@@ -62,7 +62,7 @@ const SNAPSHOT_XML = [
 ].join('\n');
 
 
-export default defineCase('T8 上下文压缩：水位触发 session.consolidated，重建历史归并', async () => {
+export default defineCase('T8 上下文压缩：水位触发 agent.consolidated，重建历史归并', async () => {
   const llm = await new MockLlm([
     // 摘要请求（`model.assist`）：对话线与主请求同形（末条 user 也是「第N轮问题」），
     // 只有 system（compact 插件的摘要指令）能把它与主请求分开。
@@ -86,7 +86,7 @@ export default defineCase('T8 上下文压缩：水位触发 session.consolidate
         inbound_token: '',
         inbound_readonly: false,
       },
-      session: { context_messages: 0 },
+      agent: { context_messages: 0 },
     },
   });
   let api = null;
@@ -95,23 +95,23 @@ export default defineCase('T8 上下文压缩：水位触发 session.consolidate
       homedir: hd.homedir,
       workdir: hd.workdir,
       provider: PROVIDER_ID,
-      session: 'e2e-t8',
+      agent: 'e2e-t8',
       stdinText: '第一轮问题\n第二轮问题\n第三轮问题\n第四轮问题\n',
       timeoutMs: 120_000,
     });
     assertEq(r.code, 0, `CLI 退出码（stderr 尾部: ${r.stderr.slice(-600)}）`);
 
-    // ① 压缩真的发生：`compact` 插件落了一条 `session.consolidated`
-    const events = sessionWalEvents(hd.homedir, 'e2e-t8');
-    const consolidated = events.filter((e) => e.kind === 'session.consolidated');
+    // ① 压缩真的发生：`compact` 插件落了一条 `agent.consolidated`
+    const events = agentWalEvents(hd.homedir, 'e2e-t8');
+    const consolidated = events.filter((e) => e.kind === 'agent.consolidated');
     assert(
       consolidated.length >= 1,
-      `应至少落一条 session.consolidated（水位 70% 未触发会在此暴露；现有 kind: ${[...new Set(events.map((e) => e.kind))].join(',')}）`,
+      `应至少落一条 agent.consolidated（水位 70% 未触发会在此暴露；现有 kind: ${[...new Set(events.map((e) => e.kind))].join(',')}）`,
     );
 
     // ② 载荷形态：首节点是压缩 Notice，正文就是摘要
     const nodes = consolidated[0].payload?.messages ?? [];
-    assert(nodes.length >= 1, `session.consolidated 载荷 messages 不应为空（实得 ${nodes.length}）`);
+    assert(nodes.length >= 1, `agent.consolidated 载荷 messages 不应为空（实得 ${nodes.length}）`);
     assertEq(nodes[0].type, 'notice', '压缩快照首节点应是 notice');
     assertEq(nodes[0].meta?.style_tag, 'compression', '压缩快照首节点的 style_tag');
     assert(
@@ -123,11 +123,11 @@ export default defineCase('T8 上下文压缩：水位触发 session.consolidate
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t8',
+      agent: 'e2e-t8',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t8');
+    const msgs = await readAgentMessages(api, 'e2e-t8');
     assertTranscriptInvariants(msgs, 'T8');
     const comp = msgs.find((m) => msgTypeOf(m) === 'compression');
     assert(

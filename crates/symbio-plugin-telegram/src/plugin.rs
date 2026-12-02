@@ -448,7 +448,7 @@ impl TelegramPlugin {
         // ── 一轮会话调用交给后台任务：**不阻塞轮询** ──
         //
         // 一轮可能跑几分钟（长工具调用 / 子智能体），而 `getUpdates` 就在同一条
-        // 循环里——同步等待会让整个 bot 在那段时间内收不到任何消息（`session/chat/send`
+        // 循环里——同步等待会让整个 bot 在那段时间内收不到任何消息（`agent/chat/send`
         // 立刻返回 `accepted` 只是把这个问题藏起来：回复永远是「无响应」）。
         //
         // 中断语义（`latest_version`）要求并发：同一 chat 的后来者把版本推高，前一轮
@@ -461,13 +461,13 @@ impl TelegramPlugin {
             // typing 指示器随任务起落：它跨整轮存在，一轮结束即停。
             let typing_guard = TypingGuard::new(client.clone(), api_url.clone(), chat_id.clone());
 
-            // 跨插件调用必须**经父容器**：`telegram` 与 `session` 在 worker 下平级，
+            // 跨插件调用必须**经父容器**：`telegram` 与 `agent` 在 worker 下平级，
             // 只有容器的 `route` 认识绝对地址（容器挂载子插件时把自身 Weak 塞进子
             // ctx，`fork()` 会原样保留它）。直接调兄弟实例的 `route` 既绕过容器，
             // 又会在插件重建后钉住旧实例——这正是更早的写法。
             //
             // 调用形状（地址面入队 + 实时面取答复）见 [`super::round`] 的模块文档。
-            // 这里曾按 `session_chat::Response` 解析 `session/chat/send` 的回包，
+            // 这里曾按 `agent_chat::Response` 解析 `agent/chat/send` 的回包，
             // 而它恒为 `{"status":"accepted"}`，于是回复永远是「无响应」。
             let response = match ctx.parent().and_then(|w| w.upgrade()) {
                 Some(router) => match super::round::run_turn(router, &ctx, &chat_id, &text).await {

@@ -6,9 +6,9 @@ use symbio_plugin_api::debt::DriveRequest;
 
 fn request() -> DriveRequest {
     DriveRequest {
-        session_id: "s-1".to_string(),
+        agent_id: "s-1".to_string(),
         provider: None,
-        principal: "session/main".to_string(),
+        principal: "agent/main".to_string(),
     }
 }
 
@@ -32,7 +32,7 @@ fn row_request<'a>(key: &'a [(String, String)]) -> RowRequest<'a> {
         key,
         anchor: "anchor",
         now_ms: 0,
-        principal: "session/main",
+        principal: "agent/main",
         user_seq: 7,
         facts: &[],
         history: &[],

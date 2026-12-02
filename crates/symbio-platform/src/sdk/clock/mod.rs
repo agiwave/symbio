@@ -8,7 +8,7 @@
 //! |---|---|
 //! | 旧 core 的 `turn.rs`（2 处内联） | `time::OffsetDateTime` |
 //! | 心跳调度插件的 `scheduler.rs` | `time::OffsetDateTime` |
-//! | `crates/symbio-plugin-session/src/plugin.rs` | `SystemTime` + `unwrap_or(0)` |
+//! | `crates/symbio-plugin-agent/src/plugin.rs` | `SystemTime` + `unwrap_or(0)` |
 //! | `providers/vdfs_service/memory.rs` | `SystemTime` + `unwrap_or(0)` |
 //!
 //! 两种写法对本项目的时间范围等价，但**分散在层间**意味着改口径时必然漏改。

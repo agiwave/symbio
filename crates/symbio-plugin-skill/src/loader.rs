@@ -7,7 +7,7 @@ use tracing::{debug, warn};
 
 /// 展开 `~` 到 home 目录
 ///
-/// 与其它插件（agent/home/local/explorer/session）保持一致，统一使用
+/// 与其它插件（agent/home/local/explorer/agent）保持一致，统一使用
 /// `shellexpand::tilde` 直接展开，避免跨模块引用 `providers::` 内部实现。
 fn expand_tilde(path: &str) -> PathBuf {
     PathBuf::from(shellexpand::tilde(path).to_string())

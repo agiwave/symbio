@@ -26,6 +26,17 @@
 
 use symbio_platform::kernel::event::{Entity, EventDecl, FactRole, Verb};
 
+// ============ agent ============
+
+/// agent.config — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
+pub const EVENT_AGENT_CONFIG: &str = "agent.config";
+
+/// agent.consolidated — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Message, Progressed)`
+pub const EVENT_AGENT_CONSOLIDATED: &str = "agent.consolidated";
+
+/// agent.recall — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
+pub const EVENT_AGENT_RECALL: &str = "agent.recall";
+
 // ============ artifact ============
 
 /// artifact.added — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Artifact, Asserted)`
@@ -95,17 +106,6 @@ pub const EVENT_SCOPE_BRANCH_SELECTED: &str = "scope.branch_selected";
 /// scope.dispatch — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
 pub const EVENT_SCOPE_DISPATCH: &str = "scope.dispatch";
 
-// ============ session ============
-
-/// session.config — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
-pub const EVENT_SESSION_CONFIG: &str = "session.config";
-
-/// session.consolidated — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Message, Progressed)`
-pub const EVENT_SESSION_CONSOLIDATED: &str = "session.consolidated";
-
-/// session.recall — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
-pub const EVENT_SESSION_RECALL: &str = "session.recall";
-
 // ============ task ============
 
 /// task.asserted — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Task, Asserted)`
@@ -146,6 +146,9 @@ pub const EVENT_USER_MESSAGE: &str = "user.message";
 /// 只投影名字 + 格位会让那两条判据静默失效（闸门不报错，只是不再拦）。
 #[rustfmt::skip]
 pub const SHARED_EVENTS: &[EventDecl] = &[
+    EventDecl::new(EVENT_AGENT_CONFIG, (Entity::Scope, Verb::Asserted)), // agent.config ← agent
+    EventDecl::new(EVENT_AGENT_CONSOLIDATED, (Entity::Message, Verb::Progressed)), // agent.consolidated ← agent
+    EventDecl::new(EVENT_AGENT_RECALL, (Entity::Scope, Verb::Asserted)), // agent.recall ← agent
     EventDecl::host(EVENT_ARTIFACT_ADDED, (Entity::Artifact, Verb::Asserted)), // artifact.added ← tool
     EventDecl::new(EVENT_AUTHZ_GRANTED, (Entity::Scope, Verb::Asserted)), // authz.granted ← tool
     EventDecl::new(EVENT_CHAT_ASSISTANT_FALLBACK, (Entity::Scope, Verb::Closed)), // chat.assistant.fallback ← agent
@@ -163,9 +166,6 @@ pub const SHARED_EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_SCOPE_BRANCH, (Entity::Scope, Verb::Asserted)), // scope.branch ← agent
     EventDecl::new(EVENT_SCOPE_BRANCH_SELECTED, (Entity::Scope, Verb::Asserted)), // scope.branch_selected ← agent
     EventDecl::with_roles(EVENT_SCOPE_DISPATCH, (Entity::Scope, Verb::Asserted), &[FactRole::DeclaresBudget]), // scope.dispatch ← agent
-    EventDecl::new(EVENT_SESSION_CONFIG, (Entity::Scope, Verb::Asserted)), // session.config ← agent
-    EventDecl::new(EVENT_SESSION_CONSOLIDATED, (Entity::Message, Verb::Progressed)), // session.consolidated ← agent
-    EventDecl::new(EVENT_SESSION_RECALL, (Entity::Scope, Verb::Asserted)), // session.recall ← agent
     EventDecl::new(EVENT_TASK_ASSERTED, (Entity::Task, Verb::Asserted)), // task.asserted ← task
     EventDecl::new(EVENT_TASK_HELD, (Entity::Task, Verb::Held)), // task.held ← task
     EventDecl::new(EVENT_TASK_OPENED, (Entity::Task, Verb::Opened)), // task.opened ← task

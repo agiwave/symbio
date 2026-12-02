@@ -6,11 +6,11 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   nextPort,
-  startRealtimeSession,
+  startRealtimeAgent,
   sendAndSettle,
-  readSessionMessages,
-  resumeSession,
-  sessionAddr,
+  readAgentMessages,
+  resumeAgent,
+  agentAddr,
   waitFor,
   settledAfterWorking,
   assert,
@@ -23,7 +23,7 @@ import {
   textOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t101';
+const AID = 'e2e-t101';
 const QUESTION = '触发失败的问题';
 const EDITED = '修改后重试的问题';
 const ANSWER = '新支的正常答复';
@@ -51,17 +51,17 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
 
   let rt = null;
   try {
-    rt = await startRealtimeSession({
+    rt = await startRealtimeAgent({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: SID,
+      agent: AID,
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
     const { cli, sub } = rt;
     await sendAndSettle(cli, sub, QUESTION);
 
-    const failed = await readSessionMessages(cli, SID);
+    const failed = await readAgentMessages(cli, AID);
     assertTranscriptInvariants(failed, 'T101 失败轮');
     const failedUsers = failed.filter((message) => msgRoleOf(message) === 'user');
     assertEq(failedUsers.length, 1, '现代失败轮只应有一个用户 body 轮锚');
@@ -75,23 +75,23 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
 
     const updated = await cli.invoke(
       'vdfs/write',
-      { path: `${await sessionAddr(cli, SID)}/message/${failedRoot.id}`, text: JSON.stringify({ ...failedRoot, content: EDITED }) },
-      { session_id: SID },
+      { path: `${await agentAddr(cli, AID)}/message/${failedRoot.id}`, text: JSON.stringify({ ...failedRoot, content: EDITED }) },
+      { agent_id: AID },
     );
     assert(updated.status === 200, `修改用户轮锚应受理（${JSON.stringify(updated.body)}）`);
 
-    const retryMark = sub.sessionChanges().length;
-    const retry = await resumeSession(cli, SID, failedRoot.id, 'retry_subtree', {}, { session_id: SID });
+    const retryMark = sub.agentChanges().length;
+    const retry = await resumeAgent(cli, AID, failedRoot.id, 'retry_subtree', {}, { agent_id: AID });
     assert(
       retry.status === 200 && retry.body?.data?.ok === true,
       `retry_subtree 应以用户轮锚被受理（${JSON.stringify(retry.body)}）`,
     );
     await waitFor(
-      () => settledAfterWorking(sub.sessionChanges().slice(retryMark)),
+      () => settledAfterWorking(sub.agentChanges().slice(retryMark)),
       { what: '修改后重试的新支跑完', timeoutMs: 60_000 },
     );
 
-    const recovered = await readSessionMessages(cli, SID);
+    const recovered = await readAgentMessages(cli, AID);
     assertTranscriptInvariants(recovered, 'T101 重试后');
     const users = recovered.filter((message) => msgRoleOf(message) === 'user');
     assertEq(users.length, 2, '重试应新建用户轮锚，而不是覆盖或删除旧轮');

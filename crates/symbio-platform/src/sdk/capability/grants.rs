@@ -28,7 +28,7 @@ const APPROVAL_GRANT: &str = "approval_grant";
 ///
 /// 手写 `PLUGIN.yml` 里的一个笔误（未知档位 / 空工具名）只丢掉那一行；整份配置
 /// 照常加载。整份失败会让一次笔误重置用户的所有会话配置（`build` 的回退是
-/// `SessionConfig::default()`），代价与「那一行授权没生效」不成比例。
+/// `AgentConfig::default()`），代价与「那一行授权没生效」不成比例。
 ///
 /// 丢掉的永远是**授权**方向：认不出的值不猜成某一档，因此不可能因为写错一个词
 /// 就静默打开某个工具。
@@ -147,7 +147,7 @@ struct GrantInner {
     call_id: String,
     tool: String,
     args: Value,
-    session_id: Option<String>,
+    agent_id: Option<String>,
     policy_binding: Option<PolicyBinding>,
     expires_at: SystemTime,
     consumed: AtomicBool,
@@ -158,7 +158,7 @@ impl ApprovalGrant {
         call_id: impl Into<String>,
         tool: impl Into<String>,
         args: &Value,
-        session_id: Option<String>,
+        agent_id: Option<String>,
         policy_binding: Option<PolicyBinding>,
         ttl: Duration,
     ) -> Self {
@@ -171,7 +171,7 @@ impl ApprovalGrant {
                 call_id: call_id.into(),
                 tool: tool.into(),
                 args: bound_args,
-                session_id,
+                agent_id,
                 policy_binding,
                 expires_at: SystemTime::now() + ttl,
                 consumed: AtomicBool::new(false),
@@ -188,7 +188,7 @@ impl ApprovalGrant {
         call_id: &str,
         tool: &str,
         args: &Value,
-        session_id: Option<&str>,
+        agent_id: Option<&str>,
         policy_binding: Option<&PolicyBinding>,
     ) -> bool {
         let Some(grant) = ctx
@@ -204,7 +204,7 @@ impl ApprovalGrant {
         let valid = grant.inner.call_id == call_id
             && grant.inner.tool == tool
             && grant.inner.args == bound_args
-            && grant.inner.session_id.as_deref() == session_id
+            && grant.inner.agent_id.as_deref() == agent_id
             && grant.inner.policy_binding.as_ref() == policy_binding
             && SystemTime::now() <= grant.inner.expires_at;
         valid

@@ -17,7 +17,7 @@
 //!
 //! ## 三件留在宿主的事（都不是「怎么折」）
 //!
-//! - **跨会话枚举**（`SessionStore::recall_snapshots`）与**逐条可见判定**
+//! - **跨会话枚举**（`AgentStore::recall_snapshots`）与**逐条可见判定**
 //!   （`thread_private` / `shared` / `public`）是隔离面（I-8）：判错的代价是泄漏。
 //!   入参因此是**收放之后**的切片——本包不需要、也拿不到「哪个会话是谁的」；
 //! - **降级读数去哪**：`Retrieval.degraded` 由宿主交给收束贡献与 `memory.recalled`，

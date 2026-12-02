@@ -6,7 +6,7 @@
 //!   （`ctx[PROVIDER_ID]` > 默认 > 首个启用），绑定配置与协议实现为
 //!   `BoundProvider`（本插件 `ModelProvider` 契约的唯一实现）注册进
 //!   CAPABILITY_VISITOR。本插件只做无状态 LLM 网关：chat 编排与限流属于
-//!   session 插件
+//!   agent 插件
 
 use super::bound_provider::BoundProvider;
 use super::model_providers::{ModelProviderConfig, ModelProvidersConfig};
@@ -277,7 +277,7 @@ impl ModelPlugin {
             return;
         };
 
-        // 展示顺序号段约定：30 = Model（见 session::options 模块文档）
+        // 展示顺序号段约定：30 = Model（见 agent::options 模块文档）
         const ORDER: i32 = 30;
 
         let providers = self.providers.read().await;

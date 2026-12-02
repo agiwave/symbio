@@ -2,14 +2,14 @@
 //!
 //! ## 为什么是一个闭集，而不是散落的布尔写点
 //!
-//! `is_working` 决定两件事：新请求是否排队（`session_busy` 守卫）与收件箱消费者何时
+//! `is_working` 决定两件事：新请求是否排队（`agent_busy` 守卫）与收件箱消费者何时
 //! 再取下一条。此前它由多条收尾路径各写一次（正常收尾 / 中止收尾 / 失败收敛 / 崩溃
 //! 兜底），写点分散的直接后果是消费者只能靠 50ms 轮询兜底——**漏掉任何一处唤醒**
 //! 的表现都是「消息永远不发」，且静默。
 //!
 //! 现在改变工作态的路径是一个闭集 [`WorkingTransition`]，唯一迁移函数
 //! [`WorkingState::apply`] 负责回答「本次迁移是否由忙变闲」；等这一下的消费者挂在
-//! `ActiveSessionState::turn_done` 上。新增一条收尾路径时，只要它要改变工作态就必须
+//! `ActiveAgentState::turn_done` 上。新增一条收尾路径时，只要它要改变工作态就必须
 //! 经 `apply`——**绕过去状态根本不会变**，而不是「变了但没人被叫醒」。
 //!
 //! ## 进程局部量的边界（ 残余条款）
@@ -35,8 +35,8 @@ pub(crate) enum WorkingState {
 /// 改变工作态的**全部**事件。
 ///
 /// 两个变体对应两类路径，没有第三条：
-/// - `Begin`：开轮（`entry` 的同步置位 + `emit_session_state(Working)`）；
-/// - `Finish`：收轮写结局（`emit_session_state(Finished)`）——中止收束也走这一条：
+/// - `Begin`：开轮（`entry` 的同步置位 + `emit_agent_state(Working)`）；
+/// - `Finish`：收轮写结局（`emit_agent_state(Finished)`）——中止收束也走这一条：
 ///   中止不再是「先强制让位、再写结局」，而是正常的失败/中止收束路径，收束那一步
 ///   同时落闲并注销中止信号（同一临界区）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub(crate) enum WorkingTransition {
 }
 
 impl WorkingState {
-    /// 是否**在途忙**（`session_busy` 守卫与收件箱「忙则排队」读的就是这个）。
+    /// 是否**在途忙**（`agent_busy` 守卫与收件箱「忙则排队」读的就是这个）。
     pub(crate) fn is_working(self) -> bool {
         matches!(self, Self::Working)
     }

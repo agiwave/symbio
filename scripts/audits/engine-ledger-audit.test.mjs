@@ -26,7 +26,7 @@ const LOOP_SRC = 'crates/symbio-providers/src/orchestrator'
 const TABLE = 'crates/symbio-providers/src/orchestrator/ring/table.rs'
 const ENGINE = 'crates/symbio-providers/src/orchestrator/ring/engine.rs'
 const DRIVE = 'crates/symbio-runtime/src/host/entry.rs'
-const TURN = 'crates/symbio-plugin-session/src/plugin/round.rs'
+const TURN = 'crates/symbio-plugin-agent/src/plugin/round.rs'
 
 /** 与基线等量的干净夹具：0 行 / 1 通道 / 0 处全量读。 */
 function cleanFiles() {
@@ -39,7 +39,7 @@ function cleanFiles() {
     // 续读不带全量：基线已收到 0，夹具必须同档，否则「干净夹具」本身就成了变宽用例。
     [TURN]: 'fn f() { let _ = facts.range(Seq::new(head)); }\n',
     // 夹具里的行常量：证明 `Decl {` 只有在 loop 源码里才进读数。
-    'crates/symbio-plugin-session/src/rows.rs': `pub(crate) const TABLE: &[Decl] = &[\n${decl}];\n`,
+    'crates/symbio-plugin-agent/src/rows.rs': `pub(crate) const TABLE: &[Decl] = &[\n${decl}];\n`,
   }
 }
 
@@ -90,7 +90,7 @@ test('EL-001：loop 里多一行 Decl ⇒ 红（引擎不再自持行表）', ()
 
 test('EL-001 判定面：别的 crate 里的 `Decl {` 不进读数', () => {
   const files = cleanFiles()
-  files['crates/symbio-plugin-session/src/rows.rs'] += `    Decl {\n        name: "other",\n    },\n`
+  files['crates/symbio-plugin-agent/src/rows.rs'] += `    Decl {\n        name: "other",\n    },\n`
   const box = sandbox(files)
   try {
     const r = run(box.root)

@@ -113,16 +113,16 @@
           <!-- 会话级错误条：本地传输错误或现代失败轮由同一份转写派生；
                有节点内恢复入口时不重复显示。位置在流内末尾，重试入口紧跟本轮结果。 -->
           <MessageErrorBox
-            v-if="sessionError"
-            :text="sessionError"
+            v-if="agentError"
+            :text="agentError"
             :retryable="!!lastFailedSend || !!roundRetryAnchor"
             :modifiable="!!roundRetryAnchor && !lastFailedSend"
-            :disabled="sessionRetryBusy"
-            :dismissible="canDismissSessionError"
+            :disabled="agentRetryBusy"
+            :dismissible="canDismissAgentError"
             variant="skeleton"
-            @retry="handleSessionRetry"
-            @modify="handleSessionModify"
-            @dismiss="sessionsStore.setSessionError(props.sessionId, null)"
+            @retry="handleAgentRetry"
+            @modify="handleAgentModify"
+            @dismiss="agentsStore.setAgentError(props.agentId, null)"
           />
         </div>
 
@@ -150,7 +150,7 @@
         v-model="inputText"
         v-model:attached-images="attachedImages"
         :is-loading="isLoading || isStopping"
-        :session-id="props.sessionId"
+        :agent-id="props.agentId"
         :definition="optionDefinition"
         :values="optionValues"
         :scope="optionScope"
@@ -169,7 +169,7 @@
 
 <script setup lang="ts">
 import { ref, nextTick, watch, computed, onMounted, onBeforeUnmount, provide } from 'vue'
-import { useChatConnection, RESUME_KEY, SKELETON_LAZY_KEY, SWITCH_BRANCH_KEY, ALLOW_FOR_SESSION_KEY, ALLOW_FOREVER_KEY, type ResumePayload } from '@/composables/useChatConnection'
+import { useChatConnection, RESUME_KEY, SKELETON_LAZY_KEY, SWITCH_BRANCH_KEY, ALLOW_FOR_AGENT_KEY, ALLOW_FOREVER_KEY, type ResumePayload } from '@/composables/useChatConnection'
 import { useChatScroll } from '@/composables/useChatScroll'
 import { useTranscriptWindow, TRANSCRIPT_WINDOW_INITIAL } from '@/composables/useTranscriptWindow'
 import {
@@ -183,14 +183,14 @@ import {
 } from '@/schemas/chat_node'
 import type { ImageAttachment } from '@/types'
 import type { DetailDefinition } from '@/schemas/vdfs'
-import type { SessionRiskLevel } from '@/schemas/session_meta'
+import type { AgentRiskLevel } from '@/schemas/agent_meta'
 import { logger } from '@/utils/logger'
 import { useHotkeys } from '@/composables/useHotkeys'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 import { grantSandboxToolForever } from '@/services/sandboxGrant'
-import { useSessionUiStateStore } from '@/stores/sessionUiState'
-import { needsTypingRow } from '@/stores/sessionLive'
-import { dropUnselectedBranches } from '@/stores/sessionTranscript'
+import { useAgentUiStateStore } from '@/stores/agentUiState'
+import { needsTypingRow } from '@/stores/agentLive'
+import { dropUnselectedBranches } from '@/stores/agentTranscript'
 import { CHAT_ROLE_USER } from '@/schemas/chat_node'
 // 消息级判定与业务规则全部来自 registry（本组件不解释消息词表，也不读后端 meta 字段）
 import {
@@ -213,19 +213,19 @@ import { useToast } from '@/composables/useToast'
 // Props（多会话缩略窗口架构下，ModelChatPanel 只接收会话身份）
 const props = defineProps<{
   /** 会话 id（**地址末段**）：store 里所有以会话为键的状态（消息 / 运行态）都用它 */
-  sessionId: string
+  agentId: string
   /**
    * 会话**完整地址** = `<挂载目录>/<id>`——跨进程寻址的唯一依据。
    *
-   * 与 `sessionId` 并存而不是二选一：前者是 store 的键（字典查表），后者是
+   * 与 `agentId` 并存而不是二选一：前者是 store 的键（字典查表），后者是
    * **地址**（发言写哪个 inbox、中止打在哪个节点、恢复落在哪条消息）。两个空间
    * 里可以有同名 id，只带 id 就等于把「住在哪个空间」丢掉。
    */
-  sessionAddr: string
+  agentAddr: string
   /**
    * 只读（节点访问位不含 `w`）：不渲染输入区。
    *
-   * 由会话详情按**节点访问位**传入（见 `Session.vue` / `ChatMainPanel`）——
+   * 由会话详情按**节点访问位**传入（见 `Agent.vue` / `ChatMainPanel`）——
    * 「能不能写」由后端用访问位回答，本面板不认识任何业务标记。
    */
   readOnly?: boolean
@@ -243,17 +243,17 @@ const composerRef = ref<{
   restoreImages: (images: ImageAttachment[]) => boolean
 } | null>(null)
 
-// 会话级纯 UI 状态（按 sessionId 记忆）：本面板是按地址**重挂载**的
+// 会话级纯 UI 状态（按 agentId 记忆）：本面板是按地址**重挂载**的
 // （`ChatMainPanel` 的 `:key`），切走再切回时组件是全新的——草稿与滚动位置
 // 因此不能存在组件里，否则「切一下再回来，刚才写的东西没了」。
-const uiState = useSessionUiStateStore()
+const uiState = useAgentUiStateStore()
 
 /** 输入框初值 = 上次离开时这一会话留下的草稿（无记录 = 空串） */
-const inputText = ref(uiState.draftOf(props.sessionId))
+const inputText = ref(uiState.draftOf(props.agentId))
 
 // 草稿随输入实时落进按会话的状态（空串 = 清除）。
 // 不在这里做防抖：键盘输入本来就该即时生效，而写入是一次浅对象替换。
-watch(inputText, (text) => uiState.setDraft(props.sessionId, text))
+watch(inputText, (text) => uiState.setDraft(props.agentId, text))
 const attachedImages = ref<ImageAttachment[]>([])
 /** 已从输入区接手、但发送尚未有终态的 URL；卸载时也由面板收尾。 */
 const claimedImageUrls = new Set<string>()
@@ -348,19 +348,19 @@ const { isUserAtBottom, scrollToBottom, scrollToGap, gapFromBottom, smartScroll,
 function onScroll() {
   handleScroll()
   const gap = gapFromBottom()
-  if (gap !== null) uiState.setScrollGap(props.sessionId, gap)
+  if (gap !== null) uiState.setScrollGap(props.agentId, gap)
 }
 
 const chat = useChatConnection({
-  sessionId: props.sessionId,
-  sessionAddr: props.sessionAddr,
+  agentId: props.agentId,
+  agentAddr: props.agentAddr,
   onSendComplete: props.onSendComplete,
 })
 
 // 向下级组件（MessageNode 内联交互卡提问 / 失败工具骨架重试/补充）提供
 // 会话恢复接口（retry_subtree/retry/approve/reject/supply/answer 统一入口）。
 // target_id 使用后端声明的用户轮锚、工具骨架或其它稳定节点；子会话工具调用的
-// 恢复路由仍由 targetSessionId 指回子会话。会话参数由后端按 session.metadata 解析。
+// 恢复路由仍由 targetAgentId 指回子会话。会话参数由后端按 agent.metadata 解析。
 provide(RESUME_KEY, (payload: ResumePayload) => chat.resume(payload))
 
 // 骨架惰性重取面（[] 前端半）：折叠态变化 → 释放 / 重取子树。与 RESUME_KEY 同一条
@@ -388,7 +388,7 @@ const messageTree = chat.messageTree
  */
 const transcriptWindow = useTranscriptWindow(
   messageTree,
-  uiState.windowSizeOf(props.sessionId) ?? TRANSCRIPT_WINDOW_INITIAL,
+  uiState.windowSizeOf(props.agentId) ?? TRANSCRIPT_WINDOW_INITIAL,
 )
 const { renderedRoots, hiddenCount } = transcriptWindow
 
@@ -408,7 +408,7 @@ async function handleShowEarlier() {
   const beforeTop = el?.scrollTop ?? 0
   const added = transcriptWindow.showEarlier()
   if (added === 0) return
-  uiState.setWindowSize(props.sessionId, transcriptWindow.renderedCount.value)
+  uiState.setWindowSize(props.agentId, transcriptWindow.renderedCount.value)
   await nextTick()
   if (!el) return
   el.scrollTop = beforeTop + (el.scrollHeight - beforeHeight)
@@ -430,33 +430,33 @@ useHotkeys('model-chat-panel', [
 ])
 
 // 全局 store 引用：错误状态兜底 / 消息计数
-const sessionsStore = useSessionsStore()
+const agentsStore = useAgentsStore()
 
 // 「本会话放行」：审批卡上的另一档（与「批准执行」并列）。它只做一件事——把
 // **本会话**的执行阈值抬到这次调用的风险档，与 `resume(approve)` 是两笔独立的
-// 事实（见 `ALLOW_FOR_SESSION_KEY` 的文档）。会话 id 取自 props：本面板就是
+// 事实（见 `ALLOW_FOR_AGENT_KEY` 的文档）。会话 id 取自 props：本面板就是
 // 「一个会话的视图」，不让渲染器传 id——那会出现「两个来源」，而错的那一个
 // 恰好是子会话 id。
-provide(ALLOW_FOR_SESSION_KEY, async (risk: SessionRiskLevel) => {
-  await sessionsStore.raiseSessionRiskLevel(props.sessionId, risk)
+provide(ALLOW_FOR_AGENT_KEY, async (risk: AgentRiskLevel) => {
+  await agentsStore.raiseAgentRiskLevel(props.agentId, risk)
 })
 
 // 「永久放行」：把某个工具在审批卡绑定的沙箱档案里的授权上限抬到这次的风险档。
 // 与上一档的分工见 `ALLOW_FOREVER_KEY` 的文档：一个改本会话的阈值，一个改 sandbox
 // 按档案保存的授权清单。档案只由渲染器从 `prompt.policy.profile_id` 传入，提供方
 // 不读取会话选择、不补 default；`tool` 是能力名，由审批卡原样回传。
-provide(ALLOW_FOREVER_KEY, async (profileId: string, tool: string, risk: SessionRiskLevel) => {
-  await grantSandboxToolForever(props.sessionId, profileId, tool, risk)
+provide(ALLOW_FOREVER_KEY, async (profileId: string, tool: string, risk: AgentRiskLevel) => {
+  await grantSandboxToolForever(props.agentId, profileId, tool, risk)
 })
 
 // --- 会话选项栏的三个入参（定义 / 值 / 条件作用域） ---
 //
-// 本面板与会话树**解耦**（只有 `sessionId`），拿不到会话节点；而选项的**定义**
+// 本面板与会话树**解耦**（只有 `agentId`），拿不到会话节点；而选项的**定义**
 // 随节点下发（`node.schema`）。两端在 store 的会话清单里相遇：清单来自
-// `<根>/session` 的 `vdfs/list`，每项都带着自己的 `schema` 与 `metadata`
-// （见 `services/session.listSessions`）。于是这里零额外请求就能拿全三样东西
+// `<根>/agent` 的 `vdfs/list`，每项都带着自己的 `schema` 与 `metadata`
+// （见 `services/agent.listAgents`）。于是这里零额外请求就能拿全三样东西
 // —— 上下文水位同理（`context_watermark` 也是那一项的节点属性），共用 `optionItem`。
-const optionItem = computed(() => sessionsStore.list.find((s) => s.id === props.sessionId) ?? null)
+const optionItem = computed(() => agentsStore.list.find((s) => s.id === props.agentId) ?? null)
 
 /** 选项定义（后端产出，前端不解释内容） */
 const optionDefinition = computed<DetailDefinition | null>(
@@ -496,14 +496,14 @@ const isReadOnly = computed(() => props.readOnly === true)
   // 从节点表派生则没有这个问题——同一份节点表必然得到同一个结论
   // （`018-node-state-streaming.md` §5.2「派生是纯函数」）。
   const roundRetryAnchor = computed(() =>
-    latestRoundRetryAnchorOf(dropUnselectedBranches(sessionsStore.getSessionMessages(props.sessionId))),
+    latestRoundRetryAnchorOf(dropUnselectedBranches(agentsStore.getAgentMessages(props.agentId))),
   )
-  const sessionRetryBusy = computed(() =>
+  const agentRetryBusy = computed(() =>
     retryingFailedSend.value
     || (!!roundRetryAnchor.value && roundResumePendingId.value === roundRetryAnchor.value.id),
   )
-  const canDismissSessionError = computed(() =>
-    !roundRetryAnchor.value && !!sessionsStore.getSessionError(props.sessionId),
+  const canDismissAgentError = computed(() =>
+    !roundRetryAnchor.value && !!agentsStore.getAgentError(props.agentId),
   )
   watch(roundRetryAnchor, (anchor) => {
     roundResumeVersion.value += 1
@@ -511,9 +511,9 @@ const isReadOnly = computed(() => props.readOnly === true)
       roundResumePendingId.value = null
     }
   })
-  const sessionError = computed(() => {
-    const err = sessionsStore.getSessionError(props.sessionId)
-    const messages = dropUnselectedBranches(sessionsStore.getSessionMessages(props.sessionId))
+  const agentError = computed(() => {
+    const err = agentsStore.getAgentError(props.agentId)
+    const messages = dropUnselectedBranches(agentsStore.getAgentMessages(props.agentId))
     const anchor = roundRetryAnchor.value
     const roundMessages = anchor ? messages.slice(messages.indexOf(anchor) + 1) : messages
     const hasInlineRetry = roundMessages.some((message) =>
@@ -532,7 +532,7 @@ const isReadOnly = computed(() => props.readOnly === true)
   })
 
   /**
-   * 末尾等待提示（判定在 `stores/sessionLive.needsTypingRow`）。
+   * 末尾等待提示（判定在 `stores/agentLive.needsTypingRow`）。
    *
    * 会话节点说「在跑」（含 send 后的乐观置位）而流里没有任何在途节点
    * ⇒ 骨架节点的变更还没到，此处补一条骨架。
@@ -546,8 +546,8 @@ const isReadOnly = computed(() => props.readOnly === true)
    */
   const showTyping = computed(() =>
     needsTypingRow(
-      sessionsStore.isSessionWorking(props.sessionId),
-      sessionsStore.getSessionMessages(props.sessionId),
+      agentsStore.isAgentWorking(props.agentId),
+      agentsStore.getAgentMessages(props.agentId),
     ),
   )
 
@@ -558,12 +558,12 @@ const isReadOnly = computed(() => props.readOnly === true)
    * （`ChatMainPanel` 的 `:key`），来回切换不该让队列显示与否变得不确定——
    * 只要 store 里还有，切回来就还在。空数组时组件自行不渲染。
    */
-  const inboxEntries = computed(() => sessionsStore.getInboxItems(props.sessionId))
+  const inboxEntries = computed(() => agentsStore.getInboxItems(props.agentId))
 
   /** 会话级错误重试：未入队失败重发原消息；已落库失败对用户轮锚执行建支重试。 */
-  function handleSessionRetry() {
-    if (sessionRetryBusy.value) return
-    sessionsStore.setSessionError(props.sessionId, null)
+  function handleAgentRetry() {
+    if (agentRetryBusy.value) return
+    agentsStore.setAgentError(props.agentId, null)
 
     // 优先重发**刚才没入队的那一条**。此前这里只回看转写里最后一条 user 消息：
     // 而发送失败意味着它根本没落库，于是“重试”会把上一轮已经成功发送的内容
@@ -596,7 +596,7 @@ const isReadOnly = computed(() => props.readOnly === true)
 
     const anchor = roundRetryAnchor.value
     if (!anchor) return
-    sessionsStore.setSessionError(props.sessionId, null)
+    agentsStore.setAgentError(props.agentId, null)
     const pendingId = anchor.id
     const pendingVersion = ++roundResumeVersion.value
     roundResumePendingId.value = pendingId
@@ -606,8 +606,8 @@ const isReadOnly = computed(() => props.readOnly === true)
   }
 
   /** 已落库的失败轮：编辑用户轮锚，保存成功后继续同一套建支重试。 */
-  function handleSessionModify() {
-    if (sessionRetryBusy.value) return
+  function handleAgentModify() {
+    if (agentRetryBusy.value) return
     const anchor = roundRetryAnchor.value
     if (!anchor) return
     handleEdit(anchor.id, true)
@@ -617,7 +617,7 @@ const isReadOnly = computed(() => props.readOnly === true)
 onMounted(() => {
   // 还原上次的阅读位置：有记录就回到「离底同样远」的地方（并重算「是否贴底」——否则
   // 下一次流式追加会把它拽回底部），无记录才贴底。
-  const savedGap = uiState.scrollGapOf(props.sessionId)
+  const savedGap = uiState.scrollGapOf(props.agentId)
   nextTick(() => {
     if (savedGap == null) {
       scrollToBottom()
@@ -631,7 +631,7 @@ onMounted(() => {
   // 懒创建闭环：新建会话流程中排队的首条消息（文本 + 可选图片附件；
   // 用户在"新建详情"输入、创建完成后经机制选中切到本会话），挂载即注入并发送。
   // 注意：图片的 thumbnailUrl 是 object URL，所有权随载荷转移，此处**不可 revoke**。
-  const pending = sessionsStore.consumePendingFirstMessage(props.sessionId)
+  const pending = agentsStore.consumePendingFirstMessage(props.agentId)
   if (pending) {
     inputText.value = pending.text
     if (pending.images?.length) composerRef.value?.restoreImages(pending.images)
@@ -738,7 +738,7 @@ async function handleSend() {
     'error',
     restoredToInput ? '消息未发出，内容已保留' : '消息未发出',
     undefined,
-    { label: '重试', run: () => void handleSessionRetry() },
+    { label: '重试', run: () => void handleAgentRetry() },
   )
 }
 
@@ -756,7 +756,7 @@ function jumpToBottom() {
  * 不属于面板。本面板只负责取节点 + 发恢复请求。
  */
 function handleRetry(messageId: string) {
-  const messages = sessionsStore.getSessionMessages(props.sessionId)
+  const messages = agentsStore.getAgentMessages(props.agentId)
   const msg = messages.find(m => m.id === messageId)
   if (!msg) return
   const target = messageRetryTargetOf(msg, messages)
@@ -791,7 +791,7 @@ const pendingDeleteMessage = computed(() => {
 
 /** 删除入口：先取消息（回填与条数都要用），再弹确认 */
 function handleDelete(messageId: string) {
-  const msgs = sessionsStore.getSessionMessages(props.sessionId)
+  const msgs = agentsStore.getAgentMessages(props.agentId)
   const idx = msgs.findIndex(m => m.id === messageId)
   const msg = idx >= 0 ? msgs[idx] : undefined
   const isUserMsg = msg ? messageRoleOf(msg) === CHAT_ROLE_USER : false
@@ -814,7 +814,7 @@ async function confirmDelete() {
   pendingDelete.value = null
   if (!p) return
   try {
-    await sessionsStore.deleteMessage(props.sessionId, p.id)
+    await agentsStore.deleteMessage(props.agentId, p.id)
     // 用户消息的正文与附件一并回填，方便原样修改后重发（不自动发送）。
     if (p.isUser) {
       if (p.userText) {
@@ -836,7 +836,7 @@ async function confirmDelete() {
 
 /** 打开编辑浮层；整轮恢复可要求保存成功后立即另开一支。 */
 function handleEdit(messageId: string, retryAfterSave = false) {
-  const msg = sessionsStore.getSessionMessages(props.sessionId).find(m => m.id === messageId)
+  const msg = agentsStore.getAgentMessages(props.agentId).find(m => m.id === messageId)
   if (!msg) return
   const c = msg.content
   const isJson = typeof c === 'string' && /^[\\[{]/.test(c.trim())
@@ -862,7 +862,7 @@ async function saveEdit() {
   const edit = editing.value
   if (!edit || savingEdit.value) return
   const { id, content, attachments, retryAfterSave } = edit
-  const msg = sessionsStore.getSessionMessages(props.sessionId).find(m => m.id === id)
+  const msg = agentsStore.getAgentMessages(props.agentId).find(m => m.id === id)
   if (!msg) {
     editing.value = null
     return
@@ -874,12 +874,12 @@ async function saveEdit() {
     : content
   savingEdit.value = true
   try {
-    await sessionsStore.updateMessage(props.sessionId, {
+    await agentsStore.updateMessage(props.agentId, {
       ...msg,
       content: newContent,
     } as ChatNode)
   } catch (e) {
-    sessionsStore.applyTranscriptMessage(props.sessionId, msg)
+    agentsStore.applyTranscriptMessage(props.agentId, msg)
     savingEdit.value = false
     logger.error('ModelChatPanel', 'updateMessage 失败', e)
     showToast('error', `保存失败：${e instanceof Error ? e.message : String(e)}`)
@@ -903,7 +903,7 @@ async function saveEdit() {
 // 一帧一次就够，不必逐 token 同步。
 let scrollRaf: number | null = null
 watch(
-  () => sessionsStore.transcriptVersion,
+  () => agentsStore.transcriptVersion,
   () => {
     if (scrollRaf !== null) return
     scrollRaf = requestAnimationFrame(() => {
@@ -915,7 +915,7 @@ watch(
 
 // 会话级错误条也要被滚进视野。它**不经过消息提交**（错误是会话状态，不是节点），
 // `transcriptVersion` 因此不会变，上面那个 watcher 管不到它。
-watch(sessionError, (now) => {
+watch(agentError, (now) => {
   if (!now) return
   void nextTick(() => smartScroll())
 })

@@ -5,10 +5,10 @@
 //! ```text
 //! <根>/memory/MEMORY.md      智能体自身的记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
 //! <根>/memory/WORKSPACE.md   工作区记忆（rw；物理文件 = {work_dir}/MEMORY.md）
-//! <根>/memory/SESSION.md     会话记忆（rw；物理文件 = {session_dir}/MEMORY.md）
+//! <根>/memory/AGENT.md     会话记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
 //! ```
 //!
-//! 三者的作用域分别来自装配位置、`ctx[WORKDIR]` 与 `ctx[SESSION_DIR]`，
+//! 三者的作用域分别来自装配位置、`ctx[WORKDIR]` 与 `ctx[AGENT_DIR]`，
 //! 物理文件名统一 `MEMORY.md`机制一致、可预测。挂载名则各自点明作用域，
 //! 列表里不会撞名。三者都归本插件——稳定指令 `AGENTS.md` 归 `setting`，与本挂载点
 //! 无关。智能体 / 工作区两份地址不随会话变；会话那份跟着当前会话的作用域走。
@@ -26,7 +26,7 @@
 //! 深链仍走 `<根>/memory/MEMORY.md`。
 //!
 //! 设置页编辑的只是 `PLUGIN.yml` 这份配置文档（三层的开关与闸门）；**记忆正文不在
-//! 配置里**，一律经 `<根>/memory/MEMORY.md` / `WORKSPACE.md` / `SESSION.md` 读写。
+//! 配置里**，一律经 `<根>/memory/MEMORY.md` / `WORKSPACE.md` / `AGENT.md` 读写。
 //! 稳定指令 `AGENTS.md` 归 `setting` 插件，与本挂载点无关。
 //!
 //! ## 节点的形状由共享实现产出
@@ -45,11 +45,10 @@
 //! 记忆是**累积型**资源：`delete` 一次就抹掉全部长期事实，而抹掉之后没有任何东西
 //! 能把它找回来。要清空就写入空内容——那是一次可读、可审、可撤销（有版本控制时）
 //! 的显式动作。因此 `delete` 对两份记忆都明确拒绝，而不是「允许但危险」。
-//! （这条与 session 的记忆层**完全一致**，是共享实现级的约定。）
+//! （这条与 agent 的记忆层**完全一致**，是共享实现级的约定。）
 
 use super::memory::{self, MEMORY_FILE, PLUGIN_TITLE};
 use super::plugin::MemoryPlugin;
-use super::session::{self, MOUNT_FILE as SESSION_FILE, SEGMENT_TITLE as SESSION_LABEL};
 use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORKSPACE_LABEL};
 use crate::memory_file::MemoryFile;
 use async_trait::async_trait;
@@ -76,11 +75,6 @@ async fn workspace_memory_node(store: &MemoryFile) -> VdfsNode {
     store.node(&workspace::node_spec()).await
 }
 
-/// 会话记忆 → 节点（同上，节点名 = 挂载名 `SESSION.md`）
-async fn session_memory_node(store: &MemoryFile) -> VdfsNode {
-    store.node(&session::node_spec()).await
-}
-
 impl MemoryPlugin {
     /// 智能体记忆门面：作用域来自请求 ctx 的 `AGENT_VDFS` provider。
     async fn agent_store(&self, vctx: &VdfsContext) -> VdfsResult<MemoryFile> {
@@ -96,15 +90,6 @@ impl MemoryPlugin {
         let host = vdfs_host_ctx(ctx)?;
         Ok(self.workspace_store_of(&host).await)
     }
-
-    /// 会话记忆门面：作用域来自**本轮上下文**（`ctx[SESSION_DIR]`）。
-    ///
-    /// 宿主句柄取不到是机制级故障；句柄在但没有会话目录是正常状态（无作用域），
-    /// 由 [`MemoryFile::has_scope`] 表达，不在这里报错。
-    async fn session_store(&self, ctx: &VdfsContext) -> VdfsResult<MemoryFile> {
-        let host = vdfs_host_ctx(ctx)?;
-        Ok(self.session_store_of(&host).await)
-    }
 }
 
 #[async_trait]
@@ -117,7 +102,6 @@ impl VdfsProvider for MemoryPlugin {
     ) -> VdfsResult<VdfsResponse> {
         let agent = self.agent_store(ctx).await?;
         let ws = self.workspace_store(ctx).await?;
-        let sess = self.session_store(ctx).await?;
         match req {
             VdfsRequest::List { .. } => {
                 if !path.is_empty() {
@@ -129,9 +113,6 @@ impl VdfsProvider for MemoryPlugin {
                 let mut items = vec![agent_memory_node(&agent).await];
                 if ws.has_scope() {
                     items.push(workspace_memory_node(&ws).await);
-                }
-                if sess.has_scope() {
-                    items.push(session_memory_node(&sess).await);
                 }
                 Ok(VdfsResponse::list(items))
             }
@@ -151,14 +132,6 @@ impl VdfsProvider for MemoryPlugin {
                     }
                     Ok(VdfsResponse::Stat(workspace_memory_node(&ws).await))
                 }
-                SESSION_FILE => {
-                    if !sess.has_scope() {
-                        return Err(VdfsError::not_found(format!(
-                            "{SESSION_LABEL}不可用：当前没有会话作用域"
-                        )));
-                    }
-                    Ok(VdfsResponse::Stat(session_memory_node(&sess).await))
-                }
                 // 配置文档按真实文件名可达（列表里不并列，见模块文档）
                 PLUGIN_FILE => Ok(VdfsResponse::Stat(self.config_file().node())),
                 other => Err(VdfsError::not_found(format!("未知路径：{other}"))),
@@ -170,10 +143,6 @@ impl VdfsProvider for MemoryPlugin {
                 }
                 WORKSPACE_FILE => {
                     let text = ws.read().await.map_err(VdfsError::internal)?;
-                    Ok(VdfsResponse::Read(VdfsContent::text(text)))
-                }
-                SESSION_FILE => {
-                    let text = sess.read().await.map_err(VdfsError::internal)?;
                     Ok(VdfsResponse::Read(VdfsContent::text(text)))
                 }
                 // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
@@ -212,20 +181,6 @@ impl VdfsProvider for MemoryPlugin {
                         created: !existed,
                     }))
                 }
-                SESSION_FILE => {
-                    if content.binary {
-                        return Err(VdfsError::invalid("会话记忆是文本文件，不接受二进制内容"));
-                    }
-                    let text = content.text.as_deref().unwrap_or_default();
-                    let existed = sess.exists().await;
-                    // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
-                    sess.write(text).await.map_err(VdfsError::invalid)?;
-                    vdfs_notify_change(PLUGIN_ID_MEMORY, SESSION_FILE);
-                    Ok(VdfsResponse::Write(VdfsWriteResponse {
-                        name: None,
-                        created: !existed,
-                    }))
-                }
                 // 配置文档（只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
                 PLUGIN_FILE => {
                     let host = vdfs_host_ctx(ctx)
@@ -248,7 +203,7 @@ impl VdfsProvider for MemoryPlugin {
                 }
                 Err(VdfsError::Forbidden(format!(
                     "{LABEL}不可删除（删除即丢失全部长期记忆）。\
-                     如需清空，请向 `{MEMORY_FILE}` / `{WORKSPACE_FILE}` / `{SESSION_FILE}` 写入空内容。"
+                     如需清空，请向 `{MEMORY_FILE}` / `{WORKSPACE_FILE}` 写入空内容。"
                 )))
             }
             VdfsRequest::Watch { sink } => {

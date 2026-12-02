@@ -701,7 +701,7 @@ fn exit_fact_names(source: &'static str, frozen: &Frozen) -> Vec<&'static str> {
 /// - 宿主写口：`EventDecl.host` 标记的格（开轮事实在循环之前就落格）；
 /// - 效果的写入声明：它今天与宿主写口同义，落在同一张事件表上。
 ///
-/// 故意**不**收窄成「有没有行写」：`session.config` / `message.added` 一类宿主事实
+/// 故意**不**收窄成「有没有行写」：`agent.config` / `message.added` 一类宿主事实
 /// 会被误红，判据就从「断链可见」退化成「全部红」。
 fn producer_surface(frozen: &Frozen, row_writes: &RowWrites) -> HashSet<&'static str> {
     let mut producers: HashSet<&'static str> = HashSet::new();
@@ -943,7 +943,7 @@ pub fn check_rows(rows: &[Decl], frozen: &Frozen, row_writes: &RowWrites) -> Vec
 /// 另一笔先被派发，而「被派发」要求它此刻就开着：类型级互相等待，运行期一步都走不动
 /// （这不是「慢」，是死锁）。
 ///
-/// 一格事实可以有好几档（`session.config` 与 `chat.assistant.final` 各写自己那一档），只按
+/// 一格事实可以有好几档（`agent.config` 与 `chat.assistant.final` 各写自己那一档），只按
 /// 事实名配边会把「同族」读成「同格」，于是共写一族的行两两互等——依赖边只由
 /// 谓词给出（[DE-050](../../../../../docs/003-design/050-义务环事实词表与债务表.md "DE-050-义务环事实词表与债务表") §1.2）；
 /// 那一格的身份从两边的出口模式读，不新增声明字段。

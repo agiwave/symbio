@@ -430,7 +430,7 @@ test('D-006：不可判定的写法一律跳过（无斜杠 / 通配 / 省略号
 })
 
 test('D-006：缩写引用 → 失败（启发式判不准，故必须带豁免出口）', () => {
-  const r = audit({ 'docs/a.md': '# A\n\n见 `session/docs/core-loop.md`。\n' })
+  const r = audit({ 'docs/a.md': '# A\n\n见 `agent/docs/core-loop.md`。\n' })
   assert.equal(r.status, 1)
 })
 
@@ -493,9 +493,9 @@ test('D-007：slug 算法钉住真实形状——加粗 / 反引号 / 全角括�
 test('D-007：两侧空格各产生一个连字符（漏了就红）', () => {
   const heading = '## 顺序是节点属性 delta 是 updated 的传输形态'
   const r = audit({
-    'docs/decisions/session.md': `# 会话与执行\n\n${heading}\n`,
-    'docs/good.md': '[good](./decisions/session.md#顺序是节点属性-delta-是-updated-的传输形态)\n',
-    'docs/README.md': '[bad](./decisions/session.md#顺序是节点属性delta是updated的传输形态)\n',
+    'docs/decisions/agent.md': `# 会话与执行\n\n${heading}\n`,
+    'docs/good.md': '[good](./decisions/agent.md#顺序是节点属性-delta-是-updated-的传输形态)\n',
+    'docs/README.md': '[bad](./decisions/agent.md#顺序是节点属性delta是updated的传输形态)\n',
   })
   expectAudit(r, 1, [/README\.md.*#顺序是节点属性delta是updated的传输形态/s])
   assert.doesNotMatch(r.stdout, /✗ .*good\.md/)

@@ -5,7 +5,7 @@ use symbio_platform::kernel::event::{Entity, Verb};
 use symbio_plugin_api::drive::{DriveFact, DriveKey};
 use symbio_plugin_api::termination::{TerminationView, TerminationWriter};
 
-use super::SessionTermination;
+use super::AgentTermination;
 
 const ROOT: &str = "u-1";
 
@@ -32,13 +32,13 @@ fn final_fact() -> DriveFact {
 
 fn terminated_fact() -> DriveFact {
     fact(
-        super::EVENT_SESSION_TERMINATED,
+        super::EVENT_AGENT_TERMINATED,
         serde_json::json!({ "root_id": ROOT }),
     )
 }
 
 fn observe(facts: &[DriveFact], exhausted: bool) -> Vec<symbio_plugin_api::FactDraft> {
-    SessionTermination.observe(&TerminationView { facts, exhausted })
+    AgentTermination.observe(&TerminationView { facts, exhausted })
 }
 
 #[test]
@@ -54,10 +54,10 @@ fn final_plus_exhausted_lands_one_closing_fact() {
     let drafts = observe(&facts, true);
     assert_eq!(drafts.len(), 1, "终答 ∧ 无债应落且只落一条终止事实");
     let draft = &drafts[0];
-    assert_eq!(draft.kind, super::EVENT_SESSION_TERMINATED);
+    assert_eq!(draft.kind, super::EVENT_AGENT_TERMINATED);
     assert_eq!(
         draft.key,
-        format!("{}:{ROOT}", super::EVENT_SESSION_TERMINATED)
+        format!("{}:{ROOT}", super::EVENT_AGENT_TERMINATED)
     );
     assert_eq!(draft.entity, Entity::Scope);
     assert_eq!(draft.verb, Verb::Closed);

@@ -7,7 +7,7 @@
 //! 1. **系统提示词**（`CapabilityRow::prompt`，三段）：三层记忆的正文 + 文件地址 +
 //!    容量与写法，由会话侧按注册顺序拼接后送达模型；
 //! 2. **VDFS 挂载点**（`<根>/memory`）：三份记忆文件本体（物理均 `MEMORY.md`，
-//!    挂载名 `MEMORY.md` / `WORKSPACE.md` / `SESSION.md`），模型用 `vdfs_read` / `vdfs_write` 读写，用户
+//!    挂载名 `MEMORY.md` / `WORKSPACE.md` / `AGENT.md`），模型用 `vdfs_read` / `vdfs_write` 读写，用户
 //!    在界面上也能直接编辑。
 //!
 //! 两样必须同时存在：只注入不给地址 = 只读记忆，永远长不大；只给地址不注入 =
@@ -19,11 +19,11 @@
 //! |---|---|---|---|
 //! | 智能体自身 | `{agent_dir}/MEMORY.md` | **装配**（本插件目录的父目录，分形） | `MEMORY.md` |
 //! | 工作区 | `{work_dir}/MEMORY.md` | **会话**（`ctx[WORKDIR]`，可选） | `WORKSPACE.md` |
-//! | 会话 | `{session_dir}/MEMORY.md` | **会话**（`ctx[SESSION_DIR]`，可选） | `SESSION.md` |
+//! | 会话 | `{agent_dir}/MEMORY.md` | **会话**（`ctx[AGENT_DIR]`，可选） | `AGENT.md` |
 //!
 //! 工作区腿的闸门（没选工作区 → 无作用域；`workspace_enabled` 关 → 不注入）在
 //! [`Self::workspace_store_of`] / [`Self::contribute_workspace_prompt`] 两处收口；
-//! 会话腿的作用域闸门在 [`Self::session_store_of`] / [`Self::contribute_session_prompt`]
+//! 会话腿的作用域闸门在 [`Self::agent_store_of`] / [`Self::contribute_agent_prompt`]
 //! 两处收口。
 //!
 //! ## 本插件不认识「系统」与「子智能体」
@@ -34,7 +34,6 @@
 
 use super::config::MemoryConfig;
 use super::memory::{self, PLUGIN_TITLE, SEGMENT_NAME};
-use super::session;
 use super::workspace;
 use crate::memory_file::MemoryFile;
 use async_trait::async_trait;
@@ -45,8 +44,8 @@ use symbio_plugin_api::PLUGIN_ID_MEMORY;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, AGENT_VDFS, CAPABILITY_VISITOR, PATH, SESSION_VDFS,
-    TRAVERSE_AVAILABLE_TOOLS, WORKSPACE_VDFS,
+    PluginMeta, PluginPayload, AGENT_VDFS, CAPABILITY_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
+    WORKSPACE_VDFS,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, DetailSection};
 use tokio::sync::RwLock;
@@ -70,14 +69,8 @@ fn config_definition() -> DetailDefinition {
             DetailField::toggle(
                 "workspace_enabled",
                 "注入工作区记忆",
-                "每轮请求把工作区记忆追加进系统提示词（会话已选工作区时生效）",
+                "每轮请求把工作区记忆追加进系统提示词（工作区已选时生效）",
                 d.workspace_enabled,
-            ),
-            DetailField::toggle(
-                "session_enabled",
-                "注入会话记忆",
-                "每轮请求把本会话的记忆追加进系统提示词（关掉只影响注入，文件照旧可编辑）",
-                d.session_enabled,
             ),
         ],
     );
@@ -85,9 +78,6 @@ fn config_definition() -> DetailDefinition {
         title: Some("高级：容量上限".into()),
         collapsed: true,
         fields: vec![
-            // 三层记忆的**正文**都不是配置项：配置只存开关与闸门，正文一律经各自的
-            // VDFS 地址（`<根>/memory/MEMORY.md` / `WORKSPACE.md` / `SESSION.md`）读写。
-            // 稳定指令 `AGENTS.md` 归 `setting`，更不在这里。
             DetailField::number(
                 "workspace_max_bytes",
                 "工作区写入上限（字节）",
@@ -103,22 +93,6 @@ fn config_definition() -> DetailDefinition {
                 1.0,
                 1_048_576.0,
                 json!(d.workspace_inject_max_bytes),
-            ),
-            DetailField::number(
-                "session_max_bytes",
-                "会话写入上限（字节）",
-                "会话记忆文件单次写入的字节上限，超出会被拒绝",
-                1.0,
-                1_048_576.0,
-                json!(d.session_max_bytes),
-            ),
-            DetailField::number(
-                "session_inject_max_bytes",
-                "会话注入上限（字节）",
-                "每轮注入系统提示词的会话记忆正文字节上限，超出部分截断并指路 vdfs_read 取全文",
-                1.0,
-                1_048_576.0,
-                json!(d.session_inject_max_bytes),
             ),
             DetailField::number(
                 "memory_max_bytes",
@@ -141,7 +115,7 @@ fn config_definition() -> DetailDefinition {
     def
 }
 
-/// 记忆插件（智能体自身 / 工作区 / 本会话，三个作用域）。
+/// 记忆插件（智能体自身 / 工作区，两个作用域）。
 pub struct MemoryPlugin {
     /// 生效配置（配置文档的写入经 [`PluginConfigFile::apply`] 落在这里）
     config: Arc<RwLock<MemoryConfig>>,
@@ -180,7 +154,7 @@ impl MemoryPlugin {
                 "记忆：智能体自身 / 工作区 / 本会话三个作用域的长期记忆，模型可读写。",
             )
             .with_version("0.2.0")
-            // 在既有挂载点之后（session 1 / model 2 / agent 3 / skill 4 / mcp 5 /
+            // 在既有挂载点之后（agent 1 / model 2 / agent 3 / skill 4 / mcp 5 /
             // plugin_manager 6 / local 7 / web 8 / gateway 9 / telegram 10）
             .with_order(11)
             .with_icon(r#"<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>"#)
@@ -217,20 +191,6 @@ impl MemoryPlugin {
             ctx.get(WORKSPACE_VDFS).flatten(),
             cfg.effective_workspace_max_bytes(),
             cfg.effective_workspace_inject_bytes(),
-        )
-    }
-
-    /// 由请求上下文 + 生效配置构造**会话记忆**门面。
-    ///
-    /// **作用域闸门**（`ctx[SESSION_VDFS]` 缺失 → 无作用域）与**两道容量闸门**
-    /// 都在这一处注入。provider 由会话插件按唯一布局构造、宿主随轮递来；
-    /// 本插件不认识 `SESSION_ID`，也不从它拼路径。
-    pub(crate) async fn session_store_of(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> MemoryFile {
-        let cfg = self.config.read().await;
-        session::store(
-            ctx.get(SESSION_VDFS).flatten(),
-            cfg.effective_session_max_bytes(),
-            cfg.effective_session_inject_bytes(),
         )
     }
 
@@ -308,36 +268,6 @@ impl MemoryPlugin {
             }
         }
     }
-
-    /// 参与能力收集：交出**会话记忆**的系统提示词。
-    ///
-    /// `session_enabled` 关 → 不注入（文件与挂载照旧可用）。
-    /// 与工作区腿同形：`ctx[SESSION_DIR]` 缺失 / 空 → 无作用域，静默跳过；有作用域
-    /// 时空文件也注入（带空内容提示），让模型知道这里可以建立本会话的置顶约定。
-    async fn contribute_session_prompt(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        visitor: &Arc<dyn symbio_plugin_api::Registry>,
-    ) {
-        let cfg = self.config.read().await;
-        if !cfg.session_enabled {
-            return;
-        }
-        drop(cfg);
-        let store = self.session_store_of(ctx).await;
-        let address = symbio_plugin_api::absolute_addr(ctx, session::rel_path());
-        match store.segment(&session::segment_spec(&address)).await {
-            Ok(Some(segment)) => {
-                visitor
-                    .put(CapabilityRow::prompt(session::SEGMENT_NAME, segment))
-                    .await;
-            }
-            Ok(None) => {}
-            Err(e) => {
-                symbio_plugin_api::plugin_warn!("memory", "读取会话记忆失败，本轮不注入：{e}")
-            }
-        }
-    }
 }
 
 /// 无装配上下文的实例（仅测试）。目录给临时目录——**不读全局系统根**。
@@ -367,7 +297,7 @@ impl Plugin for MemoryPlugin {
     /// 路由入口：**无自有协议**。
     ///
     /// 记忆的读 / 写 / 编辑全部由 VDFS 承接（`<根>/memory/MEMORY.md` /
-    /// `<根>/memory/WORKSPACE.md` / `<根>/memory/SESSION.md`）——与 work / agent
+    /// `<根>/memory/WORKSPACE.md`）——与 work / agent
     /// 插件同一取舍：宿主与模型走同一条链路，不为「记忆」再造一条协议。
     async fn route(
         self: Arc<Self>,
@@ -375,10 +305,9 @@ impl Plugin for MemoryPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
-            "memory 无自有协议路由 `{path}`：记忆一律经 VDFS 访问（{} / {} / {}）",
+            "memory 无自有协议路由 `{path}`：记忆一律经 VDFS 访问（{} / {}）",
             symbio_plugin_api::absolute_addr(&ctx, memory::rel_path()),
             symbio_plugin_api::absolute_addr(&ctx, workspace::rel_path()),
-            symbio_plugin_api::absolute_addr(&ctx, session::rel_path()),
         )))
     }
 
@@ -402,7 +331,6 @@ impl Plugin for MemoryPlugin {
             // 系统提示词：三段注入（各自含地址与容量口径）
             self.contribute_prompt(&ctx, &visitor).await;
             self.contribute_workspace_prompt(&ctx, &visitor).await;
-            self.contribute_session_prompt(&ctx, &visitor).await;
         }
 
         // 顺带声明「本插件有一份配置文档」（设置页据此列出并指路）

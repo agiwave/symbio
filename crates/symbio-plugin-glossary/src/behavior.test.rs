@@ -11,7 +11,7 @@ fn env() -> EffectEnv<'static> {
     EffectEnv {
         anchor: "t3",
         user_seq: 42,
-        principal: "session/a",
+        principal: "agent/a",
         source: "user",
         snapshot: &[],
         applied: &[],
@@ -78,7 +78,7 @@ fn judgement(args: &serde_json::Value, facts: &[Event]) -> BeforeDecision {
         tool: "glossary_define",
         call_id: "call-2",
         args,
-        principal: "session/a",
+        principal: "agent/a",
         declared: &[GLOSSARY_RECORD],
         facts,
         readings: BeforeReadings::default(),
@@ -91,7 +91,7 @@ fn recorded(term: &str, definition: &str) -> Event {
         GLOSSARY_DEFINED,
         Entity::Domain,
         Verb::Opened,
-        "session/a",
+        "agent/a",
     )
     .with_payload(json!({ "term": term, "definition": definition }))
 }
@@ -143,7 +143,7 @@ fn a_fact_of_another_kind_does_not_count_as_a_definition() {
         "notes.created",
         Entity::Domain,
         Verb::Opened,
-        "session/a",
+        "agent/a",
     )
     .with_payload(json!({ "term": "债", "definition": "尚未闭合的一笔义务" }));
     assert!(matches!(judgement(&args, &[other]), BeforeDecision::Allow));

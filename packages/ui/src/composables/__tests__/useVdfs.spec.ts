@@ -6,7 +6,7 @@
  *
  * 1. **影响判定**：变更路径落在当前目录自身 / **直接子项** / 祖先才重拉——收窄
  *    错了表现为「本页的东西变了却不更新」；放宽错了表现为「邻目录改一下，本页
- *    刷一次」，而「任意后代都算命中」更糟：会话转写逐帧变更在 `<sid>/message/<mid>`
+ *    刷一次」，而「任意后代都算命中」更糟：会话转写逐帧变更在 `<aid>/message/<mid>`
  *    这一层，会让每一帧都挂一次防抖刷新，一次会话几十次白拉的 `vdfs/list`。
  * 2. **带正文的载荷就地落地、不重拉**：`delta` 追加、`content` 整条替换——两者
  *    都只改一个节点的**内容**，不改变任何节点的存在与顺序，列表也不内联正文。
@@ -76,7 +76,7 @@ import { READBACK_REASON } from '@/services/readback'
 setVdfsRoot('@vfs')
 
 /** 消息列表地址（被测的绑定地址） */
-const MSG_DIR = `@vfs/session/abc/message`
+const MSG_DIR = `@vfs/agent/abc/message`
 
 /** 一个 `ext = message` 的列表项（只有 `r`，正文在内容里） */
 function msgNode(id: string, title = id): VdfsNode {
@@ -88,7 +88,7 @@ function msgNode(id: string, title = id): VdfsNode {
     status: 'streaming',
     access: 'r',
     ext: VDFS_EXT_MESSAGE,
-    principal: { kind: 'agent', id: 'session/main' },
+    principal: { kind: 'agent', id: 'agent/main' },
     type: 'text',
     seq: 1,
   }
@@ -160,32 +160,32 @@ describe('useVdfs 地址代数（挂载层 / 选中项 / 深链）', () => {
       path: `${base}/${name}`,
       name,
       title: name,
-      kind: 'subsession',
+      kind: 'subagent',
       status: 'active',
       access: 'l',
     }
   }
 
   it('挂载层不拼上一页残留的选中名（回退到挂载页时 cwd = 挂载目录本身）', async () => {
-    const addrRef = ref('@vfs/session/abc')
-    // 会话页：左栏有 `subsession`，刷新时被自动选中 ⇒ 当前目录是 `<会话>/subsession`
+    const addrRef = ref('@vfs/agent/abc')
+    // 会话页：左栏有 `subagent`，刷新时被自动选中 ⇒ 当前目录是 `<会话>/subagent`
     mocks.listVdfs.mockResolvedValue({
-      path: '@vfs/session/abc',
+      path: '@vfs/agent/abc',
       node: { ...msgNode('__dir'), access: 'l', ext: undefined },
-      items: [dirItem('@vfs/session/abc', 'subsession')],
+      items: [dirItem('@vfs/agent/abc', 'subagent')],
     })
     const { api, wrapper } = mountHost(addrRef)
     await settle()
-    expect(api.cwd.value).toBe('@vfs/session/abc/subsession')
+    expect(api.cwd.value).toBe('@vfs/agent/abc/subagent')
 
     // 回退到挂载页：同一控件实例只换绑定地址，`selectedName` 会留着上一页的值。
     // 挂载层的左栏是**类别清单**，那个名字不是本目录的子项——拼上就是
-    // `@vfs/session/subsession` 这个不存在的地址（后端只能回「会话不存在」）。
-    addrRef.value = '@vfs/session'
+    // `@vfs/agent/subagent` 这个不存在的地址（后端只能回「会话不存在」）。
+    addrRef.value = '@vfs/agent'
     await settle()
-    expect(api.cwd.value).toBe('@vfs/session')
+    expect(api.cwd.value).toBe('@vfs/agent')
     expect(
-      mocks.listVdfs.mock.calls.some((c) => c[1] === '@vfs/session/subsession'),
+      mocks.listVdfs.mock.calls.some((c) => c[1] === '@vfs/agent/subagent'),
       '悬空的选中名不得被拼成本目录的子地址',
     ).toBe(false)
     wrapper.unmount()
@@ -236,7 +236,7 @@ describe('useVdfs 目录刷新与写入闸门', () => {
     let releaseNext!: () => void
     const nextGate = new Promise<void>((resolve) => { releaseNext = resolve })
     let delayDocs = false
-    const base = '@vfs/session/abc'
+    const base = '@vfs/agent/abc'
     const workdir = `${base}/workdir`
     const docs = `${base}/docs`
     const directory = (path: string, name: string): VdfsNode => ({
@@ -374,7 +374,7 @@ describe('useVdfs 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
       const listCalls = mocks.listVdfs.mock.calls.length
 
       // 同一会话的**兄弟目录**：既不是 MSG_DIR 自身，也不在其子树内
-      emitChange({ path: `@vfs/session/abc/其它/m1` })
+      emitChange({ path: `@vfs/agent/abc/其它/m1` })
       await vi.advanceTimersByTimeAsync(500)
 
       expect(mocks.listVdfs.mock.calls.length, 'affects() 收窄失效会让全应用互相刷').toBe(
@@ -474,18 +474,18 @@ describe('useVdfs 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
   })
 
   it('孙辈的变更**不**重拉当前目录（affects 只认自身 / 直接子项 / 祖先）', async () => {
-    // 会话转写是在 `<sid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
-    // `<根>/session` 或 `<根>`——「任意后代都算命中」会让每一条消息帧都挂一次
+    // 会话转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
+    // `<根>/agent` 或 `<根>`——「任意后代都算命中」会让每一条消息帧都挂一次
     // 防抖刷新，一次会话下来就是几十次白跑的 `vdfs/list`。
     vi.useFakeTimers()
     try {
       // 绑到会话清单目录，当前目录 = 它自身（mock 的 list 无子目录）
-      const { wrapper } = mountHost('@vfs/session')
+      const { wrapper } = mountHost('@vfs/agent')
       await settle()
       const listCalls = mocks.listVdfs.mock.calls.length
 
       // 孙辈（三层之下）的**资源信号**：既不改变本目录的条目集合，也不在直接子项里
-      emitChange({ path: `@vfs/session/abc/message/m1` })
+      emitChange({ path: `@vfs/agent/abc/message/m1` })
       await vi.advanceTimersByTimeAsync(500)
 
       expect(mocks.listVdfs.mock.calls.length, '孙辈变更不得重拉本目录').toBe(listCalls)
@@ -1303,11 +1303,11 @@ describe('useVdfs 左栏导航图标（只读 plugin_icon）', () => {
 })
 
 /**
- * 挂载层左栏（回归：冷启动落在 `<根>/session` 之后，左栏不得是空的）
+ * 挂载层左栏（回归：冷启动落在 `<根>/agent` 之后，左栏不得是空的）
  *
  * ## 坏掉的是什么
  *
- * 冷启动落点是**会话目录** `<根>/session`（见 `router/coldStart.spec.ts`）。而会话
+ * 冷启动落点是**会话目录** `<根>/agent`（见 `router/coldStart.spec.ts`）。而会话
  * 是**叶子**节点（`VdfsNode::file(..., READ_WRITE)`，没有 `l` 位，`isVdfsDir` 为假），
  * 于是「左栏 = 绑定地址的子目录」直译出来的结果是**空**的：用户打开应用看不到任何
  * 类别（模型 / 技能 / MCP…），也没有入口去别处——只能靠左上角那个语义含糊的「返回」。
@@ -1322,24 +1322,24 @@ describe('useVdfs 左栏导航图标（只读 plugin_icon）', () => {
  */
 describe('useVdfs 挂载层左栏（类别清单）', () => {
   const ROOT = '@vfs'
-  const SESSION = `${ROOT}/session`
-  const INNER = `${SESSION}/s1`
+  const AGENT = `${ROOT}/agent`
+  const INNER = `${AGENT}/s1`
 
   /** 形状照抄后端 `VdfsNode::dir(...)`：`kind` 恒为 `dir`，身份只有 name / title */
   function mountPoint(name: string, title: string): VdfsNode {
     return { path: `${ROOT}/${name}`, name, title, kind: 'dir', status: '', access: 'l' }
   }
 
-  /** 会话节点形状照抄后端 `session_node`：叶子（`rw`，没有 `l`） */
-  function sessionNode(id: string, title: string): VdfsNode {
+  /** 会话节点形状照抄后端 `agent_node`：叶子（`rw`，没有 `l`） */
+  function agentNode(id: string, title: string): VdfsNode {
     return {
-      path: `${SESSION}/${id}`,
+      path: `${AGENT}/${id}`,
       name: id,
       title,
-      kind: 'session',
+      kind: 'agent',
       status: 'active',
       access: 'rw',
-      ext: 'session',
+      ext: 'agent',
     }
   }
 
@@ -1350,22 +1350,22 @@ describe('useVdfs 挂载层左栏（类别清单）', () => {
         return {
           path: ROOT,
           node: { path: ROOT, name: '', title: '系统', kind: 'dir', status: '', access: 'l' },
-          items: [mountPoint('session', '会话'), mountPoint('model', '模型')],
+          items: [mountPoint('agent', '会话'), mountPoint('model', '模型')],
         }
       }
-      if (dir === SESSION) {
+      if (dir === AGENT) {
         return {
-          path: SESSION,
+          path: AGENT,
           node: {
-            path: SESSION,
-            name: 'session',
+            path: AGENT,
+            name: 'agent',
             title: '会话',
             kind: 'dir',
             status: '',
             access: 'l',
-            new_type: { ext: 'session', title: '会话' },
+            new_type: { ext: 'agent', title: '会话' },
           },
-          items: [sessionNode('s1', '第一段对话')],
+          items: [agentNode('s1', '第一段对话')],
         }
       }
       // 会话内部（挂载之下）：仍按「左栏 = 该地址的子目录」走
@@ -1388,21 +1388,21 @@ describe('useVdfs 挂载层左栏（类别清单）', () => {
 
   it('挂载层：左栏 = 类别清单（根的子目录），当前挂载高亮；中栏仍是该挂载的内容', async () => {
     routes()
-    const { api, wrapper } = mountHost(SESSION)
+    const { api, wrapper } = mountHost(AGENT)
     await settle()
 
     expect(api.atMountLevel.value, '`<根>` 的直接子节点 = 挂载层').toBe(true)
     expect(
       api.navItems.value.map((it) => it.key),
       '左栏必须是类别清单（空左栏 = 用户无处可去）',
-    ).toEqual(['session', 'model'])
+    ).toEqual(['agent', 'model'])
     expect(
-      api.navItems.value.find((it) => it.key === 'session')?.active,
+      api.navItems.value.find((it) => it.key === 'agent')?.active,
       '当前挂载必须高亮',
     ).toBe(true)
 
     // 中栏 = 该挂载自身的内容（会话列表），不是根的内容
-    expect(api.cwd.value).toBe(SESSION)
+    expect(api.cwd.value).toBe(AGENT)
     expect(api.items.value.map((it) => it.name)).toEqual(['s1'])
     wrapper.unmount()
   })
@@ -1414,8 +1414,8 @@ describe('useVdfs 挂载层左栏（类别清单）', () => {
 
     expect(api.atMountLevel.value, '根不是挂载层（它是类别层本身）').toBe(false)
     // 根页缺省选中第一个子目录（后端 order 决定），中栏即该类别的内容
-    expect(api.selectedName.value).toBe('session')
-    expect(api.cwd.value).toBe(SESSION)
+    expect(api.selectedName.value).toBe('agent')
+    expect(api.cwd.value).toBe(AGENT)
     wrapper.unmount()
   })
 
@@ -1517,7 +1517,7 @@ describe('useVdfs 列表检索入口（服务端声明 `search`）', () => {
  *    可能落在更早的页里；按地址 `stat` 一次比「先加载到它」便宜得多。
  */
 describe('useVdfs 深链选中（`?select=`：父目录 + 选中项）', () => {
-  const WORKDIR = `@vfs/session/abc/workdir`
+  const WORKDIR = `@vfs/agent/abc/workdir`
   const DOCS = `${WORKDIR}/docs`
 
   function subdir(name: string): VdfsNode {
@@ -1649,16 +1649,16 @@ describe('useVdfs 深链选中（`?select=`：父目录 + 选中项）', () => {
  * 记忆恢复，URL 保持不动。
  */
 describe('useVdfs 返回选中记忆（进入下一级 → 返回）', () => {
-  const SESSION_DIR = '@vfs/session/memo-return'
-  const INNER = `${SESSION_DIR}/workdir`
-  const sessionItem: VdfsItem = {
-    path: `${SESSION_DIR}/s1`,
+  const AGENT_DIR = '@vfs/agent/memo-return'
+  const INNER = `${AGENT_DIR}/workdir`
+  const agentItem: VdfsItem = {
+    path: `${AGENT_DIR}/s1`,
     name: 's1',
     title: 's1',
     kind: 'file',
     status: 'active',
     access: 'r',
-    ext: 'session',
+    ext: 'agent',
   }
 
   function serves(map: Record<string, VdfsItem[]>) {
@@ -1673,20 +1673,20 @@ describe('useVdfs 返回选中记忆（进入下一级 → 返回）', () => {
   }
 
   it('离开地址页再回来 ⇒ 恢复原会话，不靠 URL 的 ?select=', async () => {
-    serves({ [SESSION_DIR]: [sessionItem], [INNER]: [] })
-    const { api, wrapper, addrRef } = mountHost(ref(SESSION_DIR))
+    serves({ [AGENT_DIR]: [agentItem], [INNER]: [] })
+    const { api, wrapper, addrRef } = mountHost(ref(AGENT_DIR))
     await settle()
-    await api.select(sessionItem)
-    expect(api.selectedNode.value?.path).toBe(sessionItem.path)
+    await api.select(agentItem)
+    expect(api.selectedNode.value?.path).toBe(agentItem.path)
 
     addrRef.value = INNER
     await settle()
     expect(api.selectedNode.value, '进入下一级 ⇒ 右栏暂时收起').toBeNull()
 
-    addrRef.value = SESSION_DIR
+    addrRef.value = AGENT_DIR
     await settle()
     await settle()
-    expect(api.selectedNode.value?.path, '返回 ⇒ 原会话必须重新选中').toBe(sessionItem.path)
+    expect(api.selectedNode.value?.path, '返回 ⇒ 原会话必须重新选中').toBe(agentItem.path)
     expect(mocks.statVdfs, '记忆里的项在当前列表里 ⇒ 不必再 stat').not.toHaveBeenCalled()
 
     wrapper.unmount()
@@ -1698,7 +1698,7 @@ describe('useVdfs 返回选中记忆（进入下一级 → 返回）', () => {
  * 深层选中与实时刷新；任何一条都不能退化成进入目录时预取整棵树。
  */
 describe('useVdfs 工作区树按需加载', () => {
-  const TREE_PARENT = '@vfs/session/tree-abc'
+  const TREE_PARENT = '@vfs/agent/tree-abc'
   const TREE_ROOT = `${TREE_PARENT}/workdir`
   const workdirItem: VdfsItem = {
     path: TREE_ROOT,
@@ -1865,7 +1865,7 @@ describe('useVdfs 工作区树按需加载', () => {
     await settle()
 
     const pending = api.loadTreeChildren(dirItem.path)
-    addrRef.value = '@vfs/session/other'
+    addrRef.value = '@vfs/agent/other'
     await settle()
     release(listResponse(dirItem.path, [productItem]))
     await pending
@@ -2007,7 +2007,7 @@ describe('useVdfs 工作区树按需加载', () => {
     await api.select(fileItem)
     await settle()
 
-    addrRef.value = '@vfs/session/other'
+    addrRef.value = '@vfs/agent/other'
     await settle()
     addrRef.value = TREE_PARENT
     await settle()
@@ -2026,7 +2026,7 @@ describe('useVdfs 工作区树按需加载', () => {
  * 「能不能新建 / 是不是会话空间 / 树形态」全都按目录自述判，而换目录时 `cwd`
  * 立刻变、旧自述立即清空，新自述要等 `refresh()` 回来。两者错位的那一拍若无人记录，
  * 消费方就会把上一栏的自述套到这一栏（真实事故：进入会话后点开 `message`，工作台拿会话节点的
- * `new_type.ext = session` 把 `<sid>/message` 声明成了「当前会话空间」）。
+ * `new_type.ext = agent` 把 `<aid>/message` 声明成了「当前会话空间」）。
  *
  * 这里只钉住**登记**这一半：`cwdAddr` 必须等于本次 list 回执的 `path`，而不是
  * 请求发起时的 `cwd`（回执才是自述的来源）。「拿它拒绝套用」那一半在

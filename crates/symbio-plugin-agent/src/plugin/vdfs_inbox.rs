@@ -1,4 +1,4 @@
-//! 会话地址面的**收件箱域**：`<根>/session/<id>/inbox`（运行中会话的在途事件）。
+//! 会话地址面的**收件箱域**：`<根>/agent/<id>/inbox`（运行中会话的在途事件）。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
 //! **正在跑的这一轮看得见什么**——补充没进箱、中止没被接住、Expand 骨架读空。
@@ -13,9 +13,9 @@ use symbio_platform::kernel::vdfs::{
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::vdfs_host_ctx;
-use symbio_plugin_api::{VdfsCaller, SESSION_ID, VDFS_CALLER};
+use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_CALLER};
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 收件箱（`<id>/inbox[/iid]`）：**待消费**的用户消息。
     pub(super) async fn inbox_at(
         &self,
@@ -29,7 +29,7 @@ impl SessionPlugin {
             VdfsRequest::List { .. } => match iid {
                 // 收件箱：**待消费**的用户消息（已消费的那些在转写里，不在这）
                 None => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     Ok(VdfsResponse::list(
                         self.inbox_items(id)
                             .await
@@ -45,11 +45,11 @@ impl SessionPlugin {
             VdfsRequest::Stat => match iid {
                 // 收件箱目录：形状与 `list` 同源；条目：队列里那一条（出队即消失）
                 None => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     Ok(VdfsResponse::Stat(inbox_dir_node()))
                 }
                 Some(iid) => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     self.inbox_items(id)
                         .await
                         .iter()
@@ -67,7 +67,7 @@ impl SessionPlugin {
                 // 收件箱条目：正文就是那条待发消息（与消息节点同一投影口径，
                 // 它就是一条消息——差的只是"还没被消费"）
                 Some(iid) => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     let message = self
                         .inbox_items(id)
                         .await
@@ -102,9 +102,9 @@ impl SessionPlugin {
                     ));
                 }
                 // 存在性校验：会话不在，就没有"它的收件箱"可写。
-                // 返回的那份 `Session` 在**触发声明**那条路上要用（自主轮的运行参数
+                // 返回的那份 `Agent` 在**触发声明**那条路上要用（自主轮的运行参数
                 // 按会话自己的 metadata 推导，见下）——普通写入路径仍然只把它当校验。
-                let session = self.session_of(id).await?;
+                let agent = self.agent_of(id).await?;
                 let raw = content.text.as_deref().unwrap_or("");
                 let host = vdfs_host_ctx(ctx).map_err(|_| {
                     VdfsError::Forbidden("会话收件箱缺少可信宿主上下文".to_string())
@@ -129,7 +129,7 @@ impl SessionPlugin {
                         .request_autonomous_round(
                             id,
                             iid.map(str::to_string),
-                            &session.metadata,
+                            &agent.metadata,
                             message,
                             idle_ms,
                         )
@@ -159,7 +159,7 @@ impl SessionPlugin {
                             id,
                             iid.map(str::to_string),
                             message,
-                            session_chat::Request {
+                            agent_chat::Request {
                                 source_principal,
                                 ..Default::default()
                             },
@@ -171,19 +171,19 @@ impl SessionPlugin {
                 // **入队之后由本臂开轮**（同一插件内，不跨插件依赖）。
                 //
                 // 没有这一下，「入队」与「开轮」之间就没有人接：`agent_run` 起的子会话
-                // 只写这份 inbox、从不调 `session/consume`，队列项会永远停在队首。
+                // 只写这份 inbox、从不调 `agent/consume`，队列项会永远停在队首。
                 // 写入返回前必须把开轮做完——调用方拿到的回执对应的是「这一轮已经开」，
                 // 不是「这条消息被人签收了」。
                 //
                 // **两条分支不分家**：自主触发的分支先落触发事实（`request_autonomous_round`
                 // 只入队、不落 `user.message`），开轮同样归本臂——心跳侧没有任何消费者，
                 // 少这一下则那一轮永远不开（事实链里只有触发、没有 `user.message`）。
-                // 开轮单元的固定形状：`user.message` → `session.config`（溯源指前者）。
+                // 开轮单元的固定形状：`user.message` → `agent.config`（溯源指前者）。
                 {
                     // 事实源按**收件箱的会话 id** 取，不按调用方上下文取：
                     // `agent_run` 写的是子会话的 inbox，而调用方上下文里的
                     // `FACT_SOURCE` 是**外层**的。用上下文那一份会把子会话的
-                    // `user.message` / `session.config` 落进外层 WAL——子会话
+                    // `user.message` / `agent.config` 落进外层 WAL——子会话
                     // 永远没有事实、也就永远不会被写口踢起驱动。
                     let source = self
                         .fact_source_with_bindings(
@@ -195,14 +195,14 @@ impl SessionPlugin {
                     // 能力收集与开轮都按**这条消息的会话**算：fork 出独立上下文，
                     // 把会话键与事实源重挂到子会话（子插件的能力可见域据此计算）。
                     let inbox_ctx = vdfs_host_ctx(ctx)?.fork();
-                    inbox_ctx.set(SESSION_ID, id.to_string());
+                    inbox_ctx.set(AGENT_ID, id.to_string());
                     inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                     let seq = self
                         .consume_inbox_turn(&inbox_ctx, id, Arc::clone(&source))
                         .await
                         .map_err(|e| VdfsError::Internal(format!("开轮失败: {e}")))?;
                     // 收尾：等这轮驱动空闲后投影终答（见 `spawn_round_closer`）。
-                    // 本臂的调用方可能是 CLI（自己会 `session/project`，幂等），也可能
+                    // 本臂的调用方可能是 CLI（自己会 `agent/project`，幂等），也可能
                     // 是 `agent_run`（子会话没有投影方——缺席就永远停在 `working`）。
                     if let Some(seq) = seq {
                         // 收尾任务沿用本轮开轮前的可信基底 ctx；能力收集写在独立
@@ -234,7 +234,7 @@ impl SessionPlugin {
                 // 找不到就是"已出队"（它已经变成一条真消息了）或本来就没有——两种
                 // 都报 `NotFound`：`delete` 的语义是"这条队列项没了"，不能报成成功。
                 Some(iid) => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     if self.cancel_inbox_item(id, iid).await {
                         Ok(VdfsResponse::Unit)
                     } else {
@@ -254,7 +254,7 @@ impl SessionPlugin {
             // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
             // 消息，中止它走 `action(<会话地址>, "abort")`（与删除条目同款分界）。
             VdfsRequest::Action { action, .. } if iid.is_none() && action == VDFS_ACTION_CLEAR => {
-                self.session_of(id).await?;
+                self.agent_of(id).await?;
                 let ids = self.clear_inbox(id).await;
                 Ok(VdfsResponse::Action(VdfsActionResult {
                     action: action.clone(),

@@ -27,7 +27,7 @@ import {
 } from '../helpers.mjs';
 
 /** 与形状基线同一个会话 id：它出现在 system 前缀的记忆地址里 */
-const SID = 'e2e-t46';
+const AID = 'e2e-t46';
 /** 场景名明写进产物，报告里可核对本语料是否还是那条链路跑出来的 */
 const SCENARIO = 'full-主线装配-工具轮-对话面关闭';
 /** 捕获用的提问：只要求「列出当前目录」，让链路必然走到工具面 */
@@ -63,7 +63,7 @@ try {
     homedir: hd.homedir,
     workdir: hd.workdir,
     provider: PROVIDER_ID,
-    session: SID,
+    agent: AID,
     stdinText: `${CAPTURE_PROMPT}\n`,
   });
   assert(r.code === 0, `CLI 退出码非 0（stderr: ${r.stderr.slice(0, 600)}）`);

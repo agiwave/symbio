@@ -9,12 +9,12 @@
 //! | 层 | 读写面（VDFS 地址） | 注入者 | 物理落位 |
 //! |---|---|---|---|
 //! | 工作区 | memory（`<根>/memory/WORKSPACE.md`） | memory | `{work_dir}/MEMORY.md` |
-//! | 会话 | memory（`<根>/memory/SESSION.md`） | memory | `{session_dir}/MEMORY.md` |
+//! | 会话 | memory（`<根>/memory/AGENT.md`） | memory | `{agent_dir}/MEMORY.md` |
 //! | 系统智能体 | memory（`<根>/memory/MEMORY.md`） | memory | `{agent_dir}/MEMORY.md` |
 //! | 子智能体 | memory（`<根>/subagent/<id>/memory/MEMORY.md`） | memory | `<agentdir>/MEMORY.md` |
 //!
 //! 三层物理文件名**统一 `MEMORY.md`**：机制一致、可预测。挂载名与物理名
-//! **刻意不同**——工作区腿叫 `WORKSPACE.md`、会话腿叫 `SESSION.md`、智能体腿叫
+//! **刻意不同**——工作区腿叫 `WORKSPACE.md`、会话腿叫 `AGENT.md`、智能体腿叫
 //! `MEMORY.md`，地址里已写作用域，列表里不会撞名（见 `crates/symbio-plugin-memory/src/workspace.rs`）。
 //!
 //! ⚠️ **指令文件 `AGENTS.md` 不在这里**：那是稳定指令 / 人格，由其它能力读取并注入，
@@ -30,7 +30,7 @@
 //! 判据是**「谁拥有它」**：三层记忆只有 `memory` 一个生产消费方，实现此前
 //! 住在共享 provider 层只是让「唯一所有者」在编译图上不成立。现在实现与三层的落位
 //! 规则同处一个 crate，文件名仍由各层自己定义（`memory::MEMORY_FILE` /
-//! `workspace::WORK_MEMORY_FILE` / `session::SESSION_MEMORY_FILE`），本模块不认识它们。
+//! `workspace::WORK_MEMORY_FILE` / `agent::AGENT_MEMORY_FILE`），本模块不认识它们。
 //!
 //! 它是**实现**而不是契约：没有任何一处需要 `dyn MemoryProvider`，硬抽 trait 只会把
 //! 一次构造换成一次字符串查表。
@@ -56,7 +56,7 @@
 //!   用户看不出该往哪写。
 //!
 //! 因此三层的 `{work_dir}/MEMORY.md`、`{agent_dir}/MEMORY.md` 与
-//! `{session_dir}/MEMORY.md` **都归 memory**——它同时给出读写面
+//! `{agent_dir}/MEMORY.md` **都归 memory**——它同时给出读写面
 //! （`<根>/memory/…`）与注入面，三个作用域同属一个所有者，印在片段里的地址与闸门
 //! 都是**它自己会执行**的；`AGENTS.md` 两级指令另属只读注入能力，作用域信息由上下文
 //! 按值递来，本模块不读任何指令文件。指令与记忆物理隔离、所有者不同。

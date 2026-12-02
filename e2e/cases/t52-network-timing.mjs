@@ -9,7 +9,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -51,7 +51,7 @@ export default defineCase('T52 网络拟真：首字节延迟 / 逐帧抖动 / �
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '网络测试', provider: PROVIDER_ID, session: 'e2e-t52', timeoutMs: 90_000 });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '网络测试', provider: PROVIDER_ID, agent: 'e2e-t52', timeoutMs: 90_000 });
     assert(r.code === 0, `网络拟真轮应正常完成（code=${r.code}, stderr: ${r.stderr.slice(0, 300)}）`);
     assert(
       r.stdout.includes(PIECES.join('')) && PIECES.every((p) => r.stdout.includes(p)),
@@ -66,9 +66,9 @@ export default defineCase('T52 网络拟真：首字节延迟 / 逐帧抖动 / �
     );
 
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, session: 'e2e-t52', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t52', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t52');
+    const msgs = await readAgentMessages(api, 'e2e-t52');
     assertTranscriptInvariants(msgs, 'T52');
     const nonTerminal = (msgs ?? []).filter((m) => ['streaming', 'pending'].includes(m.status));
     assertEq(nonTerminal.length, 0, '不得有停在非终态的节点');

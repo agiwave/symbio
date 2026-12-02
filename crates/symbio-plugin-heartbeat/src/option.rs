@@ -1,8 +1,8 @@
 //! 会话选项栏里的那一行：`heartbeat` 字段（`widget = "form"` 的结构化子对象）
 //!
-//! ## 它为什么不在 session 的选项定义里
+//! ## 它为什么不在 agent 的选项定义里
 //!
-//! 会话的选项定义是**收集期汇流**的结果（`session/options/mod.rs`：宿主声明自己的字段，
+//! 会话的选项定义是**收集期汇流**的结果（`agent/options/mod.rs`：宿主声明自己的字段，
 //! 各贡献方在自己的 `traverse(available_options)` 分支里注册）。`heartbeat` 这一格的意思
 //! 只有本插件知道（[`super::setting`] 是它的 owner），所以声明也该由本插件产出——
 //! 与 `agent` 贡献「智能体」、`model` 贡献「Model」同一条通道，零新机制。
@@ -12,7 +12,7 @@
 //!
 //! ## order 号段是跨插件协调，禁止插件间直接依赖
 //!
-//! `60` 这个号约定登记在 `crates/symbio-plugin-session/src/options/mod.rs` 的模块文档里（那张号段表就是
+//! `60` 这个号约定登记在 `crates/symbio-plugin-agent/src/options/mod.rs` 的模块文档里（那张号段表就是
 //! 协调方式本身）。取号段前先看它，别在两个贡献方之间撞出同一个 order。
 //!
 //! ## 落库走的是前端已在用的同一条写通道
@@ -84,7 +84,7 @@ pub(crate) fn heartbeat_field() -> DetailField {
 /// 回落到 `title_fallback`（「心跳任务」）。
 ///
 /// 「立即执行一次」**已取消**（2026-09-18）：它原是一个独立命令选项（图标
-/// `play`，点了直接调 `session/heartbeat/trigger`），但它的作用与「在输入框里
+/// `play`，点了直接调 `agent/heartbeat/trigger`），但它的作用与「在输入框里
 /// 直接发一条消息」完全重复——心跳的实质就是往会话发一轮提示词，用户想立刻
 /// 做一次，直接在输入框发即可。留着它等于给同一件事两个入口，而按钮那个还
 /// 绕开了对话本身。

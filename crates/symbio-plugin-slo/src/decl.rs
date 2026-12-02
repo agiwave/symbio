@@ -323,7 +323,7 @@ fn span_merged(parts: &[Value]) -> Value {
     } else {
         json!(percentile(&spans, 50))
     };
-    json!({ "sessions": spans.len(), "median_ms": median })
+    json!({ "agents": spans.len(), "median_ms": median })
 }
 
 /// 一条视图交的档位名。形状归 owner，本处只做**查表**。
@@ -390,7 +390,7 @@ fn fallback_exit_rows(fallback: &Value) -> Vec<Value> {
         .collect()
 }
 
-// 报表登记：`session/stats` 的 `tiers` 顶层键与 `fleet.by_tier` 落点。
+// 报表登记：`agent/stats` 的 `tiers` 顶层键与 `fleet.by_tier` 落点。
 // 两条视图（时延 / 兜底）在 owner 这里按 `tier` 并成一行；读方不再并表、不再套形状。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "slo",
@@ -450,7 +450,7 @@ fn tiers_fleet(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
     })
 }
 
-// 报表登记：`session/stats` 的 `span` 顶层键与 `fleet.axes.span` 落点。
+// 报表登记：`agent/stats` 的 `span` 顶层键与 `fleet.axes.span` 落点。
 // 单会话交视图原样；实例级交 `agg` 之后的值——两处都不在本插件之外再排版。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "slo",
@@ -474,13 +474,13 @@ fn span_report(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
     }
 }
 
-/// 实例级跨度：`agg` 之后原样交出（`sessions` + `median_ms`）。
+/// 实例级跨度：`agg` 之后原样交出（`agents` + `median_ms`）。
 ///
 /// 无样本时 `median_ms` 是 `null`（有据的空）——这一点由 [`span_merged`] 定，本处不重算。
 fn span_fleet(views: &[Value], _ctx: &ReportCtx<'_>) -> Value {
     match views.first() {
         Some(value) if !value.is_null() => value.clone(),
-        _ => json!({ "sessions": 0, "median_ms": Value::Null }),
+        _ => json!({ "agents": 0, "median_ms": Value::Null }),
     }
 }
 

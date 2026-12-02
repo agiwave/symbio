@@ -51,7 +51,7 @@
 //! ├── <插件>/                                  # ⭐ 一个插件 = 一个目录（配置 + 数据同处）
 //! │   ├── PLUGIN.yml                           # 该插件自己的配置
 //! │   └── <id>/<主文件>                         # model/<id>/provider.json · mcp/<id>/server.json
-//! └── session/<id>/session.json               # Session（自有 store，不经 vdfs_service）
+//! └── agent/<id>/agent.json               # Agent（自有 store，不经 vdfs_service）
 //! ```
 //!
 //! **重要**：一个插件 = 系统根下的一个目录，**便于通过遍历

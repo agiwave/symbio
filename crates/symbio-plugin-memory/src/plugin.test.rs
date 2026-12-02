@@ -20,12 +20,11 @@ use tempfile::TempDir;
 fn ctx(
     agent_dir: Option<&Path>,
     workdir: Option<&str>,
-    session_dir: Option<&Path>,
     parent_addr: &str,
 ) -> (Arc<dyn PluginInvokeRequest>, Arc<DefaultToolVisitor>) {
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_scope_providers(&*ctx, agent_dir, workdir.map(Path::new), session_dir);
+    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
     ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     ctx.set(VDFS_PARENT_ADDR, parent_addr.to_string());
     let visitor = Arc::new(DefaultToolVisitor::new());
@@ -59,7 +58,7 @@ async fn system_instance_injects_the_host_memory() {
     let p = plugin_in(tmp.path());
     std::fs::write(tmp.path().join(memory::MEMORY_FILE), "只改必要之处。").unwrap();
 
-    let (ctx, visitor) = ctx(Some(tmp.path()), None, None, "@vfs/memory");
+    let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
     p.clone().traverse(String::new(), ctx).await.unwrap();
 
     let segs = capability_prompts(&*visitor).await;
@@ -95,7 +94,6 @@ async fn sub_agent_instance_injects_its_own_memory() {
     let (ctx, visitor) = ctx(
         Some(agent_dir.as_path()),
         None,
-        None,
         "@vfs/subagent/reviewer/memory",
     );
     p.traverse(String::new(), ctx).await.unwrap();
@@ -120,7 +118,7 @@ async fn empty_memory_injects_nothing_but_keeps_the_mount() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
 
-    let (ctx, visitor) = ctx(Some(tmp.path()), None, None, "@vfs/memory");
+    let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
     p.clone().traverse(String::new(), ctx).await.unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
@@ -139,7 +137,7 @@ async fn no_workspace_injects_no_workspace_memory() {
     let p = plugin_in(tmp.path());
     std::fs::write(tmp.path().join(memory::MEMORY_FILE), "智能体自己的记忆").unwrap();
 
-    let (ctx, visitor) = ctx(Some(tmp.path()), None, None, "@vfs/memory");
+    let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
     p.traverse(String::new(), ctx).await.unwrap();
 
     let segs = capability_prompts(&*visitor).await;
@@ -162,7 +160,6 @@ async fn empty_workspace_still_injects_the_empty_hint() {
     let (ctx, visitor) = ctx(
         Some(tmp.path()),
         Some(ws.path().to_string_lossy().as_ref()),
-        None,
         "@vfs/memory",
     );
     p.traverse(String::new(), ctx).await.unwrap();
@@ -197,7 +194,6 @@ async fn workspace_memory_is_injected_verbatim() {
     let (ctx, visitor) = ctx(
         Some(tmp.path()),
         Some(ws.path().to_string_lossy().as_ref()),
-        None,
         "@vfs/memory",
     );
     p.traverse(String::new(), ctx).await.unwrap();
@@ -231,7 +227,6 @@ async fn both_legs_inject_together() {
     let (ctx, visitor) = ctx(
         Some(tmp.path()),
         Some(ws.path().to_string_lossy().as_ref()),
-        None,
         "@vfs/memory",
     );
     p.traverse(String::new(), ctx).await.unwrap();
@@ -281,7 +276,6 @@ async fn disabled_workspace_skips_injection_but_keeps_the_mount() {
     let (ctx, visitor) = ctx(
         Some(tmp.path()),
         Some(ws.path().to_string_lossy().as_ref()),
-        None,
         "@vfs/memory",
     );
     p.clone().traverse(String::new(), ctx).await.unwrap();
@@ -303,78 +297,10 @@ async fn disabled_agent_skips_injection_but_keeps_the_mount() {
         },
     ));
 
-    let (ctx, visitor) = ctx(Some(tmp.path()), None, None, "@vfs/memory");
+    let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
     p.clone().traverse(String::new(), ctx).await.unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
-    assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
-}
-
-// ==================== 会话腿（会话作用域） ====================
-
-/// 会话记忆的落位来自 `ctx[SESSION_DIR]`，地址落在 memory 挂载点下
-#[tokio::test]
-async fn session_leg_injects_from_the_context_directory() {
-    let tmp = TempDir::new().unwrap();
-    let sess = TempDir::new().unwrap();
-    std::fs::write(
-        sess.path().join(session::SESSION_MEMORY_FILE),
-        "本会话用 UTC。",
-    )
-    .unwrap();
-    let p = plugin_in(tmp.path());
-
-    let ctx: Arc<dyn PluginInvokeRequest> =
-        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
-    ctx.set(VDFS_PARENT_ADDR, "@vfs/memory".to_string());
-    symbio_providers::attach_scope_providers(&*ctx, Some(tmp.path()), None, Some(sess.path()));
-    let visitor = Arc::new(DefaultToolVisitor::new());
-    ctx.set(
-        CAPABILITY_VISITOR,
-        Arc::clone(&visitor) as Arc<dyn Registry>,
-    );
-    p.traverse(String::new(), ctx).await.unwrap();
-
-    let segs = capability_prompts(&*visitor).await;
-    let sess_seg = &segs
-        .iter()
-        .find(|(n, _)| n == session::SEGMENT_NAME)
-        .expect("会话腿应注入")
-        .1;
-    assert!(sess_seg.contains("本会话用 UTC。"));
-    assert!(sess_seg.contains("@vfs/memory/SESSION.md"));
-    assert!(sess_seg.contains("【会话记忆】"));
-}
-
-/// 会话开关关掉 ⇒ 会话腿不注入（文件与挂载照旧可用）
-#[tokio::test]
-async fn disabled_session_skips_injection_but_keeps_the_mount() {
-    let tmp = TempDir::new().unwrap();
-    let sess = TempDir::new().unwrap();
-    std::fs::write(
-        sess.path().join(session::SESSION_MEMORY_FILE),
-        "会被忽略的会话记忆",
-    )
-    .unwrap();
-    let p = Arc::new(MemoryPlugin::new(
-        symbio_plugin_api::PluginDir::at(tmp.path().join(PLUGIN_ID_MEMORY), PLUGIN_ID_MEMORY),
-        MemoryConfig {
-            session_enabled: false,
-            ..MemoryConfig::default()
-        },
-    ));
-
-    let (ctx, visitor) = ctx(Some(tmp.path()), None, Some(sess.path()), "@vfs/memory");
-    p.clone().traverse(String::new(), ctx).await.unwrap();
-
-    assert!(
-        !capability_prompts(&*visitor)
-            .await
-            .iter()
-            .any(|(n, _)| n == session::SEGMENT_NAME),
-        "会话开关关掉后不应有会话记忆段"
-    );
     assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
 }
 

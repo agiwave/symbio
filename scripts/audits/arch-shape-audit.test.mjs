@@ -253,16 +253,16 @@ test('CS-004 只量内核文件集：域文件里的插件 id 字面量不判红
   const files = {
     [CORE_MOD]: 'mod alpha;\nmod gamma;\nmod kernel;\n',
     [ALPHA]: five,
-    'crates/symbio-platform/src/sdk/gamma/mod.rs': 'pub const G: &str = "session";\n',
+    'crates/symbio-platform/src/sdk/gamma/mod.rs': 'pub const G: &str = "agent";\n',
     [KERNEL]: '// core-kernel-files: alpha/mod.rs\n',
     'crates/symbio-platform/src/sdk/plugin/mod.rs': '',
-    'crates/symbio-plugin-session/src/.keep': '',
+    'crates/symbio-plugin-agent/src/.keep': '',
   }
   const ok = audit(files, { baseline: '5:5:0' })
   assert.equal(ok.status, 0, ok.stderr + ok.stdout)
 
   const bad = audit(
-    { ...files, [ALPHA]: five + 'pub const A: &str = "session";\n' },
+    { ...files, [ALPHA]: five + 'pub const A: &str = "agent";\n' },
     { baseline: '5:5:0' },
   )
   assert.equal(bad.status, 1, '同一字面量落进内核文件就必须红')
@@ -569,7 +569,7 @@ auditCase('CS-006：没有插件 crate 的夹具仓库 ⇒ 不适用，不许静
 // ==================== CS-010 内核不含业务名 ====================
 
 /** 一份最小的 `PLUGIN.yml`：`principal_<角色>: <owner>|<能力名+…>|<可见性>`。 */
-const PLUGIN_YML = 'principal_main: session/main|judge.intent+reply|thread_private\n'
+const PLUGIN_YML = 'principal_main: agent/main|judge.intent+reply|thread_private\n'
 
 /**
  * CS-010 夹具：内核文件集（`alpha`）+ 一个声明了 owner / 能力名的插件。
@@ -588,16 +588,16 @@ auditCase('CS-010：内核文件集写死能力名 ⇒ 红（能力坐标回流�
     baseline: '1:1:0',
   }), 1, [onStderr(/CS-010/), onStderr(/judge\.intent/)])
 
-auditCase('CS-010：内核文件集写死 owner ⇒ 红（主体坐标回流）', () => audit(bizFiles(ONE + 'pub const O: &str = "session/main";\n'), {
+auditCase('CS-010：内核文件集写死 owner ⇒ 红（主体坐标回流）', () => audit(bizFiles(ONE + 'pub const O: &str = "agent/main";\n'), {
     baseline: '1:1:0',
-  }), 1, [onStderr(/CS-010/), onStderr(/session\/main/)])
+  }), 1, [onStderr(/CS-010/), onStderr(/agent\/main/)])
 
 test('CS-010：同名子串（不带引号）与注释里的名字 ⇒ 不红（判业务坐标，不判措辞）', () => {
   const r = audit(
     bizFiles(
       ONE +
-        '// 见 `session/main` 的能力清单：judge.intent。\n' +
-        'pub fn f(owner: &str) -> bool {\n    owner.starts_with("session")\n}\n',
+        '// 见 `agent/main` 的能力清单：judge.intent。\n' +
+        'pub fn f(owner: &str) -> bool {\n    owner.starts_with("agent")\n}\n',
     ),
     { baseline: '1:1:0' },
   )
@@ -605,7 +605,7 @@ test('CS-010：同名子串（不带引号）与注释里的名字 ⇒ 不红（
 })
 
 auditCase('CS-010 只量内核文件集：域文件里的业务名字面量不判红', () => audit(
-    bizFiles(ONE, { 'crates/symbio-platform/src/sdk/beta/mod.rs': 'pub const N: &str = "session/main";\n' }),
+    bizFiles(ONE, { 'crates/symbio-platform/src/sdk/beta/mod.rs': 'pub const N: &str = "agent/main";\n' }),
     { baseline: '1:1:0' },
   ), 0, [/CS-010.*14 个|CS-010.*1 个 owner/])
 

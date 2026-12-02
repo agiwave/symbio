@@ -1,8 +1,8 @@
-//! 对话面契约 —— `session` ⇄ `classify` / `compose` 之间唯一的类型面
+//! 对话面契约 —— `agent` ⇄ `classify` / `compose` 之间唯一的类型面
 //!
 //! ## 为什么在契约层
 //!
-//! 契约的生产方是 `session`（它投影事实、发起调用），消费方是 `classify`（判决）与
+//! 契约的生产方是 `agent`（它投影事实、发起调用），消费方是 `classify`（判决）与
 //! `compose`（措辞）**两个**插件。依赖方 ≥ 2 且分处不同插件 ⇒ 它必须落在共享层
 //! （准入判据：插件之间不得互相 import，`plugin-entry-audit` 的 E-009 在守）。
 //!
@@ -38,7 +38,7 @@
 //!
 //! ## 运行现状（[`RunSnapshot`]）：**只放事实，不放判断**
 //!
-//! `Report` 的措辞要从"现在到哪一步了"组织出来，而那是 `session` 在**调用那一刻**
+//! `Report` 的措辞要从"现在到哪一步了"组织出来，而那是 `agent` 在**调用那一刻**
 //! 才知道的事实。因此它随请求带来，**不由插件去收集**——一旦这里出现一个判断字段
 //! （`needs_work: bool`…），措辞方就被赋予了决策权，而决策权必须留在有工具、
 //! 有上下文的编排层。
@@ -53,7 +53,7 @@
 //! ### 为什么 `ComposeRequest` 不带字数上限
 //!
 //! 答话的「短」由**提示词**约束，不由硬截断——截断会把句子切一半，比长一句更糟。
-//! 而 `session` 并没有比 `compose` 更好的字数知识：它唯一能给的那个数只能是从别处
+//! 而 `agent` 并没有比 `compose` 更好的字数知识：它唯一能给的那个数只能是从别处
 //! 抄来的常量。一个没有生产者的字段就是预留，不因为它是 `Option` 就例外。
 //!
 //! ## 新增字段为什么**不带** `deny_unknown_fields` 且带 `#[serde(default)]`
@@ -72,11 +72,11 @@ use crate::kernel::chat::chat_node::ChatNode;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecideRequest {
     /// 会话 id（插件据此取自己的上下文；两个插件都不持有会话状态）
-    pub session_id: String,
+    pub agent_id: String,
     /// 用户这一轮说的话；无用户输入时为 `None`（如后台触发的判定）
     #[serde(default)]
     pub utterance: Option<String>,
-    /// **对话线**投影（`session` 经 `context::conversation_view` 投影后随请求带来）。
+    /// **对话线**投影（`agent` 经 `context::conversation_view` 投影后随请求带来）。
     ///
     /// ## 为什么是投影而不是会话 id 自取
     ///
@@ -153,7 +153,7 @@ pub struct DecisionPlan {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParseVerdictRequest {
     /// 会话 id（插件据此取自己的上下文）。
-    pub session_id: String,
+    pub agent_id: String,
     /// 分类器的应答正文（自由文本）。
     pub text: String,
 }
@@ -169,9 +169,9 @@ pub struct ParseVerdictRequest {
 /// | 变体 | 产出方 | 为什么是它 |
 /// |---|---|---|
 /// | `Answered` / `Escalate` | `classify` | 判「用户这句话要不要派活」需要**语义**判断，而 `classify` 是那个能力 |
-/// | `Report` | `session` | 「该不该汇报」是**会话状态**上的判定（静默多久、跑了几轮、说过几次），`classify` 手里没有这些量；把它交给 `classify` 等于让它对一个已经定好的结论盖章 |
+/// | `Report` | `agent` | 「该不该汇报」是**会话状态**上的判定（静默多久、跑了几轮、说过几次），`classify` 手里没有这些量；把它交给 `classify` 等于让它对一个已经定好的结论盖章 |
 ///
-/// 因此本枚举是**编排层的执行面**，不是某个插件的私有出参：`session` 既能执行
+/// 因此本枚举是**编排层的执行面**，不是某个插件的私有出参：`agent` 既能执行
 /// 别人判出来的结果，也能自己判出 `Report`。两者对 `compose` 是同一种输入。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "verdict", rename_all = "snake_case")]
@@ -236,7 +236,7 @@ impl Verdict {
     }
 }
 
-/// **运行现状快照** —— `session` 在调用那一刻投影出来的事实（只放事实，见模块文档）。
+/// **运行现状快照** —— `agent` 在调用那一刻投影出来的事实（只放事实，见模块文档）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunSnapshot {
     /// 本轮**已完成**的工具轮次。
@@ -254,7 +254,7 @@ pub struct RunSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComposeRequest {
     /// 会话 id
-    pub session_id: String,
+    pub agent_id: String,
     /// 上游判决结果 —— 措辞**执行**判决，不重新判决
     pub verdict: Verdict,
     /// **对话线**投影（与 [`DecideRequest::context`] 同一份规则、同一个函数）。

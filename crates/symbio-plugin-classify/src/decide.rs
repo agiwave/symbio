@@ -108,7 +108,7 @@ fn normalize_word(raw: &str) -> String {
 
 /// 备好一次判决模型往返的**计划**（ 决策 2）。
 ///
-/// `context` 是**对话线**投影（`session` 经 `context::conversation_view` 投影后带来），
+/// `context` 是**对话线**投影（`agent` 经 `context::conversation_view` 投影后带来），
 /// 最后一条即本轮用户发言。它为空（仓外调用方直呼本路由）时退回「只用这句话」。
 ///
 /// 提示词与模型都来自**本插件自己的配置**（`config.rs`）：配置了 `model` 就用它
@@ -143,7 +143,7 @@ fn build_messages(utterance: &str, context: &[ChatNode]) -> Vec<PromptMessage> {
         .map(prompt_message)
         .collect();
 
-    // 投影已含本轮这句话时不再追加（正常路径：`session` 先把用户消息折进上下文再判）。
+    // 投影已含本轮这句话时不再追加（正常路径：`agent` 先把用户消息折进上下文再判）。
     let tail_matches = messages
         .last()
         .map(|m| m.role == "user" && m.text == utterance)

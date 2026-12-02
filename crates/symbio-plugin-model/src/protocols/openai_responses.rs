@@ -247,7 +247,7 @@ impl ModelProtocol for OpenaiResponsesProtocol {
     }
 
     /// 最大上下文探测：OpenAI 兼容网关（Ollama / LM Studio / vLLM 等）
-    /// 的上报值，供 session 侧 `min(用户设置, 服务上报)` 收敛使用
+    /// 的上报值，供 agent 侧 `min(用户设置, 服务上报)` 收敛使用
     async fn query_context_limit(&self, cfg: &ModelProviderConfig) -> Option<u32> {
         super::context_probe::probe_openai_compat_context(cfg).await
     }

@@ -9,8 +9,8 @@ impl: done
 
 # 上下文压缩能力包（compact）
 
-超水位时把本轮之前的上下文压成一份快照，落 `session.consolidated`。名册里它是「上下文
-压缩」那一格，形态是**两行债 + 一个端口执行体**——它不认识 session，也不改环。
+超水位时把本轮之前的上下文压成一份快照，落 `agent.consolidated`。名册里它是「上下文
+压缩」那一格，形态是**两行债 + 一个端口执行体**——它不认识 agent，也不改环。
 
 ## 它交什么
 
@@ -18,10 +18,10 @@ impl: done
 |---|---|---|
 | 端口族行 | `<port:compact>` → 执行体（读回摘要、落快照） | 环按端口名解析提供者 |
 | 债 | `compact-summarize`（`model.assist` 执行）、`compact-write`（本包执行） | 环按行取债、按端口派发 |
-| 事实 | `session.consolidated`（`message × progressed`） | 重建面把它折成折叠叶 |
+| 事实 | `agent.consolidated`（`message × progressed`） | 重建面把它折成折叠叶 |
 | 工具 / 路由 / 配置 | **无** | — |
 
-**为什么必须两行**：执行体归端口提供方。摘要执行体不认识 `session.consolidated`，
+**为什么必须两行**：执行体归端口提供方。摘要执行体不认识 `agent.consolidated`，
 本包的执行体也不生成摘要；一行做完等于让一个端口写另一个端口的事实。
 
 ## 口径
@@ -41,7 +41,7 @@ impl: done
 
 ## 已知项
 
-`session.consolidated` 的**声明 owner 由事实规范指定、写方是本包**（E-009 / CS-007 待裁）。
+`agent.consolidated` 的**声明 owner 由事实规范指定、写方是本包**（E-009 / CS-007 待裁）。
 因此 `PLUGIN.yml` 里没有 `shared_events`：名字不跨插件导出。
 
 ## 关联

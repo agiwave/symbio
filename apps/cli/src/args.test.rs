@@ -26,9 +26,9 @@ fn defaults_use_cwd_and_dot_symbio() {
 
 #[test]
 fn inline_and_separated_values_both_work() {
-    let a = run(&["--provider=x", "--session", "s1", "-m", "hi"]);
+    let a = run(&["--provider=x", "--agent", "s1", "-m", "hi"]);
     assert_eq!(a.provider.as_deref(), Some("x"));
-    assert_eq!(a.session.as_deref(), Some("s1"));
+    assert_eq!(a.agent.as_deref(), Some("s1"));
     assert_eq!(a.message.as_deref(), Some("hi"));
 }
 

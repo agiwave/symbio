@@ -14,8 +14,8 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
-  abortSession,
+  readAgentMessages,
+  abortAgent,
   waitFor,
   assert,
   defineCase,
@@ -50,7 +50,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    session: 'e2e-t7',
+    agent: 'e2e-t7',
     provider: PROVIDER_ID,
     gatewayPort: GATEWAY_PORT,
   });
@@ -63,9 +63,9 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     // ② 等会话真正开跑（LLM 收到请求）
     await waitFor(async () => (await llm.requests()).length >= 1, { what: '首轮 LLM 请求', timeoutMs: 20_000 });
 
-    // ③ 中止：走 gateway HTTP 边界（session_id 经 metadata 透传进 ctx）
+    // ③ 中止：走 gateway HTTP 边界（agent_id 经 metadata 透传进 ctx）
     //    入口 = 节点动作 `action(<会话地址>, "abort")`（input-face 双轨退役后唯一路径）
-    const ab = await abortSession(cli, 'e2e-t7');
+    const ab = await abortAgent(cli, 'e2e-t7');
     assert(ab.status === 200, `abort 调用应成功（${ab.status}: ${JSON.stringify(ab.body)?.slice(0, 200)}）`);
     assert(ab.body?.data?.ok === true, `abort 应真的停下一轮（ok = false 说明会话没在跑）：${JSON.stringify(ab.body)?.slice(0, 200)}`);
 
@@ -74,14 +74,14 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     // 在途状态，条件在发送后就恒真；中止节点出现才说明本轮真的收束了。
     await waitFor(
       async () => {
-        const msgs = (await readSessionMessages(cli, 'e2e-t7')) ?? [];
+        const msgs = (await readAgentMessages(cli, 'e2e-t7')) ?? [];
         return msgs.some((m) => m.status === 'aborted');
       },
       { what: '中止节点落格（本轮收束）', timeoutMs: 20_000 },
     );
 
     // ⑤ 不变量断言
-    const msgs = await readSessionMessages(cli, 'e2e-t7');
+    const msgs = await readAgentMessages(cli, 'e2e-t7');
     assertTranscriptInvariants(msgs, 'T7');
 
     // 中止落在**这一轮的终态**上：轮根（用户消息节点兼任轮组）带
@@ -112,7 +112,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     const root = await cli.invoke('vdfs/root', {});
     const rootPath = root.body?.data?.path;
     assert(typeof rootPath === 'string' && rootPath.length > 0, `vdfs/root 应返回根地址（${JSON.stringify(root.body)?.slice(0, 200)}）`);
-    const stat = await cli.invoke('vdfs/stat', { path: `${rootPath.replace(/\/+$/, '')}/session/e2e-t7` });
+    const stat = await cli.invoke('vdfs/stat', { path: `${rootPath.replace(/\/+$/, '')}/agent/e2e-t7` });
     const node = stat.body?.data;
     assert(!!node, `vdfs/stat 应返回会话节点（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
     assert(node.outcome === 'aborted', `会话节点 outcome 应为 aborted（实际 ${JSON.stringify(node.outcome)}）`);

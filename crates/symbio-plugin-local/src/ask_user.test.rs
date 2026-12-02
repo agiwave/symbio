@@ -24,7 +24,7 @@ fn ask_args() -> Value {
 
 /// 交互模式下 `ask_user` **返回意图与载荷，而不是一条通道**。
 ///
-/// 这是本批的要点：工具不再自建 Session 通道、不再自造节点 id。返回的
+/// 这是本批的要点：工具不再自建 Agent 通道、不再自造节点 id。返回的
 /// `failure_kind` 是编排层收口为 `WaitingUserAction` 的**唯一**判据，
 /// `prompt` 是提问卡的唯一内容来源。
 #[tokio::test]
@@ -38,7 +38,7 @@ async fn interactive_mode_returns_pending_intent_not_a_channel() {
         .expect("交互模式应成功返回");
 
     // 返回的是**工具结果本身**（意图 + 载荷），不再是 `PluginPayload` 多态载荷，
-    // 更不得是 Session 通道。
+    // 更不得是 Agent 通道。
     assert_eq!(
         data["failure_kind"],
         json!(symbio_plugin_api::failure_kind::NEEDS_INTERACTION),

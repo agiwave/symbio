@@ -25,7 +25,7 @@ Memory 管理智能体、工作区和会话三层动态记忆，并在模型请�
 |---|---|---|---|
 | 智能体记忆 | `MEMORY.md` | `MEMORY.md` | `AGENT_VDFS` |
 | 工作区记忆 | `MEMORY.md` | `WORKSPACE.md` | `WORKSPACE_VDFS` |
-| 会话记忆 | `MEMORY.md` | `SESSION.md` | `SESSION_VDFS` |
+| 会话记忆 | `MEMORY.md` | `AGENT.md` | `AGENT_VDFS` |
 
 三层可以同时挂载，相对地址相同但物理根独立。子树实例只读写子树自己的作用域；
 系统树与子树并集不会因同名文件冲突。
@@ -49,7 +49,7 @@ Memory 管理智能体、工作区和会话三层动态记忆，并在模型请�
 
 ## 测试入口
 
-主要实现位于 `src/plugin.rs`、`src/memory.rs`、`src/workspace.rs`、`src/session.rs` 与 `src/memory_file.rs`。
+主要实现位于 `src/plugin.rs`、`src/memory.rs`、`src/workspace.rs`、`src/agent.rs` 与 `src/memory_file.rs`。
 
 ```sh
 cargo test -p symbio-plugin-memory

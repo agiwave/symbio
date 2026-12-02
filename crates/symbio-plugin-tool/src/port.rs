@@ -59,25 +59,25 @@ use symbio_plugin_api::{
     CapabilityRiskLevel, DynVdfsProvider, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass,
     PortExecContext, PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb,
-    ABORT_SIGNAL, AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL,
-    SANDBOX_ID, SESSION_ID, SESSION_VDFS, TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
+    ABORT_SIGNAL, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST,
+    EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
     WORKSPACE_VDFS,
 };
 
-/// 存档作用域 provider：会话私有数据落 `SESSION_VDFS`（根 = session_dir）；
+/// 存档作用域 provider：会话私有数据落 `AGENT_VDFS`（根 = agent_dir）；
 /// 无会话的宿主态降级到 `WORKSPACE_VDFS`。都不在就不存档。宿主已在上下文注入三作用域
 /// provider；这里只取本插件需要的那一个，不再拿 `scratch_dir` 拼物理路径。
 fn archive_provider(exec: &PortExecContext) -> Option<DynVdfsProvider> {
     let ctx = exec.ctx.as_ref()?;
-    ctx.get(SESSION_VDFS)
+    ctx.get(AGENT_VDFS)
         .flatten()
         .or_else(|| ctx.get(WORKSPACE_VDFS).flatten())
 }
 
 /// 占位符取回地址用的会话 id：只作地址前缀，不参与存储寻址。
-fn archive_session_id(exec: &PortExecContext) -> Option<&str> {
-    let sid = exec.session_id.trim();
-    (!sid.is_empty()).then_some(sid)
+fn archive_agent_id(exec: &PortExecContext) -> Option<&str> {
+    let aid = exec.agent_id.trim();
+    (!aid.is_empty()).then_some(aid)
 }
 
 /// 端口名：名字住 `plugin-api` 的词汇面，提供者与消费方 import 同一常量。
@@ -831,13 +831,13 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     // 主体 = **发起这次调用的主体**（`ctx[AGENT_ID]` 的纯派生，与会话写侧同一取值口径），
     // 不是会话 id：立约格的 `from` 落在「谁许的诺」头上、声誉按主体聚合（DE-038），
     // 两者混用会把账记到会话名下。
-    let agent_id = exec.ctx.as_deref().and_then(|ctx| ctx.get(AGENT_ID));
-    let principal = symbio_plugin_api::principal_of(agent_id.as_deref());
+    let bound_agent_id = exec.ctx.as_deref().and_then(|ctx| ctx.get(BOUND_AGENT_ID));
+    let principal = symbio_plugin_api::principal_of(bound_agent_id.as_deref());
     // 承诺对象 = **这条消息的来源主体**（`to` 是数据，不是写死的常量）。
     // 宿主已在句柄束里解析好（`PortExecHandles.source`）；空 = 本机用户发起，
     // 回落会话身份（旧口径的唯一保留处，不是第二套默认）。
     let source = if exec.source.trim().is_empty() {
-        exec.session_id.clone()
+        exec.agent_id.clone()
     } else {
         exec.source.clone()
     };
@@ -1001,24 +1001,24 @@ fn approved_resume_exec(
             }
         }
     };
-    let session_id = request
-        .get(SESSION_ID)
+    let agent_id = request
+        .get(AGENT_ID)
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
-            let value = exec.session_id.trim();
+            let value = exec.agent_id.trim();
             (!value.is_empty()).then(|| value.to_string())
         });
     let grant = ApprovalGrant::issue(
         call_id,
         canonical_tool,
         original_args,
-        session_id.clone(),
+        agent_id.clone(),
         policy_binding,
         Duration::from_secs(60),
     );
     let approved_ctx = request.fork();
-    if let Some(session_id) = session_id {
-        approved_ctx.set(SESSION_ID, session_id);
+    if let Some(agent_id) = agent_id {
+        approved_ctx.set(AGENT_ID, agent_id);
     }
     grant.attach(&approved_ctx);
     let mut approved_exec = exec.clone();
@@ -1043,7 +1043,7 @@ async fn finish(
     success: bool,
     pending: Option<serde_json::Value>,
     provider: Option<&DynVdfsProvider>,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> PortOutcome {
     let (text, guard) = match &pending {
         Some(_) => (
@@ -1055,7 +1055,7 @@ async fn finish(
             }),
         ),
         None => {
-            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, provider, session_id).await;
+            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, provider, agent_id).await;
             (
                 guarded.text,
                 serde_json::json!({
@@ -1108,11 +1108,11 @@ async fn finish_with(
     success: bool,
     pending: Option<serde_json::Value>,
     provider: Option<&DynVdfsProvider>,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
     failure_kind: Option<&str>,
     why: &str,
 ) -> PortOutcome {
-    let mut out = finish(raw, success, pending, provider, session_id).await;
+    let mut out = finish(raw, success, pending, provider, agent_id).await;
     if let Some(fact) = out.facts.first_mut().and_then(|f| f.as_object_mut()) {
         if let Some(kind) = failure_kind {
             fact.insert("failure_kind".into(), serde_json::json!(kind));
@@ -1282,7 +1282,7 @@ fn protocol_input(payload: &serde_json::Value) -> Option<ProtocolInput<'_>> {
 async fn refuse_protocol(
     protocol: ProtocolInput<'_>,
     provider: Option<&DynVdfsProvider>,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> Option<PortOutcome> {
     if protocol.id_missing {
         plugin_error!("tool", "[Tool] 协议失败：模型未返回工具调用 id");
@@ -1292,7 +1292,7 @@ async fn refuse_protocol(
                 false,
                 None,
                 provider,
-                session_id,
+                agent_id,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -1307,7 +1307,7 @@ async fn refuse_protocol(
                 false,
                 None,
                 provider,
-                session_id,
+                agent_id,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -1331,7 +1331,7 @@ async fn refuse_protocol(
             false,
             None,
             provider,
-            session_id,
+            agent_id,
             Some(failure_kind::ERROR),
             "参数 JSON 解析失败，未执行",
         )
@@ -1459,17 +1459,17 @@ struct ExecWindow {
 /// 执行窗口按**会话**分格（DE-048 ）。
 ///
 /// 不分格会在委派时死锁：父会话的 `agent_run` 持写侧窗口、等子会话跑完，而子会话的
-/// 工具调用又来抢同一把锁。子会话有独立的 `SESSION_ID`，格子因此天然不互相等待；
+/// 工具调用又来抢同一把锁。子会话有独立的 `AGENT_ID`，格子因此天然不互相等待；
 /// 同会话内部的写侧独占则保持不变。
 static WINDOWS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, Arc<ExecWindow>>>,
 > = std::sync::OnceLock::new();
 
-fn window_for(session_id: &str) -> Arc<ExecWindow> {
+fn window_for(agent_id: &str) -> Arc<ExecWindow> {
     let map = WINDOWS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
     guard
-        .entry(session_id.to_string())
+        .entry(agent_id.to_string())
         .or_insert_with(|| {
             Arc::new(ExecWindow {
                 gate: tokio::sync::RwLock::new(()),
@@ -1484,8 +1484,8 @@ static RESUME_CLAIMS: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::ne
 struct ResumeClaim(String);
 
 impl ResumeClaim {
-    fn acquire(session_id: &str, answer_id: &str) -> Option<Self> {
-        let key = format!("{session_id}\0{answer_id}");
+    fn acquire(agent_id: &str, answer_id: &str) -> Option<Self> {
+        let key = format!("{agent_id}\0{answer_id}");
         let claims = RESUME_CLAIMS.get_or_init(|| std::sync::Mutex::new(HashSet::new()));
         claims
             .lock()
@@ -1678,7 +1678,7 @@ impl ToolPort {
             };
         }
         let Some(_resume_claim) =
-            ResumeClaim::acquire(archive_session_id(&exec).unwrap_or_default(), &answer.id)
+            ResumeClaim::acquire(archive_agent_id(&exec).unwrap_or_default(), &answer.id)
         else {
             return PortOutcome {
                 facts: Vec::new(),
@@ -1707,7 +1707,7 @@ impl ToolPort {
         }
         let original_args = artifact_args(&artifact.payload);
         let archive_vdfs = archive_provider(&exec);
-        let sid = archive_session_id(&exec);
+        let aid = archive_agent_id(&exec);
         // 分岔的判据是事实里的 `kind`（动作闭集 `answer | approve | deny`），不是
         // 债行载荷：债表只问存在性、不读载荷，动作语义由写方落成具体事实。
         let (outcome, run_args) = match kind.as_str() {
@@ -1718,12 +1718,12 @@ impl ToolPort {
                     true,
                     None,
                     archive_vdfs.as_ref(),
-                    sid,
+                    aid,
                 )
                 .await,
                 original_args,
             ),
-            // 批准：只签发绑定原 call/tool/args/session/profile 的内存一次性凭据；
+            // 批准：只签发绑定原 call/tool/args/agent/profile 的内存一次性凭据；
             // 不把 approved 写进 args，也不修改会话 ctx。正常执行仍经过 GatedExecutor。
             "approve" => {
                 let Some(canonical_tool) = canonical_tool_for_resume(&exec, &tool_name).await
@@ -1775,7 +1775,7 @@ impl ToolPort {
                             false,
                             None,
                             archive_vdfs.as_ref(),
-                            sid,
+                            aid,
                             Some(failure_kind::PERMISSION_DENIED),
                             &reason,
                         )
@@ -1797,7 +1797,7 @@ impl ToolPort {
                         false,
                         None,
                         archive_vdfs.as_ref(),
-                        sid,
+                        aid,
                         // 判决词（线上契约，与 `Authz::Denied{detail:"user_rejected"}` 同一词）。
                         Some("user_rejected"),
                         "",
@@ -1901,7 +1901,7 @@ impl ToolPort {
                     false,
                     None,
                     overflow_archive.as_ref(),
-                    archive_session_id(&exec),
+                    archive_agent_id(&exec),
                     Some(failure.kind),
                     "",
                 )
@@ -2020,7 +2020,7 @@ impl ToolPort {
             .cloned()
             .unwrap_or(serde_json::Value::Null);
         let archive_vdfs = archive_provider(&exec);
-        let sid = archive_session_id(&exec);
+        let aid = archive_agent_id(&exec);
         // 授权专用入口（环的 gate 调用）：只判一次、只落一条授权事实，**不执行、
         // 不写 `sent`**。这是环上唯一的下判点——拒绝的债因此没有 `sent` 可等，
         // 由 `deny-tools` 直接以 `failed{denied}` 关账。
@@ -2046,7 +2046,7 @@ impl ToolPort {
         }
         // 协议失败：判定与措辞都在执行体（DE-048 ）。环只搬原始读数与兜底 id。
         if let Some(protocol) = protocol_input(&payload) {
-            if let Some(out) = refuse_protocol(protocol, archive_vdfs.as_ref(), sid).await {
+            if let Some(out) = refuse_protocol(protocol, archive_vdfs.as_ref(), aid).await {
                 return out;
             }
         }
@@ -2087,7 +2087,7 @@ impl ToolPort {
                     false,
                     None,
                     archive_vdfs.as_ref(),
-                    sid,
+                    aid,
                     Some("blocked"),
                     &why,
                 )
@@ -2103,7 +2103,7 @@ impl ToolPort {
                 false,
                 None,
                 archive_vdfs.as_ref(),
-                sid,
+                aid,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -2167,7 +2167,7 @@ impl ToolPort {
                 false,
                 None,
                 archive_vdfs.as_ref(),
-                sid,
+                aid,
             )
             .await;
         };
@@ -2179,7 +2179,7 @@ impl ToolPort {
                     false,
                     None,
                     archive_vdfs.as_ref(),
-                    sid,
+                    aid,
                 )
                 .await
             }
@@ -2252,7 +2252,7 @@ impl ToolPort {
                         false,
                         None,
                         archive_vdfs.as_ref(),
-                        sid,
+                        aid,
                         Some("blocked"),
                         &why,
                     )
@@ -2279,7 +2279,7 @@ impl ToolPort {
                 .as_ref()
                 .map(|reader| reader.events())
                 .unwrap_or_default();
-            let principal = symbio_plugin_api::principal_of(ctx.get(AGENT_ID).as_deref());
+            let principal = symbio_plugin_api::principal_of(ctx.get(BOUND_AGENT_ID).as_deref());
             // 读侧：闸要的结论从**本会话事实切片**折出来（只读 `reader.events()`）。
             // 判的是调用方主体的 `assign.work`，不解析工具参数里的目标——闸与目标是否存在无关。
             let readings =
@@ -2308,8 +2308,8 @@ impl ToolPort {
             }
         }
 
-        let session_id = ctx.get(SESSION_ID).unwrap_or_default();
-        let window = window_for(&session_id);
+        let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+        let window = window_for(&agent_id);
         let read_only = matches!(risk, Some(CapabilityRiskLevel::Low));
         let _shared = if read_only {
             Some(window.gate.read().await)
@@ -2358,7 +2358,6 @@ impl ToolPort {
         tool_ctx.set(VDFS_CALLER, VdfsCaller::Model);
         tool_ctx.set(WORKDIR, workdir);
         tool_ctx.set(AGENT_ID, agent_id);
-        tool_ctx.set(SESSION_ID, session_id);
         tool_ctx.set(TOOL_CALL_ID, tool_call_id.clone());
         // 工具卡在转写里的节点地址（挂靠锚）。与 wire id 分键：许多 OpenAI 兼容
         // 网关跨轮复用 `call_0` 这类短 wire id，转写树的挂靠必须指向卡的真实
@@ -2473,7 +2472,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), sid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
                 }
                 _ = tokio::time::sleep(std::time::Duration::from_secs(TOOL_EXEC_IDLE_TIMEOUT_SECS)) => {
                     let now = progress.emitted();
@@ -2500,7 +2499,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), sid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
                 }
             }
         };
@@ -2520,7 +2519,7 @@ impl ToolPort {
                                 &ctx,
                             )
                             .await;
-                            return finish(text, false, None, archive_vdfs.as_ref(), sid).await;
+                            return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
                         }
                     };
                     let pending = pending_prompt_from(&data);
@@ -2573,7 +2572,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    finish(res, true, pending, archive_vdfs.as_ref(), sid).await
+                    finish(res, true, pending, archive_vdfs.as_ref(), aid).await
                 }
                 _ => {
                     let text = "Error: Unexpected payload type".to_string();
@@ -2585,7 +2584,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    finish(text, false, None, archive_vdfs.as_ref(), sid).await
+                    finish(text, false, None, archive_vdfs.as_ref(), aid).await
                 }
             },
             Err(e) => {
@@ -2606,7 +2605,7 @@ impl ToolPort {
                     &ctx,
                 )
                 .await;
-                finish(text, false, None, archive_vdfs.as_ref(), sid).await
+                finish(text, false, None, archive_vdfs.as_ref(), aid).await
             }
         }
     }
@@ -2614,7 +2613,7 @@ impl ToolPort {
 
 /// 本轮暴露快照的别名表（内部端口身份 → 模型侧别名）。
 ///
-/// 只读本轮 `session.config` 里由模型插件投影、session 落格的那一份——
+/// 只读本轮 `agent.config` 里由模型插件投影、agent 落格的那一份——
 /// 清单、四个协议的下行序列化与这里的返回解析读同一份数据，插件停用 / 撤权 /
 /// MCP 变化后的旧调用不会静默绑到同名新实现。没有快照 ⇒ 空表 ⇒ 解析失败落失败
 /// 事实；**不重建、不投影**：字符集规则只有一个 owner（模型插件）。
@@ -2626,7 +2625,7 @@ fn exposure_aliases(exec: &PortExecContext) -> std::collections::BTreeMap<String
         .facts()
         .into_iter()
         .rev()
-        .find(|f| f.kind == symbio_plugin_api::events::EVENT_SESSION_CONFIG)
+        .find(|f| f.kind == symbio_plugin_api::events::EVENT_AGENT_CONFIG)
         .and_then(|fact| fact.payload.get("tool_aliases").cloned())
         .and_then(|value| serde_json::from_value(value).ok())
         .unwrap_or_default()
@@ -2686,7 +2685,6 @@ fn is_safe_log_key(key: &str) -> bool {
             | "paths"
             | "workdir"
             | "cwd"
-            | "session_id"
             | "agent_id"
             | "tool_call_id"
             | "timeout"

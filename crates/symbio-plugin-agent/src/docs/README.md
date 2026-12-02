@@ -1,16 +1,16 @@
 ---
 kind: design
 id: crates/symbio-plugin-agent/src/docs/README
-title: Session 插件文档
+title: Agent 插件文档
 status: active
 created: 2026-09-16
-lists: [session-docs=owner]
+lists: [agent-docs=owner]
 impl: done
 ---
 
-# Session 插件文档
+# Agent 插件文档
 
-本目录是 **session 插件相关知识的唯一归处**（高内聚：会话的机制、设计、审计、性能、模块分工都在这里，
+本目录是 **agent 插件相关知识的唯一归处**（高内聚：会话的机制、设计、审计、性能、模块分工都在这里，
 不再散落在系统级 `docs/`）。系统级目录只保留跨模块规范（VDFS / 传输层等）。
 
 ## 与 `../README.md` 的分工
@@ -22,7 +22,7 @@ impl: done
 
 ## 文档清单
 
-<!-- list:session-docs owner -->
+<!-- list:agent-docs owner -->
 
 | 文档 | 状态 | 一句话 |
 |---|---|---|
@@ -31,8 +31,8 @@ impl: done
 | [DE-108-turn-tool-mechanisms](108-turn-tool-mechanisms.md "DE-108-turn-tool-mechanisms") | 现行机制 | 工具失败如何回传（信息性、不中断循环）、Turn 终态如何定 |
 | [DE-113-heartbeat-mechanism](../../../symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism") | 现行设计 | 会话空闲心跳：调度语义、设置工具、CLI 守护模式、homedir 传导 |
 | [DE-106-perf](106-perf.md "DE-106-perf") | 现行设计 | 会话/转写的前端性能设计 + 存储拆分（元数据与消息分文件，清单慢的根因解药） |
-| [DE-109-vdfs-session-messages](109-vdfs-session-messages.md "DE-109-vdfs-session-messages") | 现行设计 | 会话消息的 VDFS 化：转写即列表、流式即追加；地址与节点形状、变更语义、不变量 |
-| [DE-107-session-options](107-session-options.md "DE-107-session-options") | 现行规范 | 会话选项 = 会话配置表单：同一份 `DetailDefinition` 的两种渲染形态（选项栏 / 详情页），三条通路（`node.schema` / `attributes.metadata` / `vdfs/write`），收集走统一 `Registry`（选项行）|
+| [DE-109-vdfs-agent-messages](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages") | 现行设计 | 会话消息的 VDFS 化：转写即列表、流式即追加；地址与节点形状、变更语义、不变量 |
+| [DE-107-agent-options](107-agent-options.md "DE-107-agent-options") | 现行规范 | 会话选项 = 会话配置表单：同一份 `DetailDefinition` 的两种渲染形态（选项栏 / 详情页），三条通路（`node.schema` / `attributes.metadata` / `vdfs/write`），收集走统一 `Registry`（选项行）|
 
 > **主循环旧设计的去向**（原 DE-102「会话核心循环」已退场，实现随环收口删除）：债的挑选与偿还住
 > `crates/symbio-providers/src/orchestrator/ring/engine.rs`（驱动在 `crates/symbio-runtime/src/host/entry.rs`），一轮的装配与
@@ -44,13 +44,13 @@ impl: done
 - **要改核心循环** → `crates/symbio-providers/src/orchestrator/mod.rs`（环的形状与收口点）→ [../README.md](../../README.md "crates/symbio-plugin-agent/README") 五大策略 → [`017-module-layout.md`](104-module-layout.md "DE-104-module-layout") 找文件落点
 - **要改压缩** → [`014-context-compression-design.md`](101-context-compression-design.md "DE-101-context-compression-design")（分层与不变量）→ [../README.md](../../README.md "crates/symbio-plugin-agent/README")（阈值与函数）
 - **要查历史为什么这么改** → 已归档的审计与迁移记录（见上表下方），以及 `git log --grep=<词>` / `git log -S<符号>`（本仓库不另维护变更日志）
-- **要动前端转写/会话列表** → [`019-perf.md`](106-perf.md "DE-106-perf") → [`022-vdfs-session-messages.md`](109-vdfs-session-messages.md "DE-109-vdfs-session-messages")
+- **要动前端转写/会话列表** → [`019-perf.md`](106-perf.md "DE-106-perf") → [`022-vdfs-agent-messages.md`](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")
 
 ## 约定
 
 - **路径书写**：本目录内引用同目录文档用 `./x.md`，引用插件 `README.md` 用 `../README.md`，
  引用系统级文档用 `../../../../../docs/...`。代码注释里的文档路径统一用**仓库根相对**写法
  <!-- doc-link-allow D-006: 以下两个反引号路径是"路径该怎么写"的示意，并非入链 -->
- （`crates/symbio-plugin-session/src/docs/x.md`），插件内部注释可用 `docs/x.md`。
+ （`crates/symbio-plugin-agent/src/docs/x.md`），插件内部注释可用 `docs/x.md`。
 - **新增文档**：放本目录，并在上表登记一行；改完跑 `node scripts/audits/doc-link-audit.mjs --strict`。
 - **历史实施记录**不写在这里——历史归 `git log`（本仓不设归档目录）。

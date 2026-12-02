@@ -133,7 +133,7 @@ impl NodeStatus {
     ///
     /// ## 为什么需要它
     ///
-    /// VDFS 节点投影（`crates/symbio-plugin-session/src/plugin/nodes.rs::message_status`）要把状态
+    /// VDFS 节点投影（`crates/symbio-plugin-agent/src/plugin/nodes.rs::message_status`）要把状态
     /// 写进 `VdfsNode.status`，而前端按同一套词读回。若那里手写字符串字面量，
     /// 枚举改名时就会出现「存储写 `streaming`、节点报 `streaming` 之外的词」
     /// 这种**编译期看不见**的分叉。
@@ -154,7 +154,7 @@ impl NodeStatus {
     /// [`Self::as_str`] 的逆：状态词 → 枚举。未知词返回 `None`。
     ///
     /// 存在的理由与 `as_str` 是同一条的另一半：VDFS 变更**不带载荷**，
-    /// 消费端拿到 `<sid>/message/<mid>` 的 `updated` 后只能回读**节点**
+    /// 消费端拿到 `<aid>/message/<mid>` 的 `updated` 后只能回读**节点**
     /// （`stat`），而节点上承载状态的是那个**词**。把它解析回枚举若在每个消费端
     /// 各手写一次 match，词表就又有了第二份定义。
     pub fn of(word: &str) -> Option<Self> {
@@ -278,7 +278,7 @@ pub struct ChatNode {
     /// 所有存量消息从视图里消失，那是拿接线覆盖旧行为（DE-038 §4 平凡值要求逐字一致）。
     ///
     /// **读侧兼容**：wire 上历史 `messages.json` 里的
-    /// 裸字符串（`"agent:main"` / `"user"` / `"session/main"`）由 [`Principal::deserialize`]
+    /// 裸字符串（`"agent:main"` / `"user"` / `"agent/main"`）由 [`Principal::deserialize`]
     /// 一次性映射成结构体；写侧一律构造 `Principal`，序列化只出对象形态。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<Principal>,
@@ -303,7 +303,7 @@ pub struct ChatNode {
     /// ## 与 `content` 互斥，语义由字段本身给出
     ///
     /// 一帧里两者**绝不同时出现**——同帧携带即协议违例，唯一写入点
-    /// （`crates/symbio-plugin-session/src/transcript.rs::Transcript::apply`）报错丢弃。
+    /// （`crates/symbio-plugin-agent/src/transcript.rs::Transcript::apply`）报错丢弃。
     /// 消费端因此永远不必从帧的形状里推断「该拼接还是该替换」：
     ///
     /// | 字段 | 语义 | 用在哪 |
@@ -319,7 +319,7 @@ pub struct ChatNode {
     /// - 存储方向：`content` 是「全部」。
     ///
     /// 「delta 永不落盘」不是发射方的自律，而是持久层的不变量——
-    /// `chat_session::write::ensure_durable_states` 在写入点直接拒绝携带 `delta` 的消息。
+    /// `chat_agent::write::ensure_durable_states` 在写入点直接拒绝携带 `delta` 的消息。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delta: Option<String>,
 
@@ -361,7 +361,7 @@ pub struct ChatNode {
     ///
     /// ## 为什么不落存储
     ///
-    /// 它由会话的**交付出口**从节点已有的 `meta` 数字现算（`crates/symbio-plugin-session/src/stats_reading.rs`），
+    /// 它由会话的**交付出口**从节点已有的 `meta` 数字现算（`crates/symbio-plugin-agent/src/stats_reading.rs`），
     /// 存储与事件里的节点永不含这一格——与 `title`/`icon`/`actions` 同一条纪律
     /// （呈现不是事实），改一次文案不必迁移历史，存量会话重新读到就带行。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -390,14 +390,14 @@ pub struct ChatNode {
     ///
     /// **字段在本层，分配策略不在**：本结构是**跨栈 schema**（前端逐字段镜像），
     /// 故 `seq` 必须在这里；而「怎么分配、什么时候补号、整表重写时谁让位」是
-    /// 会话存储的实现策略，住在 session 插件的 `chat_session.rs`
+    /// 会话存储的实现策略，住在 agent 插件的 `chat_agent.rs`
     /// （`max_seq` / `assign_seq`，与两条写入路径 `append_messages` /
     /// `replace_messages` 同处一文件）。core 只声明**存在一个顺序锚点**，
     /// 不规定它怎么被算出来。
     ///
     /// **进到这一格的号有四套来源**（权威号 / 快照槽位号 / 在途号 / 重建号，另有一个
     /// 同名但属于事件层的 WAL `Seq`）——谁是分配者、谁何时作废，归一表在
-    /// `crates/symbio-plugin-session/src/docs/109-vdfs-session-messages.md` §3.3，本处不复述。
+    /// `crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md` §3.3，本处不复述。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seq: Option<i64>,
 
@@ -409,7 +409,7 @@ pub struct ChatNode {
     /// ## 为什么节点 id 不能直接用它
     ///
     /// 许多 OpenAI 兼容网关**跨轮复用** `call_0` / `call_xxx` 这类短 id。而消息
-    /// id 在三处被当作**唯一键**：VDFS 地址（`<sid>/message/<mid>`）、前端 store
+    /// id 在三处被当作**唯一键**：VDFS 地址（`<aid>/message/<mid>`）、前端 store
     /// （按 id 的 map）、消费循环的在途合并。wire id 直接当节点 id 会让下一轮
     /// 的同 id 工具调用更新到上一轮的老节点（后端 `Vec` 存储不撞，刷新后"自愈"
     /// ——正是"后端正常、前端显示混乱"的根源）。
@@ -422,7 +422,7 @@ pub struct ChatNode {
     ///
     /// `#[serde(skip)]` 让它**不进出** `ChatNode` 的序列化形状——前端从不消费它
     /// （过去只是 copy-through 到 store），LLM 请求构造侧仍走 Rust 结构体字段读取。
-    /// VDFS 属性投影（`crates/symbio-plugin-session/src/plugin/nodes.rs`）与 WAL 事件载荷
+    /// VDFS 属性投影（`crates/symbio-plugin-agent/src/plugin/nodes.rs`）与 WAL 事件载荷
     /// （`turn_runner.rs::artifact.added`）**独立于本字段的 serde 属性**，仍把
     /// wire id 写进 `attributes.tool_call_id` / 事件 `tool_call_id` 键——那是后端
     /// 到后端的存储形状，不是前端 wire。宿主侧的 `message_of_node` 逆投影照原路读回。
@@ -432,7 +432,7 @@ pub struct ChatNode {
 
 /// 会话恢复动作。
 ///
-/// 统一覆盖所有"非普通消息"的用户主动操作（与 `session_chat::Request.message` 互斥）：
+/// 统一覆盖所有"非普通消息"的用户主动操作（与 `agent_chat::Request.message` 互斥）：
 /// - `RetrySubtree`：LLM 失败重试（靶子节点那一支**留在树里**，另开新的一支重走 LLM 请求）
 /// - `Retry`：工具执行失败后重试（用原 args）
 /// - `Approve` / `Reject`：confirm 审批的批准/拒绝
@@ -480,9 +480,9 @@ pub enum ResumeAction {
     RetryCompaction,
 }
 
-/// 会话恢复请求（与 `session_chat::Request.message` 互斥；存在时走 resume 分支）。
+/// 会话恢复请求（与 `agent_chat::Request.message` 互斥；存在时走 resume 分支）。
 ///
-/// 由 session 编排层随请求透传，最终在 loop 插件的会话循环
+/// 由 agent 编排层随请求透传，最终在 loop 插件的会话循环
 /// （`旧会话循环`）的 turn 循环前由唤醒支
 /// （`旧唤醒支`）处理。
 #[derive(Debug, Serialize, Deserialize, Clone)]

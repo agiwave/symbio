@@ -7,7 +7,7 @@
  * 相应批次 登记的原始问题：**出口判据是
  * 「测试有没有过」，不是「用户看见的数变了没有」**。[DE-016 §8.3](../../docs/003-design/016-工程落地与验证.md "DE-016-工程落地与验证") 那张逐阶出口表有 14 行
  * 指标， measured 方式一栏全是「埋点 / 日志扫描 / 投影比对 / 单测」——**没有一行说得出
- * 用户在界面上读哪里**。而 `session/stats` 这个只读口早就存在（八列 + 四列），
+ * 用户在界面上读哪里**。而 `agent/stats` 这个只读口早就存在（八列 + 四列），
  * 读数列与出口指标之间**没有任何东西在对账**。
  *
  * 本脚本就是那一层对账。它不判「产品判断对不对」（纪律 4：那不可机械化），
@@ -20,7 +20,7 @@
  *
  * | 码 | 判什么 |
  * |---|---|
- * | SX-001 | 出口表指认了 `session/stats` 里不存在的列 ⇒ 红（指认漂移 / 列被改名） |
+ * | SX-001 | 出口表指认了 `agent/stats` 里不存在的列 ⇒ 红（指认漂移 / 列被改名） |
  * | SX-002 | 规则源读不出（出口表 / `stats.rs` 的固定字段 / `submit_reports!` 的 `slot` 提取失败）⇒ exit 2 |
  * | SX-003 | 反向自检用：出口表本身形状不对（没有那一列 / 没有 `阶` 头）⇒ exit 2 |
  * | SX-004 | 无用户可见读数的出口（`—`）行数超过 `MISSING_BASELINE` ⇒ 红；低于时提示同批下调 |
@@ -42,7 +42,7 @@
  * 退出码：0 = 通过；1 = SX-001；2 = 范围读不出（**不退化成「什么都没检查」**）。
  */
 // 判据码命名空间（登记表 docs/004-ref/GATE_CODES.md 由这些行生成，判据见 gate-codes-audit.mjs）
-// @ns SX SLO 出口表 vs session/stats 读数列（用户可见出口）
+// @ns SX SLO 出口表 vs agent/stats 读数列（用户可见出口）
 // @codes SX-001 SX-002 SX-003 SX-004
 // @gate weekly
 
@@ -58,7 +58,7 @@ const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const REPO_ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
 
 const PLAN04_REL = path.join('docs', '003-design', '016-工程落地与验证.md')
-const STATS_REL = path.join('crates', 'symbio-plugin-session', 'src', 'stats.rs')
+const STATS_REL = path.join('crates', 'symbio-plugin-agent', 'src', 'stats.rs')
 
 /** 出口表的表头第一格——用它定位 §1.3 那张表（全文只有一张以此为头的表）。 */
 const TABLE_ANCHOR = '阶'
@@ -73,11 +73,11 @@ const EXIT_HEAD = '用户可见出口'
 const MISSING_BASELINE = 9
 
 /**
- * `session/stats` 的读数列集合。
+ * `agent/stats` 的读数列集合。
  *
  * 两个来源，都不是手上的一份清单：
  *
- * 1. `stats.rs` 的两个 `#[derive(Serialize)]` 结构体：`SessionStats` 的**固定** `pub`
+ * 1. `stats.rs` 的两个 `#[derive(Serialize)]` 结构体：`AgentStats` 的**固定** `pub`
  *    字段（顶层列）与 `TierRow`（`tiers` 列的子列）。带 `#[serde(flatten)]` 的容器
  *    字段（`reports`）不是列本身，排除——它的键见来源 2。
  * 2. **报表登记**（``）：全仓 `crates/**` 里每条 `submit_reports!` 的 `slot: "…"`。
@@ -125,7 +125,7 @@ export function readColumns(root) {
     return names.length ? names : null
   }
 
-  const top = fieldsOf('SessionStats')
+  const top = fieldsOf('AgentStats')
   const tier = fieldsOf('TierRow')
   const slots = readReportSlots(root)
   if (!top || !tier || !slots) return null
@@ -204,7 +204,7 @@ function columnsOf(cell) {
   return out
 }
 
-console.log('--- slo-exit-audit: SLO 出口表的用户可见指标 vs session/stats 读数列 ---')
+console.log('--- slo-exit-audit: SLO 出口表的用户可见指标 vs agent/stats 读数列 ---')
 
 const rows = readExitRows(REPO_ROOT)
 const columns = readColumns(REPO_ROOT)
@@ -233,7 +233,7 @@ for (const row of rows) {
       console.log(
         red(
           `[ERROR] SX-001 ${row.stage} 的「${EXIT_HEAD}」指认了 \`${name}\`，` +
-            `而 session/stats 没有这一列 ⇒ 指认漂移（列被改名 / 出口还没建就写上了）`,
+            `而 agent/stats 没有这一列 ⇒ 指认漂移（列被改名 / 出口还没建就写上了）`,
         ),
       )
     }

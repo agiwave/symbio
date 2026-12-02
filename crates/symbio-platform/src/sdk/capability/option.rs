@@ -11,8 +11,8 @@
 //! `put` / `get` / `list` 三个方法（DE-025）。
 //!
 //! ```text
-//! session ──collect_options(parent, ctx)──▶ parent.traverse(available_options)
-//!                                             ├─ session : 工作目录 / 运行模式 / 风险等级 / 心跳
+//! agent ──collect_options(parent, ctx)──▶ parent.traverse(available_options)
+//!                                             ├─ agent : 工作目录 / 运行模式 / 风险等级 / 心跳
 //!                                             ├─ agent   : 智能体选择
 //!                                             └─ model   : Model 选择
 //! ```
@@ -23,9 +23,9 @@
 //!
 //! | 符号 | 消费方 | 为什么在这里 |
 //! |---|---|---|
-//! | [`capability_option_fields`] | session（读产物拼表单） | 选项行住全插件共用的能力表，读法是跨插件协议 |
+//! | [`capability_option_fields`] | agent（读产物拼表单） | 选项行住全插件共用的能力表，读法是跨插件协议 |
 //!
-//! 写侧是 `put(CapabilityRow::option(order, 字段))`（写入者 = agent / model / session
+//! 写侧是 `put(CapabilityRow::option(order, 字段))`（写入者 = agent / model / agent
 //! 各自在 `traverse` 里注册字段），键 `OPTION_VISITOR` 的值类型是 `Registry`。
 //!
 //! 端点字面量
@@ -36,13 +36,13 @@
 //! 而**收集器实现**落在全表共用的 `DefaultToolVisitor`（`sdk/collectors/`）——
 //! 它的**写入者是全体插件**（在 `traverse` 里注册字段），安装它的宿主只是其中之一，
 //! 故不隶属于任何插件。
-//! **收集管线**（`collect_options` / `collect_capabilities`）只有 session 一个消费方，
-//! 按「依赖方数量」判据下沉到 `crates/symbio-plugin-session/src/capabilities.rs`。
+//! **收集管线**（`collect_options` / `collect_capabilities`）只有 agent 一个消费方，
+//! 按「依赖方数量」判据下沉到 `crates/symbio-plugin-agent/src/capabilities.rs`。
 //!
 //! ```text
 //! 在 sdk：行词汇 + 读协议（本文件）        ← 写入者、读写者都认
 //! 在 sdk：全表共用的内存收集器            ← 写入者是全体插件，无宿主归属
-//! 在 session：收集管线（collect_options） ← 只有宿主认
+//! 在 agent：收集管线（collect_options） ← 只有宿主认
 //! ```
 //!
 //! ## 产物是 `DetailField`，不是自成一体的节点类型

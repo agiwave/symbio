@@ -24,11 +24,11 @@ function node(over: Partial<VdfsItem> & { path: string; name: string }): VdfsIte
   } as VdfsItem
 }
 
-const SESSIONS = node({
-  path: `${ROOT}/session`,
-  name: 'session',
+const AGENTS = node({
+  path: `${ROOT}/agent`,
+  name: 'agent',
   title: '会话',
-  new_type: { ext: 'session', title: '会话' },
+  new_type: { ext: 'agent', title: '会话' },
 })
 const MODELS = node({
   path: `${ROOT}/model`,
@@ -46,15 +46,15 @@ const PLUGIN_MANAGER = node({
 /** 没有 `new_type` 的类别：给导航，不出现在「新建」动作里 */
 const SKILLS = node({ path: `${ROOT}/skill`, name: 'skill', title: '技能' })
 
-const S_ABC = node({ path: `${ROOT}/session/abc`, name: 'abc', title: 'abc 报表' })
-const S_LOGIN = node({ path: `${ROOT}/session/s1`, name: 's1', title: '登录问题', description: 'abc 组件的登录' })
+const S_ABC = node({ path: `${ROOT}/agent/abc`, name: 'abc', title: 'abc 报表' })
+const S_LOGIN = node({ path: `${ROOT}/agent/s1`, name: 's1', title: '登录问题', description: 'abc 组件的登录' })
 const M_GPT = node({ path: `${ROOT}/model/gpt`, name: 'gpt', title: 'GPT-4o', description: '模型网关' })
 /** 会话内部的一条消息：比条目更深一层，不该进全局面板 */
-const MSG = node({ path: `${ROOT}/session/abc/message/m1`, name: 'm1', title: 'm1 消息' })
+const MSG = node({ path: `${ROOT}/agent/abc/message/m1`, name: 'm1', title: 'm1 消息' })
 /** 外来地址（不在根之下）：一律不参与 */
 const FOREIGN = node({ path: `/etc/hosts`, name: 'hosts', title: 'hosts' })
 
-const ALL: VdfsItem[] = [SESSIONS, MODELS, PLUGIN_MANAGER, SKILLS, S_ABC, S_LOGIN, M_GPT, MSG, FOREIGN]
+const ALL: VdfsItem[] = [AGENTS, MODELS, PLUGIN_MANAGER, SKILLS, S_ABC, S_LOGIN, M_GPT, MSG, FOREIGN]
 
 const APPEARANCE: PaletteEntry = {
   key: 'settings:appearance',
@@ -73,14 +73,14 @@ describe('splitPaletteNodes：层别由地址段数决定', () => {
   it('根的直接子节点 = 类别，再下一层 = 资源条目；更深与外来都不参与', () => {
     const { categories, resources } = splitPaletteNodes(ALL, ROOT)
     expect(categories.map((c) => c.path)).toEqual([
-      `${ROOT}/session`,
+      `${ROOT}/agent`,
       `${ROOT}/model`,
       `${ROOT}/plugin_manager`,
       `${ROOT}/skill`,
     ])
     expect(resources.map((r) => r.path)).toEqual([
-      `${ROOT}/session/abc`,
-      `${ROOT}/session/s1`,
+      `${ROOT}/agent/abc`,
+      `${ROOT}/agent/s1`,
       `${ROOT}/model/gpt`,
     ])
   })
@@ -109,7 +109,7 @@ describe('buildPalette：空词', () => {
       'navigate',
     ])
     expect(groups[0].entries.slice(0, 3).map((e) => e.addr)).toEqual([
-      `${ROOT}/session`,
+      `${ROOT}/agent`,
       `${ROOT}/model`,
       `${ROOT}/plugin_manager`,
     ])
@@ -210,9 +210,9 @@ describe('buildPalette：打字之后', () => {
 
 describe('buildPalette：额度', () => {
   const many: VdfsItem[] = [
-    SESSIONS,
+    AGENTS,
     MODELS,
-    ...Array.from({ length: 12 }, (_, i) => node({ path: `${ROOT}/session/x${i}`, name: `x${i}` })),
+    ...Array.from({ length: 12 }, (_, i) => node({ path: `${ROOT}/agent/x${i}`, name: `x${i}` })),
     ...Array.from({ length: 12 }, (_, i) => node({ path: `${ROOT}/model/y${i}`, name: `y${i}` })),
   ]
 

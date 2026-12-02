@@ -1,11 +1,11 @@
-// T18 压缩失败纪律：`model.assist`（摘要）失败 ⇒ 不落 `session.consolidated`、
+// T18 压缩失败纪律：`model.assist`（摘要）失败 ⇒ 不落 `agent.consolidated`、
 // 不吞任何用户消息；失败本身有交代（`failed` 事实）。
 import './_selfrun.mjs';
 //
 // ## 本用例钉的是什么
 //
 // 压缩现在是两行债：`compact-summarize`（端口 `model.assist`）取摘要，
-// `compact-write`（端口 `compact`）落 `session.consolidated`。故障注入点因此必须是
+// `compact-write`（端口 `compact`）落 `agent.consolidated`。故障注入点因此必须是
 // **`model.assist` 那次问答**——注在「压缩请求」上是注空（新形态没有独立的压缩请求，
 // 摘要走 `model.assist`，与主请求同形，按 system 里的压缩指令识别）。
 //
@@ -14,10 +14,10 @@ import './_selfrun.mjs';
 // | # | 契约 | 判据 |
 // |---|---|---|
 // | A | 摘要失败真的发生 | mock 收到摘要请求（最后一条 user 是转写形态）且返回 400（超窗） |
-// | B | 失败不落压缩事实 | 事实源里没有 `session.consolidated` |
+// | B | 失败不落压缩事实 | 事实源里没有 `agent.consolidated` |
 // | C | 失败有交代 | `model.assist` 的 `failed`（`class = non_retryable`、`reason` 非空）+ `compact` 的 `failed`（`stamp.failure = compression`、`failure_class = non_retryable_context_length`） |
 // | D | **失败合并不吞消息** | 每条用户 marker 在 live + 归档并集里**恰好出现一次** |
-// | E | 跨轮抑制 | 6 轮里摘要请求**只有 1 次**（同一前缀失败过 ⇒ 不再每轮重付）；仍无 `session.consolidated` |
+// | E | 跨轮抑制 | 6 轮里摘要请求**只有 1 次**（同一前缀失败过 ⇒ 不再每轮重付）；仍无 `agent.consolidated` |
 // | F | 失败产物 + 重试出路 | 读出口有一个 `Failed` 压缩节点（`actions` 含 `retry_compaction`）；对它发 `retry_compaction` ⇒ 摘要请求 +1 |
 //
 // ## 计量口径
@@ -43,8 +43,8 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
-  sessionWalEvents,
+  readAgentMessages,
+  agentWalEvents,
   waitFor,
   assert,
   assertEq,
@@ -54,7 +54,7 @@ import {
   assertTranscriptInvariants,
   msgRoleOf,
   textOf,
-  resumeSession,
+  resumeAgent,
 } from '../helpers.mjs';
 
 const ROUNDS = 6;
@@ -93,7 +93,7 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     ],
     pluginConfigs: {
       // 本用例的主题是压缩，与对话面正交 ⇒ 把两个开关钉死（理由见 `DIALOG_FACE_OFF`）。
-      ...dialogFaceOff({ session: { context_messages: 0 } }),
+      ...dialogFaceOff({ agent: { context_messages: 0 } }),
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',
@@ -110,7 +110,7 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
       homedir: hd.homedir,
       workdir: hd.workdir,
       provider: PROVIDER_ID,
-      session: 'e2e-t18',
+      agent: 'e2e-t18',
       stdinText: MARKERS.join('\n') + '\n',
       timeoutMs: 120_000,
     });
@@ -125,11 +125,11 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     );
 
     // B：摘要失败 ⇒ 一条压缩事实都不落
-    const events = sessionWalEvents(hd.homedir, 'e2e-t18');
+    const events = agentWalEvents(hd.homedir, 'e2e-t18');
     const kinds = [...new Set(events.map((e) => e.kind))].join(',');
     assert(
-      !events.some((e) => e.kind === 'session.consolidated'),
-      `摘要失败时不得落 session.consolidated（现有 kind: ${kinds}）`,
+      !events.some((e) => e.kind === 'agent.consolidated'),
+      `摘要失败时不得落 agent.consolidated（现有 kind: ${kinds}）`,
     );
 
     // C：失败本身有交代——上游 `model.assist` 的 failed（类 + 原因）与
@@ -214,11 +214,11 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t18',
+      agent: 'e2e-t18',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t18');
+    const msgs = await readAgentMessages(api, 'e2e-t18');
     assertTranscriptInvariants(msgs, 'T18');
     for (const marker of MARKERS) {
       const count = msgs.filter((m) => msgRoleOf(m) === 'user' && textOf(m) === marker).length;
@@ -241,7 +241,7 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     );
     const target = failedNodes[0].id;
     const before = summaryReqs.length;
-    const retry = await resumeSession(api, 'e2e-t18', target, 'retry_compaction', {});
+    const retry = await resumeAgent(api, 'e2e-t18', target, 'retry_compaction', {});
     assert(
       retry.status === 200 && retry.body?.data?.ok === true,
       `retry_compaction 应被受理（实际: ${retry.status} ${JSON.stringify(retry.body)}）`,
@@ -256,10 +256,10 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
       { what: '重试重新发出一次摘要请求', timeoutMs: 30_000 },
     );
     // 重试仍失败 ⇒ 出现**新一代**失败产物（身份按前缀指纹换纪元，旧节点被移除事实隐藏），
-    // 读出口再次出现可重试的 `Failed` 压缩节点、不再有 `session.consolidated`。
+    // 读出口再次出现可重试的 `Failed` 压缩节点、不再有 `agent.consolidated`。
     await waitFor(
       async () => {
-        const again = await readSessionMessages(api, 'e2e-t18');
+        const again = await readAgentMessages(api, 'e2e-t18');
         return again.some(
           (m) =>
             m.id !== target &&
@@ -271,8 +271,8 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
       { what: '失败产物在重试后重建', timeoutMs: 30_000 },
     );
     assert(
-      !sessionWalEvents(hd.homedir, 'e2e-t18').some((e) => e.kind === 'session.consolidated'),
-      '重试仍然失败 ⇒ 仍不得落 session.consolidated',
+      !agentWalEvents(hd.homedir, 'e2e-t18').some((e) => e.kind === 'agent.consolidated'),
+      '重试仍然失败 ⇒ 仍不得落 agent.consolidated',
     );
   } finally {
     api?.stop();

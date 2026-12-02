@@ -6,13 +6,13 @@
  *
  * [](../../docs/003-design/001-核心架构.md "") §1 把「能力可以取得什么」收成五类（A/B/C/D/E），
  * 其中三条硬不变量里最容易被写回去的是**路径**：能力拿不到 store 类型（编译边界已挡），
- * 但只要它还知道「`session_dir` + `V2_WAL_FILE` 拼出事实源」，它就能再 `open` 一次，
+ * 但只要它还知道「`agent_dir` + `V2_WAL_FILE` 拼出事实源」，它就能再 `open` 一次，
  * 而下一个读到这份代码的人会把那个 `open` 当成第二个允许的入口。
  *
  * | 编号 | 规则 | 它拦的是哪一种回潮 |
  * |---|---|---|
- * | FB-001 | 生产 Rust 源码里 `EventWalStore::open` / `open_readonly` 只许出现在 `crates/symbio-plugin-session/src/store/` | 引擎写点绕过 `SessionStore::facts` 自己开档（第二个 `head`、第二把令牌） |
- * | FB-002 |  §4 的能力文件清单里，`session_dir` / `V2_WAL_FILE` / `open_readonly` / `EventWalStore::open` 零命中 | 能力面重新长出「拼路径再读」的知识 |
+ * | FB-001 | 生产 Rust 源码里 `EventWalStore::open` / `open_readonly` 只许出现在 `crates/symbio-plugin-agent/src/store/` | 引擎写点绕过 `AgentStore::facts` 自己开档（第二个 `head`、第二把令牌） |
+ * | FB-002 |  §4 的能力文件清单里，`agent_dir` / `V2_WAL_FILE` / `open_readonly` / `EventWalStore::open` 零命中 | 能力面重新长出「拼路径再读」的知识 |
  * | FB-003 | `submit_fact_source_opener!` 的登记点**恰好 1 处**（生产源码；0 家与 ≥2 家都红） | 开面是单槽（`inventory::iter().next()`）：第二家是静默死码，零家让读面硬错（） |
  * | FB-004 | `AddrRootDecl(` 的声明点**至多 1 处**（0 家绿 + 提示） | 地址根同为单槽：第二家静默（）；零家是「构建里没有 vdfs 插件」的既定降级 |
  *
@@ -20,7 +20,7 @@
  *
  * 测试夹具**必须**能直接造事实源：`wal.test.rs` 测的就是令牌与归档，`inbox.test.rs`
  * 要往盘上落一轮事实。它们不是能力面，也不参与生产调用链。判据若连夹具一起判，
- * 唯一能让门禁变绿的办法是把夹具也套进 `SessionStore`——那既没测到被测对象，
+ * 唯一能让门禁变绿的办法是把夹具也套进 `AgentStore`——那既没测到被测对象，
  * 又让「新测试怎么造事实」变成一条不成文的规矩。 的判据因此写明**生产代码**；
  * 排除口径与 `arch-shape-audit` 同一套（`*.test.rs` / `tests.rs`）。
  *
@@ -58,44 +58,44 @@ const ROOT = rootArg
   : path.resolve(scriptDir, '..', '..')
 
 /**  §4 的能力文件（DE-014 迁移表「能力自取磁盘」一行；
- *  6b 成片搬家后驱动器侧的文件住各能力包；`rebuild` 随唯一消费方住 session（）。
+ *  6b 成片搬家后驱动器侧的文件住各能力包；`rebuild` 随唯一消费方住 agent（）。
  *  `elimination` 随  迁入 owner 插件的 `before` 实现：它只读
  *  控制面批首算好的读数，连取事实的入口都没有，故退出本清单。
  *
  *  **2026-11 清单更新（ 轮次投影退场 /  事实身份键改 `scope`）**：
  *  - `loop/src/memory_events.rs` 的轮末派生与巩固并入 `ring/facts.rs`——环只认
  *    五类记账事实，读侧收放不再由会话插件自取；
- *  - `session/src/worker_progress.rs` 随 `turnstate` 投影退场（轮次状态不再是
+ *  - `agent/src/worker_progress.rs` 随 `turnstate` 投影退场（轮次状态不再是
  *    可读投影，`chat.assistant.progress` 已无生产写方）；
- *  会话记忆本体已随  从 `session` 迁到 `memory`，地址是 `<根>/memory/SESSION.md`，
- *  落位用上下文递来的 `session_dir`（`<会话数据目录>/MEMORY.md`）。它不进本清单：
+ *  会话记忆本体已随  从 `agent` 迁到 `memory`，地址是 `<根>/memory/AGENT.md`，
+ *  落位用上下文递来的 `agent_dir`（`<会话数据目录>/MEMORY.md`）。它不进本清单：
  *  本清单是  冻结的既有能力文件集合，不是「所有碰磁盘的插件」名单； 把
- *  「会话数据目录」与「事实源路径」分开——`session_dir` 本身不是 FB-002 要拦的形状，
- *  `session_dir + V2_WAL_FILE + open*` 才是。memory 插件里没有 WAL / open 词，
+ *  「会话数据目录」与「事实源路径」分开——`agent_dir` 本身不是 FB-002 要拦的形状，
+ *  `agent_dir + V2_WAL_FILE + open*` 才是。memory 插件里没有 WAL / open 词，
  *  FB-001 仍扫全仓生产源码守住这条边界。改本清单先要有决策：旧路径是「能力自取磁盘」
  *  的实测面，删条目等于关掉读数。 */
 const CAPABILITY_FILES = [
   'crates/symbio-plugin-task/src/task.rs',
   'crates/symbio-plugin-tool/src/breaker.rs',
-  'crates/symbio-plugin-session/src/stats.rs',
-  'crates/symbio-plugin-session/src/rebuild.rs',
-  'crates/symbio-plugin-session/src/transcript/inbox.rs',
-  'crates/symbio-plugin-session/src/transcript/autonomous.rs',
-  'crates/symbio-plugin-session/src/message_events.rs',
+  'crates/symbio-plugin-agent/src/stats.rs',
+  'crates/symbio-plugin-agent/src/rebuild.rs',
+  'crates/symbio-plugin-agent/src/transcript/inbox.rs',
+  'crates/symbio-plugin-agent/src/transcript/autonomous.rs',
+  'crates/symbio-plugin-agent/src/message_events.rs',
   'crates/symbio-providers/src/orchestrator/ring/facts.rs',
 ]
 
-const STORE_DIR = 'crates/symbio-plugin-session/src/store/'
+const STORE_DIR = 'crates/symbio-plugin-agent/src/store/'
 const SRC_DIR = 'crates'
 
 /** 冻结的判定面：`EventWalStore` 的构造入口（`open*` 是取写者令牌/开只读档的唯一通道）。 */
 const OPEN_TOKENS = ['EventWalStore::open(', 'EventWalStore::open_readonly(']
 
 /** 能力面不得有的存储知识。 */
-const CAPABILITY_TOKENS = ['session_dir', 'V2_WAL_FILE', 'open_readonly', 'EventWalStore::open']
+const CAPABILITY_TOKENS = ['agent_dir', 'V2_WAL_FILE', 'open_readonly', 'EventWalStore::open']
 
 /** 事实源开面**唯一**的合法登记点（）。搬到别处不红，但要提示核对  边三。 */
-const OPENER_HOME = 'crates/symbio-plugin-session/src/store/fact_source.rs'
+const OPENER_HOME = 'crates/symbio-plugin-agent/src/store/fact_source.rs'
 
 const errors = []
 const notes = []
@@ -137,7 +137,7 @@ for (const abs of production) {
     text,
     OPEN_TOKENS,
     'FB-001',
-    '事实源只经 SessionStore::facts / snapshot 取得（ §2）',
+    '事实源只经 AgentStore::facts / snapshot 取得（ §2）',
   )
 }
 
@@ -182,7 +182,7 @@ if (openerSites.length !== 1) {
   )
 } else if (openerSites[0].rel !== OPENER_HOME) {
   notes.push(
-    `FB-003 事实源开面登记点已不在 session（${at(openerSites)}）——存储换 owner 真的动过，请核对  边三的读数与寄存区补落点`,
+    `FB-003 事实源开面登记点已不在 agent（${at(openerSites)}）——存储换 owner 真的动过，请核对  边三的读数与寄存区补落点`,
   )
 }
 

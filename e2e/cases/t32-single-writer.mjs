@@ -22,7 +22,7 @@ import './_selfrun.mjs';
 // 判据要成立，两个写者的写窗口必须真的重叠。若甲在乙启动前就跑完，乙会正常接手
 // （这是合法的顺序轮），用例就变成在断言「不重叠时不会冲突」——什么都没证。
 // 因此甲的场景用 `chunkDelayMs` 把一轮拉长到 ~10 秒：甲开轮时取会话事实源的句柄，
-// 写者令牌随之持住（[`store/facts.rs`](../../crates/symbio-plugin-session/src/store/facts.rs)
+// 写者令牌随之持住（[`store/facts.rs`](../../crates/symbio-plugin-agent/src/store/facts.rs)
 // 的句柄按会话缓存），足够乙从冷启动走到自己的 `append`。
 //
 // 余量怎么定的：实测乙从 `spawn` 到失败退出约 3 秒（本用例整轮 11 秒、其中甲的
@@ -44,7 +44,7 @@ import {
   cleanupHomedir,
   cliExe,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -57,7 +57,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id（两个进程共用同一个） */
-const SID = 'e2e-t32';
+const AID = 'e2e-t32';
 
 const TEXT_A = '甲进程的第一句话';
 const TEXT_B = '乙进程的第二句话';
@@ -68,13 +68,13 @@ const TEXT_B = '乙进程的第二句话';
  * `runCli` 是 `spawnSync`——它会阻塞本进程，两个轮次就**不可能重叠**。本用例要的
  * 正是重叠，所以这里用 `spawn` 自己起，并把退出码包成 Promise。
  */
-function spawnCli({ homedir, workdir, provider, session, message }) {
+function spawnCli({ homedir, workdir, provider, agent, message }) {
   const argv = [
     '--homedir', homedir,
     '--workdir', workdir,
     '--mode', 'auto',
     '--provider', provider,
-    '--session', session,
+    '--agent', agent,
     '-m', message,
   ];
   const child = spawn(cliExe(), argv, {
@@ -126,14 +126,14 @@ export default defineCase(
     try {
       // ── 甲先上：首条 LLM 请求到达即「甲已开轮并持住写者令牌」──────────────
       // （判据是用户可见面：mock 收到的第一个请求体属于甲这一轮。）
-      const a = spawnCli({ ...base, session: SID, message: TEXT_A });
+      const a = spawnCli({ ...base, agent: AID, message: TEXT_A });
       await waitFor(async () => (await llm.requests()).length >= 1, {
         what: '甲的首个 LLM 请求（= 甲已持写者令牌）',
         timeoutMs: 60_000,
       });
 
       // ── 乙上：同一会话、另一个进程。此刻令牌在甲手里 ⇒ 乙应被拒 ──
-      const b = spawnCli({ ...base, session: SID, message: TEXT_B });
+      const b = spawnCli({ ...base, agent: AID, message: TEXT_B });
       const bCode = await b.done;
       const aCode = await a.done;
 
@@ -156,10 +156,10 @@ export default defineCase(
       // 起一个长活 CLI（同 homedir 同会话）读会话叶子（`vdfs/read`，与前端加载
       // 历史同一出口）：只有甲的问答在；乙的那句话一个字都不在。
       // 存储层不变量（seq 连续 / 事件号唯一）由 `wal.test.rs` 的单测系守住。
-      const api = startLongLivedCli({ ...base, session: SID, gatewayPort: GATEWAY_PORT });
+      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady(20_000, 'T32 读回进程');
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T32');
         const userTexts = msgs
           .filter((m) => msgRoleOf(m) === 'user')

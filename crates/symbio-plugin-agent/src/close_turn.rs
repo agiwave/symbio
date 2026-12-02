@@ -1,7 +1,7 @@
 //! 收束行：终答落格之后，把能力交出的收束贡献落成事实。
 //!
 //! 贡献表由编译期 inventory（`settle::contributors()`）给出，本行只做三件事：
-//! 构造收束这一刻的 [`Settling`]（值）、逐条取出草稿、最后落一条 `session.settled`
+//! 构造收束这一刻的 [`Settling`]（值）、逐条取出草稿、最后落一条 `agent.settled`
 //! 关自己的账。收束因此是环上的一笔债，而不是宿主里的一个旁路。
 //!
 //! **顺序**：贡献表已按 `(prio, owner)` 排好；行只调用一次、无法在贡献之间重取史
@@ -17,9 +17,7 @@ use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep};
 use symbio_plugin_api::settle::{contributors, SettleFace, Settling};
 use symbio_plugin_api::{Entity, Verb};
 
-use crate::declarations::{
-    EVENT_SESSION_RECALL, EVENT_SESSION_SETTLED, OWNER, SESSION_CLOSE_SCOPE,
-};
+use crate::declarations::{AGENT_CLOSE_SCOPE, EVENT_AGENT_RECALL, EVENT_AGENT_SETTLED, OWNER};
 
 pub(crate) struct CloseTurn;
 
@@ -29,11 +27,11 @@ impl RowHandler for CloseTurn {
     }
 
     fn row(&self) -> &'static str {
-        SESSION_CLOSE_SCOPE
+        AGENT_CLOSE_SCOPE
     }
 
     fn writes(&self) -> &'static [&'static str] {
-        &[EVENT_SESSION_SETTLED]
+        &[EVENT_AGENT_SETTLED]
     }
 
     fn run(&self, req: &RowRequest<'_>) -> RowStep {
@@ -65,7 +63,7 @@ impl RowHandler for CloseTurn {
                 .is_some_and(|seq| seq >= user_seq)
                 && matches!(e.kind.as_str(), EVENT_TOOL_REQUESTED | EVENT_ARTIFACT_ADDED)
         });
-        // 本轮开口时的召回读数（`session.recall`，写方是同轮的 `append_recall`）。
+        // 本轮开口时的召回读数（`agent.recall`，写方是同轮的 `append_recall`）。
         // 收束贡献里有两类消费者：语义记忆记「本轮用过什么」，技能记账按真实命中
         // 写 `memory.calibrated`。**读的是本轮那一格**（`produced_by = 开口格 seq`），
         // 不是「最近一格」——收束与召回必须同属一轮，否则账目会记到别轮头上。
@@ -73,7 +71,7 @@ impl RowHandler for CloseTurn {
             .history
             .iter()
             .rev()
-            .find(|e| e.kind == EVENT_SESSION_RECALL && e.produced_by == Some(user_seq));
+            .find(|e| e.kind == EVENT_AGENT_RECALL && e.produced_by == Some(user_seq));
         let recall_lines: Vec<RecallLine<'_>> = recall_reading
             .and_then(|e| e.payload.get("entries").and_then(Value::as_array))
             .map(|entries| {
@@ -122,8 +120,8 @@ impl RowHandler for CloseTurn {
             .map(|contribution| contribution.fact)
             .collect();
         facts.push(FactDraft {
-            key: format!("{EVENT_SESSION_SETTLED}:{root_id}"),
-            kind: EVENT_SESSION_SETTLED.to_string(),
+            key: format!("{EVENT_AGENT_SETTLED}:{root_id}"),
+            kind: EVENT_AGENT_SETTLED.to_string(),
             entity: Entity::Scope,
             verb: Verb::Progressed,
             payload: json!({ "root_id": root_id }),

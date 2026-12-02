@@ -36,7 +36,7 @@ import {
   startLongLivedCli,
   startReadbackCli,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   readFileSyncSafe,
   assert,
   assertEq,
@@ -44,13 +44,13 @@ import {
   providerConfig,
   PROVIDER_ID,
   assertTranscriptInvariants,
-  resumeSession,
+  resumeAgent,
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t105';
+const AID = 'e2e-t105';
 
 /** 触发 pending 的工具名（与 T27 同一触发点）。 */
 const PENDING_TOOL = 'ask_user';
@@ -193,7 +193,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我确认两件事',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         mode: 'interactive',
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 600)}）`);
@@ -201,7 +201,7 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
@@ -209,7 +209,7 @@ export default defineCase(
       try {
         await api.waitGatewayReady();
 
-        const msgs0 = await readSessionMessages(api, SID);
+        const msgs0 = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs0, 'T105 第一次等待轮');
         const cards0 = msgs0.filter((m) => msgTypeOf(m) === 'tool_call');
         assertEq(cards0.length, 1, `第一次等待轮应恰好一张 tool_call 卡（实得 ${cards0.length}）`);
@@ -222,13 +222,13 @@ export default defineCase(
         );
 
         // ── 第二幕：回填第一个答案，续写同一轮 ⇒ 模型第二次请求 `ask_user` ────────
-        const inv1 = await resumeSession(
+        const inv1 = await resumeAgent(
           api,
-          SID,
+          AID,
           card1.id,
           'answer',
           { answer: ANSWER_1, mode: 'interactive' },
-          { session_id: SID },
+          { agent_id: AID },
         );
         assert(
           inv1.status === 200 && inv1.body?.data?.ok === true,
@@ -253,7 +253,7 @@ export default defineCase(
         );
         await waitFor(
           async () => {
-            const msgs = await readSessionMessages(api, SID);
+            const msgs = await readAgentMessages(api, AID);
             // 第二张待答卡的节点 id 由调用 id 派生（`{call_id}-result`，DE-048 ）；
             // 它在消息面可见即投影已到，**不看它挂在谁下面**——那正是要断言的形状。
             return (msgs ?? []).some(
@@ -282,7 +282,7 @@ export default defineCase(
         );
 
         // ── 证据 ②：消息面两张卡 —— 本用例的靶子 ────────────────────────────────
-        const msgs1 = await readSessionMessages(api, SID);
+        const msgs1 = await readAgentMessages(api, AID);
         const readout1 = shapeReadout(msgs1);
         assertEq(
           readout1.cards.length,
@@ -339,13 +339,13 @@ export default defineCase(
 
         // ── 第三幕：回填第二个答案（锚点是第二张卡），本轮收束 ────────────────────
         const card2 = card2At;
-        const inv2 = await resumeSession(
+        const inv2 = await resumeAgent(
           api,
-          SID,
+          AID,
           card2.id,
           'answer',
           { answer: ANSWER_2, mode: 'interactive' },
-          { session_id: SID },
+          { agent_id: AID },
         );
         assert(
           inv2.status === 200 && inv2.body?.data?.ok === true,
@@ -358,7 +358,7 @@ export default defineCase(
         });
         await waitFor(
           async () => {
-            const msgs = await readSessionMessages(api, SID);
+            const msgs = await readAgentMessages(api, AID);
             return (msgs ?? []).some(
               (m) => msgRoleOf(m) === 'assistant' && String(m.content ?? '').includes('两个答案都收到。'),
             );
@@ -367,7 +367,7 @@ export default defineCase(
         );
 
         // ── 证据 ③：收束后的最终形状（结果各挂对应卡）────────────────────────────
-        const msgs2 = await readSessionMessages(api, SID);
+        const msgs2 = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs2, 'T105 收束后');
         const readout2 = shapeReadout(msgs2);
         assertEq(
@@ -415,13 +415,13 @@ export default defineCase(
         const api2 = await startReadbackCli({
           homedir: hd.homedir,
           workdir: hd.workdir,
-          session: SID,
+          agent: AID,
           provider: PROVIDER_ID,
           mode: 'interactive',
           gatewayPort: GATEWAY_PORT,
         });
         try {
-          const msgs3 = await readSessionMessages(api2, SID);
+          const msgs3 = await readAgentMessages(api2, AID);
           const readout3 = shapeReadout(msgs3);
           assertEq(
             readout3.cards.length,

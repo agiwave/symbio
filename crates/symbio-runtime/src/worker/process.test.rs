@@ -36,10 +36,10 @@ fn test_launcher() -> (
 
 fn subagent_request() -> SubagentRequest {
     SubagentRequest {
-        child_session_id: "child".to_string(),
+        child_agent_id: "child".to_string(),
         message: PluginMessageWire {
-            metadata: json!({ "path": "vdfs/write", "session_id": "child" }),
-            payload: json!({ "path": "session/child/inbox", "text": "hello" }),
+            metadata: json!({ "path": "vdfs/write", "agent_id": "child" }),
+            payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
         },
     }
 }
@@ -105,7 +105,7 @@ fn weak_launcher_output_sender_allows_eof_while_recovery_lease_is_held() {
     runtime.block_on(async {
         let temp = tempfile::tempdir().expect("tempdir");
         let build = BuildId::parse(format!("{:064x}", 1)).expect("build");
-        let worker = EpochRegistry::new("session-1", temp.path())
+        let worker = EpochRegistry::new("agent-1", temp.path())
             .expect("registry")
             .allocate(build)
             .expect("epoch");
@@ -116,7 +116,7 @@ fn weak_launcher_output_sender_allows_eof_while_recovery_lease_is_held() {
         });
         let ready = WorkerStartup::new(
             recovery,
-            EpochRegistry::new("session-1", temp.path()).expect("registry"),
+            EpochRegistry::new("agent-1", temp.path()).expect("registry"),
         )
         .ready(worker)
         .await
@@ -259,8 +259,8 @@ async fn worker_shutdown_fails_pending_subagent_launches() {
 #[test]
 fn production_recovery_abandons_interrupted_work_and_retains_pending_requests() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
-    let interrupted = EpochRegistry::new("session-1", temp.path())
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
+    let interrupted = EpochRegistry::new("agent-1", temp.path())
         .expect("registry")
         .allocate(BuildId::parse(format!("{:064x}", 1)).expect("build"))
         .expect("interrupted epoch");
@@ -271,7 +271,7 @@ fn production_recovery_abandons_interrupted_work_and_retains_pending_requests() 
         .enqueue(InboxRequest::new("request-b", json!({}), json!({}), None).expect("request"))
         .expect("enqueue b");
     inbox.claim_next(&interrupted).expect("claim a");
-    let current = EpochRegistry::new("session-1", temp.path())
+    let current = EpochRegistry::new("agent-1", temp.path())
         .expect("registry")
         .allocate(BuildId::parse(format!("{:064x}", 1)).expect("build"))
         .expect("current epoch");
@@ -296,20 +296,20 @@ fn production_recovery_abandons_interrupted_work_and_retains_pending_requests() 
 }
 
 #[test]
-fn nested_session_directory_keeps_identity_and_address() {
+fn nested_agent_directory_keeps_identity_and_address() {
     let home = tempfile::tempdir().expect("home");
     let homedir = std::fs::canonicalize(home.path()).expect("canonical home");
-    let nested = homedir.join("session/parent/sessions/child");
+    let nested = homedir.join("agent/parent/agents/child");
     std::fs::create_dir_all(&nested).expect("nested dir");
-    std::fs::write(nested.join("session.json"), br#"{"id":"child"}"#).expect("session metadata");
+    std::fs::write(nested.join("agent.json"), br#"{"id":"child"}"#).expect("agent metadata");
 
-    resolve_session_dir(&homedir, &nested, "child").expect("nested");
+    resolve_agent_dir(&homedir, &nested, "child").expect("nested");
     assert_eq!(
-        session_address("/vdfs", "child").expect("address"),
-        "/vdfs/session/child"
+        agent_address("/vdfs", "child").expect("address"),
+        "/vdfs/agent/child"
     );
-    assert!(resolve_session_dir(&homedir, &nested, "parent").is_err());
-    assert!(resolve_session_dir(&homedir, &homedir, "child").is_err());
+    assert!(resolve_agent_dir(&homedir, &nested, "parent").is_err());
+    assert!(resolve_agent_dir(&homedir, &homedir, "child").is_err());
 }
 
 #[tokio::test]
@@ -359,23 +359,23 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
 
     let temp = tempfile::tempdir().expect("tempdir");
     let homedir = temp.path().to_path_buf();
-    let session_id = "duplex";
-    let session_dir = homedir.join("session").join(session_id);
-    std::fs::create_dir_all(&session_dir).expect("session dir");
+    let agent_id = "duplex";
+    let agent_dir = homedir.join("agent").join(agent_id);
+    std::fs::create_dir_all(&agent_dir).expect("agent dir");
     std::fs::write(
-        session_dir.join("session.json"),
-        json!({ "id": session_id }).to_string(),
+        agent_dir.join("agent.json"),
+        json!({ "id": agent_id }).to_string(),
     )
-    .expect("session metadata");
+    .expect("agent metadata");
 
-    let worker = EpochRegistry::new(session_id, &session_dir)
+    let worker = EpochRegistry::new(agent_id, &agent_dir)
         .expect("registry")
         .allocate(BuildId::parse(format!("{:064x}", 1)).expect("build"))
         .expect("epoch");
     let bootstrap = WorkerBootstrap {
         worker: worker.clone(),
         homedir: homedir.clone(),
-        session_dir: session_dir.clone(),
+        agent_dir: agent_dir.clone(),
     };
 
     let (control, unit) = tokio::io::duplex(super::super::protocol::MAX_LINE_BYTES);
@@ -413,7 +413,7 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
         payload: json!({}),
     };
     let id = RequestId::parse("duplex-1").expect("id");
-    let inbox = DurableInbox::new(session_id, &session_dir).expect("inbox");
+    let inbox = DurableInbox::new(agent_id, &agent_dir).expect("inbox");
     inbox
         .enqueue(
             InboxRequest::new(

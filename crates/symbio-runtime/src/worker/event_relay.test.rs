@@ -7,8 +7,8 @@ fn relay_marker_does_not_change_the_business_envelope() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "session_id": null,
-            "data": { "path": "session/child" }
+            "agent_id": null,
+            "data": { "path": "agent/child" }
         }
     }));
     assert!(!is_relayed(&frame));
@@ -17,7 +17,7 @@ fn relay_marker_does_not_change_the_business_envelope() {
     let PluginFrame::Data(value) = relayed else {
         panic!("relayed frame must remain data");
     };
-    assert_eq!(value["data"]["data"]["path"], "session/child");
+    assert_eq!(value["data"]["data"]["path"], "agent/child");
 }
 
 #[test]

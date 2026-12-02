@@ -65,7 +65,7 @@ pub struct PluginMeta {
     #[serde(default = "default_meta_root_access")]
     pub root_access: VdfsAccess,
     // 注：挂载点根下「可新建类型」（`VdfsNode::new_type`）**有意不在这里**——
-    // session 的表单 schema 需要运行期汇流（options 广播），而本结构是同步纯数据。
+    // agent 的表单 schema 需要运行期汇流（options 广播），而本结构是同步纯数据。
     // 它挂在**根节点自己的自述**上，由容器向 provider 发一次 `Stat` 现场取
     //。
 }
@@ -448,7 +448,7 @@ pub trait Plugin: Send + Sync + 'static {
     /// 是同一个 provider 实例，只是发现通道不同。
     ///
     /// 默认 `None`：大多数插件不暴露 VDFS。容器（`Composite`）返回自己的
-    /// `CompositeVdfs`；自身即 provider 的插件（session / model / mcp / skill /
+    /// `CompositeVdfs`；自身即 provider 的插件（agent / model / mcp / skill /
     /// plugin_manager / agent / …）返回 `self`（或插件内聚的 provider 句柄）。
     ///
     /// ⚠️ 这是 core 查询接口（`Plugin` trait），不引入任何插件间类型耦合——
@@ -467,7 +467,7 @@ pub trait Plugin: Send + Sync + 'static {
     ///    的派发方不再需要为每个子插件先调 `get_vfs_provider` 再调 provider，
     ///    一跳直达；
     /// 2. 需要把 VDFS 实现拆进**独立 provider 结构**（高内聚、多文件）的插件
-    ///    （如 agent / session 的复合资源域）可同时实现两者，派发面与实现面分离；
+    ///    （如 agent / agent 的复合资源域）可同时实现两者，派发面与实现面分离；
     /// 3. 转发型的「目录名 → 相对路径 + 子插件派发」不需要实例化任何中间结构。
     async fn vdfs_dispatch(
         self: Arc<Self>,

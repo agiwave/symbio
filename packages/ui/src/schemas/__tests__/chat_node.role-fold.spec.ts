@@ -15,7 +15,7 @@ import {
 
 describe('normalizePrincipal 的命名空间表（与 Rust 的 namespace 派生逐段对齐）', () => {
   it('合成地址三段都读回 tool 族', () => {
-    for (const id of ['legacy/todo_write', 'mcp/mockserv/echo', 'agent/run']) {
+    for (const id of ['legacy/todo_write', 'mcp/mockserv/echo']) {
       expect(normalizePrincipal(id)?.kind).toBe('tool')
     }
     for (const id of ['vdfs/write', 'web/fetch', 'local/content_search']) {
@@ -23,8 +23,9 @@ describe('normalizePrincipal 的命名空间表（与 Rust 的 namespace 派生�
     }
   })
 
-  it('session/person/system 段不动原判定', () => {
-    expect(normalizePrincipal('session/main')?.kind).toBe('agent')
+  it('agent/person/system 段不动原判定', () => {
+    expect(normalizePrincipal('agent/main')?.kind).toBe('agent')
+    expect(normalizePrincipal('agent/run')?.kind).toBe('agent')
     expect(normalizePrincipal('person/local')?.kind).toBe('person')
     expect(normalizePrincipal('system/compactor')?.kind).toBe('system')
   })
@@ -33,7 +34,7 @@ describe('normalizePrincipal 的命名空间表（与 Rust 的 namespace 派生�
 describe('messageRoleOf：身份只折叠主体', () => {
   it('principal.kind 四族一一对应', () => {
     expect(messageRoleOf({ principal: { kind: 'person', id: 'person/local' } })).toBe(CHAT_ROLE_USER)
-    expect(messageRoleOf({ principal: { kind: 'agent', id: 'session/main' } })).toBe(
+    expect(messageRoleOf({ principal: { kind: 'agent', id: 'agent/main' } })).toBe(
       CHAT_ROLE_ASSISTANT,
     )
     expect(messageRoleOf({ principal: { kind: 'tool', id: 'vdfs/write' } })).toBe(CHAT_ROLE_TOOL)
@@ -44,7 +45,7 @@ describe('messageRoleOf：身份只折叠主体', () => {
 
   it('地址字符串仍能归一（只是不再收旧形态）：`<ns>/<name>` 由 namespace 派族', () => {
     expect(roleOfPrincipal('person/local')).toBe(CHAT_ROLE_USER)
-    expect(roleOfPrincipal('session/main')).toBe(CHAT_ROLE_ASSISTANT)
+    expect(roleOfPrincipal('agent/main')).toBe(CHAT_ROLE_ASSISTANT)
     expect(roleOfPrincipal('vdfs/write')).toBe(CHAT_ROLE_TOOL)
     expect(roleOfPrincipal('system/compactor')).toBe(CHAT_ROLE_SYSTEM)
   })

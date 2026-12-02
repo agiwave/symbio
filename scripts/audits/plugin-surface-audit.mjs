@@ -26,11 +26,11 @@
  * `symbio_platform::kernel::` 前缀对扩展层插件同样不放行（）：DE-002 说扩展层插件的**唯一**
  * 宿主依赖是 `symbio-plugin-api`，而语法臂本来就把扩展层要用的共享类型转出去了。放行
  * 源码前缀等于绕开门面的计件与消费方核对——插件随手写一条 `symbio_platform::kernel::…` 即可，
- * 既不进门面棘轮、也不需要论证。控制面（`loop` / `session`）仍豁免这一档。
+ * 既不进门面棘轮、也不需要论证。控制面（`loop` / `agent`）仍豁免这一档。
  *
  * ## 为什么按插件身份分档，而不是一刀切
  *
- * `loop` / `session` 是**控制面**（DE-026 的影响类）：它们按轮的顺序运行、认识幕与
+ * `loop` / `agent` 是**控制面**（DE-026 的影响类）：它们按轮的顺序运行、认识幕与
  * 容器概念。**源码前缀**这一档对它们豁免（ 候选 b 已否：压进门面只会逼出假豁免）；
  * 但 **manifest 依赖边不豁免**——控制面插件同样是插件，`symbio-sdk` / `symbio-deploy`
  * 一样由 E-009 判红。
@@ -65,7 +65,7 @@ import { walkFiles } from '../fs-walk.mjs'
  * 注意：这里的豁免只作用于**源码前缀**（HS-001）。插件的 **manifest 依赖边**归
  * `plugin-entry-audit` 的 E-009 统一裁定，控制面插件不豁免。
  */
-export const CONTROL_PLANE = ['symbio-plugin-api', 'symbio-plugin-session']
+export const CONTROL_PLANE = ['symbio-plugin-api', 'symbio-plugin-agent']
 
 /**
  * 源码里不得出现的平台前缀：`symbio_platform::`。
@@ -74,7 +74,7 @@ export const CONTROL_PLANE = ['symbio-plugin-api', 'symbio-plugin-session']
  * 子模块（`kernel` / `sdk` / `contract` / `deploy`）。扩展层插件的唯一宿主依赖是
  * `symbio-plugin-api`，四臂已经把扩展层要用的东西逐条转了出去。直接写
  * `symbio_platform::…` 会绕开门面的计件与消费方核对——那正是本判据要守的通道
- * （ /  / ）。控制面（`loop` / `session`）按身份豁免。
+ * （ /  / ）。控制面（`loop` / `agent`）按身份豁免。
  *
  * manifest 依赖边不在这里判——它只有 E-009 一个 owner。
  */
@@ -159,7 +159,7 @@ export const WHITELIST_BASELINE = 0
 // 122 → 124（）：跨插件报表的登记面与读口整块搬进 sdk 之后，门面在根上转出
 // 模块名 `reports` 与提交宏 `submit_reports`。两者此前分别经门面 `reports.rs` 与
 // `#[macro_export]` 给出，**同两个名字换住所**。视图缺席原因 `ViewUnavailable` 只有
-// 控制面 `session` 用，按 HS-003 不上门面（`session` 走 E-009）。
+// 控制面 `agent` 用，按 HS-003 不上门面（`agent` 走 E-009）。
 // 124 → 126（）：`chat` 组合模块分拣——`chat_node` / `principal` 两个模块级条目
 // 回到语法臂（它们本来就是内核共享语法），SDK 臂腾出的两格换成 sdk 自己的实现出口：
 // `AssistReply` / `AssistRequest` / `SEG_MESSAGES` / `message_of_node`。净 +2 是把原先
@@ -167,11 +167,11 @@ export const WHITELIST_BASELINE = 0
 // 与消费方都没变——不是新增机制面。
 // 126 → 127（）：能力自持配置之后，插件侧需要一条通用的「本轮快照贡献」声明口。
 // 它满足 §5.1 两条准入：不提任何能力名，且每一条带开关的能力都要用（≥2 条）。
-// 宿主侧读口只有控制面 session 消费，按 HS-003 不上门面（与 `ViewUnavailable` 同例）。
+// 宿主侧读口只有控制面 agent 消费，按 HS-003 不上门面（与 `ViewUnavailable` 同例）。
 // 127 → 128（）：子作用域改名工具要向会话装配交出「(前缀名, 本名)」这一对，
 // 声明面沿用能力表的开放族构造口，门面上只多转出族常量 `SCOPE_TWIN` 一个名字；
 // 读口 `capability_scope_twins` 只有控制面用，按 HS-003 不上门面。两条准入同样成立：
-// 常量不含任何能力名，声明方（agent 子作用域）与读方（session 装配）是两个消费方，
+// 常量不含任何能力名，声明方（agent 子作用域）与读方（agent 装配）是两个消费方，
 // 且前缀形状归声明方——控制面不再按名字猜副本。
 // 119 → 143（``）：`llm` 与 `dialog` 两块词汇从内核迁进 `symbio-sdk`（内核里零读者，
 // 凭据只有一条已不存在的 trait）。门面上**同一个名字换了个住所**——24 条出口从语法臂
@@ -185,7 +185,7 @@ export const WHITELIST_BASELINE = 0
 // 跨插件词汇。留下的请求侧（`PromptMessage` / `PromptToolCall`）与 `dialog` 的三个消费方
 // 没变，所以这是一个**净减**，不是搬臂。
 // 138 → 131（``）：按「谁在用」压缩——`fact_source` 登记面五条的唯一插件消费方
-// 是控制面 session（owner），按  /  分档走 session 的 sdk 豁免（冻结账，）直取本体，
+// 是控制面 agent（owner），按  /  分档走 agent 的 sdk 豁免（冻结账，）直取本体，
 // 不占扩展层门面计件；测试面消费不再续命（通道归 `plugin-api::testkit` feature）。
 // 133 → 132（2026-11-12 同步）：`` 把协议命名的规则收进模型插件时，sdk 的副本与
 // 门面的转出行同批删除，实测臂已降到 132 而基线没跟（守卫的 △ 提示）；基线跟着降，
@@ -204,12 +204,12 @@ export const WHITELIST_BASELINE = 0
 // mcp / web 多 owner 共享，verify 以 `#[path]` standalone 包含同一份源码。
 // `tokenizer` 是有预算语义的宿主机制（``），按规则 C 留守。
 // 107 → 108（``）：`TOOL_NODE_ID`（工具卡在转写里的节点地址键）入 SDK 臂——
-// §5.1 两条准入逐条过（不提能力名 ∧ tool 写 / session 读两个插件用），裁决见
+// §5.1 两条准入逐条过（不提能力名 ∧ tool 写 / agent 读两个插件用），裁决见
 // `003-design/023` 的 。
-// 108 → 109（``）：`SESSION_DIR`（会话级插件数据目录键）入 SDK 臂——不提能力名，
+// 108 → 109（``）：`AGENT_DIR`（会话级插件数据目录键）入 SDK 臂——不提能力名，
 // 会话插件写 / memory 插件读两个消费方，裁决见 `003-design/018` 的 。
 // 109 → 112（``）：三条作用域存储键 `AGENT_VDFS` / `WORKSPACE_VDFS` /
-// `SESSION_VDFS` 入 SDK 臂——值是进程内 `DynVdfsProvider`，不提能力名；宿主三处
+// `AGENT_VDFS` 入 SDK 臂——值是进程内 `DynVdfsProvider`，不提能力名；宿主三处
 // 注入写，memory / tool / local / skill 四个插件读（远超两条准入）。裁决见
 // `003-design/057` 的 。
 // 112 → 106（``）：event_bus 线上契约六条（信封 / 解包 / 频道常量）按规则 B
@@ -221,7 +221,7 @@ export const WHITELIST_BASELINE = 0
 // 查询消费方 shell 工具，远超两条）。裁决见 `003-design/058` 的 。
 // 112 → 113（`` 裁决 B 前端闭环）：`SANDBOX_ID`（会话选中的沙箱档案 id，值类型
 // String）入 SDK 臂——§5.1 两条准入逐条过：不提能力名（中性机制词汇），消费方跨
-// session（写入 metadata / DriveTarget）与 sandbox（traverse 里按 id 选档）两个插件。
+// agent（写入 metadata / DriveTarget）与 sandbox（traverse 里按 id 选档）两个插件。
 // 会话选项栏由 sandbox 插件贡献字段，前端零业务改动。裁决见 `003-design/058` 。
 // 113 → 117（``）：`SandboxDecision` 让 sandbox 发布方与 tool 执行闸门交换同一次
 // 快照裁决；`ApprovalGrant` 让 tool 审批恢复与 collectors 执行闸门交换一次性凭据；
@@ -263,7 +263,7 @@ export const CONTRACT_BASELINE = 32
 // 137 → 138（``）：model 执行体组装 assistant 应答要声明 `tool_calls` 的配对键，
 // 需要 `PromptToolCall` 这一值类型；插件不得直依赖 `symbio_kernel`（HS-001），只能经
 // 门面转出。消费方是 `symbio-plugin-model` 的执行体。
-// 138 → 137（``）：`OWNER_PRINCIPAL` 在扩展层零消费（唯一引用方 session 属控制面），
+// 138 → 137（``）：`OWNER_PRINCIPAL` 在扩展层零消费（唯一引用方 agent 属控制面），
 // 按 HS-003 从门面删除；控制面改从 `symbio_platform::kernel::event` 取，棘轮随实测下调。
 // 137 → 139（``）：HS-001 对扩展层禁用 `symbio_platform::kernel::` 之后，model 执行体原先
 // 直取的三条语法（`event::branch::{removed_ids, unselected_roots}`、`ClosureReason`）
@@ -311,7 +311,7 @@ export const GRAMMAR_BASELINE = 111
 // 13 → 14（）：`reports` 模块随登记面整块搬进 sdk，一行放出报表的全部类型与读口；
 // 这是  要显式化的形状。`views` 没有上门面（零扩展消费方，HS-003）。
 //  后 `chat_node` / `principal` 改由语法臂从内核转出：同两个名字换来源，条数不变。
-// 14 → 13（``）：`fact_source` 模块级转发随登记面五条一并退场（session 走豁免
+// 14 → 13（``）：`fact_source` 模块级转发随登记面五条一并退场（agent 走豁免
 // 直取 sdk 本体）。
 //  的 `collectors` 由现有计件归入 SDK 臂，模块级转发读数仍为 13。
 export const MODULE_REEXPORT_BASELINE = 13
@@ -771,7 +771,7 @@ export function run(root) {
   }
 
   // 消费方计数：**全部插件的生产代码**（扩展层 + 控制面），测试文件不续命（）。
-  // 控制面 loop / session 也是插件、也经门面拿宿主面——它们的生产消费同样证明一条
+  // 控制面 loop / agent 也是插件、也经门面拿宿主面——它们的生产消费同样证明一条
   // 出口不是空转；旧口径把它们排除，等于让「只被控制面用」的活条目永远过不了这关，
   // 反过来又逼着控制面去挖 E-009 不允许的 sdk 直连。测试面不计（与 C-003 同尺）：
   // 只被测试用的条目是空转，通道归 `plugin-api::testkit`（E-009 ⑥ 的测试设施公共出口）。

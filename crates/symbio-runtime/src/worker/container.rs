@@ -18,7 +18,7 @@ const DEFAULT_CPU: &str = "2";
 const DEFAULT_MEMORY: &str = "2g";
 const DEFAULT_PIDS: u32 = 128;
 const DEFAULT_TMPFS: &str = "64m";
-const SKIPPED_ROOTS: &[&str] = &["session"];
+const SKIPPED_ROOTS: &[&str] = &["agent"];
 const CREDENTIAL_ROOTS: &[&str] = &[
     ".ssh", ".aws", ".azure", ".config", ".docker", ".gnupg", ".kube", "appdata",
 ];
@@ -280,7 +280,7 @@ pub async fn prepare_container(
     build: &BuildId,
     worker: &WorkerId,
     homedir: &Path,
-    session_dir: &Path,
+    agent_dir: &Path,
 ) -> Result<ContainerLaunch, WorkerError> {
     config.validate()?;
     let image = config
@@ -289,12 +289,12 @@ pub async fn prepare_container(
         .ok_or_else(|| invalid("缺少容器镜像"))?;
     verify_docker(config, &image, build).await?;
     let homedir = fs::canonicalize(homedir).map_err(|e| invalid(format!("homedir 不存在: {e}")))?;
-    let session_dir =
-        fs::canonicalize(session_dir).map_err(|e| invalid(format!("会话目录不存在: {e}")))?;
+    let agent_dir =
+        fs::canonicalize(agent_dir).map_err(|e| invalid(format!("会话目录不存在: {e}")))?;
     let projection = TempDir::new().map_err(|e| invalid(format!("创建运行时投影失败: {e}")))?;
     let targets = project_runtime(&homedir, projection.path())?;
-    let workdir = selected_workdir(&session_dir, &homedir)?;
-    let user = container_user(&session_dir, workdir.as_deref())?;
+    let workdir = selected_workdir(&agent_dir, &homedir)?;
+    let user = container_user(&agent_dir, workdir.as_deref())?;
     let token = uuid::Uuid::new_v4().simple().to_string();
     let name = format!(
         "symbio-worker-{}-{}",
@@ -332,7 +332,7 @@ pub async fn prepare_container(
         "--mount",
         &mount(projection.path(), &homedir, true),
         "--mount",
-        &mount(&session_dir, &session_dir, false),
+        &mount(&agent_dir, &agent_dir, false),
     ]);
     if let Some(workdir) = workdir {
         command.args(["--mount", &mount(&workdir, &workdir, false)]);
@@ -348,10 +348,10 @@ pub async fn prepare_container(
         &format!("SYMBIO_BROKER_STREAMS={}", config.max_broker_streams),
         &image,
         "__worker",
-        "--session",
-        worker.session_id(),
-        "--session-dir",
-        &session_dir.to_string_lossy(),
+        "--agent",
+        worker.agent_id(),
+        "--agent-dir",
+        &agent_dir.to_string_lossy(),
         "--epoch",
         &worker.epoch().value().to_string(),
         "--build",
@@ -528,18 +528,18 @@ fn regular_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
 }
 
-fn container_user(session_dir: &Path, workdir: Option<&Path>) -> Result<String, WorkerError> {
+fn container_user(agent_dir: &Path, workdir: Option<&Path>) -> Result<String, WorkerError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
 
-        let session =
-            fs::metadata(session_dir).map_err(|e| invalid(format!("读取会话权限失败: {e}")))?;
-        let uid = session.uid();
+        let agent =
+            fs::metadata(agent_dir).map_err(|e| invalid(format!("读取会话权限失败: {e}")))?;
+        let uid = agent.uid();
         if uid == 0 || uid != std::os::unix::process::euid() {
             return Err(invalid("容器 worker 要求会话由当前非 root 用户所有"));
         }
-        if session.mode() & 0o200 == 0 {
+        if agent.mode() & 0o200 == 0 {
             return Err(invalid("容器 worker 要求会话目录所有者可写"));
         }
         if let Some(workdir) = workdir {
@@ -551,11 +551,11 @@ fn container_user(session_dir: &Path, workdir: Option<&Path>) -> Result<String, 
                 ));
             }
         }
-        return Ok(format!("{uid}:{}", session.gid()));
+        return Ok(format!("{uid}:{}", agent.gid()));
     }
     #[cfg(not(unix))]
     {
-        let _ = (session_dir, workdir);
+        let _ = (agent_dir, workdir);
         Ok("65532:65532".to_string())
     }
 }
@@ -581,8 +581,8 @@ fn reject_credential_tree(path: &Path) -> Result<(), WorkerError> {
     Ok(())
 }
 
-fn selected_workdir(session_dir: &Path, homedir: &Path) -> Result<Option<PathBuf>, WorkerError> {
-    let content = fs::read_to_string(session_dir.join("session.json"))
+fn selected_workdir(agent_dir: &Path, homedir: &Path) -> Result<Option<PathBuf>, WorkerError> {
+    let content = fs::read_to_string(agent_dir.join("agent.json"))
         .map_err(|e| invalid(format!("读取会话失败: {e}")))?;
     let meta: Value =
         serde_json::from_str(&content).map_err(|e| invalid(format!("解析会话失败: {e}")))?;
@@ -610,9 +610,9 @@ fn selected_workdir(session_dir: &Path, homedir: &Path) -> Result<Option<PathBuf
         return Err(invalid("workdir 不是目录"));
     }
     if canonical == homedir
-        || canonical.starts_with(session_dir)
+        || canonical.starts_with(agent_dir)
         || homedir.starts_with(&canonical)
-        || session_dir.starts_with(&canonical)
+        || agent_dir.starts_with(&canonical)
         || ["model", "mcp"]
             .iter()
             .any(|name| canonical.starts_with(homedir.join(name)))
@@ -634,10 +634,10 @@ fn project_runtime(
 ) -> Result<HashMap<String, BrokerTarget>, WorkerError> {
     let mut targets = HashMap::new();
     project_scope(homedir, target, &[], true, &mut targets)?;
-    fs::create_dir_all(target.join("session")).map_err(|e| invalid(e.to_string()))?;
-    let session_manifest = homedir.join("session/PLUGIN.yml");
-    if regular_file(&session_manifest) {
-        project_plugin_manifest(&session_manifest, &target.join("session/PLUGIN.yml"))?;
+    fs::create_dir_all(target.join("agent")).map_err(|e| invalid(e.to_string()))?;
+    let agent_manifest = homedir.join("agent/PLUGIN.yml");
+    if regular_file(&agent_manifest) {
+        project_plugin_manifest(&agent_manifest, &target.join("agent/PLUGIN.yml"))?;
     }
     Ok(targets)
 }

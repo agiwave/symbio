@@ -5,22 +5,22 @@
 use std::sync::Arc;
 
 use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequest, PluginInvokeRequestExt};
-use symbio_plugin_api::SESSION_ID;
+use symbio_plugin_api::AGENT_ID;
 
 use crate::stats_reading::ViewerRequest;
 
-/// 取 `metadata.session_id`：缺席 / 空串 ⇒ 拒绝本路由。
+/// 取 `metadata.agent_id`：缺席 / 空串 ⇒ 拒绝本路由。
 pub(crate) fn require_sid(
     ctx: &Arc<dyn PluginInvokeRequest>,
     route: &str,
 ) -> Result<String, PluginError> {
-    let sid = ctx.get(SESSION_ID).unwrap_or_default();
-    if sid.is_empty() {
+    let aid = ctx.get(AGENT_ID).unwrap_or_default();
+    if aid.is_empty() {
         return Err(PluginError::ValidationError(format!(
-            "{route} 需要 metadata.session_id"
+            "{route} 需要 metadata.agent_id"
         )));
     }
-    Ok(sid)
+    Ok(aid)
 }
 
 /// 解析读方身份声明（可选）：载荷整体缺席或解析不出 ⇒ 拒绝（fail-closed）。

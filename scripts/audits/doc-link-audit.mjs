@@ -49,14 +49,14 @@
  *      判定它们会让守卫满屏误报。
  *
  * **给豁免**（与 D-001 / D-003 的「不给豁免」不同）：本规则是**启发式**——
- *   缩写式引用（`` `session/docs/104-module-layout.md` `` 指 `crates/symbio-plugin-session/src/docs/104-module-layout.md`）
+ *   缩写式引用（`` `agent/docs/104-module-layout.md` `` 指 `crates/symbio-plugin-agent/src/docs/104-module-layout.md`）
  *   与「示意性路径」（`` `.vite/license.md` ``）在文本上与真断链无法区分。
  *   硬判会让作者被迫改写正确的简写，故提供豁免
  *   `<!-- doc-link-allow D-006: 理由 -->`（理由不可为空，同 D-002 / D-004）。
  *
  *   **豁免分档**（从头部注释升级而来，理由是实测暴露的两个缺口）：
  *   · **行内**：写在**同一行**（或该行**前一行**）的豁免注释，只豁免**本行**的反引号路径。
- *     规则文档（`session/docs/README.md` 用 `` `docs/x.md` `` 举例说明路径怎么写）
+ *     规则文档（`agent/docs/README.md` 用 `` `docs/x.md` `` 举例说明路径怎么写）
  *     与缺陷记录（`frontend-ui-ux-plan.md` 引用两个已不存在的文件名，以记录"已修"）
  *     都属此类——它们的"坏路径"是**内容**，不是**入链**。
  *   · **全文**：豁免注释须为文件**第一行非空内容**（判据不用「头部若干行」——那会让
@@ -227,7 +227,7 @@ const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'dist', 'build', '.
  * 而这批文档**每一篇都在开头写明了自己的类型**，读它们自己写的话比猜文件名准。
  *
  * 扫描范围覆盖**模块文档**，不只 `docs/`——过程文档同样会沉积在模块目录里：
- * `crates/symbio-plugin-session/src/docs/legacy-route-migration.md`（已完成的迁移审计，
+ * `crates/symbio-plugin-agent/src/docs/legacy-route-migration.md`（已完成的迁移审计，
  * 每行都是「已删 / 已下线」）就这样在活目录里躺了多轮，每次路由改动都被回改一次。
  * 只扫 `docs/` 时它**永远不会被提示**——这类漏网正是「改一个功能要动十几个文档」的来源之一。
  *
@@ -441,7 +441,7 @@ function waivedD006Line(lines, i) {
  *
  * 起初「头部 15 行内出现注释 ⇒ 豁免整篇」，结果行内豁免**永远不可达**：
  * 一段开头就写行内豁免的文档，整篇都被放行——测试 `D-006 行内豁免` 因此蒙混过关，
- * 真实的 `session/docs/README.md`（第 43 行举例）也会被整篇豁免，规则对它失效。
+ * 真实的 `agent/docs/README.md`（第 43 行举例）也会被整篇豁免，规则对它失效。
  * 判据改为「注释之前没有别的内容」：这样「整篇豁免」是文件的**首行声明**，
  * 而出现在正文中间的同类注释自然退化为行内作用域。
  */
@@ -1030,7 +1030,7 @@ const WAIVER_D010_RE = /doc-link-allow\s+D-010\s*:\s*\S/
 
 /**
  * 反引号路径的候选形态：仓库根前缀（与 `gen-doc-refs` 的 `SRC_ROOTS` 对齐）或显式相对路径。
- * 无前缀的缩写（`session/docs/x.md`）判定不了相对谁——D-006 在 md 侧靠双根解析收窄过，
+ * 无前缀的缩写（`agent/docs/x.md`）判定不了相对谁——D-006 在 md 侧靠双根解析收窄过，
  * 源码侧的缩写变体太多（同一份文档被写成 4 种短路径），只收这一闭集，宁可漏判不误报。
  */
 const SRC_TICK_CANDIDATE = /^(?:docs|scripts|symbio|cli|desktop|e2e|examples|\.github)\/|^\.\.?\//
@@ -1172,7 +1172,7 @@ for (const { rel, dead } of backtickBad) {
 if (backtickBad.length > 0) {
   console.log('\n提示：行内反引号写出的文件路径 D-001 看不见（它只认 `[文字](目标)`）。两种处置：')
   console.log('      · 真断链 → 改正路径（多为文件移动 / 改名后未更新入链）；')
-  console.log('      · 缩写 / 示意性路径（如 `session/docs/104-module-layout.md` 指插件内同名文件）→')
+  console.log('      · 缩写 / 示意性路径（如 `agent/docs/104-module-layout.md` 指插件内同名文件）→')
   console.log('        改为完整路径，或写 `<!-- doc-link-allow D-006: 理由 -->`（理由不可为空）：')
   console.log('        行内（本行或前一行）只豁免该行，全文豁免须写在文件首行非空内容处。')
 }

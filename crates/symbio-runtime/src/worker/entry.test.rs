@@ -3,10 +3,10 @@ use super::*;
 fn worker_args() -> Vec<String> {
     [
         "__worker",
-        "--session",
-        "session-1",
-        "--session-dir",
-        "runtime/session-1",
+        "--agent",
+        "agent-1",
+        "--agent-dir",
+        "runtime/agent-1",
         "--epoch",
         "2",
         "--build",
@@ -23,15 +23,15 @@ fn worker_args() -> Vec<String> {
 fn worker_command_validates_shared_bootstrap() {
     let argv = worker_args();
     let bootstrap = parse_worker(argv.iter().skip(1).cloned()).expect("bootstrap");
-    assert_eq!(bootstrap.worker.session_id(), "session-1");
+    assert_eq!(bootstrap.worker.agent_id(), "agent-1");
     assert_eq!(bootstrap.worker.epoch(), Epoch::new(2).unwrap());
     assert_eq!(
         bootstrap.homedir,
         std::env::current_dir().unwrap().join("runtime")
     );
     assert_eq!(
-        bootstrap.session_dir,
-        std::env::current_dir().unwrap().join("runtime/session-1")
+        bootstrap.agent_dir,
+        std::env::current_dir().unwrap().join("runtime/agent-1")
     );
 }
 

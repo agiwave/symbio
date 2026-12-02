@@ -48,7 +48,7 @@
  *     `scripts/audits/` 下。目录分层是给人用的检索面，但它**同时**是 `30-docs` 枚举的范围
  *     （`scripts/**`）：留在根目录不会被漏跑，于是没有任何东西会提醒「这份没搬家」——
  *     实测就是这么留下四份的（`baseline-scope` / `prompt-shape` / `schema` /
- *     `session-dead-code`），而 CONTRIBUTING 里那句「静态审计脚本都在 `scripts/audits/`」
+ *     `agent-dead-code`），而 CONTRIBUTING 里那句「静态审计脚本都在 `scripts/audits/`」
  *     当时已经是一句假话。判据只做单向（`-audit` ⇒ 在 `audits/`）：`projection-purity` 这类
  *     不带 `-audit` 的守卫照样要在里面，反向规则会把名字变成判据的输入。
  *   - **GW-008**（生成链的声明卫生与对账）`// @gens <序数> write|check` 是生成器给

@@ -8,7 +8,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 脱父发生在**生产读出口**（不是只在内存里） | `readSessionMessages`（gateway `vdfs/read` 会话叶子 = 前端 `loadMessages` 同一出口） |
+// | 脱父发生在**生产读出口**（不是只在内存里） | `readAgentMessages`（gateway `vdfs/read` 会话叶子 = 前端 `loadMessages` 同一出口） |
 // | `flat` 与 `grouped` 是**同一个会话数据**的两种呈现 | 本用例只翻 `PLUGIN.yml` 的一个键，其它逐字同 T26 |
 // | 工具结果**不受建树策略影响**（那是工具调用内部的骨架） | tool_call 之下仍挂 `role=tool` 结果 |
 //
@@ -39,7 +39,7 @@ import {
   cleanupHomedir,
   runCli,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   assert,
   assertEq,
@@ -52,7 +52,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t79';
+const AID = 'e2e-t79';
 
 export default defineCase(
   'T79 建树策略 flat：本轮子节点升会话根（带 scope_root 记号）、工具结果仍挂 tool_call、无孤儿',
@@ -83,7 +83,7 @@ export default defineCase(
           inbound_readonly: false,
         },
         // 本用例的全部差异就在这一行：建树策略翻到 flat，其它逐字同 T26。
-        ...dialogFaceOff({ session: { presentation_tree: 'flat' } }),
+        ...dialogFaceOff({ agent: { presentation_tree: 'flat' } }),
       },
     });
     addMcpServer(hd, 'mockserv', {
@@ -99,19 +99,19 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我回显一下',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
 
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T79');
 
         // 轮锚 = 用户消息节点（没有独立的轮骨架可见节点）

@@ -7,7 +7,7 @@
   - 预填：字段当前值（节点 `attributes.metadata[<字段 key>]`）→ DetailForm 的
     `values`（表单模型对象）；
   - 保存：DetailForm 回吐纯字段值 → 本组件上抛 `save`，由父级（ChatOptionBar）
-    经 `useSessionOptionBar.save` 写入 `metadata[<字段 key>]`。
+    经 `useAgentOptionBar.save` 写入 `metadata[<字段 key>]`。
 
   本组件不含任何业务字段；新增表单型选项 = 后端下发定义即可，前端零改动。
 -->

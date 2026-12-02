@@ -1,10 +1,10 @@
-//! Agent 插件模块（原 session 插件：会话即智能体）
+//! Agent 插件模块（原 agent 插件：会话即智能体）
 
 mod active;
 mod answer;
 mod capabilities;
 mod changes;
-mod chat_session;
+mod chat_agent;
 mod close_turn;
 mod commands;
 pub(crate) mod config;
@@ -30,7 +30,7 @@ mod transcript;
 pub(crate) mod wording;
 mod working;
 // `plugin` / `types` 作为公共契约层（crate 内可见），让 `lib.rs` 能直接
-// `pub use plugin::xxx::X` 拿到公共类型（避免在 session 顶层做中间
+// `pub use plugin::xxx::X` 拿到公共类型（避免在 agent 顶层做中间
 // reexport 引入 unused_imports 警告）。
 pub(crate) mod plugin;
 mod store;

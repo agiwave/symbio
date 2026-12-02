@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::ROUTE_HOOK_FIRE;
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
-use symbio_platform::sdk::keys::{PATH, SESSION_ID};
+use symbio_platform::sdk::keys::{AGENT_ID, PATH};
 
 /// Hook 事件枚举，用于在关键业务节点触发外部通知或拦截
 ///
@@ -47,14 +47,14 @@ pub enum HookEvent {
     },
     /// 用户提示提交 - **无产者**：用户提交就是 `user.message`（开轮的溯源也指向它）。
     UserPromptSubmit { prompt: String },
-    /// 会话开始 - **无产者**：由 `user.message` + `session.config`（本轮生效的
+    /// 会话开始 - **无产者**：由 `user.message` + `agent.config`（本轮生效的
     /// 提示词 / 工具表 / 设置）表达。
-    SessionStart { source: String, model: String },
-    /// 会话结束 - **无产者**：结束是 `session.terminated`（`(Scope, Closed)`），
-    /// 收束另有 `session.settled`。
-    SessionEnd { reason: String },
+    AgentStart { source: String, model: String },
+    /// 会话结束 - **无产者**：结束是 `agent.terminated`（`(Scope, Closed)`），
+    /// 收束另有 `agent.settled`。
+    AgentEnd { reason: String },
     /// 对话停止 - **无产者**：一轮的停止由 `chat.assistant.final`（终答）与
-    /// `session.settled` 表达；「为什么停」在驱动的返回里，不是一条通用字符串。
+    /// `agent.settled` 表达；「为什么停」在驱动的返回里，不是一条通用字符串。
     Stop { last_message: String },
     /// 子代理启动 - **无产者**：委托是一次工具调用（`agent_run`），开合落在
     /// `artifact.added`（带工具名、参数与结果）。
@@ -68,7 +68,7 @@ pub enum HookEvent {
     },
     /// 消息压缩前 - 可用于备份原始消息、记录压缩前状态
     PreCompact,
-    /// 消息压缩后 - **无产者**：压缩完成落 `session.consolidated`（`generation` /
+    /// 消息压缩后 - **无产者**：压缩完成落 `agent.consolidated`（`generation` /
     /// `fidelity` / `sources`）。「压缩前后消息数」是**读数**不是事件载荷：它属上下文管线的
     /// 统计，塞进钩子只会让订阅方按一个没有来源的数字评估压缩效果。
     PostCompact {
@@ -108,8 +108,8 @@ impl HookEvent {
             HookEvent::PostToolUseFailure { .. } => "PostToolUseFailure",
             HookEvent::Notification { .. } => "Notification",
             HookEvent::UserPromptSubmit { .. } => "UserPromptSubmit",
-            HookEvent::SessionStart { .. } => "SessionStart",
-            HookEvent::SessionEnd { .. } => "SessionEnd",
+            HookEvent::AgentStart { .. } => "AgentStart",
+            HookEvent::AgentEnd { .. } => "AgentEnd",
             HookEvent::Stop { .. } => "Stop",
             HookEvent::SubagentStart { .. } => "SubagentStart",
             HookEvent::SubagentStop { .. } => "SubagentStop",
@@ -149,12 +149,12 @@ pub async fn fire_hook(
         None => return HookOutput::default(),
     };
 
-    let session_id = ctx.get(SESSION_ID).unwrap_or_default();
+    let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
 
     let hook_ctx = ctx.fork();
     hook_ctx.set(PATH, ROUTE_HOOK_FIRE.to_string());
     let _ = hook_ctx.set_payload(serde_json::json!({
-        "session_id": session_id,
+        "agent_id": agent_id,
         "event": serde_json::to_value(&event).unwrap_or(serde_json::json!({})),
     }));
 

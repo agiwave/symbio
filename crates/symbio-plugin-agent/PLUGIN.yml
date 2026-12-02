@@ -1,5 +1,6 @@
 # 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
 plugin_id: agent
+plugin_routes: worker_ready
 plugin_comment: 智能体
 plugin_assembly: sub_agent
 plugin_order: 27
@@ -9,19 +10,19 @@ plugin_order: 27
 # （写方 `tools::behavior`）：owner 跟着写方走（ 同一条纪律），声誉按名字读回
 # 承诺列。第四格 `commitment.asserted` 无跨插件读方（声誉「自报不进账」）——
 # 单消费方的名字随 owner 走、不进共享表（CS-007），字面量住 declarations.rs。
-shared_events: message.added, user.answer, session.recall, scope.branch_selected, message.removed, session.consolidated, chat.assistant.fallback, chat.assistant.final, user.message, session.config, scope.branch, scope.dispatch, commitment.broken, commitment.opened, commitment.released
+shared_events: message.added, user.answer, agent.recall, scope.branch_selected, message.removed, agent.consolidated, chat.assistant.fallback, chat.assistant.final, user.message, agent.config, scope.branch, scope.dispatch, commitment.broken, commitment.opened, commitment.released
 
 # 授权行：`<主体>|<能力名 + 连接>|<可见域>`（scripts/facts/authz-rows.mjs 读取 →
 # crates/symbio-platform/src/sdk/authz/rows.gen.rs）。能力名的闭集住 governance::Capability。
 # 本插件声明的十个会话主体：主智能体 5 项；其余九行都是**比主智能体窄**的记录
 # （窄行是唯一入口：未登记主体不派生任何能力）。
-principal_main: session/main|judge.intent+reply+define.work+produce.artifact+assign.work|thread_private
-principal_autonomous: session/autonomous|define.work|thread_private
-principal_reflex: session/reflex|judge.intent|thread_private
-principal_peer: session/peer-b|produce.artifact|thread_private
-principal_market: session/market|assign.work|public
-principal_arbiter: session/arbiter|assert.verification|public
-principal_gatekeeper: session/gatekeeper|judge.intent|thread_private
-principal_worker: session/worker|produce.artifact|thread_private
-principal_planner: session/planner|define.work|thread_private
-principal_verifier: session/verifier|assert.verification|thread_private
+principal_main: agent/main|judge.intent+reply+define.work+produce.artifact+assign.work|thread_private
+principal_autonomous: agent/autonomous|define.work|thread_private
+principal_reflex: agent/reflex|judge.intent|thread_private
+principal_peer: agent/peer-b|produce.artifact|thread_private
+principal_market: agent/market|assign.work|public
+principal_arbiter: agent/arbiter|assert.verification|public
+principal_gatekeeper: agent/gatekeeper|judge.intent|thread_private
+principal_worker: agent/worker|produce.artifact|thread_private
+principal_planner: agent/planner|define.work|thread_private
+principal_verifier: agent/verifier|assert.verification|thread_private

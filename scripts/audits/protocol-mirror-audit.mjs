@@ -16,7 +16,7 @@
  *   `LOCAL_ONLY` 并写明理由——**"没登记"会报错**，所以不会有静默的漏网。
  *
  * **B. 缺席检查**（前端**不得再出现**）
- *   会话的两个地址段（挂载段 `session`、转写段 `消息`）已改为**运行期发现**
+ *   会话的两个地址段（挂载段 `agent`、转写段 `消息`）已改为**运行期发现**
  *   （见 `packages/ui/src/services/vdfsScheme.ts`），前端不再持有它们。这两条保证
  *   它们不会悄悄回来——回来就是第二份真相。
  *
@@ -120,7 +120,7 @@ const CHAT_NODE_TS = 'packages/ui/src/schemas/chat_node.ts'
 const DETAIL_RS = 'crates/symbio-platform/src/kernel/present/detail.rs'
 const FORM_TS = 'packages/ui/src/schemas/vdfs-form.ts'
 const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
-const SESSION_META_TS = 'packages/ui/src/schemas/session_meta.ts'
+const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
 const READING_TS = 'packages/ui/src/schemas/reading.ts'
 // home 控制面四条臂：后端一份 `schemas.rs`（四个模块），前端一份 `schemas/home.ts`
@@ -147,9 +147,9 @@ const TS_CONST_FILES = [VDFS_TS]
  * 那个 op"，名字里带 `OP` 才不会与 `schemas/vdfsRoot` 的根**地址**混淆；而后端
  * 只有一份常量名。名字不同 ⇒ 自动发现看不见它们，因此必须显式登记。
  *
- * 会话域的四条（`VDFS_KIND_MESSAGES` / `VDFS_KIND_INBOX` / `VDFS_EXT_SESSION` /
+ * 会话域的四条（`VDFS_KIND_MESSAGES` / `VDFS_KIND_INBOX` / `VDFS_EXT_AGENT` /
  * `VDFS_EXT_MESSAGE`）属另一类：会话词表已**下沉**到会话插件
- * （`crates/symbio-plugin-session/src/plugin/words.rs`，内核词表不再持有），前端仍按旧名镜像它们。
+ * （`crates/symbio-plugin-agent/src/plugin/words.rs`，内核词表不再持有），前端仍按旧名镜像它们。
  * 指向那个文件即**继续受本组逐字比对**——下沉不该让镜像失去看守。
  */
 const ALIASES = [
@@ -216,22 +216,22 @@ const ALIASES = [
   },
   {
     ts: 'VDFS_KIND_MESSAGES',
-    rust: { file: 'crates/symbio-plugin-session/src/plugin/words.rs', name: 'KIND_MESSAGES' },
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_MESSAGES' },
     what: '会话转写列表的场景类型（消费端按它发现转写，不硬编码段名）',
   },
   {
     ts: 'VDFS_KIND_INBOX',
-    rust: { file: 'crates/symbio-plugin-session/src/plugin/words.rs', name: 'KIND_INBOX' },
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'KIND_INBOX' },
     what: '会话收件箱的场景类型（待发消息与已发生消息靠它区分）',
   },
   {
-    ts: 'VDFS_EXT_SESSION',
-    rust: { file: 'crates/symbio-plugin-session/src/plugin/words.rs', name: 'EXT_SESSION' },
+    ts: 'VDFS_EXT_AGENT',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'EXT_AGENT' },
     what: '会话工作区（实时对话流）的呈现扩展名',
   },
   {
     ts: 'VDFS_EXT_MESSAGE',
-    rust: { file: 'crates/symbio-plugin-session/src/plugin/words.rs', name: 'EXT_MESSAGE' },
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/words.rs', name: 'EXT_MESSAGE' },
     what: '单条对话消息的呈现扩展名',
   },
   {
@@ -272,14 +272,14 @@ const LOCAL_ONLY = []
  * 前端**不得再出现**的常量。
  *
  * 会话地址段已改为运行期发现（`services/vdfsScheme.ts`）：挂载段按「挂载点声明
- * 可新建 `ext = session`」认出来，转写段按 `kind = VDFS_KIND_MESSAGES` 认出来。
+ * 可新建 `ext = agent`」认出来，转写段按 `kind = VDFS_KIND_MESSAGES` 认出来。
  * 前端持有它们就是第二份真相——这两条防止它们悄悄回来。
  */
 const ABSENT = [
   {
-    name: 'VDFS_SESSION_DIR',
+    name: 'VDFS_AGENT_DIR',
     what: '会话挂载段常量（应由 vdfsScheme 运行期发现）',
-    pattern: /\bVDFS_SESSION_DIR\b/,
+    pattern: /\bVDFS_AGENT_DIR\b/,
   },
   {
     name: 'VDFS_SEG_MESSAGES',
@@ -330,10 +330,10 @@ const ENUM_SETS = [
     what: '工具风险等级',
     // ⚠️ 这条是 `rename_all = "lowercase"`（不是 `snake_case`）：本组**自动读取**
     // 声明的取值并选用对应的转换规则，故两者都能守。此前只认 `snake_case`，
-    // 于是它在前端 `schemas/session_meta.ts` 的镜像（`SESSION_RISK_LEVELS`）
+    // 于是它在前端 `schemas/agent_meta.ts` 的镜像（`AGENT_RISK_LEVELS`）
     // 长期无人看守——「枚举类型对了但属性取值没覆盖到」是守卫自己的漏。
     rust: { file: RISK_LEVEL_RS, enum: 'CapabilityRiskLevel' },
-    ts: { file: SESSION_META_TS, array: 'SESSION_RISK_LEVELS' },
+    ts: { file: AGENT_META_TS, array: 'AGENT_RISK_LEVELS' },
   },
   {
     what: '机制原生取值原语（详情表单）',
@@ -582,20 +582,20 @@ const STRUCT_SETS = [
 const META_KEYS = [
   {
     key: 'compacted',
-    owner: 'crates/symbio-plugin-session/src/stats_reading.rs',
+    owner: 'crates/symbio-plugin-agent/src/stats_reading.rs',
     what: '压缩后的历史记忆标记（后端在读数面按它认快照；渲染成记忆而非用户气泡）',
   },
   {
     // 重试留下的「并存几支 + 一个选中态」在节点上的投影（ 口径 1）。
     key: 'branch',
-    owner: 'crates/symbio-plugin-session/src/projections/branch.rs',
+    owner: 'crates/symbio-plugin-agent/src/projections/branch.rs',
     what: '分支标注 {group, candidates, index, total, selected}：这一支在组里的位置与「此刻读哪一支」',
   },
   {
     // `flat` 档升根的节点没有 `parent_id`，子树同一性靠它补上（「子树同一性只有一份实现」）。
     // /B6：写口由 turn_root 改成 scope_root（未发布产品，无存量需兼容，旧键直接删除）。
     key: 'scope_root',
-    owner: 'crates/symbio-plugin-session/src/projections/node_build.rs',
+    owner: 'crates/symbio-plugin-agent/src/projections/node_build.rs',
     what: '本轮升根节点的作用域根锚：子树口径 = `parent_id` ∪ 本键，两侧各写一份必漂',
   },
   {
@@ -605,7 +605,7 @@ const META_KEYS = [
   },
   {
     key: 'failure_kind',
-    owner: 'crates/symbio-plugin-session/src/rebuild.rs',
+    owner: 'crates/symbio-plugin-agent/src/rebuild.rs',
     what: '失败类别（重建面从 `artifact.added` 载荷搬进节点 meta，决定可恢复动作）',
   },
   {
@@ -625,12 +625,12 @@ const META_KEYS = [
   },
   {
     key: 'prompt',
-    owner: 'crates/symbio-plugin-session/src/rebuild.rs',
+    owner: 'crates/symbio-plugin-agent/src/rebuild.rs',
     what: '待用户响应的载荷（重建面从 `artifact.added` 载荷复刻到结果节点 meta）',
   },
   {
     key: 'agent_id',
-    owner: 'crates/symbio-plugin-session/src/tools/subagent.rs',
+    owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
     what: '子会话所属智能体',
   },
   {
@@ -638,7 +638,7 @@ const META_KEYS = [
     // 字节在对话目录的 `attachments/` 下）。取值口唯一在
     // `packages/ui/src/registry/messageFacts.ts`（M-001：组件不得直读 meta）。
     key: 'images',
-    owner: 'crates/symbio-plugin-agent/src/plugin.rs',
+    owner: 'crates/symbio-plugin-chat/src/plugin.rs',
     what: '用户消息带的图片引用（对话工作区按地址惰性读二进制）',
   },
   {
@@ -647,8 +647,8 @@ const META_KEYS = [
     what: '系统心跳任务产生的消息',
   },
   {
-    key: 'parent_session_id',
-    owner: 'crates/symbio-plugin-session/src/tools/subagent.rs',
+    key: 'parent_agent_id',
+    owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
     what: '子会话锚点（恢复需路由回子会话）',
   },
   {

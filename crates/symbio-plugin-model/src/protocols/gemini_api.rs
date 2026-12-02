@@ -199,7 +199,7 @@ impl ModelProtocol for GeminiProtocol {
     }
 
     /// 最大上下文探测：Gemini ListModels（`GET {api_base}/models`）为每个模型
-    /// 返回 `inputTokenLimit`，供 session 侧 `min(用户设置, 服务上报)` 收敛使用
+    /// 返回 `inputTokenLimit`，供 agent 侧 `min(用户设置, 服务上报)` 收敛使用
     async fn query_context_limit(&self, cfg: &ModelProviderConfig) -> Option<u32> {
         let api_base = cfg.api_base.clone();
         let model = cfg.model.clone();

@@ -64,12 +64,12 @@ const ev = (seq, kind, eventId, payload = {}, producedBy = undefined) => ({
   seq,
 })
 
-const SID = 'ring-test'
+const AID = 'ring-test'
 
 /** 一轮最小合规往返：输入格 → 配置 → 三格 → 收束格（J1…J7 全绿的形状）。 */
 const base = () => [
   ev(0, 'user.message', 'u1', { id: 'u1', text: '第一轮' }),
-  ev(1, 'session.config', 'session-config:u1', { classify_enabled: true, compose_enabled: true }),
+  ev(1, 'agent.config', 'agent-config:u1', { classify_enabled: true, compose_enabled: true }),
   ev(2, 'sent', ring('model', 'model:u1', 1, 'sent'), { deadline_ms: 9_000_000_000_000 }),
   // 溯源位指配置格（seq 1）：归档段只读 live 时这一格会悬空——③ 的判据靠它。
   ev(3, 'request', ring('model', 'model:u1', 1, 'request'), { root_id: 'u1' }, 1),
@@ -101,7 +101,7 @@ function verdict(facts, seq, root, kind, reason) {
 function accept({ archive = {}, live, extra = {}, cliLog = null, strict = false }) {
   const homedir = fs.mkdtempSync(path.join(os.tmpdir(), 'ring-accept-'))
   try {
-    const sess = path.join(homedir, 'session', SID)
+    const sess = path.join(homedir, 'agent', AID)
     fs.mkdirSync(sess, { recursive: true })
     if (live !== undefined) fs.writeFileSync(path.join(sess, 'v2-events.wal'), live)
     const adir = path.join(sess, 'transcripts', 'wal-archive')
@@ -114,7 +114,7 @@ function accept({ archive = {}, live, extra = {}, cliLog = null, strict = false 
         fs.writeFileSync(path.join(adir, name), content)
       }
     }
-    const argv = [script, `--homedir=${homedir}`, `--session=${SID}`]
+    const argv = [script, `--homedir=${homedir}`, `--agent=${AID}`]
     if (cliLog !== null) {
       const logFile = path.join(homedir, 'cli.log')
       fs.writeFileSync(logFile, cliLog)
@@ -303,7 +303,7 @@ test('挂起补条（deadline_ms: null + shard）不算第二笔派发，也不�
 test('可重试失败：retry 落在**下一笔的键**上，被重试掉的一笔不算缺终态', () => {
   const facts = [
     ev(0, 'user.message', 'u1', { id: 'u1', text: '第一轮' }),
-    ev(1, 'session.config', 'session-config:u1', { classify_enabled: true, compose_enabled: true }),
+    ev(1, 'agent.config', 'agent-config:u1', { classify_enabled: true, compose_enabled: true }),
     // 第一次尝试：只有 sent + request（HTTP 500 ⇒ 可重试）
     ev(2, 'sent', ring('model', 'model:u1', 1, 'sent'), { deadline_ms: 9_000_000_000_000 }),
     ev(3, 'request', ring('model', 'model:u1', 1, 'request'), {}),
@@ -353,7 +353,7 @@ test('J7 分类路径的正向：一笔判决 + 一笔往返 ⇒ 通过', () => 
 
 test('J7 的 compose 守卫：措辞产线关掉时 from_context 不要求三格（不是缺口）', () => {
   const facts = base()
-  const cfg = facts.find((e) => e.kind === 'session.config')
+  const cfg = facts.find((e) => e.kind === 'agent.config')
   cfg.payload.compose_enabled = false
   let seq = 6
   seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
@@ -369,7 +369,7 @@ test('J9：压缩产物能指名到一笔已收束的摘要往返 ⇒ 通过', (
   const facts = base()
   let seq = 6
   seq = round(facts, seq, 'model.assist', 'compact-summarize:fp1')
-  facts.push(ev(seq, 'session.consolidated', 'session.consolidated:fp1', { root_id: 'u1' }))
+  facts.push(ev(seq, 'agent.consolidated', 'agent.consolidated:fp1', { root_id: 'u1' }))
   const r = accept({ live: lines(...facts) })
   assert.equal(r.status, 0, out(r))
   assert.match(out(r), /J9 通过/)
@@ -377,10 +377,10 @@ test('J9：压缩产物能指名到一笔已收束的摘要往返 ⇒ 通过', (
 
 test('J9：压缩产物没有配对的摘要往返 ⇒ 红（产物不是模型产出的）', () => {
   const facts = base()
-  facts.push(ev(6, 'session.consolidated', 'session.consolidated:fp2', { root_id: 'u1' }))
+  facts.push(ev(6, 'agent.consolidated', 'agent.consolidated:fp2', { root_id: 'u1' }))
   const r = accept({ live: lines(...facts) })
   assert.equal(r.status, 1, out(r))
-  assert.match(out(r), /J9 ring-test 压缩产物 session\.consolidated:fp2/)
+  assert.match(out(r), /J9 ring-test 压缩产物 agent\.consolidated:fp2/)
   assert.match(out(r), /找不到配对的摘要往返/)
 })
 
@@ -389,7 +389,7 @@ test('J9：压缩产物没有配对的摘要往返 ⇒ 红（产物不是模型�
 test('J2：scope 终止后没有新输入格就派发 ⇒ 红', () => {
   const facts = base()
   facts.push(
-    ev(6, 'session.terminated', 'session.terminated:u1', { root_id: 'u1', reason: 'completed' }),
+    ev(6, 'agent.terminated', 'agent.terminated:u1', { root_id: 'u1', reason: 'completed' }),
   )
   round(facts, 7, 'model', 'model:u1:late')
   const r = accept({ live: lines(...facts) })

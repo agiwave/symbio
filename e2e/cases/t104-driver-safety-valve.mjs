@@ -4,11 +4,11 @@ import './_selfrun.mjs';
 // 两条安全阀（`Exhausted` / `Stalled`）原先只有 `eprintln!` 一个出口：CLI 的 stderr
 // 就是调用面的读数，但 gateway 这类没有控制台的宿主读不到。出口落成一条
 // 机制事实 `driver.stalled`（`crates/symbio-runtime/src/host/entry.rs`），会话投影再把它折成
-// `outcome = "failed"`（`symbio-plugin-session` 的 `runtime`）。
+// `outcome = "failed"`（`symbio-plugin-agent` 的 `runtime`）。
 //
 // 正向（停摆必须落格）由 Rust 用例钉住，且能在 CI 里判红：
 // - `crates/symbio-runtime/src/host/entry.test.rs`：两条出口各落一条、正常出口一条不落；
-// - `crates/symbio-plugin-session/src/runtime.test.rs`：事实 → `failed` + 文案。
+// - `crates/symbio-plugin-agent/src/runtime.test.rs`：事实 → `failed` + 文案。
 //
 // ## 为什么正向不放在 e2e 里
 //
@@ -34,12 +34,12 @@ import {
   readFileSyncSafe,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t104';
+const AID = 'e2e-t104';
 const GATEWAY_PORT = nextPort();
 const ASK = '普通提问';
 
 const factsOf = (homedir) =>
-  readFileSyncSafe(join(homedir, 'session', SID, 'v2-events.wal'))
+  readFileSyncSafe(join(homedir, 'agent', AID, 'v2-events.wal'))
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l));
@@ -71,7 +71,7 @@ export default defineCase(
       cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
@@ -97,7 +97,7 @@ export default defineCase(
       const root = await cli.invoke('vdfs/root', {});
       const rootPath = root.body?.data?.path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应有根地址');
-      const url = `${rootPath.replace(/\/+$/, '')}/session/${SID}`;
+      const url = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
       await waitFor(
         async () => (await cli.invoke('vdfs/stat', { path: url })).body?.data?.outcome === 'completed',
         { what: '会话节点 outcome=completed', timeoutMs: 20_000 },

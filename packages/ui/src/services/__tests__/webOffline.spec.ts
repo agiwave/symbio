@@ -75,20 +75,20 @@ describe('web 交付物：无后端启动链', () => {
 
   it('读类仍可交互：后端不可达时返回形状合法的空目录，而不是 null/undefined', async () => {
     await reloadGatewayTransport()
-    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'session'))
+    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'agent'))
 
     expect(r).toEqual({
-      path: vdfsJoin('@vfs', 'session'),
-      node: expect.objectContaining({ name: vdfsJoin('@vfs', 'session') }),
+      path: vdfsJoin('@vfs', 'agent'),
+      node: expect.objectContaining({ name: vdfsJoin('@vfs', 'agent') }),
       items: [],
     })
   })
 
   it('写类直抛：restoreHomedirAtStartup 的下发失败不被吞成成功', async () => {
     // 有上次会话目录时，启动回放会尝试下发；后端不可达必须让调用方看到。
-    S.location = { kind: 'local', localPath: '/last/session' }
+    S.location = { kind: 'local', localPath: '/last/agent' }
     await expect(restoreHomedirAtStartup()).rejects.toThrow('offline')
-    await expect(switchHomedir('/last/session')).rejects.toThrow('offline')
+    await expect(switchHomedir('/last/agent')).rejects.toThrow('offline')
     // 读类在同样条件下仍走兜底——两种口径不能串味。
     await expect(getHomedirInfo()).resolves.toEqual(expect.objectContaining({ homedir: '' }))
   })

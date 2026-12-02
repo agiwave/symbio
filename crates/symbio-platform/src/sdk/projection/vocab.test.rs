@@ -22,7 +22,7 @@ pub(super) const MESSAGE: MessageVocab = MessageVocab {
     message_added: "message.added",
     message_edited: "message.edited",
     message_removed: "message.removed",
-    consolidated: "session.consolidated",
+    consolidated: "agent.consolidated",
 };
 
 pub(super) const COMMITMENT: CommitmentVocab = CommitmentVocab {
@@ -104,7 +104,7 @@ fn no_event_name_is_claimed_by_two_fields() {
 
 /// 领域扩展位在**读侧**也是「不解释」：`Domain × 任意动词` 一律不是对话槽位。
 ///
-/// 这条判据钉的是 DE-025  的另一半。写侧的证据在 `crates/symbio-plugin-session` 的写闸
+/// 这条判据钉的是 DE-025  的另一半。写侧的证据在 `crates/symbio-plugin-agent` 的写闸
 /// （`a_domain_cell_is_gated_like_any_other_declared_cell`）：owner 声明了就放行。
 /// 读侧的证据在这里：**放行之后 core 也不会因此「懂」这个领域**——它不进对话折叠、
 /// 不产节点、不参与任何核心判据。
@@ -125,7 +125,7 @@ fn a_domain_cell_is_never_a_chat_slot() {
     ] {
         // 名字特意挑成「看起来像对话」的形态：判据认的是 `(entity, verb)` 与词汇面，
         // 不是名字长得像不像——名字由 owner 声明，core 不认识它。
-        let e = Event::pending("d-0", "notes.created", Entity::Domain, verb, "session/main");
+        let e = Event::pending("d-0", "notes.created", Entity::Domain, verb, "agent/main");
         assert_eq!(
             slot_of(&e, &CHAT, &MESSAGE),
             None,

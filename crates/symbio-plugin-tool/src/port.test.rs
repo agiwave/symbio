@@ -341,7 +341,7 @@ fn subagent_pending_payload_is_recognized_as_pending_intent() {
         "content": "需要确认：删除文件",
         "success": false,
         "failure_kind": symbio_plugin_api::failure_kind::NEEDS_APPROVAL,
-        "prompt": { "tool_name": "agent_run", "args": { "session_id": "child-1" } },
+        "prompt": { "tool_name": "agent_run", "args": { "agent_id": "child-1" } },
     });
     let p = pending_prompt_from(&payload).expect("子会话待审批载荷必须被识别");
 
@@ -542,13 +542,13 @@ async fn ctx_with_tool(
     ctx
 }
 
-/// 本轮快照的别名表（`session.config` 里的 `tool_aliases`）：解析只读这一份。
+/// 本轮快照的别名表（`agent.config` 里的 `tool_aliases`）：解析只读这一份。
 fn aliases_fact(aliases: &[(&str, &str)]) -> symbio_plugin_api::port::PortFact {
     let map: std::collections::BTreeMap<&str, &str> = aliases.iter().copied().collect();
     symbio_plugin_api::port::PortFact {
-        id: "session.config:fixture".into(),
-        port: "session".into(),
-        kind: symbio_plugin_api::events::EVENT_SESSION_CONFIG.into(),
+        id: "agent.config:fixture".into(),
+        port: "agent".into(),
+        kind: symbio_plugin_api::events::EVENT_AGENT_CONFIG.into(),
         payload: serde_json::json!({ "tool_aliases": map }),
     }
 }
@@ -575,7 +575,7 @@ fn call_with_aliases(
             emit: symbio_plugin_api::port::PortFactEmit::silent(),
             ctx: Some(ctx),
             subject: String::new(),
-            session_id: String::new(),
+            agent_id: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -648,7 +648,7 @@ async fn dispatch_puts_the_tool_card_node_id_into_the_executor_ctx() {
         emit: symbio_plugin_api::port::PortFactEmit::silent(),
         ctx: Some(Arc::clone(&ctx)),
         subject: String::new(),
-        session_id: String::new(),
+        agent_id: String::new(),
         origin: None,
         scratch_dir: None,
         source: String::new(),
@@ -805,9 +805,9 @@ async fn ctx_with_resume_tool(
     Arc<std::sync::Mutex<Vec<(serde_json::Value, bool)>>>,
 ) {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
-    static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let session = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    req.set(SESSION_ID, format!("session-test-{session}"));
+    static NEXT_AGENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let agent = NEXT_AGENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    req.set(AGENT_ID, format!("agent-test-{agent}"));
     req.set(RISK_LEVEL, "low".to_string());
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
@@ -877,7 +877,7 @@ impl symbio_plugin_api::collectors::ApprovalPolicy for ResumePolicy {
         _tool_name: &str,
         _args: &serde_json::Value,
         risk: CapabilityRiskLevel,
-        _session_threshold: CapabilityRiskLevel,
+        _agent_threshold: CapabilityRiskLevel,
     ) -> symbio_plugin_api::collectors::ApprovalEvaluation {
         self.evaluate_calls.fetch_add(1, Ordering::SeqCst);
         symbio_plugin_api::collectors::ApprovalEvaluation::require_approval(
@@ -970,7 +970,7 @@ fn resume_call(
     let mut facts = vec![aliases_fact(aliases)];
     facts.extend(artifacts);
     facts.push(answer.clone());
-    let session_id = ctx.get(SESSION_ID).expect("恢复夹具必须有会话");
+    let agent_id = ctx.get(AGENT_ID).expect("恢复夹具必须有会话");
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),
@@ -979,7 +979,7 @@ fn resume_call(
             emit: symbio_plugin_api::port::PortFactEmit::new(recorder),
             ctx: Some(ctx),
             subject: String::new(),
-            session_id,
+            agent_id,
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -998,7 +998,7 @@ fn resume_call(
 
 /// approve 恢复：canonical 绑定 + 新鲜档案版本 + 原参数 + ctx fork，且不污染会话 ctx。
 #[tokio::test]
-async fn approve_resume_issues_a_bound_grant_without_mutating_session_ctx() {
+async fn approve_resume_issues_a_bound_grant_without_mutating_agent_ctx() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx, seen) = ctx_with_resume_tool(&parent).await;
     let sandbox = attach_resume_sandbox(
@@ -1275,11 +1275,11 @@ async fn concurrent_approve_resume_executes_only_once() {
 
 /// 答复 id 只在会话内配对；不同会话不得互相占用领取键。
 #[tokio::test]
-async fn identical_answer_ids_in_different_sessions_resume_independently() {
+async fn identical_answer_ids_in_different_agents_resume_independently() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx_a, seen_a) = ctx_with_resume_tool(&parent).await;
     let (ctx_b, seen_b) = ctx_with_resume_tool(&parent).await;
-    ctx_b.set(SESSION_ID, "session-2".to_string());
+    ctx_b.set(AGENT_ID, "agent-2".to_string());
     attach_resume_sandbox(
         &ctx_a,
         symbio_plugin_api::SandboxDecision {
@@ -1386,7 +1386,7 @@ fn requested_call_with(
             emit: symbio_plugin_api::port::PortFactEmit::new(recorder),
             ctx: Some(ctx),
             subject: String::new(),
-            session_id: String::new(),
+            agent_id: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1664,7 +1664,7 @@ fn authz_call(
             emit,
             ctx: None,
             subject: String::new(),
-            session_id: String::new(),
+            agent_id: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1881,7 +1881,7 @@ fn open_call(
             emit,
             ctx,
             subject: "req-1".to_string(),
-            session_id: "s-1".to_string(),
+            agent_id: "s-1".to_string(),
             origin: Some(3),
             scratch_dir: None,
             source: String::new(),
@@ -2158,12 +2158,12 @@ fn probe(
 
 async fn ctx_with_probes(
     parent: &Arc<dyn Plugin>,
-    session: &str,
+    agent: &str,
     tools: Vec<Arc<ProbeTool>>,
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
-    req.set(SESSION_ID, session.to_string());
+    req.set(AGENT_ID, agent.to_string());
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
     req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));

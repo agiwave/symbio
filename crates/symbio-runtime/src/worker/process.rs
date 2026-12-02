@@ -11,11 +11,11 @@ use symbio_platform::kernel::plugin::{
     PluginMessageWire, PluginPayload, PluginPayloadWire, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::{PATH, SESSION_ID};
+use symbio_platform::sdk::keys::{AGENT_ID, PATH};
 use symbio_plugin_api::routes::{
-    ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_SESSION_WORKER_READY, ROUTE_VDFS_ROOT, ROUTE_VDFS_WATCH,
+    ROUTE_AGENT_WORKER_READY, ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_ROOT, ROUTE_VDFS_WATCH,
 };
-use symbio_plugin_api::vocab::PORT_SESSION_SUBAGENT;
+use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 use symbio_plugin_api::{
     port_result, PortBindings, PortErrorClass, PortExecContext, PortExecutor, PortInput,
     PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PORT_BINDINGS, VDFS_CALLER,
@@ -42,7 +42,7 @@ type SubagentReplies = Arc<StdMutex<HashMap<RequestId, oneshot::Sender<Result<()
 pub struct WorkerBootstrap {
     pub worker: WorkerId,
     pub homedir: PathBuf,
-    pub session_dir: PathBuf,
+    pub agent_dir: PathBuf,
 }
 
 struct WorkerRuntime {
@@ -63,8 +63,8 @@ impl WorkerRecovery for PluginRecovery {
         let runtime = &self.runtime;
         let ctx = Arc::new(PluginSimpleRequest::new(None, None));
         crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), &runtime.homedir);
-        ctx.set(PATH, ROUTE_SESSION_WORKER_READY.to_string());
-        ctx.set(SESSION_ID, worker.session_id().to_string());
+        ctx.set(PATH, ROUTE_AGENT_WORKER_READY.to_string());
+        ctx.set(AGENT_ID, worker.agent_id().to_string());
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         ctx.set_payload(json!({}))
             .map_err(|error| WorkerError::Invalid(error.to_string()))?;
@@ -121,7 +121,7 @@ async fn route_message(
     {
         PluginPayload::Data(value) => Ok(PluginPayloadWire::Data(value.serialize()?)),
         PluginPayload::Empty => Ok(PluginPayloadWire::Data(Value::Null)),
-        PluginPayload::Session(_) => Err("worker 不提供跨进程会话通道".to_string()),
+        PluginPayload::Agent(_) => Err("worker 不提供跨进程会话通道".to_string()),
     }
 }
 
@@ -152,7 +152,7 @@ impl WorkerRuntime {
 
 #[derive(serde::Deserialize)]
 struct SubagentRequest {
-    child_session_id: String,
+    child_agent_id: String,
     message: PluginMessageWire,
 }
 
@@ -209,7 +209,7 @@ impl StdioLauncher {
             output
                 .send(WorkerLine::StartSubagent {
                     id: id.clone(),
-                    child_session_id: request.child_session_id,
+                    child_agent_id: request.child_agent_id,
                     message: request.message,
                     caller,
                 })
@@ -257,7 +257,7 @@ impl Drop for PendingSubagent {
 #[async_trait]
 impl PortExecutor for StdioLauncher {
     async fn execute(&self, ctx: PortExecContext, input: PortInput) -> PortOutcome {
-        if input.port != PORT_SESSION_SUBAGENT {
+        if input.port != PORT_AGENT_SUBAGENT {
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
                 format!("未知内部端口 {}", input.port),
@@ -292,7 +292,7 @@ fn install_worker_ports<T: PluginInvokeRequest + 'static>(
 ) {
     let bindings = PortBindings::default();
     bindings.bind(
-        &[PORT_SESSION_SUBAGENT.to_string()],
+        &[PORT_AGENT_SUBAGENT.to_string()],
         "server.worker",
         Some(launcher),
     );
@@ -320,7 +320,7 @@ where
     let WorkerBootstrap {
         worker,
         homedir,
-        session_dir,
+        agent_dir,
     } = bootstrap;
     std::env::set_var("SYMBIO_HOMEDIR", &homedir);
     std::fs::create_dir_all(&homedir)
@@ -328,12 +328,12 @@ where
 
     let homedir = std::fs::canonicalize(&homedir)
         .map_err(|error| format!("解析系统目录失败 {}: {error}", homedir.display()))?;
-    let session_dir = resolve_session_dir(&homedir, &session_dir, worker.session_id())?;
+    let agent_dir = resolve_agent_dir(&homedir, &agent_dir, worker.agent_id())?;
     let root_ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(root_ctx.as_ref(), &homedir);
     let root = root_factory.create_root(root_ctx).await;
     let inbox = Arc::new(
-        DurableInbox::new(worker.session_id(), &session_dir).map_err(|error| error.to_string())?,
+        DurableInbox::new(worker.agent_id(), &agent_dir).map_err(|error| error.to_string())?,
     );
     let (out_tx, mut out_rx) = mpsc::channel::<WorkerLine>(EVENT_CHANNEL_CAPACITY);
     let out_tx = Arc::new(out_tx);
@@ -354,7 +354,7 @@ where
     });
     let ready = WorkerStartup::new(
         recovery,
-        EpochRegistry::new(worker.session_id(), &session_dir).map_err(|error| error.to_string())?,
+        EpochRegistry::new(worker.agent_id(), &agent_dir).map_err(|error| error.to_string())?,
     )
     .ready(worker.clone())
     .await
@@ -552,12 +552,12 @@ async fn worker_events(
         .ok_or_else(|| "VDFS 根查询未返回根地址".to_string())?
         .to_string();
 
-    let address = session_address(&root_addr, worker.session_id())?;
+    let address = agent_address(&root_addr, worker.agent_id())?;
 
     let ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     ctx.set(PATH, ROUTE_VDFS_WATCH.to_string());
-    ctx.set(SESSION_ID, worker.session_id().to_string());
+    ctx.set(AGENT_ID, worker.agent_id().to_string());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     ctx.set_payload(json!({ "path": address }))
         .map_err(|error| format!("构造会话 watch 失败: {error}"))?;
@@ -573,7 +573,7 @@ async fn worker_events(
     ctx.set_payload(json!({}))
         .map_err(|error| format!("构造事件订阅失败: {error}"))?;
     match root.clone().route(ctx).await {
-        Ok(PluginPayload::Session(channel)) => Ok(channel.rx),
+        Ok(PluginPayload::Agent(channel)) => Ok(channel.rx),
         Ok(_) => Err("worker 事件订阅未返回会话通道".to_string()),
         Err(error) => Err(format!("worker 事件订阅失败: {error}")),
     }
@@ -610,34 +610,30 @@ async fn forward_events(
     }
 }
 
-fn session_address(root_addr: &str, session_id: &str) -> Result<String, String> {
-    super::id::validate_session_id(session_id).map_err(|error| error.to_string())?;
+fn agent_address(root_addr: &str, agent_id: &str) -> Result<String, String> {
+    super::id::validate_agent_id(agent_id).map_err(|error| error.to_string())?;
     Ok(format!(
-        "{}/session/{session_id}",
+        "{}/agent/{agent_id}",
         root_addr.trim_end_matches('/')
     ))
 }
 
-fn resolve_session_dir(
-    homedir: &Path,
-    session_dir: &Path,
-    session_id: &str,
-) -> Result<PathBuf, String> {
-    let session_dir = std::fs::canonicalize(session_dir)
-        .map_err(|error| format!("解析会话目录失败 {}: {error}", session_dir.display()))?;
-    let session_root = homedir.join("session");
-    if !session_dir.starts_with(&session_root) {
+fn resolve_agent_dir(homedir: &Path, agent_dir: &Path, agent_id: &str) -> Result<PathBuf, String> {
+    let agent_dir = std::fs::canonicalize(agent_dir)
+        .map_err(|error| format!("解析会话目录失败 {}: {error}", agent_dir.display()))?;
+    let agent_root = homedir.join("agent");
+    if !agent_dir.starts_with(&agent_root) {
         return Err("会话目录不在系统会话根内".to_string());
     }
     let metadata: Value = serde_json::from_slice(
-        &std::fs::read(session_dir.join("session.json"))
+        &std::fs::read(agent_dir.join("agent.json"))
             .map_err(|error| format!("读取会话元数据失败: {error}"))?,
     )
     .map_err(|error| format!("解析会话元数据失败: {error}"))?;
-    if metadata.get("id").and_then(Value::as_str) != Some(session_id) {
+    if metadata.get("id").and_then(Value::as_str) != Some(agent_id) {
         return Err("会话目录与 worker 会话身份不一致".to_string());
     }
-    Ok(session_dir)
+    Ok(agent_dir)
 }
 
 #[cfg(test)]

@@ -237,7 +237,7 @@ impl ModelProvider for BoundProvider {
         // - 已广播的 ToolCall 节点 id 由 `reuse_node_ids` 播种进累积器，同理整条覆盖；
         // - 上一批广播了、本批**没真正收到**的 ToolCall 槽位补一条删除帧
         //   （`revoke_untouched`）——卡片不会留在时间线上等一个不存在的调用；
-        // - 根 Turn 节点由 session 侧在轮次开头创建一次，不在这里产生；
+        // - 根 Turn 节点由 agent 侧在轮次开头创建一次，不在这里产生；
         // ⇒ 重试不产生任何「重复卡片」，也不留没人认领的空卡。
         //
         // 只重发**瞬时**故障（`StreamFailure::transient`）：协议帧里的 `error` 事件是

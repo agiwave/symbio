@@ -1,16 +1,16 @@
 ---
 kind: design
 id: DE-104-module-layout
-title: Session / Loop 插件模块分工
+title: Agent / Loop 插件模块分工
 status: active
 created: 2026-09-16
 impl: done
 ---
 
-# Session / 编排模块分工
+# Agent / 编排模块分工
 
 > 状态：**现行规范**（域划分、判据与落点）
-> 范围：`crates/symbio-plugin-session/src/`（存储与生命周期，**留守层**）与
+> 范围：`crates/symbio-plugin-agent/src/`（存储与生命周期，**留守层**）与
 > `crates/symbio-providers/src/orchestrator/`（编排驱动器，装配层持有的服务）
 > 划分的现行边界见 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构")；
 > 文件清单与行数属**结构事实**，由代码生成，
@@ -43,30 +43,30 @@ impl: done
 |---|---|
 | `mod.rs` | 模块声明与公共面收敛 |
 | `plugin.rs` + `plugin/{nodes,vdfs_provider,words}.rs` | 插件装配：路由分发与**退役路由的防回潮断言**、`traverse` 能力收集、VDFS 会话节点树与路径模型、会话域协议词表 |
-| `orchestrator.rs` + `orchestrator/{entry,consume,runner,failure,sink,rate_limit,stop,consolidate}.rs` | 会话侧编排与**一轮的生命周期**：`TurnLauncher`（`runner.rs`）装配交付包并派发 `loop/<sid>` 的 `run_turn`，`consume.rs` 等待驱动器动作返回并按结局收尾（看门狗 / 接管 / 失败）；`Convergence`（`failure.rs` / `convergence.rs`）做状态广播与失败收口；`stop.rs` 保证 Stop 钩子恰好一次；`consolidate.rs` 是压缩快照的持令牌落格口（动作 `session/<sid>/_run/consolidate`）；`sink.rs` 与 `rate_limit.rs` 是执行期事件出口与发送限流。**主循环本体已不在本插件** |
+| `orchestrator.rs` + `orchestrator/{entry,consume,runner,failure,sink,rate_limit,stop,consolidate}.rs` | 会话侧编排与**一轮的生命周期**：`TurnLauncher`（`runner.rs`）装配交付包并派发 `loop/<aid>` 的 `run_turn`，`consume.rs` 等待驱动器动作返回并按结局收尾（看门狗 / 接管 / 失败）；`Convergence`（`failure.rs` / `convergence.rs`）做状态广播与失败收口；`stop.rs` 保证 Stop 钩子恰好一次；`consolidate.rs` 是压缩快照的持令牌落格口（动作 `agent/<aid>/_run/consolidate`）；`sink.rs` 与 `rate_limit.rs` 是执行期事件出口与发送限流。**主循环本体已不在本插件** |
 | `convergence.rs` | 广播出口：会话运行态的唯一发射器与可恢复错误的收敛出口（3c-1 把存储句柄收成 `Convergence`，6b-③ 随留守层归位到插件根） |
 
 ### 1.2 领域层（留守：存储与生命周期）
 
 | 域 | 落点 | 职责 |
 |---|---|---|
-| 会话读写 | `chat_session.rs` + `chat_session/{read,write}.rs` | 读路径：三层清理与 `User` 轮次对齐的上下文装配；写路径：保存边界（轮数对齐裁剪 / 历史工具链裁剪 / 归档配对清理） |
-| 变更入口 | `commands.rs` | 会话与消息的**写语义**：新建 / 覆盖 / 删除会话，改写 / 截断 / 清空消息。VDFS（`write` / `delete` / `action`）与编排入口都只是它的调用方——「谁能改会话」的答案只在这一处（模块头说明它为什么仍在 `impl SessionPlugin` 上） |
+| 会话读写 | `chat_agent.rs` + `chat_agent/{read,write}.rs` | 读路径：三层清理与 `User` 轮次对齐的上下文装配；写路径：保存边界（轮数对齐裁剪 / 历史工具链裁剪 / 归档配对清理） |
+| 变更入口 | `commands.rs` | 会话与消息的**写语义**：新建 / 覆盖 / 删除会话，改写 / 截断 / 清空消息。VDFS（`write` / `delete` / `action`）与编排入口都只是它的调用方——「谁能改会话」的答案只在这一处（模块头说明它为什么仍在 `impl AgentPlugin` 上） |
 | 转写 | `transcript.rs` + `transcript/{frames,deliver,publish,inbox,supplements,autonomous}.rs` | 消息级变更的**唯一写入点与发射器**、帧构造 / 日志合并 / 合帧窗口（`deliver.rs`）、**落库回包的唯一出口**（`publish.rs`——「谁落库、谁发帧」那条 §3.4 硬不变量，原先住在 `plugin.rs` 里，被切的两片因此反过来引用汇编层，归位理由见该文件头）、状态帧与删除帧出口、收件箱入队与消费挑选、轮边界把 n 条补充并成**一条** `User` 消息，且「取批 + 合并 + 成形」的整体同步单入口 `take_supplement_batch_sync` 也住在本域（`supplements.rs`——存储裁剪按 User 轮次计数，逐条追加会多吃掉保留预算；单入口归位见 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构")），core 执行期转写写柄的桥 `compression_writer`（`transcript.rs`——驱动器不再把 `Arc<Mutex<Transcript>>` 持作字段，经本域构造的写柄落格）、自主开轮的落格窗口（`autonomous.rs`，写臂识别 `meta.trigger` 后经它开这一轮） |
 | 持久化 | `store/mod.rs` | 一种磁盘布局、一种驻留方式（落盘）；没有可切换的存储后端 |
 | 运行态 | `active.rs` + `runtime.rs` | `active.rs`：进程内运行态注册表（待消费请求、请求 id、中止信号、变更订阅）；`runtime.rs`：上一轮结局从生命周期事实折出的**投影**（[DE-001-核心架构](../../../../docs/003-design/001-核心架构.md "DE-001-核心架构") §5.2） |
 | 能力与选项收集 | `capabilities.rs` | `collect_capabilities`（工具）与 `collect_options`（选项字段）两个 traverse 收集器，同处一地 |
 | 心跳 | **不住本插件**：宿主注入的调度能力 | 空闲扫描与触发调度不在本插件；本插件只提供两处交接面：收件箱写臂识别 `meta.trigger`（`plugin/nodes.rs::trigger_declaration`）与自主开轮的落格窗口（`transcript/autonomous.rs`） |
 | 选项 | `options/mod.rs` | 会话自有选项的字段声明（`build_option_definition`；收集器在 `capabilities.rs`） |
-| 工作目录 | `workdir/{mod,fs_watcher}.rs` | 会话工作目录的 VDFS 实现（`<根>/session/<id>/workdir/<rel>`）与其下的文件系统监听 |
+| 工作目录 | `workdir/{mod,fs_watcher}.rs` | 会话工作目录的 VDFS 实现（`<根>/agent/<id>/workdir/<rel>`）与其下的文件系统监听 |
 | 消息变更事实 | `message_events.rs` | 「编辑 / 截断」入格的写方：`commands::patch_message` / `commands::truncate_messages` 经唯一写入口落事实，重建读路径不会让旧内容复活 |
-| 统计读数 | `stats.rs` | `session/stats` 的只读投影出口 |
-| worker 进展 | `worker_progress.rs` | Q3（worker 进展）的**唯一归属**：`WorkerProgress` 类型、旧落库读法（`progress_of`）与 WAL 读法（`progress_from_wal`）、逐子会话编排的存储侧单入口 `for_session`——驱动器只调这一个入口，「枚举 + 加载 + 复核 + 读法」这条链不在驱动器侧自拼 |
+| 统计读数 | `stats.rs` | `agent/stats` 的只读投影出口 |
+| worker 进展 | `worker_progress.rs` | Q3（worker 进展）的**唯一归属**：`WorkerProgress` 类型、旧落库读法（`progress_of`）与 WAL 读法（`progress_from_wal`）、逐子会话编排的存储侧单入口 `for_agent`——驱动器只调这一个入口，「枚举 + 加载 + 复核 + 读法」这条链不在驱动器侧自拼 |
 
 ### 1.3 支撑单件（一文件一职责，留守）
 
 `config.rs`（配置真源）· `paths.rs`（地址 ↔ 目录映射）·
-`types.rs`（`Session` 实体与共享类型）。
+`types.rs`（`Agent` 实体与共享类型）。
 
 > 「一文件一职责」不等于「文件越碎越好」：单消费方的小件落在**消费方所在域**
 > （`rate_limit.rs` 在 `orchestrator/`、`fs_watcher.rs` 在 `workdir/`），只有被多个
@@ -76,15 +76,15 @@ impl: done
 
 | 层 | 落点 | 职责 |
 |---|---|---|
-| 入口 | `plugin.rs` · `provider.rs` · `mod.rs` | 插件的唯一入口：`loop/<sid>` 的 `Action("run_turn")`（授权三条见 `plugin.rs` 模块文档）。**没有 `route` 臂、没有能力行、没有常驻任务**——它贡献 1 条 Mount 行，停用即 `NotFound` |
-| 跨墙面 | `session_port.rs` | 数据面经 `TurnDispatch`（`TurnSpec` 纯值 + 闭族对象）；会话侧读写只走 `port=session` 的 `session-config` / `session-facts` / `session-call` / `session-call-unit` 四行，不 import 会话模块（E-009 / E-013） |
+| 入口 | `plugin.rs` · `provider.rs` · `mod.rs` | 插件的唯一入口：`loop/<aid>` 的 `Action("run_turn")`（授权三条见 `plugin.rs` 模块文档）。**没有 `route` 臂、没有能力行、没有常驻任务**——它贡献 1 条 Mount 行，停用即 `NotFound` |
+| 跨墙面 | `agent_port.rs` | 数据面经 `TurnDispatch`（`TurnSpec` 纯值 + 闭族对象）；会话侧读写只走 `port=agent` 的 `agent-config` / `agent-facts` / `agent-call` / `agent-call-unit` 四行，不 import 会话模块（E-009 / E-013） |
 | 主循环 | `chat_loop.rs` + `chat_loop/{state,inputs,turn,compose,delegate,drive}.rs` · `loop_rows.rs` · `report_exec.rs` · `stage_events.rs` · `turn_runner.rs` · `turn_exec.rs` | 环骨架、状态与契约、输入准备、**行表**、汇报的落点与能力口、阶段事实、执行引擎与单环派发器。`loop_rows.rs` 每行 = `Decl` 数据（`owes` / `until` / `unless` + 全局 `prio`）；**只有一张绑定表**，派发器 `turn_exec::drive` 向 `ring::drive` 传全表，结论由引擎现读；声明与视图在 `symbio_platform::kernel::decl`（DE-051） |
 | 上下文与请求 | `context.rs` + `context/{pipeline,view,prompt}.rs` · `message_build.rs` · `tokenizer.rs` · `model_chat.rs` | 压缩 / 注入 / 请求视图、助手轮装配、Token 估算与头尾切分、Model 推理请求协议 |
 | 工具与分派 | `tools.rs` + `tools/{tool_executor,tool_result_guard}.rs` · `tool_dispatch.rs` | 模型侧工具从分发到结果处理的全链路、L0 结果守卫与滚动存档 |
 | 事实与记忆 | `derived_facts.rs` · `memory_events.rs` · `task_events.rs` · `resume.rs` | 轮末派生事实（承诺 / 任务表 / 熔断 + 记忆三段）经会话动作面落格；恢复与历史重写。技能观测与校准随技能能力住 `symbio-plugin-skill`（见 [DE-041-技能编译与自我改进](../../../../docs/003-design/041-技能编译与自我改进.md "DE-041-技能编译与自我改进")） |
 
-> 两片的连接只有三条：**触发**（session → `loop/<sid>` `run_turn`）、**回程**（动作返回 `TurnReport`）、
-> **会话侧读写**（loop → `session/<sid>/_run/<op>`）。任何第四条连接都要先完成 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构") 的边界评审。
+> 两片的连接只有三条：**触发**（agent → `loop/<aid>` `run_turn`）、**回程**（动作返回 `TurnReport`）、
+> **会话侧读写**（loop → `agent/<aid>/_run/<op>`）。任何第四条连接都要先完成 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构") 的边界评审。
 
 > 依赖方向是**规范不是机制**——本仓没有判定它的审计，由评审把持：编排层可以
 > 引用领域层，领域层不得反向引用编排层（`plugin.rs` / `orchestrator/` 即会话侧
@@ -102,10 +102,10 @@ impl: done
 |---|---|---|
 | `transcript.rs` | `message_path` | 归位 paths 域（寻址规则同源） |
 | `transcript/inbox.rs` | `inbox_item_node`、`inbox_item_path` | inbox 域自持（条目的地址与节点视图） |
-| `transcript/inbox.test.rs` | `SessionConfig` | 真源在 `config.rs`（plugin 只是 re-export），测试直引真源即消 |
+| `transcript/inbox.test.rs` | `AgentConfig` | 真源在 `config.rs`（plugin 只是 re-export），测试直引真源即消 |
 
 `context/pipeline.rs` 与 `resume.rs` 的两行随 6b-③ 成片搬出而消（文件已不在本插件）；
-`SessionPlugin` **类型本身**不入表：inherent impl 分布在领域层文件是全仓惯例
+`AgentPlugin` **类型本身**不入表：inherent impl 分布在领域层文件是全仓惯例
 （`commands.rs` / `options` 皆如此），没有「一个类型一个 impl 文件」的集中处。
 
 ### 1.5 共享词表与本插件投影
@@ -115,7 +115,7 @@ impl: done
 
 | 落点 | 装什么 | 取用方 |
 |---|---|---|
-| `symbio_platform::sdk::projection::vocab` | `ChatVocab` / `MessageVocab` / `CommitmentVocab` 与 `ChatSlot` 派生 | actors、session、门面及投影实现 |
+| `symbio_platform::sdk::projection::vocab` | `ChatVocab` / `MessageVocab` / `CommitmentVocab` 与 `ChatSlot` 派生 | actors、agent、门面及投影实现 |
 | `symbio_platform::sdk::round::node_build` | 内核规则 `result_node_id` 的既有转发路径 | `symbio-plugin-local` 经门面 |
 | `crate::projections` | 转写、分支、变更、省略、汇报记录、节点构造及测试期保真度判据 | 本插件生产代码与测试 |
 

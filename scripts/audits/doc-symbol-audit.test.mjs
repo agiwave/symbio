@@ -39,7 +39,7 @@ function audit (files) {
 const RS = {
   'crates/symbio/lib.rs': [
     'pub const PLUGIN_PAYLOAD_KEY: &str = "payload";',
-    'pub const ROUTE_SESSION_CHAT_SEND: &str = "session/chat/send";',
+    'pub const ROUTE_AGENT_CHAT_SEND: &str = "agent/chat/send";',
     'pub const WIRE_TOTAL: u32 = 2;',
     'fn register_option_field(order: i32) {}',
     'fn build() { let v = env!("CARGO_PKG_VERSION"); }',
@@ -80,7 +80,7 @@ test('非标识符形态（泛型 / 路径带参数）不查（exit 0）', () =>
 auditCase('D-009 改名漂移变红：同族有成员、这个名查无（exit 1）', () => audit({ ...RS, 'README.md': '分流由路由常量 `ROUTE_TRIAGE_DECIDE` 决定。\n' }), 1, [/D-009 README\.md:1/, /ROUTE_TRIAGE_DECIDE/])
 
 test('D-009 逐字存在即通过（exit 0）', () => {
-  const r = audit({ ...RS, 'README.md': '分流由路由常量 `ROUTE_SESSION_CHAT_SEND` 决定。\n' })
+  const r = audit({ ...RS, 'README.md': '分流由路由常量 `ROUTE_AGENT_CHAT_SEND` 决定。\n' })
   assert.equal(r.status, 0, r.stdout)
 })
 
@@ -97,7 +97,7 @@ test('D-009 族名不被引号污染：`env!("CARGO_PKG_VERSION")` 开不出 CAR
 test('D-009 族名不由注释开出：注释提过 CHAT_FLOW_* 而代码没有 ⇒ 文档的 CHAT_SEND 不判（exit 0）', () => {
   const r = audit({
     ...RS,
-    'packages/ui/src/stores/sessions.ts': '// CHAT_FLOW_ANALYSIS 早就不在了\nexport const unrelated = 1\n',
+    'packages/ui/src/stores/agents.ts': '// CHAT_FLOW_ANALYSIS 早就不在了\nexport const unrelated = 1\n',
     'README.md': '发送开关叫 `CHAT_SEND`。\n',
   })
   assert.equal(r.status, 0, r.stdout)
@@ -226,7 +226,7 @@ const ROSTER_RS = { 'crates/symbio-plugin-loop/src/context.rs': 'pub fn ctx_load
 
 auditCase('D-011 锚点指向不存在的符号 ⇒ 红（改一处即红，这是本条的硬要求）', () => audit({ ...RS, ...ROSTER_RS, ...roster('`crates/symbio-plugin-loop/src/context.rs::GONE_FN`') }), 1, [/D-011 .*锚点符号在 Rust 源码中不存在/, /GONE_FN/])
 
-auditCase('D-011 锚点指向仓内不存在的文件 ⇒ 红（文件改名了还是从来没落地？）', () => audit({ ...RS, ...roster('`crates/symbio-plugin-session/src/gone.rs`') }), 1, [/D-011 .*文件不在仓内/])
+auditCase('D-011 锚点指向仓内不存在的文件 ⇒ 红（文件改名了还是从来没落地？）', () => audit({ ...RS, ...roster('`crates/symbio-plugin-agent/src/gone.rs`') }), 1, [/D-011 .*文件不在仓内/])
 
 auditCase('D-011 锚点列不是反引号形态 ⇒ 红（列必须有形状，不是自由文本）', () => audit({ ...RS, ...ROSTER_RS, ...roster('在 context 里') }), 1, [/D-011 .*反引号形态/])
 

@@ -188,7 +188,7 @@ fn only_the_cognitive_owner_is_folded() {
                 EVENT_MEMORY_ENCODED,
                 Entity::Memory,
                 Verb::Opened,
-                "session/other",
+                "agent/other",
             )
             .with_ts(2_000)
             .with_payload(serde_json::json!({ "content": "别人记下的", "tag": "经验" })),

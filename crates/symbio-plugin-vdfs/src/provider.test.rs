@@ -174,7 +174,7 @@ fn audit_flags_only_absolute_changes_outside_workdir() {
     let outside = wd.parent().unwrap().join("symbio-outside-a.txt");
 
     assert!(!outside_workdir(&wd.to_string_lossy(), "README.md"));
-    assert!(!outside_workdir(&wd.to_string_lossy(), ".vdfsv2/session"));
+    assert!(!outside_workdir(&wd.to_string_lossy(), ".vdfsv2/agent"));
     assert!(!outside_workdir(
         &wd.to_string_lossy(),
         &inside.to_string_lossy()

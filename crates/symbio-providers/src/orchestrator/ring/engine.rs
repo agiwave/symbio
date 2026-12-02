@@ -727,7 +727,7 @@ async fn dispatch(
         subject: format!("{}:{}:{}", row.port, row.id, attempt),
         origin: None,
         scratch_dir: handles.scratch_dir,
-        session_id: handles.session_id,
+        agent_id: handles.agent_id,
         source: handles.source,
         // 读面是这一圈计划时的快照，不是执行体跑起来时的活账本。
         reader,

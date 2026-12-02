@@ -3,7 +3,7 @@
 import './_selfrun.mjs';
 //
 // 与 T9 同在 gateway WS 边界上观察（实时面**只有一条**：`event_bus` 的 `vdfs`
-// 频道 + `vdfs/watch` 登记，见 `helpers.subscribeSessionRealtime`），但断言
+// 频道 + `vdfs/watch` 登记，见 `helpers.subscribeAgentRealtime`），但断言
 // 从「正文拼接」升级为「每个节点类型的状态机」。
 //
 // 变更信封：`{ path, data? }`（**没有操作枚举**），`data` 是一条 `ChatMessage`，
@@ -31,7 +31,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   SEG_MESSAGES,
   waitFor,
   assert,
@@ -40,8 +40,8 @@ import {
   nextPort,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
-  createSession,
+  readAgentMessages,
+  createAgent,
   sendInbox,
   assertTranscriptInvariants,
   msgTypeOf,
@@ -88,7 +88,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    session: 'unused-t10',
+    agent: 'unused-t10',
     provider: PROVIDER_ID,
     gatewayPort: GATEWAY_PORT,
   });
@@ -97,14 +97,14 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     await cli.waitGatewayReady();
 
     // ① 订阅实时面（发消息之前，不漏首帧）
-    rt = await subscribeSessionRealtime(cli, { sessionId: 'e2e-t10', gatewayPort: GATEWAY_PORT });
+    rt = await subscribeAgentRealtime(cli, { agentId: 'e2e-t10', gatewayPort: GATEWAY_PORT });
 
     // ② 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写。
     //    写入面**不承载**运行选项（ 决策 1）——`mode` 由会话 metadata 提供
     //    （此处恰为默认值 auto），不需要也不该随消息再带一次。
-    await createSession(cli, 'e2e-t10', { workdir: hd.workdir });
+    await createAgent(cli, 'e2e-t10', { workdir: hd.workdir });
 
-    // ③ 发起对话：收件箱地址面（`session/chat/send` 已随双轨退役）
+    // ③ 发起对话：收件箱地址面（`agent/chat/send` 已随双轨退役）
     const send = await sendInbox(cli, 'e2e-t10', '全景', { workdir: hd.workdir });
     assert(send.status === 200, `写收件箱应受理（${send.status}）`);
 
@@ -293,7 +293,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
 
     // ⑩ 组合节点终态跟随子树。**Turn 不作为可见节点**（用户消息节点即轮，
     //     Turn 骨架只补字段、不参与发布身份）。实测实时面里**没有**会话运行态帧
-    //     （`sessionChanges()` 为空：本用例的时间线没有任何 `path = 会话根` 的变更），
+    //     （`agentChanges()` 为空：本用例的时间线没有任何 `path = 会话根` 的变更），
     //     因此「轮终态」落在**终答节点**上：最后一个到达的消息节点必须是 assistant 正文
     //     且已收在终态；各子节点终态到达序必须早于它。
     //     顺序用**到达序**（单一 FIFO）——`seq` 是节点位置，不承担投递顺序。
@@ -351,7 +351,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     }
 
     // ⑬ 落盘侧同源：实时面与存储是同一份事实（经生产读出口读）
-    const stored = await readSessionMessages(cli, 'e2e-t10');
+    const stored = await readAgentMessages(cli, 'e2e-t10');
     assertTranscriptInvariants(stored, 'T10');
     for (const m of [reasonNode, textNode, tcNode]) {
       const row = stored.find((x) => x.id === m.id);

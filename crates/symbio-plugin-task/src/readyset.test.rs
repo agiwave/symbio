@@ -1,12 +1,12 @@
 //! `task.readyset` 的单测：**谁就绪、什么序**在这里算，契约在读方（本包的调度段 /
-//! `session` 的统计列）。
+//! `agent` 的统计列）。
 //!
 //! 与实现**同级**分文件（`readyset.rs` + 同级 `readyset.test.rs`）。本文件钉的是「读出来是哪几笔」：
 //! 依赖闭合才算就绪、链式推进一次一笔、挂起排除与恢复（含 as-of 重放）、活租约排除与到期即回、
 //! 返工开新节点不复活旧节点、容量随切片里的配置事实走而折叠本体无界、同一切片永远同一个集合（N1）。
 //!
 //! 这些判据搬出前住在 `crates/symbio-platform/src/sdk/actors/mod.test.rs` 的「彩排：任务树与返工」
-//! 一节（as-of 那一半在 `crates/symbio-plugin-session/src/transcript/inbox.test.rs`）。
+//! 一节（as-of 那一半在 `crates/symbio-plugin-agent/src/transcript/inbox.test.rs`）。
 //!  把折叠搬到 owner 包，判据跟着走——**改的是住在哪个 crate，不是算式**：
 //! 用例里的事件形状与搬出前逐条同构（开格带 `depends_on`、终态带溯源、租约带 `until_ms`）。
 //!
@@ -19,7 +19,7 @@
 //!
 //! ## 为什么不复算读方
 //!
-//! `session` 那一侧的列不能在这里比对（`E-009` 禁兄弟插件依赖，测试也禁）：它按名字读
+//! `agent` 那一侧的列不能在这里比对（`E-009` 禁兄弟插件依赖，测试也禁）：它按名字读
 //! 的是本视图的**同一份**求值，所以「列 == 视图」由装配期只有一份算式保证，不靠两处比对。
 //! 跨插件的读数一致性归 e2e（`t31` 调度容量、`t34` 就绪与仲裁、`t36` 租约到期重派），
 //! 本文件只管算式本身。
@@ -29,7 +29,7 @@ use crate::decl::{
     EVENT_TASK_ASSERTED, EVENT_TASK_ASSIGNED, EVENT_TASK_HELD, EVENT_TASK_OPENED,
     EVENT_TASK_PROGRESS, EVENT_TASK_REWORK_CREATED, READYSET_VIEW,
 };
-use symbio_plugin_api::events::EVENT_SESSION_CONFIG;
+use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::testkit::{check_all, EventStore, Seq, Store, PRINCIPAL_MAIN};
 use symbio_plugin_api::{Entity, Event, Verb, PRINCIPAL_SCHEDULER, TASK_CAP};
 
@@ -51,14 +51,14 @@ fn open_task(store: &EventStore, id: &str, depends_on: &[&str]) {
         .expect("开任务必入库");
 }
 
-/// 落一条本轮配置事实（`session.config` 载荷带 `readyset_cap`，格位与
+/// 落一条本轮配置事实（`agent.config` 载荷带 `readyset_cap`，格位与
 /// `symbio_plugin_api::events` 的声明同构：`Scope × Asserted`）。
 fn set_cap(store: &EventStore, cap: u64) {
     store
         .append(
             Event::pending(
                 format!("cfg-{cap}"),
-                EVENT_SESSION_CONFIG,
+                EVENT_AGENT_CONFIG,
                 Entity::Scope,
                 Verb::Asserted,
                 PRINCIPAL_MAIN,
@@ -188,7 +188,7 @@ fn the_ready_set_is_dependency_closed_and_advances_one_node_at_a_time() {
     );
 }
 
-/// 容量随配置事实走：求值口从切片里的 `session.config` 读 `readyset_cap`。
+/// 容量随配置事实走：求值口从切片里的 `agent.config` 读 `readyset_cap`。
 ///
 /// 之前这件事写在类型上（求值口没有形参通道 ⇒ 视图不设容量）； 的判据把通道
 /// 补上了——容量是宿主本轮决定并已落格的事实，同一份史回放必然得到同一个容量。
@@ -417,7 +417,7 @@ fn an_n_step_chain_advances_exactly_one_task_at_a_time() {
 
 /// 声明的视图在冻结声明表里按名字读得出，且读出的就是折叠那一份（含生效容量）。
 ///
-/// 这一条钉的是「owner 交的是同一张表」：`session` 的统计列与本包的调度段读的是同一个
+/// 这一条钉的是「owner 交的是同一张表」：`agent` 的统计列与本包的调度段读的是同一个
 /// `eval`，容量都从切片里的配置事实取——两侧的前缀必然同源。视图名若改名、
 /// 或这条 `ViewDecl` 从 `decl.rs::VIEWS` 里掉出去，这条先红（报表登记的 `views` 指向
 /// 同一个名字，由 `decl.test.rs` 的登记用例守）。

@@ -11,7 +11,7 @@
  * 由 `MessageNode.spec` / `chat_node.spec` 专门钉；本文件只关心**折后形状**的
  * 落地、建树与渲染。帧语义全在字段上（`delta` 追加 / `content` 替换 /
  * `status=removed` 移除 / 其余字段合并），与 `MainLayout` 的真实接线同路
- * （`stores/sessionTranscriptSync` → store；传输形态——本文件钉的是
+ * （`stores/agentTranscriptSync` → store；传输形态——本文件钉的是
  * **落地语义与渲染结果**，不是传输，故直接驱动 store 的落地口）。
  *
  * 注意**不再有整条替换的 `upsert`**：状态迁移帧只带身份 + 状态（与后端
@@ -23,7 +23,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
 import MessageNode from '../MessageNode.vue'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 import { useChatConnection } from '@/composables/useChatConnection'
 import { MESSAGE_PREVIEW_MAX } from '@/registry/messageTypes'
 import type { ChatNode } from '@/schemas/chat_node'
@@ -38,23 +38,23 @@ vi.mock('@/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }))
 
-const SID = 's1'
+const AID = 's1'
 
 const AS_PERSON = { kind: 'person', id: 'person/local' } as const
-const AS_AGENT = { kind: 'agent', id: 'session/main' } as const
+const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
 const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
 
 /**
  * 驱动一帧：直接走 store 的落地口。
  *
- * 传输层（`stores/sessionTranscriptSync`，VDFS 变更 → 帧）的形状与协调规则由
+ * 传输层（`stores/agentTranscriptSync`，VDFS 变更 → 帧）的形状与协调规则由
  * 它自己的测试钉；这里全部用例只关心**落地之后** store 与渲染的结果。
  *
  * `type` 放宽成 `string`：本文件按 wire `NodeKind` 五值构造帧，但 delta / 状态帧等
  * 部分帧不带 `type`，故入参容忍可选 `type`、出口按 `ChatNode` 交付。
  */
 function feed(message: Omit<ChatNode, 'type'> & { type?: string }): void {
-  useSessionsStore().applyTranscriptMessages(SID, [message as ChatNode])
+  useAgentsStore().applyTranscriptMessages(AID, [message as ChatNode])
 }
 
 /** 根级骨架：会话流的根（`type = skeleton`、无父），与后端首帧 / finalize 同构 */
@@ -186,8 +186,8 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
     feed(settled(x2))
     feed(settled(t2))
 
-    const store = useSessionsStore()
-    const tree = buildTree(store.getSessionMessages(SID))
+    const store = useAgentsStore()
+    const tree = buildTree(store.getAgentMessages(AID))
     const w = mountTree(tree)
 
     // 容器默认单行折叠：展开两轮根级骨架才能看到各自子流（工具子骨架随之现形）
@@ -208,8 +208,8 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
     feed(rootSkeleton('T1'))
     feed(noticeLeaf('r1', 'T1', '部分思考'))
 
-    const store = useSessionsStore()
-    const tree = buildTree(store.getSessionMessages(SID))
+    const store = useAgentsStore()
+    const tree = buildTree(store.getAgentMessages(AID))
     const w = mountTree(tree)
     // 根级骨架默认折叠，展开才能看到子流
     await w.find('.msg.type-skeleton > .node-head-row > .node-head').trigger('click')
@@ -226,8 +226,8 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
     feed(bodyLeaf('x1', 'T1', '第一段'))
     feed({ id: 'x1', delta: '，第二段' })
 
-    const store = useSessionsStore()
-    const msg = store.getSessionMessages(SID).find((m) => m.id === 'x1')
+    const store = useAgentsStore()
+    const msg = store.getAgentMessages(AID).find((m) => m.id === 'x1')
     expect(msg?.content, '增量必须逐步拼出完整正文').toBe('第一段，第二段')
   })
 
@@ -237,8 +237,8 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
     // 只带 id + status 的最小状态帧：type / parent_id / content 都必须原样保留
     feed(settled({ id: 'x1' }))
 
-    const store = useSessionsStore()
-    const msg = store.getSessionMessages(SID).find((m) => m.id === 'x1')
+    const store = useAgentsStore()
+    const msg = store.getAgentMessages(AID).find((m) => m.id === 'x1')
     expect(msg?.status).toBe('completed')
     // 落地时 `type` 已折进 NodeKind 轴（`text` → `body`）；本用例钉的是「状态帧不抹掉类型」，
     // 而非保留原始 wire 词——最小状态帧不带 type，合并后仍是首帧折出的 `body`。
@@ -258,8 +258,8 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
     // 新一轮根级骨架已广播、尚无子节点
     feed(rootSkeleton('T1'))
 
-    const store = useSessionsStore()
-    const tree = buildTree(store.getSessionMessages(SID))
+    const store = useAgentsStore()
+    const tree = buildTree(store.getAgentMessages(AID))
     const w = mountTree(tree)
     // 根级骨架默认折叠；展开各轮才能看到等待脉动（T0 已完成无等待，T1 有）
     for (const head of w.findAll('.msg.type-skeleton > .node-head-row > .node-head')) {
@@ -272,7 +272,7 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
 /**
  * 渲染层回归：**增量的目标是「已有子节点」时，DOM 必须跟着动**。
  *
- * 上面那些用例只断言 store 里的消息（`getSessionMessages`），因此
+ * 上面那些用例只断言 store 里的消息（`getAgentMessages`），因此
  * `messageTree` 的节点复用签名若只看「自身字段 + 直接子节点 id」，这个缺陷
  * 完全逃得过测试网：store 里内容是对的，界面却停在旧内容。用户实测症状正是
  * 「增量始终不刷新；正文结束后（根级骨架状态迁移那一刻）才突然完整」。
@@ -285,13 +285,13 @@ describe('流式端到端：根级骨架 / 折叠叶在多轮工具场景的可�
 describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
   /** 与 `ModelChatPanel` 的消费方式同构：`messageTree` → `MessageNode` v-for */
   const Panel = defineComponent({
-    props: { sessionId: { type: String, required: true } },
+    props: { agentId: { type: String, required: true } },
     setup(props) {
-      // `sessionAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
-        sessionId: props.sessionId,
-        sessionAddr: `/root/session/${props.sessionId}`,
+        agentId: props.agentId,
+        agentAddr: `/root/agent/${props.agentId}`,
       })
       return () =>
         chat.messageTree.value.map((n) => h(MessageNode, { node: n, depth: 0, key: n.id }))
@@ -303,7 +303,7 @@ describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
   })
 
   it('父容器（根级骨架）已有子节点时，子节点的增量必须重渲染', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed({ id: 'T1', principal: AS_AGENT, type: 'skeleton', status: 'streaming' })
     feed({
         id: 'X1',
@@ -319,16 +319,16 @@ describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
     // 这一帧只改叶子内容，不动任何容器的字段——旧的签名口径下它**看不见**
     feed({ id: 'X1', delta: '，正文继续' })
     await nextTick()
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     expect(
-      store.getSessionMessages(SID).find((m) => m.id === 'X1')?.content,
+      store.getAgentMessages(AID).find((m) => m.id === 'X1')?.content,
       'store 必须先累积（"累加正确"与"渲染刷新"是两件事）',
     ).toBe('正文开头，正文继续')
     expect(w.text(), '子节点增量必须进 DOM').toContain('正文继续')
   })
 
   it('折叠叶（notice）是独立节点，其增量同样必须重渲染', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed({ id: 'T1', principal: AS_AGENT, type: 'skeleton', status: 'streaming' })
     feed({
         id: 'R1',
@@ -351,7 +351,7 @@ describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
   })
 
   it('子节点终态（状态迁移）必须立刻反映，不等祖先的结构变化', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed({ id: 'T1', principal: AS_AGENT, type: 'skeleton', status: 'streaming' })
     feed({
         id: 'R1',
@@ -398,13 +398,13 @@ describe('渲染层回归：增量必须进 DOM（不只进 store）', () => {
  */
 describe('渲染层回归：工具子骨架按帧即时可见（对照 e2e 实测帧序）', () => {
   const Panel = defineComponent({
-    props: { sessionId: { type: String, required: true } },
+    props: { agentId: { type: String, required: true } },
     setup(props) {
-      // `sessionAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
-        sessionId: props.sessionId,
-        sessionAddr: `/root/session/${props.sessionId}`,
+        agentId: props.agentId,
+        agentAddr: `/root/agent/${props.agentId}`,
       })
       return () =>
         chat.messageTree.value.map((n) => h(MessageNode, { node: n, depth: 0, key: n.id }))
@@ -416,7 +416,7 @@ describe('渲染层回归：工具子骨架按帧即时可见（对照 e2e 实�
   })
 
   it('工具骨架在首帧即出现；参数增量经「请求」视图进 DOM（不等执行完）', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed({ id: 'U1', principal: AS_PERSON, type: 'body', content: '调用工具' })
     feed(rootSkeleton('T1'))
     await nextTick()
@@ -451,7 +451,7 @@ describe('渲染层回归：工具子骨架按帧即时可见（对照 e2e 实�
   })
 
   it('只改 meta 的状态帧必须进 DOM（运行中秒数）', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed(rootSkeleton('T1'))
     feed(toolSkeleton('TC1', 'T1', 'read_file', '{"path":"a.rs"}'))
     await nextTick()
@@ -492,13 +492,13 @@ describe('渲染层回归：工具子骨架按帧即时可见（对照 e2e 实�
  */
 describe('渲染层回归：收起态摘要在流式中显示最新内容', () => {
   const Panel = defineComponent({
-    props: { sessionId: { type: String, required: true } },
+    props: { agentId: { type: String, required: true } },
     setup(props) {
-      // `sessionAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
+      // `agentAddr` 是会话的完整地址（`<挂载目录>/<id>`）；本组用例只走
       // `messageTree` 派生，不发出站请求，故按根空间的形状合成一个即可。
       const chat = useChatConnection({
-        sessionId: props.sessionId,
-        sessionAddr: `/root/session/${props.sessionId}`,
+        agentId: props.agentId,
+        agentAddr: `/root/agent/${props.agentId}`,
       })
       return () =>
         chat.messageTree.value.map((n) => h(MessageNode, { node: n, depth: 0, key: n.id }))
@@ -514,7 +514,7 @@ describe('渲染层回归：收起态摘要在流式中显示最新内容', () =
   })
 
   it('思考折叠叶（始终单行）流式中跟着末端走，定稿后回到开头', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed(rootSkeleton('T1'))
     // 填到**超过**摘要上限（按常量取，不写死 80——改上限不该让用例失去意义）
     feed(noticeLeaf('R1', 'T1', OPEN + '甲'.repeat(MESSAGE_PREVIEW_MAX)))
@@ -542,7 +542,7 @@ describe('渲染层回归：收起态摘要在流式中显示最新内容', () =
   })
 
   it('工具骨架默认单行：运行中的参数摘要跟末端走，定稿后回到开头', async () => {
-    const w = mount(Panel, { props: { sessionId: SID } })
+    const w = mount(Panel, { props: { agentId: AID } })
     feed(rootSkeleton('T1'))
     feed(toolSkeleton('TC1', 'T1', 'write_file', '{"path":"/a/b.rs","body":"'))
     await nextTick()

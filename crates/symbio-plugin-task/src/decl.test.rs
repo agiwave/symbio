@@ -42,12 +42,12 @@ fn protocol_rows() -> &'static [Decl] {
     Box::leak(out.into_boxed_slice())
 }
 
-/// `session.config` 的格位夹具：完整进程由会话插件交（ 贡献键的载体），
+/// `agent.config` 的格位夹具：完整进程由会话插件交（ 贡献键的载体），
 /// 本二进制不链接它 ⇒ `task.readyset` 读 `readyset_cap`会报
 /// `UnknownFact`。它只有事件格位、没有事实声明 ⇒ 视图 reads 冻结为
 /// assertion read，字段形状无从校验也不必校验。
 const HARNESS_EVENTS: &[symbio_plugin_api::EventDecl] = &[symbio_plugin_api::EventDecl::new(
-    symbio_plugin_api::events::EVENT_SESSION_CONFIG,
+    symbio_plugin_api::events::EVENT_AGENT_CONFIG,
     (Entity::Scope, symbio_plugin_api::Verb::Asserted),
 )];
 
@@ -132,7 +132,7 @@ fn the_readyset_report_passes_the_owner_value_through() {
         { "task_id": "b", "seq": 2, "depends_on": ["a"] },
     ], "cap": 2 });
     let ctx = ReportCtx {
-        principal: "session/main",
+        principal: "agent/main",
         readable: true,
     };
 

@@ -5,7 +5,7 @@
 
   发言只是往会话收件箱写一条（`<会话地址>/inbox/<消息 id>`）。会话正忙时它**排队**，
   要等当前轮跑完才被取出、落库、发权威帧。落库后的显示由转写实时面负责
-  （`sessionTranscriptSync`，**无论发送方是谁**都照实显示）；而排队这一段时间里，
+  （`agentTranscriptSync`，**无论发送方是谁**都照实显示）；而排队这一段时间里，
   界面上什么都没有——连「前端自己发的那条」也只有 `working` 乐观置位（空白流 +
   一条等待骨架），「不是我发的消息」（CLI / telegram / 心跳 / 别的进程）更是一点
   痕迹都没有。本组件把那段时间显示出来。
@@ -45,7 +45,7 @@
 </template>
 
 <script setup lang="ts">
-import type { InboxEntry } from '@/stores/sessionInboxSync'
+import type { InboxEntry } from '@/stores/agentInboxSync'
 
 defineProps<{
   /** 排队中的条目（顺序即消费顺序，调用方不得重排） */

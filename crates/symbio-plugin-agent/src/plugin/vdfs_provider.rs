@@ -6,7 +6,7 @@
 //!   读写。「这个地址归哪个域」的问题只在这一处有答案；域内怎么读写在各自的文件里：
 //!   目录面 [`vdfs_catalog`]、转写面 [`vdfs_messages`]、收件箱面 [`vdfs_inbox`]
 //!   （分文件的判据是「那一段错了谁会红」，各自的模块头写着它红的那一面）；
-//! - 本文件另带**跨域共用的读值**（`transcript_of` / `runtime_of` / `nodes_of_sessions` …）
+//! - 本文件另带**跨域共用的读值**（`transcript_of` / `runtime_of` / `nodes_of_agents` …）
 //!   与订阅表（`watch` / `unwatch`）：它们服务的是「同一个值在几个域里长一样」，
 //!   红的是**几面同时**，因此留在路由这一处，不跟着域分散；
 //! - 写侧：**本文件不实现任何写语义**——各域方法把 `Write` / `Delete` / `Action` 翻译成
@@ -24,11 +24,11 @@ use symbio_platform::kernel::vdfs::{
 use symbio_plugin_api::vdfs_from_plugin_error;
 
 #[async_trait]
-impl VdfsProvider for SessionPlugin {
+impl VdfsProvider for AgentPlugin {
     /// 唯一入口：**先按 `path` 定位资源域，再按 `req` 执行操作**。
     ///
     /// 配置文件（`PLUGIN.yml`）是文档不是会话——先判路径再分流操作；其余全部经
-    /// [`parse_session_path`] 定域，各域逻辑在按域分文件的 `*_at` 方法里（见模块头）。
+    /// [`parse_agent_path`] 定域，各域逻辑在按域分文件的 `*_at` 方法里（见模块头）。
     async fn dispatch(
         &self,
         ctx: &VdfsContext,
@@ -63,31 +63,27 @@ impl VdfsProvider for SessionPlugin {
                 _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),
             };
         }
-        match parse_session_path(path)? {
-            VdfsSessionPath::Root => self.root_at(ctx, path, req).await,
-            VdfsSessionPath::Session(id) => self.session_at(ctx, path, id, req).await,
-            VdfsSessionPath::Messages { id, mid } => {
-                self.messages_at(ctx, path, id, mid, req).await
-            }
-            VdfsSessionPath::Inbox { id, iid } => self.inbox_at(ctx, path, id, iid, req).await,
-            VdfsSessionPath::SubSessions(id) => self.sub_sessions_at(path, id, req).await,
-            VdfsSessionPath::SubSession { id, sub } => {
-                self.sub_session_at(path, id, sub, req).await
-            }
-            VdfsSessionPath::Workdir { id, rel } => self.workdir_at(path, id, rel, req).await,
-            VdfsSessionPath::ToolArchives { id, rel } => {
+        match parse_agent_path(path)? {
+            VdfsAgentPath::Root => self.root_at(ctx, path, req).await,
+            VdfsAgentPath::Agent(id) => self.agent_at(ctx, path, id, req).await,
+            VdfsAgentPath::Messages { id, mid } => self.messages_at(ctx, path, id, mid, req).await,
+            VdfsAgentPath::Inbox { id, iid } => self.inbox_at(ctx, path, id, iid, req).await,
+            VdfsAgentPath::SubAgents(id) => self.sub_agents_at(path, id, req).await,
+            VdfsAgentPath::SubAgent { id, sub } => self.sub_agent_at(path, id, sub, req).await,
+            VdfsAgentPath::Workdir { id, rel } => self.workdir_at(path, id, rel, req).await,
+            VdfsAgentPath::ToolArchives { id, rel } => {
                 self.tool_archives_at(path, id, rel, req).await
             }
-            VdfsSessionPath::History { id, rel } => self.history_at(path, id, rel, req).await,
+            VdfsAgentPath::History { id, rel } => self.history_at(path, id, rel, req).await,
         }
     }
 }
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 订阅：把 sink 登记进本插件的变更订阅表（`unwatch` 时按引用计数摘除）。
     ///
     /// provider 是**变更源的持有者**，因此这里不需要轮询——写入 / 删除路径
-    /// 直接投递（见 [`SessionPlugin::notify_change`]）。投递在机制层收敛为
+    /// 直接投递（见 [`AgentPlugin::notify_change`]）。投递在机制层收敛为
     /// **恰好一次**：重叠订阅（清单订根 + 转写订子树）不会把同一条变更投两遍。
     ///
     /// ## 路径不在这里收敛（容易看错，特此写明）
@@ -103,9 +99,9 @@ impl SessionPlugin {
     /// 容器补上挂载名后才是树内全路径：
     ///
     /// ```text
-    /// watch("session/abc/message") → dir = "session", rel = "abc/message"
-    /// provider 报 "abc/message/m1" → 容器补成 "session/abc/message/m1"  ✓
-    /// 若这里先剥成 "m1"        → 容器补成 "session/m1"          ✗
+    /// watch("agent/abc/message") → dir = "agent", rel = "abc/message"
+    /// provider 报 "abc/message/m1" → 容器补成 "agent/abc/message/m1"  ✓
+    /// 若这里先剥成 "m1"        → 容器补成 "agent/m1"          ✗
     /// ```
     ///
     /// 代价是订阅者会收到兄弟子树的变更（订阅一个会话会看到别的会话的事件）；
@@ -139,28 +135,28 @@ impl SessionPlugin {
         }
     }
 
-    /// 会话转写（**含在途消息**）——`<根>/session/<id>/message` 的唯一数据源。
+    /// 会话转写（**含在途消息**）——`<根>/agent/<id>/message` 的唯一数据源。
     ///
     /// 落库转写 ∪ 本轮在途缓冲。之所以要并上后者：流式期间消息**还没落库**
     /// （`persist_messages` 只在每轮结束时写盘），只读存储的话列表在流式期间
     /// 就是空的——`created` / `appended` 变更到达时消费者去 `list` 会一无所获，
     /// 「转写即列表」当场失效。
     ///
-    /// 存在性校验在此一并完成（`session_of`），因此调用方不必再查一次。
+    /// 存在性校验在此一并完成（`agent_of`），因此调用方不必再查一次。
     ///
     /// ## 落库那份已由存储层交给真源
     ///
-    /// [`Self::session_of`] 走 `load_session`，而存储层的 `load_messages` **已是
+    /// [`Self::agent_of`] 走 `load_agent`，而存储层的 `load_messages` **已是
     /// WAL 重建优先**、`messages.json` 只作 v1 遗留兜底（见 `store::load_messages`）。
-    /// 因此这里取 `session.messages` 拿到的就是真源那一份——本函数不再自己判断
+    /// 因此这里取 `agent.messages` 拿到的就是真源那一份——本函数不再自己判断
     /// 「缓存在不在、要不要重建」：那是**存储层的职责**，在插件层再判一次就是同一条
     /// 规矩的第二份口径。
     pub(super) async fn transcript_of(&self, id: &str) -> VdfsResult<Vec<cm::ChatNode>> {
-        let session = self.session_of(id).await?;
+        let agent = self.agent_of(id).await?;
         let live = self.live_messages_of(id).await;
-        let mut messages = ordered(overlay_live(session.messages, live));
+        let mut messages = ordered(overlay_live(agent.messages, live));
         // 呈现投影：转写列表与会话叶子是同一份数据的两个地址，必须给
-        // 同一棵树——`session_content` 用同一个 `flatten_whole_tree`、同一个档位，
+        // 同一棵树——`agent_content` 用同一个 `flatten_whole_tree`、同一个档位，
         // 这里跟着投一次，否则流式期间两条路径分叉（`grouped` 档下即时返回、零改动）。
         let mode = self.config.read().await.presentation_tree();
         crate::config::flatten_whole_tree(&mut messages, mode);
@@ -172,20 +168,20 @@ impl SessionPlugin {
 
     /// 该会话本轮的在途消息（无活跃状态 ⇒ 无在途消息）
     pub(super) async fn live_messages_of(&self, id: &str) -> Vec<cm::ChatNode> {
-        let active = self.active_mgr.sessions.read().await;
+        let active = self.active_mgr.agents.read().await;
         match active.get(id) {
             Some(st) => st.transcript.lock().await.snapshot(),
             None => Vec::new(),
         }
     }
 
-    /// 按 id 取会话（**存在性校验**：`load_session` 对未命中会返回空会话，
-    /// 因此这里走带存在性判据的 `load_session_checked`）
-    pub(crate) async fn session_of(&self, id: &str) -> VdfsResult<Session> {
+    /// 按 id 取会话（**存在性校验**：`load_agent` 对未命中会返回空会话，
+    /// 因此这里走带存在性判据的 `load_agent_checked`）
+    pub(crate) async fn agent_of(&self, id: &str) -> VdfsResult<Agent> {
         self.get_store()
             .await
             .map_err(vdfs_from_plugin_error)?
-            .load_session_checked(id)
+            .load_agent_checked(id)
             .await
             .map_err(vdfs_from_plugin_error)?
             .ok_or_else(|| VdfsError::not_found(format!("会话不存在：{id}")))
@@ -194,39 +190,38 @@ impl SessionPlugin {
     /// 会话清单 → VDFS 节点（携带实时运行态）
     ///
     /// 逐项取名册的运行态（不再整段持名册读锁跨过存储读取）：每一项的合并规则
-    /// 由 `ActiveSessionManager::runtime_of` 单点承担。
+    /// 由 `ActiveAgentManager::runtime_of` 单点承担。
     ///
-    /// 访问位：活跃会话 `rw`、归档备份 `r`（见 [`session_node`]）。
-    pub(super) async fn nodes_of_sessions(
+    /// 访问位：活跃会话 `rw`、归档备份 `r`（见 [`agent_node`]）。
+    pub(super) async fn nodes_of_agents(
         &self,
-        sessions: &[SessionSummary],
+        agents: &[AgentSummary],
         schema: &Option<Value>,
     ) -> Vec<VdfsNode> {
-        self.nodes_of_sessions_with(sessions, schema, session_node)
-            .await
+        self.nodes_of_agents_with(agents, schema, agent_node).await
     }
 
     /// **只读**会话清单（子会话记录 / 历史打包会话）：所有项访问位都是 `r`。
     ///
-    /// 与 [`Self::nodes_of_sessions`] 同一份装配，差的是节点构造——只读集合里的
+    /// 与 [`Self::nodes_of_agents`] 同一份装配，差的是节点构造——只读集合里的
     /// 东西不该再被写入，于是连「可写」这个形态都不出现。
-    pub(super) async fn nodes_of_readonly_sessions(
+    pub(super) async fn nodes_of_readonly_agents(
         &self,
-        sessions: &[SessionSummary],
+        agents: &[AgentSummary],
         schema: &Option<Value>,
     ) -> Vec<VdfsNode> {
-        self.nodes_of_sessions_with(sessions, schema, session_node_readonly)
+        self.nodes_of_agents_with(agents, schema, agent_node_readonly)
             .await
     }
 
-    async fn nodes_of_sessions_with(
+    async fn nodes_of_agents_with(
         &self,
-        sessions: &[SessionSummary],
+        agents: &[AgentSummary],
         schema: &Option<Value>,
-        build: impl Fn(&SessionSummary, &SessionRuntime) -> VdfsNode,
+        build: impl Fn(&AgentSummary, &AgentRuntime) -> VdfsNode,
     ) -> Vec<VdfsNode> {
-        let mut out = Vec::with_capacity(sessions.len());
-        for s in sessions {
+        let mut out = Vec::with_capacity(agents.len());
+        for s in agents {
             let rt = self.runtime_of(&s.id).await;
             let mut n = build(s, &rt);
             // 选项定义：清单一次取全（前端零额外请求，见设计文档 §7）
@@ -239,8 +234,8 @@ impl SessionPlugin {
     /// 运行态的**唯一读取入口**：存储交事实投影，名册交进程内缓存并合并。
     ///
     /// 事实投影只是 `Option`（无 WAL 的 v1 会话没有），名册的合并规则
-    /// 决定「缓存优先、无缓存读投影」（见 `ActiveSessionManager::runtime_of`）。
-    pub(crate) async fn runtime_of(&self, id: &str) -> SessionRuntime {
+    /// 决定「缓存优先、无缓存读投影」（见 `ActiveAgentManager::runtime_of`）。
+    pub(crate) async fn runtime_of(&self, id: &str) -> AgentRuntime {
         // 运行态只读：用只读快照，绝不 `open` 写句柄——会话清单常在开轮之前被前端
         // 拉取，若这里抢到写者令牌，随后 worker 落 user.message 会收到 NotTheWriter。
         let facts = match self.get_store().await {
@@ -256,19 +251,16 @@ impl SessionPlugin {
 
     /// 会话的选项定义（`node.schema` / `new_type.schema` 的取值）。
     ///
-    /// 定义与「是哪个会话」无关（见 `options::SessionPlugin::build_option_definition`），
+    /// 定义与「是哪个会话」无关（见 `options::AgentPlugin::build_option_definition`），
     /// 因此清单里每一项挂的是**同一份**——`VdfsNode::schema` 是 `Value`，逐项 clone
     /// 一份即可（设计文档 §7 已量化这份重复：量级 ~2 KB/项，换前端零额外请求）。
     /// 序列化失败（理论上不会：定义里没有非字符串键的 map）退化为**不挂 schema**，
     /// 前端按「无定义」处理——选项栏为空，会话本身照常可用。
-    pub(crate) async fn session_schema(&self) -> Option<Value> {
+    pub(crate) async fn agent_schema(&self) -> Option<Value> {
         match serde_json::to_value(self.build_option_definition().await) {
             Ok(v) => Some(v),
             Err(e) => {
-                symbio_plugin_api::plugin_warn!(
-                    "session",
-                    "选项定义序列化失败（选项栏将为空）: {e}"
-                );
+                symbio_plugin_api::plugin_warn!("agent", "选项定义序列化失败（选项栏将为空）: {e}");
                 None
             }
         }
@@ -276,24 +268,24 @@ impl SessionPlugin {
 
     /// 会话的工作目录（未声明 workdir ⇒ 该会话无目录树能力）
     pub(super) async fn workdir_of(&self, id: &str) -> VdfsResult<String> {
-        let session = self.session_of(id).await?;
-        super::super::workdir::workdir_of(&session)
+        let agent = self.agent_of(id).await?;
+        super::super::workdir::workdir_of(&agent)
             .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有工作目录")))
     }
 
     /// 取子会话（**归属校验**：必须确实挂在 `id` 之下，避免跨会话越权访问）
-    pub(super) async fn sub_session_of(
+    pub(super) async fn sub_agent_of(
         &self,
         id: &str,
         sub: &str,
-    ) -> VdfsResult<super::super::types::Session> {
+    ) -> VdfsResult<super::super::types::Agent> {
         let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
-        let session = store
-            .load_session(sub)
+        let agent = store
+            .load_agent(sub)
             .await
             .map_err(vdfs_from_plugin_error)?;
-        if session.id == sub && session.parent_session_id() == Some(id) {
-            Ok(session)
+        if agent.id == sub && agent.parent_agent_id() == Some(id) {
+            Ok(agent)
         } else {
             Err(VdfsError::not_found(format!(
                 "会话 {id} 下不存在子会话 {sub}"

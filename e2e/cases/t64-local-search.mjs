@@ -38,7 +38,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -132,7 +132,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我搜一下本地标记',
         provider: PROVIDER_ID,
-        session: 'e2e-t64',
+        agent: 'e2e-t64',
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
@@ -224,11 +224,11 @@ export default defineCase(
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: 'e2e-t64',
+        agent: 'e2e-t64',
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
-      const msgs = await readSessionMessages(api, 'e2e-t64');
+      const msgs = await readAgentMessages(api, 'e2e-t64');
       assertTranscriptInvariants(msgs, 'T64');
       const calls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
       assertEq(calls.length, 2, '应有两次工具调用节点');

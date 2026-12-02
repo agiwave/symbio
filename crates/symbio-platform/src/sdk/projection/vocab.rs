@@ -239,7 +239,7 @@ pub fn slot_of(e: &crate::sdk::Event, c: &ChatVocab, m: &MessageVocab) -> Option
 /// **引用**其中正文那个的身份（`answer_id`）。对话读侧（转写行 / prompt 复核）只需要
 /// 它；节点树（`rebuild`）要的是全部，所以它自己按节点逐个取。
 ///
-/// 消息四格（`message.added/edited/removed` 与 `session.consolidated`）不在这里出现：
+/// 消息四格（`message.added/edited/removed` 与 `agent.consolidated`）不在这里出现：
 /// 它们承载的是**整条消息**，节点身份由载荷里的消息 id 与快照基线各自给出，不经过
 /// 这条通路（旧实现同样让它们落 `_ => None`）。
 pub fn slot_node_of(e: &crate::sdk::Event, c: &ChatVocab, m: &MessageVocab) -> Option<String> {

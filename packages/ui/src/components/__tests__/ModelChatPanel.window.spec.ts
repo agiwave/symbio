@@ -9,7 +9,7 @@
  *    窗口逻辑全部存在但**一帧都没生效**，长会话照旧整铺。
  * 2. **「显示更早」是显式入口**：按钮上的数字就是还没铺出来的条数，铺到顶即消失。
  *    自动续拉（滚到顶就加载）不是这里的形态——那会把「往上翻」变成一场无限加载。
- * 3. **窗口条数与阅读位置是一对**：条数按会话记进 `sessionUiState`，挂载时读回来；
+ * 3. **窗口条数与阅读位置是一对**：条数按会话记进 `agentUiState`，挂载时读回来；
  *    位置走**离底距离**而不是 `scrollTop`（换算与算术由 `useChatScroll` 自己的测试钉，
  *    本文件把「面板调的是哪一个」钉住——写错成 `scrollTop` 时窗口一起就错位了）。
  * 4. **展开时补的是「新插入的高度」这一笔账**：补少了视线被推走，补两倍（浏览器的
@@ -80,7 +80,7 @@ vi.mock('@/composables/useChatConnection', async () => {
     RESUME_KEY: Symbol('resume'),
     SKELETON_LAZY_KEY: Symbol('chat-skeleton-lazy'),
     SWITCH_BRANCH_KEY: Symbol('chat-switch-branch'),
-    ALLOW_FOR_SESSION_KEY: Symbol('chat-allow-for-session'),
+    ALLOW_FOR_AGENT_KEY: Symbol('chat-allow-for-agent'),
     ALLOW_FOREVER_KEY: Symbol('chat-allow-forever'),
     useChatConnection: () => hoisted.chat,
   }
@@ -101,10 +101,10 @@ vi.mock('@/composables/useChatScroll', async () => {
 })
 
 import ModelChatPanel from '../ModelChatPanel.vue'
-import { useSessionUiStateStore } from '@/stores/sessionUiState'
+import { useAgentUiStateStore } from '@/stores/agentUiState'
 import { TRANSCRIPT_WINDOW_INITIAL, TRANSCRIPT_WINDOW_STEP } from '@/composables/useTranscriptWindow'
 
-const SID = 's1'
+const AID = 's1'
 
 /** 只报 id 的替身：本文件数的是「铺了哪几条」，不是卡片内容 */
 const FakeNode = defineComponent({
@@ -120,7 +120,7 @@ let w: VueWrapper | null = null
 
 function panel() {
   w = mount(ModelChatPanel, {
-    props: { sessionId: SID, sessionAddr: `@vfs/session/${SID}` },
+    props: { agentId: AID, agentAddr: `@vfs/agent/${AID}` },
     global: { stubs: { MessageNode: FakeNode } },
     attachTo: document.body,
   })
@@ -195,14 +195,14 @@ describe('ModelChatPanel 渲染窗口', () => {
     chatStub().messageTree.value = roots(100)
     panel()
     await w!.vm.$nextTick()
-    const ui = useSessionUiStateStore()
+    const ui = useAgentUiStateStore()
 
     await earlierButton()!.trigger('click')
     await w!.vm.$nextTick()
 
     expect(renderedIds()).toHaveLength(TRANSCRIPT_WINDOW_INITIAL + TRANSCRIPT_WINDOW_STEP)
     expect(earlierButton()!.text()).toContain(String(100 - TRANSCRIPT_WINDOW_INITIAL - TRANSCRIPT_WINDOW_STEP))
-    expect(ui.windowSizeOf(SID)).toBe(TRANSCRIPT_WINDOW_INITIAL + TRANSCRIPT_WINDOW_STEP)
+    expect(ui.windowSizeOf(AID)).toBe(TRANSCRIPT_WINDOW_INITIAL + TRANSCRIPT_WINDOW_STEP)
   })
 
   it('铺到顶 ⇒ 入口消失（不把「没有了」演成「加载失败」）', async () => {
@@ -220,7 +220,7 @@ describe('ModelChatPanel 渲染窗口', () => {
   })
 
   it('★ 挂载时读回上次铺出来的条数：切回来还是那一屏，而不是被窗口砍到顶部', async () => {
-    useSessionUiStateStore().setWindowSize(SID, 120)
+    useAgentUiStateStore().setWindowSize(AID, 120)
     chatStub().messageTree.value = roots(300)
     panel()
     await w!.vm.$nextTick()
@@ -307,7 +307,7 @@ describe('ModelChatPanel 阅读位置的还原与记录', () => {
   })
 
   it('★ 有记录 ⇒ 回到**离底同样远**处，并重算「是否贴底」（否则下一次流式追加把用户拽回底部）', async () => {
-    useSessionUiStateStore().setScrollGap(SID, 800)
+    useAgentUiStateStore().setScrollGap(AID, 800)
     chatStub().messageTree.value = roots(3)
     panel()
     await w!.vm.$nextTick()
@@ -322,6 +322,6 @@ describe('ModelChatPanel 阅读位置的还原与记录', () => {
     panel()
     await w!.find('.column-body').trigger('scroll')
 
-    expect(useSessionUiStateStore().scrollGapOf(SID)).toBe(321)
+    expect(useAgentUiStateStore().scrollGapOf(AID)).toBe(321)
   })
 })

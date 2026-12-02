@@ -39,13 +39,13 @@ const hoisted = vi.hoisted(() => {
   }
   /** 每次 `startNew()` 实际开出的**类型**——断言的是"开了哪一类"，不只是"开了几次" */
   const newTypes: (string | null)[] = []
-  return { stub: {} as Record<string, unknown>, fns, newTypes, rendererTitle: '', sessions: { setSessionSpace: vi.fn() } }
+  return { stub: {} as Record<string, unknown>, fns, newTypes, rendererTitle: '', agents: { setAgentSpace: vi.fn() } }
 })
 
 vi.mock('@/composables/useVdfs', () => ({ useVdfs: () => hoisted.stub }))
 // 本控件只用到 store 的**一个**能力：声明「当前空间」（当前目录能新建会话时）。
 // 用桩而不是真 store，本文件的用例就不必为一个与新建/转发无关的机制架 Pinia。
-vi.mock('@/stores/sessions', () => ({ useSessionsStore: () => hoisted.sessions }))
+vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.agents }))
 // 真实的渲染器登记表会把整条会话渲染链（连同传输层）拉进来，故挡掉；
 // 需要「详情渲染器」在场的用例改用下面登记的桩（见 RendererStub）。
 vi.mock('@/registry/vdfsRenderers', () => ({}))
@@ -82,8 +82,8 @@ const RendererStub = defineComponent({
     return () => h(DetailShell, { actions: actions.value })
   },
 })
-// `session` 是本文件节点（`makeNode`）的渲染器键（ext → renderer 由 vdfsTypes 解析）
-registerVdfsRenderer('session', RendererStub)
+// `agent` 是本文件节点（`makeNode`）的渲染器键（ext → renderer 由 vdfsTypes 解析）
+registerVdfsRenderer('agent', RendererStub)
 
 /** 表单桩：保留本地输入，用来验证保存失败只更新 error、不卸载或重置表单。 */
 const FormRendererStub = defineComponent({
@@ -127,13 +127,13 @@ const SKILL: VdfsNewType = { ext: 'skill', title: '技能', node_ext: 'form' }
 
 function makeNode(name: string): VdfsItem {
   return {
-    path: `@vfs/session/${name}`,
+    path: `@vfs/agent/${name}`,
     name,
     title: name,
-    kind: 'session',
+    kind: 'agent',
     status: 'active',
     access: 'rw',
-    ext: 'session',
+    ext: 'agent',
   }
 }
 
@@ -163,9 +163,9 @@ function installStub(
     newType?: VdfsNewType | null
     selected?: VdfsNode | null
     items?: VdfsItem[]
-    /** 当前目录地址（`@vfs` / `@vfs/session`…）；默认 `@vfs`（资源根） */
+    /** 当前目录地址（`@vfs` / `@vfs/agent`…）；默认 `@vfs`（资源根） */
     cwd?: string
-    /** 当前目录**节点**；`new_type.ext = session` 时控件会声明「当前空间」 */
+    /** 当前目录**节点**；`new_type.ext = agent` 时控件会声明「当前空间」 */
     cwdNode?: VdfsNode | null
     /** 左栏类别（挂载层的目录名，按顺序）——键盘「切到第 N 个类别」的判据取自这里 */
     nav?: string[]
@@ -231,7 +231,7 @@ function installStub(
     selectedName: ref<string | null>(null),
     pinnedAtAddr,
     cwd,
-    // 当前目录节点：`new_type.ext = session` 时控件会声明「当前空间」
+    // 当前目录节点：`new_type.ext = agent` 时控件会声明「当前空间」
     // （会话挂载目录）；只有已加载完成且为空的目录才自动开草稿。
     // 默认给 null（不可新建的目录），本文件多数用例测的是新建入口与动作转发。
     cwdNode: computed<VdfsNode | null>(() => cwdNode.value),
@@ -311,7 +311,7 @@ async function emitAction(w: VueWrapper, id: string, file?: File, payload?: unkn
 
 beforeEach(() => {
   Object.values(hoisted.fns).forEach((f) => f.mockClear())
-  hoisted.sessions.setSessionSpace.mockClear()
+  hoisted.agents.setAgentSpace.mockClear()
   hoisted.newTypes.length = 0
   hoisted.rendererTitle = ''
   stubRefs = null
@@ -411,7 +411,7 @@ describe('VdfsWorkbench 动作转发：按**载荷形状**分流', () => {
   })
 
   it('连接测试回执持续显示且不遮住表单，字段变化后作废', async () => {
-    installStub({ renderer: 'session', selected: { path: '@vfs/model/p', name: 'p', title: 'P', kind: 'model', status: 'active', access: 'rw', ext: 'session' } })
+    installStub({ renderer: 'agent', selected: { path: '@vfs/model/p', name: 'p', title: 'P', kind: 'model', status: 'active', access: 'rw', ext: 'agent' } })
     const w = bench()
     stubRefs!.testResult.value = { ok: true, message: '连接测试通过：gpt-4o · openai_chat · 18 ms' }
     await nextTick()
@@ -645,8 +645,8 @@ describe('VdfsWorkbench 列表筛选', () => {
   /** 当前目录节点：`search` 是 list 响应里的裁决（缺席 = 服务端未表态） */
   function dirNode(search?: boolean): VdfsNode {
     const node: VdfsNode = {
-      path: '@vfs/session',
-      name: 'session',
+      path: '@vfs/agent',
+      name: 'agent',
       title: '会话',
       kind: 'dir',
       status: 'active',
@@ -774,11 +774,11 @@ describe('VdfsWorkbench 列表筛选', () => {
  * 不抢；每个目录只开一次；schema 驱动的选择器页只由用户明确新建。
  */
 describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
-  const SESSION_TYPE: VdfsNewType = { ext: 'session', title: '会话' }
-  /** 会话挂载目录节点：`new_type.ext = session` ⇒ 控件据此认定「当前空间」 */
+  const AGENT_TYPE: VdfsNewType = { ext: 'agent', title: '会话' }
+  /** 会话挂载目录节点：`new_type.ext = agent` ⇒ 控件据此认定「当前空间」 */
   const mountNode: VdfsNode = {
-    path: '@vfs/session',
-    name: 'session',
+    path: '@vfs/agent',
+    name: 'agent',
     title: '会话',
     kind: 'dir',
     status: 'active',
@@ -786,11 +786,11 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
     // 新建走「写目录自身」，不靠 `w` 位。
     access: 'l',
     ext: 'dir',
-    new_type: SESSION_TYPE,
+    new_type: AGENT_TYPE,
   }
 
   it('落在会话目录且未选中任何项 ⇒ 自动进入新建态', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode })
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode })
     bench()
 
     expect(hoisted.fns.startNew).toHaveBeenCalledTimes(1)
@@ -896,7 +896,7 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
   })
 
   it('列表加载中不得提前把空数组当成结果自动开草稿', async () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode, items: [], loading: true })
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode, items: [], loading: true })
     bench()
     expect(hoisted.fns.startNew).not.toHaveBeenCalled()
 
@@ -906,7 +906,7 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
   })
 
   it('深链到达态不得被自动草稿抢走（包括 list 后仍在 stat 的窗口）', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode, items: [], pinnedAtAddr: true })
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode, items: [], pinnedAtAddr: true })
     bench()
     expect(hoisted.fns.startNew).not.toHaveBeenCalled()
   })
@@ -948,14 +948,14 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
   })
 
   it('已有选中项 ⇒ 不覆盖用户的选择', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode, selected: makeNode('existing') })
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode, selected: makeNode('existing') })
     bench()
 
     expect(hoisted.fns.startNew).not.toHaveBeenCalled()
   })
 
   it('目录不可新建（没有 new_type）⇒ 不自动开', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: { ...mountNode, new_type: undefined } })
+    installStub({ cwd: '@vfs/agent', cwdNode: { ...mountNode, new_type: undefined } })
     bench()
 
     expect(hoisted.fns.startNew).not.toHaveBeenCalled()
@@ -995,17 +995,17 @@ describe('VdfsWorkbench 空目录自动草稿与明确新建', () => {
 describe('VdfsWorkbench 列表为空时收起中栏（喂给容器的三个事实）', () => {
   /** 草稿节点：**没有 path** 就是草稿（`isVdfsDraft` 的定义） */
   const draft = (): VdfsNode =>
-    ({ name: '', title: '', kind: 'session', status: 'active', access: 'rw', ext: 'session' }) as VdfsNode
+    ({ name: '', title: '', kind: 'agent', status: 'active', access: 'rw', ext: 'agent' }) as VdfsNode
 
   it('空列表 + 草稿详情 + 可新建 ⇒ 中栏不渲染（用户的原始诉求）', () => {
-    installStub({ newType: { ext: 'session', title: '会话' }, selected: draft(), items: [] })
+    installStub({ newType: { ext: 'agent', title: '会话' }, selected: draft(), items: [] })
     const w = bench()
 
     expect(w.find('.workbench-list').exists()).toBe(false)
   })
 
   it('空列表但右栏是**已有条目** ⇒ 中栏保留（那句空态解释必须留着）', () => {
-    installStub({ newType: { ext: 'session', title: '会话' }, selected: makeNode('existing'), items: [] })
+    installStub({ newType: { ext: 'agent', title: '会话' }, selected: makeNode('existing'), items: [] })
     const w = bench()
 
     expect(w.find('.workbench-list').exists()).toBe(true)
@@ -1013,7 +1013,7 @@ describe('VdfsWorkbench 列表为空时收起中栏（喂给容器的三个事�
 
   it('列表有内容 ⇒ 无论右栏是什么都不收起', () => {
     installStub({
-      newType: { ext: 'session', title: '会话' },
+      newType: { ext: 'agent', title: '会话' },
       selected: draft(),
       items: [makeNode('a'), makeNode('b')],
     })
@@ -1023,7 +1023,7 @@ describe('VdfsWorkbench 列表为空时收起中栏（喂给容器的三个事�
   })
 
   it('草稿判据是"没有 path"：配置型草稿（非会话）同样收起中栏', () => {
-    // 技能草稿：ext 仍是 session（桩的渲染器键），但关键是它**没有 path**
+    // 技能草稿：ext 仍是 agent（桩的渲染器键），但关键是它**没有 path**
     installStub({ newType: SKILL, selected: draft(), items: [] })
     const w = bench()
 
@@ -1043,7 +1043,7 @@ describe('VdfsWorkbench 列表为空时收起中栏（喂给容器的三个事�
  */
 describe('VdfsWorkbench 空态即引导', () => {
   it('★ 可新建的空目录 ⇒ 给「新建第一个 ⟨类型标题⟩」按钮，点它就开草稿', async () => {
-    installStub({ newType: { ext: 'session', title: '会话' }, selected: null, items: [] })
+    installStub({ newType: { ext: 'agent', title: '会话' }, selected: null, items: [] })
     const w = bench()
 
     const cta = w.find('.empty-action.primary')
@@ -1107,9 +1107,9 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
   })
 
   it('Ctrl+数字 ⇒ 按左栏顺序切到第 N 个类别', () => {
-    const mounted = mountAttached({ nav: ['session', 'model', 'skill'] })
+    const mounted = mountAttached({ nav: ['agent', 'model', 'skill'] })
     expect(mounted.findAll('.nav-btn').map((b) => b.attributes('aria-label'))).toEqual([
-      'session',
+      'agent',
       'model',
       'skill',
     ])
@@ -1119,7 +1119,7 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
   })
 
   it('★ 数字超出类别数 ⇒ 不吞键（那个组合还给浏览器，不是变成一条什么都不做的死键）', () => {
-    mountAttached({ nav: ['session', 'model', 'skill'] })
+    mountAttached({ nav: ['agent', 'model', 'skill'] })
 
     expect(pressKey({ key: '9', ctrlKey: true })).toEqual({ consumed: false, prevented: false })
     expect(hoisted.stub.selectDir).not.toHaveBeenCalled()
@@ -1169,7 +1169,7 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
     const mounted = mountAttached({
       items: [makeNode('alpha'), makeNode('beta'), makeNode('gamma')],
       selected: makeNode('beta'),
-      cwdNode: { path: '@vfs/session', name: 'session', title: '会话', kind: 'dir', status: '', access: 'l', search: true },
+      cwdNode: { path: '@vfs/agent', name: 'agent', title: '会话', kind: 'dir', status: '', access: 'l', search: true },
     })
     cards()[1].focus()
     await mounted.find('.vdfs-filter-input').setValue('gamma')
@@ -1236,7 +1236,7 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
       selected,
       treeNodes: [{
         item: {
-          path: '@vfs/session/nested', name: 'nested', title: 'nested',
+          path: '@vfs/agent/nested', name: 'nested', title: 'nested',
           kind: 'dir', status: '', access: 'lt', ext: 'dir',
         },
         children: [
@@ -1267,7 +1267,7 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
       selected,
       treeNodes: [{
         item: {
-          path: '@vfs/session/nested', name: 'nested', title: 'nested',
+          path: '@vfs/agent/nested', name: 'nested', title: 'nested',
           kind: 'dir', status: '', access: 'lt', ext: 'dir',
         },
         children: [
@@ -1371,71 +1371,71 @@ describe('VdfsWorkbench 键盘与动态反馈', () => {
  * 「会话内部不存在该路径」「没有 kind=messages 的子节点」「该路径不可写入」。
  * 三个条件缺一不可，每条都对应一次真实事故：
  *
- * 1. `new_type.ext = session` —— 判据与 `services/vdfsScheme` 认出根挂载同源；
- * 2. 必须是**目录**（访问位含 `l`）—— 会话节点自己的 ext 也是 `session`，
+ * 1. `new_type.ext = agent` —— 判据与 `services/vdfsScheme` 认出根挂载同源；
+ * 2. 必须是**目录**（访问位含 `l`）—— 会话节点自己的 ext 也是 `agent`，
  *    但它是叶子（`rw`），选中一个会话就把 `<挂载目录>/<id>` 当成了空间；
  * 3. 自述与当前目录**同源**（`cwdAddr === cwd`）—— 换目录时 `cwdNode` 一步滞后，
- *    进入会话后点开 `message` / `subsession`，它们的地址就被上一栏的自述
- *    （`ext = session`）认成了空间。
+ *    进入会话后点开 `message` / `subagent`，它们的地址就被上一栏的自述
+ *    （`ext = agent`）认成了空间。
  */
 describe('VdfsWorkbench 当前空间声明（会话挂载目录）', () => {
-  const SESSION_TYPE: VdfsNewType = { ext: 'session', title: '会话' }
+  const AGENT_TYPE: VdfsNewType = { ext: 'agent', title: '会话' }
   const mountNode: VdfsNode = {
-    path: '@vfs/session',
-    name: 'session',
+    path: '@vfs/agent',
+    name: 'agent',
     title: '会话',
     kind: 'dir',
     status: 'active',
     access: 'l',
     ext: 'dir',
-    new_type: SESSION_TYPE,
+    new_type: AGENT_TYPE,
   }
 
-  it('会话挂载目录（可下钻 + 声明可新建 session）⇒ 声明为当前空间', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode })
+  it('会话挂载目录（可下钻 + 声明可新建 agent）⇒ 声明为当前空间', () => {
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode })
 
     bench()
 
-    expect(hoisted.sessions.setSessionSpace).toHaveBeenCalledWith('@vfs/session')
+    expect(hoisted.agents.setAgentSpace).toHaveBeenCalledWith('@vfs/agent')
   })
 
-  it('★ 会话节点自身（ext 也是 session，但它是叶子）不声明空间', () => {
+  it('★ 会话节点自身（ext 也是 agent，但它是叶子）不声明空间', () => {
     // 会话叶子：`rw`（不可下钻），ext 与会话挂载目录撞名
-    const sessionLeaf: VdfsNode = {
-      path: '@vfs/session/s1',
+    const agentLeaf: VdfsNode = {
+      path: '@vfs/agent/s1',
       name: 's1',
       title: 's1',
-      kind: 'session',
+      kind: 'agent',
       status: 'active',
       access: 'rw',
-      ext: 'session',
-      new_type: SESSION_TYPE,
+      ext: 'agent',
+      new_type: AGENT_TYPE,
     }
-    installStub({ cwd: '@vfs/session/s1', cwdNode: sessionLeaf })
+    installStub({ cwd: '@vfs/agent/s1', cwdNode: agentLeaf })
 
     bench()
 
-    expect(hoisted.sessions.setSessionSpace).not.toHaveBeenCalled()
+    expect(hoisted.agents.setAgentSpace).not.toHaveBeenCalled()
   })
 
   it('★ 换目录后自述还没回来（cwd 变了、cwdAddr 没变）⇒ 不拿上一栏的自述声明空间', () => {
-    installStub({ cwd: '@vfs/session', cwdNode: mountNode })
+    installStub({ cwd: '@vfs/agent', cwdNode: mountNode })
     bench()
-    hoisted.sessions.setSessionSpace.mockClear()
+    hoisted.agents.setAgentSpace.mockClear()
 
     // 用户点开会话内部的 `message` 目录：地址立刻变了，而 `cwdNode` 还是上一栏的
-    stubRefs!.cwd.value = '@vfs/session/s1/message'
-    // `cwdAddr` 仍停在 '@vfs/session'，正是那一拍的状态
+    stubRefs!.cwd.value = '@vfs/agent/s1/message'
+    // `cwdAddr` 仍停在 '@vfs/agent'，正是那一拍的状态
     return nextTick().then(() => {
-      expect(hoisted.sessions.setSessionSpace).not.toHaveBeenCalled()
+      expect(hoisted.agents.setAgentSpace).not.toHaveBeenCalled()
     })
   })
 
-  it('★ 只有目录声明 session 但不可下钻 ⇒ 不声明（目录性优先于类型自述）', () => {
+  it('★ 只有目录声明 agent 但不可下钻 ⇒ 不声明（目录性优先于类型自述）', () => {
     installStub({ cwd: '@vfs/x', cwdNode: { ...mountNode, path: '@vfs/x', name: 'x', access: 'rw' } })
 
     bench()
 
-    expect(hoisted.sessions.setSessionSpace).not.toHaveBeenCalled()
+    expect(hoisted.agents.setAgentSpace).not.toHaveBeenCalled()
   })
 })

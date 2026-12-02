@@ -59,7 +59,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '第一轮：打个招呼',
         provider: PROVIDER_ID,
-        session: 'e2e-t56',
+        agent: 'e2e-t56',
       });
       assertEq(r1.code, 0, `CLI 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
 
@@ -90,7 +90,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '第二轮：再打个招呼',
         provider: PROVIDER_ID,
-        session: 'e2e-t56',
+        agent: 'e2e-t56',
       });
       assertEq(r2.code, 0, `CLI 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
 

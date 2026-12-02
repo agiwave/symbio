@@ -18,7 +18,7 @@ pub const DEBT_FAMILY: CapabilityFamily = CapabilityFamily::multi("debt");
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveRequest {
     /// 会话地址里的 id（应用数据）。
-    pub session_id: String,
+    pub agent_id: String,
     /// 选定的 provider 标识（可为空）。
     pub provider: Option<String>,
     /// 本会话主体（开面时从 `agent_id` 经 `principal_of` 得到）。
@@ -151,20 +151,20 @@ impl DebtFacts {
     }
 }
 
-/// `session.config` 条目的**幂等键**：由本轮 `user.message` 的事实 id 派生。
+/// `agent.config` 条目的**幂等键**：由本轮 `user.message` 的事实 id 派生。
 ///
 /// 写方（会话开轮单元）用它做本轮的 config 键，读方（模型债行的 `when_id`）用同一个
 /// 键声明「我依赖的是**这一轮**的输入」。两边必须由这里派生，否则对不上——只按种类
 /// 判会把上一轮的 config 当成这一轮的输入。
-pub fn session_config_id(user_fact_id: &str) -> String {
-    format!("session-config:{user_fact_id}")
+pub fn agent_config_id(user_fact_id: &str) -> String {
+    format!("agent-config:{user_fact_id}")
 }
 
-/// `session.recall` 条目的**幂等键**：同样由本轮 `user.message` 的事实 id 派生。
+/// `agent.recall` 条目的**幂等键**：同样由本轮 `user.message` 的事实 id 派生。
 ///
 /// 一回合一条读数：同一条用户消息重放（续跑 / 心跳）不会落出第二格。
-pub fn session_recall_id(user_fact_id: &str) -> String {
-    format!("session-recall:{user_fact_id}")
+pub fn agent_recall_id(user_fact_id: &str) -> String {
+    format!("agent-recall:{user_fact_id}")
 }
 
 /// 语义章契约住在 `symbio-sdk`（宿主机制层）；这里只转出给插件作者。
@@ -191,7 +191,7 @@ pub struct DebtSpec {
     /// 触发条件（种类 + 身份）：该种类、该身份的事实存在才欠；与 `when` 同一条读面。
     ///
     /// 用途是**依赖**而不是时序：派出这一行的执行体要读某条输入事实（如模型读
-    /// `session.config` 的工具表），行就必须把那条输入的身份写进 `when` —— 只按种类
+    /// `agent.config` 的工具表），行就必须把那条输入的身份写进 `when` —— 只按种类
     /// 判「有没有过」会把**上一轮**的旧事实当成这一轮的输入。
     pub when_id: Option<(String, String)>,
     /// 排除条件：该事实已存在 ⇒ 本行不欠（与 `when` 同一条读面，按种类读）。

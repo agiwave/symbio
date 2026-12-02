@@ -8,8 +8,8 @@
 //! 它**不产事实**：三列读的都是别人的格（`chat.assistant.final` 的 `cost_ms` 是信封字段，
 //! 档位读 `user.message` 的 `tier`）。所以 `PLUGIN.yml` 里没有 `shared_events`。
 //!
-//! 没有工具、没有路由、没有行为、没有新端口——`kernel` / `sdk` / `loop` / `session` 一行
-//! 都不动，`session` 只是把「自己折一遍 + 自己合一遍」换成「按名字读 + 交回合并」。
+//! 没有工具、没有路由、没有行为、没有新端口——`kernel` / `sdk` / `loop` / `agent` 一行
+//! 都不动，`agent` 只是把「自己折一遍 + 自己合一遍」换成「按名字读 + 交回合并」。
 //!
 //! ## 为什么它有 `Plugin` 实现却没有工具与路由
 //!

@@ -5,19 +5,19 @@ import './_selfrun.mjs';
 // ## 本用例钉的是什么
 //
 // 压缩现在由两行债完成：`compact-summarize`（`model.assist`）取摘要，
-// `compact-write`（`compact`）落 `session.consolidated`。摘要问答仍是真实窗口
+// `compact-write`（`compact`）落 `agent.consolidated`。摘要问答仍是真实窗口
 // （mock 用 10 个慢分片 ≈ 5s），插话就在这个窗口里写进收件箱。
 //
 // | # | 契约 | 判据 |
 // |---|---|---|
 // | A | 压缩窗口真的出现过 | mock 收到摘要问答（按 system 里的压缩指令识别——对话线与主请求同形） |
 // | B | 插话被消费，且排在摘要之后 | 某轮**主请求**的 `messages` 里出现插话正文（`role=user`、正文以插话开头），且该请求下标 > 摘要请求下标 |
-// | C | 压缩真的完成 | 事实源里落了一条 `session.consolidated`（首节点 notice + style_tag=compression） |
+// | C | 压缩真的完成 | 事实源里落了一条 `agent.consolidated`（首节点 notice + style_tag=compression） |
 // | D | 插话不丢 | 事实源里恰有一条 `user.message` 正文 = 插话（压缩合并它、但不抹掉它） |
 //
 // ### 为什么不断言「请求里 Notice 在插话之前」
 //
-// `Notice`（`session.consolidated`）在摘要问答**完成之后**才落格，而插话发生在窗口
+// `Notice`（`agent.consolidated`）在摘要问答**完成之后**才落格，而插话发生在窗口
 // **之内**——插话请求启动时 Notice 还不存在，该顺序物理上不可达，故不作为判据。
 // 排队语义只认两个可观测点：摘要问答下标在前、承载插话正文的主请求下标在后。
 //
@@ -29,22 +29,22 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   waitFor,
-  sessionWalEvents,
+  agentWalEvents,
   assert,
   assertEq,
   defineCase,
   nextPort,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
+  readAgentMessages,
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t63';
+const AID = 'e2e-t63';
 const INTERJECT = '插话：压缩还没完，先回答我这个';
 const FILL = '上下文填充内容用于推高历史水位。';
 const REPLY = '填充：' + FILL.repeat(240);
@@ -102,7 +102,7 @@ export default defineCase(
         { id: PROVIDER_ID, config: providerConfig(llm.port, { max_context_tokens: 80 }) },
       ],
       pluginConfigs: {
-        ...dialogFaceOff({ session: { context_messages: 0 } }),
+        ...dialogFaceOff({ agent: { context_messages: 0 } }),
         gateway: {
           inbound_enabled: true,
           inbound_protocol: 'http',
@@ -119,7 +119,7 @@ export default defineCase(
       workdir: hd.workdir,
       // REPL 会话 = 被测会话（t34 同形）：`cli.send` 喂的发言进的就是这个会话，
       // 实时面订阅与断言才看得见。
-      session: SID,
+      agent: AID,
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -131,7 +131,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      rt = await subscribeSessionRealtime(cli, { sessionId: SID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
       /** 已收束的轮次数（终答节点到达终态；：Turn 不作为可见节点） */
       const doneTurns = () => {
@@ -152,7 +152,7 @@ export default defineCase(
 
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const inboxAddr = `${root.replace(/\/+$/, '')}/session/${SID}/inbox`;
+      const inboxAddr = `${root.replace(/\/+$/, '')}/agent/${AID}/inbox`;
 
       // ── ① 逐轮填充，直到观测到摘要问答在飞（触发轮自适应，不硬编码）──────────
       let compressed = false;
@@ -185,16 +185,16 @@ export default defineCase(
       );
       try {
         await waitFor(
-          () => sessionWalEvents(hd.homedir, SID).some((e) => e.kind === 'session.consolidated'),
-          { what: 'session.consolidated 落格', timeoutMs: 30_000 },
+          () => agentWalEvents(hd.homedir, AID).some((e) => e.kind === 'agent.consolidated'),
+          { what: 'agent.consolidated 落格', timeoutMs: 30_000 },
         );
       } catch (err) {
         // 超时不能只说「没等到」：要能分清是摘要请求根本没发、发了没回，
         // 还是回了但 compact-write 没落格（RE-014 §5：失败要留足以定归属的片段）。
         const reqs = await llm.requests();
         const summaryReqs = reqs.filter((q) => systemTextOf(q).includes('你是上下文压缩器'));
-        const kinds = new Set(['session.consolidated', 'chat.assistant.final', 'session.state']);
-        const timeline = sessionWalEvents(hd.homedir, SID)
+        const kinds = new Set(['agent.consolidated', 'chat.assistant.final', 'agent.state']);
+        const timeline = agentWalEvents(hd.homedir, AID)
           .filter((e) => kinds.has(e.kind))
           .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
           .map((e) => `${e.kind}@${e.seq ?? '?'}`)
@@ -208,9 +208,9 @@ export default defineCase(
       await waitTurns(turnsBeforeInterject + 1, '插话轮收束');
 
       // ── ④ 判据：压缩真的完成，且载荷是压缩 Notice ───────────────────────
-      const events = sessionWalEvents(hd.homedir, SID);
-      const consolidated = events.filter((e) => e.kind === 'session.consolidated');
-      assert(consolidated.length >= 1, '应至少落一条 session.consolidated');
+      const events = agentWalEvents(hd.homedir, AID);
+      const consolidated = events.filter((e) => e.kind === 'agent.consolidated');
+      assert(consolidated.length >= 1, '应至少落一条 agent.consolidated');
       const nodes = consolidated[0].payload?.messages ?? [];
       assertEq(nodes[0]?.type, 'notice', '压缩快照首节点应是 notice');
       assertEq(nodes[0]?.meta?.style_tag, 'compression', '压缩快照首节点的 style_tag');
@@ -236,7 +236,7 @@ export default defineCase(
       );
 
       // ── ⑥ 判据：插话没被丢弃、也没被重放（事实源 live + 归档并集恰好一条）──
-      const allEvents = sessionWalEvents(hd.homedir, SID);
+      const allEvents = agentWalEvents(hd.homedir, AID);
       const interjectFacts = allEvents.filter(
         (e) => e.kind === 'user.message' && String(e.payload?.text ?? '') === INTERJECT,
       );
@@ -246,7 +246,7 @@ export default defineCase(
         `插话在事实源里应恰有一条 user.message（实际 ${interjectFacts.length}）`,
       );
       // 读出口不变量仍然成立（压缩合并了插话所在的前缀，但不破坏落盘形态）
-      const msgs = await readSessionMessages(cli, SID);
+      const msgs = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs, 'T63');
     } finally {
       rt?.close();

@@ -157,7 +157,7 @@ const typeClass = computed(() => `type-${props.facets.type}`)
 const statusClass = computed(() => `status-${props.facets.status}`)
 
 // ── 头部展示信息（全部查表，见文件头注释）──────────────────
-const agentName = computed(() => agentNameOf(props.node, props.facets.subSession))
+const agentName = computed(() => agentNameOf(props.node, props.facets.subAgent))
 const icon = computed(() => messageIcon(props.facets))
 const title = computed(() => messageTitle(props.facets, agentName.value))
 const statusTag = computed(() => messageStatusTag(props.facets))

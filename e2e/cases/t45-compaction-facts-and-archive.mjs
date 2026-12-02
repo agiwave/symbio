@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T45 压缩**入格 + 段归档**（ 决策 6）：
-// 真实压缩触发 ⇒ 快照落 `session.consolidated`（`message × progressed`）⇒
+// 真实压缩触发 ⇒ 快照落 `agent.consolidated`（`message × progressed`）⇒
 // 被取代的前缀移出 live 段、进归档段 ⇒ 删掉 `messages.json` 后重建 =
 // **快照 + 其后事实**（压缩前的轮次**不复活**）。
 //
@@ -14,7 +14,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 压缩进了事实源 | live WAL 里有 `session.consolidated` 事件 |
+// | 压缩进了事实源 | live WAL 里有 `agent.consolidated` 事件 |
 // | 快照**取代**了前缀 | live WAL 里**没有**压缩前的用户消息；首条就是快照 |
 // | 被取代的前缀没丢 | 归档段目录里有段文件（ b2 行的「零回退损失」） |
 // | 切源后历史是压缩后那份 | 删缓存后读会话叶子：快照在、压缩前的轮次不复活 |
@@ -44,15 +44,15 @@ import {
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t45';
+const AID = 'e2e-t45';
 
-/** v2 事实源文件名（与 `crates/symbio-plugin-session/src/paths.rs::V2_WAL_FILE` 同一常量口径） */
+/** v2 事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同一常量口径） */
 const V2_WAL = 'v2-events.wal';
 
-/** `messages.json`（与 `crates/symbio-plugin-session/src/store/mod.rs::MESSAGES_FILE` 同一常量口径） */
+/** `messages.json`（与 `crates/symbio-plugin-agent/src/store/mod.rs::MESSAGES_FILE` 同一常量口径） */
 const MESSAGES_JSON = 'messages.json';
 
-/** 归档段子目录（与 `crates/symbio-plugin-session/src/store/wal.rs::archive_dir_of` 同一拼法） */
+/** 归档段子目录（与 `crates/symbio-plugin-agent/src/store/wal.rs::archive_dir_of` 同一拼法） */
 const WAL_ARCHIVE_SUBDIR = join('transcripts', 'wal-archive');
 
 /** 推高水位的大段回复（CJK ≈ 1 token/字，见 t8 的实测口径） */
@@ -123,12 +123,12 @@ export default defineCase(
           inbound_readonly: false,
         },
         // context_messages: 0 = 上下文窗口不按轮次截断（压缩判定的原料是完整历史）
-        ...dialogFaceOff({ session: { context_messages: 0 } }),
+        ...dialogFaceOff({ agent: { context_messages: 0 } }),
       },
     });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
-    const dir = join(hd.homedir, 'session', SID);
+    const dir = join(hd.homedir, 'agent', AID);
     const messagesPath = join(dir, MESSAGES_JSON);
     const walPath = join(dir, V2_WAL);
     const archiveDir = join(dir, WAL_ARCHIVE_SUBDIR);
@@ -137,7 +137,7 @@ export default defineCase(
       // ── 跑四轮（水位越过 70% ⇒ 中途自动压缩）──────────────────────────────
       const r = await runCli({
         ...base,
-        session: SID,
+        agent: AID,
         stdinText: `${Q_FIRST}\n第二轮问题\n第三轮问题\n第四轮问题\n`,
         timeoutMs: 120_000,
       });
@@ -147,10 +147,10 @@ export default defineCase(
         `压缩触发的当前轮应照常完成回复（stdout 尾部: ${r.stdout.slice(-200)}）`,
       );
 
-      // ── ① 落格：live WAL 里有 `session.consolidated`，格子 = message × progressed ──
+      // ── ① 落格：live WAL 里有 `agent.consolidated`，格子 = message × progressed ──
       assert(existsSync(walPath), `跑过轮次 ⇒ 事实源应在：${walPath}`);
       const live = walLines(walPath);
-      const snaps = live.filter((e) => e.kind === 'session.consolidated');
+      const snaps = live.filter((e) => e.kind === 'agent.consolidated');
       assert(snaps.length >= 1, `压缩必须落一条事实（现有 kind: ${JSON.stringify([...new Set(live.map((e) => e.kind))])}）`);
       assertEq(snaps[0].entity, 'Message', '快照实体的格子 = message');
       assertEq(snaps[0].verb, 'Progressed', '快照动词的格子 = progressed');
@@ -166,7 +166,7 @@ export default defineCase(
       // 保留恰恰是对的——压缩取代的是**消息历史**，不是记忆。
       assertEq(
         live[0].kind,
-        'session.consolidated',
+        'agent.consolidated',
         `live 段应以快照开头（被取代的前缀已移走，实际首条: ${live[0].kind}）`,
       );
       const liveUserFacts = live.filter((e) => e.kind === 'user.message');
@@ -195,15 +195,15 @@ export default defineCase(
       );
 
       // ── ④ 切源后历史 = 快照 + 其后事实（压缩前的轮次不复活）────────────────
-      const cli = startLongLivedCli({ ...base, session: SID, gatewayPort: GATEWAY_PORT });
+      const cli = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
         const rootPath = (await cli.invoke('vdfs/root', {})).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-        const sessionAddr = `${rootPath.replace(/\/+$/, '')}/session/${SID}`;
+        const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
 
         const readLeaf = async (what) => {
-          const resp = await cli.invoke('vdfs/read', { path: sessionAddr });
+          const resp = await cli.invoke('vdfs/read', { path: agentAddr });
           assertEq(resp.status, 200, `${what} 应成功（${JSON.stringify(resp.body)?.slice(0, 300)}）`);
           const text = resp.body?.data?.text;
           assert(

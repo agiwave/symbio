@@ -442,7 +442,7 @@ fn main() {
 //     不比文本、比特征，因此可在每次巩固时全量执行。
 //
 // [REF-3] LongMemEval (ICLR 2025)
-//   - 五大长期记忆能力：Information Extraction / Multi-Session Reasoning /
+//   - 五大长期记忆能力：Information Extraction / Multi-Agent Reasoning /
 //     Knowledge Updates / Temporal Reasoning / **Abstention**；
-//   - 有 turn-level 与 session-level 两级召回评测；500 题。
+//   - 有 turn-level 与 agent-level 两级召回评测；500 题。
 //   → 本方案的对应：§4.3 的"检索评测集"直接以这五项能力为骨架设计 gold query。

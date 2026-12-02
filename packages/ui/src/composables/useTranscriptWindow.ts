@@ -44,7 +44,7 @@ export interface TranscriptWindow {
   renderedRoots: ComputedRef<ChatNode[]>
   /** 还没铺出来的条数（= 窗口起点索引；0 表示已经到顶） */
   hiddenCount: ComputedRef<number>
-  /** 当前铺出来的条数（按会话记忆的就是它，见 `stores/sessionUiState`） */
+  /** 当前铺出来的条数（按会话记忆的就是它，见 `stores/agentUiState`） */
   renderedCount: ComputedRef<number>
   /**
    * 往前再铺一批。

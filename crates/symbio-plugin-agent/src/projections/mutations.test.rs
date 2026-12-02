@@ -161,9 +161,9 @@ fn a_removal_fact_outside_message_closed_is_not_a_removal() {
 
 // ── 压缩快照（取代格）──────────────────────────────────────
 
-use symbio_platform::sdk::test_fixtures::EVENT_SESSION_CONSOLIDATED;
+use symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED;
 
-/// 一条 `session.consolidated`：载荷 `messages` = 压缩后的整份列表。
+/// 一条 `agent.consolidated`：载荷 `messages` = 压缩后的整份列表。
 fn snapshot(tag: &str, msgs: &[(&str, &str, &str)]) -> Event {
     let messages: Vec<serde_json::Value> = msgs
         .iter()
@@ -171,10 +171,10 @@ fn snapshot(tag: &str, msgs: &[(&str, &str, &str)]) -> Event {
         .collect();
     Event::pending(
         format!("snap-{tag}"),
-        EVENT_SESSION_CONSOLIDATED,
+        EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "messages": messages }))
 }
@@ -204,10 +204,10 @@ fn latest_snapshot_picks_the_most_recent_one() {
 fn snapshot_carries_the_first_uncompressed_fact() {
     let ev = Event::pending(
         "snap-keep",
-        EVENT_SESSION_CONSOLIDATED,
+        EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({
         "messages": [{ "id": "s-0", "role": "user", "content": "摘要" }],
@@ -236,10 +236,10 @@ fn an_empty_snapshot_list_is_not_a_snapshot() {
 fn a_malformed_snapshot_does_not_eat_the_valid_one() {
     let broken = Event::pending(
         "snap-x",
-        EVENT_SESSION_CONSOLIDATED,
+        EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "messages": "我不是数组" }));
     let evs = vec![snapshot("a", &[("s-0", "user", "摘要一")]), broken];
@@ -254,10 +254,10 @@ fn a_malformed_snapshot_does_not_eat_the_valid_one() {
 fn the_cell_must_be_message_progressed() {
     let wrong_cell = Event::pending(
         "snap-y",
-        EVENT_SESSION_CONSOLIDATED,
+        EVENT_AGENT_CONSOLIDATED,
         Entity::System,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({
         "messages": [{ "id": "s", "role": "user", "content": "x" }]

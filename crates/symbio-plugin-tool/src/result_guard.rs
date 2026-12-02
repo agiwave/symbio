@@ -4,8 +4,8 @@
 //! 本模块在结果交回环**之前**按 token 预算裁剪：
 //!
 //! 1. 估算 token 数 ≤ 预算 → 原样返回；
-//! 2. 否则：把全文存档到**会话作用域**（`SESSION_VDFS` 下的 [`ARCHIVE_REL_DIR`]，
-//!    取回走会话地址面 `<根>/session/<sid>/tool_archives/…`——根名由 vdfs 插件静态
+//! 2. 否则：把全文存档到**会话作用域**（`AGENT_VDFS` 下的 [`ARCHIVE_REL_DIR`]，
+//!    取回走会话地址面 `<根>/agent/<aid>/tool_archives/…`——根名由 vdfs 插件静态
 //!    声明、经运行期数据取得，不在此写字面量），并对正文做 **head/tail 摘要**
 //!    （保留前 60% + 后 40% 预算，尾部通常是结论/错误，更关键），中间插入占位说明。
 //!
@@ -24,7 +24,7 @@
 use symbio_plugin_api::text::{default_tokenizer, split_head_tail, HeadTailSplit, Tokenizer};
 use symbio_plugin_api::{
     clock_now_ms, descend_addr, DynVdfsProvider, VdfsContent, VdfsContext, VdfsRequest,
-    PLUGIN_ID_SESSION,
+    PLUGIN_ID_AGENT,
 };
 
 /// 单条工具结果 token 预算（默认 ≈ 32KB 文本），可由调用方按需覆盖。
@@ -33,7 +33,7 @@ pub const DEFAULT_TOKEN_CAP: usize = 8192;
 /// 每个会话的 L0 存档目录保留的最新文件数（防无限累积；超出按修改时间淘汰）。
 pub const ARCHIVE_KEEP: usize = 20;
 
-/// 存档目录在 `SESSION_VDFS` 下的相对地址。
+/// 存档目录在 `AGENT_VDFS` 下的相对地址。
 ///
 /// 相对地址是 provider 的寻址键；印给模型的取回地址由 [`retrieval_address`] 在此
 /// 基础上补会话地址面前缀，两者指向同一物理文件。
@@ -48,8 +48,8 @@ pub const ARCHIVE_REL_DIR: &str = "tool_archives";
 ///
 /// 根名不在此写字面量：经 [`descend_addr`] 从 vdfs 插件的运行期静态声明取得
 /// （S-010）。`descend_addr("", "")` 为空 ⇔ 根名未声明（构建里没有 vdfs 插件）。
-fn retrieval_address(rel: &str, session_id: Option<&str>) -> String {
-    let Some(sid) = session_id.filter(|s| !s.trim().is_empty()) else {
+fn retrieval_address(rel: &str, agent_id: Option<&str>) -> String {
+    let Some(aid) = agent_id.filter(|s| !s.trim().is_empty()) else {
         return rel.to_string();
     };
     let root = descend_addr("", "");
@@ -57,13 +57,13 @@ fn retrieval_address(rel: &str, session_id: Option<&str>) -> String {
         return rel.to_string();
     }
     // 会话挂载段名 = 插件 id（跨插件同一拼写，经门面取，不另立常量）
-    let session_mount = descend_addr(&root, PLUGIN_ID_SESSION);
-    format!("{session_mount}/{sid}/{rel}")
+    let agent_mount = descend_addr(&root, PLUGIN_ID_AGENT);
+    format!("{agent_mount}/{aid}/{rel}")
 }
 
 /// 取回指引文案（三层压缩占位符共用同一格式；随驱动器走，因为写占位符的是这里）。
 ///
-/// 与 `session/paths.rs` 的取回协议同义——它描述的是**用户可见的取回入口**，
+/// 与 `agent/paths.rs` 的取回协议同义——它描述的是**用户可见的取回入口**，
 /// 不是会话存储布局；跟着写文案的一侧住，避免环为了一个字符串去认识会话。
 pub const RETRIEVAL_HINT: &str = "（取回：vdfs_read 该路径，按 offset/limit 分段读取）";
 
@@ -160,14 +160,14 @@ fn omit_placeholder_prefix(omit: usize) -> String {
 
 /// 守卫工具结果：超过预算则存档 + head/tail 摘要，否则原样返回。
 ///
-/// `provider`：会话作用域 provider（调用方从 `ctx[SESSION_VDFS]` 取，缺席降级
-/// `ctx[WORKSPACE_VDFS]`）。`session_id`：仅用于生成占位符里的会话地址面取回地址。
+/// `provider`：会话作用域 provider（调用方从 `ctx[AGENT_VDFS]` 取，缺席降级
+/// `ctx[WORKSPACE_VDFS]`）。`agent_id`：仅用于生成占位符里的会话地址面取回地址。
 /// provider 缺席（没有可写作用域）→ 不存档，占位符如实说明。
 pub async fn guard_result(
     text: &str,
     budget_tokens: usize,
     provider: Option<&DynVdfsProvider>,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> GuardedResult {
     let tok = default_tokenizer();
     let n = tok.count(text);
@@ -187,7 +187,7 @@ pub async fn guard_result(
     let archive_hint = match &archive_path {
         Some(p) => format!(
             "完整输出已存档至: {}{RETRIEVAL_HINT}",
-            retrieval_address(p, session_id)
+            retrieval_address(p, agent_id)
         ),
         None => "完整输出未存档（无可写作用域）".to_string(),
     };

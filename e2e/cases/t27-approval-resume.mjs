@@ -36,7 +36,7 @@ import './_selfrun.mjs';
 // `/api/v1/invoke`）发一条恢复请求。
 //
 // 入口形状：恢复走**节点动作**——
-// `vdfs/action(<sid>/message/<target_id>, "answer", { answer })`。好处是不动
+// `vdfs/action(<aid>/message/<target_id>, "answer", { answer })`。好处是不动
 // 生产代码，且验的正是**前端恢复走的同一条路**（`vdfs_provider` 的 resume 臂 →
 // `start_turn` 直连）；落点是目标消息自身（恢复就该「落在当时那条消息上」，
 // 入队会让它排到新消息之后，候选早被改写）。
@@ -60,20 +60,20 @@ import {
   runCli,
   startLongLivedCli,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   assert,
   assertEq,
   defineCase,
   providerConfig,
   PROVIDER_ID,
   assertTranscriptInvariants,
-  resumeSession,
+  resumeAgent,
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t27';
+const AID = 'e2e-t27';
 
 /** 触发 pending 的工具名（本仓真正的「停在等用户」触发点）。 */
 const PENDING_TOOL = 'ask_user';
@@ -134,7 +134,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我确认一下',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         // interactive：`ask_user` 只有 interactive 档才产 pending 节点（见文件头）。
         mode: 'interactive',
       });
@@ -144,7 +144,7 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
@@ -154,7 +154,7 @@ export default defineCase(
 
         // ── 证据 ①：会话面看得见提问节点（tool_call + user_prompt/WaitingUserAction）——
         // 恢复入口要的 `target_id` 就是这里的 tool_call 节点 id。
-        const msgs0 = await readSessionMessages(api, SID);
+        const msgs0 = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs0, 'T27 等待轮');
         const tc = msgs0.find((m) => msgTypeOf(m) === 'tool_call');
         assert(tc, `应有 tool_call 节点（实得类型: ${msgs0.map((m) => msgTypeOf(m)).join(',')}）`);
@@ -171,17 +171,17 @@ export default defineCase(
           )}）`,
         );
 
-        // ── 第二幕：回填答案（恢复入口 = `action(<sid>/message/<target_id>, "answer")`）──
+        // ── 第二幕：回填答案（恢复入口 = `action(<aid>/message/<target_id>, "answer")`）──
         //
         // 落点是提问所在的 tool_call 节点 id（稳定锚点）；`mode` 是**调用级**运行
         // 选项，只有会话 metadata 里没有时才由它兜底（ 决策 2）。
-        const inv = await resumeSession(
+        const inv = await resumeAgent(
           api,
-          SID,
+          AID,
           tc.id,
           'answer',
           { answer: ANSWER, mode: 'interactive' },
-          { session_id: SID },
+          { agent_id: AID },
         );
         assert(
           inv.status === 200 && inv.body?.data?.ok === true,
@@ -197,7 +197,7 @@ export default defineCase(
 
         // ── 证据 ②：续写**同一轮**——读出口读回的历史里，那句用户发言仍只有一条 ──
         // （重开用户格 ⇒ 用户会看到自己的问题被复制了一遍）
-        const msgs1 = await readSessionMessages(api, SID);
+        const msgs1 = await readAgentMessages(api, AID);
         const askCount = msgs1.filter(
           (m) => msgRoleOf(m) === 'user' && String(m.content ?? '').includes('帮我确认一下'),
         ).length;

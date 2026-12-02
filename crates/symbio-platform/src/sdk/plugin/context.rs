@@ -101,7 +101,7 @@ pub struct RecallFacts<'a> {
 ///
 /// 全部是借用，构造一次、本轮各 provider 共用——与「事实是值」同一条口径。
 /// 里面**没有轮号、没有配置结构体**：要读开关就读 `facts` 里那条
-/// `session.config` 快照，读不到就用出厂值。
+/// `agent.config` 快照，读不到就用出厂值。
 #[derive(Debug, Clone, Copy)]
 pub struct ContextRequest<'a> {
     /// 本轮第几次模型请求（0 = 第一次）。分段判据若要看「这是不是首幕」，读它。

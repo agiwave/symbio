@@ -1,15 +1,15 @@
-//! Session 插件实现
+//! Agent 插件实现
 //!
 //! 提供会话历史和上下文管理。
 //!
 //! 存储路径：`<本插件目录>/`（装配期由父插件经 `PLUGIN_DIR` 告知）。
-//! 不再使用 `storage_dir` 配置项，session 存储始终跟随本实例的作用域。
+//! 不再使用 `storage_dir` 配置项，agent 存储始终跟随本实例的作用域。
 //! 会话本身携带 `metadata.workdir` 用于 MODEL 工具调用上下文。
 //!
 //! ## 作用域
 //!
-//! Session 存储目录就是**本插件自己的目录**：顶层时它是系统级 `<homedir>/session`，
-//! 挂在子智能体下时是 `<子树>/session`。本插件不读、也不需要知道 homedir。
+//! Agent 存储目录就是**本插件自己的目录**：顶层时它是系统级 `<homedir>/agent`，
+//! 挂在子智能体下时是 `<子树>/agent`。本插件不读、也不需要知道 homedir。
 //!
 //! ## 子模块分工（拆文件不拆行为）
 //!
@@ -22,12 +22,12 @@
 //! 会话地址面按**域**分文件（判据：那一段错了红的是哪一面）；「路径 → 域」的映射
 //! 只在 `vdfs_provider::dispatch` 一处。
 //!
-//! 本文件保留：插件结构体与构造、内部能力（`impl SessionPlugin`）、协议路由与
+//! 本文件保留：插件结构体与构造、内部能力（`impl AgentPlugin`）、协议路由与
 //! 能力注册（`impl Plugin`）、配置定义，以及各子模块的**共享面重导出**。
 
-use super::chat_session::PersistentChatSession;
-pub use super::config::{PresentationTree, SessionConfig};
-use super::types::{is_packed, Session, SessionSummary};
+use super::chat_agent::PersistentChatAgent;
+pub use super::config::{AgentConfig, PresentationTree};
+use super::types::{is_packed, Agent, AgentSummary};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -42,23 +42,23 @@ use symbio_platform::kernel::present::{
 };
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange};
 use symbio_platform::kernel::vdfs::{VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT};
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
-use symbio_plugin_api::PLUGIN_ID_SESSION;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
-use symbio_plugin_api::{vdfs_context, VdfsItem, VdfsRequest, PLUGIN_ID_AGENT};
+use symbio_plugin_api::{vdfs_context, VdfsItem, VdfsRequest};
 use tokio::sync::{OnceCell, RwLock};
 
-/// Session 插件
-pub struct SessionPlugin {
-    pub(crate) config: Arc<RwLock<SessionConfig>>,
-    /// 配置文件的呈现与校验（`<根>/session/PLUGIN.yml`）——落盘写自己目录里的文件
+/// Agent 插件
+pub struct AgentPlugin {
+    pub(crate) config: Arc<RwLock<AgentConfig>>,
+    /// 配置文件的呈现与校验（`<根>/agent/PLUGIN.yml`）——落盘写自己目录里的文件
     pub(crate) config_file: PluginConfigFile,
     /// 父插件引用（用于获取工具列表等）
     pub(crate) parent: Option<Weak<dyn Plugin>>,
     /// 活跃会话管理器 (V2 整合版：处理长连接与广播)
-    pub(crate) active_mgr: Arc<super::active::ActiveSessionManager>,
+    pub(crate) active_mgr: Arc<super::active::ActiveAgentManager>,
     /// 会话收敛手柄：存储格子 / 存储目录 / 配置 / 活跃名册——把运行态与终态落到一个
     /// 会话上所需的那四样。
     ///
@@ -85,20 +85,20 @@ pub struct SessionPlugin {
     /// 懒建：构造时父句柄可能还是弱引用，等第一次开轮再 upgrade；之后整份插件
     /// 共享同一实例（按会话的重入位因此只有一份）。
     drive: OnceLock<Option<Arc<dyn symbio_platform::sdk::drive::DriveEntry>>>,
-    /// 指向自身的弱引用：轮收尾的后台任务（[`SessionPlugin::spawn_round_closer`]）
+    /// 指向自身的弱引用：轮收尾的后台任务（[`AgentPlugin::spawn_round_closer`]）
     /// 要活得比写臂久，必须持有一份 `'static` 的插件句柄，而 `dispatch` 只有 `&self`。
     ///
     /// 装配期在 [`Self::build`] 里登记一次（`Weak` 不延长生命周期，不构成泄漏）；
     /// 直接 `new` 出来的实例（测试）没有它，收尾任务因而只投影、不抽干。
-    pub(crate) self_ref: OnceLock<Weak<SessionPlugin>>,
+    pub(crate) self_ref: OnceLock<Weak<AgentPlugin>>,
 }
 
 use super::convergence::Convergence;
-use super::store::SessionStore;
+use super::store::AgentStore;
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 主构造函数（Factory 机制使用）
-    pub fn new(parent: Option<Weak<dyn Plugin>>, config: SessionConfig, dir: PluginDir) -> Self {
+    pub fn new(parent: Option<Weak<dyn Plugin>>, config: AgentConfig, dir: PluginDir) -> Self {
         // 变更订阅表：provider 自持一份，工作目录监听器共享同一份（见下方注入）
         let change_subs = Arc::new(VdfsChangeSubscriptions::default());
         // 目录树场景同时服务 VDFS：文件变化经**同一张订阅表**转发给 `<根>`
@@ -108,10 +108,10 @@ impl SessionPlugin {
         let config_file = PluginConfigFile::new(dir, "智能体", config_definition());
         // 存储根 = 本插件目录（`storage_dir` 的唯一来源，见 [`Self::storage_dir`]）
         let store_dir = config_file.dir().dir().to_path_buf();
-        // 事实源开面按这个目录解析进程内唯一的 `SessionStore`（装配层 open 用）。
+        // 事实源开面按这个目录解析进程内唯一的 `AgentStore`（装配层 open 用）。
         super::store::remember_storage_dir(&store_dir);
-        let store: Arc<tokio::sync::OnceCell<Arc<SessionStore>>> = Arc::new(OnceCell::new());
-        let active_mgr = Arc::new(super::active::ActiveSessionManager::new(
+        let store: Arc<tokio::sync::OnceCell<Arc<AgentStore>>> = Arc::new(OnceCell::new());
+        let active_mgr = Arc::new(super::active::ActiveAgentManager::new(
             change_subs.as_ref().clone(),
         ));
         let config = Arc::new(RwLock::new(config));
@@ -130,15 +130,15 @@ impl SessionPlugin {
         }
     }
 
-    /// 一次性迁移：旧 `session/` 目录并入 `agent/`，旧 `agent.json` 定义并入 Agent 记录。
+    /// 一次性迁移：旧 `agent/` 目录并入 `agent/`，旧 `agent.json` 定义并入 Agent 记录。
     ///
     /// 旧世界里「会话」与「智能体定义」是两份数据；新世界只有 Agent。迁移把
     /// 会话目录整体搬到 `agent/` 下，并把 `agent.json` 的名称 / 指令 / 开关写进
-    /// 同一目录的 `session.json` 元数据。幂等：已有记录不覆盖。
+    /// 同一目录的 `agent.json` 元数据。幂等：已有记录不覆盖。
     async fn migrate_legacy_layout(&self) {
         let dir = self.config_file.dir().dir().to_path_buf();
         if let Some(parent) = dir.parent() {
-            let legacy = parent.join("session");
+            let legacy = parent.join("agent");
             if legacy.is_dir() && legacy != dir {
                 if let Ok(entries) = std::fs::read_dir(&legacy) {
                     for entry in entries.flatten() {
@@ -186,7 +186,7 @@ impl SessionPlugin {
                 continue;
             }
             let id = entry.file_name().to_string_lossy().into_owned();
-            if matches!(store.load_session_checked(&id).await, Ok(Some(_))) {
+            if matches!(store.load_agent_checked(&id).await, Ok(Some(_))) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&definition) else {
@@ -195,11 +195,10 @@ impl SessionPlugin {
             let Ok(value) = serde_json::from_str::<Value>(&text) else {
                 continue;
             };
-            let mut session = super::types::Session::new(&id);
-            let meta = session
-                .metadata
-                .as_object_mut()
-                .expect("Session::new 的 metadata 是对象");
+            let mut agent = super::types::Agent::new(&id);
+            let Some(meta) = agent.metadata.as_object_mut() else {
+                continue;
+            };
             if let Some(title) = value.get("name").and_then(Value::as_str) {
                 meta.insert("title".into(), json!(title));
             }
@@ -213,19 +212,19 @@ impl SessionPlugin {
                     meta.insert(key.into(), json!(flag));
                 }
             }
-            if let Err(error) = store.save_session(&session).await {
+            if let Err(error) = store.save_agent(&agent).await {
                 symbio_plugin_api::plugin_warn!("agent", "迁移智能体定义 {id} 失败：{error}");
             }
         }
     }
 
-    /// 同步搬目录：旧 `session/` 下的会话目录并入本插件目录。
+    /// 同步搬目录：旧 `agent/` 下的会话目录并入本插件目录。
     fn migrate_legacy_dirs_sync(&self) {
         let dir = self.config_file.dir().dir().to_path_buf();
         let Some(parent) = dir.parent() else {
             return;
         };
-        let legacy = parent.join("session");
+        let legacy = parent.join("agent");
         if !legacy.is_dir() || legacy == dir {
             return;
         }
@@ -254,21 +253,21 @@ impl SessionPlugin {
         }
     }
 
-    /// 同步版：装配期先保证默认 Agent 的 `session.json` 已落盘。
+    /// 同步版：装配期先保证默认 Agent 的 `agent.json` 已落盘。
     fn ensure_default_agent_sync(&self) {
         let dir = self.config_file.dir().dir().to_path_buf();
-        let has_session = std::fs::read_dir(&dir)
+        let has_agent = std::fs::read_dir(&dir)
             .map(|entries| {
-                entries.flatten().any(|entry| {
-                    entry.path().is_dir() && entry.path().join("session.json").is_file()
-                })
+                entries
+                    .flatten()
+                    .any(|entry| entry.path().is_dir() && entry.path().join("agent.json").is_file())
             })
             .unwrap_or(false);
-        if has_session {
+        if has_agent {
             return;
         }
-        let mut session = super::types::Session::new("assistant");
-        if let Some(meta) = session.metadata.as_object_mut() {
+        let mut agent = super::types::Agent::new("assistant");
+        if let Some(meta) = agent.metadata.as_object_mut() {
             meta.insert("title".into(), json!("助手"));
             meta.insert("description".into(), json!("默认协同智能体"));
             meta.insert(
@@ -278,11 +277,11 @@ impl SessionPlugin {
             meta.insert("enabled".into(), json!(true));
             meta.insert("auto_reply".into(), json!(true));
         }
-        let path = dir.join("assistant").join("session.json");
+        let path = dir.join("assistant").join("agent.json");
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        match serde_json::to_string(&session) {
+        match serde_json::to_string(&agent) {
             Ok(text) => {
                 if let Err(error) = std::fs::write(&path, text) {
                     symbio_plugin_api::plugin_warn!("agent", "创建默认智能体失败：{error}");
@@ -299,14 +298,14 @@ impl SessionPlugin {
         let Ok(store) = self.convergence.get_store().await else {
             return;
         };
-        let Ok(all) = store.list_sessions_window(None, None).await else {
+        let Ok(all) = store.list_agents_window(None, None).await else {
             return;
         };
         if !all.is_empty() {
             return;
         }
-        let mut session = super::types::Session::new("assistant");
-        if let Some(meta) = session.metadata.as_object_mut() {
+        let mut agent = super::types::Agent::new("assistant");
+        if let Some(meta) = agent.metadata.as_object_mut() {
             meta.insert("title".into(), json!("助手"));
             meta.insert("description".into(), json!("默认协同智能体"));
             meta.insert(
@@ -316,7 +315,7 @@ impl SessionPlugin {
             meta.insert("enabled".into(), json!(true));
             meta.insert("auto_reply".into(), json!(true));
         }
-        if let Err(error) = store.save_session(&session).await {
+        if let Err(error) = store.save_agent(&agent).await {
             symbio_plugin_api::plugin_warn!("agent", "创建默认智能体失败：{error}");
         }
     }
@@ -332,12 +331,12 @@ impl SessionPlugin {
     ///
     /// | 一半 | 出口 | 粒度 |
     /// |---|---|---|
-    /// | 运行态（本轮 `working` / 终态 / 警告 / 结局） | `orchestrator::emit_session_state` → `Transcript::emit_session_state` | `data` = 全量节点视图（`session_node` 同源） |
+    /// | 运行态（本轮 `working` / 终态 / 警告 / 结局） | `orchestrator::emit_agent_state` → `Transcript::emit_agent_state` | `data` = 全量节点视图（`agent_node` 同源） |
     /// | 资源（创建 / 删除 / 改名 / 标题 / metadata） | 本函数 | 无载荷，消费端回读 / 重拉 |
     ///
     /// 资源信号**不带节点视图**：这类变更（改名 / metadata 写入）是粗粒度的，
     /// 消费方本来就按「重拉清单」处理；捎带快照只会让每个消费端都背一次
-    /// 「逐字段合并」的成本。运行态走 `emit_session_state`，那里的视图是
+    /// 「逐字段合并」的成本。运行态走 `emit_agent_state`，那里的视图是
     /// 「调用那一刻」从权威源构造的（与 `stat` 同源），不存在过期副本。
     ///
     /// ## 消费端怎么处理无载荷帧
@@ -355,7 +354,7 @@ impl SessionPlugin {
     //
     // 三个发布函数（一条 / 一批 / 整表重写）现在住在**活跃会话名册**上——
     // 按会话 id 解析到它的那份 `Transcript` 只需要那张表（见
-    // [`super::active::ActiveSessionManager::transcript_apply`]）。
+    // [`super::active::ActiveAgentManager::transcript_apply`]）。
     //
     // 运行中的轮次另有唯一的常规写入者：消费循环（`orchestrator::consume`）把
     // 通道上的消息喂给同一个 `Transcript`——上游有多少个发射点都无所谓，
@@ -382,32 +381,32 @@ impl SessionPlugin {
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         // 自己的目录由容器经 `PLUGIN_DIR` 告知；配置就存在那里的 PLUGIN.yml
         // （反序列化使用 #[serde(default)]，自动忽略 storage_dir 等已废弃字段）
-        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SESSION);
-        // 迁移期兼容：旧 `session/PLUGIN.yml` 作为新插件配置的初始值。
+        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_AGENT);
+        // 迁移期兼容：旧 `agent/PLUGIN.yml` 作为新插件配置的初始值。
         // 只补缺，不覆盖新文件。
         let _ = std::fs::create_dir_all(dir.dir());
         let config_path = dir.dir().join(PLUGIN_FILE);
         if !config_path.exists() {
             if let Some(parent) = dir.dir().parent() {
-                let legacy = parent.join("session").join(PLUGIN_FILE);
+                let legacy = parent.join("agent").join(PLUGIN_FILE);
                 if legacy.is_file() {
                     let _ = std::fs::copy(legacy, &config_path);
                 }
             }
         }
-        let config: SessionConfig = match dir.load::<SessionConfig>() {
+        let config: AgentConfig = match dir.load::<AgentConfig>() {
             Ok(Some(c)) => c,
-            Ok(None) => SessionConfig::default(),
+            Ok(None) => AgentConfig::default(),
             Err(e) => {
                 symbio_plugin_api::plugin_warn!("agent", "读取自身配置失败，改用默认值：{e}");
-                SessionConfig::default()
+                AgentConfig::default()
             }
         };
 
         let parent = ctx.parent();
 
-        let plugin = Arc::new(SessionPlugin::new(parent, config, dir));
-        // 同步搬旧 `session/` 目录并种一个默认 Agent：左栏/群聊成员表在第一次
+        let plugin = Arc::new(AgentPlugin::new(parent, config, dir));
+        // 同步搬旧 `agent/` 目录并种一个默认 Agent：左栏/群聊成员表在第一次
         // 请求时就应可读，不能等后台迁移任务跑完。
         plugin.migrate_legacy_dirs_sync();
         plugin.ensure_default_agent_sync();
@@ -431,7 +430,7 @@ impl SessionPlugin {
     /// `agent_run` 的 `agent_id` enum 候选：本作用域 agent 挂载点的清单。
     ///
     /// 经**本作用域容器**的 VDFS 视图列 `agent` 挂载点——智能体由 `agent` 插件经
-    /// VDFS 回答（E-009 禁兄弟插件依赖，session 不认识智能体存储）。容器缺席 /
+    /// VDFS 回答（E-009 禁兄弟插件依赖，agent 不认识智能体存储）。容器缺席 /
     /// agent 插件缺席 / 列表失败一律返回空——委托仍可用（省略 `agent_id` 即纯对话
     /// 子会话），只是没有显式候选。
     async fn agent_id_candidates(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<String> {
@@ -452,7 +451,7 @@ impl SessionPlugin {
         }
     }
 
-    // Session 存储目录是**本插件自己的目录**，在 `new` 里由父插件经 `PLUGIN_DIR`
+    // Agent 存储目录是**本插件自己的目录**，在 `new` 里由父插件经 `PLUGIN_DIR`
     // 告知的 `PluginDir` 一次定下并交给 `Convergence` / `remember_storage_dir`。
     // 这里不再保留 `storage_dir()` 门面： 后生产侧没有第二个调用点，
     // 留着只会让人以为可以再从插件上反查一遍全局布局。
@@ -461,7 +460,7 @@ impl SessionPlugin {
     ///
     /// 实现在收敛手柄上（它与这里共用**同一个** `OnceCell`，见
     /// [`super::store::resolve_store`]）——插件这里只是门面，不是第二个初始化路径。
-    pub(crate) async fn get_store(&self) -> Result<Arc<SessionStore>, PluginError> {
+    pub(crate) async fn get_store(&self) -> Result<Arc<AgentStore>, PluginError> {
         self.convergence.get_store().await
     }
 
@@ -470,12 +469,12 @@ impl SessionPlugin {
     pub(crate) async fn fact_source_for(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
     ) -> Result<Arc<dyn FactSource>, PluginError> {
         if let Some(source) = ctx.get(FACT_SOURCE) {
             return Ok(source);
         }
-        self.fact_source_with_bindings(session_id, ctx.get(symbio_plugin_api::port::PORT_BINDINGS))
+        self.fact_source_with_bindings(agent_id, ctx.get(symbio_plugin_api::port::PORT_BINDINGS))
             .await
     }
 
@@ -485,19 +484,19 @@ impl SessionPlugin {
     /// 一起绑好，`append` 落地后直接用它，不按会话 id 反查进程级入口。
     pub(crate) async fn fact_source(
         &self,
-        session_id: &str,
+        agent_id: &str,
     ) -> Result<Arc<dyn FactSource>, PluginError> {
-        self.fact_source_with_bindings(session_id, None).await
+        self.fact_source_with_bindings(agent_id, None).await
     }
 
     pub(crate) async fn fact_source_with_bindings(
         &self,
-        session_id: &str,
+        agent_id: &str,
         port_bindings: Option<Arc<symbio_plugin_api::port::PortBindings>>,
     ) -> Result<Arc<dyn FactSource>, PluginError> {
         let sink = Arc::new(super::transcript::sink::TranscriptSink::new(
             Arc::clone(&self.active_mgr),
-            session_id.to_string(),
+            agent_id.to_string(),
         ));
         let port_bindings = port_bindings.map(|bindings| Arc::new(bindings.fresh()));
         let store = self.get_store().await?;
@@ -505,17 +504,17 @@ impl SessionPlugin {
         // 复制进本会话事实流。只在**这一处**开面调用，运行期不追发；跨会话索引
         // 不随 `DriveTarget` / `PortExecContext` / 执行体出现。
         store
-            .seed_open_verdicts(session_id)
+            .seed_open_verdicts(agent_id)
             .map_err(PluginError::InternalError)?;
         // 寄存补落（跨进程兜底）：另一个进程持令牌期间寄存的消息变更，在令牌回到本
         // 进程后的第一个写窗口补进事实源。必须先于本轮其它落格与读切片（turn 号 /
         // 续写锚 / 幂等键都从那份切片折）。
         store
-            .drain_parked(session_id)
+            .drain_parked(agent_id)
             .map_err(PluginError::InternalError)?;
         // 补充整合的批次边界折叠器：随**开轮写口**一起绑上（只读面不折叠）。
         // 它持的是「取批那三样」+ 消息列表写口，折叠全程留在会话域，不需要驱动器伸手来问。
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         // 中止信号格：**会话状态是唯一所有者**，事实源只拿同一个 `Arc` 的引用
         // （不是第二份 `Option`，否则动作写一边、驱动读另一边，中止永不生效）。
         let abort_signal = Arc::clone(&state.abort_signal);
@@ -527,7 +526,7 @@ impl SessionPlugin {
         );
         store
             .fact_source_bound(
-                session_id,
+                agent_id,
                 self.drive_entry(),
                 symbio_platform::kernel::exec::ExecEventSink::direct(sink),
                 Some(supplements),
@@ -535,7 +534,7 @@ impl SessionPlugin {
                 port_bindings,
             )
             .map_err(PluginError::InternalError)?
-            .ok_or_else(|| PluginError::NotFound(format!("会话 {session_id} 没有事实源")))
+            .ok_or_else(|| PluginError::NotFound(format!("会话 {agent_id} 没有事实源")))
     }
 
     /// 本实例所属**部署根**的驱动实例（父插件即根；按根构造一次，随插件留守）。
@@ -551,39 +550,36 @@ impl SessionPlugin {
             .clone()
     }
 
-    pub(crate) async fn get_or_create_session(
-        &self,
-        session_id: &str,
-    ) -> Result<Session, PluginError> {
-        self.get_store().await?.load_session(session_id).await
+    pub(crate) async fn get_or_create_agent(&self, agent_id: &str) -> Result<Agent, PluginError> {
+        self.get_store().await?.load_agent(agent_id).await
     }
 
-    pub(crate) async fn save_session(&self, session: &Session) -> Result<(), PluginError> {
-        self.get_store().await?.save_session(session).await
+    pub(crate) async fn save_agent(&self, agent: &Agent) -> Result<(), PluginError> {
+        self.get_store().await?.save_agent(agent).await
     }
 
     /// 有界会话清单：`limit` 条、游标 `before` 之后（VDFS 调用级参数袋传入）
-    pub(crate) async fn list_sessions_window(
+    pub(crate) async fn list_agents_window(
         &self,
         limit: Option<u32>,
         before: Option<&str>,
-    ) -> Result<Vec<SessionSummary>, PluginError> {
+    ) -> Result<Vec<AgentSummary>, PluginError> {
         self.get_store()
             .await?
-            .list_sessions_window(limit, before)
+            .list_agents_window(limit, before)
             .await
     }
 
-    pub(crate) async fn open_chat_session(
+    pub(crate) async fn open_chat_agent(
         &self,
-        session_id: &str,
-    ) -> Result<Arc<PersistentChatSession>, PluginError> {
-        self.convergence.open_chat_session(session_id).await
+        agent_id: &str,
+    ) -> Result<Arc<PersistentChatAgent>, PluginError> {
+        self.convergence.open_chat_agent(agent_id).await
     }
 }
 
 #[async_trait]
-impl Plugin for SessionPlugin {
+impl Plugin for AgentPlugin {
     fn meta(&self) -> PluginMeta {
         Self::metadata()
     }
@@ -608,7 +604,7 @@ impl Plugin for SessionPlugin {
         let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 会话存储已迁移到 <本插件目录>/ 全局目录，session/* 系列接口
+        // 会话存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
         // 不再依赖 ctx.workdir；ctx.workdir 仅在 chat 路径和需要 Model 路由时使用。
         //
         // 每个分支都**自己返回**（`match` 的值不再被使用）：本表已经没有
@@ -634,9 +630,9 @@ impl Plugin for SessionPlugin {
             // worker 启动闸门：恢复持久化委派链的身份行，再打开事实源写句柄。
             // 只有 worker 进程调用；控制面的读数口一律走只读开法。
             "worker_ready" => {
-                let sid = super::route_guard::require_sid(&ctx, "agent/worker_ready")?;
-                self.restore_session_identity(&sid).await?;
-                let _source = self.fact_source_for(&ctx, &sid).await?;
+                let aid = super::route_guard::require_sid(&ctx, "agent/worker_ready")?;
+                self.restore_agent_identity(&aid).await?;
+                let _source = self.fact_source_for(&ctx, &aid).await?;
                 return Ok(PluginPayload::Empty);
             }
             // 群聊成员发现：每个 Agent 会话都是可邀请成员。
@@ -694,7 +690,7 @@ impl Plugin for SessionPlugin {
             == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS
         {
             if let Some(visitor) = ctx.get(symbio_plugin_api::OPTION_VISITOR) {
-                for (order, field) in self.session_option_fields() {
+                for (order, field) in self.agent_option_fields() {
                     visitor.put(CapabilityRow::option(order, field)).await;
                 }
             }
@@ -707,7 +703,7 @@ impl Plugin for SessionPlugin {
             // ── agent_run（子智能体委托）：会话级原语，**无条件注册** ──
             //
             // 新建会话与新建会话的子会话都是本插件域的事（子会话按
-            // `metadata.parent_session_id` 归档、经收件箱地址面发起）；`agent_id`
+            // `metadata.parent_agent_id` 归档、经收件箱地址面发起）；`agent_id`
             // 只是可选参数，智能体的目录与装配归 `agent` 插件——委托工具属会话域，
             // 因此住在本插件。未指定 `agent_id` 时默认沿用当前会话的智能体，两者
             // 皆空则子会话以无智能体的纯对话模式运行。
@@ -746,38 +742,38 @@ impl Plugin for SessionPlugin {
             .await;
 
             // 三层文件记忆（智能体 / 工作区 / 会话）归 memory 插件：
-            // 谁能读写它，谁负责注入它。本插件只解析并递出 `SESSION_DIR`，
-            // 不认识记忆文件，也不再注册 `session-memory` 段。
-            // 首响的运行时债表（`session.opening`）：装载期只挂「这一族归谁申报」，
-            // 每轮 `rows()` 现算是否欠首响（开关读当轮 `session.config`）。
+            // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_DIR`，
+            // 不认识记忆文件，也不再注册 `agent-memory` 段。
+            // 首响的运行时债表（`agent.opening`）：装载期只挂「这一族归谁申报」，
+            // 每轮 `rows()` 现算是否欠首响（开关读当轮 `agent.config`）。
             visitor
                 .put(symbio_plugin_api::debt::debt_row(
-                    "session",
+                    "agent",
                     Arc::new(crate::opening::OpeningDebts)
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
                 .await;
-            // 终答的运行时债表（`session.answer`）：`classify.answered` 一经落格就欠
+            // 终答的运行时债表（`agent.answer`）：`classify.answered` 一经落格就欠
             // 一笔终答，执行体问 compose/wording 或读 assist 回执，由本插件落格。
             // 本行在 `plugin_row` 端口认领 ⇒ 模型行按端口等它，不再读 `compose_enabled`。
             visitor
                 .put(symbio_plugin_api::debt::debt_row(
-                    "session.answer",
+                    "agent.answer",
                     Arc::new(crate::answer::AnswerDebts)
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
                 .await;
-            // 轮边界汇报的运行时债表（`session.progress`）：一「轮边界」一笔债，
+            // 轮边界汇报的运行时债表（`agent.progress`）：一「轮边界」一笔债，
             // 边界身份由 `tool.calls.done` 的事实 id 派生；开关与上界读当轮的
-            // `session.config`。措辞仍归 compose，转写仍归本插件（D-020）。
+            // `agent.config`。措辞仍归 compose，转写仍归本插件（D-020）。
             visitor
                 .put(symbio_plugin_api::debt::debt_row(
-                    "session.progress",
+                    "agent.progress",
                     Arc::new(crate::progress::ProgressDebts)
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
                 .await;
-            // 终止写方（`session.terminated`）：宿主在驱动前后把同一份只读
+            // 终止写方（`agent.terminated`）：宿主在驱动前后把同一份只读
             // 投影交给它；谓词「终答 ∧ 无未还债」成立就落一条收束事实。
             for row in crate::termination::rows() {
                 visitor.put(row).await;
@@ -822,7 +818,7 @@ pub(crate) async fn route_json(
 ) -> Result<Value, String> {
     let call = ctx.fork();
     call.set(symbio_plugin_api::PATH, path.to_string());
-    call.set(symbio_plugin_api::SESSION_ID, request_id.to_string());
+    call.set(symbio_plugin_api::AGENT_ID, request_id.to_string());
     call.set_payload(payload).map_err(|e| e.to_string())?;
     let response = router
         .clone()
@@ -842,16 +838,16 @@ pub(crate) async fn route_json(
     Ok(value)
 }
 
-symbio_plugin_api::submit_object_creator!(PLUGIN_ID_SESSION, SessionPlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(PLUGIN_ID_AGENT, AgentPlugin::build, dyn Plugin);
 
-// ==================== 配置文档（`<根>/session/PLUGIN.yml`） ====================
+// ==================== 配置文档（`<根>/agent/PLUGIN.yml`） ====================
 
 /// 会话配置的定义 —— **定义由配置的拥有者产出**。
 ///
-/// ## 覆盖判据：本定义与 [`SessionConfig`] 必须**逐字段对齐**
+/// ## 覆盖判据：本定义与 [`AgentConfig`] 必须**逐字段对齐**
 ///
-/// 字段键集合与 `SessionConfig` 序列化后的键集合**完全相等**，由单测
-/// `config_definition_covers_every_session_config_field` 守着。少一个字段就是
+/// 字段键集合与 `AgentConfig` 序列化后的键集合**完全相等**，由单测
+/// `config_definition_covers_every_agent_config_field` 守着。少一个字段就是
 /// 「开关存在、产品里开不了」——`skill_compile_enabled`（技能编译）与
 /// `conation_enabled`（自主层）这两个**高阶能力**的开关曾长期只躺在配置文件里，
 /// 前端设置页根本没有它们的控件，正是这条判据要防的形态。
@@ -862,20 +858,20 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_SESSION, SessionPlugin::buil
 /// `skill_compile_enabled` / `readyset_cap` 的真源与表单项都随能力包走了，
 /// 由各自插件的 `config_definition()` 产出。本表只覆盖**仍归会话基底**的格子：
 /// 消息与记忆闸门、开场白、中途汇报、建树策略、工具授权。两个判据因此各判各的
-/// 字段集——本表判 `SessionConfig`，能力包判它们自己的 `*Config`。
+/// 字段集——本表判 `AgentConfig`，能力包判它们自己的 `*Config`。
 ///
 /// ## 默认值单一真源
 ///
-/// 字段默认值一律从 [`SessionConfig::default()`] 读出，不写第二份字面量：
+/// 字段默认值一律从 [`AgentConfig::default()`] 读出，不写第二份字面量：
 /// 历史上定义寄居在 plugin_manager 插件里，schema 与 serde 各写一份默认值，出现过
 /// 「schema 显示 15 而 serde 实际 65535」的漂移（面板显示的默认值与实际行为不符）。
-/// 不变式由 `config_definition_defaults_come_from_session_config` 锁定。
+/// 不变式由 `config_definition_defaults_come_from_agent_config` 锁定。
 ///
 /// ## 数值字段刻意不声明 `min` / `max`
 ///
 /// 边界是**策略不是事实**：[`DetailField::check`] 会在保存时按 `min` / `max` 拒收，
-/// 而 `SessionConfig` 里这些字段的真约束只有「非负」（都是无符号整数）。编一套宽窄
-/// 无从论证的边界就是造一套假约束（`session-complexity-audit` 已记过这条教训），
+/// 而 `AgentConfig` 里这些字段的真约束只有「非负」（都是无符号整数）。编一套宽窄
+/// 无从论证的边界就是造一套假约束（`agent-complexity-audit` 已记过这条教训），
 /// 还会拒掉用户手工写进配置文件里的合法值。前端因此拿到 `null`，输入框不加
 /// `min` / `max` 属性。
 ///
@@ -885,7 +881,7 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_SESSION, SessionPlugin::buil
 /// 同一条形状），骨架（`binding = option` + 「保存配置」动作）用 `..form(...)` 复用，
 /// 不另抄一份动作字面量。
 fn config_definition() -> DetailDefinition {
-    let d = SessionConfig::default();
+    let d = AgentConfig::default();
     DetailDefinition {
         sections: vec![
             // 「基础」不折叠：进这一页的人多半只想改消息数与上下文轮数。
@@ -1008,19 +1004,19 @@ fn unbounded_number(key: &str, label: &str, description: &str, default: Value) -
     }
 }
 
-// ==================== VDFS 挂载点（/session） ====================
+// ==================== VDFS 挂载点（/agent） ====================
 //
 // 会话是 VDFS 的第二个原生 provider：
 //
-// - **根 = 会话清单**：`<根>/session` 的目录内容即全部会话；根下可新建「会话」
+// - **根 = 会话清单**：`<根>/agent` 的目录内容即全部会话；根下可新建「会话」
 //   （根节点自述里的 `new_type`），**新建语义完全由本 provider 自持**——id 由
 //   provider 生成、路径名作标题、经 `create` 写意图区分「新建」与「覆盖」；
-// - **节点 = 单个会话**：`ext = session` → 前端聊天工作区渲染器（同一份详情实现
+// - **节点 = 单个会话**：`ext = agent` → 前端聊天工作区渲染器（同一份详情实现
 //   只服务 VDFS 机制）；
-// - **实时**：会话的任何变更经 [`SessionPlugin::notify_change`] 广播 → `watch`
+// - **实时**：会话的任何变更经 [`AgentPlugin::notify_change`] 广播 → `watch`
 //   的转发任务 → VDFS 事件总线，前端列表无需轮询即可收敛。
 //
-// 读写删都转发既有会话能力（SessionStore + 会话 metadata 合并），不新造协议。
+// 读写删都转发既有会话能力（AgentStore + 会话 metadata 合并），不新造协议。
 
 mod nodes;
 mod round;
@@ -1033,14 +1029,14 @@ mod words;
 // 模块内共享面：`nodes` 与 `vdfs_*` 四个域文件经 `use super::*;` 取用，测试（`plugin.test.rs`）亦同。
 // 未被本文件引用的项由编译器 `unused_imports` 兜底。
 pub(crate) use self::nodes::{
-    history_dir_node, inbox_dir_node, inbox_item_node, inbox_item_path, internal_dirs,
-    message_node, message_of, message_path, message_text, messages_dir_node, ordered, overlay_live,
-    parse_inbox_message, parse_session_path, parse_trusted_inbox_message, session_content,
-    session_node, session_node_readonly, subtree_nodes, tool_archives_dir_node, transcript_window,
-    trigger_declaration, window_params, SessionRuntime, VdfsSessionPath,
+    agent_content, agent_node, agent_node_readonly, history_dir_node, inbox_dir_node,
+    inbox_item_node, inbox_item_path, internal_dirs, message_node, message_of, message_path,
+    message_text, messages_dir_node, ordered, overlay_live, parse_agent_path, parse_inbox_message,
+    parse_trusted_inbox_message, subtree_nodes, tool_archives_dir_node, transcript_window,
+    trigger_declaration, window_params, AgentRuntime, VdfsAgentPath,
 };
 pub(crate) use self::words::{
-    EXT_MESSAGE, EXT_SESSION, KIND_INBOX, KIND_MESSAGES, OUTCOME_ABORTED, OUTCOME_COMPLETED,
+    EXT_AGENT, EXT_MESSAGE, KIND_INBOX, KIND_MESSAGES, OUTCOME_ABORTED, OUTCOME_COMPLETED,
     OUTCOME_FAILED,
 };
 

@@ -55,7 +55,7 @@ fn derive_ext_from_name() {
 
 #[test]
 fn effective_ext_prefers_explicit() {
-    let mut n = VdfsNode::file("session", "会话", VdfsAccess::READ_WRITE);
+    let mut n = VdfsNode::file("agent", "会话", VdfsAccess::READ_WRITE);
     assert_eq!(n.effective_ext(), None);
     n.ext = Some("form".into());
     assert_eq!(n.effective_ext().as_deref(), Some("form"));
@@ -111,11 +111,11 @@ fn new_type_is_single_dir_scoped_and_omitted_when_absent() {
         "缺省不得序列化（不污染文件节点）"
     );
 
-    let dir = VdfsNode::dir("session", "会话", VdfsAccess::LIST_WRITE_TRAVERSE).with_new_type(
-        Some(VdfsNewType::new("session", "会话").with_description("新建会话")),
-    );
+    let dir = VdfsNode::dir("agent", "会话", VdfsAccess::LIST_WRITE_TRAVERSE).with_new_type(Some(
+        VdfsNewType::new("agent", "会话").with_description("新建会话"),
+    ));
     let v = serde_json::to_value(&dir).unwrap();
-    assert_eq!(v["new_type"]["ext"], serde_json::json!("session"));
+    assert_eq!(v["new_type"]["ext"], serde_json::json!("agent"));
     assert_eq!(v["new_type"]["title"], serde_json::json!("会话"));
     assert_eq!(v["new_type"]["description"], serde_json::json!("新建会话"));
     // 不可新建 = 显式 `None`，序列化后与缺省同形
@@ -128,7 +128,7 @@ fn new_type_is_single_dir_scoped_and_omitted_when_absent() {
     let back: VdfsNode = serde_json::from_value(v).unwrap();
     assert_eq!(
         back.new_type.as_ref().map(|t| t.ext.as_str()),
-        Some("session")
+        Some("agent")
     );
 }
 
@@ -173,15 +173,15 @@ fn new_type_is_pure_presentation() {
 /// 宿主方言的呈现描述经 `schema` 透传，VDFS 不解释其内容
 #[test]
 fn schema_is_opaque_passthrough() {
-    let n = VdfsNode::file("session", "会话", VdfsAccess::READ_WRITE)
+    let n = VdfsNode::file("agent", "会话", VdfsAccess::READ_WRITE)
         .with_ext("form")
         .with_schema(serde_json::json!({ "binding": "config" }));
     let v = serde_json::to_value(&n).unwrap();
     assert_eq!(v["schema"]["binding"], serde_json::json!("config"));
     // 场景扩展字段 flatten 到顶层
-    let n = n.with_attribute("config_type", serde_json::json!("session"));
+    let n = n.with_attribute("config_type", serde_json::json!("agent"));
     let v = serde_json::to_value(&n).unwrap();
-    assert_eq!(v["config_type"], serde_json::json!("session"));
+    assert_eq!(v["config_type"], serde_json::json!("agent"));
 }
 
 #[test]
@@ -221,10 +221,7 @@ fn change_constructors_are_mount_free() {
     assert_eq!(c.path, "sub/x.md");
     assert!(c.data.is_none(), "bare = 无载荷");
     // 补挂载前缀由使用方做，事件本身不知道自己挂在哪
-    assert_eq!(
-        c.map_paths(|p| format!("session/{p}")).path,
-        "session/sub/x.md"
-    );
+    assert_eq!(c.map_paths(|p| format!("agent/{p}")).path, "agent/sub/x.md");
     // with_data：载荷是生产者按自己的词汇序列化的业务数据
     let d = VdfsChange::with_data(
         "sub/x.md",
@@ -269,16 +266,16 @@ fn change_envelope_has_no_operation_enum_and_data_is_opt_in() {
 /// `map_paths` 是路径翻译的**唯一入口**——使用方补前缀不必逐字段重建。
 #[test]
 fn map_paths_is_the_single_translation_point() {
-    let c = VdfsChange::bare("abc/message/m1").map_paths(|p| format!("session/{p}"));
-    assert_eq!(c.path, "session/abc/message/m1");
+    let c = VdfsChange::bare("abc/message/m1").map_paths(|p| format!("agent/{p}"));
+    assert_eq!(c.path, "agent/abc/message/m1");
     assert!(c.data.is_none());
     // `data` 是**载荷**不是路径，翻译必须原样带过——逐字段重建会把它丢掉
     let d = VdfsChange::with_data(
         "abc/message/m1",
         serde_json::json!({ "id": "m1", "delta": "片段" }),
     )
-    .map_paths(|p| format!("session/{p}"));
-    assert_eq!(d.path, "session/abc/message/m1");
+    .map_paths(|p| format!("agent/{p}"));
+    assert_eq!(d.path, "agent/abc/message/m1");
     assert_eq!(d.data.as_ref().unwrap()["delta"], "片段");
 }
 

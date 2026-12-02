@@ -12,20 +12,20 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 对等主体真的跑了一轮（主体 = 登记窄行 `session/peer-b`） | 事实源 `actor` / 声誉列逐字段 |
+// | 对等主体真的跑了一轮（主体 = 登记窄行 `agent/peer-b`） | 事实源 `actor` / 声誉列逐字段 |
 // | 产物收束成立：发言格被拒、轮照样了结 | 产物格（`artifact.added`）在、作者 = 对等主体；`invariants` 为空 |
-// | 来源主体是**数据** | 声誉列 `by_principal['session/peer-b']` 的 `offered` / `kept` / `broken` / `score` |
+// | 来源主体是**数据** | 声誉列 `by_principal['agent/peer-b']` 的 `offered` / `kept` / `broken` / `score` |
 // | 派生事实照写（`closure_denied` 数产物） | 同一条产物格——收束族被跳过就一格都不会有 |
 // | 请求包不串主体（t30 纪律） | mock-llm `/_requests` 回读逐条正文 |
 //
 // ## 场景
 //
-// 主会话（`session/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
-// `session/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'session/main'`
+// 主会话（`agent/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
+// `agent/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'agent/main'`
 // 的收件箱消息。对等体的模型调 `agent_run` 委托一个**不存在**的智能体（工具失败
 // ⇒ 立约 + 违约，不需要真的派生子会话），结果回灌后模型给出汇总——发言闸拒它
 // （窄行无 `reply.*`），但产物格已落 ⇒ 轮以**产物**收束，轮末承诺族入格：
-// `from = session/peer-b`（跑轮的主体）、`to = session/main`（消息的来源主体）。
+// `from = agent/peer-b`（跑轮的主体）、`to = agent/main`（消息的来源主体）。
 import {
   MockLlm,
   makeHomedir,
@@ -35,9 +35,9 @@ import {
   nextPort,
   runCli,
   startLongLivedCli,
-  createSession,
+  createAgent,
   sendInbox,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   readFileSyncSafe,
   assert,
@@ -50,9 +50,9 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 主会话（无 `--agent` ⇒ 主体 `session/main`）——来源主体的**出处**。 */
+/** 主会话（无 `--agent` ⇒ 主体 `agent/main`）——来源主体的**出处**。 */
 const MAIN_SID = 'e2e-t71-main';
-/** 对等会话（metadata 绑 `peer-b` ⇒ 主体 `session/peer-b`，授权表登记窄行）。 */
+/** 对等会话（metadata 绑 `peer-b` ⇒ 主体 `agent/peer-b`，授权表登记窄行）。 */
 const PEER_SID = 'e2e-t71-peer';
 
 /** 对等智能体的人格——它只出现在**对等会话**的请求包里，是「不串」的正向探针。 */
@@ -62,7 +62,7 @@ const PEER_Q = '对等体请把这件事委托出去并汇报。';
 /** 对等体收尾轮的汇总正文（发言闸拒 ⇒ 这句话**不会**出现在任何格子里）。 */
 const PEER_SUMMARY = '对等体已汇总。';
 
-/** v2 事实源文件名（与 `crates/symbio-plugin-session/src/paths.rs::V2_WAL_FILE` 同一常量口径）。 */
+/** v2 事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同一常量口径）。 */
 const V2_WAL = 'v2-events.wal';
 
 /** 读一份 WAL 文件的行（逐行 JSON）。 */
@@ -163,29 +163,29 @@ export default defineCase(
     makeAgentDir(hd.homedir, { id: 'peer-b', name: '对等体' });
 
     const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
-    const peerWalPath = join(hd.homedir, 'session', PEER_SID, V2_WAL);
+    const peerWalPath = join(hd.homedir, 'agent', PEER_SID, V2_WAL);
 
     try {
       // ── ① 主会话一轮（对照：发言主体照常收束）────────────────────────────
-      const main = await runCli({ ...base, session: MAIN_SID, message: MAIN_Q });
+      const main = await runCli({ ...base, agent: MAIN_SID, message: MAIN_Q });
       assertEq(main.code, 0, `主会话一轮退出码（stderr: ${main.stderr.slice(0, 400)}）`);
 
       // ── ② 对等会话：经地址面创建（metadata 绑 peer-b），收一条**带来源主体**的消息
       const api = startLongLivedCli({
         ...base,
-        session: MAIN_SID,
+        agent: MAIN_SID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
-        await createSession(api, PEER_SID, {
+        await createAgent(api, PEER_SID, {
           agent_id: 'peer-b',
           workdir: hd.workdir,
           mode: 'auto',
           risk_level: 'medium',
         });
         const sent = await sendInbox(api, PEER_SID, PEER_Q, {
-          source_principal: 'session/main',
+          source_principal: 'agent/main',
         });
         assertEq(
           sent.status,
@@ -199,8 +199,8 @@ export default defineCase(
         // 改判，而 offered/broken 是这一能力的对外口径。
         await waitFor(
           async () => {
-            const r = await api.invoke('session/stats', {}, { session_id: PEER_SID });
-            return r.body?.data?.reputation?.by_principal?.['session/peer-b']?.broken === 1;
+            const r = await api.invoke('agent/stats', {}, { agent_id: PEER_SID });
+            return r.body?.data?.reputation?.by_principal?.['agent/peer-b']?.broken === 1;
           },
           { what: '对等轮收尾（声誉列记到违约）', timeoutMs: 30_000 },
         );
@@ -208,11 +208,11 @@ export default defineCase(
         // ── ④ 可见结果：产物格在、作者是对等主体；发言闸拒由 ⑧ 的转写判 ──────
         const artifact = walLines(peerWalPath).find((e) => e.kind === 'artifact.added');
         assert(artifact, `产物格必须存在（实际 kinds: ${JSON.stringify(walLines(peerWalPath).map((e) => e.kind))}）`);
-        assertEq(artifact.actor, 'session/peer-b', '产物格的作者 = 对等主体');
+        assertEq(artifact.actor, 'agent/peer-b', '产物格的作者 = 对等主体');
 
         // ── ⑤ 生产出口读数：invariants 为空（C4 认产物）+ 声誉列逐字段 ──────
-        const inv = await api.invoke('session/stats', {}, { session_id: PEER_SID });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: PEER_SID });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
         assertEq(
@@ -220,16 +220,16 @@ export default defineCase(
           0,
           `产物收束 ⇒ 不变量清单为空（C4 认产物格；实际: ${JSON.stringify(stats.invariants)}）`,
         );
-        const peerRep = stats.reputation.by_principal['session/peer-b'];
+        const peerRep = stats.reputation.by_principal['agent/peer-b'];
         assert(peerRep, `声誉列应有对等主体的条目（实际: ${JSON.stringify(stats.reputation)}）`);
-        assertEq(peerRep.principal, 'session/peer-b');
+        assertEq(peerRep.principal, 'agent/peer-b');
         assertEq(peerRep.offered, 1, '立约 1 次（真实委托算出来的）');
         assertEq(peerRep.kept, 0, '违约 ⇒ kept 0');
         assertEq(peerRep.broken, 1, '违约 1 次');
         assertEq(peerRep.score, -1, '平凡打分 = 守约 − 违约');
 
         // ── ⑥ 对照：主会话照常以一句可见正文收束 ─────────────────────────────
-        const mainMsgs = await readSessionMessages(api, MAIN_SID);
+        const mainMsgs = await readAgentMessages(api, MAIN_SID);
         assert(
           mainMsgs.some((m) => msgRoleOf(m) === 'assistant' && JSON.stringify(m).includes('主会话的回答。')),
           '主会话（发言主体）照常以一句正文收束',
@@ -263,7 +263,7 @@ export default defineCase(
         }
 
         // ── ⑧ 读出口：对等会话的转写（用户格 + 工具卡，**没有**助手正文）────
-        const peerMsgs = await readSessionMessages(api, PEER_SID);
+        const peerMsgs = await readAgentMessages(api, PEER_SID);
         assertTranscriptInvariants(peerMsgs, 'T71 对等会话');
         assert(
           peerMsgs.some((m) => msgRoleOf(m) === 'user'),

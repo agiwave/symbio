@@ -23,7 +23,7 @@
  * ## 取值怎么定
  *
  * 按「**什么触发**」分，不按「谁调用」分——同一个模块在不同触发下理由不同
- * （`sessionTranscriptSync` 就同时是 `MISSING_BASELINE` 与 `IDENTITY_UNKNOWN`），
+ * （`agentTranscriptSync` 就同时是 `MISSING_BASELINE` 与 `IDENTITY_UNKNOWN`），
  * 而「谁」已由代码位置给出。新增一个调用方时，先问它属于哪一类；都不属于才加取值。
  */
 export const READBACK_REASON = {

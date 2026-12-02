@@ -14,7 +14,7 @@
 //!   为 `None`——固化失败套路比不记更坏；
 //! - **同 trigger 至多一条**：否则技能集随对话长度无界增长（与记忆编码的同文去重同一
 //!   条纪律）；这条判据同时兼任幂等；
-//! - **开关默认关**：读 `history` 里最后一条 `session.config`（能力面不拿配置包），
+//! - **开关默认关**：读 `history` 里最后一条 `agent.config`（能力面不拿配置包），
 //!   缺省 `false`——不编译，只检索。
 //!
 //! ## 归属与可见域
@@ -26,7 +26,7 @@
 //! 溯源锚是本轮开口格（`user_seq`）：技能**必带溯源**（I2 的「技能溯源 100%」）。
 
 use serde_json::{json, Value};
-use symbio_plugin_api::events::{EVENT_MEMORY_ENCODED, EVENT_SESSION_CONFIG};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_MEMORY_ENCODED};
 use symbio_plugin_api::{
     truncate_chars, Contribution, Contributor, Entity, Event, FactDraft, Settling, Verb,
 };
@@ -88,7 +88,7 @@ symbio_plugin_api::submit_contributor!(SkillCompile);
 ///
 /// ## 账只能从真实召回长出来
 ///
-/// 输入是收束值里的 `at.recall`（本轮开口格的 `session.recall` 读数），不是
+/// 输入是收束值里的 `at.recall`（本轮开口格的 `agent.recall` 读数），不是
 /// 「技能表里有哪些」。一条技能从没进过请求包却记一次使用，会让 `uses` 涨而
 /// `fallbacks` 不涨——置信度被凭空抬高，回退机制失效（见 `decl::calibration_ledger`
 /// 的同一句判据）。所以这里只认**这轮召回条目里** `tag:"skill"` 的那些行。
@@ -147,7 +147,7 @@ fn recalled_skill_id(history: &[Event], seq: u64) -> Option<&str> {
     event.payload.get("skill_id").and_then(Value::as_str)
 }
 
-/// 最后一条 `session.config` 的 `skill_compile_enabled`（缺省 `false`）。
+/// 最后一条 `agent.config` 的 `skill_compile_enabled`（缺省 `false`）。
 ///
 /// 读数的视图 eval（`decl.rs` 的 `compile_switch`）也走这一份：开关怎么读是**一个**
 /// 口径，贡献者与出口不各写一半。
@@ -155,7 +155,7 @@ pub(crate) fn compile_enabled(history: &[Event]) -> bool {
     history
         .iter()
         .rev()
-        .find(|e| e.kind == EVENT_SESSION_CONFIG)
+        .find(|e| e.kind == EVENT_AGENT_CONFIG)
         .and_then(|e| e.payload.get("skill_compile_enabled"))
         .and_then(|v| v.as_bool())
         .unwrap_or(false)

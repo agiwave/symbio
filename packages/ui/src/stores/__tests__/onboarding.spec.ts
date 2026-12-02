@@ -15,14 +15,14 @@ import { createPinia, setActivePinia } from 'pinia'
 const hoisted = vi.hoisted(() => ({
   listVdfs: vi.fn(),
   findMountDirByNewTypeExt: vi.fn(),
-  listSessions: vi.fn(),
-  readSessionTranscript: vi.fn(),
+  listAgents: vi.fn(),
+  readAgentTranscript: vi.fn(),
 }))
 
 vi.mock('@/services/vdfs', () => ({ listVdfs: hoisted.listVdfs }))
-vi.mock('@/services/session', () => ({
-  listSessions: hoisted.listSessions,
-  readSessionTranscript: hoisted.readSessionTranscript,
+vi.mock('@/services/agent', () => ({
+  listAgents: hoisted.listAgents,
+  readAgentTranscript: hoisted.readAgentTranscript,
 }))
 vi.mock('@/services/vdfsScheme', () => ({
   findMountDirByNewTypeExt: hoisted.findMountDirByNewTypeExt,
@@ -40,7 +40,7 @@ import { useOnboardingStore } from '../onboarding'
 import { locationError } from '@/services/systemLocation'
 
 const MODEL_DIR = '@vfs/model'
-const SESSION_DIR = '@vfs/session'
+const AGENT_DIR = '@vfs/agent'
 
 /** 默认：模型类别认得出、会话类别认得出、模型目录有 1 个条目（= 已配好） */
 function arrange(opts: { models?: number; modelDir?: string | null; firstExchange?: boolean } = {}) {
@@ -48,7 +48,7 @@ function arrange(opts: { models?: number; modelDir?: string | null; firstExchang
   const firstExchange = opts.firstExchange ?? false
   const modelDir = opts.modelDir === undefined ? MODEL_DIR : opts.modelDir
   hoisted.findMountDirByNewTypeExt.mockImplementation(async (ext: string) =>
-    ext === 'model' ? modelDir : SESSION_DIR,
+    ext === 'model' ? modelDir : AGENT_DIR,
   )
   hoisted.listVdfs.mockResolvedValue({
     path: modelDir ?? '',
@@ -63,7 +63,7 @@ function arrange(opts: { models?: number; modelDir?: string | null; firstExchang
       ext: 'form',
     })),
   })
-  hoisted.listSessions.mockResolvedValue([
+  hoisted.listAgents.mockResolvedValue([
     {
       id: 's1',
       message_count: firstExchange ? 2 : 0,
@@ -153,37 +153,37 @@ describe('onboarding 三步判据', () => {
     )
     const s = useOnboardingStore()
     await s.refresh()
-    expect(s.sessionDir).toBeNull()
-    expect(s.sessionReady).toBe(false)
+    expect(s.agentDir).toBeNull()
+    expect(s.agentReady).toBe(false)
   })
 
   it('第三步只认后端首轮对话投影，不按消息数或摘要推断，也不读转写', async () => {
     arrange({ models: 1, firstExchange: false })
-    hoisted.listSessions.mockResolvedValue([
+    hoisted.listAgents.mockResolvedValue([
       { id: 'failed', message_count: 20, summary: '失败兜底', has_first_exchange: false, metadata: {} },
     ])
     const s = useOnboardingStore()
     await s.refresh()
-    expect(s.sessionReady).toBe(false)
-    expect(hoisted.readSessionTranscript).not.toHaveBeenCalled()
+    expect(s.agentReady).toBe(false)
+    expect(hoisted.readAgentTranscript).not.toHaveBeenCalled()
 
-    hoisted.listSessions.mockResolvedValue([
+    hoisted.listAgents.mockResolvedValue([
       { id: 'done', message_count: 2, has_first_exchange: true, metadata: {} },
     ])
     await s.refresh()
-    expect(s.sessionReady).toBe(true)
+    expect(s.agentReady).toBe(true)
   })
 
   it('某一步读取失败不炸整体：只把那步判为未就绪，会话那步照常判定', async () => {
     arrange({ models: 0, firstExchange: true })
     hoisted.findMountDirByNewTypeExt.mockImplementation(async (ext: string) => {
       if (ext === 'model') throw new Error('IPC 断了')
-      return SESSION_DIR
+      return AGENT_DIR
     })
     const s = useOnboardingStore()
     await s.refresh()
     expect(s.modelReady).toBe(false)
-    expect(s.sessionReady, '一步失败不得阻断其余判定').toBe(true)
+    expect(s.agentReady, '一步失败不得阻断其余判定').toBe(true)
   })
 })
 

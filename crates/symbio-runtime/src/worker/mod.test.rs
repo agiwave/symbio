@@ -14,11 +14,11 @@ fn build(tag: u8) -> BuildId {
 }
 
 fn worker(epoch: u64, tag: u8) -> WorkerId {
-    WorkerId::new("session-1", Epoch::new(epoch).expect("epoch"), build(tag)).expect("worker id")
+    WorkerId::new("agent-1", Epoch::new(epoch).expect("epoch"), build(tag)).expect("worker id")
 }
 
 fn allocate(temp: &std::path::Path, tag: u8) -> WorkerId {
-    EpochRegistry::new("session-1", temp)
+    EpochRegistry::new("agent-1", temp)
         .expect("registry")
         .allocate(build(tag))
         .expect("allocate worker")
@@ -31,7 +31,7 @@ fn request(id: &str, text: &str) -> InboxRequest {
 #[test]
 fn inbox_request_preserves_caller_and_defaults_legacy_records_to_model() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     inbox
         .enqueue(request("caller-request", "hello").with_caller(VdfsCaller::Manager))
         .expect("enqueue");
@@ -79,7 +79,7 @@ fn worker_identity_round_trips_and_rejects_invalid_components() {
     assert!(serde_json::from_str::<Epoch>("0").is_err());
     assert!(serde_json::from_str::<WorkerId>(
         &json!({
-            "session_id": "../escape",
+            "agent_id": "../escape",
             "epoch": 1,
             "build_id": build(1).as_str(),
         })
@@ -89,7 +89,7 @@ fn worker_identity_round_trips_and_rejects_invalid_components() {
 }
 
 #[test]
-fn fenced_frames_reject_old_epoch_build_and_session() {
+fn fenced_frames_reject_old_epoch_build_and_agent() {
     let current = worker(9, 4);
     let frame = Fenced::new(current.clone(), json!({ "ok": true }));
     assert_eq!(frame.validate(&current).unwrap(), &json!({ "ok": true }));
@@ -101,10 +101,10 @@ fn fenced_frames_reject_old_epoch_build_and_session() {
         frame.validate(&worker(9, 5)),
         Err(WorkerError::StaleWorker { .. })
     ));
-    let other_session = WorkerId::new("session-2", current.epoch(), current.build_id().clone())
-        .expect("other session");
+    let other_agent =
+        WorkerId::new("agent-2", current.epoch(), current.build_id().clone()).expect("other agent");
     assert!(matches!(
-        frame.validate(&other_session),
+        frame.validate(&other_agent),
         Err(WorkerError::StaleWorker { .. })
     ));
 }
@@ -112,21 +112,21 @@ fn fenced_frames_reject_old_epoch_build_and_session() {
 #[test]
 fn epoch_registry_persists_monotonic_epochs_and_serializes_allocators() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let registry = EpochRegistry::new("session-1", temp.path()).expect("registry");
+    let registry = EpochRegistry::new("agent-1", temp.path()).expect("registry");
     let first = registry.allocate(build(1)).expect("first epoch");
     let second = registry.allocate(build(1)).expect("second epoch");
     assert_eq!(first.epoch().value(), 1);
     assert_eq!(second.epoch().value(), 2);
 
-    let reopened = EpochRegistry::new("session-1", temp.path()).expect("reopened registry");
+    let reopened = EpochRegistry::new("agent-1", temp.path()).expect("reopened registry");
     assert_eq!(reopened.current().expect("current"), Some(second));
 
     let worker_dir = temp.path().join("worker");
     let lock = try_exclusive_lock(&worker_dir.join("epoch.lock")).expect("hold epoch lock");
-    let session_dir = temp.path().to_path_buf();
+    let agent_dir = temp.path().to_path_buf();
     let (tx, rx) = std::sync::mpsc::channel();
     let allocator = std::thread::spawn(move || {
-        let result = EpochRegistry::new("session-1", session_dir)
+        let result = EpochRegistry::new("agent-1", agent_dir)
             .expect("registry")
             .allocate(build(1));
         tx.send(result).expect("allocation result");
@@ -144,7 +144,7 @@ fn epoch_registry_persists_monotonic_epochs_and_serializes_allocators() {
 #[test]
 fn epoch_exhaustion_fails_closed() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let registry = EpochRegistry::new("session-1", temp.path()).expect("registry");
+    let registry = EpochRegistry::new("agent-1", temp.path()).expect("registry");
     let max = worker(u64::MAX, 1);
     fs::create_dir_all(temp.path().join("worker")).expect("worker dir");
     fs::write(
@@ -161,7 +161,7 @@ fn epoch_exhaustion_fails_closed() {
 #[test]
 fn durable_inbox_preserves_fifo_and_deduplicates_request_ids() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let worker = allocate(temp.path(), 1);
     let first = inbox
         .enqueue(request("request-a", "first"))
@@ -188,7 +188,7 @@ fn durable_inbox_preserves_fifo_and_deduplicates_request_ids() {
 #[test]
 fn inbox_rejects_stale_epoch_and_build_before_claiming() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let first = allocate(temp.path(), 1);
     let current = allocate(temp.path(), 1);
     inbox
@@ -214,12 +214,12 @@ fn inbox_rejects_stale_epoch_and_build_before_claiming() {
 #[test]
 fn concurrent_enqueue_is_idempotent_and_uses_one_acceptance_sequence() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = Arc::new(DurableInbox::new("session-1", temp.path()).expect("inbox"));
+    let inbox = Arc::new(DurableInbox::new("agent-1", temp.path()).expect("inbox"));
     let mut tasks = Vec::new();
     for _ in 0..8 {
         let temp = temp.path().to_path_buf();
         tasks.push(std::thread::spawn(move || {
-            let inbox = DurableInbox::new("session-1", temp).expect("inbox");
+            let inbox = DurableInbox::new("agent-1", temp).expect("inbox");
             inbox
                 .enqueue(request("request-a", "same"))
                 .expect("enqueue")
@@ -239,11 +239,11 @@ fn concurrent_enqueue_is_idempotent_and_uses_one_acceptance_sequence() {
 #[test]
 fn acceptance_sequence_survives_reopen() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let first = DurableInbox::new("session-1", temp.path())
+    let first = DurableInbox::new("agent-1", temp.path())
         .expect("inbox")
         .enqueue(request("request-a", "first"))
         .expect("enqueue");
-    let second = DurableInbox::new("session-1", temp.path())
+    let second = DurableInbox::new("agent-1", temp.path())
         .expect("inbox")
         .enqueue(request("request-b", "second"))
         .expect("enqueue");
@@ -253,7 +253,7 @@ fn acceptance_sequence_survives_reopen() {
 #[test]
 fn crash_recovery_separates_pending_requests_from_interrupted_claims() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let worker = allocate(temp.path(), 1);
     let first = inbox
         .enqueue(request("request-a", "first"))
@@ -271,7 +271,7 @@ fn crash_recovery_separates_pending_requests_from_interrupted_claims() {
     )
     .expect("staged crash remnant");
 
-    let reopened = DurableInbox::new("session-1", temp.path()).expect("reopened inbox");
+    let reopened = DurableInbox::new("agent-1", temp.path()).expect("reopened inbox");
     let snapshot = reopened.recover().expect("recover");
     assert_eq!(snapshot.pending, vec![second]);
     assert_eq!(snapshot.interrupted.len(), 1);
@@ -282,7 +282,7 @@ fn crash_recovery_separates_pending_requests_from_interrupted_claims() {
 #[tokio::test]
 async fn startup_refuses_ready_until_interrupted_claims_are_reconciled() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let worker = allocate(temp.path(), 1);
     inbox
         .enqueue(request("request-a", "first"))
@@ -295,7 +295,7 @@ async fn startup_refuses_ready_until_interrupted_claims_are_reconciled() {
     });
     let result = WorkerStartup::new(
         recovery,
-        EpochRegistry::new("session-1", temp.path()).expect("registry"),
+        EpochRegistry::new("agent-1", temp.path()).expect("registry"),
     )
     .ready(worker.clone())
     .await;
@@ -308,7 +308,7 @@ async fn startup_refuses_ready_until_interrupted_claims_are_reconciled() {
 #[test]
 fn completion_is_worker_fenced_and_idempotent_for_the_owner() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let stale = allocate(temp.path(), 1);
     let current = allocate(temp.path(), 1);
     let item = inbox
@@ -341,7 +341,7 @@ fn completion_is_worker_fenced_and_idempotent_for_the_owner() {
 #[test]
 fn reconciliation_records_an_explicit_terminal_outcome_without_replay() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let interrupted = allocate(temp.path(), 1);
     let item = inbox
         .enqueue(request("request-a", "first"))
@@ -381,7 +381,7 @@ fn reconciliation_records_an_explicit_terminal_outcome_without_replay() {
 #[test]
 fn recovery_finishes_an_interrupted_receipt_publication() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let worker = allocate(temp.path(), 1);
     let item = inbox
         .enqueue(request("request-a", "first"))
@@ -412,7 +412,7 @@ fn recovery_finishes_an_interrupted_receipt_publication() {
 #[test]
 fn corrupt_pending_record_is_not_silently_dropped() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     std::fs::write(
         temp.path().join("worker/inbox/pending/broken.json"),
         b"{not-json",
@@ -424,7 +424,7 @@ fn corrupt_pending_record_is_not_silently_dropped() {
 #[test]
 fn duplicate_acceptance_sequence_blocks_recovery() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     inbox
         .enqueue(request("request-a", "first"))
         .expect("enqueue a");
@@ -444,7 +444,7 @@ fn duplicate_acceptance_sequence_blocks_recovery() {
 #[test]
 fn corrupt_completed_receipt_blocks_recovery() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let worker = allocate(temp.path(), 1);
     let item = inbox
         .enqueue(request("request-a", "first"))
@@ -466,7 +466,7 @@ fn corrupt_completed_receipt_blocks_recovery() {
 async fn ready_holds_the_worker_lease_without_blocking_inbox_or_epoch_checks() {
     let temp = tempfile::tempdir().expect("tempdir");
     let lock_path = temp.path().join("v2-events.wal.lock");
-    let registry = EpochRegistry::new("session-1", temp.path()).expect("registry");
+    let registry = EpochRegistry::new("agent-1", temp.path()).expect("registry");
     let first_worker = registry.allocate(build(1)).expect("first epoch");
     let recovery: Arc<dyn WorkerRecovery> = Arc::new(WalLockRecovery {
         lock_path: lock_path.clone(),
@@ -475,7 +475,7 @@ async fn ready_holds_the_worker_lease_without_blocking_inbox_or_epoch_checks() {
     let recovery_probe = Arc::clone(&recovery);
     let first = WorkerStartup::new(
         recovery,
-        EpochRegistry::new("session-1", temp.path()).expect("registry"),
+        EpochRegistry::new("agent-1", temp.path()).expect("registry"),
     )
     .ready(first_worker.clone())
     .await
@@ -485,7 +485,7 @@ async fn ready_holds_the_worker_lease_without_blocking_inbox_or_epoch_checks() {
         registry.current().expect("current"),
         Some(first_worker.clone())
     );
-    let inbox = DurableInbox::new("session-1", temp.path()).expect("inbox");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
     let item = inbox
         .enqueue(request("request-a", "first"))
         .expect("enqueue");
@@ -511,7 +511,7 @@ async fn ready_holds_the_worker_lease_without_blocking_inbox_or_epoch_checks() {
     });
     assert!(WorkerStartup::new(
         recovery,
-        EpochRegistry::new("session-1", temp.path()).expect("registry"),
+        EpochRegistry::new("agent-1", temp.path()).expect("registry"),
     )
     .ready(second_worker)
     .await
@@ -528,7 +528,7 @@ async fn startup_rejects_a_worker_that_is_not_the_current_epoch() {
     assert!(matches!(
         WorkerStartup::new(
             recovery,
-            EpochRegistry::new("session-1", temp.path()).expect("registry"),
+            EpochRegistry::new("agent-1", temp.path()).expect("registry"),
         )
         .ready(worker(2, 1))
         .await,
@@ -537,71 +537,68 @@ async fn startup_rejects_a_worker_that_is_not_the_current_epoch() {
 }
 
 #[test]
-fn supervisor_routes_only_existing_session_scope() {
+fn supervisor_routes_only_existing_agent_scope() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let session_id = "session-1";
-    fs::create_dir_all(temp.path().join("session").join(session_id)).expect("session dir");
+    let agent_id = "agent-1";
+    fs::create_dir_all(temp.path().join("agent").join(agent_id)).expect("agent dir");
     fs::write(
-        temp.path()
-            .join("session")
-            .join(session_id)
-            .join("session.json"),
-        json!({ "id": session_id, "metadata": {} }).to_string(),
+        temp.path().join("agent").join(agent_id).join("agent.json"),
+        json!({ "id": agent_id, "metadata": {} }).to_string(),
     )
-    .expect("session metadata");
+    .expect("agent metadata");
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
 
-    let session_call = PluginMessageWire {
-        metadata: json!({ "path": "session/consume", "session_id": session_id }),
+    let agent_call = PluginMessageWire {
+        metadata: json!({ "path": "agent/consume", "agent_id": agent_id }),
         payload: json!({}),
     };
     assert_eq!(
-        supervisor.session_for(&session_call).expect("route"),
-        Some(session_id.to_string())
+        supervisor.agent_for(&agent_call).expect("route"),
+        Some(agent_id.to_string())
     );
 
     let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
     let vdfs_call = PluginMessageWire {
         metadata: json!({ "path": "vdfs/write" }),
-        payload: json!({ "path": format!("{root}/session/{session_id}/inbox") }),
+        payload: json!({ "path": format!("{root}/agent/{agent_id}/inbox") }),
     };
     assert_eq!(
-        supervisor.session_for(&vdfs_call).expect("route"),
-        Some(session_id.to_string())
+        supervisor.agent_for(&vdfs_call).expect("route"),
+        Some(agent_id.to_string())
     );
 
     let control_call = PluginMessageWire {
-        metadata: json!({ "path": "home/reload", "session_id": session_id }),
+        metadata: json!({ "path": "home/reload", "agent_id": agent_id }),
         payload: json!({}),
     };
-    assert_eq!(supervisor.session_for(&control_call).expect("route"), None);
+    assert_eq!(supervisor.agent_for(&control_call).expect("route"), None);
 
     let nested = temp
         .path()
-        .join("session")
+        .join("agent")
         .join("parent")
-        .join("sessions")
+        .join("agents")
         .join("child");
     fs::create_dir_all(&nested).expect("nested dir");
     fs::write(
-        nested.join("session.json"),
+        nested.join("agent.json"),
         json!({
             "id": "child",
-            "metadata": { "parent_session_id": "parent" }
+            "metadata": { "parent_agent_id": "parent" }
         })
         .to_string(),
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/write", "session_id": "child" }),
-        payload: json!({ "path": "session/child/inbox", "text": "hello" }),
+        metadata: json!({ "path": "vdfs/write", "agent_id": "child" }),
+        payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
     };
     assert_eq!(
-        supervisor.session_for(&nested_call).expect("route"),
+        supervisor.agent_for(&nested_call).expect("route"),
         Some("child".to_string())
     );
 }
@@ -658,8 +655,8 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "session_id": "session-2",
-            "data": { "path": "session/session-2" }
+            "agent_id": "agent-2",
+            "data": { "path": "agent/agent-2" }
         }
     }));
     let cases = vec![
@@ -671,10 +668,10 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         },
         WorkerLine::StartSubagent {
             id: RequestId::parse("sub1").expect("id"),
-            child_session_id: "session-2".to_string(),
+            child_agent_id: "agent-2".to_string(),
             message: PluginMessageWire {
-                metadata: json!({ "path": "vdfs/write", "session_id": "session-2" }),
-                payload: json!({ "path": "session/session-2/inbox", "text": "hello" }),
+                metadata: json!({ "path": "vdfs/write", "agent_id": "agent-2" }),
+                payload: json!({ "path": "agent/agent-2/inbox", "text": "hello" }),
             },
             caller: VdfsCaller::Model,
         },
@@ -685,7 +682,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         WorkerLine::CancelSubagent {
             id: RequestId::parse("sub1").expect("id"),
             worker: WorkerId::new(
-                "session-1",
+                "agent-1",
                 Epoch::new(1).expect("epoch"),
                 BuildId::parse(format!("{:064x}", 1)).expect("build"),
             )

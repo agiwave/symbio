@@ -900,7 +900,7 @@ fn market_candidates_are_optional_and_unmounted() {
         "未安装的可选插件应在候选里"
     );
     assert!(
-        !candidates.iter().any(|c| c["name"] == "session"),
+        !candidates.iter().any(|c| c["name"] == "agent"),
         "核心插件不进市场"
     );
 }

@@ -11,7 +11,7 @@
 //! - **stdio** transport 每次调用都 **spawn 新的子进程**，完成后立即 kill
 //!   - 通过 per-server `Mutex` 序列化同一 server 的并发调用，避免 stdout/stdin 串话
 //! - **http** transport 通过**共享 `reqwest::Client`**（连接池）发起请求
-//!   - 复用 `Mcp-Session-Id`（`McpSessionCache`）减少 handshake 开销
+//!   - 复用 `Mcp-Agent-Id`（`McpAgentCache`）减少 handshake 开销
 //! - **不**持有长连接 / 进程
 //!
 //! ## 缓存策略
@@ -91,15 +91,15 @@ struct CachedTools {
 /// 同一 server 仍可能导致 server 端实体耗尽。锁可以保证公平排队。
 pub type McpServerLock = Arc<Mutex<()>>;
 
-/// session_id 缓存（HTTP transport）
+/// agent_id 缓存（HTTP transport）
 ///
-/// key: server name, value: `Mcp-Session-Id`
+/// key: server name, value: `Mcp-Agent-Id`
 #[derive(Default, Clone)]
-pub struct McpSessionCache {
+pub struct McpAgentCache {
     inner: Arc<Mutex<std::collections::HashMap<String, String>>>,
 }
 
-impl McpSessionCache {
+impl McpAgentCache {
     pub fn new() -> Self {
         Self::default()
     }
@@ -109,9 +109,9 @@ impl McpSessionCache {
         guard.get(name).cloned()
     }
 
-    pub async fn insert(&self, name: String, session_id: String) {
+    pub async fn insert(&self, name: String, agent_id: String) {
         let mut guard = self.inner.lock().await;
-        guard.insert(name, session_id);
+        guard.insert(name, agent_id);
     }
 
     pub async fn remove(&self, name: &str) {
@@ -153,12 +153,12 @@ impl McpNegotiatedProtocols {
 
 /// MCP transport 路由器
 ///
-/// 持有共享的 `reqwest::Client`（连接池）+ session cache + per-server lock。
+/// 持有共享的 `reqwest::Client`（连接池）+ agent cache + per-server lock。
 pub struct McpManager {
     /// 共享 HTTP client（连接池复用）
     pub(super) http_client: reqwest::Client,
-    /// HTTP session 缓存
-    pub(super) session_cache: McpSessionCache,
+    /// HTTP agent 缓存
+    pub(super) agent_cache: McpAgentCache,
     /// per-server 并发锁：key = server name
     server_locks: Arc<Mutex<std::collections::HashMap<String, McpServerLock>>>,
     /// discover 结果缓存
@@ -176,7 +176,7 @@ impl McpManager {
             http_client: reqwest::Client::builder()
                 .build()
                 .expect("failed to build reqwest client"),
-            session_cache: McpSessionCache::new(),
+            agent_cache: McpAgentCache::new(),
             server_locks: Arc::new(Mutex::new(std::collections::HashMap::new())),
             tools_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
             negotiated_protocols: McpNegotiatedProtocols::new(),
@@ -289,18 +289,18 @@ impl McpManager {
 
     /// BUG-MR29：删除 server 时清理相关所有内部状态
     ///
-    /// 包括 discover 缓存、HTTP session 缓存、per-server 并发锁、协商协议版本。
+    /// 包括 discover 缓存、HTTP agent 缓存、per-server 并发锁、协商协议版本。
     /// 由 `McpPlugin::route("servers/delete")` 调用，避免长期运行时
     /// server_locks 累积孤儿条目。
     pub async fn forget_server(&self, name: &str) {
         self.invalidate_discover_cache(name).await;
-        self.session_cache.remove(name).await;
+        self.agent_cache.remove(name).await;
         self.negotiated_protocols.remove(name).await;
         let mut locks = self.server_locks.lock().await;
         locks.remove(name);
         debug!(
             server = name,
-            "MCP 内部状态已清理（cache + session + lock + protocol）"
+            "MCP 内部状态已清理（cache + agent + lock + protocol）"
         );
     }
 
@@ -310,7 +310,7 @@ impl McpManager {
     ///
     /// - **不**走 discover 缓存（避免缓存的 false-positive）
     /// - **不**写 discover 缓存（避免污染后续正常调用）
-    /// - **不**修改 HTTP session 缓存
+    /// - **不**修改 HTTP agent 缓存
     /// - 仅用于"用户在 UI 上点击测试连接"时的可用性验证
     ///
     /// 返回 `TestConnectionResult`：

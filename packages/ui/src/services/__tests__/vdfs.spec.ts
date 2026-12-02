@@ -89,29 +89,29 @@ describe('base64 编解码（文件载荷的两个方向）', () => {
  * 判错的后果是**静默漏事件**（该刷新的不刷新），故直接测谓词本身。
  */
 describe('vdfsChangeInScope（按展示地址前缀分流）', () => {
-  const SESSIONS = vdfsJoin('@vfs', 'session')
+  const AGENTS = vdfsJoin('@vfs', 'agent')
 
   it('前缀本身与子树内的变更都算命中', () => {
-    expect(vdfsChangeInScope({ prefix: SESSIONS }, SESSIONS)).toBe(true)
-    expect(vdfsChangeInScope({ prefix: SESSIONS }, `${SESSIONS}/abc`)).toBe(true)
-    expect(vdfsChangeInScope({ prefix: SESSIONS }, `${SESSIONS}/abc/message/m1`)).toBe(true)
+    expect(vdfsChangeInScope({ prefix: AGENTS }, AGENTS)).toBe(true)
+    expect(vdfsChangeInScope({ prefix: AGENTS }, `${AGENTS}/abc`)).toBe(true)
+    expect(vdfsChangeInScope({ prefix: AGENTS }, `${AGENTS}/abc/message/m1`)).toBe(true)
   })
 
   it('别人的路径不算命中（前缀必须整段匹配，不是字符串前缀）', () => {
-    expect(vdfsChangeInScope({ prefix: SESSIONS }, vdfsJoin('@vfs', 'model/openai'))).toBe(false)
-    expect(vdfsChangeInScope({ prefix: SESSIONS }, '@vfs/session-templates/x')).toBe(false)
+    expect(vdfsChangeInScope({ prefix: AGENTS }, vdfsJoin('@vfs', 'model/openai'))).toBe(false)
+    expect(vdfsChangeInScope({ prefix: AGENTS }, '@vfs/agent-templates/x')).toBe(false)
   })
 
   it('directChildren 只放行直接子项（会话叶子），挡住更深的区段', () => {
-    const scope = { prefix: SESSIONS, directChildren: true }
-    expect(vdfsChangeInScope(scope, `${SESSIONS}/abc`)).toBe(true)
-    expect(vdfsChangeInScope(scope, `${SESSIONS}/abc/message/m1`)).toBe(false)
+    const scope = { prefix: AGENTS, directChildren: true }
+    expect(vdfsChangeInScope(scope, `${AGENTS}/abc`)).toBe(true)
+    expect(vdfsChangeInScope(scope, `${AGENTS}/abc/message/m1`)).toBe(false)
     // 前缀自身不是「子项」
-    expect(vdfsChangeInScope(scope, SESSIONS)).toBe(false)
+    expect(vdfsChangeInScope(scope, AGENTS)).toBe(false)
   })
 
   it('尾部斜杠不影响判定', () => {
-    expect(vdfsChangeInScope({ prefix: `${SESSIONS}/` }, `${SESSIONS}/abc`)).toBe(true)
+    expect(vdfsChangeInScope({ prefix: `${AGENTS}/` }, `${AGENTS}/abc`)).toBe(true)
   })
 })
 
@@ -131,12 +131,12 @@ describe('listVdfs / statVdfs / readVdfs 的失败口径', () => {
     mocked.mockReset()
     logError.mockReset()
     mocked.mockRejectedValueOnce(new Error('ipc down'))
-    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'session'))
+    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'agent'))
     // 关键：不是 null，而是**同型**的空列表——调用方无需分支。
     // 地址只落在列表自身与条目上：目录节点 `node` 是纯自述，不带 `path`。
     expect(r).toEqual({
-      path: vdfsJoin('@vfs', 'session'),
-      node: expect.objectContaining({ name: vdfsJoin('@vfs', 'session') }),
+      path: vdfsJoin('@vfs', 'agent'),
+      node: expect.objectContaining({ name: vdfsJoin('@vfs', 'agent') }),
       items: [],
     })
     expect(logError).toHaveBeenCalled()
@@ -145,9 +145,9 @@ describe('listVdfs / statVdfs / readVdfs 的失败口径', () => {
   it('listVdfs 后端返回 falsy → 同样给空目录（不是把 undefined 透出去）', async () => {
     mocked.mockReset()
     mocked.mockResolvedValueOnce(null)
-    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'session'))
+    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'agent'))
     expect(r.items).toEqual([])
-    expect(r.path).toBe(vdfsJoin('@vfs', 'session'))
+    expect(r.path).toBe(vdfsJoin('@vfs', 'agent'))
   })
 
   it('listVdfs 成功 → 原样返回（不掺兜底）', async () => {

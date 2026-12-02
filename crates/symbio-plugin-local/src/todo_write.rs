@@ -1,6 +1,6 @@
 //! 任务清单工具 —— 工具端口执行体（等价于 Trae 的 TodoWrite）
 //!
-//! 以会话（session_id）为作用域维护一份结构化任务清单，
+//! 以会话（agent_id）为作用域维护一份结构化任务清单，
 //! 帮助 Agent 跟踪复杂多步任务的进度。纯内存状态，不落盘。
 
 use async_trait::async_trait;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, ExecEnv, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, AGENT_ID, SESSION_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, AGENT_ID, BOUND_AGENT_ID, WORKDIR,
 };
 use tokio::sync::{OnceCell, RwLock};
 
@@ -21,7 +21,7 @@ use tokio::sync::{OnceCell, RwLock};
 /// （E-009）。
 use symbio_plugin_api::vocab::BEHAVIOR_TASK_TABLE as TASK_TABLE;
 
-/// 会话级任务清单存储：session_id -> 任务数组
+/// 会话级任务清单存储：agent_id -> 任务数组
 static TODO_STORE: OnceCell<RwLock<HashMap<String, Vec<Value>>>> = OnceCell::const_new();
 
 async fn todo_store() -> &'static RwLock<HashMap<String, Vec<Value>>> {
@@ -184,13 +184,13 @@ impl TodoWriteTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let session = ctx.get(SESSION_ID).unwrap_or_default();
+        let agent = ctx.get(AGENT_ID).unwrap_or_default();
         let wd = ctx.get(WORKDIR).unwrap_or_default();
-        let aid = ctx.get(AGENT_ID).unwrap_or_default();
-        let key = if session.is_empty() {
+        let aid = ctx.get(BOUND_AGENT_ID).unwrap_or_default();
+        let key = if agent.is_empty() {
             format!("{}::{}", wd, aid)
         } else {
-            session
+            agent
         };
         let data = self.execute_inner(&args, &key).await?;
         Ok(serde_json::to_value(&data)?)

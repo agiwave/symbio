@@ -7,7 +7,7 @@
 //!
 //! ## 地址段名为什么由 CLI 自持
 //!
-//! `SESSION_SEG` / `MESSAGES_SEG` 是 session 插件的 `pub(crate)` 内部词汇、不在
+//! `AGENT_SEG` / `MESSAGES_SEG` 是 agent 插件的 `pub(crate)` 内部词汇、不在
 //! `symbio-plugin-api` 的可见面上（C-002：插件侧不深引共享层的域目录）。CLI 按**地址契约**
 //! 自持一份：拼错表现为「帧收不到」，不会静默错乱。自持不等于可以复制——三处常量
 //! 因此只在本文件定义一次（M-010）。
@@ -16,7 +16,7 @@ use serde_json::Value;
 use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeStatus};
 
 /// 会话域的**挂载段名**（ASCII）。
-pub(crate) const SESSION_SEG: &str = "agent";
+pub(crate) const AGENT_SEG: &str = "agent";
 
 /// 消息集合的**路径段**（ASCII）。
 pub(crate) const MESSAGES_SEG: &str = "message";

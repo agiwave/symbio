@@ -9,7 +9,7 @@
  *   选中后把 `{ <field.key>: <候选 value> }` 写进会话 metadata；
  * - `path`  ：经原生取值原语取值后直接写入；`disabled_when` 成立时不可点；
  * - `form`  ：弹出子表单，保存整份子对象；
- * - 草稿态（无 `sessionId`）：不落库，缓冲在 `getDraftMetadata()` 里。
+ * - 草稿态（无 `agentId`）：不落库，缓冲在 `getDraftMetadata()` 里。
  *
  * 三条**不变量**值得单独说，它们错了都不会报错、只会静默走样：
  *
@@ -25,15 +25,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
 const hoisted = vi.hoisted(() => ({
-  updateSession: vi.fn(async (_id: string, _patch: Record<string, unknown>) => {}),
+  updateAgent: vi.fn(async (_id: string, _patch: Record<string, unknown>) => {}),
   pickPath: vi.fn(async (
     _kind?: string,
     _options?: { initialPath?: string; onBrowserPick?: (request: { kind: string; initialPath?: string }) => void },
   ) => null as string | null),
-  applySessionMetadataPatch: vi.fn(),
+  applyAgentMetadataPatch: vi.fn(),
 }))
 
-vi.mock('@/services/session', () => ({ updateSession: hoisted.updateSession }))
+vi.mock('@/services/agent', () => ({ updateAgent: hoisted.updateAgent }))
 vi.mock('@/services/nativePick', () => ({ pickPath: hoisted.pickPath }))
 vi.mock('@/services/home', () => ({
   getWorkspacePath: vi.fn(async () => ({ workdir: '', expanded_path: '', recent_workspaces: [] })),
@@ -45,14 +45,14 @@ vi.mock('@/services/hostDirectories', () => ({
   })),
   listHostDirectories: vi.fn(async () => ({ path: '/srv/home/me', parent: '/srv', roots: [], entries: [] })),
 }))
-// store 只出「会话 metadata 的唯一写入实现」一个动作（`patchSessionMetadata`
+// store 只出「会话 metadata 的唯一写入实现」一个动作（`patchAgentMetadata`
 // = 后端写 + 本地镜射）。这里按它的真实两步复刻，使既有断言仍能分别看见
 // 「写了什么」与「镜射了什么」——组件本身只该知道「保存一次」。
-vi.mock('@/stores/sessions', () => ({
-  useSessionsStore: () => ({
-    patchSessionMetadata: async (id: string, patch: Record<string, unknown>) => {
-      await hoisted.updateSession(id, patch)
-      hoisted.applySessionMetadataPatch(id, patch)
+vi.mock('@/stores/agents', () => ({
+  useAgentsStore: () => ({
+    patchAgentMetadata: async (id: string, patch: Record<string, unknown>) => {
+      await hoisted.updateAgent(id, patch)
+      hoisted.applyAgentMetadataPatch(id, patch)
     },
   }),
 }))
@@ -136,9 +136,9 @@ function btn(w: ReturnType<typeof mount>, i: number) {
 }
 
 beforeEach(() => {
-  hoisted.updateSession.mockClear()
+  hoisted.updateAgent.mockClear()
   hoisted.pickPath.mockClear()
-  hoisted.applySessionMetadataPatch.mockClear()
+  hoisted.applyAgentMetadataPatch.mockClear()
   hoisted.pickPath.mockResolvedValue(null)
 })
 
@@ -191,7 +191,7 @@ describe('ChatOptionBar：按钮文本（紧凑形态的取值规则）', () => 
 
 describe('ChatOptionBar：select 分派（菜单 → 落库）', () => {
   it('点击展开候选菜单，候选说明照常显示', async () => {
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 1).trigger('click')
 
     const items = w.findAll('.menu-item')
@@ -200,7 +200,7 @@ describe('ChatOptionBar：select 分派（菜单 → 落库）', () => {
   })
 
   it('当前值对应的候选标记为选中（选中态与按钮文本同源）', async () => {
-    const w = mountBar({ sessionId: 's1', values: { beta: 'c' } })
+    const w = mountBar({ agentId: 's1', values: { beta: 'c' } })
     await btn(w, 1).trigger('click')
 
     const items = w.findAll('.menu-item')
@@ -209,24 +209,24 @@ describe('ChatOptionBar：select 分派（菜单 → 落库）', () => {
   })
 
   it('选中候选 ⇒ 以 field.key 为键写入会话 metadata，并本地镜射', async () => {
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 1).trigger('click')
     await w.findAll('.menu-item')[0].trigger('click')
     await flushPromises()
 
-    expect(hoisted.updateSession).toHaveBeenCalledWith('s1', { beta: 'a' })
-    expect(hoisted.applySessionMetadataPatch).toHaveBeenCalledWith('s1', { beta: 'a' })
+    expect(hoisted.updateAgent).toHaveBeenCalledWith('s1', { beta: 'a' })
+    expect(hoisted.applyAgentMetadataPatch).toHaveBeenCalledWith('s1', { beta: 'a' })
     // 落库后菜单收起
     expect(w.find('.opt-menu').exists()).toBe(false)
   })
 
   it('再次点击同一按钮收起菜单（不落库）', async () => {
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 1).trigger('click')
     await btn(w, 1).trigger('click')
 
     expect(w.find('.opt-menu').exists()).toBe(false)
-    expect(hoisted.updateSession).not.toHaveBeenCalled()
+    expect(hoisted.updateAgent).not.toHaveBeenCalled()
   })
 
   it('select 禁用时原生 disabled，点击与方向键均不能展开', async () => {
@@ -243,14 +243,14 @@ describe('ChatOptionBar：select 分派（菜单 → 落库）', () => {
     await flushPromises()
 
     expect(w.find('.opt-menu').exists()).toBe(false)
-    expect(hoisted.updateSession).not.toHaveBeenCalled()
+    expect(hoisted.updateAgent).not.toHaveBeenCalled()
   })
 })
 
 describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
   it('点击唤起原生取值原语，取值即写入（无候选菜单）', async () => {
     hoisted.pickPath.mockResolvedValue('/tmp/picked')
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
 
     await btn(w, 0).trigger('click')
     await flushPromises()
@@ -258,7 +258,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
     expect(hoisted.pickPath).toHaveBeenCalledWith('directory', expect.objectContaining({
       onBrowserPick: expect.any(Function),
     }))
-    expect(hoisted.updateSession).toHaveBeenCalledWith('s1', { alpha: '/tmp/picked' })
+    expect(hoisted.updateAgent).toHaveBeenCalledWith('s1', { alpha: '/tmp/picked' })
   })
 
   it('browser 取值请求打开 Server 目录组件，选择后写回字段', async () => {
@@ -266,7 +266,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
       options?.onBrowserPick?.({ kind: kind ?? 'directory' })
       return null
     })
-    const w = mountBar({ sessionId: 's1', values: { alpha: '/srv/projects' } })
+    const w = mountBar({ agentId: 's1', values: { alpha: '/srv/projects' } })
 
     await btn(w, 0).trigger('click')
     await flushPromises()
@@ -276,22 +276,22 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
 
     picker.vm.$emit('select', '/srv/projects/app')
     await flushPromises()
-    expect(hoisted.updateSession).toHaveBeenCalledWith('s1', { alpha: '/srv/projects/app' })
+    expect(hoisted.updateAgent).toHaveBeenCalledWith('s1', { alpha: '/srv/projects/app' })
     expect(w.findComponent(DirectoryPicker).exists()).toBe(false)
   })
 
   it('用户取消取值 ⇒ 不落库', async () => {
     hoisted.pickPath.mockResolvedValue(null)
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
 
     await btn(w, 0).trigger('click')
     await flushPromises()
 
-    expect(hoisted.updateSession).not.toHaveBeenCalled()
+    expect(hoisted.updateAgent).not.toHaveBeenCalled()
   })
 
   it('disabled_when 成立 ⇒ 原生 disabled 且点击无效（作用域含节点属性）', async () => {
-    const w = mountBar({ sessionId: 's1', values: { alpha: '/a' }, scope: { message_count: 2 } })
+    const w = mountBar({ agentId: 's1', values: { alpha: '/a' }, scope: { message_count: 2 } })
     expect(btn(w, 0).classes()).toContain('is-disabled')
     expect(btn(w, 0).attributes('disabled')).toBeDefined()
     expect((btn(w, 0).element as HTMLButtonElement).disabled).toBe(true)
@@ -301,7 +301,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
     expect(hoisted.pickPath).not.toHaveBeenCalled()
 
     // 同样的值，但会话还没有历史 ⇒ 不锁
-    const free = mountBar({ sessionId: 's1', values: { alpha: '/a' }, scope: { message_count: 0 } })
+    const free = mountBar({ agentId: 's1', values: { alpha: '/a' }, scope: { message_count: 0 } })
     expect(btn(free, 0).classes()).not.toContain('is-disabled')
     expect(btn(free, 0).attributes('disabled')).toBeUndefined()
   })
@@ -316,7 +316,7 @@ describe('ChatOptionBar：path 分派（原生取值 → 落库）', () => {
 
 describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
   it('点击弹出子表单，子对象当前值原样预填', async () => {
-    const w = mountBar({ sessionId: 's1', values: { gamma: { enabled: true } } })
+    const w = mountBar({ agentId: 's1', values: { gamma: { enabled: true } } })
     await btn(w, 2).trigger('click')
 
     const dialog = w.findComponent(OptionFormDialog)
@@ -325,7 +325,7 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
   })
 
   it('子对象未配置过 ⇒ 子表单按字段 default 预填（缺省配置而非空表）', async () => {
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 2).trigger('click')
 
     expect(w.findComponent(OptionFormDialog).findComponent(DetailForm).props('values')).toEqual({
@@ -335,7 +335,7 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
   })
 
   it('子表单保存 ⇒ 整份子对象写入该字段（键来自定义）', async () => {
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 2).trigger('click')
 
     const payload = { enabled: true, interval_seconds: 60 }
@@ -344,13 +344,13 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
     })
     await flushPromises()
 
-    expect(hoisted.updateSession).toHaveBeenCalledWith('s1', { gamma: payload })
+    expect(hoisted.updateAgent).toHaveBeenCalledWith('s1', { gamma: payload })
     expect(w.findComponent(OptionFormDialog).exists()).toBe(false)
   })
 
   it('落库失败 ⇒ 上抛提示且不静默（子表单仍关闭）', async () => {
-    hoisted.updateSession.mockRejectedValueOnce(new Error('boom'))
-    const w = mountBar({ sessionId: 's1' })
+    hoisted.updateAgent.mockRejectedValueOnce(new Error('boom'))
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 2).trigger('click')
 
     w.findComponent(OptionFormDialog).findComponent(DetailForm).vm.$emit('action', 'save', {
@@ -365,13 +365,13 @@ describe('ChatOptionBar：form 分派（子表单 → 落库）', () => {
 })
 
 describe('ChatOptionBar：草稿态（新建会话前）', () => {
-  it('无 sessionId ⇒ 不落库，缓冲进 getDraftMetadata()', async () => {
+  it('无 agentId ⇒ 不落库，缓冲进 getDraftMetadata()', async () => {
     const w = mountBar()
     await btn(w, 1).trigger('click')
     await w.findAll('.menu-item')[2].trigger('click')
     await flushPromises()
 
-    expect(hoisted.updateSession).not.toHaveBeenCalled()
+    expect(hoisted.updateAgent).not.toHaveBeenCalled()
     expect((w.vm as unknown as { getDraftMetadata: () => unknown }).getDraftMetadata()).toEqual({
       beta: 'c',
     })
@@ -456,10 +456,10 @@ describe('ChatOptionBar：空候选的去向', () => {
 describe('ChatOptionBar：保存进行中的忙态', () => {
   it('写入在途时该字段显示转圈且按钮不可再点', async () => {
     let resolve!: () => void
-    hoisted.updateSession.mockImplementationOnce(
+    hoisted.updateAgent.mockImplementationOnce(
       () => new Promise<void>((r) => { resolve = () => r() }),
     )
-    const w = mountBar({ sessionId: 's1' })
+    const w = mountBar({ agentId: 's1' })
     await btn(w, 1).trigger('click')
     await w.findAll('.menu-item')[0].trigger('click')
     await flushPromises()
@@ -472,7 +472,7 @@ describe('ChatOptionBar：保存进行中的忙态', () => {
 
     // 忙态里再点不会发出第二次写
     await btn(w, 1).trigger('click')
-    expect(hoisted.updateSession).toHaveBeenCalledTimes(1)
+    expect(hoisted.updateAgent).toHaveBeenCalledTimes(1)
 
     resolve()
     await flushPromises()
@@ -510,7 +510,7 @@ describe('ChatOptionBar：候选菜单的键盘导航', () => {
 
 describe('ChatOptionBar：菜单焦点恢复与触发键', () => {
   it('提交成功后关闭菜单并把焦点还给触发器', async () => {
-    const w = mount(ChatOptionBar, { props: { definition: definition(), sessionId: 's1' }, attachTo: document.body })
+    const w = mount(ChatOptionBar, { props: { definition: definition(), agentId: 's1' }, attachTo: document.body })
     const trigger = btn(w, 1).element as HTMLButtonElement
     trigger.focus()
     await btn(w, 1).trigger('click')
@@ -535,15 +535,15 @@ describe('ChatOptionBar：菜单焦点恢复与触发键', () => {
 
     expect(w.find('.opt-menu').exists()).toBe(false)
     expect(document.activeElement).toBe(trigger)
-    expect(hoisted.updateSession).not.toHaveBeenCalled()
+    expect(hoisted.updateAgent).not.toHaveBeenCalled()
   })
 
   it('保存期间取消 ⇒ 保存结束仍恢复触发器焦点', async () => {
     let resolve!: () => void
-    hoisted.updateSession.mockImplementationOnce(
+    hoisted.updateAgent.mockImplementationOnce(
       () => new Promise<void>((r) => { resolve = () => r() }),
     )
-    const w = mount(ChatOptionBar, { props: { definition: definition(), sessionId: 's1' }, attachTo: document.body })
+    const w = mount(ChatOptionBar, { props: { definition: definition(), agentId: 's1' }, attachTo: document.body })
     const trigger = btn(w, 1).element as HTMLButtonElement
     await btn(w, 1).trigger('click')
     await flushPromises()

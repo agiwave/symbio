@@ -35,7 +35,7 @@ fn reply_travels_on_the_closing_fact() {
 }
 
 #[test]
-fn projection_reads_the_session_facts() {
+fn projection_reads_the_agent_facts() {
     let facts = vec![
         Fact::new(FactKind::Request, DebtKey::new("p", "d", 1), json!({}), 0),
         Fact::new(FactKind::Sent, DebtKey::new("p", "d", 1), json!({}), 0),

@@ -31,7 +31,7 @@ impl WorkerStartup {
         let report = self.recovery.recover(&worker).await?;
         if !report.snapshot.interrupted.is_empty() {
             return Err(WorkerError::RecoveryRequired {
-                session_id: worker.session_id().to_string(),
+                agent_id: worker.agent_id().to_string(),
                 interrupted: report.snapshot.interrupted,
             });
         }

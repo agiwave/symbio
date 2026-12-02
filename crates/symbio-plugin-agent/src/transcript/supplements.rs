@@ -6,8 +6,8 @@
 //! n 条补充在**同一轮**里被整体处理。合并成**一条**而不是逐条追加，理由是
 //! **存储裁剪按 User 消息计数**：
 //!
-//! `chat_session/write.rs::prune_historical_tool_calls` 用 `role = User` 的消息数
-//! 计算保留分水岭（`keep_turns = SessionConfig::context_messages`）。逐条追加会让
+//! `chat_agent/write.rs::prune_historical_tool_calls` 用 `role = User` 的消息数
+//! 计算保留分水岭（`keep_turns = AgentConfig::context_messages`）。逐条追加会让
 //! n 条补充吃掉 n 份保留预算，把更早的轮次提前挤出窗口——用户只是多说了两句话，
 //! 历史却悄悄少了两轮。合并成一条，n 条在计数上仍是一轮，与用户心智一致。
 //!
@@ -36,7 +36,7 @@
 //! 内容形态**保持无损**：全部条目都是纯文本时产出纯文本；只要有一条携带
 //! 非文本片段（如图片），就按顺序把所有片段拼成 `Parts`，不把图片丢掉。
 
-use super::super::active::{ActiveSessionState, InboxItem};
+use super::super::active::{ActiveAgentState, InboxItem};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
@@ -128,7 +128,7 @@ fn merge_content(items: &[InboxItem]) -> cm::MessageContent {
 
 /// 补充整合在**批次边界**的落点：抽干整队并合并成一条补充（ §6）。
 ///
-/// ## 为什么住 session 而不随驱动器迁走
+/// ## 为什么住 agent 而不随驱动器迁走
 ///
 /// 抽干要读**取批那三样**（上界、队列、通知表，见
 /// [`super::inbox::take_busy_supplement_batch_sync`]），它们全是会话状态；
@@ -142,19 +142,19 @@ fn merge_content(items: &[InboxItem]) -> cm::MessageContent {
 /// `apply` 落一条 `message.added`——合并消息因此必然排在工具结果**之后**
 /// （写臂那一刻落格会插在 `tool_calls` 与结果之间，违反协议顺序）。
 pub(crate) struct SupplementDrain {
-    config: Arc<tokio::sync::RwLock<super::super::config::SessionConfig>>,
+    config: Arc<tokio::sync::RwLock<super::super::config::AgentConfig>>,
     change_subs: Arc<VdfsChangeSubscriptions>,
-    state: Arc<ActiveSessionState>,
+    state: Arc<ActiveAgentState>,
     /// 消息列表的唯一写入口 `apply` 需要它（落格不能只写事实，见 [`Self::land_merged_sync`]）。
-    store: Arc<crate::store::SessionStore>,
+    store: Arc<crate::store::AgentStore>,
 }
 
 impl SupplementDrain {
     pub(crate) fn new(
-        config: Arc<tokio::sync::RwLock<super::super::config::SessionConfig>>,
+        config: Arc<tokio::sync::RwLock<super::super::config::AgentConfig>>,
         change_subs: Arc<VdfsChangeSubscriptions>,
-        state: Arc<ActiveSessionState>,
-        store: Arc<crate::store::SessionStore>,
+        state: Arc<ActiveAgentState>,
+        store: Arc<crate::store::AgentStore>,
     ) -> Self {
         Self {
             config,
@@ -189,25 +189,25 @@ impl SupplementDrain {
     /// ⚠️ **调用方负责 `block_in_place` 且当前必须是多线程 runtime**：取件用
     /// `blocking_write`，`apply` 经 `Handle::block_on` 走存储的异步写口。
     pub(crate) fn land_merged_sync(&self, handle: &tokio::runtime::Handle) {
-        use crate::chat_session::{Carrier, MessageChange, PersistentChatSession};
+        use crate::chat_agent::{Carrier, MessageChange, PersistentChatAgent};
 
         let Some(node) = self.take_merged_node_sync() else {
             return;
         };
-        let session = PersistentChatSession::new(
-            self.state.session_id.clone(),
+        let agent = PersistentChatAgent::new(
+            self.state.agent_id.clone(),
             Arc::clone(&self.config),
             Arc::clone(&self.store),
         );
-        let outcome = handle.block_on(session.apply(MessageChange::Born {
+        let outcome = handle.block_on(agent.apply(MessageChange::Born {
             nodes: vec![node],
             carrier: Carrier::Here,
         }));
         if let Err(why) = outcome {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[补充] 合并消息落格失败（{why:?}；会话 {}）——条目已出队，轮收尾不会再抽到它",
-                self.state.session_id
+                self.state.agent_id
             );
         }
     }

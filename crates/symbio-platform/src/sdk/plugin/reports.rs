@@ -47,7 +47,7 @@ use crate::sdk::plugin::views::ViewUnavailable::{self, NotSealed, Unknown};
 ///
 /// 只放**读方知道、owner 不知道**的两个值：主体与读侧闸的答案。owner 的
 /// `render` 用它们产出自己的形状（声誉的 `own` 行、无权限时的空表），读方不解释
-/// 这些形状。容量不在这张表里：它是本轮配置**事实**（`session.config`
+/// 这些形状。容量不在这张表里：它是本轮配置**事实**（`agent.config`
 /// 的 `readyset_cap` 贡献键），owner 的求值口从自己的切片里读——同一份史回放必然
 /// 得到同一个容量（既有判据），不必由读方搬运。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +72,7 @@ pub struct ReportDecl {
     /// [`check_view_owners`] 把视图 owner 折成同一个短名（[`owner_short`]），再与这里
     /// 逐条比对——出这条列的人必须就是折这条账的人（ 第三级）。
     pub owner: &'static str,
-    /// `session/stats` 的顶层键；全局唯一，进 JSON 顶层就是出品契约（`SV-003`）。
+    /// `agent/stats` 的顶层键；全局唯一，进 JSON 顶层就是出品契约（`SV-003`）。
     pub slot: &'static str,
     /// 面板段顺序；相同时按 `slot` 字典序。
     pub order: u8,
@@ -372,8 +372,8 @@ pub fn read_view_with_ver(name: &str, snapshot: &[Event]) -> Result<(u32, Value)
 ///
 /// ## 它是动态列的**唯一填充者**
 ///
-/// `session/stats` 的报表列不再由读方逐列声明：本函数遍历 [`reports()`]，加一条登记
-/// 就多一格。`SessionStats::reports` 用 `#[serde(flatten)]` 把它们抬到出口顶层，于是
+/// `agent/stats` 的报表列不再由读方逐列声明：本函数遍历 [`reports()`]，加一条登记
+/// 就多一格。`AgentStats::reports` 用 `#[serde(flatten)]` 把它们抬到出口顶层，于是
 /// 「出口顶层键集合 == 已登记 `slot` 集合」是构造保证——全装配下的回归判据见
 /// `crates/symbio` 的 `report_columns_acceptance`。
 ///
@@ -381,7 +381,7 @@ pub fn read_view_with_ver(name: &str, snapshot: &[Event]) -> Result<(u32, Value)
 ///
 /// 报表登记表与「读全部」是同一个类型闭包：登记要 `inventory::collect!`，读取要
 /// 冻结声明表（[`crate::sdk::declarations::sealed_declarations`]）——两者都在本 crate。
-/// 装配宿主经门面转出的模块名调用，读方（可卸载的 `session`）因此不需要在 crate 根
+/// 装配宿主经门面转出的模块名调用，读方（可卸载的 `agent`）因此不需要在 crate 根
 /// 暴露符号（E-014 / EX-004）。
 ///
 /// 登记表本身不合法（[`reports()`] 交回错误）时返回空表并逐条出声：降级还是失败由

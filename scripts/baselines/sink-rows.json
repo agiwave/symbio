@@ -1,5 +1,9 @@
 {
   "note": "归宿行（一笔债都开不出来）条数棘轮：只许降。统计口径是生产 Decl 字面量里 `owes` 被 `until` 同源同键完整覆盖（出口不带 eq）的行（剥注释、剔除 #[cfg(test)] 与 *.test.rs），不是文本出现次数。新增一行必须同批登记非空 why 与能打开的 adr（D-NNN），并在提交说明里回答「这一格为什么不需要派发」。",
+  "baseline-allow": [
+    "rows@session.terminated-seat→(none) 会话→智能体重命名：旧路径格随重命名移除，不是清债",
+    "(none)→rows@agent.terminated-seat 会话→智能体重命名：同一归宿格换路径，不新增债务"
+  ],
   "rows": [
     {
       "name": "tool.artifact",
@@ -37,8 +41,8 @@
       "adr": ""
     },
     {
-      "name": "session.terminated-seat",
-      "why": "终止由宿主簿记写方写，不在债表（守 session.terminated）",
+      "name": "agent.terminated-seat",
+      "why": "终止由宿主簿记写方写，不在债表（守 agent.terminated）",
       "adr": ""
     },
     {

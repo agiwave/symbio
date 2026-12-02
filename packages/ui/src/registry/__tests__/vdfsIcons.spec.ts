@@ -16,7 +16,7 @@ describe('iconForNode（只读后端 plugin_icon）', () => {
     expect(iconForNode({})).toBeUndefined()
     expect(iconForNode({ plugin_icon: '' })).toBeUndefined()
     expect(iconForNode({ plugin_icon: 42 })).toBeUndefined()
-    expect(iconForNode({ plugin_icon: 'session' })).toBeUndefined()
+    expect(iconForNode({ plugin_icon: 'agent' })).toBeUndefined()
   })
 
   it('SVG 内容即图标；不同节点声明得到不同组件', () => {

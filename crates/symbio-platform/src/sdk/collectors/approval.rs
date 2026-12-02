@@ -17,7 +17,7 @@ use crate::sdk::capability::port::{
 };
 use crate::sdk::capability::{ApprovalGrant, ApprovalGrants, PolicyBinding};
 use crate::sdk::collectors::approval_policy::{approval_policy_of, ApprovalEvaluation};
-use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ID, SESSION_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{AGENT_ID, APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_of, SandboxFact};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -121,7 +121,7 @@ pub(crate) enum FactSource {
 /// 判定与清单就都留在工具这一侧了。
 pub type RiskOf = Arc<dyn Fn(&Value) -> CapabilityRiskLevel + Send + Sync>;
 
-/// 从 `ctx[RISK_LEVEL]` 读 per-session 阈值；缺席 = `Medium`（新会话的安全默认）。
+/// 从 `ctx[RISK_LEVEL]` 读 per-agent 阈值；缺席 = `Medium`（新会话的安全默认）。
 ///
 /// 字面量→档位的映射不在这里：[`CapabilityRiskLevel::from_name`] 是唯一解析点
 /// （参数级风险判定 `local::shell` 问同一个方法）。
@@ -242,10 +242,10 @@ fn approval_gate_inner(
         }));
     }
 
-    // 一次性凭据只在此 mandatory pre-execution gate 消费一次。call/tool/args/session/
+    // 一次性凭据只在此 mandatory pre-execution gate 消费一次。call/tool/args/agent/
     // profile version/expiry 全部由 SDK 原子校验；顶层 args.approved 在绑定比较中被忽略。
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let session_id = ctx.get(SESSION_ID).filter(|value| !value.trim().is_empty());
+    let agent_id = ctx.get(AGENT_ID).filter(|value| !value.trim().is_empty());
     let policy_binding = (profile_version > 0).then(|| {
         PolicyBinding::new(
             ctx.get(SANDBOX_ID).unwrap_or_else(|| "legacy".to_string()),
@@ -257,7 +257,7 @@ fn approval_gate_inner(
         &call_id,
         &meta.name,
         args,
-        session_id.as_deref(),
+        agent_id.as_deref(),
         policy_binding.as_ref(),
     );
     // 先覆盖掉任何继承来的旧标记，再只在本轮 grant 消费成功时发布 "true"。
@@ -308,7 +308,7 @@ fn approval_policy_gate(
     }
 
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let session_id = ctx.get(SESSION_ID).filter(|value| !value.trim().is_empty());
+    let agent_id = ctx.get(AGENT_ID).filter(|value| !value.trim().is_empty());
     let current_binding = policy.binding();
     let binding = evaluation
         .binding()
@@ -319,7 +319,7 @@ fn approval_policy_gate(
         &call_id,
         &meta.name,
         args,
-        session_id.as_deref(),
+        agent_id.as_deref(),
         binding.as_ref(),
     );
     ctx.set_raw(TRUSTED_APPROVED, Arc::new(is_approved.to_string()));
@@ -339,7 +339,7 @@ fn approval_policy_gate(
 /// 构造 confirm 类型 prompt 的**返回值**（不构造节点、不发事件）。
 ///
 /// 职责边界：工具只回答「需要用户确认什么」——`prompt` 载荷 + `failure_kind`。
-/// **user_prompt 节点由编排层构造**（`session/tools/tool_executor.rs`）：它拥有
+/// **user_prompt 节点由编排层构造**（`agent/tools/tool_executor.rs`）：它拥有
 /// 结果节点 id（由调用 id 派生）与父 ToolCall 的终态。
 fn confirm_prompt_payload(
     meta: &CapabilityMeta,

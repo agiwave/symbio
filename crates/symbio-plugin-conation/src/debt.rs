@@ -1,12 +1,12 @@
 //! 「升格 / 重开」那笔债由 conation 自己申报（DE-042； 之后的归属）。
 //!
 //! 本包只申报**一笔**债：把一条 `conation.expressed`（「欲」）升格成 `task.opened`。
-//! session 只写触发、健康两格与「欲」本身，不再按视图名字读判决；三个 early return
+//! agent 只写触发、健康两格与「欲」本身，不再按视图名字读判决；三个 early return
 //! 全在这里——
 //!
 //! | 闸 | 判据 | 读什么 |
 //! |---|---|---|
-//! | 未 enabled | 本轮 `session.config` 的 `conation_enabled` | 最近一份 config（本轮开轮时写） |
+//! | 未 enabled | 本轮 `agent.config` 的 `conation_enabled` | 最近一份 config（本轮开轮时写） |
 //! | 未授权 | `production_matrix().can_write_name(PRINCIPAL_AUTONOMOUS, CAP_DEFINE_WORK)` | 授权表 |
 //! | 已声明 | 已有 `task.opened` 的 `payload.goal` 与本条相同 | 事实切片 |
 //!
@@ -23,9 +23,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use symbio_plugin_api::debt::{debt_row, DebtFacts, DebtSource, DebtSpec, DriveRequest};
-use symbio_plugin_api::events::{
-    EVENT_CONATION_EXPRESSED, EVENT_SESSION_CONFIG, EVENT_TASK_OPENED,
-};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_CONATION_EXPRESSED, EVENT_TASK_OPENED};
 use symbio_plugin_api::{production_matrix, CapabilityRow, CAP_DEFINE_WORK, PRINCIPAL_AUTONOMOUS};
 
 /// 本包申报的端口名：执行体也住本包（能力自带的 `PortExecutor`）。
@@ -91,13 +89,13 @@ pub(crate) fn authorized() -> bool {
     production_matrix().can_write_name(PRINCIPAL_AUTONOMOUS, CAP_DEFINE_WORK)
 }
 
-/// 本轮 `session.config` 的 `conation_enabled`；没有 config 或缺键 ⇒ 关。
+/// 本轮 `agent.config` 的 `conation_enabled`；没有 config 或缺键 ⇒ 关。
 ///
 /// 取**最近一份** config：它由本轮开轮时写，因此读到的是本轮开关。 的会话
 /// 读点发生在开轮前（读上一轮 config），口径差异见。
 fn enabled(facts: &DebtFacts) -> bool {
     facts
-        .facts_of(EVENT_SESSION_CONFIG)
+        .facts_of(EVENT_AGENT_CONFIG)
         .last()
         .and_then(|(_, payload)| payload.get("conation_enabled"))
         .and_then(Value::as_bool)

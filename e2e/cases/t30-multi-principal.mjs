@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T30 多主体：父 / 子两个会话各跑一轮，**请求包不串主体**；父会话把任务委托给
-// 子智能体 ⇒ 代际立约 ⇒ `session/stats` 的声誉列从同一份事实源读出。
+// 子智能体 ⇒ 代际立约 ⇒ `agent/stats` 的声誉列从同一份事实源读出。
 //
 // ## 本用例钉的是什么
 //
@@ -11,7 +11,7 @@ import './_selfrun.mjs';
 // |---|---|
 // | 两个会话的请求包真的各带各的 | mock-llm `/_requests` 回读**逐条正文** |
 // | 转写各归各的会话（历史不串） | 生产读出口 `vdfs/read` 会话叶子（前端加载历史同一出口） |
-// | 代际立约真的发生并被了结 | gateway `session/stats` 的 `reputation.own` |
+// | 代际立约真的发生并被了结 | gateway `agent/stats` 的 `reputation.own` |
 //
 // 单测各自只看得见自己那一层（`context::view` 的两主体视图过滤、
 // `derived_facts::record_derived` 的立约入格、`stats` 的声誉列取数）；没有任何单测
@@ -45,8 +45,8 @@ import './_selfrun.mjs';
 // ## 为什么子会话必须是**另一个主体**
 //
 // `--agent reviewer` 把会话 `metadata.agent_id` 落成 `reviewer`（CLI 的
-// `ensure_session`），chat 编排据此回填 `ctx[AGENT_ID]` ⇒ 主体名 `session/reviewer`
-// （`chat_loop::request_principal`）。父会话不带 `--agent` ⇒ `session/main`。
+// `ensure_agent`），chat 编排据此回填 `ctx[AGENT_ID]` ⇒ 主体名 `agent/reviewer`
+// （`chat_loop::request_principal`）。父会话不带 `--agent` ⇒ `agent/main`。
 // 两个会话因此在同一套机制下**自己走到两个主体上**，没有用例侧的旁路。
 import {
   MockLlm,
@@ -58,7 +58,7 @@ import {
   runCli,
   startLongLivedCli,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   assert,
   assertEq,
   defineCase,
@@ -68,9 +68,9 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 父会话（无 `--agent` ⇒ 主体 `session/main`） */
+/** 父会话（无 `--agent` ⇒ 主体 `agent/main`） */
 const PARENT_SID = 'e2e-t30-parent';
-/** 子会话（`--agent reviewer` ⇒ 主体 `session/reviewer`） */
+/** 子会话（`--agent reviewer` ⇒ 主体 `agent/reviewer`） */
 const CHILD_SID = 'e2e-t30-child';
 
 
@@ -213,23 +213,23 @@ export default defineCase(
 
     try {
       // ── 三轮：父 → 子 → 父（顺序即判据，见文件头）────────────────────────
-      const p1 = await runCli({ ...base, session: PARENT_SID, message: P1 });
+      const p1 = await runCli({ ...base, agent: PARENT_SID, message: P1 });
       assertEq(p1.code, 0, `父会话第 1 轮退出码（stderr: ${p1.stderr.slice(0, 400)}）`);
 
-      const c1 = await runCli({ ...base, session: CHILD_SID, agent: 'reviewer', message: C1 });
+      const c1 = await runCli({ ...base, agent: CHILD_SID, agentProfile: 'reviewer', message: C1 });
       assertEq(c1.code, 0, `子会话第 1 轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
 
-      const p2 = await runCli({ ...base, session: PARENT_SID, message: P2, timeoutMs: 180_000 });
+      const p2 = await runCli({ ...base, agent: PARENT_SID, message: P2, timeoutMs: 180_000 });
       assertEq(
         p2.code,
         0,
         `父会话第 2 轮（含 agent_run 委托）退出码（stderr: ${p2.stderr.slice(0, 600)}）`,
       );
 
-      // 读回 CLI：转写（读出口）与出口读数（session/stats）都经它。
+      // 读回 CLI：转写（读出口）与出口读数（agent/stats）都经它。
       const api = startLongLivedCli({
         ...base,
-        session: PARENT_SID,
+        agent: PARENT_SID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -237,8 +237,8 @@ export default defineCase(
 
         // ── 证据 ①：转写各归各的会话（历史不串；经生产读出口读回）────────────
         // 读的是读出口（`vdfs/read` 会话叶子）——与前端加载历史同一出口。
-        const parentMsgs = await readSessionMessages(api, PARENT_SID);
-        const childMsgs = await readSessionMessages(api, CHILD_SID);
+        const parentMsgs = await readAgentMessages(api, PARENT_SID);
+        const childMsgs = await readAgentMessages(api, CHILD_SID);
         assertTranscriptInvariants(parentMsgs, '父会话');
         assertTranscriptInvariants(childMsgs, '子会话');
 
@@ -355,11 +355,11 @@ export default defineCase(
 
       // ── 证据 ③：代际立约从**生产出口**读得到 ─────────────────────────────
       // 委托成功 ⇒ 立约一次、了结一次：声誉列把这对事实算成 offered / kept。
-      const inv = await api.invoke('session/stats', {}, { session_id: PARENT_SID });
+      const inv = await api.invoke('agent/stats', {}, { agent_id: PARENT_SID });
         assertEq(
           inv.status,
           200,
-          `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`,
+          `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`,
         );
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -371,13 +371,13 @@ export default defineCase(
         // 逐字段比（不比 JSON 串）：`serde_json` 的对象键序是 BTreeMap 的字典序，
         // 拿它当判据等于把「库的内部实现」写进用例。
         const own = stats.reputation.own;
-        assertEq(own.principal, 'session/main', '声誉列 own 的主体 = 本会话主体');
+        assertEq(own.principal, 'agent/main', '声誉列 own 的主体 = 本会话主体');
         assertEq(own.offered, 1, '立约 1 次（真实委托算出来的，不是常数）');
         assertEq(own.kept, 1, '了结为守约 ⇒ kept 1');
         assertEq(own.broken, 0, '没有违约 ⇒ broken 0');
         assertEq(own.score, 1, '平凡打分 = 守约 − 违约');
         assertEq(
-          stats.reputation.by_principal['session/main'],
+          stats.reputation.by_principal['agent/main'],
           stats.reputation.own,
           'own 就在 by_principal 里——同一张表的两个视角',
         );
@@ -389,9 +389,9 @@ export default defineCase(
 
         // 读侧闸：矩阵外主体 ⇒ **整列为空对象**（全有全无，不是零值条目）。
         const denied = await api.invoke(
-          'session/stats',
+          'agent/stats',
           { principal: 'agent:ghost' },
-          { session_id: PARENT_SID },
+          { agent_id: PARENT_SID },
         );
         assertEq(
           denied.status,

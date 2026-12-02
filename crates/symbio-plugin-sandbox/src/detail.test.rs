@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn detail_declares_approval_fields_instead_of_session_options() {
+fn detail_declares_approval_fields_instead_of_agent_options() {
     let d = sandbox_detail_definition();
     // 标题从 name 派生（选中已有沙箱时不再是「新建沙箱」）。
     assert_eq!(d.title_from, vec!["name".to_string()]);
@@ -107,7 +107,7 @@ fn constraint_field_is_a_generic_rule_table() {
         "mcp_tool",
         "mcp_argument",
         "agent_id",
-        "session_id",
+        "agent_id",
         "heartbeat_action",
     ] {
         assert!(kinds.contains(&kind), "规则表缺少 {kind} 候选");

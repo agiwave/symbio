@@ -35,9 +35,9 @@ import {
   cleanupHomedir,
   nextPort,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   assert,
   assertEq,
   defineCase,
@@ -48,7 +48,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t65';
+const AID = 'e2e-t65';
 
 /** gateway 入站配置（与 t16 / t27 同一约定：读出口与实时面都经它）。 */
 function gatewayConfig(port) {
@@ -106,7 +106,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t65',
+      agent: 'unused-t65',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -114,16 +114,16 @@ export default defineCase(
     let rt = null;
     try {
       await cli.waitGatewayReady();
-      rt = await subscribeSessionRealtime(cli, { sessionId: SID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
       // 会话先建出来（收件箱是会话内部的集合），并把风险档提到 `high`。
       const rootResp = await cli.invoke('vdfs/root', {});
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${SID}`;
-      const inboxAddr = `${sessionAddr}/inbox`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
+      const inboxAddr = `${agentAddr}/inbox`;
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'high', sandbox_id: 'none' },
@@ -132,12 +132,12 @@ export default defineCase(
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       // 发一轮，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。
-      const mark = rt.sessionChanges().length;
+      const mark = rt.agentChanges().length;
       const w = await cli.invoke('vdfs/write', { path: inboxAddr, text: '取一下那个页面' });
       assertEq(w.status, 200, `写收件箱：${JSON.stringify(w.body)?.slice(0, 300)}`);
       await waitFor(
         () => {
-          const sc = rt.sessionChanges().slice(mark);
+          const sc = rt.agentChanges().slice(mark);
           return (
             sc.length > 0 &&
             sc.some((c) => c.data?.status === 'working') &&
@@ -192,7 +192,7 @@ export default defineCase(
       );
 
       // ── 证据⑥：转写落格，三个 tool_call 都终态化
-      const msgs = await readSessionMessages(cli, SID);
+      const msgs = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs, 'T65');
       const calls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
       assertEq(

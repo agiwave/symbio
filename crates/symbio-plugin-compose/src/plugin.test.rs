@@ -4,7 +4,7 @@
 //!
 //! ## 这些用例为什么全部不依赖模型
 //!
-//! 测试上下文里**没有** `CAPABILITY_VISITOR`（它由 `session` 经容器广播挂上）。
+//! 测试上下文里**没有** `CAPABILITY_VISITOR`（它由 `agent` 经容器广播挂上）。
 //! 这恰好让"模板产线零 LLM 往返"成为可执行的判据：模板路径**根本不碰**模型服务，
 //! 因此在这里能拿到正确文本；而生成路径取不到模型服务 ⇒ 走兜底。
 //! 生成路径本身由 e2e `t22-compose.mjs` 在真实边界上验（mock LLM）。
@@ -42,7 +42,7 @@ fn ctx(path: &str, payload: Option<ComposeRequest>) -> Arc<dyn PluginInvokeReque
 
 fn request(verdict: Verdict) -> ComposeRequest {
     ComposeRequest {
-        session_id: "s1".to_string(),
+        agent_id: "s1".to_string(),
         verdict,
         context: Vec::new(),
         snapshot: RunSnapshot::default(),
@@ -52,7 +52,7 @@ fn request(verdict: Verdict) -> ComposeRequest {
 /// 带运行现状的 `Report` 请求（`snapshot` 是汇报唯一读的字段）。
 fn report(snapshot: RunSnapshot) -> ComposeRequest {
     ComposeRequest {
-        session_id: "s1".to_string(),
+        agent_id: "s1".to_string(),
         verdict: Verdict::Report,
         context: Vec::new(),
         snapshot,

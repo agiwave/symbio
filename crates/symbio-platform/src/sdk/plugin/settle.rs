@@ -21,7 +21,7 @@
 //! 收束正文 / 完整史。没有 `&mut Ctx`、没有 store、没有 `async`，也**没有轮号与配置
 //! 包**：与 [`crate::sdk::plugin::rows::RowRequest`] 同一条纪律——「下一步跑什么」仍归
 //! 控制面，「这一轮是第几轮」不是能力面的判据。要读开关就读 `history` 里那条
-//! `session.config` 事实，缺省用 core 的出厂值。
+//! `agent.config` 事实，缺省用 core 的出厂值。
 //!
 //! ## 顺序是判据
 //!
@@ -90,7 +90,7 @@ pub struct Settling<'a> {
     /// 读数，而不是在收束时重算折叠（重算 = 一轮两个时刻两套读数）。
     pub recall: Option<&'a RecallFacts<'a>>,
     /// 完整史（含归档前缀）：累计口径的贡献者（巩固 / 校准）要看得见全部，
-    /// 开关也读这里（`session.config` 那一格）。
+    /// 开关也读这里（`agent.config` 那一格）。
     pub history: &'a [Event],
 }
 

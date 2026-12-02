@@ -91,7 +91,7 @@ function facets(partial: Partial<MessageFacets> = {}): MessageFacets {
     role: CHAT_ROLE_ASSISTANT,
     type: NODE_KIND_BODY,
     status: NODE_STATUS_COMPLETED,
-    subSession: false,
+    subAgent: false,
     toolRequest: false,
     toolResult: false,
     hasWaitingChild: false,
@@ -163,8 +163,8 @@ describe('messageIcon：判定顺序（数据优先，退多数形态表）', ()
   })
 
   it('容器按是否子会话区分：子会话用 ↳，根级用 AI', () => {
-    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subSession: false }))).toBe('AI')
-    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subSession: true }))).toBe('↳')
+    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subAgent: false }))).toBe('AI')
+    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subAgent: true }))).toBe('↳')
   })
 
   it('工具返回用 ↩，其余叶子内容用 💬', () => {
@@ -396,14 +396,14 @@ describe('facetsOf：props → facets 的唯一实现', () => {
   it('子会话过程段 = 工具一族的骨架', () => {
     expect(
       facetsOf({ id: 't', type: NODE_KIND_SKELETON, principal: { kind: 'tool', id: 'agent/run' } })
-        .subSession,
+        .subAgent,
     ).toBe(true)
     expect(
       facetsOf({
         id: 't',
         type: NODE_KIND_SKELETON,
-        principal: { kind: 'agent', id: 'session/main' },
-      }).subSession,
+        principal: { kind: 'agent', id: 'agent/main' },
+      }).subAgent,
     ).toBe(false)
   })
 
@@ -418,7 +418,7 @@ describe('facetsOf：props → facets 的唯一实现', () => {
     expect(facetsOf(node).toolResult).toBe(false)
     // 助手正文不是工具返回，哪怕也挂在容器下
     expect(
-      facetsOf({ id: 'a', type: NODE_KIND_BODY, principal: { kind: 'agent', id: 'session/main' } }, true)
+      facetsOf({ id: 'a', type: NODE_KIND_BODY, principal: { kind: 'agent', id: 'agent/main' } }, true)
         .toolResult,
     ).toBe(false)
   })
@@ -437,7 +437,7 @@ describe('facetsOf：props → facets 的唯一实现', () => {
       id: 'a',
       parent_id: 'u',
       type: NODE_KIND_BODY,
-      principal: { kind: 'agent', id: 'session/main' },
+      principal: { kind: 'agent', id: 'agent/main' },
     } as const
     expect(facetsOf(answer, true).responseText).toBe(true)
     const root = {
@@ -686,7 +686,7 @@ describe('messageRendererKey：渲染形态分派', () => {
 
   it('骨架最先判定：任何容器都走分组形态', () => {
     expect(key({ type: NODE_KIND_SKELETON })).toBe('skeleton')
-    expect(key({ type: NODE_KIND_SKELETON, subSession: true })).toBe('skeleton')
+    expect(key({ type: NODE_KIND_SKELETON, subAgent: true })).toBe('skeleton')
   })
 
   it('压缩记忆先于角色：它是 role=user 的系统记忆，走折叠叶而非用户气泡', () => {
@@ -812,7 +812,7 @@ describe('requestViewOf / childStreamOf：容器自身正文提升为「请求�
     type: NODE_KIND_SKELETON,
     status: NODE_STATUS_STREAMING,
     seq: 3,
-    principal: { kind: 'agent', id: 'session/main' },
+    principal: { kind: 'agent', id: 'agent/main' },
     content: '{"cmd":"ls"}',
     children: [],
     ...extra,
@@ -826,7 +826,7 @@ describe('requestViewOf / childStreamOf：容器自身正文提升为「请求�
     expect(req!.type).toBe(NODE_KIND_BODY)
     expect(req!.content).toBe('{"cmd":"ls"}')
     expect(req!.status).toBe(NODE_STATUS_STREAMING)
-    expect(req!.principal).toEqual({ kind: 'agent', id: 'session/main' })
+    expect(req!.principal).toEqual({ kind: 'agent', id: 'agent/main' })
     expect(req!.meta).toEqual({ __toolRequest: true })
     // id 以宿主为键、跨帧稳定
     expect(requestIdOf('tc1')).toBe(requestIdOf('tc1'))
@@ -938,7 +938,7 @@ describe('messageTypeOf：wire 五值归一（读边界唯一折叠点）', () =
 describe('principal 前缀 → 身份呈现（独立表）', () => {
   it('各命名空间有自己的图标 / 色调 / 标签', () => {
     expect(principalPresentationOf('person/local')).toEqual({ icon: '👤', tone: 'person', label: '用户' })
-    expect(principalPresentationOf('session/main')?.tone).toBe('agent')
+    expect(principalPresentationOf('agent/main')?.tone).toBe('agent')
     expect(principalPresentationOf('system/compactor')?.label).toBe('系统')
     // 工具族：三个命名空间标签互不相同（这正是「命名空间比 kind 细」的意义）
     expect(principalPresentationOf('vdfs/write')?.label).toBe('文件工具')
@@ -964,11 +964,11 @@ describe('principal 前缀 → 身份呈现（独立表）', () => {
     expect(principalPresentationOf(null)).toBeUndefined()
   })
 
-  it('地址字符串进表（"person/local"→用户，"session/main"→agent）', () => {
+  it('地址字符串进表（"person/local"→用户，"agent/main"→agent）', () => {
     expect(principalNamespace('person/local')).toBe('person')
-    expect(principalNamespace('session/main')).toBe('session')
+    expect(principalNamespace('agent/main')).toBe('agent')
     expect(principalPresentationOf('person/local')?.label).toBe('用户')
-    expect(principalPresentationOf('session/main')?.tone).toBe('agent')
+    expect(principalPresentationOf('agent/main')?.tone).toBe('agent')
   })
 
   it('facetsOf 带上 principal 呈现（表被消费，非死数据）', () => {
@@ -983,9 +983,9 @@ describe('principal 前缀 → 身份呈现（独立表）', () => {
   })
 
   it('nodePrincipal 归一地址字符串为结构体，旧形态不再归一', () => {
-    expect(nodePrincipal({ principal: { kind: 'agent', id: 'session/main' } })).toEqual({
+    expect(nodePrincipal({ principal: { kind: 'agent', id: 'agent/main' } })).toEqual({
       kind: 'agent',
-      id: 'session/main',
+      id: 'agent/main',
     })
     expect(nodePrincipal({ principal: undefined })).toBeUndefined()
     // 旧形态没有任何生产来源（SP-003 §6）：解不出族就当「尚未标身份」

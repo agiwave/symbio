@@ -46,7 +46,7 @@ fn want(id: &str, seq: u64, produced_by: Option<u64>) -> Event {
         EVENT_CONATION_EXPRESSED,
         Entity::Conation,
         Verb::Opened,
-        "session/autonomous",
+        "agent/autonomous",
     )
     .with_payload(serde_json::json!({ "goal": "把周报写了", "source_seq": 5 }));
     e.seq = Some(Seq::new(seq));
@@ -63,7 +63,7 @@ fn call(events: Vec<Event>) -> (PortExecContext, PortInput, Arc<Mutex<Vec<FactDr
         emit: PortFactEmit::new(Arc::new(Captured(captured.clone()))),
         ctx: None,
         subject: "conation:want-1:1".to_string(),
-        session_id: "s-1".to_string(),
+        agent_id: "s-1".to_string(),
         origin: None,
         scratch_dir: None,
         reader: Some(Arc::new(Events(events))),

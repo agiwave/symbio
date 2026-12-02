@@ -70,7 +70,7 @@ function makeRoot() {
   fs.writeFileSync(
     path.join(base, 'docs', '004-ref', '003-ROUTES.md'),
     fm({ kind: 'ref', id: 'RE-003-ROUTES', title: '路由参考', status: 'active', created: '2026-10-11', lists: '[route-contracts=owner]' }) +
-      '# 路由参考\n\n<!-- list:route-contracts owner -->\n\n| 地址 | 调用方 | 返回类型 |\n|---|---|---|\n| `a/x` | `session` | `Verdict` |\n',
+      '# 路由参考\n\n<!-- list:route-contracts owner -->\n\n| 地址 | 调用方 | 返回类型 |\n|---|---|---|\n| `a/x` | `agent` | `Verdict` |\n',
   )
   return base
 }

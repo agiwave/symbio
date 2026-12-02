@@ -136,7 +136,7 @@ pub fn description_for_llm(meta: &CapabilityMeta) -> String {
 /// 未命中回退 canonical 名本身（老夹具 / 空别名表兼容）。
 ///
 /// 与 [`description_for_llm`] 同为四个协议共用的装配口径：别名是**描述数据**，
-/// 由装配期一次算出、随 `session.config` 下发；协议侧只读同一份表，不再各自做字符集
+/// 由装配期一次算出、随 `agent.config` 下发；协议侧只读同一份表，不再各自做字符集
 /// 投影。线上工具名本就在协议字符集内，故命中值与回退值都等于旧投影结果——请求形状
 /// 逐字不变。
 pub fn wire_name_for_llm(meta: &CapabilityMeta, aliases: &BTreeMap<String, String>) -> String {
@@ -156,7 +156,7 @@ pub fn wire_name_for_llm(meta: &CapabilityMeta, aliases: &BTreeMap<String, Strin
 /// | 消费方 | `super::stream::parse_sse_stream`（唯一消费者，把事件折进 `RoundOutput` 并实时下发子节点） |
 ///
 /// **两个角色同处 model 插件**，所以本枚举不进共享层——它是插件内部方言，
-/// 不是跨模块契约。对外（session）可见的只有 `ModelProvider::round_trip` 的返回
+/// 不是跨模块契约。对外（agent）可见的只有 `ModelProvider::round_trip` 的返回
 /// 类型 `RoundOutput`，协议细节被刻意挡在 trait 之后。
 #[derive(Debug, Clone)]
 pub enum ModelProtocolEvent {

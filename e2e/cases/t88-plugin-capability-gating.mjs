@@ -39,7 +39,7 @@ const LOCAL_TOOLS = ['content_search', 'codebase_search', 'ask_user', 'todo_writ
  * 只取第 0 次请求：工具面在收集期装配，后续工具结果轮的列表是同一次收集的副本；
  * 取最后一次只是把同一事实再读一遍，且会把「工具轮里的增量」误当成装配结果。
  */
-async function toolNamesFor({ localEnabled, sessionTag }) {
+async function toolNamesFor({ localEnabled, agentTag }) {
   const llm = await new MockLlm([{ id: 'final', content: '收到。' }]).start();
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
@@ -56,7 +56,7 @@ async function toolNamesFor({ localEnabled, sessionTag }) {
       workdir: hd.workdir,
       message: '你好',
       provider: PROVIDER_ID,
-      session: sessionTag,
+      agent: agentTag,
     });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(
@@ -80,7 +80,7 @@ async function toolNamesFor({ localEnabled, sessionTag }) {
 export default defineCase(
   'T88 插件接入即能力：停用 local 后其工具从模型工具面消失，启用时出现且装载不红',
   async () => {
-    const enabled = await toolNamesFor({ localEnabled: true, sessionTag: 'e2e-t88-on' });
+    const enabled = await toolNamesFor({ localEnabled: true, agentTag: 'e2e-t88-on' });
     for (const name of LOCAL_TOOLS) {
       assert(
         enabled.includes(name),
@@ -88,7 +88,7 @@ export default defineCase(
       );
     }
 
-    const disabled = await toolNamesFor({ localEnabled: false, sessionTag: 'e2e-t88-off' });
+    const disabled = await toolNamesFor({ localEnabled: false, agentTag: 'e2e-t88-off' });
     for (const name of LOCAL_TOOLS) {
       assert(
         !disabled.includes(name),

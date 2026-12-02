@@ -44,10 +44,7 @@ impl Fixture {
         let registry = Arc::new(std::sync::RwLock::new(
             SandboxRegistry::try_from_profiles(profiles).expect("valid profiles"),
         ));
-        let grants = Arc::new(GrantStore::load(
-            &root.join("sandbox"),
-            &root.join("session"),
-        ));
+        let grants = Arc::new(GrantStore::load(&root.join("sandbox"), &root.join("agent")));
         let policy = Policy::create(
             registry.clone(),
             grants.clone(),
@@ -60,9 +57,9 @@ impl Fixture {
         policy: &dyn ApprovalPolicy,
         tool: &str,
         risk: CapabilityRiskLevel,
-        session: CapabilityRiskLevel,
+        agent: CapabilityRiskLevel,
     ) -> ApprovalEvaluation {
-        policy.evaluate(&[], tool, &json!({}), risk, session)
+        policy.evaluate(&[], tool, &json!({}), risk, agent)
     }
 }
 
@@ -82,7 +79,7 @@ fn profile(name: &str, mode: &str, threshold: &str) -> SandboxProfileConfig {
 }
 
 #[test]
-fn unselected_uses_default_and_session_preference_cannot_raise_profile_ceiling() {
+fn unselected_uses_default_and_agent_preference_cannot_raise_profile_ceiling() {
     let (_fixture, policy) = Fixture::new(None, vec![]);
     assert!(Fixture::evaluate(
         policy.as_ref(),
@@ -122,7 +119,7 @@ fn strict_and_unattended_narrow_automatic_and_approval_scopes() {
     let mut strict = profile("严格", "interactive", "low");
     strict.allow_permanent_approval = Some(false);
     let mut unattended = profile("无人值守", "auto", "medium");
-    unattended.allow_session_approval = Some(false);
+    unattended.allow_agent_approval = Some(false);
     unattended.allow_permanent_approval = Some(false);
     let (_fixture, policy) = Fixture::new(
         Some("strict"),
@@ -161,9 +158,9 @@ fn strict_and_unattended_narrow_automatic_and_approval_scopes() {
 }
 
 #[test]
-fn disabled_session_approval_ignores_lower_session_preference() {
+fn disabled_agent_approval_ignores_lower_agent_preference() {
     let mut custom = profile("仅档案阈值", "interactive", "medium");
-    custom.allow_session_approval = Some(false);
+    custom.allow_agent_approval = Some(false);
     let (_fixture, policy) = Fixture::new(Some("custom"), vec![("custom", custom)]);
     assert!(Fixture::evaluate(
         policy.as_ref(),
@@ -183,7 +180,7 @@ fn explicit_none_is_unrestricted_but_missing_profile_denies() {
             SandboxProfileConfig {
                 approval_mode: Some("auto".into()),
                 risk_threshold: Some("high".into()),
-                allow_session_approval: Some(false),
+                allow_agent_approval: Some(false),
                 allow_permanent_approval: Some(false),
                 ..Default::default()
             },

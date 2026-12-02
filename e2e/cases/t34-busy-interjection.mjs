@@ -10,10 +10,10 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 任务**真的在跑** | 转写（生产读出口）里 `todo_write` 的往返 + `session/stats` 就绪集有 t1 |
+// | 任务**真的在跑** | 转写（生产读出口）里 `todo_write` 的往返 + `agent/stats` 就绪集有 t1 |
 // | 插话**真的被取走处理** | 后续某一轮 **LLM 请求包**里出现插话正文（前端说的每句话模型都看到） |
 // | 插话轮**完整收束** | 历史里有插话的问答、三格用户发言齐 |
-// | 任务**不被挂起** | `session/stats` 就绪集里 t1 始终在（`task.held` 无人写） |
+// | 任务**不被挂起** | `agent/stats` 就绪集里 t1 始终在（`task.held` 无人写） |
 //
 // `task.held` / `res-*` 的 `task.progress` 等事实白盒不再有生产写方；本用例只证
 // 「忙窗那一刻没有判定者、插话那条真的走了消费链」——那需要**真进程**、**真在跑的一轮**、
@@ -35,7 +35,7 @@ import {
   cleanupHomedir,
   startLongLivedCli,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   textOf,
   assert,
   assertEq,
@@ -47,7 +47,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t34';
+const AID = 'e2e-t34';
 
 /** 声明任务的触发串（与 mock 场景 `match` 共用同一个词） */
 const DECLARE = '登记长任务';
@@ -58,10 +58,10 @@ const INTERJECT = '插话：先回答我';
 /** 单条任务声明：只有一个在跑任务 ⇒ 判定结论的 `task_id` 无歧义。 */
 const TODOS = [{ id: 't1', content: '长任务', status: 'in_progress', priority: 'high' }];
 
-/** 就绪集里的任务 id（用户可见面：`session/stats` 的 readyset 投影） */
+/** 就绪集里的任务 id（用户可见面：`agent/stats` 的 readyset 投影） */
 async function readysetTaskIds(api) {
-  const inv = await api.invoke('session/stats', {}, { session_id: SID });
-  assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+  const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+  assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
   const stats = inv.body?.data;
   assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
   return (stats.readyset?.ready ?? []).map((t) => t.task_id);
@@ -113,7 +113,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: SID,
+      agent: AID,
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -122,7 +122,7 @@ export default defineCase(
       await cli.waitGatewayReady();
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const inboxAddr = `${root.replace(/\/+$/, '')}/session/${SID}/inbox`;
+      const inboxAddr = `${root.replace(/\/+$/, '')}/agent/${AID}/inbox`;
 
       // ── 第 1 轮：登记一个在跑任务（就绪集 = 用户可见的任务在场）──────────
       cli.send(`请${DECLARE}`);
@@ -159,12 +159,12 @@ export default defineCase(
 
       // ── 证据 ②：插话轮**完整收束**，历史里三格发言齐 ────────────────────
       await waitFor(async () => {
-        const msgs = await readSessionMessages(cli, SID);
+        const msgs = await readAgentMessages(cli, AID);
         const finals = (msgs ?? []).filter((m) => msgRoleOf(m) === 'assistant').map((m) => textOf(m));
         return finals.some((t) => t.includes('插话已处理'));
       }, { what: '插话轮收束发言落进历史', timeoutMs: 30_000 });
 
-      const msgs = await readSessionMessages(cli, SID);
+      const msgs = await readAgentMessages(cli, AID);
       assert(msgs, '历史应读得到（生产读出口）');
       const userTexts = msgs.filter((m) => msgRoleOf(m) === 'user').map((m) => textOf(m));
       assertEq(

@@ -4,10 +4,10 @@
  * 复现并钉住用户报告的症状：「工具调用结果一直缺失，会话一直往下走时工具一直处于
  * 进行中；刷新后正确」——即**实时模式下丢信息**。
  *
- * 方法：按后端真实变更序（与 `llm::turn::llm_emit_message` / `session/frames.rs::llm_emit_state` /
+ * 方法：按后端真实变更序（与 `llm::turn::llm_emit_message` / `agent/frames.rs::llm_emit_state` /
  * `model/stream.rs::llm_emit_delta`、`chat_loop/state.rs`、`tools/tool_executor.rs` 的广播点逐条对齐；
  * 经  迁移后，
- * 这些广播点发的是 **VDFS 变更**，前端由 `stores/sessionTranscriptSync` 消费）驱动
+ * 这些广播点发的是 **VDFS 变更**，前端由 `stores/agentTranscriptSync` 消费）驱动
  * 真实 store 的落地口，然后断言终态：
  *
  *   1. 结果子节点（role=tool）必须在 store 里；
@@ -39,14 +39,14 @@
  * 这正是要锚定的语义（整条替换会让这种部分帧把 `content` / `type` 一并抹掉）。
  *
  * 传输层（VDFS 变更的解包、读/流协调、resync）由
- * `stores/__tests__/sessionTranscriptSync.spec.ts` 单独钉住；本文件只关心
+ * `stores/__tests__/agentTranscriptSync.spec.ts` 单独钉住；本文件只关心
  * **落地之后** store 的结果。
  */
 
 import { describe, expect, it, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 import {
   NODE_KIND_BODY,
   NODE_KIND_NOTICE,
@@ -54,17 +54,17 @@ import {
   type ChatNode,
 } from '@/schemas/chat_node'
 
-const SID = 'sess1'
+const AID = 'sess1'
 const TURN = 'turn1'
 const REASON = 'reason1'
-const AS_AGENT = { kind: 'agent', id: 'session/main' } as const
+const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
 const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
 const TC = 'tc1' // 工具子骨架节点 id（accumulator 的 node_id，8 字符 llm_short_id 形态）
 const RESULT = 'r1' // 结果子节点 id（uuid）
 
-/** 驱动一条落地帧：与 `sessionTranscriptSync` 消费端交给 store 的形状一致 */
+/** 驱动一条落地帧：与 `agentTranscriptSync` 消费端交给 store 的形状一致 */
 function feed(message: ChatNode): void {
-  useSessionsStore().applyTranscriptMessages(SID, [message])
+  useAgentsStore().applyTranscriptMessages(AID, [message])
 }
 
 beforeEach(() => {
@@ -150,8 +150,8 @@ describe('工具轮实时帧序列 → store 终态', () => {
     // 同一份），因此不带流式占位期的临时标记。
     feed({ id: TURN, principal: AS_AGENT, type: NODE_KIND_SKELETON, status: 'completed' })
 
-    const store = useSessionsStore()
-    const msgs = store.getSessionMessages(SID)
+    const store = useAgentsStore()
+    const msgs = store.getAgentMessages(AID)
     const tc = msgs.find((m) => m.id === TC)
     const result = msgs.find((m) => m.id === RESULT)
     const reason = msgs.find((m) => m.id === REASON)
@@ -190,8 +190,8 @@ describe('工具轮实时帧序列 → store 终态', () => {
     // 终态（状态帧，不带正文）
     feed({ id: RESULT, status: 'completed' })
 
-    const store = useSessionsStore()
-    const result = store.getSessionMessages(SID).find((m) => m.id === RESULT)
+    const store = useAgentsStore()
+    const result = store.getAgentMessages(AID).find((m) => m.id === RESULT)
     expect(result, '流式响应节点必须落 store').toBeTruthy()
     // 回归：`mergeMessagePatch` 曾按 `role=tool` 判定"流式帧全量重发"，
     // 逐片响应因此只剩最后一片（工具卡片有请求、响应是空的）。
@@ -202,33 +202,33 @@ describe('工具轮实时帧序列 → store 终态', () => {
 
 describe('合帧落到 store：一批只推一次版本号', () => {
   it('一批 3 帧 → 版本号只 +1，且正文逐条拼出', () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     const v0 = store.transcriptVersion
 
-    store.applyTranscriptMessages(SID, [
+    store.applyTranscriptMessages(AID, [
       { id: 'm1', principal: AS_AGENT, type: NODE_KIND_BODY, content: 'a' },
       { id: 'm1', delta: 'b' },
       { id: 'm1', delta: 'c' },
     ])
 
     expect(store.transcriptVersion, '一批只提交一次（否则视图要重建 N 次树）').toBe(v0 + 1)
-    expect(store.getSessionMessages(SID).find((m) => m.id === 'm1')?.content).toBe('abc')
+    expect(store.getAgentMessages(AID).find((m) => m.id === 'm1')?.content).toBe('abc')
   })
 
   it('单帧入口与批量入口语义一致（单帧只是批长为 1）', () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     const v0 = store.transcriptVersion
 
-    store.applyTranscriptMessage(SID, { id: 'x1', principal: AS_AGENT, type: NODE_KIND_BODY, content: 'hi' })
+    store.applyTranscriptMessage(AID, { id: 'x1', principal: AS_AGENT, type: NODE_KIND_BODY, content: 'hi' })
     expect(store.transcriptVersion).toBe(v0 + 1)
-    expect(store.getSessionMessages(SID).find((m) => m.id === 'x1')?.content).toBe('hi')
+    expect(store.getAgentMessages(AID).find((m) => m.id === 'x1')?.content).toBe('hi')
   })
 
   it('一批里全是「删除不存在的节点」时不提交（幂等收口不白拷贝）', () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     const v0 = store.transcriptVersion
 
-    store.applyTranscriptMessages(SID, [
+    store.applyTranscriptMessages(AID, [
       { id: 'nope1', status: 'removed' },
       { id: 'nope2', status: 'removed' },
     ])

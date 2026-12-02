@@ -293,11 +293,11 @@ describe('DetailForm info 绑定：只读概览 + open-container', () => {
               id: 'open-container',
               label: '浏览内部（子会话）',
               style: 'primary',
-              payload: { kind: 'session' },
+              payload: { kind: 'agent' },
             },
           ],
         }),
-        node: node({ name: 's1', title: 'S', kind: 'session' }),
+        node: node({ name: 's1', title: 'S', kind: 'agent' }),
         capabilities: { mutable: true },
       },
     })

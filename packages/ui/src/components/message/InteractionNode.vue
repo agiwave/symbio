@@ -4,11 +4,11 @@
   两种子形态由数据契约判别键 `kind` 分派（`schemas/message_prompt.ts`）：
   · `question`：一个或多个问题，可单选 / 多选，含约定选项 `Other`（勾选后自由输入）；
   · `confirm` ：工具名 + 风险等级 + 可选审批摘要 + 参数 + 描述——始终可仅本次批准，
-               服务端列出 `session` / `permanent` 时才显示对应的长期放行。
+               服务端列出 `agent` / `permanent` 时才显示对应的长期放行。
 
   授权范围为什么是平级按钮，而不是「批准」加一个「以后别再问」的复选框：
   `once` 记的是「用户批了**这一次**」（`authz.granted`，一次调用一笔）；
-  `session` 改的是**会话的执行阈值**（同档及以下的工具在本会话里从此不再问）；
+  `agent` 改的是**会话的执行阈值**（同档及以下的工具在本会话里从此不再问）；
   `permanent` 改的是**当前审批卡绑定沙箱档案里的工具授权上限**，同一档案的后续
   会话共享，撤销在沙箱设置中进行。三笔事实的生命周期分别是「一次调用 / 一个会话 /
   一份沙箱档案」，做成复选框就把后两档藏在一次批准里——用户点的是「批准」，后果却是
@@ -23,8 +23,8 @@
 
   提交都经 `RESUME_KEY` 注入的动作打到**父骨架**（`parent_id`）——提问与确认都是
   某个工具调用的一部分，锚点必须是父容器骨架而不是本节点自身。子会话里的提问还要
-  带上 `parent_session_id`，否则恢复会打到父会话。「本会话放行」另走
-  `ALLOW_FOR_SESSION_KEY`，「永久放行」另走 `ALLOW_FOREVER_KEY`：它们改的是
+  带上 `parent_agent_id`，否则恢复会打到父会话。「本会话放行」另走
+  `ALLOW_FOR_AGENT_KEY`，「永久放行」另走 `ALLOW_FOREVER_KEY`：它们改的是
   阈值与授权清单，不是这条消息的恢复。
 -->
 <template>
@@ -131,10 +131,10 @@
           </button>
           <!-- 长期放行只在服务端明确列出 scope 且本次有可抬风险档时出现。 -->
           <button
-            v-if="showSessionScope"
-            class="up-allow-session"
+            v-if="showAgentScope"
+            class="up-allow-agent"
             :disabled="isAnswered"
-            @click="submitAllowForSession"
+            @click="submitAllowForAgent"
           >
             {{ isAnswered ? '已处理' : '本会话同档免问' }}
           </button>
@@ -158,7 +158,7 @@
         <!-- 后果优先：按钮文字只说做什么，作用域在这里一次说清。 -->
         <p v-if="approvalReason" class="up-approval-reason">{{ approvalReason }}</p>
         <p class="up-scope-hint">
-          仅批准只对这一次调用生效，不改变后续权限<template v-if="showSessionScope">；本会话同档免问仅持续到当前会话结束</template><template v-if="showPermanentScope">；此工具永久免问同档会保存到当前审批卡绑定的沙箱档案<template v-if="!confirmPolicy">（当前绑定无效，暂不可保存）</template>，跨会话生效，可在沙箱设置中撤销</template>。
+          仅批准只对这一次调用生效，不改变后续权限<template v-if="showAgentScope">；本会话同档免问仅持续到当前会话结束</template><template v-if="showPermanentScope">；此工具永久免问同档会保存到当前审批卡绑定的沙箱档案<template v-if="!confirmPolicy">（当前绑定无效，暂不可保存）</template>，跨会话生效，可在沙箱设置中撤销</template>。
         </p>
         <!-- 审批控制的是「让不让做」，不是「在隔离环境里做」；未选档使用 default，
              显式 none 才不限制。容器隔离是否成立取决于实际启用的 worker 环境。 -->
@@ -178,7 +178,7 @@
 import { computed, inject, ref } from 'vue'
 import {
   APPROVAL_SCOPE_PERMANENT,
-  APPROVAL_SCOPE_SESSION,
+  APPROVAL_SCOPE_AGENT,
   RESUME_ACTION_ANSWER,
   RESUME_ACTION_APPROVE,
   RESUME_ACTION_REJECT,
@@ -194,12 +194,12 @@ import {
   type MessagePromptEffect,
   type MessagePromptQuestion,
 } from '@/schemas/message_prompt'
-import { RESUME_KEY, ALLOW_FOR_SESSION_KEY, ALLOW_FOREVER_KEY } from '@/composables/useChatConnection'
+import { RESUME_KEY, ALLOW_FOR_AGENT_KEY, ALLOW_FOREVER_KEY } from '@/composables/useChatConnection'
 import { useToast } from '@/composables/useToast'
-import { isSessionRiskLevel, type SessionRiskLevel } from '@/schemas/session_meta'
+import { isAgentRiskLevel, type AgentRiskLevel } from '@/schemas/agent_meta'
 import {
   isWaitingStatus,
-  messageParentSessionId,
+  messageParentAgentId,
   promptOf,
   type MessageFacets,
 } from '@/registry/messageTypes'
@@ -220,7 +220,7 @@ const emit = defineEmits<{
 const resume = inject(RESUME_KEY)
 const { showToast } = useToast()
 /** 「本会话放行」（审批卡第二档）；无人提供时按「没有这一档」处理 */
-const allowForSession = inject(ALLOW_FOR_SESSION_KEY, null)
+const allowForAgent = inject(ALLOW_FOR_AGENT_KEY, null)
 /** 「永久放行」（审批卡第三档）；同样可缺席（嵌入式只读视图） */
 const allowForever = inject(ALLOW_FOREVER_KEY, null)
 
@@ -259,16 +259,16 @@ const approvalTarget = computed(() => {
  *
  * 没有档位就没有「抬到哪一档」可言。校验走契约层词表，不在组件里手写风险字面量。
  */
-const confirmRisk = computed<SessionRiskLevel | null>(() => {
+const confirmRisk = computed<AgentRiskLevel | null>(() => {
   const raw = confirmPrompt.value?.risk_level
-  return isSessionRiskLevel(raw) ? raw : null
+  return isAgentRiskLevel(raw) ? raw : null
 })
 
 /** 服务端明确列出的范围；旧卡 / 未知值不会补出任何长期授权。 */
 const approvalScopes = computed(() => approvalScopesOf(confirmPrompt.value?.approval_scopes))
 const approvalReason = computed(() => approvalReasonOf(confirmPrompt.value?.approval_reason))
-const showSessionScope = computed(
-  () => !!confirmRisk.value && approvalScopes.value.includes(APPROVAL_SCOPE_SESSION),
+const showAgentScope = computed(
+  () => !!confirmRisk.value && approvalScopes.value.includes(APPROVAL_SCOPE_AGENT),
 )
 const showPermanentScope = computed(
   () => !!confirmRisk.value && approvalScopes.value.includes(APPROVAL_SCOPE_PERMANENT),
@@ -346,7 +346,7 @@ function submitConfirm(approved: boolean) {
     targetId: anchorId,
     action: approved ? RESUME_ACTION_APPROVE : RESUME_ACTION_REJECT,
     reason: approved ? undefined : MESSAGE_REJECT_REASON,
-    targetSessionId: messageParentSessionId(props.node),
+    targetAgentId: messageParentAgentId(props.node),
   })
 }
 
@@ -358,18 +358,18 @@ function submitConfirm(approved: boolean) {
  * ——否则本次恢复仍按旧阈值判，用户会觉得「点了放行又弹了一次」。
  *
  * 抬阈值失败**不拦批准**：那只是「以后不再问」没生效，本次批准仍然有效；拦住它
- * 等于让一次写失败把用户挡在门外。此时错误由写入口记日志（`useSessionOptionBar`
+ * 等于让一次写失败把用户挡在门外。此时错误由写入口记日志（`useAgentOptionBar`
  * 同一条口径），用户看得见的是「还是问了」。
  *
- * 无人提供这一档（`allowForSession` 为 null，如嵌入式的只读视图）就当它不存在：
- * 按钮在模板里靠 `showSessionScope` 显示，这里再挡一次是防「有按钮没接线」。
+ * 无人提供这一档（`allowForAgent` 为 null，如嵌入式的只读视图）就当它不存在：
+ * 按钮在模板里靠 `showAgentScope` 显示，这里再挡一次是防「有按钮没接线」。
  */
-async function submitAllowForSession() {
-  if (!showSessionScope.value) return
+async function submitAllowForAgent() {
+  if (!showAgentScope.value) return
   const risk = confirmRisk.value
-  if (!risk || !allowForSession) return
+  if (!risk || !allowForAgent) return
   try {
-    await allowForSession(risk)
+    await allowForAgent(risk)
   } catch (e) {
     // 抬阈值失败不拦本次批准（理由见函数文档），但必须让用户知道
     // 「本会话放行」没写进去——否则界面照常推进，用户误以为以后都不问了。
@@ -423,7 +423,7 @@ function submitQuestions() {
     targetId: anchorId,
     action: RESUME_ACTION_ANSWER,
     answer: { answers },
-    targetSessionId: messageParentSessionId(props.node),
+    targetAgentId: messageParentAgentId(props.node),
   })
 }
 </script>
@@ -620,7 +620,7 @@ function submitQuestions() {
   gap: 0.5rem;
 }
 .up-approve,
-.up-allow-session,
+.up-allow-agent,
 .up-allow-forever,
 .up-reject {
   flex: 1;
@@ -639,14 +639,14 @@ function submitQuestions() {
    工具的长期免问，比批一次更宽，不该和主按钮抢同一种视觉重量（也避免误点）。
    两档之间不再分视觉层级：它们的作用域不同（会话 / 跨会话），不是一个比另一个
    「更危险」的简单序——把宽度压成灰度只会诱导用户点那个看起来更轻的。 */
-.up-allow-session,
+.up-allow-agent,
 .up-allow-forever {
   background: var(--color-option-bg);
   border-color: var(--color-option-border);
   color: var(--text-primary);
 }
 .up-approve:disabled,
-.up-allow-session:disabled,
+.up-allow-agent:disabled,
 .up-allow-forever:disabled,
 .up-reject:disabled {
   cursor: default;

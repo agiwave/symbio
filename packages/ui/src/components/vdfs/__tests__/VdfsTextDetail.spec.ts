@@ -32,7 +32,7 @@ function file(path: string): VdfsItem {
   }
 }
 
-const WD = '@vfs/session/s1/workdir'
+const WD = '@vfs/agent/s1/workdir'
 
 describe('VdfsTextDetail：正文到达后显示 / 编辑中不被覆盖', () => {
   it('挂载时正文还没到（data 为空），到达后编辑器里就是它', async () => {

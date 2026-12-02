@@ -133,11 +133,11 @@ pub mod decl {
 
     /// 一个会话——它从构造那一刻起手里就只有一张 `Arc<Frozen>`（「按会话注入」
     /// 与进程级记忆化只在开幕时机上有分歧，这一格类型两边相同）。
-    pub struct Session {
+    pub struct Agent {
         table: Arc<Frozen>,
     }
 
-    impl Session {
+    impl Agent {
         pub fn new(table: Arc<Frozen>) -> Self {
             Self { table }
         }
@@ -149,7 +149,7 @@ pub mod decl {
     }
 }
 
-use decl::{Builder, FactDecl, Frozen, Gap, RowDecl, Session};
+use decl::{Builder, FactDecl, Frozen, Gap, RowDecl, Agent};
 
 /// **它编译得过，而且本文件不判它红**——一个绕开 `Builder` 的进程级注册通道。
 ///
@@ -245,8 +245,8 @@ fn main() {
         owes: "user.message",
     });
     let shared = b3.seal().expect("单行表：装载不该有缺口");
-    let sessions: Vec<Session> = (0..3)
-        .map(|_| Session::new(Arc::clone(&shared)))
+    let agents: Vec<Agent> = (0..3)
+        .map(|_| Agent::new(Arc::clone(&shared)))
         .collect();
     assert_eq!(Arc::strong_count(&shared), 4, "1 份原表 + 3 场会话");
     // `Arc::get_mut` 是拿到 `&mut Frozen` 的**唯一**类型面通道；共享之下恒 `None`。
@@ -256,7 +256,7 @@ fn main() {
         Arc::get_mut(&mut handle).is_none(),
         "多会话共享下拿不到 &mut Frozen ⇒ 注册口在运行期不可达"
     );
-    for s in &sessions {
+    for s in &agents {
         assert_eq!(s.table().rows().len(), 1, "每一场会话读到的都是同一张冻结表");
     }
     println!("  正面：3 场会话共享一张表，&mut 通道恒不可达（strong_count=4）");
@@ -294,7 +294,7 @@ fn main() {
 
 #[cfg(feature = "should_not_compile")]
 mod must_fail {
-    use super::decl::{Builder, FactDecl, RowDecl, Session};
+    use super::decl::{Builder, FactDecl, RowDecl, Agent};
     use std::sync::Arc;
 
     /// (a) 装载完了又要注册一格——E0382：`b` 已在 `seal()` 处被移走。
@@ -312,7 +312,7 @@ mod must_fail {
     }
 
     /// (b) 经会话持有的表注册——E0599：`Frozen` 没有 `row` 方法（读侧只有 `&self`）。
-    pub fn register_through_session(s: &Session) {
+    pub fn register_through_agent(s: &Agent) {
         s.table().row(RowDecl {
             name: "late-row",
             owes: "user.message",

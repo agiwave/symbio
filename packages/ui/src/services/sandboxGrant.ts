@@ -10,11 +10,11 @@
  */
 
 import { ROUTE_SANDBOX_GRANT } from '@/constants/routes.gen'
-import type { SessionRiskLevel } from '@/schemas/session_meta'
+import type { AgentRiskLevel } from '@/schemas/agent_meta'
 import { callPlugin } from './plugin'
 
 /** 授权清单（后端 `ApprovalGrants` 的线上形态：工具名 → 允许的最高风险档）。 */
-export type ApprovalGrantMap = Record<string, SessionRiskLevel>
+export type ApprovalGrantMap = Record<string, AgentRiskLevel>
 
 /** 对齐后端 `symbio-plugin-sandbox/src/plugin.rs::GrantRequest`。 */
 export interface SandboxGrantRequest {
@@ -23,7 +23,7 @@ export interface SandboxGrantRequest {
   /** 能力名（canonical name）——审批卡的 `tool_name` 原样回传。 */
   tool: string
   /** 这次调用的风险档；上限抬到它，同档及以下从此不问。 */
-  risk: SessionRiskLevel
+  risk: AgentRiskLevel
 }
 
 /** 对齐后端 `sandbox/grant` 的响应。 */
@@ -35,14 +35,14 @@ export interface SandboxGrantResponse {
 /**
  * 把某个档案里该工具的授权上限抬到 `risk`（**只抬不降**，由后端保证）。
  *
- * `sessionId` 仍随控制请求信封发送，用于宿主会话上下文；写入归属由显式
+ * `agentId` 仍随控制请求信封发送，用于宿主会话上下文；写入归属由显式
  * `profileId` 决定。返回后端写后的档案与整张清单，不把请求回显冒充结果。
  */
 export async function grantSandboxToolForever(
-  sessionId: string,
+  agentId: string,
   profileId: string,
   tool: string,
-  risk: SessionRiskLevel,
+  risk: AgentRiskLevel,
 ): Promise<SandboxGrantResponse> {
   if (typeof profileId !== 'string' || !profileId.trim()) {
     throw new Error('审批卡缺少有效的沙箱档案绑定，请刷新审批卡或重新发起工具调用后再试')
@@ -52,6 +52,6 @@ export async function grantSandboxToolForever(
     ROUTE_SANDBOX_GRANT,
     body,
     30_000,
-    { session_id: sessionId, origin: 'sandbox-grant' },
+    { agent_id: agentId, origin: 'sandbox-grant' },
   )
 }

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * 会话头的「变更」抽屉（`session/changes` → `SessionChangesList`）。
+ * 会话头的「变更」抽屉（`agent/changes` → `AgentChangesList`）。
  *
- * 钉的是**装配**，不是排版（排版由 `SessionChangesList.spec.ts` 单独钉）：
+ * 钉的是**装配**，不是排版（排版由 `AgentChangesList.spec.ts` 单独钉）：
  *
  * 1. **读的时刻**：面板关着不读；打开读一次；切会话作废重读；一轮跑完重读。
  *    变更清单是一次投影（要扫 `artifact.added`），按时间轮询等于把成本乘上秒数。
@@ -27,16 +27,16 @@ interface FakeStore {
 }
 
 const hoisted = vi.hoisted(() => ({
-  readSessionStats: vi.fn(),
-  readSessionChanges: vi.fn(),
+  readAgentStats: vi.fn(),
+  readAgentChanges: vi.fn(),
 }))
 
 // 假 store 必须**响应式**：`isActiveWorking` 的轮末重读靠 watch 追。
-vi.mock('@/stores/sessions', async () => {
+vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
     activeId: 's1',
-    activeAddr: '@vfs/session/s1',
+    activeAddr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',
     isActiveWorking: false,
@@ -44,11 +44,11 @@ vi.mock('@/stores/sessions', async () => {
     refreshInbox: vi.fn(async () => {}),
     rename: vi.fn(async () => {}),
   })
-  return { useSessionsStore: () => store }
+  return { useAgentsStore: () => store }
 })
 
-vi.mock('@/services/sessionStats', () => ({ readSessionStats: hoisted.readSessionStats }))
-vi.mock('@/services/sessionChanges', () => ({ readSessionChanges: hoisted.readSessionChanges }))
+vi.mock('@/services/agentStats', () => ({ readAgentStats: hoisted.readAgentStats }))
+vi.mock('@/services/agentChanges', () => ({ readAgentChanges: hoisted.readAgentChanges }))
 vi.mock('../ModelChatPanel.vue', () => ({
   default: { name: 'ModelChatPanel', template: '<div class="fake-chat" />' },
 }))
@@ -56,11 +56,11 @@ vi.mock('@/components/vdfs/VdfsActions.vue', () => ({
   default: { name: 'VdfsActions', template: '<div class="fake-actions" />' },
 }))
 
-import { useSessionsStore } from '@/stores/sessions'
-import ChatMainPanel from '../session/ChatMainPanel.vue'
-import type { ChangeRow } from '@/services/sessionChanges'
+import { useAgentsStore } from '@/stores/agents'
+import ChatMainPanel from '../agent/ChatMainPanel.vue'
+import type { ChangeRow } from '@/services/agentChanges'
 
-const store = useSessionsStore() as unknown as FakeStore
+const store = useAgentsStore() as unknown as FakeStore
 
 function row(over: Partial<ChangeRow> = {}): ChangeRow {
   return {
@@ -73,13 +73,13 @@ function row(over: Partial<ChangeRow> = {}): ChangeRow {
   }
 }
 
-function ledger(rows: ChangeRow[] = [row()], sessionId = 's1') {
-  return { session_id: sessionId, has_wal: true, readable: true, rows }
+function ledger(rows: ChangeRow[] = [row()], agentId = 's1') {
+  return { agent_id: agentId, has_wal: true, readable: true, rows }
 }
 
 function stats() {
   return {
-    session_id: 's1',
+    agent_id: 's1',
     has_wal: true,
     panel: { title: '会话读数', sections: [] },
   }
@@ -100,12 +100,12 @@ async function openChanges(w: VueWrapper) {
 }
 
 beforeEach(() => {
-  hoisted.readSessionStats.mockReset()
-  hoisted.readSessionStats.mockResolvedValue(stats())
-  hoisted.readSessionChanges.mockReset()
-  hoisted.readSessionChanges.mockResolvedValue(ledger())
+  hoisted.readAgentStats.mockReset()
+  hoisted.readAgentStats.mockResolvedValue(stats())
+  hoisted.readAgentChanges.mockReset()
+  hoisted.readAgentChanges.mockResolvedValue(ledger())
   store.activeId = 's1'
-  store.activeAddr = '@vfs/session/s1'
+  store.activeAddr = '@vfs/agent/s1'
   store.isActiveWorking = false
   store.loadMessages.mockClear()
   store.refreshInbox.mockClear()
@@ -119,11 +119,11 @@ describe('ChatMainPanel：变更抽屉', () => {
   it('关着不读（没有消费方）；打开读一次，行由后端字段直接排版', async () => {
     const w = mountPanel()
     await flushPromises()
-    expect(hoisted.readSessionChanges, '面板关着就不该花一次投影').not.toHaveBeenCalled()
+    expect(hoisted.readAgentChanges, '面板关着就不该花一次投影').not.toHaveBeenCalled()
 
     await openChanges(w)
 
-    expect(hoisted.readSessionChanges).toHaveBeenCalledWith('s1')
+    expect(hoisted.readAgentChanges).toHaveBeenCalledWith('s1')
     expect(w.find('.reading-drawer .drawer-title').text()).toBe('变更')
     expect(w.find('.change-row').text()).toContain('docs/a.md')
     expect(w.find('.change-row').text()).toContain('写入')
@@ -137,7 +137,7 @@ describe('ChatMainPanel：变更抽屉', () => {
     await w.find('.change-row').trigger('click')
 
     expect(w.emitted('effect')?.[0]).toEqual([
-      { kind: 'reveal', address: '@vfs/session/s1/workdir/docs/a.md' },
+      { kind: 'reveal', address: '@vfs/agent/s1/workdir/docs/a.md' },
     ])
   })
 
@@ -147,11 +147,11 @@ describe('ChatMainPanel：变更抽屉', () => {
     await openChanges(w)
     expect(w.find('.change-row').text()).toContain('docs/a.md')
 
-    hoisted.readSessionChanges.mockResolvedValue(ledger([row({ path: 'src/b.rs', address: 'workdir/src/b.rs' })], 's2'))
+    hoisted.readAgentChanges.mockResolvedValue(ledger([row({ path: 'src/b.rs', address: 'workdir/src/b.rs' })], 's2'))
     store.activeId = 's2'
     await flushPromises()
 
-    expect(hoisted.readSessionChanges).toHaveBeenLastCalledWith('s2')
+    expect(hoisted.readAgentChanges).toHaveBeenLastCalledWith('s2')
     const text = w.find('.changes-list').text()
     expect(text).toContain('src/b.rs')
     expect(text, '旧会话的行不能留在新会话的抽屉里').not.toContain('docs/a.md')
@@ -175,14 +175,14 @@ describe('ChatMainPanel：变更抽屉', () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
-    expect(hoisted.readSessionChanges).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentChanges).toHaveBeenCalledTimes(1)
 
     store.isActiveWorking = true
     await flushPromises()
-    expect(hoisted.readSessionChanges).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentChanges).toHaveBeenCalledTimes(1)
 
     store.isActiveWorking = false
     await flushPromises()
-    expect(hoisted.readSessionChanges).toHaveBeenCalledTimes(2)
+    expect(hoisted.readAgentChanges).toHaveBeenCalledTimes(2)
   })
 })

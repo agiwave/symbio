@@ -51,7 +51,7 @@ fn env() -> EffectEnv<'static> {
     EffectEnv {
         anchor: "t3",
         user_seq: 42,
-        principal: "session/a",
+        principal: "agent/a",
         source: "user",
         snapshot: &[],
         applied: &[],
@@ -88,8 +88,8 @@ fn declared_tool_produces_draft_with_anchor() {
     assert_eq!(d.key, "r-t3-call-1");
     assert_eq!(d.produced_by, Some(42));
 
-    let event = draft_into_event("session/a".to_string(), d.clone());
-    assert_eq!(event.actor, "session/a");
+    let event = draft_into_event("agent/a".to_string(), d.clone());
+    assert_eq!(event.actor, "agent/a");
     assert_eq!(event.event_id, "r-t3-call-1");
     assert_eq!(event.kind, "test.recorded");
     assert_eq!(event.entity, Entity::Task);
@@ -163,7 +163,7 @@ fn facts_chain_snapshot_then_applied() {
     let env = EffectEnv {
         anchor: "t3",
         user_seq: 42,
-        principal: "session/a",
+        principal: "agent/a",
         source: "user",
         snapshot: &snapshot,
         applied: &applied,
@@ -221,7 +221,7 @@ fn before_req<'a>(
         tool: "local/notes_add",
         call_id: "call-9",
         args,
-        principal: "session/a",
+        principal: "agent/a",
         declared,
         facts,
         readings: BeforeReadings {
@@ -253,6 +253,6 @@ fn a_declared_judgement_refuses_with_its_own_semantics() {
     let req = before_req(&[TEST_GATE], &args, &[], true);
     let refusal = apply_before(&req).expect("已收回必须被拒");
     assert_eq!(refusal.gate, "测试闸");
-    assert_eq!(refusal.reason, "session/a 已被收回");
+    assert_eq!(refusal.reason, "agent/a 已被收回");
     assert!(!refusal.notes_delegation);
 }

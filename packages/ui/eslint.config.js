@@ -140,8 +140,8 @@ export default tseslint.config(
       // 组件内改 prop 是 Vue 的分层违规：props 是单向数据流，改了父组件不知情。
       // 它与「service 反向依赖 store」是同一类问题——绕过了拥有者。
       'vue/no-mutating-props': 'error',
-      // 关掉「组件名必须多词」：本项目的 `Session.vue` / `About.vue` 是领域名而非
-      // HTML 元素名，改名为 `TheSession` 只为满足一条防碰撞启发式，不划算。
+      // 关掉「组件名必须多词」：本项目的 `Agent.vue` / `About.vue` 是领域名而非
+      // HTML 元素名，改名为 `TheAgent` 只为满足一条防碰撞启发式，不划算。
       // （真与 HTML 元素冲突时 vue/essential 的其它规则会报。）
       'vue/multi-word-component-names': 'off',
       // 其余风格规则一律不加：风格交给 vue-tsc 与既有审计，

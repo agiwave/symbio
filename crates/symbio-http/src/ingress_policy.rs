@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use symbio_platform::kernel::vdfs::{
     vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
 };
-use symbio_platform::sdk::keys::{SESSION_ID, SOURCE_PRINCIPAL, TRACE_ID};
+use symbio_platform::sdk::keys::{AGENT_ID, SOURCE_PRINCIPAL, TRACE_ID};
 use symbio_platform::sdk::vdfs::declared_addr_root;
 use symbio_plugin_api::routes::{
     ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_ROOT,
@@ -24,7 +24,7 @@ const IDEMPOTENCY_TTL: Duration = Duration::from_secs(600);
 const IDEMPOTENCY_CAPACITY: usize = 4096;
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 200;
 const MAX_TRACE_ID_BYTES: usize = 200;
-const MAX_SESSION_ID_BYTES: usize = 128;
+const MAX_AGENT_ID_BYTES: usize = 128;
 
 /// 外部 Model 实时通道允许接收的会话地址域。
 #[derive(Debug, Clone)]
@@ -82,16 +82,16 @@ pub fn authorize_model_message_at(
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim_start_matches('/');
-    let session_id = message
+    let agent_id = message
         .metadata
-        .get(SESSION_ID.name())
+        .get(AGENT_ID.name())
         .and_then(Value::as_str);
-    if let Some(session_id) = session_id {
-        validate_session_id(session_id)?;
+    if let Some(agent_id) = agent_id {
+        validate_agent_id(agent_id)?;
     }
-    let domain = match session_id {
-        Some(session_id) => format!("{root}/session/{session_id}"),
-        None => format!("{root}/session"),
+    let domain = match agent_id {
+        Some(agent_id) => format!("{root}/agent/{agent_id}"),
+        None => format!("{root}/agent"),
     };
     let scope = ModelRealtimeScope {
         root: root.to_string(),
@@ -113,9 +113,9 @@ pub fn authorize_model_message_at(
         ROUTE_EVENT_BUS_SUBSCRIBE => {}
         ROUTE_VDFS_LIST | ROUTE_VDFS_TREE | ROUTE_VDFS_STAT | ROUTE_VDFS_READ
         | ROUTE_VDFS_SEARCH | ROUTE_VDFS_WATCH | ROUTE_VDFS_UNWATCH => {
-            authorize_scoped_path(&mut message.payload, root, session_id)?;
+            authorize_scoped_path(&mut message.payload, root, agent_id)?;
         }
-        ROUTE_VDFS_WRITE => authorize_inbox_write(&mut message.payload, root, session_id)?,
+        ROUTE_VDFS_WRITE => authorize_inbox_write(&mut message.payload, root, agent_id)?,
         _ => return Err(format!("外部 Model 不允许调用: {path}")),
     }
 
@@ -129,10 +129,10 @@ pub fn authorize_model_message_at(
         SOURCE_PRINCIPAL.name().to_string(),
         Value::String("person/gateway".to_string()),
     );
-    if let Some(session_id) = session_id {
+    if let Some(agent_id) = agent_id {
         metadata.insert(
-            SESSION_ID.name().to_string(),
-            Value::String(session_id.to_string()),
+            AGENT_ID.name().to_string(),
+            Value::String(agent_id.to_string()),
         );
     }
     message.metadata = Value::Object(metadata);
@@ -142,18 +142,18 @@ pub fn authorize_model_message_at(
 fn authorize_scoped_path(
     payload: &mut Value,
     root: &str,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> Result<(), String> {
     let Some(raw) = payload.get("path").and_then(Value::as_str) else {
         return Err("VDFS 调用缺少 path".to_string());
     };
     let normalized = vdfs_normalize_path(raw);
-    if !valid_scoped_addr(raw, root, &format!("{root}/session")) {
+    if !valid_scoped_addr(raw, root, &format!("{root}/agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
-    if let Some(wanted) = session_id {
-        if session_of(&normalized, root).as_deref() != Some(wanted) {
-            return Err("session_id 与地址所属会话不一致".to_string());
+    if let Some(wanted) = agent_id {
+        if agent_of(&normalized, root).as_deref() != Some(wanted) {
+            return Err("agent_id 与地址所属会话不一致".to_string());
         }
     }
     if let Some(before) = payload.get("before") {
@@ -161,26 +161,26 @@ fn authorize_scoped_path(
             let Some(before) = before.as_str() else {
                 return Err("分页游标必须是地址".to_string());
             };
-            if !valid_scoped_addr(before, root, &format!("{root}/session"))
-                || session_id.is_some_and(|wanted| {
-                    session_of(&vdfs_normalize_path(before), root).as_deref() != Some(wanted)
+            if !valid_scoped_addr(before, root, &format!("{root}/agent"))
+                || agent_id.is_some_and(|wanted| {
+                    agent_of(&vdfs_normalize_path(before), root).as_deref() != Some(wanted)
                 })
             {
                 return Err("分页游标越出会话地址域".to_string());
             }
         }
     }
-    let is_session_config = {
+    let is_agent_config = {
         #[cfg(windows)]
         {
-            normalized.eq_ignore_ascii_case(&format!("{root}/session/PLUGIN.yml"))
+            normalized.eq_ignore_ascii_case(&format!("{root}/agent/PLUGIN.yml"))
         }
         #[cfg(not(windows))]
         {
-            normalized == format!("{root}/session/PLUGIN.yml")
+            normalized == format!("{root}/agent/PLUGIN.yml")
         }
     };
-    if is_session_config {
+    if is_agent_config {
         return Err("外部 Model 不能读取会话配置正文".to_string());
     }
     payload["path"] = Value::String(normalized);
@@ -190,7 +190,7 @@ fn authorize_scoped_path(
 fn authorize_inbox_write(
     payload: &mut Value,
     root: &str,
-    session_id: Option<&str>,
+    agent_id: Option<&str>,
 ) -> Result<(), String> {
     let Some(raw) = payload.get("path").and_then(Value::as_str) else {
         return Err("VDFS 调用缺少 path".to_string());
@@ -200,15 +200,15 @@ fn authorize_inbox_write(
     {
         return Err("外部 Model 只能向收件箱写入文本".to_string());
     }
-    if !valid_scoped_addr(raw, root, &format!("{root}/session")) {
+    if !valid_scoped_addr(raw, root, &format!("{root}/agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     let normalized = vdfs_normalize_path(raw);
-    let Some(owner) = session_of(&normalized, root) else {
+    let Some(owner) = agent_of(&normalized, root) else {
         return Err("收件箱缺少所属会话".to_string());
     };
-    if normalized != format!("{root}/session/{owner}/inbox")
-        || session_id.is_some_and(|wanted| wanted != owner)
+    if normalized != format!("{root}/agent/{owner}/inbox")
+        || agent_id.is_some_and(|wanted| wanted != owner)
     {
         return Err("外部 Model 只能写入会话收件箱".to_string());
     }
@@ -216,29 +216,29 @@ fn authorize_inbox_write(
     Ok(())
 }
 
-fn validate_session_id(session_id: &str) -> Result<(), String> {
-    if session_id.is_empty()
-        || session_id.len() > MAX_SESSION_ID_BYTES
-        || session_id.contains(['/', '\\'])
-        || session_id.chars().any(char::is_control)
-        || matches!(session_id, "." | "..")
+fn validate_agent_id(agent_id: &str) -> Result<(), String> {
+    if agent_id.is_empty()
+        || agent_id.len() > MAX_AGENT_ID_BYTES
+        || agent_id.contains(['/', '\\'])
+        || agent_id.chars().any(char::is_control)
+        || matches!(agent_id, "." | "..")
     {
-        return Err("session_id 形状不合法".to_string());
+        return Err("agent_id 形状不合法".to_string());
     }
     #[cfg(windows)]
-    if session_id.ends_with(['.', ' ']) {
-        return Err("session_id 形状不合法".to_string());
+    if agent_id.ends_with(['.', ' ']) {
+        return Err("agent_id 形状不合法".to_string());
     }
     Ok(())
 }
 
-fn session_of(addr: &str, root: &str) -> Option<String> {
-    let rest = addr.strip_prefix(&format!("{root}/session/"))?;
+fn agent_of(addr: &str, root: &str) -> Option<String> {
+    let rest = addr.strip_prefix(&format!("{root}/agent/"))?;
     if rest.is_empty() {
         return None;
     }
     let id = rest.split('/').next()?;
-    validate_session_id(id).ok()?;
+    validate_agent_id(id).ok()?;
     Some(id.to_string())
 }
 
@@ -265,7 +265,7 @@ fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
     {
         return false;
     }
-    normalized == domain || session_of(&normalized, root).is_some()
+    normalized == domain || agent_of(&normalized, root).is_some()
 }
 
 #[cfg(windows)]

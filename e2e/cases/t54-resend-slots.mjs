@@ -21,8 +21,8 @@ import './_selfrun.mjs';
 //
 // | 断言 | 唯一能看见它的地方 |
 // |---|---|
-// | 首批建了 N 个调用节点，重发**没有新建**（复用 id ⇒ 不重复卡片） | 实时面 `subscribeSessionRealtime`（与前端同构） |
-// | 转写里**恰好 M 个**工具调用节点（未触碰的播种槽位不得产出） | 生产读出口 `readSessionMessages` |
+// | 首批建了 N 个调用节点，重发**没有新建**（复用 id ⇒ 不重复卡片） | 实时面 `subscribeAgentRealtime`（与前端同构） |
+// | 转写里**恰好 M 个**工具调用节点（未触碰的播种槽位不得产出） | 生产读出口 `readAgentMessages` |
 // | 重发产出**复用首批的节点 id**（前缀复用，非新建） | 实时面首批到达序 + 转写 id |
 // | 不留名字 / 参数全空的幽灵调用 | 转写（`name` 与参数正文） |
 // | 有请求必有响应（含重发批） | `assertTranscriptInvariants` |
@@ -40,7 +40,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   dialogFaceOff,
   waitFor,
   assert,
@@ -49,8 +49,8 @@ import {
   nextPort,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
-  createSession,
+  readAgentMessages,
+  createAgent,
   sendInbox,
   assertTranscriptInvariants,
   textOf,
@@ -58,7 +58,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t54';
+const AID = 'e2e-t54';
 /** 首批：吐 N 个工具调用增量后中途 destroy（N > M，才逼得出「未触碰槽位」这条） */
 const FIRST_CALLS = 3;
 /** 重发批：只产出 M 个调用并正常收尾（M < N） */
@@ -130,7 +130,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t54',
+      agent: 'unused-t54',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -139,12 +139,12 @@ export default defineCase(
       await cli.waitGatewayReady();
 
       // ① 订阅实时面（**发消息之前**，不漏首批节点帧）
-      rt = await subscribeSessionRealtime(cli, { sessionId: SID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
       // ② 会话先建出来（收件箱是会话内部的集合），再经 HTTP 边界发起对话：
-      //    收件箱地址面（会话目标挂在 metadata.session_id）
-      await createSession(cli, SID, { workdir: hd.workdir });
-      const send = await sendInbox(cli, SID, '断流重发测试', { workdir: hd.workdir });
+      //    收件箱地址面（会话目标挂在 metadata.agent_id）
+      await createAgent(cli, AID, { workdir: hd.workdir });
+      const send = await sendInbox(cli, AID, '断流重发测试', { workdir: hd.workdir });
       assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);
 
       // ③ 等本轮收敛：**收束正文**在实时面上到达终态（断流 + 重发 + 工具轮都在这一轮里）。
@@ -175,7 +175,7 @@ export default defineCase(
       );
 
       // ── 断言 ②③：转写里恰好 M 个调用，且复用首批的节点 id（前缀复用）──
-      const msgs = await readSessionMessages(cli, SID);
+      const msgs = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs, 'T54');
       const toolCalls = (msgs ?? []).filter((m) => msgTypeOf(m) === 'tool_call');
       assertEq(

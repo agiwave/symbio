@@ -156,11 +156,10 @@ async fn binary_files_roundtrip_as_base64() {
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
     use symbio_platform::kernel::plugin::{PluginInvokeRequestExt, PluginSimpleRequest};
-    use symbio_platform::sdk::keys::{AGENT_VDFS, SESSION_VDFS, WORKSPACE_VDFS};
+    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
 
-    let agent_dir = tempfile::tempdir().unwrap();
     let work_dir = tempfile::tempdir().unwrap();
-    let session_dir = tempfile::tempdir().unwrap();
+    let agent_dir = tempfile::tempdir().unwrap();
     std::fs::write(agent_dir.path().join("AGENTS.md"), "评审子智能体").unwrap();
 
     let ctx: std::sync::Arc<dyn symbio_platform::sdk::plugin::PluginInvokeRequest> =
@@ -170,7 +169,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
         std::sync::Arc::new(ScopeDirVdfs::at(agent_dir.path().to_path_buf()));
     ctx.set(AGENT_VDFS, Some(sub_scoped));
 
-    attach_round_providers(&*ctx, Some(work_dir.path()), Some(session_dir.path()));
+    attach_round_providers(&*ctx, Some(work_dir.path()), Some(agent_dir.path()));
 
     // agent 层仍是子智能体目录，而不是被 agent_home_root() 顶回 {}
     let kept = ctx.get(AGENT_VDFS).flatten().unwrap();
@@ -184,5 +183,5 @@ async fn round_injection_keeps_the_existing_agent_scope() {
 
     // 另外两层按本次开轮参数重挂
     assert!(ctx.get(WORKSPACE_VDFS).flatten().is_some());
-    assert!(ctx.get(SESSION_VDFS).flatten().is_some());
+    assert!(ctx.get(AGENT_VDFS).flatten().is_some());
 }

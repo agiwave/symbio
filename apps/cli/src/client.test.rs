@@ -14,7 +14,7 @@ fn vdfs_change_is_booked_as_change_not_bad() {
     let got = bus_frame_of(
         frame(
             EVENT_BUS_KIND_VDFS,
-            json!({ "path": "root/session/s1", "data": null }),
+            json!({ "path": "root/agent/s1", "data": null }),
         ),
         &metrics,
     );

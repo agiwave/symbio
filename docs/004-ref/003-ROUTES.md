@@ -22,8 +22,8 @@ lists: [route-contracts=owner]
 
 | 地址 | 调用方 | 返回类型 | 备注 |
 |---|---|---|---|
-| `classify/decide` | `session`（编排层） | `Verdict` | 契约 `DecideRequest` / `Verdict` 见 `symbio_platform::sdk::dialog`；不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环 |
-| `compose/wording` | `session`（编排层） | `String` | 空串 = 没有对话面文本（平凡值），调用方据此不写节点 |
+| `classify/decide` | `agent`（编排层） | `Verdict` | 契约 `DecideRequest` / `Verdict` 见 `symbio_platform::sdk::dialog`；不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环 |
+| `compose/wording` | `agent`（编排层） | `String` | 空串 = 没有对话面文本（平凡值），调用方据此不写节点 |
 | `event_bus/ping` | 仓内无调用方 | pong + 当前订阅数 | 存活探测 |
 | `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs/watch` 配对（曾漏后者） |
 | `gateway/status` | 前端（进程内 route，不经 HTTP） | 运行状态 JSON | `gateway/*` 显式排除于只读白名单 |
@@ -31,14 +31,14 @@ lists: [route-contracts=owner]
 | `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
-| `hook/fire` | `session`（工具执行器）等插件 | `SimpleResponse` | 生命周期点调用；宿主常量 `crate::routes::ROUTE_HOOK_FIRE` |
+| `hook/fire` | `agent`（工具执行器）等插件 | `SimpleResponse` | 生命周期点调用；宿主常量 `crate::routes::ROUTE_HOOK_FIRE` |
 | `hook/list` | 仓内无调用方 | hook 清单 | — |
 | `hook/register` | 仓内无调用方 | `SimpleResponse` | — |
 | `sandbox/grant` | 前端（`services/sandboxGrant.ts`，可信 Manager） | `{profile_id, grants}` | 把指定沙箱档案对某工具的永久放行上限抬到请求风险档；策略与持久化由 sandbox 拥有，执行仍须经平台审批闸门 |
 | `sandbox/grants` | 前端（可信 Manager） | `{profile_id, grants}` | 读指定档案当前持久化授权；不接受 Model 身份 |
 | `sandbox/revoke` | 前端（可信 Manager） | `{profile_id, grants}` | 撤销指定档案对某工具的永久放行；仅管理面可调用 |
-| `session/changes` | 前端（`services/sessionChanges.ts`，会话头「变更」抽屉）/ e2e | `SessionChanges` | 只读读数：本会话改过的文件（`artifact.added` 的投影）；行呈现就绪（`{path, address, op, label, turn, changes}`），前端不解析工具参数；`address` 是**相对会话容器**的 `workdir/<path>`（与会话地址拼成完整地址）；`has_wal` / `readable` 把「没跑过」「不给看」「没改过」分成三种空 |
-| `session/stats` | 前端（`services/sessionStats.ts`）/ CLI（`client.rs`） | `SessionStats` | 只读读数；不得另写统计口径（DE-016 §4 复算判据） |
+| `agent/changes` | 前端（`services/agentChanges.ts`，会话头「变更」抽屉）/ e2e | `AgentChanges` | 只读读数：本会话改过的文件（`artifact.added` 的投影）；行呈现就绪（`{path, address, op, label, turn, changes}`），前端不解析工具参数；`address` 是**相对会话容器**的 `workdir/<path>`（与会话地址拼成完整地址）；`has_wal` / `readable` 把「没跑过」「不给看」「没改过」分成三种空 |
+| `agent/stats` | 前端（`services/agentStats.ts`）/ CLI（`client.rs`） | `AgentStats` | 只读读数；不得另写统计口径（DE-016 §4 复算判据） |
 | `skill/execute` | 仓内无调用方 | `SkillResponse` | 载荷 `{name, args}`，返回技能定义正文 |
 | `telegram/get_updates` | 外部客户端（可信 Manager 经 gateway 转发） | 更新数组 | 长轮询 |
 | `telegram/send` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_send::Response` | — |
@@ -56,10 +56,10 @@ lists: [route-contracts=owner]
 ```
 
 - `{container}` - 容器插件 (如 `worker`)
-- `{plugin}` - 目标插件 (如 `agent`, `session`, `model`)
+- `{plugin}` - 目标插件 (如 `agent`, `agent`, `model`)
 - `{action}` - 具体能力 (如 `chat`, `list`, `status`)
 
-> `worker` 前缀可省略也可显式写出：`session/stats` 与 `worker/session/stats` 等价
+> `worker` 前缀可省略也可显式写出：`agent/stats` 与 `worker/agent/stats` 等价
 > （前者由 home 兜底转发给 worker）。
 >
 > **资源与配置都不走这条语法**：资源统一经 `vdfs/*`（`<根>/…` 寻址），配置就是资源树里的一个文档（`<根>/<插件>/PLUGIN.yml`）。本文件的 `{plugin}/*` 路由只剩那些**不是资源**的能力（会话编排、模型推理、网关状态…）。
@@ -86,31 +86,31 @@ lists: [route-contracts=owner]
 
 ---
 
-## Session 插件
+## Agent 插件
 
-两条只读静态路由：`session/stats` 与 `session/changes`（契约见上表）。**会话编排不再有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
+两条只读静态路由：`agent/stats` 与 `agent/changes`（契约见上表）。**会话编排不再有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
 
-> **会话级操作已并入 VDFS（专用路由不再存在）**：列会话清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-session-messages.md "DE-109-vdfs-session-messages")。
+> **会话级操作已并入 VDFS（专用路由不再存在）**：列会话清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
 >
 > **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的会话也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
 >
-> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是会话 metadata（`vdfs/write(<根>/session/<id>, { create: true })` upsert），消费链的回退顺序是「调用级 → 会话 metadata → 默认值」（[DE-012](../003-design/012-会话输入与地址.md "DE-012-会话输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
+> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是会话 metadata（`vdfs/write(<根>/agent/<id>, { create: true })` upsert），消费链的回退顺序是「调用级 → 会话 metadata → 默认值」（[DE-012](../003-design/012-会话输入与地址.md "DE-012-会话输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
 >
 > `stats` 的读数只能调已有的投影、不得另写一份统计口径
-> （[DE-016](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") §4 的复算判据）；实现见 [`crates/symbio-plugin-session/src/stats.rs`](../../crates/symbio-plugin-session/src/stats.rs)。
+> （[DE-016](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") §4 的复算判据）；实现见 [`crates/symbio-plugin-agent/src/stats.rs`](../../crates/symbio-plugin-agent/src/stats.rs)。
 > `changes` 同理：只调 core 的 `workdir_changes`，不在出口再判「哪些工具算写」——
-> 实现见 [`crates/symbio-plugin-session/src/changes.rs`](../../crates/symbio-plugin-session/src/changes.rs)。
+> 实现见 [`crates/symbio-plugin-agent/src/changes.rs`](../../crates/symbio-plugin-agent/src/changes.rs)。
 >
 > 读侧闸（[DE-001](../003-design/001-核心架构.md "DE-001-核心架构") §7）：**不声明 `principal` = 本机默认读数**；声明了才按 `can_see` 判可见域（`thread_private` 缺省，C10）——属主全量、**非属主读数为空**（含矩阵内主体；`has_wal` 仍为真，于是「有源但不给你看」与「没有源」可分辨）。载荷只回答「我是谁」，不接受声明「能看到什么」——那等于给自己授权。可见域**只判一次**：四列、不变量、声誉、就绪集与转写列共用同一个答案，读不出时声誉是**整列**`{}`（不是零值条目）——全有全无，免得「没人立过约」与「不给你看」同形；就绪集与转写列跟四列同形（空切片 ⇒ `{ready: []}` / `{entries: []}`）——「没有就绪任务 / 没有对话」与「不给你看」由 `has_wal` 与列的上下游分辨。
 
 ### 聊天流程
 
 ```
-1. vdfs/write(<根>/session/<id>/inbox, 纯文本) → 入队（受理即返回）
+1. vdfs/write(<根>/agent/<id>/inbox, 纯文本) → 入队（受理即返回）
 2. 空间空闲时自行消费该条，派发 loop/<id> 的 Action("run_turn")（见下节）
-3. 下行：event_bus/subscribe + vdfs/watch(<根>/session) 收 vdfs 频道
+3. 下行：event_bus/subscribe + vdfs/watch(<根>/agent) 收 vdfs 频道
  帧类型:
- - 会话节点 <…>/session/<id>：全量节点视图（status 离开 working = 本轮结束）
+ - 会话节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
  - 消息节点 <…>/message/<mid>：delta 追加 / content 替换 / status = removed
 ```
 
@@ -122,11 +122,11 @@ lists: [route-contracts=owner]
 
 | 地址 | 动作 | 调用方 | 返回 |
 |---|---|---|---|
-| `<根>/loop/<sid>`（容器内相对地址 `loop/<sid>`） | `run_turn` | `session` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `VdfsActionResult`，`data` 为 `TurnReport` |
+| `<根>/loop/<aid>`（容器内相对地址 `loop/<aid>`） | `run_turn` | `agent` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `VdfsActionResult`，`data` 为 `TurnReport` |
 
 授权三条（缺一即拒绝）：宿主 ctx 上有 `TURN_DISPATCH`（`WIRE=false` 的进程内键，线上不可伪造）；
-`dispatch.spec.session_id == <sid>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，
-结局以 `TurnReport` 交回 session，不另开频道。
+`dispatch.spec.agent_id == <aid>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，
+结局以 `TurnReport` 交回 agent，不另开频道。
 
 > **停用 `loop` ⇒ 该地址 `NotFound`、不再开新轮**；在飞的轮持有交付包与端口的 `Arc`，
 > 存活期长于插件实例，会在有限时间内收敛（守卫用例见
@@ -139,7 +139,7 @@ lists: [route-contracts=owner]
 
 「这一轮该直接回答、还是派给工具循环」——只输出**枚举**，不产出面向用户的文本。唯一路由 `classify/decide`（契约见上表）。
 
-> 调用方只有 `session`（编排层）：它投影事实、发起调用，并按判决**执行**对应路径。契约 `DecideRequest` / `Verdict` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)。不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环（卸载平凡值）。两条产线（规则短路 0 次 LLM / 快速档 1 次静默 LLM）见 [classify 插件的 README](../../crates/symbio-plugin-classify/README.md "crates/symbio-plugin-classify/README")。
+> 调用方只有 `agent`（编排层）：它投影事实、发起调用，并按判决**执行**对应路径。契约 `DecideRequest` / `Verdict` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)。不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环（卸载平凡值）。两条产线（规则短路 0 次 LLM / 快速档 1 次静默 LLM）见 [classify 插件的 README](../../crates/symbio-plugin-classify/README.md "crates/symbio-plugin-classify/README")。
 
 ---
 
@@ -147,9 +147,9 @@ lists: [route-contracts=owner]
 
 「首响 / 答话 / 汇报」的措辞——只输出**文本**，不做判决。唯一路由 `compose/wording`（契约见上表）。
 
-> 调用方只有 `session`。本插件**不写转写**：文本由 `session` 落库，转写只有一个写入者。契约 `ComposeRequest` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)；其中 `snapshot`（`RunSnapshot`）是 `session` 投影的运行现状，**只有 `Report` 读它**。出参**空串 = 没有对话面文本**（平凡值），调用方据此不写节点。
+> 调用方只有 `agent`。本插件**不写转写**：文本由 `agent` 落库，转写只有一个写入者。契约 `ComposeRequest` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)；其中 `snapshot`（`RunSnapshot`）是 `agent` 投影的运行现状，**只有 `Report` 读它**。出参**空串 = 没有对话面文本**（平凡值），调用方据此不写节点。
 >
-> 不挂载本插件 ⇒ 路由 `NotFound` ⇒ `session` 按「缺插件」处理：`Answered` 拿不到措辞时**降级进工具循环**（不沉默），`Escalate` 没有首响，`Report` 只是"这次没说"且不消耗汇报配额（卸载平凡值）。三条产线（模板 0 次 LLM / `from_context` 生成 1 次静默 LLM / `Report` 填表 0 次 LLM）见 [compose 插件的 README](../../crates/symbio-plugin-compose/README.md "crates/symbio-plugin-compose/README")。调用方开关 `SessionConfig::compose_enabled`（`<session 目录>/PLUGIN.yml`）；`Report` 的**触发**另归 `SessionConfig::progress_enabled` 等四个旋钮（判据行 `policy.report` 与 `report_due` 视图见 [DE-048](../003-design/048-端口机制裁决.md "DE-048-端口机制裁决")）——措辞与触发是两件事，各有各的开关。
+> 不挂载本插件 ⇒ 路由 `NotFound` ⇒ `agent` 按「缺插件」处理：`Answered` 拿不到措辞时**降级进工具循环**（不沉默），`Escalate` 没有首响，`Report` 只是"这次没说"且不消耗汇报配额（卸载平凡值）。三条产线（模板 0 次 LLM / `from_context` 生成 1 次静默 LLM / `Report` 填表 0 次 LLM）见 [compose 插件的 README](../../crates/symbio-plugin-compose/README.md "crates/symbio-plugin-compose/README")。调用方开关 `AgentConfig::compose_enabled`（`<agent 目录>/PLUGIN.yml`）；`Report` 的**触发**另归 `AgentConfig::progress_enabled` 等四个旋钮（判据行 `policy.report` 与 `report_due` 视图见 [DE-048](../003-design/048-端口机制裁决.md "DE-048-端口机制裁决")）——措辞与触发是两件事，各有各的开关。
 
 ---
 
@@ -266,7 +266,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 ### 系统事件
 
-> `pre_tool_use` · `post_tool_use` · `pre_file_write` · `post_file_write` · `pre_shell_execute` · `post_shell_execute` · `user_prompt_submit` · `session_start` · `session_end`
+> `pre_tool_use` · `post_tool_use` · `pre_file_write` · `post_file_write` · `pre_shell_execute` · `post_shell_execute` · `user_prompt_submit` · `agent_start` · `agent_end`
 
 ---
 
@@ -282,7 +282,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **只登记「路径 → 现在去哪」，不写过程叙述**（变更史与迁移审计只在 `git log`）：
 
-> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `session/append` · `session/open` · `session/update` · `session/clear` · `session/chat/send` · `session/chat/abort` · `session/chat/update_message` · `session/chat/delete_message` · `session/chat/clear_messages` · `session/get_messages` · `session/options/list` · `session/stream` · `session/heartbeat/trigger` · `session/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish`
+> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish`
 
 ---
 

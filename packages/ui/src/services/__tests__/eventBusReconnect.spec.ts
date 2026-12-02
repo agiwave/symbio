@@ -61,7 +61,7 @@ describe('connectEventBus 的重连自愈', () => {
   it('首连不补重读，重连成功才补一次', async () => {
     let resyncs = 0
     const off = subscribeVdfsChanged(
-      { prefix: '@vfs/session' },
+      { prefix: '@vfs/agent' },
       () => {},
       () => {
         resyncs++
@@ -84,7 +84,7 @@ describe('connectEventBus 的重连自愈', () => {
   it('一个重读处理器抛错不阻断其余作用域', async () => {
     const order: string[] = []
     const offA = subscribeVdfsChanged(
-      { prefix: '@vfs/session' },
+      { prefix: '@vfs/agent' },
       () => {},
       () => {
         order.push('a')
@@ -92,7 +92,7 @@ describe('connectEventBus 的重连自愈', () => {
       }
     )
     const offB = subscribeVdfsChanged(
-      { prefix: '@vfs/session/s1' },
+      { prefix: '@vfs/agent/s1' },
       () => {},
       () => {
         order.push('b')

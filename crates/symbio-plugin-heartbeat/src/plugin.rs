@@ -7,8 +7,8 @@
 //! ## 启动点为什么在 `build` 而不是 `start`
 //!
 //! [`Plugin::start`] 是**同步**钩子（
-//! 装配路径整条是同步的），而循环体是 task。session 的常驻任务同在此处
-//! （`crates/symbio-plugin-session/src/plugin.rs` 的 `start_resident_tasks`）——两处都在**构造点**交出句柄，
+//! 装配路径整条是同步的），而循环体是 task。agent 的常驻任务同在此处
+//! （`crates/symbio-plugin-agent/src/plugin.rs` 的 `start_resident_tasks`）——两处都在**构造点**交出句柄，
 //! 「谁来持有句柄」因此只有一个注册点。
 //!
 //! ## 停机形状沿用  的 P1
@@ -72,7 +72,7 @@ impl HeartbeatPlugin {
     /// 静态工厂（满足 `submit_object_creator!` 协议）
     ///
     /// 本插件**没有自己的配置文档**：可调的东西全是**会话的**属性（间隔 / 提示词 /
-    /// 携带历史），落在 `Session.metadata.heartbeat`；扫描节奏（tick / 每 tick 上限 /
+    /// 携带历史），落在 `Agent.metadata.heartbeat`；扫描节奏（tick / 每 tick 上限 /
     /// 抖动）是机制参数，不开放配置——把它做成一份 PLUGIN.yml 只会让「一个会话的空闲
     /// 判定」有两处可调的地方。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {

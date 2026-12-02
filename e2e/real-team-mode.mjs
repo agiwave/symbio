@@ -4,7 +4,7 @@
  *
  * ## 为什么不在 `e2e/cases/`
  *
- * 与 `real-session-load.mjs` 同一条约定：这条入口打**真实 provider**（本地 LMStudio
+ * 与 `real-agent-load.mjs` 同一条约定：这条入口打**真实 provider**（本地 LMStudio
  * 服务），不进默认 CI、不进门禁，只能显式运行。悄悄回退 MockLLM 会把「真实环境的
  * 测试验证」偷换成「mock 又绿了一遍」——所以缺真实服务时**拒绝启动**（退出码 2）。
  *
@@ -22,13 +22,13 @@
  *
  * ## 场景与判定（全部读生产出口，不读内部状态）
  *
- * - **场景 A（树形委派团队）**：主会话（主体 `session/main`）经 `agent_run` 委派
- *   `researcher` 智能体完成实际任务。判定：子会话落盘且归档在父会话 `sessions/`
+ * - **场景 A（树形委派团队）**：主会话（主体 `agent/main`）经 `agent_run` 委派
+ *   `researcher` 智能体完成实际任务。判定：子会话落盘且归档在父会话 `agents/`
  *   子目录；事实源 `commitment.opened` + `commitment.released`（守约）；
- *   `session/stats` 声誉列 `offered=1 / kept=1 / broken=0`；`invariants` 为空；
- *   工具结果带回 `[subagent_session_id]`。
- * - **场景 B（对等协作轮）**：对等会话（主体 `session/peer-b`，登记窄行）经收件箱
- *   收一条带 `metadata.source_principal = 'session/main'` 的消息，对等体用真实模型
+ *   `agent/stats` 声誉列 `offered=1 / kept=1 / broken=0`；`invariants` 为空；
+ *   工具结果带回 `[subagent_agent_id]`。
+ * - **场景 B（对等协作轮）**：对等会话（主体 `agent/peer-b`，登记窄行）经收件箱
+ *   收一条带 `metadata.source_principal = 'agent/main'` 的消息，对等体用真实模型
  *   跑一轮委托。判定：`artifact.added` 的作者 = 对等主体（产物收束）；
  *   事实源 `commitment.opened` + `commitment.released`；声誉列
  *   `offered=1 / kept=1 / broken=0 / score=1`；`invariants` 为空；子会话落盘。
@@ -48,9 +48,9 @@ import {
   cleanupHomedir,
   nextPort,
   startLongLivedCli,
-  createSession,
+  createAgent,
   sendInbox,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   readFileSyncSafe,
   assert,
@@ -60,7 +60,7 @@ import {
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PROVIDER_JSON = join(REPO, '.symbio', 'model', 'LMStudio', 'provider.json');
 
-/** 会话事实源文件名（与 `crates/symbio-plugin-session/src/paths.rs::V2_WAL_FILE` 同口径）。 */
+/** 会话事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同口径）。 */
 const V2_WAL = 'v2-events.wal';
 
 const MAIN_SID = 'real-team-main';
@@ -141,8 +141,8 @@ function makeRealAgentDir(homedir, { id, name }) {
 }
 
 /** 读一份事实源 WAL 的行（末行未落全则丢弃——崩溃语义「已落盘的才算」）。 */
-function walEvents(homedir, sid) {
-  const raw = readFileSyncSafe(join(homedir, 'session', sid, V2_WAL));
+function walEvents(homedir, aid) {
+  const raw = readFileSyncSafe(join(homedir, 'agent', aid, V2_WAL));
   const lines = raw.split('\n').filter(Boolean);
   return lines
     .map((l, i) => {
@@ -150,16 +150,16 @@ function walEvents(homedir, sid) {
         return JSON.parse(l);
       } catch {
         if (i === lines.length - 1) return null; // 尾行可能只写了一半
-        throw new Error(`WAL ${sid} 第 ${i + 1} 行不是合法 JSON（盘上真坏了）`);
+        throw new Error(`WAL ${aid} 第 ${i + 1} 行不是合法 JSON（盘上真坏了）`);
       }
     })
     .filter(Boolean);
 }
 
-/** 生产出口读数：`session/stats`（读不到按 null 处理，等待逻辑自己分辨）。 */
-async function statsOf(api, sid) {
+/** 生产出口读数：`agent/stats`（读不到按 null 处理，等待逻辑自己分辨）。 */
+async function statsOf(api, aid) {
   try {
-    const r = await api.invoke('session/stats', {}, { session_id: sid });
+    const r = await api.invoke('agent/stats', {}, { agent_id: aid });
     return r.status === 200 ? (r.body?.data ?? null) : null;
   } catch {
     return null;
@@ -167,19 +167,19 @@ async function statsOf(api, sid) {
 }
 
 /** 等一轮真实收尾：声誉列把立约与结算都记到（轮离开 working 之后才会齐）。 */
-async function waitRoundSettled(api, sid, principal, what) {
+async function waitRoundSettled(api, aid, principal, what) {
   return waitFor(
     async () => {
-      const rep = (await statsOf(api, sid))?.reputation?.by_principal?.[principal];
+      const rep = (await statsOf(api, aid))?.reputation?.by_principal?.[principal];
       return rep && rep.offered >= 1 && (rep.kept >= 1 || rep.broken >= 1);
     },
     { what, timeoutMs: 600_000 },
   );
 }
 
-/** 父会话 `sessions/` 子目录下的子会话 id 列表（存储归档位置，磁盘判据）。 */
-function childSessionDirs(homedir, sid) {
-  const base = join(homedir, 'session', sid, 'sessions');
+/** 父会话 `agents/` 子目录下的子会话 id 列表（存储归档位置，磁盘判据）。 */
+function childAgentDirs(homedir, aid) {
+  const base = join(homedir, 'agent', aid, 'agents');
   try {
     return readdirSync(base, { withFileTypes: true })
       .filter((d) => d.isDirectory())
@@ -226,21 +226,21 @@ try {
   api = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    session: MAIN_SID,
+    agent: MAIN_SID,
     gatewayPort: GATEWAY_PORT,
   });
   await api.waitGatewayReady(20_000, ' real-team');
 
   // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子会话）────────────
   console.error('[real] 场景 A：主会话经 agent_run 委派 researcher …');
-  await createSession(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
+  await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
   const sentA = await sendInbox(api, MAIN_SID, MAIN_Q);
   assertEq(sentA.status, 200, `主会话收件箱写入应受理（${JSON.stringify(sentA.body)?.slice(0, 200)}）`);
-  await waitRoundSettled(api, MAIN_SID, 'session/main', '场景 A 主会话委托轮收尾');
+  await waitRoundSettled(api, MAIN_SID, 'agent/main', '场景 A 主会话委托轮收尾');
 
   const statsA = await statsOf(api, MAIN_SID);
-  const repA = repOf(statsA, 'session/main');
-  assert(repA, `声誉列应有 session/main 条目（实际: ${JSON.stringify(statsA?.reputation)}）`);
+  const repA = repOf(statsA, 'agent/main');
+  assert(repA, `声誉列应有 agent/main 条目（实际: ${JSON.stringify(statsA?.reputation)}）`);
   assertEq(repA.offered, 1, '真实委托恰好立约一次');
   assertEq(repA.kept, 1, '子会话成功 ⇒ 守约（kept）');
   assertEq(repA.broken, 0, '无违约');
@@ -250,31 +250,31 @@ try {
   assert(mainWal.some((e) => e.kind === 'commitment.opened'), '事实源应有 commitment.opened');
   assert(mainWal.some((e) => e.kind === 'commitment.released'), '事实源应有 commitment.released');
 
-  const kidsA = childSessionDirs(hd.homedir, MAIN_SID);
-  assertEq(kidsA.length, 1, `恰好一个子会话归档在父会话 sessions/ 下（实际: ${JSON.stringify(kidsA)}）`);
-  const childMsgs = await readSessionMessages(api, kidsA[0]);
+  const kidsA = childAgentDirs(hd.homedir, MAIN_SID);
+  assertEq(kidsA.length, 1, `恰好一个子会话归档在父会话 agents/ 下（实际: ${JSON.stringify(kidsA)}）`);
+  const childMsgs = await readAgentMessages(api, kidsA[0]);
   assert(childMsgs.length >= 2, `子会话转写应有委托消息与产出（实际 ${childMsgs.length} 条）`);
-  const mainMsgs = await readSessionMessages(api, MAIN_SID);
+  const mainMsgs = await readAgentMessages(api, MAIN_SID);
   const mainJoined = JSON.stringify(mainMsgs);
-  assert(mainJoined.includes('subagent_session_id'), '主会话工具结果应带回 [subagent_session_id]');
+  assert(mainJoined.includes('subagent_agent_id'), '主会话工具结果应带回 [subagent_agent_id]');
   console.error(`[real] 场景 A ✓（子会话 ${kidsA[0]}，声誉 kept=${repA.kept}）`);
 
   // ── 场景 B：对等协作轮（peer-b 窄行主体，收件箱 + 来源主体）──────────────────
   console.error('[real] 场景 B：对等主体 peer-b 经收件箱跑一轮真实委托 …');
-  await createSession(api, PEER_SID, {
+  await createAgent(api, PEER_SID, {
     agent_id: 'peer-b',
     workdir: hd.workdir,
     mode: 'auto',
     risk_level: 'medium',
   });
-  const sentB = await sendInbox(api, PEER_SID, PEER_Q, { source_principal: 'session/main' });
+  const sentB = await sendInbox(api, PEER_SID, PEER_Q, { source_principal: 'agent/main' });
   assertEq(sentB.status, 200, `对等收件箱写入应受理（${JSON.stringify(sentB.body)?.slice(0, 200)}）`);
-  await waitRoundSettled(api, PEER_SID, 'session/peer-b', '场景 B 对等轮收尾');
+  await waitRoundSettled(api, PEER_SID, 'agent/peer-b', '场景 B 对等轮收尾');
 
   const statsB = await statsOf(api, PEER_SID);
-  const repB = repOf(statsB, 'session/peer-b');
-  assert(repB, `声誉列应有 session/peer-b 条目（实际: ${JSON.stringify(statsB?.reputation)}）`);
-  assertEq(repB.principal, 'session/peer-b');
+  const repB = repOf(statsB, 'agent/peer-b');
+  assert(repB, `声誉列应有 agent/peer-b 条目（实际: ${JSON.stringify(statsB?.reputation)}）`);
+  assertEq(repB.principal, 'agent/peer-b');
   assertEq(repB.offered, 1, '对等体真实委托恰好立约一次');
   assertEq(repB.kept, 1, '真实委托成功 ⇒ 守约（kept）');
   assertEq(repB.broken, 0, '无违约（对照 t71 的 mock 违约路径）');
@@ -284,11 +284,11 @@ try {
   const peerWal = walEvents(hd.homedir, PEER_SID);
   const artifact = peerWal.find((e) => e.kind === 'artifact.added');
   assert(artifact, `对等事实源应有产物格（实际 kinds: ${JSON.stringify(peerWal.map((e) => e.kind))}）`);
-  assertEq(artifact.actor, 'session/peer-b', '产物格作者 = 对等主体');
+  assertEq(artifact.actor, 'agent/peer-b', '产物格作者 = 对等主体');
   assert(peerWal.some((e) => e.kind === 'commitment.opened'), '事实源应有 commitment.opened');
   assert(peerWal.some((e) => e.kind === 'commitment.released'), '事实源应有 commitment.released');
 
-  const kidsB = childSessionDirs(hd.homedir, PEER_SID);
+  const kidsB = childAgentDirs(hd.homedir, PEER_SID);
   assert(kidsB.length >= 1, `对等体委托的子会话应落盘（实际: ${JSON.stringify(kidsB)}）`);
   console.error(`[real] 场景 B ✓（声誉 kept=${repB.kept} broken=${repB.broken} score=${repB.score}）`);
 
@@ -296,7 +296,7 @@ try {
   console.log(`  provider: ${cfg.id} → ${cfg.api_base} · 模型 ${cfg.model}`);
   console.log(`  场景 A 树形委派: ✓ 主会话立约/守约，子会话 ${kidsA[0]} 落盘`);
   console.log(`  场景 B 对等协作: ✓ 对等主体产物收束，声誉 offered=1 kept=1 broken=0`);
-  console.log('  判定出口: 退出码 / session/stats（声誉列 + invariants）/ 事实源 WAL / 转写');
+  console.log('  判定出口: 退出码 / agent/stats（声誉列 + invariants）/ 事实源 WAL / 转写');
 } catch (e) {
   exitCode = 1;
   console.error(`\n✖ 失败: ${e.message}`);

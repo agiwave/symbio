@@ -34,7 +34,7 @@ const MAX_LIST_ENTRIES: usize = 2000;
 #[derive(Debug, Clone)]
 pub struct ScopeDirVdfs {
     root: PathBuf,
-    /// 变更广播频道（约定 = 作用域名，`memory` / `session` / `workspace`）
+    /// 变更广播频道（约定 = 作用域名，`memory` / `agent` / `workspace`）
     kind: String,
 }
 
@@ -341,31 +341,29 @@ impl VdfsProvider for ScopeDirVdfs {
 /// 传 `None` 表示该作用域不存在（没选工作区 / 无会话 / 无选中 agent）——
 /// 插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
 ///
-/// 所有注入点（宿主 drive / gather、session 开轮收集）都走这一个函数，
+/// 所有注入点（宿主 drive / gather、agent 开轮收集）都走这一个函数，
 /// 避免各自拼 provider 形态而漂移。
 pub fn attach_scope_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
-    agent_dir: Option<&Path>,
     work_dir: Option<&Path>,
-    session_dir: Option<&Path>,
+    agent_dir: Option<&Path>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
     use symbio_platform::kernel::vdfs::DynVdfsProvider;
-    use symbio_platform::sdk::keys::{AGENT_VDFS, SESSION_VDFS, WORKSPACE_VDFS};
+    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
 
     let mk = |dir: Option<&Path>| -> Option<DynVdfsProvider> {
         dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as DynVdfsProvider)
     };
-    ctx.set(AGENT_VDFS, mk(agent_dir));
     ctx.set(WORKSPACE_VDFS, mk(work_dir));
-    ctx.set(SESSION_VDFS, mk(session_dir));
+    ctx.set(AGENT_VDFS, mk(agent_dir));
 }
 
 /// 会话开轮时的作用域注入：**保留 `AGENT_VDFS` 的既有绑定**，只按本会话重挂
-/// `WORKSPACE_VDFS` / `SESSION_VDFS`。
+/// `WORKSPACE_VDFS` / `AGENT_VDFS`。
 ///
 /// 为什么不能复用 [`attach_scope_providers`]：开轮 ctx 可能已经是**子树 ctx**——
-/// 子会话的收件箱是经 `agent/<id>/session/<sid>/inbox` 下钻写入的，owner 插件在
+/// 子会话的收件箱是经 `agent/<id>/agent/<aid>/inbox` 下钻写入的，owner 插件在
 /// VDFS 下钻 / 子智能体转发时已按 `AgentScope.root` 把该子树的 `AGENT_VDFS` 重挂到
 /// `{homedir}/agent/<id>`（人格 / 记忆属于那个子智能体）。若再用 `agent_home_root()`
 /// （`{homedir}`）覆盖，系统树人格就会顶掉子智能体人格：T15 现场是子空间开出的轮次
@@ -376,17 +374,17 @@ pub fn attach_scope_providers(
 pub fn attach_round_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
     work_dir: Option<&Path>,
-    session_dir: Option<&Path>,
+    agent_dir: Option<&Path>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
     use symbio_platform::kernel::vdfs::DynVdfsProvider;
-    use symbio_platform::sdk::keys::{SESSION_VDFS, WORKSPACE_VDFS};
+    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
 
     let mk = |dir: Option<&Path>| -> Option<DynVdfsProvider> {
         dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as DynVdfsProvider)
     };
     ctx.set(WORKSPACE_VDFS, mk(work_dir));
-    ctx.set(SESSION_VDFS, mk(session_dir));
+    ctx.set(AGENT_VDFS, mk(agent_dir));
 }
 
 /// 系统智能体根目录（`{homedir}`）——系统树 `AGENT_VDFS` 的绑定根。

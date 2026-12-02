@@ -15,7 +15,7 @@ async fn stop_clears_the_registered_hooks() {
         .write()
         .await
         .register(&HookRegistration {
-            event: "session.start".into(),
+            event: "agent.start".into(),
             hooks: vec![HookConfigEntry {
                 name: "probe".into(),
                 hook_type: HookType::Command,

@@ -511,7 +511,7 @@ pub async fn parse_sse_stream(
 
     // ── 统一出口：流中途失败 ────────────────────────────────────────────
     //
-    // **必须在累积器收口之后**：失败也要把已建节点交还调用方。调用方（session）要靠
+    // **必须在累积器收口之后**：失败也要把已建节点交还调用方。调用方（agent）要靠
     // `out.tool_calls` 知道这一批建过哪些节点 id，才能在重试时复用同一批 id。不做这
     // 一步，瞬时失败原样重试会让同一批节点**在 UI 上出现两批**（新 id 新建而非就地
     // 覆盖），表现为用户看到的「工具全部重来一遍」。
@@ -760,7 +760,7 @@ async fn dispatch_protocol_event(
             }
 
             // 工具调用骨架节点（`Skeleton` + tag `tool`）：自身 content 即**请求参数**（不设独立的请求子节点，
-            // 见 `crates/symbio-plugin-session/src/docs/105-node-state-streaming.md` §2.2）。两条路径与正文 / 推理
+            // 见 `crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §2.2）。两条路径与正文 / 推理
             // **同构**——帧面只有两种语义，由覆盖方式决定，接收端不做类型推断：
             // - 身份字段变化（新建节点 / 首次定名）→ 完整快照（`Upsert`）；
             // - 纯参数增量 → 窄追加（`Append`，O(delta)），接收端尾部拼接。

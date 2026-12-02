@@ -17,19 +17,19 @@ use super::{
     EVENTS, EVENT_MEMORY_CALIBRATED, FACTS, OWNER, ROWS, SKILL_CALIBRATION, SKILL_COMPILED,
     SKILL_COMPILE_SWITCH, SKILL_RETREAT, SKILL_TAG, VIEWS,
 };
+use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::events::EVENT_MEMORY_ENCODED;
-use symbio_plugin_api::events::EVENT_SESSION_CONFIG;
 use symbio_plugin_api::ring::{Decl, Pattern};
 use symbio_plugin_api::{Entity, Event, EventDecl, FactDecl, PluginDeclarations, Verb, ViewDecl};
 
 /// loop 拥有的事实格（本二进制不链接它 ⇒ 夹具补格位与载荷字段）。
 const HARNESS_EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_MEMORY_ENCODED, (Entity::Memory, Verb::Opened)),
-    // `session.config` 的格位夹具：完整进程由会话插件交（ 移交时格位 /
+    // `agent.config` 的格位夹具：完整进程由会话插件交（ 移交时格位 /
     // 载荷原样照抄），本二进制不链接它 ⇒ `skill.compile_switch` 读它会报
     // `UnknownFact`。它只有事件格位、没有事实声明 ⇒ 视图 reads 冻结为
     // assertion read，字段形状无从校验也不必校验。
-    EventDecl::new(EVENT_SESSION_CONFIG, (Entity::Scope, Verb::Asserted)),
+    EventDecl::new(EVENT_AGENT_CONFIG, (Entity::Scope, Verb::Asserted)),
 ];
 
 const HARNESS_FACTS: &[FactDecl] = &[
@@ -186,7 +186,7 @@ fn the_compile_views_are_sealed_under_this_owner() {
 
 /// 已编译数只数 `tag:"skill"` 的编码事实——判据随口径一起回 owner。
 ///
-/// 从 session 迁来时逐字保持原口径：按 `tag` 认，不按整格数；空事实源 ⇒ 有据的零。
+/// 从 agent 迁来时逐字保持原口径：按 `tag` 认，不按整格数；空事实源 ⇒ 有据的零。
 #[test]
 fn compiled_count_only_counts_skill_tagged_facts() {
     let encoded = |id: &str, tag: &str| {
@@ -195,7 +195,7 @@ fn compiled_count_only_counts_skill_tagged_facts() {
             EVENT_MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "session/main",
+            "agent/main",
         )
         .with_payload(serde_json::json!({ "tag": tag, "content": id }))
     };
@@ -216,17 +216,17 @@ fn compiled_count_only_counts_skill_tagged_facts() {
     );
 }
 
-/// 开关读法只有一份（`contributor::compile_enabled`）：最后一条 `session.config`
+/// 开关读法只有一份（`contributor::compile_enabled`）：最后一条 `agent.config`
 /// 的 `skill_compile_enabled`，缺省 `false`（出厂关）。
 #[test]
 fn compile_switch_reads_the_latest_config_event() {
     let cfg = |id: &str, on: bool| {
         Event::pending(
             id.to_string(),
-            EVENT_SESSION_CONFIG,
+            EVENT_AGENT_CONFIG,
             Entity::Scope,
             Verb::Asserted,
-            "session/main",
+            "agent/main",
         )
         .with_payload(serde_json::json!({ "skill_compile_enabled": on }))
     };
@@ -267,7 +267,7 @@ fn only_low_confidence_skills_retreat() {
             EVENT_MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "session/main",
+            "agent/main",
         );
         e.seq = Some(symbio_plugin_api::testkit::Seq::new(seq));
         e.ts = 1;
@@ -280,7 +280,7 @@ fn only_low_confidence_skills_retreat() {
             EVENT_MEMORY_CALIBRATED,
             Entity::Memory,
             Verb::Asserted,
-            "session/main",
+            "agent/main",
         );
         e.seq = Some(symbio_plugin_api::testkit::Seq::new(seq));
         e.ts = 1;
@@ -321,7 +321,7 @@ fn observed_event(id: &str, kind: &str, payload: serde_json::Value, ts: i64) -> 
         kind,
         Entity::Memory,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     )
     .with_ts(ts)
     .with_payload(payload)
@@ -439,7 +439,7 @@ fn the_calibration_view_emits_the_ledger_in_key_order() {
 
 /// 账对外可读：名字在冻结表里，owner 是本插件。
 ///
-/// 读方是 `crates/symbio-plugin-session` 的校准列（跨插件读口按名字取）；
+/// 读方是 `crates/symbio-plugin-agent` 的校准列（跨插件读口按名字取）；
 /// 数字判据在上面的 owner 用例，「名字在装配表里」由这条钉，
 /// 「生产二进制里读得到真数」由 e2e `t35` 钉。
 #[test]

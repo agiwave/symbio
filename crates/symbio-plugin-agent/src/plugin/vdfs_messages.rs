@@ -1,4 +1,4 @@
-//! 会话地址面的**转写域**：`<根>/session/<id>/message[/mid]` 的读、改、截断、清空。
+//! 会话地址面的**转写域**：`<根>/agent/<id>/message[/mid]` 的读、改、截断、清空。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
 //! **消息面**——转写列不出来 / 缺了在途的那条 / 编辑或截断之后变更帧没投出去 /
@@ -19,10 +19,10 @@ use symbio_platform::kernel::vdfs::{
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_USER_ANSWER};
 use symbio_plugin_api::FactDraft;
-use symbio_plugin_api::SESSION_ID;
+use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 转写区段（`<id>/message[/mid]`）：列表与单条消息。
     pub(super) async fn messages_at(
         &self,
@@ -56,7 +56,7 @@ impl SessionPlugin {
                 // 列表本身是个目录（`l` 位：可列，不参与树遍历——会话整体是叶子）。
                 // 只需存在性校验，不必取全量转写。
                 None => {
-                    self.session_of(id).await?;
+                    self.agent_of(id).await?;
                     Ok(VdfsResponse::Stat(messages_dir_node()))
                 }
                 Some(mid) => Ok(VdfsResponse::Stat(message_node(message_of(
@@ -176,7 +176,7 @@ impl SessionPlugin {
                     }
                     // ── 惰性重取子树（`expand_skeleton`，只读）──
                     //
-                    // 落点与 `truncate`/恢复同一个位置：`<sid>/message/<mid>`，`mid` 就是
+                    // 落点与 `truncate`/恢复同一个位置：`<aid>/message/<mid>`，`mid` 就是
                     // 被折叠的**骨架自身**。前端本地释放了它的子节点、展开时按需拉回——
                     // 这条读出口只回那棵子树的窄帧，**不改存储**（与恢复不同，它不触发起
                     // 新一轮）。必须排在下面的恢复 catch-all **之前**：那一臂拿 `word` 去
@@ -195,7 +195,7 @@ impl SessionPlugin {
                             ok: true,
                             message: format!("已重取 {mid} 的子树（{} 个节点）", subtree.len()),
                             data: Some(json!({
-                                "session_id": id,
+                                "agent_id": id,
                                 "root": mid,
                                 "nodes": serde_json::to_value(&subtree)
                                     .map_err(|e| VdfsError::internal(format!(
@@ -224,7 +224,7 @@ impl SessionPlugin {
                             action: action.clone(),
                             ok: true,
                             message: format!("已把 {mid} 所在的分支组切到 {to}"),
-                            data: Some(json!({ "session_id": id, "selected": to })),
+                            data: Some(json!({ "agent_id": id, "selected": to })),
                         }))
                     }
                     // ── 重试另一支（`retry_subtree`，无载荷）──
@@ -232,7 +232,7 @@ impl SessionPlugin {
                     // 与 `switch_branch` 是一对，方向相反：那条只改读法、不开轮；这条
                     // 只开轮、不改既有节点。**动作 → 事实 → 环派发**：写侧落一条
                     // `scope.branch{of, into}`（目标事实），随后**复用写收件箱
-                    // 的那一个开轮单元**（`user.message` → `session.config`，由事实源
+                    // 的那一个开轮单元**（`user.message` → `agent.config`，由事实源
                     // 的写口踢驱动）——不另造第二种「开轮」接法，也不在这里重跑模型。
                     //
                     // 新支的请求因此天然不带旧支的产出：`of` 是旧支的轮锚，投影按
@@ -255,7 +255,7 @@ impl SessionPlugin {
                             id,
                             Some(new_id.clone()),
                             message,
-                            session_chat::Request {
+                            agent_chat::Request {
                                 source_principal,
                                 ..Default::default()
                             },
@@ -271,7 +271,7 @@ impl SessionPlugin {
                             .await
                             .map_err(|e| VdfsError::internal(format!("开轮取事实源失败: {e}")))?;
                         let inbox_ctx = vdfs_host_ctx(ctx)?.fork();
-                        inbox_ctx.set(SESSION_ID, id.to_string());
+                        inbox_ctx.set(AGENT_ID, id.to_string());
                         inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                         let seq = self
                             .consume_inbox_turn(&inbox_ctx, id, Arc::clone(&source))
@@ -293,7 +293,7 @@ impl SessionPlugin {
                             ok: true,
                             message: format!("已重试 {mid}：新的一支 {new_id} 已开轮"),
                             data: Some(json!({
-                                "session_id": id,
+                                "agent_id": id,
                                 "of": mid,
                                 "into": new_id,
                             })),
@@ -355,7 +355,7 @@ impl SessionPlugin {
                             ok: true,
                             message: format!("已重试压缩 {mid}"),
                             data: Some(json!({
-                                "session_id": id,
+                                "agent_id": id,
                                 "target": mid,
                             })),
                         }))
@@ -431,7 +431,7 @@ impl SessionPlugin {
                             action: action.to_string(),
                             ok: true,
                             message: format!("已记录对 {mid} 的{label}；由宿主再驱动一环"),
-                            data: Some(json!({ "session_id": id, "call_id": wire_id })),
+                            data: Some(json!({ "agent_id": id, "call_id": wire_id })),
                         }))
                     }
                     _ => Err(VdfsError::NotImplemented),

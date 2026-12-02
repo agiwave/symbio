@@ -19,7 +19,7 @@
 //! ```text
 //! <homedir>/
 //!   PLUGIN.yml     ← home 的配置（系统级状态）
-//!   session/       ← 容器管辖的插件根（= 系统根）：一层目录 = 一个插件
+//!   agent/       ← 容器管辖的插件根（= 系统根）：一层目录 = 一个插件
 //!   model/
 //!   …
 //! ```
@@ -38,7 +38,7 @@
 //! - ❌ 不要按插件名反推落位（`HomedirRegistry::get().join(PLUGIN_X)` 或等价的
 //!   「类别根 + 类别名」拼法）——那等于把「装配决策」写死进插件，插件挪个位置就全错；
 //! - ✅ 实例方法里用 `self.dir`；按 id 派生路径的**自由函数**则让调用方把根当参数
-//!   传进来（见 `crates/symbio-plugin-session/src/paths.rs`，`root` 是首个入参）。
+//!   传进来（见 `crates/symbio-plugin-agent/src/paths.rs`，`root` 是首个入参）。
 //!
 //! 注释与文档同理：写「本插件自己的目录」，不写 `<homedir>/…` 具体路径。
 //! 插件目录是**父插件给的**，不是插件算出来的。
@@ -419,7 +419,7 @@ impl PluginDir {
     /// 而插件列表必须能显示它的名字。。
     ///
     /// 图标键只接受严格白名单内的 SVG 图元片段。非法值（包括旧清单里的图标
-    /// **名字**，如 `session`）按未声明处理，交给前端回退链；装配成功的插件会在
+    /// **名字**，如 `agent`）按未声明处理，交给前端回退链；装配成功的插件会在
     /// [`Self::seed_identity`] 里用插件自给的合法内容替换它。
     pub fn identity(&self) -> PluginIdentity {
         let map = self.read_manifest().ok().flatten().unwrap_or_default();
@@ -868,7 +868,7 @@ impl PluginConfigFile {
 /// ## 边界（有意不做的事）
 ///
 /// 挂载根下**不止一份配置**、或有资源条的插件（model / skill / mcp / agent /
-/// work / session / plugin_manager）**不适用**本 trait——它们的 `dispatch` 携带
+/// work / agent / plugin_manager）**不适用**本 trait——它们的 `dispatch` 携带
 /// 真实资源语义（条目 CRUD、动态子节点、订阅）。硬套会让机制去猜插件语义，
 /// 那正是本仓反复拒绝的方向。
 #[async_trait]

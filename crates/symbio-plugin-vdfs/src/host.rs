@@ -316,7 +316,7 @@ fn inject_frontend_effects(schema: &mut serde_json::Value) {
 ///   声明式副作用（`open`）。
 ///
 /// 只作用在**已经带 schema 的节点**上：`schema` 是 provider 的自述，访问层不
-/// 凭空造一份（`stat` 按设计不带定义，见 `session/docs/107-session-options.md`）。
+/// 凭空造一份（`stat` 按设计不带定义，见 `agent/docs/107-agent-options.md`）。
 /// `new_type.schema` 只补执行侧、不补删除——它代表尚未创建的元素，删除无从谈起。
 ///
 /// 为什么放在 `schema` 的自由字段里：`DetailAction` 属于内核公共数据面，只许
@@ -778,7 +778,7 @@ pub(crate) const MAX_SEARCH_RESULTS: usize = 1000;
 ///
 /// `base` 为搜索基地址（空 = 工作目录根）。**模式相对于 `base`**，**结果与 `base`
 /// 同坐标系**（即返回可直接再次寻址的完整地址）——两条链路、虚拟层与物理层都是
-/// 这一条规则，因此 `*.rs` 在 `.vdfsv2/session` 下与在 `src` 下含义一致。
+/// 这一条规则，因此 `*.rs` 在 `.vdfsv2/agent` 下与在 `src` 下含义一致。
 pub(crate) async fn search_via(
     provider: &DynVdfsProvider,
     vctx: &VdfsContext,

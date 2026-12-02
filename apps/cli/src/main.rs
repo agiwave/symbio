@@ -100,10 +100,10 @@ async fn main() -> ExitCode {
     let mut client = match SymbioClient::start(
         &args.homedir,
         &args.workdir,
-        args.session.clone(),
+        args.agent.clone(),
         args.provider.clone(),
         args.mode.clone(),
-        args.agent.clone(),
+        args.agent_profile.clone(),
     )
     .await
     {
@@ -137,7 +137,7 @@ async fn main() -> ExitCode {
 
 /// 心跳守护模式：常驻宿主插件树里的 `heartbeat` 调度插件。
 ///
-/// 心跳机制完全在后端闭环：配置存 `Session.metadata.heartbeat`，调度循环随插件树构建
+/// 心跳机制完全在后端闭环：配置存 `Agent.metadata.heartbeat`，调度循环随插件树构建
 /// 启动（15s 经地址面读一次会话清单，判空闲后向收件箱写一轮）。本进程只需保持
 /// 存活，调度器就会按各会话的空闲节奏自动触发心跳对话；消费无人值守轮次的
 /// 活动即可，Ctrl+C 退出。
@@ -160,14 +160,14 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
         );
         eprintln!(
             "  会话 {} · Provider {}",
-            client.session_id,
+            client.agent_id,
             client.provider_label()
         );
         eprintln!("  心跳调度器随插件树常驻运行；Ctrl+C 退出。");
         eprintln!();
     }
 
-    // 会话运行态走 `vdfs` 频道：落点 = 会话节点自身 `<根>/session/<sid>`，
+    // 会话运行态走 `vdfs` 频道：落点 = 会话节点自身 `<根>/agent/<aid>`，
     // `data` = 全量节点视图（与 stat 同源构造）；缺失 ⇒ 回读 stat 分辨。
     // 归属从 `path` 剥出——订阅一次覆盖所有会话，切会话不必重连。
     // 守护模式要观察**全部**会话，故 `scope = None`（不按会话过滤）。
@@ -182,33 +182,33 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
         let Frame::Change(change) = frame else {
             continue;
         };
-        let Some((sid, node)) = client.session_state_of_change(&change, None).await else {
+        let Some((aid, node)) = client.agent_state_of_change(&change, None).await else {
             continue;
         };
-        if seen.get(&sid) == Some(&node.status) {
+        if seen.get(&aid) == Some(&node.status) {
             continue;
         }
-        seen.insert(sid.clone(), node.status.clone());
+        seen.insert(aid.clone(), node.status.clone());
         if args.quiet {
             continue;
         }
 
         match node.status.as_str() {
-            VDFS_STATUS_WORKING => eprintln!("▶ [{sid}] 心跳触发，开始工作"),
+            VDFS_STATUS_WORKING => eprintln!("▶ [{aid}] 心跳触发，开始工作"),
             VDFS_STATUS_FAILED => {
                 let err = node
                     .attributes
                     .get("error")
                     .and_then(|v| v.as_str())
                     .unwrap_or("本轮以错误结束");
-                eprintln!("✖ [{sid}] {err}");
+                eprintln!("✖ [{aid}] {err}");
             }
             _ if node.attributes.get("outcome").and_then(|v| v.as_str())
                 == Some(OUTCOME_ABORTED) =>
             {
-                eprintln!("■ [{sid}] 本轮被中止");
+                eprintln!("■ [{aid}] 本轮被中止");
             }
-            _ => eprintln!("■ [{sid}] 本轮收敛，回到空闲"),
+            _ => eprintln!("■ [{aid}] 本轮收敛，回到空闲"),
         }
     }
 
@@ -243,7 +243,7 @@ async fn run_once(
 
     renderer.notice(&format!(
         "会话 {} · Provider {} · 工作目录 {}",
-        client.session_id,
+        client.agent_id,
         client.provider_label(),
         client.workdir
     ));
@@ -286,7 +286,7 @@ async fn run_repl(client: &mut SymbioClient, args: &args::Args) -> ExitCode {
         );
         eprintln!(
             "  会话 {} · Provider {}",
-            client.session_id,
+            client.agent_id,
             client.provider_label()
         );
         eprintln!("  输入 /help 查看命令，/exit 退出（Ctrl+D 亦可）");
@@ -341,23 +341,23 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
         "exit" | "quit" | "q" => Ok(false),
         "help" | "h" | "?" => {
             eprintln!(
-                "命令:\n  /new                新建会话\n  /session <ID>       切换/续接会话\n  /provider [ID]      查看或切换 Provider（ID 传 default = 系统默认）\n  /workdir [路径]     查看或切换工作目录\n  /stats              查看当前会话读数\n  /transport          查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit       退出"
+                "命令:\n  /new                新建会话\n  /agent <ID>       切换/续接会话\n  /provider [ID]      查看或切换 Provider（ID 传 default = 系统默认）\n  /workdir [路径]     查看或切换工作目录\n  /stats              查看当前会话读数\n  /transport          查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit       退出"
             );
             Ok(true)
         }
         "new" => {
-            let sid = format!("cli{}", chrono_like_stamp());
-            client.switch_session(sid).await?;
-            eprintln!("→ 新会话 {}", client.session_id);
+            let aid = format!("cli{}", chrono_like_stamp());
+            client.switch_agent(aid).await?;
+            eprintln!("→ 新会话 {}", client.agent_id);
             Ok(true)
         }
-        "session" | "s" => {
+        "agent" | "s" => {
             if arg.is_empty() {
-                eprintln!("当前会话 {}", client.session_id);
+                eprintln!("当前会话 {}", client.agent_id);
                 return Ok(true);
             }
-            client.switch_session(arg.to_string()).await?;
-            eprintln!("→ 已切换会话 {}", client.session_id);
+            client.switch_agent(arg.to_string()).await?;
+            eprintln!("→ 已切换会话 {}", client.agent_id);
             Ok(true)
         }
         "provider" | "p" => {
@@ -388,12 +388,12 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
             };
             client.workdir = abs.to_string_lossy().to_string();
             // 工作目录属于会话元数据，改完立即落库（下一个请求才会带上新值）
-            client.ensure_session().await?;
+            client.ensure_agent().await?;
             eprintln!("→ 工作目录 {}", client.workdir);
             Ok(true)
         }
         "stats" => {
-            // 读数：调 `session/stats` 只读路由，把后端下发的**面板描述**
+            // 读数：调 `agent/stats` 只读路由，把后端下发的**面板描述**
             // 原样打到 stderr。
             //
             // ## 为什么 CLI 不自己拼这些数

@@ -1327,7 +1327,7 @@ async fn a_closed_debt_is_not_dispatched_again() {
 }
 
 #[tokio::test]
-async fn a_settled_session_drives_to_no_debt_without_state() {
+async fn a_settled_agent_drives_to_no_debt_without_state() {
     let ctx = TestCtx::new(vec![DebtRow::new("a", "p1", "d", json!({}))])
         .with_executor("p1", Arc::new(Stub::ok()));
     let first = drive(&ctx).await;

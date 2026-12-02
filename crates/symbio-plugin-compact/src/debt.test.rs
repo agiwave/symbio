@@ -11,15 +11,15 @@ use symbio_plugin_api::events::{
 };
 use symbio_plugin_api::text::{default_tokenizer, Tokenizer};
 
-use super::{CompactDebts, SESSION_CONSOLIDATED, SUMMARIZE_INSTRUCTION, WRITE_ROW};
+use super::{CompactDebts, AGENT_CONSOLIDATED, SUMMARIZE_INSTRUCTION, WRITE_ROW};
 
 const LIMIT: u64 = 1_000;
 
 fn drive() -> DriveRequest {
     DriveRequest {
-        session_id: "session/test".into(),
+        agent_id: "agent/test".into(),
         provider: None,
-        principal: "session/main".into(),
+        principal: "agent/main".into(),
     }
 }
 
@@ -291,9 +291,9 @@ fn this_rounds_consolidation_does_not_move_the_generation() {
     let fingerprint = write["fingerprint"].clone();
 
     // 本轮的压缩落成（root_id = 当前用户）：代不动，键不变。
-    facts.note_fact(SESSION_CONSOLIDATED, "consolidated-now");
+    facts.note_fact(AGENT_CONSOLIDATED, "consolidated-now");
     facts.note_fact_payload(
-        SESSION_CONSOLIDATED,
+        AGENT_CONSOLIDATED,
         "consolidated-now",
         json!({ "root_id": users.last() }),
     );
@@ -312,9 +312,9 @@ fn this_rounds_consolidation_does_not_move_the_generation() {
     );
 
     // 上一轮的压缩才进代：下一轮有资格再压，键随代前进。
-    facts.note_fact(SESSION_CONSOLIDATED, "consolidated-before");
+    facts.note_fact(AGENT_CONSOLIDATED, "consolidated-before");
     facts.note_fact_payload(
-        SESSION_CONSOLIDATED,
+        AGENT_CONSOLIDATED,
         "consolidated-before",
         json!({ "root_id": users[users.len() - 2] }),
     );

@@ -523,7 +523,7 @@ fn read_side_budget_follows_declared_tiers_and_skips_when_none_declared() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "session/autonomous",
+            "agent/autonomous",
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),
@@ -574,7 +574,7 @@ fn declared_budget_prefers_spec_numeric_and_falls_back_to_tier() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "session/autonomous",
+            "agent/autonomous",
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),
@@ -601,7 +601,7 @@ fn declared_budget_prefers_spec_numeric_and_falls_back_to_tier() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "session/autonomous",
+            "agent/autonomous",
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),

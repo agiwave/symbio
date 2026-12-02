@@ -64,8 +64,8 @@ pub fn vdfs_host_ctx(ctx: &VdfsContext) -> VdfsResult<Arc<dyn PluginInvokeReques
 ///
 /// 广播源是整棵子树共用的（[`vdfs_notify_change`] 不按路径分流），而投递的终点是**一个
 /// 全局广播出口**（`crates/symbio-plugin-vdfs/src/host.rs::event_bus_sink` → `EventBus::try_publish`
-/// 推给全部前端连接）。因此两条**重叠**的订阅（会话清单订 `<根>/session`、转写订
-/// `<根>/session/<id>/message`）若各投一次，同一条变更就会在总线上出现两次——
+/// 推给全部前端连接）。因此两条**重叠**的订阅（会话清单订 `<根>/agent`、转写订
+/// `<根>/agent/<id>/message`）若各投一次，同一条变更就会在总线上出现两次——
 /// 前端把它当两条变更各落地一次，流式正文当场叠字。
 ///
 /// 所以本表把投递收敛成**恰好一次**：命中多条相关订阅时只调用**一个**投递器。
@@ -194,7 +194,7 @@ impl VdfsChangeSubscriptions {
     }
 }
 
-/// 自管变更源的 provider（session / agent 目录）直接持有一份表实例，
+/// 自管变更源的 provider（agent / agent 目录）直接持有一份表实例，
 /// 不必经全局注册表；集中式存储的 provider 只有访问层句柄、拿不到 provider
 /// 实例，故按 `kind` 共享一张全局表。两种用法共用同一套投递纪律。
 ///
@@ -220,7 +220,7 @@ fn hub_of(kind: &str) -> Arc<VdfsChangeSubscriptions> {
 /// **它只发无载荷变更**（`VdfsChange::bare`）——绝大多数资源信号长这样。带业务
 /// 载荷的变更（消息帧 / 节点视图）由**生产者直接经它已持有的订阅表**投递：
 /// `VdfsChangeSubscriptions::notify(&VdfsChange::with_data(path, data))`，见
-/// `session::transcript::Transcript::publish`。这里**刻意不提供**对称的
+/// `agent::transcript::Transcript::publish`。这里**刻意不提供**对称的
 /// `notify_change_with_data` 门面：它没有生产者（带载荷的只有会话域，而会话域
 /// 拿的是订阅表本身），而留一个没人调用的「能力」比没有更糟——文档会照着它写，
 /// 读者会以为存在第二条投递路径。

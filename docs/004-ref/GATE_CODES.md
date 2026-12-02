@@ -60,11 +60,11 @@ lists: [gate-codes=owner]
 | **RG** | 登记条目校验（registry 单文档的字段 / 状态 / 依赖 / 判据指认 / 分解） | `scripts/registry-lib.mjs` | RG-001–027、RG-029–033 | `RG-034` |
 | **S** | 源码 grep 形态 | `scripts/audits/grep-audit.mjs` | S-002、S-008–010、S-012–017 | `S-018` |
 | **SC** | 插件层特判（工具名 / 供应商差异） | `scripts/audits/plugin-special-case-audit.mjs` | SC-001–006 | `SC-007` |
-| **SD** | 会话死码台账（B 类能力待接入） | `scripts/audits/session-dead-code-audit.mjs` | SD-001–002 | `SD-003` |
+| **SD** | 会话死码台账（B 类能力待接入） | `scripts/audits/agent-dead-code-audit.mjs` | SD-001–002 | `SD-003` |
 | **SPC** | 规范执行方覆盖 | `scripts/audits/spec-coverage-audit.mjs` | SPC-001–003 | `SPC-004` |
 | **SR** | 归宿行（开不出账的行）条数棘轮 | `scripts/audits/sink-row-audit.mjs` | SR-001–004 | `SR-005` |
 | **SV** | 共享词汇 | `scripts/audits/shared-name-audit.mjs` | SV-001、SV-003–004 | `SV-005` |
-| **SX** | SLO 出口表 vs session/stats 读数列（用户可见出口） | `scripts/audits/slo-exit-audit.mjs` | SX-001–004 | `SX-005` |
+| **SX** | SLO 出口表 vs agent/stats 读数列（用户可见出口） | `scripts/audits/slo-exit-audit.mjs` | SX-001–004 | `SX-005` |
 | **TD** | 工具自声明行为位（声明面基线对账） | `scripts/audits/tool-decls-audit.mjs` | TD-001–002 | `TD-003` |
 | **TR** | turn 词根冻结（废弃概念的存量棘轮） | `scripts/audits/turn-root-audit.mjs` | TR-001–004 | `TR-005` |
 | **UX** | 前端可用性（原生弹窗 / 可访问名称 / 图片替代文本） | `scripts/audits/frontend-ux-audit.mjs` | UX-001–004 | `UX-005` |
@@ -298,8 +298,8 @@ lists: [gate-codes=owner]
 | **SC-004** | `scripts/audits/plugin-special-case-audit.mjs` |
 | **SC-005** | `scripts/audits/plugin-special-case-audit.mjs` |
 | **SC-006** | `scripts/audits/plugin-special-case-audit.mjs` |
-| **SD-001** | `scripts/audits/session-dead-code-audit.mjs` |
-| **SD-002** | `scripts/audits/session-dead-code-audit.mjs` |
+| **SD-001** | `scripts/audits/agent-dead-code-audit.mjs` |
+| **SD-002** | `scripts/audits/agent-dead-code-audit.mjs` |
 | **SPC-001** | `scripts/audits/spec-coverage-audit.mjs` |
 | **SPC-002** | `scripts/audits/spec-coverage-audit.mjs` |
 | **SPC-003** | `scripts/audits/spec-coverage-audit.mjs` |

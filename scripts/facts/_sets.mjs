@@ -39,7 +39,7 @@
  *
  * - **配置键集合的成员就是 owner 表自己**。因此这条判据守的是「第二份抄的」，
  *   不是「第一份对不对」——第一份的正确性归各自的 owner（RE-001 自己写明
- *   「默认值以代码为准」，session 侧还有 `config_definition_covers_every_session_config_field`
+ *   「默认值以代码为准」，agent 侧还有 `config_definition_covers_every_agent_config_field`
  *   守着字段全表）。要升级成代码侧提取，得先有一份跨插件的键清单，那是另一件事。
  * - **owner 表里写「见下」的键不在集合内**（RE-001 的 gateway / telegram 两行）。
  *   「见下」不是清单声明，而它们的详细键表在 owner 文档内部——跨文档判据

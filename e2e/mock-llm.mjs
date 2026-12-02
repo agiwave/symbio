@@ -797,7 +797,7 @@ const server = http.createServer(async (req, res) => {
     // （gemini 的 `streamGenerateContent` 本身就是流式端点），不存在非流式补全请求。
     // 曾经有个 `stream === false` 的一次性 JSON 分支，因无任何调用方（纯防御性死代码、
     // 误导「存在非流式链路」的读者）已删除。e2e 的信息收集同样只有两条流式通道：
-    // gateway WS 实时帧 + 生产历史读出口（`readSessionMessages`）。
+    // gateway WS 实时帧 + 生产历史读出口（`readAgentMessages`）。
 
     // 异常注入的位次锚点（对称于 frames 的下标；收尾帧不占位）——
     // `dropAfter: 0` = 只发响应头就断；`dropAfter: frames.length` = 全部数据帧已吐完

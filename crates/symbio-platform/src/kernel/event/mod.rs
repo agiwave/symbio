@@ -123,9 +123,9 @@ pub struct EventDecl {
     /// **落格归属主体**：信封里的 `actor`，声明期给定，写口不猜默认值。
     ///
     /// 合法取值只有两种：`@principal` 表示「这一格的归属由会话装配决定」——落格时
-    /// 解析成该会话主体（`session/main` / `session/arbiter` / `session/worker`）；
+    /// 解析成该会话主体（`agent/main` / `agent/arbiter` / `agent/worker`）；
     /// 其余值是一个**已登记的主体名**（`principal_*` 注册表里查得到，如
-    /// `session/arbiter`、`person/local`、`scheduler/main`），装配期按注册表校验，
+    /// `agent/arbiter`、`person/local`、`scheduler/main`），装配期按注册表校验，
     /// 查不到即拒绝装配。
     ///
     /// 它与「交表方」（[`Builder::declare`] 的 owner，用来算插件归属）是两件事：
@@ -392,7 +392,7 @@ impl ClosureReason {
 //
 // 这一族是**闭集**（ 决策 1）——列表的改动只有四种，三个节点级 + 一个列表级：
 // 诞生（本格）/ 断言（`message.edited`）/ 关闭（`message.removed`）/ 取代
-// （`session.consolidated`）。任何场景都是它们的组合；**新场景若需要第五种 ⇒ 模型错了**，
+// （`agent.consolidated`）。任何场景都是它们的组合；**新场景若需要第五种 ⇒ 模型错了**，
 // 应当改模型而不是加一格。
 //
 // ## 为什么是 `message` 实体而不是 `turn`
@@ -422,7 +422,7 @@ impl ClosureReason {
 // ── 任务格子（[DE-033 §3](../../../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")）──
 //
 // 这一节现在是空的。五格（开任务 / 推进 / 暂挂 / 终态 / 发放）与 `task.ready` /
-// `task.rework_created` 同属一个 owner：写方与调度者都在 `crates/symbio-plugin-task`，`session` 只作为
+// `task.rework_created` 同属一个 owner：写方与调度者都在 `crates/symbio-plugin-task`，`agent` 只作为
 // **第二个消费方**读它们（就绪集那条折叠也住在 owner 那一侧，跨插件的读数按名字读
 // `task.readyset`，DE-045 ）——名字因此登记进 owner 清单（`shared_events`，判据 CS-007），
 // 格子与租约纪律随 owner 的 `EventDecl` 走（DE-024 ）。
@@ -454,7 +454,7 @@ pub const EVENT_TRIGGER_META_KEY: &str = "trigger";
 ///
 /// 这个取值由心跳调度插件的 `PLUGIN.yml` 的 `trigger_kinds:` 声明（实现锚点见其自述文档），
 /// 登记表见 [`EVENT_TRIGGER_KINDS`]（生成物）：加一种触发方式 = 产出方在自己目录里加一行，
-/// 消费方（session 的写臂）只判成员资格。
+/// 消费方（agent 的写臂）只判成员资格。
 pub const EVENT_TRIGGER_KIND_SCHEDULED: &str = "scheduled";
 
 // 登记过的触发方式（生成物）。写体 `meta.trigger.kind` 只认这里面的取值。
@@ -501,7 +501,7 @@ pub enum Entity {
     Scope,
     System,
     /// 消息列表上的一次**变更**（编辑 / 删除 / 压缩快照）。名字由 owner 声明
-    /// （`crates/symbio-plugin-session` 的 `message.edited` 等四条），内核不持有拼写。
+    /// （`crates/symbio-plugin-agent` 的 `message.edited` 等四条），内核不持有拼写。
     ///
     /// 与 `Turn` 的分界：`turn` 记的是「这一轮说了什么」，本实体记的是
     /// 「列表里的某条被改成 / 去掉了 / 整段被摘要取代了」——它跨轮、不开始任何一轮。
@@ -714,7 +714,7 @@ pub fn event_answer_node_id(e: &Event) -> String {
 
 /// 取载荷里的**非空**字符串字段（空串读出来是「这个字段没记」，不是「记了空」）。
 ///
-/// 事件层唯一的共享读口：`event::branch` 折分支事实、`session` 折轮次结局都调这一份。
+/// 事件层唯一的共享读口：`event::branch` 折分支事实、`agent` 折轮次结局都调这一份。
 /// 各读侧自己抄一遍的后果是「空串算不算没记」在两处给出不同答案。
 pub fn payload_str(e: &Event, key: &str) -> Option<String> {
     e.payload

@@ -74,7 +74,7 @@ export default defineCase(
           workdir: hd1.workdir,
           message: U,
           provider: PROVIDER_ID,
-          session: 'e2e-t59-a',
+          agent: 'e2e-t59-a',
         });
         assertEq(r1.code, 0, `出厂面 CLI 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
         const reqs = await llm.requests();
@@ -97,7 +97,7 @@ export default defineCase(
           workdir: hd2.workdir,
           message: U,
           provider: PROVIDER_ID,
-          session: 'e2e-t59-b',
+          agent: 'e2e-t59-b',
         });
         assertEq(r2.code, 0, `技能面 CLI 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
         const reqs = await llm.requests();
@@ -125,7 +125,7 @@ export default defineCase(
           workdir: hd3.workdir,
           message: U,
           provider: PROVIDER_ID,
-          session: 'e2e-t59-c',
+          agent: 'e2e-t59-c',
         });
         assertEq(r3.code, 0, `MCP 面 CLI 退出码（stderr: ${r3.stderr.slice(0, 600)}）`);
         const reqs = await llm.requests();

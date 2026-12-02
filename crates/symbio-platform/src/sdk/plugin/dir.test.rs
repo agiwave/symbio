@@ -284,7 +284,7 @@ fn seed_identity_is_a_no_op_when_nothing_is_missing() {
     assert_eq!(std::fs::read_to_string(d.config_path()).unwrap(), before);
 }
 
-/// ★ 旧清单迁移：`plugin_icon: session` 是**图标名**不是图元内容。
+/// ★ 旧清单迁移：`plugin_icon: agent` 是**图标名**不是图元内容。
 ///
 /// 这正是「图标位置空白」的现场：旧值被前端误当成 SVG 包进壳里，渲染出空图。
 /// 读身份时按未声明处理；装配期用插件现在自给的图元串覆盖，且迁移幂等。
@@ -294,7 +294,7 @@ fn seed_identity_migrates_legacy_icon_name_to_svg_content() {
     let d = dir_at(tmp.path());
     std::fs::write(
         d.config_path(),
-        "plugin_provider: demo\nplugin_name: demo\nplugin_title: 会话\nplugin_icon: session\n",
+        "plugin_provider: demo\nplugin_name: demo\nplugin_title: 会话\nplugin_icon: agent\n",
     )
     .unwrap();
 
@@ -304,7 +304,7 @@ fn seed_identity_migrates_legacy_icon_name_to_svg_content() {
         "旧图标名不是 SVG 内容，读身份时按未声明处理"
     );
 
-    let meta = PluginMeta::new("session", "会话").with_icon(r#"<path d="M4 12h16"/>"#);
+    let meta = PluginMeta::new("agent", "会话").with_icon(r#"<path d="M4 12h16"/>"#);
     d.seed_identity(&meta).unwrap();
     assert_eq!(
         d.identity().icon.as_deref(),
@@ -436,7 +436,7 @@ fn identity_normalizes_manifest_icon_and_drops_illegal_values() {
     );
 
     for bad in [
-        "session",
+        "agent",
         r#"<path onclick="alert(1)"/>"#,
         r#"<svg><path d="M1 1"/></svg>"#,
     ] {
@@ -476,7 +476,7 @@ fn seed_identity_normalizes_both_icon_sources() {
     let other = tempfile::TempDir::new().unwrap();
     let other = dir_at(other.path());
     other
-        .seed_identity(&PluginMeta::new("demo", "演示").with_icon("session"))
+        .seed_identity(&PluginMeta::new("demo", "演示").with_icon("agent"))
         .unwrap();
     assert!(!other
         .read_manifest()

@@ -42,8 +42,8 @@ vi.mock('@/components/common/HomedirEntry.vue', () => ({
   default: defineComponent({ name: 'HomedirEntry', setup: () => () => h('div') }),
 }))
 
-vi.mock('@/stores/sessions', () => ({
-  useSessionsStore: () => ({ refreshList: hoisted.refreshList }),
+vi.mock('@/stores/agents', () => ({
+  useAgentsStore: () => ({ refreshList: hoisted.refreshList }),
 }))
 
 vi.mock('@/composables/useToast', () => ({
@@ -105,10 +105,10 @@ describe('未知地址一次性提示', () => {
   it('正常深链无提示', () => {
     wrapper!.unmount()
     Object.assign(hoisted.route, {
-      params: { dir: 'session/abc' },
+      params: { dir: 'agent/abc' },
       query: {},
-      fullPath: '/vdfs/session/abc',
-      path: '/vdfs/session/abc',
+      fullPath: '/vdfs/agent/abc',
+      path: '/vdfs/agent/abc',
       hash: '',
     })
     wrapper = mount(VdfsView)
@@ -164,7 +164,7 @@ describe('VdfsView 未保存保护', () => {
   it('同一 /vdfs/:dir 组件内 Back/Forward 也调用工作台确认', async () => {
     hoisted.workbenchConfirm.mockResolvedValue(false)
 
-    await expect(hoisted.updateGuard({ path: '/vdfs/session', query: {} })).resolves.toBe(false)
+    await expect(hoisted.updateGuard({ path: '/vdfs/agent', query: {} })).resolves.toBe(false)
     expect(hoisted.workbenchConfirm).toHaveBeenCalledTimes(1)
   })
 

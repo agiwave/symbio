@@ -54,7 +54,7 @@ fn bare_ctx(path: &str) -> Arc<dyn PluginInvokeRequest> {
 
 fn request(utterance: Option<&str>) -> DecideRequest {
     DecideRequest {
-        session_id: "s1".to_string(),
+        agent_id: "s1".to_string(),
         utterance: utterance.map(str::to_string),
         context: Vec::new(),
     }
@@ -62,7 +62,7 @@ fn request(utterance: Option<&str>) -> DecideRequest {
 
 fn parse_request(text: &str) -> ParseVerdictRequest {
     ParseVerdictRequest {
-        session_id: "s1".to_string(),
+        agent_id: "s1".to_string(),
         text: text.to_string(),
     }
 }
@@ -295,7 +295,7 @@ async fn decide_without_payload_fails() {
 async fn legacy_payload_without_new_fields_still_parses() {
     let req = PluginSimpleRequest::new(None, None);
     req.set(PATH, "decide".to_string());
-    req.set_payload(serde_json::json!({ "session_id": "s1", "utterance": "你好" }))
+    req.set_payload(serde_json::json!({ "agent_id": "s1", "utterance": "你好" }))
         .expect("载荷写入必须成功");
     let p = plugin(ClassifyConfig::default())
         .route(Arc::new(req))

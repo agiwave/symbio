@@ -175,7 +175,7 @@ impl HomePlugin {
     /// 由 route handler 在 reload 完成后自行 spawn。
     ///
     /// 调用方应**先**关闭所有活跃 chat 会话（`RouteConnectionManager::remove_all`），
-    /// 否则旧 session 上的 PluginChannel 持有的旧 SessionPlugin 引用会变成"幽灵"。
+    /// 否则旧 agent 上的 PluginChannel 持有的旧 AgentPlugin 引用会变成"幽灵"。
     pub async fn reload(
         &self,
         new_homedir: Option<PathBuf>,

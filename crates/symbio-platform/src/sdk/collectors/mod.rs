@@ -5,7 +5,7 @@
 //! 它只有一种实现 直接组合具体类型，不套 `creator_create_object` 工厂。
 //!
 //! 一个实现装全部族（工具 / 模型 / 提示词 / 挂载 / 选项 / 可配置）；去重、覆盖与
-//! 保序是表语义，收集管线仍归 session / composite。每个收集 pass 新建实例，状态不
+//! 保序是表语义，收集管线仍归 agent / composite。每个收集 pass 新建实例，状态不
 //! 跨请求复用。
 
 // 子模块私有：本文件是唯一出口。
@@ -53,8 +53,8 @@ use std::sync::Arc;
 ///
 /// ## 为什么不提供一个「一次挂三键」的 helper
 ///
-/// 三条通道在**不同遍历**里收集：`session::collect_capabilities`（工具）、
-/// `session::collect_options`（选项）、容器的配置声明广播（可配置）。把它们并到
+/// 三条通道在**不同遍历**里收集：`agent::collect_capabilities`（工具）、
+/// `agent::collect_options`（选项）、容器的配置声明广播（可配置）。把它们并到
 /// 同一次遍历会改变语义——插件在工具遍历里会顺带声明可配置条目
 /// （`capability_announce_configurable` 不看路径），而那些行的名字是插件目录名
 /// （如 `local`），与同一次广播写入的挂载行同名：同一张表里跨族互相覆盖，

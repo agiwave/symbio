@@ -43,7 +43,7 @@ import {
   cleanupHomedir,
   runCli,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -58,7 +58,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id（两轮共享） */
-const SID = 'e2e-t38';
+const AID = 'e2e-t38';
 
 /** mock-mcp 回显的内容标记：它必须从轮 0 的工具结果一路走到轮 1 的请求体 */
 const ECHO_TEXT = '跨轮回显内容';
@@ -124,7 +124,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我回显一下',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r0.code, 0, `轮 0 CLI 退出码（stderr: ${r0.stderr.slice(0, 600)}）`);
 
@@ -134,7 +134,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '再问一句',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r1.code, 0, `轮 1 CLI 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
 
@@ -208,12 +208,12 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T38');
         const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
         assert(tc, `转写里应有 tool_call 节点（实得类型: ${msgs.map((m) => m.type).join(',')}）`);

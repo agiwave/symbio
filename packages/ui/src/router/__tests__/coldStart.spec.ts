@@ -22,7 +22,7 @@
  *    ——那正是上次停留的地方，还原成功了，只是用户要的不是这个。
  *
  * 判「该不该回上次」需要一个稳定的**中性位置**概念，而 VDFS 地址是分形的
- * （子空间与根空间挂载名完全同名，实测 `/vdfs/session/<id>` 与
+ * （子空间与根空间挂载名完全同名，实测 `/vdfs/agent/<id>` 与
  * `/vdfs/agent/<id>` 结构相同），纯地址形状分不出两者。
  *
  * ⚠️ 因此下面**必须**有一条用例断言「盘上残留旧记忆也不还原」：老用户升级后
@@ -56,12 +56,12 @@ const UNKNOWN_ROUTE_QUERY = 'routeNotFound'
 const UNKNOWN_ROUTE_FLAG = '1'
 
 const hoisted = vi.hoisted(() => ({
-  ensureSessionMountDir: vi.fn(async () => '@vfs/session'),
+  ensureAgentMountDir: vi.fn(async () => '@vfs/agent'),
   loggerInfo: vi.fn(),
 }))
 
 vi.mock('@/services/vdfsScheme', () => ({
-  ensureSessionMountDir: hoisted.ensureSessionMountDir,
+  ensureAgentMountDir: hoisted.ensureAgentMountDir,
   // 路由图里挂着 MainLayout → 首启引导（`stores/onboarding`），它按「类别挂在哪」
   // 判定就绪状态。本用例不触达那条路径，但替身仍是**同一个模块的完整面**——
   // 缺一个导出会让任何一次未来的调用在测试里炸成 `No export is defined`。
@@ -86,8 +86,8 @@ async function freshRouter() {
 beforeEach(() => {
   setActivePinia(createPinia())
   localStorage.clear()
-  hoisted.ensureSessionMountDir.mockReset()
-  hoisted.ensureSessionMountDir.mockResolvedValue('@vfs/session')
+  hoisted.ensureAgentMountDir.mockReset()
+  hoisted.ensureAgentMountDir.mockResolvedValue('@vfs/agent')
   hoisted.loggerInfo.mockClear()
 })
 
@@ -97,20 +97,20 @@ describe('冷启动落点', () => {
     await router.push('/')
     await router.isReady()
 
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     expect(router.currentRoute.value.query).toEqual({})
-    expect(hoisted.ensureSessionMountDir).toHaveBeenCalled()
+    expect(hoisted.ensureAgentMountDir).toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
   /**
    * ★ 「不硬编码段名」的验收：把挂载目录换成另一个段名，落点必须跟着走。
    *
-   * 只断言 `=== '/vdfs/session'` 的第一条用例证明不了这件事——夹具与断言写的是
-   * 同一个词，把落点改回字面量 `/vdfs/session` 它照样绿。这条换掉段名，字面量
+   * 只断言 `=== '/vdfs/agent'` 的第一条用例证明不了这件事——夹具与断言写的是
+   * 同一个词，把落点改回字面量 `/vdfs/agent` 它照样绿。这条换掉段名，字面量
    * 实现立刻红。
    */
-  it('挂载段名换了 ⇒ 落点跟着换（不是把 "session" 写死在落点里）', async () => {
-    hoisted.ensureSessionMountDir.mockResolvedValue('@vfs/chat')
+  it('挂载段名换了 ⇒ 落点跟着换（不是把 "agent" 写死在落点里）', async () => {
+    hoisted.ensureAgentMountDir.mockResolvedValue('@vfs/chat')
     const router = await freshRouter()
     await router.push('/')
     await router.isReady()
@@ -126,18 +126,18 @@ describe('冷启动落点', () => {
    * 若有人日后把记忆接回来，这条会红，那正是它该做的。
    */
   it('★ 盘上残留旧位置记忆 ⇒ 一律不还原，仍落会话目录', async () => {
-    localStorage.setItem('symbio.nav', JSON.stringify({ lastPath: '/vdfs/session/abc123' }))
+    localStorage.setItem('symbio.nav', JSON.stringify({ lastPath: '/vdfs/agent/abc123' }))
     const router = await freshRouter()
     await router.push('/')
     await router.isReady()
 
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     // 仍走解析（证明记忆分支真的没了，而不是"恰好解析出同一个值"）
-    expect(hoisted.ensureSessionMountDir).toHaveBeenCalled()
+    expect(hoisted.ensureAgentMountDir).toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
   it('挂载点解析失败 ⇒ 降级 /vdfs 且不阻断启动', async () => {
-    hoisted.ensureSessionMountDir.mockRejectedValue(new Error('根清单为空'))
+    hoisted.ensureAgentMountDir.mockRejectedValue(new Error('根清单为空'))
     const router = await freshRouter()
     await router.push('/')
     await router.isReady()
@@ -153,7 +153,7 @@ describe('冷启动落点', () => {
 
     expect(router.currentRoute.value.path).toBe('/vdfs/model')
     expect(router.currentRoute.value.query).toEqual({})
-    expect(hoisted.ensureSessionMountDir).not.toHaveBeenCalled()
+    expect(hoisted.ensureAgentMountDir).not.toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
   it('群聊不是独立页面：`/chat` 已随整页工作区下线，回落到资源页', async () => {
@@ -163,11 +163,11 @@ describe('冷启动落点', () => {
     const router = await freshRouter()
     await router.push('/chat')
     await router.isReady()
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
 
     await router.push('/chat/r1')
     await router.isReady()
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     expect(router.currentRoute.value.name).toBe('vdfs')
   }, ROUTER_RELOAD_TIMEOUT)
 
@@ -177,7 +177,7 @@ describe('冷启动落点', () => {
     await router.push('/')
     await router.isReady()
 
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
 
     // 断言「历史栈里没有 `/`」而不是 `router.back()` 的实际回退——happy-dom
     // 的 history 不实现真实 back 语义（回退不触发导航），测下去只会测到环境。
@@ -203,7 +203,7 @@ describe('冷启动落点', () => {
     await router.push('/')
     await router.isReady()
 
-    expect(router.currentRoute.value.path).toBe('/vdfs/session')
+    expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     const state = (router.options.history as unknown as { state?: { back?: string | null } }).state
     expect(state?.back ?? null).toBeNull()
   }, ROUTER_RELOAD_TIMEOUT)
@@ -213,10 +213,10 @@ describe('冷启动落点', () => {
     const router = await freshRouter()
     await router.push('/')
     await router.isReady()
-    await router.push('/vdfs/session/abc123')
+    await router.push('/vdfs/agent/abc123')
 
     const state = (router.options.history as unknown as { state?: { back?: string | null } }).state
-    expect(state?.back).toBe('/vdfs/session')
+    expect(state?.back).toBe('/vdfs/agent')
   }, ROUTER_RELOAD_TIMEOUT)
 
   describe('未知地址提示标记', () => {
@@ -225,15 +225,15 @@ describe('冷启动落点', () => {
       await router.push('/no-such-page')
       await router.isReady()
 
-      expect(router.currentRoute.value.path).toBe('/vdfs/session')
+      expect(router.currentRoute.value.path).toBe('/vdfs/agent')
       expect(router.currentRoute.value.query).toEqual({
         [UNKNOWN_ROUTE_QUERY]: UNKNOWN_ROUTE_FLAG,
       })
-      expect(hoisted.ensureSessionMountDir).toHaveBeenCalled()
+      expect(hoisted.ensureAgentMountDir).toHaveBeenCalled()
     }, ROUTER_RELOAD_TIMEOUT)
 
     it('会话挂载点解析失败 ⇒ 未知地址回资源根，提示标记仍保留', async () => {
-      hoisted.ensureSessionMountDir.mockRejectedValue(new Error('根清单为空'))
+      hoisted.ensureAgentMountDir.mockRejectedValue(new Error('根清单为空'))
       const router = await freshRouter()
       await router.push('/no-such-page')
       await router.isReady()
@@ -278,7 +278,7 @@ describe('冷启动落点', () => {
       await router.isReady()
 
       // 兜底 `:unknown(.*)*` → 首页 → 守卫接管 → 落到会话目录
-      expect(router.currentRoute.value.path).toBe('/vdfs/session')
+      expect(router.currentRoute.value.path).toBe('/vdfs/agent')
       expect(router.currentRoute.value.query).toEqual({})
     }, ROUTER_RELOAD_TIMEOUT)
 
@@ -287,7 +287,7 @@ describe('冷启动落点', () => {
       await router.push('/index.html')
       await router.isReady()
 
-      expect(router.currentRoute.value.path).toBe('/vdfs/session')
+      expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     }, ROUTER_RELOAD_TIMEOUT)
 
     it('Windows 打包路径的 index.html 也不附带未知地址提示', async () => {
@@ -295,7 +295,7 @@ describe('冷启动落点', () => {
       await router.push('/C:/Program Files/Symbio/index.html')
       await router.isReady()
 
-      expect(router.currentRoute.value.path).toBe('/vdfs/session')
+      expect(router.currentRoute.value.path).toBe('/vdfs/agent')
       expect(router.currentRoute.value.query).toEqual({})
     }, ROUTER_RELOAD_TIMEOUT)
 
@@ -304,7 +304,7 @@ describe('冷启动落点', () => {
       await router.push({ name: 'home' })
       await router.isReady()
 
-      expect(router.currentRoute.value.path).toBe('/vdfs/session')
+      expect(router.currentRoute.value.path).toBe('/vdfs/agent')
     }, ROUTER_RELOAD_TIMEOUT)
   })
 })

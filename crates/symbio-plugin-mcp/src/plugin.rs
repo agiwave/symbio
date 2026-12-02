@@ -634,7 +634,7 @@ impl McpPlugin {
             cfg.servers.insert(name.to_string(), server);
         }
         self.manager.invalidate_discover_cache(name).await;
-        self.manager.session_cache.remove(name).await;
+        self.manager.agent_cache.remove(name).await;
         Ok(())
     }
 }

@@ -11,7 +11,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么「缺失」不是「端口行缺席」
 //
-// `port.tool` 的行由 session 在能力收集后按「表里有工具行」装（零工具 ⇒ 不装行 ⇒
+// `port.tool` 的行由 agent 在能力收集后按「表里有工具行」装（零工具 ⇒ 不装行 ⇒
 // 环在调用点响亮失败）。但**能对话的装配不可能零工具**：对话输入本身走
 // `vdfs/write` 收件箱，vdfs 是不可停用的底座，而它无条件贡献 9 个 `vdfs_*` 工具——
 // 停了它就没有任何入口能再发起一轮。于是 e2e 里可达的「缺失」形态是**调用的工具
@@ -36,14 +36,14 @@ import {
   defineCase,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
+  readAgentMessages,
   assertTranscriptInvariants,
   msgRoleOf,
   msgTypeOf,
 } from '../helpers.mjs';
 
 /** 被测会话 id（REPL 进程自己的会话另用中立 id，不污染本会话的转写）。 */
-const SID = 'e2e-t99';
+const AID = 'e2e-t99';
 
 /** B 线（不装）的发言；C 线（缺失）的发言让 mock 强发停用工具的调用。 */
 const MSG_PLAIN = '纯对话（T99 不装线）';
@@ -58,7 +58,7 @@ const GONE_TOOLS = [
   'read_skill', // skill
 ];
 
-/** 停用后**应仍在**工具面的会话级原语：agent_run 由 session 注册，
+/** 停用后**应仍在**工具面的会话级原语：agent_run 由 agent 注册，
  *  子智能体插件只提供 `agent_id` 的取值域——目录缺席时 enum 为空，工具照常在。 */
 const STAYS_TOOLS = ['agent_run'];
 
@@ -100,7 +100,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t99-live',
+      agent: 'e2e-t99-live',
       provider: PROVIDER_ID,
       gatewayPort,
     });
@@ -114,7 +114,7 @@ export default defineCase(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const addr = `${root.replace(/\/+$/, '')}/agent/${SID}`;
+      const addr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
       const created = await cli.invoke(
         'vdfs/write',
         {
@@ -124,15 +124,15 @@ export default defineCase(
             metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', provider_id: PROVIDER_ID },
           }),
         },
-        { session_id: SID },
+        { agent_id: AID },
       );
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       const say = async (text) => {
-        const w = await cli.invoke('vdfs/write', { path: `${addr}/inbox`, text }, { session_id: SID });
+        const w = await cli.invoke('vdfs/write', { path: `${addr}/inbox`, text }, { agent_id: AID });
         assertEq(w.status, 200, `写收件箱「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
-      const transcript = async () => (await readSessionMessages(cli, SID)) ?? [];
+      const transcript = async () => (await readAgentMessages(cli, AID)) ?? [];
       const assistantTexts = async () =>
         (await transcript())
           .filter((m) => msgRoleOf(m) === 'assistant')

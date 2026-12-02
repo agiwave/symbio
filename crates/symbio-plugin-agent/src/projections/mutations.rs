@@ -15,7 +15,7 @@
 //! |---|---|---|
 //! | `message.edited`（这条现在读作 Y） | 按节点身份换正文 / 角色 | [`MessageMutations`] |
 //! | `message.removed`（这一段没了） | 按节点身份丢条目 | [`MessageMutations`] |
-//! | `session.consolidated`（整段被摘要取代） | **重置**成快照那一份列表 | [`mutations_latest_snapshot`] |
+//! | `agent.consolidated`（整段被摘要取代） | **重置**成快照那一份列表 | [`mutations_latest_snapshot`] |
 //!
 //! 前两类**不产 prompt entry**（它们不是新的对话内容），也**不是**「按设计不进请求包」
 //! 的界面文本（那是汇报 / 首响）——它们是第三类：对既有内容的**改写**。
@@ -182,7 +182,7 @@ pub fn mutations_latest_snapshot(
         .find_map(|(i, e)| snapshot_messages(e, v).map(|(msgs, keep)| (i, msgs, keep)))
 }
 
-/// `session.consolidated` 的载荷 → `(压缩后的消息列表, keep_from)`。
+/// `agent.consolidated` 的载荷 → `(压缩后的消息列表, keep_from)`。
 fn snapshot_messages(e: &Event, v: &MessageVocab) -> Option<(Vec<ChatNode>, Option<String>)> {
     if !(e.entity == Entity::Message && e.verb == Verb::Progressed) {
         return None;

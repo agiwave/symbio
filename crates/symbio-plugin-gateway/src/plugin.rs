@@ -1,8 +1,8 @@
 //! 网关插件 —— 负责「本应用如何被调用」以及「本应用调用谁」
 //!
-//! 挂载于 worker composite 之下（与 `model`/`session` 平级），故 `ctx.parent()` 即为
+//! 挂载于 worker composite 之下（与 `model`/`agent` 平级），故 `ctx.parent()` 即为
 //! worker，调用 `parent.route(ctx)` 等价于既有的 `root.route`：能转发前端会发起的全部路径
-//!（`session/*`、`model/*`、`vdfs/*` …）。因此本插件**无需任何新全局注册表**。
+//!（`agent/*`、`model/*`、`vdfs/*` …）。因此本插件**无需任何新全局注册表**。
 
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};

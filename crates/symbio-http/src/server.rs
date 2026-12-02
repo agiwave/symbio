@@ -744,7 +744,7 @@ fn classify_payload(payload: PluginPayload) -> Result<PayloadDelivery, PayloadRe
             },
         )?)),
         PluginPayload::Empty => Ok(PayloadDelivery::Empty),
-        PluginPayload::Session(channel) => Ok(PayloadDelivery::Stream(channel)),
+        PluginPayload::Agent(channel) => Ok(PayloadDelivery::Stream(channel)),
     }
 }
 

@@ -5,7 +5,7 @@
 //!
 //! 1. 从读面找本轮那笔 `model.assist` 的 `response`（`port` + `final_id` 双匹配），
 //!    取回 [`AssistReply::text`]；
-//! 2. 落 `session.consolidated`，折叠叶正文 = 摘要。
+//! 2. 落 `agent.consolidated`，折叠叶正文 = 摘要。
 //!
 //! ## 欠不欠由债源决定，不在本执行体判
 //!
@@ -40,9 +40,9 @@ use symbio_plugin_api::{AssistReply, Entity, FactDraft, Verb, EVENT_FAILED, EVEN
 pub(crate) const COMPACT_PORT: &str = "compact";
 
 /// 事实种类：**已有种类**，声明 owner 是
-/// `crates/symbio-plugin-session/src/declarations.rs`。本 crate 只写、不声明；
+/// `crates/symbio-plugin-agent/src/declarations.rs`。本 crate 只写、不声明；
 /// 名字由 owner 的清单生成到 `plugin-api`，本 crate import 同一常量。
-pub(crate) use symbio_plugin_api::events::EVENT_SESSION_CONSOLIDATED as SESSION_CONSOLIDATED;
+pub(crate) use symbio_plugin_api::events::EVENT_AGENT_CONSOLIDATED as AGENT_CONSOLIDATED;
 
 pub(crate) struct CompactPort;
 
@@ -122,8 +122,8 @@ impl PortExecutor for CompactExecutor {
         }
         ctx.emit
             .emit(vec![FactDraft {
-                key: format!("{SESSION_CONSOLIDATED}:{key}"),
-                kind: SESSION_CONSOLIDATED.to_string(),
+                key: format!("{AGENT_CONSOLIDATED}:{key}"),
+                kind: AGENT_CONSOLIDATED.to_string(),
                 entity: Entity::Message,
                 verb: Verb::Progressed,
                 payload,

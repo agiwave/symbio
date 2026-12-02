@@ -24,7 +24,7 @@
  *    错误（否则根级节点与会话级会重复报错）。
  * 4. **跨会话保护**：resume 的目标是别的会话时，**不动本会话状态**
  *    （子智能体的工具调用不能误改父会话的「处理中」）。
- * 5. **session_busy 是现状不是失败**：回落 `active`，绝不置 `failed`
+ * 5. **agent_busy 是现状不是失败**：回落 `active`，绝不置 `failed`
  *    ——否则会显示一个并不存在的失败终态，且重试按钮不消失。
  *
  * 6. `send` 的 `onSendComplete` 在**成功与失败**两条路径都触发（名字是 complete），
@@ -45,9 +45,9 @@ import { typingIdOf } from '@/registry/messageTypes'
 import { VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING } from '@/schemas/vdfs'
 
 /** 地址方案（运行期数据；测试里给一份固定的） */
-const SCHEME = { mountDir: '/root/session', messagesSeg: 'message', inboxSeg: 'inbox' }
+const SCHEME = { mountDir: '/root/agent', messagesSeg: 'message', inboxSeg: 'inbox' }
 /** 本会话的地址 = `<挂载目录>/<id>` */
-const ADDR = '/root/session/s1'
+const ADDR = '/root/agent/s1'
 
 const hoisted = vi.hoisted(() => {
   return {
@@ -57,7 +57,7 @@ const hoisted = vi.hoisted(() => {
     actions: [] as Array<{ path: string; action: string; payload?: unknown; ctx?: unknown }>,
     writeVdfs: vi.fn(),
     runVdfsAction: vi.fn(),
-    ensureSessionScheme: vi.fn(),
+    ensureAgentScheme: vi.fn(),
     showToast: vi.fn(),
     store: {} as Record<string, unknown>,
     /** useReleasedSkeletonsStore 的桩：本文件只关心 expandSkeleton 会摘除释放标记 */
@@ -72,13 +72,13 @@ vi.mock('@/services/vdfs', () => ({
   runVdfsAction: hoisted.runVdfsAction,
 }))
 vi.mock('@/services/vdfsScheme', () => ({
-  // 忠实于生产契约：`ensureSessionScheme(mountDir)` 返回的 `mountDir`
+  // 忠实于生产契约：`ensureAgentScheme(mountDir)` 返回的 `mountDir`
   // 就是请求的那个（省略参数 = 默认挂载目录那份）。
-  ensureSessionScheme: hoisted.ensureSessionScheme,
+  ensureAgentScheme: hoisted.ensureAgentScheme,
 }))
-vi.mock('@/stores/sessions', () => ({ useSessionsStore: () => hoisted.store }))
+vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.store }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ showToast: hoisted.showToast }) }))
-// 纯函数（subtreeOf / statsOf / forgetSession）保持真实实现——断言要的就是
+// 纯函数（subtreeOf / statsOf / forgetAgent）保持真实实现——断言要的就是
 // 它们的真实产物；被桩掉的只有 store（useReleasedSkeletonsStore）。
 vi.mock('@/stores/skeletonLazy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/skeletonLazy')>()
@@ -90,17 +90,17 @@ import { useChatConnection, type UseChatConnectionOptions } from '../useChatConn
 
 function makeStore(over: Record<string, unknown> = {}) {
   return {
-    getSessionMessages: vi.fn(() => [] as ChatNode[]),
-    isSessionWorking: vi.fn(() => false),
+    getAgentMessages: vi.fn(() => [] as ChatNode[]),
+    isAgentWorking: vi.fn(() => false),
     applyTranscriptMessage: vi.fn(),
     applyTranscriptMessages: vi.fn(),
     removeMessages: vi.fn(),
     putStatus: vi.fn(),
-    setSessionError: vi.fn(),
-    setSessionStatus: vi.fn(),
-    getSessionMode: vi.fn(() => 'interactive'),
-    getSessionRiskLevel: vi.fn(() => 'medium'),
-    getSessionWorkdir: vi.fn(() => '/work'),
+    setAgentError: vi.fn(),
+    setAgentStatus: vi.fn(),
+    getAgentMode: vi.fn(() => 'interactive'),
+    getAgentRiskLevel: vi.fn(() => 'medium'),
+    getAgentWorkdir: vi.fn(() => '/work'),
     /** 会话 → 挂载目录的寻址镜像（跨会话恢复时用） */
     mountDirOf: vi.fn(() => SCHEME.mountDir),
     ...over,
@@ -109,7 +109,7 @@ function makeStore(over: Record<string, unknown> = {}) {
 
 /** 建一个连接（默认就是本会话；测别的会话时显式覆盖） */
 function conn(over: Partial<UseChatConnectionOptions> = {}) {
-  return useChatConnection({ sessionId: 's1', sessionAddr: ADDR, ...over })
+  return useChatConnection({ agentId: 's1', agentAddr: ADDR, ...over })
 }
 
 function msg(over: Partial<ChatNode> = {}): ChatNode {
@@ -121,12 +121,12 @@ beforeEach(() => {
   hoisted.actions.length = 0
   hoisted.writeVdfs.mockReset()
   hoisted.runVdfsAction.mockReset()
-  hoisted.ensureSessionScheme.mockReset()
+  hoisted.ensureAgentScheme.mockReset()
   hoisted.showToast.mockReset()
   hoisted.logger.warn.mockReset()
   hoisted.logger.error.mockReset()
-  hoisted.ensureSessionScheme.mockImplementation(async (mountDir?: string) => ({
-    mountDir: mountDir ?? '/root/session',
+  hoisted.ensureAgentScheme.mockImplementation(async (mountDir?: string) => ({
+    mountDir: mountDir ?? '/root/agent',
     messagesSeg: 'message',
     inboxSeg: 'inbox',
   }))
@@ -145,14 +145,14 @@ beforeEach(() => {
 })
 
 describe('messageTree — 从 store 派生', () => {
-  it('空 sessionId → 空树（不查 store）', () => {
-    const c = conn({ sessionId: '', sessionAddr: '' })
+  it('空 agentId → 空树（不查 store）', () => {
+    const c = conn({ agentId: '', agentAddr: '' })
     expect(c.messageTree.value).toEqual([])
   })
 
   it('按 parent_id 组装成树，子节点按 seq 排序', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [
+      getAgentMessages: vi.fn(() => [
         msg({ id: 'root', seq: 1 }),
         msg({ id: 'b', parent_id: 'root', seq: 3 }),
         msg({ id: 'a', parent_id: 'root', seq: 2 }),
@@ -168,7 +168,7 @@ describe('messageTree — 从 store 派生', () => {
 
   it('parent 不可见的悬挂节点升为根（不丢消息）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [msg({ id: 'orphan', parent_id: 'gone', seq: 1 })]),
+      getAgentMessages: vi.fn(() => [msg({ id: 'orphan', parent_id: 'gone', seq: 1 })]),
     })
     const c = conn()
     expect(c.messageTree.value.map((m) => m.id)).toEqual(['orphan'])
@@ -176,7 +176,7 @@ describe('messageTree — 从 store 派生', () => {
 
   it('空内容叶子被过滤（流式的占位空节点）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [
+      getAgentMessages: vi.fn(() => [
         msg({ id: 'blank', type: NODE_KIND_BODY, content: '\n\n', seq: 1 }),
         msg({ id: 'real', seq: 2 }),
       ]),
@@ -187,7 +187,7 @@ describe('messageTree — 从 store 派生', () => {
 
   it('带子节点的空内容容器**保留**（它是容器不是占位）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [
+      getAgentMessages: vi.fn(() => [
         msg({ id: 'skel', type: NODE_KIND_SKELETON, content: '', seq: 1 }),
         msg({ id: 'child', parent_id: 'skel', content: 'x', seq: 2 }),
       ]),
@@ -198,7 +198,7 @@ describe('messageTree — 从 store 派生', () => {
 
   it('非正文 / 折叠叶的空内容节点不过滤（如空骨架有意义）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [msg({ id: 'tool', type: NODE_KIND_SKELETON, content: '', seq: 1 })]),
+      getAgentMessages: vi.fn(() => [msg({ id: 'tool', type: NODE_KIND_SKELETON, content: '', seq: 1 })]),
     })
     const c = conn()
     expect(c.messageTree.value.map((m) => m.id)).toEqual(['tool'])
@@ -206,7 +206,7 @@ describe('messageTree — 从 store 派生', () => {
 
   it('removeMessage 是本地覆盖：树里消失，store 不被改', () => {
     const get = vi.fn(() => [msg({ id: 'a', seq: 1 }), msg({ id: 'b', seq: 2 })])
-    hoisted.store = makeStore({ getSessionMessages: get })
+    hoisted.store = makeStore({ getAgentMessages: get })
     const c = conn()
     expect(c.messageTree.value).toHaveLength(2)
     c.removeMessage('a')
@@ -217,10 +217,10 @@ describe('messageTree — 从 store 派生', () => {
 
   it('按会话隔离：另一会话的删除不影响本会话', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [msg({ id: 'a', seq: 1 })]),
+      getAgentMessages: vi.fn(() => [msg({ id: 'a', seq: 1 })]),
     })
     const c1 = conn()
-    const c2 = conn({ sessionId: 's2', sessionAddr: '/root/session/s2' })
+    const c2 = conn({ agentId: 's2', agentAddr: '/root/agent/s2' })
     c1.removeMessage('a')
     expect(c1.messageTree.value).toHaveLength(0)
     expect(c2.messageTree.value).toHaveLength(1)
@@ -238,7 +238,7 @@ describe('typing 占位合成（端到端：合成挂进 messageTree）', () => 
 
   it('streaming 空骨架 → 树里出现一条 typing 子', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [runHost(NODE_STATUS_STREAMING)]),
+      getAgentMessages: vi.fn(() => [runHost(NODE_STATUS_STREAMING)]),
     })
     const tree = conn().messageTree.value
     expect(tree).toHaveLength(1)
@@ -248,7 +248,7 @@ describe('typing 占位合成（端到端：合成挂进 messageTree）', () => 
 
   it('真实子到达 → typing 让位（替换），不再合成', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [
+      getAgentMessages: vi.fn(() => [
         runHost(NODE_STATUS_STREAMING),
         msg({ id: 'txt', parent_id: 'run1', seq: 2, status: NODE_STATUS_STREAMING }),
       ]),
@@ -259,7 +259,7 @@ describe('typing 占位合成（端到端：合成挂进 messageTree）', () => 
 
   it('骨架收束 → typing 消失（父收束）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [runHost('completed')]),
+      getAgentMessages: vi.fn(() => [runHost('completed')]),
     })
     const tree = conn().messageTree.value
     expect(tree[0].children ?? []).toHaveLength(0)
@@ -267,20 +267,20 @@ describe('typing 占位合成（端到端：合成挂进 messageTree）', () => 
 })
 
 describe('派生状态 — isLoading / isWaitingApproval', () => {
-  it('空 sessionId 一律 false', () => {
-    const c = conn({ sessionId: '', sessionAddr: '' })
+  it('空 agentId 一律 false', () => {
+    const c = conn({ agentId: '', agentAddr: '' })
     expect(c.isLoading.value).toBe(false)
     expect(c.isWaitingApproval.value).toBe(false)
   })
 
-  it('isLoading 跟随 store.isSessionWorking', () => {
-    hoisted.store = makeStore({ isSessionWorking: vi.fn(() => true) })
+  it('isLoading 跟随 store.isAgentWorking', () => {
+    hoisted.store = makeStore({ isAgentWorking: vi.fn(() => true) })
     expect(conn().isLoading.value).toBe(true)
   })
 
   it('有等待许可的消息 → isWaitingApproval', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [msg({ status: NODE_STATUS_WAITING_USER_ACTION })]),
+      getAgentMessages: vi.fn(() => [msg({ status: NODE_STATUS_WAITING_USER_ACTION })]),
     })
     expect(conn().isWaitingApproval.value).toBe(true)
   })
@@ -303,15 +303,15 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
     expect((w.opts as { ctx: Record<string, unknown> }).ctx).toEqual({
       workdir: '/work',
-      session_id: 's1',
+      agent_id: 's1',
     })
     // 发言不再是协议路由
     expect(hoisted.actions).toHaveLength(0)
   })
 
   it('子智能体空间的会话：写它**自己那个空间**的收件箱（不落回根空间）', async () => {
-    const subAddr = '/root/agent/reviewer/session/sub-1'
-    const c = conn({ sessionId: 'sub-1', sessionAddr: subAddr })
+    const subAddr = '/root/agent/reviewer/agent/sub-1'
+    const c = conn({ agentId: 'sub-1', agentAddr: subAddr })
     await c.send(msg({ id: 'u1' }))
     expect(hoisted.writes[0].path).toBe(`${subAddr}/inbox/u1`)
   })
@@ -323,8 +323,8 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
       's1',
       expect.objectContaining({ status: VDFS_STATUS_WORKING }),
     )
-    expect(hoisted.store.setSessionError).toHaveBeenCalledWith('s1', null)
-    expect(hoisted.store.setSessionStatus).toHaveBeenCalledWith('s1', VDFS_STATUS_WORKING)
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', null)
+    expect(hoisted.store.setAgentStatus).toHaveBeenCalledWith('s1', VDFS_STATUS_WORKING)
     // 发言只是入队：消息何时出现在流里由**后端消费**决定（权威帧），前端不抢先生成
     expect(hoisted.store.applyTranscriptMessage).not.toHaveBeenCalled()
   })
@@ -333,10 +333,10 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
     const onSendComplete = vi.fn()
     // 既没有调用方给的地址，store 的寻址镜像也查不到 ⇒ 无从寻址
     hoisted.store = makeStore({ mountDirOf: vi.fn(() => undefined) })
-    const c = conn({ sessionAddr: '', onSendComplete })
+    const c = conn({ agentAddr: '', onSendComplete })
     await expect(c.send(msg({ id: 'u1' }))).resolves.toBe(false)
     expect(hoisted.writes).toHaveLength(0)
-    expect(hoisted.store.setSessionError).toHaveBeenCalledWith(
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith(
       's1',
       expect.stringContaining('地址方案未就绪'),
     )
@@ -352,19 +352,19 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
       's1',
       expect.objectContaining({ status: VDFS_STATUS_FAILED }),
     )
-    expect(hoisted.store.setSessionError).toHaveBeenCalledWith('s1', expect.stringContaining('IPC 断了'))
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', expect.stringContaining('IPC 断了'))
     expect(onSendComplete).toHaveBeenCalled()
   })
 
   it('失败但有在途消息 → 不落会话级错误（避免根级节点与会话级重复报错）', async () => {
     hoisted.writeVdfs.mockRejectedValueOnce(new Error('IPC 断了'))
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [msg({ id: 'streaming', status: NODE_STATUS_STREAMING })]),
+      getAgentMessages: vi.fn(() => [msg({ id: 'streaming', status: NODE_STATUS_STREAMING })]),
     })
     const c = conn()
     await c.send(msg({ id: 'u1' }))
-    // putStatus(failed) 仍要有，但 setSessionError 只在最后一次（null）与失败时区分
-    const errorCalls = (hoisted.store.setSessionError as ReturnType<typeof vi.fn>).mock.calls
+    // putStatus(failed) 仍要有，但 setAgentError 只在最后一次（null）与失败时区分
+    const errorCalls = (hoisted.store.setAgentError as ReturnType<typeof vi.fn>).mock.calls
     expect(errorCalls.every((args) => args[1] === null)).toBe(true)
   })
 
@@ -385,14 +385,14 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     expect(abortCall.action).toBe('abort')
     expect(clearCall.path).toBe(`${ADDR}/inbox`)
     expect(clearCall.action).toBe('clear')
-    expect((abortCall.ctx as Record<string, unknown>).session_id).toBe('s1')
+    expect((abortCall.ctx as Record<string, unknown>).agent_id).toBe('s1')
     expect(c.isStopping.value).toBe(false)
     expect(c.stopNotice.value).toEqual({ tone: 'success', text: '已停止当前请求' })
   })
 
   it('子智能体空间：两个动作都打在子空间地址上', async () => {
-    const subAddr = '/root/agent/reviewer/session/sub-1'
-    const c = conn({ sessionId: 'sub-1', sessionAddr: subAddr })
+    const subAddr = '/root/agent/reviewer/agent/sub-1'
+    const c = conn({ agentId: 'sub-1', agentAddr: subAddr })
     await c.abort()
     expect(hoisted.actions.map((a) => a.path)).toEqual([subAddr, `${subAddr}/inbox`])
   })
@@ -415,7 +415,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
 
   it('★ 连点 / 重复 Esc 在请求期和权威终态帧到达前都只发一次', async () => {
     const working = ref(true)
-    hoisted.store = makeStore({ isSessionWorking: vi.fn(() => working.value) })
+    hoisted.store = makeStore({ isAgentWorking: vi.fn(() => working.value) })
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     hoisted.runVdfsAction.mockImplementation(
@@ -446,7 +446,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
   })
 
   it('寻址失败 → 不发动作，持久状态与 assertive toast 都说明无法定位', async () => {
-    hoisted.ensureSessionScheme.mockRejectedValueOnce(new Error('no scheme'))
+    hoisted.ensureAgentScheme.mockRejectedValueOnce(new Error('no scheme'))
     const c = conn()
     await c.abort()
     expect(hoisted.actions).toHaveLength(0)
@@ -496,7 +496,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
 
   it('终态状态帧只更新消息树，不重复停止 toast / 提示', async () => {
     const messages = ref<ChatNode[]>([])
-    hoisted.store = makeStore({ getSessionMessages: vi.fn(() => messages.value) })
+    hoisted.store = makeStore({ getAgentMessages: vi.fn(() => messages.value) })
     const c = conn()
     await c.abort()
     const notice = c.stopNotice.value
@@ -545,18 +545,18 @@ describe('resume — 会话恢复', () => {
     })
   })
 
-  it('指定 targetSessionId → 落到那个会话的地址（挂载目录按 store 的镜像反查）', async () => {
+  it('指定 targetAgentId → 落到那个会话的地址（挂载目录按 store 的镜像反查）', async () => {
     const c = conn()
-    await c.resume({ targetId: 't1', action: 'approve', targetSessionId: 'child-1' })
+    await c.resume({ targetId: 't1', action: 'approve', targetAgentId: 'child-1' })
     expect(hoisted.store.mountDirOf).toHaveBeenCalledWith('child-1')
-    expect(hoisted.actions[0].path).toBe('/root/session/child-1/message/t1')
+    expect(hoisted.actions[0].path).toBe('/root/agent/child-1/message/t1')
   })
 
   it('跨会话恢复**不动本会话状态**（子智能体工具调用不误改父会话）', async () => {
     const c = conn()
-    await c.resume({ targetId: 't1', action: 'approve', targetSessionId: 'child-1' })
+    await c.resume({ targetId: 't1', action: 'approve', targetAgentId: 'child-1' })
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
-    expect(hoisted.store.setSessionStatus).not.toHaveBeenCalled()
+    expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
   })
 
   it('同会话恢复：乐观置 working 并清错误', async () => {
@@ -566,12 +566,12 @@ describe('resume — 会话恢复', () => {
       's1',
       expect.objectContaining({ status: VDFS_STATUS_WORKING }),
     )
-    expect(hoisted.store.setSessionError).toHaveBeenCalledWith('s1', null)
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', null)
   })
 
   it('地址未就绪或后端拒绝时返回 false，不冒充已受理', async () => {
-    hoisted.ensureSessionScheme.mockRejectedValueOnce(new Error('not ready'))
-    const unavailable = conn({ sessionAddr: '' })
+    hoisted.ensureAgentScheme.mockRejectedValueOnce(new Error('not ready'))
+    const unavailable = conn({ agentAddr: '' })
     expect(await unavailable.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.actions).toHaveLength(0)
 
@@ -579,12 +579,12 @@ describe('resume — 会话恢复', () => {
     expect(await conn().resume({ targetId: 't1', action: 'retry' })).toBe(false)
   })
 
-  it('session_busy 回落 active，绝不置 failed（它是现状不是失败）', async () => {
+  it('agent_busy 回落 active，绝不置 failed（它是现状不是失败）', async () => {
     hoisted.runVdfsAction.mockResolvedValueOnce({
       action: 'retry',
       ok: false,
       message: '会话正在处理中，无法 retry',
-      data: { session_id: 's1', status: 'session_busy' },
+      data: { agent_id: 's1', status: 'agent_busy' },
     })
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(false)
@@ -615,7 +615,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { session_id: 's1', root: 't1', nodes: [{ id: 'c1', parent_id: 't1' }] },
+      data: { agent_id: 's1', root: 't1', nodes: [{ id: 'c1', parent_id: 't1' }] },
     })
     const c = conn()
     await c.expandSkeleton('t1', 'all')
@@ -630,7 +630,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
     expect(payload).toEqual({ depth: 'all' })
     // 只读：不动运行态
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
-    expect(hoisted.store.setSessionStatus).not.toHaveBeenCalled()
+    expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
     // 装回转写 + 摘除释放标记
     expect(hoisted.store.applyTranscriptMessages).toHaveBeenCalledWith('s1', [
       { id: 'c1', parent_id: 't1' },
@@ -661,7 +661,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { session_id: 's1', root: 't1', nodes: [] },
+      data: { agent_id: 's1', root: 't1', nodes: [] },
     })
     hoisted.released.summaryOf = vi.fn(() => ({ count: 3, byType: { body: 3 }, running: 0 }))
     const c = conn()
@@ -680,7 +680,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { session_id: 's1', root: 't1', nodes: [] },
+      data: { agent_id: 's1', root: 't1', nodes: [] },
     })
     hoisted.released.summaryOf = vi.fn(() => ({ count: 0, byType: {}, running: 0 }))
     const c = conn()
@@ -698,7 +698,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
   ]
 
   it('收起已终态骨架 ⇒ 摘掉后代（留 root）、账本记 stats', () => {
-    hoisted.store = makeStore({ getSessionMessages: vi.fn(() => flat()) })
+    hoisted.store = makeStore({ getAgentMessages: vi.fn(() => flat()) })
     const c = conn()
     c.skeletonLazy.onCollapse('skel', false)
     expect(hoisted.store.removeMessages).toHaveBeenCalledWith('s1', ['c1', 'c2'])
@@ -712,7 +712,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
   it('流式 / 待审批中的骨架**不释放**（不丢流式态）', () => {
     for (const status of [NODE_STATUS_STREAMING, NODE_STATUS_WAITING_USER_ACTION]) {
       hoisted.store = makeStore({
-        getSessionMessages: vi.fn(() => [
+        getAgentMessages: vi.fn(() => [
           { id: 'skel', type: NODE_KIND_SKELETON, status, seq: 1 },
           { id: 'c1', parent_id: 'skel', type: NODE_KIND_BODY, seq: 2 },
         ]),
@@ -725,7 +725,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
 
   it('无后代的骨架收起 ⇒ 不入账（没什么可释放）', () => {
     hoisted.store = makeStore({
-      getSessionMessages: vi.fn(() => [{ id: 'skel', type: NODE_KIND_SKELETON, seq: 1 }]),
+      getAgentMessages: vi.fn(() => [{ id: 'skel', type: NODE_KIND_SKELETON, seq: 1 }]),
     })
     conn().skeletonLazy.onCollapse('skel', false)
     expect(hoisted.released.markReleased).not.toHaveBeenCalled()
@@ -785,7 +785,7 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
   }
 
   it('只画在读的那一支（含它的子孙）；共同祖先留着', () => {
-    hoisted.store = makeStore({ getSessionMessages: vi.fn(twoBranches) })
+    hoisted.store = makeStore({ getAgentMessages: vi.fn(twoBranches) })
     expect(visibleIds(conn().messageTree.value)).toEqual(['r2', 't2', 'u1'])
   })
 
@@ -797,7 +797,7 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
       if (!b) return m
       return { ...m, meta: { ...m.meta, branch: { ...b, selected: m.id === 't1' } } }
     })
-    hoisted.store = makeStore({ getSessionMessages: vi.fn(() => flipped) })
+    hoisted.store = makeStore({ getAgentMessages: vi.fn(() => flipped) })
     expect(visibleIds(conn().messageTree.value)).toEqual(['r1', 't1', 'u1'])
     // 「看不见」≠「不存在」：集合本身一条没少，也没有谁被摘掉
     expect(flipped).toHaveLength(5)
@@ -806,7 +806,7 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
 
   it('没有分支的会话：可见集与原来一致（收敛排在空壳叶子之前不能改变它）', () => {
     const flat = [msg({ id: 'u1', seq: 0 }), msg({ id: 't1', seq: 1, parent_id: 'u1' })]
-    hoisted.store = makeStore({ getSessionMessages: vi.fn(() => flat) })
+    hoisted.store = makeStore({ getAgentMessages: vi.fn(() => flat) })
     expect(visibleIds(conn().messageTree.value)).toEqual(['t1', 'u1'])
   })
 })
@@ -819,15 +819,15 @@ describe('switchBranch — 一个动作，不动运行态', () => {
     expect(a.path).toBe(`${ADDR}/message/t2`)
     expect(a.action).toBe('switch_branch')
     expect(a.payload).toEqual({ to: 't1' })
-    expect(a.ctx).toEqual({ workdir: '/work', session_id: 's1' })
+    expect(a.ctx).toEqual({ workdir: '/work', agent_id: 's1' })
   })
 
   it('不置 working / failed：换个读法不是跑了一轮', async () => {
     const c = conn()
     await c.switchBranch('t2', 't1')
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
-    expect(hoisted.store.setSessionStatus).not.toHaveBeenCalled()
-    expect(hoisted.store.setSessionError).not.toHaveBeenCalled()
+    expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
+    expect(hoisted.store.setAgentError).not.toHaveBeenCalled()
     expect(c.isLoading.value).toBe(false)
     // 也不经 `apply`：改的是选择格，不是任何一条消息
     expect(hoisted.store.applyTranscriptMessage).not.toHaveBeenCalled()

@@ -442,10 +442,10 @@ fn prompt_section_is_absent_when_nothing_is_ready() {
 ///
 /// 存储层归档（被取代的前缀移进归档段）不改变 `Store::range` 的「完整史」语义
 /// （归档自身的判据在
-/// `session::store::wal.test.rs`）。本用例因此只需一份「较早任务格 + 较晚快照」的完整史。
+/// `agent::store::wal.test.rs`）。本用例因此只需一份「较早任务格 + 较晚快照」的完整史。
 ///
 /// **反向自检**：把 [`prompt_section`] 的切片换成「从最新快照起自切窗口」
-/// （`session::store::current_window(...)`）⇒ 本用例红（`prompt_section` 返回 `None`——
+/// （`agent::store::current_window(...)`）⇒ 本用例红（`prompt_section` 返回 `None`——
 /// 那条任务在模型视野里静默消失，而事实源里它一直开着）。
 #[test]
 fn a_ready_task_survives_the_snapshot_boundary() {
@@ -460,7 +460,7 @@ fn a_ready_task_survives_the_snapshot_boundary() {
         .append(
             Event::pending(
                 "v2sc-test-archived-readyset",
-                "session.consolidated",
+                "agent.consolidated",
                 Entity::Message,
                 Verb::Progressed,
                 symbio_plugin_api::testkit::PRINCIPAL_MAIN,
@@ -616,7 +616,7 @@ fn a_spec_without_assign_work_writes_nothing() {
     let view = ready_view(&snap, 9_999, 1);
 
     // 只持 `produce.artifact` 的工人主体：能产物，不能派活。
-    let speaker = trivial_actor_spec("session/worker");
+    let speaker = trivial_actor_spec("agent/worker");
     assert!(
         ScheduleDecider
             .decide(&speaker, &view, &snap, PRINCIPAL_SCHEDULER, 9_999)
@@ -868,9 +868,9 @@ fn role_holders_may_write_the_task_table() {
     }
 }
 
-/// 平凡值（无 `AGENT_ID` ⇒ `session/main`）照常放行——生产里的绝对多数会话是这一形态。
+/// 平凡值（无 `AGENT_ID` ⇒ `agent/main`）照常放行——生产里的绝对多数会话是这一形态。
 #[test]
-fn the_trivial_session_may_write_the_task_table() {
+fn the_trivial_agent_may_write_the_task_table() {
     let args = serde_json::json!({});
     assert!(matches!(
         TaskTable.before(&judgement(&args, PRINCIPAL_MAIN)),
@@ -918,7 +918,7 @@ fn producer_only_principals_are_refused_the_task_table() {
 fn an_unbound_subagent_is_refused_the_task_table() {
     let args = serde_json::json!({});
     assert!(matches!(
-        TaskTable.before(&judgement(&args, "session/reviewer")),
+        TaskTable.before(&judgement(&args, "agent/reviewer")),
         BeforeDecision::Refuse(_)
     ));
 }

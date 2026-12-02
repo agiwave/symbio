@@ -90,7 +90,7 @@ fn one_time_grant_is_bound_and_ignores_model_approved_field() {
         "call-1",
         "shell",
         &args,
-        Some("session-1".into()),
+        Some("agent-1".into()),
         Some(binding.clone()),
         Duration::from_secs(60),
     );
@@ -100,7 +100,7 @@ fn one_time_grant_is_bound_and_ignores_model_approved_field() {
         "call-1",
         "shell",
         &serde_json::json!({"command":"git status"}),
-        Some("session-1"),
+        Some("agent-1"),
         Some(&binding),
     ));
     assert!(!ApprovalGrant::take(
@@ -108,15 +108,15 @@ fn one_time_grant_is_bound_and_ignores_model_approved_field() {
         "call-1",
         "shell",
         &serde_json::json!({"command":"git status"}),
-        Some("session-1"),
+        Some("agent-1"),
         Some(&binding),
     ));
 }
 
 #[test]
-fn grant_rejects_changed_call_tool_args_session_binding_and_expiry() {
+fn grant_rejects_changed_call_tool_args_agent_binding_and_expiry() {
     let args = serde_json::json!({"command":"git status"});
-    for (index, (call, tool, changed, session, binding, ttl)) in [
+    for (index, (call, tool, changed, agent, binding, ttl)) in [
         (
             "other",
             "shell",
@@ -193,7 +193,7 @@ fn grant_rejects_changed_call_tool_args_session_binding_and_expiry() {
                 call,
                 tool,
                 &changed,
-                Some(session),
+                Some(agent),
                 Some(&binding),
             ),
             "case {index} must reject"

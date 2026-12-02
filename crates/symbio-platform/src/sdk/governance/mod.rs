@@ -27,13 +27,13 @@
 //! ## 生产接线
 //!
 //! 矩阵**构造**在 [`crate::sdk::authz`]（本机主体清单，与本域同住一棵模块树），
-//! **判定**在 `crates/symbio-plugin-session` 两处：
+//! **判定**在 `crates/symbio-plugin-agent` 两处：
 //!
 //! | 侧 | 调用点 | 判什么 |
 //! |---|---|---|
 //! | 写侧（发言） | 模型执行体落 `chat.assistant.final` 前（`crates/symbio-plugin-model/src/port.rs`） | [`can_reply`]（`reply`） |
 //! | 写侧（产物） | 授权位由上游写入 `gate` 载荷，`crates/symbio-plugin-tool/src/port.rs::gate_inputs` 只读 `gate.authorized`（闸门不查矩阵）；[`can_produce_artifact`] 今天只经 `pattern_for_principal` 参与模式派生 | `ProduceArtifact` |
-//! | 读侧 | `stats` 按读方声明判（属主 = `SESSION_OWNER`，部署事实） | [`can_see`]（`thread_private` 缺省，C10）⇒ 非属主读数为空 |
+//! | 读侧 | `stats` 按读方声明判（属主 = `AGENT_OWNER`，部署事实） | [`can_see`]（`thread_private` 缺省，C10）⇒ 非属主读数为空 |
 //!
 //! 两件事分开判是  的裁决（发言收束问 `reply.*`、产物收束问 `produce.artifact`）；
 //! 旧编排的收束闸 `turn_runner::closure_gate` 已随 `P2` 批删除，今天发言那一半在模型
@@ -184,7 +184,7 @@ impl VisScope {
 
     /// 从**事件载荷**读出这条事实的可见域——读侧唯一的取值口（[`Self::VIS_SCOPE_KEY`] 的键）。
     ///
-    /// 这一句今天在三个读数点各写一遍（召回预过滤、巩固继承源、`session/stats` 的整列闸），
+    /// 这一句今天在三个读数点各写一遍（召回预过滤、巩固继承源、`agent/stats` 的整列闸），
     /// 每一遍都自带「缺字段 / 认不出 ⇒ 最窄」这条缺省口径。写三遍的风险不是啰嗦，是
     /// **漂移方向**：把任何一遍写成 `unwrap_or(Public)` 或漏掉 `as_str()`，那条读数就
     /// 悄悄放宽，而两边都是合法值、没有东西会变红（与 [`Self::from_name`] 文档里那条同向判据）。

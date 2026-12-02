@@ -1,6 +1,6 @@
 //! ChatNode 的**写侧构造与建树整形**（后端机制，不是显示定义）。
 //!
-//! 实现随唯一生产消费方 session 住本插件。`chat_node.rs` 定义节点形状，
+//! 实现随唯一生产消费方 agent 住本插件。`chat_node.rs` 定义节点形状，
 //! 本模块负责按该形状产出节点；平台 SDK 只保留内核规则 `result_node_id` 的转发。
 //!
 //! ## 消费方
@@ -71,7 +71,7 @@ pub fn dialog_node(
 /// 助手**正文**子节点（`msg_type = Body`，`parent_id` 指向本轮骨架）。
 ///
 /// `id` 由调用方给定：流式期已广播的节点 id **必须复用**（见
-/// `session::message_build::RoundStreamChildIds`），否则同一段正文在存储层与流式层
+/// `agent::message_build::RoundStreamChildIds`），否则同一段正文在存储层与流式层
 /// 是两个身份。工具轮的中途正文也走本函数——分发方拿流式节点的 id 把这一轮
 /// **定格**成一条完整消息（`tool_dispatch`）。
 pub fn llm_build_text_node(

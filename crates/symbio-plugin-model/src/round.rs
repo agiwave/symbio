@@ -4,14 +4,14 @@
 //! ## 为什么在本插件，而不在 `symbio-sdk`
 //!
 //!  把这五个类型下沉到了 `symbio_platform::sdk::llm`，理由是「**两侧**共用：model 产、
-//! loop / session 销」。那条理由来自 `port.model` **之前**的形状——那时会话侧直接持有
+//! loop / agent 销」。那条理由来自 `port.model` **之前**的形状——那时会话侧直接持有
 //! `RoundOutput`（`is_reasoning_only` / `effective_text` / `into_messages` 三个读方法
 //! 甚至以 `impl RoundOutput` 的形式住在 loop 的 `message_build.rs`）。
 //!
 //! 端口落地之后读者消失了，形态上能查证：
 //!
 //! - 全仓**没有** `impl RoundOutput`，三个读方法连同它们的调用点一起消失；
-//! - `loop` / `session` 的生产代码**零处**提到这五个名字——会话侧读的是端口执行体
+//! - `loop` / `agent` 的生产代码**零处**提到这五个名字——会话侧读的是端口执行体
 //!   落下的**事实载荷键**（`usage` / `spend` / `reason` / `truncated`），见
 //!   `crates/symbio-plugin-model/src/ledger.rs`（两本账随写方走）；
 //! - 剩下的读者全在本插件：`stream.rs` 造、`bound_provider.rs` 填、`port.rs` 折成事实、

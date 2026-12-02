@@ -1,7 +1,7 @@
-//! Session 数据类型：`Session` 实体 + 标题推导 + 清单投影。
+//! Agent 数据类型：`Agent` 实体 + 标题推导 + 清单投影。
 //!
 //! 注意与 `crates/symbio-platform/src/sdk/chat/chat_node.rs`（消息级类型）区分：本文件
-//! 描述"会话"粒度的持久化实体。`derive_session_title` 供会话创建时兜底命名，
+//! 描述"会话"粒度的持久化实体。`derive_agent_title` 供会话创建时兜底命名，
 //! 心跳调度参数（`HeartbeatConfig`）归心跳插件，见其自述文档。
 
 use serde::{Deserialize, Serialize};
@@ -14,14 +14,14 @@ use symbio_platform::kernel::chat::chat_node::{
 
 /// 会话列表一行摘要：**最新一条助手回复**的首行（压缩空白、限长 60 字符）。
 ///
-/// 与 [`derive_session_title`] 配对：标题 = 用户最后说的话，摘要 = 助手最后的回答。
+/// 与 [`derive_agent_title`] 配对：标题 = 用户最后说的话，摘要 = 助手最后的回答。
 /// 列表一行因此读作「用户问了什么 → 助手回了什么」，而不是同一句话出现两遍。
 /// 供会话节点的 `description` 驱动列表「实时缩略」预览；**清单投影**的一部分
-/// （见 [`SessionSummary`]）。
+/// （见 [`AgentSummary`]）。
 ///
 /// 只认**助手**消息：用户刚发的那句已经在标题里了。纯工具调用 / 推理消息没有
 /// 正文（`to_text()` 为空），`find` 会继续往前找最近一条**有文本**的回复。
-pub fn derive_session_summary(messages: &[ChatNode]) -> Option<String> {
+pub fn derive_agent_summary(messages: &[ChatNode]) -> Option<String> {
     const SUMMARY_MAX_CHARS: usize = 60;
     let text = messages
         .iter()
@@ -172,17 +172,14 @@ pub fn workspace_key(metadata: &serde_json::Value) -> Option<String> {
 ///
 /// 主清单不再按工作区折叠，历史只收集已打包（`packed`）的旧 Agent；
 /// 活跃 Agent 不在这里重复出现。
-pub fn archived_workspace_sessions(
-    all: &[SessionSummary],
-    workdir: Option<&str>,
-) -> Vec<SessionSummary> {
+pub fn archived_workspace_agents(all: &[AgentSummary], workdir: Option<&str>) -> Vec<AgentSummary> {
     all.iter()
         .filter(|s| is_packed(&s.metadata) && workspace_key(&s.metadata).as_deref() == workdir)
         .cloned()
         .collect()
 }
 
-pub fn session_meta_tags(metadata: &serde_json::Value, message_count: usize) -> Vec<String> {
+pub fn agent_meta_tags(metadata: &serde_json::Value, message_count: usize) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
     if is_packed(metadata) {
         tags.push("已归档".to_string());
@@ -198,15 +195,15 @@ pub fn session_meta_tags(metadata: &serde_json::Value, message_count: usize) -> 
 ///
 /// ## 为什么需要它
 ///
-/// 清单（`<根>/session` 的 `list`）必须**不读** `messages.json`（那正是存储拆分
+/// 清单（`<根>/agent` 的 `list`）必须**不读** `messages.json`（那正是存储拆分
 /// 的全部收益），而清单要显示的字段——标题 / 条数 / 摘要 / 标签——原本**全是从
 /// 消息算出来的**。所以这些字段在 `save` 时算好、随元数据落盘：它们是可重算的
-/// **投影**，不是第二份真相，计算入口只有 [`SessionSummary::of`] 一个。
+/// **投影**，不是第二份真相，计算入口只有 [`AgentSummary::of`] 一个。
 ///
 /// 类型上**不提供** `messages`，是为了让「清单路径又去碰消息」这件事**编译不过**；
-/// 返回「messages 为空的 `Session`」做不到这点。
+/// 返回「messages 为空的 `Agent`」做不到这点。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SessionSummary {
+pub struct AgentSummary {
     pub id: String,
     /// `display_title()` 的落盘快照
     pub title: String,
@@ -229,9 +226,9 @@ pub struct SessionSummary {
     pub has_first_exchange: bool,
 }
 
-impl SessionSummary {
+impl AgentSummary {
     /// 从完整会话算出投影 —— **唯一**计算入口（`save` 时调用；清单只读结果）。
-    pub fn of(s: &Session) -> Self {
+    pub fn of(s: &Agent) -> Self {
         Self {
             id: s.id.clone(),
             title: s.display_title(),
@@ -239,8 +236,8 @@ impl SessionSummary {
             updated_at: s.updated_at,
             metadata: s.metadata.clone(),
             message_count: s.messages.len(),
-            summary: derive_session_summary(&s.messages),
-            meta_tags: session_meta_tags(&s.metadata, s.messages.len()),
+            summary: derive_agent_summary(&s.messages),
+            meta_tags: agent_meta_tags(&s.metadata, s.messages.len()),
             context: latest_context_watermark(&s.messages),
             has_first_exchange: has_first_exchange(&s.messages),
         }
@@ -267,7 +264,7 @@ pub fn latest_context_watermark(messages: &[ChatNode]) -> Option<serde_json::Val
 
 /// 会话数据
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Session {
+pub struct Agent {
     pub id: String,
     pub messages: Vec<ChatNode>,
     pub created_at: i64,
@@ -275,7 +272,7 @@ pub struct Session {
     pub metadata: serde_json::Value,
 }
 
-impl Session {
+impl Agent {
     pub fn new(id: impl Into<String>) -> Self {
         let now = symbio_plugin_api::clock_now_ms();
         Self {
@@ -290,7 +287,7 @@ impl Session {
     /// 会话显示名：metadata.title 优先；否则从内容自动生成；再否则回落 id。
     ///
     /// 「从内容生成」= 第一条含文本的用户消息首行（压缩空白、限长），见
-    /// [`derive_session_title`]。列表（`vdfs/list`）与本方法共用同一规则，
+    /// [`derive_agent_title`]。列表（`vdfs/list`）与本方法共用同一规则，
     /// 保证自动命名会话在任何入口看到的名称一致。
     pub fn display_title(&self) -> String {
         self.metadata
@@ -298,7 +295,7 @@ impl Session {
             .and_then(|v| v.as_str())
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string)
-            .or_else(|| derive_session_title(&self.messages))
+            .or_else(|| derive_agent_title(&self.messages))
             .unwrap_or_else(|| "新对话".to_string())
     }
 
@@ -343,13 +340,13 @@ impl Session {
         }
     }
 
-    /// 父会话 id（`metadata.parent_session_id`；空/自引用视为无归属）。
+    /// 父会话 id（`metadata.parent_agent_id`；空/自引用视为无归属）。
     ///
     /// 子会话归属的机制级声明：存储层据此路由嵌套目录（文件后端），
     /// 会话 provider 据此判定「子会话」清单归属。
-    pub fn parent_session_id(&self) -> Option<&str> {
+    pub fn parent_agent_id(&self) -> Option<&str> {
         self.metadata
-            .get("parent_session_id")
+            .get("parent_agent_id")
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|p| !p.is_empty() && *p != self.id)
@@ -359,13 +356,13 @@ impl Session {
 /// 从会话消息内容自动生成会话标题（无显式命名时的兜底）。
 ///
 /// 规则：**最后一条**含文本的用户消息 → 首行 → 压缩连续空白 → 限长
-/// `SESSION_TITLE_MAX_CHARS` 字符（超长追加省略号）。找不到文本时返回 None。
+/// `AGENT_TITLE_MAX_CHARS` 字符（超长追加省略号）。找不到文本时返回 None。
 ///
 /// 取**最后一条**而非第一条：列表里的会话名该反映「最近在聊什么」，不该被
 /// 第一句话永久钉住。显式命名（`metadata.title`）仍然优先——用户自己起的名字
-/// 不该被自动派生顶掉（见 [`Session::display_title`]）。
-pub(crate) fn derive_session_title(messages: &[ChatNode]) -> Option<String> {
-    const SESSION_TITLE_MAX_CHARS: usize = 24;
+/// 不该被自动派生顶掉（见 [`Agent::display_title`]）。
+pub(crate) fn derive_agent_title(messages: &[ChatNode]) -> Option<String> {
+    const AGENT_TITLE_MAX_CHARS: usize = 24;
     for m in messages.iter().rev() {
         if !matches!(
             m.node_role(),
@@ -391,7 +388,7 @@ pub(crate) fn derive_session_title(messages: &[ChatNode]) -> Option<String> {
         let first_line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
         let mut out = String::new();
         let mut chars = first_line.chars();
-        for _ in 0..SESSION_TITLE_MAX_CHARS {
+        for _ in 0..AGENT_TITLE_MAX_CHARS {
             match chars.next() {
                 Some(c) if c.is_whitespace() => {
                     if !out.ends_with(' ') {

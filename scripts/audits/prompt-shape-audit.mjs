@@ -7,7 +7,7 @@
  * 「结构化 prompt 对模型是变好还是变坏」这个问题，在有一份形状基线之前**无法回答**——
  * 连「现在送出去的是什么形状」都没有一个可核对的记录，任何「更有效」的说法都是拍板
  * （终点第 2 条，一次性总纲只在 `git log`；口径见
- * [](../../crates/symbio-plugin-session/README.md "crates/symbio-plugin-session/src/README")）。
+ * [](../../crates/symbio-plugin-agent/README.md "crates/symbio-plugin-agent/src/README")）。
  * 本脚本把那份记录立起来：从**真实链路**（CLI × mock LLM）抓到的请求体里提取形状，
  * 与基线文件逐字段比，改了就红。
  *
@@ -17,7 +17,7 @@
  * | PS-002 | 基线文件缺失或其中的 JSON 块读不出 | 基线退化成「散文里提一句」，于是没有任何东西在判 |
  * | PS-003 | 提取到的请求数为 0 | **假绿灯最坏的一种**：链路没跑通 ⇒ 空形状与空基线「一致」⇒ 报通过 |
  *
- * ## 什么进基线，什么只作观测（口径见 [](../../crates/symbio-plugin-session/README.md "crates/symbio-plugin-session/src/README")）
+ * ## 什么进基线，什么只作观测（口径见 [](../../crates/symbio-plugin-agent/README.md "crates/symbio-plugin-agent/src/README")）
  *
  * **形状 = 由装配代码决定的部分**，它进判据：
  * 信封参数、消息序列（`role` + `tool_calls` 条数 + 工具结果是否带 `tool_call_id` +
@@ -44,7 +44,7 @@
  * | 谁 | 判什么 |
  * |---|---|
  * | 本脚本 | 出厂路径**送出去的形状**（PS-001…003） |
- * | `symbio-plugin-session/src/projections/prompt_fidelity.rs` | 网格 → prompt 的**内容完整性**（该进的没进、进的没出处） |
+ * | `symbio-plugin-agent/src/projections/prompt_fidelity.rs` | 网格 → prompt 的**内容完整性**（该进的没进、进的没出处） |
  * | `e2e/cases/t46-*.mjs` | 把真实请求体喂给本脚本（判据的执行方在门内，口径在本脚本） |
  *
  * 完整性与形状是两个面：fidelity 红说明「少了内容」，本脚本红说明「形态变了」。
@@ -86,7 +86,7 @@ const FENCE_RE = /```json:prompt-shape\n([\s\S]*?)\n```/
  * 而报出来的是「形状漂移」，真因是平台（2026-10-13，见
  * 相应批次）。
  *
- * 归一化是**朝 [](../../crates/symbio-plugin-session/README.md "crates/symbio-plugin-session/src/README") 决策 2 的既有原则靠**：那条写的是
+ * 归一化是**朝 [](../../crates/symbio-plugin-agent/README.md "crates/symbio-plugin-agent/src/README") 决策 2 的既有原则靠**：那条写的是
  * 「进判据的只有**由装配代码决定**的结构」，而平台决定的取值与「规模由负载决定」同族
  * ——都不该进判据。归一化后判据仍记**顺序、数量与其余名字**，只把平台那一个位置收成记号。
  *
@@ -401,7 +401,7 @@ function main () {
     console.error(
       `\n${yellow('提示')}：形状确实**该**变 ⇒ 跑 \`PROMPT_SHAPE_UPDATE=1 node e2e/cases/t46-prompt-shape-baseline.mjs\` 重生成，` +
         `\n      并在改动的那条 ADR / 提交信息里说清「结构上多了什么、代价是多少」。\n` +
-        `      规模列不进判据的原因与口径见 ${dim('crates/symbio-plugin-session/README.md')}。`,
+        `      规模列不进判据的原因与口径见 ${dim('crates/symbio-plugin-agent/README.md')}。`,
     )
     process.exit(1)
   }

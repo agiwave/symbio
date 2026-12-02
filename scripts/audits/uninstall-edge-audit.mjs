@@ -16,7 +16,7 @@
  *
  * | 读数 | owner |
  * |---|---|
- * | 卸载 `loop` / `session` 后存储与起始地址照常、必需插件卸载被拒 | `cargo test -p symbio --lib composite::tests`（`crates/symbio-plugin-composite/src/composite.test.rs`） |
+ * | 卸载 `loop` / `agent` 后存储与起始地址照常、必需插件卸载被拒 | `cargo test -p symbio --lib composite::tests`（`crates/symbio-plugin-composite/src/composite.test.rs`） |
  * | 停用插件后其工具从模型工具面消失 | e2e `t88-plugin-capability-gating` |
  * | 目录残留不参与装配、日志零 WARN | e2e `t80-orphan-plugin-residue` |
  *

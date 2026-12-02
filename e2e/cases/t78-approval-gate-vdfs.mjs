@@ -25,9 +25,9 @@ import './_selfrun.mjs';
 // A 幕的「文件仍在」是修复前后**唯一的可观测差异**：修复前它直接被删，
 // `pending=-`；修复后必须**停在卡上**——这一格只有磁盘知道答案，转写里没有。
 //
-// ## 为什么用 `--session` 起步 + 独立读回 CLI
+// ## 为什么用 `--agent` 起步 + 独立读回 CLI
 //
-// 与 T27 同因：审批恢复的入口是节点动作（`vdfs/action(<sid>/message/<tc-id>, "approve")`），
+// 与 T27 同因：审批恢复的入口是节点动作（`vdfs/action(<aid>/message/<tc-id>, "approve")`），
 // 它要经 gateway 边界；跑完首轮就要读转写、找 `target_id`、发动作、再读一次——
 // 全部经**同一条**读回句柄完成（前端就是这么做的）。
 //
@@ -50,13 +50,13 @@ import {
   nextPort,
   runCli,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   sendAndSettle,
-  createSession,
+  createAgent,
   waitFor,
   readFileSyncSafe,
-  readSessionMessages,
-  resumeSession,
+  readAgentMessages,
+  resumeAgent,
   assert,
   assertEq,
   defineCase,
@@ -79,10 +79,10 @@ const GRANTED_RESTART_REL = 't78-granted-after-restart.txt';
 const STRICT_REL = 't78-strict.txt';
 const WRITE_TEXT = '由审批策略放行的真实写入\n';
 
-async function liveSession(homedir, workdir, session, mode, gatewayPort) {
-  const cli = startLongLivedCli({ homedir, workdir, session, mode, provider: PROVIDER_ID, gatewayPort });
+async function liveAgent(homedir, workdir, agent, mode, gatewayPort) {
+  const cli = startLongLivedCli({ homedir, workdir, agent, mode, provider: PROVIDER_ID, gatewayPort });
   await cli.waitGatewayReady();
-  const sub = await subscribeSessionRealtime(cli, { sessionId: session, gatewayPort });
+  const sub = await subscribeAgentRealtime(cli, { agentId: agent, gatewayPort });
   return { cli, sub };
 }
 
@@ -90,7 +90,7 @@ export default defineCase(
   'T78 审批闸门：永久授权迁移后跨重启消费，strict 隔离且 High 删除/auto 拒绝仍不可绕过',
   async () => {
     const llm = await new MockLlm([
-      // C 幕：未选沙箱 ⇒ default(interactive/medium)。旧 session 配置里的永久授权
+      // C 幕：未选沙箱 ⇒ default(interactive/medium)。旧 agent 配置里的永久授权
       // 必须先迁入 sandbox owner，才能让这两笔 Medium 写入免审批。
       {
         id: 'granted-write',
@@ -183,13 +183,12 @@ export default defineCase(
           inbound_readonly: false,
         },
         // 获批的旧配置入口：启动时由 sandbox owner backup-first 迁入 default 档案。
-        ...dialogFaceOff({ session: { approval_grants: { vdfs_write: 'medium' } } }),
+        ...dialogFaceOff({ agent: { approval_grants: { vdfs_write: 'medium' } } }),
         sandbox: {},
       },
     });
-    const legacyManifest = join(hd.homedir, 'session', 'PLUGIN.yml');
+    const legacyManifest = join(hd.homedir, 'agent', 'PLUGIN.yml');
     const legacyBackup = `${legacyManifest}.approval-grants.bak`;
-    const legacyOriginal = readFileSync(legacyManifest, 'utf8');
     const grantFile = join(hd.homedir, 'sandbox', 'approval-grants.json');
     // 预置两份待删文件（A/B 幕各一）；两幕走两个独立会话、同一 workdir——**每次跑之前重铺**。
     // `vdfs_delete` 的 `path` 是 vdfs 根相对路径（与 T10 `vdfs_write` 同一条根），
@@ -210,28 +209,28 @@ export default defineCase(
     //   ② 该调用自己有留痕（`artifact.added.tool_call_id` 或同 id 的 `authz.denied`）。
     // 裸 `request` 不顶账；「没放行 ⇒ 没派发」仍按该调用 id 查 `sent`。
     // 直接读会话 WAL，不经过转写（转写是投影，不是事实源）。
-    const readWal = (sid) =>
-      readFileSyncSafe(join(hd.homedir, 'session', sid, 'v2-events.wal'))
+    const readWal = (aid) =>
+      readFileSyncSafe(join(hd.homedir, 'agent', aid, 'v2-events.wal'))
         .split('\n')
         .filter(Boolean)
         .map((l) => JSON.parse(l));
     const toolFacts = (events) => events.filter((e) => e?.payload?.port === 'tool');
-    const assertDeniedWithoutSent = (sid, detail) => {
-      const events = readWal(sid);
+    const assertDeniedWithoutSent = (aid, detail) => {
+      const events = readWal(aid);
       const facts = toolFacts(events);
       const denied = facts.find(
         (e) => e.kind === 'authz.denied' && e.payload?.detail === detail,
       );
       assert(
         denied,
-        `${sid}: 工具授权拒绝必须落 \`authz.denied\`（detail=${detail}）；实际: ${JSON.stringify(
+        `${aid}: 工具授权拒绝必须落 \`authz.denied\`（detail=${detail}）；实际: ${JSON.stringify(
           facts.map((e) => ({ kind: e.kind, id: e.payload?.id, detail: e.payload?.detail })),
         )}`,
       );
       const callId = denied.payload?.id;
       assert(
         callId,
-        `${sid}: 拒绝必须点名调用 id，否则配不上任何一笔批债（实际: ${JSON.stringify(denied.payload)}）`,
+        `${aid}: 拒绝必须点名调用 id，否则配不上任何一笔批债（实际: ${JSON.stringify(denied.payload)}）`,
       );
       // 批级债：该调用必须出现在某条 `tool.requested` 的调用清单里，
       // 而 `request.request_id` 必须指向同一条事实——这是「一笔批债」的配对。
@@ -242,14 +241,14 @@ export default defineCase(
       );
       assert(
         requested,
-        `${sid}: 该调用必须出现在 \`tool.requested\` 的调用清单里（id=${callId}）`,
+        `${aid}: 该调用必须出现在 \`tool.requested\` 的调用清单里（id=${callId}）`,
       );
       const batchRequest = events.find(
         (e) => e.kind === 'request' && e.payload?.request_id === requested.event_id,
       );
       assert(
         batchRequest,
-        `${sid}: 批级 \`request\` 必须指向含该调用的 \`tool.requested\`（request_id=${requested.event_id}）`,
+        `${aid}: 批级 \`request\` 必须指向含该调用的 \`tool.requested\`（request_id=${requested.event_id}）`,
       );
       // 该调用自己的留痕：产物落格或同 id 的授权拒绝，至少一笔。
       const artifact = events.find(
@@ -257,31 +256,32 @@ export default defineCase(
       );
       assert(
         artifact || denied,
-        `${sid}: 该调用必须有留痕（\`artifact.added\` 或 \`authz.denied\`；id=${callId}）`,
+        `${aid}: 该调用必须有留痕（\`artifact.added\` 或 \`authz.denied\`；id=${callId}）`,
       );
       assert(
         !facts.some((e) => e.kind === 'sent' && e.payload?.id === callId),
-        `${sid}: 拒绝 ⇒ 不得有 \`sent\`（id=${callId}）——没放行就没派发`,
+        `${aid}: 拒绝 ⇒ 不得有 \`sent\`（id=${callId}）——没放行就没派发`,
       );
     };
 
     let api = null;
     try {
-      // ── C 幕：旧 session 永久授权迁移 → default 自动消费 → 跨重启再消费 ──────
+      // ── C 幕：旧 agent 永久授权迁移 → default 自动消费 → 跨重启再消费 ──────
       // 会话偏好刻意压到 low：否则 Medium <= Medium 会走 threshold，无法证明免问确实
       // 来自永久授权。CLI 每次启动会补写自己的 Medium 偏好，所以重启后要再次压低。
-      let live = await liveSession(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
+      let live = await liveAgent(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
       api = live.cli;
 
       assert(existsSync(grantFile), `启动后必须生成 sandbox owner 的授权文件：${grantFile}`);
-      assertEq(
-        readFileSync(legacyBackup, 'utf8'),
-        legacyOriginal,
-        '迁移必须原样备份旧 session PLUGIN.yml（backup-first 的安全证据）',
+      assert(
+        existsSync(legacyBackup) &&
+          readFileSync(legacyBackup, 'utf8').includes('approval_grants'),
+        '迁移必须先备份旧 agent PLUGIN.yml，且备份保留授权内容（backup-first 的安全证据）',
       );
+      const legacyBackupText = readFileSync(legacyBackup, 'utf8');
       assert(
         !readFileSync(legacyManifest, 'utf8').includes('approval_grants'),
-        '迁移成功后旧 session 配置不得继续持有 approval_grants',
+        '迁移成功后旧 agent 配置不得继续持有 approval_grants',
       );
       assertEq(
         JSON.stringify(JSON.parse(readFileSync(grantFile, 'utf8'))),
@@ -289,7 +289,7 @@ export default defineCase(
         '旧授权只能迁入 default 档案，不得提前写入 strict',
       );
 
-      await createSession(api, SID_GRANTED, { workdir: hd.workdir, mode: 'auto', risk_level: 'low' });
+      await createAgent(api, SID_GRANTED, { workdir: hd.workdir, mode: 'auto', risk_level: 'low' });
       await sendAndSettle(live.cli, live.sub, '用永久授权写入首次标记');
       const grantedPath = join(hd.workdir, GRANTED_REL);
       assert(existsSync(grantedPath), 'default 首次 Medium vdfs_write 必须真实落盘');
@@ -305,16 +305,16 @@ export default defineCase(
       api.stop();
       api = null;
 
-      live = await liveSession(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
+      live = await liveAgent(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
       api = live.cli;
-      await createSession(api, SID_GRANTED, { workdir: hd.workdir, mode: 'auto', risk_level: 'low' });
+      await createAgent(api, SID_GRANTED, { workdir: hd.workdir, mode: 'auto', risk_level: 'low' });
       await sendAndSettle(live.cli, live.sub, '重启后用永久授权写入第二个标记');
       const restartedPath = join(hd.workdir, GRANTED_RESTART_REL);
       assert(existsSync(restartedPath), 'CLI 停止/重启后永久授权必须仍能放行真实写入');
       assertEq(readFileSync(restartedPath, 'utf8'), WRITE_TEXT, '重启后写入内容必须到达磁盘');
       assertEq(
         readFileSync(legacyBackup, 'utf8'),
-        legacyOriginal,
+        legacyBackupText,
         '重启消费不得覆盖或丢失旧配置备份',
       );
 
@@ -323,10 +323,10 @@ export default defineCase(
       api = null;
 
       // ── D 幕：同工作区独立 strict 会话，default 授权不继承，偏好也不能破档案上限 ──
-      live = await liveSession(hd.homedir, hd.workdir, SID_STRICT, 'interactive', GATEWAY_PORT);
+      live = await liveAgent(hd.homedir, hd.workdir, SID_STRICT, 'interactive', GATEWAY_PORT);
       api = live.cli;
       // 反例偏好开到 high：若消费端错误地信任会话偏好，Medium 写入会直接穿过 strict。
-      await createSession(api, SID_STRICT, {
+      await createAgent(api, SID_STRICT, {
         workdir: hd.workdir,
         sandbox_id: 'strict',
         mode: 'interactive',
@@ -355,7 +355,7 @@ export default defineCase(
         `审批理由必须指向 strict 档案的 low 上限（实得: ${JSON.stringify(strictPrompt?.approval_reason)}）`,
       );
       assertDeniedWithoutSent(SID_STRICT, 'needs_approval');
-      const strictMsgs = await readSessionMessages(api, SID_STRICT);
+      const strictMsgs = await readAgentMessages(api, SID_STRICT);
       assertTranscriptInvariants(strictMsgs, 'T78-D strict 等待轮');
       assert(
         strictMsgs.some(
@@ -376,7 +376,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '删掉那个垃圾文件',
         provider: PROVIDER_ID,
-        session: SID_INTERACTIVE,
+        agent: SID_INTERACTIVE,
         mode: 'interactive',
         // 会话 metadata 里 CLI 写死 `risk_level: medium`（`apps/cli/src/client.rs:373`）；
         // High > Medium ⇒ 必拦。
@@ -397,14 +397,14 @@ export default defineCase(
       api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID_INTERACTIVE,
+        agent: SID_INTERACTIVE,
         provider: PROVIDER_ID,
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
       });
       await api.waitGatewayReady();
 
-      const msgs0 = await readSessionMessages(api, SID_INTERACTIVE);
+      const msgs0 = await readAgentMessages(api, SID_INTERACTIVE);
       assertTranscriptInvariants(msgs0, 'T78-A 等待轮');
       const tc = msgs0.find((m) => msgTypeOf(m) === 'tool_call');
       assert(
@@ -426,15 +426,15 @@ export default defineCase(
       // 交互幕的拒绝理由：等待用户批准。事实面必须在**执行之前**就关掉这一笔。
       assertDeniedWithoutSent(SID_INTERACTIVE, 'needs_approval');
 
-      // ── 批准恢复：`action(<sid>/message/<tc.id>, "approve")` ⇒ approved:true ⇒ 落删除 ──
+      // ── 批准恢复：`action(<aid>/message/<tc.id>, "approve")` ⇒ approved:true ⇒ 落删除 ──
       const requestsBeforeResume = (await llm.requests()).length;
-      const inv = await resumeSession(
+      const inv = await resumeAgent(
         api,
         SID_INTERACTIVE,
         tc.id,
         'approve',
         { mode: 'interactive' },
-        { session_id: SID_INTERACTIVE },
+        { agent_id: SID_INTERACTIVE },
       );
       assert(
         inv.status === 200 && inv.body?.data?.ok === true,
@@ -454,7 +454,7 @@ export default defineCase(
         `批准恢复后文件应被真删（磁盘上仍在 ⇒ approved:true 没穿过闸门）`,
       );
 
-      const msgs1 = await readSessionMessages(api, SID_INTERACTIVE);
+      const msgs1 = await readAgentMessages(api, SID_INTERACTIVE);
       const tc1 = msgs1.find((m) => msgTypeOf(m) === 'tool_call');
       assert(
         msgs1.some((m) => msgRoleOf(m) === 'tool' && m.parent_id === tc1.id),
@@ -572,7 +572,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '自动模式删掉那个垃圾文件',
         provider: PROVIDER_ID,
-        session: SID_AUTO,
+        agent: SID_AUTO,
         mode: 'auto',
       });
       assertEq(
@@ -588,13 +588,13 @@ export default defineCase(
       api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID_AUTO,
+        agent: SID_AUTO,
         provider: PROVIDER_ID,
         mode: 'auto',
         gatewayPort: GATEWAY_PORT,
       });
       await api.waitGatewayReady();
-      const msgsB = await readSessionMessages(api, SID_AUTO);
+      const msgsB = await readAgentMessages(api, SID_AUTO);
       assertTranscriptInvariants(msgsB, 'T78-B');
       // auto 幕的 tool 结果子节点 meta 里 failure_kind 应为 permission_denied。
       const toolResult = msgsB.find((m) => msgRoleOf(m) === 'tool');

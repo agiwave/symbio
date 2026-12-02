@@ -5,18 +5,18 @@
 //! 「首响 / 答话 / 汇报」——**只输出文本，不做判决**。它执行上游判决
 //! （`Verdict`，`crates/symbio-platform/src/kernel/dialog/`）：`Answered` 说一句答话、`Escalate` 说一句首响、
 //! `Report` 说一句进度。判决的产出方见该枚举的变体表（`Answered` / `Escalate` 归
-//! [`symbio_plugin_classify`]，`Report` 由 `session` 自己判出）——本插件两种都执行，
+//! [`symbio_plugin_classify`]，`Report` 由 `agent` 自己判出）——本插件两种都执行，
 //! 不区分来源。
 //!
-//! ## 为什么是一个独立插件（而不是 session 里的一个函数）
+//! ## 为什么是一个独立插件（而不是 agent 里的一个函数）
 //!
 //! 三条判据（缺一不可，见本插件 README 的「契约」节）：
 //!
 //! 1. **一个能力一个插件**：插件名 = 能力名（措辞）；
 //! 2. **可卸载**：没有它，系统**完整运行**——没有对话面产出的文本，而 worker 的正文
 //!    照旧（= 卸载前的行为），走的是装配期（不挂载 ⇒ 路由 `NotFound`）；
-//! 3. **零相关**：不 import、不持有任何兄弟插件——**包括 `classify`**。两者都由 `session`
-//!    在 `ctx` 里喂输入，两条边都从 session 出发，插件之间没有边。
+//! 3. **零相关**：不 import、不持有任何兄弟插件——**包括 `classify`**。两者都由 `agent`
+//!    在 `ctx` 里喂输入，两条边都从 agent 出发，插件之间没有边。
 //!
 //! 「无工具」是**结构保证**：本插件不注册任何 `Capability`（同 `classify`）。
 //!
@@ -29,7 +29,7 @@
 //! | `Report` | **填表**（[`compose`]） | 0 次 LLM 往返（事实随 `RunSnapshot` 带来） |
 //!
 //! 生成**不在路由里**：`from_context` 由本插件申报的 `model.assist` 口债驱动，
-//! 回执由 `session` 读走并落终答（D-020）。仓外调用方直呼 `compose/wording` 时
+//! 回执由 `agent` 读走并落终答（D-020）。仓外调用方直呼 `compose/wording` 时
 //! `from_context` 落到**变体兜底**（`from_context` 在模板表里没有行，见 `templates.test.rs`），
 //! 不会在那里再打一次模型——那正是这条债要收掉的账。
 //!
@@ -37,12 +37,12 @@
 //!
 //! 三条产线各自都有兜底 ⇒ 本实现**恒有文本**。空串因此不是本插件的产出形态，
 //! 而是契约留给**其它产出方**的形态（网关把外部客户端的 `path` 原样转发给容器，
-//! `compose/wording` 可能由仓外程序调用）：调用方（`session`）见到空串即**不写节点**，
+//! `compose/wording` 可能由仓外程序调用）：调用方（`agent`）见到空串即**不写节点**，
 //! 与"没有这个插件"走同一条降级路径。
 //!
 //! ## 本插件**不写转写**
 //!
-//! 文本由 `session` 落库，转写只有一个写入者（D-020）。本插件只返回字符串。
+//! 文本由 `agent` 落库，转写只有一个写入者（D-020）。本插件只返回字符串。
 
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -190,7 +190,7 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_COMPOSE, ComposePlugin::buil
 
 // ==================== 配置文档（`<根>/compose/PLUGIN.yml`） ====================
 
-/// 措辞配置的定义 —— **定义由配置的拥有者产出**（与 `classify` / `session` 同一条纪律）。
+/// 措辞配置的定义 —— **定义由配置的拥有者产出**（与 `classify` / `agent` 同一条纪律）。
 ///
 /// 可空字段没有"默认值"可写——它的缺省就是**留空**，故给 `placeholder` 说明
 /// 留空意味着什么，而不是编一个看起来像默认值的字面量。

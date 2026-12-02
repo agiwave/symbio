@@ -28,7 +28,7 @@ import './_selfrun.mjs';
 //   被并掉的两条不再单独成行；
 // - **注入位置**：抬头 `【长期记忆】` 只能出现在**开头**，且请求包末条仍是用户自己
 //   的问题——置尾会把「最后一条 user 消息」换成记忆，mock 场景匹配与轮次窗口都会
-//   读错；进系统提示词又撞上「唯一真源 = 注册段」的纪律（`crates/symbio-plugin-session/README.md`）。
+//   读错；进系统提示词又撞上「唯一真源 = 注册段」的纪律（`crates/symbio-plugin-agent/README.md`）。
 //
 // ## 跨会话召回怎么判（本用例的落点）
 //
@@ -50,7 +50,7 @@ import {
   cleanupHomedir,
   runCli,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -177,15 +177,15 @@ export default defineCase(
     });
 
     try {
-      const turn = async (message, session) => {
+      const turn = async (message, agent) => {
         const r = await runCli({
           homedir: hd.homedir,
           workdir: hd.workdir,
           message,
           provider: PROVIDER_ID,
-          session,
+          agent,
         });
-        assertEq(r.code, 0, `${session}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
+        assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
       };
 
       // 轮 1：首轮没有可召回的记忆 ⇒ 只编码，不注入
@@ -328,12 +328,12 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID_B,
+        agent: SID_B,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgsB = await readSessionMessages(api, SID_B);
+        const msgsB = await readAgentMessages(api, SID_B);
         assertTranscriptInvariants(msgsB, 'T29(B)');
         // 取**有正文**的助手节点：Turn 根也是 `role = assistant`（组合节点，无正文），
         // `find` 按角色取会先撞上它。答案正文挂在 Turn 之下的 text 子节点上。
@@ -347,7 +347,7 @@ export default defineCase(
         }
 
         // 请求级注入 ⇒ 两份转写里一个字都不该多（请求级注入不落库）。
-        const msgsA = await readSessionMessages(api, SID_A);
+        const msgsA = await readAgentMessages(api, SID_A);
         assert(
           !msgsA.some((m) => textOf(m).includes(HEAD)),
           '记忆段不得写进会话转写（请求级、与 nudge 同一机制）',

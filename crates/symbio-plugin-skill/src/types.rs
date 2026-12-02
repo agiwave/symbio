@@ -41,8 +41,8 @@ pub struct SkillConfig {
 
     /// 技能编译开关（本能力自持，出厂 `false`）。
     ///
-    /// 此前由 `SessionConfig::skill_compile_enabled` 代管、轮首投影成
-    /// `session.config` 一格；现在真源在本插件的 `PLUGIN.yml`，开轮收集期由本插件
+    /// 此前由 `AgentConfig::skill_compile_enabled` 代管、轮首投影成
+    /// `agent.config` 一格；现在真源在本插件的 `PLUGIN.yml`，开轮收集期由本插件
     /// 贡献。卸载 ⇒ 该格缺席 ⇒ 读方按 `false` 收敛，与迁移前一致。
     #[serde(default = "default_skill_compile_enabled")]
     pub skill_compile_enabled: bool,

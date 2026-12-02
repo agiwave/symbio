@@ -1,6 +1,6 @@
 //! Event Bus 插件模块
 //!
-//! 用于把多个插件（session、explorer 等）的事件统一汇聚，
+//! 用于把多个插件（agent、explorer 等）的事件统一汇聚，
 //! 由前端建立一个连接即可订阅所有事件。
 //!
 //! 归属规则：`EventBus` 全局门面位于 `symbio_plugin_api::event_bus`（跨插件共享设施），

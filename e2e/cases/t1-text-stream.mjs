@@ -8,7 +8,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -44,7 +44,7 @@ export default defineCase('T1 文本流式：SSE 分片输出 + 转写落盘', a
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', provider: PROVIDER_ID, session: 'e2e-t1' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', provider: PROVIDER_ID, agent: 'e2e-t1' });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assertEq(r.stdout.trim(), '你好，mock世界', 'stdout 应为分片按序拼接的完整正文');
 
@@ -59,11 +59,11 @@ export default defineCase('T1 文本流式：SSE 分片输出 + 转写落盘', a
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t1',
+      agent: 'e2e-t1',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t1');
+    const msgs = await readAgentMessages(api, 'e2e-t1');
     assertTranscriptInvariants(msgs, 'T1');
     assert(msgs.some((m) => msgRoleOf(m) === 'user' && textOf(m).includes('你好')), '应有 user 消息');
     const text = msgs.find((m) => msgRoleOf(m) === 'assistant' && msgTypeOf(m) === 'text');

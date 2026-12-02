@@ -1,10 +1,10 @@
-//! 会话转写（Transcript）：实时链路的**唯一写入点与发射器**（session 域内）。
+//! 会话转写（Transcript）：实时链路的**唯一写入点与发射器**（agent 域内）。
 //!
 //! - **唯一写入点**：一切消息级变更（模型流式 / 工具执行 / 恢复重写 / 压缩 /
 //!   用户消息定稿）都以**一条消息帧**（[`cm::ChatNode`]）进入
 //!   [`Transcript::apply`]——内存图、位置序号、核心日志、**变更投递**四件事在同一个
 //!   函数里完成，没有任何旁路。
-//! - **位置序号**：每条消息在 `<根>/session/<id>/message` 这个**文件夹**里的位置。
+//! - **位置序号**：每条消息在 `<根>/agent/<id>/message` 这个**文件夹**里的位置。
 //!   在途消息此前没有号（只能靠 `timestamp` 兜底，同毫秒即并列），现在**创建时**就分配
 //!   （见 [`InflightSeq`]）。它是**节点属性**，不是投递属性——消费端按它排序，
 //!   与变更的到达顺序无关。
@@ -35,7 +35,7 @@
 //! 会话节点自身的状态（working / outcome / error）也是 VDFS 变更（`<id>`，
 //! `data` = 全量节点视图），与侧栏会话清单共用同一份订阅。
 //!
-//! 地址形状统一为 `<sid>/<集合段>/<项 id>`：会话是**容器**，其下是若干并列的
+//! 地址形状统一为 `<aid>/<集合段>/<项 id>`：会话是**容器**，其下是若干并列的
 //! **集合**（消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），
 //! 因此「哪一类集合」由**地址段**回答，机制不认识任何一类集合——新增一类集合
 //! 不需要在信封上加概念。
@@ -76,7 +76,7 @@ use self::deliver::{
 };
 
 /// **在途号段**：转写侧给「还没落库的消息」发的位置序号（四套序号的归一表见本域
-/// `docs/109-vdfs-session-messages.md` §3.3）。
+/// `docs/109-vdfs-agent-messages.md` §3.3）。
 ///
 /// 本类型只服务一条判据：**在途号永不落库**（见 [`InflightSeq::BASE`] 的文档——那里记着
 /// 一次真实的撞号事故）。它在类型上的兑现是两条各管一半：
@@ -84,7 +84,7 @@ use self::deliver::{
 /// - **计数器侧**：`InflightSeq` 只能由 [`InflightSeq::first`] / [`InflightSeq::after`]
 ///   构造，故它**发出的**号必在号段内，也不会被误接成一个存储号；
 /// - **存储边界侧**：[`InflightSeq::occupies`] 按号段识别外来 `seq`，落库前一律摘掉
-///   （见 `chat_session::write`）。
+///   （见 `chat_agent::write`）。
 #[derive(Clone, Copy)]
 pub(crate) struct InflightSeq(i64);
 
@@ -108,7 +108,7 @@ impl InflightSeq {
     ///
     /// 因此有两半，缺一不可：
     ///
-    /// 1. **存储边界拒收在途号**（见 [`InflightSeq::occupies`]，落实在 `chat_session` 的
+    /// 1. **存储边界拒收在途号**（见 [`InflightSeq::occupies`]，落实在 `chat_agent` 的
     ///    两条写入路径上）——这是机制：任何调用点都不必"记得"先清号，漏掉也不会再泄漏；
     /// 2. **本值取 `1 << 50`**：泄漏发生过的存量会话，其存储水位停在旧的号段。若新
     ///    在途号仍从那一段起，它会**排在那些存量号之前**（「最新的消息在末尾」当场
@@ -136,7 +136,7 @@ impl InflightSeq {
     /// [`InflightSeq::BASE`] 起。两者之间隔着 ~1e15 的空档，「`>= BASE`」
     /// 因此等价于「不是权威号」。
     ///
-    /// 它是**存储边界**的守卫（`chat_session::write::append_messages` / `replace_messages`）：
+    /// 它是**存储边界**的守卫（`chat_agent::write::append_messages` / `replace_messages`）：
     /// 权威号只能由存储分配，带进来的在途号一律摘掉、重新分配。这条不变式放在边界上
     /// 而不是各调用点上，是因为写入路径有五条以上，而"记得清号"是典型会漏的一类约定
     /// ——漏掉的后果是**静默的**：号看起来都正常，直到两个计数器撞上才暴露。
@@ -147,11 +147,11 @@ impl InflightSeq {
 
 /// 会话转写：内存图（在途视图）+ 位置序号分配 + 变更投递。
 ///
-/// 挂在 [`crate::active::ActiveSessionState`] 上（每会话一个），
+/// 挂在 [`crate::active::ActiveAgentState`] 上（每会话一个），
 /// 消费循环是它唯一的常规写入者；落库回包（用户消息 / 助手侧增量 / 压缩节点，
-/// 见 `docs/109-vdfs-session-messages.md` §3.4）与压缩发射器经同一入口写入。
+/// 见 `docs/109-vdfs-agent-messages.md` §3.4）与压缩发射器经同一入口写入。
 pub struct Transcript {
-    session_id: String,
+    agent_id: String,
     /// 下一个要分配的**在途位置序号**（见 [`InflightSeq::BASE`]）。
     /// 只在**首次见到**一条消息、且该帧没带存储分配的号时消耗。
     next_seq: InflightSeq,
@@ -160,7 +160,7 @@ pub struct Transcript {
     /// （位置序号对同一节点的每一帧都是同一个值，用它就失去这个信息）。
     frame_no: u64,
     nodes: IndexMap<String, cm::ChatNode>,
-    /// 变更投递表——**必须是 session provider 的那一份**（不是全局 `hub_of`）：
+    /// 变更投递表——**必须是 agent provider 的那一份**（不是全局 `hub_of`）：
     /// `vdfs/watch` 登记的是那张表，投到别处等于没人收到。
     changes: Arc<VdfsChangeSubscriptions>,
     /// 待投递的**纯增量窗口**（见 [`Self::deliver`]）。
@@ -175,12 +175,12 @@ pub struct Transcript {
 impl Transcript {
     /// 构造一份会话转写。
     ///
-    /// `changes` 必须是 **session provider 自持的那一张表**（插件的
+    /// `changes` 必须是 **agent provider 自持的那一张表**（插件的
     /// `change_subs`）：`vdfs/watch` 登记的就是它，投到全局 `hub_of(kind)` 上等于
     /// 没人收到——那张表上没有本 provider 的订阅者。
-    pub fn new(session_id: String, changes: Arc<VdfsChangeSubscriptions>) -> Self {
+    pub fn new(agent_id: String, changes: Arc<VdfsChangeSubscriptions>) -> Self {
         Self {
-            session_id,
+            agent_id,
             next_seq: InflightSeq::first(),
             frame_no: 0,
             nodes: IndexMap::new(),
@@ -218,7 +218,7 @@ impl Transcript {
     pub fn apply(&mut self, msg: cm::ChatNode) {
         if msg.delta.is_some() && msg.content.is_some() {
             plugin_error!(
-                "session",
+                "agent",
                 "[Transcript] 协议违例：节点 {} 同帧携带 delta 与 content（增量/全量语义互斥），帧丢弃",
                 msg.id
             );
@@ -407,13 +407,13 @@ impl Transcript {
     ///
     /// 被并入日志的纯增量帧其 `detail` 不被读取（调用方传空串即可）。
     ///
-    /// ## 投递的形状：`<sid>/message/<mid>` 上 `data = ChatNode`
+    /// ## 投递的形状：`<aid>/message/<mid>` 上 `data = ChatNode`
     ///
-    /// 信封的 `path` 恒为**被变更节点自身的地址**——消息就是 `<sid>/message/<mid>`
+    /// 信封的 `path` 恒为**被变更节点自身的地址**——消息就是 `<aid>/message/<mid>`
     /// 这个文件（与 `list` / `read` 返回的节点地址、与文档里的地址模型逐字同源）。
     /// 会话是**容器**，其下是若干**并列的集合**（消息 / 子会话 / 记忆 / 工作目录，
     /// 后续还会有任务列表、请求队列……），因此地址形状统一为
-    /// `<sid>/<集合段>/<项 id>`——机制不认识任何一类集合，新增一类集合不需要
+    /// `<aid>/<集合段>/<项 id>`——机制不认识任何一类集合，新增一类集合不需要
     /// 在信封上新增概念，也不需要消费端学一条新的「身份在哪」的规则。
     ///
     /// `data` 就是**帧本身**（与内存图收到的同一条 `ChatNode`，其 `id` 与路径
@@ -433,15 +433,15 @@ impl Transcript {
             self.delta_log
                 .feed(&message, frame_no, log.level == FrameLogLevel::Detail);
         if let Some(line) = flushed {
-            plugin_debug!("session", "{line}");
+            plugin_debug!("agent", "{line}");
         }
         // 被并入的纯增量帧不产生自己的行；其余帧照常打印（带 status 列与 detail）。
         if !absorbed {
             let status = message.status.as_ref().map(|s| s.as_str()).unwrap_or("-");
             let line = render_frame_line(frame_no, &message.id, status, &log.detail);
             match log.level {
-                FrameLogLevel::Skeleton => plugin_info!("session", "{line}"),
-                FrameLogLevel::Detail => plugin_debug!("session", "{line}"),
+                FrameLogLevel::Skeleton => plugin_info!("agent", "{line}"),
+                FrameLogLevel::Detail => plugin_debug!("agent", "{line}"),
             }
         }
 
@@ -520,7 +520,7 @@ impl Transcript {
         });
     }
 
-    /// 冲刷待投递的增量窗口（`emit_session_state` 与非纯增量帧都经它，
+    /// 冲刷待投递的增量窗口（`emit_agent_state` 与非纯增量帧都经它，
     /// 保证「更早的正文先出」）。
     fn flush_pending(&mut self) {
         let Some(p) = self.pending.take() else {
@@ -533,26 +533,26 @@ impl Transcript {
     ///
     /// 呈现（`title`/`icon` 与读数行 `stats`）在这里从节点**形状 + 已有数字**现算
     /// 图里存的、事件里的
-    /// 节点都不含呈现——它是「session 把数据交给前端那一刻」才填的交互面元素，不属于
+    /// 节点都不含呈现——它是「agent 把数据交给前端那一刻」才填的交互面元素，不属于
     /// 后端业务/存储事实。窄增量帧无 `msg_type`，派生判据全不命中即原样透传（幂等无副作用）。
     fn publish(&self, message: cm::ChatNode) {
         let message = super::stats_reading::present_message(message);
         self.changes.notify(&VdfsChange::with_data(
-            message_path(&self.session_id, &message.id),
+            message_path(&self.agent_id, &message.id),
             &message,
         ));
     }
 
-    /// 发布一次**会话运行态**变更：`<sid>` 上 `data = VdfsNode`（全量节点视图）。
+    /// 发布一次**会话运行态**变更：`<aid>` 上 `data = VdfsNode`（全量节点视图）。
     ///
-    /// 与消息走**同一张订阅表**：会话节点就是 `<sid>`（它既是清单里的文件又是
+    /// 与消息走**同一张订阅表**：会话节点就是 `<aid>`（它既是清单里的文件又是
     /// 容器目录，变更落点是它自身）。这与  的结论一致——实时面与历史面
     /// 是同一条 `vdfs/watch`。
     ///
     /// ## `data` 为什么带**全量节点视图**
     ///
     /// 视图由编排层在**调用本函数那一刻**从权威源（`list` / `stat` 的同一构造点
-    /// `session_node`）取好——它不是缓存的旧副本，而是「此刻的状态」。消费端
+    /// `agent_node`）取好——它不是缓存的旧副本，而是「此刻的状态」。消费端
     /// **零回读**就地收敛：状态迁移是最需要即时的路径，一次状态迁移一次 IPC
     /// 恰恰是最不该省的那一步。丢失不要紧（状态是幂等的，下一次 `list` 收敛）。
     /// `None`（会话已删、取不到视图）⇒ 退化为无载荷变更：回读 `NotFound` 即删除。
@@ -562,31 +562,31 @@ impl Transcript {
     /// ## 必须先冲刷待投递的增量
     ///
     /// 它是本轮**更早**的正文，而本条变更说的是「这一轮结束了」。顺序反了，
-    /// 前端会先收敛为已空闲、再补上一截正文（`sessionNodeSync` 在
+    /// 前端会先收敛为已空闲、再补上一截正文（`agentNodeSync` 在
     /// `working → 非 working` 迁移时就会清掉活动角标，节点却还在长）。
-    pub fn emit_session_state(&mut self, node: Option<symbio_platform::kernel::vdfs::VdfsNode>) {
+    pub fn emit_agent_state(&mut self, node: Option<symbio_platform::kernel::vdfs::VdfsNode>) {
         self.frame_no += 1;
         self.flush_pending();
         match &node {
             Some(n) => plugin_info!(
-                "session",
-                "[T#{}] <session> {} - 会话运行态 {}",
+                "agent",
+                "[T#{}] <agent> {} - 会话运行态 {}",
                 self.frame_no,
-                self.session_id,
+                self.agent_id,
                 n.status
             ),
             None => plugin_info!(
-                "session",
-                "[T#{}] <session> {} - 会话运行态变更（无视图，回读收敛）",
+                "agent",
+                "[T#{}] <agent> {} - 会话运行态变更（无视图，回读收敛）",
                 self.frame_no,
-                self.session_id
+                self.agent_id
             ),
         }
         // 视图在手 ⇒ `data = VdfsNode`（消费端零回读）；视图缺席（会话已删）⇒
         // 无载荷变更，消费端回读 `stat` 得 `NotFound` 即自然收敛。
         let change = match node {
-            Some(n) => VdfsChange::with_data(&self.session_id, &n),
-            None => VdfsChange::bare(&self.session_id),
+            Some(n) => VdfsChange::with_data(&self.agent_id, &n),
+            None => VdfsChange::bare(&self.agent_id),
         };
         self.changes.notify(&change);
     }

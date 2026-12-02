@@ -345,7 +345,7 @@ fn the_closure_gate_is_dispatched_by_kind() {
     }
 
     // 未知主体 fail-closed：两道闸同拒。
-    assert!(!matrix.can_produce_artifact("session/ghost"));
+    assert!(!matrix.can_produce_artifact("agent/ghost"));
 }
 
 /// 取表口只有一条口径：
@@ -363,7 +363,7 @@ fn an_unregistered_subject_gets_no_row_at_all() {
 
     // 未登记的子智能体：表里没有它的行 ⇒ 每个谓词为假（fail-closed）。
     // 反向判据：哪天有人把派生加回来，这条断言立刻变红。
-    let sub = "session/sub";
+    let sub = "agent/sub";
     assert!(
         production_matrix().grants_of(sub).is_empty(),
         "未登记主体在表里没有行（未登记 = 拒）"
@@ -384,11 +384,11 @@ fn an_unregistered_subject_gets_no_row_at_all() {
 fn only_the_main_agent_may_close_a_turn() {
     let matrix = production_matrix();
     assert!(
-        matrix.can_reply("session/main") && matrix.can_reply("session/main"),
+        matrix.can_reply("agent/main") && matrix.can_reply("agent/main"),
         "首响与追加都必须放行，否则生产对话直接断"
     );
     assert!(
-        !matrix.can_reply("session/ghost") && !matrix.can_reply("session/ghost"),
+        !matrix.can_reply("agent/ghost") && !matrix.can_reply("agent/ghost"),
         "未知主体 fail-closed"
     );
     assert!(
@@ -401,9 +401,9 @@ fn only_the_main_agent_may_close_a_turn() {
 #[test]
 fn read_side_is_scoped_by_owner_and_membership() {
     let matrix = production_matrix();
-    assert!(matrix.can_see("session/main", "session/main", VisScope::ThreadPrivate));
-    assert!(!matrix.can_see("user", "session/main", VisScope::ThreadPrivate));
-    assert!(!matrix.can_see("session/ghost", "session/main", VisScope::Shared));
+    assert!(matrix.can_see("agent/main", "agent/main", VisScope::ThreadPrivate));
+    assert!(!matrix.can_see("user", "agent/main", VisScope::ThreadPrivate));
+    assert!(!matrix.can_see("agent/ghost", "agent/main", VisScope::Shared));
 }
 
 /// **读侧那一条判据只有一处写法**（[`content_visible`]，⑧）：属主恒放行 ∨ 矩阵判定。
@@ -421,13 +421,13 @@ fn the_read_gate_is_owner_or_membership_in_one_judgement() {
     // 属主：三档全放行（含自己的 thread_private 与共享出去的 shared/public）。
     for scope in [VisScope::ThreadPrivate, VisScope::Shared, VisScope::Public] {
         assert!(
-            content_visible(scope, SESSION_OWNER),
+            content_visible(scope, AGENT_OWNER),
             "属主读 {scope:?} 恒放行"
         );
     }
     // 属主支不是多余的：`can_see` 单独判，`user`（无矩阵行）连自己的 shared 都读不到。
     assert!(
-        !production_matrix().can_see(SESSION_OWNER, SESSION_OWNER, VisScope::Shared),
+        !production_matrix().can_see(AGENT_OWNER, AGENT_OWNER, VisScope::Shared),
         "矩阵单独判不放行属主——所以这条判据必须由两处共用（stats 整列闸 / 召回预过滤）"
     );
 
@@ -435,20 +435,20 @@ fn the_read_gate_is_owner_or_membership_in_one_judgement() {
     assert!(content_visible(VisScope::Shared, PRINCIPAL_MAIN));
     assert!(!content_visible(VisScope::ThreadPrivate, PRINCIPAL_MAIN));
     // 矩阵外主体：shared 必拒，public 才可见。
-    assert!(!content_visible(VisScope::Shared, "session/ghost"));
-    assert!(content_visible(VisScope::Public, "session/ghost"));
+    assert!(!content_visible(VisScope::Shared, "agent/ghost"));
+    assert!(content_visible(VisScope::Public, "agent/ghost"));
 }
 
 /// 降级面：空矩阵（表构造失败时的 fail-closed 兜底）一概拒绝。
 #[test]
 fn the_degraded_empty_matrix_denies_everything() {
     let deny_all = PermissionMatrix::from_names(&[]).expect("空表无主体可校验");
-    assert!(!deny_all.can_reply("session/main"));
+    assert!(!deny_all.can_reply("agent/main"));
     assert!(
-        !deny_all.can_see("user", "session/main", VisScope::ThreadPrivate),
+        !deny_all.can_see("user", "agent/main", VisScope::ThreadPrivate),
         "非属主读不到（thread_private 比的是属主，空矩阵不给任何人开例外）"
     );
-    assert!(!deny_all.can_see("session/main", "session/main", VisScope::Shared));
+    assert!(!deny_all.can_see("agent/main", "agent/main", VisScope::Shared));
 }
 
 /// **所有 `PRINCIPAL_*` 常量都是可路由地址 `<namespace>/<name>`**
@@ -485,21 +485,21 @@ fn all_principals_are_routable_ids() {
         );
     }
     // 关键锚点逐字锁死——漂移即红：id 形状就是  2 那张表里的取值。
-    assert_eq!(PRINCIPAL_MAIN, "session/main");
+    assert_eq!(PRINCIPAL_MAIN, "agent/main");
     assert_eq!(PRINCIPAL_USER, "person/local");
     assert_eq!(PRINCIPAL_TOOL_VDFS_WRITE, "vdfs/write");
-    // agent 一族住在 `session/` 段；其他三族各住自己的 namespace。
+    // agent 一族住在 `agent/` 段；其他三族各住自己的 namespace。
     for p in [PRINCIPAL_MAIN, PRINCIPAL_AUTONOMOUS, PRINCIPAL_REFLEX] {
         assert_eq!(
             principal_namespace(p),
-            Some("session"),
+            Some("agent"),
             "`{p}` 属会话主体一族"
         );
     }
     for p in [PRINCIPAL_USER, PRINCIPAL_TOOL_VDFS_WRITE] {
         assert_ne!(
             principal_namespace(p),
-            Some("session"),
+            Some("agent"),
             "`{p}` 不属会话主体一族"
         );
     }
@@ -508,7 +508,7 @@ fn all_principals_are_routable_ids() {
 /// **主体名的两条派生分支与地址形状同源**。
 ///
 /// `principal_of` 是全 crate 唯一把「资产 id」折成「主体地址」的地方，它的两条分支必须
-/// 各钉一次：**裸名兜底进 `session/`**（⇒ 这条主体恒落在会话主体一族），
+/// 各钉一次：**裸名兜底进 `agent/`**（⇒ 这条主体恒落在会话主体一族），
 /// **已带命名空间的原样认下**（⇒ 派生点绝不二次加前缀）。
 ///
 /// 为什么这条判据归 core、反例却归包侧：包侧 `agent/host/manifest.rs::is_valid_id` 禁斜杠
@@ -517,16 +517,16 @@ fn all_principals_are_routable_ids() {
 /// 「原样认下」这一支若被放宽 ⇒ 包自称的族说了算（身份伪造）。
 #[test]
 fn principal_of_derives_a_bare_asset_id_into_the_agent_family() {
-    // ① 裸 slug ⇒ 兜底进 session 一族，且兜底结果必须带可路由的会话归属段
+    // ① 裸 slug ⇒ 兜底进 agent 一族，且兜底结果必须带可路由的会话归属段
     let derived = principal_of(Some("t210-agent"));
-    assert_eq!(derived, "session/t210-agent");
+    assert_eq!(derived, "agent/t210-agent");
     assert_eq!(
         principal_namespace(&derived),
-        Some("session"),
+        Some("agent"),
         "兜底出来的主体必须落在会话主体一族（第一段是归属）"
     );
-    // ② 完整地址原样认下：派生点绝不二次加前缀（`session/session/x` 这种形状不许出现）
-    assert_eq!(principal_of(Some("session/x")), "session/x");
+    // ② 完整地址原样认下：派生点绝不二次加前缀（`agent/agent/x` 这种形状不许出现）
+    assert_eq!(principal_of(Some("agent/x")), "agent/x");
     assert_eq!(principal_of(Some("person/local")), "person/local");
     assert_eq!(
         principal_namespace("person/local"),
@@ -558,7 +558,7 @@ fn tool_principals_have_declared_rows() {
         // 工具主体的归属段不是会话那一段——工具响应因此不属于任何会话主体一族。
         assert_ne!(
             principal_namespace(tool),
-            Some("session"),
+            Some("agent"),
             "`{tool}` 的归属段是工具自己的 namespace"
         );
     }
@@ -584,7 +584,7 @@ fn person_local_is_not_in_the_capability_table() {
 // ── 绑定即登记──────────────────────────────────────────────
 //
 // 运行期绑定面（`BOUND`）是**进程级**登记：下面五条用例只碰自己独有的主体名
-// （`session/t-bind-*`），不碰别处引用的 `session/main` / `ghost` / `worker` / `sub`
+// （`agent/t-bind-*`），不碰别处引用的 `agent/main` / `ghost` / `worker` / `sub`
 // ——Rust 单测在同一进程里并行跑，共享这一张表；用独有名是这里的纪律。
 
 /// 绑定即登记：未部署的主体经 [`bind_inheriting`] 拿到来源行，收束闸随之放行。
@@ -594,7 +594,7 @@ fn person_local_is_not_in_the_capability_table() {
 /// 拿得到与拿不到都由可见的登记动作决定（少一行 = 一条拒绝）。
 #[test]
 fn a_bound_subject_takes_the_source_row() {
-    let subject = "session/t-bind-root";
+    let subject = "agent/t-bind-root";
     // 绑定前：既未部署、也未绑定 ⇒ 每个谓词为假（与  同向）。
     assert!(
         production_matrix().grants_of(subject).is_empty(),
@@ -645,7 +645,7 @@ fn binding_never_widens_a_deployed_row() {
 /// 矩阵成员、读到他人 shared，t76「ghost 读不到他人 shared」当场破。
 #[test]
 fn binding_grants_no_visibility_scope() {
-    let subject = "session/t-bind-vis";
+    let subject = "agent/t-bind-vis";
     bind_root("t-bind-vis-sess", subject);
     assert!(production_matrix().can_reply(subject), "能力随绑定来了……");
     assert!(
@@ -666,7 +666,7 @@ fn binding_grants_no_visibility_scope() {
 /// 运行期绑定的主体不会因此被回头淘汰（它本就不是部署事实）。
 #[test]
 fn the_elimination_face_ignores_bindings() {
-    let subject = "session/t-bind-elim";
+    let subject = "agent/t-bind-elim";
     bind_root("t-bind-elim-sess", subject);
     assert!(
         production_matrix().can_write_name(subject, CAP_ASSIGN_WORK),
@@ -684,8 +684,8 @@ fn the_elimination_face_ignores_bindings() {
 /// 因「父也不持该能力」而收束不了——所以委派上限两侧都要在册，缺一侧整条链断。
 #[test]
 fn delegated_binding_registers_both_sides() {
-    let parent = "session/t-bind-parent";
-    let child = "session/t-bind-child";
+    let parent = "agent/t-bind-parent";
+    let child = "agent/t-bind-child";
     bind_inheriting("t-bind-child-sess", child, parent);
     assert!(
         !production_matrix().grants_of(parent).is_empty(),
@@ -709,21 +709,21 @@ fn delegated_binding_registers_both_sides() {
 // ── 创建即登记与同寿回收 ─────────────────────────────────────
 //
 // 下面的用例钉的是**生命周期**而不是判定口径：登记以会话为持有人，会话结束
-// （`unbind_session`，生产由 `delete_session_internal` 调用）时整册消失。
+// （`unbind_agent`，生产由 `delete_agent_internal` 调用）时整册消失。
 // 判定面（交集 / 替换 / 空行）仍由上面的  边界用例钉住。
 
 /// **创建即登记 + 同寿回收**：登记行的寿命就是会话的寿命——会话结束，行随之消失；
 /// 进程级绑定面不再为「出现过的每个 agent 身份」留一行。
 #[test]
-fn a_binding_is_reclaimed_when_its_session_ends() {
-    let subject = "session/t-bind-life";
-    let session = "t-bind-life-sess";
-    bind_root(session, subject);
+fn a_binding_is_reclaimed_when_its_agent_ends() {
+    let subject = "agent/t-bind-life";
+    let agent = "t-bind-life-sess";
+    bind_root(agent, subject);
     assert!(
         production_matrix().can_reply(subject),
         "会话创建即声明主体行"
     );
-    unbind_session(session);
+    unbind_agent(agent);
     assert!(
         production_matrix().grants_of(subject).is_empty(),
         "会话结束 ⇒ 登记随之消失（同寿）"
@@ -733,8 +733,8 @@ fn a_binding_is_reclaimed_when_its_session_ends() {
 /// **同一主体的两条会话登记互不覆盖寿命**：最近一次登记为准；较新的会话结束时，
 /// 较老的那条登记重新生效，而不是连它一起消失。
 #[test]
-fn bindings_of_two_live_sessions_outlive_each_other() {
-    let subject = "session/t-bind-shared";
+fn bindings_of_two_live_agents_outlive_each_other() {
+    let subject = "agent/t-bind-shared";
     let reader = "t-bind-shared-reader";
     let worker_holder = "t-bind-shared-worker";
 
@@ -747,37 +747,37 @@ fn bindings_of_two_live_sessions_outlive_each_other() {
         "同一主体多会话登记时取最近一次"
     );
 
-    unbind_session(worker_holder);
+    unbind_agent(worker_holder);
     assert!(
         production_matrix().can_reply(subject),
         "较新的登记回收后，较老的一条重新生效"
     );
-    unbind_session(reader);
+    unbind_agent(reader);
     assert!(production_matrix().grants_of(subject).is_empty());
 }
 
 /// **同一会话改写身份 ⇒ 旧行不留**：绑定的生命周期单位是会话，不是主体；
 /// 会话从 A 改到 B 后，A 的行不能挂到会话结束。
 #[test]
-fn rebinding_a_session_replaces_its_previous_identity_row() {
-    let session = "t-bind-switch-sess";
-    let first = "session/t-bind-switch-a";
-    let second = "session/t-bind-switch-b";
-    bind_root(session, first);
-    bind_root(session, second);
+fn rebinding_a_agent_replaces_its_previous_identity_row() {
+    let agent = "t-bind-switch-sess";
+    let first = "agent/t-bind-switch-a";
+    let second = "agent/t-bind-switch-b";
+    bind_root(agent, first);
+    bind_root(agent, second);
     assert!(
         production_matrix().grants_of(first).is_empty(),
         "会话改写身份后，旧主体的行被撤掉"
     );
     assert!(production_matrix().can_reply(second), "新身份拿到会话面行");
-    unbind_session(session);
+    unbind_agent(agent);
     assert!(production_matrix().grants_of(second).is_empty());
 }
 
 // ── 委派取交集────────────────────────────────────────────────
 //
 // 这两条用**自造小表**（`EffectiveMatrix { deployed }`）：生产表里唯一的多能力行是
-// `session/main`，拿它当「子」会污染同一进程里所有用例。小表证明的是判据本身；
+// `agent/main`，拿它当「子」会污染同一进程里所有用例。小表证明的是判据本身；
 // 生产接线（`request_actor_spec` 的根 / 子分派）由上层用例覆盖。
 
 /// **父窄子宽 ⇒ 子取交集**：子主体的部署行是显式声明，父行是上限。
@@ -788,15 +788,11 @@ fn rebinding_a_session_replaces_its_previous_identity_row() {
 fn a_delegated_child_gets_the_intersection_of_parent_and_declaration() {
     let deployed = PermissionMatrix::from_names(&[
         (
-            "session/t-deploy-wide",
+            "agent/t-deploy-wide",
             &["reply", "assign.work"],
             VisScope::ThreadPrivate,
         ),
-        (
-            "session/t-deploy-narrow",
-            &["reply"],
-            VisScope::ThreadPrivate,
-        ),
+        ("agent/t-deploy-narrow", &["reply"], VisScope::ThreadPrivate),
     ])
     .expect("自造小表合法");
     let matrix = EffectiveMatrix { deployed };
@@ -804,20 +800,20 @@ fn a_delegated_child_gets_the_intersection_of_parent_and_declaration() {
     bind_inheriting_in(
         &matrix,
         "t-intersect-wide-sess",
-        "session/t-deploy-wide",
-        "session/t-deploy-narrow",
+        "agent/t-deploy-wide",
+        "agent/t-deploy-narrow",
     );
     assert_eq!(
-        matrix.grants_of("session/t-deploy-wide"),
+        matrix.grants_of("agent/t-deploy-wide"),
         vec![Capability::Reply],
         "子能力 = 父能力 ∩ 显式声明（委派不放大权威）"
     );
     assert!(
-        !matrix.can_write("session/t-deploy-wide", Capability::AssignWork),
+        !matrix.can_write("agent/t-deploy-wide", Capability::AssignWork),
         "父不持 assign.work ⇒ 子也不持"
     );
     assert!(
-        matrix.can_reply("session/t-deploy-wide"),
+        matrix.can_reply("agent/t-deploy-wide"),
         "交集保留了双方都持有的 reply"
     );
 
@@ -825,11 +821,11 @@ fn a_delegated_child_gets_the_intersection_of_parent_and_declaration() {
     bind_inheriting_in(
         &matrix,
         "t-intersect-undep-sess",
-        "session/t-un-deployed",
-        "session/t-deploy-narrow",
+        "agent/t-un-deployed",
+        "agent/t-deploy-narrow",
     );
     assert_eq!(
-        matrix.grants_of("session/t-un-deployed"),
+        matrix.grants_of("agent/t-un-deployed"),
         vec![Capability::Reply],
         "没有声明行时继承父行"
     );
@@ -844,12 +840,12 @@ fn a_delegated_child_gets_the_intersection_of_parent_and_declaration() {
 fn an_empty_intersection_registers_a_denying_row() {
     let deployed = PermissionMatrix::from_names(&[
         (
-            "session/t-intersect-child",
+            "agent/t-intersect-child",
             &["assign.work"],
             VisScope::ThreadPrivate,
         ),
         (
-            "session/t-intersect-parent",
+            "agent/t-intersect-parent",
             &["reply"],
             VisScope::ThreadPrivate,
         ),
@@ -860,21 +856,19 @@ fn an_empty_intersection_registers_a_denying_row() {
     bind_inheriting_in(
         &matrix,
         "t-intersect-empty-sess",
-        "session/t-intersect-child",
-        "session/t-intersect-parent",
+        "agent/t-intersect-child",
+        "agent/t-intersect-parent",
     );
     assert!(
-        matrix.grants_of("session/t-intersect-child").is_empty(),
+        matrix.grants_of("agent/t-intersect-child").is_empty(),
         "父行与子声明无交集 ⇒ 子没有能力"
     );
     assert!(
-        !matrix.can_write("session/t-intersect-child", Capability::AssignWork),
+        !matrix.can_write("agent/t-intersect-child", Capability::AssignWork),
         "部署行不能因为交集为空而被退回"
     );
     assert!(
-        matrix
-            .grant_names_of("session/t-intersect-child")
-            .is_empty(),
+        matrix.grant_names_of("agent/t-intersect-child").is_empty(),
         "规格读到的能力集同样为空"
     );
 }
@@ -950,20 +944,20 @@ fn every_principal_constant_is_a_row_and_every_row_is_a_constant() {
 /// `view` 模块整体搬走之后，`principal_namespace` 只剩这一处）。
 #[test]
 fn principal_namespace_is_the_first_route_segment() {
-    assert_eq!(principal_namespace("session/main"), Some("session"));
+    assert_eq!(principal_namespace("agent/main"), Some("agent"));
     assert_eq!(principal_namespace("vdfs/write"), Some("vdfs"));
     assert_eq!(principal_namespace("person/local"), Some("person"));
     // 多段路径也取首段——将来 `<ns>/<sub>/<name>` 的形态不破坏判据。
-    assert_eq!(principal_namespace("session/s42/worker"), Some("session"));
+    assert_eq!(principal_namespace("agent/s42/worker"), Some("agent"));
     // 边界：首段空（`/foo`）→ 返回 Some("")；地址必须以归属段起头才能路由。
     assert_eq!(principal_namespace("/foo"), Some(""));
     // 未带 namespace 的裸 id：没有归属段，返回 None。
     assert_eq!(principal_namespace("user"), None);
     assert_eq!(principal_namespace(""), None);
-    // 大小写敏感：`Session` 与 `session` 是两个归属段。
+    // 大小写敏感：`Agent` 与 `agent` 是两个归属段。
     assert_eq!(
-        principal_namespace("Session/main"),
-        Some("Session"),
+        principal_namespace("Agent/main"),
+        Some("Agent"),
         "归属段按字面比较，不做大小写归一"
     );
 }

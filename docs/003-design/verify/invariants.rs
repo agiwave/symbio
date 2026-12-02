@@ -20,7 +20,7 @@
 //! ## 两种数据，两种结论
 //!
 //! 1. **自造日志**（`healthy_log` / `violated_log`）证明「检查器会响」；
-//! 2. **真实日志回放**（`fixtures/real-session.tsv`，一次真实运行的 37 条事件信封）
+//! 2. **真实日志回放**（`fixtures/real-agent.tsv`，一次真实运行的 37 条事件信封）
 //!    证明「跑起来的系统遵守不变量」。
 //!
 //! 第二种才是 GO-000 要的证据。自造数据能证明检查不是摆设，但**证不了**系统遵守——
@@ -241,7 +241,7 @@ fn violated_log() -> Vec<Event> {
 ///
 /// 用 `include_str!` 而不是运行时读文件：验证器会被门禁从固定目录跑，
 /// 运行时的相对路径换个 cwd 就静默读到空——那会让「零违规」变成「零事件」的假绿。
-const REAL_LOG_TSV: &str = include_str!("fixtures/real-session.tsv");
+const REAL_LOG_TSV: &str = include_str!("fixtures/real-agent.tsv");
 
 fn parse_envelopes(tsv: &str) -> Vec<Event> {
     let mut out = Vec::new();
@@ -315,7 +315,7 @@ fn main() {
     );
 
     // ══════════ 第二部分：真实日志回放（证明系统遵守）══════════
-    println!("\n═══ 真实日志回放（fixtures/real-session.tsv）═══");
+    println!("\n═══ 真实日志回放（fixtures/real-agent.tsv）═══");
     let real = parse_envelopes(REAL_LOG_TSV);
     assert!(real.len() >= 30, "真实日志至少 30 条事件（读到 {} 条 ⇒ 夹具被截断或解析失败）", real.len());
     let turns: usize = {

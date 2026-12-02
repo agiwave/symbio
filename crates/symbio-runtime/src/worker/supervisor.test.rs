@@ -1,34 +1,34 @@
 use super::*;
 use tokio::task::JoinSet;
 
-fn write_session(dir: &Path, id: &str, parent: Option<&str>) {
-    std::fs::create_dir_all(dir).expect("session dir");
+fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
+    std::fs::create_dir_all(dir).expect("agent dir");
     std::fs::write(
-        dir.join("session.json"),
+        dir.join("agent.json"),
         json!({
             "id": id,
-            "metadata": { "parent_session_id": parent }
+            "metadata": { "parent_agent_id": parent }
         })
         .to_string(),
     )
-    .expect("session metadata");
+    .expect("agent metadata");
 }
 
 fn message(route: &str) -> PluginMessageWire {
     PluginMessageWire {
-        metadata: json!({ "path": route, "session_id": "child" }),
-        payload: json!({ "path": "session/child/inbox", "text": "hello" }),
+        metadata: json!({ "path": route, "agent_id": "child" }),
+        payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
     }
 }
 
 #[tokio::test]
 async fn subagent_rejects_a_child_owned_by_another_parent() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let sessions = temp.path().join("session");
-    let parent_dir = sessions.join("parent");
-    write_session(&parent_dir, "parent", None);
-    write_session(
-        &parent_dir.join("sessions").join("child"),
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(
+        &parent_dir.join("agents").join("child"),
         "child",
         Some("other"),
     );
@@ -59,11 +59,11 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
 #[tokio::test]
 async fn shutdown_rejects_new_requests_and_subagent_starts() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let sessions = temp.path().join("session");
-    let parent_dir = sessions.join("parent");
-    write_session(&parent_dir, "parent", None);
-    write_session(
-        &parent_dir.join("sessions").join("child"),
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(
+        &parent_dir.join("agents").join("child"),
         "child",
         Some("parent"),
     );
@@ -95,7 +95,7 @@ async fn shutdown_rejects_new_requests_and_subagent_starts() {
     .await
     .is_err());
     assert!(
-        get_or_spawn_at(&supervisor.inner, "parent", sessions.join("parent"),)
+        get_or_spawn_at(&supervisor.inner, "parent", agents.join("parent"),)
             .await
             .is_err()
     );
@@ -104,11 +104,11 @@ async fn shutdown_rejects_new_requests_and_subagent_starts() {
 #[tokio::test]
 async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let sessions = temp.path().join("session");
-    let parent_dir = sessions.join("parent");
-    write_session(&parent_dir, "parent", None);
-    write_session(
-        &parent_dir.join("sessions").join("child"),
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(
+        &parent_dir.join("agents").join("child"),
         "child",
         Some("parent"),
     );
@@ -149,7 +149,7 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
     assert!(error.contains("已取消"));
     assert!(!supervisor.inner.workers.lock().await.contains_key("child"));
     assert!(
-        DurableInbox::new("child", sessions.join("parent/sessions/child"))
+        DurableInbox::new("child", agents.join("parent/agents/child"))
             .expect("inbox")
             .recover()
             .expect("recover")
@@ -162,11 +162,11 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
 #[tokio::test]
 async fn subagent_rejects_control_routes_before_spawning() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let sessions = temp.path().join("session");
-    let parent_dir = sessions.join("parent");
-    write_session(&parent_dir, "parent", None);
-    write_session(
-        &parent_dir.join("sessions").join("child"),
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(
+        &parent_dir.join("agents").join("child"),
         "child",
         Some("parent"),
     );
@@ -195,10 +195,10 @@ async fn subagent_rejects_control_routes_before_spawning() {
 }
 
 #[test]
-fn routing_rejects_unknown_session_scope() {
+fn routing_rejects_unknown_agent_scope() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_session(&temp.path().join("session/parent"), "parent", None);
-    write_session(&temp.path().join("session/child"), "child", None);
+    write_agent(&temp.path().join("agent/parent"), "parent", None);
+    write_agent(&temp.path().join("agent/child"), "child", None);
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
@@ -206,68 +206,65 @@ fn routing_rejects_unknown_session_scope() {
     .expect("supervisor");
 
     let mut unknown = message(ROUTE_VDFS_WRITE);
-    unknown.payload["path"] = json!("session/missing/inbox");
-    assert!(supervisor.session_for(&unknown).is_err());
+    unknown.payload["path"] = json!("agent/missing/inbox");
+    assert!(supervisor.agent_for(&unknown).is_err());
 
     let mut mismatch = message(ROUTE_VDFS_WRITE);
-    mismatch.metadata["session_id"] = json!("parent");
-    mismatch.payload["path"] = json!("session/child/inbox");
+    mismatch.metadata["agent_id"] = json!("parent");
+    mismatch.payload["path"] = json!("agent/child/inbox");
     assert_eq!(
         supervisor
-            .session_for(&mismatch)
+            .agent_for(&mismatch)
             .expect("path is authoritative"),
         Some("child".to_string())
     );
 
-    let mut unknown_action = message("session/consume");
-    unknown_action.metadata["session_id"] = json!("missing");
+    let mut unknown_action = message("agent/consume");
+    unknown_action.metadata["agent_id"] = json!("missing");
     unknown_action.payload = json!({});
-    assert!(supervisor.session_for(&unknown_action).is_err());
+    assert!(supervisor.agent_for(&unknown_action).is_err());
 }
 
 #[test]
-fn routing_ignores_session_segments_outside_the_declared_root() {
+fn routing_ignores_agent_segments_outside_the_declared_root() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_session(&temp.path().join("session/child"), "child", None);
+    write_agent(&temp.path().join("agent/child"), "child", None);
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let declared = session_node_path("child").expect("session path");
+    let declared = agent_node_path("child").expect("agent path");
     let root = declared_addr_root().expect("declared root");
 
     assert_eq!(
-        session_path_in(&json!({ "path": "session/child/inbox" })),
+        agent_path_in(&json!({ "path": "agent/child/inbox" })),
         Some("child")
     );
     assert_eq!(
-        session_path_in(&json!({ "path": format!("{declared}/inbox") })),
+        agent_path_in(&json!({ "path": format!("{declared}/inbox") })),
         Some("child")
     );
     assert_eq!(
-        session_path_in(&json!({ "path": format!("{declared}/subsession/grand/messages") })),
+        agent_path_in(&json!({ "path": format!("{declared}/subagent/grand/messages") })),
         Some("grand")
     );
 
     for path in [
-        "other/session/child/inbox".to_string(),
-        format!("{root}/other/session/child/inbox"),
-        "/session/child/inbox".to_string(),
+        "other/agent/child/inbox".to_string(),
+        format!("{root}/other/agent/child/inbox"),
+        "/agent/child/inbox".to_string(),
     ] {
         let mut request = message(ROUTE_VDFS_WRITE);
         request.payload["path"] = json!(path);
-        assert_eq!(
-            supervisor.session_for(&request).expect("control route"),
-            None
-        );
+        assert_eq!(supervisor.agent_for(&request).expect("control route"), None);
     }
 }
 
 #[test]
 fn temporary_context_never_routes_reads_to_worker() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_session(&temp.path().join("session/child"), "child", None);
+    write_agent(&temp.path().join("agent/child"), "child", None);
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
@@ -280,14 +277,14 @@ fn temporary_context_never_routes_reads_to_worker() {
         symbio_plugin_api::routes::ROUTE_VDFS_READ,
     ] {
         let mut read = message(route);
-        read.metadata["session_id"] = json!("v2_sess_not_persisted");
+        read.metadata["agent_id"] = json!("v2_sess_not_persisted");
         read.payload = json!({
             "path": join_addr(
-                &session_node_path("child").expect("session path"),
+                &agent_node_path("child").expect("agent path"),
                 "messages"
             )
         });
-        assert_eq!(supervisor.session_for(&read).expect("session read"), None);
+        assert_eq!(supervisor.agent_for(&read).expect("agent read"), None);
     }
 }
 
@@ -334,7 +331,7 @@ async fn subagent_cancellation_is_fenced_to_its_owner() {
 #[test]
 fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     let temp = tempfile::tempdir().expect("tempdir");
-    write_session(&temp.path().join("session/parent"), "parent", None);
+    write_agent(&temp.path().join("agent/parent"), "parent", None);
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
@@ -346,9 +343,9 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         symbio_plugin_api::routes::ROUTE_VDFS_LIST,
     ] {
         let mut global = message(route);
-        global.metadata["session_id"] = json!("v2_sess_not_persisted");
+        global.metadata["agent_id"] = json!("v2_sess_not_persisted");
         global.payload = json!({});
-        assert_eq!(supervisor.session_for(&global).expect("global route"), None);
+        assert_eq!(supervisor.agent_for(&global).expect("global route"), None);
     }
 
     let mut create = message(ROUTE_VDFS_WRITE);
@@ -356,23 +353,23 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         .metadata
         .as_object_mut()
         .expect("metadata")
-        .remove("session_id");
+        .remove("agent_id");
     create.payload = json!({
-        "path": session_node_path("new-session").expect("session path"),
+        "path": agent_node_path("new-agent").expect("agent path"),
         "create": true,
         "text": "{}",
     });
-    assert_eq!(supervisor.session_for(&create).expect("create route"), None);
+    assert_eq!(supervisor.agent_for(&create).expect("create route"), None);
 
-    create.payload["path"] = json!(session_node_path("parent").expect("session path"));
+    create.payload["path"] = json!(agent_node_path("parent").expect("agent path"));
     assert_eq!(
-        supervisor.session_for(&create).expect("existing upsert"),
+        supervisor.agent_for(&create).expect("existing upsert"),
         Some("parent".to_string())
     );
 }
 
 #[test]
-fn session_reads_never_route_to_worker() {
+fn agent_reads_never_route_to_worker() {
     let temp = tempfile::tempdir().expect("tempdir");
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
@@ -380,26 +377,26 @@ fn session_reads_never_route_to_worker() {
     )
     .expect("supervisor");
 
-    for route in ["session/stats", "session/changes"] {
+    for route in ["agent/stats", "agent/changes"] {
         let mut msg = message(route);
-        msg.metadata["session_id"] = json!("never");
+        msg.metadata["agent_id"] = json!("never");
         msg.payload = json!({});
-        assert_eq!(supervisor.session_for(&msg).expect(route), None);
+        assert_eq!(supervisor.agent_for(&msg).expect(route), None);
     }
 
     // 会话存在也不派发只读投影：读方不能抢走 worker 的 WAL 写令牌。
-    write_session(&temp.path().join("session/child"), "child", None);
+    write_agent(&temp.path().join("agent/child"), "child", None);
     for route in [
-        "session/stats",
-        "session/changes",
+        "agent/stats",
+        "agent/changes",
         symbio_plugin_api::routes::ROUTE_VDFS_READ,
         symbio_plugin_api::routes::ROUTE_VDFS_LIST,
         symbio_plugin_api::routes::ROUTE_VDFS_STAT,
     ] {
         let mut msg = message(route);
-        msg.payload = json!({ "path": "session/child/inbox" });
+        msg.payload = json!({ "path": "agent/child/inbox" });
         assert_eq!(
-            supervisor.session_for(&msg).expect(route),
+            supervisor.agent_for(&msg).expect(route),
             None,
             "route={route}"
         );
@@ -407,52 +404,46 @@ fn session_reads_never_route_to_worker() {
 }
 
 #[test]
-fn nested_session_paths_route_to_the_leaf_worker() {
-    let parent = session_node_path("parent").expect("session path");
-    let child = join_addr(&parent, "subsession/child");
+fn nested_agent_paths_route_to_the_leaf_worker() {
+    let parent = agent_node_path("parent").expect("agent path");
+    let child = join_addr(&parent, "subagent/child");
     let mut nested = json!({ "path": join_addr(&child, "inbox/item") });
-    assert_eq!(session_path_in(&nested), Some("child"));
-    assert!(!session_node_in(&nested));
-    assert_eq!(session_prefix_in(&nested).as_deref(), Some(child.as_str()));
+    assert_eq!(agent_path_in(&nested), Some("child"));
+    assert!(!agent_node_in(&nested));
+    assert_eq!(agent_prefix_in(&nested).as_deref(), Some(child.as_str()));
     nested
         .as_object_mut()
         .expect("object")
         .insert("path".to_string(), json!(child));
-    assert!(session_node_in(&nested));
+    assert!(agent_node_in(&nested));
 }
 
 #[test]
 fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
-    let path = session_node_path("s1").expect("session path");
+    let path = agent_node_path("s1").expect("agent path");
     // 数据操作入口
-    assert!(is_session_delete(
-        ROUTE_VDFS_DELETE,
-        &json!({ "path": path })
-    ));
+    assert!(is_agent_delete(ROUTE_VDFS_DELETE, &json!({ "path": path })));
     // 详情按钮的统一动作入口：同样是「删除会话」，必须走同一条生命周期
-    assert!(is_session_delete(
+    assert!(is_agent_delete(
         ROUTE_VDFS_ACTION,
         &json!({ "path": path, "action": "delete" })
     ));
     // 其他动作（重置 / 测试）仍进 worker，不能被这条短路
-    assert!(!is_session_delete(
+    assert!(!is_agent_delete(
         ROUTE_VDFS_ACTION,
         &json!({ "path": path, "action": "reset" })
     ));
     // 非删除动作的其他路由不受影响
-    assert!(!is_session_delete(
-        ROUTE_VDFS_WRITE,
-        &json!({ "path": path })
-    ));
+    assert!(!is_agent_delete(ROUTE_VDFS_WRITE, &json!({ "path": path })));
 }
 
 #[tokio::test]
-async fn deleting_a_session_stops_its_worker_subtree_only() {
+async fn deleting_a_agent_stops_its_worker_subtree_only() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let parent = temp.path().join("session/parent");
-    write_session(&parent, "parent", None);
-    write_session(&parent.join("sessions/child"), "child", Some("parent"));
-    write_session(&temp.path().join("session/other"), "other", None);
+    let parent = temp.path().join("agent/parent");
+    write_agent(&parent, "parent", None);
+    write_agent(&parent.join("agents/child"), "child", Some("parent"));
+    write_agent(&temp.path().join("agent/other"), "other", None);
     let supervisor = WorkerSupervisor::new(
         temp.path().to_path_buf(),
         crate::root_factory::tests::test_root_factory(),
@@ -483,7 +474,7 @@ async fn deleting_a_session_stops_its_worker_subtree_only() {
         );
     }
 
-    supervisor.stop_session_tree("parent").await;
+    supervisor.stop_agent_tree("parent").await;
 
     let workers = supervisor.inner.workers.lock().await;
     assert!(!workers.contains_key("parent"));
@@ -498,13 +489,13 @@ async fn deleting_a_session_stops_its_worker_subtree_only() {
 }
 
 #[tokio::test]
-async fn subagent_rejects_payload_targeting_another_session() {
+async fn subagent_rejects_payload_targeting_another_agent() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let sessions = temp.path().join("session");
-    let parent_dir = sessions.join("parent");
-    write_session(&parent_dir, "parent", None);
-    write_session(
-        &parent_dir.join("sessions").join("child"),
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(
+        &parent_dir.join("agents").join("child"),
         "child",
         Some("parent"),
     );
@@ -518,7 +509,7 @@ async fn subagent_rejects_payload_targeting_another_session() {
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
     let mut wrong_target = message(ROUTE_VDFS_WRITE);
-    wrong_target.payload["path"] = json!("session/other/inbox");
+    wrong_target.payload["path"] = json!("agent/other/inbox");
 
     let error = start_subagent(
         &supervisor.inner,
@@ -543,9 +534,9 @@ async fn local_executor_events_are_not_relayed_to_other_local_executors() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let new_worker = |session: &str, epoch: u64| {
+    let new_worker = |agent: &str, epoch: u64| {
         WorkerId::new(
-            session,
+            agent,
             crate::worker::Epoch::new(epoch).expect("epoch"),
             supervisor.inner.build_id.clone(),
         )
@@ -590,7 +581,7 @@ async fn local_executor_events_are_not_relayed_to_other_local_executors() {
     let frame = PluginFrame::data(event_bus_build_envelope(
         "vdfs",
         None,
-        json!({ "path": "session/source" }),
+        json!({ "path": "agent/source" }),
     ));
     route_worker_event(&supervisor.inner, &source, &source.worker, frame).await;
 
@@ -640,7 +631,7 @@ async fn full_event_destination_does_not_block_relay_and_receives_one_resync() {
     let frame = PluginFrame::data(event_bus_build_envelope(
         "vdfs.changed",
         None,
-        json!({ "path": "session/destination" }),
+        json!({ "path": "agent/destination" }),
     ));
 
     relay_event(&destination, frame.clone());
@@ -669,10 +660,10 @@ async fn full_event_destination_does_not_block_relay_and_receives_one_resync() {
 #[tokio::test]
 async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let session_dir = temp.path().join("session");
-    write_session(&session_dir, "child", None);
+    let agent_dir = temp.path().join("agent");
+    write_agent(&agent_dir, "child", None);
     let build = BuildId::parse(format!("{:064x}", 1)).expect("build");
-    let worker = EpochRegistry::new("child", &session_dir)
+    let worker = EpochRegistry::new("child", &agent_dir)
         .expect("registry")
         .allocate(build)
         .expect("worker");
@@ -700,7 +691,7 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     tasks.spawn(async move {
         deliver(
             "child",
-            session_dir,
+            agent_dir,
             &state_for_dispatch,
             request_id,
             message(ROUTE_VDFS_WRITE),
@@ -718,7 +709,7 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     tasks.abort_all();
     while tasks.join_next().await.is_some() {}
 
-    let inbox = DurableInbox::new("child", temp.path().join("session")).expect("inbox");
+    let inbox = DurableInbox::new("child", temp.path().join("agent")).expect("inbox");
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         loop {
             if state.pending.lock().await.is_empty()

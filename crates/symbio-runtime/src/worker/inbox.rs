@@ -7,7 +7,7 @@ use serde_json::Value;
 use symbio_plugin_api::VdfsCaller;
 
 use super::epoch::EpochRegistry;
-use super::id::{validate_session_id, BuildId, Epoch, RequestId, WorkerId};
+use super::id::{validate_agent_id, BuildId, Epoch, RequestId, WorkerId};
 use super::{
     create_dir_durable, exclusive_lock, io_error, now_ms, read_json, read_optional_json,
     remove_durable, rename_durable, sync_parent, write_json_atomic, WorkerError,
@@ -176,23 +176,23 @@ struct LocatedRecord {
 }
 
 pub struct DurableInbox {
-    session_id: String,
+    agent_id: String,
     root: PathBuf,
     epochs: EpochRegistry,
 }
 
 impl DurableInbox {
     pub fn new(
-        session_id: impl Into<String>,
-        session_dir: impl Into<PathBuf>,
+        agent_id: impl Into<String>,
+        agent_dir: impl Into<PathBuf>,
     ) -> Result<Self, WorkerError> {
-        let session_id = session_id.into();
-        validate_session_id(&session_id)?;
-        let session_dir = session_dir.into();
+        let agent_id = agent_id.into();
+        validate_agent_id(&agent_id)?;
+        let agent_dir = agent_dir.into();
         let inbox = Self {
-            epochs: EpochRegistry::new(&session_id, &session_dir)?,
-            session_id,
-            root: session_dir.join("worker").join("inbox"),
+            epochs: EpochRegistry::new(&agent_id, &agent_dir)?,
+            agent_id,
+            root: agent_dir.join("worker").join("inbox"),
         };
         inbox.ensure_dirs()?;
         Ok(inbox)
@@ -611,7 +611,7 @@ impl DurableInbox {
                 message: format!("worker 目录名 epoch 无效: {key}"),
             })?;
         WorkerId::new(
-            &self.session_id,
+            &self.agent_id,
             epoch,
             BuildId::parse(build_id).map_err(|_| WorkerError::Corrupt {
                 path: self.root.clone(),
@@ -626,7 +626,7 @@ impl DurableInbox {
     }
 
     fn validate_worker(&self, worker: &WorkerId) -> Result<(), WorkerError> {
-        if worker.session_id() == self.session_id {
+        if worker.agent_id() == self.agent_id {
             Ok(())
         } else {
             Err(WorkerError::Invalid(

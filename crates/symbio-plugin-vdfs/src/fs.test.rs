@@ -35,11 +35,11 @@ impl VdfsProvider for V {
         match req {
             VdfsRequest::List { .. } => {
                 self.seen.lock().unwrap().push(path.to_string());
-                let n = VdfsNode::dir("session", "会话", VdfsAccess::dir(true, true));
+                let n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
                 // 替身按**树内口径**给出条目地址——门面负责翻回展示口径
-                Ok(VdfsResponse::list(vec![
-                    VdfsItem::new(n).with_path("session")
-                ]))
+                Ok(VdfsResponse::list(
+                    vec![VdfsItem::new(n).with_path("agent")],
+                ))
             }
             VdfsRequest::Read => {
                 self.seen.lock().unwrap().push(path.to_string());
@@ -112,10 +112,7 @@ fn addresses_normalize_and_keep_the_absolute_anchor() {
     assert_eq!(normalize_addr(".").unwrap(), "");
     assert_eq!(normalize_addr("a//b/").unwrap(), "a/b");
     assert_eq!(normalize_addr("./a").unwrap(), "a");
-    assert_eq!(
-        normalize_addr(".vdfsv2/session/").unwrap(),
-        ".vdfsv2/session"
-    );
+    assert_eq!(normalize_addr(".vdfsv2/agent/").unwrap(), ".vdfsv2/agent");
     assert_eq!(normalize_addr("D:/tmp/a.txt").unwrap(), "D:/tmp/a.txt");
     // 首部的 `/` 是操作系统的绝对锚点，不是可折叠的分隔符：
     // `/docs` 与 `docs` 归一后仍是两个地址，物理层据此落到两个位置。
@@ -155,8 +152,8 @@ fn backslash_names_that_are_not_traversal_still_pass() {
 #[test]
 fn display_paths_are_virtual_prefixed() {
     assert_eq!(to_display(""), VDFS_ADDR_ROOT);
-    assert_eq!(to_display("session"), ".vdfsv2/session");
-    assert_eq!(to_display("session/abc"), ".vdfsv2/session/abc");
+    assert_eq!(to_display("agent"), ".vdfsv2/agent");
+    assert_eq!(to_display("agent/abc"), ".vdfsv2/agent/abc");
 }
 
 #[test]
@@ -164,8 +161,8 @@ fn only_exact_first_segment_is_virtual() {
     assert_eq!(half_of(".vdfsv2"), Half::Virtual(String::new()));
     assert_eq!(half_of(".vdfsv2/x"), Half::Virtual("x".to_string()));
     assert_eq!(
-        half_of(".vdfsv2/session/abc"),
-        Half::Virtual("session/abc".to_string())
+        half_of(".vdfsv2/agent/abc"),
+        Half::Virtual("agent/abc".to_string())
     );
     // `.vdfsv2foo` 不是虚拟地址；物理地址原样透传
     assert_eq!(
@@ -199,7 +196,7 @@ async fn virtual_address_is_translated_both_ways() {
         .into_list()
         .unwrap();
     assert_eq!(v.seen(), vec![""], "根目录进树内口径是空串");
-    assert_eq!(items[0].path, ".vdfsv2/session", "结果回到展示口径");
+    assert_eq!(items[0].path, ".vdfsv2/agent", "结果回到展示口径");
     assert!(p.seen().is_empty(), "不应触达物理层");
 }
 
@@ -209,14 +206,14 @@ async fn deep_virtual_address_keeps_dir_prefix() {
     let c = f
         .dispatch(
             &VdfsContext::empty(),
-            ".vdfsv2/session/abc",
+            ".vdfsv2/agent/abc",
             VdfsRequest::Read,
         )
         .await
         .unwrap()
         .into_read()
         .unwrap();
-    assert_eq!(v.seen(), vec!["session/abc"]);
+    assert_eq!(v.seen(), vec!["agent/abc"]);
     // 内容不带地址（内容总是「请求的那个节点」的内容），这里只验证请求侧口径
     assert_eq!(c.text.as_deref(), Some("v"));
 }
@@ -317,8 +314,8 @@ async fn watch_retags_change_paths() {
             req: VdfsRequest,
         ) -> VdfsResult<VdfsResponse> {
             if let VdfsRequest::Watch { sink } = req {
-                sink(VdfsChange::bare("session/abc"));
-                sink(VdfsChange::bare("session/old"));
+                sink(VdfsChange::bare("agent/abc"));
+                sink(VdfsChange::bare("agent/old"));
             }
             Ok(VdfsResponse::Unit)
         }
@@ -330,7 +327,7 @@ async fn watch_retags_change_paths() {
     let out = got.clone();
     f.dispatch(
         &VdfsContext::empty(),
-        ".vdfsv2/session",
+        ".vdfsv2/agent",
         VdfsRequest::Watch {
             sink: Arc::new(move |c: VdfsChange| {
                 out.lock().unwrap().push(c.path); // grep-audit-allow S-002: temporary guard drops at this semicolon; await is outside the callback
@@ -342,9 +339,9 @@ async fn watch_retags_change_paths() {
 
     let events = got.lock().unwrap().clone();
     assert_eq!(events.len(), 2);
-    assert_eq!(events[0], ".vdfsv2/session/abc".to_string());
+    assert_eq!(events[0], ".vdfsv2/agent/abc".to_string());
     // 兄弟子树的变更同样补上挂载前缀——坐标系始终只有一个
-    assert_eq!(events[1], ".vdfsv2/session/old".to_string());
+    assert_eq!(events[1], ".vdfsv2/agent/old".to_string());
 }
 
 /// 未知操作地址（穿越）在分流阶段就失败，不会两半都试一遍

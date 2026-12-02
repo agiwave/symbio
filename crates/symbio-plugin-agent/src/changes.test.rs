@@ -1,4 +1,4 @@
-//! `session/changes` 出口的判据：行是不是**呈现就绪**、读侧闸是否与 stats 同一道。
+//! `agent/changes` 出口的判据：行是不是**呈现就绪**、读侧闸是否与 stats 同一道。
 //!
 //! 折叠口径（收哪些工具、谁说话、界外怎么办）由 core 的
 //! `projections/changes.test.rs` 钉死；本文件只判出口这一半——地址 / 文案 / 空账。
@@ -59,7 +59,7 @@ fn no_facts_is_an_evidenced_empty() {
     assert!(untouched.has_wal && untouched.readable && untouched.rows.is_empty());
 }
 
-/// 读侧闸与 `session/stats` 同一道：看不到内容 ⇒ 空清单，不是「没改过」。
+/// 读侧闸与 `agent/stats` 同一道：看不到内容 ⇒ 空清单，不是「没改过」。
 #[test]
 fn reader_without_access_gets_an_empty_ledger() {
     let got = read_changes(

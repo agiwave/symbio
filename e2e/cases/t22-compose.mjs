@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 //
 // ## 本用例钉的是什么
 //
-// `compose` 真的开始说话，`session` 接上它。判决是**枚举**（已落位），
+// `compose` 真的开始说话，`agent` 接上它。判决是**枚举**（已落位），
 // 措辞是**文本**——本用例验的不是"插件返回了什么字符串"，而是**会话转写里多出了
 // 什么、请求包里少了什么**：
 //
@@ -55,7 +55,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么平凡值线要另起 homedir 与进程
 //
-// `compose_enabled` 与停用位都在**装配期**定型（前者读进 `SessionConfig` 快照、
+// `compose_enabled` 与停用位都在**装配期**定型（前者读进 `AgentConfig` 快照、
 // 后者决定挂不挂），运行期改配置不会生效。因此 C / D 只能另起进程——它们验的
 // 正是"这条路径在关掉之后与今天逐字一致"。
 //
@@ -73,8 +73,8 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
-  readSessionMessages,
+  subscribeAgentRealtime,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -88,7 +88,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id（一条断言线一个：四条线各自从零开始，断言互不污染） */
-const SIDS = {
+const AIDS = {
   template: 'e2e-t22-template',
   generate: 'e2e-t22-generate',
   unmounted: 'e2e-t22-unmounted',
@@ -168,14 +168,14 @@ export default defineCase(
         // 那句 `Escalate` 首响（OPENING_NEEDS_WORK）能出现的前提。
         classify: { classify_enabled: true },
         compose: { compose_enabled: true },
-        session: { opening_enabled: true },
+        agent: { opening_enabled: true },
       },
     });
 
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: SIDS.template,
+      agent: AIDS.template,
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -185,32 +185,32 @@ export default defineCase(
     const reqCount = async () => (await llm.requests()).length;
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
-    const send = async (c, sid, text, workdir) => {
+    const send = async (c, aid, text, workdir) => {
       const root = (await c.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
       const created = await c.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({
           metadata: { workdir, mode: 'auto', risk_level: 'medium' },
         }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await c.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      const w = await c.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /** 等该会话出现一条指定理由码的对话面节点（读出口判据） */
-    const waitReplyNode = (c, sid, reason) =>
+    const waitReplyNode = (c, aid, reason) =>
       waitFor(
         async () =>
-          ((await readSessionMessages(c, sid)) ?? []).some(
+          ((await readAgentMessages(c, aid)) ?? []).some(
             (m) => m.meta?.surface === 'reply' && m.meta?.reason === reason,
           ),
-        { what: `${sid} 出现对话面节点（reason=${reason}）`, timeoutMs: 40_000 },
+        { what: `${aid} 出现对话面节点（reason=${reason}）`, timeoutMs: 40_000 },
       );
 
     /** B 线第 2 步的实时面订阅（在投递之前建立，见 §为什么还要看到达时序） */
@@ -219,8 +219,8 @@ export default defineCase(
     try {
       // ── A 模板路径：「谢谢」⇒ 规则短路 ⇒ 模板 ⇒ **零** LLM 请求 ──
       let base = await reqCount();
-      await send(cli, SIDS.template, '谢谢', hd.workdir);
-      await waitReplyNode(cli, SIDS.template, 'thanks');
+      await send(cli, AIDS.template, '谢谢', hd.workdir);
+      await waitReplyNode(cli, AIDS.template, 'thanks');
       // 轮次收尾与"请求已发出"之间没有顺序保证，因此这里必须**等一个确定的量**：
       // 等到对话面节点落库之后，若模板路径真付了一次往返，它必然已经发出。
       await new Promise((r) => setTimeout(r, 800));
@@ -230,7 +230,7 @@ export default defineCase(
         '模板产线必须零 LLM 请求（致谢这类输入不该付任何往返）',
       );
 
-      const tplMsgs = await readSessionMessages(cli, SIDS.template);
+      const tplMsgs = await readAgentMessages(cli, AIDS.template);
       assertTranscriptInvariants(tplMsgs, 'T22-A');
       const tplReply = tplMsgs.filter((m) => m.meta?.surface === 'reply');
       assertEq(tplReply.length, 1, 'A 线应恰有一条对话面节点');
@@ -254,14 +254,14 @@ export default defineCase(
 
       // ── B 生成路径：「我们刚才聊了什么」⇒ 分类 + 生成（各一次静默请求）──
       base = await reqCount();
-      await send(cli, SIDS.generate, '我们刚才聊了什么', hd.workdir);
-      await waitReplyNode(cli, SIDS.generate, 'from_context');
+      await send(cli, AIDS.generate, '我们刚才聊了什么', hd.workdir);
+      await waitReplyNode(cli, AIDS.generate, 'from_context');
       assertEq(
         (await reqCount()) - base,
         2,
         'B 线第 1 步应是"1 次分类 + 1 次生成"（都是无工具的内部请求）',
       );
-      const genMsgs = await readSessionMessages(cli, SIDS.generate);
+      const genMsgs = await readAgentMessages(cli, AIDS.generate);
       assertTranscriptInvariants(genMsgs, 'T22-B1');
       const genReply = genMsgs.filter((m) => m.meta?.surface === 'reply');
       assertEq(genReply.length, 1, 'B 线应恰有一条对话面节点');
@@ -286,14 +286,14 @@ export default defineCase(
       base = await reqCount();
       // 实时面在**投递之前**订阅：本步的时序判据看的是到达序，晚一步订阅等于把要验的
       // 那一段截掉（与浏览器前端同构：订阅一次覆盖整个会话目录）。
-      subB2 = await subscribeSessionRealtime(cli, {
-        sessionId: SIDS.generate,
+      subB2 = await subscribeAgentRealtime(cli, {
+        agentId: AIDS.generate,
         gatewayPort: GATEWAY_PORT,
       });
-      await send(cli, SIDS.generate, '读一下 README', hd.workdir);
-      await waitReplyNode(cli, SIDS.generate, 'needs_work');
+      await send(cli, AIDS.generate, '读一下 README', hd.workdir);
+      await waitReplyNode(cli, AIDS.generate, 'needs_work');
       await waitFor(
-        async () => ((await readSessionMessages(cli, SIDS.generate)) ?? []).some((m) => msgRoleOf(m) === 'tool'),
+        async () => ((await readAgentMessages(cli, AIDS.generate)) ?? []).some((m) => msgRoleOf(m) === 'tool'),
         { what: 'B 线第 2 步工具结果落库', timeoutMs: 40_000 },
       );
 
@@ -312,7 +312,7 @@ export default defineCase(
         );
       }
 
-      const escMsgs = await readSessionMessages(cli, SIDS.generate);
+      const escMsgs = await readAgentMessages(cli, AIDS.generate);
       assertTranscriptInvariants(escMsgs, 'T22-B2');
       const escOpening = escMsgs.find((m) => m.meta?.reason === 'needs_work');
       assert(escOpening, 'B 线第 2 步应有首响节点');
@@ -382,7 +382,7 @@ export default defineCase(
 
       // ── C 卸载平凡值：不挂载 `compose` ⇒ 判决说能直接答却没人能说话 ⇒ 降级进工具循环 ──
       //    「没有这个插件也能正确运行」的可执行形式不是配置开关，而是**装配期**的
-      //    不挂载：停用即"根本不构造"，路由随之 `NotFound`，`session` 按"缺插件"降级。
+      //    不挂载：停用即"根本不构造"，路由随之 `NotFound`，`agent` 按"缺插件"降级。
       //
       //    实现上是**预置**停用位（而不是先跑一遍再改 manifest）：`ensure_manifest`
       //    对已存在的文件直接返回，`mount_all` 扫到 `plugin_enabled: false` 就跳过
@@ -397,14 +397,14 @@ export default defineCase(
           // 否则验的就不是"卸载"而是"两个变量一起变"。
           classify: { classify_enabled: true },
         compose: { compose_enabled: true },
-        session: { opening_enabled: true },
+        agent: { opening_enabled: true },
           compose: { plugin_enabled: false },
         },
       });
       const cli2 = startLongLivedCli({
         homedir: hdUn.homedir,
         workdir: hdUn.workdir,
-        session: SIDS.unmounted,
+        agent: AIDS.unmounted,
         provider: PROVIDER_ID,
         gatewayPort: unmountedPort,
       });
@@ -412,14 +412,14 @@ export default defineCase(
       try {
         // 停用后路由必须消失（卸载的判据是"路由 NotFound"，不是"读了 enabled 字段"）
         const gone = await cli2.invoke('compose/compose', {
-          session_id: SIDS.unmounted,
+          agent_id: AIDS.unmounted,
           verdict: { verdict: 'answered', reason: 'thanks' },
           context: [],
         });
         assert(gone.status >= 400, `停用后 compose/compose 应不可达（实得 ${gone.status}）`);
 
         const unmBase = await reqCount();
-        await send(cli2, SIDS.unmounted, '谢谢', hdUn.workdir);
+        await send(cli2, AIDS.unmounted, '谢谢', hdUn.workdir);
         // 降级方向 = **进模型轮**（不是沉默）：判据只有一个——这一轮真的发出了一次
         // 带工具表的模型请求（compose 没挂载时没人能说话，判决不能把整轮压成沉默）。
         // 不等 `msgTypeOf === 'turn'`把 `turn` 从容器改成**信封字段**，投影
@@ -428,7 +428,7 @@ export default defineCase(
           async () => (await reqCount()) - unmBase >= 1,
           { what: 'C 线降级进模型轮（worker 请求）', timeoutMs: 40_000 },
         );
-        const unmMsgs = await readSessionMessages(cli2, SIDS.unmounted);
+        const unmMsgs = await readAgentMessages(cli2, AIDS.unmounted);
         assertTranscriptInvariants(unmMsgs, 'T22-C');
         assert(
           !unmMsgs.some((m) => m.meta?.surface === 'reply'),
@@ -455,20 +455,20 @@ export default defineCase(
       const cli3 = startLongLivedCli({
         homedir: hdOff.homedir,
         workdir: hdOff.workdir,
-        session: SIDS.off,
+        agent: AIDS.off,
         provider: PROVIDER_ID,
         gatewayPort: offPort,
       });
       await cli3.waitGatewayReady(20_000, 'D 线进程（compose_enabled=false）');
       try {
         const offBase = await reqCount();
-        await send(cli3, SIDS.off, '谢谢', hdOff.workdir);
+        await send(cli3, AIDS.off, '谢谢', hdOff.workdir);
         // 同 C 线：判据就是「这一轮发了带工具表的模型请求」（理由见 C 线的注释）。
         await waitFor(
           async () => (await reqCount()) - offBase >= 1,
           { what: 'D 线降级进模型轮（worker 请求）', timeoutMs: 40_000 },
         );
-        const offMsgs = await readSessionMessages(cli3, SIDS.off);
+        const offMsgs = await readAgentMessages(cli3, AIDS.off);
         assertTranscriptInvariants(offMsgs, 'T22-D');
         assert(
           !offMsgs.some((m) => m.meta?.surface === 'reply'),

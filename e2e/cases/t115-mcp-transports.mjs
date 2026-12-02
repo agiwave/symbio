@@ -33,7 +33,7 @@ export default defineCase(
         const reply = (result) => {
           res.writeHead(200, {
             'content-type': 'application/json',
-            'mcp-session-id': 't115-session',
+            'mcp-agent-id': 't115-agent',
           });
           res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id ?? null, result }));
         };
@@ -86,7 +86,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t115',
+      agent: 'unused-t115',
       gatewayPort,
       headers: { 'sec-fetch-site': 'same-origin' },
     });

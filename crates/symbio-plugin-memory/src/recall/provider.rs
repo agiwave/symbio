@@ -7,7 +7,7 @@
 //! 但「这一段长什么样」不归控制面——否则每改一次措辞都要动控制面一次。
 //!
 //! 判定（哪些条目可见、哪些技能被摘掉）在宿主的轮首召回里已经做完：会话插件
-//! 把**收放之后**的切片交给 `retrieve_all`，再把读数落成一格 `session.recall` 事实。
+//! 把**收放之后**的切片交给 `retrieve_all`，再把读数落成一格 `agent.recall` 事实。
 //! provider 拿不到会话存储（纯函数，DE-025 ），所以它从 [`ContextRequest::facts`]
 //! 按名字读那一格——读的是**已判过的值**，无权改判，也不需要看见 `Retrieval` 结构本身。
 //!
@@ -16,7 +16,7 @@
 use symbio_plugin_api::context::{
     self, ContextProvider, ContextRequest, ContextSection, RecallFacts, RecallLine,
 };
-use symbio_plugin_api::events::EVENT_SESSION_RECALL;
+use symbio_plugin_api::events::EVENT_AGENT_RECALL;
 use symbio_plugin_api::Event;
 
 /// 段优先级：预算放不下时先丢谁，数大者先留。
@@ -61,7 +61,7 @@ impl ContextProvider for RecallProvider {
     }
 }
 
-/// 轮首那一格读数（`session.recall`）的形状：会话插件落格时的原样。
+/// 轮首那一格读数（`agent.recall`）的形状：会话插件落格时的原样。
 struct OwnedRecall {
     degraded: bool,
     lines: Vec<OwnedRecallLine>,
@@ -77,10 +77,7 @@ struct OwnedRecallLine {
 ///
 /// 空读数 = 本段缺席（不印空标题是既定设计）；`degraded` 由渲染方决定怎么出声。
 fn recall_from_facts(events: &[Event]) -> Option<OwnedRecall> {
-    let fact = events
-        .iter()
-        .rev()
-        .find(|e| e.kind == EVENT_SESSION_RECALL)?;
+    let fact = events.iter().rev().find(|e| e.kind == EVENT_AGENT_RECALL)?;
     let degraded = fact
         .payload
         .get("degraded")

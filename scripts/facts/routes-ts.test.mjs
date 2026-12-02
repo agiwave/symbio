@@ -74,7 +74,7 @@ test('不是臂的字符串不算路由（`get("…")` 里的是参数名）', (
 })
 
 test('常量名与地址逐字同构：去 `ROUTE_` 前缀 = 地址大写（`/` → `_`）', () => {
-  assert.equal(routeConstName('session/chat/send'), 'ROUTE_SESSION_CHAT_SEND')
+  assert.equal(routeConstName('agent/chat/send'), 'ROUTE_AGENT_CHAT_SEND')
   assert.equal(routeConstName('home/get_homedir'), 'ROUTE_HOME_GET_HOMEDIR')
 })
 

@@ -18,12 +18,12 @@
  *
  * | 码 | 判据 | 为什么它一定是特判 |
  * |---|---|---|
- * | SC-001 | 工具名以**字面量**出现在 `crates/symbio-plugin-session/src/**`（非测试）的**比较位置** | 工具名是注册表里的事实，比较它就是「按名分流」；分流该由工具自声明的能力给出 |
+ * | SC-001 | 工具名以**字面量**出现在 `crates/symbio-plugin-agent/src/**`（非测试）的**比较位置** | 工具名是注册表里的事实，比较它就是「按名分流」；分流该由工具自声明的能力给出 |
  * | SC-002 | 协议层的**预算 wire 键**直接跟数字字面量 | 预算是协议约束的**取值**，唯一的家是 `protocols/profile.rs`；写死在调用点就是第二份 |
  * | SC-003 | 档案表里的**思考字段名**在协议层被当作 delta 读字段 | 整行解析与前缀提取必须认同一份名单，抄第二份的代价是前缀截断重复/吃字 |
  * | SC-004 | **供应商名**字面量出现在 `if` 式判据（`==` / `contains` / `starts_with` …） | 「这家网关要特殊处理」是数据（落档案表），不是分支；`match` 臂不判——那是别名的登记表 |
  * | SC-005 | 豁免注释**悬空**（写了 `special-case-allow` 而那一行没有命中） | 登记了而代码没了，等于这条判据对那一处永久失效（`panic-audit` 的 PN-003 同族） |
- * | SC-006 | 工具名以**字面量**出现在 `sdk` / `kernel` / `contract` / `loop` / `session` 的**非测试代码**（不限于比较位置） | 这些树是「加能力不该动」的架构面；能力名落进去，要么是按名分流，要么是新能力在逼架构记住它 |
+ * | SC-006 | 工具名以**字面量**出现在 `sdk` / `kernel` / `contract` / `loop` / `agent` 的**非测试代码**（不限于比较位置） | 这些树是「加能力不该动」的架构面；能力名落进去，要么是按名分流，要么是新能力在逼架构记住它 |
  *
  * ## 为什么 SC-001…004 不用数字基线，用**逐处理由**
  *
@@ -56,7 +56,7 @@
  *
  * 用法：
  *   node scripts/audits/plugin-special-case-audit.mjs
- *   node scripts/audits/plugin-special-case-audit.mjs SESSION_ROOT=<dir> PROTOCOLS_ROOT=<dir> \
+ *   node scripts/audits/plugin-special-case-audit.mjs AGENT_ROOT=<dir> PROTOCOLS_ROOT=<dir> \
  *     CORE_ROOT=<dir> KERNEL_ROOT=<dir> LOOP_ROOT=<dir> SC006_BASELINE=<file> REL_ROOT=<dir>
  *
  * 退出码：0 = 通过；1 = 发现违规（含判据失效）。
@@ -84,7 +84,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
 
 /** 会话插件：工具执行流程的所在地（SC-001 的扫描根）。 */
-const DEFAULT_SESSION = path.join('crates', 'symbio-plugin-session', 'src')
+const DEFAULT_AGENT = path.join('crates', 'symbio-plugin-agent', 'src')
 /** 模型协议层（SC-002 / SC-003 / SC-004 的扫描根）。 */
 const DEFAULT_PROTOCOLS = path.join('crates', 'symbio-plugin-model', 'src', 'protocols')
 
@@ -103,7 +103,7 @@ const MSG_ROOTS = [
   ['kernel', path.join('crates', 'symbio-platform', 'src', 'kernel')],
   ['contract', path.join('crates', 'symbio-platform', 'src', 'contract')],
   ['loop', path.join('crates', 'symbio-providers', 'src', 'orchestrator')],
-  ['session', path.join('crates', 'symbio-plugin-session', 'src')],
+  ['agent', path.join('crates', 'symbio-plugin-agent', 'src')],
 ]
 
 /** SC-006 的逐处基线（数据，不是判据）：`文件 → 工具名 → { count, adr, reason }`。 */
@@ -242,7 +242,7 @@ function loadSc006Baseline(file) {
  * 自己要消灭的那种形态；SC-006 的存量同理，账本里只记「哪处、几个」，名字仍由
  * `toolFacts` 给出。
  */
-function audit(sessionRoot, protocolsRoot, toolsRoot, opts) {
+function audit(agentRoot, protocolsRoot, toolsRoot, opts) {
   const { msgRoots, baselineFile, relRoot } = opts
   const violations = []
   const allowed = new Map() // `${code}|${file}:${line}` → 理由
@@ -261,7 +261,7 @@ function audit(sessionRoot, protocolsRoot, toolsRoot, opts) {
   }
 
   // ── SC-001 工具名字面量出现在比较位置 ────────────────────────────────
-  for (const file of walk(sessionRoot)) {
+  for (const file of walk(agentRoot)) {
     const rel = relOf(file)
     linesOf(file).forEach((line, i) => {
       for (const m of line.matchAll(LITERAL_RE)) {
@@ -376,7 +376,7 @@ function audit(sessionRoot, protocolsRoot, toolsRoot, opts) {
   const allows = []
   const seen = new Set()
   const allFiles = [
-    ...walk(sessionRoot),
+    ...walk(agentRoot),
     ...walk(protocolsRoot),
     ...msgRoots.flatMap((r) => walk(r.dir)),
   ]
@@ -512,7 +512,7 @@ function audit(sessionRoot, protocolsRoot, toolsRoot, opts) {
 // ── 入口 ──────────────────────────────────────────────────────────────
 const arg = (name) => process.argv.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1)
 const relRoot = path.resolve(arg('REL_ROOT') ?? repoRoot)
-const sessionRoot = path.resolve(arg('SESSION_ROOT') ?? path.join(repoRoot, DEFAULT_SESSION))
+const agentRoot = path.resolve(arg('AGENT_ROOT') ?? path.join(repoRoot, DEFAULT_AGENT))
 const protocolsRoot = path.resolve(arg('PROTOCOLS_ROOT') ?? path.join(repoRoot, DEFAULT_PROTOCOLS))
 const toolsRoot = path.resolve(arg('TOOLS_ROOT') ?? repoRoot)
 const baselineFile = path.resolve(arg('SC006_BASELINE') ?? path.join(repoRoot, SC006_BASELINE_REL))
@@ -521,7 +521,7 @@ const msgRoots = MSG_ROOTS.map(([label, rel]) => ({
   dir: path.resolve(arg(`${label.toUpperCase()}_ROOT`) ?? path.join(repoRoot, rel)),
 }))
 for (const [label, dir] of [
-  ['SESSION_ROOT', sessionRoot],
+  ['AGENT_ROOT', agentRoot],
   ['PROTOCOLS_ROOT', protocolsRoot],
   ['TOOLS_ROOT', toolsRoot],
   ...msgRoots.map((r) => [`${r.label.toUpperCase()}_ROOT`, r.dir]),
@@ -538,7 +538,7 @@ const {
   baselineCells = 0,
   inlineWaived = 0,
   fatal,
-} = audit(sessionRoot, protocolsRoot, toolsRoot, { msgRoots, baselineFile, relRoot })
+} = audit(agentRoot, protocolsRoot, toolsRoot, { msgRoots, baselineFile, relRoot })
 if (fatal) {
   // 判据失效与「全部通过」在日志里长得一样，宁红不静默（`panic-audit` 的同一条教训）
   console.error(red(`✗ 插件层特判审计：${fatal} ⇒ 本项失去判据`))

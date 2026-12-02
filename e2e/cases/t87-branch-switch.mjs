@@ -25,7 +25,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么重试与切换都经 gateway 节点动作，而不是 CLI stdin
 //
-// 两者的落点都是**那一支的轮骨架自身**（`<sid>/message/<root>`），与前端点箭头走的
+// 两者的落点都是**那一支的轮骨架自身**（`<aid>/message/<root>`），与前端点箭头走的
 // 同一条 `vdfs/action`（ 之后没有第二条恢复入口）。CLI 的 stdin 只能发用户
 // 发言，发不出「对这条消息做点什么」。
 //
@@ -39,10 +39,10 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   nextPort,
-  startRealtimeSession,
+  startRealtimeAgent,
   sendAndSettle,
-  readSessionMessages,
-  resumeSession,
+  readAgentMessages,
+  resumeAgent,
   waitFor,
   settledAfterWorking,
   assert,
@@ -57,7 +57,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t87';
+const AID = 'e2e-t87';
 
 /** 首轮的问题：重试那一幕与后续各幕都带着它（它是两支的**共同祖先**，不该被藏）。 */
 const QUESTION = '这道题怎么解';
@@ -144,10 +144,10 @@ export default defineCase(
 
     let rt = null;
     try {
-      rt = await startRealtimeSession({
+      rt = await startRealtimeAgent({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
@@ -155,7 +155,7 @@ export default defineCase(
 
       // ── 第一幕：正常一问一答（此时树上只有一支，没有任何分支标注）──────────
       await sendAndSettle(cli, sub, QUESTION);
-      const msgs0 = await readSessionMessages(cli, SID);
+      const msgs0 = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs0, 'T87 首支');
       const users0 = (msgs0 ?? []).filter((m) => msgRoleOf(m) === 'user');
       assertEq(users0.length, 1, `首轮应恰有一个用户消息节点（实得 ${users0.length}）`);
@@ -166,17 +166,17 @@ export default defineCase(
       );
 
       // ── 重试：落点在**那一支的轮锚（用户消息节点）自身**，载荷没有新内容 ───────
-      // 水位线要在受理**之前**取：重试是 spawn 执行，它的「在跑」帧可能在 `resumeSession`
+      // 水位线要在受理**之前**取：重试是 spawn 执行，它的「在跑」帧可能在 `resumeAgent`
       // 返回前就到（见下方等它跑完的那段）。
-      const retryMark = sub.sessionChanges().length;
-      const retry = await resumeSession(cli, SID, rootA, 'retry_subtree', {}, { session_id: SID });
+      const retryMark = sub.agentChanges().length;
+      const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_id: AID });
       assert(
         retry.status === 200 && retry.body?.data?.ok === true,
         `retry_subtree 应被受理（实际: ${JSON.stringify(retry.body)}）`,
       );
       // 恢复是 spawn 执行 ⇒ 等第二支真的开出来（转写里出现第二个轮骨架）。
       await waitFor(
-        async () => runsOf(await readSessionMessages(cli, SID)).length >= 2,
+        async () => runsOf(await readAgentMessages(cli, AID)).length >= 2,
         { what: '重试开出的第二支进入转写', timeoutMs: 30_000 },
       );
       // **轮骨架出现 ≠ 那一轮跑完**：骨架在轮首就落格，模型调用与落格还在后面。
@@ -188,7 +188,7 @@ export default defineCase(
       let retryStatuses = '(等待未通过)';
       await waitFor(
         () => {
-          const sc = sub.sessionChanges().slice(retryMark);
+          const sc = sub.agentChanges().slice(retryMark);
           const ok = settledAfterWorking(sc);
           if (ok) retryStatuses = sc.map((c) => c.data?.status ?? '?').join('→');
           return ok;
@@ -197,7 +197,7 @@ export default defineCase(
       );
 
       // ── 证据 ①：两支**都在树里**，标注把它们成对说出来 ─────────────────────
-      const msgs1 = await readSessionMessages(cli, SID);
+      const msgs1 = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs1, 'T87 两支');
       const runs1 = runsOf(msgs1);
       assertEq(runs1.length, 2, `重试后有两个轮骨架：旧支没被删（实得 ${runs1.length}）`);
@@ -237,11 +237,11 @@ export default defineCase(
       assert(retryPrompt.includes(QUESTION), '共同祖先（用户那句问题）不藏：新支要知道问的是什么');
 
       // ── 证据 ③：读法进了模型 —— 第三幕只读选中支（乙）───────────────────────
-      const mark3 = sub.sessionChanges().length;
+      const mark3 = sub.agentChanges().length;
       await sendAndSettle(cli, sub, AFTER_B);
       const reqs3 = await llm.requests();
       const statuses3 = sub
-        .sessionChanges()
+        .agentChanges()
         .slice(mark3)
         .map((c) => c.data?.status ?? '?')
         .join('→');
@@ -254,22 +254,22 @@ export default defineCase(
       assert(!prompt3.includes(ANSWER_A), '未选中支（甲）连同它的子树不进模型');
 
       // ── 证据 ④：切换不开轮、不删历史 ──────────────────────────────────────
-      const runsBeforeSwitch = runsOf(await readSessionMessages(cli, SID));
+      const runsBeforeSwitch = runsOf(await readAgentMessages(cli, AID));
 
-      const switched = await resumeSession(
+      const switched = await resumeAgent(
         cli,
-        SID,
+        AID,
         rootB,
         'switch_branch',
         { to: rootA },
-        { session_id: SID },
+        { agent_id: AID },
       );
       assert(
         switched.status === 200 && switched.body?.data?.ok === true,
         `switch_branch 应被受理（实际: ${JSON.stringify(switched.body)}）`,
       );
 
-      const msgs2 = await readSessionMessages(cli, SID);
+      const msgs2 = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs2, 'T87 切换后');
       const runs2 = runsOf(msgs2);
       assertEq(

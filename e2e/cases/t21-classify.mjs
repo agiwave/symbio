@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 //
 // ## 本用例钉的是什么
 //
-// `classify` 真的开始判决，`session` 接上它。判决是**枚举**，编排层据此
+// `classify` 真的开始判决，`agent` 接上它。判决是**枚举**，编排层据此
 // **执行**——因此本用例验的不是"插件返回了什么"，而是**会话行为随判决改变**：
 //
 // | 线 | 输入 | 判决 | 会话行为 |
@@ -29,7 +29,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么平凡值线要另起 homedir 与进程
 //
-// 两个开关都在**启动时**读进内存（`classify_enabled` 进 `SessionConfig`、停用进装配期），
+// 两个开关都在**启动时**读进内存（`classify_enabled` 进 `AgentConfig`、停用进装配期），
 // 运行期改配置不会生效。因此 D / E 两条平凡值线只能另起进程——它们验的正是
 // "这条路径在关掉之后与今天逐字一致"。
 //
@@ -47,7 +47,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -61,7 +61,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id（一条断言线一个：五条线各自从零开始，断言互不污染） */
-const SIDS = {
+const AIDS = {
   rule: 'e2e-t21-rule',
   classify: 'e2e-t21-classify',
   work: 'e2e-t21-work',
@@ -116,7 +116,7 @@ export default defineCase(
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
         gateway: gatewayConfig(GATEWAY_PORT),
-        // 两个开关的出厂默认都已是 `true`（起，见 `SessionConfig` 的字段文档）。
+        // 两个开关的出厂默认都已是 `true`（起，见 `AgentConfig` 的字段文档）。
         // 这里仍**显式**写出，是让本用例的前提自证——不依赖任何默认值，翻转默认值
         // 不会悄悄改变本用例验的是什么。
         classify: { classify_enabled: true },
@@ -126,7 +126,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: SIDS.rule,
+      agent: AIDS.rule,
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
@@ -136,25 +136,25 @@ export default defineCase(
     const reqCount = async () => (await llm.requests()).length;
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
-    const send = async (sid, text) => {
+    const send = async (aid, text) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /** 等该会话的消息数达到 n（读出口判据：`vdfs/read` 会话叶子，与前端同一条路） */
-    const waitMessages = (c, sid, n, what) =>
-      waitFor(async () => ((await readSessionMessages(c, sid)) ?? []).length >= n, {
+    const waitMessages = (c, aid, n, what) =>
+      waitFor(async () => ((await readAgentMessages(c, aid)) ?? []).length >= n, {
         what,
         timeoutMs: 40_000,
       });
@@ -166,13 +166,13 @@ export default defineCase(
      * （读出口看得到它），而本轮没有后续节点。等它出现再断言请求数，
      * 断言才有意义——否则可能在会话还没开始跑的时候就读到一个空请求表。
      */
-    const waitTurnConsumed = (c, sid) => waitMessages(c, sid, 1, `${sid} 的输入被消费并落库`);
+    const waitTurnConsumed = (c, aid) => waitMessages(c, aid, 1, `${aid} 的输入被消费并落库`);
 
     try {
       // ── A 规则短路：「谢谢」⇒ 判决在规则表里出结果，零 LLM 请求 ──
       let base = await reqCount();
-      await send(SIDS.rule, '谢谢');
-      await waitTurnConsumed(cli, SIDS.rule);
+      await send(AIDS.rule, '谢谢');
+      await waitTurnConsumed(cli, AIDS.rule);
       // 轮次收尾与"请求已发出"之间没有顺序保证，因此这里必须**等一个确定的量**：
       // 等到该会话有输入落库之后，再给分类请求留出的窗口若真存在，它必然已经发出。
       await new Promise((r) => setTimeout(r, 800));
@@ -181,7 +181,7 @@ export default defineCase(
         0,
         '规则短路必须零 LLM 请求（问候 / 致谢这类输入不该付一次分类往返）',
       );
-      const ruleMsgs = await readSessionMessages(cli, SIDS.rule);
+      const ruleMsgs = await readAgentMessages(cli, AIDS.rule);
       assertTranscriptInvariants(ruleMsgs, 'T21-A');
       assert(
         !ruleMsgs.some((m) => msgTypeOf(m) === 'tool_call'),
@@ -190,13 +190,13 @@ export default defineCase(
 
       // ── B 快速档：「我们刚才聊了什么」⇒ 一次分类请求，但**不进工具循环** ──
       base = await reqCount();
-      await send(SIDS.classify, '我们刚才聊了什么');
+      await send(AIDS.classify, '我们刚才聊了什么');
       await waitFor(async () => (await reqCount()) - base >= 1, {
         what: 'B 线出现分类请求',
         timeoutMs: 40_000,
       });
-      await waitMessages(cli, SIDS.classify, 1, 'B 线的输入落库');
-      const clsMsgs = await readSessionMessages(cli, SIDS.classify);
+      await waitMessages(cli, AIDS.classify, 1, 'B 线的输入落库');
+      const clsMsgs = await readAgentMessages(cli, AIDS.classify);
       assertTranscriptInvariants(clsMsgs, 'T21-B');
       assert(
         !clsMsgs.some((m) => msgTypeOf(m) === 'tool_call'),
@@ -233,16 +233,16 @@ export default defineCase(
 
       // ── C 需要干活：「读一下 README」⇒ Escalate ⇒ 工具真的跑 ──
       base = await reqCount();
-      await send(SIDS.work, '读一下 README');
-      await waitFor(async () => ((await readSessionMessages(cli, SIDS.work)) ?? []).some((m) => msgTypeOf(m) === 'tool_call'), {
+      await send(AIDS.work, '读一下 README');
+      await waitFor(async () => ((await readAgentMessages(cli, AIDS.work)) ?? []).some((m) => msgTypeOf(m) === 'tool_call'), {
         what: 'C 线出现工具调用节点',
         timeoutMs: 40_000,
       });
-      await waitFor(async () => ((await readSessionMessages(cli, SIDS.work)) ?? []).some((m) => msgRoleOf(m) === 'tool'), {
+      await waitFor(async () => ((await readAgentMessages(cli, AIDS.work)) ?? []).some((m) => msgRoleOf(m) === 'tool'), {
         what: 'C 线工具结果落库',
         timeoutMs: 40_000,
       });
-      const workMsgs = await readSessionMessages(cli, SIDS.work);
+      const workMsgs = await readAgentMessages(cli, AIDS.work);
       assertTranscriptInvariants(workMsgs, 'T21-C');
       assert(
         (await reqCount()) - base >= 2,
@@ -253,7 +253,7 @@ export default defineCase(
         'C 线应有模型给出的正文（判决放行后工具循环照旧跑完）',
       );
       // 分类请求是**内部请求**，必须静默。但 C 线不能照抄 B 线那条"零助手节点"的
-      // 判据：这里 session 循环本身就在发节点。真正的判据是**分类请求不泄漏成可见
+      // 判据：这里 agent 循环本身就在发节点。真正的判据是**分类请求不泄漏成可见
       // 对话面节点**——它的可观测形态就是"助手侧多出一条文本"。
       //
       // 轮次根已退场（turn 词根目标 0）：终答是**根级对话面节点**（与用户发言互为
@@ -270,10 +270,10 @@ export default defineCase(
       );
 
       // ── D 开关平凡值：`classify_enabled = false` ⇒ 行为与今天逐字一致 ──
-      //    这个布尔在**启动时**读进 `SessionConfig`，运行期改它不生效；因此本线
+      //    这个布尔在**启动时**读进 `AgentConfig`，运行期改它不生效；因此本线
       //    另起 homedir + 进程（只换会话 id 是没用的）。
       //    另注：本线写的是**显式** `false` 而不是靠缺省——缺省那条路由
-      //    `session/config.test.rs` 的 `classify_and_compose_are_on_by_default` 单测钉住，
+      //    `agent/config.test.rs` 的 `classify_and_compose_are_on_by_default` 单测钉住，
       //    这里验的是"这个开关本身有效"。
       const offPort = nextPort();
       const hdOff = makeHomedir({
@@ -286,7 +286,7 @@ export default defineCase(
       const cliOff = startLongLivedCli({
         homedir: hdOff.homedir,
         workdir: hdOff.workdir,
-        session: SIDS.off,
+        agent: AIDS.off,
         provider: PROVIDER_ID,
         gatewayPort: offPort,
       });
@@ -294,13 +294,13 @@ export default defineCase(
       try {
         const offBase = await reqCount();
         const root = (await cliOff.invoke('vdfs/root', {})).body?.data?.path;
-        const sessionAddr = `${root.replace(/\/+$/, '')}/session/${SIDS.off}`;
+        const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AIDS.off}`;
         await cliOff.invoke('vdfs/write', {
-          path: sessionAddr,
+          path: agentAddr,
           create: true,
           text: JSON.stringify({ metadata: { workdir: hdOff.workdir, mode: 'auto', risk_level: 'medium' } }),
         });
-        await cliOff.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text: '谢谢' });
+        await cliOff.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: '谢谢' });
         // 关掉判决 ⇒ 「谢谢」照旧进工具循环 ⇒ 必然有一次 LLM 请求
         await waitFor(async () => (await reqCount()) - offBase >= 1, {
           what: 'D 线（判决关闭）出现 LLM 请求',
@@ -313,7 +313,7 @@ export default defineCase(
 
       // ── E 卸载平凡值：不挂载 `classify` ⇒ 行为与今天逐字一致 ──
       //    「没有这个插件也能正确运行」的可执行形式不是配置开关，而是**装配期**的
-      //    不挂载：停用即"根本不构造"，路由随之 `NotFound`，`session` 按"缺插件"放行。
+      //    不挂载：停用即"根本不构造"，路由随之 `NotFound`，`agent` 按"缺插件"放行。
       //
       //    实现上是**预置**停用位（而不是像 T17/T20 那样先跑一遍再改 manifest）：
       //    `ensure_manifest` 对已存在的文件直接返回，`mount_all` 扫到 `plugin_enabled:
@@ -333,30 +333,30 @@ export default defineCase(
       const cli2 = startLongLivedCli({
         homedir: hdUn.homedir,
         workdir: hdUn.workdir,
-        session: SIDS.unmounted,
+        agent: AIDS.unmounted,
         provider: PROVIDER_ID,
         gatewayPort: unmountedPort,
       });
       await cli2.waitGatewayReady(20_000, 'E 线进程（classify 未挂载）');
       try {
         // 停用后路由必须消失（卸载的判据是"路由 NotFound"，不是"读了 enabled 字段"）
-        const gone = await cli2.invoke('classify/decide', { session_id: SIDS.unmounted, utterance: '你好' });
+        const gone = await cli2.invoke('classify/decide', { agent_id: AIDS.unmounted, utterance: '你好' });
         assert(gone.status >= 400, `停用后 classify/decide 应不可达（实得 ${gone.status}）`);
 
         const unmBase = await reqCount();
         const root = (await cli2.invoke('vdfs/root', {})).body?.data?.path;
-        const sessionAddr = `${root.replace(/\/+$/, '')}/session/${SIDS.unmounted}`;
+        const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AIDS.unmounted}`;
         await cli2.invoke('vdfs/write', {
-          path: sessionAddr,
+          path: agentAddr,
           create: true,
           text: JSON.stringify({ metadata: { workdir: hdUn.workdir, mode: 'auto', risk_level: 'medium' } }),
         });
-        await cli2.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text: '谢谢' });
+        await cli2.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: '谢谢' });
         await waitFor(async () => (await reqCount()) - unmBase >= 1, {
           what: 'E 线（卸载判决插件）出现 LLM 请求',
           timeoutMs: 40_000,
         });
-        const unmMsgs = (await readSessionMessages(cli2, SIDS.unmounted)) ?? [];
+        const unmMsgs = (await readAgentMessages(cli2, AIDS.unmounted)) ?? [];
         assertTranscriptInvariants(unmMsgs, 'T21-E');
       } finally {
         cli2.stop();

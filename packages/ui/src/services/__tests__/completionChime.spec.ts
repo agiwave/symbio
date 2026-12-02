@@ -128,7 +128,7 @@ describe('completionChime', () => {
     expect(starts()).toBe(0)
   })
 
-  it('试听（无 sessionId）不去重', () => {
+  it('试听（无 agentId）不去重', () => {
     expect(playCompletionChime('completed')).toBe(true)
     expect(playCompletionChime('completed')).toBe(true)
     expect(starts()).toBe(4)

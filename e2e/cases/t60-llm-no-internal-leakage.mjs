@@ -75,7 +75,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: 'e2e-t60',
+        agent: 'e2e-t60',
         stdinText: `${U1}\n${U2}\n`,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

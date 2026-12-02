@@ -809,13 +809,15 @@ export async function autoChain(ctx, { label, steps }) {
 // （所以旧名在这里是拼出来的，不写成它能认的整段字面量）。
 
 /** 旧 crate 根：`crates/symbio-<名>/`（名是变量，见上）。 */
-const oldCrate = (name) => `crates/symbio-${name}/`
+export const oldCrate = (name) => `crates/symbio-${name}/`
 
 /**
  * 旧路径前缀 → 现路径前缀。**长的优先**（`…/src/lib.rs` 先于 `…/src/`，后者又先于
  * crate 根）；文件级别名带尾斜杠，由 `canonicalPath` 的整段相等分支认。
  */
 export const LEGACY_TREES = Object.freeze([
+  // 会话插件改名为智能体插件：历史基线里的旧 crate 路径指同一格。
+  [oldCrate('plugin-session'), `crates/symbio-plugin-agent/`],
   // 平台四臂：`crates/symbio-<臂>/src/<x>` → `crates/symbio-platform/src/<臂>/<x>`
   ...['kernel', 'sdk', 'contract', 'deploy'].flatMap((part) => [
     [`${oldCrate(part)}src/lib.rs/`, `crates/symbio-platform/src/${part}/mod.rs/`],
@@ -831,16 +833,16 @@ export const LEGACY_TREES = Object.freeze([
   // 部署驱动入口：从装配方 `symbio` 搬进 host
   ['crates/symbio/src/drive.rs/', 'crates/symbio-runtime/src/host/entry.rs/'],
   ['crates/symbio/src/drive.test.rs/', 'crates/symbio-runtime/src/host/entry.test.rs/'],
-  // 会话投影实现：平台 → session（）。逐文件别名，不能把仍留在 SDK 的
+  // 会话投影实现：平台 → agent（）。逐文件别名，不能把仍留在 SDK 的
   // `vocab` 一起折算走；无尾斜杠表示整文件相等匹配。
   ...['branch', 'elision', 'mutations', 'prompt_fidelity', 'transcript'].flatMap((name) => [
-    [`crates/symbio-platform/src/sdk/projection/${name}.rs`, `crates/symbio-plugin-session/src/projections/${name}.rs`],
-    [`crates/symbio-platform/src/sdk/projection/${name}.test.rs`, `crates/symbio-plugin-session/src/projections/${name}.test.rs`],
+    [`crates/symbio-platform/src/sdk/projection/${name}.rs`, `crates/symbio-plugin-agent/src/projections/${name}.rs`],
+    [`crates/symbio-platform/src/sdk/projection/${name}.test.rs`, `crates/symbio-plugin-agent/src/projections/${name}.test.rs`],
   ]),
-  ['crates/symbio-platform/src/sdk/round/facts.rs', 'crates/symbio-plugin-session/src/projections/facts.rs'],
+  ['crates/symbio-platform/src/sdk/round/facts.rs', 'crates/symbio-plugin-agent/src/projections/facts.rs'],
   // round/node_build.rs 仍是平台转发文件，不能把仍存在的现路径折算走；其旧实现删除与
-  // session 新实现新增由 Git 直接识别。只给已删除的同源测试文件留历史别名。
-  ['crates/symbio-platform/src/sdk/round/node_build.test.rs', 'crates/symbio-plugin-session/src/projections/node_build.test.rs'],
+  // agent 新实现新增由 Git 直接识别。只给已删除的同源测试文件留历史别名。
+  ['crates/symbio-platform/src/sdk/round/node_build.test.rs', 'crates/symbio-plugin-agent/src/projections/node_build.test.rs'],
 ])
 
 /** 把一条路径折算到现在的树：命中旧前缀就换（最长的旧前缀优先），否则原样返回。 */

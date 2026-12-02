@@ -35,7 +35,7 @@ pub struct Args {
     /// 一次性消息（`-m` 或位置参数）。非空即进入非交互模式。
     pub message: Option<String>,
     /// 复用 / 继续的会话 id；缺省时新建一个会话。
-    pub session: Option<String>,
+    pub agent: Option<String>,
     /// Model Provider id；`None` 表示交由后端按系统目录配置解析。
     pub provider: Option<String>,
     /// 会话运行模式：auto / interactive。
@@ -44,8 +44,8 @@ pub struct Args {
     pub workdir: PathBuf,
     /// 系统目录（homedir）：插件配置与会话存储的根。
     pub homedir: PathBuf,
-    /// 可选绑定的 Agent id。
-    pub agent: Option<String>,
+    /// 可选绑定的 Agent 档案 id。
+    pub agent_profile: Option<String>,
     /// 静默：非交互模式下不打印进度/工具行。
     pub quiet: bool,
     /// 详细：额外打印模型推理（Reasoning）内容。
@@ -58,7 +58,7 @@ pub struct Args {
     pub repl: bool,
     /// 心跳守护模式：常驻宿主插件树里的心跳调度插件（可选装配）。
     ///
-    /// 心跳机制完全在后端闭环（配置存 `Session.metadata.heartbeat`，调度循环随插件树
+    /// 心跳机制完全在后端闭环（配置存 `Agent.metadata.heartbeat`，调度循环随插件树
     /// 构建启动，判空闲与开轮各住心跳调度插件与会话插件（实现锚点见各插件自述文档）。CLI 只需
     /// 保持进程存活，调度器就会按各会话的空闲节奏自动触发心跳对话；本进程同时渲染
     /// 事件总线上的会话活动。
@@ -76,7 +76,7 @@ symbio-cli — Symbio 命令行前端（纯 Rust）
 
 选项:
   -m, --message <文本>    发送单条消息后退出（等价于位置参数）
-  -s, --session <ID>      复用既有会话（默认新建）
+  -s, --agent <ID>      复用既有会话（默认新建）
       --provider <ID>     Model Provider（默认不指定，用系统目录配置的模型；
                           显式传 ID 才覆盖，default 是回退到系统配置的兼容写法）
       --mode <MODE>       会话运行模式 auto|interactive（默认 auto）
@@ -97,7 +97,7 @@ Server 模式:
 交互模式内置命令:
   /help                   显示命令列表
   /new                    新建会话
-  /session <ID>           切换/续接会话
+  /agent <ID>           切换/续接会话
   /provider <ID>          切换 Provider（default = 系统默认）
   /workdir <路径>         切换工作目录
   /stats                  查看当前会话读数
@@ -154,12 +154,12 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
 
     let mut args = Args {
         message: None,
-        session: None,
+        agent: None,
         provider: None,
         mode: DEFAULT_MODE.to_string(),
         workdir: cwd.clone(),
         homedir: cwd.join(".symbio"),
-        agent: None,
+        agent_profile: None,
         quiet: false,
         verbose: false,
         repl: false,
@@ -195,7 +195,7 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
                     None => v,
                 });
             }
-            "-s" | "--session" => args.session = Some(take_value("--session", inline)?),
+            "-s" | "--agent" => args.agent = Some(take_value("--agent", inline)?),
             "--provider" => {
                 let v = take_value("--provider", inline)?;
                 args.provider = if v.eq_ignore_ascii_case("default") {
@@ -207,7 +207,7 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
             "--mode" => args.mode = take_value("--mode", inline)?,
             "--workdir" => args.workdir = resolve_path(&take_value("--workdir", inline)?, &cwd),
             "--homedir" => args.homedir = resolve_path(&take_value("--homedir", inline)?, &cwd),
-            "--agent" => args.agent = Some(take_value("--agent", inline)?),
+            "--agent-profile" => args.agent_profile = Some(take_value("--agent-profile", inline)?),
             "-q" | "--quiet" => args.quiet = true,
             "-v" | "--verbose" => args.verbose = true,
             "-i" | "--repl" => args.repl = true,

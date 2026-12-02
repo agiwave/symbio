@@ -186,15 +186,15 @@ fn starts_round(event: &Event) -> bool {
 
 /// 这条事实是否意味着**本轮输出已经开始或结束**——轮占位该退出。
 ///
-/// `chat.assistant.final` / `session.settled` / `session.terminated` 是兜底：模板直接
+/// `chat.assistant.final` / `agent.settled` / `agent.terminated` 是兜底：模板直接
 /// 作答等不吐流式帧的轮次没有 `tool.requested` / reader `response`，靠轮收场事实退出。
 fn ends_round(event: &Event) -> bool {
     event.kind == MESSAGE_VOCAB.tool_requested
         || event.kind == symbio_plugin_api::EVENT_RESPONSE
         || event.kind == symbio_plugin_api::EVENT_FAILED
         || event.kind == symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL
-        || event.kind == crate::declarations::EVENT_SESSION_SETTLED
-        || event.kind == crate::declarations::EVENT_SESSION_TERMINATED
+        || event.kind == crate::declarations::EVENT_AGENT_SETTLED
+        || event.kind == crate::declarations::EVENT_AGENT_TERMINATED
 }
 
 /// 轮占位的**带内标记**（`meta` 键）：转写据此识别「这条节点是临时骨架」。

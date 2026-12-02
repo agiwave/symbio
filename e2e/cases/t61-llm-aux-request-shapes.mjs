@@ -72,7 +72,7 @@ export default defineCase(
       pluginConfigs: {
         classify: { classify_enabled: true },
         compose: { compose_enabled: true },
-        session: { progress_enabled: true },
+        agent: { progress_enabled: true },
       },
     });
 
@@ -81,7 +81,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: 'e2e-t61',
+        agent: 'e2e-t61',
         stdinText: `${U_WORK}\n${U_DIRECT}\n`,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

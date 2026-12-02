@@ -47,7 +47,7 @@ pub const EVENT_ARTIFACT_ADDED: &str = "artifact.added";
 pub const EVENT_MESSAGE_ADDED: &str = "message.added";
 pub const EVENT_MESSAGE_EDITED: &str = "message.edited";
 pub const EVENT_MESSAGE_REMOVED: &str = "message.removed";
-pub const EVENT_SESSION_CONSOLIDATED: &str = "session.consolidated";
+pub const EVENT_AGENT_CONSOLIDATED: &str = "agent.consolidated";
 
 // ── 承诺面 ──
 pub const EVENT_COMMITMENT_OPENED: &str = "commitment.opened";
@@ -84,7 +84,7 @@ pub const EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_MESSAGE_ADDED, (Entity::Message, Verb::Opened)), // message.added ← agent
     EventDecl::new(EVENT_MESSAGE_EDITED, (Entity::Message, Verb::Asserted)), // message.edited ← agent
     EventDecl::new(EVENT_MESSAGE_REMOVED, (Entity::Message, Verb::Closed)), // message.removed ← agent
-    EventDecl::new(EVENT_SESSION_CONSOLIDATED, (Entity::Message, Verb::Progressed)), // session.consolidated ← agent
+    EventDecl::new(EVENT_AGENT_CONSOLIDATED, (Entity::Message, Verb::Progressed)), // agent.consolidated ← agent
     EventDecl::new(EVENT_COMMITMENT_OPENED, (Entity::Commitment, Verb::Opened)), // commitment.opened ← agent
     EventDecl::new(EVENT_COMMITMENT_RELEASED, (Entity::Commitment, Verb::Closed)), // commitment.released ← agent
     EventDecl::new(EVENT_COMMITMENT_BROKEN, (Entity::Commitment, Verb::Closed)), // commitment.broken ← agent
@@ -112,7 +112,7 @@ pub const MESSAGE: MessageVocab = MessageVocab {
     message_added: EVENT_MESSAGE_ADDED,
     message_edited: EVENT_MESSAGE_EDITED,
     message_removed: EVENT_MESSAGE_REMOVED,
-    consolidated: EVENT_SESSION_CONSOLIDATED,
+    consolidated: EVENT_AGENT_CONSOLIDATED,
 };
 
 /// 承诺面（4 条）。

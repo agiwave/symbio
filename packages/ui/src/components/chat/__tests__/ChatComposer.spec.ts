@@ -3,19 +3,19 @@
  * ChatComposer —— **装配与透传**的单测
  *
  * 本组件存在的理由是：输入区（`ChatInputArea + ChatOptionBar`）此前在
- * `Session.vue`（草稿态）与 `ModelChatPanel.vue`（会话态）各装配一遍，
+ * `Agent.vue`（草稿态）与 `ModelChatPanel.vue`（会话态）各装配一遍，
  * 「输入区由什么组成」有两个答案。收成一处后，这里钉住三件事：
  *
  * 1. **两件都在** —— 装配不会悄悄少一件（选项行是「输入区」的一部分，不是可选配件）；
- * 2. **`sessionId` 原样透传，且草稿态必须是 `undefined`** —— 选项行按「有没有
- *    sessionId」决定「选择写后端」还是「缓冲待创建」。透传成**空串**会让它
+ * 2. **`agentId` 原样透传，且草稿态必须是 `undefined`** —— 选项行按「有没有
+ *    agentId」决定「选择写后端」还是「缓冲待创建」。透传成**空串**会让它
  *    误以为有会话（空串是合法 prop 值），从而把草稿选择丢掉；
  * 3. **定义 / 值 / 条件作用域原样透传** —— 定义随节点下发，本组件**不回读**；
  *    少透传一样，选项栏就会退回「全按定义缺省值显示」的静默降级；
  * 4. **暴露面只经一个 ref** —— `resetHeight` / `getDraftMetadata` 分别委派给
  *    两件子件，父级不必各持一个 ref。
  *
- * 环境说明：只桩掉选项行（它经 `useSessionOptionBar` 出站到后端）。输入框用真件
+ * 环境说明：只桩掉选项行（它经 `useAgentOptionBar` 出站到后端）。输入框用真件
  * ——`resetHeight` 委派与 `autofocus` 都是它自己的行为，桩掉就测了个空。
  */
 import { describe, it, expect, vi } from 'vitest'
@@ -23,8 +23,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 /**
- * 选项行桩：记录收到的 `sessionId`，并暴露 `getDraftMetadata`（真件同样暴露）。
- * `sessionId` 为 `undefined` 时不落 DOM 属性，以便用属性存在与否区分「没传」与
+ * 选项行桩：记录收到的 `agentId`，并暴露 `getDraftMetadata`（真件同样暴露）。
+ * `agentId` 为 `undefined` 时不落 DOM 属性，以便用属性存在与否区分「没传」与
  * 「传了空串」。
  */
 vi.mock('../ChatOptionBar.vue', async () => {
@@ -33,19 +33,19 @@ vi.mock('../ChatOptionBar.vue', async () => {
     default: defineComponent({
       name: 'ChatOptionBarStub',
       props: {
-        sessionId: { type: String, default: undefined },
+        agentId: { type: String, default: undefined },
         definition: { type: Object, default: null },
         values: { type: Object, default: null },
         scope: { type: Object, default: null },
       },
       setup(props, { expose }) {
         expose({
-          getDraftMetadata: () => ({ probe: props.sessionId ?? 'draft' }),
+          getDraftMetadata: () => ({ probe: props.agentId ?? 'draft' }),
         })
         return () =>
           h('div', {
             class: 'option-bar-stub',
-            ...(props.sessionId !== undefined ? { 'data-session': props.sessionId } : {}),
+            ...(props.agentId !== undefined ? { 'data-agent': props.agentId } : {}),
           })
       },
     }),
@@ -113,18 +113,18 @@ describe('ChatComposer：装配', () => {
   })
 })
 
-describe('ChatComposer：sessionId 两种模式', () => {
-  it('草稿态（不传 sessionId）⇒ 选项行拿到 undefined，而不是空串', () => {
+describe('ChatComposer：agentId 两种模式', () => {
+  it('草稿态（不传 agentId）⇒ 选项行拿到 undefined，而不是空串', () => {
     const w = mount(ChatComposer)
-    expect(optionBar(w).props('sessionId')).toBeUndefined()
+    expect(optionBar(w).props('agentId')).toBeUndefined()
     // 空串是合法 prop 值 ⇒ 选项行会当成「某个会话」⇒ 草稿选择不再缓冲。挡住它。
-    expect(optionBar(w).attributes('data-session')).toBeUndefined()
+    expect(optionBar(w).attributes('data-agent')).toBeUndefined()
   })
 
-  it('会话态 ⇒ sessionId 原样透传给选项行', () => {
-    const w = mount(ChatComposer, { props: { sessionId: 's9' } })
-    expect(optionBar(w).props('sessionId')).toBe('s9')
-    expect(optionBar(w).attributes('data-session')).toBe('s9')
+  it('会话态 ⇒ agentId 原样透传给选项行', () => {
+    const w = mount(ChatComposer, { props: { agentId: 's9' } })
+    expect(optionBar(w).props('agentId')).toBe('s9')
+    expect(optionBar(w).attributes('data-agent')).toBe('s9')
   })
 })
 
@@ -134,7 +134,7 @@ describe('ChatComposer：选项定义与值（本组件不回读）', () => {
   it('定义 / 值 / 条件作用域原样透传（少一样就是静默降级）', () => {
     const w = mount(ChatComposer, {
       props: {
-        sessionId: 's9',
+        agentId: 's9',
         definition,
         values: { workdir: '/w' },
         scope: { message_count: 2 },

@@ -24,7 +24,7 @@ describe('sandbox/grant 永久授权服务', () => {
       ROUTE_SANDBOX_GRANT,
       { profile_id: 'strict', tool: 'shell', risk: 'high' },
       30_000,
-      { session_id: 's1', origin: 'sandbox-grant' },
+      { agent_id: 's1', origin: 'sandbox-grant' },
     )
     expect(ROUTE_SANDBOX_GRANT).toBe('sandbox/grant')
   })

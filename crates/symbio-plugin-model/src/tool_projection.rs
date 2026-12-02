@@ -4,7 +4,7 @@
 //! function-calling 协议对工具名的字符集有硬约束（OpenAI / Anthropic 的交集是
 //! `[A-Za-z0-9_-]`）。**协议字符集是模型侧的知识**：谁把工具清单交给模型，谁就负责
 //! 命名。本模块因此是唯一的换算处——会话装配只交候选集合，经
-//! `model/project_tools` 取回这里算出的别名表与碰撞，再原样写进 `session.config`；
+//! `model/project_tools` 取回这里算出的别名表与碰撞，再原样写进 `agent.config`；
 //! 共享层不再持有一份同名规则。
 //!
 //! ## 一次投影回答三件事
@@ -13,7 +13,7 @@
 //!   请求成形前就少掉它们（ ②）。
 //! - `aliases`：内部身份 → 模型侧别名（正向表）。协议下行序列化按 canonical 查它，
 //!   模型返回的调用按 value 反查它，两端读同一份数据。
-//! - `collisions`：整组退出的原因（`{ wire, names }`），供 `session.config` 报因。
+//! - `collisions`：整组退出的原因（`{ wire, names }`），供 `agent.config` 报因。
 //!
 //! ## 不保证单射
 //!
@@ -64,7 +64,7 @@ pub(crate) struct ToolAliasCollision {
     pub names: Vec<String>,
 }
 
-/// 一次投影的完整回答（route 载荷的形状，`session.config` 照抄前两项）。
+/// 一次投影的完整回答（route 载荷的形状，`agent.config` 照抄前两项）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(crate) struct ToolProjection {
     /// 本轮可暴露的身份（输入顺序，已剔除碰撞整组）。

@@ -28,13 +28,13 @@ import { auditCase } from '../audit-assert.mjs'
 
 const script = fileURLToPath(new URL('./slo-exit-audit.mjs', import.meta.url))
 const PLAN04 = path.join('docs', '003-design', '016-工程落地与验证.md')
-const STATS = path.join('crates', 'symbio-plugin-session', 'src', 'stats.rs')
+const STATS = path.join('crates', 'symbio-plugin-agent', 'src', 'stats.rs')
 
-/** `stats.rs` 的最小夹具：`SessionStats` 顶层列 + `TierRow` 子列 */
+/** `stats.rs` 的最小夹具：`AgentStats` 顶层列 + `TierRow` 子列 */
 const STATS_FIXTURE = [
   '#[derive(Serialize)]',
-  'pub(crate) struct SessionStats {',
-  '    pub session_id: String,',
+  'pub(crate) struct AgentStats {',
+  '    pub agent_id: String,',
   '    pub has_wal: bool,',
   '    pub tiers: Vec<TierRow>,',
   '    pub invariants: serde_json::Value,',
@@ -185,14 +185,14 @@ test('点号指认随 TierRow 的字段集合长', () => {
 
 test('一行里多个指认可解析（顿号 / 分号 / 逗号都算分隔）', () => {
   const r = audit({
-    docBody: table(['`invariants`、`tiers.p99`', '`session_id`, `has_wal`；`tiers.tier`', '—']),
+    docBody: table(['`invariants`、`tiers.p99`', '`agent_id`, `has_wal`；`tiers.tier`', '—']),
   })
   assert.equal(r.status, 0, r.stdout)
 })
 
 // ── ⑤ 动态槽位（报表列迁出之后） ──────────────────────────────────────
 
-/** `SessionStats` 的真形：固定列 + `#[serde(flatten)]` 的报表容器 */
+/** `AgentStats` 的真形：固定列 + `#[serde(flatten)]` 的报表容器 */
 const CONTAINER_STATS = STATS_FIXTURE.replace(
   '    pub invariants: serde_json::Value,',
   '    pub invariants: serde_json::Value,\n    #[serde(flatten)]\n    pub reports: BTreeMap<String, serde_json::Value>,',

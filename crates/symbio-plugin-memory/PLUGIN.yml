@@ -6,7 +6,7 @@ plugin_order: 180
 # 本插件导出给别的插件命名的跨插件事件名（scripts/facts/events-rs.mjs 读取 →
 # crates/symbio-plugin-api/src/events.rs）。格位仍住在 `decl::EVENTS`。
 # 只有 `memory.encoded` 与 `memory.consolidated` 有跨插件生产读者（skill 幂等 / recall；
-# session 的召回可见切片按 `memory.consolidated` 判收放）；`memory.forgotten` 除 owner
+# agent 的召回可见切片按 `memory.consolidated` 判收放）；`memory.forgotten` 除 owner
 # 外没有生产读者（CS-007），名字留在 `decl.rs` 的本地常量，不进生成物。
 # `memory.recalled` 同样没有跨插件读方，不进本行。
 shared_events: memory.encoded, memory.consolidated

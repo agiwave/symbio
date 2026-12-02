@@ -9,7 +9,7 @@
 use super::*;
 use symbio_plugin_api::Verb;
 
-const INITIATOR: &str = "session/reflex";
+const INITIATOR: &str = "agent/reflex";
 
 fn held(id: &str, task: &str, ts: i64) -> Event {
     Event::pending(id, EVENT_TASK_HELD, Entity::Task, Verb::Held, INITIATOR)

@@ -47,8 +47,8 @@ pub struct DelegationPromise;
 impl ToolBehavior for DelegationPromise {
     fn owner(&self) -> &'static str {
         // 与本插件的 `plugin_id` 同一串：owner 序即装配序。工具随 `agent_run`
-        // 迁入 session（承诺事件的 owner 也跟着写方走 同一条纪律）。
-        "session"
+        // 迁入 agent（承诺事件的 owner 也跟着写方走 同一条纪律）。
+        "agent"
     }
 
     fn behavior(&self) -> &'static str {
@@ -115,7 +115,7 @@ pub struct DelegationGate;
 
 impl ToolBehavior for DelegationGate {
     fn owner(&self) -> &'static str {
-        "session"
+        "agent"
     }
 
     fn behavior(&self) -> &'static str {

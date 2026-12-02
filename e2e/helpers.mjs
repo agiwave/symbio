@@ -2,7 +2,7 @@
 //
 // 设计：
 // - CLI 与后端是**进程内直连**（apps/cli/src/client.rs），单进程即可跑完整链路
-//   （路由 → session 插件 → model 插件 → HTTP → mock LLM；工具 → mcp 插件 → stdio → mock MCP）。
+//   （路由 → agent 插件 → model 插件 → HTTP → mock LLM；工具 → mcp 插件 → stdio → mock MCP）。
 // - mock 与 CLI 全部走真实边界：HTTP（SSE）、stdio（JSON-RPC）、磁盘（homedir）。
 // - 每个用例独立的临时 homedir + 独立 mock 实例，互不串扰。
 
@@ -416,7 +416,7 @@ export class MockHttp {
 // ---------- 临时 homedir 夹具 ----------
 
 /**
- * 「对话面整体关闭」的 session 配置片段。
+ * 「对话面整体关闭」的 agent 配置片段。
  *
  * ## 为什么需要它
  *
@@ -447,10 +447,10 @@ export class MockHttp {
  * `PLUGIN.yml`，会话不再代管 `classify_enabled` / `compose_enabled`）。
  *
  * 用法：`pluginConfigs: { ...dialogFaceOff() }`；要在某个插件上再加键，传第二层：
- * `dialogFaceOff({ session: { context_messages: 0 } })`。
+ * `dialogFaceOff({ agent: { context_messages: 0 } })`。
  */
 export const DIALOG_FACE_OFF = Object.freeze({
-  session: Object.freeze({ progress_enabled: false }),
+  agent: Object.freeze({ progress_enabled: false }),
   classify: Object.freeze({ classify_enabled: false }),
   compose: Object.freeze({ compose_enabled: false }),
 });
@@ -458,7 +458,7 @@ export const DIALOG_FACE_OFF = Object.freeze({
 /**
  * 把 `DIALOG_FACE_OFF` 展开成 `pluginConfigs` 片段（按插件深合并 `extra`）。
  *
- * 加这一层而不是让用例自己拼三个 `PLUGIN.yml`：开关归属变了（从 session 挪到
+ * 加这一层而不是让用例自己拼三个 `PLUGIN.yml`：开关归属变了（从 agent 挪到
  * 能力包），用例该改的是**注入点**，不是「对话面关掉」这个意图。
  */
 export function dialogFaceOff(extra = {}) {
@@ -470,7 +470,7 @@ export function dialogFaceOff(extra = {}) {
   return out;
 }
 
-export function makeHomedir({ providers, mcpServers, sessionConfig, pluginConfigs } = {}) {
+export function makeHomedir({ providers, mcpServers, agentConfig, pluginConfigs } = {}) {
   const homedir = mkdtempSync(join(tmpdir(), 'symbio-e2e-home-'));
   const workdir = join(homedir, 'work');
   mkdirSync(workdir, { recursive: true });
@@ -544,7 +544,7 @@ export function cleanupHomedir(hd) {
  * `env` 是**追加**给 CLI 的环境变量（如 `SYMBIO_ROUTE_LOG=1` 打开路由留痕），
  * 不是替换——被测系统仍然继承本进程环境。
  */
-export async function runCli({ homedir, workdir, message, provider = null, session = null, agent = null, mode = 'auto', timeoutMs = 120_000, stdinText = null, env = null }) {
+export async function runCli({ homedir, workdir, message, provider = null, agent = null, agentProfile = null, mode = 'auto', timeoutMs = 120_000, stdinText = null, env = null }) {
   const seq = ++waitSeq;
   const limit = Math.min(profileWait(timeoutMs), remainingBudget());
   const started = Date.now();
@@ -562,10 +562,10 @@ export async function runCli({ homedir, workdir, message, provider = null, sessi
   const argv = [exe, '--homedir', homedir, '--workdir', workdir, '--mode', mode];
   if (message != null) argv.push('-m', message);
   if (provider) argv.push('--provider', provider);
-  if (session) argv.push('--session', session);
-  // `--agent <ID>`：绑定智能体 ⇒ 会话 `metadata.agent_id` 落这个值 ⇒
-  // `ctx[AGENT_ID]` ⇒ 主体名 `agent:<ID>`（`chat_loop::request_principal` 的取值链）。
   if (agent) argv.push('--agent', agent);
+  // `--agent-profile <ID>`：绑定智能体档案 ⇒ Agent `metadata.agent_id` 落这个值 ⇒
+  // `ctx[AGENT_ID]` ⇒ 主体名 `agent:<ID>`（`chat_loop::request_principal` 的取值链）。
+  if (agentProfile) argv.push('--agent-profile', agentProfile);
   if (stdinText != null) argv.push('--repl'); // stdin 喂多轮时强制 REPL
   // REPL 喂几行 = REPL 循环会打几个提示符（每轮先打「你 ›」再读一行）+ 收尾前再打一个
   // （第 N+1 个提示符在等 EOF）。这是关闭时机的同步锚点，见下面 stdin 段的注释。
@@ -698,10 +698,10 @@ const CLI_BUILTIN_GATEWAY_PORT = 9231; // gateway 默认端口（gateway/config.
  * 进程内插件树连同 gateway 一起消失——「发送」与「中止」两个入口要同时活着，
  * 只有常驻进程能做到（与浏览器前端同构）。
  */
-export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode = 'auto', provider = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
+export function startLongLivedCli({ homedir, workdir, agent = 'e2e-live', mode = 'auto', provider = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
   const argv = [
     '--homedir', homedir, '--workdir', workdir,
-    '--mode', mode, '--session', session, '--repl', '--quiet',
+    '--mode', mode, '--agent', agent, '--repl', '--quiet',
   ];
   if (provider) argv.push('--provider', provider);
   const child = spawn(cliExe(), argv, {
@@ -715,7 +715,7 @@ export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode
   const api = {
     proc: child,
     out,
-    session,
+    agent,
     gatewayPort,
     /** REPL 发一轮对话（异步写 stdin，不等待回复——等待用 waitFor 轮询存储/LLM） */
     send(message) {
@@ -797,15 +797,15 @@ export function startLongLivedCli({ homedir, workdir, session = 'e2e-live', mode
 // ---------- 会话实时面（与浏览器前端同构） ----------
 
 /**
- * 会话集合在 VDFS 根下的**顶层段名**（后端 `crates/symbio-plugin-session` 的 `SESSION_SEG`）。
+ * 会话集合在 VDFS 根下的**顶层段名**（后端 `crates/symbio-plugin-agent` 的 `AGENT_SEG`）。
  *
  * 与 `SEG_MESSAGES` 同一理由自持：地址是跨端契约，写错表现为「读了个不存在的
  * 地址」而不是编译错误，而 e2e 的断言恰恰要靠地址形状判定行为（收件箱写入
- * 落在 `<根>/<SESSION_SEG>/<sid>/inbox`）。
+ * 落在 `<根>/<AGENT_SEG>/<aid>/inbox`）。
  */
-export const SESSION_SEG = 'agent';
+export const AGENT_SEG = 'agent';
 
-/** 会话下的**消息集合段名**（后端 `crates/symbio-plugin-session` 的 `SEG_MESSAGES`）。 */
+/** 会话下的**消息集合段名**（后端 `crates/symbio-plugin-agent` 的 `SEG_MESSAGES`）。 */
 export const SEG_MESSAGES = 'message';
 
 /**
@@ -822,13 +822,13 @@ export const SEG_MESSAGES = 'message';
  * 帧数为零，看起来就像"模型没有产出内容"。判据：订阅后跑一轮对话，若一条
  * `vdfs` 帧都没有，就是这里少了一半。
  *
- * 与 CLI（`apps/cli/src/client.rs`）同款：watch 的是**父目录** `<根>/session`，不是
- * `<根>/session/<sid>`——订阅一次覆盖全部会话，切会话不必重连；且会话尚不存在时
- * 父目录一定在（`<根>/session/<sid>` 可能还没被创建）。归属由客户端按作用域过滤。
+ * 与 CLI（`apps/cli/src/client.rs`）同款：watch 的是**父目录** `<根>/agent`，不是
+ * `<根>/agent/<aid>`——订阅一次覆盖全部会话，切会话不必重连；且会话尚不存在时
+ * 父目录一定在（`<根>/agent/<aid>` 可能还没被创建）。归属由客户端按作用域过滤。
  *
  * @returns 实时面句柄（`changes` 按**到达顺序**，`close()` 收连接）
  */
-export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) {
+export async function subscribeAgentRealtime(cli, { agentId, gatewayPort }) {
   // ① 根地址锚点（前端 `main.ts` 启动期 `ensureVdfsRoot` 同款引导）
   const rootResp = await cli.invoke('vdfs/root', {});
   const root = rootResp.body?.data?.path;
@@ -837,9 +837,9 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
   const rootAddr = root.replace(/\/+$/, '');
-  const watchPath = `${rootAddr}/${SESSION_SEG}`;
+  const watchPath = `${rootAddr}/${AGENT_SEG}`;
   /** 本次观测的作用域（订阅的父目录的**子集**） */
-  const scope = `${watchPath}/${sessionId}`;
+  const scope = `${watchPath}/${agentId}`;
 
   // ② 总线广播口（WS：首帧即订阅请求，此后这条连接只承载该频道的帧）
   const ws = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/v1/ws`);
@@ -856,7 +856,7 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
   ws.on('message', (data) => {
     try {
       const frame = JSON.parse(data.toString());
-      // 信封：`PluginFrame::Data(event_bus_build_envelope(kind, sid, data))`
+      // 信封：`PluginFrame::Data(event_bus_build_envelope(kind, aid, data))`
       const env = frame?.Data?.type === 'bus_event' ? frame.Data.data : null;
       if (!env || env.kind !== 'vdfs') return;
       const change = env.data; // `{ path, data? }`
@@ -879,7 +879,7 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
   );
 
   /** 会话节点自身的变更（`path` = 作用域根） */
-  const sessionChanges = () => changes.filter((c) => c.path === scope);
+  const agentChanges = () => changes.filter((c) => c.path === scope);
   /** 消息节点变更 → `{ mid, data, arrival }`；`arrival` = 到达序号（**顺序的唯一来源**） */
   const messages = () =>
     changes
@@ -903,10 +903,10 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
     outOfScope,
     messages,
     framesOf,
-    sessionChanges,
+    agentChanges,
     /** 会话节点最后一次视图（离开 working 的那一帧就是本轮实时面的最后一帧） */
-    sessionNode() {
-      const all = sessionChanges();
+    agentNode() {
+      const all = agentChanges();
       return all.length ? (all[all.length - 1].data ?? null) : null;
     },
     close() {
@@ -924,7 +924,7 @@ export async function subscribeSessionRealtime(cli, { sessionId, gatewayPort }) 
  * 模型请求晚了一拍才落地）。所以先滤出**真正带状态词**的帧，再看「见过 working、
  * 且最后一个状态帧已离开 working」。
  *
- * @param sc `sub.sessionChanges().slice(mark)` 的帧序列
+ * @param sc `sub.agentChanges().slice(mark)` 的帧序列
  * @returns {boolean} 判据成立 ⇒ 调用方可以断言这一轮的产出
  */
 export function settledAfterWorking(sc) {
@@ -947,23 +947,23 @@ export function settledAfterWorking(sc) {
  * **调用前必须没有别的轮还在跑**：判据认的是「水位线之后的那一帧收尾」，而实时面
  * 不带轮的身份——上一轮若在此刻仍未结束，它的收尾帧会被当成本轮的收尾，函数在
  * 模型还没被叫到时就返回（t87 在并发 6 下踩过：重试轮还在跑就发了下一幕，第三幕
- * 实得 2 个请求）。起手就 spawn 一轮的用例（`resumeSession`）要先按实时面把那一轮
+ * 实得 2 个请求）。起手就 spawn 一轮的用例（`resumeAgent`）要先按实时面把那一轮
  * 等干净，再进本函数。
  *
  * 这是「边跑边等、等到了再断言」的统一入口：等的是**实时面**（用户如何看到就
  * 如何等），转写 / 读数断言随后走 `cli.invoke`（`vdfs/read` 等生产路由）。
- * REPL 与一次性 CLI 走同一条收件箱地址面（`ask` 写 `<根>/session/<sid>/inbox`，
+ * REPL 与一次性 CLI 走同一条收件箱地址面（`ask` 写 `<根>/agent/<aid>/inbox`，
  * 见 `apps/cli/src/client.rs`），因此会话节点的运行态帧对这条入口一样成立。
  *
- * @param cli `startLongLivedCli` / `startRealtimeSession` 给出的进程句柄
- * @param sub `subscribeSessionRealtime` 给出的实时面句柄
+ * @param cli `startLongLivedCli` / `startRealtimeAgent` 给出的进程句柄
+ * @param sub `subscribeAgentRealtime` 给出的实时面句柄
  * @param message 本轮用户发言（写进 REPL stdin）
  */
 export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = {}) {
-  const mark = sub.sessionChanges().length;
+  const mark = sub.agentChanges().length;
   cli.send(message);
   await waitFor(
-    () => settledAfterWorking(sub.sessionChanges().slice(mark)),
+    () => settledAfterWorking(sub.agentChanges().slice(mark)),
     { what: '本轮跑完（实时面离开 working）', timeoutMs },
   );
 }
@@ -971,9 +971,9 @@ export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = 
 // ---------- 会话读出口（生产路由，不落盘读数） ----------
 //
 // 转写 / 元数据的读数只走两条**用户可见**的出口（与前端同构）：
-// - 消息集合：`vdfs/root` → `vdfs/read(<根>/session/<sid>)` → `JSON.parse(text).messages`
+// - 消息集合：`vdfs/root` → `vdfs/read(<根>/agent/<aid>)` → `JSON.parse(text).messages`
 //   （前端 `loadMessages` 走的同一条地址）；
-// - 其余列：gateway `invoke` 的其它路由（`session/stats` 等）。
+// - 其余列：gateway `invoke` 的其它路由（`agent/stats` 等）。
 //
 // 会话的内部存储文件是**实现细节**，用例不读它：形状一变、缓存策略一改，
 // 与被测行为无关的断言就会红，而那种红没有诊断价值。
@@ -987,12 +987,12 @@ export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = 
 export async function startReadbackCli({
   homedir,
   workdir,
-  session = 'e2e-readback',
+  agent = 'e2e-readback',
   mode = 'auto',
   provider = PROVIDER_ID,
   gatewayPort = nextPort(),
 }) {
-  const cli = startLongLivedCli({ homedir, workdir, session, mode, provider, gatewayPort });
+  const cli = startLongLivedCli({ homedir, workdir, agent, mode, provider, gatewayPort });
   try {
     await cli.waitGatewayReady();
   } catch (e) {
@@ -1008,23 +1008,23 @@ export async function startReadbackCli({
  * 这是 e2e 读转写的**正道**（用户如何看到就如何读）：等消息 / 读历史都经这条
  * 句柄——`sub.messages()` 是前端实时面所见，`cli.invoke('vdfs/read', …)` 是前端
  * 加载历史的同一出口。会话尚不存在也能订阅（`vdfs/watch` 挂的是父目录
- * `<根>/session`，归属按作用域过滤）；CLI 以 `--session <session>` 启动，会话
+ * `<根>/agent`，归属按作用域过滤）；CLI 以 `--agent <agent>` 启动，会话
  * 由首条消息 / `vdfs/write` 建立。
  *
  * @returns `{ cli, sub }`；收尾 `sub.close()` + `cli.stop()`（子进程退出仍由用例的
  * `waitFor(!ProcessWrap)` 兜底）
  */
-export async function startRealtimeSession({
+export async function startRealtimeAgent({
   homedir,
   workdir,
-  session,
+  agent,
   mode = 'auto',
   provider = PROVIDER_ID,
   gatewayPort = nextPort(),
 }) {
-  const cli = await startReadbackCli({ homedir, workdir, session, mode, provider, gatewayPort });
+  const cli = await startReadbackCli({ homedir, workdir, agent, mode, provider, gatewayPort });
   try {
-    const sub = await subscribeSessionRealtime(cli, { sessionId: session, gatewayPort });
+    const sub = await subscribeAgentRealtime(cli, { agentId: agent, gatewayPort });
     return { cli, sub };
   } catch (e) {
     cli.stop();
@@ -1052,16 +1052,16 @@ export async function readTranscriptAt(cli, addr) {
  * 读某个会话的消息集合（生产读出口版的「转写读数」）。
  *
  * 先取根地址（`vdfs/root`，前端 `ensureVdfsRoot` 同款），再按
- * `<根>/session/<sid>` 读叶子——这条地址就是前端加载历史用的那一条。
+ * `<根>/agent/<aid>` 读叶子——这条地址就是前端加载历史用的那一条。
  */
-export async function readSessionMessages(cli, sid) {
+export async function readAgentMessages(cli, aid) {
   const rootResp = await cli.invoke('vdfs/root', {});
   const root = rootResp.body?.data?.path;
   assert(
     typeof root === 'string' && root.length > 0,
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
-  return readTranscriptAt(cli, `${root.replace(/\/+$/, '')}/${SESSION_SEG}/${sid}`);
+  return readTranscriptAt(cli, `${root.replace(/\/+$/, '')}/${AGENT_SEG}/${aid}`);
 }
 
 /**
@@ -1080,36 +1080,36 @@ export async function vdfsRoot(cli) {
   return root.replace(/\/+$/, '');
 }
 
-/** 顶层会话的容器地址 `<根>/session/<sid>`。 */
-export async function sessionAddr(cli, sid) {
-  return `${await vdfsRoot(cli)}/${SESSION_SEG}/${sid}`;
+/** 顶层会话的容器地址 `<根>/agent/<aid>`。 */
+export async function agentAddr(cli, aid) {
+  return `${await vdfsRoot(cli)}/${AGENT_SEG}/${aid}`;
 }
 
 /**
- * **先建会话**（`vdfs/write(<根>/session/<sid>, { create: true, metadata })`）。
+ * **先建会话**（`vdfs/write(<根>/agent/<aid>, { create: true, metadata })`）。
  *
  * 收件箱是会话**内部的集合**——会话不在，就没有它可写。曾经这条由
- * `session/chat/send` 悄悄代劳（它 `get_or_create`），于是「先建后写」这件事在
+ * `agent/chat/send` 悄悄代劳（它 `get_or_create`），于是「先建后写」这件事在
  * 调用方看起来可有可无；走地址面后它显式化了：一次写路径一个事实，会话的存在
  * 由**会话节点的那一次写**负责，消息写入不附带建会话的语义（也不该由它带——
  * 那正是  清掉的「选项随消息走」的同一处乖违）。
  *
- * 与前端 `createSession`、`register_subsession`、CLI `ensure_session` 同一条形状：
+ * 与前端 `createAgent`、`register_subagent`、CLI `ensure_agent` 同一条形状：
  * 带 `create` 的写是 **upsert**（不存在则就地创建，已存在则浅合并 metadata），
  * 所以「新建」与「改元数据」是同一次调用。
  *
  * @param metadata 写进会话 metadata 的字段（`workdir` / `mode` / `risk_level` / `provider_id`…）
  */
-export async function createSession(cli, sid, metadata = {}) {
-  const addr = await sessionAddr(cli, sid);
+export async function createAgent(cli, aid, metadata = {}) {
+  const addr = await agentAddr(cli, aid);
   const resp = await cli.invoke(
     'vdfs/write',
     { path: addr, create: true, text: JSON.stringify({ metadata: { ...metadata } }) },
-    { session_id: sid, ...metadata },
+    { agent_id: aid, ...metadata },
   );
   assert(
     resp.status === 200,
-    `创建会话 ${sid} 应受理（${resp.status}: ${JSON.stringify(resp.body)?.slice(0, 200)}）`,
+    `创建会话 ${aid} 应受理（${resp.status}: ${JSON.stringify(resp.body)?.slice(0, 200)}）`,
   );
   return resp;
 }
@@ -1117,24 +1117,24 @@ export async function createSession(cli, sid, metadata = {}) {
 /**
  * 经 HTTP 边界**发一条用户消息**（收件箱地址面——输入面双轨退役后唯一入口）。
  *
- * `session/chat/send` 已移除：那条路由的 `message` 分支
+ * `agent/chat/send` 已移除：那条路由的 `message` 分支
  * 只是入队的薄包装、回包恒为 `accepted`，而「接收消息」与「跑一轮」本来就在两处。
- * 现在发消息 = 对空间的一次 `vdfs/write(<根>/session/<sid>/inbox, text)`——
+ * 现在发消息 = 对空间的一次 `vdfs/write(<根>/agent/<aid>/inbox, text)`——
  * 与 T15 写**子智能体空间**收件箱同一条地址语义，机制统一、没有顶层专用分支。
  *
  * 正文写**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」⇒ 整段就是
  * 消息正文，身份与缺省（`role = user` / `type = text` / `status = completed`）由
  * provider 一侧补齐。
  *
- * @param metadata 透传进 ctx 的调用级字段（`session_id` / `workdir`）
+ * @param metadata 透传进 ctx 的调用级字段（`agent_id` / `workdir`）
  * @returns 原始回执（`{ status, body }`）；`body.data.name` 是生成的条目名
  */
-export async function sendInbox(cli, sid, text, metadata = {}) {
-  const addr = `${await sessionAddr(cli, sid)}/inbox`;
+export async function sendInbox(cli, aid, text, metadata = {}) {
+  const addr = `${await agentAddr(cli, aid)}/inbox`;
   const resp = await cli.invoke(
     'vdfs/write',
     { path: addr, text },
-    { session_id: sid, ...metadata },
+    { agent_id: aid, ...metadata },
   );
   return resp;
 }
@@ -1142,24 +1142,24 @@ export async function sendInbox(cli, sid, text, metadata = {}) {
 /**
  * 经 HTTP 边界**中止一轮**（`action(<会话地址>, "abort")`）。
  *
- * 曾经的 `session/chat/abort` 是它的 address-less 别名，且本就复用同一个
+ * 曾经的 `agent/chat/abort` 是它的 address-less 别名，且本就复用同一个
  * `abort_turn` 实现；双轨退役后只留节点动作这一条。
  * 回执的 `ok` 才是判据（http 层恒 200：会话从未跑过同样返回 200 + `ok: false`）。
  */
-export async function abortSession(cli, sid, metadata = {}) {
-  const addr = await sessionAddr(cli, sid);
+export async function abortAgent(cli, aid, metadata = {}) {
+  const addr = await agentAddr(cli, aid);
   const resp = await cli.invoke(
     'vdfs/action',
     { path: addr, action: 'abort' },
-    { session_id: sid, ...metadata },
+    { agent_id: aid, ...metadata },
   );
   return resp;
 }
 
 /**
- * 经 HTTP 边界**回填一次恢复**（`action(<sid>/message/<mid>, <动作词>)`）。
+ * 经 HTTP 边界**回填一次恢复**（`action(<aid>/message/<mid>, <动作词>)`）。
  *
- * 曾经的入口是 `session/chat/send` 的 `resume` 字段（输入面双轨退役）。
+ * 曾经的入口是 `agent/chat/send` 的 `resume` 字段（输入面双轨退役）。
  * 落点是**目标消息自身**。`retry_subtree` 的目标必须是用户轮锚：后端保留旧支、
  * 复制用户内容另开新支；其它动作由后端按目标节点与动作事实续接。
  * 入队会产生新 id 并丢掉恢复锚点，因此恢复不能走发言入口。
@@ -1173,12 +1173,12 @@ export async function abortSession(cli, sid, metadata = {}) {
  *
  * @param targetId 恢复落点的消息 id（提问所在的 tool_call 节点 id 等稳定锚点）
  */
-export async function resumeSession(cli, sid, targetId, action, payload = {}, metadata = {}) {
-  const addr = `${await sessionAddr(cli, sid)}/${SEG_MESSAGES}/${targetId}`;
+export async function resumeAgent(cli, aid, targetId, action, payload = {}, metadata = {}) {
+  const addr = `${await agentAddr(cli, aid)}/${SEG_MESSAGES}/${targetId}`;
   const resp = await cli.invoke(
     'vdfs/action',
     { path: addr, action, payload },
-    { session_id: sid, ...metadata },
+    { agent_id: aid, ...metadata },
   );
   return resp;
 }
@@ -1227,7 +1227,7 @@ export function readFileSyncSafe(path) {
  * 两条纪律，各治一种真实故障：
  *
  * 1. **逐文件切行，不把几份原文拼起来再切**。WAL 是 append-only 的 JSONL，而写方
- *    （`crates/symbio-plugin-session/src/store/wal.rs::append`）分两次落盘——先写行、
+ *    （`crates/symbio-plugin-agent/src/store/wal.rs::append`）分两次落盘——先写行、
  *    再写换行。读方若正好落在两步之间，末行就是一条**完整但还没有换行**的 JSON；
  *    把下一份文件的原文直接接上去，两条事件会粘成一行，`JSON.parse` 报
  *    「Unexpected non-whitespace character after JSON」。文件边界不该承担
@@ -1240,8 +1240,8 @@ export function readFileSyncSafe(path) {
  * 顺序沿用既有口径（live 在前、归档在后）：本函数只负责「读出全部事件」，
  * 需要时序的断言自己按 `seq` 排。
  */
-export function sessionWalEvents(homedir, sid) {
-  const dir = join(homedir, 'session', sid);
+export function agentWalEvents(homedir, aid) {
+  const dir = join(homedir, 'agent', aid);
   const archiveDir = join(dir, 'transcripts', 'wal-archive');
   const files = [join(dir, 'v2-events.wal')];
   if (existsSync(archiveDir)) {

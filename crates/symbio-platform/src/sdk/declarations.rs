@@ -79,7 +79,7 @@ pub fn assemble_declarations() -> Result<Arc<Frozen>, Vec<Gap>> {
     // 实现知道，执行体的并集表达不了。冻结表与运行时对账因此同源。
     let row_writes = crate::sdk::plugin::rows::row_writes();
     // 「每一档守卫角色都有人住」由整仓判据 CS-011 判（`shared-event-vocab-audit`），
-    // 不在这里判：本函数也会被**只链接了部分插件**的用例调到（session 的单测里没有
+    // 不在这里判：本函数也会被**只链接了部分插件**的用例调到（agent 的单测里没有
     // loop 的声明表），那种子集装配报红是假红。
     let frozen = builder.seal(&row_writes)?;
     //：`EventDecl::owner` 的第二态必须是登记过的具名主体。查表用的是**部署表**

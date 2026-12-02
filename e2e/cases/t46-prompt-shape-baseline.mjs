@@ -55,7 +55,7 @@ import {
 import { extractObservations, extractShape } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 /** 会话 id 固定：它出现在 prompt 的记忆地址里，随机 id 会让基线每次都不一致 */
-const SID = 'e2e-t46';
+const AID = 'e2e-t46';
 /** 基线场景名（写进基线文件，也是判据的一部分——换场景不得顶替旧基线） */
 const SCENARIO = 'full-主线装配-工具轮-对话面关闭';
 /** 工具回显内容：固定文本，让「观测列」在两次重生成之间可比 */
@@ -124,7 +124,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         stdinText: '帮我回显一下\n第二轮问题\n',
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

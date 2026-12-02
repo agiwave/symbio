@@ -16,7 +16,7 @@ import './_selfrun.mjs';
 // | 编译**真的发生了** | 下一轮请求包的注入段里带上技能正文（编译前那一轮没有） |
 // | 技能**真的进得了召回视图** | 发给大模型的请求包里，注入段带上技能正文 |
 // | 同一个 trigger 在**另一个进程**里也编得出来、也召得到 | B 会话（独立进程）第二轮的注入段里照样有技能正文 |
-// | 校准列真的在读这份事实源 | gateway `session/stats` 的 `calibration.by_skill` |
+// | 校准列真的在读这份事实源 | gateway `agent/stats` 的 `calibration.by_skill` |
 //
 // ## 为什么必须端到端（单测证不了的两件事）
 //
@@ -45,7 +45,7 @@ import {
   PROVIDER_ID,
   textOf,
   assertTranscriptInvariants,
-  readSessionMessages,
+  readAgentMessages,
 } from '../helpers.mjs';
 
 /** A / B 两个会话共用一个 homedir ⇒ 共用一个会话存储根（B 用来验技能跨进程稳定）。 */
@@ -139,7 +139,7 @@ export default defineCase(
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
         // 无此文件时网关回退默认配置（`inbound_enabled: false`）——出口就打不到
-        // （本用例末尾从生产路由读 `session/stats`，与 T28 同一约定）。
+        // （本用例末尾从生产路由读 `agent/stats`，与 T28 同一约定）。
         gateway: {
           inbound_enabled: true,
           inbound_protocol: 'http',
@@ -155,15 +155,15 @@ export default defineCase(
       },
     });
 
-    const turn = async (message, session) => {
+    const turn = async (message, agent) => {
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
         message,
         provider: PROVIDER_ID,
-        session,
+        agent,
       });
-      assertEq(r.code, 0, `${session}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
+      assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
     };
 
     try {
@@ -209,18 +209,18 @@ export default defineCase(
         `B 会话（另一个进程）第 2 轮的注入段应带技能正文（同一 trigger 编出的技能跨进程认得出）：\n${sectionB}`,
       );
 
-      // ── 证据 ③：出口 `session/stats` 的校准列认这个技能（读侧出口）────────
+      // ── 证据 ③：出口 `agent/stats` 的校准列认这个技能（读侧出口）────────
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID_A,
+        agent: SID_A,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady(20_000, 'T35 读回进程');
-        const inv = await api.invoke('session/stats', {}, { session_id: SID_A });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: SID_A });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats?.has_wal, '跑过三轮 ⇒ 事实源应在');
 
@@ -248,13 +248,13 @@ export default defineCase(
         assertEq(one.fallbacks, 0, '置信度恒 1.0 ⇒ 不走回退');
 
         // ── 请求级注入 ⇒ 会话存储里一个字都不该多（与 T29 同口径）────────────
-        const msgsA = await readSessionMessages(api, SID_A);
+        const msgsA = await readAgentMessages(api, SID_A);
         assert(
           !msgsA.some((m) => textOf(m).includes(HEAD)),
           '注入段不得写进会话转写（请求级、与 nudge 同一机制）',
         );
         assertTranscriptInvariants(msgsA, 'T35(A)');
-        assertTranscriptInvariants(await readSessionMessages(api, SID_B), 'T35(B)');
+        assertTranscriptInvariants(await readAgentMessages(api, SID_B), 'T35(B)');
       } finally {
         api.stop();
       }

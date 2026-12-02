@@ -2,7 +2,7 @@
 //!
 //! ## 形状
 //!
-//! `classify_enabled`（调用方开关，`session.config` 原样写入）为真、本轮尚无判决时，
+//! `classify_enabled`（调用方开关，`agent.config` 原样写入）为真、本轮尚无判决时，
 //! 每轮开一笔 `classify.decide`：
 //!
 //! ```text
@@ -34,9 +34,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use symbio_plugin_api::debt::{
-    debt_row, session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest,
+    agent_config_id, debt_row, DebtFacts, DebtSource, DebtSpec, DriveRequest,
 };
-use symbio_plugin_api::events::{EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_USER_MESSAGE};
 use symbio_plugin_api::rows::{ASK_KIND, PLUGIN_ROW};
 use symbio_plugin_api::{CapabilityRow, EVENT_RESPONSE};
 
@@ -73,7 +73,7 @@ impl DebtSource for ClassifyDebts {
         };
         // 有效开关：这一轮 config 说的才算（上一轮的不算）。
         let enabled = facts
-            .fact_payload(EVENT_SESSION_CONFIG, &session_config_id(user_id))
+            .fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id))
             .and_then(|c| c.get("classify_enabled"))
             .and_then(Value::as_bool)
             .unwrap_or(false);

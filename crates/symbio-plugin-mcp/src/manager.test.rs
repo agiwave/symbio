@@ -123,13 +123,13 @@ async fn different_servers_have_different_locks() {
     assert!(!Arc::ptr_eq(&lock1, &lock2), "不同 server 应独立锁");
 }
 
-/// McpSessionCache 基本 CRUD
+/// McpAgentCache 基本 CRUD
 #[tokio::test]
-async fn session_cache_basic_crud() {
-    let cache = McpSessionCache::new();
+async fn agent_cache_basic_crud() {
+    let cache = McpAgentCache::new();
     assert!(cache.get("a").await.is_none());
-    cache.insert("a".to_string(), "sid-1".to_string()).await;
-    assert_eq!(cache.get("a").await, Some("sid-1".to_string()));
+    cache.insert("a".to_string(), "aid-1".to_string()).await;
+    assert_eq!(cache.get("a").await, Some("aid-1".to_string()));
     cache.remove("a").await;
     assert!(cache.get("a").await.is_none());
 }
@@ -270,18 +270,18 @@ async fn forget_server_clears_cache() {
     assert!(!cache.contains_key("ghost"), "discover cache 应被清理");
 }
 
-/// forget_server 清理 session cache
+/// forget_server 清理 agent cache
 #[tokio::test]
-async fn forget_server_clears_session_cache() {
+async fn forget_server_clears_agent_cache() {
     let mgr = McpManager::new();
-    mgr.session_cache
-        .insert("ghost".to_string(), "sid-x".to_string())
+    mgr.agent_cache
+        .insert("ghost".to_string(), "aid-x".to_string())
         .await;
-    assert!(mgr.session_cache.get("ghost").await.is_some());
+    assert!(mgr.agent_cache.get("ghost").await.is_some());
     mgr.forget_server("ghost").await;
     assert!(
-        mgr.session_cache.get("ghost").await.is_none(),
-        "session cache 应被清理"
+        mgr.agent_cache.get("ghost").await.is_none(),
+        "agent cache 应被清理"
     );
 }
 

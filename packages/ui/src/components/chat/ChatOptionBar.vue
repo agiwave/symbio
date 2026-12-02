@@ -13,13 +13,13 @@
   按钮」，不是纵向表单；需要完整表单编辑的字段请用 `widget = "form"` 包一层，
   那正是本方言给出的逃生舱（见设计文档 §3）。
 
-  本组件与 `useSessionOptionBar` 组成选项栏的**全部前端实现**：不含任何具体业务
+  本组件与 `useAgentOptionBar` 组成选项栏的**全部前端实现**：不含任何具体业务
   选项（工作目录 / 智能体 / Model / 风险等级… 全部由后端在定义里声明）。
 
-  定义与值的来源（三条通路，规范见 `crates/symbio-plugin-session/src/docs/107-session-options.md`）：
-  - 定义：`<根>/session/<id>` 的 `node.schema`（已落盘）/ `new_type.schema`（草稿）；
+  定义与值的来源（三条通路，规范见 `crates/symbio-plugin-agent/src/docs/107-agent-options.md`）：
+  - 定义：`<根>/agent/<id>` 的 `node.schema`（已落盘）/ `new_type.schema`（草稿）；
   - 值：节点 `attributes.metadata`（键 = 字段 key）；
-  - 落库：`vdfs/write(<根>/session/<id>, {"metadata": {<key>: <值>}})`。
+  - 落库：`vdfs/write(<根>/agent/<id>, {"metadata": {<key>: <值>}})`。
 -->
 <template>
   <div class="chat-option-bar">
@@ -132,14 +132,14 @@
  * 会话选项栏（机制内置，唯一实现）
  *
  * 数据全部由调用方经 props 注入（定义 + 值 + 条件作用域），本组件**不出站**——
- * 出站只在 `useSessionOptionBar.save`（写会话 metadata）与 `services/nativePick`
+ * 出站只在 `useAgentOptionBar.save`（写会话 metadata）与 `services/nativePick`
  * / `DirectoryPicker`（embedded 原生取值 / browser Server 目录取值）两处。
  */
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { routerKey } from 'vue-router'
 import OptionFormDialog from './OptionFormDialog.vue'
 import DirectoryPicker from '@/components/common/DirectoryPicker.vue'
-import { useSessionOptionBar } from '@/composables/useSessionOptionBar'
+import { useAgentOptionBar } from '@/composables/useAgentOptionBar'
 import { fieldIcon } from '@/registry/vdfsIcons'
 import { pickPath } from '@/services/nativePick'
 import { getWorkspacePath } from '@/services/home'
@@ -156,7 +156,7 @@ import {
 const props = withDefaults(
   defineProps<{
     /** 当前会话 id；缺省 = 草稿态（新建会话前，选择缓冲后随创建写入） */
-    sessionId?: string
+    agentId?: string
     /** 选项定义（`node.schema` / `new_type.schema`）；缺省 = 不渲染任何选项 */
     definition?: DetailDefinition | null
     /** 当前字段值（会话态 = 节点 `attributes.metadata`）；缺省 = 全部按定义缺省值显示 */
@@ -164,11 +164,11 @@ const props = withDefaults(
     /** 条件求值的额外键（节点 `attributes`，如 `message_count`） */
     scope?: Record<string, unknown> | null
   }>(),
-  { sessionId: undefined, definition: null, values: null, scope: null },
+  { agentId: undefined, definition: null, values: null, scope: null },
 )
 
-const { fields, busy, draftMetadata, save } = useSessionOptionBar({
-  sessionId: () => props.sessionId,
+const { fields, busy, draftMetadata, save } = useAgentOptionBar({
+  agentId: () => props.agentId,
   definition: () => props.definition,
 })
 const { showToast } = useToast()
@@ -200,7 +200,7 @@ function goConfigure() {
 
 /**
  * 供新建会话（草稿态）流程取用：选项行在无会话时累积的 metadata 补丁。
- * 创建会话时作为参数透传给 `createSessionWithFirstMessage`，与后端浅合并语义一致。
+ * 创建会话时作为参数透传给 `createAgentWithFirstMessage`，与后端浅合并语义一致。
  */
 defineExpose({ getDraftMetadata: () => ({ ...draftMetadata.value }) })
 
@@ -367,7 +367,7 @@ async function commit(f: DetailField, value: unknown) {
     await save(f.key, value)
     closeMenu(true)
   } catch (e) {
-    // 诊断日志在写入口（`useSessionOptionBar`）已经记过，这里只负责让用户看见
+    // 诊断日志在写入口（`useAgentOptionBar`）已经记过，这里只负责让用户看见
     showToast('error', `${f.label}保存失败：${e instanceof Error ? e.message : String(e)}`)
   } finally {
     busyKey.value = null

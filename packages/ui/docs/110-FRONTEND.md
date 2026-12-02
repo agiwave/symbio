@@ -23,7 +23,7 @@ impl: done
 `packages/ui/src/services/` 与 `packages/ui/src/composables/`；这些文件的规模**不在此复述**，唯一权威是
 [当前事实表 §5.1](../../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表")（`packages/ui/src` 实现与测试分列），
 会随代码变化由脚本重算。`packages/ui/src/services/` 与 `packages/ui/src/composables/` 只承担协议适配、状态桥接与展示编排，
-是前端分层允许的例外，不是业务逻辑泄漏；反过来，看到 `stores/sessions.ts` 长就断言「业务跑前端了」也是读错层。
+是前端分层允许的例外，不是业务逻辑泄漏；反过来，看到 `stores/agents.ts` 长就断言「业务跑前端了」也是读错层。
 
 ## 技术栈
 
@@ -50,7 +50,7 @@ Vue 组件 → API 层（browser fetch / WebSocket） → HTTP/WS 入口 → 网
 
 ## 关键约定
 
-- **发言是入队，不是立即上屏**：发送只是往会话收件箱写一条（后端 `<sid>/inbox`），消息进入消息列表的时机由**后端消费**决定（落库后发权威帧）。因此前端不做乐观回显——"已发出"与"已处理"在界面上必须可区分；等待期由 working 状态 + 等待骨架（`sessionLive.needsTypingRow`）表达。
+- **发言是入队，不是立即上屏**：发送只是往会话收件箱写一条（后端 `<aid>/inbox`），消息进入消息列表的时机由**后端消费**决定（落库后发权威帧）。因此前端不做乐观回显——"已发出"与"已处理"在界面上必须可区分；等待期由 working 状态 + 等待骨架（`agentLive.needsTypingRow`）表达。
 - **流式渲染**：会话视图按帧 `kind` 增量渲染（文本增量、工具调用、状态帧）。
-- **会话中断可见性**：遵循"存储层全量 / 会话层不过滤 Failed / 请求视图层附加中断说明"三层分工（见 `../crates/symbio-plugin-session/README.md` 与 `../crates/symbio-plugin-session/src/docs/108-turn-tool-mechanisms.md`）。
+- **会话中断可见性**：遵循"存储层全量 / 会话层不过滤 Failed / 请求视图层附加中断说明"三层分工（见 `../crates/symbio-plugin-agent/README.md` 与 `../crates/symbio-plugin-agent/src/docs/108-turn-tool-mechanisms.md`）。
 - **VDFS 驱动**：Agent / Model / MCP 等一切资源的管理界面都只有一个协议、一套形状 —— 虚拟文件系统（`vdfs/*`，地址 `<根>/<插件名>/…`）。列表项与详情同为 `VdfsNode`，变更事件只有 `kind = 'vdfs'` 一条频道；规范见 `docs/003-design/009-VDFS规范.md`。

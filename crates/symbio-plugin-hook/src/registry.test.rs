@@ -24,10 +24,10 @@ fn reg(event: &str, names: &[&str]) -> HookRegistration {
 #[tokio::test]
 async fn register_then_query_by_event() {
     let mut r = HookRegistry::new();
-    r.register(&reg("session_start", &["a", "b"])).await;
+    r.register(&reg("agent_start", &["a", "b"])).await;
     r.register(&reg("tool_call", &["c"])).await;
 
-    assert_eq!(r.get_hooks("session_start").await.len(), 2);
+    assert_eq!(r.get_hooks("agent_start").await.len(), 2);
     assert_eq!(r.get_hooks("tool_call").await.len(), 1);
     // 未注册的事件返回空表，不报错
     assert!(r.get_hooks("nope").await.is_empty());

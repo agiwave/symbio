@@ -14,7 +14,7 @@ use super::*;
 
 use std::path::Path;
 use symbio_plugin_api::{PluginError, PluginPayload};
-use symbio_plugin_api::{PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER, PLUGIN_ID_SESSION, PLUGIN_ID_VDFS};
+use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER, PLUGIN_ID_VDFS};
 
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
@@ -60,7 +60,7 @@ async fn entries_cover_qualified_dirs_including_disabled_ones() {
     std::fs::create_dir_all(root.join("notes")).unwrap();
     std::fs::write(root.join("README.md"), "不是目录").unwrap();
 
-    let entries = registry_at(&root, vec![PLUGIN_ID_SESSION.to_string()]).entries();
+    let entries = registry_at(&root, vec![PLUGIN_ID_AGENT.to_string()]).entries();
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(
         names,
@@ -322,7 +322,7 @@ async fn installable_excludes_mounted_and_system_level() {
     }
     assert!(!ids.contains(&PLUGIN_ID_LOCAL), "已挂载的不在候选里");
     assert!(
-        ids.contains(&PLUGIN_ID_SESSION),
+        ids.contains(&PLUGIN_ID_AGENT),
         "已注册未挂载的工厂应在候选里"
     );
     assert!(

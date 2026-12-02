@@ -54,7 +54,7 @@ async fn embedded_assets_serve_spa_fallback() {
     let ingress = ServerIngress::embedded::<TestEmbeddedUi>(Arc::new(RuntimeHost::from_root(
         Arc::new(NoopHost),
     )));
-    let index = ingress.static_response("/sessions/123").await;
+    let index = ingress.static_response("/agents/123").await;
     assert_eq!(index.status, 200);
     assert_eq!(index.content_type, "text/html; charset=utf-8");
     assert_eq!(
@@ -89,7 +89,7 @@ async fn serves_spa_fallback_and_static_assets() {
         Arc::new(RuntimeHost::from_root(Arc::new(NoopHost))),
         std::fs::canonicalize(temp.path()).expect("canonical tempdir"),
     );
-    let fallback = ingress.static_response("/sessions/123").await;
+    let fallback = ingress.static_response("/agents/123").await;
     assert_eq!(fallback.status, 200);
     assert_eq!(fallback.content_type, "text/html; charset=utf-8");
     assert_eq!(

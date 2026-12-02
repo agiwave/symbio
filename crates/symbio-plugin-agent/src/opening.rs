@@ -7,13 +7,13 @@
 //! 前再查一次事实。所以首响做成一条**独立的事实与一笔独立的债**：
 //!
 //! ```text
-//! session.opening（plugin_row，债 id 恒为 `session.opening:id=<user.message id>`）
+//! agent.opening（plugin_row，债 id 恒为 `agent.opening:id=<user.message id>`）
 //!   ├─ when  `classify.escalate:<user.message id>`（只有升级路径才欠首响）
 //!   ├─ unless `chat.assistant.opening:<user.message id>`（已说过就不再欠）
 //!   └─ 执行体经 route 调 `compose/wording` 取措辞 → 落 `chat.assistant.opening`
 //! ```
 //!
-//! 模型行随后按 `after(session.opening:id=…)` 等这笔债收束——顺序由债表排出来，
+//! 模型行随后按 `after(agent.opening:id=…)` 等这笔债收束——顺序由债表排出来，
 //! 不是执行体临时决定（`model/debt.rs`）。
 //!
 //! ## 行为什么能拿 ctx
@@ -32,8 +32,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use symbio_plugin_api::debt::{session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
-use symbio_plugin_api::events::{EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE};
+use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_USER_MESSAGE};
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
 use symbio_plugin_api::{
     Entity, FactDraft, PluginInvokeRequest, RunSnapshot, Verb, Verdict, REASON_UNCLASSIFIED,
@@ -44,7 +44,7 @@ use crate::wording::compose_wording;
 
 /// 首响行的行名 / 债名前缀。本行与判决行同在 `plugin_row` 端口；模型行只等端口
 /// （`after_port(plugin_row)`），不认这个行名。
-pub(crate) const SESSION_OPENING: &str = "session.opening";
+pub(crate) const AGENT_OPENING: &str = "agent.opening";
 
 /// 上游判决事实（classify 插件所有）：名字由 owner 的清单生成，
 /// 本插件按 id 等它，不解释载荷。
@@ -59,7 +59,7 @@ impl RowHandler for OpeningRow {
     }
 
     fn row(&self) -> &'static str {
-        SESSION_OPENING
+        AGENT_OPENING
     }
 
     fn writes(&self) -> &'static [&'static str] {
@@ -133,7 +133,7 @@ async fn opening_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeRequ
 /// 首响的**运行时债表**（无状态：每轮从事实视图现算）。
 ///
 /// 装载期只登记「这一格归会话看护」（`declarations.rs` 的归宿行）；这里在每轮
-/// `rows()` 里申报哪一轮欠首响。开关读**当轮** `session.config` 的 `opening_enabled`
+/// `rows()` 里申报哪一轮欠首响。开关读**当轮** `agent.config` 的 `opening_enabled`
 /// （与 `ClassifyDebts` 同一口径：上一轮的开关不算这一轮的账）。
 pub(crate) struct OpeningDebts;
 
@@ -143,7 +143,7 @@ impl DebtSource for OpeningDebts {
             return Vec::new();
         };
         let enabled = facts
-            .fact_payload(EVENT_SESSION_CONFIG, &session_config_id(user_id))
+            .fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id))
             .and_then(|c| c.get("opening_enabled"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
@@ -153,10 +153,10 @@ impl DebtSource for OpeningDebts {
         let escalate_id = format!("{CLASSIFY_ESCALATE}:{user_id}");
         let opening_id = format!("{EVENT_CHAT_ASSISTANT_OPENING}:{user_id}");
         vec![DebtSpec::new(
-            SESSION_OPENING,
+            AGENT_OPENING,
             PLUGIN_ROW,
-            format!("{SESSION_OPENING}:id={user_id}"),
-            json!({ "row": SESSION_OPENING, "key": [["id", user_id]] }),
+            format!("{AGENT_OPENING}:id={user_id}"),
+            json!({ "row": AGENT_OPENING, "key": [["id", user_id]] }),
         )
         .when_id(CLASSIFY_ESCALATE, escalate_id)
         .unless_id(EVENT_CHAT_ASSISTANT_OPENING, opening_id)

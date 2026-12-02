@@ -1,6 +1,6 @@
 //! 控制面主体：淘汰回路（[DE-043](../../../../../docs/003-design/043-多智能体社会.md "DE-043-多智能体社会")）。
 //!
-//! 抢占面已删（`crates/symbio-plugin-session/src/transcript/inbox` 今天只做
+//! 抢占面已删（`crates/symbio-plugin-agent/src/transcript/inbox` 今天只做
 //! 「忙则排队」）；外部执行闸门的授权在 `crates/symbio-plugin-tool/src/port.rs::gate_inputs`，
 //! 审批判据在 `crates/symbio-providers/src/collectors/approval.rs`。本模块的
 //! [`EliminationDecider`] 是唯一真正跨 owner 的策略——写侧裁决在声誉包
@@ -36,7 +36,7 @@ use crate::sdk::plugin::effects::BeforeReadings;
 /// ## 为什么 actor 是仲裁者而不是被淘汰主体
 ///
 /// 与抢占判定的先例同一条理由：事件的 `actor` 是**判定者**——
-/// `session/arbiter`（授权表里唯一持 `assert.verification` 的一行，C15 构造期保证
+/// `agent/arbiter`（授权表里唯一持 `assert.verification` 的一行，C15 构造期保证
 /// 它不持 `define.work` / `produce.artifact`，自成对安全）。被淘汰的主体是载荷里的
 /// `subject`（数据），不是作者。把两者混同会让「谁做的裁决」在事实源里说不出来。
 ///
@@ -60,7 +60,7 @@ pub struct EliminationDecider;
 impl EliminationDecider {
     /// S13 仲裁者**行**（`ActorSpec` 生产构造点，与抢占判定者同批同形）。
     ///
-    /// `{ principal: session/arbiter, pattern: decider, capabilities: [assert.verification],
+    /// `{ principal: agent/arbiter, pattern: decider, capabilities: [assert.verification],
     /// budget_ms: 80, scope: root }`——五个字段全部**取实**：principal / capabilities
     /// 同源于授权表那一行（落地的 `PRINCIPAL_ARBITER` 窄行），pattern 按
     /// [`pattern_for_principal`] 派生（仲裁者无 `reply.*` 也无 `produce.artifact`
@@ -114,7 +114,7 @@ impl EliminationDecider {
 
     /// 裁决格（`verdict × asserted`）事件流水 → [`GrantsChange`] 序列：**载荷 ↔ 变更的映射**。
     ///
-    /// 淘汰回路的读侧半边：闸门（`crates/symbio-plugin-session` 的工具执行层）拿不到裁决者本体，
+    /// 淘汰回路的读侧半边：闸门（`crates/symbio-plugin-agent` 的工具执行层）拿不到裁决者本体，
     /// 它有的是事件切片——本函数就是「切片 → 覆盖层」之间唯一的那步翻译。
     /// 与 `commitment_events` 同形态（写侧的成格函数 / 读侧的翻译函数各住一边）。
     ///

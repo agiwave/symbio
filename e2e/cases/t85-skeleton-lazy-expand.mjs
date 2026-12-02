@@ -55,8 +55,8 @@ import {
   dialogFaceOff,
   waitFor,
   nextPort,
-  readSessionMessages,
-  sessionAddr,
+  readAgentMessages,
+  agentAddr,
   SEG_MESSAGES,
 } from '../helpers.mjs';
 
@@ -72,7 +72,7 @@ function gatewayConfig(port) {
   };
 }
 
-const SID = 'e2e-t85';
+const AID = 'e2e-t85';
 const Q = '读一下工作区的 README';
 const WS_MARKER = 'T85-WORKSPACE-MARKER：这一行是工具结果里的靶子。';
 
@@ -150,7 +150,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         stdinText: `${Q}\n`,
       });
       assertEq(r.code, 0, `首轮退出码（stderr: ${r.stderr.slice(0, 600)}）`);
@@ -158,15 +158,15 @@ export default defineCase(
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await cli.waitGatewayReady();
 
-        // ── 全量读：前端加载历史用的就是这一条（`<根>/session/<sid>`）────────
-        const all = await readSessionMessages(cli, SID);
+        // ── 全量读：前端加载历史用的就是这一条（`<根>/agent/<aid>`）────────
+        const all = await readAgentMessages(cli, AID);
         assert(Array.isArray(all) && all.length > 0, `应读到转写（实际: ${JSON.stringify(all)?.slice(0, 300)}）`);
 
         // ── 骨架仍在，但折叠主体只剩工具卡（ 把整轮骨架并入用户消息）──
@@ -188,7 +188,7 @@ export default defineCase(
           `工具卡骨架应仍有可展开的后代（实际 0 个：懒展开已无主体，应按退役处理）`,
         );
 
-        const addr = await sessionAddr(cli, SID);
+        const addr = await agentAddr(cli, AID);
         const targetPath = `${addr}/${SEG_MESSAGES}/${target.s.id}`;
 
         /** 发一次 `expand_skeleton` */
@@ -196,7 +196,7 @@ export default defineCase(
           cli.invoke(
             'vdfs/action',
             { path: targetPath, action: 'expand_skeleton', payload },
-            { session_id: SID },
+            { agent_id: AID },
           );
 
         // ── 判据 1：懒展开确实发生（不是只数节点）──────────────────────────
@@ -323,7 +323,7 @@ export default defineCase(
         );
 
         // ── 判据 5：只读——重取前后转写一条不少 ──────────────────────────────
-        const after = await readSessionMessages(cli, SID);
+        const after = await readAgentMessages(cli, AID);
         assertEq(after.length, all.length, 'expand_skeleton 是读出口：转写条数不得变化');
         assertEq(
           after.map(triple).sort(),

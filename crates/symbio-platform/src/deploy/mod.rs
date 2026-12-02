@@ -18,7 +18,7 @@ pub const PLUGIN_ID_CHAT: &str = "chat";
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_CLASSIFY: &str = "classify";
 
-/// 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 session.consolidated）
+/// 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 agent.consolidated）
 // dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）
 pub const PLUGIN_ID_COMPACT: &str = "compact";
 
@@ -157,7 +157,7 @@ pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[
     "forecast", // 未来预测：把任务事实折成「还剩多少没完成」的读数视图（名册 #34）
     "compose", // 对话面·措辞（无它 ⇒ 无对话面文本，worker 正文照旧）
     "model", // 模型服务（子智能体自己的模型；子树会话自行解析）
-    "compact", // 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 session.consolidated）
+    "compact", // 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 agent.consolidated）
     "local", // 本地文件
     "sandbox", // 安全运行环境（沙箱）
     "tool", // 工具世界（执行 / 路由 / 结果提取）
@@ -186,7 +186,7 @@ pub const ASSEMBLY_CORE_PLUGINS: &[&str] = &[
     "classify", // 对话面·判决（无它 ⇒ 全部输入直接进工具循环）
     "compose", // 对话面·措辞（无它 ⇒ 无对话面文本，worker 正文照旧）
     "model", // 模型服务（子智能体自己的模型；子树会话自行解析）
-    "compact", // 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 session.consolidated）
+    "compact", // 上下文压缩：超水位时把本轮之前的上下文压成一份快照（落 agent.consolidated）
     "local", // 本地文件
     "sandbox", // 安全运行环境（沙箱）
     "tool", // 工具世界（执行 / 路由 / 结果提取）

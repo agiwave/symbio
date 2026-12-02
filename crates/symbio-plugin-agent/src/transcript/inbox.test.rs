@@ -7,24 +7,24 @@
 //! 核心承诺。抢占（挂起在跑任务）的判定面已删，不在本文件判。
 
 use super::*;
-use crate::plugin::SessionConfig;
-use symbio_platform::sdk::chat::session_chat;
+use crate::plugin::AgentConfig;
+use symbio_platform::sdk::chat::agent_chat;
 
 /// 身份写 `principal`夹具模仿的是**落库面**的消息，`role` 只是读侧残留格。
 fn principal_for(role: cm::NodeRole) -> symbio_platform::kernel::chat::principal::Principal {
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         cm::NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        cm::NodeRole::Assistant => Principal::from_legacy("session/main"),
+        cm::NodeRole::Assistant => Principal::from_legacy("agent/main"),
         cm::NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
         cm::NodeRole::System => Principal::from_legacy("system/local"),
     }
 }
 
-fn plugin() -> Arc<SessionPlugin> {
-    Arc::new(SessionPlugin::new(
+fn plugin() -> Arc<AgentPlugin> {
+    Arc::new(AgentPlugin::new(
         None,
-        SessionConfig::default(),
+        AgentConfig::default(),
         crate::test_dir(),
     ))
 }
@@ -45,7 +45,7 @@ async fn enqueue_preserves_fifo_order_and_address_identity() {
         "s1",
         None,
         user_message("第一条"),
-        session_chat::Request::default(),
+        agent_chat::Request::default(),
         None,
     )
     .await;
@@ -54,7 +54,7 @@ async fn enqueue_preserves_fifo_order_and_address_identity() {
             "s1",
             Some("i2".to_string()),
             user_message("第二条"),
-            session_chat::Request::default(),
+            agent_chat::Request::default(),
             None,
         )
         .await;
@@ -87,7 +87,7 @@ async fn cancel_and_clear_only_affect_queued_items() {
             "s1",
             Some(id.to_string()),
             user_message(text),
-            session_chat::Request::default(),
+            agent_chat::Request::default(),
             None,
         )
         .await;
@@ -118,17 +118,17 @@ async fn cancel_and_clear_only_affect_queued_items() {
 
 /// `run_inbox_turn` 的上下文是**自己造的**：只带目标会话与工作目录。
 ///
-/// 发起者的 `SESSION_ID` 刻意不沿用——跨空间写入时那是发起者自己的会话
+/// 发起者的 `AGENT_ID` 刻意不沿用——跨空间写入时那是发起者自己的会话
 /// （父会话 → 子智能体空间），沿用会把消息投错会话。这里从**入口**侧验一次：
 /// 入队带 `workdir` 时它会出现在条目上（消费者据此还原请求级上下文）。
 #[tokio::test]
 async fn enqueue_carries_request_params_and_workdir() {
     let p = plugin();
-    let params = session_chat::Request {
+    let params = agent_chat::Request {
         sandbox_id: Some("strict".to_string()),
         mode: Some("auto".to_string()),
         risk_level: Some("high".to_string()),
-        agent_id: Some("ag1".to_string()),
+        bound_agent_id: Some("ag1".to_string()),
         ..Default::default()
     };
     let item = p
@@ -143,10 +143,10 @@ async fn enqueue_carries_request_params_and_workdir() {
     assert_eq!(item.params.sandbox_id.as_deref(), Some("strict"));
     assert_eq!(item.params.mode.as_deref(), Some("auto"));
     assert_eq!(item.params.risk_level.as_deref(), Some("high"));
-    assert_eq!(item.params.agent_id.as_deref(), Some("ag1"));
+    assert_eq!(item.params.bound_agent_id.as_deref(), Some("ag1"));
     assert_eq!(item.workdir.as_deref(), Some("C:/w"));
-    // 与"哪条消息发给哪个会话"无关的那三个字段不在条目参数里（各只有一个位置）
-    assert!(item.params.session_id.is_none());
+    // 与"哪条消息发给哪个 Agent"无关的字段不在条目参数里（各只有一个位置）
+    assert!(item.params.agent_id.is_none());
     assert!(item.params.message.is_none());
     assert!(item.params.resume.is_none());
 }
@@ -158,12 +158,12 @@ async fn enqueue_carries_request_params_and_workdir() {
 // （`e2e/cases/t19-supplements-merge.mjs`）——那要读回请求体才看得见。
 
 /// 建一个带自定义配置的插件（抽干上界 / 总开关都在配置里）。
-fn plugin_with(config: SessionConfig) -> Arc<SessionPlugin> {
-    Arc::new(SessionPlugin::new(None, config, crate::test_dir()))
+fn plugin_with(config: AgentConfig) -> Arc<AgentPlugin> {
+    Arc::new(AgentPlugin::new(None, config, crate::test_dir()))
 }
 
 /// 入队 n 条（id 依次 i1..in），返回 id 列表。
-async fn enqueue_n(p: &Arc<SessionPlugin>, n: usize) -> Vec<String> {
+async fn enqueue_n(p: &Arc<AgentPlugin>, n: usize) -> Vec<String> {
     let mut ids = Vec::new();
     for k in 1..=n {
         let id = format!("i{k}");
@@ -171,7 +171,7 @@ async fn enqueue_n(p: &Arc<SessionPlugin>, n: usize) -> Vec<String> {
             "s1",
             Some(id.clone()),
             user_message(&format!("第 {k} 条")),
-            session_chat::Request::default(),
+            agent_chat::Request::default(),
             None,
         )
         .await;
@@ -200,9 +200,9 @@ async fn drain_takes_the_whole_queue_in_one_batch() {
 /// 上界：超过 `supplements_max_per_drain` 的部分**留队**，等下一个抽干点。
 #[tokio::test]
 async fn drain_is_bounded_by_max_per_drain() {
-    let p = plugin_with(SessionConfig {
+    let p = plugin_with(AgentConfig {
         supplements_max_per_drain: 2,
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     });
     enqueue_n(&p, 3).await;
     let state = p.active_mgr.get_or_create("s1").await;
@@ -219,9 +219,9 @@ async fn drain_is_bounded_by_max_per_drain() {
 /// **平凡值**：`supplements_enabled = false` ⇒ 一趟只取一条（今天的行为）。
 #[tokio::test]
 async fn disabled_supplements_take_one_item_per_pass() {
-    let p = plugin_with(SessionConfig {
+    let p = plugin_with(AgentConfig {
         supplements_enabled: false,
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     });
     enqueue_n(&p, 3).await;
     let state = p.active_mgr.get_or_create("s1").await;
@@ -267,9 +267,9 @@ async fn concurrent_front_takers_reserve_only_one_turn() {
 ///
 /// 抽成函数有两个理由，都不是为了好看：
 /// - 与 `plugin/vdfs_provider.test.rs::watch_changes` 同形——同一份手法只留一处定义；
-/// - 订阅表是本插件实例的（`SessionPlugin::change_subs`），不是进程级全局总线，
-///   因此并行用例互不干扰，也不必按 `session_id` 过滤。
-fn watch_inbox_paths(p: &SessionPlugin) -> Arc<std::sync::Mutex<Vec<String>>> {
+/// - 订阅表是本插件实例的（`AgentPlugin::change_subs`），不是进程级全局总线，
+///   因此并行用例互不干扰，也不必按 `agent_id` 过滤。
+fn watch_inbox_paths(p: &AgentPlugin) -> Arc<std::sync::Mutex<Vec<String>>> {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = seen.clone();
     p.change_subs.watch(
@@ -307,9 +307,9 @@ async fn drain_notifies_every_taken_item_at_its_own_address() {
 /// 上界配成 0 时下界兜到 1：不能"一趟取零条"把队列永久卡死。
 #[tokio::test]
 async fn zero_bound_is_clamped_to_one() {
-    let p = plugin_with(SessionConfig {
+    let p = plugin_with(AgentConfig {
         supplements_max_per_drain: 0,
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     });
     enqueue_n(&p, 2).await;
     let state = p.active_mgr.get_or_create("s1").await;

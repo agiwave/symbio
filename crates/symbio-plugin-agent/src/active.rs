@@ -3,11 +3,11 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::exec::ExecAbortSignal;
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
 use tokio::sync::{Mutex, Notify, RwLock};
 
-use super::plugin::SessionRuntime;
+use super::plugin::AgentRuntime;
 use super::runtime::RuntimeFacts;
 use super::working::{WorkingState, WorkingTransition};
 
@@ -26,14 +26,14 @@ use super::working::{WorkingState, WorkingTransition};
 /// ——这种丢失是静默的，只在行为上表现为"选项不生效"。
 ///
 /// 于是 `params` 就是请求里**与"哪条消息发给哪个会话"无关**的那一半：
-/// `session_id` 由地址给出（`<sid>/inbox`），`message` 就是 [`Self::message`]，
+/// `agent_id` 由地址给出（`<aid>/inbox`），`message` 就是 [`Self::message`]，
 /// `resume` 恒为 `None`（恢复不是"一条用户消息"，它不走收件箱）。三者都不在
 /// `params` 里——同一件事只有一个位置，避免两处各存一份而要互相校验。
 ///
 /// ## 为什么**不存**发起者的请求上下文
 ///
 /// 消费者自己造一个干净上下文（只带目标会话 id 与工作目录），不复用发起者的
-/// `Arc<dyn PluginInvokeRequest>`：发起者的头里带着**它自己**的 `SESSION_ID`，而跨空间
+/// `Arc<dyn PluginInvokeRequest>`：发起者的头里带着**它自己**的 `AGENT_ID`，而跨空间
 /// 写入（父会话 → 子智能体空间）时那个 id 与目标会话**不是同一个**——沿用它会
 /// 让消费者把消息投到发起者的会话上。工作目录因此单独存一份（它确实是本次请求的
 /// 信息，且不能从目标会话的 metadata 必然推出）。
@@ -43,17 +43,17 @@ pub struct InboxItem {
     pub id: String,
     /// 待消费的用户消息
     pub message: cm::ChatNode,
-    /// 请求级参数（见上：不含 `session_id` / `message` / `resume`）
-    pub params: session_chat::Request,
+    /// 请求级参数（见上：不含 `agent_id` / `message` / `resume`）
+    pub params: agent_chat::Request,
     /// 发起者给出的工作目录（请求级，优先于会话 metadata 的回退值）
     pub workdir: Option<String>,
 }
 
 /// 会话内部状态 (封装为单个锁定对象以保证原子性)
-pub struct ActiveSessionStateInner {
+pub struct ActiveAgentStateInner {
     /// 工作态（进程局部量，[`WorkingState`]）。
     ///
-    /// **字段私有**：生产侧的写点只有 `ActiveSessionState` 上的迁移方法
+    /// **字段私有**：生产侧的写点只有 `ActiveAgentState` 上的迁移方法
     /// （`begin_turn` / `finish_turn`）与出队口的 `try_begin`，它们都经
     /// [`WorkingState::apply`] 并把「由忙变闲」交给 `round_done` 唤醒。
     /// 收件箱消费者因此不再轮询。
@@ -64,7 +64,7 @@ pub struct ActiveSessionStateInner {
     /// 通道投一帧 `ControlSignal::Abort`」，执行方在 `select!` 里收帧再置位标志。
     /// 现在登记的就是那个信号本身：置位即生效、置位即唤醒（无轮询、无帧）。
     ///
-    /// **唯一所有者是 [`ActiveSessionState`] 上的 `abort_signal` 格子**：事实源
+    /// **唯一所有者是 [`ActiveAgentState`] 上的 `abort_signal` 格子**：事实源
     /// 只持同一个 `Arc` 的引用，不另存一份 `Option`（两份就是两个真源）。
     pub last_content: String,
     pub last_tool_calls: Vec<Value>,
@@ -80,19 +80,19 @@ pub struct ActiveSessionStateInner {
     ///
     /// 存在的意义：错误可能发生在**任何消息节点创建之前**（能力收集失败 /
     /// provider 解析失败 / transport 级失败），此时没有失败节点可承载它，
-    /// 只能挂在会话节点上——原先是前端一个平行状态（`sessionErrors`），
+    /// 只能挂在会话节点上——原先是前端一个平行状态（`agentErrors`），
     /// 现在它是节点的属性（`attributes.error`）。
     pub last_error: Option<String>,
     /// **收件箱**：待消费的用户请求队列（FIFO）。
     ///
     /// 它是「用户消息」的唯一入队形态（见 [`InboxItem`]），也是 VDFS 集合
-    /// `<sid>/inbox` 的数据源。条目**出队即消失**：被消费时消息由统一发送链路
+    /// `<aid>/inbox` 的数据源。条目**出队即消失**：被消费时消息由统一发送链路
     /// 落库并出现在转写里，队列里因此只留"还没轮到"的那些——
     /// 「正在处理的那条」在转写里，不在队列里（取消它走中止，不走删条目）。
     pub inbox: VecDeque<InboxItem>,
 }
 
-impl ActiveSessionStateInner {
+impl ActiveAgentStateInner {
     /// 在出队临界区内预留轮次；已忙时不得再次占用。
     pub(crate) fn try_begin(&mut self) -> bool {
         if self.is_working() {
@@ -106,7 +106,7 @@ impl ActiveSessionStateInner {
         true
     }
 
-    /// 是否在途忙——`session_busy` 守卫、收件箱「忙则排队」、运行态投影共用的**唯一**读法。
+    /// 是否在途忙——`agent_busy` 守卫、收件箱「忙则排队」、运行态投影共用的**唯一**读法。
     pub(crate) fn is_working(&self) -> bool {
         self.working.is_working()
     }
@@ -126,19 +126,19 @@ impl ActiveSessionStateInner {
 }
 
 /// 会话状态锚点
-pub struct ActiveSessionState {
+pub struct ActiveAgentState {
     /// 会话 ID 字符串（用于 EventBus 标签）
-    pub session_id: String,
+    pub agent_id: String,
     /// 在途 Turn 的中止信号格：**唯一所有者**。
     ///
-    /// 事实源（`SessionFactSource`）只持同一个 `Arc` 的引用，每次踢驱动时读它的
+    /// 事实源（`AgentFactSource`）只持同一个 `Arc` 的引用，每次踢驱动时读它的
     /// **当前值**挂进 `DriveTarget`；中止动作也只置位、不取走——取走之后本轮后续
     /// 派发读到的是新造的死信号，中止就退化成「只打断当前这次调用」。
-    /// 注销只在 [`ActiveSessionState::finish_turn`] 的同一临界区做一次。
+    /// 注销只在 [`ActiveAgentState::finish_turn`] 的同一临界区做一次。
     ///
     /// 用同步锁：事实源的 `append` 是同步函数，不能 await。
     pub(crate) abort_signal: Arc<std::sync::RwLock<Option<ExecAbortSignal>>>,
-    pub inner: RwLock<ActiveSessionStateInner>,
+    pub inner: RwLock<ActiveAgentStateInner>,
     /// 会话**转写**（在途图 + 单调 seq + 实时发布）。
     ///
     /// ## 一份数据，两个视图
@@ -147,7 +147,7 @@ pub struct ActiveSessionState {
     ///
     /// - 实时面：每条变更（`created` / `updated` + `delta` / `deleted`）经
     ///   `apply` 投到 VDFS 变更订阅表——一张表、一条 `vdfs/watch`；
-    /// - VDFS 转写列表：`<根>/session/<id>/message` 把在途图叠加在落库转写之上。
+    /// - VDFS 转写列表：`<根>/agent/<id>/message` 把在途图叠加在落库转写之上。
     ///
     /// 之所以必须共享：**流式期间消息还没落库**（`persist_messages` 只在每轮结束时
     /// 写盘）。若 VDFS 只读存储，列表在流式期间就是空的。
@@ -164,26 +164,26 @@ pub struct ActiveSessionState {
     pub(crate) round_done: Arc<Notify>,
 }
 
-impl Default for ActiveSessionState {
+impl Default for ActiveAgentState {
     fn default() -> Self {
         Self::new(VdfsChangeSubscriptions::default())
     }
 }
 
-impl ActiveSessionState {
+impl ActiveAgentState {
     /// `changes` 是**本 provider 自持的那张 VDFS 变更表**——转写的实时面投给它。
     /// 不收它、让 `Transcript` 自己去取全局表，会投到没有订阅者的那张表上
     /// （见 `Transcript::new` 的说明）。
     pub fn new(changes: VdfsChangeSubscriptions) -> Self {
-        Self::with_session_id(String::new(), changes)
+        Self::with_agent_id(String::new(), changes)
     }
 
-    /// 带 session_id 的构造函数
-    pub fn with_session_id(session_id: String, changes: VdfsChangeSubscriptions) -> Self {
+    /// 带 agent_id 的构造函数
+    pub fn with_agent_id(agent_id: String, changes: VdfsChangeSubscriptions) -> Self {
         Self {
-            session_id: session_id.clone(),
+            agent_id: agent_id.clone(),
             abort_signal: Arc::new(std::sync::RwLock::new(None)),
-            inner: RwLock::new(ActiveSessionStateInner {
+            inner: RwLock::new(ActiveAgentStateInner {
                 working: WorkingState::Idle,
                 last_content: String::new(),
                 last_tool_calls: Vec::new(),
@@ -192,7 +192,7 @@ impl ActiveSessionState {
                 inbox: VecDeque::new(),
             }),
             transcript: Arc::new(Mutex::new(super::transcript::Transcript::new(
-                session_id,
+                agent_id,
                 Arc::new(changes),
             ))),
             round_done: Arc::new(Notify::new()),
@@ -227,7 +227,7 @@ impl ActiveSessionState {
     }
 
     /// 调用方已持 `inner` 写锁时原子占轮，并同时登记本轮唯一的中止信号。
-    pub(crate) fn try_begin_locked(&self, inner: &mut ActiveSessionStateInner) -> bool {
+    pub(crate) fn try_begin_locked(&self, inner: &mut ActiveAgentStateInner) -> bool {
         if inner.is_working() {
             return false;
         }
@@ -297,13 +297,13 @@ impl ActiveSessionState {
 }
 
 /// 无进程内缓存时的运行态读法：**事实投影**作答。
-fn runtime_from_facts(facts: Option<&RuntimeFacts>) -> SessionRuntime {
+fn runtime_from_facts(facts: Option<&RuntimeFacts>) -> AgentRuntime {
     match facts.and_then(|f| f.outcome.clone()) {
         Some(outcome) => {
             let (outcome, error) = outcome.into_state();
-            SessionRuntime::finished(&outcome, error)
+            AgentRuntime::finished(&outcome, error)
         }
-        None => SessionRuntime::idle(),
+        None => AgentRuntime::idle(),
     }
 }
 
@@ -311,64 +311,57 @@ fn runtime_from_facts(facts: Option<&RuntimeFacts>) -> SessionRuntime {
 ///
 /// 缓存领先事实是正常路径（中止先写内存、收束格随后落盘），所以不能反过来让
 /// 旧事实覆盖新缓存；而没有缓存时（重启 / 从未在本进程收过轮）事实就是唯一来源。
-fn runtime_of_state(
-    inner: &ActiveSessionStateInner,
-    facts: Option<&RuntimeFacts>,
-) -> SessionRuntime {
+fn runtime_of_state(inner: &ActiveAgentStateInner, facts: Option<&RuntimeFacts>) -> AgentRuntime {
     if inner.is_working() {
-        return SessionRuntime::working();
+        return AgentRuntime::working();
     }
     match &inner.last_outcome {
-        Some(outcome) => SessionRuntime::finished(outcome, inner.last_error.clone()),
+        Some(outcome) => AgentRuntime::finished(outcome, inner.last_error.clone()),
         None => runtime_from_facts(facts),
     }
 }
 
 /// 活跃会话管理器
-pub struct ActiveSessionManager {
-    pub sessions: Arc<RwLock<HashMap<String, Arc<ActiveSessionState>>>>,
-    /// VDFS 变更表句柄：**每一份**新建的 `ActiveSessionState` 都把自己的
+pub struct ActiveAgentManager {
+    pub agents: Arc<RwLock<HashMap<String, Arc<ActiveAgentState>>>>,
+    /// VDFS 变更表句柄：**每一份**新建的 `ActiveAgentState` 都把自己的
     /// `Transcript` 接到这张表上。共享句柄而非各建一张——`vdfs/watch` 登记的是
-    /// 插件那一张（`SessionPlugin::change_subs`），别的表上没有订阅者。
+    /// 插件那一张（`AgentPlugin::change_subs`），别的表上没有订阅者。
     changes: VdfsChangeSubscriptions,
 }
 
-impl ActiveSessionManager {
+impl ActiveAgentManager {
     pub fn new(changes: VdfsChangeSubscriptions) -> Self {
         Self {
-            sessions: Arc::new(RwLock::new(HashMap::new())),
+            agents: Arc::new(RwLock::new(HashMap::new())),
             changes,
         }
     }
 
-    pub async fn get_or_create(&self, session_id: &str) -> Arc<ActiveSessionState> {
-        let mut sessions = self.sessions.write().await;
-        if let Some(state) = sessions.get(session_id) {
+    pub async fn get_or_create(&self, agent_id: &str) -> Arc<ActiveAgentState> {
+        let mut agents = self.agents.write().await;
+        if let Some(state) = agents.get(agent_id) {
             return state.clone();
         }
-        let state = Arc::new(ActiveSessionState::with_session_id(
-            session_id.to_string(),
+        let state = Arc::new(ActiveAgentState::with_agent_id(
+            agent_id.to_string(),
             self.changes.clone(),
         ));
-        sessions.insert(session_id.to_string(), state.clone());
+        agents.insert(agent_id.to_string(), state.clone());
         state
     }
 
-    /// 单个会话的**运行态**（节点状态的唯一来源，见 [`SessionRuntime`]）。
+    /// 单个会话的**运行态**（节点状态的唯一来源，见 [`AgentRuntime`]）。
     ///
-    /// 住在名册上是因为它读的就是这张 `sessions` 表。读法分两层：
+    /// 住在名册上是因为它读的就是这张 `agents` 表。读法分两层：
     /// - **有活跃状态**：读进程内缓存（`working` 压过一切；结局以缓存为准——
     ///   它可能早于收束格落盘，见 `begin_turn` / `finish_turn`）；
     /// - **无活跃状态**（重启 / 本进程从未跑过该会话）：由 `facts` 投影作答，
     ///   于是上次终态在重建面仍可见（SC-005）。
     ///
     /// 三处读路径（`list` / `stat` / 变更发射）都经这里，口径因此只有一份。
-    pub(crate) async fn runtime_of(
-        &self,
-        id: &str,
-        facts: Option<&RuntimeFacts>,
-    ) -> SessionRuntime {
-        let active = self.sessions.read().await;
+    pub(crate) async fn runtime_of(&self, id: &str, facts: Option<&RuntimeFacts>) -> AgentRuntime {
+        let active = self.agents.read().await;
         let Some(st) = active.get(id) else {
             return runtime_from_facts(facts);
         };
@@ -377,7 +370,7 @@ impl ActiveSessionManager {
         // 在下一次变更收敛），也不要凭空把正在跑的会话报成空闲（那会让停止
         // 按钮消失、用户无法中止）。
         let Ok(inner) = st.inner.try_read() else {
-            return SessionRuntime::working();
+            return AgentRuntime::working();
         };
         runtime_of_state(&inner, facts)
     }
@@ -390,17 +383,17 @@ impl ActiveSessionManager {
     // 两种表示从此同源。
     //
     // 这两个函数住在**名册**上而不是插件上，是因为「按会话 id 解析到它的那份转写」
-    // 只需要这张 `sessions` 表——插件在这里没有别的贡献。
+    // 只需要这张 `agents` 表——插件在这里没有别的贡献。
 
     /// 向会话转写发布一条消息帧（唯一出口）。
-    pub(crate) async fn transcript_apply(&self, session_id: &str, message: cm::ChatNode) {
-        let state = self.get_or_create(session_id).await;
+    pub(crate) async fn transcript_apply(&self, agent_id: &str, message: cm::ChatNode) {
+        let state = self.get_or_create(agent_id).await;
         state.transcript.lock().await.apply(message);
     }
 
     /// 向会话转写发布一批消息帧（同一把锁内顺序应用，保持发布顺序）。
-    pub(crate) async fn transcript_apply_all(&self, session_id: &str, messages: Vec<cm::ChatNode>) {
-        let state = self.get_or_create(session_id).await;
+    pub(crate) async fn transcript_apply_all(&self, agent_id: &str, messages: Vec<cm::ChatNode>) {
+        let state = self.get_or_create(agent_id).await;
         let mut tr = state.transcript.lock().await;
         for message in messages {
             tr.apply(message);

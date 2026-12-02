@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 //
 // 本用例补的就是这个缺口（DE-051 / SP-033 TC-4 的运行期半边）：
 //
-//   MockLlm ──HTTP──> CLI 一轮 / 两轮 ──> <homedir>/session/<sid>/v2-events.wal
+//   MockLlm ──HTTP──> CLI 一轮 / 两轮 ──> <homedir>/agent/<aid>/v2-events.wal
 //                                              + CLI stderr（`[LLM] 请求发起`）
 //                                    ↓
 //                        node scripts/obligation-ring-accept.mjs --strict
@@ -78,7 +78,7 @@ const REPO_ROOT = resolve(HERE, '..', '..');
 const JUDGE = join(REPO_ROOT, 'scripts', 'obligation-ring-accept.mjs');
 
 /** 本用例的会话 id（两轮共用，J2/J5 的跨轮判据才有对象）。 */
-const SID = 'e2e-t107';
+const AID = 'e2e-t107';
 
 /** 第一轮：需要干活 ⇒ 分类一次 + 主循环一次模型往返。 */
 const MSG_WORK = '把这件事记下来';
@@ -113,7 +113,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: MSG_WORK,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 800)}）`);
 
@@ -122,7 +122,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: MSG_DIRECT,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(second.code, 0, `第二轮 CLI 退出码（stderr: ${second.stderr.slice(0, 800)}）`);
 
@@ -130,7 +130,7 @@ export default defineCase(
       //
       // 没有这层自证，一个「会话根本没建起来」的空跑也可能让判定器在别的地方
       // 失败得莫名其妙；而这里能直接说清是「没跑起来」还是「跑起来了但不合规」。
-      const walText = readFileSyncSafe(join(hd.homedir, 'session', SID, 'v2-events.wal'));
+      const walText = readFileSyncSafe(join(hd.homedir, 'agent', AID, 'v2-events.wal'));
       const events = walText
         .split('\n')
         .filter(Boolean)
@@ -160,7 +160,7 @@ export default defineCase(
         [
           JUDGE,
           `--homedir=${hd.homedir}`,
-          `--session=${SID}`,
+          `--agent=${AID}`,
           `--cli-log=${cliLog}`,
           '--strict',
         ],
@@ -177,7 +177,7 @@ export default defineCase(
 
       assertEq(r.status, 0, `判定器应以 0 退出（实际 ${r.status}）。原始输出（末 20 行）：\n${tail}`);
       // 判定器的成功形态（读它的输出格式确认过）：
-      //   `✓ <sid>: J1…J7（事实层口径）全项通过（N 格 / M 笔端口往返）`
+      //   `✓ <aid>: J1…J7（事实层口径）全项通过（N 格 / M 笔端口往返）`
       //   `✓ 整轮：J8 通过` / `✓ 整轮：J9 通过（…）`
       //   `义务环实测判定：全项通过`
       // J1…J6 在通过时不逐条打码，只在那一行里以 `J1…J7` 整体出现——断言按这个

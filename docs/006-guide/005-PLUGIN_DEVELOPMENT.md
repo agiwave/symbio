@@ -220,7 +220,7 @@ impl MyTool {
 ```
 
 `execute` 期间的事件与中止走**执行期环境** `ExecEnv`（`env.sink` / `env.abort`），
-不要用 `PluginPayload::Session` 回传——那条通道是**跨进程传输原语**（前端实时面 / CLI / 网关）；
+不要用 `PluginPayload::Agent` 回传——那条通道是**跨进程传输原语**（前端实时面 / CLI / 网关）；
 出口 / 中止 / 帧序的唯一落点见 [DE-018 的 `exec` 行](../003-design/018-模块架构.md "DE-018-模块架构")。
 
 ### 4. 让它被装配
@@ -235,7 +235,7 @@ impl MyTool {
 > （`plugin_dir_from_ctx(ctx, PLUGIN_X)` / `self.dir`），**不要**按插件名反推落位
 > （`HomedirRegistry::get` 再 `join(...)` 之类）——那等于把「装配决策」写死进插件，
 > 挪个位置就全错。按 id 派生路径的自由函数请让调用方把根当入参传进来（见
-> `crates/symbio-plugin-session/src/paths.rs`）。注释里写「本插件自己的目录」，
+> `crates/symbio-plugin-agent/src/paths.rs`）。注释里写「本插件自己的目录」，
 > 不要写 `<homedir>/…` 具体路径。
 
 ```yaml
@@ -283,12 +283,12 @@ async fn route(
 - `PATH` - 目标路径（容器已剥掉插件前缀，是**相对臂**）
 - `PLUGIN_PAYLOAD_KEY` - 请求数据（`plugin_payload::<T>(&ctx)` 取）
 - `WORKDIR` - 工作区路径
-- `SESSION_ID` - 会话 ID
+- `AGENT_ID` - 会话 ID
 
 **返回**：
 - `Ok(PluginPayload::Data(...))` - 一次性数据
 - `Ok(PluginPayload::Empty)` - 成功但无返回值
-- `Ok(PluginPayload::Session(channel))` - 流式会话（**跨进程传输**）
+- `Ok(PluginPayload::Agent(channel))` - 流式会话（**跨进程传输**）
 - `Err(PluginError)` - 错误；未知臂一律 `PluginError::NotFound`
 
 ### traverse
@@ -362,7 +362,7 @@ async fn route(
         }
     });
 
-    Ok(PluginPayload::Session(peer_channel))
+    Ok(PluginPayload::Agent(peer_channel))
 }
 ```
 

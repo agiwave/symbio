@@ -63,7 +63,7 @@ vi.mock('@/composables/useChatConnection', async () => {
     RESUME_KEY: Symbol('resume'),
     SKELETON_LAZY_KEY: Symbol('chat-skeleton-lazy'),
     SWITCH_BRANCH_KEY: Symbol('chat-switch-branch'),
-    ALLOW_FOR_SESSION_KEY: Symbol('chat-allow-for-session'),
+    ALLOW_FOR_AGENT_KEY: Symbol('chat-allow-for-agent'),
     ALLOW_FOREVER_KEY: Symbol('chat-allow-forever'),
     useChatConnection: () => hoisted.chat,
   }
@@ -80,7 +80,7 @@ const chatStub = (): ChatStub => {
 let w: VueWrapper | null = null
 
 function panel() {
-  w = mount(ModelChatPanel, { props: { sessionId: 's1', sessionAddr: '@vfs/session/s1' }, attachTo: document.body })
+  w = mount(ModelChatPanel, { props: { agentId: 's1', agentAddr: '@vfs/agent/s1' }, attachTo: document.body })
   return w
 }
 

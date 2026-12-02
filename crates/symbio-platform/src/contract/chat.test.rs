@@ -38,7 +38,7 @@ fn assist_payload_defaults_keep_old_callers_alive() {
     assert_eq!(reply, AssistReply::default());
 }
 
-/// 转写地址段的**字面值**是契约的一部分：session 写面与 agent 读面各拼一份地址，
+/// 转写地址段的**字面值**是契约的一部分：agent 写面与 agent 读面各拼一份地址，
 /// 两边不一致 = 读不到对方的转写，且没有类型系统兜底。
 #[test]
 fn seg_messages_literal_is_the_address_contract() {

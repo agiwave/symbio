@@ -4,8 +4,8 @@
 //!
 //! | 消费方 | 形态 | 扩展面 |
 //! |---|---|---|
-//! | 读出口 `session/stats` 的 `tasks` 列与任务分区 | 目标、状态、依赖与返工的完整概览 | 报表登记（`task.overview`） |
-//! | 读出口 `session/stats` 的 `readyset` 列 | 事实源读什么算什么 | 报表登记（`task.readyset`） |
+//! | 读出口 `agent/stats` 的 `tasks` 列与任务分区 | 目标、状态、依赖与返工的完整概览 | 报表登记（`task.overview`） |
+//! | 读出口 `agent/stats` 的 `readyset` 列 | 事实源读什么算什么 | 报表登记（`task.readyset`） |
 //! | 调度段 [`prompt_section`] | 请求视图置顶一段 `role=user` 的提示 | 上下文 provider（`context`） |
 //! | 收束调度 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献（[`ScheduleContributor`]） |
 //!
@@ -55,7 +55,7 @@ use symbio_plugin_api::behaviors::Kind;
 use symbio_plugin_api::effects::{
     BeforeDecision, BeforeRefusal, BeforeRequest, EffectCall, FactDraft, ToolBehavior,
 };
-use symbio_plugin_api::events::EVENT_SESSION_CONFIG;
+use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::reports::ReportCtx;
 use symbio_plugin_api::settle::{Contribution, Contributor, SettleFace, Settling};
 use symbio_plugin_api::PRINCIPAL_SCHEDULER;
@@ -848,7 +848,7 @@ fn ready_recorded(events: &[Event], task_id: &str) -> bool {
     }
 }
 
-/// 就绪集容量：读**本轮的配置事实**（`session.config` 载荷里的 `readyset_cap`）。
+/// 就绪集容量：读**本轮的配置事实**（`agent.config` 载荷里的 `readyset_cap`）。
 ///
 /// 为什么走事实而不是端口形参（DE-026 ）：开关是宿主本轮决定并已落格的那件事，
 /// 落格即成历史——同一份史回放必然得到同一个容量。把它做成端口的一格，等于每加一个
@@ -860,7 +860,7 @@ pub(crate) fn readyset_cap(history: &[Event]) -> usize {
     history
         .iter()
         .rev()
-        .find(|e| e.kind == EVENT_SESSION_CONFIG)
+        .find(|e| e.kind == EVENT_AGENT_CONFIG)
         .and_then(|e| e.payload.get("readyset_cap"))
         .and_then(|v| v.as_u64())
         .and_then(|v| usize::try_from(v).ok())
@@ -909,7 +909,7 @@ impl Contributor for ScheduleContributor {
         let elapsed = symbio_plugin_api::clock_now_ms() - started;
         if elapsed > SCHEDULE_BUDGET_MS as i64 {
             symbio_plugin_api::plugin_warn!(
-                "session",
+                "agent",
                 "[task] 调度超预算（{elapsed}ms > {SCHEDULE_BUDGET_MS}ms）⇒ 本轮不派活"
             );
             return Vec::new();

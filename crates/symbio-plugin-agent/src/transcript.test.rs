@@ -19,7 +19,7 @@ fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Pr
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("session/main"),
+        NodeRole::Assistant => Principal::from_legacy("agent/main"),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
         NodeRole::System => Principal::from_legacy("system/local"),
     }
@@ -557,13 +557,13 @@ fn switching_node_starts_a_new_window() {
 }
 
 /// 运行态帧**排在待投递的增量之后**：先收敛为「本轮结束」再补正文，前端会把
-/// 活动角标与正文的先后搞反（`sessionNodeSync` 在 `working → 非 working` 时就清角标）。
+/// 活动角标与正文的先后搞反（`agentNodeSync` 在 `working → 非 working` 时就清角标）。
 #[test]
-fn session_state_flushes_pending_delta_first() {
+fn agent_state_flushes_pending_delta_first() {
     let (mut tr, seen) = transcript();
     tr.apply(text_msg("a", NodeStatus::Streaming, ""));
     tr.apply(delta_msg("a", "尾段"));
-    tr.emit_session_state(None);
+    tr.emit_agent_state(None);
 
     let d = seen_of(&seen);
     assert_eq!(d.len(), 3, "首帧 + 冲刷出的增量帧 + 运行态帧");
@@ -578,11 +578,11 @@ fn session_state_flushes_pending_delta_first() {
 
 /// 会话运行态与消息走**同一张订阅表**（实时面与历史面合流）。
 ///
-/// 挂载点是会话叶子 `<sid>` 本身（`data` = 全量节点视图，与 `stat` 同源），
-/// 与消息的 `<sid>/message` 目录在同一棵地址树上——消费端一张 `vdfs/watch`
+/// 挂载点是会话叶子 `<aid>` 本身（`data` = 全量节点视图，与 `stat` 同源），
+/// 与消息的 `<aid>/message` 目录在同一棵地址树上——消费端一张 `vdfs/watch`
 /// 覆盖两者。
 #[test]
-fn session_state_change_lands_on_the_session_leaf() {
+fn agent_state_change_lands_on_the_agent_leaf() {
     let (mut tr, seen) = transcript();
     tr.apply(text_msg("a", NodeStatus::Completed, "你好"));
     let node = symbio_platform::kernel::vdfs::VdfsNode::file(
@@ -590,7 +590,7 @@ fn session_state_change_lands_on_the_session_leaf() {
         "会话",
         symbio_platform::kernel::vdfs::VdfsAccess::READ_WRITE,
     );
-    tr.emit_session_state(Some(node));
+    tr.emit_agent_state(Some(node));
 
     let d = seen_of(&seen);
     assert_eq!(d.len(), 2, "消息变更 + 运行态变更");
@@ -603,9 +603,9 @@ fn session_state_change_lands_on_the_session_leaf() {
 
 /// 视图缺席（会话已删）⇒ 退化为无载荷变更：消费端回读 `NotFound` 即收敛。
 #[test]
-fn session_state_without_view_is_a_bare_change() {
+fn agent_state_without_view_is_a_bare_change() {
     let (mut tr, seen) = transcript();
-    tr.emit_session_state(None);
+    tr.emit_agent_state(None);
     let d = seen_of(&seen);
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].path, "s1");
@@ -614,12 +614,12 @@ fn session_state_without_view_is_a_bare_change() {
 
 /// 运行态**不碰消息图**：它只占帧号 + 投递，图上一条消息都不动。
 #[test]
-fn session_state_frame_does_not_touch_the_message_graph() {
+fn agent_state_frame_does_not_touch_the_message_graph() {
     let (mut tr, _seen) = transcript();
     tr.apply(text_msg("a", NodeStatus::Completed, "你好"));
     let before = tr.snapshot().len();
 
-    tr.emit_session_state(None);
+    tr.emit_agent_state(None);
 
     assert_eq!(tr.snapshot().len(), before, "运行态帧不得往消息图里加节点");
     assert_eq!(
@@ -631,7 +631,7 @@ fn session_state_frame_does_not_touch_the_message_graph() {
 
 /// 在途号与存储号是**两个互不相交的号段**，判据是纯号段比较。
 ///
-/// 它是存储边界的守卫（`chat_session` 的两条写入路径用它摘号），所以边界值本身
+/// 它是存储边界的守卫（`chat_agent` 的两条写入路径用它摘号），所以边界值本身
 /// 就是契约：`base - 1` 仍是权威号、`base` 是第一个在途号。
 #[test]
 fn inflight_seq_occupies_only_its_own_segment() {

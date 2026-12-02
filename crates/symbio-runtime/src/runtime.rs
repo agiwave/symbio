@@ -14,7 +14,7 @@ use symbio_plugin_api::{SymbioKey, VdfsCaller, PLUGIN_FILE, VDFS_CALLER};
 use tracing::{debug, error};
 
 use crate::root_factory::RootFactory;
-use crate::worker::{is_worker_session_route, WorkerSupervisor};
+use crate::worker::{is_worker_agent_route, WorkerSupervisor};
 
 /// One runtime tree shared by embedded clients and the standalone Server.
 pub struct RuntimeHost {
@@ -95,7 +95,7 @@ fn worker_reply_to_payload(reply: PluginMessageWire) -> Result<PluginPayload, St
 
 #[async_trait]
 impl InvokeDispatcher for RuntimeDispatcher {
-    async fn invoke_session(
+    async fn invoke_agent(
         &self,
         message: PluginMessageWire,
         caller: VdfsCaller,
@@ -108,9 +108,7 @@ impl InvokeDispatcher for RuntimeDispatcher {
             .get("path")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if caller == VdfsCaller::Model
-            && !path.starts_with("vdfs/")
-            && !is_worker_session_route(path)
+        if caller == VdfsCaller::Model && !path.starts_with("vdfs/") && !is_worker_agent_route(path)
         {
             return None;
         }
@@ -266,7 +264,7 @@ impl RuntimeHost {
             .await
             .map_err(|e| e.to_string())?
         {
-            PluginPayload::Session(channel) => Ok(channel),
+            PluginPayload::Agent(channel) => Ok(channel),
             _ => Err("event_bus/subscribe 返回了非会话载荷".to_string()),
         }
     }

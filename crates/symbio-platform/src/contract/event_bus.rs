@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 /// `<!-- vocab:KIND_ -->` 标记，由 `plugin-entry-audit` 的 E-008 与代码**双向**比对；
 /// 「发布点写裸字面量」由 `grep-audit` 的 S-009 拦。
 ///
-/// `KIND_SESSION`（会话域专用事件频道）**已废除**：会话状态与转写都是 VDFS 节点，
+/// `KIND_AGENT`（会话域专用事件频道）**已废除**：会话状态与转写都是 VDFS 节点，
 /// 走 `EVENT_BUS_KIND_VDFS`。常量留在词表里只会让「再发一条会话事件」看起来仍合法。
 pub const EVENT_BUS_KIND_SYSTEM: &str = "system";
 
@@ -36,7 +36,7 @@ pub const EVENT_BUS_KIND_SYSTEM: &str = "system";
 /// 常量放这里而非 vdfs 插件，是贯彻上面那条「闭集只有一个家」——发布方只是引用者。
 pub const EVENT_BUS_KIND_VDFS: &str = "vdfs";
 
-/// 构建事件信封 `{type:"bus_event", data:{kind, session_id, data}}`。
+/// 构建事件信封 `{type:"bus_event", data:{kind, agent_id, data}}`。
 ///
 /// **信封形状的唯一构建入口**：投帧方一律走这里，不要手搓同形状的 `json!`——
 /// event_bus 插件的 `connected` 帧与实现侧的 `resync_marker` 都是它的调用方，手搓的
@@ -48,12 +48,12 @@ pub const EVENT_BUS_KIND_VDFS: &str = "vdfs";
 /// `json!` 对**表达式**参数展开成 `serde_json::to_value(&expr).unwrap()`，那份 `data`
 /// 会被 serde **完整遍历一遍再重建**——出帧路径上凭空多一次整树分配 + 拷贝。
 /// 直接建 `Map` 并把 `Value` 移动进去则零遍历、零拷贝。
-pub fn event_bus_build_envelope(kind: &str, session_id: Option<&str>, data: Value) -> Value {
+pub fn event_bus_build_envelope(kind: &str, agent_id: Option<&str>, data: Value) -> Value {
     let mut inner = Map::with_capacity(3);
     inner.insert("kind".to_string(), Value::String(kind.to_string()));
     inner.insert(
-        "session_id".to_string(),
-        match session_id {
+        "agent_id".to_string(),
+        match agent_id {
             Some(s) => Value::String(s.to_string()),
             None => Value::Null,
         },

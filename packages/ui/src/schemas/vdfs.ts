@@ -72,7 +72,7 @@ export const VDFS_STATUS_ACTIVE = 'active'
  *
  * 会话用它取代「`active` + `last_failed` 布尔」这种「状态 + 平行标志位」写法：
  * 「上一轮失败了吗」= `status == VDFS_STATUS_FAILED`，一处判定，不会漏读。
- * 见 `../../../../crates/symbio-plugin-session/src/docs/105-node-state-streaming.md` §2.3.1。 */
+ * 见 `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §2.3.1。 */
 export const VDFS_STATUS_FAILED = NODE_STATUS_FAILED
 /** 节点状态：未开始（消息；会话没有这个态——它是长驻容器） */
 export const VDFS_STATUS_PENDING = NODE_STATUS_PENDING
@@ -122,22 +122,15 @@ export function isFailedStatus(status?: string | null): boolean {
 
 /** 约定呈现扩展名（宿主可自行扩展） */
 export const VDFS_EXT_FORM = 'form'
-export const VDFS_EXT_SESSION = 'session'
+export const VDFS_EXT_AGENT = 'agent'
 /**
  * 群聊房间（`ext = room`）：消息流 + 成员 + 输入面组成的工作区。
  *
- * 与 `session` 同一分工——房间不是一张表单，它是**工作区资源**；`form` 只留给
+ * 与 `agent` 同一分工——房间不是一张表单，它是**工作区资源**；`form` 只留给
  * 新建草稿（那时确实只有「叫什么」一个字段可问）。两个常量都在这里，是因为
  * 「房间是工作区」这条判据前端要能问出口，而不是靠场景名字面量判断。
  */
 export const VDFS_EXT_ROOM = 'room'
-/**
- * 智能体条目（`ext = agent`）：一段与这个智能体的对话组成的工作区。
- *
- * 与 `room` 同一分工——点开一个智能体的默认结果是**跟它说话**，条目不是一张
- * 表单；配置退到条目右上角的动作里（`configure` → 打开定义页）。
- */
-export const VDFS_EXT_AGENT = 'agent'
 /**
  * 「模型」类别的挂载点自述（`new_type.ext`）。
  *
@@ -174,7 +167,7 @@ export interface VdfsAccess {
  *
  * 对齐后端 `crates/symbio-platform/src/kernel/vdfs/node.rs` 的 `VdfsNewType`。
  *
- * 一个目录接受的是**一类**东西（`session` 目录只收会话、`model` 目录只收模型），
+ * 一个目录接受的是**一类**东西（`agent` 目录只收会话、`model` 目录只收模型），
  * 所以节点上声明的是 `new_type?: VdfsNewType` 而不是一张清单。
  *
  * ## 它只说「落成后长什么样」
@@ -364,14 +357,14 @@ export const VDFS_ACTION_TRUNCATE = 'truncate'
  * `delete` 表达（`deleted` 落在列表目录上无歧义），仍与截断一起走动作，
  * 好让**同一个区段的删除只有一种入口形态**。
  *
- * 前端当前只在**收件箱**（`<根>/session/<id>/inbox`）上用它取消排队中的消息。
+ * 前端当前只在**收件箱**（`<根>/agent/<id>/inbox`）上用它取消排队中的消息。
  * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs/delete`）在用户眼里
  * 是同一件事的两种做法，留着只会让人在两条重叠的路径之间犹豫。
  */
 export const VDFS_ACTION_CLEAR = 'clear'
 /**
  * 已知动作标识：**中止**（后端 `VDFS_ACTION_ABORT`）——停止该节点正在进行的
- * 活动。会话节点（`<挂载目录>/<sid>`）上它表示「中止正在跑的那一轮」。
+ * 活动。会话节点（`<挂载目录>/<aid>`）上它表示「中止正在跑的那一轮」。
  *
  * 与「截断 / 清空」不同，它不是集合操作，而是**对一个进行中活动的控制**；
  * 也**不**作用于排队中的条目（取消排队 = 删那条队列项）。两者作用在
@@ -381,13 +374,13 @@ export const VDFS_ACTION_ABORT = 'abort'
 /**
  * 已知动作标识：**惰性重取骨架子树**（后端 `VDFS_ACTION_EXPAND_SKELETON`）——
  * 折叠并本地释放了子节点的骨架，展开时按 `mid` 向后端按需拉回那棵子树。
- * 落点在**那条骨架消息自身**（`<sid>/message/<mid>`），与 `truncate`/恢复同族，
+ * 落点在**那条骨架消息自身**（`<aid>/message/<mid>`），与 `truncate`/恢复同族，
  * 但**只读**：不改存储，只回一段窄帧序列（`data.nodes`）。
  */
 export const VDFS_ACTION_EXPAND_SKELETON = 'expand_skeleton'
 /**
  * 已知动作标识：**切换分支**（后端 `VDFS_ACTION_SWITCH_BRANCH`）——同一问题的另一支
- * 答复。落点在成员节点自身（`<sid>/message/<mid>`），载荷 `{"to": 候选 id}`。
+ * 答复。落点在成员节点自身（`<aid>/message/<mid>`），载荷 `{"to": 候选 id}`。
  *
  * 它与恢复动词的分界：那些「让这一轮接着走」（开一次往返），这一条**只换读法**
  * ——落一条选择事实，不开轮、不产生消息。
@@ -531,16 +524,16 @@ export const VDFS_BUS_RESYNC = 'resync'
  *  | `ChatNode`（含 `delta`） | 消息域（`Transcript::apply`） | **按字段落地，零回读**：`delta` 追加 / `content` 替换 / `status = removed` 移除 |
  *  | `ChatNode`（全量） | 同上（首帧发合并后的全量副本） | **零回读**就地替换该消息 |
  *  | `ChatNode`（只有状态） | 同上（`llm_state_frame` 剥掉了正文） | 本地已有 ⇒ 零回读迁移状态；身份未知 ⇒ 回读补基线 |
- *  | `VdfsNode` | 会话运行态（`emit_session_state`） | 就地收敛节点状态，零回读 |
+ *  | `VdfsNode` | 会话运行态（`emit_agent_state`） | 就地收敛节点状态，零回读 |
  *  | 缺失 | 全部资源信号（`vdfs_notify_change`） | 回读 / 重拉（幂等）；对资源删除，回读 `NotFound` 即删除 |
  *
  *  **path 的含义**：**恒为被变更节点自身的地址**。会话是**容器**，其下是若干**并列的
  *  集合**（消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
- *  集合项的地址形状统一为 `<sid>/<集合段>/<项 id>`——消息的落点是 `<sid>/message/<mid>`
+ *  集合项的地址形状统一为 `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>`
  *  这个节点，**身份就是地址末段**（与 `data.id` 是同一个事实，以地址为准）。
  *  无载荷变更的 `path` 同样是节点自身地址。
  *
- *  早先这里发的是**目录**（`<sid>/message`）而把身份交给 `data.id`：那样 `path` 的含义
+ *  早先这里发的是**目录**（`<aid>/message`）而把身份交给 `data.id`：那样 `path` 的含义
  *  随帧类型漂移（资源信号是节点自身、消息是它所在的目录），消费端必须**反推地址**
  *  才能回读，且这种寻址**推广不到第二类集合**。
  *
@@ -552,7 +545,7 @@ export const VDFS_BUS_RESYNC = 'resync'
  *  由「载荷缺失 + 回读 `NotFound`」表达。
  */
 export interface VdfsChange {
-  /** **被变更节点自身**的地址（集合项形状 `<sid>/<集合段>/<项 id>`，身份即末段） */
+  /** **被变更节点自身**的地址（集合项形状 `<aid>/<集合段>/<项 id>`，身份即末段） */
   path: string
   /** 业务载荷（`ChatNode` / `VdfsNode` 的 JSON）；缺失 = 无载荷（回读收敛） */
   data?: unknown
@@ -665,7 +658,7 @@ export function isVdfsDraft(node: { path?: string } | null | undefined): boolean
  * 判得出（中间那一拍右栏还是旧的），且在有更早分页时根本判不了。
  *
  * ⚠️ 必须按**段**判（等于 `dir` 或以 `dir/` 打头）：裸 `startsWith(dir)` 会把
- * `@vfs/session-2/x` 误判为 `@vfs/session` 的后代。
+ * `@vfs/agent-2/x` 误判为 `@vfs/agent` 的后代。
  */
 export function isVdfsUnder(path: string | null | undefined, dir: string): boolean {
   if (!path || !dir) return false
@@ -676,18 +669,18 @@ export function isVdfsUnder(path: string | null | undefined, dir: string): boole
 //
 // 会话在 VDFS 上是「叶子 + 内部区段」：
 //
-//   <根>/session/<sid>             会话叶子（ext = session，点开即聊天工作区）
-//   <根>/session/<sid>/message        转写列表（`l`）—— 会话的**本体**
-//   <根>/session/<sid>/message/<mid>  单条消息（ext = message，`r`）
+//   <根>/agent/<aid>             会话叶子（ext = agent，点开即聊天工作区）
+//   <根>/agent/<aid>/message        转写列表（`l`）—— 会话的**本体**
+//   <根>/agent/<aid>/message/<mid>  单条消息（ext = message，`r`）
 //
 // 两个段名都由后端 provider 决定，**不是前端的知识**：
-// - 挂载段 `session`  —— 后端 `crate::assembly::PLUGIN_ID_SESSION`，是 provider 注册时
+// - 挂载段 `agent`  —— 后端 `crate::assembly::PLUGIN_ID_AGENT`，是 provider 注册时
 //   自选的挂载名（与 `model` / `skill` 等同族），前端按「挂载点声明可新建
-//   `ext = session`」把它**认出来**；
-// - 转写段 `消息`     —— 后端 `session::plugin::nodes::SEG_MESSAGES`，是 provider 的
+//   `ext = agent`」把它**认出来**；
+// - 转写段 `消息`     —— 后端 `agent::plugin::nodes::SEG_MESSAGES`，是 provider 的
 //   私有段名且**同时是展示名**，前端按 `kind = VDFS_KIND_MESSAGES` 认出来。
 //
-// 因此本文件**不持有这两个段名**：地址方案是运行期数据（`VdfsSessionScheme`），
+// 因此本文件**不持有这两个段名**：地址方案是运行期数据（`VdfsAgentScheme`），
 // 由 `services/vdfsScheme` 解析后作为参数传入。这里是纯函数，拼与解仍然成对
 // ——只是两边的「同一份实现」变成了「同一份数据」。
 
@@ -709,17 +702,17 @@ export const VDFS_KIND_INBOX = 'inbox'
 /**
  * 会话地址方案（**运行期数据**）。
  *
- * - `mountDir`    挂载目录地址（如 `<根>/session`、`agent/<id>/session`）
+ * - `mountDir`    挂载目录地址（如 `<根>/agent`、`agent/<id>/agent`）
  * - `messagesSeg` 转写列表的段名（展示名，随后端下发）
  * - `inboxSeg`    收件箱的段名（同上，按 `VDFS_KIND_INBOX` 认出）
  *
- * 解析见 `services/vdfsScheme.ensureSessionScheme()`。之所以是值而不是
+ * 解析见 `services/vdfsScheme.ensureAgentScheme()`。之所以是值而不是
  * 常量：`schemas/` 不允许反向依赖 `services/`，而这几项是列目录才能拿到的。
  *
- * **挂载目录不是唯一的**（子智能体空间各有一份 `session` 挂载），因此方案
+ * **挂载目录不是唯一的**（子智能体空间各有一份 `agent` 挂载），因此方案
  * **按挂载目录**缓存，而不是全局一份——「会话住在哪个空间」是地址的一部分。
  */
-export interface VdfsSessionScheme {
+export interface VdfsAgentScheme {
   mountDir: string
   messagesSeg: string
   inboxSeg: string
@@ -730,36 +723,36 @@ export interface VdfsSessionScheme {
  *
  * 只用到挂载目录——转写段与本地址无关，因此不要求完整方案。
  */
-export function vdfsSessionAddr(mountDir: string, sessionId: string): string {
-  return vdfsJoin(mountDir, sessionId)
+export function vdfsAgentAddr(mountDir: string, agentId: string): string {
+  return vdfsJoin(mountDir, agentId)
 }
 
 /** 会话转写列表的地址：`<挂载目录>/<id>/<转写段>` */
-export function vdfsMessagesAddr(s: VdfsSessionScheme, sessionId: string): string {
-  return vdfsJoin(vdfsSessionAddr(s.mountDir, sessionId), s.messagesSeg)
+export function vdfsMessagesAddr(s: VdfsAgentScheme, agentId: string): string {
+  return vdfsJoin(vdfsAgentAddr(s.mountDir, agentId), s.messagesSeg)
 }
 
 /** 单条消息的地址：`<mountDir>/<id>/<转写段>/<mid>` */
 export function vdfsMessageAddr(
-  s: VdfsSessionScheme,
-  sessionId: string,
+  s: VdfsAgentScheme,
+  agentId: string,
   messageId: string,
 ): string {
-  return vdfsJoin(vdfsMessagesAddr(s, sessionId), messageId)
+  return vdfsJoin(vdfsMessagesAddr(s, agentId), messageId)
 }
 
 /** 收件箱的地址：`<mountDir>/<id>/<收件箱段>` */
-export function vdfsInboxAddr(s: VdfsSessionScheme, sessionId: string): string {
-  return vdfsJoin(vdfsSessionAddr(s.mountDir, sessionId), s.inboxSeg)
+export function vdfsInboxAddr(s: VdfsAgentScheme, agentId: string): string {
+  return vdfsJoin(vdfsAgentAddr(s.mountDir, agentId), s.inboxSeg)
 }
 
 /** 单条收件箱条目的地址：`<mountDir>/<id>/<收件箱段>/<iid>` */
 export function vdfsInboxItemAddr(
-  s: VdfsSessionScheme,
-  sessionId: string,
+  s: VdfsAgentScheme,
+  agentId: string,
   itemId: string,
 ): string {
-  return vdfsJoin(vdfsInboxAddr(s, sessionId), itemId)
+  return vdfsJoin(vdfsInboxAddr(s, agentId), itemId)
 }
 
 /**
@@ -769,7 +762,7 @@ export function vdfsInboxItemAddr(
  * id，而它们是两个不同的会话。所有「按地址拿到会话」的入口都走这一个解析，
  * 不各自 `split('/')`。
  */
-export function parseVdfsSessionAddr(addr: string): { mountDir: string; id: string } | null {
+export function parseVdfsAgentAddr(addr: string): { mountDir: string; id: string } | null {
   const t = addr.replace(/\/+$/, '')
   const i = t.lastIndexOf('/')
   if (i <= 0) return null
@@ -789,7 +782,7 @@ export function parseVdfsSessionAddr(addr: string): { mountDir: string; id: stri
 //
 // 于是前端不需要「知道上一条事件是什么」就能渲染正确——这正是
 // `eventBus.replayBuffer`（切会话防乱序缓冲）可以被删掉的原因。
-// 见 `../../../../crates/symbio-plugin-session/src/docs/105-node-state-streaming.md` §3.3。
+// 见 `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §3.3。
 
 /** 结局：正常结束 */
 export const OUTCOME_COMPLETED = 'completed'
@@ -798,24 +791,24 @@ export const OUTCOME_ABORTED = 'aborted'
 /** 结局：以错误结束 */
 export const OUTCOME_FAILED = 'failed'
 
-export type SessionOutcome = 'completed' | 'aborted' | 'failed'
+export type AgentOutcome = 'completed' | 'aborted' | 'failed'
 
 /**
- * 结束提示音的类型 —— **就是** `SessionOutcome`（音色由结局决定，故取别名而非另写一份）。
+ * 结束提示音的类型 —— **就是** `AgentOutcome`（音色由结局决定，故取别名而非另写一份）。
  *
  * 用别名的收益是**穷尽性检查**：提示音表是 `Record<CompletionKind, …>`，后端若
  * 新增一个结局取值，音色表会**编译报错**，逼着人决定它该响什么——比静默落到
  * 默认音色好。此前这三个取值有三份独立定义（`stores/soundSettings.ts` 一份、
  * `services/completionChime.ts` 引用它、`Appearance.vue` 里还有一份内联字面量联合）。
  */
-export type CompletionKind = SessionOutcome
+export type CompletionKind = AgentOutcome
 
 /** 会话运行态（会话节点的三个取值 + 三个场景属性） */
-export interface SessionRuntime {
+export interface AgentRuntime {
   /** 节点状态：`working` / `active` / `failed` */
   status: string
   /** 上一轮的结局（从未跑过任何一轮时为 undefined） */
-  outcome?: SessionOutcome
+  outcome?: AgentOutcome
   /** 面向用户的错误短消息（仅 `failed` 时存在） */
   error?: string
 }
@@ -828,16 +821,16 @@ export interface SessionRuntime {
  * 此时没有任何失败节点可承载它。
  *
  * **漏读一个属性的代价不是"少显示一条"，而是整条状态被静默丢弃**：后端
- * `SessionStateChange` 写进节点、前端却读不出来，UI 永远看不到它，且不报错。
+ * `AgentStateChange` 写进节点、前端却读不出来，UI 永远看不到它，且不报错。
  * 两个属性（`outcome` / `error`）都必须在此落地。
  */
-export function sessionRuntimeOf(
+export function agentRuntimeOf(
   node: Partial<Pick<VdfsNode, 'status' | 'outcome' | 'error'>>,
-): SessionRuntime {
+): AgentRuntime {
   const attrs = node as unknown as Record<string, unknown>
   const outcome = attrs.outcome
   const error = attrs.error
-  const rt: SessionRuntime = { status: node.status ?? 'active' }
+  const rt: AgentRuntime = { status: node.status ?? 'active' }
   if (outcome === OUTCOME_COMPLETED || outcome === OUTCOME_ABORTED || outcome === OUTCOME_FAILED) {
     rt.outcome = outcome
   }
@@ -846,7 +839,7 @@ export function sessionRuntimeOf(
 }
 
 /** 结局 → 提示音音色（纯映射；未知结局按正常结束处理） */
-export function chimeKindOfOutcome(outcome?: SessionOutcome): CompletionKind {
+export function chimeKindOfOutcome(outcome?: AgentOutcome): CompletionKind {
   if (outcome === OUTCOME_ABORTED) return 'aborted'
   if (outcome === OUTCOME_FAILED) return 'failed'
   return 'completed'

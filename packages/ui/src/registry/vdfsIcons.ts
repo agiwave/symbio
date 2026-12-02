@@ -9,7 +9,7 @@
  *   `plugin_icon`。
  *
  * 前端**不维护任何「名字 / kind / ext → 图」字典**，也不提供任何注册入口。
- * 这是刻意的：过去前端登记表里的 `dir` / `session` / `plugin_manager` 等键与后端
+ * 这是刻意的：过去前端登记表里的 `dir` / `agent` / `plugin_manager` 等键与后端
  * 节点语义重复，新增节点时只改前端、后端测试仍然全绿，用户看到的是整排同款
  * 文件夹图标。`iconForNode` 现在只认节点自述的 `plugin_icon`。
  *

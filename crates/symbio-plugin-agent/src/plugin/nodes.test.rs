@@ -4,7 +4,7 @@
 
 use super::*;
 use symbio_platform::kernel::vdfs::{VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING};
-// 目录树场景模块的区段常量（`SEG_SUB_SESSIONS` / `SEG_WORKDIR`）
+// 目录树场景模块的区段常量（`SEG_SUB_AGENTS` / `SEG_WORKDIR`）
 use crate::workdir;
 
 /// 身份写 `principal`夹具模仿的是**落库/投递面**的消息，`role` 只是读侧残留格。
@@ -12,7 +12,7 @@ fn principal_for(role: cm::NodeRole) -> symbio_platform::kernel::chat::principal
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         cm::NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        cm::NodeRole::Assistant => Principal::from_legacy("session/main"),
+        cm::NodeRole::Assistant => Principal::from_legacy("agent/main"),
         cm::NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
         cm::NodeRole::System => Principal::from_legacy("system/local"),
     }
@@ -81,17 +81,17 @@ fn message_node_carries_declared_recovery_actions() {
     );
 }
 
-/// 会话节点：`ext = session`（前端据此选聊天工作区渲染器）、
-/// kind / 状态 / 更新时间 / 摘要与 `session_node` 的单点形状同源
+/// 会话节点：`ext = agent`（前端据此选聊天工作区渲染器）、
+/// kind / 状态 / 更新时间 / 摘要与 `agent_node` 的单点形状同源
 #[test]
-fn session_node_carries_renderer_ext_and_presentation() {
-    let mut s = Session::new("abc");
+fn agent_node_carries_renderer_ext_and_presentation() {
+    let mut s = Agent::new("abc");
     s.updated_at = 1_700_000_000_000;
 
-    let idle = session_node(&SessionSummary::of(&s), &SessionRuntime::idle());
+    let idle = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     assert_eq!(idle.name, "abc");
-    assert_eq!(idle.effective_ext().as_deref(), Some("session"));
-    assert_eq!(idle.kind, PLUGIN_ID_SESSION);
+    assert_eq!(idle.effective_ext().as_deref(), Some("agent"));
+    assert_eq!(idle.kind, PLUGIN_ID_AGENT);
     assert_eq!(idle.status, VDFS_STATUS_ACTIVE);
     assert_eq!(idle.updated_at, Some(1_700_000_000_000));
     assert_eq!(idle.access.flags(), "rw", "会话可读可写");
@@ -101,7 +101,7 @@ fn session_node_carries_renderer_ext_and_presentation() {
         Some(&json!(false))
     );
 
-    let busy = session_node(&SessionSummary::of(&s), &SessionRuntime::working());
+    let busy = agent_node(&AgentSummary::of(&s), &AgentRuntime::working());
     assert_eq!(busy.status, VDFS_STATUS_WORKING);
 }
 
@@ -112,27 +112,27 @@ fn session_node_carries_renderer_ext_and_presentation() {
 /// 2. 「运行中」压过「上次失败」——否则重试期间会同时显示处理中与错误；
 /// 3. 中止**不是**失败（状态回空闲，结局只记在 `outcome`，供提示音选音色）。
 #[test]
-fn session_node_projects_runtime_state() {
-    let mut s = Session::new("abc");
+fn agent_node_projects_runtime_state() {
+    let mut s = Agent::new("abc");
     s.updated_at = 1_700_000_000;
 
-    let failed = session_node(
-        &SessionSummary::of(&s),
-        &SessionRuntime::finished(OUTCOME_FAILED, Some("上游 502".to_string())),
+    let failed = agent_node(
+        &AgentSummary::of(&s),
+        &AgentRuntime::finished(OUTCOME_FAILED, Some("上游 502".to_string())),
     );
     assert_eq!(failed.status, VDFS_STATUS_FAILED);
     assert_eq!(failed.attributes.get("outcome"), Some(&json!("failed")));
     assert_eq!(failed.attributes.get("error"), Some(&json!("上游 502")));
 
-    let aborted = session_node(
-        &SessionSummary::of(&s),
-        &SessionRuntime::finished(OUTCOME_ABORTED, None),
+    let aborted = agent_node(
+        &AgentSummary::of(&s),
+        &AgentRuntime::finished(OUTCOME_ABORTED, None),
     );
     assert_eq!(aborted.status, VDFS_STATUS_ACTIVE, "中止不是失败");
     assert_eq!(aborted.attributes.get("outcome"), Some(&json!("aborted")));
     assert_eq!(aborted.attributes.get("error"), None, "中止不带错误文案");
 
-    let idle = session_node(&SessionSummary::of(&s), &SessionRuntime::idle());
+    let idle = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     assert_eq!(idle.status, VDFS_STATUS_ACTIVE);
     assert_eq!(
         idle.attributes.get("outcome"),
@@ -144,7 +144,7 @@ fn session_node_projects_runtime_state() {
 /// 会话节点的**上下文水位**属性：事实是骨架上的四个数，属性上是出口现排的读数。
 ///
 /// 钉两条：
-/// 1. 存的是数据（`SessionSummary::context` = 最近一轮骨架的 `meta.context`），
+/// 1. 存的是数据（`AgentSummary::context` = 最近一轮骨架的 `meta.context`），
 ///    属性里出现的是**宿主方言的一格读数**（排好的行 + 已除好的 `bar` 几何）——
 ///    前端拿到就渲染，不认业务词也不再除第二次；
 /// 2. 没跑过一轮 / 存量会话没有水位 ⇒ 整条属性不出现（不是 0，也不是空对象）。
@@ -152,10 +152,10 @@ fn session_node_projects_runtime_state() {
 /// **本用例只钉读方**：骨架与 `meta.context` 都是手工构造的，证明「有数就能排、
 /// 缺数就不出现」；它不覆盖生产写方（模型执行体 → 终答载荷 `context` → 重建）。
 /// 写方的证据在 `symbio-plugin-model::port` 的 `a_final_answer_carries_*` 与
-/// `symbio-plugin-session::rebuild` 的 `final_payload_context_folds_*`。
+/// `symbio-plugin-agent::rebuild` 的 `final_payload_context_folds_*`。
 #[test]
-fn session_node_publishes_the_context_watermark_reading() {
-    let mut s = Session::new("abc");
+fn agent_node_publishes_the_context_watermark_reading() {
+    let mut s = Agent::new("abc");
     // 一轮骨架（写方在 `symbio-plugin-model/src/port.rs`，见上面的说明）+ 它的子节点（不带水位）
     s.messages.push(cm::ChatNode {
         id: "turn1".into(),
@@ -179,7 +179,7 @@ fn session_node_publishes_the_context_watermark_reading() {
         ..Default::default()
     });
 
-    let node = session_node(&SessionSummary::of(&s), &SessionRuntime::idle());
+    let node = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     let wm = node
         .attributes
         .get("context_watermark")
@@ -193,7 +193,7 @@ fn session_node_publishes_the_context_watermark_reading() {
 
     // 子节点不带 `meta.context` ⇒ 扫描取到的仍是骨架那一格（不是最后一个节点）
     assert_eq!(
-        SessionSummary::of(&s).context,
+        AgentSummary::of(&s).context,
         Some(json!({
             "content_tokens": 42_000,
             "request_tokens": 45_000,
@@ -203,35 +203,32 @@ fn session_node_publishes_the_context_watermark_reading() {
     );
 
     // 没有水位的历史 ⇒ 属性整条不存在
-    let empty = session_node(
-        &SessionSummary::of(&Session::new("abc")),
-        &SessionRuntime::idle(),
-    );
+    let empty = agent_node(&AgentSummary::of(&Agent::new("abc")), &AgentRuntime::idle());
     assert_eq!(empty.attributes.get("context_watermark"), None);
 }
 
 /// 会话内部寻址：`<id>` / `<id>/message[/<mid>]` /
-/// `<id>/subsession[/<sub>]` / `<id>/workdir[/<rel>]`。
+/// `<id>/subagent[/<sub>]` / `<id>/workdir[/<rel>]`。
 /// 未知区段与越界层级一律 NotFound——不给半通不通的路径留口子。
 #[test]
 fn vdfs_internal_path_parsing() {
-    use VdfsSessionPath::*;
-    assert!(matches!(parse_session_path("").unwrap(), Root));
-    assert!(matches!(parse_session_path("/").unwrap(), Root));
-    assert!(matches!(parse_session_path("abc").unwrap(), Session("abc")));
-    // 会话记忆已 归 memory 插件（<根>/memory/SESSION.md），
-    // session 地址面不再解析这个集合段
-    assert!(parse_session_path("abc/MEMORY.md").is_err());
+    use VdfsAgentPath::*;
+    assert!(matches!(parse_agent_path("").unwrap(), Root));
+    assert!(matches!(parse_agent_path("/").unwrap(), Root));
+    assert!(matches!(parse_agent_path("abc").unwrap(), Agent("abc")));
+    // 会话记忆已 归 memory 插件（<根>/memory/AGENT.md），
+    // agent 地址面不再解析这个集合段
+    assert!(parse_agent_path("abc/MEMORY.md").is_err());
     // 转写列表：目录本身与列表项两级
     assert!(matches!(
-        parse_session_path("abc/message").unwrap(),
+        parse_agent_path("abc/message").unwrap(),
         Messages {
             id: "abc",
             mid: None
         }
     ));
     assert!(matches!(
-        parse_session_path("abc/message/m1").unwrap(),
+        parse_agent_path("abc/message/m1").unwrap(),
         Messages {
             id: "abc",
             mid: Some("m1")
@@ -239,46 +236,46 @@ fn vdfs_internal_path_parsing() {
     ));
     // 收件箱：目录本身与列表项两级，与会话内部其它集合同构
     assert!(matches!(
-        parse_session_path("abc/inbox").unwrap(),
+        parse_agent_path("abc/inbox").unwrap(),
         Inbox {
             id: "abc",
             iid: None
         }
     ));
     assert!(matches!(
-        parse_session_path("abc/inbox/i1").unwrap(),
+        parse_agent_path("abc/inbox/i1").unwrap(),
         Inbox {
             id: "abc",
             iid: Some("i1")
         }
     ));
     assert!(matches!(
-        parse_session_path("abc/subsession").unwrap(),
-        SubSessions("abc")
+        parse_agent_path("abc/subagent").unwrap(),
+        SubAgents("abc")
     ));
     assert!(matches!(
-        parse_session_path("abc/subsession/s1").unwrap(),
-        SubSession {
+        parse_agent_path("abc/subagent/s1").unwrap(),
+        SubAgent {
             id: "abc",
             sub: "s1"
         }
     ));
     assert!(matches!(
-        parse_session_path("abc/workdir").unwrap(),
+        parse_agent_path("abc/workdir").unwrap(),
         Workdir { id: "abc", rel: "" }
     ));
     assert!(matches!(
-        parse_session_path("abc/workdir/src/lib.rs").unwrap(),
+        parse_agent_path("abc/workdir/src/lib.rs").unwrap(),
         Workdir {
             id: "abc",
             rel: "src/lib.rs"
         }
     ));
     // 未知区段、列表项越界层级 → NotFound
-    assert!(parse_session_path("abc/nope").is_err());
-    assert!(parse_session_path("abc/message/m1/deeper").is_err());
-    assert!(parse_session_path("abc/inbox/i1/deeper").is_err());
-    assert!(parse_session_path("abc/subsession/s1/deeper").is_err());
+    assert!(parse_agent_path("abc/nope").is_err());
+    assert!(parse_agent_path("abc/message/m1/deeper").is_err());
+    assert!(parse_agent_path("abc/inbox/i1/deeper").is_err());
+    assert!(parse_agent_path("abc/subagent/s1/deeper").is_err());
 }
 
 /// 普通收件箱写入只拥有正文：纯文本与仅含 `content` 的 JSON 都归一成用户消息。
@@ -301,7 +298,7 @@ fn parse_inbox_message_accepts_only_untrusted_body() {
     for body in [
         r#"{"content":"x","id":"forged"}"#,
         r#"{"content":"x","role":"assistant"}"#,
-        r#"{"content":"x","principal":{"kind":"legacy","id":"session/main"}}"#,
+        r#"{"content":"x","principal":{"kind":"legacy","id":"agent/main"}}"#,
         r#"{"content":"x","type":"skeleton"}"#,
         r#"{"content":"x","status":"streaming"}"#,
         r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,
@@ -388,10 +385,10 @@ fn vdfs_internal_dirs_conditional() {
         "转写 / 收件箱不进导航（hidden 只影响清单）"
     );
     assert!(!without[2].hidden, "子会话仍是导航里的资源，不得跟着隐藏");
-    assert_eq!(without[2].name, workdir::SEG_SUB_SESSIONS);
+    assert_eq!(without[2].name, workdir::SEG_SUB_AGENTS);
     assert_eq!(
         without[2].kind,
-        workdir::KIND_SUB_SESSIONS,
+        workdir::KIND_SUB_AGENTS,
         "子会话区段的 kind 是稳定协议词，不随段名变化"
     );
     // 历史打包会话是「进入下一级」之后的资源，同样进导航（不 hidden）。
@@ -458,7 +455,7 @@ fn vdfs_message_node_splits_text_and_structure() {
             .get("principal")
             .and_then(|p| p.get("id"))
             .and_then(|id| id.as_str()),
-        Some("session/main")
+        Some("agent/main")
     );
     assert_eq!(n.attributes.get("type"), Some(&json!("body")));
 
@@ -632,8 +629,8 @@ fn message_path_round_trips_through_parser() {
     let p = message_path("abc", "m1");
     assert_eq!(p, "abc/message/m1");
     assert!(matches!(
-        parse_session_path(&p).unwrap(),
-        VdfsSessionPath::Messages {
+        parse_agent_path(&p).unwrap(),
+        VdfsAgentPath::Messages {
             id: "abc",
             mid: Some("m1")
         }
@@ -646,12 +643,12 @@ fn message_path_round_trips_through_parser() {
 /// 会话节点自带清单字段：`message_count` / `metadata` / `meta_tags`
 /// 挂在 flatten 的 attributes 上，使会话清单无需再走一次额外的列接口
 #[test]
-fn vdfs_session_node_carries_list_fields() {
-    let mut s = Session::new("abc");
+fn vdfs_agent_node_carries_list_fields() {
+    let mut s = Agent::new("abc");
     s.updated_at = 1_700_000_000;
     s.metadata = json!({ "workdir": "/tmp/proj/demo", "title": "T" });
 
-    let n = session_node(&SessionSummary::of(&s), &SessionRuntime::idle());
+    let n = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     assert_eq!(n.attributes.get("message_count"), Some(&json!(0)));
     assert_eq!(
         n.attributes.get("metadata").and_then(|v| v.get("workdir")),
@@ -671,13 +668,13 @@ fn vdfs_session_node_carries_list_fields() {
     // 空闲 / 运行中 / 上次失败是三个**并列的状态值**，不是布尔 + 标志位
     assert_eq!(n.status, VDFS_STATUS_ACTIVE);
     assert_eq!(
-        session_node(&SessionSummary::of(&s), &SessionRuntime::working()).status,
+        agent_node(&AgentSummary::of(&s), &AgentRuntime::working()).status,
         VDFS_STATUS_WORKING
     );
     assert_eq!(
-        session_node(
-            &SessionSummary::of(&s),
-            &SessionRuntime::finished(OUTCOME_FAILED, Some("boom".into()))
+        agent_node(
+            &AgentSummary::of(&s),
+            &AgentRuntime::finished(OUTCOME_FAILED, Some("boom".into()))
         )
         .status,
         VDFS_STATUS_FAILED,
@@ -685,9 +682,9 @@ fn vdfs_session_node_carries_list_fields() {
     );
     // 正常收尾 → 回到空闲（不是第三个「已完成」态：会话是长驻容器，不是一次性任务）
     assert_eq!(
-        session_node(
-            &SessionSummary::of(&s),
-            &SessionRuntime::finished(OUTCOME_COMPLETED, None)
+        agent_node(
+            &AgentSummary::of(&s),
+            &AgentRuntime::finished(OUTCOME_COMPLETED, None)
         )
         .status,
         VDFS_STATUS_ACTIVE
@@ -696,10 +693,10 @@ fn vdfs_session_node_carries_list_fields() {
 
 /// 会话内容（VDFS `read`）：转写全文 + 元数据，JSON
 #[test]
-fn vdfs_session_content_is_json() {
-    let mut s = Session::new("abc");
+fn vdfs_agent_content_is_json() {
+    let mut s = Agent::new("abc");
     s.updated_at = 1_700_000_000_000;
-    let c = session_content(
+    let c = agent_content(
         &s,
         Vec::new(),
         &[],
@@ -715,16 +712,16 @@ fn vdfs_session_content_is_json() {
 
 /// 会话内容必须**叠加在途消息**，与转写列表同源。
 ///
-/// 前端 `loadMessages` 读的是叶子（`fetchTranscript` → `readVdfs(vdfsSessionAddr)`），
-/// 不是专用读协议（`session/get_messages` 已于 2026-09-23 退役）。若叶子只序列化存储，
+/// 前端 `loadMessages` 读的是叶子（`fetchTranscript` → `readVdfs(vdfsAgentAddr)`），
+/// 不是专用读协议（`agent/get_messages` 已于 2026-09-23 退役）。若叶子只序列化存储，
 /// Round 运行中切走再切回就会
 /// 看不到正在跑的那一轮——它在 `persist_messages` 落库之前只存在于在途缓冲里。
 #[test]
-fn vdfs_session_content_overlays_live_messages() {
-    let mut s = Session::new("abc");
+fn vdfs_agent_content_overlays_live_messages() {
+    let mut s = Agent::new("abc");
     s.messages = vec![msg("stored-1", None)];
 
-    let c = session_content(
+    let c = agent_content(
         &s,
         vec![msg("live-1", None)],
         &[],
@@ -747,9 +744,9 @@ fn vdfs_session_content_overlays_live_messages() {
     stored.content = Some(cm::MessageContent::Text("旧".into()));
     let mut live = msg("same", None);
     live.content = Some(cm::MessageContent::Text("新".into()));
-    let mut s2 = Session::new("abc");
+    let mut s2 = Agent::new("abc");
     s2.messages = vec![stored];
-    let c = session_content(
+    let c = agent_content(
         &s2,
         vec![live],
         &[],
@@ -869,7 +866,7 @@ fn subtree_nodes_refetch_reproduces_released_subtree() {
 }
 
 /// **触发声明只判成员资格**（DE-025 ）：登记表里的每个 kind 都放行，
-/// 表外的一律拒——写臂不再等值于某一个 kind（那会把别人的部署事实抄进 session）。
+/// 表外的一律拒——写臂不再等值于某一个 kind（那会把别人的部署事实抄进 agent）。
 ///
 /// 反向用例是这条判据的重点：「拼错的 kind 被当普通用户消息」不会让任何东西变红，
 /// 只会让那一轮不再是自主的（事实源里少那四格）。

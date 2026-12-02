@@ -8,8 +8,8 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
-  sessionWalEvents,
+  readAgentMessages,
+  agentWalEvents,
   waitFor,
   assert,
   assertEq,
@@ -31,9 +31,9 @@ const lastUserText = (req) => {
 
 /** 会话事实里与轮次身份相关的落格顺序（诊断用）：两条 user.message 是否都落了、
  * config 与终答各几次。没有这三个数，「两轮并成一次请求」只能靠重跑来猜。 */
-const walTurnTimeline = (homedir, sid) => {
-  const KINDS = new Set(['user.message', 'session.config', 'chat.assistant.final']);
-  return sessionWalEvents(homedir, sid)
+const walTurnTimeline = (homedir, aid) => {
+  const KINDS = new Set(['user.message', 'agent.config', 'chat.assistant.final']);
+  return agentWalEvents(homedir, aid)
     .filter((e) => KINDS.has(e.kind))
     .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
     .map((e) => {
@@ -72,7 +72,7 @@ export default defineCase('T4 多轮会话：第二轮请求携带第一轮历�
       homedir: hd.homedir,
       workdir: hd.workdir,
       provider: PROVIDER_ID,
-      session: 'e2e-t4',
+      agent: 'e2e-t4',
       stdinText: '第一轮问题\n第二轮问题\n',
     });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
@@ -97,11 +97,11 @@ export default defineCase('T4 多轮会话：第二轮请求携带第一轮历�
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t4',
+      agent: 'e2e-t4',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t4');
+    const msgs = await readAgentMessages(api, 'e2e-t4');
     assertTranscriptInvariants(msgs, 'T4');
     assertEq(msgs.filter((m) => msgRoleOf(m) === 'user').length, 2, '落盘应有两条 user 消息');
   } finally {

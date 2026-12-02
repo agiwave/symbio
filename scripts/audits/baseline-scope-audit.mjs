@@ -81,7 +81,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { red, green, dim } from '../color.mjs'
-import { canonicalPath } from '../gate.d/_shared.mjs'
+import { canonicalPath, oldCrate } from '../gate.d/_shared.mjs'
 
 const argv = process.argv.slice(2)
 const rootArg = argv.find((a) => a.startsWith('--root='))
@@ -103,7 +103,9 @@ const META = new Set(['note', 'baseline-allow'])
  * 「清掉 32 格旧债 + 新增 32 格新债」（实测 64 项假红）。
  */
 function normPaths(s) {
-  return String(s).replace(/crates\/symbio-(?:kernel|sdk|contract|deploy|host|server)[^\s|→,)\]]*/g, (p) => canonicalPath(p))
+  const text = String(s)
+  if (text.startsWith(oldCrate('plugin-session'))) return canonicalPath(text)
+  return text.replace(/crates\/symbio-(?:kernel|sdk|contract|deploy|host|server)[^\s|→,)\]]*/g, (p) => canonicalPath(p))
 }
 
 let errors = 0
@@ -404,8 +406,11 @@ function flattenCells(node, prefix = '', out = new Map()) {
 }
 
 function compareLedger(rel, base, now, allow) {
-  const before = flattenCells(base)
-  const after = flattenCells(now)
+  // 基线键里的旧 crate 路径也是历史别名：与 allow 记录同样先折算，再逐格对账。
+  const canonical = (map) =>
+    new Map([...map].map(([cell, value]) => [normPaths(cell), value]))
+  const before = canonical(flattenCells(base))
+  const after = canonical(flattenCells(now))
   for (const [cell, value] of after) {
     if (!before.has(cell)) {
       if (!findAllow(allow.records, '(none)', cell)) {

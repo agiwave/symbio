@@ -15,7 +15,7 @@
  * 这份 schema 变成需要解析器的那一类。
  *
  * 一行一条记录的写法同理：授权行不写成缩进列表，而是每条一个 `principal_<slug>` 键
- * （`principal_main: session/main|reply+define.work|thread_private`）——键名不参与
+ * （`principal_main: agent/main|reply+define.work|thread_private`）——键名不参与
  * 语义，只用来让「一行一个主体」这件事成立，顺序即声明序。
  *
  * ## 键 → 生成物

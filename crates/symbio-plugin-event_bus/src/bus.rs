@@ -20,7 +20,7 @@ use symbio_plugin_api::{EventBusPublisher, EVENT_BUS_RESYNC_MARKER_TYPE};
 use tokio::sync::mpsc;
 use {symbio_plugin_api::plugin_info, symbio_plugin_api::plugin_warn};
 
-/// resync 标记重试次数 × 间隔（20 × 100ms = 2s）——与已退役的转写流（`session/stream`
+/// resync 标记重试次数 × 间隔（20 × 100ms = 2s）——与已退役的转写流（`agent/stream`
 ///，2026-09-23  一起删）同量级。
 const RESYNC_RETRY: usize = 20;
 const RESYNC_RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -82,10 +82,10 @@ impl EventBusPublisher for BusPublisher {
     /// （历史上这里把 `Full` 与 `Closed` 合并成一句 `is_err()` 并静默摘除，
     /// 且不写日志。已退役的转写流当初正是作为这条缺陷的机制级纠正而写的；
     /// 本次把同一条纠正补到本频道。）
-    fn publish(&self, kind: &str, session_id: Option<&str>, data: Value) {
+    fn publish(&self, kind: &str, agent_id: Option<&str>, data: Value) {
         // 载荷按**所有权**搬进信封（零拷贝），整个信封只分配两个小 Map：
         // 出帧路径上因此**没有任何整树遍历**，见 `event_bus_build_envelope`。
-        let frame = PluginFrame::data(event_bus_build_envelope(kind, session_id, data));
+        let frame = PluginFrame::data(event_bus_build_envelope(kind, agent_id, data));
 
         self.publish_frame(frame);
     }

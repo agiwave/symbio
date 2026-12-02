@@ -97,7 +97,7 @@ const PORTS_SRC = `pub(crate) static PORTS: &[PortDecl] = &[
 const READ_SIDE_ROOTS = [
   'crates/symbio-platform/src/sdk',
   'crates/symbio-plugin-api/src',
-  'crates/symbio-plugin-session/src',
+  'crates/symbio-plugin-agent/src',
 ]
 
 const READ_SIDE_SRC = `pub(crate) const PORT_TOOL: &str = "tool";
@@ -536,9 +536,9 @@ test('PTS-006 重试条文文档读不出 ⇒ 红（不得「没读到 ⇒ 没�
 test('PTS-007 读侧出现 `if port == "model"` ⇒ 红（退化用例）', () => {
   const root = fixture()
   try {
-    fs.mkdirSync(path.join(root, 'crates/symbio-plugin-session/src/answer'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'crates/symbio-plugin-agent/src/answer'), { recursive: true })
     fs.writeFileSync(
-      path.join(root, 'crates/symbio-plugin-session/src/answer/bad.rs'),
+      path.join(root, 'crates/symbio-plugin-agent/src/answer/bad.rs'),
       'pub(crate) fn pick(port: &str) -> bool {\n    if port == "model" { true } else { false }\n}\n',
       'utf8',
     )
@@ -585,9 +585,9 @@ test('PTS-007 盖章比较（`stamp.role == Some("reader")`）不判 ⇒ 绿', (
 test('PTS-007 测试文件里的端口比较不判 ⇒ 绿（夹具不是读侧分支）', () => {
   const root = fixture()
   try {
-    fs.mkdirSync(path.join(root, 'crates/symbio-plugin-session/src'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'crates/symbio-plugin-agent/src'), { recursive: true })
     fs.writeFileSync(
-      path.join(root, 'crates/symbio-plugin-session/src/sample.test.rs'),
+      path.join(root, 'crates/symbio-plugin-agent/src/sample.test.rs'),
       'fn response(port: &str) {\n    if port == "model" {}\n}\n',
       'utf8',
     )

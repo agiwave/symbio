@@ -331,7 +331,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     .unwrap();
     assert_eq!(
         m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("session/main"),
+        Some("agent/main"),
         "其余归本机主智能体"
     );
 
@@ -340,7 +340,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
             "m",
             serde_json::json!({
                 "role": "user",
-                "principal": {"kind": "agent", "id": "session/sub-1"}
+                "principal": {"kind": "agent", "id": "agent/sub-1"}
             }),
         ),
         String::new(),
@@ -348,7 +348,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     .unwrap();
     assert_eq!(
         m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("session/sub-1"),
+        Some("agent/sub-1"),
         "属性表带显式主体时原样认下"
     );
 }

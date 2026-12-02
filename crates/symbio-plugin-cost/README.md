@@ -16,7 +16,7 @@ impl: done
 
 | 面 | 交出物 | 谁用 |
 |---|---|---|
-| 视图 | `cost.ledger` → `{ by_principal: { <主体>: { principal, spent_ms, entries } }, total_ms }` | `loop` 的熔断闸门（`tools/tool_executor/breaker.rs`）与 `session` 的 `stats` 成本列 |
+| 视图 | `cost.ledger` → `{ by_principal: { <主体>: { principal, spent_ms, entries } }, total_ms }` | `loop` 的熔断闸门（`tools/tool_executor/breaker.rs`）与 `agent` 的 `stats` 成本列 |
 | 事实 | **无**——读的是信封字段 `cost_ms`，不是载荷 | 装载期 `reads` 因此为空 |
 | 行为 / 工具 / 路由 / 配置 | **无** | — |
 

@@ -9,8 +9,8 @@ import {
   makeHomedir,
   cleanupHomedir,
   nextPort,
-  startRealtimeSession,
-  readSessionMessages,
+  startRealtimeAgent,
+  readAgentMessages,
   sendAndSettle,
   waitFor,
   assert,
@@ -47,8 +47,8 @@ export default defineCase('T50 限流：429 配额超额被限后冷却自动恢
   });
   let cli = null;
   try {
-    const rt = await startRealtimeSession({
-      homedir: hd.homedir, workdir: hd.workdir, session: 'e2e-t50', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+    const rt = await startRealtimeAgent({
+      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t50', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
     });
     cli = rt.cli;
     const sub = rt.sub;
@@ -78,7 +78,7 @@ export default defineCase('T50 限流：429 配额超额被限后冷却自动恢
     let msgs = null;
     await waitFor(
       () => {
-        msgs = readSessionMessages(cli, 'e2e-t50');
+        msgs = readAgentMessages(cli, 'e2e-t50');
         return msgs
           .then((m) => {
             const t = (m ?? []).map((x) => (typeof x.content === 'string' ? x.content : '')).join('\n');

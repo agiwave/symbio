@@ -38,7 +38,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -94,7 +94,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '写一份报告',
         provider: PROVIDER_ID,
-        session: SID_TRUNCATED,
+        agent: SID_TRUNCATED,
         timeoutMs: 60_000,
       });
 
@@ -114,7 +114,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '只凭思考回答',
         provider: PROVIDER_ID,
-        session: SID_COMPLETE,
+        agent: SID_COMPLETE,
         timeoutMs: 60_000,
       });
       assertEq(b.code, 0, '正文空但思考写完的那一轮是回答，不是失败');
@@ -127,11 +127,11 @@ export default defineCase(
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID_TRUNCATED,
+        agent: SID_TRUNCATED,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
-      const msgs = await readSessionMessages(api, SID_TRUNCATED);
+      const msgs = await readAgentMessages(api, SID_TRUNCATED);
       assertTranscriptInvariants(msgs, 'T77-A');
       assert(
         !msgs.some((m) => msgTypeOf(m) === 'text' && (m.content ?? '').includes(DRAFT)),
@@ -141,7 +141,7 @@ export default defineCase(
       // 「不当答案」，不是「当没发生过」——否则这 13K 字符的线索就永久消失了。
       await waitFor(
         async () => {
-          const fresh = await readSessionMessages(api, SID_TRUNCATED);
+          const fresh = await readAgentMessages(api, SID_TRUNCATED);
           return (fresh ?? []).some(
             (m) => msgTypeOf(m) === 'reasoning' && (m.content ?? '').includes(DRAFT),
           );
@@ -149,7 +149,7 @@ export default defineCase(
         { what: '被截断的思考仍作为思考事实入格', timeoutMs: 20_000 },
       );
 
-      const done = await readSessionMessages(api, SID_COMPLETE);
+      const done = await readAgentMessages(api, SID_COMPLETE);
       assertTranscriptInvariants(done, 'T77-B');
       assert(
         done.some((m) => msgTypeOf(m) === 'text' && (m.content ?? '').includes(ANSWER)),

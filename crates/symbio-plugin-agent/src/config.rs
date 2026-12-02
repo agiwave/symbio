@@ -3,14 +3,14 @@
 //! ## 为什么在插件里，而不是 core
 //!
 //! 它不住在宿主内核的 `chat` 模块（`crates/symbio-platform/src/kernel/chat/`），不与那里的
-//! `session_chat` / `chat_node` 并列。但两者性质不同：
+//! `agent_chat` / `chat_node` 并列。但两者性质不同：
 //!
 //! - **协议 schema**（那两个）是**跨插件契约**——agent / local / model 都按同一份
 //!   定义拼 WS 帧与 payload，改了会同时影响多方，因此归核心；
-//! - **本文件是配置**：全仓引用**只在 `crates/symbio-plugin-session/` 内**，前端与 CLI 零镜像，
+//! - **本文件是配置**：全仓引用**只在 `crates/symbio-plugin-agent/` 内**，前端与 CLI 零镜像，
 //!   `lib.rs` 也不导出。它描述的是「本插件自己的旋钮」，不是任何跨插件接口。
 //!
-//! 判据与 `ChatSession` 契约下沉时同一条（见 `chat_session.rs` 模块文档）：
+//! 判据与 `ChatAgent` 契约下沉时同一条（见 `chat_agent.rs` 模块文档）：
 //! **核心架构只保留跨插件共享的抽象，不承载单一模块的内部定义。**
 //! 与 `work` / owner 插件的 `config.rs` 也因此回到同一形态——每个插件把
 //! 「自己的配置」放在自己目录下，配置的定义与它的拥有者不分离。
@@ -84,27 +84,27 @@ pub fn flatten_whole_tree(nodes: &mut [ChatNode], mode: PresentationTree) {
 ///
 /// ## 存储目录
 ///
-/// Session 存储目录**不是**配置项，而是本插件**自己的目录**（装配期由父插件经
+/// Agent 存储目录**不是**配置项，而是本插件**自己的目录**（装配期由父插件经
 /// `PLUGIN_DIR` 告知）：`<本插件目录>`。
-/// 这样 session 存储始终跟随本实例所在的作用域，顶层时是系统级会话、子智能体下
+/// 这样 agent 存储始终跟随本实例所在的作用域，顶层时是系统级会话、子智能体下
 /// 是子树会话，无需任何全局查找。
 ///
 /// ## 已移除字段
 ///
 /// - `storage_dir`：存储根由父插件经 `PLUGIN_DIR` 告知、不可由配置改路径，
 ///   留着只会让人误以为可改；
-/// - `session_id`：全仓零消费者、零赋值。配置本身即按会话目录存放（id 由目录名决定），
+/// - `agent_id`：全仓零消费者、零赋值。配置本身即按会话目录存放（id 由目录名决定），
 ///   再在内容里存一份 id 属自指冗余。
 /// - `store_kind`（及 `StoreKind` 枚举）：在 `file` / `sqlite` / `memory`
 ///   三个后端间选型。sqlite 是「可配置但没人能配置」——前端零引用、默认恒为 `file`、
 ///   不支持子会话清单，且仍需一个磁盘目录放压缩存档；memory 表达的不是「另一种存储」
 ///   而是「要不要持久化」。两者都不是同一件事的第二种实现，且  已裁决
-///   无事实源的驻留方式退场——存储只有磁盘构造点 `store::SessionStore::new`。
+///   无事实源的驻留方式退场——存储只有磁盘构造点 `store::AgentStore::new`。
 ///
 /// 旧配置里残留的上述键会被 serde 静默忽略（本结构未开 `deny_unknown_fields`），
 /// 无需数据迁移。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SessionConfig {
+pub struct AgentConfig {
     /// 最大保存会话轮数（每一轮以一个 User 消息开始）
     #[serde(default = "default_max_messages")]
     pub max_messages: usize,
@@ -187,7 +187,7 @@ pub struct SessionConfig {
     /// 前端承担。代价被三个上界钉住（间隔 / 最少轮次 / 每轮次数），要恢复打断式
     /// 汇报把本开关打开即可——判定与措辞的代码路径都在。
     ///
-    /// ## 为什么它在 session 的配置面
+    /// ## 为什么它在 agent 的配置面
     ///
     /// 「什么时候该打断用户」是**编排**的判断（它要读会话状态：静默时长、轮次、
     /// 已汇报次数），不是措辞插件的策略——`compose` 只负责把给它的现状说成人话。
@@ -212,7 +212,7 @@ pub struct SessionConfig {
     /// 「什么时候该打断」的三个上界（第一个轮边界就够格 ⇒ `1`）。
     #[serde(default = "default_progress_min_rounds")]
     pub progress_min_rounds: u32,
-    /// 汇报债行的**派发租约**（毫秒）。这是策略，不是机制常数：`session.progress`
+    /// 汇报债行的**派发租约**（毫秒）。这是策略，不是机制常数：`agent.progress`
     /// 行把它原样交给 `DebtSpec`，本文件是它的唯一 owner。
     #[serde(default = "default_progress_lease_ms")]
     pub progress_lease_ms: u64,
@@ -285,7 +285,7 @@ pub fn default_progress_max_attempts() -> u32 {
     1
 }
 
-impl SessionConfig {
+impl AgentConfig {
     /// 生效的建树策略：认不出的写法按出厂默认 [`PresentationTree::Grouped`] 处理。
     ///
     /// 读侧容错与 `verbosity` 同纪律：手写 `PLUGIN.yml` 写错、或写了尚未生效的档，
@@ -299,7 +299,7 @@ impl SessionConfig {
     }
 }
 
-impl Default for SessionConfig {
+impl Default for AgentConfig {
     fn default() -> Self {
         Self {
             max_messages: default_max_messages(),

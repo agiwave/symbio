@@ -1,4 +1,4 @@
-//! 上下文压缩能力包 —— **横向扩展**：不认识 session，也不改环。
+//! 上下文压缩能力包 —— **横向扩展**：不认识 agent，也不改环。
 //!
 //! | 面 | 用在哪 | 谁读 |
 //! |---|---|---|
@@ -7,17 +7,17 @@
 //!
 //! ## 它落的那条事实
 //!
-//! `session.consolidated`（`message × progressed`）——**已有种类**，声明 owner 是
-//! `crates/symbio-plugin-session/src/declarations.rs:27`。重建面把它当「整段被摘要
-//! 取代」折叠（session 的 `rebuild`），所以压缩节点在界面上是折叠叶
+//! `agent.consolidated`（`message × progressed`）——**已有种类**，声明 owner 是
+//! `crates/symbio-plugin-agent/src/declarations.rs:27`。重建面把它当「整段被摘要
+//! 取代」折叠（agent 的 `rebuild`），所以压缩节点在界面上是折叠叶
 //! （`NodeKind::Notice` + `style_tag = compression`），读侧零改动。
 //!
-//! **已知项**：声明的 owner 与写方分离（session 声明、compact 写）。是否要求写方
+//! **已知项**：声明的 owner 与写方分离（agent 声明、compact 写）。是否要求写方
 //! 也声明同一格，等 E-009 / CS-007 裁。
 //!
 //! ## 它不做什么
 //!
-//! - 不改 `session.config`（阈值住本 crate）；
+//! - 不改 `agent.config`（阈值住本 crate）；
 //! - 不往 `plugin-api` 加契约或常量（种类名写字面量，注释指向声明点）；
 //! - 未超阈值**不落事实**：那是「没做」，不是一条领域事实——执行体照常返回成功，
 //!   环照常还债。

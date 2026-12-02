@@ -14,7 +14,7 @@ import './_selfrun.mjs';
 // | 断言 | 唯一能看见它的地方 |
 // |---|---|
 // | 超限不炸轮：33 调用的响应照常走完（CLI 退出 0、收束正文在） | CLI stdout / 退出码 |
-// | 33 个 tool_call 全部终态、33 个结果子节点成对（工具终态不变量） | 生产读出口 `readSessionMessages` |
+// | 33 个 tool_call 全部终态、33 个结果子节点成对（工具终态不变量） | 生产读出口 `readAgentMessages` |
 // | 被丢弃的调用带 `overflow_dropped` 成因 + 反馈正文（不混进 not_executed） | 同上（meta + content） |
 // | **模型看得见反馈**：下一次请求的工具结果里带着超限提示 | mock-llm `/_requests` 回读 |
 //
@@ -25,7 +25,7 @@ import {
   cleanupHomedir,
   runCli,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   dialogFaceOff,
   nextPort,
   waitFor,
@@ -39,7 +39,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t48';
+const AID = 'e2e-t48';
 const CAP = 32; // 与 `MAX_TOOL_CALLS_PER_RESPONSE` 同值（守卫语义的对照锚）
 const TOTAL = CAP + 1; // 33 个调用：前 32 执行，第 33 丢弃
 
@@ -87,7 +87,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '发起风暴：一口气列出目录',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
       assert(
@@ -99,12 +99,12 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T48');
         const toolCalls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
         assertEq(toolCalls.length, TOTAL, `转写应有 ${TOTAL} 个 tool_call 节点`);

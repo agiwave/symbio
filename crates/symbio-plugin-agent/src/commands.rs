@@ -1,23 +1,23 @@
-//! 会话与消息的**变更入口**（session 域内的写语义）
+//! 会话与消息的**变更入口**（agent 域内的写语义）
 //!
 //! 「改写一条消息 / 截断 / 清空 / 切换分支 / 新建或覆盖一个会话 / 删除会话」
 //! 这六件事——**它们的实现住在这里**，是「谁能改会话」这个问题的唯一答案。
 //!
 //! ## 它不是什么
 //!
-//! 不是第二条协议：VDFS（`<根>/session` 的 `write` / `delete` / `action`）与
+//! 不是第二条协议：VDFS（`<根>/agent` 的 `write` / `delete` / `action`）与
 //! 编排入口（`chat/send` 的落库）都只是**调用方**，最终都落到本文件的五个方法上。
 //! 从前它们住在 `plugin/vdfs_provider.rs`（随旧路由整体迁到 VDFS 时的落点），
 //! 于是**适配层持有写语义**：改一条消息的合法边界要去协议适配文件里找，
 //! 写路径的守卫也没法在一处收口。本域把它们收回来，provider 只留
 //! 「按 path 定位资源域 → 翻译请求 → 委托本域 → 投递变更」。
 //!
-//! ## 为什么领域层里会出现 `impl SessionPlugin`
+//! ## 为什么领域层里会出现 `impl AgentPlugin`
 //!
-//! 六个方法都是 `SessionPlugin` 的方法（它们要握手头的存储单例、活跃状态表与
+//! 六个方法都是 `AgentPlugin` 的方法（它们要握手头的存储单例、活跃状态表与
 //! 转写出口）。Rust 允许 inherent impl 分散在 crate 内任意模块，本仓一贯如此
 //! （`orchestrator/` / `chat_loop/` / `plugin/vdfs_provider.rs` 都各有自己的块）。
-//! 因此本域**唯一**允许引用汇编层的符号是 `SessionPlugin` **类型本身**：
+//! 因此本域**唯一**允许引用汇编层的符号是 `AgentPlugin` **类型本身**：
 //! 不得引用 `plugin` 域的函数 / 常量——领域对「插件状态容器」的读取经它自己的
 //! `pub(crate)` 字段与方法，而不是经汇编层的入口。
 //!
@@ -29,10 +29,10 @@
 //! （地址 → 回执 + 变更帧）比直接调本域方法更接近真实调用面。故本域不另立
 //! 测试文件，避免同一段语义被两处用例各自钉一遍（见 `docs/104-module-layout.md` §2）。
 
-use super::chat_session::MessageChange;
-use super::paths::session_id_from_new_path;
-use super::plugin::SessionPlugin;
-use super::types::Session;
+use super::chat_agent::MessageChange;
+use super::paths::agent_id_from_new_path;
+use super::plugin::AgentPlugin;
+use super::types::Agent;
 use serde_json::{json, Value};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequestExt};
@@ -44,15 +44,15 @@ use symbio_platform::kernel::vdfs::{
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
 
-impl SessionPlugin {
+impl AgentPlugin {
     // ==================== 会话本体：新建 / 覆盖 ====================
 
     /// 会话写入（`<id>` 具名覆盖 / 挂载根新建）——**同一份 upsert 实现**。
     ///
-    /// 覆盖分支的浅合并与 `session/update` 路由**共用**
-    /// [`Session::merge_metadata_object`]（不是"语义相同"，是同一份代码）。
+    /// 覆盖分支的浅合并与 `agent/update` 路由**共用**
+    /// [`Agent::merge_metadata_object`]（不是"语义相同"，是同一份代码）。
     /// 新建分支另有一层优先级（路径名 → 显式 `title`）。
-    pub(crate) async fn session_upsert(
+    pub(crate) async fn agent_upsert(
         &self,
         ctx: &VdfsContext,
         path: &str,
@@ -83,13 +83,13 @@ impl SessionPlugin {
         // 寻址：**具名目标的地址末段就是会话 id**；写挂载根（无名目标）没有 id。
         // 会话 id 从来就是路径末段原样，这里只是把「怎么从地址得到 id」收成一处
         // ——两处各写一遍，改地址方案时必漏一边。
-        let named = session_id_from_new_path(path);
-        // 目标已存在吗？判据就用 `session_of`——磁盘 / 内存 / 嵌套三种驻留它都认，
+        let named = agent_id_from_new_path(path);
+        // 目标已存在吗？判据就用 `agent_of`——磁盘 / 内存 / 嵌套三种驻留它都认，
         // 不另立一份「存在性探测」（那会与寻址逻辑分叉，且漏掉内存驻留）。
         // `NotFound` 之外的错误照实上抛：一次 IO 抖动不该被讲成「会话不存在」。
         let existing = match named.as_deref() {
-            Some(id) => match self.session_of(id).await {
-                Ok(session) => Some(session),
+            Some(id) => match self.agent_of(id).await {
+                Ok(agent) => Some(agent),
                 Err(VdfsError::NotFound(_)) => None,
                 Err(e) => return Err(e),
             },
@@ -105,12 +105,12 @@ impl SessionPlugin {
         //
         // `create` **只回答「不存在时怎么办」**（`VdfsRequest::Write` 的 `create`
         // 位表）：目标已存在时它是**覆盖**，控制流因此落到下面的覆盖分支。
-        // CLI 的「新建 / 改元数据」于是是同一次调用，正是旧 `session/update`
+        // CLI 的「新建 / 改元数据」于是是同一次调用，正是旧 `agent/update`
         // 的 upsert 语义。
         //
         // id 从哪来取决于**目标形态**：
         //
-        // - **具名目标**（`<根>/session/<名字>`）：**就地创建**，名字就是 id
+        // - **具名目标**（`<根>/agent/<名字>`）：**就地创建**，名字就是 id
         //   ——这是 VDFS 的通用规则（`vdfs_service::entry::id_of` 同义：
         //   「有名字时 id 来自地址，没名字时 id 由 provider 生成」）。CLI 的
         //   「客户端指定会话 id」正是靠它表达，不再需要一条专用路由。
@@ -122,9 +122,9 @@ impl SessionPlugin {
             let anonymous = named.is_none();
             let id = match named {
                 Some(id) => id,
-                None => self.new_session_id().await,
+                None => self.new_agent_id().await,
             };
-            let mut session = Session::new(&id);
+            let mut agent = Agent::new(&id);
             let mut meta = serde_json::Map::new();
             // 使用方给的 metadata（草稿态选择的 workdir / agent / model / mode…）。
             //
@@ -138,7 +138,7 @@ impl SessionPlugin {
                 }
             }
             // 标题只认**显式** `title`（或 metadata 里的 `title` 键）：
-            // 名字已经是 id，拿它当标题会让 `--session cli18f3a2` 这类机器生成的
+            // 名字已经是 id，拿它当标题会让 `--agent cli18f3a2` 这类机器生成的
             // id 直接变成侧栏标题。无标题时由 `display_title` 从首条消息派生
             // （那条规则只有一处实现，使用方不预造）。
             if let Some(t) = obj.get("title").and_then(Value::as_str) {
@@ -148,14 +148,14 @@ impl SessionPlugin {
             }
             meta.entry("created_via".to_string())
                 .or_insert_with(|| Value::String("vdfs".to_string()));
-            session.metadata = Value::Object(meta);
-            session.updated_at = clock_now_ms();
-            self.save_session(&session)
+            agent.metadata = Value::Object(meta);
+            agent.updated_at = clock_now_ms();
+            self.save_agent(&agent)
                 .await
                 .map_err(vdfs_from_plugin_error)?;
             // 创建即登记：会话诞生的那一刻声明主体行，运行期装配点
             // 只在身份被显式改写时做幂等兜底。
-            self.bind_session_identity(&session).await;
+            self.bind_agent_identity(&agent).await;
             self.notify_change(&id);
             return Ok(VdfsResponse::Write(VdfsWriteResponse {
                 name: anonymous.then_some(id),
@@ -176,27 +176,27 @@ impl SessionPlugin {
             VdfsError::invalid("写会话挂载根需要 create 意图：目录自身没有可覆盖的目标")
         })?;
         // 前面已经取过一次（存在性判据），这里复用同一份，不重复读盘
-        let mut session = match existing {
-            Some(session) => session,
-            None => self.session_of(&id).await?,
+        let mut agent = match existing {
+            Some(agent) => agent,
+            None => self.agent_of(&id).await?,
         };
-        // 浅合并 —— `Session::merge_metadata_object` 是 metadata 写入的**唯一**实现。
-        // 身份键（`agent_id` / `parent_session_id`）若被改写，登记行随后换到新主体；
+        // 浅合并 —— `Agent::merge_metadata_object` 是 metadata 写入的**唯一**实现。
+        // 身份键（`agent_id` / `parent_agent_id`）若被改写，登记行随后换到新主体；
         // 其余键（title / workdir / mode…）不碰绑定面。
         let identity_touched = match value.get("metadata") {
             Some(Value::Object(meta)) => {
-                meta.contains_key("agent_id") || meta.contains_key("parent_session_id")
+                meta.contains_key("agent_id") || meta.contains_key("parent_agent_id")
             }
             Some(_) => true,
             None => false,
         };
-        session.merge_metadata_object(&value);
-        session.updated_at = clock_now_ms();
-        self.save_session(&session)
+        agent.merge_metadata_object(&value);
+        agent.updated_at = clock_now_ms();
+        self.save_agent(&agent)
             .await
             .map_err(vdfs_from_plugin_error)?;
         if identity_touched {
-            self.bind_session_identity(&session).await;
+            self.bind_agent_identity(&agent).await;
         }
         // 资源变更（标题 / metadata）走粗粒度信号：消费方重拉清单收敛。
         // 不带节点视图，见 `symbio_platform::sdk::vdfs::host::vdfs_notify_change`。
@@ -214,7 +214,7 @@ impl SessionPlugin {
     ///
     /// ## 为什么是短 id
     ///
-    /// 会话 id 会**直接出现在用户视野里**：它是 VDFS 的目录名（`.symbio/session/<id>`），
+    /// 会话 id 会**直接出现在用户视野里**：它是 VDFS 的目录名（`.symbio/agent/<id>`），
     /// 会话列表、地址栏、分享时都要读它。此前用 `Uuid::new_v4().to_string()`（36 字符
     /// 带连字符），既难读也难抄。
     ///
@@ -230,12 +230,12 @@ impl SessionPlugin {
     /// 8 位十六进制 = 32 bit。桌面应用的会话量级（数百）碰撞概率可忽略，但 id
     /// 同时是**磁盘目录名**——撞上就是新建失败，属于用户可见错误。故生成后查一次
     /// 目录，命中则重摇（上限内），把概率问题变成确定性检查。
-    pub(crate) async fn new_session_id(&self) -> String {
+    pub(crate) async fn new_agent_id(&self) -> String {
         let store = self.get_store().await.ok();
         for _ in 0..8 {
             let id = symbio_plugin_api::llm_short_id();
             let taken = match &store {
-                Some(s) => s.session_dir(&id).is_some(),
+                Some(s) => s.agent_dir(&id).is_some(),
                 None => false,
             };
             if !taken {
@@ -281,7 +281,7 @@ impl SessionPlugin {
     /// 的序号是原样沿用的，不会重排既有消息。）
     pub(crate) async fn patch_message(
         &self,
-        session_id: &str,
+        agent_id: &str,
         mid: &str,
         patch: &cm::ChatNode,
     ) -> Result<cm::ChatNode, PluginError> {
@@ -291,8 +291,8 @@ impl SessionPlugin {
                 patch.id
             )));
         }
-        let chat_session = self.open_chat_session(session_id).await?;
-        let mut messages = chat_session.get_messages().await?;
+        let chat_agent = self.open_chat_agent(agent_id).await?;
+        let mut messages = chat_agent.get_messages().await?;
 
         let Some(existing) = messages.iter_mut().find(|m| m.id == mid) else {
             return Err(PluginError::NotFound(format!("消息不存在: {mid}")));
@@ -360,13 +360,13 @@ impl SessionPlugin {
         // **顺序反转**（ 决策 2）：变更经唯一写入口 `apply` 落——事实先落、
         // 列表随后折叠写入。旧形态是「先写缓存、再补一条事实」，事实是事后补的，
         // 所以它天然是可选项；收进 `apply` 之后「改了列表却没落事实」表达不出来。
-        chat_session
+        chat_agent
             .apply(MessageChange::Edited(vec![updated.clone()]))
             .await?;
         // 变更：一条**完整消息**帧——`content` 的语义是整条替换，正是"这次编辑"
         // 要说的事（不需要先删再建：删除帧表达的是"这个节点没了"，而编辑后它还在）。
         self.active_mgr
-            .transcript_apply(session_id, updated.clone())
+            .transcript_apply(agent_id, updated.clone())
             .await;
         Ok(updated)
     }
@@ -381,11 +381,11 @@ impl SessionPlugin {
     /// 留下痕迹（发了 `truncated` 会让消费者从一条并不存在的节点起截断，把整个列表清空）。
     pub(crate) async fn truncate_messages(
         &self,
-        session_id: &str,
+        agent_id: &str,
         mid: &str,
     ) -> Result<Vec<String>, PluginError> {
-        let chat_session = self.open_chat_session(session_id).await?;
-        let messages = chat_session.get_messages().await?;
+        let chat_agent = self.open_chat_agent(agent_id).await?;
+        let messages = chat_agent.get_messages().await?;
 
         // 定位截断起点：被删的是「它及其之后的所有消息」——一个动作。
         let deleted_ids: Vec<String> = match messages.iter().position(|m| m.id == mid) {
@@ -398,7 +398,7 @@ impl SessionPlugin {
         // n 条事实，n 随消息量增长，而事实网格的价值正在于「一件事一个键」。
         // 空列表不落格（`apply` 里 `removed` 自己判）：「什么都没删」不该在事实源上
         // 留下痕迹，与下面不发变更帧同一条判据。
-        chat_session
+        chat_agent
             .apply(MessageChange::Removed(deleted_ids.clone()))
             .await?;
         // 变更：转写的**尾部区间**没了——逐条删除帧（`status = removed`）。协议里
@@ -410,9 +410,7 @@ impl SessionPlugin {
                 .iter()
                 .map(|id| symbio_plugin_api::llm_removed_frame(id))
                 .collect();
-            self.active_mgr
-                .transcript_apply_all(session_id, frames)
-                .await;
+            self.active_mgr.transcript_apply_all(agent_id, frames).await;
         }
         Ok(deleted_ids)
     }
@@ -436,7 +434,7 @@ impl SessionPlugin {
     /// 带 `produced_by`，且不许悬空）。没有它 = 这一支从未诞生 = 不能选它读。
     pub(crate) async fn switch_branch(
         &self,
-        session_id: &str,
+        agent_id: &str,
         mid: &str,
         to: &str,
         actor: &str,
@@ -446,8 +444,8 @@ impl SessionPlugin {
         use symbio_platform::kernel::event::{Entity, Verb};
         use symbio_plugin_api::events::EVENT_SCOPE_BRANCH;
         use symbio_plugin_api::FactDraft;
-        let chat_session = self.open_chat_session(session_id).await?;
-        let messages = chat_session.get_messages().await?;
+        let chat_agent = self.open_chat_agent(agent_id).await?;
+        let messages = chat_agent.get_messages().await?;
         let target = messages
             .iter()
             .find(|m| m.id == mid)
@@ -474,7 +472,7 @@ impl SessionPlugin {
             return Ok(());
         }
 
-        let source = self.fact_source(session_id).await?;
+        let source = self.fact_source(agent_id).await?;
         let snapshot = source.range(0);
         let carrier = snapshot.iter().find(|e| {
             e.kind == EVENT_SCOPE_BRANCH
@@ -521,15 +519,13 @@ impl SessionPlugin {
         // 跟着选中态走）。发一批完整消息帧——**不经 `apply`**：这次动作改的是选择格，
         // 不是任何一条消息，落 `message.edited` 会给一条没变过的消息开出第二个 owner。
         // 重新读一遍取**重建盖好章**的那份，交出去的就是下一次整份重读会看到的同一批节点。
-        let stamped = chat_session.get_messages().await?;
+        let stamped = chat_agent.get_messages().await?;
         let frames: Vec<cm::ChatNode> = candidates
             .iter()
             .filter_map(|c| stamped.iter().find(|m| m.id == *c))
             .map(symbio_platform::sdk::llm::round::llm_message_frame)
             .collect();
-        self.active_mgr
-            .transcript_apply_all(session_id, frames)
-            .await;
+        self.active_mgr.transcript_apply_all(agent_id, frames).await;
         Ok(())
     }
 
@@ -542,7 +538,7 @@ impl SessionPlugin {
     /// 节点入队并按空闲规则开轮——与 `write(<A>/inbox)` 用的是同一个开轮单元。
     pub(crate) async fn retry_branch(
         &self,
-        session_id: &str,
+        agent_id: &str,
         mid: &str,
         actor: &str,
     ) -> Result<cm::ChatNode, PluginError> {
@@ -550,8 +546,8 @@ impl SessionPlugin {
         use symbio_plugin_api::events::EVENT_SCOPE_BRANCH;
         use symbio_plugin_api::FactDraft;
 
-        let chat_session = self.open_chat_session(session_id).await?;
-        let messages = chat_session.get_messages().await?;
+        let chat_agent = self.open_chat_agent(agent_id).await?;
+        let messages = chat_agent.get_messages().await?;
         let origin = messages
             .iter()
             .find(|m| m.id == mid)
@@ -564,7 +560,7 @@ impl SessionPlugin {
         }
 
         // 新根 id = 新一条用户消息的节点 id。它同时是转写里的地址末段，撞上就是
-        // 两条消息一个名字——与 `new_session_id` 一样先查再落。
+        // 两条消息一个名字——与 `new_agent_id` 一样先查再落。
         let mut new_id = String::new();
         for _ in 0..8 {
             let candidate = symbio_plugin_api::llm_short_id();
@@ -577,7 +573,7 @@ impl SessionPlugin {
             new_id = uuid::Uuid::new_v4().to_string();
         }
 
-        let source = self.fact_source(session_id).await?;
+        let source = self.fact_source(agent_id).await?;
         let anchor = source
             .range(0)
             .last()
@@ -620,89 +616,85 @@ impl SessionPlugin {
     ///
     /// 根会话声明会话面缺省行；委派子会话声明「父行 ∩ 自己的声明」——父主体的
     /// 取值与运行期 `delegating_principal_in` 共用同一份实现（
-    /// [`super::chat_session::delegating_principal_in`]），两处不会分叉成
+    /// [`super::chat_agent::delegating_principal_in`]），两处不会分叉成
     /// 「登记挂 A、运行期判 B」。
     ///
     /// 登记以**会话 id** 为持有人：同一会话换主体只替换这一条（旧行先撤），
-    /// 删除会话时整册回收（[`Self::delete_session_internal`]）。
-    async fn bind_session_identity(&self, session: &Session) {
-        let principal = symbio_plugin_api::principal_of(
-            session.metadata.get("agent_id").and_then(Value::as_str),
-        );
+    /// 删除会话时整册回收（[`Self::delete_agent_internal`]）。
+    async fn bind_agent_identity(&self, agent: &Agent) {
+        let principal =
+            symbio_plugin_api::principal_of(agent.metadata.get("agent_id").and_then(Value::as_str));
         let Ok(store) = self.get_store().await else {
             return;
         };
-        match super::chat_session::delegating_principal_in(&store, session).await {
+        match super::chat_agent::delegating_principal_in(&store, agent).await {
             Some(parent) => {
-                symbio_platform::sdk::authz::bind_inheriting(&session.id, &principal, &parent)
+                symbio_platform::sdk::authz::bind_inheriting(&agent.id, &principal, &parent)
             }
-            None => symbio_platform::sdk::authz::bind_root(&session.id, &principal),
+            None => symbio_platform::sdk::authz::bind_root(&agent.id, &principal),
         }
     }
 
     /// worker 进程从持久化委派链恢复本会话的有效身份行。
-    pub(crate) async fn restore_session_identity(
-        &self,
-        session_id: &str,
-    ) -> Result<(), PluginError> {
+    pub(crate) async fn restore_agent_identity(&self, agent_id: &str) -> Result<(), PluginError> {
         let store = self.get_store().await?;
         let mut chain = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut current = store
-            .load_session_checked(session_id)
+            .load_agent_checked(agent_id)
             .await?
-            .ok_or_else(|| PluginError::NotFound(format!("会话不存在: {session_id}")))?;
+            .ok_or_else(|| PluginError::NotFound(format!("会话不存在: {agent_id}")))?;
         loop {
             if !seen.insert(current.id.clone()) {
                 return Err(PluginError::ValidationError(format!(
-                    "会话 {session_id} 的委派链存在环"
+                    "会话 {agent_id} 的委派链存在环"
                 )));
             }
-            let parent_id = current.parent_session_id().map(str::to_string);
+            let parent_id = current.parent_agent_id().map(str::to_string);
             chain.push(current);
             let Some(parent_id) = parent_id else {
                 break;
             };
             current = store
-                .load_session_checked(&parent_id)
+                .load_agent_checked(&parent_id)
                 .await?
                 .ok_or_else(|| PluginError::NotFound(format!("委派父会话不存在: {parent_id}")))?;
         }
 
-        let mut parent: Option<&Session> = None;
-        for session in chain.iter().rev() {
+        let mut parent: Option<&Agent> = None;
+        for agent in chain.iter().rev() {
             let principal = symbio_plugin_api::principal_of(
-                session.metadata.get("agent_id").and_then(Value::as_str),
+                agent.metadata.get("agent_id").and_then(Value::as_str),
             );
             if let Some(parent) = parent {
                 let parent_principal = symbio_plugin_api::principal_of(
                     parent.metadata.get("agent_id").and_then(Value::as_str),
                 );
                 symbio_platform::sdk::authz::bind_inheriting(
-                    &session.id,
+                    &agent.id,
                     &principal,
                     &parent_principal,
                 );
             } else {
-                symbio_platform::sdk::authz::bind_root(&session.id, &principal);
+                symbio_platform::sdk::authz::bind_root(&agent.id, &principal);
             }
-            parent = Some(session);
+            parent = Some(agent);
         }
         Ok(())
     }
 
     /// 会话的**全部后代 id**——删除父会话时整棵子树一并消失，登记面按同一棵树回收。
     ///
-    /// 子会话按 `metadata.parent_session_id` 存在父目录的 `sessions/` 下，可能多层；
+    /// 子会话按 `metadata.parent_agent_id` 存在父目录的 `agents/` 下，可能多层；
     /// 枚举失败只跳过该层（回收尽力而为，不影响删除本身）。
-    async fn descendant_session_ids(&self, session_id: &str) -> Vec<String> {
+    async fn descendant_agent_ids(&self, agent_id: &str) -> Vec<String> {
         let Ok(store) = self.get_store().await else {
             return Vec::new();
         };
         let mut ids = Vec::new();
-        let mut stack = vec![session_id.to_string()];
+        let mut stack = vec![agent_id.to_string()];
         while let Some(id) = stack.pop() {
-            let Ok(children) = store.list_sub_sessions(&id).await else {
+            let Ok(children) = store.list_sub_agents(&id).await else {
                 continue;
             };
             for child in children {
@@ -721,18 +713,15 @@ impl SessionPlugin {
     /// 删除会话的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
     ///
     /// 唯一入口是 [`symbio_platform::kernel::vdfs::provider::VdfsProvider::dispatch`] 的两条 `Delete` 分支（会话本体
-    /// 与 `sub_session_at` 的子会话），两者语义相同，共用这一份实现。
+    /// 与 `sub_agent_at` 的子会话），两者语义相同，共用这一份实现。
     ///
     /// ## 为什么没有第二条删除路径
     ///
-    /// `session/clear` 路由已退役（它曾是第二个消费方）——两个入口对同一件事
+    /// `agent/clear` 路由已退役（它曾是第二个消费方）——两个入口对同一件事
     /// 就是两条会各自漂移的实现，VDFS 侧本来就已经完整具备这个能力。
-    pub(crate) async fn delete_session_internal(
-        &self,
-        session_id: &str,
-    ) -> Result<(), PluginError> {
+    pub(crate) async fn delete_agent_internal(&self, agent_id: &str) -> Result<(), PluginError> {
         // 删除前先 abort 该会话的活跃任务
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         // 删除是终态：这里可以直接取走信号（与中止动作不同——中止只置位，
         // 因为本轮之后还有派发；删除之后没有下一笔）。
         let signal = state
@@ -744,25 +733,25 @@ impl SessionPlugin {
             signal.abort();
         }
         // 清理活跃条目
-        self.active_mgr.sessions.write().await.remove(session_id);
+        self.active_mgr.agents.write().await.remove(agent_id);
 
         // 子会话随父目录一起删除：登记面也按会话回收，所以在删除**前**
         // 先把后代 id 记下来——删完之后磁盘上不再有可枚举的来源。
-        let descendants = self.descendant_session_ids(session_id).await;
+        let descendants = self.descendant_agent_ids(agent_id).await;
 
         let store = self.get_store().await?;
-        store.delete_session(session_id).await?;
+        store.delete_agent(agent_id).await?;
         // 登记行随会话同寿：删除成功后才回收（删除失败时会话仍在，行也该仍在）。
-        symbio_platform::sdk::authz::unbind_session(session_id);
+        symbio_platform::sdk::authz::unbind_agent(agent_id);
         for id in descendants {
-            symbio_platform::sdk::authz::unbind_session(&id);
+            symbio_platform::sdk::authz::unbind_agent(&id);
         }
 
         // VDFS 实时链路（provider 侧变更广播 → watch 的 sink → 总线 kind="vdfs"）：
-        // 前端据此把该会话从清单移除。session/clear 与 VDFS 删除两条删除路径共用此处。
-        // 作用域按**路径前缀**分流（子会话落在 `<sid>/subsession/…` 之下），因此这里
+        // 前端据此把该会话从清单移除。agent/clear 与 VDFS 删除两条删除路径共用此处。
+        // 作用域按**路径前缀**分流（子会话落在 `<aid>/subagent/…` 之下），因此这里
         // 不再需要实体时代的 `parent_id` 载荷——也不必为发事件多读一次盘。
-        self.notify_change(session_id);
+        self.notify_change(agent_id);
 
         Ok(())
     }

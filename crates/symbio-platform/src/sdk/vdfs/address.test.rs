@@ -10,12 +10,12 @@ fn join_addr_normalizes_both_sides() {
     assert_eq!(join_addr("@root", ""), "@root");
     assert_eq!(join_addr("@root/", "/"), "@root");
     assert_eq!(
-        join_addr("@root/session", "abc/MEMORY.md"),
-        "@root/session/abc/MEMORY.md"
+        join_addr("@root/agent", "abc/MEMORY.md"),
+        "@root/agent/abc/MEMORY.md"
     );
-    assert_eq!(join_addr("@root/session/", "/abc/"), "@root/session/abc");
-    assert_eq!(join_addr("", "session/x"), "session/x");
-    assert_eq!(join_addr("  ", "session/x"), "session/x");
+    assert_eq!(join_addr("@root/agent/", "/abc/"), "@root/agent/abc");
+    assert_eq!(join_addr("", "agent/x"), "agent/x");
+    assert_eq!(join_addr("  ", "agent/x"), "agent/x");
 }
 
 /// 父地址首部的 `/` 是绝对锚点，必须被子地址带走

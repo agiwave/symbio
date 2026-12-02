@@ -394,8 +394,8 @@ fn open_container_effects_reach_both_deliveries() {
     ]);
     let mut item = VdfsNode::file("x", "X", VdfsAccess::READ_WRITE)
         .with_schema(json!({ "actions": actions.clone() }));
-    let mut draft = VdfsNode::dir("session", "会话", VdfsAccess::dir(true, true)).with_new_type(
-        Some(VdfsNewType::new("session", "会话").with_schema(json!({ "actions": actions }))),
+    let mut draft = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true)).with_new_type(
+        Some(VdfsNewType::new("agent", "会话").with_schema(json!({ "actions": actions }))),
     );
 
     inject_actions(&mut item);

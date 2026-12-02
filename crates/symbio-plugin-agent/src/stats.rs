@@ -1,4 +1,4 @@
-//! `session/stats` —— v2 事实源的**只读读数口**。
+//! `agent/stats` —— v2 事实源的**只读读数口**。
 //!
 //! 背景：SLO §1.2 的四列（时延 / 兜底 / 成本 / 断点）由本插件投影与能力包视图
 //! 算得出，
@@ -10,7 +10,7 @@
 //!
 //! ## 两个文件的分工（判据：这一段错了谁会红）
 //!
-//! - 本文件：**出口形状与取数**——`TierRow` / `SessionStats` / `ViewerRequest` 这些
+//! - 本文件：**出口形状与取数**——`TierRow` / `AgentStats` / `ViewerRequest` 这些
 //!   契约字段，以及「读哪些会话、快照怎么来」的取数与路由。它出错，红的是
 //!   **读不到 / 字段缺**；
 //! - [`stats_reading`]：**读数装配**——把投影值排成每一格（可见域、承诺列、实例级
@@ -26,7 +26,7 @@
 //!   只做「取数 + 排版」。否则同一份事实会长出两套口径，读数与投影静默漂移，
 //!   而两边都自称是 SLO。**不变量同理**：清单只调 `check_all`，宽限与预算判据
 //!   由 core 定（本处不复判）。
-//! - **真·只读**：事实由存储层以**值**交回（`SessionStore::snapshot` / 部署级
+//! - **真·只读**：事实由存储层以**值**交回（`AgentStore::snapshot` / 部署级
 //!   扫描），本模块不拼路径、不开文件、不取令牌。存储层只读打开：不创建文件、
 //!   不截断撕裂尾行——截断是**写方**的恢复语义，读方顺手做会与正在落行的写方
 //!   撞车（append 模式下截断后剩下的字节接在新 EOF ⇒ 那一行静默损坏）
@@ -57,7 +57,7 @@ use symbio_platform::sdk::invariants::check_all;
 
 use crate::projections::checkpoint::checkpoint;
 
-use super::plugin::SessionPlugin;
+use super::plugin::AgentPlugin;
 use super::route_guard::{require_sid, viewer_of};
 use super::stats_reading::{
     capability_views, commitments_reading, content_scope_of, fleet_reading, panel_of, usage_section,
@@ -87,9 +87,9 @@ pub(crate) struct TierRow {
 
 /// 会话级读数（四列同源）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct SessionStats {
+pub(crate) struct AgentStats {
     /// 会话 id。
-    pub session_id: String,
+    pub agent_id: String,
     /// 事实源在不在。不在 = 这个会话还没跑过一轮，全零读数是**有据的零**，
     /// 不是错误（读方不该为了读而创建文件）。
     pub has_wal: bool,
@@ -99,7 +99,7 @@ pub(crate) struct SessionStats {
     /// ## 键由登记表决定
     ///
     /// 本插件不认识任何一列的键名或形状：owner 在自己的 crate 里 `submit_reports!`
-    /// 一条登记，下一次读数就多一格。`#[serde(flatten)]` 把这些键抬到 `session/stats`
+    /// 一条登记，下一次读数就多一格。`#[serde(flatten)]` 把这些键抬到 `agent/stats`
     /// 顶层，于是**出口顶层键集合 == 已登记 `slot` 集合**是构造保证（全装配判据见
     /// `crates/symbio` 的 `report_columns_acceptance`）。
     ///
@@ -231,7 +231,7 @@ pub(crate) struct SessionStats {
     ///
     /// ## 读不到的时候给什么
     ///
-    /// `may_read = false` ⇒ `{ wals: 0, sessions: 0 }`（与四列同族的空，不给零值
+    /// `may_read = false` ⇒ `{ wals: 0, agents: 0 }`（与四列同族的空，不给零值
     /// 条目：不给读的人报数）。实例里一个 WAL 都没有 ⇒ `wals: 0`，同形状。
     ///
     /// ⚠️ 成本：本列要**遍历实例下的每个会话**。会话数上去之后它是本读数口最贵的
@@ -252,24 +252,24 @@ pub(crate) struct SessionStats {
 /// `viewer = Some(身份)` 时先按可见域取**可读切片**再出各列（**读什么由能看什么
 /// 决定**，不是先算完再裁结果）；`None` = 本机默认，与判定引入之前逐字一致。
 ///
-/// `session_principal` 是**本会话主体**（声誉列的 `own` 取谁），与读方身份是两回事：
+/// `agent_principal` 是**本会话主体**（声誉列的 `own` 取谁），与读方身份是两回事：
 /// 读方是「谁在看」，会话主体是「这份承诺是谁立的」——把两者合成一个参数会让
 /// 「别人看我的声誉」退化成「别人的声誉」。
 ///
 pub(crate) fn read(
-    session_id: &str,
+    agent_id: &str,
     snapshot: Option<Vec<Event>>,
     deep_facts: impl FnOnce() -> Vec<Vec<Event>>,
     viewer: Option<&str>,
-    session_principal: &str,
-) -> Result<SessionStats, PluginError> {
+    agent_principal: &str,
+) -> Result<AgentStats, PluginError> {
     let has_wal = snapshot.is_some();
     // 完整史（归档段 + 未取代的那段）：`snapshot` 由存储层按 `range(0)` 口径交值。
     let snapshot = snapshot.unwrap_or_default();
 
     // 读侧闸：**读什么由能看什么决定**——各列与不变量列都只从「你看得见的事实」算，不先算完再裁结果。
     //
-    // 属主 = 本机会话的属主（`SESSION_OWNER`，部署事实；`[会话] ≈ [线程]`，
+    // 属主 = 本机会话的属主（`AGENT_OWNER`，部署事实；`[会话] ≈ [线程]`，
     // thread 实体落地前用会话属主）。于是：
     // 属主本人 = 全量读数（与不声明时逐字一致）；矩阵外主体 = **空切片**
     // ⇒ 四列全零、就绪集为空、不变量清单为空，与 `has_wal: true` 并排即可分辨「有源但不给你
@@ -298,12 +298,12 @@ pub(crate) fn read(
     //。可见域整列判一次的口径不变，`readable` 只是把同一个答案告诉 owner。
     // 容量不在上下文里：它是本轮配置事实，owner 的求值口从自己的切片读。
     let report_ctx = symbio_plugin_api::reports::ReportCtx {
-        principal: session_principal,
+        principal: agent_principal,
         readable: may_read,
     };
 
     // 报表列：`symbio_plugin_api::reports::read_all` 遍历已链接的报表登记，
-    // 一次读出全部列。键 = 登记的 `slot`，`SessionStats::reports` 用 `#[serde(flatten)]`
+    // 一次读出全部列。键 = 登记的 `slot`，`AgentStats::reports` 用 `#[serde(flatten)]`
     // 把它们抬到出口顶层——本插件不列任何列名、不认识任何一列的形状，加一条报表就多
     // 一格。登记表不合法时整批缺席并出声；「某一列算不出来」由 owner 的 `render` 交
     // 空形状（空形状住在 owner 那里）。
@@ -351,8 +351,8 @@ pub(crate) fn read(
     // 新能力包公开一条视图，这里就多一格，不动本文件。
     let capability_views = capability_views(&snapshot);
 
-    let reading = SessionStats {
-        session_id: session_id.to_string(),
+    let reading = AgentStats {
+        agent_id: agent_id.to_string(),
         has_wal,
         reports,
         checkpoint,
@@ -367,15 +367,15 @@ pub(crate) fn read(
     // 会话头那一格与面板里的「用量」段同源：两处都调 `usage_section` 这**一个**函数，
     // 入参是同一份 `reports`。分别算两次是纯函数，不产生第二份口径。
     let usage = usage_section(&reading.reports);
-    Ok(SessionStats {
+    Ok(AgentStats {
         panel: panel_of(&reading, &report_ctx),
         usage,
         ..reading
     })
 }
 
-impl SessionPlugin {
-    /// 路由 `session/stats` 的处理：向存储层取**值**（本会话快照 + 部署级提示的
+impl AgentPlugin {
+    /// 路由 `agent/stats` 的处理：向存储层取**值**（本会话快照 + 部署级提示的
     /// 惰性取数），交给 [`read`]。
     ///
     /// 与 `chat/send` / `chat/abort` 并列在路由表里，但性质不同——那两条是
@@ -385,27 +385,27 @@ impl SessionPlugin {
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sid = require_sid(&ctx, "session/stats")?;
+        let aid = require_sid(&ctx, "agent/stats")?;
         let store = self.get_store().await?;
         // 本会话快照立即取（读侧闸要它算可见域）；部署级扫描推迟到闸判之后——
         // `read` 只在 `may_read` 时调用 `deep_facts`（不给看就不扫）。
         // 读侧不取写者令牌：写句柄只属于会话 worker，抢先 open 会让开轮写 user.message
         // 时收到 NotTheWriter（与 read_events 同一条纪律）。
         let snapshot = store
-            .read_events_opt(&sid)
+            .read_events_opt(&aid)
             .map_err(PluginError::InternalError)?;
         // 载荷 = **读方身份声明**（可选）：不带 `principal` = 本机默认，与读侧闸
         // 引入之前逐字一致；带了却读不出身份（类型不对）⇒ 声明了却判不了 ⇒ 拒绝
         // 读数，不悄悄降级成「未声明」（fail-closed）。载荷整体缺席同理拒绝。
-        let viewer: Option<String> = viewer_of(&ctx, "session/stats")?;
+        let viewer: Option<String> = viewer_of(&ctx, "agent/stats")?;
         // 会话主体 = **目标会话自己的**（`metadata.agent_id` → `principal_of`，
         // 与 `delegating_principal` / 心跳回退链同一份词汇），不是请求方的：
-        // 本端点支持跨会话查数（委派监督、e2e 都传别人的 `session_id`），而
+        // 本端点支持跨会话查数（委派监督、e2e 都传别人的 `agent_id`），而
         // [`read`] 文档写明 `own` 列的语义是「这份事实源里的承诺是谁立的」——
         // 接到请求方就会把「别人看我的声誉」读成「别人的声誉」（t75 抓到的错标）。
         // 元数据没记 `agent_id`（未选智能体的会话 / 旧会话）⇒ 回落请求方取值点：
         // 自查场景两者恒同，行为与接线前逐字一致。
-        let session_principal = match self.get_or_create_session(&sid).await.ok().and_then(|s| {
+        let agent_principal = match self.get_or_create_agent(&aid).await.ok().and_then(|s| {
             s.metadata
                 .get("agent_id")
                 .and_then(|v| v.as_str())
@@ -418,11 +418,11 @@ impl SessionPlugin {
         // 都由 owner 自己读—— 起开关按报表列交值， 起容量在 owner 的
         // 求值口从事实切片读，本处不再替任何能力搬运配置。
         let stats = read(
-            &sid,
+            &aid,
             snapshot,
             || store.deep_snapshots(),
             viewer.as_deref(),
-            &session_principal,
+            &agent_principal,
         )?;
         Ok(PluginPayload::new(&stats))
     }

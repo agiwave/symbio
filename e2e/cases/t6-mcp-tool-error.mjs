@@ -10,7 +10,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -57,18 +57,18 @@ export default defineCase('T6 MCP 工具报错：错误结果回灌 LLM，会话
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '算一下 1+2', provider: PROVIDER_ID, session: 'e2e-t6' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '算一下 1+2', provider: PROVIDER_ID, agent: 'e2e-t6' });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('工具出错了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t6',
+      agent: 'e2e-t6',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t6');
+    const msgs = await readAgentMessages(api, 'e2e-t6');
     assertTranscriptInvariants(msgs, 'T6');
     const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
     assert(tc, '应有 tool_call 节点');

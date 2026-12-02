@@ -43,7 +43,7 @@ fn write_request_to_content_text_and_binary() {
 fn write_request_carries_create_intent() {
     // create 位随线路信封进入域内容体（provider 据此区分新建 / 覆盖）
     let c = VdfsWriteRequest {
-        path: "/session/abc.session".into(),
+        path: "/agent/abc.agent".into(),
         text: Some(String::new()),
         create: true,
         ..Default::default()

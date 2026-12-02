@@ -23,7 +23,7 @@ import {
   isVdfsSystemAddr,
   isVdfsUnder,
   parseVdfsValidation,
-  sessionRuntimeOf,
+  agentRuntimeOf,
   vdfsAccessOf,
   vdfsBase,
   vdfsExtOf,
@@ -120,25 +120,25 @@ describe('isVdfsDraft（草稿 == 没有路径）', () => {
 
 describe('isVdfsUnder（选中项是否还属于当前目录）', () => {
   it('自身与任意深度的后代都算「在其之下」', () => {
-    expect(isVdfsUnder('@vfs/session', '@vfs/session')).toBe(true)
-    expect(isVdfsUnder('@vfs/session/abc', '@vfs/session')).toBe(true)
-    expect(isVdfsUnder('@vfs/session/abc/message/m1', '@vfs/session')).toBe(true)
+    expect(isVdfsUnder('@vfs/agent', '@vfs/agent')).toBe(true)
+    expect(isVdfsUnder('@vfs/agent/abc', '@vfs/agent')).toBe(true)
+    expect(isVdfsUnder('@vfs/agent/abc/message/m1', '@vfs/agent')).toBe(true)
   })
 
   it('兄弟 / 父辈 / 别处都不算', () => {
-    expect(isVdfsUnder('@vfs/model/gpt4', '@vfs/session')).toBe(false)
-    expect(isVdfsUnder('@vfs', '@vfs/session')).toBe(false)
+    expect(isVdfsUnder('@vfs/model/gpt4', '@vfs/agent')).toBe(false)
+    expect(isVdfsUnder('@vfs', '@vfs/agent')).toBe(false)
   })
 
   it('★ 前缀相近但**不是**同一段：不得按裸 startsWith 误判', () => {
-    expect(isVdfsUnder('@vfs/session-2/x', '@vfs/session')).toBe(false)
-    expect(isVdfsUnder('@vfs/sessionx', '@vfs/session')).toBe(false)
+    expect(isVdfsUnder('@vfs/agent-2/x', '@vfs/agent')).toBe(false)
+    expect(isVdfsUnder('@vfs/agentx', '@vfs/agent')).toBe(false)
   })
 
   it('空路径 / 空目录一律不算（调用方不必先判空）', () => {
-    expect(isVdfsUnder('', '@vfs/session')).toBe(false)
-    expect(isVdfsUnder(undefined, '@vfs/session')).toBe(false)
-    expect(isVdfsUnder('@vfs/session/abc', '')).toBe(false)
+    expect(isVdfsUnder('', '@vfs/agent')).toBe(false)
+    expect(isVdfsUnder(undefined, '@vfs/agent')).toBe(false)
+    expect(isVdfsUnder('@vfs/agent/abc', '')).toBe(false)
   })
 })
 
@@ -278,25 +278,25 @@ describe('节点状态词：VDFS 侧是 chat_node 的别名', () => {
 })
 
 /**
- * `sessionRuntimeOf`：会话节点 → 运行态。
+ * `agentRuntimeOf`：会话节点 → 运行态。
  *
- * 后端把运行态当作**节点属性**下发（`SessionStateChange` 写 `attributes.outcome`
+ * 后端把运行态当作**节点属性**下发（`AgentStateChange` 写 `attributes.outcome`
  * / `error`），前端必须**逐个读出来**。漏读一个的代价不是"少显示一条"，
  * 而是整条状态被**静默丢弃**——UI 永远看不到它，且不报错。
  */
-describe('sessionRuntimeOf：两个场景属性都必须落地', () => {
+describe('agentRuntimeOf：两个场景属性都必须落地', () => {
   it('状态直通；无场景属性时只有 status', () => {
-    expect(sessionRuntimeOf(node({ name: 's', status: 'active' }))).toEqual({ status: 'active' })
+    expect(agentRuntimeOf(node({ name: 's', status: 'active' }))).toEqual({ status: 'active' })
   })
 
   it('outcome 只在三取值内落地（未知值不推断）', () => {
-    expect(sessionRuntimeOf({ ...node({ name: 's' }), outcome: 'aborted' }).outcome).toBe('aborted')
-    expect(sessionRuntimeOf({ ...node({ name: 's' }), outcome: 'failed' }).outcome).toBe('failed')
-    expect(sessionRuntimeOf({ ...node({ name: 's' }), outcome: 'weird' }).outcome).toBeUndefined()
+    expect(agentRuntimeOf({ ...node({ name: 's' }), outcome: 'aborted' }).outcome).toBe('aborted')
+    expect(agentRuntimeOf({ ...node({ name: 's' }), outcome: 'failed' }).outcome).toBe('failed')
+    expect(agentRuntimeOf({ ...node({ name: 's' }), outcome: 'weird' }).outcome).toBeUndefined()
   })
 
   it('error 独立落地', () => {
-    const failed = sessionRuntimeOf({
+    const failed = agentRuntimeOf({
       ...node({ name: 's', status: 'failed' }),
       error: '能力收集失败',
     })
@@ -304,7 +304,7 @@ describe('sessionRuntimeOf：两个场景属性都必须落地', () => {
   })
 
   it('空串视为缺省（不得让一个空错误占住"有待处理状态"的判定）', () => {
-    const rt = sessionRuntimeOf({ ...node({ name: 's' }), error: '' })
+    const rt = agentRuntimeOf({ ...node({ name: 's' }), error: '' })
     expect(rt.error).toBeUndefined()
   })
 })

@@ -40,7 +40,7 @@ describe('resolveVdfsRenderer', () => {
 
   it('按扩展名分发到机制级渲染器', () => {
     expect(resolveVdfsRenderer(node({ name: 'local', ext: 'form' }))).toBe('form')
-    expect(resolveVdfsRenderer(node({ name: 'abc', ext: 'session' }))).toBe('session')
+    expect(resolveVdfsRenderer(node({ name: 'abc', ext: 'agent' }))).toBe('agent')
     // 群聊房间与单人会话同一形态：工作区资源，不是表单（`form` 只留给新建草稿）
     expect(resolveVdfsRenderer(node({ name: 'r1', ext: 'room' }))).toBe('room')
     // 智能体条目：与 room 同一形态的工作区（点开一个智能体 = 跟它说话）
@@ -88,14 +88,14 @@ describe('registerVdfsRenderer / getVdfsRenderer', () => {
 describe('rendererReadsNodeSchema / isSchemaDrivenExt（草稿页的数据来自节点自述，不是正文）', () => {
   it('只有 market 从 schema 取候选', () => {
     expect(rendererReadsNodeSchema('market')).toBe(true)
-    for (const r of ['text', 'markdown', 'json', 'message', 'form', 'dir', 'session', 'room', 'fallback'] as const) {
+    for (const r of ['text', 'markdown', 'json', 'message', 'form', 'dir', 'agent', 'room', 'fallback'] as const) {
       expect(rendererReadsNodeSchema(r), r).toBe(false)
     }
   })
 
   it('按落成扩展名判选择器页：market 是、表单类不是', () => {
     expect(isSchemaDrivenExt('market')).toBe(true)
-    for (const ext of ['form', 'session', 'room', 'text', 'json', 'dir', '', undefined, null]) {
+    for (const ext of ['form', 'agent', 'room', 'text', 'json', 'dir', '', undefined, null]) {
       expect(isSchemaDrivenExt(ext), String(ext)).toBe(false)
     }
   })
@@ -109,7 +109,7 @@ describe('isTextualRenderer / rendererReadsNodeText', () => {
   })
 
   it('isTextualRenderer：其余一律不是（表单、选择器与二进制不可追加）', () => {
-    for (const r of ['dir', 'form', 'session', 'room', 'appearance', 'market', 'fallback'] as const) {
+    for (const r of ['dir', 'form', 'agent', 'room', 'appearance', 'market', 'fallback'] as const) {
       expect(isTextualRenderer(r), r).toBe(false)
     }
   })
@@ -121,8 +121,8 @@ describe('isTextualRenderer / rendererReadsNodeText', () => {
   })
 
   it('rendererReadsNodeText：其余各有自己的数据来源，替它们读正文是白读', () => {
-    // session / room 读的是「整份工作区载荷」，由渲染器自己按地址取一次
-    for (const r of ['dir', 'session', 'room', 'market', 'fallback'] as const) {
+    // agent / room 读的是「整份工作区载荷」，由渲染器自己按地址取一次
+    for (const r of ['dir', 'agent', 'room', 'market', 'fallback'] as const) {
       expect(rendererReadsNodeText(r), r).toBe(false)
     }
   })
@@ -131,7 +131,7 @@ describe('isTextualRenderer / rendererReadsNodeText', () => {
     const all = [
       'dir',
       'form',
-      'session',
+      'agent',
       'room',
       'message',
       'markdown',
@@ -147,7 +147,7 @@ describe('isTextualRenderer / rendererReadsNodeText', () => {
 
   it('rendererPayloadIsText：只有外观面板的保存载荷是正文 JSON 文本', () => {
     const all = [
-      'dir', 'form', 'session', 'message', 'markdown', 'json', 'text',
+      'dir', 'form', 'agent', 'message', 'markdown', 'json', 'text',
       'appearance', 'market', 'fallback',
     ] as const
     expect(all.filter((r) => rendererPayloadIsText(r))).toEqual(['appearance'])

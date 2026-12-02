@@ -16,7 +16,7 @@ fn call<'a>(args: &'a serde_json::Value, success: bool, why: &'a str) -> EffectC
         declared: &[DELEGATION_PROMISE],
         anchor: "t7",
         user_seq: 42,
-        principal: "session/a",
+        principal: "agent/a",
         source: "user",
         // 立约只看「这次调用发生了什么」，不折叠既有事实：两片历史交空切片。
         snapshot: &[],
@@ -34,7 +34,7 @@ fn kept_promise_lands_offer_and_release() {
     assert_eq!(drafts[0].key, "c-offer-v2c-t7-call-9");
     assert_eq!(drafts[0].verb, Verb::Opened);
     assert_eq!(drafts[0].payload["promise"], "评审这份设计");
-    assert_eq!(drafts[0].payload["from"], "session/a");
+    assert_eq!(drafts[0].payload["from"], "agent/a");
     assert_eq!(drafts[0].payload["to"], "user");
     assert_eq!(drafts[0].produced_by, Some(42));
 
@@ -112,7 +112,7 @@ fn judgement<'a>(
 #[test]
 fn a_revoked_principal_cannot_delegate() {
     let args = json!({ "prompt": "做件事" });
-    let req = judgement(&args, "session/worker", true);
+    let req = judgement(&args, "agent/worker", true);
     let BeforeDecision::Refuse(refusal) = DelegationGate.before(&req) else {
         panic!("已收回 assign.work 的主体必须被拒");
     };
@@ -121,7 +121,7 @@ fn a_revoked_principal_cannot_delegate() {
         refusal.kind,
         symbio_plugin_api::failure_kind::PERMISSION_DENIED
     );
-    assert!(refusal.reason.contains("session/worker"), "拒因要点名主体");
+    assert!(refusal.reason.contains("agent/worker"), "拒因要点名主体");
     assert!(
         refusal.reason.contains("assign.work 已被淘汰回路收回"),
         "拒因要写明成因（实际: {}）",
@@ -138,7 +138,7 @@ fn a_revoked_principal_cannot_delegate() {
 fn an_unrevoked_principal_may_delegate() {
     let args = json!({ "prompt": "做件事" });
     assert!(matches!(
-        DelegationGate.before(&judgement(&args, "session/worker", false)),
+        DelegationGate.before(&judgement(&args, "agent/worker", false)),
         BeforeDecision::Allow
     ));
 }

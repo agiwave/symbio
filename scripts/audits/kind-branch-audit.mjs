@@ -12,7 +12,7 @@
  * | 形态 | `NODE_KIND_*` | `nodeKindOf(...)` / `messageTypeOf(...)` | `Record<NodeKind, …>` |
  * | 资源类型 | `VDFS_EXT_*` / `VDFS_KIND_*` | `vdfsExtOf(...)` / `resolveVdfsRenderer(...)` / `renderer*` 变量 | `Record<…, VdfsRenderer>` |
  *
- * 另：把 `form` / `session` / `message` / `markdown` / `json` / `text` / `dir` 这类
+ * 另：把 `form` / `agent` / `message` / `markdown` / `json` / `text` / `dir` 这类
  * **渲染器字面量**直接拿来比较，也计一格——它就是资源分派写死在框架里的样子。
  * `f.widget === 'form'`、`specOf(f).tag === 'form'` 属于**表单控件轴**，不是资源
  * 分派，排除（判据：原子内带 `.widget` / `.tag`）。
@@ -29,7 +29,7 @@
  * | 格 | 范围 | 目标 |
  * |---|---|---|
  * | `registry` | `packages/ui/src/registry/**` | 机制层：两条轴的唯一判据与映射表住在这里，**允许存在** |
- * | `framework` | 其余前端代码（组件 / store / service / composable / view） | **零**：框架只问具名谓词（`isFormRenderer` / `isSessionNode` / `isMessagesSeg` …），不自己认形态或资源类型 |
+ * | `framework` | 其余前端代码（组件 / store / service / composable / view） | **零**：框架只问具名谓词（`isFormRenderer` / `isAgentNode` / `isMessagesSeg` …），不自己认形态或资源类型 |
  *
  * 两格都是上限（只许降）。`framework` 的目标是 0——它正是 GO-002 §3 那条
  * 「三栏框架有几个 kind 分支」的机器口径：数得出来，才谈得上「框架零类型分支」。
@@ -130,7 +130,7 @@ function* walk(dir) {
  */
 const KIND_TOKEN = /\bNODE_KIND_[A-Z]+\b|\b(?:nodeKindOf|messageTypeOf)\s*\(/
 const RESOURCE_TOKEN = /\bVDFS_EXT_[A-Z_]+\b|\bVDFS_KIND_[A-Z_]+\b|\bvdfsExtOf\s*\(|\bresolveVdfsRenderer\s*\(|\brenderer\w*\b/
-const RENDERER_LITERAL = /'(?:form|session|message|markdown|json|text|dir)'/
+const RENDERER_LITERAL = /'(?:form|agent|message|markdown|json|text|dir)'/
 const NON_RESOURCE_AXIS = /\.(?:widget|tag)\b/
 const OPERAND_BOUNDARY = /[&|?:;,(){}[\]]/
 
@@ -199,7 +199,7 @@ for (const [key, cap] of Object.entries(BRANCH_BASELINE)) {
       'KB-001',
       `${LABEL[key]}：实测 ${now} > 基线 ${cap}。` +
         (key === 'framework'
-          ? '框架层不得自己认形态或资源类型——在 registry 里加一个具名谓词（isSkeletonKind / isFormRenderer / isSessionNode 同款）再从调用方引用。'
+          ? '框架层不得自己认形态或资源类型——在 registry 里加一个具名谓词（isSkeletonKind / isFormRenderer / isAgentNode 同款）再从调用方引用。'
           : '机制层新增分支请同步本脚本的 BRANCH_BASELINE，并在提交信息里说明为什么它是机制而不是业务。'),
     )
   }

@@ -1,8 +1,8 @@
-//! `Session.metadata.heartbeat` 那块数据的形状
+//! `Agent.metadata.heartbeat` 那块数据的形状
 //!
 //! ## 它为什么在本插件里，却写进别人的存储
 //!
-//! 会话 metadata 是**透传的场景数据**：存储侧（`crates/symbio-plugin-session`）只按键做浅合并，
+//! 会话 metadata 是**透传的场景数据**：存储侧（`crates/symbio-plugin-agent`）只按键做浅合并，
 //! 不认识任何键的内容（`heartbeat` 与 `my_plugin_flag` 对它而言是同一种东西）。
 //! 「这块数据是什么意思」的 owner 是本插件——读写它的两半（[`crate::scheduler`]
 //! 的扫描与 [`crate::tool`] 的设置入口）因此共用这一个形状，
@@ -14,7 +14,7 @@
 //!
 //! ## 落盘的通道
 //!
-//! 写走 `vdfs/write(session/<id>)` 的 `{"metadata": {…}}` 浅合并：**按顶层键整块替换**，
+//! 写走 `vdfs/write(agent/<id>)` 的 `{"metadata": {…}}` 浅合并：**按顶层键整块替换**，
 //! 与本结构的「一次写全部四格」正好同义（部分更新在 [`crate::tool`] 里
 //! 由先读后写完成，不在存储侧）。
 
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 /// 会话心跳任务配置
 ///
-/// 存储于 `Session.metadata.heartbeat`，由「会话」配置页（[`super::option`]）或模型侧工具
+/// 存储于 `Agent.metadata.heartbeat`，由「会话」配置页（[`super::option`]）或模型侧工具
 /// （[`super::tool`]）写入；[`super::scheduler`] 据此判定「这个会话现在该不该开一轮」。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HeartbeatConfig {

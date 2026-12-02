@@ -6,7 +6,7 @@
 
   - **数据地址 → 浏览器地址**：`/vdfs` ↔ `<根>`（首页）；
     `/vdfs/<dir…>` ↔ `<根>/<dir…>`（push 出来的地址页，如会话内部
-    `<根>/session/<id>`）。两者是不同概念，本页只负责换算，数据加载
+    `<根>/agent/<id>`）。两者是不同概念，本页只负责换算，数据加载
     由控件按绑定地址自取；
   - **首页**（绑 `<根>`）：左下角注入系统目录入口；
   - **有 push 来源的子地址页**（用户钻进的页面，地址深过一级类别）：左上角
@@ -14,7 +14,7 @@
     落点（会话目录，守卫 `replace` 进去、无来源）、深链直开、以及**左栏切类别**
     得到的一级页（`/vdfs/<挂载名>`）都不显示——那都是平级落点，不是「进入子页」。
 
-  控件对绑定的是 `<根>` 还是 `<根>/session/<id>` 毫无感知：左栏 = 绑定地址
+  控件对绑定的是 `<根>` 还是 `<根>/agent/<id>` 毫无感知：左栏 = 绑定地址
   的子目录导航，点左栏项中栏切换内容，点列表项右栏出详情——首页与内部
   管理页因此是**同一个控件、同一份数据逻辑**（useVdfs），只有绑定地址不同。
 
@@ -88,7 +88,7 @@ import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import VdfsWorkbench from '@/components/vdfs/VdfsWorkbench.vue'
 import HomedirEntry from '@/components/common/HomedirEntry.vue'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 import { useToast } from '@/composables/useToast'
 import { vdfsAddrOf, vdfsBrowserPathOf, shouldShowBack } from '@/schemas/vdfsAddress'
 
@@ -203,7 +203,7 @@ const reloadKey = ref(0)
 
 async function onHomedirReloaded() {
   // 会话清单来自远端实例，切换后必须重拉
-  void useSessionsStore().refreshList()
+  void useAgentsStore().refreshList()
   // 回首页（避免停留在某个「已失效」的地址页）
   if (route.path !== '/vdfs' && route.path !== '/') void router.push('/vdfs')
   reloadKey.value++

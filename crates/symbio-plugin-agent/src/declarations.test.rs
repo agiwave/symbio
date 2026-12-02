@@ -1,9 +1,9 @@
-//! `crates/symbio-plugin-session/src/declarations.rs` 的单元测试。
+//! `crates/symbio-plugin-agent/src/declarations.rs` 的单元测试。
 //!
 //! ## 为什么本文件还要交一份「协议行」夹具
 //!
 //! 插件自己的单元测试二进制**只链接本 crate**：平台提交 sealed declarations
-//! （通用执行体与 `await-port` 行），本插件声明的事件（`system.*` / `session.*` /
+//! （通用执行体与 `await-port` 行），本插件声明的事件（`system.*` / `agent.*` /
 //! 对话面）也在表里。协议五格的归宿行仍由本夹具补——没有行读它们时 `seal` 判据 7
 //! 报 `OrphanFact`，整张表失败（「失败是整体失败」），写闸于是退到共享表。
 //! `system.*` 由本插件声明，不在共享表里 ⇒ 写不进去。
@@ -83,7 +83,7 @@ fn harness_declarations() -> PluginDeclarations<'static> {
 }
 
 symbio_plugin_api::submit_declarations!(
-    "crates/symbio-plugin-session-test-harness",
+    "crates/symbio-plugin-agent-test-harness",
     harness_declarations
 );
 

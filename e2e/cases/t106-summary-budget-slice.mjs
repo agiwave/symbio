@@ -20,7 +20,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   runCli,
-  sessionWalEvents,
+  agentWalEvents,
   waitFor,
   assert,
   defineCase,
@@ -70,7 +70,7 @@ export default defineCase('压缩摘要按预算切片：摘要输入 ≤ k×lim
     providers: [
       { id: PROVIDER_ID, config: providerConfig(llm.port, { max_context_tokens: LIMIT }) },
     ],
-    pluginConfigs: { session: { context_messages: 0 } },
+    pluginConfigs: { agent: { context_messages: 0 } },
   });
   try {
     const stdinText = Array.from(
@@ -81,13 +81,13 @@ export default defineCase('压缩摘要按预算切片：摘要输入 ≤ k×lim
       homedir: hd.homedir,
       workdir: hd.workdir,
       provider: PROVIDER_ID,
-      session: 'e2e-t106',
+      agent: 'e2e-t106',
       stdinText: `${stdinText}\n`,
       timeoutMs: 180_000,
     });
     assert(r.code === 0, `CLI 退出码（stderr 尾部: ${r.stderr.slice(-600)}）`);
 
-    const events = sessionWalEvents(hd.homedir, 'e2e-t106');
+    const events = agentWalEvents(hd.homedir, 'e2e-t106');
 
     // 夹具规模：转写（user/final 正文）必须比切片预算大一个数量级。
     const transcriptTokens = events

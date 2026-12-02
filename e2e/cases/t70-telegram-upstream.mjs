@@ -67,7 +67,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 't70',
+      agent: 't70',
       gatewayPort: GATEWAY_PORT,
     });
     let cli2 = null;
@@ -142,7 +142,7 @@ export default defineCase(
       cli2 = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: 't70',
+        agent: 't70',
         gatewayPort: GATEWAY_PORT,
       });
       await cli2.waitGatewayReady(20_000, 't70-restart');

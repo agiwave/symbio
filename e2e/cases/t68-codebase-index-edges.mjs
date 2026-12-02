@@ -41,7 +41,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -143,7 +143,7 @@ export default defineCase(
           workdir: hd.workdir,
           message: '帮我语义搜一下标记',
           provider: PROVIDER_ID,
-          session: 'e2e-t68',
+          agent: 'e2e-t68',
         });
         assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
         assert(r.stdout.includes('索引边界验完了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
@@ -206,11 +206,11 @@ export default defineCase(
         api = await startReadbackCli({
           homedir: hd.homedir,
           workdir: hd.workdir,
-          session: 'e2e-t68',
+          agent: 'e2e-t68',
           provider: PROVIDER_ID,
           gatewayPort: GATEWAY_PORT,
         });
-        const msgs = await readSessionMessages(api, 'e2e-t68');
+        const msgs = await readAgentMessages(api, 'e2e-t68');
         assertTranscriptInvariants(msgs, 'T68a');
         const calls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
         assertEq(calls.length, 3, '应有三次工具调用节点');
@@ -251,7 +251,7 @@ export default defineCase(
           workdir: hd.workdir,
           message: '在空工作区里搜一下',
           provider: PROVIDER_ID,
-          session: 'e2e-t68-empty',
+          agent: 'e2e-t68-empty',
         });
         assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
         assert(r.stdout.includes('空工作区也跑通了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);

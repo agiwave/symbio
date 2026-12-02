@@ -16,7 +16,7 @@
 //!
 //! ## 为什么按根构造，不按入口构造
 //!
-//! 每个 `HostDrive` 绑一份部署根：能力收集从这份根出发，会话的 `session_id` 只用来
+//! 每个 `HostDrive` 绑一份部署根：能力收集从这份根出发，会话的 `agent_id` 只用来
 //! 取上下文身份。实例按根缓存，`MainDriveEntry` 与插件 `drive_entry` 拿到的是同一个
 //! 节点——`settled` 等的那份与 `kick` 写的那份必须是同一个（ t29 根因）。
 
@@ -54,11 +54,11 @@ impl DriveEntry for MainDriveEntry {
         main_drive()?.kick(target)
     }
 
-    fn settled(&self, session_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
-        let session_id = session_id.to_string();
+    fn settled(&self, agent_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        let agent_id = agent_id.to_string();
         Box::pin(async move {
             if let Some(drive) = main_drive() {
-                drive.settled(&session_id).await;
+                drive.settled(&agent_id).await;
             }
         })
     }

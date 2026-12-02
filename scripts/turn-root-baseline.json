@@ -26,12 +26,12 @@
     {
       "date": "2026-11-16",
       "faces": "F1.prod / F1.test（turn 词根五面归零）",
-      "reason": "`` 收尾（项目方确认未发布产品、无存量需兼容；并明确『架构删除无用代码不需裁决，修改/添加才需裁决控制』）：①纯删除——后端 chat_node.rs 的 `\"turn\" => Skeleton` 旧 wire 折叠键（净减，无裁决）；②纪律 0 模块内部符号改名——model 的 message_builder 私有形参/局部 id/文案、bound_provider 日志文案、sdk 私有形参与测试私有符号；③模块路径改名——telegram 与 session 的 `mod turn` 连同文件 git mv 为 round/round.test.rs，Rust 路径、文档锚点（22 处活引用）、审计脚本硬编码路径（engine-ledger/session-retire/dynamic-port-registration）同批迁移（ 裁决二授权）；④测试自造数据字面量（port 名/payload 键/id 前缀/断言文案）改 round，生产无对应契约。F1 生产面 16 → 0、测试面 59 → 0，**turn 词根五面（F1~F5）全部归零**，target 0 达成。全程只删与模块内部/测试私有改名，未新增任何形状或协议。"
+      "reason": "`` 收尾（项目方确认未发布产品、无存量需兼容；并明确『架构删除无用代码不需裁决，修改/添加才需裁决控制』）：①纯删除——后端 chat_node.rs 的 `\"turn\" => Skeleton` 旧 wire 折叠键（净减，无裁决）；②纪律 0 模块内部符号改名——model 的 message_builder 私有形参/局部 id/文案、bound_provider 日志文案、sdk 私有形参与测试私有符号；③模块路径改名——telegram 与 agent 的 `mod turn` 连同文件 git mv 为 round/round.test.rs，Rust 路径、文档锚点（22 处活引用）、审计脚本硬编码路径（engine-ledger/agent-retire/dynamic-port-registration）同批迁移（ 裁决二授权）；④测试自造数据字面量（port 名/payload 键/id 前缀/断言文案）改 round，生产无对应契约。F1 生产面 16 → 0、测试面 59 → 0，**turn 词根五面（F1~F5）全部归零**，target 0 达成。全程只删与模块内部/测试私有改名，未新增任何形状或协议。"
     },
     {
       "date": "2026-11-16",
       "faces": "F1.prod / F2.prod / F2.test",
-      "reason": "``/B5（项目方确认未发布产品、无存量需兼容）：wire 事件名 `turn.branch`/`turn.branch_selected`/`turn.dispatch` → `scope.*`、`session.close-turn` → `session.close-scope`（作用域语义，按裁决三归 scope 而非 round），常量 `EVENT_TURN_*`→`EVENT_SCOPE_*`、`SESSION_CLOSE_TURN`→`SESSION_CLOSE_SCOPE` 全仓引用同步。源在 PLUGIN.yml 的 shared_events 与 session 的 EventDecl；events.rs / test_fixtures.rs 为生成物，重跑 gen-facts 产出，生成器 test-fixtures-rs.mjs 的夹具名与常量映射同批改。slo 读点、commands/transcript/port/vocab 的引用与测试夹具同批改。F2 生产面 11 → 0、测试面 4 → 0（**全清**）、F1 生产面 17 → 16 为**实测收窄**；目标 0 不变。余下 F1 16 + F1.test 59 为模块路径（mod turn / plugin/turn / close_turn / super::turn）与测试私有符号，见  裁决二之外与裁决三尾款。"
+      "reason": "``/B5（项目方确认未发布产品、无存量需兼容）：wire 事件名 `turn.branch`/`turn.branch_selected`/`turn.dispatch` → `scope.*`、`agent.close-turn` → `agent.close-scope`（作用域语义，按裁决三归 scope 而非 round），常量 `EVENT_TURN_*`→`EVENT_SCOPE_*`、`AGENT_CLOSE_TURN`→`AGENT_CLOSE_SCOPE` 全仓引用同步。源在 PLUGIN.yml 的 shared_events 与 agent 的 EventDecl；events.rs / test_fixtures.rs 为生成物，重跑 gen-facts 产出，生成器 test-fixtures-rs.mjs 的夹具名与常量映射同批改。slo 读点、commands/transcript/port/vocab 的引用与测试夹具同批改。F2 生产面 11 → 0、测试面 4 → 0（**全清**）、F1 生产面 17 → 16 为**实测收窄**；目标 0 不变。余下 F1 16 + F1.test 59 为模块路径（mod turn / plugin/turn / close_turn / super::turn）与测试私有符号，见  裁决二之外与裁决三尾款。"
     },
     {
       "date": "2026-11-16",
@@ -41,12 +41,12 @@
     {
       "date": "2026-11-16",
       "faces": "F1.prod / F1.test",
-      "reason": "``/B6：数据键 `meta.turn_root` → `meta.scope_root` 全栈改名（项目方确认：未发布正式产品、无存量数据需兼容，故不设读侧 alias，旧键直接删除）。后端 node_build.rs 写口 `merge_turn_root`→`merge_scope_root` 写 scope_root、读口 `turn_root_of`→`scope_root_of` 只读 scope_root；前端 `messageTurnRoot`→`messageScopeRoot` 读点同步；e2e t79、前端/后端测试的数据字面与函数名同批改 scope_root。protocol-mirror-audit 的 META_KEYS 登记键 turn_root→scope_root、owner 字面同步。F1 生产面 23 → 19、测试面 74 → 63 为**实测收窄**；目标 0 不变。余下 19 处见  裁决三~五（wire 事件名 / serde alias / session.close-turn / 私有形参）。"
+      "reason": "``/B6：数据键 `meta.turn_root` → `meta.scope_root` 全栈改名（项目方确认：未发布正式产品、无存量数据需兼容，故不设读侧 alias，旧键直接删除）。后端 node_build.rs 写口 `merge_turn_root`→`merge_scope_root` 写 scope_root、读口 `turn_root_of`→`scope_root_of` 只读 scope_root；前端 `messageTurnRoot`→`messageScopeRoot` 读点同步；e2e t79、前端/后端测试的数据字面与函数名同批改 scope_root。protocol-mirror-audit 的 META_KEYS 登记键 turn_root→scope_root、owner 字面同步。F1 生产面 23 → 19、测试面 74 → 63 为**实测收窄**；目标 0 不变。余下 19 处见  裁决三~五（wire 事件名 / serde alias / agent.close-turn / 私有形参）。"
     },
     {
       "date": "2026-11-16",
       "faces": "F1.prod",
-      "reason": "``/B4：`symbio-sdk/src/turn/` 目录整目录搬成 `round/`，`pub mod turn` → `pub mod round`，全仓 14 行 `use symbio_platform::sdk::turn::…` / `crate::turn::…` 路径同步（node_build / facts / 各插件消费方）。`` 留在 EX-008 的那条路径段豁免随之失去对象，extension-vocab-audit 的 EXEMPTIONS 1 → 0；protocol-mirror-audit 的 `meta.turn_root` owner 路径同步改指 `round/node_build.rs`；005/037/104 等文档锚点同批迁移。F1 生产面 38 → 23 为**实测收窄**；目标 0 不变。余下 23 处见  裁决三~五（wire 事件名 / meta.turn_root 键 / serde alias / session.close-turn）。"
+      "reason": "``/B4：`symbio-sdk/src/turn/` 目录整目录搬成 `round/`，`pub mod turn` → `pub mod round`，全仓 14 行 `use symbio_platform::sdk::turn::…` / `crate::turn::…` 路径同步（node_build / facts / 各插件消费方）。`` 留在 EX-008 的那条路径段豁免随之失去对象，extension-vocab-audit 的 EXEMPTIONS 1 → 0；protocol-mirror-audit 的 `meta.turn_root` owner 路径同步改指 `round/node_build.rs`；005/037/104 等文档锚点同批迁移。F1 生产面 38 → 23 为**实测收窄**；目标 0 不变。余下 23 处见  裁决三~五（wire 事件名 / meta.turn_root 键 / serde alias / agent.close-turn）。"
     },
     {
       "date": "2026-11-16",
@@ -56,7 +56,7 @@
     {
       "date": "2026-11-16",
       "faces": "F1.prod / F1.test",
-      "reason": "模块内部标识符改名（`TurnOutcome`→`RoundOutcome`、`TURN_TIMEOUT`→`ROUND_TIMEOUT`、`turn_started/turn_id/turn_end_of/turn_done/turn_input/turn_events`→`round_*`，完全类比 `` 的 `TurnOutput`→`RoundOutput`）：同名产物/计时/局部形参/私有字段，非 serde 载体、载荷无同名字符串、事件名未动、读侧无垫片。`SP-003` 纪律 0——模块内部修改不算架构调整、不需裁决单，收窄不需批准。F1 生产面 90 → 38、测试面 139 → 135 为**实测收窄**；目标 0 不变。余下 38 处为 `turn_root` 协议键 / `turn_root_of` pub API / `symbio-sdk/turn` 目录路径（）/ serde alias（）/ `session.close-turn` 事件名，均需各自裁决，不在本批。"
+      "reason": "模块内部标识符改名（`TurnOutcome`→`RoundOutcome`、`TURN_TIMEOUT`→`ROUND_TIMEOUT`、`turn_started/turn_id/turn_end_of/turn_done/turn_input/turn_events`→`round_*`，完全类比 `` 的 `TurnOutput`→`RoundOutput`）：同名产物/计时/局部形参/私有字段，非 serde 载体、载荷无同名字符串、事件名未动、读侧无垫片。`SP-003` 纪律 0——模块内部修改不算架构调整、不需裁决单，收窄不需批准。F1 生产面 90 → 38、测试面 139 → 135 为**实测收窄**；目标 0 不变。余下 38 处为 `turn_root` 协议键 / `turn_root_of` pub API / `symbio-sdk/turn` 目录路径（）/ serde alias（）/ `agent.close-turn` 事件名，均需各自裁决，不在本批。"
     },
     {
       "date": "2026-11-10",
@@ -101,12 +101,12 @@
     {
       "date": "2026-11-07",
       "faces": "F1.prod / F2.prod",
-      "reason": "t87（`e75e5d7f`，）给分支切换新增共享事实 `turn.branch_selected`：常量 `EVENT_TURN_BRANCH_SELECTED` 在 `plugin-api/events.rs` 计 F1 生产面 +1；事件字面量在 `plugin-api/events.rs` 的声明与 `session/PLUGIN.yml` 的 `shared_events` 各计一次，F2 生产面 +2。三面跟到实测 148 / 22（测试面 183 / 14 不变）；词本身是分支投影的既有词汇，去 turn 化随「分支投影改名」单独一笔做，目标 0 不变。"
+      "reason": "t87（`e75e5d7f`，）给分支切换新增共享事实 `turn.branch_selected`：常量 `EVENT_TURN_BRANCH_SELECTED` 在 `plugin-api/events.rs` 计 F1 生产面 +1；事件字面量在 `plugin-api/events.rs` 的声明与 `agent/PLUGIN.yml` 的 `shared_events` 各计一次，F2 生产面 +2。三面跟到实测 148 / 22（测试面 183 / 14 不变）；词本身是分支投影的既有词汇，去 turn 化随「分支投影改名」单独一笔做，目标 0 不变。"
     },
     {
       "date": "2026-11-07",
       "faces": "F1.prod / F1.test / F2.prod",
-      "reason": "t28（`b924d376`）按  /  /  落幕级派发格 `turn.dispatch`：事件名与其声明 / 读法（`plugin-api/events.rs`、`loop/vocab.rs`、`loop/PLUGIN.yml`、`session/plugin/turn.rs` 及其内联判据）在 F2 生产面 16 → 20、F1 测试面 178 → 183 各计一次；同批的旧判据收窄让 F1 生产面 148 → 147。三面都跟到实测——事件名属裁决、不是顺手加词根，基线不跟就是空转。目标 0 不变。"
+      "reason": "t28（`b924d376`）按  /  /  落幕级派发格 `turn.dispatch`：事件名与其声明 / 读法（`plugin-api/events.rs`、`loop/vocab.rs`、`loop/PLUGIN.yml`、`agent/plugin/turn.rs` 及其内联判据）在 F2 生产面 16 → 20、F1 测试面 178 → 183 各计一次；同批的旧判据收窄让 F1 生产面 148 → 147。三面都跟到实测——事件名属裁决、不是顺手加词根，基线不跟就是空转。目标 0 不变。"
     },
     {
       "date": "2026-11-06",
@@ -121,7 +121,7 @@
     {
       "date": "2026-11-05",
       "faces": "F1.prod / F1.test / F4.prod / F4.test",
-      "reason": "§四.2 载荷里的轮次副本删除：model `request` 的 `scope`、工具调用 id 的 `call-{scope}-…`、notes 的 `turn`、tool 的 `round = exec.subject`、`artifact.added` 的 `turn_id` 退场；`session/changes` 的 `turn` 列随事实源失去来源而删除，前端行 / 组件文案 / e2e 断言同步退场，配对改用触发事实自身的标识（turn_id / request_id / tool_call_id）。F1 196/243 → 181/208、F4 4/12 → 2/9 全部为实测收窄；目标 0 不变。"
+      "reason": "§四.2 载荷里的轮次副本删除：model `request` 的 `scope`、工具调用 id 的 `call-{scope}-…`、notes 的 `turn`、tool 的 `round = exec.subject`、`artifact.added` 的 `turn_id` 退场；`agent/changes` 的 `turn` 列随事实源失去来源而删除，前端行 / 组件文案 / e2e 断言同步退场，配对改用触发事实自身的标识（turn_id / request_id / tool_call_id）。F1 196/243 → 181/208、F4 4/12 → 2/9 全部为实测收窄；目标 0 不变。"
     },
     {
       "date": "2026-11-05",

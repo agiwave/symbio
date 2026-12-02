@@ -26,7 +26,7 @@ use crate::sdk::test_fixtures::{
 
 #[test]
 fn trivial_spec_is_the_s01_baseline() {
-    let spec = trivial_actor_spec("session/main");
+    let spec = trivial_actor_spec("agent/main");
     assert_eq!(
         spec.pattern,
         Pattern::Decider,
@@ -46,7 +46,7 @@ fn trivial_spec_is_the_s01_baseline() {
 ///
 /// 挡的是「口径分叉」：能力名（`Capability::AssignWork`）若在插件侧再抄一份表，
 /// 改一处即静默错位，而错位方向是**放行**（fail-open）。四个主体覆盖
-/// 登记行（会话 / 对等 / 抢占判定者）与未登记的 `session/<id>`（表里没有行 ⇒ 全拒）。
+/// 登记行（会话 / 对等 / 抢占判定者）与未登记的 `agent/<id>`（表里没有行 ⇒ 全拒）。
 #[test]
 fn spec_judgment_agrees_with_matrix_predicate_for_every_principal_shape() {
     use crate::sdk::authz::{production_matrix, PRINCIPAL_MAIN, PRINCIPAL_PEER, PRINCIPAL_REFLEX};
@@ -54,7 +54,7 @@ fn spec_judgment_agrees_with_matrix_predicate_for_every_principal_shape() {
         PRINCIPAL_MAIN,
         PRINCIPAL_PEER,
         PRINCIPAL_REFLEX,
-        "session/unregistered",
+        "agent/unregistered",
     ] {
         let matrix = production_matrix();
         let spec = ActorSpec {
@@ -87,7 +87,7 @@ fn principals_are_isolated_until_scope_widened() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "session/a",
+            "agent/a",
         ))
         .unwrap();
     store
@@ -96,18 +96,18 @@ fn principals_are_isolated_until_scope_widened() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "session/b",
+            "agent/b",
         ))
         .unwrap();
     let snapshot = store.range(crate::sdk::event::Seq::new(0));
     let matrix = PermissionMatrix::new(vec![
         PrincipalPolicy::paired(
-            "session/a",
+            "agent/a",
             vec![Capability::ProduceArtifact],
             VisScope::ThreadPrivate,
         ),
         PrincipalPolicy::paired(
-            "session/b",
+            "agent/b",
             vec![Capability::ProduceArtifact],
             VisScope::ThreadPrivate,
         ),
@@ -117,19 +117,19 @@ fn principals_are_isolated_until_scope_widened() {
     // 验收 1：thread_private 下 A 只看见自己写的事件。
     let seen_by_a: Vec<_> = snapshot
         .iter()
-        .filter(|e| matrix.can_see("session/a", &e.actor, VisScope::ThreadPrivate))
+        .filter(|e| matrix.can_see("agent/a", &e.actor, VisScope::ThreadPrivate))
         .collect();
     assert_eq!(
         seen_by_a.len(),
         1,
         "thread_private：A 只见自己（DE-038 §6 验收 1）"
     );
-    assert_eq!(seen_by_a[0].actor, "session/a");
+    assert_eq!(seen_by_a[0].actor, "agent/a");
 
     // 验收 4（反向）：内容可见域放宽为 public ⇒ 同一 viewer、同一切片全可见。
     let seen_by_a_wide: Vec<_> = snapshot
         .iter()
-        .filter(|e| matrix.can_see("session/a", &e.actor, VisScope::Public))
+        .filter(|e| matrix.can_see("agent/a", &e.actor, VisScope::Public))
         .collect();
     assert_eq!(
         seen_by_a_wide.len(),
@@ -156,7 +156,7 @@ fn commitment_records_pair_by_payload_id() {
     for e in commitment_events(
         COMMITMENT,
         "v2c-t2-bbb",
-        "session/b",
+        "agent/b",
         "agent:reviewer",
         "复查这段",
         Ok(()),
@@ -167,7 +167,7 @@ fn commitment_records_pair_by_payload_id() {
     for e in commitment_events(
         COMMITMENT,
         "v2c-t1-aaa",
-        "session/b",
+        "agent/b",
         "agent:worker",
         "把周报整理完",
         Err("子智能体没起来"),
@@ -178,7 +178,7 @@ fn commitment_records_pair_by_payload_id() {
     store
         .append(CommitmentKeeper::new(COMMITMENT).offer(
             "v2c-t3-ccc",
-            "session/a",
+            "agent/a",
             "agent:peer",
             "评审设计",
             9,
@@ -192,7 +192,7 @@ fn commitment_records_pair_by_payload_id() {
                 crate::sdk::test_fixtures::EVENT_COMMITMENT_BROKEN,
                 Entity::Commitment,
                 Verb::Closed,
-                "session/x",
+                "agent/x",
             )
             .with_payload(serde_json::json!({ "id": "never-offered", "why": "幽灵" })),
         )
@@ -251,7 +251,7 @@ fn rehearse_turn(utterance: &str, reply: Option<&str>) -> (EventStore, Result<u6
                         EVENT_CHAT_ASSISTANT_FINAL,
                         Entity::Scope,
                         Verb::Closed,
-                        "session/main",
+                        "agent/main",
                     )
                     .with_produced_by(seq.value())
                     .with_payload(serde_json::json!({ "text": reply })),
@@ -268,7 +268,7 @@ fn rehearse_turn(utterance: &str, reply: Option<&str>) -> (EventStore, Result<u6
                         EVENT_CHAT_ASSISTANT_FALLBACK,
                         Entity::Scope,
                         Verb::Closed,
-                        "session/main",
+                        "agent/main",
                     )
                     .with_produced_by(seq.value())
                     .with_payload(serde_json::json!({ "text": "抱歉，我暂时答不上来。" })),
@@ -338,7 +338,7 @@ fn memory_event_without_provenance_is_caught() {
             MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "session/main",
+            "agent/main",
         )
     };
     let bad = crate::sdk::invariants::produced_by_coverage(std::slice::from_ref(&bare));
@@ -388,7 +388,7 @@ fn the_arbiter_row_is_the_documented_five_fields() {
 #[test]
 fn verdict_flow_folds_into_a_revocable_grants_overlay() {
     let revoke = Event::pending(
-        "v-elim-session/b-42",
+        "v-elim-agent/b-42",
         EVENT_VERDICT_ASSERTED,
         VEntity::Verdict,
         Verb::Asserted,
@@ -396,7 +396,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
     )
     .with_produced_by(42)
     .with_payload(serde_json::json!({
-        "subject": "session/b",
+        "subject": "agent/b",
         "capability": "assign.work",
         "change": "revoke",
         "score": -1,
@@ -405,7 +405,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
     }));
     // ① 载荷六字段（写方在声誉 owner，读侧必须按同一形状翻译）。
     let p = &revoke.payload;
-    assert_eq!(p["subject"], "session/b");
+    assert_eq!(p["subject"], "agent/b");
     assert_eq!(p["capability"], "assign.work");
     assert_eq!(p["change"], "revoke");
     assert_eq!(p["score"], -1);
@@ -415,7 +415,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
     // ② 流水 → 覆盖层：撤销生效、恢复可逆、再收回又生效（last-wins）。
     let restored = EliminationDecider.restoration_event(
         EVENT_VERDICT_ASSERTED,
-        "session/b",
+        "agent/b",
         "申诉受理：上游数据延迟有凭证",
         77,
     );
@@ -433,17 +433,17 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
         changes,
         vec![
             GrantsChange::Revoke {
-                principal: "session/b".to_string(),
+                principal: "agent/b".to_string(),
                 capability: "assign.work".to_string()
             },
             GrantsChange::Restore {
-                principal: "session/b".to_string(),
+                principal: "agent/b".to_string(),
                 capability: "assign.work".to_string()
             },
         ]
     );
     assert!(
-        !GrantsOverlay::fold(changes).is_revoked("session/b", "assign.work"),
+        !GrantsOverlay::fold(changes).is_revoked("agent/b", "assign.work"),
         "申诉成立 ⇒ 恢复（可撤销）"
     );
     assert!(
@@ -452,7 +452,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
             restored,
             revoke,
         ]))
-        .is_revoked("session/b", "assign.work"),
+        .is_revoked("agent/b", "assign.work"),
         "恢复之后再违约 ⇒ 再淘汰（last-wins）"
     );
 
@@ -462,7 +462,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
         "task.progress",
         Entity::Task,
         Verb::Progressed,
-        "session/b",
+        "agent/b",
     );
     let bogus = Event::pending(
         "y",
@@ -471,7 +471,7 @@ fn verdict_flow_folds_into_a_revocable_grants_overlay() {
         Verb::Asserted,
         PRINCIPAL_ARBITER,
     )
-    .with_payload(serde_json::json!({ "subject": "session/b", "change": "revokee" }));
+    .with_payload(serde_json::json!({ "subject": "agent/b", "change": "revokee" }));
     assert!(
         EliminationDecider::verdict_grants_changes(&[other, bogus]).is_empty(),
         "别的格子 / 笔误的 change ⇒ 一条都不译（不把笔误读成改判）"
@@ -549,9 +549,9 @@ fn assert_task(store: &EventStore, id: &str, actor: &str) {
 #[test]
 fn cyclic_dependency_graph_is_rejected() {
     let store = EventStore::new();
-    open_task(&store, "a", &["c"], "session/main");
-    open_task(&store, "b", &["a"], "session/main");
-    open_task(&store, "c", &["b"], "session/main");
+    open_task(&store, "a", &["c"], "agent/main");
+    open_task(&store, "b", &["a"], "agent/main");
+    open_task(&store, "c", &["b"], "agent/main");
     let bad = acyclic_deps(&store.range(crate::sdk::event::Seq::new(0)));
     assert_eq!(bad.len(), 3, "环上三个节点都要被点名：{bad:?}");
     assert!(bad[0].why.contains("依赖环"), "{}", bad[0].why);
@@ -562,9 +562,9 @@ fn cyclic_dependency_graph_is_rejected() {
 fn breaking_one_edge_makes_graph_pass() {
     let store = EventStore::new();
     // 同一张图，只去掉 c→b 这条边。
-    open_task(&store, "a", &["c"], "session/main");
-    open_task(&store, "b", &["a"], "session/main");
-    open_task(&store, "c", &[], "session/main");
+    open_task(&store, "a", &["c"], "agent/main");
+    open_task(&store, "b", &["a"], "agent/main");
+    open_task(&store, "c", &[], "agent/main");
     let snapshot = store.range(crate::sdk::event::Seq::new(0));
     assert!(
         acyclic_deps(&snapshot).is_empty(),
@@ -577,7 +577,7 @@ fn breaking_one_edge_makes_graph_pass() {
 #[test]
 fn dangling_dependency_is_rejected() {
     let store = EventStore::new();
-    open_task(&store, "a", &["ghost"], "session/main");
+    open_task(&store, "a", &["ghost"], "agent/main");
     let bad = acyclic_deps(&store.range(crate::sdk::event::Seq::new(0)));
     assert_eq!(bad.len(), 1, "{bad:?}");
     assert!(bad[0].why.contains("悬空"), "{}", bad[0].why);
@@ -587,7 +587,7 @@ fn dangling_dependency_is_rejected() {
 #[test]
 fn self_verifier_is_rejected_at_construction() {
     let both = PermissionMatrix::new(vec![PrincipalPolicy::paired(
-        "session/greedy",
+        "agent/greedy",
         vec![Capability::DefineWork, Capability::AssertVerification],
         VisScope::ThreadPrivate,
     )]);
@@ -601,12 +601,12 @@ fn self_verifier_is_rejected_at_construction() {
     // 反向：拆成两个主体 → 通过（验证者 ≠ 产出者）。
     let split = PermissionMatrix::new(vec![
         PrincipalPolicy::paired(
-            "session/planner",
+            "agent/planner",
             vec![Capability::DefineWork],
             VisScope::ThreadPrivate,
         ),
         PrincipalPolicy::paired(
-            "session/verifier",
+            "agent/verifier",
             vec![Capability::AssertVerification],
             VisScope::ThreadPrivate,
         ),
@@ -630,7 +630,7 @@ fn n_step_chain_terminates_within_rework_bound() {
             &store,
             &format!("t{i}"),
             &deps.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-            "session/planner",
+            "agent/planner",
         );
     }
     for i in 0..n {
@@ -641,12 +641,12 @@ fn n_step_chain_terminates_within_rework_bound() {
                     TASK_PROGRESSED,
                     Entity::Task,
                     Verb::Progressed,
-                    "session/main",
+                    "agent/main",
                 )
                 .with_payload(serde_json::json!({ "task_id": format!("t{i}") })),
             )
             .unwrap();
-        assert_task(&store, &format!("t{i}"), "session/verifier");
+        assert_task(&store, &format!("t{i}"), "agent/verifier");
     }
     let snapshot = store.range(crate::sdk::event::Seq::new(0));
     assert!(acyclic_deps(&snapshot).is_empty());
@@ -662,7 +662,7 @@ fn n_step_chain_terminates_within_rework_bound() {
 #[test]
 fn high_risk_grant_combo_is_rejected() {
     let risky = PermissionMatrix::new(vec![PrincipalPolicy::paired(
-        "session/risky",
+        "agent/risky",
         vec![Capability::ProduceArtifact, Capability::AssertVerification],
         VisScope::ThreadPrivate,
     )]);
@@ -676,7 +676,7 @@ fn high_risk_grant_combo_is_rejected() {
 //
 // 定时触发的**授权面**（出口判据「自主写入对话 0」，DE-042）留在这里；
 // 触发、长目标预算、欲治理与技能编译 / 路由的实现和用例随唯一消费方住
-// `crates/symbio-plugin-session/src/transcript/autonomous` 与 `crates/symbio-plugin-skill`。
+// `crates/symbio-plugin-agent/src/transcript/autonomous` 与 `crates/symbio-plugin-skill`。
 
 /// DE-042 §6 验收 2：自主发起者尝试写 `chat.assistant.final` → 授权拒绝且不产生事件。
 ///
@@ -687,7 +687,7 @@ fn high_risk_grant_combo_is_rejected() {
 /// ② 它**持** `define.work`（否则 ① 可能只是「矩阵整个是空的」的平凡真）；
 /// ③ 主智能体**持** `reply`（对照：拒绝是**针对这个主体**的，不是一律拒绝）。
 ///
-/// 「拒绝 ⇒ 不产生事件」的**执行**在写侧闸（`crates/symbio-plugin-session` 运行器的
+/// 「拒绝 ⇒ 不产生事件」的**执行**在写侧闸（`crates/symbio-plugin-agent` 运行器的
 /// `turn_runner::closure_gate`，其判据用例见
 /// `turn_runner.test.rs::closure_is_withheld_when_the_principal_lacks_the_grant`）
 /// ——core 这边只钉**表里的结论**，不假装自己跑过那条闸。
@@ -715,12 +715,12 @@ fn autonomous_actor_cannot_write_to_dialog() {
     );
 }
 
-// DE-042 §6 验收 3 + 4：长目标预算判定的实现随发起者住 `crates/symbio-plugin-session/src/transcript/autonomous`
+// DE-042 §6 验收 3 + 4：长目标预算判定的实现随发起者住 `crates/symbio-plugin-agent/src/transcript/autonomous`
 //；core 只留授权表结论（见上一条）。
 
 // [DE-001 §4.2](../../../../../docs/003-design/001-核心架构.md "DE-001-核心架构") 欲治理三条：(a) 候选造出来一定未批准 (b) 无溯源构造不出 (c) 关停后
 // 无任何自主任务但读侧投影照常（J2 平凡值）。实现与用例随唯一消费方住
-// `crates/symbio-plugin-session/src/transcript/autonomous`。
+// `crates/symbio-plugin-agent/src/transcript/autonomous`。
 
 /// 档位名字往返：LatencyTier::name / from_name 互逆；未知名字不静默归类。
 #[test]

@@ -42,7 +42,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t44';
+const AID = 'e2e-t44';
 
 /** 两轮的触发串（mock 场景 `match` 与用户正文共用同一个词）。 */
 const Q1 = '第一问';
@@ -105,18 +105,18 @@ export default defineCase(
 
     try {
       // ── 跑两轮成功对话（同一会话 ⇒ 同一份真源）──────────────────────────
-      const r1 = await runCli({ ...base, session: SID, message: Q1 });
+      const r1 = await runCli({ ...base, agent: AID, message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
-      const r2 = await runCli({ ...base, session: SID, message: Q2 });
+      const r2 = await runCli({ ...base, agent: AID, message: Q2 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 400)}）`);
 
-      const cli = startLongLivedCli({ ...base, session: SID, gatewayPort: GATEWAY_PORT });
+      const cli = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
 
         const rootPath = (await cli.invoke('vdfs/root', {})).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-        const sessionAddr = `${rootPath.replace(/\/+$/, '')}/session/${SID}`;
+        const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
 
         /** 读会话叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
          *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
@@ -131,7 +131,7 @@ export default defineCase(
           return JSON.parse(text);
         };
 
-        const beforeCrud = await readLeaf(cli, sessionAddr, '变更前读会话叶子');
+        const beforeCrud = await readLeaf(cli, agentAddr, '变更前读会话叶子');
         const q1Node = beforeCrud.messages.find(
           (m) => msgRoleOf(m) === 'user' && contentText(m).includes(Q1),
         );
@@ -144,7 +144,7 @@ export default defineCase(
 
         // ── ① 编辑：`vdfs/write(<会话>/message/<mid>, { content })` ──────────
         const editResp = await cli.invoke('vdfs/write', {
-          path: `${sessionAddr}/message/${q1Node.id}`,
+          path: `${agentAddr}/message/${q1Node.id}`,
           text: JSON.stringify({ content: Q1_EDITED }),
         });
         assertEq(
@@ -155,7 +155,7 @@ export default defineCase(
 
         // ── ② 截断：`vdfs/action(<会话>/message/<mid>, truncate)` ────────────
         const truncResp = await cli.invoke('vdfs/action', {
-          path: `${sessionAddr}/message/${q2Node.id}`,
+          path: `${agentAddr}/message/${q2Node.id}`,
           action: 'truncate',
         });
         assertEq(
@@ -174,7 +174,7 @@ export default defineCase(
         );
 
         // ── 证据 ①：变更**即时可见**（同一进程内读回 = 变更之后的那份）───────
-        const afterCrud = await readLeaf(cli, sessionAddr, '变更后读会话叶子');
+        const afterCrud = await readLeaf(cli, agentAddr, '变更后读会话叶子');
         const afterShape = shapeOf(afterCrud.messages);
         assert(
           afterShape.some((r) => r.includes(Q1_EDITED)),
@@ -196,13 +196,13 @@ export default defineCase(
         await waitFor(() => cli.out.code !== '', { what: 'CLI #1 退出' });
 
         const cli2 = startLongLivedCli({
-          ...base, session: SID, gatewayPort: GATEWAY_PORT,
+          ...base, agent: AID, gatewayPort: GATEWAY_PORT,
         });
         try {
           await cli2.waitGatewayReady(20_000, 'CLI #2');
           const rootPath2 = (await cli2.invoke('vdfs/root', {})).body?.data?.path;
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
-          const addr2 = `${rootPath2.replace(/\/+$/, '')}/session/${SID}`;
+          const addr2 = `${rootPath2.replace(/\/+$/, '')}/agent/${AID}`;
 
           const reopened = await readLeaf(cli2, addr2, '重启后读会话叶子');
           const reopenedShape = shapeOf(reopened.messages);

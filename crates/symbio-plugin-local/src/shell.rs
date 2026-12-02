@@ -23,8 +23,8 @@
 //!
 //! ## 为什么这里的出口受限
 //!
-//! 出口曾是「返回值里的 `PluginPayload::Session` 通道」——于是执行体**必须**
-//! `spawn` 到后台：executor 要先拿到 `Session(rx)` 才会开始消费，而 `execute()`
+//! 出口曾是「返回值里的 `PluginPayload::Agent` 通道」——于是执行体**必须**
+//! `spawn` 到后台：executor 要先拿到 `Agent(rx)` 才会开始消费，而 `execute()`
 //! 不返回就没人消费；输出超过通道容量（64 帧）时 pump 阻塞在 `send`、`execute()`
 //! 永不返回 ⇒ **死锁**。出口改成 `ctx` 注入的 `ExecEventSink` 后，`emit` 不会阻塞在
 //! 无界背压上，「先返回还是先执行」这个顺序问题连同通道容量、`cancel_token`
@@ -180,7 +180,7 @@ impl ShellTool {
             .and_then(|value| value.downcast::<String>().ok())
             .is_some_and(|value| value.as_str() == "true");
 
-        // 验证命令（per-session 风险等级阈值从 ctx[RISK_LEVEL] 透传而来）。
+        // 验证命令（per-agent 风险等级阈值从 ctx[RISK_LEVEL] 透传而来）。
         // 先验证后占名额：非法命令不消耗限流额度。
         let risk = self
             .security
@@ -237,7 +237,7 @@ impl ShellTool {
     /// 返回 [`Response`]（`exit_code` / `output` / `risk_level`）。
     ///
     /// `output` 这个**字段名是约定**：编排层按它取正文回传 LLM
-    /// （读取侧在 `session/tools/tool_executor.rs::extract_result`）。改名等于改约定。
+    /// （读取侧在 `agent/tools/tool_executor.rs::extract_result`）。改名等于改约定。
     #[allow(clippy::too_many_arguments)]
     async fn execute_streaming(
         &self,
@@ -643,7 +643,7 @@ impl ShellTool {
                 "Empty workdir in context".to_string(),
             ));
         }
-        // per-session 风险等级阈值：与 agent_id/provider_id/mode 同级别，由 orchestrator
+        // per-agent 风险等级阈值：与 agent_id/provider_id/mode 同级别，由 orchestrator
         // 写入 ctx。字面量→档位的映射问 [`CapabilityRiskLevel::from_name`]（唯一解析点，
         // 审批闸门用同一个方法）——不在这里再写一份 `match`。
         let threshold = ctx

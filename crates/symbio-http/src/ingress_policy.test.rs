@@ -11,7 +11,7 @@ fn readonly_allowlist() {
 
     assert!(is_readonly_allowed("vdfs/list", &none));
     assert!(is_readonly_allowed("vdfs/root", &none));
-    assert!(is_readonly_allowed("vdfs/read", &at("session/abc")));
+    assert!(is_readonly_allowed("vdfs/read", &at("agent/abc")));
     assert!(is_readonly_allowed("vdfs/search", &at("model")));
 
     assert!(!is_readonly_allowed("home/get_homedir", &none));
@@ -19,7 +19,7 @@ fn readonly_allowlist() {
     assert!(!is_readonly_allowed("vdfs/write", &none));
     assert!(!is_readonly_allowed("vdfs/delete", &none));
     assert!(!is_readonly_allowed("vdfs/action", &none));
-    assert!(!is_readonly_allowed("session/stats", &none));
+    assert!(!is_readonly_allowed("agent/stats", &none));
     assert!(!is_readonly_allowed("bogus/path", &none));
 
     assert!(!is_readonly_allowed("vdfs/read", &at("gateway/PLUGIN.yml")));
@@ -156,7 +156,7 @@ fn model_allows_public_chat_routes() {
         "vdfs/unwatch",
     ] {
         assert!(
-            authorize(path, json!({ "path": "@vfs/session" })).is_ok(),
+            authorize(path, json!({ "path": "@vfs/agent" })).is_ok(),
             "{path}"
         );
     }
@@ -164,7 +164,7 @@ fn model_allows_public_chat_routes() {
     assert!(authorize("event_bus/subscribe", json!({})).is_ok());
     assert!(authorize(
         "vdfs/write",
-        json!({ "path": "@vfs/session/s1/inbox", "text": "hello" })
+        json!({ "path": "@vfs/agent/s1/inbox", "text": "hello" })
     )
     .is_ok());
 }
@@ -172,8 +172,8 @@ fn model_allows_public_chat_routes() {
 #[test]
 fn model_denies_internal_and_management_routes() {
     for path in [
-        "session/stats",
-        "session/worker/ready",
+        "agent/stats",
+        "agent/worker/ready",
         "hook/list",
         "telegram/status",
         "home/get_homedir",
@@ -195,13 +195,13 @@ fn model_rejects_scope_and_alias_escapes() {
     for addr in [
         "gateway/PLUGIN.yml",
         "@vfs/gateway/PLUGIN.yml",
-        "@vfs/sessionish/s1",
-        "@vfs/session/../gateway/PLUGIN.yml",
-        r"@vfs\session\..\gateway\PLUGIN.yml",
-        "/@vfs/session/s1",
-        "C:/@vfs/session/s1",
-        "@vfs/session/s1/inbox/../other",
-        "@vfs/session/PLUGIN.yml",
+        "@vfs/agentish/s1",
+        "@vfs/agent/../gateway/PLUGIN.yml",
+        r"@vfs\agent\..\gateway\PLUGIN.yml",
+        "/@vfs/agent/s1",
+        "C:/@vfs/agent/s1",
+        "@vfs/agent/s1/inbox/../other",
+        "@vfs/agent/PLUGIN.yml",
     ] {
         assert!(
             authorize("vdfs/read", json!({ "path": addr })).is_err(),
@@ -210,9 +210,9 @@ fn model_rejects_scope_and_alias_escapes() {
     }
     #[cfg(windows)]
     for addr in [
-        "@vfs/session/s1/inbox.",
-        "@vfs/session/s1/inbox ",
-        "@vfs/session/s1/inbox::$DATA",
+        "@vfs/agent/s1/inbox.",
+        "@vfs/agent/s1/inbox ",
+        "@vfs/agent/s1/inbox::$DATA",
     ] {
         assert!(
             authorize("vdfs/read", json!({ "path": addr })).is_err(),
@@ -223,41 +223,41 @@ fn model_rejects_scope_and_alias_escapes() {
 
 #[test]
 fn model_normalizes_allowed_addresses_and_strips_metadata() {
-    let mut message = model_message("vdfs/read", json!({ "path": " @vfs/session//s1/message" }));
+    let mut message = model_message("vdfs/read", json!({ "path": " @vfs/agent//s1/message" }));
     message.metadata["trace_id"] = json!("trace-1");
-    message.metadata["session_id"] = json!("s1");
+    message.metadata["agent_id"] = json!("s1");
     message.metadata["source_principal"] = json!("agent:spoofed");
     message.metadata["workdir"] = json!("/etc");
     message.metadata["approval_grants"] = json!(["*"]);
     message.metadata["unknown"] = json!("drop");
     authorize_model_message_at(&mut message, Some("@vfs")).expect("allowed");
-    assert_eq!(message.payload["path"], "@vfs/session/s1/message");
+    assert_eq!(message.payload["path"], "@vfs/agent/s1/message");
     assert_eq!(
         message.metadata,
         json!({
             "path": "vdfs/read",
             "trace_id": "trace-1",
             "source_principal": "person/gateway",
-            "session_id": "s1"
+            "agent_id": "s1"
         })
     );
 }
 
 #[test]
-fn model_checks_session_and_pagination_confinement() {
-    let mut mismatched = model_message("vdfs/read", json!({ "path": "@vfs/session/s1" }));
-    mismatched.metadata["session_id"] = json!("s2");
+fn model_checks_agent_and_pagination_confinement() {
+    let mut mismatched = model_message("vdfs/read", json!({ "path": "@vfs/agent/s1" }));
+    mismatched.metadata["agent_id"] = json!("s2");
     assert!(authorize_model_message_at(&mut mismatched, Some("@vfs")).is_err());
 
     let mut paged = model_message(
         "vdfs/list",
-        json!({ "path": "@vfs/session/s1", "before": "@vfs/session/s1/old" }),
+        json!({ "path": "@vfs/agent/s1", "before": "@vfs/agent/s1/old" }),
     );
-    paged.metadata["session_id"] = json!("s1");
+    paged.metadata["agent_id"] = json!("s1");
     assert!(authorize_model_message_at(&mut paged, Some("@vfs")).is_ok());
     assert!(authorize(
         "vdfs/list",
-        json!({ "path": "@vfs/session", "before": "@vfs/gateway/PLUGIN.yml" })
+        json!({ "path": "@vfs/agent", "before": "@vfs/gateway/PLUGIN.yml" })
     )
     .is_err());
 }
@@ -265,11 +265,11 @@ fn model_checks_session_and_pagination_confinement() {
 #[test]
 fn model_inbox_write_is_text_only_and_exact() {
     for payload in [
-        json!({ "path": "@vfs/session/s1/inbox", "b64": "aGVsbG8=" }),
-        json!({ "path": "@vfs/session/s1/inbox", "text": "x", "b64": "eA==" }),
-        json!({ "path": "@vfs/session/s1/message", "text": "x" }),
-        json!({ "path": "@vfs/session/s1/inbox/extra", "text": "x" }),
-        json!({ "path": "@vfs/session/s1/inbox", "text": 4 }),
+        json!({ "path": "@vfs/agent/s1/inbox", "b64": "aGVsbG8=" }),
+        json!({ "path": "@vfs/agent/s1/inbox", "text": "x", "b64": "eA==" }),
+        json!({ "path": "@vfs/agent/s1/message", "text": "x" }),
+        json!({ "path": "@vfs/agent/s1/inbox/extra", "text": "x" }),
+        json!({ "path": "@vfs/agent/s1/inbox", "text": 4 }),
     ] {
         assert!(authorize("vdfs/write", payload).is_err());
     }
@@ -277,8 +277,8 @@ fn model_inbox_write_is_text_only_and_exact() {
 
 #[test]
 fn model_realtime_scope_filters_paths_and_control_frames() {
-    let mut message = model_message("event_bus/subscribe", json!({ "session_id": "s1" }));
-    message.metadata["session_id"] = json!("s1");
+    let mut message = model_message("event_bus/subscribe", json!({ "agent_id": "s1" }));
+    message.metadata["agent_id"] = json!("s1");
     let scope = authorize_model_message_at(&mut message, Some("@vfs")).expect("scope");
     let vdfs = |path: &str| {
         PluginFrame::data(json!({
@@ -286,15 +286,15 @@ fn model_realtime_scope_filters_paths_and_control_frames() {
             "data": { "kind": "vdfs", "data": { "path": path } }
         }))
     };
-    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message")));
-    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/round:r1")));
-    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/opening:u1")));
-    assert!(scope.allows_frame(&vdfs("@vfs/session/s1/message/report:1")));
-    assert!(!scope.allows_frame(&vdfs("@vfs/session/s2/message")));
+    assert!(scope.allows_frame(&vdfs("@vfs/agent/s1/message")));
+    assert!(scope.allows_frame(&vdfs("@vfs/agent/s1/message/round:r1")));
+    assert!(scope.allows_frame(&vdfs("@vfs/agent/s1/message/opening:u1")));
+    assert!(scope.allows_frame(&vdfs("@vfs/agent/s1/message/report:1")));
+    assert!(!scope.allows_frame(&vdfs("@vfs/agent/s2/message")));
     assert!(!scope.allows_frame(&vdfs("@vfs/gateway/PLUGIN.yml")));
     assert!(!scope.allows_frame(&PluginFrame::data(json!({
         "type": "bus_event",
-        "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s1/../s2" } }
+        "data": { "kind": "vdfs", "data": { "path": "@vfs/agent/s1/../s2" } }
     }))));
     assert!(scope.allows_frame(&PluginFrame::data(json!({
         "type": "bus_event",

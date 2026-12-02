@@ -15,7 +15,7 @@ use symbio_platform::kernel::vdfs::{
 };
 use symbio_plugin_api::vdfs_from_plugin_error;
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 挂载根：会话清单 / 根节点 / 新建（名字由 provider 生成）。
     pub(super) async fn root_at(
         &self,
@@ -35,7 +35,7 @@ impl SessionPlugin {
                 // 否则被折叠掉的条目会占掉一页的名额，用户看到的页长与游标就对不上；
                 // 因此这里取全量、投影、再按游标截页。
                 let all = self
-                    .list_sessions_window(None, None)
+                    .list_agents_window(None, None)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 // 不按工作区折叠：每个 Agent 都独立列出；归档备份不进主清单。
@@ -47,33 +47,33 @@ impl SessionPlugin {
                     .and_then(|cursor| projected.iter().position(|s| s.id == cursor))
                     .map(|i| i + 1)
                     .unwrap_or(0);
-                let sessions: Vec<_> = projected
+                let agents: Vec<_> = projected
                     .into_iter()
                     .skip(start)
                     .take(limit.map(|n| n as usize).unwrap_or(usize::MAX))
                     .collect();
                 // 选项定义与「是哪个会话」无关 ⇒ 一次算好，清单里逐项复用
-                let schema = self.session_schema().await;
-                let nodes = self.nodes_of_sessions(&sessions, &schema).await;
+                let schema = self.agent_schema().await;
+                let nodes = self.nodes_of_agents(&agents, &schema).await;
                 Ok(VdfsResponse::list(nodes))
             }
             VdfsRequest::Stat => {
                 // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填。
                 //
                 // 根的自述里带着「可新建类型」：根下可新建「会话」，类型定义带**选项
-                // schema**（运行期汇流，见 [`Self::session_schema`]）。它是本插件自述中
+                // schema**（运行期汇流，见 [`Self::agent_schema`]）。它是本插件自述中
                 // 唯一动态的部分，因此随**根节点自述**一起给出（容器合成挂载点节点时
                 // 向本 provider 发一次 `Stat("")` 取走 `new_type`），而不是 trait 上的
                 // 另一个方法——。
                 //
-                // ⚠️ 代价要认：`session_schema()` 会做一次全项目广播（options 收集，
+                // ⚠️ 代价要认：`agent_schema()` 会做一次全项目广播（options 收集，
                 // 含 agent 目录扫描），因此**列 / stat 会话挂载根**比 stat 某个会话贵。
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
                 Ok(VdfsResponse::Stat(
                     VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
-                        VdfsNewType::new(EXT_SESSION, "智能体")
+                        VdfsNewType::new(EXT_AGENT, "智能体")
                             .with_description("新建智能体")
-                            .with_schema_opt(self.session_schema().await),
+                            .with_schema_opt(self.agent_schema().await),
                     )),
                 ))
             }
@@ -89,7 +89,7 @@ impl SessionPlugin {
                         "写会话挂载根需要 create 意图：目录自身没有可覆盖的目标",
                     ));
                 }
-                self.session_upsert(ctx, path, &content).await
+                self.agent_upsert(ctx, path, &content).await
             }
             VdfsRequest::Delete { .. } => {
                 Err(VdfsError::Forbidden("会话挂载根不可删除".to_string()))
@@ -102,7 +102,7 @@ impl SessionPlugin {
     }
 
     /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**会话内部**视图。
-    pub(super) async fn session_at(
+    pub(super) async fn agent_at(
         &self,
         ctx: &VdfsContext,
         path: &str,
@@ -111,15 +111,15 @@ impl SessionPlugin {
     ) -> VdfsResult<VdfsResponse> {
         match req {
             VdfsRequest::List { .. } => {
-                // 会话内部：三个虚拟子目录（会话存在性校验由 `session_of` 承担）
-                let session = self.session_of(id).await?;
+                // 会话内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
+                let agent = self.agent_of(id).await?;
                 Ok(VdfsResponse::list(internal_dirs(
-                    super::super::workdir::workdir_of(&session).is_some(),
+                    super::super::workdir::workdir_of(&agent).is_some(),
                 )))
             }
             VdfsRequest::Stat => {
-                let session = self.session_of(id).await?;
-                // 呈现与清单**同源**（`session_node`）：status / ext / 更新时间 /
+                let agent = self.agent_of(id).await?;
+                // 呈现与清单**同源**（`agent_node`）：status / ext / 更新时间 /
                 // 摘要都随节点给出。缺了 `status`，运行态在这条链路上永远读不到
                 // ——`stat` 正是角标的取值点（变更通知 → 重读 `stat` →
                 // `status == working` ⇒ 运行中），缺它会把本地乐观置的工作态
@@ -131,8 +131,8 @@ impl SessionPlugin {
                 // 节点」，它需要 `l` 才能列出内部结构、给出新建入口。读写位照实
                 // 保留——它是「这个会话还能不能继续对话」的唯一表达（前端据此决定
                 // 是否给输入框），归档备份在这里就是只读。
-                let writable = !is_packed(&session.metadata);
-                let mut n = session_node(&SessionSummary::of(&session), &self.runtime_of(id).await);
+                let writable = !is_packed(&agent.metadata);
+                let mut n = agent_node(&AgentSummary::of(&agent), &self.runtime_of(id).await);
                 n.access = VdfsAccess {
                     list: true,
                     ..VdfsAccess::file(writable)
@@ -140,10 +140,10 @@ impl SessionPlugin {
                 Ok(VdfsResponse::Stat(n))
             }
             VdfsRequest::Read => {
-                let session = self.session_of(id).await?;
+                let agent = self.agent_of(id).await?;
                 // 含在途：叶子与转写列表必须是同一份消息集合，否则前端
                 // `loadMessages`（读叶子）会在流式期间看不到正在跑的那一轮。
-                // 详见 `session_content` 的文档。
+                // 详见 `agent_content` 的文档。
                 let live = self.live_messages_of(id).await;
                 let mode = self.config.read().await.presentation_tree();
                 let events = self
@@ -152,18 +152,18 @@ impl SessionPlugin {
                     .map_err(vdfs_from_plugin_error)?
                     .read_events(id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(session_content(
-                    &session, live, &events, id, mode,
+                Ok(VdfsResponse::Read(agent_content(
+                    &agent, live, &events, id, mode,
                 )?))
             }
             // 会话本身（`path` 即会话 id —— 具名新建时它就是**身份**，见
-            // `session_upsert` 的 `create` 分支；`id` 由地址末段给出，不再由
+            // `agent_upsert` 的 `create` 分支；`id` 由地址末段给出，不再由
             // provider 另生成一个）
-            VdfsRequest::Write { content } => self.session_upsert(ctx, path, &content).await,
+            VdfsRequest::Write { content } => self.agent_upsert(ctx, path, &content).await,
             VdfsRequest::Delete { .. } => {
                 // 存在性校验：删除不存在的会话应报 NotFound 而非静默成功
-                self.session_of(id).await?;
-                self.delete_session_internal(id)
+                self.agent_of(id).await?;
+                self.delete_agent_internal(id)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 Ok(VdfsResponse::Unit)
@@ -175,7 +175,7 @@ impl SessionPlugin {
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
             VdfsRequest::Action { action, .. } if action == VDFS_ACTION_ABORT => {
-                self.session_of(id).await?;
+                self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;
                 let ok = state.abort_current_turn().await;
                 Ok(VdfsResponse::Action(VdfsActionResult {
@@ -194,7 +194,7 @@ impl SessionPlugin {
     }
 
     /// 子会话清单目录（`<id>/sub`）。
-    pub(super) async fn sub_sessions_at(
+    pub(super) async fn sub_agents_at(
         &self,
         path: &str,
         id: &str,
@@ -202,24 +202,24 @@ impl SessionPlugin {
     ) -> VdfsResult<VdfsResponse> {
         match req {
             VdfsRequest::List { .. } => {
-                self.session_of(id).await?;
+                self.agent_of(id).await?;
                 let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
                 let subs = store
-                    .list_sub_sessions(id)
+                    .list_sub_agents(id)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 // 子会话是**只读记录**：它不在会话清单里，也不能继续对话。
                 // 只读由节点访问位表达（`r`），前端据此不给输入面——与归档备份
                 // 同一条机制，不靠任何场景字段。
-                let schema = self.session_schema().await;
+                let schema = self.agent_schema().await;
                 Ok(VdfsResponse::list(
-                    self.nodes_of_readonly_sessions(&subs, &schema).await,
+                    self.nodes_of_readonly_agents(&subs, &schema).await,
                 ))
             }
             VdfsRequest::Stat => {
-                self.session_of(id).await?;
+                self.agent_of(id).await?;
                 Ok(VdfsResponse::Stat(
-                    super::super::workdir::sub_sessions_dir_node(),
+                    super::super::workdir::sub_agents_dir_node(),
                 ))
             }
             VdfsRequest::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
@@ -235,7 +235,7 @@ impl SessionPlugin {
     }
 
     /// 子会话本体（`<id>/sub/<sub>`）：独立会话，有自己的 id 与活跃状态。
-    pub(super) async fn sub_session_at(
+    pub(super) async fn sub_agent_at(
         &self,
         path: &str,
         id: &str,
@@ -247,33 +247,33 @@ impl SessionPlugin {
                 "子会话是叶子节点，没有子项：{path}"
             ))),
             VdfsRequest::Stat => {
-                let session = self.sub_session_of(id, sub).await?;
-                Ok(VdfsResponse::Stat(session_node_readonly(
-                    &SessionSummary::of(&session),
+                let agent = self.sub_agent_of(id, sub).await?;
+                Ok(VdfsResponse::Stat(agent_node_readonly(
+                    &AgentSummary::of(&agent),
                     &self.runtime_of(sub).await,
                 )))
             }
             VdfsRequest::Read => {
-                let session = self.sub_session_of(id, sub).await?;
+                let agent = self.sub_agent_of(id, sub).await?;
                 // 子会话是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
                 // 自己的在途缓冲，而不是父会话的——父会话的在途消息不属于它。
-                let live = self.live_messages_of(&session.id).await;
+                let live = self.live_messages_of(&agent.id).await;
                 let mode = self.config.read().await.presentation_tree();
                 let events = self
                     .get_store()
                     .await
                     .map_err(vdfs_from_plugin_error)?
-                    .read_events(&session.id)
+                    .read_events(&agent.id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(session_content(
-                    &session, live, &events, id, mode,
+                Ok(VdfsResponse::Read(agent_content(
+                    &agent, live, &events, id, mode,
                 )?))
             }
             VdfsRequest::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
             VdfsRequest::Delete { .. } => {
-                // 子会话：先 abort 活跃任务再删（`delete_session_internal` 同语义）
-                self.sub_session_of(id, sub).await?;
-                self.delete_session_internal(sub)
+                // 子会话：先 abort 活跃任务再删（`delete_agent_internal` 同语义）
+                self.sub_agent_of(id, sub).await?;
+                self.delete_agent_internal(sub)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 Ok(VdfsResponse::Unit)
@@ -301,13 +301,13 @@ impl SessionPlugin {
         req: VdfsRequest,
     ) -> VdfsResult<VdfsResponse> {
         // 锚会话存在性校验：锚不存在时把历史读成「空目录」会误导「这里没归档」
-        let anchor = self.session_of(id).await?;
+        let anchor = self.agent_of(id).await?;
         let anchor_workdir = super::super::types::workspace_key(&anchor.metadata);
         // 成员 = 该工作区里**不在活跃清单**中的会话（归档备份 + 被顶替的旧会话）。
-        // 判据与主清单同源（`types::archived_workspace_sessions`）：主清单看不见的
+        // 判据与主清单同源（`types::archived_workspace_agents`）：主清单看不见的
         // 才需要在这里能看见，否则旧会话会变成任何入口都到不了的孤儿。锚会话自己
         // 也不算成员——它就是「当前」。
-        let archived = self.archived_sessions_of(anchor_workdir.as_deref()).await?;
+        let archived = self.archived_agents_of(anchor_workdir.as_deref()).await?;
         match req {
             VdfsRequest::List { .. } => {
                 if !rel.is_empty() {
@@ -318,7 +318,7 @@ impl SessionPlugin {
                 let members: Vec<_> = archived.into_iter().filter(|s| s.id != anchor.id).collect();
                 // 只读集合不挂选项定义：成员都是归档会话，没有可写的选项栏
                 Ok(VdfsResponse::list(
-                    self.nodes_of_readonly_sessions(&members, &None).await,
+                    self.nodes_of_readonly_agents(&members, &None).await,
                 ))
             }
             VdfsRequest::Stat => {
@@ -328,8 +328,8 @@ impl SessionPlugin {
                 let member = self
                     .archived_member_of(id, rel, &archived, &anchor.id)
                     .await?;
-                Ok(VdfsResponse::Stat(session_node_readonly(
-                    &super::super::types::SessionSummary::of(&member),
+                Ok(VdfsResponse::Stat(agent_node_readonly(
+                    &super::super::types::AgentSummary::of(&member),
                     &self.runtime_of(rel).await,
                 )))
             }
@@ -350,7 +350,7 @@ impl SessionPlugin {
                     .map_err(vdfs_from_plugin_error)?
                     .read_events(&member.id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(session_content(
+                Ok(VdfsResponse::Read(agent_content(
                     &member, live, &events, rel, mode,
                 )?))
             }
@@ -369,33 +369,33 @@ impl SessionPlugin {
 
     /// 某工作区的非活跃会话（**历史集合的成员全集**，不含锚会话的排除）。
     ///
-    /// 判据只来自 `types::archived_workspace_sessions`：与主清单同源、互补——
+    /// 判据只来自 `types::archived_workspace_agents`：与主清单同源、互补——
     /// 「主清单看不见的」就是「历史里看得见的」，不另立第二套归档口径。
-    async fn archived_sessions_of(
+    async fn archived_agents_of(
         &self,
         workdir: Option<&str>,
-    ) -> VdfsResult<Vec<super::super::types::SessionSummary>> {
+    ) -> VdfsResult<Vec<super::super::types::AgentSummary>> {
         let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
         let all = store
-            .list_sessions_window(None, None)
+            .list_agents_window(None, None)
             .await
             .map_err(vdfs_from_plugin_error)?;
-        Ok(super::super::types::archived_workspace_sessions(
+        Ok(super::super::types::archived_workspace_agents(
             &all, workdir,
         ))
     }
 
     /// 取历史集合里的一名成员（**归属校验**：必须在该集合里，且不是锚会话自己）。
     ///
-    /// 与 `sub_session_of` 同一职责：跨会话越权访问（拿别的会话 id 塞进
+    /// 与 `sub_agent_of` 同一职责：跨会话越权访问（拿别的会话 id 塞进
     /// `<id>/history/<member>`）在这里拦下，而不是把校验散给每个请求分支。
     async fn archived_member_of(
         &self,
         id: &str,
         member: &str,
-        archived: &[super::super::types::SessionSummary],
+        archived: &[super::super::types::AgentSummary],
         anchor_id: &str,
-    ) -> VdfsResult<super::super::types::Session> {
+    ) -> VdfsResult<super::super::types::Agent> {
         if member == anchor_id || !archived.iter().any(|s| s.id == member) {
             return Err(VdfsError::not_found(format!(
                 "会话 {id} 的历史里不存在打包会话 {member}"
@@ -403,7 +403,7 @@ impl SessionPlugin {
         }
         let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
         store
-            .load_session(member)
+            .load_agent(member)
             .await
             .map_err(vdfs_from_plugin_error)
     }
@@ -474,7 +474,7 @@ impl SessionPlugin {
             }
             VdfsRequest::Watch { sink } => {
                 // 工作目录子树：接入文件系统监听（文件变化经**同一张订阅表**到达本
-                // sink，见 `SessionPlugin::new` 注入的 `set_vdfs_subs`）
+                // sink，见 `AgentPlugin::new` 注入的 `set_vdfs_subs`）
                 if let Ok(workdir) = self.workdir_of(id).await {
                     self.workdir_watches.ensure_watch(&workdir, id);
                 }
@@ -498,18 +498,18 @@ impl SessionPlugin {
     ///
     /// ## 为什么读段住在本插件
     ///
-    /// 写入端（`symbio-plugin-tool`）把全文写进 `SESSION_VDFS` 根下的
+    /// 写入端（`symbio-plugin-tool`）把全文写进 `AGENT_VDFS` 根下的
     /// `tool_archives/<file>`，占位符印出的取回地址是会话地址面上的
-    /// `<根>/session/<sid>/tool_archives/<file>`（根名由 vdfs 插件静态声明、经运行期
-    /// 数据取得）。组合 VDFS 剥掉虚拟前缀后按 `<sid>/tool_archives/<file>` 路由到
+    /// `<根>/agent/<aid>/tool_archives/<file>`（根名由 vdfs 插件静态声明、经运行期
+    /// 数据取得）。组合 VDFS 剥掉虚拟前缀后按 `<aid>/tool_archives/<file>` 路由到
     /// 这里——本方法必须读到**与写入端同一份物理文件**，否则占位符取回会落空。
     /// 会话私有数据的存储 owner 是本插件
-    /// （`session_dir` 由本插件的 `SessionStore` 寻址），读段因此收在这里。
+    /// （`agent_dir` 由本插件的 `AgentStore` 寻址），读段因此收在这里。
     ///
     /// ## 路径安全
     ///
     /// 复用 [`super::super::workdir`] 的 `resolve_under`（拒绝 `..` / 绝对路径，
-    /// 并在 join 后做前缀校验）——存档根目录是 `<session_dir>/tool_archives`，
+    /// 并在 join 后做前缀校验）——存档根目录是 `<agent_dir>/tool_archives`，
     /// `rel` 只能是它下面的相对文件名。写 / 删一律拒绝：存档的生命周期由 L0
     /// 守卫的 `ARCHIVE_KEEP` 滚动淘汰负责，不开放外部写入面。
     pub(super) async fn tool_archives_at(
@@ -520,14 +520,14 @@ impl SessionPlugin {
         req: VdfsRequest,
     ) -> VdfsResult<VdfsResponse> {
         // 存在性校验：会话不存在时报 NotFound，而不是把空目录当空存档
-        self.session_of(id).await?;
-        let session_dir = self
+        self.agent_of(id).await?;
+        let agent_dir = self
             .get_store()
             .await
             .map_err(vdfs_from_plugin_error)?
-            .session_dir(id)
+            .agent_dir(id)
             .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有数据目录")))?;
-        let root = session_dir.join("tool_archives");
+        let root = agent_dir.join("tool_archives");
         let root = root.to_string_lossy();
 
         match req {

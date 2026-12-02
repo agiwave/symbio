@@ -43,20 +43,20 @@ fn image_metadata_rejects_os_digest_and_build_mismatches() {
 }
 
 #[test]
-fn workdir_mount_rejects_home_session_and_credential_roots() {
+fn workdir_mount_rejects_home_agent_and_credential_roots() {
     let root = tempfile::tempdir().expect("root");
     let home = root.path().join("home");
-    let session = home.join("session/parent/child");
+    let agent = home.join("agent/parent/child");
     let work = root.path().join("work");
-    fs::create_dir_all(&session).expect("session");
+    fs::create_dir_all(&agent).expect("agent");
     fs::create_dir_all(&work).expect("work");
     fs::create_dir_all(home.join(".aws")).expect("credentials");
     let home = fs::canonicalize(home).expect("home");
-    let session = fs::canonicalize(session).expect("session");
+    let agent = fs::canonicalize(agent).expect("agent");
     for (index, selected) in [
         home.clone(),
         root.path().to_path_buf(),
-        session.clone(),
+        agent.clone(),
         home.join(".aws"),
         work.clone(),
     ]
@@ -64,12 +64,12 @@ fn workdir_mount_rejects_home_session_and_credential_roots() {
     .enumerate()
     {
         fs::write(
-            session.join("session.json"),
+            agent.join("agent.json"),
             serde_json::to_vec(&json!({"metadata": {"workdir": selected.to_string_lossy()}}))
                 .expect("json"),
         )
-        .expect("session");
-        let result = selected_workdir(&session, &home);
+        .expect("agent");
+        let result = selected_workdir(&agent, &home);
         if index == 4 {
             assert_eq!(result.expect("valid workdir"), Some(selected));
         } else {
@@ -82,32 +82,32 @@ fn workdir_mount_rejects_home_session_and_credential_roots() {
 fn workdir_rejects_nested_credentials_and_provider_trees() {
     let root = tempfile::tempdir().expect("root");
     let home = root.path().join("home");
-    let session = home.join("session/parent/child");
+    let agent = home.join("agent/parent/child");
     let work = root.path().join("work");
-    fs::create_dir_all(&session).expect("session");
+    fs::create_dir_all(&agent).expect("agent");
     fs::create_dir_all(home.join("model/p")).expect("model");
     fs::create_dir_all(home.join("mcp/http")).expect("mcp");
     fs::create_dir_all(&work).expect("work");
     let home = fs::canonicalize(home).expect("home");
-    let session = fs::canonicalize(session).expect("session");
+    let agent = fs::canonicalize(agent).expect("agent");
     let work = fs::canonicalize(work).expect("work");
     for selected in [home.join("model/p"), home.join("mcp/http")] {
         fs::write(
-            session.join("session.json"),
+            agent.join("agent.json"),
             serde_json::to_vec(&json!({"metadata": {"workdir": selected.to_string_lossy()}}))
                 .expect("json"),
         )
-        .expect("session");
-        assert!(selected_workdir(&session, &home).is_err(), "{selected:?}");
+        .expect("agent");
+        assert!(selected_workdir(&agent, &home).is_err(), "{selected:?}");
     }
     fs::create_dir_all(work.join("nested/.SSH")).expect("credentials");
     fs::write(
-        session.join("session.json"),
+        agent.join("agent.json"),
         serde_json::to_vec(&json!({"metadata": {"workdir": work.to_string_lossy()}}))
             .expect("json"),
     )
-    .expect("session");
-    assert!(selected_workdir(&session, &home).is_err());
+    .expect("agent");
+    assert!(selected_workdir(&agent, &home).is_err());
 
     let work = root.path().join("work-files");
     fs::create_dir_all(work.join("nested")).expect("work files");
@@ -115,12 +115,12 @@ fn workdir_rejects_nested_credentials_and_provider_trees() {
     for secret in [".env", "nested/server.pem"] {
         fs::write(work.join(secret), "host-secret").expect("credential file");
         fs::write(
-            session.join("session.json"),
+            agent.join("agent.json"),
             serde_json::to_vec(&json!({"metadata": {"workdir": work.to_string_lossy()}}))
                 .expect("json"),
         )
-        .expect("session");
-        assert!(selected_workdir(&session, &home).is_err(), "{secret}");
+        .expect("agent");
+        assert!(selected_workdir(&agent, &home).is_err(), "{secret}");
         fs::remove_file(work.join(secret)).expect("remove credential file");
     }
 }
@@ -134,17 +134,17 @@ fn container_identity_rejects_root_or_unwritable_mounts() {
         return;
     }
     let root = tempfile::tempdir().expect("root");
-    let session = root.path().join("session");
+    let agent = root.path().join("agent");
     let work = root.path().join("work");
-    fs::create_dir_all(&session).expect("session");
+    fs::create_dir_all(&agent).expect("agent");
     fs::create_dir_all(&work).expect("work");
-    let identity = container_user(&session, Some(&work)).expect("identity");
+    let identity = container_user(&agent, Some(&work)).expect("identity");
     assert!(identity.starts_with(&format!("{}:", std::os::unix::process::euid())));
-    fs::set_permissions(&session, fs::Permissions::from_mode(0o500)).expect("session mode");
-    assert!(container_user(&session, Some(&work)).is_err());
-    fs::set_permissions(&session, fs::Permissions::from_mode(0o700)).expect("session mode");
+    fs::set_permissions(&agent, fs::Permissions::from_mode(0o500)).expect("agent mode");
+    assert!(container_user(&agent, Some(&work)).is_err());
+    fs::set_permissions(&agent, fs::Permissions::from_mode(0o700)).expect("agent mode");
     fs::set_permissions(&work, fs::Permissions::from_mode(0o500)).expect("work mode");
-    assert!(container_user(&session, Some(&work)).is_err());
+    assert!(container_user(&agent, Some(&work)).is_err());
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn projection_removes_credentials_and_rewrites_model_mcp() {
     fs::create_dir_all(home.path().join("model/p")).expect("model");
     fs::create_dir_all(home.path().join("mcp/http")).expect("mcp");
     fs::create_dir_all(home.path().join("mcp/local")).expect("mcp");
-    fs::create_dir_all(home.path().join("session/private")).expect("session");
+    fs::create_dir_all(home.path().join("agent/private")).expect("agent");
     fs::create_dir_all(home.path().join(".ssh")).expect("ssh");
     fs::create_dir_all(home.path().join("skill/s")).expect("skill");
     fs::create_dir_all(home.path().join("web")).expect("web");
@@ -178,7 +178,7 @@ fn projection_removes_credentials_and_rewrites_model_mcp() {
     fs::create_dir_all(home.path().join("subagent/reviewer/mcp/http")).expect("agent mcp");
     fs::create_dir_all(home.path().join("subagent/reviewer/skills/s")).expect("agent skills");
     fs::create_dir_all(home.path().join("subagent/reviewer/.ssh")).expect("agent ssh");
-    for plugin in ["session", "model", "mcp"] {
+    for plugin in ["agent", "model", "mcp"] {
         fs::write(
             home.path().join(plugin).join("PLUGIN.yml"),
             format!("plugin_provider: {plugin}\n"),
@@ -200,7 +200,7 @@ fn projection_removes_credentials_and_rewrites_model_mcp() {
     fs::write(home.path().join("mcp/local/server.json"), serde_json::to_vec(&json!({
         "type": "stdio", "command": "secret-tool", "env": {"TOKEN": "host-secret"}, "enabled": true
     })).expect("server json")).expect("server");
-    fs::write(home.path().join("session/private/session.json"), "{}").expect("session");
+    fs::write(home.path().join("agent/private/agent.json"), "{}").expect("agent");
     fs::write(home.path().join(".ssh/id_rsa"), "host-secret").expect("ssh");
     fs::write(home.path().join("skill/s/SKILL.md"), "safe").expect("skill");
     fs::write(
@@ -243,11 +243,11 @@ fn projection_removes_credentials_and_rewrites_model_mcp() {
     .expect("agent ssh");
 
     let targets = project_runtime(home.path(), projection.path()).expect("projection");
-    assert!(!projection.path().join("session/private").exists());
+    assert!(!projection.path().join("agent/private").exists());
     assert!(!projection.path().join(".ssh").exists());
     assert!(!projection.path().join("unrelated").exists());
     assert!(!projection.path().join("subagent/reviewer/.ssh").exists());
-    for plugin in ["session", "model", "mcp"] {
+    for plugin in ["agent", "model", "mcp"] {
         assert!(
             projection.path().join(plugin).join("PLUGIN.yml").is_file(),
             "{plugin}"

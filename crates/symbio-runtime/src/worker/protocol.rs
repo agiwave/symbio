@@ -34,7 +34,7 @@ pub enum WorkerLine {
     },
     StartSubagent {
         id: RequestId,
-        child_session_id: String,
+        child_agent_id: String,
         message: PluginMessageWire,
         caller: VdfsCaller,
     },

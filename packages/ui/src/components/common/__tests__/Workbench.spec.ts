@@ -86,11 +86,11 @@ describe('Workbench — 侧边栏形态', () => {
         railItems: [rail({ label: '会话' }), rail({ label: '模型' })],
       },
     })
-    const [sessions, models] = w.findAll('.nav-btn')
-    expect(sessions.attributes('title')).toBe('会话')
+    const [agents, models] = w.findAll('.nav-btn')
+    expect(agents.attributes('title')).toBe('会话')
     expect(models.attributes('title')).toBe('模型')
-    expect(sessions.attributes('aria-label')).toBe('会话')
-    expect(sessions.find('.nav-label').exists()).toBe(false)
+    expect(agents.attributes('aria-label')).toBe('会话')
+    expect(agents.find('.nav-label').exists()).toBe(false)
   })
 
   it('纯图标类别按钮向辅助技术暴露 Ctrl/Cmd+数字快捷键', () => {
@@ -123,9 +123,9 @@ describe('Workbench — 侧边栏形态', () => {
   })
 
   it('点击侧栏项 emit rail-select，带的是 key 而不是 label', async () => {
-    const w = mount(Workbench, { props: { railItems: [rail({ key: 'session', label: '会话' })] } })
+    const w = mount(Workbench, { props: { railItems: [rail({ key: 'agent', label: '会话' })] } })
     await w.find('.nav-btn').trigger('click')
-    expect(w.emitted('rail-select')).toEqual([['session']])
+    expect(w.emitted('rail-select')).toEqual([['agent']])
   })
 
   it('rail-header / rail-footer 插槽落在侧栏内的首尾', () => {

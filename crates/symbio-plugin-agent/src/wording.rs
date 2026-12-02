@@ -6,7 +6,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node::NodeRole;
 use symbio_platform::kernel::event::Event;
 use symbio_plugin_api::routes::ROUTE_COMPOSE_WORDING;
-use symbio_plugin_api::SESSION_ID;
+use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::{
     ComposeRequest, PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict,
     WordingReply, PATH,
@@ -14,7 +14,7 @@ use symbio_plugin_api::{
 
 use crate::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
 
-/// 经 route 取一次措辞回执；取不到（session_id 缺席 / set_payload 失败 / route
+/// 经 route 取一次措辞回执；取不到（agent_id 缺席 / set_payload 失败 / route
 /// 失败 / 回执解析失败或为 `None`）一律返回 `None`，由调用方收敛成「不落格」。
 ///
 /// 返回完整的 [`WordingReply`]：终答还要读 `cost_ms` / `reasoning` /
@@ -26,9 +26,9 @@ pub(crate) async fn compose_wording(
     verdict: Verdict,
     snapshot: RunSnapshot,
 ) -> Option<WordingReply> {
-    let session_id = ctx.get(SESSION_ID)?;
+    let agent_id = ctx.get(AGENT_ID)?;
     let request = ComposeRequest {
-        session_id: session_id.clone(),
+        agent_id: agent_id.clone(),
         verdict,
         context: crate::rebuild::rebuild(facts, &CHAT_VOCAB, &MESSAGE_VOCAB)
             .into_iter()
@@ -51,10 +51,7 @@ pub(crate) async fn compose_wording(
     let reply = match parent.route(child).await {
         Ok(response) => response.get::<WordingReply>().ok(),
         Err(e) => {
-            symbio_plugin_api::plugin_warn!(
-                "session",
-                "compose/wording 不可用（{session_id}）：{e}"
-            );
+            symbio_plugin_api::plugin_warn!("agent", "compose/wording 不可用（{agent_id}）：{e}");
             None
         }
     };

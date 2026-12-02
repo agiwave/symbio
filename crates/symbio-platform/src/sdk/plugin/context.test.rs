@@ -71,14 +71,14 @@ fn facts() -> Vec<Event> {
         "memory.encoded",
         Entity::Memory,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     )]
 }
 
 fn request<'a>(facts: &'a [Event], recall: Option<&'a RecallFacts<'a>>) -> ContextRequest<'a> {
     ContextRequest {
         request_round: 0,
-        principal: "session/main",
+        principal: "agent/main",
         query: Some("上周那份设计"),
         facts,
         recall,

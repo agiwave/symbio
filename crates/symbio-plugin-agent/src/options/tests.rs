@@ -16,17 +16,17 @@ use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
 use crate::test_dir;
 use std::collections::BTreeSet;
 
-fn plugin() -> SessionPlugin {
-    use crate::config::SessionConfig;
-    SessionPlugin::new(None, SessionConfig::default(), test_dir())
+fn plugin() -> AgentPlugin {
+    use crate::config::AgentConfig;
+    AgentPlugin::new(None, AgentConfig::default(), test_dir())
 }
 
 /// 字段声明：顺序 = 展示顺序，widget 决定紧凑形态怎么渲染
 #[test]
-fn session_option_fields_declare_the_option_bar_in_order() {
+fn agent_option_fields_declare_the_option_bar_in_order() {
     let p = plugin();
     let declared: Vec<(i32, String, String)> = p
-        .session_option_fields()
+        .agent_option_fields()
         .into_iter()
         .map(|(order, f)| (order, f.key, f.widget))
         .collect();
@@ -39,7 +39,7 @@ fn session_option_fields_declare_the_option_bar_in_order() {
 }
 
 /// 字段 key 就是**契约**：会话解析链（orchestrator / tool_executor）按这几个键
-/// 从 `session.metadata` 回退取值。改 key = 静默失效（选项能选、能存，但没人读），
+/// 从 `agent.metadata` 回退取值。改 key = 静默失效（选项能选、能存，但没人读），
 /// 故在这里钉死。
 ///
 /// 心跳字段不在这张表里：它随调度搬进了独立的心跳调度插件，那个键的**读方**是
@@ -47,7 +47,7 @@ fn session_option_fields_declare_the_option_bar_in_order() {
 #[test]
 fn field_keys_are_the_metadata_keys_the_parsers_read() {
     let keys: BTreeSet<String> = plugin()
-        .session_option_fields()
+        .agent_option_fields()
         .into_iter()
         .map(|(_, f)| f.key)
         .collect();
@@ -91,7 +91,7 @@ fn workdir_locks_only_when_bound_and_has_history() {
 /// 定义与会话无关：同一份声明算两次逐字节相同（`default` 表示后端缺省回落，
 /// 而不是「当前值」——这正是新形态能同时服务草稿态与已落盘会话的原因）。
 #[tokio::test]
-async fn option_definition_is_session_independent() {
+async fn option_definition_is_agent_independent() {
     let p = plugin();
     let a = serde_json::to_value(p.build_option_definition().await).unwrap();
     let b = serde_json::to_value(p.build_option_definition().await).unwrap();
@@ -115,7 +115,7 @@ async fn option_definition_without_container_degrades_to_empty() {
 /// 这是「会话自有工作目录」在生产路径上的唯一注册点——漏注册的表现是选项栏少了
 /// 一项，而不会有任何编译错误。安全选项（沙箱）由 sandbox 插件走同一广播贡献。
 #[tokio::test]
-async fn session_contributes_option_fields_to_the_visitor() {
+async fn agent_contributes_option_fields_to_the_visitor() {
     use symbio_platform::kernel::capability::Registry;
     use symbio_platform::kernel::plugin::PluginSimpleRequest;
     use symbio_platform::sdk::capability::capability_option_fields;

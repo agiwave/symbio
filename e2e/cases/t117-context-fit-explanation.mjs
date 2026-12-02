@@ -19,7 +19,7 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-const SID = 'e2e-t117';
+const AID = 'e2e-t117';
 
 export default defineCase(
   'T117 上下文裁剪解释：终答事实携带来源与成本，不携带上下文正文',
@@ -43,11 +43,11 @@ export default defineCase(
         workdir: hd.workdir,
         message: '请验证裁剪解释',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(result.code, 0, `CLI 退出码（stderr: ${result.stderr.slice(0, 600)}）`);
 
-      const events = readFileSyncSafe(join(hd.homedir, 'session', SID, 'v2-events.wal'))
+      const events = readFileSyncSafe(join(hd.homedir, 'agent', AID, 'v2-events.wal'))
         .split('\n')
         .filter(Boolean)
         .map((line) => JSON.parse(line));

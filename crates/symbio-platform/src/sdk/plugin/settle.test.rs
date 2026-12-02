@@ -57,7 +57,7 @@ fn at() -> Settling<'static> {
     Settling {
         face: SettleFace::Generated,
         now_ms: 1_700,
-        principal: "session/a",
+        principal: "agent/a",
         user_seq: 42,
         anchor: "t3",
         user_text: "说了什么",
@@ -83,7 +83,7 @@ fn draft_carries_no_envelope_and_the_host_stamps_it() {
     let contributed = Contribution::new(draft("d-1"));
     let mut event = draft_into_event(at.principal.to_string(), contributed.fact);
     event.ts = at.now_ms;
-    assert_eq!(event.actor, "session/a");
+    assert_eq!(event.actor, "agent/a");
     assert_eq!(event.event_id, "d-1");
     assert_eq!(event.kind, "test.contributed");
     assert_eq!(event.produced_by, Some(7));

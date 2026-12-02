@@ -8,7 +8,7 @@
 //! 改代码重编译。
 //!
 //! 「要不要用 `compose`」现在也在**这里**：`compose_enabled` 曾由
-//! `SessionConfig` 代管，并且会话还要去债表按 `PLUGIN_ID_COMPOSE` 查本插件在场，
+//! `AgentConfig` 代管，并且会话还要去债表按 `PLUGIN_ID_COMPOSE` 查本插件在场，
 //! 才能算出有效开关。如今本插件挂载即贡献自己的开关值，未挂载 ⇒ 那一格缺席 ⇒
 //! 读方按出厂值 `false` 收敛；会话不再认识本插件的名字。判据同样是：插件目录 =
 //! 配置目录，各管各的旋钮。
@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 pub struct ComposeConfig {
     /// 要不要生成对话面措辞（本插件自持的开关，出厂 `true`）。
     ///
-    /// 出厂值必须与迁移前 `SessionConfig::compose_enabled` 一致；过去会话还要
+    /// 出厂值必须与迁移前 `AgentConfig::compose_enabled` 一致；过去会话还要
     /// 「配置值 ∧ 债表里 compose 在场」才算有效，现在**挂载即贡献**：卸载时这一格
     /// 直接缺席，读方按 `false` 收敛，等价且不需要按名字查表。
     #[serde(default = "default_compose_enabled")]

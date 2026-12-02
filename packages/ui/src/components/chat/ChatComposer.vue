@@ -7,21 +7,21 @@
     ChatInputArea   文本 / 图片 / 发送键
     ChatOptionBar   级联选项行（工作目录 / 智能体 / 模型 / 模式 / 风险等级…）
 
-  此前这两件在 `Session.vue`（新建草稿态）与 `ModelChatPanel.vue`（已落盘会话）
+  此前这两件在 `Agent.vue`（新建草稿态）与 `ModelChatPanel.vue`（已落盘会话）
   各装配一次，连同各自的 ref 与 `resetHeight()` 调用点也是两份。装配一旦有两处，
   「输入区由什么组成」就有两个答案——加一件（如引用选择器）必须记得改两处。
   这里收成一处：`ChatInputArea + ChatOptionBar` = 输入区。
 
-  ## 两种模式只差一个 `sessionId`
+  ## 两种模式只差一个 `agentId`
 
-  - **有 `sessionId`**（已落盘会话）：选项行的写入直达后端（`vdfs/write` 会话
+  - **有 `agentId`**（已落盘会话）：选项行的写入直达后端（`vdfs/write` 会话
     `metadata`），值由调用方经 `values` 传入（节点 `attributes.metadata`）；
-  - **无 `sessionId`**（新建草稿态）：选项行的选择缓冲在机制内部，随「创建会话」
+  - **无 `agentId`**（新建草稿态）：选项行的选择缓冲在机制内部，随「创建会话」
     一并作为 metadata 补丁写入（`getDraftMetadata()` 取用）。
 
-  两种模式的差别对输入框不存在，故本组件不为此分叉：只把 `sessionId` / `definition`
+  两种模式的差别对输入框不存在，故本组件不为此分叉：只把 `agentId` / `definition`
   / `values` / `scope` 原样透传下去，缓冲语义由 `ChatOptionBar` /
-  `useSessionOptionBar` 自己按「有没有会话」决定。
+  `useAgentOptionBar` 自己按「有没有会话」决定。
 
   定义与值都不在这里回读：**定义随节点下发**，谁手上有那个会话的节点，谁负责传
   （见 `definition` prop 的说明）。
@@ -39,7 +39,7 @@
 
   本组件只负责**呈现与取值**，不参与懒创建握手，也不认识 `pendingFirstMessage`。
   交接（创建后把首条消息交给新会话）由 store 的邮箱 + 新会话面板消费，见
-  `stores/sessions.createSessionWithFirstMessage` 与 `ModelChatPanel`。
+  `stores/agents.createAgentWithFirstMessage` 与 `ModelChatPanel`。
 -->
 <template>
   <div class="chat-composer">
@@ -54,7 +54,7 @@
     />
     <ChatOptionBar
       ref="optionsRef"
-      :session-id="sessionId"
+      :agent-id="agentId"
       :definition="definition"
       :values="values"
       :scope="scope"
@@ -76,7 +76,7 @@ withDefaults(
     /** 发送 / 停止在途（决定发送键形态与可点性） */
     isLoading?: boolean
     /** 当前会话 id；缺省 = 草稿态（选项缓冲于机制内部，随创建写入） */
-    sessionId?: string
+    agentId?: string
     /**
      * 选项定义（会话节点 `schema` / `new_type.schema`）。
      *
@@ -103,7 +103,7 @@ withDefaults(
   }>(),
   {
     isLoading: false,
-    sessionId: undefined,
+    agentId: undefined,
     definition: null,
     values: null,
     scope: null,

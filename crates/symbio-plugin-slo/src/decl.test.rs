@@ -1,4 +1,4 @@
-//! `slo` 三条视图的单测：**数字**在这里，契约在读方（`session`）。
+//! `slo` 三条视图的单测：**数字**在这里，契约在读方（`agent`）。
 //!
 //! 与实现**同级**分文件（`decl.rs` + 同级 `decl.test.rs`）。本文件钉的是「算出来是多少」：
 //! 时延只收成功收束轮、档位按**派发格**归、分位数是最近邻取法、跨会话是**样本并集后重算**
@@ -17,7 +17,7 @@
 use super::*;
 use symbio_plugin_api::testkit::Seq;
 
-const PRINCIPAL: &str = "session/main";
+const PRINCIPAL: &str = "agent/main";
 
 /// 一轮的派发格（`scope.dispatch`）：本幕以哪一档跑。**档位的唯一来源。**
 ///
@@ -282,7 +282,7 @@ fn span_measures_first_to_last_and_respects_as_of() {
 ///
 /// 无样本 ⇒ `median_ms: null`——「实例里没有会话」与「会话时长 0ms」是两件事。
 #[test]
-fn span_merge_skips_single_event_sessions_and_reports_null_when_empty() {
+fn span_merge_skips_single_event_agents_and_reports_null_when_empty() {
     let one_event = span(&[user_message("u1", 1, 1_000)], i64::MAX);
     let short = span(
         &[
@@ -299,12 +299,12 @@ fn span_merge_skips_single_event_sessions_and_reports_null_when_empty() {
         i64::MAX,
     );
     let merged = span_merged(&[one_event, short, long]);
-    assert_eq!(merged["sessions"], json!(2), "1 事件的会话不进分母");
+    assert_eq!(merged["agents"], json!(2), "1 事件的会话不进分母");
     // 两片的跨度是 200ms 与 4000ms；n=2 的最近邻 P50 = 第 1 个 = 200。
     assert_eq!(merged["median_ms"], json!(200));
 
     let empty = span_merged(&[]);
-    assert_eq!(empty["sessions"], json!(0));
+    assert_eq!(empty["agents"], json!(0));
     assert_eq!(empty["median_ms"], Value::Null, "有据的空不是 0");
 }
 

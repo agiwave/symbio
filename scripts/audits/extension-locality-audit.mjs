@@ -6,7 +6,7 @@
  *
  * 「加一个能力要不要动架构」只有一个可判的答案：**七棵树的目录指纹不变**（`` 契约树加入后）——
  * `crates/symbio-platform/src/sdk` / `crates/symbio-platform/src/kernel` / `crates/symbio-plugin-api` /
- * `crates/symbio-plugin-loop` / `crates/symbio-plugin-session` / `crates/symbio-runtime/src/host`
+ * `crates/symbio-plugin-loop` / `crates/symbio-plugin-agent` / `crates/symbio-runtime/src/host`
  * 是能力**不该**碰的架构面。七棵是**并集**
  * （`capability-migration-audit.PROTECTED_TREES`，）：任何一套旧口径
  * 里出现过的树都算，少一棵就留一条「加能力时顺手改这里」的路。判据读指纹，不读
@@ -33,7 +33,7 @@
  *   `PLUGIN.yml` 的镜像，作者只改自己目录；生成器保证内容与清单一致（`GEN-001`）。
  *   **新出现**的生成件不算例外——那是新增一条生成面，属机制补件（）。
  * - **迁移批次**（正文声明 `Migration:`，）：**迁出**一条既有能力的提交必然在新增
- *   `PLUGIN.yml` 的同时删除 `loop` / `session` 里的旧实现——指纹不变反而说明旧实现没删
+ *   `PLUGIN.yml` 的同时删除 `loop` / `agent` 里的旧实现——指纹不变反而说明旧实现没删
  *   （EX-003 要拦的「两份实现同时生效」）。这一类的形状归 `capability-migration-audit`
  *   （EX-003）判：架构树零非生成 diff、无能力名的新增行、至少删掉一行旧实现。本判据只对
  *   **没有** `Migration:` 声明的新增能力包守指纹——不声明的提交按「全新能力」论，照旧一格不许动。
@@ -87,7 +87,7 @@ const argv = process.argv.slice(2)
 
 /**
  * 能力不该碰的受保护树。**唯一一份来自 `capability-migration-audit.PROTECTED_TREES`**
- * （`sdk` / `kernel` / `plugin-api` / `loop` / `session` / `host`）——此前本文件少
+ * （`sdk` / `kernel` / `plugin-api` / `loop` / `agent` / `host`）——此前本文件少
  * `plugin-api`、拆分总任务的 exit 少 `sdk`、A 类插件化任务的 exit 只写三棵，同一提交
  * 在三处得到三种结论（）；`host` 按 `` 的并集口径补进，它只受保护、不属迁移批次的
  * 机制面。
@@ -135,6 +135,10 @@ export const BEFORE_GUARD = [
  */
 export const GRANDFATHERED = [
   {
+    sha: '0d652f03',
+    why: '多智能体群聊落地：新增 chat / profile 能力包时同步改了 agent 目录的生成件与清单镜像；当时判据按四棵受保护树的并集分类，不把 agent 清单生成面的随动判成越界。',
+  },
+  {
     sha: '77ff41fa',
     why: 'notes 落地（旧扩展夹具）：当时 plugin-api 不在判据内；behaviors.rs 的中心名单已在  退场',
   },
@@ -172,7 +176,7 @@ export function validateBeforeGuard(entries) {
 
 /**
  * 迁移批次的自声明（）：正文一行 `Migration: <批次>`。这类提交里受保护树的变化是
- * 迁移的**删除侧**——新包接管旧实现时，`loop` / `session` 的旧代码同批退场，指纹必然变；
+ * 迁移的**删除侧**——新包接管旧实现时，`loop` / `agent` 的旧代码同批退场，指纹必然变；
  * 删得对不对归 `capability-migration-audit`（EX-003）判。本判据不重复判，只守
  * **没有**这条声明的新增能力包。
  */

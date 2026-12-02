@@ -1,10 +1,10 @@
 //! 广播出口：把「状态收敛 + 变更投递」集中到一处。
 //!
 //! 只有一个出口，只做**投递**，不含业务判定：
-//! [`Convergence::emit_session_state`]：**会话运行态的唯一出口**——写运行态 → 发一条
-//! VDFS 变更（`<sid>` 上 `data` = 全量节点视图，与 `stat` 同源构造 → 消费端零回读）。
+//! [`Convergence::emit_agent_state`]：**会话运行态的唯一出口**——写运行态 → 发一条
+//! VDFS 变更（`<aid>` 上 `data` = 全量节点视图，与 `stat` 同源构造 → 消费端零回读）。
 //!
-//! 它住在 [`Convergence`]（收敛手柄）上而不是 `SessionPlugin` 上：调用方要的是收敛能力，
+//! 它住在 [`Convergence`]（收敛手柄）上而不是 `AgentPlugin` 上：调用方要的是收敛能力，
 //! 不是整个插件。
 //!
 //! ## 为什么运行态要经 VDFS 变更而不是事件
@@ -14,7 +14,7 @@
 //! 有顺序的（`busy` 与 `idle` 谁先到决定 UI 对错）。随载荷下发的视图是**调用
 //! 那一刻**从权威源构造的（与 `stat` 同一构造点），不是缓存副本——幂等不受影响。
 //!
-//! ## `kind = "session"` 事件频道已废除
+//! ## `kind = "agent"` 事件频道已废除
 //!
 //! 会话域原先还往事件总线发一整套 `StreamEvent` 帧（`Status` / `Error` / `Abort`
 //! / 消息 `Update`），供**进程内**消费者（子智能体转播、CLI）使用。那两个消费者
@@ -25,12 +25,12 @@
 //! 可见性：两个出口都在 [`Convergence`] 上，`pub(crate)`（宿主与执行期出口都是同一插件内
 //! 的持有者）。
 
-use super::active::ActiveSessionState;
-use super::chat_session::Carrier;
+use super::active::ActiveAgentState;
+use super::chat_agent::Carrier;
 use super::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
-use super::plugin::{session_node, SessionRuntime, OUTCOME_ABORTED, OUTCOME_COMPLETED};
+use super::plugin::{agent_node, AgentRuntime, OUTCOME_ABORTED, OUTCOME_COMPLETED};
 use super::transcript::publish::append_and_publish;
-use super::types::SessionSummary;
+use super::types::AgentSummary;
 use serde_json::Value;
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
@@ -49,7 +49,7 @@ use symbio_plugin_api::FactDraft;
 /// 用枚举而不是 `(status: &str, error: Option<String>)` 两个参数：后者允许
 /// "`busy` 还带着上次的错误"这种非法组合存在，而它的表现是**静默的**——
 /// 前端会同时显示"处理中"和"上次失败"。
-pub enum SessionStateChange {
+pub enum AgentStateChange {
     /// 新一轮开始（上一轮的结局随之作废）
     Working,
     /// 一轮结束：正常 / 用户中止 / 以错误结束
@@ -72,18 +72,18 @@ pub enum SessionStateChange {
 /// 由 [`super::store::resolve_store`] 承载，插件与手柄共用这一个格子。
 #[derive(Clone)]
 pub(crate) struct Convergence {
-    store: Arc<tokio::sync::OnceCell<Arc<super::store::SessionStore>>>,
+    store: Arc<tokio::sync::OnceCell<Arc<super::store::AgentStore>>>,
     dir: std::path::PathBuf,
-    config: Arc<tokio::sync::RwLock<super::config::SessionConfig>>,
-    active: Arc<super::active::ActiveSessionManager>,
+    config: Arc<tokio::sync::RwLock<super::config::AgentConfig>>,
+    active: Arc<super::active::ActiveAgentManager>,
 }
 
 impl Convergence {
     pub(crate) fn new(
-        store: Arc<tokio::sync::OnceCell<Arc<super::store::SessionStore>>>,
+        store: Arc<tokio::sync::OnceCell<Arc<super::store::AgentStore>>>,
         dir: std::path::PathBuf,
-        config: Arc<tokio::sync::RwLock<super::config::SessionConfig>>,
-        active: Arc<super::active::ActiveSessionManager>,
+        config: Arc<tokio::sync::RwLock<super::config::AgentConfig>>,
+        active: Arc<super::active::ActiveAgentManager>,
     ) -> Self {
         Self {
             store,
@@ -93,19 +93,19 @@ impl Convergence {
         }
     }
 
-    pub(crate) async fn get_store(&self) -> Result<Arc<super::store::SessionStore>, PluginError> {
+    pub(crate) async fn get_store(&self) -> Result<Arc<super::store::AgentStore>, PluginError> {
         super::store::resolve_store(&self.store, &self.dir).await
     }
 
-    /// 打开会话引擎（存储 + 配置 + id）——`SessionPlugin::open_chat_session` 的实现就在这里，
+    /// 打开会话引擎（存储 + 配置 + id）——`AgentPlugin::open_chat_agent` 的实现就在这里，
     /// 那里只是门面。
-    pub(crate) async fn open_chat_session(
+    pub(crate) async fn open_chat_agent(
         &self,
-        session_id: &str,
-    ) -> Result<Arc<super::chat_session::PersistentChatSession>, PluginError> {
+        agent_id: &str,
+    ) -> Result<Arc<super::chat_agent::PersistentChatAgent>, PluginError> {
         let store = self.get_store().await?;
-        Ok(Arc::new(super::chat_session::PersistentChatSession::new(
-            session_id.to_string(),
+        Ok(Arc::new(super::chat_agent::PersistentChatAgent::new(
+            agent_id.to_string(),
             self.config.clone(),
             store,
         )))
@@ -115,75 +115,75 @@ impl Convergence {
     ///
     /// 两件事，顺序写死：
     /// 1. **写运行态**——`list` / `stat` 的数据源（与本函数因此同源）；
-    /// 2. **发一条 VDFS 变更**（`<sid>` 上 `data` = 全量节点视图）——消费端
-    ///    零回读就地收敛；视图与 `stat` 同源（`session_node`），口径必然一致。
+    /// 2. **发一条 VDFS 变更**（`<aid>` 上 `data` = 全量节点视图）——消费端
+    ///    零回读就地收敛；视图与 `stat` 同源（`agent_node`），口径必然一致。
     ///
     /// 漏掉第 2 步，UI 会永久停在旧状态（角标不转、停止按钮不出现/不消失），
     /// 且没有任何机制会纠正它。
     ///
     /// ## 视图从哪来
     ///
-    /// 调用本函数前运行态刚写完，此时经 `session_node`（与 `list` / `stat` 同一
-    /// 构造点）取视图——它读的是**同一份** `ActiveSessionStateInner`，因此发出去
+    /// 调用本函数前运行态刚写完，此时经 `agent_node`（与 `list` / `stat` 同一
+    /// 构造点）取视图——它读的是**同一份** `ActiveAgentStateInner`，因此发出去
     /// 的就是「此刻的状态」，不是过期副本。会话已被删时取不到视图，退化为
     /// 无载荷变更（回读 `NotFound` 即收敛）。
     ///
     /// ## 与消息变更的关系：同一张表，不靠顺序
     ///
-    /// 两者都投到 session provider 的那张 `VdfsChangeSubscriptions`（消息投
-    /// `<sid>/message/<mid>`、运行态投 `<sid>`）。到达顺序**没有**机制保证，也
+    /// 两者都投到 agent provider 的那张 `VdfsChangeSubscriptions`（消息投
+    /// `<aid>/message/<mid>`、运行态投 `<aid>`）。到达顺序**没有**机制保证，也
     /// **不需要**：`ChatNode.seq` 决定显示顺序（节点属性），而「本轮是否结束」
     /// 由会话节点自己的 `status` 决定——消费端回读即得，不依赖谁先到。
     ///
     /// 调用时机：本轮**最后一条**消息帧之后（收尾 / 中止的落点由动作层决定，
     /// 本函数只负责写运行态并投递）。
-    pub(crate) async fn emit_session_state(
+    pub(crate) async fn emit_agent_state(
         &self,
-        state: &Arc<ActiveSessionState>,
-        change: SessionStateChange,
+        state: &Arc<ActiveAgentState>,
+        change: AgentStateChange,
     ) {
         // 运行态写路径各只有一个方法（单写者）——见 `active.rs` 的
         // 「运行态的写路径」：写点散回调用方就会重新长出双写面。
-        let SessionStateChange::Finished { outcome, error } = change else {
+        let AgentStateChange::Finished { outcome, error } = change else {
             state.begin_turn().await;
-            let rt = self.active.runtime_of(&state.session_id, None).await;
-            self.emit_session_view(state, &rt).await;
+            let rt = self.active.runtime_of(&state.agent_id, None).await;
+            self.emit_agent_view(state, &rt).await;
             return;
         };
         // 终态视图直接取迁移入参，不重读事实；先投递再释放轮次，后一轮 Working 不可能越过它。
-        let rt = SessionRuntime::finished(outcome, error.clone());
-        self.emit_session_view(state, &rt).await;
+        let rt = AgentRuntime::finished(outcome, error.clone());
+        self.emit_agent_view(state, &rt).await;
         state.finish_turn(outcome, error.clone()).await;
     }
 
-    /// 运行态变更挂在会话叶子 `<sid>` 上，`data` = 全量节点视图。
+    /// 运行态变更挂在会话叶子 `<aid>` 上，`data` = 全量节点视图。
     /// 会话已被删时退化为无载荷变更，消费端回读 `stat` 得到 `NotFound`。
-    async fn emit_session_view(&self, state: &ActiveSessionState, rt: &SessionRuntime) {
+    async fn emit_agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) {
         let node = match self.get_store().await {
-            Ok(store) => match store.load_session_checked(&state.session_id).await {
-                Ok(Some(session)) => Some(session_node(&SessionSummary::of(&session), rt)),
+            Ok(store) => match store.load_agent_checked(&state.agent_id).await {
+                Ok(Some(agent)) => Some(agent_node(&AgentSummary::of(&agent), rt)),
                 _ => None,
             },
             Err(_) => None,
         };
-        state.transcript.lock().await.emit_session_state(node);
+        state.transcript.lock().await.emit_agent_state(node);
     }
 
-    pub(crate) async fn finish_session_state(
+    pub(crate) async fn finish_agent_state(
         &self,
-        session_id: &str,
+        agent_id: &str,
         outcome: &'static str,
         error: Option<String>,
     ) {
-        let state = self.active.get_or_create(session_id).await;
-        self.emit_session_state(&state, SessionStateChange::Finished { outcome, error })
+        let state = self.active.get_or_create(agent_id).await;
+        self.emit_agent_state(&state, AgentStateChange::Finished { outcome, error })
             .await;
     }
 
     /// 已落下开轮事实、但轮首装配失败：补一条轮级失败收束，再走同一投影路径。
     pub(crate) async fn record_round_open_failure(
         &self,
-        session_id: &str,
+        agent_id: &str,
         user_seq: u64,
         source: &dyn FactSource,
         error: String,
@@ -193,7 +193,7 @@ impl Convergence {
             event.kind == EVENT_USER_MESSAGE && event.seq.map(|seq| seq.value()) == Some(user_seq)
         }) else {
             return Err(PluginError::NotFound(format!(
-                "会话 {session_id} 中没有序号 {user_seq} 的开轮事实"
+                "会话 {agent_id} 中没有序号 {user_seq} 的开轮事实"
             )));
         };
         let root_id = user.event_id.clone();
@@ -231,20 +231,20 @@ impl Convergence {
     /// 等本轮驱动空闲后，必要时补开轮失败收束，再投影同一轮终态。
     pub(crate) async fn settle_round(
         &self,
-        session_id: &str,
+        agent_id: &str,
         user_seq: u64,
         source: &dyn FactSource,
         drive: Option<&Arc<dyn symbio_platform::sdk::drive::DriveEntry>>,
         opening_error: Option<String>,
     ) -> Result<bool, PluginError> {
         if let Some(entry) = drive {
-            entry.settled(session_id).await;
+            entry.settled(agent_id).await;
         }
         if let Some(error) = opening_error {
-            self.record_round_open_failure(session_id, user_seq, source, error)
+            self.record_round_open_failure(agent_id, user_seq, source, error)
                 .await?;
         }
-        self.project_final_turn(session_id, user_seq, source, drive)
+        self.project_final_turn(agent_id, user_seq, source, drive)
             .await
     }
 
@@ -260,7 +260,7 @@ impl Convergence {
     /// 主根的一份，子智能体容器的会话等它会等到别人的空闲上（t29 / ）。
     pub(crate) async fn project_final_turn(
         &self,
-        session_id: &str,
+        agent_id: &str,
         user_seq: u64,
         source: &dyn FactSource,
         drive: Option<&Arc<dyn symbio_platform::sdk::drive::DriveEntry>>,
@@ -276,7 +276,7 @@ impl Convergence {
         // 之后的记忆巩固**不在这里**：它的格位是债（ 订正），由 memory 端口的
         // 执行体在看见本轮 `memory.encoded` 之后自己还，会话不留调用点。
         if let Some(entry) = drive {
-            entry.settled(session_id).await;
+            entry.settled(agent_id).await;
         }
         let events = source.range(0);
         let Some(user) = user else {
@@ -417,21 +417,21 @@ impl Convergence {
                             })
                             .collect();
                     if !nodes.is_empty() {
-                        let session = self.open_chat_session(session_id).await?;
+                        let agent = self.open_chat_agent(agent_id).await?;
                         append_and_publish(
-                            &session,
+                            &agent,
                             nodes,
                             Carrier::Runner,
                             &self.active,
-                            session_id,
+                            agent_id,
                             PRINCIPAL_MAIN,
                         )
                         .await?;
                     }
-                    let state = self.active.get_or_create(session_id).await;
-                    self.emit_session_state(
+                    let state = self.active.get_or_create(agent_id).await;
+                    self.emit_agent_state(
                         &state,
-                        SessionStateChange::Finished {
+                        AgentStateChange::Finished {
                             outcome: super::plugin::OUTCOME_ABORTED,
                             error: None,
                         },
@@ -454,7 +454,7 @@ impl Convergence {
                         && e.payload.get("root_id").and_then(Value::as_str) == Some(root_id)
                 });
                 if !has_fallback {
-                    // 两个收轮路径并发（CLI 的 `session/project` 与后台收轮）：
+                    // 两个收轮路径并发（CLI 的 `agent/project` 与后台收轮）：
                     // 两者都用同一个按轮固定的幂等键，后到的拿到 `Duplicate`。
                     // 「已经有兜底格」不是失败——那一轮要的事实已在，重入直接继续。
                     match source.append(
@@ -505,14 +505,14 @@ impl Convergence {
                     error: Some(why.clone()),
                     ..Default::default()
                 };
-                let session = self.open_chat_session(session_id).await?;
+                let agent = self.open_chat_agent(agent_id).await?;
                 if !nodes.is_empty() {
                     append_and_publish(
-                        &session,
+                        &agent,
                         nodes,
                         Carrier::Runner,
                         &self.active,
-                        session_id,
+                        agent_id,
                         PRINCIPAL_MAIN,
                     )
                     .await?;
@@ -521,18 +521,18 @@ impl Convergence {
                 // 整批翻成 `Here` 会给它们补第二个 owner；而这条节点没有别的格
                 // 可搭车（兜底格 `text` 为空），必须靠自己的诞生事实进读面。
                 append_and_publish(
-                    &session,
+                    &agent,
                     vec![failed_node],
                     Carrier::Here,
                     &self.active,
-                    session_id,
+                    agent_id,
                     PRINCIPAL_MAIN,
                 )
                 .await?;
-                let state = self.active.get_or_create(session_id).await;
-                self.emit_session_state(
+                let state = self.active.get_or_create(agent_id).await;
+                self.emit_agent_state(
                     &state,
-                    SessionStateChange::Finished {
+                    AgentStateChange::Finished {
                         outcome: super::plugin::OUTCOME_FAILED,
                         error: Some(why),
                     },
@@ -553,13 +553,13 @@ impl Convergence {
                     .collect();
             let projected: Vec<String> = nodes.iter().map(|node| node.id.clone()).collect();
             if !nodes.is_empty() {
-                let session = self.open_chat_session(session_id).await?;
+                let agent = self.open_chat_agent(agent_id).await?;
                 append_and_publish(
-                    &session,
+                    &agent,
                     nodes,
                     Carrier::Runner,
                     &self.active,
-                    session_id,
+                    agent_id,
                     PRINCIPAL_MAIN,
                 )
                 .await?;
@@ -570,7 +570,7 @@ impl Convergence {
             // （t71 ⑧）。撤销复用既有的 `removed` 帧，不新造状态（同  的口径）。
             if speech_denied {
                 let ghosts: Vec<cm::ChatNode> = {
-                    let state = self.active.get_or_create(session_id).await;
+                    let state = self.active.get_or_create(agent_id).await;
                     let live = state.transcript.lock().await.snapshot();
                     live.into_iter()
                         .filter(|node| {
@@ -587,13 +587,13 @@ impl Convergence {
                         .collect()
                 };
                 if !ghosts.is_empty() {
-                    self.active.transcript_apply_all(session_id, ghosts).await;
+                    self.active.transcript_apply_all(agent_id, ghosts).await;
                 }
             }
-            let state = self.active.get_or_create(session_id).await;
-            self.emit_session_state(
+            let state = self.active.get_or_create(agent_id).await;
+            self.emit_agent_state(
                 &state,
-                SessionStateChange::Finished {
+                AgentStateChange::Finished {
                     outcome: OUTCOME_COMPLETED,
                     error: None,
                 },
@@ -624,25 +624,25 @@ impl Convergence {
                 })
                 .collect();
         if !nodes.is_empty() {
-            let session = self.open_chat_session(session_id).await?;
+            let agent = self.open_chat_agent(agent_id).await?;
             append_and_publish(
-                &session,
+                &agent,
                 nodes,
                 Carrier::Runner,
                 &self.active,
-                session_id,
+                agent_id,
                 PRINCIPAL_MAIN,
             )
             .await?;
         }
 
-        let state = self.active.get_or_create(session_id).await;
+        let state = self.active.get_or_create(agent_id).await;
         // 终答格的 `status` 是这一轮的持久结局：中止轮（`aborted`）与正常轮
         // （`completed`）走同一条收束，但结局不同——重入投影不能把中止覆盖成完成。
         let aborted = final_event.payload.get("status").and_then(Value::as_str) == Some("aborted");
-        self.emit_session_state(
+        self.emit_agent_state(
             &state,
-            SessionStateChange::Finished {
+            AgentStateChange::Finished {
                 outcome: if aborted {
                     OUTCOME_ABORTED
                 } else {

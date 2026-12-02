@@ -454,7 +454,7 @@ export const INTERNAL_NAMES = Object.freeze([
   'event_bus_ping',
   'vdfs_root',
   'route',
-  'session_chat_send',
+  'agent_chat_send',
 ]);
 
 /**
@@ -464,7 +464,7 @@ export const INTERNAL_NAMES = Object.freeze([
  * 为什么不再是「对偶必须齐」：前缀副本只换名字、执行原样透传
  * （`PrefixedCapability`），对模型而言就是同一个能力出现两次——每多一份都白占
  * schema 字节，还会诱导模型去选一个更长的名字。去重发生在会话装配侧
- * （`symbio-plugin-session` 的 `dedup_subtree_twins`）；子树独有的工具不在根集里，
+ * （`symbio-plugin-agent` 的 `dedup_subtree_twins`）；子树独有的工具不在根集里，
  * 不会被去重，仍带前缀留在面上（那部分由 `assertToolSurface` 的 exact 集合兜）。
  *
  * 拦的失效：挂了 agent 子树后根工具被挤掉（收集广播漏了兄弟插件）；前缀副本没被

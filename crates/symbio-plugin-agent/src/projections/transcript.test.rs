@@ -55,7 +55,7 @@ fn assistant(round: u64, text_id: &str, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({
         "text": text,
@@ -197,14 +197,14 @@ fn an_edit_for_an_unknown_node_is_a_no_op() {
 
 // ── 压缩快照：**换基**（取代格）──────────────────────────────
 
-/// 一条 `session.consolidated`（载荷 `messages` = 压缩后的整份列表）。
+/// 一条 `agent.consolidated`（载荷 `messages` = 压缩后的整份列表）。
 fn snapshot(tag: &str, msgs: Vec<serde_json::Value>) -> Event {
     Event::pending(
         format!("snap-{tag}"),
-        symbio_platform::sdk::test_fixtures::EVENT_SESSION_CONSOLIDATED,
+        symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "messages": msgs }))
 }
@@ -263,7 +263,7 @@ fn a_snapshot_replaces_the_superseded_prefix() {
 ///
 /// 少了这一步，每次压缩之后对话网格里就多一条重复的用户发言，而 `rebuild` 那边只认
 /// 一条（它的 `at` 先被快照播种）——两个出口对同一段历史给两种读法，正是本仓反复栽的
-/// **静默**分叉。这条判据由 e2e 的真实会话负载抓出来（`e2e/cases/t47-real-session-soak.mjs`）。
+/// **静默**分叉。这条判据由 e2e 的真实会话负载抓出来（`e2e/cases/t47-real-agent-soak.mjs`）。
 #[test]
 fn the_user_turn_a_snapshot_carries_is_not_emitted_twice() {
     let events = vec![
@@ -347,10 +347,10 @@ fn only_the_latest_snapshot_counts() {
 fn an_empty_or_malformed_snapshot_does_not_wipe_the_history() {
     let broken = Event::pending(
         "snap-x",
-        symbio_platform::sdk::test_fixtures::EVENT_SESSION_CONSOLIDATED,
+        symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "messages": "我不是数组" }));
     let base = vec![user(0, "u-0", "问"), assistant(0, "f-0", "答")];
@@ -461,7 +461,7 @@ fn branch(of: &str, into: &str) -> Event {
 /// 重试之后：旧支的答复**仍在转写里**（切回去还看得见），但**不在请求包里**。
 ///
 /// 反面是「重试了但答案一模一样」——那是这条折叠缺失唯一的外部症状，而它不报错：
-/// 事实照常入格、`session/stats` 照常有数，只有模型读到的还是用户刚刚不要的那一份。
+/// 事实照常入格、`agent/stats` 照常有数，只有模型读到的还是用户刚刚不要的那一份。
 #[test]
 fn the_replaced_branch_stays_out_of_the_request_package() {
     let events = vec![

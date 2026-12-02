@@ -24,8 +24,8 @@
         "CC-001",
         "EX-007"
       ],
-      "change": "宿主离开环 crate；债务契约落 `symbio-sdk::debt`（债表归插件）；撤销 `session` 端口——本地簿记不是世界端口",
-      "why": "补记理由：宿主离开环 crate；债务契约落 `symbio-sdk::debt`（债表归插件）；撤销 `session` 端口——本地簿记不是世界端口（历史提交无法改写，按不追改原则登记）"
+      "change": "宿主离开环 crate；债务契约落 `symbio-sdk::debt`（债表归插件）；撤销 `agent` 端口——本地簿记不是世界端口",
+      "why": "补记理由：宿主离开环 crate；债务契约落 `symbio-sdk::debt`（债表归插件）；撤销 `agent` 端口——本地簿记不是世界端口（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "12da3b95",
@@ -179,16 +179,16 @@
         "CC-001",
         "EX-007"
       ],
-      "change": "`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-session/src/*`）；已推送，正文的 `Core-Change:` 缺决策号",
-      "why": "补记理由：`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-session/src/*`）；已推送，正文的 `Core-Change:` 缺决策号（历史提交无法改写，按不追改原则登记）"
+      "change": "`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号",
+      "why": "补记理由：`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "cb0ba4e4",
       "rules": [
         "CC-001"
       ],
-      "change": "agent_run 委托工具迁 session：`plugin-api/events.rs` 与 `sdk/test_fixtures.rs` 两份**生成投影**随 `shared_events` / 事件拼写表重生成（混装带入：投影重生成与功能批同车，当时未拆）；机制授权归 ",
-      "why": "补记理由：agent_run 委托工具迁 session：`plugin-api/events.rs` 与 `sdk/test_fixtures.rs` 两份**生成投影**随 `shared_events` / 事件拼写表重生成（混装带入：投影重生成与功能批同车，当时未拆）；机制授权归 （历史提交无法改写，按不追改原则登记）"
+      "change": "agent_run 委托工具迁 agent：`plugin-api/events.rs` 与 `sdk/test_fixtures.rs` 两份**生成投影**随 `shared_events` / 事件拼写表重生成（混装带入：投影重生成与功能批同车，当时未拆）；机制授权归 ",
+      "why": "补记理由：agent_run 委托工具迁 agent：`plugin-api/events.rs` 与 `sdk/test_fixtures.rs` 两份**生成投影**随 `shared_events` / 事件拼写表重生成（混装带入：投影重生成与功能批同车，当时未拆）；机制授权归 （历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "811fb462",

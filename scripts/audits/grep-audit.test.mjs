@@ -161,9 +161,9 @@ test('S-008 waiver requires a reason', () => {
 // ── S-009：事件总线 kind 不得用裸字面量 ────────────────────────────────
 // 词表只有 `symbio_platform::sdk::event_bus::KIND_*` 一套；`kind` 是跨进程字符串，裸字面量
 // 改名时不会编译失败。本规则拦的正是「发布点写字面量 → 常量无人引用」的**成因**
-// （那正是 R-001 当初报出 `KIND_SESSION` / `KIND_SYSTEM` 的由来）。
+// （那正是 R-001 当初报出 `KIND_AGENT` / `KIND_SYSTEM` 的由来）。
 const kindSuspect = `async fn emit() {
-    EventBus::publish("session", None, data).await; WAIVER
+    EventBus::publish("agent", None, data).await; WAIVER
 }
 `
 test('S-009 fires on a bare kind literal', () => {
@@ -176,7 +176,7 @@ test('S-009 fires on try_publish and on a receiver call', () => {
   assert.equal(audit('fn f() {\n    bus.publish("system", None, d);\n}\n').status, 1)
 })
 test('S-009 stays silent when the kind comes from a constant', () => {
-  assert.equal(audit('fn f() {\n    EventBus::try_publish(KIND_SESSION, None, d);\n}\n').status, 0)
+  assert.equal(audit('fn f() {\n    EventBus::try_publish(KIND_AGENT, None, d);\n}\n').status, 0)
 })
 test('S-009 does not mistake a non-literal first argument', () => {
   assert.equal(audit('fn f(kind: &str) {\n    EventBus::try_publish(kind, None, d);\n}\n').status, 0)
@@ -208,14 +208,14 @@ function s010Audit(files) {
   }, { prefix: 'grep-audit-s010-' })
 }
 
-const S010_SUSPECT_TS = "const x = '.vdfs/session/abc'\n"
-const S010_SUSPECT_MD = '# 指南\n\n会话在 `.vdfs/session` 之下。\n'
+const S010_SUSPECT_TS = "const x = '.vdfs/agent/abc'\n"
+const S010_SUSPECT_MD = '# 指南\n\n会话在 `.vdfs/agent` 之下。\n'
 
 test('S-010 fires outside the vdfs plugin (ts / md / rust)', () => {
   for (const [rel, content] of [
     ['packages/ui/src/schemas/x.ts', S010_SUSPECT_TS],
     ['docs/006-guide/x.md', S010_SUSPECT_MD],
-    ['crates/symbio-plugin-session/src/memory.rs', 'pub const A: &str = ".vdfs/session";\n'],
+    ['crates/symbio-plugin-agent/src/memory.rs', 'pub const A: &str = ".vdfs/agent";\n'],
   ]) {
     const r = s010Audit({ [rel]: content })
     assert.equal(r.status, 1, rel)
@@ -231,7 +231,7 @@ test('S-010 catches stale and suffixed root spellings too', () => {
 test('S-010 stays silent inside the vdfs plugin (the owner)', () => {
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': 'pub const VDFS_ADDR_ROOT: &str = ".vdfsv2";\n',
-    'crates/symbio-plugin-vdfs/README.md': '根目录 `.vdfs/session` 说明。\n',
+    'crates/symbio-plugin-vdfs/README.md': '根目录 `.vdfs/agent` 说明。\n',
   })
   assert.equal(r.status, 0)
   assert.match(r.stdout, /S-010 通过/)
@@ -254,19 +254,19 @@ test('S-010 is not fooled by lookalike tokens (browser route / import paths)', (
     'packages/ui/src/x.ts': [
       "import { vdfsJoin } from '../vdfs'", // 相对导入
       "import { vdfsRoot } from '@/schemas/vdfsRoot'", // 别名导入
-      "const route = '/vdfs/session'", // 浏览器路由（无前导点）
+      "const route = '/vdfs/agent'", // 浏览器路由（无前导点）
     ].join('\n'),
   })
   assert.equal(r.status, 0)
 })
 
 test('S-010 skips runtime data dirs (`.symbio` homedir), not just build output', () => {
-  // 实测事故：一次会话把 `.vdfs` 写进 `.symbio/session/<id>/MEMORY.md`（模型在
+  // 实测事故：一次会话把 `.vdfs` 写进 `.symbio/agent/<id>/MEMORY.md`（模型在
   // 正文里引用挂载路径），门禁因**运行期数据**判红——源码一个字节没改。
   // `.symbio/` 是运行期 homedir 且被 `.gitignore` 忽略，不属本规则对象。
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': '', // 标记：这是一个仓库树
-    '.symbio/session/09d74431/MEMORY.md': '会话落在 `.vdfs/session/<id>` 之下。\n',
+    '.symbio/agent/09d74431/MEMORY.md': '会话落在 `.vdfs/agent/<id>` 之下。\n',
   })
   assert.equal(r.status, 0, '运行期数据目录不应参与源码审计')
 })
@@ -275,7 +275,7 @@ test('S-010 still fires inside the repo tree when runtime dirs are present', () 
   // 反例守卫：跳过 `.symbio` 不能顺手把整棵树放过去。
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': '', // 标记：这是一个仓库树
-    '.symbio/session/09d74431/MEMORY.md': '会话落在 `.vdfs/session/<id>` 之下。\n',
+    '.symbio/agent/09d74431/MEMORY.md': '会话落在 `.vdfs/agent/<id>` 之下。\n',
     'docs/006-guide/x.md': S010_SUSPECT_MD,
   })
   assert.equal(r.status, 1)
@@ -285,11 +285,11 @@ test('S-010 still fires inside the repo tree when runtime dirs are present', () 
 test('S-010 waiver requires a reason (same line or the line above)', () => {
   // 仓库树标记：`crates/`（同时是其它规则的扫描范围）
   const mark = { 'crates/symbio-plugin-vdfs/src/fs.rs': '' }
-  const r1 = s010Audit({ ...mark, 'docs/x.md': `<!-- grep-audit-allow S-010: 历史快照示例 -->\n.vdfs/session\n` })
+  const r1 = s010Audit({ ...mark, 'docs/x.md': `<!-- grep-audit-allow S-010: 历史快照示例 -->\n.vdfs/agent\n` })
   assert.equal(r1.status, 0)
-  const r2 = s010Audit({ ...mark, 'docs/x.md': `.vdfs/session <!-- grep-audit-allow S-010: 引用旧文 -->\n` })
+  const r2 = s010Audit({ ...mark, 'docs/x.md': `.vdfs/agent <!-- grep-audit-allow S-010: 引用旧文 -->\n` })
   assert.equal(r2.status, 0)
-  const r3 = s010Audit({ ...mark, 'docs/x.md': `.vdfs/session <!-- grep-audit-allow S-010:   -->\n` })
+  const r3 = s010Audit({ ...mark, 'docs/x.md': `.vdfs/agent <!-- grep-audit-allow S-010:   -->\n` })
   assert.equal(r3.status, 1)
 })
 
@@ -424,7 +424,7 @@ test('S-013 accepts zero WalkBuilder constructions or every construction pinned'
 // ── S-014: ChatNode 存量 `role` 格直写棘轮 ─────────────────────────────
 // 棘轮的三面都要钉住：升即红、降了不挪基线也即红、持平才过——
 // 只钉第一面的话，债务会换个名字继续长（基线永远等于昨天的读数）。
-const S014_FILE = 'crates/symbio-plugin-session/src/sample.rs'
+const S014_FILE = 'crates/symbio-plugin-agent/src/sample.rs'
 
 function roleAudit(source, baseline) {
   return withTempTree({}, (root) => {

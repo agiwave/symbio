@@ -52,23 +52,23 @@ beforeEach(() => {
 
 describe('subscribeVdfsChanged 的后端登记', () => {
   it('订阅即登记作用域前缀，取消订阅即摘除', async () => {
-    const off = subscribeVdfsChanged({ prefix: '@vfs/session' }, () => {})
+    const off = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
-    expect(registrations()).toEqual([{ op: VDFS_WATCH, path: '@vfs/session' }])
+    expect(registrations()).toEqual([{ op: VDFS_WATCH, path: '@vfs/agent' }])
 
     off()
     await settle()
 
     expect(registrations()).toEqual([
-      { op: VDFS_WATCH, path: '@vfs/session' },
-      { op: VDFS_UNWATCH, path: '@vfs/session' }
+      { op: VDFS_WATCH, path: '@vfs/agent' },
+      { op: VDFS_UNWATCH, path: '@vfs/agent' }
     ])
   })
 
   it('同一前缀的多个订阅者共享一次登记，最后一个撤走才 unwatch', async () => {
-    const offA = subscribeVdfsChanged({ prefix: '@vfs/session' }, () => {})
-    const offB = subscribeVdfsChanged({ prefix: '@vfs/session' }, () => {})
+    const offA = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
+    const offB = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
     expect(registrations().filter((r) => r.op === VDFS_WATCH)).toHaveLength(1)
@@ -84,18 +84,18 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('不同前缀各自登记，互不影响', async () => {
-    const offList = subscribeVdfsChanged({ prefix: '@vfs/session', directChildren: true }, () => {})
-    const offOne = subscribeVdfsChanged({ prefix: '@vfs/session/s1' }, () => {})
+    const offList = subscribeVdfsChanged({ prefix: '@vfs/agent', directChildren: true }, () => {})
+    const offOne = subscribeVdfsChanged({ prefix: '@vfs/agent/s1' }, () => {})
     await settle()
 
-    expect(registrations().map((r) => r.path)).toEqual(['@vfs/session', '@vfs/session/s1'])
+    expect(registrations().map((r) => r.path)).toEqual(['@vfs/agent', '@vfs/agent/s1'])
 
     offOne()
     await settle()
     expect(registrations()).toEqual([
-      { op: VDFS_WATCH, path: '@vfs/session' },
-      { op: VDFS_WATCH, path: '@vfs/session/s1' },
-      { op: VDFS_UNWATCH, path: '@vfs/session/s1' }
+      { op: VDFS_WATCH, path: '@vfs/agent' },
+      { op: VDFS_WATCH, path: '@vfs/agent/s1' },
+      { op: VDFS_UNWATCH, path: '@vfs/agent/s1' }
     ])
 
     offList()
@@ -115,7 +115,7 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('取消订阅可重复调用，登记计数不会被多扣', async () => {
-    const off = subscribeVdfsChanged({ prefix: '@vfs/session' }, () => {})
+    const off = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
     off()
@@ -141,10 +141,10 @@ describe('subscribeVdfsChanged 的后端登记', () => {
 describe('带 delta 的变更照常派发', () => {
   it('delta 不被当作形状异常丢弃，且原样到达消费者', () => {
     const seen: VdfsChange[] = []
-    const off = subscribeVdfsChanged({ prefix: '@vfs/session/s1/message' }, (c) => seen.push(c))
+    const off = subscribeVdfsChanged({ prefix: '@vfs/agent/s1/message' }, (c) => seen.push(c))
 
     publishVdfsChangedLocal({
-      path: '@vfs/session/s1/message',
+      path: '@vfs/agent/s1/message',
       data: { id: 'm1', delta: '片段' }
     })
 
@@ -155,10 +155,10 @@ describe('带 delta 的变更照常派发', () => {
   })
 
   it('作用域判定只看 path，与是否带 delta 无关', () => {
-    const scope = { prefix: '@vfs/session/s1/message' }
-    expect(vdfsChangeInScope(scope, '@vfs/session/s1/message/m1')).toBe(true)
-    expect(vdfsChangeInScope(scope, '@vfs/session/s1')).toBe(false)
+    const scope = { prefix: '@vfs/agent/s1/message' }
+    expect(vdfsChangeInScope(scope, '@vfs/agent/s1/message/m1')).toBe(true)
+    expect(vdfsChangeInScope(scope, '@vfs/agent/s1')).toBe(false)
     // 带 delta 的变更走的是同一个判定入口（path 决定一切）
-    expect(vdfsChangeInScope(scope, '@vfs/session/s1/message/m2')).toBe(true)
+    expect(vdfsChangeInScope(scope, '@vfs/agent/s1/message/m2')).toBe(true)
   })
 })

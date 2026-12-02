@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VdfsTextDetail from '../VdfsTextDetail.vue'
 import VdfsReadonlyDetail from '../VdfsReadonlyDetail.vue'
-import VdfsSessionDetail from '../VdfsSessionDetail.vue'
+import VdfsAgentDetail from '../VdfsAgentDetail.vue'
 import type { DetailAction, VdfsItem } from '@/schemas/vdfs'
 
 /** 一个可写资源节点 */
@@ -123,20 +123,20 @@ describe('VdfsReadonlyDetail 动作装配', () => {
   })
 })
 
-describe('VdfsSessionDetail 动作装配', () => {
-  /** Session 的子图很重（聊天工作区）：用桩只保留 props 通道 */
-  const SessionStub = {
-    name: 'Session',
+describe('VdfsAgentDetail 动作装配', () => {
+  /** Agent 的子图很重（聊天工作区）：用桩只保留 props 通道 */
+  const AgentStub = {
+    name: 'Agent',
     props: ['node', 'actions', 'actionDisabled', 'testing', 'busyActionId', 'saving'],
-    template: '<div class="session-stub" />',
+    template: '<div class="agent-stub" />',
   }
 
   /**
    * 会话节点**自带 `schema`**：动作由后端随定义声明
-   * （`plugins/session/options::session_detail_actions`）。形状照抄后端——
+   * （`plugins/agent/options::agent_detail_actions`）。形状照抄后端——
    * 含 `when = is_existing`，草稿靠它被滤掉。
    */
-  const SESSION_DEFINITION = {
+  const AGENT_DEFINITION = {
     binding: 'option',
     sections: [],
     actions: [
@@ -144,7 +144,7 @@ describe('VdfsSessionDetail 动作装配', () => {
         id: 'open-container',
         label: '进入下一级',
         style: 'primary',
-        payload: { kind: 'session' },
+        payload: { kind: 'agent' },
         when: { key: 'is_existing', equals: true },
       },
     ],
@@ -157,7 +157,7 @@ describe('VdfsSessionDetail 动作装配', () => {
    * 静默回归（会话详情的「进入下一级」），而前后端的序列化选择各自可能变，
    * 消费侧不能只对一种形状成立。
    */
-  const SESSION_DEFINITION_WITH_NULLS = {
+  const AGENT_DEFINITION_WITH_NULLS = {
     binding: 'option',
     sections: [],
     actions: [
@@ -165,56 +165,56 @@ describe('VdfsSessionDetail 动作装配', () => {
         id: 'open-container',
         label: '进入下一级',
         style: 'primary',
-        payload: { kind: 'session' },
+        payload: { kind: 'agent' },
         when: { key: 'is_existing', equals: true, not_equals: null, truthy: null },
       },
     ],
   }
 
-  function sessionNode(partial: Partial<VdfsItem> = {}): VdfsItem {
-    return node({ kind: 'session', ext: 'session', schema: SESSION_DEFINITION, ...partial })
+  function agentNode(partial: Partial<VdfsItem> = {}): VdfsItem {
+    return node({ kind: 'agent', ext: 'agent', schema: AGENT_DEFINITION, ...partial })
   }
 
-  function mountSession(target: VdfsItem, busyActionId: string | null = null) {
-    return mount(VdfsSessionDetail, {
+  function mountAgent(target: VdfsItem, busyActionId: string | null = null) {
+    return mount(VdfsAgentDetail, {
       props: { node: target, busyActionId },
-      global: { stubs: { Session: SessionStub } },
+      global: { stubs: { Agent: AgentStub } },
     })
   }
 
   it('自有动作**来自节点定义**（前端不硬编码）；草稿按 when 判据被滤掉', () => {
-    const w = mountSession(sessionNode())
-    const actions = w.findComponent(SessionStub).props('actions') as DetailAction[]
+    const w = mountAgent(agentNode())
+    const actions = w.findComponent(AgentStub).props('actions') as DetailAction[]
     expect(actions.map((a) => a.id)).toEqual(['open-container'])
     expect(actions[0].label).toBe('进入下一级')
-    expect(actions[0].payload).toEqual({ kind: 'session' })
+    expect(actions[0].payload).toEqual({ kind: 'agent' })
 
     // 草稿没有地址 ⇒ `mechanismDetailValueOf` 给出 is_existing=false ⇒ 定义里的动作不出现
-    const draft = mountSession(sessionNode({ path: '', name: '' }))
-    expect(draft.findComponent(SessionStub).props('actions')).toEqual([])
+    const draft = mountAgent(agentNode({ path: '', name: '' }))
+    expect(draft.findComponent(AgentStub).props('actions')).toEqual([])
   })
 
   it('定义的 `when` 带 null 占位时同样出现（线上形状回归）', () => {
-    const w = mountSession(
-      node({ kind: 'session', ext: 'session', schema: SESSION_DEFINITION_WITH_NULLS })
+    const w = mountAgent(
+      node({ kind: 'agent', ext: 'agent', schema: AGENT_DEFINITION_WITH_NULLS })
     )
-    const actions = w.findComponent(SessionStub).props('actions') as DetailAction[]
+    const actions = w.findComponent(AgentStub).props('actions') as DetailAction[]
     expect(actions.map((a) => a.id)).toEqual(['open-container'])
   })
 
   it('节点没有定义时不凭空造动作（渲染器不认识任何具体动作名）', () => {
-    const w = mountSession(node({ kind: 'session', ext: 'session' }))
-    expect(w.findComponent(SessionStub).props('actions')).toEqual([])
+    const w = mountAgent(node({ kind: 'agent', ext: 'agent' }))
+    expect(w.findComponent(AgentStub).props('actions')).toEqual([])
   })
 
-  it('动作执行中的 id 原样下传给 Session，由动作区精确驱动忙态', () => {
-    const w = mountSession(sessionNode(), 'delete')
-    expect(w.findComponent(SessionStub).props('busyActionId')).toBe('delete')
+  it('动作执行中的 id 原样下传给 Agent，由动作区精确驱动忙态', () => {
+    const w = mountAgent(agentNode(), 'delete')
+    expect(w.findComponent(AgentStub).props('busyActionId')).toBe('delete')
   })
 
-  it('Session 上抛的动作按 `id + 载荷` 转发（页面层只认这个形状）', async () => {
-    const w = mountSession(sessionNode())
-    w.findComponent(SessionStub).vm.$emit('action', 'reset', { k: 1 })
+  it('Agent 上抛的动作按 `id + 载荷` 转发（页面层只认这个形状）', async () => {
+    const w = mountAgent(agentNode())
+    w.findComponent(AgentStub).vm.$emit('action', 'reset', { k: 1 })
     expect(w.emitted('action')?.[0]).toEqual(['reset', { k: 1 }])
   })
 })

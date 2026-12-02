@@ -12,7 +12,7 @@
  *
  * | 类别 | 怎么认 | 判什么 |
  * |---|---|---|
- * | **迁移批次** | 提交正文里一行 `Migration: <批次>` | 机制面（`sdk` / `kernel` / `plugin-api`）的**净变化**：非生成 `.rs` 的机制行「新增 − 删除」**不得为正**（净零 / 净减皆合法，``）；`loop` / `session` 没有新增**带能力名**的源码行（绑定切换可以是通用胶水，为某条能力新加的行不行）；且至少删掉一行旧实现 |
+ * | **迁移批次** | 提交正文里一行 `Migration: <批次>` | 机制面（`sdk` / `kernel` / `plugin-api`）的**净变化**：非生成 `.rs` 的机制行「新增 − 删除」**不得为正**（净零 / 净减皆合法，``）；`loop` / `agent` 没有新增**带能力名**的源码行（绑定切换可以是通用胶水，为某条能力新加的行不行）；且至少删掉一行旧实现 |
  * | **搬迁批次** | 同一 `Migration:` 段里 `from: <path> (<n>)` / `to: <path> (<n>)`，且净变化 ≤ 0 | `to` 新增行 ≤ `from` 删除行（净增即红，不许借搬迁名义加面）；两侧行数与 diff 实际相符；`from` 在 `plugin-api` 且该模块**有扩展层消费方**时，`plugin-api` 必须仍有 `pub use` 把该模块转出（否则扩展插件多一条依赖边，E-009）。**净零既不记欠账也不抵账，净减才按迁移抵 1 笔** |
  * | **架构补件** | 在架构面新增 `pub` 项，且没有 `Migration:` | `Core-Change: <判据码> <当前理由>` 非空；新增的非注释代码不含插件 id 字符串、不含工具名 |
  *
@@ -28,7 +28,7 @@
  * ## 两半的分工
  *
  * - **EX-003（T2）**：`旧实现已删（同提交）` 这一半在本脚本——迁移批次在 `loop` /
- *   `session` 的删除行必须非零，且新增行不得带能力名（为某条能力新加一行，意味着
+ *   `agent` 的删除行必须非零，且新增行不得带能力名（为某条能力新加一行，意味着
  *   两份实现可以同时生效；绑定切换用的通用胶水不算）。`两份实现同时生效` 的**装配期**
  *   另一半归 `seal` 的 `Gap::Duplicate{Name,Event,Fact,View,Actor,Port}`
  *   （`crates/symbio-platform/src/kernel/decl/ring.rs`）：同名声明在装载期红，
@@ -143,7 +143,7 @@ export const ARCH_TREES = [
 export const CORE_TREES = ['crates/symbio-platform/src/sdk', 'crates/symbio-platform/src/kernel']
 
 /** 控制面：迁移批次只许在这里删旧实现。 */
-export const CONTROL_TREES = ['crates/symbio-plugin-session']
+export const CONTROL_TREES = ['crates/symbio-plugin-agent']
 
 /** 门面：扩展插件只许依赖它（E-009）。搬迁的红 3 判的就是这里的转出行。 */
 const PLUGIN_API_TREES = ['crates/symbio-plugin-api']
@@ -341,12 +341,12 @@ export function debtAllowance({ today, initialDebt, schedule = DEBT_SCHEDULE }) 
  * 宁可按台阶判红，也不让一条拼号或匿名的豁免把红藏起来。
  */
 export const DEBT_EXEMPTIONS = [
-  // DE-058 D-001 已逐格论证审批策略协议的四格公共数据面；旧 session 授权通道已随同批
+  // DE-058 D-001 已逐格论证审批策略协议的四格公共数据面；旧 agent 授权通道已随同批
   // 删除，但提交未写 `Migration:` 因而未被计作迁移。到期前补一次显式迁移批次收口。
   {
     decision: 'D-001',
     through: '2026-12-31',
-    reason: '审批策略协议四格由 DE-058 D-001 论证，旧 session 授权通道已删除，机制净减待下批归档',
+    reason: '审批策略协议四格由 DE-058 D-001 论证，旧 agent 授权通道已删除，机制净减待下批归档',
   },
 ]
 
@@ -602,14 +602,14 @@ export function capabilityNameHits(file, ids = [], toolNames = []) {
         code,
       )
     ) continue
-    // `ApprovalScopes::names` 是审批范围的协议词表（once / session / permanent），
-    // 不是按 session 插件选择行为：纯映射行不构成定制通道。只豁免这三条字面量，
+    // `ApprovalScopes::names` 是审批范围的协议词表（once / agent / permanent），
+    // 不是按 agent 插件选择行为：纯映射行不构成定制通道。只豁免这三条字面量，
     // 同一文件里的其它分支仍照常判。
     if (
       definesApprovalScopes &&
-      /^\s*names\.push\("(?:once|session|permanent)"\);\s*$/.test(code)
+      /^\s*names\.push\("(?:once|agent|permanent)"\);\s*$/.test(code)
     ) continue
-    // 只作为日志归属 / 展示词出现的纯字面量（如 `plugin_error!("session", …)` 的实参）
+    // 只作为日志归属 / 展示词出现的纯字面量（如 `plugin_error!("agent", …)` 的实参）
     // 不构成「新通道」：它不选择行为、不新增分支，删掉只影响日志署名。判的是
     // 「为某条能力新加行 / 分支 / 常量」，不是字符串出现过。
     if (BARE_LITERAL_LINE.test(code)) continue
@@ -1057,9 +1057,9 @@ export function migrationErrors({
     )
   }
 
-  // 旧实现可能在控制面（loop / session），也可能在机制面（sdk / kernel / plugin-api）：
+  // 旧实现可能在控制面（loop / agent），也可能在机制面（sdk / kernel / plugin-api）：
   // 事件转播标记这种只有宿主读者的语义从 SDK 迁回 Server 时，删除发生在后者。
-  // 只认 loop / session 会把「旧实现确实删了」的迁移判成两份实现同存，逼作者不写
+  // 只认 loop / agent 会把「旧实现确实删了」的迁移判成两份实现同存，逼作者不写
   // `Migration:`（EX-003 从此判不到）或去做一笔假的控制面删除。
   const oldImplementation = [
     ...control,
@@ -1356,7 +1356,7 @@ function main() {
   const GRANDFATHERED = new Map([
     ['7d2811b9', ' 第一批：7 个域搬进 SDK，原文件留转发桩（复制式搬迁，不是搬家）'],
     ['09906cbb', ' 第三批：agent / embedding 两域，同上'],
-    ['1069f346', ' P2-3b2-1：配置 / facts 读点切到 session 端口同源投影（补件随 P2 批次绿点，缺 Core-Change 行；不追改历史）'],
+    ['1069f346', ' P2-3b2-1：配置 / facts 读点切到 agent 端口同源投影（补件随 P2 批次绿点，缺 Core-Change 行；不追改历史）'],
     ['5c7586a2', ' / ：平台四臂与运行时物理合并，Core-Change 已署名；历史路径别名启用后重判出缺 Migration 段，不追改既有提交'],
   ])
   let migrations = 0

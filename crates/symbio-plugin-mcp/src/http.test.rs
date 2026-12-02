@@ -3,61 +3,61 @@
 //! 对应源文件: `http.rs`
 
 use super::super::types::JsonRpcError;
-use super::is_session_expired;
+use super::is_agent_expired;
 
-/// code = -32000 视为 session 失效
+/// code = -32000 视为 agent 失效
 #[test]
-fn session_expired_by_code() {
+fn agent_expired_by_code() {
     let err = JsonRpcError {
         code: -32000,
         message: "Internal error".to_string(),
         data: None,
     };
-    assert!(is_session_expired(&err));
+    assert!(is_agent_expired(&err));
 }
 
-/// message 含 "session not found" 视为 session 失效
+/// message 含 "agent not found" 视为 agent 失效
 #[test]
-fn session_expired_by_message_not_found() {
+fn agent_expired_by_message_not_found() {
     let err = JsonRpcError {
         code: -100,
-        message: "Session not found".to_string(),
+        message: "Agent not found".to_string(),
         data: None,
     };
-    assert!(is_session_expired(&err));
+    assert!(is_agent_expired(&err));
 }
 
-/// message 含 "expired" 视为 session 失效
+/// message 含 "expired" 视为 agent 失效
 #[test]
-fn session_expired_by_message_expired() {
+fn agent_expired_by_message_expired() {
     let err = JsonRpcError {
         code: -1,
-        message: "Session has expired, please re-initialize".to_string(),
+        message: "Agent has expired, please re-initialize".to_string(),
         data: None,
     };
-    assert!(is_session_expired(&err));
+    assert!(is_agent_expired(&err));
 }
 
-/// 其它错误不被识别为 session 失效
+/// 其它错误不被识别为 agent 失效
 #[test]
-fn non_session_error_not_misidentified() {
+fn non_agent_error_not_misidentified() {
     let err = JsonRpcError {
         code: -32600,
         message: "Invalid Request".to_string(),
         data: None,
     };
-    assert!(!is_session_expired(&err));
+    assert!(!is_agent_expired(&err));
 }
 
-/// tool error 不被识别为 session 失效
+/// tool error 不被识别为 agent 失效
 #[test]
-fn tool_error_not_misidentified_as_session_expired() {
+fn tool_error_not_misidentified_as_agent_expired() {
     let err = JsonRpcError {
         code: -1,
         message: "Tool execution failed: connection refused".to_string(),
         data: None,
     };
-    assert!(!is_session_expired(&err));
+    assert!(!is_agent_expired(&err));
 }
 
 // ===== BUG-MR28 / BUG-MR31 / BUG-MR25：自定义 headers / 超时 / SSE =====
@@ -87,7 +87,7 @@ fn apply_custom_headers_merges() {
     assert!(headers.contains_key("x-custom"));
 }
 
-/// 保留头（content-type / accept / mcp-session-id）被过滤
+/// 保留头（content-type / accept / mcp-agent-id）被过滤
 #[test]
 fn apply_custom_headers_filters_reserved() {
     use crate::schemas::mcp_config::{McpServerConfig, McpTransportType};
@@ -97,7 +97,7 @@ fn apply_custom_headers_filters_reserved() {
             vec![
                 ("content-type".to_string(), "evil".to_string()),
                 ("ACCEPT".to_string(), "evil".to_string()),
-                ("Mcp-Session-Id".to_string(), "evil".to_string()),
+                ("Mcp-Agent-Id".to_string(), "evil".to_string()),
                 ("X-Real-Header".to_string(), "ok".to_string()),
             ]
             .into_iter()

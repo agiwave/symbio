@@ -2,7 +2,7 @@
 //!
 //! 判据两件：**已落终答**（`chat.assistant.final`）∧ **宿主报告无未还债**
 //! （`TerminationView::exhausted`，即本次驱动 `NoDebt`）。写方只看投影，不读环的
-//! 内部状态；落 `session.terminated` 之后，这一格就成为普通世界事实——环下一圈
+//! 内部状态；落 `agent.terminated` 之后，这一格就成为普通世界事实——环下一圈
 //! 经同一投影读回（需要它的债行用 `unless` 按名字问）。
 //!
 //! 终止格本身是 `Scope × Closed`，属于 I3 的「这一轮为什么停」判定范围：`reason`
@@ -10,7 +10,7 @@
 //! （写终答的那一行），抄一份就会有两处会漂的答案。终答没带 `reason` 时本写方不落格：
 //! 那是终答自身的 I3 缺口，用一个编造的值盖住它才是更坏的失败。
 //!
-//! 与 `session.settled`（`close_turn`）的分工：`settled` 是**收束贡献**的关账
+//! 与 `agent.settled`（`close_turn`）的分工：`settled` 是**收束贡献**的关账
 //! （终答之后跑行、落贡献），`terminated` 是**整轮**的关账（终答 ∧ 无债）。
 //! 两者条件不同，不能互相替代。
 
@@ -22,15 +22,15 @@ use symbio_plugin_api::drive::DriveFact;
 use symbio_plugin_api::termination::{termination_row, TerminationView, TerminationWriter};
 use symbio_plugin_api::FactDraft;
 
-use crate::declarations::EVENT_SESSION_TERMINATED;
+use crate::declarations::EVENT_AGENT_TERMINATED;
 
 /// 终答事实名（由 `loop` 的词汇表拥有；这里只按名字读）。
 const EVENT_FINAL: &str = symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL;
 
-/// 会话的簿记写方：谓词成立就落 `session.terminated`。
-pub(crate) struct SessionTermination;
+/// 会话的簿记写方：谓词成立就落 `agent.terminated`。
+pub(crate) struct AgentTermination;
 
-impl TerminationWriter for SessionTermination {
+impl TerminationWriter for AgentTermination {
     fn observe(&self, view: &TerminationView<'_>) -> Vec<FactDraft> {
         // 「无未还债」是宿主的结论（`NoDebt`），写方不自行判环。
         if !view.exhausted {
@@ -43,8 +43,8 @@ impl TerminationWriter for SessionTermination {
             return Vec::new();
         }
         vec![FactDraft {
-            key: format!("{EVENT_SESSION_TERMINATED}:{root_id}"),
-            kind: EVENT_SESSION_TERMINATED.to_string(),
+            key: format!("{EVENT_AGENT_TERMINATED}:{root_id}"),
+            kind: EVENT_AGENT_TERMINATED.to_string(),
             entity: Entity::Scope,
             verb: Verb::Closed,
             payload: serde_json::json!({ "root_id": root_id, "reason": reason }),
@@ -57,8 +57,8 @@ impl TerminationWriter for SessionTermination {
 /// 本插件注册的 `termination` 行（宿主收集，不认插件名）。
 pub(crate) fn rows() -> Vec<CapabilityRow> {
     vec![termination_row(
-        "session",
-        Arc::new(SessionTermination) as Arc<dyn TerminationWriter>,
+        "agent",
+        Arc::new(AgentTermination) as Arc<dyn TerminationWriter>,
     )]
 }
 
@@ -77,7 +77,7 @@ fn latest_final(facts: &[DriveFact]) -> Option<(&str, &str)> {
 
 fn already_terminated(facts: &[DriveFact], root_id: &str) -> bool {
     facts.iter().any(|fact| {
-        fact.kind == EVENT_SESSION_TERMINATED
+        fact.kind == EVENT_AGENT_TERMINATED
             && fact.payload.get("root_id").and_then(|v| v.as_str()) == Some(root_id)
     })
 }

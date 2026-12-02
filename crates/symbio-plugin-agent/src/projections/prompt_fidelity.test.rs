@@ -63,7 +63,7 @@ fn assistant_turn(round: u64, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({
         "text": text,
@@ -79,7 +79,7 @@ fn artifact(round: u64, tool: &str, text: &str) -> Event {
         EVENT_ARTIFACT_ADDED,
         Entity::Artifact,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "tool": tool, "text": text }))
 }
@@ -187,7 +187,7 @@ fn report(round: u64, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_REPORTED,
         Entity::Scope,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "text": text, "tool_rounds": 1, "quiet_ms": 0 }))
 }
@@ -334,7 +334,7 @@ fn removed(ids: &[&str]) -> Event {
 
 // ── 第四类：取代格（压缩快照）────────────────────────────────
 
-/// 一条 `session.consolidated`（载荷 `messages` = 压缩后的整份列表）。
+/// 一条 `agent.consolidated`（载荷 `messages` = 压缩后的整份列表）。
 fn snapshot(msgs: &[(&str, &str, &str)]) -> Event {
     let messages: Vec<serde_json::Value> = msgs
         .iter()
@@ -344,10 +344,10 @@ fn snapshot(msgs: &[(&str, &str, &str)]) -> Event {
         .collect();
     Event::pending(
         "snap-0",
-        symbio_platform::sdk::test_fixtures::EVENT_SESSION_CONSOLIDATED,
+        symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "messages": messages }))
 }
@@ -389,7 +389,7 @@ fn a_compacted_history_is_complete_after_the_snapshot() {
 /// 少了这一步，复核会对同一条发言主张两次：第一次用掉请求包里那一条，第二次找不到
 /// 「还没被用掉」的匹配，于是每次压缩之后每轮都报一次「网格→prompt 丢事实」——而
 /// prompt 一个字都不缺。这条恒假警报由 e2e 的真实会话负载暴露
-/// （`e2e/cases/t47-real-session-soak.mjs`），它与 `transcript` 的换基边界去重是**同一条**
+/// （`e2e/cases/t47-real-agent-soak.mjs`），它与 `transcript` 的换基边界去重是**同一条**
 /// 纪律的两个出口。
 #[test]
 fn the_user_turn_a_snapshot_carries_claims_only_once() {

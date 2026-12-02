@@ -23,12 +23,12 @@ impl: done
 
 入参 `DecideRequest`、出参 `Verdict`，都在
 [`symbio_platform::sdk::dialog`](../symbio-platform/src/contract/dialog.rs) ——
-契约跨插件（`session` 生产，本插件与 `compose` 消费），故落在平台契约臂。
+契约跨插件（`agent` 生产，本插件与 `compose` 消费），故落在平台契约臂。
 
 `Verdict` 是**闭集枚举**（`Answered` / `Escalate` / `Report`），不是自由文本；
 其中的 `reason` 是**理由码**（数据），词表就在同一个模块里（`REASON_*`）——新增一类
 理由是「加一行常量 + 本插件产出它 + `compose` 配一句措辞」，`Verdict` 的变体不变（J1）。
-`DecideRequest.context` 是 `session` 投影好的**对话线**（`conversation_view`）——
+`DecideRequest.context` 是 `agent` 投影好的**对话线**（`conversation_view`）——
 本插件不读存储，读的是投影。
 
 ## 判决怎么做的：两条产线
@@ -61,8 +61,8 @@ decide(utterance)
 | `model` | 缺席 | **缺席** | 用**会话选定的**模型 |
 | `system_prompt` | 缺席 | **缺席** | 用内置 `SYSTEM_PROMPT` |
 
-配置归本插件而不是 `session`：它们是**本插件的内部策略**，调用方不该知道判决内部有没有规则表、
-用的是哪个模型（`session` 侧只留「要不要请判决」的 `classify_enabled`）。
+配置归本插件而不是 `agent`：它们是**本插件的内部策略**，调用方不该知道判决内部有没有规则表、
+用的是哪个模型（`agent` 侧只留「要不要请判决」的 `classify_enabled`）。
 
 **`model` 填的是 provider 条目的 id**（`<根>/model/<id>/`），不是模型名——**温度是条目的参数**
 （`provider.json`），所以换一个条目就是换温度；本插件**不需要也不该**再加一个 `temperature` 键
@@ -80,7 +80,7 @@ decide(utterance)
 - **会调用模型，但不暴露工具**：快速档分类是一次**内部请求**（静默出口，
  与上下文压缩摘要同款形状）——不注册 `Capability` 与不调用模型是两件事。
 - **无状态、无副作用、不持有地址**：不实现 `VdfsProvider`，因此没有挂载视图；
- 它不回写转写（转写只有 `session` 一个写入者）。
+ 它不回写转写（转写只有 `agent` 一个写入者）。
 - **可卸载**：不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环（= 卸载前的行为）。
  这是**装配期**的状态（停用即不构造），不是运行期读一个 `enabled` 字段。
 

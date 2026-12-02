@@ -45,7 +45,7 @@ impl: done
 |---|---|---|---|---|
 | L0 | 单条工具结果守卫 | 单条 Tool 结果（**写入时**） | 超预算 → 全文存档 + 头尾摘要（单行超长时按字符截断兜底）；网格里存的就是裁后那一份 | 0 |
 | L4 | 存储清理 | 持久层 | append 时物理删除老 ToolCall 及其子节点（**不动归档文件**，归档由 L0 守卫滚动淘汰） | 0 |
-| L5 | 全局快照（被动） | 跨轮历史 | ≥ 70% 上限 → LLM 摘要替换（**换基**：写一格 `session.consolidated`） | 1 次调用 |
+| L5 | 全局快照（被动） | 跨轮历史 | ≥ 70% 上限 → LLM 摘要替换（**换基**：写一格 `agent.consolidated`） | 1 次调用 |
 | L6 | 压缩重试（人在环） | 跨轮历史 | **已有**：失败是产物（`stamp.failure = compression`），读面折出 `Failed` 压缩叶并派生 `retry_compaction`；重试 = 删失败产物 + 按前缀指纹换纪元重压（实现见 `symbio-plugin-compact`） | — |
 | — | 轮次窗口 | 请求组装期 | `window_by_turn` 按 turn 丢整轮，**不碰任何一条的正文** | 0 |
 
@@ -136,15 +136,15 @@ L0 / L4 / 轮次窗口是确定性机制，常开；L5 是被动兜底。L6（�
 
 - **何时压**：`symbio-plugin-compact` 的 `compact-summarize` 债——`over_threshold` 读
   `model:<uid>` 收束载荷的 `request_tokens / limit_tokens`，≥ 70% 才欠；`unless_id` 钉
-  本轮 `session.consolidated:<uid>`，一轮只落一次。
+  本轮 `agent.consolidated:<uid>`，一轮只落一次。
 - **怎么压**：`compact-summarize`（端口 `model.assist`，执行体在 model 插件）取摘要，
-  `compact-write`（端口 `compact`，执行体在 compact 插件）落 `session.consolidated`
+  `compact-write`（端口 `compact`，执行体在 compact 插件）落 `agent.consolidated`
   （`message × progressed`，载荷 `messages` = 压缩摘要 + 本轮终答）。
 - **失败之后的出路住在能力包内**：前缀指纹（最旧未压事实 id + provider 上限 + 代）让同一前缀
   判死后其后轮次不再重付；失败留产物，读面派生 `retry_compaction`。会话侧没有
   `auto_compress_process` / 压缩熔断 / 重试入口这些旧实现。
-- **读侧**：消息列表按 `session.consolidated` 快照重建；变更面按
-  [109 §4.0](109-vdfs-session-messages.md "DE-109-vdfs-session-messages") 的重读自愈收敛。
+- **读侧**：消息列表按 `agent.consolidated` 快照重建；变更面按
+  [109 §4.0](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages") 的重读自愈收敛。
 
 模型**不持有**压缩工具，请求视图里也没有"提醒模型自己去压"那一段。将来若恢复该能力，须先注册为能力行走 v2 分发。
 

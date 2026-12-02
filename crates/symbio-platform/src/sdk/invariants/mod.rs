@@ -64,7 +64,7 @@ mod kernel;
 
 /// 一处违规：事件（按 seq 定位）+ 人话。
 ///
-/// `Serialize` 是**读出口**要的：`session/stats` 在出口边界一次性序列化
+/// `Serialize` 是**读出口**要的：`agent/stats` 在出口边界一次性序列化
 /// （与 `cost.ledger` / `checkpoint` 视图同一形态），类型不进任何插件的 `use`。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Violation {
@@ -183,7 +183,7 @@ fn needs_provenance(e: &Event) -> bool {
 ///
 /// # 宽限形参 `allow_slice_edges`
 ///
-/// 真实日志回放是**切片**（`verify/fixtures/real-session.tsv`）：切片首条与末条的
+/// 真实日志回放是**切片**（`verify/fixtures/real-agent.tsv`）：切片首条与末条的
 /// 溯源边合法地指向切片**外**（更早或更晚——后者是"这一条是切片尾部事件的产物"）。
 /// 纯函数里这两种与"边写错了"**无从分辨**，所以宽限是必须的，且**头尾对称**：
 /// 只宽限头部等于假设"切片总是从头切"，而读侧窗口两头都会切。
@@ -242,7 +242,7 @@ pub fn provenance_dangling(events: &[Event], allow_slice_edges: bool) -> Vec<Vio
 /// 一条任务**最多返工几轮**：超过即违规（进 `check_all` 的清单，读出口与 e2e 共用）。
 ///
 /// 政策常量（不是配置）——[`rework_bounded`] 的上界从这里取，`check_all` 与
-/// 读出口 `session/stats` 因此共享同一条口径，e2e 不必自己挑一个数字。
+/// 读出口 `agent/stats` 因此共享同一条口径，e2e 不必自己挑一个数字。
 /// 取 3：返工两轮还在返，说明当初的任务拆得或验收得有问题，该被看见而不是被
 /// 默许（[DE-033 §5](../../../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")
 /// 的「返工次数有界」）。
@@ -252,7 +252,7 @@ const MAX_REWORK_ROUNDS: u32 = 3;
 ///
 /// 前三条是结构判定（C1 `seq` 单调 / C3 断言带溯源 / C3 对偶 溯源不悬空）；
 /// C5 超预算按**读侧口径**带宽限——本函数是
-/// `session/stats` 读出口与 e2e 的入口，首日就跑真实流量，假红一次
+/// `agent/stats` 读出口与 e2e 的入口，首日就跑真实流量，假红一次
 /// 那份清单就再没人看：
 ///
 /// - C5 只在切片**声明过档位**时判，预算取声明档位里**最宽**的一档（判定方向
@@ -451,7 +451,7 @@ pub fn budget_exceeded(events: &[Event], budget_ms: Option<u64>) -> Vec<Violatio
 /// 悬空依赖（依赖不存在的任务）同样判违规。反向用例见测试区（验收 1 / 4）。
 ///
 /// 接进 [`check_all`] 的
-/// 「断言进 CI」：读出口 `session/stats` 的 `invariants` 列与 e2e 都跑它。
+/// 「断言进 CI」：读出口 `agent/stats` 的 `invariants` 列与 e2e 都跑它。
 pub fn acyclic_deps(events: &[Event]) -> Vec<Violation> {
     // 解析层：从任务开轮格收出 (task_id, depends_on)；判定（悬空 + Kahn 环）
     // 走 kernel::dep_graph_core——verify/termination.rs 包含的是同一份内核。

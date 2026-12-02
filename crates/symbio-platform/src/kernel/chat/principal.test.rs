@@ -13,10 +13,10 @@ fn principal_wire_shape_is_three_fields() {
     assert_eq!(v["title"], serde_json::json!("VDFS 写文件"));
 
     // title=None 不出现——skip_serializing_if = "Option::is_none"。
-    let bare = Principal::new(PrincipalKind::Agent, "session/main");
+    let bare = Principal::new(PrincipalKind::Agent, "agent/main");
     let v = serde_json::to_value(&bare).unwrap();
     assert_eq!(v["kind"], serde_json::json!("agent"));
-    assert_eq!(v["id"], serde_json::json!("session/main"));
+    assert_eq!(v["id"], serde_json::json!("agent/main"));
     assert!(v.get("title").is_none(), "title=None 时不上 wire");
 }
 
@@ -52,11 +52,11 @@ fn is_agent_covers_only_agent_kind() {
 /// 字符串读进协议时都从 `from_legacy` 走，读侧别名与 kind 归属**唯一入口**。
 #[test]
 fn from_legacy_maps_all_known_shapes() {
-    // 新形态：`<ns>/<name>`——session 归 Agent，person 归 Person，vdfs/web/local 归 Tool，
+    // 新形态：`<ns>/<name>`——agent 归 Agent，person 归 Person，vdfs/web/local 归 Tool，
     // system 归 System。
-    let p = Principal::from_legacy("session/main");
+    let p = Principal::from_legacy("agent/main");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "session/main");
+    assert_eq!(p.id, "agent/main");
 
     let p = Principal::from_legacy("person/local");
     assert_eq!(p.kind, PrincipalKind::Person);
@@ -70,14 +70,14 @@ fn from_legacy_maps_all_known_shapes() {
     assert_eq!(p.kind, PrincipalKind::System);
     assert_eq!(p.id, "system/compactor");
 
-    // 旧形态 `agent:xxx` → `{Agent, session/xxx}`（本机部署的 agent 都住在 session 下）。
+    // 旧形态 `agent:xxx` → `{Agent, agent/xxx}`（本机部署的 agent 都住在 agent 下）。
     let p = Principal::from_legacy("agent:main");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "session/main");
+    assert_eq!(p.id, "agent/main");
 
     let p = Principal::from_legacy("agent:worker");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "session/worker");
+    assert_eq!(p.id, "agent/worker");
 
     // 旧形态 `person:local` → `{Person, person:local}` 保留（namespace 段就是 person，
     // 只是分隔符不同——从 legacy 走时不重解析，原样存 id 也不影响判据）。
@@ -95,11 +95,11 @@ fn from_legacy_maps_all_known_shapes() {
     assert_eq!(p.kind, PrincipalKind::Person);
     assert_eq!(p.id, "person/local");
 
-    // 完全裸的名字（无冒号无斜杠）——兜底当作 agent 挂 session 下；授权表按 id 精确判，
+    // 完全裸的名字（无冒号无斜杠）——兜底当作 agent 挂 agent 下；授权表按 id 精确判，
     // 未登记 ⇒ fail-closed，kind 猜宽不放大权限面。
     let p = Principal::from_legacy("reviewer");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "session/reviewer");
+    assert_eq!(p.id, "agent/reviewer");
 }
 
 /// `from_legacy` **可幂等**——已经是新形态的 id 再喂一次得到同一 Principal（读侧
@@ -107,7 +107,7 @@ fn from_legacy_maps_all_known_shapes() {
 #[test]
 fn from_legacy_is_idempotent_on_new_shape() {
     for id in [
-        "session/main",
+        "agent/main",
         "person/local",
         "vdfs/write",
         "system/compactor",

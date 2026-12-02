@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // ## 这条用例补的是什么
 //
 // T89 证的是扩展面本身（`notes` 是夹具）；本用例证的是**同一条通路能接下一个项目里
-// 原本不存在的能力**，且不需要改 core / kernel / loop / session / plugin-api：
+// 原本不存在的能力**，且不需要改 core / kernel / loop / agent / plugin-api：
 //
 // | 面 | 提交点 | 本用例的读数 |
 // |---|---|---|
@@ -132,7 +132,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: `帮我记住这个术语：${TERM} = ${OLD_DEF}`,
         provider: PROVIDER_ID,
-        session: 'e2e-t96',
+        agent: 'e2e-t96',
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 400)}）`);
       assert(
@@ -154,7 +154,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: `「${TERM}」是什么意思？`,
         provider: PROVIDER_ID,
-        session: 'e2e-t96',
+        agent: 'e2e-t96',
       });
       assertEq(second.code, 0, `第二轮 CLI 退出码（stderr: ${second.stderr.slice(0, 400)}）`);
       const afterSecond = await llm.requests();
@@ -184,7 +184,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: `改一下术语：${TERM} = ${NEW_DEF}`,
         provider: PROVIDER_ID,
-        session: 'e2e-t96',
+        agent: 'e2e-t96',
       });
       assertEq(third.code, 0, `第三轮 CLI 退出码（stderr: ${third.stderr.slice(0, 400)}）`);
       assert(
@@ -198,7 +198,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: `现在的释义是什么？`,
         provider: PROVIDER_ID,
-        session: 'e2e-t96',
+        agent: 'e2e-t96',
       });
       assertEq(fourth.code, 0, `第四轮 CLI 退出码（stderr: ${fourth.stderr.slice(0, 400)}）`);
       const afterFourth = await llm.requests();
@@ -219,7 +219,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: `再定义一遍：${TERM} = ${NEW_DEF}`,
         provider: PROVIDER_ID,
-        session: 'e2e-t96',
+        agent: 'e2e-t96',
       });
       assertEq(fifth.code, 0, `第五轮 CLI 退出码（stderr: ${fifth.stderr.slice(0, 400)}）`);
       assert(
@@ -240,7 +240,7 @@ export default defineCase(
 
       // ── 事实源读数：五轮里只有前两笔成功定义落格 ─────────────────────
       const events = readFileSyncSafe(
-        join(hd.homedir, 'session', 'e2e-t96', 'v2-events.wal'),
+        join(hd.homedir, 'agent', 'e2e-t96', 'v2-events.wal'),
       )
         .split('\n')
         .filter(Boolean)
@@ -271,7 +271,7 @@ export default defineCase(
         workdir: offHd.workdir,
         message: '你好',
         provider: PROVIDER_ID,
-        session: 'e2e-t96-off',
+        agent: 'e2e-t96-off',
       });
       assertEq(r.code, 0, `停用 glossary 后 CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
@@ -289,7 +289,7 @@ export default defineCase(
       assert(tools.length > 0, '停用 glossary 只该拿掉它的工具，其余插件的能力应仍在');
 
       const offEvents = readFileSyncSafe(
-        join(offHd.homedir, 'session', 'e2e-t96-off', 'v2-events.wal'),
+        join(offHd.homedir, 'agent', 'e2e-t96-off', 'v2-events.wal'),
       )
         .split('\n')
         .filter(Boolean)

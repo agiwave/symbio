@@ -17,9 +17,9 @@ use symbio_plugin_api::events::EVENT_ARTIFACT_ADDED;
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::Principal;
 
-use super::layout::SessionParams;
+use super::layout::AgentParams;
 use super::wal::WalStore;
-use crate::declarations::EVENT_SESSION_CONSOLIDATED;
+use crate::declarations::EVENT_AGENT_CONSOLIDATED;
 use crate::transcript::live::{self, LiveIndex};
 use crate::transcript::supplements::SupplementDrain;
 
@@ -32,23 +32,23 @@ pub(crate) fn remember_storage_dir(dir: &Path) {
 }
 
 /// 契约实现：一个会话的 `WalStore` + 五方法。
-pub(crate) struct SessionFactSource {
+pub(crate) struct AgentFactSource {
     /// 自引用弱句柄：`append` 踢驱动时把本会话的事实源**原样交回**，
     /// 不再按会话 id 走开面反查（反查会落到进程级主根的 store 上）。
     me: Weak<Self>,
     wal: Arc<WalStore>,
     /// 会话身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
-    session_id: String,
-    /// 会话级插件数据目录：打开时由 `SessionStore` 按唯一布局解析，随驱动目标
-    /// 交给宿主，再由宿主挂进本轮 ctx 的 `SESSION_DIR`。它不是事实源目录。
-    session_dir: Option<PathBuf>,
+    agent_id: String,
+    /// 会话级插件数据目录：打开时由 `AgentStore` 按唯一布局解析，随驱动目标
+    /// 交给宿主，再由宿主挂进本轮 ctx 的 `AGENT_DIR`。它不是事实源目录。
+    agent_dir: Option<PathBuf>,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，驱动收口把它带进工具上下文。
     workdir: Option<String>,
     /// 会话主体来源（metadata 的 `agent_id`）：随驱动目标交回，`append` 不再反查。
-    agent_id: Option<String>,
+    bound_agent_id: Option<String>,
     /// 会话运行参数（`mode` / `risk_level` / `provider_id`）：随驱动目标交回，
     /// `append` 不再反查 metadata。
-    params: SessionParams,
+    params: AgentParams,
     /// Agent 权限作用域：由**收集方**（轮装配 `collect_capabilities` 之后）
     /// 发布，`append` 时随驱动目标带进本轮 ctx。`None` = 本会话没选中 Agent。
     ///
@@ -59,7 +59,7 @@ pub(crate) struct SessionFactSource {
     /// 时随驱动目标带进本轮 ctx。`None` = 本机用户发起（工具侧回落会话身份）。
     source_principal: Arc<RwLock<Option<String>>>,
     /// 在途 Turn 的中止信号：**不是本事实源的私有状态**——它只引用会话状态里的
-    /// 同一个 `Arc`（唯一所有者是 `ActiveSessionState`）。每次踢驱动读当前值，
+    /// 同一个 `Arc`（唯一所有者是 `ActiveAgentState`）。每次踢驱动读当前值，
     /// 置位后本轮后续任何派发都读得到（取走会退化成「只打断当前这次调用」）。
     abort_signal: Arc<RwLock<Option<ExecAbortSignal>>>,
     /// 请求级宿主执行绑定：worker 的内部启动口随事实源交给异步驱动。
@@ -77,7 +77,7 @@ pub(crate) struct SessionFactSource {
     live: std::sync::Mutex<LiveIndex>,
 }
 
-impl SessionFactSource {
+impl AgentFactSource {
     /// 打开会话事实源；`drive` / `sink` / `supplements` 由打开者按自己的根绑定。
     ///
     /// 参数虽多，但每一个都是**打开那一刻的装订**（没有一个是运行期可变的第二份
@@ -85,11 +85,11 @@ impl SessionFactSource {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         wal: Arc<WalStore>,
-        session_id: String,
-        session_dir: Option<PathBuf>,
+        agent_id: String,
+        agent_dir: Option<PathBuf>,
         workdir: Option<String>,
-        agent_id: Option<String>,
-        params: SessionParams,
+        bound_agent_id: Option<String>,
+        params: AgentParams,
         agent_scope: Arc<RwLock<Option<symbio_plugin_api::AgentScope>>>,
         source_principal: Arc<RwLock<Option<String>>>,
         abort_signal: Arc<RwLock<Option<ExecAbortSignal>>>,
@@ -101,10 +101,10 @@ impl SessionFactSource {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             wal,
-            session_id,
-            session_dir,
-            workdir,
             agent_id,
+            agent_dir,
+            workdir,
+            bound_agent_id,
             params,
             agent_scope,
             source_principal,
@@ -178,14 +178,14 @@ impl SessionFactSource {
     }
 }
 
-impl FactSource for SessionFactSource {
+impl FactSource for AgentFactSource {
     fn append(&self, actor: Principal, draft: FactDraft) -> Result<u64, String> {
         //：`@principal` 是声明期的会话归属哨兵，由**会话装配**在落格时解析成
-        // 本会话主体（`session/main` / `session/arbiter` / `session/worker` 由此得到）。
+        // 本会话主体（`agent/main` / `agent/arbiter` / `agent/worker` 由此得到）。
         // 载体缺失（metadata 读不到）就显式失败——不回落主体；载体在而值为空是
-        // 「会话确实没有绑定智能体」，其主体定义就是 `session/main`。
+        // 「会话确实没有绑定智能体」，其主体定义就是 `agent/main`。
         let actor = if actor == symbio_platform::kernel::event::OWNER_PRINCIPAL {
-            let Some(agent_id) = self.agent_id.as_deref() else {
+            let Some(agent_id) = self.bound_agent_id.as_deref() else {
                 return Err(format!(
                     "事实归属为 `{}`，但会话主体不可用（metadata 取不到 agent_id；拒绝回落主体）",
                     symbio_platform::kernel::event::OWNER_PRINCIPAL
@@ -228,7 +228,7 @@ impl FactSource for SessionFactSource {
         //
         // 归档失败不动摇已落格的事实（事实已入库，重建面本来就按快照换基），
         // 因此不把它升级成写失败。
-        if kind == EVENT_SESSION_CONSOLIDATED {
+        if kind == EVENT_AGENT_CONSOLIDATED {
             let _ = self.wal.archive_before(Seq::new(seq));
         }
 
@@ -245,14 +245,14 @@ impl FactSource for SessionFactSource {
                 let facts: Arc<dyn FactSource> = this;
                 let scope_now = self.agent_scope.read().ok().and_then(|scope| scope.clone());
                 let target = DriveTarget {
-                    session_id: self.session_id.clone(),
+                    agent_id: self.agent_id.clone(),
                     workdir: self.workdir.clone(),
-                    session_dir: self
-                        .session_dir
+                    agent_dir: self
+                        .agent_dir
                         .as_ref()
                         .map(|dir| dir.to_string_lossy().into_owned()),
                     // 主体是打开时取的；带驱动的事实源必须有它（打开处已校验）。
-                    agent_id: Some(self.agent_id.clone().ok_or_else(|| {
+                    bound_agent_id: Some(self.bound_agent_id.clone().ok_or_else(|| {
                         "会话主体不可用：带驱动的事实源缺少 agent_id".to_string()
                     })?),
                     sandbox_id: self.params.sandbox_id.clone(),
@@ -298,32 +298,32 @@ impl FactSource for SessionFactSource {
     }
 }
 
-/// 开面实现：按会话 id 取共享 `SessionStore` 的同一事实源。
+/// 开面实现：按会话 id 取共享 `AgentStore` 的同一事实源。
 ///
 /// 开面是**装配层的读面**（CLI 投影 / VDFS 读），不承载某个部署根的驱动：
 /// 这里显式交出只读事实源（无驱动、静默出口），写入与开轮不走这条路。
-pub(crate) struct SessionFactOpener;
+pub(crate) struct AgentFactOpener;
 
-impl FactSourceOpener for SessionFactOpener {
-    fn open(&self, session_id: &str) -> Result<Arc<dyn FactSource>, String> {
+impl FactSourceOpener for AgentFactOpener {
+    fn open(&self, agent_id: &str) -> Result<Arc<dyn FactSource>, String> {
         let dir = STORAGE_DIR
             .get()
             .cloned()
             .ok_or_else(|| "会话存储目录尚未登记".to_string())?;
         let store = super::shared_entry(&dir).store.clone();
         let wal = store
-            .facts(session_id)?
-            .ok_or_else(|| format!("会话 {session_id} 没有事实源"))?;
-        let session_dir = store.session_dir(session_id);
-        let workdir = session_dir.as_deref().and_then(super::layout::read_workdir);
+            .facts(agent_id)?
+            .ok_or_else(|| format!("会话 {agent_id} 没有事实源"))?;
+        let agent_dir = store.agent_dir(agent_id);
+        let workdir = agent_dir.as_deref().and_then(super::layout::read_workdir);
         // 只读开面不带驱动：运行参数没有消费方，取默认值即可（作用域槽为独立空置）。
-        Ok(SessionFactSource::open(
+        Ok(AgentFactSource::open(
             wal,
-            session_id.to_string(),
-            session_dir,
+            agent_id.to_string(),
+            agent_dir,
             workdir,
             None,
-            SessionParams::default(),
+            AgentParams::default(),
             Arc::new(RwLock::new(None)),
             Arc::new(RwLock::new(None)),
             // 只读开面没有在途轮次：中止槽独立空置（不是任何会话状态的那一格）。
@@ -336,6 +336,6 @@ impl FactSourceOpener for SessionFactOpener {
     }
 }
 
-static SESSION_FACT_OPENER: SessionFactOpener = SessionFactOpener;
+static AGENT_FACT_OPENER: AgentFactOpener = AgentFactOpener;
 
-symbio_platform::sdk::submit_fact_source_opener!(SESSION_FACT_OPENER);
+symbio_platform::sdk::submit_fact_source_opener!(AGENT_FACT_OPENER);

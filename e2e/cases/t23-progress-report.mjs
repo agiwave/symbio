@@ -40,7 +40,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么三条线各起一个 homedir
 //
-// `progress_max_per_turn` / `progress_enabled` 都在**装配期**读进 `SessionConfig`
+// `progress_max_per_turn` / `progress_enabled` 都在**装配期**读进 `AgentConfig`
 // 快照（`orchestrator/consume.rs`），运行期改配置不生效。三条线的差别正是这两个
 // 取值，因此只能各起进程；端口来自各自 homedir 的插件配置（`nextPort()`），
 // 互不干扰。
@@ -55,9 +55,9 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
-  readSessionMessages,
-  sessionWalEvents,
+  subscribeAgentRealtime,
+  readAgentMessages,
+  agentWalEvents,
   nextPort,
   waitFor,
   assert,
@@ -73,15 +73,15 @@ import {
 /** 事实面读数（**诊断用**，不进判据）：把「少一条汇报」分成两种——
  * 「只发生了一个轮边界」还是「边界在、汇报没落」。没有这两个数，同一个红灯
  * 得重跑一遍才知道往哪查。 */
-const walKindCounts = (homedir, sid) => {
-  const events = sessionWalEvents(homedir, sid);
+const walKindCounts = (homedir, aid) => {
+  const events = agentWalEvents(homedir, aid);
   const count = (kind) => events.filter((e) => e.kind === kind).length;
   return `tool.calls.done=${count('tool.calls.done')} chat.assistant.reported=${count('chat.assistant.reported')}`;
 };
 
 /** 决策相关事实的落格顺序（诊断用）：同一条红灯要能一眼看出「第二个边界是
  * 没落、还是落在终答之后」。 */
-const walDecisionTimeline = (homedir, sid) => {
+const walDecisionTimeline = (homedir, aid) => {
   const KINDS = new Set([
     'user.message',
     'tool.requested',
@@ -90,7 +90,7 @@ const walDecisionTimeline = (homedir, sid) => {
     'chat.assistant.reported',
     'chat.assistant.final',
   ]);
-  return sessionWalEvents(homedir, sid)
+  return agentWalEvents(homedir, aid)
     .filter((e) => KINDS.has(e.kind))
     .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
     .map((e) => `${e.kind}@${e.seq ?? '?'}`)
@@ -98,7 +98,7 @@ const walDecisionTimeline = (homedir, sid) => {
 };
 
 /** 三条线各自的会话 id（各自从零开始，断言互不污染） */
-const SIDS = {
+const AIDS = {
   report: 'e2e-t23-report',
   capped: 'e2e-t23-capped',
   off: 'e2e-t23-off',
@@ -148,8 +148,8 @@ function gatewayConfig(port) {
   };
 }
 
-/** 长任务那一轮的 session 配置：判决关掉、措辞与汇报打开，阈值配到恒成立 */
-function longTaskSession(overrides) {
+/** 长任务那一轮的 agent 配置：判决关掉、措辞与汇报打开，阈值配到恒成立 */
+function longTaskAgent(overrides) {
   return {
     progress_enabled: true,
     // 0 / 1：让"静默时长"与"最少轮次"两条恒成立，本用例只数**边界**。
@@ -166,12 +166,12 @@ export default defineCase(
     const llm = await new MockLlm(LONG_TASK).start();
 
     /**
-     * 起一条线：自己的 homedir + 自己的端口 + 自己的 session 配置。
+     * 起一条线：自己的 homedir + 自己的端口 + 自己的 agent 配置。
      *
      * 返回 `{ cli, hd, run }`：`run()` 建会话、投一条长任务、等这一轮收尾，
      * 并把该会话的落库节点读回来。
      */
-    const startLine = async (sid, sessionCfg, label) => {
+    const startLine = async (aid, agentCfg, label) => {
       const port = nextPort();
       const hd = makeHomedir({
         providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
@@ -180,37 +180,37 @@ export default defineCase(
           // 对话面：判决关、措辞开—— 之后它们各归自己的插件。
           classify: { classify_enabled: false },
           compose: { compose_enabled: true },
-          session: sessionCfg,
+          agent: agentCfg,
         },
       });
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: sid,
+        agent: aid,
         provider: PROVIDER_ID,
         gatewayPort: port,
       });
       await cli.waitGatewayReady(20_000, label);
-      return { cli, hd, sid, port };
+      return { cli, hd, aid, port };
     };
 
     /** 建会话 + 投一条消息（**唯一输入入口**：写收件箱） */
-    const send = async ({ cli, hd, sid }) => {
+    const send = async ({ cli, hd, aid }) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
         }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text: ASK });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: ASK });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /**
@@ -221,25 +221,25 @@ export default defineCase(
      * 实测 `--full` 里第一次读的 `tool_call` 骨架读成 0，紧接的第二次读就有。
      * 轮末（`status !== 'working'`）才是稳定形态，末轮正文是它的最后一条消息。
      */
-    const waitDone = async ({ cli, sid }) => {
+    const waitDone = async ({ cli, aid }) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionPath = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentPath = `${root.replace(/\/+$/, '')}/agent/${aid}`;
       await waitFor(
         async () => {
-          const node = (await cli.invoke('vdfs/stat', { path: sessionPath })).body?.data;
+          const node = (await cli.invoke('vdfs/stat', { path: agentPath })).body?.data;
           if (!node || node.status === 'working') return false;
-          return ((await readSessionMessages(cli, sid)) ?? []).some(
+          return ((await readAgentMessages(cli, aid)) ?? []).some(
             (m) => m.content === '两轮工具都跑完了。',
           );
         },
-        { what: `${sid} 末轮正文落库`, timeoutMs: 60_000 },
+        { what: `${aid} 末轮正文落库`, timeoutMs: 60_000 },
       );
     };
 
     /** 该会话的汇报节点（按落点标记筛，不按文案筛；读出口 = 前端加载历史同一出口） */
-    const reportsOf = async (c, sid) =>
-      ((await readSessionMessages(c, sid)) ?? []).filter(
+    const reportsOf = async (c, aid) =>
+      ((await readAgentMessages(c, aid)) ?? []).filter(
         (m) => m.meta?.surface === 'reply' && m.meta?.reason === 'progress',
       );
 
@@ -248,28 +248,28 @@ export default defineCase(
     const subs = [];
     try {
       // ── A 长任务：两个轮边界 ⇒ 两句汇报，且**不付任何 LLM 往返** ──
-      const a = await startLine(SIDS.report, longTaskSession(), 'A 线进程');
+      const a = await startLine(AIDS.report, longTaskAgent(), 'A 线进程');
       lines.push(a);
       // 实时面在**投递之前**订阅：本用例的时序判据看的是到达序，晚一步订阅
       // 就等于把要验的那一段截掉（与浏览器前端同构：订阅一次覆盖整个会话目录）。
-      const subA = await subscribeSessionRealtime(a.cli, {
-        sessionId: SIDS.report,
+      const subA = await subscribeAgentRealtime(a.cli, {
+        agentId: AIDS.report,
         gatewayPort: a.port,
       });
       subs.push(subA);
       await send(a);
       await waitDone(a);
 
-      const aMsgs = await readSessionMessages(a.cli, SIDS.report);
+      const aMsgs = await readAgentMessages(a.cli, AIDS.report);
       assertTranscriptInvariants(aMsgs, 'T23-A');
-      const aReports = await reportsOf(a.cli, SIDS.report);
+      const aReports = await reportsOf(a.cli, AIDS.report);
       assertEq(
         aReports.length,
         2,
         `A 线两个轮边界应各汇报一次（实得 ${aReports.length} 条；` +
           `正文 ${JSON.stringify(aReports.map((r) => r.content))}；` +
-          `事实面 ${walKindCounts(a.hd.homedir, SIDS.report)}；` +
-          `落格顺序 ${walDecisionTimeline(a.hd.homedir, SIDS.report)}）`,
+          `事实面 ${walKindCounts(a.hd.homedir, AIDS.report)}；` +
+          `落格顺序 ${walDecisionTimeline(a.hd.homedir, AIDS.report)}）`,
       );
       for (const r of aReports) {
         assertEq(msgRoleOf(r), 'assistant', '汇报是助手说的话');
@@ -342,17 +342,17 @@ export default defineCase(
       // ── B 配额护栏：同一份编排，`progress_max_per_turn = 1` ⇒ 只说一次 ──
       await llm.reset();
       const b = await startLine(
-        SIDS.capped,
-        longTaskSession({ progress_max_per_turn: 1 }),
+        AIDS.capped,
+        longTaskAgent({ progress_max_per_turn: 1 }),
         'B 线进程（配额 1）',
       );
       lines.push(b);
       await send(b);
       await waitDone(b);
 
-      const bMsgs = await readSessionMessages(b.cli, SIDS.capped);
+      const bMsgs = await readAgentMessages(b.cli, AIDS.capped);
       assertTranscriptInvariants(bMsgs, 'T23-B');
-      const bReports = await reportsOf(b.cli, SIDS.capped);
+      const bReports = await reportsOf(b.cli, AIDS.capped);
       assertEq(
         bReports.length,
         1,
@@ -372,18 +372,18 @@ export default defineCase(
       // ── C 总开关平凡值：`progress_enabled = false` ⇒ 一句都不说 ──
       await llm.reset();
       const c = await startLine(
-        SIDS.off,
-        longTaskSession({ progress_enabled: false }),
+        AIDS.off,
+        longTaskAgent({ progress_enabled: false }),
         'C 线进程（progress_enabled=false）',
       );
       lines.push(c);
       await send(c);
       await waitDone(c);
 
-      const cMsgs = await readSessionMessages(c.cli, SIDS.off);
+      const cMsgs = await readAgentMessages(c.cli, AIDS.off);
       assertTranscriptInvariants(cMsgs, 'T23-C');
       assertEq(
-        (await reportsOf(c.cli, SIDS.off)).length,
+        (await reportsOf(c.cli, AIDS.off)).length,
         0,
         '关掉总开关后一句都不说——行为与引入汇报之前逐字一致',
       );

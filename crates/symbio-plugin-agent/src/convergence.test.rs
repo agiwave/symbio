@@ -3,13 +3,13 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）：
 //! `broadcast.rs` 只保留生产代码，测试全部放本文件。
 //!
-//! 运行态结局的广播出口（`emit_session_state`）。
+//! 运行态结局的广播出口（`emit_agent_state`）。
 
 use super::*;
-use crate::config::SessionConfig;
-use crate::plugin::{SessionPlugin, OUTCOME_ABORTED};
+use crate::config::AgentConfig;
+use crate::plugin::{AgentPlugin, OUTCOME_ABORTED};
 use crate::plugin::{OUTCOME_COMPLETED, OUTCOME_FAILED};
-use crate::types::Session;
+use crate::types::Agent;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex as StdMutex};
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
@@ -23,7 +23,7 @@ fn at(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
         kind,
         Entity::Scope,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     );
     event.payload = payload;
     event.seq = Some(symbio_platform::kernel::event::Seq::new(seq));
@@ -80,12 +80,12 @@ fn answer_for_another_call_does_not_resolve() {
 }
 
 /// 每例独占存储根。
-fn fixture() -> (tempfile::TempDir, SessionPlugin) {
+fn fixture() -> (tempfile::TempDir, AgentPlugin) {
     let dir = tempfile::tempdir().expect("临时目录创建失败");
-    let plugin = SessionPlugin::new(
+    let plugin = AgentPlugin::new(
         None,
-        SessionConfig::default(),
-        PluginDir::at(dir.path(), "session"),
+        AgentConfig::default(),
+        PluginDir::at(dir.path(), "agent"),
     );
     (dir, plugin)
 }
@@ -95,22 +95,22 @@ fn fixture() -> (tempfile::TempDir, SessionPlugin) {
 #[tokio::test]
 async fn aborted_and_completed_outcomes_are_distinct() {
     let (_dir, p) = fixture();
-    let sid = "s-outcome";
+    let aid = "s-outcome";
     p.get_store()
         .await
         .unwrap()
-        .save_session(&Session::new(sid))
+        .save_agent(&Agent::new(aid))
         .await
         .unwrap();
-    let state = Arc::new(ActiveSessionState::with_session_id(
-        sid.into(),
+    let state = Arc::new(ActiveAgentState::with_agent_id(
+        aid.into(),
         VdfsChangeSubscriptions::default(),
     ));
 
     p.convergence
-        .emit_session_state(
+        .emit_agent_state(
             &state,
-            SessionStateChange::Finished {
+            AgentStateChange::Finished {
                 outcome: OUTCOME_ABORTED,
                 error: None,
             },
@@ -123,9 +123,9 @@ async fn aborted_and_completed_outcomes_are_distinct() {
     }
 
     p.convergence
-        .emit_session_state(
+        .emit_agent_state(
             &state,
-            SessionStateChange::Finished {
+            AgentStateChange::Finished {
                 outcome: OUTCOME_COMPLETED,
                 error: None,
             },
@@ -141,24 +141,21 @@ async fn aborted_and_completed_outcomes_are_distinct() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finished_frame_precedes_any_reserved_round() {
     let (_dir, p) = fixture();
-    let sid = "s-order";
+    let aid = "s-order";
     p.get_store()
         .await
         .unwrap()
-        .save_session(&Session::new(sid))
+        .save_agent(&Agent::new(aid))
         .await
         .unwrap();
     let changes = VdfsChangeSubscriptions::default();
-    let state = Arc::new(ActiveSessionState::with_session_id(
-        sid.into(),
-        changes.clone(),
-    ));
+    let state = Arc::new(ActiveAgentState::with_agent_id(aid.into(), changes.clone()));
     p.convergence
         .active
-        .sessions
+        .agents
         .write()
         .await
-        .insert(sid.into(), Arc::clone(&state));
+        .insert(aid.into(), Arc::clone(&state));
     state.begin_turn().await;
     let observed = Arc::new(StdMutex::new(Vec::new()));
     let sink_observed = Arc::clone(&observed);
@@ -169,7 +166,7 @@ async fn finished_frame_precedes_any_reserved_round() {
     let blocker = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let sink_block = Arc::clone(&blocker);
     changes.watch(
-        sid,
+        aid,
         Arc::new(move |change| {
             sink_observed
                 .lock()
@@ -187,9 +184,9 @@ async fn finished_frame_precedes_any_reserved_round() {
     let convergence = p.convergence.clone();
     tasks.spawn(async move {
         convergence
-            .emit_session_state(
+            .emit_agent_state(
                 &finish_state,
-                SessionStateChange::Finished {
+                AgentStateChange::Finished {
                     outcome: OUTCOME_FAILED,
                     error: Some("失败".into()),
                 },
@@ -235,7 +232,7 @@ async fn finished_frame_precedes_any_reserved_round() {
     let working_state = Arc::clone(&state);
     tasks.spawn(async move {
         convergence
-            .emit_session_state(&working_state, SessionStateChange::Working)
+            .emit_agent_state(&working_state, AgentStateChange::Working)
             .await;
         "working"
     });

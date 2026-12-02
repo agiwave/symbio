@@ -61,23 +61,23 @@ function audit(files, { strict = false, readme = true } = {}) {
 
 /** 装配方与共享层的最小事实源：工厂 id、协议端点、路由常量 */
 const CORE = {
-  'crates/symbio-platform/src/deploy/mod.rs': `pub const PLUGIN_ID_SESSION: &str = "session";\n`,
+  'crates/symbio-platform/src/deploy/mod.rs': `pub const PLUGIN_ID_AGENT: &str = "agent";\n`,
   'crates/symbio-platform/src/sdk/plugin/traverse.rs':
     `pub const TRAVERSE_AVAILABLE_TOOLS: &str = "available_tools";\n` +
     `pub const TRAVERSE_AVAILABLE_OPTIONS: &str = "available_options";\n`,
   'crates/symbio-plugin-api/src/routes.rs':
-    `pub const ROUTE_SESSION_CHAT_SEND: &str = "session/chat/send";\n`,
+    `pub const ROUTE_AGENT_CHAT_SEND: &str = "agent/chat/send";\n`,
 }
 
 /** 一个干净的最小插件：两条静态路由臂 + 只认 `available_tools` 的 traverse */
-const PLUGIN = `use crate::assembly::PLUGIN_ID_SESSION;
+const PLUGIN = `use crate::assembly::PLUGIN_ID_AGENT;
 use crate::symbio_platform::sdk::{PluginError, PluginMeta, PATH, TRAVERSE_AVAILABLE_TOOLS};
 
-pub struct SessionPlugin;
+pub struct AgentPlugin;
 
-impl Plugin for SessionPlugin {
+impl Plugin for AgentPlugin {
     fn meta(&self) -> PluginMeta {
-        PluginMeta::new(PLUGIN_ID_SESSION, "会话管理")
+        PluginMeta::new(PLUGIN_ID_AGENT, "会话管理")
     }
 
     async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
@@ -101,10 +101,10 @@ impl Plugin for SessionPlugin {
 
 const CLEAN = {
   ...CORE,
-  'crates/symbio-plugin-session/src/plugin.rs': PLUGIN,
+  'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN,
   // E-015：每份插件 crate 都带 README（夹具同理，否则每条用例都额外红在它上面）
-  'crates/symbio-plugin-session/README.md': '# 会话（session）' + String.fromCharCode(10),
-  'docs/004-ref/003-ROUTES.md': '| `session/chat/send` | 发言 |\n',
+  'crates/symbio-plugin-agent/README.md': '# 会话（agent）' + String.fromCharCode(10),
+  'docs/004-ref/003-ROUTES.md': '| `agent/chat/send` | 发言 |\n',
 }
 
 test('干净树通过（exit 0）', () => {
@@ -117,15 +117,15 @@ test('干净树通过（exit 0）', () => {
 
 test('报告段给出每条路由的消费方计数', () => {
   const r = audit(CLEAN)
-  assert.match(r.stdout, /session\/chat\/send\s+refs=1/)
-  assert.match(r.stdout, /session\/update\s+refs=0\s+← 无消费方/)
+  assert.match(r.stdout, /agent\/chat\/send\s+refs=1/)
+  assert.match(r.stdout, /agent\/update\s+refs=0\s+← 无消费方/)
 })
 
 // ── E-001：`PluginMeta::new` 首参必须 == 插件目录名 ───────────────────────
-auditCase('E-001 命中：meta 首参写成 "sessions" 而目录是 session', () => audit({
+auditCase('E-001 命中：meta 首参写成 "agents" 而目录是 agent', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace('PluginMeta::new(PLUGIN_ID_SESSION', 'PluginMeta::new("sessions"'),
-  }), 1, [/E-001 .*symbio-plugin-session\/src\/plugin\.rs/])
+    'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace('PluginMeta::new(PLUGIN_ID_AGENT', 'PluginMeta::new("agents"'),
+  }), 1, [/E-001 .*symbio-plugin-agent\/src\/plugin\.rs/])
 
 test('E-001 不误报：首参用常量且与目录名一致', () => {
   const r = audit(CLEAN)
@@ -133,12 +133,12 @@ test('E-001 不误报：首参用常量且与目录名一致', () => {
 })
 
 // ── E-002：路径字面量首段必须是插件目录名 ───────────────────────────────
-auditCase('E-002 命中：代码里引用 meta id 当命名空间（`sessions/update`）', () => audit({
+auditCase('E-002 命中：代码里引用 meta id 当命名空间（`agents/update`）', () => audit({
     ...CLEAN,
-    // meta 首参错写成 sessions ⇒ `sessions` 成了一个「幽灵命名空间」
-    'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace('PluginMeta::new(PLUGIN_ID_SESSION', 'PluginMeta::new("sessions"'),
-    'crates/symbio-plugin-session/src/caller.rs':
-      `pub fn p() -> String { "sessions/update".to_string() }\n`,
+    // meta 首参错写成 agents ⇒ `agents` 成了一个「幽灵命名空间」
+    'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace('PluginMeta::new(PLUGIN_ID_AGENT', 'PluginMeta::new("agents"'),
+    'crates/symbio-plugin-agent/src/caller.rs':
+      `pub fn p() -> String { "agents/update".to_string() }\n`,
   }), 1, [/E-002 .*caller\.rs:1/])
 
 // E-002 的**臂侧**：注册处写错前缀。真实案例 `work/set_workspace`——两条臂长在 home 的
@@ -180,13 +180,13 @@ test('E-002 臂侧不误报：home 的臂以 `home/` 开头（根容器收到的
   assert.equal(r.status, 0, r.stdout)
 })
 
-auditCase('E-002 臂侧命中：普通插件把臂写成绝对形（`session/update` 落在 session 里）', () => audit({
+auditCase('E-002 臂侧命中：普通插件把臂写成绝对形（`agent/update` 落在 agent 里）', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace(
+    'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
       '"update" => Ok(PluginPayload::new(&2)),',
-      '"session/update" => Ok(PluginPayload::new(&2)),',
+      '"agent/update" => Ok(PluginPayload::new(&2)),',
     ),
-  }), 1, [/E-002 .*symbio-plugin-session\/src\/plugin\.rs:\d+.*绝对形/])
+  }), 1, [/E-002 .*symbio-plugin-agent\/src\/plugin\.rs:\d+.*绝对形/])
 
 test('E-002 臂侧可豁免：留理由的 `plugin-entry-allow`', () => {
   const r = audit({
@@ -202,15 +202,15 @@ test('E-002 臂侧可豁免：留理由的 `plugin-entry-allow`', () => {
 // ── E-003：调用侧不得写字面量 PATH ──────────────────────────────────────
 auditCase('E-003 命中：`set(PATH, "字面量")`', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/caller.rs':
-      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "session/chat/send".to_string()); }\n`,
+    'crates/symbio-plugin-agent/src/caller.rs':
+      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
   }), 1, [/E-003 .*caller\.rs:1/])
 
-test('E-003 不误报：用常量（`ROUTE_SESSION_CHAT_SEND.to_string()`）', () => {
+test('E-003 不误报：用常量（`ROUTE_AGENT_CHAT_SEND.to_string()`）', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/caller.rs':
-      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, ROUTE_SESSION_CHAT_SEND.to_string()); }\n`,
+    'crates/symbio-plugin-agent/src/caller.rs':
+      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, ROUTE_AGENT_CHAT_SEND.to_string()); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -218,8 +218,8 @@ test('E-003 不误报：用常量（`ROUTE_SESSION_CHAT_SEND.to_string()`）', (
 test('E-003 豁免：带理由的 `plugin-entry-allow` 不再报', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/caller.rs':
-      `// plugin-entry-allow E-003: 这里刻意造一条非法路径验证兜底\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "session/chat/send".to_string()); }\n`,
+    'crates/symbio-plugin-agent/src/caller.rs':
+      `// plugin-entry-allow E-003: 这里刻意造一条非法路径验证兜底\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -227,8 +227,8 @@ test('E-003 豁免：带理由的 `plugin-entry-allow` 不再报', () => {
 test('E-003 豁免：理由为空的 `plugin-entry-allow` 视为未豁免', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/caller.rs':
-      `// plugin-entry-allow E-003:\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "session/chat/send".to_string()); }\n`,
+    'crates/symbio-plugin-agent/src/caller.rs':
+      `// plugin-entry-allow E-003:\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
   })
   assert.equal(r.status, 1, r.stdout)
 })
@@ -236,7 +236,7 @@ test('E-003 豁免：理由为空的 `plugin-entry-allow` 视为未豁免', () =
 test('E-003 不误报：测试文件里的假路径不判', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/caller.test.rs':
+    'crates/symbio-plugin-agent/src/caller.test.rs':
       `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "work/whatever".to_string()); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
@@ -245,7 +245,7 @@ test('E-003 不误报：测试文件里的假路径不判', () => {
 // ── E-004：`traverse` 端点必须用常量 ────────────────────────────────────
 auditCase('E-004 命中：`sub_path != "available_tools"`', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace(
+    'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
       'sub_path != TRAVERSE_AVAILABLE_TOOLS',
       'sub_path != "available_tools"',
     ),
@@ -257,11 +257,11 @@ test('E-004 不误报：常量定义行本身', () => {
 })
 
 // ── E-005：路径必须真实存在（WARNING）──────────────────────────────────
-auditCase('E-005 命中：`session/chat` 少了 `/send`', () => audit(
+auditCase('E-005 命中：`agent/chat` 少了 `/send`', () => audit(
     {
       ...CLEAN,
-      'crates/symbio-plugin-session/src/caller.rs':
-        `pub fn p() -> String { "session/chat".to_string() }\n`,
+      'crates/symbio-plugin-agent/src/caller.rs':
+        `pub fn p() -> String { "agent/chat".to_string() }\n`,
     },
     { strict: true },
   ), 2, [/E-005 .*caller\.rs:1/])
@@ -270,7 +270,7 @@ test('E-005 不误报：动态命名空间（`local/<工具名>`）', () => {
   const r = audit(
     {
       ...CLEAN,
-      'crates/symbio-plugin-session/src/caller.rs':
+      'crates/symbio-plugin-agent/src/caller.rs':
         `pub fn p() -> String { "local/read_file".to_string() }\n`,
     },
     { strict: true },
@@ -289,27 +289,27 @@ test('E-005 不误报：常量定义行（它是真相源本身，不是引用�
 // 「错名已经扩散到哪」才是要修的范围——E-002 查代码，E-006 查文档。
 // 所以这两个用例断言的是**输出行**而不是退出码（退出码由 E-001 决定）。
 // 真实案例：`hook` 的 `"hooks"` 只被 E-001 抓到时，你还不知道三处文档已经照抄了它。
-test('E-006 命中：003-ROUTES.md 里写了 `sessions/update`', () => {
+test('E-006 命中：003-ROUTES.md 里写了 `agents/update`', () => {
   const r = audit(
     {
       ...CLEAN,
-      'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace(
-        'PluginMeta::new(PLUGIN_ID_SESSION',
-        'PluginMeta::new("sessions"',
+      'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
+        'PluginMeta::new(PLUGIN_ID_AGENT',
+        'PluginMeta::new("agents"',
       ),
-      'docs/004-ref/003-ROUTES.md': '| `sessions/update` | 合并写入 |\n',
+      'docs/004-ref/003-ROUTES.md': '| `agents/update` | 合并写入 |\n',
     },
     { strict: true },
   )
   assert.match(r.stdout, /\[WARN\]\s+E-006 docs\/004-ref\/003-ROUTES\.md:1/)
 })
 
-test('E-006 不误报：退役路由的**前缀**仍然合法（`session/append`）', () => {
+test('E-006 不误报：退役路由的**前缀**仍然合法（`agent/append`）', () => {
   const r = audit(
     {
       ...CLEAN,
       'docs/004-ref/003-ROUTES.md':
-        '> `session/append` **已退役**（与 `vdfs/delete` 共用实现）。\n',
+        '> `agent/append` **已退役**（与 `vdfs/delete` 共用实现）。\n',
     },
     { strict: true },
   )
@@ -321,11 +321,11 @@ test('E-006 不误报：非权威文档不判', () => {
   const r = audit(
     {
       ...CLEAN,
-      'crates/symbio-plugin-session/src/plugin.rs': PLUGIN.replace(
-        'PluginMeta::new(PLUGIN_ID_SESSION',
-        'PluginMeta::new("sessions"',
+      'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
+        'PluginMeta::new(PLUGIN_ID_AGENT',
+        'PluginMeta::new("agents"',
       ),
-      'crates/symbio-plugin-session/src/docs/legacy.md': '历史入口：`sessions/update` 已下线。\n',
+      'crates/symbio-plugin-agent/src/docs/legacy.md': '历史入口：`agents/update` 已下线。\n',
     },
     { strict: true },
   )
@@ -379,7 +379,7 @@ test('形态识别：`route` 恒 Err 判为「恒 NotFound」', () => {
 
 // ── E-007：插件不得按值持有兄弟插件实例 ──────────────────────────────────
 //
-// 违规形态取自真实事件：`telegram` 曾有个 `llm_plugin` 字段按值持有 session 实例，
+// 违规形态取自真实事件：`telegram` 曾有个 `llm_plugin` 字段按值持有 agent 实例，
 // 而唯一写入点传的是 `None` ⇒ 整条 LLM 回复链路从未通。测试用 `field` 参数
 // 替换那一行，其余部分保持一个干净插件，确保命中的**只**是字段形态。
 const siblingPlugin = (field) => `use std::sync::Arc;
@@ -522,7 +522,7 @@ test('提取正确性：`*.test.rs` 里的假 route 不参与臂提取', () => {
   const r = audit({
     ...CLEAN,
     // walk 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs` 之前；
-    // 不过滤掉它，session 会被误判成「恒 NotFound、零路由臂」。
+    // 不过滤掉它，agent 会被误判成「恒 NotFound、零路由臂」。
     'crates/symbio-plugin-loop/src/chat_loop/state.test.rs': `impl Plugin for FakePlugin {
     async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         let path = ctx.get(PATH).unwrap_or_default();
@@ -534,7 +534,7 @@ test('提取正确性：`*.test.rs` 里的假 route 不参与臂提取', () => {
 }
 `,
   })
-  expectAudit(r, 0, [/session\s+\[静态分派\]/, /session\/chat\/send/])
+  expectAudit(r, 0, [/agent\s+\[静态分派\]/, /agent\/chat\/send/])
 })
 
 // ── E-008：文档词表必须与代码常量逐字一致 ──────────────────────────────
@@ -796,11 +796,11 @@ auditCase('E-009 命中源码：`use symbio_plugin_web::…`（crate 化后的�
     'crates/symbio-plugin-mcp/src/caller.rs': 'use symbio_plugin_web::something;\n',
   }), 1, [/\[ERROR\]\s+E-009\s+crates\/symbio-plugin-mcp\/src\/caller\.rs:1/])
 
-test('E-009 不误报：源码注释里的 `symbio_plugin_<兄弟>`（loop 的 session_port 真实形态）', () => {
+test('E-009 不误报：源码注释里的 `symbio_plugin_<兄弟>`（loop 的 agent_port 真实形态）', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-mcp/src/caller.rs':
-      '//! E-009 禁止 `use symbio_plugin_session`，于是这一侧只认端口。\npub fn f() {}\n',
+      '//! E-009 禁止 `use symbio_plugin_agent`，于是这一侧只认端口。\npub fn f() {}\n',
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -833,13 +833,13 @@ test('E-009 不误报：`include!` / `#[path]` 指向本 crate 内的文件', ()
 // 但 `pub use` 是一条合法转发链（mcp → deploy → web）。这条用例守的就是它。
 auditCase('E-009 命中：`symbio-plugin-api` 也不得转发插件（它被全部插件依赖，最坏形态）', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-api/src/lib.rs': 'pub use symbio_plugin_session::SessionPlugin;\n',
+    'crates/symbio-plugin-api/src/lib.rs': 'pub use symbio_plugin_agent::AgentPlugin;\n',
   }), 1, [/E-009\s+crates\/symbio-plugin-api\/src\/lib\.rs:1/])
 
 test('E-009 不误报：装配方 `crates/symbio` 聚合全部插件（inventory 链接的载体）', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio/src/lib.rs': 'pub use symbio_plugin_session;\npub use symbio_plugin_web;\n',
+    'crates/symbio/src/lib.rs': 'pub use symbio_plugin_agent;\npub use symbio_plugin_web;\n',
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -848,7 +848,7 @@ test('E-009 不误报：装配方 `crates/symbio` 聚合全部插件（inventory
 //
 // 平台 crate（`symbio-platform`，kernel / sdk / contract / deploy 四臂）只许控制面直连：
 // 扩展层经门面取，直连等于绕开门面。dev / build 仍只判兄弟插件。`symbio-providers` 的
-// 三条准入条件由 providers 条件块实际检查。本条**没有例外**：原 session 的 sdk 冻结账
+// 三条准入条件由 providers 条件块实际检查。本条**没有例外**：原 agent 的 sdk 冻结账
 // 随  退役，不再有按符号放行的出口。
 
 test('E-009 命中：扩展层 [dependencies] 出现 `symbio-platform`（绕开门面直连平台）', () => {
@@ -876,11 +876,11 @@ test('E-009 命中：`symbio-platform` 改名后仍按 `package` 值判', () => 
   assert.match(r.stdout, depHit(5))
 })
 
-auditCase('E-009 命中：控制面插件同样受白名单约束（`session` 依赖宿主门面 `symbio`）', () => audit({
+auditCase('E-009 命中：控制面插件同样受白名单约束（`agent` 依赖宿主门面 `symbio`）', () => audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/Cargo.toml':
-      '[package]\nname = "symbio-plugin-session"\n\n[dependencies]\nsymbio = { path = "../symbio" }\n',
-  }), 1, [/E-009 crates\/symbio-plugin-session\/Cargo\.toml/])
+    'crates/symbio-plugin-agent/Cargo.toml':
+      '[package]\nname = "symbio-plugin-agent"\n\n[dependencies]\nsymbio = { path = "../symbio" }\n',
+  }), 1, [/E-009 crates\/symbio-plugin-agent\/Cargo\.toml/])
 
 test('E-009 命中：[dependencies] 出现已退役的应用侧 crate 名（不在白名单即红，不因它不存在而放行）', () => {
   const r = audit({
@@ -904,11 +904,11 @@ test('E-009 不误报：白名单两件套 + 第三方进 [dependencies]（扩�
   assert.equal(r.status, 0, r.stdout)
 })
 
-test('E-009 不误报：控制面 `session` 直连 `symbio-platform`（按身份放行）', () => {
+test('E-009 不误报：控制面 `agent` 直连 `symbio-platform`（按身份放行）', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/Cargo.toml':
-      '[package]\nname = "symbio-plugin-session"\n\n[dependencies]\nsymbio-platform = { path = "../symbio-platform" }\nsymbio-plugin-api = { path = "../symbio-plugin-api" }\n',
+    'crates/symbio-plugin-agent/Cargo.toml':
+      '[package]\nname = "symbio-plugin-agent"\n\n[dependencies]\nsymbio-platform = { path = "../symbio-platform" }\nsymbio-plugin-api = { path = "../symbio-plugin-api" }\n',
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -924,7 +924,7 @@ test('E-009 不误报：`symbio` 宿主门面只在 [dev-dependencies]（dev 仍
 test('E-009 无例外：留下一份退役的豁免文件不会让任何依赖放行', () => {
   const r = audit({
     ...CLEAN,
-    'scripts/exemptions/plugin-session-sdk.json': JSON.stringify({
+    'scripts/exemptions/plugin-agent-sdk.json': JSON.stringify({
       rule: 'E-009',
       crate: 'symbio-plugin-mcp',
       dependency: 'symbio-platform',
@@ -1007,7 +1007,7 @@ test('E-011 豁免：带理由的 plugin-entry-allow 不再报；空理由仍报
 const ROUTE_FILE = 'crates/symbio-plugin-api/src/routes.rs'
 const E012_HIT = /E-012 .*routes\.rs:\d/
 
-/** 干净 fixture 里 `session` 有 `chat/send` / `update` 两条臂 ⇒ 这两个值是分发目标 */
+/** 干净 fixture 里 `agent` 有 `chat/send` / `update` 两条臂 ⇒ 这两个值是分发目标 */
 test('E-012 不误报：名与值同构、且值就是插件的臂', () => {
   assert.doesNotMatch(audit(CLEAN).stdout, E012_HIT)
 })
@@ -1015,16 +1015,16 @@ test('E-012 不误报：名与值同构、且值就是插件的臂', () => {
 test('E-012 命中：名字与值不同构（值本身是真实路由）', () => {
   const r = audit({
     ...CLEAN,
-    [ROUTE_FILE]: `pub const ROUTE_SESSION_SEND: &str = "session/chat/send";\n`,
+    [ROUTE_FILE]: `pub const ROUTE_AGENT_SEND: &str = "agent/chat/send";\n`,
   })
   assert.match(r.stdout, E012_HIT)
-  assert.match(r.stdout, /按命名规则应叫 `ROUTE_SESSION_CHAT_SEND`/)
+  assert.match(r.stdout, /按命名规则应叫 `ROUTE_AGENT_CHAT_SEND`/)
 })
 
 test('E-012 命中：名字与值同构，但这条地址没人能到达（幽灵常量）', () => {
   const r = audit({
     ...CLEAN,
-    [ROUTE_FILE]: `pub const ROUTE_SESSION_CHAT_ABSENT: &str = "session/chat/absent";\n`,
+    [ROUTE_FILE]: `pub const ROUTE_AGENT_CHAT_ABSENT: &str = "agent/chat/absent";\n`,
   })
   assert.match(r.stdout, E012_HIT)
   assert.match(r.stdout, /不是任何插件的分发目标/)
@@ -1083,7 +1083,7 @@ const E013_HIT = /\[ERROR\]\s+E-013\s+crates\/symbio-providers\/src\/orchestrato
 test('E-013 命中：loop 生产文件 import 了会话模块（E-009 之外的仓内实现面）', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-providers/src/orchestrator/driver.rs': 'use crate::plugins::session::SessionConfig;\n',
+    'crates/symbio-providers/src/orchestrator/driver.rs': 'use crate::plugins::agent::AgentConfig;\n',
   })
   assert.equal(r.status, 1, r.stdout)
   assert.match(r.stdout, E013_HIT)
@@ -1132,7 +1132,7 @@ test('E-013 测试豁免：`DefaultToolVisitor` 可作测试夹具', () => {
 test('E-013 测试同样判：测试文件 import 会话模块仍然违规', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-providers/src/orchestrator/driver.test.rs': 'use crate::plugins::session::SessionConfig;\n',
+    'crates/symbio-providers/src/orchestrator/driver.test.rs': 'use crate::plugins::agent::AgentConfig;\n',
   })
   assert.equal(r.status, 1, r.stdout)
   assert.match(r.stdout, E013_HIT)
@@ -1141,7 +1141,7 @@ test('E-013 测试同样判：测试文件 import 会话模块仍然违规', () 
 test('E-013 不误报：兄弟插件目录的族外 import 不归本条管', () => {
   const r = audit({
     ...CLEAN,
-    'crates/symbio-plugin-session/src/driver.rs': 'use reqwest::Client;\n',
+    'crates/symbio-plugin-agent/src/driver.rs': 'use reqwest::Client;\n',
   })
   assert.doesNotMatch(r.stdout, E013_HIT)
 })
@@ -1168,7 +1168,7 @@ test('E-013 豁免：带理由的 plugin-entry-allow 放行；空理由仍报', 
 const E015_HIT = /\[ERROR\]\s+E-015\s+crates\/symbio-plugin-telegram\//
 // 一份**真插件**（有 `impl Plugin for`：`discoverPlugins` 只收这种目录），
 // meta 首参与目录名一致，所以 E-015 是唯一会亮的那条。
-const TELEGRAM_PLUGIN = PLUGIN.replace('PluginMeta::new(PLUGIN_ID_SESSION', 'PluginMeta::new("telegram"')
+const TELEGRAM_PLUGIN = PLUGIN.replace('PluginMeta::new(PLUGIN_ID_AGENT', 'PluginMeta::new("telegram"')
 
 test('E-015 命中：插件 crate 没有 README.md', () => {
   const r = audit(

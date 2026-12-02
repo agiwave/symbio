@@ -29,7 +29,7 @@ pub struct HooksPlugin {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookFireRequest {
-    pub session_id: String,
+    pub agent_id: String,
     pub event: HookEvent,
 }
 
@@ -82,7 +82,7 @@ impl HooksPlugin {
             .await;
         let result = self
             .executor
-            .execute(configs.as_slice(), &req.event, &req.session_id, &workdir)
+            .execute(configs.as_slice(), &req.event, &req.agent_id, &workdir)
             .await;
 
         Ok(result)

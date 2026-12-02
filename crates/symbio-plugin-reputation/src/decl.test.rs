@@ -1,4 +1,4 @@
-//! `reputation.ledger` 的单测：**数字**在这里，契约在读方（`loop` 淘汰回路 / `session` 声誉列）。
+//! `reputation.ledger` 的单测：**数字**在这里，契约在读方（`loop` 淘汰回路 / `agent` 声誉列）。
 //!
 //! 与实现**同级**分文件（`decl.rs` + 同级 `decl.test.rs`）。本文件钉的是「算出来是多少」：
 //! 账记在立约方头上、收束经 `id` 配对、认不出的了结不进账、自报（`asserted`）永远不进账、
@@ -159,21 +159,21 @@ fn row<'a>(v: &'a serde_json::Value, principal: &str) -> &'a serde_json::Value {
 
 /// 账记在**立约方**头上：委托由父主体发起，违约算在许诺的那一个身上，而不是事件写出方。
 ///
-/// 数字与搬出前的同名用例一致：`session/main` 立两条、守一条、违约一条 ⇒ 分 0。
+/// 数字与搬出前的同名用例一致：`agent/main` 立两条、守一条、违约一条 ⇒ 分 0。
 #[test]
 fn the_ledger_books_the_promise_maker() {
     let events = vec![
-        offered("c1", "session/main", 10),
-        kept("c1", "session/main", 11),
-        offered("c2", "session/main", 12),
-        breached("c2", "session/main", "子智能体没起来", 13),
+        offered("c1", "agent/main", 10),
+        kept("c1", "agent/main", 11),
+        offered("c2", "agent/main", 12),
+        breached("c2", "agent/main", "子智能体没起来", 13),
         offered("c3", "agent:peer-b", 14),
     ];
     let v = ledger(&events, i64::MAX);
     assert_eq!(
-        row(&v, "session/main"),
+        row(&v, "agent/main"),
         &serde_json::json!({
-            "principal": "session/main",
+            "principal": "agent/main",
             "offered": 2,
             "kept": 1,
             "broken": 1,
@@ -236,13 +236,13 @@ fn a_self_report_never_moves_the_ledger() {
 fn a_closure_without_its_offer_is_skipped() {
     let v = ledger(
         &[
-            kept("ghost-1", "session/main", 10),
-            breached("ghost-2", "session/main", "没有对应的立约", 11),
+            kept("ghost-1", "agent/main", 10),
+            breached("ghost-2", "agent/main", "没有对应的立约", 11),
         ],
         i64::MAX,
     );
     assert_eq!(
-        v["by_principal"].get("session/main"),
+        v["by_principal"].get("agent/main"),
         None,
         "没立过约的主体不该被折成一行——那会让假了结凭空造出一本书"
     );
@@ -255,9 +255,9 @@ fn a_closure_without_its_offer_is_skipped() {
 /// 不是本视图的缺席态——缺席态只有四个，都在读口那一侧回答。
 #[test]
 fn a_principal_that_never_promised_has_no_row() {
-    let v = ledger(&[offered("c1", "session/main", 10)], i64::MAX);
+    let v = ledger(&[offered("c1", "agent/main", 10)], i64::MAX);
     assert_eq!(
-        v["by_principal"].get("session/ghost"),
+        v["by_principal"].get("agent/ghost"),
         None,
         "零分不该被折成一行——那会让空书和满书长得一样"
     );
@@ -267,16 +267,16 @@ fn a_principal_that_never_promised_has_no_row() {
 #[test]
 fn the_ledger_respects_as_of() {
     let events = vec![
-        offered("c1", "session/main", 10),
-        kept("c1", "session/main", 11),
-        offered("c2", "session/main", 900),
-        breached("c2", "session/main", "未来的一次违约", 901),
+        offered("c1", "agent/main", 10),
+        kept("c1", "agent/main", 11),
+        offered("c2", "agent/main", 900),
+        breached("c2", "agent/main", "未来的一次违约", 901),
     ];
     let v = ledger(&events, 500);
     assert_eq!(
-        row(&v, "session/main"),
+        row(&v, "agent/main"),
         &serde_json::json!({
-            "principal": "session/main",
+            "principal": "agent/main",
             "offered": 1,
             "kept": 1,
             "broken": 0,
@@ -290,10 +290,10 @@ fn the_ledger_respects_as_of() {
 #[test]
 fn the_same_slice_always_gives_the_same_ledger() {
     let events = vec![
-        breached("c2", "session/main", "子智能体没起来", 30),
-        offered("c2", "session/main", 20),
-        offered("c1", "session/main", 10),
-        kept("c1", "session/main", 11),
+        breached("c2", "agent/main", "子智能体没起来", 30),
+        offered("c2", "agent/main", 20),
+        offered("c1", "agent/main", 10),
+        kept("c1", "agent/main", 11),
     ];
     assert_eq!(ledger(&events, i64::MAX), ledger(&events, i64::MAX));
 }
@@ -303,9 +303,9 @@ fn the_same_slice_always_gives_the_same_ledger() {
 #[test]
 fn rows_come_out_in_key_order_and_an_empty_slice_is_an_empty_book() {
     let events = vec![
-        offered("c1", "session/main", 10),
+        offered("c1", "agent/main", 10),
         offered("c2", "agent:peer-b", 11),
-        offered("c3", "session/aaa", 12),
+        offered("c3", "agent/aaa", 12),
     ];
     let v = ledger(&events, i64::MAX);
     let keys: Vec<&str> = v["by_principal"]
@@ -316,7 +316,7 @@ fn rows_come_out_in_key_order_and_an_empty_slice_is_an_empty_book() {
         .collect();
     assert_eq!(
         keys,
-        vec!["agent:peer-b", "session/aaa", "session/main"],
+        vec!["agent/aaa", "agent/main", "agent:peer-b"],
         "字节确定：同一份事实源永远同一串键序"
     );
     assert_eq!(
@@ -349,7 +349,7 @@ fn the_view_is_declared_over_the_three_commitment_cells() {
 
 /// 台账对外可读：名字在冻结表里，owner 是本插件。
 ///
-/// 读方是 `loop` 的淘汰回路与 `session` 的声誉列（跨插件读口按名字取）；数字判据在
+/// 读方是 `loop` 的淘汰回路与 `agent` 的声誉列（跨插件读口按名字取）；数字判据在
 /// 上面的 owner 用例，「生产二进制里读得到真数」由 e2e `t30` / `t42` / `t71` / `t74` /
 /// `t75` 钉。
 #[test]

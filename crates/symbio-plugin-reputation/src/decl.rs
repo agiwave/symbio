@@ -62,7 +62,7 @@ pub(crate) const EVENT_VERDICT_ASSERTED: &str = "verdict.asserted";
 /// 任一省话，但裁决的签名者恒为仲裁者。装配期会拿它查主体注册表，查不到即拒绝装配
 ///；`plugin-api` 门面没有导出 `PRINCIPAL_ARBITER`，本包又不依赖 SDK
 /// （E-009），故取登记表里同一个字面量。
-const VERDICT_AUTHOR: &str = "session/arbiter";
+const VERDICT_AUTHOR: &str = "agent/arbiter";
 
 /// 本包交出的事件格：裁决落 `verdict × asserted`，载荷由 [`crate::elimination`] 给。
 pub(crate) const EVENTS: &[EventDecl] =
@@ -172,7 +172,7 @@ pub(crate) fn ledger(events: &[Event], now: i64) -> Value {
     json!({ "by_principal": Value::Object(by_principal) })
 }
 
-// 报表登记：`session/stats` 的 `reputation` 顶层键。`views` 是 owner 自己的
+// 报表登记：`agent/stats` 的 `reputation` 顶层键。`views` 是 owner 自己的
 // 常量；台账本体与 `own` 行都在 [`report`] 里排，读方不再替 owner 猜形状。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "reputation",

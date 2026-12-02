@@ -14,7 +14,7 @@
     呈现方式由宿主决定——通常是 push 一个新地址页（同一控件承接）；
   - **宿主件**：`rail-header`（左上角，如返回键）、`rail-footer`
     （左下角，如系统目录入口）由宿主注入，控件不关心宿主是谁——首页绑
-    `<根>`、会话/智能体内部页绑 `<根>/session/<id>`，对控件毫无区别。
+    `<根>`、会话/智能体内部页绑 `<根>/agent/<id>`，对控件毫无区别。
 -->
 <template>
   <Workbench
@@ -123,7 +123,7 @@
 
           <!-- 扁平列表形态（未声明 `t` 位的目录）。
                徽标只给目录（子项数）。⚠️ 文件不给徽标：`ext` 是**渲染器键**
-               （`form` / `session` 之类），属机制细节，不该出现在给用户看的列表里。 -->
+               （`form` / `agent` 之类），属机制细节，不该出现在给用户看的列表里。 -->
           <template v-else-if="!treeMode">
             <VdfsCard
               v-for="(n, index) in filteredItems"
@@ -292,7 +292,7 @@ import {
   getVdfsRenderer,
   isFormRenderer,
   isSchemaDrivenExt,
-  isSessionExt,
+  isAgentExt,
   rendererPayloadIsText,
   rendererReadsNodeSchema,
   rendererReadsNodeText,
@@ -318,11 +318,11 @@ import {
   type VdfsTreeNode as VdfsTreeNodeData,
 } from '@/schemas/vdfs'
 import { vdfsRoot } from '@/schemas/vdfsRoot'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 import { NEW_RESOURCE_EVENT } from '@/utils/newResource'
 
 const props = defineProps<{
-  /** 绑定的 vdfs 数据地址（如 `<根>` 或 `<根>/session/<id>`）；变化 = 整体重载 */
+  /** 绑定的 vdfs 数据地址（如 `<根>` 或 `<根>/agent/<id>`）；变化 = 整体重载 */
   addr: string
   /**
    * 到达后要顺带选中的**末段名**（`addr` 的直接子项；如 `?select=main.rs`）。
@@ -409,7 +409,7 @@ const {
 // ==================== 当前空间声明 ====================
 //
 // 「能新建会话的目录」就是**会话挂载目录**——判据与 `services/vdfsScheme`
-// 认出根挂载用的是同一个（`new_type.ext === 'session'`），因此这里不需要任何
+// 认出根挂载用的是同一个（`new_type.ext === 'agent'`），因此这里不需要任何
 // 段名字面量。会话挂载**不止一份**（根空间 / 各子智能体空间各一棵子树），
 // 所以「我在哪个空间」是个随目录变化的事实，而不是常量。
 //
@@ -419,26 +419,26 @@ const {
 // 发送落哪个 inbox 都按它寻址），草稿态的懒创建才不会建到根空间去。
 //
 // 选中一个**已存在**的会话时不必依赖它：那条路径的地址里本来就带着挂载目录
-// （`Session.vue` 传 `node.path` → `store.selectSession` 解析）。
+// （`Agent.vue` 传 `node.path` → `store.selectAgent` 解析）。
 //
 // ⚠️ 判据必须三条同时成立，缺一条都会把**不是挂载目录**的地址声明成会话空间：
-// 1. 自述声明 `new_type.ext === 'session'`（判据与 `services/vdfsScheme` 同源）；
-// 2. 它是**目录**（访问位含 `l`）——会话节点自己的 ext 也是 `session`，但它是叶子
+// 1. 自述声明 `new_type.ext === 'agent'`（判据与 `services/vdfsScheme` 同源）；
+// 2. 它是**目录**（访问位含 `l`）——会话节点自己的 ext 也是 `agent`，但它是叶子
 //    （`rw`）。少了这条，选中一个会话就会把 `<挂载目录>/<id>` 当成"空间"，
 //    清单、新建、转写订阅全部按一个不是挂载目录的地址寻址；
 // 3. 自述与当前目录**同源**（`cwdAddr === cwd`）——换目录时 `cwdNode` 一步滞后，
-//    少了这条会把上一栏的类型套到这一栏（进入会话后切到 `message` / `subsession`
+//    少了这条会把上一栏的类型套到这一栏（进入会话后切到 `message` / `subagent`
 //    就把它们声明成了会话空间）。
-const sessionsStore = useSessionsStore()
+const agentsStore = useAgentsStore()
 watch(
   () => {
     const node = cwdNode.value
-    if (!node || !isSessionExt(node.new_type?.ext)) return ''
+    if (!node || !isAgentExt(node.new_type?.ext)) return ''
     if (cwdAddr.value !== cwd.value) return ''
     return isVdfsDir(node) ? cwd.value : ''
   },
   (dir) => {
-    if (dir) sessionsStore.setSessionSpace(dir)
+    if (dir) agentsStore.setAgentSpace(dir)
   },
   { immediate: true },
 )
@@ -619,7 +619,7 @@ onBeforeUnmount(() => {
  *
  * 两种形态，由**地址结构**决定（`useVdfs.atMountLevel`，前端不持有类别清单）：
  *
- * - **挂载层**（绑定地址是 `<根>` 的直接子节点，如 `<根>/session`）：左栏是
+ * - **挂载层**（绑定地址是 `<根>` 的直接子节点，如 `<根>/agent`）：左栏是
  *   **类别清单**（当前挂载高亮）——点一下 = 换到那个类别的地址页；
  * - 其余：左栏是绑定地址的子目录——点一下就地切换当前目录，不产生新页面。
  *
@@ -815,7 +815,7 @@ useHotkeys('vdfs-workbench', [
 /**
  * 详情「浏览内部」/ open-container：钻入容器目录的数据地址
  * （emit `open`）。会话节点本身是**叶子**（点击 = 聊天详情，语义不变）；
- * 其内部结构挂在**同名目录路径**之下（`<id>/subsession`、`<id>/workdir`）。
+ * 其内部结构挂在**同名目录路径**之下（`<id>/subagent`、`<id>/workdir`）。
  *
  * 具体实现已下沉到**动作声明**：定义里的 `open-container` 是
  * `execute = client` + `effects: [{kind: "open"}]`，由 `onAction` 统一执行

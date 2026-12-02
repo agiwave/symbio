@@ -6,7 +6,7 @@
 //! 判决与措辞分开的理由：编排层要能**执行**判决（收尾 / 进工具循环 / 只说一句），
 //! 而执行一段自由文本只能靠字符串匹配（见 `crates/symbio-platform/src/kernel/dialog/` 的模块文档）。
 //!
-//! ## 为什么是一个独立插件（而不是 session 里的一个函数）
+//! ## 为什么是一个独立插件（而不是 agent 里的一个函数）
 //!
 //! 三条判据（缺一不可，见本插件 README 的「契约」节）：
 //!
@@ -46,9 +46,9 @@
 //! ## 它不做什么
 //!
 //! - **不产出面向用户的文本**：措辞归 `compose`；
-//! - **不写转写**：转写只有 `session` 一个写入者（D-020）；
+//! - **不写转写**：转写只有 `agent` 一个写入者（D-020）；
 //! - **不注册工具**：见上「可执行判据」；
-//! - **不持有会话状态**：入参带 `session_id` 与对话线投影，它每次现算。
+//! - **不持有会话状态**：入参带 `agent_id` 与对话线投影，它每次现算。
 
 use std::sync::Arc;
 
@@ -71,7 +71,7 @@ use super::rules::classify_by_rule;
 /// Classify 插件（无状态、无副作用、不持有任何地址）
 ///
 /// 唯一持有的东西是自己的配置（`<本插件目录>/PLUGIN.yml`）——装配期读一次，
-/// 与 `session` / `skill` 同款（插件从**自己的目录**里读自己的配置）。
+/// 与 `agent` / `skill` 同款（插件从**自己的目录**里读自己的配置）。
 ///
 /// 同时持有那份配置的**文档**（[`PluginConfigFile`]）：设置页要能改它，
 /// 「可 A/B」才不是一句空话——提示词的措辞直接决定四选一的准确率，调它不该
@@ -140,8 +140,8 @@ impl ClassifyPlugin {
             if let Some(reason) = classify_by_rule(utterance) {
                 symbio_plugin_api::plugin_info!(
                     "classify",
-                    "[Classify] 规则短路命中（session={}, reason={}）",
-                    req.session_id,
+                    "[Classify] 规则短路命中（agent={}, reason={}）",
+                    req.agent_id,
                     reason
                 );
                 return DecideOutcome::Decided {
@@ -245,10 +245,10 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_CLASSIFY, ClassifyPlugin::bu
 
 // ==================== 配置文档（`<根>/classify/PLUGIN.yml`） ====================
 
-/// 判决配置的定义 —— **定义由配置的拥有者产出**（与 `session` 同一条纪律）。
+/// 判决配置的定义 —— **定义由配置的拥有者产出**（与 `agent` 同一条纪律）。
 ///
 /// 默认值一律从 [`ClassifyConfig::default()`] 读出，不写第二份字面量：schema 与 serde
-/// 各写一份默认值，就会出现"面板显示的值与实际行为不符"的漂移（`session` 那边为此
+/// 各写一份默认值，就会出现"面板显示的值与实际行为不符"的漂移（`agent` 那边为此
 /// 吃过一次亏，见其 `config_definition` 的说明）。
 ///
 /// 两个可空字段没有"默认值"可写——它们的缺省就是**留空**，故给 `placeholder` 说明

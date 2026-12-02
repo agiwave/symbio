@@ -12,7 +12,7 @@
  *
  * 面板要回答的是「这条结果属于哪一类」，而条目自己只带着地址。类别 = 根的直接子节点
  * （`rel` 恰好一段），它的 title 由 provider 给（「会话」「模型」…），是**产品词**而不是
- * 地址段名——用它当组名，界面就不会出现 `<根>/session` 这种内部地址。
+ * 地址段名——用它当组名，界面就不会出现 `<根>/agent` 这种内部地址。
  *
  * ## 为什么不接 `vdfs/search`
  *
@@ -115,7 +115,7 @@ function commandMatches(entry: PaletteEntry, q: string): boolean {
   )
 }
 
-/** 地址的展示用相对段（`session/abc` —— 类别一眼可见，又不重复标题） */
+/** 地址的展示用相对段（`agent/abc` —— 类别一眼可见，又不重复标题） */
 function relHint(addr: string, root: string): string {
   const segs = relSegments(addr, root)
   return segs && segs.length > 1 ? segs.slice(1).join('/') : ''

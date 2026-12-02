@@ -34,7 +34,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t118',
+      agent: 'unused-t118',
       gatewayPort,
       headers: { 'sec-fetch-site': 'same-origin' },
     });
@@ -90,13 +90,13 @@ export default defineCase(
       assert(modelMessage.includes('会话地址域'), `Model 配置拒绝须点名会话域边界：${modelMessage}`);
 
       for (const [path, payload] of [
-        ['session/stats', {}],
+        ['agent/stats', {}],
         ['hook/list', {}],
         ['local/cmd', { command: 'echo nope' }],
-        ['vdfs/delete', { path: `${rootAddr}/session/unused-t118` }],
+        ['vdfs/delete', { path: `${rootAddr}/agent/unused-t118` }],
         ['vdfs/write', { path: `${rootAddr}/local/not-inbox.txt`, text: 'nope' }],
-        ['vdfs/write', { path: `${rootAddr}/session/unused-t118/inbox`, b64: 'bm9wZQ==' }],
-        ['vdfs/read', { path: `${rootAddr}/session/../local/PLUGIN.yml` }],
+        ['vdfs/write', { path: `${rootAddr}/agent/unused-t118/inbox`, b64: 'bm9wZQ==' }],
+        ['vdfs/read', { path: `${rootAddr}/agent/../local/PLUGIN.yml` }],
       ]) {
         const denied = await cli.invokeModel(path, payload);
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
@@ -104,10 +104,10 @@ export default defineCase(
       assertEq((await cli.invokeModel('vdfs/root', {})).status, 200, '公开 Model 仍可获取地址根');
       const spoofed = await cli.invokeModel(
         'vdfs/read',
-        { path: `${rootAddr}/session/unused-t118` },
-        { source_principal: 'agent:spoofed', workdir: hd.homedir, session_id: 'other' },
+        { path: `${rootAddr}/agent/unused-t118` },
+        { source_principal: 'agent:spoofed', workdir: hd.homedir, agent_id: 'other' },
       );
-      assertEq(spoofed.status, 400, '伪造 session_id 不得越过地址一致性校验');
+      assertEq(spoofed.status, 400, '伪造 agent_id 不得越过地址一致性校验');
     } finally {
       cli.stop();
       cleanupHomedir(hd);

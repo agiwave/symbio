@@ -1,4 +1,4 @@
-//! `session/changes` —— 本会话「改过哪些文件」的只读出口。
+//! `agent/changes` —— 本会话「改过哪些文件」的只读出口。
 //!
 //! ## 它是一条投影的出口，不是新事实族
 //!
@@ -27,7 +27,7 @@
 //!
 //! ## 读侧闸
 //!
-//! 与 `session/stats` 同一道：声明了读方身份且看不到本会话内容 ⇒ **空清单**
+//! 与 `agent/stats` 同一道：声明了读方身份且看不到本会话内容 ⇒ **空清单**
 //! （`readable: false` + 空行 = 有源但不给你看，不是「没改过」）。
 //!
 //! : ../../../../docs/003-design/001-核心架构.md "DE-001-核心架构"
@@ -46,7 +46,7 @@ use symbio_platform::sdk::authz::content_visible;
 use crate::projections::changes::workdir_changes;
 use symbio_plugin_api::effects::FileOp;
 
-use super::plugin::SessionPlugin;
+use super::plugin::AgentPlugin;
 use super::route_guard::{require_sid, viewer_of};
 use super::stats_reading::content_scope_of;
 use super::workdir::SEG_WORKDIR;
@@ -68,8 +68,8 @@ pub(crate) struct ChangeRow {
 
 /// 会话变更清单：最近改过的在前。
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct SessionChanges {
-    pub session_id: String,
+pub(crate) struct AgentChanges {
+    pub agent_id: String,
     /// 事实源在不在；`false` = 这个会话还没跑过一轮（有据的空，不是错误）。
     pub has_wal: bool,
     /// 读方有权看这份清单。`false` + 空行 = 有源但不给看，与「没改过」分开。
@@ -79,10 +79,10 @@ pub(crate) struct SessionChanges {
 
 /// 读一份会话事实源，出变更清单（纯函数：不碰存储、不拼路径）。
 pub(crate) fn read_changes(
-    session_id: &str,
+    agent_id: &str,
     snapshot: Option<Vec<Event>>,
     viewer: Option<&str>,
-) -> SessionChanges {
+) -> AgentChanges {
     let has_wal = snapshot.is_some();
     let snapshot = snapshot.unwrap_or_default();
     let may_read = match viewer {
@@ -105,8 +105,8 @@ pub(crate) fn read_changes(
     } else {
         Vec::new()
     };
-    SessionChanges {
-        session_id: session_id.to_string(),
+    AgentChanges {
+        agent_id: agent_id.to_string(),
         has_wal,
         readable: may_read,
         rows,
@@ -123,22 +123,22 @@ fn op_label(op: FileOp) -> &'static str {
     }
 }
 
-impl SessionPlugin {
+impl AgentPlugin {
     pub(crate) async fn handle_changes(
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sid = require_sid(&ctx, "session/changes")?;
+        let aid = require_sid(&ctx, "agent/changes")?;
         // 载荷 = 读方身份声明（可选）；带了却解析不出 ⇒ 拒绝（fail-closed），
-        // 与 `session/stats` 同判据。
-        let viewer: Option<String> = viewer_of(&ctx, "session/changes")?;
+        // 与 `agent/stats` 同判据。
+        let viewer: Option<String> = viewer_of(&ctx, "agent/changes")?;
         // 纯读数口：只读快照，不持有写者令牌（会话 worker 才有资格写 WAL）。
         let snapshot = self
             .get_store()
             .await?
-            .read_events_opt(&sid)
+            .read_events_opt(&aid)
             .map_err(PluginError::InternalError)?;
-        let changes = read_changes(&sid, snapshot, viewer.as_deref());
+        let changes = read_changes(&aid, snapshot, viewer.as_deref());
         Ok(PluginPayload::new(&changes))
     }
 }

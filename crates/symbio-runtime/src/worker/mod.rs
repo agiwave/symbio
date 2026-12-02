@@ -20,7 +20,7 @@ pub use inbox::{
 pub use process::{run_worker, WorkerBootstrap};
 // protocol lines are implementation details; tests import the module directly.
 pub use recovery::{RecoveryReport, WorkerReady, WorkerRecovery, WorkerStartup};
-pub(crate) use supervisor::{is_worker_session_route, WorkerSupervisor};
+pub(crate) use supervisor::{is_worker_agent_route, WorkerSupervisor};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -57,7 +57,7 @@ pub enum WorkerError {
         actual: WorkerId,
     },
     RecoveryRequired {
-        session_id: String,
+        agent_id: String,
         interrupted: Vec<InterruptedItem>,
     },
 }
@@ -88,11 +88,11 @@ impl fmt::Display for WorkerError {
                 write!(f, "拒绝迟到 worker 帧: 期望 {expected}，实际 {actual}")
             }
             Self::RecoveryRequired {
-                session_id,
+                agent_id,
                 interrupted,
             } => write!(
                 f,
-                "会话 {session_id} 有 {} 条已认领但未完成的请求，必须先核对",
+                "会话 {agent_id} 有 {} 条已认领但未完成的请求，必须先核对",
                 interrupted.len()
             ),
         }

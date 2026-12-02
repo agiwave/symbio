@@ -22,7 +22,7 @@ use symbio_plugin_api::vocab;
 
 /// 造一条 pending 事件（入库前无 seq；带溯源与正文载荷）。
 fn ev(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) -> Event {
-    Event::pending(id, kind, entity, verb, "session/main")
+    Event::pending(id, kind, entity, verb, "agent/main")
         .with_produced_by(0)
         .with_payload(serde_json::json!({ "text": text }))
 }
@@ -33,7 +33,7 @@ fn ev(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) 
 /// I2 只查"有没有边"时这是绿的，`provenance_dangling` 上线后它必须红——
 /// 根事件本来就没有上游，正确的写法是**不带边**。
 fn ev_root(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) -> Event {
-    Event::pending(id, kind, entity, verb, "session/main")
+    Event::pending(id, kind, entity, verb, "agent/main")
         .with_payload(serde_json::json!({ "text": text }))
 }
 
@@ -315,7 +315,7 @@ fn memory_store_trivial_value_still_completes_the_loop() {
     assert!(check_all(vocab(), &snapshot).is_empty());
     // 平凡值锚仍是规则模式（零 LLM 也能跑完整闭环）。
     assert_eq!(
-        symbio_plugin_api::testkit::trivial_actor_spec("session/main").pattern,
+        symbio_plugin_api::testkit::trivial_actor_spec("agent/main").pattern,
         Pattern::Decider
     );
 }
@@ -422,7 +422,7 @@ fn checkpoint_state_round_trips_through_json() {
 ///
 /// 为什么必须分开：[`Store::append`] 用 append 模式（写点恒在当前 EOF），
 /// 读方若在写方落一行的中途把它截掉，剩下的字节会接在新的 EOF 上 ⇒ 那一行
-/// 静默损坏。读数口（`session/stats`）会在会话进行中随时打开同一个 WAL。
+/// 静默损坏。读数口（`agent/stats`）会在会话进行中随时打开同一个 WAL。
 #[test]
 fn open_readonly_drops_a_torn_tail_without_truncating_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -965,7 +965,7 @@ fn an_artifact_round_is_complete_after_reopen() {
         EVENT_ARTIFACT_ADDED,
         Entity::Artifact,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "tool": "vdfs_read", "text": "文件内容：hello" }));
     let assistant = Event::pending(
@@ -973,7 +973,7 @@ fn an_artifact_round_is_complete_after_reopen() {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({
         "text": "回显完成",
@@ -1038,7 +1038,7 @@ fn final_without_provenance(round: u64) -> Event {
         symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "text": "答", "status": "completed" }))
 }
@@ -1075,7 +1075,7 @@ fn gate_rejects_a_declaration_without_provenance() {
 /// 写闸只认「名字与格位同源」和「溯源」：同一会话后来的开轮 / 终答都合法，
 /// 重复投递由 `Duplicate` 按 id 拦下。
 #[test]
-fn gate_allows_later_turns_of_the_same_session_but_rejects_replay() {
+fn gate_allows_later_turns_of_the_same_agent_but_rejects_replay() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("events.jsonl");
     let store = EventWalStore::open(&path).unwrap();
@@ -1159,7 +1159,7 @@ fn the_grid_gate_rejects_a_name_claiming_another_cell() {
         EVENT_CHAT_ASSISTANT_FINAL,
         given.0,
         given.1,
-        "session/main",
+        "agent/main",
     )
     .with_payload(serde_json::json!({ "text": "答" }));
 
@@ -1185,7 +1185,7 @@ fn the_grid_gate_rejects_a_name_claiming_another_cell() {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "session/main",
+        "agent/main",
     )
     .with_produced_by(0)
     .with_payload(serde_json::json!({ "text": "答" }));
@@ -1234,7 +1234,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
 
     let mut b = Builder::new();
     b.declare(
-        "crates/symbio-plugin-session-test",
+        "crates/symbio-plugin-agent-test",
         PluginDeclarations {
             events: FIXTURE_EVENTS,
             facts: &[],
@@ -1277,7 +1277,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
             FIXTURE,
             Entity::Scope,
             Verb::Closed,
-            "session/main",
+            "agent/main",
         ))
         .expect_err("表上住 Round/Progressed，自述 Round/Closed 不得入库");
     assert!(
@@ -1302,7 +1302,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
             FIXTURE,
             Entity::Scope,
             Verb::Progressed,
-            "session/main",
+            "agent/main",
         ))
         .expect_err("没有声明格位的名字不得入库");
     assert!(
@@ -1418,7 +1418,7 @@ fn a_domain_cell_is_gated_like_any_other_declared_cell() {
             FIXTURE,
             Entity::Domain,
             Verb::Opened,
-            "session/main",
+            "agent/main",
         ))
         .expect_err("没有 owner 声明 ⇒ 内核不认识这个领域，必须拒");
     assert!(

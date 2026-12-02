@@ -9,17 +9,17 @@ import './_selfrun.mjs';
 //
 // | 线 | 配置 | 期望 |
 // |---|---|---|
-// | A 各自独立 | `classify.model=classify-prov`、`compose.model=compose-prov`、会话选 `session-prov` | 分类请求带 `cheap-classifier`、答话生成带 `good-writer`、worker 请求带 `session-model` |
+// | A 各自独立 | `classify.model=classify-prov`、`compose.model=compose-prov`、会话选 `agent-prov` | 分类请求带 `cheap-classifier`、答话生成带 `good-writer`、worker 请求带 `agent-model` |
 // | A 提示词 | `classify.system_prompt=<本用例那段>` | 两次分类请求的 system 段**逐字等于**它 |
-// | B 平凡值 | 两个插件的 `PLUGIN.yml` 里**不写**这两个键 | 全部请求带 `session-model`；system 段里**没有**本用例那段 |
-// | C 写错 id | `classify.model=nope-not-exist` | 全部请求带 `session-model`，**而判决照常发生**（用户仍拿到答话） |
+// | B 平凡值 | 两个插件的 `PLUGIN.yml` 里**不写**这两个键 | 全部请求带 `agent-model`；system 段里**没有**本用例那段 |
+// | C 写错 id | `classify.model=nope-not-exist` | 全部请求带 `agent-model`，**而判决照常发生**（用户仍拿到答话） |
 //
 // ## 为什么温度也在断言里
 //
 // 「独立温度」没有、也不该有独立的配置字段——温度是 **provider 条目自己的参数**
 // （`<根>/model/<id>/provider.json`），换一个条目就是换温度。三个条目给三个不同的
 // 温度值，于是"换条目"这件事在请求体里是可观测的：`classify-prov` 是 0.0、
-// `compose-prov` 是 0.7、`session-prov` 是 0.1。若哪天有人真给插件加了个 temperature
+// `compose-prov` 是 0.7、`agent-prov` 是 0.1。若哪天有人真给插件加了个 temperature
 // 字段，这三条会红——那时该先回答"为什么同一个 provider 要被两处改温度"。
 //
 // ## 为什么 B 与 C 都要另起 homedir 与进程
@@ -39,7 +39,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -52,7 +52,7 @@ import {
 
 /** 三个 provider 条目：**只有 `model` 与 `temperature` 不同**，都指向同一个 mock */
 const PROVIDERS = {
-  session: { id: 'session-prov', model: 'session-model', temperature: 0.1 },
+  agent: { id: 'agent-prov', model: 'agent-model', temperature: 0.1 },
   classify: { id: 'classify-prov', model: 'cheap-classifier', temperature: 0.0 },
   compose: { id: 'compose-prov', model: 'good-writer', temperature: 0.7 },
 };
@@ -61,7 +61,7 @@ const PROVIDERS = {
 const TRIAGE_PROMPT = '只输出一个词：direct / clarify / refuse / work。';
 
 /** 会话 id：一条线一个，断言互不污染 */
-const SIDS = {
+const AIDS = {
   independent: 'e2e-t25-independent',
   defaults: 'e2e-t25-defaults',
   typo: 'e2e-t25-typo',
@@ -84,7 +84,7 @@ function gatewayConfig(port) {
 }
 
 /** 会话配置：判决与措辞都开，汇报**显式关掉**——本用例数请求，不该被汇报调优影响 */
-function sessionConfig() {
+function agentConfig() {
   return { progress_enabled: false };
 }
 
@@ -133,13 +133,13 @@ export default defineCase(
     }));
 
     /** 起一条线：自己的 homedir / 端口 / 两个插件的配置 */
-    const startLine = async (sid, classifyCfg, composeCfg, label) => {
+    const startLine = async (aid, classifyCfg, composeCfg, label) => {
       const port = nextPort();
       const hd = makeHomedir({
         providers,
         pluginConfigs: {
           gateway: gatewayConfig(port),
-          session: sessionConfig(),
+          agent: agentConfig(),
           ...(classifyCfg ? { classify: classifyCfg } : {}),
           ...(composeCfg ? { compose: composeCfg } : {}),
         },
@@ -147,41 +147,41 @@ export default defineCase(
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: sid,
-        provider: PROVIDERS.session.id,
+        agent: aid,
+        provider: PROVIDERS.agent.id,
         gatewayPort: port,
       });
       await cli.waitGatewayReady(20_000, label);
-      return { cli, hd, sid };
+      return { cli, hd, aid };
     };
 
     /** 建会话 + 投一条消息（**唯一输入入口**：写收件箱） */
-    const send = async ({ cli, hd, sid }, text) => {
+    const send = async ({ cli, hd, aid }, text) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
         }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /** 等该会话出现一条指定理由码的对话面节点（读出口判据） */
-    const waitReplyNode = (c, sid, reason) =>
+    const waitReplyNode = (c, aid, reason) =>
       waitFor(
         async () =>
-          ((await readSessionMessages(c, sid)) ?? []).some(
+          ((await readAgentMessages(c, aid)) ?? []).some(
             (m) => m.meta?.surface === 'reply' && m.meta?.reason === reason,
           ),
-        { what: `${sid} 出现对话面节点（reason=${reason}）`, timeoutMs: 40_000 },
+        { what: `${aid} 出现对话面节点（reason=${reason}）`, timeoutMs: 40_000 },
       );
 
     /** 从 `base` 起的新请求（每条线开跑前取基线，避免线间串味） */
@@ -194,7 +194,7 @@ export default defineCase(
     try {
       // ── A 各自独立：分类用 `classify-prov`、答话用 `compose-prov`、worker 用会话选定的 ──
       const a = await startLine(
-        SIDS.independent,
+        AIDS.independent,
         { model: PROVIDERS.classify.id, system_prompt: TRIAGE_PROMPT },
         { model: PROVIDERS.compose.id },
         'A 线进程（两个插件各配一个模型）',
@@ -203,7 +203,7 @@ export default defineCase(
 
       let base = (await llm.requests()).length;
       await send(a, '我们刚才聊了什么');
-      await waitReplyNode(a.cli, SIDS.independent, 'from_context');
+      await waitReplyNode(a.cli, AIDS.independent, 'from_context');
 
       let reqs = await since(base);
       // 分类：system 段**逐字等于**配置里那段 ⇒ 提示词覆盖生效，于是它就是分类请求
@@ -243,7 +243,7 @@ export default defineCase(
       base = (await llm.requests()).length;
       await send(a, '读一下 README');
       await waitFor(
-        async () => ((await readSessionMessages(a.cli, SIDS.independent)) ?? []).some((m) => msgRoleOf(m) === 'tool'),
+        async () => ((await readAgentMessages(a.cli, AIDS.independent)) ?? []).some((m) => msgRoleOf(m) === 'tool'),
         { what: 'A 线工具结果落库', timeoutMs: 40_000 },
       );
 
@@ -253,17 +253,17 @@ export default defineCase(
       for (const r of worker) {
         assertEq(
           r.body.model,
-          PROVIDERS.session.model,
+          PROVIDERS.agent.model,
           '会话自己的请求仍用**会话选定**的模型——插件的选择不该改会话',
         );
-        assertEq(r.body.temperature, PROVIDERS.session.temperature, '温度随条目走（session-prov 是 0.1）');
+        assertEq(r.body.temperature, PROVIDERS.agent.temperature, '温度随条目走（agent-prov 是 0.1）');
       }
       // 第二句的分类请求同样用 classify 的模型（换一句话不改变"谁用哪个模型"）
       const cls2 = reqs.filter((r) => sysOf(r) === TRIAGE_PROMPT);
       assertEq(cls2.length, 1, '第二句也应恰有一次分类请求');
       assertEq(cls2[0].body.model, PROVIDERS.classify.model, '第二句的分类仍用 classify 的模型');
 
-      const aMsgs = await readSessionMessages(a.cli, SIDS.independent);
+      const aMsgs = await readAgentMessages(a.cli, AIDS.independent);
       assertTranscriptInvariants(aMsgs, 'T25-A');
       assert(
         aMsgs.some((m) => m.meta?.surface === 'reply' && m.meta?.reason === 'from_context'),
@@ -271,12 +271,12 @@ export default defineCase(
       );
 
       // ── B 平凡值：两个插件的 PLUGIN.yml 里**不写**这两个键 ⇒ 全部落回会话选定值 ──
-      const b = await startLine(SIDS.defaults, null, null, 'B 线进程（两个插件都用出厂配置）');
+      const b = await startLine(AIDS.defaults, null, null, 'B 线进程（两个插件都用出厂配置）');
       lines.push(b);
 
       base = (await llm.requests()).length;
       await send(b, 'B 线聊过什么');
-      await waitReplyNode(b.cli, SIDS.defaults, 'from_context');
+      await waitReplyNode(b.cli, AIDS.defaults, 'from_context');
 
       reqs = await since(base);
       assert(reqs.length >= 2, `B 线应有分类与生成各一次（实得 ${reqs.length}）`);
@@ -285,9 +285,9 @@ export default defineCase(
         1,
         `B 线全部请求都该用会话选定的模型，实得 ${JSON.stringify(modelsOf(reqs))}`,
       );
-      assertEq(modelsOf(reqs)[0], PROVIDERS.session.model, 'B 线的唯一模型应是会话选定的那个');
+      assertEq(modelsOf(reqs)[0], PROVIDERS.agent.model, 'B 线的唯一模型应是会话选定的那个');
       for (const r of reqs) {
-        assertEq(r.body.temperature, PROVIDERS.session.temperature, 'B 线的温度也应随会话条目');
+        assertEq(r.body.temperature, PROVIDERS.agent.temperature, 'B 线的温度也应随会话条目');
         assert(
           sysOf(r) !== TRIAGE_PROMPT,
           'B 线没配提示词 ⇒ 不该出现本用例那段（内置那份生效）',
@@ -297,7 +297,7 @@ export default defineCase(
 
       // ── C 写错 id：降级而不失效 —— 落回会话选定值，而判决照常发生 ──
       const c = await startLine(
-        SIDS.typo,
+        AIDS.typo,
         { model: 'nope-not-exist' },
         null,
         'C 线进程（classify 的 model 写错了）',
@@ -306,7 +306,7 @@ export default defineCase(
 
       base = (await llm.requests()).length;
       await send(c, 'C 线聊过什么');
-      await waitReplyNode(c.cli, SIDS.typo, 'from_context');
+      await waitReplyNode(c.cli, AIDS.typo, 'from_context');
 
       reqs = await since(base);
       assert(reqs.length >= 2, `C 线应有分类与生成各一次（实得 ${reqs.length}）`);
@@ -317,11 +317,11 @@ export default defineCase(
       );
       assertEq(
         modelsOf(reqs)[0],
-        PROVIDERS.session.model,
+        PROVIDERS.agent.model,
         '取不到配置的 provider ⇒ 落回会话选定值（降级而不失效）',
       );
 
-      const cMsgs = await readSessionMessages(c.cli, SIDS.typo);
+      const cMsgs = await readAgentMessages(c.cli, AIDS.typo);
       assertTranscriptInvariants(cMsgs, 'T25-C');
       assert(
         cMsgs.some((m) => m.meta?.surface === 'reply' && m.meta?.reason === 'from_context'),

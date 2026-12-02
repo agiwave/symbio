@@ -3,11 +3,11 @@
 //! 与实现**同级**分文件（`autonomous.rs` + `#[path]` 指定的本文件，见 `CONTRIBUTING.md`）。
 
 use super::*;
-use crate::plugin::SessionConfig;
+use crate::plugin::AgentConfig;
 use std::sync::Arc;
 use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::sdk::invariants::check_all;
-use symbio_plugin_api::events::{EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_USER_MESSAGE};
 use symbio_plugin_api::vocab;
 
 // 这一段钉的不是"触发器会不会开跑一轮"（那要真模型，归 e2e），而是**触发先落事实**
@@ -20,25 +20,25 @@ use symbio_plugin_api::vocab;
 // （E-009），所以这里只能钉「读不到 ⇒ 不升格」；「只开一次」的组合证明在
 // `e2e/cases/t36-autonomous-initiator.mjs`。
 
-/// 开关不再住在 `SessionConfig`自主升格的闸门只读当轮
-/// `session.config` 事实，所以夹具只需默认配置，开关由 [`seed_config`] 播种。
-fn autonomy_plugin() -> (tempfile::TempDir, Arc<SessionPlugin>) {
+/// 开关不再住在 `AgentConfig`自主升格的闸门只读当轮
+/// `agent.config` 事实，所以夹具只需默认配置，开关由 [`seed_config`] 播种。
+fn autonomy_plugin() -> (tempfile::TempDir, Arc<AgentPlugin>) {
     let dir = tempfile::tempdir().expect("临时目录创建失败");
-    let plugin = Arc::new(SessionPlugin::new(
+    let plugin = Arc::new(AgentPlugin::new(
         None,
-        SessionConfig::default(),
-        symbio_plugin_api::PluginDir::at(dir.path(), "session"),
+        AgentConfig::default(),
+        symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
     ));
     (dir, plugin)
 }
 
-fn wal(p: &SessionPlugin, sid: &str) -> std::path::PathBuf {
-    crate::paths::session_dir(p.config_file.dir().dir(), sid).join(crate::paths::V2_WAL_FILE)
+fn wal(p: &AgentPlugin, aid: &str) -> std::path::PathBuf {
+    crate::paths::agent_dir(p.config_file.dir().dir(), aid).join(crate::paths::V2_WAL_FILE)
 }
 
 /// 事实源里先放一格：溯源锚指"上一格"，一格都没有就没有可触发的东西。
-fn seed_one_fact(p: &SessionPlugin, sid: &str) {
-    let path = wal(p, sid);
+fn seed_one_fact(p: &AgentPlugin, aid: &str) {
+    let path = wal(p, aid);
     std::fs::create_dir_all(path.parent().expect("WAL 路径必有父目录")).expect("会话目录创建失败");
     EventWalStore::open(&path)
         .expect("打开 WAL")
@@ -52,23 +52,23 @@ fn seed_one_fact(p: &SessionPlugin, sid: &str) {
         .expect("事实入格");
 }
 
-fn read_wal(p: &SessionPlugin, sid: &str) -> Vec<Event> {
-    EventWalStore::open_readonly(wal(p, sid))
+fn read_wal(p: &AgentPlugin, aid: &str) -> Vec<Event> {
+    EventWalStore::open_readonly(wal(p, aid))
         .expect("只读打开 WAL")
         .range(Seq::new(0))
 }
 
-/// 轮首装配那一步的等价物：把开关按共享名写进 `session.config` 快照。
+/// 轮首装配那一步的等价物：把开关按共享名写进 `agent.config` 快照。
 ///
 /// 闸门读的是这条事实（ / ），不是插件里的活配置——因此凡是
 /// 「闸门应当开着」的用例都必须先有这一格。
-fn seed_config(p: &SessionPlugin, sid: &str, payload: serde_json::Value) {
-    EventWalStore::open(wal(p, sid))
+fn seed_config(p: &AgentPlugin, aid: &str, payload: serde_json::Value) {
+    EventWalStore::open(wal(p, aid))
         .expect("打开 WAL")
         .append(
             Event::pending(
                 "u2",
-                EVENT_SESSION_CONFIG,
+                EVENT_AGENT_CONFIG,
                 Entity::Scope,
                 Verb::Asserted,
                 "user:t",
@@ -84,16 +84,16 @@ fn seed_config(p: &SessionPlugin, sid: &str, payload: serde_json::Value) {
 #[tokio::test]
 async fn trigger_facts_land_in_order_and_no_task_grows_without_the_capability_pack() {
     let (_dir, p) = autonomy_plugin();
-    let sid = "s-hb";
-    seed_one_fact(&p, sid);
+    let aid = "s-hb";
+    seed_one_fact(&p, aid);
 
     assert!(
-        p.record_autonomous_trigger(sid, 9_999, "检查一下待办")
+        p.record_autonomous_trigger(aid, 9_999, "检查一下待办")
             .await,
         "事实源在、没有写方在写 ⇒ 这一趟该触发"
     );
 
-    let events = read_wal(&p, sid);
+    let events = read_wal(&p, aid);
     assert_eq!(
         events.len(),
         4,
@@ -143,10 +143,10 @@ async fn trigger_facts_land_in_order_and_no_task_grows_without_the_capability_pa
 }
 
 #[tokio::test]
-async fn autonomous_request_does_not_override_session_sandbox_metadata() {
+async fn autonomous_request_does_not_override_agent_sandbox_metadata() {
     let (_dir, p) = autonomy_plugin();
-    let sid = "s-sandbox";
-    seed_one_fact(&p, sid);
+    let aid = "s-sandbox";
+    seed_one_fact(&p, aid);
     let message = cm::ChatNode {
         principal: Some(
             symbio_platform::kernel::chat::principal::Principal::from_legacy(
@@ -160,7 +160,7 @@ async fn autonomous_request_does_not_override_session_sandbox_metadata() {
 
     let item = p
         .request_autonomous_round(
-            sid,
+            aid,
             None,
             &serde_json::json!({ "sandbox_id": "strict" }),
             message,
@@ -185,16 +185,16 @@ async fn autonomous_request_does_not_override_session_sandbox_metadata() {
 #[tokio::test]
 async fn without_the_capability_pack_nothing_promotes() {
     let (_dir, p) = autonomy_plugin();
-    let sid = "s-gate";
-    seed_one_fact(&p, sid);
+    let aid = "s-gate";
+    seed_one_fact(&p, aid);
     // 开关按事实打开：能力缺席是这条用例唯一的变量。
-    seed_config(&p, sid, serde_json::json!({ "conation_enabled": true }));
+    seed_config(&p, aid, serde_json::json!({ "conation_enabled": true }));
 
     // 触发照常发生（返回 true = 这一轮照常开跑）：能力缺席不该连累开轮。
-    assert!(p.record_autonomous_trigger(sid, 60_000, "把周报写了").await);
-    assert!(p.record_autonomous_trigger(sid, 60_000, "把周报写了").await);
+    assert!(p.record_autonomous_trigger(aid, 60_000, "把周报写了").await);
+    assert!(p.record_autonomous_trigger(aid, 60_000, "把周报写了").await);
 
-    let events = read_wal(&p, sid);
+    let events = read_wal(&p, aid);
     assert_eq!(
         events
             .iter()
@@ -224,24 +224,24 @@ async fn without_the_capability_pack_nothing_promotes() {
 #[tokio::test]
 async fn no_fact_source_or_a_live_writer_both_block_the_trigger() {
     let (_dir, p) = autonomy_plugin();
-    let sid = "s-none";
+    let aid = "s-none";
 
     assert!(
-        !p.record_autonomous_trigger(sid, 100, "看一眼").await,
+        !p.record_autonomous_trigger(aid, 100, "看一眼").await,
         "一格事实都没有 ⇒ 无处可溯，不触发"
     );
-    assert!(!wal(&p, sid).exists(), "不触发就一格都不写（连文件都不建）");
+    assert!(!wal(&p, aid).exists(), "不触发就一格都不写（连文件都不建）");
 
-    seed_one_fact(&p, sid);
-    let state = p.active_mgr.get_or_create(sid).await;
+    seed_one_fact(&p, aid);
+    let state = p.active_mgr.get_or_create(aid).await;
 
     // 收束期写方（v2 运行器的轮末收束）跑在 `is_working` 复位之前 ⇒ 忙窗里让开。
     state.inner.write().await.set_working_for_test(true);
     assert!(
-        !p.record_autonomous_trigger(sid, 100, "看一眼").await,
+        !p.record_autonomous_trigger(aid, 100, "看一眼").await,
         "收束期写方在跑 ⇒ 让开"
     );
-    assert_eq!(read_wal(&p, sid).len(), 1, "忙时一格都不写");
+    assert_eq!(read_wal(&p, aid).len(), 1, "忙时一格都不写");
 }
 
 // ==================== 发起者与预算的单元验收 ====================

@@ -29,9 +29,9 @@
 //! 授权判定只查一张部署表，按 sdk 自己的章程归位；manifest 因此**只列** `symbio-kernel` / `symbio-sdk` / `symbio-contract` / `symbio-deploy` 四条，HS-005 判它不许回头。
 //!
 //! 插件因此只写 `symbio_plugin_api::…`，manifest 里也不列 `symbio-kernel` /
-//! `symbio-sdk` / `symbio-deploy`；控制面（`loop` / `session`）不在此列，它们按影响类
+//! `symbio-sdk` / `symbio-deploy`；控制面（`loop` / `agent`）不在此列，它们按影响类
 //! 运行、本来就认识宿主的容器概念——`loop` 只依赖内核（连 `symbio-sdk` 都不依赖），
-//! `session` 依赖内核与 `symbio-sdk`。判据是
+//! `agent` 依赖内核与 `symbio-sdk`。判据是
 //! `plugin-surface-audit`（HS-001 零直接依赖 / HS-002 三臂棘轮 / HS-003 无空转条目 /
 //! HS-005 门面 manifest 四条 / HS-006 语法臂与模块级转发只许不涨）。
 //!
@@ -66,18 +66,18 @@ pub use context::{
     RecallLine, SectionFit,
 };
 pub use declarations::{declared_event_cell, vocab};
-// `sealed_declarations` 的插件消费方全是控制面（loop 驱动器取冻结表；session 经
+// `sealed_declarations` 的插件消费方全是控制面（loop 驱动器取冻结表；agent 经
 // 2026-11-12 的取字同源批改走本门面）——loop 没有 sdk 直连通道（E-009 只另许 kernel），
 // 门面是 loop 的唯一合法取径。
 pub use symbio_platform::sdk::declarations::sealed_declarations;
 // 驱动入口整块归 sdk，门面只留扩展层要的装配根登记。驱动句柄与解析口只有控制面
-// session 用（按影响类运行、不在门面约束面内），直接从 sdk 取——留这里是零消费方空转条目（HS-003）。
+// agent 用（按影响类运行、不在门面约束面内），直接从 sdk 取——留这里是零消费方空转条目（HS-003）。
 pub use effects::{
     apply as apply_effects, apply_before, BeforeDecision, BeforeReadings, BeforeRefusal,
     BeforeRequest, EffectCall, EffectEnv, EffectInput, FactDraft, FileOp, ToolBehavior,
 };
 pub use symbio_platform::sdk::drive::publish_deployment_root;
-// fact_source 登记面不上门面：唯一消费方是控制面 session（owner）
+// fact_source 登记面不上门面：唯一消费方是控制面 agent（owner）
 // 走 sdk 豁免直取本体；`Principal` 留下（扩展层在用）。
 pub use symbio_platform::sdk::plugin::fact_source::Principal;
 // 宏用 `$crate::inventory` 展开（卫生），与 `symbio_sdk` 的 `submit_object_creator!` 同形。
@@ -109,8 +109,8 @@ pub use symbio_platform::sdk::submit_row;
 // 新增条目要过棘轮（HS-002）。通配（`pub use symbio_platform::sdk::*`）会让「插件能看见什么」
 // 重新变成不可审的隐式集合——那正是本块要消除的东西。
 //
-// **控制面不在此列**：`loop` / `session` 按 DE-026 的影响类运行，本来就认识宿主的容器
-// 概念（`turn` / 幕），直接依赖内核（`session` 另加 `symbio-sdk`）；EX-008 的边界正是这一条。把它们也压进本门面，
+// **控制面不在此列**：`loop` / `agent` 按 DE-026 的影响类运行，本来就认识宿主的容器
+// 概念（`turn` / 幕），直接依赖内核（`agent` 另加 `symbio-sdk`）；EX-008 的边界正是这一条。把它们也压进本门面，
 // 只会逼出一批「端口形状不说容器词」的假豁免。
 //
 // 装配常量走 `symbio-deploy`（零内部依赖的生成物——插件 id 与装配位是部署契约，
@@ -168,7 +168,7 @@ pub use symbio_platform::kernel::{
 };
 // 一次往返的**产物**五个名字不转出（ 退回 model 插件）：跨侧共享的是事实键名。
 pub use symbio_platform::contract::llm::{PromptMessage, PromptToolCall};
-#[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写·附件地址段，纯形状 + 字面量，session / compact / model / agent 共享
+#[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写·附件地址段，纯形状 + 字面量，agent / compact / model / agent 共享
 pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACHMENTS, SEG_MESSAGES};
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
@@ -194,8 +194,8 @@ pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, crea
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_ID, AGENT_VDFS, MODE, PATH, PRINCIPAL_SCHEDULER, PRINCIPAL_USER, PROVIDER_ID,
-    REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, SESSION_DIR, SESSION_ID, SESSION_VDFS, TOOL_CALL_ID,
+    VdfsCaller, AGENT_DIR, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, MODE, PATH, PRINCIPAL_SCHEDULER,
+    PRINCIPAL_USER, PROVIDER_ID, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID,
     TOOL_NODE_ID, TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR, WORKSPACE_VDFS,
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};

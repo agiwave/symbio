@@ -10,8 +10,8 @@
 //! 事实源在打开时就绑定会话，`user.message` 的 `seq` / `event_id` 就是这一轮的名字。
 
 use super::*;
-use crate::chat_session::Carrier;
-use crate::convergence::SessionStateChange;
+use crate::chat_agent::Carrier;
+use crate::convergence::AgentStateChange;
 use crate::projections::facts::FleetSnapshot;
 use crate::route_guard::require_sid;
 use crate::transcript::publish::append_and_publish;
@@ -23,14 +23,14 @@ use symbio_platform::sdk::authz::PRINCIPAL_MAIN;
 use symbio_platform::sdk::drive::DriveEntry;
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_plugin_api::capability_take_errors;
-use symbio_plugin_api::debt::{session_config_id, session_recall_id};
+use symbio_plugin_api::debt::{agent_config_id, agent_recall_id};
 use symbio_plugin_api::events::{
-    EVENT_ARTIFACT_ADDED, EVENT_SCOPE_DISPATCH, EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE,
+    EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_SCOPE_DISPATCH, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::retrieval::{retrieve_all, RetrievalRequest};
 use symbio_plugin_api::FactDraft;
+use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::PRINCIPAL_USER;
-use symbio_plugin_api::SESSION_ID;
 
 pub(crate) struct PreparedExecutionContext {
     pub(crate) manager: Arc<dyn Registry>,
@@ -41,12 +41,12 @@ pub(crate) struct PreparedExecutionContext {
 impl PreparedExecutionContext {
     pub(crate) fn publish(
         &self,
-        store: &super::super::store::SessionStore,
-        session_id: &str,
+        store: &super::super::store::AgentStore,
+        agent_id: &str,
         source_principal: Option<String>,
     ) {
-        store.set_source_principal(session_id, source_principal);
-        store.set_agent_scope(session_id, self.agent_perms.clone());
+        store.set_source_principal(agent_id, source_principal);
+        store.set_agent_scope(agent_id, self.agent_perms.clone());
     }
 }
 
@@ -56,16 +56,16 @@ pub(crate) struct RoundOpenError {
 }
 
 fn execution_context_snapshot(
-    store: &super::super::store::SessionStore,
-    session_id: &str,
+    store: &super::super::store::AgentStore,
+    agent_id: &str,
 ) -> (Option<String>, Option<symbio_plugin_api::AgentScope>) {
     let source = store
-        .source_principal_cell(session_id)
+        .source_principal_cell(agent_id)
         .read()
         .ok()
         .and_then(|source| source.clone());
     let scope = store
-        .agent_scope_cell(session_id)
+        .agent_scope_cell(agent_id)
         .read()
         .ok()
         .and_then(|scope| scope.clone());
@@ -73,12 +73,12 @@ fn execution_context_snapshot(
 }
 
 fn restore_execution_context(
-    store: &super::super::store::SessionStore,
-    session_id: &str,
+    store: &super::super::store::AgentStore,
+    agent_id: &str,
     snapshot: &(Option<String>, Option<symbio_plugin_api::AgentScope>),
 ) {
-    store.set_source_principal(session_id, snapshot.0.clone());
-    store.set_agent_scope(session_id, snapshot.1.clone());
+    store.set_source_principal(agent_id, snapshot.0.clone());
+    store.set_agent_scope(agent_id, snapshot.1.clone());
 }
 
 /// 工具表的**去重**：子 Agent 作用域会把同一能力再注册一遍，而 `PrefixedCapability`
@@ -113,7 +113,7 @@ fn dedup_declared_twins(
 ///   没有执行体的孤儿行不进清单；只有绑定、没有描述行的内部端口也不进清单。
 ///   作用域允许由 `collect_capabilities` 的 `agent_scope` 在同一次收集里保证。
 /// - **本插件不算别名**：候选集合交给 `model/project_tools`，取回
-///   `{ exposed, aliases, collisions }` 原样落 `session.config`。协议字符集是模型
+///   `{ exposed, aliases, collisions }` 原样落 `agent.config`。协议字符集是模型
 ///   侧的知识，会话不认识 `_` 替换，也不替碰撞做「优先匹配」——碰撞整组退出由投影
 ///   回答，会话只按回答过滤。
 fn candidate_tools(
@@ -128,7 +128,7 @@ fn candidate_tools(
 
 /// 本轮工具投影的读视图（`model/project_tools` 回执的形状）。
 ///
-/// `collisions` 原样透传（形状归投影方解释），`session.config` 只负责搬运。
+/// `collisions` 原样透传（形状归投影方解释），`agent.config` 只负责搬运。
 #[derive(Debug, Default, Clone, serde::Deserialize, serde::Serialize)]
 struct ToolProjectionView {
     #[serde(default)]
@@ -161,25 +161,25 @@ async fn project_tools(
         .map_err(|e| PluginError::ParseError(format!("模型工具投影回执无法解析: {e}")))
 }
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 收件箱队首 → `user.message` 事实；返回这条事实的 `seq`（无消息 ⇒ `None`）。
     ///
-    /// `seq` 由事实源在入库时分配，它就是**开轮事实的身份**：`session.config` 的
-    /// 溯源指向它；`session.config` 的幂等键则由这条 `user.message` 的入库 id 派生
-    /// （`session_config_id`），让模型债行的 `when_id` 能只认**这一轮**的 config。
+    /// `seq` 由事实源在入库时分配，它就是**开轮事实的身份**：`agent.config` 的
+    /// 溯源指向它；`agent.config` 的幂等键则由这条 `user.message` 的入库 id 派生
+    /// （`agent_config_id`），让模型债行的 `when_id` 能只认**这一轮**的 config。
     pub(crate) async fn consume_inbox_turn(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         source: Arc<dyn FactSource>,
     ) -> Result<Option<u64>, PluginError> {
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         // 忙则留队：出队与开轮是同一件事的两半，忙窗里出队会开出第二条并发轮。
         let Some(item) = self.take_inbox_front(&state).await else {
             return Ok(None);
         };
         let rollback = vec![item.clone()];
-        self.consume_item_turn(ctx, session_id, source, item, rollback)
+        self.consume_item_turn(ctx, agent_id, source, item, rollback)
             .await
     }
 
@@ -191,7 +191,7 @@ impl SessionPlugin {
     pub(crate) async fn prepare_execution_context(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
     ) -> Result<PreparedExecutionContext, PluginError> {
         let store = self.get_store().await?;
         let round_ctx = ctx.fork();
@@ -217,13 +217,13 @@ impl SessionPlugin {
 
         // 作用域按**会话自己的绑定**展开（metadata.agent_id）：收集器只把它当通用的
         // agent 作用域键递下去，子智能体插件自行把子树 prompt rows / 工具加前缀。
-        let agent_scope = store.session_agent_scope(session_id);
+        let agent_scope = store.agent_agent_scope(agent_id);
         // 会话级数据目录：会话存储布局的唯一 owner 是本插件，收集期把目录
         // 按**值**递上请求 ctx（memory 的会话记忆据此落位）。
-        let session_dir = store.session_dir(session_id);
-        if let Some(dir) = &session_dir {
+        let agent_dir = store.agent_dir(agent_id);
+        if let Some(dir) = &agent_dir {
             round_ctx.set(
-                symbio_plugin_api::SESSION_DIR,
+                symbio_plugin_api::AGENT_DIR,
                 dir.to_string_lossy().into_owned(),
             );
         }
@@ -237,7 +237,7 @@ impl SessionPlugin {
         symbio_providers::attach_round_providers(
             round_ctx.as_ref(),
             work_dir.as_deref(),
-            session_dir.as_deref(),
+            agent_dir.as_deref(),
         );
         let manager = crate::capabilities::collect_capabilities(
             self.get_parent().as_ref(),
@@ -265,20 +265,20 @@ impl SessionPlugin {
     pub(crate) async fn consume_item_turn(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         source: Arc<dyn FactSource>,
         item: InboxItem,
         rollback: Vec<InboxItem>,
     ) -> Result<Option<u64>, PluginError> {
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         let snapshot = match self.get_store().await {
             Ok(store) => Some(store),
             Err(error) => {
                 self.restore_inbox_front(&state, &rollback).await;
                 self.convergence
-                    .emit_session_state(
+                    .emit_agent_state(
                         &state,
-                        SessionStateChange::Finished {
+                        AgentStateChange::Finished {
                             outcome: super::OUTCOME_FAILED,
                             error: Some(error.to_string()),
                         },
@@ -289,17 +289,17 @@ impl SessionPlugin {
         };
         let previous = snapshot
             .as_ref()
-            .map(|store| execution_context_snapshot(store, session_id));
+            .map(|store| execution_context_snapshot(store, agent_id));
         let source_principal = item.params.source_principal.clone();
 
-        let prepared = match self.prepare_execution_context(ctx, session_id).await {
+        let prepared = match self.prepare_execution_context(ctx, agent_id).await {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.restore_inbox_front(&state, &rollback).await;
                 self.convergence
-                    .emit_session_state(
+                    .emit_agent_state(
                         &state,
-                        SessionStateChange::Finished {
+                        AgentStateChange::Finished {
                             outcome: super::OUTCOME_FAILED,
                             error: Some(error.to_string()),
                         },
@@ -309,13 +309,13 @@ impl SessionPlugin {
             }
         };
         if let Some(store) = &snapshot {
-            prepared.publish(store, session_id, source_principal);
+            prepared.publish(store, agent_id, source_principal);
         }
 
         let result = self
             .open_reserved_round(
                 &prepared.ctx,
-                session_id,
+                agent_id,
                 source.as_ref(),
                 item,
                 prepared.manager,
@@ -324,17 +324,17 @@ impl SessionPlugin {
         match result {
             Ok(seq) => {
                 self.convergence
-                    .emit_session_state(&state, SessionStateChange::Working)
+                    .emit_agent_state(&state, AgentStateChange::Working)
                     .await;
                 Ok(seq)
             }
             Err(open_error) => {
                 if let Some(user_seq) = open_error.user_seq {
                     self.convergence
-                        .emit_session_state(&state, SessionStateChange::Working)
+                        .emit_agent_state(&state, AgentStateChange::Working)
                         .await;
                     self.spawn_round_closer(
-                        session_id.to_string(),
+                        agent_id.to_string(),
                         user_seq,
                         source,
                         self.drive_entry(),
@@ -343,13 +343,13 @@ impl SessionPlugin {
                     );
                 } else {
                     if let (Some(store), Some(previous)) = (&snapshot, &previous) {
-                        restore_execution_context(store, session_id, previous);
+                        restore_execution_context(store, agent_id, previous);
                     }
                     self.restore_inbox_front(&state, &rollback).await;
                     self.convergence
-                        .emit_session_state(
+                        .emit_agent_state(
                             &state,
-                            SessionStateChange::Finished {
+                            AgentStateChange::Finished {
                                 outcome: super::OUTCOME_FAILED,
                                 error: Some(open_error.error.to_string()),
                             },
@@ -365,14 +365,14 @@ impl SessionPlugin {
     pub(crate) async fn append_resume_fact(
         &self,
         host: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         call_id: &str,
         source_principal: Option<String>,
         mut draft: FactDraft,
     ) -> Result<(), PluginError> {
         let store = self.get_store().await?;
         let events = store
-            .read_events(session_id)
+            .read_events(agent_id)
             .map_err(PluginError::InternalError)?;
         let card_seq = events
             .iter()
@@ -397,15 +397,15 @@ impl SessionPlugin {
                 PluginError::InternalError(format!("调用 {call_id} 没有可恢复的轮次根"))
             })?;
 
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         state.begin_when_idle().await;
-        let previous = execution_context_snapshot(&store, session_id);
-        let prepared = match self.prepare_execution_context(host, session_id).await {
+        let previous = execution_context_snapshot(&store, agent_id);
+        let prepared = match self.prepare_execution_context(host, agent_id).await {
             Ok(prepared) => prepared,
             Err(error) => return Err(self.fail_reserved_round(&state, error).await),
         };
         let source = match self
-            .fact_source_with_bindings(session_id, host.get(symbio_plugin_api::port::PORT_BINDINGS))
+            .fact_source_with_bindings(agent_id, host.get(symbio_plugin_api::port::PORT_BINDINGS))
             .await
         {
             Ok(source) => source,
@@ -426,9 +426,9 @@ impl SessionPlugin {
                 .await);
         };
         draft.produced_by = Some(anchor);
-        prepared.publish(&store, session_id, source_principal);
+        prepared.publish(&store, agent_id, source_principal);
         if let Err(error) = source.append(symbio_plugin_api::PRINCIPAL_USER.to_string(), draft) {
-            restore_execution_context(&store, session_id, &previous);
+            restore_execution_context(&store, agent_id, &previous);
             return Err(self
                 .fail_reserved_round(
                     &state,
@@ -438,16 +438,16 @@ impl SessionPlugin {
         }
 
         self.convergence
-            .emit_session_state(&state, SessionStateChange::Working)
+            .emit_agent_state(&state, AgentStateChange::Working)
             .await;
         let next_ctx = self.get_parent().map(|_| {
             let ctx = host.fork();
-            ctx.set(SESSION_ID, session_id.to_string());
+            ctx.set(AGENT_ID, agent_id.to_string());
             ctx.set(FACT_SOURCE, Arc::clone(&source));
             ctx
         });
         self.spawn_round_closer(
-            session_id.to_string(),
+            agent_id.to_string(),
             user_seq,
             source,
             self.drive_entry(),
@@ -459,13 +459,13 @@ impl SessionPlugin {
 
     async fn fail_reserved_round(
         &self,
-        state: &Arc<crate::active::ActiveSessionState>,
+        state: &Arc<crate::active::ActiveAgentState>,
         error: PluginError,
     ) -> PluginError {
         self.convergence
-            .emit_session_state(
+            .emit_agent_state(
                 state,
-                SessionStateChange::Finished {
+                AgentStateChange::Finished {
                     outcome: super::OUTCOME_FAILED,
                     error: Some(error.to_string()),
                 },
@@ -477,7 +477,7 @@ impl SessionPlugin {
     async fn open_reserved_round(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         source: &dyn FactSource,
         item: InboxItem,
         manager: Arc<dyn Registry>,
@@ -538,15 +538,15 @@ impl SessionPlugin {
                 )
                 .map_err(|e| PluginError::InternalError(format!("scope.dispatch 落格失败: {e}")))?;
 
-            // 轮首装配的收尾：`session.config`（系统提示词 + 工具表 + 本轮生效设置）。
+            // 轮首装配的收尾：`agent.config`（系统提示词 + 工具表 + 本轮生效设置）。
             //
-            // 写方是本插件（会话编排权归 session）：模型端口只读「最近一条 session.config」，
+            // 写方是本插件（会话编排权归 agent）：模型端口只读「最近一条 agent.config」，
             // 读不到就退化为空提示词。提示词里的 VDFS 地址由收集期的 `descend_addr` 归一
             // （根名取自 vdfs 插件的装配期声明，不是本插件里的字面量），**不是**在这里把
             // 绝对路径再相对化。
             //
             // 能力视图只在本轮**装配**（系统提示词 / 工具表 / 分类开关）里读；收尾面
-            // 只投影终答，不再补写它——`session.answer` 行在驱动内落格。
+            // 只投影终答，不再补写它——`agent.answer` 行在驱动内落格。
             let system_prompt = symbio_plugin_api::capability_prompts(&*manager)
                 .await
                 .into_iter()
@@ -584,16 +584,13 @@ impl SessionPlugin {
                 match project_tools(&parent, ctx, &names).await {
                     Ok(view) => Some(view),
                     Err(e) => {
-                        symbio_plugin_api::plugin_warn!(
-                            "session",
-                            "model/project_tools 不可用：{e}"
-                        );
+                        symbio_plugin_api::plugin_warn!("agent", "model/project_tools 不可用：{e}");
                         None
                     }
                 }
             } else {
                 symbio_plugin_api::plugin_warn!(
-                    "session",
+                    "agent",
                     "model/project_tools 不可用：没有父容器句柄"
                 );
                 None
@@ -612,7 +609,7 @@ impl SessionPlugin {
                 None => (Vec::new(), Default::default(), Vec::new()),
             };
             // 收集过程的失败信号（traverse 侧记在 ctx 的桶里）：能力表为空/有错都要落 config，
-            // 只是把原因写进载荷。**不造新事件类型**——模型行依赖的是 `session.config` 这条
+            // 只是把原因写进载荷。**不造新事件类型**——模型行依赖的是 `agent.config` 这条
             // 输入本身，它必须在每一轮都出现，否则模型行会永远等不到输入。
             let capability_errors = capability_take_errors(ctx).await;
             let tools_empty_reason = if tools.is_empty() {
@@ -683,8 +680,8 @@ impl SessionPlugin {
                 symbio_platform::sdk::capability::capability_config_snapshot(&*manager).await,
             );
             let config_draft = FactDraft {
-                key: session_config_id(&item.id),
-                kind: EVENT_SESSION_CONFIG.to_string(),
+                key: agent_config_id(&item.id),
+                kind: EVENT_AGENT_CONFIG.to_string(),
                 entity: Entity::Scope,
                 verb: Verb::Asserted,
                 payload: serde_json::Value::Object(config_payload),
@@ -696,30 +693,30 @@ impl SessionPlugin {
             // 段 → provider → 落点的实际收集路径（以后加段照抄这一条）：
             // 1. **本插件**在轮首取快照、按可见域收放（`recall_snapshots` 只在这里读，`pub(crate)`）；
             // 2. 把收放后的**切片值**交给 `retrieve_all`（能力包注册的 `Retriever` 折成读数）；
-            // 3. 读数落一格事实（`session.recall`），不把切片写进 `session.config`；
+            // 3. 读数落一格事实（`agent.recall`），不把切片写进 `agent.config`；
             // 4. **能力包的 `ContextProvider`** 在 `model::turn_input` 收集时从 `req.facts`
             //    按名字读这一格并渲染段 → 进请求前缀。
             // `plugin-model` 不认识任何段名：加一段 = 加一个 provider + 它在轮首的那一格读数。
             //
-            // **先于 `session.config` 落格**：config 是这一轮模型债的 `when`，而模型执行体
+            // **先于 `agent.config` 落格**：config 是这一轮模型债的 `when`，而模型执行体
             // 只读事实。若 config 先落，驱动可能在读数落格之前就发出本轮请求——新会话首轮
             // 没有上一轮读数可借，请求包里就整段缺席。
-            self.append_recall(session_id, source, &item.id, seq, &text)
+            self.append_recall(agent_id, source, &item.id, seq, &text)
                 .await?;
 
             source
                 .append(PRINCIPAL_MAIN.to_string(), config_draft)
-                .map_err(|e| PluginError::InternalError(format!("session.config 落格失败: {e}")))?;
+                .map_err(|e| PluginError::InternalError(format!("agent.config 落格失败: {e}")))?;
 
             let mut message = item.message;
             message.seq = None;
-            let session = self.open_chat_session(session_id).await?;
+            let agent = self.open_chat_agent(agent_id).await?;
             append_and_publish(
-                &session,
+                &agent,
                 vec![message],
                 Carrier::Runner,
                 &self.active_mgr,
-                session_id,
+                agent_id,
                 PRINCIPAL_MAIN,
             )
             .await?;
@@ -751,7 +748,7 @@ impl SessionPlugin {
     /// 叠加后的行为与「一条消息 = 一轮」逐字一致）。
     pub(crate) fn spawn_round_closer(
         &self,
-        session_id: String,
+        agent_id: String,
         user_seq: u64,
         source: Arc<dyn FactSource>,
         drive: Option<Arc<dyn DriveEntry>>,
@@ -765,19 +762,13 @@ impl SessionPlugin {
             let this = self.convergence.clone();
             tokio::spawn(async move {
                 match this
-                    .settle_round(
-                        &session_id,
-                        user_seq,
-                        &*source,
-                        drive.as_ref(),
-                        opening_error,
-                    )
+                    .settle_round(&agent_id, user_seq, &*source, drive.as_ref(), opening_error)
                     .await
                 {
                     Ok(true) => {}
                     Ok(false) if drive.is_none() => {
-                        this.finish_session_state(
-                            &session_id,
+                        this.finish_agent_state(
+                            &agent_id,
                             if had_opening_error {
                                 super::OUTCOME_FAILED
                             } else {
@@ -790,12 +781,12 @@ impl SessionPlugin {
                     Ok(false) => {}
                     Err(error) => {
                         symbio_plugin_api::plugin_warn!(
-                            "session",
-                            "收轮投影失败（{session_id}）：{error}"
+                            "agent",
+                            "收轮投影失败（{agent_id}）：{error}"
                         );
                         if had_opening_error || drive.is_none() {
-                            this.finish_session_state(
-                                &session_id,
+                            this.finish_agent_state(
+                                &agent_id,
                                 super::OUTCOME_FAILED,
                                 Some(error.to_string()),
                             )
@@ -813,7 +804,7 @@ impl SessionPlugin {
                 match plugin
                     .convergence
                     .settle_round(
-                        &session_id,
+                        &agent_id,
                         seq,
                         &*source,
                         drive.as_ref(),
@@ -823,12 +814,12 @@ impl SessionPlugin {
                 {
                     Ok(true) => {}
                     Ok(false) if drive.is_none() => {
-                        let state = plugin.active_mgr.get_or_create(&session_id).await;
+                        let state = plugin.active_mgr.get_or_create(&agent_id).await;
                         plugin
                             .convergence
-                            .emit_session_state(
+                            .emit_agent_state(
                                 &state,
-                                SessionStateChange::Finished {
+                                AgentStateChange::Finished {
                                     outcome: if had_opening_error {
                                         super::OUTCOME_FAILED
                                     } else {
@@ -843,16 +834,16 @@ impl SessionPlugin {
                     Ok(false) => return,
                     Err(error) => {
                         symbio_plugin_api::plugin_warn!(
-                            "session",
-                            "收轮投影失败（{session_id}）：{error}"
+                            "agent",
+                            "收轮投影失败（{agent_id}）：{error}"
                         );
                         if had_opening_error || drive.is_none() {
-                            let state = plugin.active_mgr.get_or_create(&session_id).await;
+                            let state = plugin.active_mgr.get_or_create(&agent_id).await;
                             plugin
                                 .convergence
-                                .emit_session_state(
+                                .emit_agent_state(
                                     &state,
-                                    SessionStateChange::Finished {
+                                    AgentStateChange::Finished {
                                         outcome: super::OUTCOME_FAILED,
                                         error: Some(error.to_string()),
                                     },
@@ -862,12 +853,12 @@ impl SessionPlugin {
                         return;
                     }
                 }
-                // 没有可信基底 ctx（`session/project` 路径）就开不了下一轮：不抽队，
+                // 没有可信基底 ctx（`agent/project` 路径）就开不了下一轮：不抽队，
                 // 条目留给下一次写入按空闲路径处理。能力收集始终从它 fork 出 round_ctx。
                 let Some(ctx) = next_ctx.as_ref() else {
                     return;
                 };
-                let state = plugin.active_mgr.get_or_create(&session_id).await;
+                let state = plugin.active_mgr.get_or_create(&agent_id).await;
                 let batch = plugin.take_inbox_batch_when_idle(&state).await;
                 let Some(message) = merge_supplements(&batch) else {
                     return;
@@ -879,15 +870,15 @@ impl SessionPlugin {
                     workdir: batch[0].workdir.clone(),
                 };
                 match plugin
-                    .consume_item_turn(ctx, &session_id, Arc::clone(&source), item, batch.clone())
+                    .consume_item_turn(ctx, &agent_id, Arc::clone(&source), item, batch.clone())
                     .await
                 {
                     Ok(Some(next)) => seq = next,
                     Ok(None) => return,
                     Err(e) => {
                         symbio_plugin_api::plugin_warn!(
-                            "session",
-                            "轮收尾抽干开轮失败（{session_id}）：{e}"
+                            "agent",
+                            "轮收尾抽干开轮失败（{agent_id}）：{e}"
                         );
                         return;
                     }
@@ -896,21 +887,21 @@ impl SessionPlugin {
         });
     }
 
-    /// 轮首召回读数：可见切片 → 检索面 → 一格 `session.recall` 事实。
+    /// 轮首召回读数：可见切片 → 检索面 → 一格 `agent.recall` 事实。
     ///
     /// 读数（而不是切片）落格：条目带着来源 `seq`、正文与认知标签，能力包的 provider
     /// 据此渲染段；别的会话的原始事件集不进本会话 WAL。
     async fn append_recall(
         &self,
-        session_id: &str,
+        agent_id: &str,
         source: &dyn FactSource,
         user_fact_id: &str,
         user_seq: u64,
         query: &str,
     ) -> Result<(), PluginError> {
         let store = self.get_store().await?;
-        let viewer = store.session_principal(session_id);
-        let snapshots = store.recall_snapshots(session_id);
+        let viewer = store.agent_principal(agent_id);
+        let snapshots = store.recall_snapshots(agent_id);
         let visible = recall_visible_slice(snapshots, &viewer);
         let query = query.trim();
         let query = (!query.is_empty()).then_some(query);
@@ -921,8 +912,8 @@ impl SessionPlugin {
             return Ok(());
         };
         let draft = FactDraft {
-            key: session_recall_id(user_fact_id),
-            kind: crate::declarations::EVENT_SESSION_RECALL.to_string(),
+            key: agent_recall_id(user_fact_id),
+            kind: crate::declarations::EVENT_AGENT_RECALL.to_string(),
             entity: Entity::Scope,
             verb: Verb::Asserted,
             payload: json!({
@@ -941,42 +932,42 @@ impl SessionPlugin {
         };
         source
             .append(PRINCIPAL_MAIN.to_string(), draft)
-            .map_err(|e| PluginError::InternalError(format!("session.recall 落格失败: {e}")))?;
+            .map_err(|e| PluginError::InternalError(format!("agent.recall 落格失败: {e}")))?;
         Ok(())
     }
 
-    /// 路由 `session/consume`：把队首落成事实，返回开轮事实的 `seq`。
+    /// 路由 `agent/consume`：把队首落成事实，返回开轮事实的 `seq`。
     pub(crate) async fn handle_consume(
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sid = require_sid(&ctx, "session/consume")?;
-        let source = self.fact_source_for(&ctx, &sid).await?;
+        let aid = require_sid(&ctx, "agent/consume")?;
+        let source = self.fact_source_for(&ctx, &aid).await?;
         let seq = self
-            .consume_inbox_turn(&ctx, &sid, Arc::clone(&source))
+            .consume_inbox_turn(&ctx, &aid, Arc::clone(&source))
             .await?;
         Ok(PluginPayload::new(&json!({ "seq": seq })))
     }
 
-    /// 路由 `session/project`：把该开轮事实的终答投影回转写并收束。
+    /// 路由 `agent/project`：把该开轮事实的终答投影回转写并收束。
     pub(crate) async fn handle_project(
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sid = require_sid(&ctx, "session/project")?;
+        let aid = require_sid(&ctx, "agent/project")?;
         let payload = ctx.payload::<Value>()?;
         let seq = payload
             .get("seq")
             .and_then(Value::as_u64)
-            .ok_or_else(|| PluginError::ValidationError("session/project 需要 seq".into()))?;
-        let source = self.fact_source_for(&ctx, &sid).await?;
+            .ok_or_else(|| PluginError::ValidationError("agent/project 需要 seq".into()))?;
+        let source = self.fact_source_for(&ctx, &aid).await?;
         // 等的是**本根**那一份驱动（不是进程级主根入口）：CLI 与子智能体容器的
-        // `session/project` 都必须等到自己这一根空闲。取不到（单测未装配）就不等。
+        // `agent/project` 都必须等到自己这一根空闲。取不到（单测未装配）就不等。
         let drive = self.drive_entry();
-        // 终答已在驱动内由 `session.answer` 行落格；这里只做幂等投影。
+        // 终答已在驱动内由 `agent.answer` 行落格；这里只做幂等投影。
         let projected = self
             .convergence
-            .project_final_turn(&sid, seq, &*source, drive.as_ref())
+            .project_final_turn(&aid, seq, &*source, drive.as_ref())
             .await?;
         Ok(PluginPayload::new(&json!({ "projected": projected })))
     }
@@ -985,7 +976,7 @@ impl SessionPlugin {
 /// 可见切片：跨会话快照 → **收放之后**的事件集（新近在前）。
 ///
 /// 快照是存储层交回的值（枚举平级会话、mtime 新近优先、文件数与字节双预算都在
-/// `SessionStore::recall_snapshots`）；这里只做隔离面那一步——逐条按读方主体收放，
+/// `AgentStore::recall_snapshots`）；这里只做隔离面那一步——逐条按读方主体收放，
 /// 交出去的是**收放之后**的切片，检索面不需要、也拿不到「哪个会话是谁的」。
 fn recall_visible_slice(snapshots: Vec<FleetSnapshot>, viewer: &str) -> Vec<Event> {
     let mut events: Vec<Event> = Vec::new();

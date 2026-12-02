@@ -10,7 +10,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -51,18 +51,18 @@ export default defineCase('T110 MCP 握手失败：坏 server 被跳过，会话
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '握手失败也不影响我', provider: PROVIDER_ID, session: 'e2e-t110' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '握手失败也不影响我', provider: PROVIDER_ID, agent: 'e2e-t110' });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('会话还在'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t110',
+      agent: 'e2e-t110',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t110');
+    const msgs = await readAgentMessages(api, 'e2e-t110');
     assertTranscriptInvariants(msgs, 'T110');
     assert(!msgs.some((m) => msgTypeOf(m) === 'tool_call'), '坏 server 不应产出 tool_call');
   } finally {

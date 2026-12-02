@@ -51,8 +51,8 @@ pub fn pattern_for_principal(principal: &str) -> Pattern {
 /// 看不见」的占位。
 ///
 /// 平凡值 = **权限取实（该主体的登记行）、模式与预算取平凡**（规则驱动、
-/// 放宽预算、根作用域）。`session/main` 因此持 `reply.*` 能收束，而
-/// `session/autonomous`（只持 `define.work`）照旧无发言权——「自主行为不得冒充
+/// 放宽预算、根作用域）。`agent/main` 因此持 `reply.*` 能收束，而
+/// `agent/autonomous`（只持 `define.work`）照旧无发言权——「自主行为不得冒充
 /// 用户对话」这条不因平凡值而失效。
 #[cfg(test)]
 pub fn trivial_actor_spec(principal: impl Into<String>) -> ActorSpec {

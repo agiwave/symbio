@@ -15,7 +15,7 @@ fn auth() -> Vec<(String, String)> {
 
 fn worker(epoch: u64) -> WorkerId {
     WorkerId::new(
-        "session-test",
+        "agent-test",
         Epoch::new(epoch).expect("epoch"),
         BuildId::parse("a".repeat(64)).expect("build"),
     )

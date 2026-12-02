@@ -19,7 +19,7 @@
  * ## 防抖
  *
  * 后端一轮交互结束可能连发多条终态事件（如 Abort 前已广播 Error，或 status
- * 与事件流各广播一次），用 (sessionId, kind) 去重窗口（1.5s）保证一个会话的
+ * 与事件流各广播一次），用 (agentId, kind) 去重窗口（1.5s）保证一个会话的
  * 一轮结束只响一次。
  */
 
@@ -134,24 +134,24 @@ function playTone(
  * 播放会话结束提示音
  *
  * @param kind    结束类型（completed / aborted / failed）
- * @param sessionId 触发结束的会话 id，用于去重；传 undefined 表示不去重（如试听）
+ * @param agentId 触发结束的会话 id，用于去重；传 undefined 表示不去重（如试听）
  * @param opts.force 为 true 时绕过设置门控与去重（设置页"试听"专用）
  * @returns 本次是否实际发出了声音（供测试断言）
  */
 export function playCompletionChime(
   kind: CompletionKind,
-  sessionId?: string,
+  agentId?: string,
   opts?: ChimeOptions,
 ): boolean {
   const settings = _settingsSource()
 
   // 去重：同一会话一轮结束（无论先 Error 后 Abort，还是连续多条 idle）只响一次。
-  // 按 sessionId 记录而非 (sessionId, kind)，否则 Abort 紧跟 Error 时会响两声。
-  if (sessionId && !opts?.force) {
+  // 按 agentId 记录而非 (agentId, kind)，否则 Abort 紧跟 Error 时会响两声。
+  if (agentId && !opts?.force) {
     const now = Date.now()
-    const last = _recentBy.get(sessionId)
+    const last = _recentBy.get(agentId)
     if (last !== undefined && now - last < DEDUP_WINDOW_MS) return false
-    _recentBy.set(sessionId, now)
+    _recentBy.set(agentId, now)
     // 顺带清理过期项，防止长期驻留缓慢膨胀
     if (_recentBy.size > 256) {
       for (const [key, ts] of _recentBy) {

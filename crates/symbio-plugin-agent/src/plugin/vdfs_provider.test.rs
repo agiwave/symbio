@@ -17,12 +17,12 @@ use symbio_platform::kernel::keys::SymbioKey;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 // 每例独占存储根；guard 在插件之后释放，失败时也会清理。
-fn fixture() -> (tempfile::TempDir, SessionPlugin) {
+fn fixture() -> (tempfile::TempDir, AgentPlugin) {
     let dir = tempfile::tempdir().unwrap();
-    let plugin = SessionPlugin::new(
+    let plugin = AgentPlugin::new(
         None,
-        SessionConfig::default(),
-        symbio_plugin_api::PluginDir::at(dir.path(), "session"),
+        AgentConfig::default(),
+        symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
     );
     (dir, plugin)
 }
@@ -49,7 +49,7 @@ impl Plugin for ScopePublishingParent {
         _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
-        if let Some(agent_id) = ctx.get(symbio_plugin_api::AGENT_ID) {
+        if let Some(agent_id) = ctx.get(symbio_plugin_api::BOUND_AGENT_ID) {
             symbio_plugin_api::AgentScope {
                 id: agent_id,
                 root: self.root.clone(),
@@ -64,50 +64,50 @@ impl Plugin for ScopePublishingParent {
 #[tokio::test]
 async fn worker_restores_undeployed_root_identity() {
     let (_dir, p) = fixture();
-    let mut session = Session::new("worker-auth-root");
-    session.metadata["agent_id"] = serde_json::json!("worker-auth-reviewer");
-    p.save_session(&session).await.unwrap();
+    let mut agent = Agent::new("worker-auth-root");
+    agent.metadata["agent_id"] = serde_json::json!("worker-auth-reviewer");
+    p.save_agent(&agent).await.unwrap();
     let principal = symbio_plugin_api::principal_of(Some("worker-auth-reviewer"));
     assert!(!symbio_plugin_api::production_matrix().can_reply(&principal));
 
-    p.restore_session_identity(&session.id).await.unwrap();
+    p.restore_agent_identity(&agent.id).await.unwrap();
 
     assert!(symbio_plugin_api::production_matrix().can_reply(&principal));
-    symbio_platform::sdk::authz::unbind_session(&session.id);
+    symbio_platform::sdk::authz::unbind_agent(&agent.id);
 }
 
 #[tokio::test]
 async fn worker_restores_delegation_intersection_without_reply() {
     let (_dir, p) = fixture();
-    let mut parent = Session::new("worker-auth-parent");
+    let mut parent = Agent::new("worker-auth-parent");
     parent.metadata["agent_id"] = serde_json::json!("verifier");
-    p.save_session(&parent).await.unwrap();
-    let mut child = Session::new("worker-auth-child");
+    p.save_agent(&parent).await.unwrap();
+    let mut child = Agent::new("worker-auth-child");
     child.metadata["agent_id"] = serde_json::json!("worker-auth-child-reviewer");
-    child.metadata["parent_session_id"] = serde_json::json!(parent.id);
-    p.save_session(&child).await.unwrap();
+    child.metadata["parent_agent_id"] = serde_json::json!(parent.id);
+    p.save_agent(&child).await.unwrap();
 
-    p.restore_session_identity(&child.id).await.unwrap();
+    p.restore_agent_identity(&child.id).await.unwrap();
 
     let matrix = symbio_plugin_api::production_matrix();
     let child_principal = symbio_plugin_api::principal_of(Some("worker-auth-child-reviewer"));
     assert!(matrix.can_write_name(&child_principal, symbio_plugin_api::CAP_ASSERT_VERIFICATION));
     assert!(!matrix.can_reply(&child_principal));
-    symbio_platform::sdk::authz::unbind_session(&parent.id);
-    symbio_platform::sdk::authz::unbind_session(&child.id);
+    symbio_platform::sdk::authz::unbind_agent(&parent.id);
+    symbio_platform::sdk::authz::unbind_agent(&child.id);
 }
 
 #[tokio::test]
 async fn worker_identity_restore_rejects_broken_delegation_chain() {
     let (_dir, p) = fixture();
-    let mut child = Session::new("worker-auth-orphan");
-    child.metadata["parent_session_id"] = serde_json::json!("worker-auth-missing-parent");
-    p.save_session(&child).await.unwrap();
+    let mut child = Agent::new("worker-auth-orphan");
+    child.metadata["parent_agent_id"] = serde_json::json!("worker-auth-missing-parent");
+    p.save_agent(&child).await.unwrap();
 
-    assert!(p.restore_session_identity(&child.id).await.is_err());
+    assert!(p.restore_agent_identity(&child.id).await.is_err());
 }
 
-async fn wait_session_idle(p: &SessionPlugin, id: &str) {
+async fn wait_agent_idle(p: &AgentPlugin, id: &str) {
     let state = p.active_mgr.get_or_create(id).await;
     for _ in 0..100 {
         if !state.inner.read().await.is_working() {
@@ -128,15 +128,15 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
     let parent: Arc<dyn Plugin> = Arc::new(ScopePublishingParent {
         root: dir.path().join("subagent").join("resume-reviewer"),
     });
-    let p = SessionPlugin::new(
+    let p = AgentPlugin::new(
         Some(Arc::downgrade(&parent)),
-        SessionConfig::default(),
-        symbio_plugin_api::PluginDir::at(dir.path(), "session"),
+        AgentConfig::default(),
+        symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
     );
-    let mut session = p.session_of(&id).await.unwrap();
-    session.metadata["agent_id"] = json!("resume-reviewer");
-    p.save_session(&session).await.unwrap();
-    p.restore_session_identity(&id).await.unwrap();
+    let mut agent = p.agent_of(&id).await.unwrap();
+    agent.metadata["agent_id"] = json!("resume-reviewer");
+    p.save_agent(&agent).await.unwrap();
+    p.restore_agent_identity(&id).await.unwrap();
     let store = p.get_store().await.unwrap();
     assert!(store.source_principal_cell(&id).read().unwrap().is_none());
     assert!(store.agent_scope_cell(&id).read().unwrap().is_none());
@@ -178,7 +178,7 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
             .map(|scope| scope.id.as_str()),
         Some("resume-reviewer")
     );
-    wait_session_idle(&p, &id).await;
+    wait_agent_idle(&p, &id).await;
     let state = p.active_mgr.get_or_create(&id).await;
     assert!(!state.inner.read().await.is_working());
     assert!(state.abort_signal.read().unwrap().is_none());
@@ -186,7 +186,7 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
         state.inner.read().await.last_outcome.as_deref(),
         Some("completed")
     );
-    symbio_platform::sdk::authz::unbind_session(&id);
+    symbio_platform::sdk::authz::unbind_agent(&id);
 }
 
 #[tokio::test]
@@ -225,7 +225,7 @@ async fn resume_waits_for_active_turn_before_reattaching_round() {
         .all(|kind| kind != symbio_plugin_api::events::EVENT_USER_ANSWER));
     state.finish_turn("completed", None).await;
     task.await.unwrap().unwrap();
-    wait_session_idle(&p, &id).await;
+    wait_agent_idle(&p, &id).await;
     assert_eq!(
         fact_kinds(&p, &id)
             .await
@@ -302,9 +302,9 @@ async fn vdfs_self_description_has_no_mount() {
         .into_stat()
         .expect("根节点自述");
     let t = root.new_type.expect("根下可新建会话");
-    assert_eq!(t.ext, EXT_SESSION);
+    assert_eq!(t.ext, EXT_AGENT);
     assert_eq!(t.title, "智能体");
-    // 草稿节点与落成后走**同一个渲染器**（`ext = session`，不是通用表单），
+    // 草稿节点与落成后走**同一个渲染器**（`ext = agent`，不是通用表单），
     // 故不声明 `node_ext`：新建会话直接进会话详情页
     assert!(t.node_ext.is_none());
 
@@ -324,9 +324,9 @@ fn unique_id(tag: &str) -> String {
 
 /// 不存在的会话：list / stat 一律 NotFound（不做静默降级）
 #[tokio::test]
-async fn vdfs_list_unknown_session_is_not_found() {
+async fn vdfs_list_unknown_agent_is_not_found() {
     let (_dir, p) = fixture();
-    let id = unique_id("no-such-session");
+    let id = unique_id("no-such-agent");
     assert!(p.dispatch(&vctx(), &id, LIST).await.is_err());
     assert!(p.dispatch(&vctx(), &id, STAT).await.is_err());
 }
@@ -336,12 +336,12 @@ async fn vdfs_list_unknown_session_is_not_found() {
 /// `status` 是运行态的唯一取值点：变更通知 → 重读 `stat` → `status == working`。
 /// 少了它，前端刚乐观置上的「运行中」会被下一次变更立刻改回空闲。
 #[tokio::test]
-async fn vdfs_stat_session_is_dir_view_with_list_shape() {
+async fn vdfs_stat_agent_is_dir_view_with_list_shape() {
     let (_dir, p) = fixture();
     let id = unique_id("stat-view");
-    let mut s = Session::new(&id);
+    let mut s = Agent::new(&id);
     s.updated_at = 1_700_000_000;
-    p.save_session(&s).await.unwrap();
+    p.save_agent(&s).await.unwrap();
 
     let n = p
         .dispatch(&vctx(), &id, STAT)
@@ -356,7 +356,7 @@ async fn vdfs_stat_session_is_dir_view_with_list_shape() {
     assert!(n.is_dir(), "被当目录访问时的视图");
 
     // 同源判据：与清单节点逐字段一致（不是另写一份「目录版」形状）
-    let listed = session_node(&SessionSummary::of(&s), &SessionRuntime::idle());
+    let listed = agent_node(&AgentSummary::of(&s), &AgentRuntime::idle());
     assert_eq!(n.status, listed.status);
     assert_eq!(n.ext, listed.ext);
     assert_eq!(n.updated_at, listed.updated_at);
@@ -366,7 +366,7 @@ async fn vdfs_stat_session_is_dir_view_with_list_shape() {
 /// 实时：`watch` 登记的 sink 在 `vdfs_notify_change` 时**同步**收到变更；
 /// `unwatch` 按引用计数摘除（严格配对，归零才真正停投）
 #[tokio::test]
-async fn vdfs_watch_forwards_session_changes() {
+async fn vdfs_watch_forwards_agent_changes() {
     let (_dir, p) = fixture();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<VdfsChange>();
     let sink: VdfsChangeSink = Arc::new(move |c| {
@@ -407,18 +407,18 @@ async fn vdfs_watch_forwards_session_changes() {
     assert!(rx.try_recv().is_err(), "无订阅者时不得投递");
 }
 
-// ==================== 配置文档（`<根>/session/PLUGIN.yml`）的 provider 侧 ====================
+// ==================== 配置文档（`<根>/agent/PLUGIN.yml`）的 provider 侧 ====================
 //
-// 定义侧的测试（`config_definition` 与 `SessionConfig::default()` 同源）在
+// 定义侧的测试（`config_definition` 与 `AgentConfig::default()` 同源）在
 // `plugin.test.rs`；这里只测**经 provider 访问**的行为。
 
 /// 配置文件是 `ext = form` 的可写文档，**但它不在会话清单里**。
 ///
-/// 「清单 = 业务列表」：`<根>/session` 下应当只有会话。配置文件进设置菜单走
+/// 「清单 = 业务列表」：`<根>/agent` 下应当只有会话。配置文件进设置菜单走
 /// 的是 CONFIGURABLE_VISITOR 那条通道（`capability_announce_configurable`），不靠清单并列
 /// ——否则列表底部会多出一个「设置」项。可达性不受影响：`stat` / `read` 照常。
 #[tokio::test]
-async fn config_document_is_reachable_but_not_a_session_list_item() {
+async fn config_document_is_reachable_but_not_a_agent_list_item() {
     let (_dir, p) = fixture();
 
     // 可达：按真实文件名 stat / read
@@ -461,8 +461,8 @@ async fn config_document_is_reachable_but_not_a_session_list_item() {
         .unwrap()
         .into_read()
         .unwrap();
-    let cfg: SessionConfig = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
-    assert_eq!(cfg.max_messages, SessionConfig::default().max_messages);
+    let cfg: AgentConfig = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(cfg.max_messages, AgentConfig::default().max_messages);
 
     // 文档没有子项，也不可删除
     assert!(p.dispatch(&vctx(), PLUGIN_FILE, LIST).await.is_err());
@@ -476,7 +476,7 @@ async fn config_document_is_reachable_but_not_a_session_list_item() {
 /// **同一份**；设计文档 §7 已量化这份重复（~2 KB/项）并接受它，换来的正是
 /// 「清单一次取全」。
 #[tokio::test]
-async fn session_list_carries_the_option_definition() {
+async fn agent_list_carries_the_option_definition() {
     let (_dir, p) = fixture();
     let created = p
         .dispatch(
@@ -518,7 +518,7 @@ async fn session_list_carries_the_option_definition() {
 
     // 当前值走 `attributes.metadata`（新形态的值载体）：写一次 metadata，
     // 清单节点上立刻能看到——「定义 + 值 + 落库」三条通路因此都在 VDFS 上闭环，
-    // 不需要第二套协议（旧形态要 `options/list` + `session/update` 各一条，两条都已退役）
+    // 不需要第二套协议（旧形态要 `options/list` + `agent/update` 各一条，两条都已退役）
     p.dispatch(
         &vctx(),
         &id,
@@ -557,9 +557,9 @@ async fn session_list_carries_the_option_definition() {
 /// 具名新建：**就地创建**，地址末段即会话 id。
 ///
 /// 这是 CLI 的「客户端指定会话 id」得以走 `vdfs/write` 的全部依据
-/// （旧 `session/update` 路由唯一的独有能力）。
+/// （旧 `agent/update` 路由唯一的独有能力）。
 #[tokio::test]
-async fn named_create_uses_the_address_as_the_session_id() {
+async fn named_create_uses_the_address_as_the_agent_id() {
     let (_dir, p) = fixture();
     let r = p
         .dispatch(
@@ -579,12 +579,12 @@ async fn named_create_uses_the_address_as_the_session_id() {
         "具名写不回传地址：地址就是使用方写的那一个"
     );
 
-    let s = p.session_of("cli-abc").await.unwrap();
+    let s = p.agent_of("cli-abc").await.unwrap();
     assert_eq!(s.id, "cli-abc");
     assert_eq!(s.metadata["workdir"], serde_json::json!("/w"));
     assert!(
         s.metadata.get("title").is_none(),
-        "名字是**身份**不是标题：把 id 抄成标题会让 `--session cli18f3a2` 污染侧栏"
+        "名字是**身份**不是标题：把 id 抄成标题会让 `--agent cli18f3a2` 污染侧栏"
     );
     assert_eq!(s.display_title(), "新对话", "无标题 ⇒ 仍由首条消息派生");
 }
@@ -622,7 +622,7 @@ async fn anonymous_create_does_not_reuse_a_workspace_agent() {
     assert_ne!(second.name, first.name);
 
     let store = p.get_store().await.unwrap();
-    let all = store.list_sessions_window(None, None).await.unwrap();
+    let all = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(
         all.iter()
             .filter(|s| crate::types::workdir_basename(&s.metadata).as_deref() == Some("a"))
@@ -665,10 +665,10 @@ async fn anonymous_create_without_workdir_creates_new_agent() {
 
 /// 具名目标**已存在** + `create` ⇒ 覆盖（浅合并），**不重复创建**。
 ///
-/// 锁的是 `create` 位的定义：「只回答**不存在时**怎么办」。CLI 的 `ensure_session`
+/// 锁的是 `create` 位的定义：「只回答**不存在时**怎么办」。CLI 的 `ensure_agent`
 /// 因此是**一次**调用同时覆盖「新建」与「改元数据」——旧路由的 upsert 整条落在这里。
 #[tokio::test]
-async fn named_create_on_an_existing_session_merges_instead_of_duplicating() {
+async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
     let (_dir, p) = fixture();
     let first = p
         .dispatch(
@@ -700,7 +700,7 @@ async fn named_create_on_an_existing_session_merges_instead_of_duplicating() {
     assert!(!again.created, "已存在 ⇒ 覆盖，不是再建一个");
     assert!(again.name.is_none(), "具名写不回传地址");
 
-    let s = p.session_of("keep").await.unwrap();
+    let s = p.agent_of("keep").await.unwrap();
     assert_eq!(
         s.metadata["workdir"],
         serde_json::json!("/new"),
@@ -726,16 +726,16 @@ async fn named_create_on_an_existing_session_merges_instead_of_duplicating() {
 /// **创建即登记**：未部署的 agent 身份在会话诞生的那一刻拿到会话面
 /// 缺省行；删除会话时登记随之回收（同寿）。
 ///
-/// 判据落在**生产路径**上（VDFS `write` 的 create 分支 → `session_upsert`），
+/// 判据落在**生产路径**上（VDFS `write` 的 create 分支 → `agent_upsert`），
 /// 而不是直接调用 `authz::bind_*`：后者只能证明绑定面本身会写会删，证明不了
 /// 「会话创建真的登记了」。
 #[tokio::test]
-async fn creating_a_session_registers_its_principal_row_and_deleting_it_reclaims_it() {
+async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_it() {
     let (_dir, p) = fixture();
-    let sid = "t182-root-created";
+    let aid = "t182-root-created";
     p.dispatch(
         &vctx(),
-        sid,
+        aid,
         VdfsRequest::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-agent"}}"#).with_create(),
         },
@@ -751,7 +751,7 @@ async fn creating_a_session_registers_its_principal_row_and_deleting_it_reclaims
         "创建即登记：未部署身份拿到会话面缺省行"
     );
 
-    p.delete_session_internal(sid).await.unwrap();
+    p.delete_agent_internal(aid).await.unwrap();
     assert!(
         symbio_plugin_api::production_matrix()
             .grants_of(&principal)
@@ -763,12 +763,12 @@ async fn creating_a_session_registers_its_principal_row_and_deleting_it_reclaims
 /// **身份改写换行**：`vdfs/write` 的 metadata 覆盖分支把 `agent_id`
 /// 换掉时，旧主体的登记随即撤回、新主体即时有行——不等下一轮装配点兜底。
 #[tokio::test]
-async fn rewriting_the_agent_identity_replaces_the_session_binding() {
+async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
     let (_dir, p) = fixture();
-    let sid = "t182-rewrite";
+    let aid = "t182-rewrite";
     p.dispatch(
         &vctx(),
-        sid,
+        aid,
         VdfsRequest::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-old"}}"#)
                 .with_create(),
@@ -778,7 +778,7 @@ async fn rewriting_the_agent_identity_replaces_the_session_binding() {
     .unwrap();
     p.dispatch(
         &vctx(),
-        sid,
+        aid,
         VdfsRequest::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-new"}}"#),
         },
@@ -793,7 +793,7 @@ async fn rewriting_the_agent_identity_replaces_the_session_binding() {
     let matrix = symbio_plugin_api::production_matrix();
     assert!(matrix.grants_of(&old).is_empty(), "旧身份的登记随改写撤回");
     assert!(matrix.can_reply(&new), "新身份即时登记，不必等下一轮");
-    p.delete_session_internal(sid).await.unwrap();
+    p.delete_agent_internal(aid).await.unwrap();
 }
 
 /// **委派子会话在创建时登记父行继承**，且随父会话删除一并回收。
@@ -819,7 +819,7 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
         child,
         VdfsRequest::Write {
             content: VdfsContent::text(
-                r#"{"metadata":{"agent_id":"t182-child-agent","parent_session_id":"t182-parent"}}"#,
+                r#"{"metadata":{"agent_id":"t182-child-agent","parent_agent_id":"t182-parent"}}"#,
             )
             .with_create(),
         },
@@ -838,7 +838,7 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
         "父的产物能力保留在子行里"
     );
 
-    p.delete_session_internal(parent).await.unwrap();
+    p.delete_agent_internal(parent).await.unwrap();
     assert!(
         symbio_plugin_api::production_matrix()
             .grants_of(&child_principal)
@@ -849,7 +849,7 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
 
 /// 覆盖分支：metadata 浅合并 + 显式 `title` 写进 `metadata.title`。
 ///
-/// 合并语义只有这一处（`session/update` 路由已退役，`vdfs/write` 是唯一写入路径），
+/// 合并语义只有这一处（`agent/update` 路由已退役，`vdfs/write` 是唯一写入路径），
 /// 分歧在结构上写不出来，因此这里直接断言合并行为本身。
 #[tokio::test]
 async fn write_merges_metadata_shallowly() {
@@ -878,7 +878,7 @@ async fn write_merges_metadata_shallowly() {
     .into_write()
     .unwrap();
 
-    let s = p.session_of("s1").await.unwrap();
+    let s = p.agent_of("s1").await.unwrap();
     assert_eq!(s.metadata["workdir"], serde_json::json!("/new"));
     assert_eq!(
         s.metadata["agent_id"],
@@ -890,7 +890,7 @@ async fn write_merges_metadata_shallowly() {
 }
 
 #[tokio::test]
-async fn model_cannot_create_or_mutate_session_policy_metadata() {
+async fn model_cannot_create_or_mutate_agent_policy_metadata() {
     let (_dir, p) = fixture();
     p.dispatch(
         &manager_vctx(),
@@ -902,7 +902,7 @@ async fn model_cannot_create_or_mutate_session_policy_metadata() {
     )
     .await
     .unwrap();
-    let before = p.session_of("s1").await.unwrap().metadata;
+    let before = p.agent_of("s1").await.unwrap().metadata;
     let req: std::sync::Arc<dyn PluginInvokeRequest> =
         std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
     req.set(
@@ -927,9 +927,9 @@ async fn model_cannot_create_or_mutate_session_policy_metadata() {
             .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
-    assert_eq!(p.session_of("s1").await.unwrap().metadata, before);
+    assert_eq!(p.agent_of("s1").await.unwrap().metadata, before);
     assert!(matches!(
-        p.session_of("s2").await,
+        p.agent_of("s2").await,
         Err(VdfsError::NotFound(_))
     ));
 }
@@ -963,7 +963,7 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
     for body in [
         r#"{"content":"x","id":"forged"}"#,
         r#"{"content":"x","role":"assistant"}"#,
-        r#"{"content":"x","principal":{"kind":"legacy","id":"session/main"}}"#,
+        r#"{"content":"x","principal":{"kind":"legacy","id":"agent/main"}}"#,
         r#"{"content":"x","type":"skeleton"}"#,
         r#"{"content":"x","status":"streaming"}"#,
         r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,
@@ -981,11 +981,11 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
         assert!(matches!(err, VdfsError::Invalid(_)), "{body}: {err:?}");
     }
     assert!(p.inbox_items("s1").await.is_empty(), "被拒写入不得入队");
-    assert!(p.session_of("s1").await.unwrap().messages.is_empty());
+    assert!(p.agent_of("s1").await.unwrap().messages.is_empty());
 }
 
 #[tokio::test]
-async fn session_metadata_authority_cannot_be_spoofed_through_request_metadata() {
+async fn agent_metadata_authority_cannot_be_spoofed_through_request_metadata() {
     let (_dir, p) = fixture();
     let req: std::sync::Arc<dyn PluginInvokeRequest> =
         std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::from_parts(
@@ -1017,13 +1017,13 @@ async fn session_metadata_authority_cannot_be_spoofed_through_request_metadata()
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
     assert!(matches!(
-        p.session_of("s1").await,
+        p.agent_of("s1").await,
         Err(VdfsError::NotFound(_))
     ));
 }
 
 #[tokio::test]
-async fn trusted_internal_authority_only_creates_a_named_session() {
+async fn trusted_internal_authority_only_creates_a_named_agent() {
     let (_dir, p) = fixture();
     p.dispatch(
         &manager_vctx(),
@@ -1049,7 +1049,7 @@ async fn trusted_internal_authority_only_creates_a_named_session() {
             "child",
             VdfsRequest::Write {
                 content: VdfsContent::text(
-                    r#"{"metadata":{"parent_session_id":"parent","title":"子会话"}}"#,
+                    r#"{"metadata":{"parent_agent_id":"parent","title":"子会话"}}"#,
                 )
                 .with_create(),
             },
@@ -1059,7 +1059,7 @@ async fn trusted_internal_authority_only_creates_a_named_session() {
         .into_write()
         .unwrap();
     assert!(created.created);
-    let before = p.session_of("child").await.unwrap().metadata;
+    let before = p.agent_of("child").await.unwrap().metadata;
     for (path, content) in [
         ("child", VdfsContent::text(r#"{"title":"覆盖"}"#)),
         (
@@ -1073,7 +1073,7 @@ async fn trusted_internal_authority_only_creates_a_named_session() {
             .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
-    assert_eq!(p.session_of("child").await.unwrap().metadata, before);
+    assert_eq!(p.agent_of("child").await.unwrap().metadata, before);
 }
 
 /// 配置写入：校验先于一切（字段级错误），坏值不会改动内存。
@@ -1128,13 +1128,13 @@ async fn config_mutation_requires_a_trusted_manager() {
 
 // ==================== 会话记忆地址已迁出 ====================
 
-/// 旧地址 `<根>/session/<id>/MEMORY.md` 不再由 session 插件服务：
-/// 会话记忆归 memory 插件，地址是 `<根>/memory/SESSION.md`。
+/// 旧地址 `<根>/agent/<id>/MEMORY.md` 不再由 agent 插件服务：
+/// 会话记忆归 memory 插件，地址是 `<根>/memory/AGENT.md`。
 #[tokio::test]
-async fn legacy_session_memory_address_is_retired() {
+async fn legacy_agent_memory_address_is_retired() {
     let (_dir, p) = fixture();
     let id = unique_id("memory-retired");
-    p.save_session(&Session::new(&id)).await.unwrap();
+    p.save_agent(&Agent::new(&id)).await.unwrap();
     let path = format!("{id}/MEMORY.md");
 
     assert!(p.dispatch(&vctx(), &path, STAT).await.is_err());
@@ -1155,13 +1155,13 @@ async fn legacy_session_memory_address_is_retired() {
 
 /// 新建会话的 id 是**短 GUID**（8 位十六进制）。
 ///
-/// 会话 id 直接出现在用户视野里——它是 VDFS 目录名（`.symbio/session/<id>`），
+/// 会话 id 直接出现在用户视野里——它是 VDFS 目录名（`.symbio/agent/<id>`），
 /// 列表与地址栏都要读。此前是 36 字符带连字符的完整 UUID，与项目既有的两处
 /// 短 id 约定（`turn::llm_short_id` / `vdfs_service::entry::auto_id`）不一致。
 ///
 /// 这条测试盯的是**形状**：一旦有人改回长 UUID，这里立刻红。
 #[tokio::test]
-async fn new_session_id_is_a_short_guid() {
+async fn new_agent_id_is_a_short_guid() {
     let (_dir, p) = fixture();
     let content = VdfsContent {
         create: true,
@@ -1185,7 +1185,7 @@ async fn new_session_id_is_a_short_guid() {
 
     // 生成后确实落了盘：能按这个 id 读回会话
     assert!(
-        p.get_store().await.unwrap().session_dir(&id).is_some(),
+        p.get_store().await.unwrap().agent_dir(&id).is_some(),
         "新会话目录应按 id 建出"
     );
 }
@@ -1195,7 +1195,7 @@ async fn new_session_id_is_a_short_guid() {
 /// 每条都落在**不同工作区**：同一工作区的匿名新建会复用既有会话（一工作区一
 /// 活跃会话），那是另一条语义，不是 id 生成器的能力。
 #[tokio::test]
-async fn new_session_ids_are_distinct() {
+async fn new_agent_ids_are_distinct() {
     let (_dir, p) = fixture();
     let mut ids = std::collections::HashSet::new();
     for i in 0..32 {
@@ -1221,7 +1221,7 @@ async fn new_session_ids_are_distinct() {
     assert_eq!(ids.len(), 32);
 }
 
-// ==================== 转写区段（`<根>/session/<id>/message`）的两个入口 ====================
+// ==================== 转写区段（`<根>/agent/<id>/message`）的两个入口 ====================
 //
 // 消息**改写 / 截断**各有 VDFS action（`update_message` /
 // `chat/delete_message`），2026-09-18 迁到 VDFS：
@@ -1249,7 +1249,7 @@ async fn new_session_ids_are_distinct() {
 /// 先种一条开场事件（给 `message.added` 立溯源锚——空切片上变更事实按口径
 /// 不落格），再落诞生事实。开场事件**不带节点 id**：它只当锚，不该在投影里
 /// 多出一条虚构发言（转写列表 = `m0..mN`）。
-async fn seed_messages(p: &SessionPlugin, id: &str, texts: &[&str]) {
+async fn seed_messages(p: &AgentPlugin, id: &str, texts: &[&str]) {
     let nodes: Vec<cm::ChatNode> = texts
         .iter()
         .enumerate()
@@ -1271,12 +1271,12 @@ async fn seed_messages(p: &SessionPlugin, id: &str, texts: &[&str]) {
 
 /// 直接落一棵给定的节点树（可带 `parent_id`）——`expand_skeleton` 之类
 /// 需要父子结构的用例用它；`seed_messages` 是它的扁平特例。
-async fn seed_nodes(p: &SessionPlugin, id: &str, nodes: Vec<cm::ChatNode>) {
-    let s = Session::new(id);
-    p.save_session(&s).await.unwrap();
+async fn seed_nodes(p: &AgentPlugin, id: &str, nodes: Vec<cm::ChatNode>) {
+    let s = Agent::new(id);
+    p.save_agent(&s).await.unwrap();
     let store = p.get_store().await.unwrap();
-    let Some(dir) = store.session_dir(id) else {
-        panic!("会话目录未建出（save_session 应已创建）");
+    let Some(dir) = store.agent_dir(id) else {
+        panic!("会话目录未建出（save_agent 应已创建）");
     };
     {
         use symbio_platform::kernel::store::Store as _;
@@ -1311,7 +1311,7 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
         .get_store()
         .await
         .unwrap()
-        .session_dir(&id)
+        .agent_dir(&id)
         .expect("会话目录")
         .join(crate::paths::V2_WAL_FILE);
     let before = std::fs::read(&wal).expect("读取事实源");
@@ -1361,7 +1361,7 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
 }
 
 /// 种一条带 wire id 的工具卡；恢复动作认的是 wire id，不是节点地址。
-async fn seed_resumable_tool(p: &SessionPlugin, id: &str) {
+async fn seed_resumable_tool(p: &AgentPlugin, id: &str) {
     use symbio_platform::kernel::event::{Entity, Event, Verb};
     use symbio_platform::kernel::store::Store as _;
 
@@ -1370,7 +1370,7 @@ async fn seed_resumable_tool(p: &SessionPlugin, id: &str) {
         .get_store()
         .await
         .unwrap()
-        .session_dir(id)
+        .agent_dir(id)
         .expect("会话目录");
     let fs = crate::store::EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE))
         .expect("打开事实源失败");
@@ -1424,7 +1424,7 @@ async fn seed_resumable_tool(p: &SessionPlugin, id: &str) {
 }
 
 /// 转写列表里现有哪几条（经 VDFS 的 `消息` 列表，即使用方看到的那一份）。
-async fn transcript_ids(p: &SessionPlugin, id: &str) -> Vec<String> {
+async fn transcript_ids(p: &AgentPlugin, id: &str) -> Vec<String> {
     p.dispatch(&vctx(), &message_dir_path(id), LIST)
         .await
         .unwrap()
@@ -1441,11 +1441,11 @@ async fn transcript_ids(p: &SessionPlugin, id: &str) -> Vec<String> {
 /// 分发层的事，不在这里发生（见 `VdfsChange` 的文档）。
 ///
 /// 与「订阅进程级全局总线再过滤」相比有两点，都是**变简单**：
-/// - 订阅表是**本插件实例**的（`SessionPlugin::change_subs`），不是进程级全局表，
-///   因此不必按 `session_id` 过滤——并行用例互不干扰；
+/// - 订阅表是**本插件实例**的（`AgentPlugin::change_subs`），不是进程级全局表，
+///   因此不必按 `agent_id` 过滤——并行用例互不干扰；
 /// - 收的是 `VdfsChange`（`path` + 可选 `data`），不必拆信封，也不必
 ///   为「通道满 → resync」准备容量。
-fn watch_changes(p: &SessionPlugin) -> std::sync::Arc<std::sync::Mutex<Vec<VdfsChange>>> {
+fn watch_changes(p: &AgentPlugin) -> std::sync::Arc<std::sync::Mutex<Vec<VdfsChange>>> {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let sink = seen.clone();
     p.change_subs.watch(
@@ -1460,7 +1460,7 @@ fn watch_changes(p: &SessionPlugin) -> std::sync::Arc<std::sync::Mutex<Vec<VdfsC
 /// 生产里这一格由 `loop::stage::prepare` 落（新根的 id 到备输入那一步才存在），
 /// 本文件只需要它的**结果**——事实源上有并列的两支。溯源锚取切片末尾那条的 seq
 /// （I2：断言类事件必须带一个存在且不超前的锚）。
-async fn seed_branch_fact(p: &SessionPlugin, id: &str, of: &str, into: &str) {
+async fn seed_branch_fact(p: &AgentPlugin, id: &str, of: &str, into: &str) {
     use symbio_platform::kernel::event::{Entity, Seq, Verb};
     use symbio_platform::kernel::store::Store as _;
     use symbio_plugin_api::events::EVENT_SCOPE_BRANCH;
@@ -1468,7 +1468,7 @@ async fn seed_branch_fact(p: &SessionPlugin, id: &str, of: &str, into: &str) {
         .get_store()
         .await
         .unwrap()
-        .session_dir(id)
+        .agent_dir(id)
         .expect("会话目录");
     let fs = crate::store::EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE))
         .expect("打开事实源失败");
@@ -1492,14 +1492,14 @@ async fn seed_branch_fact(p: &SessionPlugin, id: &str, of: &str, into: &str) {
 }
 
 /// 事实源里出现过哪些事件 kind（分支切换的判据是「多了一条什么、没多出一条什么」）。
-async fn fact_kinds(p: &SessionPlugin, id: &str) -> Vec<String> {
+async fn fact_kinds(p: &AgentPlugin, id: &str) -> Vec<String> {
     use symbio_platform::kernel::event::Seq;
     use symbio_platform::kernel::store::Store as _;
     let dir = p
         .get_store()
         .await
         .unwrap()
-        .session_dir(id)
+        .agent_dir(id)
         .expect("会话目录");
     crate::store::EventWalStore::open_readonly(dir.join(crate::paths::V2_WAL_FILE))
         .expect("只读打开事实源失败")
@@ -1511,7 +1511,7 @@ async fn fact_kinds(p: &SessionPlugin, id: &str) -> Vec<String> {
 
 /// 切换分支（`action(<id>/message/<mid>, "switch_branch", {to})`）的回执。
 async fn switch_branch(
-    p: &SessionPlugin,
+    p: &AgentPlugin,
     id: &str,
     mid: &str,
     payload: Option<Value>,
@@ -1548,11 +1548,11 @@ async fn switch_branch_changes_the_reading_not_the_facts() {
         .await
         .expect("同组内切换应当生效");
     assert!(r.ok);
-    assert_eq!(r.data, Some(json!({ "session_id": id, "selected": "m1" })));
+    assert_eq!(r.data, Some(json!({ "agent_id": id, "selected": "m1" })));
 
     // 呈现读侧：两支**都在**（「看不见」≠「不存在」），只是选中态换了地方
     let list = p
-        .open_chat_session(&id)
+        .open_chat_agent(&id)
         .await
         .unwrap()
         .get_messages()
@@ -1704,7 +1704,7 @@ async fn truncate_removes_the_target_and_everything_after() {
     let changes = seen.lock().unwrap().clone();
     assert_eq!(changes.len(), 3, "被删的三条各发一条删除帧");
     for (c, expect) in changes.iter().zip(["m1", "m2", "m3"]) {
-        // 落点是那条消息**节点自身**的地址（`<sid>/message/<mid>`），身份即末段；
+        // 落点是那条消息**节点自身**的地址（`<aid>/message/<mid>`），身份即末段；
         // 删除语义在 data.status = removed
         assert_eq!(
             c.path,
@@ -1796,7 +1796,7 @@ async fn unknown_or_misplaced_action_is_not_implemented() {
 /// 转写列表一条不少（只读动作）。
 /// 展开骨架 `target` 的子树（`expand_skeleton` 动作），回执转成节点 id 列表。
 async fn expand_skeleton(
-    p: &SessionPlugin,
+    p: &AgentPlugin,
     id: &str,
     target: &str,
     payload: Option<Value>,
@@ -1979,25 +1979,25 @@ async fn expand_skeleton_rejects_malformed_params() {
 
 // ==================== 工具结果存档读段 ====================
 
-/// 写入端（`tool` 的 L0 守卫）把超限全文写进 `SESSION_VDFS` 根下的
-/// `tool_archives/<file>`——其根就是本会话的 `session_dir`。占位符印出的取回地址
-/// 经组合 VDFS 剥前缀后按 `<sid>/tool_archives/<file>` 路由到这里。本测试模拟写入
+/// 写入端（`tool` 的 L0 守卫）把超限全文写进 `AGENT_VDFS` 根下的
+/// `tool_archives/<file>`——其根就是本会话的 `agent_dir`。占位符印出的取回地址
+/// 经组合 VDFS 剥前缀后按 `<aid>/tool_archives/<file>` 路由到这里。本测试模拟写入
 /// 落点，验证会话地址面能读到**同一份物理文件**（取回链路不落空）。
 #[tokio::test]
-async fn tool_archives_read_back_via_session_address() {
+async fn tool_archives_read_back_via_agent_address() {
     let (_dir, p) = fixture();
     let id = "sess-archives";
-    let s = Session::new(id);
-    p.save_session(&s).await.unwrap();
+    let s = Agent::new(id);
+    p.save_agent(&s).await.unwrap();
 
-    // 模拟写入端：SESSION_VDFS 根 = session_dir，相对地址 tool_archives/<file>
-    let session_dir = p
+    // 模拟写入端：AGENT_VDFS 根 = agent_dir，相对地址 tool_archives/<file>
+    let agent_dir = p
         .get_store()
         .await
         .unwrap()
-        .session_dir(id)
+        .agent_dir(id)
         .expect("会话目录应已建出");
-    let archive_dir = session_dir.join("tool_archives");
+    let archive_dir = agent_dir.join("tool_archives");
     tokio::fs::create_dir_all(&archive_dir).await.unwrap();
     let file = "tool_1700000000123_9100_ab12cd34.txt";
     let full_text = "这是超限工具结果的全文存档，应当能被取回。\nline2\nline3";
@@ -2005,7 +2005,7 @@ async fn tool_archives_read_back_via_session_address() {
         .await
         .unwrap();
 
-    // 取回：会话地址面 <sid>/tool_archives/<file>（组合 VDFS 剥掉虚拟根 + session 前缀后）
+    // 取回：会话地址面 <aid>/tool_archives/<file>（组合 VDFS 剥掉虚拟根 + agent 前缀后）
     let addr = format!("{id}/tool_archives/{file}");
     let read = p
         .dispatch(&vctx(), &addr, READ)
@@ -2073,8 +2073,8 @@ const DEL: VdfsRequest = VdfsRequest::Delete { recursive: false };
 const UNWATCH: VdfsRequest = VdfsRequest::Unwatch;
 
 /// 造一个带 workdir 的会话。
-async fn seed(p: &SessionPlugin, id: &str, workdir: &str) -> Session {
-    let mut s = Session::new(id);
+async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {
+    let mut s = Agent::new(id);
     s.metadata = serde_json::json!({
         "workdir": workdir,
         "agent_id": "a1",
@@ -2083,7 +2083,7 @@ async fn seed(p: &SessionPlugin, id: &str, workdir: &str) -> Session {
         "risk_level": "medium",
         "title": format!("{id}-title"),
     });
-    p.save_session(&s).await.unwrap();
+    p.save_agent(&s).await.unwrap();
     s
 }
 
@@ -2095,14 +2095,14 @@ async fn history_lists_same_workspace_packed_only() {
     seed(&p, "live", "/ws/a").await;
     let mut archived = seed(&p, "archived", "/ws/a").await;
     archived.metadata["packed"] = serde_json::json!(true);
-    p.save_session(&archived).await.unwrap();
+    p.save_agent(&archived).await.unwrap();
     // 别的工区的归档与「无 workdir」的归档都不属于 /ws/a 的历史
     let mut other = seed(&p, "other", "/ws/b").await;
     other.metadata["packed"] = serde_json::json!(true);
-    p.save_session(&other).await.unwrap();
-    let mut default_ws = Session::new("default-ws");
+    p.save_agent(&other).await.unwrap();
+    let mut default_ws = Agent::new("default-ws");
     default_ws.metadata = serde_json::json!({ "packed": true });
-    p.save_session(&default_ws).await.unwrap();
+    p.save_agent(&default_ws).await.unwrap();
 
     let listed: Vec<String> = p
         .dispatch(&vctx(), "live/history", LIST)
@@ -2165,7 +2165,7 @@ async fn history_lists_same_workspace_packed_only() {
 
 /// 会话内部目录清单里出现 `history` 段（「进入下一级」能看到历史打包会话页）。
 #[tokio::test]
-async fn session_internal_dirs_include_history() {
+async fn agent_internal_dirs_include_history() {
     let (_dir, p) = fixture();
     seed(&p, "s1", "/ws/a").await;
     let names: Vec<String> = p
@@ -2187,10 +2187,10 @@ async fn session_internal_dirs_include_history() {
 #[tokio::test]
 async fn root_list_titles_are_agent_names() {
     let (_dir, p) = fixture();
-    seed(&p, "alpha-session", "/projects/alpha").await;
-    let mut plain = Session::new("plain");
+    seed(&p, "alpha-agent", "/projects/alpha").await;
+    let mut plain = Agent::new("plain");
     plain.metadata = serde_json::json!({});
-    p.save_session(&plain).await.unwrap();
+    p.save_agent(&plain).await.unwrap();
 
     let listed = p
         .dispatch(&vctx(), "", LIST)
@@ -2204,9 +2204,9 @@ async fn root_list_titles_are_agent_names() {
             .find(|i| i.node.name == id)
             .unwrap_or_else(|| panic!("清单里应有 {id}"))
     };
-    assert_eq!(find("alpha-session").node.title, "alpha-session-title");
+    assert_eq!(find("alpha-agent").node.title, "alpha-agent-title");
     assert_eq!(find("plain").node.title, "新对话");
-    let tags = find("alpha-session").node.attributes["meta_tags"]
+    let tags = find("alpha-agent").node.attributes["meta_tags"]
         .as_array()
         .unwrap();
     assert!(
@@ -2221,14 +2221,14 @@ async fn root_list_lists_every_agent() {
     let (_dir, p) = fixture();
     let mut older = seed(&p, "older", "/ws/a").await;
     older.updated_at = 1_000;
-    p.save_session(&older).await.unwrap();
+    p.save_agent(&older).await.unwrap();
     let mut newer = seed(&p, "newer", "/ws/a").await;
     newer.updated_at = 2_000;
-    p.save_session(&newer).await.unwrap();
+    p.save_agent(&newer).await.unwrap();
     let mut archived = seed(&p, "arch", "/ws/a").await;
     archived.metadata["packed"] = serde_json::json!(true);
     archived.updated_at = 3_000;
-    p.save_session(&archived).await.unwrap();
+    p.save_agent(&archived).await.unwrap();
     seed(&p, "other", "/ws/b").await;
 
     let names: Vec<String> = p
@@ -2276,7 +2276,7 @@ async fn readonly_is_expressed_by_access_flags() {
     // 归档备份：只读（无 `w`）
     let mut s = seed(&p, "arch", "/ws/a").await;
     s.metadata["packed"] = serde_json::json!(true);
-    p.save_session(&s).await.unwrap();
+    p.save_agent(&s).await.unwrap();
     let arch = p
         .dispatch(&vctx(), "arch", STAT)
         .await
@@ -2299,16 +2299,16 @@ async fn readonly_is_expressed_by_access_flags() {
 
 /// 子会话记录也是只读：它没有 `packed`，但同样不可继续对话。
 #[tokio::test]
-async fn sub_session_nodes_are_readonly() {
+async fn sub_agent_nodes_are_readonly() {
     let (_dir, p) = fixture();
     seed(&p, "parent", "/ws/a").await;
-    // 子会话是独立会话文件 + `parent_session_id` 归属（与 workdir 无关）
-    let mut sub = Session::new("kid");
-    sub.metadata = serde_json::json!({ "parent_session_id": "parent" });
-    p.save_session(&sub).await.unwrap();
+    // 子会话是独立会话文件 + `parent_agent_id` 归属（与 workdir 无关）
+    let mut sub = Agent::new("kid");
+    sub.metadata = serde_json::json!({ "parent_agent_id": "parent" });
+    p.save_agent(&sub).await.unwrap();
 
     let node = p
-        .dispatch(&vctx(), "parent/subsession/kid", STAT)
+        .dispatch(&vctx(), "parent/subagent/kid", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2317,7 +2317,7 @@ async fn sub_session_nodes_are_readonly() {
     assert!(node.access.read, "子会话可读");
 
     let listed = p
-        .dispatch(&vctx(), "parent/subsession", LIST)
+        .dispatch(&vctx(), "parent/subagent", LIST)
         .await
         .unwrap()
         .into_list()

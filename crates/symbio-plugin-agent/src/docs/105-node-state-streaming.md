@@ -10,16 +10,16 @@ impl: done
 # 节点状态流（Node-State Streaming）—— 实时面即节点状态
 
 > 前置阅读：[VDFS 前端页面规范](../../../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范")（机制规范）、
-> [会话消息的 VDFS 化 —— 转写即列表，流式即追加](109-vdfs-session-messages.md "DE-109-vdfs-session-messages")（转写即列表）、
+> [会话消息的 VDFS 化 —— 转写即列表，流式即追加](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")（转写即列表）、
 > 环的形状与收口点见 `crates/symbio-providers/src/orchestrator/mod.rs`（会话主循环的现行 owner）。
 >
 > 本文回答一个问题：**会话的"正在发生什么"如何只由节点状态表达**，
 > 使前端不再消费任何事件序列，从而**不存在事件顺序问题**。
 >
-> - **读面**（历史）走 VDFS：`read(<根>/session/<sid>)` 一次拿整份历史，地址与 §2.1 一致。
+> - **读面**（历史）走 VDFS：`read(<根>/agent/<aid>)` 一次拿整份历史，地址与 §2.1 一致。
 > - **实时面只有一条通道**：`event_bus` 的 `kind = "vdfs"` 频道。消息**是**
-> `<根>/session/<sid>/message/<mid>` 这个文件，流式输出是该文件内容的**增长**；
-> 会话运行态是会话节点（`<根>/session/<sid>`）的 `status`。两者的**落点都是被变更
+> `<根>/agent/<aid>/message/<mid>` 这个文件，流式输出是该文件内容的**增长**；
+> 会话运行态是会话节点（`<根>/agent/<aid>`）的 `status`。两者的**落点都是被变更
 > 节点自身的地址**，都在这一条频道上，没有第二种通道。
 >
 > 信封是 **`{ path, data? }`**，**没有操作枚举**（没有 `created` / `updated` /
@@ -77,13 +77,13 @@ impl: done
 一个节点 = 一个地址 = 一份状态。会话域的全部节点：
 
 ```text
-<根>/session 会话清单（目录）
-<根>/session/<sid> 会话节点 ← 运行态的承载者
-<根>/session/<sid>/message 转写列表（集合）
-<根>/session/<sid>/message/<mid> 消息节点（列表项）
-<根>/session/<sid>/MEMORY.md 会话记忆（文件）
-<根>/session/<sid>/subsession[/<sub>] 子会话清单 / 子会话节点
-<根>/session/<sid>/workdir[/<rel>] 工作目录树
+<根>/agent 会话清单（目录）
+<根>/agent/<aid> 会话节点 ← 运行态的承载者
+<根>/agent/<aid>/message 转写列表（集合）
+<根>/agent/<aid>/message/<mid> 消息节点（列表项）
+<根>/agent/<aid>/MEMORY.md 会话记忆（文件）
+<根>/agent/<aid>/subagent[/<sub>] 子会话清单 / 子会话节点
+<根>/agent/<aid>/workdir[/<rel>] 工作目录树
 ```
 
 消息节点内部再由 `attributes.parent_id` 组织成树——**树是节点的一个属性，
@@ -91,16 +91,16 @@ impl: done
 用同一份数据同时满足。
 
 **变更的落点是节点自身的地址**：消息节点的变更落在
-`<根>/session/<sid>/message/<mid>`（**不是**目录 `<根>/session/<sid>/message`），
-会话运行态的变更落在 `<根>/session/<sid>`。地址形状统一为
-`<sid>/<集合段>/<项 id>`：会话是**容器**，其下是若干并列的**集合**（消息 / 子会话 /
+`<根>/agent/<aid>/message/<mid>`（**不是**目录 `<根>/agent/<aid>/message`），
+会话运行态的变更落在 `<根>/agent/<aid>`。地址形状统一为
+`<aid>/<集合段>/<项 id>`：会话是**容器**，其下是若干并列的**集合**（消息 / 子会话 /
 记忆 / 工作目录……），因此"哪一类集合"由**地址段**回答，机制不认识任何一类集合。
 
 ### 2.2 节点类型（taxonomy）
 
 | 节点 | `ext` | `type`（`attributes.type`） | 组合？ | 状态取值 |
 |---|---|---|---|---|
-| 会话 | `session` | — | 否（叶子 + 内部区段之父） | `working` / `active` / `failed` |
+| 会话 | `agent` | — | 否（叶子 + 内部区段之父） | `working` / `active` / `failed` |
 | 轮次 Turn | `message` | `turn` | **是**（仅分组，无正文） | `pending` → `streaming` → `completed` / `failed` |
 | 思考 Reason | `message` | `reasoning` | 否 | `pending` → `streaming` → `completed` / `failed` |
 | 正文 Text | `message` | `text` | 否 | 同上 |
@@ -198,8 +198,8 @@ data? ：业务载荷 —— 缺失 = 无载荷资源信号
 
 `path` 的取值：
 
-- 消息节点 → `<sid>/message/<mid>`（**不是**目录 `<sid>/message`）；
-- 会话节点 → `<sid>`（会话既是清单里的文件、又是容器目录，变更落点就是它自身）。
+- 消息节点 → `<aid>/message/<mid>`（**不是**目录 `<aid>/message`）；
+- 会话节点 → `<aid>`（会话既是清单里的文件、又是容器目录，变更落点就是它自身）。
 
 **没有操作枚举**——`data` 的形状决定语义，消费端按字段落地、零翻译：
 
@@ -213,7 +213,7 @@ data? ：业务载荷 —— 缺失 = 无载荷资源信号
 | 缺失 | 创建 / 删除 / 改名 / metadata | 回读 `stat` 收敛：`NotFound` 即删除 |
 
 **同帧 `delta` + `content` 是协议违例**（写入点 `Transcript::apply` 与前端落地
-`sessionTranscriptSync` 用同一条判据报错丢弃）。`delta` 与 `content` 互斥，正是
+`agentTranscriptSync` 用同一条判据报错丢弃）。`delta` 与 `content` 互斥，正是
 "帧的语义只由字段给出"的全部内容：消费端不必从帧的形状推断"该拼接还是该替换"。
 
 **载荷宽度按频率分配**：纯增量每帧都发 → 只带 `delta`；状态迁移每轮数次 → 带全量
@@ -223,7 +223,7 @@ data? ：业务载荷 —— 缺失 = 无载荷资源信号
 ### 3.3 会话节点：视图载荷与场景属性
 
 会话运行态变更的 `data` 是**全量节点视图**（`VdfsNode`），由编排层在**调用那一刻**
-从权威源构造（`session_node`，与 `stat` 同一构造点）——不是缓存的旧副本，
+从权威源构造（`agent_node`，与 `stat` 同一构造点）——不是缓存的旧副本，
 因此消费端**零回读**就地收敛。视图缺席（会话已删、取不到）⇒ 退化为**无载荷变更**，
 消费端回读 `stat` 得 `NotFound` 即删除。
 
@@ -240,7 +240,7 @@ attributes.error = "<面向用户的错误短消息>" // 仅 failed 时存在
  （能力收集失败、provider 解析失败、transport 级失败）——此时没有任何失败节点
  可承载错误。它是节点的属性，不是一条平行事件，也不是前端平行状态。
 
-会话节点的 `data` **不带正文**：`read(<根>/session/<sid>)` 才是历史读入口（整份会话
+会话节点的 `data` **不带正文**：`read(<根>/agent/<aid>)` 才是历史读入口（整份会话
 JSON）；视图足以表达状态，正文由消息集合承载（§9）。
 
 ---
@@ -267,7 +267,7 @@ JSON）；视图足以表达状态，正文由消息集合承载（§9）。
  跨重连丢帧不产生乱序，只产生"少一次状态"——由 resync + 整份重读修复（§8 #20）。
 2. **快照不得降级运行态**。`list` 的快照可能比在途变更旧，因此「快照只能把
  `active` 升级为 `working`，不得把 `working` 降级」这条规则保留
- （`stores/sessions.ts::refreshList` 只做 `false → true` 的升级，降级交给节点状态变更）。
+ （`stores/agents.ts::refreshList` 只做 `false → true` 的升级，降级交给节点状态变更）。
 3. **纯增量依赖路径级串行**：同一节点的正文只由单一写入者（`Transcript`）追加；
  `Transcript::deliver` 的合帧只合并**相邻**的增量，不改变先后（§10.2）。
 
@@ -295,12 +295,12 @@ JSON）；视图足以表达状态，正文由消息集合承载（§9）。
 ```text
 kind = "vdfs" 变更（唯一实时通道，消费端按作用域订阅）
  │
- ├─ <根>/session/<sid> ← stores/sessionNodeSync（directChildren）
- │ ├─ data = VdfsNode → applySessionState(sid, node) （零回读）
+ ├─ <根>/agent/<aid> ← stores/agentNodeSync（directChildren）
+ │ ├─ data = VdfsNode → applyAgentState(aid, node) （零回读）
  │ └─ data 缺失 → 回读 stat：NotFound 即移除；
  │ 其余防抖重拉清单（800ms）
  │
- └─ <根>/session/<sid>/message/** ← stores/sessionTranscriptSync
+ └─ <根>/agent/<aid>/message/** ← stores/agentTranscriptSync
  ├─ delta 有 → 尾部拼接（零回读；id 未知才回读补身份）
  ├─ content 有 → 整条替换（零回读）
  └─ status = removed → 就地移除
@@ -316,7 +316,7 @@ kind = "vdfs" 变更（唯一实时通道，消费端按作用域订阅）
 此外通道上还有**资源**变更（创建 / 删除 / 改名 / 标题 / metadata）。它们发生在
 **没有在途轮次**时，并且是粗粒度的：收敛方式统一为**回读 / 重拉清单**
 （幂等 ⇒ 无序无害）。因此资源信号**不带载荷**——消费端只要"变了"这个事实，
-不必逐字段合并（§11，另见 `stores/sessionNodeSync.ts` 模块文档）。
+不必逐字段合并（§11，另见 `stores/agentNodeSync.ts` 模块文档）。
 
 两个消费者**互不重叠**：会话叶子的**运行态**归会话节点订阅，**资源**归清单订阅，
 **转写**归转写订阅。重叠会让同一份状态被写两次。
@@ -469,7 +469,7 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
 | 14 | 长会话触发压缩时 | 消息流里出现「上下文压缩」节点：运行中脉动 + 已用秒数，完成后显示"已压缩上下文（X → Y 条）"（§8 #15） |
 | 15 | 压缩请求的内容 | 历史以**对话形态**下发（不是 JSON 转储），末尾一条压缩指令（§8 #16） |
 | 16 | 压缩失败 | 失败是产物（`stamp.failure = compression`），`error` + `meta.failure_class` 写明**原因**（如 `non_retryable_context_length`）（§8 #17） |
-| 17 | 压缩连续失败 | **已有**：两行债 id 按前缀指纹派生，同一前缀判死后其后轮次收束在同一把键上，不再重付摘要请求（`t18` 契约 E + 读数块）；仍不落 `session.consolidated` |
+| 17 | 压缩连续失败 | **已有**：两行债 id 按前缀指纹派生，同一前缀判死后其后轮次收束在同一把键上，不再重付摘要请求（`t18` 契约 E + 读数块）；仍不落 `agent.consolidated` |
 | 18 | 压缩失败后的历史 | **一条不动**：失败轮不落快照，消息列表保持调用前状态 |
 | 19 | 压缩失败后重试 | **已有**：读出口恰有一个 `Failed` 压缩节点、`actions` 含 `retry_compaction`；发 `retry_compaction` ⇒ 删失败产物、换纪元重压（`t18` 契约 F） |
 
@@ -485,20 +485,20 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
  `switch (event.type)`。
 5. **派生是纯函数**：等待审批、活动文字、可重试性都由节点表算出，不记录"历史事件"。
 6. **补丁与变更同生共死**：任何送达前端的会话状态变化都必须经同一个出口
- （后端 `emit_session_state`），漏发即 UI 永久停在旧状态且无人纠正。
+ （后端 `emit_agent_state`），漏发即 UI 永久停在旧状态且无人纠正。
 7. **`completed` 不再坍缩为 `active`**：消息状态原样透传，消费端不做还原。
 8. **会话状态词只有三个**：`working` / `active` / `failed`——不为会话造 `pending` /
  `completed`（它没有"未开始"与"已结束"）。
 9. **失败是状态不是标志**：不再有 `last_failed` 布尔。
 10. **实时面只有一条通道**（`kind = "vdfs"`），两条事实各是一个节点：
- 消息**是** `<根>/session/<sid>/message/<mid>` 这个**文件**（流式 = 它的内容增长，
- `data` 带 `delta`），会话运行态是会话节点（`<根>/session/<sid>`）的 `status`
+ 消息**是** `<根>/agent/<aid>/message/<mid>` 这个**文件**（流式 = 它的内容增长，
+ `data` 带 `delta`），会话运行态是会话节点（`<根>/agent/<aid>`）的 `status`
  （`data` = `VdfsNode`，与 `stat` 同源）。**顺序是节点属性**（`ChatNode.seq`），
  与到达顺序无关——两个并行工具的变更**混着到**、后生成的**先到**，显示都正确，
  因为每条变更都指向一个明确的 `path`。因此**不需要第二种通道**。判断「本轮 /
  子会话结束」看会话节点的 `status`（不再有 `Status idle` 帧可等），**不是**根 Turn
- 的终态（一轮里它会多次定格）。旧事件频道（`kind = "session"`）已整体废除——前端
- （`stores/sessionNodeSync.ts` / `composables/useVdfs.ts`）、CLI（`apps/cli/src/client.rs`）
+ 的终态（一轮里它会多次定格）。旧事件频道（`kind = "agent"`）已整体废除——前端
+ （`stores/agentNodeSync.ts` / `composables/useVdfs.ts`）、CLI（`apps/cli/src/client.rs`）
  与子智能体转播（`agent/host/subagent.rs`）三处消费者都订同一条 `EVENT_BUS_KIND_VDFS` 变更。
 11. **ToolCall 的 `streaming` 覆盖执行窗口**：`finalize_assistant_turn` 不得提前定格；
  每个 ToolCall 都必须以终态收场（未执行者收口为 `Completed` +
@@ -569,7 +569,7 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
  工具响应透传子会话的增量帧。两个位置由消费方数量决定）。
  消费端按 `type` / `role` 猜"该追加还是该替换"是错误来源：实测曾把
  `role = tool` 的流式响应当成全量重发，正文被**最后一片**覆盖——工具卡片
- 有请求、响应是空的。落地动作与字段**一一对应**（`sessionTranscriptSync` 的落地口
+ 有请求、响应是空的。落地动作与字段**一一对应**（`agentTranscriptSync` 的落地口
  按字段分派），中间不得再插一层"合并"。
 28. **投递可以合帧，但正文不得少一个字符；分级与折行只作用于日志**：
  `Transcript::deliver` 只把**相邻的同节点纯增量**在 `DELIVER_WINDOW_MS` 内合成
@@ -586,10 +586,10 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
 | 项 | 说明 |
 |---|---|
 | 会话节点状态无独立版本号 | 依赖 §4.2 的三条假设。加 `rev` 需要跨进程单调时钟，收益不足以抵消脆弱性——宁可把假设写清楚 |
-| 会话节点载荷是**视图**、不是正文 | 会话节点的 `data` 是 `VdfsNode`（状态 / 结局 / 标题 / 计数），`read(<根>/session/<sid>)` 才是历史读入口（整份会话 JSON）。视图足以表达状态，正文由消息集合承载 |
+| 会话节点载荷是**视图**、不是正文 | 会话节点的 `data` 是 `VdfsNode`（状态 / 结局 / 标题 / 计数），`read(<根>/agent/<aid>)` 才是历史读入口（整份会话 JSON）。视图足以表达状态，正文由消息集合承载 |
 | 资源信号**不带载荷** | 创建 / 删除 / 改名 / metadata 是粗粒度的，消费端本来就要重拉清单；捎带快照只会让每个消费端都背一次"逐字段合并"的成本。运行态的视图则必须带——它是最需要即时的路径（§11） |
 | `attributes.outcome` 是场景字段 | VDFS 只透传（与 `message_count` / `meta_tags` 同一手法），不构成机制新增 |
-| 订阅是**全局广播**，订阅表没有会话过滤位 | `fan_out` 把每帧 `clone` 后交给**全部**订阅者，归属由帧里的 `session_id` 给出。这是**有意**的：CLI 靠它「订阅一次覆盖所有会话、切会话不必重连」，前端靠它显示后台会话进度。代价是单会话消费端收全量帧——目前唯一真正吃亏的是 `agent/host/subagent.rs` 的转播桥（每个子会话一条订阅，N 个子智能体并行时是 N 个订阅者 × (N+1) 个会话的帧投递，投递还含克隆）。**已知的收窄方向（记录备将来，不是待办）**：给订阅加一个**可选**的会话作用域；**不能改成必填**——那会让 CLI 的「切会话不必重连」与前端的多会话收敛一起退化。等真的观察到帧投递成为热点再做 |
+| 订阅是**全局广播**，订阅表没有会话过滤位 | `fan_out` 把每帧 `clone` 后交给**全部**订阅者，归属由帧里的 `agent_id` 给出。这是**有意**的：CLI 靠它「订阅一次覆盖所有会话、切会话不必重连」，前端靠它显示后台会话进度。代价是单会话消费端收全量帧——目前唯一真正吃亏的是 `agent/host/subagent.rs` 的转播桥（每个子会话一条订阅，N 个子智能体并行时是 N 个订阅者 × (N+1) 个会话的帧投递，投递还含克隆）。**已知的收窄方向（记录备将来，不是待办）**：给订阅加一个**可选**的会话作用域；**不能改成必填**——那会让 CLI 的「切会话不必重连」与前端的多会话收敛一起退化。等真的观察到帧投递成为热点再做 |
 | 投递合帧的延迟 | `DELIVER_WINDOW_MS` 的窗口过期由**每一帧到达时**检查（无后台定时器），因此最坏情形是"一段增长的最后一帧晚于窗口到达"；而一段增长的两个端点（首帧与终态帧）都不进窗口 ⇒ 没有内容会被无限期扣住（§10.2） |
 | 核心日志的分级 + 增量折行 | 默认输出只剩**骨架**（出现 / 终态 / 等待用户 / 删除），过程细节（`Update` 帧与折行统计）要 `--verbose` 才。代价是"某一帧长什么样"不再直接可见；换来的是时间线重新可读（§10）。需要逐帧细节时按节点 `id` 去同一节点的变更里取，不靠日志 |
 
@@ -718,7 +718,7 @@ stderr 的行数**——`seq` 分配、载荷、投递一个字节都没变（§
 | 资源（创建 / 删除 / 改名 / 标题 / metadata） | **无载荷** | 回读 `stat` 分辨删除；其余防抖重拉清单 |
 
 **运行态为什么带视图**：状态迁移是最需要即时的路径，而视图在**调用那一刻**从权威源
-构造（`session_node`，与 `stat` 同一构造点），不是缓存副本 ⇒ 一次状态迁移零回读。
+构造（`agent_node`，与 `stat` 同一构造点），不是缓存副本 ⇒ 一次状态迁移零回读。
 丢一次不要紧——状态幂等，下一次 `list` / 回读收敛。
 
 **资源为什么无载荷**：改名 / metadata 写入是**粗粒度**的，消费方本来就按"重拉清单"

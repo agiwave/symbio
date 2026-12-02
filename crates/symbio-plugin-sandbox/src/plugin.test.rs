@@ -46,8 +46,8 @@ fn test_plugin() -> Arc<SandboxPlugin> {
 fn test_plugin_in(dir: std::path::PathBuf) -> Arc<SandboxPlugin> {
     let legacy = dir
         .parent()
-        .map(|parent| parent.join(PLUGIN_ID_SESSION))
-        .unwrap_or_else(|| dir.join(PLUGIN_ID_SESSION));
+        .map(|parent| parent.join(PLUGIN_ID_AGENT))
+        .unwrap_or_else(|| dir.join(PLUGIN_ID_AGENT));
     let grants = Arc::new(GrantStore::load(&dir, &legacy));
     Arc::new(SandboxPlugin {
         dir: PluginDir::at(dir, PLUGIN_ID_SANDBOX),

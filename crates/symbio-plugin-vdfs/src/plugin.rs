@@ -97,7 +97,7 @@ impl Plugin for VdfsPlugin {
         let parent = self.get_parent().await;
         let fs = host::resolve_fs(parent.as_ref(), &ctx).await;
 
-        // 前端给的是**展示地址**（如 `.vdfsv2/session/x` 或 `README.md`），门面按前缀
+        // 前端给的是**展示地址**（如 `.vdfsv2/agent/x` 或 `README.md`），门面按前缀
         // 分流；运行时状态（workdir）仍要透传，物理层据此解析相对地址。
         let params = host::call_params(&ctx);
 

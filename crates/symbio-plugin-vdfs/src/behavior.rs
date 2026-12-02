@@ -2,7 +2,7 @@
 //!
 //! ## 它替掉的是哪一段
 //!
-//! 工作目录变更账（`symbio_plugin_session::projections::changes`）认的是「这次写属于
+//! 工作目录变更账（`symbio_plugin_agent::projections::changes`）认的是「这次写属于
 //! 哪种动作」。如果只能按**工具名**认——`match tool { "vdfs_write" => …, "vdfs_edit" => … }`
 //! ——那么这张表既不属于任何插件、又必须跟着工具改，正是要消灭的形态。
 //!

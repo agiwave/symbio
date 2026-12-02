@@ -226,11 +226,11 @@ test('--check：漂移即非零退出（CI 用），且不写盘', () => {
 test('RF-004 源码注释：手工地址按登记表唯一识别后自动接管（补编号标题 + 重算成本文件相对地址）', () => {
   const base = caseRoot({
     'docs/007-task/001.md': taskDoc('T-001'),
-    'crates/symbio-plugin-session/src/x.rs': ['//! 会话见 [[T-001]] 与', '// 详见 [会话总纲](../docs/007-task/001.md)（多一层 `../` 也认）。', ''].join('\n'),
+    'crates/symbio-plugin-agent/src/x.rs': ['//! 会话见 [[T-001]] 与', '// 详见 [会话总纲](../docs/007-task/001.md)（多一层 `../` 也认）。', ''].join('\n'),
   })
   const r = runGenDocRefs([`--root=${base}`])
   assert.equal(r.code, 0, out(r))
-  const text = read(base, 'crates/symbio-plugin-session/src/x.rs')
+  const text = read(base, 'crates/symbio-plugin-agent/src/x.rs')
   // 标签即编号：身份已在标签上 ⇒ 只重算地址，不加标题（同 md 侧的身份载体形态）
   assert.match(text, /\[T-001\]\(\.\.\/\.\.\/\.\.\/docs\/007-task\/001\.md\)/, '标签即编号 ⇒ 不加标题，只重算地址')
   // 自由文字标签的手工地址：**自动接管**（不是判红）——文档正文明文地址判 RF-003

@@ -16,13 +16,13 @@ describe('审批范围读侧 schema', () => {
   })
 
   it('只接收闭集已知词并去重，once 的可用性由消费方保证', () => {
-    expect(APPROVAL_SCOPES).toEqual(['once', 'session', 'permanent'])
+    expect(APPROVAL_SCOPES).toEqual(['once', 'agent', 'permanent'])
     expect(approvalScopesOf(['permanent', 'future_scope', 'once', 'permanent'])).toEqual([
       'permanent',
       'once',
     ])
-    expect(isApprovalScope('session')).toBe(true)
-    expect(isApprovalScope('SESSION')).toBe(false)
+    expect(isApprovalScope('agent')).toBe(true)
+    expect(isApprovalScope('AGENT')).toBe(false)
   })
 })
 

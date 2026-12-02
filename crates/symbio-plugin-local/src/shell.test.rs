@@ -241,7 +241,7 @@ fn output_truncation_keeps_utf8_characters_intact() {
     );
 }
 
-/// 会话内执行：返回工具结果本身（不再是 `Session` 通道），完整输出在 `output` 字段里。
+/// 会话内执行：返回工具结果本身（不再是 `Agent` 通道），完整输出在 `output` 字段里。
 #[tokio::test]
 async fn execute_returns_data_payload_with_full_output() {
     let tool = ShellTool::new(Arc::new(SecurityPolicy::default()), 60);

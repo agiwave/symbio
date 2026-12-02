@@ -62,7 +62,7 @@ const REGISTERED_EVENT = {
 };
 
 /** 未注册的事件——用来做「靶子计数不增」的负向自检。 */
-const IDLE_EVENT = { event: 'SessionEnd', data: { reason: 't69 done' } };
+const IDLE_EVENT = { event: 'AgentEnd', data: { reason: 't69 done' } };
 
 export default defineCase(
   'T69 通道面路由级：hook 三路由 + telegram 本地三路由经 gateway 直发（Model 裸调用到不了 home）',
@@ -86,7 +86,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 't69',
+      agent: 't69',
       gatewayPort: GATEWAY_PORT,
     });
     try {
@@ -107,7 +107,7 @@ export default defineCase(
 
       // ② 负向基线：未注册事件 fire → 默认输出（「不否决主流程」的旁路观察者语义），
       //    且靶子**一次都没被打到**。
-      const idle = await cli.invoke('hook/fire', { session_id: 't69', event: IDLE_EVENT });
+      const idle = await cli.invoke('hook/fire', { agent_id: 't69', event: IDLE_EVENT });
       assertEq(idle.status, 200, `hook/fire 应 200（实得 ${idle.status}）`);
       // 逐字段比（`assertEq` 对对象走 JSON.stringify，键序敏感，不可直接比整包）
       const idleOut = idle.body?.data ?? {};
@@ -131,7 +131,7 @@ export default defineCase(
 
       // ⑤ 正向：fire 已注册事件 → 靶子收到一次 POST，正文是本次事件 JSON；
       //    回包 context 带上靶子的回答（钩子输出经路由透传给调用方）。
-      const fired = await cli.invoke('hook/fire', { session_id: 't69', event: REGISTERED_EVENT });
+      const fired = await cli.invoke('hook/fire', { agent_id: 't69', event: REGISTERED_EVENT });
       assertEq(fired.status, 200, `hook/fire 应 200（实得 ${fired.status}）`);
       const out = fired.body?.data ?? {};
       assertEq(out.should_proceed, true, '钩子允许时 should_proceed 应为 true');
@@ -167,7 +167,7 @@ export default defineCase(
       assertEq(stop.body?.data?.success, true, '未运行时 stop_listener 也应成功返回');
 
       // ⑦ 边界事实：Model 裸调用拒绝管理/内部路由；同源 Manager 仍可访问 home。
-      for (const path of ['home/get_homedir', 'hook/list', 'telegram/status', 'session/stats']) {
+      for (const path of ['home/get_homedir', 'hook/list', 'telegram/status', 'agent/stats']) {
         const denied = await cli.invokeModel(path, {});
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝（实得 ${denied.status}）`);
         assert(JSON.stringify(denied.body).includes('外部 Model 不允许调用'), `${path} 应命中入口白名单`);
@@ -177,7 +177,7 @@ export default defineCase(
 
       // ⑧ 再负向：又一次未注册事件 → 靶子计数不增（证明 ⑤ 的「收到」是注册带来的）。
       const seen = (await hookHits()).length;
-      await cli.invoke('hook/fire', { session_id: 't69', event: IDLE_EVENT });
+      await cli.invoke('hook/fire', { agent_id: 't69', event: IDLE_EVENT });
       assertEq((await hookHits()).length, seen, '未注册事件仍不应新增靶子请求');
     } finally {
       cli.stop();

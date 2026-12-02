@@ -20,7 +20,7 @@ impl: done
 ## 机制
 
 - 技能定义以文件形式存放在主目录 skills 目录下，启动时加载。
-- 经 `traverse` 注册为 Capability，session 收集后进入模型工具定义，执行结果回传会话。
+- 经 `traverse` 注册为 Capability，agent 收集后进入模型工具定义，执行结果回传会话。
 
 ## 专题设计
 

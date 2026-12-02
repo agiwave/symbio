@@ -141,7 +141,7 @@ test('源码注释说对了数 ⇒ 绿（扩文件集不是把守卫变成噪音
 })
 
 test('不误报：数与名字之间有实词（读侧 `check_all` 会把同一条…）', () => {
-  // 本仓真例（`session/store/wal.rs` 的模块注释）：那个「一条」说的是 WAL 的计数，
+  // 本仓真例（`agent/store/wal.rs` 的模块注释）：那个「一条」说的是 WAL 的计数，
   // 与 `check_all` 有几条毫无关系。「紧邻」就是用来挡住这种句子的。
   const r = audit({
     body: OK,

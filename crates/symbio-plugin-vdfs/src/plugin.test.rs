@@ -105,12 +105,12 @@ fn declaration_is_reachable_and_normalized() {
 fn descend_starts_at_root_then_layers() {
     // 顶层（转发方自己没有父地址）→ 根 + 本级名
     assert_eq!(
-        symbio_plugin_api::descend_addr("", "session"),
-        format!("{VDFS_ADDR_ROOT}/session")
+        symbio_plugin_api::descend_addr("", "agent"),
+        format!("{VDFS_ADDR_ROOT}/agent")
     );
     assert_eq!(
-        symbio_plugin_api::descend_addr("  ", "session"),
-        format!("{VDFS_ADDR_ROOT}/session")
+        symbio_plugin_api::descend_addr("  ", "agent"),
+        format!("{VDFS_ADDR_ROOT}/agent")
     );
     // 嵌套（转发方已有父地址）→ 原地续接，不回落到根
     assert_eq!(

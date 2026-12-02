@@ -11,8 +11,8 @@
  *
  * ## 输入 = 一份 CLI 实测产物，不是构造的夹具
  *
- * 读 `<homedir>/session/<sid>/v2-events.wal`（事实层唯一真相）**及其归档段**
- * （`transcripts/wal-archive/`，`archive_before` 搬走的前缀；见 `readSessionEvents`）。
+ * 读 `<homedir>/agent/<aid>/v2-events.wal`（事实层唯一真相）**及其归档段**
+ * （`transcripts/wal-archive/`，`archive_before` 搬走的前缀；见 `readAgentEvents`）。
  * 只读 live 会把每一段被归档的历史判成悬空引用——会话一长就满屏假红。`--cli-log` 可选：
  * 给了它才能判 J8（账实相符），因为它要数**真实发生的模型 HTTP 调用**——这件事
  * 在 WAL 里原理上不可见（一次没入账的调用恰好不会留下任何格）。
@@ -43,21 +43,21 @@
  * | # | 判据 | 口径来源 |
  * |---|------|----------|
  * | J1 | 按 `(port,id,attempt)` 分组的每一笔：`request` **恰一次**、`sent` **≥1**、终态（`response` \| `failed`）**恰一个**；带挂起 `sent`（`deadline_ms: null`）的笔允许终态为 0；授权被拒（`authz.denied`）且**没派发**时不要求 `sent`，且拒的笔不得以 `response` 收束 | DE-050 §0 五事实 |
- * | J2 | 每一条协议 `request` 都在某个**已开且未关**的 scope 里：它之前必须有一条 `user.message`，且这两者之间没有同一 scope 的 `session.terminated` | DE-001 I2（溯源不悬空的时间面） |
+ * | J2 | 每一条协议 `request` 都在某个**已开且未关**的 scope 里：它之前必须有一条 `user.message`，且这两者之间没有同一 scope 的 `agent.terminated` | DE-001 I2（溯源不悬空的时间面） |
  * | J3 | 一笔的最小 `sent.seq` 严格小于它的终态 `seq`（挂起补的 `sent` 若晚于终态不算） | DE-050 §0（引擎写 before，应答在后） |
  * | J4 | 收束格（`chat.assistant.final` \| `chat.assistant.fallback`）的 `reason` 非空 | DE-050 §3.2 结局必须有名 |
  * | J5 | 每个事件的 `produced_by` 指向一条**已存在且更早**的 seq（含归档段） | DE-001 I2 溯源不悬空 |
  * | J6 | 孤名 = 0：协议事实必须带 `ring:` 身份（形状判据，判红）。端口准入改读**实测端口集**；静态 `DECLARED_PORTS` 降级为漂移对照（「新端口」/「声明未出现」都只提示、不判红） |  ①（装载期硬拒的实测对账） |
  * | J7 | 模型往返的**观测 ⇔ 三格**双向对账，逐条路径（见 `MODEL_PATHS`）：有观测没三格 ⇒ 一条绕开债环的调用；有三格没观测 ⇒ 记了账没人发起 | DE-001 I2 全量口径 |
  * | J8 | 给了 `--cli-log` 时：`[LLM] 请求发起` 行数 == `sent`（模型端口、剔除挂起补条）数。`--strict` 下没给日志即判红 | SP-033 TC-1「没有别的调度代码」 |
- * | J9 | 压缩产物 ⇔ 摘要往返：每一条 `session.consolidated` 都必须指名到一笔**已收束**的 `compact-summarize` 往返（`model.assist` 端口，`id` 尾缀 = 产物指纹） | DE-053  的**产物侧** |
+ * | J9 | 压缩产物 ⇔ 摘要往返：每一条 `agent.consolidated` 都必须指名到一笔**已收束**的 `compact-summarize` 往返（`model.assist` 端口，`id` 尾缀 = 产物指纹） | DE-053  的**产物侧** |
  *
  * ## 四条退场（SP-033 §5：写明退场 + 承接判据，不静默删）
  *
  * ① **J7 的 `compress/summary` 路径退场**。旧读法用 `turn.stage{compress}.model_calls`
  *    当观测；现行事实里没有这一格，也没有任何**独立于环**的事实能说「这一轮该压」——
  *    压缩是阈值触发的内部状态，不由某条事实宣告。承接判据是 **J9**：压缩的产物
- *    （`session.consolidated`）必须指名到一笔入环的摘要往返，产物与往返的配对关系
+ *    （`agent.consolidated`）必须指名到一笔入环的摘要往返，产物与往返的配对关系
  *    比「观测次数」更强（它连**哪一笔**都钉住）。「有一次静默的摘要调用」由 **J8**
  *    兜住（摘要往返是 `model.assist` 的 HTTP 调用，没入环就数不平）。
  *
@@ -129,8 +129,8 @@
  * 往返漏掉；读规则/兜底字段会把「调了模型但答不可解析」读成没调。
  *
  * 用法：
- *   node scripts/obligation-ring-accept.mjs --homedir=.symbio --session=verify-ring-3 \
- *        [--session=verify-ring-2] [--cli-log=<file>] [--strict]
+ *   node scripts/obligation-ring-accept.mjs --homedir=.symbio --agent=verify-ring-3 \
+ *        [--agent=verify-ring-2] [--cli-log=<file>] [--strict]
  * 退出码：0 = 全项通过；1 = 有失效；2 = 输入读不出（会话目录 / WAL 缺失 / JSON 不可解析）。
  *
  * ⚠️ `--cli-log` 那份日志必须是**一次 CLI 实测的产物**，且它的跨度 = 所列会话的跨度
@@ -197,8 +197,8 @@ const CLASSIFY_ROW = 'classify.decide'
 const COMPOSE_VIA = 'compose/wording'
 /** 摘要行的名字：`compact-summarize:<指纹>`（`crates/symbio-plugin-compact/src/debt.rs:79`）。 */
 const SUMMARIZE_ROW = 'compact-summarize'
-/** 压缩产物事实名；`event_id` 形如 `session.consolidated:<指纹>`。 */
-const CONSOLIDATED = 'session.consolidated'
+/** 压缩产物事实名；`event_id` 形如 `agent.consolidated:<指纹>`。 */
+const CONSOLIDATED = 'agent.consolidated'
 /** 判决事实（模型 / 规则两条路径共用这两个种类，靠 `reason` 分来源）。 */
 const CLASSIFY_ESCALATE = 'classify.escalate'
 const CLASSIFY_ANSWERED = 'classify.answered'
@@ -270,12 +270,12 @@ const MODEL_PATHS = [
 ]
 
 function parseArgs(argv) {
-  const out = { homedir: null, sessions: [], cliLog: null, strict: false }
+  const out = { homedir: null, agents: [], cliLog: null, strict: false }
   for (const a of argv) {
     const [k, ...rest] = a.slice(2).split('=')
     const v = rest.join('=')
     if (k === 'homedir') out.homedir = v
-    else if (k === 'session') out.sessions.push(v)
+    else if (k === 'agent') out.agents.push(v)
     else if (k === 'cli-log') out.cliLog = v
     else if (k === 'strict') out.strict = true
     else {
@@ -283,8 +283,8 @@ function parseArgs(argv) {
       process.exit(2)
     }
   }
-  if (!out.homedir || out.sessions.length === 0) {
-    console.error(red('用法: --homedir=<dir> --session=<sid> [--session=<sid> ...] [--cli-log=<file>] [--strict]'))
+  if (!out.homedir || out.agents.length === 0) {
+    console.error(red('用法: --homedir=<dir> --agent=<aid> [--agent=<aid> ...] [--cli-log=<file>] [--strict]'))
     process.exit(2)
   }
   return out
@@ -322,7 +322,7 @@ function replayFile(file) {
  * 没有（与 Rust 侧「读不开就是没有」同一口径）。最后按 `seq` 稳定排序：后续所有判据
  * 都假设数组单调递增，段与 live 的拼接顺序不能成为判据的一部分。
  */
-function readSessionEvents(walFile) {
+function readAgentEvents(walFile) {
   const events = []
   const dir = path.join(path.dirname(walFile), 'transcripts', 'wal-archive')
   const prefix = `${path.basename(walFile)}.`
@@ -418,11 +418,11 @@ function logicalRounds(events) {
 }
 
 /** 会话配置里与 J7 守卫有关的两个开关（缺省视为开：出厂默认就是开）。 */
-function sessionFlags(events) {
+function agentFlags(events) {
   let classifyEnabled = true
   let composeEnabled = true
   for (const e of events) {
-    if (e.kind !== 'session.config') continue
+    if (e.kind !== 'agent.config') continue
     const p = e.payload ?? {}
     if (typeof p.classify_enabled === 'boolean') classifyEnabled = p.classify_enabled
     if (typeof p.compose_enabled === 'boolean') composeEnabled = p.compose_enabled
@@ -455,15 +455,15 @@ function judgePaths(events, logical, cfg, note) {
   }
 }
 
-function judgeSession(homedir, sid) {
-  const wal = path.join(homedir, 'session', sid, 'v2-events.wal')
+function judgeAgent(homedir, aid) {
+  const wal = path.join(homedir, 'agent', aid, 'v2-events.wal')
   if (!fs.existsSync(wal)) return { fatal: `读不到 WAL: ${wal}` }
-  const events = readSessionEvents(wal)
+  const events = readAgentEvents(wal)
   if (events.length === 0) return { fatal: `${wal} 是空的` }
 
   const rounds = groupRounds(events)
   const logical = logicalRounds(events)
-  const cfg = sessionFlags(events)
+  const cfg = agentFlags(events)
   const problems = []
   const note = (m) => problems.push(m)
 
@@ -528,12 +528,12 @@ function judgeSession(homedir, sid) {
 
   // J2 输入格先于判决：每一条协议 `request` 都必须落在某个**已开且未关**的 scope 里。
   //
-  // 现行事实没有 `turn` 字段（scope 由 `user.message` 开启、`session.terminated` 关闭），
+  // 现行事实没有 `turn` 字段（scope 由 `user.message` 开启、`agent.terminated` 关闭），
   // 所以判据改成「同一条时间线」的形式：request 之前有 user.message，且这两者之间
   // 没有**同一个 root** 的终止格。少读这一条，「scope 关了还在派发」就看不见。
   const users = events.filter((e) => e.kind === 'user.message')
   if (users.length === 0) note('J2 没有 user.message 格（这次实测没有输入？）')
-  const terms = events.filter((e) => e.kind === 'session.terminated')
+  const terms = events.filter((e) => e.kind === 'agent.terminated')
   for (const e of events) {
     if (e.kind !== 'request') continue
     const opened = users.filter((u) => u.seq < e.seq)
@@ -590,7 +590,7 @@ function judgeSession(homedir, sid) {
   // J7 观测 ⇔ 三格（逐条路径；退场的 compress 路径见文件头）
   judgePaths(events, logical, cfg, note)
 
-  return { events, rounds, logical, cfg, sid, problems, drift }
+  return { events, rounds, logical, cfg, aid, problems, drift }
 }
 
 /** 数真实模型 HTTP 调用：`[LLM] 请求发起 <endpoint> (model=..., msgs=..., ...)` 一次调用一行。 */
@@ -611,10 +611,10 @@ if (args.cliLog) {
 let totalProblems = 0
 const summary = []
 const judged = []
-for (const sid of args.sessions) {
-  const r = judgeSession(args.homedir, sid)
+for (const aid of args.agents) {
+  const r = judgeAgent(args.homedir, aid)
   if (r.fatal) {
-    console.log(red(`✗ ${sid}: ${r.fatal}`))
+    console.log(red(`✗ ${aid}: ${r.fatal}`))
     process.exit(2)
   }
   // J8 的左边：模型端口的 sent，剔除挂起补条（它不是派发）。
@@ -625,13 +625,13 @@ for (const sid of args.sessions) {
   }).length
   judged.push(r)
   summary.push(
-    `${sid}: sent(模型端口) ${r.sentModel} / 往返 ${r.rounds.size} 笔（(port,id,attempt)）/ 逻辑债 ${r.logical.length} 条`,
+    `${aid}: sent(模型端口) ${r.sentModel} / 往返 ${r.rounds.size} 笔（(port,id,attempt)）/ 逻辑债 ${r.logical.length} 条`,
   )
   if (r.problems.length === 0) {
-    console.log(green(`✓ ${sid}: J1…J7（事实层口径）全项通过（${r.events.length} 格 / ${r.rounds.size} 笔端口往返）`))
+    console.log(green(`✓ ${aid}: J1…J7（事实层口径）全项通过（${r.events.length} 格 / ${r.rounds.size} 笔端口往返）`))
   } else {
     totalProblems += r.problems.length
-    console.log(red(`✗ ${sid}: ${r.problems.length} 项失效（${r.events.length} 格 / ${r.rounds.size} 笔往返）`))
+    console.log(red(`✗ ${aid}: ${r.problems.length} 项失效（${r.events.length} 格 / ${r.rounds.size} 笔往返）`))
     for (const p of r.problems) console.log(red(`    ${p}`))
   }
   // 漂移提示只输出 dim，不进 problems、不影响退出码（ ①）。
@@ -668,7 +668,7 @@ if (logLines) {
 // ── J9：压缩产物 ⇔ 摘要往返（DE-053  的产物侧）────────────────────
 //
 // 这一条**只读事实**，不需要日志：压缩产物的 `event_id` 是
-// `session.consolidated:<指纹>`，摘要往返的债键是 `compact-summarize:<同一个指纹>`
+// `agent.consolidated:<指纹>`，摘要往返的债键是 `compact-summarize:<同一个指纹>`
 // （两侧的指纹来自同一把 `key`：`crates/symbio-plugin-compact/src/debt.rs:143-186`
 // 与 `port.rs:113`）。
 //
@@ -697,7 +697,7 @@ for (const r of judged) {
       j9Bad += 1
       console.log(
         red(
-          `    J9 ${r.sid} 压缩产物 ${c.event_id}（seq#${c.seq}）找不到配对的摘要往返：` +
+          `    J9 ${r.aid} 压缩产物 ${c.event_id}（seq#${c.seq}）找不到配对的摘要往返：` +
             `应有一笔 ${SUMMARIZE_ROW}:${fingerprint ?? '(身份缺失)'} 的 response —— 产物不是模型产出的`,
         ),
       )

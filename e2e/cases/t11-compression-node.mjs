@@ -1,11 +1,11 @@
-// T11 压缩的现行形态：压缩落一条 `session.consolidated` 事实（载荷里是压缩 Notice
+// T11 压缩的现行形态：压缩落一条 `agent.consolidated` 事实（载荷里是压缩 Notice
 // + 本轮终答），重建面从这份快照开始折；轮次以用户消息节点为锚，
 // 实时面上没有独立的 Turn / 压缩节点。
 import './_selfrun.mjs';
 //
 // ## 本用例钉的是什么
 //
-// - **压缩是一次落格，不是一个实时节点**：`compact` 端口写 `session.consolidated`，
+// - **压缩是一次落格，不是一个实时节点**：`compact` 端口写 `agent.consolidated`，
 //   载荷 `messages` 首节点是 `notice` + `meta.style_tag = compression`（正文 = 摘要），
 //   其后是本轮终答；实时面（`event_bus` 的 `vdfs` 频道 + `vdfs/watch`）不出现
 //   `compression` 帧。
@@ -25,17 +25,17 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   waitFor,
-  sessionWalEvents,
+  agentWalEvents,
   assert,
   assertEq,
   defineCase,
   nextPort,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
-  createSession,
+  readAgentMessages,
+  createAgent,
   sendInbox,
   assertTranscriptInvariants,
   msgTypeOf,
@@ -64,7 +64,7 @@ const SNAPSHOT_XML = [
 ].join('\n');
 
 
-export default defineCase('T11 压缩的现行形态：session.consolidated 落格 + 重建收敛 + 无 compression 帧', async () => {
+export default defineCase('T11 压缩的现行形态：agent.consolidated 落格 + 重建收敛 + 无 compression 帧', async () => {
   const llm = await new MockLlm([
     { id: 'snapshot', matchSystem: '你是上下文压缩器', content: SNAPSHOT_XML },
     { id: 'big', match: '轮问题', content: REPLY },
@@ -76,7 +76,7 @@ export default defineCase('T11 压缩的现行形态：session.consolidated 落�
     ],
     pluginConfigs: {
       // 本用例的主题是压缩，与对话面正交 ⇒ 把两个开关钉死（理由见 `DIALOG_FACE_OFF`）。
-      ...dialogFaceOff({ session: { context_messages: 0 } }),
+      ...dialogFaceOff({ agent: { context_messages: 0 } }),
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',
@@ -90,7 +90,7 @@ export default defineCase('T11 压缩的现行形态：session.consolidated 落�
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    session: 'unused-t11',
+    agent: 'unused-t11',
     provider: PROVIDER_ID,
     gatewayPort: GATEWAY_PORT,
   });
@@ -99,10 +99,10 @@ export default defineCase('T11 压缩的现行形态：session.consolidated 落�
     await cli.waitGatewayReady();
 
     // ① 订阅实时面（发消息之前，不漏首帧）
-    rt = await subscribeSessionRealtime(cli, { sessionId: 'e2e-t11', gatewayPort: GATEWAY_PORT });
+    rt = await subscribeAgentRealtime(cli, { agentId: 'e2e-t11', gatewayPort: GATEWAY_PORT });
 
     // 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写
-    await createSession(cli, 'e2e-t11', { workdir: hd.workdir });
+    await createAgent(cli, 'e2e-t11', { workdir: hd.workdir });
 
     //：一轮的可见终态落在终答节点上（assistant 正文到达终态），不数 Turn 节点。
     // 按 id 合并各帧后再判（`role` 只在携带它的那几帧里，终态帧未必重复带）。
@@ -130,13 +130,13 @@ export default defineCase('T11 压缩的现行形态：session.consolidated 落�
 
     // ③ 压缩落格（async 债链，等事实源里出现那条事实）
     await waitFor(
-      () => sessionWalEvents(hd.homedir, 'e2e-t11').some((e) => e.kind === 'session.consolidated'),
-      { what: 'session.consolidated 落格', timeoutMs: 30_000 },
+      () => agentWalEvents(hd.homedir, 'e2e-t11').some((e) => e.kind === 'agent.consolidated'),
+      { what: 'agent.consolidated 落格', timeoutMs: 30_000 },
     );
-    const consolidated = sessionWalEvents(hd.homedir, 'e2e-t11').filter(
-      (e) => e.kind === 'session.consolidated',
+    const consolidated = agentWalEvents(hd.homedir, 'e2e-t11').filter(
+      (e) => e.kind === 'agent.consolidated',
     );
-    assert(consolidated.length >= 1, '应至少落一条 session.consolidated');
+    assert(consolidated.length >= 1, '应至少落一条 agent.consolidated');
     const nodes = consolidated[0].payload?.messages ?? [];
     assertEq(nodes[0]?.type, 'notice', '压缩快照首节点应是 notice');
     assertEq(nodes[0]?.meta?.style_tag, 'compression', '压缩快照首节点的 style_tag');
@@ -162,7 +162,7 @@ export default defineCase('T11 压缩的现行形态：session.consolidated 落�
     );
 
     // ⑤ 落盘同源：生产读出口读回的历史里有压缩节点、被压掉的前缀已不在
-    const msgs = await readSessionMessages(cli, 'e2e-t11');
+    const msgs = await readAgentMessages(cli, 'e2e-t11');
     assertTranscriptInvariants(msgs, 'T11');
     const comp = msgs.find((m) => msgTypeOf(m) === 'compression');
     assert(

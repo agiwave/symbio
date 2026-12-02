@@ -49,7 +49,7 @@ import {
   runCli,
   readFileSyncSafe,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   assert,
   assertEq,
@@ -63,7 +63,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t26';
+const AID = 'e2e-t26';
 
 /** mock-mcp 回显的内容标记：它必须从工具结果一路走到第二次请求体 */
 const ECHO_TEXT = 'mock 回显内容';
@@ -120,7 +120,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我回显一下',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
       assert(
@@ -181,12 +181,12 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T26');
         const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
         assert(tc, `应有 tool_call 节点（实得类型: ${msgs.map((m) => m.type).join(',')}）`);

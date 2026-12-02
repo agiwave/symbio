@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * 会话头的用量读数（`session/stats.usage` → `ReadingMeter`）。
+ * 会话头的用量读数（`agent/stats.usage` → `ReadingMeter`）。
  *
  * 钉三件事，都不是「长得对不对」：
  *
- * 1. **读数从哪来**：头上那一格是后端在 `session/stats` 里排好的（与抽屉面板里的
+ * 1. **读数从哪来**：头上那一格是后端在 `agent/stats` 里排好的（与抽屉面板里的
  *    「用量」段同一次装配）。组件不解析、不换算、不认任何标签文本——它只把这一格
  *    交给方言的紧凑渲染器。
  * 2. **什么时候读**：切会话读一次、一轮跑完读一次。**不轮询**——按时间读会把
@@ -30,16 +30,16 @@ interface FakeStore {
 }
 
 const hoisted = vi.hoisted(() => ({
-  readSessionStats: vi.fn(),
+  readAgentStats: vi.fn(),
 }))
 
 // 会话 store 只用到八个成员（见组件里的 `store.*`）。这里给一份**响应式**的假对象：
 // `isActiveWorking` 要能被 watch 追到，否则「轮末重读」这条判据根本不会触发。
-vi.mock('@/stores/sessions', async () => {
+vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
     activeId: 's1',
-    activeAddr: '@vfs/session/s1',
+    activeAddr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',
     isActiveWorking: false,
@@ -47,10 +47,10 @@ vi.mock('@/stores/sessions', async () => {
     refreshInbox: vi.fn(async () => {}),
     rename: vi.fn(async () => {}),
   })
-  return { useSessionsStore: () => store }
+  return { useAgentsStore: () => store }
 })
 
-vi.mock('@/services/sessionStats', () => ({ readSessionStats: hoisted.readSessionStats }))
+vi.mock('@/services/agentStats', () => ({ readAgentStats: hoisted.readAgentStats }))
 vi.mock('../ModelChatPanel.vue', () => ({
   default: { name: 'ModelChatPanel', template: '<div class="fake-chat" />' },
 }))
@@ -58,15 +58,15 @@ vi.mock('@/components/vdfs/VdfsActions.vue', () => ({
   default: { name: 'VdfsActions', template: '<div class="fake-actions" />' },
 }))
 
-import { useSessionsStore } from '@/stores/sessions'
-import ChatMainPanel from '../session/ChatMainPanel.vue'
+import { useAgentsStore } from '@/stores/agents'
+import ChatMainPanel from '../agent/ChatMainPanel.vue'
 
 /**
- * 假 store 的句柄。经**被测组件用的同一个入口**（`useSessionsStore`）取，
+ * 假 store 的句柄。经**被测组件用的同一个入口**（`useAgentsStore`）取，
  * 而不是在 mock 工厂里另存一份到 `hoisted` 上——两处引用同一个对象要靠时序，
  * 而时序是这里最不该被依赖的东西（工厂是异步的）。
  */
-const store = useSessionsStore() as unknown as FakeStore
+const store = useAgentsStore() as unknown as FakeStore
 
 /** 后端下发的一份「会话头那一格」（形状是 `ReadingSection`，内容由产者决定）。 */
 function usageSection() {
@@ -83,7 +83,7 @@ function usageSection() {
 /** 一份最小合法响应：本文件只消费 `usage`。 */
 function statsWith(usage?: ReturnType<typeof usageSection>) {
   return {
-    session_id: 's1',
+    agent_id: 's1',
     has_wal: true,
     panel: { title: '会话读数', sections: [] },
     ...(usage ? { usage } : {}),
@@ -106,8 +106,8 @@ function mountPanel(): VueWrapper {
 }
 
 beforeEach(() => {
-  hoisted.readSessionStats.mockReset()
-  hoisted.readSessionStats.mockResolvedValue(statsWith(usageSection()))
+  hoisted.readAgentStats.mockReset()
+  hoisted.readAgentStats.mockResolvedValue(statsWith(usageSection()))
   store.activeId = 's1'
   store.isActiveWorking = false
   store.loadMessages.mockClear()
@@ -123,7 +123,7 @@ describe('ChatMainPanel：会话头的用量读数', () => {
     const w = mountPanel()
     await flushPromises()
 
-    expect(hoisted.readSessionStats).toHaveBeenCalledWith('s1')
+    expect(hoisted.readAgentStats).toHaveBeenCalledWith('s1')
     const meter = w.find('.chat-header .reading-meter')
     expect(meter.exists()).toBe(true)
     // 标签与值都来自后端那一格，组件一个都不认
@@ -132,23 +132,23 @@ describe('ChatMainPanel：会话头的用量读数', () => {
   })
 
   it('缺那一格（一次实测都没有）⇒ 头上没有读数条，不是一条空条', async () => {
-    hoisted.readSessionStats.mockResolvedValue(statsWith())
+    hoisted.readAgentStats.mockResolvedValue(statsWith())
     const w = mountPanel()
     await flushPromises()
 
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(1)
     expect(w.find('.chat-header .reading-meter').exists()).toBe(false)
   })
 
   it('切会话 ⇒ 为新会话重读（旧会话的数不留在新会话头上）', async () => {
     const w = mountPanel()
     await flushPromises()
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(1)
     expect(w.find('.chat-header .reading-meter').text()).toContain('1.7k')
 
     // 新会话的用量与旧会话不同：留下来的话两边都会「看起来正常」
-    hoisted.readSessionStats.mockResolvedValue({
-      session_id: 's2',
+    hoisted.readAgentStats.mockResolvedValue({
+      agent_id: 's2',
       has_wal: true,
       panel: { title: '会话读数', sections: [] },
       usage: { title: '用量', rows: [{ label: '合计', value: '900' }] },
@@ -156,8 +156,8 @@ describe('ChatMainPanel：会话头的用量读数', () => {
     store.activeId = 's2'
     await flushPromises()
 
-    expect(hoisted.readSessionStats).toHaveBeenLastCalledWith('s2')
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(2)
+    expect(hoisted.readAgentStats).toHaveBeenLastCalledWith('s2')
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(2)
     const meter = w.find('.chat-header .reading-meter')
     expect(meter.text()).toContain('900')
     expect(meter.text()).not.toContain('1.7k')
@@ -166,19 +166,19 @@ describe('ChatMainPanel：会话头的用量读数', () => {
   it('一轮跑完（working → 不 working）重读一次；开始跑的时候不读', async () => {
     mountPanel()
     await flushPromises()
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(1)
 
     store.isActiveWorking = true
     await flushPromises()
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(1)
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(1)
 
     store.isActiveWorking = false
     await flushPromises()
-    expect(hoisted.readSessionStats).toHaveBeenCalledTimes(2)
+    expect(hoisted.readAgentStats).toHaveBeenCalledTimes(2)
   })
 
   it('读失败不画读数：头上留白而不是留上一次的数', async () => {
-    hoisted.readSessionStats.mockRejectedValueOnce(new Error('boom'))
+    hoisted.readAgentStats.mockRejectedValueOnce(new Error('boom'))
     const w = mountPanel()
     await flushPromises()
 

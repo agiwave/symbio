@@ -1,12 +1,12 @@
-//! 会话工作目录的 VDFS 场景实现（`<根>/session/<id>/workdir/<rel>`）
+//! 会话工作目录的 VDFS 场景实现（`<根>/agent/<id>/workdir/<rel>`）
 //!
 //! 本模块把**会话工作目录**的文件系统层级表达为 VDFS 节点：目录 → 只读
 //! （`l`，可下钻），文件 → 可读写（`rw`）。列 / 读 / 写 / 删四个函数是
-//! `SessionPlugin` 的 `VdfsProvider` 实现在「工作目录」这一段上的落点——
+//! `AgentPlugin` 的 `VdfsProvider` 实现在「工作目录」这一段上的落点——
 //! **不存在第二套树协议**。
 //!
 //! 与磁盘上的物理层（`crates/symbio-plugin-vdfs/src/physical.rs`）不同，这里的地址是**会话内**
-//! 的（工作目录由会话元数据决定），因此归 session 插件，而不是 vdfs 插件。
+//! 的（工作目录由会话元数据决定），因此归 agent 插件，而不是 vdfs 插件。
 //!
 //! 路径安全：节点地址一律为工作目录内的相对路径（`/` 分隔）；拒绝 `..`
 //! 与绝对路径，并在 join 后做前缀校验（双重闸门，与 agent 目录的
@@ -22,19 +22,19 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsNode};
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
 
 use self::fs_watcher::FsWatcher;
-use super::types::Session;
+use super::types::Agent;
 
 /// 工作目录树节点的 kind（场景自定；机制层仅透传，不参与能力判定）
 pub const TREE_KIND: &str = "dir";
 
-/// 会话内部：子会话清单的 kind（`<sid>/subsession` 自身，不是它里面的树节点）。
+/// 会话内部：子会话清单的 kind（`<aid>/subagent` 自身，不是它里面的树节点）。
 ///
 /// 与 `KIND_MESSAGES` /
 /// `KIND_INBOX` 同一手法：
 /// `name` / `title` 是展示名，`kind` 是**协议词**。侧栏与卡片按它取图标，
-/// 因此不必把段名（`subsession`）写进任何消费方的判据里。
-pub const KIND_SUB_SESSIONS: &str = "subsession";
-/// 会话内部：工作目录树的 kind（`<sid>/workdir` 自身）。
+/// 因此不必把段名（`subagent`）写进任何消费方的判据里。
+pub const KIND_SUB_AGENTS: &str = "subagent";
+/// 会话内部：工作目录树的 kind（`<aid>/workdir` 自身）。
 ///
 /// 复用 [`TREE_KIND`]：工作目录里展开就是一棵树，消费者按同一个词发现它们，
 /// 「树根」与「树节点」是同一类资源在同一场景下的两种位置。
@@ -44,16 +44,16 @@ pub const KIND_WORKDIR: &str = TREE_KIND;
 const ATTR_CONFIG_TYPE: &str = "config_type";
 
 /// 子会话区段的图标图元（分叉的对话：本会话派出去的分支）。
-const ICON_SUB_SESSIONS: &str = r#"<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/><polyline points="15 12 18 15 15 18"/>"#;
+const ICON_SUB_AGENTS: &str = r#"<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/><polyline points="15 12 18 15 15 18"/>"#;
 /// 工作目录树根节点 / 目录项的图标图元。
 const ICON_DIRECTORY: &str = r#"<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>"#;
 /// 工作目录树文件项的图标图元。
 const ICON_FILE: &str = r#"<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>"#;
 
 /// 会话内部：子会话清单的**路径段**（ASCII，进地址）
-pub const SEG_SUB_SESSIONS: &str = "subsession";
+pub const SEG_SUB_AGENTS: &str = "subagent";
 /// 会话内部：子会话清单的**展示名**（`title`）。**只影响 UI**，不参与寻址。
-pub const TITLE_SUB_SESSIONS: &str = "子会话";
+pub const TITLE_SUB_AGENTS: &str = "子会话";
 /// 会话内部：工作目录树的**路径段**（ASCII，进地址）
 pub const SEG_WORKDIR: &str = "workdir";
 /// 会话内部：工作目录树的**展示名**（`title`）。**只影响 UI**，不参与寻址。
@@ -64,14 +64,14 @@ pub const TITLE_WORKDIR: &str = "工作目录";
 /// **路径段一律 ASCII，中文只出现在 `title` 上**：地址要能安全地进 URL、命令行、
 /// 日志与文件名，不受编码 / 输入法影响。段名与展示名的配对因此与段本身同处——
 /// 新增一类集合不必在两处同步改字符串。
-pub fn sub_sessions_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
+pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
     let mut n = symbio_platform::kernel::vdfs::VdfsNode::dir(
-        SEG_SUB_SESSIONS,
-        TITLE_SUB_SESSIONS,
+        SEG_SUB_AGENTS,
+        TITLE_SUB_AGENTS,
         symbio_platform::kernel::vdfs::VdfsAccess::LIST,
     )
-    .with_icon(ICON_SUB_SESSIONS);
-    n.kind = KIND_SUB_SESSIONS.to_string();
+    .with_icon(ICON_SUB_AGENTS);
+    n.kind = KIND_SUB_AGENTS.to_string();
     n
 }
 
@@ -93,8 +93,8 @@ pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
 }
 
 /// 从会话元数据取工作目录（缺失/为空 = 该会话无 tree 数据）
-pub fn workdir_of(session: &Session) -> Option<String> {
-    workdir_of_metadata(&session.metadata)
+pub fn workdir_of(agent: &Agent) -> Option<String> {
+    workdir_of_metadata(&agent.metadata)
 }
 
 fn workdir_of_metadata(metadata: &serde_json::Value) -> Option<String> {
@@ -426,7 +426,7 @@ impl WorkdirWatchManager {
         let root = PathBuf::from(workdir);
         tokio::spawn(async move {
             if let Err(e) = w.start(root).await {
-                symbio_plugin_api::plugin_error!("session", format!("[Workdir] 监听出错: {e}"));
+                symbio_plugin_api::plugin_error!("agent", format!("[Workdir] 监听出错: {e}"));
             }
         });
         self.watchers.insert(workdir.to_string(), watcher);
@@ -477,7 +477,7 @@ impl WorkdirWatchManager {
             if still_empty {
                 containers.remove(&wd);
                 if let Some((_, watcher)) = watchers.remove(&wd) {
-                    symbio_plugin_api::plugin_info!("session", "[Workdir] 监听已停止: {wd}");
+                    symbio_plugin_api::plugin_info!("agent", "[Workdir] 监听已停止: {wd}");
                     drop(watcher);
                 }
             }
@@ -534,7 +534,7 @@ const VOLATILE_DIRS: &[&str] = &[
 /// 把目录树事件翻译为 VDFS 变更并投递进订阅表（每个关注该 workdir 的容器一条）。
 ///
 /// 路径是 VDFS 口径：`<容器 id>/workdir[/<相对路径>]`——与 VDFS provider
-/// 的路径解析严格同一套（见 `SessionPlugin` 的 `parse_session_path`）。
+/// 的路径解析严格同一套（见 `AgentPlugin` 的 `parse_agent_path`）。
 ///
 /// 为什么要按容器逐条枚举：多个会话可以共享同一个工作目录，订阅表按路径前缀
 /// 匹配，只有把每条路径带上各自的容器 id，对应会话的那条订阅才会命中。
@@ -569,4 +569,4 @@ mod tests;
 // 本文件每一处 `unwrap` / `expect` / `panic!` / `unreachable!` 的理由。登记放在
 // 文件内而不是集中一张表：理由与它解释的那段代码会一起被 review、一起被删。
 // 判据见 `scripts/audits/panic-audit.mjs`。**加一处 panic 必须同时加一行登记，理由非空。**
-// panic-allow crates/symbio-plugin-session/src/workdir/mod.rs::ensure_watch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/workdir/mod.rs::ensure_watch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。

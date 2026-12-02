@@ -1,4 +1,4 @@
-//! `crates/symbio-plugin-session/src/tools/subagent.rs` 的单元测试。
+//! `crates/symbio-plugin-agent/src/tools/subagent.rs` 的单元测试。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
@@ -18,8 +18,8 @@ use symbio_plugin_api::{
     PluginSimpleRequest, SymbioKey, VdfsAccess, VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED,
 };
 
-fn session_node(status: &str, error: Option<&str>) -> VdfsNode {
-    let mut n = VdfsNode::dir("sid", "子会话", VdfsAccess::READ);
+fn agent_node(status: &str, error: Option<&str>) -> VdfsNode {
+    let mut n = VdfsNode::dir("aid", "子会话", VdfsAccess::READ);
     n.status = status.to_string();
     if let Some(e) = error {
         n.attributes.insert("error".to_string(), json!(e));
@@ -30,7 +30,8 @@ fn session_node(status: &str, error: Option<&str>) -> VdfsNode {
 #[tokio::test]
 async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(AGENT_ID, "current-agent".to_string());
+    ctx.set(AGENT_ID, "current-instance".to_string());
+    ctx.set(BOUND_AGENT_ID, "current-agent".to_string());
     ctx.set(WORKDIR, "/workspace/current".to_string());
 
     let facts = AgentRunCapability::intent_facts(
@@ -99,10 +100,10 @@ fn worker_request_metadata_preserves_source_principal_across_the_wire() {
 }
 
 #[tokio::test]
-async fn continuation_facts_fail_closed_without_authoritative_session_view() {
+async fn continuation_facts_fail_closed_without_authoritative_agent_view() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     let error = AgentRunCapability::intent_facts(
-        &json!({ "session_id": "child-1", "working_dir": "/allowed" }),
+        &json!({ "child_agent_id": "child-1", "working_dir": "/allowed" }),
         &ctx,
         None,
     )
@@ -182,13 +183,13 @@ impl Plugin for StoredWorkdirParent {
 }
 
 #[tokio::test]
-async fn continuation_facts_read_the_target_sessions_stored_workdir() {
+async fn continuation_facts_read_the_target_agents_stored_workdir() {
     let mut node = VdfsNode::dir("child-1", "子会话", VdfsAccess::READ);
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
         json!({
-            "parent_session_id": "parent-1",
+            "parent_agent_id": "parent-1",
             "agent_id": "stored-agent",
             "workdir": "/workspace\\stored-child"
         }),
@@ -201,12 +202,11 @@ async fn continuation_facts_read_the_target_sessions_stored_workdir() {
         provider: provider.clone(),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(AGENT_ID, "parent".to_string());
-    ctx.set(SESSION_ID, "parent-1".to_string());
+    ctx.set(AGENT_ID, "parent-1".to_string());
     ctx.set(WORKDIR, "/workspace/parent".to_string());
 
     let facts = AgentRunCapability::intent_facts(
-        &json!({ "session_id": "child-1", "working_dir": "/wrong" }),
+        &json!({ "child_agent_id": "child-1", "working_dir": "/wrong" }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
@@ -218,7 +218,7 @@ async fn continuation_facts_read_the_target_sessions_stored_workdir() {
         vec![
             SandboxFact::new("agent_id", "stored-agent"),
             SandboxFact::new("vdfs_path", "/workspace/stored-child"),
-            SandboxFact::new("session_id", "child-1"),
+            SandboxFact::new("child_agent_id", "child-1"),
         ]
     );
     assert_eq!(
@@ -234,7 +234,7 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
     node.attributes.insert(
         "metadata".into(),
         json!({
-            "parent_session_id": "parent-1",
+            "parent_agent_id": "parent-1",
             "agent_id": "restricted-agent",
             "workdir": "/workspace/child"
         }),
@@ -247,10 +247,10 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
         provider: provider.clone(),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(SESSION_ID, "parent-1".to_string());
+    ctx.set(AGENT_ID, "parent-1".to_string());
 
     let error = AgentRunCapability::intent_facts(
-        &json!({ "session_id": "child-1", "agent_id": "allowed-agent" }),
+        &json!({ "child_agent_id": "child-1", "agent_id": "allowed-agent" }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
@@ -261,12 +261,12 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
 }
 
 #[tokio::test]
-async fn continuation_rejects_a_session_owned_by_another_parent() {
+async fn continuation_rejects_a_agent_owned_by_another_parent() {
     let mut node = VdfsNode::dir("child-1", "子会话", VdfsAccess::READ);
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
-        json!({ "parent_session_id": "other-parent", "workdir": "/workspace/child" }),
+        json!({ "parent_agent_id": "other-parent", "workdir": "/workspace/child" }),
     );
     let provider = Arc::new(StoredWorkdirProvider {
         node,
@@ -276,10 +276,10 @@ async fn continuation_rejects_a_session_owned_by_another_parent() {
         provider: provider.clone(),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(SESSION_ID, "parent-1".to_string());
+    ctx.set(AGENT_ID, "parent-1".to_string());
 
     let error = AgentRunCapability::intent_facts(
-        &json!({ "session_id": "child-1" }),
+        &json!({ "child_agent_id": "child-1" }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
@@ -291,15 +291,15 @@ async fn continuation_rejects_a_session_owned_by_another_parent() {
 
 /// 仍在 `working` ⇒ `None`（继续等）。这一格判错会表现为「子会话没跑完就收尾」。
 #[test]
-fn working_session_is_not_an_end() {
-    assert_eq!(round_end_of(&session_node(VDFS_STATUS_WORKING, None)), None);
+fn working_agent_is_not_an_end() {
+    assert_eq!(round_end_of(&agent_node(VDFS_STATUS_WORKING, None)), None);
 }
 
 /// 离开 `working` ⇒ `Some(_)`；无 `error` 属性时是正常收尾 `Some(None)`。
 #[test]
-fn finished_session_ends_without_error() {
+fn finished_agent_ends_without_error() {
     assert_eq!(
-        round_end_of(&session_node(VDFS_STATUS_ACTIVE, None)),
+        round_end_of(&agent_node(VDFS_STATUS_ACTIVE, None)),
         Some(None),
         "会话节点离开 working 就是本轮结束的唯一判据（与 telegram / cli 同一条）"
     );
@@ -307,9 +307,9 @@ fn finished_session_ends_without_error() {
 
 /// 带 `error` 属性收尾 ⇒ 错误随判据一起带出（本桥的结局优先级：错误 > 待审批 > 文本）。
 #[test]
-fn failed_session_carries_its_error() {
+fn failed_agent_carries_its_error() {
     assert_eq!(
-        round_end_of(&session_node(VDFS_STATUS_FAILED, Some("模型不可用"))),
+        round_end_of(&agent_node(VDFS_STATUS_FAILED, Some("模型不可用"))),
         Some(Some("模型不可用".to_string())),
     );
 }
@@ -363,7 +363,7 @@ fn only_message_item_addresses_are_relayed() {
         "别的集合段不是消息"
     );
     assert!(
-        !is_message_item_addr(prefix, "session/child-2/message/m-9"),
+        !is_message_item_addr(prefix, "agent/child-2/message/m-9"),
         "别的会话的消息与本桥无关"
     );
     assert!(
@@ -400,10 +400,10 @@ fn waiting_interaction_bubbles_as_a_resume_payload() {
         symbio_plugin_api::failure_kind::NEEDS_INTERACTION,
         "子会话给的 kind 原样带上（前端按它分审批 UI 与提问 UI）"
     );
-    // 续跑参数是**本工具**的：agent_id / session_id / target_id 三样缺一不可 resume。
+    // 续跑参数是**本工具**的：agent_id / child_agent_id / target_id 三样缺一不可 resume。
     assert_eq!(prompt["tool_name"], json!("agent_run"));
     assert_eq!(prompt["args"]["agent_id"], json!("researcher"));
-    assert_eq!(prompt["args"]["session_id"], json!("child-1"));
+    assert_eq!(prompt["args"]["child_agent_id"], json!("child-1"));
     assert_eq!(prompt["args"]["target_id"], json!("m-7"));
 }
 
@@ -507,7 +507,7 @@ fn removal_and_user_frames_take_their_own_paths() {
 #[test]
 fn resume_action_ignores_model_approved_and_requires_collector_marker() {
     let ctx = PluginSimpleRequest::from_parts(
-        json!({"session_id": "child-1", "target_id": "card-1", "approved": true}),
+        json!({"agent_id": "child-1", "target_id": "card-1", "approved": true}),
         None,
     );
     assert!(

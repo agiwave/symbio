@@ -23,7 +23,7 @@
  *
  * PTC-002 **不扫整个 `crates/symbio-platform/src/sdk/`**，只扫上面四个通用端口契约文件；与
  * PTC-001 共用同一份常量表（前三个），第 4 个 `port.rs` 只进措辞判定面。`sdk/dialog`
- * 里 `Verdict::needs_wording_generation` 是**会话域判定**（消费方是 compose / session
+ * 里 `Verdict::needs_wording_generation` 是**会话域判定**（消费方是 compose / agent
  * 两个插件），把它迁出需要改成「模型插件落事实、控制面读事实」，属于**行为闭包迁移**，
  * 本轮明确不做——在报告与裁决里如实标注**未闭合**。
  *

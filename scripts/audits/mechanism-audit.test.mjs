@@ -83,7 +83,7 @@ test('M-001 不误报：整体透传 meta（展开 / 原样序列化）不算解
 test('M-002 命中：组件里的 .vdfs 字符串字面量', () => {
   const r = audit({
     ...CLEAN,
-    'components/Bad.vue': `<script setup lang="ts">\nconst p = '.vdfs/session'\nconst q = \`.vdfs/\${id}\`\n</script>\n`,
+    'components/Bad.vue': `<script setup lang="ts">\nconst p = '.vdfs/agent'\nconst q = \`.vdfs/\${id}\`\n</script>\n`,
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /M-002 .*components\/Bad\.vue:2/)
@@ -93,11 +93,11 @@ test('M-002 不误报：注释里的地址举例 / CSS 里的 .vdfs- 类名', ()
   const r = audit({
     ...CLEAN,
     'components/Ok.vue': [
-      '<!-- 地址形如 `.vdfs/session/<id>`，说明用 -->',
+      '<!-- 地址形如 `.vdfs/agent/<id>`，说明用 -->',
       '<template><div class="vdfs-card" /></template>',
       '<script setup lang="ts">',
-      '// 清单来自 `.vdfs/session` 的目录内容',
-      '/** 绑定地址（如 `.vdfs` 或 `.vdfs/session/<id>`） */',
+      '// 清单来自 `.vdfs/agent` 的目录内容',
+      '/** 绑定地址（如 `.vdfs` 或 `.vdfs/agent/<id>`） */',
       '</script>',
       '<style scoped>',
       '.vdfs-card { color: red; }',
@@ -111,7 +111,7 @@ test('M-002 不误报：注释里的地址举例 / CSS 里的 .vdfs- 类名', ()
 test('M-002 不误报：字符串里的 // 不吞掉本行（漏报比误报更危险）', () => {
   const r = audit({
     ...CLEAN,
-    'components/Ok.vue': `<script setup lang="ts">\nconst url = 'https://example.com/x'\nconst p = '.vdfs/session'\n</script>\n`,
+    'components/Ok.vue': `<script setup lang="ts">\nconst url = 'https://example.com/x'\nconst p = '.vdfs/agent'\n</script>\n`,
   })
   assert.equal(r.status, 1, 'URL 里的 // 不应把后一行的违规吞掉')
   assert.match(r.stdout, /M-002/)
@@ -212,7 +212,7 @@ test('M-006 不误报：本地 prop 取值 / 内容形状判定 / 非消息域�
 test('M-007 命中：组件里自己定义一份地址段常量（第二份真相）', () => {
   const r = audit({
     ...CLEAN,
-    'composables/Bad.ts': `const VDFS_SESSION_DIR = 'session'\nexport const addr = VDFS_SESSION_DIR\n`,
+    'composables/Bad.ts': `const VDFS_AGENT_DIR = 'agent'\nexport const addr = VDFS_AGENT_DIR\n`,
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /\[ERROR\] M-007 .*composables\/Bad\.ts:1/)
@@ -326,7 +326,7 @@ test('M-009 不误报：整体透传 meta（赋值 / 序列化）不算解释字
 test('M-010 命中：apps/cli/src 里再定义一份地址段常量（第二份真相）', () => {
   const r = audit({
     ...CLEAN,
-    'cli/client.rs': `const SESSION_SEG: &str = "session";\nconst OUTCOME_ABORTED: &str = "aborted";\n`,
+    'cli/client.rs': `const AGENT_SEG: &str = "agent";\nconst OUTCOME_ABORTED: &str = "aborted";\n`,
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /\[ERROR\] M-010 .*cli\/src\/client\.rs:1/)
@@ -336,8 +336,8 @@ test('M-010 命中：apps/cli/src 里再定义一份地址段常量（第二份�
 test('M-010 放行：protocol.rs 定义 / 别处只导入使用', () => {
   const r = audit({
     ...CLEAN,
-    'cli/protocol.rs': `pub(crate) const SESSION_SEG: &str = "session";\n`,
-    'cli/client.rs': `use crate::protocol::SESSION_SEG;\nconst TURN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(900);\n`,
+    'cli/protocol.rs': `pub(crate) const AGENT_SEG: &str = "agent";\n`,
+    'cli/client.rs': `use crate::protocol::AGENT_SEG;\nconst TURN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(900);\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -355,7 +355,7 @@ test('豁免只作用于同一条规则，不掩盖其它规则', () => {
   const src = [
     '<script setup lang="ts">',
     `const a = node.meta.recoverable // mechanism-allow M-001: 已复核`,
-    `const b = '.vdfs/session'`,
+    `const b = '.vdfs/agent'`,
     '</script>',
     '',
   ].join('\n')

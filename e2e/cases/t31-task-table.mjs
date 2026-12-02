@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T31 任务表（任务事实 → 就绪集 → 调度段）：
 // 模型调 `todo_write` 声明一张**带依赖的任务图** ⇒ 收束时把声明落成任务事实 ⇒
-// 读出口 `session/stats` 的 `readyset` 列与请求视图的**调度段**都从同一份事实源算出来。
+// 读出口 `agent/stats` 的 `readyset` 列与请求视图的**调度段**都从同一份事实源算出来。
 //
 // ## 本用例钉的是什么
 //
@@ -36,7 +36,7 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   runCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   startLongLivedCli,
   waitFor,
@@ -50,7 +50,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t31';
+const AID = 'e2e-t31';
 
 /** 声明这一轮的触发串（mock 场景 `match` 与用户正文共用同一个词） */
 const DECLARE = '登记任务';
@@ -104,7 +104,7 @@ export default defineCase(
 
     try {
       // ── 第 1 轮：声明任务图（工具真的执行）────────────────────────────────
-      const r1 = await runCli({ ...base, session: SID, message: `请${DECLARE}` });
+      const r1 = await runCli({ ...base, agent: AID, message: `请${DECLARE}` });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -112,7 +112,7 @@ export default defineCase(
       );
 
       // ── 第 2 轮：下一次对话的请求里要带上调度段 ───────────────────────────
-      const r2 = await runCli({ ...base, session: SID, message: '继续推进任务' });
+      const r2 = await runCli({ ...base, agent: AID, message: '继续推进任务' });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
 
       // ── 证据 ①：模型看到的名字后端认得回来 ────────────────────────────────
@@ -171,21 +171,21 @@ export default defineCase(
         `调度段只给候选集的 id 与一句判据，不复述清单正文——实际段落: ${JSON.stringify(sectionText)}`,
       );
 
-      // ── 证据 ④：出口读数与下一次请求**同源**（gateway `session/stats`）────
+      // ── 证据 ④：出口读数与下一次请求**同源**（gateway `agent/stats`）────
       const api = startLongLivedCli({
         ...base,
-        session: SID,
+        agent: AID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
 
         // 转写不变量（经生产读出口读回，与前端加载历史同一出口）
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T31');
 
-        const inv = await api.invoke('session/stats', {}, { session_id: SID });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
         assertEq(
@@ -221,9 +221,9 @@ export default defineCase(
         // 读侧闸：矩阵外主体 ⇒ 就绪集走**四列形态**（空切片 = `{ready: []}`），
         // 不是声誉那列的整列 `{}`——「没有任务」与「不给你看」由 `has_wal` 分辨。
         const denied = await api.invoke(
-          'session/stats',
+          'agent/stats',
           { principal: 'agent:ghost' },
-          { session_id: SID },
+          { agent_id: AID },
         );
         assertEq(
           denied.status,

@@ -1,4 +1,4 @@
-//! `cost.ledger` 的单测：**数字**在这里，契约在读方（`loop` 熔断 / `session` 成本列）。
+//! `cost.ledger` 的单测：**数字**在这里，契约在读方（`loop` 熔断 / `agent` 成本列）。
 //!
 //! 与实现**同级**分文件（`decl.rs` + 同级 `decl.test.rs`）。本文件钉的是「算出来是多少」：
 //! 按主体累计、笔数同账、as-of 之后不算、`cost_ms == 0` 不进账、未记账的主体在书里
@@ -35,19 +35,19 @@ fn row<'a>(v: &'a Value, principal: &str) -> &'a Value {
 
 /// 按主体累计：两个主体各记各的，全局行是两者的和。
 ///
-/// 数字与搬出前 `Projection<CostLedgerView>` 的同名用例逐字相同（`session/a` 500ms 两笔、
+/// 数字与搬出前 `Projection<CostLedgerView>` 的同名用例逐字相同（`agent/a` 500ms 两笔、
 /// `total_ms` 550）——迁移改的是**住在哪个 crate**，不是算式。
 #[test]
 fn ledger_accumulates_cost_per_principal() {
     let events = vec![
-        billed("e0", "session/a", 300, 10),
-        billed("e1", "session/a", 200, 20),
-        billed("e2", "session/b", 50, 30),
+        billed("e0", "agent/a", 300, 10),
+        billed("e1", "agent/a", 200, 20),
+        billed("e2", "agent/b", 50, 30),
     ];
     let v = ledger(&events, i64::MAX);
-    assert_eq!(row(&v, "session/a")["spent_ms"], json!(500));
-    assert_eq!(row(&v, "session/a")["entries"], json!(2));
-    assert_eq!(row(&v, "session/b")["spent_ms"], json!(50));
+    assert_eq!(row(&v, "agent/a")["spent_ms"], json!(500));
+    assert_eq!(row(&v, "agent/a")["entries"], json!(2));
+    assert_eq!(row(&v, "agent/b")["spent_ms"], json!(50));
     assert_eq!(v["total_ms"], json!(550));
 }
 
@@ -57,9 +57,9 @@ fn ledger_accumulates_cost_per_principal() {
 /// 缺席态只有四个，都在读口那一侧回答。
 #[test]
 fn an_unbilled_principal_has_no_row() {
-    let v = ledger(&[billed("e0", "session/a", 300, 10)], i64::MAX);
+    let v = ledger(&[billed("e0", "agent/a", 300, 10)], i64::MAX);
     assert_eq!(
-        v["by_principal"].get("session/ghost"),
+        v["by_principal"].get("agent/ghost"),
         None,
         "零账不该被折成一行——那会让空书和满书长得一样"
     );
@@ -70,13 +70,13 @@ fn an_unbilled_principal_has_no_row() {
 #[test]
 fn ledger_respects_as_of() {
     let events = vec![
-        billed("e0", "session/a", 300, 10),
-        billed("e1", "session/a", 700, 900),
+        billed("e0", "agent/a", 300, 10),
+        billed("e1", "agent/a", 700, 900),
     ];
     let v = ledger(&events, 500);
-    assert_eq!(row(&v, "session/a")["spent_ms"], json!(300));
+    assert_eq!(row(&v, "agent/a")["spent_ms"], json!(300));
     assert_eq!(
-        row(&v, "session/a")["entries"],
+        row(&v, "agent/a")["entries"],
         json!(1),
         "as-of 之外不算一笔"
     );
@@ -89,13 +89,13 @@ fn ledger_respects_as_of() {
 fn a_zero_cost_event_is_not_a_row() {
     let v = ledger(
         &[
-            billed("e0", "session/a", 0, 10),
-            billed("e1", "session/a", 5, 20),
+            billed("e0", "agent/a", 0, 10),
+            billed("e1", "agent/a", 5, 20),
         ],
         i64::MAX,
     );
-    assert_eq!(row(&v, "session/a")["entries"], json!(1));
-    assert_eq!(row(&v, "session/a")["spent_ms"], json!(5));
+    assert_eq!(row(&v, "agent/a")["entries"], json!(1));
+    assert_eq!(row(&v, "agent/a")["spent_ms"], json!(5));
 }
 
 /// 空切片 ⇒ 空书，不是缺席、不是错误。
@@ -111,9 +111,9 @@ fn an_empty_slice_is_an_empty_ledger() {
 #[test]
 fn the_same_slice_always_gives_the_same_ledger() {
     let events = vec![
-        billed("e1", "session/b", 50, 30),
-        billed("e0", "session/a", 300, 10),
-        billed("e2", "session/a", 200, 20),
+        billed("e1", "agent/b", 50, 30),
+        billed("e0", "agent/a", 300, 10),
+        billed("e2", "agent/a", 200, 20),
     ];
     assert_eq!(ledger(&events, i64::MAX), ledger(&events, i64::MAX));
 }

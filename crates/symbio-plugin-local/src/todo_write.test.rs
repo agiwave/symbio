@@ -70,14 +70,14 @@ async fn a_fresh_key_starts_empty() {
     let tool = TodoWriteTool;
     tool.execute_inner(
         &args(json!([{ "id": "a", "content": "旧会话的任务" }]), false),
-        "test/todo-write/session-a",
+        "test/todo-write/agent-a",
     )
     .await
     .unwrap();
     let out = tool
         .execute_inner(
             &args(json!([{ "id": "b", "content": "新会话的任务" }]), true),
-            "test/todo-write/session-b",
+            "test/todo-write/agent-b",
         )
         .await
         .unwrap();

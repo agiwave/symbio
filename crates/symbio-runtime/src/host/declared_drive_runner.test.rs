@@ -123,7 +123,7 @@ impl Plugin for RootWithFamilyRow {
 
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::AGENT_ID.name().to_string(),
+        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
         json!("main"),
     )]);
     Arc::new(PluginSimpleRequest::from_parts(json!({}), Some(&meta)))
@@ -144,7 +144,7 @@ async fn declared_runner_takes_precedence_over_drive_family() {
             ExecEventSink::silent(),
         )
         .await
-        .expect("declared runner should drive the session");
+        .expect("declared runner should drive the agent");
 
     assert_eq!(report.dispatched, 7);
     assert_eq!(DECLARED_CALLS.load(Ordering::SeqCst), 1);

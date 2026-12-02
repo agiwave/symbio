@@ -61,7 +61,7 @@ const FRAME = `
 | 轴 | 低阶 | 高阶 | 要求的性质 | 禁止的性质 |
 |---|---|---|---|---|
 | **主动性** | 只在被要求时行动 | 自己发起 | \`unprompted\` | \`prompt_only\` |
-| **时域跨度** | 单轮、当下 | 跨会话 | \`cross_session\` | \`turn_local\` |
+| **时域跨度** | 单轮、当下 | 跨会话 | \`cross_agent\` | \`turn_local\` |
 | **抽象层级** | 具体指令 | 归纳规则 | \`generalize\` | \`literal_only\` |
 
 ### 2.1 刻度（四级）

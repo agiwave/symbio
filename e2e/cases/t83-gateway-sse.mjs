@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // ## 为什么必须走真实 HTTP 边界
 //
 // SSE 是**传输层语义**：状态行、`text/event-stream`、事件分隔（空行）、长连接上的
-// 逐帧下发，单测只能覆盖「一条信封怎么编码」，覆盖不到「路由拿到 Session 后真的
+// 逐帧下发，单测只能覆盖「一条信封怎么编码」，覆盖不到「路由拿到 Agent 后真的
 // 一帧一帧写出去」。这里用真实 `fetch` 读流，判据全部取**另一侧观测到的事实**：
 //
 // 1. 首条事件是 `event_bus` 的 `connected` 信封（订阅真的建立了）；
@@ -61,7 +61,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 't83',
+      agent: 't83',
       gatewayPort: GATEWAY_PORT,
     });
     try {
@@ -70,7 +70,7 @@ export default defineCase(
       const rootResp = await cli.invoke('vdfs/root', {});
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const mount = `${root.replace(/\/+$/, '')}/session`;
+      const mount = `${root.replace(/\/+$/, '')}/agent`;
 
       // 基线订阅数：CLI 自身可能已有一条（不假设是 0）。
       const baseline = subscriberCount(await cli.invoke('event_bus/ping', {}));
@@ -166,21 +166,21 @@ export default defineCase(
         text: JSON.stringify({ metadata: { risk_level: 'low' } }),
       });
       assertEq(created.status, 200, `创建会话的 vdfs/write 应成功（${created.status}）`);
-      const sid = created.body?.data?.name;
-      assert(typeof sid === 'string' && sid.length > 0, '创建会话应回执会话名');
+      const aid = created.body?.data?.name;
+      assert(typeof aid === 'string' && aid.length > 0, '创建会话应回执会话名');
 
       const change = await waitForEvent(
         (e) =>
           e?.type === 'bus_event' &&
           e?.data?.kind === 'vdfs' &&
           typeof e?.data?.data?.path === 'string' &&
-          e.data.data.path.startsWith(`${mount}/${sid}`),
-        `会话 ${sid} 的 vdfs 变更`,
+          e.data.data.path.startsWith(`${mount}/${aid}`),
+        `会话 ${aid} 的 vdfs 变更`,
       );
       // 无载荷变更（`path` only）是合法形状：它表示「这个地址变了，回读」。
       // 因此这里只钉住信封与归属地址，不假设每条变更都带节点快照。
       assert(
-        change.data.data.path.startsWith(`${mount}/${sid}`),
+        change.data.data.path.startsWith(`${mount}/${aid}`),
         `变更必须落在该会话子树内（实得 ${change.data.data.path}）`,
       );
 

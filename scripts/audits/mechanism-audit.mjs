@@ -90,7 +90,7 @@ function report(rule, severity, file, line, message) {
 // 比误报更危险（守卫静默失效）。
 //
 // 三种注释形式都要剥：`//`、`/* */`、以及 **`<!-- -->`**。第三种不是可有可无的：
-// `.vue` 的组件文档写在文件顶部的 HTML 注释里，而那里正是最常出现 `.vdfs/session`
+// `.vue` 的组件文档写在文件顶部的 HTML 注释里，而那里正是最常出现 `.vdfs/agent`
 // 这类地址字面量的地方（举例说明）。不剥它，M-002 会把满篇文档判成违规——
 // 一个只会误报的守卫，最后一定会被人用豁免注释喂到失效。
 // ── 文件收集 ─────────────────────────────────────────────────────────────
@@ -190,7 +190,7 @@ const RULES = {
     rule: 'M-002',
     severity: 'error',
     test: (c) => c.match(/['"`]\.vdfs(?:\/|['"`])/),
-    message: '不得硬编码 .vdfs 地址 —— 用 schemas/vdfs 的 VDFS_ROOT / vdfsJoin / vdfsSessionAddr 构造',
+    message: '不得硬编码 .vdfs 地址 —— 用 schemas/vdfs 的 VDFS_ROOT / vdfsJoin / vdfsAgentAddr 构造',
   },
   // M-003 不得直接 invoke
   directInvoke: {
@@ -228,7 +228,7 @@ const RULES = {
   /**
    * M-007 地址段常量的**定义权**只在 `schemas/vdfs.ts`
    *
-   * M-002 只匹配 `.vdfs` 字面量，于是用 `const VDFS_SESSION_DIR = 'session'` +
+   * M-002 只匹配 `.vdfs` 字面量，于是用 `const VDFS_AGENT_DIR = 'agent'` +
    * `vdfsJoin(...)` 拼装的写法能绕过它——那正是 `schemas/vdfs.ts` 现在在做的事，
    * 且它是**有意的例外**（provider 的段名是私有知识，前端拿到的是常量而非字面量）。
    *
@@ -301,7 +301,7 @@ const RULES = {
    * M-010 地址 / 协议词常量的**定义权**只在 `apps/cli/src/protocol.rs`
    *
    * 与 M-007 同型：使用常量是允许的（导入即可），**再定义**一份就是第二份真相。
-   * CLI 的段名是自持副本（session 插件的段名是 `pub(crate)`），正因为它是副本，
+   * CLI 的段名是自持副本（agent 插件的段名是 `pub(crate)`），正因为它是副本，
    * 才必须只有一个定义点——散开后拼错的那一份表现为「帧收不到」，而两个前端
    * 从此各有一种读法。
    *
@@ -367,7 +367,7 @@ console.log('--- M-006: 组件 / 组合式 / 服务层 / store / registry 不得
 // 静默失配，而 `.vue`-only 的扫描看不见它们。
 //
 // `stores/` 与 `registry/` 是**后来补上的**：先前只扫前三个目录，于是
-// `stores/sessionTranscript.ts` 的四处字面量比较长期无人看守（其中该文件
+// `stores/agentTranscript.ts` 的四处字面量比较长期无人看守（其中该文件
 // 明明已经 import 了 `NODE_STATUS_*` 常量——同文件两种写法并存）。
 // 教训：门禁的**扫描范围**和它的**规则**一样会漏，而漏了不会红。
 auditFiles(

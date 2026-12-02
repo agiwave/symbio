@@ -136,7 +136,7 @@
     {
       "symbol": "with_status",
       "path": "crates/symbio-platform/src/kernel/vdfs/node.rs",
-      "why": "构造口：VDFS 节点 `status` 格的链式写法。生产调用点一律直接写字段（`n.status = …`，见 mcp / model / session 的节点投影），本仓未走链式（）",
+      "why": "构造口：VDFS 节点 `status` 格的链式写法。生产调用点一律直接写字段（`n.status = …`，见 mcp / model / agent 的节点投影），本仓未走链式（）",
       "evidence": "docs/003-design/009-VDFS规范.md"
     },
     {

@@ -5,7 +5,7 @@
  *  - PTC-001：三个通用端口契约文件不得出现 `PromptMessage`（含 `Vec<PromptMessage>`）；
  *  - PTC-002：四个通用端口契约文件不得出现 `needs_wording_generation`；
  *    **不扫整个 `crates/symbio-platform/src/sdk/`**——`sdk/dialog` 的 `Verdict::needs_wording_generation`
- *    是会话域判定（消费方 compose / session），本轮不迁出（行为闭包迁移，报告标未闭合），
+ *    是会话域判定（消费方 compose / agent），本轮不迁出（行为闭包迁移，报告标未闭合），
  *    故在扫描面外。收窄的是判据边界，不是放宽形状判据。
  *
  * 这一族守卫最危险的失效是**假绿**：关键词被写进注释就当它不存在、扫不到输入就当
@@ -175,7 +175,7 @@ test('PTC-002 判定面：四个通用端口契约文件任一出现该符号都
 
 test('PTC-002 边界：sdk/dialog 里出现 needs_wording_generation 不算违规（扫描面外、未闭合项）⇒ 通过', () => {
   const files = cleanFiles()
-  // `Verdict::needs_wording_generation` 是会话域判定，消费方 compose / session，本轮不迁出。
+  // `Verdict::needs_wording_generation` 是会话域判定，消费方 compose / agent，本轮不迁出。
   files[SDK_DIALOG] = [
     'pub enum Verdict { Report, Answer }',
     'impl Verdict {',

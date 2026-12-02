@@ -78,7 +78,7 @@ function callReadback<TOutput>(
  * 必须先于首次导航就绪。失败（无 vdfs 插件 / IPC 断开）不抛错——锚点留空，
  * 地址代数退化为「无虚拟半」，页面仍可渲染物理半；错误已记日志可诊断。
  *
- * **并发去重**：冷启动路径（`cold-start: session mount unresolved`）与挂载前
+ * **并发去重**：冷启动路径（`cold-start: agent mount unresolved`）与挂载前
  * 引导会同时打进来。两次请求除了多一次 IPC 没有别的后果，但真正的坑在
  * `listVdfs()` 默认地址 = 锚点：锚点还没就绪时它会拿**空地址**发请求，后端按
  * 「裸地址属于物理层」去解析，报出与本次调用毫无关系的
@@ -221,7 +221,7 @@ export function readVdfs(
  * 校验失败时**抛错**（错误带字段级信息，用 parseVdfsValidation 还原），
  * 调用方据此逐字段提示——这是 provider 自持校验的消费端约定。
  *
- * `opts.ctx` 是**调用上下文**（`workdir` / `session_id` 等）。多数写入不需要它
+ * `opts.ctx` 是**调用上下文**（`workdir` / `agent_id` 等）。多数写入不需要它
  * （目标地址已经说明了一切），但会话收件箱的写入需要：后端把它作为
  * `start_turn` 回退链的第一档工作目录（`vdfs_host_ctx(ctx).get(WORKDIR)`），
  * 丢了它就只能靠会话 metadata——而「会话还没绑过 workdir」正是新建会话那一刻。

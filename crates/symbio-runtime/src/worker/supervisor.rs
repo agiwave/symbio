@@ -11,7 +11,7 @@ use symbio_platform::kernel::plugin::{
     Plugin, PluginFrame, PluginMessageWire, PluginPayload, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::{PATH, SESSION_ID, WORKDIR};
+use symbio_platform::sdk::keys::{AGENT_ID, PATH, WORKDIR};
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::routes::{ROUTE_VDFS_ACTION, ROUTE_VDFS_DELETE, ROUTE_VDFS_WRITE};
 use symbio_plugin_api::{
@@ -28,7 +28,7 @@ use super::broker::BrokerRegistry;
 use super::container::{self, BrokerTarget, WorkerConfig, WorkerMode};
 use super::epoch::EpochRegistry;
 use super::event_relay::{is_relayed, mark_relayed};
-use super::id::validate_session_id;
+use super::id::validate_agent_id;
 use super::process::run_worker_with_io;
 use super::protocol::{
     read_line, write_line, WorkerLine, CONTROL_CHANNEL_CAPACITY, MAX_LINE_BYTES,
@@ -42,7 +42,7 @@ const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 const WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// 会话读数口只读事实源，不碰 worker 的 WAL 写令牌；即使会话存在也留控制面。
-const CONTROL_PLANE_SESSION_READS: &[&str] = &["session/stats", "session/changes"];
+const CONTROL_PLANE_AGENT_READS: &[&str] = &["agent/stats", "agent/changes"];
 
 /// 只读 VDFS 投影永远留控制面：读方一旦派给 worker，就会让长驻读进程长期持有
 /// WAL 写令牌，真正要写的进程反而拿到 `NotTheWriter`。
@@ -71,8 +71,8 @@ const CONTROL_PREFIXES: &[&str] = &[
     "heartbeat/",
 ];
 
-pub(crate) fn is_worker_session_route(path: &str) -> bool {
-    path.starts_with("session/") && !CONTROL_PLANE_SESSION_READS.contains(&path)
+pub(crate) fn is_worker_agent_route(path: &str) -> bool {
+    path.starts_with("agent/") && !CONTROL_PLANE_AGENT_READS.contains(&path)
 }
 
 #[derive(Debug)]
@@ -202,7 +202,7 @@ impl WorkerSupervisor {
         })
     }
 
-    pub fn session_for(&self, message: &PluginMessageWire) -> Result<Option<String>, WorkerError> {
+    pub fn agent_for(&self, message: &PluginMessageWire) -> Result<Option<String>, WorkerError> {
         let path = message
             .metadata
             .get(PATH.name())
@@ -217,14 +217,14 @@ impl WorkerSupervisor {
         if CONTROL_PLANE_VDFS_READS.contains(&path) {
             return Ok(None);
         }
-        if CONTROL_PLANE_SESSION_READS.contains(&path) {
+        if CONTROL_PLANE_AGENT_READS.contains(&path) {
             return Ok(None);
         }
-        let Some(session_id) = session_for_message(&self.inner, message)? else {
+        let Some(agent_id) = agent_for_message(&self.inner, message)? else {
             return Ok(None);
         };
-        validate_session_id(session_id)?;
-        Ok(Some(session_id.to_string()))
+        validate_agent_id(agent_id)?;
+        Ok(Some(agent_id.to_string()))
     }
 
     pub async fn invoke(
@@ -234,17 +234,17 @@ impl WorkerSupervisor {
     ) -> Result<Option<PluginMessageWire>, String> {
         let routing = self.inner.routing.read().await;
         ensure_running(&self.inner)?;
-        let Some(session_id) = self
-            .session_for(&message)
+        let Some(agent_id) = self
+            .agent_for(&message)
             .map_err(|error| error.to_string())?
         else {
             return Ok(None);
         };
-        let session_dir = find_session_dir(&self.session_root(), &session_id)
-            .ok_or_else(|| format!("会话 {session_id} 目录不存在"))?;
-        let worker = get_or_spawn_at(&self.inner, &session_id, session_dir.clone()).await?;
+        let agent_dir = find_agent_dir(&self.agent_root(), &agent_id)
+            .ok_or_else(|| format!("会话 {agent_id} 目录不存在"))?;
+        let worker = get_or_spawn_at(&self.inner, &agent_id, agent_dir.clone()).await?;
         let id = self.next_request_id();
-        let reply_rx = deliver(&session_id, session_dir, &worker, id, message, caller).await?;
+        let reply_rx = deliver(&agent_id, agent_dir, &worker, id, message, caller).await?;
         drop(routing);
         let result = reply_rx.await.map_err(|_| "worker 已退出".to_string())??;
         Ok(Some(PluginMessageWire {
@@ -268,15 +268,15 @@ impl WorkerSupervisor {
         // 后者是详情按钮的统一动作通道。二者都必须先拆掉该会话的 worker 树、再走
         // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
-        if !is_session_delete(route, &message.payload) || !session_node_in(&message.payload) {
+        if !is_agent_delete(route, &message.payload) || !agent_node_in(&message.payload) {
             return Ok(None);
         }
         let _routing = self.inner.routing.write().await;
         ensure_running(&self.inner)?;
-        let session_id = session_for_message(&self.inner, &message)
+        let agent_id = agent_for_message(&self.inner, &message)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "删除请求缺少会话归属".to_string())?;
-        self.stop_session_tree(session_id).await;
+        self.stop_agent_tree(agent_id).await;
         let homedir = self
             .inner
             .homedir
@@ -334,18 +334,18 @@ impl WorkerSupervisor {
         }
     }
 
-    async fn stop_session_tree(&self, session_id: &str) {
-        let Some(session_dir) = find_session_dir(&self.session_root(), session_id) else {
+    async fn stop_agent_tree(&self, agent_id: &str) {
+        let Some(agent_dir) = find_agent_dir(&self.agent_root(), agent_id) else {
             return;
         };
-        let ids: std::collections::HashSet<_> = session_dirs(&session_dir)
+        let ids: std::collections::HashSet<_> = agent_dirs(&agent_dir)
             .into_iter()
-            .filter_map(|dir| session_id_in_file(&dir))
+            .filter_map(|dir| agent_id_in_file(&dir))
             .collect();
         let mut starts = self.inner.subagents.lock().await;
         let (cancelled, remaining): (Vec<_>, Vec<_>) = std::mem::take(&mut *starts)
             .into_iter()
-            .partition(|(_, start)| ids.contains(start.owner.session_id()));
+            .partition(|(_, start)| ids.contains(start.owner.agent_id()));
         *starts = remaining.into_iter().collect();
         drop(starts);
         for (_, start) in cancelled {
@@ -393,11 +393,11 @@ async fn stop_worker_states(workers: Vec<Arc<WorkerState>>) {
     }
 }
 
-fn session_dirs(dir: &Path) -> Vec<PathBuf> {
+fn agent_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        if session_id_in_file(&dir).is_some() {
+        if agent_id_in_file(&dir).is_some() {
             dirs.push(dir.clone());
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -437,55 +437,54 @@ async fn cancel_subagent(
     }
 }
 
-fn session_for_message<'a>(
+fn agent_for_message<'a>(
     inner: &SupervisorInner,
     message: &'a PluginMessageWire,
 ) -> Result<Option<&'a str>, WorkerError> {
-    let session_root = inner
+    let agent_root = inner
         .homedir
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .join("session");
+        .join("agent");
     let declared = message
         .metadata
-        .get(SESSION_ID.name())
+        .get(AGENT_ID.name())
         .and_then(Value::as_str);
-    let targeted = session_path_in(&message.payload);
-    if let Some(session_id) = targeted {
-        // metadata.session_id 也用作 native IPC 的事件通道名；显式 VDFS 路径才是资源归属。
+    let targeted = agent_path_in(&message.payload);
+    if let Some(agent_id) = targeted {
+        // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 路径才是资源归属。
         let creating = message.metadata.get(PATH.name()).and_then(Value::as_str)
             == Some(ROUTE_VDFS_WRITE)
             && message.payload.get("create").and_then(Value::as_bool) == Some(true)
-            && session_node_path(session_id).as_deref()
+            && agent_node_path(agent_id).as_deref()
                 == message.payload.get("path").and_then(Value::as_str);
-        if creating && find_session_dir(&session_root, session_id).is_none() {
+        if creating && find_agent_dir(&agent_root, agent_id).is_none() {
             return Ok(None);
         }
-        return find_session_dir(&session_root, session_id)
-            .map(|_| Some(session_id))
-            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {session_id}")));
+        return find_agent_dir(&agent_root, agent_id)
+            .map(|_| Some(agent_id))
+            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {agent_id}")));
     }
     let route = message
         .metadata
         .get(PATH.name())
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if !is_worker_session_route(route) {
+    if !is_worker_agent_route(route) {
         return Ok(None);
     }
-    let session_id =
-        declared.ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
-    find_session_dir(&session_root, session_id)
-        .map(|_| Some(session_id))
-        .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {session_id}")))
+    let agent_id = declared.ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
+    find_agent_dir(&agent_root, agent_id)
+        .map(|_| Some(agent_id))
+        .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {agent_id}")))
 }
 
-fn session_node_path(session_id: &str) -> Option<String> {
+fn agent_node_path(agent_id: &str) -> Option<String> {
     let root = declared_addr_root()?;
-    Some(join_addr(&join_addr(root, "session"), session_id))
+    Some(join_addr(&join_addr(root, "agent"), agent_id))
 }
 
-fn session_path_target(payload: &Value) -> Option<(&str, usize)> {
+fn agent_path_target(payload: &Value) -> Option<(&str, usize)> {
     let path = payload.get("path")?.as_str()?;
     if path.starts_with('/') {
         return None;
@@ -499,12 +498,12 @@ fn session_path_target(payload: &Value) -> Option<(&str, usize)> {
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
-    let index = if segments.first() == Some(&"session") {
+    let index = if segments.first() == Some(&"agent") {
         0
     } else if !root_segments.is_empty()
         && segments.len() > root_segments.len()
         && segments.starts_with(&root_segments)
-        && segments[root_segments.len()] == "session"
+        && segments[root_segments.len()] == "agent"
     {
         root_segments.len()
     } else {
@@ -512,18 +511,18 @@ fn session_path_target(payload: &Value) -> Option<(&str, usize)> {
     };
     let mut id = *segments.get(index + 1)?;
     let mut end = index + 1;
-    if segments.get(end + 1) == Some(&"subsession") {
+    if segments.get(end + 1) == Some(&"subagent") {
         id = *segments.get(end + 2)?;
         end += 2;
     }
     Some((id, end))
 }
 
-fn session_path_in(payload: &Value) -> Option<&str> {
-    session_path_target(payload).map(|(id, _)| id)
+fn agent_path_in(payload: &Value) -> Option<&str> {
+    agent_path_target(payload).map(|(id, _)| id)
 }
 
-fn session_node_in(payload: &Value) -> bool {
+fn agent_node_in(payload: &Value) -> bool {
     let Some(path) = payload.get("path").and_then(Value::as_str) else {
         return false;
     };
@@ -531,26 +530,26 @@ fn session_node_in(payload: &Value) -> bool {
         .split('/')
         .filter(|segment| !segment.is_empty())
         .count();
-    session_path_target(payload).is_some_and(|(_, end)| end + 1 == count)
+    agent_path_target(payload).is_some_and(|(_, end)| end + 1 == count)
 }
 
 /// 是否「删除会话」请求：`vdfs/delete` 或 `vdfs/action {action:"delete"}`。
 ///
 /// 两条入口在协议上是等价的（前者是数据操作，后者是详情按钮的统一动作通道），
 /// 生命周期处理必须一致：都要先拆 worker 树，再走控制面删除。
-fn is_session_delete(route: &str, payload: &Value) -> bool {
+fn is_agent_delete(route: &str, payload: &Value) -> bool {
     route == ROUTE_VDFS_DELETE
         || (route == ROUTE_VDFS_ACTION
             && payload.get("action").and_then(Value::as_str) == Some("delete"))
 }
 
 impl WorkerSupervisor {
-    fn session_root(&self) -> PathBuf {
+    fn agent_root(&self) -> PathBuf {
         self.inner
             .homedir
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .join("session")
+            .join("agent")
     }
 
     fn next_request_id(&self) -> RequestId {
@@ -604,14 +603,14 @@ impl Drop for DispatchCleanup {
 }
 
 async fn deliver(
-    session_id: &str,
-    session_dir: PathBuf,
+    agent_id: &str,
+    agent_dir: PathBuf,
     worker: &Arc<WorkerState>,
     id: RequestId,
     message: PluginMessageWire,
     caller: VdfsCaller,
 ) -> Result<oneshot::Receiver<Result<Value, String>>, String> {
-    let inbox = DurableInbox::new(session_id, session_dir).map_err(|error| error.to_string())?;
+    let inbox = DurableInbox::new(agent_id, agent_dir).map_err(|error| error.to_string())?;
     inbox
         .enqueue(
             InboxRequest::new(
@@ -646,38 +645,38 @@ async fn deliver(
 
 async fn get_or_spawn_at(
     inner: &Arc<SupervisorInner>,
-    session_id: &str,
-    session_dir: PathBuf,
+    agent_id: &str,
+    agent_dir: PathBuf,
 ) -> Result<Arc<WorkerState>, String> {
     ensure_running(inner)?;
-    if let Some(worker) = inner.workers.lock().await.get(session_id) {
+    if let Some(worker) = inner.workers.lock().await.get(agent_id) {
         return Ok(Arc::clone(worker));
     }
     let _guard = inner.spawn_lock.lock().await;
     ensure_running(inner)?;
-    if let Some(worker) = inner.workers.lock().await.get(session_id) {
+    if let Some(worker) = inner.workers.lock().await.get(agent_id) {
         return Ok(Arc::clone(worker));
     }
-    let registry = EpochRegistry::new(session_id, &session_dir).map_err(|e| e.to_string())?;
+    let registry = EpochRegistry::new(agent_id, &agent_dir).map_err(|e| e.to_string())?;
     let worker_id = registry
         .allocate(inner.build_id.clone())
         .map_err(|e| e.to_string())?;
-    spawn_worker_erased(inner, &worker_id, session_id, session_dir).await
+    spawn_worker_erased(inner, &worker_id, agent_id, agent_dir).await
 }
 
 fn spawn_worker_erased<'a>(
     inner: &'a Arc<SupervisorInner>,
     worker: &'a WorkerId,
     map_key: &'a str,
-    session_dir: PathBuf,
+    agent_dir: PathBuf,
 ) -> Pin<Box<dyn Future<Output = Result<Arc<WorkerState>, String>> + Send + 'a>> {
-    Box::pin(spawn_worker(inner, worker, map_key, session_dir))
+    Box::pin(spawn_worker(inner, worker, map_key, agent_dir))
 }
 
 async fn start_subagent(
     inner: &Arc<SupervisorInner>,
     parent: &WorkerId,
-    child_session_id: &str,
+    child_agent_id: &str,
     message: PluginMessageWire,
     caller: VdfsCaller,
     cancel: &CancellationToken,
@@ -690,16 +689,15 @@ async fn start_subagent(
         routing = async { inner.routing.read().await } => routing,
     };
     ensure_running(inner)?;
-    validate_session_id(child_session_id).map_err(|error| error.to_string())?;
-    let session_root = inner
+    validate_agent_id(child_agent_id).map_err(|error| error.to_string())?;
+    let agent_root = inner
         .homedir
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .join("session");
-    let parent_dir = find_session_dir(&session_root, parent.session_id())
-        .ok_or_else(|| format!("父会话 {} 目录不存在", parent.session_id()))?;
-    let registry =
-        EpochRegistry::new(parent.session_id(), &parent_dir).map_err(|e| e.to_string())?;
+        .join("agent");
+    let parent_dir = find_agent_dir(&agent_root, parent.agent_id())
+        .ok_or_else(|| format!("父会话 {} 目录不存在", parent.agent_id()))?;
+    let registry = EpochRegistry::new(parent.agent_id(), &parent_dir).map_err(|e| e.to_string())?;
     let current = registry
         .current()
         .map_err(|e| e.to_string())?
@@ -708,14 +706,14 @@ async fn start_subagent(
         .validate(&current)
         .map_err(|error| error.to_string())?;
 
-    let child_dir = find_session_dir(&session_root, child_session_id)
-        .ok_or_else(|| format!("子会话 {child_session_id} 目录不存在"))?;
-    let owner = session_owner(&child_dir)
-        .ok_or_else(|| format!("子会话 {child_session_id} 元数据不可读"))?;
-    if owner != parent.session_id() {
+    let child_dir = find_agent_dir(&agent_root, child_agent_id)
+        .ok_or_else(|| format!("子会话 {child_agent_id} 目录不存在"))?;
+    let owner =
+        agent_owner(&child_dir).ok_or_else(|| format!("子会话 {child_agent_id} 元数据不可读"))?;
+    if owner != parent.agent_id() {
         return Err(format!(
-            "子会话 {child_session_id} 不属于父会话 {}",
-            parent.session_id()
+            "子会话 {child_agent_id} 不属于父会话 {}",
+            parent.agent_id()
         ));
     }
     let path = message
@@ -726,14 +724,14 @@ async fn start_subagent(
     if path != ROUTE_VDFS_WRITE && path != ROUTE_VDFS_ACTION {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
     }
-    if session_path_in(&message.payload) != Some(child_session_id) {
+    if agent_path_in(&message.payload) != Some(child_agent_id) {
         return Err("子会话启动载荷的会话归属不一致".to_string());
     }
     if message
         .metadata
-        .get(SESSION_ID.name())
+        .get(AGENT_ID.name())
         .and_then(Value::as_str)
-        != Some(child_session_id)
+        != Some(child_agent_id)
     {
         return Err("子会话启动消息的会话归属不一致".to_string());
     }
@@ -741,7 +739,7 @@ async fn start_subagent(
     if cancel.is_cancelled() {
         return Err("子会话启动已取消".to_string());
     }
-    let handle = get_or_spawn_at(inner, child_session_id, child_dir.clone()).await?;
+    let handle = get_or_spawn_at(inner, child_agent_id, child_dir.clone()).await?;
     if cancel.is_cancelled() {
         return Err("子会话启动已取消".to_string());
     }
@@ -756,7 +754,7 @@ async fn start_subagent(
             inner.serial.fetch_add(1, Ordering::Relaxed),
         ],
     );
-    let reply_rx = deliver(child_session_id, child_dir, &handle, id, message, caller).await?;
+    let reply_rx = deliver(child_agent_id, child_dir, &handle, id, message, caller).await?;
     dispatched.store(true, Ordering::SeqCst);
     drop(routing);
     let _ = tokio::select! {
@@ -766,26 +764,26 @@ async fn start_subagent(
     Ok(())
 }
 
-fn session_prefix_in(payload: &Value) -> Option<String> {
+fn agent_prefix_in(payload: &Value) -> Option<String> {
     let path = payload.get("path")?.as_str()?;
     let segments: Vec<_> = path
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
-    let (_, end) = session_path_target(payload)?;
+    let (_, end) = agent_path_target(payload)?;
     Some(segments[..=end].join("/"))
 }
 
-async fn abort_started_subagent(inner: &SupervisorInner, child_session_id: &str, prefix: &str) {
-    let Some(worker) = inner.workers.lock().await.get(child_session_id).cloned() else {
+async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, prefix: &str) {
+    let Some(worker) = inner.workers.lock().await.get(child_agent_id).cloned() else {
         return;
     };
-    let session_root = inner
+    let agent_root = inner
         .homedir
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .join("session");
-    let Some(session_dir) = find_session_dir(&session_root, child_session_id) else {
+        .join("agent");
+    let Some(agent_dir) = find_agent_dir(&agent_root, child_agent_id) else {
         return;
     };
     let id = RequestId::generated(
@@ -800,12 +798,12 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_session_id: &str,
         ],
     );
     let message = PluginMessageWire {
-        metadata: json!({ "path": ROUTE_VDFS_ACTION, "session_id": child_session_id }),
+        metadata: json!({ "path": ROUTE_VDFS_ACTION, "agent_id": child_agent_id }),
         payload: json!({ "path": prefix, "action": "abort" }),
     };
     let Ok(reply_rx) = deliver(
-        child_session_id,
-        session_dir,
+        child_agent_id,
+        agent_dir,
         &worker,
         id,
         message,
@@ -817,20 +815,20 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_session_id: &str,
     };
     match tokio::time::timeout(WORKER_SHUTDOWN_TIMEOUT, reply_rx).await {
         Ok(Ok(Ok(_))) => {}
-        Ok(Ok(Err(error))) => warn!(%error, %child_session_id, "子会话中止动作失败"),
-        Ok(Err(_)) => warn!(%child_session_id, "子会话中止回复通道已关闭"),
-        Err(_) => warn!(%child_session_id, "子会话中止动作超时"),
+        Ok(Ok(Err(error))) => warn!(%error, %child_agent_id, "子会话中止动作失败"),
+        Ok(Err(_)) => warn!(%child_agent_id, "子会话中止回复通道已关闭"),
+        Err(_) => warn!(%child_agent_id, "子会话中止动作超时"),
     }
 }
 
-fn find_session_dir(session_root: &Path, session_id: &str) -> Option<PathBuf> {
-    validate_session_id(session_id).ok()?;
-    let direct = session_root.join(session_id);
-    if session_id_in_file(&direct).as_deref() == Some(session_id) {
+fn find_agent_dir(agent_root: &Path, agent_id: &str) -> Option<PathBuf> {
+    validate_agent_id(agent_id).ok()?;
+    let direct = agent_root.join(agent_id);
+    if agent_id_in_file(&direct).as_deref() == Some(agent_id) {
         return Some(direct);
     }
-    fn walk(dir: &Path, session_id: &str) -> Option<PathBuf> {
-        let nested = dir.join("sessions");
+    fn walk(dir: &Path, agent_id: &str) -> Option<PathBuf> {
+        let nested = dir.join("agents");
         if !nested.is_dir() {
             return None;
         }
@@ -840,20 +838,20 @@ fn find_session_dir(session_root: &Path, session_id: &str) -> Option<PathBuf> {
             if !path.is_dir() {
                 continue;
             }
-            if session_id_in_file(&path).as_deref() == Some(session_id) {
+            if agent_id_in_file(&path).as_deref() == Some(agent_id) {
                 return Some(path);
             }
-            if let Some(found) = walk(&path, session_id) {
+            if let Some(found) = walk(&path, agent_id) {
                 return Some(found);
             }
         }
         None
     }
-    let entries = std::fs::read_dir(session_root).ok()?;
+    let entries = std::fs::read_dir(agent_root).ok()?;
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if let Some(found) = walk(&path, session_id) {
+            if let Some(found) = walk(&path, agent_id) {
                 return Some(found);
             }
         }
@@ -861,17 +859,15 @@ fn find_session_dir(session_root: &Path, session_id: &str) -> Option<PathBuf> {
     None
 }
 
-fn session_id_in_file(dir: &Path) -> Option<String> {
-    let value: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("session.json")).ok()?).ok()?;
+fn agent_id_in_file(dir: &Path) -> Option<String> {
+    let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
     value.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
-fn session_owner(dir: &Path) -> Option<String> {
-    let value: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("session.json")).ok()?).ok()?;
+fn agent_owner(dir: &Path) -> Option<String> {
+    let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
     value
-        .pointer("/metadata/parent_session_id")
+        .pointer("/metadata/parent_agent_id")
         .and_then(Value::as_str)
         .map(str::to_string)
 }
@@ -880,7 +876,7 @@ async fn spawn_worker(
     inner: &Arc<SupervisorInner>,
     worker: &WorkerId,
     map_key: &str,
-    session_dir: PathBuf,
+    agent_dir: PathBuf,
 ) -> Result<Arc<WorkerState>, String> {
     let homedir = inner
         .homedir
@@ -894,7 +890,7 @@ async fn spawn_worker(
                 worker.build_id(),
                 worker,
                 &homedir,
-                &session_dir,
+                &agent_dir,
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -923,7 +919,7 @@ async fn spawn_worker(
         let bootstrap = WorkerBootstrap {
             worker: worker.clone(),
             homedir: homedir.clone(),
-            session_dir: session_dir.clone(),
+            agent_dir: agent_dir.clone(),
         };
         let executor_worker = worker.clone();
         let root_factory = Arc::clone(&inner.root_factory);
@@ -1141,7 +1137,7 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                     }
                     WorkerLine::StartSubagent {
                         id,
-                        child_session_id,
+                        child_agent_id,
                         message,
                         caller,
                     } => {
@@ -1168,12 +1164,12 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                         let start_inner = Arc::clone(&inner);
                         let parent_state = Arc::clone(&state);
                         let task_id = id.clone();
-                        let session_prefix = session_prefix_in(&message.payload);
+                        let agent_prefix = agent_prefix_in(&message.payload);
                         tokio::spawn(async move {
                             let result = start_subagent(
                                 &start_inner,
                                 &parent,
-                                &child_session_id,
+                                &child_agent_id,
                                 message,
                                 caller,
                                 &cancel,
@@ -1184,8 +1180,8 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                                 && cancel.is_cancelled()
                                 && dispatched.load(Ordering::SeqCst)
                             {
-                                if let Some(prefix) = session_prefix {
-                                    abort_started_subagent(&start_inner, &child_session_id, &prefix).await;
+                                if let Some(prefix) = agent_prefix {
+                                    abort_started_subagent(&start_inner, &child_agent_id, &prefix).await;
                                 }
                             }
                             start_inner.subagents.lock().await.remove(&task_id);
@@ -1295,7 +1291,7 @@ async fn route_worker_event(
         .lock()
         .await
         .iter()
-        .filter(|(id, worker)| expected.session_id() != **id && !worker.local)
+        .filter(|(id, worker)| expected.agent_id() != **id && !worker.local)
         .map(|(id, worker)| (id.clone(), Arc::clone(worker)))
         .collect();
     for (_, worker) in workers {

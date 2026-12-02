@@ -13,8 +13,8 @@ import { join } from 'node:path';
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
 // | 心跳**真的被定时器驱动**（不是只在测试里被调用） | 真进程里跑够一个 tick，转写里长出心跳提示词那一轮 |
-// | 闸门**真的在链上**（不是摆设） | 就绪集（`session/stats.readyset`）：过闸 ⇒ 那条长任务在其中；拒收 ⇒ 就绪集里没有它 |
-// | 「它有多主动」**读得出来**（SC-012 判据 3） | 主动性列（`session/stats.conation`）：过闸 ⇒ 一条带 `task_id` 的意图；拒收 ⇒ 那条目标不在列里 |
+// | 闸门**真的在链上**（不是摆设） | 就绪集（`agent/stats.readyset`）：过闸 ⇒ 那条长任务在其中；拒收 ⇒ 就绪集里没有它 |
+// | 「它有多主动」**读得出来**（SC-012 判据 3） | 主动性列（`agent/stats.conation`）：过闸 ⇒ 一条带 `task_id` 的意图；拒收 ⇒ 那条目标不在列里 |
 //
 // ## 为什么必须端到端（单测证不了的两件事）
 //
@@ -22,7 +22,7 @@ import { join } from 'node:path';
 // 与四个事实的形状钉死了，但它证不了：
 //
 // 1. **定时器真的接上了**：`run_heartbeat_loop` 是常驻后台循环（15s tick），
-//    单测里没有 ticker、没有 `list_sessions`、没有 `updated_at` 空闲基线——
+//    单测里没有 ticker、没有 `list_agents`、没有 `updated_at` 空闲基线——
 //    「到点真的会触发」只有真进程 + 真等一个 tick 才看得见；
 // 2. **闸门真的在链上**：`IntentGate::approve` 的调用点在
 //    `record_autonomous_trigger` 里，紧跟在「欲入格」之后——单测可以自己拿令牌
@@ -45,7 +45,7 @@ import { join } from 'node:path';
 //
 // ## 心跳怎么装：经 **heartbeat 工具**（用户可见入口），不碰内部存储
 //
-// 装心跳的正路是模型在会话里调 `heartbeat` 工具（`action=set`，session 插件内聚的
+// 装心跳的正路是模型在会话里调 `heartbeat` 工具（`action=set`，agent 插件内聚的
 // 设置入口）——它与触发、调度走同一条生产机制。`interval_seconds` 取下限 10s
 // （调度器 15s 一 tick + 0–30s 抖动），触发轮以心跳提示词作为用户发言落进转写，
 // 于是「有没有过闸」在**转写读出口**上直接可读（`vdfs/read` 会话叶子，前端加载
@@ -67,7 +67,7 @@ import {
   defineCase,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
+  readAgentMessages,
   msgRoleOf,
 } from '../helpers.mjs';
 
@@ -100,7 +100,7 @@ const SID_BROAD = 'e2e-t36-deny';
  *
  * 曾经的写法是两条同文（`MSG`），靠 `once` + 场景数组顺序「各自消耗各自那条」——
  * 那把判据绑在了 **mock 场景的消耗顺序**上，而消耗顺序由「哪个会话的轮先到 LLM」决定，
- * 后者取自会话目录的 `read_dir` 顺序（`crates/symbio-plugin-session/src/store/mod.rs::session_dirs_under`
+ * 后者取自会话目录的 `read_dir` 顺序（`crates/symbio-plugin-agent/src/store/mod.rs::agent_dirs_under`
  * 未钉排序）：NTFS 上恰是名字序、ext4 上是哈希序。于是同一份用例在 CI（Linux）上
  * 让 `e2e-t36-broad` 拿到短提示词场景、`e2e-t36-ok` 拿到长提示词场景，两条判据双双
  * 落空。**判据不能住在平台顺序里**：这里改成按内容配对，
@@ -206,49 +206,49 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t36-live',
+      agent: 'e2e-t36-live',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
 
     /** 建会话并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */
-    const send = async (sid, text) => {
+    const send = async (aid, text) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
       // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
       // 两个会话若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
-      const workdir = join(hd.workdir, sid);
+      const workdir = join(hd.workdir, aid);
       mkdirSync(workdir, { recursive: true });
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({ metadata: { workdir, mode: 'auto', risk_level: 'medium' } }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /** 会话节点：调度器看到的同一份 status / updated_at / metadata（公开 list 出口）。 */
-    const sessionNodeOf = async (sid) => {
+    const agentNodeOf = async (aid) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const listed = await cli.invoke('vdfs/list', { path: `${root.replace(/\/+$/, '')}/session` });
+      const listed = await cli.invoke('vdfs/list', { path: `${root.replace(/\/+$/, '')}/agent` });
       assertEq(listed.status, 200, `列会话清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);
-      return (listed.body?.data?.items ?? []).find((node) => node.name === sid) ?? null;
+      return (listed.body?.data?.items ?? []).find((node) => node.name === aid) ?? null;
     };
 
     /** 该会话转写里的用户发言正文（经读出口读回 = 前端加载历史同一出口） */
-    const userTexts = async (sid) => {
-      const msgs = (await readSessionMessages(cli, sid)) ?? [];
+    const userTexts = async (aid) => {
+      const msgs = (await readAgentMessages(cli, aid)) ?? [];
       return msgs
         .filter((m) => msgRoleOf(m) === 'user')
         .map((m) => (typeof m.content === 'string' ? m.content : ''));
     };
 
-    const statsOf = async (sid) =>
-      (await cli.invoke('session/stats', {}, { session_id: sid })).body?.data;
+    const statsOf = async (aid) =>
+      (await cli.invoke('agent/stats', {}, { agent_id: aid })).body?.data;
 
     /**
      * 某个会话「装心跳那一轮」发出去的 `heartbeat` 调用参数。
@@ -290,23 +290,23 @@ export default defineCase(
      */
     const diagnose = async () => {
       const rows = [];
-      for (const sid of [SID_OK, SID_BROAD]) {
-        const texts = await userTexts(sid).catch((e) => `读取失败: ${e?.message ?? e}`);
-        const msgs = (await readSessionMessages(cli, sid).catch((e) => `读取失败: ${e?.message ?? e}`)) ?? [];
+      for (const aid of [SID_OK, SID_BROAD]) {
+        const texts = await userTexts(aid).catch((e) => `读取失败: ${e?.message ?? e}`);
+        const msgs = (await readAgentMessages(cli, aid).catch((e) => `读取失败: ${e?.message ?? e}`)) ?? [];
         const toolResults = Array.isArray(msgs)
           ? msgs
               .filter((m) => msgRoleOf(m) === 'tool')
               .map((m) => ({ parent_id: m.parent_id, status: m.status, content: m.content, meta: m.meta }))
           : msgs;
-        const ready = await statsOf(sid)
+        const ready = await statsOf(aid)
           .then((d) => d?.readyset ?? null)
           .catch((e) => `读取失败: ${e?.message ?? e}`);
-        const node = await sessionNodeOf(sid).catch((e) => `读取失败: ${e?.message ?? e}`);
+        const node = await agentNodeOf(aid).catch((e) => `读取失败: ${e?.message ?? e}`);
         const timing = node && typeof node === 'object'
           ? { status: node.status, updated_at: node.updated_at, heartbeat: node.metadata?.heartbeat ?? null }
           : node;
         rows.push(
-          `  ${sid}｜转写用户发言=${JSON.stringify(texts)}｜工具结果=${JSON.stringify(toolResults)}｜就绪集=${JSON.stringify(ready)}｜调度输入=${JSON.stringify(timing)}`,
+          `  ${aid}｜转写用户发言=${JSON.stringify(texts)}｜工具结果=${JSON.stringify(toolResults)}｜就绪集=${JSON.stringify(ready)}｜调度输入=${JSON.stringify(timing)}`,
         );
       }
       const reqCount = await llm.requests().then((r) => r.length).catch(() => -1);
@@ -351,7 +351,7 @@ export default defineCase(
       try {
         await waitFor(
           async () => {
-            const [ok, broad] = await Promise.all([sessionNodeOf(SID_OK), sessionNodeOf(SID_BROAD)])
+            const [ok, broad] = await Promise.all([agentNodeOf(SID_OK), agentNodeOf(SID_BROAD)])
             const ready = (node, prompt) =>
               node?.status !== 'working' &&
               node?.metadata?.heartbeat?.enabled === true &&
@@ -396,7 +396,7 @@ export default defineCase(
       //
       // 闸门判决在用户可见面上的唯一形态是**就绪集**：过闸 ⇒ `task.opened` 落格
       // ⇒ 该任务进 `readyset.ready`；拒收 ⇒ 没有 `task.opened` ⇒ 就绪集里没有它。
-      // 读口是生产路由 `session/stats`（与 T31 同一出口、同一列），不碰内部存储。
+      // 读口是生产路由 `agent/stats`（与 T31 同一出口、同一列），不碰内部存储。
 
       // 放行侧：等到就绪集里长出那条心跳任务（调度器 15s 一 tick + 抖动）。
       try {
@@ -505,7 +505,7 @@ export default defineCase(
 
       // ── 「它有多主动」读得出来（SC-012 判据 3）────────────────────────
       //
-      // `session/stats.conation` 列（主动性外部效标）在生产里早就有，但在本条用例
+      // `agent/stats.conation` 列（主动性外部效标）在生产里早就有，但在本条用例
       // 之前**没有任何 e2e 断言读过它**——读数口已定义而不被读，与没有读数口在
       // 用户侧是同一件事。本用例已经把 `conation_enabled` 打开、并真的跑出了
       // 一条过闸的自主意图，正是读这一列的地方。

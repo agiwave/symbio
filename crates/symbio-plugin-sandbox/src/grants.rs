@@ -26,14 +26,14 @@ pub(crate) struct GrantStore {
 }
 
 impl GrantStore {
-    pub(crate) fn load(dir: &Path, legacy_session_dir: &Path) -> Self {
+    pub(crate) fn load(dir: &Path, legacy_agent_dir: &Path) -> Self {
         let path = dir.join(FILE);
         let mut store = Self {
             path,
             data: Mutex::new(GrantFile::default()),
             load_error: RwLock::new(None),
         };
-        if let Err(error) = store.load_locked(legacy_session_dir) {
+        if let Err(error) = store.load_locked(legacy_agent_dir) {
             *store.load_error.write().unwrap_or_else(|p| p.into_inner()) = Some(error);
         }
         store
@@ -82,7 +82,7 @@ impl GrantStore {
         Ok(result)
     }
 
-    fn load_locked(&mut self, legacy_session_dir: &Path) -> Result<(), String> {
+    fn load_locked(&mut self, legacy_agent_dir: &Path) -> Result<(), String> {
         if self.path.exists() {
             let text = fs::read_to_string(&self.path)
                 .map_err(|e| format!("读取 {} 失败：{e}", self.path.display()))?;
@@ -95,7 +95,7 @@ impl GrantStore {
             return Ok(());
         }
 
-        let legacy_path = legacy_session_dir.join("PLUGIN.yml");
+        let legacy_path = legacy_agent_dir.join("PLUGIN.yml");
         if !legacy_path.exists() {
             return Ok(());
         }

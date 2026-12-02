@@ -9,7 +9,7 @@
 //! 一笔独立债：
 //!
 //! ```text
-//! session.progress（plugin_row，债 id 由边界事实派生）
+//! agent.progress（plugin_row，债 id 由边界事实派生）
 //!   ├─ when   `tool.calls.done:<tool.requested id>`（走完一整轮工具才欠一句）
 //!   ├─ unless `chat.assistant.reported:<同一边界>`（同一边界至多一次）
 //!   └─ 执行体经 route 调 `compose/wording` 取措辞 → 落 `chat.assistant.reported`
@@ -25,13 +25,13 @@
 //! 守住：它等本次调用债收束与 `plugin_row` 上的边界簿记。收束贡献者问在
 //! `project_final_turn`（收束之后）——放进那个缝时刻就反了。独立插件则没有
 //! `chat.assistant.reported` 的写口：转写只归会话写（D-020），搬出去只是把策略
-//! 搬到远处。`Verdict::Report` 的产出方本来就是 session（见 `symbio-kernel`
+//! 搬到远处。`Verdict::Report` 的产出方本来就是 agent（见 `symbio-kernel`
 //! `dialog` 的「判决归谁」一表）。
 //!
 //! ## 策略数字住在配置里，不住在本文件
 //!
-//! 租约、尝试上界、静默阈值、最少轮次、每轮上限都从**当轮** `session.config`
-//! 读（`SessionConfig` 是这些数的唯一 owner）；本文件只把它们转交 `DebtSpec` /
+//! 租约、尝试上界、静默阈值、最少轮次、每轮上限都从**当轮** `agent.config`
+//! 读（`AgentConfig` 是这些数的唯一 owner）；本文件只把它们转交 `DebtSpec` /
 //! 行载荷，不写字面量。`progress_interval_ms` 是唯一不能进 `when` / `unless`
 //! 的门——`DebtFacts` 不带时间；按首响行的先例「不满足就不落」，判定在行里用
 //! `now_ms` 与事实 `ts` 做。
@@ -43,9 +43,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::projections::facts::ReportDraft;
-use symbio_plugin_api::debt::{session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::{
-    EVENT_CHAT_ASSISTANT_FINAL, EVENT_SESSION_CONFIG, EVENT_TOOL_REQUESTED, EVENT_USER_MESSAGE,
+    EVENT_AGENT_CONFIG, EVENT_CHAT_ASSISTANT_FINAL, EVENT_TOOL_REQUESTED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
 use symbio_plugin_api::{
@@ -60,7 +60,7 @@ use crate::declarations::{CHAT_VOCAB, EVENT_CHAT_ASSISTANT_REPORTED, OWNER};
 use crate::wording::compose_wording;
 
 /// 汇报行的行名 / 债名前缀。
-pub(crate) const SESSION_PROGRESS: &str = "session.progress";
+pub(crate) const AGENT_PROGRESS: &str = "agent.progress";
 
 /// 工具端口落的「一整轮已完成」事实：名字由 owner（tool）的清单生成，
 /// 本插件 import 同一常量。
@@ -75,7 +75,7 @@ impl RowHandler for ProgressRow {
     }
 
     fn row(&self) -> &'static str {
-        SESSION_PROGRESS
+        AGENT_PROGRESS
     }
 
     fn writes(&self) -> &'static [&'static str] {
@@ -169,7 +169,7 @@ async fn progress_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeReq
 ///
 /// 一「轮边界」一笔债：边界身份是 `tool.calls.done` 的事实 id（由那一轮的
 /// `tool.requested` 派生），不是第几轮的数字。开关、最少轮次与每轮上限读
-/// **当轮** `session.config`（上一轮的配置不算这一轮的账）；租约与尝试上界同理
+/// **当轮** `agent.config`（上一轮的配置不算这一轮的账）；租约与尝试上界同理
 /// ——它们是策略，由配置持有，本行不写字面量。
 pub(crate) struct ProgressDebts;
 
@@ -178,7 +178,7 @@ impl DebtSource for ProgressDebts {
         let Some(user_id) = facts.latest_fact_id(EVENT_USER_MESSAGE) else {
             return Vec::new();
         };
-        let config = facts.fact_payload(EVENT_SESSION_CONFIG, &session_config_id(user_id));
+        let config = facts.fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id));
         let enabled = config
             .and_then(|c| c.get("progress_enabled"))
             .and_then(Value::as_bool)
@@ -249,11 +249,11 @@ impl DebtSource for ProgressDebts {
             reported += 1;
             specs.push(
                 DebtSpec::new(
-                    SESSION_PROGRESS,
+                    AGENT_PROGRESS,
                     PLUGIN_ROW,
-                    format!("{SESSION_PROGRESS}:boundary={done_id}"),
+                    format!("{AGENT_PROGRESS}:boundary={done_id}"),
                     json!({
-                        "row": SESSION_PROGRESS,
+                        "row": AGENT_PROGRESS,
                         "key": [
                             ["boundary", done_id],
                             ["root_id", user_id],
@@ -271,7 +271,7 @@ impl DebtSource for ProgressDebts {
     }
 }
 
-/// 配置事实里的一个非负整数；缺键时用配置默认（`SessionConfig` 是唯一的数值 owner）。
+/// 配置事实里的一个非负整数；缺键时用配置默认（`AgentConfig` 是唯一的数值 owner）。
 fn config_u64(config: Option<&Value>, field: &str, fallback: u64) -> u64 {
     config
         .and_then(|c| c.get(field))

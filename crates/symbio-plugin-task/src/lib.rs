@@ -7,7 +7,7 @@
 //! | 工具执行之后 | 成功的 `todo_write` 声明 → `task.*` 事实草稿（含返工节点） | 效果端口（[`task::TaskTable`]） |
 //! | 请求组装之前 | 就绪集渲染成一段提示 | 上下文 provider（[`context::ReadySetProvider`]） |
 //! | 本轮收束之后 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献（[`task::ScheduleContributor`]） |
-//! | 只读导出 | 完整概览 → `session/stats.tasks` 与展示分区 | 报表登记（`task.overview`） |
+//! | 只读导出 | 完整概览 → `agent/stats.tasks` 与展示分区 | 报表登记（`task.overview`） |
 //!
 //! 执行侧三者都只**交草稿**：写口仍是宿主的唯一写入口（I1），判断与成格住本插件。
 //! `core` / `kernel` 不认识「任务」这个词：格位、角色与名字都在 [`decl`]，

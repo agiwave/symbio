@@ -58,7 +58,7 @@ export interface Principal {
 
 /**
  * **读侧一次性映射**：历史 `messages.json` 里的
- * `principal` 是**裸字符串**（`"agent:main"` / `"user"` / `"session/main"`），新协议
+ * `principal` 是**裸字符串**（`"agent:main"` / `"user"` / `"agent/main"`），新协议
  * 里是 `Principal` 结构体；前端消费方一律通过本函数拿到结构体形态。
  *
  * 与后端 Rust 侧 `Principal::from_legacy` **逐字一致**——同一份判据两处实现由
@@ -82,9 +82,9 @@ export function normalizePrincipal(value: Principal | string | undefined | null)
       ? PRINCIPAL_KIND_PERSON
       : ns === 'system'
         ? PRINCIPAL_KIND_SYSTEM
-        : // 工具命名空间：vdfs/web/local 是插件归属，mcp/agent/legacy 是后端
+        : // 工具命名空间：vdfs/web/local 是插件归属，mcp/legacy 是后端
           // `Principal::tool_principal` 合成的地址段——与 Rust 命名空间表逐段对齐。
-          ns === 'vdfs' || ns === 'web' || ns === 'local' || ns === 'mcp' || ns === 'agent' || ns === 'legacy'
+          ns === 'vdfs' || ns === 'web' || ns === 'local' || ns === 'mcp' || ns === 'legacy'
           ? PRINCIPAL_KIND_TOOL
           : PRINCIPAL_KIND_AGENT
   return { kind, id: s }
@@ -148,7 +148,7 @@ export function roleOfPrincipal(
  * 身份的唯一来源是 `principal.kind`——`role` 已退出 wire（后端
  * `#[serde(skip_serializing)]`），前端不再持有第二份身份。缺省是助手：未标身份的
  * 写方按模型产出一族呈现（今天的流式帧形状，语义不变）。
- * 住在契约层（而非 registry）：纯逻辑层（`sessionTranscript`）也要用它，判据不许有第二份。
+ * 住在契约层（而非 registry）：纯逻辑层（`agentTranscript`）也要用它，判据不许有第二份。
  */
 export function messageRoleOf(node: Pick<ChatNode, 'principal'>): ChatRole {
   return roleOfPrincipal(node.principal) ?? CHAT_ROLE_ASSISTANT
@@ -351,17 +351,17 @@ export type ResumeAction = (typeof RESUME_ACTIONS)[number]
 /**
  * 审批卡允许的授权范围——镜像后端 `ApprovalScopes::names()` 的线上词。
  *
- * `once` 是每次调用都必须保留的兜底；`session` / `permanent` 只有在服务端
+ * `once` 是每次调用都必须保留的兜底；`agent` / `permanent` 只有在服务端
  * **明确列出**时才可出现。旧审批卡没有 `approval_scopes`，读侧因此返回空数组，
  * 不替它猜测任何长期授权。
  */
 export const APPROVAL_SCOPE_ONCE = 'once'
-export const APPROVAL_SCOPE_SESSION = 'session'
+export const APPROVAL_SCOPE_AGENT = 'agent'
 export const APPROVAL_SCOPE_PERMANENT = 'permanent'
 
 export const APPROVAL_SCOPES = [
   APPROVAL_SCOPE_ONCE,
-  APPROVAL_SCOPE_SESSION,
+  APPROVAL_SCOPE_AGENT,
   APPROVAL_SCOPE_PERMANENT,
 ] as const
 
@@ -540,7 +540,7 @@ export interface ChatNode {
    * ## 与 `content` 互斥，语义由字段本身给出
    *
    * 一帧里两者**绝不同时出现**——同帧携带即协议违例，后端唯一写入点
-   * （`Transcript::apply`）报错丢弃，前端落地（`sessions.applyTranscriptMessage`）
+   * （`Transcript::apply`）报错丢弃，前端落地（`agents.applyTranscriptMessage`）
    * 用同一条判据拒绝。因此消费端永远不必从帧的形状推断「该拼接还是该替换」：
    *
    * | 字段 | 语义 |
@@ -551,7 +551,7 @@ export interface ChatNode {
    * ## 为什么不落存储
    *
    * 增量是**不完整的片段**，不是消息的形态：它只在出方向的帧上存在，存储里只有
-   * `content`（图内累积的正文）。后端 `chat_session::ensure_durable_states` 在写入点
+   * `content`（图内累积的正文）。后端 `chat_agent::ensure_durable_states` 在写入点
    * 直接拒绝携带 `delta` 的消息——「delta 永不落盘」是持久层的不变量，不是发射方的自律。
    */
   delta?: string;

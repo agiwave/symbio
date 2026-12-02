@@ -129,7 +129,7 @@ impl From<RequestId> for String {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorkerId {
-    session_id: String,
+    agent_id: String,
     epoch: Epoch,
     build_id: BuildId,
 }
@@ -138,12 +138,12 @@ impl Serialize for WorkerId {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         struct Record<'a> {
-            session_id: &'a str,
+            agent_id: &'a str,
             epoch: Epoch,
             build_id: &'a BuildId,
         }
         Record {
-            session_id: &self.session_id,
+            agent_id: &self.agent_id,
             epoch: self.epoch,
             build_id: &self.build_id,
         }
@@ -155,33 +155,32 @@ impl<'de> Deserialize<'de> for WorkerId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         struct Record {
-            session_id: String,
+            agent_id: String,
             epoch: Epoch,
             build_id: BuildId,
         }
         let record = Record::deserialize(deserializer)?;
-        Self::new(record.session_id, record.epoch, record.build_id)
-            .map_err(serde::de::Error::custom)
+        Self::new(record.agent_id, record.epoch, record.build_id).map_err(serde::de::Error::custom)
     }
 }
 
 impl WorkerId {
     pub fn new(
-        session_id: impl Into<String>,
+        agent_id: impl Into<String>,
         epoch: Epoch,
         build_id: BuildId,
     ) -> Result<Self, WorkerError> {
-        let session_id = session_id.into();
-        validate_session_id(&session_id)?;
+        let agent_id = agent_id.into();
+        validate_agent_id(&agent_id)?;
         Ok(Self {
-            session_id,
+            agent_id,
             epoch,
             build_id,
         })
     }
 
-    pub fn session_id(&self) -> &str {
-        &self.session_id
+    pub fn agent_id(&self) -> &str {
+        &self.agent_id
     }
 
     pub fn epoch(&self) -> Epoch {
@@ -213,23 +212,23 @@ impl fmt::Display for WorkerId {
         write!(
             f,
             "{}@e{}:{}",
-            self.session_id,
+            self.agent_id,
             self.epoch,
             self.build_id.as_str()
         )
     }
 }
 
-pub(super) fn validate_session_id(session_id: &str) -> Result<(), WorkerError> {
-    if session_id.is_empty()
-        || session_id.len() > 128
-        || matches!(session_id, "." | "..")
-        || session_id
+pub(super) fn validate_agent_id(agent_id: &str) -> Result<(), WorkerError> {
+    if agent_id.is_empty()
+        || agent_id.len() > 128
+        || matches!(agent_id, "." | "..")
+        || agent_id
             .chars()
             .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | ':'))
     {
         return Err(WorkerError::Invalid(
-            "session_id 不能为空、含路径分隔符/冒号/控制字符，且长度不得超过 128".to_string(),
+            "agent_id 不能为空、含路径分隔符/冒号/控制字符，且长度不得超过 128".to_string(),
         ));
     }
     Ok(())

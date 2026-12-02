@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 // ## 本用例钉的是「插件能承载能力」不是假想
 //
 // 主动开口是三个代表能力里唯一今天什么都不缺的：`heartbeat` 已是独立 crate，扫描循环、
-// 空闲判定、收件箱写入全在包内，`loop` / `session` 都不认识它。它的价值不是「再搬一次」，
+// 空闲判定、收件箱写入全在包内，`loop` / `agent` 都不认识它。它的价值不是「再搬一次」，
 // 而是把拆分模板冻下来——**一条能力摘掉之后，四件事同时成立**：
 //
 // | 要证的事 | 唯一能看见它的地方 |
@@ -39,7 +39,7 @@ import {
   defineCase,
   providerConfig,
   PROVIDER_ID,
-  readSessionMessages,
+  readAgentMessages,
   msgRoleOf,
 } from '../helpers.mjs';
 
@@ -58,7 +58,7 @@ import {
  * 所以这是一次无害的提速，不是一条新的判据。想换 id 前先用
  * `heartbeat::scheduler::phase_ms` 算一遍相位。
  */
-const SID = 'e2e-t90-heartbeat-2';
+const AID = 'e2e-t90-heartbeat-2';
 
 /** 普通一轮的用户发言：证明系统在能力缺席时照常工作。 */
 const MSG = '开始工作（T90）';
@@ -112,7 +112,7 @@ async function bootSide(label, { heartbeatEnabled }) {
     homedir: hd.homedir,
     workdir: hd.workdir,
     // 中立会话 id：REPL 自己那一轮的 `updated_at` 会抹掉被测会话的空闲基线。
-    session: `e2e-t90-live-${label}`,
+    agent: `e2e-t90-live-${label}`,
     provider: PROVIDER_ID,
     gatewayPort,
   });
@@ -130,8 +130,8 @@ async function bootSide(label, { heartbeatEnabled }) {
     cli,
     hd,
     /** 建会话时就带上心跳配置：停用侧也**有**这份数据，缺的是执行它的插件。 */
-    async createSession() {
-      const addr = `${await root()}/session/${SID}`;
+    async createAgent() {
+      const addr = `${await root()}/agent/${AID}`;
       const created = await cli.invoke('vdfs/write', {
         path: addr,
         create: true,
@@ -158,11 +158,11 @@ async function bootSide(label, { heartbeatEnabled }) {
     },
     /** 转写里的 user 发言正文（读出口 = 前端加载历史同一出口）。 */
     async userTexts() {
-      const msgs = (await readSessionMessages(cli, SID)) ?? [];
+      const msgs = (await readAgentMessages(cli, AID)) ?? [];
       return msgs.filter((m) => msgRoleOf(m) === 'user').map((m) => String(m.content ?? ''));
     },
     async assistantCount() {
-      const msgs = (await readSessionMessages(cli, SID)) ?? [];
+      const msgs = (await readAgentMessages(cli, AID)) ?? [];
       return msgs.filter((m) => msgRoleOf(m) === 'assistant').length;
     },
     /** 最后一次 user 消息是 `marker` 的那次请求里的工具名（工具面读数）。 */
@@ -225,8 +225,8 @@ export default defineCase(
       ]);
 
       // ── 建会话（两侧都带同一份心跳配置），各跑一轮普通对话 ─────────────
-      const addrOn = await enabled.createSession();
-      const addrOff = await disabled.createSession();
+      const addrOn = await enabled.createAgent();
+      const addrOff = await disabled.createAgent();
       await Promise.all([enabled.say(addrOn, MSG), disabled.say(addrOff, MSG)]);
 
       // 普通轮真的跑完：两侧转写里各有一条 assistant 回复。

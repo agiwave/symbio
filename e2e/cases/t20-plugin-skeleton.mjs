@@ -62,7 +62,7 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
   assert,
@@ -75,7 +75,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t20';
+const AID = 'e2e-t20';
 /** 停用后那一轮用另一个会话：两条线各自从零开始，断言不互相污染 */
 const SID_OFF = 'e2e-t20-off';
 
@@ -129,7 +129,7 @@ export default defineCase(
         gateway: gatewayConfig(GATEWAY_PORT),
         // 汇报关掉（它会给同一轮再加一条对话面节点），首响打开（它就是本线的靶子）；
         // 判决与措辞用出厂默认——见文件头「C 线为什么钉住两个对话面开关」。
-        session: { progress_enabled: false, opening_enabled: true },
+        agent: { progress_enabled: false, opening_enabled: true },
       },
     });
 
@@ -138,7 +138,7 @@ export default defineCase(
       const c = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
@@ -155,34 +155,34 @@ export default defineCase(
      * **tool_call 节点已出现且 `status == completed`**，再叠加节点数兜底。
      * 节点数经**生产读出口**轮询（`vdfs/read` 会话叶子，前端加载历史的同一条路）。
     */
-    const runTurn = async (cli, sid, text) => {
+    const runTurn = async (cli, aid, text) => {
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const base = root.replace(/\/+$/, '');
-      const sessionAddr = `${base}/session/${sid}`;
+      const agentAddr = `${base}/agent/${aid}`;
 
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }),
       });
-      assertEq(created.status, 200, `创建会话 ${sid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text });
-      assertEq(w.status, 200, `写收件箱 ${sid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
 
       await waitFor(
         async () => {
-          const msgs = (await readSessionMessages(cli, sid)) ?? [];
+          const msgs = (await readAgentMessages(cli, aid)) ?? [];
           const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
           return msgs.length >= 4 && tc && tc.status === 'completed';
         },
         {
-          what: `${sid} 一轮工具回路落库且 tool_call 已收口（user + tool_call + tool + assistant）`,
+          what: `${aid} 一轮工具回路落库且 tool_call 已收口（user + tool_call + tool + assistant）`,
           timeoutMs: 40_000,
         },
       );
-      return readSessionMessages(cli, sid);
+      return readAgentMessages(cli, aid);
     };
 
     let cli = await startCli();
@@ -207,7 +207,7 @@ export default defineCase(
       //      绝不是 `Answered`（那会让用户看到沉默）；
       //   ③ 措辞三条产线：模板照常 / 生成取不到模型 ⇒ **变体兜底**（不是空白）/
       //      `Report` 无产线 ⇒ 空串（平凡值）。
-      const decided = await cli.invoke('classify/decide', { session_id: SID, utterance: '你好' });
+      const decided = await cli.invoke('classify/decide', { agent_id: AID, utterance: '你好' });
       assertEq(
         decided.status,
         200,
@@ -219,7 +219,7 @@ export default defineCase(
       assertEq(decided.body?.data?.verdict?.reason, 'greeting', '问候的理由码');
 
       const undecided = await cli.invoke('classify/decide', {
-        session_id: SID,
+        agent_id: AID,
         utterance: '我们刚才聊了什么',
       });
       // 规则未命中 ⇒ 给**计划**（编排层经引擎 `model` 端口派发）；兜底 `Escalate`
@@ -238,7 +238,7 @@ export default defineCase(
 
       /** 调一次 `compose/wording` 并取出答话文本（出参形状见 `schemas::dialog::WordingReply`） */
       const compose = async (verdict, context = [], snapshot = null) => {
-        const payload = { session_id: SID, verdict, context };
+        const payload = { agent_id: AID, verdict, context };
         if (snapshot) payload.snapshot = snapshot;
         const r = await cli.invoke('compose/wording', payload);
         assertEq(
@@ -286,7 +286,7 @@ export default defineCase(
       //
       //    本线的输入被 mock 判成 `unclassified`（mock 对这一句返回的是工具调用、
       //    没有文本 ⇒ 分类解析不出词 ⇒ 兜底 `Escalate`），因此期望恰好一条首响节点。
-      const msgs = await runTurn(cli, SID, '帮我写文件');
+      const msgs = await runTurn(cli, AID, '帮我写文件');
       assertTranscriptInvariants(msgs, 'T20');
       const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
       assert(tc, '应有 tool_call 节点');
@@ -326,7 +326,7 @@ export default defineCase(
 
       cli = await startCli();
       for (const path of ['classify/decide', 'compose/wording']) {
-        const r = await cli.invoke(path, { session_id: SID_OFF });
+        const r = await cli.invoke(path, { agent_id: SID_OFF });
         assert(
           r.status >= 400,
           `停用后 ${path} 应不可达（实得 ${r.status}：${JSON.stringify(r.body)?.slice(0, 200)}）`,

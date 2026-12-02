@@ -176,7 +176,7 @@ impl GatewayIngress {
         }
 
         debug!(trace_id = %trace_id, path = %path, "网关路由");
-        if let Some(result) = symbio_http::dispatch_session_invoke(message.clone(), caller).await {
+        if let Some(result) = symbio_http::dispatch_agent_invoke(message.clone(), caller).await {
             let result = result.map_err(|error| {
                 error!(trace_id = %trace_id, path = %path, error = %error, "运行时分发失败");
                 error
@@ -205,7 +205,7 @@ impl GatewayIngress {
             .set_payload(serde_json::json!({}))
             .map_err(|error| error.to_string())?;
         match self.parent.clone().route(context).await {
-            Ok(PluginPayload::Session(channel)) => {
+            Ok(PluginPayload::Agent(channel)) => {
                 if caller == VdfsCaller::Model {
                     Ok(filter_model_channel(
                         channel,
@@ -276,7 +276,7 @@ fn filter_model_payload(
     metadata: &Value,
 ) -> Result<PluginPayload, String> {
     match (caller, payload) {
-        (VdfsCaller::Model, PluginPayload::Session(channel)) => Ok(PluginPayload::Session(
+        (VdfsCaller::Model, PluginPayload::Agent(channel)) => Ok(PluginPayload::Agent(
             filter_model_channel(channel, model_scope(metadata)?),
         )),
         (_, payload) => Ok(payload),

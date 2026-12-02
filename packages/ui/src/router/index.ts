@@ -4,7 +4,7 @@ import VdfsView, {
   UNKNOWN_ROUTE_FLAG,
   UNKNOWN_ROUTE_QUERY,
 } from '../views/VdfsView.vue'
-import { ensureSessionMountDir } from '../services/vdfsScheme'
+import { ensureAgentMountDir } from '../services/vdfsScheme'
 import { VDFS_HOME_PATH, vdfsBrowserPathOf } from '../schemas/vdfsAddress'
 import { logger } from '../utils/logger'
 
@@ -40,7 +40,7 @@ function isPackagedEntryPath(path: string): boolean {
  * 盘上若残留旧版本的 `symbio.nav`，它已无人读取，不影响启动（不主动清理：
  * 那是用户存储，删别人的键比留着更糟）。
  *
- * 为什么落点要去解析挂载目录而不是写死 `/vdfs/session`：会话挂载段的段名由
+ * 为什么落点要去解析挂载目录而不是写死 `/vdfs/agent`：会话挂载段的段名由
  * 后端 provider 决定（前端零硬编码是全局约定），写死会在段名变更时静默跳到空目录。
  * 解析失败（根清单为空 / 列目录失败）退回 `/vdfs`——**降级不能阻断启动**，
  * 落在资源根仍可用，只是少了那一步「已经在新会话里了」的便利。
@@ -51,11 +51,11 @@ function isPackagedEntryPath(path: string): boolean {
  */
 async function coldStartPath(): Promise<string> {
   try {
-    // 挂载目录是**数据地址**（`<根>/session`），浏览器地址换算只有
+    // 挂载目录是**数据地址**（`<根>/agent`），浏览器地址换算只有
     // `vdfsBrowserPathOf` 一处实现——这里曾自己按段裁根锚点，那是第二份实现。
-    return vdfsBrowserPathOf(await ensureSessionMountDir())
+    return vdfsBrowserPathOf(await ensureAgentMountDir())
   } catch (e) {
-    logger.info(MODULE_TAG, 'cold start: session mount unresolved, falling back to /vdfs', e)
+    logger.info(MODULE_TAG, 'cold start: agent mount unresolved, falling back to /vdfs', e)
     return VDFS_HOME_PATH
   }
 }
@@ -74,7 +74,7 @@ const router = createRouter({
         // （push 出来的，如会话内部）。两者都是同一个 VdfsView：它把浏览器地址
         // 换算成**数据地址**（`<根>` / `<根>/<dir…>`）绑定给唯一的三栏控件
         // VdfsWorkbench——数据地址与浏览器地址是两个概念，路由只做承载。
-        // :dir 可选 = `<根>` 之下的相对路径（可多级，如 /vdfs/session/<id>/workdir），
+        // :dir 可选 = `<根>` 之下的相对路径（可多级，如 /vdfs/agent/<id>/workdir），
         // 深链与「浏览内部」push 出来的地址页都由本路由承接。
         { path: 'vdfs/:dir(.*)*', name: 'vdfs', component: VdfsView },
         // 旧地址（`entities/:types` / `model-providers` / `mcp` / `skill` / `agent` / `settings`）
@@ -129,7 +129,7 @@ const router = createRouter({
  *
  * ## 为什么用守卫而不是 `redirect`
  *
- * 落点要**异步**解析（`ensureSessionMountDir` 是一次目录读取），而 vue-router 的
+ * 落点要**异步**解析（`ensureAgentMountDir` 是一次目录读取），而 vue-router 的
  * `redirect` 不接受 Promise（见 coldStartPath 的注释）。守卫的 `return <path>`
  * 天然支持它返回的 Promise 被 await。
  *

@@ -24,7 +24,7 @@ use symbio_plugin_api::{
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, SandboxFace,
     VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNewType, VdfsNode,
     VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsValidationError, VdfsWriteResponse,
-    PLUGIN_ID_SANDBOX, PLUGIN_ID_SESSION, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_NONE,
+    PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 
@@ -48,7 +48,7 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
                 builtin: true,
                 approval_mode: Some("auto".into()),
                 risk_threshold: Some("high".into()),
-                allow_session_approval: Some(false),
+                allow_agent_approval: Some(false),
                 allow_permanent_approval: Some(false),
                 ..Default::default()
             },
@@ -84,7 +84,7 @@ fn builtin_profiles() -> Vec<(String, SandboxProfileConfig)> {
                 builtin: true,
                 approval_mode: Some("auto".into()),
                 risk_threshold: Some("medium".into()),
-                allow_session_approval: Some(false),
+                allow_agent_approval: Some(false),
                 allow_permanent_approval: Some(false),
                 ..Default::default()
             },
@@ -164,12 +164,12 @@ impl SandboxPlugin {
     /// 静态工厂（满足 `submit_object_creator!` 协议）。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SANDBOX);
-        let legacy_session_dir = dir
+        let legacy_agent_dir = dir
             .dir()
             .parent()
-            .map(|parent| parent.join(PLUGIN_ID_SESSION))
-            .unwrap_or_else(|| PathBuf::from(PLUGIN_ID_SESSION));
-        let grants = Arc::new(GrantStore::load(dir.dir(), &legacy_session_dir));
+            .map(|parent| parent.join(PLUGIN_ID_AGENT))
+            .unwrap_or_else(|| PathBuf::from(PLUGIN_ID_AGENT));
+        let grants = Arc::new(GrantStore::load(dir.dir(), &legacy_agent_dir));
         Arc::new(SandboxPlugin {
             dir,
             registry: Arc::new(RwLock::new(SandboxRegistry::default())),
@@ -511,9 +511,9 @@ impl Plugin for SandboxPlugin {
         self.reload().await;
 
         // 选项收集广播：贡献 sandbox_id（唯一的会话安全选项，承接 mode/risk_level）。
-        // 号段 70（见 session::options 模块文档的号段约定）。
+        // 号段 70（见 agent::options 模块文档的号段约定）。
         // ⚠️ 判定必须读 `ctx[PATH]`：traverse 的 `path` 参数是路由子命令（本插件不提供，
-        // 恒为空串），广播端点写在 ctx 上（与 session / heartbeat 同一条协议）。
+        // 恒为空串），广播端点写在 ctx 上（与 agent / heartbeat 同一条协议）。
         if ctx.get(symbio_plugin_api::PATH).unwrap_or_default()
             == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS
         {

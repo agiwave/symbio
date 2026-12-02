@@ -205,11 +205,11 @@ impl PortExecutor for PluginRowExecutor {
             );
         };
         // 行执行体的主体只从会话载体来（`AGENT_ID` 由开面时唯一设置）。取不到就
-        // 显式失败——不回落 `session/main`，也不回落 `"user"`。
-        let Some(principal) = session_principal(&exec) else {
+        // 显式失败——不回落 `agent/main`，也不回落 `"user"`。
+        let Some(principal) = agent_principal(&exec) else {
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
-                "行执行体缺少会话主体（拒绝回落 session/main）",
+                "行执行体缺少会话主体（拒绝回落 agent/main）",
             );
         };
         let attempt = exec
@@ -291,13 +291,13 @@ fn paused() -> PortOutcome {
 /// 行执行体的会话主体：只读开面时唯一设置的 `AGENT_ID` 载体。
 ///
 /// 载体不在（`ctx` 缺失或键未设）就返回 `None`，由调用方显式失败——不交给
-/// `principal_of(None)` 去默认派生 `session/main`。载体在而值为空 = 会话确实
-/// 没有绑定智能体，其主体定义就是 `session/main`（`principal_of` 的语义）。
-fn session_principal(exec: &PortExecContext) -> Option<String> {
+/// `principal_of(None)` 去默认派生 `agent/main`。载体在而值为空 = 会话确实
+/// 没有绑定智能体，其主体定义就是 `agent/main`（`principal_of` 的语义）。
+fn agent_principal(exec: &PortExecContext) -> Option<String> {
     let agent_id = exec
         .ctx
         .as_deref()
-        .and_then(|ctx| ctx.get(symbio_plugin_api::AGENT_ID))?;
+        .and_then(|ctx| ctx.get(symbio_plugin_api::BOUND_AGENT_ID))?;
     Some(symbio_plugin_api::principal_of(Some(agent_id.trim())))
 }
 

@@ -34,8 +34,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
+use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::events::EVENT_MEMORY_ENCODED;
-use symbio_plugin_api::events::EVENT_SESSION_CONFIG;
 use symbio_plugin_api::reports::{ReportCtx, ReportDecl};
 use symbio_plugin_api::ring::{Decl, Pattern};
 use symbio_plugin_api::{Entity, Event, EventDecl, FactDecl, PluginDeclarations, Verb, ViewDecl};
@@ -73,11 +73,11 @@ pub(crate) const SKILL_CALIBRATION: &str = "skill.calibration";
 ///
 /// 读者是会话统计的 `compiled_skills` 顶层键（报表登记见下）。数的口径与
 /// 写方同源：数的是本能力写下的编码事实，`SKILL_TAG` 单点在本文件——
-/// 此前 `symbio_platform::sdk::actors` 里还挂着一份读侧词汇、由读方（session 的 stats）抄去数，
+/// 此前 `symbio_platform::sdk::actors` 里还挂着一份读侧词汇、由读方（agent 的 stats）抄去数，
 /// 机制面上有一条只有 skill 认识的常量；随本条退场，读数不再由读方抄第二份标签。
 pub(crate) const SKILL_COMPILED: &str = "skill.compiled";
 
-/// 对外可读视图：编译开关的**当前值**（最后一条 `session.config` 的
+/// 对外可读视图：编译开关的**当前值**（最后一条 `agent.config` 的
 /// `skill_compile_enabled`，缺省 `false`——出厂关）。
 ///
 /// 开关的真源在配置事件里（会话写、本能力读）：`contributor` 的轮首编译判
@@ -164,9 +164,9 @@ pub(crate) const VIEWS: &[ViewDecl] = &[
     ViewDecl {
         name: SKILL_COMPILE_SWITCH,
         ver: 1,
-        // `session.config` 只有事件格位、没有事实声明（ 移交时格位 / 载荷
+        // `agent.config` 只有事件格位、没有事实声明（ 移交时格位 / 载荷
         // 原样照抄）⇒ 本 reads 冻结为 assertion read（报告项，不是缺口）。
-        reads: &[(EVENT_SESSION_CONFIG, "skill_compile_enabled")],
+        reads: &[(EVENT_AGENT_CONFIG, "skill_compile_enabled")],
         evidence: &[],
         cost: COST,
         eval: compile_switch,
@@ -313,7 +313,7 @@ fn retreating_skills(events: &[Event], now: i64) -> Value {
 /// 纯折叠：已编译技能数 = `memory.encoded{tag:"skill"}` 的条数。
 ///
 /// 数的是**写下的事实**，不新增投影（DE-041：技能是事实、不是特殊类型）——与
-/// session 迁移前数的那一份逐字同口径，只是标签与格子都归 owner。
+/// agent 迁移前数的那一份逐字同口径，只是标签与格子都归 owner。
 fn compiled_count(events: &[Event], now: i64) -> Value {
     let n = events
         .iter()
@@ -326,7 +326,7 @@ fn compiled_count(events: &[Event], now: i64) -> Value {
     json!(n)
 }
 
-/// 纯折叠：编译开关当前值 = 最后一条 `session.config` 的 `skill_compile_enabled`。
+/// 纯折叠：编译开关当前值 = 最后一条 `agent.config` 的 `skill_compile_enabled`。
 ///
 /// 读法只有一份（[`super::contributor::compile_enabled`]）：轮首编译判与统计出口
 /// 读同一个值，不会一半看新配置一半看旧配置。
@@ -334,11 +334,11 @@ fn compile_switch(events: &[Event], _now: i64) -> Value {
     json!(super::contributor::compile_enabled(events))
 }
 
-// 报表登记：`session/stats` 的 `calibration` 顶层键。`views` 是 owner 自己的
+// 报表登记：`agent/stats` 的 `calibration` 顶层键。`views` 是 owner 自己的
 // 常量；空账形状留在 [`report`]，读方不再替 owner 猜形状。
 //
 // `compiled_skills` / `skill_compile_enabled` 两格同批登记：此前它们是
-// session 的 `SessionStats` 具名字段（读方数本能力的编码事实、读方再读一遍配置），
+// agent 的 `AgentStats` 具名字段（读方数本能力的编码事实、读方再读一遍配置），
 // 现在随登记面回 owner——出口顶层键不变（`SV-003` 契约表随批扩两行），读方删字段。
 symbio_plugin_api::submit_reports!([
     ReportDecl {

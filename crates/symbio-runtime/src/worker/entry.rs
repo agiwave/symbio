@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::id::validate_session_id;
+use super::id::validate_agent_id;
 use super::{run_worker, BuildId, Epoch, WorkerBootstrap, WorkerId};
 use crate::root_factory::RootFactory;
 
@@ -35,8 +35,8 @@ fn parse_worker<I: IntoIterator<Item = String>>(argv: I) -> Result<WorkerBootstr
     let mut homedir = std::env::var_os("SYMBIO_HOMEDIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| cwd.join(".symbio"));
-    let mut session = String::new();
-    let mut session_dir = PathBuf::new();
+    let mut agent = String::new();
+    let mut agent_dir = PathBuf::new();
     let mut epoch = None;
     let mut build = None;
     let mut argv = argv.into_iter();
@@ -46,8 +46,8 @@ fn parse_worker<I: IntoIterator<Item = String>>(argv: I) -> Result<WorkerBootstr
             .filter(|value| !value.is_empty())
             .ok_or_else(|| format!("{flag} 缺少取值"))?;
         match flag.as_str() {
-            "--session" => session = value,
-            "--session-dir" => session_dir = resolve_path(&value, &cwd),
+            "--agent" => agent = value,
+            "--agent-dir" => agent_dir = resolve_path(&value, &cwd),
             "--epoch" => {
                 let value = value.parse::<u64>().map_err(|_| "epoch 必须是整数")?;
                 epoch = Epoch::new(value);
@@ -57,22 +57,22 @@ fn parse_worker<I: IntoIterator<Item = String>>(argv: I) -> Result<WorkerBootstr
             other => return Err(format!("未知 worker 参数: {other}")),
         }
     }
-    if session.is_empty()
-        || session_dir.as_os_str().is_empty()
+    if agent.is_empty()
+        || agent_dir.as_os_str().is_empty()
         || epoch.is_none()
         || build.as_deref().is_none_or(str::is_empty)
     {
-        return Err("worker 缺少 session / session-dir / epoch / build".to_string());
+        return Err("worker 缺少 agent / agent-dir / epoch / build".to_string());
     }
     let epoch = epoch.ok_or_else(|| "worker 缺少 epoch".to_string())?;
     let build = build.ok_or_else(|| "worker 缺少 build".to_string())?;
-    validate_session_id(&session).map_err(|error| error.to_string())?;
+    validate_agent_id(&agent).map_err(|error| error.to_string())?;
     let build = BuildId::parse(build).map_err(|error| error.to_string())?;
-    let worker = WorkerId::new(session, epoch, build).map_err(|error| error.to_string())?;
+    let worker = WorkerId::new(agent, epoch, build).map_err(|error| error.to_string())?;
     Ok(WorkerBootstrap {
         worker,
         homedir,
-        session_dir,
+        agent_dir,
     })
 }
 

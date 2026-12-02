@@ -240,7 +240,7 @@ pub(crate) struct SandboxProfileConfig {
     /// 风险阈值：`low` / `medium` / `high`。
     pub(crate) risk_threshold: Option<String>,
     /// 是否允许把本会话阈值作为自动放行偏好；缺省 `true`。
-    pub(crate) allow_session_approval: Option<bool>,
+    pub(crate) allow_agent_approval: Option<bool>,
     /// 是否允许保存跨会话永久授权；缺省 `true`。
     pub(crate) allow_permanent_approval: Option<bool>,
     /// 统一规则表（首个命中生效）。
@@ -264,8 +264,8 @@ pub(crate) struct SandboxValidationError {
 impl SandboxProfileConfig {
     pub(crate) fn approval_scopes(&self) -> ApprovalScopes {
         let mut scopes = ApprovalScopes::ONCE;
-        if self.allow_session_approval.unwrap_or(true) {
-            scopes = scopes.with(ApprovalScopes::SESSION);
+        if self.allow_agent_approval.unwrap_or(true) {
+            scopes = scopes.with(ApprovalScopes::AGENT);
         }
         if self.allow_permanent_approval.unwrap_or(true) {
             scopes = scopes.with(ApprovalScopes::PERMANENT);

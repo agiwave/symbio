@@ -20,7 +20,7 @@ use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_platform::kernel::store::MemoryStore;
 use symbio_platform::sdk::capability::CAPABILITY_VISITOR;
-use symbio_platform::sdk::keys::{PATH, PROVIDER_ID, SESSION_DIR, SESSION_ID, WORKDIR};
+use symbio_platform::sdk::keys::{AGENT_DIR, AGENT_ID, PATH, PROVIDER_ID, WORKDIR};
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_platform::sdk::plugin::TRAVERSE_AVAILABLE_TOOLS;
 use symbio_plugin_api::debt::{
@@ -101,18 +101,18 @@ impl Host {
     pub async fn drive(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         provider: Option<&str>,
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
-        let gathered = self.gather(base, session_id, provider).await?;
+        let gathered = self.gather(base, agent_id, provider).await?;
         // 会话主体只从开面时唯一设置的 `AGENT_ID` 载体来。载体不在就显式失败，
-        // 不用 `principal_of(None)` 默认派生 `session/main`；载体在但值为空 = 会话
-        // **确实没有绑定智能体**，其主体定义就是 `session/main`（`principal_of` 的语义）。
+        // 不用 `principal_of(None)` 默认派生 `agent/main`；载体在但值为空 = 会话
+        // **确实没有绑定智能体**，其主体定义就是 `agent/main`（`principal_of` 的语义）。
         let principal = {
             let Some(agent_id) = gathered.ctx.get(symbio_plugin_api::AGENT_ID) else {
                 return Err(
-                    "驱动缺少会话主体载体（AGENT_ID）；拒绝由缺失值派生 session/main".to_string(),
+                    "驱动缺少会话主体载体（AGENT_ID）；拒绝由缺失值派生 agent/main".to_string(),
                 );
             };
             symbio_plugin_api::principal_of(Some(agent_id.trim()))
@@ -137,7 +137,7 @@ impl Host {
             // 出口由装配层按**本部署根**交来（会话插件给真实转写句柄，
             // 内部请求显式静默）；宿主不再写死静默。
             sink,
-            session_id: session_id.to_string(),
+            agent_id: agent_id.to_string(),
             source,
         };
         let support: Arc<dyn DriveSupport> = Arc::new(HostDriveSupport {
@@ -148,7 +148,7 @@ impl Host {
             source: Arc::clone(&self.source),
             executors: gathered.executors,
             sources: gathered.sources,
-            session_id: session_id.to_string(),
+            agent_id: agent_id.to_string(),
             provider: provider.map(str::to_string),
             principal,
             handles,
@@ -178,25 +178,23 @@ impl Host {
     async fn gather(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        session_id: &str,
+        agent_id: &str,
         provider: Option<&str>,
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
         ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
-        ctx.set(SESSION_ID, session_id.to_string());
+        ctx.set(AGENT_ID, agent_id.to_string());
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
         // 三个作用域 VDFS provider：gather 收集链与 drive 驱动链同址注入，
         // 插件在 traverse 里读到的存储面与执行期一致。
-        let agent_dir = symbio_providers::agent_home_root();
         let work_dir = (!workdir.is_empty()).then(|| PathBuf::from(&workdir));
-        let session_dir = base.get(SESSION_DIR).map(PathBuf::from);
+        let agent_dir = base.get(AGENT_DIR).map(PathBuf::from);
         symbio_providers::attach_scope_providers(
             ctx.as_ref(),
-            agent_dir.as_deref(),
             work_dir.as_deref(),
-            session_dir.as_deref(),
+            agent_dir.as_deref(),
         );
         if let Some(provider) = provider {
             ctx.set(PROVIDER_ID, provider.to_string());
@@ -224,7 +222,7 @@ impl Host {
         // 审批模式与阈值由 sandbox 的 ApprovalPolicy 在执行前统一求值；宿主不再把
         // profile 参数回写会话 ctx，避免覆盖用户偏好或形成第二份策略真相。
 
-        // 执行视图与 session 侧的描述视图由**同一次装配收集**的结果读出：端口集是
+        // 执行视图与 agent 侧的描述视图由**同一次装配收集**的结果读出：端口集是
         // 插件在 traverse 里申报进容器的绑定，不是能力表的行。快照对冲突
         // **整份失败**——同一端口两个 owner 是装配错误，不先到者胜、不静默顶掉。
         let snapshot = bindings
@@ -294,12 +292,12 @@ struct HostDriveSupport {
     /// 本轮计划的事实快照：`rows()` 刷新一次后缓存，`exists*` 复用同一份。
     ///
     /// 计划的一致性读面：`rows()` 与 `exists*` 若各刷一次，两次读之间
-    /// 落格的事实会让判据分叉（如 `session.config` 让债表判「没有」而选债判「有」）。
+    /// 落格的事实会让判据分叉（如 `agent.config` 让债表判「没有」而选债判「有」）。
     plan: Mutex<Option<Arc<Vec<DriveFact>>>>,
     source: Arc<dyn FactSource>,
     executors: HashMap<String, Arc<dyn PortExecutor>>,
     sources: Vec<Arc<dyn DeclaredDebtSource>>,
-    session_id: String,
+    agent_id: String,
     provider: Option<String>,
     /// 本会话主体（开面时从 `agent_id` 解析，随债表请求下传）。
     principal: String,
@@ -409,7 +407,7 @@ impl DriveSupport for HostDriveSupport {
 
     fn rows(&self) -> Vec<DriveRow> {
         let request = DriveRequest {
-            session_id: self.session_id.clone(),
+            agent_id: self.agent_id.clone(),
             provider: self.provider.clone(),
             principal: self.principal.clone(),
         };

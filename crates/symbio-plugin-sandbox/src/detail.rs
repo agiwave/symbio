@@ -108,7 +108,7 @@ fn rule_table_field() -> DetailField {
         ("mcp_tool", "MCP 工具"),
         ("mcp_argument", "MCP 参数"),
         ("agent_id", "子智能体"),
-        ("session_id", "会话"),
+        ("agent_id", "会话"),
         ("heartbeat_action", "心跳动作"),
     ];
     let kind_opts: Vec<DetailOption> = kinds
@@ -271,7 +271,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
                     DetailField {
                         default: Some(serde_json::json!(true)),
                         ..field(
-                            "allow_session_approval",
+                            "allow_agent_approval",
                             "允许本会话免问",
                             "开启后，本会话可以选择不高于此沙箱阈值的风险档自动放行",
                             "toggle",

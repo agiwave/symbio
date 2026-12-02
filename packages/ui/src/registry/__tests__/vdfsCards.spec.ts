@@ -35,10 +35,10 @@ const FILE = 'rw'
 
 function node(over: Partial<VdfsNode> = {}): VdfsNode {
   return {
-    path: '@vfs/session/x',
+    path: '@vfs/agent/x',
     name: 'x',
     title: 'X',
-    kind: 'session',
+    kind: 'agent',
     status: 'active',
     access: FILE,
     ...over,
@@ -150,12 +150,12 @@ describe('cardTagsOf', () => {
   })
 
   it('标签里不含机制字段：访问位 / ext / path / kind 都不出现', () => {
-    const tags = cardTagsOf(node({ access: 'rw', ext: 'form', path: '@vfs/a/b', kind: 'session' }))
+    const tags = cardTagsOf(node({ access: 'rw', ext: 'form', path: '@vfs/a/b', kind: 'agent' }))
     const labels = tags.map((t) => t.label).join('|')
     expect(labels).not.toContain('rw')
     expect(labels).not.toContain('form')
     expect(labels).not.toContain('@vfs/a/b')
-    expect(labels).not.toContain('session')
+    expect(labels).not.toContain('agent')
   })
 })
 
@@ -163,11 +163,11 @@ describe('cardIconOf', () => {
   it('只读后端 plugin_icon，与 kind / name 无关', () => {
     const svg = '<path d="M1 1L2 2"/>'
     expect(cardIconOf(node({ access: DIR, kind: 'unknown', name: 'unknown', plugin_icon: svg }))).toBeTruthy()
-    expect(cardIconOf(node({ access: DIR, kind: 'subsession', name: 'whatever' }))).toBeUndefined()
+    expect(cardIconOf(node({ access: DIR, kind: 'subagent', name: 'whatever' }))).toBeUndefined()
   })
 
   it('未声明 plugin_icon → undefined（由卡片决定兜底，不画错图）', () => {
-    expect(cardIconOf(node({ access: DIR, kind: 'subsession', name: 'whatever' }))).toBeUndefined()
-    expect(cardIconOf(node({ plugin_icon: 'session' }))).toBeUndefined()
+    expect(cardIconOf(node({ access: DIR, kind: 'subagent', name: 'whatever' }))).toBeUndefined()
+    expect(cardIconOf(node({ plugin_icon: 'agent' }))).toBeUndefined()
   })
 })

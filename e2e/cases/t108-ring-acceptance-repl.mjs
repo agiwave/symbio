@@ -7,7 +7,7 @@ import './_selfrun.mjs';
 // 日志」。T107 之前它是唯一的真实行使路径——一条路径行使九条判据，任何一条被悄悄
 // 绕过都没有第二条路径发现。本用例补第二条：**同一个判定器、不同的执行形状**。
 //
-//   MockLlm ──HTTP──> CLI（--repl，一次进程、两行 stdin）──> <homedir>/session/<sid>/v2-events.wal
+//   MockLlm ──HTTP──> CLI（--repl，一次进程、两行 stdin）──> <homedir>/agent/<aid>/v2-events.wal
 //                                                              + CLI stderr（`[LLM] 请求发起`）
 //                                                   ↓
 //                                       node scripts/obligation-ring-accept.mjs --strict
@@ -54,7 +54,7 @@ const REPO_ROOT = resolve(HERE, '..', '..');
 const JUDGE = join(REPO_ROOT, 'scripts', 'obligation-ring-accept.mjs');
 
 /** 本用例的会话 id（REPL 两轮共用一次进程）。 */
-const SID = 'e2e-t108';
+const AID = 'e2e-t108';
 
 /** 第一行：需要干活 ⇒ 分类一次 + 主循环一次模型往返。 */
 const MSG_WORK = '把这件事记下来';
@@ -83,7 +83,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         stdinText: `${MSG_WORK}\n${MSG_DIRECT}\n`,
       });
       assertEq(r.code, 0, `REPL CLI 退出码（stderr 末 800 字: ${r.stderr.slice(-800)}）`);
@@ -101,7 +101,7 @@ export default defineCase(
       );
 
       // ── 事实层先自证：这次会话确实跑出了可判的形状 ─────────────────────
-      const walText = readFileSyncSafe(join(hd.homedir, 'session', SID, 'v2-events.wal'));
+      const walText = readFileSyncSafe(join(hd.homedir, 'agent', AID, 'v2-events.wal'));
       const events = walText
         .split('\n')
         .filter(Boolean)
@@ -127,7 +127,7 @@ export default defineCase(
         [
           JUDGE,
           `--homedir=${hd.homedir}`,
-          `--session=${SID}`,
+          `--agent=${AID}`,
           `--cli-log=${cliLog}`,
           '--strict',
         ],

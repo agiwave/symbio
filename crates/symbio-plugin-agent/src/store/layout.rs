@@ -3,7 +3,7 @@
 //! 分在这里的判据是「这一段错了谁会红」：本文件出错，红的是**目录与文件本身**——
 //! 会话读不出来、整份写坏（并发交错）、清单少一项、子会话寻不到址。
 //! 全是自由函数、不需要 `&self`：「哪一段依赖实例状态」因此在名字上一眼可辨
-//! （`SessionStore::session_dir` 需要，`dir_for` 不需要）。
+//! （`AgentStore::agent_dir` 需要，`dir_for` 不需要）。
 //!
 //! 布局词汇的**唯一定义在 [`super::paths`]**（子目录名 / 安全段名 / WAL 文件名），
 //! 本文件只做「根 + id → 路径」这一段、两种文件的落盘形状，以及围绕它们的
@@ -12,70 +12,68 @@
 //! ## 形状
 //!
 //! ```text
-//! 顶层会话：`<根>/<safe_id>/session.json`     ← 元数据 + 清单投影（小）
+//! 顶层会话：`<根>/<safe_id>/agent.json`     ← 元数据 + 清单投影（小）
 //!           `<根>/<safe_id>/messages.json`    ← 消息（大）
 //! 消息压缩存档：`<根>/<safe_id>/messages/msg_*.txt`
 //! ```
 //!
 //! ## 为什么元数据与消息要分两个文件
 //!
-//! 清单只读 `session.json`，其大小与会话聊了多久**无关**；`messages.json` 只有真的
+//! 清单只读 `agent.json`，其大小与会话聊了多久**无关**；`messages.json` 只有真的
 //! 要取转写时才读。代价是清单字段（标题 / 条数 / 摘要 / 标签）不能现算，必须在 `save`
-//! 时算好落盘——它们是**投影**（[`super::types::SessionSummary`]），可重算，不是第二份
+//! 时算好落盘——它们是**投影**（[`super::types::AgentSummary`]），可重算，不是第二份
 //! 真相。性能取舍见 `../docs/106-perf.md`。
 //!
-//! 旧布局（消息内联在 `session.json`）仍**可读**：`messages.json` 缺失时回落到内联
-//! `messages` 字段；投影缺失时用内联消息**就地补算**（[`SessionMetaFile::into_summary`]）
+//! 旧布局（消息内联在 `agent.json`）仍**可读**：`messages.json` 缺失时回落到内联
+//! `messages` 字段；投影缺失时用内联消息**就地补算**（[`AgentMetaFile::into_summary`]）
 //! ——缺了这条兜底，清单会静默退化成显示 id。
 //!
 //! ## 子会话嵌套存储（机制约定，见 ../../../../../docs/003-design/009-VDFS规范.md）
 //!
 //! 会话可派生子会话：子会话不是顶层平级条目，而是存放在父会话目录内的
-//! `sessions/` 子目录——`<根>/<safe(父)>/sessions/<safe(子)>/`。
+//! `agents/` 子目录——`<根>/<safe(父)>/agents/<safe(子)>/`。
 //!
 //! 归属声明与路由规则（调用方无感知）：
-//! - **归属声明**：`metadata.parent_session_id`（父会话 id）。save 时据此
+//! - **归属声明**：`metadata.parent_agent_id`（父会话 id）。save 时据此
 //!   路由到嵌套目录（无该元数据 = 顶层会话）；
-//! - **load / delete / session_dir**：先查顶层，未命中则扫描各会话目录的
-//!   `sessions/<id>/`（子会话可凭自身 id 直接寻址）；
-//! - **list_sessions_window**：只列顶层（子会话不出现在顶层清单）；
-//!   子会话清单走 [`SessionStore::list_sub_sessions`]；
+//! - **load / delete / agent_dir**：先查顶层，未命中则扫描各会话目录的
+//!   `agents/<id>/`（子会话可凭自身 id 直接寻址）；
+//! - **list_agents_window**：只列顶层（子会话不出现在顶层清单）；
+//!   子会话清单走 [`AgentStore::list_sub_agents`]；
 //! - **级联删除**：删除父会话 = `remove_dir_all(父目录)`，子会话随之删除。
 //!
 //! 子会话 id 由系统生成，与顶层 id 同一格式约束。
 
 use super::*;
 use crate::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 
 /// `<base>/<safe_id>/`
 ///
 /// id→段名的唯一实现在宿主层，经 [`paths::safe_id`] 进入（见模块头）。
-pub(super) fn dir_for(base: &Path, session_id: &str) -> PathBuf {
-    paths::session_dir(base, session_id)
+pub(super) fn dir_for(base: &Path, agent_id: &str) -> PathBuf {
+    paths::agent_dir(base, agent_id)
 }
 
-/// `<base>/<safe_id>/session.json`
-pub(super) fn file_for(base: &Path, session_id: &str) -> PathBuf {
-    dir_for(base, session_id).join(SESSION_FILE)
+/// `<base>/<safe_id>/agent.json`
+pub(super) fn file_for(base: &Path, agent_id: &str) -> PathBuf {
+    dir_for(base, agent_id).join(AGENT_FILE)
 }
 
-/// 子会话目录：`<base>/<safe(父)>/sessions/<safe(子)>/`
-pub(super) fn sub_dir_for(base: &Path, parent_id: &str, session_id: &str) -> PathBuf {
+/// 子会话目录：`<base>/<safe(父)>/agents/<safe(子)>/`
+pub(super) fn sub_dir_for(base: &Path, parent_id: &str, agent_id: &str) -> PathBuf {
     let parent = find_nested_dir(base, parent_id).unwrap_or_else(|| dir_for(base, parent_id));
-    parent
-        .join(SUB_SESSIONS_DIR)
-        .join(paths::safe_id(session_id))
+    parent.join(SUB_AGENTS_DIR).join(paths::safe_id(agent_id))
 }
 
-/// `session.json` 的落盘形状 —— **元数据 + 清单投影**（小，与消息量无关）
+/// `agent.json` 的落盘形状 —— **元数据 + 清单投影**（小，与消息量无关）
 ///
 /// `title` / `message_count` / `summary` / `meta_tags` 是**投影**：由
-/// [`SessionSummary::of`] 在保存时算好，清单只读它们、绝不读消息。
+/// [`AgentSummary::of`] 在保存时算好，清单只读它们、绝不读消息。
 /// 三者都带 `#[serde(default)]`，因为它们是后加的——存量文件里没有，
-/// 此时由 [`SessionMetaFile::into_summary`] 用内联消息就地补算。
+/// 此时由 [`AgentMetaFile::into_summary`] 用内联消息就地补算。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct SessionMetaFile {
+pub(super) struct AgentMetaFile {
     id: String,
     #[serde(default)]
     title: String,
@@ -104,8 +102,8 @@ pub(super) struct SessionMetaFile {
     messages: Option<Vec<ChatNode>>,
 }
 
-impl SessionMetaFile {
-    pub(super) fn of(s: &SessionSummary) -> Self {
+impl AgentMetaFile {
+    pub(super) fn of(s: &AgentSummary) -> Self {
         Self {
             id: s.id.clone(),
             title: s.title.clone(),
@@ -121,9 +119,9 @@ impl SessionMetaFile {
         }
     }
 
-    /// 补上消息，得到完整 `Session`
-    pub(super) fn into_session(self, messages: Vec<ChatNode>) -> Session {
-        Session {
+    /// 补上消息，得到完整 `Agent`
+    pub(super) fn into_agent(self, messages: Vec<ChatNode>) -> Agent {
+        Agent {
             id: self.id,
             messages,
             created_at: self.created_at,
@@ -137,18 +135,18 @@ impl SessionMetaFile {
     /// ⚠️ 存量文件没有投影字段（`title` 空 / `message_count` 0 / `summary` None），
     /// 此时用**内联消息就地补算**——少了这段，清单会静默退化成显示会话 id
     /// （一串短 guid），且不报任何错。
-    fn into_summary(self, dir: &Path) -> SessionSummary {
+    fn into_summary(self, dir: &Path) -> AgentSummary {
         let projection_missing = self.title.is_empty();
         if projection_missing {
             if let Some(messages) = self.messages.as_ref() {
-                let s = Session {
+                let s = Agent {
                     id: self.id.clone(),
                     messages: messages.clone(),
                     created_at: self.created_at,
                     updated_at: self.updated_at,
                     metadata: self.metadata.clone(),
                 };
-                return SessionSummary::of(&s);
+                return AgentSummary::of(&s);
             }
         }
         let has_first_exchange = self.has_first_exchange.unwrap_or_else(|| {
@@ -156,7 +154,7 @@ impl SessionMetaFile {
                 .or_else(|| read_messages_sync(dir))
                 .or_else(|| self.messages.clone())
                 .is_some_and(|messages| {
-                    SessionSummary::of(&Session {
+                    AgentSummary::of(&Agent {
                         id: self.id.clone(),
                         messages,
                         created_at: self.created_at,
@@ -166,7 +164,7 @@ impl SessionMetaFile {
                     .has_first_exchange
                 })
         });
-        SessionSummary {
+        AgentSummary {
             id: self.id,
             title: self.title,
             created_at: self.created_at,
@@ -207,10 +205,10 @@ pub(super) async fn atomic_write<T: Serialize>(
         .map_err(|e| PluginError::InternalError(format!("替换会话文件失败: {e}")))
 }
 
-/// 解析 session.json 内容；存在尾部残留时截取首个完整 JSON 自愈
+/// 解析 agent.json 内容；存在尾部残留时截取首个完整 JSON 自愈
 /// （流式反序列化取首个完整对象），完全无法解析时返回 None。
-pub(super) fn parse_meta_content(content: &str) -> Option<SessionMetaFile> {
-    parse_or_self_heal::<SessionMetaFile>(content)
+pub(super) fn parse_meta_content(content: &str) -> Option<AgentMetaFile> {
+    parse_or_self_heal::<AgentMetaFile>(content)
 }
 
 pub(super) fn parse_messages_content(content: &str) -> Option<Vec<ChatNode>> {
@@ -231,7 +229,7 @@ pub(super) fn parse_or_self_heal<T: serde::de::DeserializeOwned>(content: &str) 
 /// 读消息——**真源是 `v2-events.wal`**：
 /// 有 WAL 就从它重建；WAL 不在才回落 `messages.json` / 元数据内联（v1 时代
 /// 的遗留布局——那批会话的事实从未入格，文件是它们的唯一记录）。
-pub(super) async fn load_messages(dir: &Path, meta: &SessionMetaFile) -> Vec<ChatNode> {
+pub(super) async fn load_messages(dir: &Path, meta: &AgentMetaFile) -> Vec<ChatNode> {
     if let Some(msgs) = rebuild_from_wal_dir(dir) {
         return msgs;
     }
@@ -271,9 +269,9 @@ pub(super) fn read_messages_sync(dir: &Path) -> Option<Vec<ChatNode>> {
     parse_messages_content(&content)
 }
 
-/// 读 `session.json`（同步；用于 spawn_blocking 里的批量读取）
-pub(super) fn read_meta(dir: &Path) -> Option<SessionMetaFile> {
-    let content = std::fs::read_to_string(dir.join(SESSION_FILE)).ok()?;
+/// 读 `agent.json`（同步；用于 spawn_blocking 里的批量读取）
+pub(super) fn read_meta(dir: &Path) -> Option<AgentMetaFile> {
+    let content = std::fs::read_to_string(dir.join(AGENT_FILE)).ok()?;
     parse_meta_content(&content)
 }
 
@@ -283,7 +281,7 @@ pub(super) fn read_meta(dir: &Path) -> Option<SessionMetaFile> {
 /// 兼容回退保留——旧会话 metadata、内部/心跳路径与无沙箱装配仍走它们，沙箱句柄
 /// 解析出的审批参数会覆盖它们（ 裁决 B 的渐进迁移形态）。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SessionParams {
+pub(crate) struct AgentParams {
     /// 显式选中的沙箱档案 id；`None` = 装配侧用默认沙箱 / 全放行降级。
     pub sandbox_id: Option<String>,
     /// 存量兼容的审批回退值（默认 `auto`）。
@@ -294,7 +292,7 @@ pub(crate) struct SessionParams {
     pub provider_id: Option<String>,
 }
 
-impl Default for SessionParams {
+impl Default for AgentParams {
     fn default() -> Self {
         Self {
             sandbox_id: None,
@@ -305,7 +303,7 @@ impl Default for SessionParams {
     }
 }
 
-/// 运行参数的**唯一解析点**：`req > session.metadata > 默认`。
+/// 运行参数的**唯一解析点**：`req > agent.metadata > 默认`。
 ///
 /// - `sandbox_id` 无默认（缺席 = 装配侧用默认沙箱 / 全放行降级）；
 ///   `provider_id` 无默认（缺席 = 由模型侧选默认 provider）；
@@ -317,10 +315,10 @@ impl Default for SessionParams {
 /// 解析结果由事实源随 `DriveTarget` 交给驱动，在驱动装配处挂进本轮 ctx——
 /// 沙箱句柄按 `sandbox_id` 解析出审批参数后**覆盖** `MODE` / `RISK_LEVEL`；没有
 /// 沙箱值时保留这里的回退值，审批闸门与模型端口照旧从这两个键读。
-pub(crate) fn resolve_session_params(
-    req: &session_chat::Request,
+pub(crate) fn resolve_agent_params(
+    req: &agent_chat::Request,
     metadata: &serde_json::Value,
-) -> SessionParams {
+) -> AgentParams {
     let pick = |req: Option<&str>, key: &str| {
         req.map(str::trim)
             .filter(|v| !v.is_empty())
@@ -334,7 +332,7 @@ pub(crate) fn resolve_session_params(
                     .map(str::to_string)
             })
     };
-    SessionParams {
+    AgentParams {
         sandbox_id: pick(req.sandbox_id.as_deref(), "sandbox_id"),
         mode: pick(req.mode.as_deref(), "mode").unwrap_or_else(|| "auto".to_string()),
         risk_level: pick(req.risk_level.as_deref(), "risk_level")
@@ -345,13 +343,13 @@ pub(crate) fn resolve_session_params(
 
 /// 从会话目录解析运行参数（`req` 档为空：地址写入面不承载运行选项，metadata 是来源）。
 ///
-/// 与 [`read_workdir`] / [`read_agent_id`] 同一读法：只读 `session.json`。
-pub(super) fn read_session_params(dir: &Path) -> SessionParams {
+/// 与 [`read_workdir`] / [`read_agent_id`] 同一读法：只读 `agent.json`。
+pub(super) fn read_agent_params(dir: &Path) -> AgentParams {
     let metadata = read_meta(dir).map(|meta| meta.metadata).unwrap_or_default();
-    resolve_session_params(&session_chat::Request::default(), &metadata)
+    resolve_agent_params(&agent_chat::Request::default(), &metadata)
 }
 
-/// 会话 metadata 里的工作目录（**只读 `session.json`**，不碰消息）。
+/// 会话 metadata 里的工作目录（**只读 `agent.json`**，不碰消息）。
 ///
 /// 驱动收口要把它带进工具上下文：`append` 本身不携带运行选项，而会话 metadata
 /// 是 `workdir` 的唯一 owner。
@@ -365,7 +363,7 @@ pub(super) fn read_workdir(dir: &Path) -> Option<String> {
 
 /// 会话 metadata 里的 `agent_id`——**会话主体的唯一来源**。
 ///
-/// `Some("")` = 该会话没有绑定主体（合法：主体是 `session/main`）；
+/// `Some("")` = 该会话没有绑定主体（合法：主体是 `agent/main`）；
 /// `None` = metadata 读不到（调用方必须显式报错，不许回落主体）。
 pub(super) fn read_agent_id(dir: &Path) -> Option<String> {
     let meta = read_meta(dir)?;
@@ -381,45 +379,45 @@ pub(super) fn read_agent_id(dir: &Path) -> Option<String> {
 /// 读整个会话目录 = 元数据 + 消息（同步；嵌套查找的 miss 路径用）。
 ///
 /// 消息同样以 WAL 为准（与 [`load_messages`] 同一条真源纪律），遗留读法是回落。
-pub(super) fn read_session_dir(dir: &Path) -> Option<Session> {
+pub(super) fn read_agent_dir(dir: &Path) -> Option<Agent> {
     let meta = read_meta(dir)?;
     // 「两个来源都没有消息」= 空会话（不是「不存在」），别把「没有消息」当成「不存在」
     let messages = rebuild_from_wal_dir(dir)
         .or_else(|| read_messages_sync(dir))
         .or_else(|| meta.messages.clone())
         .unwrap_or_default();
-    Some(meta.into_session(messages))
+    Some(meta.into_agent(messages))
 }
 
-/// 嵌套查找：在任意深度父目录的 `sessions/<safe_id>/` 中定位子会话。
+/// 嵌套查找：在任意深度父目录的 `agents/<safe_id>/` 中定位子会话。
 /// 返回前核对元数据身份，避免安全段名碰撞把另一个会话当成目标。
-pub(super) fn find_nested_dir(base: &Path, session_id: &str) -> Option<PathBuf> {
-    fn walk(dir: &Path, session_id: &str) -> Option<PathBuf> {
-        let nested = dir.join(SUB_SESSIONS_DIR);
-        for child in session_dirs_under(&nested) {
-            if read_meta(&child).is_some_and(|meta| meta.id == session_id) {
+pub(super) fn find_nested_dir(base: &Path, agent_id: &str) -> Option<PathBuf> {
+    fn walk(dir: &Path, agent_id: &str) -> Option<PathBuf> {
+        let nested = dir.join(SUB_AGENTS_DIR);
+        for child in agent_dirs_under(&nested) {
+            if read_meta(&child).is_some_and(|meta| meta.id == agent_id) {
                 return Some(child);
             }
-            if let Some(found) = walk(&child, session_id) {
+            if let Some(found) = walk(&child, agent_id) {
                 return Some(found);
             }
         }
         None
     }
-    for dir in session_dirs_under(base) {
-        if let Some(found) = walk(&dir, session_id) {
+    for dir in agent_dirs_under(base) {
+        if let Some(found) = walk(&dir, agent_id) {
             return Some(found);
         }
     }
     None
 }
 
-/// 列出某目录下所有 `<dir>/<子>/session.json` 的**摘要**（跳过不可解析项）
+/// 列出某目录下所有 `<dir>/<子>/agent.json` 的**摘要**（跳过不可解析项）
 ///
-/// 只读 `session.json`——这里正是「清单不碰消息」的落点。
-pub(super) fn read_summaries_in(dir: &Path) -> Vec<SessionSummary> {
+/// 只读 `agent.json`——这里正是「清单不碰消息」的落点。
+pub(super) fn read_summaries_in(dir: &Path) -> Vec<AgentSummary> {
     let mut out = Vec::new();
-    for child in session_dirs_under(dir) {
+    for child in agent_dirs_under(dir) {
         if let Some(meta) = read_meta(&child) {
             out.push(meta.into_summary(&child));
         }
@@ -427,24 +425,24 @@ pub(super) fn read_summaries_in(dir: &Path) -> Vec<SessionSummary> {
     out
 }
 
-/// 某目录下所有「含 session.json 的子目录」
-pub(super) fn session_dirs_under(dir: &Path) -> Vec<PathBuf> {
+/// 某目录下所有「含 agent.json 的子目录」
+pub(super) fn agent_dirs_under(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && p.join(SESSION_FILE).is_file())
+        .filter(|p| p.is_dir() && p.join(AGENT_FILE).is_file())
         .collect()
 }
 
 /// 递归收集所有会话目录（含嵌套子会话；迁移用——子会话也可能还是旧布局）
-pub(super) fn session_dirs_deep(base: &Path) -> Vec<PathBuf> {
+pub(super) fn agent_dirs_deep(base: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for child in session_dirs_under(dir) {
+        for child in agent_dirs_under(dir) {
             out.push(child.clone());
-            walk(&child.join(SUB_SESSIONS_DIR), out);
+            walk(&child.join(SUB_AGENTS_DIR), out);
         }
     }
     let mut out = Vec::new();
@@ -457,7 +455,7 @@ pub(super) fn session_dirs_deep(base: &Path) -> Vec<PathBuf> {
 /// ## 迁移边界
 ///
 /// `messages.json` 已**不再是**布局的一部分：真源是 `v2-events.wal`，本函数只为
-/// **v1 遗留目录**服务——那些把消息内联在 `session.json` 里、事实从未入格的会话。
+/// **v1 遗留目录**服务——那些把消息内联在 `agent.json` 里、事实从未入格的会话。
 /// 因此判据是「**有内联消息吗**」：没有内联消息的目录（新布局会话 / 已迁过的）
 /// 一律跳过。少了这条，新会话会在首次迁移时被写出一份**空 `messages.json`**
 /// ——把我们刚停写的缓存又凭空造出来（读侧虽已不读它，但凭空多一份空文件是布局污染）。
@@ -512,18 +510,18 @@ pub(super) async fn split_inline_messages(dir: &Path) -> Result<(), PluginError>
     }
 
     // 投影**必须**按现有消息重算：这才是「存量文件补投影」的落点
-    let summary = SessionSummary::of(&Session {
+    let summary = AgentSummary::of(&Agent {
         id: meta.id.clone(),
         messages,
         created_at: meta.created_at,
         updated_at: meta.updated_at,
         metadata: meta.metadata.clone(),
     });
-    atomic_write(&dir.join(SESSION_FILE), &SessionMetaFile::of(&summary)).await
+    atomic_write(&dir.join(AGENT_FILE), &AgentMetaFile::of(&summary)).await
 }
 
 /// 清单排序：`updated_at` 降序（唯一清单顺序）
-pub(super) fn sort_summaries_desc(summaries: &mut [SessionSummary]) {
+pub(super) fn sort_summaries_desc(summaries: &mut [AgentSummary]) {
     summaries.sort_by_key(|b| std::cmp::Reverse(b.updated_at));
 }
 

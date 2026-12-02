@@ -86,7 +86,7 @@ test('TREES：六棵是并集且含契约树、plugin-api 与 host（ 口径 + �
     'crates/symbio-platform/src/kernel',
     'crates/symbio-platform/src/contract',
     'crates/symbio-plugin-api',
-    'crates/symbio-plugin-session',
+    'crates/symbio-plugin-agent',
     'crates/symbio-runtime/src/host',
   ])
   assert.deepEqual(TREES, PROTECTED_TREES)
@@ -135,7 +135,7 @@ test('fingerprints：与输入顺序无关', () => {
   const entries = [
     f('crates/symbio-platform/src/sdk/a.rs', '111'),
     f('crates/symbio-platform/src/kernel/b.rs', '222'),
-    f('crates/symbio-plugin-session/src/c.rs', '333'),
+    f('crates/symbio-plugin-agent/src/c.rs', '333'),
   ]
   assert.deepEqual(fingerprints(entries), fingerprints([...entries].reverse()))
 })
@@ -166,16 +166,16 @@ test('fingerprints：新出现的 *.gen.rs 不是生成物镜像，会动指纹'
 test('fingerprints：一棵树的改动不串到另一棵', () => {
   const before = [
     f('crates/symbio-platform/src/sdk/a.rs', '1'),
-    f('crates/symbio-plugin-session/src/b.rs', '2'),
+    f('crates/symbio-plugin-agent/src/b.rs', '2'),
   ]
   const after = [
     f('crates/symbio-platform/src/sdk/a.rs', '9'),
-    f('crates/symbio-plugin-session/src/b.rs', '2'),
+    f('crates/symbio-plugin-agent/src/b.rs', '2'),
   ]
   const b = fingerprints(before, paths(before))
   const a = fingerprints(after, paths(before))
   assert.notEqual(a['crates/symbio-platform/src/sdk'], b['crates/symbio-platform/src/sdk'])
-  assert.equal(a['crates/symbio-plugin-session'], b['crates/symbio-plugin-session'])
+  assert.equal(a['crates/symbio-plugin-agent'], b['crates/symbio-plugin-agent'])
 })
 
 test('judgeNewCapability：没有新增能力包的提交不判', () => {
@@ -189,13 +189,13 @@ test('judgeNewCapability：受保护树指纹不变 ⇒ 绿', () => {
   assert.deepEqual(r.errors, [])
 })
 
-test('judgeNewCapability：新增能力包夹带 session 分支 ⇒ 红且点名 session', () => {
+test('judgeNewCapability：新增能力包夹带 agent 分支 ⇒ 红且点名 agent', () => {
   const before = Object.fromEntries(TREES.map((t) => [t, 'h']))
-  const after = { ...before, 'crates/symbio-plugin-session': 'changed' }
+  const after = { ...before, 'crates/symbio-plugin-agent': 'changed' }
   const r = judgeNewCapability({ sha: 'x', added: ['crates/symbio-plugin-new/PLUGIN.yml'], before, after })
   assert.equal(r.errors.length, 1)
   assert.match(r.errors[0], /EX-002/)
-  assert.match(r.errors[0], /crates\/symbio-plugin-session/)
+  assert.match(r.errors[0], /crates\/symbio-plugin-agent/)
 })
 
 test('judgeNewCapability：新增能力包夹带 host 分支 ⇒ 红且点名 host（ 的并集口径 / EX-002）', () => {

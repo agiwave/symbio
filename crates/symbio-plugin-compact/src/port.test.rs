@@ -69,7 +69,7 @@ async fn exec(
         emit: PortFactEmit::new(Arc::new(Captured(captured.clone()))),
         ctx: None,
         subject: "compact:compact-write:1".to_string(),
-        session_id: "s-1".to_string(),
+        agent_id: "s-1".to_string(),
         origin: None,
         scratch_dir: None,
         reader: Some(Arc::new(Snapshot(facts))),
@@ -247,7 +247,7 @@ async fn an_empty_summary_is_a_failure_too() {
 /// 钩子触发面：`PreCompact` 由**执行体**发出，且旁路观察者不改变判定链。
 ///
 /// 两半判据缺一不可：「钩子跑了」与「钩子根本没跑」不能同形（记录器收到 `pre_compact`），
-/// 以及钩子不得改变结果（压缩照常落 `session.consolidated`）。触发权在债源，
+/// 以及钩子不得改变结果（压缩照常落 `agent.consolidated`）。触发权在债源，
 /// 执行体只发通知——所以这里也不读 `should_proceed`。
 #[tokio::test]
 async fn pre_compact_is_fired_by_the_executor_without_changing_the_outcome() {
@@ -302,7 +302,7 @@ async fn pre_compact_is_fired_by_the_executor_without_changing_the_outcome() {
         emit: PortFactEmit::new(Arc::new(Captured(captured.clone()))),
         ctx: Some(call_ctx),
         subject: "compact:compact-write:1".to_string(),
-        session_id: "s-1".to_string(),
+        agent_id: "s-1".to_string(),
         origin: None,
         scratch_dir: None,
         reader: Some(Arc::new(Snapshot(facts))),
@@ -327,6 +327,6 @@ async fn pre_compact_is_fired_by_the_executor_without_changing_the_outcome() {
     );
     assert!(
         !captured.lock().unwrap().is_empty(),
-        "通知不改变压缩本身：session.consolidated 照常落"
+        "通知不改变压缩本身：agent.consolidated 照常落"
     );
 }

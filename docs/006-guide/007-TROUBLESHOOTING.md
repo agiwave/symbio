@@ -30,8 +30,8 @@ VITE_LOG_LEVEL=debug npm run dev
 每个请求的 `metadata` 应包含 `trace_id`：
 
 ```
-INFO trace_id=abc123 path=session/stats Start routing
-DEBUG trace_id=abc123 path=session/stats Routing finished
+INFO trace_id=abc123 path=agent/stats Start routing
+DEBUG trace_id=abc123 path=agent/stats Routing finished
 ```
 
 **`trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」**——
@@ -147,7 +147,7 @@ curl -X POST ... -d '{"path": "_root"}'
 
 ### 问题：会话跑起来了但界面上没有输出
 
-**症状**：写入收件箱（`vdfs/write <根>/session/<sid>/inbox`）后被受理，但没有增量正文、
+**症状**：写入收件箱（`vdfs/write <根>/agent/<aid>/inbox`）后被受理，但没有增量正文、
 状态卡在「处理中」
 
 **排查步骤**：
@@ -216,7 +216,7 @@ curl -X POST ... -d '{"path": "_root"}'
 「诊断工具」附加到进程）。
 
 **常见原因**：
-- 大量 Session 未释放 (检查连接超时配置)
+- 大量 Agent 未释放 (检查连接超时配置)
 - 嵌入模型加载（`ort` / ONNX 首次加载较慢）
 
 ---

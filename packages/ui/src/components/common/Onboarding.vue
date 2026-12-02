@@ -53,17 +53,17 @@
         </button>
       </li>
 
-      <li class="ob-step" :class="{ 'is-done': store.sessionReady }">
-        <span class="ob-mark" aria-hidden="true">{{ store.sessionReady ? '✓' : '3' }}</span>
+      <li class="ob-step" :class="{ 'is-done': store.agentReady }">
+        <span class="ob-mark" aria-hidden="true">{{ store.agentReady ? '✓' : '3' }}</span>
         <div class="ob-body">
           <p class="ob-step-title">发第一条消息</p>
           <p class="ob-step-desc">
-            {{ store.sessionReady
+            {{ store.agentReady
               ? '第一段对话已经完成，可以直接开始使用了。'
               : '进入会话目录，直接输入第一句话。发送后才会创建会话，不留下空会话。' }}
           </p>
         </div>
-        <button v-if="!store.sessionReady" class="ob-btn" type="button" @click="goSession">开始第一段对话</button>
+        <button v-if="!store.agentReady" class="ob-btn" type="button" @click="goAgent">开始第一段对话</button>
       </li>
     </ol>
 
@@ -118,8 +118,8 @@ function goModel() {
 }
 
 /** 去发第一条消息：这一步之后引导就算读完了 */
-function goSession() {
-  openDir(store.sessionDir)
+function goAgent() {
+  openDir(store.agentDir)
   store.dismiss()
 }
 </script>

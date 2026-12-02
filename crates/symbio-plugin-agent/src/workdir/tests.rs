@@ -211,7 +211,7 @@ async fn workdir_roundtrip_write_list_read_delete() {
 
 #[tokio::test]
 async fn workdir_metadata_extracts() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     assert!(workdir_of(&s).is_none());
     s.metadata["workdir"] = json!("D:/work");
     assert_eq!(workdir_of(&s).as_deref(), Some("D:/work"));

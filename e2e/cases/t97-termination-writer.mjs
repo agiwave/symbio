@@ -1,4 +1,4 @@
-// T97 终止写方：一轮算完 = 终答 ∧ 无未还债，落一条 `session.terminated`。
+// T97 终止写方：一轮算完 = 终答 ∧ 无未还债，落一条 `agent.terminated`。
 //
 // ## 这条用例钉的是什么
 //
@@ -11,7 +11,7 @@
 //
 // | 要证的事 | 读数 |
 // |---|---|
-// | 一轮正常收束后真的落终止事实 | WAL 里 `session.terminated` 恰好一条 |
+// | 一轮正常收束后真的落终止事实 | WAL 里 `agent.terminated` 恰好一条 |
 // | 终止事实指向该轮的开轮事实 | `payload.root_id` = 该轮 `user.message` 的 `event_id` |
 // | 同一 `root_id` 只落一次（前后两次观察幂等） | 两轮各一条，没有重复的 `root_id` |
 //
@@ -23,7 +23,7 @@
 //
 // ## 事实源读数为什么可信
 //
-// WAL 是事实源本身（`session/<sid>/v2-events.wal`），不是投影。终止写方的草稿经
+// WAL 是事实源本身（`agent/<aid>/v2-events.wal`），不是投影。终止写方的草稿经
 // 宿主写口落库，`(kind, key)` 吸收重复——这里读到的条数就是事实面的条数。
 import {
   MockLlm,
@@ -42,10 +42,10 @@ import {
 import { join } from 'node:path';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t97';
+const AID = 'e2e-t97';
 
 export default defineCase(
-  'T97 终止写方：每轮收束后落一条 session.terminated，同 root 不重复',
+  'T97 终止写方：每轮收束后落一条 agent.terminated，同 root 不重复',
   async () => {
     const llm = await new MockLlm([
       { id: 'final-1', match: '第一轮', content: '第一轮完成。' },
@@ -64,7 +64,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '第一轮',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 600)}）`);
 
@@ -73,12 +73,12 @@ export default defineCase(
         workdir: hd.workdir,
         message: '第二轮',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(second.code, 0, `第二轮 CLI 退出码（stderr: ${second.stderr.slice(0, 600)}）`);
 
       const events = readFileSyncSafe(
-        join(hd.homedir, 'session', SID, 'v2-events.wal'),
+        join(hd.homedir, 'agent', AID, 'v2-events.wal'),
       )
         .split('\n')
         .filter(Boolean)
@@ -87,7 +87,7 @@ export default defineCase(
       const roots = events
         .filter((e) => e.kind === 'user.message')
         .map((e) => e.event_id);
-      const terminated = events.filter((e) => e.kind === 'session.terminated');
+      const terminated = events.filter((e) => e.kind === 'agent.terminated');
       assertEq(
         terminated.length,
         roots.length,

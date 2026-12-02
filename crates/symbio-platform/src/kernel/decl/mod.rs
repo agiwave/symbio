@@ -701,7 +701,7 @@ impl Frozen {
 // 一条判决往返就会被读成「这一轮答完了」。
 //
 // `row` 是**这一笔债走该端口的哪一条行契约**：一个端口可以有多条行
-// （`session-config` / `session-call` / `session-call-unit` / `session-facts`），
+// （`agent-config` / `agent-call` / `agent-call-unit` / `agent-facts`），
 // 环只按行名配对，不解释行名属于哪个世界；行名由端口所属插件声明（I-6.3）。
 const PROTOCOL_FIELDS: &[&str] = &["port", "id", "attempt", "via", "row"];
 

@@ -7,7 +7,7 @@
 
 use super::*;
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 
 /// 造一条收件箱条目（params 与本模块无关，取默认）。
 fn item(id: &str, text: &str) -> InboxItem {
@@ -25,7 +25,7 @@ fn item(id: &str, text: &str) -> InboxItem {
             status: Some(cm::NodeStatus::Completed),
             ..Default::default()
         },
-        params: session_chat::Request::default(),
+        params: agent_chat::Request::default(),
         workdir: None,
     }
 }

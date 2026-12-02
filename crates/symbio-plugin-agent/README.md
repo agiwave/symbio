@@ -1,20 +1,20 @@
 ---
 kind: design
 id: crates/symbio-plugin-agent/README
-title: Session Orchestration Architecture (会话编排架构说明书)
+title: Agent Orchestration Architecture (会话编排架构说明书)
 status: active
 created: 2026-07-20
 impl: done
 ---
 
-# Session Orchestration Architecture (会话编排架构说明书)
+# Agent Orchestration Architecture (会话编排架构说明书)
 
 ## 职责与边界
 
-Session 是会话持久化、事实源、地址面、装配与生命周期中心。
+Agent 是会话持久化、事实源、地址面、装配与生命周期中心。
 
 - 收件箱队首被写成 `user.message` 事实，宿主看到新事实后单次驱动该轮。
-- Session 只写事实、读事实，不直接调用模型、执行工具或拥有运行时 worker。
+- Agent 只写事实、读事实，不直接调用模型、执行工具或拥有运行时 worker。
 - WAL 是事实真源；转写、请求投影与 UI 树是读面。当前只承诺磁盘驻留会话。
 - 每轮 `round_ctx` 独立，重置 Agent 权限、沙箱句柄与端口容器；开轮重挂工作区和会话 provider，
   保留已有 `AGENT_VDFS`。
@@ -44,13 +44,13 @@ Session 是会话持久化、事实源、地址面、装配与生命周期中心
 
 | 形态 | 主要参数 | 行为 |
 |---|---|---|
-| 新建 | `agent_id`、`prompt`、`working_dir?`、`session_id?` | 在目标作用域创建子会话并入队 |
-| 续会话 | 已有 `session_id`、新 `prompt` | 作为目标会话下一轮追加 |
-| 恢复 | `session_id` 或 `target_id` | 走普通工具恢复机制 |
+| 新建 | `agent_id`、`prompt`、`working_dir?`、`agent_id?` | 在目标作用域创建子会话并入队 |
+| 续会话 | 已有 `agent_id`、新 `prompt` | 作为目标会话下一轮追加 |
+| 恢复 | `agent_id` 或 `target_id` | 走普通工具恢复机制 |
 
 - 候选来自作用域 VDFS，执行期重新校验目标与 epoch。
-- 子会话经 `session.subagent` 请求级端口和 durable inbox 启动或复用。
-- 过程经 `ExecEventSink` 转播，工具不返回事件通道；结果末尾附 `[subagent_session_id]`。
+- 子会话经 `agent.subagent` 请求级端口和 durable inbox 启动或复用。
+- 过程经 `ExecEventSink` 转播，工具不返回事件通道；结果末尾附 `[subagent_agent_id]`。
 - 审批使用 collectors 写入的可信标记，不认模型伪造的 `args.approved`。
 
 ### 工具结果读取
@@ -67,7 +67,7 @@ Session 是会话持久化、事实源、地址面、装配与生命周期中心
 
 ## 配置
 
-配置 owner 是 `SessionConfig`；完整字段与默认值见 `src/config.rs`。
+配置 owner 是 `AgentConfig`；完整字段与默认值见 `src/config.rs`。
 
 | 字段 | 默认值 | 当前用途 |
 |---|---:|---|
@@ -102,14 +102,14 @@ Session 是会话持久化、事实源、地址面、装配与生命周期中心
 
 - 公开设置与插件声明：`PLUGIN.yml`、`src/setting.rs`。
 - 轮首装配与收件箱：`src/plugin/round.rs`。
-- 持久化与裁剪：`src/chat_session/write.rs`。
+- 持久化与裁剪：`src/chat_agent/write.rs`。
 - 委托工具：`src/tools/subagent.rs`。
-- 专题说明见 [Session 文档入口](src/docs/README.md "crates/symbio-plugin-agent/src/docs/README")。
+- 专题说明见 [Agent 文档入口](src/docs/README.md "crates/symbio-plugin-agent/src/docs/README")。
 
 ## 测试入口
 
 ```sh
-cargo test -p symbio-plugin-session
+cargo test -p symbio-plugin-agent
 ```
 
 测试覆盖 WAL 重建、transcript、轮首装配、历史裁剪、补充提示、委托续会话与恢复、作用域 provider 和删除路由。

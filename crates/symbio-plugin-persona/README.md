@@ -16,7 +16,7 @@ impl: done
 
 | 面 | 交出物 | 谁读 |
 |---|---|---|
-| 提示词族 | 一条段 `persona-tone`（标题 `【人格】` + 正文） | `session` 的轮首装配与 `compose` 的措辞装配，二者都经 `capability_prompts` 按注册序取全部段 |
+| 提示词族 | 一条段 `persona-tone`（标题 `【人格】` + 正文） | `agent` 的轮首装配与 `compose` 的措辞装配，二者都经 `capability_prompts` 按注册序取全部段 |
 | 配置 | 一份配置文档（业务键 `persona`） | 设置页（可配置声明）与 VDFS |
 
 **没有工具、没有事实、没有视图、没有自有路由、没有新端口。** 这正是本条要证明的事：

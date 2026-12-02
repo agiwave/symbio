@@ -20,8 +20,8 @@ use std::sync::Arc;
 // | `data` 形状 | 生产者 |
 // |---|---|
 // | 缺失 | 全部 provider 的资源信号（`grep -rn "VdfsChange::bare("`） |
-// | `ChatNode`（含 `delta`） | 消息域——`session/transcript.rs` 的 `Transcript::apply` |
-// | `VdfsNode` | 会话运行态——`Transcript::emit_session_state` |
+// | `ChatNode`（含 `delta`） | 消息域——`agent/transcript.rs` 的 `Transcript::apply` |
+// | `VdfsNode` | 会话运行态——`Transcript::emit_agent_state` |
 //
 // ## 为什么没有操作枚举
 //

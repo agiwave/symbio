@@ -23,8 +23,8 @@ Web 工具集：提供网络请求与检索能力，经 `traverse` 向会话贡�
 
 ## 机制
 
-- 与 local 插件同构：经 `traverse` 注册 Capability，session 收集后进入模型工具定义。
-- 结果为纯文本/JSON 回传，超大结果由 session 侧压缩守卫处理。
+- 与 local 插件同构：经 `traverse` 注册 Capability，agent 收集后进入模型工具定义。
+- 结果为纯文本/JSON 回传，超大结果由 agent 侧压缩守卫处理。
 
 ## 出站守卫与配置
 

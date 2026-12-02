@@ -98,14 +98,14 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
 
-    for path in [ROUTE_HOME_GET_HOMEDIR, "session/stats", "session/changes"] {
+    for path in [ROUTE_HOME_GET_HOMEDIR, "agent/stats", "agent/changes"] {
         let message = PluginMessageWire {
             metadata: json!({ "path": path }),
             payload: json!({}),
         };
         assert!(
             dispatcher
-                .invoke_session(message, VdfsCaller::Model)
+                .invoke_agent(message, VdfsCaller::Model)
                 .await
                 .is_none(),
             "path={path}"
@@ -115,7 +115,7 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
 }
 
 #[tokio::test]
-async fn dispatcher_routes_model_worker_session_calls_through_runtime() {
+async fn dispatcher_routes_model_worker_agent_calls_through_runtime() {
     let temp = tempfile::tempdir().expect("tempdir");
     let calls = Arc::new(Mutex::new(Vec::new()));
     let host = Arc::new(RuntimeHost {
@@ -130,15 +130,15 @@ async fn dispatcher_routes_model_worker_session_calls_through_runtime() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
     let message = PluginMessageWire {
-        metadata: json!({ "path": "session/consume", "session_id": "s1" }),
+        metadata: json!({ "path": "agent/consume", "agent_id": "s1" }),
         payload: json!({}),
     };
 
     let result = dispatcher
-        .invoke_session(message, VdfsCaller::Model)
+        .invoke_agent(message, VdfsCaller::Model)
         .await
-        .expect("session call")
-        .expect("session result");
+        .expect("agent call")
+        .expect("agent result");
     assert!(matches!(result, PluginPayload::Empty));
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
@@ -169,7 +169,7 @@ async fn dispatcher_preserves_model_identity_for_gateway_vdfs_calls() {
     };
 
     let result = dispatcher
-        .invoke_session(message, VdfsCaller::Model)
+        .invoke_agent(message, VdfsCaller::Model)
         .await
         .expect("vdfs call")
         .expect("vdfs result");

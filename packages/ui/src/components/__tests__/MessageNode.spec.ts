@@ -15,7 +15,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import MessageNode from '../MessageNode.vue'
 import { useRunningClock } from '@/composables/useRunningClock'
 import {
-  ALLOW_FOR_SESSION_KEY,
+  ALLOW_FOR_AGENT_KEY,
   ALLOW_FOREVER_KEY,
   RESUME_KEY,
   SKELETON_LAZY_KEY,
@@ -32,7 +32,7 @@ import type { ChatNode } from '@/schemas/chat_node'
  * 「未登记类型」那一条用例（`brand_new_type`）保留其兜底验证。
  */
 const AS_PERSON = { kind: 'person', id: 'person/local' } as const
-const AS_AGENT = { kind: 'agent', id: 'session/main' } as const
+const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
 const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
 
 function msg(p: Partial<Omit<ChatNode, 'type'>> & { id: string; type?: string }): ChatNode {
@@ -337,7 +337,7 @@ describe('MessageNode：工具子骨架（skeleton 容器，自身正文提升�
  * 这一组同时是压缩形态的回归锚：压缩与思考同在 `notice` 一格，靠**是否携带读数行**
  * （`node.stats`）分道——有行走「压缩动作」样式，
  * 无行走 Markdown。夹具因此只给 `stats` 而不给 `meta` 数字：**本组件不认识那些字段名**，
- * 数字→文案的口径在后端（判据在 `plugins/session/stats_reading.test.rs`）。
+ * 数字→文案的口径在后端（判据在 `plugins/agent/stats_reading.test.rs`）。
  */
 describe('MessageNode：折叠叶内的压缩动作（notice + 读数行）', () => {
   it('带读数行的压缩 → 「系统动作」样式（notice-note），不是普通 Markdown 正文', async () => {
@@ -755,7 +755,7 @@ describe('MessageNode：已折叠释放的骨架（[] 惰性重取 · 判据 4�
 })
 
 /**
- * 工具确认卡的授权范围 —— once 始终可用，session / permanent 由服务端明确列出。
+ * 工具确认卡的授权范围 —— once 始终可用，agent / permanent 由服务端明确列出。
  *
  * 三档写的是**三笔不同的事实**：批准只批这一次（`authz.granted`）；会话放行改会话
  * 执行阈值；永久放行改当前审批卡绑定沙箱档案里的工具授权上限。这里不仅钉按钮可见性，
@@ -812,7 +812,7 @@ describe('MessageNode：工具确认的授权范围', () => {
             calls.push(`resume:${p.action}`)
             resumed.push(p)
           },
-          [ALLOW_FOR_SESSION_KEY]: async (risk: string) => {
+          [ALLOW_FOR_AGENT_KEY]: async (risk: string) => {
             // 真实实现是一次后端写（必然跨微任务）。这里显式让出一拍，
             // 否则「先抬阈值再批准」这条顺序在没有 await 时也会碰巧成立。
             await Promise.resolve()
@@ -888,7 +888,7 @@ describe('MessageNode：工具确认的授权范围', () => {
     const legacy = mountWithPorts(confirmTree('high')).w
     expect(legacy.find('button.up-approve').text()).toBe('仅本次批准')
     expect(legacy.find('button.up-reject').exists()).toBe(true)
-    expect(legacy.find('button.up-allow-session').exists()).toBe(false)
+    expect(legacy.find('button.up-allow-agent').exists()).toBe(false)
     expect(legacy.find('button.up-allow-forever').exists()).toBe(false)
     expect(legacy.find('.up-scope-hint').text()).toContain('仅批准只对这一次调用生效')
     expect(legacy.find('.up-scope-hint').text()).not.toContain('本会话')
@@ -897,40 +897,40 @@ describe('MessageNode：工具确认的授权范围', () => {
 
   it('服务端明确列出全部 scope 时显示两档长期放行，once 始终保留', () => {
     const w = mountWithPorts(
-      confirmTree('high', ['once', 'session', 'permanent'], { profile_id: 'strict', revision: 0 }),
+      confirmTree('high', ['once', 'agent', 'permanent'], { profile_id: 'strict', revision: 0 }),
     ).w
     expect(w.find('button.up-approve').text()).toBe('仅本次批准')
-    expect(w.find('button.up-allow-session').text()).toBe('本会话同档免问')
+    expect(w.find('button.up-allow-agent').text()).toBe('本会话同档免问')
     expect(w.find('button.up-allow-forever').text()).toBe('此工具永久免问同档')
     expect(w.find('button.up-allow-forever').attributes('disabled')).toBeUndefined()
     expect(w.find('button.up-reject').exists()).toBe(true)
   })
 
-  it('严格按 scope 显示：未列 session 不显示，未知词不猜成长期范围，once 不依赖列出', () => {
+  it('严格按 scope 显示：未列 agent 不显示，未知词不猜成长期范围，once 不依赖列出', () => {
     const w = mountWithPorts(
       confirmTree('high', ['permanent', 'future_scope'], { profile_id: 'strict', revision: 2 }),
     ).w
     expect(w.find('button.up-approve').exists()).toBe(true)
-    expect(w.find('button.up-allow-session').exists()).toBe(false)
+    expect(w.find('button.up-allow-agent').exists()).toBe(false)
     expect(w.find('button.up-allow-forever').exists()).toBe(true)
     expect(w.findAll('.up-confirm-btns button')).toHaveLength(3)
 
     const onceOnly = mountWithPorts(confirmTree('high', ['once'])).w
     expect(onceOnly.find('button.up-approve').exists()).toBe(true)
-    expect(onceOnly.find('button.up-allow-session').exists()).toBe(false)
+    expect(onceOnly.find('button.up-allow-agent').exists()).toBe(false)
     expect(onceOnly.find('button.up-allow-forever').exists()).toBe(false)
 
     const unknownOnly = mountWithPorts(confirmTree('high', ['future_scope'])).w
     expect(unknownOnly.find('button.up-approve').exists()).toBe(true)
-    expect(unknownOnly.find('button.up-allow-session').exists()).toBe(false)
+    expect(unknownOnly.find('button.up-allow-agent').exists()).toBe(false)
     expect(unknownOnly.find('button.up-allow-forever').exists()).toBe(false)
   })
 
   it('没有风险档时 once 仍可用，两档长期放行都不出现', () => {
     const bare = mountWithPorts(
-      confirmTree(undefined, ['once', 'session', 'permanent'], { profile_id: 'strict', revision: 0 }),
+      confirmTree(undefined, ['once', 'agent', 'permanent'], { profile_id: 'strict', revision: 0 }),
     ).w
-    expect(bare.find('button.up-allow-session').exists()).toBe(false)
+    expect(bare.find('button.up-allow-agent').exists()).toBe(false)
     expect(bare.find('button.up-allow-forever').exists()).toBe(false)
     expect(bare.find('button.up-approve').exists()).toBe(true)
     expect(bare.find('button.up-reject').exists()).toBe(true)
@@ -945,9 +945,9 @@ describe('MessageNode：工具确认的授权范围', () => {
   })
 
   it('「本会话放行」= 先抬到这一档，再批准本次', async () => {
-    const { w, calls, resumed, allowed } = mountWithPorts(confirmTree('high', ['session']))
+    const { w, calls, resumed, allowed } = mountWithPorts(confirmTree('high', ['agent']))
 
-    await w.find('button.up-allow-session').trigger('click')
+    await w.find('button.up-allow-agent').trigger('click')
     await flushPromises()
 
     expect(allowed).toEqual(['high'])
@@ -1033,18 +1033,18 @@ describe('MessageNode：工具确认的授权范围', () => {
   it('抬阈值失败仍批准本次：一次写失败不该把用户挡在门外', async () => {
     const resumed: ResumePayload[] = []
     const w = mount(MessageNode, {
-      props: { node: confirmTree('high', ['session']) },
+      props: { node: confirmTree('high', ['agent']) },
       global: {
         provide: {
           [RESUME_KEY]: (p: ResumePayload) => resumed.push(p),
-          [ALLOW_FOR_SESSION_KEY]: async () => {
+          [ALLOW_FOR_AGENT_KEY]: async () => {
             throw new Error('boom')
           },
         },
       },
     })
 
-    await w.find('button.up-allow-session').trigger('click')
+    await w.find('button.up-allow-agent').trigger('click')
     await flushPromises()
 
     expect(resumed.map((p) => p.action)).toEqual(['approve'])
@@ -1090,7 +1090,7 @@ describe('MessageNode：交互卡的后果说明与作答校验', () => {
             tool_name: 'shell',
             risk_level: 'high',
             description: '删除文件',
-            approval_scopes: ['once', 'session', 'permanent'],
+            approval_scopes: ['once', 'agent', 'permanent'],
             policy: { profile_id: 'strict', revision: 0 },
           },
         },

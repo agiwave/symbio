@@ -16,7 +16,7 @@
  *   ⑧ SC-005 豁免悬空（登记了而那一行没命中）→ 红；
  *   ⑨ 带理由的豁免 → 绿；**空理由**不算豁免 → 红；
  *   ⑩ 工具名集合读不出来 ⇒ 判据失效，exit 1（不许「读空即全绿」）；
- *   ⑪ SC-006：工具名落在 sdk / kernel / loop / session 的非测试代码 → 红（不限于比较位置）；
+ *   ⑪ SC-006：工具名落在 sdk / kernel / loop / agent 的非测试代码 → 红（不限于比较位置）；
  *   ⑫ SC-006 不误报：前缀 / 后缀变体、`.test.rs` / `tests.rs` / 内联测试模块 → 绿；
  *   ⑬ SC-006 基线：在册且处数相符 → 绿；处数下降而基线不改 → 红（只许降）；
  *      基线缺当前理由 / 理由为空白 → 红；基线读不出来 → 判据失效；
@@ -58,10 +58,10 @@ const TOOLS_FIXTURE = {
 
 /**
  * 跑一次守卫：五个根 + 基线 + 决策目录都是夹具；`REL_ROOT` 指夹具根，基线键才写成
- * `session/…` 这种稳定形状。`baseline: null` ⇒ 不写基线文件（判「基线缺失」）。
+ * `agent/…` 这种稳定形状。`baseline: null` ⇒ 不写基线文件（判「基线缺失」）。
  */
 function run({
-  session = {},
+  agent = {},
   protocols = {},
   tools = TOOLS_FIXTURE,
   sdk = {},
@@ -77,7 +77,7 @@ function run({
         fs.writeFileSync(abs, content)
       }
     }
-    write('session', session)
+    write('agent', agent)
     write('protocols', protocols)
     write('tools', tools)
     write('sdk', sdk)
@@ -85,7 +85,7 @@ function run({
     write('loop', loop)
     const baselineFile = path.join(root, 'tool-names.json')
     if (baseline !== null) fs.writeFileSync(baselineFile, JSON.stringify(baseline))
-    for (const dir of ['session', 'protocols', 'tools', 'sdk', 'kernel', 'loop']) {
+    for (const dir of ['agent', 'protocols', 'tools', 'sdk', 'kernel', 'loop']) {
       fs.mkdirSync(path.join(root, dir), { recursive: true })
     }
     const result = spawnSync(
@@ -93,7 +93,7 @@ function run({
       [
         script,
         `REL_ROOT=${root}`,
-        `SESSION_ROOT=${path.join(root, 'session')}`,
+        `AGENT_ROOT=${path.join(root, 'agent')}`,
         `PROTOCOLS_ROOT=${path.join(root, 'protocols')}`,
         `TOOLS_ROOT=${path.join(root, 'tools')}`,
         `SDK_ROOT=${path.join(root, 'sdk')}`,
@@ -122,14 +122,14 @@ const PROFILE_FIXTURE = {
 
 /** 一处 SC-006 存量：基线写明当前理由。 */
 const SC006_BASELINE = {
-  'session/autonomous.rs': {
+  'agent/autonomous.rs': {
     heartbeat: { count: 1, reason: '读心跳插件的 metadata 命名空间，不是按工具名分流' },
   },
 }
 
 test('干净夹具：无违规时退出 0', () => {
   const r = run({
-    session: { 'executor.rs': 'fn f(name: &str) -> bool { name.starts_with("local/") }\n' },
+    agent: { 'executor.rs': 'fn f(name: &str) -> bool { name.starts_with("local/") }\n' },
     protocols: { 'profile.rs': PROFILE_FIXTURE['profile.rs'], 'chat.rs': 'let x = 1;\n' },
   })
   assert.equal(r.status, 0, r.stderr)
@@ -137,7 +137,7 @@ test('干净夹具：无违规时退出 0', () => {
 })
 
 test('SC-001：工具名进比较位置 ⇒ 红', () => {
-  const r = run({ session: { 'executor.rs': 'if name == "agent_run" {\n    go();\n}\n' } })
+  const r = run({ agent: { 'executor.rs': 'if name == "agent_run" {\n    go();\n}\n' } })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /SC-001/)
 })
@@ -147,7 +147,7 @@ test('SC-001 不误报、SC-006 接住：缺省值与键名不是「按名分流
   // autonomous.rs 的 `.get("heartbeat")`）。SC-001 只判比较位置，故不报；
   // SC-006 判「出现」，故必须由基线/豁免接住——两层判据各判一件事。
   const r = run({
-    session: {
+    agent: {
       'resume.rs':
         'let tool_name = prompt.get("tool_name").and_then(|v| v.as_str()).unwrap_or("ask_user");\n',
       'autonomous.rs': 'let h = meta.get("heartbeat").and_then(|v| v.get("include_history"));\n',
@@ -160,7 +160,7 @@ test('SC-001 不误报、SC-006 接住：缺省值与键名不是「按名分流
 
 test('SC-006 基线在册且处数相符 ⇒ 绿（存量占额度）', () => {
   const r = run({
-    session: { 'autonomous.rs': 'let h = meta.get("heartbeat").and_then(|v| v.get("include_history"));\n' },
+    agent: { 'autonomous.rs': 'let h = meta.get("heartbeat").and_then(|v| v.get("include_history"));\n' },
     baseline: SC006_BASELINE,
   })
   assert.equal(r.status, 0, r.stderr)
@@ -194,7 +194,7 @@ test('SC-006 不误报：变体名与测试文件', () => {
 
 test('SC-006 基线只许降：代码里少了一处而基线没改 ⇒ 红', () => {
   const r = run({
-    session: {
+    agent: {
       'autonomous.rs': [
         'let h = meta.get("heartbeat");',
         '// special-case-allow SC-006:  读心跳插件的 metadata 命名空间',
@@ -202,7 +202,7 @@ test('SC-006 基线只许降：代码里少了一处而基线没改 ⇒ 红', ()
       ].join('\n'),
     },
     baseline: {
-      'session/autonomous.rs': {
+      'agent/autonomous.rs': {
         heartbeat: { count: 2, reason: '读心跳插件的 metadata 命名空间' },
       },
     },
@@ -213,16 +213,16 @@ test('SC-006 基线只许降：代码里少了一处而基线没改 ⇒ 红', ()
 
 test('SC-006 基线资格：缺少当前理由或理由为空白 ⇒ 红', () => {
   const missing = run({
-    session: { 'autonomous.rs': 'let h = meta.get("heartbeat");\n' },
-    baseline: { 'session/autonomous.rs': { heartbeat: { count: 1 } } },
+    agent: { 'autonomous.rs': 'let h = meta.get("heartbeat");\n' },
+    baseline: { 'agent/autonomous.rs': { heartbeat: { count: 1 } } },
   })
   assert.equal(missing.status, 1)
   assert.match(missing.stderr, /没有理由/)
 
   const blank = run({
-    session: { 'autonomous.rs': 'let h = meta.get("heartbeat");\n' },
+    agent: { 'autonomous.rs': 'let h = meta.get("heartbeat");\n' },
     baseline: {
-      'session/autonomous.rs': {
+      'agent/autonomous.rs': {
         heartbeat: { count: 1, why: '   ' },
       },
     },
@@ -233,7 +233,7 @@ test('SC-006 基线资格：缺少当前理由或理由为空白 ⇒ 红', () =>
 
 test('SC-006 豁免：当前具体理由 ⇒ 绿；空理由 / 悬空 ⇒ 红', () => {
   const waived = run({
-    session: {
+    agent: {
       'autonomous.rs': [
         'let h = meta.get("heartbeat");',
         '// special-case-allow SC-006: 读心跳插件的 metadata 命名空间，不是按工具名分流',
@@ -245,7 +245,7 @@ test('SC-006 豁免：当前具体理由 ⇒ 绿；空理由 / 悬空 ⇒ 红', 
   assert.match(waived.stdout, /代码内豁免 1 处/)
 
   const empty = run({
-    session: {
+    agent: {
       'autonomous.rs': [
         'let h = meta.get("heartbeat");',
         '// special-case-allow SC-006:',
@@ -264,14 +264,14 @@ test('SC-006 豁免：当前具体理由 ⇒ 绿；空理由 / 悬空 ⇒ 红', 
 })
 
 test('SC-006 基线读不出来 ⇒ 判据失效，不许「读空即全绿」', () => {
-  const r = run({ session: { 'executor.rs': 'fn f() {}\n' }, baseline: null })
+  const r = run({ agent: { 'executor.rs': 'fn f() {}\n' }, baseline: null })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /失去判据/)
 })
 
 test('SC-001 不误报：注释与 .test.rs 里的比较不算', () => {
   const r = run({
-    session: {
+    agent: {
       'executor.rs': '// 判据同批首读一次：这里曾经有 `if name == "agent_run"` 的特判\nfn f() {}\n',
       'executor.test.rs': 'if name == "agent_run" {\n    assert!(true);\n}\n',
     },
@@ -335,7 +335,7 @@ test('SC-004 不误报：match 臂（别名登记表）与头名不算分支', (
 
 test('SC-005：豁免悬空 ⇒ 红（登记了而那一行没命中）', () => {
   const r = run({
-    session: { 'executor.rs': 'fn f() {}\n// special-case-allow SC-001: 这一行早就没有比较了\n' },
+    agent: { 'executor.rs': 'fn f() {}\n// special-case-allow SC-001: 这一行早就没有比较了\n' },
   })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /SC-005/)
@@ -344,7 +344,7 @@ test('SC-005：豁免悬空 ⇒ 红（登记了而那一行没命中）', () => 
 test('带理由的豁免放行；空理由不算豁免', () => {
   // 同一行同时是 SC-001（比较位置）与 SC-006（架构面出现）的命中：两条判据各自要一条豁免。
   const waived = run({
-    session: {
+    agent: {
       'executor.rs': [
         'if name == "agent_run" { // special-case-allow SC-001: 这里的名字来自外部清单',
         '// special-case-allow SC-006:  这处名字来自外部清单，不是注册表里的工具',
@@ -358,7 +358,7 @@ test('带理由的豁免放行；空理由不算豁免', () => {
   assert.match(waived.stdout, /代码内豁免 2 处/)
 
   const empty = run({
-    session: {
+    agent: {
       'executor.rs': [
         'if name == "agent_run" {',
         '    // special-case-allow SC-001:',
@@ -373,7 +373,7 @@ test('带理由的豁免放行；空理由不算豁免', () => {
 })
 
 test('工具名集合读不出来 ⇒ 判据失效，不许「读空即全绿」', () => {
-  const r = run({ session: { 'executor.rs': 'fn f() {}\n' }, tools: {} })
+  const r = run({ agent: { 'executor.rs': 'fn f() {}\n' }, tools: {} })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /失去判据/)
 })

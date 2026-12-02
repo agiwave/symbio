@@ -14,8 +14,8 @@
  *
  * - `hook` 插件的 `PluginMeta::new("hooks", …)` 与目录名 `hook` 不一致
  *   → `docs/004-ref/006-当前事实表.md` 的生成器与两处文档照抄出 **`hooks/fire` 这类不存在的路由**；
- * - Telegram 用 `SESSION_CHAT`（`"session/chat"`）路由——**该路径不存在**，
- *   session 只认 `chat/send` / `chat/abort`，所以那处调用以前必定落到 `NotFound`；
+ * - Telegram 用 `AGENT_CHAT`（`"agent/chat"`）路由——**该路径不存在**，
+ *   agent 只认 `chat/send` / `chat/abort`，所以那处调用以前必定落到 `NotFound`；
  * - `crate::routes` 里的 `AGENT_CHAT` / `AGENT_CREATE` 是**幽灵常量**：
  *   零调用方，而 `agent` 的 `route` 恒返回 `NotFound`——它们描述的路由不存在。
  *
@@ -29,11 +29,11 @@
  * | E-002 | 地址的**前缀**必须是插件目录名（或容器前缀 `worker`）——引用侧与注册侧各判一遍 | 抓「幽灵命名空间」：引用侧 `hooks/...` 是写错了前缀的路径；臂侧 `work/set_workspace`（长在 home 的 `match` 里）是**注册**了一条没有目录的名字。home 是根容器、收到未剥离的 `PATH`，故它的臂必须以 `home/` 开头；其余插件只会收到剥掉首段后的尾巴，臂写成绝对形 ⇒ 真实地址是 `<自己的目录>/<臂>`，与写它的人想的那条不是一条 |
  * | E-003 | `set(PATH, "<字面量>")` 一律违规                                | 调用侧的绝对地址必须来自 `crate::routes` 常量，否则改名不会编译失败 |
  * | E-004 | `traverse` 内不得出现 `available_tools` / `available_options` 字面量 | 协议端点只有两个，且必须是常量（`TRAVERSE_AVAILABLE_*`） |
- * | E-005 | 引用的路径必须对应到某条真实 `route` 臂                        | 抓「路径写错一截」：`session/chat` 少了 `/send` |
+ * | E-005 | 引用的路径必须对应到某条真实 `route` 臂                        | 抓「路径写错一截」：`agent/chat` 少了 `/send` |
  * | E-006 | **权威清单**（`003-ROUTES.md` / `CURRENT.md` / 插件 README）里的路径前缀必须合法 | `hooks/fire` 只出现在文档里，只扫代码的守卫会完整地漏掉它 |
  * | E-007 | 插件不得按**强引用**持有兄弟插件实例（`Arc<dyn Plugin>` 字段）  | 跨插件调用必须经 `ctx.parent()` 走容器；按值持有会绕过地址分发、并在插件重建后钉住旧实例（`telegram` 的 `llm_plugin` 就是这么烂掉的） |
  * | E-008 | 文档里标了 `<!-- vocab:PREFIX_ -->` 的**词表行**必须与代码常量逐字一致 | 闭集的第二份真相常驻文档：`013-vdfs.md` 的 status 行曾一直写 `error`，而代码早已改名为 `failed`——漂移会从文档**流回**代码 |
- * | E-009 | 插件依赖边闭集：**`[dependencies]` 的 `symbio-*` 按身份分档——扩展层只许 `plugin-api` / `providers` / `http`（+ 第三方），控制面（`loop` / `session`）另许平台 `symbio-platform`**；兄弟插件、`symbio` 宿主门面（只许 dev）、`include!`/`#[path]` 跨 crate、源码 `symbio_plugin_<兄弟>` 一律禁，**测试代码同样判**；没有例外 | 「插件之间互不可见」是架构公理，但它的**载体换过一次而判据没跟**。拆 crate 前兄弟插件是同 crate 的私有模块，`crate::plugins::web` 编得过；拆 crate（）后能让插件互可见的唯一动作是加一行依赖，而旧实现从不读清单 ⇒ 本条曾**静默空转**。现判六条通路：清单闭集（含 `alias = { package }` 改名与 `.workspace = true` 继承两种绕法；扩展层直连 `symbio-platform` 同样红——共享语法走门面的语法臂，``）· 源码裸 `symbio_plugin_<x>` · 旧路径兜底 · `symbio` 宿主门面（`pub use` 全部插件，只许 dev）· `include!`/`#[path]`（不需要依赖也能搬源码）· `symbio-providers` 的三条准入条件（自身不依赖插件 / 不含端口名 / 不含业务事实名）。控制面直连平台的符号量**不记账**（：原 `plugin-session-sdk` 冻结账与 `session-retire-audit` 一并退役，其两条单槽登记绊线改住 `facts-boundary-audit` 的 FB-003 / FB-004） |
+ * | E-009 | 插件依赖边闭集：**`[dependencies]` 的 `symbio-*` 按身份分档——扩展层只许 `plugin-api` / `providers` / `http`（+ 第三方），控制面（`loop` / `agent`）另许平台 `symbio-platform`**；兄弟插件、`symbio` 宿主门面（只许 dev）、`include!`/`#[path]` 跨 crate、源码 `symbio_plugin_<兄弟>` 一律禁，**测试代码同样判**；没有例外 | 「插件之间互不可见」是架构公理，但它的**载体换过一次而判据没跟**。拆 crate 前兄弟插件是同 crate 的私有模块，`crate::plugins::web` 编得过；拆 crate（）后能让插件互可见的唯一动作是加一行依赖，而旧实现从不读清单 ⇒ 本条曾**静默空转**。现判六条通路：清单闭集（含 `alias = { package }` 改名与 `.workspace = true` 继承两种绕法；扩展层直连 `symbio-platform` 同样红——共享语法走门面的语法臂，``）· 源码裸 `symbio_plugin_<x>` · 旧路径兜底 · `symbio` 宿主门面（`pub use` 全部插件，只许 dev）· `include!`/`#[path]`（不需要依赖也能搬源码）· `symbio-providers` 的三条准入条件（自身不依赖插件 / 不含端口名 / 不含业务事实名）。控制面直连平台的符号量**不记账**（：原 `plugin-agent-sdk` 冻结账与 `agent-retire-audit` 一并退役，其两条单槽登记绊线改住 `facts-boundary-audit` 的 FB-003 / FB-004） |
  * | E-013 | `crates/symbio-providers/src/orchestrator/**` 的 import 根 ⊆ 闭族（core 端口 / 通用库 / 自身 `super` / owner 声明表 / owner 自己的折叠），**测试同样判** | 驱动器片跨墙只准用 [ §4](../../docs/003-design/001-核心架构.md "DE-001-核心架构") 的闭族通货：宿主机制面 `symbio_platform::sdk::` + 封闭语法 `symbio_platform::kernel::` + 通用库 + crate 根日志/工厂宏 + 本插件自己的模块根。它一旦 import 会话模块（或任何兄弟插件），切片就退回「搬家」：卸载 loop 时编译面仍钉着会话内部类型。E-009 已拦兄弟插件的全部依赖通路（清单 / 源码 / 宿主门面），但拦不住 `crate::providers` / 第三方 crate 这类**族外根**；本条把闭族写成枚举白名单，族外新增必须先回到  §4 论证「它代表哪条事实，或哪个方向的世界端口」 |
  * | E-011 | 纯配置挂载点插件不得手写 `impl VdfsProvider`                    | 「挂载根 = 一份配置文档」的插件（`CONFIG_MOUNT_PLUGINS`）四臂 dispatch 骨架逐字相同，机制侧已提供唯一实现（`symbio_platform::sdk::PluginConfigMount` 的泛型 blanket impl）。手写一份 = 把同一段语义复制出去：四份副本改一条错误文案要改四处，新增插件「记得抄对每条分支」是纯人肉负担。本条与行数棘轮互补——棘轮在**事后**度量规模，本条在**事前**禁止把已收口的语义再摊开 |
  * | E-012 | `ROUTE_*` 常量：**名**去掉前缀后逐字等于**值**的大写，且**值**必须是真实分发目标 | 名字与值分叉 ⇒ 照名字拼出的地址不存在；值不在 `route()` 的臂也不在 `VDFS_OPS` ⇒ 登记的是一条没人能到达的地址（`AGENT_CHAT` 就是这个形态）。E-005 判「引用」不判「定义」，这两条此前无守卫，而 `route.rs` 的文档还声称有 |
@@ -143,7 +143,7 @@ const isCode = (p) => p.endsWith('.rs') || p.endsWith('.ts') || p.endsWith('.vue
  * 测试文件：**生产地址规则不适用于它们**。
  *
  * 测试会**故意**写出不存在的路径来验证 `NotFound`（`work/plugin.test.rs` 的
- * `work/whatever`）、用假会话 id 当路径片段（`sessions.spec.ts` 的 `session/s9`）、
+ * `work/whatever`）、用假会话 id 当路径片段（`agents.spec.ts` 的 `agent/s9`）、
  * 或给假插件塞路径。把这些当违规会逼出一堆豁免注释——而一个靠豁免活着的守卫
  * 等于没有守卫（`mechanism-audit` 文件头有同一段论证）。
  *
@@ -190,7 +190,7 @@ const rel = (abs) => path.relative(repoRoot, abs).split(path.sep).join('/')
 // 需要它是因为「引用一条路由」有两种写法：直接写字面量，或经常量
 // （`ROUTE_VDFS_WATCH` / `ROUTE_EVENT_BUS_SUBSCRIBE`）。只查字面量会**漏报**，
 // 而漏报会让审计给出「这条路由没人用」的错误结论——2026-09-18 第一版
-// 手查就踩过：`session/chat/abort` 字面量计数为 0，实际前端一直在用
+// 手查就踩过：`agent/chat/abort` 字面量计数为 0，实际前端一直在用
 // （那条路由现已随输入面双轨退役，例子本身不再成立，机理照旧）。
 function buildConstTable(files) {
   const table = new Map() // name → value
@@ -322,7 +322,7 @@ function discoverPlugins() {
     // `vdfs/host.rs` 的 `FakeContainer`）与测试用例里的假路径都不该参与判定。
     // 顺序陷阱：`walk` 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs`
     // 之前——不过滤掉它，`indexOf('async fn route(')` 会取到测试里的那个 `route`，
-    // 于是 session 被误判成「恒 NotFound、零路由臂」。
+    // 于是 agent 被误判成「恒 NotFound、零路由臂」。
     const files = walk(dir, isProdRs)
     const txts = files.map((f) => ({ abs: f, txt: readCode(f) }))
     const implFile = txts.find((t) => t.txt.includes(`impl Plugin for`))
@@ -460,7 +460,7 @@ const FIELD_DECL_RE = /^\s*(?:pub\s+)?([a-z_][a-z0-9_]*)\s*:\s*(.+?),?\s*$/
 
 /**
  * 这两个名字在本仓**专指「向上引用父」**（`gateway` / `hook` / `local` /
- * `vdfs::host` / `session` 的编排链都用它们指向容器）。
+ * `vdfs::host` / `agent` 的编排链都用它们指向容器）。
  * 容器挂载子插件时把自身 `Weak` 塞进子 ctx，`ctx.parent()` 取的就是它——
  * 父引用是**允许**按值持有的（弱引用拿不到时才能退化为错误，强引用不会）。
  */
@@ -698,8 +698,8 @@ for (const abs of codeFiles) {
 //   是某个兄弟名时，这条臂在 `parse_path` **之前**拦截，把本该转给 worker 子树的路径
 //   吃掉）。
 // - **其余插件的臂不得以插件目录名或容器前缀开头**。容器剥掉首段才转发，这些插件
-//   永远只收到尾巴；臂写成 `session/stats` 时真实地址是 `<自己的目录>/session/stats`，
-//   而写它的人想的是 `session/stats` —— 意图不可达，且生成器会照臂补出一个更长的
+//   永远只收到尾巴；臂写成 `agent/stats` 时真实地址是 `<自己的目录>/agent/stats`，
+//   而写它的人想的是 `agent/stats` —— 意图不可达，且生成器会照臂补出一个更长的
 //   假地址。
 //
 // 两侧都是注册处的事实，与「前缀 = 目录名」这条地址规则同源；`extractRouteArms` 补
@@ -764,7 +764,7 @@ for (const dirName of dirNames) {
 //      `symbio-plugin-x.workspace = true`（根清单由装配方维护，登记本身不违规；
 //      违规的是插件侧那一行，本条按文本判它，不依赖根清单是否也改了）。
 //   ② 源码不得出现 `symbio_plugin_<兄弟>`（含测试）。剥注释后判——loop 的
-//      `session_port.rs` 在文档里**特意写明**"E-009 禁止 `use symbio_plugin_session`"，
+//      `agent_port.rs` 在文档里**特意写明**"E-009 禁止 `use symbio_plugin_agent`"，
 //      那是原则的说明，不是违例。
 //   ③ 旧形态 `crate::plugins::<兄弟>` 继续判：它今天不可能出现，但机制一旦回退，
 //      第一条该红的就是这里。
@@ -791,17 +791,17 @@ function pluginIdOfDir(dir) {
  *   `symbio-providers`（外部世界连接原语库）与 `symbio-http`（通用入站线路设施）
  *   这两类不认插件或应用装配的第三方等价库。共享语法由门面的语法臂
  *   转出，manifest 直连 kernel 等于绕开门面的计件与消费方核对。
- * - 控制面（`loop` / `session`，DE-026 的影响类）另许 `symbio-platform`：它们按轮的
+ * - 控制面（`loop` / `agent`，DE-026 的影响类）另许 `symbio-platform`：它们按轮的
  *   顺序运行、直接读事件流，源码前缀也按同一身份豁免（HS-001）。平台是一个 crate
  *   （语法 / 机制 / ABI 形状 / 部署常量四个子模块），Cargo 边上分不出「只连语法不连机制」；
- *   控制面用平台的哪一部分，由 loop / session 各自的源码级判据管（E-013 / SRA 已退役）。
+ *   控制面用平台的哪一部分，由 loop / agent 各自的源码级判据管（E-013 / SRA 已退役）。
  *
  * 其余一律不在白名单：兄弟插件只能经容器路由；`symbio` 装配根只许 dev（④）。
  *
  * `symbio-providers` 是**带条件的白名单**：它进白名单的前提是「不是第二个共享层」，
  * 三条条件由下面的 providers 条件块实际检查，不是写在注释里就算数。
  */
-const CONTROL_PLANE_IDS = new Set(['session'])
+const CONTROL_PLANE_IDS = new Set(['agent'])
 const PLUGIN_DEP_WHITELIST = new Set(['symbio-plugin-api', 'symbio-providers', 'symbio-http'])
 const CONTROL_PLANE_DEP_WHITELIST = new Set([...PLUGIN_DEP_WHITELIST, 'symbio-platform'])
 function depWhitelistFor(id) {
@@ -858,7 +858,7 @@ function depNameOf(code) {
         if (!depWhitelistFor(id).has(dep) && !exempted(raw, i, 'E-009')) {
           const why =
             dep === 'symbio-platform'
-              ? `\`${dep}\` 是平台 crate（语法 / 机制 / ABI 形状 / 部署常量），只许控制面（\`loop\` / \`session\`）直连 —— 扩展层插件经门面的四臂取，直连等于绕开门面的计件与消费方核对`
+              ? `\`${dep}\` 是平台 crate（语法 / 机制 / ABI 形状 / 部署常量），只许控制面（\`loop\` / \`agent\`）直连 —— 扩展层插件经门面的四臂取，直连等于绕开门面的计件与消费方核对`
               : /^symbio-plugin-/.test(dep)
                   ? `\`${dep}\` 是兄弟插件 —— 跨插件调用只能经容器路由（\`ctx.parent()\` → \`parent.route(ctx)\`）+ 地址常量`
                   : `\`${dep}\` 不在插件依赖白名单`
@@ -1173,11 +1173,11 @@ const LOOP_ALLOWED_CRATE_ROOTS = new Set([
   // 形态的根，E-009 与本条都会红。
   'projections',
   // 本插件自己的驱动 / 执行体模块根（P2 把单一 `turn_exec.rs` 拆成 `entry` /
-  // `turn_exec` / `turn_runner` / `tool_exec` 等，并把端口调用收进 `session_port` /
+  // `turn_exec` / `turn_runner` / `tool_exec` 等，并把端口调用收进 `agent_port` /
   // `port`）。它们与 `control_decl` / `projections` 同档：`crate::` 指的是**本 crate 内部**，
   // 兄弟插件是独立 crate（），不可能住在这里。E-013 判的是「跨墙通货」，
   // 不是「同一 crate 内的模块引用」——白名单此前只列了搬家的旧三格，是射程漏项。
-  'session_port',
+  'agent_port',
   'chat_loop',
   // 编排入口与薄环：P4 把 `stage_driver` 拆成「编排（幕的开关/接续）」与「环（选债/守卫）」。
   'entry',
@@ -1361,10 +1361,10 @@ for (const plugin of pluginDirs) {
 // 只扫代码的守卫会**完整地漏掉它**。
 //
 // 为什么只判**前缀**、不判整条路径是否存在：权威清单里**必须**能提到已退役的路由
-// （`session/append`、`model/chat`、`telegram/config/get`…），否则迁移记录就无从写起。
+// （`agent/append`、`model/chat`、`telegram/config/get`…），否则迁移记录就无从写起。
 // 第一版把「整条路径必须存在」也加上，结果 22 条告警**全部**是这类正当的历史提及
 // ——一个只会误报的守卫最后一定会被人用豁免注释喂到失效。前缀判据没有这个问题：
-// 退役路由的前缀仍然是对的（`session/append` 的 `session` 合法），
+// 退役路由的前缀仍然是对的（`agent/append` 的 `agent` 合法），
 // 而 `hooks/fire` 的 `hooks` 一眼就是错的。
 //
 // 又为什么不是所有 `.md`：模块目录里的迁移记录会有大量历史路径，
@@ -1504,7 +1504,7 @@ for (const abs of VOCAB_MD_FILES) {
 //    唯一读得见的线索：名字说 A、值说 B 时，读代码的人会照着名字拼出一条不存在的地址，
 //    而编译与测试都不会响。
 // ② 值真实存在：值必须落在 `dispatchableRoutes`（`route()` 的静态臂 ∪ `VDFS_OPS`）。
-//    `AGENT_CHAT`（幽灵常量）与 `"session/chat"`（少一截的真实路由）都以「登记了一条
+//    `AGENT_CHAT`（幽灵常量）与 `"agent/chat"`（少一截的真实路由）都以「登记了一条
 //    没人能到达的地址」的形态存在过。E-005 明确**跳过常量定义行**——定义行就是那条地址
 //    的真相源，拿自己判自己必然假阳性——所以值的真实性此前无人看。
 //

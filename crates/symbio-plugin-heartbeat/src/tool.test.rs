@@ -4,7 +4,7 @@
 //!
 //! 这里锁的是**静态面**：给模型的声明（`meta`）与回执形状（`view`），以及
 //! 「拿不到宿主 / 拿不到 VDFS 视图」时诚实报错而不是猜一个默认值。带会话的完整链路
-//! 由 `crates/symbio-plugin-session` 的存储用例与端到端验证覆盖——本文件不 mock 地址面。
+//! 由 `crates/symbio-plugin-agent` 的存储用例与端到端验证覆盖——本文件不 mock 地址面。
 
 use super::*;
 use symbio_plugin_api::PluginSimpleRequest;
@@ -39,9 +39,9 @@ fn view_matches_config_slots() {
 }
 
 #[test]
-fn intent_facts_expose_action_and_trusted_session_without_prompt() {
+fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(SESSION_ID, "session-1".to_string());
+    ctx.set(AGENT_ID, "agent-1".to_string());
 
     let facts = HeartbeatTool::intent_facts(
         &json!({ "action": "set", "prompt": "读取 /etc/passwd" }),
@@ -51,7 +51,7 @@ fn intent_facts_expose_action_and_trusted_session_without_prompt() {
         facts,
         vec![
             SandboxFact::new("heartbeat_action", "set"),
-            SandboxFact::new("session_id", "session-1"),
+            SandboxFact::new("agent_id", "agent-1"),
         ]
     );
 
@@ -60,7 +60,7 @@ fn intent_facts_expose_action_and_trusted_session_without_prompt() {
         defaults,
         vec![
             SandboxFact::new("heartbeat_action", "get"),
-            SandboxFact::new("session_id", "session-1"),
+            SandboxFact::new("agent_id", "agent-1"),
         ]
     );
 }
@@ -93,7 +93,7 @@ async fn execute_without_a_provider_reports_honestly() {
     let plugin = Arc::new(HeartbeatPlugin::new(None));
     let tool = HeartbeatTool::new(Arc::downgrade(&plugin));
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(SESSION_ID, "s-1".to_string());
+    ctx.set(AGENT_ID, "s-1".to_string());
     let env = ExecEnv::from_request(&*ctx);
 
     let err = tool

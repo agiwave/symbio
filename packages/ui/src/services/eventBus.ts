@@ -2,12 +2,12 @@
  * 统一事件总线 - 前端服务层
  *
  * 与后端 `core/event_bus` 插件通讯，建立单一长连接，
- * 接收后端推送的 `bus_event` 帧（已带 `kind` / `session_id`）。
+ * 接收后端推送的 `bus_event` 帧（已带 `kind` / `agent_id`）。
  *
  * 设计：
  * - **单连接**：app 启动时只调用一次 `connectEventBus()`
  * - **类型安全**：`BusEvent.kind` 是字面量联合，可直接分发
- * - **订阅式**：`subscribe({ kind, sessionId }, handler)` 注册回调
+ * - **订阅式**：`subscribe({ kind, agentId }, handler)` 注册回调
  * - **自动重连**：连接断开时按指数退避重连
  * - **不假设顺序**：状态由节点承载（幂等全量视图），因此本模块**没有**
  *   「回放缓冲 / 快照补帧」那类补丁——见 `subscribe` 的说明。
@@ -29,18 +29,18 @@ export interface BusEvent {
   data: {
     // 闭集：'vdfs'（资源变更，业务身份在载荷的地址里）| 'system'（总线自身握手）
     kind: string
-    session_id: string | null // 关联到具体会话/工作区
+    agent_id: string | null // 关联到具体会话/工作区
     data: unknown             // 原始业务数据（消费者按 kind 窄化类型）
   }
 }
 
 /**
- * 订阅过滤器：kind 必须匹配；session_id 模糊匹配（null 表示不限定）
+ * 订阅过滤器：kind 必须匹配；agent_id 模糊匹配（null 表示不限定）
  */
 export interface BusSubscriptionFilter {
   kind: string
   /** null/undefined 表示不限定具体会话 */
-  sessionId?: string | null
+  agentId?: string | null
 }
 
 /**
@@ -210,12 +210,12 @@ export async function connectEventBus(): Promise<Connection> {
  * 订阅事件总线
  *
  * - `filter.kind` 必填（如 `VDFS_EVENT_KIND`）
- * - `filter.sessionId` 可选（null/undefined 接收所有该 kind 的事件）
+ * - `filter.agentId` 可选（null/undefined 接收所有该 kind 的事件）
  * - 首次订阅时会自动触发总线连接；连接是全局单例
  *
  * ## 这里**没有**回放缓冲
  *
- * 曾经有一段「切换会话防乱序」的机制：订阅具体 `sessionId` 时先拉
+ * 曾经有一段「切换会话防乱序」的机制：订阅具体 `agentId` 时先拉
  * `event_bus/pending/snapshot`，在快照派发完之前把实时事件缓存起来，再按
  * 「先快照 → 后实时」的顺序派发——因为 `Status` / `Abort` 这类事件的**顺序**
  * 决定 UI 对错。
@@ -223,7 +223,7 @@ export async function connectEventBus(): Promise<Connection> {
  * 那段机制存在的唯一理由，就是「事件是有顺序的」这个前提。会话显示现在不再
  * 消费任何事件：运行态是**会话节点的属性**，变更携带全量节点视图，因此幂等、
  * 可交换、丢一次也不影响正确性（见
- * `../../../../crates/symbio-plugin-session/src/docs/105-node-state-streaming.md` §4）。
+ * `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §4）。
  * 前提没了，补丁也就不需要了。
  *
  * @returns 取消订阅函数
@@ -236,7 +236,7 @@ export function subscribe(
     id: S.nextSubId++,
     filter: {
       kind: filter.kind,
-      sessionId: filter.sessionId ?? null
+      agentId: filter.agentId ?? null
     },
     handler
   }
@@ -264,7 +264,7 @@ export function subscribe(
 //
 // `path` **恒为被变更节点自身的地址**：会话是容器，其下是若干并列的集合（消息 /
 // 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），集合项的形状统一为
-// `<sid>/<集合段>/<项 id>`——消息的落点是 `<sid>/message/<mid>` 这个节点，**身份
+// `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>` 这个节点，**身份
 // 就是地址末段**（与 `data.id` 同一事实，以地址为准）。`data` 是业务载荷：消息帧上
 // 是 `ChatNode`（`delta` 追加 / `content` 替换 / `status = removed` 移除）、
 // 会话节点上是 `VdfsNode` 全量视图；缺失 = 无载荷，回读收敛（资源删除回读
@@ -274,15 +274,15 @@ export function subscribe(
 //
 // 顺序敏感的实时面（会话运行态 / 消息正文）**也在这条通道上**：
 // 顺序是**节点属性**（`ChatNode.seq` 决定显示顺序），不靠到达顺序——消费端
-// 的协调规则见 `stores/sessionTranscriptSync.ts`。
+// 的协调规则见 `stores/agentTranscriptSync.ts`。
 
 /** 订阅作用域：按展示地址前缀分流（哪一类资源、哪个会话） */
 export interface VdfsChangeScope {
-  /** 资源前缀（如 `<根>/session`）；前缀本身与其子树内的变更都算命中 */
+  /** 资源前缀（如 `<根>/agent`）；前缀本身与其子树内的变更都算命中 */
   prefix: string
   /**
-   * 只接收前缀的**直接子项**（`<根>/session/<id>` 命中，
-   * `<根>/session/<id>/message/<mid>` 不命中）。
+   * 只接收前缀的**直接子项**（`<根>/agent/<id>` 命中，
+   * `<根>/agent/<id>/message/<mid>` 不命中）。
    * 缺省 = 整个子树。
    */
   directChildren?: boolean
@@ -453,7 +453,7 @@ function handleConnectionEvent(event: ConnectEvent): void {
     const busEvent = event as unknown as BusEvent
     if (!busEvent.data || typeof busEvent.data !== 'object') return
 
-    const { kind, session_id } = busEvent.data
+    const { kind, agent_id } = busEvent.data
     if (!kind) return
 
     // 重同步指令先于订阅者派发处理掉。
@@ -469,8 +469,8 @@ function handleConnectionEvent(event: ConnectEvent): void {
 
     for (const sub of S.subscribers) {
       if (sub.filter.kind !== kind) continue
-      // sessionId 过滤：null 接收所有；否则精确匹配
-      if (sub.filter.sessionId != null && sub.filter.sessionId !== session_id) continue
+      // agentId 过滤：null 接收所有；否则精确匹配
+      if (sub.filter.agentId != null && sub.filter.agentId !== agent_id) continue
       try {
         sub.handler(busEvent)
       } catch (e) {

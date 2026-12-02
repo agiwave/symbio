@@ -88,7 +88,7 @@ fn ledger(events: &[Event], now: i64) -> Value {
     json!({ "by_principal": Value::Object(by_principal), "total_ms": total_ms })
 }
 
-// 报表登记：`session/stats` 的 `cost` 顶层键。`views` 是 owner 自己的
+// 报表登记：`agent/stats` 的 `cost` 顶层键。`views` 是 owner 自己的
 // 常量；空形状留在 [`report`]，读方不再替 owner 猜形状。
 symbio_plugin_api::submit_reports!([ReportDecl {
     owner: "cost",

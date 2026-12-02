@@ -12,7 +12,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 任务表真的落成事实 | 生产出口 `session/stats` 的 `readyset` 列（就绪集从同一份事实算） |
+// | 任务表真的落成事实 | 生产出口 `agent/stats` 的 `readyset` 列（就绪集从同一份事实算） |
 // | 依赖关系真的穿到了读侧 | 就绪集 = 无依赖 / 依赖已满足的那两条（`[t1, t3]`，`t2` 被 `t1` 挡住） |
 // | 代际立约真的发生并被了结 | 同一出口的 `reputation.own`（`offered` / `kept`） |
 // | 两轮都真的收束 | 出口 `invariants` 为空 + 每轮 stdout 的收尾正文 |
@@ -38,7 +38,7 @@ import {
   nextPort,
   runCli,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -51,7 +51,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t42';
+const AID = 'e2e-t42';
 
 /** 第 1 轮触发串：声明任务图（`todo_write`）。 */
 const DECLARE = '登记任务';
@@ -125,7 +125,7 @@ export default defineCase(
 
     try {
       // ── 第 1 轮：声明任务图 ─────────────────────────────────────────────
-      const r1 = await runCli({ ...base, session: SID, message: `请${DECLARE}` });
+      const r1 = await runCli({ ...base, agent: AID, message: `请${DECLARE}` });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -133,27 +133,27 @@ export default defineCase(
       );
 
       // ── 第 2 轮：委托 ⇒ 代际立约 ────────────────────────────────────────
-      const r2 = await runCli({ ...base, session: SID, message: `请${DELEGATE}`, timeoutMs: 180_000 });
+      const r2 = await runCli({ ...base, agent: AID, message: `请${DELEGATE}`, timeoutMs: 180_000 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
       assert(
         r2.stdout.includes('已收到评审结论'),
         `第 2 轮 stdout 应为收尾正文（实际: ${JSON.stringify(r2.stdout)}）`,
       );
 
-      // 读回 CLI：转写（读出口）与出口读数（session/stats）都经它——用户如何看到就如何读。
-      const api = startLongLivedCli({ ...base, session: SID, gatewayPort: GATEWAY_PORT });
+      // 读回 CLI：转写（读出口）与出口读数（agent/stats）都经它——用户如何看到就如何读。
+      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady();
 
         // ── ① 轮次事实：两轮都收束（经生产读出口读回的转写）────────────────
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T42');
         const userTurns = msgs.filter((m) => msgRoleOf(m) === 'user');
         assert(userTurns.length >= 2, `两轮各有一格用户发言（实际 ${userTurns.length}）`);
 
         // ── ② 出口读数：派生事实从同一份事实源算出的列 ──────────────────────
-        const inv = await api.invoke('session/stats', {}, { session_id: SID });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
 
@@ -179,7 +179,7 @@ export default defineCase(
 
         // ── ④ 承诺：委托成功 ⇒ 立约一次、了结一次（声誉列）──────────────────
         const own = stats.reputation.own;
-        assertEq(own.principal, 'session/main', '声誉列 own 的主体 = 本会话主体');
+        assertEq(own.principal, 'agent/main', '声誉列 own 的主体 = 本会话主体');
         assertEq(own.offered, 1, '真实委托算出的立约 1 次（不是常数）');
         assertEq(own.kept, 1, '委托成功 ⇒ 了结为守约 kept 1');
         assertEq(own.broken, 0, '没有违约 ⇒ broken 0');

@@ -58,9 +58,9 @@ test('countSites：注释不计，Record<NodeKind, …> 计 1', () => {
 })
 
 test('countSites：资源类型分派与形态分派同计一格', () => {
-  assert.equal(countSites('const x = ext === VDFS_EXT_SESSION').length, 1)
+  assert.equal(countSites('const x = ext === VDFS_EXT_AGENT').length, 1)
   assert.equal(countSites('const x = n.kind !== VDFS_KIND_INBOX').length, 1)
-  assert.equal(countSites("const x = vdfsExtOf(n) === 'session'").length, 1)
+  assert.equal(countSites("const x = vdfsExtOf(n) === 'agent'").length, 1)
   assert.equal(countSites("const x = renderer.value === 'form'").length, 1)
   assert.equal(countSites('const t: Record<string, VdfsRenderer> = {}').length, 1)
 })
@@ -86,7 +86,7 @@ test('框架层自己认形态 ⇒ KB-001 变红', () => {
 test('框架层自己认资源类型 ⇒ KB-001 变红', () => {
   const r = audit({
     [REG]: REG_SRC,
-    'packages/ui/src/services/session.ts': 'export const keep = (n) => n.ext === VDFS_EXT_SESSION\n',
+    'packages/ui/src/services/agent.ts': 'export const keep = (n) => n.ext === VDFS_EXT_AGENT\n',
   }, { baseline: '0:1' })
   expectAudit(r, 1, [onStderr(/KB-001/), onStderr(/框架层分支.*实测 1 > 基线 0/)])
 })

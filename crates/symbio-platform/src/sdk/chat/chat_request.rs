@@ -1,4 +1,4 @@
-//! 驱动器请求值（`session_chat::Request` 的进程内同族）：session 构造、loop 读取。
+//! 驱动器请求值（`agent_chat::Request` 的进程内同族）：agent 构造、loop 读取。
 //!
 //! 住 core 的判据§7：
 //! 驱动器切成独立插件后，这个纯值要隔着 E-009 的插件墙被两端命名；它不是会话
@@ -7,7 +7,7 @@
 use crate::kernel::chat::chat_node::{ChatNode, ResumeRequest};
 use serde::{Deserialize, Serialize};
 
-/// Model 推理请求 (由 Session 插件或 Agent 发起)
+/// Model 推理请求 (由 Agent 插件或 Agent 发起)
 ///
 /// 注意：工作区路径 (workdir) 由 PluginMessage.workdir 路由层统一传递，
 /// 不在此业务结构体中重复定义。
@@ -36,7 +36,7 @@ pub struct Request {
     pub stream: Option<bool>,
 
     /// 指定本次会话使用的 Model Provider ID（来自 `ModelProvidersConfig.providers`）
-    /// 由 session 编排层解析（精确 id → is_default → 首个注册），为空时同样走回退链取默认 Provider
+    /// 由 agent 编排层解析（精确 id → is_default → 首个注册），为空时同样走回退链取默认 Provider
     pub provider_id: Option<String>,
     /// 是否加载历史会话消息。
     /// - `None` / `Some(true)`：从会话存储加载历史（默认行为）

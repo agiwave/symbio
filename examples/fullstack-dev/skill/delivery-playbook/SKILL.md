@@ -11,7 +11,7 @@ description: 全栈交付流程手册：从需求澄清到上线的检查清单�
 2. 数据库选型与迁移工具确认（PostgreSQL / SQLite / MySQL）。
 3. 接口方式确认（REST / GraphQL / tRPC / gRPC）。
 4. 实时能力按需决策（轮询 / SSE / WebSocket），必须含心跳与断线重连。
-5. 认证策略确认（JWT / Session / OAuth），访问令牌短时效。
+5. 认证策略确认（JWT / Agent / OAuth），访问令牌短时效。
 
 ## 上线前红线
 

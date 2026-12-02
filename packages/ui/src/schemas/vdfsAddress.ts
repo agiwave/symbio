@@ -80,7 +80,7 @@ export function isVdfsDeepPage(path: string): boolean {
  * 2. **有 push 来源**——`window.history.state.back` 非空。冷启动落点虽是深地址
  *    （会话目录），却是 `replace` 进去的、没有上一页，不是「进入子页面」，
  *    因此不显示；
- * 3. **地址深过一级类别页**——`/vdfs/<挂载名>`（如 `/vdfs/session` /
+ * 3. **地址深过一级类别页**——`/vdfs/<挂载名>`（如 `/vdfs/agent` /
  *    `/vdfs/model`）是**左栏切类别**得到的平级页面，不是子页。菜单切换本身就是
  *    导航，给它配返回键等于在每条类别之间塞一个无意义的「回上一类」；只有
  *    `/vdfs/<挂载名>/<…>`（点开容器 / 会话 / 工作目录钻进去）才是子页。

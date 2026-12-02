@@ -26,12 +26,12 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 
 - 一会话只有一个活动执行体。默认 host 模式与宿主同进程，container 模式为独立进程。
 - `WorkerSupervisor` 统一管理 `WorkerState`、`WorkerId`、durable inbox、epoch 与 broker 登记。
-- `session/stats`、`session/changes` 与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
+- `agent/stats`、`agent/changes` 与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
 - 控制面不直接执行会话工具；执行体不启动 heartbeat 或 gateway 入站。
-- `WorkerId = { session_id, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
+- `WorkerId = { agent_id, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
 - 本地执行体与宿主共享事件总线，事件直接到达，不再次回灌；跨 worker 通道满时丢弃当前帧并补 resync，
   不注销订阅、不阻塞慢目标。
-- 宿主执行绑定随请求快照经 `SessionFactSource`、`DriveTarget`、`FactWorld` 显式传递，
+- 宿主执行绑定随请求快照经 `AgentFactSource`、`DriveTarget`、`FactWorld` 显式传递，
   不依赖调用栈或全局可变状态。
 
 ## 持久化、恢复与取消
@@ -49,9 +49,9 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 
 ## 子会话与删除
 
-- 子会话由 Supervisor 校验 epoch 与持久父子归属，经 `session.subagent` 请求级端口和 durable inbox
+- 子会话由 Supervisor 校验 epoch 与持久父子归属，经 `agent.subagent` 请求级端口和 durable inbox
   启动或复用；父执行体不持有子对象。
-- 删除会话先 `stop_session_tree(session_id)`，再由控制面执行 VDFS 删除。worker 不能在 durable 请求中自删。
+- 删除会话先 `stop_agent_tree(agent_id)`，再由控制面执行 VDFS 删除。worker 不能在 durable 请求中自删。
 - 路由以显式 VDFS 资源路径为准；metadata 会话上下文不能覆盖路径叶节点，嵌套子会话按逻辑地址叶节点路由。
 - `answer/approve/reject` 落事实前重建可信来源主体、Agent 权限与 VDFS 上下文；失败不落任何答复或审批事实。
 
@@ -78,4 +78,4 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 - 容器投影：`crates/symbio-runtime/src/worker/container.rs`。
 - 出口：`crates/symbio-runtime/src/worker/broker.rs`。
 - HTTP 与 WS：`crates/symbio-http/src/`。
-- 轮级装配与收件箱：`crates/symbio-plugin-session/src/plugin/round.rs`。
+- 轮级装配与收件箱：`crates/symbio-plugin-agent/src/plugin/round.rs`。

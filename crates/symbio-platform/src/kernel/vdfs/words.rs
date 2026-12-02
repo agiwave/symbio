@@ -37,8 +37,8 @@ pub const VDFS_KIND_FILE: &str = "file";
 //
 // 节点 `ext` 是宿主选择详情呈现方式的键。VDFS 只透传、不解释；
 // 以下是**约定俗成**的几个取值，宿主可自由增添自己的扩展名。
-// （会话域的两个扩展名 `session` / `message` 属会话词表，
-// 住在 `crates/symbio-plugin-session/src/plugin/words.rs`，不在此登记。）
+// （会话域的两个扩展名 `agent` / `message` 属会话词表，
+// 住在 `crates/symbio-plugin-agent/src/plugin/words.rs`，不在此登记。）
 
 /// 定义驱动表单（呈现描述放 `node.schema`）
 pub const VDFS_EXT_FORM: &str = "form";
@@ -101,7 +101,7 @@ pub const VDFS_EXT_ZIP: &str = "zip";
 /// 移除帧走 provider 自己的变更通道（与它的增 / 改变更同一条）：从机制看，被删的
 /// 就是那一个条目——「删这一段」与「删这一个」在**单条**变更上完全同形，机制因此
 /// 不需要认识「区间」这个概念。会话消息的落地形态见
-/// `crates/symbio-plugin-session/src/commands.rs::truncate_messages` / `clear_messages`（写语义域）。
+/// `crates/symbio-plugin-agent/src/commands.rs::truncate_messages` / `clear_messages`（写语义域）。
 ///
 /// 回执里的被删 id 列表（随 `VdfsActionResult::data`）是**权威**列表：
 /// 调用方据此幂等对齐本地视图，不依赖推送。
@@ -124,7 +124,7 @@ pub const VDFS_ACTION_CLEAR: &str = "clear";
 /// 节点动作标识：**中止**（停止该节点正在进行的活动）。
 ///
 /// 与「截断 / 清空」不同，它不是集合操作，而是**对一个进行中活动的控制**：
-/// 会话的 `<sid>` 上它表示「中止正在跑的那一轮」（`chat/abort` 的地址形态）。
+/// 会话的 `<aid>` 上它表示「中止正在跑的那一轮」（`chat/abort` 的地址形态）。
 ///
 /// ## 它作用的不是队列项
 ///
@@ -133,7 +133,7 @@ pub const VDFS_ACTION_CLEAR: &str = "clear";
 /// 不合并成一个带开关的动词——合并之后「停了没有」取决于开关，机制就没法
 /// 用地址回答「你停的是哪一个」。
 pub const VDFS_ACTION_ABORT: &str = "abort";
-/// 节点动作标识：**惰性重取骨架子树**（读操作，落在单条消息 `<sid>/message/<mid>` 上）。
+/// 节点动作标识：**惰性重取骨架子树**（读操作，落在单条消息 `<aid>/message/<mid>` 上）。
 ///
 /// 前端把一棵已完成的骨架折叠并**本地释放**其子节点后（`unloaded` 是纯前端标记，
 /// 绝不写后端），需要展开时按 `mid` 向后端按需拉回那棵子树——本动作就是这条读出口。

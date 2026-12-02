@@ -18,8 +18,8 @@ fn hb_meta(enabled: bool, interval: u64, prompt: &str) -> Value {
     })
 }
 
-fn view(id: &str, metadata: Value, updated_at: Option<i64>, working: bool) -> SessionView {
-    SessionView {
+fn view(id: &str, metadata: Value, updated_at: Option<i64>, working: bool) -> AgentView {
+    AgentView {
         id: id.to_string(),
         working,
         updated_at,
@@ -57,7 +57,7 @@ fn phase_ms_is_deterministic_and_bounded() {
 
 /// 判据一：**未启用**什么都不看（配置在前，时间在后的顺序是判据的一部分）。
 #[test]
-fn due_skips_sessions_without_a_enabled_task() {
+fn due_skips_agents_without_a_enabled_task() {
     let v = view("s", hb_meta(false, 60, "巡检"), Some(0), false);
     assert_eq!(due(&v, None, 1_000_000), None);
 }
@@ -73,7 +73,7 @@ fn due_skips_an_enabled_task_with_blank_prompt() {
 /// 判据三：**不打断在跑的回合**（provider 读不到运行态时保守报 working，
 /// 这一侧因此继承「宁可不触发」）。
 #[test]
-fn due_never_interrupts_a_working_session() {
+fn due_never_interrupts_a_working_agent() {
     let v = view("s", hb_meta(true, 60, "巡检"), Some(0), true);
     assert_eq!(due(&v, None, 1_000_000), None);
 }
@@ -111,36 +111,36 @@ fn anchor_raises_the_baseline_so_a_fire_is_not_repeated() {
 
 /// 清单里的**非会话项**不参与判定（本插件是按名字取数的外来读者）。
 #[test]
-fn session_view_only_accepts_session_kind_nodes() {
+fn agent_view_only_accepts_agent_kind_nodes() {
     let mut node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE)
-        .with_kind(PLUGIN_ID_SESSION)
+        .with_kind(PLUGIN_ID_AGENT)
         .with_attribute("metadata", hb_meta(true, 60, "巡检"));
     node.updated_at = Some(1_234);
-    assert!(SessionView::is_session_kind(&node));
-    let v = SessionView::of(&node);
+    assert!(AgentView::is_agent_kind(&node));
+    let v = AgentView::of(&node);
     assert_eq!(v.id, "s-1");
     assert_eq!(v.updated_at, Some(1_234));
     assert!(!v.working, "status 缺席不等于在跑");
 
     // 别的 kind（挂载根、消息、收件箱）一律跳过
     let other = VdfsNode::dir("inbox", "收件箱", VdfsAccess::LIST).with_kind("dir");
-    assert!(!SessionView::is_session_kind(&other));
+    assert!(!AgentView::is_agent_kind(&other));
 }
 
 /// `status = working` 投影成 `working`（唯一一条会被地址面报的运行态）。
 #[test]
-fn session_view_reads_the_working_status() {
+fn agent_view_reads_the_working_status() {
     let node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE)
-        .with_kind(PLUGIN_ID_SESSION)
+        .with_kind(PLUGIN_ID_AGENT)
         .with_status(VDFS_STATUS_WORKING);
-    assert!(SessionView::of(&node).working);
+    assert!(AgentView::of(&node).working);
 }
 
 /// metadata 缺席时投影成**空对象**而不是崩溃：`from_metadata` 据此回落默认配置。
 #[test]
-fn session_view_tolerates_a_node_without_metadata() {
-    let node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE).with_kind(PLUGIN_ID_SESSION);
-    assert_eq!(SessionView::of(&node).metadata, json!({}));
+fn agent_view_tolerates_a_node_without_metadata() {
+    let node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE).with_kind(PLUGIN_ID_AGENT);
+    assert_eq!(AgentView::of(&node).metadata, json!({}));
 }
 
 /// 触发消息带**两片** `meta`，各有其消费者：`heartbeat` 给前端（这条是自动发的），

@@ -63,10 +63,10 @@ impl PluginError {
 {
  "error": {
  "code": "NOT_FOUND",
- "message": "路由路径不存在: session/chat/unknown",
+ "message": "路由路径不存在: agent/chat/unknown",
  "details": {
- "path": "session/chat/unknown",
- "available": ["session/stats"]
+ "path": "agent/chat/unknown",
+ "available": ["agent/stats"]
  }
  }
 }
@@ -161,8 +161,8 @@ VITE_LOG_LEVEL=debug npm run dev
 每个请求的 `metadata` 应包含 `trace_id`，后端会记录在日志中：
 
 ```
-INFO trace_id=abc123 path=session/stats Start routing
-DEBUG trace_id=abc123 path=session/stats Routing finished
+INFO trace_id=abc123 path=agent/stats Start routing
+DEBUG trace_id=abc123 path=agent/stats Routing finished
 ```
 
 回读类路由（`vdfs/list` / `stat` / `read`）另有 `origin`——`trace_id` 串链，

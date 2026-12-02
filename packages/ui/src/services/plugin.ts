@@ -44,7 +44,6 @@ export type PluginFrame =
 export const HEAD_PATH = "path";
 export const HEAD_WORKDIR = "workdir";
 export const HEAD_AGENT_ID = "agent_id";
-export const HEAD_SESSION_ID = "session_id";
 export const HEAD_TRACE_ID = "trace_id";
 
 /**
@@ -280,7 +279,7 @@ class WsConnection extends Connection {
   }
   async send(data: unknown): Promise<void> {
     if (!this.active) {
-      throw new Error(`[Protocol Error] Cannot send to a disconnected session: ws (${this.path})`)
+      throw new Error(`[Protocol Error] Cannot send to a disconnected agent: ws (${this.path})`)
     }
     this.ws.send(JSON.stringify({ Data: data }))
   }
@@ -304,7 +303,6 @@ class WsConnection extends Connection {
 export interface PluginOptions {
   workdir?: string;
   agent_id?: string;
-  session_id?: string;
   metadata?: Record<string, unknown>;
   /**
    * 调用来源（诊断键，见 [`HEAD_ORIGIN`]）。进 `metadata.origin`，由
@@ -327,22 +325,18 @@ interface SendRouteOptions extends PluginOptions {
  * 构造路由请求的 metadata（call 与 connect 两种语义共用，保证对称）
  */
 function buildMetadata(request: SendRouteOptions): Record<string, string> {
-  const sessionId = `v2_sess_${Math.random().toString(36).substring(2, 10)}`
+  const agentId = `v2_sess_${Math.random().toString(36).substring(2, 10)}`
   const traceId = `trace_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
 
   const metadata: Record<string, string> = {
     [HEAD_PATH]: request.path,
-    [HEAD_SESSION_ID]: request.session_id ?? sessionId,
+    [HEAD_AGENT_ID]: request.agent_id ?? agentId,
     [HEAD_TRACE_ID]: traceId,
   };
 
   const workdir = request.workdir ?? lastWorkdir;
   if (workdir) {
     metadata[HEAD_WORKDIR] = workdir;
-  }
-
-  if (request.agent_id) {
-    metadata[HEAD_AGENT_ID] = request.agent_id;
   }
 
   // 来源键**只在给了来源时**才写：没给就与从前的信封逐字节一致，
@@ -608,7 +602,7 @@ export async function connectPlugin<TInput = unknown>(
     onEvent?.({ type: 'disconnected', data: { reason: 'done' } });
   }, 'connect');
 
-  if (!result.connection) throw new Error(`[Protocol Error] ${path} session failed to establish`);
+  if (!result.connection) throw new Error(`[Protocol Error] ${path} agent failed to establish`);
   conn = result.connection;
   return conn;
 }

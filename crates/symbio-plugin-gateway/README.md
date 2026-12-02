@@ -25,11 +25,11 @@ impl: done
 ## 机制
 
 - **交付分类**：`classify_payload` 把 `PluginPayload` 的 3 态分成「一次性」（`Data` /
- `Empty`）与「长连接」（`Session`）——**两个入口共用它**，各自只保留真差异（HTTP 把
- `Session` 折叠为最后一帧、WS 双向转发；`Empty` 在 HTTP 写 `null`、在 WS 直接关连接）。
+ `Empty`）与「长连接」（`Agent`）——**两个入口共用它**，各自只保留真差异（HTTP 把
+ `Agent` 折叠为最后一帧、WS 双向转发；`Empty` 在 HTTP 写 `null`、在 WS 直接关连接）。
  从前这段分类在两个入口各写一遍，漏改一处就出现「HTTP 能调、WS 不能调」这类不对称。
-- **协议转换**：HTTP body → `PluginInvokeRequest`（PATH/payload/SESSION_ID），响应 → `PluginInvokeResponse<PluginPayload>`。
-- **流式**：WS 场景下把 `Session(PluginChannel)` 帧逐条推送（会话需双向通道）；SSE
+- **协议转换**：HTTP body → `PluginInvokeRequest`（PATH/payload/AGENT_ID），响应 → `PluginInvokeResponse<PluginPayload>`。
+- **流式**：WS 场景下把 `Agent(PluginChannel)` 帧逐条推送（会话需双向通道）；SSE
   （`GET /api/v1/events`）只做单向只读的同构包装，帧形状不变。两端在连接结束时都
   **主动取消**通道的 cancel 令牌——只 drop 通道不会让 `event_bus` 的反注册任务触发。
 - **入站边界**：有效令牌或同源证据赋予 Manager，其余请求为外部 Model；Model 在 Runtime 分发前只放行公开聊天面（根地址、事件订阅、会话域读/监听与收件箱文本写入），metadata 清洗为固定来源，实时帧按会话域过滤。内部 worker / 子智能体的 Model 语义不变。令牌只走 `Authorization`（浏览器 WS 走子协议 `bearer.<token>`，握手只回选

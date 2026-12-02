@@ -4,8 +4,8 @@ import './_selfrun.mjs';
 //
 // ## 钉的是哪条不变量
 //
-// `chat_session/write.rs::prune_historical_tool_calls` 用 **`role = User` 的消息数**
-// 算保留分水岭（`keep_turns = SessionConfig::context_messages`）。逐条追加会让 n 条补充
+// `chat_agent/write.rs::prune_historical_tool_calls` 用 **`role = User` 的消息数**
+// 算保留分水岭（`keep_turns = AgentConfig::context_messages`）。逐条追加会让 n 条补充
 // 吃掉 n 份保留预算，把更早的轮次提前挤出裁剪窗口——用户只是多说了两句话，历史却
 // 悄悄少了两轮。所以"整体处理"的可检验形式就是：**n 条补充在存储里仍是一轮**。
 //
@@ -36,7 +36,7 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -77,15 +77,15 @@ const userTexts = (msgs) => msgs.filter((m) => msgRoleOf(m) === 'user').map(text
  * 会话必须先建出来：收件箱是**会话内部的集合**，会话不在就没有它可写
  * （与 T15 / T16 同一手法）。
  */
-async function openSession(cli, { sid, workdir }) {
+async function openAgent(cli, { aid, workdir }) {
   const rootResp = await cli.invoke('vdfs/root', {});
   const root = rootResp.body?.data?.path;
   assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
 
-  const sessionAddr = `${root.replace(/\/+$/, '')}/session/${sid}`;
-  const inboxAddr = `${sessionAddr}/inbox`;
+  const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
+  const inboxAddr = `${agentAddr}/inbox`;
   const created = await cli.invoke('vdfs/write', {
-    path: sessionAddr,
+    path: agentAddr,
     create: true,
     text: JSON.stringify({
       metadata: { workdir, mode: 'auto', risk_level: 'medium' },
@@ -102,7 +102,7 @@ async function openSession(cli, { sid, workdir }) {
     return iid;
   };
 
-  return { sessionAddr, inboxAddr, write };
+  return { agentAddr, inboxAddr, write };
 }
 
 export default defineCase(
@@ -134,7 +134,7 @@ export default defineCase(
     // 路由到错误的 homedir，表现为"C 线的消息永远不落库"。
     const GATEWAY_PORT_OFF = nextPort();
     // 默认配置（`supplements_enabled` 默认 true）：A / B 两线共用同一个 homedir，
-    // 用不同的 sid 隔离——配置相同就没必要多起一个进程。
+    // 用不同的 aid 隔离——配置相同就没必要多起一个进程。
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       // 本用例的主题是补充整合，与对话面正交 ⇒ 把两个开关钉死（理由见 `DIALOG_FACE_OFF`）。
@@ -145,21 +145,21 @@ export default defineCase(
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
         gateway: gatewayConfig(GATEWAY_PORT_OFF),
-        ...dialogFaceOff({ session: { supplements_enabled: false } }),
+        ...dialogFaceOff({ agent: { supplements_enabled: false } }),
       },
     });
 
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t19',
+      agent: 'unused-t19',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
     const cliOff = startLongLivedCli({
       homedir: hdOff.homedir,
       workdir: hdOff.workdir,
-      session: 'unused-t19c',
+      agent: 'unused-t19c',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT_OFF,
     });
@@ -178,7 +178,7 @@ export default defineCase(
       // ═══════════════════════════════════════════════════════════════════
       const baseA = await reqCount();
       const sidA = 'e2e-t19a';
-      const a = await openSession(cli, { sid: sidA, workdir: hd.workdir });
+      const a = await openAgent(cli, { aid: sidA, workdir: hd.workdir });
       const a1 = await a.write('A第一条：请开始。');
 
       // 等本轮**真的在跑**（mock 收到请求即流已开始），再写补充——
@@ -191,7 +191,7 @@ export default defineCase(
       const a3 = await a.write('A第三条：还有一点。');
 
       // 收敛：两条补充合并成**第二条**用户消息（不是第二、第三条）
-      await waitFor(async () => userTexts((await readSessionMessages(cli, sidA)) ?? []).length >= 2, {
+      await waitFor(async () => userTexts((await readAgentMessages(cli, sidA)) ?? []).length >= 2, {
         what: 'A 线合并后的用户消息落库',
         timeoutMs: 30_000,
       });
@@ -206,7 +206,7 @@ export default defineCase(
         timeoutMs: 30_000,
       });
 
-      const msgsA = await readSessionMessages(cli, sidA);
+      const msgsA = await readAgentMessages(cli, sidA);
       assertTranscriptInvariants(msgsA, 'T19-A');
       assertEq(
         userTexts(msgsA),
@@ -245,7 +245,7 @@ export default defineCase(
       // ═══════════════════════════════════════════════════════════════════
       const baseB = await reqCount();
       const sidB = 'e2e-t19b';
-      const b = await openSession(cli, { sid: sidB, workdir: hd.workdir });
+      const b = await openAgent(cli, { aid: sidB, workdir: hd.workdir });
       await b.write('B第一条：先写个文件。');
 
       await waitFor(async () => (await reqCount()) >= baseB + 1, {
@@ -255,7 +255,7 @@ export default defineCase(
       const b2 = await b.write('B第二条：另外再补充。');
       const b3 = await b.write('B第三条：还有。');
 
-      await waitFor(async () => userTexts((await readSessionMessages(cli, sidB)) ?? []).length >= 2, {
+      await waitFor(async () => userTexts((await readAgentMessages(cli, sidB)) ?? []).length >= 2, {
         what: 'B 线合并消息落库',
         timeoutMs: 30_000,
       });
@@ -292,7 +292,7 @@ export default defineCase(
         'B 线合并正文应含两条补充',
       );
 
-      const msgsB = await readSessionMessages(cli, sidB);
+      const msgsB = await readAgentMessages(cli, sidB);
       assertTranscriptInvariants(msgsB, 'T19-B');
       assertEq(userTexts(msgsB).length, 2, 'B 线：两条补充在存储里仍算**一轮**（共两条用户消息）');
       const mergedB = msgsB.find((m) => m.id === b2);
@@ -306,7 +306,7 @@ export default defineCase(
       // ═══════════════════════════════════════════════════════════════════
       const baseC = await reqCount();
       const sidC = 'e2e-t19c';
-      const c = await openSession(cliOff, { sid: sidC, workdir: hdOff.workdir });
+      const c = await openAgent(cliOff, { aid: sidC, workdir: hdOff.workdir });
       await c.write('C第一条：请开始。');
 
       await waitFor(async () => (await reqCount()) >= baseC + 1, {
@@ -316,7 +316,7 @@ export default defineCase(
       await c.write('C第二条：再补充一点。');
       await c.write('C第三条：还有一点。');
 
-      await waitFor(async () => userTexts((await readSessionMessages(cliOff, sidC)) ?? []).length >= 3, {
+      await waitFor(async () => userTexts((await readAgentMessages(cliOff, sidC)) ?? []).length >= 3, {
         what: 'C 线三条补充各自成轮',
         timeoutMs: 40_000,
       });
@@ -328,7 +328,7 @@ export default defineCase(
         timeoutMs: 40_000,
       });
 
-      const msgsC = await readSessionMessages(cliOff, sidC);
+      const msgsC = await readAgentMessages(cliOff, sidC);
       assertTranscriptInvariants(msgsC, 'T19-C');
       assertEq(
         userTexts(msgsC),

@@ -1,10 +1,10 @@
 //! 措辞生成的**行债**：谁欠一次模型往返（ 裁决三）。
 //!
-//! `wording` 不再直连 provider：只有「本轮可作答」（`session.config.compose_enabled`）
+//! `wording` 不再直连 provider：只有「本轮可作答」（`agent.config.compose_enabled`）
 //! 且分类判出「能凭上下文直接答」时，本插件才申报一行 `model.assist` 的口债。
 //! 派发、五格与执行体全归环与 model 的端口；本插件**不写转写**（D-020）。
 //!
-//! 回执由 `session` 读走并落 `chat.assistant.final`（宿主侧的唯一写入者），
+//! 回执由 `agent` 读走并落 `chat.assistant.final`（宿主侧的唯一写入者），
 //! 匹配键是 `(port = model.assist, root_id = 本轮 user.message 的事实 id)`——
 //! 「同一次往返」由这两个字段双认，不靠次序。
 
@@ -13,9 +13,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use symbio_plugin_api::debt::{
-    debt_row, session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest,
+    agent_config_id, debt_row, DebtFacts, DebtSource, DebtSpec, DriveRequest,
 };
-use symbio_plugin_api::events::{EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_USER_MESSAGE};
 use symbio_plugin_api::{CapabilityRow, Verdict};
 
 use super::config::ComposeConfig;
@@ -49,8 +49,7 @@ impl DebtSource for ComposeDebts {
         let Some(user_id) = facts.latest_fact_id(EVENT_USER_MESSAGE) else {
             return Vec::new();
         };
-        let Some(config) = facts.fact_payload(EVENT_SESSION_CONFIG, &session_config_id(user_id))
-        else {
+        let Some(config) = facts.fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id)) else {
             return Vec::new();
         };
         if !config
@@ -80,7 +79,7 @@ impl DebtSource for ComposeDebts {
         if facts.closing(&debt_id).is_some() {
             return Vec::new();
         }
-        let session_prompt = config
+        let agent_prompt = config
             .get("system_prompt")
             .and_then(Value::as_str)
             .unwrap_or("");
@@ -89,7 +88,7 @@ impl DebtSource for ComposeDebts {
             ASSIST_PORT,
             debt_id,
             json!({
-                "system": wording::system_prompt(&self.config, session_prompt),
+                "system": wording::system_prompt(&self.config, agent_prompt),
                 // 对话线由执行体从事实投影进 `user`（与 classify 的请求同一形态）：
                 // 这里不再拼第二份「以下是历史」。
                 "user": "",

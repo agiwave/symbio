@@ -19,7 +19,7 @@
 //! - 根名的字面量**只在 vdfs 插件内**（`crates/symbio-plugin-vdfs/src/fs.rs`），它经
 //!   [`AddrRootDecl`] 静态声明——早于任何插件实例构造，容器转发时即可读取；
 //! - 当前父地址是**上下文数据**（`VDFS_PARENT_ADDR`）：父插件把请求转发给子
-//!   插件时改写它，与 `WORKDIR` / `SESSION_ID` 同类；
+//!   插件时改写它，与 `WORKDIR` / `AGENT_ID` 同类；
 //! - 拼接规则全项目只有一份：`join_addr`；带上下文的封装入口是
 //!   `absolute_addr`。
 //!
@@ -56,8 +56,8 @@ pub fn declared_addr_root() -> Option<&'static str> {
 
 /// 纯核：`join_addr(parent, rel)` —— 把相对地址接到父地址上，拼出绝对地址。
 ///
-/// - `join_addr("@root/session", "abc/MEMORY.md")` → `@root/session/abc/MEMORY.md`
-/// - `join_addr("session", "x")` → `session/x`（父地址本身也可以是相对的）
+/// - `join_addr("@root/agent", "abc/MEMORY.md")` → `@root/agent/abc/MEMORY.md`
+/// - `join_addr("agent", "x")` → `agent/x`（父地址本身也可以是相对的）
 /// - `join_addr("", "x")` → `x`（无父可接：原样返回相对地址，见模块文档的降级说明）
 /// - `join_addr("/", "docs")` → `/docs`（**父地址的绝对锚点必须带走**：从 `/docs`
 ///   出发的遍历若交出相对子地址，绝对子树就被列成了工作目录下的影子树——见

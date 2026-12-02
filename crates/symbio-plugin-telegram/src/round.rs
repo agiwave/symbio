@@ -1,10 +1,10 @@
 //! 一次会话轮次：**入队 → 收实时面 → 取最终答复**——telegram 调用会话的唯一路径。
 //!
-//! ## 为什么不是 `session/chat/send`
+//! ## 为什么不是 `agent/chat/send`
 //!
 //! 那条路由的 `message` 分支只是「入队」的一层薄包装，回包**恒为**
-//! `{"status":"accepted"}`，不是 `session_chat::Response`。本插件曾按后者解析回包
-//! （`payload.get::<session_chat::Response>()`），于是 `full_text` 恒空、用户永远
+//! `{"status":"accepted"}`，不是 `agent_chat::Response`。本插件曾按后者解析回包
+//! （`payload.get::<agent_chat::Response>()`），于是 `full_text` 恒空、用户永远
 //! 收到「无响应」——而 `if let Ok(..)` 把反序列化失败吞掉了，全程没有任何报错。
 //! 同一缺陷在 2026-09-22 修过一次（设计文档
 //! §4.9），后随实时面下沉 VDFS而回归。
@@ -22,9 +22,9 @@
 //!
 //! ## 运行选项为什么写成会话 metadata
 //!
-//! 收件箱入队走的是 `session_chat::Request::default()`——**地址写入不承载运行选项**
+//! 收件箱入队走的是 `agent_chat::Request::default()`——**地址写入不承载运行选项**
 //! 因此「telegram 统一走 auto 模式」这条通道策略只能先落成**会话属性**，
-//! 而不是随每条消息携带。落法与 `cli` 的 `ensure_session` 同款：一次带 `create`
+//! 而不是随每条消息携带。落法与 `cli` 的 `ensure_agent` 同款：一次带 `create`
 //! 意图的 `vdfs/write` 同时覆盖「新建会话」与「改元数据」两种情形。
 //!
 //! ## 为什么没有与另两个消费方共用一份
@@ -49,11 +49,11 @@ use symbio_plugin_api::routes::{
 };
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, Plugin, PluginFrame, PluginInvokeRequest,
-    PluginInvokeRequestExt, VdfsChange, VdfsContent, VdfsNode, EVENT_BUS_KIND_VDFS, PATH,
-    SESSION_ID, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
+    PluginInvokeRequestExt, VdfsChange, VdfsContent, VdfsNode, AGENT_ID, EVENT_BUS_KIND_VDFS, PATH,
+    VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
-use symbio_plugin_api::{PluginPayload, PLUGIN_ID_SESSION};
+use symbio_plugin_api::{PluginPayload, PLUGIN_ID_AGENT};
 use tokio::sync::mpsc;
 
 /// 等待一轮结束的上限。与 `apps/cli/src/client.rs` 的 `ROUND_TIMEOUT` 同量级：一轮里
@@ -90,20 +90,20 @@ pub(super) enum RoundOutcome {
 
 /// 发一条用户消息给会话，等本轮结束，返回最终答复。
 ///
-/// `router` 是**父容器**（`ctx.parent()`）：`telegram` 与 `session` 在容器下平级，
+/// `router` 是**父容器**（`ctx.parent()`）：`telegram` 与 `agent` 在容器下平级，
 /// 只有容器的 `route` 认识绝对地址，且地址分发用的是同一个键——因此这里拼出的
-/// `<根>/session/<id>` 命中的正是 `session` 插件实例（与 `agent_run` 的
-/// `register_subsession` 同一推理）。
+/// `<根>/agent/<id>` 命中的正是 `agent` 插件实例（与 `agent_run` 的
+/// `register_subagent` 同一推理）。
 pub(super) async fn run_turn(
     router: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
     text: &str,
 ) -> RoundOutcome {
     // ── ① 根地址 ──
     // 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼
-    // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `session_vdfs_addr` 同款）。
-    let root = match route_json(&router, ctx, ROUTE_VDFS_ROOT, session_id, json!({})).await {
+    // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `agent_vdfs_addr` 同款）。
+    let root = match route_json(&router, ctx, ROUTE_VDFS_ROOT, agent_id, json!({})).await {
         Ok(v) => {
             let p = v
                 .get("path")
@@ -117,10 +117,10 @@ pub(super) async fn run_turn(
         }
         Err(e) => return RoundOutcome::Broken(e),
     };
-    let session_addr = format!("{root}/{PLUGIN_ID_SESSION}/{session_id}");
+    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{agent_id}");
 
     // ── ② 建会话 / 落运行选项 ──
-    // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `session_of`），
+    // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `agent_of`），
     // 而新建会话最自然的写法正是「带 create 意图写一次 metadata」。
     let meta =
         json!({ "metadata": { "mode": CHANNEL_MODE, "workdir": CHANNEL_WORKDIR } }).to_string();
@@ -128,8 +128,8 @@ pub(super) async fn run_turn(
         &router,
         ctx,
         ROUTE_VDFS_WRITE,
-        session_id,
-        json!({ "path": session_addr, "create": true, "text": meta }),
+        agent_id,
+        json!({ "path": agent_addr, "create": true, "text": meta }),
     )
     .await
     {
@@ -149,8 +149,8 @@ pub(super) async fn run_turn(
             &router,
             ctx,
             ROUTE_VDFS_WATCH,
-            session_id,
-            json!({ "path": session_addr }),
+            agent_id,
+            json!({ "path": agent_addr }),
         )
         .await
         .map(|_| rx),
@@ -168,12 +168,12 @@ pub(super) async fn run_turn(
         &router,
         ctx,
         ROUTE_VDFS_WRITE,
-        session_id,
-        json!({ "path": format!("{session_addr}/{SEG_INBOX}"), "text": text }),
+        agent_id,
+        json!({ "path": format!("{agent_addr}/{SEG_INBOX}"), "text": text }),
     )
     .await;
     if let Err(e) = queued {
-        unwatch(&router, ctx, session_id, &session_addr).await;
+        unwatch(&router, ctx, agent_id, &agent_addr).await;
         return RoundOutcome::Broken(e);
     }
 
@@ -196,7 +196,7 @@ pub(super) async fn run_turn(
         let Some(change) = event_bus_vdfs_change_of(&frame) else {
             // 非 vdfs 频道的帧（系统事件）不归本面管；背压重同步单独认。
             if is_resync(&frame) {
-                if let Some(node) = stat_node(&router, ctx, session_id, &session_addr).await {
+                if let Some(node) = stat_node(&router, ctx, agent_id, &agent_addr).await {
                     if node.status != VDFS_STATUS_WORKING {
                         break finish(&node, acc);
                     }
@@ -208,7 +208,7 @@ pub(super) async fn run_turn(
         // ① 会话运行态：**本轮结束的唯一判据**。一轮里根 Turn 会多次定格，只有
         // 会话节点离开 `working` 才是整轮结束。无载荷 = 资源信号（标题 / metadata /
         // 创建），不是运行态 ⇒ 丢弃（回读也只会得到同一个 `status`）。
-        if change.path == session_addr {
+        if change.path == agent_addr {
             let node = change
                 .data
                 .clone()
@@ -222,12 +222,12 @@ pub(super) async fn run_turn(
         }
 
         // ② 消息节点自身：`<会话>/message/<mid>`——身份在地址末段。
-        if let Some(mut m) = message_at(&session_addr, &change) {
+        if let Some(mut m) = message_at(&agent_addr, &change) {
             // 窄增量撞上未知身份（订阅晚于流开始，或中间漏过帧）⇒ 回读基线，
             // 否则前缀会丢。回读是幂等的当前值，与帧到达顺序无关。
             if m.content.is_none() && m.delta.is_some() && !acc.known(&m.id) {
-                let rel = format!("{session_addr}/{SEG_MESSAGES}/{}", m.id);
-                if let Some(base) = readback(&router, ctx, session_id, &rel).await {
+                let rel = format!("{agent_addr}/{SEG_MESSAGES}/{}", m.id);
+                if let Some(base) = readback(&router, ctx, agent_id, &rel).await {
                     m = base;
                 }
             }
@@ -236,7 +236,7 @@ pub(super) async fn run_turn(
     };
 
     // ── ⑥ 摘除 vdfs 闸门（总线订阅随收件端 drop 由插件清理任务反注册）──
-    unwatch(&router, ctx, session_id, &session_addr).await;
+    unwatch(&router, ctx, agent_id, &agent_addr).await;
     outcome
 }
 
@@ -336,8 +336,8 @@ impl Accumulator {
 /// `<会话>/<集合段>/<项 id>`，本函数只认「消息」那一段的**项**——集合目录本身、
 /// 更深的层级、别的集合段（收件箱 / 记忆 / 工作目录）都不认（与 `agent_run` 的
 /// 转播桥同一判据，理由见那里：按地址形状认人才能推广到第二类集合）。
-fn message_at(session_addr: &str, change: &VdfsChange) -> Option<ChatNode> {
-    let prefix = format!("{session_addr}/{SEG_MESSAGES}/");
+fn message_at(agent_addr: &str, change: &VdfsChange) -> Option<ChatNode> {
+    let prefix = format!("{agent_addr}/{SEG_MESSAGES}/");
     let mid = change.path.strip_prefix(&prefix)?;
     if mid.is_empty() || mid.contains('/') {
         return None;
@@ -351,12 +351,12 @@ fn message_at(session_addr: &str, change: &VdfsChange) -> Option<ChatNode> {
 /// 回读一个消息节点的**基线**：`stat` 给身份与状态，`read` 给正文。
 ///
 /// 两者都是幂等的当前值，因此这次回读与帧到达顺序无关——这正是它敢做兜底的原因。
-/// 逆投影走 `message_of_node`（与 session 侧拼节点成对演进的那一份），不自己拼
+/// 逆投影走 `message_of_node`（与 agent 侧拼节点成对演进的那一份），不自己拼
 /// `ChatNode`：拼错了不会报错，只会让某条消息悄悄少一截。
 async fn readback(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
     rel: &str,
 ) -> Option<ChatNode> {
     let node: VdfsNode = serde_json::from_value(
@@ -364,7 +364,7 @@ async fn readback(
             router,
             ctx,
             ROUTE_VDFS_STAT,
-            session_id,
+            agent_id,
             json!({ "path": rel }),
         )
         .await
@@ -376,7 +376,7 @@ async fn readback(
             router,
             ctx,
             ROUTE_VDFS_READ,
-            session_id,
+            agent_id,
             json!({ "path": rel }),
         )
         .await
@@ -390,7 +390,7 @@ async fn readback(
 async fn stat_node(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
     addr: &str,
 ) -> Option<VdfsNode> {
     serde_json::from_value(
@@ -398,7 +398,7 @@ async fn stat_node(
             router,
             ctx,
             ROUTE_VDFS_STAT,
-            session_id,
+            agent_id,
             json!({ "path": addr }),
         )
         .await
@@ -414,14 +414,14 @@ async fn stat_node(
 async fn unwatch(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
     addr: &str,
 ) {
     if let Err(e) = route_json(
         router,
         ctx,
         ROUTE_VDFS_UNWATCH,
-        session_id,
+        agent_id,
         json!({ "path": addr }),
     )
     .await
@@ -439,7 +439,7 @@ fn is_resync(frame: &PluginFrame) -> bool {
     event_bus_resync_of(frame, EVENT_BUS_KIND_VDFS)
 }
 
-/// 一次 `vdfs/*` 调用：fork 请求上下文、设 PATH / WORKDIR / SESSION_ID、取回 JSON 载荷。
+/// 一次 `vdfs/*` 调用：fork 请求上下文、设 PATH / WORKDIR / AGENT_ID、取回 JSON 载荷。
 ///
 /// `PATH` 取常量而非字面量：`set(PATH, "<字面量>")` 会让「路由改名」不产生任何编译
 /// 错误，只在运行期表现为「调用失败」——`plugin-entry-audit` E-003 拦的正是这个。
@@ -463,7 +463,7 @@ async fn subscribe_bus_frames(
         .await
         .map_err(|e| format!("event_bus/subscribe 调用失败: {e}"))?;
     match resp {
-        PluginPayload::Session(channel) => Ok(channel.rx),
+        PluginPayload::Agent(channel) => Ok(channel.rx),
         other => Err(format!("event_bus/subscribe 返回了非会话载荷: {other:?}")),
     }
 }
@@ -472,13 +472,13 @@ async fn route_json(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
     path: &str,
-    session_id: &str,
+    agent_id: &str,
     payload: Value,
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(PATH, path.to_string());
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
-    c.set(SESSION_ID, session_id.to_string());
+    c.set(AGENT_ID, agent_id.to_string());
     c.set_payload(payload)
         .map_err(|e| format!("构造 {path} 载荷失败: {e}"))?;
     let resp = router
@@ -491,7 +491,7 @@ async fn route_json(
         .map_err(|e| format!("{path} 响应解析失败: {e}"))?;
     // 失败也可能经**数据载荷**回传（`{"error": …}`）而不表现为传输错误——
     // 照实报出来，否则会退化成「响应解析失败」这种看不出原因的消息（`cli` 的
-    // `ensure_session` 同一处置）。
+    // `ensure_agent` 同一处置）。
     if let Some(err) = v.get("error").and_then(Value::as_str) {
         if !err.is_empty() {
             return Err(format!("{path} 未成功: {err}"));

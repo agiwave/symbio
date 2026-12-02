@@ -28,12 +28,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { listVdfs } from '@/services/vdfs'
-import { listSessions } from '@/services/session'
+import { listAgents } from '@/services/agent'
 import { subscribeVdfsChanged } from '@/services/eventBus'
 import { READBACK_REASON } from '@/services/readback'
 import { findMountDirByNewTypeExt } from '@/services/vdfsScheme'
 import { locationError } from '@/services/systemLocation'
-import { VDFS_EXT_MODEL, VDFS_EXT_SESSION, VDFS_STATUS_ACTIVE } from '@/schemas/vdfs'
+import { VDFS_EXT_MODEL, VDFS_EXT_AGENT, VDFS_STATUS_ACTIVE } from '@/schemas/vdfs'
 import { logger } from '@/utils/logger'
 
 const STORAGE_KEY = 'symbio.onboarding'
@@ -66,7 +66,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   // ── 三步的就绪状态（由数据推导，见 `refresh`）──
   const systemReady = ref(!locationError.value)
   const modelReady = ref(false)
-  const sessionReady = ref(false)
+  const agentReady = ref(false)
   const checking = ref(false)
   /**
    * 用户点了「去配置模型」⇒ 引导关掉但没读完。此时监听资源变更：一旦模型目录里
@@ -79,7 +79,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
   /** 模型类别的挂载目录（认不出 = 该类别没挂上，引导据此降级到资源根） */
   const modelDir = ref<string | null>(null)
   /** 会话类别的挂载目录（认不出 = 会话插件的装配有问题） */
-  const sessionDir = ref<string | null>(null)
+  const agentDir = ref<string | null>(null)
 
   /** 是否还有没做的事（面板据此决定要不要把某一步标成「待完成」） */
   const hasPending = computed(() => !modelReady.value)
@@ -107,15 +107,15 @@ export const useOnboardingStore = defineStore('onboarding', () => {
       modelReady.value = false
     }
     try {
-      sessionDir.value = await findMountDirByNewTypeExt(VDFS_EXT_SESSION)
-      sessionReady.value = false
-      if (sessionDir.value) {
-        const sessions = await listSessions(undefined, sessionDir.value)
-        sessionReady.value = sessions.some((item) => item.has_first_exchange === true)
+      agentDir.value = await findMountDirByNewTypeExt(VDFS_EXT_AGENT)
+      agentReady.value = false
+      if (agentDir.value) {
+        const agents = await listAgents(undefined, agentDir.value)
+        agentReady.value = agents.some((item) => item.has_first_exchange === true)
       }
     } catch (e) {
       logger.warn(MODULE_TAG, '判定「会话是否就绪」失败:', e)
-      sessionReady.value = false
+      agentReady.value = false
     }
     checking.value = false
   }
@@ -183,11 +183,11 @@ export const useOnboardingStore = defineStore('onboarding', () => {
     dismissed,
     systemReady,
     modelReady,
-    sessionReady,
+    agentReady,
     checking,
     hasPending,
     modelDir,
-    sessionDir,
+    agentDir,
     refresh,
     maybeOpen,
     beginModelSetup,

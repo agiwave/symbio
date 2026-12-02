@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::id::{validate_session_id, BuildId, Epoch, WorkerId};
+use super::id::{validate_agent_id, BuildId, Epoch, WorkerId};
 use super::{
     exclusive_lock, read_optional_json, try_exclusive_lock, write_json_atomic, WorkerError,
 };
@@ -19,20 +19,20 @@ struct EpochRecord {
 }
 
 pub struct EpochRegistry {
-    session_id: String,
-    session_dir: PathBuf,
+    agent_id: String,
+    agent_dir: PathBuf,
 }
 
 impl EpochRegistry {
     pub fn new(
-        session_id: impl Into<String>,
-        session_dir: impl Into<PathBuf>,
+        agent_id: impl Into<String>,
+        agent_dir: impl Into<PathBuf>,
     ) -> Result<Self, WorkerError> {
-        let session_id = session_id.into();
-        validate_session_id(&session_id)?;
+        let agent_id = agent_id.into();
+        validate_agent_id(&agent_id)?;
         Ok(Self {
-            session_id,
-            session_dir: session_dir.into(),
+            agent_id,
+            agent_dir: agent_dir.into(),
         })
     }
 
@@ -49,7 +49,7 @@ impl EpochRegistry {
         .ok_or_else(|| WorkerError::Invalid("epoch 已耗尽".to_string()))?;
         let epoch =
             Epoch::new(next).ok_or_else(|| WorkerError::Invalid("epoch 已耗尽".to_string()))?;
-        let worker = WorkerId::new(&self.session_id, epoch, build_id)?;
+        let worker = WorkerId::new(&self.agent_id, epoch, build_id)?;
         write_json_atomic(
             &self.worker_dir().join(EPOCH_FILE),
             &EpochRecord {
@@ -102,7 +102,7 @@ impl EpochRegistry {
                 message: format!("未知 epoch 记录版本 {}", record.version),
             });
         }
-        if record.worker.session_id() != self.session_id {
+        if record.worker.agent_id() != self.agent_id {
             return Err(WorkerError::Corrupt {
                 path,
                 message: "epoch 记录属于另一个会话".to_string(),
@@ -112,6 +112,6 @@ impl EpochRegistry {
     }
 
     fn worker_dir(&self) -> PathBuf {
-        self.session_dir.join("worker")
+        self.agent_dir.join("worker")
     }
 }

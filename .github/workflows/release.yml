@@ -65,7 +65,7 @@ jobs:
         run: npm ci
 
       - name: Backend gate
-        # 与日常 ci.yml 同一条命令（fmt + workspace 测试 + clippy + session 台账）。
+        # 与日常 ci.yml 同一条命令（fmt + workspace 测试 + clippy + agent 台账）。
         # CLI 的 build.rs 在编译期内嵌 packages/ui/dist，前端产物已在下面的 gate 中构建。
         run: node scripts/gate.mjs --preset=frontend --ci && node scripts/gate.mjs --preset=rust --ci
 

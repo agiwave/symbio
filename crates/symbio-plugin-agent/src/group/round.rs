@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
-use symbio_plugin_api::events::{EVENT_ARTIFACT_ADDED, EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_USER_MESSAGE};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
 use symbio_plugin_api::routes::{ROUTE_VDFS_LIST, ROUTE_VDFS_MKDIR, ROUTE_VDFS_WRITE};
@@ -13,8 +13,8 @@ use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, CAPABILITY_VISITOR,
-    PATH, PORT_BINDINGS, SESSION_ID, WORKDIR,
+    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, BOUND_AGENT_ID,
+    CAPABILITY_VISITOR, PATH, PORT_BINDINGS, WORKDIR,
 };
 use tokio::sync::mpsc;
 
@@ -413,7 +413,7 @@ pub async fn run_round(
     facts.push(PortFact {
         id: format!("config-{round_seq}"),
         port: String::new(),
-        kind: EVENT_SESSION_CONFIG.into(),
+        kind: EVENT_AGENT_CONFIG.into(),
         payload: json!({
             "system_prompt": prompt,
             "tools": tools,
@@ -438,7 +438,7 @@ pub async fn run_round(
                         emit: PortFactEmit::silent(),
                         ctx: Some(exec_ctx(ctx, &router, principal, &holder)),
                         subject: format!("{room_id}:{round_seq}"),
-                        session_id: holder.clone(),
+                        agent_id: holder.clone(),
                         origin: None,
                         scratch_dir: None,
                         reader: Some(facts.clone()),
@@ -512,7 +512,7 @@ pub async fn run_round(
                                 emit: PortFactEmit::silent(),
                                 ctx: Some(tool_ctx),
                                 subject: call_id.clone(),
-                                session_id: holder.clone(),
+                                agent_id: holder.clone(),
                                 origin: None,
                                 scratch_dir: None,
                                 reader: Some(facts.clone()),
@@ -624,8 +624,8 @@ fn exec_ctx(
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    call.set(AGENT_ID, principal.to_string());
-    call.set(SESSION_ID, holder.to_string());
+    call.set(BOUND_AGENT_ID, principal.to_string());
+    call.set(AGENT_ID, holder.to_string());
     call
 }
 

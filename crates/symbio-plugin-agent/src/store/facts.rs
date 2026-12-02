@@ -10,7 +10,7 @@
 //! ）：
 //!
 //! - **句柄只发给引擎写点**，且进程内按会话构造一次（「一写者」，见
-//!   `SessionStore::facts` 的文档）；
+//!   `AgentStore::facts` 的文档）；
 //! - **读方拿值面**：`fact_source` 交的是契约事实源；跨会话的读经
 //!   `recall_snapshots` / `deep_snapshots` 交 `Vec<Event>`，不交路径、不交句柄；
 //! - **跨会话的读要预算**：`recall_snapshots` 的名额与字节上限是本文件末尾那几个常量。
@@ -41,7 +41,7 @@ pub(super) fn open_fact_store(
             "声明表装载失败（{} 条缺口），拒绝打开事实源：{gaps:?}",
             gaps.len()
         );
-        symbio_plugin_api::plugin_error!("session", "[Decl] {}", why);
+        symbio_plugin_api::plugin_error!("agent", "[Decl] {}", why);
         why
     })?;
     let store =
@@ -49,7 +49,7 @@ pub(super) fn open_fact_store(
     Ok(store.with_declarations(frozen))
 }
 
-impl SessionStore {
+impl AgentStore {
     /// 开面播种：把部署级**已裁决**的 `verdict.asserted` 复制进本会话事实流。
     ///
     /// 只在会话尚无事实（`head() == 0`）时执行一次——这是「开面时一致」的全部含义；
@@ -60,8 +60,8 @@ impl SessionStore {
     ///
     /// 复制走 `Store::append` 直落 WAL，不经 `FactSource::append`：播种**不踢驱动**，
     /// 也不参与义务环的 owes / settled（本会话的第一条业务事实落地时才开轮）。
-    pub(crate) fn seed_open_verdicts(&self, session_id: &str) -> Result<(), String> {
-        let Some(wal) = self.facts(session_id)? else {
+    pub(crate) fn seed_open_verdicts(&self, agent_id: &str) -> Result<(), String> {
+        let Some(wal) = self.facts(agent_id)? else {
             return Ok(());
         };
         if Store::head(&*wal).value() != 0 {
@@ -107,12 +107,12 @@ impl SessionStore {
     ///
     /// `Ok(None)` = 没有事实源（会话目录不存在）；`Err` = 目录在、事实源
     /// **打不开**——后者是真正的失败，调用方不得当成「没有事实源」静默跳过。
-    pub(crate) fn facts(&self, session_id: &str) -> Result<Option<Arc<EventWalStore>>, String> {
+    pub(crate) fn facts(&self, agent_id: &str) -> Result<Option<Arc<EventWalStore>>, String> {
         let mut cache = self.facts.lock().expect("会话事实源表锁中毒");
-        if let Some(store) = cache.get(session_id) {
+        if let Some(store) = cache.get(agent_id) {
             return Ok(Some(store.clone()));
         }
-        let Some(dir) = self.session_dir(session_id) else {
+        let Some(dir) = self.agent_dir(agent_id) else {
             return Ok(None);
         };
         let wal = dir.join(paths::V2_WAL_FILE);
@@ -124,7 +124,7 @@ impl SessionStore {
         // 永不收束（t46 的停摆链）。缺口在这里换成会话打不开。
         let store = open_fact_store(&wal, symbio_plugin_api::sealed_declarations())?;
         let store = Arc::new(store);
-        cache.insert(session_id.to_string(), store.clone());
+        cache.insert(agent_id.to_string(), store.clone());
         Ok(Some(store))
     }
 
@@ -138,12 +138,12 @@ impl SessionStore {
     /// 只有持令牌的实例才做（[`EventWalStore::is_writer`]）：降级实例补落不掉，还
     /// 会误清对方正在写的半件。事实源打不开仍是**真失败**（与 [`Self::facts`] 同一口径），
     /// 调用方按开轮失败处理。
-    pub(crate) fn drain_parked(&self, session_id: &str) -> Result<(), String> {
-        let Some(store) = self.facts(session_id)? else {
+    pub(crate) fn drain_parked(&self, agent_id: &str) -> Result<(), String> {
+        let Some(store) = self.facts(agent_id)? else {
             return Ok(());
         };
         if store.is_writer() {
-            crate::message_events::drain_parked(&store, session_id);
+            crate::message_events::drain_parked(&store, agent_id);
         }
         Ok(())
     }
@@ -156,15 +156,15 @@ impl SessionStore {
     ///
     /// 本进程已经持写者实例（缓存命中）时直接用那一份：读到的是同一份内存事实，
     /// 不另开句柄，也不改变「一写者」的进程内约定。
-    pub(crate) fn read_events(&self, session_id: &str) -> Result<Vec<Event>, String> {
+    pub(crate) fn read_events(&self, agent_id: &str) -> Result<Vec<Event>, String> {
         let cached = {
             let cache = self.facts.lock().expect("会话事实源表锁中毒");
-            cache.get(session_id).cloned()
+            cache.get(agent_id).cloned()
         };
         if let Some(store) = cached {
             return Ok(store.range(Seq::new(0)));
         }
-        let Some(dir) = self.session_dir(session_id) else {
+        let Some(dir) = self.agent_dir(agent_id) else {
             return Ok(Vec::new());
         };
         let wal = dir.join(paths::V2_WAL_FILE);
@@ -175,23 +175,23 @@ impl SessionStore {
 
     /// 控制面读口的事件快照：保留「会话不存在 ⇒ `None`」与「存在但无 WAL ⇒ `Some([])`」的区别。
     ///
-    /// `session/stats` / `session/changes` / 会话清单运行态都只需要 `range(0)`，不需要
+    /// `agent/stats` / `agent/changes` / 会话清单运行态都只需要 `range(0)`，不需要
     /// `FactSource` 上的写口。经 `fact_source_bound` 读会 `open` 写句柄并永久缓存，
     /// 抢在会话 worker 前面持有写者令牌 ⇒ worker 落 `user.message` 收到 `NotTheWriter`。
-    pub(crate) fn read_events_opt(&self, session_id: &str) -> Result<Option<Vec<Event>>, String> {
-        if self.session_dir(session_id).is_none() {
+    pub(crate) fn read_events_opt(&self, agent_id: &str) -> Result<Option<Vec<Event>>, String> {
+        if self.agent_dir(agent_id).is_none() {
             return Ok(None);
         }
-        self.read_events(session_id).map(Some)
+        self.read_events(agent_id).map(Some)
     }
 
     /// 本会话的**读方主体**：与开轮写事件的 `actor` 同一取值点（`principal_of`）。
     ///
     /// 召回读侧的可见域收放按它收放——判的是读方、不是写方。会话目录/元数据
-    /// 缺失时落 `session/main`（缺省态）：那与写事件的缺省主体一致，不是第二套口径。
-    pub(crate) fn session_principal(&self, session_id: &str) -> String {
+    /// 缺失时落 `agent/main`（缺省态）：那与写事件的缺省主体一致，不是第二套口径。
+    pub(crate) fn agent_principal(&self, agent_id: &str) -> String {
         let agent_id = self
-            .session_dir(session_id)
+            .agent_dir(agent_id)
             .and_then(|dir| super::layout::read_agent_id(&dir));
         symbio_plugin_api::principal_of(agent_id.as_deref())
     }
@@ -200,8 +200,8 @@ impl SessionStore {
     ///
     /// 能力收集据此展开子树（`agent/<id>/…` 的 prompt rows 与工具）：作用域是
     /// **会话自己的绑定**，不是请求参数，也不由收集器去猜。
-    pub(crate) fn session_agent_scope(&self, session_id: &str) -> Option<String> {
-        self.session_dir(session_id)
+    pub(crate) fn agent_agent_scope(&self, agent_id: &str) -> Option<String> {
+        self.agent_dir(agent_id)
             .and_then(|dir| super::layout::read_agent_id(&dir))
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -213,11 +213,11 @@ impl SessionStore {
     /// 把本根的驱动实例与真实转写出口绑上——写口自己不做任何进程级反查。
     ///
     /// `supplements` 只由开轮写口传入（批次边界折叠，见
-    /// [`SessionFactSource::fold_supplements`](super::fact_source::SessionFactSource)）；
+    /// [`AgentFactSource::fold_supplements`](super::fact_source::AgentFactSource)）；
     /// 只读面传 `None`。
     pub(crate) fn fact_source_bound(
         &self,
-        session_id: &str,
+        agent_key: &str,
         drive: Option<Arc<dyn symbio_platform::sdk::drive::DriveEntry>>,
         sink: symbio_platform::kernel::exec::ExecEventSink,
         supplements: Option<crate::transcript::supplements::SupplementDrain>,
@@ -228,31 +228,31 @@ impl SessionStore {
     ) -> Result<Option<Arc<dyn symbio_platform::sdk::plugin::fact_source::FactSource>>, String>
     {
         // 会话目录不存在 = 没跑过 = **没有事实源**（缺省态，不是失败）。
-        // 只读面（`session/changes` 等）必须能回答「这个会话还没有 WAL」，
+        // 只读面（`agent/changes` 等）必须能回答「这个会话还没有 WAL」，
         // 不能把「还没开幕」报成取不到主体。
-        let Some(dir) = self.session_dir(session_id) else {
+        let Some(dir) = self.agent_dir(agent_key) else {
             return Ok(None);
         };
         let workdir = super::layout::read_workdir(&dir);
         // 运行参数与 workdir 同一读法：地址写入面不承载运行选项，metadata 是来源。
-        let params = super::layout::read_session_params(&dir);
-        // 会话主体的唯一来源；取不到时**原样传 `None`，不回落 `session/main`**。
+        let params = super::layout::read_agent_params(&dir);
+        // 会话主体的唯一来源；取不到时**原样传 `None`，不回落 `agent/main`**。
         //
-        // 拒绝点不在「打开」而在「落账」：`SessionFactSource::append` 碰到 `@principal`
+        // 拒绝点不在「打开」而在「落账」：`AgentFactSource::append` 碰到 `@principal`
         // 而主体为 `None` 时显式失败。打开就要求主体会把**只读面**一起判死——
-        // 旧会话 / 载体读不到的会话连读数（`session/stats`、`session/changes`）都打不开，
+        // 旧会话 / 载体读不到的会话连读数（`agent/stats`、`agent/changes`）都打不开，
         // 而那两条路径根本不落账。
-        let agent_id = super::layout::read_agent_id(&dir);
-        Ok(self.facts(session_id)?.map(|wal| {
-            super::fact_source::SessionFactSource::open(
+        let bound_agent_id = super::layout::read_agent_id(&dir);
+        Ok(self.facts(agent_key)?.map(|wal| {
+            super::fact_source::AgentFactSource::open(
                 wal,
-                session_id.to_string(),
+                agent_key.to_string(),
                 Some(dir),
                 workdir,
-                agent_id,
+                bound_agent_id,
                 params,
-                self.agent_scope_cell(session_id),
-                self.source_principal_cell(session_id),
+                self.agent_scope_cell(agent_key),
+                self.source_principal_cell(agent_key),
                 abort_signal,
                 port_bindings,
                 drive,
@@ -286,7 +286,7 @@ impl SessionStore {
                 }
                 if md.len() > RECALL_MAX_FILE_BYTES {
                     symbio_plugin_api::plugin_warn!(
-                        "session",
+                        "agent",
                         "[memory] 召回跳过超大事实源（{} B > 上限 {} B）：{}",
                         md.len(),
                         RECALL_MAX_FILE_BYTES,
@@ -319,7 +319,7 @@ impl SessionStore {
                     events: store.range(Seq::new(0)),
                 }),
                 Err(e) => symbio_plugin_api::plugin_warn!(
-                    "session",
+                    "agent",
                     "[memory] 召回读取失败（{}）：{e}",
                     wal.display()
                 ),
@@ -335,13 +335,13 @@ impl SessionStore {
     /// ⇒ 跳过并出声，不因一个坏会话让整列消失。
     pub(crate) fn deep_snapshots(&self) -> Vec<Vec<Event>> {
         let base = &self.base_dir;
-        paths::session_wals_deep(base)
+        paths::agent_wals_deep(base)
             .into_iter()
             .filter_map(|wal| match EventWalStore::open_readonly(&wal) {
                 Ok(store) => Some(store.range(Seq::new(0))),
                 Err(e) => {
                     symbio_plugin_api::plugin_warn!(
-                        "session",
+                        "agent",
                         "[facts] 部署级扫描跳过打不开的事实源（{}）：{e}",
                         wal.display()
                     );
@@ -408,5 +408,5 @@ pub(crate) const RECALL_MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const RECALL_MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 // ── panic 面登记（PN-001…003）─────────────────────────────────────────
 // 判据与「登记写在代码旁边」的理由见 `store/mod.rs` 末尾同名区块。
-// panic-allow crates/symbio-plugin-session/src/store/facts.rs::facts: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-plugin-session/src/store/facts.rs::read_events: 同上——同一张会话事实源表锁，读侧只是取缓存句柄；毒后恢复需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/facts.rs::facts: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/facts.rs::read_events: 同上——同一张会话事实源表锁，读侧只是取缓存句柄；毒后恢复需单独 ADR。

@@ -13,7 +13,7 @@
 //! - `artifact.added`（`artifact × asserted`）→ `tool` 行（载荷 `tool` + `text`）。
 //!
 //! 另有**两个变更格**（`message.edited` / `message.removed`）——它们**不产行**，
-//! 而是改写 / 丢弃既有行；以及**一个取代格**（`session.consolidated`，压缩快照）——
+//! 而是改写 / 丢弃既有行；以及**一个取代格**（`agent.consolidated`，压缩快照）——
 //! 它也不产行，而是把此前整段历史**换基**成载荷里那份列表。三者都见 [`transcript`]
 //! 的文档。
 //!
@@ -63,7 +63,7 @@ pub struct TranscriptView {
 /// |---|---|
 /// | `message.edited` | 按节点身份**换正文 / 角色**（位置不变） |
 /// | `message.removed` | 按节点身份**丢条目** |
-/// | `session.consolidated` | **换基**：此前整段历史由载荷里那份列表取代 |
+/// | `agent.consolidated` | **换基**：此前整段历史由载荷里那份列表取代 |
 ///
 /// 同一趟折叠还认**分支格**（`scope.branch` / `scope.branch_selected`）：它们改的不是正文
 /// 而是**读法**——不选中那一支的助手侧条目照样进转写（用户切回去还看得见），只是标成
@@ -77,7 +77,7 @@ pub struct TranscriptView {
 ///
 /// ## 换基（压缩快照）
 ///
-/// `session.consolidated` 的载荷是**压缩后的整份消息列表**。折叠动作是：先把它
+/// `agent.consolidated` 的载荷是**压缩后的整份消息列表**。折叠动作是：先把它
 /// 经 [`snapshot_entries`] 收成基线，再从它**下标之后**接着折事实；它之前的事件
 /// 一律不参与。少了这一段，一次压缩在 prompt 面上等于**没发生过**——被压掉的
 /// 历史会全部复活，而压缩的全部意义就是让它们不再进入上下文。

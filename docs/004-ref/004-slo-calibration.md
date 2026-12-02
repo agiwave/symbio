@@ -45,7 +45,7 @@ deps: [DE-016-工程落地与验证]
 判读口径：P50 ≤ 80 对照反射档预算、max ≤ 300 对照快速档预算——超界即
 「链路自身失控，与模型无关」。本节是首测读数；跑量后的现行读数按 §5 的
 实例级聚合列 `fleet` 出数（扫描边界的判据在
-`crates/symbio-plugin-session/src/stats.test.rs::fleet_aggregates_every_session_in_the_instance`）。
+`crates/symbio-plugin-agent/src/stats.test.rs::fleet_aggregates_every_agent_in_the_instance`）。
 
 ## 4. 解读（这两条缺口的回答）
 
@@ -64,10 +64,10 @@ deps: [DE-016-工程落地与验证]
 3. **P99 出自跑量后的扫描**（[DE-016 §8.2](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") 的承诺）：跑量后从事件日志
  扫描（final 事件自带 `cost_ms`，扫描器无需埋点设施——数据已经在事实源里）。
  **扫描口就是生产读数口**，职责分两处——跨会话**聚合口径**
- 归能力包 `slo` 的 `ViewDecl::agg`（`crates/symbio-plugin-slo/src/decl.rs::latency_merged`），**扫描 + 落成读数**落在 `session/stats` 的实例级聚合列 `fleet`
- （`crates/symbio-plugin-session/src/stats_reading.rs::fleet_reading`，落点由 `ReportDecl::fleet` 登记），
+ 归能力包 `slo` 的 `ViewDecl::agg`（`crates/symbio-plugin-slo/src/decl.rs::latency_merged`），**扫描 + 落成读数**落在 `agent/stats` 的实例级聚合列 `fleet`
+ （`crates/symbio-plugin-agent/src/stats_reading.rs::fleet_reading`，落点由 `ReportDecl::fleet` 登记），
  出口行排版在 `crates/symbio-plugin-slo/src/decl.rs::tiers_fleet`。
- e2e `t28-session-stats` 实跑该列，`stats.test.rs` 的 fleet 判据守住扫描边界 ⇒ **CI 出真数**；
+ e2e `t28-agent-stats` 实跑该列，`stats.test.rs` 的 fleet 判据守住扫描边界 ⇒ **CI 出真数**；
 4. 兜底率（DE-016 §8.2 第三列）需要真实流量的 fallback 事件计数，读数口同上：`slo.fallback` 视图（`crates/symbio-plugin-slo/src/decl.rs::SLO_FALLBACK`）+ 聚合列 `fleet.by_tier.fallback`（跨会话合并后的
  分子 / 分母 / 率）。
 

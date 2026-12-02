@@ -1,9 +1,9 @@
-//! `session/config.rs` 的单元测试 —— 会话基底开关与建树策略。
+//! `agent/config.rs` 的单元测试 —— 会话基底开关与建树策略。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
 //! 缺省值 / 向后兼容 / 「面板默认值与 serde 同源」的不变式由 `plugin.test.rs`
-//! 的 `config_definition_defaults_come_from_session_config` 锁定，这里**刻意不重复**。
+//! 的 `config_definition_defaults_come_from_agent_config` 锁定，这里**刻意不重复**。
 //!
 //! ## 能力开关的默认值不在这里
 //!
@@ -34,7 +34,7 @@ fn marked_scope_root(node: &ChatNode) -> Option<&str> {
 /// 间隔足够长（不打扰短任务）、每轮配额 > 0。
 #[test]
 fn progress_reporting_is_off_by_default_but_bounds_stay_meaningful() {
-    let c = SessionConfig::default();
+    let c = AgentConfig::default();
     assert!(!c.progress_enabled);
     assert!(!default_progress_enabled());
     assert!(
@@ -56,7 +56,7 @@ fn progress_reporting_is_off_by_default_but_bounds_stay_meaningful() {
 /// 那是 `compose_enabled` 管的另一句话（该开关已归 `compose` 插件）。
 #[test]
 fn opening_remark_is_off_by_default() {
-    let c = SessionConfig::default();
+    let c = AgentConfig::default();
     assert!(!c.opening_enabled);
     assert!(!default_opening_enabled());
 }
@@ -64,25 +64,25 @@ fn opening_remark_is_off_by_default() {
 /// 存量 `PLUGIN.yml` 没有这个键时按缺省补齐（`#[serde(default)]` 的意义）
 #[test]
 fn missing_opening_key_falls_back_to_default() {
-    let c: SessionConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
-    assert_eq!(c.opening_enabled, SessionConfig::default().opening_enabled);
+    let c: AgentConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
+    assert_eq!(c.opening_enabled, AgentConfig::default().opening_enabled);
 }
 
 /// 开场白与中途汇报**相互独立**：两个开关回答两个不同问题（派活前说不说一句 /
 /// 长任务中途要不要打断），关掉一个不该连累另一个。
 #[test]
 fn the_opening_switch_is_independent_of_progress() {
-    let only_opening = SessionConfig {
+    let only_opening = AgentConfig {
         opening_enabled: true,
         progress_enabled: false,
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     };
     assert!(only_opening.opening_enabled && !only_opening.progress_enabled);
 
-    let only_progress = SessionConfig {
+    let only_progress = AgentConfig {
         opening_enabled: false,
         progress_enabled: true,
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     };
     assert!(!only_progress.opening_enabled && only_progress.progress_enabled);
 }
@@ -90,8 +90,8 @@ fn the_opening_switch_is_independent_of_progress() {
 /// 存量 `PLUGIN.yml` 没有这三个键时按缺省补齐（`#[serde(default)]` 的意义）
 #[test]
 fn missing_progress_keys_fall_back_to_defaults() {
-    let c: SessionConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
-    let d = SessionConfig::default();
+    let c: AgentConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
+    let d = AgentConfig::default();
     assert_eq!(c.progress_enabled, d.progress_enabled);
     assert_eq!(c.progress_interval_ms, d.progress_interval_ms);
     assert_eq!(c.progress_max_per_turn, d.progress_max_per_turn);
@@ -102,19 +102,19 @@ fn missing_progress_keys_fall_back_to_defaults() {
 /// 「本轮挂响应骨架下」变成「铺平到会话根」，属必须钉住的出厂决定。
 #[test]
 fn presentation_tree_defaults_to_grouped_and_parses_known_values() {
-    let c = SessionConfig::default();
+    let c = AgentConfig::default();
     assert_eq!(c.presentation_tree(), PresentationTree::Grouped);
     assert_eq!(default_presentation_tree(), "grouped");
 
-    let flat = SessionConfig {
+    let flat = AgentConfig {
         presentation_tree: "flat".into(),
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     };
     assert_eq!(flat.presentation_tree(), PresentationTree::Flat);
 
-    let deep = SessionConfig {
+    let deep = AgentConfig {
         presentation_tree: "deep".into(),
-        ..SessionConfig::default()
+        ..AgentConfig::default()
     };
     assert_eq!(deep.presentation_tree(), PresentationTree::Deep);
     assert_eq!(PresentationTree::Deep.as_str(), "deep");
@@ -125,9 +125,9 @@ fn presentation_tree_defaults_to_grouped_and_parses_known_values() {
 #[test]
 fn unknown_presentation_tree_falls_back_to_grouped() {
     for raw in ["", "  flat  ", "GROUPED", "deeply", "nonsense"] {
-        let c = SessionConfig {
+        let c = AgentConfig {
             presentation_tree: raw.into(),
-            ..SessionConfig::default()
+            ..AgentConfig::default()
         };
         // 带空白的 "flat" 仍解析为 Flat（trim 生效）；其余落到 Grouped。
         let want = if raw.trim() == "flat" {
@@ -142,7 +142,7 @@ fn unknown_presentation_tree_falls_back_to_grouped() {
 /// 存量 `PLUGIN.yml` 没有本键时按缺省补齐（`#[serde(default = ...)]` 的意义）。
 #[test]
 fn missing_presentation_tree_key_falls_back_to_default() {
-    let c: SessionConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
+    let c: AgentConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
     assert_eq!(c.presentation_tree, default_presentation_tree());
     assert_eq!(c.presentation_tree(), PresentationTree::Grouped);
 }

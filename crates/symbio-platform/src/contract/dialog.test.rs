@@ -5,7 +5,7 @@ use super::*;
 /// 理由码的**字面值**是契约的一部分，改名要跨栈同步。
 ///
 /// 这三个字不进类型系统（`reason: String`），所以没有任何东西会因为把它改成
-/// `hi` 而变红；但 `session` 把它原样写进转写节点的 `meta.reason`
+/// `hi` 而变红；但 `agent` 把它原样写进转写节点的 `meta.reason`
 /// （`chat_loop/compose.rs` 的 `dialog_node`），磁盘上的老节点带着旧字面量——
 /// 改了值，老对话就再也读不回它当时的理由。
 #[test]

@@ -11,7 +11,7 @@ const CONSOLIDATED: &str = EVENT_MEMORY_CONSOLIDATED;
 
 fn request() -> DriveRequest {
     DriveRequest {
-        session_id: "s1".to_string(),
+        agent_id: "s1".to_string(),
         provider: Some("test".to_string()),
         principal: "user".to_string(),
     }

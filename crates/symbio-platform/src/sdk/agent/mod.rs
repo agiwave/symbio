@@ -334,7 +334,7 @@ fn path_key(p: &Path) -> String {
 /// 与能力收集期错误桶（`CAPABILITY_ERRORS`）同一条路，差别只在那边是
 /// `Arc<Mutex<Vec<_>>>`（可多次追加），这边是 `Arc<OnceLock<_>>`（一次解析）。
 ///
-/// 收集方（session 的 `collect_capabilities`）在 traverse **之前**建槽、
+/// 收集方（agent 的 `collect_capabilities`）在 traverse **之前**建槽、
 /// **之后**把同一个 `Arc` 挂回轮 ctx——于是工具执行期从 ctx 读到的就是它。
 pub struct AgentPermsKey;
 impl SymbioKey for AgentPermsKey {

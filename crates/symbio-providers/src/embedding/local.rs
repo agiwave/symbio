@@ -51,10 +51,10 @@
 //!
 //! ## 与 `tract` 版本的三处实现差异（都是 `ort` 的接口约束，不是选择）
 //!
-//! 1. **`Session::run` 取 `&mut self`**（`tract` 的计划是 `&self`）⇒ 必须 `Mutex` 包一层。
+//! 1. **`Agent::run` 取 `&mut self`**（`tract` 的计划是 `&self`）⇒ 必须 `Mutex` 包一层。
 //!    锁只在 `spawn_blocking` 闭包内持有，**不跨 `.await` 边界**，故用 `std::sync::Mutex`
 //!    即可，不会阻塞 tokio worker。
-//! 2. **输入名从 session 读**（`session.inputs()`），不硬编码。图里声明的输入名不保证
+//! 2. **输入名从 agent 读**（`agent.inputs()`），不硬编码。图里声明的输入名不保证
 //!    是 `input_ids` / `attention_mask` / `token_type_ids`，硬编码会在换模型时静默错。
 //! 3. **输出按 rank 选**（取第一个 rank == 3 的输出），不按位置。BERT 导出通常有
 //!    `last_hidden_state`（rank 3）与 `pooler_output`（rank 2），靠顺序猜会在导出变体上错。
@@ -82,7 +82,7 @@ const MAX_SEQ: usize = 512;
 /// 建好的推理会话 + 分词器（`Arc` 共享，`embed` 只克隆引用计数）
 struct Loaded {
     /// `run` 取 `&mut self`，故需互斥；锁不跨 `.await`（见模块文档）
-    session: Mutex<Session>,
+    agent: Mutex<Session>,
     tokenizer: tokenizers::Tokenizer,
 }
 
@@ -207,22 +207,18 @@ impl LocalEmbeddingService {
         let mut builder = builder
             .with_optimization_level(GraphOptimizationLevel::Level3)
             .map_err(|e| EmbeddingError::Init(format!("设置图优化级别失败: {e}")))?;
-        let session = builder
+        let agent = builder
             .commit_from_memory(MODEL_BYTES)
             .map_err(|e| EmbeddingError::Init(format!("ONNX Runtime 建会话失败: {e}")))?;
 
         tracing::info!(
             "Local embedding service ready（输入 {} 个：{:?}）",
-            session.inputs().len(),
-            session
-                .inputs()
-                .iter()
-                .map(|i| i.name())
-                .collect::<Vec<_>>()
+            agent.inputs().len(),
+            agent.inputs().iter().map(|i| i.name()).collect::<Vec<_>>()
         );
         Ok(Arc::new(Self {
             loaded: Arc::new(Loaded {
-                session: Mutex::new(session),
+                agent: Mutex::new(agent),
                 tokenizer,
             }),
         }))
@@ -258,7 +254,7 @@ fn embed_sync(loaded: &Loaded, text: &str) -> Option<Vec<f32>> {
     let mask = &mask_raw[..n];
     let types = &types_raw[..n];
 
-    let mut session = match loaded.session.lock() {
+    let mut agent = match loaded.agent.lock() {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!("embedding 会话锁中毒: {e}");
@@ -266,8 +262,8 @@ fn embed_sync(loaded: &Loaded, text: &str) -> Option<Vec<f32>> {
         }
     };
 
-    // 输入名取自 session（图里声明了什么就用什么），不硬编码
-    let names: Vec<String> = session
+    // 输入名取自 agent（图里声明了什么就用什么），不硬编码
+    let names: Vec<String> = agent
         .inputs()
         .iter()
         .map(|i| i.name().to_string())
@@ -293,7 +289,7 @@ fn embed_sync(loaded: &Loaded, text: &str) -> Option<Vec<f32>> {
         inputs.push((name, tensor.into()));
     }
 
-    let outputs = match session.run(inputs) {
+    let outputs = match agent.run(inputs) {
         Ok(outputs) => outputs,
         Err(e) => {
             tracing::warn!("embedding 推理失败: {e}");

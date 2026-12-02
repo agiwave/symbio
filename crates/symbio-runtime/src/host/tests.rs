@@ -89,7 +89,7 @@ impl Plugin for NoDriveRoot {
 /// 开面后的下界上下文：会话主体随 `AGENT_ID` 载体带进来（ 起驱动也要它）。
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::AGENT_ID.name().to_string(),
+        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
         serde_json::json!("main"),
     )]);
     Arc::new(PluginSimpleRequest::from_parts(
@@ -99,7 +99,7 @@ fn bound_base() -> Arc<dyn PluginInvokeRequest> {
 }
 
 #[tokio::test]
-async fn a_session_with_no_debt_reports_no_debt() {
+async fn a_agent_with_no_debt_reports_no_debt() {
     let host = Host::new(Arc::new(EmptyRoot));
     let base = bound_base();
     let report = host
@@ -112,7 +112,7 @@ async fn a_session_with_no_debt_reports_no_debt() {
 }
 
 #[tokio::test]
-async fn a_session_without_drive_provider_completes_as_no_debt() {
+async fn a_agent_without_drive_provider_completes_as_no_debt() {
     let host = Host::new(Arc::new(NoDriveRoot));
     let report = host
         .drive(&bound_base(), "s-no-drive", None, ExecEventSink::silent())
@@ -130,7 +130,7 @@ async fn drive_gather_preserves_request_scoped_host_ports() {
     let bindings = Arc::new(PortBindings::default());
     assert!(bindings
         .bind(
-            &["session.subagent".to_string()],
+            &["agent.subagent".to_string()],
             "server.worker",
             Some(Arc::new(SmokeExecutor)),
         )
@@ -144,8 +144,8 @@ async fn drive_gather_preserves_request_scoped_host_ports() {
         .get(PORT_BINDINGS)
         .expect("驱动上下文必须携带本轮端口容器");
     assert!(!Arc::ptr_eq(&bindings, &collected));
-    assert_eq!(bindings.bound(), vec!["session.subagent".to_string()]);
-    assert!(gathered.executors.contains_key("session.subagent"));
+    assert_eq!(bindings.bound(), vec!["agent.subagent".to_string()]);
+    assert!(gathered.executors.contains_key("agent.subagent"));
 }
 
 /// 最小 smoke 的模型端口：执行体只读事实、只落 `response`。
@@ -277,7 +277,7 @@ impl Plugin for SmokeRoot {
 
 #[tokio::test]
 async fn user_message_becomes_a_model_debt_that_lands_its_response_in_the_store() {
-    let session = "smoke-1";
+    let agent = "smoke-1";
 
     // 世界事实由写方（会话侧扮演）落进事实源：宿主没有写口。
     let store = Arc::new(symbio_platform::kernel::store::MemoryStore::<Event>::new());
@@ -297,7 +297,7 @@ async fn user_message_becomes_a_model_debt_that_lands_its_response_in_the_store(
 
     let base = bound_base();
     let report = host
-        .drive(&base, session, Some("smoke"), ExecEventSink::silent())
+        .drive(&base, agent, Some("smoke"), ExecEventSink::silent())
         .await
         .expect("驱动装配成立");
 
@@ -551,7 +551,7 @@ impl Plugin for ToolLoopRoot {
 /// 断言：派了工具债、执行了调用、落了产物，工具轮之后又来一笔模型债，最后收束。
 #[tokio::test]
 async fn the_tool_round_is_dispatched_and_fed_back_into_the_model() {
-    let session = "smoke-tool-1";
+    let agent = "smoke-tool-1";
 
     let store = Arc::new(symbio_platform::kernel::store::MemoryStore::<Event>::new());
     Store::append(
@@ -576,7 +576,7 @@ async fn the_tool_round_is_dispatched_and_fed_back_into_the_model() {
     );
     let base = bound_base();
     let report = host
-        .drive(&base, session, Some("smoke"), ExecEventSink::silent())
+        .drive(&base, agent, Some("smoke"), ExecEventSink::silent())
         .await
         .expect("驱动装配成立");
 

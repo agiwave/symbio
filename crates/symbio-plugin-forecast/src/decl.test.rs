@@ -66,7 +66,7 @@ fn ev(kind: &str, task: &str) -> Event {
     } else {
         Verb::Asserted
     };
-    Event::pending("e", kind, Entity::Task, verb, "session/a")
+    Event::pending("e", kind, Entity::Task, verb, "agent/a")
         .with_payload(json!({ "task_id": task }))
 }
 

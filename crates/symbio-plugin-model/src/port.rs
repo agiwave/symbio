@@ -16,8 +16,8 @@ use symbio_plugin_api::context::{
 };
 use symbio_plugin_api::debt::{STAMP_KEY, STAMP_ROLE};
 use symbio_plugin_api::events::{
-    EVENT_ARTIFACT_ADDED, EVENT_CHAT_ASSISTANT_FINAL, EVENT_MESSAGE_ADDED, EVENT_SCOPE_BRANCH,
-    EVENT_SCOPE_BRANCH_SELECTED, EVENT_SESSION_CONFIG, EVENT_TOOL_CALL_REQUESTED,
+    EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_CHAT_ASSISTANT_FINAL, EVENT_MESSAGE_ADDED,
+    EVENT_SCOPE_BRANCH, EVENT_SCOPE_BRANCH_SELECTED, EVENT_TOOL_CALL_REQUESTED,
     EVENT_TOOL_REQUESTED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::port::{
@@ -38,11 +38,11 @@ use crate::round::{ModelFinishReason, RoundOutput, RoundToolCallInfo};
 pub(crate) const MODEL_PORT: &str = "model";
 
 /// 压缩快照的事实种类：**已有种类**，声明 owner 是
-/// `crates/symbio-plugin-session/src/declarations.rs`。本 crate 只读、不声明；
+/// `crates/symbio-plugin-agent/src/declarations.rs`。本 crate 只读、不声明；
 /// 名字由 owner 的清单生成到 `plugin-api`，本 crate import 同一常量。
 ///
-/// `message.removed` 同理：owner 是 session，本 crate 只读。
-use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_SESSION_CONSOLIDATED};
+/// `message.removed` 同理：owner 是 agent，本 crate 只读。
+use symbio_plugin_api::events::{EVENT_AGENT_CONSOLIDATED, EVENT_MESSAGE_REMOVED};
 
 /// `port.model` 的提供者：当次生效者 + 完整目录（严格解析用）。
 ///
@@ -110,7 +110,7 @@ fn is_reader_reply(payload: &serde_json::Value) -> bool {
 
 /// 把载荷里的 `messages`（ChatNode 数组）逐条译成请求消息。
 ///
-/// `message.added` 与 `session.consolidated` 的载荷同一形状（都是整份/追加的节点
+/// `message.added` 与 `agent.consolidated` 的载荷同一形状（都是整份/追加的节点
 /// 列表），译法必须只有这一处：两处各译一遍，迟早有一处把 Notice 的摘要丢掉。
 fn append_payload_nodes(messages: &mut Vec<PromptMessage>, payload: &serde_json::Value) {
     let nodes = payload
@@ -151,7 +151,7 @@ fn append_payload_nodes(messages: &mut Vec<PromptMessage>, payload: &serde_json:
 
 /// 一次往返的输入视图：**全从事实读**（写方是谁不问）。
 ///
-/// - system prompt / tools：最近一条 `session.config` 事实的同名字段（无则空）；
+/// - system prompt / tools：最近一条 `agent.config` 事实的同名字段（无则空）；
 /// - messages：`user.message`、本端口已落的 `response`、工具产物 `artifact.added`、
 ///   以及轮内追加的 `message.added`（含 `elision` 的省略形态）。
 ///
@@ -170,7 +170,7 @@ fn round_input(
     let config = facts
         .iter()
         .rev()
-        .find(|fact| fact.kind == EVENT_SESSION_CONFIG);
+        .find(|fact| fact.kind == EVENT_AGENT_CONFIG);
     let system_prompt = config
         .and_then(|fact| fact.payload.get("system_prompt"))
         .and_then(serde_json::Value::as_str)
@@ -237,11 +237,11 @@ fn round_input(
     // `chat.assistant.final`（轮末投影）在收束轮里带**同一个 `text_id`**——那是同一个
     // 文本节点的身份。回灌只认第一格，否则同一句话在请求里出现两次（t46 基线第 7 条）。
     let mut seen_texts: HashSet<String> = HashSet::new();
-    // 压缩快照：`session.consolidated` 的载荷是**整份消息列表**，取代它之前的一切
+    // 压缩快照：`agent.consolidated` 的载荷是**整份消息列表**，取代它之前的一切
     //。请求视图也必须从这份列表起折——少了这一步，压缩只改对话面、
     // 模型仍读全量历史（同一段历史两个读法），而且水位只涨不落：每轮都欠一次压缩。
     let snapshot_at = facts.iter().rposition(|fact| {
-        fact.kind == EVENT_SESSION_CONSOLIDATED
+        fact.kind == EVENT_AGENT_CONSOLIDATED
             && fact
                 .payload
                 .get("messages")
@@ -809,8 +809,8 @@ impl PortExecutor for ModelExecutor {
             }
         };
         // 收束闸 · 发言臂：主体未持 `reply.*` ⇒ 不落 `chat.assistant.final`。
-        // `session.close-scope` 以它为欠债来源（`Decl.owes.source`），不落它 ⇒ 本轮
-        // 派生事实（记忆 / 任务 / 承诺）与 `session.settled` 都不产生——拒绝要落到
+        // `agent.close-scope` 以它为欠债来源（`Decl.owes.source`），不落它 ⇒ 本轮
+        // 派生事实（记忆 / 任务 / 承诺）与 `agent.settled` 都不产生——拒绝要落到
         // 收束层（t73）。答案仍经 `reply` 回给调用方：收束格是记录，不是呈现。
         //
         // 判的对象取**请求上下文的主体**（`ctx[AGENT_ID]` 的纯派生），与工具端
@@ -818,12 +818,12 @@ impl PortExecutor for ModelExecutor {
         let Some(agent_id) = exec
             .ctx
             .as_deref()
-            .and_then(|ctx| ctx.get(symbio_plugin_api::AGENT_ID))
+            .and_then(|ctx| ctx.get(symbio_plugin_api::BOUND_AGENT_ID))
         else {
-            // 主体缺失就是装配错误：**不回落** `session/main`，也不回落 `"user"`。
+            // 主体缺失就是装配错误：**不回落** `agent/main`，也不回落 `"user"`。
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
-                "模型执行体缺少会话主体：装配层未设 AGENT_ID（拒绝回落）",
+                "模型执行体缺少会话主体：装配层未设 BOUND_AGENT_ID（拒绝回落）",
             );
         };
         let gate_principal = symbio_plugin_api::principal_of(Some(agent_id.as_str()));

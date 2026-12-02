@@ -108,7 +108,7 @@ import {
   isAbortedStatus,
   isStreamingStatus,
   messageHasRetryAction,
-  messageParentSessionId,
+  messageParentAgentId,
   messageTypeLabel,
   missingResultNoteOf,
   renderableChildrenOf,
@@ -167,7 +167,7 @@ const releasedChip = computed(() => {
   return parts.join(' · ')
 })
 
-const agentName = computed(() => agentNameOf(props.node, props.facets.subSession))
+const agentName = computed(() => agentNameOf(props.node, props.facets.subAgent))
 
 /** 真实子节点：判据与分派器同一份（剔掉合成的 typing 占位） */
 const realChildren = computed<ChatNode[]>(() => renderableChildrenOf(props.node))
@@ -220,7 +220,7 @@ function submitSupply() {
     action: RESUME_ACTION_SUPPLY,
     args: parsed,
     // 子会话工具调用需路由回子会话（否则 resume 会打到父会话）
-    targetSessionId: messageParentSessionId(props.node),
+    targetAgentId: messageParentAgentId(props.node),
   })
   showSupplyForm.value = false
 }

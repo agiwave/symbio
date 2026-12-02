@@ -20,7 +20,7 @@ impl: done
 > | 路由语义与调用方 | `docs/004-ref/003-ROUTES.md` |
 > | VDFS 三栏规范（左栏 / 中栏 / 详情 / 浏览内部） | `docs/003-design/010-VDFS前端页面规范.md` |
 > | 「发言是入队、流式渲染」等前端机制约定 | `packages/ui/docs/110-FRONTEND.md` |
-> | 会话后端机制（消息词表、压缩分层、变更帧语义） | `crates/symbio-plugin-session/README.md` 与 `crates/symbio-plugin-session/src/docs/` |
+> | 会话后端机制（消息词表、压缩分层、变更帧语义） | `crates/symbio-plugin-agent/README.md` 与 `crates/symbio-plugin-agent/src/docs/` |
 > | 「还能怎么提升」的提案 | `docs/003-design/020-前端UI-UX.md` |
 
 ---
@@ -88,7 +88,7 @@ impl: done
 ## 4. 会话工作区
 
 会话是唯一**有状态**的资源：它的详情不是一个表单，而是一块聊天工作区
-（`packages/ui/src/components/vdfs/Session.vue` → `packages/ui/src/components/session/ChatMainPanel.vue`）。
+（`packages/ui/src/components/vdfs/Agent.vue` → `packages/ui/src/components/agent/ChatMainPanel.vue`）。
 
 ### 4.1 进入
 
@@ -231,7 +231,7 @@ impl: done
 |---|---|
 | 某个区域的结构与宽度 | `packages/ui/src/components/common/Workbench.vue` |
 | 资源列表 / 详情 / 新建的交互 | `packages/ui/src/components/vdfs/VdfsWorkbench.vue` 与 `packages/ui/src/composables/useVdfs.ts` |
-| 会话头部与正文五态 | `packages/ui/src/components/session/ChatMainPanel.vue` |
+| 会话头部与正文五态 | `packages/ui/src/components/agent/ChatMainPanel.vue` |
 | 消息流与输入区 | `packages/ui/src/components/ModelChatPanel.vue`、`packages/ui/src/components/chat/` |
 | 某类消息长什么样 | `packages/ui/src/registry/messageTypes.ts`（图标 / 标题 / 标签 / 折叠策略的唯一落点） |
 | 某类资源的详情长什么样 | `packages/ui/src/registry/vdfsTypes.ts`（`ext` → 渲染器的唯一落点） |

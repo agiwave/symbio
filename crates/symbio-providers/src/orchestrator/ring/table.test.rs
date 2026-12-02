@@ -48,7 +48,7 @@ fn lease_builder_clamps_to_at_least_one_attempt() {
 }
 
 #[test]
-fn source_can_derive_rows_from_the_session_facts() {
+fn source_can_derive_rows_from_the_agent_facts() {
     struct Once;
     impl DebtSource for Once {
         fn rows(&self, facts: &FactView<'_>) -> Vec<DebtRow> {

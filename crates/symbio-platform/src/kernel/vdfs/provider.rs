@@ -49,7 +49,7 @@ use super::request::{VdfsRequest, VdfsResponse};
 /// ## 自述一律走 `dispatch`，trait 上不再有第二条通道
 ///
 /// 「根的自述」里有一项**进不了** `PluginMeta`：`VdfsNode::new_type` 的
-/// `schema` 可能要运行期汇流（如 session 的选项定义来自一次 options 广播），
+/// `schema` 可能要运行期汇流（如 agent 的选项定义来自一次 options 广播），
 /// 而 `PluginMeta` 是同步纯数据。
 ///
 /// 它的出口不是 trait 上的另一个方法，而是**节点自述本身**：容器合成挂载点节点

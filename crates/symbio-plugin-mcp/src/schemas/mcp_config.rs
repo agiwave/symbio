@@ -51,7 +51,7 @@ pub struct McpServerConfig {
     /// BUG-MR28：HTTP transport 自定义请求头（如 `Authorization: Bearer ...`）
     ///
     /// key = header 名称，value = header 值。stdio transport 忽略此字段。
-    /// 注意：保留 `Mcp-Session-Id`、`Content-Type`、`Accept` 三个标准头由客户端管理，
+    /// 注意：保留 `Mcp-Agent-Id`、`Content-Type`、`Accept` 三个标准头由客户端管理，
     /// 用户配置同名 key 会被覆盖（warning 日志告知）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub headers: Option<HashMap<String, String>>,

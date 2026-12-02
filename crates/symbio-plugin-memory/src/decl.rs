@@ -52,7 +52,7 @@ pub(crate) const EVENT_MEMORY_FORGOTTEN: &str = "memory.forgotten";
 ///
 /// 名字与格位都归本插件：`encoded` / `consolidated` / `forgotten` 的写方向借用
 /// 格位（本包的巩固执行体、技能与情景记忆的收束贡献），`recalled` 的写方就在本包。
-/// 只有 `encoded` / `consolidated` 被 skill 幂等、recall 与 session 的召回可见切片
+/// 只有 `encoded` / `consolidated` 被 skill 幂等、recall 与 agent 的召回可见切片
 /// 按名字跨插件读，因此它们登记进本插件 `PLUGIN.yml` 的 `shared_events`；
 /// `forgotten` 除 owner 外没有生产读者（CS-007），名字留在本模块的本地常量；
 /// `recalled` 同样不进清单（DE-024 ）。

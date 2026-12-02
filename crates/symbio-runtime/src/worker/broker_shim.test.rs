@@ -6,7 +6,7 @@ use url::Url;
 
 fn worker() -> WorkerId {
     WorkerId::new(
-        "session-test",
+        "agent-test",
         Epoch::new(1).expect("epoch"),
         BuildId::parse("a".repeat(64)).expect("build"),
     )
@@ -88,7 +88,7 @@ async fn client_fences_and_validates_chunk_order() {
         .expect("stream-local bad chunk");
     assert!(stream.data().await.is_err());
     let stale = WorkerId::new(
-        "session-test",
+        "agent-test",
         Epoch::new(2).expect("epoch"),
         BuildId::parse("a".repeat(64)).expect("build"),
     )

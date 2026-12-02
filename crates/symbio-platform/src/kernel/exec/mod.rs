@@ -24,7 +24,7 @@
 //!   `abort()` 置位的同时唤醒所有等待者。
 //!
 //! 于是 `PluginChannel` 退回它本来的定位：**跨进程传输**（前端经
-//! `event_bus/subscribe` 收帧，走 `PluginPayload::Session`），不再承担执行期协议。
+//! `event_bus/subscribe` 收帧，走 `PluginPayload::Agent`），不再承担执行期协议。
 //!
 //! ## 不变量（改动时不得破坏）
 //!
@@ -45,8 +45,8 @@ use tokio_util::sync::CancellationToken;
 
 /// 转写唯一写入点的抽象。
 ///
-/// 内核不认识 `Transcript`（它在 session 插件里），因此只约定这个最小面；
-/// 生产实现是 session 插件的 `TranscriptSink`——`apply` 内部调用
+/// 内核不认识 `Transcript`（它在 agent 插件里），因此只约定这个最小面；
+/// 生产实现是 agent 插件的 `TranscriptSink`——`apply` 内部调用
 /// `Transcript::apply`，`warn` 路由到会话状态出口。
 #[async_trait]
 pub trait ExecTranscriptWriter: Send + Sync + 'static {
@@ -99,7 +99,7 @@ impl ExecEventSinkProgress {
 /// - [`ExecEventSink::Filtered`]：直连但先过一道白名单（同进程内直连，只是帧
 ///   可以被改写或吞掉）。
 ///
-/// 跨进程（前端实时面）不走本类型：那是 `PluginPayload::Session` 的职责，
+/// 跨进程（前端实时面）不走本类型：那是 `PluginPayload::Agent` 的职责，
 /// 两者是**不同的面**，不要合并。
 #[derive(Clone)]
 pub enum ExecEventSink {
@@ -196,7 +196,7 @@ impl ExecEventSink {
 
     /// 会话级告警：**不是** `emit(…)` —— 告警是会话节点状态，
     /// 与消息分属两个域。生产实现（`TranscriptSink`）路由到
-    /// `emit_session_state(Warning)`；静默出口忽略。
+    /// `emit_agent_state(Warning)`；静默出口忽略。
     pub async fn warn(&self, warning: Option<String>) {
         match self {
             ExecEventSink::Direct(writer, _) => writer.warn(warning).await,

@@ -12,7 +12,7 @@ fn defined(id: &str, term: &str, definition: &str) -> Event {
         GLOSSARY_DEFINED,
         Entity::Domain,
         Verb::Opened,
-        "session/a",
+        "agent/a",
     );
     e.payload = json!({ "term": term, "definition": definition });
     e
@@ -21,7 +21,7 @@ fn defined(id: &str, term: &str, definition: &str) -> Event {
 fn request<'a>(facts: &'a [Event]) -> ContextRequest<'a> {
     ContextRequest {
         request_round: 0,
-        principal: "session/a",
+        principal: "agent/a",
         query: Some("债是什么"),
         facts,
         recall: None,

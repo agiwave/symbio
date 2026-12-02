@@ -36,7 +36,7 @@ impl ApprovalPolicy for Policy {
         tool_name: &str,
         args: &Value,
         tool_risk: CapabilityRiskLevel,
-        session_threshold: CapabilityRiskLevel,
+        agent_threshold: CapabilityRiskLevel,
     ) -> ApprovalEvaluation {
         let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());
         let id = match registry.resolved_profile_id(self.selected.as_deref()) {
@@ -71,12 +71,12 @@ impl ApprovalPolicy for Policy {
         let profile_threshold = CapabilityRiskLevel::parse(config.risk_ceiling())
             .unwrap_or(CapabilityRiskLevel::Medium);
         let scopes = config.approval_scopes();
-        let session_threshold = if scopes.contains(ApprovalScopes::SESSION) {
-            session_threshold.min(profile_threshold)
+        let agent_threshold = if scopes.contains(ApprovalScopes::AGENT) {
+            agent_threshold.min(profile_threshold)
         } else {
             profile_threshold
         };
-        if risk <= session_threshold {
+        if risk <= agent_threshold {
             return ApprovalEvaluation::allow();
         }
         if scopes.contains(ApprovalScopes::PERMANENT)
@@ -103,7 +103,7 @@ impl ApprovalPolicy for Policy {
                 config.name,
                 profile_threshold.as_str()
             )
-        } else if !scopes.contains(ApprovalScopes::SESSION) {
+        } else if !scopes.contains(ApprovalScopes::AGENT) {
             format!(
                 "当前沙箱「{}」未开放本会话自动放行，本次需单独审批",
                 config.name

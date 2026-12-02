@@ -61,20 +61,20 @@ export default defineCase(
       pluginConfigs: {
         classify: { classify_enabled: true },
         compose: { compose_enabled: true },
-        session: { progress_enabled: false },
+        agent: { progress_enabled: false },
       },
     });
 
     try {
-      const turn = async (message, session) => {
+      const turn = async (message, agent) => {
         const r = await runCli({
           homedir: hd.homedir,
           workdir: hd.workdir,
           message,
           provider: PROVIDER_ID,
-          session,
+          agent,
         });
-        assertEq(r.code, 0, `${session}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
+        assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
         return r;
       };
 

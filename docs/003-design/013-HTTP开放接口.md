@@ -42,7 +42,7 @@ impl: done
 
 **配置面留在插件是硬约束**：前端「设置」页经插件的可配置通道发现并渲染入站开关与表单；把配置挪到宿主目录会让前端失去唯一的配置入口，属于功能倒退。因此**网关插件不退场**。
 
-**两种 ingress 不是重复、不合并**：宿主 Server 形态（挂 `RuntimeHost`、含静态前端与 `host/*` 状态面、reload 需 drain 浏览器连接）与桌面入站形态（挂 worker parent、可达面受 composite 限制、`dispatch_session_invoke` 走会话分发桥）行为刻意不同；合并会改变可达面语义并波及依赖它的 e2e 判据。两者共享的部分已经收敛在 `symbio-http`。
+**两种 ingress 不是重复、不合并**：宿主 Server 形态（挂 `RuntimeHost`、含静态前端与 `host/*` 状态面、reload 需 drain 浏览器连接）与桌面入站形态（挂 worker parent、可达面受 composite 限制、`dispatch_agent_invoke` 走会话分发桥）行为刻意不同；合并会改变可达面语义并波及依赖它的 e2e 判据。两者共享的部分已经收敛在 `symbio-http`。
 
 ---
 

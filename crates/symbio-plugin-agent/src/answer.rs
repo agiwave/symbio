@@ -8,7 +8,7 @@
 //! 插件凭什么知道兄弟插件的开关？现在终答做成会话自己申报的一笔债：
 //!
 //! ```text
-//! session.answer（plugin_row，债 id 恒为 `session.answer:id=<user.message id>`）
+//! agent.answer（plugin_row，债 id 恒为 `agent.answer:id=<user.message id>`）
 //!   ├─ when       `classify.answered:<user.message id>`（判决说能答才欠）
 //!   ├─ unless     `chat.assistant.final:<user.message id>`（答过就不再欠）
 //!   ├─ after_port `model.assist`：生成路径先等 compose 的 assist 债收束
@@ -22,7 +22,7 @@
 //!
 //! ## 可观察差异：终答从「驱动空闲后」移到「驱动内」
 //!
-//! 终答在驱动内落格，`session.close-scope`（编码 / 巩固）在同一轮里接着还；收轮
+//! 终答在驱动内落格，`agent.close-scope`（编码 / 巩固）在同一轮里接着还；收轮
 //! 那一侧只投影、不再补写终答。中止 / 失败的收束格仍留在 `project_final_turn`：
 //! 它们读的是**环的终态事实**（`aborted` / `failed`），只有驱动停下之后才存在。
 //!
@@ -37,9 +37,9 @@ use serde_json::{json, Value};
 
 use symbio_platform::kernel::event::{ClosureReason, Entity, Event, Verb};
 use symbio_platform::sdk::authz::PRINCIPAL_MAIN;
-use symbio_plugin_api::debt::{session_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::{
-    EVENT_CHAT_ASSISTANT_FINAL, EVENT_SESSION_CONFIG, EVENT_USER_MESSAGE,
+    EVENT_AGENT_CONFIG, EVENT_CHAT_ASSISTANT_FINAL, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
 use symbio_plugin_api::AssistReply;
@@ -52,7 +52,7 @@ use crate::wording::compose_wording;
 
 /// 终答行的行名 / 债名前缀。本行与判决行、首响行同在 `plugin_row` 端口；模型行
 /// 只等端口（`after_port(plugin_row)`），不认这个行名。
-pub(crate) const SESSION_ANSWER: &str = "session.answer";
+pub(crate) const AGENT_ANSWER: &str = "agent.answer";
 
 /// 一次性问答端口名（数据）：名字住 `plugin-api` 的词汇面，提供者与
 /// 各消费方 import 同一常量。
@@ -70,7 +70,7 @@ impl RowHandler for AnswerRow {
     }
 
     fn row(&self) -> &'static str {
-        SESSION_ANSWER
+        AGENT_ANSWER
     }
 
     fn writes(&self) -> &'static [&'static str] {
@@ -197,7 +197,7 @@ fn assist_reply(events: &[Event], root_id: &str, port: Option<&str>) -> Option<W
 
 /// 终答的**运行时债表**（无状态：每轮从事实视图现算）。
 ///
-/// 开关读**当轮** `session.config` 的 `compose_enabled`（有效值 = 调用方开关 ∧
+/// 开关读**当轮** `agent.config` 的 `compose_enabled`（有效值 = 调用方开关 ∧
 /// compose 债表在场）：关掉 / 未挂载时本行不申报，模型行按端口干净接管本轮。
 /// 生成路径额外等 `model.assist` 端口：compose 的 assist 债收束后本行才去读回执。
 pub(crate) struct AnswerDebts;
@@ -208,7 +208,7 @@ impl DebtSource for AnswerDebts {
             return Vec::new();
         };
         let enabled = facts
-            .fact_payload(EVENT_SESSION_CONFIG, &session_config_id(user_id))
+            .fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id))
             .and_then(|c| c.get("compose_enabled"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
@@ -224,11 +224,11 @@ impl DebtSource for AnswerDebts {
             return Vec::new();
         }
         vec![DebtSpec::new(
-            SESSION_ANSWER,
+            AGENT_ANSWER,
             PLUGIN_ROW,
-            format!("{SESSION_ANSWER}:id={user_id}"),
+            format!("{AGENT_ANSWER}:id={user_id}"),
             json!({
-                "row": SESSION_ANSWER,
+                "row": AGENT_ANSWER,
                 "key": [["id", user_id]],
                 "after_port": MODEL_ASSIST_PORT,
             }),

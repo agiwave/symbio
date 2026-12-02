@@ -293,7 +293,7 @@ impl WalStore {
 
     /// 事实源所在目录（= 会话目录）。
     ///
-    /// 只给 session 域内用：寄存区要落在**它等着落进的那条 WAL 旁边**，路径由句柄
+    /// 只给 agent 域内用：寄存区要落在**它等着落进的那条 WAL 旁边**，路径由句柄
     /// 自己给出，调用方不必重新派生一遍布局（重新派生 = 第二份布局知识，
     /// [DE-014 §2.2 推论 1](../../../../docs/003-design/014-单环一表.md "DE-014-单环一表")
     /// 要消掉的正是这个）。
@@ -303,7 +303,7 @@ impl WalStore {
 
     /// 本实例是否持有写者令牌：`open` 拿到锁 ⇒ `true`；降级实例与 `open_readonly` ⇒ `false`。
     ///
-    /// 只给会话域内的**补落闸门**用（`SessionStore::drain_parked`）：寄存的变更只能由
+    /// 只给会话域内的**补落闸门**用（`AgentStore::drain_parked`）：寄存的变更只能由
     /// 持令牌的实例补落。降级实例既补不进事实源（`NotTheWriter`），还会顺手清掉
     /// 对方正在写的 `.staged` 半件与读不出的寄存件（`drain_parked` 的清理分支）。
     /// 令牌身份不能靠试写来问：试写会真的抛 `NotTheWriter`，而这里问的是
@@ -413,7 +413,7 @@ impl WalStore {
 
     /// **段归档**：把 `seq < cut` 的事件移入归档段，live 文件从 `cut` 起。
     ///
-    /// 由 `EVENT_SESSION_CONSOLIDATED`
+    /// 由 `EVENT_AGENT_CONSOLIDATED`
     /// 的写方调用（压缩成功之后）：快照**取代**了它之前的一切，那些事件对 live 读侧
     /// 不再有意义（读侧要的是「当前有效的历史」），而它们仍然**不可删**（审计 / 回溯）。
     /// 于是「上下文压缩」与「WAL 无界增长」由同一个机制解决（ 决策 6）。
@@ -693,8 +693,8 @@ mod tests;
 // 本文件每一处 `unwrap` / `expect` / `panic!` / `unreachable!` 的理由。登记放在
 // 文件内而不是集中一张表：理由与它解释的那段代码会一起被 review、一起被删。
 // 判据见 `scripts/audits/panic-audit.mjs`。**加一处 panic 必须同时加一行登记，理由非空。**
-// panic-allow crates/symbio-plugin-session/src/store/wal.rs::range: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-plugin-session/src/store/wal.rs::head: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-plugin-session/src/store/wal.rs::append: 存储层灾难不可静默：WAL 打不开 / 写不进时继续跑等于事实源与读侧悄悄分叉。序列化自有类型失败同理。
-// panic-allow crates/symbio-plugin-session/src/store/wal.rs::archive_before: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-plugin-session/src/store/wal.rs::archive_events: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/wal.rs::range: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/wal.rs::head: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/wal.rs::append: 存储层灾难不可静默：WAL 打不开 / 写不进时继续跑等于事实源与读侧悄悄分叉。序列化自有类型失败同理。
+// panic-allow crates/symbio-plugin-agent/src/store/wal.rs::archive_before: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-plugin-agent/src/store/wal.rs::archive_events: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。

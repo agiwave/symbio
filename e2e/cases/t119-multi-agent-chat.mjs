@@ -91,7 +91,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     await waitFor(async () => {
       const response = await cli.invoke('vdfs/root', {});
       return response.status === 200 && typeof response.body?.data?.path === 'string';
-    }, { what: `无 session serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
+    }, { what: `无 agent serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
     const root = dataOf(await cli.invoke('vdfs/root', {}), '读取 VDFS 根').path.replace(/\/+$/, '');
     const rootItems = dataOf(await cli.invoke('vdfs/list', { path: root }), '读取根挂载').items;
     assert(rootItems.some((item) => item.path.replace(/\/+$/, '').endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
@@ -151,7 +151,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
     const progress = snapshot.members.find((item) => item.principal.id === 'agents/assistant').progress;
     assert(progress?.detail_ref?.endsWith('/work.stream'), '成员进展应指向群聊扩展工作流');
-    assert(!progress.detail_ref.includes('/session/'), '工作流不得依赖旧会话地址');
+    assert(!progress.detail_ref.includes('/agent/'), '工作流不得依赖旧会话地址');
     const streamItems = dataOf(await cli.invoke('vdfs/list', { path: progress.detail_ref }), '读取工作消息流');
     assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');

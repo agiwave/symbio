@@ -5,13 +5,13 @@ import './_selfrun.mjs';
 //
 // 名册 #34「未来预测」（`docs/003-design/026-能力拆分与影响类.md` §2.3）是
 // 首条准入能力的落地：`crates/symbio-plugin-forecast` 只折**任务插件的事实**，不新增
-// 事实、工具或端口，`kernel` / `sdk` / `loop` / `session` 一行都不动。视图已收回插件
+// 事实、工具或端口，`kernel` / `sdk` / `loop` / `agent` 一行都不动。视图已收回插件
 // 私有，e2e 只钉事实落格；折叠由 owner 的 `decl.test.rs` 覆盖。
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
 // | 折叠读的是**任务事实**而不是预测插件自己编的数 | 直读会话 WAL 的 `task.opened` / `task.asserted` 事件 |
-// | `forecast.remaining` 已收回插件私有 | `session/stats` 的 `capability_views` 里没有这个键 |
+// | `forecast.remaining` 已收回插件私有 | `agent/stats` 的 `capability_views` 里没有这个键 |
 import { join } from 'node:path';
 import {
   MockLlm,
@@ -29,7 +29,7 @@ import {
   readFileSyncSafe,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t95';
+const AID = 'e2e-t95';
 const GW = nextPort();
 
 /** 三条任务：`t2` 等 `t1`；`t3` 已验收完成。 */
@@ -45,7 +45,7 @@ function homedirFor(port) {
   return makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(port) }],
     pluginConfigs: {
-      // 网关拉起才有 `session/stats` 这条生产路由可打（判据：公开表里没有本视图）
+      // 网关拉起才有 `agent/stats` 这条生产路由可打（判据：公开表里没有本视图）
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',
@@ -79,7 +79,7 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
         message: ASK,
       });
       assertEq(turn.code, 0, `CLI 退出码（stderr: ${turn.stderr.slice(0, 600)}）`);
@@ -90,7 +90,7 @@ export default defineCase(
 
       // ── 事实源：任务插件自己写下的事实（预测插件只读它们，不产事实）────────
       const events = readFileSyncSafe(
-        join(hd.homedir, 'session', SID, 'v2-events.wal'),
+        join(hd.homedir, 'agent', AID, 'v2-events.wal'),
       )
         .split('\n')
         .filter(Boolean)
@@ -120,19 +120,19 @@ export default defineCase(
       assertEq(asserted[0]?.payload?.task_id, 't3', '终态的是 t3');
 
       // ── 部署面：本批「视图收回私有」的判据 ──────────────────────────────
-      // 事实在轮末写口落格，公开表由 `session/stats` 遍历清单生成；
+      // 事实在轮末写口落格，公开表由 `agent/stats` 遍历清单生成；
       // 这里只断言 `forecast.remaining` 已不在公开表里，不读它的值。
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GW,
       });
       try {
         await api.waitGatewayReady();
-        const inv = await api.invoke('session/stats', {}, { session_id: SID });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
 
         const views = inv.body?.data?.capability_views ?? {};
         assert(

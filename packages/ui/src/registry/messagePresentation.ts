@@ -212,7 +212,7 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
   // 一条「请求」body 子节点（见 `messageRouting.requestViewOf`），与返回子节点同构。
   [NODE_KIND_SKELETON]: {
     // 根级骨架用 AI，子会话过程段用 ↳
-    icon: (f) => (f.subSession ? '↳' : 'AI'),
+    icon: (f) => (f.subAgent ? '↳' : 'AI'),
     title: (_f, agentName) => agentName,
     renderer: 'skeleton',
     thinkingWhenRunning: true,
@@ -353,7 +353,7 @@ export function messageHeadModifier(f: MessageFacets): MessageHeadModifier {
   const p = presentationOf(f.type)
   return {
     user: f.role === CHAT_ROLE_USER,
-    sub: f.subSession,
+    sub: f.subAgent,
     // 头部色调钩子按形态给：容器格与折叠叶各一色——纯形状，不认业务名
     skeleton: isSkeletonKind(f.type),
     notice: isNoticeKind(f.type),

@@ -193,7 +193,7 @@ fn 一条分支格都没有时列表零改动() {
             "assistant.final",
             Entity::Scope,
             Verb::Closed,
-            "session/main",
+            "agent/main",
         )],
     );
     assert!(nodes.iter().all(|n| n.meta.is_none()));

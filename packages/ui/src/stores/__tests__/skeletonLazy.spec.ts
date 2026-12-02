@@ -166,11 +166,11 @@ describe('useReleasedSkeletonsStore（localStorage 账本）', () => {
     expect(reloaded.isReleased('s1', 'other')).toBe(false)
   })
 
-  it('forgetSession 清偿整段（会话删除 / 骨架已不在）', () => {
+  it('forgetAgent 清偿整段（会话删除 / 骨架已不在）', () => {
     const store = useReleasedSkeletonsStore()
     store.markReleased('s1', 'root', statsOf(tree.slice(1)))
     store.markReleased('s2', 'root', statsOf(tree.slice(1)))
-    store.forgetSession('s1')
+    store.forgetAgent('s1')
     expect(store.isReleased('s1', 'root')).toBe(false)
     expect(store.isReleased('s2', 'root')).toBe(true)
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({

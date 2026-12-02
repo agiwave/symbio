@@ -7,24 +7,22 @@
 use serde_json::{json, Value};
 
 use symbio_plugin_api::debt::{DebtFacts, DebtSource, DriveRequest};
-use symbio_plugin_api::events::{
-    EVENT_CONATION_EXPRESSED, EVENT_SESSION_CONFIG, EVENT_TASK_OPENED,
-};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_CONATION_EXPRESSED, EVENT_TASK_OPENED};
 
 use super::{PromoteDebts, MAX_GOAL_LEN, PROMOTE_DEBT, PROMOTE_PORT};
 
 fn request() -> DriveRequest {
     DriveRequest {
-        session_id: "s-1".to_string(),
+        agent_id: "s-1".to_string(),
         provider: Some("main".to_string()),
         principal: "autonomous".to_string(),
     }
 }
 
 fn config(facts: &mut DebtFacts, id: &str, enabled: Value) {
-    facts.note_fact(EVENT_SESSION_CONFIG, id);
+    facts.note_fact(EVENT_AGENT_CONFIG, id);
     facts.note_fact_payload(
-        EVENT_SESSION_CONFIG,
+        EVENT_AGENT_CONFIG,
         id,
         json!({ "conation_enabled": enabled }),
     );

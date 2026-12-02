@@ -10,7 +10,7 @@
 //!
 //! 本 crate 收的就是这批机制，只依赖 `symbio-kernel`：插件门面 = 语法（kernel）+ 机制（sdk）。
 //!  之后它同时是**控制面原来那层的落点**——旧 core 整棵并入本 crate，控制面
-//! （`loop` / `session`）改为直接依赖 `symbio-kernel` + `symbio-sdk`，架构 crate 于是只剩两个。
+//! （`loop` / `agent`）改为直接依赖 `symbio-kernel` + `symbio-sdk`，架构 crate 于是只剩两个。
 //!
 //! ## 两层判据（照  的口径）
 //!

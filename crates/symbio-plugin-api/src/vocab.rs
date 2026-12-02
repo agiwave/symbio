@@ -22,7 +22,7 @@ pub const CHAT_NOTIFY: &str = "notify";
 pub const CHAT_ROOM_DELETED: &str = "room_deleted";
 
 /// 一次性问答端口：`model` 声明，`classify` / `compact` / `compose` / `notes` /
-/// `session` 调用。
+/// `agent` 调用。
 pub const PORT_MODEL_ASSIST: &str = "model.assist";
 
 /// 工具端口：`tool` 声明，`model` 在债表里等它。
@@ -34,10 +34,10 @@ pub const PORT_MODEL: &str = "model";
 /// `todo_write` 的落格行为：`local` 声明工具，`task` 实现行为。
 pub const BEHAVIOR_TASK_TABLE: &str = "task_table";
 
-/// 子会话启动端口：`session` 调用，宿主为每个 worker 请求装配执行体。
-pub const PORT_SESSION_SUBAGENT: &str = "session.subagent";
+/// 子会话启动端口：`agent` 调用，宿主为每个 worker 请求装配执行体。
+pub const PORT_AGENT_SUBAGENT: &str = "agent.subagent";
 
-/// 会话收件箱路径段：`agent` / `heartbeat` / `telegram` / `session` 共用。
+/// 会话收件箱路径段：`agent` / `heartbeat` / `telegram` / `agent` 共用。
 pub const SEG_INBOX: &str = "inbox";
 
 /// 详情表单能力位条件键；`mcp` 与 `model` 的详情动作共用。

@@ -2,7 +2,7 @@
 //!
 //! 名字、格位与角色都在这里：写方（[`crate::task::TaskTable`] / 调度者）与读方
 //! （本包的 [`crate::readyset`] 折叠、core 的不变量判据 `acyclic_deps` / `rework_bounded`，
-//! 以及 `session` 的 `autonomy` 与统计列）都从同一张声明表取；跨插件消费的名字经
+//! 以及 `agent` 的 `autonomy` 与统计列）都从同一张声明表取；跨插件消费的名字经
 //! `PLUGIN.yml` 的 `shared_events:` 投影进 `symbio_plugin_api::events`，
 //! 本插件**不要求别的插件链进来**。
 //!
@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 
-use symbio_plugin_api::events::EVENT_SESSION_CONFIG;
+use symbio_plugin_api::events::EVENT_AGENT_CONFIG;
 use symbio_plugin_api::reports::{ReportCtx, ReportDecl};
 use symbio_plugin_api::{
     Entity, EventDecl, FactRole, PluginDeclarations, Verb, ViewDecl, PRINCIPAL_SCHEDULER,
@@ -24,7 +24,7 @@ pub(crate) use symbio_plugin_api::events::{
     EVENT_TASK_ASSERTED, EVENT_TASK_HELD, EVENT_TASK_OPENED,
 };
 
-/// 推进（调度者写，读方只有 owner 自己的折叠）：`session` 的挂起恢复随抢占面删除后，
+/// 推进（调度者写，读方只有 owner 自己的折叠）：`agent` 的挂起恢复随抢占面删除后，
 /// 外部消费方清零 ⇒ 名字随 owner 走（CS-007），`EventDecl` 仍住 [`EVENTS`]。
 pub(crate) const EVENT_TASK_PROGRESS: &str = "task.progress";
 
@@ -34,7 +34,7 @@ pub(crate) const EVENT_TASK_PROGRESS: &str = "task.progress";
 /// 单消费方（调度者自己判死、自己读），不进共享表。
 pub(crate) const EVENT_TASK_READY: &str = "task.ready";
 
-/// 租约（调度者写）：与终态同落 `Task × Asserted`。原本经共享表供 `session` 的
+/// 租约（调度者写）：与终态同落 `Task × Asserted`。原本经共享表供 `agent` 的
 /// 自主程度列引用； 之后外部消费方清零，名字随 owner 走（CS-007），
 /// `EventDecl` 仍住 [`EVENTS`]。
 pub(crate) const EVENT_TASK_ASSIGNED: &str = "task.assigned";
@@ -71,7 +71,7 @@ pub(crate) const OWNER: &str = "crates/symbio-plugin-task";
 /// 对外可读的那条视图：就绪集（名册 #23）。
 ///
 /// 读方按报表登记取、不认识形状。容量随配置事实走
-/// 求值口从切片里的 `session.config` 读 `readyset_cap`（与调度段
+/// 求值口从切片里的 `agent.config` 读 `readyset_cap`（与调度段
 /// 同一份单源读法，[`crate::task::readyset_cap`]），读方不带、也无法再带一份。
 pub(crate) const READYSET_VIEW: &str = "task.readyset";
 
@@ -101,10 +101,10 @@ pub(crate) const VIEWS: &[ViewDecl] = &[
             (EVENT_TASK_ASSERTED, "task_id"),
             (EVENT_TASK_ASSIGNED, "task_id"),
             (EVENT_TASK_ASSIGNED, "until_ms"),
-            // 容量的来源：`session.config` 的贡献键与本包的调度段读同一格。
-            // `session.config` 只有事件格位、没有事实声明 ⇒ 按第二种读法登记，装载期
+            // 容量的来源：`agent.config` 的贡献键与本包的调度段读同一格。
+            // `agent.config` 只有事件格位、没有事实声明 ⇒ 按第二种读法登记，装载期
             // 进 `assertion_reads()` 的名单（报告项，不是缺口）。
-            (EVENT_SESSION_CONFIG, "readyset_cap"),
+            (EVENT_AGENT_CONFIG, "readyset_cap"),
         ],
         // 就绪集是读数，不替任何事实关门：调度者落的 `task.ready` / `task.assigned` 由
         // 写侧的 [`crate::task::ScheduleDecider`] 自己负责。
@@ -139,7 +139,7 @@ pub(crate) const VIEWS: &[ViewDecl] = &[
 pub(crate) const EVENTS: &[EventDecl] = &[
     // ── 任务族 ──
     //
-    // 这一族的写方与调度者都在本插件，读数被 `session` 的 `stats` 列消费——名字随
+    // 这一族的写方与调度者都在本插件，读数被 `agent` 的 `stats` 列消费——名字随
     // owner 登记进清单（DE-024 ），折叠在本包里直接引用 [`TASK_VOCAB`] 的拼写
     // （构造期形参通道在 owner 这里退场，DE-045 ）。领域形状：任务图是
     // `depends_on` 载荷字段（数据不是机制，C14 判无环），
@@ -150,7 +150,7 @@ pub(crate) const EVENTS: &[EventDecl] = &[
     // 恢复也是一条。
     EventDecl::new(EVENT_TASK_PROGRESS, (Entity::Task, Verb::Progressed)),
     // 暂挂（插话抢占 / 等外部资源；DE-037 里这一格叫 `task.blocked`，
-    // 本仓库以 `task.held` 单点定义）。写方是 `session` 的收件箱。
+    // 本仓库以 `task.held` 单点定义）。写方是 `agent` 的收件箱。
     EventDecl::new(EVENT_TASK_HELD, (Entity::Task, Verb::Held)),
     // 终态：验证通过（验收通过才终态）。
     EventDecl::new(EVENT_TASK_ASSERTED, (Entity::Task, Verb::Asserted)),

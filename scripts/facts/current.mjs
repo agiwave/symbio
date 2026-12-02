@@ -556,7 +556,7 @@ function render() {
   L.push("### 3.1 前端 / 宿主路由");
   L.push("");
   L.push("```");
-  L.push("{container}/{plugin}/{action}     例：worker/session/stats（worker 可省略）");
+  L.push("{container}/{plugin}/{action}     例：worker/agent/stats（worker 可省略）");
   L.push("```");
   L.push("");
   // 条数只在 §2.3 报一次（同一数字写两遍，读的人会以为是两个口径）。
@@ -590,7 +590,7 @@ function render() {
     "| 资源型插件条目（agent / model / mcp / skill / plugin_manager …） | `<homedir>/<类别>/<id>/<主文件>` | `providers/vdfs_service/` 三型：`SingleFileVdfs` / `DirVdfs` / `MemoryVdfs` |"
   );
   L.push(
-    "| 会话与其消息 | `<homedir>/session/<id>/{session.json,messages.json}` | **单一具体类型** `SessionStore`（持久=磁盘布局 / 临时=进程内驻留）——**没有后端选型维度**，要换存储就是换类型 |"
+    "| 会话与其消息 | `<homedir>/agent/<id>/{agent.json,messages.json}` | **单一具体类型** `AgentStore`（持久=磁盘布局 / 临时=进程内驻留）——**没有后端选型维度**，要换存储就是换类型 |"
   );
           const vdfsRoot = "<vdfs_root>"; // grep-audit-allow S-010: CURRENT.md 约定用占位，不写字面量
   // 真实值来自 crates/symbio-plugin-vdfs/src/fs.rs::VDFS_ADDR_ROOT（运行期抽取，防漂移）；

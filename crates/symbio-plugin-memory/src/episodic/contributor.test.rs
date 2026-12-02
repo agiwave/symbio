@@ -52,7 +52,7 @@ fn settling<'a>(
     Settling {
         face: SettleFace::Generated,
         now_ms: 1,
-        principal: "session/main",
+        principal: "agent/main",
         user_seq: 41,
         anchor: "t3",
         user_text,

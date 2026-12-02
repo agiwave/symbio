@@ -39,10 +39,10 @@ fn attributed_fills_by_role_and_never_overwrites() {
 
     // 已带主体 ⇒ 原样交还（转播的身份优先，这是「不串主体」的写侧那一半）。
     let mut relayed = base(Some(cm::NodeRole::Assistant));
-    relayed.principal = Some(Principal::from_legacy("session/reviewer"));
+    relayed.principal = Some(Principal::from_legacy("agent/reviewer"));
     assert_eq!(
         of(relayed),
-        Some("session/reviewer".to_string()),
+        Some("agent/reviewer".to_string()),
         "不得把子智能体的发言改成本会话主体"
     );
 
@@ -50,7 +50,7 @@ fn attributed_fills_by_role_and_never_overwrites() {
     let mut user = base(Some(cm::NodeRole::User));
     user.principal = None;
     assert_eq!(
-        attributed(user, "session/reviewer").principal.map(|p| p.id),
+        attributed(user, "agent/reviewer").principal.map(|p| p.id),
         Some(symbio_plugin_api::PRINCIPAL_USER.to_string())
     );
 }

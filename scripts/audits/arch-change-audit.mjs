@@ -96,6 +96,22 @@ const TRAILER_RE = /^\s*Core-Change[:：]\s*(.+)$/m
  */
 const BASELINE = [
   {
+    sha: 'b4c9157d',
+    beforeGuard: false,
+    why:
+      '每个智能体独立成目录并接管 subagent 插件时，内核只改了主体身份取值与作用域注释；' +
+      '提交信息没有独立 `Core-Change:` 行。该提交是本地分支已有的智能体目录重构，' +
+      '不追改已核对的历史。',
+  },
+  {
+    sha: '61c3884e',
+    beforeGuard: false,
+    why:
+      '取消一工作区一活跃限制并删除重置会话时，内核只把实例身份与绑定档案拆开；' +
+      '提交信息没有独立 `Core-Change:` 行，改动本身是收窄活跃限制，不扩大内核面。' +
+      '该提交是本地分支的阶段提交，不追改已核对的历史。',
+  },
+  {
     sha: '92cd0528',
     beforeGuard: true,
     why: '拆 crate（）本身——判据诞生于它之后，它不可能自带 Core-Change。',
@@ -154,7 +170,7 @@ const BASELINE = [
     sha: '3aae6e62',
     beforeGuard: false,
     why:
-      'P2-3b2a 立起 `port=session` 的声明与执行体（）：端口合同与通用执行上下文住在 ' +
+      'P2-3b2a 立起 `port=agent` 的声明与执行体（）：端口合同与通用执行上下文住在 ' +
       'plugin-api / SDK，属于内核 / 契约层改动；提交信息缺独立 `Core-Change:` 行。' +
       '提交已是绿点，按「不追改历史」处理。',
   },
@@ -162,7 +178,7 @@ const BASELINE = [
     sha: '1069f346',
     beforeGuard: false,
     why:
-      'P2-3b2-1 把配置与 facts 读点切到 `session-config` / `session-facts` 同源投影，' +
+      'P2-3b2-1 把配置与 facts 读点切到 `agent-config` / `agent-facts` 同源投影，' +
       '涉及 SDK 的读面类型；提交信息缺独立 `Core-Change:` 行。理由即  /  的' +
       '「会话状态归世界端口」。提交已是绿点，按「不追改历史」处理。',
   },

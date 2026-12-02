@@ -18,8 +18,8 @@
 //!
 //! ## 形状来源：不在这里定义
 //!
-//! 本模块随唯一生产消费方住 session；
-//! 节点构造与机制词汇仍住 SDK，依赖方向是 session → SDK。
+//! 本模块随唯一生产消费方住 agent；
+//! 节点构造与机制词汇仍住 SDK，依赖方向是 agent → SDK。
 //!
 //! **写入侧怎么构造，重建就怎么构造**——同一个节点只有一份形状定义。生产侧已经在
 //! 哪里定义了它，就复用那一个：
@@ -49,7 +49,7 @@
 //! 「无其他承载方的节点」（压缩记录等界面文本）搭这格；带对话内容的节点必须由
 //! 自己的诞生事实承载。
 //!
-//! `session.consolidated`（压缩快照）同理不产节点，但折法不同：它不是「改一条」而是
+//! `agent.consolidated`（压缩快照）同理不产节点，但折法不同：它不是「改一条」而是
 //! 「**整段被摘要取代**」，所以由 [`rebuild`] 的**前置换基**处理——先把它载荷里那份
 //! 列表收成基线，再从它的下标之后接着折（见 [`rebuild`] 的文档）。
 //!
@@ -106,7 +106,7 @@ use symbio_platform::kernel::chat::principal::Principal;
 /// 事件主体 → 节点身份：重建与写侧**同一条**派生（[`Principal::from_legacy`]）。
 ///
 /// 助手一侧的节点（骨架 / 正文 / 思考 / 对话面）由本会话主体说，写侧落库时补的
-/// 也是 `from_legacy(session_principal)`——两处同派生才认得出是同一个人。
+/// 也是 `from_legacy(agent_principal)`——两处同派生才认得出是同一个人。
 fn actor_principal(e: &Event) -> Principal {
     Principal::from_legacy(&e.actor)
 }
@@ -116,8 +116,8 @@ fn user_principal() -> Principal {
     Principal::from_legacy(PRINCIPAL_USER)
 }
 
-/// **重建号**：[`rebuild`] 自己那台发号器（四套序号的归一表见 session 域文档
-/// `crates/symbio-plugin-session/src/docs/109-vdfs-session-messages.md` §3.3）。
+/// **重建号**：[`rebuild`] 自己那台发号器（四套序号的归一表见 agent 域文档
+/// `crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md` §3.3）。
 ///
 /// 它与存储分配的权威号是**两套各自递增的计数器，同写 `ChatNode.seq` 一个字段**——
 /// 所以混用是本模块最容易顺手写出来的错：快照载荷里带的那份号是**存储层**的槽位号
@@ -159,7 +159,7 @@ impl RebuildSeq {
 ///
 /// ## 压缩快照：**取代**前缀
 ///
-/// `session.consolidated`（`message × progressed`）不是「改一条」，而是「**整段被摘要
+/// `agent.consolidated`（`message × progressed`）不是「改一条」，而是「**整段被摘要
 /// 取代**」：它的载荷就是压缩后的整份消息列表，因此重建从它**开始**——先把它那份列表
 /// 按序收下，再从它的**下标之后**接着折事实。它之前的事件一律不再参与——「被取代」发生在
 /// **折叠侧**，不在读口：切片里带着那段前缀（`range(0)` 给完整史，前缀来自归档段，见
@@ -709,7 +709,7 @@ fn produced_nodes(e: &Event) -> Vec<ChatNode> {
     // 骨架（一整轮响应）节点仅分组、无正文：与 `llm_build_assistant_messages` 同形。
     //
     // `meta.context` 随载荷复刻（写方 = 模型执行体在终答事实里交出本轮实测水位）。
-    // 会话读数（`SessionSummary::context`）扫的就是这一格；载荷没有该键 ⇒ `None`
+    // 会话读数（`AgentSummary::context`）扫的就是这一格；载荷没有该键 ⇒ `None`
     // （旧事实 / provider 没回报用量），与「水位是 0」是两件事。
     nodes.push(
         ChatNode {

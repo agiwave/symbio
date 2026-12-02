@@ -57,8 +57,8 @@ const script = fileURLToPath(new URL('./capability-migration-audit.mjs', import.
 const repoRoot = path.resolve(path.dirname(script), '..', '..')
 
 const CORE = 'crates/symbio-platform/src/sdk/a.rs'
-const LOOP = 'crates/symbio-plugin-session/src/loop_rows.rs'
-const SESSION = 'crates/symbio-plugin-session/src/lib.rs'
+const LOOP = 'crates/symbio-plugin-agent/src/loop_rows.rs'
+const AGENT = 'crates/symbio-plugin-agent/src/lib.rs'
 
 /** 一份最小的 `git show --unified=0` 补丁文本。 */
 function patchText(files) {
@@ -221,8 +221,8 @@ test('migrationErrors：干净的迁移（只删 loop 旧实现）⇒ 绿', () =
   assert.deepEqual(mig([{ path: LOOP, added: [], removed: ['row!("memory")'] }]), [])
 })
 
-test('migrationErrors：只搬 session 的实现也判得动', () => {
-  assert.deepEqual(mig([{ path: SESSION, added: [], removed: ['fn old() {}'] }]), [])
+test('migrationErrors：只搬 agent 的实现也判得动', () => {
+  assert.deepEqual(mig([{ path: AGENT, added: [], removed: ['fn old() {}'] }]), [])
 })
 
 test('migrationErrors：迁移提交在 SDK 机制面新增源码 ⇒ EX-007 红并点名 sdk（变宽一分未松）', () => {
@@ -260,7 +260,7 @@ test('migrationErrors：机制面重写一条私有 use（删符号的必然结�
 
 test('migrationErrors：控制面新增一行只有字符串字面量（日志署名）⇒ 不算新通道', () => {
   assert.deepEqual(
-    mig([{ path: LOOP, added: ['"session",'], removed: ['row!("old_memory")'] }]),
+    mig([{ path: LOOP, added: ['"agent",'], removed: ['row!("old_memory")'] }]),
     [],
   )
 })

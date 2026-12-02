@@ -114,7 +114,7 @@ impl Ingress for TestIngress {
                     .send(PluginFrame::data(json!({ "step": 2 })))
                     .await
                     .map_err(|error| error.to_string())?;
-                Ok(PluginPayload::Session(peer))
+                Ok(PluginPayload::Agent(peer))
             }
             "fail" => Err("动作 \"abort\" 不存在".to_string()),
             _ => Err("unknown test route".to_string()),
@@ -139,7 +139,7 @@ impl TestIngress {
         mine.tx
             .send(PluginFrame::data(json!({
                 "type": "bus_event",
-                "data": {"kind": "system", "session_id": null, "data": {"event": "connected"}},
+                "data": {"kind": "system", "agent_id": null, "data": {"event": "connected"}},
             })))
             .await
             .map_err(|error| error.to_string())?;
@@ -518,7 +518,7 @@ async fn stop_closes_the_listener() {
 fn sse_data_line_keeps_one_event_per_envelope() {
     let line = sse_data_line(&json!({
         "type": "bus_event",
-        "data": {"kind": "vdfs", "session_id": null, "data": {"path": "/x"}},
+        "data": {"kind": "vdfs", "agent_id": null, "data": {"path": "/x"}},
     }));
     let text = String::from_utf8(line).expect("UTF-8 SSE event");
     assert!(text.starts_with("data: "));
@@ -772,7 +772,7 @@ async fn silent_stream_times_out_instead_of_returning_the_last_value() {
         .send(PluginFrame::data(json!({ "partial": true })))
         .await
         .expect("partial frame");
-    let response = payload_response(PluginPayload::Session(peer))
+    let response = payload_response(PluginPayload::Agent(peer))
         .await
         .expect_err("silent stream")
         .into_response();
@@ -787,7 +787,7 @@ async fn silent_stream_times_out_instead_of_returning_the_last_value() {
 async fn closed_stream_without_data_is_a_bad_gateway() {
     let (peer, producer) = PluginChannel::pair(1);
     drop(producer);
-    let response = payload_response(PluginPayload::Session(peer))
+    let response = payload_response(PluginPayload::Agent(peer))
         .await
         .expect_err("empty stream")
         .into_response();
@@ -799,7 +799,7 @@ async fn closed_stream_without_data_is_a_bad_gateway() {
 async fn cancelled_stream_is_distinct_from_an_empty_stream() {
     let (peer, producer) = PluginChannel::pair(1);
     producer.cancel_token.cancel();
-    let response = payload_response(PluginPayload::Session(peer))
+    let response = payload_response(PluginPayload::Agent(peer))
         .await
         .expect_err("cancelled stream")
         .into_response();
@@ -820,7 +820,7 @@ async fn stream_error_frame_preserves_details_and_maps_abort() {
             .await
             .expect("error frame");
         drop(producer);
-        let response = payload_response(PluginPayload::Session(peer))
+        let response = payload_response(PluginPayload::Agent(peer))
             .await
             .expect_err("stream error")
             .into_response();

@@ -86,17 +86,17 @@ deps: [DE-009-VDFS规范]
 | `components/common/VdfsCard.vue` | 资源卡片（中栏列表项的呈现件） |
 | `components/vdfs/DetailShell.vue` | 详情渲染器公共外壳（标题 + 动作区 + 错误条） |
 | `components/vdfs/rendererContract.ts` | 渲染器统一契约（所有渲染器共用的 props 一份接口） |
-| `components/vdfs/*.vue` | form / text / session / room / agent / message 等详情渲染器 |
+| `components/vdfs/*.vue` | form / text / agent / room / agent / message 等详情渲染器 |
 | `components/vdfs/VdfsWorkbench.vue` | **VDFS 三栏工作台（全 App 唯一）**：绑定数据地址，自取左栏 / 中栏 / 详情 |
 | `views/VdfsView.vue` | 路由宿主：浏览器地址 ↔ 数据地址换算 + 宿主件注入（返回键 / logo / 数据位置） |
 | `router/index.ts` | `/vdfs/:dir(.*)*`（`MainLayout` 子路由；深链/返回键多级地址） |
 
 **实时面只有一条通道**：`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记（§6）。
-消息是 `<根>/session/<id>/message` 目录里的**文件**，流式输出 = 该文件内容的
-**增长**（`updated` + `delta`）；会话运行态是会话节点 `<根>/session/<id>` 的
+消息是 `<根>/agent/<id>/message` 目录里的**文件**，流式输出 = 该文件内容的
+**增长**（`updated` + `delta`）；会话运行态是会话节点 `<根>/agent/<id>` 的
 `status`（`updated`，无 `delta` ⇒ 回读）。判据与推导见
 [DE-005-协议规范](005-协议规范.md "DE-005-协议规范")
-与 `crates/symbio-plugin-session/src/docs/105-node-state-streaming.md`。
+与 `crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md`。
 
 ---
 
@@ -114,8 +114,8 @@ deps: [DE-009-VDFS规范]
 
 ```
 <根> # 首页地址：子目录清单（左栏导航同源）
-<根>/session # 会话目录的列表（下一级）
-<根>/session/<id> # 会话详情
+<根>/agent # 会话目录的列表（下一级）
+<根>/agent/<id> # 会话详情
 <根>/plugin_manager/appearance # 设置分区
 ```
 
@@ -129,15 +129,15 @@ deps: [DE-009-VDFS规范]
 判别规则只有一条，且唯一实现在后端门面 `crates/symbio-plugin-vdfs/src/fs.rs::UnifiedFs`：
 
 ```text
-前端 / LLM 地址 <根>/session/abc ──原样上线──▶ 线路 path = "<根>/session/abc"
-线路返回节点 path "<根>/session/abc" ──原样使用──▶ 前端直接寻址 / 比对
+前端 / LLM 地址 <根>/agent/abc ──原样上线──▶ 线路 path = "<根>/agent/abc"
+线路返回节点 path "<根>/agent/abc" ──原样使用──▶ 前端直接寻址 / 比对
 ```
 
 - **前端服务层不做任何地址翻译**：`services/vdfs.ts` 只封装调用，
  没有 `toWirePath` / `toVdfsPath`（后端 `normalize_addr` 不强加前导 `/`，也**不剥掉**
  调用方带来的那个 `/`——它是操作系统的绝对锚点，见 [DE-009-VDFS规范](009-VDFS规范.md "DE-009-VDFS规范")）。
 - 页面逻辑、渲染器、路径代数**只认 `<根>` 口径**。
-- **口径翻译唯一在后端一处**：`<根>/session/x` ↔ 树内 `session/x`
+- **口径翻译唯一在后端一处**：`<根>/agent/x` ↔ 树内 `agent/x`
  （`UnifiedFs` 进出两处各一次）。provider 永远只见自己子树内的相对路径。
 
 ### 3.3 路径代数
@@ -172,7 +172,7 @@ deps: [DE-009-VDFS规范]
   也不得再引入直达路由**——界面随 `ext` 分发，落点恒为 `/vdfs/<挂载名>`。
 - **挂载层例外：绑定地址是 `<根>` 的直接子节点（`<根>/<挂载名>`）时，左栏是
  *类别清单***（根的子目录，当前挂载高亮），点击 = **换到那个类别的地址页**
- （宿主 push），而不是就地切换。冷启动落点 `/vdfs/session` 正是这一形态。
+ （宿主 push），而不是就地切换。冷启动落点 `/vdfs/agent` 正是这一形态。
  判据纯从地址结构导出（`useVdfs.atMountLevel`），前端仍不持有类别清单。
  之所以必须例外：挂载层的成员大多是**叶子**（会话节点 `access = rw`，没有
  `l` 位），照「左栏 = 绑定地址的子目录」直译会得到一个**空左栏**——用户打开
@@ -184,7 +184,7 @@ deps: [DE-009-VDFS规范]
  **没有独立的导航数据层**，`useVdfs.ts` 是唯一数据层，
  首页与内部管理页只有绑定地址不同：
  - 首页绑 `<根>`（路由 `/vdfs`），左下角注入数据位置入口；
-- 有 push 来源的**子地址页**绑 `<根>/<dir…>`（如会话内部 `<根>/session/<id>`），
+- 有 push 来源的**子地址页**绑 `<根>/<dir…>`（如会话内部 `<根>/agent/<id>`），
   左上角注入返回键（回 **push 来源页** = 浏览器历史 back）。判据是「深地址 +
   有来源 + 深过一级类别页」三件事：`shouldShowBack`（`schemas/vdfsAddress`）
   唯一实现。冷启动落点（会话目录）虽是深地址，却是守卫 `replace` 进去的、
@@ -234,13 +234,13 @@ deps: [DE-009-VDFS规范]
 - **唯一分发键**：节点 `ext`（缺省由 `name` 推导）。分层不变：
  `schemas/vdfs.ts`（契约）→ `registry/vdfsTypes.ts`（ext → 渲染器标识，零组件）
  → `registry/vdfsRenderers.ts`（标识 → 组件，唯一装配点）。
-- **既有渲染器**：`form`（定义驱动表单，解析 `node.schema`）、`session`（会话工作区）、
- `room`（群聊房间工作区——与 `session` 同构：一次读全的消息流 + 成员抽屉 + 输入面，
+- **既有渲染器**：`form`（定义驱动表单，解析 `node.schema`）、`agent`（会话工作区）、
+ `room`（群聊房间工作区——与 `agent` 同构：一次读全的消息流 + 成员抽屉 + 输入面，
  差别只在成员那点细节）、`agent`（智能体对话工作区——与 `room` 同构：一次读全的
  节点流（会话转写同一模型）+ 输入面，配置退到右上角动作里；成员固定为
  「我 + 这个智能体」）、`markdown` / `json` / `text`（文本类编辑器）、
  `appearance` / `about`（前端状态自持的专属面板）、`dir` / `fallback`（只读兜底）。
-- **工作区资源 ≠ 表单**：`session` / `room` / `agent` 这类渲染器自己按地址读一份
+- **工作区资源 ≠ 表单**：`agent` / `room` / `agent` 这类渲染器自己按地址读一份
   **整份载荷**、
   自管加载态 / 失败重试 / 变更订阅（`rendererReadsNodeText === false`），因此它们的
   `schema` 里只有**动作**、没有字段；`form` 的字段值来自正文，两类不能混用。
@@ -376,7 +376,7 @@ pub struct VdfsNewType {
 - provider **根**的类型挂在**根节点自己的自述**上（`Stat("")` 回包里的
  `VdfsNode.new_type`），由容器合成**子目录节点**时现场取——与「更深层节点在
  自己的 `list` 结果里带 `new_type`」是**同一条通道**，使用方不必先知道某个节点
- 是不是根。它是挂载点自述里唯一动态的部分（session 的 schema 需运行期汇流，
+ 是不是根。它是挂载点自述里唯一动态的部分（agent 的 schema 需运行期汇流，
  故不在同步的 `PluginMeta` 上）。
 
 ### 5.3 创建动作（协议不变）
@@ -446,10 +446,10 @@ pub struct VdfsNewType {
 - **列表刷新靠订阅，非轮询**：视图订阅总线 `vdfs` 频道（`kind = "vdfs"`），
  按**路径**精确刷新；订阅范围与当前目录严格绑定
  （切目录 = 解旧订阅 + 登新订阅）。
-- **订阅地址用前端口径**（`<根>/session`），服务层翻译为线路 path（`/session`）。
+- **订阅地址用前端口径**（`<根>/agent`），服务层翻译为线路 path（`/agent`）。
 - 后端对无实时能力的 provider 默认 no-op，前端无需按 provider 分流。
 - 细粒度帧**不得**触发全量刷新。两域分流：**消息域**（会话流式，
- `stores/sessionTranscriptSync.ts`）走**增量零回读**（`delta` 追加、48ms 合帧）；
+ `stores/agentTranscriptSync.ts`）走**增量零回读**（`delta` 追加、48ms 合帧）；
  **资源域**（列表 / 资源清单）防抖重拉当前目录收敛。
 
 ---
@@ -466,7 +466,7 @@ pub struct VdfsNewType {
  注入，不持三栏结构；`views/MainLayout.vue` 只剩 `RouterView` + 全局 Toast + 全局初始化。
 - **数据地址 ≠ 浏览器地址**：控件与数据层（`composables/useVdfs.ts`）只认数据地址；
  换算只发生在页面层**一处**（§3.1）。**首页与内部管理页零差别**——同一个控件、同一份
- 数据逻辑，唯一区别是绑定的地址（`<根>` / `<根>/session/<id>` / `<根>/agent/<id>`）。
+ 数据逻辑，唯一区别是绑定的地址（`<根>` / `<根>/agent/<id>` / `<根>/agent/<id>`）。
 - **左栏属于控件**：外壳不持有导航数据层，左栏为**绑定地址**的子目录清单
  （挂载层回到类别清单，判据与理由见 §4.1）。
 - **路由**：`/` 重定向到 `/vdfs`（= 地址 `<根>`）；`vdfs/:dir(.*)*` 承接 `<根>` 之下的

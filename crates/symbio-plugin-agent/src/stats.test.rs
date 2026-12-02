@@ -1,4 +1,4 @@
-//! `session/stats` 读数口的判据：
+//! `agent/stats` 读数口的判据：
 //!
 //! 1. **复算**——出口的读数与直接 `apply` 逐字相等。同一切片、同一个 as-of：
 //!    出口只能调已有的投影，不许另写一份统计（否则两套口径会静默漂移）。
@@ -18,8 +18,8 @@
 //! - 出口的逐档行是从 owner 的形状**搬**出来的（`the_exit_rows_carry_the_owner_shape`）；
 //! - 面板里的数与列里的数同源（`panel_matches_the_columns_it_describes`）。
 //!
-//! 组合（真实装配下三列的数字对不对）归 e2e `t28-session-stats.mjs`：它读生产二进制的
-//! `tiers[0]` 与 `fleet.by_tier`，那才是「session 读了 slo」这件事的证据。若把数字搬回
+//! 组合（真实装配下三列的数字对不对）归 e2e `t28-agent-stats.mjs`：它读生产二进制的
+//! `tiers[0]` 与 `fleet.by_tier`，那才是「agent 读了 slo」这件事的证据。若把数字搬回
 //! 这里，就只能在本进程里塞一份替身 owner——那份替身会让「没链接 owner 必须出声」这条
 //! 判据变成假绿，且卸载 `slo` 之后这些用例照样通过（那不是判据，是噪声）。
 
@@ -34,7 +34,7 @@ use symbio_platform::kernel::store::Store;
 use symbio_platform::kernel::view::Budget;
 use symbio_platform::sdk::invariants::check_all;
 
-use crate::declarations::EVENT_SESSION_CONSOLIDATED;
+use crate::declarations::EVENT_AGENT_CONSOLIDATED;
 use crate::projections::checkpoint::checkpoint;
 use symbio_plugin_api::events::{
     EVENT_ARTIFACT_ADDED, EVENT_CHAT_ASSISTANT_FALLBACK, EVENT_CHAT_ASSISTANT_FINAL,
@@ -52,7 +52,7 @@ use symbio_plugin_api::vocab;
 /// 正是「不认识这一格的插件读不出账」。
 const EVENT_MEMORY_CALIBRATED: &str = "memory.calibrated";
 
-/// 一个会话的事实**值**（生产侧由 `SessionStore::snapshot` 交回）。
+/// 一个会话的事实**值**（生产侧由 `AgentStore::snapshot` 交回）。
 fn facts_of(wal: &Path) -> Option<Vec<Event>> {
     if !wal.is_file() {
         return None;
@@ -63,7 +63,7 @@ fn facts_of(wal: &Path) -> Option<Vec<Event>> {
 
 /// 部署级快照（测试侧按生产布局自己深遍；生产侧这段在存储层）。
 fn fleet_of(root: &Path) -> Vec<Vec<Event>> {
-    super::super::paths::session_wals_deep(root)
+    super::super::paths::agent_wals_deep(root)
         .into_iter()
         .filter_map(|wal| EventWalStore::open_readonly(&wal).ok())
         .map(|store| store.range(Seq::new(0)))
@@ -72,14 +72,14 @@ fn fleet_of(root: &Path) -> Vec<Vec<Event>> {
 
 /// 读数（**测试专用窄口**）：把路径翻成值后调 [`read`]。
 fn read_path(
-    session_id: &str,
+    agent_id: &str,
     wal: &Path,
     viewer: Option<&str>,
     principal: &str,
     root: &Path,
-) -> Result<super::SessionStats, symbio_platform::kernel::plugin::PluginError> {
+) -> Result<super::AgentStats, symbio_platform::kernel::plugin::PluginError> {
     read(
-        session_id,
+        agent_id,
         facts_of(wal),
         || fleet_of(root),
         viewer,
@@ -90,12 +90,12 @@ fn read_path(
 /// 单会话读数：`storage_root` 固定成 WAL 所在目录本身。
 ///
 /// 于是每个用例都只有一个会话 ⇒ 聚合列读到的就是「一个 WAL」的形状，可与
-/// per-session 各列对照。多会话判据另建目录、不走这个窄口。
+/// per-agent 各列对照。多会话判据另建目录、不走这个窄口。
 ///
 /// 为什么包一层而不是给 21 处调用都加参数：测试要盯的是**各列口径**，
 /// 聚合列的扫描范围由它自己那条判据钉。两件事混在一个入口上，改聚合范围
 /// 就要动 21 处。
-fn read_at(wal: &Path, principal: &str) -> super::SessionStats {
+fn read_at(wal: &Path, principal: &str) -> super::AgentStats {
     let root = wal.parent().expect("WAL 有父目录").to_path_buf();
     read_path("s1", wal, None, principal, &root).expect("读数")
 }
@@ -128,7 +128,7 @@ fn seed(tag: &str) -> PathBuf {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 Verb::Closed,
-                "session/main",
+                "agent/main",
             )
             .with_produced_by(s0)
             .with_cost_ms(1200)
@@ -153,7 +153,7 @@ fn seed(tag: &str) -> PathBuf {
                 EVENT_CHAT_ASSISTANT_FALLBACK,
                 Entity::Scope,
                 Verb::Closed,
-                "session/main",
+                "agent/main",
             )
             .with_produced_by(s1)
             .with_cost_ms(3000)
@@ -191,7 +191,7 @@ fn drop_line(wal: &Path, event_id: &str) {
 /// 造一个有 N 个会话的实例根，每个会话一格 final（同档位 `deep`）。
 ///
 /// 返回 `(实例根, 各会话的 WAL 路径)`。**会话目录 = 存储根的直接子目录**
-/// （`paths::session_dir` 的形状），故意按真布局造——判据要盯的正是
+/// （`paths::agent_dir` 的形状），故意按真布局造——判据要盯的正是
 /// 「扫描范围对不对」，用假布局就照不出范围错。
 fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
     let root = std::env::temp_dir().join(format!("symbio-fleet-{}-{tag}", std::process::id()));
@@ -199,7 +199,7 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
     std::fs::create_dir_all(&root).expect("实例根");
     let mut wals = Vec::new();
     for i in 0..n {
-        let dir = root.join(format!("session-{i}"));
+        let dir = root.join(format!("agent-{i}"));
         std::fs::create_dir_all(&dir).expect("会话目录");
         let wal = dir.join(super::super::paths::V2_WAL_FILE);
         let store = EventWalStore::open(&wal).expect("WAL");
@@ -224,7 +224,7 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
                     EVENT_CHAT_ASSISTANT_FINAL,
                     Entity::Scope,
                     Verb::Closed,
-                    "session/main",
+                    "agent/main",
                 )
                 .with_produced_by(u)
                 .with_cost_ms(100 * (i as u64 + 1)),
@@ -245,10 +245,10 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
 /// ——是「这一格不是本插件的数」：数字在 时延能力包的判据用例，
 /// 组合在 e2e `t28`。
 #[test]
-fn fleet_aggregates_every_session_in_the_instance() {
+fn fleet_aggregates_every_agent_in_the_instance() {
     let (root, wals) = seed_instance("agg", 3);
     let got = read_path(
-        "session-0",
+        "agent-0",
         &wals[0],
         None,
         symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -260,7 +260,7 @@ fn fleet_aggregates_every_session_in_the_instance() {
         got.fleet["wals"], 3,
         "实例下三个会话的 WAL 全部读进来（少一个就是静默漏扫）"
     );
-    assert_eq!(got.fleet["sessions"], 3, "目录里有 WAL 的会话数");
+    assert_eq!(got.fleet["agents"], 3, "目录里有 WAL 的会话数");
     assert!(
         got.fleet.get("by_tier").is_none(),
         "owner 不在 ⇒ 落点整条缺席（空表会让「装配里没有 owner」长得像「这一格本来就是空的」）"
@@ -276,15 +276,15 @@ fn fleet_aggregates_every_session_in_the_instance() {
 /// 递归扫会把 archive 读进来，`wals` 于是虚高、样本混入归档。这条把假 WAL
 /// 塞进 **两层深**的子目录，`wals` 必须不动。
 #[test]
-fn fleet_scan_does_not_descend_into_session_subdirectories() {
+fn fleet_scan_does_not_descend_into_agent_subdirectories() {
     let (root, wals) = seed_instance("shallow", 1);
-    // 会话子目录里再放一个同名文件（形如 `<root>/session-0/tool_archives/v2-events.wal`）
+    // 会话子目录里再放一个同名文件（形如 `<root>/agent-0/tool_archives/v2-events.wal`）
     let nested = wals[0].parent().unwrap().join("tool_archives");
     std::fs::create_dir_all(&nested).expect("子目录");
     std::fs::copy(&wals[0], nested.join(super::super::paths::V2_WAL_FILE)).expect("放假 WAL");
 
     let got = read_path(
-        "session-0",
+        "agent-0",
         &wals[0],
         None,
         symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -304,14 +304,14 @@ fn fleet_scan_does_not_descend_into_session_subdirectories() {
 /// 把 WAL 换成**目录**，连清单都进不了——跳过韧性由存储层的深遍负责
 /// （本用例只钉出口读到的值形状）。
 #[test]
-fn fleet_survives_a_session_whose_wal_cannot_be_opened() {
+fn fleet_survives_a_agent_whose_wal_cannot_be_opened() {
     let (root, wals) = seed_instance("torn", 2);
     // 把第二个会话的 WAL 换成一个**目录**：路径存在但不是文件 ⇒ 不算事实源。
     let _ = std::fs::remove_file(&wals[1]);
     std::fs::create_dir_all(&wals[1]).expect("把 WAL 换成目录");
 
     let got = read_path(
-        "session-0",
+        "agent-0",
         &wals[0],
         None,
         symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -320,8 +320,8 @@ fn fleet_survives_a_session_whose_wal_cannot_be_opened() {
     .expect("读数");
     assert_eq!(got.fleet["wals"], 1, "目录不是事实源：存在性枚举根本不认它");
     assert_eq!(
-        got.fleet["sessions"], 1,
-        "sessions = 清单数（是文件的路径），不是「路径存在」数"
+        got.fleet["agents"], 1,
+        "agents = 清单数（是文件的路径），不是「路径存在」数"
     );
 }
 
@@ -341,7 +341,7 @@ fn fleet_aggregates_the_snapshots_it_is_given() {
     };
     let got = fleet_reading(&facts, &ctx);
     assert_eq!(got["wals"], 2);
-    assert_eq!(got["sessions"], 2, "与 wals 同值：都是交到手里的快照数");
+    assert_eq!(got["agents"], 2, "与 wals 同值：都是交到手里的快照数");
 }
 
 /// **读侧闸**：不给读的人 ⇒ 聚合列是空形状，且**不扫**。
@@ -351,7 +351,7 @@ fn fleet_aggregates_the_snapshots_it_is_given() {
 fn fleet_is_empty_when_the_reader_may_not_read() {
     let (root, wals) = seed_instance("gate", 2);
     let got = read_path(
-        "session-0",
+        "agent-0",
         &wals[0],
         Some(symbio_platform::sdk::authz::PRINCIPAL_MAIN),
         symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -361,7 +361,7 @@ fn fleet_is_empty_when_the_reader_may_not_read() {
     assert_eq!(
         got.fleet,
         serde_json::json!({
-            "wals": 0, "sessions": 0, "turns": 0, "fallbacks": 0,
+            "wals": 0, "agents": 0, "turns": 0, "fallbacks": 0,
         }),
         "不给你读 ⇒ 不扫也不报数：空形状住 owner 那里（本进程不链接 owner，\
          落点整条缺席，与报表列同一降级语义）；满装配下的有据零 / 空由 e2e 与 owner 单测钉"
@@ -404,7 +404,7 @@ fn totals_add_the_owner_rows() {
 
 /// 报表列**没有 owner** 时整条不出现，而不是由读方猜一个空形状。
 ///
-/// 本进程不链接任何 owner（E-009）⇒ `reports()` 为空 ⇒ `SessionStats::reports` 是空表。
+/// 本进程不链接任何 owner（E-009）⇒ `reports()` 为空 ⇒ `AgentStats::reports` 是空表。
 /// 这与迁移前的「读方替 owner 交一份文档写过的空形状」是两种降级语义：空形状会让
 /// 「装配里没有这个 owner」长得像「这一列本来就是空的」；整条缺席才可诊断
 /// （ 理由 3）。
@@ -434,7 +434,7 @@ fn unregistered_reports_are_absent_from_the_exit() {
 ///
 /// - `span` / `conation` / `autonomy` 的落点都由能力包在 `ReportDecl::fleet` 里声明
 ///   （ / ）：本进程不链接它们 ⇒ 登记面没有 fleet 报表 ⇒ 读方既不猜
-///   slot 也不猜落点，出口只有本插件自己的四格（`wals` / `sessions` / `turns` /
+///   slot 也不猜落点，出口只有本插件自己的四格（`wals` / `agents` / `turns` /
 ///   `fallbacks`）。空形状（零 / 空 / `null`）住 owner 那里，由 owner 的单测与
 ///   e2e（`e2e/cases/t36-autonomous-initiator.mjs` 读真实装配的
 ///   `fleet.axes.conation`）钉——「读不出来 ⇒ null」与「没这个 owner」在这里
@@ -443,7 +443,7 @@ fn unregistered_reports_are_absent_from_the_exit() {
 fn fleet_landing_points_are_absent_when_no_owner_is_linked() {
     let (root, wals) = seed_instance("axes", 2);
     let got = read_path(
-        "session-0",
+        "agent-0",
         &wals[0],
         None,
         symbio_platform::sdk::authz::PRINCIPAL_MAIN,
@@ -518,8 +518,8 @@ fn owner_panels_are_assembled_without_reader_side_business_knowledge() {
 //
 // ## 这个机制唯一的失效形态
 //
-// 面板里的每个数都是从**同一份 SessionStats 的其它字段**搬过来的（`panel_of` 的签名
-// 收 `&SessionStats`）。若哪天有人在 `panel_of` 里「顺手重算一遍」，两份口径就能
+// 面板里的每个数都是从**同一份 AgentStats 的其它字段**搬过来的（`panel_of` 的签名
+// 收 `&AgentStats`）。若哪天有人在 `panel_of` 里「顺手重算一遍」，两份口径就能
 // 各自漂移，而**两个数单独看都对**——只有并排比才看得出来。所以这里的判据不验
 // 「面板长什么样」，验「面板里的数 = 列里的数」。
 
@@ -529,7 +529,7 @@ fn panel_matches_the_columns_it_describes() {
     let wal = seed("panel");
     let mut got = read_at(&wal, symbio_platform::sdk::authz::PRINCIPAL_MAIN);
     // 逐档两列的**数**归 owner（本进程不链接 `slo`），而「这些数怎么说」是本插件的排版
-    // 代码（`panel_of` 收 `&SessionStats`）。这里往报表列里交一档合成的行，验的正是那段
+    // 代码（`panel_of` 收 `&AgentStats`）。这里往报表列里交一档合成的行，验的正是那段
     // 排版：面板里的值必须逐字来自列里的值——与 owner 在不在无关，也不会因此造出一份
     // 替身口径。行按 owner 的出口形状（`Vec<TierRow>` 序列化后的 JSON 数组）入表。
     let tiers = vec![TierRow {
@@ -832,7 +832,7 @@ fn stats_recompute_equals_direct_apply() {
     let got = read_at(&wal, symbio_platform::sdk::authz::PRINCIPAL_MAIN);
 
     assert!(got.has_wal);
-    assert_eq!(got.session_id, "s1");
+    assert_eq!(got.agent_id, "s1");
 
     // 读方复算：同一份切片、同一个 as-of，各列各自直接 apply。
     let store = EventWalStore::open_readonly(&wal).unwrap();
@@ -845,7 +845,7 @@ fn stats_recompute_equals_direct_apply() {
     // 进程不链接任何 owner ⇒ `reports()` 为空 ⇒ 这些键整条不出现。**数字**归 owner 的
     // 单测（`crates/symbio-plugin-task/src/readyset.test.rs`、
     // 时延能力包的判据用例、成本能力包的判据用例），
-    // **组合**归 e2e（`t28-session-stats.mjs` / `t31-task-table.mjs`）。在这里补一份
+    // **组合**归 e2e（`t28-agent-stats.mjs` / `t31-task-table.mjs`）。在这里补一份
     // 替身 owner 只会让那些判据变成假绿。
     assert!(
         got.reports.is_empty(),
@@ -960,10 +960,10 @@ fn archival_does_not_shrink_the_readout() {
         .append(
             Event::pending(
                 "v2sc-3",
-                EVENT_SESSION_CONSOLIDATED,
+                EVENT_AGENT_CONSOLIDATED,
                 Entity::Message,
                 Verb::Progressed,
-                "session/main",
+                "agent/main",
             )
             .with_payload(serde_json::json!({
                 "messages": [{ "id": "snap-1" }],
@@ -994,7 +994,7 @@ fn archival_does_not_shrink_the_readout() {
     // 不比它——拿它当「没缩水」的证据会读反：压缩后它本来就该只剩快照之后的部分。
     // 成本 / 时延 / 兜底三列走同一个跨插件读口（`read_shared_view_all` ⇒ `range(0)`），
     // 扫描范围因此与断点列同源：断点列这条判据一旦守住，读口就不会只交窗口那段。
-    // 三列各自的**数**归 owner 的单测，组合归 e2e `t28-session-stats.mjs`——本进程
+    // 三列各自的**数**归 owner 的单测，组合归 e2e `t28-agent-stats.mjs`——本进程
     // 不链接它们，在这里比不出「缩水」。
 }
 
@@ -1055,7 +1055,7 @@ fn declaring_the_owner_reads_everything() {
 fn a_non_owner_reads_nothing_at_all() {
     let wal = seed("gate-nonowner");
     let root = wal.parent().expect("WAL 有父目录").to_path_buf();
-    for viewer in ["session/main", "session/ghost"] {
+    for viewer in ["agent/main", "agent/ghost"] {
         let got = read_path(
             "s1",
             &wal,
@@ -1130,7 +1130,7 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 Verb::Closed,
-                "session/main",
+                "agent/main",
             )
             .with_produced_by(s0)
             .with_cost_ms(1200)
@@ -1159,11 +1159,11 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
         .unwrap();
 
     let root = wal.parent().expect("WAL 有父目录").to_path_buf();
-    let session_principal = symbio_platform::sdk::authz::PRINCIPAL_MAIN;
+    let agent_principal = symbio_platform::sdk::authz::PRINCIPAL_MAIN;
 
     // ① 矩阵内主体（非属主）：读得到——共享内容让这份事实源不再纯私有。
-    let as_member = read_path("s1", &wal, Some("session/main"), session_principal, &root)
-        .expect("矩阵内主体读数");
+    let as_member =
+        read_path("s1", &wal, Some("agent/main"), agent_principal, &root).expect("矩阵内主体读数");
     assert!(as_member.has_wal);
     assert_eq!(
         as_member.checkpoint["event_count"], 3,
@@ -1178,8 +1178,8 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
     );
 
     // ② 矩阵外主体：照旧空切片（fail-closed 不因共享内容松动）。
-    let as_outsider = read_path("s1", &wal, Some("session/ghost"), session_principal, &root)
-        .expect("矩阵外主体读数");
+    let as_outsider =
+        read_path("s1", &wal, Some("agent/ghost"), agent_principal, &root).expect("矩阵外主体读数");
     assert!(as_outsider.has_wal, "有源但不给你看");
     assert_eq!(
         as_outsider.checkpoint["event_count"], 0,
@@ -1194,12 +1194,12 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
     );
 
     // ③ 属主本人：与不声明时逐字一致（闸不是为了把属主挡在外面）。
-    let plain = read_path("s1", &wal, None, session_principal, &root).expect("本机默认读数");
+    let plain = read_path("s1", &wal, None, agent_principal, &root).expect("本机默认读数");
     let as_owner = read_path(
         "s1",
         &wal,
         Some(symbio_plugin_api::PRINCIPAL_USER),
-        session_principal,
+        agent_principal,
         &root,
     )
     .expect("属主读数");
@@ -1216,8 +1216,7 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
     for e in events {
         store2.append(e).unwrap();
     }
-    let denied =
-        read_path("s1", &wal, Some("session/main"), session_principal, &root).expect("读数");
+    let denied = read_path("s1", &wal, Some("agent/main"), agent_principal, &root).expect("读数");
     assert!(
         denied.reports.is_empty() && denied.checkpoint["event_count"] == 0,
         "内容全私有 ⇒ 矩阵内非属主回到空切片（翻面的是可见域，不是别的）"
@@ -1517,7 +1516,7 @@ fn calibration_column_is_absent_when_no_owner_registers_it() {
                         EVENT_MEMORY_CALIBRATED,
                         Entity::Memory,
                         Verb::Asserted,
-                        "session/main",
+                        "agent/main",
                     )
                     .with_produced_by(0)
                     .with_payload(serde_json::json!({
@@ -1631,7 +1630,7 @@ fn transcript_column_surfaces_tool_rows() {
                 EVENT_ARTIFACT_ADDED,
                 Entity::Artifact,
                 Verb::Asserted,
-                "session/main",
+                "agent/main",
             )
             .with_produced_by(0)
             .with_payload(serde_json::json!({ "tool": "vdfs_read", "text": "文件内容" })),
@@ -1692,7 +1691,7 @@ fn the_usage_section_counts_only_measured_responses() {
             "output": 200,
             "calls": 2,
             "by_principal": {
-                "session/main": { "principal": "session/main", "input": 1000, "output": 200, "measured": 1 },
+                "agent/main": { "principal": "agent/main", "input": 1000, "output": 200, "measured": 1 },
                 "sub/worker": { "principal": "sub/worker", "input": 500, "output": 0, "measured": 1 },
             },
         })),
@@ -1744,7 +1743,7 @@ fn the_usage_section_reports_one_row_per_currency() {
     let reports = reports_of(
         Some(serde_json::json!({
             "input": 10, "output": 5, "calls": 1,
-            "by_principal": { "session/main": { "principal": "session/main", "input": 10, "output": 5, "measured": 1 } },
+            "by_principal": { "agent/main": { "principal": "agent/main", "input": 10, "output": 5, "measured": 1 } },
         })),
         Some(serde_json::json!({
             "by_currency": {

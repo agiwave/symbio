@@ -48,7 +48,7 @@ impl HookExecutor {
         &self,
         configs: &[HookConfigEntry],
         event: &HookEvent,
-        _session_id: &str,
+        _agent_id: &str,
         workdir: &str,
     ) -> HookOutput {
         let mut aggregated_output = HookOutput::default();

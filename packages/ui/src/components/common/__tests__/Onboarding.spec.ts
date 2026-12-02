@@ -4,7 +4,7 @@
  *
  * 组件本身只是呈现，但有一条**静默失效**的风险值得钉住：两个动作按钮的导航目标。
  *
- * - 目标地址必须是**认出来的**类别目录（`store.modelDir` / `store.sessionDir`），
+ * - 目标地址必须是**认出来的**类别目录（`store.modelDir` / `store.agentDir`），
  *   而不是写死 `/vdfs/model` —— 段名由后端 provider 决定，写死会在段名变更时
  *   静默跳到一个空目录；
  * - 类别**认不出**时必须退回资源根，绝不把用户丢到一个不存在的地址上；
@@ -34,7 +34,7 @@ import { setVdfsRoot } from '@/schemas/vdfsRoot'
 setVdfsRoot('@vfs')
 
 const MODEL_DIR = '@vfs/model'
-const SESSION_DIR = '@vfs/session'
+const AGENT_DIR = '@vfs/agent'
 
 function arrange(overrides: Record<string, unknown> = {}) {
   const close = vi.fn()
@@ -44,10 +44,10 @@ function arrange(overrides: Record<string, unknown> = {}) {
     open: true,
     systemReady: true,
     modelReady: false,
-    sessionReady: false,
+    agentReady: false,
     hasPending: true,
     modelDir: MODEL_DIR,
-    sessionDir: SESSION_DIR,
+    agentDir: AGENT_DIR,
     close,
     dismiss,
     beginModelSetup,
@@ -88,7 +88,7 @@ describe('Onboarding 导航目标', () => {
     expect(go, '第 3 步必须有可执行入口').toBeTruthy()
     await go!.trigger('click')
 
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/session')
+    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent')
     expect(dismiss).toHaveBeenCalled()
   })
 

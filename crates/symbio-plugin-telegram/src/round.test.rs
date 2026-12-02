@@ -10,15 +10,15 @@ use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeRole,
 use symbio_plugin_api::testkit::EVENT_BUS_RESYNC_MARKER_TYPE;
 use symbio_plugin_api::EVENT_BUS_KIND_SYSTEM;
 
-const SID: &str = "chat-1";
-const SESSION_ADDR: &str = "root/session/chat-1";
+const AID: &str = "chat-1";
+const AGENT_ADDR: &str = "root/agent/chat-1";
 
 /// 身份写 `principal`夹具模仿的是**会话广播面**的帧，`role` 只是读侧残留格。
 fn principal_for(role: NodeRole) -> symbio_plugin_api::principal::Principal {
     use symbio_plugin_api::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("session/main"),
+        NodeRole::Assistant => Principal::from_legacy("agent/main"),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
         NodeRole::System => Principal::from_legacy("system/local"),
     }
@@ -44,40 +44,40 @@ fn assistant(id: &str, status: NodeStatus, content: &str) -> ChatNode {
 // ==================== 地址形状 ====================
 
 #[test]
-fn session_node_itself_is_not_a_message() {
+fn agent_node_itself_is_not_a_message() {
     // 会话节点自身归运行态，不归消息面——认错了会让「会话离开 working」被当成一条消息。
-    let c = change(SESSION_ADDR, serde_json::json!({}));
-    assert!(message_at(SESSION_ADDR, &c).is_none());
+    let c = change(AGENT_ADDR, serde_json::json!({}));
+    assert!(message_at(AGENT_ADDR, &c).is_none());
 }
 
 #[test]
 fn message_dir_is_not_a_message_item() {
-    // 集合目录（`<sid>/message`）不带身份：身份在**地址末段**。
+    // 集合目录（`<aid>/message`）不带身份：身份在**地址末段**。
     let c = change(
-        &format!("{SESSION_ADDR}/{SEG_MESSAGES}"),
+        &format!("{AGENT_ADDR}/{SEG_MESSAGES}"),
         serde_json::json!({}),
     );
-    assert!(message_at(SESSION_ADDR, &c).is_none());
+    assert!(message_at(AGENT_ADDR, &c).is_none());
 }
 
 #[test]
 fn message_item_is_recognised_and_identity_comes_from_the_address() {
     // 载荷里的 `id` 是同一事实的复述；地址才是权威（两者不一致时以地址为准）。
     let c = change(
-        &format!("{SESSION_ADDR}/{SEG_MESSAGES}/m1"),
+        &format!("{AGENT_ADDR}/{SEG_MESSAGES}/m1"),
         serde_json::json!({ "id": "载荷里的旧 id", "role": "assistant" }),
     );
-    let m = message_at(SESSION_ADDR, &c).expect("`<会话>/message/<mid>` 是一条消息");
+    let m = message_at(AGENT_ADDR, &c).expect("`<会话>/message/<mid>` 是一条消息");
     assert_eq!(m.id, "m1");
 }
 
 #[test]
 fn deeper_than_a_message_item_is_not_a_message() {
     let c = change(
-        &format!("{SESSION_ADDR}/{SEG_MESSAGES}/m1/child"),
+        &format!("{AGENT_ADDR}/{SEG_MESSAGES}/m1/child"),
         serde_json::json!({ "id": "m1" }),
     );
-    assert!(message_at(SESSION_ADDR, &c).is_none());
+    assert!(message_at(AGENT_ADDR, &c).is_none());
 }
 
 #[test]
@@ -86,30 +86,30 @@ fn other_collections_are_not_messages() {
     // 那一段，这样新增一类集合时它不需要改。
     for seg in [SEG_INBOX, "memory", "workdir"] {
         let c = change(
-            &format!("{SESSION_ADDR}/{seg}/x1"),
+            &format!("{AGENT_ADDR}/{seg}/x1"),
             serde_json::json!({ "id": "x1" }),
         );
         assert!(
-            message_at(SESSION_ADDR, &c).is_none(),
+            message_at(AGENT_ADDR, &c).is_none(),
             "集合段 `{seg}` 不该被当成消息"
         );
     }
 }
 
 #[test]
-fn another_sessions_message_is_not_ours() {
+fn another_agents_message_is_not_ours() {
     let c = change(
-        "root/session/other/message/m1",
+        "root/agent/other/message/m1",
         serde_json::json!({ "id": "m1" }),
     );
-    assert!(message_at(SESSION_ADDR, &c).is_none());
+    assert!(message_at(AGENT_ADDR, &c).is_none());
 }
 
 #[test]
 fn message_without_payload_is_not_a_message() {
     // 资源信号（标题 / metadata / 创建）是无载荷的——解不出正文就不该造一条消息。
-    let c = VdfsChange::bare(format!("{SESSION_ADDR}/{SEG_MESSAGES}/m1"));
-    assert!(message_at(SESSION_ADDR, &c).is_none());
+    let c = VdfsChange::bare(format!("{AGENT_ADDR}/{SEG_MESSAGES}/m1"));
+    assert!(message_at(AGENT_ADDR, &c).is_none());
 }
 
 // ==================== 正文累积 ====================
@@ -233,7 +233,7 @@ fn aborted_turn_still_yields_its_text() {
 fn bus_frame(kind: &str, payload: Value) -> PluginFrame {
     PluginFrame::data(serde_json::json!({
         "type": "bus_event",
-        "data": { "kind": kind, "session_id": null, "data": payload }
+        "data": { "kind": kind, "agent_id": null, "data": payload }
     }))
 }
 
@@ -262,7 +262,7 @@ fn a_real_change_is_not_a_resync_marker() {
     // 真变更**没有** `type: resync`——两者靠这个字段区分，顺序不可颠倒。
     let frame = bus_frame(
         EVENT_BUS_KIND_VDFS,
-        serde_json::json!({ "path": SESSION_ADDR, "data": null }),
+        serde_json::json!({ "path": AGENT_ADDR, "data": null }),
     );
     assert!(!is_resync(&frame));
 }
@@ -270,9 +270,9 @@ fn a_real_change_is_not_a_resync_marker() {
 // ==================== 会话 id 到地址 ====================
 
 #[test]
-fn session_id_is_only_a_path_segment() {
+fn agent_id_is_only_a_path_segment() {
     // 地址由「根 + 挂载段 + 会话 id」拼成，会话 id 不参与路径语义——一条断言钉住
     // 这个形状，免得哪天有人把 telegram 的 chat_id 拼进更深的层级。
-    let addr = format!("{}/{}/{}", "root", PLUGIN_ID_SESSION, SID);
-    assert_eq!(addr, "root/session/chat-1");
+    let addr = format!("{}/{}/{}", "root", PLUGIN_ID_AGENT, AID);
+    assert_eq!(addr, "root/agent/chat-1");
 }

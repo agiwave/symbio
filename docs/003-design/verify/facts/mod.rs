@@ -177,7 +177,7 @@ pub const AXIS_POLARITIES: &[AxisPolarity] = &[
     },
     AxisPolarity {
         axis: "时域跨度",
-        requires: "cross_session",
+        requires: "cross_agent",
         forbids: "turn_local",
     },
     AxisPolarity {
@@ -1056,12 +1056,12 @@ pub const STAGE_DOCS: &[StageDoc] = &[
         file: "038-多主体与对等承诺.md",
         assigns: &[
             ("event.entity", "commitment"),
-            ("principal", "session/peer-b"),
+            ("principal", "agent/peer-b"),
             ("vis_scope", "thread_private"),
             ("projection", "reputation"),
             ("actor.pattern", "translator"),
         ],
-        fallback: ("principal", "session/main"),
+        fallback: ("principal", "agent/main"),
     },
     StageDoc {
         id: "S09",
@@ -1114,7 +1114,7 @@ pub const STAGE_DOCS: &[StageDoc] = &[
         assigns: &[
             ("event.entity", "commitment"),
             ("event.verb", "asserted"),
-            ("principal", "session/market"),
+            ("principal", "agent/market"),
             ("vis_scope", "public"),
             ("projection", "reputation"),
         ],
@@ -1197,7 +1197,7 @@ pub const COGNITIVE_DEMANDS: &[CognitiveDemand] = &[
     CognitiveDemand {
         id: "C11",
         name: "跨主体借用他人认知（人 → 智能体）",
-        assignments: &[("principal", "session/helper"), ("vis_scope", "shared")],
+        assignments: &[("principal", "agent/helper"), ("vis_scope", "shared")],
         stage: "S08",
     },
     CognitiveDemand {

@@ -28,7 +28,7 @@ export const FACES = [
   { id: 'dialog', label: '对话主径（流式呈现 · 失败收敛 · 恢复轮）' },
   { id: 'tools', label: '工具调用与反馈回路' },
   { id: 'compression', label: '压缩与长会话归档' },
-  { id: 'session', label: '会话生命周期（多轮 / 长驻 / 统计）' },
+  { id: 'agent', label: '会话生命周期（多轮 / 长驻 / 统计）' },
 ]
 
 /** `inMock` 证明该字段真的住在对应夹具里；`usage` 用来反向扫用例。 */
@@ -138,7 +138,7 @@ export const KINDS = [
 export const CELLS = [
   // ── dialog ──────────────────────────────────────────────────────────
   { kind: 'llm.status', face: 'dialog', cases: ['t5', 't53', 't101'] },
-  { kind: 'llm.failTimes', face: 'dialog', na: '瞬时失败的重试语义由 `llm.status` 的多轮失败用例覆盖；`failTimes` 的独有形态是「同一会话第 N 轮坏」，落在 session 面（t47）' },
+  { kind: 'llm.failTimes', face: 'dialog', na: '瞬时失败的重试语义由 `llm.status` 的多轮失败用例覆盖；`failTimes` 的独有形态是「同一会话第 N 轮坏」，落在 agent 面（t47）' },
   { kind: 'llm.rateLimit', face: 'dialog', cases: ['t50'] },
   { kind: 'llm.latencyMs', face: 'dialog', cases: ['t52'] },
   { kind: 'llm.chunkJitterMs', face: 'dialog', cases: ['t52'] },
@@ -190,17 +190,17 @@ export const CELLS = [
   { kind: 'mcp.initialize_failure', face: 'compression', na: '压缩面不持有 MCP 连接' },
   { kind: 'mcp.tool_delay', face: 'compression', na: '压缩面不持有 MCP 连接' },
 
-  // ── session ─────────────────────────────────────────────────────────
-  { kind: 'llm.status', face: 'session', cases: ['t28'] },
-  { kind: 'llm.failTimes', face: 'session', cases: ['t47'] },
-  { kind: 'llm.rateLimit', face: 'session', na: '限流状态不进入会话账本；t50 已从用户可见面钉「被限又自己缓过来」' },
-  { kind: 'llm.latencyMs', face: 'session', na: '延迟不改变会话账本；长驻稳定性由 t47 覆盖' },
-  { kind: 'llm.chunkJitterMs', face: 'session', na: '抖动不改变会话账本；长驻稳定性由 t47 覆盖' },
-  { kind: 'llm.stallAfter', face: 'session', na: '停顿不改变会话账本；超时收敛由 t52 覆盖' },
-  { kind: 'llm.dropAfter', face: 'session', na: '断流后的续轮由 t49 ④（恢复轮）覆盖；会话生命周期面没有独有的断流形态' },
-  { kind: 'llm.malformed', face: 'session', na: '脏帧在解析层统一处理；t51 已覆盖，会话面无独立形态' },
-  { kind: 'mcp.tool_error', face: 'session', na: 'MCP 错误经工具反馈投影进转写；t6 的断言已从生产读出口取会话终态' },
-  { kind: 'mcp.disconnect', face: 'session', na: 'MCP 客户端只在工具面；会话账本只记录结果，不持有连接' },
-  { kind: 'mcp.initialize_failure', face: 'session', na: '握手失败发生在插件装配期，不进入会话账本' },
-  { kind: 'mcp.tool_delay', face: 'session', na: '工具延迟不改变会话账本' },
+  // ── agent ─────────────────────────────────────────────────────────
+  { kind: 'llm.status', face: 'agent', cases: ['t28'] },
+  { kind: 'llm.failTimes', face: 'agent', cases: ['t47'] },
+  { kind: 'llm.rateLimit', face: 'agent', na: '限流状态不进入会话账本；t50 已从用户可见面钉「被限又自己缓过来」' },
+  { kind: 'llm.latencyMs', face: 'agent', na: '延迟不改变会话账本；长驻稳定性由 t47 覆盖' },
+  { kind: 'llm.chunkJitterMs', face: 'agent', na: '抖动不改变会话账本；长驻稳定性由 t47 覆盖' },
+  { kind: 'llm.stallAfter', face: 'agent', na: '停顿不改变会话账本；超时收敛由 t52 覆盖' },
+  { kind: 'llm.dropAfter', face: 'agent', na: '断流后的续轮由 t49 ④（恢复轮）覆盖；会话生命周期面没有独有的断流形态' },
+  { kind: 'llm.malformed', face: 'agent', na: '脏帧在解析层统一处理；t51 已覆盖，会话面无独立形态' },
+  { kind: 'mcp.tool_error', face: 'agent', na: 'MCP 错误经工具反馈投影进转写；t6 的断言已从生产读出口取会话终态' },
+  { kind: 'mcp.disconnect', face: 'agent', na: 'MCP 客户端只在工具面；会话账本只记录结果，不持有连接' },
+  { kind: 'mcp.initialize_failure', face: 'agent', na: '握手失败发生在插件装配期，不进入会话账本' },
+  { kind: 'mcp.tool_delay', face: 'agent', na: '工具延迟不改变会话账本' },
 ]

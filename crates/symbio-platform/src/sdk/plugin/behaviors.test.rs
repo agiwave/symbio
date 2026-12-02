@@ -67,7 +67,7 @@ fn the_collected_capability_lands_its_fact() {
     let env = EffectEnv {
         anchor: "t1",
         user_seq: 9,
-        principal: "session/a",
+        principal: "agent/a",
         source: "user",
         snapshot: &[],
         applied: &[],

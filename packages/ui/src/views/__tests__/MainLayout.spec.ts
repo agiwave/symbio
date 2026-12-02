@@ -10,8 +10,8 @@
  *   「关掉确认框」和「打开速查表」，用户看到的是焦点乱跳）；
  * - **`when` 不成立 ⇒ 不吞键**：会话挂载点没认出来时 `Cmd+N` 必须原样还给浏览器，
  *   而不是变成一条什么都不做的死键；
- * - 新建会话的目标地址是**认出来的**（`ensureSessionMountDir`），不是写死的
- *   `/vdfs/session`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
+ * - 新建会话的目标地址是**认出来的**（`ensureAgentMountDir`），不是写死的
+ *   `/vdfs/agent`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
  *
  * ⚠️ 每个用例都必须 `unmount`：登记表是模块级单例，上一用例留下的绑定会
  * 在本用例里先命中（注册序即优先级），于是「第一条命中」永远属于上一个组件实例。
@@ -22,28 +22,28 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 const hoisted = vi.hoisted(() => ({
   push: vi.fn(),
   maybeOpen: vi.fn(),
-  ensureSessionMountDir: vi.fn(),
-  sessionDir: '@vfs/session' as string | null,
-  sessionsState: { sessionSpace: '', list: [] as Array<{ id: string }> },
+  ensureAgentMountDir: vi.fn(),
+  agentDir: '@vfs/agent' as string | null,
+  agentsState: { agentSpace: '', list: [] as Array<{ id: string }> },
 }))
 
 vi.mock('vue-router', () => ({
   RouterView: { name: 'RouterView', render: () => null },
   useRouter: () => ({ push: hoisted.push }),
 }))
-vi.mock('@/stores/sessionTranscriptSync', () => ({
-  startSessionTranscriptSync: vi.fn(),
-  stopSessionTranscriptSync: vi.fn(),
+vi.mock('@/stores/agentTranscriptSync', () => ({
+  startAgentTranscriptSync: vi.fn(),
+  stopAgentTranscriptSync: vi.fn(),
   registerTranscriptMount: vi.fn(),
 }))
-vi.mock('@/stores/sessionNodeSync', () => ({
-  startSessionNodeSync: vi.fn(),
-  stopSessionNodeSync: vi.fn(),
-  registerSessionMount: vi.fn(),
+vi.mock('@/stores/agentNodeSync', () => ({
+  startAgentNodeSync: vi.fn(),
+  stopAgentNodeSync: vi.fn(),
+  registerAgentMount: vi.fn(),
 }))
-vi.mock('@/stores/sessionInboxSync', () => ({
-  startSessionInboxSync: vi.fn(),
-  stopSessionInboxSync: vi.fn(),
+vi.mock('@/stores/agentInboxSync', () => ({
+  startAgentInboxSync: vi.fn(),
+  stopAgentInboxSync: vi.fn(),
   registerInboxMount: vi.fn(),
 }))
 vi.mock('@/services/completionChime', () => ({ setChimeSettingsSource: vi.fn() }))
@@ -77,19 +77,19 @@ vi.mock('@/services/vdfs', () => ({
   })),
   listVdfs: vi.fn(async () => ({ items: [] })),
   // 会话空间登记前会 stat 一次节点自述，确认它真是会话挂载点。
-  statVdfs: vi.fn(async () => ({ new_type: { ext: 'session' } })),
+  statVdfs: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
 }))
 // 会话挂载点：Cmd+N 的前提。让它由用例决定认不认得出来。
 vi.mock('@/services/vdfsScheme', () => ({
-  ensureSessionMountDir: () =>
-    hoisted.sessionDir === null
+  ensureAgentMountDir: () =>
+    hoisted.agentDir === null
       ? Promise.reject(new Error('会话挂载点未找到'))
-      : Promise.resolve(hoisted.sessionDir),
+      : Promise.resolve(hoisted.agentDir),
 }))
 vi.mock('@/services/home', () => ({ getWorkspacePath: vi.fn(async () => ({ path: '/tmp/w' })) }))
-vi.mock('@/stores/sessions', async () => {
+vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
-  const store = reactive(hoisted.sessionsState)
+  const store = reactive(hoisted.agentsState)
   Object.assign(store, {
     refreshList: vi.fn(),
     hasMessage: vi.fn(),
@@ -98,9 +98,9 @@ vi.mock('@/stores/sessions', async () => {
     applyInboxItem: vi.fn(),
     removeInboxItem: vi.fn(),
     refreshInbox: vi.fn(),
-    setSessionSpace: vi.fn(),
+    setAgentSpace: vi.fn(),
   })
-  return { useSessionsStore: () => store }
+  return { useAgentsStore: () => store }
 })
 vi.mock('@/stores/soundSettings', () => ({
   useSoundSettingsStore: () => ({ isKindEnabled: vi.fn(), volume: 0.5 }),
@@ -113,11 +113,11 @@ import MainLayout from '../MainLayout.vue'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import HotkeySheet from '@/components/common/HotkeySheet.vue'
 import { setVdfsRoot } from '@/schemas/vdfsRoot'
-import { registerSessionMount, stopSessionNodeSync } from '@/stores/sessionNodeSync'
-import { registerTranscriptMount, stopSessionTranscriptSync } from '@/stores/sessionTranscriptSync'
-import { registerInboxMount, stopSessionInboxSync } from '@/stores/sessionInboxSync'
+import { registerAgentMount, stopAgentNodeSync } from '@/stores/agentNodeSync'
+import { registerTranscriptMount, stopAgentTranscriptSync } from '@/stores/agentTranscriptSync'
+import { registerInboxMount, stopAgentInboxSync } from '@/stores/agentInboxSync'
 import { statVdfs } from '@/services/vdfs'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 
 setVdfsRoot('@vfs')
 
@@ -150,15 +150,15 @@ async function bench() {
 beforeEach(() => {
   hoisted.push.mockClear()
   hoisted.maybeOpen.mockClear()
-  hoisted.sessionsState.sessionSpace = ''
-  hoisted.sessionsState.list.length = 0
+  hoisted.agentsState.agentSpace = ''
+  hoisted.agentsState.list.length = 0
   vi.mocked(statVdfs).mockClear()
-  vi.mocked(registerSessionMount).mockClear()
+  vi.mocked(registerAgentMount).mockClear()
   vi.mocked(registerTranscriptMount).mockClear()
   vi.mocked(registerInboxMount).mockClear()
-  vi.mocked(stopSessionNodeSync).mockClear()
-  vi.mocked(stopSessionTranscriptSync).mockClear()
-  vi.mocked(stopSessionInboxSync).mockClear()
+  vi.mocked(stopAgentNodeSync).mockClear()
+  vi.mocked(stopAgentTranscriptSync).mockClear()
+  vi.mocked(stopAgentInboxSync).mockClear()
 })
 
 afterEach(() => {
@@ -184,18 +184,18 @@ describe('实时订阅登记', () => {
     const w = await bench()
     expect(statVdfs).not.toHaveBeenCalled()
 
-    const sessionStore = useSessionsStore() as unknown as {
-      sessionSpace: string
+    const agentStore = useAgentsStore() as unknown as {
+      agentSpace: string
       list: Array<{ id: string }>
     }
-    sessionStore.sessionSpace = '@vfs/session'
-    sessionStore.list.push({ id: 's1' })
+    agentStore.agentSpace = '@vfs/agent'
+    agentStore.list.push({ id: 's1' })
     await flushPromises()
 
-    expect(statVdfs).toHaveBeenCalledWith(expect.anything(), '@vfs/session')
-    expect(registerSessionMount).toHaveBeenCalledWith('@vfs/session')
-    expect(registerTranscriptMount).toHaveBeenCalledWith('@vfs/session')
-    expect(registerInboxMount).toHaveBeenCalledWith('@vfs/session')
+    expect(statVdfs).toHaveBeenCalledWith(expect.anything(), '@vfs/agent')
+    expect(registerAgentMount).toHaveBeenCalledWith('@vfs/agent')
+    expect(registerTranscriptMount).toHaveBeenCalledWith('@vfs/agent')
+    expect(registerInboxMount).toHaveBeenCalledWith('@vfs/agent')
     w.unmount()
   })
 
@@ -203,9 +203,9 @@ describe('实时订阅登记', () => {
     const w = await bench()
     w.unmount()
 
-    expect(stopSessionTranscriptSync).toHaveBeenCalledTimes(1)
-    expect(stopSessionNodeSync).toHaveBeenCalledTimes(1)
-    expect(stopSessionInboxSync).toHaveBeenCalledTimes(1)
+    expect(stopAgentTranscriptSync).toHaveBeenCalledTimes(1)
+    expect(stopAgentNodeSync).toHaveBeenCalledTimes(1)
+    expect(stopAgentInboxSync).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -286,17 +286,17 @@ describe('全局键（外壳这张表）', () => {
     const w = await bench()
 
     await press(w, { key: 'n', ctrlKey: true })
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/session')
+    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent')
   })
 
   it('★ 会话挂载点认不出 ⇒ 键仍归应用（不把 Ctrl+N 还给浏览器弹新窗口），但不导航', async () => {
-    hoisted.sessionDir = null
+    hoisted.agentDir = null
     const w = await bench()
 
     const evt = await press(w, { key: 'n', ctrlKey: true })
     expect(evt.defaultPrevented).toBe(true)
     expect(hoisted.push).not.toHaveBeenCalled()
 
-    hoisted.sessionDir = '@vfs/session'
+    hoisted.agentDir = '@vfs/agent'
   })
 })

@@ -2,7 +2,7 @@
 //!
 //! | 面 | 用在哪 | 谁读 |
 //! |---|---|---|
-//! | 视图（`ViewDecl` + `shared_views`） | `reputation.ledger`：各主体的 `offered` / `kept` / `broken` / `score` | 本包的淘汰贡献者、`session` 的声誉列 |
+//! | 视图（`ViewDecl` + `shared_views`） | `reputation.ledger`：各主体的 `offered` / `kept` / `broken` / `score` | 本包的淘汰贡献者、`agent` 的声誉列 |
 //!
 //! 一条折叠、两个读者——搬出 `sdk` 之后，两处读的是**同一条算式**：闸门与出口各自算一遍
 //! 迟早漂移成「淘汰说这一行负分、面板说它守约」（同一个病），而错的若是声誉表，
@@ -13,7 +13,7 @@
 //! 归属按声明 `@principal` 由会话装配解析。`PLUGIN.yml` 里因此仍没有 `shared_events`——
 //! 裁决单消费方，名字随本包走。
 //!
-//! 没有工具、没有路由、没有行为、没有新端口——`kernel` / `sdk` / `loop` / `session` 一行
+//! 没有工具、没有路由、没有行为、没有新端口——`kernel` / `sdk` / `loop` / `agent` 一行
 //! 都不动，两处读者只是把「类型读 core 的折叠」换成「按名字读 owner 的折叠」。
 //!
 //! ## 为什么它有 `Plugin` 实现却没有工具与路由

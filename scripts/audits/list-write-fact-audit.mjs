@@ -3,7 +3,7 @@
  * list-write-fact-audit — 列表写原语的**结构性**判定
  *
  *  的目标态**已经落地**：`MessageChange` +
- * `apply`（`chat_session/write.rs`）是消息列表的唯一写入口，顺序反转成
+ * `apply`（`chat_agent/write.rs`）是消息列表的唯一写入口，顺序反转成
  * 「先落事实，列表是折叠出来的」，「改了列表却没落事实」由**类型**表达不出来。
  * 因此本守卫从过渡期的「就地登记」（v1，指令行 + pending 棘轮）升级为**结构性判定**
  * （v2）——它不再问「你登记了吗」，它问「结构还对吗」。这次升级是**换职责，不是过渡**：
@@ -14,9 +14,9 @@
  *
  * ## 判定口径
  *
- * 扫描 session 插件的非测试 Rust 源码：
+ * 扫描 agent 插件的非测试 Rust 源码：
  *
- * 1. **节点级写原语**（`append_messages`）只能在 `chat_session/write.rs` 内被调用
+ * 1. **节点级写原语**（`append_messages`）只能在 `chat_agent/write.rs` 内被调用
  *    ——那里是原语的实现与 `apply` 的唯一汇聚点。在外面出现 ⇒ **LWF-001**：
  *    绕过了唯一写入口，落不落事实全凭自觉，正是  要消灭的形态。
  * 2. **列表级取代原语**（`replace_all`）出了 `write.rs`，必须在 ±NEAR 行内带着
@@ -37,7 +37,7 @@
  * 逐条钉住每个分支（含窗口边界）。
  *
  * 用法：
- *   node scripts/audits/list-write-fact-audit.mjs              # 审计 crates/symbio-plugin-session/src
+ *   node scripts/audits/list-write-fact-audit.mjs              # 审计 crates/symbio-plugin-agent/src
  *   node scripts/audits/list-write-fact-audit.mjs ROOT=<dir>   # 审计指定目录（回归测试用）
  *
  * 退出码：0 = 通过；1 = 发现违规。
@@ -76,7 +76,7 @@ const PORT_CALL_RE = /\bport\s*\.\s*replace_all\s*\(/
 const WAIVER_RE = /\/\/\s*list-write-fact-allow\s+LWF-002\s*:\s*(\S.*)$/
 
 /** 唯一写入口所在文件（相对扫描根的路径以此为尾）。 */
-const WRITER_SUFFIX = `chat_session${path.sep}write.rs`
+const WRITER_SUFFIX = `chat_agent${path.sep}write.rs`
 
 /** 寄存锚与调用点的最大距离（行）。压缩现场的寄存赋值紧贴调用点（当前 9 行）；
  *  取窄不取宽：锚离得远，说明它多半不是这一次调用的锚。 */
@@ -111,14 +111,14 @@ function audit(root, prefix = '') {
       if (NODE_PRIMITIVES.includes(fn)) {
         violations.push(
           `LWF-001 ${rel}:${call.line}  节点级写原语 \`${fn}\` 绕过了唯一写入口：${call.text}\n` +
-            '        改走 `MessageChange` + `apply`（chat_session/write.rs）——列表变更只有经它才落事实',
+            '        改走 `MessageChange` + `apply`（chat_agent/write.rs）——列表变更只有经它才落事实',
         )
         continue
       }
       // 端口转发（`self.port.replace_all`）不是原语本身：真正落库的动作在地址面
       // 另一端执行，锚的义务属于**逻辑调用方**（压缩现场）。
       if (PORT_CALL_RE.test(call.text)) continue
-      // 地址面中继无锚可持：它拿不到 `SessionContext`，寄存发生在调用方。
+      // 地址面中继无锚可持：它拿不到 `AgentContext`，寄存发生在调用方。
       if (WAIVER_RE.test(call.text) || (call.line > 1 && WAIVER_RE.test(lines[call.line - 2]))) continue
       // 取代原语：找寄存锚（剥注释的窗口——注释里提「寄存」不算寄存）。
       const lo = Math.max(0, call.line - 1 - NEAR)
@@ -128,7 +128,7 @@ function audit(root, prefix = '') {
         violations.push(
           `LWF-002 ${rel}:${call.line}  取代原语 \`replace_all\` 没有寄存锚（±${NEAR} 行内找不到 ` +
             '`consolidated = Some(...)` 的真实赋值）：' + call.text + '\n' +
-            '        压缩现场不持写者令牌，取代事实必须寄存给 `SessionContext::consolidated`、由下一幕接缝（`turn_exec::run_seam`）落格',
+            '        压缩现场不持写者令牌，取代事实必须寄存给 `AgentContext::consolidated`、由下一幕接缝（`turn_exec::run_seam`）落格',
         )
       }
     }
@@ -147,12 +147,12 @@ function audit(root, prefix = '') {
 }
 
 const rootArg = process.argv.find((a) => a.startsWith('ROOT='))
-// 写原语与中继在 session；取代原语的**逻辑调用点**（压缩现场）在 loop——
+// 写原语与中继在 agent；取代原语的**逻辑调用点**（压缩现场）在 loop——
 // 两棵树一起扫，锚才真的有人看。`ROOT=` 供回归测试指向夹具树。
 const roots = rootArg
   ? [{ dir: path.resolve(rootArg.slice(5)), prefix: '' }]
   : [
-      { dir: path.join(repoRoot, 'crates', 'symbio-plugin-session', 'src'), prefix: 'session' },
+      { dir: path.join(repoRoot, 'crates', 'symbio-plugin-agent', 'src'), prefix: 'agent' },
       { dir: path.join(repoRoot, 'crates', 'symbio-providers', 'src', 'orchestrator'), prefix: 'loop' },
     ]
 for (const { dir } of roots) {

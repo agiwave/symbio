@@ -16,7 +16,6 @@ import {
   VDFS_EXT_MARKDOWN,
   VDFS_EXT_MESSAGE,
   VDFS_EXT_ROOM,
-  VDFS_EXT_SESSION,
   VDFS_EXT_TEXT,
   VDFS_KIND_INBOX,
   VDFS_KIND_MESSAGES,
@@ -30,7 +29,7 @@ import {
  *
  * - `dir`        目录 → 中栏列表 / 树
  * - `form`       定义驱动表单（解析 node.schema）
- * - `session`    会话工作区
+ * - `agent`    会话工作区
  * - `room`       群聊房间工作区（消息流 + 成员 + 输入面，与会话同构）
  * - `agent`      智能体对话工作区（节点流 + 输入面，与 room 同构）
  * - `message`    单条对话消息（**转写列表项**的只读视图）
@@ -41,7 +40,7 @@ import {
 export type VdfsRenderer =
   | 'dir'
   | 'form'
-  | 'session'
+  | 'agent'
   | 'room'
   | 'agent'
   | 'message'
@@ -113,13 +112,13 @@ export function isMessageExt(ext: string | null | undefined): boolean {
 }
 
 /** 节点的项级类型是不是会话（ext 判据的唯一出处，框架层只问这个谓词）。 */
-export function isSessionExt(ext: string | null | undefined): boolean {
-  return ext === VDFS_EXT_SESSION
+export function isAgentExt(ext: string | null | undefined): boolean {
+  return ext === VDFS_EXT_AGENT
 }
 
 /** 该节点是不是一个会话（列表筛选 / 挂载点认领共用同一判据）。 */
-export function isSessionNode(node: VdfsNode): boolean {
-  return isSessionExt(vdfsExtOf(node))
+export function isAgentNode(node: VdfsNode): boolean {
+  return isAgentExt(vdfsExtOf(node))
 }
 
 /** 会话内部的转写段（按 `kind` 认，不按展示段名）。 */
@@ -138,7 +137,7 @@ export function isInboxSeg(node: { kind?: string }): boolean {
  * = 文本缓冲类 ∪ `form` ∪ `appearance`：表单字段值同样取自正文（`vdfs/read` 的
  * `text`，前端 parse 成对象后作为显式入参交给渲染器）；外观面板的偏好值来自
  * `ui_prefs` 的配置文档（一份 JSON 正文），同样必须先读。
- * 其余（`dir` / `session` / `room` / `market` / `fallback`）各有自己的数据来源——
+ * 其余（`dir` / `agent` / `room` / `market` / `fallback`）各有自己的数据来源——
  * 会话与房间读的是「整份工作区载荷」（消息 / 成员 / 候选），由渲染器自己按地址
  * 取一次并自管加载态，机制替它们读正文只会多出一份白读的数据和第二个失败态；
  * 市场的候选随 `new_type.schema` 下发（见 `rendererReadsNodeSchema`），替它们读正文
@@ -162,13 +161,10 @@ export function rendererPayloadIsText(r: VdfsRenderer): boolean {
 /** 扩展名 → 渲染器（**唯一的硬编码表**，纯 UI 约定） */
 const EXT_RENDERERS: Record<string, VdfsRenderer> = {
   [VDFS_EXT_FORM]: 'form',
-  [VDFS_EXT_SESSION]: 'session',
-  // 群聊房间：与 `session` 同一形态的工作区（消息流 + 成员 + 输入面）。
+  [VDFS_EXT_AGENT]: 'agent',
+  // 群聊房间：与 `agent` 同一形态的工作区（消息流 + 成员 + 输入面）。
   // `form` 只留给新建草稿，房间本身是工作区资源。
   [VDFS_EXT_ROOM]: 'room',
-  // 智能体条目：与 `room` 同一形态的工作区（一段对话 + 输入面），差别只在
-  // 成员固定为「我 + 这个智能体」。
-  [VDFS_EXT_AGENT]: 'agent',
   // 消息是**只读列表项**（访问位只有 `r`）：专用只读视图按 `attributes` 展示
   // 角色 / 类型 / 状态 / 错误，正文取节点内容——与「正文在内容、结构在 attributes」
   // 的分工一一对应。正文是文本缓冲，由 `useVdfs` 的一次 `read` 填充。

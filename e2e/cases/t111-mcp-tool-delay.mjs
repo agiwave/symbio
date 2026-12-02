@@ -10,7 +10,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   assertEq,
@@ -58,18 +58,18 @@ export default defineCase('T111 MCP 工具超时：按 server 配置的读超时
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '慢一下 mock 服务', provider: PROVIDER_ID, session: 'e2e-t111' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '慢一下 mock 服务', provider: PROVIDER_ID, agent: 'e2e-t111' });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('等太久'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t111',
+      agent: 'e2e-t111',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t111');
+    const msgs = await readAgentMessages(api, 'e2e-t111');
     assertTranscriptInvariants(msgs, 'T111');
     const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
     assert(tc, '应有 tool_call 节点');

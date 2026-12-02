@@ -16,43 +16,43 @@ use symbio_plugin_api::PATH;
 /// 会话存储根**只**来自构造时父插件经 `PLUGIN_DIR` 告知的插件目录——
 /// **不读全局 homedir**（那在子智能体里会指错作用域）。
 #[test]
-fn test_session_storage_dir_comes_from_plugin_dir() {
-    let root = std::env::temp_dir().join("symbio-test-session-storage");
-    let plugin = SessionPlugin::new(
+fn test_agent_storage_dir_comes_from_plugin_dir() {
+    let root = std::env::temp_dir().join("symbio-test-agent-storage");
+    let plugin = AgentPlugin::new(
         None,
-        SessionConfig::default(),
-        PluginDir::at(&root, PLUGIN_ID_SESSION),
+        AgentConfig::default(),
+        PluginDir::at(&root, PLUGIN_ID_AGENT),
     );
     let actual = plugin.config_file.dir().dir().to_path_buf();
     assert_eq!(actual, root, "存储根必须等于被传入的插件目录");
     assert!(actual.is_absolute(), "必须是绝对路径: {}", actual.display());
 }
 
-/// 验证 SessionConfig 不再包含已删除的死字段：
+/// 验证 AgentConfig 不再包含已删除的死字段：
 /// - `storage_dir`（存储根 = 本插件自己的目录，经 `PLUGIN_DIR` 告知）
-/// - `session_id`（零消费者；id 由会话目录名决定，配置内自指冗余）
+/// - `agent_id`（零消费者；id 由会话目录名决定，配置内自指冗余）
 #[test]
-fn test_session_config_has_no_dead_fields() {
-    let cfg = SessionConfig::default();
+fn test_agent_config_has_no_dead_fields() {
+    let cfg = AgentConfig::default();
     let json = serde_json::to_value(&cfg).unwrap();
-    for key in ["storage_dir", "session_id"] {
+    for key in ["storage_dir", "agent_id"] {
         assert!(
             json.get(key).is_none(),
-            "SessionConfig 不应再包含 {key} 字段, got: {json}"
+            "AgentConfig 不应再包含 {key} 字段, got: {json}"
         );
     }
 }
 
-/// 验证从含旧字段的配置反序列化时，未知键被静默忽略（旧 session_config.json
+/// 验证从含旧字段的配置反序列化时，未知键被静默忽略（旧 agent_config.json
 /// 无需迁移即可继续加载）。
 #[test]
-fn test_session_config_deserialize_ignores_legacy_keys() {
+fn test_agent_config_deserialize_ignores_legacy_keys() {
     let json = serde_json::json!({
         "storage_dir": "/tmp/should_be_ignored",
-        "session_id": "stale-id-should-be-ignored",
+        "agent_id": "stale-id-should-be-ignored",
         "max_messages": 42,
     });
-    let cfg: SessionConfig = serde_json::from_value(json).unwrap();
+    let cfg: AgentConfig = serde_json::from_value(json).unwrap();
     assert_eq!(cfg.max_messages, 42, "max_messages 应被正确反序列化");
 }
 
@@ -62,18 +62,18 @@ fn test_session_config_deserialize_ignores_legacy_keys() {
 // 裁决与去处见。这里曾有的两条契约测试（0 → None 的翻译、默认值 =
 // 不限制）随被测对象一起删除，不是覆盖丢失。
 
-// ==================== 配置文档（`<根>/session/PLUGIN.yml`） ====================
+// ==================== 配置文档（`<根>/agent/PLUGIN.yml`） ====================
 
-// ==================== 配置文档（`<根>/session/PLUGIN.yml`） ====================
+// ==================== 配置文档（`<根>/agent/PLUGIN.yml`） ====================
 
-/// **定义与配置同源**：面板字段的默认值一律来自 `SessionConfig::default()`，
+/// **定义与配置同源**：面板字段的默认值一律来自 `AgentConfig::default()`，
 /// 且 serde 默认值函数与 `Default` impl 不漂移（两处各自书写必然漂移）。
 ///
 /// 遍历**全部**分区——定义是多分区的（基础 / 上下文与工具 / 记忆 / 对话面机制 /
 /// 自主与学习），只看 `sections[0]` 会让后面四个分区的默认值无人看守。
 #[test]
-fn config_definition_defaults_come_from_session_config() {
-    let defaults = serde_json::to_value(SessionConfig::default()).unwrap();
+fn config_definition_defaults_come_from_agent_config() {
+    let defaults = serde_json::to_value(AgentConfig::default()).unwrap();
     let def = config_definition();
     let mut checked = 0usize;
     for f in def.sections.iter().flat_map(|s| &s.fields) {
@@ -84,42 +84,41 @@ fn config_definition_defaults_come_from_session_config() {
             .unwrap_or_else(|| panic!("字段 {} 缺少 default", f.key));
         let actual = defaults
             .get(&f.key)
-            .unwrap_or_else(|| panic!("SessionConfig 不存在字段 {}", f.key));
+            .unwrap_or_else(|| panic!("AgentConfig 不存在字段 {}", f.key));
         assert_eq!(
             &declared, actual,
-            "面板 {}.default={declared} 与 SessionConfig::default().{}={actual} 不一致",
+            "面板 {}.default={declared} 与 AgentConfig::default().{}={actual} 不一致",
             f.key, f.key
         );
     }
     assert!(checked > 0, "会话配置必须有字段");
 
-    let from_empty: SessionConfig =
-        serde_json::from_str("{}").expect("空对象应能反序列化出默认配置");
+    let from_empty: AgentConfig = serde_json::from_str("{}").expect("空对象应能反序列化出默认配置");
     assert_eq!(
         serde_json::to_value(&from_empty).unwrap(),
         defaults,
-        "SessionConfig 的 serde 默认值与 Default impl 漂移了（两处各自书写）"
+        "AgentConfig 的 serde 默认值与 Default impl 漂移了（两处各自书写）"
     );
 }
 
-/// **覆盖判据**：面板定义必须登记 `SessionConfig` 的**每一个**字段——键集合
+/// **覆盖判据**：面板定义必须登记 `AgentConfig` 的**每一个**字段——键集合
 /// **完全相等**，无豁免。
 ///
 /// ## 为什么「少一个字段」是要害，不是样式问题
 ///
 /// 少登记的字段就是「能力在后端存在、产品里既设不了也看不见」：`skill_compile_enabled`
 /// （技能编译）与 `conation_enabled`（自主层）这两个**高阶能力的开关**曾长期
-/// 只躺在 `session/PLUGIN.yml` 里，前端设置页没有任何控件——用户根本开不了它们，
+/// 只躺在 `agent/PLUGIN.yml` 里，前端设置页没有任何控件——用户根本开不了它们，
 /// 于是那些能力的「存在」在导航层不可达，等于虚假实现。
 ///
-/// 判据与 [`config_definition_defaults_come_from_session_config`] 分工：那条查
+/// 判据与 [`config_definition_defaults_come_from_agent_config`] 分工：那条查
 /// 「同名字段的默认值一致」，本条查「字段一个不少、也不多、不重复」。两条都过，
 /// 才成立「定义 = 配置的完整镜像」。
 ///
-/// 反向也查：声明了 `SessionConfig` 不存在的字段 ⇒ 保存时该字段必然失败（后端
+/// 反向也查：声明了 `AgentConfig` 不存在的字段 ⇒ 保存时该字段必然失败（后端
 /// 反序列化会丢弃未知键），是另一种形态的假开关。
 #[test]
-fn config_definition_covers_every_session_config_field() {
+fn config_definition_covers_every_agent_config_field() {
     use std::collections::BTreeSet;
 
     let def = config_definition();
@@ -131,10 +130,10 @@ fn config_definition_covers_every_session_config_field() {
             f.key
         );
     }
-    let actual: BTreeSet<String> = serde_json::to_value(SessionConfig::default())
+    let actual: BTreeSet<String> = serde_json::to_value(AgentConfig::default())
         .unwrap()
         .as_object()
-        .expect("SessionConfig 序列化必须是 JSON 对象")
+        .expect("AgentConfig 序列化必须是 JSON 对象")
         .keys()
         .cloned()
         .collect();
@@ -142,12 +141,12 @@ fn config_definition_covers_every_session_config_field() {
     let missing: Vec<&String> = actual.difference(&declared).collect();
     assert!(
         missing.is_empty(),
-        "以下 SessionConfig 字段没有面板控件（后端存在、产品里开不了）: {missing:?}"
+        "以下 AgentConfig 字段没有面板控件（后端存在、产品里开不了）: {missing:?}"
     );
     let extra: Vec<&String> = declared.difference(&actual).collect();
     assert!(
         extra.is_empty(),
-        "面板声明了 SessionConfig 不存在的字段（保存必被丢弃）: {extra:?}"
+        "面板声明了 AgentConfig 不存在的字段（保存必被丢弃）: {extra:?}"
     );
 }
 
@@ -166,8 +165,8 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
     Arc::new(req)
 }
 
-/// `session/clear` 路由已退役：删除会话的唯一入口是
-/// `vdfs/delete(<根>/session/<id>)`。
+/// `agent/clear` 路由已退役：删除会话的唯一入口是
+/// `vdfs/delete(<根>/agent/<id>)`。
 ///
 /// 为什么值得锁：退役一条路由**不会**让任何既有测试变红——调用方全改完了，剩下的
 /// 只是一个不再被解析的字符串。若哪天有人"顺手"把它加回来，同一件事就又有了两个
@@ -178,18 +177,14 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
 /// 相同，根本不是回归。真正要锁的是「`clear` 落到了**默认分支**」，那正是
 /// `未知路径` 这条消息的出处。
 #[tokio::test]
-async fn session_clear_route_is_retired() {
-    let p = Arc::new(SessionPlugin::new(
-        None,
-        SessionConfig::default(),
-        test_dir(),
-    ));
-    let ctx = ctx_with(serde_json::json!({ "session_id": "s1" }));
+async fn agent_clear_route_is_retired() {
+    let p = Arc::new(AgentPlugin::new(None, AgentConfig::default(), test_dir()));
+    let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
     ctx.set(PATH, "clear".to_string());
 
     let err = Plugin::route(p, ctx)
         .await
-        .expect_err("session/clear 已退役，不该再被解析");
+        .expect_err("agent/clear 已退役，不该再被解析");
 
     match err {
         PluginError::NotFound(msg) => assert!(
@@ -205,26 +200,22 @@ async fn session_clear_route_is_retired() {
 /// 与 `update`（会话 metadata 写入收敛为 `vdfs/write`）。
 ///
 /// 每条路径现在都有一个 VDFS 入口
-/// ——除了 `chat/clear_messages`：它的替代入口（`action(<sid>/message, "clear")`）
+/// ——除了 `chat/clear_messages`：它的替代入口（`action(<aid>/message, "clear")`）
 /// 后来也随功能一起下掉了，因为「清空历史」与「删除会话」在用户眼里是同一件事。
-/// 与 `session/clear` 同理：退役不会让任何既有测试变红，因此需要一条**正向**的
+/// 与 `agent/clear` 同理：退役不会让任何既有测试变红，因此需要一条**正向**的
 /// 断言把「这些字符串不再被解析」钉住，否则它们会悄悄长回来。
 #[tokio::test]
-async fn migrated_session_routes_stay_retired() {
-    let p = Arc::new(SessionPlugin::new(
-        None,
-        SessionConfig::default(),
-        test_dir(),
-    ));
+async fn migrated_agent_routes_stay_retired() {
+    let p = Arc::new(AgentPlugin::new(None, AgentConfig::default(), test_dir()));
     for (path, successor) in [
         // 「发言」始终只走聊天协同：
-        ("append", "open_chat_session + append_messages"),
+        ("append", "open_chat_agent + append_messages"),
         // 无消费方，整条链路（路由 + 实现 + schema）已删
         ("open", "（无替代：本就不需要）"),
-        ("chat/update_message", "vdfs/write(<sid>/message/<mid>)"),
+        ("chat/update_message", "vdfs/write(<aid>/message/<mid>)"),
         (
             "chat/delete_message",
-            "vdfs/action(<sid>/message/<mid>, \"truncate\")",
+            "vdfs/action(<aid>/message/<mid>, \"truncate\")",
         ),
         (
             "chat/clear_messages",
@@ -232,15 +223,15 @@ async fn migrated_session_routes_stay_retired() {
         ),
         (
             "get_messages",
-            "进程内 vdfs/stat（get_vfs_provider + stat(<挂载名>/<sid>)）",
+            "进程内 vdfs/stat（get_vfs_provider + stat(<挂载名>/<aid>)）",
         ),
         // 客户端指定会话 id 由「具名目标 + create」承担，不再需要专用路由
         (
             "update",
-            "vdfs/write(<根>/session/<id>, {create:true, metadata})",
+            "vdfs/write(<根>/agent/<id>, {create:true, metadata})",
         ),
     ] {
-        let ctx = ctx_with(serde_json::json!({ "session_id": "s1" }));
+        let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
         ctx.set(PATH, path.to_string());
 
         let err = Plugin::route(Arc::clone(&p), ctx)

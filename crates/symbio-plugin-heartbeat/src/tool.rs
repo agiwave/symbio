@@ -2,11 +2,11 @@
 //!
 //! ## 它读写的是**别人的存储**，走的是地址面
 //!
-//! 切出本插件前它直接持有 `Weak<SessionPlugin>` 并调 `get_or_create_session` /
-//! `save_session`（宿主的私有项， P3 那条
+//! 切出本插件前它直接持有 `Weak<AgentPlugin>` 并调 `get_or_create_agent` /
+//! `save_agent`（宿主的私有项， P3 那条
 //! 「被切的那片不再 `use super::` 宿主的私有项」要消掉的正是这个）。现在它对会话只说两句话：
 //! `stat(<会话>)` 读旧值、`write(<会话>)` 写 `{metadata:{heartbeat:{…}}}`——浅合并由会话侧
-//! 的写窗口做（`Session::merge_metadata_object` 是 metadata 写入的唯一实现），本文件不复制那份算术。
+//! 的写窗口做（`Agent::merge_metadata_object` 是 metadata 写入的唯一实现），本文件不复制那份算术。
 //!
 //! ## 为什么是**两跳**而不是一跳
 //!
@@ -25,12 +25,12 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
-use symbio_plugin_api::PLUGIN_ID_SESSION;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     descend_addr, join_addr, missing_caller, port_result, vdfs_context, CapabilityMeta,
     DynVdfsProvider, ExecEnv, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginMessageWire, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFact,
-    VdfsCaller, VdfsContent, VdfsContext, VdfsRequest, VdfsResponse, SESSION_ID,
+    VdfsCaller, VdfsContent, VdfsContext, VdfsRequest, VdfsResponse, AGENT_ID,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -58,8 +58,8 @@ impl HeartbeatTool {
     ) -> Vec<SandboxFact> {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("get");
         let mut facts = vec![SandboxFact::new("heartbeat_action", action)];
-        if let Some(session_id) = ctx.get(SESSION_ID) {
-            facts.push(SandboxFact::new("session_id", session_id));
+        if let Some(agent_id) = ctx.get(AGENT_ID) {
+            facts.push(SandboxFact::new("agent_id", agent_id));
         }
         facts
     }
@@ -126,23 +126,23 @@ impl HeartbeatTool {
             PluginError::InternalError("无法取得本作用域的 VDFS 视图".to_string())
         })?;
 
-        let session_id = ctx
-            .get(SESSION_ID)
+        let agent_id = ctx
+            .get(AGENT_ID)
             .filter(|s| !s.trim().is_empty())
             .ok_or_else(|| {
-                PluginError::ValidationError("心跳设置需要会话上下文（session_id）".to_string())
+                PluginError::ValidationError("心跳设置需要会话上下文（agent_id）".to_string())
             })?;
         let vctx = vdfs_context(&ctx);
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
 
         let mut hb =
-            HeartbeatConfig::from_metadata(&read_metadata(&provider, &vctx, &session_id).await?);
+            HeartbeatConfig::from_metadata(&read_metadata(&provider, &vctx, &agent_id).await?);
 
         let data = match action {
             // 查看当前配置（未设置过则返回默认值：未启用）
             "get" => json!({
                 "success": true,
-                "session_id": session_id,
+                "agent_id": agent_id,
                 "heartbeat": hb.view(),
             }),
 
@@ -168,12 +168,12 @@ impl HeartbeatTool {
                     ));
                 }
                 hb.enabled = true;
-                save(&provider, &vctx, &session_id, &hb).await?;
+                save(&provider, &vctx, &agent_id, &hb).await?;
 
                 json!({
                     "success": true,
                     "message": "心跳任务已启用（会话空闲达到间隔后自动触发）",
-                    "session_id": session_id,
+                    "agent_id": agent_id,
                     "heartbeat": hb.view(),
                 })
             }
@@ -181,12 +181,12 @@ impl HeartbeatTool {
             // 停用：配置保留，便于再次 set 启用
             "cancel" => {
                 hb.enabled = false;
-                save(&provider, &vctx, &session_id, &hb).await?;
+                save(&provider, &vctx, &agent_id, &hb).await?;
 
                 json!({
                     "success": true,
                     "message": "心跳任务已停用（配置保留，可再次 set 启用）",
-                    "session_id": session_id,
+                    "agent_id": agent_id,
                     "heartbeat": hb.view(),
                 })
             }
@@ -206,12 +206,12 @@ impl HeartbeatTool {
 async fn read_metadata(
     provider: &DynVdfsProvider,
     vctx: &VdfsContext,
-    session_id: &str,
+    agent_id: &str,
 ) -> Result<Value, PluginError> {
     match provider
         .dispatch(
             vctx,
-            &format!("{PLUGIN_ID_SESSION}/{session_id}"),
+            &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
             VdfsRequest::Stat,
         )
         .await?
@@ -231,13 +231,13 @@ async fn read_metadata(
 async fn save(
     provider: &DynVdfsProvider,
     vctx: &VdfsContext,
-    session_id: &str,
+    agent_id: &str,
     hb: &HeartbeatConfig,
 ) -> Result<(), PluginError> {
     let body = json!({ "metadata": { "heartbeat": hb.view() } });
     let addr = join_addr(
         &descend_addr("", ""),
-        &format!("{PLUGIN_ID_SESSION}/{session_id}"),
+        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
     );
     let invoke = PluginMessageWire {
         metadata: json!({ "path": ROUTE_VDFS_WRITE }),
@@ -247,13 +247,13 @@ async fn save(
         }),
     };
     // 写入目标与切片由工具代码固定，经可信分发桥执行，不把 Manager 身份暴露给 Model。
-    if let Some(result) = symbio_http::dispatch_session_invoke(invoke, VdfsCaller::Manager).await {
+    if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await {
         return result.map(|_| ()).map_err(PluginError::InternalError);
     }
     provider
         .dispatch(
             vctx,
-            &format!("{PLUGIN_ID_SESSION}/{session_id}"),
+            &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
             VdfsRequest::Write {
                 content: VdfsContent::text(body.to_string()),
             },

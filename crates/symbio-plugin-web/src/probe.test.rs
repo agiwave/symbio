@@ -53,7 +53,7 @@ async fn the_probe_debt_and_executor_close_inside_the_capability_crate() {
         emit: PortFactEmit::silent(),
         ctx: None,
         subject: spec.id.clone(),
-        session_id: "s-probe".to_string(),
+        agent_id: "s-probe".to_string(),
         origin: None,
         scratch_dir: None,
         reader: None,

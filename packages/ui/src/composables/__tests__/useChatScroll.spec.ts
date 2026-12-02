@@ -120,7 +120,7 @@ describe('useChatScroll — 滚动动作', () => {
 
 /**
  * 「离底多远」是滚动位置**唯一可记忆的表示**（`scrollTop` 在渲染窗口下没有稳定含义，
- * 见本文件模块头与 `stores/sessionUiState`）。这两条把换算钉成一份实现：
+ * 见本文件模块头与 `stores/agentUiState`）。这两条把换算钉成一份实现：
  * 贴底判定与还原必须读同一个数，否则会出现「界面上算在底部、存下来却按不在底部还原」。
  */
 describe('useChatScroll — 离底距离（记忆与还原）', () => {

@@ -4,12 +4,12 @@
 
 | 文件 | 谁读 | 来历 |
 |---|---|---|
-| [`real-session.tsv`](real-session.tsv) | [`invariants.rs`](../invariants.rs) | 一次**真实运行**的事件信封——人不该自己编 |
+| [`real-agent.tsv`](real-agent.tsv) | [`invariants.rs`](../invariants.rs) | 一次**真实运行**的事件信封——人不该自己编 |
 | [`paraphrases.tsv`](paraphrases.tsv) | [`recall_eval.rs`](../recall_eval.rs) | 33 条查询的**同义换述**——答案不该由出题人抄进题目 |
 
-## `real-session.tsv`：真实日志夹具
+## `real-agent.tsv`：真实日志夹具
 
-`real-session.tsv` 是一次**真实运行**的事件信封（不含载荷），给
+`real-agent.tsv` 是一次**真实运行**的事件信封（不含载荷），给
 [`invariants.rs`](../invariants.rs) 做「判据在真数据上成立吗」的回放。
 
 ### 为什么要有它
@@ -43,17 +43,17 @@ WAL 变了（新会话）就重跑下面这段，**不要手改 tsv**：
 ```bash
 node -e "
 const fs=require('fs');
-const evs=fs.readFileSync('.symbio/session/<id>/v2-events.wal','utf8')
+const evs=fs.readFileSync('.symbio/agent/<id>/v2-events.wal','utf8')
  .split(/\r?\n/).filter(Boolean).map(l=>JSON.parse(l));
 const rows=evs.map(e=>{const p=e.payload||{};return [
  e.seq,e.kind,e.turn,e.actor,e.produced_by==null?'-':e.produced_by,
  e.cost_ms,p.status||'-',p.fell_back===true?'1':'0'].join('\t')});
-fs.writeFileSync('docs/003-design/verify/fixtures/real-session.tsv',
+fs.writeFileSync('docs/003-design/verify/fixtures/real-agent.tsv',
  ['# 见同目录 README.md',...rows,'' ].join('\n'));
 "
 ```
 
-`<id>` 取 `.symbio/session/` 下最新的那个目录；表头（前 9 行注释）按现状保留即可。
+`<id>` 取 `.symbio/agent/` 下最新的那个目录；表头（前 9 行注释）按现状保留即可。
 
 ---
 

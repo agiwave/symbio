@@ -37,7 +37,7 @@ import {
   dialogFaceOff,
   cleanupHomedir,
   startLongLivedCli,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   nextPort,
   waitFor,
   assert,
@@ -49,7 +49,7 @@ import {
 } from '../helpers.mjs';
 
 const TAVILY_KEY = 'T71TAVILYKEY';
-const SID = 'e2e-t72';
+const AID = 'e2e-t72';
 
 /** gateway 入站配置（与 t65 / t16 / t27 同一约定）。 */
 function gatewayConfig(port) {
@@ -98,7 +98,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t72',
+      agent: 'unused-t72',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
       headers: { 'sec-fetch-site': 'same-origin' },
@@ -107,15 +107,15 @@ export default defineCase(
     let rt = null;
     try {
       await cli.waitGatewayReady(20_000, 't72');
-      rt = await subscribeSessionRealtime(cli, { sessionId: SID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
       const rootResp = await cli.invoke('vdfs/root', {});
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${SID}`;
-      const inboxAddr = `${sessionAddr}/inbox`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
+      const inboxAddr = `${agentAddr}/inbox`;
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto' } }),
       });
@@ -203,12 +203,12 @@ export default defineCase(
 
 /** 往收件箱发一句，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。 */
 async function runTurn(cli, rt, inboxAddr, text) {
-  const mark = rt.sessionChanges().length;
+  const mark = rt.agentChanges().length;
   const w = await cli.invoke('vdfs/write', { path: inboxAddr, text });
   assertEq(w.status, 200, `写收件箱「${text}」：${JSON.stringify(w.body)?.slice(0, 300)}`);
   await waitFor(
     () => {
-      const sc = rt.sessionChanges().slice(mark);
+      const sc = rt.agentChanges().slice(mark);
       return (
         sc.length > 0 &&
         sc.some((c) => c.data?.status === 'working') &&

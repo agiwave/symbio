@@ -34,7 +34,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'unused-t113',
+      agent: 'unused-t113',
       gatewayPort: port,
       headers: { 'sec-fetch-site': 'same-origin' },
     });

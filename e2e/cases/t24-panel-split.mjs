@@ -7,7 +7,7 @@ import './_selfrun.mjs';
 // 后端 `conversation_view` 纯函数（对话线投影，对话面插件的请求上下文消费方）赖以
 // 成立的四个真实形状前提，继续用真实转写验证（呈现怎么摆不影响这四个锚——它们钉的是
 // **数据层**），分界规则是**纯函数**
-// （Rust `session/context/conversation_view.rs`；前端镜像已随呈现合流退役，
+// （Rust `agent/context/conversation_view.rs`；前端镜像已随呈现合流退役，
 // 规则的单测穷举回到后端 `conversation_view.test.rs` 一处）。
 //
 // 那些单测喂的是**人造**转写。本用例补的是另一半：**真实**转写的形状是否还
@@ -29,7 +29,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么还验实时面
 //
-// 前端的工作区读的是**同一份** WS 帧流（`sessionTranscriptSync` → store）。单列
+// 前端的工作区读的是**同一份** WS 帧流（`agentTranscriptSync` → store）。单列
 // 呈现要能看到工作过程（工具 / 推理在时间轴内直排），前提是工作节点**也进实时面**。
 // 若哪天后端只把对话节点发上实时面，工作过程会从界面上消失——同样没有错误信号
 // （数据"没来"与"被滤掉"长得一样）。因此这里断言同一份流里**既有**用户问句帧**也有**
@@ -45,10 +45,10 @@ import {
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   waitFor,
-  subscribeSessionRealtime,
+  subscribeAgentRealtime,
   assert,
   assertEq,
   defineCase,
@@ -60,7 +60,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-const SID = 'e2e-t24-split';
+const AID = 'e2e-t24-split';
 
 /** 用户发言（mock 用它匹配第 1 轮） */
 const ASK = '读一下 README 再总结';
@@ -107,7 +107,7 @@ function gatewayConfig(port) {
 }
 
 /** 汇报要真的发生：判决关掉（本用例不验判决），措辞与汇报打开、阈值配到恒成立 */
-const SESSION = {
+const AGENT = {
   progress_enabled: true,
   progress_interval_ms: 0,
   progress_min_rounds: 1,
@@ -127,12 +127,12 @@ export default defineCase(
     const port = nextPort();
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
-      pluginConfigs: { gateway: gatewayConfig(port), ...DIALOG, session: SESSION },
+      pluginConfigs: { gateway: gatewayConfig(port), ...DIALOG, agent: AGENT },
     });
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: SID,
+      agent: AID,
       provider: PROVIDER_ID,
       gatewayPort: port,
     });
@@ -141,29 +141,29 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T24 进程');
 
       // 先订阅实时面，再投消息——否则会漏掉开头的帧（订阅是登记 sink，不回放）
-      realtime = await subscribeSessionRealtime(cli, { sessionId: SID, gatewayPort: port });
+      realtime = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: port });
 
       const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const sessionAddr = `${root.replace(/\/+$/, '')}/session/${SID}`;
+      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
 
       const created = await cli.invoke('vdfs/write', {
-        path: sessionAddr,
+        path: agentAddr,
         create: true,
         text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
         }),
       });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
-      const w = await cli.invoke('vdfs/write', { path: `${sessionAddr}/inbox`, text: ASK });
+      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: ASK });
       assertEq(w.status, 200, `写收件箱（${JSON.stringify(w.body)?.slice(0, 300)}）`);
 
       await waitFor(
-        async () => ((await readSessionMessages(cli, SID)) ?? []).some((m) => textOf(m) === ANSWER),
+        async () => ((await readAgentMessages(cli, AID)) ?? []).some((m) => textOf(m) === ANSWER),
         { what: 'T24 末轮正文落库', timeoutMs: 60_000 },
       );
 
-      const msgs = await readSessionMessages(cli, SID);
+      const msgs = await readAgentMessages(cli, AID);
       assertTranscriptInvariants(msgs, 'T24');
 
       /** 落库的节点类型词——wire 五值形态经 msgTypeOf 折叠回旧词再比 */

@@ -85,7 +85,7 @@ cd ../.. && cargo build -p symbio-cli -p symbio-desktop
 > 这一步是会话的前置条件——不设置，工具调用会落到默认路径而不是你的项目。
 
 1. 在左侧面板选择或创建一个 Agent
-2. 点击 "New Session"，按引导选择工作目录
+2. 点击 "New Agent"，按引导选择工作目录
 3. 输入消息并发送
 4. 观察流式响应
 
@@ -112,7 +112,7 @@ cd packages/ui && npm test
 # 与门禁 scripts/gate.d/10-backend.mjs 保持同一条命令（dead_code 由 SD-001 台账单独管）
 cargo clippy --all-targets --workspace -- -D warnings -A dead_code
 # 期望: 0 warnings。`dead_code` 一族被让开，因为「待接入能力」必然暂未被调用；
-# 新增死码仍由 session-dead-code-audit 按台账判红，不是放宽。
+# 新增死码仍由 agent-dead-code-audit 按台账判红，不是放宽。
 ```
 
 ---
@@ -125,10 +125,10 @@ cargo clippy --all-targets --workspace -- -D warnings -A dead_code
 ```
 <homedir>/ # 默认 ~/.symbio
 ├── PLUGIN.yml # 系统级插件（home）的配置：工作区与最近记录
-├── <插件>/ # session · model · agent · mcp · skill · plugin_manager …
+├── <插件>/ # agent · model · agent · mcp · skill · plugin_manager …
 │ ├── PLUGIN.yml # 该插件的配置（对外地址 <根>/<插件>/PLUGIN.yml）
 │ └── <id>/<主文件> # 资源条目：model/<id>/provider.json、mcp/<id>/server.json…
-├── session/<id>/ # 会话：session.json（元数据）+ messages.json（消息）
+├── agent/<id>/ # 会话：agent.json（元数据）+ messages.json（消息）
 ├── agent/<id>/ # Agent 目录（工作区级 + 全局级）
 └── cache/ # 可重建的缓存（如代码索引）
 ```

@@ -4,8 +4,8 @@
 //! 那条用例钉的是  的形状——前缀规则归子智能体插件，控制面只读声明。
 
 use super::{candidate_tools, dedup_declared_twins};
-use crate::plugin::SessionConfig;
-use crate::types::Session;
+use crate::plugin::AgentConfig;
+use crate::types::Agent;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use symbio_platform::kernel::capability::CapabilityMeta;
@@ -15,7 +15,7 @@ use symbio_platform::kernel::plugin::{
     PluginSimpleRequest,
 };
 use symbio_platform::kernel::store::Store as KernelStore;
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::FactSource as _;
 use symbio_plugin_api::port::{
     scoped_port_name, PortBindings, PortExecContext, PortExecutor, PortInput, PortOutcome,
@@ -23,7 +23,7 @@ use symbio_plugin_api::port::{
 };
 use symbio_plugin_api::{
     sandbox_publish, AgentScope, PluginDir, PluginInvokeRequestExt, SandboxFace, SandboxFact,
-    AGENT_ID, AGENT_PERMS, CAPABILITY_VISITOR, SANDBOX,
+    AGENT_PERMS, BOUND_AGENT_ID, CAPABILITY_VISITOR, SANDBOX,
 };
 
 fn meta(name: &str) -> CapabilityMeta {
@@ -247,13 +247,16 @@ impl Plugin for RoundCollectingParent {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         if ctx.get(CAPABILITY_VISITOR).is_some() {
-            assert!(ctx.get(AGENT_ID).is_some(), "收集上下文必须带会话绑定");
+            assert!(
+                ctx.get(BOUND_AGENT_ID).is_some(),
+                "收集上下文必须带会话绑定"
+            );
             let pass = self.pass.fetch_add(1, Ordering::SeqCst);
             if let Some(bindings) = ctx.get(PORT_BINDINGS) {
                 let port = scoped_port_name(&ctx, &format!("round-{pass}"));
                 bindings.bind(&[port], "round-context-test", Some(Arc::new(DummyExecutor)));
             }
-            if let Some(agent_id) = ctx.get(AGENT_ID) {
+            if let Some(agent_id) = ctx.get(BOUND_AGENT_ID) {
                 AgentScope {
                     id: agent_id,
                     root: self.root.clone(),
@@ -273,11 +276,11 @@ impl Plugin for RoundCollectingParent {
 fn context_plugin(
     dir: &std::path::Path,
     parent: Option<Arc<dyn Plugin>>,
-) -> crate::plugin::SessionPlugin {
-    crate::plugin::SessionPlugin::new(
+) -> crate::plugin::AgentPlugin {
+    crate::plugin::AgentPlugin::new(
         parent.as_ref().map(Arc::downgrade),
-        SessionConfig::default(),
-        PluginDir::at(dir, "session"),
+        AgentConfig::default(),
+        PluginDir::at(dir, "agent"),
     )
 }
 
@@ -289,14 +292,14 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
         pass: AtomicUsize::new(0),
     });
     let p = context_plugin(dir.path(), Some(Arc::clone(&parent)));
-    let mut session = Session::new("round-context");
-    session.metadata["agent_id"] = serde_json::json!("reviewer");
-    p.save_session(&session).await.unwrap();
+    let mut agent = Agent::new("round-context");
+    agent.metadata["agent_id"] = serde_json::json!("reviewer");
+    p.save_agent(&agent).await.unwrap();
 
     let base: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     let host_bindings = PortBindings::default();
     host_bindings.bind(
-        &["session.subagent".into()],
+        &["agent.subagent".into()],
         "host-test",
         Some(Arc::new(DummyExecutor)),
     );
@@ -316,23 +319,17 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
         .is_ok());
     base.set(SANDBOX, stale_sandbox.clone());
 
-    let first = p
-        .prepare_execution_context(&base, &session.id)
-        .await
-        .unwrap();
-    let second = p
-        .prepare_execution_context(&base, &session.id)
-        .await
-        .unwrap();
+    let first = p.prepare_execution_context(&base, &agent.id).await.unwrap();
+    let second = p.prepare_execution_context(&base, &agent.id).await.unwrap();
     let store = p.get_store().await.unwrap();
-    first.publish(&store, &session.id, Some("remote:first".into()));
-    second.publish(&store, &session.id, Some("remote:second".into()));
+    first.publish(&store, &agent.id, Some("remote:first".into()));
+    second.publish(&store, &agent.id, Some("remote:second".into()));
 
     let first_names = first.ctx.get(PORT_BINDINGS).unwrap().bound();
     let second_names = second.ctx.get(PORT_BINDINGS).unwrap().bound();
-    assert!(first_names.contains(&"session.subagent".into()));
+    assert!(first_names.contains(&"agent.subagent".into()));
     assert!(first_names.iter().any(|name| name.ends_with("round-0")));
-    assert!(second_names.contains(&"session.subagent".into()));
+    assert!(second_names.contains(&"agent.subagent".into()));
     assert!(second_names.iter().any(|name| name.ends_with("round-1")));
     assert!(
         !second_names.iter().any(|name| name.ends_with("round-0")),
@@ -351,10 +348,7 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
             "每轮必须发布自己的沙箱句柄"
         );
     }
-    assert_eq!(
-        base.get(PORT_BINDINGS).unwrap().bound(),
-        ["session.subagent"]
-    );
+    assert_eq!(base.get(PORT_BINDINGS).unwrap().bound(), ["agent.subagent"]);
     assert_eq!(
         base.get(AGENT_PERMS)
             .unwrap()
@@ -369,12 +363,12 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     );
 
     assert_eq!(
-        *store.source_principal_cell(&session.id).read().unwrap(),
+        *store.source_principal_cell(&agent.id).read().unwrap(),
         Some("remote:second".into())
     );
     assert_eq!(
         store
-            .agent_scope_cell(&session.id)
+            .agent_scope_cell(&agent.id)
             .read()
             .unwrap()
             .as_ref()
@@ -387,17 +381,17 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
 async fn first_append_failure_restores_fifo_even_if_concurrent_writer_advances_head() {
     let dir = tempfile::tempdir().unwrap();
     let p = context_plugin(dir.path(), None);
-    let session = Session::new("round-first-append-failure");
-    p.save_session(&session).await.unwrap();
+    let agent = Agent::new("round-first-append-failure");
+    p.save_agent(&agent).await.unwrap();
     for (id, text) in [("i1", "第一条"), ("i2", "第二条")] {
         p.enqueue_inbox(
-            &session.id,
+            &agent.id,
             Some(id.into()),
             ChatNode {
                 content: Some(MessageContent::Text(text.into())),
                 ..Default::default()
             },
-            session_chat::Request {
+            agent_chat::Request {
                 source_principal: Some("remote:new".into()),
                 ..Default::default()
             },
@@ -406,19 +400,19 @@ async fn first_append_failure_restores_fifo_even_if_concurrent_writer_advances_h
         .await;
     }
     let store = p.get_store().await.unwrap();
-    store.set_source_principal(&session.id, Some("remote:previous".into()));
+    store.set_source_principal(&agent.id, Some("remote:previous".into()));
     let source = Arc::new(SelectiveFailureSource::new("i1"));
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
 
     let error = p
-        .consume_inbox_turn(&ctx, &session.id, source.clone())
+        .consume_inbox_turn(&ctx, &agent.id, source.clone())
         .await
         .expect_err("首条 append 必须失败");
     assert!(error.to_string().contains("user.message 落格失败"));
     assert_eq!(source.concurrent_head(), 1, "另一写方必须推进 WAL head");
     assert!(source.facts().is_empty(), "失败条目不得留下 user.message");
     assert_eq!(
-        p.inbox_items(&session.id)
+        p.inbox_items(&agent.id)
             .await
             .iter()
             .map(|item| item.id.as_str())
@@ -426,10 +420,10 @@ async fn first_append_failure_restores_fifo_even_if_concurrent_writer_advances_h
         ["i1", "i2"]
     );
     assert_eq!(
-        *store.source_principal_cell(&session.id).read().unwrap(),
+        *store.source_principal_cell(&agent.id).read().unwrap(),
         Some("remote:previous".into())
     );
-    let state = p.active_mgr.get_or_create(&session.id).await;
+    let state = p.active_mgr.get_or_create(&agent.id).await;
     assert!(!state.inner.read().await.is_working());
     assert!(state.abort_signal.read().unwrap().is_none());
 }
@@ -444,16 +438,16 @@ impl SelectiveFailureSource {
 async fn post_user_append_failure_keeps_item_and_settles_same_turn_failed() {
     let dir = tempfile::tempdir().unwrap();
     let p = context_plugin(dir.path(), None);
-    let session = Session::new("round-post-user-failure");
-    p.save_session(&session).await.unwrap();
+    let agent = Agent::new("round-post-user-failure");
+    p.save_agent(&agent).await.unwrap();
     p.enqueue_inbox(
-        &session.id,
+        &agent.id,
         Some("landed".into()),
         ChatNode {
             content: Some(MessageContent::Text("已经落格".into())),
             ..Default::default()
         },
-        session_chat::Request {
+        agent_chat::Request {
             source_principal: Some("remote:new".into()),
             ..Default::default()
         },
@@ -461,26 +455,26 @@ async fn post_user_append_failure_keeps_item_and_settles_same_turn_failed() {
     )
     .await;
     let store = p.get_store().await.unwrap();
-    store.set_source_principal(&session.id, Some("remote:previous".into()));
+    store.set_source_principal(&agent.id, Some("remote:previous".into()));
     let source = Arc::new(SelectiveFailureSource::new(
-        &symbio_plugin_api::debt::session_config_id("landed"),
+        &symbio_plugin_api::debt::agent_config_id("landed"),
     ));
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
 
     let error = p
-        .consume_inbox_turn(&ctx, &session.id, source.clone())
+        .consume_inbox_turn(&ctx, &agent.id, source.clone())
         .await
-        .expect_err("session.config append 必须失败");
-    assert!(error.to_string().contains("session.config 落格失败"));
+        .expect_err("agent.config append 必须失败");
+    assert!(error.to_string().contains("agent.config 落格失败"));
     assert!(
-        p.inbox_items(&session.id).await.is_empty(),
+        p.inbox_items(&agent.id).await.is_empty(),
         "已落事实不得重放"
     );
     assert_eq!(
-        *store.source_principal_cell(&session.id).read().unwrap(),
+        *store.source_principal_cell(&agent.id).read().unwrap(),
         Some("remote:new".into())
     );
-    let state = p.active_mgr.get_or_create(&session.id).await;
+    let state = p.active_mgr.get_or_create(&agent.id).await;
     for _ in 0..200 {
         if !state.inner.read().await.is_working() {
             break;
@@ -505,6 +499,6 @@ async fn post_user_append_failure_keeps_item_and_settles_same_turn_failed() {
         event.kind == symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FALLBACK
             && event.payload["detail"]
                 .as_str()
-                .is_some_and(|detail| detail.contains("session.config"))
+                .is_some_and(|detail| detail.contains("agent.config"))
     }));
 }

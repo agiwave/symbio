@@ -28,7 +28,7 @@ pub struct ReportDraft {
 
 // ==================== 跨墙纯值记录（ ====================
 //
-// 驱动器切成独立插件后，这些记录在 session 与 loop 两侧都要命名。它们只承载
+// 驱动器切成独立插件后，这些记录在 agent 与 loop 两侧都要命名。它们只承载
 // **值**（存储读出的快照、进展投影、抽干结果），不含任何存储实现或宿主状态。
 
 /// 一次部署级扫描交回的**值**：这份事实源是不是调用方自己的会话。
@@ -38,7 +38,7 @@ pub struct FleetSnapshot {
     pub events: Vec<Event>,
 }
 
-/// 折进消息的元数据键（写侧、重建侧与读侧共用；session 的 `rebuild` 需要它们）。
+/// 折进消息的元数据键（写侧、重建侧与读侧共用；agent 的 `rebuild` 需要它们）。
 pub const META_SUPPLEMENT: &str = "supplement";
 pub const META_SUPPLEMENT_IDS: &str = "supplement_ids";
 pub const META_SUPPLEMENT_COUNT: &str = "supplement_count";

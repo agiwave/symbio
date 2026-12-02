@@ -96,14 +96,14 @@ test('LP-002 新增：Cargo 清单多一条 provider crate ⇒ 红', () => {
   const files = cleanFiles()
   files[CARGO] = files[CARGO].replace(
     'symbio-plugin-api = { path = "../symbio-plugin-api" }',
-    'symbio-plugin-api = { path = "../symbio-plugin-api" }\nsymbio-plugin-session = { path = "../symbio-plugin-session" }',
+    'symbio-plugin-api = { path = "../symbio-plugin-api" }\nsymbio-plugin-agent = { path = "../symbio-plugin-agent" }',
   )
   const box = sandbox(files)
   try {
     const r = run(box.root)
     assert.equal(r.status, 1, r.out)
     assert.match(r.out, /LP-002/)
-    assert.match(r.out, /symbio-plugin-session/)
+    assert.match(r.out, /symbio-plugin-agent/)
   } finally {
     box.cleanup()
   }

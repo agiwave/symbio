@@ -118,7 +118,7 @@ test('插件自行声明 plugin_required ⇒ 抛错（必装由系统写死，�
 })
 
 test('必装集取自系统 REQUIRED_IDS，不来自插件声明', () => {
-  // fixture 里两个插件都没有 required 声明；系统写死的必装 id 是 plugin_manager/session/
+  // fixture 里两个插件都没有 required 声明；系统写死的必装 id 是 plugin_manager/agent/
   // loop/model/vdfs/ui_prefs，这个临时仓库一个都没有 ⇒ 必装集应为空，仍正常生成。
   withRepo({}, (root) => {
     const out = render(root)

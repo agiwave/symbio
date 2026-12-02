@@ -123,7 +123,7 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 | T10 | `t10-node-protocol` | 节点状态机全景：Turn/Reasoning/Text/ToolCall 三态协议（`delta` 必先有身份帧、终态收敛、无孤儿）；先后按**到达序**判（单一 FIFO） |
 | T11 | `t11-compression-node` | 压缩节点协议：`msg_type=compression` 消息节点、两态流（终态带结果正文）、位置契约（早于所属 Turn）、失败 `failure_kind`、重写 `removed` + 快照收敛 |
 | T12 | `t12-content-type` | LLM POST 必须带 `Content-Type: application/json`（`&[u8]` + `.body` 不会自动补） |
-| T13 | `t13-session-options` | 会话选项 schema 化：定义挂 `new_type.schema` 与清单项 `schema`（逐字节相同）、值随节点 `metadata` 回读、`vdfs/write` 浅合并落库、`stat` 不带定义、重启后仍在 |
+| T13 | `t13-agent-options` | 会话选项 schema 化：定义挂 `new_type.schema` 与清单项 `schema`（逐字节相同）、值随节点 `metadata` 回读、`vdfs/write` 浅合并落库、`stat` 不带定义、重启后仍在 |
 | T14 | `t14-no-redundant-vdfs` | **会话期间零回读**：一轮会话的路由留痕里不得出现 `vdfs/stat` / `vdfs/read` / `vdfs/list`——变更必须自带载荷（节点视图 / 正文 / 目录清单） |
 | T16 | `t16-live-order` | 实时顺序与存储一致：`seq` 是唯一权威顺序锚点，在途节点带 `InflightSeq::BASE` 高位序 |
 | T17 | `t17-plugin-assembly` | 装配全链路：homedir → 装配（清单落位、二进制落位）→ 工具 → 会话收尾 → 停止生效 |
@@ -149,7 +149,7 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
  长驻进程没抢到端口时，「网关就绪」（`waitGatewayReady` 轮询的是那个端口）就时对时错。
  **不需要网关的用例就别配它**；需要时避免让多个进程同时活着（参考 `t28`：先用 `runCli`
  跑轮次，再起一个长驻 CLI 只用于读出口）。
-2. **`startLongLivedCli({ session: X })` 会在启动时把 X 的 `session.json` 落一次盘**
+2. **`startLongLivedCli({ agent: X })` 会在启动时把 X 的 `agent.json` 落一次盘**
  （`updated_at = now`）。所以：拿**被测会话**当 REPL 会话，会把你手工构造的会话状态
  （如回拨的 `updated_at`）抹掉。心跳/调度类用例要用**中立会话 id**。
 3. **后台调度器有 tick，别用墙上时钟空等**。心跳调度器 15s 一 tick（
@@ -241,11 +241,11 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 
 ```js
 await api.invoke('vdfs/action',
- { path: `${root}/session/${SID}/message/${tcId}`, action: 'answer', payload: { answer: {...} } },
- { session_id: SID });
+ { path: `${root}/agent/${AID}/message/${tcId}`, action: 'answer', payload: { answer: {...} } },
+ { agent_id: AID });
 ```
 
-（等价的封装是 `helpers.mjs` 的 `resumeSession(cli, sid, targetId, action, payload, metadata)`。）
+（等价的封装是 `helpers.mjs` 的 `resumeAgent(cli, aid, targetId, action, payload, metadata)`。）
 落点是恢复目标**消息自身**——恢复不产生新用户消息，入队会让它排到新消息之后、候选早被改写。
 `target_id` = 提问 / 审批所在的 **ToolCall 节点 id**（从读出口取）；恢复分支是 `start_turn`
 **spawn** 执行（立即返回 `accepted`，`ok` 为判据）⇒ 要轮询 WAL / 存储等收束。参考 `t27` / `t18`。

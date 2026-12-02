@@ -17,14 +17,14 @@ import type { VdfsItem } from '@/schemas/vdfs'
 
 function messageNode(partial: Partial<VdfsItem> = {}): VdfsItem {
   return {
-    path: '@vfs/session/abc/message/m1',
+    path: '@vfs/agent/abc/message/m1',
     name: 'm1',
     title: '助手',
     kind: 'file',
     status: 'streaming',
     access: 'r',
     ext: 'message',
-    principal: { kind: 'agent', id: 'session/main' },
+    principal: { kind: 'agent', id: 'agent/main' },
     type: 'text',
     seq: 7,
     ...partial,

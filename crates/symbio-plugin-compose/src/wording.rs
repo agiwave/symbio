@@ -7,7 +7,7 @@
 //! ## 为什么不再自己取注册段
 //!
 //! 注册段（人格 / 记忆）本来经 `capability_prompts()` 取；但债行的 `rows()` 是同步
-//! 申报口，拿不到能力访问器。本轮已经把**同一份装配结果**落在 `session.config`
+//! 申报口，拿不到能力访问器。本轮已经把**同一份装配结果**落在 `agent.config`
 //! 的 `system_prompt` 上（它是模型端口本轮读的那条输入），措辞行直接读这一格——
 //! 不另开一次段收集，也就不存在两份提示词漂移的可能（ 裁决三）。
 //!
@@ -36,12 +36,12 @@ pub(crate) const INSTRUCTION: &str = "\
 
 /// 拼这一笔 `model.assist` 请求的系统提示词：**注册段在前、指令段在后**。
 ///
-/// `session_prompt` 是本轮 `session.config` 里那份已装配的系统提示词（人格 / 记忆
+/// `agent_prompt` 是本轮 `agent.config` 里那份已装配的系统提示词（人格 / 记忆
 /// 与其它注册段都在里面）；`config` 只提供可覆盖的指令段。
-pub(crate) fn system_prompt(config: &ComposeConfig, session_prompt: &str) -> String {
+pub(crate) fn system_prompt(config: &ComposeConfig, agent_prompt: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
-    if !session_prompt.trim().is_empty() {
-        parts.push(session_prompt);
+    if !agent_prompt.trim().is_empty() {
+        parts.push(agent_prompt);
     }
     parts.push(config.instruction_override().unwrap_or(INSTRUCTION));
     parts.join("\n\n")

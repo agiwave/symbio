@@ -9,7 +9,7 @@
 //! 插件校验成员资格。
 
 use super::round::CHAT_ROOM_ID;
-use crate::plugin::{root_addr, route_json, SessionPlugin};
+use crate::plugin::{root_addr, route_json, AgentPlugin};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
@@ -17,21 +17,21 @@ use symbio_plugin_api::routes::ROUTE_VDFS_ACTION;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
-    PortInput, PortOutcome, AGENT_ID,
+    PortInput, PortOutcome, BOUND_AGENT_ID,
 };
 
 pub struct ChatSendTool {
-    plugin: Weak<SessionPlugin>,
+    plugin: Weak<AgentPlugin>,
 }
 
 impl ChatSendTool {
-    pub fn new(plugin: Weak<SessionPlugin>) -> Self {
+    pub fn new(plugin: Weak<AgentPlugin>) -> Self {
         Self { plugin }
     }
 
     pub fn meta(&self) -> CapabilityMeta {
         CapabilityMeta {
-            name: "chat_send".to_string(),
+            name: "chat_send".to_string(), // special-case-allow SC-006: 群聊发言的公开协议工具名；工具身份归注册表，行为由本插件声明
             description: "向群聊发送一条消息。发送者由运行时自动确定（当前智能体），不能伪造。\
                 群聊轮中可省略 room_id；用 quote 引用某条消息（房间历史里的方括号 id），\
                 用 mentions 指定要 @ 的成员主体 id（引用消息与 @ 成员是两个不同的概念）。\
@@ -111,7 +111,7 @@ impl ChatSendTool {
         }
         // 发送者只能来自运行时：模型参数里没有 principal_id 这一格。
         let principal = ctx
-            .get(AGENT_ID)
+            .get(BOUND_AGENT_ID)
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| {
                 PluginError::ValidationError("缺少调用者身份，无法确定发言者".to_string())

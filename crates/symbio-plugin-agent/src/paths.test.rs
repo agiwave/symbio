@@ -49,25 +49,25 @@ fn safe_id_is_the_same_rule_as_vdfs_entry_segments() {
 ///
 /// 与 `safe_id` 的方向相反，但同属一套寻址规则（见本模块头）。
 #[test]
-fn session_id_from_new_path_uses_the_address_as_identity() {
+fn agent_id_from_new_path_uses_the_address_as_identity() {
     assert_eq!(
-        session_id_from_new_path("我的会话").as_deref(),
+        agent_id_from_new_path("我的会话").as_deref(),
         Some("我的会话")
     );
     assert_eq!(
-        session_id_from_new_path("dir/我的会话").as_deref(),
+        agent_id_from_new_path("dir/我的会话").as_deref(),
         Some("我的会话")
     );
-    // 不剥扩展名：会话寻址里 `.session` 不是地址的一部分（见函数文档）
+    // 不剥扩展名：会话寻址里 `.agent` 不是地址的一部分（见函数文档）
     assert_eq!(
-        session_id_from_new_path("abc.session").as_deref(),
-        Some("abc.session")
+        agent_id_from_new_path("abc.agent").as_deref(),
+        Some("abc.agent")
     );
     // 无名目标 ⇒ 交给 provider 生成
-    assert_eq!(session_id_from_new_path(""), None);
-    assert_eq!(session_id_from_new_path("/"), None);
-    assert_eq!(session_id_from_new_path("dir/"), None);
-    assert_eq!(session_id_from_new_path("   "), None);
+    assert_eq!(agent_id_from_new_path(""), None);
+    assert_eq!(agent_id_from_new_path("/"), None);
+    assert_eq!(agent_id_from_new_path("dir/"), None);
+    assert_eq!(agent_id_from_new_path("   "), None);
 }
 
 /// 全会话事实源枚举（部署级读侧的遍历入口）：顶层 + **嵌套子会话**（任意深度），
@@ -76,7 +76,7 @@ fn session_id_from_new_path_uses_the_address_as_identity() {
 /// 只扫一层的读方会整棵子树都看不见：淘汰闸的覆盖层 ⇒「换个**子会话**绕开淘汰」、
 /// stats 实例聚合 ⇒ 文档说着「所有会话」而实现少数一层。本测试钉住范围这一半。
 #[test]
-fn session_wals_deep_covers_nested_sub_sessions() {
+fn agent_wals_deep_covers_nested_sub_agents() {
     let root = std::env::temp_dir().join(format!("symbio-paths-deep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("建存储根");
@@ -91,11 +91,11 @@ fn session_wals_deep_covers_nested_sub_sessions() {
     };
     let top_a = mk("sess-a");
     let top_b = mk("sess-b");
-    let child = mk("sess-a/sessions/child-1");
-    let grandchild = mk("sess-a/sessions/child-1/sessions/grand-1");
+    let child = mk("sess-a/agents/child-1");
+    let grandchild = mk("sess-a/agents/child-1/agents/grand-1");
     std::fs::create_dir_all(top_a.join("tool_archives")).ok();
 
-    let mut wals = session_wals_deep(&root);
+    let mut wals = agent_wals_deep(&root);
     wals.sort();
     let mut expected = vec![
         top_a.join(V2_WAL_FILE),
@@ -110,7 +110,7 @@ fn session_wals_deep_covers_nested_sub_sessions() {
     );
 
     // 不存在的根 ⇒ 空（读方自己决定这是「没有会话」还是「目录错了」）。
-    assert!(session_wals_deep(&root.join("nope")).is_empty());
+    assert!(agent_wals_deep(&root.join("nope")).is_empty());
 
     std::fs::remove_dir_all(&root).ok();
 }

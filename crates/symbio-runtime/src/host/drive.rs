@@ -15,7 +15,7 @@
 //! ## 按根构造，不按入口构造
 //!
 //! [`HostDrive`] 的每个实例绑一份部署根（主根 / 子智能体容器树 / 测试装配）：
-//! 能力收集从这份根出发，会话的 `session_id` 只用来取上下文身份，**不再**反查
+//! 能力收集从这份根出发，会话的 `agent_id` 只用来取上下文身份，**不再**反查
 //! 进程级 store。实例由事实源在打开时持有，踢的时候连事实源一起交回。
 //!
 //! ## 幂等
@@ -48,8 +48,8 @@ use symbio_platform::sdk::drive::{
     declared_drive_entry, DriveBinding, DriveBindingDecl, DriveEntry, DriveTarget,
 };
 use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_ID, MODE, RISK_LEVEL, SANDBOX_ID, SESSION_DIR, SOURCE_PRINCIPAL, VDFS_CALLER,
-    WORKDIR,
+    VdfsCaller, AGENT_DIR, AGENT_ID, BOUND_AGENT_ID, MODE, RISK_LEVEL, SANDBOX_ID,
+    SOURCE_PRINCIPAL, VDFS_CALLER, WORKDIR,
 };
 use symbio_platform::sdk::plugin::fact_source::{
     declared_fact_source_opener, FactSource, FACT_SOURCE,
@@ -65,15 +65,15 @@ use super::Host;
 /// 族取执行体与债表。
 pub struct FactWorld<'a> {
     pub facts: Arc<dyn FactSource>,
-    pub session_id: &'a str,
+    pub agent_id: &'a str,
     /// 选定的 provider（会话 metadata 的 `provider_id`）；`None` = 模型侧默认。
     pub provider: Option<&'a str>,
     pub workdir: &'a str,
     /// 会话级插件数据目录：由会话插件随驱动目标交回，装配在这里挂进 ctx。
-    pub session_dir: Option<&'a str>,
+    pub agent_dir: Option<&'a str>,
     /// 会话主体来源（metadata 的 `agent_id`，空串 = 无绑定主体）。
     /// 由装配层随事实源带入，`drive_on_new_fact` 只在这里设一次 `AGENT_ID`。
-    pub agent_id: &'a str,
+    pub bound_agent_id: &'a str,
     /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏呈现的唯一安全选项。
     ///
     /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_ID`），
@@ -99,12 +99,12 @@ pub struct FactWorld<'a> {
 
 /// 装配层打开该会话的**只读事实源**（经登记开面；插件不自建）。
 ///
-/// 这是读面（CLI 投影 / `session/project`）：不绑驱动、出口显式静默。开轮写口
-/// 不走这里——它由会话插件按本根绑定，见 `SessionPlugin::fact_source`。
-pub fn open_fact_source(session_id: &str) -> Result<Arc<dyn FactSource>, String> {
+/// 这是读面（CLI 投影 / `agent/project`）：不绑驱动、出口显式静默。开轮写口
+/// 不走这里——它由会话插件按本根绑定，见 `AgentPlugin::fact_source`。
+pub fn open_fact_source(agent_id: &str) -> Result<Arc<dyn FactSource>, String> {
     declared_fact_source_opener()
         .ok_or_else(|| "没有登记事实源开面".to_string())?
-        .open(session_id)
+        .open(agent_id)
 }
 
 /// 等本会话驱动空闲（**等，不是推**）——**查询口**，不是状态。
@@ -121,9 +121,9 @@ pub fn open_fact_source(session_id: &str) -> Result<Arc<dyn FactSource>, String>
 /// 「这个会话还能不能推进」是**运行时的读数**，不是装配层的判断。装配层只回答
 /// 「主部署用哪个入口」；把等待体留在装配 crate 会让「状态在宿主、读数在装配」
 /// 重新分裂一次（P1 的原始病灶缩小一号，不是治好）。判据见。
-pub async fn settled(session_id: &str) {
+pub async fn settled(agent_id: &str) {
     if let Some(entry) = declared_drive_entry() {
-        entry.settled(session_id).await;
+        entry.settled(agent_id).await;
     }
 }
 
@@ -150,22 +150,18 @@ pub async fn drive_on_new_fact(
     ctx.set(WORKDIR, world.workdir.to_string());
     // 会话级数据目录：会话插件按唯一布局解析，宿主只递值；能力插件据此
     // 存取自己的会话数据，不反向拼会话存储布局，也不拿它开事实源。
-    if let Some(dir) = world.session_dir {
-        ctx.set(SESSION_DIR, dir.to_string());
+    if let Some(dir) = world.agent_dir {
+        ctx.set(AGENT_DIR, dir.to_string());
     }
-    // 会话主体的**唯一**装载点：值来自会话 metadata 的 `agent_id`，
-    // 由事实源打开时取来。执行体只读，不再各自派生或回落。
+    // 实例身份与绑定主体分开装载：`AGENT_ID` 是目录 / 事实源身份（旧 SESSION_ID），
+    // `BOUND_AGENT_ID` 是 metadata 里选中的档案（空串 ⇒ `agent/main`）。旧代码把
+    // 两者都叫 AGENT_ID，改名后必须靠两个键区分，否则工具会拿实例 id 当授权主体。
     ctx.set(AGENT_ID, world.agent_id.to_string());
+    ctx.set(BOUND_AGENT_ID, world.bound_agent_id.to_string());
     // 三个作用域 VDFS provider：存储一律经 provider，插件不再各自拼物理路径。
-    // 目录字符串仍是对外协议键（上方 WORKDIR / SESSION_DIR），但插件消费面换成 provider。
-    let agent_dir = symbio_providers::agent_home_root();
+    // 目录字符串仍是对外协议键（上方 WORKDIR / AGENT_DIR），但插件消费面换成 provider。
     let work_dir = (!world.workdir.is_empty()).then(|| Path::new(world.workdir));
-    symbio_providers::attach_scope_providers(
-        &ctx,
-        agent_dir.as_deref(),
-        work_dir,
-        world.session_dir.map(Path::new),
-    );
+    symbio_providers::attach_scope_providers(&ctx, work_dir, world.agent_dir.map(Path::new));
     // 会话选中的沙箱 id 同址装配（裁决 B / ）：与 `workdir` / `agent_id` 同一来源
     // （会话 metadata）。沙箱插件在 gather 的 traverse 里按它绑定引擎；gather 后宿主
     // 经引擎的通用只读口解析出审批参数，再覆盖 `MODE` / `RISK_LEVEL`。
@@ -197,7 +193,7 @@ pub async fn drive_on_new_fact(
     }
 
     let host = Host::with_store(Arc::clone(root), Arc::clone(&world.facts));
-    host.drive(&base, world.session_id, world.provider, world.sink.clone())
+    host.drive(&base, world.agent_id, world.provider, world.sink.clone())
         .await
 }
 
@@ -237,12 +233,12 @@ mod host {
             }
         }
 
-        fn kick_state(&self, session_id: &str) -> Arc<KickState> {
+        fn kick_state(&self, agent_id: &str) -> Arc<KickState> {
             let mut guard = self
                 .kicks
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            Arc::clone(guard.entry(session_id.to_string()).or_insert_with(|| {
+            Arc::clone(guard.entry(agent_id.to_string()).or_insert_with(|| {
                 Arc::new(KickState {
                     running: AtomicBool::new(false),
                     dirty: AtomicBool::new(false),
@@ -259,7 +255,7 @@ mod host {
             &self,
             target: DriveTarget,
         ) -> Option<Pin<Box<dyn Future<Output = ()> + Send + 'static>>> {
-            let state = self.kick_state(&target.session_id);
+            let state = self.kick_state(&target.agent_id);
             // 最新目标先落槽：即使已有驱动在跑，它下一圈也要用**这一份**（作用域 /
             // 中止信号 / workdir 都随目标带过来；拿首份跑完整轮就是 t84 放行窗口）。
             *state
@@ -304,12 +300,12 @@ mod host {
             })))
         }
 
-        fn settled(&self, session_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        fn settled(&self, agent_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
             // 驱动自身调用 ⇒ 直接返回，不自锁。
             if IN_DRIVE.try_with(|_| ()).is_ok() {
                 return Box::pin(async {});
             }
-            Box::pin(wait_idle(self.kick_state(session_id)))
+            Box::pin(wait_idle(self.kick_state(agent_id)))
         }
     }
 
@@ -421,21 +417,21 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
         })
         .unwrap_or_default();
     // 会话主体是装配层打开事实源时取的；推进路径不猜、不回落。
-    let Some(agent_id) = target.agent_id.as_deref() else {
+    let Some(agent_id) = target.bound_agent_id.as_deref() else {
         eprintln!(
-            "驱动失败（{}）：会话主体不可用（metadata 未给出 agent_id，拒绝回落 session/main）",
-            target.session_id
+            "驱动失败（{}）：会话主体不可用（metadata 未给出 agent_id，拒绝回落 agent/main）",
+            target.agent_id
         );
         return;
     };
     let world = FactWorld {
         facts: Arc::clone(&target.facts),
-        session_id: &target.session_id,
+        agent_id: &target.agent_id,
         // 提供方随会话 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
         provider: target.provider_id.as_deref(),
         workdir: &workdir,
-        session_dir: target.session_dir.as_deref(),
-        agent_id,
+        agent_dir: target.agent_dir.as_deref(),
+        bound_agent_id: agent_id,
         sandbox_id: target.sandbox_id.as_deref(),
         mode: &target.mode,
         risk_level: &target.risk_level,
@@ -453,16 +449,16 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
                 matches!(&report.outcome, super::DriveOutcome::Waiting(_)),
                 Ordering::Release,
             );
-            if let Some(notice) = drive_notice(&target.session_id, &report.outcome) {
+            if let Some(notice) = drive_notice(&target.agent_id, &report.outcome) {
                 // 宿主装配层不链 `tracing`（插件日志宏在这里展开不出来），退回 stderr。
                 eprintln!("{notice}");
             }
             // 两条安全阀同形落一条机制事实：stderr 之外还得有读方。
-            record_stall(&target.session_id, agent_id, &report.outcome);
+            record_stall(&target.agent_id, agent_id, &report.outcome);
         }
         Err(e) => {
             // 宿主装配层不链 `tracing`（插件日志宏在这里展开不出来），退回 stderr。
-            eprintln!("驱动失败（{}）：{e}", target.session_id);
+            eprintln!("驱动失败（{}）：{e}", target.agent_id);
         }
     }
 }
@@ -473,15 +469,15 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
 ///
 /// 判据与文案同址，是为了不出现「一条有声、一条闷着」的不对称——闷着的那条
 /// 迟早被当成正常结束。
-fn drive_notice(session_id: &str, outcome: &super::DriveOutcome) -> Option<String> {
+fn drive_notice(agent_id: &str, outcome: &super::DriveOutcome) -> Option<String> {
     use super::DriveOutcome;
     match outcome {
         DriveOutcome::Exhausted { steps, outstanding } => Some(format!(
-            "驱动停摆（{session_id}）：步数预算用尽（{steps} 步），未收束 {} 笔：{outstanding:?}",
+            "驱动停摆（{agent_id}）：步数预算用尽（{steps} 步），未收束 {} 笔：{outstanding:?}",
             outstanding.len()
         )),
         DriveOutcome::Stalled(open) => Some(format!(
-            "驱动停摆（{session_id}）：一圈没有新增事实，未收束 {} 笔：{open:?}",
+            "驱动停摆（{agent_id}）：一圈没有新增事实，未收束 {} 笔：{open:?}",
             open.len()
         )),
         _ => None,
@@ -494,33 +490,33 @@ fn drive_notice(session_id: &str, outcome: &super::DriveOutcome) -> Option<Strin
 /// 走**只读开面**（`drive == None`）：这条事实是通知，不是环的输入。若经绑定驱动的
 /// 写口落地，`append` 会再踢一次驱动——`Exhausted` 就从「停下」变成「写完再跑一轮」，
 /// 步数预算失去意义。
-fn record_stall(session_id: &str, agent_id: &str, outcome: &super::DriveOutcome) {
-    let Ok(facts) = open_fact_source(session_id) else {
+fn record_stall(agent_id: &str, bound_agent_id: &str, outcome: &super::DriveOutcome) {
+    let Ok(facts) = open_fact_source(agent_id) else {
         // 开面不可用（未装配会话插件）：保持 stderr 路径，不把一次通知失败升级成错误。
         return;
     };
-    land_stall(facts.as_ref(), session_id, agent_id, outcome);
+    land_stall(facts.as_ref(), agent_id, bound_agent_id, outcome);
 }
 
 /// 落格本体（`record_stall` 的写入口，装配层测试可直接喂事实源验形状）。
 ///
 /// **归属只有一条规则**：`declared_owner` 从声明表取（`driver.stalled` 声明为
 /// `@principal`）。`@principal` 是「会话主体」这个**哨兵**，解析它用的
-/// `principal_of(agent_id)` 与 `SessionFactSource::append` 是同一个函数——这里解析
+/// `principal_of(agent_id)` 与 `AgentFactSource::append` 是同一个函数——这里解析
 /// 是因为只读开面没有会话主体载体（`agent_id = None`），不是第二条归属规则。
 pub fn land_stall(
     facts: &dyn FactSource,
-    session_id: &str,
     agent_id: &str,
+    bound_agent_id: &str,
     outcome: &super::DriveOutcome,
 ) {
     let head = facts.head();
-    let Some(draft) = stall_draft(session_id, outcome, head) else {
+    let Some(draft) = stall_draft(agent_id, outcome, head) else {
         return;
     };
     let owner = super::declared_owner(&draft.kind);
     let owner = if owner == symbio_platform::kernel::event::OWNER_PRINCIPAL {
-        symbio_platform::sdk::authz::principal_of(Some(agent_id.trim()))
+        symbio_platform::sdk::authz::principal_of(Some(bound_agent_id.trim()))
     } else {
         owner.to_string()
     };
@@ -531,7 +527,7 @@ pub fn land_stall(
 ///
 /// 幂等键取**落格前的水位**：每次停摆落一条，同一次停摆不会重复（这条路径不绑驱动，
 /// 写自己不触发再跑一轮；水位只在别的写入前进）。
-fn stall_draft(session_id: &str, outcome: &super::DriveOutcome, head: u64) -> Option<FactDraft> {
+fn stall_draft(agent_id: &str, outcome: &super::DriveOutcome, head: u64) -> Option<FactDraft> {
     use super::DriveOutcome;
     let (verdict, outstanding) = match outcome {
         DriveOutcome::Exhausted { outstanding, .. } => ("exhausted", outstanding),
@@ -539,7 +535,7 @@ fn stall_draft(session_id: &str, outcome: &super::DriveOutcome, head: u64) -> Op
         _ => return None,
     };
     let mut payload = serde_json::json!({
-        "session_id": session_id,
+        "agent_id": agent_id,
         "outcome": verdict,
         "outstanding": stalled_keys(outstanding),
     });

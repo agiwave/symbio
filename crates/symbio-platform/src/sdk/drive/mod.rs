@@ -44,27 +44,27 @@ pub const EVENT_DRIVER_STALLED: &str = "driver.stalled";
 
 /// 一次踢驱动要交回的全部输入：**根已绑在实现实例上**，这里只带本会话的事实。
 ///
-/// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按 `session_id`
+/// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按 `agent_id`
 /// 去开面反查，子空间会话的事实源不会被解析成主根的 store。
 pub struct DriveTarget {
-    /// 本会话身份（驱动上下文里的 `SESSION_ID`）。
-    pub session_id: String,
+    /// 本会话身份（驱动上下文里的 `AGENT_ID`）。
+    pub agent_id: String,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
     pub workdir: Option<String>,
     /// 会话级插件数据目录：由会话插件按自己的唯一布局解析，随驱动目标交回，
-    /// 再由宿主挂进本轮 ctx 的 `SESSION_DIR`。它不是事实源目录，能力面不得据此开档。
-    pub session_dir: Option<String>,
-    /// 会话主体来源：metadata 的 `agent_id`（空串 = 无绑定主体 ⇒ `session/main`）。
+    /// 再由宿主挂进本轮 ctx 的 `AGENT_DIR`。它不是事实源目录，能力面不得据此开档。
+    pub agent_dir: Option<String>,
+    /// 会话主体来源：metadata 的 `agent_id`（空串 = 无绑定主体 ⇒ `agent/main`）。
     ///
     /// 由写口在打开会话事实源时取来，`drive_on_new_fact` 据此设 `AGENT_ID`——
     /// **全链路只有这一处设它**，其余执行体只读。`None` = 取不到（拒绝回落主体）。
-    pub agent_id: Option<String>,
+    pub bound_agent_id: Option<String>,
     /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏呈现的唯一安全选项。
     ///
     /// 与 `workdir` / `agent_id` 同一来源、同一理由：`append` 不携带运行选项，由写口
     /// 在打开会话事实源时从 metadata 取来；`drive_on_new_fact` 挂进本轮 ctx
     /// （`SANDBOX_ID`），沙箱句柄按它解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
-    /// 解析链的**唯一实现**在会话侧（`store/layout.rs::resolve_session_params`）。
+    /// 解析链的**唯一实现**在会话侧（`store/layout.rs::resolve_agent_params`）。
     pub sandbox_id: Option<String>,
     /// 存量兼容的审批回退值：无沙箱 / 沙箱未配该项时，`drive_on_new_fact` 用它写
     /// `MODE` / `RISK_LEVEL`。选项栏已不再让用户选这两项。
@@ -116,7 +116,7 @@ pub trait DriveEntry: Send + Sync + 'static {
     /// 答复未到）都算停——驱动已返回、`running` 已清。
     ///
     /// 严禁在驱动体内调用：实现检测到「由驱动自身调用」时直接返回，不自锁。
-    fn settled(&self, session_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+    fn settled(&self, agent_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 }
 
 /// 按**部署根**造驱动实例的工厂。

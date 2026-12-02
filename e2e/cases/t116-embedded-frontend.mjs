@@ -80,7 +80,7 @@ export default defineCase(
       assert(jsText.includes('还没有消息，先打个招呼吧'), '内嵌包应包含群聊工作区（它是工作台页面，不是独立路由）');
 
       // SPA 回退：前端路由未命中时仍返回 index，而不是 JSON 404
-      const spa = await fetch(`${base}/sessions/any-route`);
+      const spa = await fetch(`${base}/agents/any-route`);
       assertEq(spa.status, 200, 'SPA 路由应回退到内嵌 index.html');
       assertEq(spa.headers.get('content-security-policy'), csp, 'SPA 回退应使用同一 CSP');
       assert((await spa.text()).includes('id="app"'), 'SPA 回退应返回应用 HTML');

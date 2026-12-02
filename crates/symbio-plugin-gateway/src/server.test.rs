@@ -136,7 +136,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
 async fn model_policy_runs_before_routing_and_manager_keeps_management_access() {
     let router = RecordingRouter::new();
     let ingress = GatewayIngress::new(router.clone(), false);
-    for path in ["hook/list", "session/stats", "local/cmd"] {
+    for path in ["hook/list", "agent/stats", "local/cmd"] {
         assert!(ingress
             .invoke(
                 PluginMessageWire {
@@ -175,17 +175,17 @@ async fn model_policy_runs_before_routing_and_manager_keeps_management_access() 
 #[tokio::test]
 async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
     let mut subscription = PluginMessageWire {
-        metadata: json!({ "path": "event_bus/subscribe", "session_id": "s1" }),
+        metadata: json!({ "path": "event_bus/subscribe", "agent_id": "s1" }),
         payload: json!({}),
     };
     let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
     let (upstream, producer) = PluginChannel::pair(8);
     let mut downstream = filter_model_channel(upstream, scope);
     producer.tx.send(PluginFrame::data(json!({
-        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s2/message" } }
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/agent/s2/message" } }
     }))).await.unwrap();
     producer.tx.send(PluginFrame::data(json!({
-        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/session/s1/message" } }
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/agent/s1/message" } }
     }))).await.unwrap();
     producer
         .tx
@@ -194,7 +194,7 @@ async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
         })))
         .await
         .unwrap();
-    for expected in ["@vfs/session/s1/message", "resync"] {
+    for expected in ["@vfs/agent/s1/message", "resync"] {
         let frame = tokio::time::timeout(Duration::from_secs(2), downstream.rx.recv())
             .await
             .expect("frame")
@@ -335,11 +335,11 @@ impl Plugin for OneFrameRouter {
         mine.tx
             .send(PluginFrame::data(json!({
                 "type": "bus_event",
-                "data": {"kind": "system", "session_id": null, "data": {"event": "connected"}},
+                "data": {"kind": "system", "agent_id": null, "data": {"event": "connected"}},
             })))
             .await
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
-        Ok(PluginPayload::Session(peer))
+        Ok(PluginPayload::Agent(peer))
     }
 
     async fn traverse(

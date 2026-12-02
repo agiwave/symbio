@@ -12,7 +12,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   readFileSyncSafe,
   assert,
@@ -58,7 +58,7 @@ export default defineCase('T2 工具回路（MCP stdio）：tool_calls → 执�
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', provider: PROVIDER_ID, session: 'e2e-t2' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', provider: PROVIDER_ID, agent: 'e2e-t2' });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('工具调用完成，回显成功'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
     // 工具真的被调用、且结果进了用户看到的答复：**从用户角度**测能力，不绑引擎/日志措辞
@@ -108,11 +108,11 @@ export default defineCase('T2 工具回路（MCP stdio）：tool_calls → 执�
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      session: 'e2e-t2',
+      agent: 'e2e-t2',
       provider: PROVIDER_ID,
       gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t2');
+    const msgs = await readAgentMessages(api, 'e2e-t2');
     assertTranscriptInvariants(msgs, 'T2');
     const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
     assert(tc, '应有 tool_call 节点');

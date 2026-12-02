@@ -6,7 +6,7 @@
 //! （那些在 `stats.rs`），因此两处的红脸不同：那边红「读不到」，这边红「读错了」。
 //!
 //! 两条出口都在这里，因为它们要的是同一条纪律：
-//! - **`session/stats` 路由**：一份 [`ReadingPanel`]（`panel_of` 起）；
+//! - **`agent/stats` 路由**：一份 [`ReadingPanel`]（`panel_of` 起）；
 //! - **消息节点交付**：一格 [`ReadingSection`]（[`present_message`] / [`notice_stats_of`]，
 //!   ）——压缩与记忆那几条事实行原先由前端
 //!   读 `meta` 数字自己拼，口径住在两端；现在水位、触发词、token 单位都只在本文件出现一次。
@@ -28,9 +28,9 @@ use symbio_platform::sdk::chat::chat_node::ChatNodePresentationExt;
 use symbio_platform::sdk::governance::VisScope;
 use symbio_plugin_api::reports::ReportCtx;
 
-use super::stats::{SessionStats, TierRow};
+use super::stats::{AgentStats, TierRow};
 
-/// 读侧出口的**读方身份声明**：`session/stats` 与 `session/changes` 同一份载荷形状。
+/// 读侧出口的**读方身份声明**：`agent/stats` 与 `agent/changes` 同一份载荷形状。
 ///
 /// 全部可选——不传 = 本机默认。`principal` 只回答「我是谁」；**可见域与属主不在
 /// 载荷里**（请求方自己声明「我能看到什么」等于给自己授权）。声明了却读不出身份
@@ -94,7 +94,7 @@ pub(super) fn commitments_reading(snapshot: &[Event]) -> serde_json::Value {
 /// ## 为什么在存储层遍历、在 owner 侧合并
 ///
 /// 「会话目录长什么样、哪些事实源打得开」是存储层的布局知识
-/// （`SessionStore::deep_snapshots`：全会话含嵌套子会话，单个坏源跳过并出声）；
+/// （`AgentStore::deep_snapshots`：全会话含嵌套子会话，单个坏源跳过并出声）；
 /// 而「N 片怎么合成一片」是统计口径——后者必须单点，故由能力包的 `ViewDecl::agg` 交
 /// 本函数只做「逐片求值 + 把值交回去」，不碰路径、不开文件，
 /// 也不认识交回来的形状里有几个字段。
@@ -105,7 +105,7 @@ pub(super) fn commitments_reading(snapshot: &[Event]) -> serde_json::Value {
 /// 子会话不是「别的实例」，文档上一行说着「**所有**会话」——只扫一层会让那句话说假话。
 /// 打不开的快照已在存储层被跳过（出声一次）；本列只数交到手里的值。
 pub(super) fn fleet_reading(snapshots: &[Vec<Event>], ctx: &ReportCtx<'_>) -> serde_json::Value {
-    let sessions = snapshots.len();
+    let agents = snapshots.len();
 
     // 实例级落点全部来自**登记面**（收尾）：owner 在
     // `ReportDecl::fleet` 里声明叶路径（`by_tier` / `axes.span` …），本处按登记逐条
@@ -137,10 +137,10 @@ pub(super) fn fleet_reading(snapshots: &[Vec<Event>], ctx: &ReportCtx<'_>) -> se
 
     let mut out = serde_json::json!({
         // 交到手里的快照数（打不开的已在存储层跳过并出声）
-        "wals": sessions,
+        "wals": agents,
         // 与 `wals` 同值：键是出口形状的一部分（e2e 对账读它）；
         // 「跳过了几个」由存储层的告警说明，不在这里自行枚举
-        "sessions": sessions,
+        "agents": agents,
         "turns": turns,
         "fallbacks": fallbacks,
     });
@@ -176,7 +176,7 @@ fn insert_at_leaf(
             Some(child) => node = child,
             None => {
                 symbio_plugin_api::plugin_warn!(
-                    symbio_plugin_api::PLUGIN_ID_SESSION,
+                    symbio_plugin_api::PLUGIN_ID_AGENT,
                     "[stats] fleet 落点 `{leaf}` 的中间段 `{segment}` 已被更短的落点写成叶子格：本格放弃"
                 );
                 return;
@@ -234,7 +234,7 @@ fn fleet_of(
         }
         let aggregate = view.agg.ok_or_else(|| {
             symbio_plugin_api::plugin_warn!(
-                symbio_plugin_api::PLUGIN_ID_SESSION,
+                symbio_plugin_api::PLUGIN_ID_AGENT,
                 "[stats] 报表视图 `{name}` 没有 `agg`：`{slot}` 的实例级这一格读不出来"
             );
         });
@@ -273,7 +273,7 @@ pub(super) fn capability_views(snapshot: &[Event]) -> serde_json::Value {
         Err(errors) => {
             for why in errors {
                 symbio_plugin_api::plugin_warn!(
-                    symbio_plugin_api::PLUGIN_ID_SESSION,
+                    symbio_plugin_api::PLUGIN_ID_AGENT,
                     "[stats] 报表登记不合法（{why}）：能力视图列缺少报表来源"
                 );
             }
@@ -311,15 +311,15 @@ fn view_unavailable(
     })
 }
 
-/// 从本函数的真实数据生成面板描述（`session/stats` 的呈现，concern 在**产者**）。
+/// 从本函数的真实数据生成面板描述（`agent/stats` 的呈现，concern 在**产者**）。
 ///
-/// ## 只吃 `SessionStats` 的**其它字段**，一目了然、无法漂移
+/// ## 只吃 `AgentStats` 的**其它字段**，一目了然、无法漂移
 ///
-/// 签名故意收 `&SessionStats`：生成过程读到的每个数都是从**同一份数据**上算出来的，
+/// 签名故意收 `&AgentStats`：生成过程读到的每个数都是从**同一份数据**上算出来的，
 /// 不存在「另算一遍」的可能。反过来若在这里重新扫 WAL 或重算分位数，两份口径就
 /// 可以各自漂移——而判据 `panel_matches_the_columns_it_describes` 只看结果，
 /// 看不住过程。写在这里的转换只有三类：起标签、定单位、挑语气。
-pub(super) fn panel_of(stats: &SessionStats, ctx: &ReportCtx<'_>) -> ReadingPanel {
+pub(super) fn panel_of(stats: &AgentStats, ctx: &ReportCtx<'_>) -> ReadingPanel {
     // 档位列 → 一段「时延与兜底」。tiers 已按档位排序，此处原序输出（顺序是
     // 数据给的事实，不是排版选择）。它是报表列里唯一需要反序列化才排得出版的一格
     // （其余各列读的是对象），反序列化失败 = 这一格今天没渲染 ⇒ 一段空表。
@@ -478,7 +478,7 @@ pub(super) fn panel_of(stats: &SessionStats, ctx: &ReportCtx<'_>) -> ReadingPane
 
     ReadingPanel {
         title: "会话读数".into(),
-        subtitle: Some(stats.session_id.clone()),
+        subtitle: Some(stats.agent_id.clone()),
         sections,
     }
 }
@@ -489,7 +489,7 @@ pub(super) fn panel_of(stats: &SessionStats, ctx: &ReportCtx<'_>) -> ReadingPane
 /// 两格的值按 `slot` 从报表列取（ 起都是 skill 的报表登记）：键是出品契约
 /// （`SV-003`），本处不认识形状、只搬运。owner 缺席（本进程没链接）⇒ 两格缺席 ⇒
 /// `None`——与实例级落点缺席同一条降级语义，不由读方替 owner 造形状。
-fn skill_section(stats: &SessionStats) -> Option<ReadingSection> {
+fn skill_section(stats: &AgentStats) -> Option<ReadingSection> {
     let on = stats.reports.get("skill_compile_enabled")?.as_bool()?;
     let compiled = stats.reports.get("compiled_skills")?.as_u64()?;
     Some(ReadingSection {
@@ -509,7 +509,7 @@ fn skill_section(stats: &SessionStats) -> Option<ReadingSection> {
 }
 
 pub(super) fn owner_panels(
-    stats: &SessionStats,
+    stats: &AgentStats,
     reports: &[&symbio_plugin_api::reports::ReportDecl],
     ctx: &ReportCtx<'_>,
 ) -> Vec<ReadingSection> {
@@ -532,7 +532,7 @@ pub(super) fn owner_panels(
 ///
 /// 预览截到 80 个字符并明说截了：面板是概览，全量在那一列——截断在标签上说清楚，
 /// 不让人把省略号后面的内容当成没有。
-fn capability_section(stats: &SessionStats) -> Option<ReadingSection> {
+fn capability_section(stats: &AgentStats) -> Option<ReadingSection> {
     let views = stats.capability_views.as_object()?;
     if views.is_empty() {
         return None;
@@ -617,7 +617,7 @@ fn preview(value: &serde_json::Value) -> String {
 /// ## 入参为什么只是那两格报表（ / ）
 ///
 /// 本段只读 `usage` / `spend` 两个 `slot`，其余各列一概不碰。收成「整份读数」会让
-/// 判据的入参面比比较面宽，也会让测试必须造一份完整的 `SessionStats`——而入参
+/// 判据的入参面比比较面宽，也会让测试必须造一份完整的 `AgentStats`——而入参
 /// **恰好就是它比较的那两格**时，测试只需造这两格。
 pub(super) fn usage_section(
     reports: &std::collections::BTreeMap<String, serde_json::Value>,
@@ -873,7 +873,7 @@ pub(crate) fn notice_stats_of(m: &cm::ChatNode) -> Option<ReadingSection> {
 
 /// 会话级**上下文水位**读数（挂会话节点 `attributes.context_watermark`）。
 ///
-/// 入参是 `SessionSummary::context` —— 最近一轮 Turn 骨架 `meta.context` 的原样投影
+/// 入参是 `AgentSummary::context` —— 最近一轮 Turn 骨架 `meta.context` 的原样投影
 /// （写方是模型执行体的收束轮：`crates/symbio-plugin-model/src/port.rs::context_watermark`
 /// 把实测输入用量与 provider 上限放进终答载荷，SDK 重建再折进骨架）。本函数是
 /// 这些数**变成话**的唯一一处，与 [`notice_stats_of`] 同一条纪律：

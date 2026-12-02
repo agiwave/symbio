@@ -16,7 +16,7 @@ impl: done
 | 工具执行之后 | `todo_write` 声明 → `task.*` 事实草稿（含返工节点） | 效果端口（`task::TaskTable`） |
 | 请求组装之前 | 就绪集渲染成一段提示（段身份 `READYSET`，prio 70） | 上下文 provider |
 | 本轮收束之后 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献 |
-| 只读导出 | 完整任务概览 → `session/stats.tasks` 与 owner 面板分区 | 报表登记（`task.overview`） |
+| 只读导出 | 完整任务概览 → `agent/stats.tasks` 与 owner 面板分区 | 报表登记（`task.overview`） |
 
 执行侧三者都只**交草稿**：写口仍是宿主的唯一写入口（I1），判断与成格住本插件。`core` / `kernel`
 不认识「任务」这个词——格位、角色与名字都在 `decl`，读侧按 `TASK_VOCAB` 认名字，

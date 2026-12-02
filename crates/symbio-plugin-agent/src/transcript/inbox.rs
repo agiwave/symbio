@@ -4,7 +4,7 @@
 //!
 //! `chat/send` 把「接收消息」与「跑一轮」绑在一起，并且要有一个**调用方连接**在
 //! 那儿等结果。子智能体空间没有这样的调用方——它的会话照样要能完整地跑。于是
-//! 用户消息改以**对空间的写入**表达：往 `<sid>/inbox` 写一条即入队，由空间自己
+//! 用户消息改以**对空间的写入**表达：往 `<aid>/inbox` 写一条即入队，由空间自己
 //! 消费。顶层会话走同一条路，只是恰好也有人替它
 //! 调 `chat/send`——`chat/send` 因此退化成「入队」。
 //!
@@ -12,7 +12,7 @@
 //!
 //! | 阶段 | 住在 | 谁写 |
 //! |---|---|---|
-//! | 已入队、未消费 | [`InboxItem`]（本模块的队列）→ VDFS `<sid>/inbox/<iid>` | [`SessionPlugin::enqueue_inbox`] |
+//! | 已入队、未消费 | [`InboxItem`]（本模块的队列）→ VDFS `<aid>/inbox/<iid>` | [`AgentPlugin::enqueue_inbox`] |
 //! | 已消费 | 转写（存储 + `Transcript`） | 统一发送链路（`orchestrator/entry.rs::start_turn`） |
 //!
 //! 条目**出队即消失**：它不是"被处理过的队列项"，而是"还没成为消息的消息"。
@@ -29,19 +29,19 @@
 //!
 //! ## 为什么是**每插件实例一个**消费者
 //!
-//! 消费者在 [`SessionPlugin::build`] 里起一次，扫过本实例名下所有会话的队列。
+//! 消费者在 [`AgentPlugin::build`] 里起一次，扫过本实例名下所有会话的队列。
 //! 不按会话起任务，是因为"按会话起"必须由写入方触发，而写入方（provider 的
-//! `write`）手上只有 `&self`——拿不到 `Arc<SessionPlugin>` 就 spawn 不出消费者，
+//! `write`）手上只有 `&self`——拿不到 `Arc<AgentPlugin>` 就 spawn 不出消费者，
 //! 只能靠"等某个恰好持有 Arc 的时机"来补，于是"第一次写入能不能被消费"取决于
 //! 装配顺序（脆弱且不可测）。实例级消费者在构造点起，**早于任何写入**，与谁写、
 //! 什么时候写无关。
 
-use super::super::active::{ActiveSessionState, InboxItem};
-use super::super::plugin::{inbox_item_node, inbox_item_path, SessionConfig, SessionPlugin};
+use super::super::active::{ActiveAgentState, InboxItem};
+use super::super::plugin::{inbox_item_node, inbox_item_path, AgentConfig, AgentPlugin};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::VdfsChange;
-use symbio_platform::sdk::chat::session_chat;
+use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
 
 /// 抽干上界：一次取几条。
@@ -51,7 +51,7 @@ use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
 ///
 /// 两个抽干点（收件箱消费者的异步取批、轮边界的同步取批）共用这一个判定：
 /// 各写一遍必然在「上界取谁」上漂移。
-fn drain_limit(cfg: &SessionConfig) -> usize {
+fn drain_limit(cfg: &AgentConfig) -> usize {
     if cfg.supplements_enabled {
         cfg.supplements_max_per_drain.max(1)
     } else {
@@ -61,15 +61,15 @@ fn drain_limit(cfg: &SessionConfig) -> usize {
 
 /// 抽干之后逐条发删除变更——**抽干与通知成对**：分开写就会出现「抽了没通知」
 /// （前端以为条目还在）或「通知了没抽」（条目凭空消失）两种静默不一致。
-fn announce_drained(change_subs: &VdfsChangeSubscriptions, session_id: &str, batch: &[InboxItem]) {
+fn announce_drained(change_subs: &VdfsChangeSubscriptions, agent_id: &str, batch: &[InboxItem]) {
     for item in batch {
-        change_subs.notify(&VdfsChange::bare(inbox_item_path(session_id, &item.id)));
+        change_subs.notify(&VdfsChange::bare(inbox_item_path(agent_id, &item.id)));
     }
 }
 
 /// **忙窗批次边界**抽干（同步）：只在该会话**正在跑**时取走队首一批。
 ///
-/// 忙门方向是它与轮收尾抽干口（[`SessionPlugin::take_inbox_batch_when_idle`]）的
+/// 忙门方向是它与轮收尾抽干口（[`AgentPlugin::take_inbox_batch_when_idle`]）的
 /// 唯一区别：批次边界发生在**本轮之内**（工具结果落格之后、下一次请求装配之前），
 /// 因此先确认本会话确实在跑；空闲时取走的那批属于**下一轮**（轮收尾的 A 线），
 /// 两条抽干点不能互相顶替。
@@ -80,9 +80,9 @@ fn announce_drained(change_subs: &VdfsChangeSubscriptions, session_id: &str, bat
 /// ⚠️ 调用方负责 `block_in_place`：单线程 runtime 的 async 上下文里
 /// `blocking_read` 会 panic。
 pub(crate) fn take_busy_supplement_batch_sync(
-    config: &tokio::sync::RwLock<SessionConfig>,
+    config: &tokio::sync::RwLock<AgentConfig>,
     change_subs: &VdfsChangeSubscriptions,
-    state: &Arc<ActiveSessionState>,
+    state: &Arc<ActiveAgentState>,
 ) -> Vec<InboxItem> {
     let limit = {
         let cfg = config.blocking_read();
@@ -102,22 +102,22 @@ pub(crate) fn take_busy_supplement_batch_sync(
         inner.inbox.drain(..n).collect()
     };
 
-    announce_drained(change_subs, &state.session_id, &batch);
+    announce_drained(change_subs, &state.agent_id, &batch);
     batch
 }
 
 // ── 收件箱写口 / 抽干口 ───────────────────────────────────
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// **入队**一条用户消息（收件箱集合的唯一写入口）。
     ///
     /// 同时做两件事，顺序固定：入队 → 发变更 → 唤醒消费者。变更落在**条目自身**的
-    /// 地址上（`<sid>/inbox/<iid>`）并带条目节点视图，因此订阅方零回读即可显示
+    /// 地址上（`<aid>/inbox/<iid>`）并带条目节点视图，因此订阅方零回读即可显示
     /// "有一条待发的消息"（与  的落点约定一致）。
     ///
     /// ## 条目 id 的三个来源（优先级从高到低）
     ///
-    /// 1. **地址末段**（`write(<sid>/inbox/<iid>)` 的 `iid`）——地址即身份；
+    /// 1. **地址末段**（`write(<aid>/inbox/<iid>)` 的 `iid`）——地址即身份；
     /// 2. **消息自带 id**（`chat/send` 带的是客户端生成的 id）。保留它是**必须的**：
     ///    前端先按自己的 id 放了乐观副本，落库回包若换了 id，那条副本就永远等不到
     ///    替身，界面上会变成两条；
@@ -127,10 +127,10 @@ impl SessionPlugin {
     /// 三条都收在这一个地方：分散到调用点就会出现"同一个地址取到两个 id"。
     pub(crate) async fn enqueue_inbox(
         &self,
-        session_id: &str,
+        agent_id: &str,
         id: Option<String>,
         message: cm::ChatNode,
-        params: session_chat::Request,
+        params: agent_chat::Request,
         workdir: Option<String>,
     ) -> InboxItem {
         let mut message = message;
@@ -148,23 +148,23 @@ impl SessionPlugin {
             workdir,
         };
 
-        let state = self.active_mgr.get_or_create(session_id).await;
+        let state = self.active_mgr.get_or_create(agent_id).await;
         state.inner.write().await.inbox.push_back(item.clone());
         self.change_subs.notify(&VdfsChange::with_data(
-            inbox_item_path(session_id, &id),
+            inbox_item_path(agent_id, &id),
             inbox_item_node(&item),
         ));
         item
     }
 
-    /// 取消一条**仍在排队**的条目（`delete(<sid>/inbox/<iid>)` 的实现）。
+    /// 取消一条**仍在排队**的条目（`delete(<aid>/inbox/<iid>)` 的实现）。
     ///
     /// 已出队（正在处理）的条目**找不到**：它已经不是队列项了。取消正在跑的那条
     /// 是**中止**（`chat/abort`）——两种取消作用在不同对象上，因此是两个动作，
     /// 不硬塞进一个动词。返回 `false` 表示"队里没有这一条"，由调用方翻成
     /// `NotFound`（不静默成功）。
-    pub(crate) async fn cancel_inbox_item(&self, session_id: &str, iid: &str) -> bool {
-        let state = self.active_mgr.get_or_create(session_id).await;
+    pub(crate) async fn cancel_inbox_item(&self, agent_id: &str, iid: &str) -> bool {
+        let state = self.active_mgr.get_or_create(agent_id).await;
         let removed = {
             let mut inner = state.inner.write().await;
             match inner.inbox.iter().position(|i| i.id == iid) {
@@ -174,31 +174,31 @@ impl SessionPlugin {
         };
         if removed {
             self.change_subs
-                .notify(&VdfsChange::bare(inbox_item_path(session_id, iid)));
+                .notify(&VdfsChange::bare(inbox_item_path(agent_id, iid)));
         }
         removed
     }
 
-    /// 清空队列（`action(<sid>/inbox, "clear")` 的实现）——返回被取消的条目 id。
+    /// 清空队列（`action(<aid>/inbox, "clear")` 的实现）——返回被取消的条目 id。
     ///
     /// 与会话转写的 `clear` 同款语义：容器（会话）保留，集合清空。两者都被表达成
     /// **逐条移除**（每条落在自己的地址上），因此消费端不必认识"集合级删除"。
-    pub(crate) async fn clear_inbox(&self, session_id: &str) -> Vec<String> {
-        let state = self.active_mgr.get_or_create(session_id).await;
+    pub(crate) async fn clear_inbox(&self, agent_id: &str) -> Vec<String> {
+        let state = self.active_mgr.get_or_create(agent_id).await;
         let ids: Vec<String> = {
             let mut inner = state.inner.write().await;
             inner.inbox.drain(..).map(|i| i.id).collect()
         };
         for id in &ids {
             self.change_subs
-                .notify(&VdfsChange::bare(inbox_item_path(session_id, id)));
+                .notify(&VdfsChange::bare(inbox_item_path(agent_id, id)));
         }
         ids
     }
 
-    /// 该会话当前**待消费**的条目（VDFS `<sid>/inbox` 的数据源）
-    pub(crate) async fn inbox_items(&self, session_id: &str) -> Vec<InboxItem> {
-        let state = self.active_mgr.get_or_create(session_id).await;
+    /// 该会话当前**待消费**的条目（VDFS `<aid>/inbox` 的数据源）
+    pub(crate) async fn inbox_items(&self, agent_id: &str) -> Vec<InboxItem> {
+        let state = self.active_mgr.get_or_create(agent_id).await;
         let inner = state.inner.read().await;
         inner.inbox.iter().cloned().collect()
     }
@@ -216,7 +216,7 @@ impl SessionPlugin {
     /// （前端以为条目还在）或"通知了没抽"（条目凭空消失）两种静默不一致。
     pub(crate) async fn take_inbox_batch_when_idle(
         &self,
-        state: &Arc<ActiveSessionState>,
+        state: &Arc<ActiveAgentState>,
     ) -> Vec<InboxItem> {
         let limit = {
             let cfg = self.config.read().await;
@@ -232,14 +232,14 @@ impl SessionPlugin {
             inner.inbox.drain(..n).collect()
         };
 
-        announce_drained(&self.change_subs, &state.session_id, &batch);
+        announce_drained(&self.change_subs, &state.agent_id, &batch);
         batch
     }
 
     /// 准备失败时把已抽干条目按原顺序放回队首；与出队通知成对。
     pub(crate) async fn restore_inbox_front(
         &self,
-        state: &Arc<ActiveSessionState>,
+        state: &Arc<ActiveAgentState>,
         items: &[InboxItem],
     ) {
         {
@@ -250,7 +250,7 @@ impl SessionPlugin {
         }
         for item in items {
             self.change_subs.notify(&VdfsChange::with_data(
-                inbox_item_path(&state.session_id, &item.id),
+                inbox_item_path(&state.agent_id, &item.id),
                 inbox_item_node(item),
             ));
         }
@@ -267,7 +267,7 @@ impl SessionPlugin {
     /// 忙窗写入只入队，出队由轮收尾后的抽干接手（[`Self::take_inbox_batch_when_idle`]）。
     pub(crate) async fn take_inbox_front(
         &self,
-        state: &Arc<ActiveSessionState>,
+        state: &Arc<ActiveAgentState>,
     ) -> Option<InboxItem> {
         let item = {
             let mut inner = state.inner.write().await;
@@ -279,7 +279,7 @@ impl SessionPlugin {
         if let Some(item) = &item {
             announce_drained(
                 &self.change_subs,
-                &state.session_id,
+                &state.agent_id,
                 std::slice::from_ref(item),
             );
         }

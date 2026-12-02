@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_context;
 use symbio_plugin_api::{
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, SESSION_DIR, WORKDIR,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
 };
 use tempfile::TempDir;
 
@@ -25,7 +25,7 @@ fn vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> VdfsContext {
     if let Some(w) = workdir {
         ctx.set(WORKDIR, w.to_string());
     }
-    symbio_providers::attach_scope_providers(&*ctx, agent_dir, workdir.map(Path::new), None);
+    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
     vdfs_context(&ctx)
 }
 
@@ -35,15 +35,7 @@ fn manager_vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> VdfsContext 
     if let Some(w) = workdir {
         ctx.set(WORKDIR, w.to_string());
     }
-    symbio_providers::attach_scope_providers(&*ctx, agent_dir, workdir.map(Path::new), None);
-    vdfs_context(&ctx)
-}
-
-/// 构造同时带会话目录的 VDFS 调用上下文
-fn vctx_with_session(session_dir: &str, agent_dir: Option<&Path>) -> VdfsContext {
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(SESSION_DIR, session_dir.to_string());
-    symbio_providers::attach_scope_providers(&*ctx, agent_dir, None, Some(Path::new(session_dir)));
+    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
     vdfs_context(&ctx)
 }
 
@@ -108,64 +100,6 @@ async fn root_lists_both_memory_files() {
         "挂载名即呈现扩展名"
     );
     assert_eq!(nodes[1].node.kind, "workspace");
-}
-
-/// 有会话目录时列出第三份记忆，挂载名点明作用域
-#[tokio::test]
-async fn root_lists_session_memory_when_scope_is_supplied() {
-    let tmp = TempDir::new().unwrap();
-    let sess = TempDir::new().unwrap();
-    let p = plugin_in(tmp.path());
-
-    let nodes = p
-        .dispatch(
-            &vctx_with_session(sess.path().to_string_lossy().as_ref(), Some(tmp.path())),
-            "",
-            VdfsRequest::List {},
-        )
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
-    assert_eq!(nodes.len(), 2, "智能体 + 会话各一条");
-    assert_eq!(nodes[1].node.name, SESSION_FILE);
-    assert_eq!(nodes[1].node.kind, "session");
-}
-
-/// 会话记忆经挂载名读写，物理落点是 `{session_dir}/MEMORY.md`
-#[tokio::test]
-async fn session_memory_uses_mount_name_and_physical_session_file() {
-    let tmp = TempDir::new().unwrap();
-    let sess = TempDir::new().unwrap();
-    let p = plugin_in(tmp.path());
-
-    p.dispatch(
-        &vctx_with_session(sess.path().to_string_lossy().as_ref(), Some(tmp.path())),
-        SESSION_FILE,
-        VdfsRequest::Write {
-            content: VdfsContent::text("本会话私有。"),
-        },
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        std::fs::read_to_string(sess.path().join(session::SESSION_MEMORY_FILE)).unwrap(),
-        "本会话私有。"
-    );
-    let text = p
-        .dispatch(
-            &vctx_with_session(sess.path().to_string_lossy().as_ref(), Some(tmp.path())),
-            SESSION_FILE,
-            VdfsRequest::Read,
-        )
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap()
-        .text
-        .unwrap();
-    assert_eq!(text, "本会话私有。");
 }
 
 /// 工作区记忆没有工作区 = 资源不存在（不是「空文件」）
@@ -555,7 +489,7 @@ async fn only_config_mutation_requires_a_manager() {
         if let Some(caller) = caller {
             host.set(VDFS_CALLER, caller);
         }
-        symbio_providers::attach_scope_providers(&*host, Some(tmp.path()), None, None);
+        symbio_providers::attach_scope_providers(&*host, None, Some(tmp.path()));
         let ctx = vdfs_context(&host);
         let err = p
             .dispatch(

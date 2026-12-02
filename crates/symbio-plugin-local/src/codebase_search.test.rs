@@ -464,7 +464,7 @@ fn generated_files_are_not_indexed() {
         "crates/symbio-plugin-local/src/lib.rs"
     )));
     assert!(is_source_file(Path::new(
-        "packages/ui/src/stores/sessions.ts"
+        "packages/ui/src/stores/agents.ts"
     )));
     // doc-link-allow D-010: 下一行是这条测试的史实叙述（已删除文件），不是入链
     // 这里原本拿一份文档当「.md 也是源文件」的例子；仓库已不维护变更日志

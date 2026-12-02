@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么是一条用例、不是四条
 //
-// 协议是同一个被测链路的**参数**：四套适配器共用 session / 工具执行 / 转写落盘，
+// 协议是同一个被测链路的**参数**：四套适配器共用 agent / 工具执行 / 转写落盘，
 // 差异只在「请求怎么拼、SSE 怎么解」。按参数展开（同一个 `for` 循环换 `api_protocol`）
 // 比复制四份文件更能暴露「只有一家对」的漂移——共用断言，一家的形状错就红一行，
 // 而不是四条各自维护、慢慢长歪。
@@ -13,7 +13,7 @@ import './_selfrun.mjs';
 //
 // - **CLI 正文**（stdout 拼接结果）；
 // - **mock 侧请求体**（按协议形状取 tools 面与工具结果）；
-// - **转写读出口**（`readSessionMessages` → 不变量 + tool_call 终态 + 正文完整）。
+// - **转写读出口**（`readAgentMessages` → 不变量 + tool_call 终态 + 正文完整）。
 //
 // 不读会话内部存储、不看协议实现细节——四协议下问的是同一件事：换协议后链路还通不通。
 //
@@ -32,7 +32,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   readFileSyncSafe,
   assert,
@@ -117,7 +117,7 @@ function toolResultTextOf(protocol, body) {
 export default defineCase('T66 多协议适配：同一用户链路在四协议下各跑一遍', async () => {
   for (const proto of PROTOCOLS) {
     const label = `[${proto.id}]`;
-    const sid = `e2e-t66-${proto.id}`;
+    const aid = `e2e-t66-${proto.id}`;
     const recordPath = join('mcp-record.ndjson');
     const llm = await new MockLlm(scenarios()).start();
     const GATEWAY_PORT = nextPort();
@@ -144,7 +144,7 @@ export default defineCase('T66 多协议适配：同一用户链路在四协议�
     });
     let api = null;
     try {
-      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', provider: PROVIDER_ID, session: sid });
+      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', provider: PROVIDER_ID, agent: aid });
       assertEq(r.code, 0, `${label} CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
         r.stdout.includes(FINAL_TEXT),
@@ -186,11 +186,11 @@ export default defineCase('T66 多协议适配：同一用户链路在四协议�
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: sid,
+        agent: aid,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
-      const msgs = await readSessionMessages(api, sid);
+      const msgs = await readAgentMessages(api, aid);
       assertTranscriptInvariants(msgs, `T66${label}`);
       const tc = msgs.find((m) => msgTypeOf(m) === 'tool_call');
       assert(tc, `${label} 应有 tool_call 节点`);

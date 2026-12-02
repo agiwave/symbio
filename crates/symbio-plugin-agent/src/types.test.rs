@@ -16,7 +16,7 @@ fn principal_for(
             Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER)
         }
         symbio_platform::kernel::chat::chat_node::NodeRole::Assistant => {
-            Principal::from_legacy("session/main")
+            Principal::from_legacy("agent/main")
         }
         symbio_platform::kernel::chat::chat_node::NodeRole::Tool => {
             Principal::from_legacy("legacy/unknown")
@@ -44,13 +44,13 @@ fn derive_title_takes_last_user_line() {
         user_msg("第一条消息\n它的第二行"),
         user_msg("最后一条消息\n它的第二行"),
     ];
-    assert_eq!(derive_session_title(&msgs).as_deref(), Some("最后一条消息"));
+    assert_eq!(derive_agent_title(&msgs).as_deref(), Some("最后一条消息"));
 }
 
 #[test]
 fn derive_title_truncates_long_text() {
     let long = "这是一个特别特别长的用户首条消息用来验证截断逻辑是否正常工作";
-    let t = derive_session_title(&[user_msg(long)]).unwrap();
+    let t = derive_agent_title(&[user_msg(long)]).unwrap();
     assert!(t.ends_with('…'));
     assert!(t.chars().count() <= 25);
 }
@@ -64,12 +64,12 @@ fn derive_title_skips_empty_and_non_user() {
         content: Some(cm::MessageContent::Text("   \n  ".into())),
         ..Default::default()
     };
-    assert_eq!(derive_session_title(&[empty]), None);
+    assert_eq!(derive_agent_title(&[empty]), None);
 }
 
 #[test]
 fn display_title_prefers_metadata_then_content_then_default() {
-    let mut s = Session::new("sess-123");
+    let mut s = Agent::new("sess-123");
     assert_eq!(s.display_title(), "新对话");
     s.messages = vec![user_msg("帮我查天气")];
     assert_eq!(s.display_title(), "帮我查天气");
@@ -103,13 +103,13 @@ fn summary_takes_last_assistant_reply() {
         user_msg("新的问题"),
         assistant_msg("最新的回答\n它的第二行"),
     ];
-    assert_eq!(derive_session_summary(&msgs).as_deref(), Some("最新的回答"));
+    assert_eq!(derive_agent_summary(&msgs).as_deref(), Some("最新的回答"));
 }
 
 #[test]
 fn summary_ignores_user_messages() {
     // 只有提问、还没有回答 ⇒ 没有摘要可给（那句提问已经在标题里了）
-    assert_eq!(derive_session_summary(&[user_msg("只有提问")]), None);
+    assert_eq!(derive_agent_summary(&[user_msg("只有提问")]), None);
 }
 
 #[test]
@@ -123,21 +123,18 @@ fn summary_skips_textless_assistant_messages() {
         ..Default::default()
     };
     let msgs = vec![assistant_msg("有文本的回复"), user_msg("再问"), tool_only];
-    assert_eq!(
-        derive_session_summary(&msgs).as_deref(),
-        Some("有文本的回复")
-    );
+    assert_eq!(derive_agent_summary(&msgs).as_deref(), Some("有文本的回复"));
 }
 
 // ==================== merge_metadata_object ====================
 //
-// 会话 metadata 有**两个**写入入口：`session/update` 路由（CLI 用）与
+// 会话 metadata 有**两个**写入入口：`agent/update` 路由（CLI 用）与
 // `VdfsProvider::write`（前端用）。下面这几例锁住的是**语义**本身——两处共用
 // 同一份实现，因此这些断言同时是两条路径的契约。
 
 #[test]
 fn merge_metadata_is_shallow_and_keeps_untouched_keys() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     s.metadata = json!({ "workdir": "/a", "agent_id": "x" });
 
     s.merge_metadata_object(&json!({ "metadata": { "workdir": "/b" } }));
@@ -149,7 +146,7 @@ fn merge_metadata_is_shallow_and_keeps_untouched_keys() {
 
 #[test]
 fn merge_metadata_absent_field_leaves_metadata_alone() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     s.metadata = json!({ "workdir": "/a" });
 
     // 只给 title、不给 metadata ⇒ metadata 一个键都不该被动
@@ -161,7 +158,7 @@ fn merge_metadata_absent_field_leaves_metadata_alone() {
 
 #[test]
 fn merge_metadata_non_object_replaces_wholesale() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     s.metadata = json!({ "workdir": "/a" });
 
     // 非对象无法"逐键合并"⇒ 整体替换（与旧 `invoke_update` 的兜底分支一致）
@@ -169,7 +166,7 @@ fn merge_metadata_non_object_replaces_wholesale() {
     assert_eq!(s.metadata, json!(null));
 
     // 反向：自身不是对象时也整体替换（否则合并无处落笔）
-    let mut s2 = Session::new("s2");
+    let mut s2 = Agent::new("s2");
     s2.metadata = json!("不是对象");
     s2.merge_metadata_object(&json!({ "metadata": { "k": 1 } }));
     assert_eq!(s2.metadata, json!({ "k": 1 }));
@@ -177,7 +174,7 @@ fn merge_metadata_non_object_replaces_wholesale() {
 
 #[test]
 fn merge_metadata_writes_empty_title_verbatim() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     s.metadata = json!({ "title": "旧名字" });
 
     // 本方法**不做**空串判定：空标题是"显式清空"还是"忽略"由使用方决定，
@@ -187,14 +184,14 @@ fn merge_metadata_writes_empty_title_verbatim() {
     assert_eq!(s.metadata["title"], json!(""));
 
     // 非字符串 title（如 null）不写 —— 类型不对就不该污染 metadata
-    let mut s2 = Session::new("s2");
+    let mut s2 = Agent::new("s2");
     s2.merge_metadata_object(&json!({ "title": null }));
     assert!(s2.metadata.get("title").is_none());
 }
 
 #[test]
 fn merge_metadata_empty_object_is_a_noop() {
-    let mut s = Session::new("s1");
+    let mut s = Agent::new("s1");
     s.metadata = json!({ "workdir": "/a", "title": "旧" });
 
     s.merge_metadata_object(&json!({}));
@@ -218,7 +215,7 @@ fn summary_skips_failed_and_internal_assistant_text() {
     reasoning.meta = Some(json!({ "style_tag": cm::CHAT_STYLE_TAG_REASONING }));
 
     assert_eq!(
-        derive_session_summary(&[
+        derive_agent_summary(&[
             assistant_msg("真正的回答"),
             user_msg("再问"),
             failed,
@@ -343,7 +340,7 @@ fn first_exchange_projection_defaults_false_only_for_unknown_legacy_summaries() 
         r#"{"id":"s","title":"旧会话","created_at":1,"updated_at":2,"metadata":{},"message_count":2,"summary":null,"meta_tags":[],"context":null}"#,
     )
     .unwrap();
-    let summary: SessionSummary = serde_json::from_value(legacy).unwrap();
+    let summary: AgentSummary = serde_json::from_value(legacy).unwrap();
     assert!(!summary.has_first_exchange);
 }
 
@@ -365,7 +362,7 @@ fn latest_context_watermark_reads_what_the_writer_put_on_the_final_fact() {
             symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL,
             Entity::Scope,
             Verb::Closed,
-            "session/main",
+            "agent/main",
         )
         .with_payload(json!({
             "text": "答",

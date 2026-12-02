@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T37 转写读列（**对话面读侧**）：
-// 两轮真实对话（每轮收束把事实写进事实源）⇒ 读出口 `session/stats` 的 `transcript`
+// 两轮真实对话（每轮收束把事实写进事实源）⇒ 读出口 `agent/stats` 的 `transcript`
 // 列按**已知动作**钉死期望值；读侧闸验「别人的对话不从你的读数里漏出去」。
 //
 // ## 本用例钉的是什么
@@ -11,7 +11,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 出口真的挂上了生产路由 | gateway `POST /api/v1/invoke` → 容器 → `session/stats` |
+// | 出口真的挂上了生产路由 | gateway `POST /api/v1/invoke` → 容器 → `agent/stats` |
 // | 转写读的是**这一轮真实写下**的事实 | 真实 CLI 轮次产生的转写（读出口同样读得到） |
 // | 别人的对话不从你的读数里漏出去 | `principal: agent:ghost` ⇒ `{ entries: [] }` + `has_wal: true` |
 //
@@ -29,7 +29,7 @@ import {
   runCli,
   startLongLivedCli,
   waitFor,
-  readSessionMessages,
+  readAgentMessages,
   assert,
   assertEq,
   defineCase,
@@ -40,7 +40,7 @@ import {
 } from '../helpers.mjs';
 
 /** 本用例的会话 id */
-const SID = 'e2e-t37';
+const AID = 'e2e-t37';
 
 /** 两轮的触发串（mock 场景 `match` 与用户正文共用同一个词）。 */
 const Q1 = '第一问';
@@ -52,7 +52,7 @@ function transcriptRows(stats) {
 }
 
 export default defineCase(
-  'T37 转写读列：出口 session/stats 的 transcript 按两轮对话钉死期望值，读侧闸放行属主',
+  'T37 转写读列：出口 agent/stats 的 transcript 按两轮对话钉死期望值，读侧闸放行属主',
   async () => {
     const llm = await new MockLlm([
       { id: 'q1', match: Q1, content: '第一答。' },
@@ -82,18 +82,18 @@ export default defineCase(
 
     try {
       // ── 跑两轮成功对话（同一会话 ⇒ 同一份事实源）────────────────────────────
-      const r1 = await runCli({ ...base, session: SID, message: Q1 });
+      const r1 = await runCli({ ...base, agent: AID, message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
-      const r2 = await runCli({ ...base, session: SID, message: Q2 });
+      const r2 = await runCli({ ...base, agent: AID, message: Q2 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 400)}）`);
 
       // ── 证据 ①：从**生产路由**读出口（gateway HTTP 边界，与前端同构）────────
-      const api = startLongLivedCli({ ...base, session: SID, gatewayPort: GATEWAY_PORT });
+      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady();
 
-        const inv = await api.invoke('session/stats', {}, { session_id: SID });
-        assertEq(inv.status, 200, `session/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
+        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
         assert(stats.has_wal, '跑过两轮 ⇒ 事实源应在');
@@ -126,7 +126,7 @@ export default defineCase(
         // ── 证据 ②′：读侧闸——别人的对话不从你的读数里漏出去 ──────────────────
         // 不声明 `principal` = 本机默认（上面 ②）；声明属主 = 逐字相同；矩阵外主体 ⇒ 空表。
         const asOwner = (
-          await api.invoke('session/stats', { principal: 'person/local' }, { session_id: SID })
+          await api.invoke('agent/stats', { principal: 'person/local' }, { agent_id: AID })
         ).body.data;
         assertEq(
           transcriptRows(asOwner).join('\n'),
@@ -134,7 +134,7 @@ export default defineCase(
           '读方 = 属主 ⇒ 与本机默认读到同一份转写（闸不是为了把属主挡在外面）',
         );
         const denied = (
-          await api.invoke('session/stats', { principal: 'agent:ghost' }, { session_id: SID })
+          await api.invoke('agent/stats', { principal: 'agent:ghost' }, { agent_id: AID })
         ).body.data;
         assertEq(
           denied.transcript,
@@ -144,7 +144,7 @@ export default defineCase(
         assertEq(denied.has_wal, true, '有源但不给你看——与「没有源」要能分辨');
 
         // ── 转写不变量（读出口读回：与前端 loadMessages 同一出口）────────────
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T37');
         assertEq(
           msgs.filter((m) => msgRoleOf(m) === 'user').length,

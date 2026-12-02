@@ -3,7 +3,7 @@
 //! 支持单问题（question）或批量问题（questions[]，1~4 个，对齐 Trae）。
 //!
 //! **本工具不构造节点**：它只返回 `failure_kind = needs_interaction` 加 `prompt` 载荷，
-//! 由编排层（`session/tools/tool_executor.rs`）构造 `user_prompt` 节点
+//! 由编排层（`agent/tools/tool_executor.rs`）构造 `user_prompt` 节点
 //! （status = WaitingUserAction，id = 工具结果占位节点 id）并将会话置于
 //! `AwaitingInput(user)`；用户答案以一条普通 `user` 消息（`meta.responds_to` 指向该节点）
 //! 回填后，新一轮会重跑本工具并拿到答案。options 自动补充 "Other" 选项。
@@ -237,10 +237,10 @@ impl AskUserTool {
         }
 
         // 只回答「要问用户什么」——`prompt` 载荷 + `failure_kind`。
-        // **user_prompt 节点由编排层构造**（`session/tools/tool_executor.rs`）：它拥有
+        // **user_prompt 节点由编排层构造**（`agent/tools/tool_executor.rs`）：它拥有
         // 结果节点 id（由调用 id 派生）与父 ToolCall 终态，是工具结果节点的唯一写入者。
         //
-        // 历史上这里建一条 Session 通道、发一个 Upsert 帧、drop tx 再返回 rx，
+        // 历史上这里建一条 Agent 通道、发一个 Upsert 帧、drop tx 再返回 rx，
         // 由消费方解回来、把 parent_id 锚到 tool_call_id、改 id 后重新播一遍——
         // 同一个逻辑节点因此有两个 id，审批 UI 重复且 resume 只删得掉一个。
         Ok(json!({

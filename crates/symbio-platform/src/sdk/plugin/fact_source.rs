@@ -50,8 +50,8 @@ pub trait FactSource: Send + Sync + 'static {
 
 /// 事实源开面：装配层调用一次，拿到该会话的唯一句柄。
 pub trait FactSourceOpener: Send + Sync + 'static {
-    /// 为 `session_id` 打开事实源。
-    fn open(&self, session_id: &str) -> Result<Arc<dyn FactSource>, String>;
+    /// 为 `agent_id` 打开事实源。
+    fn open(&self, agent_id: &str) -> Result<Arc<dyn FactSource>, String>;
 }
 
 /// `inventory` 登记项：实现者随二进制链接期生效。
@@ -94,7 +94,7 @@ pub const FACT_SOURCE: FactSourceKey = FactSourceKey;
 /// 内存事实源：**只作插件单测 / 平凡基线的假事实源**（与生产实现走同一契约）。
 ///
 /// 它没有会话身份，因此**没有资格推环**：这里不踢驱动。宿主装配路径上的事实源
-/// 一律经 [`FactSourceOpener`] 打开、由 `SessionFactSource` 承担；把 `MemoryStore`
+/// 一律经 [`FactSourceOpener`] 打开、由 `AgentFactSource` 承担；把 `MemoryStore`
 /// 当生产写口是错误使用。
 impl FactSource for MemoryStore<Fact> {
     fn append(&self, actor: Principal, draft: FactDraft) -> Result<u64, String> {

@@ -46,7 +46,7 @@ import {
   runCli,
   readFileSyncSafe,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   nextPort,
   assert,
   assertEq,
@@ -60,7 +60,7 @@ import {
 } from '../helpers.mjs';
 
 /** 会话 id 固定（与 t46 同一理由：它出现在 prompt 的记忆地址里） */
-const SID = 'e2e-t55';
+const AID = 'e2e-t55';
 
 /** 第 1 轮工具的回显标记：必须一路走到**第三次**请求体（第 2 轮的清空缺陷就是吃掉它） */
 const ECHO_A = '第一轮回显内容';
@@ -131,7 +131,7 @@ export default defineCase(
         workdir: hd.workdir,
         message: '帮我连读两次再收束',
         provider: PROVIDER_ID,
-        session: SID,
+        agent: AID,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
       // 缺陷 B 的用户可见面：答案就是那段思考。落到兜底时这里是兜底话术，永远不含它。
@@ -197,12 +197,12 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        session: SID,
+        agent: AID,
         provider: PROVIDER_ID,
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const msgs = await readSessionMessages(api, SID);
+        const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T55');
         const answer = msgs.find(
           (m) => msgRoleOf(m) === 'assistant' && msgTypeOf(m) === 'text' && (m.content ?? '') === REASONING_ANSWER,

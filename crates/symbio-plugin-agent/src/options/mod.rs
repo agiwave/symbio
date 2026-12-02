@@ -2,7 +2,7 @@
 //!
 //! ## 角色
 //!
-//! session 插件是**选项宿主**：会话页输入区下方的选项栏与会话详情页的可修改项
+//! agent 插件是**选项宿主**：会话页输入区下方的选项栏与会话详情页的可修改项
 //! 是**同一批字段**（工作目录 + 各插件贡献的沙箱 / Model / 心跳任务）。
 //! 本模块只声明**会话自有**的工作目录；其余由贡献方在自己的
 //! `traverse(available_options)` 分支注册（sandbox → 沙箱、model → Model、
@@ -14,10 +14,10 @@
 //! ## 三条通路（设计文档 §3.2）
 //!
 //! ```text
-//! 定义   <根>/session/<id> → node.schema               = DetailDefinition { binding: "option", … }
-//!        <根>/session      → new_type.schema          = 同一份
-//! 当前值 <根>/session/<id> → node.attributes.metadata  （键 = 定义里的字段 key）
-//! 落库   vdfs/write(<根>/session/<id>, {"metadata": {<字段 key>: <值>}})
+//! 定义   <根>/agent/<id> → node.schema               = DetailDefinition { binding: "option", … }
+//!        <根>/agent      → new_type.schema          = 同一份
+//! 当前值 <根>/agent/<id> → node.attributes.metadata  （键 = 定义里的字段 key）
+//! 落库   vdfs/write(<根>/agent/<id>, {"metadata": {<字段 key>: <值>}})
 //! ```
 //!
 //! 定义只声明「有哪些字段、候选有哪些、什么条件禁用」——**不带当前值**，
@@ -40,7 +40,7 @@
 //! （见 `symbio_platform::sdk::capability::option` 的 `capability_option_fields`）
 
 use super::capabilities::collect_options;
-use super::plugin::SessionPlugin;
+use super::plugin::AgentPlugin;
 use serde_json::json;
 use std::sync::Arc;
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
@@ -53,16 +53,16 @@ use symbio_platform::sdk::capability::capability_option_fields;
 /// 会话自有选项的展示顺序（号段见模块文档）
 const ORDER_WORKDIR: i32 = 10;
 
-impl SessionPlugin {
+impl AgentPlugin {
     /// 会话自有选项的**字段声明**（供 `node.schema` 下发）。
     ///
     /// 只声明**有哪些字段**，**不带当前值**——值随节点 `attributes.metadata`
     /// 下发（设计文档 §3.2）。因此本函数与「是哪个会话」无关：可在会话清单里
     /// 算一次、给每一项复用（清单一次取全是既有取向，见
-    /// `../docs/109-vdfs-session-messages.md`）。
+    /// `../docs/109-vdfs-agent-messages.md`）。
     ///
     /// 返回 `(order, field)`：`order` 只给收集层排序用，不下发。
-    pub(crate) fn session_option_fields(&self) -> Vec<(i32, DetailField)> {
+    pub(crate) fn agent_option_fields(&self) -> Vec<(i32, DetailField)> {
         vec![(ORDER_WORKDIR, workdir_field())]
     }
 
@@ -106,7 +106,7 @@ impl SessionPlugin {
                 collapsed: false,
                 fields: capability_option_fields(&*visitor).await,
             }],
-            actions: session_detail_actions(),
+            actions: agent_detail_actions(),
             ..Default::default()
         }
     }
@@ -126,13 +126,13 @@ impl SessionPlugin {
 /// 三条都 `when = is_existing`：草稿（新建态）没有同名目录可进入、也没有可打包的
 /// 历史。这条判据与 agent 的「导入整包」（`is_existing == false`）用的是同一个
 /// 机制键，前端只有一份求值实现。
-fn session_detail_actions() -> Vec<DetailAction> {
+fn agent_detail_actions() -> Vec<DetailAction> {
     vec![
         DetailAction {
             id: "open-container".to_string(),
             label: "进入下一级".to_string(),
             style: "primary".to_string(),
-            payload: Some(json!({ "kind": symbio_plugin_api::PLUGIN_ID_SESSION })),
+            payload: Some(json!({ "kind": symbio_plugin_api::PLUGIN_ID_AGENT })),
             when: Some(DetailCondition {
                 key: "is_existing".to_string(),
                 equals: Some(json!(true)),

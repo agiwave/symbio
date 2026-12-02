@@ -43,7 +43,7 @@ vi.mock('@/composables/useChatConnection', async () => {
     RESUME_KEY: Symbol('resume'),
     SKELETON_LAZY_KEY: Symbol('chat-skeleton-lazy'),
     SWITCH_BRANCH_KEY: Symbol('chat-switch-branch'),
-    ALLOW_FOR_SESSION_KEY: Symbol('chat-allow-for-session'),
+    ALLOW_FOR_AGENT_KEY: Symbol('chat-allow-for-agent'),
     ALLOW_FOREVER_KEY: Symbol('chat-allow-forever'),
     useChatConnection: () => hoisted.chat,
   }
@@ -97,9 +97,9 @@ const ComposerStub = defineComponent({
 })
 
 import ModelChatPanel from '../ModelChatPanel.vue'
-import { useSessionsStore } from '@/stores/sessions'
+import { useAgentsStore } from '@/stores/agents'
 
-const SID = 's1'
+const AID = 's1'
 const IMAGE_A: ContentPart = {
   type: 'image_url',
   image_url: { url: 'data:image/png;base64,AAAA', detail: 'high' },
@@ -129,11 +129,11 @@ function userMessage(content: ChatNode['content']): ChatNode {
 
 function panel(message?: ChatNode): VueWrapper {
   if (message) {
-    useSessionsStore().applyTranscriptMessage(SID, message)
+    useAgentsStore().applyTranscriptMessage(AID, message)
     chatStub().messageTree.value = [message]
   }
   w = mount(ModelChatPanel, {
-    props: { sessionId: SID, sessionAddr: `@vfs/session/${SID}` },
+    props: { agentId: AID, agentAddr: `@vfs/agent/${AID}` },
     attachTo: document.body,
     global: { stubs: { MessageNode: FakeMessageNode, ChatComposer: ComposerStub } },
   })
@@ -201,7 +201,7 @@ describe('ModelChatPanel 停止反馈', () => {
 describe('ModelChatPanel 多模态消息编辑', () => {
   it('展示已有附件，保存时保留原 image_url 分片（含 detail）', async () => {
     const message = userMessage([{ type: 'text', text: '原正文' }, IMAGE_A, IMAGE_B])
-    const update = vi.spyOn(useSessionsStore(), 'updateMessage').mockResolvedValue(undefined)
+    const update = vi.spyOn(useAgentsStore(), 'updateMessage').mockResolvedValue(undefined)
     panel(message)
     await openEditor()
 
@@ -213,14 +213,14 @@ describe('ModelChatPanel 多模态消息编辑', () => {
     await w!.get('.edit-save').trigger('click')
     await flushPromises()
 
-    expect(update).toHaveBeenCalledWith(SID, expect.objectContaining({
+    expect(update).toHaveBeenCalledWith(AID, expect.objectContaining({
       content: [{ type: 'text', text: '改后正文' }, IMAGE_A, IMAGE_B],
     }))
   })
 
   it('允许逐张移除附件，保存后只保留选中的图片', async () => {
     const message = userMessage([{ type: 'text', text: '原正文' }, IMAGE_A, IMAGE_B])
-    const update = vi.spyOn(useSessionsStore(), 'updateMessage').mockResolvedValue(undefined)
+    const update = vi.spyOn(useAgentsStore(), 'updateMessage').mockResolvedValue(undefined)
     panel(message)
     await openEditor()
 
@@ -229,14 +229,14 @@ describe('ModelChatPanel 多模态消息编辑', () => {
     await w!.get('.edit-save').trigger('click')
     await flushPromises()
 
-    expect(update).toHaveBeenCalledWith(SID, expect.objectContaining({
+    expect(update).toHaveBeenCalledWith(AID, expect.objectContaining({
       content: [{ type: 'text', text: '原正文' }, IMAGE_B],
     }))
   })
 
   it('全部移除后回落纯文本，不留下空图片数组', async () => {
     const message = userMessage([{ type: 'text', text: '原正文' }, IMAGE_A])
-    const update = vi.spyOn(useSessionsStore(), 'updateMessage').mockResolvedValue(undefined)
+    const update = vi.spyOn(useAgentsStore(), 'updateMessage').mockResolvedValue(undefined)
     panel(message)
     await openEditor()
 
@@ -244,7 +244,7 @@ describe('ModelChatPanel 多模态消息编辑', () => {
     await w!.get('.edit-save').trigger('click')
     await flushPromises()
 
-    expect(update).toHaveBeenCalledWith(SID, expect.objectContaining({ content: '原正文' }))
+    expect(update).toHaveBeenCalledWith(AID, expect.objectContaining({ content: '原正文' }))
   })
 })
 
@@ -255,7 +255,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
       status: 'failed',
       actions: ['retry_subtree'],
     }
-    useSessionsStore().setSessionError(SID, '模型服务暂时不可用')
+    useAgentsStore().setAgentError(AID, '模型服务暂时不可用')
     return message
   }
 
@@ -296,7 +296,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
     panel(failedRound())
     await w!.get('.error-box .retry').trigger('click')
 
-    useSessionsStore().applyTranscriptMessage(SID, {
+    useAgentsStore().applyTranscriptMessage(AID, {
       ...userMessage('新失败轮'),
       id: 'u2',
       status: 'failed',
@@ -316,25 +316,25 @@ describe('ModelChatPanel 失败轮恢复', () => {
   })
 
   it('错误条只读当前失败轮，旧支的工具重试不遮住当前轮恢复入口', () => {
-    const store = useSessionsStore()
-    store.applyTranscriptMessage(SID, {
+    const store = useAgentsStore()
+    store.applyTranscriptMessage(AID, {
       ...userMessage('旧问题'),
       id: 'old-tool',
       type: 'skeleton',
-      principal: { kind: 'agent', id: 'session/main' },
+      principal: { kind: 'agent', id: 'agent/main' },
       status: 'failed',
       actions: ['retry'],
     })
-    store.applyTranscriptMessage(SID, failedRound())
-    store.applyTranscriptMessage(SID, {
+    store.applyTranscriptMessage(AID, failedRound())
+    store.applyTranscriptMessage(AID, {
       ...userMessage(''),
       id: 'a1',
       parent_id: 'u1',
-      principal: { kind: 'agent', id: 'session/main' },
+      principal: { kind: 'agent', id: 'agent/main' },
       status: 'failed',
       error: '当前轮模型失败',
     })
-    store.setSessionError(SID, null)
+    store.setAgentError(AID, null)
     panel()
 
     expect(w!.get('.error-box').text()).toContain('当前轮模型失败')
@@ -343,10 +343,10 @@ describe('ModelChatPanel 失败轮恢复', () => {
   })
 
   it('最新用户轮成功时，保留的旧失败支不再显示会话级错误条', () => {
-    const store = useSessionsStore()
-    store.applyTranscriptMessage(SID, failedRound())
-    store.applyTranscriptMessage(SID, { ...userMessage('新问题'), id: 'u2', status: 'completed' })
-    store.setSessionError(SID, null)
+    const store = useAgentsStore()
+    store.applyTranscriptMessage(AID, failedRound())
+    store.applyTranscriptMessage(AID, { ...userMessage('新问题'), id: 'u2', status: 'completed' })
+    store.setAgentError(AID, null)
     panel()
 
     expect(w!.find('.error-box').exists()).toBe(false)
@@ -354,29 +354,29 @@ describe('ModelChatPanel 失败轮恢复', () => {
   })
 
   it('切回旧失败支时，错误条跟随当前读法而不是全局最新轮', () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     const branch = (index: number, selected: boolean) => ({
       group: 'u1', candidates: ['u1', 'u2'], index, total: 2, selected,
     })
-    store.applyTranscriptMessage(SID, {
+    store.applyTranscriptMessage(AID, {
       ...failedRound(),
       meta: { branch: branch(0, true) },
     })
-    store.applyTranscriptMessage(SID, {
+    store.applyTranscriptMessage(AID, {
       ...userMessage(''),
       id: 'old-reply',
       parent_id: 'u1',
-      principal: { kind: 'agent', id: 'session/main' },
+      principal: { kind: 'agent', id: 'agent/main' },
       status: 'failed',
       error: '旧支失败原因',
     })
-    store.applyTranscriptMessage(SID, {
+    store.applyTranscriptMessage(AID, {
       ...userMessage('新问题'),
       id: 'u2',
       status: 'completed',
       meta: { branch: branch(1, false) },
     })
-    store.setSessionError(SID, null)
+    store.setAgentError(AID, null)
     panel()
 
     expect(w!.get('.error-box').text()).toContain('旧支失败原因')
@@ -384,7 +384,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
   })
 
   it('修改后重试先持久化正文，再对同一用户轮锚建支', async () => {
-    const update = vi.spyOn(useSessionsStore(), 'updateMessage').mockResolvedValue(undefined)
+    const update = vi.spyOn(useAgentsStore(), 'updateMessage').mockResolvedValue(undefined)
     chatStub().resume.mockResolvedValue(true)
     panel(failedRound())
     await w!.get('.error-box .modify').trigger('click')
@@ -395,13 +395,13 @@ describe('ModelChatPanel 失败轮恢复', () => {
     await w!.get('.edit-save').trigger('click')
     await flushPromises()
 
-    expect(update).toHaveBeenCalledWith(SID, expect.objectContaining({ content: '修改后的问题' }))
+    expect(update).toHaveBeenCalledWith(AID, expect.objectContaining({ content: '修改后的问题' }))
     expect(chatStub().resume).toHaveBeenCalledWith({ targetId: 'u1', action: 'retry_subtree' })
     expect(w!.find('.edit-box').exists()).toBe(false)
   })
 
   it('保存失败不发起重试，并保留编辑内容', async () => {
-    vi.spyOn(useSessionsStore(), 'updateMessage').mockRejectedValue(new Error('写入失败'))
+    vi.spyOn(useAgentsStore(), 'updateMessage').mockRejectedValue(new Error('写入失败'))
     panel(failedRound())
     await w!.get('.error-box .modify').trigger('click')
     await w!.get('.edit-area').setValue('修改后的问题')
@@ -414,7 +414,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
   })
 
   it('重试未被受理时保留编辑浮层，不把已保存内容伪装成已开轮', async () => {
-    vi.spyOn(useSessionsStore(), 'updateMessage').mockResolvedValue(undefined)
+    vi.spyOn(useAgentsStore(), 'updateMessage').mockResolvedValue(undefined)
     chatStub().resume.mockResolvedValue(false)
     panel(failedRound())
     await w!.get('.error-box .modify').trigger('click')
@@ -431,11 +431,11 @@ describe('ModelChatPanel 失败轮恢复', () => {
 describe('ModelChatPanel 删除用户消息', () => {
   it('正文与 data URL 附件一并恢复到输入区', async () => {
     const message = userMessage([{ type: 'text', text: '请继续' }, IMAGE_A, IMAGE_B])
-    const remove = vi.spyOn(useSessionsStore(), 'deleteMessage').mockResolvedValue(undefined)
+    const remove = vi.spyOn(useAgentsStore(), 'deleteMessage').mockResolvedValue(undefined)
     panel(message)
     await confirmDelete()
 
-    expect(remove).toHaveBeenCalledWith(SID, 'u1')
+    expect(remove).toHaveBeenCalledWith(AID, 'u1')
     const composer = w!.findComponent(ComposerStub)
     expect(composer.props('modelValue')).toBe('请继续')
     expect(composer.props('attachedImages')).toEqual([
@@ -446,7 +446,7 @@ describe('ModelChatPanel 删除用户消息', () => {
 
   it('非 data URL 附件不伪造恢复，并明确提示不可恢复', async () => {
     const remote: ContentPart = { type: 'image_url', image_url: { url: 'https://example.test/a.png' } }
-    vi.spyOn(useSessionsStore(), 'deleteMessage').mockResolvedValue(undefined)
+    vi.spyOn(useAgentsStore(), 'deleteMessage').mockResolvedValue(undefined)
     panel(userMessage([{ type: 'text', text: '请继续' }, remote]))
     await confirmDelete()
 

@@ -18,7 +18,7 @@ pub trait ApprovalPolicy: Send + Sync {
         tool_name: &str,
         args: &Value,
         tool_risk: CapabilityRiskLevel,
-        session_threshold: CapabilityRiskLevel,
+        agent_threshold: CapabilityRiskLevel,
     ) -> ApprovalEvaluation;
 
     /// 当前选中档案的策略绑定；批准恢复只比较服务端快照身份。
@@ -139,9 +139,9 @@ pub struct ApprovalScopes(u8);
 
 impl ApprovalScopes {
     pub const ONCE: Self = Self(1 << 0);
-    pub const SESSION: Self = Self(1 << 1);
+    pub const AGENT: Self = Self(1 << 1);
     pub const PERMANENT: Self = Self(1 << 2);
-    pub const ALL: Self = Self(Self::ONCE.0 | Self::SESSION.0 | Self::PERMANENT.0);
+    pub const ALL: Self = Self(Self::ONCE.0 | Self::AGENT.0 | Self::PERMANENT.0);
 
     pub const fn contains(self, scope: Self) -> bool {
         self.0 & scope.0 != 0
@@ -156,8 +156,8 @@ impl ApprovalScopes {
         if self.contains(Self::ONCE) {
             names.push("once");
         }
-        if self.contains(Self::SESSION) {
-            names.push("session");
+        if self.contains(Self::AGENT) {
+            names.push("agent");
         }
         if self.contains(Self::PERMANENT) {
             names.push("permanent");

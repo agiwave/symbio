@@ -11,9 +11,8 @@
 //! `is_agent_id` 用命名空间登记表分派（`AGENT_NAMESPACES`），加一族只是登记多一条。
 
 // arch-shape-allow CS-004 tool ×2: 用途=wire 词汇（PrincipalKind::Tool 的序列化词与 legacy 前缀 "tool"）；不是插件引用=这是主体地址协议的既有词汇，与插件目录名无关，内核不因此认识任何插件实现；依据=主体地址协议的 legacy tool 前缀仍在历史事实中出现，删除会让旧日志不可读；登记=2026-11-03
-// arch-shape-allow CS-004 agent ×3: 用途=wire 词汇（PrincipalKind::Agent 序列化词、委派工具前缀与 legacy 主体族）；不是插件引用=这些都是主体地址协议词汇，不引用智能体插件实现；依据=历史消息与委派工具名仍需读侧兼容，删除会改变既有主体身份；登记=2026-11-30
+// arch-shape-allow CS-004 agent ×4: 用途=wire 词汇（PrincipalKind::Agent 序列化词、agent 命名空间与 legacy 主体族）；不是插件引用=这些都是主体地址协议词汇，不引用智能体插件实现；依据=历史消息与委派工具名仍需读侧兼容，删除会改变既有主体身份；登记=2026-12-02
 // arch-shape-allow CS-004 mcp ×2: 用途=wire 词汇（工具地址的 mcp 命名空间与合成前缀）；不是插件引用=这是工具地址协议段，不调用 MCP 插件实现；依据=既有工具主体地址以 mcp 命名空间路由，读侧必须保持稳定；登记=2026-11-30
-// arch-shape-allow CS-004 session ×2: 用途=wire 词汇（legacy 主体映射到 session 命名空间）；不是插件引用=这是历史主体地址的读侧别名，不依赖会话插件实现；依据=旧 agent 与裸主体名必须稳定映射为可路由地址，避免历史日志改身份；登记=2026-11-30
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -172,12 +171,12 @@ impl Principal {
     /// 从历史 `principal: String` 一次性映射—— 读侧别名的实现点。
     ///
     /// 旧形态（`agent:xxx` / `user` 裸字面量）与新形态（`<ns>/<name>`）都吃得下：
-    /// - 新形态：第一段是 namespace，`session/*` ⇒ Agent，`person/*` ⇒ Person，
-    ///   `vdfs/*` / `web/*` / `local/*` / `mcp/*` / `agent/*` / `legacy/*` ⇒ Tool，
+    /// - 新形态：第一段是 namespace，`agent/*` ⇒ Agent，`person/*` ⇒ Person，
+    ///   `vdfs/*` / `web/*` / `local/*` / `mcp/*` / `legacy/*` ⇒ Tool，
     ///   `system/*` ⇒ System；
     ///   未识别 namespace 一律按 Agent 处理（授权表 fail-closed 不因此放松）。
-    /// - 旧形态（`kind:name`）：冒号前的 kind 决定族，冒号后的 name 挂到 `session/` 下
-    ///   （`agent:main` ⇒ `{Agent, session/main}`）。
+    /// - 旧形态（`kind:name`）：冒号前的 kind 决定族，冒号后的 name 挂到 `agent/` 下
+    ///   （`agent:main` ⇒ `{Agent, agent/main}`）。
     /// - 裸 `user` ⇒ `{Person, person/local}`（今天的会话属主）。
     ///
     /// 只在一次性读侧别名里用；新写入点直接构造 `Principal` 结构体，
@@ -192,8 +191,8 @@ impl Principal {
                 // [`Principal::tool_principal`] 合成的地址形态，legacy 是旧 `tool:x`
                 // 的兜底段——都读回 Tool 族，保证构造⇄字符串往返幂等。
                 _ if TOOL_NAMESPACES.contains(&ns) => PrincipalKind::Tool,
-                "mcp" | "agent" | "legacy" => PrincipalKind::Tool,
-                // session 与未识别 namespace 都按 Agent——授权表按 id 精确判，
+                "mcp" | "legacy" => PrincipalKind::Tool,
+                // agent 与未识别 namespace 都按 Agent——授权表按 id 精确判，
                 // 未登记 ⇒ fail-closed，kind 猜宽不放大权限面。
                 _ => PrincipalKind::Agent,
             };
@@ -205,8 +204,8 @@ impl Principal {
                 "person" => (PrincipalKind::Person, s.to_string()),
                 "tool" => (PrincipalKind::Tool, format!("legacy/{name}")),
                 "system" => (PrincipalKind::System, s.to_string()),
-                // agent:xxx → session/xxx（本机部署的 agent 都住在 session 命名空间）
-                _ => (PrincipalKind::Agent, format!("session/{name}")),
+                // agent:xxx → agent/xxx（本机部署的 agent 都住在 agent 命名空间）
+                _ => (PrincipalKind::Agent, format!("agent/{name}")),
             };
             return Principal::new(kind, id);
         }
@@ -214,8 +213,8 @@ impl Principal {
         if s == "user" {
             return Principal::new(PrincipalKind::Person, "person/local");
         }
-        // 兜底：当作 agent 一族挂在 session 下，判据仍可路由（不静默丢）。
-        Principal::new(PrincipalKind::Agent, format!("session/{s}"))
+        // 兜底：当作 agent 一族挂在 agent 下，判据仍可路由（不静默丢）。
+        Principal::new(PrincipalKind::Agent, format!("agent/{s}"))
     }
 }
 

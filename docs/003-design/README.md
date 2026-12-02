@@ -55,7 +55,7 @@ board.columns: [impl]
 - `01x`–`02x`：系统级专题（Agent 目录、会话输入、HTTP、义务环、模块架构、前端等）。
 - `03x`：能力阶梯——`030` 总览 + `031`–`043` 十三阶，与 `verify/scenario_ladder.rs` 同源。
 - `09x`：退场与历史——已退场文档保留原号（如 `014`），正文随退场删除，只留仍约束现行代码的规则与出处。
-- `1xx`：组件级设计，就近放在该组件目录内（如 `crates/symbio-plugin-session/src/docs/101-…`）。
+- `1xx`：组件级设计，就近放在该组件目录内（如 `crates/symbio-plugin-agent/src/docs/101-…`）。
 - 标题写**主题名**：不加英文别名、不写「施工视图」「对话基线」一类阶段后缀、不重复 `Symbio` 前缀；`title` 逐字等于首个 H1（RG-021）。
 
 ## 怎么读：六个面 + 退场
@@ -242,12 +242,12 @@ board.columns: [impl]
 | [`DE-059-通用表格列定义裁决`](059-通用表格列定义裁决.md) | 通用表格列定义裁决 | 与代码一致 |
 | [`DE-060-Server运行时与会话执行`](060-Server运行时与会话执行.md) | Server 运行时与会话执行 | 部分落地 |
 | [`DE-101-context-compression-design`](../../crates/symbio-plugin-agent/src/docs/101-context-compression-design.md) | 会话上下文压缩设计 | 与代码一致 |
-| [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Session / Loop 插件模块分工 | 与代码一致 |
+| [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Agent / Loop 插件模块分工 | 与代码一致 |
 | [`DE-105-node-state-streaming`](../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |
 | [`DE-106-perf`](../../crates/symbio-plugin-agent/src/docs/106-perf.md) | 会话 / 转写的前端性能设计 | 与代码一致 |
-| [`DE-107-session-options`](../../crates/symbio-plugin-agent/src/docs/107-session-options.md) | 会话选项 = 会话配置表单 | 与代码一致 |
+| [`DE-107-agent-options`](../../crates/symbio-plugin-agent/src/docs/107-agent-options.md) | 会话选项 = 会话配置表单 | 与代码一致 |
 | [`DE-108-turn-tool-mechanisms`](../../crates/symbio-plugin-agent/src/docs/108-turn-tool-mechanisms.md) | 工具失败回传与 Turn 终态机制 | 与代码一致 |
-| [`DE-109-vdfs-session-messages`](../../crates/symbio-plugin-agent/src/docs/109-vdfs-session-messages.md) | 会话消息的 VDFS 化 —— 转写即列表，流式即追加 | 与代码一致 |
+| [`DE-109-vdfs-agent-messages`](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md) | 会话消息的 VDFS 化 —— 转写即列表，流式即追加 | 与代码一致 |
 | [`DE-110-FRONTEND`](../../packages/ui/docs/110-FRONTEND.md) | 前端架构 | 与代码一致 |
 | [`DE-111-INTERACTION`](../../packages/ui/docs/111-INTERACTION.md) | 前端交互面（用户视角） | 与代码一致 |
 | [`DE-112-architecture`](../../apps/cli/docs/112-architecture.md) | 架构 | 与代码一致 |
@@ -256,8 +256,8 @@ board.columns: [impl]
 | [`DE-115-技能编译与自我改进`](../../crates/symbio-plugin-skill/src/docs/115-技能编译与自我改进.md) | 技能编译与自我改进（插件专题设计） | 与代码一致 |
 | [`DE-116-长期记忆与语义检索`](../../crates/symbio-plugin-memory/src/docs/116-长期记忆与语义检索.md) | 长期记忆与语义检索（插件专题设计） | 与代码一致 |
 | [`apps/desktop/README`](../../apps/desktop/README.md) | 桌面交付物（Tauri 原生窗口） | 与代码一致 |
-| [`crates/symbio-plugin-agent/README`](../../crates/symbio-plugin-agent/README.md) | Session Orchestration Architecture (会话编排架构说明书) | 与代码一致 |
-| [`crates/symbio-plugin-agent/src/docs/README`](../../crates/symbio-plugin-agent/src/docs/README.md) | Session 插件文档 | 与代码一致 |
+| [`crates/symbio-plugin-agent/README`](../../crates/symbio-plugin-agent/README.md) | Agent Orchestration Architecture (会话编排架构说明书) | 与代码一致 |
+| [`crates/symbio-plugin-agent/src/docs/README`](../../crates/symbio-plugin-agent/src/docs/README.md) | Agent 插件文档 | 与代码一致 |
 | [`crates/symbio-plugin-chat/README`](../../crates/symbio-plugin-chat/README.md) | 通用群聊插件 | 与代码一致 |
 | [`crates/symbio-plugin-classify/README`](../../crates/symbio-plugin-classify/README.md) | Classify 插件（对话面：判决） | 与代码一致 |
 | [`crates/symbio-plugin-compact/README`](../../crates/symbio-plugin-compact/README.md) | 上下文压缩能力包（compact） | 与代码一致 |

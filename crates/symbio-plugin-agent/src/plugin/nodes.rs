@@ -1,17 +1,17 @@
 //! VDFS **节点构造 / 路径模型 / 消息投影**（自 `plugin.rs` 原样搬移，拆文件不拆行为）。
 //!
 //! 三组**纯函数**，都不持有 `self`：
-//! - **路径模型**：[`VdfsSessionPath`] / [`parse_session_path`] / [`SEG_MESSAGES`] /
+//! - **路径模型**：[`VdfsAgentPath`] / [`parse_agent_path`] / [`SEG_MESSAGES`] /
 //!   [`SEG_INBOX`] / `message_dir_path`（仅测试，`#[cfg(test)]`）/ [`message_path`] /
 //!   [`inbox_item_path`] / [`internal_dirs`]
 //!   （会话寻址的另一半——「VDFS 写地址 → 会话 id」——不在此处，见
-//!   `session/paths.rs`：那条规则属**领域层**，而本模块是汇编层的投影）
-//! - **节点构造**：[`session_node`] / [`message_node`] / [`inbox_dir_node`] /
+//!   `agent/paths.rs`：那条规则属**领域层**，而本模块是汇编层的投影）
+//! - **节点构造**：[`agent_node`] / [`message_node`] / [`inbox_dir_node`] /
 //!   [`inbox_item_node`] / [`transcript_window`] / [`window_params`] /
 //!   `MAX_PARENT_STEPS` / `cursor_id`
 //! - **消息投影**：`message_label` /
 //!   `message_status` / `message_preview` / [`message_text`] / [`ordered`] /
-//!   [`overlay_live`] / [`message_of`] / [`session_content`]
+//!   [`overlay_live`] / [`message_of`] / [`agent_content`]
 //!
 //! 可见性：被 `plugin.rs` / `vdfs_provider.rs` / `plugin.test.rs` 取用的项标
 //! `pub(crate)`，由 `plugin.rs` 统一重导出；只在本文件内部使用的保持私有。
@@ -33,7 +33,7 @@ use symbio_platform::kernel::vdfs::{
 /// 为什么不是一个 `is_working: bool` 参数：布尔只能表达两态，而会话需要三态
 /// （`working` / `active` / `failed`），且 `failed` 还要带上错误文案。
 /// 让调用方各自拼状态串，等于把判据复制到每个调用点。
-pub(crate) struct SessionRuntime {
+pub(crate) struct AgentRuntime {
     /// 正在处理一轮交互
     pub working: bool,
     /// 上一轮结局：`completed` / `aborted` / `failed`（`None` = 本进程内尚未跑完过一轮）
@@ -49,7 +49,7 @@ pub(crate) struct SessionRuntime {
 /// 因此各取用方直接从词表导入，不另立一份。
 use super::words::OUTCOME_FAILED;
 
-impl SessionRuntime {
+impl AgentRuntime {
     /// 空闲：没在跑，也没有已知的上一轮结局
     pub(crate) fn idle() -> Self {
         Self {
@@ -96,11 +96,11 @@ impl SessionRuntime {
     }
 }
 
-/// 会话节点：`ext = session`（前端据此选聊天工作区渲染器）。
+/// 会话节点：`ext = agent`（前端据此选聊天工作区渲染器）。
 ///
-/// 入参是 [`SessionSummary`] 而非 `Session`——**清单路径根本不持有消息**，
+/// 入参是 [`AgentSummary`] 而非 `Agent`——**清单路径根本不持有消息**，
 /// 于是「节点又去碰消息」在类型上就写不出来。标题 / 摘要 / 元信息标签都是
-/// 存储层保存时算好的**投影**（`SessionSummary::of`），呈现口径因此单点。
+/// 存储层保存时算好的**投影**（`AgentSummary::of`），呈现口径因此单点。
 ///
 /// 另在 `attributes` 上挂载会话清单所需字段（`message_count` / `metadata` /
 /// `meta_tags`，以及 `context_watermark` 那一格读数）——它们是**场景数据**，
@@ -112,25 +112,25 @@ impl SessionRuntime {
 /// 前端据此决定给不给输入框——不再看 `metadata.packed` 这类场景字段：那等于让
 /// 同一件事（只读）有两个机制口径，而「有没有写能力」本来就该由访问位回答。
 ///
-/// 运行态由 [`SessionRuntime`] 投影：`status` 是运行态本身，`outcome` / `error`
+/// 运行态由 [`AgentRuntime`] 投影：`status` 是运行态本身，`outcome` / `error`
 /// 是它的两个场景属性（消费者据此选提示音音色、渲染会话级错误条）。
-pub(crate) fn session_node(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode {
-    session_node_with_access(s, rt, !is_packed(&s.metadata))
+pub(crate) fn agent_node(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
+    agent_node_with_access(s, rt, !is_packed(&s.metadata))
 }
 
 /// **只读**会话节点（访问位 `r`）：子会话记录、历史打包会话。
 ///
-/// 与 [`session_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子会话
+/// 与 [`agent_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子会话
 /// 是「父会话派出去的一段执行记录」、历史会话是「归档备份」——两者都不该
 /// 再被写入，因此都从这里出节点（判据在 access，不在任何场景字段上）。
-pub(crate) fn session_node_readonly(s: &SessionSummary, rt: &SessionRuntime) -> VdfsNode {
-    session_node_with_access(s, rt, false)
+pub(crate) fn agent_node_readonly(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
+    agent_node_with_access(s, rt, false)
 }
 
-fn session_node_with_access(s: &SessionSummary, rt: &SessionRuntime, writable: bool) -> VdfsNode {
+fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -> VdfsNode {
     let mut n = VdfsNode::file(&s.id, s.title.clone(), VdfsAccess::file(writable));
-    n.kind = PLUGIN_ID_SESSION.to_string();
-    n.ext = Some(EXT_SESSION.to_string());
+    n.kind = PLUGIN_ID_AGENT.to_string();
+    n.ext = Some(EXT_AGENT.to_string());
     n.status = rt.status().to_string();
     n.updated_at = Some(s.updated_at);
     n.description = s.summary.clone();
@@ -342,14 +342,14 @@ fn cursor_id(before: &str) -> Option<&str> {
 
 // ==================== VDFS：会话内部寻址 ====================
 //
-// 会话在 VDFS 上**保持叶子**（`ext = session`，点击进聊天详情，语义不变）；
+// 会话在 VDFS 上**保持叶子**（`ext = agent`，点击进聊天详情，语义不变）；
 // 其内部结构（转写 / 子会话 / 工作目录树）作为**会话同名目录**挂在会话之下；
-// 会话记忆已 归 memory 插件，地址 `<根>/memory/SESSION.md`
+// 会话记忆已 归 memory 插件，地址 `<根>/memory/AGENT.md`
 //
 //   <id>                  → 会话叶子（聊天详情）
 //   <id>/message[/<mid>]   → 转写列表 / 单条消息（**列表项**）
 //   <id>/inbox[/<iid>]     → 收件箱（待消费用户消息，写即入队）
-//   <id>/subsession[/<sub>]→ 子会话清单 / 单个子会话（查看 · 删除）
+//   <id>/subagent[/<sub>]→ 子会话清单 / 单个子会话（查看 · 删除）
 //   <id>/workdir[/<rel>]   → 工作目录树（文件可查看 / 编辑）
 //   <id>/tool_archives[/<f>]→ 工具结果超限存档（只读取回）
 //
@@ -381,7 +381,7 @@ pub(crate) fn messages_dir_node() -> VdfsNode {
         VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST).with_icon(ICON_MESSAGES);
     node.kind = KIND_MESSAGES.to_string();
     // **不进导航**：转写已经在会话正文里显示，左栏再列一段「消息」是同一份数据的
-    // 第二个入口。`hidden` 只影响清单（导航），按 `<sid>/message` 的寻址照常，
+    // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，
     // 按 `kind` 发现段名的消费方带 `VDFS_PARAM_WITH_HIDDEN` 那次 list 也照常看得见。
     node.hidden = true;
     node
@@ -394,8 +394,8 @@ pub(crate) fn messages_dir_node() -> VdfsNode {
 /// **它不再是变更的落点**：变更落在**节点自身**（[`message_path`]），目录只服务
 /// `list` 与 `action`（截断 / 清空）。因此本函数只剩测试在用，随测试一起编译。
 #[cfg(test)]
-pub(crate) fn message_dir_path(session_id: &str) -> String {
-    format!("{session_id}/{SEG_MESSAGES}")
+pub(crate) fn message_dir_path(agent_id: &str) -> String {
+    format!("{agent_id}/{SEG_MESSAGES}")
 }
 
 /// 会话内部：**收件箱**的路径段（ASCII，进地址）。
@@ -404,7 +404,7 @@ pub(crate) fn message_dir_path(session_id: &str) -> String {
 /// 才落库进转写。因此它同时是「跨空间发消息」的入口——子智能体空间没有调用方
 /// 替它调 `chat/send`，它的会话由自己消费这个队列而自驱动。
 ///
-/// 与会话内部其它集合同构：`<sid>/<集合段>/<项 id>`，身份就是末段。
+/// 与会话内部其它集合同构：`<aid>/<集合段>/<项 id>`，身份就是末段。
 /// 名字住 `plugin-api` 的词汇面，`agent` / `heartbeat` / `telegram` 共用同一常量。
 pub(crate) use symbio_plugin_api::vocab::SEG_INBOX;
 // 工具结果存档路径段：字面量就写在这里。它是数据目录名（不含 `.` / `/`），
@@ -422,15 +422,15 @@ pub(crate) fn inbox_dir_node() -> VdfsNode {
     let mut node = VdfsNode::dir(SEG_INBOX, TITLE_INBOX, VdfsAccess::LIST).with_icon(ICON_INBOX);
     node.kind = KIND_INBOX.to_string();
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
-    // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<sid>/inbox/<iid>` 照常可入队，
+    // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<aid>/inbox/<iid>` 照常可入队，
     // 按 `kind` 发现段名的消费方带 `VDFS_PARAM_WITH_HIDDEN` 那次 list 仍看得见。
     node.hidden = true;
     node
 }
 
-/// 单条收件箱条目（`<sid>/inbox/<iid>`）的 provider 子树内路径
-pub(crate) fn inbox_item_path(session_id: &str, iid: &str) -> String {
-    format!("{session_id}/{SEG_INBOX}/{iid}")
+/// 单条收件箱条目（`<aid>/inbox/<iid>`）的 provider 子树内路径
+pub(crate) fn inbox_item_path(agent_id: &str, iid: &str) -> String {
+    format!("{agent_id}/{SEG_INBOX}/{iid}")
 }
 
 /// 工具结果存档目录的**展示名**（`title`）。只影响 UI，不参与寻址。
@@ -457,7 +457,7 @@ pub(crate) fn history_dir_node() -> VdfsNode {
 /// 工具结果存档目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// 它是**内部机制**（超限工具结果的全文存档，供模型按需取回），不是用户要浏览的
-/// 资源，因此 `hidden`——只影响清单；`vdfs_read` 按 `<sid>/tool_archives/<file>`
+/// 资源，因此 `hidden`——只影响清单；`vdfs_read` 按 `<aid>/tool_archives/<file>`
 /// 寻址照常，带 `VDFS_PARAM_WITH_HIDDEN` 的 list 也看得见。
 pub(crate) fn tool_archives_dir_node() -> VdfsNode {
     let mut node = VdfsNode::dir("tool_archives", TITLE_TOOL_ARCHIVES, VdfsAccess::LIST);
@@ -558,7 +558,7 @@ pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode>
 /// 登记表是 `symbio_platform::kernel::event::EVENT_TRIGGER_KINDS`（各插件 `PLUGIN.yml` 的 `trigger_kinds:`
 /// 的投影）。本函数只判**成员资格**：加一种触发方式 = 产出方在自己目录里加一行，
 /// 这条写臂不动。反过来，把这里写成「等值于某一个 kind」就是把别人的部署事实
-/// 抄进 session——每加一种触发方式都要改会话插件。
+/// 抄进 agent——每加一种触发方式都要改会话插件。
 pub(crate) fn trigger_declaration(message: &cm::ChatNode) -> VdfsResult<Option<i64>> {
     let Some(trigger) = message
         .meta
@@ -597,7 +597,7 @@ pub(crate) fn inbox_item_node(item: &InboxItem) -> VdfsNode {
 
 /// 单条消息的 provider 子树内路径（`<id>/message/<mid>`）。
 ///
-/// 与 [`parse_session_path`] 互逆，因此与它同处——地址的「拼」与「解」必须同源，
+/// 与 [`parse_agent_path`] 互逆，因此与它同处——地址的「拼」与「解」必须同源，
 /// 分开写就会在改地址方案时漏改一边。
 ///
 /// ## 它现在同时是**变更的落点**
@@ -607,26 +607,26 @@ pub(crate) fn inbox_item_node(item: &InboxItem) -> VdfsNode {
 /// `stat` 的地址——不需要「拿载荷里的 id 反推地址」。
 ///
 /// 会话是**容器**，其下是若干并列的**集合**（消息 / 子会话 / 记忆 / 工作目录，
-/// 后续还会有任务列表、请求队列……）：`<sid>/<集合段>/<项 id>` 是统一形状，
+/// 后续还会有任务列表、请求队列……）：`<aid>/<集合段>/<项 id>` 是统一形状，
 /// 新增一类集合只需在 [`internal_dirs`] 里声明一个段，机制与消费端的判据都不变。
-pub(crate) fn message_path(session_id: &str, mid: &str) -> String {
-    format!("{session_id}/{SEG_MESSAGES}/{mid}")
+pub(crate) fn message_path(agent_id: &str, mid: &str) -> String {
+    format!("{agent_id}/{SEG_MESSAGES}/{mid}")
 }
 
 /// 会话挂载点内的路径解析结果
-pub(crate) enum VdfsSessionPath<'a> {
+pub(crate) enum VdfsAgentPath<'a> {
     /// 挂载根 = 会话清单
     Root,
     /// `<id>`：单个会话（叶子）
-    Session(&'a str),
+    Agent(&'a str),
     /// `<id>/message[/<mid>]`：转写列表 / 单条消息；`mid` 空 = 列表本身
     Messages { id: &'a str, mid: Option<&'a str> },
     /// `<id>/inbox[/<iid>]`：收件箱（待消费的用户消息）/ 单条待消费消息
     Inbox { id: &'a str, iid: Option<&'a str> },
-    /// `<id>/subsession`：子会话清单
-    SubSessions(&'a str),
-    /// `<id>/subsession/<sub>`：单个子会话
-    SubSession { id: &'a str, sub: &'a str },
+    /// `<id>/subagent`：子会话清单
+    SubAgents(&'a str),
+    /// `<id>/subagent/<sub>`：单个子会话
+    SubAgent { id: &'a str, sub: &'a str },
     /// `<id>/workdir[/<rel>]`：工作目录树；`rel` 空 = 工作目录根
     Workdir { id: &'a str, rel: &'a str },
     /// `<id>/tool_archives[/<file>]`工具结果存档（只读取回）；
@@ -638,14 +638,14 @@ pub(crate) enum VdfsSessionPath<'a> {
 }
 
 /// 解析会话挂载点内的相对路径（首段 = 会话 id，次段 = 内部区段）。
-pub(crate) fn parse_session_path(path: &str) -> VdfsResult<VdfsSessionPath<'_>> {
+pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
     let p = path.trim_matches('/');
     if p.is_empty() {
-        return Ok(VdfsSessionPath::Root);
+        return Ok(VdfsAgentPath::Root);
     }
     let (id, rest) = match p.split_once('/') {
         Some((id, rest)) => (id, rest),
-        None => return Ok(VdfsSessionPath::Session(p)),
+        None => return Ok(VdfsAgentPath::Agent(p)),
     };
     let (seg, sub) = match rest.split_once('/') {
         Some((seg, sub)) => (seg, Some(sub)),
@@ -654,41 +654,41 @@ pub(crate) fn parse_session_path(path: &str) -> VdfsResult<VdfsSessionPath<'_>> 
     let not_found = || VdfsError::not_found(format!("会话内部不存在该路径：{path}"));
     match seg {
         SEG_MESSAGES => match sub {
-            None => Ok(VdfsSessionPath::Messages { id, mid: None }),
+            None => Ok(VdfsAgentPath::Messages { id, mid: None }),
             Some(mid) if !mid.is_empty() && !mid.contains('/') => {
-                Ok(VdfsSessionPath::Messages { id, mid: Some(mid) })
+                Ok(VdfsAgentPath::Messages { id, mid: Some(mid) })
             }
             Some(_) => Err(VdfsError::not_found(format!(
                 "消息是列表项，没有更深层级：{path}"
             ))),
         },
         SEG_INBOX => match sub {
-            None => Ok(VdfsSessionPath::Inbox { id, iid: None }),
+            None => Ok(VdfsAgentPath::Inbox { id, iid: None }),
             Some(iid) if !iid.is_empty() && !iid.contains('/') => {
-                Ok(VdfsSessionPath::Inbox { id, iid: Some(iid) })
+                Ok(VdfsAgentPath::Inbox { id, iid: Some(iid) })
             }
             Some(_) => Err(VdfsError::not_found(format!(
                 "收件箱条目是列表项，没有更深层级：{path}"
             ))),
         },
-        super::super::workdir::SEG_SUB_SESSIONS => match sub {
-            None => Ok(VdfsSessionPath::SubSessions(id)),
+        super::super::workdir::SEG_SUB_AGENTS => match sub {
+            None => Ok(VdfsAgentPath::SubAgents(id)),
             Some(sub) if !sub.is_empty() && !sub.contains('/') => {
-                Ok(VdfsSessionPath::SubSession { id, sub })
+                Ok(VdfsAgentPath::SubAgent { id, sub })
             }
             Some(_) => Err(VdfsError::not_found(format!(
                 "子会话是叶子节点，没有更深层级：{path}"
             ))),
         },
-        super::super::workdir::SEG_WORKDIR => Ok(VdfsSessionPath::Workdir {
+        super::super::workdir::SEG_WORKDIR => Ok(VdfsAgentPath::Workdir {
             id,
             rel: sub.unwrap_or(""),
         }),
-        "tool_archives" => Ok(VdfsSessionPath::ToolArchives {
+        "tool_archives" => Ok(VdfsAgentPath::ToolArchives {
             id,
             rel: sub.unwrap_or(""),
         }),
-        SEG_HISTORY => Ok(VdfsSessionPath::History {
+        SEG_HISTORY => Ok(VdfsAgentPath::History {
             id,
             rel: sub.unwrap_or(""),
         }),
@@ -698,18 +698,18 @@ pub(crate) fn parse_session_path(path: &str) -> VdfsResult<VdfsSessionPath<'_>> 
 
 /// 会话内部的虚拟子目录（工作目录按会话是否声明 workdir 决定是否出现）。
 ///
-/// 会话记忆已 归 `memory` 插件，地址是 `<根>/memory/SESSION.md`，
+/// 会话记忆已 归 `memory` 插件，地址是 `<根>/memory/AGENT.md`，
 /// 不再作为会话内部集合段出现在这里。
 ///
 /// 每个目录节点各由**自己的段所属模块**构造（[`messages_dir_node`] /
-/// [`inbox_dir_node`] / `workdir::sub_sessions_dir_node` / `workdir::workdir_dir_node`）：
+/// [`inbox_dir_node`] / `workdir::sub_agents_dir_node` / `workdir::workdir_dir_node`）：
 /// 段名（ASCII，进地址）与展示名（中文，只进 UI）的配对因此与段本身同处，
 /// 新增一类集合只需在这里多一项，不必在两处同步改字符串。
 pub(crate) fn internal_dirs(has_workdir: bool) -> Vec<VdfsNode> {
     let mut out = vec![
         messages_dir_node(),
         inbox_dir_node(),
-        super::super::workdir::sub_sessions_dir_node(),
+        super::super::workdir::sub_agents_dir_node(),
         history_dir_node(),
     ];
     if has_workdir {
@@ -889,16 +889,16 @@ pub(crate) fn message_of<'a>(msgs: &'a [cm::ChatNode], mid: &str) -> VdfsResult<
 ///
 /// ## `live` 不是可选装饰
 ///
-/// 会话叶子（`<根>/session/<id>`）与转写列表（`<id>/message`）是**同一份数据的两个
+/// 会话叶子（`<根>/agent/<id>`）与转写列表（`<id>/message`）是**同一份数据的两个
 /// 地址**，必须给出**同一份消息集合**。转写列表经 [`super::vdfs_provider`] 的
 /// `transcript_of` 叠加了在途缓冲，因此叶子也必须叠加——否则「读叶子拿历史」与
 /// 「按变更拼实时」两条路径会在流式期间分叉：叶子少掉**正在跑的那一轮**。
 ///
 /// 这不是理论风险：前端 `loadMessages` 走的正是叶子（`fetchTranscript` →
-/// `readVdfs(vdfsSessionAddr(id))`）。只读存储的话，Turn 运行中切走再切回就会看到
+/// `readVdfs(vdfsAgentAddr(id))`）。只读存储的话，Turn 运行中切走再切回就会看到
 /// 「正在跑的消息凭空消失」，直到 `persist_messages` 在每轮结束时落库为止。
-pub(crate) fn session_content(
-    session: &super::super::types::Session,
+pub(crate) fn agent_content(
+    agent: &super::super::types::Agent,
     live: Vec<cm::ChatNode>,
     // 事实源全量（只读）：分支标注（`meta.branch`）是**读时投影**，不是存储字段。
     // 存储里的节点列表是增量追加的缓存——旧节点在分支事实落格之前就已入库，只有
@@ -910,13 +910,13 @@ pub(crate) fn session_content(
     // 仅为让"两处是同一份数据的两个地址、对账口径只有一份"这件事在签名上可见。
     _reconcile_with: &str,
     // 建树策略：呈现读侧的投影档位。调用方（`vdfs_provider` 的两个
-    // Read 分支）从本插件 `SessionConfig` 取值传入——`grouped` 档下投影即时返回、
+    // Read 分支）从本插件 `AgentConfig` 取值传入——`grouped` 档下投影即时返回、
     // 形状与今天逐字相同，`flat` 档把本轮响应骨架的直接子节点升根。
     mode: super::super::config::PresentationTree,
 ) -> VdfsResult<VdfsContent> {
     // 与 `transcript_of` 同一组合（`ordered(overlay_live(..))`），不另立口径：
     // 同 id 在途版本胜出（它更新），顺序锚点仍由存储分配的 `seq` 决定。
-    let mut messages = ordered(overlay_live(session.messages.clone(), live));
+    let mut messages = ordered(overlay_live(agent.messages.clone(), live));
     // 分支标注由事实折出（`projection::branch` 的节点树出口，与 `rebuild` 末尾
     // 同一个函数）：存储缓存只保证了「节点还在」，标注必须每次读时重算。
     crate::projections::branch::stamp_branches(
@@ -933,11 +933,11 @@ pub(crate) fn session_content(
     // 并把压缩 / 记忆那几个数字排成读数行。
     let messages: Vec<cm::ChatNode> = messages.into_iter().map(present_message).collect();
     let payload = json!({
-        "id": session.id,
-        "title": session.display_title(),
-        "metadata": session.metadata,
+        "id": agent.id,
+        "title": agent.display_title(),
+        "metadata": agent.metadata,
         "messages": messages,
-        "updated_at": session.updated_at,
+        "updated_at": agent.updated_at,
     });
     let text = serde_json::to_string_pretty(&payload)
         .map_err(|e| VdfsError::internal(format!("会话序列化失败：{e}")))?;

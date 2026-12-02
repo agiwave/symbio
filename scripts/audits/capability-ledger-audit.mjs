@@ -478,7 +478,7 @@ const doneCrates = new Set()
 for (const r of roster) {
   if (r.status !== 'done') continue
   // 锚点里的 crate 与处置账里写出的 crate 都算「这一行用的包」：有些已实现的行
-  // 锚在 `session` 上，而它的另一半实现住在能力包里（例如 #15 的另一半在 heartbeat）。
+  // 锚在 `agent` 上，而它的另一半实现住在能力包里（例如 #15 的另一半在 heartbeat）。
   for (const m of r.anchor.matchAll(/crates\/(symbio-plugin-[A-Za-z0-9_-]+)\//g)) doneCrates.add(m[1])
   const row = ledgerByKey.get(keyOf(r.name))
   if (row) for (const crate of cratesOf(row)) doneCrates.add(crate)

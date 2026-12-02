@@ -276,8 +276,8 @@ test('PP-005 夹具没有本脚本 ⇒ 跳过（不误判「豁免全绿」，�
 // 下沉之后，`crates/*/src/projections/` 与 core 的 `projection/` 同受 PP-001 / PP-002 /
 // PP-003 判定——否则「把折叠交还 owner」顺带就把这条折叠移出判据；而 PP-004 只数
 // core 那一根，否则棘轮判的会变成「仓库里一共有几条折叠」。
-const SESS_DIR = 'crates/symbio-plugin-session/src/projections'
-const SESS_CONSUMER = 'crates/symbio-plugin-session/src/stats.rs'
+const SESS_DIR = 'crates/symbio-plugin-agent/src/projections'
+const SESS_CONSUMER = 'crates/symbio-plugin-agent/src/stats.rs'
 
 test('插件折叠根：产投影兄弟互导 ⇒ PP-001 红', () => {
   const r = audited(

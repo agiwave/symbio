@@ -49,7 +49,7 @@ vi.mock('@/composables/useChatConnection', async () => {
     RESUME_KEY: Symbol('resume'),
     SKELETON_LAZY_KEY: Symbol('chat-skeleton-lazy'),
     SWITCH_BRANCH_KEY: Symbol('chat-switch-branch'),
-    ALLOW_FOR_SESSION_KEY: Symbol('chat-allow-for-session'),
+    ALLOW_FOR_AGENT_KEY: Symbol('chat-allow-for-agent'),
     ALLOW_FOREVER_KEY: Symbol('chat-allow-forever'),
     useChatConnection: () => hoisted.chat,
   }
@@ -76,7 +76,7 @@ vi.mock('../chat/ChatOptionBar.vue', async () => {
   return {
     default: defineComponent({
       name: 'ChatOptionBarStub',
-      props: { sessionId: String, definition: Object, values: Object, scope: Object },
+      props: { agentId: String, definition: Object, values: Object, scope: Object },
       setup: (_props, { expose }) => {
         expose({ getDraftMetadata: () => ({}) })
         return () => h('div')
@@ -86,8 +86,8 @@ vi.mock('../chat/ChatOptionBar.vue', async () => {
 })
 
 import ModelChatPanel from '../ModelChatPanel.vue'
-import Session from '@/components/vdfs/Session.vue'
-import { useSessionsStore } from '@/stores/sessions'
+import Agent from '@/components/vdfs/Agent.vue'
+import { useAgentsStore } from '@/stores/agents'
 
 class ControlledFileReader {
   static instances: ControlledFileReader[] = []
@@ -125,16 +125,16 @@ function chatStub(): ChatStub {
   return hoisted.chat
 }
 
-function panel(sessionId = 's1'): VueWrapper {
+function panel(agentId = 's1'): VueWrapper {
   w = mount(ModelChatPanel, {
-    props: { sessionId, sessionAddr: `@vfs/session/${sessionId}` },
+    props: { agentId, agentAddr: `@vfs/agent/${agentId}` },
     attachTo: document.body,
   })
   return w
 }
 
 function draft(): VueWrapper {
-  w = mount(Session, { props: { node: null }, attachTo: document.body })
+  w = mount(Agent, { props: { node: null }, attachTo: document.body })
   return w
 }
 
@@ -270,7 +270,7 @@ describe('ModelChatPanel 附件生命周期', () => {
   })
 
   it('懒创建邮箱传入的 URL 发送成功后由面板释放，输入区不认领', async () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     const pending: ImageAttachment = {
       base64: 'PENDING',
       mimeType: 'image/png',
@@ -294,10 +294,10 @@ describe('ModelChatPanel 附件生命周期', () => {
   })
 })
 
-describe('Session 懒创建附件所有权', () => {
+describe('Agent 懒创建附件所有权', () => {
   it('创建成功即转移给邮箱，草稿卸载不得 revoke', async () => {
-    const store = useSessionsStore()
-    const create = vi.spyOn(store, 'createSessionWithFirstMessage').mockResolvedValue('s9')
+    const store = useAgentsStore()
+    const create = vi.spyOn(store, 'createAgentWithFirstMessage').mockResolvedValue('s9')
     draft()
     await attachImage('first.png')
 
@@ -319,8 +319,8 @@ describe('Session 懒创建附件所有权', () => {
   })
 
   it('创建失败接回草稿，所有权恢复且预览可用', async () => {
-    const store = useSessionsStore()
-    vi.spyOn(store, 'createSessionWithFirstMessage').mockRejectedValue(new Error('create failed'))
+    const store = useAgentsStore()
+    vi.spyOn(store, 'createAgentWithFirstMessage').mockRejectedValue(new Error('create failed'))
     draft()
     await attachImage()
 
@@ -336,9 +336,9 @@ describe('Session 懒创建附件所有权', () => {
   })
 
   it('创建在途时卸载，失败回执由草稿发送方回收 URL', async () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     let fail!: (error: Error) => void
-    vi.spyOn(store, 'createSessionWithFirstMessage').mockReturnValue(
+    vi.spyOn(store, 'createAgentWithFirstMessage').mockReturnValue(
       new Promise<string>((_resolve, reject) => { fail = reject }),
     )
     draft()
@@ -356,9 +356,9 @@ describe('Session 懒创建附件所有权', () => {
   })
 
   it('创建在途时卸载，成功回执仍把 URL 转交邮箱而不提前释放', async () => {
-    const store = useSessionsStore()
+    const store = useAgentsStore()
     let finish!: (id: string) => void
-    const create = vi.spyOn(store, 'createSessionWithFirstMessage').mockReturnValue(
+    const create = vi.spyOn(store, 'createAgentWithFirstMessage').mockReturnValue(
       new Promise<string>((resolve) => { finish = resolve }),
     )
     draft()

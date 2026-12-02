@@ -4,7 +4,7 @@
 //!
 //! - 单一端点（POST），客户端请求 JSON-RPC
 //! - 完整 `initialize` 握手（`initialize` → 响应 → `notifications/initialized`）
-//! - 服务端可返回 `Mcp-Session-Id` 头，客户端后续请求需带上
+//! - 服务端可返回 `Mcp-Agent-Id` 头，客户端后续请求需带上
 //! - `Accept: application/json, text/event-stream`
 //! - `protocolVersion` 协商
 //!
@@ -23,7 +23,7 @@
 //! ## 连接复用与缓存
 //!
 //! - 共享 `reqwest::Client`（连接池）
-//! - 复用 `Mcp-Session-Id`（同一 server 多次调用共享 session）
+//! - 复用 `Mcp-Agent-Id`（同一 server 多次调用共享 agent）
 //! - 使用 cache 缓存 `discover_tools` 结果
 
 use super::manager::TestConnectionResult;
@@ -38,7 +38,7 @@ use tracing::{debug, info, warn};
 
 /// MCP JSON-RPC 错误码：会话未找到（server 已清理）
 /// 业界常见值，server 端可能略有不同，我们做"错误信息包含"的模糊匹配。
-const SESSION_NOT_FOUND_CODE: i32 = -32000;
+const AGENT_NOT_FOUND_CODE: i32 = -32000;
 
 /// 构造 `initialize` 请求的 `params`
 fn build_initialize_params() -> Value {
@@ -66,30 +66,30 @@ fn negotiate_protocol_version(server_version: &str) -> String {
     }
 }
 
-/// BUG-MR22：检测响应是否表示 session 已失效
+/// BUG-MR22：检测响应是否表示 agent 已失效
 ///
 /// 参考：MCP server 通常返回 -32000（JSON-RPC server error）或 message 中包含
-/// "session not found" / "session expired" / "invalid session" 等字样。
-fn is_session_expired(err: &super::types::JsonRpcError) -> bool {
-    if err.code == SESSION_NOT_FOUND_CODE {
+/// "agent not found" / "agent expired" / "invalid agent" 等字样。
+fn is_agent_expired(err: &super::types::JsonRpcError) -> bool {
+    if err.code == AGENT_NOT_FOUND_CODE {
         return true;
     }
     let msg_lower = err.message.to_lowercase();
-    msg_lower.contains("session not found")
-        || msg_lower.contains("session expired")
-        || msg_lower.contains("invalid session")
-        || msg_lower.contains("session has expired")
+    msg_lower.contains("agent not found")
+        || msg_lower.contains("agent expired")
+        || msg_lower.contains("invalid agent")
+        || msg_lower.contains("agent has expired")
 }
 
 /// BUG-MR28：把 `McpServerConfig.headers` 合并到 reqwest RequestBuilder
 ///
-/// 标准头（`Content-Type` / `Accept` / `Mcp-Session-Id`）由 client 内部管理，
+/// 标准头（`Content-Type` / `Accept` / `Mcp-Agent-Id`）由 client 内部管理，
 /// 若用户在 `headers` 中配置了同名 key，记录 warning（保留 client 的标准值）。
 fn apply_custom_headers(
     mut req: reqwest::RequestBuilder,
     config: &McpServerConfig,
 ) -> reqwest::RequestBuilder {
-    const RESERVED: &[&str] = &["content-type", "accept", "mcp-session-id"];
+    const RESERVED: &[&str] = &["content-type", "accept", "mcp-agent-id"];
     if let Some(headers) = &config.headers {
         for (k, v) in headers {
             let k_lower = k.to_lowercase();
@@ -134,18 +134,18 @@ impl super::manager::McpManager {
             .as_ref()
             .ok_or("http transport requires 'url' field")?;
 
-        // 1) 完整握手（包含 session_id 缓存）
-        let session_id = self.http_initialize(name, config, url).await?;
-        let tools = self.http_tools_list(name, config, url, &session_id).await?;
+        // 1) 完整握手（包含 agent_id 缓存）
+        let agent_id = self.http_initialize(name, config, url).await?;
+        let tools = self.http_tools_list(name, config, url, &agent_id).await?;
         Ok(tools)
     }
 
-    /// 测试 HTTP MCP server 的连接（不写 discover 缓存，但复用 session）
+    /// 测试 HTTP MCP server 的连接（不写 discover 缓存，但复用 agent）
     ///
     /// 与 `discover_tools_http` 的区别：
     /// - 不读 discover 缓存（避免缓存的 false-positive）
     /// - 不写 discover 缓存
-    /// - 仍会建立/复用 HTTP session（与正常调用一致）
+    /// - 仍会建立/复用 HTTP agent（与正常调用一致）
     /// - 返回 `TestConnectionResult`（含 tool count + 协议版本 + server 名称/版本/instructions）
     ///
     /// 连接测试能力：供详情表单的 `test` 动作（`vdfs/action`）复用
@@ -158,13 +158,13 @@ impl super::manager::McpManager {
             .url
             .as_ref()
             .ok_or("http transport requires 'url' field")?;
-        // 强制走新握手（不走 session 缓存），保持测试独立性
-        self.session_cache.remove(name).await;
+        // 强制走新握手（不走 agent 缓存），保持测试独立性
+        self.agent_cache.remove(name).await;
 
         // BUG-MR30/MR32：完整握手以获取 server_name/version/instructions
-        let (session_id, server_name, server_version, instructions) =
+        let (agent_id, server_name, server_version, instructions) =
             self.http_initialize_full(name, config, url).await?;
-        let tools = self.http_tools_list(name, config, url, &session_id).await?;
+        let tools = self.http_tools_list(name, config, url, &agent_id).await?;
         // 协议版本以初始化响应的协商结果为准（已在 http_initialize_full 中记录）
         let proto = self.last_negotiated_protocol(name).await;
         Ok(TestConnectionResult {
@@ -179,8 +179,8 @@ impl super::manager::McpManager {
 
     /// 通过 HTTP 调用工具（如果未握手则先握手）
     ///
-    /// BUG-MR22：如果 server 返回 session-expired 错误，
-    /// 自动清理 session 缓存并重试一次（重新 initialize）。
+    /// BUG-MR22：如果 server 返回 agent-expired 错误，
+    /// 自动清理 agent 缓存并重试一次（重新 initialize）。
     pub async fn call_tool_http(
         &self,
         name: &str,
@@ -188,16 +188,16 @@ impl super::manager::McpManager {
         tool_name: &str,
         args: Value,
     ) -> Result<Value, String> {
-        // 第一次尝试：复用现有 session
+        // 第一次尝试：复用现有 agent
         match self
             .call_tool_http_once(name, config, tool_name, args.clone())
             .await
         {
             Ok(v) => Ok(v),
-            Err(e) if e.contains("session") || e.contains("-32000") => {
-                // 可能是 session 失效：清缓存并重试一次
-                warn!(server = name, error = %e, "HTTP session 疑似失效，尝试重新握手");
-                self.session_cache.remove(name).await;
+            Err(e) if e.contains("agent") || e.contains("-32000") => {
+                // 可能是 agent 失效：清缓存并重试一次
+                warn!(server = name, error = %e, "HTTP agent 疑似失效，尝试重新握手");
+                self.agent_cache.remove(name).await;
                 self.call_tool_http_once(name, config, tool_name, args)
                     .await
             }
@@ -218,8 +218,8 @@ impl super::manager::McpManager {
             .as_ref()
             .ok_or("http transport requires 'url' field")?;
 
-        // 确保有 session（discover 时已建过；call 单独调用则需现建）
-        let session_id = self.http_get_or_initialize(name, config, url).await?;
+        // 确保有 agent（discover 时已建过；call 单独调用则需现建）
+        let agent_id = self.http_get_or_initialize(name, config, url).await?;
 
         // 发送 tools/call
         let call_request = JsonRpcRequest {
@@ -233,8 +233,8 @@ impl super::manager::McpManager {
         };
 
         let mut req = build_request(&self.http_client, url, config, &call_request);
-        if let Some(sid) = &session_id {
-            req = req.header("Mcp-Session-Id", sid);
+        if let Some(aid) = &agent_id {
+            req = req.header("Mcp-Agent-Id", aid);
         }
 
         let response = req
@@ -243,13 +243,9 @@ impl super::manager::McpManager {
             .map_err(|e| format!("HTTP request failed: {e}"))?;
         let resp: JsonRpcResponse = self.parse_jsonrpc_response(response, "tools/call").await?;
         if let Some(error) = resp.error {
-            // BUG-MR22：检测 session 失效
-            if is_session_expired(&error) {
-                warn!(
-                    server = name,
-                    code = error.code,
-                    "session 失效，标记为需重连"
-                );
+            // BUG-MR22：检测 agent 失效
+            if is_agent_expired(&error) {
+                warn!(server = name, code = error.code, "agent 失效，标记为需重连");
             }
             return Err(format!(
                 "tools/call error: {} - {}{}",
@@ -277,7 +273,7 @@ impl super::manager::McpManager {
     }
 
     /// 完整 initialize 握手：POST {url} (initialize) → POST notifications/initialized
-    /// 返回 (session_id, server_name, server_version, instructions)
+    /// 返回 (agent_id, server_name, server_version, instructions)
     ///
     /// BUG-MR30/MR32：返回 server_info + instructions，便于 test_connection 展示。
     async fn http_initialize_full(
@@ -306,10 +302,10 @@ impl super::manager::McpManager {
             .await
             .map_err(|e| format!("initialize HTTP request failed: {e}"))?;
 
-        // 提取 session id 头
-        let session_id = response
+        // 提取 agent id 头
+        let agent_id = response
             .headers()
-            .get("Mcp-Session-Id")
+            .get("Mcp-Agent-Id")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
 
@@ -331,7 +327,7 @@ impl super::manager::McpManager {
             upstream = %initialize_response.server_info.name,
             upstream_version = %server_version.as_deref().unwrap_or("unknown"),
             protocol = %negotiated,
-            session = ?session_id,
+            agent = ?agent_id,
             // BUG-MR32：透传 server instructions（如有）
             has_instructions = instructions.is_some(),
             "Connected to MCP server (http)"
@@ -347,34 +343,32 @@ impl super::manager::McpManager {
             "params": {}
         });
         let mut req = build_request(&self.http_client, url, config, &notification);
-        if let Some(sid) = &session_id {
-            req = req.header("Mcp-Session-Id", sid);
+        if let Some(aid) = &agent_id {
+            req = req.header("Mcp-Agent-Id", aid);
         }
         let _ = req.send().await; // 失败不阻断（server 可能不监听通知） // grep-audit-allow S-002-bonus: 通知类请求，server 可能不监听
 
-        // 缓存 session_id
-        if let Some(sid) = &session_id {
-            self.session_cache
-                .insert(name.to_string(), sid.clone())
-                .await;
+        // 缓存 agent_id
+        if let Some(aid) = &agent_id {
+            self.agent_cache.insert(name.to_string(), aid.clone()).await;
         }
         // 记录最近协商协议版本，供 test_connection 读取
         self.negotiated_protocols
             .insert(name.to_string(), negotiated)
             .await;
 
-        Ok((session_id, server_name, server_version, instructions))
+        Ok((agent_id, server_name, server_version, instructions))
     }
 
-    /// HTTP initialize 便捷方法：仅返回 session_id（call_tool 等不需要 server info 的场景）
+    /// HTTP initialize 便捷方法：仅返回 agent_id（call_tool 等不需要 server info 的场景）
     async fn http_initialize(
         &self,
         name: &str,
         config: &McpServerConfig,
         url: &str,
     ) -> Result<Option<String>, String> {
-        let (session_id, _, _, _) = self.http_initialize_full(name, config, url).await?;
-        Ok(session_id)
+        let (agent_id, _, _, _) = self.http_initialize_full(name, config, url).await?;
+        Ok(agent_id)
     }
 
     /// 读取最近协商的协议版本（test_connection 内部使用）
@@ -385,19 +379,19 @@ impl super::manager::McpManager {
             .unwrap_or_else(|| DEFAULT_PROTOCOL_VERSION.to_string())
     }
 
-    /// 读取或创建 session：先看 cache，miss 时初始化
+    /// 读取或创建 agent：先看 cache，miss 时初始化
     async fn http_get_or_initialize(
         &self,
         name: &str,
         config: &McpServerConfig,
         url: &str,
     ) -> Result<Option<String>, String> {
-        if let Some(sid) = self.session_cache.get(name).await {
-            debug!(server = name, "复用 session_id");
-            return Ok(Some(sid));
+        if let Some(aid) = self.agent_cache.get(name).await {
+            debug!(server = name, "复用 agent_id");
+            return Ok(Some(aid));
         }
-        let sid = self.http_initialize(name, config, url).await?;
-        Ok(sid)
+        let aid = self.http_initialize(name, config, url).await?;
+        Ok(aid)
     }
 
     /// 发送 `tools/list` 请求并处理分页（nextCursor）
@@ -406,7 +400,7 @@ impl super::manager::McpManager {
         name: &str,
         config: &McpServerConfig,
         url: &str,
-        session_id: &Option<String>,
+        agent_id: &Option<String>,
     ) -> Result<Vec<McpTool>, String> {
         let mut all_tools = Vec::new();
         let mut cursor: Option<String> = None;
@@ -425,8 +419,8 @@ impl super::manager::McpManager {
             };
 
             let mut req = build_request(&self.http_client, url, config, &list_request);
-            if let Some(sid) = session_id {
-                req = req.header("Mcp-Session-Id", sid);
+            if let Some(aid) = agent_id {
+                req = req.header("Mcp-Agent-Id", aid);
             }
 
             let response = req
@@ -469,11 +463,9 @@ impl super::manager::McpManager {
         context: &str,
     ) -> Result<JsonRpcResponse, String> {
         let status = response.status();
-        // BUG-MR22：404 也可能是 session 失效的迹象（某些 server 实现）
+        // BUG-MR22：404 也可能是 agent 失效的迹象（某些 server 实现）
         if status.as_u16() == 404 {
-            return Err(format!(
-                "{context} HTTP 404 Not Found (可能是 session 失效)"
-            ));
+            return Err(format!("{context} HTTP 404 Not Found (可能是 agent 失效)"));
         }
         if !status.is_success() {
             let error_text = response.text().await.unwrap_or_default();

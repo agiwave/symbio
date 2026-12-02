@@ -26,7 +26,7 @@ const GOVERNANCE = `pub enum Capability {
 }
 `;
 
-const AUTHZ_CONSTS = `pub const PRINCIPAL_MAIN: &str = "session/main";
+const AUTHZ_CONSTS = `pub const PRINCIPAL_MAIN: &str = "agent/main";
 pub const PRINCIPAL_USER: &str = "person/local";
 `;
 
@@ -69,12 +69,12 @@ function withRepo(opts, fn) {
   }
 }
 
-const OK_PLUGIN = `plugin_id: session
-principal_main: session/main|reply+define.work|thread_private
+const OK_PLUGIN = `plugin_id: agent
+principal_main: agent/main|reply+define.work|thread_private
 `;
 
 test("一条声明 ⇒ 一行表，用常量名而不是字面量", () => {
-  withRepo({ plugins: { session: OK_PLUGIN } }, (root) => {
+  withRepo({ plugins: { agent: OK_PLUGIN } }, (root) => {
     const rows = collectPrincipals(root);
     assert.equal(rows.length, 1);
     const text = render(rows);
@@ -85,8 +85,8 @@ test("一条声明 ⇒ 一行表，用常量名而不是字面量", () => {
 });
 
 test("能力名不在闭集里 ⇒ 抛错（拼错会让整张表在构造期降级为空矩阵）", () => {
-  const bad = `plugin_id: session\nprincipal_main: session/main|reply+replay|thread_private\n`;
-  withRepo({ plugins: { session: bad } }, (root) => {
+  const bad = `plugin_id: agent\nprincipal_main: agent/main|reply+replay|thread_private\n`;
+  withRepo({ plugins: { agent: bad } }, (root) => {
     assert.throws(() => collectPrincipals(root), /不在 `governance::Capability` 的闭集里/);
   });
 });
@@ -98,7 +98,7 @@ test("可见域不认识 ⇒ 抛错", () => {
 
 test("常量与行对不上（两个方向）都抛错", () => {
   // 多一行：清单声明了主体，`mod.rs` 没有对应常量。
-  withRepo({ plugins: { session: OK_PLUGIN } }, (root) => {
+  withRepo({ plugins: { agent: OK_PLUGIN } }, (root) => {
     fs.writeFileSync(path.join(root, "crates/symbio-platform/src/sdk/authz/mod.rs"), "");
     assert.throws(() => collectPrincipals(root), /一条 `PRINCIPAL_\*` 常量都没读到/);
   });
@@ -106,8 +106,8 @@ test("常量与行对不上（两个方向）都抛错", () => {
   // 多一条常量：`mod.rs` 有常量，清单里没有行（用户除外）。
   withRepo(
     {
-      plugins: { session: `plugin_id: session\n` },
-      consts: `pub const PRINCIPAL_MAIN: &str = "session/main";\n`,
+      plugins: { agent: `plugin_id: agent\n` },
+      consts: `pub const PRINCIPAL_MAIN: &str = "agent/main";\n`,
     },
     (root) => {
       assert.throws(() => collectPrincipals(root), /没有任何插件声明 `principal_\*`/);
@@ -116,8 +116,8 @@ test("常量与行对不上（两个方向）都抛错", () => {
 
   withRepo(
     {
-      plugins: { session: OK_PLUGIN },
-      consts: `${AUTHZ_CONSTS}pub const PRINCIPAL_ORPHAN: &str = "session/orphan";\n`,
+      plugins: { agent: OK_PLUGIN },
+      consts: `${AUTHZ_CONSTS}pub const PRINCIPAL_ORPHAN: &str = "agent/orphan";\n`,
     },
     (root) => {
       assert.throws(() => collectPrincipals(root), /没有对应的 `principal_\*` 行/);
@@ -126,8 +126,8 @@ test("常量与行对不上（两个方向）都抛错", () => {
 });
 
 test("同一主体被两个插件声明 ⇒ 抛错（一个主体只能有一行）", () => {
-  const dup = `plugin_id: web\nprincipal_main: session/main|reply|thread_private\n`;
-  withRepo({ plugins: { session: OK_PLUGIN, web: dup } }, (root) => {
+  const dup = `plugin_id: web\nprincipal_main: agent/main|reply|thread_private\n`;
+  withRepo({ plugins: { agent: OK_PLUGIN, web: dup } }, (root) => {
     assert.throws(() => collectPrincipals(root), /一个主体只能有一行/);
   });
 });
@@ -138,9 +138,9 @@ test("同一主体在两个常量文件里各写一次 ⇒ 抛错（并集仍只
   // 后读到的那条会静默覆盖前一条，写错的那个文件永远不会被发现。
   withRepo(
     {
-      plugins: { session: OK_PLUGIN },
-      consts: `pub const PRINCIPAL_MAIN: &str = "session/main";\n`,
-      sdkConsts: `pub const PRINCIPAL_MAIN_COPY: &str = "session/main";\n`,
+      plugins: { agent: OK_PLUGIN },
+      consts: `pub const PRINCIPAL_MAIN: &str = "agent/main";\n`,
+      sdkConsts: `pub const PRINCIPAL_MAIN_COPY: &str = "agent/main";\n`,
     },
     (root) => {
       assert.throws(() => collectPrincipals(root), /一个主体只能有一个名字/);

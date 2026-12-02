@@ -11,7 +11,7 @@ import {
   runCli,
   nextPort,
   startReadbackCli,
-  readSessionMessages,
+  readAgentMessages,
   waitFor,
   assert,
   defineCase,
@@ -44,7 +44,7 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
   let api = null;
   try {
     // ① 断流轮：用户拿到的是「可见的失败」，而不是悬挂，也不是静默的半截答案。
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '断流测试', provider: PROVIDER_ID, session: 'e2e-t49', timeoutMs: 90_000 });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '断流测试', provider: PROVIDER_ID, agent: 'e2e-t49', timeoutMs: 90_000 });
     assert(
       r.code !== 0 || r.stdout === '',
       `断流轮要么非零退出、要么拿不到一轮完整回复（实际 code=${r.code}, stdout=${JSON.stringify(r.stdout.slice(0, 200))}）`,
@@ -58,9 +58,9 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
 
     // ② 用户视角的收敛：转写里没有停在 streaming/pending 的节点（不悬挂）。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, session: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
     });
-    const msgsAfterDrop = await readSessionMessages(api, 'e2e-t49');
+    const msgsAfterDrop = await readAgentMessages(api, 'e2e-t49');
     assertTranscriptInvariants(msgsAfterDrop, 'T49 断流轮');
     const nonTerminal = (msgsAfterDrop ?? []).filter((m) => ['streaming', 'pending'].includes(m.status));
     assert(
@@ -72,14 +72,14 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
     // 单写者语义下，读回进程不能与写进程同时持有会话；先退掉读回，写完再重开。
     api.stop();
     api = null;
-    const r2 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '正常回答', provider: PROVIDER_ID, session: 'e2e-t49', timeoutMs: 90_000 });
+    const r2 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '正常回答', provider: PROVIDER_ID, agent: 'e2e-t49', timeoutMs: 90_000 });
     assert(r2.code === 0, `恢复轮应正常完成（code=${r2.code}, stderr: ${r2.stderr.slice(0, 300)}）`);
 
     // ④ 两个轮都进了同一个转写，历史一致可读。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, session: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
     });
-    const msgs = await readSessionMessages(api, 'e2e-t49');
+    const msgs = await readAgentMessages(api, 'e2e-t49');
     assertTranscriptInvariants(msgs, 'T49 全程');
     const texts = (msgs ?? []).map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
     assert(texts.includes('恢复轮正常完成'), '恢复轮回复应在转写里');

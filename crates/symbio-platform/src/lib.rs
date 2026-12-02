@@ -15,7 +15,7 @@
 //! 承担：`arch-shape-audit` 只扫 `kernel/`，`domain-vocab-audit` 只扫 `sdk/`。
 //!
 //! 谁可以直接依赖平台：`symbio-plugin-api`（门面，扩展层插件经它取用）、控制面
-//! （`session` / `loop`）、`symbio-providers`、宿主与入口。**扩展层插件不直接依赖本 crate**
+//! （`agent` / `loop`）、`symbio-providers`、宿主与入口。**扩展层插件不直接依赖本 crate**
 //! ——判据是 `plugin-surface-audit` 的 HS-001。
 
 pub mod contract;

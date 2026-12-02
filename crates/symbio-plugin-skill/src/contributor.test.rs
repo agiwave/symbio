@@ -2,7 +2,7 @@
 //! 开关默认关、溯源非空。
 
 use serde_json::json;
-use symbio_plugin_api::events::{EVENT_MEMORY_ENCODED, EVENT_SESSION_CONFIG};
+use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_MEMORY_ENCODED};
 use symbio_plugin_api::testkit::Seq;
 use symbio_plugin_api::{Contributor, Entity, Event, SettleFace, Settling, Verb};
 
@@ -15,7 +15,7 @@ fn ev(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
         kind,
         Entity::Scope,
         Verb::Asserted,
-        "session/main",
+        "agent/main",
     );
     e.seq = Some(Seq::new(seq));
     e.ts = 1;
@@ -26,7 +26,7 @@ fn ev(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
 fn enabled() -> Event {
     ev(
         1,
-        EVENT_SESSION_CONFIG,
+        EVENT_AGENT_CONFIG,
         json!({ "skill_compile_enabled": true }),
     )
 }
@@ -35,7 +35,7 @@ fn settling<'a>(history: &'a [Event], response: Option<&'a str>) -> Settling<'a>
     Settling {
         face: SettleFace::Generated,
         now_ms: 1,
-        principal: "session/main",
+        principal: "agent/main",
         user_seq: 7,
         anchor: "t1",
         user_text: "把周报整理成摘要",
@@ -75,7 +75,7 @@ fn only_successful_settlements_compile() {
         .is_empty());
 }
 
-/// 开关默认关：历史里没有 `session.config` 或那一格为 false ⇒ 不编。
+/// 开关默认关：历史里没有 `agent.config` 或那一格为 false ⇒ 不编。
 #[test]
 fn compilation_is_off_by_default() {
     assert!(SkillCompile
@@ -83,7 +83,7 @@ fn compilation_is_off_by_default() {
         .is_empty());
     let disabled = [ev(
         1,
-        EVENT_SESSION_CONFIG,
+        EVENT_AGENT_CONFIG,
         json!({ "skill_compile_enabled": false }),
     )];
     assert!(SkillCompile

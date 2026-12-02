@@ -1,9 +1,9 @@
 //! agent_run —— 委托型工具：把任务交给另一个已安装的 agent 目录（子智能体）执行。
 //!
-//! ## 归属：会话级原语，住 session 插件
+//! ## 归属：会话级原语，住 agent 插件
 //!
 //! 新建会话与新建会话的子会话是同一件事的两层（子会话的存储归档、收件箱输入面、
-//! `parent_session_id` 语义全在本插件），委托因此是**会话域**的能力；`agent_id` 只是
+//! `parent_agent_id` 语义全在本插件），委托因此是**会话域**的能力；`agent_id` 只是
 //! 一个可选参数，核心机制（子会话的发起 / 转播 / 恢复）与 agent 的目录、装配无关
 //! ——`agent` 插件只管「有哪些智能体、怎么与它们对话」，不承担会话。工具由本插件
 //! 在 `traverse(available_tools)` 里无条件注册（见 `super::super::plugin`）。
@@ -15,35 +15,35 @@
 //!   转播到父视图，前端按普通流式工具渲染——工具**不返回通道**；
 //! - 子会话内工具需要用户审批时，产出 `user_prompt(WaitingUserAction)`——与
 //!   confirm 类工具走**同一套**审批机制：本工具把子会话的审批**转成载荷**
-//!   （`failure_kind` + `prompt`）回传，节点由 `session/tools/tool_executor` 以统一 id
+//!   （`failure_kind` + `prompt`）回传，节点由 `agent/tools/tool_executor` 以统一 id
 //!   构造（工具不得自造节点身份，见 `tool_executor::PendingPrompt`）；
 //! - 无注册表、无唤醒队列、无前端专属概念。"子会话"只是本工具的内部实现：
-//!   一个由 session 插件托管、按 `metadata.parent_session_id` 归档到父会话
-//!   `sessions/` 子目录的普通会话（归属机制见 `session/store/file`）。
+//!   一个由 agent 插件托管、按 `metadata.parent_agent_id` 归档到父会话
+//!   `agents/` 子目录的普通会话（归属机制见 `agent/store/file`）。
 //!
 //! ## 执行流程（三种调用形态）
 //!
-//! 首次调用（args: `agent_id` / `prompt` / `working_dir?` / `session_id?`）：
+//! 首次调用（args: `agent_id` / `prompt` / `working_dir?` / `agent_id?`）：
 //! 1. 校验目标 agent 目录存在、`working_dir` 合法；
-//! 2. `vdfs/write <会话地址>` 落子会话元数据（`parent_session_id` → 存储归档父会话
+//! 2. `vdfs/write <会话地址>` 落子会话元数据（`parent_agent_id` → 存储归档父会话
 //!    子目录、不进用户会话列表；`mode` / `risk_level` / `provider_id` 随本条落成
 //!    会话属性）；
-//! 3. `vdfs/write <会话地址>/inbox` 发起本轮（输入面双轨已退役：`session/chat/send`
+//! 3. `vdfs/write <会话地址>/inbox` 发起本轮（输入面双轨已退役：`agent/chat/send`
 //!    不再存在，而子会话不是本进程持有的会话实例，跨作用域写者只能走地址面；
 //!    该写入**受理即返回**，本轮在后台推进）；
 //! 4. 订阅子会话的实时面（**一条**：`event_bus` + `vdfs/watch <会话地址>`——
 //!    消息流式与会话运行态都在上面），把子会话过程经出口转播到
 //!    父视图（节点锚定到本工具调用之下）；
 //! 5. 子会话完成（idle 无待审批）→ 工具结果 = 最终文本（末尾附
-//!    `[subagent_session_id]`，供 LLM 后续续会话）；等待审批 → 工具以待审批
+//!    `[subagent_agent_id]`，供 LLM 后续续会话）；等待审批 → 工具以待审批
 //!    **载荷**结束（`prompt.args` 即本工具的续跑参数）。
 //!
-//! 续会话（args 另带 `session_id`，LLM 携带上次结果中的子会话 id）：
+//! 续会话（args 另带 `agent_id`，LLM 携带上次结果中的子会话 id）：
 //! 存在性校验后按 3-5 把 prompt 作为该子会话的下一轮消息——委托对话上下文
 //! 自然延续，LLM 无需转述历史。
 //!
-//! 恢复调用（用户在父会话审批后，`session/resume` 按普通工具恢复机制重执行
-//! 本工具，args 只带 `session_id` / `target_id`）：collectors 验证一次性授权后
+//! 恢复调用（用户在父会话审批后，`agent/resume` 按普通工具恢复机制重执行
+//! 本工具，args 只带 `agent_id` / `target_id`）：collectors 验证一次性授权后
 //! 在 ctx 写入可信批准标记；本工具据此对 `<会话地址>/message/<target_id>` 发
 //! **动作**（恢复动作的 snake_case 线上词），在子会话内恢复被审批的工具；随后同
 //! 4-5。恢复不走入队——它不是一条新消息，而是对当时那条消息的操作。父子关系
@@ -59,6 +59,7 @@ use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::{
     ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_ROOT, ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH,
 };
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, EVENT_BUS_KIND_VDFS,
 };
@@ -66,27 +67,26 @@ use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
     port_result, ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginPayload, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, MODE, PATH, PROVIDER_ID,
-    RISK_LEVEL, SANDBOX_ID, SESSION_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PATH,
+    PROVIDER_ID, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
 use symbio_plugin_api::{vdfs_context, VdfsError};
 use symbio_plugin_api::{
     VdfsContent, VdfsListResponse, VdfsNode, VdfsProvider, VdfsRequest, VDFS_STATUS_WORKING,
 };
-use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_SESSION};
 
 // ── 本工具的身份约定（续跑参数经**载荷**回传，由 tool_executor 落到 meta.prompt）──
 /// 工具名。**两处必须同源**：`CapabilityMeta.name`（LLM 看到的短名）与待审批载荷
-/// 里的 `prompt.tool_name`（`session/resume` 据此决定重执行哪个工具）——只改一处
+/// 里的 `prompt.tool_name`（`agent/resume` 据此决定重执行哪个工具）——只改一处
 /// 会静默断掉审批续跑，故收敛为一个常量。
 const NAME: &str = "agent_run";
-/// 子会话元数据键：父会话 id（session 存储归档依据）
-const KEY_PARENT_SESSION_ID: &str = "parent_session_id";
-/// 收件箱段名（地址契约 `<sid>/inbox` 的一段）。
+/// 子会话元数据键：父会话 id（agent 存储归档依据）
+const KEY_PARENT_AGENT_ID: &str = "parent_agent_id";
+/// 收件箱段名（地址契约 `<aid>/inbox` 的一段）。
 ///
 /// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处，
 /// 拼错表现为「消息进不去队列」，不会静默错乱。
-use symbio_plugin_api::vocab::{PORT_SESSION_SUBAGENT, SEG_INBOX};
+use symbio_plugin_api::vocab::{PORT_AGENT_SUBAGENT, SEG_INBOX};
 
 /// agent_run 能力：把任务委托给指定 agent 目录（子智能体）。
 pub struct AgentRunCapability {
@@ -113,7 +113,7 @@ impl AgentRunCapability {
     }
 }
 
-struct SubsessionMetadata {
+struct SubagentMetadata {
     workdir: Option<String>,
     agent_id: Option<String>,
 }
@@ -130,16 +130,16 @@ impl AgentRunCapability {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let session_id = args
-            .get("session_id")
+        let child_agent_id = args
+            .get("child_agent_id")
             .and_then(Value::as_str)
             .filter(|value| !value.trim().is_empty());
-        let stored = if let Some(session_id) = session_id {
+        let stored = if let Some(agent_id) = child_agent_id {
             let parent = router
                 .and_then(|router| router.upgrade())
                 .ok_or_else(|| "续会话事实解析缺少路由入口".to_string())?;
             Some(
-                validate_subsession_exists(parent, ctx, session_id)
+                validate_subagent_exists(parent, ctx, agent_id)
                     .await
                     .map_err(|error| error.to_string())?,
             )
@@ -152,7 +152,7 @@ impl AgentRunCapability {
                     .map_err(|error| error.to_string())?;
                 stored.agent_id.clone()
             }
-            None => requested_agent.or_else(|| ctx.get(AGENT_ID)),
+            None => requested_agent.or_else(|| ctx.get(BOUND_AGENT_ID)),
         };
         let mut facts = Vec::new();
         if let Some(agent_id) = agent_id.filter(|value| !value.trim().is_empty()) {
@@ -177,8 +177,8 @@ impl AgentRunCapability {
                 symbio_plugin_api::vdfs_normalize_path(&validated),
             ));
         }
-        if let Some(session_id) = session_id {
-            facts.push(SandboxFact::new("session_id", session_id));
+        if let Some(child_agent_id) = child_agent_id {
+            facts.push(SandboxFact::new("child_agent_id", child_agent_id));
         }
         Ok(facts)
     }
@@ -219,10 +219,10 @@ impl AgentRunCapability {
                                 支持 `~` 展开（如 `~/work/proj`），禁止包含 `..`。\
                                 示例：`/tmp/proj`、`C:\\Users\\alice\\projects\\myproj`"
                     },
-                    "session_id": {
+                    "agent_id": {
                         "type": "string",
                         "description": "可选。继续之前的委托对话：传入上次工具结果末尾的 \
-                                [subagent_session_id]，本次 prompt 将作为该对话的下一轮，\
+                                [subagent_agent_id]，本次 prompt 将作为该对话的下一轮，\
                                 保留全部上下文；省略则新开一个子会话。"
                     }
                 },
@@ -253,12 +253,12 @@ impl PortExecutor for AgentRunCapability {
 fn worker_request_metadata(
     ctx: &Arc<dyn PluginInvokeRequest>,
     route: &str,
-    child_session_id: &str,
+    child_agent_id: &str,
     effective_workdir: &Option<String>,
 ) -> Value {
     let mut metadata = json!({
         "path": route,
-        "session_id": child_session_id,
+        "agent_id": child_agent_id,
         "workdir": ctx.get(WORKDIR).or_else(|| effective_workdir.clone()),
     });
     if let Some(source) = ctx
@@ -305,9 +305,9 @@ impl AgentRunCapability {
             working_dir: Option<String>,
             // ── 以下为续会话 / 恢复调用字段 ──
             /// 续会话（LLM 传：继续之前的委托对话）或审批恢复（resume 机制
-            /// 透传）时的子会话 id；省略则新开子会话
+            /// 透传）时的子 Agent id；省略则新开子 Agent
             #[serde(default)]
-            session_id: Option<String>,
+            child_agent_id: Option<String>,
             /// 子会话内待恢复节点 id（仅审批恢复时由 resume 机制注入）
             #[serde(default)]
             target_id: Option<String>,
@@ -321,10 +321,10 @@ impl AgentRunCapability {
                 "agent_run 需要 tool_call_id 上下文".to_string(),
             ));
         }
-        let parent_session_id = ctx.get(SESSION_ID).unwrap_or_default();
-        if parent_session_id.is_empty() {
+        let parent_agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+        if parent_agent_id.is_empty() {
             return Err(PluginError::ValidationError(
-                "agent_run 需要会话上下文（SESSION_ID）".to_string(),
+                "agent_run 需要会话上下文（AGENT_ID）".to_string(),
             ));
         }
         let parent = self
@@ -345,7 +345,7 @@ impl AgentRunCapability {
         // 本作用域的挂载点：不在我的清单里 ⇒ 我这一层没有默认（跨作用域不继承「选中」）。
         // **显式** `agent_id` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
         let current_agent = match ctx
-            .get(symbio_plugin_api::AGENT_ID)
+            .get(symbio_plugin_api::BOUND_AGENT_ID)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
         {
@@ -374,21 +374,21 @@ impl AgentRunCapability {
         }
 
         // ── 子会话 id + 续跑请求 + 首条消息（三者按调用形态确定）──
-        // 三种调用形态：审批恢复（session_id + target_id）/ 续会话（仅
-        // session_id，LLM 携带上次结果的子会话 id 继续对话）/ 新建（都省略）。
-        let (child_session_id, resume_req, first_message): (
+        // 三种调用形态：审批恢复（agent_id + target_id）/ 续会话（仅
+        // agent_id，LLM 携带上次结果的子会话 id 继续对话）/ 新建（都省略）。
+        let (child_agent_id, resume_req, first_message): (
             String,
             Option<ResumeRequest>,
             Option<String>,
-        ) = match (req.session_id.as_deref(), req.target_id.as_deref()) {
-            (Some(sid), Some(tid)) if !sid.is_empty() && !tid.is_empty() => {
-                let stored = validate_subsession_exists(parent.clone(), &ctx, sid).await?;
+        ) = match (req.child_agent_id.as_deref(), req.target_id.as_deref()) {
+            (Some(aid), Some(tid)) if !aid.is_empty() && !tid.is_empty() => {
+                let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
                 ensure_continuation_agent(req.agent_id.as_deref(), stored.agent_id.as_deref())?;
                 // 恢复调用：动作只认 collectors 发布的 ctx 可信标记，不读模型参数。
                 let action = resume_action(ctx.as_ref());
                 (
-                    sid.to_string(),
+                    aid.to_string(),
                     Some(ResumeRequest {
                         target_id: tid.to_string(),
                         action,
@@ -399,30 +399,30 @@ impl AgentRunCapability {
                     None,
                 )
             }
-            (Some(sid), None) if !sid.is_empty() => {
+            (Some(aid), None) if !aid.is_empty() => {
                 // 续会话：prompt 作为该子会话的下一轮用户消息，上下文自然延续。
-                let stored = validate_subsession_exists(parent.clone(), &ctx, sid).await?;
+                let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
                 ensure_continuation_agent(req.agent_id.as_deref(), stored.agent_id.as_deref())?;
-                (sid.to_string(), None, Some(req.prompt.clone()))
+                (aid.to_string(), None, Some(req.prompt.clone()))
             }
             _ => {
                 // 首次调用：创建子会话并落元数据。
-                // `parent_session_id` 由 session 存储解释为归档位置
-                // （父会话目录的 sessions/ 子目录）与列表过滤依据；
+                // `parent_agent_id` 由 agent 存储解释为归档位置
+                // （父会话目录的 agents/ 子目录）与列表过滤依据；
                 // `agent_id` / `workdir` 供 chat 编排回退链与详情展示。
                 // `sandbox_id` / `provider_id` 也随之落成会话属性——它们定义
                 // 「这个子会话怎么跑」，属**会话事实**而非消息属性
                 // （地址写入不承载运行选项，归属是会话 metadata）。
                 // 安全语义由沙箱承接（裁决 B）：子会话继承父会话的沙箱选择，
                 // 不再分别记 mode / risk_level。
-                let sid = uuid::Uuid::new_v4().to_string();
-                if let Err(e) = register_subsession(
+                let aid = uuid::Uuid::new_v4().to_string();
+                if let Err(e) = register_subagent(
                     parent.clone(),
                     &ctx,
-                    &sid,
+                    &aid,
                     &json!({
-                        KEY_PARENT_SESSION_ID: parent_session_id,
+                        KEY_PARENT_AGENT_ID: parent_agent_id,
                         "agent_id": agent_id,
                         "workdir": effective_workdir,
                         "sandbox_id": ctx.get(SANDBOX_ID),
@@ -439,14 +439,14 @@ impl AgentRunCapability {
                         "登记子会话安全元数据失败，已中止委托：{e}"
                     )));
                 }
-                (sid, None, Some(req.prompt.clone()))
+                (aid, None, Some(req.prompt.clone()))
             }
         };
 
         // 宿主装配的内部启动端口只在 worker 请求上下文里存在；缺席时保留进程内
         // 控制面 / 测试上下文路径。冲突必须硬失败，不能当作缺席回落到本进程执行。
         let subagent_executor = match ctx.get(symbio_plugin_api::port::PORT_BINDINGS) {
-            Some(bindings) => match bindings.get(PORT_SESSION_SUBAGENT) {
+            Some(bindings) => match bindings.get(PORT_AGENT_SUBAGENT) {
                 Ok(Some((_, executor))) => Some(executor),
                 Ok(None) => None,
                 Err(error) => return Err(PluginError::InternalError(error)),
@@ -461,8 +461,8 @@ impl AgentRunCapability {
         // （只订阅 = 永不响的频道；只 watch = 没有收件人）。会话域的实时面**只有
         // 这一条**：
         //
-        // - 消息流式 = `<sid>/message/<mid>` 的 `updated` + `delta`；
-        // - 会话运行态 = `<sid>` 的 `updated`——**本轮结束的唯一判据**（一轮里根
+        // - 消息流式 = `<aid>/message/<mid>` 的 `updated` + `delta`；
+        // - 会话运行态 = `<aid>` 的 `updated`——**本轮结束的唯一判据**（一轮里根
         //   Turn 会多次定格，只有会话节点离开 `working` 才是整轮结束）。
         //
         // 两者**不靠到达顺序**协作（那是把数据的属性当成传输的属性）：本桥的收尾
@@ -471,13 +471,13 @@ impl AgentRunCapability {
         // 订阅的摘除不再手写配对调用：收件端（`bus_rx`）随本函数返回而 drop，
         // 投递端 `tx.closed()` 感知后由插件的清理任务反注册（错误路径同样覆盖）。
         let bus_rx = subscribe_bus_frames(&parent, &ctx).await?;
-        let session_addr = session_vdfs_addr(&parent, &ctx, &child_session_id).await?;
-        vdfs_watch(&parent, &ctx, &session_addr, true).await;
+        let agent_addr = agent_vdfs_addr(&parent, &ctx, &child_agent_id).await?;
+        vdfs_watch(&parent, &ctx, &agent_addr, true).await;
 
         // ── 进程内 VDFS 视图：本轮经它发起，不绕路由 ──
         //
-        // 与 `validate_subsession_exists` / `register_subsession` 同款（先例在那里）：
-        // 取的是**本作用域容器**的 VDFS 视图，`session/<sid>` 命中的正是要写的那个
+        // 与 `validate_subagent_exists` / `register_subagent` 同款（先例在那里）：
+        // 取的是**本作用域容器**的 VDFS 视图，`agent/<aid>` 命中的正是要写的那个
         // 会话插件实例（容器把子插件按**实例名**列为子目录，而 `route` 分发用的是同一个键）。
         let provider = parent.clone().get_vfs_provider().ok_or_else(|| {
             PluginError::InternalError(
@@ -487,28 +487,28 @@ impl AgentRunCapability {
 
         // ── 发起这一轮：发消息 = 写收件箱；恢复 = 对目标消息做动作 ──
         //
-        // `session/chat/send` 已随输入面双轨退役。进程内入队
+        // `agent/chat/send` 已随输入面双轨退役。进程内入队
         // 从此只剩**会话自己**那两条内部路径（收件箱写臂与它调的自主开轮）；一切跨作用域
         // 的写者——本工具建的子会话、CLI、telegram、心跳调度插件——都写地址面，
-        // 因为它们都不持有（也不该持有）那个 `SessionPlugin` 实例。
+        // 因为它们都不持有（也不该持有）那个 `AgentPlugin` 实例。
         //
         // `mode` / `risk_level` / `provider_id` 随**会话 metadata** 继承
-        // （见上面 `register_subsession` 的 json）：它们是会话属性，解析链
+        // （见上面 `register_subagent` 的 json）：它们是会话属性，解析链
         // `req > metadata > 默认` 的第二档已经给了答案，随行携带会让同一事实有两个
         // owner（ 理由 1）。
         let vctx = vdfs_context(&ctx);
-        let rel = format!("{PLUGIN_ID_SESSION}/{child_session_id}");
+        let rel = format!("{PLUGIN_ID_AGENT}/{child_agent_id}");
         let started: Result<(), PluginError> = if let Some(executor) = subagent_executor {
             let message = if let Some(m) = &first_message {
                 PluginMessageWire {
                     metadata: worker_request_metadata(
                         &ctx,
                         symbio_plugin_api::routes::ROUTE_VDFS_WRITE,
-                        &child_session_id,
+                        &child_agent_id,
                         &effective_workdir,
                     ),
                     payload: json!({
-                        "path": format!("{session_addr}/{SEG_INBOX}"),
+                        "path": format!("{agent_addr}/{SEG_INBOX}"),
                         "text": m.clone(),
                     }),
                 }
@@ -526,12 +526,12 @@ impl AgentRunCapability {
                     metadata: worker_request_metadata(
                         &ctx,
                         symbio_plugin_api::routes::ROUTE_VDFS_ACTION,
-                        &child_session_id,
+                        &child_agent_id,
                         &effective_workdir,
                     ),
                     payload: json!({
                         "path": format!(
-                            "{session_addr}/{SEG_MESSAGES}/{}",
+                            "{agent_addr}/{SEG_MESSAGES}/{}",
                             r.target_id
                         ),
                         "action": action,
@@ -555,26 +555,26 @@ impl AgentRunCapability {
                     PortExecContext {
                         abort: env.abort().clone(),
                         idempotency_key: format!(
-                            "{PORT_SESSION_SUBAGENT}:{}",
+                            "{PORT_AGENT_SUBAGENT}:{}",
                             ctx.get(TOOL_CALL_ID)
-                                .unwrap_or_else(|| child_session_id.clone())
+                                .unwrap_or_else(|| child_agent_id.clone())
                         ),
                         sink: env.sink().clone(),
                         emit: PortFactEmit::silent(),
                         ctx: Some(ctx.clone()),
                         subject: ctx
                             .get(TOOL_CALL_ID)
-                            .unwrap_or_else(|| child_session_id.clone()),
-                        session_id: ctx.get(SESSION_ID).unwrap_or_default(),
+                            .unwrap_or_else(|| child_agent_id.clone()),
+                        agent_id: ctx.get(AGENT_ID).unwrap_or_default(),
                         origin: None,
                         scratch_dir: None,
                         reader: None,
-                        source: ctx.get(SESSION_ID).unwrap_or_default(),
+                        source: ctx.get(AGENT_ID).unwrap_or_default(),
                     },
                     PortInput {
-                        port: PORT_SESSION_SUBAGENT.to_string(),
+                        port: PORT_AGENT_SUBAGENT.to_string(),
                         payload: json!({
-                            "child_session_id": child_session_id,
+                            "child_agent_id": child_agent_id,
                             "message": message,
                         }),
                     },
@@ -639,7 +639,7 @@ impl AgentRunCapability {
         if let Err(e) = started {
             // 委托失败：摘除 vdfs 闸门（订阅随收件端 drop 由插件清理任务反注册），
             // 错误直接作为工具结果回传
-            vdfs_watch(&parent, &ctx, &session_addr, false).await;
+            vdfs_watch(&parent, &ctx, &agent_addr, false).await;
             return Err(e);
         }
 
@@ -661,9 +661,9 @@ impl AgentRunCapability {
                 provider: parent.clone().get_vfs_provider(),
                 router: parent.clone(),
                 invoke_ctx: ctx.clone(),
-                session_addr,
-                rel_base: format!("{PLUGIN_ID_SESSION}/{child_session_id}"),
-                child_session_id,
+                agent_addr,
+                rel_base: format!("{PLUGIN_ID_AGENT}/{child_agent_id}"),
+                child_agent_id,
                 agent_id,
                 // 转播锚 = 本工具调用**在转写里的节点地址**：优先 `TOOL_NODE_ID`
                 // （流式累积器分配的工具卡 id，卡的真实地址）；审批续跑等路径
@@ -682,7 +682,7 @@ impl AgentRunCapability {
         match outcome {
             RelayOutcome::Done(text) => Ok(json!({ "content": text })),
             // 待用户动作：只回传**意图载荷**（`failure_kind` + `prompt`），
-            // 节点由 `session/tools/tool_executor` 以统一 id 构造。
+            // 节点由 `agent/tools/tool_executor` 以统一 id 构造。
             RelayOutcome::Pending {
                 text,
                 prompt,
@@ -710,7 +710,7 @@ enum RelayOutcome {
     Pending {
         /// 卡片正文
         text: String,
-        /// 本工具的续跑参数（`session/resume` 重执行 agent_run 时读它）
+        /// 本工具的续跑参数（`agent/resume` 重执行 agent_run 时读它）
         prompt: Value,
         /// 子会话给出的 `failure_kind`（`needs_approval` / `needs_interaction`）
         failure_kind: String,
@@ -801,29 +801,29 @@ fn validate_working_dir(provided: &str) -> Result<String, PluginError> {
 
 /// 续会话存在性轻校验：该会话必须在**本作用域**的会话存储里、且有消息记录。
 ///
-/// `PersistentChatSession` 是惰性句柄（`session/open` 永远成功），无法直接探测
-/// 文件存在性；该校验防止 LLM 拼错 session_id 时 `get_or_create_session`
+/// `PersistentChatAgent` 是惰性句柄（`agent/open` 永远成功），无法直接探测
+/// 文件存在性；该校验防止 LLM 拼错 agent_id 时 `get_or_create_agent`
 /// 静默创建出一个顶层孤儿会话。
 ///
 /// ## 探针为什么走 VDFS 纯接口（而不是一条专用协议）
 ///
-/// 会话的**唯一**读入口是 VDFS（`read(<根>/session/<sid>)`），存在性因此也该由
+/// 会话的**唯一**读入口是 VDFS（`read(<根>/agent/<aid>)`），存在性因此也该由
 /// 同一层回答——不需要一条专为回答「在不在」而读回整份历史的专用路由。
 ///
 /// 取的是**本作用域容器**的 VDFS 视图（[`Plugin::get_vfs_provider`]——core 的查询
 /// 接口）：容器把子插件按**实例名**列为子目录，而 `route` 分发用的是同一个键，
-/// 因此 `session/<sid>` 命中的正是本工具要写入收件箱的那个会话插件实例
+/// 因此 `agent/<aid>` 命中的正是本工具要写入收件箱的那个会话插件实例
 /// ——子智能体分形子树里同样成立。用到的 `vdfs_context` / `VdfsProvider` / `VdfsNode`
 /// 全在 `symbio-kernel`：线路形状（`vdfs/*` 的信封）不进本文件，也不新增插件间依赖。
-async fn validate_subsession_exists(
+async fn validate_subagent_exists(
     parent: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
-) -> Result<SubsessionMetadata, PluginError> {
-    let current_session_id = ctx.get(SESSION_ID).unwrap_or_default();
-    if current_session_id.is_empty() {
+    agent_id: &str,
+) -> Result<SubagentMetadata, PluginError> {
+    let current_agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+    if current_agent_id.is_empty() {
         return Err(PluginError::ValidationError(
-            "续会话需要当前会话上下文（SESSION_ID）".to_string(),
+            "续会话需要当前会话上下文（AGENT_ID）".to_string(),
         ));
     }
     let provider = parent.get_vfs_provider().ok_or_else(|| {
@@ -831,7 +831,7 @@ async fn validate_subsession_exists(
             "agent_run 无法取得本作用域的 VDFS 视图（容器未暴露 provider）".to_string(),
         )
     })?;
-    let addr = format!("{PLUGIN_ID_SESSION}/{session_id}");
+    let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
     let node = match provider
         .dispatch(&vdfs_context(ctx), &addr, VdfsRequest::Stat)
         .await
@@ -854,8 +854,8 @@ async fn validate_subsession_exists(
     };
     let Some(node) = node else {
         return Err(PluginError::NotFound(format!(
-            "子会话 '{session_id}' 不存在或无消息记录，无法继续该对话。\
-             请省略 session_id 参数以新开一个委托会话。"
+            "子会话 '{agent_id}' 不存在或无消息记录，无法继续该对话。\
+             请省略 agent_id 参数以新开一个委托会话。"
         )));
     };
     let metadata = node
@@ -866,15 +866,15 @@ async fn validate_subsession_exists(
             PluginError::Forbidden("子会话缺少归属元数据，无法继续该对话".to_string())
         })?;
     let owner = metadata
-        .get(KEY_PARENT_SESSION_ID)
+        .get(KEY_PARENT_AGENT_ID)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if owner != current_session_id {
+    if owner != current_agent_id {
         return Err(PluginError::Forbidden(format!(
-            "子会话 '{session_id}' 不属于当前会话，无法注入或读取其上下文"
+            "子会话 '{agent_id}' 不属于当前会话，无法注入或读取其上下文"
         )));
     }
-    Ok(SubsessionMetadata {
+    Ok(SubagentMetadata {
         workdir: metadata
             .get("workdir")
             .and_then(Value::as_str)
@@ -892,26 +892,26 @@ async fn validate_subsession_exists(
     })
 }
 
-/// 登记子会话：经**进程内 VDFS 纯接口**在 `<挂载名>/<sid>` 上写一次。
+/// 登记子会话：经**进程内 VDFS 纯接口**在 `<挂载名>/<aid>` 上写一次。
 ///
 /// 带 `create` 意图 ⇒ 不存在则**就地创建**，且地址末段就是会话 id
 /// （[`VdfsRequest::Write`] 的「两种目标形态」表）——子会话 id 因此仍由本文件
-/// 决定（它是 uuid，会出现在 `agent_run` 的 `session_id` 参数里）。
+/// 决定（它是 uuid，会出现在 `agent_run` 的 `agent_id` 参数里）。
 ///
 /// ## 为什么不再 `route` 一条路由
 ///
 /// 「写会话 metadata」的第二份实现是 `fork` 一个 ctx、把 `PATH` 设成
-/// `session/update` 再 `route` 回去。那条专用路由已退役（2026-09-23）：
+/// `agent/update` 再 `route` 回去。那条专用路由已退役（2026-09-23）：
 /// 而 VDFS 的 `write` 本来就覆盖这件事（同一个 provider、同一份浅合并）。
 /// 绕路由还为一次纯数据写入白搭了一层 invoke 信封。
 ///
-/// 取 provider 的方式与 [`validate_subsession_exists`] 同款（先例在那里）：
-/// 本作用域容器的 VDFS 视图里，`session` 就是本工具要写入收件箱的那个插件实例，
+/// 取 provider 的方式与 [`validate_subagent_exists`] 同款（先例在那里）：
+/// 本作用域容器的 VDFS 视图里，`agent` 就是本工具要写入收件箱的那个插件实例，
 /// 子智能体分形子树里同样成立。
-async fn register_subsession(
+async fn register_subagent(
     parent: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
     metadata: &Value,
 ) -> Result<(), PluginError> {
     let provider = parent.get_vfs_provider().ok_or_else(|| {
@@ -919,7 +919,7 @@ async fn register_subsession(
             "agent_run 无法取得本作用域的 VDFS 视图（容器未暴露 provider）".to_string(),
         )
     })?;
-    let addr = format!("{PLUGIN_ID_SESSION}/{session_id}");
+    let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
     let body = json!({ "metadata": metadata }).to_string();
     let write_ctx = ctx.fork();
     write_ctx.set(TRUSTED_VDFS_WRITE, ());
@@ -938,11 +938,11 @@ async fn register_subsession(
 // 实时面的**解包**不在这里：`event_bus_vdfs_change_of` 走 `symbio-sdk` 的公共入口
 // （信封形状是跨模块契约，本文件曾是三份手写副本之一）。这里只留「解出来之后怎么用」。
 
-/// 一条变更是否落在**某条消息节点自身**的地址上（`<sid>/message/<mid>`）。
+/// 一条变更是否落在**某条消息节点自身**的地址上（`<aid>/message/<mid>`）。
 ///
 /// 判据是**地址形状**，不是「路径等于某个目录」：会话容器的统一形状是
-/// `<sid>/<集合段>/<项 id>`，本桥只认「消息」这一段的**项**——集合目录本身
-/// （`<sid>/message`）、更深的层级、以及别的集合段（记忆 / 工作目录 / 子会话）
+/// `<aid>/<集合段>/<项 id>`，本桥只认「消息」这一段的**项**——集合目录本身
+/// （`<aid>/message`）、更深的层级、以及别的集合段（记忆 / 工作目录 / 子会话）
 /// 都不认。这样新增一类集合时，本桥的判据不需要改。
 fn is_message_item_addr(msg_prefix: &str, path: &str) -> bool {
     match path.strip_prefix(msg_prefix) {
@@ -953,7 +953,7 @@ fn is_message_item_addr(msg_prefix: &str, path: &str) -> bool {
 
 /// 转播桥的入参。
 ///
-/// 成组而不是 11 个位置参数：参数表里有一半是「同一件事的两半」（`session_addr`
+/// 成组而不是 11 个位置参数：参数表里有一半是「同一件事的两半」（`agent_addr`
 /// 与 `rel_base` 是**同一个地址**的展示口径与 provider 口径），摊平之后既看不出
 /// 这层关系，也容易在调用点把两个口径传反。
 struct RelayBridge {
@@ -965,11 +965,11 @@ struct RelayBridge {
     invoke_ctx: Arc<dyn PluginInvokeRequest>,
     /// 摘除 vdfs 闸门要用（`vdfs/unwatch`；订阅摘除随收件端 drop 走插件清理）
     router: Arc<dyn Plugin>,
-    /// 子会话的**展示地址**（`<根>/session/<sid>`）——判定变更归属
-    session_addr: String,
-    /// 子会话在 provider 子树内的地址（`session/<sid>`）——回读用
+    /// 子会话的**展示地址**（`<根>/agent/<aid>`）——判定变更归属
+    agent_addr: String,
+    /// 子会话在 provider 子树内的地址（`agent/<aid>`）——回读用
     rel_base: String,
-    child_session_id: String,
+    child_agent_id: String,
     agent_id: Option<String>,
     tool_call_id: String,
 }
@@ -980,10 +980,10 @@ struct RelayBridge {
 ///
 /// 会话域的实时面只有一条，落点恒为**被变更节点自身的地址**：
 ///
-/// - `<sid>` = **会话运行态**（容器节点）——本轮结束的唯一判据（一轮里根 Turn 会
+/// - `<aid>` = **会话运行态**（容器节点）——本轮结束的唯一判据（一轮里根 Turn 会
 ///   多次定格，只有会话节点离开 `working` 才是整轮结束）。变更随 `data` 带全量节点
 ///   视图（与 `stat` 同源构造）⇒ 零回读；无载荷 ⇒ 回读兜底。
-/// - `<sid>/<集合段>/<项 id>` = **集合项**，对消息即 `<sid>/message/<mid>`——`data`
+/// - `<aid>/<集合段>/<项 id>` = **集合项**，对消息即 `<aid>/message/<mid>`——`data`
 ///   就是那条 `ChatNode`，语义在字段上：`delta` 追加 / `content` 替换 /
 ///   `status = removed` 移除。全量帧自给自足；窄增量帧撞上未知身份 ⇒ 回读基线。
 ///
@@ -1021,17 +1021,17 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
         provider,
         invoke_ctx,
         router,
-        session_addr,
+        agent_addr,
         rel_base,
-        child_session_id,
+        child_agent_id,
         agent_id,
         tool_call_id,
     } = b;
     // 消息变更的落点：信封的 `path` 恒为**那条消息节点自身**的地址
-    // （`<sid>/message/<mid>`）。会话是容器、其下是并列的集合，因此本桥按**地址形状**
-    // 认人（`<session_addr>/<集合段>/<项 id>`），而不是「目录 + 载荷里的 id」——
+    // （`<aid>/message/<mid>`）。会话是容器、其下是并列的集合，因此本桥按**地址形状**
+    // 认人（`<agent_addr>/<集合段>/<项 id>`），而不是「目录 + 载荷里的 id」——
     // 后者要求消费端把地址反推回来，且无法推广到第二类集合（任务 / 请求队列）。
-    let msg_prefix = format!("{session_addr}/{SEG_MESSAGES}/");
+    let msg_prefix = format!("{agent_addr}/{SEG_MESSAGES}/");
 
     // 助手正文累积（按消息 id）：最终结果取「最后一条**已完成**的助手正文」而非
     // 「最后处理到的文本」——流式片段或子 agent 的内部独白不能被误当成最终答案。
@@ -1084,7 +1084,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
 
                 // ① 会话运行态：本轮结束的唯一判据。`data` = 全量节点视图（与
                 // `stat` 同源构造，零回读）；无载荷 ⇒ 回读兜底。
-                if change.path == session_addr {
+                if change.path == agent_addr {
                     let node = match change.data {
                         Some(v) => serde_json::from_value::<VdfsNode>(v).ok(),
                         None => stat_node(&provider, &invoke_ctx, &rel_base).await,
@@ -1100,7 +1100,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
                 }
 
                 // ② 消息变更：落点是那条消息**节点自身**的地址
-                // （`<session_addr>/message/<mid>`）——集合目录本身、记忆 / 工作目录 /
+                // （`<agent_addr>/message/<mid>`）——集合目录本身、记忆 / 工作目录 /
                 // 子会话 / 别的会话 / 更深层级一律不认；`data` 缺失 ⇒ 无载荷，
                 // 回读收敛不归本桥管。
                 if !is_message_item_addr(&msg_prefix, &change.path) {
@@ -1197,7 +1197,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
                     &message,
                     text_by_id.get(&mid).map(String::as_str).unwrap_or_default(),
                     agent_id.as_deref(),
-                    &child_session_id,
+                    &child_agent_id,
                 ) {
                     pending = Some(bubble);
                     continue;
@@ -1217,7 +1217,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
     }
 
     // 摘除 vdfs 闸门；总线订阅随本函数返回（收件端 drop）由插件清理任务反注册
-    vdfs_watch(&router, &invoke_ctx, &session_addr, false).await;
+    vdfs_watch(&router, &invoke_ctx, &agent_addr, false).await;
 
     // ── 结局判定：错误 > 待审批 > 文本（与收口前逐字一致）──
     if let Some(err) = relay_error {
@@ -1236,8 +1236,8 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
     if final_result.is_empty() {
         final_result = "（子智能体已结束，未产生文本输出）".to_string();
     }
-    // 附加子会话 id：LLM 续会话的凭据（下一次调用传 session_id 即继续此对话）。
-    final_result.push_str(&format!("\n\n[subagent_session_id: {child_session_id}]"));
+    // 附加子会话 id：LLM 续会话的凭据（下一次调用传 agent_id 即继续此对话）。
+    final_result.push_str(&format!("\n\n[subagent_agent_id: {child_agent_id}]"));
     RelayOutcome::Done(final_result)
 }
 
@@ -1249,13 +1249,13 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
 ///
 /// 冒出去的是**载荷**不是节点：节点身份由 `tool_executor` 以派生 id（调用 id →
 /// 结果节点 id）构造。本桥若也落一个（子会话自己的 id），前端会得到两张同 `parent_id` 的审批卡，
-/// 而 resume 只删得掉一张。`prompt.args` 是**本工具的续跑参数**——`session/resume`
+/// 而 resume 只删得掉一张。`prompt.args` 是**本工具的续跑参数**——`agent/resume`
 /// 重执行 `agent_run` 时据此续跑那条子会话；`failure_kind` 原样带上（驱动前端审批 UI）。
 fn pending_bubble_of(
     message: &ChatNode,
     prior_text: &str,
     agent_id: Option<&str>,
-    child_session_id: &str,
+    child_agent_id: &str,
 ) -> Option<RelayOutcome> {
     if !(message.is_interaction() && message.status == Some(NodeStatus::WaitingUserAction)) {
         return None;
@@ -1266,7 +1266,7 @@ fn pending_bubble_of(
             "tool_name": NAME,
             "args": {
                 "agent_id": agent_id,
-                "session_id": child_session_id,
+                "child_agent_id": child_agent_id,
                 "target_id": message.id,
             }
         }),
@@ -1414,16 +1414,16 @@ async fn read_text(
     content.text
 }
 
-/// 子会话在 VDFS 上的**展示地址**（`<根>/session/<sid>`）。
+/// 子会话在 VDFS 上的**展示地址**（`<根>/agent/<aid>`）。
 ///
 /// 两个段各有归属，都不许在这里写死：
 /// - **根名**归 vdfs 插件（仓级守卫 S-010 禁止它出现在别处），经 `vdfs/root`
 ///   取回后当**运行期数据**持有（前端 `schemas/vdfsRoot` 同款做法）；
-/// - **挂载段**是容器的分发键——目录名 = 实例名，故取 `PLUGIN_ID_SESSION`。
-async fn session_vdfs_addr(
+/// - **挂载段**是容器的分发键——目录名 = 实例名，故取 `PLUGIN_ID_AGENT`。
+async fn agent_vdfs_addr(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session_id: &str,
+    agent_id: &str,
 ) -> Result<String, PluginError> {
     let c = ctx.fork();
     c.set(PATH, ROUTE_VDFS_ROOT.to_string());
@@ -1442,7 +1442,7 @@ async fn session_vdfs_addr(
             v.path
         )));
     }
-    Ok(format!("{root}/{PLUGIN_ID_SESSION}/{session_id}"))
+    Ok(format!("{root}/{PLUGIN_ID_AGENT}/{agent_id}"))
 }
 
 /// 登记 / 摘除一条 VDFS 订阅（与 `vdfs/watch` 的引用计数严格配对）。
@@ -1451,8 +1451,8 @@ async fn session_vdfs_addr(
 /// 看不到过程（最终文本仍由收尾帧给出）——为此把整个委托判失败不成比例。
 ///
 /// 订阅**只需一个地址**（会话叶子）：`VdfsChangeSubscriptions::notify` 的「相关」判定
-/// 是同一子树（自身 / 祖先 / 后代），因此 `<sid>` 的订阅天然覆盖
-/// `<sid>/message/<mid>`——一条 `vdfs/watch` 同时收运行态与消息。
+/// 是同一子树（自身 / 祖先 / 后代），因此 `<aid>` 的订阅天然覆盖
+/// `<aid>/message/<mid>`——一条 `vdfs/watch` 同时收运行态与消息。
 async fn vdfs_watch(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -1472,7 +1472,7 @@ async fn vdfs_watch(
     let _ = c.set_payload(json!({ "path": addr }));
     if let Err(e) = parent.clone().route(c).await {
         symbio_plugin_api::plugin_warn!(
-            "session",
+            "agent",
             "agent_run: vdfs/{} 登记失败（{}）: {}",
             if subscribe { "watch" } else { "unwatch" },
             addr,
@@ -1495,7 +1495,7 @@ async fn subscribe_bus_frames(
     c.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     let _ = c.set_payload(json!({}));
     match parent.clone().route(c).await? {
-        PluginPayload::Session(channel) => Ok(channel.rx),
+        PluginPayload::Agent(channel) => Ok(channel.rx),
         other => Err(PluginError::InternalError(format!(
             "event_bus/subscribe 返回了非会话载荷: {other:?}"
         ))),

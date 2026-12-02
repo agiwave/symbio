@@ -56,7 +56,7 @@ const GROUPS = [
       'message.added',
       'message.edited',
       'message.removed',
-      'session.consolidated',
+      'agent.consolidated',
     ],
   },
   {
@@ -203,7 +203,7 @@ export function render({ root }) {
     ['message_added', 'EVENT_MESSAGE_ADDED'],
     ['message_edited', 'EVENT_MESSAGE_EDITED'],
     ['message_removed', 'EVENT_MESSAGE_REMOVED'],
-    ['consolidated', 'EVENT_SESSION_CONSOLIDATED'],
+    ['consolidated', 'EVENT_AGENT_CONSOLIDATED'],
   ]) {
     L.push(`    ${field}: ${constName},`)
   }

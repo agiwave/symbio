@@ -50,7 +50,7 @@ impl RuntimeOutcome {
         }
     }
 
-    /// 运行态视图（`SessionRuntime` 的 `outcome` / `error` 两格）。
+    /// 运行态视图（`AgentRuntime` 的 `outcome` / `error` 两格）。
     pub(crate) fn into_state(self) -> (String, Option<String>) {
         let (outcome, error) = self.as_wire();
         (outcome.to_string(), error)

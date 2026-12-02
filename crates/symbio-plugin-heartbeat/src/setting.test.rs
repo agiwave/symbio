@@ -2,7 +2,7 @@
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）。
 //!
-//! 这里锁的是 `Session.metadata.heartbeat` 那块数据的**读侧回落**：会话存储只按键
+//! 这里锁的是 `Agent.metadata.heartbeat` 那块数据的**读侧回落**：会话存储只按键
 //! 浅合并，不认识格子里有什么，所以「缺哪格算什么」只有本文件这一处定义。
 
 use super::*;

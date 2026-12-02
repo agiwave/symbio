@@ -19,23 +19,23 @@ const script = path.join(scriptDir, 'facts-boundary-audit.mjs')
 const CAPABILITY_FILES = [
   'crates/symbio-plugin-task/src/task.rs',
   'crates/symbio-plugin-tool/src/breaker.rs',
-  'crates/symbio-plugin-session/src/stats.rs',
-  'crates/symbio-plugin-session/src/rebuild.rs',
-  'crates/symbio-plugin-session/src/transcript/inbox.rs',
-  'crates/symbio-plugin-session/src/transcript/autonomous.rs',
-  'crates/symbio-plugin-session/src/message_events.rs',
+  'crates/symbio-plugin-agent/src/stats.rs',
+  'crates/symbio-plugin-agent/src/rebuild.rs',
+  'crates/symbio-plugin-agent/src/transcript/inbox.rs',
+  'crates/symbio-plugin-agent/src/transcript/autonomous.rs',
+  'crates/symbio-plugin-agent/src/message_events.rs',
   'crates/symbio-providers/src/orchestrator/ring/facts.rs',
 ]
 
 /** 单槽登记的生产侧夹具：FB-003 要恰好一家开面、FB-004 至多一家地址根，与真实仓同形。 */
-const OPENER_REL = 'crates/symbio-plugin-session/src/store/fact_source.rs'
+const OPENER_REL = 'crates/symbio-plugin-agent/src/store/fact_source.rs'
 const VDFS_REL = 'crates/symbio-plugin-vdfs/src/plugin.rs'
 
 /** 一棵最小仓库：能力文件清单默认是空的，`extra` 覆盖 / 追加其它文件。 */
 function repo(extra = {}) {
   const files = {}
   for (const rel of CAPABILITY_FILES) files[rel] = '// 空能力文件\n'
-  files[OPENER_REL] = 'static SESSION_FACT_OPENER: SessionFactOpener = SessionFactOpener;\nsymbio_platform::sdk::submit_fact_source_opener!(SESSION_FACT_OPENER);\n'
+  files[OPENER_REL] = 'static AGENT_FACT_OPENER: AgentFactOpener = AgentFactOpener;\nsymbio_platform::sdk::submit_fact_source_opener!(AGENT_FACT_OPENER);\n'
   files[VDFS_REL] = 'symbio_plugin_api::inventory::submit! {\n    symbio_plugin_api::AddrRootDecl(VDFS_ADDR_ROOT)\n}\n'
   return { ...files, ...extra }
 }
@@ -62,7 +62,7 @@ const out = (r) => r.stdout + r.stderr
 test('FB-001 反例：生产模块自己 open ⇒ 红', () => {
   const r = audit(
     repo({
-      'crates/symbio-plugin-session/src/turn_exec.rs':
+      'crates/symbio-plugin-agent/src/turn_exec.rs':
         'fn f() { let _ = EventWalStore::open(p); }\n',
     }),
   )
@@ -74,7 +74,7 @@ test('FB-001 反例：生产模块自己 open ⇒ 红', () => {
 test('FB-001 反例：open_readonly 同样算开档', () => {
   const r = audit(
     repo({
-      'crates/symbio-plugin-session/src/stats.rs':
+      'crates/symbio-plugin-agent/src/stats.rs':
         'fn f() { let _ = EventWalStore::open_readonly(p); }\n',
     }),
   )
@@ -85,11 +85,11 @@ test('FB-001 反例：open_readonly 同样算开档', () => {
 test('FB-001 正例：存储层与测试夹具可以直接开档', () => {
   const r = audit(
     repo({
-      'crates/symbio-plugin-session/src/store/wal.rs':
+      'crates/symbio-plugin-agent/src/store/wal.rs':
         'fn f() { let _ = EventWalStore::open(p); }\n',
-      'crates/symbio-plugin-session/src/transcript/inbox.test.rs':
+      'crates/symbio-plugin-agent/src/transcript/inbox.test.rs':
         'fn f() { let _ = EventWalStore::open(p); }\n',
-      'crates/symbio-plugin-session/src/store/tests.rs':
+      'crates/symbio-plugin-agent/src/store/tests.rs':
         'fn f() { let _ = EventWalStore::open(p); }\n',
     }),
   )
@@ -102,7 +102,7 @@ test('FB-002 反例：能力文件拼路径 ⇒ 红', () => {
   const r = audit(
     repo({
       'crates/symbio-plugin-task/src/task.rs':
-        'fn f() { let p = paths::session_dir(root, id).join(V2_WAL_FILE); }\n',
+        'fn f() { let p = paths::agent_dir(root, id).join(V2_WAL_FILE); }\n',
     }),
   )
   assert.equal(r.status, 1, out(r))
@@ -114,7 +114,7 @@ test('FB-002 正例：词只出现在注释里不算违规', () => {
   const r = audit(
     repo({
       'crates/symbio-plugin-tool/src/breaker.rs':
-        '//! 历史教训：`open_readonly` 失败曾让台账恒 0。\n/// 路径走 `paths::session_dir`/`V2_WAL_FILE` 的写法已退场。\nfn f() {}\n',
+        '//! 历史教训：`open_readonly` 失败曾让台账恒 0。\n/// 路径走 `paths::agent_dir`/`V2_WAL_FILE` 的写法已退场。\nfn f() {}\n',
     }),
   )
   assert.equal(r.status, 0, out(r))
@@ -122,7 +122,7 @@ test('FB-002 正例：词只出现在注释里不算违规', () => {
 
 test('FB-002 反例：清单里的文件不见了 ⇒ 红（清单与结构漂移）', () => {
   const files = repo()
-  delete files['crates/symbio-plugin-session/src/rebuild.rs']
+  delete files['crates/symbio-plugin-agent/src/rebuild.rs']
   const r = audit(files)
   assert.equal(r.status, 1, out(r))
   assert.match(out(r), /FB-002/, out(r))
@@ -137,7 +137,7 @@ test('FB-002 反例：清单里的文件不见了 ⇒ 红（清单与结构漂�
 test('FB-003 反例：两处登记开面 ⇒ 红，并点名两处', () => {
   const r = audit(
     repo({
-      'crates/symbio-plugin-session/src/store/second_opener.rs':
+      'crates/symbio-plugin-agent/src/store/second_opener.rs':
         'static OTHER: OtherOpener = OtherOpener;\nsymbio_platform::sdk::submit_fact_source_opener!(OTHER);\n',
     }),
   )
@@ -158,7 +158,7 @@ test('FB-003 反例：零处登记 ⇒ 红（不是「存储边收窄完成」�
 test('FB-003 正例：注释里写宏名不算登记；测试夹具登记也不算', () => {
   const files = repo()
   files[OPENER_REL] = '// 将来会有人写 submit_fact_source_opener!(X);\n'
-  files['crates/symbio-plugin-session/src/store/fact_source.test.rs'] =
+  files['crates/symbio-plugin-agent/src/store/fact_source.test.rs'] =
     'symbio_platform::sdk::submit_fact_source_opener!(X);\n'
   const r = audit(files)
   assert.equal(r.status, 1, out(r))
@@ -171,7 +171,7 @@ test('FB-003 正例：登记点搬家不红，但提示核对 ', () => {
   files['crates/symbio-plugin-memory/src/opener.rs'] = 'symbio_platform::sdk::submit_fact_source_opener!(X);\n'
   const r = audit(files)
   assert.equal(r.status, 0, out(r))
-  assert.match(out(r), /FB-003[^\n]*已不在 session/s)
+  assert.match(out(r), /FB-003[^\n]*已不在 agent/s)
 })
 
 test('FB-004 反例：两处声明地址根 ⇒ 红，并点名两处', () => {

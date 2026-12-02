@@ -278,7 +278,7 @@ fn cross_origin_redirect_drops_all_non_portable_headers() {
         body: None,
         headers: vec![
             ("Authorization".into(), "Bearer secret".into()),
-            ("Cookie".into(), "session=secret".into()),
+            ("Cookie".into(), "agent=secret".into()),
             ("Proxy-Authorization".into(), "Basic secret".into()),
             ("X-API-Key".into(), "secret".into()),
             ("Accept".into(), "text/plain".into()),

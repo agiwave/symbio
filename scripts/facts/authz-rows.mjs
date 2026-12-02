@@ -34,7 +34,7 @@ import { pluginIds, readPluginManifest, pluginManifestRel } from "./_plugin-yml.
 const OUT_REL = "crates/symbio-platform/src/sdk/authz/rows.gen.rs";
 // `PRINCIPAL_*` 常量横跨两处，生成器两处都读、合并成一张表再核对：
 //
-// - `symbio-sdk` 的 `keys` 域：机制层要用的主体名（`session/main` / `person/local` /
+// - `symbio-sdk` 的 `keys` 域：机制层要用的主体名（`agent/main` / `person/local` /
 //   `scheduler/main`）。它们被 VDFS 地址装配、消息主体回填这些**不认容器概念**的代码
 //   引用，随  一起搬出 core。
 // - `core` 的 `authz` 域：授权表自己的主体名（工具主体与各会话角色）。它们与
@@ -50,7 +50,7 @@ const AUTHZ_MOD_RELS = [
 const AUTHZ_MOD_REL = AUTHZ_MOD_RELS[0];
 const GOVERNANCE_REL = "crates/symbio-platform/src/sdk/governance/mod.rs";
 
-/** 清单键前缀：`principal_main: session/main|reply+…|thread_private`。 */
+/** 清单键前缀：`principal_main: agent/main|reply+…|thread_private`。 */
 const KEY_PREFIX = "principal_";
 
 /** 有常量、但**不入表**的主体——理由见 `keys` 域里 `PRINCIPAL_USER` 的文档。 */

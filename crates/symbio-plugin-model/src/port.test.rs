@@ -121,7 +121,7 @@ fn input(payload: serde_json::Value) -> PortInput {
 fn exec_context() -> symbio_plugin_api::port::PortExecContext {
     // 开面后的下界：主体随 `AGENT_ID` 载体带进来（发言闸只读这一点）。
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::AGENT_ID.name().to_string(),
+        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
         json!("main"),
     )]);
     symbio_plugin_api::port::PortExecContext {
@@ -133,7 +133,7 @@ fn exec_context() -> symbio_plugin_api::port::PortExecContext {
             symbio_plugin_api::PluginSimpleRequest::from_parts(json!({}), Some(&meta)),
         )),
         subject: String::new(),
-        session_id: "s".to_string(),
+        agent_id: "s".to_string(),
         origin: None,
         scratch_dir: None,
         source: String::new(),
@@ -533,7 +533,7 @@ async fn executor_builds_the_request_from_the_fact_reader() {
         symbio_plugin_api::port::PortFact {
             id: "cfg-1".into(),
             port: String::new(),
-            kind: "session.config".into(),
+            kind: "agent.config".into(),
             payload: json!({"system_prompt": "persona", "tools": []}),
         },
     ];

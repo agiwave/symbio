@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use symbio_plugin_api::chat_node as cm;
 use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
-use symbio_plugin_api::PLUGIN_ID_SESSION;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     clock_now_ms, descend_addr, join_addr, vdfs_context, DynVdfsProvider, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest, VdfsCaller, VdfsContent,
@@ -73,17 +73,17 @@ pub(crate) fn idle_baseline(anchor: Option<i64>, updated_at: i64) -> i64 {
 ///
 /// 从 [`VdfsNode`] 投影出来的目的只有一个：让 [`due`] 不依赖地址面，从而能被
 /// 逐条断言（切片前它长在宿主实例的方法里，判空闲的算术因此没法单独测）。
-pub(crate) struct SessionView {
+pub(crate) struct AgentView {
     pub(crate) id: String,
     /// 正在工作（`status == working`）：地址面读不到运行态时 provider **保守报 working**
-    /// （见 `crates/symbio-plugin-session/src/plugin/vdfs_provider.rs` 的运行态投影），本片因此继承
+    /// （见 `crates/symbio-plugin-agent/src/plugin/vdfs_provider.rs` 的运行态投影），本片因此继承
     /// 「宁可不触发也不打断在跑的回合」这一侧。
     pub(crate) working: bool,
     pub(crate) updated_at: Option<i64>,
     pub(crate) metadata: Value,
 }
 
-impl SessionView {
+impl AgentView {
     pub(crate) fn of(node: &VdfsNode) -> Self {
         Self {
             id: node.name.clone(),
@@ -99,10 +99,10 @@ impl SessionView {
 
     /// 投影的**自检**：地址面给不出这三格的那个节点不是会话项。
     ///
-    /// `session` 挂载根的清单里只有会话（provider 自己保证），但本插件是按名字取数的
+    /// `agent` 挂载根的清单里只有会话（provider 自己保证），但本插件是按名字取数的
     /// 外来读者——把「不是我认的形状就跳过」写成代码，而不是写成对别人的信任。
-    fn is_session_kind(node: &VdfsNode) -> bool {
-        node.kind == PLUGIN_ID_SESSION
+    fn is_agent_kind(node: &VdfsNode) -> bool {
+        node.kind == PLUGIN_ID_AGENT
     }
 }
 
@@ -112,7 +112,7 @@ impl SessionView {
 /// **不打断在跑的回合**，第四条才是时间。`updated_at` 缺失时返回 `None`——
 /// 「不知道它什么时候活动过」不能读成「它一直空闲」，那会让一个刚建好的会话在
 /// 首个 tick 就被触发。
-pub(crate) fn due(view: &SessionView, anchor: Option<i64>, now: i64) -> Option<i64> {
+pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64> {
     let hb = HeartbeatConfig::from_metadata(&view.metadata);
     if !hb.enabled || hb.prompt.trim().is_empty() {
         return None;
@@ -133,16 +133,12 @@ pub(crate) fn due(view: &SessionView, anchor: Option<i64>, now: i64) -> Option<i
 ///   （标记落法）。它由写臂在入队前
 ///   折叠成事实源里的四格，**不要求活到转写**——两片各归各的消费者，不合成一个。
 ///
-/// 消息 id 带触发时刻的毫秒（`hb_<sid>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
+/// 消息 id 带触发时刻的毫秒（`hb_<aid>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
 /// 「这次触发**是不是自主的**」由事实源里那四格说话，不靠消息上的这个布尔值。
-pub(crate) fn trigger_message(
-    session_id: &str,
-    hb: &HeartbeatConfig,
-    idle_ms: i64,
-) -> cm::ChatNode {
+pub(crate) fn trigger_message(agent_id: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
     let now = clock_now_ms();
     cm::ChatNode {
-        id: format!("hb_{}_{}", session_id, now),
+        id: format!("hb_{}_{}", agent_id, now),
         // 心跳以「人」的身份入会话：它触发的是同一轮对话（provider 侧必须是 user
         // 请求），不是会话主体的自说自话。主体地址沿用 `person/local`——这是
         // 落库点 `attributed` 对 user 形的既有归属，换新地址只会让同一类消息
@@ -192,7 +188,7 @@ impl HeartbeatPlugin {
 
     /// 一轮扫描：取清单 → 逐个问 [`due`] → 最多触发 [`MAX_PER_TICK`] 个。
     ///
-    /// 清单取不到（容器已释放 / session 不在本作用域 / 读失败）就**整轮跳过**并记一条
+    /// 清单取不到（容器已释放 / agent 不在本作用域 / 读失败）就**整轮跳过**并记一条
     /// 告警：这不是错误路径而是「本棵子树没有会话」的常态之一，但它持续发生就该看得见。
     async fn scan_once(&self) {
         let Some(provider) = self.provider() else {
@@ -206,7 +202,7 @@ impl HeartbeatPlugin {
         let vctx = vdfs_context(&req);
         let now = clock_now_ms();
 
-        let items = match list_sessions(&provider, &vctx).await {
+        let items = match list_agents(&provider, &vctx).await {
             Ok(items) => items,
             Err(e) => {
                 symbio_plugin_api::plugin_warn!("heartbeat", "会话清单读取失败，本轮跳过: {e:?}");
@@ -225,10 +221,10 @@ impl HeartbeatPlugin {
             if stopping {
                 break;
             }
-            if !SessionView::is_session_kind(&item.node) {
+            if !AgentView::is_agent_kind(&item.node) {
                 continue;
             }
-            let view = SessionView::of(&item.node);
+            let view = AgentView::of(&item.node);
             let anchor = self.anchor_of(&view.id).await;
             let Some(idle_ms) = due(&view, anchor, now) else {
                 continue;
@@ -253,7 +249,7 @@ impl HeartbeatPlugin {
         &self,
         provider: &DynVdfsProvider,
         vctx: &VdfsContext,
-        view: &SessionView,
+        view: &AgentView,
         idle_ms: i64,
     ) -> VdfsResult<()> {
         let hb = HeartbeatConfig::from_metadata(&view.metadata);
@@ -265,21 +261,20 @@ impl HeartbeatPlugin {
         // 构造期注入的 provider 兜底。
         let addr = join_addr(
             &descend_addr("", ""),
-            &format!("{PLUGIN_ID_SESSION}/{}/{SEG_INBOX}", view.id),
+            &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
         );
         let invoke = PluginMessageWire {
             metadata: json!({ "path": ROUTE_VDFS_WRITE }),
             payload: json!({ "path": addr, "text": body }),
         };
-        if let Some(result) =
-            symbio_http::dispatch_session_invoke(invoke, VdfsCaller::Manager).await
+        if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await
         {
             return result.map(|_| ()).map_err(VdfsError::Internal);
         }
         provider
             .dispatch(
                 vctx,
-                &format!("{PLUGIN_ID_SESSION}/{}/{SEG_INBOX}", view.id),
+                &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
                 VdfsRequest::Write {
                     content: VdfsContent::text(body),
                 },
@@ -290,12 +285,12 @@ impl HeartbeatPlugin {
 }
 
 /// 取会话挂载根的清单（本插件的**唯一**读通道）。
-async fn list_sessions(
+async fn list_agents(
     provider: &DynVdfsProvider,
     vctx: &VdfsContext,
 ) -> VdfsResult<Vec<symbio_plugin_api::VdfsItem>> {
     match provider
-        .dispatch(vctx, PLUGIN_ID_SESSION, VdfsRequest::List {})
+        .dispatch(vctx, PLUGIN_ID_AGENT, VdfsRequest::List {})
         .await?
     {
         VdfsResponse::List(items) => Ok(items),

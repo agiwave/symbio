@@ -40,6 +40,11 @@
 //! 这条与「值必须是真实分发目标」一起由 `scripts/audits/plugin-entry-audit.mjs` 的
 //! E-012 检查。
 
+// ============ agent ============
+
+/// agent/worker_ready — worker 启动闸门：恢复持久化委派链的身份行，再打开事实源写句柄。
+pub const ROUTE_AGENT_WORKER_READY: &str = "agent/worker_ready";
+
 // ============ compose ============
 
 /// compose/wording — 按上游判决组织一段面向用户的文本。
