@@ -167,3 +167,43 @@ fn disabled_auto_reply_only_wakes_on_mention() {
         Some(WakeReason::Mentioned { .. })
     ));
 }
+
+fn dirty_state(failures: u8) -> RoomAgentState {
+    RoomAgentState {
+        dirty: true,
+        failures,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn followup_message_during_round_is_treated_as_new_message() {
+    // 上一轮还在跑时对方又发言：补一轮应作为新消息判断，而不是「重试」。
+    let user = message("m2", 2, "users/me", "用户", "还有一件事");
+    let trigger =
+        followup_wake(&dirty_state(0), &[], &[&user], 2, true).expect("两人房间的新消息应补一轮");
+    assert!(matches!(trigger, WakeReason::Direct { new_messages: 1 }));
+}
+
+#[test]
+fn followup_mention_during_round_keeps_mention_priority() {
+    let mut ping = message("m2", 2, "users/me", "用户", "@助手 看下");
+    ping.mentions = vec!["agents/assistant".into()];
+    let trigger = followup_wake(&dirty_state(1), &["m2".to_string()], &[&ping], 3, true)
+        .expect("被点名应补一轮");
+    assert!(matches!(trigger, WakeReason::Mentioned { .. }));
+}
+
+#[test]
+fn followup_without_pending_messages_is_a_retry() {
+    let trigger = followup_wake(&dirty_state(1), &[], &[], 3, true).expect("失败后应重试");
+    assert!(matches!(trigger, WakeReason::Retry));
+}
+
+#[test]
+fn followup_is_ignored_when_nothing_is_pending() {
+    let user = message("m2", 2, "users/me", "用户", "你好");
+    let mut state = dirty_state(0);
+    state.dirty = false;
+    assert!(followup_wake(&state, &[], &[&user], 2, true).is_none());
+}

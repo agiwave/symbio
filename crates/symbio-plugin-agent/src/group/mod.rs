@@ -120,6 +120,9 @@ struct RoomAgentState {
     running_seq: u64,
     running: bool,
     dirty: bool,
+    /// 本轮运行期间又出现的新消息起点。补一轮时用它标记「★新」并重新判断唤醒原因；
+    /// 失败重试时退回到上次成功的水位。
+    dirty_from: u64,
     failures: u8,
 }
 
@@ -293,6 +296,7 @@ impl AgentPlugin {
                 ..Default::default()
             });
             let unseen_from = state.observed_seq;
+            let pending_from = state.dirty_from;
             let fresh: Vec<&RoomMessage> = snapshot
                 .messages
                 .iter()
@@ -303,9 +307,33 @@ impl AgentPlugin {
                 .filter(|message| message.mentions.contains(&principal_id))
                 .map(|message| message.id.clone())
                 .collect();
+            // 补一轮时要看的是「上一轮启动之后」出现的消息，而不是调度水位之后：
+            // 调度时水位已经前移，直接复用会让运行期间到达的消息丢失「★新」与点名。
+            let pending: Vec<&RoomMessage> = if dirty_only {
+                snapshot
+                    .messages
+                    .iter()
+                    .filter(|message| {
+                        message.seq > pending_from && message.principal.id != principal_id
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let pending_mentions: Vec<String> = pending
+                .iter()
+                .filter(|message| message.mentions.contains(&principal_id))
+                .map(|message| message.id.clone())
+                .collect();
             state.observed_seq = state.observed_seq.max(latest);
             let wanted = if dirty_only {
-                state.dirty.then_some(WakeReason::Retry)
+                followup_wake(
+                    state,
+                    &pending_mentions,
+                    &pending,
+                    snapshot.members.len(),
+                    agent.auto_reply,
+                )
             } else {
                 wake_reason(
                     &mentioned_ids,
@@ -319,6 +347,11 @@ impl AgentPlugin {
                 Some(_) if state.running => {
                     if !dirty_only {
                         state.dirty = true;
+                        state.dirty_from = if state.failures > 0 {
+                            state.last_seq
+                        } else {
+                            state.running_seq
+                        };
                     }
                     None
                 }
@@ -331,7 +364,11 @@ impl AgentPlugin {
                     }
                     Some(WakeContext {
                         reason,
-                        unseen_from,
+                        unseen_from: if dirty_only {
+                            pending_from
+                        } else {
+                            unseen_from
+                        },
                     })
                 }
             };
@@ -482,6 +519,8 @@ impl AgentPlugin {
             } else {
                 state.failures = state.failures.saturating_add(1);
                 state.dirty = state.failures < MAX_ROUND_ATTEMPTS;
+                // 失败重试从最后一次成功的完成点重新标记，避免丢掉没处理到的消息。
+                state.dirty_from = state.last_seq;
             }
         }
     }
@@ -810,6 +849,27 @@ fn wake_reason(
             new_messages: fresh.len(),
         }
     })
+}
+
+/// 补一轮（上一轮期间又来了消息，或上一轮失败）时的唤醒原因。
+///
+/// 新消息优先于「重试」：运行期间对方又发了消息或被追加点名时，本轮应把它当成
+/// 新消息正常判断，而不是笼统地当作失败重试。
+fn followup_wake(
+    state: &RoomAgentState,
+    pending_mentions: &[String],
+    pending: &[&RoomMessage],
+    members: usize,
+    auto_reply: bool,
+) -> Option<WakeReason> {
+    if !state.dirty {
+        return None;
+    }
+    match wake_reason(pending_mentions, pending, members, auto_reply) {
+        Some(reason) => Some(reason),
+        None if state.failures > 0 => Some(WakeReason::Retry),
+        None => None,
+    }
 }
 
 fn build_prompt(
