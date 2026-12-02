@@ -689,6 +689,22 @@ async fn stale_working_progress_projects_as_interrupted() {
 }
 
 #[tokio::test]
+async fn room_locks_are_scoped_per_room() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    let a = plugin.room_lock("room-a").await;
+    let a_again = plugin.room_lock("room-a").await;
+    let b = plugin.room_lock("room-b").await;
+    assert!(Arc::ptr_eq(&a, &a_again), "同一房间必须复用同一把锁");
+    assert!(!Arc::ptr_eq(&a, &b), "不同房间必须互不影响");
+
+    let guard = a.lock().await;
+    let second = tokio::time::timeout(std::time::Duration::from_millis(200), b.lock()).await;
+    assert!(second.is_ok(), "一个房间持锁不应阻塞另一个房间");
+    drop(guard);
+}
+
+#[tokio::test]
 async fn delete_room_removes_messages_progress_and_listing() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);

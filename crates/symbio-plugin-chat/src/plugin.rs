@@ -2,7 +2,7 @@ use crate::model::*;
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -49,7 +49,11 @@ const ICON_MESSAGES: &str = r#"<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 
 pub struct ChatPlugin {
     store: crate::store::Store,
     router: Option<Weak<dyn Plugin>>,
-    mutation: Mutex<()>,
+    /// 按房间串行的写锁。
+    ///
+    /// 原先是一把全局锁：任一成员的写（流式展示帧、进度）都会阻塞其它成员和其它
+    /// 房间。房间只是共享环境、成员各自驱动，写路径只需要对**同一房间**串行。
+    rooms: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     deleted: Mutex<HashSet<String>>,
 }
 
@@ -64,9 +68,18 @@ impl ChatPlugin {
         Self {
             store,
             router,
-            mutation: Mutex::new(()),
+            rooms: Mutex::new(HashMap::new()),
             deleted: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// 取房间写锁（同一房间返回同一把，不同房间互不影响）。
+    async fn room_lock(&self, room: &str) -> Arc<Mutex<()>> {
+        let mut rooms = self.rooms.lock().await;
+        rooms
+            .entry(room.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub fn metadata() -> PluginMeta {
@@ -881,7 +894,8 @@ impl VdfsProvider for ChatPlugin {
             VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.stat(ctx, path).await?)),
             VdfsRequest::Read => Ok(VdfsResponse::Read(self.read(ctx, path).await?)),
             VdfsRequest::Write { content } => {
-                let _guard = self.mutation.lock().await;
+                let lock = self.room_lock(room_of(path)).await;
+                let _guard = lock.lock().await;
                 if path.contains('/') {
                     let room_id = path.split('/').next().unwrap_or_default();
                     self.ensure_room_live(room_id).await?;
@@ -897,7 +911,8 @@ impl VdfsProvider for ChatPlugin {
                 if path.is_empty() || path == ROOT_FILE || !safe_segment(path) {
                     return Err(forbidden("只能删除完整群聊房间"));
                 }
-                let _guard = self.mutation.lock().await;
+                let lock = self.room_lock(path).await;
+                let _guard = lock.lock().await;
                 self.deleted.lock().await.insert(path.to_string());
                 let result = self.store.delete_room(path).await;
                 if result.is_err() {
@@ -936,7 +951,8 @@ impl VdfsProvider for ChatPlugin {
                 Ok(VdfsResponse::Unit)
             }
             VdfsRequest::Mkdir => {
-                let _guard = self.mutation.lock().await;
+                let lock = self.room_lock(room_of(path)).await;
+                let _guard = lock.lock().await;
                 let mut segments = path.split('/');
                 let room_id = segments.next().unwrap_or_default();
                 self.ensure_room_live(room_id).await?;
@@ -958,7 +974,8 @@ impl VdfsProvider for ChatPlugin {
                 Ok(VdfsResponse::Unit)
             }
             VdfsRequest::Action { action, payload } => {
-                let _guard = self.mutation.lock().await;
+                let lock = self.room_lock(path).await;
+                let _guard = lock.lock().await;
                 let response = self.action(ctx, path, &action, payload.as_ref()).await?;
                 drop(_guard);
                 if action == "send" {
@@ -1009,6 +1026,11 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID, ChatPlugin::build, dyn Plug
 
 fn forbidden(message: &str) -> VdfsError {
     VdfsError::Forbidden(message.to_string())
+}
+
+/// 写路径的串行粒度：所有写入口都以房间 id 作为首段。
+fn room_of(path: &str) -> &str {
+    path.split('/').next().unwrap_or_default()
 }
 
 fn room_id_of(title: &str) -> String {
