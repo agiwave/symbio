@@ -24,8 +24,8 @@
 use std::sync::Arc;
 use symbio_plugin_api::text::{default_tokenizer, split_head_tail, HeadTailSplit, Tokenizer};
 use symbio_plugin_api::{
-    clock_now_ms, descend_addr, payload_as, vdfs_call, Plugin, PluginInvokeRequest, VdfsContent,
-    VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, PLUGIN_ID_AGENT,
+    clock_now_ms, descend_addr, payload_as, plugin_warn, vdfs_call, Plugin, PluginInvokeRequest,
+    VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, PLUGIN_ID_AGENT,
 };
 
 /// 单条工具结果 token 预算（默认 ≈ 32KB 文本），可由调用方按需覆盖。
@@ -149,8 +149,10 @@ async fn prune_archive_dir(
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1))); // 新 → 旧
     for (_, name) in files.into_iter().skip(keep) {
         let rel = format!("{ARCHIVE_REL_DIR}/{name}");
-        let _ = vdfs_call(plugin, &rel, VdfsDeleteRequest::default(), ctx).await;
-        // grep-audit-allow S-002-bonus: 归档裁剪是尽力而为，删不掉不阻断守卫收尾
+        if let Err(err) = vdfs_call(plugin, &rel, VdfsDeleteRequest::default(), ctx).await {
+            // 归档裁剪是尽力而为：删不掉不阻断守卫收尾，但要留下线索。
+            plugin_warn!("tool", "[Tool] 归档裁剪失败：{err}");
+        }
     }
 }
 
