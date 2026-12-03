@@ -14,7 +14,7 @@ impl: done
 本插件不含任何资源语义、不持有拓扑：不认识会话/模型/设置，不认识挂载点，
 只认识「根 provider + 全路径」。虚拟根归组合容器所有（见 `../composite/README.md`）。
 
-机制规范（权威、跨模块）在 [`docs/003-design/009-VDFS规范.md`](../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范")；
+机制规范（权威、跨模块）在 [`docs/003-design/009-VDFS规范.md`](../../docs/003-design/009-VDFS规范.md "DE-009-VDFS规范")；
 本文件只写插件自身的落位。
 
 ## 一棵树的两半
@@ -46,7 +46,7 @@ impl: done
 
 | 文件 | 职责 |
 |------|------|
-| `fs.rs` | `UnifiedFs`——**唯一的地址翻译点**，`vfs://`/物理分流 |
+| `fs.rs` | `UnifiedFs`——根字面量、虚拟 / 物理策略与地址翻译；词法归一化复用平台 kernel |
 | `host.rs` | 访问层：取根 / 翻译操作 / 树遍历 / 事件投递 |
 | `physical.rs` | 物理文件层（磁盘读写 + 路径守卫） |
 | `provider.rs` | `ToolVdfs` 封装 provider（工具链路） |

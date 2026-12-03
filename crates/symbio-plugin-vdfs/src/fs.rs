@@ -61,6 +61,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_has_parent_segment;
 use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_normalize_path;
+use symbio_plugin_api::vdfs_path_within;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
     payload_as, respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
@@ -106,57 +108,12 @@ enum Half {
 /// - `"//srv/share"` → `"//srv/share"`（UNC 形态的两个斜杠同样是锚点，只认前两个）
 /// - 含 `..` 段 → [`VdfsError::Invalid`]
 pub fn normalize_addr(raw: &str) -> VdfsResult<String> {
-    // 第一道：按**段**判 `..`，且两种分隔符都算。
-    //
-    // 只按 `/` 分段会被 Windows 形式的 `demo/..\..\escaped` 绕过——`\` 同样是
-    // 路径分隔符，下游 `Path::join` 会照着它解析。规则本体在机制层
-    // [`vdfs_has_parent_segment`]，此处**复用而非再写一份**：本文件开头的地址规则
-    // 说明早已定下「分段比较」，历史 bug 正是「按字符串前缀 / 单一分隔符代替
-    // 按路径段比较」。
     if vdfs_has_parent_segment(raw) {
         return Err(VdfsError::invalid(format!(
             "VDFS 地址不允许向上穿越：{raw}"
         )));
     }
-    let raw = raw.trim();
-    // 虚拟层：根名是方案前缀（`vfs://`），`//` 是方案分隔而非可折叠空段，
-    // 因此根名之后的段按相对路径归一，再把根名原样接回。
-    if let Some(rest) = raw.strip_prefix(VDFS_ADDR_ROOT) {
-        let mut segs: Vec<&str> = Vec::new();
-        for seg in rest.split('/') {
-            let seg = seg.trim();
-            if seg.is_empty() || seg == "." {
-                continue;
-            }
-            if seg == ".." {
-                return Err(VdfsError::invalid(format!(
-                    "VDFS 地址不允许向上穿越：{raw}"
-                )));
-            }
-            segs.push(seg);
-        }
-        return Ok(format!("{VDFS_ADDR_ROOT}{}", segs.join("/")));
-    }
-    // 锚点：首部连续的 `/`，最多两个（一个 = 文件系统根，两个 = UNC 形态）。
-    // 第三个及以后的斜杠是冗余分隔，照常折叠——`Path` 自己也这么看。
-    let anchor_len = raw.chars().take_while(|c| *c == '/').count().min(2);
-    let anchor = &raw[..anchor_len];
-    let mut segs: Vec<&str> = Vec::new();
-    for seg in raw[anchor_len..].split('/') {
-        let seg = seg.trim();
-        if seg.is_empty() || seg == "." {
-            continue;
-        }
-        // 第二道：覆盖被空白包裹的 `..`（`" .. "`）——逐段 `trim()` 才暴露它，
-        // 上面的 `vdfs_has_parent_segment` 按原样分段看不到。
-        if seg == ".." {
-            return Err(VdfsError::invalid(format!(
-                "VDFS 地址不允许向上穿越：{raw}"
-            )));
-        }
-        segs.push(seg);
-    }
-    Ok(format!("{anchor}{}", segs.join("/")))
+    Ok(vdfs_normalize_path(raw))
 }
 
 /// 规范化地址 → 那一半
@@ -165,20 +122,13 @@ pub fn normalize_addr(raw: &str) -> VdfsResult<String> {
 /// 锚点地址（`/` 打头）同理永不虚拟——根名前面还有斜杠，`strip_prefix` 必然落空，
 /// 于是走物理分支；这正是要的：`/vfs://x` 说的是磁盘上的目录，不是系统资源。
 fn half_of(addr: &str) -> Half {
-    match addr.strip_prefix(VDFS_ADDR_ROOT) {
-        Some(rest) => {
-            // 虚拟层树内口径：剥掉根名，剩余相对路径原样透传（空 = 虚拟根）
-            Half::Virtual(rest.trim_start_matches('/').to_string())
-        }
-        None => Half::Physical(addr.to_string()),
+    let addr = vdfs_normalize_path(addr);
+    if vdfs_path_within(&addr, VDFS_ADDR_ROOT) {
+        let rest = addr.strip_prefix(VDFS_ADDR_ROOT).unwrap_or_default();
+        Half::Virtual(rest.trim_start_matches('/').to_string())
+    } else {
+        Half::Physical(addr)
     }
-}
-
-/// 规范化后的地址是否落在虚拟层（根名之下，含根自身）。
-///
-/// 根名是方案前缀，因此判据就是前缀；物理地址不可能以 `vfs://` 打头。
-pub fn is_virtual_addr(addr: &str) -> bool {
-    addr.starts_with(VDFS_ADDR_ROOT)
 }
 
 /// 虚拟层树内口径 → 对外展示地址（`agent/x` → `<根>/agent/x`）

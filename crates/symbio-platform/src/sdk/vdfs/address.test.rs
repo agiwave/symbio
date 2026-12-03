@@ -26,7 +26,9 @@ fn join_addr_keeps_the_scheme_prefix() {
     assert_eq!(join_addr("xs://agent", "/abc"), "xs://agent/abc");
     assert_eq!(join_addr("xs://agent/", "abc/"), "xs://agent/abc");
     // 单字母方案不认：`C://foo` 是盘符路径（`C:/foo`）
-    assert_eq!(join_addr("C://docs", "a.md"), "C://docs/a.md");
+    assert_eq!(join_addr("C://docs", "a.md"), "c:/docs/a.md");
+    assert_eq!(join_addr("XS://Agent", "/A"), "xs://Agent/A");
+    assert_eq!(join_addr("1://", "agent"), "1:/agent");
 }
 
 /// 父地址首部的 `/` 是绝对锚点，必须被子地址带走
@@ -40,5 +42,5 @@ fn join_addr_carries_the_absolute_anchor() {
     assert_eq!(join_addr("/docs/", "a.md"), "/docs/a.md");
     assert_eq!(join_addr("/", ""), "/");
     assert_eq!(join_addr("//srv/share", "a.md"), "//srv/share/a.md");
-    assert_eq!(join_addr("D:/tmp", "a.txt"), "D:/tmp/a.txt");
+    assert_eq!(join_addr("D:/tmp", "a.txt"), "d:/tmp/a.txt");
 }

@@ -149,7 +149,7 @@ fn path_intent_fact(path: &str, workdir: &str) -> symbio_plugin_api::SandboxFact
     // 虚拟地址按本插件的地址规则归一（根名是方案前缀，`//` 属于根名）；
     // 其余是物理地址，按工作目录解析。
     let value = match super::fs::normalize_addr(&raw) {
-        Ok(addr) if super::fs::is_virtual_addr(&addr) => addr,
+        Ok(addr) if symbio_plugin_api::vdfs_path_within(&addr, VDFS_ADDR_ROOT) => addr,
         _ => {
             let normalized = symbio_plugin_api::vdfs_normalize_path(&raw);
             symbio_plugin_api::vdfs_resolve_path(&normalized, workdir)

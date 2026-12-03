@@ -19,9 +19,9 @@ pub fn vdfs_has_parent_segment(path: &str) -> bool {
 pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
     let path = vdfs_normalize_path(path);
     // 方案前缀（`<scheme>://`）里的冒号是方案分隔，不是 NTFS 备用数据流。
-    let path = match path.find("://").filter(|end| *end >= 2) {
-        Some(end) => path[end + 3..].trim_start_matches('/'),
-        None => path.as_str(),
+    let path = match vdfs_scheme_prefix_len(&path) {
+        len if len > 0 => path[len..].trim_start_matches('/'),
+        _ => path.as_str(),
     };
     path.split('/').enumerate().any(|(index, segment)| {
         let drive_prefix = index == 0
@@ -36,7 +36,7 @@ pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
 ///
 /// 方案名按 RFC 3986：字母开头，后续字母 / 数字 / `+` / `-` / `.`。单字母方案
 /// 不认——Windows 的 `C://foo` 是盘符路径（`C:/foo`），不是 URI。
-fn scheme_prefix_len(value: &str) -> usize {
+pub(crate) fn vdfs_scheme_prefix_len(value: &str) -> usize {
     let Some(end) = value.find("://") else {
         return 0;
     };
@@ -66,8 +66,9 @@ pub fn vdfs_normalize_path(path: &str) -> String {
     } else if let Some(rest) = value.strip_prefix("//./") {
         value = rest.to_string();
     }
-    let scheme_len = scheme_prefix_len(&value);
+    let scheme_len = vdfs_scheme_prefix_len(&value);
     let (scheme, rest) = value.split_at(scheme_len);
+    let scheme = scheme.to_ascii_lowercase();
     // 方案之后的斜杠是分隔符（`<scheme>:///agent`），不是文件系统锚点。
     let rest = if scheme_len > 0 {
         rest.trim_start_matches('/')
@@ -105,7 +106,7 @@ pub fn vdfs_normalize_path(path: &str) -> String {
 pub fn vdfs_resolve_path(path: &str, base: &str) -> String {
     let normalized = vdfs_normalize_path(path);
     // 方案形态的地址（`<scheme>://…`）是已限定的命名空间，不接任何工作目录。
-    if scheme_prefix_len(&normalized) > 0 {
+    if vdfs_scheme_prefix_len(&normalized) > 0 {
         return normalized;
     }
     let drive_relative = normalized.as_bytes().get(1) == Some(&b':')
@@ -129,6 +130,39 @@ pub fn vdfs_resolve_path(path: &str, base: &str) -> String {
     }
 }
 
+/// 把相对路径接到父地址上；父地址与子地址先经同一套词法归一化。
+///
+/// 方案根的 `//` 属于根名，根名之后直接接相对路径；普通路径保留首部绝对锚点。
+pub(crate) fn vdfs_join_path(parent: &str, rel: &str) -> String {
+    let parent = vdfs_normalize_path(parent);
+    let rel = vdfs_normalize_path(rel);
+    let scheme_len = vdfs_scheme_prefix_len(&parent);
+    if scheme_len > 0 {
+        let (scheme, rest) = parent.split_at(scheme_len);
+        let rest = rest.trim_matches('/');
+        let rel = rel.trim_matches('/');
+        let body = match (rest.is_empty(), rel.is_empty()) {
+            (true, _) => rel.to_string(),
+            (false, true) => rest.to_string(),
+            (false, false) => format!("{rest}/{rel}"),
+        };
+        return format!("{scheme}{body}");
+    }
+
+    // 首部连续的 `/` 是锚点（最多认两个：一个 = 文件系统根，两个 = UNC 形态），
+    // 与段间分隔符不同——它参与位置判定，不能当作冗余斜杠折叠掉。
+    let anchor_len = parent.chars().take_while(|c| *c == '/').count().min(2);
+    let (anchor, parent_rest) = parent.split_at(anchor_len);
+    let parent_rest = parent_rest.trim_matches('/');
+    let rel = rel.trim_matches('/');
+    let body = match (parent_rest.is_empty(), rel.is_empty()) {
+        (true, _) => rel.to_string(),
+        (false, true) => parent_rest.to_string(),
+        (false, false) => format!("{parent_rest}/{rel}"),
+    };
+    format!("{anchor}{body}")
+}
+
 /// `path` 是否落在 `prefix` 之内——相等，或紧随一个分隔符。
 ///
 /// 前缀必须按**路径段**比较：裸 `starts_with("/etc")` 会把 `/etcfoo` 误伤。
@@ -143,7 +177,11 @@ pub fn vdfs_path_within(path: &str, prefix: &str) -> bool {
     match path.strip_prefix(&prefix) {
         // 方案根（`<scheme>://`）之后直接是相对路径：任何剩余部分都在根之内；
         // 非方案前缀仍按段边界比较（`@rootx` 不在 `@root` 之内）。
-        Some(rest) => prefix.ends_with("://") || rest.is_empty() || rest.starts_with('/'),
+        Some(rest) => {
+            vdfs_scheme_prefix_len(&prefix) == prefix.len()
+                || rest.is_empty()
+                || rest.starts_with('/')
+        }
         None => false,
     }
 }

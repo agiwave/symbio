@@ -2,6 +2,7 @@
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
+use super::path::vdfs_join_path;
 use super::*;
 
 #[test]
@@ -334,6 +335,7 @@ fn path_within_respects_segment_boundary() {
     assert!(!vdfs_path_within("/anything", ""));
     // 方案前缀的根（`xs://`）：根名之后直接是相对路径
     assert!(vdfs_path_within("xs://agent", "xs://"));
+    assert!(vdfs_path_within("XS://agent", "xs://"));
     assert!(vdfs_path_within("xs://agent/s1", "xs://agent"));
     assert!(!vdfs_path_within("xs://agentx", "xs://agent"));
     assert!(!vdfs_path_within("xs://agent", "xs://other"));
@@ -349,12 +351,25 @@ fn path_normalization_preserves_anchor_and_parent_intent() {
     assert_eq!(vdfs_normalize_path("a/../b"), "a/../b");
     // 方案前缀是锚点：`//` 不折叠，方案之后的斜杠只是分隔符。
     assert_eq!(vdfs_normalize_path(" xs:// "), "xs://");
+    assert_eq!(vdfs_normalize_path("XS://Agent/A"), "xs://Agent/A");
     assert_eq!(
         vdfs_normalize_path(" xs:// / gateway // PLUGIN.yml "),
         "xs://gateway/PLUGIN.yml"
     );
     // 单字母方案不认（`C://foo` 是盘符路径）
     assert_eq!(vdfs_normalize_path("C://docs//x"), "c:/docs/x");
+    // 非法方案名按普通路径处理，不获得方案锚点。
+    assert_eq!(vdfs_normalize_path("1://agent"), "1:/agent");
+}
+
+#[test]
+fn joined_paths_share_the_normalization_grammar() {
+    assert_eq!(vdfs_join_path("XS://", "Agent/A"), "xs://Agent/A");
+    assert_eq!(vdfs_join_path("xs://agent/", "/abc/"), "xs://agent/abc");
+    assert_eq!(vdfs_join_path("C://docs", "a.md"), "c:/docs/a.md");
+    assert_eq!(vdfs_join_path("1://", "agent"), "1:/agent");
+    assert_eq!(vdfs_join_path("/docs/", "a.md"), "/docs/a.md");
+    assert_eq!(vdfs_join_path("//srv/share", "a.md"), "//srv/share/a.md");
 }
 
 #[test]

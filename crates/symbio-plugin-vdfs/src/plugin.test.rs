@@ -27,6 +27,10 @@ fn tool_path_facts_resolve_physical_addresses_but_preserve_virtual_root() {
         symbio_plugin_api::SandboxFact::new("vdfs_path", "vfs://sandbox/strict")
     );
     assert_eq!(
+        path_intent_fact("VFS://sandbox/strict", "/workspace"),
+        symbio_plugin_api::SandboxFact::new("vdfs_path", "vfs://sandbox/strict")
+    );
+    assert_eq!(
         path_intent_fact("/etc/passwd", "/workspace"),
         symbio_plugin_api::SandboxFact::new("vdfs_path", "/etc/passwd")
     );

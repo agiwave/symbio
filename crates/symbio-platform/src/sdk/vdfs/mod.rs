@@ -5,21 +5,20 @@
 //! ## 模块边界（重要）
 //!
 //! ```text
-//! crates/symbio-platform/src/kernel/vdfs/*.rs     纯接口：域类型（words / access / node / …）
+//! crates/symbio-platform/src/kernel/vdfs/*.rs     纯接口：域类型与路径词法
 //! crates/symbio-platform/src/contract/vdfs_*.rs   线上契约：一动作一请求（route + Action 分发面）
 //! crates/symbio-platform/src/sdk/vdfs/host.rs      symbio 桥：错误翻译 + 变更广播
-//! crates/symbio-platform/src/sdk/vdfs/address.rs   当前父地址机制：根的静态声明 + 拼接 + 路径守卫
-//! providers/vdfs_service/         存储实现：单文件 / 目录 / 内存三种拓扑（各自实现 Plugin）
+//! crates/symbio-platform/src/sdk/vdfs/address.rs   当前父地址机制：根的静态声明 + 拼接
+//! crates/symbio-providers/src/vdfs_service/       存储实现：单文件 / 目录 / 内存三种拓扑
 //! crates/symbio-plugin-vdfs/src/protocol.rs        线路信封：vdfs/* 请求响应 + 协议路径常量
-//! crates/symbio-plugin-vdfs/src/fs.rs              地址规则（根名在这里）+ 两半分流 + 展示口径映射
+//! crates/symbio-plugin-vdfs/src/fs.rs              根名 + 虚拟 / 物理策略 + 展示口径映射
 //! crates/symbio-plugin-vdfs/src/host.rs            访问层：取「根服务者」+ 翻译操作 + 树遍历 + 事件投递
 //! crates/symbio-plugin-composite/src/vdfs.rs       拓扑：包含子目录列表的 provider（子目录 = 子插件名）
 //! ```
 //!
-//! **纯接口已在 `symbio_kernel`**（ C2b），这里只留宿主侧的两项：symbio 桥与
-//! 当前父地址机制。线上形状与访问层都在 vdfs 插件内部。读写经
-//! **route + Action 契约**分发（`payload_key()` 认动作、`payload::<T>()` 取负载），
-//! 不再有独立的 provider trait。
+//! **纯接口与路径词法在 kernel**，这里只留宿主侧的两项：symbio 桥与当前父地址机制。
+//! 线上形状与访问层都在 vdfs 插件内部。读写经 **route + Action 契约**分发
+//! （`payload_key()` 认动作、`payload::<T>()` 取负载），不再有独立的 provider trait。
 //!
 //! ## 四条不变量
 //!

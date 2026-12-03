@@ -33,6 +33,7 @@
 use std::sync::Arc;
 
 use crate::kernel::plugin::{PluginInvokeRequest, PluginInvokeRequestExt};
+use crate::kernel::vdfs::{vdfs_join_path, vdfs_path_within, vdfs_scheme_prefix_len};
 use crate::sdk::keys::VDFS_PARENT_ADDR;
 
 /// 地址空间根的**静态声明** —— 由 vdfs 插件提交（`inventory::submit!`）。
@@ -53,7 +54,7 @@ pub fn declared_addr_root() -> Option<&'static str> {
     inventory::iter::<AddrRootDecl>().next().map(|d| {
         let root = d.0.trim();
         // 方案形态的根（`<scheme>://`）：尾部的 `//` 是方案分隔，不是可折叠的分隔符。
-        if root.ends_with("://") {
+        if vdfs_scheme_prefix_len(root) > 0 {
             root
         } else {
             root.trim_end_matches('/')
@@ -70,14 +71,7 @@ pub fn is_virtual_addr(addr: &str) -> bool {
     let Some(root) = declared_addr_root() else {
         return false;
     };
-    if addr == root {
-        return true;
-    }
-    match addr.strip_prefix(root) {
-        // 方案根：`<scheme>://agent` 在 `<scheme>://` 之下（`//` 已属于根名）。
-        Some(rest) => root.ends_with("://") || rest.starts_with('/'),
-        None => false,
-    }
+    vdfs_path_within(addr, root)
 }
 
 /// 纯核：`join_addr(parent, rel)` —— 把相对地址接到父地址上，拼出绝对地址。
@@ -90,34 +84,7 @@ pub fn is_virtual_addr(addr: &str) -> bool {
 ///   出发的遍历若交出相对子地址，绝对子树就被列成了工作目录下的影子树——见
 ///   ）
 pub fn join_addr(parent: &str, rel: &str) -> String {
-    let parent = parent.trim();
-    let rel = rel.trim();
-    // 方案形态的父地址（`<scheme>://…`）：`//` 是方案分隔，不是可折叠的空段，
-    // 根名之后直接接相对路径（`<scheme>://` + `agent` → `<scheme>://agent`）——与
-    // `http://` / `file://` 的地址形态一致。
-    if let Some(scheme_end) = parent.find("://") {
-        let (scheme, rest) = parent.split_at(scheme_end + 3);
-        let rest = rest.trim_matches('/');
-        let rel = rel.trim_matches('/');
-        let body = match (rest.is_empty(), rel.is_empty()) {
-            (true, _) => rel.to_string(),
-            (false, true) => rest.to_string(),
-            (false, false) => format!("{rest}/{rel}"),
-        };
-        return format!("{scheme}{body}");
-    }
-    // 首部连续的 `/` 是锚点（最多认两个：一个 = 文件系统根，两个 = UNC 形态），
-    // 与段间分隔符不同——它参与位置判定，不能当作冗余斜杠折叠掉。
-    let anchor_len = parent.chars().take_while(|c| *c == '/').count().min(2);
-    let (anchor, parent_rest) = parent.split_at(anchor_len);
-    let parent_rest = parent_rest.trim_matches('/');
-    let rel = rel.trim_matches('/');
-    let body = match (parent_rest.is_empty(), rel.is_empty()) {
-        (true, _) => rel.to_string(),
-        (false, true) => parent_rest.to_string(),
-        (false, false) => format!("{parent_rest}/{rel}"),
-    };
-    format!("{anchor}{body}")
+    vdfs_join_path(parent, rel)
 }
 
 /// **转发跳的改写规则**：把当前父地址往下一级。

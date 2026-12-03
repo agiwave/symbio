@@ -118,7 +118,9 @@ fn addresses_normalize_and_keep_the_absolute_anchor() {
     );
     // 单一斜杠不是方案形态：物理地址原样归一。
     assert_eq!(normalize_addr("vfs:/agent").unwrap(), "vfs:/agent");
-    assert_eq!(normalize_addr("D:/tmp/a.txt").unwrap(), "D:/tmp/a.txt");
+    assert_eq!(normalize_addr("D:/tmp/a.txt").unwrap(), "d:/tmp/a.txt");
+    assert_eq!(normalize_addr("VFS://Agent/A").unwrap(), "vfs://Agent/A");
+    assert_eq!(normalize_addr(r"src\main.rs").unwrap(), "src/main.rs");
     // 首部的 `/` 是操作系统的绝对锚点，不是可折叠的分隔符：
     // `/docs` 与 `docs` 归一后仍是两个地址，物理层据此落到两个位置。
     assert_eq!(normalize_addr("/").unwrap(), "/");
@@ -164,6 +166,10 @@ fn display_paths_are_virtual_prefixed() {
 #[test]
 fn scheme_prefixed_addresses_are_virtual() {
     assert_eq!(half_of("vfs://"), Half::Virtual(String::new()));
+    assert_eq!(
+        half_of("VFS://Agent/A"),
+        Half::Virtual("Agent/A".to_string())
+    );
     assert_eq!(half_of("vfs://x"), Half::Virtual("x".to_string()));
     assert_eq!(
         half_of("vfs://agent/abc"),
@@ -181,7 +187,7 @@ fn scheme_prefixed_addresses_are_virtual() {
     );
     // 锚点地址永不虚拟：`/vfs://x` 说的是磁盘上的那个目录
     assert_eq!(half_of("/docs"), Half::Physical("/docs".to_string()));
-    assert_eq!(half_of("/vfs://x"), Half::Physical("/vfs://x".to_string()));
+    assert_eq!(half_of("/vfs://x"), Half::Physical("/vfs:/x".to_string()));
 }
 
 // ==================== 分流 ====================
