@@ -9,7 +9,7 @@ use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_GLOSSARY;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CAPABILITY_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
+    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 
 use super::tool::GlossaryTool;
@@ -39,9 +39,9 @@ impl Plugin for GlossaryPlugin {
     /// 本插件不占用路由面：工具走能力收集，事实走宿主写口。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[glossary] 本插件没有路由：{path}"
         )))
@@ -49,10 +49,9 @@ impl Plugin for GlossaryPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         if path == TRAVERSE_AVAILABLE_TOOLS && ctx.get(CAPABILITY_VISITOR).is_some() {
             let tool = GlossaryTool;
             let meta = tool.meta();

@@ -144,10 +144,8 @@ fn ensure_defaults_is_idempotent_and_preserves_existing() {
 
 // ---- route 分发 ----
 
-fn ctx_at(path: &str) -> Arc<dyn PluginInvokeRequest> {
-    let ctx = PluginSimpleRequest::new(None, None);
-    ctx.set(PATH, path.to_string());
-    Arc::new(ctx)
+fn ctx_at() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
 /// `home/get_workspace` 读 Home 自己的配置缓存（"最可靠的数据源"），不去问子插件。
@@ -158,7 +156,7 @@ async fn home_get_workspace_reads_home_config_cache() {
 
     let empty = home
         .clone()
-        .route(ctx_at("home/get_workspace"))
+        .route("home/get_workspace".to_string(), ctx_at())
         .await
         .expect("未配置工作区也应正常返回")
         .serialize()
@@ -178,7 +176,7 @@ async fn home_get_workspace_reads_home_config_cache() {
 
     let filled = home
         .clone()
-        .route(ctx_at("home/get_workspace"))
+        .route("home/get_workspace".to_string(), ctx_at())
         .await
         .expect("应回读配置缓存")
         .serialize()
@@ -195,7 +193,10 @@ async fn home_get_workspace_reads_home_config_cache() {
 #[tokio::test]
 async fn unknown_route_without_worker_is_not_found() {
     let home = Arc::new(isolated_home());
-    let res = home.clone().route(ctx_at("no/such/thing")).await;
+    let res = home
+        .clone()
+        .route("no/such/thing".to_string(), ctx_at())
+        .await;
     // 不用 `expect_err`：`PluginPayload` 未派生 `Debug`，判据直接对错误变体下断言
     assert!(
         matches!(res, Err(PluginError::NotFound(_))),

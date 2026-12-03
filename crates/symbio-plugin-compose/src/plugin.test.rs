@@ -30,10 +30,9 @@ fn plugin(config: ComposeConfig) -> Arc<ComposePlugin> {
     ))
 }
 
-/// 带路由路径 + 契约载荷的请求上下文（与容器转发的形状一致）
-fn ctx(path: &str, payload: Option<ComposeRequest>) -> Arc<dyn PluginInvokeRequest> {
+/// 带契约载荷的请求上下文（路由路径经 `route` 的 path 参数传入，与容器转发的形状一致）
+fn ctx(payload: Option<ComposeRequest>) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, path.to_string());
     if let Some(p) = payload {
         req.set_payload(p).expect("载荷写入必须成功");
     }
@@ -62,7 +61,7 @@ fn report(snapshot: RunSnapshot) -> ComposeRequest {
 /// 走一次路由，取出参（`WordingReply`；模板路径思考事实恒 `None`）
 async fn compose_with(req: ComposeRequest) -> WordingReply {
     let p = plugin(ComposeConfig::default())
-        .route(ctx("wording", Some(req)))
+        .route("wording".to_string(), ctx(Some(req)))
         .await
         .unwrap_or_else(|e| panic!("compose 必须成功：{e}"));
     serde_json::from_value(data_of(p)).expect("出参是 WordingReply")
@@ -203,7 +202,7 @@ async fn report_never_yields_empty_text() {
 #[tokio::test]
 async fn compose_without_payload_fails() {
     let r = plugin(ComposeConfig::default())
-        .route(ctx("wording", None))
+        .route("wording".to_string(), ctx(None))
         .await;
     assert!(r.is_err(), "缺载荷应报错，实得 {:?}", r.is_ok());
 }
@@ -211,7 +210,7 @@ async fn compose_without_payload_fails() {
 #[tokio::test]
 async fn unknown_subcommand_is_not_found() {
     let r = plugin(ComposeConfig::default())
-        .route(ctx("bogus", None))
+        .route("bogus".to_string(), ctx(None))
         .await;
     assert!(matches!(r, Err(PluginError::NotFound(_))));
 }
@@ -220,7 +219,7 @@ async fn unknown_subcommand_is_not_found() {
 #[tokio::test]
 async fn traverse_contributes_no_tools() {
     let p = plugin(ComposeConfig::default())
-        .traverse(String::new(), ctx("", None))
+        .traverse(String::new(), ctx(None))
         .await
         .expect("traverse 必须成功");
     assert_eq!(data_of(p), serde_json::json!([]));
@@ -237,7 +236,6 @@ async fn traverse_announces_its_own_config() {
 
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, String::new());
     req.set(CONFIGURABLE_VISITOR, visitor.clone());
     let req: Arc<dyn PluginInvokeRequest> = Arc::new(req);
 

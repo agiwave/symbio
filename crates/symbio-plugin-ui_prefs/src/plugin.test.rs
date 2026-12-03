@@ -146,7 +146,9 @@ fn metadata_is_hidden() {
 async fn plugin_has_no_own_routes() {
     let p = plugin(&TempDir::new().unwrap(), UiPrefsConfig::default());
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, "ui_prefs/whatever".to_string());
-    let err = p.route(ctx).await.unwrap_err();
+    let err = p
+        .route("ui_prefs/whatever".to_string(), ctx)
+        .await
+        .unwrap_err();
     assert!(format!("{err:?}").contains("VDFS"));
 }

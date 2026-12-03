@@ -30,7 +30,7 @@
  * | `crate::chat::ChatNode` | `chat` |
  * | `crate::projection::transcript::…` | `projection` |
  * | `use super::…` / `use self::…` | 域内，不计 |
- * | `crate::keys::PATH` | `keys`（域间边，即使只取一个键） |
+ * | `crate::sdk::keys::MODE` | `keys`（域间边，即使只取一个键） |
  *
  * 文档注释里的路径先被剥掉（`rust-scan.mjs` 的 `stripComments`）——**文档链接造成的
  * 假边**是本仓反复踩过的坑（`arch-shape-audit` 的注里记着「大量环是文档链接造成的

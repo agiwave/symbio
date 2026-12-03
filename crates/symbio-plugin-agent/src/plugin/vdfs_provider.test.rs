@@ -39,6 +39,7 @@ impl Plugin for ScopePublishingParent {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("resume-scope-test".into()))

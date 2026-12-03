@@ -150,12 +150,14 @@ async fn project_tools(
     names: &[String],
 ) -> Result<ToolProjectionView, PluginError> {
     let child = ctx.fork();
-    child.set(
-        symbio_plugin_api::PATH,
-        symbio_plugin_api::routes::ROUTE_MODEL_PROJECT_TOOLS.to_string(),
-    );
     child.set_payload(json!({ "names": names }))?;
-    let response = parent.clone().route(child).await?;
+    let response = parent
+        .clone()
+        .route(
+            symbio_plugin_api::routes::ROUTE_MODEL_PROJECT_TOOLS.to_string(),
+            child,
+        )
+        .await?;
     response
         .get::<ToolProjectionView>()
         .map_err(|e| PluginError::ParseError(format!("模型工具投影回执无法解析: {e}")))

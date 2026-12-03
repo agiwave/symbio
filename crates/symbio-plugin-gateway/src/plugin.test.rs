@@ -39,11 +39,10 @@ async fn call(
     payload: Option<serde_json::Value>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let ctx = PluginSimpleRequest::new(None, None);
-    ctx.set(PATH, path.to_string());
     if let Some(p) = payload {
         ctx.set_payload(p).unwrap();
     }
-    plugin.clone().route(Arc::new(ctx)).await
+    plugin.clone().route(path.to_string(), Arc::new(ctx)).await
 }
 
 fn vctx() -> VdfsContext {

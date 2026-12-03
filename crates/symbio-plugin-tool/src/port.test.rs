@@ -497,6 +497,7 @@ impl Plugin for NopPlugin {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("nop".into()))

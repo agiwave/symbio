@@ -125,14 +125,14 @@ impl Plugin for HooksPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         if path.starts_with('/') {
             if let Some(parent) = self.get_parent().await {
-                return parent.route(ctx).await;
+                return parent.route(path.to_string(), ctx).await;
             }
         }
 

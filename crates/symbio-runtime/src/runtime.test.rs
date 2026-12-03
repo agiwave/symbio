@@ -20,6 +20,7 @@ impl Plugin for CaptureRoot {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let roots = ctx

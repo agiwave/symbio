@@ -16,7 +16,7 @@ use symbio_plugin_api::EVENT_RESPONSE;
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
     PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, BOUND_AGENT_ID,
-    CAPABILITY_VISITOR, PATH, PORT_BINDINGS, WORKDIR,
+    CAPABILITY_VISITOR, PORT_BINDINGS, WORKDIR,
 };
 use tokio::sync::mpsc;
 
@@ -412,15 +412,14 @@ pub async fn run_round(
     symbio_plugin_api::collectors::approval_policy_init_slot(ctx);
     symbio_plugin_api::sandbox_init_slot(ctx);
     let traverse = ctx.fork();
-    traverse.set(
-        PATH,
-        symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS.to_string(),
-    );
     traverse.set(CAPABILITY_VISITOR, registry.clone());
     traverse.set(PORT_BINDINGS, bindings.clone());
     router
         .clone()
-        .traverse(String::new(), traverse)
+        .traverse(
+            symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS.to_string(),
+            traverse,
+        )
         .await
         .map_err(|error| format!("收集智能体端口失败：{error}"))?;
     ctx.set(CAPABILITY_VISITOR, registry.clone());
@@ -749,11 +748,10 @@ async fn route_json(
     payload: Value,
 ) -> Result<Value, String> {
     let call = ctx.fork();
-    call.set(PATH, path.to_string());
     call.set_payload(payload).map_err(|e| e.to_string())?;
     let response = router
         .clone()
-        .route(call)
+        .route(path.to_string(), call)
         .await
         .map_err(|e| format!("{path} 调用失败：{e}"))?;
     let value = response

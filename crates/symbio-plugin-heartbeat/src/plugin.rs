@@ -27,7 +27,7 @@ use symbio_plugin_api::PLUGIN_ID_HEARTBEAT;
 use symbio_plugin_api::{
     CapabilityRow, DynVdfsProvider, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason,
-    CAPABILITY_VISITOR, OPTION_VISITOR, PATH, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
+    CAPABILITY_VISITOR, OPTION_VISITOR, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
 };
 use tokio::sync::RwLock;
 
@@ -197,9 +197,9 @@ impl Plugin for HeartbeatPlugin {
     /// `NotFound`，不猜、不回落。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[heartbeat] 本插件没有路由（一切读写走地址面）：{path}"
         )))
@@ -214,10 +214,9 @@ impl Plugin for HeartbeatPlugin {
     /// 挂载点，它对世界说的三句话都是从**别人**的地址面读写的。
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         if path == TRAVERSE_AVAILABLE_TOOLS && ctx.get(CAPABILITY_VISITOR).is_some() {
             let tool = HeartbeatTool::new(Arc::downgrade(&self));
             let meta = tool.meta();

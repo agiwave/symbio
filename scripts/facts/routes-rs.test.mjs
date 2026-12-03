@@ -23,8 +23,7 @@ import routesRs, {
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GEN_FILE = path.join(REPO, "crates", "symbio-plugin-api", "src", "routes.rs");
 
-const ROUTE_SRC = `async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-    let path = ctx.get(PATH).unwrap_or_default();
+const ROUTE_SRC = `async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
     match path.as_str() {
         // 一条真实臂
         "real" => Ok(PluginPayload::default()),
@@ -178,7 +177,7 @@ test('声明了却没有任何真实 Rust 消费方 ⇒ 抛错（头部口径必
     /没有任何真实 Rust 消费方/,
   );
   assert.equal(
-    assertRustConsumers(routes, "ctx.set(ROUTE_ALPHA_REAL, payload);"),
+    assertRustConsumers(routes, "plugin.route(ROUTE_ALPHA_REAL.to_string(), ctx);"),
     routes,
   );
 });

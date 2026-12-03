@@ -651,16 +651,14 @@ impl Plugin for McpPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         self.ensure_loaded(&ctx).await;
 
-        let sub_path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
-        if sub_path != symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS {
+        if path != symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS {
             return Err(symbio_plugin_api::PluginError::NotFound(format!(
-                "未知遍历路径: {}",
-                sub_path
+                "未知遍历路径: {path}"
             )));
         }
 
@@ -712,6 +710,7 @@ impl Plugin for McpPlugin {
     /// （`<根>/mcp/<name>`，见 `impl VdfsProvider`），配置因此没有第二条入口。
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound(format!(

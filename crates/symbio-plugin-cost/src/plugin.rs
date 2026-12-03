@@ -12,8 +12,7 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_COST;
 use symbio_plugin_api::{
-    Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PATH,
+    Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };
 
 /// 插件的展示标题（元数据一处定义）。
@@ -44,9 +43,9 @@ impl Plugin for CostPlugin {
     /// 本插件不占用路由面：视图走链接期收集。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[cost] 本插件没有路由：{path}"
         )))

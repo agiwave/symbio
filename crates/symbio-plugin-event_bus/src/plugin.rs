@@ -147,9 +147,9 @@ impl Plugin for EventBusPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {

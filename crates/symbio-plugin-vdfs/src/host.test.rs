@@ -883,6 +883,7 @@ async fn resolve_fs_fetches_root_via_trait_method() {
 
         async fn route(
             self: Arc<Self>,
+            _path: String,
             _ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse<PluginPayload> {
             Err(PluginError::NotFound("fake".into()))

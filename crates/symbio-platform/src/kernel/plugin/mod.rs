@@ -158,6 +158,14 @@ impl PluginMeta {
 /// 字符串 `"payload"`」那种形态。
 pub const PLUGIN_PAYLOAD_KEY: &str = "payload";
 
+/// 信封 metadata 里的路由路径键 —— **线上协议字段**（HTTP 请求 metadata / worker
+/// 信封），不是上下文键。
+///
+/// 路由路径在进程内是 [`Plugin::route`] 的**参数**：分形路由每过一层容器剥掉首段，
+/// 剪裁后的剩余路径随调用逐层下传，不落 ctx。跨进程信封仍以 `"path"` 字段携带它，
+/// 入站侧（网关 / worker 宿主）从 metadata 提取成参数。只有一个定义处，读写双方都引它。
+pub const PLUGIN_PATH_KEY: &str = "path";
+
 /// 插件上下文接口 - Symbio 架构的“血液”
 ///
 /// 采用类型擦除模式，支持跨层级的能力注入与透传
@@ -427,9 +435,13 @@ pub trait Plugin: Send + Sync + 'static {
         Ok(())
     }
 
-    /// 分形路由入口：接收一个抽象的上下文对象，按需提取参数
+    /// 分形路由入口：接收**当前路由子路径**与一个抽象的上下文对象，按需提取参数
+    ///
+    /// `path` 是**参数**而不是上下文键：分形路由每过一层容器就剥掉首段，
+    /// 剪裁后的剩余路径随调用逐层下传。
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload>;
 

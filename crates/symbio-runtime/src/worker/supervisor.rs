@@ -11,12 +11,12 @@ use symbio_platform::kernel::plugin::{
     Plugin, PluginFrame, PluginMessageWire, PluginPayload, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::{AGENT_ID, PATH, WORKDIR};
+use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::routes::{ROUTE_VDFS_ACTION, ROUTE_VDFS_DELETE, ROUTE_VDFS_WRITE};
 use symbio_plugin_api::{
     event_bus_build_envelope, PluginInvokeRequestExt, SymbioKey, VdfsCaller, EVENT_BUS_KIND_SYSTEM,
-    EVENT_BUS_RESYNC_MARKER_TYPE, VDFS_CALLER,
+    EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_PATH_KEY, VDFS_CALLER,
 };
 use tokio::io::{split, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::Child;
@@ -205,7 +205,7 @@ impl WorkerSupervisor {
     pub fn agent_for(&self, message: &PluginMessageWire) -> Result<Option<String>, WorkerError> {
         let path = message
             .metadata
-            .get(PATH.name())
+            .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
         if CONTROL_PREFIXES
@@ -261,7 +261,7 @@ impl WorkerSupervisor {
     ) -> Result<Option<PluginPayload>, String> {
         let route = message
             .metadata
-            .get(PATH.name())
+            .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
         // 「删除会话」有两条等价入口：`vdfs/delete` 与 `vdfs/action {action:"delete"}`。
@@ -290,7 +290,7 @@ impl WorkerSupervisor {
         crate::runtime::attach_vdfs_protected_roots(context.as_ref(), &homedir);
         context.set(VDFS_CALLER, caller);
         root.clone()
-            .route(context)
+            .route(route.to_string(), context)
             .await
             .map(Some)
             .map_err(|error| error.to_string())
@@ -453,7 +453,10 @@ fn agent_for_message<'a>(
     let targeted = agent_path_in(&message.payload);
     if let Some(agent_id) = targeted {
         // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 路径才是资源归属。
-        let creating = message.metadata.get(PATH.name()).and_then(Value::as_str)
+        let creating = message
+            .metadata
+            .get(PLUGIN_PATH_KEY)
+            .and_then(Value::as_str)
             == Some(ROUTE_VDFS_WRITE)
             && message.payload.get("create").and_then(Value::as_bool) == Some(true)
             && agent_node_path(agent_id).as_deref()
@@ -467,7 +470,7 @@ fn agent_for_message<'a>(
     }
     let route = message
         .metadata
-        .get(PATH.name())
+        .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
     if !is_worker_agent_route(route) {
@@ -718,7 +721,7 @@ async fn start_subagent(
     }
     let path = message
         .metadata
-        .get(PATH.name())
+        .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
     if path != ROUTE_VDFS_WRITE && path != ROUTE_VDFS_ACTION {

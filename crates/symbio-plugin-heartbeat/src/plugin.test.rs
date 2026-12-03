@@ -31,11 +31,12 @@ fn meta_id_matches_plugin_dir() {
 async fn traverse_contributes_the_tool_row() {
     let p = plugin();
     let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(CAPABILITY_VISITOR, visitor.clone());
 
-    p.traverse(String::new(), ctx).await.expect("traverse 成功");
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .expect("traverse 成功");
 
     let rows = visitor.list(family::TOOL).await;
     assert_eq!(rows.len(), 1, "本插件在工具族恰好贡献一行");
@@ -48,11 +49,12 @@ async fn traverse_contributes_the_tool_row() {
 async fn traverse_contributes_the_option_row() {
     let p = plugin();
     let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
-    ctx.set(PATH, TRAVERSE_AVAILABLE_OPTIONS.to_string());
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(OPTION_VISITOR, visitor.clone());
 
-    p.traverse(String::new(), ctx).await.expect("traverse 成功");
+    p.traverse(TRAVERSE_AVAILABLE_OPTIONS.to_string(), ctx)
+        .await
+        .expect("traverse 成功");
 
     let keys: Vec<String> = capability_option_fields(&*visitor)
         .await
@@ -70,11 +72,12 @@ async fn traverse_contributes_the_option_row() {
 async fn traverse_contributes_nothing_else() {
     let p = plugin();
     let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(CAPABILITY_VISITOR, visitor.clone());
 
-    p.traverse(String::new(), ctx).await.expect("traverse 成功");
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .expect("traverse 成功");
 
     assert_eq!(visitor.list(family::TOOL).await.len(), 1);
     for fam in [

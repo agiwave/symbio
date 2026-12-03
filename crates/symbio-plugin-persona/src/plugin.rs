@@ -45,7 +45,7 @@ use symbio_plugin_api::PLUGIN_ID_PERSONA;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CAPABILITY_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
+    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField};
 use tokio::sync::RwLock;
@@ -162,9 +162,9 @@ impl Plugin for PersonaPlugin {
     /// 造一条协议意味着再造一份校验、一份广播、一份前端渲染。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "persona 无自有协议路由 `{path}`：人格一律经 VDFS 访问（<根>/persona/PLUGIN.yml）"
         )))
@@ -172,12 +172,11 @@ impl Plugin for PersonaPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(format!("未知遍历路径: {sub_path}")));
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(format!("未知遍历路径: {path}")));
         }
 
         if let Some(visitor) = ctx.get(CAPABILITY_VISITOR) {

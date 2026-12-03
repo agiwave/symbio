@@ -145,9 +145,10 @@ impl Plugin for FakeRouter {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        match ctx.get(PATH).unwrap_or_default().as_str() {
+        match path.as_str() {
             "broken/participants/list" => Err(PluginError::InternalError("发现故障".into())),
             "profile/participants/list" => Ok(PluginPayload::new(&self.participants)),
             _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
@@ -200,9 +201,9 @@ impl Plugin for FormerSourceRouter {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         if path == format!("former-source/{CHAT_ROOM_DELETED}") {
             self.deleted.lock().unwrap().push(path);
         }
@@ -231,9 +232,10 @@ impl Plugin for BlockingNotifyRouter {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        assert_eq!(ctx.get(PATH).as_deref(), Some("me-source/notify"));
+        assert_eq!(path, "me-source/notify");
         self.started.fetch_add(1, Ordering::SeqCst);
         self.release.notified().await;
         Ok(PluginPayload::new(&json!({ "ok": true })))

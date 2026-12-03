@@ -20,7 +20,7 @@ use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_platform::kernel::store::MemoryStore;
 use symbio_platform::sdk::capability::CAPABILITY_VISITOR;
-use symbio_platform::sdk::keys::{AGENT_DIR, AGENT_ID, PATH, PROVIDER_ID, WORKDIR};
+use symbio_platform::sdk::keys::{AGENT_DIR, AGENT_ID, PROVIDER_ID, WORKDIR};
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_platform::sdk::plugin::TRAVERSE_AVAILABLE_TOOLS;
 use symbio_plugin_api::debt::{
@@ -183,7 +183,6 @@ impl Host {
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
-        ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
         ctx.set(AGENT_ID, agent_id.to_string());
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
@@ -215,7 +214,7 @@ impl Host {
         symbio_platform::sdk::collectors::approval_policy_init_slot(&ctx);
 
         Arc::clone(&self.root)
-            .traverse(String::new(), Arc::clone(&ctx))
+            .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), Arc::clone(&ctx))
             .await
             .map_err(|e| format!("能力收集失败: {e:?}"))?;
 

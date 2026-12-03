@@ -37,7 +37,7 @@ use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
 use symbio_plugin_api::{
     lock_read, CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, VdfsProvider,
-    CAPABILITY_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS, VDFS_PARENT_ADDR,
+    CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS, VDFS_PARENT_ADDR,
 };
 
 use std::sync::{Arc, Weak};
@@ -101,7 +101,7 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_COMPOSITE, Composite::build,
 /// 向子插件**广播**一次收集；只有**真失败**才留痕。
 ///
 /// 收集是广播（契约见 `crates/symbio-platform/src/sdk/capability/option.rs`）：宿主对每个子插件发一次问，由插件
-/// 按 `ctx[PATH]` 自己决定贡不贡献。**不参与**的插件回答
+/// 按传入的遍历端点自己决定贡不贡献。**不参与**的插件回答
 /// `NotFound("未知遍历路径: …")`，那是它的正常答复，不是失败——每个子插件都 warn
 /// 一次会把真正的失败埋进噪音里（启动期实测：同一条消息每个子插件各来两遍）。
 ///
@@ -114,10 +114,11 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_COMPOSITE, Composite::build,
 /// 第三处出现时最容易照抄错的那一半。
 pub(crate) async fn broadcast_collect(
     plugin: Arc<dyn Plugin>,
+    endpoint: &str,
     ctx: Arc<dyn PluginInvokeRequest>,
     who: &str,
 ) {
-    match plugin.traverse(String::new(), ctx).await {
+    match plugin.traverse(endpoint.to_string(), ctx).await {
         Ok(_) => {}
         Err(e) if collect_declined(&e) => {}
         Err(e) => symbio_plugin_api::plugin_warn!("composite", "收集 {who} 失败：{e}"),
@@ -140,9 +141,9 @@ impl Plugin for Composite {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         // 子插件分发
@@ -153,7 +154,6 @@ impl Plugin for Composite {
 
             if let Some(plugin) = plugin_opt {
                 let child_ctx = ctx.fork();
-                child_ctx.set(PATH, rest.to_string());
                 // 跨挂载边界的转发：改写子上下文的**当前父地址**——从 ctx 已携带
                 // 的父地址续接（嵌套容器自动得到 `<根>/…/<名字>` 的完整挂载点；
                 // 见 `symbio_platform::sdk::vdfs::address` 的改写规则）
@@ -161,7 +161,7 @@ impl Plugin for Composite {
                     VDFS_PARENT_ADDR,
                     descend_addr(&ctx.get(VDFS_PARENT_ADDR).unwrap_or_default(), name),
                 );
-                return plugin.route(child_ctx).await;
+                return plugin.route(rest.to_string(), child_ctx).await;
             }
         }
 
@@ -172,14 +172,14 @@ impl Plugin for Composite {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 能力收集是唯一一次「容器知道每个子插件是谁、又能问它要视图」的时机：
         // 根行在这里登记（子插件的挂载行不再派生——「哪个目录由谁提供」的真相是
         // 本容器聚合出的组合视图 `self.vdfs` 与 `Plugin::get_vfs_provider`，
         // 行表只是第三份复述，已删，见 `capability/mount.rs` 的模块文档）。
-        let collecting = ctx.get(PATH).as_deref() == Some(TRAVERSE_AVAILABLE_TOOLS);
+        let collecting = path == TRAVERSE_AVAILABLE_TOOLS;
         let visitor = collecting.then(|| ctx.get(CAPABILITY_VISITOR)).flatten();
 
         // 装配安排：容器把自己的 vdfs 视图登记进访问层的单槽位（LLM 链路用）。
@@ -204,7 +204,7 @@ impl Plugin for Composite {
             );
             // 收集是广播：不参与的插件回答 `NotFound`，那不是失败。判据与理由在
             // `broadcast_collect` 里，两处收集共用同一份，避免各写一半。
-            broadcast_collect(plugin.clone(), req_ctx, &name).await;
+            broadcast_collect(plugin.clone(), &path, req_ctx, &name).await;
         }
 
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))

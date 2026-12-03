@@ -8,8 +8,7 @@ use symbio_platform::kernel::event::Event;
 use symbio_plugin_api::routes::ROUTE_COMPOSE_WORDING;
 use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::{
-    ComposeRequest, PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict,
-    WordingReply, PATH,
+    ComposeRequest, PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict, WordingReply,
 };
 
 use crate::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
@@ -43,12 +42,11 @@ pub(crate) async fn compose_wording(
     };
     // 跨插件只走 route：子上下文是同一份 ctx 的 fork，父句柄也取自这份 ctx。
     let child = ctx.fork();
-    child.set(PATH, ROUTE_COMPOSE_WORDING.to_string());
     if child.set_payload(request).is_err() {
         return None;
     }
     let parent = ctx.parent().and_then(|parent| parent.upgrade())?;
-    let reply = match parent.route(child).await {
+    let reply = match parent.route(ROUTE_COMPOSE_WORDING.to_string(), child).await {
         Ok(response) => response.get::<WordingReply>().ok(),
         Err(e) => {
             symbio_plugin_api::plugin_warn!("agent", "compose/wording 不可用（{agent_id}）：{e}");

@@ -49,7 +49,7 @@ use symbio_plugin_api::routes::{
 };
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, Plugin, PluginFrame, PluginInvokeRequest,
-    PluginInvokeRequestExt, VdfsChange, VdfsContent, VdfsNode, AGENT_ID, EVENT_BUS_KIND_VDFS, PATH,
+    PluginInvokeRequestExt, VdfsChange, VdfsContent, VdfsNode, AGENT_ID, EVENT_BUS_KIND_VDFS,
     VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
@@ -439,9 +439,10 @@ fn is_resync(frame: &PluginFrame) -> bool {
     event_bus_resync_of(frame, EVENT_BUS_KIND_VDFS)
 }
 
-/// 一次 `vdfs/*` 调用：fork 请求上下文、设 PATH / WORKDIR / AGENT_ID、取回 JSON 载荷。
+/// 一次 `vdfs/*` 调用：fork 请求上下文、设 WORKDIR / AGENT_ID、随参数带路由路径、
+/// 取回 JSON 载荷。
 ///
-/// `PATH` 取常量而非字面量：`set(PATH, "<字面量>")` 会让「路由改名」不产生任何编译
+/// 路由路径取常量而非字面量：`route("<字面量>", ctx)` 会让「路由改名」不产生任何编译
 /// 错误，只在运行期表现为「调用失败」——`plugin-entry-audit` E-003 拦的正是这个。
 /// 本插件用到的协议路径都住 `symbio_plugin_api::routes`（跨插件消费的操作由 vdfs
 /// 的 `PLUGIN.yml` 投影），这里不写第二遍字面量。
@@ -454,12 +455,11 @@ async fn subscribe_bus_frames(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
     let c = ctx.fork();
-    c.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     c.set_payload(json!({}))
         .map_err(|e| format!("构造订阅载荷失败: {e}"))?;
     let resp = router
         .clone()
-        .route(c)
+        .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), c)
         .await
         .map_err(|e| format!("event_bus/subscribe 调用失败: {e}"))?;
     match resp {
@@ -476,14 +476,13 @@ async fn route_json(
     payload: Value,
 ) -> Result<Value, String> {
     let c = ctx.fork();
-    c.set(PATH, path.to_string());
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
     c.set(AGENT_ID, agent_id.to_string());
     c.set_payload(payload)
         .map_err(|e| format!("构造 {path} 载荷失败: {e}"))?;
     let resp = router
         .clone()
-        .route(c)
+        .route(path.to_string(), c)
         .await
         .map_err(|e| format!("{path} 调用失败: {e}"))?;
     let v: Value = resp

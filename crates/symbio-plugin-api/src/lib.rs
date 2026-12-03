@@ -145,7 +145,7 @@ pub use symbio_platform::kernel::plugin::error::{lock_read, lock_write};
 pub use symbio_platform::kernel::plugin::{
     Plugin, PluginChannel, PluginError, PluginFrame, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMessageWire, PluginMeta, PluginPayload, PluginSimpleRequest,
-    PluginStopReason, SimpleResponse, SuccessResponse,
+    PluginStopReason, SimpleResponse, SuccessResponse, PLUGIN_PATH_KEY,
 };
 pub use symbio_platform::kernel::present::{
     DetailAction, DetailBadge, DetailColumn, DetailCondition, DetailDefinition, DetailField,
@@ -194,7 +194,7 @@ pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, crea
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_DIR, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, MODE, PATH, PRINCIPAL_SCHEDULER,
+    VdfsCaller, AGENT_DIR, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, MODE, PRINCIPAL_SCHEDULER,
     PRINCIPAL_USER, PROVIDER_ID, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID,
     TOOL_NODE_ID, TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR, WORKSPACE_VDFS,
 };

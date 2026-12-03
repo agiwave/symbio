@@ -50,7 +50,6 @@ use symbio_plugin_api::PLUGIN_ID_COMPOSE;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,
-    PATH,
 };
 use symbio_plugin_api::{ComposeRequest, Verdict, WordingReply};
 use symbio_plugin_api::{DetailDefinition, DetailField};
@@ -136,9 +135,9 @@ impl Plugin for ComposePlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {

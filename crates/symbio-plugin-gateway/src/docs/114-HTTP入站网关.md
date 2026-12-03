@@ -33,7 +33,7 @@ impl: done
 
 | 机制 | 位置 | 本接口如何依托 |
 |---|---|---|
-| 分形路由唯一入口 | `root.route(ctx)`；入口参数是上下文键值对（`crates/symbio-platform/src/sdk/keys/`） | 服务只做"请求 → `PluginSimpleRequest`"翻译，业务零改动 |
+| 分形路由唯一入口 | `root.route(path, ctx)`；路径是 `route` 的参数（从请求 metadata 提取），其余入口参数是上下文键值对（`crates/symbio-platform/src/sdk/keys/`） | 服务只做"请求 → `PluginSimpleRequest`"翻译，业务零改动 |
 | 默认装配清单 | `crates/symbio-plugin-home/src/plugin.rs` 的 `SYSTEM_PLUGINS`，经 ctx 键 `REQUIRED_PLUGINS` 随构造传入 | 容器据此补目录 / 配置文件并实例化（容器**不内置**任何清单）；`gateway` 是可选插件，需先从插件市场安装、目录进入容器根后才被扫描挂载 |
 | 插件构造 | `Composite::build` **扫描自己的目录（系统根）**，逐目录 `creator_create_object`，并把插件自身目录经 `PLUGIN_DIR` 告知它 | 网关的开关就是它自己 `PLUGIN.yml` 里的 `inbound_enabled` |
 | 插件配置 | **没有第二条配置协议**：配置 = 插件目录里的 `PLUGIN.yml`（`<根>/gateway/PLUGIN.yml`），可信 Manager 经 `vdfs/read` / `vdfs/write` 读写 | Model 只能查看不含正文的节点元数据；网关只要把自己的 `PluginConfigFile` 声明出去即可被设置页使用 |
@@ -74,7 +74,7 @@ crates/symbio-plugin-gateway/src/
 `reload` 时 root 还会整个重建，捕获的 `Arc<dyn Plugin>` 会变成"旧 root"。
 
 **做法**：网关不取 root，而是持有构造期登记的 `Weak` 父级（worker `Composite`）。
-普通插件路由仍走 `parent.route(ctx)` —— `Composite` 按首段在**已挂载子插件**里分发，
+普通插件路由仍走 `parent.route(path, ctx)` —— `Composite` 按首段在**已挂载子插件**里分发，
 未命中直接 `NotFound`（源码 `crates/symbio-plugin-composite/src/composite.rs` 的 `route`）。
 父级以 `Weak` 保存，不产生循环引用；`home/reload` 重建插件树时网关实例随之重建，
 转发目标恒为当前树。
@@ -206,7 +206,7 @@ Authorization: Bearer <token>
 
 服务端内部：首帧 → Model 入站策略（§4.1：路由/地址白名单与 metadata 清洗；Manager 保持
 原管理面）→ `build_ctx`（`metadata` 逐键注入上下文，并强制写入传输层确认的 `VdfsCaller`）
-→ 宿主分发桥（仅 worker 会话调用与 `vdfs/*`）→ 未接管时 `parent.route(ctx)` → 按
+→ 宿主分发桥（仅 worker 会话调用与 `vdfs/*`）→ 未接管时 `parent.route(path, ctx)` → 按
 `PluginPayload` 三态分派。Model 返回会话通道时，入口在通道外包一层
 会话地址过滤；Manager 通道保持完整管理面。
 

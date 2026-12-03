@@ -27,7 +27,7 @@ impl Plugin for FakeRoot {
         PluginMeta::new("fake-root", "fake-root")
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> Response {
+    async fn route(self: Arc<Self>, _path: String, _ctx: Arc<dyn PluginInvokeRequest>) -> Response {
         Ok(PluginPayload::new(&serde_json::json!({})))
     }
 

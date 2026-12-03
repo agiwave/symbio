@@ -28,7 +28,7 @@ impl: done
  `Empty`）与「长连接」（`Agent`）——**两个入口共用它**，各自只保留真差异（HTTP 把
  `Agent` 折叠为最后一帧、WS 双向转发；`Empty` 在 HTTP 写 `null`、在 WS 直接关连接）。
  从前这段分类在两个入口各写一遍，漏改一处就出现「HTTP 能调、WS 不能调」这类不对称。
-- **协议转换**：HTTP body → `PluginInvokeRequest`（PATH/payload/AGENT_ID），响应 → `PluginInvokeResponse<PluginPayload>`。
+- **协议转换**：HTTP body → `PluginInvokeRequest`（`path`/payload/AGENT_ID——`path` 从 metadata 提取为 `route` 的路径参数），响应 → `PluginInvokeResponse<PluginPayload>`。
 - **流式**：WS 场景下把 `Agent(PluginChannel)` 帧逐条推送（会话需双向通道）；SSE
   （`GET /api/v1/events`）只做单向只读的同构包装，帧形状不变。两端在连接结束时都
   **主动取消**通道的 cancel 令牌——只 drop 通道不会让 `event_bus` 的反注册任务触发。

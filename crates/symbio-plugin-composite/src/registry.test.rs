@@ -281,6 +281,7 @@ impl Plugin for SeedPlugin {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("seed".to_string()))
@@ -378,6 +379,7 @@ impl Plugin for NopPlugin {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<symbio_plugin_api::PluginPayload> {
         Err(symbio_plugin_api::PluginError::NotFound("nop".to_string()))

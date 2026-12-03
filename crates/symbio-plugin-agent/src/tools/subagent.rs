@@ -67,8 +67,8 @@ use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
     port_result, ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginPayload, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PATH,
-    PROVIDER_ID, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PROVIDER_ID,
+    RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
 use symbio_plugin_api::{vdfs_context, VdfsError};
 use symbio_plugin_api::{
@@ -257,10 +257,10 @@ fn worker_request_metadata(
     effective_workdir: &Option<String>,
 ) -> Value {
     let mut metadata = json!({
-        "path": route,
         "agent_id": child_agent_id,
         "workdir": ctx.get(WORKDIR).or_else(|| effective_workdir.clone()),
     });
+    metadata[symbio_plugin_api::PLUGIN_PATH_KEY] = json!(route);
     if let Some(source) = ctx
         .get(SOURCE_PRINCIPAL)
         .filter(|source| !source.trim().is_empty())
@@ -900,8 +900,8 @@ async fn validate_subagent_exists(
 ///
 /// ## 为什么不再 `route` 一条路由
 ///
-/// 「写会话 metadata」的第二份实现是 `fork` 一个 ctx、把 `PATH` 设成
-/// `agent/update` 再 `route` 回去。那条专用路由已退役（2026-09-23）：
+/// 「写会话 metadata」的第二份实现是 `fork` 一个 ctx、把路径作参数
+/// `route` 到 `agent/update` 再拿回执。那条专用路由已退役（2026-09-23）：
 /// 而 VDFS 的 `write` 本来就覆盖这件事（同一个 provider、同一份浅合并）。
 /// 绕路由还为一次纯数据写入白搭了一层 invoke 信封。
 ///
@@ -1426,10 +1426,9 @@ async fn agent_vdfs_addr(
     agent_id: &str,
 ) -> Result<String, PluginError> {
     let c = ctx.fork();
-    c.set(PATH, ROUTE_VDFS_ROOT.to_string());
     let resp = parent
         .clone()
-        .route(c)
+        .route(ROUTE_VDFS_ROOT.to_string(), c)
         .await
         .map_err(|e| PluginError::InternalError(format!("vdfs/root 失败: {e}")))?;
     let v: VdfsListResponse = resp
@@ -1460,17 +1459,13 @@ async fn vdfs_watch(
     subscribe: bool,
 ) {
     let c = ctx.fork();
-    c.set(
-        PATH,
-        if subscribe {
-            ROUTE_VDFS_WATCH
-        } else {
-            ROUTE_VDFS_UNWATCH
-        }
-        .to_string(),
-    );
+    let target = if subscribe {
+        ROUTE_VDFS_WATCH
+    } else {
+        ROUTE_VDFS_UNWATCH
+    };
     let _ = c.set_payload(json!({ "path": addr }));
-    if let Err(e) = parent.clone().route(c).await {
+    if let Err(e) = parent.clone().route(target.to_string(), c).await {
         symbio_plugin_api::plugin_warn!(
             "agent",
             "agent_run: vdfs/{} 登记失败（{}）: {}",
@@ -1492,9 +1487,12 @@ async fn subscribe_bus_frames(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<tokio::sync::mpsc::Receiver<PluginFrame>, PluginError> {
     let c = ctx.fork();
-    c.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     let _ = c.set_payload(json!({}));
-    match parent.clone().route(c).await? {
+    match parent
+        .clone()
+        .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), c)
+        .await?
+    {
         PluginPayload::Agent(channel) => Ok(channel.rx),
         other => Err(PluginError::InternalError(format!(
             "event_bus/subscribe 返回了非会话载荷: {other:?}"

@@ -34,7 +34,7 @@ use std::sync::{Arc, Weak};
 use symbio_plugin_api::PLUGIN_ID_VDFS;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CAPABILITY_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
+    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 use tokio::sync::RwLock;
 
@@ -80,17 +80,17 @@ impl Plugin for VdfsPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 调用方可能给协议全名（`vdfs/list`），也可能给短名（`list`——容器已剥掉
         // `vdfs/` 前缀）。两种都归一成协议全名，使 `VDFS_OPS` 与实现共享同一定义。
-        let raw = ctx.get(PATH).unwrap_or_default();
         let op = format!(
             "vdfs/{}",
-            raw.trim_start_matches('/').trim_start_matches("vdfs/")
+            path.trim_start_matches('/').trim_start_matches("vdfs/")
         );
         if !p::VDFS_OPS.contains(&op.as_str()) {
-            return Err(PluginError::NotFound(format!("VDFS: 未知路径 '{raw}'")));
+            return Err(PluginError::NotFound(format!("VDFS: 未知路径 '{path}'")));
         }
 
         // 取容器注册的统一文件系统：本插件只转发，不认识任何资源类别
@@ -112,12 +112,11 @@ impl Plugin for VdfsPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(format!("未知遍历路径: {sub_path}")));
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(format!("未知遍历路径: {path}")));
         }
 
         if let Some(visitor) = ctx.get(CAPABILITY_VISITOR) {

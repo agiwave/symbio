@@ -453,6 +453,7 @@ impl symbio_platform::kernel::plugin::Plugin for BlockingHost {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _context: Arc<dyn symbio_platform::kernel::plugin::PluginInvokeRequest>,
     ) -> symbio_platform::kernel::plugin::PluginInvokeResponse<PluginPayload> {
         self.started.notify_one();
@@ -478,6 +479,7 @@ impl symbio_platform::kernel::plugin::Plugin for NoopHost {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _context: Arc<dyn symbio_platform::kernel::plugin::PluginInvokeRequest>,
     ) -> symbio_platform::kernel::plugin::PluginInvokeResponse<PluginPayload> {
         Ok(PluginPayload::new(&json!({ "ok": true })))

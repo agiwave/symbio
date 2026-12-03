@@ -22,6 +22,7 @@ impl Plugin for BrokenHook {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("hook plugin missing".into()))
@@ -47,6 +48,7 @@ impl Plugin for WrongShapeHook {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Ok(PluginPayload::new(

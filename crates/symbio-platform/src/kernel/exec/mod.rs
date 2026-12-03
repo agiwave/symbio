@@ -225,7 +225,7 @@ impl std::fmt::Debug for ExecEventSink {
 /// 收口前，执行期输入散在**两处、三种形态**：
 /// - `ModelProvider::round_trip` 写成**显式参数**（`sink` / `abort`）；
 /// - 工具执行体读**请求信封**（`ctx`）——出口、中止、参数、会话上下文
-///   （`WORKDIR` / `MODE` / `RISK_LEVEL`…）与路由键（`PATH` / `PLUGIN_PARENT` / `trace_id`）
+///   （`WORKDIR` / `MODE` / `RISK_LEVEL`…）与路由键（`PLUGIN_PARENT` / `trace_id`）
 ///   混在同一个键值袋里，于是每个工具都得自己记住「我该读哪些键」。
 ///
 /// 但两者其实是**同一件事**：一次带中止的流式执行——出方向写事件、入方向读中止、
@@ -378,7 +378,7 @@ impl std::fmt::Debug for ExecAbortSignal {
 ///
 /// ## 为什么走 `ctx` 而不是给工具执行体加参数
 ///
-/// 工具执行体的入参是**请求信封**（`PATH` / `trace_id` / `payload`
+/// 工具执行体的入参是**请求信封**（`trace_id` / `payload`
 /// / 会话上下文），不是执行期上下文。出口与中止信号是**执行期**的，与「这次调用
 /// 从哪条路径来」无关：同一个 `shell` 能力既可能被会话编排层调用（有出口），
 /// 也可能被 `route()` 直接调用（无出口 ⇒ 静默）。用 `ctx` 承载，缺席即静默，

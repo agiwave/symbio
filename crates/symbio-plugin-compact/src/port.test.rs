@@ -270,6 +270,7 @@ async fn pre_compact_is_fired_by_the_executor_without_changing_the_outcome() {
 
         async fn route(
             self: Arc<Self>,
+            _path: String,
             _ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse<PluginPayload> {
             self.0.lock().unwrap().push("pre_compact".to_string());

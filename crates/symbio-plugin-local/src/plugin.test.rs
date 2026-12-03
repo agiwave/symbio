@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
-use symbio_plugin_api::{PluginSimpleRequest, PATH};
+use symbio_plugin_api::PluginSimpleRequest;
 
 /// 工具清单回归护栏。
 ///
@@ -56,9 +56,8 @@ async fn route_does_not_execute_tools_by_name() {
     let plugin: Arc<dyn Plugin> = Arc::new(LocalPlugin::new(None, LocalConfig::default(), dir));
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(PluginSimpleRequest::from_parts(json!({}), None));
-    ctx.set(PATH, "todo_write".to_string());
 
-    let resp = plugin.route(ctx).await;
+    let resp = plugin.route("todo_write".to_string(), ctx).await;
 
     assert!(
         matches!(resp, Err(PluginError::NotFound(_))),

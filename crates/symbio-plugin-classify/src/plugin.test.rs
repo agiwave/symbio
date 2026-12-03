@@ -34,13 +34,9 @@ fn plugin(config: ClassifyConfig) -> Arc<ClassifyPlugin> {
     ))
 }
 
-/// 带路由路径 + 契约载荷的请求上下文（与容器转发的形状一致；**不带**能力访问器）
-fn ctx<T: Clone + Send + Sync + 'static>(
-    path: &str,
-    payload: Option<T>,
-) -> Arc<dyn PluginInvokeRequest> {
+/// 带契约载荷的请求上下文（路由路径经 `route` 的 path 参数传入；**不带**能力访问器）
+fn ctx<T: Clone + Send + Sync + 'static>(payload: Option<T>) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, path.to_string());
     if let Some(p) = payload {
         req.set_payload(p).expect("载荷写入必须成功");
     }
@@ -48,8 +44,8 @@ fn ctx<T: Clone + Send + Sync + 'static>(
 }
 
 /// 不带载荷的请求上下文（缺载荷的路径用它）
-fn bare_ctx(path: &str) -> Arc<dyn PluginInvokeRequest> {
-    ctx::<Vec<u8>>(path, None)
+fn bare_ctx() -> Arc<dyn PluginInvokeRequest> {
+    ctx::<Vec<u8>>(None)
 }
 
 fn request(utterance: Option<&str>) -> DecideRequest {
@@ -80,7 +76,7 @@ fn data_of(p: PluginPayload) -> serde_json::Value {
 /// 判一次并回读契约类型
 async fn decide(plugin: Arc<ClassifyPlugin>, utterance: Option<&str>) -> DecideOutcome {
     let p = plugin
-        .route(ctx("decide", Some(request(utterance))))
+        .route("decide".to_string(), ctx(Some(request(utterance))))
         .await
         .expect("decide 必须成功");
     serde_json::from_value(data_of(p)).expect("出参必须能反序列化回契约类型")
@@ -89,7 +85,7 @@ async fn decide(plugin: Arc<ClassifyPlugin>, utterance: Option<&str>) -> DecideO
 /// 解析一次并回读判决
 async fn parse(plugin: Arc<ClassifyPlugin>, text: &str) -> Verdict {
     let p = plugin
-        .route(ctx("parse", Some(parse_request(text))))
+        .route("parse".to_string(), ctx(Some(parse_request(text))))
         .await
         .expect("parse 必须成功");
     serde_json::from_value(data_of(p)).expect("解析结果必须能反序列化回判决")
@@ -285,7 +281,7 @@ async fn an_unparsable_reply_falls_back_to_escalate() {
 #[tokio::test]
 async fn decide_without_payload_fails() {
     let r = plugin(ClassifyConfig::default())
-        .route(bare_ctx("decide"))
+        .route("decide".to_string(), bare_ctx())
         .await;
     assert!(r.is_err(), "缺载荷应报错，实得 {:?}", r.is_ok());
 }
@@ -294,11 +290,10 @@ async fn decide_without_payload_fails() {
 #[tokio::test]
 async fn legacy_payload_without_new_fields_still_parses() {
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, "decide".to_string());
     req.set_payload(serde_json::json!({ "agent_id": "s1", "utterance": "你好" }))
         .expect("载荷写入必须成功");
     let p = plugin(ClassifyConfig::default())
-        .route(Arc::new(req))
+        .route("decide".to_string(), Arc::new(req))
         .await
         .expect("decide 必须成功");
     let outcome: DecideOutcome = serde_json::from_value(data_of(p)).unwrap();
@@ -313,7 +308,7 @@ async fn legacy_payload_without_new_fields_still_parses() {
 #[tokio::test]
 async fn unknown_subcommand_is_not_found() {
     let r = plugin(ClassifyConfig::default())
-        .route(bare_ctx("bogus"))
+        .route("bogus".to_string(), bare_ctx())
         .await;
     assert!(matches!(r, Err(PluginError::NotFound(_))));
 }
@@ -339,7 +334,6 @@ async fn traverse_registers_no_tool_rows() {
     let tools: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     let configurables: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, String::new());
     req.set(CAPABILITY_VISITOR, tools.clone());
     req.set(CONFIGURABLE_VISITOR, configurables.clone());
     let req: Arc<dyn PluginInvokeRequest> = Arc::new(req);
@@ -377,7 +371,6 @@ async fn traverse_announces_its_own_config() {
 
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, String::new());
     req.set(CONFIGURABLE_VISITOR, visitor.clone());
     let req: Arc<dyn PluginInvokeRequest> = Arc::new(req);
 

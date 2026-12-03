@@ -26,8 +26,8 @@
  * | 编号  | 规则                                                          | 为什么 |
  * |-------|---------------------------------------------------------------|--------|
  * | E-001 | `PluginMeta::new` 首参必须 == 插件目录名                        | 目录名才是路由前缀（`composite.rs`「目录名 = 实例名」）；首参不参与路由（ 之后它只是**出厂 id**，身份取自 `PLUGIN.yml`），不一致就会让文档写出幽灵路由 |
- * | E-002 | 地址的**前缀**必须是插件目录名（或容器前缀 `worker`）——引用侧与注册侧各判一遍 | 抓「幽灵命名空间」：引用侧 `hooks/...` 是写错了前缀的路径；臂侧 `work/set_workspace`（长在 home 的 `match` 里）是**注册**了一条没有目录的名字。home 是根容器、收到未剥离的 `PATH`，故它的臂必须以 `home/` 开头；其余插件只会收到剥掉首段后的尾巴，臂写成绝对形 ⇒ 真实地址是 `<自己的目录>/<臂>`，与写它的人想的那条不是一条 |
- * | E-003 | `set(PATH, "<字面量>")` 一律违规                                | 调用侧的绝对地址必须来自 `crate::routes` 常量，否则改名不会编译失败 |
+ * | E-002 | 地址的**前缀**必须是插件目录名（或容器前缀 `worker`）——引用侧与注册侧各判一遍 | 抓「幽灵命名空间」：引用侧 `hooks/...` 是写错了前缀的路径；臂侧 `work/set_workspace`（长在 home 的 `match` 里）是**注册**了一条没有目录的名字。home 是根容器、收到未剥离的路径参数，故它的臂必须以 `home/` 开头；其余插件只会收到剥掉首段后的尾巴，臂写成绝对形 ⇒ 真实地址是 `<自己的目录>/<臂>`，与写它的人想的那条不是一条 |
+ * | E-003 | `route("<字面量>", …)` 一律违规                                | 调用侧的绝对地址必须来自 `crate::routes` 常量，否则改名不会编译失败 |
  * | E-004 | `traverse` 内不得出现 `available_tools` / `available_options` 字面量 | 协议端点只有两个，且必须是常量（`TRAVERSE_AVAILABLE_*`） |
  * | E-005 | 引用的路径必须对应到某条真实 `route` 臂                        | 抓「路径写错一截」：`agent/chat` 少了 `/send` |
  * | E-006 | **权威清单**（`003-ROUTES.md` / `CURRENT.md` / 插件 README）里的路径前缀必须合法 | `hooks/fire` 只出现在文档里，只扫代码的守卫会完整地漏掉它 |
@@ -59,7 +59,7 @@
  *
  * 见 [`crates/symbio-plugin-api/src/routes.rs`](../../crates/symbio-plugin-api/src/routes.rs) 的模块文档：
  * 地址只有「绝对地址」与「相对臂」两种形态，前缀是**插件目录名**，
- * 过路由才设 `PATH`，`traverse` 的 `PATH` 只有两个合法值。
+ * 路径是 `route()` 的**参数**（随容器剥前缀逐层下传），`traverse` 的 path 参数只有两个合法端点值。
  *
  * ## 已知边界（写清楚，免得把它的绿灯当成证明）
  *
@@ -536,7 +536,7 @@ function parenDepthAtLineStart(lines) {
  * 用去注释的行去找豁免，结果是「豁免永远不生效」，而失败信息只会说「命中」，
  * 没人看得出是豁免机制坏了（`mechanism-audit` 踩过同一个坑，见其 `auditFiles` 注释）。
  *
- * 豁免注释写在**上一行**或**本行行尾**：多行语句（`ctx.set(\n  PATH,\n  "…"\n)`）
+ * 豁免注释写在**上一行**或**本行行尾**：多行语句（`plugin.route(\n  "…".to_string(),\n  ctx\n)`）
  * 的行尾放不下注释，只支持行尾会逼着人把语句挤成一行。
  */
 function exempted(rawLines, lineIdx, rule) {
@@ -560,15 +560,15 @@ for (const abs of codeFiles) {
     const line = txt[i]
     const isConstDef = isRust && CONST_DEF_RE.test(line)
 
-    // E-003：调用侧不得写字面量 PATH（绝对地址必须来自 crate::routes 常量）
-    if (isRust && /\.set\(\s*(?:crate::symbio_platform::sdk::)?PATH\s*,\s*"/.test(line)) {
+    // E-003：调用侧不得写字面量路径（绝对地址必须来自 crate::routes 常量）
+    if (isRust && /\.route\(\s*"/.test(line)) {
       if (!exempted(raw, i, 'E-003')) {
         report(
           'E-003',
           'error',
           rel(abs),
           i + 1,
-          `\`set(PATH, "<字面量>")\` —— 绝对地址必须取 \`crate::routes\` 常量` +
+          `\`route("<字面量>", …)\` —— 绝对地址必须取 \`crate::routes\` 常量` +
             `（字面量不会因改名而编译失败）`,
         )
       }
@@ -693,7 +693,7 @@ for (const abs of codeFiles) {
 //
 // 判据分两种，各对应一条分发事实：
 //
-// - **home（根容器）的臂必须以 `home/` 开头**。home 收到的 `PATH` 未经剥离，臂就是
+// - **home（根容器）的臂必须以 `home/` 开头**。home 收到的路径参数未经剥离，臂就是
 //   完整地址 ⇒ 首段不是 `home` 时，那条地址没有任何调用方能到达（或者更坏：首段恰好
 //   是某个兄弟名时，这条臂在 `parse_path` **之前**拦截，把本该转给 worker 子树的路径
 //   吃掉）。
@@ -723,7 +723,7 @@ for (const dirName of dirNames) {
           'error',
           rel(abs),
           i + 1,
-          `根容器 home 的臂 \`${a.arm}\` 首段是 \`${first}\` —— home 收到的是**未剥离**的 PATH，` +
+          `根容器 home 的臂 \`${a.arm}\` 首段是 \`${first}\` —— home 收到的是**未剥离**的路径参数，` +
             `臂就是完整地址：这条前缀不是 \`home\`，没有任何调用方能到达它`,
         )
         continue

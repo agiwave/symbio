@@ -11,7 +11,6 @@ use tempfile::TempDir;
 fn ctx(parent_addr: &str) -> (Arc<dyn PluginInvokeRequest>, Arc<DefaultToolVisitor>) {
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     ctx.set(VDFS_PARENT_ADDR, parent_addr.to_string());
     let visitor = Arc::new(DefaultToolVisitor::new());
     ctx.set(
@@ -35,7 +34,10 @@ async fn default_settings_inject_nothing_but_keep_the_mount() {
     let p = plugin(&tmp, SettingConfig::default());
     let (ctx, visitor) = ctx("@vfs/setting");
 
-    p.clone().traverse(String::new(), ctx).await.unwrap();
+    p.clone()
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     assert!(
         capability_prompts(&*visitor).await.is_empty(),
@@ -58,7 +60,9 @@ async fn filled_profile_is_injected() {
     );
     let (ctx, visitor) = ctx("@vfs/setting");
 
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(segs.len(), 1);
@@ -102,8 +106,10 @@ async fn plugin_has_no_own_routes() {
     let p = plugin(&tmp, SettingConfig::default());
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, "setting/whatever".to_string());
-    let err = p.route(ctx).await.unwrap_err();
+    let err = p
+        .route("setting/whatever".to_string(), ctx)
+        .await
+        .unwrap_err();
     assert!(
         format!("{err:?}").contains("VDFS"),
         "错误信息要指引到 VDFS：{err:?}"

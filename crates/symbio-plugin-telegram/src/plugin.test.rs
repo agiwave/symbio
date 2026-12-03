@@ -1,7 +1,7 @@
 //! `crates/symbio-plugin-telegram/src/plugin.rs` 的单元测试 —— 与实现同级分文件。
 
 use super::*;
-use symbio_plugin_api::{PluginSimpleRequest, PATH};
+use symbio_plugin_api::PluginSimpleRequest;
 
 fn temp_plugin() -> (tempfile::TempDir, PluginDir, Arc<TelegramPlugin>) {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -68,7 +68,6 @@ async fn set_chat_id_persists_to_plugin_file() {
     let (_tmp, dir, plugin) = temp_plugin();
 
     let req = PluginSimpleRequest::new(None, None);
-    req.set(PATH, "set_chat_id".to_string());
     req.set_payload(TelegramConfig {
         chat_id: Some("-100".into()),
         ..Default::default()
@@ -77,7 +76,7 @@ async fn set_chat_id_persists_to_plugin_file() {
 
     plugin
         .clone()
-        .route(Arc::new(req))
+        .route("set_chat_id".to_string(), Arc::new(req))
         .await
         .expect("set_chat_id 应成功");
 

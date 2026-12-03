@@ -6,9 +6,8 @@ use super::*;
 
 use symbio_plugin_api::PluginSimpleRequest;
 
-fn ctx(path: &str) -> Arc<dyn PluginInvokeRequest> {
+fn ctx() -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(None, None);
-    req.set(symbio_plugin_api::PATH, path.to_string());
     Arc::new(req)
 }
 
@@ -24,14 +23,16 @@ fn data_of(p: PluginPayload) -> serde_json::Value {
 
 #[tokio::test]
 async fn unknown_subcommand_is_not_found() {
-    let r = Arc::new(EventBusPlugin).route(ctx("bogus")).await;
+    let r = Arc::new(EventBusPlugin)
+        .route("bogus".to_string(), ctx())
+        .await;
     assert!(matches!(r, Err(PluginError::NotFound(_))));
 }
 
 #[tokio::test]
 async fn ping_reports_subscriber_count() {
     let p = Arc::new(EventBusPlugin)
-        .route(ctx("ping"))
+        .route("ping".to_string(), ctx())
         .await
         .expect("ping 必须成功");
     let s = serde_json::to_string(&data_of(p)).unwrap();
@@ -42,7 +43,7 @@ async fn ping_reports_subscriber_count() {
 #[tokio::test]
 async fn traverse_contributes_no_tools() {
     let p = Arc::new(EventBusPlugin)
-        .traverse(String::new(), ctx(""))
+        .traverse(String::new(), ctx())
         .await
         .expect("traverse 必须成功");
     assert_eq!(data_of(p), serde_json::json!([]));

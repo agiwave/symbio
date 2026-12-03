@@ -320,13 +320,13 @@ impl Plugin for LocalPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
-
         if path.starts_with('/') {
+            // 绝对地址不归本插件管：原样回传父容器（不剥前缀）
             if let Some(parent) = self.get_parent().await {
-                return parent.route(ctx).await;
+                return parent.route(path, ctx).await;
             }
         }
 
@@ -338,14 +338,12 @@ impl Plugin for LocalPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
-        if sub_path != symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS {
+        if path != symbio_plugin_api::TRAVERSE_AVAILABLE_TOOLS {
             return Err(symbio_plugin_api::PluginError::NotFound(format!(
-                "未知遍历路径: {}",
-                sub_path
+                "未知遍历路径: {path}"
             )));
         }
 

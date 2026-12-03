@@ -15,7 +15,7 @@ use symbio_plugin_api::routes::{
     ROUTE_VDFS_SEARCH, ROUTE_VDFS_STAT, ROUTE_VDFS_TREE, ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH,
     ROUTE_VDFS_WRITE,
 };
-use symbio_plugin_api::{PluginFrame, PluginMessageWire, SymbioKey, PATH, PLUGIN_FILE};
+use symbio_plugin_api::{PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_FILE, PLUGIN_PATH_KEY};
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 
 use crate::{HttpRequest, HttpResponse};
@@ -78,7 +78,7 @@ pub fn authorize_model_message_at(
     let root = root.ok_or_else(|| "VDFS 地址根未声明".to_string())?;
     let path = message
         .metadata
-        .get(PATH.name())
+        .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim_start_matches('/');
@@ -120,7 +120,7 @@ pub fn authorize_model_message_at(
     }
 
     let mut metadata = Map::new();
-    metadata.insert(PATH.name().to_string(), Value::String(path.to_string()));
+    metadata.insert(PLUGIN_PATH_KEY.to_string(), Value::String(path.to_string()));
     metadata.insert(
         TRACE_ID.name().to_string(),
         Value::String(trace_id.to_string()),

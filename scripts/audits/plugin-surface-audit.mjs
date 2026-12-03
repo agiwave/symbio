@@ -291,7 +291,11 @@ export const CONTRACT_BASELINE = 32
 // 各写一份字面量又会静默漂移（键名一改，投影就悄悄不生效），故经门面转出这两个常量：
 // 转的是**键名**，不是新增的可写路径。
 // 113 → 111：`CapabilityFamily` 只剩测试面消费者，移入 `testkit`，语法臂随实删下调。
-export const GRAMMAR_BASELINE = 111
+// 111 → 112（路径参数化改造）：`PLUGIN_PATH_KEY` 是信封 metadata 的线上字段名——
+// gateway / agent 插件要写它、宿主读侧（ingress / supervisor）读它，各写一份字面量会静默
+// 漂移；插件不得直依赖内核（HS-001），故经门面转出键名。转的是**键名**，不是新增的
+// 可写路径（与 `NODE_KEY_ICON` 同类）。
+export const GRAMMAR_BASELINE = 112
 
 /**
  * 模块级转发的基线：**只许不涨**（）。

@@ -11,7 +11,7 @@ use symbio_plugin_api::{
     DetailDefinition, DetailField, Plugin, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
     VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNode, VdfsProvider,
-    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, PATH,
+    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
 };
 use tokio::sync::Mutex;
 
@@ -203,9 +203,8 @@ impl ProfilePlugin {
             .and_then(Weak::upgrade)
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))?;
         let call = ctx.fork();
-        call.set(PATH, ROUTE_VDFS_ROOT.to_string());
         call.set_payload(json!({}))?;
-        let response = router.route(call).await?;
+        let response = router.route(ROUTE_VDFS_ROOT.to_string(), call).await?;
         let value = response
             .get::<Value>()
             .map_err(PluginError::InternalError)?;
@@ -375,9 +374,9 @@ impl Plugin for ProfilePlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
         if path == PARTICIPANTS_LIST {
             let participant = self.participant(&ctx).await?;

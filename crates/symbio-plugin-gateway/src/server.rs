@@ -21,7 +21,8 @@ use symbio_http::{
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::{
     Plugin, PluginChannel, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
-    PluginPayload, PluginSimpleRequest, SymbioKey, VdfsCaller, PATH, TRACE_ID, VDFS_CALLER,
+    PluginPayload, PluginSimpleRequest, SymbioKey, VdfsCaller, PLUGIN_PATH_KEY, TRACE_ID,
+    VDFS_CALLER,
 };
 use tracing::{debug, error, warn};
 
@@ -162,7 +163,7 @@ impl GatewayIngress {
         }
         let path = message
             .metadata
-            .get("path")
+            .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or("");
         let trace_id = message
@@ -185,10 +186,15 @@ impl GatewayIngress {
         }
         // 没有 RuntimeHost 分发器时（独立 ingress 单测）仍走构造期注入的插件树。
         let context = build_ctx(&message, caller);
-        let payload = self.parent.clone().route(context).await.map_err(|error| {
-            error!(trace_id = %trace_id, path = %path, error = %error, "网关路由失败");
-            error.to_string()
-        })?;
+        let payload = self
+            .parent
+            .clone()
+            .route(path.to_string(), context)
+            .await
+            .map_err(|error| {
+                error!(trace_id = %trace_id, path = %path, error = %error, "网关路由失败");
+                error.to_string()
+            })?;
         filter_model_payload(payload, caller, &message.metadata)
     }
 
@@ -200,11 +206,15 @@ impl GatewayIngress {
         };
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         context.set(VDFS_CALLER, caller);
-        context.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
         context
             .set_payload(serde_json::json!({}))
             .map_err(|error| error.to_string())?;
-        match self.parent.clone().route(context).await {
+        match self
+            .parent
+            .clone()
+            .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), context)
+            .await
+        {
             Ok(PluginPayload::Agent(channel)) => {
                 if caller == VdfsCaller::Model {
                     Ok(filter_model_channel(
@@ -288,7 +298,7 @@ fn model_scope(metadata: &Value) -> Result<ModelRealtimeScope, String> {
         metadata: metadata.clone(),
         payload: serde_json::json!({}),
     };
-    message.metadata["path"] = Value::String(ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
+    message.metadata[PLUGIN_PATH_KEY] = Value::String(ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     authorize_model(&mut message)
 }
 

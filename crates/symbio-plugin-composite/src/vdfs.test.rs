@@ -59,7 +59,11 @@ impl Plugin for FakeChild {
             .with_hidden(self.hidden)
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         Err(PluginError::NotFound(self.dir.to_string()))
     }
 
@@ -99,7 +103,11 @@ impl Plugin for ProviderChild {
         meta
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         Err(PluginError::NotFound(self.dir.to_string()))
     }
 
@@ -407,6 +415,7 @@ async fn hidden_children_from_any_provider_are_filtered() {
 
         async fn route(
             self: Arc<Self>,
+            _path: String,
             _ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             Err(PluginError::NotFound("mixed".into()))
@@ -1071,16 +1080,20 @@ impl Plugin for ProbeChild {
         PluginMeta::new("probe", "探针")
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         Err(PluginError::NotFound("probe".into()))
     }
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
-        if ctx.get(PATH).as_deref() == Some(TRAVERSE_AVAILABLE_TOOLS) {
+        if path == TRAVERSE_AVAILABLE_TOOLS {
             *self.seen.lock().unwrap() = (
                 ctx.get(CAPABILITY_VISITOR).is_some(),
                 ctx.get(CONFIGURABLE_VISITOR).is_some(),

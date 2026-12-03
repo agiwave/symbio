@@ -85,9 +85,10 @@ impl Plugin for FakeRoot {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        assert_eq!(ctx.get(PATH).as_deref(), Some(ROUTE_VDFS_ROOT));
+        assert_eq!(path, ROUTE_VDFS_ROOT);
         Ok(PluginPayload::new(&json!({ "path": "vfs://test/" })))
     }
 
@@ -103,7 +104,6 @@ impl Plugin for FakeRoot {
 fn participant_ctx() -> (Arc<dyn PluginInvokeRequest>, Arc<dyn Plugin>) {
     let root: Arc<dyn Plugin> = Arc::new(FakeRoot);
     let ctx = PluginSimpleRequest::new(Some(Arc::downgrade(&root)), None);
-    ctx.set(PATH, "participants/list".to_string());
     (Arc::new(ctx), root)
 }
 
@@ -203,7 +203,11 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     .await
     .unwrap();
 
-    let payload = plugin.clone().route(ctx).await.unwrap();
+    let payload = plugin
+        .clone()
+        .route("participants/list".to_string(), ctx)
+        .await
+        .unwrap();
     let participants: Vec<Participant> = payload.get().unwrap();
     assert_eq!(participants.len(), 1);
     let participant = &participants[0];
@@ -236,7 +240,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
 
     let before: Vec<Participant> = plugin
         .clone()
-        .route(ctx.clone())
+        .route("participants/list".to_string(), ctx.clone())
         .await
         .unwrap()
         .get()
@@ -256,7 +260,12 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         .await
         .unwrap();
 
-    let after: Vec<Participant> = plugin.route(ctx).await.unwrap().get().unwrap();
+    let after: Vec<Participant> = plugin
+        .route("participants/list".to_string(), ctx)
+        .await
+        .unwrap()
+        .get()
+        .unwrap();
     assert_eq!(
         after[0].principal.avatar_ref.as_deref(),
         Some("vfs://test/profile/me/avatar")

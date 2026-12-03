@@ -50,7 +50,11 @@ impl Plugin for Probe {
         PluginMeta::new("probe", "probe")
     }
 
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         self.seen_route
             .lock()
             .unwrap()
@@ -137,7 +141,11 @@ impl Plugin for StopProbe {
         PluginMeta::new("stop-probe", "stop-probe")
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
 
@@ -235,9 +243,8 @@ async fn route_chain_extends_parent_addr_per_level() {
     let outer = composite_of(vec![("inner", Arc::clone(&inner) as Arc<dyn Plugin>)]);
 
     let ctx = host();
-    ctx.set(PATH, "inner/probe".to_string());
     ctx.set(VDFS_PARENT_ADDR, "sys-root".to_string());
-    outer.route(ctx).await.unwrap();
+    outer.route("inner/probe".to_string(), ctx).await.unwrap();
 
     let seen = probe.routes();
     assert_eq!(seen.len(), 1, "探针恰好被路由一次");
@@ -255,10 +262,12 @@ async fn traverse_chain_extends_parent_addr_per_level() {
     let outer = composite_of(vec![("inner", Arc::clone(&inner) as Arc<dyn Plugin>)]);
 
     let ctx = host();
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     // 模拟外层容器自身挂在 `sys-root` 之下（嵌套装配时上级写入）
     ctx.set(VDFS_PARENT_ADDR, "sys-root".to_string());
-    outer.traverse(String::new(), ctx).await.unwrap();
+    outer
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let seen = probe.traverses();
     assert_eq!(seen.len(), 1, "探针恰好被收集一次");
@@ -293,8 +302,7 @@ async fn top_level_container_falls_back_to_declared_root() {
     let outer = composite_of(vec![("probe", Arc::clone(&probe) as Arc<dyn Plugin>)]);
 
     let ctx = host();
-    ctx.set(PATH, "probe".to_string());
-    outer.route(ctx).await.unwrap();
+    outer.route("probe".to_string(), ctx).await.unwrap();
 
     let seen = probe.routes();
     assert_eq!(seen.len(), 1);
@@ -333,7 +341,11 @@ impl Plugin for SilentView {
         PluginMeta::new("silent", "silent")
     }
 
-    async fn route(self: Arc<Self>, _ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse {
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse {
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
 
@@ -418,7 +430,6 @@ fn put_plugin_dir(root: &Path, name: &str, provider: &str) {
 /// 广播一次收集，回收集器（端点决定贡献方注册哪一族）
 async fn collect_at(composite: &Arc<Composite>, endpoint: &str) -> Arc<dyn Registry> {
     let ctx = host();
-    ctx.set(PATH, endpoint.to_string());
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     if endpoint == TRAVERSE_AVAILABLE_TOOLS {
         ctx.set(CAPABILITY_VISITOR, visitor.clone());
@@ -427,7 +438,7 @@ async fn collect_at(composite: &Arc<Composite>, endpoint: &str) -> Arc<dyn Regis
     }
     composite
         .clone()
-        .traverse(String::new(), ctx)
+        .traverse(endpoint.to_string(), ctx)
         .await
         .expect("容器的收集广播不该失败");
     visitor

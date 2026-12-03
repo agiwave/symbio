@@ -79,7 +79,7 @@ use symbio_plugin_api::{descend_addr, vdfs_host_ctx};
 use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption};
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, Registry,
-    CONFIGURABLE_VISITOR, PATH, TRAVERSE_AVAILABLE_TOOLS,
+    CONFIGURABLE_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 use symbio_plugin_api::{
     VdfsAccess, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsContext,
@@ -199,9 +199,14 @@ impl CompositeVdfs {
             // agent 子树尤其致命：它的父地址要靠容器在能力广播里续接，而配置
             // 通道没有挂载点语义，重跑后拼出的是缺失 `subagent/<id>` 的错误地址。
             let sub = Arc::new(PluginSimpleRequest::child_of(&host, None));
-            sub.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
             sub.set(CONFIGURABLE_VISITOR, configs.clone());
-            broadcast_collect(child.clone(), sub, &format!("{name} 的配置声明")).await;
+            broadcast_collect(
+                child.clone(),
+                TRAVERSE_AVAILABLE_TOOLS,
+                sub,
+                &format!("{name} 的配置声明"),
+            )
+            .await;
         }
 
         collected.sort_by(|a, b| (a.1.meta().order, &a.0).cmp(&(b.1.meta().order, &b.0)));

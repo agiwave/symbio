@@ -74,6 +74,7 @@ impl Plugin for CallerRoot {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         *self.caller.lock().unwrap() = ctx.get(VDFS_CALLER);

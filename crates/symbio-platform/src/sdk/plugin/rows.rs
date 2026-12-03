@@ -194,7 +194,7 @@ pub trait RowHandler: Sync {
     ///
     /// `ctx` 与派发这次调用的 `PortExecContext.ctx` 是**同一份**上下文：不另造句柄，
     /// 也不追加 `parent` 或别的字段。
-    /// 行拿它只做一件事：`fork` 出子上下文、设 `PATH` 与载荷，经 `ctx.parent()` 的
+    /// 行拿它只做一件事：`fork` 出子上下文、以路径参数与载荷，经 `ctx.parent()` 的
     /// **插件路由**取别的插件的能力答复。跨插件调用只走 route、不直连插件；谁想用
     /// `ctx` 绕过路由去摸别处的数据 驳回。
     fn run_ctx<'a>(

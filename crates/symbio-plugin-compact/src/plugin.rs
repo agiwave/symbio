@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PATH, PLUGIN_ID_COMPACT,
+    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PLUGIN_ID_COMPACT,
 };
 
 use crate::debt::compact_debt_rows;
@@ -39,9 +39,9 @@ impl Plugin for CompactPlugin {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[compact] 本插件没有路由：{path}"
         )))

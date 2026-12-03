@@ -71,7 +71,7 @@ const CORE = {
 
 /** 一个干净的最小插件：两条静态路由臂 + 只认 `available_tools` 的 traverse */
 const PLUGIN = `use crate::assembly::PLUGIN_ID_AGENT;
-use crate::symbio_platform::sdk::{PluginError, PluginMeta, PATH, TRAVERSE_AVAILABLE_TOOLS};
+use crate::symbio_platform::sdk::{PluginError, PluginMeta, TRAVERSE_AVAILABLE_TOOLS};
 
 pub struct AgentPlugin;
 
@@ -80,8 +80,7 @@ impl Plugin for AgentPlugin {
         PluginMeta::new(PLUGIN_ID_AGENT, "会话管理")
     }
 
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         match path.as_str() {
             "chat/send" => Ok(PluginPayload::new(&1)),
             "update" => Ok(PluginPayload::new(&2)),
@@ -89,10 +88,9 @@ impl Plugin for AgentPlugin {
         }
     }
 
-    async fn traverse(self: Arc<Self>, _path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(sub_path));
+    async fn traverse(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
@@ -147,7 +145,7 @@ const HOME_ARMS = (arms) => ({
   'crates/symbio-platform/src/deploy/mod.rs':
     `${CORE['crates/symbio-platform/src/deploy/mod.rs']}pub const PLUGIN_ID_HOME: &str = "home";\n`,
   'crates/symbio-plugin-home/src/plugin.rs': `use crate::assembly::PLUGIN_ID_HOME;
-use crate::symbio_platform::sdk::{PluginError, PluginMeta, PATH};
+use crate::symbio_platform::sdk::{PluginError, PluginMeta};
 
 pub struct HomePlugin;
 
@@ -156,8 +154,7 @@ impl Plugin for HomePlugin {
         PluginMeta::new(PLUGIN_ID_HOME, "系统根")
     }
 
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         match path.as_str() {
 ${arms}
             _ => Err(PluginError::NotFound(path)),
@@ -172,7 +169,7 @@ auditCase('E-002 臂侧命中：home 的臂前缀不是 `home`（幽灵命名空
     ...HOME_ARMS(`            "work/set_workspace" => Ok(PluginPayload::new(&1)),`),
   }), 1, [/E-002 .*symbio-plugin-home\/src\/plugin\.rs:\d+/, /没有任何调用方能到达/])
 
-test('E-002 臂侧不误报：home 的臂以 `home/` 开头（根容器收到的是未剥离的 PATH）', () => {
+test('E-002 臂侧不误报：home 的臂以 `home/` 开头（根容器收到的路径参数未经剥离）', () => {
   const r = audit({
     ...CLEAN,
     ...HOME_ARMS(`            "home/set_workspace" => Ok(PluginPayload::new(&1)),`),
@@ -199,18 +196,18 @@ test('E-002 臂侧可豁免：留理由的 `plugin-entry-allow`', () => {
   assert.equal(r.status, 0, r.stdout)
 })
 
-// ── E-003：调用侧不得写字面量 PATH ──────────────────────────────────────
-auditCase('E-003 命中：`set(PATH, "字面量")`', () => audit({
+// ── E-003：调用侧不得写字面量路径 ──────────────────────────────────────
+auditCase('E-003 命中：`route("字面量", …)`', () => audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/caller.rs':
-      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
+      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>, plugin: Arc<dyn Plugin>) { plugin.route("agent/chat/send".to_string(), ctx); }\n`,
   }), 1, [/E-003 .*caller\.rs:1/])
 
 test('E-003 不误报：用常量（`ROUTE_AGENT_CHAT_SEND.to_string()`）', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/caller.rs':
-      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, ROUTE_AGENT_CHAT_SEND.to_string()); }\n`,
+      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>, plugin: Arc<dyn Plugin>) { plugin.route(ROUTE_AGENT_CHAT_SEND.to_string(), ctx); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -219,7 +216,7 @@ test('E-003 豁免：带理由的 `plugin-entry-allow` 不再报', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/caller.rs':
-      `// plugin-entry-allow E-003: 这里刻意造一条非法路径验证兜底\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
+      `// plugin-entry-allow E-003: 这里刻意造一条非法路径验证兜底\npub fn p(ctx: Arc<dyn PluginInvokeRequest>, plugin: Arc<dyn Plugin>) { plugin.route("agent/chat/send".to_string(), ctx); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
@@ -228,7 +225,7 @@ test('E-003 豁免：理由为空的 `plugin-entry-allow` 视为未豁免', () =
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/caller.rs':
-      `// plugin-entry-allow E-003:\npub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "agent/chat/send".to_string()); }\n`,
+      `// plugin-entry-allow E-003:\npub fn p(ctx: Arc<dyn PluginInvokeRequest>, plugin: Arc<dyn Plugin>) { plugin.route("agent/chat/send".to_string(), ctx); }\n`,
   })
   assert.equal(r.status, 1, r.stdout)
 })
@@ -237,17 +234,17 @@ test('E-003 不误报：测试文件里的假路径不判', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/caller.test.rs':
-      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>) { ctx.set(PATH, "work/whatever".to_string()); }\n`,
+      `pub fn p(ctx: Arc<dyn PluginInvokeRequest>, plugin: Arc<dyn Plugin>) { plugin.route("work/whatever".to_string(), ctx); }\n`,
   })
   assert.equal(r.status, 0, r.stdout)
 })
 
 // ── E-004：`traverse` 端点必须用常量 ────────────────────────────────────
-auditCase('E-004 命中：`sub_path != "available_tools"`', () => audit({
+auditCase('E-004 命中：`path != "available_tools"`', () => audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
-      'sub_path != TRAVERSE_AVAILABLE_TOOLS',
-      'sub_path != "available_tools"',
+      'path != TRAVERSE_AVAILABLE_TOOLS',
+      'path != "available_tools"',
     ),
   }), 1, [/\[ERROR\] E-004 .*plugin\.rs/])
 
@@ -337,17 +334,15 @@ test('形态识别：按工具名分发（`.find(|t| t.name()`）判为运行期
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-local/src/plugin.rs': `impl Plugin for LocalPlugin {
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         if let Some(tool) = self.tool_impls.iter().find(|t| t.name() == path) {
             return tool.execute(ctx).await;
         }
         Err(PluginError::NotFound(path))
     }
-    async fn traverse(self: Arc<Self>, _path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(sub_path));
+    async fn traverse(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
@@ -361,13 +356,12 @@ test('形态识别：`route` 恒 Err 判为「恒 NotFound」', () => {
   const r = audit({
     ...CLEAN,
     'crates/symbio-plugin-work/src/plugin.rs': `impl Plugin for WorkPlugin {
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+    async fn route(self: Arc<Self>, _path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound(format!("work 无自有协议路由")))
     }
-    async fn traverse(self: Arc<Self>, _path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(sub_path));
+    async fn traverse(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
@@ -393,18 +387,16 @@ impl Plugin for TelegramPlugin {
         PluginMeta::new("telegram", "Telegram 集成")
     }
 
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         match path.as_str() {
             "send" => Ok(PluginPayload::new(&1)),
             _ => Err(PluginError::NotFound(path)),
         }
     }
 
-    async fn traverse(self: Arc<Self>, _path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(sub_path));
+    async fn traverse(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
@@ -524,9 +516,8 @@ test('提取正确性：`*.test.rs` 里的假 route 不参与臂提取', () => {
     // walk 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs` 之前；
     // 不过滤掉它，agent 会被误判成「恒 NotFound、零路由臂」。
     'crates/symbio-plugin-loop/src/chat_loop/state.test.rs': `impl Plugin for FakePlugin {
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
-        if ctx.get(PATH).as_deref() != Some("hook/fire") {
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        if path != "hook/fire" {
             return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&1))

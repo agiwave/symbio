@@ -33,6 +33,7 @@ impl Plugin for NopRouter {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _context: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("nop".to_string()))
@@ -83,9 +84,9 @@ impl Plugin for RecordingRouter {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         context: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = context.get(PATH).unwrap_or_default();
         let caller = context.get(VDFS_CALLER);
         self.calls.lock().await.push((path, caller));
         Ok(PluginPayload::new(&json!({ "ok": true })))
@@ -320,9 +321,9 @@ impl Plugin for OneFrameRouter {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         context: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = context.get(PATH).unwrap_or_default();
         if path != ROUTE_EVENT_BUS_SUBSCRIBE {
             return Err(PluginError::NotFound(path));
         }

@@ -23,9 +23,8 @@ fn model_ctx() -> VdfsContext {
     vdfs_context(&host)
 }
 
-fn control_ctx(path: &str, payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
+fn control_ctx(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
     let host = ctx();
-    host.set(symbio_plugin_api::PATH, path.to_string());
     host.set(VDFS_CALLER, VdfsCaller::Manager);
     host.set_payload(payload).unwrap();
     host
@@ -751,22 +750,27 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     let plugin = test_plugin();
     plugin.reload().await;
 
-    let host = control_ctx(
-        "grant",
-        serde_json::json!({"profile_id":"default","tool":"shell","risk":"medium"}),
-    );
+    let host = control_ctx(serde_json::json!({
+        "profile_id":"default",
+        "tool":"shell",
+        "risk":"medium"
+    }));
     host.set(VDFS_CALLER, VdfsCaller::Model);
     assert!(matches!(
-        plugin.clone().route(host).await,
+        plugin.clone().route("grant".to_string(), host).await,
         Err(PluginError::Forbidden(_))
     ));
 
     let granted = plugin
         .clone()
-        .route(control_ctx(
-            "grant",
-            serde_json::json!({"profile_id":"default","tool":"shell","risk":"medium"}),
-        ))
+        .route(
+            "grant".to_string(),
+            control_ctx(serde_json::json!({
+                "profile_id":"default",
+                "tool":"shell",
+                "risk":"medium"
+            })),
+        )
         .await
         .unwrap()
         .get::<serde_json::Value>()
@@ -777,30 +781,38 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     assert!(matches!(
         plugin
             .clone()
-            .route(control_ctx(
-                "grant",
-                serde_json::json!({"profile_id":"default","tool":"shell","risk":"high"}),
-            ))
+            .route(
+                "grant".to_string(),
+                control_ctx(serde_json::json!({
+                    "profile_id":"default",
+                    "tool":"shell",
+                    "risk":"high"
+                })),
+            )
             .await,
         Err(PluginError::Forbidden(_))
     ));
     assert!(matches!(
         plugin
             .clone()
-            .route(control_ctx(
-                "grant",
-                serde_json::json!({"profile_id":"strict","tool":"shell","risk":"low"}),
-            ))
+            .route(
+                "grant".to_string(),
+                control_ctx(serde_json::json!({
+                    "profile_id":"strict",
+                    "tool":"shell",
+                    "risk":"low"
+                })),
+            )
             .await,
         Err(PluginError::Forbidden(_))
     ));
 
     let revoked = plugin
         .clone()
-        .route(control_ctx(
-            "revoke",
-            serde_json::json!({"profile_id":"default","tool":"shell"}),
-        ))
+        .route(
+            "revoke".to_string(),
+            control_ctx(serde_json::json!({"profile_id":"default","tool":"shell"})),
+        )
         .await
         .unwrap()
         .get::<serde_json::Value>()

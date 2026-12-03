@@ -21,8 +21,7 @@ use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginConfigMount, PluginDir, PluginError,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
-    PATH,
+    PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };
 use tokio::sync::RwLock;
 
@@ -94,9 +93,9 @@ impl Plugin for UiPrefsPlugin {
     /// 无自有协议路由：界面偏好一律经 VDFS 访问。
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "ui_prefs 无自有协议路由 `{path}`；界面偏好一律经 VDFS 访问（{}）",
             symbio_plugin_api::absolute_addr(&ctx, symbio_plugin_api::PLUGIN_FILE)

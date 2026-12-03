@@ -10,10 +10,8 @@ fn build_plugin() -> Arc<dyn Plugin> {
     VdfsPlugin::build(Arc::new(PluginSimpleRequest::new(None, None)))
 }
 
-fn ctx_with_path(path: &str) -> Arc<dyn PluginInvokeRequest> {
-    let ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, path.to_string());
-    ctx
+fn ctx_with_path() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
 #[test]
@@ -35,7 +33,7 @@ fn tool_path_facts_resolve_physical_addresses_but_preserve_virtual_root() {
 #[tokio::test]
 async fn route_unknown_path_is_not_found() {
     let err = build_plugin()
-        .route(ctx_with_path("bogus"))
+        .route("bogus".to_string(), ctx_with_path())
         .await
         .unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
@@ -45,10 +43,10 @@ async fn route_unknown_path_is_not_found() {
 /// 宿主自身不持有任何资源——「没有容器」与「资源为空」表现一致。
 #[tokio::test]
 async fn list_vdfs_root_without_parent_is_empty() {
-    let ctx = ctx_with_path("list");
+    let ctx = ctx_with_path();
     ctx.set_payload(serde_json::json!({ "path": ".vdfsv2" }))
         .unwrap();
-    let resp = build_plugin().route(ctx).await.unwrap();
+    let resp = build_plugin().route("list".to_string(), ctx).await.unwrap();
     let data = resp.get::<p::VdfsListResponse>().unwrap();
     assert_eq!(data.path, ".vdfsv2");
     assert!(data.items.is_empty());
@@ -57,10 +55,13 @@ async fn list_vdfs_root_without_parent_is_empty() {
 /// 未知子目录 → NotFound（提示现有子目录）
 #[tokio::test]
 async fn list_unknown_dir_errors() {
-    let ctx = ctx_with_path("list");
+    let ctx = ctx_with_path();
     ctx.set_payload(serde_json::json!({ "path": ".vdfsv2/nope" }))
         .unwrap();
-    let err = build_plugin().route(ctx).await.unwrap_err();
+    let err = build_plugin()
+        .route("list".to_string(), ctx)
+        .await
+        .unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 

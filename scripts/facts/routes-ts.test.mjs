@@ -31,8 +31,7 @@ function fixtureRepo(pluginName, routeSource) {
 
 const ROUTE_FN = (arms) => `
 impl Plugin for DemoPlugin {
-    async fn route(self: Arc<Self>, ctx: Arc<dyn PluginInvokeRequest>) -> Result<Payload> {
-        let path = ctx.get(PATH).unwrap_or_default();
+    async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> Result<Payload> {
         match path {
 ${arms}
             _ => Err(NotFound),

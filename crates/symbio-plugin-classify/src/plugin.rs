@@ -58,7 +58,6 @@ use symbio_plugin_api::REASON_UNCLASSIFIED;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,
-    PATH,
 };
 use symbio_plugin_api::{DecideOutcome, DecideRequest, ParseVerdictRequest, Verdict};
 use symbio_plugin_api::{DetailDefinition, DetailField};
@@ -173,9 +172,9 @@ impl Plugin for ClassifyPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {

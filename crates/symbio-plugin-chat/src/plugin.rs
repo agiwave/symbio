@@ -13,7 +13,6 @@ use symbio_plugin_api::{
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
     PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem,
     VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
-    PATH,
 };
 use tokio::sync::Mutex;
 
@@ -129,10 +128,13 @@ impl ChatPlugin {
         let mut participants = Vec::new();
         for source in self.source_names(ctx).await? {
             let call = host.fork();
-            call.set(PATH, format!("{source}/{PARTICIPANTS_LIST}"));
             call.set_payload(json!({}))
                 .map_err(|e| VdfsError::internal(e.to_string()))?;
-            match router.clone().route(call).await {
+            match router
+                .clone()
+                .route(format!("{source}/{PARTICIPANTS_LIST}"), call)
+                .await
+            {
                 Ok(response) => match response.get::<Vec<ParticipantDescriptor>>() {
                     Ok(mut found) => participants.append(&mut found),
                     Err(error) => symbio_plugin_api::plugin_warn!(
@@ -421,11 +423,11 @@ impl ChatPlugin {
         let event = event.to_string();
         tokio::spawn(async move {
             let call = host.fork();
-            call.set(PATH, format!("{source}/{event}"));
             if call.set_payload(json!({ "room_id": room_id })).is_err() {
                 return;
             }
-            match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(call)).await {
+            let path = format!("{source}/{event}");
+            match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(path, call)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(PluginError::NotFound(_))) => {}
                 Ok(Err(error)) => {
@@ -1002,9 +1004,9 @@ impl Plugin for ChatPlugin {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!("[chat] 未知路由：{path}")))
     }
 

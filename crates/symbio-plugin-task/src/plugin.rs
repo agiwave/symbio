@@ -9,8 +9,7 @@ use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_TASK;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, PATH,
+    PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };
 
 use crate::config::TaskConfig;
@@ -63,9 +62,9 @@ impl Plugin for TaskPlugin {
     /// 本插件不占用路由面：行为 / 声明 / 段 / 贡献都走链接期收集。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[task] 本插件没有路由：{path}"
         )))

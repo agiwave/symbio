@@ -705,9 +705,9 @@ impl Plugin for PluginManagerPlugin {
     /// （更早已随 VDFS 下线）。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!("未知路径: {path}")))
     }
 

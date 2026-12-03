@@ -151,7 +151,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
  └─ model : Model
 ```
 
-- 共享的是**收集机制**：traverse 广播、上下文键（`PATH` + `OPTION_VISITOR`）、
+- 共享的是**收集机制**：traverse 广播、traverse 端点参数 + `OPTION_VISITOR` 键、
  失败降级（父插件缺失返回空收集器；单插件失败仅记日志）。
 - 不复用的是**产物语义**：能力是「可调用对象」，选项是「字段声明」。
  区分靠表的**行种分族**——`list(family::TOOL)`（LLM 工具协议）根本
@@ -181,7 +181,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 ### 5.3 贡献约定
 
-贡献方在 `traverse` 中按 `ctx[PATH] == TRAVERSE_AVAILABLE_OPTIONS` 判定是否贡献，
+贡献方在 `traverse` 中按 `path == TRAVERSE_AVAILABLE_OPTIONS`（traverse 的端点参数）判定是否贡献，
 随后：
 
 1. 算出**候选集**（枚举运行期数据源，如 agent 目录 / provider 表）；

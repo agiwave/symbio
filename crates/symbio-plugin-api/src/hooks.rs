@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::ROUTE_HOOK_FIRE;
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
-use symbio_platform::sdk::keys::{AGENT_ID, PATH};
+use symbio_platform::sdk::keys::AGENT_ID;
 
 /// Hook 事件枚举，用于在关键业务节点触发外部通知或拦截
 ///
@@ -152,13 +152,12 @@ pub async fn fire_hook(
     let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
 
     let hook_ctx = ctx.fork();
-    hook_ctx.set(PATH, ROUTE_HOOK_FIRE.to_string());
     let _ = hook_ctx.set_payload(serde_json::json!({
         "agent_id": agent_id,
         "event": serde_json::to_value(&event).unwrap_or(serde_json::json!({})),
     }));
 
-    match p.clone().route(hook_ctx).await {
+    match p.clone().route(ROUTE_HOOK_FIRE.to_string(), hook_ctx).await {
         Ok(resp) => match resp.get::<HookOutput>() {
             Ok(output) => output,
             // 插件在、但返回的东西不是钩子输出（版本不匹配 / 外部脚本吐了别的帧）：

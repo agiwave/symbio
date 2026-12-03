@@ -599,9 +599,9 @@ impl Plugin for AgentPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         // 会话存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
@@ -671,7 +671,7 @@ impl Plugin for AgentPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 群聊发言工具只在群聊轮出现：单人 Agent 对话没有房间可发。
@@ -686,9 +686,7 @@ impl Plugin for AgentPlugin {
         // 选项收集：会话作为选项宿主贡献「自有选项」（工作目录 / 风险等级 /
         // 运行模式）。与其它插件同构——命中 available_options 时才注册，
         // 经统一的 OPTION_VISITOR 收集器汇流。
-        if ctx.get(symbio_plugin_api::PATH).unwrap_or_default()
-            == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS
-        {
+        if path == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS {
             if let Some(visitor) = ctx.get(symbio_plugin_api::OPTION_VISITOR) {
                 for (order, field) in self.agent_option_fields() {
                     visitor.put(CapabilityRow::option(order, field)).await;
@@ -791,12 +789,11 @@ pub(crate) async fn root_addr(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<String, PluginError> {
     let call = ctx.fork();
-    call.set(
-        symbio_plugin_api::PATH,
-        symbio_plugin_api::routes::ROUTE_VDFS_ROOT.to_string(),
-    );
     call.set_payload(serde_json::json!({}))?;
-    let response = router.clone().route(call).await?;
+    let response = router
+        .clone()
+        .route(symbio_plugin_api::routes::ROUTE_VDFS_ROOT.to_string(), call)
+        .await?;
     let value = response
         .get::<Value>()
         .map_err(PluginError::InternalError)?;
@@ -817,12 +814,11 @@ pub(crate) async fn route_json(
     payload: Value,
 ) -> Result<Value, String> {
     let call = ctx.fork();
-    call.set(symbio_plugin_api::PATH, path.to_string());
     call.set(symbio_plugin_api::AGENT_ID, request_id.to_string());
     call.set_payload(payload).map_err(|e| e.to_string())?;
     let response = router
         .clone()
-        .route(call)
+        .route(path.to_string(), call)
         .await
         .map_err(|e| format!("{path} 调用失败：{e}"))?;
     let value = response

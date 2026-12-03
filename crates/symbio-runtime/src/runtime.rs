@@ -8,9 +8,9 @@ use symbio_platform::kernel::plugin::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
     PluginPayload, PluginPayloadWire, PluginSimpleRequest, PluginStopReason,
 };
-use symbio_platform::sdk::keys::{PATH, TRACE_ID};
+use symbio_platform::sdk::keys::TRACE_ID;
 use symbio_plugin_api::routes::{ROUTE_HOME_GET_HOMEDIR, ROUTE_HOME_RELOAD};
-use symbio_plugin_api::{SymbioKey, VdfsCaller, PLUGIN_FILE, VDFS_CALLER};
+use symbio_plugin_api::{SymbioKey, VdfsCaller, PLUGIN_FILE, PLUGIN_PATH_KEY, VDFS_CALLER};
 use tracing::{debug, error};
 
 use crate::root_factory::RootFactory;
@@ -105,7 +105,7 @@ impl InvokeDispatcher for RuntimeDispatcher {
         };
         let path = message
             .metadata
-            .get("path")
+            .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
         if caller == VdfsCaller::Model && !path.starts_with("vdfs/") && !is_worker_agent_route(path)
@@ -191,7 +191,7 @@ impl RuntimeHost {
         }
         let path = message
             .metadata
-            .get("path")
+            .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
@@ -208,10 +208,15 @@ impl RuntimeHost {
         context.set(VDFS_CALLER, caller);
         let is_reload = path == ROUTE_HOME_RELOAD;
         debug!(trace_id = %trace_id, path = %path, "RuntimeHost route");
-        let result = self.root.clone().route(context).await.map_err(|e| {
-            error!(trace_id = %trace_id, path = %path, error = %e, "RuntimeHost route failed");
-            e.to_string()
-        });
+        let result = self
+            .root
+            .clone()
+            .route(path.clone(), context)
+            .await
+            .map_err(|e| {
+                error!(trace_id = %trace_id, path = %path, error = %e, "RuntimeHost route failed");
+                e.to_string()
+            });
         if is_reload && result.is_ok() {
             if let Ok(info) = self.control(ROUTE_HOME_GET_HOMEDIR).await {
                 if let Some(home) = info.get("homedir").and_then(Value::as_str) {
@@ -230,7 +235,6 @@ impl RuntimeHost {
     async fn control(&self, path: &str) -> Result<Value, String> {
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
-        context.set(PATH, path.to_string());
         context.set(VDFS_CALLER, VdfsCaller::Manager);
         context
             .set_payload(json!({}))
@@ -238,7 +242,7 @@ impl RuntimeHost {
         let payload = self
             .root
             .clone()
-            .route(context)
+            .route(path.to_string(), context)
             .await
             .map_err(|error| error.to_string())?;
         payload.get::<Value>()
@@ -250,17 +254,16 @@ impl RuntimeHost {
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
         context.set(VDFS_CALLER, VdfsCaller::Manager);
-        context.set(
-            symbio_plugin_api::PATH,
-            symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE.to_string(),
-        );
         context
             .set_payload(json!({}))
             .map_err(|e| format!("构造事件订阅失败: {e}"))?;
         match self
             .root
             .clone()
-            .route(context)
+            .route(
+                symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE.to_string(),
+                context,
+            )
             .await
             .map_err(|e| e.to_string())?
         {

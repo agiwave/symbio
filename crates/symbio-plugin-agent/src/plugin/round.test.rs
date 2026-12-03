@@ -234,6 +234,7 @@ impl Plugin for RoundCollectingParent {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(symbio_platform::kernel::plugin::PluginError::NotFound(

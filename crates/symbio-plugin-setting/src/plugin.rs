@@ -25,8 +25,7 @@ use symbio_plugin_api::PLUGIN_ID_SETTING;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
     PluginConfigMount, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR, PATH,
-    TRAVERSE_AVAILABLE_TOOLS,
+    PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 use tokio::sync::RwLock;
 
@@ -125,9 +124,9 @@ impl Plugin for SettingPlugin {
     /// 路由入口：**无自有协议**——本插件的全部内容就是一份配置文档，走 VDFS。
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "setting 无自有协议路由 `{path}`：智能体配置一律经 VDFS 访问（{}）",
             symbio_plugin_api::absolute_addr(&ctx, symbio_plugin_api::PLUGIN_FILE)
@@ -136,12 +135,11 @@ impl Plugin for SettingPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(PATH).unwrap_or_default();
-        if sub_path != TRAVERSE_AVAILABLE_TOOLS {
-            return Err(PluginError::NotFound(format!("未知遍历路径: {sub_path}")));
+        if path != TRAVERSE_AVAILABLE_TOOLS {
+            return Err(PluginError::NotFound(format!("未知遍历路径: {path}")));
         }
 
         if let Some(visitor) = ctx.get(CAPABILITY_VISITOR) {

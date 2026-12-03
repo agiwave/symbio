@@ -11,14 +11,14 @@ use symbio_platform::kernel::plugin::{
     PluginMessageWire, PluginPayload, PluginPayloadWire, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::{AGENT_ID, PATH};
+use symbio_platform::sdk::keys::AGENT_ID;
 use symbio_plugin_api::routes::{
     ROUTE_AGENT_WORKER_READY, ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_ROOT, ROUTE_VDFS_WATCH,
 };
 use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 use symbio_plugin_api::{
     port_result, PortBindings, PortErrorClass, PortExecContext, PortExecutor, PortInput,
-    PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PORT_BINDINGS, VDFS_CALLER,
+    PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PLUGIN_PATH_KEY, PORT_BINDINGS, VDFS_CALLER,
 };
 use tokio::io::{stdin, stdout, AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -63,7 +63,6 @@ impl WorkerRecovery for PluginRecovery {
         let runtime = &self.runtime;
         let ctx = Arc::new(PluginSimpleRequest::new(None, None));
         crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), &runtime.homedir);
-        ctx.set(PATH, ROUTE_AGENT_WORKER_READY.to_string());
         ctx.set(AGENT_ID, worker.agent_id().to_string());
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         ctx.set_payload(json!({}))
@@ -72,7 +71,7 @@ impl WorkerRecovery for PluginRecovery {
         runtime
             .root
             .clone()
-            .route(ctx)
+            .route(ROUTE_AGENT_WORKER_READY.to_string(), ctx)
             .await
             .map_err(|error| WorkerError::Invalid(error.to_string()))?;
         let snapshot = reconcile_interrupted(&runtime.inbox, worker, &runtime.inbox.recover()?)?;
@@ -113,9 +112,15 @@ async fn route_message(
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     ctx.set(VDFS_CALLER, caller);
     install_worker_ports(&ctx, launcher);
+    let path = message
+        .metadata
+        .get(PLUGIN_PATH_KEY)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     match root
         .clone()
-        .route(ctx)
+        .route(path, ctx)
         .await
         .map_err(|error| error.to_string())?
     {
@@ -534,13 +539,12 @@ async fn worker_events(
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
     let ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    ctx.set(PATH, ROUTE_VDFS_ROOT.to_string());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     ctx.set_payload(json!({}))
         .map_err(|error| format!("构造 VDFS 根查询失败: {error}"))?;
     let payload = root
         .clone()
-        .route(ctx)
+        .route(ROUTE_VDFS_ROOT.to_string(), ctx)
         .await
         .map_err(|error| format!("查询 VDFS 根失败: {error}"))?;
     let root_addr = payload
@@ -556,23 +560,25 @@ async fn worker_events(
 
     let ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    ctx.set(PATH, ROUTE_VDFS_WATCH.to_string());
     ctx.set(AGENT_ID, worker.agent_id().to_string());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     ctx.set_payload(json!({ "path": address }))
         .map_err(|error| format!("构造会话 watch 失败: {error}"))?;
     root.clone()
-        .route(ctx)
+        .route(ROUTE_VDFS_WATCH.to_string(), ctx)
         .await
         .map_err(|error| format!("订阅会话变更失败: {error}"))?;
 
     let ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    ctx.set(PATH, ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     ctx.set_payload(json!({}))
         .map_err(|error| format!("构造事件订阅失败: {error}"))?;
-    match root.clone().route(ctx).await {
+    match root
+        .clone()
+        .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), ctx)
+        .await
+    {
         Ok(PluginPayload::Agent(channel)) => Ok(channel.rx),
         Ok(_) => Err("worker 事件订阅未返回会话通道".to_string()),
         Err(error) => Err(format!("worker 事件订阅失败: {error}")),

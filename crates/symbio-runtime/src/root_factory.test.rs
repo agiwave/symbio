@@ -1,10 +1,8 @@
 use super::*;
 use serde_json::json;
 use symbio_platform::kernel::plugin::{
-    Plugin, PluginChannel, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload,
+    Plugin, PluginChannel, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };
-use symbio_platform::sdk::keys::PATH;
 
 // 测试二进制不链接 vdfs 插件，路由测试需要一条测试专用根声明。
 symbio_plugin_api::inventory::submit! {
@@ -21,13 +19,14 @@ impl Plugin for TestRoot {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        match ctx.get(PATH).as_deref() {
-            Some(symbio_plugin_api::routes::ROUTE_VDFS_ROOT) => {
+        match path.as_str() {
+            symbio_plugin_api::routes::ROUTE_VDFS_ROOT => {
                 Ok(PluginPayload::new(&json!({ "path": ".test-vdfs-root" })))
             }
-            Some(symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE) => {
+            symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE => {
                 let (peer, _channel) = PluginChannel::pair(1);
                 Ok(PluginPayload::Agent(peer))
             }

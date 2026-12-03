@@ -25,7 +25,6 @@ fn ctx(
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
     symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     ctx.set(VDFS_PARENT_ADDR, parent_addr.to_string());
     let visitor = Arc::new(DefaultToolVisitor::new());
     ctx.set(
@@ -59,7 +58,10 @@ async fn system_instance_injects_the_host_memory() {
     std::fs::write(tmp.path().join(memory::MEMORY_FILE), "只改必要之处。").unwrap();
 
     let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
-    p.clone().traverse(String::new(), ctx).await.unwrap();
+    p.clone()
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(
@@ -96,7 +98,9 @@ async fn sub_agent_instance_injects_its_own_memory() {
         None,
         "@vfs/subagent/reviewer/memory",
     );
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(segs.len(), 1);
@@ -119,7 +123,10 @@ async fn empty_memory_injects_nothing_but_keeps_the_mount() {
     let p = plugin_in(tmp.path());
 
     let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
-    p.clone().traverse(String::new(), ctx).await.unwrap();
+    p.clone()
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
     assert!(
@@ -138,7 +145,9 @@ async fn no_workspace_injects_no_workspace_memory() {
     std::fs::write(tmp.path().join(memory::MEMORY_FILE), "智能体自己的记忆").unwrap();
 
     let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(
@@ -162,7 +171,9 @@ async fn empty_workspace_still_injects_the_empty_hint() {
         Some(ws.path().to_string_lossy().as_ref()),
         "@vfs/memory",
     );
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(segs.len(), 1, "智能体记忆为空省略，工作区腿空文件也注入");
@@ -196,7 +207,9 @@ async fn workspace_memory_is_injected_verbatim() {
         Some(ws.path().to_string_lossy().as_ref()),
         "@vfs/memory",
     );
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(segs.len(), 1);
@@ -229,7 +242,9 @@ async fn both_legs_inject_together() {
         Some(ws.path().to_string_lossy().as_ref()),
         "@vfs/memory",
     );
-    p.traverse(String::new(), ctx).await.unwrap();
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     let segs = capability_prompts(&*visitor).await;
     assert_eq!(
@@ -278,7 +293,10 @@ async fn disabled_workspace_skips_injection_but_keeps_the_mount() {
         Some(ws.path().to_string_lossy().as_ref()),
         "@vfs/memory",
     );
-    p.clone().traverse(String::new(), ctx).await.unwrap();
+    p.clone()
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
     assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
@@ -298,7 +316,10 @@ async fn disabled_agent_skips_injection_but_keeps_the_mount() {
     ));
 
     let (ctx, visitor) = ctx(Some(tmp.path()), None, "@vfs/memory");
-    p.clone().traverse(String::new(), ctx).await.unwrap();
+    p.clone()
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
+        .await
+        .unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
     assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
@@ -312,8 +333,10 @@ async fn plugin_has_no_own_routes() {
     let p = plugin_in(tmp.path());
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, "memory/whatever".to_string());
-    let err = p.route(ctx).await.unwrap_err();
+    let err = p
+        .route("memory/whatever".to_string(), ctx)
+        .await
+        .unwrap_err();
     assert!(
         format!("{err:?}").contains("VDFS"),
         "错误信息要指引到 VDFS：{err:?}"

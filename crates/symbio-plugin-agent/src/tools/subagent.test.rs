@@ -168,6 +168,7 @@ impl Plugin for StoredWorkdirParent {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("stored-workdir-test".into()))

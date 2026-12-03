@@ -15,7 +15,7 @@ use symbio_plugin_api::PLUGIN_ID_CONATION;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, CAPABILITY_VISITOR, PATH,
+    PluginPayload, CAPABILITY_VISITOR,
 };
 
 use crate::config::ConationConfig;
@@ -73,9 +73,9 @@ impl Plugin for ConationPlugin {
     /// 本插件不占用路由面：事实 / 视图 / 归宿行都走链接期收集。
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[conation] 本插件没有路由：{path}"
         )))

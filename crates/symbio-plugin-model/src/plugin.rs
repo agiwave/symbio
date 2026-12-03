@@ -988,9 +988,9 @@ impl Plugin for ModelPlugin {
     /// 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
         match path {
             // 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出
@@ -1018,7 +1018,7 @@ impl Plugin for ModelPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 模型能力纳入统一注册收集机制：与 local/web/mcp 插件注册工具同构。
@@ -1026,8 +1026,7 @@ impl Plugin for ModelPlugin {
         // （ctx[PROVIDER_ID] > default_provider_id > 首个 enabled），逐行写进
         // CAPABILITY_VISITOR 的**能力表**（生效位标在那一行上，见
         // `capability/model.rs`）；系统提示词注册在本插件名下（`PLUGIN_ID_MODEL`）。
-        let sub_path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
-        match sub_path.as_str() {
+        match path.as_str() {
             // 选项收集（与能力收集同一广播机制的第二通道）：贡献「Model」选择项
             symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS => {
                 self.contribute_options(&ctx).await;

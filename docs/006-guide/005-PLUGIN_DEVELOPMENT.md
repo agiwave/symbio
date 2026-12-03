@@ -82,7 +82,7 @@ use std::sync::Arc;
 use symbio_plugin_api::{
     CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PLUGIN_ID_MY_PLUGIN, CAPABILITY_VISITOR,
-    PATH, TRAVERSE_AVAILABLE_TOOLS,
+    TRAVERSE_AVAILABLE_TOOLS,
 };
 
 pub struct MyPlugin;
@@ -109,10 +109,10 @@ impl Plugin for MyPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 容器已剥掉插件前缀，`PATH` 是**相对臂**
-        let path = ctx.get(PATH).unwrap_or_default();
+        // 容器已剥掉插件前缀，`path` 是**相对臂**
         match path.as_str() {
             "greet" => {
                 let name = ctx.get(NAME).unwrap_or_default();
@@ -126,11 +126,10 @@ impl Plugin for MyPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 遍历路径同样读 `ctx` 的 `PATH`（容器传进来的第一个参数恒为空串）
-        let path = ctx.get(PATH).unwrap_or_default();
+        // 遍历端点就是 `path` 参数（宿主以 `traverse(TRAVERSE_*.to_string(), ctx)` 调用）
         if path == TRAVERSE_AVAILABLE_TOOLS {
             if let Some(visitor) = ctx.get(CAPABILITY_VISITOR) {
                 // 工具由**实例**提供：停用 ⇒ 不构造 ⇒ 工具从模型工具面消失。
@@ -275,12 +274,15 @@ plugin_author: me # 作者
 ```rust
 async fn route(
     self: Arc<Self>,
+    path: String,
     ctx: Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload>
 ```
 
+**参数**：
+- `path` - 目标路径（容器已剥掉插件前缀，是**相对臂**）
+
 **上下文键**：
-- `PATH` - 目标路径（容器已剥掉插件前缀，是**相对臂**）
 - `PLUGIN_PAYLOAD_KEY` - 请求数据（`plugin_payload::<T>(&ctx)` 取）
 - `WORKDIR` - 工作区路径
 - `AGENT_ID` - 会话 ID
@@ -303,7 +305,8 @@ async fn traverse(
 
 **用途**：`TRAVERSE_AVAILABLE_TOOLS` 广播时把工具 / 上下文段装进 `CAPABILITY_VISITOR`；
 `TRAVERSE_AVAILABLE_OPTIONS` 走平行的 `OPTION_VISITOR`。协议端点只有这两个常量，
-写别的字符串由 E-004 判红。第一个参数由容器传空串，实际子路径读 `ctx` 的 `PATH`。
+写别的字符串由 E-004 判红。端点值就是第一个参数 `path`：宿主以
+`traverse(TRAVERSE_AVAILABLE_*.to_string(), ctx)` 调用，插件直接比对参数。
 
 ---
 
@@ -314,9 +317,9 @@ async fn traverse(
 impl Plugin for MyContainer {
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let (current, sub_path) = path.split_once('/').unwrap_or((path.as_str(), ""));
 
         match current {
@@ -324,9 +327,8 @@ impl Plugin for MyContainer {
             _ => {
                 let children = self.children.read().await;
                 if let Some(child) = children.get(current) {
-                    let sub_ctx = ctx.fork();
-                    sub_ctx.set(PATH, sub_path);
-                    child.clone().route(sub_ctx).await
+                    // 容器剥掉本层前缀后，把余段作路径参数转发给下一跳
+                    child.clone().route(sub_path.to_string(), ctx).await
                 } else {
                     Err(PluginError::NotFound(format!("子插件不存在: {current}")))
                 }
@@ -345,6 +347,7 @@ use symbio_platform::kernel::exec::PluginChannel;
 
 async fn route(
     self: Arc<Self>,
+    path: String,
     ctx: Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let (my_channel, peer_channel) = PluginChannel::pair(64);
@@ -405,10 +408,12 @@ use symbio_platform::kernel::plugin::PluginSimpleRequest;
 async fn greet_returns_message() {
     let plugin = MyPlugin::build(Arc::new(PluginSimpleRequest::new(None, None)));
     let ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, "greet".to_string());
     ctx.set(NAME, "World".to_string());
 
-    let payload = plugin.route(ctx).await.expect("greet 应当成功");
+    let payload = plugin
+        .route("greet".to_string(), ctx)
+        .await
+        .expect("greet 应当成功");
     let data: serde_json::Value = payload.get().expect("应当是可序列化数据");
     assert_eq!(data["message"], "Hello, World!");
 }

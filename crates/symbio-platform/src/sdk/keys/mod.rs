@@ -2,8 +2,8 @@
 //!
 //! ## 键与值同住
 //!
-//! 一个键有两半：**类型**（`PathKey`，实现 [`SymbioKey`]）与**实例**（`PATH`，
-//! `ctx.get(&PATH)` 的凭据）。两半的放置规则是**同一条**：跟着值类型走——
+//! 一个键有两半：**类型**（`ModeKey`，实现 [`SymbioKey`]）与**实例**（`MODE`，
+//! `ctx.get(&MODE)` 的凭据）。两半的放置规则是**同一条**：跟着值类型走——
 //! 值类型属某个域，键就住那个域。已按此迁出的三批：
 //!
 //! | 键 | 值类型 | 现住 |
@@ -21,11 +21,11 @@
 //!
 //! | 形态 | 写成 | 例 |
 //! |---|---|---|
-//! | 键**类型**（`SymbioKey` 的实现） | `…Key`（**后缀**） | `PathKey` · `ConfigKey` |
-//! | 键**实例**（该类型的唯一实例） | **裸名** | `PATH` · `ID` · `CONFIG` |
+//! | 键**类型**（`SymbioKey` 的实现） | `…Key`（**后缀**） | `ModeKey` · `ConfigKey` |
+//! | 键**实例**（该类型的唯一实例） | **裸名** | `MODE` · `ID` · `CONFIG` |
 //!
 //! 后缀与裸名不是「风格不统一」，而是**有判别力**的一条规则：类型名带 `Key` 后缀
-//! ⇒ 归属本域一眼可辨；实例名不加前缀 ⇒ `ctx.get(&PATH)` 不会读成「键的键」
+//! ⇒ 归属本域一眼可辨；实例名不加前缀 ⇒ `ctx.get(&MODE)` 不会读成「键的键」
 //! （`ctx.get(&KEY_PATH)` 才是那个坏形态）。
 //!
 //! 新增时照上表选形态：先定类型（`XxxKey`），再给实例（裸名，直接描述语义）。
@@ -107,7 +107,6 @@ macro_rules! define_vdfs_key {
     };
 }
 
-define_string_key!(PathKey, PATH, "path");
 define_string_key!(WorkdirKey, WORKDIR, "workdir");
 define_string_key!(AgentIdKey, AGENT_ID, "agent_id");
 // 绑定的 Agent 档案 id（metadata 的 `agent_id`；空串 = 无绑定 ⇒ `agent/main`）。

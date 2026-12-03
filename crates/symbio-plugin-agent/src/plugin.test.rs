@@ -11,7 +11,6 @@
 use super::*;
 // 未装配容器时没有 PLUGIN_DIR，配置文件落盘目标指个临时目录
 use crate::test_dir;
-use symbio_plugin_api::PATH;
 
 /// 会话存储根**只**来自构造时父插件经 `PLUGIN_DIR` 告知的插件目录——
 /// **不读全局 homedir**（那在子智能体里会指错作用域）。
@@ -153,7 +152,7 @@ fn config_definition_covers_every_agent_config_field() {
 // ==================== 退役路由：不得被加回来 ====================
 //
 // 被测对象是 `Plugin::route` 的默认分支（`plugin.rs`），所以这里只造插件 + 一个
-// 带 `PATH` 的请求上下文：路由在碰任何存储之前就该报错，因此不给它独占存储根。
+// 带载荷的请求上下文（路径作 route 参数传入）：路由在碰任何存储之前就该报错，因此不给它独占存储根。
 
 /// 构造带 payload 的请求上下文（`PluginInvokeRequest::payload` 读的正是 `"payload"` 桶）。
 fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
@@ -180,9 +179,8 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
 async fn agent_clear_route_is_retired() {
     let p = Arc::new(AgentPlugin::new(None, AgentConfig::default(), test_dir()));
     let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
-    ctx.set(PATH, "clear".to_string());
 
-    let err = Plugin::route(p, ctx)
+    let err = Plugin::route(p, "clear".to_string(), ctx)
         .await
         .expect_err("agent/clear 已退役，不该再被解析");
 
@@ -232,9 +230,8 @@ async fn migrated_agent_routes_stay_retired() {
         ),
     ] {
         let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
-        ctx.set(PATH, path.to_string());
 
-        let err = Plugin::route(Arc::clone(&p), ctx)
+        let err = Plugin::route(Arc::clone(&p), path.to_string(), ctx)
             .await
             .expect_err("已退役的路由不该再被解析");
 

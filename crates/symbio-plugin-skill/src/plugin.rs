@@ -513,9 +513,9 @@ impl Plugin for SkillPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {
@@ -561,11 +561,10 @@ impl Plugin for SkillPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let sub_path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
-        if sub_path == TRAVERSE_AVAILABLE_TOOLS {
+        if path == TRAVERSE_AVAILABLE_TOOLS {
             let skills = self
                 .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &*ctx)
                 .await?;

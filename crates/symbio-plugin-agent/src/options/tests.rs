@@ -121,16 +121,16 @@ async fn agent_contributes_option_fields_to_the_visitor() {
     use symbio_platform::sdk::capability::capability_option_fields;
     use symbio_plugin_api::collectors::DefaultToolVisitor;
     use symbio_plugin_api::OPTION_VISITOR;
-    use symbio_plugin_api::PATH;
     use symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS;
 
     let p = Arc::new(plugin());
     let ctx = Arc::new(PluginSimpleRequest::new(None, None)).fork();
-    ctx.set(PATH, TRAVERSE_AVAILABLE_OPTIONS.to_string());
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(OPTION_VISITOR, visitor.clone());
 
-    p.traverse(String::new(), ctx).await.expect("traverse 成功");
+    p.traverse(TRAVERSE_AVAILABLE_OPTIONS.to_string(), ctx)
+        .await
+        .expect("traverse 成功");
 
     let keys: Vec<String> = capability_option_fields(&*visitor)
         .await

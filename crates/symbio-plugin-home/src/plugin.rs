@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, PATH, PLUGIN_DIR,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, PLUGIN_DIR,
     REQUIRED_PLUGINS,
 };
 use symbio_plugin_api::{PLUGIN_ID_COMPOSITE, PLUGIN_ID_HOME};
@@ -463,9 +463,9 @@ impl Plugin for HomePlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         match path {
@@ -558,10 +558,9 @@ impl Plugin for HomePlugin {
             };
 
             if let Some(plugin) = plugin_opt {
-                // 修改上下文路径并转发
+                // 剥掉本层前缀后随参数下传
                 let child_ctx = ctx.fork();
-                child_ctx.set(PATH, rest.to_string());
-                return plugin.route(child_ctx).await;
+                return plugin.route(rest.to_string(), child_ctx).await;
             }
         }
 
@@ -573,7 +572,7 @@ impl Plugin for HomePlugin {
 
         if let Some(worker) = worker_opt {
             // 注意：不剥离路径，直接将原始请求转发给 Agent
-            return worker.route(ctx).await;
+            return worker.route(path.to_string(), ctx).await;
         }
 
         Err(PluginError::NotFound(format!(
@@ -595,15 +594,10 @@ impl Plugin for HomePlugin {
                 .collect::<Vec<_>>()
         };
 
-        for (name, plugin) in instances {
-            let child_path = if path.is_empty() {
-                name.clone()
-            } else {
-                format!("{path}/{name}")
-            };
-
+        // 遍历端点原样下传：叶子插件用 path 参数自己判定是否参与收集
+        for (_name, plugin) in instances {
             let req_ctx = ctx.fork();
-            if let Ok(res) = plugin.traverse(child_path, req_ctx).await {
+            if let Ok(res) = plugin.traverse(path.clone(), req_ctx).await {
                 if let Ok(val) = res.get::<serde_json::Value>() {
                     if let Some(arr) = val.as_array() {
                         results.extend(arr.clone());

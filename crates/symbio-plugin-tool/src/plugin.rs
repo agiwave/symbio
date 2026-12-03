@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PATH, PLUGIN_ID_TOOL,
+    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PLUGIN_ID_TOOL,
 };
 
 use super::port::ToolPort;
@@ -39,9 +39,9 @@ impl Plugin for ToolPlugin {
 
     async fn route(
         self: Arc<Self>,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(PATH).unwrap_or_default();
         Err(PluginError::NotFound(format!(
             "[tool] 未知子命令: {path}（工具执行走端口提供者，不经 route）"
         )))

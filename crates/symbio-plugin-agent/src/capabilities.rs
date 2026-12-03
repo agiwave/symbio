@@ -48,8 +48,8 @@ use symbio_platform::kernel::plugin::{
 use symbio_platform::sdk::capability::{capability_init_error_bucket, CAPABILITY_ERRORS};
 use symbio_plugin_api::collectors::new_registry;
 use symbio_plugin_api::AgentScope;
+use symbio_plugin_api::BOUND_AGENT_ID;
 use symbio_plugin_api::OPTION_VISITOR;
-use symbio_plugin_api::{BOUND_AGENT_ID, PATH};
 use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 
 /// 向所有插件广播"贡献工具"，返回装配好的能力管理器。
@@ -88,7 +88,6 @@ pub async fn collect_capabilities(
     if let Some(scope) = agent_scope.map(str::trim).filter(|s| !s.is_empty()) {
         traverse_ctx.set(BOUND_AGENT_ID, scope.to_string());
     }
-    traverse_ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     traverse_ctx.set(symbio_plugin_api::CAPABILITY_VISITOR, manager.clone());
     // 端口收集容器：本次装配新建，插件在 traverse 里把绑定写进它。
     // 判重就在写入点上：同名再登记当场把该键转成不可执行并落错误桶，
@@ -114,7 +113,7 @@ pub async fn collect_capabilities(
 
     if let Err(e) = parent
         .clone()
-        .traverse(String::new(), traverse_ctx.clone())
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), traverse_ctx.clone())
         .await
     {
         symbio_plugin_api::plugin_warn!(
@@ -207,10 +206,13 @@ pub async fn collect_options(
     };
 
     let traverse_ctx = ctx.fork();
-    traverse_ctx.set(PATH, TRAVERSE_AVAILABLE_OPTIONS.to_string());
     traverse_ctx.set(OPTION_VISITOR, visitor.clone());
 
-    if let Err(e) = parent.clone().traverse(String::new(), traverse_ctx).await {
+    if let Err(e) = parent
+        .clone()
+        .traverse(TRAVERSE_AVAILABLE_OPTIONS.to_string(), traverse_ctx)
+        .await
+    {
         symbio_plugin_api::plugin_warn!(
             "agent",
             "collect_options: traverse 失败（选项集可能不完整）: {:?}",

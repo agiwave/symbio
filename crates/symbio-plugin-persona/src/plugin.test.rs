@@ -63,7 +63,6 @@ impl Registry for FakeRegistry {
 /// 可配置声明走 `CONFIGURABLE_VISITOR`——它们是两个键，只挂一个会静默少一样）
 fn ctx() -> (Arc<dyn PluginInvokeRequest>, Arc<FakeRegistry>) {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(PATH, TRAVERSE_AVAILABLE_TOOLS.to_string());
     let visitor = Arc::new(FakeRegistry::new());
     ctx.set(
         CAPABILITY_VISITOR,
@@ -93,7 +92,7 @@ fn with_persona(text: &str) -> PersonaConfig {
 /// 收集本插件这一轮交出的**提示词段**（段名, 正文）
 async fn segments_of(p: Arc<PersonaPlugin>) -> Vec<(String, String)> {
     let (ctx, visitor) = ctx();
-    p.traverse(String::new(), ctx)
+    p.traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
         .await
         .expect("traverse 必须成功");
     visitor
@@ -190,10 +189,9 @@ async fn clearing_config_removes_the_segment() {
 async fn route_is_always_not_found() {
     let tmp = TempDir::new().expect("临时目录");
     let c: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    c.set(PATH, "persona/tone".to_string());
 
     let r = plugin_in(tmp.path(), PersonaConfig::default())
-        .route(c)
+        .route("persona/tone".to_string(), c)
         .await;
     assert!(
         matches!(r, Err(PluginError::NotFound(_))),
@@ -205,10 +203,9 @@ async fn route_is_always_not_found() {
 async fn traverse_rejects_unknown_path() {
     let tmp = TempDir::new().expect("临时目录");
     let (ctx, _visitor) = ctx();
-    ctx.set(PATH, "available_options".to_string());
 
     let r = plugin_in(tmp.path(), PersonaConfig::default())
-        .traverse(String::new(), ctx)
+        .traverse("available_options".to_string(), ctx)
         .await;
     assert!(
         matches!(r, Err(PluginError::NotFound(_))),
@@ -222,7 +219,7 @@ async fn announces_its_config_document() {
     let tmp = TempDir::new().expect("临时目录");
     let (ctx, visitor) = ctx();
     plugin_in(tmp.path(), PersonaConfig::default())
-        .traverse(String::new(), ctx)
+        .traverse(TRAVERSE_AVAILABLE_TOOLS.to_string(), ctx)
         .await
         .expect("traverse");
 

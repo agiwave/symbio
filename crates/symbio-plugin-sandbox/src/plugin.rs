@@ -423,9 +423,9 @@ impl Plugin for SandboxPlugin {
 
     async fn route(
         self: Arc<Self>,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = ctx.get(symbio_plugin_api::PATH).unwrap_or_default();
         let path = path.strip_prefix('/').unwrap_or(&path);
         match path {
             // 控制：为指定沙箱档案保存一条受档案上限约束的永久授权。
@@ -497,7 +497,7 @@ impl Plugin for SandboxPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         if ctx.get(symbio_plugin_api::CONFIGURABLE_VISITOR).is_some()
@@ -512,11 +512,8 @@ impl Plugin for SandboxPlugin {
 
         // 选项收集广播：贡献 sandbox_id（唯一的会话安全选项，承接 mode/risk_level）。
         // 号段 70（见 agent::options 模块文档的号段约定）。
-        // ⚠️ 判定必须读 `ctx[PATH]`：traverse 的 `path` 参数是路由子命令（本插件不提供，
-        // 恒为空串），广播端点写在 ctx 上（与 agent / heartbeat 同一条协议）。
-        if ctx.get(symbio_plugin_api::PATH).unwrap_or_default()
-            == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS
-        {
+        // 广播端点由 traverse 的 `path` 参数携带（与 agent / heartbeat 同一条协议）。
+        if path == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS {
             if let Some(visitor) = ctx.get(symbio_plugin_api::OPTION_VISITOR) {
                 const ORDER: i32 = 70;
                 // guard 不能跨 await：拷出候选后立即释放。

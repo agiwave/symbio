@@ -4,7 +4,7 @@
 //! 簿记里，本插件的 `route` 只剩父容器转发与 `NotFound`。
 
 use super::*;
-use symbio_plugin_api::{PluginSimpleRequest, PATH};
+use symbio_plugin_api::PluginSimpleRequest;
 
 /// 按工具名走 `route` 一律 `NotFound`，不执行工具。
 ///
@@ -19,9 +19,8 @@ async fn route_does_not_execute_tools_by_name() {
     let plugin: Arc<dyn Plugin> = Arc::new(WebPlugin::new(None, WebConfig::default(), dir));
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(PluginSimpleRequest::from_parts(serde_json::json!({}), None));
-    ctx.set(PATH, "http_request".to_string());
 
-    let resp = plugin.route(ctx).await;
+    let resp = plugin.route("http_request".to_string(), ctx).await;
 
     assert!(
         matches!(resp, Err(PluginError::NotFound(_))),

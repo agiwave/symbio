@@ -140,6 +140,7 @@ impl Plugin for DuplicatePortParent {
 
     async fn route(
         self: Arc<Self>,
+        _path: String,
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<symbio_plugin_api::PluginPayload> {
         Err(PluginError::NotFound("duplicate-port".to_string()))
