@@ -87,6 +87,28 @@ test('V-003：允许 sdk → kernel/contract、contract → kernel；注释里�
   expectAudit(r, 0, [/✓ V-003/])
 })
 
+test('V-003：crate::{…} 分组、空白与别名不能绕过臂方向', () => {
+  const files = cleanTree()
+  files['crates/symbio-platform/src/kernel/mod.rs'] =
+    'use crate::{sdk::alpha::Alpha, contract::Nothing};\nuse crate :: deploy as generated;\n'
+  const r = audit(files)
+  expectAudit(r, 1, [
+    /V-003/,
+    /kernel 臂不得依赖 sdk 臂/,
+    /kernel 臂不得依赖 contract 臂/,
+    /kernel 臂不得依赖 deploy 臂/,
+  ])
+})
+
+test('V-003：只识别分组顶层臂，kernel::{sdk} 不是对 sdk 臂的依赖', () => {
+  const files = cleanTree()
+  files['crates/symbio-platform/src/kernel/sdk.rs'] = 'pub struct KernelSdkEntry;\n'
+  files['crates/symbio-platform/src/contract/mod.rs'] =
+    'use crate::kernel::{sdk as kernel_sdk};\n'
+  const r = audit(files)
+  expectAudit(r, 0, [/✓ V-003/])
+})
+
 test('注释里的路径不算边（否则文档链接会造假环）', () => {
   const files = cleanTree()
   // beta 已经用 alpha（真边）。这里只在**文档注释**里提到 beta：如果没剥注释，

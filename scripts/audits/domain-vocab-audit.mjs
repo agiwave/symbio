@@ -246,19 +246,59 @@ if (!fs.existsSync(ARM_DIR)) {
   console.error(red(`✗ 范围读不出：${path.relative(ROOT, ARM_DIR).replace(/\\/g, '/')} 不存在——臂间依赖没有输入（）`))
   process.exit(2)
 }
+/**
+ * 取出 `crate::<臂>` 直接路径，以及 `crate::{...}` use 树的**顶层**臂名。
+ *
+ * 只识别顶层分组项：`crate::kernel::{sdk}` 里的 `sdk` 是 kernel 模块内的条目，
+ * 不是对 sdk 臂的依赖。允许 `crate :: sdk` 的空白与 `sdk as host` 别名。
+ */
+function referencedArms(src) {
+  const found = new Set()
+  for (const m of src.matchAll(/\bcrate\s*::\s*(kernel|sdk|contract|deploy)\b/g)) {
+    found.add(m[1])
+  }
+  for (const m of src.matchAll(/\bcrate\s*::\s*\{/g)) {
+    const open = m.index + m[0].length - 1
+    let depth = 1
+    let close = open + 1
+    for (; close < src.length && depth > 0; close++) {
+      if (src[close] === '{') depth++
+      else if (src[close] === '}') depth--
+    }
+    if (depth !== 0) continue // 残缺源码交给编译器；审计不猜未闭合的 use 树
+    const body = src.slice(open + 1, close - 1)
+    let itemStart = 0
+    let nested = 0
+    const items = []
+    for (let i = 0; i <= body.length; i++) {
+      const ch = body[i]
+      if (ch === '{') nested++
+      else if (ch === '}') nested--
+      else if ((ch === ',' && nested === 0) || i === body.length) {
+        items.push(body.slice(itemStart, i))
+        itemStart = i + 1
+      }
+    }
+    for (const item of items) {
+      const top = item.trim().match(/^(?:r#)?(kernel|sdk|contract|deploy)\b/)
+      if (top) found.add(top[1])
+    }
+  }
+  return found
+}
+
 const armHits = new Set()
 for (const from of ARMS) {
   const dir = path.join(ARM_DIR, from)
   if (!fs.existsSync(dir)) continue // 回归夹具只造 sdk 臂；真仓的 ARM_DIR 已在上面校验
   for (const file of prodFiles(dir)) {
     const src = stripComments(fs.readFileSync(file, 'utf8'))
-    for (const m of src.matchAll(/\bcrate::(kernel|sdk|contract|deploy)::/g)) {
-      const to = m[1]
+    for (const to of referencedArms(src)) {
       if (to === from || ARM_ALLOWED.has(`${from}→${to}`)) continue
       const rel = path.relative(ROOT, file).replace(/\\/g, '/')
       if (armHits.has(`${rel}:${from}→${to}`)) continue
       armHits.add(`${rel}:${from}→${to}`)
-      report('V-003', rel, `${from} 臂不得依赖 ${to} 臂（ 前由 cargo 依赖图保证，现在由本判据保证）`)
+      report('V-003', rel, `${from} 臂不得依赖 ${to} 臂（合并为单 crate 后由本判据补回依赖方向）`)
     }
   }
 }
