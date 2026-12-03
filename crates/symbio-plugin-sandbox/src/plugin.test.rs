@@ -4,30 +4,44 @@
 
 use super::*;
 use symbio_plugin_api::collectors::ApprovalGrants;
-use symbio_plugin_api::{vdfs_context, PluginSimpleRequest, SymbioKey, TOOL_CALL_ID};
+use symbio_plugin_api::{
+    payload_as, vdfs_call, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
+    PluginSimpleRequest, SymbioKey, TOOL_CALL_ID,
+};
 
 fn ctx() -> Arc<dyn PluginInvokeRequest> {
     Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-fn management_ctx() -> VdfsContext {
+fn management_ctx() -> Arc<dyn PluginInvokeRequest> {
     let host = ctx();
     host.set(VDFS_CALLER, VdfsCaller::Manager);
-    vdfs_context(&host)
+    host
 }
 
-fn model_ctx() -> VdfsContext {
+fn model_ctx() -> Arc<dyn PluginInvokeRequest> {
     let host = ctx();
     host.set(VDFS_CALLER, VdfsCaller::Model);
     host.set(TOOL_CALL_ID, "model-call-1".to_string());
-    vdfs_context(&host)
+    host
 }
 
-fn control_ctx(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
+fn control_ctx(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
     let host = ctx();
     host.set(VDFS_CALLER, VdfsCaller::Manager);
     host.set_payload(payload).unwrap();
     host
+}
+
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+async fn vdfs(
+    plugin: Arc<SandboxPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+    payload: impl IntoPayload,
+) -> PluginInvokeResponse<PluginPayload> {
+    let plugin: Arc<dyn Plugin> = plugin;
+    vdfs_call(&plugin, path, payload, ctx).await
 }
 
 fn test_plugin() -> Arc<SandboxPlugin> {
@@ -190,19 +204,17 @@ async fn write_accepts_structured_json_fields() {
         // allowed_facts / blocked_tools 留空（前端省略）⇒ 空 HashMap
     })
     .to_string();
-    let resp = plugin
-        .dispatch(
-            &management_ctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(payload).with_create(),
-            },
-        )
-        .await
-        .expect("结构化字段必须能保存（留空 = 不限制）");
-    let VdfsResponse::Write(w) = resp else {
-        panic!("期望 Write 响应，实得：{resp:?}")
-    };
+    let resp = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "",
+        VdfsWriteRequest {
+            content: VdfsContent::text(payload).with_create(),
+        },
+    )
+    .await
+    .expect("结构化字段必须能保存（留空 = 不限制）");
+    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
     // 新建 id 由 provider 生成（与 mcp / skill 一致），不是 name 字段。
     let id = w.name.expect("匿名写必须回传生成的 id");
     plugin.reload().await;
@@ -224,27 +236,22 @@ async fn write_roundtrips_structured_json_fields() {
         "blocked_tools": { "dangerous_tool": { "blocked": true } },
     })
     .to_string();
-    let resp = plugin
-        .dispatch(
-            &management_ctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(payload).with_create(),
-            },
-        )
-        .await
-        .expect("结构化字段必须能保存");
-    let VdfsResponse::Write(w) = resp else {
-        panic!("期望 Write 响应，实得：{resp:?}")
-    };
+    let resp = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "",
+        VdfsWriteRequest {
+            content: VdfsContent::text(payload).with_create(),
+        },
+    )
+    .await
+    .expect("结构化字段必须能保存");
+    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
     let id = w.name.expect("匿名写必须回传生成的 id");
-    let read = plugin
-        .dispatch(&management_ctx(), &id, VdfsRequest::Read)
+    let read = vdfs(plugin.clone(), &management_ctx(), &id, ACTION_VDFS_READ)
         .await
         .expect("读回档案");
-    let VdfsResponse::Read(content) = read else {
-        panic!("期望 Read 响应，实得：{read:?}")
-    };
+    let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
     assert_eq!(
@@ -278,27 +285,22 @@ async fn write_roundtrips_rule_table() {
         ]
     })
     .to_string();
-    let resp = plugin
-        .dispatch(
-            &management_ctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(payload).with_create(),
-            },
-        )
-        .await
-        .expect("规则表格必须能保存");
-    let VdfsResponse::Write(w) = resp else {
-        panic!("期望 Write 响应，实得：{resp:?}")
-    };
+    let resp = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "",
+        VdfsWriteRequest {
+            content: VdfsContent::text(payload).with_create(),
+        },
+    )
+    .await
+    .expect("规则表格必须能保存");
+    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
     let id = w.name.expect("匿名写必须回传生成的 id");
-    let read = plugin
-        .dispatch(&management_ctx(), &id, VdfsRequest::Read)
+    let read = vdfs(plugin.clone(), &management_ctx(), &id, ACTION_VDFS_READ)
         .await
         .expect("读回档案");
-    let VdfsResponse::Read(content) = read else {
-        panic!("期望 Read 响应，实得：{read:?}")
-    };
+    let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
     let rules = value
@@ -371,16 +373,16 @@ async fn reload_is_transactional_and_retains_last_known_good_registry() {
 async fn failed_reload_rolls_back_management_write_and_reports_failure() {
     let plugin = test_plugin();
     plugin.reload().await;
-    plugin
-        .dispatch(
-            &management_ctx(),
-            "custom",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("before").to_string()).with_create(),
-            },
-        )
-        .await
-        .unwrap();
+    vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "custom",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("before").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap();
     let before = plugin.store().read_text("custom").await.unwrap();
     let version = plugin.registry.read().unwrap().version();
     let broken = plugin.store().entry_dir("broken").join(MANIFEST);
@@ -389,16 +391,16 @@ async fn failed_reload_rolls_back_management_write_and_reports_failure() {
         .unwrap();
     tokio::fs::write(&broken, "{not-json").await.unwrap();
 
-    let error = plugin
-        .dispatch(
-            &management_ctx(),
-            "custom",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("after").to_string()).with_create(),
-            },
-        )
-        .await
-        .unwrap_err();
+    let error = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "custom",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("after").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
     assert!(error.to_string().contains("已回滚"), "{error}");
     assert_eq!(plugin.store().read_text("custom").await.unwrap(), before);
     let registry = plugin.registry.read().unwrap();
@@ -411,16 +413,16 @@ async fn failed_reload_rolls_back_management_write_and_reports_failure() {
 async fn failed_reload_rolls_back_management_delete_and_copy() {
     let plugin = test_plugin();
     plugin.reload().await;
-    plugin
-        .dispatch(
-            &management_ctx(),
-            "victim",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
-            },
-        )
-        .await
-        .unwrap();
+    vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "victim",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap();
     let broken = plugin.store().entry_dir("broken").join(MANIFEST);
     tokio::fs::create_dir_all(broken.parent().unwrap())
         .await
@@ -428,28 +430,28 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
     tokio::fs::write(&broken, "{not-json").await.unwrap();
     let before = plugin.store().entries().await.unwrap().len();
 
-    let delete = plugin
-        .dispatch(
-            &management_ctx(),
-            "victim",
-            VdfsRequest::Delete { recursive: true },
-        )
-        .await
-        .unwrap_err();
+    let delete = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "victim",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .unwrap_err();
     assert!(delete.to_string().contains("已回滚"), "{delete}");
     assert!(plugin.store().exists("victim"));
 
-    let copy = plugin
-        .dispatch(
-            &management_ctx(),
-            "default",
-            VdfsRequest::Action {
-                action: crate::detail::ACTION_COPY.into(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap_err();
+    let copy = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "default",
+        VdfsActionRequest {
+            action: crate::detail::ACTION_COPY.into(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap_err();
     assert!(copy.to_string().contains("已回滚"), "{copy}");
     assert_eq!(plugin.store().entries().await.unwrap().len(), before);
 }
@@ -501,59 +503,58 @@ async fn unreadable_archive_also_retains_last_known_good_registry() {
 #[tokio::test]
 async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
     let plugin = test_plugin();
-    let denied = plugin
-        .dispatch(
-            &model_ctx(),
-            "model-profile",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("model-profile").to_string())
-                    .with_create(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(denied, VdfsError::Forbidden(_)));
+    let denied = vdfs(
+        plugin.clone(),
+        &model_ctx(),
+        "model-profile",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("model-profile").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(denied, PluginError::Forbidden(_)));
     assert!(!plugin.store().exists("model-profile"));
 
-    plugin
-        .dispatch(
-            &management_ctx(),
-            "victim",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
-            },
-        )
-        .await
-        .unwrap();
-    let denied = plugin
-        .dispatch(
-            &model_ctx(),
-            "victim",
-            VdfsRequest::Delete { recursive: true },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(denied, VdfsError::Forbidden(_)));
+    vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "victim",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap();
+    let denied = vdfs(
+        plugin.clone(),
+        &model_ctx(),
+        "victim",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(denied, PluginError::Forbidden(_)));
     assert!(plugin.store().exists("victim"));
 
-    let denied = plugin
-        .dispatch(
-            &model_ctx(),
-            "victim",
-            VdfsRequest::Action {
-                action: crate::detail::ACTION_COPY.into(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(denied, VdfsError::Forbidden(_)));
+    let denied = vdfs(
+        plugin.clone(),
+        &model_ctx(),
+        "victim",
+        VdfsActionRequest {
+            action: crate::detail::ACTION_COPY.into(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(denied, PluginError::Forbidden(_)));
 }
 
 #[tokio::test]
 async fn unknown_or_metadata_forged_caller_cannot_manage_profiles() {
     let plugin = test_plugin();
-    let unknown = vdfs_context(&ctx());
+    let unknown = ctx();
     assert!(matches!(
         ensure_management_context(&unknown),
         Err(VdfsError::Forbidden(_))
@@ -565,102 +566,103 @@ async fn unknown_or_metadata_forged_caller_cannot_manage_profiles() {
         serde_json::json!({}),
         Some(&metadata),
     ));
-    let denied = plugin
-        .dispatch(
-            &vdfs_context(&forged),
-            "forged",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("forged").to_string()).with_create(),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(denied, VdfsError::Forbidden(_)));
+    let denied = vdfs(
+        plugin.clone(),
+        &forged,
+        "forged",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("forged").to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(denied, PluginError::Forbidden(_)));
     assert!(!plugin.store().exists("forged"));
 }
 
 #[tokio::test]
 async fn management_context_can_write_and_delete_profiles() {
     let plugin = test_plugin();
-    plugin
-        .dispatch(
-            &management_ctx(),
-            "custom",
-            VdfsRequest::Write {
-                content: VdfsContent::text(valid_payload("custom").to_string()).with_create(),
-            },
-        )
-        .await
-        .expect("管理上下文应允许写入");
+    vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "custom",
+        VdfsWriteRequest {
+            content: VdfsContent::text(valid_payload("custom").to_string()).with_create(),
+        },
+    )
+    .await
+    .expect("管理上下文应允许写入");
     assert!(plugin.store().exists("custom"));
-    plugin
-        .dispatch(
-            &management_ctx(),
-            "custom",
-            VdfsRequest::Delete { recursive: true },
-        )
-        .await
-        .expect("管理上下文应允许删除");
+    vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "custom",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .expect("管理上下文应允许删除");
     assert!(!plugin.store().exists("custom"));
 
-    let action = plugin
-        .dispatch(
-            &management_ctx(),
-            "custom",
-            VdfsRequest::Action {
-                action: crate::detail::ACTION_COPY.into(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(!matches!(action, VdfsError::Forbidden(_)));
+    let action = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "custom",
+        VdfsActionRequest {
+            action: crate::detail::ACTION_COPY.into(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(!matches!(action, PluginError::Forbidden(_)));
 }
 
 #[tokio::test]
 async fn canonical_builtin_ids_are_protected_for_write_and_delete() {
     let plugin = test_plugin();
     for path in ["/strict.sandbox", "/ strict /", "default.sandbox"] {
-        let write = plugin
-            .dispatch(
-                &management_ctx(),
-                path,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(valid_payload("overwrite").to_string())
-                        .with_create(),
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(write, VdfsError::Forbidden(_)), "path={path}");
-        let delete = plugin
-            .dispatch(
-                &management_ctx(),
-                path,
-                VdfsRequest::Delete { recursive: true },
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(delete, VdfsError::Forbidden(_)), "path={path}");
+        let write = vdfs(
+            plugin.clone(),
+            &management_ctx(),
+            path,
+            VdfsWriteRequest {
+                content: VdfsContent::text(valid_payload("overwrite").to_string()).with_create(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(write, PluginError::Forbidden(_)), "path={path}");
+        let delete = vdfs(
+            plugin.clone(),
+            &management_ctx(),
+            path,
+            VdfsDeleteRequest { recursive: true },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(delete, PluginError::Forbidden(_)), "path={path}");
     }
 }
 
 #[tokio::test]
 async fn empty_write_is_a_validation_error_and_creates_nothing() {
     let plugin = test_plugin();
-    let error = plugin
-        .dispatch(
-            &management_ctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text("  \n").with_create(),
-            },
-        )
-        .await
-        .unwrap_err();
-    let VdfsError::Invalid(validation) = error else {
+    let error = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        "",
+        VdfsWriteRequest {
+            content: VdfsContent::text("  \n").with_create(),
+        },
+    )
+    .await
+    .unwrap_err();
+    let PluginError::ValidationError(text) = error else {
         panic!("空写入必须是校验错误：{error:?}")
     };
+    let validation: VdfsValidationError =
+        serde_json::from_str(&text).expect("字段级校验载荷可解析");
     assert!(validation
         .fields
         .iter()
@@ -721,19 +723,21 @@ async fn invalid_configs_return_field_paths_and_are_not_written() {
     ];
     for (payload, expected_field) in cases {
         let id = format!("bad-{}", symbio_providers::vdfs_auto_id(PLUGIN_ID_SANDBOX));
-        let error = plugin
-            .dispatch(
-                &management_ctx(),
-                &id,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(payload.to_string()).with_create(),
-                },
-            )
-            .await
-            .unwrap_err();
-        let VdfsError::Invalid(validation) = error else {
+        let error = vdfs(
+            plugin.clone(),
+            &management_ctx(),
+            &id,
+            VdfsWriteRequest {
+                content: VdfsContent::text(payload.to_string()).with_create(),
+            },
+        )
+        .await
+        .unwrap_err();
+        let PluginError::ValidationError(text) = error else {
             panic!("非法配置必须是校验错误：{error:?}")
         };
+        let validation: VdfsValidationError =
+            serde_json::from_str(&text).expect("字段级校验载荷可解析");
         assert!(
             validation
                 .fields
@@ -750,11 +754,11 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     let plugin = test_plugin();
     plugin.reload().await;
 
-    let host = control_ctx(serde_json::json!({
-        "profile_id":"default",
-        "tool":"shell",
-        "risk":"medium"
-    }));
+    let host = control_ctx(GrantRequest {
+        profile_id: Some("default".into()),
+        tool: "shell".into(),
+        risk: "medium".into(),
+    });
     host.set(VDFS_CALLER, VdfsCaller::Model);
     assert!(matches!(
         plugin.clone().route("grant".to_string(), host).await,
@@ -765,11 +769,11 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         .clone()
         .route(
             "grant".to_string(),
-            control_ctx(serde_json::json!({
-                "profile_id":"default",
-                "tool":"shell",
-                "risk":"medium"
-            })),
+            control_ctx(GrantRequest {
+                profile_id: Some("default".into()),
+                tool: "shell".into(),
+                risk: "medium".into(),
+            }),
         )
         .await
         .unwrap()
@@ -783,11 +787,11 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
             .clone()
             .route(
                 "grant".to_string(),
-                control_ctx(serde_json::json!({
-                    "profile_id":"default",
-                    "tool":"shell",
-                    "risk":"high"
-                })),
+                control_ctx(GrantRequest {
+                    profile_id: Some("default".into()),
+                    tool: "shell".into(),
+                    risk: "high".into(),
+                }),
             )
             .await,
         Err(PluginError::Forbidden(_))
@@ -797,11 +801,11 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
             .clone()
             .route(
                 "grant".to_string(),
-                control_ctx(serde_json::json!({
-                    "profile_id":"strict",
-                    "tool":"shell",
-                    "risk":"low"
-                })),
+                control_ctx(GrantRequest {
+                    profile_id: Some("strict".into()),
+                    tool: "shell".into(),
+                    risk: "low".into(),
+                }),
             )
             .await,
         Err(PluginError::Forbidden(_))
@@ -811,7 +815,10 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         .clone()
         .route(
             "revoke".to_string(),
-            control_ctx(serde_json::json!({"profile_id":"default","tool":"shell"})),
+            control_ctx(RevokeRequest {
+                profile_id: "default".into(),
+                tool: "shell".into(),
+            }),
         )
         .await
         .unwrap()

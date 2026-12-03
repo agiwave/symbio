@@ -27,22 +27,28 @@
 //! | 消费者 | 拿到的形态 |
 //! |---|---|
 //! | 其它插件要印一个可编辑地址（提示词里的「地址：…」） | **上下文父地址 + 相对地址**（`absolute_addr`）：转发时由容器写入，插件不持有根名 |
-//! | 前端要进入地址空间 | `vdfs/root`（[`symbio_plugin_api::routes::ROUTE_VDFS_ROOT`]）：**不给地址**就能列出根，回包里的 `path` 即根地址 |
+//! | 前端要进入地址空间 | `vdfs` + [`ACTION_VDFS_ROOT`]：**不给地址**就能列出根，回包里的 `path` 即根地址 |
 //!
 //! 「改挂载名」因此只需改本文件这一行。
 //!
 //! ## 为什么需要「口径」转换
 //!
-//! 虚拟层内部（容器注册的根及其下各 provider）是通用机制，provider 只认
-//! **自身子树内的相对路径**（core 不该知道宿主把根目录叫做什么）。所以本门面
-//! 在进出两处各做一次轻量映射：
+//! 虚拟层（组合容器）的 route 只认**自身子树内的相对路径**（容器不该知道宿主把
+//! 根目录叫做什么）。所以本门面在进出两处各做一次轻量映射：
 //!
 //! | 方向 | 映射 |
 //! |---|---|
 //! | 请求进入虚拟层 | `<根>` → `""`；`<根>/agent/x` → `agent/x` |
-//! | 结果回到消费者 | `agent/x` → `<根>/agent/x` |
+//! | 结果回到消费者 | `agent/x` → `<根>/agent/x`（只翻**已填的**条目地址） |
 //!
 //! 物理层不需要映射：它的地址本来就是根名之外的样子。
+//!
+//! ## 动作在 ctx 上
+//!
+//! 本门面是**纯分流**：动作标识（`vdfs.list` / `vdfs.stat` / …）住在请求 ctx 的
+//! 动作标记桶上（`payload_key()`），`addr` 是唯一需要翻译的坐标。虚拟半只对两类
+//! 动作加工：list 结果的条目地址翻展示口径；watch 的 sink 包一层展示口径翻译。
+//! 其余动作（含读 / 写 / 删 / 动作透传）原样递给根插件，一个字节都不碰。
 //!
 //! ## 本层不认识目录清单
 //!
@@ -50,14 +56,14 @@
 //! 新增一类资源不需要改动这里任何一行。
 
 use super::physical::PhysicalFs;
-use async_trait::async_trait;
 use std::path::PathBuf;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_has_parent_segment;
 use symbio_plugin_api::{
-    vdfs_has_parent_segment, DynVdfsProvider, VdfsChange, VdfsChangeSink, VdfsContext, VdfsError,
-    VdfsItem, VdfsProvider, VdfsResult,
+    payload_as, respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsError,
+    VdfsItem, VdfsListRequest, VdfsNode, VdfsResult, ACTION_VDFS_STAT, VDFS_SINK,
 };
-use symbio_plugin_api::{VdfsRequest, VdfsResponse};
 
 /// 虚拟根目录的字面名字：系统资源统一在此目录之下。
 ///
@@ -66,7 +72,7 @@ use symbio_plugin_api::{VdfsRequest, VdfsResponse};
 ///
 /// - 其它插件要印可编辑地址 → 用**上下文父地址**拼相对地址（core 的
 ///   `absolute_addr`，转发时容器已写入父地址），本插件之外无人认识这个名字；
-/// - 前端要进入地址空间 → `vdfs/root`（[`symbio_plugin_api::routes::ROUTE_VDFS_ROOT`]），
+/// - 前端要进入地址空间 → `vdfs` + [`ACTION_VDFS_ROOT`]，
 ///   回包里的 `path` 即根地址，前端把它当**运行期数据**持有。
 ///
 /// 根名同时经 `AddrRootDecl` 静态声明（编译期随二进制生效，容器装配子插件
@@ -155,23 +161,23 @@ pub fn to_display(root_rel: &str) -> String {
     symbio_plugin_api::join_addr(VDFS_ADDR_ROOT, root_rel)
 }
 
-/// 解析地址并路由（所有操作的共同第一步）
-fn route(raw: &str) -> VdfsResult<Half> {
-    Ok(half_of(&normalize_addr(raw)?))
-}
-
 /// 统一文件系统：虚拟根 + 物理磁盘，对外是一张脸
 pub struct UnifiedFs {
-    /// 虚拟层根（容器注册的 root 级 provider，树内相对路径）
-    virtual_root: DynVdfsProvider,
+    /// 虚拟层根（组合容器；`None` = 无容器登记，降级为空目录）
+    ///
+    /// 门面由 `resolve_fs` **按请求**构造（一次调用即丢弃），不跨插件重建存活；
+    /// 根实例来自能力行 / 父容器，不是缓存的兄弟引用（清除条件：门面若改为长驻，
+    /// 须改为调用时取根）。
+    // plugin-entry-allow E-007: 同上——按请求构造，不跨插件重建存活。
+    virtual_root: Option<Arc<dyn Plugin>>,
     /// 物理层（磁盘真实文件）
-    physical: DynVdfsProvider,
+    physical: Arc<PhysicalFs>,
 }
 
 impl UnifiedFs {
-    /// 为物理层注入宿主保护的存储根；绝对路径直读不得绕过虚拟 provider 的投影。
+    /// 为物理层注入宿主保护的存储根；绝对路径直读不得绕过虚拟层的投影。
     pub fn with_protected_roots(
-        virtual_root: DynVdfsProvider,
+        virtual_root: Option<Arc<dyn Plugin>>,
         protected_roots: Vec<PathBuf>,
     ) -> Self {
         Self::with_physical(
@@ -181,16 +187,30 @@ impl UnifiedFs {
     }
 
     /// 显式注入物理层（测试可换成内存实现）
-    pub fn with_physical(virtual_root: DynVdfsProvider, physical: DynVdfsProvider) -> Self {
+    pub fn with_physical(virtual_root: Option<Arc<dyn Plugin>>, physical: Arc<PhysicalFs>) -> Self {
         Self {
             virtual_root,
             physical,
         }
     }
 
+    /// 唯一入口：按地址前缀分流（虚拟 / 物理），动作标识与载荷都在 ctx 上。
+    pub async fn call(
+        &self,
+        action: &str,
+        addr: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let addr = normalize_addr(addr)?;
+        match half_of(&addr) {
+            Half::Virtual(v) => self.call_virtual(action, &v, ctx).await,
+            Half::Physical(p) => self.physical.call(action, &p, ctx).await,
+        }
+    }
+
     /// 树内口径 → 展示口径（`agent/x` → `.vdfsv2/agent/x`）。
     ///
-    /// **只改非空 `path`**：空 `path` 是「provider 未填」的信号，由访问层
+    /// **只改非空 `path`**：空 `path` 是「实现方未填」的信号，由访问层
     /// （`host::fill_paths`）按请求地址回填成 `<父地址>/<子名>`；若在这里把它
     /// 补成 `.vdfsv2`，信号即被破坏，子节点会被错认成根。
     ///
@@ -203,101 +223,50 @@ impl UnifiedFs {
             }
         }
     }
-}
 
-#[async_trait]
-impl VdfsProvider for UnifiedFs {
-    /// 唯一入口：按 `path` 前缀分流（虚拟 / 物理），再把请求整体递下去。
-    ///
-    /// 请求载荷里没有地址字段（见 `VdfsRequest` 的「没有 `Move`」一节），所以
-    /// 本层只需翻译 `path` 这一个地址。
-    async fn dispatch(
+    /// 虚拟半的派发：树内相对地址递给根插件（组合容器）。
+    async fn call_virtual(
         &self,
-        ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match route(path)? {
-            Half::Virtual(v) => self.dispatch_virtual(ctx, &v, req).await,
-            Half::Physical(p) => self.physical.dispatch(ctx, &p, req).await,
-        }
-    }
-}
-
-impl UnifiedFs {
-    /// 虚拟半的派发：树内相对路径递给虚拟根，结果的**条目地址**翻回展示口径。
-    ///
-    /// **只翻译已填的**：空 `path` 是「provider 未填」的信号，由访问层
-    /// （`host::fill_paths`）按请求地址回填；若在这里把它补成 `.vdfsv2`，
-    /// 信号即被破坏，子节点会被错认成根。
-    async fn dispatch_virtual(
-        &self,
-        ctx: &VdfsContext,
+        action: &str,
         rel: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        let root = &self.virtual_root;
-        match req {
-            VdfsRequest::List { .. } => {
-                let mut items = root
-                    .dispatch(ctx, rel, VdfsRequest::List {})
-                    .await?
-                    .into_list()
-                    .ok_or_else(|| VdfsError::internal("响应类型不匹配"))?;
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        // 虚拟层降级用的空语义（无容器登记时）：自身目录可列出（内容为空）、
+        // 可 stat，其余地址一律 `NotFound`——「系统没有资源」与「资源为空」表现
+        // 一致，消费者无需为「没有容器」写第二条分支。
+        let Some(root) = self.virtual_root.clone() else {
+            return match action {
+                VdfsListRequest::ACTION_KEY if rel.is_empty() => respond(&Vec::<VdfsItem>::new()),
+                ACTION_VDFS_STAT if rel.is_empty() => {
+                    respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE))
+                }
+                _ => Err(VdfsError::not_found(rel).into()),
+            };
+        };
+
+        match action {
+            // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
+            VdfsListRequest::ACTION_KEY => {
+                let mut items =
+                    payload_as::<Vec<VdfsItem>>(root.route(rel.to_string(), ctx.clone()).await?)?;
                 self.retag(&mut items);
-                Ok(VdfsResponse::List(items))
+                respond(&items)
             }
-            VdfsRequest::Stat => {
-                let n = root
-                    .dispatch(ctx, rel, VdfsRequest::Stat)
-                    .await?
-                    .into_stat()
-                    .ok_or_else(|| VdfsError::internal("响应类型不匹配"))?;
-                Ok(VdfsResponse::Stat(n))
+            // watch：事件路径补成展示地址——订阅者看到的坐标系与请求时一致。
+            // `map_paths` 一次覆盖全部路径（含载荷内的），不逐字段重建。
+            // sink 经 ctx 键下传（组合容器转发时还会再包一层补挂载名）。
+            symbio_plugin_api::ACTION_VDFS_WATCH => {
+                let sub = ctx.fork();
+                if let Some(sink) = ctx.get(VDFS_SINK) {
+                    let wrapped: VdfsChangeSink =
+                        Arc::new(move |c: VdfsChange| sink(c.map_paths(to_display)));
+                    sub.set(VDFS_SINK, wrapped);
+                }
+                root.route(rel.to_string(), sub).await
             }
-            VdfsRequest::Read => {
-                let c = root
-                    .dispatch(ctx, rel, VdfsRequest::Read)
-                    .await?
-                    .into_read()
-                    .ok_or_else(|| VdfsError::internal("响应类型不匹配"))?;
-                Ok(VdfsResponse::Read(c))
-            }
-            VdfsRequest::Write { content } => {
-                let r = root
-                    .dispatch(ctx, rel, VdfsRequest::Write { content })
-                    .await?
-                    .into_write()
-                    .ok_or_else(|| VdfsError::internal("响应类型不匹配"))?;
-                Ok(VdfsResponse::Write(r))
-            }
-            VdfsRequest::Delete { recursive } => {
-                root.dispatch(ctx, rel, VdfsRequest::Delete { recursive })
-                    .await?;
-                Ok(VdfsResponse::Unit)
-            }
-            VdfsRequest::Mkdir => {
-                root.dispatch(ctx, rel, VdfsRequest::Mkdir).await?;
-                Ok(VdfsResponse::Unit)
-            }
-            VdfsRequest::Action { action, payload } => {
-                root.dispatch(ctx, rel, VdfsRequest::Action { action, payload })
-                    .await
-            }
-            VdfsRequest::Watch { sink } => {
-                // 只有虚拟层的资源会自发变更。事件路径补成展示地址——订阅者看到的
-                // 坐标系与请求时一致。`map_paths` 一次覆盖全部路径（含载荷内的），
-                // 不逐字段重建。
-                let wrapped: VdfsChangeSink =
-                    Arc::new(move |c: VdfsChange| sink(c.map_paths(to_display)));
-                root.dispatch(ctx, rel, VdfsRequest::Watch { sink: wrapped })
-                    .await?;
-                Ok(VdfsResponse::Unit)
-            }
-            VdfsRequest::Unwatch => {
-                root.dispatch(ctx, rel, VdfsRequest::Unwatch).await?;
-                Ok(VdfsResponse::Unit)
-            }
+            // 其余动作（stat / read / write / delete / mkdir / action / unwatch）
+            // 原样递给根插件：动作与载荷都在 ctx 上，本层无可翻译者。
+            _ => root.route(rel.to_string(), ctx.clone()).await,
         }
     }
 }

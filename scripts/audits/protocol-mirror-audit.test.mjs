@@ -151,14 +151,13 @@ const PROTOCOL_RS_SRC = [
 ].join('\n')
 
 /**
- * 跨插件可见的路由常量源（宿主的 `routes.rs`）。
+ * 后端契约模块：动作标识的单一真相。
  *
- * `vdfs/root` / `vdfs/watch` / `vdfs/unwatch` 三个路由**跨插件可见**，故常量归宿主的
- * `routes.rs` 且按「一域一前缀」改名 `ROUTE_VDFS_*`——它们不再住在 vdfs 插件里，前端仍按
- * `VDFS_*` 镜像，因此别名目标指向本文件（见 `protocol-mirror-audit.mjs` 的 `ALIASES`）。
+ * 「地址 + 动作」信封下，前端按 `VDFS_ACT_*` 镜像后端的 `ACTION_VDFS_*`——名字不同，
+ * 故由 `protocol-mirror-audit.mjs` 的 `ALIASES` 显式登记、指向本文件。
  */
-const ROUTE_RS_SRC = [
-  'pub const ROUTE_VDFS_ROOT: &str = "vdfs/root";',
+const CONTRACT_MOD_RS_SRC = [
+  'pub const ACTION_VDFS_ROOT: &str = "vdfs.root";',
 ].join('\n')
 
 /** 后端 vdfs 词表（A 组的另一常量源；词表常量住在 `vdfs/words.rs`） */
@@ -184,14 +183,14 @@ const VDFS_TYPES_RS = {
     rsStruct('VdfsFieldError', 'field', 'message'),
     rsStruct('VdfsValidationError', 'message', 'fields'),
   ].join('\n'),
-  'crates/symbio-platform/src/kernel/vdfs/request.rs': [rsStruct('VdfsWriteResponse', 'path', 'created')].join('\n'),
+  'crates/symbio-platform/src/contract/vdfs_write.rs': [rsStruct('VdfsWriteResponse', 'name', 'created')].join('\n'),
   'crates/symbio-platform/src/kernel/vdfs/change.rs': [rsStruct('VdfsChange', 'path', 'change')].join('\n'),
 }
 
 /** 前端 vdfs.ts：只放后端有对应协议词 / 字段的——多放一个就命中「未登记」检查 */
 const VDFS_TS_SRC = [
   "export const VDFS_LIST = 'vdfs/list'",
-  "export const VDFS_ROOT_OP = 'vdfs/root'",
+  "export const VDFS_ACT_ROOT = 'vdfs.root'",
   "export const VDFS_EVENT_KIND = 'vdfs'",
   "export const VDFS_KIND_MESSAGES = 'messages'",
   "export const VDFS_EXT_AGENT = 'agent'",
@@ -203,7 +202,7 @@ const VDFS_TS_SRC = [
   tsIface('VdfsAccess', 'read', 'write'),
   tsIface('VdfsContent', 'path', 'text'),
   tsIface('VdfsNewType', 'ext', 'title'),
-  tsIface('VdfsWriteResponse', 'path', 'created'),
+  tsIface('VdfsWriteResponse', 'name', 'created'),
   tsIface('VdfsFieldError', 'field', 'message'),
   tsIface('VdfsValidationError', 'message', 'fields'),
 ].join('\n')
@@ -471,7 +470,9 @@ const BASE = {
   'crates/symbio-platform/src/kernel/vdfs/words.rs': VDFS_WORDS_RS_SRC,
   ...VDFS_TYPES_RS,
   'crates/symbio-plugin-vdfs/src/protocol.rs': PROTOCOL_RS_SRC,
-  'crates/symbio-plugin-api/src/routes.rs': ROUTE_RS_SRC,
+  'crates/symbio-platform/src/contract/mod.rs': CONTRACT_MOD_RS_SRC,
+  // A 组的第三个常量源：节点动作词表随「地址 + 动作」契约迁入 contract
+  'crates/symbio-platform/src/contract/vdfs_action.rs': 'pub const VDFS_ACTION_TEST: &str = "test";',
   // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/vdfs.ts`
   'crates/symbio-platform/src/contract/event_bus.rs':
     '// Corresponding Frontend: packages/ui/src/schemas/vdfs.ts\npub const EVENT_BUS_KIND_VDFS: &str = "vdfs";\n',
@@ -576,16 +577,16 @@ test('后端改了 op 路由（自动发现，无需登记）→ 变红', () => 
   assert.match(r.stdout, /VDFS_LIST/)
 })
 
-test('后端改了别名目标（`ROUTE_VDFS_ROOT`）→ 变红，且报出别名关系', () => {
-  // 别名目标住在宿主的 `routes.rs`（跨插件可见的路由归宿主的地址模块）。
+test('后端改了别名目标（`ACTION_VDFS_ROOT`）→ 变红，且报出别名关系', () => {
+  // 别名目标住在契约层：前端 `VDFS_ACT_*` 镜像后端 `ACTION_VDFS_*`（名字不同，登记在 ALIASES）。
   const r = mirror({
-    'crates/symbio-plugin-api/src/routes.rs': [
-      'pub const ROUTE_VDFS_ROOT: &str = "vdfs/rooted";',
+    'crates/symbio-platform/src/contract/mod.rs': [
+      'pub const ACTION_VDFS_ROOT: &str = "vdfs.rooted";',
     ].join('\n'),
   })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_ROOT_OP/)
-  assert.match(r.stdout, /ROUTE_VDFS_ROOT/)
+  assert.match(r.stdout, /VDFS_ACT_ROOT/)
+  assert.match(r.stdout, /ACTION_VDFS_ROOT/)
 })
 
 test('前端持有后端没有的 VDFS_* 常量且未登记 → 变红（不许静默漏网）', () => {

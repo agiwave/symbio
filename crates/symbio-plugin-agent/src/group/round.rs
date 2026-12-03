@@ -4,15 +4,16 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use symbio_platform::kernel::vdfs::VdfsContent;
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
 use symbio_plugin_api::events::{
     EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_MESSAGE_ADDED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
-use symbio_plugin_api::routes::{ROUTE_VDFS_LIST, ROUTE_VDFS_MKDIR, ROUTE_VDFS_WRITE};
 use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
+use symbio_plugin_api::{vdfs_call, VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse};
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
     PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, BOUND_AGENT_ID,
@@ -313,14 +314,16 @@ impl VdfsSink {
         ctx: Arc<dyn PluginInvokeRequest>,
         dir: String,
     ) -> Result<Self, String> {
-        route_json(
+        // 房间扩展目录归群聊插件：先建目录（key-only mkdir 动作），再按既有
+        // 条目续号。`dir` 是含根名的绝对地址 ⇒ route 路径要带 `vdfs/` 前门前缀。
+        vdfs_call(
             &router,
+            &format!("vdfs/{dir}"),
+            symbio_plugin_api::ACTION_VDFS_MKDIR,
             &ctx,
-            ROUTE_VDFS_MKDIR,
-            "agent-work",
-            json!({ "path": dir }),
         )
-        .await?;
+        .await
+        .map_err(|e| format!("vdfs/mkdir 调用失败：{e}"))?;
         let next = next_work_index(&router, &ctx, &dir).await?;
         Ok(Self {
             router,
@@ -341,15 +344,14 @@ impl NodeSink for VdfsSink {
 
     async fn write(&self, index: usize, node: &ChatNode) -> Result<(), String> {
         let path = format!("{}/{index:08}.message", self.dir);
-        route_json(
+        let body = serde_json::to_string(node).map_err(|e| e.to_string())?;
+        super::call_vdfs::<VdfsWriteResponse>(
             &self.router,
             &self.ctx,
-            ROUTE_VDFS_WRITE,
-            "agent-work",
-            json!({
-                "path": path,
-                "text": serde_json::to_string(node).map_err(|e| e.to_string())?,
-            }),
+            &path,
+            VdfsWriteRequest {
+                content: VdfsContent::text(body),
+            },
         )
         .await?;
         Ok(())
@@ -717,55 +719,22 @@ async fn next_work_index(
     ctx: &Arc<dyn PluginInvokeRequest>,
     path: &str,
 ) -> Result<usize, String> {
-    let value = route_json(
+    // 走的是**入口信封**（`vdfs.list` 在访问层回答 `VdfsListResponse`），
+    // 不是裸清单——地址是含根名的绝对地址，必然经过 vdfs 前门。
+    let listed = super::call_vdfs::<symbio_plugin_api::VdfsListResponse>(
         router,
         ctx,
-        ROUTE_VDFS_LIST,
-        "agent-work",
-        json!({ "path": path }),
+        path,
+        VdfsListRequest::default(),
     )
     .await?;
-    Ok(value
-        .get("items")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.get("name").and_then(Value::as_str))
-                .filter_map(|name| name.strip_suffix(".message"))
-                .filter_map(|index| index.parse::<usize>().ok())
-                .max()
-                .unwrap_or(0)
-        })
+    Ok(listed
+        .items
+        .iter()
+        .filter_map(|item| item.node.name.strip_suffix(".message"))
+        .filter_map(|index| index.parse::<usize>().ok())
+        .max()
         .unwrap_or(0))
-}
-
-async fn route_json(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    path: &str,
-    request_id: &str,
-    payload: Value,
-) -> Result<Value, String> {
-    let call = ctx.fork();
-    call.set_payload(payload).map_err(|e| e.to_string())?;
-    let response = router
-        .clone()
-        .route(path.to_string(), call)
-        .await
-        .map_err(|e| format!("{path} 调用失败：{e}"))?;
-    let value = response
-        .get::<Value>()
-        .map_err(|e| format!("{path} 响应解析失败：{e}"))?;
-    if let Some(error) = value
-        .get("error")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    {
-        return Err(format!("{path} 未成功：{error}"));
-    }
-    let _ = request_id;
-    Ok(value)
 }
 
 #[cfg(test)]

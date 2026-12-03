@@ -171,7 +171,9 @@ impl GatewayIngress {
             .get(TRACE_ID.name())
             .and_then(Value::as_str)
             .unwrap_or("-");
-        if self.readonly && !is_readonly_allowed(path, &message.payload) {
+        // 动作标识住在 metadata 上（新「地址+动作」信封）——授权分流按它判，
+        // 载荷只是契约字段，给载荷判不出读写。
+        if self.readonly && !is_readonly_allowed(path, &message.metadata) {
             warn!(trace_id = %trace_id, path = %path, "只读模式下拒绝调用");
             return Err(format!("只读模式下禁止调用: {path}"));
         }
@@ -206,9 +208,6 @@ impl GatewayIngress {
         };
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         context.set(VDFS_CALLER, caller);
-        context
-            .set_payload(serde_json::json!({}))
-            .map_err(|error| error.to_string())?;
         match self
             .parent
             .clone()

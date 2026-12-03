@@ -213,28 +213,27 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */
     const send = async (aid, text) => {
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
       // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
       // 两个会话若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
       const workdir = join(hd.workdir, aid);
       mkdirSync(workdir, { recursive: true });
-      const created = await cli.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({ metadata: { workdir, mode: 'auto', risk_level: 'medium' } }),
-      });
+      const created = await cli.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({ metadata: { workdir, mode: 'auto', risk_level: 'medium' } }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
-      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      const w = await cli.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
     /** 会话节点：调度器看到的同一份 status / updated_at / metadata（公开 list 出口）。 */
     const agentNodeOf = async (aid) => {
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const listed = await cli.invoke('vdfs/list', { path: `${root.replace(/\/+$/, '')}/agent` });
+      const listed = await cli.vdfsInvoke(`${root.replace(/\/+$/, '')}/agent`, 'vdfs.list');
       assertEq(listed.status, 200, `列会话清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);
       return (listed.body?.data?.items ?? []).find((node) => node.name === aid) ?? null;
     };

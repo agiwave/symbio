@@ -61,9 +61,9 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.invoke('vdfs/root', {}), 'vdfs/root').path;
+      const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
       const mount = `${root.replace(/\/+$/, '')}/model`;
-      const before = (dataOf(await cli.invoke('vdfs/list', { path: mount }), 'list before').items ?? [])
+      const before = (dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), 'list before').items ?? [])
         .map((item) => item.path)
         .sort();
 
@@ -78,7 +78,7 @@ export default defineCase(
           skip_validation: true,
         };
         const result = dataOf(
-          await cli.invoke('vdfs/action', { path: mount, action: 'test', payload }),
+          await cli.vdfsInvoke(mount, 'vdfs.action', { action: 'test', payload }),
           `${protocol} test`,
         );
         assertEq(result.ok, true, `${protocol} 草稿测试应通过（${result.message}）`);
@@ -91,18 +91,17 @@ export default defineCase(
         assert(result.message.includes(protocol), `${protocol} 提示应含协议 id`);
       }
 
-      const failed = dataOf(await cli.invoke('vdfs/action', {
-        path: mount,
-        action: 'test',
-        payload: {
+      const failed = dataOf(await cli.vdfsInvoke(
+        mount,
+        'vdfs.action',
+        { action: 'test', payload: {
           ...providerConfig(port, { api_protocol: 'not-a-protocol' }),
           skip_validation: true,
-        },
-      }), 'invalid protocol');
+        } }), 'invalid protocol');
       assertEq(failed.ok, false, '未知协议必须给出失败回执');
       assert(failed.message.includes('not-a-protocol'), '失败原因必须保留协议词');
 
-      const after = (dataOf(await cli.invoke('vdfs/list', { path: mount }), 'list after').items ?? [])
+      const after = (dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), 'list after').items ?? [])
         .map((item) => item.path)
         .sort();
       assertEq(after, before, '草稿测试无论成功失败都不得落盘');

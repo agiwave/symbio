@@ -14,9 +14,11 @@ use std::sync::{Arc, Weak};
 use symbio_plugin_api::collectors::{ApprovalEffect, ApprovalSummary, FactsOf, RiskOf};
 use symbio_plugin_api::PLUGIN_ID_LOCAL;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, CapabilityMeta, CapabilityRiskLevel, Plugin, PluginConfigFile, PluginDir,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, PortExecutor,
+    plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, CapabilityRiskLevel, Plugin,
+    PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PortExecutor, VdfsAccess, VdfsCaller,
+    VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsResult, VdfsWriteRequest,
+    VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT, PLUGIN_FILE, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption, DetailSection};
 use tokio::sync::RwLock;
@@ -308,14 +310,21 @@ impl LocalPlugin {
     }
 }
 
+/// 配置正文只对管理界面开放（与机制侧 `ensure_config_manager` 同一条判据，改读新上下文）。
+fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) == Some(VdfsCaller::Manager) {
+        Ok(())
+    } else {
+        Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ))
+    }
+}
+
 #[async_trait]
 impl Plugin for LocalPlugin {
     fn meta(&self) -> PluginMeta {
         Self::metadata()
-    }
-
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
     }
 
     async fn route(
@@ -323,6 +332,11 @@ impl Plugin for LocalPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // vdfs 动作（ctx 标记桶以 `vdfs.` 起头）：`path` 是子树内相对地址（"" = 插件根）
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
+
         if path.starts_with('/') {
             // 绝对地址不归本插件管：原样回传父容器（不剥前缀）
             if let Some(parent) = self.get_parent().await {
@@ -370,27 +384,78 @@ impl Plugin for LocalPlugin {
     }
 }
 
+impl LocalPlugin {
+    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    ///
+    /// 本插件在 VDFS 上的全部内容 = 一份配置文档（`<根>/local/PLUGIN.yml`）：
+    /// 空 path 列 / stat 出这份文档的入口，读写打在 `PLUGIN.yml` 上——与配置挂载点
+    /// 四臂骨架的语义逐字一致，改走「地址 + Action」装配。
+    async fn handle_vdfs(
+        &self,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let file = &self.config_file;
+        let slot = &self.config;
+        let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
+        match ctx.payload_key().as_deref() {
+            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
+            Some(VdfsListRequest::ACTION_KEY) => {
+                if path.is_empty() {
+                    return respond(&vec![VdfsItem::new(file.node())]);
+                }
+                Err(
+                    VdfsError::not_found(format!("{MOUNT_TITLE}是配置挂载点，没有子项：{path}"))
+                        .into(),
+                )
+            }
+            // 自身根：名字留空——存储侧不知道自己的挂载名，由使用方回填
+            Some(ACTION_VDFS_STAT) => {
+                if path.is_empty() {
+                    return respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST));
+                }
+                if path == PLUGIN_FILE {
+                    return respond(&file.node());
+                }
+                Err(not_found())
+            }
+            Some(ACTION_VDFS_READ) => {
+                if path == PLUGIN_FILE {
+                    ensure_manager(ctx)?;
+                    return respond(&file.read(slot).await?);
+                }
+                Err(not_found())
+            }
+            // 写 = 配置的唯一写入路径：校验 → 原子落盘 → 发布内存 → 广播；
+            // 副作用（策略热更）在 apply 之后
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                if path == PLUGIN_FILE {
+                    ensure_manager(ctx)?;
+                    let req = ctx.payload::<VdfsWriteRequest>()?;
+                    let resp: VdfsWriteResponse = file.apply(slot, &req.content).await?;
+                    self.after_write().await;
+                    return respond(&resp);
+                }
+                Err(not_found())
+            }
+            // 其余动作在纯配置挂载点上没有语义
+            _ => Err(not_found()),
+        }
+    }
+}
+
 // ==================== VDFS：配置文档（`<根>/local/PLUGIN.yml`） ====================
 //
 // 本插件只有配置、没有资源树，因此挂载根的内容恒为「一个配置文件」。
-// 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里；四臂寻址分流由机制侧
-// 提供（见 `symbio_plugin_api::PluginConfigMount`），本处只声明差异与写后副作用。
+// 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里；四臂动作分发在本插件
+// `handle_vdfs`（route 的 `vdfs.*` 分派）里按契约装配，本处只留挂载点标题与写后副作用。
 // 地址就是**真实文件名** `PLUGIN.yml`——它是插件目录里的一个普通文件。
 
-#[async_trait]
-impl symbio_plugin_api::PluginConfigMount for LocalPlugin {
-    type Config = super::local_config::LocalConfig;
-    const TITLE: &'static str = "本地工具";
+/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+const MOUNT_TITLE: &str = "本地工具";
 
-    fn config_file(&self) -> &PluginConfigFile {
-        &self.config_file
-    }
-
-    fn config_slot(&self) -> &RwLock<Self::Config> {
-        &self.config
-    }
-
-    /// 策略热更：`apply` 已把新配置写进 slot，这里同步刷到运行中的
+impl LocalPlugin {
+    /// 策略热更：`apply` 已把新配置写进槽，这里同步刷到运行中的
     /// `SecurityPolicy`（限流 / 白名单 / 审批开关即时生效，无需重启）。
     async fn after_write(&self) {
         self.security
@@ -403,5 +468,3 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_LOCAL, LocalPlugin::build, d
 #[cfg(test)]
 #[path = "plugin.test.rs"]
 mod tests;
-
-symbio_plugin_api::impl_config_mount_vdfs!(LocalPlugin);

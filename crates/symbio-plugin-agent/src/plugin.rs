@@ -14,13 +14,13 @@
 //! ## 子模块分工（拆文件不拆行为）
 //!
 //! - [`nodes`]           VDFS 节点构造 / 路径模型 / 消息投影（纯函数，不持有 `self`）
-//! - [`vdfs_provider`]   `impl VdfsProvider` 的路由、订阅表与跨域共用读值
+//! - [`vdfs_provider`]   `handle_vdfs` 的路由、订阅表与跨域共用读值
 //! - [`vdfs_catalog`]    目录域：根清单 / 会话条目 / 记忆 / 子会话 / 工作目录
 //! - [`vdfs_messages`]   转写域：`<id>/message[/mid]` 的读、改、截断、清空
 //! - [`vdfs_inbox`]      收件箱域：`<id>/inbox[/iid]`（运行中会话的在途事件）
 //!
 //! 会话地址面按**域**分文件（判据：那一段错了红的是哪一面）；「路径 → 域」的映射
-//! 只在 `vdfs_provider::dispatch` 一处。
+//! 只在 `vdfs_provider::handle_vdfs` 一处。
 //!
 //! 本文件保留：插件结构体与构造、内部能力（`impl AgentPlugin`）、协议路由与
 //! 能力注册（`impl Plugin`）、配置定义，以及各子模块的**共享面重导出**。
@@ -40,14 +40,14 @@ use symbio_platform::kernel::plugin::{
 use symbio_platform::kernel::present::{
     DetailDefinition, DetailField, DetailOption, DetailSection,
 };
-use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange};
-use symbio_platform::kernel::vdfs::{VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT};
+use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
+use symbio_plugin_api::{
+    payload_as, vdfs_call, VdfsListRequest, VdfsListResponse, ACTION_VDFS_ROOT, PLUGIN_ID_AGENT,
+};
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
-use symbio_plugin_api::{vdfs_context, VdfsItem, VdfsRequest};
 use tokio::sync::{OnceCell, RwLock};
 
 /// Agent 插件
@@ -73,8 +73,8 @@ pub struct AgentPlugin {
     pub(crate) group: super::group::GroupRuntime,
     /// VDFS 实时：变更订阅表（引用计数 + 恰好一次投递）。
     ///
-    /// provider 是**变更源的持有者**：会话的任何写入 / 删除都经这张表同步投给
-    /// 当前订阅者，[`symbio_platform::kernel::vdfs::request::VdfsRequest::Watch`] 只往表里登记——变更因此无需
+    /// 变更源是**本插件**：会话的任何写入 / 删除都经这张表同步投给
+    /// 当前订阅者，`watch` 动作只往表里登记——变更因此无需
     /// 轮询即可到达 VDFS 事件总线，且**重叠订阅不会重复投递**（见该类型的文档）。
     ///
     /// 用 `Arc` 而非内联值：工作目录监听器（后台任务）也要投递进同一批订阅者，
@@ -429,24 +429,23 @@ impl AgentPlugin {
 
     /// `agent_run` 的 `agent_id` enum 候选：本作用域 agent 挂载点的清单。
     ///
-    /// 经**本作用域容器**的 VDFS 视图列 `agent` 挂载点——智能体由 `agent` 插件经
+    /// 经**本作用域容器**的 vdfs 视图列 `agent` 挂载点——智能体由 `agent` 插件经
     /// VDFS 回答（E-009 禁兄弟插件依赖，agent 不认识智能体存储）。容器缺席 /
     /// agent 插件缺席 / 列表失败一律返回空——委托仍可用（省略 `agent_id` 即纯对话
     /// 子会话），只是没有显式候选。
     async fn agent_id_candidates(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<String> {
-        let Some(provider) = self.get_parent().and_then(|p| p.get_vfs_provider()) else {
+        let Some(parent) = self.get_parent() else {
             return Vec::new();
         };
-        match provider
-            .dispatch(&vdfs_context(ctx), PLUGIN_ID_AGENT, VdfsRequest::List {})
-            .await
-        {
-            Ok(resp) => resp
-                .into_list()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|item: VdfsItem| item.node.name)
-                .collect(),
+        match vdfs_call(&parent, PLUGIN_ID_AGENT, VdfsListRequest::default(), ctx).await {
+            Ok(resp) => payload_as::<Vec<VdfsItem>>(resp)
+                .map(|items| {
+                    items
+                        .into_iter()
+                        .map(|item: VdfsItem| item.node.name)
+                        .collect()
+                })
+                .unwrap_or_default(),
             Err(_) => Vec::new(),
         }
     }
@@ -558,7 +557,7 @@ impl AgentPlugin {
         self.get_store().await?.save_agent(agent).await
     }
 
-    /// 有界会话清单：`limit` 条、游标 `before` 之后（VDFS 调用级参数袋传入）
+    /// 有界会话清单：`limit` 条、游标 `before` 之后（`vdfs.list` 契约载荷传入）
     pub(crate) async fn list_agents_window(
         &self,
         limit: Option<u32>,
@@ -584,12 +583,6 @@ impl Plugin for AgentPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(
-        self: Arc<Self>,
-    ) -> Option<Arc<dyn symbio_platform::kernel::vdfs::VdfsProvider>> {
-        Some(self)
-    }
-
     /// 停机（前置 P1）：目录监听在这里交出资源。
     async fn stop(self: Arc<Self>, _reason: PluginStopReason) -> Result<(), PluginError> {
         // 目录监听：watcher 一 drop 事件流即断（OS 句柄随之内核回收）
@@ -603,6 +596,12 @@ impl Plugin for AgentPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
+
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：整体转入会话地址面——
+        // `path` 是子树内相对地址（`""` = 本插件根），见 `vdfs_provider::handle_vdfs`。
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(path, &ctx).await;
+        }
 
         // 会话存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
         // 不再依赖 ctx.workdir；ctx.workdir 仅在 chat 路径和需要 Model 路由时使用。
@@ -643,18 +642,18 @@ impl Plugin for AgentPlugin {
             }
             // 群聊新消息：把消息投递给房间里的每位成员，由成员自行决定是否/如何回复。
             "notify" => {
-                let notification: super::group::Notification = ctx.payload()?;
+                let notice: symbio_plugin_api::RoomNotice = ctx.payload()?;
                 let plugin = self.clone();
                 let ctx = ctx.clone();
-                let room_id = notification.room_id;
+                let room_id = notice.room_id;
                 tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
                 return Ok(PluginPayload::new(&json!({ "ok": true })));
             }
             // 房间删除：停止该房间的所有成员任务。
             "room_deleted" => {
-                let notification: super::group::Notification = ctx.payload()?;
+                let notice: symbio_plugin_api::RoomNotice = ctx.payload()?;
                 let plugin = self.clone();
-                let room_id = notification.room_id;
+                let room_id = notice.room_id;
                 tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
                 return Ok(PluginPayload::new(&json!({ "ok": true })));
             }
@@ -696,7 +695,7 @@ impl Plugin for AgentPlugin {
         // 能力收集（available_tools）：心跳那条随调度搬进了
         // 独立的心跳调度插件；
         // 现在贡献的 LLM 可见工具是 `agent_run`（子智能体委托）。
-        // VDFS 挂载点由容器从 `get_vfs_provider` 派生（目录名 = 实例名）。
+        // VDFS 挂载点由容器按实例名派生（目录名 = 实例名，经组合 vdfs 视图探测）。
         if let Some(visitor) = ctx.get(symbio_plugin_api::CAPABILITY_VISITOR) {
             // ── agent_run（子智能体委托）：会话级原语，**无条件注册** ──
             //
@@ -789,49 +788,21 @@ pub(crate) async fn root_addr(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<String, PluginError> {
     let call = ctx.fork();
-    call.set_payload(serde_json::json!({}))?;
+    call.set_payload(ACTION_VDFS_ROOT)?;
+    // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`，不带地址）：容器按首段
+    // 转给 vdfs 插件，根名由后端给出，调用方不持有它。
     let response = router
         .clone()
-        .route(symbio_plugin_api::routes::ROUTE_VDFS_ROOT.to_string(), call)
+        .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
         .await?;
-    let value = response
-        .get::<Value>()
+    let v = response
+        .get::<VdfsListResponse>()
         .map_err(PluginError::InternalError)?;
-    value
-        .get("path")
-        .and_then(Value::as_str)
-        .map(|path| path.trim_end_matches('/').to_string())
-        .filter(|path| !path.is_empty())
-        .ok_or_else(|| PluginError::InternalError("vdfs/root 未返回根地址".into()))
-}
-
-/// 经宿主路由调用一条 VDFS 接口，并把响应里的 `error` 提升成失败。
-pub(crate) async fn route_json(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    path: &str,
-    request_id: &str,
-    payload: Value,
-) -> Result<Value, String> {
-    let call = ctx.fork();
-    call.set(symbio_plugin_api::AGENT_ID, request_id.to_string());
-    call.set_payload(payload).map_err(|e| e.to_string())?;
-    let response = router
-        .clone()
-        .route(path.to_string(), call)
-        .await
-        .map_err(|e| format!("{path} 调用失败：{e}"))?;
-    let value = response
-        .get::<Value>()
-        .map_err(|e| format!("{path} 响应解析失败：{e}"))?;
-    if let Some(error) = value
-        .get("error")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    {
-        return Err(format!("{path} 未成功：{error}"));
+    let path = v.path.trim_end_matches('/').to_string();
+    if path.is_empty() {
+        return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
     }
-    Ok(value)
+    Ok(path)
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_AGENT, AgentPlugin::build, dyn Plugin);
@@ -1019,7 +990,7 @@ mod round;
 mod vdfs_catalog;
 mod vdfs_inbox;
 mod vdfs_messages;
-mod vdfs_provider;
+pub(crate) mod vdfs_provider;
 mod words;
 
 // 模块内共享面：`nodes` 与 `vdfs_*` 四个域文件经 `use super::*;` 取用，测试（`plugin.test.rs`）亦同。

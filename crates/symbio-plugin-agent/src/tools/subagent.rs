@@ -53,15 +53,15 @@ use super::behavior::{ASSIGN_WORK, DELEGATION_PROMISE};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use symbio_platform::kernel::vdfs::{VdfsContent, VdfsNode};
 use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction, ResumeRequest};
 use symbio_plugin_api::port::PortFactEmit;
-use symbio_plugin_api::routes::{
-    ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_ROOT, ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH,
-};
+use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, EVENT_BUS_KIND_VDFS,
+    event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
+    plugin_error_as_vdfs, vdfs_call, ACTION_VDFS_ROOT, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
@@ -70,9 +70,11 @@ use symbio_plugin_api::{
     PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PROVIDER_ID,
     RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
-use symbio_plugin_api::{vdfs_context, VdfsError};
 use symbio_plugin_api::{
-    VdfsContent, VdfsListResponse, VdfsNode, VdfsProvider, VdfsRequest, VDFS_STATUS_WORKING,
+    ActionRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
+};
+use symbio_plugin_api::{
+    VdfsActionRequest, VdfsError, VdfsListResponse, VdfsWriteRequest, VDFS_STATUS_WORKING,
 };
 
 // ── 本工具的身份约定（续跑参数经**载荷**回传，由 tool_executor 落到 meta.prompt）──
@@ -474,17 +476,6 @@ impl AgentRunCapability {
         let agent_addr = agent_vdfs_addr(&parent, &ctx, &child_agent_id).await?;
         vdfs_watch(&parent, &ctx, &agent_addr, true).await;
 
-        // ── 进程内 VDFS 视图：本轮经它发起，不绕路由 ──
-        //
-        // 与 `validate_subagent_exists` / `register_subagent` 同款（先例在那里）：
-        // 取的是**本作用域容器**的 VDFS 视图，`agent/<aid>` 命中的正是要写的那个
-        // 会话插件实例（容器把子插件按**实例名**列为子目录，而 `route` 分发用的是同一个键）。
-        let provider = parent.clone().get_vfs_provider().ok_or_else(|| {
-            PluginError::InternalError(
-                "agent_run 无法取得本作用域的 VDFS 视图（容器未暴露 provider）".to_string(),
-            )
-        })?;
-
         // ── 发起这一轮：发消息 = 写收件箱；恢复 = 对目标消息做动作 ──
         //
         // `agent/chat/send` 已随输入面双轨退役。进程内入队
@@ -492,24 +483,31 @@ impl AgentRunCapability {
         // 的写者——本工具建的子会话、CLI、telegram、心跳调度插件——都写地址面，
         // 因为它们都不持有（也不该持有）那个 `AgentPlugin` 实例。
         //
+        // 地址走**本作用域容器**的组合 vdfs 视图（`vdfs_call`：fork + 动作契约 +
+        // route，先例在 `validate_subagent_exists`）：容器把子插件按**实例名**列为
+        // 子目录，`agent/<aid>` 命中的正是要写的那个会话插件实例。
+        //
         // `mode` / `risk_level` / `provider_id` 随**会话 metadata** 继承
         // （见上面 `register_subagent` 的 json）：它们是会话属性，解析链
         // `req > metadata > 默认` 的第二档已经给了答案，随行携带会让同一事实有两个
         // owner（ 理由 1）。
-        let vctx = vdfs_context(&ctx);
         let rel = format!("{PLUGIN_ID_AGENT}/{child_agent_id}");
         let started: Result<(), PluginError> = if let Some(executor) = subagent_executor {
             let message = if let Some(m) = &first_message {
+                // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷
+                // （写体嵌套在 `content` 里，与前端 / e2e 同一形状）。
+                let mut metadata = worker_request_metadata(
+                    &ctx,
+                    &format!("vdfs/{agent_addr}/{SEG_INBOX}"),
+                    &child_agent_id,
+                    &effective_workdir,
+                );
+                metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
+                    json!(VdfsWriteRequest::ACTION_KEY);
                 PluginMessageWire {
-                    metadata: worker_request_metadata(
-                        &ctx,
-                        symbio_plugin_api::routes::ROUTE_VDFS_WRITE,
-                        &child_agent_id,
-                        &effective_workdir,
-                    ),
+                    metadata,
                     payload: json!({
-                        "path": format!("{agent_addr}/{SEG_INBOX}"),
-                        "text": m.clone(),
+                        "content": { "text": m.clone() },
                     }),
                 }
             } else if let Some(r) = &resume_req {
@@ -522,18 +520,17 @@ impl AgentRunCapability {
                             r.action
                         ))
                     })?;
+                let mut metadata = worker_request_metadata(
+                    &ctx,
+                    &format!("vdfs/{agent_addr}/{SEG_MESSAGES}/{}", r.target_id),
+                    &child_agent_id,
+                    &effective_workdir,
+                );
+                metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
+                    json!(symbio_plugin_api::ACTION_VDFS_ACTION);
                 PluginMessageWire {
-                    metadata: worker_request_metadata(
-                        &ctx,
-                        symbio_plugin_api::routes::ROUTE_VDFS_ACTION,
-                        &child_agent_id,
-                        &effective_workdir,
-                    ),
+                    metadata,
                     payload: json!({
-                        "path": format!(
-                            "{agent_addr}/{SEG_MESSAGES}/{}",
-                            r.target_id
-                        ),
                         "action": action,
                         "payload": {
                             "args": r.args,
@@ -588,17 +585,16 @@ impl AgentRunCapability {
                 Ok(())
             }
         } else if let Some(message) = first_message {
-            provider
-                .dispatch(
-                    &vctx,
-                    &format!("{rel}/{SEG_INBOX}"),
-                    VdfsRequest::Write {
-                        content: VdfsContent::text(message),
-                    },
-                )
-                .await
-                .map(|_| ())
-                .map_err(Into::into)
+            vdfs_call(
+                &parent,
+                &format!("{rel}/{SEG_INBOX}"),
+                VdfsWriteRequest {
+                    content: VdfsContent::text(message),
+                },
+                &ctx,
+            )
+            .await
+            .map(|_| ())
         } else if let Some(r) = resume_req {
             // 恢复不是「一条新消息」，而是对**当时那条消息**的动作（入队会让它排在
             // 一批新消息之后，等到被消费时候选早已被改写，语义当场失效）。落点 =
@@ -610,25 +606,24 @@ impl AgentRunCapability {
                 .ok_or_else(|| {
                     PluginError::InternalError(format!("恢复动作词形不可序列化：{:?}", r.action))
                 })?;
-            provider
-                .dispatch(
-                    &vctx,
-                    &format!("{rel}/{SEG_MESSAGES}/{}", r.target_id),
-                    VdfsRequest::Action {
-                        action: word,
-                        payload: Some(json!({
-                            "args": r.args,
-                            "reason": r.reason,
-                            "answer": r.answer,
-                            // 恢复也跑解析链，这一档由动作载荷给（provider 侧读键）
-                            "mode": ctx.get(MODE),
-                            "risk_level": ctx.get(RISK_LEVEL),
-                        })),
-                    },
-                )
-                .await
-                .map(|_| ())
-                .map_err(Into::into)
+            vdfs_call(
+                &parent,
+                &format!("{rel}/{SEG_MESSAGES}/{}", r.target_id),
+                VdfsActionRequest {
+                    action: word,
+                    payload: Some(json!({
+                        "args": r.args,
+                        "reason": r.reason,
+                        "answer": r.answer,
+                        // 恢复也跑解析链，这一档由动作载荷给（实现侧读键）
+                        "mode": ctx.get(MODE),
+                        "risk_level": ctx.get(RISK_LEVEL),
+                    })),
+                },
+                &ctx,
+            )
+            .await
+            .map(|_| ())
         } else {
             // 三个调用形态已保证二者必有其一；走到这里说明上面漏了一种形态，
             // 如实报错而不是凭空发起一轮没有输入的执行。
@@ -657,8 +652,6 @@ impl AgentRunCapability {
         let relay = tokio::spawn(relay_bridge(
             RelayBridge {
                 bus_rx,
-                // `get_vfs_provider` 消费 `Arc<Self>`（签名如此），故先 clone
-                provider: parent.clone().get_vfs_provider(),
                 router: parent.clone(),
                 invoke_ctx: ctx.clone(),
                 agent_addr,
@@ -721,7 +714,7 @@ enum RelayOutcome {
 
 /// 目标智能体是否存在（**本作用域**的 agent 挂载点）。
 ///
-/// 判据走地址面（`Stat agent/<id>`），不走 owner 插件的存储——E-009 禁兄弟插件依赖，
+/// 判据走地址面（`stat agent/<id>`），不走 owner 插件的存储——E-009 禁兄弟插件依赖，
 /// 智能体的存在性由 `agent` 插件经 VDFS 回答。任何错误（挂载点缺席 / 存储故障）↔
 /// 「不存在」处理——委托目标缺失是参数问题，不值得把存储抖动上抛成另一条报错。
 async fn agent_exists(
@@ -729,12 +722,8 @@ async fn agent_exists(
     ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> bool {
-    let Some(provider) = parent.clone().get_vfs_provider() else {
-        return false;
-    };
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    provider
-        .dispatch(&vdfs_context(ctx), &addr, VdfsRequest::Stat)
+    vdfs_call(parent, &addr, ACTION_VDFS_STAT, ctx)
         .await
         .is_ok()
 }
@@ -810,11 +799,10 @@ fn validate_working_dir(provided: &str) -> Result<String, PluginError> {
 /// 会话的**唯一**读入口是 VDFS（`read(<根>/agent/<aid>)`），存在性因此也该由
 /// 同一层回答——不需要一条专为回答「在不在」而读回整份历史的专用路由。
 ///
-/// 取的是**本作用域容器**的 VDFS 视图（[`Plugin::get_vfs_provider`]——core 的查询
-/// 接口）：容器把子插件按**实例名**列为子目录，而 `route` 分发用的是同一个键，
-/// 因此 `agent/<aid>` 命中的正是本工具要写入收件箱的那个会话插件实例
-/// ——子智能体分形子树里同样成立。用到的 `vdfs_context` / `VdfsProvider` / `VdfsNode`
-/// 全在 `symbio-kernel`：线路形状（`vdfs/*` 的信封）不进本文件，也不新增插件间依赖。
+/// 调用走**本作用域容器**的组合 vdfs 视图（[`vdfs_call`]）：容器把子插件按
+/// **实例名**列为子目录，而 `route` 分发用的是同一个键，因此 `agent/<aid>`
+/// 命中的正是本工具要写入收件箱的那个会话插件实例——子智能体分形子树里
+/// 同样成立。线路形状（`vdfs/*` 的信封）不进本文件，也不新增插件间依赖。
 async fn validate_subagent_exists(
     parent: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -826,18 +814,10 @@ async fn validate_subagent_exists(
             "续会话需要当前会话上下文（AGENT_ID）".to_string(),
         ));
     }
-    let provider = parent.get_vfs_provider().ok_or_else(|| {
-        PluginError::InternalError(
-            "agent_run 无法取得本作用域的 VDFS 视图（容器未暴露 provider）".to_string(),
-        )
-    })?;
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    let node = match provider
-        .dispatch(&vdfs_context(ctx), &addr, VdfsRequest::Stat)
-        .await
-    {
-        Ok(resp) => match resp.into_stat() {
-            Some(node)
+    let node = match vdfs_call(&parent, &addr, ACTION_VDFS_STAT, ctx).await {
+        Ok(resp) => match payload_as::<VdfsNode>(resp) {
+            Ok(node)
                 if node
                     .attributes
                     .get("message_count")
@@ -849,8 +829,14 @@ async fn validate_subagent_exists(
             }
             _ => None,
         },
-        Err(VdfsError::NotFound(_)) => None,
-        Err(e) => return Err(e.into()),
+        Err(e) => {
+            let err = plugin_error_as_vdfs(e);
+            if matches!(err, VdfsError::NotFound(_)) {
+                None
+            } else {
+                return Err(err.into());
+            }
+        }
     };
     let Some(node) = node else {
         return Err(PluginError::NotFound(format!(
@@ -892,21 +878,21 @@ async fn validate_subagent_exists(
     })
 }
 
-/// 登记子会话：经**进程内 VDFS 纯接口**在 `<挂载名>/<aid>` 上写一次。
+/// 登记子会话：经**组合 vdfs 视图**在 `<挂载名>/<aid>` 上写一次。
 ///
 /// 带 `create` 意图 ⇒ 不存在则**就地创建**，且地址末段就是会话 id
-/// （[`VdfsRequest::Write`] 的「两种目标形态」表）——子会话 id 因此仍由本文件
+/// （写契约的「两种目标形态」表）——子会话 id 因此仍由本文件
 /// 决定（它是 uuid，会出现在 `agent_run` 的 `agent_id` 参数里）。
 ///
 /// ## 为什么不再 `route` 一条路由
 ///
 /// 「写会话 metadata」的第二份实现是 `fork` 一个 ctx、把路径作参数
 /// `route` 到 `agent/update` 再拿回执。那条专用路由已退役（2026-09-23）：
-/// 而 VDFS 的 `write` 本来就覆盖这件事（同一个 provider、同一份浅合并）。
+/// 而 VDFS 的 `write` 本来就覆盖这件事（同一个实现、同一份浅合并）。
 /// 绕路由还为一次纯数据写入白搭了一层 invoke 信封。
 ///
-/// 取 provider 的方式与 [`validate_subagent_exists`] 同款（先例在那里）：
-/// 本作用域容器的 VDFS 视图里，`agent` 就是本工具要写入收件箱的那个插件实例，
+/// 取视图的方式与 [`validate_subagent_exists`] 同款（先例在那里）：
+/// 本作用域容器的 vdfs 视图里，`agent` 就是本工具要写入收件箱的那个插件实例，
 /// 子智能体分形子树里同样成立。
 async fn register_subagent(
     parent: Arc<dyn Plugin>,
@@ -914,24 +900,19 @@ async fn register_subagent(
     agent_id: &str,
     metadata: &Value,
 ) -> Result<(), PluginError> {
-    let provider = parent.get_vfs_provider().ok_or_else(|| {
-        PluginError::InternalError(
-            "agent_run 无法取得本作用域的 VDFS 视图（容器未暴露 provider）".to_string(),
-        )
-    })?;
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
     let body = json!({ "metadata": metadata }).to_string();
     let write_ctx = ctx.fork();
     write_ctx.set(TRUSTED_VDFS_WRITE, ());
-    provider
-        .dispatch(
-            &vdfs_context(&write_ctx),
-            &addr,
-            VdfsRequest::Write {
-                content: VdfsContent::text(body).with_create(),
-            },
-        )
-        .await?;
+    vdfs_call(
+        &parent,
+        &addr,
+        VdfsWriteRequest {
+            content: VdfsContent::text(body).with_create(),
+        },
+        &write_ctx,
+    )
+    .await?;
     Ok(())
 }
 
@@ -959,9 +940,7 @@ fn is_message_item_addr(msg_prefix: &str, path: &str) -> bool {
 struct RelayBridge {
     /// VDFS 变更的收件端（`event_bus` 那一路）
     bus_rx: tokio::sync::mpsc::Receiver<PluginFrame>,
-    /// 进程内 VDFS 视图：回读消息节点（`stat` / `read`）
-    provider: Option<Arc<dyn VdfsProvider>>,
-    /// 回读用的请求上下文（`vdfs_context` 的原料）
+    /// 回读用的请求上下文（stat / read 经容器 vdfs 视图发起）
     invoke_ctx: Arc<dyn PluginInvokeRequest>,
     /// 摘除 vdfs 闸门要用（`vdfs/unwatch`；订阅摘除随收件端 drop 走插件清理）
     router: Arc<dyn Plugin>,
@@ -1018,7 +997,6 @@ struct RelayBridge {
 async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSignal) -> RelayOutcome {
     let RelayBridge {
         mut bus_rx,
-        provider,
         invoke_ctx,
         router,
         agent_addr,
@@ -1072,7 +1050,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
                     // 不对称的——消息面另有「身份未知 ⇒ 回读基线」兜底，而会话运行态那一帧
                     // 一旦漏掉，本轮结束就没人宣告：子会话早已收尾，这里却一直等到父会话中止。
                     if event_bus_resync_of(&frame, EVENT_BUS_KIND_VDFS) {
-                        if let Some(node) = stat_node(&provider, &invoke_ctx, &rel_base).await {
+                        if let Some(node) = stat_node(&router, &invoke_ctx, &rel_base).await {
                             if let Some(err) = round_end_of(&node) {
                                 relay_error = err;
                                 break;
@@ -1087,7 +1065,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
                 if change.path == agent_addr {
                     let node = match change.data {
                         Some(v) => serde_json::from_value::<VdfsNode>(v).ok(),
-                        None => stat_node(&provider, &invoke_ctx, &rel_base).await,
+                        None => stat_node(&router, &invoke_ctx, &rel_base).await,
                     };
                     let Some(node) = node else { continue; };
                     if let Some(err) = round_end_of(&node) {
@@ -1159,10 +1137,10 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
                     message
                 } else {
                     let rel = format!("{rel_base}/{SEG_MESSAGES}/{mid}");
-                    let Some(node) = stat_node(&provider, &invoke_ctx, &rel).await else {
+                    let Some(node) = stat_node(&router, &invoke_ctx, &rel).await else {
                         continue;
                     };
-                    let text = read_text(&provider, &invoke_ctx, &rel).await.unwrap_or_default();
+                    let text = read_text(&router, &invoke_ctx, &rel).await.unwrap_or_default();
                     let Some(m) = message_of_node(&node, text) else { continue };
                     m
                 };
@@ -1387,31 +1365,22 @@ fn round_end_of(node: &VdfsNode) -> Option<Option<String>> {
 
 /// 回读一个节点的**视图**（变更不带载荷，状态只能这么拿）。
 async fn stat_node(
-    provider: &Option<Arc<dyn VdfsProvider>>,
+    router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<VdfsNode> {
-    provider
-        .as_ref()?
-        .dispatch(&vdfs_context(ctx), rel, VdfsRequest::Stat)
-        .await
-        .ok()
-        .and_then(|r| r.into_stat())
+    let resp = vdfs_call(router, rel, ACTION_VDFS_STAT, ctx).await.ok()?;
+    payload_as::<VdfsNode>(resp).ok()
 }
 
-/// 回读一个节点的**正文**。读不到（已删 / 无 provider）返回 `None`。
+/// 回读一个节点的**正文**。读不到（已删 / 无视图）返回 `None`。
 async fn read_text(
-    provider: &Option<Arc<dyn VdfsProvider>>,
+    router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<String> {
-    let content = provider
-        .as_ref()?
-        .dispatch(&vdfs_context(ctx), rel, VdfsRequest::Read)
-        .await
-        .ok()
-        .and_then(|r| r.into_read())?;
-    content.text
+    let resp = vdfs_call(router, rel, ACTION_VDFS_READ, ctx).await.ok()?;
+    payload_as::<VdfsContent>(resp).ok()?.text
 }
 
 /// 子会话在 VDFS 上的**展示地址**（`<根>/agent/<aid>`）。
@@ -1426,9 +1395,10 @@ async fn agent_vdfs_addr(
     agent_id: &str,
 ) -> Result<String, PluginError> {
     let c = ctx.fork();
+    c.set_payload(ACTION_VDFS_ROOT)?;
     let resp = parent
         .clone()
-        .route(ROUTE_VDFS_ROOT.to_string(), c)
+        .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), c)
         .await
         .map_err(|e| PluginError::InternalError(format!("vdfs/root 失败: {e}")))?;
     let v: VdfsListResponse = resp
@@ -1459,13 +1429,14 @@ async fn vdfs_watch(
     subscribe: bool,
 ) {
     let c = ctx.fork();
-    let target = if subscribe {
-        ROUTE_VDFS_WATCH
+    // 地址在 route 的 path 上（`vdfs/<addr>` = 访问层）；动作只写标记桶。
+    let _ = c.set_payload(if subscribe {
+        ACTION_VDFS_WATCH
     } else {
-        ROUTE_VDFS_UNWATCH
-    };
-    let _ = c.set_payload(json!({ "path": addr }));
-    if let Err(e) = parent.clone().route(target.to_string(), c).await {
+        ACTION_VDFS_UNWATCH
+    });
+    let target = format!("vdfs/{addr}");
+    if let Err(e) = parent.clone().route(target, c).await {
         symbio_plugin_api::plugin_warn!(
             "agent",
             "agent_run: vdfs/{} 登记失败（{}）: {}",
@@ -1487,7 +1458,6 @@ async fn subscribe_bus_frames(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<tokio::sync::mpsc::Receiver<PluginFrame>, PluginError> {
     let c = ctx.fork();
-    let _ = c.set_payload(json!({}));
     match parent
         .clone()
         .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), c)

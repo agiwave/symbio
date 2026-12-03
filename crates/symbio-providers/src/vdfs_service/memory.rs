@@ -3,7 +3,7 @@
 //! 存在的理由：**清单的真相源不止磁盘一种**。规范 §13.4 早就点明了这条差异——
 //! 「model 的列表来自内存」。旧写法是每个插件自己拿 `RwLock<HashMap<..>>` 再手写
 //! 一遍列 / 读 / 写 / 删 / 广播；本型把这份 plumbing 收进来，语义与磁盘两型
-//! **完全同构**（同一套 `VdfsProvider` 操作、同一条 `vdfs_notify_change` 广播频道），
+//! **完全同构**（同一套 vdfs 动作、同一条 `vdfs_notify_change` 广播频道），
 //! 因此消费者分不清也不必分清条目住在哪儿。
 //!
 //! 典型用法：
@@ -17,13 +17,17 @@ use async_trait::async_trait;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 use symbio_platform::kernel::plugin::error::{lock_read, lock_write};
-use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsProvider, VdfsRequest,
-    VdfsResponse, VdfsResult, VdfsWriteResponse,
-};
+use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsError, VdfsResult};
 use symbio_platform::sdk::clock::clock_now_ms;
 use symbio_platform::sdk::vdfs::host::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+};
+use symbio_plugin_api::{
+    respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent,
+    VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest, VdfsWriteResponse,
+    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
+    VDFS_SINK,
 };
 
 /// 一条内存条目
@@ -33,7 +37,7 @@ struct MemEntry {
     updated_at: i64,
 }
 
-/// 内存型条目存储（同时是一个可直接注册的 `VdfsProvider`）
+/// 内存型条目存储（同时是一个可直接挂载的 `Plugin`，vdfs 动作走 route 分发）
 ///
 /// 克隆是**浅克隆**（同一张表）——与磁盘两型「多处构造、指向同一目录」的
 /// 语义对齐：provider 会被每次 `traverse` 重新构造一份，共享同一份状态才能
@@ -130,108 +134,130 @@ fn created_of(table: &mut BTreeMap<String, MemEntry>, id: &str, e: MemEntry) -> 
     table.insert(id.to_string(), e).is_none()
 }
 
-/// 自述（标题 / 图标 / 根访问位）已并入 PluginMeta，由持有方在 `Plugin::meta()` 提供。
-#[async_trait]
-impl VdfsProvider for MemoryVdfs {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List { .. } => {
-                if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "内存条目是叶子，没有子项：{path}"
-                    )));
-                }
-                let table = lock_read(&self.entries);
-                Ok(VdfsResponse::list(
-                    table
-                        .iter()
-                        .map(|(id, e)| {
-                            let mut n =
-                                VdfsNode::file(id.clone(), id.clone(), VdfsAccess::READ_WRITE);
-                            n.kind = self.kind.clone();
-                            n.size = Some(e.text.len() as u64);
-                            n.updated_at = Some(e.updated_at);
-                            n
-                        })
-                        .collect::<Vec<VdfsNode>>(),
-                ))
-            }
+// ==================== vdfs 动作臂（route 分发的实现体） ====================
 
-            VdfsRequest::Stat => {
-                if path.is_empty() {
-                    // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
-                    return Ok(VdfsResponse::Stat(VdfsNode::dir(
-                        "",
-                        self.label.clone(),
-                        VdfsAccess::LIST,
-                    )));
-                }
-                let id = self.id_of(path);
-                let table = lock_read(&self.entries);
-                let e = table
-                    .get(&id)
-                    .ok_or_else(|| VdfsError::NotFound(format!("未找到条目「{id}」")))?;
-                let mut n = VdfsNode::file(id.clone(), id, VdfsAccess::READ_WRITE);
+impl MemoryVdfs {
+    /// 列 `path` 目录的直接子节点（内存条目是叶子，只有根可列；地址由分发层回填）
+    fn list_nodes(&self, path: &str) -> VdfsResult<Vec<VdfsItem>> {
+        if !path.is_empty() {
+            return Err(VdfsError::not_found(format!(
+                "内存条目是叶子，没有子项：{path}"
+            )));
+        }
+        let table = lock_read(&self.entries);
+        Ok(table
+            .iter()
+            .map(|(id, e)| {
+                let mut n = VdfsNode::file(id.clone(), id.clone(), VdfsAccess::READ_WRITE);
                 n.kind = self.kind.clone();
                 n.size = Some(e.text.len() as u64);
                 n.updated_at = Some(e.updated_at);
-                Ok(VdfsResponse::Stat(n))
-            }
+                VdfsItem::new(n)
+            })
+            .collect())
+    }
 
-            VdfsRequest::Read => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("该路径是目录，不可读取内容"));
+    /// 读 `path` 节点的元数据
+    fn stat_node(&self, path: &str) -> VdfsResult<VdfsNode> {
+        if path.is_empty() {
+            // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
+            return Ok(VdfsNode::dir("", self.label.clone(), VdfsAccess::LIST));
+        }
+        let id = self.id_of(path);
+        let table = lock_read(&self.entries);
+        let e = table
+            .get(&id)
+            .ok_or_else(|| VdfsError::NotFound(format!("未找到条目「{id}」")))?;
+        let mut n = VdfsNode::file(id.clone(), id, VdfsAccess::READ_WRITE);
+        n.kind = self.kind.clone();
+        n.size = Some(e.text.len() as u64);
+        n.updated_at = Some(e.updated_at);
+        Ok(n)
+    }
+
+    /// 读 `path` 节点的内容
+    fn read_content(&self, path: &str) -> VdfsResult<VdfsContent> {
+        if path.is_empty() {
+            return Err(VdfsError::invalid("该路径是目录，不可读取内容"));
+        }
+        let id = self.id_of(path);
+        self.get(&id)
+            .map(VdfsContent::text)
+            .ok_or_else(|| VdfsError::NotFound(format!("未找到条目「{id}」")))
+    }
+
+    /// 写 `path` 节点 + 变更广播
+    fn write_content(&self, path: &str, content: &VdfsContent) -> VdfsResult<VdfsWriteResponse> {
+        if path.is_empty() {
+            return Err(VdfsError::invalid("内存条目只能写到条目地址上"));
+        }
+        if content.binary {
+            return Err(VdfsError::invalid("内存型条目不支持整包导入"));
+        }
+        let id = self.id_of(path);
+        let created = self.set(&id, content.as_text().unwrap_or_default());
+        Ok(VdfsWriteResponse {
+            name: None,
+            created,
+        })
+    }
+
+    /// 删除 `path` 节点 + 变更广播
+    fn delete_node(&self, path: &str) -> VdfsResult<()> {
+        if path.is_empty() {
+            return Err(VdfsError::Forbidden("不可删除挂载根".to_string()));
+        }
+        let id = self.id_of(path);
+        if !self.remove(&id) {
+            return Err(VdfsError::NotFound(format!("未找到条目「{id}」")));
+        }
+        Ok(())
+    }
+}
+
+/// 自述（标题 / 图标 / 根访问位）已并入 PluginMeta，由持有方在 `Plugin::meta()` 提供。
+#[async_trait]
+impl Plugin for MemoryVdfs {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new(self.kind.clone(), self.label.clone()).with_root_access(VdfsAccess::LIST)
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let addr = path.as_str();
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_nodes(addr)?),
+            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr)?),
+            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr)?),
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
+                respond(&self.write_content(addr, &req.content)?)
+            }
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                self.delete_node(addr)?;
+                respond_empty()
+            }
+            // 内存条目是叶子：没有「新建目录」语义，也没有节点动作
+            Some(ACTION_VDFS_MKDIR) | Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
+                Err(VdfsError::NotImplemented.into())
+            }
+            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
+            Some(ACTION_VDFS_WATCH) => {
+                if let Some(sink) = ctx.get(VDFS_SINK) {
+                    vdfs_watch_changes(&self.kind, addr, sink).await.ok();
                 }
-                let id = self.id_of(path);
-                let content = self
-                    .get(&id)
-                    .map(VdfsContent::text)
-                    .ok_or_else(|| VdfsError::NotFound(format!("未找到条目「{id}」")))?;
-                Ok(VdfsResponse::Read(content))
+                respond_empty()
             }
-
-            VdfsRequest::Write { content } => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("内存条目只能写到条目地址上"));
-                }
-                if content.binary {
-                    return Err(VdfsError::invalid("内存型条目不支持整包导入"));
-                }
-                let id = self.id_of(path);
-                let created = self.set(&id, content.as_text().unwrap_or_default());
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
-                    name: None,
-                    created,
-                }))
+            Some(ACTION_VDFS_UNWATCH) => {
+                vdfs_unwatch_changes(&self.kind, addr).await.ok();
+                respond_empty()
             }
-
-            VdfsRequest::Delete { recursive: _ } => {
-                if path.is_empty() {
-                    return Err(VdfsError::Forbidden("不可删除挂载根".to_string()));
-                }
-                let id = self.id_of(path);
-                if !self.remove(&id) {
-                    return Err(VdfsError::NotFound(format!("未找到条目「{id}」")));
-                }
-                Ok(VdfsResponse::Unit)
-            }
-
-            VdfsRequest::Mkdir | VdfsRequest::Action { .. } => Err(VdfsError::NotImplemented),
-
-            VdfsRequest::Watch { sink } => {
-                vdfs_watch_changes(&self.kind, path, sink).await?;
-                Ok(VdfsResponse::Unit)
-            }
-
-            VdfsRequest::Unwatch => {
-                vdfs_unwatch_changes(&self.kind, path).await?;
-                Ok(VdfsResponse::Unit)
-            }
+            other => Err(PluginError::NotFound(format!(
+                "内存型存储不支持的动作：{other:?}（地址 `{addr}`）"
+            ))),
         }
     }
 }

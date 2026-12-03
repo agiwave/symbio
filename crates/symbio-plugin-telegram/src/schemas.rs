@@ -1,6 +1,7 @@
 //! Telegram 插件的配置 schema（只被本插件消费，故定义在插件内部）
 
 use serde::{Deserialize, Serialize};
+use symbio_plugin_api::ActionRequest;
 
 /// Telegram configuration - Single Source of Truth
 ///
@@ -27,6 +28,11 @@ pub struct TelegramConfig {
     /// 第二个文件就会有两个真相。表单里可见、可改（改小 = 主动重放历史更新）。
     #[serde(default)]
     pub update_offset: i64,
+}
+
+impl ActionRequest for TelegramConfig {
+    /// `telegram/set_chat_id` 路由的载荷契约（绑定目标 chat id）。
+    const ACTION_KEY: &'static str = "telegram.config";
 }
 
 fn default_true() -> bool {
@@ -77,12 +83,18 @@ impl Default for TelegramConfig {
 
 pub mod telegram_send {
     use serde::{Deserialize, Serialize};
+    use symbio_plugin_api::ActionRequest;
 
     #[derive(Debug, Serialize, Deserialize, Clone)]
     pub struct Request {
         pub text: String,
         pub chat_id: Option<String>,
         pub parse_mode: Option<String>,
+    }
+
+    impl ActionRequest for Request {
+        /// `telegram/send` 路由的载荷契约（经 Telegram 发一条消息）。
+        const ACTION_KEY: &'static str = "telegram.send";
     }
 
     #[derive(Debug, Serialize, Deserialize)]

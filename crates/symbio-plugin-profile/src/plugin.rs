@@ -4,14 +4,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::routes::ROUTE_VDFS_ROOT;
 use symbio_plugin_api::vocab::PARTICIPANTS_LIST;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-    DetailDefinition, DetailField, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
-    VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNode, VdfsProvider,
-    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    plugin_dir_from_ctx, respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes,
+    vdfs_watch_changes, ActionRequest, DetailDefinition, DetailField, Plugin, PluginDir,
+    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
+    PluginPayload, VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsListResponse,
+    VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
+    ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
 };
 use tokio::sync::Mutex;
 
@@ -203,31 +204,34 @@ impl ProfilePlugin {
             .and_then(Weak::upgrade)
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))?;
         let call = ctx.fork();
-        call.set_payload(json!({}))?;
-        let response = router.route(ROUTE_VDFS_ROOT.to_string(), call).await?;
+        let _ = call.set_payload(ACTION_VDFS_ROOT);
+        // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`）：route 路径取插件目录名常量，
+        // 改名会编译失败，不在调用点手写字符串。
+        let response = router
+            .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
+            .await?;
         let value = response
-            .get::<Value>()
+            .get::<VdfsListResponse>()
             .map_err(PluginError::InternalError)?;
-        value
-            .get("path")
-            .and_then(Value::as_str)
-            .map(|path| path.trim_end_matches('/').to_string())
-            .filter(|path| !path.is_empty())
-            .ok_or_else(|| PluginError::InternalError("vdfs/root 未返回根地址".into()))
+        let path = value.path.trim_end_matches('/').to_string();
+        if path.is_empty() {
+            return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
+        }
+        Ok(path)
     }
 }
 
-#[async_trait]
-impl VdfsProvider for ProfilePlugin {
-    async fn dispatch(
+impl ProfilePlugin {
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入；各分支自旧
+    /// `VdfsProvider::dispatch` 原样搬迁，信封换成契约 + `respond` / `respond_empty`。
+    async fn handle_vdfs(
         &self,
-        _ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
-        match req {
-            VdfsRequest::List { .. } => {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
                 let items = match path {
                     // 「我的」= 一张资料表：条目本身是表单资源，点一下就能改，
                     // 不必先进入目录再点 `profile.json`。
@@ -242,11 +246,11 @@ impl VdfsProvider for ProfilePlugin {
                             VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image"),
                         ),
                     ],
-                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}"))),
+                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
                 };
-                Ok(VdfsResponse::List(items))
+                respond(&items)
             }
-            VdfsRequest::Stat => {
+            Some(ACTION_VDFS_STAT) => {
                 let node = match path {
                     "" => VdfsNode::dir("", "我的", VdfsAccess::LIST_TRAVERSE),
                     "me" => profile_node(),
@@ -260,25 +264,25 @@ impl VdfsProvider for ProfilePlugin {
                     "me/avatar" => {
                         VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image")
                     }
-                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}"))),
+                    _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
                 };
-                Ok(VdfsResponse::Stat(node))
+                respond(&node)
             }
-            VdfsRequest::Read => match path {
+            Some(ACTION_VDFS_READ) => match path {
                 "me" | "me/profile.json" => {
                     let profile = self.load().await.map_err(VdfsError::internal)?;
-                    Ok(VdfsResponse::Read(
-                        VdfsContent::text(
+                    respond(
+                        &VdfsContent::text(
                             serde_json::to_string_pretty(&profile)
                                 .map_err(|e| VdfsError::internal(e.to_string()))?,
                         )
                         .with_mime("application/json"),
-                    ))
+                    )
                 }
                 "me/avatar" => {
                     let profile = self.load().await.map_err(VdfsError::internal)?;
                     if profile.avatar_ext.is_empty() {
-                        return Err(VdfsError::not_found("尚未设置头像"));
+                        return Err(VdfsError::not_found("尚未设置头像").into());
                     }
                     let bytes = tokio::fs::read(
                         self.dir
@@ -296,20 +300,20 @@ impl VdfsProvider for ProfilePlugin {
                     };
                     let len = bytes.len() as u64;
                     let encoded = BASE64.encode(bytes);
-                    Ok(VdfsResponse::Read(
-                        VdfsContent::binary(encoded, len).with_mime(mime),
-                    ))
+                    respond(&VdfsContent::binary(encoded, len).with_mime(mime))
                 }
-                _ => Err(VdfsError::invalid("该路径不是可读文件")),
+                _ => Err(VdfsError::invalid("该路径不是可读文件").into()),
             },
-            VdfsRequest::Write { content } => {
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
                 let _guard = self.mutation.lock().await;
                 if path != "me" && path != "me/profile.json" {
-                    return Err(forbidden("头像必须通过 upload 动作更新"));
+                    return Err(forbidden("头像必须通过 upload 动作更新").into());
                 }
-                let mut profile: Profile =
-                    serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
-                        .map_err(|e| VdfsError::invalid(format!("个人资料格式错误：{e}")))?;
+                let mut profile: Profile = serde_json::from_slice(
+                    req.content.text.as_deref().unwrap_or_default().as_bytes(),
+                )
+                .map_err(|e| VdfsError::invalid(format!("个人资料格式错误：{e}")))?;
                 profile.name = profile
                     .name
                     .trim()
@@ -319,45 +323,52 @@ impl VdfsProvider for ProfilePlugin {
                     .trim()
                     .to_string();
                 if profile.name.is_empty() {
-                    return Err(VdfsError::invalid("名称不能为空"));
+                    return Err(VdfsError::invalid("名称不能为空").into());
                 }
                 if profile.bio.chars().count() > 300 {
-                    return Err(VdfsError::invalid("介绍不能超过 300 个字符"));
+                    return Err(VdfsError::invalid("介绍不能超过 300 个字符").into());
                 }
                 let current = self.load().await.map_err(VdfsError::internal)?;
                 profile.avatar_ext = current.avatar_ext;
                 self.save(&profile).await.map_err(VdfsError::internal)?;
                 drop(_guard);
                 vdfs_notify_change(PLUGIN_ID, "me/profile.json");
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                respond(&VdfsWriteResponse {
                     name: None,
                     created: false,
-                }))
+                })
             }
-            VdfsRequest::Action { action, payload } => {
-                if path != "me/avatar" || action != "upload" {
-                    return Err(VdfsError::not_found(format!("未知动作：{action}")));
+            // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
+            Some(VdfsDeleteRequest::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
+            Some(ACTION_VDFS_MKDIR) => Err(forbidden("资料目录由系统管理").into()),
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                let req: VdfsActionRequest = ctx.payload()?;
+                if path != "me/avatar" || req.action != "upload" {
+                    return Err(VdfsError::not_found(format!("未知动作：{}", req.action)).into());
                 }
                 let _guard = self.mutation.lock().await;
-                self.upload_avatar(payload.as_ref().unwrap_or(&json!({})))
+                self.upload_avatar(req.payload.as_ref().unwrap_or(&json!({})))
                     .await?;
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action,
+                respond(&VdfsActionResult {
+                    action: req.action,
                     ok: true,
                     message: "头像已更新".into(),
                     data: None,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => Err(forbidden("个人资料不可删除")),
-            VdfsRequest::Mkdir => Err(forbidden("资料目录由系统管理")),
-            VdfsRequest::Watch { sink } => {
+            Some(ACTION_VDFS_WATCH) => {
+                // sink 缺席即静默：订阅登记照记，变更无处投递（无编排方的 watch）
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
                 vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
+            _ => Err(VdfsError::not_found(format!("未知动作：{path}")).into()),
         }
     }
 }
@@ -368,16 +379,15 @@ impl Plugin for ProfilePlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(self)
-    }
-
     async fn route(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(path, &ctx).await;
+        }
         if path == PARTICIPANTS_LIST {
             let participant = self.participant(&ctx).await?;
             return Ok(PluginPayload::new(&vec![participant]));

@@ -4,7 +4,8 @@
 //!
 //! 本插件是注册表的**视图**：它的每一个动词都转发给所在容器。因此测试的两端是
 //! 「本插件合成/转发了什么」与「容器收到了什么」——用 [`FakeRegistry`] 当容器的
-//! 替身，把后者记下来断言。这样这些测试不依赖真的装配一个容器，也不依赖磁盘。
+//! 替身（一个实现 `Plugin::route` + vdfs 动作标记的容器根），把后者记下来断言。
+//! 这样这些测试不依赖真的装配一个容器，也不依赖磁盘。
 
 use super::*;
 
@@ -12,15 +13,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use symbio_plugin_api::DetailDefinition;
 use symbio_plugin_api::PluginSimpleRequest;
-use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse, VDFS_STATUS_NONE};
 
 // ==================== 容器替身 ====================
 
-/// 容器的 VDFS 替身：只答本插件会问的那几个动词，并把收到的请求记下来。
+/// 容器的替身：一个实现「route + Action」契约的容器根。只答本插件会问的那几个
+/// 动作，并把收到的请求记下来。
 ///
 /// 它模拟的正是 `CompositeVdfs` 根上的契约（见 `composite/vdfs.rs`）：
-/// `Action(plugins)` 给注册表、`Action(enable|disable)` 作用在载荷里的插件名上、
-/// 根上的 `Write` 是安装、`Delete(<插件名>)` 是卸载。
+/// `vdfs.action(plugins)` 给注册表、`vdfs.action(enable|disable)` 作用在载荷里的
+/// 插件名上、根上的 `vdfs.write` 是安装、`vdfs.delete(<插件名>)` 是卸载。
 struct FakeRegistry {
     entries: Vec<PluginEntry>,
     /// 收到的启停动作：`(action, payload)`
@@ -31,7 +32,7 @@ struct FakeRegistry {
     writes: Mutex<Vec<(String, String)>>,
     /// 每次安装写的 `create` 位（容器要求为 true）
     writes_create: Mutex<Vec<bool>>,
-    /// `Read(<路径>)` 的正文（按路径给；缺省 = `NotFound`）
+    /// `vdfs.read(<路径>)` 的正文（按路径给；缺省 = `NotFound`）
     configs: HashMap<String, String>,
     /// 安装时回包的名字（= 容器生成的插件名）
     install_name: String,
@@ -57,62 +58,64 @@ impl FakeRegistry {
 }
 
 #[async_trait::async_trait]
-impl VdfsProvider for FakeRegistry {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::Action { action, payload } => {
-                if action == VDFS_ACTION_PLUGINS {
-                    return Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
+impl Plugin for FakeRegistry {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("composite", "容器替身")
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                let req = ctx.payload::<VdfsActionRequest>()?;
+                if req.action == VDFS_ACTION_PLUGINS {
+                    return respond(&VdfsActionResult {
+                        action: req.action,
                         ok: true,
                         message: format!("共 {} 个插件", self.entries.len()),
                         data: Some(serde_json::json!({ VDFS_PLUGINS_FIELD: self.entries })),
-                    }));
+                    });
                 }
-                self.acts.lock().unwrap().push((action.clone(), payload));
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action,
+                self.acts
+                    .lock()
+                    .unwrap()
+                    .push((req.action.clone(), req.payload.clone()));
+                respond(&VdfsActionResult {
+                    action: req.action,
                     ok: true,
                     message: "ok".to_string(),
                     data: None,
-                }))
+                })
             }
-            VdfsRequest::Read => self
-                .configs
-                .get(path)
-                .cloned()
-                .map(|t| VdfsResponse::Read(VdfsContent::text(t).with_mime("application/json")))
-                .ok_or_else(|| VdfsError::not_found(format!("没有这份配置：{path}"))),
-            VdfsRequest::Write { content } => {
+            Some(ACTION_VDFS_READ) => match self.configs.get(&path).cloned() {
+                Some(text) => respond(&VdfsContent::text(text).with_mime("application/json")),
+                None => Err(VdfsError::not_found(format!("没有这份配置：{path}")).into()),
+            },
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req = ctx.payload::<VdfsWriteRequest>()?;
                 self.writes.lock().unwrap().push((
-                    path.to_string(),
-                    content.as_text().unwrap_or_default().to_string(),
+                    path.clone(),
+                    req.content.as_text().unwrap_or_default().to_string(),
                 ));
-                self.writes_create.lock().unwrap().push(content.create);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                self.writes_create.lock().unwrap().push(req.content.create);
+                respond(&VdfsWriteResponse {
                     name: Some(self.install_name.clone()),
                     created: true,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => {
-                self.deletes.lock().unwrap().push(path.to_string());
-                Ok(VdfsResponse::Unit)
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                self.deletes.lock().unwrap().push(path);
+                respond_empty()
             }
-            VdfsRequest::Stat => {
+            Some(ACTION_VDFS_STAT) => {
                 // 容器根只提供注册表条目与安装动词；「添加插件」的页面（new_type）
                 // 由 plugin_manager 自己声明，不再转发容器的通用安装表单
-                Ok(VdfsResponse::Stat(VdfsNode::dir(
-                    "",
-                    "系统",
-                    VdfsAccess::LIST,
-                )))
+                respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST))
             }
-            _ => Err(VdfsError::NotImplemented),
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
 }
@@ -145,41 +148,51 @@ fn failed_entry(name: &str, reason: &str) -> PluginEntry {
     }
 }
 
-fn plugin_with(registry: Arc<FakeRegistry>) -> PluginManagerPlugin {
-    PluginManagerPlugin::with_registry_view(Some(registry))
+fn plugin_with(registry: Arc<FakeRegistry>) -> Arc<PluginManagerPlugin> {
+    Arc::new(PluginManagerPlugin::with_parent(Some(registry)))
 }
 
 /// 无容器可回的插件（未装配 / 单测）
-fn plugin_without_registry() -> PluginManagerPlugin {
-    PluginManagerPlugin::with_registry_view(None)
+fn plugin_without_registry() -> Arc<PluginManagerPlugin> {
+    Arc::new(PluginManagerPlugin::with_parent(None))
 }
 
-fn vctx() -> VdfsContext {
-    VdfsContext::empty()
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-fn caller_ctx(caller: Option<symbio_plugin_api::VdfsCaller>) -> VdfsContext {
-    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+fn caller_ctx(caller: Option<VdfsCaller>) -> Arc<dyn PluginInvokeRequest> {
+    let ctx = Arc::new(PluginSimpleRequest::new(None, None));
     if let Some(caller) = caller {
-        host.set(symbio_plugin_api::VDFS_CALLER, caller);
+        ctx.set(VDFS_CALLER, caller);
     }
-    symbio_plugin_api::vdfs_context(&host)
+    ctx
 }
 
-async fn list(p: &PluginManagerPlugin, ctx: &VdfsContext) -> Vec<VdfsItem> {
-    p.dispatch(ctx, "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
+/// 以「route + Action」装配对插件发起一次 vdfs 动作调用，返回原始回包。
+async fn vdfs(
+    p: &Arc<PluginManagerPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    p.clone().route(path.to_string(), sub).await
 }
 
-async fn stat(p: &PluginManagerPlugin, ctx: &VdfsContext, path: &str) -> VdfsNode {
-    p.dispatch(ctx, path, VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
-        .unwrap()
+async fn list(p: &Arc<PluginManagerPlugin>, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsItem> {
+    let resp = vdfs(p, ctx, "", VdfsListRequest::default()).await.unwrap();
+    payload_as::<Vec<VdfsItem>>(resp).unwrap()
+}
+
+async fn stat(
+    p: &Arc<PluginManagerPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+) -> VdfsNode {
+    let resp = vdfs(p, ctx, path, ACTION_VDFS_STAT).await.unwrap();
+    payload_as::<VdfsNode>(resp).unwrap()
 }
 
 /// 条目节点带的定义（`entry_node` 恒写入 `schema`）
@@ -205,14 +218,14 @@ fn action_of<'a>(d: &'a DetailDefinition, id: &str) -> &'a DetailAction {
 }
 
 /// 读条目，取回注入过投影键的模型
-async fn read_model(p: &PluginManagerPlugin, ctx: &VdfsContext, name: &str) -> Value {
-    let resp = p
-        .dispatch(ctx, name, VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap();
-    serde_json::from_str(resp.as_text().unwrap_or_default()).expect("条目正文应是 JSON")
+async fn read_model(
+    p: &Arc<PluginManagerPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    name: &str,
+) -> Value {
+    let resp = vdfs(p, ctx, name, ACTION_VDFS_READ).await.unwrap();
+    let content = payload_as::<VdfsContent>(resp).unwrap();
+    serde_json::from_str(content.as_text().unwrap_or_default()).expect("条目正文应是 JSON")
 }
 
 // ==================== 自述 ====================
@@ -261,11 +274,11 @@ async fn root_declares_market_new_type_with_candidates() {
         schema["candidates"].is_array(),
         "候选是数组；草稿据此渲染市场卡片"
     );
-    // 安装载荷的键名随 schema 下发给前端，且必须与容器读取的字段常量一致——
+    // 安装载荷的键名随 schema 下发，且必须与容器读取的字段常量一致——
     // 两侧漂移正是「保存失败：请选择一个插件工厂」的根因（slo 装不上）。
     assert_eq!(
         schema["provider_field"].as_str(),
-        Some(symbio_plugin_api::VDFS_PLUGIN_PROVIDER_FIELD),
+        Some(VDFS_PLUGIN_PROVIDER_FIELD),
         "下发的 provider_field 必须与容器 install_plugin 读取的字段同名"
     );
 
@@ -684,10 +697,11 @@ async fn disable_forwards_the_plugin_name_in_the_payload() {
     )]));
     let p = plugin_with(Arc::clone(&fake));
 
-    p.dispatch(
-        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+    vdfs(
+        &p,
+        &caller_ctx(Some(VdfsCaller::Manager)),
         "beta",
-        VdfsRequest::Action {
+        VdfsActionRequest {
             action: VDFS_ACTION_DISABLE.to_string(),
             payload: None,
         },
@@ -704,7 +718,7 @@ async fn disable_forwards_the_plugin_name_in_the_payload() {
     );
 }
 
-/// 卸载：转发容器的 `Delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」是一件事
+/// 卸载：转发容器的 `vdfs.delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」是一件事
 #[tokio::test]
 async fn uninstall_forwards_delete_to_the_container() {
     let fake = Arc::new(FakeRegistry::new(vec![entry(
@@ -715,13 +729,15 @@ async fn uninstall_forwards_delete_to_the_container() {
     )]));
     let p = plugin_with(Arc::clone(&fake));
 
-    p.dispatch(
-        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+    let resp = vdfs(
+        &p,
+        &caller_ctx(Some(VdfsCaller::Manager)),
         "beta",
-        VdfsRequest::Delete { recursive: false },
+        VdfsDeleteRequest { recursive: false },
     )
     .await
     .unwrap();
+    assert!(matches!(resp, PluginPayload::Empty), "卸载回空载荷");
     assert_eq!(*fake.deletes.lock().unwrap(), vec!["beta".to_string()]);
 }
 
@@ -732,16 +748,17 @@ async fn install_forwards_write_to_the_container_root() {
     let p = plugin_with(Arc::clone(&fake));
 
     let content = VdfsContent::text(r#"{"provider": "telegram"}"#).with_create();
-    let w = p
-        .dispatch(
-            &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+    let w = payload_as::<VdfsWriteResponse>(
+        vdfs(
+            &p,
+            &caller_ctx(Some(VdfsCaller::Manager)),
             "",
-            VdfsRequest::Write { content },
+            VdfsWriteRequest { content },
         )
         .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+        .unwrap(),
+    )
+    .unwrap();
     assert_eq!(w.name.as_deref(), Some("telegram"));
 
     let writes = fake.writes.lock().unwrap();
@@ -766,17 +783,13 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
     for kw in ["外观", "主题", "字体", "提示音"] {
         assert!(desc.contains(kw), "自述要带用户会搜的词「{kw}」：{desc}");
     }
-    assert!(p
-        .dispatch(&vctx(), "appearance", VdfsRequest::List {})
+    assert!(vdfs(&p, &vctx(), "appearance", VdfsListRequest::default())
         .await
         .is_err());
 
     // 「关于」已移出插件列表：直接寻址不再命中专属入口（无容器时如实报错，
     // 而不是像旧版那样返回一张静态「关于」节点）。
-    assert!(p
-        .dispatch(&vctx(), "about", VdfsRequest::Stat)
-        .await
-        .is_err());
+    assert!(vdfs(&p, &vctx(), "about", ACTION_VDFS_STAT).await.is_err());
 }
 
 /// 界面入口的读写转发到 ui_prefs 的配置文档
@@ -787,21 +800,21 @@ async fn appearance_read_write_forward_to_ui_prefs() {
     );
     let p = plugin_with(fake.clone());
 
-    let text = p
-        .dispatch(&vctx(), "appearance", VdfsRequest::Read)
+    let resp = vdfs(&p, &vctx(), "appearance", ACTION_VDFS_READ)
         .await
-        .unwrap()
-        .into_read()
+        .unwrap();
+    let text = payload_as::<VdfsContent>(resp)
         .unwrap()
         .as_text()
         .unwrap_or_default()
         .to_string();
     assert!(text.contains("\"dark\""), "读回的是 ui_prefs 的权威配置");
 
-    p.dispatch(
-        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+    vdfs(
+        &p,
+        &caller_ctx(Some(VdfsCaller::Manager)),
         "appearance",
-        VdfsRequest::Write {
+        VdfsWriteRequest {
             content: VdfsContent::text("{\"theme\":\"light\"}"),
         },
     )
@@ -827,15 +840,18 @@ async fn unknown_entry_is_not_found() {
     )]));
     let p = plugin_with(fake);
 
-    assert!(matches!(
-        p.dispatch(&vctx(), "nope", VdfsRequest::Stat).await,
-        Err(VdfsError::NotFound(_))
-    ));
+    let err = vdfs(&p, &vctx(), "nope", ACTION_VDFS_STAT)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(plugin_error_as_vdfs(err), VdfsError::NotFound(_)),
+        "未知条目报 NotFound"
+    );
     // 多段路径在本子树里没有对应的东西：如实报未知，而不是硬拆首段
-    assert!(matches!(
-        p.dispatch(&vctx(), "alpha/inner", VdfsRequest::Stat).await,
-        Err(VdfsError::NotFound(_))
-    ));
+    let err = vdfs(&p, &vctx(), "alpha/inner", ACTION_VDFS_STAT)
+        .await
+        .unwrap_err();
+    assert!(matches!(plugin_error_as_vdfs(err), VdfsError::NotFound(_)));
 }
 
 // ==================== 无容器可回 ====================
@@ -845,13 +861,12 @@ async fn unknown_entry_is_not_found() {
 async fn missing_container_view_reports_internal_but_sections_still_work() {
     let p = plugin_without_registry();
 
-    let err = p
-        .dispatch(&vctx(), "", VdfsRequest::List {})
+    let err = vdfs(&p, &vctx(), "", VdfsListRequest::default())
         .await
         .unwrap_err();
     assert!(
-        matches!(err, VdfsError::Internal(_)),
-        "取不到容器视图是内部状态问题，不是「路径不对」：{err:?}"
+        matches!(plugin_error_as_vdfs(err), VdfsError::Internal(_)),
+        "取不到容器视图是内部状态问题，不是「路径不对」"
     );
 
     assert!(stat(&p, &vctx(), "appearance").await.kind == PLUGIN_ID_UI_PREFS);
@@ -860,12 +875,11 @@ async fn missing_container_view_reports_internal_but_sections_still_work() {
 // ==================== 配置声明通道 ====================
 
 /// 造一份带可配置声明的请求 ctx（声明通常由容器在广播中收集，这里直接给）
-async fn ctx_with_configs() -> VdfsContext {
+async fn ctx_with_configs() -> Arc<dyn PluginInvokeRequest> {
     use symbio_plugin_api::collectors::DefaultToolVisitor;
     use symbio_plugin_api::testkit::capability_entry_of;
     use symbio_plugin_api::{
-        vdfs_context, CapabilityRow, PluginConfigFile, PluginDir, PluginSimpleRequest, Registry,
-        CONFIGURABLE_VISITOR,
+        CapabilityRow, PluginConfigFile, PluginDir, Registry, CONFIGURABLE_VISITOR,
     };
 
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
@@ -881,7 +895,7 @@ async fn ctx_with_configs() -> VdfsContext {
 
     let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     host.set(CONFIGURABLE_VISITOR, visitor);
-    vdfs_context(&host)
+    host
 }
 
 // ==================== 插件市场 ====================
@@ -937,10 +951,11 @@ async fn install_forwards_create_intent() {
     let p = plugin_with(fake.clone());
     let content = VdfsContent::text(r#"{"provider": "slo"}"#).with_create();
 
-    p.dispatch(
-        &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager)),
+    vdfs(
+        &p,
+        &caller_ctx(Some(VdfsCaller::Manager)),
         "",
-        VdfsRequest::Write { content },
+        VdfsWriteRequest { content },
     )
     .await
     .unwrap();
@@ -962,40 +977,53 @@ async fn manager_mutations_require_a_trusted_manager() {
         true,
     )]));
     let p = plugin_with(fake.clone());
-    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+    for caller in [None, Some(VdfsCaller::Model)] {
         let ctx = caller_ctx(caller);
-        for req in [
-            VdfsRequest::Write {
+        // 安装（容器根上的写）
+        let err = vdfs(
+            &p,
+            &ctx,
+            "",
+            VdfsWriteRequest {
                 content: VdfsContent::text("{}").with_create(),
             },
-            VdfsRequest::Delete { recursive: false },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_DISABLE.into(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)),
+            "caller={caller:?} 的安装必须被门面拒绝"
+        );
+        // 卸载
+        let err = vdfs(&p, &ctx, "beta", VdfsDeleteRequest { recursive: false })
+            .await
+            .unwrap_err();
+        assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
+        // 停用动作
+        let err = vdfs(
+            &p,
+            &ctx,
+            "beta",
+            VdfsActionRequest {
+                action: VDFS_ACTION_DISABLE.to_string(),
                 payload: None,
             },
-        ] {
-            let path = if matches!(req, VdfsRequest::Write { .. }) {
-                ""
-            } else {
-                "beta"
-            };
-            assert!(matches!(
-                p.dispatch(&ctx, path, req).await.unwrap_err(),
-                VdfsError::Forbidden(_)
-            ));
-        }
-        assert!(matches!(
-            p.dispatch(
-                &ctx,
-                "appearance",
-                VdfsRequest::Write {
-                    content: VdfsContent::text("{}"),
-                },
-            )
-            .await
-            .unwrap_err(),
-            VdfsError::Forbidden(_)
-        ));
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
+        // 配置写（appearance 入口）
+        let err = vdfs(
+            &p,
+            &ctx,
+            "appearance",
+            VdfsWriteRequest {
+                content: VdfsContent::text("{}"),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
     }
     assert!(fake.acts.lock().unwrap().is_empty());
     assert!(fake.deletes.lock().unwrap().is_empty());

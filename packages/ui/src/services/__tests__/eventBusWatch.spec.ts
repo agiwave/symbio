@@ -19,22 +19,28 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import { callPlugin } from '@/services/plugin'
-import { VDFS_UNWATCH, VDFS_WATCH, type VdfsChange } from '@/schemas/vdfs'
+import { VDFS_ACT_UNWATCH, VDFS_ACT_WATCH, type VdfsChange } from '@/schemas/vdfs'
 import { setVdfsRoot } from '@/schemas/vdfsRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
 setVdfsRoot('@vfs')
 import { publishVdfsChangedLocal, subscribeVdfsChanged, vdfsChangeInScope } from '../eventBus'
 
-/** 已发生的 watch / unwatch 登记（按调用顺序） */
+/**
+ * 已发生的 watch / unwatch 登记（按调用顺序）。
+ *
+ * 新信封下地址在 route 路径里（`vdfs/<addr>`），动作在 metadata.action——
+ * 这里把两半拆回 `(op, path)` 供断言。
+ */
 function registrations(): Array<{ op: string; path: string }> {
   return vi
     .mocked(callPlugin)
-    .mock.calls.filter(([op]) => op === VDFS_WATCH || op === VDFS_UNWATCH)
-    .map(([op, payload]) => ({
-      op: op as string,
-      path: (payload as { path: string }).path
-    }))
+    .mock.calls.flatMap(([route, _body, _timeout, options]) => {
+      const action = (options as { metadata?: { action?: string } } | undefined)?.metadata?.action
+      if (action !== VDFS_ACT_WATCH && action !== VDFS_ACT_UNWATCH) return []
+      const addr = route === 'vdfs' ? '' : (route as string).slice('vdfs/'.length)
+      return [{ op: action as string, path: addr }]
+    })
 }
 
 /**
@@ -55,14 +61,14 @@ describe('subscribeVdfsChanged 的后端登记', () => {
     const off = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
-    expect(registrations()).toEqual([{ op: VDFS_WATCH, path: '@vfs/agent' }])
+    expect(registrations()).toEqual([{ op: VDFS_ACT_WATCH, path: '@vfs/agent' }])
 
     off()
     await settle()
 
     expect(registrations()).toEqual([
-      { op: VDFS_WATCH, path: '@vfs/agent' },
-      { op: VDFS_UNWATCH, path: '@vfs/agent' }
+      { op: VDFS_ACT_WATCH, path: '@vfs/agent' },
+      { op: VDFS_ACT_UNWATCH, path: '@vfs/agent' }
     ])
   })
 
@@ -71,16 +77,16 @@ describe('subscribeVdfsChanged 的后端登记', () => {
     const offB = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
-    expect(registrations().filter((r) => r.op === VDFS_WATCH)).toHaveLength(1)
+    expect(registrations().filter((r) => r.op === VDFS_ACT_WATCH)).toHaveLength(1)
 
     offA()
     await settle()
     // 还有一个订阅者在，不该摘
-    expect(registrations().some((r) => r.op === VDFS_UNWATCH)).toBe(false)
+    expect(registrations().some((r) => r.op === VDFS_ACT_UNWATCH)).toBe(false)
 
     offB()
     await settle()
-    expect(registrations().filter((r) => r.op === VDFS_UNWATCH)).toHaveLength(1)
+    expect(registrations().filter((r) => r.op === VDFS_ACT_UNWATCH)).toHaveLength(1)
   })
 
   it('不同前缀各自登记，互不影响', async () => {
@@ -93,14 +99,14 @@ describe('subscribeVdfsChanged 的后端登记', () => {
     offOne()
     await settle()
     expect(registrations()).toEqual([
-      { op: VDFS_WATCH, path: '@vfs/agent' },
-      { op: VDFS_WATCH, path: '@vfs/agent/s1' },
-      { op: VDFS_UNWATCH, path: '@vfs/agent/s1' }
+      { op: VDFS_ACT_WATCH, path: '@vfs/agent' },
+      { op: VDFS_ACT_WATCH, path: '@vfs/agent/s1' },
+      { op: VDFS_ACT_UNWATCH, path: '@vfs/agent/s1' }
     ])
 
     offList()
     await vi.waitFor(() => {
-      expect(registrations().filter((r) => r.op === VDFS_UNWATCH)).toHaveLength(2)
+      expect(registrations().filter((r) => r.op === VDFS_ACT_UNWATCH)).toHaveLength(2)
     })
   })
 
@@ -123,7 +129,7 @@ describe('subscribeVdfsChanged 的后端登记', () => {
     off()
     await settle()
 
-    expect(registrations().filter((r) => r.op === VDFS_UNWATCH)).toHaveLength(1)
+    expect(registrations().filter((r) => r.op === VDFS_ACT_UNWATCH)).toHaveLength(1)
   })
 })
 

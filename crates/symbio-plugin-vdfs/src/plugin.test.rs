@@ -4,7 +4,9 @@
 
 use super::*;
 
-use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::{
+    payload_as, PluginSimpleRequest, VdfsListRequest, VdfsListResponse, ACTION_VDFS_ROOT,
+};
 
 fn build_plugin() -> Arc<dyn Plugin> {
     VdfsPlugin::build(Arc::new(PluginSimpleRequest::new(None, None)))
@@ -44,22 +46,23 @@ async fn route_unknown_path_is_not_found() {
 #[tokio::test]
 async fn list_vdfs_root_without_parent_is_empty() {
     let ctx = ctx_with_path();
-    ctx.set_payload(serde_json::json!({ "path": ".vdfsv2" }))
-        .unwrap();
-    let resp = build_plugin().route("list".to_string(), ctx).await.unwrap();
-    let data = resp.get::<p::VdfsListResponse>().unwrap();
-    assert_eq!(data.path, ".vdfsv2");
+    // 进入地址空间：`vdfs` + `vdfs.root` 动作——不给地址，回包里的 `path` 即根地址
+    ctx.set_payload(ACTION_VDFS_ROOT).unwrap();
+    let resp = build_plugin().route(String::new(), ctx).await.unwrap();
+    let data = payload_as::<VdfsListResponse>(resp).unwrap();
+    assert_eq!(data.path, VDFS_ADDR_ROOT);
     assert!(data.items.is_empty());
 }
 
-/// 未知子目录 → NotFound（提示现有子目录）
+/// 无容器时未知子目录仍报 NotFound：虚拟半降级语义——只有「自身目录」可列出 /
+/// 可 stat（内容为空），其余地址一律 `NotFound`。消费者无需为「没有容器」写分支：
+/// 「系统没有资源」与「资源为空」表现一致。
 #[tokio::test]
-async fn list_unknown_dir_errors() {
+async fn list_unknown_dir_is_not_found_even_without_a_container() {
     let ctx = ctx_with_path();
-    ctx.set_payload(serde_json::json!({ "path": ".vdfsv2/nope" }))
-        .unwrap();
+    ctx.set_payload(VdfsListRequest::default()).unwrap();
     let err = build_plugin()
-        .route("list".to_string(), ctx)
+        .route(".vdfsv2/nope".to_string(), ctx)
         .await
         .unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));

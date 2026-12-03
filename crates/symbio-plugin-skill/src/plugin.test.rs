@@ -4,40 +4,80 @@
 //! `plugin.rs` 只保留生产代码，测试全部放本文件。
 
 use super::*;
+use std::sync::Arc;
+use symbio_plugin_api::{payload_as, plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
+
+type Ctx = Arc<dyn PluginInvokeRequest>;
+
+fn caller_ctx(caller: Option<VdfsCaller>) -> Ctx {
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    if let Some(caller) = caller {
+        ctx.set(VDFS_CALLER, caller);
+    }
+    ctx
+}
+
+fn test_plugin(dir: &std::path::Path) -> Arc<SkillPlugin> {
+    Arc::new(SkillPlugin::new(
+        SkillConfig::default(),
+        PluginDir::at(dir.join(PLUGIN_ID_SKILL), PLUGIN_ID_SKILL),
+    ))
+}
+
+/// 以「route + Action」信封发起一次 vdfs 动作调用。
+async fn vdfs(
+    plugin: &Arc<SkillPlugin>,
+    ctx: &Ctx,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    plugin.clone().route(path.to_string(), sub).await
+}
 
 #[tokio::test]
 async fn package_mutations_require_a_trusted_manager() {
     let tmp = tempfile::tempdir().unwrap();
-    let plugin = SkillPlugin::new(
-        SkillConfig::default(),
-        PluginDir::at(tmp.path().join(PLUGIN_ID_SKILL), PLUGIN_ID_SKILL),
-    );
-    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
-        let host: std::sync::Arc<dyn PluginInvokeRequest> =
-            std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-        if let Some(caller) = caller {
-            host.set(symbio_plugin_api::VDFS_CALLER, caller);
-        }
-        let ctx = symbio_plugin_api::vdfs_context(&host);
-        for req in [
-            VdfsRequest::Write {
+    let plugin = test_plugin(tmp.path());
+    for caller in [None, Some(VdfsCaller::Model)] {
+        let ctx = caller_ctx(caller);
+        // 写（安装/保存）
+        let err = {
+            let sub = ctx.fork();
+            sub.set_payload(VdfsWriteRequest {
                 content: VdfsContent::text(r#"{"id":"demo"}"#).with_create(),
-            },
-            VdfsRequest::Delete { recursive: true },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_IMPORT.into(),
-                payload: None,
-            },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_EXPORT.into(),
-                payload: None,
-            },
-        ] {
-            let err = plugin.dispatch(&ctx, "", req).await.unwrap_err();
-            assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+            })
+            .unwrap();
+            plugin.clone().route(String::new(), sub).await.unwrap_err()
+        };
+        assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
+
+        let err = {
+            let sub = ctx.fork();
+            sub.set_payload(VdfsDeleteRequest { recursive: true })
+                .unwrap();
+            plugin.clone().route(String::new(), sub).await.unwrap_err()
+        };
+        assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
+
+        for action in [VDFS_ACTION_IMPORT, VDFS_ACTION_EXPORT] {
+            let err = {
+                let sub = ctx.fork();
+                sub.set_payload(VdfsActionRequest {
+                    action: action.to_string(),
+                    payload: None,
+                })
+                .unwrap();
+                plugin.clone().route(String::new(), sub).await.unwrap_err()
+            };
+            assert!(
+                matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)),
+                "{action}"
+            );
         }
-        plugin
-            .dispatch(&ctx, "", VdfsRequest::List {})
+        // 清单不受影响：无 caller 也能列
+        vdfs(&plugin, &ctx, "", VdfsListRequest::default())
             .await
             .unwrap();
     }
@@ -138,8 +178,12 @@ fn new_manifest_passes_validation() {
 #[tokio::test]
 async fn store_roundtrip_through_the_dir_impl() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = DirVdfs::at(tmp.path().join("skill"), PLUGIN_ID_SKILL, MANIFEST);
-    let ctx = VdfsContext::empty();
+    let s = Arc::new(DirVdfs::at(
+        tmp.path().join("skill"),
+        PLUGIN_ID_SKILL,
+        MANIFEST,
+    ));
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
 
     let md = validate_manifest("demo", &new_manifest("demo")).unwrap();
     s.write_text("demo", &md).await.unwrap();
@@ -151,29 +195,40 @@ async fn store_roundtrip_through_the_dir_impl() {
         "demo"
     );
     assert_eq!(s.read_text("demo").await.unwrap(), md);
-    assert!(
-        s.dispatch(&ctx, "", VdfsRequest::List {})
+    let items = payload_as::<Vec<VdfsItem>>(
+        vdfs_dir(&s, &ctx, "", VdfsListRequest::default())
             .await
-            .unwrap()
-            .into_list()
-            .unwrap()[0]
-            .node
-            .is_dir(),
-        "条目内部可下钻"
-    );
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(items[0].node.is_dir(), "条目内部可下钻");
+    let content = payload_as::<VdfsContent>(
+        vdfs_dir(&s, &ctx, "demo/SKILL.md", ACTION_VDFS_READ)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(
-        s.dispatch(&ctx, "demo/SKILL.md", VdfsRequest::Read)
-            .await
-            .unwrap()
-            .into_read()
-            .unwrap()
-            .as_text(),
+        content.as_text(),
         Some(md.as_str()),
         "原文地址读到的就是落盘原文"
     );
 
     s.remove("demo").await.unwrap();
     assert!(s.entries().await.unwrap().is_empty());
+}
+
+/// 以「route + Action」信封调用一个 `Arc<DirVdfs>`（route 面走 Plugin trait）。
+async fn vdfs_dir(
+    plugin: &Arc<DirVdfs>,
+    ctx: &Ctx,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    let p: Arc<dyn Plugin> = plugin.clone();
+    p.route(path.to_string(), sub).await
 }
 
 /// 「点新建」必须直接进入该类型的详情页（用户第 1 / 2 点）。
@@ -185,21 +240,17 @@ async fn store_roundtrip_through_the_dir_impl() {
 /// （`VDFS_ACTION_IMPORT`），不是这里的一个字段——故类型上没有任何导入痕迹。
 #[tokio::test]
 async fn new_type_declares_the_landing_detail() {
-    let plugin = SkillPlugin::new(
-        SkillConfig::default(),
-        PluginDir::at(
-            std::env::temp_dir().join("symbio-test/skill"),
-            PLUGIN_ID_SKILL,
-        ),
-    );
+    let plugin = test_plugin(std::path::Path::new(
+        &std::env::temp_dir().join("symbio-test/skill"),
+    ));
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
-    // 走 `Stat("")`，与更深层节点同一条通道（`VdfsNode::new_type`）。
-    let root = plugin
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
-        .expect("根节点自述");
+    // 走 stat 根地址，与更深层节点同一条通道（`VdfsNode::new_type`）。
+    let root = payload_as::<VdfsNode>(
+        vdfs(&plugin, &caller_ctx(None), "", ACTION_VDFS_STAT)
+            .await
+            .unwrap(),
+    )
+    .expect("根节点自述");
     let t = root.new_type.expect("根下可新建「技能」");
     assert_eq!(t.ext, PLUGIN_ID_SKILL, "呈现扩展名是技能自己的，不是包的");
     assert_eq!(

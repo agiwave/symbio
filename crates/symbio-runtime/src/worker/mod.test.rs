@@ -562,9 +562,10 @@ fn supervisor_routes_only_existing_agent_scope() {
     );
 
     let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
+    // 新信封：vdfs 调用的资源地址随 route 走（`vdfs/<地址>`）
     let vdfs_call = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/write" }),
-        payload: json!({ "path": format!("{root}/agent/{agent_id}/inbox") }),
+        metadata: json!({ "path": format!("vdfs/{root}/agent/{agent_id}/inbox") }),
+        payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&vdfs_call).expect("route"),
@@ -594,8 +595,9 @@ fn supervisor_routes_only_existing_agent_scope() {
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/write", "agent_id": "child" }),
-        payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
+        // 新信封：子会话地址随 route 走（`vdfs/<地址>`）
+        metadata: json!({ "path": "vdfs/agent/child/inbox", "agent_id": "child" }),
+        payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&nested_call).expect("route"),

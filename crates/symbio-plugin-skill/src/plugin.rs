@@ -92,9 +92,9 @@ impl SkillPlugin {
             .with_version("0.2.0")
             .with_order(4)
             .with_icon(r#"<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>"#)
-        // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `impl VdfsProvider for SkillPlugin`）——它是挂载点的动态自述，容器
-        // 合成根节点时向 provider 发一次 `Stat` 现场取，不进这份同步纯数据
+        // 「根下可新建类型」由挂载点自持（根节点自述里的 `VdfsNode::new_type`，
+        // 见下方 `handle_vdfs` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 合成根节点时发一次 `Stat` 现场取，不进这份同步纯数据
     }
 
     /// 为 LLM 工具（traverse / execute）加载技能
@@ -104,7 +104,7 @@ impl SkillPlugin {
     async fn load_skills_for_tool(
         &self,
         workdir: Option<String>,
-        ctx: &dyn PluginInvokeRequest,
+        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> Result<Vec<Skill>, PluginError> {
         let config = self.config.read().await;
         let budget = LoadBudget {
@@ -127,27 +127,27 @@ impl SkillPlugin {
         let mut physical_dirs: Vec<String> = Vec::new();
         for d in dirs {
             let p = Path::new(&d);
-            //：能表达成作用域相对地址的目录一律走 provider——插件不再直读文件。
+            //：能表达成作用域相对地址的目录一律走作用域插件——插件不再直读文件。
             // 作用域根与本插件目录同源（`<root>/skill` 的上一级），先试 agent 再试 workspace。
-            if let (Some(root), Some(provider)) = (&scope_root, &agent_vdfs) {
+            if let (Some(root), Some(plugin)) = (&scope_root, &agent_vdfs) {
                 if let Some(rel) = relative_to(root, p) {
                     merge_skills(
                         &mut merged,
-                        load_skills_from_scope(provider, &rel, budget).await?,
+                        load_skills_from_scope(plugin, ctx, &rel, budget).await?,
                     );
                     continue;
                 }
             }
-            if let (Some(w), Some(provider)) = (work_path, &workspace_vdfs) {
+            if let (Some(w), Some(plugin)) = (work_path, &workspace_vdfs) {
                 if let Some(rel) = relative_to(w, p) {
                     merge_skills(
                         &mut merged,
-                        load_skills_from_scope(provider, &rel, budget).await?,
+                        load_skills_from_scope(plugin, ctx, &rel, budget).await?,
                     );
                     continue;
                 }
             }
-            // 绝对路径配置 / 没有作用域 provider：物理回退（装配与开发期例外）
+            // 绝对路径配置 / 没有作用域：物理回退（装配与开发期例外）
             physical_dirs.push(d);
         }
         if !physical_dirs.is_empty() {
@@ -184,7 +184,7 @@ impl SkillPlugin {
     async fn list_skills(
         &self,
         workdir: Option<String>,
-        ctx: &dyn PluginInvokeRequest,
+        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> Result<Vec<Skill>, PluginError> {
         self.load_skills_for_tool(workdir, ctx).await
     }
@@ -192,8 +192,9 @@ impl SkillPlugin {
 
 // ==================== VDFS 挂载点（`<根>/skill`） ====================
 //
-// 本插件**直接实现 `VdfsProvider`**：VDFS 是唯一协议、唯一地址空间，列 / 读 /
-// 写 / 删 / 动作的语义都在这里表达。
+// VDFS 是唯一协议、唯一地址空间：列 / 读 / 写 / 删 / 动作的语义都在
+// [`SkillPlugin::handle_vdfs`] 的 route 动作分发里表达（动作标识与负载在 ctx 上，
+// 见 [`ActionRequest`]）。
 //
 // 存储走 `providers::DirVdfs`（一个技能 = 一个目录，主文件
 // `SKILL.md`）：条目寻址、原子写、mtime、整包 zip、变更广播都在集中实现里，
@@ -201,12 +202,15 @@ impl SkillPlugin {
 // 标题/摘要/config）与写前的表单校验。
 
 use symbio_plugin_api::{
-    vdfs_from_plugin_error, vdfs_host_ctx, vdfs_unwatch_changes, vdfs_watch_changes,
+    respond, respond_empty, vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes,
+    ActionRequest,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionResult, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsNewType,
-    VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
-    VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
+    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
+    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_CALLER,
+    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
 
@@ -214,6 +218,20 @@ const LABEL: &str = "技能";
 
 /// 技能主文件（Markdown，**必须按纯文本落盘**）
 const MANIFEST: &str = "SKILL.md";
+
+/// `skill/execute` 的调用契约（`skill.execute`）：按名称执行一个技能。
+///
+/// `ACTION_KEY` 既是 ctx 载荷桶名，也是调用信封 metadata 上的动作标识——
+/// 读写双方都从本类型拿，不写第二份字面量。
+#[derive(serde::Deserialize, Clone)]
+struct ExecuteRequest {
+    name: String,
+    args: Option<String>,
+}
+
+impl ActionRequest for ExecuteRequest {
+    const ACTION_KEY: &'static str = "skill.execute";
+}
 
 impl SkillPlugin {
     /// 本插件的磁盘底座（根 = 自己的目录）
@@ -307,10 +325,9 @@ fn new_manifest(id: &str) -> serde_json::Value {
     })
 }
 
-fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
-    let host = vdfs_host_ctx(ctx)
-        .map_err(|_| VdfsError::Forbidden("技能包管理缺少可信宿主上下文".into()))?;
-    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+/// 管理面只接受宿主显式注入的可信 Manager；模型与未知主体一律拒绝。
+fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
         return Err(VdfsError::Forbidden(
             "只有管理界面可以修改、导入或导出技能包".into(),
         ));
@@ -318,40 +335,34 @@ fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
     Ok(())
 }
 
-#[async_trait]
-impl VdfsProvider for SkillPlugin {
-    async fn dispatch(
+impl SkillPlugin {
+    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    ///
+    /// `path` 是**子树内相对地址**（`""` = 挂载根），与动作、负载一样来自调用信封；
+    /// 各臂与旧 `VdfsProvider::dispatch` 逐分支一致。
+    async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        if matches!(&req, VdfsRequest::Write { .. } | VdfsRequest::Delete { .. })
-            || matches!(
-                &req,
-                VdfsRequest::Action { action, .. }
-                    if matches!(action.as_str(), VDFS_ACTION_IMPORT | VDFS_ACTION_EXPORT)
-            )
-        {
-            ensure_manager(ctx)?;
-        }
-        match req {
-            VdfsRequest::List { .. } => {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "{LABEL}是叶子资源，没有子项：{path}"
-                    )));
+                    ))
+                    .into());
                 }
-                Ok(VdfsResponse::list(
-                    self.store()
-                        .entries()
-                        .await?
-                        .iter()
-                        .map(|e| node_of(&e.id, e.raw.as_deref()))
-                        .collect::<Vec<VdfsNode>>(),
-                ))
+                let items: Vec<VdfsItem> = self
+                    .store()
+                    .entries()
+                    .await?
+                    .iter()
+                    .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
+                    .collect();
+                respond(&items)
             }
-            VdfsRequest::Stat => {
+            Some(ACTION_VDFS_STAT) => {
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -365,8 +376,8 @@ impl VdfsProvider for SkillPlugin {
                     //
                     // `ext = skill` 是**呈现扩展名**（`id_of` 按它剥地址后缀），落成后
                     // 的节点 `ext = form`——两者不同，故显式声明 `node_ext` 与详情定义。
-                    return Ok(VdfsResponse::Stat(
-                        VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                    return respond(
+                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
                             VdfsNewType::new(PLUGIN_ID_SKILL, LABEL)
                                 .with_description(format!(
                                     "新建{LABEL}（在详情页里填好，保存时一次写入）"
@@ -374,18 +385,18 @@ impl VdfsProvider for SkillPlugin {
                                 .with_node_ext(VDFS_EXT_FORM)
                                 .with_schema(detail_definition()),
                         )),
-                    ));
+                    );
                 }
                 let e = self.store().entry(&id_of(path)).await?;
-                Ok(VdfsResponse::Stat(node_of(&e.id, e.raw.as_deref())))
+                respond(&node_of(&e.id, e.raw.as_deref()))
             }
             // 详情读的是**表单能填的形状**（config JSON），不是 Markdown 原文——
             // 原文由 `read(<id>/SKILL.md)` 这一真实地址给出（目录型天然支持）。
-            VdfsRequest::Read => {
+            Some(ACTION_VDFS_READ) => {
                 if path.is_empty() {
-                    return Err(VdfsError::invalid(format!(
-                        "该路径是目录，不可读取内容：{path}"
-                    )));
+                    return Err(
+                        VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
+                    );
                 }
                 let text = self.store().read_text(&id_of(path)).await?;
                 let value = super::detail::skill_md_to_config(&text).unwrap_or_else(|| {
@@ -393,23 +404,24 @@ impl VdfsProvider for SkillPlugin {
                 });
                 let body = serde_json::to_string_pretty(&value)
                     .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
-                Ok(VdfsResponse::Read(
-                    VdfsContent::text(body).with_mime("application/json"),
-                ))
+                respond(&VdfsContent::text(body).with_mime("application/json"))
             }
-            VdfsRequest::Write { content } => {
-                let s = self.store();
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                let req: VdfsWriteRequest = ctx.payload()?;
+                let content = &req.content;
                 // 二进制载荷**不再是创建通道**：整包导入已改走详情页动作
-                // （`VDFS_ACTION_IMPORT`，见下面的 `Action` 分支）。这里显式拒绝，
-                // 而不是让它落到文本分支——那会报「manifest 不是合法 JSON」，
-                // 让人以为是内容格式问题，而真正的原因是**用错了通道**。
+                // （`VDFS_ACTION_IMPORT`）。这里显式拒绝，而不是让它落到文本分支
+                // ——那会报「manifest 不是合法 JSON」，让人以为是内容格式问题，
+                // 而真正的原因是**用错了通道**。
                 if content.binary {
                     return Err(VdfsError::invalid(format!(
                         "{LABEL}不接受二进制写入：整包导入请走 `{VDFS_ACTION_IMPORT}` 动作"
-                    )));
+                    ))
+                    .into());
                 }
                 // 无名字（写在挂载点目录自身）→ 「新建一项，名字由本插件生成」。
-                // 目录自身没有可覆盖的目标，因此必须有 create 意图（见 `VdfsRequest::Write`）。
+                // 目录自身没有可覆盖的目标，因此必须有 create 意图（见 `VdfsContent::create`）。
                 let id = resolve_id(path, content.create)?;
                 let text = content.as_text().unwrap_or_default();
                 // `create` 只管「不存在时怎么办」，**不改变内容的处理方式**：草稿详情页
@@ -424,79 +436,90 @@ impl VdfsProvider for SkillPlugin {
                 // SKILL.md 是 Markdown：走**纯文本**写入，不能被 JSON 序列化
                 let normalized =
                     validate_manifest(&id, &manifest).map_err(vdfs_from_plugin_error)?;
-                let created = s.write_text(&id, &normalized).await?;
+                let created = self.store().write_text(&id, &normalized).await?;
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
                 // 调用方自己给的（见 [`VdfsWriteResponse::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                respond(&VdfsWriteResponse {
                     name: generated,
                     created,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => {
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                ensure_manager(ctx)?;
                 if path.is_empty() {
-                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")));
+                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
-                let s = self.store();
                 let id = id_of(path);
                 // 存在性校验：删除不存在的条目应报 NotFound 而非静默成功
+                let s = self.store();
                 s.entry(&id).await?;
                 s.remove(&id).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Action { action, payload } => {
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                let req: VdfsActionRequest = ctx.payload()?;
+                if matches!(req.action.as_str(), VDFS_ACTION_IMPORT | VDFS_ACTION_EXPORT) {
+                    ensure_manager(ctx)?;
+                }
                 // 「导入」落在**挂载根**上（草稿详情页那条动作就打在根上）：
                 // 条目名由包的文件名推导——使用方给不了名字，也就没有「导到哪个
                 // 名字下」这回事。其余动作（export）都作用在**已有条目**上。
-                if action == VDFS_ACTION_IMPORT {
+                if req.action == VDFS_ACTION_IMPORT {
                     if !path.trim_matches('/').is_empty() {
                         return Err(VdfsError::invalid(format!(
                             "「导入」只对{LABEL}挂载根可用：{path}"
-                        )));
+                        ))
+                        .into());
                     }
-                    let pack = symbio_providers::VdfsUnpack::from_payload(payload.as_ref())
+                    let pack = symbio_providers::VdfsUnpack::from_payload(req.payload.as_ref())
                         .map_err(|e| VdfsError::invalid(e.0))?;
                     let bytes = pack.bytes().map_err(|e| VdfsError::invalid(e.0))?;
                     let name = pack.name_of(PLUGIN_ID_SKILL);
                     let created = self.store().import_pack(&name, &bytes).await?;
-                    return Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
+                    return respond(&VdfsActionResult {
+                        action: req.action,
                         ok: true,
                         message: format!(
                             "{}{LABEL}「{name}」",
                             if created { "已导入" } else { "已覆盖" }
                         ),
                         data: None,
-                    }));
+                    });
                 }
-                if action != VDFS_ACTION_EXPORT {
-                    return Err(VdfsError::NotImplemented);
+                if req.action != VDFS_ACTION_EXPORT {
+                    return Err(VdfsError::NotImplemented.into());
                 }
                 if path.is_empty() {
-                    return Err(VdfsError::invalid(format!(
-                        "「导出」只对{LABEL}条目可用：{path}"
-                    )));
+                    return Err(
+                        VdfsError::invalid(format!("「导出」只对{LABEL}条目可用：{path}")).into(),
+                    );
                 }
                 let id = id_of(path);
                 let pack = self.store().export_pack(&id).await?;
                 let data = serde_json::to_value(&pack)
                     .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action: action.clone(),
+                respond(&VdfsActionResult {
+                    action: req.action,
                     ok: true,
                     message: format!("已打包「{}」", pack.filename),
                     data: Some(data),
-                }))
+                })
             }
-            VdfsRequest::Watch { sink } => {
+            Some(ACTION_VDFS_WATCH) => {
+                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
                 vdfs_watch_changes(PLUGIN_ID_SKILL, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID_SKILL, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            _ => Err(VdfsError::NotImplemented),
+            // mkdir 等动作对本挂载点无意义（与旧 dispatch 的兜底臂一致）
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
 }
@@ -507,10 +530,6 @@ impl Plugin for SkillPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
-    }
-
     async fn route(
         self: Arc<Self>,
         path: String,
@@ -518,18 +537,19 @@ impl Plugin for SkillPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：挂载点的列 / 读 / 写 / 删 /
+        // 动作全在这里应答
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(path, &ctx).await;
+        }
+
         match path {
             // 按名称执行一个技能，返回它的定义正文。
             "execute" => {
-                #[derive(serde::Deserialize, Clone)]
-                struct ExecuteRequest {
-                    name: String,
-                    args: Option<String>,
-                }
                 let req: ExecuteRequest = ctx.payload()?;
 
                 let skills = self
-                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &*ctx)
+                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
                     .await?;
                 let skill = skills
                     .into_iter()
@@ -547,7 +567,7 @@ impl Plugin for SkillPlugin {
             }
             _ => {
                 let skills = self
-                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &*ctx)
+                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
                     .await?;
                 if let Some(skill) = skills.into_iter().find(|s| s.name == path) {
                     // 名称路由没有 args 入口 ⇒ 声明了 `argument_hint` 的技能在这里
@@ -566,7 +586,7 @@ impl Plugin for SkillPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         if path == TRAVERSE_AVAILABLE_TOOLS {
             let skills = self
-                .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &*ctx)
+                .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
                 .await?;
 
             if !skills.is_empty() && ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_some() {

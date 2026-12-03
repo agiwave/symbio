@@ -8,23 +8,25 @@
 //! 与 `vdfs_provider` 的分工是形状上的：那边只回答「这个地址归哪个域」，
 //! 这边回答「这个域对这个请求给出什么值」——值一律转发既有会话能力，不新造协议。
 
+use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNewType, VdfsNode,
-    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_ACTION_ABORT,
+    VdfsAccess, VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult,
 };
 use symbio_plugin_api::vdfs_from_plugin_error;
+use symbio_plugin_api::VDFS_ACTION_ABORT;
+use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
 
 impl AgentPlugin {
     /// 挂载根：会话清单 / 根节点 / 新建（名字由 provider 生成）。
     pub(super) async fn root_at(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => {
+            VdfsOp::List => {
                 let (limit, before) = window_params(ctx);
                 // 清单里**只有会话**——配置文件是文档，它进设置菜单走的是
                 // CONFIGURABLE_VISITOR 那条通道，不该在会话清单里再出现一次
@@ -55,9 +57,9 @@ impl AgentPlugin {
                 // 选项定义与「是哪个会话」无关 ⇒ 一次算好，清单里逐项复用
                 let schema = self.agent_schema().await;
                 let nodes = self.nodes_of_agents(&agents, &schema).await;
-                Ok(VdfsResponse::list(nodes))
+                Ok(VdfsReply::list(nodes))
             }
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填。
                 //
                 // 根的自述里带着「可新建类型」：根下可新建「会话」，类型定义带**选项
@@ -69,7 +71,7 @@ impl AgentPlugin {
                 // ⚠️ 代价要认：`agent_schema()` 会做一次全项目广播（options 收集，
                 // 含 agent 目录扫描），因此**列 / stat 会话挂载根**比 stat 某个会话贵。
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
-                Ok(VdfsResponse::Stat(
+                Ok(VdfsReply::Stat(
                     VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
                         VdfsNewType::new(EXT_AGENT, "智能体")
                             .with_description("新建智能体")
@@ -77,12 +79,12 @@ impl AgentPlugin {
                     )),
                 ))
             }
-            VdfsRequest::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
-            VdfsRequest::Write { content } => {
+            VdfsOp::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
+            VdfsOp::Write { content } => {
                 // 挂载根 = 「新建一个会话，名字由 provider 生成」。
                 //
                 // 写目录自身没有可覆盖的目标，因此 `create` 是唯一合法意图
-                // （见 `VdfsRequest::Write` 的两种目标形态）；缺它即报错，
+                // （见 `VdfsOp::Write` 的两种目标形态）；缺它即报错，
                 // 不静默落成「一次无意义的写」。
                 if !content.create {
                     return Err(VdfsError::invalid(
@@ -91,12 +93,8 @@ impl AgentPlugin {
                 }
                 self.agent_upsert(ctx, path, &content).await
             }
-            VdfsRequest::Delete { .. } => {
-                Err(VdfsError::Forbidden("会话挂载根不可删除".to_string()))
-            }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            VdfsOp::Delete => Err(VdfsError::Forbidden("会话挂载根不可删除".to_string())),
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -104,20 +102,20 @@ impl AgentPlugin {
     /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**会话内部**视图。
     pub(super) async fn agent_at(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         id: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => {
+            VdfsOp::List => {
                 // 会话内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
                 let agent = self.agent_of(id).await?;
-                Ok(VdfsResponse::list(internal_dirs(
+                Ok(VdfsReply::list(internal_dirs(
                     super::super::workdir::workdir_of(&agent).is_some(),
                 )))
             }
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 let agent = self.agent_of(id).await?;
                 // 呈现与清单**同源**（`agent_node`）：status / ext / 更新时间 /
                 // 摘要都随节点给出。缺了 `status`，运行态在这条链路上永远读不到
@@ -137,9 +135,9 @@ impl AgentPlugin {
                     list: true,
                     ..VdfsAccess::file(writable)
                 };
-                Ok(VdfsResponse::Stat(n))
+                Ok(VdfsReply::Stat(n))
             }
-            VdfsRequest::Read => {
+            VdfsOp::Read => {
                 let agent = self.agent_of(id).await?;
                 // 含在途：叶子与转写列表必须是同一份消息集合，否则前端
                 // `loadMessages`（读叶子）会在流式期间看不到正在跑的那一轮。
@@ -152,33 +150,31 @@ impl AgentPlugin {
                     .map_err(vdfs_from_plugin_error)?
                     .read_events(id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(agent_content(
+                Ok(VdfsReply::Read(agent_content(
                     &agent, live, &events, id, mode,
                 )?))
             }
             // 会话本身（`path` 即会话 id —— 具名新建时它就是**身份**，见
             // `agent_upsert` 的 `create` 分支；`id` 由地址末段给出，不再由
             // provider 另生成一个）
-            VdfsRequest::Write { content } => self.agent_upsert(ctx, path, &content).await,
-            VdfsRequest::Delete { .. } => {
+            VdfsOp::Write { content } => self.agent_upsert(ctx, path, &content).await,
+            VdfsOp::Delete => {
                 // 存在性校验：删除不存在的会话应报 NotFound 而非静默成功
                 self.agent_of(id).await?;
                 self.delete_agent_internal(id)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
-            VdfsRequest::Action { action, .. } if action == VDFS_ACTION_ABORT => {
+            VdfsOp::Action { action, .. } if action == VDFS_ACTION_ABORT => {
                 self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;
                 let ok = state.abort_current_turn().await;
-                Ok(VdfsResponse::Action(VdfsActionResult {
+                Ok(VdfsReply::Action(VdfsActionResult {
                     action,
                     ok,
                     message: if ok {
@@ -198,10 +194,10 @@ impl AgentPlugin {
         &self,
         path: &str,
         id: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => {
+            VdfsOp::List => {
                 self.agent_of(id).await?;
                 let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
                 let subs = store
@@ -212,24 +208,18 @@ impl AgentPlugin {
                 // 只读由节点访问位表达（`r`），前端据此不给输入面——与归档备份
                 // 同一条机制，不靠任何场景字段。
                 let schema = self.agent_schema().await;
-                Ok(VdfsResponse::list(
+                Ok(VdfsReply::list(
                     self.nodes_of_readonly_agents(&subs, &schema).await,
                 ))
             }
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 self.agent_of(id).await?;
-                Ok(VdfsResponse::Stat(
-                    super::super::workdir::sub_agents_dir_node(),
-                ))
+                Ok(VdfsReply::Stat(super::super::workdir::sub_agents_dir_node()))
             }
-            VdfsRequest::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
-            VdfsRequest::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
-            VdfsRequest::Delete { .. } => {
-                Err(VdfsError::Forbidden(format!("该路径不可删除：{path}")))
-            }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            VdfsOp::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
+            VdfsOp::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
+            VdfsOp::Delete => Err(VdfsError::Forbidden(format!("该路径不可删除：{path}"))),
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -240,20 +230,20 @@ impl AgentPlugin {
         path: &str,
         id: &str,
         sub: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => Err(VdfsError::not_found(format!(
+            VdfsOp::List => Err(VdfsError::not_found(format!(
                 "子会话是叶子节点，没有子项：{path}"
             ))),
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 let agent = self.sub_agent_of(id, sub).await?;
-                Ok(VdfsResponse::Stat(agent_node_readonly(
+                Ok(VdfsReply::Stat(agent_node_readonly(
                     &AgentSummary::of(&agent),
                     &self.runtime_of(sub).await,
                 )))
             }
-            VdfsRequest::Read => {
+            VdfsOp::Read => {
                 let agent = self.sub_agent_of(id, sub).await?;
                 // 子会话是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
                 // 自己的在途缓冲，而不是父会话的——父会话的在途消息不属于它。
@@ -265,22 +255,20 @@ impl AgentPlugin {
                     .map_err(vdfs_from_plugin_error)?
                     .read_events(&agent.id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(agent_content(
+                Ok(VdfsReply::Read(agent_content(
                     &agent, live, &events, id, mode,
                 )?))
             }
-            VdfsRequest::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
-            VdfsRequest::Delete { .. } => {
+            VdfsOp::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
+            VdfsOp::Delete => {
                 // 子会话：先 abort 活跃任务再删（`delete_agent_internal` 同语义）
                 self.sub_agent_of(id, sub).await?;
                 self.delete_agent_internal(sub)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -298,8 +286,8 @@ impl AgentPlugin {
         path: &str,
         id: &str,
         rel: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         // 锚会话存在性校验：锚不存在时把历史读成「空目录」会误导「这里没归档」
         let anchor = self.agent_of(id).await?;
         let anchor_workdir = super::super::types::workspace_key(&anchor.metadata);
@@ -309,7 +297,7 @@ impl AgentPlugin {
         // 也不算成员——它就是「当前」。
         let archived = self.archived_agents_of(anchor_workdir.as_deref()).await?;
         match req {
-            VdfsRequest::List { .. } => {
+            VdfsOp::List => {
                 if !rel.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "历史会话是列表项，没有更深层级：{path}"
@@ -317,23 +305,23 @@ impl AgentPlugin {
                 }
                 let members: Vec<_> = archived.into_iter().filter(|s| s.id != anchor.id).collect();
                 // 只读集合不挂选项定义：成员都是归档会话，没有可写的选项栏
-                Ok(VdfsResponse::list(
+                Ok(VdfsReply::list(
                     self.nodes_of_readonly_agents(&members, &None).await,
                 ))
             }
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 if rel.is_empty() {
-                    return Ok(VdfsResponse::Stat(super::history_dir_node()));
+                    return Ok(VdfsReply::Stat(super::history_dir_node()));
                 }
                 let member = self
                     .archived_member_of(id, rel, &archived, &anchor.id)
                     .await?;
-                Ok(VdfsResponse::Stat(agent_node_readonly(
+                Ok(VdfsReply::Stat(agent_node_readonly(
                     &super::super::types::AgentSummary::of(&member),
                     &self.runtime_of(rel).await,
                 )))
             }
-            VdfsRequest::Read => {
+            VdfsOp::Read => {
                 if rel.is_empty() {
                     return Err(VdfsError::invalid(format!("该路径不可读取内容：{path}")));
                 }
@@ -350,19 +338,17 @@ impl AgentPlugin {
                     .map_err(vdfs_from_plugin_error)?
                     .read_events(&member.id)
                     .map_err(VdfsError::internal)?;
-                Ok(VdfsResponse::Read(agent_content(
+                Ok(VdfsReply::Read(agent_content(
                     &member, live, &events, rel, mode,
                 )?))
             }
-            VdfsRequest::Write { .. } => Err(VdfsError::Forbidden(format!(
+            VdfsOp::Write { .. } => Err(VdfsError::Forbidden(format!(
                 "历史会话是只读备份，不可写入：{path}"
             ))),
-            VdfsRequest::Delete { .. } => Err(VdfsError::Forbidden(format!(
+            VdfsOp::Delete => Err(VdfsError::Forbidden(format!(
                 "历史会话是只读备份，不可删除：{path}"
             ))),
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -414,29 +400,29 @@ impl AgentPlugin {
         path: &str,
         id: &str,
         rel: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => {
+            VdfsOp::List => {
                 let workdir = self.workdir_of(id).await?;
                 // 目录树场景的实时监听（按会话 id 引用计数）
                 self.workdir_watches.ensure_watch(&workdir, id);
                 super::super::workdir::list_children(&workdir, Some(rel))
                     .await
                     .map_err(vdfs_from_plugin_error)
-                    .map(VdfsResponse::list)
+                    .map(VdfsReply::list)
             }
-            VdfsRequest::Stat => {
+            VdfsOp::Stat => {
                 let workdir = self.workdir_of(id).await?;
                 if rel.is_empty() {
-                    return Ok(VdfsResponse::Stat(super::super::workdir::workdir_dir_node()));
+                    return Ok(VdfsReply::Stat(super::super::workdir::workdir_dir_node()));
                 }
                 super::super::workdir::read_node(&workdir, rel)
                     .await
                     .map_err(vdfs_from_plugin_error)
-                    .map(VdfsResponse::Stat)
+                    .map(VdfsReply::Stat)
             }
-            VdfsRequest::Read => {
+            VdfsOp::Read => {
                 if rel.is_empty() {
                     return Err(VdfsError::invalid(format!("该路径不可读取内容：{path}")));
                 }
@@ -444,9 +430,9 @@ impl AgentPlugin {
                 let text = super::super::workdir::read_content(&workdir, rel)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                Ok(VdfsResponse::Read(VdfsContent::text(text)))
+                Ok(VdfsReply::Read(VdfsContent::text(text)))
             }
-            VdfsRequest::Write { content } => {
+            VdfsOp::Write { content } => {
                 if rel.is_empty() {
                     return Err(VdfsError::invalid(format!("该路径不可写入：{path}")));
                 }
@@ -457,12 +443,12 @@ impl AgentPlugin {
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 self.workdir_watches.ensure_watch(&workdir, id);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                Ok(VdfsReply::Write(VdfsWriteResponse {
                     name: None,
                     created: false,
                 }))
             }
-            VdfsRequest::Delete { .. } => {
+            VdfsOp::Delete => {
                 if rel.is_empty() {
                     return Err(VdfsError::Forbidden(format!("该路径不可删除：{path}")));
                 }
@@ -470,24 +456,24 @@ impl AgentPlugin {
                 super::super::workdir::delete_node(&workdir, rel)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
-            VdfsRequest::Watch { sink } => {
+            VdfsOp::Watch { sink } => {
                 // 工作目录子树：接入文件系统监听（文件变化经**同一张订阅表**到达本
                 // sink，见 `AgentPlugin::new` 注入的 `set_vdfs_subs`）
                 if let Ok(workdir) = self.workdir_of(id).await {
                     self.workdir_watches.ensure_watch(&workdir, id);
                 }
                 self.change_subs.watch(path, sink);
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
-            VdfsRequest::Unwatch => {
+            VdfsOp::Unwatch => {
                 // 与 `watch` 严格配对：引用计数归零才真正摘掉
                 if let Ok(workdir) = self.workdir_of(id).await {
                     self.workdir_watches.release_watch(&workdir, id);
                 }
                 self.change_subs.unwatch(path);
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
             _ => Err(VdfsError::NotImplemented),
         }
@@ -517,8 +503,8 @@ impl AgentPlugin {
         path: &str,
         id: &str,
         rel: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         // 存在性校验：会话不存在时报 NotFound，而不是把空目录当空存档
         self.agent_of(id).await?;
         let agent_dir = self
@@ -531,32 +517,30 @@ impl AgentPlugin {
         let root = root.to_string_lossy();
 
         match req {
-            VdfsRequest::List { .. } => super::super::workdir::list_children(&root, Some(rel))
+            VdfsOp::List => super::super::workdir::list_children(&root, Some(rel))
                 .await
                 .map_err(vdfs_from_plugin_error)
-                .map(VdfsResponse::list),
-            VdfsRequest::Stat => {
+                .map(VdfsReply::list),
+            VdfsOp::Stat => {
                 if rel.is_empty() {
-                    return Ok(VdfsResponse::Stat(super::tool_archives_dir_node()));
+                    return Ok(VdfsReply::Stat(super::tool_archives_dir_node()));
                 }
                 super::super::workdir::read_node(&root, rel)
                     .await
                     .map_err(vdfs_from_plugin_error)
-                    .map(VdfsResponse::Stat)
+                    .map(VdfsReply::Stat)
             }
-            VdfsRequest::Read => {
+            VdfsOp::Read => {
                 if rel.is_empty() {
                     return Err(VdfsError::invalid(format!("该路径不可读取内容：{path}")));
                 }
                 let text = super::super::workdir::read_content(&root, rel)
                     .await
                     .map_err(vdfs_from_plugin_error)?;
-                Ok(VdfsResponse::Read(VdfsContent::text(text)))
+                Ok(VdfsReply::Read(VdfsContent::text(text)))
             }
-            VdfsRequest::Write { .. } => Err(VdfsError::Forbidden(format!("存档不可写入：{path}"))),
-            VdfsRequest::Delete { .. } => {
-                Err(VdfsError::Forbidden(format!("存档不可删除：{path}")))
-            }
+            VdfsOp::Write { .. } => Err(VdfsError::Forbidden(format!("存档不可写入：{path}"))),
+            VdfsOp::Delete => Err(VdfsError::Forbidden(format!("存档不可删除：{path}"))),
             _ => Err(VdfsError::NotImplemented),
         }
     }

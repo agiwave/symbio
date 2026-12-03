@@ -43,7 +43,7 @@
 //!
 //! - [`config`]：字段结构与表单定义（档案 / 偏好两组）
 //! - [`segment`]：字段 → 系统提示词片段
-//! - [`plugin`]：插件本体（`PluginConfigMount` 提供挂载点，`traverse` 注入片段）
+//! - [`plugin`]：插件本体（`handle_vdfs` 自答挂载点四臂，`traverse` 注入片段）
 
 mod config;
 mod instructions;

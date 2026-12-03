@@ -4,7 +4,7 @@
 //! 成员，并把房间里的新消息**投递**给成员：空闲时作为本轮输入处理，正在处理时
 //! 插入当前轮次。回复通过 `chat_send` 工具发出；发言者身份由运行时注入。
 
-use super::plugin::{root_addr, route_json, AgentPlugin};
+use super::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -12,23 +12,20 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use symbio_platform::kernel::plugin::{Plugin, PluginError, PluginInvokeRequest};
+use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginInvokeRequest};
+use symbio_platform::kernel::vdfs::{VdfsContent, VdfsItem};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
-use symbio_plugin_api::routes::{
-    ROUTE_VDFS_ACTION, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_WRITE,
-};
 use symbio_plugin_api::PLUGIN_ID_AGENT;
+use symbio_plugin_api::{
+    payload_as, vdfs_call, VdfsActionRequest, VdfsActionResult, VdfsListRequest, VdfsWriteRequest,
+    VdfsWriteResponse, VDFS_KIND_DIR,
+};
 use tokio::sync::{mpsc, Mutex};
 
 pub(crate) mod round;
 pub(crate) mod tool;
 
 const STATE_FILE: &str = "agent-state.json";
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Notification {
-    pub room_id: String,
-}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RoomSnapshot {
@@ -265,12 +262,45 @@ pub(crate) async fn participants(
     Ok(out)
 }
 
+/// 经父容器发起一次 vdfs 动作调用并把回包折成契约类型（群聊侧的统一调用形）。
+///
+/// 房间、水位与进度文件都在**别的插件的目录**里，本插件没有直写权——跨插件
+/// 只走 route（与轮次 / 工具同一条路）。`addr` 是树内相对地址（[`root_addr`]
+/// 给出根，再拼房间路径），`payload` 是动作契约。
+///
+/// 根地址是**绝对地址**（含根名），父容器不认识它——统一信封要求 route 路径为
+/// `vdfs/<资源地址>`，由 vdfs 访问层按根名分流到虚拟层。
+pub(crate) async fn call_vdfs<T>(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> Result<T, String>
+where
+    T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
+{
+    let resp = vdfs_call(router, &format!("vdfs/{addr}"), payload, ctx)
+        .await
+        .map_err(|e| format!("vdfs {addr} 调用失败：{e}"))?;
+    payload_as::<T>(resp).map_err(|e| format!("vdfs {addr} 响应解析失败：{e}"))
+}
+
+/// 读取一个 vdfs 节点的文本（read 动作；读不到 / 解析失败折成字符串由调用方兜底）。
+pub(crate) async fn vdfs_read_text(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    addr: &str,
+) -> Result<String, String> {
+    call_vdfs::<VdfsContent>(router, ctx, addr, symbio_plugin_api::ACTION_VDFS_READ)
+        .await
+        .map(|content| content.text.unwrap_or_default())
+}
+
 impl AgentPlugin {
     pub(crate) fn group_router(&self) -> Result<Arc<dyn Plugin>, PluginError> {
         self.get_parent()
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))
     }
-
     /// 房间有新消息：按成员水位与被 @ 情况为每个 Agent 排一轮。
     pub(crate) fn schedule_group(
         self: &Arc<Self>,
@@ -648,21 +678,19 @@ impl AgentPlugin {
         let Ok(root) = root_addr(&router, ctx).await else {
             return;
         };
-        if let Err(error) = route_json(
+        if let Err(error) = call_vdfs::<VdfsActionResult>(
             &router,
             ctx,
-            ROUTE_VDFS_ACTION,
-            "agent-progress",
-            json!({
-                "path": format!("{root}/chat/{room_id}"),
-                "action": "progress",
-                "payload": {
+            &format!("{root}/chat/{room_id}"),
+            VdfsActionRequest {
+                action: "progress".to_string(),
+                payload: Some(json!({
                     "principal_id": principal_id,
                     "status": status,
                     "text": text.chars().take(4000).collect::<String>(),
                     "detail_ref": detail_ref
-                }
-            }),
+                })),
+            },
         )
         .await
         {
@@ -679,19 +707,9 @@ impl AgentPlugin {
         principal_id: &str,
     ) -> u64 {
         let path = state_path(root, room_id, principal_id);
-        match route_json(
-            router,
-            ctx,
-            ROUTE_VDFS_READ,
-            "agent-state",
-            json!({ "path": path }),
-        )
-        .await
-        {
-            Ok(value) => value
-                .get("text")
-                .and_then(Value::as_str)
-                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        match vdfs_read_text(router, ctx, &path).await {
+            Ok(text) => serde_json::from_str::<Value>(&text)
+                .ok()
                 .and_then(|value| value.get("last_seq").and_then(Value::as_u64))
                 .unwrap_or_default(),
             Err(_) => 0,
@@ -708,18 +726,16 @@ impl AgentPlugin {
         last_seq: u64,
     ) -> Result<(), String> {
         let path = state_path(root, room_id, principal_id);
-        route_json(
+        call_vdfs::<VdfsWriteResponse>(
             router,
             ctx,
-            ROUTE_VDFS_WRITE,
-            "agent-state",
-            json!({
-                "path": path,
-                "text": json!({ "last_seq": last_seq }).to_string()
-            }),
+            &path,
+            VdfsWriteRequest {
+                content: VdfsContent::text(json!({ "last_seq": last_seq }).to_string()),
+            },
         )
-        .await?;
-        Ok(())
+        .await
+        .map(|_| ())
     }
 
     pub(crate) async fn cancel_group_room(&self, room_id: &str) -> usize {
@@ -768,28 +784,21 @@ impl AgentPlugin {
         let Ok(root) = root_addr(&router, ctx).await else {
             return;
         };
-        let Ok(response) = route_json(
+        let Ok(items) = call_vdfs::<Vec<VdfsItem>>(
             &router,
             ctx,
-            ROUTE_VDFS_LIST,
-            "agent-recover",
-            json!({ "path": format!("{root}/chat") }),
+            &format!("{root}/chat"),
+            VdfsListRequest::default(),
         )
         .await
         else {
             return;
         };
-        let Some(items) = response.get("items").and_then(Value::as_array) else {
-            return;
-        };
         for item in items {
-            if item.get("kind").and_then(Value::as_str) != Some("dir") {
+            if item.node.kind != VDFS_KIND_DIR {
                 continue;
             }
-            let Some(room_id) = item.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let room_id = room_id.to_string();
+            let room_id = item.node.name;
             let plugin = self.clone();
             let ctx = ctx.clone();
             tokio::spawn(async move {
@@ -951,19 +960,10 @@ async fn read_room(
     root: &str,
     room_id: &str,
 ) -> Result<RoomSnapshot, String> {
-    let value = route_json(
-        router,
-        ctx,
-        ROUTE_VDFS_READ,
-        room_id,
-        json!({ "path": format!("{root}/chat/{room_id}/room.json") }),
-    )
-    .await?;
-    let text = value
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "群聊快照缺少 text 字段".to_string())?;
-    serde_json::from_str(text).map_err(|e| format!("解析群聊快照失败：{e}"))
+    let text = vdfs_read_text(router, ctx, &format!("{root}/chat/{room_id}/room.json"))
+        .await
+        .map_err(|e| format!("读取群聊快照失败：{e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("解析群聊快照失败：{e}"))
 }
 
 async fn room_last_seq(

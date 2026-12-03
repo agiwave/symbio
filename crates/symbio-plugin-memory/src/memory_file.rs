@@ -89,9 +89,10 @@
 //! 「配置」：宿主不解析内容，只做三件事——**注入**、**限容**、**给地址**。
 
 use std::path::Path;
+use std::sync::Arc;
 use symbio_plugin_api::{
-    text_floor_char_boundary, DynVdfsProvider, VdfsAccess, VdfsContent, VdfsContext, VdfsError,
-    VdfsNode, VdfsRequest, VdfsResponse,
+    payload_as, text_floor_char_boundary, vdfs_call, Plugin, PluginError, PluginInvokeRequest,
+    VdfsAccess, VdfsContent, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
 };
 
 /// 注入用正文的产物 —— 「按预算截断」这一步的全部信息。
@@ -162,13 +163,18 @@ pub struct MemoryNodeSpec<'a> {
 
 /// 一个作用域里的一个记忆文件。
 ///
-/// `provider = None` 表示**该作用域不存在**（没选工作区 / 没选智能体）——这不是错误，
+/// `plugin = None` 表示**该作用域不存在**（没选工作区 / 没选智能体）——这不是错误，
 /// 是「这层记忆此刻不适用」。所有方法据此降级：读 → 空串，注入 → `None`，
 /// 写 → 明确报错。作用域判断因此不需要在每个调用点重复一遍。
-/// 记忆文件的存储后端：经作用域 provider 读写，**插件不拼物理路径**。
+/// 记忆文件的存储后端：经作用域插件以 vdfs 动作契约读写，**插件不拼物理路径**；
+/// `ctx` 存进后端（构造时已持有），读写子调用从它 fork。
 #[derive(Clone)]
 struct MemoryBackend {
-    provider: DynVdfsProvider,
+    // 调用链在每次读写构造时注入，生命周期同一次调用；若 MemoryFile 改为常驻字段，
+    // 须改为每次从 ctx 的作用域键取插件。
+    // plugin-entry-allow E-007: 上面两行即理由——按调用构造，不跨插件重建缓存实例。
+    plugin: Arc<dyn Plugin>,
+    ctx: Arc<dyn PluginInvokeRequest>,
     /// 相对地址（如 `MEMORY.md`），不含物理目录。
     rel: String,
 }
@@ -181,17 +187,19 @@ pub struct MemoryFile {
 }
 
 impl MemoryFile {
-    /// 由作用域 provider + 相对地址构造。
-    /// `provider = None` = 作用域不存在（没选工作区 / 无会话）。
+    /// 由作用域插件 + 调用上下文 + 相对地址构造。
+    /// `plugin = None` = 作用域不存在（没选工作区 / 无会话）。
     pub fn via(
-        provider: Option<DynVdfsProvider>,
+        plugin: Option<Arc<dyn Plugin>>,
+        ctx: Arc<dyn PluginInvokeRequest>,
         rel: impl Into<String>,
         write_max_bytes: usize,
         inject_max_bytes: usize,
     ) -> Self {
         Self {
-            backend: provider.map(|provider| MemoryBackend {
-                provider,
+            backend: plugin.map(|plugin| MemoryBackend {
+                plugin,
+                ctx,
                 rel: rel.into(),
             }),
             write_max_bytes,
@@ -217,7 +225,7 @@ impl MemoryFile {
     /// 记忆文件是否已存在
     pub async fn exists(&self) -> bool {
         match self.backend.as_ref() {
-            Some(MemoryBackend { provider, rel }) => stat_vdfs(provider, rel).await.is_ok(),
+            Some(MemoryBackend { plugin, ctx, rel }) => stat_vdfs(plugin, ctx, rel).await.is_ok(),
             None => false,
         }
     }
@@ -225,7 +233,7 @@ impl MemoryFile {
     /// 记忆文件字节数（不存在 / 无作用域 → 0）
     pub async fn size(&self) -> u64 {
         match self.backend.as_ref() {
-            Some(MemoryBackend { provider, rel }) => stat_vdfs(provider, rel)
+            Some(MemoryBackend { plugin, ctx, rel }) => stat_vdfs(plugin, ctx, rel)
                 .await
                 .ok()
                 .and_then(|n| n.size)
@@ -237,7 +245,7 @@ impl MemoryFile {
     /// 最后修改时间（Unix 秒；取不到 → `None`）
     pub async fn updated_at(&self) -> Option<i64> {
         match self.backend.as_ref() {
-            Some(MemoryBackend { provider, rel }) => stat_vdfs(provider, rel)
+            Some(MemoryBackend { plugin, ctx, rel }) => stat_vdfs(plugin, ctx, rel)
                 .await
                 .ok()
                 .and_then(|n| n.updated_at),
@@ -250,25 +258,27 @@ impl MemoryFile {
     /// 文件不存在 → **空串**（不是错误）：记忆是「可以还没有」的东西，把它当错误
     /// 会让每一次「首次读取」都变成异常路径。无作用域 → 明确报错。
     pub async fn read(&self) -> Result<String, String> {
-        let Some(MemoryBackend { provider, rel }) = self.backend.as_ref() else {
+        let Some(MemoryBackend { plugin, ctx, rel }) = self.backend.as_ref() else {
             return Err("当前作用域没有记忆文件".to_string());
         };
-        let vctx = VdfsContext::new(());
-        match provider.dispatch(&vctx, rel, VdfsRequest::Read).await {
-            Ok(resp) => Ok(resp.into_read().and_then(|c| c.text).unwrap_or_default()),
-            // 「还没写过」不是故障：provider 报节点不存在 ⇒ 空串。否则每一次
+        match vdfs_call(plugin, rel, ACTION_VDFS_READ, ctx).await {
+            Ok(resp) => match payload_as::<VdfsContent>(resp) {
+                Ok(content) => Ok(content.text.unwrap_or_default()),
+                Err(e) => Err(format!("读取记忆失败：{e}")),
+            },
+            // 「还没写过」不是故障：存储报节点不存在 ⇒ 空串。否则每一次
             // 首次读取都会进收集期错误桶，工作区腿的空内容提示也永远出不来。
-            Err(VdfsError::NotFound(_)) => Ok(String::new()),
+            Err(PluginError::NotFound(_)) => Ok(String::new()),
             Err(e) => Err(format!("读取记忆失败：{e}")),
         }
     }
 
-    /// 写记忆全文（Vdfs 后端的父目录由 provider 自动创建）。
+    /// 写记忆全文（父目录由存储后端自动创建）。
     ///
     /// **容量闸门**：`write_max_bytes` 是硬限制，超出**直接拒绝**（见模块文档：
     /// 不截断、不部分写入——被拒绝的写入不得留下半截内容）。
     pub async fn write(&self, text: &str) -> Result<(), String> {
-        let Some(MemoryBackend { provider, rel }) = self.backend.as_ref() else {
+        let Some(MemoryBackend { plugin, ctx, rel }) = self.backend.as_ref() else {
             return Err("当前作用域没有记忆文件，不可写".to_string());
         };
         if text.len() > self.write_max_bytes {
@@ -280,17 +290,16 @@ impl MemoryFile {
                 self.write_max_bytes
             ));
         }
-        let vctx = VdfsContext::new(());
-        provider
-            .dispatch(
-                &vctx,
-                rel,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(text),
-                },
-            )
-            .await
-            .map_err(|e| format!("写入记忆失败：{e}"))?;
+        vdfs_call(
+            plugin,
+            rel,
+            VdfsWriteRequest {
+                content: VdfsContent::text(text),
+            },
+            ctx,
+        )
+        .await
+        .map_err(|e| format!("写入记忆失败：{e}"))?;
         Ok(())
     }
 
@@ -340,17 +349,16 @@ impl MemoryFile {
     }
 }
 
-/// 经 provider 取节点元数据（`exists` / `size` / `updated_at` / `node` 共用）。
-async fn stat_vdfs(provider: &DynVdfsProvider, rel: &str) -> Result<VdfsNode, String> {
-    let vctx = VdfsContext::new(());
-    let resp = provider
-        .dispatch(&vctx, rel, VdfsRequest::Stat)
+/// 经作用域插件取节点元数据（`exists` / `size` / `updated_at` / `node` 共用）。
+async fn stat_vdfs(
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    rel: &str,
+) -> Result<VdfsNode, String> {
+    let resp = vdfs_call(plugin, rel, ACTION_VDFS_STAT, ctx)
         .await
         .map_err(|e| format!("读取记忆元数据失败：{e}"))?;
-    match resp {
-        VdfsResponse::Stat(node) => Ok(node),
-        _ => Err("provider 未返回 Stat 节点".to_string()),
-    }
+    payload_as::<VdfsNode>(resp).map_err(|e| format!("读取记忆元数据失败：{e}"))
 }
 
 /// 渲染「一行头信息 + 正文」的记忆片段。

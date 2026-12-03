@@ -6,9 +6,9 @@
 //! 1. **系统提示词**（`CapabilityRow::prompt`）：[`segment`] 拼出的【本智能体】段；
 //! 2. **VDFS 挂载点**（`<根>/setting`）：配置文档本身，用户在设置页 / 该地址上编辑。
 //!
-//! 挂载点不自己写 `VdfsProvider`：它是**纯配置挂载点**，四臂 dispatch 由
-//! `symbio_plugin_api::PluginConfigMount` 的 blanket impl 提供（与 web / local / gateway
-//! 同一条机制），本文件只声明差异。
+//! 挂载点是**纯配置挂载点**：四臂 vdfs 动作（list / stat / read / write）由本文件的
+//! [`SettingPlugin::handle_vdfs`] 按 route 动作分发（`vdfs.` 前缀 payload key）回答，
+//! 呈现与校验共用 [`PluginConfigFile`]。
 //!
 //! ## 本插件不认识「系统」与「子智能体」
 //!
@@ -23,9 +23,11 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_SETTING;
 use symbio_plugin_api::{
-    capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
-    PluginConfigMount, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
+    capability_announce_configurable, plugin_dir_from_ctx, respond, ActionRequest, CapabilityRow,
+    Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsCaller, VdfsError, VdfsItem,
+    VdfsListRequest, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    CAPABILITY_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER,
 };
 use tokio::sync::RwLock;
 
@@ -82,7 +84,7 @@ impl SettingPlugin {
         let cfg = self.config.read().await.clone();
 
         // ① 两级指令：工作区级覆盖智能体级，至多一条
-        if let Some(seg) = instructions::resolve(&**ctx, cfg.agents_file_name()).await {
+        if let Some(seg) = instructions::resolve(ctx, cfg.agents_file_name()).await {
             visitor
                 .put(CapabilityRow::prompt(seg.name, instructions::render(&seg)))
                 .await;
@@ -117,16 +119,16 @@ impl Plugin for SettingPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
-    }
-
-    /// 路由入口：**无自有协议**——本插件的全部内容就是一份配置文档，走 VDFS。
+    /// 路由入口：`vdfs.` 动作走配置文档四臂，其余无自有协议——本插件的全部内容
+    /// 就是一份配置文档，走 VDFS。
     async fn route(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!(
             "setting 无自有协议路由 `{path}`：智能体配置一律经 VDFS 访问（{}）",
             symbio_plugin_api::absolute_addr(&ctx, symbio_plugin_api::PLUGIN_FILE)
@@ -156,16 +158,65 @@ impl Plugin for SettingPlugin {
 
 // ==================== VDFS：配置文档（`<根>/setting/PLUGIN.yml`） ====================
 
-impl PluginConfigMount for SettingPlugin {
-    type Config = SettingConfig;
-    const TITLE: &'static str = "智能体";
+/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+const MOUNT_TITLE: &str = "智能体";
 
-    fn config_file(&self) -> &PluginConfigFile {
-        &self.config_file
+/// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
+fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsError> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ));
     }
+    Ok(())
+}
 
-    fn config_slot(&self) -> &RwLock<SettingConfig> {
-        &self.config
+impl SettingPlugin {
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
+    async fn handle_vdfs(
+        &self,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let file = &self.config_file;
+        let not_found = || VdfsError::not_found(format!("未知路径：{path}"));
+        match ctx.payload_key().as_deref() {
+            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
+            Some(VdfsListRequest::ACTION_KEY) => {
+                if path.is_empty() {
+                    respond(&vec![VdfsItem::new(file.node())])
+                } else {
+                    Err(VdfsError::not_found(format!(
+                        "{MOUNT_TITLE}是配置挂载点，没有子项：{path}"
+                    ))
+                    .into())
+                }
+            }
+            // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
+            Some(ACTION_VDFS_STAT) => match path {
+                "" => respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST)),
+                PLUGIN_FILE => respond(&file.node()),
+                _ => Err(not_found().into()),
+            },
+            Some(ACTION_VDFS_READ) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let content = file.read(&self.config).await?;
+                    return respond(&content);
+                }
+                Err(not_found().into())
+            }
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let req: VdfsWriteRequest = ctx.payload()?;
+                    let resp = file.apply(&self.config, &req.content).await?;
+                    return respond(&resp);
+                }
+                Err(not_found().into())
+            }
+            _ => Err(not_found().into()),
+        }
     }
 }
 
@@ -174,5 +225,3 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_SETTING, SettingPlugin::buil
 #[cfg(test)]
 #[path = "plugin.test.rs"]
 mod tests;
-
-symbio_plugin_api::impl_config_mount_vdfs!(SettingPlugin);

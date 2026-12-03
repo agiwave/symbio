@@ -143,9 +143,10 @@ pub use symbio_platform::kernel::exec::{
 pub use symbio_platform::kernel::keys::SymbioKey;
 pub use symbio_platform::kernel::plugin::error::{lock_read, lock_write};
 pub use symbio_platform::kernel::plugin::{
-    Plugin, PluginChannel, PluginError, PluginFrame, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMessageWire, PluginMeta, PluginPayload, PluginSimpleRequest,
-    PluginStopReason, SimpleResponse, SuccessResponse, PLUGIN_PATH_KEY,
+    ActionRequest, IntoPayload, Plugin, PluginChannel, PluginError, PluginFrame,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMessageWire,
+    PluginMeta, PluginPayload, PluginSimpleRequest, PluginStopReason, SimpleResponse,
+    SuccessResponse, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY,
 };
 pub use symbio_platform::kernel::present::{
     DetailAction, DetailBadge, DetailColumn, DetailCondition, DetailDefinition, DetailField,
@@ -153,15 +154,31 @@ pub use symbio_platform::kernel::present::{
 };
 pub use symbio_platform::kernel::vdfs::{
     vdfs_derive_ext, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    vdfs_resolve_path, DynVdfsProvider, VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsListResponse, VdfsNewType, VdfsNode,
-    VdfsParams, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsValidationError,
-    VdfsWriteResponse, NODE_KEY_ICON, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_EXPORT,
-    VDFS_ACTION_IMPORT, VDFS_ACTION_PLUGINS, VDFS_ACTION_TEST, VDFS_EXT_FORM, VDFS_EXT_ZIP,
-    VDFS_PARAM_BEFORE, VDFS_PARAM_LIMIT, VDFS_PARAM_WITH_HIDDEN, VDFS_PARAM_WORKDIR,
-    VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD, VDFS_PLUGIN_PROVIDER_FIELD, VDFS_STATUS_ACTIVE,
-    VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN,
-    VDFS_STATUS_WORKING,
+    vdfs_resolve_path, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
+    VdfsNewType, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
+    VDFS_EXT_ZIP, VDFS_KIND_DIR, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
+    VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
+};
+// ---- 契约臂：Action 契约（地址 + 动作 + 负载；动作标识见类型上的 `ACTION_KEY`）----
+pub use symbio_platform::contract::hook::HookFireRequest;
+#[rustfmt::skip] //：锁定转出块排布，动作词表按语义分组
+pub use symbio_platform::contract::vdfs_action::{
+    VdfsActionRequest, VdfsActionResult, ACTION_VDFS_ACTION, VDFS_ACTION_ABORT,
+    VDFS_ACTION_CLEAR, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_EXPAND_SKELETON,
+    VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_ACTION_PLUGINS, VDFS_ACTION_RETRY_COMPACTION,
+    VDFS_ACTION_RETRY_SUBTREE, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TEST,
+    VDFS_ACTION_TRUNCATE, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
+    VDFS_PLUGIN_PROVIDER_FIELD,
+};
+pub use symbio_platform::contract::vdfs_delete::VdfsDeleteRequest;
+pub use symbio_platform::contract::vdfs_edit::VdfsEditRequest;
+pub use symbio_platform::contract::vdfs_list::{VdfsListRequest, VdfsListResponse};
+pub use symbio_platform::contract::vdfs_search::VdfsSearchRequest;
+pub use symbio_platform::contract::vdfs_tree::VdfsTreeRequest;
+pub use symbio_platform::contract::vdfs_write::{VdfsWriteRequest, VdfsWriteResponse};
+pub use symbio_platform::contract::{
+    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
+    ACTION_VDFS_WATCH,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,
@@ -171,6 +188,8 @@ pub use symbio_platform::contract::llm::{PromptMessage, PromptToolCall};
 #[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写·附件地址段，纯形状 + 字面量，agent / compact / model / agent 共享
 pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACHMENTS, SEG_MESSAGES};
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
+pub use symbio_platform::contract::model_tools::ProjectToolsRequest;
+pub use symbio_platform::contract::room_notice::RoomNotice;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
 // ---- SDK 臂：`symbio-sdk` 的宿主机制（不依赖 core） ----
 // 这一臂的每一条都只碰内核词汇与自己的表——配置 IO、事件总线的订阅表、VDFS 地址装配、
@@ -200,10 +219,10 @@ pub use symbio_platform::sdk::keys::{
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};
 pub use symbio_platform::sdk::plugin::{
-    plugin_dir_from_ctx, plugin_expand_tilde_path, PluginConfigFile, PluginConfigMount, PluginDir,
-    PluginEntry, PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED,
-    PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
-    TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
+    plugin_dir_from_ctx, plugin_expand_tilde_path, PluginConfigFile, PluginDir, PluginEntry,
+    PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME,
+    PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION, TRAVERSE_AVAILABLE_OPTIONS,
+    TRAVERSE_AVAILABLE_TOOLS,
 };
 pub use symbio_platform::sdk::projection::vocab::CommitmentVocab;
 pub const TASK_CAP: usize = 1;
@@ -212,13 +231,14 @@ pub use symbio_platform::sdk::round::node_build;
 #[rustfmt::skip] //：锁定转出块排布，压缩陈旧注释抵消新增行（同  口径）
 pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
 pub use symbio_platform::sdk::address::{absolute_addr, descend_addr, join_addr, AddrRootDecl};
+pub use symbio_platform::sdk::vdfs::action::{
+    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
+};
 pub use symbio_platform::sdk::vdfs::host::{
-    vdfs_context, vdfs_from_plugin_error, vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes,
+    vdfs_from_plugin_error, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
 pub use symbio_platform::sdk::{
-    collectors, impl_config_mount_vdfs, plugin_debug, plugin_error, plugin_info, plugin_warn,
-    submit_object_creator,
+    collectors, plugin_debug, plugin_error, plugin_info, plugin_warn, submit_object_creator,
 };
 
 // ---- 授权判定：机制臂的一部分，单列成账 ----

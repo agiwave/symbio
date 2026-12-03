@@ -13,12 +13,16 @@ use super::entry;
 use async_trait::async_trait;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsProvider,
-    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_ACTION_EXPORT,
-};
+use std::sync::Arc;
+use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult};
 use symbio_platform::sdk::vdfs::host::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+};
+use symbio_plugin_api::{
+    respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsDeleteRequest,
+    VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
+    ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
 };
 use tokio::sync::OwnedMutexGuard;
 
@@ -108,7 +112,7 @@ fn remove_owned_tree(path: &Path) {
     }
 }
 
-/// 单文件型条目存储（同时是一个可直接注册的 `VdfsProvider`）
+/// 单文件型条目存储（同时是一个可直接挂载的 `Plugin`，vdfs 动作走 route 分发）
 #[derive(Debug, Clone)]
 pub struct SingleFileVdfs {
     /// 变更广播频道键 = vdfs 子目录名（约定 = 插件名，见规范 §2.4）
@@ -386,115 +390,128 @@ impl SingleFileVdfs {
     }
 }
 
-/// 单文件型是一个**完整**的 provider：没有呈现差异的资源可以直接注册它。
-/// 自述（标题 / 图标 / 根访问位 / 根可新建类型）已并入 PluginMeta，由持有方提供。
-#[async_trait]
-impl VdfsProvider for SingleFileVdfs {
-    async fn dispatch(
+// ==================== vdfs 动作臂（route 分发的实现体） ====================
+
+impl SingleFileVdfs {
+    /// 列 `path` 目录的直接子节点（单文件型条目是叶子，只有根可列）
+    async fn list_nodes(&self, path: &str) -> VdfsResult<Vec<super::entry::Entry>> {
+        if !path.is_empty() {
+            return Err(VdfsError::not_found(format!(
+                "单文件型条目没有子项：{path}"
+            )));
+        }
+        self.entries().await
+    }
+
+    /// 读 `path` 节点的元数据
+    async fn stat_node(&self, path: &str) -> VdfsResult<VdfsNode> {
+        if path.is_empty() {
+            // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
+            return Ok(VdfsNode::dir("", self.label.clone(), VdfsAccess::LIST));
+        }
+        Ok(self.node_of(&self.entry(&self.id_of(path)).await?))
+    }
+
+    /// 读 `path` 节点的内容
+    async fn read_content(&self, path: &str) -> VdfsResult<VdfsContent> {
+        if path.is_empty() {
+            return Err(VdfsError::invalid("该路径是目录，不可读取内容"));
+        }
+        let id = self.id_of(path);
+        let text = self.read_text(&id).await?;
+        Ok(VdfsContent::text(text))
+    }
+
+    /// 写 `path` 节点 + 变更广播（二进制 = 整包导入）
+    async fn write_content(
         &self,
-        _ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List { .. } => {
-                if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "单文件型条目没有子项：{path}"
-                    )));
+        content: &VdfsContent,
+    ) -> VdfsResult<VdfsWriteResponse> {
+        if path.is_empty() {
+            return Err(VdfsError::invalid("单文件型条目只能写到条目地址上"));
+        }
+        let id = self.id_of(path);
+        let created = if content.binary {
+            let bytes = super::pack::decode_b64(content.b64.as_deref().unwrap_or_default())
+                .map_err(|e| VdfsError::invalid(e.0))?;
+            self.import_pack(&self.pack_name_of(path), &bytes).await?
+        } else {
+            self.write_text(&id, content.as_text().unwrap_or_default())
+                .await?
+        };
+        Ok(VdfsWriteResponse {
+            name: None,
+            created,
+        })
+    }
+
+    /// 删除 `path` 节点 + 变更广播
+    async fn delete_node(&self, path: &str) -> VdfsResult<()> {
+        if path.is_empty() {
+            return Err(VdfsError::Forbidden("不可删除挂载根".to_string()));
+        }
+        let id = self.id_of(path);
+        // 存在性校验：删不存在的条目应报 NotFound，而不是静默成功
+        self.entry(&id).await?;
+        self.remove(&id).await
+    }
+}
+
+/// 单文件型是一个**完整的** vdfs 动作处理方：没有呈现差异的资源可以直接把它当挂载后端。
+/// 自述（标题 / 图标 / 根访问位）已并入 PluginMeta，由持有方提供。
+#[async_trait]
+impl Plugin for SingleFileVdfs {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new(self.kind.clone(), self.label.clone()).with_root_access(VdfsAccess::LIST)
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let addr = path.as_str();
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
+                let items: Vec<symbio_plugin_api::VdfsItem> = self
+                    .list_nodes(addr)
+                    .await?
+                    .into_iter()
+                    .map(|e| symbio_plugin_api::VdfsItem::new(self.node_of(&e)))
+                    .collect();
+                respond(&items)
+            }
+            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr).await?),
+            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr).await?),
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
+                respond(&self.write_content(addr, &req.content).await?)
+            }
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                self.delete_node(addr).await?;
+                respond_empty()
+            }
+            // 单文件型条目没有「新建目录」语义
+            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
+            Some(ACTION_VDFS_WATCH) => {
+                if let Some(sink) = ctx.get(VDFS_SINK) {
+                    vdfs_watch_changes(&self.kind, addr, sink).await.ok();
                 }
-                Ok(VdfsResponse::list(
-                    self.entries()
-                        .await?
-                        .iter()
-                        .map(|e| self.node_of(e))
-                        .collect::<Vec<VdfsNode>>(),
-                ))
+                respond_empty()
             }
-
-            VdfsRequest::Stat => {
-                if path.is_empty() {
-                    // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
-                    return Ok(VdfsResponse::Stat(VdfsNode::dir(
-                        "",
-                        self.label.clone(),
-                        VdfsAccess::LIST,
-                    )));
-                }
-                Ok(VdfsResponse::Stat(
-                    self.node_of(&self.entry(&self.id_of(path)).await?),
-                ))
+            Some(ACTION_VDFS_UNWATCH) => {
+                vdfs_unwatch_changes(&self.kind, addr).await.ok();
+                respond_empty()
             }
-
-            VdfsRequest::Read => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("该路径是目录，不可读取内容"));
-                }
-                let id = self.id_of(path);
-                let text = self.read_text(&id).await?;
-                Ok(VdfsResponse::Read(VdfsContent::text(text)))
+            // 节点动作是 owner 插件的自持动词（如 export），本存储不接
+            Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
+                Err(VdfsError::NotImplemented.into())
             }
-
-            VdfsRequest::Write { content } => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("单文件型条目只能写到条目地址上"));
-                }
-                let id = self.id_of(path);
-                let created = if content.binary {
-                    let bytes = super::pack::decode_b64(content.b64.as_deref().unwrap_or_default())
-                        .map_err(|e| VdfsError::invalid(e.0))?;
-                    self.import_pack(&self.pack_name_of(path), &bytes).await?
-                } else {
-                    self.write_text(&id, content.as_text().unwrap_or_default())
-                        .await?
-                };
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
-                    name: None,
-                    created,
-                }))
-            }
-
-            VdfsRequest::Delete { recursive: _ } => {
-                if path.is_empty() {
-                    return Err(VdfsError::Forbidden("不可删除挂载根".to_string()));
-                }
-                let id = self.id_of(path);
-                // 存在性校验：删不存在的条目应报 NotFound，而不是静默成功
-                self.entry(&id).await?;
-                self.remove(&id).await?;
-                Ok(VdfsResponse::Unit)
-            }
-
-            VdfsRequest::Mkdir => Err(VdfsError::NotImplemented),
-
-            VdfsRequest::Action { action, payload: _ } => {
-                if action != VDFS_ACTION_EXPORT {
-                    return Err(VdfsError::NotImplemented);
-                }
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("「导出」只对条目可用"));
-                }
-                let id = self.id_of(path);
-                let pack = self.export_pack(&id).await?;
-                let data = serde_json::to_value(&pack)
-                    .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action: VDFS_ACTION_EXPORT.to_string(),
-                    ok: true,
-                    message: format!("已打包「{}」", pack.filename),
-                    data: Some(data),
-                }))
-            }
-
-            VdfsRequest::Watch { sink } => {
-                vdfs_watch_changes(&self.kind, path, sink).await?;
-                Ok(VdfsResponse::Unit)
-            }
-
-            VdfsRequest::Unwatch => {
-                vdfs_unwatch_changes(&self.kind, path).await?;
-                Ok(VdfsResponse::Unit)
-            }
+            other => Err(PluginError::NotFound(format!(
+                "单文件型存储不支持的动作：{other:?}（地址 `{addr}`）"
+            ))),
         }
     }
 }

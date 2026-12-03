@@ -4,44 +4,55 @@
 //! `plugin.rs` 只保留生产代码，测试全部放本文件。
 
 use super::*;
-use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::{payload_as, plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
 
-fn caller_ctx(caller: Option<VdfsCaller>) -> VdfsContext {
-    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+type Ctx = Arc<dyn PluginInvokeRequest>;
+
+fn caller_ctx(caller: Option<VdfsCaller>) -> Ctx {
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
     if let Some(caller) = caller {
-        host.set(VDFS_CALLER, caller);
+        ctx.set(VDFS_CALLER, caller);
     }
-    symbio_plugin_api::vdfs_context(&host)
+    ctx
 }
 
-fn test_plugin(dir: &std::path::Path) -> McpPlugin {
-    McpPlugin::new(McpConfig::default(), PluginDir::at(dir, PLUGIN_ID_MCP))
+fn test_plugin(dir: &std::path::Path) -> Arc<McpPlugin> {
+    Arc::new(McpPlugin::new(
+        McpConfig::default(),
+        PluginDir::at(dir, PLUGIN_ID_MCP),
+    ))
 }
 
-async fn write_config(
-    plugin: &McpPlugin,
-    ctx: &VdfsContext,
-    id: &str,
-    manifest: serde_json::Value,
-) {
-    plugin
-        .dispatch(
-            ctx,
-            id,
-            VdfsRequest::Write {
-                content: VdfsContent::text(manifest.to_string()).with_create(),
-            },
-        )
+/// 以「route + Action」信封发起一次 vdfs 动作调用。
+async fn vdfs(
+    plugin: &Arc<McpPlugin>,
+    ctx: &Ctx,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    plugin.clone().route(path.to_string(), sub).await
+}
+
+async fn write_config(plugin: &Arc<McpPlugin>, ctx: &Ctx, id: &str, manifest: serde_json::Value) {
+    vdfs(
+        plugin,
+        ctx,
+        id,
+        VdfsWriteRequest {
+            content: VdfsContent::text(manifest.to_string()).with_create(),
+        },
+    )
+    .await
+    .unwrap();
+}
+
+async fn read_config(plugin: &Arc<McpPlugin>, id: &str) -> serde_json::Value {
+    let resp = vdfs(plugin, &caller_ctx(None), id, ACTION_VDFS_READ)
         .await
         .unwrap();
-}
-
-async fn read_config(plugin: &McpPlugin, id: &str) -> serde_json::Value {
-    let response = plugin
-        .dispatch(&VdfsContext::empty(), id, VdfsRequest::Read)
-        .await
-        .unwrap();
-    let content = response.into_read().unwrap();
+    let content = payload_as::<VdfsContent>(resp).unwrap();
     serde_json::from_str(content.as_text().unwrap()).unwrap()
 }
 
@@ -65,13 +76,16 @@ fn remote_manifest() -> serde_json::Value {
 #[tokio::test]
 async fn new_type_declares_the_landing_detail() {
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
-    // 走 `Stat("")`，与更深层节点同一条通道（`VdfsNode::new_type`）。
-    let root = McpPlugin::default()
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
-        .expect("根节点自述");
+    // 走 stat 根地址，与更深层节点同一条通道（`VdfsNode::new_type`）。
+    let resp = vdfs(
+        &Arc::new(McpPlugin::default()),
+        &caller_ctx(None),
+        "",
+        ACTION_VDFS_STAT,
+    )
+    .await
+    .unwrap();
+    let root = payload_as::<VdfsNode>(resp).expect("根节点自述");
     let t = root.new_type.expect("根下可新建 MCP Server");
     assert_eq!(t.ext, PLUGIN_ID_MCP, "呈现扩展名是 MCP 自己的，不是包的");
     assert_eq!(
@@ -202,27 +216,49 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
     )
     .await;
 
-    for ctx in [caller_ctx(Some(VdfsCaller::Model)), VdfsContext::empty()] {
-        for request in [
-            VdfsRequest::Write {
+    for ctx in [caller_ctx(Some(VdfsCaller::Model)), caller_ctx(None)] {
+        let error = vdfs(
+            &plugin,
+            &ctx,
+            "local",
+            VdfsWriteRequest {
                 content: VdfsContent::text(remote_manifest().to_string()).with_create(),
             },
-            VdfsRequest::Delete { recursive: true },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_TEST.to_string(),
-                payload: None,
-            },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_EXPORT.to_string(),
-                payload: None,
-            },
-            VdfsRequest::Action {
-                action: VDFS_ACTION_IMPORT.to_string(),
-                payload: None,
-            },
-        ] {
-            let error = plugin.dispatch(&ctx, "local", request).await.unwrap_err();
-            assert!(matches!(error, VdfsError::Forbidden(_)), "{error:?}");
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            plugin_error_as_vdfs(error),
+            VdfsError::Forbidden(_)
+        ));
+        let error = vdfs(
+            &plugin,
+            &ctx,
+            "local",
+            VdfsDeleteRequest { recursive: true },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            plugin_error_as_vdfs(error),
+            VdfsError::Forbidden(_)
+        ));
+        for action in [VDFS_ACTION_TEST, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT] {
+            let error = vdfs(
+                &plugin,
+                &ctx,
+                "local",
+                VdfsActionRequest {
+                    action: action.to_string(),
+                    payload: None,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(plugin_error_as_vdfs(error), VdfsError::Forbidden(_)),
+                "{action}"
+            );
         }
     }
     assert!(plugin.store().exists("local"));
@@ -235,18 +271,14 @@ async fn list_and_stat_never_expose_url_userinfo() {
     let manager = caller_ctx(Some(VdfsCaller::Manager));
     write_config(&plugin, &manager, "remote", remote_manifest()).await;
 
-    let list = plugin
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::List {})
+    let resp = vdfs(&plugin, &caller_ctx(None), "", VdfsListRequest::default())
         .await
-        .unwrap()
-        .into_list()
         .unwrap();
-    let stat = plugin
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Stat)
+    let list = payload_as::<Vec<VdfsItem>>(resp).unwrap();
+    let resp = vdfs(&plugin, &caller_ctx(None), "", ACTION_VDFS_STAT)
         .await
-        .unwrap()
-        .into_stat()
         .unwrap();
+    let stat = payload_as::<VdfsNode>(resp).unwrap();
     for projected in [
         serde_json::to_string(&list).unwrap(),
         serde_json::to_string(&stat).unwrap(),
@@ -274,12 +306,14 @@ async fn unparseable_url_fails_closed_instead_of_returning_raw_credentials() {
     )
     .await;
 
-    let error = plugin
-        .dispatch(&VdfsContext::empty(), "broken", VdfsRequest::Read)
+    let error = vdfs(&plugin, &caller_ctx(None), "broken", ACTION_VDFS_READ)
         .await
         .unwrap_err();
-    assert!(matches!(error, VdfsError::Internal(_)));
     let message = error.to_string();
+    assert!(matches!(
+        plugin_error_as_vdfs(error),
+        VdfsError::Internal(_)
+    ));
     assert!(!message.contains("alice"));
     assert!(!message.contains("top-secret"));
     assert!(!message.contains("header-secret"));

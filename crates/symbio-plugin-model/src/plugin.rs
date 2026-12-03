@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_MODEL;
 use symbio_plugin_api::{
-    capability_report_error, creator_create_object, plugin_dir_from_ctx, vdfs_host_ctx,
-    CapabilityRow, Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, VdfsCaller, VDFS_CALLER,
+    capability_report_error, creator_create_object, plugin_dir_from_ctx, CapabilityRow, Plugin,
+    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginMeta, PluginPayload, PluginSimpleRequest, VdfsCaller, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailField, DetailOption};
 use symbio_providers::{MemoryVdfs, SingleFileVdfs};
@@ -30,10 +30,8 @@ use {
 /// Provider 主文件名（磁盘布局：`<本插件目录>/<id>/provider.json`）
 const MANIFEST: &str = "provider.json";
 
-fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
-    let host = vdfs_host_ctx(ctx)
-        .map_err(|_| VdfsError::Forbidden("模型管理缺少可信宿主上下文".into()))?;
-    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
         return Err(VdfsError::Forbidden(
             "只有管理界面可以修改或执行模型 Provider 配置".into(),
         ));
@@ -259,8 +257,8 @@ impl ModelPlugin {
             .with_order(2)
             .with_icon(r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>"#)
         // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `impl VdfsProvider for ModelPlugin`）——它是挂载点的动态自述，容器
-        // 合成根节点时向 provider 发一次 `Stat` 现场取，不进这份同步纯数据
+        // 见下方 `handle_vdfs` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 合成根节点时向 provider 发一次 stat 现场取，不进这份同步纯数据
     }
 
     /// 参与 `available_options` 收集：贡献「Model」字段。
@@ -367,8 +365,8 @@ impl Default for ModelPlugin {
 
 // ==================== VDFS 挂载点（`<根>/model`） ====================
 //
-// 本插件**直接实现 `VdfsProvider`**：VDFS 是唯一协议、唯一地址空间，列 / 读 /
-// 写 / 删 / 动作的语义都在这里表达。
+// 本插件在 route 上**直接应答 vdfs 动作**（`ctx.payload_key()` 以 `vdfs.` 起头）：
+// VDFS 是唯一协议、唯一地址空间，列 / 读 / 写 / 删 / 动作的语义都在这里表达。
 //
 // 存储不自建抽象：落盘走 `providers::SingleFileVdfs`（一个条目 =
 // 一份 `provider.json`），清单走 `MemoryVdfs`（内存镜像，规范 §13.4「model 的列表
@@ -378,12 +376,14 @@ impl Default for ModelPlugin {
 // 分工与旧写法一致：`list` 读内存镜像，`stat` / `read` / `delete` / `action`
 // 读磁盘（真相源），避免镜像与磁盘在校验路径上出现分歧。
 
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNewType, VdfsNode,
-    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_ACTION_TEST,
-    VDFS_EXT_FORM, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
+    respond, respond_empty, ActionRequest, VdfsAccess, VdfsActionRequest, VdfsActionResult,
+    VdfsChange, VdfsChangeSink, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsListRequest,
+    VdfsNewType, VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR,
+    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_TEST,
+    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
+use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 
 const LABEL: &str = "模型";
 
@@ -676,7 +676,7 @@ impl ModelPlugin {
 
     /// 目标地址 → 条目 id（**唯一**判据，`write` 与测试共用）。
     ///
-    /// 两种目标形态见 [`VdfsRequest::Write`]：
+    /// 两种目标形态见 [`VdfsContent::create`]：
     /// 地址末段非空 ⇒ 名字由使用方给（`id_of` 按呈现扩展名剥后缀）；地址为空
     /// ⇒ **使用方没给名字**（写挂载点目录自身），id 由本插件生成——这正是
     /// 「点新建，直接进详情页填，保存时一次写入」的机制形态。
@@ -743,31 +743,37 @@ impl ModelPlugin {
     }
 }
 
-#[async_trait]
-impl VdfsProvider for ModelPlugin {
-    async fn dispatch(
+impl ModelPlugin {
+    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    ///
+    /// `path` 是子树内相对地址（"" = 挂载根，末段 = 条目 id，按呈现扩展名剥后缀）；
+    /// 动作标识住 ctx 的标记桶，可选负载住以标识命名的载荷桶。
+    async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let key = ctx.payload_key();
         if matches!(
-            req,
-            VdfsRequest::Write { .. } | VdfsRequest::Delete { .. } | VdfsRequest::Action { .. }
+            key.as_deref(),
+            Some(VdfsWriteRequest::ACTION_KEY)
+                | Some(VdfsDeleteRequest::ACTION_KEY)
+                | Some(VdfsActionRequest::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
         }
-        match req {
-            VdfsRequest::List { .. } => {
+        match key.as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "{LABEL}是叶子资源，没有子项：{path}"
-                    )));
+                    ))
+                    .into());
                 }
                 // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
-                Ok(VdfsResponse::list(self.mirrored_nodes().await))
+                respond(&self.mirrored_nodes().await)
             }
-            VdfsRequest::Stat => {
+            Some(ACTION_VDFS_STAT) => {
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -776,8 +782,8 @@ impl VdfsProvider for ModelPlugin {
                     // 扩展名**（`id_of` 按它剥地址后缀），落成后的节点 `ext = form`
                     // ——两者不同，故显式声明 `node_ext` 与详情定义：使用方据此在
                     // 「还没创建」时就能渲染出与落成后同一张表单（草稿详情页）。
-                    return Ok(VdfsResponse::Stat(
-                        VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                    return respond(
+                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
                             VdfsNewType::new(PLUGIN_ID_MODEL, LABEL)
                                 .with_description(format!(
                                     "新建{LABEL}（在详情页里填好，保存时一次写入）"
@@ -785,7 +791,7 @@ impl VdfsProvider for ModelPlugin {
                                 .with_node_ext(VDFS_EXT_FORM)
                                 .with_schema(detail_definition()),
                         )),
-                    ));
+                    );
                 }
                 let id = Self::id_of(path);
                 let entry = self.store().entry(&id).await?;
@@ -797,16 +803,13 @@ impl VdfsProvider for ModelPlugin {
                 let is_default = providers
                     .resolve(None)
                     .is_some_and(|provider| provider.id == id);
-                Ok(VdfsResponse::Stat(with_default(
-                    node_of(&p, entry.updated_at),
-                    is_default,
-                )))
+                respond(&with_default(node_of(&p, entry.updated_at), is_default))
             }
-            VdfsRequest::Read => {
+            Some(ACTION_VDFS_READ) => {
                 if path.is_empty() {
-                    return Err(VdfsError::invalid(format!(
-                        "该路径是目录，不可读取内容：{path}"
-                    )));
+                    return Err(
+                        VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
+                    );
                 }
                 // 通用读出口不暴露凭据；密码控件只是呈现，不能作为安全边界。
                 let text = self.store().read_text(&Self::id_of(path)).await?;
@@ -825,13 +828,13 @@ impl VdfsProvider for ModelPlugin {
                 redact_manifest(&mut value)?;
                 let projected = serde_json::to_string_pretty(&value)
                     .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
-                Ok(VdfsResponse::Read(
-                    VdfsContent::text(projected).with_mime("application/json"),
-                ))
+                respond(&VdfsContent::text(projected).with_mime("application/json"))
             }
-            VdfsRequest::Write { content } => {
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req = ctx.payload::<VdfsWriteRequest>()?;
+                let content = req.content;
                 if content.binary {
-                    return Err(VdfsError::invalid(format!("{LABEL}不支持整包导入（zip）")));
+                    return Err(VdfsError::invalid(format!("{LABEL}不支持整包导入（zip）")).into());
                 }
                 let id = Self::resolve_id(path, content.create)?;
                 let text = content.as_text().unwrap_or_default();
@@ -849,14 +852,14 @@ impl VdfsProvider for ModelPlugin {
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
                 // 调用方自己给的（见 [`VdfsWriteResponse::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                respond(&VdfsWriteResponse {
                     name: generated,
                     created,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => {
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
                 if path.is_empty() {
-                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")));
+                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
                 let id = Self::id_of(path);
                 // 存在性校验：删除不存在的条目应报 NotFound 而非静默成功
@@ -868,95 +871,112 @@ impl VdfsProvider for ModelPlugin {
                         plugin.after_deleted(&removed_id).await;
                     })
                     .await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Action { action, payload } => match action.as_str() {
-                "save" => {
-                    let mut manifest = payload
-                        .as_ref()
-                        .and_then(|value| value.get("fields"))
-                        .cloned()
-                        .ok_or_else(|| VdfsError::invalid("保存动作缺少 fields 对象"))?;
-                    if payload.as_ref().is_some_and(|value| {
-                        value.get("skip_validation").and_then(Value::as_bool) == Some(true)
-                    }) {
-                        manifest
-                            .as_object_mut()
-                            .ok_or_else(|| VdfsError::invalid("保存动作的 fields 必须是对象"))?
-                            .insert("skip_validation".to_string(), Value::Bool(true));
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                let req = ctx.payload::<VdfsActionRequest>()?;
+                let action = req.action;
+                let payload = req.payload;
+                match action.as_str() {
+                    "save" => {
+                        let mut manifest = payload
+                            .as_ref()
+                            .and_then(|value| value.get("fields"))
+                            .cloned()
+                            .ok_or_else(|| VdfsError::invalid("保存动作缺少 fields 对象"))?;
+                        if payload.as_ref().is_some_and(|value| {
+                            value.get("skip_validation").and_then(Value::as_bool) == Some(true)
+                        }) {
+                            manifest
+                                .as_object_mut()
+                                .ok_or_else(|| VdfsError::invalid("保存动作的 fields 必须是对象"))?
+                                .insert("skip_validation".to_string(), Value::Bool(true));
+                        }
+                        let id = Self::resolve_id(path, true)?;
+                        self.save_manifest(&id, &manifest).await?;
+                        respond(&VdfsActionResult {
+                            action,
+                            ok: true,
+                            message: "Provider 配置已保存".into(),
+                            data: Some(json!({ "id": id })),
+                        })
                     }
-                    let id = Self::resolve_id(path, true)?;
-                    self.save_manifest(&id, &manifest).await?;
-                    Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
-                        ok: true,
-                        message: "Provider 配置已保存".into(),
-                        data: Some(json!({ "id": id })),
-                    }))
+                    VDFS_ACTION_TEST => {
+                        let id = Self::resolve_id(path, true)?;
+                        let previous = if path.trim_matches('/').is_empty() {
+                            None
+                        } else {
+                            Some(self.store().read_text(&id).await?)
+                        };
+                        let (ok, detail, data) = self
+                            .test_of(&id, previous, payload)
+                            .await
+                            .map_err(vdfs_from_plugin_error)?;
+                        respond(&VdfsActionResult {
+                            action: action.clone(),
+                            ok,
+                            message: detail,
+                            data,
+                        })
+                    }
+                    "set-default" => {
+                        if path.is_empty() {
+                            return Err(
+                                VdfsError::invalid("「设为默认」只对 Provider 条目可用").into()
+                            );
+                        }
+                        let id = Self::id_of(path);
+                        let store = self.store();
+                        let _guard = store.mutation_guard().await;
+                        let entry = store.entry_locked(&id).await?;
+                        let provider = config_of(&id, entry.raw.as_deref().unwrap_or_default())
+                            .ok_or_else(|| {
+                                VdfsError::internal(format!("Provider「{id}」的清单不是合法配置"))
+                            })?;
+                        if !provider.enabled {
+                            return Err(VdfsError::invalid(format!(
+                                "Provider「{id}」已停用，不能设为默认"
+                            ))
+                            .into());
+                        }
+                        let mut providers = self.providers.write().await;
+                        let previous_default =
+                            providers.resolve(None).map(|provider| provider.id.clone());
+                        self.persist_default(&id).map_err(vdfs_from_plugin_error)?;
+                        providers.default_provider_id = Some(id.clone());
+                        drop(providers);
+                        if let Some(previous) = previous_default.filter(|previous| *previous != id)
+                        {
+                            symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
+                        }
+                        symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
+                        respond(&VdfsActionResult {
+                            action,
+                            ok: true,
+                            message: format!("已将「{}」设为默认 Provider", provider.name),
+                            data: None,
+                        })
+                    }
+                    _ => Err(VdfsError::NotImplemented.into()),
                 }
-                VDFS_ACTION_TEST => {
-                    let id = Self::resolve_id(path, true)?;
-                    let previous = if path.trim_matches('/').is_empty() {
-                        None
-                    } else {
-                        Some(self.store().read_text(&id).await?)
-                    };
-                    let (ok, detail, data) = self
-                        .test_of(&id, previous, payload)
-                        .await
-                        .map_err(vdfs_from_plugin_error)?;
-                    Ok(VdfsResponse::Action(VdfsActionResult {
-                        action: action.clone(),
-                        ok,
-                        message: detail,
-                        data,
-                    }))
-                }
-                "set-default" => {
-                    if path.is_empty() {
-                        return Err(VdfsError::invalid("「设为默认」只对 Provider 条目可用"));
-                    }
-                    let id = Self::id_of(path);
-                    let store = self.store();
-                    let _guard = store.mutation_guard().await;
-                    let entry = store.entry_locked(&id).await?;
-                    let provider = config_of(&id, entry.raw.as_deref().unwrap_or_default())
-                        .ok_or_else(|| {
-                            VdfsError::internal(format!("Provider「{id}」的清单不是合法配置"))
-                        })?;
-                    if !provider.enabled {
-                        return Err(VdfsError::invalid(format!(
-                            "Provider「{id}」已停用，不能设为默认"
-                        )));
-                    }
-                    let mut providers = self.providers.write().await;
-                    let previous_default =
-                        providers.resolve(None).map(|provider| provider.id.clone());
-                    self.persist_default(&id).map_err(vdfs_from_plugin_error)?;
-                    providers.default_provider_id = Some(id.clone());
-                    drop(providers);
-                    if let Some(previous) = previous_default.filter(|previous| *previous != id) {
-                        symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
-                    }
-                    symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
-                    Ok(VdfsResponse::Action(VdfsActionResult {
-                        action,
-                        ok: true,
-                        message: format!("已将「{}」设为默认 Provider", provider.name),
-                        data: None,
-                    }))
-                }
-                _ => Err(VdfsError::NotImplemented),
-            },
-            VdfsRequest::Watch { sink } => {
+            }
+            // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
+            Some(ACTION_VDFS_WATCH) => {
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}));
                 vdfs_watch_changes(PLUGIN_ID_MODEL, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MODEL, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            _ => Err(VdfsError::NotImplemented),
+            // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
+            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            other => Err(PluginError::NotFound(format!(
+                "VDFS: 未知动作 {other:?}（地址 {path}）"
+            ))),
         }
     }
 }
@@ -967,14 +987,16 @@ mod tests;
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_MODEL, ModelPlugin::build, dyn Plugin);
 
+// `model/project_tools` 的请求契约住在平台契约层
+// （`symbio_platform::contract::model_tools::ProjectToolsRequest`，经门面转出）：
+// **类型必须唯一**——调用方（agent）与本插件各持一份同名同形结构时，载荷桶里的
+// 原生值 downcast 只能命中其中之一，另一侧必报 `Payload type mismatch`。
+use symbio_plugin_api::ProjectToolsRequest;
+
 #[async_trait]
 impl Plugin for ModelPlugin {
     fn meta(&self) -> PluginMeta {
         Self::metadata()
-    }
-
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
     }
 
     /// `project_tools`本轮工具名的协议投影。
@@ -983,7 +1005,7 @@ impl Plugin for ModelPlugin {
     /// `set-default`），跨条目状态写自己的 `<本插件目录>/PLUGIN.yml`；本路由只回答
     /// 「本轮哪些工具能见、各自叫什么」，不碰配置。
     ///
-    /// 输入 `{ "names": [<候选身份，按注册序>] }`，输出
+    /// 入参即 [`ProjectToolsRequest`]（`ctx` 载荷桶 `model.project_tools`），输出
     /// `{ exposed, aliases, collisions }`（见 [`super::tool_projection`]）。纯计算：
     /// 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
     async fn route(
@@ -991,24 +1013,20 @@ impl Plugin for ModelPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // vdfs 动作（ctx 标记桶以 `vdfs.` 起头）：`path` 是子树内相对地址（"" = 插件根）
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
+
         let path = path.strip_prefix('/').unwrap_or(&path);
         match path {
-            // 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出
+            // 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。
+            // `names` 清单、元素类型都由契约类型把关（缺字段 / 非字符串 → ValidationError）
             "project_tools" => {
-                let request: Value = ctx.payload()?;
-                let names = request
-                    .get("names")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| PluginError::ValidationError("缺少 names 清单".to_string()))?;
-                let names = names
-                    .iter()
-                    .map(|name| {
-                        name.as_str().map(str::to_string).ok_or_else(|| {
-                            PluginError::ValidationError("names 必须是字符串清单".to_string())
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(PluginPayload::new(&super::tool_projection::project(&names)))
+                let request: ProjectToolsRequest = ctx.payload()?;
+                Ok(PluginPayload::new(&super::tool_projection::project(
+                    &request.names,
+                )))
             }
             _ => Err(PluginError::NotFound(format!(
                 "{PLUGIN_ID_MODEL} 无此路由：{path}"

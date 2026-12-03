@@ -267,7 +267,8 @@ plugin_author: me # 作者
 
 `Plugin` 的分形寻址入口只有两个（其余方法都有默认实现）：`route` 与 `traverse`。
 `start`（装配后同步调用一次）与 `stop`（停用 / 卸载 / 收尾前异步调用）按需覆盖；
-`get_vfs_provider` / `vdfs_dispatch` 默认不暴露 VDFS，自身即 provider 的插件才实现。
+`route` 与 `traverse` 默认不暴露 VDFS；自身要在资源树里占一格的插件，在 `route` 里按
+`payload_key()` 以 `vdfs.` 打头转入自己的 vdfs 动作分发（契约类型经 `symbio_plugin_api` 转出）。
 
 ### route
 

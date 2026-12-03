@@ -85,16 +85,13 @@
 //! 不向上推任何东西——「写完之后还要做什么」（重启监听 / 重建缓存）留在插件
 //! 自己的 `write` 里。
 
+use crate::contract::vdfs_write::VdfsWriteResponse;
 use crate::kernel::keys::SymbioKey;
-use crate::kernel::plugin::PluginInvokeRequestExt;
 use crate::kernel::present::DetailDefinition;
 use crate::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse,
-    VdfsResult, VdfsWriteResponse, VDFS_EXT_FORM,
+    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM,
 };
-use crate::sdk::keys::{VdfsCaller, VDFS_CALLER};
-use crate::sdk::vdfs::{vdfs_host_ctx, vdfs_notify_change};
-use async_trait::async_trait;
+use crate::sdk::vdfs::vdfs_notify_change;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -715,16 +712,17 @@ fn default_entry_order() -> i32 {
 /// 插件配置文件的呈现与校验
 ///
 /// 组合 [`PluginDir`]（文件在哪）+ [`DetailDefinition`]（呈现与校验的唯一定义）。
-/// 使用方持有它，与自己的配置槽一起接进 `VdfsProvider`：
+/// 使用方持有它，在 `route` 的 vdfs 动作分发（`payload_key()` 认动作）里调用：
 ///
 /// ```ignore
 /// // 查询侧（list / stat / read）
-/// if path == PLUGIN_FILE { return self.config_file.read(&self.config).await; }
+/// if path == PLUGIN_FILE { return respond(&self.config_file.read(&self.config).await?); }
 /// // 写入侧
 /// if path == PLUGIN_FILE {
-///     let resp = self.config_file.apply(&self.config, content).await?;
+///     let req: VdfsWriteRequest = ctx.payload()?;
+///     let resp = self.config_file.apply(&self.config, &req.content).await?;
 ///     self.apply_side_effects().await;   // 仅需要副作用的插件（如重启监听）
-///     return Ok(resp);
+///     return respond(&resp);
 /// }
 /// ```
 #[derive(Debug, Clone)]
@@ -831,182 +829,12 @@ impl PluginConfigFile {
     }
 }
 
-// ==================== 纯配置挂载点：dispatch 的机制侧实现 ====================
-
-/// **纯配置挂载点**插件（挂载根下只有一份 `PLUGIN.yml`）的 VDFS 呈现契约。
-///
-/// ## 为什么有这条 trait
-///
-/// 「挂载根 = 一份配置文档」是最常见的插件形状（gateway / local / telegram / web …），
-/// 而它的 `VdfsProvider::dispatch` 骨架**逐字相同**——`List` / `Stat` / `Read` / `Write`
-/// 四臂的分支、错误文案、空路径语义全部一致，各插件唯一真正不同的是：
-///
-/// 1. **挂载点标题**（「网络工具」/「开放接口」/ …）；
-/// 2. **可选的后置副作用**（如网关写配置后重启监听、本地工具写配置后热更策略）。
-///
-/// 此前每个插件各自手抄那四臂——四份副本，改一条错误文案要改四处，且新增插件
-/// 时「记得抄对每一条分支」是纯人肉负担。[`PluginConfigFile`] 的文档早已描述
-/// 这条路径，只是把展开工作留给了插件；本 trait 把它**收口成机制**：
-/// 实现方只声明差异，四臂只写一次。
-///
-/// ## 用法
-///
-/// ```ignore
-/// impl PluginConfigMount for WebPlugin {
-///     type Config = WebConfig;
-///     const TITLE: &'static str = "网络工具";
-///     fn config_file(&self) -> &PluginConfigFile { &self.config_file }
-///     fn config_slot(&self) -> &RwLock<WebConfig> { &self.config }
-/// }
-/// // 不再手写 `impl VdfsProvider for WebPlugin`——下面这行由本模块提供。
-/// ```
-///
-/// 需要副作用的插件（网关 / 本地工具）**额外**覆写 [`Self::after_write`]：
-/// `apply` 已完成「校验 → 原子落盘 → 发布内存 → 广播」，副作用在它之后跑，
-/// 因此「热更没生效」不可能来自顺序问题。
-///
-/// ## 边界（有意不做的事）
-///
-/// 挂载根下**不止一份配置**、或有资源条的插件（model / skill / mcp / agent /
-/// work / agent / plugin_manager）**不适用**本 trait——它们的 `dispatch` 携带
-/// 真实资源语义（条目 CRUD、动态子节点、订阅）。硬套会让机制去猜插件语义，
-/// 那正是本仓反复拒绝的方向。
-#[async_trait]
-pub trait PluginConfigMount: Send + Sync + 'static {
-    /// 配置结构体（本插件的 `PLUGIN.yml` 反序列化目标）
-    type Config: Serialize + serde::de::DeserializeOwned + Send + Sync;
-
-    /// 挂载点根节点的标题（如「网络工具」）——**只在这一处声明**。
-    ///
-    /// 它与 [`PluginConfigFile::label`] 是两件事：后者是**配置文件节点**的标题
-    /// （如「网络工具设置」），前者是**挂载根**的标题。二者常被写成同一族词，
-    /// 但语义不同，故各留一个来源，不强行合并。
-    const TITLE: &'static str;
-
-    /// 本插件的配置呈现与校验（`<根>/<插件>/PLUGIN.yml`）
-    fn config_file(&self) -> &PluginConfigFile;
-
-    /// 本插件的配置槽（`apply` 的写入目标）
-    fn config_slot(&self) -> &RwLock<Self::Config>;
-
-    /// 写配置成功后的副作用（缺省无）。
-    ///
-    /// 触发时机：`apply` 返回**之后**——此时新配置已进槽、已落盘、已广播。
-    /// 错误不影响写入结果（副作用是尽力而为的收敛动作，如重启监听）；
-    /// 失败只记日志，因为「配置已生效但热更失败」比「整个写失败」更接近真相。
-    async fn after_write(&self) {}
-}
-
-/// 见 [`PluginConfigMount`]：四臂骨架的**唯一**实现。
-///
-/// 这是本仓唯一一处把「配置挂载点」翻译成 VDFS 操作的地方——五个插件共享它，
-/// 因此它们的 `List` / `Stat` / `Read` / `Write` 行为**在构造上不可能漂移**。
-///
-/// **为什么不再是 blanket impl**：`VdfsProvider` 已住 `symbio_kernel`（ C2b），
-/// 在宿主 crate 里为 `T: PluginConfigMount` 实现外来 trait 会撞 orphan 规则。
-/// 故改为「一个自由函数 + 一个展开宏」：函数仍是唯一实现，各插件用
-/// `impl_config_mount_vdfs!` 声明自己走这条骨架。
-fn ensure_config_manager(ctx: &VdfsContext) -> VdfsResult<()> {
-    let host = vdfs_host_ctx(ctx)
-        .map_err(|_| VdfsError::Forbidden("插件配置缺少可信宿主上下文".into()))?;
-    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-        return Err(VdfsError::Forbidden(
-            "只有管理界面可以访问插件配置正文".into(),
-        ));
-    }
-    Ok(())
-}
-
-pub async fn config_mount_dispatch<T: PluginConfigMount + ?Sized>(
-    this: &T,
-    ctx: &VdfsContext,
-    path: &str,
-    req: VdfsRequest,
-) -> VdfsResult<VdfsResponse> {
-    let file = this.config_file();
-    let not_found = || VdfsError::not_found(format!("未知路径：{path}"));
-    match req {
-        // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-        VdfsRequest::List { .. } => {
-            if path.is_empty() {
-                return Ok(VdfsResponse::list(vec![file.node()]));
-            }
-            Err(VdfsError::not_found(format!(
-                "{}是配置挂载点，没有子项：{path}",
-                T::TITLE
-            )))
-        }
-        // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填
-        VdfsRequest::Stat => {
-            if path.is_empty() {
-                return Ok(VdfsResponse::Stat(VdfsNode::dir(
-                    "",
-                    T::TITLE,
-                    VdfsAccess::LIST,
-                )));
-            }
-            if path == PLUGIN_FILE {
-                return Ok(VdfsResponse::Stat(file.node()));
-            }
-            Err(not_found())
-        }
-        VdfsRequest::Read => {
-            if path == PLUGIN_FILE {
-                ensure_config_manager(ctx)?;
-                return Ok(VdfsResponse::Read(file.read(this.config_slot()).await?));
-            }
-            Err(not_found())
-        }
-        VdfsRequest::Write { content } => {
-            if path == PLUGIN_FILE {
-                ensure_config_manager(ctx)?;
-                let resp = file.apply(this.config_slot(), &content).await?;
-                // 副作用在 apply 之后：新配置已进槽 / 已落盘 / 已广播
-                this.after_write().await;
-                return Ok(VdfsResponse::Write(resp));
-            }
-            Err(not_found())
-        }
-        _ => Err(not_found()),
-    }
-}
-
-/// 把 [`config_mount_dispatch`] 接到具体插件类型上（`VdfsProvider` 已住内核，
-/// 宿主侧不能再写 blanket impl——orphan 规则，见上）。
-///
-/// ## 路径全部走 `$crate::sdk::…`，不走 `crate::sdk::…`
-///
-/// 本宏在**别的 crate 里展开**，而那个 crate 的依赖图里只有 `symbio-plugin-api`：
-/// 它不认识 `symbio-sdk`，写绝对路径 `crate::sdk::vdfs::…` 在调用点就是一个
-/// `error[E0433]: failed to resolve`。`$crate` 展开成**定义 crate**（本 crate），
-/// 调用方无需在 manifest 里列 `symbio-sdk` ——这正是 `#[macro_export]` 的契约。
-///
-/// 取词汇的两段路径都要求对应模块对**宏的展开体**可见：
-///
-/// | 词 | 路径 | 为什么可见 |
-/// |---|---|---|
-/// | `VdfsProvider` / `VdfsContext` / `VdfsRequest` / `VdfsResult` / `VdfsResponse` | [`crate::sdk::vdfs`] | 该模块通配转出 `crate::kernel::vdfs`，是内核语法在本 crate 的落点 |
-/// | [`config_mount_dispatch`] | [`crate::sdk::plugin`] | 本 crate 的 `plugin` 是 `pub mod`，域路径即对外的地址 |
-///
-/// **这类引用 grep 不到消费方**：写的是 `$crate::sdk::…`，真正用它的地方是宏调用点。
-/// 「域模块可以收成 `pub(crate)`」这条判断只在「没有宏引用它」时成立——
-/// 按文本引用数收窄模块时，被宏引用的那个域会漏掉（`plugin` 就是被宏引用路径的域）。
-#[macro_export]
-macro_rules! impl_config_mount_vdfs {
-    ($ty:ty) => {
-        #[::async_trait::async_trait]
-        impl $crate::sdk::vdfs::VdfsProvider for $ty {
-            async fn dispatch(
-                &self,
-                ctx: &$crate::sdk::vdfs::VdfsContext,
-                path: &str,
-                req: $crate::sdk::vdfs::VdfsRequest,
-            ) -> $crate::sdk::vdfs::VdfsResult<$crate::sdk::vdfs::VdfsResponse> {
-                $crate::sdk::plugin::config_mount_dispatch(self, ctx, path, req).await
-            }
-        }
-    };
-}
+// ==================== 纯配置挂载点 ====================
+//
+// 旧机制（`PluginConfigMount` trait + `config_mount_dispatch` + `impl_config_mount_vdfs!`
+// 宏）已随「route + Action 契约」下线：owner 插件在各自的 `route`（`vdfs.` 前缀
+// payload key 分派进 `handle_vdfs`）里按契约自答四臂（list / stat / read / write），
+// 管理界面守卫用本插件自己的 `VDFS_CALLER` 检查。共享的只有 [`PluginConfigFile`]。
 
 /// 值 → 内容（pretty JSON，`mime = application/json`）
 fn encode(value: &Value) -> VdfsResult<VdfsContent> {

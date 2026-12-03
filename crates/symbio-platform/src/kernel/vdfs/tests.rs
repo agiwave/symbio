@@ -3,8 +3,6 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
-use async_trait::async_trait;
-use std::sync::Arc;
 
 #[test]
 fn access_flags_roundtrip() {
@@ -136,7 +134,7 @@ fn new_type_is_single_dir_scoped_and_omitted_when_absent() {
 ///
 /// 「导入」不是核心 trait 的入口（`source` / `import` 两个字段都不在本结构），
 /// 它被移出核心
-/// trait、变成详情页的一条动作（[`VDFS_ACTION_IMPORT`]）后，本结构应当只剩
+/// trait、变成详情页的一条动作后，本结构应当只剩
 /// 「草稿长什么样」这一件事——本用例把这条边界钉在**线上形状**上：序列化出来的
 /// 键集合必须恰好是呈现字段，多一个都说明有非呈现的东西漏回来了。
 #[test]
@@ -161,9 +159,6 @@ fn new_type_is_pure_presentation() {
         .collect();
     expected.sort();
     assert_eq!(keys, expected, "新建类型只允许承载呈现字段");
-
-    // 落盘路径不在这里：导入是动作，动作词与新建类型分属两处
-    assert_eq!(VDFS_ACTION_IMPORT, "import");
 
     let back: VdfsNewType = serde_json::from_value(v).unwrap();
     assert_eq!(back.node_ext.as_deref(), Some(VDFS_EXT_FORM));
@@ -372,100 +367,4 @@ fn path_resolution_uses_workdir_without_absolutizing_drive_relative_paths() {
         vdfs_resolve_path("a/../b", "/workspace"),
         "/workspace/a/../b"
     );
-}
-
-#[test]
-fn context_downcast_and_require() {
-    let ctx = VdfsContext::new(7u32);
-    assert_eq!(ctx.host::<u32>(), Some(&7));
-    assert!(ctx.host::<u64>().is_none());
-    assert!(ctx.require::<u32>().is_ok());
-    let err = ctx.require::<String>().unwrap_err();
-    assert_eq!(err.code(), "INTERNAL_ERROR");
-
-    // 无宿主状态的默认上下文
-    let empty = VdfsContext::empty();
-    assert!(empty.host::<u32>().is_none());
-}
-
-/// 唯一接口的最小契约：**path 是独立参数**（分发先按 path、再按操作），
-/// 载荷里**不含任何地址字段**。
-///
-/// `Move` 已下线（理由见
-/// `VdfsRequest` 的「没有 `Move`」一节），`VdfsRequest::map_paths` 随之删除——
-/// **载荷里再也没有地址字段**，于是这条不变式收缩成「变体集合 == 对外操作面」，
-/// 用 `Debug` 名钉住：加一个变体就是改一次对外能力，必须是有意的（协议操作表、
-/// LLM 工具清单、前端都要跟着动）。
-#[test]
-fn request_variant_set_is_the_operation_surface() {
-    let sink: VdfsChangeSink = Arc::new(|_| {});
-    let reqs = [
-        VdfsRequest::List {},
-        VdfsRequest::Stat,
-        VdfsRequest::Read,
-        VdfsRequest::Write {
-            content: VdfsContent::text("x"),
-        },
-        VdfsRequest::Delete { recursive: false },
-        VdfsRequest::Mkdir,
-        VdfsRequest::Action {
-            action: "test".into(),
-            payload: None,
-        },
-        VdfsRequest::Watch { sink },
-        VdfsRequest::Unwatch,
-    ];
-    let names: Vec<String> = reqs.iter().map(|r| format!("{r:?}")).collect();
-    assert_eq!(
-        names,
-        ["List", "Stat", "Read", "Write", "Delete", "Mkdir", "Action", "Watch", "Unwatch",],
-        "操作面变化必须是有意的（无 Move：移动由外层组合，不在本层）"
-    );
-}
-
-/// 「什么都不支持」的 provider：每个变体都显式 `NotImplemented`
-/// （match 臂编译期穷尽——新增变体而不处理，编译器立刻指出每一个实现体）。
-#[tokio::test]
-async fn unsupported_ops_report_not_implemented() {
-    struct P;
-
-    #[async_trait]
-    impl VdfsProvider for P {
-        async fn dispatch(
-            &self,
-            _ctx: &VdfsContext,
-            _path: &str,
-            _req: VdfsRequest,
-        ) -> VdfsResult<VdfsResponse> {
-            Err(VdfsError::NotImplemented)
-        }
-    }
-
-    let ctx = VdfsContext::empty();
-    let sink: VdfsChangeSink = Arc::new(|_| {});
-    let reqs = [
-        VdfsRequest::List {},
-        VdfsRequest::Stat,
-        VdfsRequest::Read,
-        VdfsRequest::Write {
-            content: VdfsContent::text("x"),
-        },
-        VdfsRequest::Delete { recursive: true },
-        VdfsRequest::Mkdir,
-        VdfsRequest::Action {
-            action: "test".into(),
-            payload: None,
-        },
-        VdfsRequest::Watch { sink: sink.clone() },
-        VdfsRequest::Unwatch,
-    ];
-    for req in reqs {
-        assert!(
-            P.dispatch(&ctx, "a", req)
-                .await
-                .unwrap_err()
-                .is_not_implemented(),
-            "未支持的变体应报 NotImplemented"
-        );
-    }
 }

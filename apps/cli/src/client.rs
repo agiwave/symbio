@@ -49,12 +49,13 @@ use symbio_platform::kernel::plugin::{PluginFrame, PluginMessageWire};
 use symbio_platform::kernel::vdfs::{
     VdfsChange, VdfsNode, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
-use symbio_plugin_api::routes::{ROUTE_VDFS_ROOT, ROUTE_VDFS_STAT, ROUTE_VDFS_WRITE};
 use symbio_runtime::RuntimeHost;
 //：线上契约（解包 / 频道词表）按规则 B 迁入 symbio-contract，
 // 宿主侧经门面取用（导入路径不变，改的是转发源）。
 use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
-use symbio_plugin_api::{event_bus_resync_of, event_bus_vdfs_change_of, EVENT_BUS_KIND_VDFS};
+use symbio_plugin_api::{
+    event_bus_resync_of, event_bus_vdfs_change_of, ActionRequest, EVENT_BUS_KIND_VDFS,
+};
 // 读数面板方言：后端下发描述、CLI 只渲染。
 //  这三个名字随返回值流动（C-002：插件侧不深引 core 域目录），与浏览器前端
 //  `schemas/reading.ts` 是同一份契约的两半。
@@ -253,40 +254,58 @@ impl SymbioClient {
 
     /// 取 VDFS 根地址（`vdfs/root` 是唯一「不给地址」的入口）。
     async fn fetch_root_addr(&self) -> Result<String, String> {
-        let resp = self.route(ROUTE_VDFS_ROOT, json!({}), None, None).await?;
+        let resp = self
+            .route(
+                symbio_plugin_api::PLUGIN_ID_VDFS,
+                symbio_plugin_api::ACTION_VDFS_ROOT,
+                json!({}),
+                None,
+                None,
+            )
+            .await?;
         resp.get("path")
             .and_then(Value::as_str)
             .filter(|p| !p.is_empty())
             .map(str::to_string)
-            .ok_or_else(|| format!("vdfs/root 未返回根地址：{resp}"))
+            .ok_or_else(|| format!("vdfs.root 未返回根地址：{resp}"))
     }
 
     /// 路由一次调用。`payload` 走进程内强类型通道（零拷贝），
     /// 因此无需为这些请求类型实现 Serialize。
     ///
-    /// `addr` 是本次调用针对的**节点地址**（仅 `vdfs/*` 有）。留痕带上它是为了让
-    /// 「同一个路由上到底做了哪一件事」在 stderr 里可分辨——`vdfs/write` 同时承担
-    /// 「写会话 metadata」与「写收件箱」，只有路由名的痕迹会把两者算成一件。
+    /// 新调用信封：`path` 是 route 路径（vdfs 调用为 `vdfs/<地址>`），`action` 是
+    /// metadata 上的动作标识（契约类型的 `ACTION_KEY`；无载荷路由传空串即不落标记）。
+    /// `addr` 是本次调用针对的**节点地址**（仅 vdfs 有）。留痕带上它是为了让
+    /// 「同一个动作上到底做了哪一件事」在 stderr 里可分辨——`vdfs.write` 同时承担
+    /// 「写会话 metadata」与「写收件箱」，只有动作名的痕迹会把两者算成一件。
     async fn route<T: serde::Serialize>(
         &self,
         path: &str,
+        action: &str,
         payload: T,
         aid: Option<&str>,
         addr: Option<&str>,
     ) -> Result<Value, String> {
+        let label = if action.is_empty() { path } else { action };
         if route_log_enabled() {
             match addr {
-                Some(a) => eprintln!("[route] {path} {a}"),
-                None => eprintln!("[route] {path}"),
+                Some(a) => eprintln!("[route] {label} {a}"),
+                None => eprintln!("[route] {label}"),
             }
         }
-        self.metrics.note_route_call(path);
+        self.metrics.note_route_call(label);
         let payload = serde_json::to_value(payload).map_err(|error| {
-            self.metrics.note_route_error(path);
-            format!("构造 {path} 载荷失败: {error}")
+            self.metrics.note_route_error(label);
+            format!("构造 {label} 载荷失败: {error}")
         })?;
         let mut metadata = serde_json::Map::new();
         metadata.insert(symbio_plugin_api::PLUGIN_PATH_KEY.to_string(), json!(path));
+        if !action.is_empty() {
+            metadata.insert(
+                symbio_plugin_api::PLUGIN_ACTION_KEY.to_string(),
+                json!(action),
+            );
+        }
         metadata.insert(WORKDIR.name().to_string(), json!(self.workdir));
         if let Some(aid) = aid {
             metadata.insert(AGENT_ID.name().to_string(), json!(aid));
@@ -299,12 +318,12 @@ impl SymbioClient {
             })
             .await
             .map_err(|error| {
-                self.metrics.note_route_error(path);
-                format!("{path} 调用失败: {error}")
+                self.metrics.note_route_error(label);
+                format!("{label} 调用失败: {error}")
             })?;
         reply.get::<Value>().map_err(|error| {
-            self.metrics.note_route_error(path);
-            format!("{path} 响应解析失败: {error}")
+            self.metrics.note_route_error(label);
+            format!("{label} 响应解析失败: {error}")
         })
     }
 
@@ -314,10 +333,11 @@ impl SymbioClient {
     /// 后续每次发送都不必重复携带（前端也正是这么做的）。
     /// `--workdir` 等 REPL 内改动后需重新调用一次使其落库。
     ///
-    /// ## 一次 `vdfs/write` 就是 upsert（旧 `agent/update` 的全部职责）
+    /// ## 一次 `vdfs.write` 就是 upsert（旧 `agent/update` 的全部职责）
     ///
-    /// 写的是**具名目标** `<根>/agent/<id>` 且带 `create` 意图，而 VDFS 对这两件事
-    /// 的约定正好覆盖旧路由的两种情形（见 `VdfsProvider::write` 的 `create` 位表）：
+    /// 写的是**具名目标** `<根>/agent/<id>`（route = `vdfs/<根>/agent/<id>`，
+    /// 动作 `vdfs.write`）且带 `create` 意图，而 VDFS 对这两件事
+    /// 的约定正好覆盖旧路由的两种情形（见 `VdfsWriteRequest` 的 `create` 位表）：
     ///
     /// - 目标不存在 ⇒ **就地创建**，地址末段就是会话 id —— 这正是 CLI 需要的
     ///   「客户端指定会话 id」；
@@ -348,13 +368,15 @@ impl SymbioClient {
         );
         let resp = self
             .route(
-                ROUTE_VDFS_WRITE,
+                &format!("vdfs/{addr}"),
+                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY,
                 json!({
-                    "path": addr,
-                    "create": true,
-                    // 内容体是会话写入的两种字段之一（`metadata` / `title`）——
-                    // 与前端选项栏、后端 provider 同一种信封形状
-                    "text": json!({ "metadata": Value::Object(metadata) }).to_string(),
+                    "content": {
+                        "create": true,
+                        // 内容体是会话写入的两种字段之一（`metadata` / `title`）——
+                        // 与前端选项栏、后端 provider 同一种信封形状
+                        "text": json!({ "metadata": Value::Object(metadata) }).to_string(),
+                    }
                 }),
                 None,
                 Some(&addr),
@@ -457,12 +479,14 @@ impl SymbioClient {
         );
         let resp = self
             .route(
-                ROUTE_VDFS_WRITE,
+                &format!("vdfs/{inbox_addr}"),
+                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY,
                 json!({
-                    "path": inbox_addr,
-                    // 正文是**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」
-                    // ⇒ 整段就是消息正文，身份与缺省由 provider 一侧补齐（ 决策 1）。
-                    "text": text,
+                    "content": {
+                        // 正文是**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」
+                        // ⇒ 整段就是消息正文，身份与缺省由 provider 一侧补齐（ 决策 1）。
+                        "text": text,
+                    }
                 }),
                 None,
                 Some(&inbox_addr),
@@ -687,10 +711,16 @@ impl SymbioClient {
         Some((aid.to_string(), message))
     }
 
-    /// 回读一个节点的当前视图（`vdfs/stat`）。
+    /// 回读一个节点的当前视图（`vdfs.stat`：route = `vdfs/<地址>`，key-only 动作）。
     async fn stat_node(&self, addr: &str) -> Option<VdfsNode> {
         let resp = self
-            .route(ROUTE_VDFS_STAT, json!({ "path": addr }), None, Some(addr))
+            .route(
+                &format!("vdfs/{addr}"),
+                symbio_plugin_api::ACTION_VDFS_STAT,
+                json!({}),
+                None,
+                Some(addr),
+            )
             .await
             .ok()?;
         serde_json::from_value::<VdfsNode>(resp).ok()
@@ -746,7 +776,7 @@ impl SymbioClient {
     pub async fn print_stats(&self) -> Result<(), String> {
         let resp = self
             // plugin-entry-allow E-003: CLI 是对外前端（同浏览器面），读数命令直接点名后端路由，非插件间调用
-            .route("agent/stats", json!({}), Some(&self.agent_id), None)
+            .route("agent/stats", "", json!({}), Some(&self.agent_id), None)
             .await?;
         let panel: ReadingPanel =
             serde_json::from_value(resp.get("panel").cloned().ok_or_else(|| {

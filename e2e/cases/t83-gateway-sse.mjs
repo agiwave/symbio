@@ -67,7 +67,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady(20_000, 't83');
 
-      const rootResp = await cli.invoke('vdfs/root', {});
+      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const mount = `${root.replace(/\/+$/, '')}/agent`;
@@ -157,14 +157,13 @@ export default defineCase(
       );
 
       // ── ③ 登记 watch 后创建会话：SSE 上应收到该子树的 vdfs 变更 ──
-      const watched = await cli.invoke('vdfs/watch', { path: mount });
+      const watched = await cli.vdfsInvoke(mount, 'vdfs.watch');
       assertEq(watched.status, 200, `vdfs/watch 应成功（${watched.status}）`);
 
-      const created = await cli.invoke('vdfs/write', {
-        path: mount,
-        create: true,
-        text: JSON.stringify({ metadata: { risk_level: 'low' } }),
-      });
+      const created = await cli.vdfsInvoke(
+        mount,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({ metadata: { risk_level: 'low' } }) } });
       assertEq(created.status, 200, `创建会话的 vdfs/write 应成功（${created.status}）`);
       const aid = created.body?.data?.name;
       assert(typeof aid === 'string' && aid.length > 0, '创建会话应回执会话名');

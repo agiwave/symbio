@@ -9,9 +9,9 @@
 use super::executor::HookExecutor;
 use super::registry::{HookRegistration, HookRegistry};
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::hooks::{HookEvent, HookOutput};
+use symbio_plugin_api::hooks::HookOutput;
+use symbio_plugin_api::HookFireRequest;
 use symbio_plugin_api::SimpleResponse;
 use symbio_plugin_api::PLUGIN_ID_HOOK;
 use symbio_plugin_api::{
@@ -25,12 +25,6 @@ pub struct HooksPlugin {
     registry: Arc<RwLock<HookRegistry>>,
     executor: Arc<HookExecutor>,
     parent: Arc<RwLock<Option<Weak<dyn Plugin>>>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HookFireRequest {
-    pub agent_id: String,
-    pub event: HookEvent,
 }
 
 impl HooksPlugin {

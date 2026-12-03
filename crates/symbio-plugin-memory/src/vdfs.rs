@@ -1,4 +1,4 @@
-//! VDFS 挂载点（`<根>/memory`）—— 本插件**直接实现 `VdfsProvider`**。
+//! VDFS 挂载点（`<根>/memory`）—— 本插件**在 route 上应答 vdfs 动作**。
 //!
 //! ## 挂载根有三份记忆
 //!
@@ -51,16 +51,14 @@ use super::memory::{self, MEMORY_FILE, PLUGIN_TITLE};
 use super::plugin::MemoryPlugin;
 use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORKSPACE_LABEL};
 use crate::memory_file::MemoryFile;
-use async_trait::async_trait;
-use symbio_plugin_api::PLUGIN_FILE;
-use symbio_plugin_api::PLUGIN_ID_MEMORY;
+use std::sync::Arc;
 use symbio_plugin_api::{
-    vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-    PluginInvokeRequestExt,
-};
-use symbio_plugin_api::{
-    VdfsAccess, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsProvider,
-    VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse, VDFS_CALLER,
+    respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+    ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginPayload, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
+    VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest,
+    VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
+    PLUGIN_FILE, PLUGIN_ID_MEMORY, VDFS_CALLER, VDFS_SINK,
 };
 
 const LABEL: &str = PLUGIN_TITLE;
@@ -76,145 +74,145 @@ async fn workspace_memory_node(store: &MemoryFile) -> VdfsNode {
 }
 
 impl MemoryPlugin {
-    /// 智能体记忆门面：作用域来自请求 ctx 的 `AGENT_VDFS` provider。
-    async fn agent_store(&self, vctx: &VdfsContext) -> VdfsResult<MemoryFile> {
-        let host = vdfs_host_ctx(vctx)?;
-        Ok(self.store(&host).await)
-    }
-
-    /// 工作区记忆门面：作用域来自**请求上下文**（`ctx[WORKDIR]`，经宿主请求透传）。
+    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
     ///
-    /// 宿主句柄取不到是**机制级故障**（调用方没按契约构造上下文），如实报错——
-    /// 与 agent / composite 的取法同一口径。
-    async fn workspace_store(&self, ctx: &VdfsContext) -> VdfsResult<MemoryFile> {
-        let host = vdfs_host_ctx(ctx)?;
-        Ok(self.workspace_store_of(&host).await)
-    }
-}
-
-#[async_trait]
-impl VdfsProvider for MemoryPlugin {
-    async fn dispatch(
+    /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
+    /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识，见
+    /// [`ActionRequest`]）。各臂与旧 `VdfsProvider::dispatch` 逐分支一致。
+    pub(crate) async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        let agent = self.agent_store(ctx).await?;
-        let ws = self.workspace_store(ctx).await?;
-        match req {
-            VdfsRequest::List { .. } => {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let agent = self.store(ctx).await;
+        let ws = self.workspace_store_of(ctx).await;
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
                 if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "{LABEL}根下没有子目录：{path}"
-                    )));
+                    return Err(
+                        VdfsError::not_found(format!("{LABEL}根下没有子目录：{path}")).into(),
+                    );
                 }
                 // 智能体记忆恒在（装配作用域）；另两腿有作用域才列
-                let mut items = vec![agent_memory_node(&agent).await];
+                let mut items = vec![VdfsItem::new(agent_memory_node(&agent).await)];
                 if ws.has_scope() {
-                    items.push(workspace_memory_node(&ws).await);
+                    items.push(VdfsItem::new(workspace_memory_node(&ws).await));
                 }
-                Ok(VdfsResponse::list(items))
+                respond(&items)
             }
-            VdfsRequest::Stat => match path {
+            Some(ACTION_VDFS_STAT) => match path {
                 // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填
-                "" => Ok(VdfsResponse::Stat(VdfsNode::dir(
-                    "",
-                    LABEL,
-                    VdfsAccess::LIST_TRAVERSE,
-                ))),
-                MEMORY_FILE => Ok(VdfsResponse::Stat(agent_memory_node(&agent).await)),
+                "" => respond(&VdfsNode::dir("", LABEL, VdfsAccess::LIST_TRAVERSE)),
+                MEMORY_FILE => respond(&agent_memory_node(&agent).await),
                 WORKSPACE_FILE => {
                     if !ws.has_scope() {
                         return Err(VdfsError::not_found(format!(
                             "{WORKSPACE_LABEL}不可用：当前没有工作区"
-                        )));
+                        ))
+                        .into());
                     }
-                    Ok(VdfsResponse::Stat(workspace_memory_node(&ws).await))
+                    respond(&workspace_memory_node(&ws).await)
                 }
                 // 配置文档按真实文件名可达（列表里不并列，见模块文档）
-                PLUGIN_FILE => Ok(VdfsResponse::Stat(self.config_file().node())),
-                other => Err(VdfsError::not_found(format!("未知路径：{other}"))),
+                PLUGIN_FILE => respond(&self.config_file().node()),
+                other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
             },
-            VdfsRequest::Read => match path {
+            Some(ACTION_VDFS_READ) => match path {
                 MEMORY_FILE => {
                     let text = agent.read().await.map_err(VdfsError::internal)?;
-                    Ok(VdfsResponse::Read(VdfsContent::text(text)))
+                    respond(&VdfsContent::text(text))
                 }
                 WORKSPACE_FILE => {
                     let text = ws.read().await.map_err(VdfsError::internal)?;
-                    Ok(VdfsResponse::Read(VdfsContent::text(text)))
+                    respond(&VdfsContent::text(text))
                 }
                 // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
                 PLUGIN_FILE => {
                     let content = self.config_file().read(self.config_slot()).await?;
-                    Ok(VdfsResponse::Read(content))
+                    respond(&content)
                 }
-                other => Err(VdfsError::not_found(format!("未知路径：{other}"))),
+                other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
             },
-            VdfsRequest::Write { content } => match path {
-                MEMORY_FILE => {
-                    if content.binary {
-                        return Err(VdfsError::invalid("智能体记忆是文本文件，不接受二进制内容"));
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
+                let content = &req.content;
+                match path {
+                    MEMORY_FILE => {
+                        if content.binary {
+                            return Err(VdfsError::invalid(
+                                "智能体记忆是文本文件，不接受二进制内容",
+                            )
+                            .into());
+                        }
+                        let text = content.text.as_deref().unwrap_or_default();
+                        let existed = agent.exists().await;
+                        // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
+                        agent.write(text).await.map_err(VdfsError::invalid)?;
+                        vdfs_notify_change(PLUGIN_ID_MEMORY, MEMORY_FILE);
+                        respond(&VdfsWriteResponse {
+                            name: None,
+                            created: !existed,
+                        })
                     }
-                    let text = content.text.as_deref().unwrap_or_default();
-                    let existed = agent.exists().await;
-                    // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
-                    agent.write(text).await.map_err(VdfsError::invalid)?;
-                    vdfs_notify_change(PLUGIN_ID_MEMORY, MEMORY_FILE);
-                    Ok(VdfsResponse::Write(VdfsWriteResponse {
-                        name: None,
-                        created: !existed,
-                    }))
-                }
-                WORKSPACE_FILE => {
-                    if content.binary {
-                        return Err(VdfsError::invalid("工作区记忆是文本文件，不接受二进制内容"));
+                    WORKSPACE_FILE => {
+                        if content.binary {
+                            return Err(VdfsError::invalid(
+                                "工作区记忆是文本文件，不接受二进制内容",
+                            )
+                            .into());
+                        }
+                        let text = content.text.as_deref().unwrap_or_default();
+                        let existed = ws.exists().await;
+                        // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
+                        ws.write(text).await.map_err(VdfsError::invalid)?;
+                        vdfs_notify_change(PLUGIN_ID_MEMORY, WORKSPACE_FILE);
+                        respond(&VdfsWriteResponse {
+                            name: None,
+                            created: !existed,
+                        })
                     }
-                    let text = content.text.as_deref().unwrap_or_default();
-                    let existed = ws.exists().await;
-                    // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
-                    ws.write(text).await.map_err(VdfsError::invalid)?;
-                    vdfs_notify_change(PLUGIN_ID_MEMORY, WORKSPACE_FILE);
-                    Ok(VdfsResponse::Write(VdfsWriteResponse {
-                        name: None,
-                        created: !existed,
-                    }))
-                }
-                // 配置文档（只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
-                PLUGIN_FILE => {
-                    let host = vdfs_host_ctx(ctx)
-                        .map_err(|_| VdfsError::Forbidden("记忆配置缺少可信宿主上下文".into()))?;
-                    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-                        return Err(VdfsError::Forbidden("只有管理界面可以修改记忆配置".into()));
+                    // 配置文档（只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
+                    PLUGIN_FILE => {
+                        if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                            return Err(VdfsError::Forbidden(
+                                "只有管理界面可以修改记忆配置".into(),
+                            )
+                            .into());
+                        }
+                        let resp = self
+                            .config_file()
+                            .apply(self.config_slot(), content)
+                            .await?;
+                        respond(&resp)
                     }
-                    Ok(VdfsResponse::Write(
-                        self.config_file()
-                            .apply(self.config_slot(), &content)
-                            .await?,
-                    ))
+                    other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
                 }
-                other => Err(VdfsError::not_found(format!("未知路径：{other}"))),
-            },
+            }
             // 记忆**不可删除**（见模块文档）：要清空就写入空内容
-            VdfsRequest::Delete { .. } => {
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
                 if path.is_empty() {
-                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")));
+                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
                 Err(VdfsError::Forbidden(format!(
                     "{LABEL}不可删除（删除即丢失全部长期记忆）。\
                      如需清空，请向 `{MEMORY_FILE}` / `{WORKSPACE_FILE}` 写入空内容。"
-                )))
+                ))
+                .into())
             }
-            VdfsRequest::Watch { sink } => {
+            Some(ACTION_VDFS_WATCH) => {
+                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
                 vdfs_watch_changes(PLUGIN_ID_MEMORY, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MEMORY, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            _ => Err(VdfsError::NotImplemented),
+            // mkdir / action 等动作对本挂载点无意义（与旧 dispatch 的兜底臂一致）
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
 }

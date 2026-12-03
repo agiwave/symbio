@@ -74,8 +74,12 @@ async fn system_instance_injects_the_host_memory() {
     assert!(segs[0].1.contains("@vfs/memory/MEMORY.md"), "{}", segs[0].1);
     assert!(segs[0].1.contains("【智能体记忆】"));
 
-    // 视图仍然交出：容器据此派生挂载行（只注入不给地址 = 只读记忆，永远长不大）
-    assert!(p.clone().get_vfs_provider().is_some());
+    // 挂载点仍然交出：route 机制下每个插件都是自己的 VDFS provider，
+    // 挂载行由 meta 里的根访问位声明（容器据此派生挂载行）
+    assert_eq!(
+        MemoryPlugin::metadata().root_access,
+        VdfsAccess::LIST_TRAVERSE
+    );
 }
 
 /// 子树实例：`<agentdir>/memory` ⇒ 记忆落在 `<agentdir>/MEMORY.md`
@@ -130,7 +134,7 @@ async fn empty_memory_injects_nothing_but_keeps_the_mount() {
 
     assert!(capability_prompts(&*visitor).await.is_empty());
     assert!(
-        p.get_vfs_provider().is_some(),
+        MemoryPlugin::metadata().root_access == VdfsAccess::LIST_TRAVERSE,
         "挂载点的存在不依赖「有没有写过」"
     );
 }
@@ -299,7 +303,10 @@ async fn disabled_workspace_skips_injection_but_keeps_the_mount() {
         .unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
-    assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
+    assert!(
+        MemoryPlugin::metadata().root_access == VdfsAccess::LIST_TRAVERSE,
+        "关掉注入不等于关掉编辑面"
+    );
 }
 
 /// 智能体开关关掉 ⇒ 智能体腿不注入（文件与挂载照旧可用）
@@ -322,7 +329,10 @@ async fn disabled_agent_skips_injection_but_keeps_the_mount() {
         .unwrap();
 
     assert!(capability_prompts(&*visitor).await.is_empty());
-    assert!(p.get_vfs_provider().is_some(), "关掉注入不等于关掉编辑面");
+    assert!(
+        MemoryPlugin::metadata().root_access == VdfsAccess::LIST_TRAVERSE,
+        "关掉注入不等于关掉编辑面"
+    );
 }
 
 // ==================== 无自有路由 ====================

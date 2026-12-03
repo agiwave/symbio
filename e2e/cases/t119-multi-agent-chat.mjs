@@ -67,13 +67,17 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
   child.stderr.on('data', (d) => { out.stderr += d.toString(); });
   const cli = {
     out,
-    async invoke(path, payload) {
+    async invoke(path, payload, metadata = {}) {
       const response = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/invoke`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
-        body: JSON.stringify({ metadata: { path }, payload }),
+        body: JSON.stringify({ metadata: { path, ...metadata }, payload }),
       });
       return { status: response.status, body: await response.json().catch(() => null) };
+    },
+    /** VDFS「地址 + 动作」信封：地址进 route 路径（空 = 裸 `vdfs`），动作进 metadata.action */
+    async vdfsInvoke(addr, action, body = {}, metadata = {}) {
+      return this.invoke(addr ? `vdfs/${addr}` : 'vdfs', body, { action, ...metadata });
     },
     stop() { child.kill(); },
   };
@@ -81,19 +85,19 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(response.status, 200, `${what}：${JSON.stringify(response.body).slice(0, 400)}`);
     return response.body?.data;
   };
-  const readJson = async (path, what) => JSON.parse(dataOf(await cli.invoke('vdfs/read', { path }), what).text);
+  const readJson = async (path, what) => JSON.parse(dataOf(await cli.vdfsInvoke(path, 'vdfs.read'), what).text);
   const action = async (path, name, payload = {}) => dataOf(
-    await cli.invoke('vdfs/action', { path, action: name, payload }),
+    await cli.vdfsInvoke(path, 'vdfs.action', { action: name, payload }),
     `${name} ${path}`,
   ).data;
 
   try {
     await waitFor(async () => {
-      const response = await cli.invoke('vdfs/root', {});
+      const response = await cli.vdfsInvoke('', 'vdfs.root');
       return response.status === 200 && typeof response.body?.data?.path === 'string';
     }, { what: `无 agent serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
-    const root = dataOf(await cli.invoke('vdfs/root', {}), '读取 VDFS 根').path.replace(/\/+$/, '');
-    const rootItems = dataOf(await cli.invoke('vdfs/list', { path: root }), '读取根挂载').items;
+    const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), '读取 VDFS 根').path.replace(/\/+$/, '');
+    const rootItems = dataOf(await cli.vdfsInvoke(root, 'vdfs.list'), '读取根挂载').items;
     assert(rootItems.some((item) => item.path.replace(/\/+$/, '').endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
     const assistantDefinition = await readJson(`${root}/agent/assistant`, '读取默认智能体');
     assertEq(assistantDefinition.id, 'assistant');
@@ -108,15 +112,15 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(!('kind' in assistant.principal), 'chat principal 不得包含成员类型');
 
     const profilePath = `${root}/profile/me/profile.json`;
-    dataOf(await cli.invoke('vdfs/write', {
-      path: profilePath,
-      text: JSON.stringify({ name: '测试用户', bio: '群聊资料' }),
-    }), '更新个人资料');
+    dataOf(await cli.vdfsInvoke(
+      profilePath,
+      'vdfs.write',
+      { content: { text: JSON.stringify({ name: '测试用户', bio: '群聊资料' }) } }), '更新个人资料');
     assertEq((await readJson(profilePath, '回读个人资料')).name, '测试用户');
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nH8AAAAASUVORK5CYII=';
     const upload = await action(`${root}/profile/me/avatar`, 'upload', { b64: png, mime: 'image/png' });
     assertEq(upload, undefined, '头像上传应成功且无返回数据');
-    const avatar = dataOf(await cli.invoke('vdfs/read', { path: `${root}/profile/me/avatar` }), '读取头像');
+    const avatar = dataOf(await cli.vdfsInvoke(`${root}/profile/me/avatar`, 'vdfs.read'), '读取头像');
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');
 
@@ -152,7 +156,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const progress = snapshot.members.find((item) => item.principal.id === 'agents/assistant').progress;
     assert(progress?.detail_ref?.endsWith('/work.stream'), '成员进展应指向群聊扩展工作流');
     assert(!progress.detail_ref.includes('/agent/'), '工作流不得依赖旧会话地址');
-    const streamItems = dataOf(await cli.invoke('vdfs/list', { path: progress.detail_ref }), '读取工作消息流');
+    const streamItems = dataOf(await cli.vdfsInvoke(progress.detail_ref, 'vdfs.list'), '读取工作消息流');
     assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'agents/assistant'), '工具请求应归智能体主体');
@@ -182,7 +186,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       '模型最后一段正文不得被当成发言',
     );
     const secondRound = dataOf(
-      await cli.invoke('vdfs/list', { path: progress.detail_ref }),
+      await cli.vdfsInvoke(progress.detail_ref, 'vdfs.list'),
       '读取第二轮工作消息流',
     ).items.filter((entry) => entry.ext === 'message');
     assert(
@@ -196,16 +200,15 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     );
     assert(secondRound.length > firstRoundMessages.length, '第二轮应追加新的工作消息文件');
 
-    const removed = await cli.invoke('vdfs/action', {
-      path: roomPath,
-      action: 'leave',
-      payload: { principal_id: 'me' },
-    });
+    const removed = await cli.vdfsInvoke(
+      roomPath,
+      'vdfs.action',
+      { action: 'leave', payload: { principal_id: 'me' } });
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
-    await cli.invoke('vdfs/delete', { path: roomPath, recursive: true });
-    assert((await cli.invoke('vdfs/stat', { path: roomPath })).status !== 200, '房间删除后不可读');
-    assert((await cli.invoke('vdfs/stat', { path: statePath })).status !== 200, '扩展水位随房间删除');
-    assert((await cli.invoke('vdfs/stat', { path: progress.detail_ref })).status !== 200, '工作消息流随房间删除');
+    await cli.vdfsInvoke(roomPath, 'vdfs.delete', { recursive: true });
+    assert((await cli.vdfsInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');
+    assert((await cli.vdfsInvoke(statePath, 'vdfs.stat')).status !== 200, '扩展水位随房间删除');
+    assert((await cli.vdfsInvoke(progress.detail_ref, 'vdfs.stat')).status !== 200, '工作消息流随房间删除');
   } finally {
     cli.stop();
     llm.stop();

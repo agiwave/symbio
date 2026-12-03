@@ -5,32 +5,30 @@
 //! 它与转写域的区别是生命周期：收件箱是**运行态小状态机**的读数（会话一停就清空），
 //! 转写是事实源的渲染；把两者混在一处，最先被碰坏的是「停了还在不在」这条判据。
 
+use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
-use symbio_platform::kernel::vdfs::{
-    VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse,
-    VdfsResult, VdfsWriteResponse, VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR,
-};
+use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsNode, VdfsResult};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
-use symbio_plugin_api::vdfs_host_ctx;
-use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_CALLER};
+use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
+use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR, VDFS_CALLER};
 
 impl AgentPlugin {
     /// 收件箱（`<id>/inbox[/iid]`）：**待消费**的用户消息。
     pub(super) async fn inbox_at(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         id: &str,
         iid: Option<&str>,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => match iid {
+            VdfsOp::List => match iid {
                 // 收件箱：**待消费**的用户消息（已消费的那些在转写里，不在这）
                 None => {
                     self.agent_of(id).await?;
-                    Ok(VdfsResponse::list(
+                    Ok(VdfsReply::list(
                         self.inbox_items(id)
                             .await
                             .iter()
@@ -42,11 +40,11 @@ impl AgentPlugin {
                     "收件箱条目是列表项，没有子项：{path}"
                 ))),
             },
-            VdfsRequest::Stat => match iid {
+            VdfsOp::Stat => match iid {
                 // 收件箱目录：形状与 `list` 同源；条目：队列里那一条（出队即消失）
                 None => {
                     self.agent_of(id).await?;
-                    Ok(VdfsResponse::Stat(inbox_dir_node()))
+                    Ok(VdfsReply::Stat(inbox_dir_node()))
                 }
                 Some(iid) => {
                     self.agent_of(id).await?;
@@ -55,7 +53,7 @@ impl AgentPlugin {
                         .iter()
                         .find(|i| i.id == iid)
                         .map(inbox_item_node)
-                        .map(VdfsResponse::Stat)
+                        .map(VdfsReply::Stat)
                         .ok_or_else(|| {
                             VdfsError::not_found(format!(
                                 "收件箱里没有待消费条目：{iid}（已出队的那条在转写里）"
@@ -63,7 +61,7 @@ impl AgentPlugin {
                         })
                 }
             },
-            VdfsRequest::Read => match iid {
+            VdfsOp::Read => match iid {
                 // 收件箱条目：正文就是那条待发消息（与消息节点同一投影口径，
                 // 它就是一条消息——差的只是"还没被消费"）
                 Some(iid) => {
@@ -77,13 +75,11 @@ impl AgentPlugin {
                         .ok_or_else(|| {
                             VdfsError::not_found(format!("收件箱里没有待消费条目：{iid}"))
                         })?;
-                    Ok(VdfsResponse::Read(VdfsContent::text(message_text(
-                        &message,
-                    ))))
+                    Ok(VdfsReply::Read(VdfsContent::text(message_text(&message))))
                 }
                 None => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
             },
-            VdfsRequest::Write { content } => {
+            VdfsOp::Write { content } => {
                 // 收件箱：**写即入队**（`<id>/inbox` 与 `<id>/inbox/<iid>` 同义）。
                 //
                 // ## 为什么这里不存在"发言不是一次写入"那个叉
@@ -106,13 +102,9 @@ impl AgentPlugin {
                 // 按会话自己的 metadata 推导，见下）——普通写入路径仍然只把它当校验。
                 let agent = self.agent_of(id).await?;
                 let raw = content.text.as_deref().unwrap_or("");
-                let host = vdfs_host_ctx(ctx).map_err(|_| {
-                    VdfsError::Forbidden("会话收件箱缺少可信宿主上下文".to_string())
-                })?;
-                let caller = host.get(VDFS_CALLER);
+                let caller = ctx.get(VDFS_CALLER);
                 let structured = caller == Some(VdfsCaller::Manager)
-                    || (caller == Some(VdfsCaller::Model)
-                        && host.get(TRUSTED_VDFS_WRITE).is_some());
+                    || (caller == Some(VdfsCaller::Model) && ctx.get(TRUSTED_VDFS_WRITE).is_some());
                 let message = if structured {
                     parse_trusted_inbox_message(raw)?
                 } else {
@@ -144,16 +136,13 @@ impl AgentPlugin {
                         // 它是 `start_turn` 回退链的**第一档**（ctx > 会话 metadata > 报错），
                         // 丢了它就只能靠会话 metadata——而「会话还没绑过 workdir」正是新建
                         // 会话那一刻的常态。
-                        let workdir = vdfs_host_ctx(ctx)
-                            .ok()
-                            .and_then(|h| h.get(symbio_plugin_api::WORKDIR));
+                        let workdir = ctx.get(symbio_plugin_api::WORKDIR);
                         // 来源主体：同取**请求上下文**（线上入口 =
                         // `metadata.source_principal`）。随条目寄存进 `params`，消费时经
                         // `run_inbox_turn` 挂回执行 ctx——「这条消息是谁发的」是**数据**，
                         // 轮末 `commitment.*` 的 `to` 据它取值，缺省保持本机用户。
-                        let source_principal = vdfs_host_ctx(ctx)
-                            .ok()
-                            .and_then(|h| h.get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL))
+                        let source_principal = ctx
+                            .get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL)
                             .filter(|s| !s.trim().is_empty());
                         self.enqueue_inbox(
                             id,
@@ -188,13 +177,13 @@ impl AgentPlugin {
                     let source = self
                         .fact_source_with_bindings(
                             id,
-                            vdfs_host_ctx(ctx)?.get(symbio_plugin_api::port::PORT_BINDINGS),
+                            ctx.get(symbio_plugin_api::port::PORT_BINDINGS),
                         )
                         .await
                         .map_err(|e| VdfsError::Internal(format!("开轮取事实源失败: {e}")))?;
                     // 能力收集与开轮都按**这条消息的会话**算：fork 出独立上下文，
                     // 把会话键与事实源重挂到子会话（子插件的能力可见域据此计算）。
-                    let inbox_ctx = vdfs_host_ctx(ctx)?.fork();
+                    let inbox_ctx = ctx.fork();
                     inbox_ctx.set(AGENT_ID, id.to_string());
                     inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                     let seq = self
@@ -223,12 +212,12 @@ impl AgentPlugin {
                 // （与新建会话回执返回生成的 id 同一手法）；写具名条目
                 // （`<inbox>/<iid>`）时那个名字本来就是调用方给的，回传没有信息量。
                 let anonymous = iid.is_none();
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                Ok(VdfsReply::Write(VdfsWriteResponse {
                     name: anonymous.then(|| item.id.clone()),
                     created: true,
                 }))
             }
-            VdfsRequest::Delete { .. } => match iid {
+            VdfsOp::Delete => match iid {
                 // 收件箱条目：**取消排队**（尚未被消费的那条）。
                 //
                 // 找不到就是"已出队"（它已经变成一条真消息了）或本来就没有——两种
@@ -236,7 +225,7 @@ impl AgentPlugin {
                 Some(iid) => {
                     self.agent_of(id).await?;
                     if self.cancel_inbox_item(id, iid).await {
-                        Ok(VdfsResponse::Unit)
+                        Ok(VdfsReply::Unit)
                     } else {
                         Err(VdfsError::not_found(format!(
                             "收件箱里没有待消费条目 {iid}\
@@ -253,19 +242,17 @@ impl AgentPlugin {
             },
             // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
             // 消息，中止它走 `action(<会话地址>, "abort")`（与删除条目同款分界）。
-            VdfsRequest::Action { action, .. } if iid.is_none() && action == VDFS_ACTION_CLEAR => {
+            VdfsOp::Action { action, .. } if iid.is_none() && action == VDFS_ACTION_CLEAR => {
                 self.agent_of(id).await?;
                 let ids = self.clear_inbox(id).await;
-                Ok(VdfsResponse::Action(VdfsActionResult {
+                Ok(VdfsReply::Action(VdfsActionResult {
                     action: action.clone(),
                     ok: true,
                     message: format!("已取消 {} 条待消费消息", ids.len()),
                     data: Some(json!(ids)),
                 }))
             }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }

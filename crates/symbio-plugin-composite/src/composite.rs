@@ -36,8 +36,8 @@ use symbio_plugin_api::descend_addr;
 use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
 use symbio_plugin_api::{
     lock_read, CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, VdfsProvider,
-    CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS, VDFS_PARENT_ADDR,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, CAPABILITY_VISITOR,
+    TRAVERSE_AVAILABLE_TOOLS, VDFS_PARENT_ADDR,
 };
 
 use std::sync::{Arc, Weak};
@@ -146,7 +146,14 @@ impl Plugin for Composite {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 子插件分发
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：整体转入组合视图——
+        // 根语义（本目录自身）、子挂载转发、单段卸载拦截都在那里
+        // （见 `vdfs.rs::CompositeVdfs::handle`）。
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.vdfs.handle(path, &ctx).await;
+        }
+
+        // 其余：协议路由的纯转发
         if let Some((name, rest)) = Self::parse_path(path) {
             // 快照取完即释放锁——随后要走 `await`（子插件路由），持锁跨 await
             // 会让一次慢请求阻塞整个容器。
@@ -177,17 +184,17 @@ impl Plugin for Composite {
     ) -> PluginInvokeResponse<PluginPayload> {
         // 能力收集是唯一一次「容器知道每个子插件是谁、又能问它要视图」的时机：
         // 根行在这里登记（子插件的挂载行不再派生——「哪个目录由谁提供」的真相是
-        // 本容器聚合出的组合视图 `self.vdfs` 与 `Plugin::get_vfs_provider`，
-        // 行表只是第三份复述，已删，见 `capability/mount.rs` 的模块文档）。
+        // 本容器聚合出的组合视图 `self.vdfs`，行表只是第三份复述，已删，见
+        // `capability/mount.rs` 的模块文档）。
         let collecting = path == TRAVERSE_AVAILABLE_TOOLS;
         let visitor = collecting.then(|| ctx.get(CAPABILITY_VISITOR)).flatten();
 
-        // 装配安排：容器把自己的 vdfs 视图登记进访问层的单槽位（LLM 链路用）。
-        // 这不是「容器是根」——composite 只是恰好包含若干子目录的 provider，
-        // 能否出现在那里取决于装配，不是本模块的属性。系统链路取同一个根走的是
-        // `Plugin::get_vfs_provider`（见下），与 `Registry` 无关。
+        // 装配安排：容器把**自己**登记进访问层的单槽位（LLM 链路用）——容器本身就是
+        // 根插件，vdfs 动作落进它的 route 即得组合视图。这不是「容器是根」——
+        // composite 只是恰好包含若干子目录的一层，能否出现在那里取决于装配，
+        // 不是本模块的属性。
         if let Some(visitor) = visitor.clone() {
-            let root: Arc<dyn VdfsProvider> = self.vdfs.clone();
+            let root: Arc<dyn Plugin> = self.clone();
             visitor.put(CapabilityRow::mount_root(root)).await;
         }
 
@@ -208,19 +215,6 @@ impl Plugin for Composite {
         }
 
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
-    }
-
-    /// 系统链路：`Composite` 直接暴露自己的组合视图（[`CompositeVdfs`]）。
-    ///
-    /// 容器把子插件的 vfs provider 聚合进它，子智能体的 `subagent/<id>` 挂载点也经它
-    /// 往下钻——owner 插件拿到子 composite 的 `Arc<dyn Plugin>` 后调本方法即可取回
-    /// 同一个 provider，无需任何类型耦合（见 owner 插件 vdfs 实现的 `sub_vfs`）。
-    ///
-    /// 插件管理插件也走这条：它经 `ctx.parent()` 拿到本容器，取回这个 provider，
-    /// 再以注册表动词读写插件集合（见 `crates/symbio-plugin-plugin_manager/src/plugin.rs`）。
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        let root: Arc<dyn VdfsProvider> = self.vdfs.clone();
-        Some(root)
     }
 
     /// 全局收尾：`Shutdown` ⇒ 整树广播 `stop(Shutdown)`

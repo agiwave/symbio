@@ -70,10 +70,8 @@ fn worker_request_metadata_preserves_source_principal_across_the_wire() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(SOURCE_PRINCIPAL, "agent:requester".to_string());
 
-    for route in [
-        symbio_plugin_api::routes::ROUTE_VDFS_WRITE,
-        symbio_plugin_api::routes::ROUTE_VDFS_ACTION,
-    ] {
+    // 两族信封各取一条真实 route 路径（地址进路径、动作在 metadata）。
+    for route in ["vdfs/agent/child-1/inbox", "vdfs/agent/child-1/messages/m1"] {
         let wire = PluginMessageWire {
             metadata: worker_request_metadata(&ctx, route, "child-1", &None),
             payload: json!({}),
@@ -90,12 +88,7 @@ fn worker_request_metadata_preserves_source_principal_across_the_wire() {
     }
 
     let local: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    let metadata = worker_request_metadata(
-        &local,
-        symbio_plugin_api::routes::ROUTE_VDFS_WRITE,
-        "child-1",
-        &None,
-    );
+    let metadata = worker_request_metadata(&local, "vdfs/agent/child-1/inbox", "child-1", &None);
     assert!(metadata.get("source_principal").is_none());
 }
 
@@ -130,27 +123,14 @@ fn continuation_cannot_replace_the_stored_agent() {
     assert!(ensure_continuation_agent(Some("other-agent"), None).is_err());
 }
 
-struct StoredWorkdirProvider {
+/// 容器替身的可观测状态：stat 收到的地址留在 `seen_path` 上供测试断言。
+struct StoredWorkdirFixture {
     node: VdfsNode,
     seen_path: std::sync::Mutex<Option<String>>,
 }
 
-#[async_trait::async_trait]
-impl VdfsProvider for StoredWorkdirProvider {
-    async fn dispatch(
-        &self,
-        _ctx: &symbio_plugin_api::VdfsContext,
-        path: &str,
-        request: VdfsRequest,
-    ) -> Result<symbio_plugin_api::VdfsResponse, VdfsError> {
-        assert!(matches!(request, VdfsRequest::Stat));
-        *self.seen_path.lock().unwrap() = Some(path.to_string());
-        Ok(symbio_plugin_api::VdfsResponse::Stat(self.node.clone()))
-    }
-}
-
 struct StoredWorkdirParent {
-    provider: Arc<StoredWorkdirProvider>,
+    fixture: Arc<StoredWorkdirFixture>,
 }
 
 #[async_trait::async_trait]
@@ -162,15 +142,16 @@ impl Plugin for StoredWorkdirParent {
         )
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(self.provider.clone())
-    }
-
     async fn route(
         self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
+        // 续会话判据只走 stat（vdfs.stat 动作标记）；其余一律 NotFound
+        if ctx.payload_key().as_deref() == Some(ACTION_VDFS_STAT) {
+            *self.fixture.seen_path.lock().unwrap() = Some(path.clone());
+            return symbio_plugin_api::respond(&self.fixture.node.clone());
+        }
         Err(PluginError::NotFound("stored-workdir-test".into()))
     }
 
@@ -195,12 +176,12 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
             "workdir": "/workspace\\stored-child"
         }),
     );
-    let provider = Arc::new(StoredWorkdirProvider {
+    let fixture = Arc::new(StoredWorkdirFixture {
         node,
         seen_path: std::sync::Mutex::new(None),
     });
     let parent: Arc<dyn Plugin> = Arc::new(StoredWorkdirParent {
-        provider: provider.clone(),
+        fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(AGENT_ID, "parent-1".to_string());
@@ -223,7 +204,7 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
         ]
     );
     assert_eq!(
-        provider.seen_path.lock().unwrap().as_deref(),
+        fixture.seen_path.lock().unwrap().as_deref(),
         Some("agent/child-1")
     );
 }
@@ -240,12 +221,12 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
             "workdir": "/workspace/child"
         }),
     );
-    let provider = Arc::new(StoredWorkdirProvider {
+    let fixture = Arc::new(StoredWorkdirFixture {
         node,
         seen_path: std::sync::Mutex::new(None),
     });
     let parent: Arc<dyn Plugin> = Arc::new(StoredWorkdirParent {
-        provider: provider.clone(),
+        fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(AGENT_ID, "parent-1".to_string());
@@ -269,12 +250,12 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
         "metadata".into(),
         json!({ "parent_agent_id": "other-parent", "workdir": "/workspace/child" }),
     );
-    let provider = Arc::new(StoredWorkdirProvider {
+    let fixture = Arc::new(StoredWorkdirFixture {
         node,
         seen_path: std::sync::Mutex::new(None),
     });
     let parent: Arc<dyn Plugin> = Arc::new(StoredWorkdirParent {
-        provider: provider.clone(),
+        fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(AGENT_ID, "parent-1".to_string());

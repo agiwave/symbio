@@ -71,43 +71,5 @@ pub const ROUTE_HOOK_FIRE: &str = "hook/fire";
 
 // ============ model ============
 
-/// model/project_tools — 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出
+/// model/project_tools — 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。
 pub const ROUTE_MODEL_PROJECT_TOOLS: &str = "model/project_tools";
-
-// ============ vdfs ============
-
-/// vdfs/action — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_ACTION: &str = "vdfs/action";
-
-/// vdfs/delete — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_DELETE: &str = "vdfs/delete";
-
-/// vdfs/list — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_LIST: &str = "vdfs/list";
-
-/// vdfs/mkdir — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_MKDIR: &str = "vdfs/mkdir";
-
-/// vdfs/read — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_READ: &str = "vdfs/read";
-
-/// vdfs/root — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_ROOT: &str = "vdfs/root";
-
-/// vdfs/search — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_SEARCH: &str = "vdfs/search";
-
-/// vdfs/stat — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_STAT: &str = "vdfs/stat";
-
-/// vdfs/tree — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_TREE: &str = "vdfs/tree";
-
-/// vdfs/unwatch — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_UNWATCH: &str = "vdfs/unwatch";
-
-/// vdfs/watch — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_WATCH: &str = "vdfs/watch";
-
-/// vdfs/write — 经 `VDFS_OPS` 分发（无静态 `match` 臂）
-pub const ROUTE_VDFS_WRITE: &str = "vdfs/write";

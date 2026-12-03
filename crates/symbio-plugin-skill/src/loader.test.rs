@@ -491,9 +491,10 @@ async fn load_skills_from_scope_uses_relative_addresses() {
     )
     .unwrap();
 
-    let provider: DynVdfsProvider =
-        Arc::new(symbio_providers::ScopeDirVdfs::at(root.to_path_buf()));
-    let skills = load_skills_from_scope(&provider, "skill", LoadBudget::default())
+    let plugin: Arc<dyn Plugin> = Arc::new(symbio_providers::ScopeDirVdfs::at(root.to_path_buf()));
+    let ctx: Arc<dyn PluginInvokeRequest> =
+        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
+    let skills = load_skills_from_scope(&plugin, &ctx, "skill", LoadBudget::default())
         .await
         .unwrap();
     assert_eq!(skills.len(), 1, "隐藏目录不应被加载");
@@ -509,10 +510,12 @@ async fn load_skills_from_scope_uses_relative_addresses() {
 #[tokio::test]
 async fn scope_without_skills_is_empty_not_an_error() {
     let tmp = TempDir::new().unwrap();
-    let provider: DynVdfsProvider =
+    let plugin: Arc<dyn Plugin> =
         Arc::new(symbio_providers::ScopeDirVdfs::at(tmp.path().to_path_buf()));
+    let ctx: Arc<dyn PluginInvokeRequest> =
+        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
     assert!(
-        load_skills_from_scope(&provider, "skill", LoadBudget::default())
+        load_skills_from_scope(&plugin, &ctx, "skill", LoadBudget::default())
             .await
             .unwrap()
             .is_empty()

@@ -315,25 +315,14 @@ async fn top_level_container_falls_back_to_declared_root() {
 
 // ==================== 挂载行由容器派生 ====================
 //
-// 「谁能提供 VDFS 资源」只有一个答案：`Plugin::get_vfs_provider`。容器的组合视图
-// 按这一个判据决定哪些子插件在资源树里占一格——插件自己不必 `put` 任何东西，
+// 「谁能提供 VDFS 资源」只有一个答案：子插件在自己的 route 上**应答 vdfs 动作**
+// （容器对每个子插件在 `""` 上发一次 `vdfs.stat` 探测，应答即暴露）。容器的组合
+// 视图按这一个判据决定哪些子插件在资源树里占一格——插件自己不必 `put` 任何东西，
 // 漏接一处不再可能静默。行表那份复述已经删掉（见 `capability/mount.rs` 的模块
 // 文档），所以下面钉的是**视图本身**，不再经行表中转。
 
 /// 只有视图、`traverse` 什么都不注册的插件：资源树里仍须有它这一格
 struct SilentView;
-
-#[async_trait::async_trait]
-impl symbio_plugin_api::VdfsProvider for SilentView {
-    async fn dispatch(
-        &self,
-        _ctx: &symbio_plugin_api::VdfsContext,
-        _path: &str,
-        _req: symbio_plugin_api::VdfsRequest,
-    ) -> symbio_plugin_api::VdfsResult<symbio_plugin_api::VdfsResponse> {
-        Ok(symbio_plugin_api::VdfsResponse::List(Vec::new()))
-    }
-}
 
 #[async_trait::async_trait]
 impl Plugin for SilentView {
@@ -344,9 +333,16 @@ impl Plugin for SilentView {
     async fn route(
         self: Arc<Self>,
         _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
+        // 应答 vdfs 动作即暴露：stat 探测回一个目录节点，list 回空清单
+        match ctx.payload_key().as_deref() {
+            Some(ACTION_VDFS_STAT) => {
+                respond(&VdfsNode::dir("silent", "静默视图", VdfsAccess::LIST))
+            }
+            Some(VdfsListRequest::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
+            _ => Ok(PluginPayload::new(&Vec::<serde_json::Value>::new())),
+        }
     }
 
     async fn traverse(
@@ -356,13 +352,9 @@ impl Plugin for SilentView {
     ) -> PluginInvokeResponse {
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
-
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(Arc::new(SilentView))
-    }
 }
 
-/// 资源树的成员由 `get_vfs_provider` 单条判据决定，不是插件在 `traverse` 里自己报
+/// 资源树的成员由「应答 vdfs 动作」单条判据决定，不是插件在 `traverse` 里自己报
 #[tokio::test]
 async fn resource_tree_membership_is_derived_from_providers() {
     let composite = composite_of(vec![
@@ -373,21 +365,19 @@ async fn resource_tree_membership_is_derived_from_providers() {
     assert_eq!(
         mounts,
         vec!["silent".to_string()],
-        "有视图 ⇔ 资源树里占一格；没视图的插件不占一格"
+        "应答 vdfs 动作 ⇔ 资源树里占一格；纯 JSON 应答（非 vdfs 形状）不占一格"
     );
 
-    // 那一格背后正是子插件交出的 provider：往目录上发一次 List 就落到它身上
-    let provider = composite
+    // 那一格背后正是子插件自己：往目录上发一次 List 就落到它身上
+    let ctx = host();
+    ctx.set_payload(VdfsListRequest::default()).unwrap();
+    let resp = composite
         .clone()
-        .get_vfs_provider()
-        .expect("容器有组合视图");
-    assert!(
-        provider
-            .dispatch(&vdfs_context(&host()), "silent", VdfsRequest::List {})
-            .await
-            .is_ok(),
-        "silent 那一格可寻址，且应答来自它自己的视图"
-    );
+        .route("silent".to_string(), ctx)
+        .await
+        .expect("silent 那一格可寻址");
+    let items = payload_as::<Vec<VdfsItem>>(resp).expect("应答来自它自己的视图");
+    assert!(items.is_empty());
 }
 
 // ==================== 运行期停用一片插件（ 守卫后半） ====================
@@ -402,8 +392,10 @@ use std::path::{Path, PathBuf};
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::capability_option_fields;
 use symbio_plugin_api::{
-    family, vdfs_context, PluginStopReason, Registry, VdfsContent, VdfsRequest, VdfsResponse,
-    OPTION_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
+    family, payload_as, plugin_error_as_vdfs, respond, ActionRequest, PluginStopReason, Registry,
+    VdfsAccess, VdfsCaller, VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsNode,
+    VdfsWriteRequest, ACTION_VDFS_STAT, OPTION_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_OPTIONS,
+    TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, WORKDIR,
 };
 
 /// 一次性插件根：判据的来源是磁盘（装配位写在 `PLUGIN.yml`），不能拿内存替身测
@@ -456,19 +448,25 @@ async fn tool_names(composite: &Arc<Composite>) -> Vec<String> {
     names
 }
 
-/// 资源树的成员名（= 暴露了 VDFS 的已挂载子插件）。
+/// 资源树的成员名（= 应答 vdfs 动作的已挂载子插件）。
 ///
-/// 判据与 `CompositeVdfs::children_of` 同源：`Plugin::get_vfs_provider` 有视图才算
-/// 一格。这里不去 `dispatch(List)` 取——根列表会按 `hidden` 过滤，而判据要的是
-/// 「装没装出这一格」，与「界面上显不显示」是两件事（`loop` 就是隐藏的）。
+/// 判据与 `CompositeVdfs::probe_child` 同源：对 `""` 上的 `vdfs.stat` 探测应答即算
+/// 一格（回包还得是 `VdfsNode` 形状）。这里不去根列表取——根列表会按 `hidden`
+/// 过滤，而判据要的是「装没装出这一格」，与「界面上显不显示」是两件事（`loop`
+/// 就是隐藏的）。真插件（如 agent）的应答走物理层，探测 ctx 必须带 `WORKDIR`。
 async fn mount_names(composite: &Arc<Composite>) -> Vec<String> {
-    let mut names: Vec<String> = composite
-        .registry
-        .snapshot()
-        .into_iter()
-        .filter(|(_, p)| p.clone().get_vfs_provider().is_some())
-        .map(|(name, _)| name)
-        .collect();
+    let ctx = host();
+    ctx.set(WORKDIR, std::env::temp_dir().to_string_lossy().into_owned());
+    let mut names: Vec<String> = Vec::new();
+    for (name, child) in composite.registry.snapshot() {
+        let sub = ctx.fork();
+        let _ = sub.set_payload(ACTION_VDFS_STAT);
+        if let Ok(resp) = child.clone().route(String::new(), sub).await {
+            if payload_as::<VdfsNode>(resp).is_ok() {
+                names.push(name);
+            }
+        }
+    }
     names.sort();
     names
 }
@@ -547,46 +545,45 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         "会话的 VDFS 挂载点仍在（少掉的只是心跳这一格）"
     );
 
-    // —— 会话侧读写照常：经**容器视图**，与心跳插件用的是同一条通道 ——
-    let provider = composite
-        .clone()
-        .get_vfs_provider()
-        .expect("容器有组合视图");
-    let host = host();
-    host.set(
-        symbio_plugin_api::VDFS_CALLER,
-        symbio_plugin_api::VdfsCaller::Manager,
-    );
-    let vctx = vdfs_context(&host);
+    // —— 会话侧读写照常：经**容器视图**（route + 动作契约），与心跳插件用的是同一条通道 ——
+    let ctx = host();
+    ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     let mut create = VdfsContent::text("");
     create.create = true;
-    provider
-        .dispatch(
-            &vctx,
-            "agent/guard-1",
-            VdfsRequest::Write { content: create },
-        )
+    composite
+        .clone()
+        .route("agent/guard-1".to_string(), {
+            let sub = ctx.fork();
+            let _ = sub.set_payload(VdfsWriteRequest { content: create });
+            sub
+        })
         .await
         .expect("新建会话照常");
-    match provider
-        .dispatch(&vctx, "agent", VdfsRequest::List {})
-        .await
-        .expect("清单照常")
-    {
-        VdfsResponse::List(items) => assert!(
-            items.iter().any(|i| i.node.name == "guard-1"),
-            "新建的会话在清单里"
-        ),
-        _ => panic!("vdfs/list 未返回清单"),
-    }
-    provider
-        .dispatch(
-            &vctx,
-            "agent/guard-1/inbox",
-            VdfsRequest::Write {
+    let items = payload_as::<Vec<VdfsItem>>(
+        composite
+            .clone()
+            .route("agent".to_string(), {
+                let sub = ctx.fork();
+                let _ = sub.set_payload(VdfsListRequest::default());
+                sub
+            })
+            .await
+            .expect("清单照常"),
+    )
+    .expect("vdfs/list 回清单");
+    assert!(
+        items.iter().any(|i| i.node.name == "guard-1"),
+        "新建的会话在清单里"
+    );
+    composite
+        .clone()
+        .route("agent/guard-1/inbox".to_string(), {
+            let sub = ctx.fork();
+            let _ = sub.set_payload(VdfsWriteRequest {
                 content: VdfsContent::text("停用心跳之后这条照发"),
-            },
-        )
+            });
+            sub
+        })
         .await
         .expect("收件箱写臂照常（它不认识心跳在不在装配里）");
 
@@ -613,25 +610,21 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
     registry.mount_all();
     assert_eq!(registry.snapshot().len(), 2, "两个工厂都构造出来了");
     let composite = Arc::new(Composite::with_registry(Arc::clone(&registry)));
-    let provider = composite
-        .clone()
-        .get_vfs_provider()
-        .expect("容器有组合视图");
 
-    let host = host();
-    host.set(
-        symbio_plugin_api::VDFS_CALLER,
-        symbio_plugin_api::VdfsCaller::Manager,
-    );
-    let err = provider
-        .dispatch(
-            &vdfs_context(&host),
-            "vdfs",
-            VdfsRequest::Delete { recursive: true },
-        )
+    let ctx = host();
+    ctx.set(VDFS_CALLER, VdfsCaller::Manager);
+    // 卸载 = 对插件目录自身（单段地址）发一次递归删除；动作经 ctx 的标记桶进入
+    let err = composite
+        .clone()
+        .route("vdfs".to_string(), {
+            let sub = ctx.fork();
+            let _ = sub.set_payload(VdfsDeleteRequest { recursive: true });
+            sub
+        })
         .await
         .expect_err("必需插件必须拒绝卸载");
-    match &err {
+    // 线上通道只有 PluginError 一种语言：翻回域错误再断言理由
+    match plugin_error_as_vdfs(err) {
         VdfsError::Invalid(msg) => assert!(
             msg.message.contains("必需插件"),
             "拒绝的理由要说明它是必需的，实际：{msg:?}"

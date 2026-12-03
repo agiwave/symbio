@@ -42,6 +42,12 @@ pub(super) struct ViewerRequest {
     pub principal: Option<String>,
 }
 
+impl symbio_platform::kernel::plugin::ActionRequest for ViewerRequest {
+    /// 读方声明走自己的动作桶：调用方带 `metadata.action = agent.viewer` 与
+    /// 载荷 `{principal?}`；不带标记的调用没有载荷桶，按「未声明」处理。
+    const ACTION_KEY: &'static str = "agent.viewer";
+}
+
 /// 本会话事实源的**内容侧可见域**（②）：记忆载荷 `vis_scope` 的最宽取值。
 ///
 /// 为什么取最宽而不是逐条判：读侧闸是**整列**判据（四列 / 声誉 / 就绪 / 转写

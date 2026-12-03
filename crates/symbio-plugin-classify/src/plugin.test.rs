@@ -19,8 +19,9 @@
 
 use super::*;
 use symbio_plugin_api::{
-    DecideOutcome, DecisionPlan, ParseVerdictRequest, PluginSimpleRequest, REASON_ACK,
-    REASON_EMPTY, REASON_FROM_CONTEXT, REASON_GREETING, REASON_NEEDS_WORK, REASON_THANKS,
+    ActionRequest, DecideOutcome, DecisionPlan, IntoPayload, ParseVerdictRequest,
+    PluginSimpleRequest, REASON_ACK, REASON_EMPTY, REASON_FROM_CONTEXT, REASON_GREETING,
+    REASON_NEEDS_WORK, REASON_THANKS,
 };
 
 /// 造一个插件实例。
@@ -35,7 +36,7 @@ fn plugin(config: ClassifyConfig) -> Arc<ClassifyPlugin> {
 }
 
 /// 带契约载荷的请求上下文（路由路径经 `route` 的 path 参数传入；**不带**能力访问器）
-fn ctx<T: Clone + Send + Sync + 'static>(payload: Option<T>) -> Arc<dyn PluginInvokeRequest> {
+fn ctx<T: IntoPayload>(payload: Option<T>) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(None, None);
     if let Some(p) = payload {
         req.set_payload(p).expect("载荷写入必须成功");
@@ -45,7 +46,7 @@ fn ctx<T: Clone + Send + Sync + 'static>(payload: Option<T>) -> Arc<dyn PluginIn
 
 /// 不带载荷的请求上下文（缺载荷的路径用它）
 fn bare_ctx() -> Arc<dyn PluginInvokeRequest> {
-    ctx::<Vec<u8>>(None)
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
 fn request(utterance: Option<&str>) -> DecideRequest {
@@ -290,8 +291,16 @@ async fn decide_without_payload_fails() {
 #[tokio::test]
 async fn legacy_payload_without_new_fields_still_parses() {
     let req = PluginSimpleRequest::new(None, None);
-    req.set_payload(serde_json::json!({ "agent_id": "s1", "utterance": "你好" }))
-        .expect("载荷写入必须成功");
+    // 老调用方只有一份 JSON 载荷：按线上入站形态写进动作桶（标记 + JSON 值），
+    // 读取侧「原生 downcast → JSON 反序列化」的两段回退负责把它解析回契约类型。
+    req.set_raw(
+        symbio_plugin_api::PLUGIN_ACTION_KEY,
+        Arc::new(DecideRequest::ACTION_KEY.to_string()),
+    );
+    req.set_raw(
+        DecideRequest::ACTION_KEY,
+        Arc::new(serde_json::json!({ "agent_id": "s1", "utterance": "你好" })),
+    );
     let p = plugin(ClassifyConfig::default())
         .route("decide".to_string(), Arc::new(req))
         .await

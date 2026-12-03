@@ -15,9 +15,7 @@ pub use transport::{
 use error::{lock_read, lock_write};
 
 use crate::kernel::keys::{SymbioKey, CONFIG};
-use crate::kernel::vdfs::{
-    VdfsAccess, VdfsContext, VdfsError, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
-};
+use crate::kernel::vdfs::VdfsAccess;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,18 +143,91 @@ impl PluginMeta {
 
 // PluginInvokeRequest Trait & PluginSimpleRequest
 
-/// 载荷键名 —— 上下文里那个**由调用方定类型**的桶
+/// 动作标记键 —— ctx 上「本次调用携带的是哪个 Action」的**标记桶**。
 ///
-/// `PluginInvokeRequestExt::payload` / `set_payload` 读写的就是它。它**不是一个
-/// [`SymbioKey`]**：值类型由调用方决定（`payload::<T>()` 的 `T`），而 `SymbioKey`
-/// 要求一个固定的关联 `Value` 类型——故这里是纯字符串常量，不是键实例。
+/// 它**不是一个 [`SymbioKey`]**：值类型固定为 `String`（动作标识），但读写双方
+/// 都不按 [`SymbioKey`] 的形状走——写入随 [`PluginInvokeRequestExt::set_payload`]
+/// 一并发生，读取走 [`PluginInvokeRequestExt::payload_key`]。故是纯字符串常量。
 ///
-/// 归属本域：它描述的是信封里那个载荷桶，与 [`PluginPayload`] 是同一概念面；
-/// `keys` 域只收 `SymbioKey` 的实例与类型。
+/// 标记与载荷是**两个桶**：标记住这里（值 = `ActionRequest::ACTION_KEY` 的字面量），
+/// 载荷住**以动作标识命名**的桶。调用方 `set_payload(SomeRequest)` 一次写两格；
+/// key-only 动作（无参数）只写标记格。route 实现先读 `payload_key()` 分发动作，
+/// 再用 `payload::<T>()` 从对应桶取负载——标记桶回答「是谁」，载荷桶回答「带什么」。
+///
+/// 线上信封同源：入站侧（网关 / worker 宿主）从 metadata 的 `action` 字段设置
+/// 本标记，并把 body JSON 存进该动作桶——`PluginSimpleRequest::from_parts` 是
+/// 两侧共用的装配点。
 ///
 /// 只有一个定义处，读写双方都引它——`grep-audit` 的 S-009 拦的正是「绕开常量写裸
-/// 字符串 `"payload"`」那种形态。
+/// 字符串 `"action"`」那种形态。
+pub const PLUGIN_ACTION_KEY: &str = "action";
+
+/// 路径路由的**通用请求体桶**（非资源协议：`classify/decide` / `hook/fire` …）。
+///
+/// 「地址 + 动作」信封用动作桶（见 [`ActionRequest::ACTION_KEY`]）；而这些按 `path`
+/// 分派的既有路由没有动作标识，HTTP body 只能落一个与路径无关的桶——route 实现仍用
+/// [`PluginInvokeRequestExt::payload`] 取它（该方法先找动作桶，再回退到这里）。
+///
+/// 与 `PLUGIN_ACTION_KEY` 同一条规则：只有一个定义处，禁止绕开常量写裸 `"payload"`。
 pub const PLUGIN_PAYLOAD_KEY: &str = "payload";
+
+/// Action 请求 —— **带负载的调用契约**与它在 ctx 上的桶键的绑定。
+///
+/// 一个「动作」= 地址（[`Plugin::route`] 的 `path` 参数）加动作标识（`ACTION_KEY`）
+/// 加可选负载。实现方是契约层（`crate::contract`）的请求结构体：`ACTION_KEY` 既是
+/// ctx 扩展桶里的**载荷桶名**，也是 [`PLUGIN_ACTION_KEY`] 标记桶里的**动作标识**——
+/// 一个事实一个 owner，读写双方都从类型上拿到它，不写第二份字面量。
+///
+/// 为什么是 trait 常量而不是每类型一份 `impl fn`：`payload::<T>()` 的 bound 要靠它
+/// 在编译期定位桶名；转发方（容器 / 作用域代理）不读负载，只经
+/// [`PluginInvokeRequestExt::payload_key`] 读标记——两边不需要互相认识对方的类型。
+pub trait ActionRequest: Clone + Send + Sync + 'static {
+    /// 本动作的标识与 ctx 载荷桶键（如 `"vdfs.list"`）。
+    const ACTION_KEY: &'static str;
+}
+
+mod into_payload_sealed {
+    /// 密封 [`super::IntoPayload`] 的实现集：只有 Action 契约与动作标识字符串两种形态。
+    pub trait Sealed {}
+}
+
+/// [`PluginInvokeRequestExt::set_payload`] 的**载荷形态**（密封 trait，一个名字两种形态）。
+///
+/// - **契约形态**（`T: ActionRequest`）：写标记桶 = `T::ACTION_KEY` + 载荷 `Arc<T>`
+///   存进 `T::ACTION_KEY` 桶——完整的「标识 + 负载」一次写入；
+/// - **标识形态**（`&str` / `String`）：只写标记桶，不写载荷——key-only 动作
+///   （stat / read / mkdir 这类「只有地址没有参数」的操作）不必为它们造空结构体，
+///   调用方 `set_payload(ACTION_VDFS_STAT)` 一行即可，route 侧按标记分发。
+///
+/// 密封是刻意的：`serde_json::Value` 等无键形状**不得**混进来——那会让「这次调用
+/// 是哪个动作」重新变成读侧的猜测。
+pub trait IntoPayload: into_payload_sealed::Sealed {
+    /// 写入实现（对调用方隐藏；`set_payload` 是唯一入口）。
+    #[doc(hidden)]
+    fn write_to<S: PluginInvokeRequest + ?Sized>(self, ctx: &S);
+}
+
+impl into_payload_sealed::Sealed for &str {}
+impl IntoPayload for &str {
+    fn write_to<S: PluginInvokeRequest + ?Sized>(self, ctx: &S) {
+        ctx.set_raw(PLUGIN_ACTION_KEY, Arc::new(self.to_string()));
+    }
+}
+
+impl into_payload_sealed::Sealed for String {}
+impl IntoPayload for String {
+    fn write_to<S: PluginInvokeRequest + ?Sized>(self, ctx: &S) {
+        ctx.set_raw(PLUGIN_ACTION_KEY, Arc::new(self));
+    }
+}
+
+impl<T: ActionRequest> into_payload_sealed::Sealed for T {}
+impl<T: ActionRequest> IntoPayload for T {
+    fn write_to<S: PluginInvokeRequest + ?Sized>(self, ctx: &S) {
+        ctx.set_raw(PLUGIN_ACTION_KEY, Arc::new(T::ACTION_KEY.to_string()));
+        ctx.set_raw(T::ACTION_KEY, Arc::new(self));
+    }
+}
 
 /// 信封 metadata 里的路由路径键 —— **线上协议字段**（HTTP 请求 metadata / worker
 /// 信封），不是上下文键。
@@ -211,26 +282,35 @@ pub trait PluginInvokeRequestExt: PluginInvokeRequest {
         self.get(CONFIG)
     }
 
-    /// 直接将上下文中的载荷解析为指定的强类型 T（进程内零拷贝）
+    /// 直接将上下文中的动作负载解析为指定的强类型 T（进程内零拷贝）
     ///
-    /// 优先尝试原生类型转换，失败时自动回退到 JSON 反序列化。
-    /// 读写的桶名见 [`PLUGIN_PAYLOAD_KEY`]。
-    fn payload<T: serde::de::DeserializeOwned + Clone + Send + Sync + 'static>(
-        &self,
-    ) -> Result<T, crate::kernel::plugin::PluginError> {
-        let key = PLUGIN_PAYLOAD_KEY;
-        let any = self.get_raw(key).ok_or_else(|| {
-            crate::kernel::plugin::PluginError::ValidationError(
-                "Missing payload in context".to_string(),
-            )
-        })?;
+    /// 从 `T::ACTION_KEY` 命名的载荷桶读取（桶位置由类型自报家门，见
+    /// [`ActionRequest`]）。优先尝试原生类型转换，失败时自动回退到 JSON 反序列化。
+    fn payload<T>(&self) -> Result<T, crate::kernel::plugin::PluginError>
+    where
+        T: ActionRequest + serde::de::DeserializeOwned,
+    {
+        let key = T::ACTION_KEY;
+        // 动作桶缺席时回退到路径路由的通用请求体桶（既有 `classify/decide` 这类
+        // 按 path 分派的 HTTP 调用没有动作标识，body 只能落通用桶）。
+        let any = match self.get_raw(key) {
+            Some(any) => any,
+            None => match self.get_raw(PLUGIN_PAYLOAD_KEY) {
+                Some(any) => any,
+                None => {
+                    return Err(crate::kernel::plugin::PluginError::ValidationError(
+                        format!("Missing action payload in context: {key}"),
+                    ))
+                }
+            },
+        };
 
         // 优先尝试直接类型转换（零拷贝）
         if let Ok(val) = any.clone().downcast::<T>() {
             return Ok((*val).clone());
         }
 
-        // 尝试作为 JSON Value 反序列化
+        // 尝试作为 JSON Value 反序列化（线上入站的载荷以 JSON 形态住桶）
         if let Ok(json_val) = any.downcast::<serde_json::Value>() {
             return serde_json::from_value((*json_val).clone()).map_err(|e| {
                 crate::kernel::plugin::PluginError::ValidationError(format!(
@@ -244,19 +324,39 @@ pub trait PluginInvokeRequestExt: PluginInvokeRequest {
         ))
     }
 
-    /// 设置上下文中的载荷数据（进程内零拷贝）
+    /// 读本次调用的**动作标识**（key-only 动作与带负载动作都经它分发）
     ///
-    /// 只保留**进程内零拷贝**这一种写入口（`Arc` 直存扩展桶），刻意不再提供
-    /// "先 `serde_json::to_value` 再存"的旧版本：写入侧强加 `Serialize` 会挡掉那些
-    /// 本就不该被序列化的进程内对象，并让每次转发白付一次序列化开销。序列化路径
-    /// 放在读取侧——[`PluginInvokeRequestExt::payload`] 自带"原生 downcast → JSON 反序列化"
+    /// `None` = 本次调用不带 Action（纯路由调用，如遍历收集）。route 实现据此
+    /// 分发：先按标记认动作，需要负载的动作再 [`Self::payload::<T>()`] 取。
+    fn payload_key(&self) -> Option<String> {
+        self.get_raw(PLUGIN_ACTION_KEY)
+            .and_then(|any| any.downcast::<String>().ok())
+            .map(|v| (*v).clone())
+            // 空串 = 已显式清除（[`PluginInvokeRequestExt::clear_action`]）。
+            .filter(|key| !key.is_empty())
+    }
+
+    /// 清除派生上下文继承来的动作标识，让这次调用回到**纯 path 路由**。
+    ///
+    /// [`PluginInvokeRequest::fork`] 会连同动作标记一起复制（转发的子调用经常需要
+    /// 同一动作的载荷桶）；但兄弟插件之间的控制调用（如群聊的参与方清单）没有动作，
+    /// 若不清除，接收方会把 `participants/list` 这类 path 误判成资源动作。
+    fn clear_action(&self) {
+        self.set_raw(PLUGIN_ACTION_KEY, Arc::new(String::new()));
+    }
+
+    /// 设置本次调用的 Action（进程内零拷贝，一个名字两种形态，见 [`IntoPayload`]）
+    ///
+    /// 传契约请求（`T: ActionRequest`）：标记 + 载荷一次写入；传动作标识字符串：
+    /// 只写标记（key-only 动作）。只保留这一种写入口——写入侧强加 `Serialize` 会
+    /// 挡掉那些本就不该被序列化的进程内对象；序列化路径放在读取侧——
+    /// [`PluginInvokeRequestExt::payload`] 自带"原生 downcast → JSON 反序列化"
     /// 的两段回退，需要它的地方才付这个代价。
-    fn set_payload<T: Clone + Send + Sync + 'static>(
+    fn set_payload(
         &self,
-        value: T,
+        value: impl IntoPayload,
     ) -> Result<(), crate::kernel::plugin::PluginError> {
-        let key = PLUGIN_PAYLOAD_KEY;
-        self.set_raw(key, Arc::new(value));
+        value.write_to(self);
         Ok(())
     }
 }
@@ -298,12 +398,27 @@ impl PluginSimpleRequest {
     /// 字符串值落 `String`（`ctx.get(SymbioKey)` 的值类型就是 `String`），其余值
     /// 落原样 JSON。两份一旦分叉，同一个路由在 HTTP 面与桌面面会看到不同的
     /// metadata，而两边都不报错——正是「同族两实现」最贵的形态。
+    ///
+    /// Action 装配：metadata 的 `action` 字段是本次调用的动作标识——它落标记桶
+    /// （[`PLUGIN_ACTION_KEY`]，随 metadata 循环自然落 `String`），body 落**以该标识
+    /// 命名的载荷桶**。route 侧 `payload_key()` 认动作、`payload::<T>()` 从桶取负载，
+    /// 与进程内 `set_payload` 写出的形状完全一致。
     pub fn from_parts(payload: Value, metadata: Option<&serde_json::Map<String, Value>>) -> Self {
         let mut extensions: HashMap<String, Arc<dyn Any + Send + Sync>> = HashMap::new();
-        extensions.insert(
-            PLUGIN_PAYLOAD_KEY.to_string(),
-            Arc::new(payload) as Arc<dyn Any + Send + Sync>,
-        );
+        let action = metadata.and_then(|obj| obj.get("action").and_then(Value::as_str));
+        // 有动作标识 ⇒ body 落该动作桶；没有（按 path 分派的既有路由）⇒ 落通用体桶。
+        // 两个桶不同时写：否则「动作桶缺席」时的回退会把别的请求体误当成本动作的负载。
+        match action {
+            Some(action) => {
+                extensions.insert(action.to_string(), Arc::new(payload));
+            }
+            None => {
+                extensions.insert(
+                    PLUGIN_PAYLOAD_KEY.to_string(),
+                    Arc::new(payload) as Arc<dyn Any + Send + Sync>,
+                );
+            }
+        }
         if let Some(obj) = metadata {
             for (k, v) in obj {
                 let value: Arc<dyn Any + Send + Sync> = match v.as_str() {
@@ -460,47 +575,6 @@ pub trait Plugin: Send + Sync + 'static {
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound("本插件不参与遍历收集".to_string()))
-    }
-
-    /// 取本插件直接暴露的虚拟文件系统 provider（**系统链路 / 文件系统视角**）。
-    ///
-    /// 与 `Registry`（LLM 链路的能力收集，含 `capability_vdfs_root`）**无关**：
-    /// 这里是「这个插件自己暴露的 VDFS 视图」的直接查询接口——容器经它把子插件的
-    /// provider 聚合进组合视图，子智能体经它穿过 `subagent/<id>` 挂载点。两条链路拿到的
-    /// 是同一个 provider 实例，只是发现通道不同。
-    ///
-    /// 默认 `None`：大多数插件不暴露 VDFS。容器（`Composite`）返回自己的
-    /// `CompositeVdfs`；自身即 provider 的插件（agent / model / mcp / skill /
-    /// plugin_manager / agent / …）返回 `self`（或插件内聚的 provider 句柄）。
-    ///
-    /// ⚠️ 这是 core 查询接口（`Plugin` trait），不引入任何插件间类型耦合——
-    /// 调用方只依赖 `Arc<dyn Plugin>`，绝不依赖某个具体插件类型。
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        None
-    }
-
-    /// 把一次 VDFS 请求派发进本插件（**LLM 工具 / 协议层调用的唯一入口**）。
-    ///
-    /// 默认实现经 [`Self::get_vfs_provider`] 转发：自身即 provider 的插件什么都不
-    /// 用做；不暴露 VDFS 的插件得到 [`VdfsError::NotImplemented`]。拆成独立方法的
-    /// 理由：
-    ///
-    /// 1. **挂载名与目录名天然同一份**——容器、agent 作用域代理等「按目录名转发」
-    ///    的派发方不再需要为每个子插件先调 `get_vfs_provider` 再调 provider，
-    ///    一跳直达；
-    /// 2. 需要把 VDFS 实现拆进**独立 provider 结构**（高内聚、多文件）的插件
-    ///    （如 agent / agent 的复合资源域）可同时实现两者，派发面与实现面分离；
-    /// 3. 转发型的「目录名 → 相对路径 + 子插件派发」不需要实例化任何中间结构。
-    async fn vdfs_dispatch(
-        self: Arc<Self>,
-        ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match self.get_vfs_provider() {
-            Some(p) => p.dispatch(ctx, path, req).await,
-            None => Err(VdfsError::NotImplemented),
-        }
     }
 }
 

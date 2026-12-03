@@ -29,7 +29,7 @@ created: 2026-09-07
 自动剥离 / 补回。加载判据 = 文件存在 + 可解析 + `plugin_provider` 指向已注册的工厂。
 
 **配置的地址**：`<根>/<插件>/PLUGIN.yml`（`ext = form`，`rw`，`schema` = 该插件自己的
-`DetailDefinition`）。读写用的就是 `vdfs/read` / `vdfs/write`——与任何其它资源同一条
+`DetailDefinition`）。读写用的就是 `vdfs.read` / `vdfs.write` 动作——与任何其它资源同一条
 链路，因此前端与 LLM 用同一种方式改配置。**没有第二条配置协议。**
 
 ---
@@ -130,7 +130,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 `local` 缺省采用监督姿态：中风险命令需要批准，高风险命令默认仍提供一次性审批机会，
 `workspace_only=true` 同时约束文件操作与 shell 命令中的工作区外路径。`autonomy=full`
 是显式开发者选择，只关闭本地监督审批，不关闭平台审批、路径守卫或 VDFS 访问控制。
-普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。HTTP 外部 Model 还受独立的公开聊天白名单约束：只允许会话域 VDFS 读/监听、收件箱文本写入、`vdfs/root` 与 `event_bus/subscribe`；其余管理、内部、命令和资源写路由在 Gateway 入口拒绝。
+普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。HTTP 外部 Model 还受独立的公开聊天白名单约束：只允许会话域 VDFS 读/监听动作、收件箱文本写入、`vdfs.root` 与 `event_bus/subscribe`；其余管理、内部、命令和资源写路由在 Gateway 入口拒绝。
 
 > **对话面两个插件的 `model` 填的是 provider 条目的 id**（`<根>/model/<id>/`），不是模型名——
 > **温度是条目的参数**（`provider.json`），因此它们各自不需要 `temperature` 键：换条目就是换温度。
@@ -250,7 +250,7 @@ inbound_max_connections: 64
 ```
 
 扁平键配置，**整体读写于插件自己的文件**（前端「设置」页点开 `<根>/gateway/PLUGIN.yml`
-就是这份表单；`vdfs/write` 是整体替换，与其它资源同一条链路）：
+就是这份表单；`vdfs.write` 动作是整体替换，与其它资源同一条链路）：
 
 | 键 | 默认值 | 说明 |
 |----|--------|------|
@@ -264,11 +264,11 @@ inbound_max_connections: 64
 
 > 出站配置（前端连向何处）不在这里——连接目标由前端"系统目录"切换器统一管理（localStorage 为权威），经 `initGatewayTransport` 决定同源 / 远端 HTTP 出站。
 >
-> 只读白名单是独立第二层限制：精确放行 `vdfs/root`、`vdfs/list`、`vdfs/tree`、`vdfs/stat`、`vdfs/read`、`vdfs/search`；`vdfs/watch` / `unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条臂不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
+> 只读白名单是独立第二层限制：精确放行 `vdfs.root`、`vdfs.list`、`vdfs.tree`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条臂不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
-> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs/root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs/list|tree|stat|read|search|watch|unwatch`；`vdfs/write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs/action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`trace_id` 与校验后的 `agent_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
+> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 动作；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
 >
-> **配置文件本身不在白名单内**：`vdfs/read` 只要地址落在任一插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就一律拒绝（`reads_config_document`）——配置可能含凭据（网关访问令牌、搜索服务 API Key），放行等于只读模式下就能把它们读走。判定先做共享 VDFS 词法归一化，`PLUGIN.yml/.`、反斜杠和重复分隔符与规范地址同禁；Windows 的 NTFS 备用数据流别名（如 `PLUGIN.yml::$DATA`）也在文件 I/O 前拒绝，`canonicalize` 会隐藏流名，不能作为唯一判据；虚拟根名运行期取自 `vdfs/root`，不写字面量。模型 `provider.json` 的 `api_key` 由 provider 在通用 `read` 出口投影为空，HTTP 层不维护资源类型表；插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。网关自身的 `gateway/*` 接口也恒走 native（前端不经 HTTP 访问本插件）。
+> **配置文件本身不在白名单内**：`vdfs.read` 只要地址落在任一插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就一律拒绝（`reads_config_document`）——配置可能含凭据（网关访问令牌、搜索服务 API Key），放行等于只读模式下就能把它们读走。判定先做共享 VDFS 词法归一化，`PLUGIN.yml/.`、反斜杠和重复分隔符与规范地址同禁；Windows 的 NTFS 备用数据流别名（如 `PLUGIN.yml::$DATA`）也在文件 I/O 前拒绝，`canonicalize` 会隐藏流名，不能作为唯一判据；虚拟根名运行期取自 `vdfs.root`，不写字面量。模型 `provider.json` 的 `api_key` 由 provider 在通用 `read` 出口投影为空，HTTP 层不维护资源类型表；插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。网关自身的 `gateway/*` 接口也恒走 native（前端不经 HTTP 访问本插件）。
 
 ---
 
@@ -291,7 +291,7 @@ inbound_max_connections: 64
 
 | 配置 | 热加载方式 |
 |------|-----------|
-| 插件配置（`PLUGIN.yml`） | 一次 `vdfs/write` → `PluginConfigFile::apply` = **校验 → 原子落自己的文件 → 发布内存 → 广播**；落盘失败时内存与事件均不变。订阅方（前端 / LLM）随事件收敛；需要副作用的插件（如网关重建监听）在自己的 `write` 返回后执行 |
+| 插件配置（`PLUGIN.yml`） | 一次 `vdfs.write` 动作 → `PluginConfigFile::apply` = **校验 → 原子落自己的文件 → 发布内存 → 广播**；落盘失败时内存与事件均不变。订阅方（前端 / LLM）随事件收敛；需要副作用的插件（如网关重建监听）在自己的 `write` 返回后执行 |
 | 插件集合 | 容器**不缓存**子插件清单——每次现取（`children_of`），因此新增 / 移除插件目录即时可见 |
 | 资源条目 | 走 VDFS 的 `watch` / `unwatch` 事件，前端按路径防抖刷新（**禁止轮询**） |
 

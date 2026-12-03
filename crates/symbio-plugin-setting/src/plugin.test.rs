@@ -43,7 +43,8 @@ async fn default_settings_inject_nothing_but_keep_the_mount() {
         capability_prompts(&*visitor).await.is_empty(),
         "缺省状态不该改变任何一轮的提示词"
     );
-    assert!(p.get_vfs_provider().is_some());
+    // route 机制下每个插件都是自己的 VDFS provider：挂载行由 meta 的根访问位声明
+    assert!(SettingPlugin::metadata().root_access.list, "配置挂载根可列");
 }
 
 /// 填了档案 ⇒ 注入一段【本智能体】
@@ -74,21 +75,17 @@ async fn filled_profile_is_injected() {
 /// 挂载点是**纯配置挂载点**：根下列出配置文档，按真实文件名可读写
 #[tokio::test]
 async fn mount_serves_the_config_document() {
-    use symbio_plugin_api::{vdfs_context, VdfsProvider, VdfsRequest};
+    use symbio_plugin_api::{payload_as, VdfsListRequest};
 
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, SettingConfig::default());
-    let vctx = vdfs_context(
-        &(Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None))
-            as Arc<dyn PluginInvokeRequest>),
-    );
+    let ctx: Arc<dyn PluginInvokeRequest> =
+        Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
 
-    let nodes = p
-        .dispatch(&vctx, "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+    let sub = ctx.fork();
+    sub.set_payload(VdfsListRequest::default()).unwrap();
+    let nodes =
+        payload_as::<Vec<VdfsItem>>(p.clone().route(String::new(), sub).await.unwrap()).unwrap();
     assert_eq!(nodes.len(), 1, "挂载根下恒为一份配置文档");
     assert_eq!(nodes[0].node.name, symbio_plugin_api::PLUGIN_FILE);
     assert_eq!(

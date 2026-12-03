@@ -13,7 +13,7 @@ use super::*;
 use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::testkit::CapabilityFamily;
-use symbio_plugin_api::{PluginConfigMount, PluginInvokeRequestExt, PluginSimpleRequest, Registry};
+use symbio_plugin_api::{PluginInvokeRequestExt, PluginSimpleRequest, Registry};
 use tempfile::TempDir;
 use tokio::sync::RwLock;
 
@@ -164,7 +164,7 @@ async fn config_change_takes_effect_next_round() {
 
     assert!(segments_of(p.clone()).await[0].1.contains("旧人格"));
 
-    *p.config_slot().write().await = with_persona("新人格");
+    *p.config.write().await = with_persona("新人格");
     let segs = segments_of(p).await;
     assert!(
         segs[0].1.contains("新人格") && !segs[0].1.contains("旧人格"),
@@ -179,7 +179,7 @@ async fn clearing_config_removes_the_segment() {
     let p = plugin_in(tmp.path(), with_persona("会被清掉的人格"));
     assert_eq!(segments_of(p.clone()).await.len(), 1);
 
-    *p.config_slot().write().await = PersonaConfig::default();
+    *p.config.write().await = PersonaConfig::default();
     assert!(segments_of(p).await.is_empty(), "清空后不该留一条空段");
 }
 
@@ -244,10 +244,9 @@ fn mount_is_hidden_from_sidebar() {
 /// 挂载点存在（人格的编辑面是 VDFS，不是路由）
 #[tokio::test]
 async fn exposes_a_vdfs_mount() {
-    let tmp = TempDir::new().expect("临时目录");
-    let p = plugin_in(tmp.path(), PersonaConfig::default());
+    // route 机制下每个插件都是自己的 VDFS provider：挂载行由 meta 的根访问位声明
     assert!(
-        Arc::clone(&p).get_vfs_provider().is_some(),
+        PersonaPlugin::metadata().root_access.list,
         "配置面必须经 VDFS 可达（route 恒 NotFound 的那些事都走这里）"
     );
 }

@@ -1,29 +1,36 @@
-//! `plugin/vdfs_provider.rs` 的单元测试（`impl VdfsProvider` 的对外行为）。
+//! `plugin/vdfs_provider.rs` 的单元测试（`route` + Action 契约的对外行为）。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）：测试跟着被测试的实现走。
 
 use super::*;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsActionResult, VdfsChangeSink, VdfsContent, VdfsContext, VdfsError, VdfsRequest,
-    VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE, VDFS_EXT_FORM,
+    VdfsAccess, VdfsChangeSink, VdfsContent, VdfsError, VdfsResult, VDFS_EXT_FORM,
     VDFS_STATUS_ACTIVE,
 };
-// dispatch 是 VdfsProvider 的唯一入口（测试经文件尾的 LIST/STAT/… 请求常量调用）
-use symbio_platform::kernel::vdfs::VdfsProvider;
+use symbio_plugin_api::{
+    payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginSimpleRequest, VdfsActionRequest,
+    VdfsActionResult, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest,
+    VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
+    VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE,
+};
 // 地址构造辅助：只被本测试用，故不经 `plugin.rs` 的共享面转出（那里会让
 // `unused_imports` 误报——它看不见「仅经 glob 链使用」的再导出）。
 use crate::plugin::nodes::{message_dir_path, message_path};
 use symbio_platform::kernel::keys::SymbioKey;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
-// 每例独占存储根；guard 在插件之后释放，失败时也会清理。
-fn fixture() -> (tempfile::TempDir, AgentPlugin) {
+
+/// route + Action 信封下的调用上下文。
+type Ctx = Arc<dyn PluginInvokeRequest>;
+
+/// 每例独占存储根；guard 在插件之后释放，失败时也会清理。
+fn fixture() -> (tempfile::TempDir, Arc<AgentPlugin>) {
     let dir = tempfile::tempdir().unwrap();
-    let plugin = AgentPlugin::new(
+    let plugin = Arc::new(AgentPlugin::new(
         None,
         AgentConfig::default(),
         symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
-    );
+    ));
     (dir, plugin)
 }
 
@@ -129,11 +136,11 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
     let parent: Arc<dyn Plugin> = Arc::new(ScopePublishingParent {
         root: dir.path().join("subagent").join("resume-reviewer"),
     });
-    let p = AgentPlugin::new(
+    let p = Arc::new(AgentPlugin::new(
         Some(Arc::downgrade(&parent)),
         AgentConfig::default(),
         symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
-    );
+    ));
     let mut agent = p.agent_of(&id).await.unwrap();
     agent.metadata["agent_id"] = json!("resume-reviewer");
     p.save_agent(&agent).await.unwrap();
@@ -142,17 +149,17 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
     assert!(store.source_principal_cell(&id).read().unwrap().is_none());
     assert!(store.agent_scope_cell(&id).read().unwrap().is_none());
 
-    let response = p
-        .dispatch(
-            &resume_vctx("remote:resume-reviewer"),
-            &message_path(&id, "approval-card"),
-            VdfsRequest::Action {
-                action: "approve".into(),
-                payload: Some(json!({ "answer": true, "mode": "once" })),
-            },
-        )
-        .await
-        .unwrap();
+    let response = vdfs_dispatch(
+        &p,
+        &resume_vctx("remote:resume-reviewer"),
+        &message_path(&id, "approval-card"),
+        Req::Action {
+            action: "approve".into(),
+            payload: Some(json!({ "answer": true, "mode": "once" })),
+        },
+    )
+    .await
+    .unwrap();
     assert!(response.into_action().unwrap().ok);
 
     let answers = p
@@ -192,8 +199,7 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
 
 #[tokio::test]
 async fn resume_waits_for_active_turn_before_reattaching_round() {
-    let (_dir, plugin) = fixture();
-    let p = Arc::new(plugin);
+    let (_dir, p) = fixture();
     let id = unique_id("resume-waits-for-round");
     seed_resumable_tool(&p, &id).await;
     let state = p.active_mgr.get_or_create(&id).await;
@@ -205,10 +211,11 @@ async fn resume_waits_for_active_turn_before_reattaching_round() {
         let p = Arc::clone(&p);
         let id = id.clone();
         tokio::spawn(async move {
-            p.dispatch(
+            vdfs_dispatch(
+                &p,
                 &resume_vctx("remote:waiting-reviewer"),
                 &message_path(&id, "approval-card"),
-                VdfsRequest::Action {
+                Req::Action {
                     action: "answer".into(),
                     payload: Some(json!({ "answer": "继续", "mode": "once" })),
                 },
@@ -240,39 +247,127 @@ async fn resume_waits_for_active_turn_before_reattaching_round() {
 
 // ==================== VDFS provider ====================
 
-fn vctx() -> VdfsContext {
+// ==================== route + Action 信封的测试垫片 ====================
+
+/// 旧 `VdfsRequest` 的测试侧镜像：以新信封（route + Action 契约）驱动同一入口。
+enum Req {
+    List,
+    Stat,
+    Read,
+    Write {
+        content: VdfsContent,
+    },
+    Delete {
+        recursive: bool,
+    },
+    Action {
+        action: String,
+        payload: Option<Value>,
+    },
+    Watch {
+        sink: VdfsChangeSink,
+    },
+    Unwatch,
+}
+
+/// 旧 `VdfsResponse` 的测试侧镜像：`into_*` 与旧分发层同名同义。
+struct Resp(PluginPayload);
+
+impl std::fmt::Debug for Resp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Resp(..)")
+    }
+}
+
+impl Resp {
+    fn into_stat(self) -> VdfsResult<VdfsNode> {
+        payload_as(self.0)
+    }
+
+    fn into_list(self) -> VdfsResult<Vec<VdfsItem>> {
+        payload_as(self.0)
+    }
+
+    fn into_read(self) -> VdfsResult<VdfsContent> {
+        payload_as(self.0)
+    }
+
+    fn into_write(self) -> VdfsResult<VdfsWriteResponse> {
+        payload_as(self.0)
+    }
+
+    fn into_action(self) -> VdfsResult<VdfsActionResult> {
+        payload_as(self.0)
+    }
+}
+
+/// route + Action 信封下的「dispatch」等价物：动作/载荷一次写进 ctx，
+/// 地址走 route 参数，域错误从 PluginError 翻回。
+async fn vdfs_dispatch(
+    p: &Arc<AgentPlugin>,
+    ctx: &Ctx,
+    path: &str,
+    req: Req,
+) -> Result<Resp, VdfsError> {
+    let sub = ctx.fork();
+    match req {
+        Req::List => sub
+            .set_payload(VdfsListRequest::default())
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Stat => sub
+            .set_payload(ACTION_VDFS_STAT)
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Read => sub
+            .set_payload(ACTION_VDFS_READ)
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Write { content } => sub
+            .set_payload(VdfsWriteRequest { content })
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Delete { recursive } => sub
+            .set_payload(VdfsDeleteRequest { recursive })
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Action { action, payload } => sub
+            .set_payload(VdfsActionRequest { action, payload })
+            .map_err(vdfs_from_plugin_error)?,
+        Req::Watch { sink } => {
+            sub.set(VDFS_SINK, sink);
+            sub.set_payload(ACTION_VDFS_WATCH)
+                .map_err(vdfs_from_plugin_error)?;
+        }
+        Req::Unwatch => sub
+            .set_payload(ACTION_VDFS_UNWATCH)
+            .map_err(vdfs_from_plugin_error)?,
+    }
+    p.clone()
+        .route(path.to_string(), sub)
+        .await
+        .map(Resp)
+        .map_err(plugin_error_as_vdfs)
+}
+
+fn vctx() -> Ctx {
     manager_vctx()
 }
 
-fn manager_vctx() -> VdfsContext {
-    let req: std::sync::Arc<dyn PluginInvokeRequest> =
-        std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    req.set(
-        symbio_plugin_api::VDFS_CALLER,
-        symbio_plugin_api::VdfsCaller::Manager,
-    );
-    symbio_plugin_api::vdfs_context(&req)
+fn manager_vctx() -> Ctx {
+    let req: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    req.set(VDFS_CALLER, VdfsCaller::Manager);
+    req
 }
 
 /// 带**宿主请求**的上下文：`switch_branch` 的 actor 取自请求主体（写事实要知道是谁写的），
-/// 所以这一条动作不能走 [`vctx`] 那个空上下文。
-fn host_vctx() -> VdfsContext {
-    let req: std::sync::Arc<dyn symbio_platform::kernel::plugin::PluginInvokeRequest> =
-        std::sync::Arc::new(symbio_platform::kernel::plugin::PluginSimpleRequest::new(
-            None, None,
-        ));
-    symbio_plugin_api::vdfs_context(&req)
+/// 所以这一条动作不能走 [`vctx`] 那个带 Manager 身份的上下文。
+fn host_vctx() -> Ctx {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-fn resume_vctx(source_principal: &str) -> VdfsContext {
-    let req: std::sync::Arc<dyn PluginInvokeRequest> = std::sync::Arc::new(
-        symbio_platform::kernel::plugin::PluginSimpleRequest::new(None, None),
-    );
+fn resume_vctx(source_principal: &str) -> Ctx {
+    let req: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
     req.set(
         symbio_platform::sdk::keys::SOURCE_PRINCIPAL,
         source_principal.to_string(),
     );
-    symbio_plugin_api::vdfs_context(&req)
+    req
 }
 
 /// provider 自描述：**不含挂载名**——挂载名由容器按实例表派生
@@ -296,8 +391,7 @@ async fn vdfs_self_description_has_no_mount() {
     // 它不在同步的 `PluginMeta` 上（schema 需运行期汇流），由 provider 在
     // **根节点自己的自述**里现场给（`Stat("")`——与更深层节点同一条通道，
     // 见 `VdfsNode::new_type`）。
-    let root = p
-        .dispatch(&vctx(), "", STAT)
+    let root = vdfs_dispatch(&p, &vctx(), "", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -328,8 +422,8 @@ fn unique_id(tag: &str) -> String {
 async fn vdfs_list_unknown_agent_is_not_found() {
     let (_dir, p) = fixture();
     let id = unique_id("no-such-agent");
-    assert!(p.dispatch(&vctx(), &id, LIST).await.is_err());
-    assert!(p.dispatch(&vctx(), &id, STAT).await.is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), &id, LIST).await.is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), &id, STAT).await.is_err());
 }
 
 /// `<id>` 的 `stat` 是**目录视图**（只给 `l`），但呈现必须与清单同源。
@@ -344,8 +438,7 @@ async fn vdfs_stat_agent_is_dir_view_with_list_shape() {
     s.updated_at = 1_700_000_000;
     p.save_agent(&s).await.unwrap();
 
-    let n = p
-        .dispatch(&vctx(), &id, STAT)
+    let n = vdfs_dispatch(&p, &vctx(), &id, STAT)
         .await
         .unwrap()
         .into_stat()
@@ -374,10 +467,10 @@ async fn vdfs_watch_forwards_agent_changes() {
         let _ = tx.send(c);
     });
 
-    p.dispatch(&vctx(), "", VdfsRequest::Watch { sink: sink.clone() })
+    vdfs_dispatch(&p, &vctx(), "", Req::Watch { sink: sink.clone() })
         .await
         .unwrap();
-    p.dispatch(&vctx(), "", VdfsRequest::Watch { sink })
+    vdfs_dispatch(&p, &vctx(), "", Req::Watch { sink })
         .await
         .unwrap();
     assert!(
@@ -394,12 +487,12 @@ async fn vdfs_watch_forwards_agent_changes() {
     assert!(got.data.is_none(), "资源信号无载荷");
     assert!(rx.try_recv().is_err(), "同一路径的重复订阅不得收到重复帧");
 
-    p.dispatch(&vctx(), "", UNWATCH).await.unwrap();
+    vdfs_dispatch(&p, &vctx(), "", UNWATCH).await.unwrap();
     assert!(
         p.change_subs.has_subscribers(),
         "取消一位仍有另一位，不得提前停投"
     );
-    p.dispatch(&vctx(), "", UNWATCH).await.unwrap();
+    vdfs_dispatch(&p, &vctx(), "", UNWATCH).await.unwrap();
     assert!(
         !p.change_subs.has_subscribers(),
         "unwatch 必须把该路径彻底摘掉"
@@ -423,8 +516,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
     let (_dir, p) = fixture();
 
     // 可达：按真实文件名 stat / read
-    let node = p
-        .dispatch(&vctx(), PLUGIN_FILE, STAT)
+    let node = vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, STAT)
         .await
         .unwrap()
         .into_stat()
@@ -435,8 +527,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
     assert!(node.schema.is_some(), "定义随节点下发");
 
     // 不并列：清单里没有它
-    let items = p
-        .dispatch(&vctx(), "", LIST)
+    let items = vdfs_dispatch(&p, &vctx(), "", LIST)
         .await
         .unwrap()
         .into_list()
@@ -448,7 +539,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
 
     // 配置文件不是会话 id：按文件读，不按会话解析
     assert_eq!(
-        p.dispatch(&vctx(), PLUGIN_FILE, STAT)
+        vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, STAT)
             .await
             .unwrap()
             .into_stat()
@@ -456,8 +547,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
             .name,
         PLUGIN_FILE
     );
-    let content = p
-        .dispatch(&vctx(), PLUGIN_FILE, READ)
+    let content = vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, READ)
         .await
         .unwrap()
         .into_read()
@@ -466,8 +556,8 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
     assert_eq!(cfg.max_messages, AgentConfig::default().max_messages);
 
     // 文档没有子项，也不可删除
-    assert!(p.dispatch(&vctx(), PLUGIN_FILE, LIST).await.is_err());
-    assert!(p.dispatch(&vctx(), PLUGIN_FILE, DEL).await.is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, LIST).await.is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, DEL).await.is_err());
 }
 
 /// 会话清单里的每一项都带**选项定义**（`schema`）——前端零额外请求即可渲染选项栏
@@ -479,24 +569,23 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
 #[tokio::test]
 async fn agent_list_carries_the_option_definition() {
     let (_dir, p) = fixture();
-    let created = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text("").with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let created = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "",
+        Req::Write {
+            content: VdfsContent::text("").with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(created.created);
     // 匿名写（打在目录自身）→ provider 交回**自己生成的名字**；地址由调用方拼
     let id = created.name.expect("匿名写必须交回新条目的名字");
 
-    let items = p
-        .dispatch(&vctx(), "", LIST)
+    let items = vdfs_dispatch(&p, &vctx(), "", LIST)
         .await
         .unwrap()
         .into_list()
@@ -520,10 +609,11 @@ async fn agent_list_carries_the_option_definition() {
     // 当前值走 `attributes.metadata`（新形态的值载体）：写一次 metadata，
     // 清单节点上立刻能看到——「定义 + 值 + 落库」三条通路因此都在 VDFS 上闭环，
     // 不需要第二套协议（旧形态要 `options/list` + `agent/update` 各一条，两条都已退役）
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         &id,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"risk_level":"high"}}"#),
         },
     )
@@ -531,8 +621,7 @@ async fn agent_list_carries_the_option_definition() {
     .unwrap()
     .into_write()
     .unwrap();
-    let items = p
-        .dispatch(&vctx(), "", LIST)
+    let items = vdfs_dispatch(&p, &vctx(), "", LIST)
         .await
         .unwrap()
         .into_list()
@@ -562,18 +651,18 @@ async fn agent_list_carries_the_option_definition() {
 #[tokio::test]
 async fn named_create_uses_the_address_as_the_agent_id() {
     let (_dir, p) = fixture();
-    let r = p
-        .dispatch(
-            &vctx(),
-            "cli-abc",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{"workdir":"/w"}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let r = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "cli-abc",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"workdir":"/w"}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(r.created, "具名目标不存在 ⇒ 就地创建");
     assert!(
         r.name.is_none(),
@@ -598,31 +687,31 @@ async fn named_create_uses_the_address_as_the_agent_id() {
 #[tokio::test]
 async fn anonymous_create_does_not_reuse_a_workspace_agent() {
     let (_dir, p) = fixture();
-    let first = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{"workdir":"/ws/a"}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let first = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"workdir":"/ws/a"}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(first.created);
-    let second = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{"workdir":"/ws/a"}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let second = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"workdir":"/ws/a"}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(second.created, "同一工作区也可以新建第二个 Agent");
     assert_ne!(second.name, first.name);
 
@@ -640,30 +729,30 @@ async fn anonymous_create_does_not_reuse_a_workspace_agent() {
 #[tokio::test]
 async fn anonymous_create_without_workdir_creates_new_agent() {
     let (_dir, p) = fixture();
-    let first = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
-    let second = p
-        .dispatch(
-            &vctx(),
-            "",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let first = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
+    let second = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(second.created, "每次新建都是一个独立 Agent");
     assert_ne!(second.name, first.name);
 }
@@ -675,33 +764,33 @@ async fn anonymous_create_without_workdir_creates_new_agent() {
 #[tokio::test]
 async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
     let (_dir, p) = fixture();
-    let first = p
-        .dispatch(
-            &vctx(),
-            "keep",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{"workdir":"/old","agent_id":"a"}}"#)
-                    .with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let first = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "keep",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"workdir":"/old","agent_id":"a"}}"#)
+                .with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(first.created);
 
-    let again = p
-        .dispatch(
-            &vctx(),
-            "keep",
-            VdfsRequest::Write {
-                content: VdfsContent::text(r#"{"metadata":{"workdir":"/new"}}"#).with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let again = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "keep",
+        Req::Write {
+            content: VdfsContent::text(r#"{"metadata":{"workdir":"/new"}}"#).with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(!again.created, "已存在 ⇒ 覆盖，不是再建一个");
     assert!(again.name.is_none(), "具名写不回传地址");
 
@@ -717,7 +806,7 @@ async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
         "未提供的键保持不变（浅合并）"
     );
     assert_eq!(
-        p.dispatch(&vctx(), "", LIST)
+        vdfs_dispatch(&p, &vctx(), "", LIST)
             .await
             .unwrap()
             .into_list()
@@ -738,10 +827,11 @@ async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
 async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_it() {
     let (_dir, p) = fixture();
     let aid = "t182-root-created";
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         aid,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-agent"}}"#).with_create(),
         },
     )
@@ -771,20 +861,22 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
 async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
     let (_dir, p) = fixture();
     let aid = "t182-rewrite";
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         aid,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-old"}}"#)
                 .with_create(),
         },
     )
     .await
     .unwrap();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         aid,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-new"}}"#),
         },
     )
@@ -810,19 +902,21 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
     let (_dir, p) = fixture();
     let parent = "t182-parent";
     let child = "t182-child";
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         parent,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"agent_id":"worker"}}"#).with_create(),
         },
     )
     .await
     .unwrap();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         child,
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(
                 r#"{"metadata":{"agent_id":"t182-child-agent","parent_agent_id":"t182-parent"}}"#,
             )
@@ -859,10 +953,11 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
 #[tokio::test]
 async fn write_merges_metadata_shallowly() {
     let (_dir, p) = fixture();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         "s1",
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"workdir":"/old","agent_id":"keep-me"}}"#)
                 .with_create(),
         },
@@ -871,10 +966,11 @@ async fn write_merges_metadata_shallowly() {
     .unwrap()
     .into_write()
     .unwrap();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &vctx(),
         "s1",
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"workdir":"/new"},"title":"改名"}"#),
         },
     )
@@ -897,10 +993,11 @@ async fn write_merges_metadata_shallowly() {
 #[tokio::test]
 async fn model_cannot_create_or_mutate_agent_policy_metadata() {
     let (_dir, p) = fixture();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &manager_vctx(),
         "s1",
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"default","title":"原题"}}"#)
                 .with_create(),
         },
@@ -914,22 +1011,22 @@ async fn model_cannot_create_or_mutate_agent_policy_metadata() {
         symbio_plugin_api::VDFS_CALLER,
         symbio_plugin_api::VdfsCaller::Model,
     );
-    let ctx = symbio_plugin_api::vdfs_context(&req);
+    let ctx = req;
 
     for (path, body) in [
         ("s1", r#"{"metadata":{"sandbox_id":"none"}}"#),
         ("s2", r#"{"metadata":{"sandbox_id":"none"}}"#),
     ] {
-        let err = p
-            .dispatch(
-                &ctx,
-                path,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(body).with_create(),
-                },
-            )
-            .await
-            .unwrap_err();
+        let err = vdfs_dispatch(
+            &p,
+            &ctx,
+            path,
+            Req::Write {
+                content: VdfsContent::text(body).with_create(),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
     assert_eq!(p.agent_of("s1").await.unwrap().metadata, before);
@@ -942,10 +1039,11 @@ async fn model_cannot_create_or_mutate_agent_policy_metadata() {
 #[tokio::test]
 async fn model_cannot_forge_inbox_identity_or_trigger() {
     let (_dir, p) = fixture();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &manager_vctx(),
         "s1",
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text("{}").with_create(),
         },
     )
@@ -963,7 +1061,7 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
         symbio_plugin_api::VDFS_CALLER,
         symbio_plugin_api::VdfsCaller::Model,
     );
-    let ctx = symbio_plugin_api::vdfs_context(&req);
+    let ctx = req;
 
     for body in [
         r#"{"content":"x","id":"forged"}"#,
@@ -973,16 +1071,16 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
         r#"{"content":"x","status":"streaming"}"#,
         r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,
     ] {
-        let err = p
-            .dispatch(
-                &ctx,
-                "s1/inbox",
-                VdfsRequest::Write {
-                    content: VdfsContent::text(body),
-                },
-            )
-            .await
-            .unwrap_err();
+        let err = vdfs_dispatch(
+            &p,
+            &ctx,
+            "s1/inbox",
+            Req::Write {
+                content: VdfsContent::text(body),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, VdfsError::Invalid(_)), "{body}: {err:?}");
     }
     assert!(p.inbox_items("s1").await.is_empty(), "被拒写入不得入队");
@@ -1003,22 +1101,17 @@ async fn agent_metadata_authority_cannot_be_spoofed_through_request_metadata() {
     let key_only: std::sync::Arc<dyn PluginInvokeRequest> =
         std::sync::Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
     key_only.set(TRUSTED_VDFS_WRITE, ());
-    for ctx in [
-        VdfsContext::empty(),
-        symbio_plugin_api::vdfs_context(&req),
-        symbio_plugin_api::vdfs_context(&key_only),
-    ] {
-        let err = p
-            .dispatch(
-                &ctx,
-                "s1",
-                VdfsRequest::Write {
-                    content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"none"}}"#)
-                        .with_create(),
-                },
-            )
-            .await
-            .unwrap_err();
+    for ctx in [host_vctx(), req, key_only] {
+        let err = vdfs_dispatch(
+            &p,
+            &ctx,
+            "s1",
+            Req::Write {
+                content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"none"}}"#).with_create(),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
     assert!(matches!(
@@ -1030,10 +1123,11 @@ async fn agent_metadata_authority_cannot_be_spoofed_through_request_metadata() {
 #[tokio::test]
 async fn trusted_internal_authority_only_creates_a_named_agent() {
     let (_dir, p) = fixture();
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &manager_vctx(),
         "parent",
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text("{}").with_create(),
         },
     )
@@ -1046,23 +1140,23 @@ async fn trusted_internal_authority_only_creates_a_named_agent() {
         symbio_plugin_api::VdfsCaller::Model,
     );
     req.set(TRUSTED_VDFS_WRITE, ());
-    let ctx = symbio_plugin_api::vdfs_context(&req);
+    let ctx = req;
 
-    let created = p
-        .dispatch(
-            &ctx,
-            "child",
-            VdfsRequest::Write {
-                content: VdfsContent::text(
-                    r#"{"metadata":{"parent_agent_id":"parent","title":"子会话"}}"#,
-                )
-                .with_create(),
-            },
-        )
-        .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+    let created = vdfs_dispatch(
+        &p,
+        &ctx,
+        "child",
+        Req::Write {
+            content: VdfsContent::text(
+                r#"{"metadata":{"parent_agent_id":"parent","title":"子会话"}}"#,
+            )
+            .with_create(),
+        },
+    )
+    .await
+    .unwrap()
+    .into_write()
+    .unwrap();
     assert!(created.created);
     let before = p.agent_of("child").await.unwrap().metadata;
     for (path, content) in [
@@ -1072,8 +1166,7 @@ async fn trusted_internal_authority_only_creates_a_named_agent() {
             VdfsContent::text(r#"{"metadata":{"title":"匿名"}}"#).with_create(),
         ),
     ] {
-        let err = p
-            .dispatch(&ctx, path, VdfsRequest::Write { content })
+        let err = vdfs_dispatch(&p, &ctx, path, Req::Write { content })
             .await
             .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
@@ -1091,13 +1184,13 @@ async fn config_write_validates_before_applying() {
     let (_dir, p) = fixture();
     let before = p.config.read().await.max_messages;
     let bad = VdfsContent::text(r#"{"max_messages": "不是数字"}"#);
-    match p
-        .dispatch(
-            &manager_vctx(),
-            PLUGIN_FILE,
-            VdfsRequest::Write { content: bad },
-        )
-        .await
+    match vdfs_dispatch(
+        &p,
+        &manager_vctx(),
+        PLUGIN_FILE,
+        Req::Write { content: bad },
+    )
+    .await
     {
         Err(VdfsError::Invalid(v)) => assert_eq!(v.fields[0].field, "max_messages"),
         other => panic!("应为字段级校验错误，实得 {other:?}"),
@@ -1115,17 +1208,17 @@ async fn config_mutation_requires_a_trusted_manager() {
         if let Some(caller) = caller {
             req.set(symbio_plugin_api::VDFS_CALLER, caller);
         }
-        let ctx = symbio_plugin_api::vdfs_context(&req);
-        let err = p
-            .dispatch(
-                &ctx,
-                PLUGIN_FILE,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(r#"{"max_messages":1}"#),
-                },
-            )
-            .await
-            .unwrap_err();
+        let ctx = req;
+        let err = vdfs_dispatch(
+            &p,
+            &ctx,
+            PLUGIN_FILE,
+            Req::Write {
+                content: VdfsContent::text(r#"{"max_messages":1}"#),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
         assert_eq!(p.config.read().await.max_messages, before);
     }
@@ -1142,18 +1235,18 @@ async fn legacy_agent_memory_address_is_retired() {
     p.save_agent(&Agent::new(&id)).await.unwrap();
     let path = format!("{id}/MEMORY.md");
 
-    assert!(p.dispatch(&vctx(), &path, STAT).await.is_err());
-    assert!(p.dispatch(&vctx(), &path, READ).await.is_err());
-    assert!(p
-        .dispatch(
-            &vctx(),
-            &path,
-            VdfsRequest::Write {
-                content: VdfsContent::text("x")
-            }
-        )
-        .await
-        .is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), &path, STAT).await.is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), &path, READ).await.is_err());
+    assert!(vdfs_dispatch(
+        &p,
+        &vctx(),
+        &path,
+        Req::Write {
+            content: VdfsContent::text("x")
+        }
+    )
+    .await
+    .is_err());
 }
 
 // ==================== 会话 id 形状 ====================
@@ -1172,8 +1265,7 @@ async fn new_agent_id_is_a_short_guid() {
         create: true,
         ..VdfsContent::text("{}")
     };
-    let r = p
-        .dispatch(&vctx(), "", VdfsRequest::Write { content })
+    let r = vdfs_dispatch(&p, &vctx(), "", Req::Write { content })
         .await
         .unwrap()
         .into_write()
@@ -1204,21 +1296,21 @@ async fn new_agent_ids_are_distinct() {
     let (_dir, p) = fixture();
     let mut ids = std::collections::HashSet::new();
     for i in 0..32 {
-        let r = p
-            .dispatch(
-                &vctx(),
-                "",
-                VdfsRequest::Write {
-                    content: VdfsContent {
-                        create: true,
-                        ..VdfsContent::text(format!(r#"{{"metadata":{{"workdir":"/ws/{i}"}}}}"#))
-                    },
+        let r = vdfs_dispatch(
+            &p,
+            &vctx(),
+            "",
+            Req::Write {
+                content: VdfsContent {
+                    create: true,
+                    ..VdfsContent::text(format!(r#"{{"metadata":{{"workdir":"/ws/{i}"}}}}"#))
                 },
-            )
-            .await
-            .unwrap()
-            .into_write()
-            .unwrap();
+            },
+        )
+        .await
+        .unwrap()
+        .into_write()
+        .unwrap();
         assert!(r.created, "每个工作区都该是新建");
         let id = r.name.expect("匿名写必须交回新条目的名字");
         assert!(ids.insert(id.clone()), "id 重复：{id}");
@@ -1327,17 +1419,17 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
         if let Some(caller) = caller {
             req.set(symbio_plugin_api::VDFS_CALLER, caller);
         }
-        let ctx = symbio_plugin_api::vdfs_context(&req);
-        let err = p
-            .dispatch(
-                &ctx,
-                &message_path(&id, "m0"),
-                VdfsRequest::Write {
-                    content: VdfsContent::text(r#"{"content":"伪造历史"}"#),
-                },
-            )
-            .await
-            .unwrap_err();
+        let ctx = req;
+        let err = vdfs_dispatch(
+            &p,
+            &ctx,
+            &message_path(&id, "m0"),
+            Req::Write {
+                content: VdfsContent::text(r#"{"content":"伪造历史"}"#),
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
     }
 
@@ -1350,10 +1442,11 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
     let msgs = p.transcript_of(&id).await.unwrap();
     assert_eq!(message_text(message_of(&msgs, "m0").unwrap()), "原始发言");
 
-    p.dispatch(
+    vdfs_dispatch(
+        &p,
         &manager_vctx(),
         &message_path(&id, "m0"),
-        VdfsRequest::Write {
+        Req::Write {
             content: VdfsContent::text(r#"{"content":"管理员修订"}"#),
         },
     )
@@ -1429,8 +1522,8 @@ async fn seed_resumable_tool(p: &AgentPlugin, id: &str) {
 }
 
 /// 转写列表里现有哪几条（经 VDFS 的 `消息` 列表，即使用方看到的那一份）。
-async fn transcript_ids(p: &AgentPlugin, id: &str) -> Vec<String> {
-    p.dispatch(&vctx(), &message_dir_path(id), LIST)
+async fn transcript_ids(p: &Arc<AgentPlugin>, id: &str) -> Vec<String> {
+    vdfs_dispatch(p, &vctx(), &message_dir_path(id), LIST)
         .await
         .unwrap()
         .into_list()
@@ -1516,15 +1609,16 @@ async fn fact_kinds(p: &AgentPlugin, id: &str) -> Vec<String> {
 
 /// 切换分支（`action(<id>/message/<mid>, "switch_branch", {to})`）的回执。
 async fn switch_branch(
-    p: &AgentPlugin,
+    p: &Arc<AgentPlugin>,
     id: &str,
     mid: &str,
     payload: Option<Value>,
 ) -> Result<VdfsActionResult, VdfsError> {
-    p.dispatch(
+    vdfs_dispatch(
+        p,
         &host_vctx(),
         &message_path(id, mid),
-        VdfsRequest::Action {
+        Req::Action {
             action: VDFS_ACTION_SWITCH_BRANCH.to_string(),
             payload,
         },
@@ -1681,19 +1775,19 @@ async fn truncate_removes_the_target_and_everything_after() {
     seed_messages(&p, &id, &["一", "二", "三", "四"]).await;
     let seen = watch_changes(&p);
 
-    let r = p
-        .dispatch(
-            &vctx(),
-            &message_path(&id, "m1"),
-            VdfsRequest::Action {
-                action: VDFS_ACTION_TRUNCATE.to_string(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
+    let r = vdfs_dispatch(
+        &p,
+        &vctx(),
+        &message_path(&id, "m1"),
+        Req::Action {
+            action: VDFS_ACTION_TRUNCATE.to_string(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap()
+    .into_action()
+    .unwrap();
     assert!(r.ok);
     assert_eq!(
         r.data,
@@ -1733,19 +1827,19 @@ async fn truncate_of_missing_target_changes_nothing() {
     seed_messages(&p, &id, &["一", "二"]).await;
     let seen = watch_changes(&p);
 
-    let r = p
-        .dispatch(
-            &vctx(),
-            &message_path(&id, "nope"),
-            VdfsRequest::Action {
-                action: VDFS_ACTION_TRUNCATE.to_string(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
+    let r = vdfs_dispatch(
+        &p,
+        &vctx(),
+        &message_path(&id, "nope"),
+        Req::Action {
+            action: VDFS_ACTION_TRUNCATE.to_string(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap()
+    .into_action()
+    .unwrap();
     assert!(r.ok, "目标不存在是**结果**，不是错误");
     assert_eq!(r.data, Some(json!([])), "回执是空列表");
     assert_eq!(transcript_ids(&p, &id).await, vec!["m0", "m1"], "列表未动");
@@ -1773,10 +1867,11 @@ async fn unknown_or_misplaced_action_is_not_implemented() {
     ] {
         assert!(
             matches!(
-                p.dispatch(
+                vdfs_dispatch(
+                    &p,
                     &vctx(),
                     &path,
-                    VdfsRequest::Action {
+                    Req::Action {
                         action: action.to_string(),
                         payload: None
                     }
@@ -1801,24 +1896,24 @@ async fn unknown_or_misplaced_action_is_not_implemented() {
 /// 转写列表一条不少（只读动作）。
 /// 展开骨架 `target` 的子树（`expand_skeleton` 动作），回执转成节点 id 列表。
 async fn expand_skeleton(
-    p: &AgentPlugin,
+    p: &Arc<AgentPlugin>,
     id: &str,
     target: &str,
     payload: Option<Value>,
 ) -> Vec<String> {
-    let r = p
-        .dispatch(
-            &vctx(),
-            &message_path(id, target),
-            VdfsRequest::Action {
-                action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
-                payload,
-            },
-        )
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
+    let r = vdfs_dispatch(
+        p,
+        &vctx(),
+        &message_path(id, target),
+        Req::Action {
+            action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
+            payload,
+        },
+    )
+    .await
+    .unwrap()
+    .into_action()
+    .unwrap();
     r.data.as_ref().unwrap()["nodes"]
         .as_array()
         .unwrap()
@@ -1940,17 +2035,17 @@ async fn expand_skeleton_rejects_malformed_params() {
         (json!({ "since_seq": [] }), "since_seq 不接受数组"),
         (json!("expand_skeleton"), "载荷必须是 JSON 对象"),
     ] {
-        let err = p
-            .dispatch(
-                &vctx(),
-                &message_path(&id, "s"),
-                VdfsRequest::Action {
-                    action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
-                    payload: Some(payload.clone()),
-                },
-            )
-            .await
-            .expect_err(&format!("应拒绝：{why}"));
+        let err = vdfs_dispatch(
+            &p,
+            &vctx(),
+            &message_path(&id, "s"),
+            Req::Action {
+                action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
+                payload: Some(payload.clone()),
+            },
+        )
+        .await
+        .expect_err(&format!("应拒绝：{why}"));
         assert!(
             matches!(err, VdfsError::Invalid(_)),
             "{why}：错误码须为 invalid，实得 {err:?}"
@@ -2012,8 +2107,7 @@ async fn tool_archives_read_back_via_agent_address() {
 
     // 取回：会话地址面 <aid>/tool_archives/<file>（组合 VDFS 剥掉虚拟根 + agent 前缀后）
     let addr = format!("{id}/tool_archives/{file}");
-    let read = p
-        .dispatch(&vctx(), &addr, READ)
+    let read = vdfs_dispatch(&p, &vctx(), &addr, READ)
         .await
         .unwrap()
         .into_read()
@@ -2021,15 +2115,13 @@ async fn tool_archives_read_back_via_agent_address() {
     assert_eq!(read.text.as_deref(), Some(full_text));
 
     // stat 单文件与目录根都可用
-    let stat = p
-        .dispatch(&vctx(), &addr, STAT)
+    let stat = vdfs_dispatch(&p, &vctx(), &addr, STAT)
         .await
         .unwrap()
         .into_stat()
         .unwrap();
     assert_eq!(stat.name, file);
-    let root_stat = p
-        .dispatch(&vctx(), &format!("{id}/tool_archives"), STAT)
+    let root_stat = vdfs_dispatch(&p, &vctx(), &format!("{id}/tool_archives"), STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2037,8 +2129,7 @@ async fn tool_archives_read_back_via_agent_address() {
     assert_eq!(root_stat.name, "tool_archives");
 
     // list 能列出目录里的存档文件（隐藏段，WITH_HIDDEN 之外仍可寻址）
-    let listed = p
-        .dispatch(&vctx(), &format!("{id}/tool_archives"), LIST)
+    let listed = vdfs_dispatch(&p, &vctx(), &format!("{id}/tool_archives"), LIST)
         .await
         .unwrap()
         .into_list()
@@ -2046,36 +2137,36 @@ async fn tool_archives_read_back_via_agent_address() {
     assert!(listed.iter().any(|it| it.node.name == file));
 
     // 路径穿越被拒（与 workdir 同一道安全闸门）
-    assert!(p
-        .dispatch(
-            &vctx(),
-            &format!("{id}/tool_archives/../../etc/passwd"),
-            READ
-        )
-        .await
-        .is_err());
+    assert!(vdfs_dispatch(
+        &p,
+        &vctx(),
+        &format!("{id}/tool_archives/../../etc/passwd"),
+        READ
+    )
+    .await
+    .is_err());
 
     // 存档只读：写 / 删一律拒绝（生命周期归 L0 守卫的 ARCHIVE_KEEP）
-    assert!(p
-        .dispatch(
-            &vctx(),
-            &addr,
-            VdfsRequest::Write {
-                content: VdfsContent::text("x")
-            }
-        )
-        .await
-        .is_err());
-    assert!(p.dispatch(&vctx(), &addr, DEL).await.is_err());
+    assert!(vdfs_dispatch(
+        &p,
+        &vctx(),
+        &addr,
+        Req::Write {
+            content: VdfsContent::text("x")
+        }
+    )
+    .await
+    .is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), &addr, DEL).await.is_err());
 }
 
 // ==================== dispatch 请求形态（测试辅助） ====================
 
-const LIST: VdfsRequest = VdfsRequest::List {};
-const STAT: VdfsRequest = VdfsRequest::Stat;
-const READ: VdfsRequest = VdfsRequest::Read;
-const DEL: VdfsRequest = VdfsRequest::Delete { recursive: false };
-const UNWATCH: VdfsRequest = VdfsRequest::Unwatch;
+const LIST: Req = Req::List;
+const STAT: Req = Req::Stat;
+const READ: Req = Req::Read;
+const DEL: Req = Req::Delete { recursive: false };
+const UNWATCH: Req = Req::Unwatch;
 
 /// 造一个带 workdir 的会话。
 async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {
@@ -2109,8 +2200,7 @@ async fn history_lists_same_workspace_packed_only() {
     default_ws.metadata = serde_json::json!({ "packed": true });
     p.save_agent(&default_ws).await.unwrap();
 
-    let listed: Vec<String> = p
-        .dispatch(&vctx(), "live/history", LIST)
+    let listed: Vec<String> = vdfs_dispatch(&p, &vctx(), "live/history", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2121,8 +2211,7 @@ async fn history_lists_same_workspace_packed_only() {
     assert_eq!(listed, vec!["archived".to_string()]);
 
     // 目录节点自述：展示名「历史会话」、只读集合
-    let dir = p
-        .dispatch(&vctx(), "live/history", STAT)
+    let dir = vdfs_dispatch(&p, &vctx(), "live/history", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2130,8 +2219,7 @@ async fn history_lists_same_workspace_packed_only() {
     assert_eq!(dir.title, "历史会话");
 
     // 成员可读（凭自身地址）
-    let detail = p
-        .dispatch(&vctx(), "live/history/archived", STAT)
+    let detail = vdfs_dispatch(&p, &vctx(), "live/history/archived", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2139,31 +2227,28 @@ async fn history_lists_same_workspace_packed_only() {
     assert_eq!(detail.name, "archived");
 
     // 非成员（不在本工作区 / 不是 packed）不得通过历史地址访问
-    assert!(p
-        .dispatch(&vctx(), "live/history/other", STAT)
+    assert!(vdfs_dispatch(&p, &vctx(), "live/history/other", STAT)
         .await
         .is_err());
-    assert!(p
-        .dispatch(&vctx(), "live/history/live", STAT)
+    assert!(vdfs_dispatch(&p, &vctx(), "live/history/live", STAT)
         .await
         .is_err());
 
     // 只读：写 / 删一律拒绝
-    assert!(p
-        .dispatch(
-            &vctx(),
-            "live/history/archived",
-            VdfsRequest::Write {
-                content: VdfsContent {
-                    text: Some("{\"metadata\":{\"x\":1}}".into()),
-                    ..Default::default()
-                }
+    assert!(vdfs_dispatch(
+        &p,
+        &vctx(),
+        "live/history/archived",
+        Req::Write {
+            content: VdfsContent {
+                text: Some("{\"metadata\":{\"x\":1}}".into()),
+                ..Default::default()
             }
-        )
-        .await
-        .is_err());
-    assert!(p
-        .dispatch(&vctx(), "live/history/archived", DEL)
+        }
+    )
+    .await
+    .is_err());
+    assert!(vdfs_dispatch(&p, &vctx(), "live/history/archived", DEL)
         .await
         .is_err());
 }
@@ -2173,8 +2258,7 @@ async fn history_lists_same_workspace_packed_only() {
 async fn agent_internal_dirs_include_history() {
     let (_dir, p) = fixture();
     seed(&p, "s1", "/ws/a").await;
-    let names: Vec<String> = p
-        .dispatch(&vctx(), "s1", LIST)
+    let names: Vec<String> = vdfs_dispatch(&p, &vctx(), "s1", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2197,8 +2281,7 @@ async fn root_list_titles_are_agent_names() {
     plain.metadata = serde_json::json!({});
     p.save_agent(&plain).await.unwrap();
 
-    let listed = p
-        .dispatch(&vctx(), "", LIST)
+    let listed = vdfs_dispatch(&p, &vctx(), "", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2236,8 +2319,7 @@ async fn root_list_lists_every_agent() {
     p.save_agent(&archived).await.unwrap();
     seed(&p, "other", "/ws/b").await;
 
-    let names: Vec<String> = p
-        .dispatch(&vctx(), "", LIST)
+    let names: Vec<String> = vdfs_dispatch(&p, &vctx(), "", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2250,8 +2332,7 @@ async fn root_list_lists_every_agent() {
     assert!(!names.contains(&"arch".to_string()), "{names:?}");
     assert!(names.contains(&"other".to_string()), "{names:?}");
 
-    let hist: Vec<String> = p
-        .dispatch(&vctx(), "newer/history", LIST)
+    let hist: Vec<String> = vdfs_dispatch(&p, &vctx(), "newer/history", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2270,8 +2351,7 @@ async fn readonly_is_expressed_by_access_flags() {
 
     // 活跃会话：可读可写（且作为「目录视图」可列，stat 结果被分发层当 cwd）
     seed(&p, "live", "/ws/a").await;
-    let live = p
-        .dispatch(&vctx(), "live", STAT)
+    let live = vdfs_dispatch(&p, &vctx(), "live", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2282,16 +2362,14 @@ async fn readonly_is_expressed_by_access_flags() {
     let mut s = seed(&p, "arch", "/ws/a").await;
     s.metadata["packed"] = serde_json::json!(true);
     p.save_agent(&s).await.unwrap();
-    let arch = p
-        .dispatch(&vctx(), "arch", STAT)
+    let arch = vdfs_dispatch(&p, &vctx(), "arch", STAT)
         .await
         .unwrap()
         .into_stat()
         .unwrap();
     assert_eq!(arch.access, VdfsAccess::parse("rl"));
     // 历史集合里的成员同样是只读节点（清单里就看得出「不能写」）
-    let member = p
-        .dispatch(&vctx(), "live/history", LIST)
+    let member = vdfs_dispatch(&p, &vctx(), "live/history", LIST)
         .await
         .unwrap()
         .into_list()
@@ -2312,8 +2390,7 @@ async fn sub_agent_nodes_are_readonly() {
     sub.metadata = serde_json::json!({ "parent_agent_id": "parent" });
     p.save_agent(&sub).await.unwrap();
 
-    let node = p
-        .dispatch(&vctx(), "parent/subagent/kid", STAT)
+    let node = vdfs_dispatch(&p, &vctx(), "parent/subagent/kid", STAT)
         .await
         .unwrap()
         .into_stat()
@@ -2321,8 +2398,7 @@ async fn sub_agent_nodes_are_readonly() {
     assert!(!node.access.write, "子会话不可写");
     assert!(node.access.read, "子会话可读");
 
-    let listed = p
-        .dispatch(&vctx(), "parent/subagent", LIST)
+    let listed = vdfs_dispatch(&p, &vctx(), "parent/subagent", LIST)
         .await
         .unwrap()
         .into_list()

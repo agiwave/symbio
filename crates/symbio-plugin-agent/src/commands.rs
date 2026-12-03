@@ -31,18 +31,18 @@
 
 use super::chat_agent::MessageChange;
 use super::paths::agent_id_from_new_path;
+use super::plugin::vdfs_provider::VdfsReply;
 use super::plugin::AgentPlugin;
 use super::types::Agent;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequestExt};
+use symbio_platform::kernel::plugin::{PluginError, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_plugin_api::clock_now_ms;
 
-use symbio_platform::kernel::vdfs::{
-    VdfsContent, VdfsContext, VdfsError, VdfsResponse, VdfsResult, VdfsWriteResponse,
-};
+use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsResult};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
+use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VdfsWriteResponse, VDFS_CALLER};
 
 impl AgentPlugin {
     // ==================== 会话本体：新建 / 覆盖 ====================
@@ -54,16 +54,14 @@ impl AgentPlugin {
     /// 新建分支另有一层优先级（路径名 → 显式 `title`）。
     pub(crate) async fn agent_upsert(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsResponse> {
-        let host = vdfs_host_ctx(ctx)
-            .map_err(|_| VdfsError::Forbidden("会话 metadata 缺少可信宿主上下文".into()))?;
-        let caller = host.get(VDFS_CALLER);
+    ) -> VdfsResult<VdfsReply> {
+        let caller = ctx.get(VDFS_CALLER);
         let manager = caller == Some(VdfsCaller::Manager);
         let internal_create =
-            caller == Some(VdfsCaller::Model) && host.get(TRUSTED_VDFS_WRITE).is_some();
+            caller == Some(VdfsCaller::Model) && ctx.get(TRUSTED_VDFS_WRITE).is_some();
         if !manager && !internal_create {
             return Err(VdfsError::Forbidden(
                 "只有管理界面或会话内部编排可以写会话 metadata".into(),
@@ -103,7 +101,7 @@ impl AgentPlugin {
 
         // 新建：`create` 意图 + 目标不存在。
         //
-        // `create` **只回答「不存在时怎么办」**（`VdfsRequest::Write` 的 `create`
+        // `create` **只回答「不存在时怎么办」**（write 动作契约的 `create`
         // 位表）：目标已存在时它是**覆盖**，控制流因此落到下面的覆盖分支。
         // CLI 的「新建 / 改元数据」于是是同一次调用，正是旧 `agent/update`
         // 的 upsert 语义。
@@ -118,7 +116,7 @@ impl AgentPlugin {
         //   「新建会话」——它只说建在哪个目录，不说叫什么。
         if existing.is_none() && content.create {
             // 名字是不是**本插件生成的**——决定回执里要不要交回它
-            // （见 [`symbio_platform::kernel::vdfs::request::VdfsWriteResponse::name`]）。
+            // （见 [`symbio_plugin_api::VdfsWriteResponse::name`]）。
             let anonymous = named.is_none();
             let id = match named {
                 Some(id) => id,
@@ -157,7 +155,7 @@ impl AgentPlugin {
             // 只在身份被显式改写时做幂等兜底。
             self.bind_agent_identity(&agent).await;
             self.notify_change(&id);
-            return Ok(VdfsResponse::Write(VdfsWriteResponse {
+            return Ok(VdfsReply::Write(VdfsWriteResponse {
                 name: anonymous.then_some(id),
                 created: true,
             }));
@@ -201,7 +199,7 @@ impl AgentPlugin {
         // 资源变更（标题 / metadata）走粗粒度信号：消费方重拉清单收敛。
         // 不带节点视图，见 `symbio_platform::sdk::vdfs::host::vdfs_notify_change`。
         self.notify_change(&id);
-        Ok(VdfsResponse::Write(VdfsWriteResponse {
+        Ok(VdfsReply::Write(VdfsWriteResponse {
             name: None,
             created: false,
         }))
@@ -712,8 +710,8 @@ impl AgentPlugin {
 
     /// 删除会话的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
     ///
-    /// 唯一入口是 [`symbio_platform::kernel::vdfs::provider::VdfsProvider::dispatch`] 的两条 `Delete` 分支（会话本体
-    /// 与 `sub_agent_at` 的子会话），两者语义相同，共用这一份实现。
+    /// 唯一入口是 vdfs 动作分发的两条 delete 臂（会话本体与 `sub_agent_at`
+    /// 的子会话），两者语义相同，共用这一份实现。
     ///
     /// ## 为什么没有第二条删除路径
     ///

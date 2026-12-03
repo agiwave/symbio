@@ -8,32 +8,33 @@
 //! 写语义本身不在这里：本文件只把 `Write` / `Action` 翻译成对
 //! `commands` 的调用，再把变更投进订阅表。
 
+use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::event::{Entity, Verb};
-use symbio_platform::kernel::vdfs::{
-    VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse,
-    VdfsResult, VdfsWriteResponse, VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_RETRY_COMPACTION,
-    VDFS_ACTION_RETRY_SUBTREE, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE,
-};
+use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsNode, VdfsResult};
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_USER_ANSWER};
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::AGENT_ID;
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_host_ctx, VdfsCaller, VDFS_CALLER};
+use symbio_plugin_api::{
+    vdfs_from_plugin_error, VdfsCaller, VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_RETRY_COMPACTION,
+    VDFS_ACTION_RETRY_SUBTREE, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE, VDFS_CALLER,
+};
+use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
 
 impl AgentPlugin {
     /// 转写区段（`<id>/message[/mid]`）：列表与单条消息。
     pub(super) async fn messages_at(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         id: &str,
         mid: Option<&str>,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::List { .. } => match mid {
+            VdfsOp::List => match mid {
                 // 转写列表：每一条消息是一个列表项，顺序由 `seq` 决定。
                 // 含**在途**消息——流式期间列表就是活的，不必等落库。
                 None => {
@@ -41,8 +42,8 @@ impl AgentPlugin {
                     let (limit, before) = window_params(ctx);
                     // 有界窗口：**只在调用方显式给参数时**生效。不给参数 = 全量，
                     // 与从前逐字节一致（流式期间前端要的是完整列表）。
-                    Ok(VdfsResponse::list(
-                        transcript_window(&msgs, limit, before)
+                    Ok(VdfsReply::list(
+                        transcript_window(&msgs, limit, before.as_deref())
                             .iter()
                             .map(message_node)
                             .collect::<Vec<VdfsNode>>(),
@@ -52,33 +53,31 @@ impl AgentPlugin {
                     "消息是列表项，没有子项：{path}"
                 ))),
             },
-            VdfsRequest::Stat => match mid {
+            VdfsOp::Stat => match mid {
                 // 列表本身是个目录（`l` 位：可列，不参与树遍历——会话整体是叶子）。
                 // 只需存在性校验，不必取全量转写。
                 None => {
                     self.agent_of(id).await?;
-                    Ok(VdfsResponse::Stat(messages_dir_node()))
+                    Ok(VdfsReply::Stat(messages_dir_node()))
                 }
-                Some(mid) => Ok(VdfsResponse::Stat(message_node(message_of(
+                Some(mid) => Ok(VdfsReply::Stat(message_node(message_of(
                     &self.transcript_of(id).await?,
                     mid,
                 )?))),
             },
-            VdfsRequest::Read => match mid {
+            VdfsOp::Read => match mid {
                 // 单条消息的正文（列表项内容）——流式追加的正是它。
                 // 同样取含在途的转写：追加型变更的消费者读到的必须是**已含该增量**的正文。
                 Some(mid) => {
                     let msgs = self.transcript_of(id).await?;
-                    Ok(VdfsResponse::Read(VdfsContent::text(message_text(
+                    Ok(VdfsReply::Read(VdfsContent::text(message_text(
                         message_of(&msgs, mid)?,
                     ))))
                 }
                 None => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
             },
-            VdfsRequest::Write { content } => {
-                let host = vdfs_host_ctx(ctx)
-                    .map_err(|_| VdfsError::Forbidden("会话转写缺少可信宿主上下文".to_string()))?;
-                if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+            VdfsOp::Write { content } => {
+                if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
                     return Err(VdfsError::Forbidden(
                         "只有管理界面可以编辑会话转写".to_string(),
                     ));
@@ -125,7 +124,7 @@ impl AgentPlugin {
                         self.patch_message(id, mid, &patch)
                             .await
                             .map_err(vdfs_from_plugin_error)?;
-                        Ok(VdfsResponse::Write(VdfsWriteResponse {
+                        Ok(VdfsReply::Write(VdfsWriteResponse {
                             name: None,
                             created: false,
                         }))
@@ -136,7 +135,7 @@ impl AgentPlugin {
                     )),
                 }
             }
-            VdfsRequest::Delete { .. } => {
+            VdfsOp::Delete => {
                 // 转写区段（列表与单条）**不可 delete**：`delete` 的全局语义是
                 // 「**这一个**节点没了」，而「从这条删到末尾」是一种**区间**语义，
                 // 有它自己的动作——[`symbio_platform::kernel::vdfs::VDFS_ACTION_TRUNCATE`]（落在起始消息上）。
@@ -148,7 +147,7 @@ impl AgentPlugin {
             }
             // 节点动作：转写区段上只有两类动词——**区间删除**
             // （`truncate`，落在单条消息上）与**恢复**（见下）。
-            VdfsRequest::Action { action, payload } => {
+            VdfsOp::Action { action, payload } => {
                 match (mid, action.as_str(), payload.as_ref()) {
                     (Some(mid), VDFS_ACTION_TRUNCATE, _) => {
                         let deleted_ids = self
@@ -167,7 +166,7 @@ impl AgentPlugin {
                         } else {
                             format!("已从 {mid} 起截断 {} 条消息", deleted_ids.len())
                         };
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: action.clone(),
                             ok: true,
                             message,
@@ -190,7 +189,7 @@ impl AgentPlugin {
                         let msgs = self.transcript_of(id).await?;
                         // 骨架不存在 ⇒ 空子树（只读动作，「没有」就是空，不是错误）。
                         let subtree = subtree_nodes(&msgs, mid, depth.as_deref(), since_seq);
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: action.clone(),
                             ok: true,
                             message: format!("已重取 {mid} 的子树（{} 个节点）", subtree.len()),
@@ -215,12 +214,11 @@ impl AgentPlugin {
                     // 而「这个动词不存在」是假话，它存在，只是不开轮。
                     (Some(mid), VDFS_ACTION_SWITCH_BRANCH, payload) => {
                         let to = switch_branch_target(payload)?;
-                        let host = vdfs_host_ctx(ctx)?;
-                        let actor = symbio_platform::sdk::authz::request_principal(&*host);
+                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         self.switch_branch(id, mid, &to, &actor)
                             .await
                             .map_err(vdfs_from_plugin_error)?;
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: action.clone(),
                             ok: true,
                             message: format!("已把 {mid} 所在的分支组切到 {to}"),
@@ -238,8 +236,7 @@ impl AgentPlugin {
                     // 新支的请求因此天然不带旧支的产出：`of` 是旧支的轮锚，投影按
                     // `scope.branch` 折出「当前读哪一支」，旧支子树在请求装配时被裁掉。
                     (Some(mid), VDFS_ACTION_RETRY_SUBTREE, _payload) => {
-                        let host = vdfs_host_ctx(ctx)?;
-                        let actor = symbio_platform::sdk::authz::request_principal(&*host);
+                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         let message = self
                             .retry_branch(id, mid, &actor)
                             .await
@@ -247,8 +244,8 @@ impl AgentPlugin {
                         // 新支的轮根 = 新一条用户消息的节点 id（`retry_branch` 已铸好，
                         // 并把它换到返回节点上）。入队用这个 id：地址末段即身份。
                         let new_id = message.id.clone();
-                        let workdir = host.get(symbio_plugin_api::WORKDIR);
-                        let source_principal = host
+                        let workdir = ctx.get(symbio_plugin_api::WORKDIR);
+                        let source_principal = ctx
                             .get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL)
                             .filter(|s| !s.trim().is_empty());
                         self.enqueue_inbox(
@@ -266,11 +263,11 @@ impl AgentPlugin {
                         let source = self
                             .fact_source_with_bindings(
                                 id,
-                                vdfs_host_ctx(ctx)?.get(symbio_plugin_api::port::PORT_BINDINGS),
+                                ctx.get(symbio_plugin_api::port::PORT_BINDINGS),
                             )
                             .await
                             .map_err(|e| VdfsError::internal(format!("开轮取事实源失败: {e}")))?;
-                        let inbox_ctx = vdfs_host_ctx(ctx)?.fork();
+                        let inbox_ctx = ctx.fork();
                         inbox_ctx.set(AGENT_ID, id.to_string());
                         inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                         let seq = self
@@ -288,7 +285,7 @@ impl AgentPlugin {
                                 None,
                             );
                         }
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: VDFS_ACTION_RETRY_SUBTREE.to_string(),
                             ok: true,
                             message: format!("已重试 {mid}：新的一支 {new_id} 已开轮"),
@@ -321,7 +318,7 @@ impl AgentPlugin {
                         let source = self
                             .fact_source_with_bindings(
                                 id,
-                                vdfs_host_ctx(ctx)?.get(symbio_plugin_api::port::PORT_BINDINGS),
+                                ctx.get(symbio_plugin_api::port::PORT_BINDINGS),
                             )
                             .await
                             .map_err(|e| VdfsError::internal(format!("打开事实源失败：{e}")))?;
@@ -335,8 +332,7 @@ impl AgentPlugin {
                                     "重试未能入格：事实源为空，没有可用的溯源锚".to_string(),
                                 )
                             })?;
-                        let host = vdfs_host_ctx(ctx)?;
-                        let actor = symbio_platform::sdk::authz::request_principal(&*host);
+                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         source
                             .append(
                                 actor,
@@ -350,7 +346,7 @@ impl AgentPlugin {
                                 },
                             )
                             .map_err(|e| VdfsError::internal(format!("压缩重试落格失败：{e}")))?;
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: VDFS_ACTION_RETRY_COMPACTION.to_string(),
                             ok: true,
                             message: format!("已重试压缩 {mid}"),
@@ -391,14 +387,13 @@ impl AgentPlugin {
                         let wire_id = wire_call_id_of(&msgs, mid)?;
                         // worker 重启后来源主体与 Agent 权限槽均为空；在答复落格前
                         // 按本次可信请求和会话绑定重新准备，缺作用域时 fail closed。
-                        let host = vdfs_host_ctx(ctx)?;
-                        let source_principal = host
+                        let source_principal = ctx
                             .get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL)
                             .filter(|source| !source.trim().is_empty());
                         // 走本部署根的写口，并在原轮根上重新占轮；由同一轮收尾面
                         // 等驱动收束后投影，避免 worker 重启后留下永久 busy。
                         self.append_resume_fact(
-                            &host,
+                            ctx,
                             id,
                             &wire_id,
                             source_principal,
@@ -427,7 +422,7 @@ impl AgentPlugin {
                             "deny" => "拒绝",
                             _ => "答复",
                         };
-                        Ok(VdfsResponse::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(VdfsActionResult {
                             action: action.to_string(),
                             ok: true,
                             message: format!("已记录对 {mid} 的{label}；由宿主再驱动一环"),
@@ -437,9 +432,7 @@ impl AgentPlugin {
                     _ => Err(VdfsError::NotImplemented),
                 }
             }
-            req @ (VdfsRequest::Watch { .. } | VdfsRequest::Unwatch) => {
-                self.dispatch_watch(path, req).await
-            }
+            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }

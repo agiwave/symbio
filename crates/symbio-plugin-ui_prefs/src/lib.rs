@@ -5,7 +5,7 @@
 //! 此前「外观」「关于」是 `plugin_manager` 的自有分区，数据在前端 localStorage 里，
 //! 后端没有归属——「一切皆插件」的一致性在这里破了一个口子。本插件把那两份真实
 //! 用户数据（主题 / 字号 / 提示音）接成一份配置文档 `<根>/ui_prefs/PLUGIN.yml`，
-//! 由 `PluginConfigMount` 统一提供读写、校验与落盘。
+//! 读写、校验与落盘由 [`PluginConfigFile`] 统一承担（vdfs 动作在 `route` 分发）。
 //!
 //! ## 首屏为什么仍用 localStorage
 //!
@@ -23,7 +23,7 @@
 //! ## 文件
 //!
 //! - [`config`]：字段结构、缺省值与表单/校验定义
-//! - [`plugin`]：插件本体与 `PluginConfigMount` 挂载点
+//! - [`plugin`]：插件本体与配置挂载点（route 的 `vdfs.*` 分派）
 
 mod config;
 mod plugin;

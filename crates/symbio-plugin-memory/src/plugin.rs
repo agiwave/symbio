@@ -167,12 +167,13 @@ impl MemoryPlugin {
 
     /// 依生效配置构造**智能体记忆**门面（两道闸门在此注入，调用点不必各自判断）。
     ///
-    /// 作用域来自 `ctx[AGENT_VDFS]`（provider 缺失 = 无此层），
+    /// 作用域来自 `ctx[AGENT_VDFS]`（作用域插件缺失 = 无此层），
     /// 不再由插件目录反推物理路径。
     pub(crate) async fn store(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> MemoryFile {
         let cfg = self.config.read().await;
         memory::store(
             ctx.get(AGENT_VDFS).flatten(),
+            ctx.clone(),
             cfg.effective_memory_max_bytes(),
             cfg.effective_memory_inject_bytes(),
         )
@@ -189,6 +190,7 @@ impl MemoryPlugin {
         let cfg = self.config.read().await;
         workspace::store(
             ctx.get(WORKSPACE_VDFS).flatten(),
+            ctx.clone(),
             cfg.effective_workspace_max_bytes(),
             cfg.effective_workspace_inject_bytes(),
         )
@@ -290,11 +292,7 @@ impl Plugin for MemoryPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
-    }
-
-    /// 路由入口：**无自有协议**。
+    /// 路由入口：**vdfs 动作 + 无自有协议**。
     ///
     /// 记忆的读 / 写 / 编辑全部由 VDFS 承接（`<根>/memory/MEMORY.md` /
     /// `<根>/memory/WORKSPACE.md`）——与 work / agent
@@ -304,6 +302,10 @@ impl Plugin for MemoryPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!(
             "memory 无自有协议路由 `{path}`：记忆一律经 VDFS 访问（{} / {}）",
             symbio_plugin_api::absolute_addr(&ctx, memory::rel_path()),

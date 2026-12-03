@@ -3,8 +3,9 @@
 //! ## 两种身份同处一个插件
 //!
 //! 1. [`Plugin`]：能力收集期把引擎作为 [`SandboxFace`] 句柄发布进 ctx 共享槽，
-//!    供 tool 拦截与各工具查询；在 `TRAVERSE_AVAILABLE_OPTIONS` 广播里贡献沙箱选项。
-//! 2. [`VdfsProvider`]：沙箱档案的增删改查（挂 `<根>/sandbox`），落本插件自己的
+//!    供 tool 拦截与各工具查询；在 `TRAVERSE_AVAILABLE_OPTIONS` 广播里贡献沙箱选项；
+//!    route 上按动作分发控制路由（grant / grants / revoke）与档案 VDFS 管理面。
+//! 2. **档案 VDFS 管理面**：沙箱档案的增删改查（挂 `<根>/sandbox`），落本插件自己的
 //!    存储；前端按通用 VDFS 资源机制渲染，**没有专用组件、不理解沙箱概念**。
 //!
 //! 策略与配置全在本 crate 内部（[`crate::engine`] / [`crate::detail`]），不进架构层。
@@ -17,14 +18,18 @@ use serde::Deserialize;
 use symbio_plugin_api::collectors::{
     approval_policy_init_slot, approval_policy_publish, APPROVAL_GRANTS,
 };
-use symbio_plugin_api::VdfsCaller;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, sandbox_publish, vdfs_host_ctx, vdfs_unwatch_changes, vdfs_watch_changes,
-    CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, SandboxFace,
-    VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsNewType, VdfsNode,
-    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsValidationError, VdfsWriteResponse,
-    PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_NONE,
+    plugin_dir_from_ctx, respond, respond_empty, sandbox_publish, vdfs_unwatch_changes,
+    vdfs_watch_changes, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse,
+};
+use symbio_plugin_api::{
+    CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload, SandboxFace,
+    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
+    VdfsResult, VdfsValidationError, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR,
+    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, PLUGIN_ID_AGENT,
+    PLUGIN_ID_SANDBOX, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 
@@ -100,10 +105,8 @@ fn detail_definition() -> serde_json::Value {
 }
 
 /// 管理面只接受宿主显式注入的可信 Manager；模型与未知主体一律拒绝。
-fn ensure_management_context(ctx: &VdfsContext) -> VdfsResult<()> {
-    let host = vdfs_host_ctx(ctx)
-        .map_err(|_| VdfsError::Forbidden("沙箱管理缺少可信宿主上下文".into()))?;
-    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+fn ensure_management_context(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
         return Err(VdfsError::Forbidden("只有管理界面可以修改沙箱策略".into()));
     }
     Ok(())
@@ -135,6 +138,20 @@ struct GrantsRequest {
 struct RevokeRequest {
     profile_id: String,
     tool: String,
+}
+
+// 控制路由的调用契约：`ACTION_KEY` 既是 ctx 载荷桶名，也是调用信封 metadata 上的
+// 动作标识——读写双方都从类型拿，不写第二份字面量。
+impl ActionRequest for GrantRequest {
+    const ACTION_KEY: &'static str = "sandbox.grant";
+}
+
+impl ActionRequest for GrantsRequest {
+    const ACTION_KEY: &'static str = "sandbox.grants";
+}
+
+impl ActionRequest for RevokeRequest {
+    const ACTION_KEY: &'static str = "sandbox.revoke";
 }
 
 fn ensure_control_context(ctx: &dyn PluginInvokeRequest) -> Result<(), PluginError> {
@@ -427,6 +444,12 @@ impl Plugin for SandboxPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
+
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：档案管理面全在这里应答
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(path, &ctx).await;
+        }
+
         match path {
             // 控制：为指定沙箱档案保存一条受档案上限约束的永久授权。
             "grant" => {
@@ -586,30 +609,23 @@ impl Plugin for SandboxPlugin {
         }
         Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
-
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(self)
-    }
 }
 
-#[async_trait]
-impl VdfsProvider for SandboxPlugin {
-    async fn dispatch(
+impl SandboxPlugin {
+    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    ///
+    /// `path` 是**子树内相对地址**（`""` = 挂载根），与动作、负载一样来自调用信封；
+    /// 各臂与旧 `VdfsProvider::dispatch` 逐分支一致。写面动作（write / delete /
+    /// action）一律先过可信宿主检查。
+    async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        if matches!(
-            &req,
-            VdfsRequest::Write { .. } | VdfsRequest::Delete { .. } | VdfsRequest::Action { .. }
-        ) {
-            ensure_management_context(ctx)?;
-        }
-        match req {
-            VdfsRequest::List { .. } => {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
                 if !path.trim_matches('/').is_empty() {
-                    return Err(VdfsError::not_found(format!("{LABEL}是叶子资源：{path}")));
+                    return Err(VdfsError::not_found(format!("{LABEL}是叶子资源：{path}")).into());
                 }
                 let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
                 let mut nodes: Vec<VdfsNode> = reg
@@ -618,18 +634,19 @@ impl VdfsProvider for SandboxPlugin {
                     .map(|(id, cfg)| Self::archive_node(id, cfg))
                     .collect();
                 nodes.sort_by(|a, b| a.name.cmp(&b.name));
-                Ok(VdfsResponse::list(nodes))
+                let items: Vec<VdfsItem> = nodes.into_iter().map(VdfsItem::new).collect();
+                respond(&items)
             }
-            VdfsRequest::Stat => {
+            Some(ACTION_VDFS_STAT) => {
                 if path.trim_matches('/').is_empty() {
-                    return Ok(VdfsResponse::Stat(
-                        VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                    return respond(
+                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
                             VdfsNewType::new(PLUGIN_ID_SANDBOX, LABEL)
                                 .with_description("新建沙箱档案（内置档只读，可复制后修改）")
                                 .with_node_ext(VDFS_EXT_FORM)
                                 .with_schema(detail_definition()),
                         )),
-                    ));
+                    );
                 }
                 let id = Self::id_of(path);
                 let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
@@ -637,11 +654,11 @@ impl VdfsProvider for SandboxPlugin {
                     .archives()
                     .get(&id)
                     .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
-                Ok(VdfsResponse::Stat(Self::archive_node(&id, cfg)))
+                respond(&Self::archive_node(&id, cfg))
             }
-            VdfsRequest::Read => {
+            Some(ACTION_VDFS_READ) => {
                 if path.trim_matches('/').is_empty() {
-                    return Err(VdfsError::invalid(format!("该路径是目录：{path}")));
+                    return Err(VdfsError::invalid(format!("该路径是目录：{path}")).into());
                 }
                 let id = Self::id_of(path);
                 let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
@@ -656,17 +673,18 @@ impl VdfsProvider for SandboxPlugin {
                     .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
                 let text = serde_json::to_string_pretty(&value)
                     .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
-                Ok(VdfsResponse::Read(
-                    VdfsContent::text(text).with_mime("application/json"),
-                ))
+                respond(&VdfsContent::text(text).with_mime("application/json"))
             }
-            VdfsRequest::Write { content } => {
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                ensure_management_context(ctx)?;
+                let req: VdfsWriteRequest = ctx.payload()?;
+                let content = &req.content;
                 if content.binary {
-                    return Err(VdfsError::invalid(format!("{LABEL}不接受二进制写入")));
+                    return Err(VdfsError::invalid(format!("{LABEL}不接受二进制写入")).into());
                 }
                 let id = if path.trim_matches('/').is_empty() {
                     if !content.create {
-                        return Err(VdfsError::invalid("写挂载根需要 create 意图"));
+                        return Err(VdfsError::invalid("写挂载根需要 create 意图").into());
                     }
                     vdfs_safe_segment(&symbio_providers::vdfs_auto_id(PLUGIN_ID_SANDBOX))
                 } else {
@@ -676,14 +694,16 @@ impl VdfsProvider for SandboxPlugin {
                 if builtin_profiles().iter().any(|(k, _)| k == &id) {
                     return Err(VdfsError::Forbidden(format!(
                         "内置沙箱「{id}」只读；请复制后修改"
-                    )));
+                    ))
+                    .into());
                 }
                 let text = content.as_text().unwrap_or_default();
                 if text.trim().is_empty() {
                     return Err(VdfsError::Invalid(
                         VdfsValidationError::new("沙箱档案不能为空")
                             .with_field("content", "请提交完整的沙箱档案 JSON"),
-                    ));
+                    )
+                    .into());
                 }
                 let mut value: serde_json::Value = serde_json::from_str(text)
                     .map_err(|e| VdfsError::invalid(format!("沙箱档案不是合法 JSON：{e}")))?;
@@ -702,28 +722,33 @@ impl VdfsProvider for SandboxPlugin {
                     .await?;
                 self.reload_after_mutation(&id, previous).await?;
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+                respond(&VdfsWriteResponse {
                     name: generated,
                     created,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => {
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                ensure_management_context(ctx)?;
                 if path.trim_matches('/').is_empty() {
-                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")));
+                    return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
                 let id = Self::id_of(path);
                 if builtin_profiles().iter().any(|(k, _)| k == &id) {
-                    return Err(VdfsError::Forbidden(format!("内置沙箱「{id}」不可删除")));
+                    return Err(VdfsError::Forbidden(format!("内置沙箱「{id}」不可删除")).into());
                 }
                 let _reload = self.reload_lock.lock().await;
                 let previous = self.previous_profile(&id).await?;
                 self.store().remove(&id).await?;
                 self.reload_after_mutation(&id, previous).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Action { action, .. } => {
-                if action != crate::detail::ACTION_COPY {
-                    return Err(VdfsError::invalid(format!("{LABEL}不支持动作：{action}")));
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                ensure_management_context(ctx)?;
+                let req: VdfsActionRequest = ctx.payload()?;
+                if req.action != crate::detail::ACTION_COPY {
+                    return Err(
+                        VdfsError::invalid(format!("{LABEL}不支持动作：{}", req.action)).into(),
+                    );
                 }
                 let id = Self::id_of(path);
                 let _reload = self.reload_lock.lock().await;
@@ -744,22 +769,27 @@ impl VdfsProvider for SandboxPlugin {
                     .write_json(&new_id, &serde_json::to_value(&cfg).unwrap_or_default())
                     .await?;
                 self.reload_after_mutation(&new_id, None).await?;
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action,
+                respond(&VdfsActionResult {
+                    action: req.action,
                     ok: true,
                     message: format!("已创建沙箱「{}」", cfg.name),
                     data: Some(serde_json::json!({ "id": new_id })),
-                }))
+                })
             }
-            VdfsRequest::Mkdir => Err(VdfsError::NotImplemented),
-            VdfsRequest::Watch { sink } => {
+            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            Some(ACTION_VDFS_WATCH) => {
+                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
                 vdfs_watch_changes(PLUGIN_ID_SANDBOX, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID_SANDBOX, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
 }

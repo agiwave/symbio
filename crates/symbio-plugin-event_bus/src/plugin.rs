@@ -53,8 +53,8 @@ use symbio_plugin_api::{
     event_bus_build_envelope, EventBusPublisher, EVENT_BUS_KIND_SYSTEM, EVENT_BUS_SINK,
 };
 use symbio_plugin_api::{
-    Plugin, PluginChannel, PluginError, PluginFrame, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload,
+    Plugin, PluginChannel, PluginError, PluginFrame, PluginInvokeRequest, PluginInvokeResponse,
+    PluginMeta, PluginPayload,
 };
 use uuid::Uuid;
 
@@ -154,11 +154,9 @@ impl Plugin for EventBusPlugin {
 
         match path {
             // 建立进程内帧订阅连接（前端实时面与 CLI 都走它收会话帧）。
-            // 请求契约（空对象，一切字段忽略）见本文件头「subscribe 路由的请求契约」。
-            "subscribe" => {
-                let _: serde_json::Value = ctx.payload()?;
-                EventBusPlugin::handle_subscribe(ctx).await
-            }
+            // 订阅是无动作纯路由：契约（空对象，一切字段忽略）见本文件头
+            // 「subscribe 路由的请求契约」，订阅本来就不读 body。
+            "subscribe" => EventBusPlugin::handle_subscribe(ctx).await,
             // 存活探测（回一个 pong 与当前订阅数）。
             "ping" => {
                 let resp = SimpleResponse::success_with_message(format!(

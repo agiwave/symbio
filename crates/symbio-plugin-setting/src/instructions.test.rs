@@ -38,7 +38,7 @@ async fn workspace_instruction_overrides_agent_instruction() {
         Some("工作区级人格"),
     );
 
-    let seg = resolve(&*ctx, "AGENTS.md").await.unwrap();
+    let seg = resolve(&ctx, "AGENTS.md").await.unwrap();
     assert_eq!(seg.name, WORKSPACE_SEGMENT_NAME);
     assert_eq!(seg.title, WORKSPACE_SEGMENT_TITLE);
     assert!(seg.body.contains("工作区级人格"), "{}", seg.body);
@@ -57,7 +57,7 @@ async fn falls_back_to_agent_instruction_when_workspace_absent() {
         None,
     );
 
-    let seg = resolve(&*ctx, "AGENTS.md").await.unwrap();
+    let seg = resolve(&ctx, "AGENTS.md").await.unwrap();
     assert_eq!(seg.name, AGENT_SEGMENT_NAME);
     assert_eq!(seg.title, AGENT_SEGMENT_TITLE);
     assert!(seg.body.contains("智能体级人格"));
@@ -77,7 +77,7 @@ async fn empty_workspace_falls_back_to_agent() {
         Some("   \n"),
     );
 
-    let seg = resolve(&*ctx, "AGENTS.md").await.unwrap();
+    let seg = resolve(&ctx, "AGENTS.md").await.unwrap();
     assert_eq!(seg.name, AGENT_SEGMENT_NAME);
     assert!(seg.body.contains("智能体级人格"));
 }
@@ -94,7 +94,7 @@ async fn no_instruction_anywhere_injects_nothing() {
         None,
     );
 
-    assert!(resolve(&*ctx, "AGENTS.md").await.is_none());
+    assert!(resolve(&ctx, "AGENTS.md").await.is_none());
 }
 
 #[tokio::test]
@@ -108,9 +108,9 @@ async fn custom_file_name_is_honored() {
         None,
     );
 
-    let seg = resolve(&*ctx, "CUSTOM.md").await.unwrap();
+    let seg = resolve(&ctx, "CUSTOM.md").await.unwrap();
     assert!(seg.body.contains("自定义文件名人格"));
     // 默认文件名不该读到内容（因为只写了 CUSTOM.md）
     let ctx2 = ctx_with(Some(agent.path()), None, "AGENTS.md", None, None);
-    assert!(resolve(&*ctx2, "AGENTS.md").await.is_none());
+    assert!(resolve(&ctx2, "AGENTS.md").await.is_none());
 }

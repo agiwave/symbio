@@ -25,9 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use symbio_plugin_api::PLUGIN_ID_HEARTBEAT;
 use symbio_plugin_api::{
-    CapabilityRow, DynVdfsProvider, Plugin, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason,
-    CAPABILITY_VISITOR, OPTION_VISITOR, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
+    CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, CAPABILITY_VISITOR,
+    OPTION_VISITOR, TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS,
 };
 use tokio::sync::RwLock;
 
@@ -144,15 +144,17 @@ impl HeartbeatPlugin {
         (wake, self.stopping.load(Ordering::Acquire))
     }
 
-    /// 本作用域的 VDFS 视图（经容器）。取不到 = 容器已释放 = 本轮无事可做。
-    pub(crate) fn provider(&self) -> Option<DynVdfsProvider> {
-        let parent = self.parent.as_ref().and_then(Weak::upgrade)?;
-        parent.get_vfs_provider()
+    /// 本作用域的容器（经父引用）。取不到 = 容器已释放 = 本轮无事可做。
+    ///
+    /// 对容器的 VDFS 访问走「route + Action」装配（`vdfs_call`），容器不再是
+    /// provider。
+    pub(crate) fn parent_plugin(&self) -> Option<Arc<dyn Plugin>> {
+        self.parent.as_ref().and_then(Weak::upgrade)
     }
 
     /// 父引用的一份拷贝：给「本轮合成的请求体」当宿主态用（见
     ///  裁决三——经容器取数**需要**一个
-    /// 宿主态承载访客表，`VdfsContext::empty()` 在容器转发下当场失败）。
+    /// 宿主态承载访客表，空 ctx 在容器转发下当场失败）。
     pub(crate) fn parent_handle(&self) -> Option<Weak<dyn Plugin>> {
         self.parent.clone()
     }

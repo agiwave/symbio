@@ -109,16 +109,15 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 't72');
       rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
-      const rootResp = await cli.invoke('vdfs/root', {});
+      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
       const inboxAddr = `${agentAddr}/inbox`;
-      const created = await cli.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto' } }),
-      });
+      const created = await cli.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto' } }) } });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       const searchHits = async (path) =>
@@ -133,17 +132,17 @@ export default defineCase(
       // 配置键也有装配期投影的身份键（`plugin_provider` / `plugin_name`…，t17 ①），
       // 整文件重写会把身份键洗掉 ⇒ manifest 校验 400。改一行 = 前端表单保存的同款语义。
       const cfgAddr = `${root.replace(/\/+$/, '')}/web/PLUGIN.yml`;
-      const cur = (await cli.invoke('vdfs/read', { path: cfgAddr })).body?.data?.text ?? '';
+      const cur = (await cli.vdfsInvoke(cfgAddr, 'vdfs.read')).body?.data?.text ?? '';
       assert(cur.includes('tavily_api_key'), `原 PLUGIN.yml 应含 tavily_api_key（实际: ${cur.slice(0, 300)}）`);
       // `vdfs/read` 对 `ext=form` 回 **pretty JSON**（YAML 只是落盘形态，见
       // `PluginConfigFile::read`）⇒ 按改一行 = 前端表单保存的同款语义，只动
       // `tavily_api_key` 一个键（JSON.parse 后改值再序列化，身份键原样保留）。
       const cfgObj = JSON.parse(cur);
       cfgObj.tavily_api_key = '';
-      const w = await cli.invoke('vdfs/write', {
-        path: cfgAddr,
-        text: JSON.stringify(cfgObj, null, 2),
-      });
+      const w = await cli.vdfsInvoke(
+        cfgAddr,
+        'vdfs.write',
+        { content: { text: JSON.stringify(cfgObj, null, 2) } });
       assertEq(w.status, 200, `写 PLUGIN.yml 应 200（实得 ${JSON.stringify(w)}）`);
 
       await runTurn(cli, rt, inboxAddr, '第二轮查一下');
@@ -204,7 +203,7 @@ export default defineCase(
 /** 往收件箱发一句，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。 */
 async function runTurn(cli, rt, inboxAddr, text) {
   const mark = rt.agentChanges().length;
-  const w = await cli.invoke('vdfs/write', { path: inboxAddr, text });
+  const w = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text } });
   assertEq(w.status, 200, `写收件箱「${text}」：${JSON.stringify(w.body)?.slice(0, 300)}`);
   await waitFor(
     () => {

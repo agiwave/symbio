@@ -33,8 +33,8 @@ impl: done
 
 会话域因此只剩**两条**路由：`chat/send`（发言 / 编排）与 `chat/abort`（控制）——
 且 `chat/send` 本身也只是「往收件箱写一条」的薄包装（§5.3），用户消息只有这一个入口。
-「会话在不在」这类问题走**进程内纯接口探测**：`Plugin::get_vfs_provider` 取
-provider，`stat("<挂载名>/<aid>")` 判 `attributes.message_count`——既不占一条路由，
+「会话在不在」这类问题走**一次 vdfs 动作**：对 `<根>/agent/<aid>` 发 `vdfs.stat`，
+判回包节点里的 `attributes.message_count`——既不占一条专用路由，
 也不必为回答「在不在」读回整份历史。实时面只有 `kind = "vdfs"` 一条频道。
 
 ---

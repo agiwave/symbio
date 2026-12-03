@@ -13,7 +13,7 @@
 //! ## 地址规则
 //!
 //! 进入本层的地址已是「确认非虚拟」的那一半，坐标系是**会话工作目录**
-//! （[`VDFS_PARAM_WORKDIR`]，由访问层透传；缺失即 `Internal`——那是接线错误）：
+//! （[`WORKDIR`]，由编排方 / 宿主注入请求 ctx；缺失即 `Internal`——那是接线错误）：
 //!
 //! - `""` / `"."` = 工作目录根；
 //! - `README.md`、`src/main.rs` = 工作目录相对；
@@ -27,17 +27,17 @@
 //! 见 [`FsPolicy`]：路径黑名单 + `..` 穿越拒绝 + 符号链接复验，另有读大小 /
 //! 列目录条数上限。这些是**物理层专有**的规则，虚拟层没有对应物。
 
-use async_trait::async_trait;
 use base64::Engine as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex as StdMutex, OnceLock};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use symbio_plugin_api::{
-    vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within, VdfsAccess, VdfsContent,
-    VdfsContext, VdfsError, VdfsNode, VdfsProvider, VdfsResult, VdfsValidationError,
-    VdfsWriteResponse, VDFS_PARAM_WORKDIR,
+    respond, respond_empty, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
+    ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginPayload, SymbioKey, VdfsAccess, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem,
+    VdfsListRequest, VdfsNode, VdfsResult, VdfsValidationError, VdfsWriteRequest,
+    VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, WORKDIR,
 };
-use symbio_plugin_api::{VdfsRequest, VdfsResponse};
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Mutex;
 
@@ -210,19 +210,18 @@ impl FsPolicy {
 
 // ==================== 地址解析 ====================
 
-/// 工作目录基准
-fn workdir(ctx: &VdfsContext) -> VdfsResult<PathBuf> {
-    let raw = ctx.param_str(VDFS_PARAM_WORKDIR).ok_or_else(|| {
+/// 工作目录基准：从请求 ctx 直接读（`WORKDIR` 由编排方 / 宿主注入）。
+fn workdir(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<PathBuf> {
+    let raw = ctx.get(WORKDIR).ok_or_else(|| {
         VdfsError::internal(format!(
-            "缺少 {VDFS_PARAM_WORKDIR} 参数（访问层未透传工作目录）"
+            "缺少 {}（请求上下文未携带工作目录）",
+            WORKDIR.name()
         ))
     })?;
     if raw.is_empty() {
-        return Err(VdfsError::internal(format!(
-            "{VDFS_PARAM_WORKDIR} 参数为空"
-        )));
+        return Err(VdfsError::internal(format!("{} 为空", WORKDIR.name())));
     }
-    Ok(PathBuf::from(shellexpand::tilde(raw).into_owned()))
+    Ok(PathBuf::from(shellexpand::tilde(&raw).into_owned()))
 }
 
 /// 地址 → 真实路径。
@@ -575,10 +574,10 @@ async fn nearest_existing_ancestor(target: &Path) -> VdfsResult<PathBuf> {
 
 /// 磁盘上的真实文件树（工作目录为根）。
 ///
-/// 实现 [`VdfsProvider`] 只为复用同一套分发与组合逻辑（`edit` / `search` 由
-/// 访问层组合而成，不区分虚拟与物理）；它**不注册为挂载点**，因此
-/// `label` / `order` / 根节点的 `new_type` 这些「被合成进 `.vdfsv2` 时才有人读」的
-/// 声明在这里没有意义，一律不覆盖。
+/// 只出**原子动作**（list / stat / read / write / delete / mkdir），经 [`Self::call`]
+/// 被统一门面按地址分流调用；组合操作（edit / search / tree）在访问层组合，
+/// 不区分虚拟与物理。它**不参与 `.vdfsv2` 的目录合成**，`label` / `order` /
+/// 根节点的 `new_type` 这些「被合成进资源树时才有人读」的声明在这里没有意义。
 pub struct PhysicalFs {
     policy: FsPolicy,
 }
@@ -701,40 +700,53 @@ impl PhysicalFs {
     }
 }
 
-/// 唯一入口 `dispatch`：按请求变体落到各私有操作上；地址（`path`）是独立参数，
-/// 分发先按 path 定位、再按操作落地。
-#[async_trait]
-impl VdfsProvider for PhysicalFs {
-    async fn dispatch(
+impl PhysicalFs {
+    /// 唯一入口：按动作分发到各私有操作上；地址（`addr`）是独立参数，
+    /// 分发先按地址定位、再按动作落地。动作标识与载荷都在 ctx 上。
+    pub async fn call(
         &self,
-        ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        action: &str,
+        addr: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
         // 原子替换避免 readers 撞上原地截断；同一把进程锁也串行化写、导入式删除与读。
         let _io_guard = io_lock().lock().await;
-        match req {
-            VdfsRequest::List { .. } => Ok(VdfsResponse::list(self.do_list(ctx, path).await?)),
-            VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.do_stat(ctx, path).await?)),
-            VdfsRequest::Read => Ok(VdfsResponse::Read(self.do_read(ctx, path).await?)),
-            VdfsRequest::Write { content } => Ok(VdfsResponse::Write(
-                self.do_write(ctx, path, &content).await?,
-            )),
-            VdfsRequest::Delete { recursive } => {
-                self.do_delete(ctx, path, recursive).await?;
-                Ok(VdfsResponse::Unit)
+        match action {
+            VdfsListRequest::ACTION_KEY => respond(
+                &self
+                    .do_list(ctx, addr)
+                    .await?
+                    .into_iter()
+                    .map(|node| VdfsItem {
+                        path: String::new(),
+                        node,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            ACTION_VDFS_STAT => respond(&self.do_stat(ctx, addr).await?),
+            ACTION_VDFS_READ => respond(&self.do_read(ctx, addr).await?),
+            VdfsWriteRequest::ACTION_KEY => {
+                let req = ctx.payload::<VdfsWriteRequest>().unwrap_or_default();
+                respond(&self.do_write(ctx, addr, &req.content).await?)
             }
-            VdfsRequest::Mkdir => {
-                self.do_mkdir(ctx, path).await?;
-                Ok(VdfsResponse::Unit)
+            VdfsDeleteRequest::ACTION_KEY => {
+                let req = ctx.payload::<VdfsDeleteRequest>().unwrap_or_default();
+                self.do_delete(ctx, addr, req.recursive).await?;
+                respond_empty()
             }
-            _ => Err(VdfsError::NotImplemented),
+            ACTION_VDFS_MKDIR => {
+                self.do_mkdir(ctx, addr).await?;
+                respond_empty()
+            }
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
-}
 
-impl PhysicalFs {
-    async fn do_list(&self, ctx: &VdfsContext, path: &str) -> VdfsResult<Vec<VdfsNode>> {
+    async fn do_list(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<Vec<VdfsNode>> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let resolved = self.guard_read(&base, &target, path).await?;
@@ -777,7 +789,11 @@ impl PhysicalFs {
         Ok(nodes)
     }
 
-    async fn do_stat(&self, ctx: &VdfsContext, path: &str) -> VdfsResult<VdfsNode> {
+    async fn do_stat(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<VdfsNode> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let resolved = self.guard_read(&base, &target, path).await?;
@@ -806,7 +822,11 @@ impl PhysicalFs {
         Ok(node)
     }
 
-    async fn do_read(&self, ctx: &VdfsContext, path: &str) -> VdfsResult<VdfsContent> {
+    async fn do_read(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<VdfsContent> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let resolved = self.guard_read(&base, &target, path).await?;
@@ -847,7 +867,7 @@ impl PhysicalFs {
 
     async fn do_write(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<VdfsWriteResponse> {
@@ -942,7 +962,12 @@ impl PhysicalFs {
         })
     }
 
-    async fn do_delete(&self, ctx: &VdfsContext, path: &str, recursive: bool) -> VdfsResult<()> {
+    async fn do_delete(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+        recursive: bool,
+    ) -> VdfsResult<()> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         // 删除不能沿用读守卫：读允许解析后仍在策略内的链接，删除必须拒绝链接本身。
@@ -987,7 +1012,7 @@ impl PhysicalFs {
         Ok(())
     }
 
-    async fn do_mkdir(&self, ctx: &VdfsContext, path: &str) -> VdfsResult<()> {
+    async fn do_mkdir(&self, ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<()> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let resolved = self.guard_write(&base, &target).await?;

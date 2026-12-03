@@ -19,13 +19,16 @@ use super::fixture;
 use super::{
     memory_render_segment, MemoryFile, MemoryInjection, MemoryNodeSpec, MemorySegmentSpec,
 };
-use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::{
-    DynVdfsProvider, VdfsAccess, VdfsContext, VdfsError, VdfsProvider, VdfsRequest, VdfsResponse,
-    VdfsResult,
+    Plugin, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
+    PluginSimpleRequest, VdfsAccess, VdfsError,
 };
 use tempfile::TempDir;
+
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
+}
 
 /// 测试用**合成文件名**：本模块不认识任何真实层的名字，用例自己带一个。
 const FILE_NAME: &str = "NOTES.md";
@@ -107,27 +110,31 @@ async fn missing_file_reads_as_empty_not_as_error() {
     assert_eq!(m.size().await, 0);
 }
 
-/// 最小 provider：任何请求都报「节点不存在」，专门验证「没写过 = 空串」的读语义。
+/// 最小作用域插件：任何 vdfs 动作都报「节点不存在」，专门验证「没写过 = 空串」的读语义。
 /// 回归自：曾把 NotFound 当错误往外抛，导致每次首次读取都进收集期错误桶、
 /// 工作区腿的空内容提示永远出不来。
-struct NotFoundProvider;
+struct NotFoundPlugin;
 
-#[async_trait]
-impl VdfsProvider for NotFoundProvider {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        _path: &str,
-        _req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        Err(VdfsError::not_found("故意不存在"))
+#[async_trait::async_trait]
+impl Plugin for NotFoundPlugin {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("not-found-fixture", "not-found-fixture")
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        Err(VdfsError::not_found("故意不存在").into())
     }
 }
 
 #[tokio::test]
 async fn vdfs_missing_file_reads_as_empty_not_as_error() {
     let m = MemoryFile::via(
-        Some(Arc::new(NotFoundProvider) as DynVdfsProvider),
+        Some(Arc::new(NotFoundPlugin) as Arc<dyn Plugin>),
+        vctx(),
         FILE_NAME,
         1024,
         256,

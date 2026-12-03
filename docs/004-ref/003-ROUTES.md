@@ -25,7 +25,7 @@ lists: [route-contracts=owner]
 | `classify/decide` | `agent`（编排层） | `Verdict` | 契约 `DecideRequest` / `Verdict` 见 `symbio_platform::sdk::dialog`；不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环 |
 | `compose/wording` | `agent`（编排层） | `String` | 空串 = 没有对话面文本（平凡值），调用方据此不写节点 |
 | `event_bus/ping` | 仓内无调用方 | pong + 当前订阅数 | 存活探测 |
-| `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs/watch` 配对（曾漏后者） |
+| `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs.watch` 动作配对（曾漏后者） |
 | `gateway/status` | 前端（进程内 route，不经 HTTP） | 运行状态 JSON | `gateway/*` 显式排除于只读白名单 |
 | `home/get_homedir` | 前端（`services/home.ts`） | `home_get_homedir::Response` | 只读；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
@@ -66,7 +66,7 @@ lists: [route-contracts=owner]
 
 ### 配置管理（**没有配置路由**）
 
-配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs/read` / `vdfs/write`——与其它资源同一条链路、同一套寻址；但配置写入只接受可信宿主注入的 `VdfsCaller::Manager`，Model 与缺失调用身份的请求一律拒绝。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-VDFS前端页面规范.md) §3 地址模型）。
+配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs.read` / `vdfs.write` 动作——与其它资源同一条链路、同一套寻址；但配置写入只接受可信宿主注入的 `VdfsCaller::Manager`，Model 与缺失调用身份的请求一律拒绝。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-VDFS前端页面规范.md) §3 地址模型）。
 
 `<根>/plugin_manager/<插件名>` 是配置管理视图的**寻址别名**，不是第二条路由协议：
 读取与写入均转发到该插件的 `PLUGIN.yml`，读取额外叠加只用于呈现的装配态投影键。该别名
@@ -74,7 +74,7 @@ lists: [route-contracts=owner]
 
 ### 资源（VDFS）
 
-资源型插件**不提供任何资源类私有路由**：其资源统一经 VDFS 寻址（`<根>/<插件名>/…`）。**操作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（源码 `crates/symbio-plugin-vdfs/src/protocol.rs::VDFS_OPS`，有测试锁计数）——本文不抄那份清单。每个 `<根>` 子目录由对应插件自己的 `impl VdfsProvider` 提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点 / §8 一致性要求）。
+资源型插件**不提供任何资源类私有路由**：其资源统一经 VDFS 寻址（`<根>/<插件名>/…`）。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/vdfs_*.rs`，无参动作为 `ACTION_VDFS_*` 常量）——本文不抄那份清单。每个 `<根>` 子目录由对应插件**在自己的 `route` 上应答 vdfs 动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点 / §8 一致性要求）。
 
 ---
 
@@ -94,7 +94,7 @@ lists: [route-contracts=owner]
 >
 > **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的会话也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
 >
-> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是会话 metadata（`vdfs/write(<根>/agent/<id>, { create: true })` upsert），消费链的回退顺序是「调用级 → 会话 metadata → 默认值」（[DE-012](../003-design/012-会话输入与地址.md "DE-012-会话输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
+> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是会话 metadata（对 `<根>/agent/<id>` 发 `vdfs.write` 动作、`create: true` upsert），消费链的回退顺序是「调用级 → 会话 metadata → 默认值」（[DE-012](../003-design/012-会话输入与地址.md "DE-012-会话输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
 >
 > `stats` 的读数只能调已有的投影、不得另写一份统计口径
 > （[DE-016](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") §4 的复算判据）；实现见 [`crates/symbio-plugin-agent/src/stats.rs`](../../crates/symbio-plugin-agent/src/stats.rs)。
@@ -106,9 +106,9 @@ lists: [route-contracts=owner]
 ### 聊天流程
 
 ```
-1. vdfs/write(<根>/agent/<id>/inbox, 纯文本) → 入队（受理即返回）
+1. 对 `<根>/agent/<id>/inbox` 发 `vdfs.write`（纯文本）→ 入队（受理即返回）
 2. 空间空闲时自行消费该条，派发 loop/<id> 的 Action("run_turn")（见下节）
-3. 下行：event_bus/subscribe + vdfs/watch(<根>/agent) 收 vdfs 频道
+3. 下行：event_bus/subscribe + 对 `<根>/agent` 发 `vdfs.watch` 收 vdfs 频道
  帧类型:
  - 会话节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
  - 消息节点 <…>/message/<mid>：delta 追加 / content 替换 / status = removed
@@ -208,7 +208,7 @@ skills/<name>/
 
 ## MCP 插件
 
-**本插件无自有路由，也不设配置文档**——配置就是它的资源树。Server 清单与详情不设私有路由：注册 / 列举 / 启停 / 连通性自检一律经 `<根>/mcp`（一个 server = 一个目录，主文件 `server.json`），「测试连接」是节点动作 `vdfs/action { action: "test" }`。
+**本插件无自有路由，也不设配置文档**——配置就是它的资源树。Server 清单与详情不设私有路由：注册 / 列举 / 启停 / 连通性自检一律经 `<根>/mcp`（一个 server = 一个目录，主文件 `server.json`），「测试连接」是 `vdfs.action` 动作（`{ action: "test" }`）。
 
 ### MCP 配置
 
@@ -228,13 +228,13 @@ mcp_servers:
 
 > 六条静态路由的契约见上表。本插件是**对外通道**：这些路由仓内没有调用方，但网关会把外部请求里的 `path` 原样转发给容器 `route`，所以它们是**对外开放接口**，不是死代码。
 
-> 本插件挂载 `<根>/telegram`，内容就是一份配置文档 `<根>/telegram/PLUGIN.yml`（`ext = form`），读写走 `vdfs/read` / `vdfs/write`。
+> 本插件挂载 `<根>/telegram`，内容就是一份配置文档 `<根>/telegram/PLUGIN.yml`（`ext = form`），读写走 `vdfs.read` / `vdfs.write` 动作。
 
 ---
 
 ## 入站网关端点
 
-HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关")），外部客户端与 route_v2 同构接入插件树。四类端点：`POST /api/v1/invoke`（对齐 `route_v2`）、`WS /api/v1/ws`（首帧即请求体，此后双向 `PluginFrame`）、`GET /api/v1/events`（SSE，`event_bus/subscribe` 的只读包装，信封原样、仍需另走 `vdfs/watch`）、`GET /api/v1/health`。
+HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关")），外部客户端与 route_v2 同构接入插件树。四类端点：`POST /api/v1/invoke`（对齐 `route_v2`）、`WS /api/v1/ws`（首帧即请求体，此后双向 `PluginFrame`）、`GET /api/v1/events`（SSE，`event_bus/subscribe` 的只读包装，信封原样、仍需另发 `vdfs.watch` 动作）、`GET /api/v1/health`。
 
 令牌只走 `Authorization: Bearer`；浏览器 WS 经 `Sec-WebSocket-Protocol: symbio.v1, bearer.<token>` 携带（握手只回选 `symbio.v1`）。查询串令牌不被接受。`POST /api/v1/invoke` 可带 `Idempotency-Key`：分派前登记，TTL 内重复回 409，失败释放（语义见 [入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关") §5.1.1）；SSE 在只读模式下拒绝（§5.5）。
 
@@ -242,15 +242,15 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 挂载于 `worker`（Composite）之下，外部入站请求最终由 gateway 转发给父级 composite：自身唯一静态路由 `gateway/status`（契约见上表）。
 
-> 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs/write` →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。`gateway/*` 自身接口**恒走 native**（前端不经 HTTP 访问本插件）。
+> 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。`gateway/*` 自身接口**恒走 native**（前端不经 HTTP 访问本插件）。
 >
-> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（`vdfs/root`、事件订阅、会话域 VDFS 读/监听和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs/root|list|tree|stat|read|search`；`gateway/*` 显式排除，且 `vdfs/read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
+> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（`vdfs.root` 动作、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.root|list|tree|stat|read|search` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
 ---
 
 ## Plugin_manager 插件（插件管理）
 
-**本插件无自有路由**。清单与取值分别由 `<根>/plugin_manager` 的 `vdfs/list` / `vdfs/read` 承担。
+**本插件无自有路由**。清单与取值分别由 `<根>/plugin_manager` 上的 `vdfs.list` / `vdfs.read` 动作承担。
 
 它是本智能体**插件集合**的门面：清单 = **各插件交出来的配置条目 + 自有分区**（`appearance` / `about`）。前者由各插件在 `traverse` 里经 `capability_announce_configurable` 声明，容器用共享收集器收下并写回请求 ctx（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点）——因此**新增一个可配置插件不需要在本插件登记任何东西**；自有分区的数据在前端 store，`read` / `write` 对它们恒 `Forbidden`。
 

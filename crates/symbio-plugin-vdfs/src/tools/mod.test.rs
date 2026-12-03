@@ -5,28 +5,6 @@
 use super::*;
 
 use symbio_plugin_api::collectors::DefaultToolVisitor;
-use symbio_plugin_api::VDFS_PARAM_WORKDIR;
-use symbio_plugin_api::{
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
-};
-
-/// workdir 由宿主 ctx 翻译成 provider 参数；缺省时不带该键
-///
-/// 这是前端链路与工具链路**共用**的翻译（`host::call_params`），封装 provider
-/// 依赖它把工作目录透传给 local provider——契约若被破坏，本地相对路径立即失效。
-#[test]
-fn workdir_is_translated_to_param() {
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    assert!(super::super::host::call_params(&ctx).is_empty());
-
-    ctx.set(WORKDIR, "/tmp/ws".to_string());
-    assert_eq!(
-        super::super::host::call_params(&ctx)
-            .get(VDFS_PARAM_WORKDIR)
-            .and_then(|v| v.as_str()),
-        Some("/tmp/ws")
-    );
-}
 
 fn empty_provider() -> Arc<ToolVdfs> {
     Arc::new(ToolVdfs::new(Arc::new(DefaultToolVisitor::new())))
@@ -67,8 +45,8 @@ fn mutating_tools_declare_approval_targets_and_effects() {
 
 /// LLM 工具面固定名单：`vdfs_list` 保留逐层列举，递归树只存在于宿主协议。
 ///
-/// **没有 `vdfs_move`**：移动整条下线了（见 `VdfsRequest` 的「没有 `Move`」一节）
-/// ——核心层不收「两个地址」的操作，要用移动由外层组合，当前外层没提供。
+/// **没有 `vdfs_move`**：移动整条下线了（`vdfs.*` 动作契约里没有带第二个地址的
+/// 请求）——核心层不收「两个地址」的操作，要用移动由外层组合，当前外层没提供。
 #[test]
 fn tools_cover_all_ops() {
     let names: Vec<String> = vdfs_tools(empty_provider())

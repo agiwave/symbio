@@ -9,16 +9,16 @@
 //! 插件校验成员资格。
 
 use super::round::CHAT_ROOM_ID;
-use crate::plugin::{root_addr, route_json, AgentPlugin};
+use crate::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::routes::ROUTE_VDFS_ACTION;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
     PortInput, PortOutcome, BOUND_AGENT_ID,
 };
+use symbio_plugin_api::{VdfsActionRequest, VdfsActionResult};
 
 pub struct ChatSendTool {
     plugin: Weak<AgentPlugin>,
@@ -148,24 +148,22 @@ impl ChatSendTool {
         let root = root_addr(&router, &ctx)
             .await
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
-        let data = route_json(
+        let result = super::call_vdfs::<VdfsActionResult>(
             &router,
             &ctx,
-            ROUTE_VDFS_ACTION,
-            "agent-chat-send",
-            json!({
-                "path": format!("{root}/chat/{room_id}"),
-                "action": "send",
-                "payload": {
+            &format!("{root}/chat/{room_id}"),
+            VdfsActionRequest {
+                action: "send".to_string(),
+                payload: Some(json!({
                     "text": text,
                     "principal_id": principal,
                     "quote": quote,
                     "mentions": mentions,
-                }
-            }),
+                })),
+            },
         )
         .await
         .map_err(PluginError::InternalError)?;
-        Ok(data.get("data").cloned().unwrap_or(Value::Null))
+        Ok(result.data.unwrap_or(Value::Null))
     }
 }

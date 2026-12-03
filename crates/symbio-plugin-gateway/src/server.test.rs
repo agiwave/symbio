@@ -5,7 +5,9 @@ use super::*;
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::Duration;
-use symbio_plugin_api::{PluginError, PluginFrame, PluginInvokeResponse, PluginMeta};
+use symbio_plugin_api::{
+    ActionRequest, PluginError, PluginFrame, PluginInvokeResponse, PluginMeta,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::Mutex;
@@ -105,21 +107,32 @@ impl Plugin for RecordingRouter {
 async fn invoke_enforces_readonly_and_marks_model_caller() {
     let router = RecordingRouter::new();
     let ingress = GatewayIngress::new(router.clone(), true);
-    let message = |path: &str| PluginMessageWire {
+    // 动作标识住在 metadata 上：只读白名单按它判读写，载荷判不出。
+    let message = |path: &str, action: &str| PluginMessageWire {
         metadata: json!({
             "path": path,
+            symbio_plugin_api::PLUGIN_ACTION_KEY: action,
             VDFS_CALLER.name(): "manager",
         }),
         payload: json!({}),
     };
 
     assert!(ingress
-        .invoke(message("vdfs/write"), CancellationToken::new())
+        .invoke(
+            message(
+                "vdfs/write",
+                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY
+            ),
+            CancellationToken::new()
+        )
         .await
         .is_err());
     assert!(router.calls.lock().await.is_empty());
     assert!(ingress
-        .invoke(message("vdfs/root"), CancellationToken::new())
+        .invoke(
+            message("vdfs/root", symbio_plugin_api::ACTION_VDFS_ROOT),
+            CancellationToken::new()
+        )
         .await
         .is_ok());
     let calls = router.calls.lock().await;
@@ -128,7 +141,10 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert_eq!(calls[0].1, Some(VdfsCaller::Model));
     drop(calls);
     assert!(ingress
-        .invoke_trusted(message("vdfs/list"), CancellationToken::new())
+        .invoke_trusted(
+            message("vdfs/list", symbio_plugin_api::VdfsListRequest::ACTION_KEY),
+            CancellationToken::new()
+        )
         .await
         .is_ok());
 }

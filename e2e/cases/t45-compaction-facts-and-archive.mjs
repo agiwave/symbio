@@ -198,12 +198,12 @@ export default defineCase(
       const cli = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
-        const rootPath = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+        const rootPath = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
 
         const readLeaf = async (what) => {
-          const resp = await cli.invoke('vdfs/read', { path: agentAddr });
+          const resp = await cli.vdfsInvoke(agentAddr, 'vdfs.read');
           assertEq(resp.status, 200, `${what} 应成功（${JSON.stringify(resp.body)?.slice(0, 300)}）`);
           const text = resp.body?.data?.text;
           assert(

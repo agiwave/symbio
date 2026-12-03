@@ -44,9 +44,9 @@ pub use declarations::DeclarationsDecl;
 // `#[macro_export]` 宏固定挂在 crate 根。这里整块转回 `sdk` 之下：平台的每一样东西都在
 // `symbio_platform::<子模块>::…` 之下可寻，门面与调用点不必记「哪些在根上」。
 pub use crate::{
-    impl_config_mount_vdfs, plugin_debug, plugin_error, plugin_info, plugin_warn, submit_behavior,
-    submit_context_provider, submit_contributor, submit_declarations, submit_fact_source_opener,
-    submit_object_creator, submit_reports, submit_retriever, submit_row,
+    plugin_debug, plugin_error, plugin_info, plugin_warn, submit_behavior, submit_context_provider,
+    submit_contributor, submit_declarations, submit_fact_source_opener, submit_object_creator,
+    submit_reports, submit_retriever, submit_row,
 };
 
 pub mod actors;

@@ -196,20 +196,19 @@ export default defineCase(
 
     /** 建会话 + 投一条消息（**唯一输入入口**：写收件箱） */
     const send = async ({ cli, hd, aid }) => {
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
-      const created = await cli.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({
+      const created = await cli.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
-        }),
-      });
+        }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: ASK });
+      const w = await cli.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: ASK } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
@@ -222,12 +221,12 @@ export default defineCase(
      * 轮末（`status !== 'working'`）才是稳定形态，末轮正文是它的最后一条消息。
      */
     const waitDone = async ({ cli, aid }) => {
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentPath = `${root.replace(/\/+$/, '')}/agent/${aid}`;
       await waitFor(
         async () => {
-          const node = (await cli.invoke('vdfs/stat', { path: agentPath })).body?.data;
+          const node = (await cli.vdfsInvoke(agentPath, 'vdfs.stat')).body?.data;
           if (!node || node.status === 'working') return false;
           return ((await readAgentMessages(cli, aid)) ?? []).some(
             (m) => m.content === '两轮工具都跑完了。',

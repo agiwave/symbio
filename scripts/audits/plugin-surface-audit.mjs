@@ -233,7 +233,7 @@ export const WHITELIST_BASELINE = 0
 // 118 → 117（``）：`TaskVocab` 的唯一生产消费方是 task，类型与常量归位插件，
 // 删除 SDK 文件与门面转出；模块级转发保持 13，门面生产行数 1272 → 1271。
 // 117 → 115：subagent 插件退场，`AgentPermissions` / `SCOPE_TWIN` 随最后一个生产消费方删除。
-export const SDK_BASELINE = 115
+export const SDK_BASELINE = 114
 
 /**
  * 契约臂基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
@@ -247,8 +247,19 @@ export const SDK_BASELINE = 115
  * 各写一份就会漂移（`shared-name-audit` 的 SV-001 首次抓到），与 `SEG_MESSAGES`
  * 同一判据（纯路径段字面量，≥2 个扩展消费方）；门面转出块以 `rustfmt::skip`
  * 单行承载，facade-loc 基线净零。
+ * 32 → 67（`vdfs-router` 批）：VDFS 从「协议路径信封」改为「地址 + 动作」后，
+ * 一动作一契约落 `symbio-platform/src/contract/vdfs_*.rs` 并经契约臂转出——
+ * 7 个带参动作的请求契约、5 个动作响应形状、6 个无参动作的 key-only 常量，
+ * 加 `RoomNotice`（chat 房间通知）与 `ProjectToolsRequest`（模型工具投影），
+ * 全部有 ≥2 个跨插件消费方（前端 / LLM 工具 / 网关 / agent / heartbeat / cli）。
+ * 这是把原先散在 `kernel/vdfs/request.rs` 与各插件 `VDFS_OPS` 处的形状收拢到
+ * 唯一 owner 的**搬迁**，不是新增机制面；同批从内核与插件删掉的同名面见 diff。
+ * 67 → 68：只剩插件侧**真在引用**的动作标识——`ACTION_VDFS_WRITE`（心跳 / 子代理的
+ * 收件箱写入口）、`ACTION_VDFS_ACTION`（子代理动作桥）与无参动作的六个 key-only 常量；
+ * 另外五个 `ACTION_VDFS_{DELETE,EDIT,LIST,SEARCH,TREE}` 没有插件消费方（插件走请求
+ * 类型的 `ACTION_KEY`），已从转出块删除，HS-003 零空转。
  */
-export const CONTRACT_BASELINE = 32
+export const CONTRACT_BASELINE = 68
 
 /**
  * 语法臂基线：**只许不涨**（）。

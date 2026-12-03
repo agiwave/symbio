@@ -35,23 +35,6 @@ fn error_translation_roundtrip() {
     );
 }
 
-/// provider 侧取回宿主句柄：类型匹配给 `Some`，不匹配报 InternalError
-#[test]
-fn host_ctx_downcasts_invoke_request() {
-    use crate::kernel::plugin::PluginSimpleRequest;
-    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    let vctx = vdfs_context(&host);
-    let back = vdfs_host_ctx(&vctx).expect("应取回宿主句柄");
-    assert!(Arc::ptr_eq(&host, &back));
-
-    // 宿主句柄不可 `Debug`，故不能用 `unwrap_err`（它要求 Ok 侧可 Debug）
-    let err = match vdfs_host_ctx(&VdfsContext::new(1u8)) {
-        Ok(_) => panic!("宿主类型不匹配时应报错"),
-        Err(e) => e,
-    };
-    assert_eq!(err.code(), "INTERNAL_ERROR");
-}
-
 /// 同一路径重复订阅：计数累加，取消一次仍在（其余订阅者不受影响）
 #[tokio::test]
 async fn repeated_watch_on_same_path_is_counted() {

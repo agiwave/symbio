@@ -40,8 +40,9 @@
 
 use super::family;
 use crate::kernel::capability::CapabilityMeta;
+use crate::kernel::plugin::Plugin;
 use crate::kernel::present::DetailField;
-use crate::kernel::vdfs::{VdfsItem, VdfsProvider};
+use crate::kernel::vdfs::VdfsItem;
 use std::any::Any;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -129,7 +130,8 @@ struct ModelEntry;
 struct PromptPayload(String);
 
 /// 挂载行的载荷：一个 provider；根位在 [`CapabilityRow`] 上。
-struct MountPayload(Arc<dyn VdfsProvider>);
+/// 根行载荷：**服务 `<根>` 的那一个插件**（route 即它的 VDFS 资源面）。
+struct MountPayload(Arc<dyn Plugin>);
 
 /// 选项行的载荷：字段与排序号。
 ///
@@ -232,8 +234,8 @@ impl CapabilityRow {
     ///
     /// 根没有调用方给的名字（它不是某个插件的目录），行名由本构造函数填保留值；
     /// 读侧一律按 [`Self::active`] 找，不按名找。
-    pub fn mount_root(provider: Arc<dyn VdfsProvider>) -> Self {
-        Self::new(family::MOUNT, MOUNT_ROOT_ROW, MountPayload(provider), true)
+    pub fn mount_root(plugin: Arc<dyn Plugin>) -> Self {
+        Self::new(family::MOUNT, MOUNT_ROOT_ROW, MountPayload(plugin), true)
     }
 
     /// 这一行属于哪一族。
@@ -277,8 +279,8 @@ impl CapabilityRow {
         self.payload::<ConfigurablePayload>().map(|p| &p.0)
     }
 
-    /// 取 VDFS 挂载点（或根）；非挂载族为 `None`。
-    pub fn vdfs(&self) -> Option<&Arc<dyn VdfsProvider>> {
+    /// 取 VDFS 根插件（或根）；非挂载族为 `None`。
+    pub fn vdfs(&self) -> Option<&Arc<dyn Plugin>> {
         self.payload::<MountPayload>().map(|p| &p.0)
     }
 

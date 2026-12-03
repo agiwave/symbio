@@ -2,8 +2,9 @@
 
 use super::*;
 use symbio_plugin_api::{
-    vdfs_context, PluginInvokeRequestExt, PluginSimpleRequest, VdfsCaller, VdfsContent,
-    VdfsProvider, VdfsRequest, PLUGIN_FILE, VDFS_CALLER,
+    payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsListRequest, VdfsWriteRequest, PLUGIN_FILE,
+    VDFS_CALLER,
 };
 use tempfile::TempDir;
 
@@ -14,14 +15,26 @@ fn plugin(tmp: &TempDir, config: UiPrefsConfig) -> Arc<UiPrefsPlugin> {
     ))
 }
 
-fn vctx() -> symbio_plugin_api::VdfsContext {
-    vdfs_context(&(Arc::new(PluginSimpleRequest::new(None, None)) as Arc<dyn PluginInvokeRequest>))
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-fn manager_vctx() -> symbio_plugin_api::VdfsContext {
+fn manager_vctx() -> Arc<dyn PluginInvokeRequest> {
     let host = Arc::new(PluginSimpleRequest::new(None, None)) as Arc<dyn PluginInvokeRequest>;
     host.set(VDFS_CALLER, VdfsCaller::Manager);
-    vdfs_context(&host)
+    host
+}
+
+/// route + Action 信封下发起一次 vdfs 调用（测试侧垫片，语义与旧 dispatch 同形）。
+async fn vdfs(
+    p: &Arc<UiPrefsPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    p.clone().route(path.to_string(), sub).await
 }
 
 /// 挂载根下恒为一份配置文档（普通文件形态，ext = form）
@@ -30,12 +43,12 @@ async fn mount_serves_the_config_document() {
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, UiPrefsConfig::default());
 
-    let nodes = p
-        .dispatch(&vctx(), "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+    let nodes = payload_as::<Vec<VdfsItem>>(
+        vdfs(&p, &vctx(), "", VdfsListRequest::default())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes[0].node.name, PLUGIN_FILE);
     assert_eq!(
@@ -56,7 +69,7 @@ async fn write_updates_slot_and_persists() {
     value["font_size"] = serde_json::json!("large");
     value["volume"] = serde_json::json!(0.8);
     let content = VdfsContent::text(value.to_string()).with_mime("application/json");
-    p.dispatch(&ctx, PLUGIN_FILE, VdfsRequest::Write { content })
+    vdfs(&p, &ctx, PLUGIN_FILE, VdfsWriteRequest { content })
         .await
         .unwrap();
 
@@ -71,15 +84,12 @@ async fn write_updates_slot_and_persists() {
         "配置必须落盘，重启后可重建权威值"
     );
 
-    let text = p
-        .dispatch(&ctx, PLUGIN_FILE, VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap()
-        .as_text()
-        .unwrap_or_default()
-        .to_string();
+    let text =
+        payload_as::<VdfsContent>(vdfs(&p, &ctx, PLUGIN_FILE, ACTION_VDFS_READ).await.unwrap())
+            .unwrap()
+            .as_text()
+            .unwrap_or_default()
+            .to_string();
     assert!(text.contains("\"dark\""));
     assert!(text.contains("\"large\""));
 }
@@ -93,20 +103,18 @@ async fn config_mutation_requires_a_trusted_manager() {
         if let Some(caller) = caller {
             host.set(VDFS_CALLER, caller);
         }
-        let err = p
-            .dispatch(
-                &vdfs_context(&host),
-                PLUGIN_FILE,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(r#"{"theme":"dark"}"#),
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(err, symbio_plugin_api::VdfsError::Forbidden(_)),
-            "{err:?}"
-        );
+        let err = vdfs(
+            &p,
+            &host,
+            PLUGIN_FILE,
+            VdfsWriteRequest {
+                content: VdfsContent::text(r#"{"theme":"dark"}"#),
+            },
+        )
+        .await
+        .unwrap_err();
+        let kind = format!("{:?}", plugin_error_as_vdfs(err));
+        assert!(kind.contains("Forbidden"), "{kind}");
         assert_eq!(p.config.read().await.theme, "light");
         assert!(!tmp
             .path()
@@ -126,8 +134,7 @@ async fn invalid_write_is_rejected() {
     let mut value = serde_json::to_value(UiPrefsConfig::default()).unwrap();
     value["theme"] = serde_json::json!("neon");
     let content = VdfsContent::text(value.to_string()).with_mime("application/json");
-    assert!(p
-        .dispatch(&ctx, PLUGIN_FILE, VdfsRequest::Write { content })
+    assert!(vdfs(&p, &ctx, PLUGIN_FILE, VdfsWriteRequest { content })
         .await
         .is_err());
     assert_eq!(p.config.read().await.theme, "light");

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
-use serde_json::{json, Value};
+use serde_json::Value;
 use symbio_http::{clear_invoke_dispatcher, set_invoke_dispatcher, InvokeDispatcher};
 use symbio_platform::kernel::plugin::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
@@ -236,9 +236,6 @@ impl RuntimeHost {
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
         context.set(VDFS_CALLER, VdfsCaller::Manager);
-        context
-            .set_payload(json!({}))
-            .map_err(|error| error.to_string())?;
         let payload = self
             .root
             .clone()
@@ -254,9 +251,6 @@ impl RuntimeHost {
         let context = Arc::new(PluginSimpleRequest::new(None, None));
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
         context.set(VDFS_CALLER, VdfsCaller::Manager);
-        context
-            .set_payload(json!({}))
-            .map_err(|e| format!("构造事件订阅失败: {e}"))?;
         match self
             .root
             .clone()

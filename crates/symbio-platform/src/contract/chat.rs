@@ -37,6 +37,10 @@ pub struct AssistRequest {
     pub provider: Option<String>,
 }
 
+impl crate::kernel::plugin::ActionRequest for AssistRequest {
+    const ACTION_KEY: &'static str = "chat.assist";
+}
+
 /// 一次性问答的回复（`model.assist` 的应收载荷）。
 ///
 /// `text` 是正文；`reasoning` / `reasoning_id` 是执行体如实带回的思考段（没有思考

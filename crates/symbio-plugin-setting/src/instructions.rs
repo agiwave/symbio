@@ -24,13 +24,14 @@
 //!
 //! ## 只读：内容不在配置里
 //!
-//! 本模块经作用域 VDFS provider（`ctx[WORKSPACE_VDFS]` / `ctx[AGENT_VDFS]`）**现读**
-//! 文件正文，不提供写接口、不落地投影字段。文件名由 [`super::config`] 配，默认
-//! `AGENTS.md`。稳定指令归用户在其文件里维护，setting 只负责"读出来、给模型看"。
+//! 本模块经作用域插件句柄（`ctx[WORKSPACE_VDFS]` / `ctx[AGENT_VDFS]`）以 vdfs 动作
+//! 契约**现读**文件正文，不提供写接口、不落地投影字段。文件名由 [`super::config`] 配，
+//! 默认 `AGENTS.md`。稳定指令归用户在其文件里维护，setting 只负责"读出来、给模型看"。
 
+use std::sync::Arc;
 use symbio_plugin_api::{
-    DynVdfsProvider, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContext, VdfsRequest,
-    VdfsResponse, AGENT_VDFS, WORKSPACE_VDFS,
+    payload_as, vdfs_call, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContent,
+    ACTION_VDFS_READ, AGENT_VDFS, WORKSPACE_VDFS,
 };
 
 /// 【工作区指令】段名（收集器覆盖键）与标题
@@ -43,18 +44,20 @@ pub const AGENT_SEGMENT_TITLE: &str = "本智能体指令";
 
 /// 读取一条指令文件的正文（文件不存在 / 无作用域 / 空 → `None`）。
 ///
-/// 经作用域 provider 的相对地址读取：provider 的根已由宿主绑到工作区 / 智能体目录，
-/// 这里只给纯文件名（由配置给出，已校验无路径分隔符）。"还没写过"是正常状态——
+/// 经作用域插件的相对地址读取：根已由宿主绑到工作区 / 智能体目录，这里只给
+/// 纯文件名（由配置给出，已校验无路径分隔符）。"还没写过"是正常状态——
 /// 读不到就当作这一层不存在，不往收集期错误桶里塞东西。
-async fn read_instructions(provider: Option<DynVdfsProvider>, file_name: &str) -> Option<String> {
-    let provider = provider?;
-    let vctx = VdfsContext::new(());
-    let text = match provider.dispatch(&vctx, file_name, VdfsRequest::Read).await {
-        Ok(VdfsResponse::Read(content)) => content.text.unwrap_or_default(),
-        // 文件不存在 / 无作用域（provider 已 None）/ 是目录 → 这一层没有指令
-        _ => String::new(),
-    };
-    let text = text.trim().to_string();
+async fn read_instructions(
+    plugin: Option<Arc<dyn Plugin>>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    file_name: &str,
+) -> Option<String> {
+    let plugin = plugin?;
+    let resp = vdfs_call(&plugin, file_name, ACTION_VDFS_READ, ctx)
+        .await
+        .ok()?;
+    let content = payload_as::<VdfsContent>(resp).ok()?;
+    let text = content.text.unwrap_or_default().trim().to_string();
     if text.is_empty() {
         None
     } else {
@@ -76,9 +79,12 @@ pub struct InstructionSegment {
 ///
 /// 工作区级优先且覆盖智能体级：工作区级有内容就直接返回它，连智能体级都不读。
 /// 两级都没有 → `None`。
-pub async fn resolve(ctx: &dyn PluginInvokeRequest, file_name: &str) -> Option<InstructionSegment> {
+pub async fn resolve(
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    file_name: &str,
+) -> Option<InstructionSegment> {
     // 工作区级：就近优先。有内容即覆盖，不再看智能体级。
-    let ws = read_instructions(ctx.get(WORKSPACE_VDFS).flatten(), file_name).await;
+    let ws = read_instructions(ctx.get(WORKSPACE_VDFS).flatten(), ctx, file_name).await;
     if let Some(body) = ws {
         return Some(InstructionSegment {
             name: WORKSPACE_SEGMENT_NAME,
@@ -88,7 +94,7 @@ pub async fn resolve(ctx: &dyn PluginInvokeRequest, file_name: &str) -> Option<I
     }
 
     // 智能体级：工作区级缺席时的兜底。
-    let agent = read_instructions(ctx.get(AGENT_VDFS).flatten(), file_name).await;
+    let agent = read_instructions(ctx.get(AGENT_VDFS).flatten(), ctx, file_name).await;
     agent.map(|body| InstructionSegment {
         name: AGENT_SEGMENT_NAME,
         title: AGENT_SEGMENT_TITLE,

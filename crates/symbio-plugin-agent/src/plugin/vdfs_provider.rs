@@ -1,11 +1,14 @@
 //! 会话地址面的**路由、订阅与共享读值**。
 //!
 //! 职责：
-//! - [`symbio_platform::kernel::vdfs::provider::VdfsProvider::dispatch`] 是唯一入口：**先按 `path` 定位资源域，
-//!   再按 `req` 执行操作**——每个域各有一个 `*_at` 方法，dispatch 只做路由，不碰任何域内
-//!   读写。「这个地址归哪个域」的问题只在这一处有答案；域内怎么读写在各自的文件里：
+//! - [`AgentPlugin::handle_vdfs`] 是唯一入口（`route` 在 `payload_key()` 以 `vdfs.`
+//!   起头时整体转入）：**先按 `path` 定位资源域，再按动作执行操作**——每个域各有一个
+//!   `*_at` 方法，handle_vdfs 只做路由，不碰任何域内读写。「这个地址归哪个域」的问题
+//!   只在这一处有答案；域内怎么读写在各自的文件里：
 //!   目录面 [`vdfs_catalog`]、转写面 [`vdfs_messages`]、收件箱面 [`vdfs_inbox`]
 //!   （分文件的判据是「那一段错了谁会红」，各自的模块头写着它红的那一面）；
+//! - 线上动作（`payload_key()` + 契约载荷桶）与域内操作枚举 [`VdfsOp`] 的翻译、
+//!   以及域响应到线上载荷的装配，都收在本文件——契约形状不进域文件；
 //! - 本文件另带**跨域共用的读值**（`transcript_of` / `runtime_of` / `nodes_of_agents` …）
 //!   与订阅表（`watch` / `unwatch`）：它们服务的是「同一个值在几个域里长一样」，
 //!   红的是**几面同时**，因此留在路由这一处，不跟着域分散；
@@ -17,53 +20,135 @@
 use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::kernel::vdfs::{
-    VdfsChangeSink, VdfsContext, VdfsError, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse,
-    VdfsResult,
+use symbio_platform::kernel::plugin::ActionRequest;
+use symbio_platform::kernel::vdfs::{VdfsChangeSink, VdfsError, VdfsNode, VdfsResult};
+use symbio_plugin_api::{
+    respond, respond_empty, vdfs_from_plugin_error, VdfsActionRequest, VdfsActionResult,
+    VdfsCaller, VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest,
+    VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
+    ACTION_VDFS_WATCH, VDFS_CALLER, VDFS_SINK,
 };
-use symbio_plugin_api::vdfs_from_plugin_error;
 
-#[async_trait]
-impl VdfsProvider for AgentPlugin {
-    /// 唯一入口：**先按 `path` 定位资源域，再按 `req` 执行操作**。
+/// 域内操作枚举（线上动作的域内落点）。
+///
+/// 契约类型（`symbio_plugin_api` 的 `Vdfs*Request`）与 [`VdfsOp`] 的翻译只在
+/// 这一处：各域方法继续按枚举臂执行，线上形状不进域文件。带负载动作的载荷桶缺席时
+/// list / delete 按缺省处理（全量 / 非递归，与访问层转发语义一致）；write / action
+/// 的载荷就是操作语义本身，缺席 ⇒ 拒绝。
+pub(crate) enum VdfsOp {
+    List,
+    Stat,
+    Read,
+    Write {
+        content: VdfsContent,
+    },
+    Delete,
+    Mkdir,
+    Action {
+        action: String,
+        payload: Option<Value>,
+    },
+    Watch {
+        sink: VdfsChangeSink,
+    },
+    Unwatch,
+}
+
+/// 域响应（**线上形状的唯一装配点**收在 [`respond_vdfs`]）：
+/// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
+/// write → `VdfsWriteResponse`、action → `VdfsActionResult`、
+/// delete / mkdir / watch / unwatch → 空载荷。
+pub(crate) enum VdfsReply {
+    List(Vec<VdfsItem>),
+    Stat(VdfsNode),
+    Read(VdfsContent),
+    Write(VdfsWriteResponse),
+    Action(VdfsActionResult),
+    Unit,
+}
+
+impl VdfsReply {
+    /// 节点清单 → 域响应（元素按 `Into<VdfsItem>` 逐项转换）
+    pub(crate) fn list<I, T>(nodes: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<VdfsItem>,
+    {
+        Self::List(nodes.into_iter().map(Into::into).collect())
+    }
+}
+
+/// 线上动作（`payload_key()` + 载荷桶）→ 域内操作枚举。
+fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
+    match ctx.payload_key().as_deref() {
+        Some(VdfsListRequest::ACTION_KEY) => Ok(VdfsOp::List),
+        Some(ACTION_VDFS_STAT) => Ok(VdfsOp::Stat),
+        Some(ACTION_VDFS_READ) => Ok(VdfsOp::Read),
+        Some(VdfsWriteRequest::ACTION_KEY) => Ok(VdfsOp::Write {
+            content: ctx
+                .payload::<VdfsWriteRequest>()
+                .map_err(vdfs_from_plugin_error)?
+                .content,
+        }),
+        // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
+        Some(VdfsDeleteRequest::ACTION_KEY) => Ok(VdfsOp::Delete),
+        Some(ACTION_VDFS_MKDIR) => Ok(VdfsOp::Mkdir),
+        Some(VdfsActionRequest::ACTION_KEY) => {
+            let req = ctx
+                .payload::<VdfsActionRequest>()
+                .map_err(vdfs_from_plugin_error)?;
+            Ok(VdfsOp::Action {
+                action: req.action,
+                payload: req.payload,
+            })
+        }
+        Some(ACTION_VDFS_WATCH) => Ok(VdfsOp::Watch {
+            // 缺席即静默：没有编排方的 watch 收到请求后无处投递，但订阅本身成立
+            // （机制口径）；传空 sink 也把登记做完。
+            sink: ctx
+                .get(VDFS_SINK)
+                .unwrap_or_else(|| Arc::new(|_: symbio_platform::kernel::vdfs::VdfsChange| {})),
+        }),
+        Some(ACTION_VDFS_UNWATCH) => Ok(VdfsOp::Unwatch),
+        _ => Err(VdfsError::NotImplemented),
+    }
+}
+
+/// 域响应 → 线上载荷（**响应形状的唯一装配点**）：
+/// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
+/// write → `VdfsWriteResponse`、action → `VdfsActionResult`、
+/// delete / mkdir / watch / unwatch → 空载荷。
+fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
+    match resp {
+        VdfsReply::List(items) => respond(&items),
+        VdfsReply::Stat(node) => respond(&node),
+        VdfsReply::Read(content) => respond(&content),
+        VdfsReply::Write(w) => respond(&w),
+        VdfsReply::Action(a) => respond(&a),
+        VdfsReply::Unit => respond_empty(),
+    }
+}
+
+impl AgentPlugin {
+    /// vdfs 动作的唯一入口：**先按 `path` 定位资源域，再按动作执行操作**。
+    ///
+    /// `route` 在 `payload_key()` 以 `vdfs.` 起头时整体转入；`path` 是**子树内相对
+    /// 地址**（`""` = 本插件根，转发方已规范化）。
     ///
     /// 配置文件（`PLUGIN.yml`）是文档不是会话——先判路径再分流操作；其余全部经
     /// [`parse_agent_path`] 定域，各域逻辑在按域分文件的 `*_at` 方法里（见模块头）。
-    async fn dispatch(
+    pub(crate) async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let path = path.strip_prefix('/').unwrap_or(path);
+        let req = action_request(ctx)?;
         // 配置文件优先：`PLUGIN.yml` 是文档，不是会话
         if path == PLUGIN_FILE {
-            return match req {
-                VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.config_file.node())),
-                VdfsRequest::Read => Ok(VdfsResponse::Read(
-                    self.config_file.read(&self.config).await?,
-                )),
-                VdfsRequest::Write { content } => {
-                    let host = symbio_plugin_api::vdfs_host_ctx(ctx)
-                        .map_err(|_| VdfsError::Forbidden("会话配置缺少可信宿主上下文".into()))?;
-                    if host.get(symbio_plugin_api::VDFS_CALLER)
-                        != Some(symbio_plugin_api::VdfsCaller::Manager)
-                    {
-                        return Err(VdfsError::Forbidden("只有管理界面可以修改会话配置".into()));
-                    }
-                    Ok(VdfsResponse::Write(
-                        self.config_file.apply(&self.config, &content).await?,
-                    ))
-                }
-                VdfsRequest::List { .. } => Err(VdfsError::not_found(format!(
-                    "配置文件是文档，没有子项：{path}"
-                ))),
-                VdfsRequest::Delete { .. } => {
-                    Err(VdfsError::Forbidden("配置文件不可删除".to_string()))
-                }
-                _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),
-            };
+            return respond_vdfs(self.plugin_file_at(ctx, path, req).await?);
         }
-        match parse_agent_path(path)? {
+        let resp = match parse_agent_path(path)? {
             VdfsAgentPath::Root => self.root_at(ctx, path, req).await,
             VdfsAgentPath::Agent(id) => self.agent_at(ctx, path, id, req).await,
             VdfsAgentPath::Messages { id, mid } => self.messages_at(ctx, path, id, mid, req).await,
@@ -75,6 +160,33 @@ impl VdfsProvider for AgentPlugin {
                 self.tool_archives_at(path, id, rel, req).await
             }
             VdfsAgentPath::History { id, rel } => self.history_at(path, id, rel, req).await,
+        }?;
+        respond_vdfs(resp)
+    }
+
+    /// `PLUGIN.yml`（配置文档）：文档不是会话——先判路径再分流操作。
+    async fn plugin_file_at(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
+        match req {
+            VdfsOp::Stat => Ok(VdfsReply::Stat(self.config_file.node())),
+            VdfsOp::Read => Ok(VdfsReply::Read(self.config_file.read(&self.config).await?)),
+            VdfsOp::Write { content } => {
+                if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                    return Err(VdfsError::Forbidden("只有管理界面可以修改会话配置".into()));
+                }
+                Ok(VdfsReply::Write(
+                    self.config_file.apply(&self.config, &content).await?,
+                ))
+            }
+            VdfsOp::List => Err(VdfsError::not_found(format!(
+                "配置文件是文档，没有子项：{path}"
+            ))),
+            VdfsOp::Delete => Err(VdfsError::Forbidden("配置文件不可删除".to_string())),
+            _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),
         }
     }
 }
@@ -117,19 +229,15 @@ impl AgentPlugin {
         Ok(())
     }
 
-    pub(super) async fn dispatch_watch(
-        &self,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+    pub(super) async fn dispatch_watch(&self, path: &str, req: VdfsOp) -> VdfsResult<VdfsReply> {
         match req {
-            VdfsRequest::Watch { sink } => {
+            VdfsOp::Watch { sink } => {
                 self.watch_at_path(path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
-            VdfsRequest::Unwatch => {
+            VdfsOp::Unwatch => {
                 self.unwatch_at_path(path).await?;
-                Ok(VdfsResponse::Unit)
+                Ok(VdfsReply::Unit)
             }
             _ => Err(VdfsError::NotImplemented),
         }

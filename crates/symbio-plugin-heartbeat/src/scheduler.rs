@@ -26,13 +26,13 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 use symbio_plugin_api::chat_node as cm;
-use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    clock_now_ms, descend_addr, join_addr, vdfs_context, DynVdfsProvider, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest, VdfsCaller, VdfsContent,
-    VdfsContext, VdfsError, VdfsNode, VdfsRequest, VdfsResponse, VdfsResult,
-    EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
+    clock_now_ms, descend_addr, join_addr, payload_as, plugin_error_as_vdfs, vdfs_call,
+    ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
+    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError, VdfsListRequest, VdfsNode, VdfsResult,
+    VdfsWriteRequest, EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER,
+    VDFS_STATUS_WORKING,
 };
 
 /// 扫描间隔（秒）
@@ -191,7 +191,7 @@ impl HeartbeatPlugin {
     /// 清单取不到（容器已释放 / agent 不在本作用域 / 读失败）就**整轮跳过**并记一条
     /// 告警：这不是错误路径而是「本棵子树没有会话」的常态之一，但它持续发生就该看得见。
     async fn scan_once(&self) {
-        let Some(provider) = self.provider() else {
+        let Some(parent) = self.parent_plugin() else {
             return;
         };
         // 经容器取数需要一个宿主态来承载本轮的访客表（`empty()` 在容器转发下当场失败，
@@ -199,10 +199,9 @@ impl HeartbeatPlugin {
         let req: Arc<dyn PluginInvokeRequest> =
             Arc::new(PluginSimpleRequest::new(self.parent_handle(), None));
         req.set(VDFS_CALLER, VdfsCaller::Manager);
-        let vctx = vdfs_context(&req);
         let now = clock_now_ms();
 
-        let items = match list_agents(&provider, &vctx).await {
+        let items = match list_agents(&parent, &req).await {
             Ok(items) => items,
             Err(e) => {
                 symbio_plugin_api::plugin_warn!("heartbeat", "会话清单读取失败，本轮跳过: {e:?}");
@@ -229,7 +228,7 @@ impl HeartbeatPlugin {
             let Some(idle_ms) = due(&view, anchor, now) else {
                 continue;
             };
-            if let Err(e) = self.fire_once(&provider, &vctx, &view, idle_ms).await {
+            if let Err(e) = self.fire_once(&parent, &req, &view, idle_ms).await {
                 symbio_plugin_api::plugin_warn!(
                     "heartbeat",
                     "会话 {} 的心跳本轮未触发（下个 tick 重试）: {e:?}",
@@ -247,8 +246,8 @@ impl HeartbeatPlugin {
     /// 开一轮 = 向 `<会话>/inbox` 写一次（写臂负责落格与入队，#4）。
     async fn fire_once(
         &self,
-        provider: &DynVdfsProvider,
-        vctx: &VdfsContext,
+        parent: &Arc<dyn Plugin>,
+        req: &Arc<dyn PluginInvokeRequest>,
         view: &AgentView,
         idle_ms: i64,
     ) -> VdfsResult<()> {
@@ -258,46 +257,45 @@ impl HeartbeatPlugin {
             serde_json::to_string(&message).map_err(|e| VdfsError::Internal(e.to_string()))?;
         // 心跳只是控制面调度器：会话写臂归 worker，直接写本进程的 VDFS 会在 worker
         // 持令牌时拿到 NotTheWriter。先走同一条会话分发桥；没有运行时（单测）仍用
-        // 构造期注入的 provider 兜底。
+        // 构造期注入的容器句柄兜底（route + `vdfs.write` 契约）。
         let addr = join_addr(
             &descend_addr("", ""),
             &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
         );
+        // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
+        let mut metadata = json!({ "path": format!("vdfs/{addr}") });
+        metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(VdfsWriteRequest::ACTION_KEY);
         let invoke = PluginMessageWire {
-            metadata: json!({ "path": ROUTE_VDFS_WRITE }),
-            payload: json!({ "path": addr, "text": body }),
+            metadata,
+            payload: json!({ "content": { "text": body } }),
         };
         if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await
         {
             return result.map(|_| ()).map_err(VdfsError::Internal);
         }
-        provider
-            .dispatch(
-                vctx,
-                &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
-                VdfsRequest::Write {
-                    content: VdfsContent::text(body),
-                },
-            )
-            .await
-            .map(|_| ())
+        vdfs_call(
+            parent,
+            &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
+            VdfsWriteRequest {
+                content: VdfsContent::text(body),
+            },
+            req,
+        )
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+        Ok(())
     }
 }
 
 /// 取会话挂载根的清单（本插件的**唯一**读通道）。
 async fn list_agents(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    parent: &Arc<dyn Plugin>,
+    req: &Arc<dyn PluginInvokeRequest>,
 ) -> VdfsResult<Vec<symbio_plugin_api::VdfsItem>> {
-    match provider
-        .dispatch(vctx, PLUGIN_ID_AGENT, VdfsRequest::List {})
-        .await?
-    {
-        VdfsResponse::List(items) => Ok(items),
-        _ => Err(symbio_plugin_api::VdfsError::Internal(
-            "vdfs/list 未返回清单".to_string(),
-        )),
-    }
+    let resp = vdfs_call(parent, PLUGIN_ID_AGENT, VdfsListRequest::default(), req)
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+    payload_as::<Vec<symbio_plugin_api::VdfsItem>>(resp)
 }
 
 #[cfg(test)]

@@ -24,13 +24,13 @@ use super::setting::HeartbeatConfig;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::routes::ROUTE_VDFS_WRITE;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    descend_addr, join_addr, missing_caller, port_result, vdfs_context, CapabilityMeta,
-    DynVdfsProvider, ExecEnv, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginMessageWire, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFact,
-    VdfsCaller, VdfsContent, VdfsContext, VdfsRequest, VdfsResponse, AGENT_ID,
+    descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs, port_result,
+    vdfs_call, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginMessageWire, PortExecContext, PortExecutor, PortInput,
+    PortOutcome, SandboxFact, VdfsCaller, VdfsContent, VdfsNode, VdfsWriteRequest,
+    ACTION_VDFS_STAT, AGENT_ID,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -122,7 +122,7 @@ impl HeartbeatTool {
             .plugin
             .upgrade()
             .ok_or_else(|| PluginError::InternalError("心跳工具的宿主插件已被释放".to_string()))?;
-        let provider = plugin.provider().ok_or_else(|| {
+        let parent = plugin.parent_plugin().ok_or_else(|| {
             PluginError::InternalError("无法取得本作用域的 VDFS 视图".to_string())
         })?;
 
@@ -132,11 +132,10 @@ impl HeartbeatTool {
             .ok_or_else(|| {
                 PluginError::ValidationError("心跳设置需要会话上下文（agent_id）".to_string())
             })?;
-        let vctx = vdfs_context(&ctx);
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
 
         let mut hb =
-            HeartbeatConfig::from_metadata(&read_metadata(&provider, &vctx, &agent_id).await?);
+            HeartbeatConfig::from_metadata(&read_metadata(&parent, &ctx, &agent_id).await?);
 
         let data = match action {
             // 查看当前配置（未设置过则返回默认值：未启用）
@@ -168,7 +167,7 @@ impl HeartbeatTool {
                     ));
                 }
                 hb.enabled = true;
-                save(&provider, &vctx, &agent_id, &hb).await?;
+                save(&parent, &ctx, &agent_id, &hb).await?;
 
                 json!({
                     "success": true,
@@ -181,7 +180,7 @@ impl HeartbeatTool {
             // 停用：配置保留，便于再次 set 启用
             "cancel" => {
                 hb.enabled = false;
-                save(&provider, &vctx, &agent_id, &hb).await?;
+                save(&parent, &ctx, &agent_id, &hb).await?;
 
                 json!({
                     "success": true,
@@ -204,33 +203,30 @@ impl HeartbeatTool {
 
 /// 读会话的 metadata 整块（`stat` 的 `attributes.metadata`，与清单同一投影口径）。
 async fn read_metadata(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    parent: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> Result<Value, PluginError> {
-    match provider
-        .dispatch(
-            vctx,
-            &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-            VdfsRequest::Stat,
-        )
-        .await?
-    {
-        VdfsResponse::Stat(node) => Ok(node
-            .attributes
-            .get("metadata")
-            .cloned()
-            .unwrap_or_else(|| json!({}))),
-        _ => Err(PluginError::InternalError(
-            "vdfs/stat 未返回节点".to_string(),
-        )),
-    }
+    let resp = vdfs_call(
+        parent,
+        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
+        ACTION_VDFS_STAT,
+        ctx,
+    )
+    .await?;
+    let node =
+        payload_as::<VdfsNode>(resp).map_err(|e| PluginError::InternalError(e.to_string()))?;
+    Ok(node
+        .attributes
+        .get("metadata")
+        .cloned()
+        .unwrap_or_else(|| json!({})))
 }
 
 /// 写回整块 `heartbeat` 配置（浅合并按顶层键替换，与切片前的 `write_back` 逐字同义）。
 async fn save(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    parent: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
     hb: &HeartbeatConfig,
 ) -> Result<(), PluginError> {
@@ -239,28 +235,30 @@ async fn save(
         &descend_addr("", ""),
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
     );
+    // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
+    let mut metadata = json!({ "path": format!("vdfs/{addr}") });
+    metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(VdfsWriteRequest::ACTION_KEY);
     let invoke = PluginMessageWire {
-        metadata: json!({ "path": ROUTE_VDFS_WRITE }),
+        metadata,
         payload: json!({
-            "path": addr,
-            "text": body.to_string(),
+            "content": { "text": body.to_string() },
         }),
     };
     // 写入目标与切片由工具代码固定，经可信分发桥执行，不把 Manager 身份暴露给 Model。
     if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await {
         return result.map(|_| ()).map_err(PluginError::InternalError);
     }
-    provider
-        .dispatch(
-            vctx,
-            &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-            VdfsRequest::Write {
-                content: VdfsContent::text(body.to_string()),
-            },
-        )
-        .await
-        .map(|_| ())
-        .map_err(Into::into)
+    vdfs_call(
+        parent,
+        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
+        VdfsWriteRequest {
+            content: VdfsContent::text(body.to_string()),
+        },
+        ctx,
+    )
+    .await
+    .map_err(plugin_error_as_vdfs)?;
+    Ok(())
 }
 
 #[cfg(test)]

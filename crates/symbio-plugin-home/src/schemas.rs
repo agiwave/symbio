@@ -41,6 +41,10 @@ pub mod home_reload {
         /// bootstrap 文件路径
         pub bootstrap_path: String,
     }
+
+    impl symbio_plugin_api::ActionRequest for Request {
+        const ACTION_KEY: &'static str = "home.reload";
+    }
 }
 
 pub mod home_get_workspace {
@@ -74,6 +78,10 @@ pub mod home_set_workspace {
     pub struct Request {
         /// 目标工作区（绝对路径或 `~` 前缀，展开后落进 `work.workdir`）
         pub path: String,
+    }
+
+    impl symbio_plugin_api::ActionRequest for Request {
+        const ACTION_KEY: &'static str = "home.set_workspace";
     }
 
     /// 切换工作区响应

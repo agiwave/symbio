@@ -1,7 +1,11 @@
 use crate::types::Skill;
 use regex::Regex;
 use std::path::{Path, PathBuf};
-use symbio_plugin_api::{DynVdfsProvider, PluginError, VdfsContext, VdfsRequest};
+use std::sync::Arc;
+use symbio_plugin_api::{
+    payload_as, vdfs_call, Plugin, PluginError, PluginInvokeRequest, VdfsContent, VdfsItem,
+    VdfsListRequest, ACTION_VDFS_READ,
+};
 use tokio::fs;
 use tracing::{debug, warn};
 
@@ -113,21 +117,22 @@ pub fn cap_skills(mut merged: Vec<Skill>, budget: LoadBudget) -> Vec<Skill> {
 
 /// 从作用域 VDFS 加载一个技能目录。
 ///
-/// `rel_root` 是 provider 根下的相对地址（如 `skill` / `skills` / `.symbio/skills`）。
+/// `rel_root` 是作用域插件根下的相对地址（如 `skill` / `skills` / `.symbio/skills`），
+/// 以 vdfs 动作契约读写（`vdfs.list` / `vdfs.read`），`ctx` 供子调用 fork。
 /// 目录不存在 = 这里没有技能（正常降级，不是错误）；读取失败的单条 SKILL.md
-/// 记 warn 后跳过，与物理加载同一容错口径。技能地址用相对地址——它既是 provider
+/// 记 warn 后跳过，与物理加载同一容错口径。技能地址用相对地址——它既是作用域
 /// 的寻址键，也是印给模型的取回入口，不再暴露物理路径。
 pub async fn load_skills_from_scope(
-    provider: &DynVdfsProvider,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     rel_root: &str,
     budget: LoadBudget,
 ) -> Result<Vec<Skill>, PluginError> {
-    let vctx = VdfsContext::new(());
     let root = rel_root.trim_end_matches('/');
-    let Ok(resp) = provider.dispatch(&vctx, root, VdfsRequest::List {}).await else {
+    let Ok(resp) = vdfs_call(plugin, root, VdfsListRequest::default(), ctx).await else {
         return Ok(Vec::new());
     };
-    let Some(items) = resp.into_list() else {
+    let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
         return Ok(Vec::new());
     };
     let mut skills = Vec::new();
@@ -136,10 +141,13 @@ pub async fn load_skills_from_scope(
             continue; // 隐藏目录（.git / .symbio / .vscode…）不当技能
         }
         let rel = format!("{root}/{}/SKILL.md", item.node.name);
-        let Ok(resp) = provider.dispatch(&vctx, &rel, VdfsRequest::Read).await else {
+        let Ok(resp) = vdfs_call(plugin, &rel, ACTION_VDFS_READ, ctx).await else {
             continue;
         };
-        let Some(content) = resp.into_read().and_then(|c| c.text) else {
+        let Ok(content) = payload_as::<VdfsContent>(resp) else {
+            continue;
+        };
+        let Some(content) = content.text else {
             continue;
         };
         match parse_skill_text(&rel, &content, budget.max_body_chars) {

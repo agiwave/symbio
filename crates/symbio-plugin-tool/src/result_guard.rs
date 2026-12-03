@@ -9,11 +9,11 @@
 //!    声明、经运行期数据取得，不在此写字面量），并对正文做 **head/tail 摘要**
 //!    （保留前 60% + 后 40% 预算，尾部通常是结论/错误，更关键），中间插入占位说明。
 //!
-//! 存档不再由插件拿物理路径直写——调用方递来作用域 provider，本模块只
-//! 认相对地址。这样后端换成内存 / 网络存储时插件无感，也避免每个插件各拼一份
-//! 物理路径。 把存档根从工作区收窄到会话：会话私有数据不污染工作区根目录，
-//! 滚动淘汰也不再跨会话互相挤掉。provider 缺席（无会话也无工作区）= 不存档，
-//! 降级为「未存档」提示。
+//! 存档不再由插件拿物理路径直写——调用方递来作用域插件句柄（`ctx[AGENT_VDFS]`
+//! 里绑定的存储 Plugin），本模块只认相对地址、以 vdfs 动作契约写入。这样后端换成
+//! 内存 / 网络存储时插件无感，也避免每个插件各拼一份物理路径。 把存档根从工作区
+//! 收窄到会话：会话私有数据不污染工作区根目录，滚动淘汰也不再跨会话互相挤掉。
+//! 插件缺席（无会话也无工作区）= 不存档，降级为「未存档」提示。
 //!
 //! 文件名 = 毫秒时间戳 + token 数 + 内容 FNV 指纹，杜绝「同秒同 token 数互相覆盖」
 //! 的碰撞；目录按修改时间保留最新 [`ARCHIVE_KEEP`] 个文件，防止无限累积。
@@ -21,10 +21,11 @@
 //! 计量与头尾切分机制住在 `symbio_plugin_api::text`（环与世界共用同一套预算算术）；
 //! 本模块只管**工具结果这一种策略**：触发条件、60/40 配比、占位符文案与存档布局。
 
+use std::sync::Arc;
 use symbio_plugin_api::text::{default_tokenizer, split_head_tail, HeadTailSplit, Tokenizer};
 use symbio_plugin_api::{
-    clock_now_ms, descend_addr, DynVdfsProvider, VdfsContent, VdfsContext, VdfsRequest,
-    PLUGIN_ID_AGENT,
+    clock_now_ms, descend_addr, payload_as, vdfs_call, Plugin, PluginInvokeRequest, VdfsContent,
+    VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, PLUGIN_ID_AGENT,
 };
 
 /// 单条工具结果 token 预算（默认 ≈ 32KB 文本），可由调用方按需覆盖。
@@ -93,15 +94,16 @@ fn content_fingerprint(text: &str) -> String {
     format!("{:08x}", (h >> 32) as u32)
 }
 
-/// 把全文写入作用域根（会话；宿主态降级工作区）。provider 缺席或写入失败 → None，不阻断主流程。
+/// 把全文写入作用域根（会话；宿主态降级工作区）。插件缺席或写入失败 → None，不阻断主流程。
 ///
 /// 文件名 = `tool_{毫秒ts}_{token数}_{内容指纹}.txt`：毫秒 + 指纹双保险。
 async fn archive_full_text(
     text: &str,
     token_count: usize,
-    provider: Option<&DynVdfsProvider>,
+    plugin: Option<&Arc<dyn Plugin>>,
+    ctx: Option<&Arc<dyn PluginInvokeRequest>>,
 ) -> Option<String> {
-    let provider = provider?;
+    let (plugin, ctx) = plugin.zip(ctx)?;
     let now = clock_now_ms();
     let file_name = format!(
         "tool_{}_{}_{}.txt",
@@ -110,34 +112,34 @@ async fn archive_full_text(
         content_fingerprint(text)
     );
     let rel = format!("{ARCHIVE_REL_DIR}/{file_name}");
-    let vctx = VdfsContext::new(());
-    provider
-        .dispatch(
-            &vctx,
-            &rel,
-            VdfsRequest::Write {
-                content: VdfsContent::text(text),
-            },
-        )
-        .await
-        .ok()?;
-    prune_archive_dir(provider, ARCHIVE_KEEP).await;
+    let resp = vdfs_call(
+        plugin,
+        &rel,
+        VdfsWriteRequest {
+            content: VdfsContent::text(text),
+        },
+        ctx,
+    )
+    .await
+    .ok()?;
+    payload_as::<symbio_plugin_api::VdfsWriteResponse>(resp).ok()?;
+    prune_archive_dir(plugin, ctx, ARCHIVE_KEEP).await;
     Some(rel)
 }
 
 /// 按修改时间保留最新 `keep` 个存档文件，淘汰更旧的（best-effort，失败静默）。
 ///
-/// `List` 返回的节点带 `updated_at`（ScopeDirVdfs 从 mtime 填），按它排序；同秒
+/// list 回包的节点带 `updated_at`（ScopeDirVdfs 从 mtime 填），按它排序；同秒
 /// 的并列再按名字排——文件名头是毫秒时间戳，字典序即时间序。
-async fn prune_archive_dir(provider: &DynVdfsProvider, keep: usize) {
-    let vctx = VdfsContext::new(());
-    let Ok(resp) = provider
-        .dispatch(&vctx, ARCHIVE_REL_DIR, VdfsRequest::List {})
-        .await
-    else {
+async fn prune_archive_dir(
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    keep: usize,
+) {
+    let Ok(resp) = vdfs_call(plugin, ARCHIVE_REL_DIR, VdfsListRequest::default(), ctx).await else {
         return;
     };
-    let Some(items) = resp.into_list() else {
+    let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
         return;
     };
     let mut files: Vec<(i64, String)> = items
@@ -147,9 +149,8 @@ async fn prune_archive_dir(provider: &DynVdfsProvider, keep: usize) {
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1))); // 新 → 旧
     for (_, name) in files.into_iter().skip(keep) {
         let rel = format!("{ARCHIVE_REL_DIR}/{name}");
-        let _ = provider
-            .dispatch(&vctx, &rel, VdfsRequest::Delete { recursive: false })
-            .await;
+        let _ = vdfs_call(plugin, &rel, VdfsDeleteRequest::default(), ctx).await;
+        // grep-audit-allow S-002-bonus: 归档裁剪是尽力而为，删不掉不阻断守卫收尾
     }
 }
 
@@ -160,13 +161,15 @@ fn omit_placeholder_prefix(omit: usize) -> String {
 
 /// 守卫工具结果：超过预算则存档 + head/tail 摘要，否则原样返回。
 ///
-/// `provider`：会话作用域 provider（调用方从 `ctx[AGENT_VDFS]` 取，缺席降级
-/// `ctx[WORKSPACE_VDFS]`）。`agent_id`：仅用于生成占位符里的会话地址面取回地址。
-/// provider 缺席（没有可写作用域）→ 不存档，占位符如实说明。
+/// `plugin`：会话作用域插件句柄（调用方从 `ctx[AGENT_VDFS]` 取，缺席降级
+/// `ctx[WORKSPACE_VDFS]`）；`ctx` 是本次执行的调用上下文（vdfs 子调用从它 fork，
+/// 两者都缺席才表示没有可写作用域）。`agent_id`：仅用于生成占位符里的会话地址面
+/// 取回地址。插件缺席 → 不存档，占位符如实说明。
 pub async fn guard_result(
     text: &str,
     budget_tokens: usize,
-    provider: Option<&DynVdfsProvider>,
+    plugin: Option<&Arc<dyn Plugin>>,
+    ctx: Option<&Arc<dyn PluginInvokeRequest>>,
     agent_id: Option<&str>,
 ) -> GuardedResult {
     let tok = default_tokenizer();
@@ -180,7 +183,7 @@ pub async fn guard_result(
         };
     }
 
-    let archive_path = archive_full_text(text, n, provider).await;
+    let archive_path = archive_full_text(text, n, plugin, ctx).await;
 
     let omit = n.saturating_sub(budget_tokens);
     // 统一取回协议：占位符印会话地址面虚拟地址（与写入根同源）。

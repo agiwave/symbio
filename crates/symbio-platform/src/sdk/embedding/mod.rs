@@ -16,9 +16,9 @@
 //! - **不依赖具体实现**：业务模块只 `use` 这里的 trait，不 `use` `providers::xxx` 的具体类型
 //!
 //! 这里只保留**存在第二种实现**的服务抽象。历史上的 `storage`
-//! （`StorageService` / `EntityStore`）已随实体机制一并废除：资源存储的
-//! 唯一机制面是 `VdfsProvider`，其集中实现见 `crate::sdk::providers::vdfs_service`
-//! （插件直接组合具体类型，不经工厂查表）。
+//! （`StorageService` / `EntityStore`）已随实体机制一并废除：资源存储的唯一
+//! 机制面是 route + vdfs 动作（契约住 `crate::contract::vdfs_*`），其集中实现
+//! 见 `crates/symbio-providers` 的 `vdfs_service`（插件直接组合具体类型，不经工厂查表）。
 //!
 //! ## workdir 无服务端缓存
 //!

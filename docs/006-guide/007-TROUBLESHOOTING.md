@@ -35,16 +35,16 @@ DEBUG trace_id=abc123 path=agent/stats Routing finished
 ```
 
 **`trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」**——
-而同一个路由名常有多个调用方。例如一轮会话里出现两次 `vdfs/stat`：一次是
+而同一个地址上常有多个动作。例如一轮会话里对同一地址做两次 `vdfs.stat`：一次是
 「实时面缺基线补读」，一次是「无载荷资源信号分辨删除」，留痕里一字不差，
 只能从时间戳反推。
 
-因此回读类请求（`vdfs/list` / `stat` / `read`）还带一个**来源**，取值是闭集
+因此回读类动作（`vdfs.list` / `vdfs.stat` / `vdfs.read`）还带一个**来源**，取值是闭集
 （`services/readback.ts` 的 `READBACK_REASON`），由前端**必填**给出：
 
 ```
-INFO trace_id=abc123 origin=missing-baseline path=vdfs/stat Start routing
-INFO trace_id=abc123 origin=vdfs-browser path=vdfs/list Start routing
+INFO trace_id=abc123 origin=missing-baseline path=vdfs/<地址> Start routing
+INFO trace_id=abc123 origin=vdfs-browser path=vdfs/<地址> Start routing
 ```
 
 | `origin` | 含义 | 正常频次 |
@@ -58,7 +58,7 @@ INFO trace_id=abc123 origin=vdfs-browser path=vdfs/list Start routing
 | `transcript-load` | 打开会话时读整份转写 | 每次打开会话一次 |
 
 缺省打 `-`：**没给来源就说明调用方不是回读类动词**，这也是一条信息。判定口径
-是「一轮里同一个 `origin` 出现几次」而不是「出现了几次 `vdfs/stat`」——前者才
+是「一轮里同一个 `origin` 出现几次」而不是「出现了几次 `vdfs.stat`」——前者才
 对得上设计意图。
 
 ### 先确认「这份产物由哪份源码产出」，再去读代码
@@ -147,15 +147,15 @@ curl -X POST ... -d '{"path": "_root"}'
 
 ### 问题：会话跑起来了但界面上没有输出
 
-**症状**：写入收件箱（`vdfs/write <根>/agent/<aid>/inbox`）后被受理，但没有增量正文、
+**症状**：向收件箱（对 `<根>/agent/<aid>/inbox` 发 `vdfs.write`）写入后被受理，但没有增量正文、
 状态卡在「处理中」
 
 **排查步骤**：
 1. 检查 API Key 是否配置
 2. 检查网络连接
 3. 查看后端日志是否有 LLM API 错误
-4. 确认**两步订阅都装上了**：`event_bus/subscribe`（总线广播口）+ `vdfs/watch`（provider
- 侧的 sink）。只装前者的症状与「模型没有产出」逐字相同——一条变更都收不到，且不报错。
+4. 确认**两步订阅都装上了**：`event_bus/subscribe`（总线广播口）+ `vdfs.watch` 动作（sink
+ 经 ctx 的 `VDFS_SINK` 下传）。只装前者的症状与「模型没有产出」逐字相同——一条变更都收不到，且不报错。
  CLI 上判据是 `SYMBIO_ROUTE_LOG=1`：只有出站请求、没有任何 `[frame]` 行，就是少了一半
  （帧到了但没认出来也会有 `[frame]` 行）。
 
@@ -182,8 +182,8 @@ curl -X POST ... -d '{"path": "_root"}'
  （系统级插件 `home` 在 `~/.symbio/PLUGIN.yml`）
 2. 检查 YAML 格式 (缩进、冒号后空格)；两个身份字段 `plugin_provider` /
  `plugin_name` 不要写进配置字段里（它们由 `PluginDir` 自动剥离 / 补回）
-3. 确认写入路径对：前端「设置」页点开对应条目，或直接 `vdfs/write`
- `<根>/<插件>/PLUGIN.yml`——两条路写的是**同一个文件**
+3. 确认写入路径对：前端「设置」页点开对应条目，或直接对
+ `<根>/<插件>/PLUGIN.yml` 发 `vdfs.write` 动作——两条路写的是**同一个文件**
 4. 配置改完**不需要重启**（`PluginConfigFile::apply` 落盘后广播）；只有少数副作用
  （如网关重建监听）由插件自己在写完后处理
 

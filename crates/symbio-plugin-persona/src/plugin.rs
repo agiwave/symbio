@@ -43,9 +43,11 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_PERSONA;
 use symbio_plugin_api::{
-    capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
+    capability_announce_configurable, plugin_dir_from_ctx, respond, ActionRequest, CapabilityRow,
+    Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsCaller, VdfsError, VdfsItem,
+    VdfsListRequest, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    CAPABILITY_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField};
 use tokio::sync::RwLock;
@@ -151,11 +153,7 @@ impl Plugin for PersonaPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
-    }
-
-    /// 路由入口：**无自有协议**。
+    /// 路由入口：`vdfs.` 动作走配置文档四臂，其余无自有协议。
     ///
     /// 人格的编辑面是 VDFS（`<根>/persona/PLUGIN.yml`，`ext = form`）——与 `web` /
     /// `memory` 同一取舍：宿主与用户走同一条链路，不为「人格」再造一条协议。
@@ -163,8 +161,11 @@ impl Plugin for PersonaPlugin {
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!(
             "persona 无自有协议路由 `{path}`：人格一律经 VDFS 访问（<根>/persona/PLUGIN.yml）"
         )))
@@ -202,25 +203,69 @@ impl Plugin for PersonaPlugin {
 
 // ==================== VDFS：配置文档（`<根>/persona/PLUGIN.yml`） ====================
 //
-// 本插件在 VDFS 上的全部内容 = 一个配置文档，故实现 [`PluginConfigMount`] 即可——
-// 四臂 dispatch 由机制侧提供（见 `symbio_plugin_api::PluginConfigMount`），本处只声明差异。
+// 本插件在 VDFS 上的全部内容 = 一个配置文档：四臂 vdfs 动作由下方 `handle_vdfs`
+// 按 route 动作分发（`vdfs.` 前缀 payload key）。
 
-impl symbio_plugin_api::PluginConfigMount for PersonaPlugin {
-    type Config = PersonaConfig;
-    const TITLE: &'static str = PLUGIN_TITLE;
-
-    fn config_file(&self) -> &PluginConfigFile {
-        &self.config_file
+/// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
+fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsError> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ));
     }
+    Ok(())
+}
 
-    fn config_slot(&self) -> &RwLock<PersonaConfig> {
-        &self.config
+impl PersonaPlugin {
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
+    async fn handle_vdfs(
+        &self,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let file = &self.config_file;
+        let not_found = || VdfsError::not_found(format!("未知路径：{path}"));
+        match ctx.payload_key().as_deref() {
+            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
+            Some(VdfsListRequest::ACTION_KEY) => {
+                if path.is_empty() {
+                    respond(&vec![VdfsItem::new(file.node())])
+                } else {
+                    Err(VdfsError::not_found(format!(
+                        "{PLUGIN_TITLE}是配置挂载点，没有子项：{path}"
+                    ))
+                    .into())
+                }
+            }
+            // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
+            Some(ACTION_VDFS_STAT) => match path {
+                "" => respond(&VdfsNode::dir("", PLUGIN_TITLE, VdfsAccess::LIST)),
+                PLUGIN_FILE => respond(&file.node()),
+                _ => Err(not_found().into()),
+            },
+            Some(ACTION_VDFS_READ) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let content = file.read(&self.config).await?;
+                    return respond(&content);
+                }
+                Err(not_found().into())
+            }
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let req: VdfsWriteRequest = ctx.payload()?;
+                    let resp = file.apply(&self.config, &req.content).await?;
+                    return respond(&resp);
+                }
+                Err(not_found().into())
+            }
+            _ => Err(not_found().into()),
+        }
     }
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_PERSONA, PersonaPlugin::build, dyn Plugin);
-
-symbio_plugin_api::impl_config_mount_vdfs!(PersonaPlugin);
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

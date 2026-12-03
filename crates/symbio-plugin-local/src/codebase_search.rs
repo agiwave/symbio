@@ -8,7 +8,7 @@
 //!
 //! 索引是**派生数据**，必须随时跟得上磁盘。三条机制叠在一起：
 //!
-//! 1. **每次调用都做一次文件集指纹扫描**（经 `WORKSPACE_VDFS` 递归 `List` 全部候选
+//! 1. **每次调用都做一次文件集指纹扫描**（经 `WORKSPACE_VDFS` 递归 `vdfs.list` 全部候选
 //!    文件，几百个文件 ≈ 毫秒级），与上次索引比对；文件集（相对路径 + `updated_at`
 //!    + 字节数）完全一致就直接复用，一次嵌入都不做。
 //! 2. **有差异时只重嵌改动过的文件**：未变文件的块原样搬过来，新增/改动的文件重新
@@ -21,7 +21,7 @@
 //! **静默的过期索引**比慢更糟——agent 会拿一份不包含自己刚写的代码的索引去搜，且完全
 //! 无从察觉。
 //!
-//! 已知边界：指纹用 provider 报告的 `updated_at` + 字节数，**刻意保留 `updated_at`
+//! 已知边界：指纹用作用域报告的 `updated_at` + 字节数，**刻意保留 `updated_at`
 //! 的写入（如 `rsync -t`）检测不到**；后端不提供时间时退化为仅按字节数比对。两者都是
 //! 抽象存储上的固有取舍；要绝对可靠就让 LLM 传 `rebuild=true`。
 //!
@@ -45,10 +45,10 @@ use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::EmbeddingService;
 use symbio_plugin_api::{
-    creator_create_object, missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel,
-    DynVdfsProvider, ExecEnv, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginSimpleRequest, PortExecContext, PortExecutor, PortInput,
-    PortOutcome, VdfsContent, VdfsContext, VdfsNode, VdfsRequest, VdfsResponse, EMBEDDING_LOCAL,
+    creator_create_object, missing_caller, payload_as, port_result, vdfs_call, CapabilityMeta,
+    CapabilityRiskLevel, ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
+    VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, EMBEDDING_LOCAL,
     WORKSPACE_VDFS,
 };
 
@@ -216,7 +216,8 @@ impl CodebaseSearchTool {
         &self,
         args: &Value,
         cache_key: &str,
-        provider: &DynVdfsProvider,
+        plugin: &Arc<dyn Plugin>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<Value> {
         let query = args
             .get("query")
@@ -238,8 +239,7 @@ impl CodebaseSearchTool {
             .unwrap_or(DEFAULT_LIMIT as u64)
             .clamp(1, MAX_LIMIT as u64) as usize;
 
-        let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-        let embed = creator_create_object::<dyn EmbeddingService>(EMBEDDING_LOCAL, ctx);
+        let embed = creator_create_object::<dyn EmbeddingService>(EMBEDDING_LOCAL, ctx.clone());
         // 实例恒能拿到（初始化失败时工厂给的是 Noop），所以「可不可用」必须单独问一次：
         // 否则「语义检索没搜到」与「语义检索根本没跑」在返回体里同形。
         let semantic_unavailable = if embed.is_none() {
@@ -254,7 +254,7 @@ impl CodebaseSearchTool {
         let mut notice: Option<String> = None;
 
         if let Some(embed) = embed.as_ref() {
-            if let Some((index, stats)) = get_index(cache_key, provider, rebuild, embed).await {
+            if let Some((index, stats)) = get_index(cache_key, plugin, ctx, rebuild, embed).await {
                 // 索引统计放进返回体：让"索引是否已跟上磁盘"可见，而不是靠猜。
                 // `embedded_files == 0` 就意味着本次一次嵌入都没跑（索引已是最新）。
                 index_info = json!({
@@ -272,7 +272,8 @@ impl CodebaseSearchTool {
         }
 
         if results.is_empty() {
-            let (keyword_results, keyword_notice) = keyword_search(provider, &query, limit).await;
+            let (keyword_results, keyword_notice) =
+                keyword_search(plugin, ctx, &query, limit).await;
             results = keyword_results;
             mode = "keyword_fallback";
             // 两条降级原因都要说：查询本身非法（正则编译失败 → 字面量回退）是**本次**
@@ -332,26 +333,23 @@ fn is_source_file(p: &Path) -> bool {
 
 /// 递归列举作用域内的源码文件（VDFS 相对地址，名字序，深度优先）。
 ///
-/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `WORKSPACE_VDFS` 的 `List`
-/// 逐层展开（逃逸守卫在 provider 的 `resolve` / `guard_read` 里）。复刻了原来
+/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `WORKSPACE_VDFS` 的 `vdfs.list`
+/// 逐层展开（逃逸守卫在作用域插件的 `resolve` / `guard_read` 里）。复刻了原来
 /// 两处关键语义——`standard_filters(true)` 的隐藏文件 / `.gitignore`（每层可
 /// 叠加，子目录优先）与 `filter_entry` 的非源码大目录跳过。名字序钉死，保证
 /// 截断窗口与索引字节内容跨平台稳定。
 fn collect_source_files<'a>(
-    provider: &'a DynVdfsProvider,
-    vctx: &'a VdfsContext,
+    plugin: &'a Arc<dyn Plugin>,
+    ctx: &'a Arc<dyn PluginInvokeRequest>,
     dir: &'a str,
     ignores: &'a mut Vec<Gitignore>,
     out: &'a mut Vec<ScannedFile>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let resp = provider
-            .dispatch(vctx, dir, VdfsRequest::List {})
+        let resp = vdfs_call(plugin, dir, VdfsListRequest::default(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
-        let VdfsResponse::List(nodes) = resp else {
-            return Ok(());
-        };
+        let nodes = payload_as::<Vec<VdfsItem>>(resp).map_err(|e| format!("列举目录失败: {e}"))?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by(|a, b| a.node.name.cmp(&b.node.name));
         for node in nodes {
@@ -382,12 +380,12 @@ fn collect_source_files<'a>(
                 continue;
             }
             if is_dir {
-                let pushed = load_ignore(provider, vctx, &rel).await;
+                let pushed = load_ignore(plugin, ctx, &rel).await;
                 let has_pushed = pushed.is_some();
                 if let Some(ig) = pushed {
                     ignores.push(ig);
                 }
-                collect_source_files(provider, vctx, &rel, ignores, out).await?;
+                collect_source_files(plugin, ctx, &rel, ignores, out).await?;
                 if has_pushed {
                     ignores.pop();
                 }
@@ -401,8 +399,8 @@ fn collect_source_files<'a>(
 
 /// 读某层的 `.gitignore` 并编译为 matcher；没有文件就是「不忽略」。
 async fn load_ignore(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     dir: &str,
 ) -> Option<Gitignore> {
     let path = if dir.is_empty() {
@@ -410,13 +408,8 @@ async fn load_ignore(
     } else {
         format!("{dir}/.gitignore")
     };
-    let VdfsResponse::Read(content) = provider
-        .dispatch(vctx, &path, VdfsRequest::Read)
-        .await
-        .ok()?
-    else {
-        return None;
-    };
+    let resp = vdfs_call(plugin, &path, ACTION_VDFS_READ, ctx).await.ok()?;
+    let content = payload_as::<VdfsContent>(resp).ok()?;
     let text = content.text?;
     let mut builder = GitignoreBuilder::new("");
     for line in text.lines() {
@@ -436,20 +429,22 @@ fn content_bytes(content: VdfsContent) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// 扫描工作区：经 provider 递归列举候选文件 + 各自的指纹，并按相对路径排序
+/// 扫描工作区：经作用域插件递归列举候选文件 + 各自的指纹，并按相对路径排序
 ///
 /// 排序是**必须**的：增量比对的快路径要求两侧顺序一致。顺带让索引文件的字节内容
 /// 只取决于内容（不取决于遍历顺序），同一份代码重复构建得到同一个文件。
-async fn scan_files(provider: &DynVdfsProvider) -> Vec<ScannedFile> {
-    let vctx = VdfsContext::empty();
+async fn scan_files(
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+) -> Vec<ScannedFile> {
     let mut out: Vec<ScannedFile> = Vec::new();
     let mut ignores = Vec::new();
-    if let Some(ig) = load_ignore(provider, &vctx, "").await {
+    if let Some(ig) = load_ignore(plugin, ctx, "").await {
         ignores.push(ig);
     }
     // 列举失败只影响本次扫描（退化成关键词检索），不带崩整个工具——但要说出来，
     // 静默吞掉会让「作用域压根列不出来」看起来跟「工作区里没有源码」一个样。
-    if let Err(e) = collect_source_files(provider, &vctx, "", &mut ignores, &mut out).await {
+    if let Err(e) = collect_source_files(plugin, ctx, "", &mut ignores, &mut out).await {
         tracing::warn!("代码索引扫描失败（本次按关键词检索兜底）：{e}");
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
@@ -470,18 +465,21 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// 把一个文件切成块并逐块嵌入。文本读不出来 / 全为空 ⇒ 空 `Vec`（该文件不进索引）
 ///
-/// 正文经作用域 provider 按相对地址读取，不再 `tokio::fs::read_to_string`。
+/// 正文经作用域插件按相对地址读取，不再 `tokio::fs::read_to_string`。
 async fn embed_file(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
     embed: &Arc<dyn EmbeddingService>,
 ) -> Vec<Chunk> {
-    let Some(VdfsResponse::Read(read)) = provider.dispatch(vctx, rel, VdfsRequest::Read).await.ok()
-    else {
-        return Vec::new();
+    let content = match vdfs_call(plugin, rel, ACTION_VDFS_READ, ctx).await {
+        Ok(resp) => match payload_as::<VdfsContent>(resp) {
+            Ok(c) => c,
+            Err(_) => return Vec::new(),
+        },
+        Err(_) => return Vec::new(),
     };
-    let Some(bytes) = content_bytes(read) else {
+    let Some(bytes) = content_bytes(content) else {
         return Vec::new();
     };
     let Ok(text) = String::from_utf8(bytes) else {
@@ -537,8 +535,8 @@ async fn embed_file(
 async fn refresh_index(
     scanned: &[ScannedFile],
     previous: Option<&CodeIndex>,
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     embed: &Arc<dyn EmbeddingService>,
 ) -> Option<(CodeIndex, IndexStats)> {
     if scanned.is_empty() {
@@ -562,7 +560,7 @@ async fn refresh_index(
             .filter(|f| f.fingerprint == s.fingerprint);
         let (chunks, reused) = match reuse {
             Some(f) => (clone_chunks(&f.chunks), true),
-            None => (embed_file(provider, vctx, &s.rel, embed).await, false),
+            None => (embed_file(plugin, ctx, &s.rel, embed).await, false),
         };
         if reused {
             stats.reused_files += 1;
@@ -600,10 +598,11 @@ fn clone_chunks(chunks: &[Chunk]) -> Vec<Chunk> {
 /// 见模块文档；那种情况用 `rebuild` 兜底）。
 ///
 /// `cache_key` 只是进程内缓存的分片键（它是**身份标识**，不是存储地址）——
-/// 插件不拿它去读盘；所有文件访问都走 `provider` 的相对地址。
+/// 插件不拿它去读盘；所有文件访问都走作用域插件的相对地址。
 async fn get_index(
     cache_key: &str,
-    provider: &DynVdfsProvider,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     rebuild: bool,
     embed: &Arc<dyn EmbeddingService>,
 ) -> Option<(Arc<CodeIndex>, IndexStats)> {
@@ -617,13 +616,13 @@ async fn get_index(
         let cached = { cache().lock().await.get(&key).cloned() };
         match cached {
             Some(idx) => Some(idx),
-            None => load_from_disk(provider).await.map(Arc::new),
+            None => load_from_disk(plugin, ctx).await.map(Arc::new),
         }
     };
 
     // 扫描放在这里（而不是 `refresh_index` 里），是为了让"零嵌入"快路径也能
     // 直接把上一次的 `Arc` 还回去——不必克隆整个索引。
-    let scanned = scan_files(provider).await;
+    let scanned = scan_files(plugin, ctx).await;
     if scanned.is_empty() {
         return None;
     }
@@ -647,13 +646,12 @@ async fn get_index(
         }
     }
 
-    let vctx = VdfsContext::empty();
-    let (idx, stats) = refresh_index(&scanned, previous.as_deref(), provider, &vctx, embed).await?;
+    let (idx, stats) = refresh_index(&scanned, previous.as_deref(), plugin, ctx, embed).await?;
     let arc = Arc::new(idx);
 
     // 落盘与进缓存。落盘失败不影响本次结果（下次照旧走全量），但要说出来——
     // 否则"索引没落盘"会表现为每次冷启动都慢，且没有任何线索。
-    if let Err(e) = save_to_disk(provider, &arc).await {
+    if let Err(e) = save_to_disk(plugin, ctx, &arc).await {
         tracing::warn!("代码索引落盘失败（不影响本次检索）：{e}");
     }
     cache().lock().await.insert(key, Arc::clone(&arc));
@@ -809,14 +807,15 @@ fn decode_index(buf: &[u8]) -> Option<CodeIndex> {
 /// 从工作区作用域读索引。
 ///
 /// 任何异常（不存在 / 截断 / 版本不符）都只是"没有旧索引"，返回 `None`。
-/// 索引用 b64 载荷读写——它是二进制派生数据，不该借 provider 的文本通道。
-async fn load_from_disk(provider: &DynVdfsProvider) -> Option<CodeIndex> {
-    let vctx = VdfsContext::new(());
-    let content = provider
-        .dispatch(&vctx, INDEX_REL_PATH, VdfsRequest::Read)
+/// 索引用 b64 载荷读写——它是二进制派生数据，不该借作用域插件的文本通道。
+async fn load_from_disk(
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+) -> Option<CodeIndex> {
+    let resp = vdfs_call(plugin, INDEX_REL_PATH, ACTION_VDFS_READ, ctx)
         .await
-        .ok()?
-        .into_read()?;
+        .ok()?;
+    let content = payload_as::<VdfsContent>(resp).ok()?;
     let buf = match content.b64 {
         Some(b64) => base64::engine::general_purpose::STANDARD.decode(b64).ok()?,
         None => content.text?.into_bytes(),
@@ -840,22 +839,25 @@ async fn load_from_disk(provider: &DynVdfsProvider) -> Option<CodeIndex> {
 
 /// 把索引写到工作区作用域。
 ///
-/// 不再自己拼物理路径 + tmp/rename：provider 负责落位；索引是纯派生数据，
+/// 不再自己拼物理路径 + tmp/rename：作用域插件负责落位；索引是纯派生数据，
 /// 读到半截（魔数/版本不符）就丢弃重建，因此不需要原子 rename 那层保证。
-async fn save_to_disk(provider: &DynVdfsProvider, idx: &CodeIndex) -> Result<(), String> {
+async fn save_to_disk(
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    idx: &CodeIndex,
+) -> Result<(), String> {
     let bytes = encode_index(idx);
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    let vctx = VdfsContext::new(());
-    provider
-        .dispatch(
-            &vctx,
-            INDEX_REL_PATH,
-            VdfsRequest::Write {
-                content: VdfsContent::binary(b64, bytes.len() as u64),
-            },
-        )
-        .await
-        .map_err(|e| format!("写入代码索引失败：{e}"))?;
+    vdfs_call(
+        plugin,
+        INDEX_REL_PATH,
+        VdfsWriteRequest {
+            content: VdfsContent::binary(b64, bytes.len() as u64),
+        },
+        ctx,
+    )
+    .await
+    .map_err(|e| format!("写入代码索引失败：{e}"))?;
     Ok(())
 }
 
@@ -911,7 +913,8 @@ async fn semantic_search(
 /// 同形）：先按字面量重试一次（`regex::escape`），并把「按字面量匹配」写进
 /// 说明；字面量也编译不出来时才返回空 + 说明。
 async fn keyword_search(
-    provider: &DynVdfsProvider,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     query: &str,
     limit: usize,
 ) -> (Vec<Value>, Option<String>) {
@@ -940,28 +943,27 @@ async fn keyword_search(
     };
     let mut searcher = SearcherBuilder::new().line_number(true).build();
 
-    // 经作用域 provider 递归列举（名字序在 collect_source_files 里钉死），逐文件用
+    // 经作用域插件递归列举（名字序在 collect_source_files 里钉死），逐文件用
     // `search_slice` 搜内容；不再 WalkBuilder + search_path，插件不碰物理盘。
-    let vctx = VdfsContext::empty();
     let mut ignores = Vec::new();
-    if let Some(ig) = load_ignore(provider, &vctx, "").await {
+    if let Some(ig) = load_ignore(plugin, ctx, "").await {
         ignores.push(ig);
     }
     let mut files = Vec::new();
-    if let Err(e) = collect_source_files(provider, &vctx, "", &mut ignores, &mut files).await {
+    if let Err(e) = collect_source_files(plugin, ctx, "", &mut ignores, &mut files).await {
         tracing::warn!("关键词检索列举作用域失败：{e}");
     }
 
     let mut out: Vec<Value> = Vec::new();
     'outer: for scanned in files {
-        let Some(VdfsResponse::Read(read)) = provider
-            .dispatch(&vctx, &scanned.rel, VdfsRequest::Read)
-            .await
-            .ok()
-        else {
-            continue;
+        let content = match vdfs_call(plugin, &scanned.rel, ACTION_VDFS_READ, ctx).await {
+            Ok(resp) => match payload_as::<VdfsContent>(resp) {
+                Ok(c) => c,
+                Err(_) => continue,
+            },
+            Err(_) => continue,
         };
-        let Some(content) = content_bytes(read) else {
+        let Some(content) = content_bytes(content) else {
             continue;
         };
         let mut matches: Vec<(u64, String)> = Vec::new();
@@ -1036,10 +1038,10 @@ impl CodebaseSearchTool {
                 "Empty workdir in context".to_string(),
             ));
         }
-        let provider = ctx.get(WORKSPACE_VDFS).flatten().ok_or_else(|| {
+        let plugin = ctx.get(WORKSPACE_VDFS).flatten().ok_or_else(|| {
             PluginError::ValidationError("当前上下文没有工作区作用域，无法检索代码库".into())
         })?;
-        let data = self.execute_inner(&args, &cache_key, &provider).await?;
+        let data = self.execute_inner(&args, &cache_key, &plugin, &ctx).await?;
         Ok(serde_json::to_value(&data)?)
     }
 }

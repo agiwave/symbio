@@ -131,7 +131,7 @@ function extractToolNames(t, consts) {
 /** 核心 trait 白名单：只统计真正定义插件形态的 trait */
 // 契约 trait 白名单（ 之后 `ModelProvider` 不在其中：它归 model 插件私有，
 // 不再是「插件实现的内核契约」）。
-const CORE_TRAITS = ["Plugin", "VdfsProvider", "Capability", "ConfigurableVisitor"];
+const CORE_TRAITS = ["Plugin", "Capability", "ConfigurableVisitor"];
 
 /** 单个插件的静态事实 */
 function analyzePlugin(crateDirName, ids) {
@@ -157,10 +157,13 @@ function analyzePlugin(crateDirName, ids) {
       const mm = t.match(/PluginMeta::new\(([^,\n]+)/);
       if (mm) metaId = resolveArg(mm[1], ids);
     }
-    // 挂载点 = 「插件交得出 VDFS 视图」这一件事：`get_vfs_provider` 返回 `Some`。
-    // 运行时容器用同一判据派生挂载行（见 `composite.rs::traverse`），目录名 = 实例名；
-    // 插件自己不再注册挂载行。`composite` 除外：它是 `<根>` 的服务者，不是子目录。
-    if (dirName !== "composite" && /fn get_vfs_provider[\s\S]{0,200}?Some\(/.test(t)) {
+    // 挂载点 = 「插件交得出 VDFS 视图」这一件事：route 里有 `vdfs.*` 动作分支。
+    // 「地址 + 动作」协议下不再有专用查口；容器与前端链路走同一条动作协议，
+    // 运行期以 `vdfs.list` 的实际回答为准。`composite` 除外：它是 `<根>` 的服务者。
+    if (
+      dirName !== "composite" &&
+      /payload_key\(\)[\s\S]{0,200}?starts_with\(\s*"vdfs\."/.test(t)
+    ) {
       mounts.add(dirName);
     }
     if (t.includes("capability_announce_configurable(")) hasConfig = true;
@@ -440,10 +443,10 @@ const DYNAMIC_TOOLS = {
 /** 路由按运行期规则分发、无法静态枚举的插件：标注而不是留空 */
 const DYNAMIC_ROUTES = {
   local: "`local/<工具短名>`——按已注册工具名分发（与 §2.1 的工具清单同一份集合）",
-  // 操作数从协议源码动态推导（VDFS_OPS 增删时不再漂移）
-  vdfs: `\`vdfs/<操作>\`——按 \`VDFS_OPS\` 校验后分发（见 §2.2，${
+  // 操作数从契约层动态推导（`ACTION_VDFS_*` 增删时不再漂移）
+  vdfs: `\`vdfs/<资源地址>\`——操作在动作标识里（见 §2.2，${
     vdfsOps(ROOT).length
-  } 个操作）`,
+  } 个动作），路径只承载地址` ,
   composite: "容器：按配置挂载的子插件名分发，运行期动态",
   model: "已无自有路由（模型往返由本插件注册的 `port.model` 执行体完成，环按端口名取行）",
 };
@@ -525,10 +528,9 @@ function render() {
   L.push("");
   L.push("> 读表须知：");
   L.push("> - **挂载点** = 该插件目录名（容器实例表的挂载名，`目录名 = 实例名`）；");
-  L.push(">   判据只有一条：`Plugin::get_vfs_provider` 返回 `Some`（系统 / 前端链路直接查询，");
-  L.push(">   容器聚合）。**LLM 链路**由容器在收集广播里按同一判据派生挂载行");
-  L.push(">   （`put(CapabilityRow::mount(实例名, provider))`），插件不自行注册——两条通道因此");
-  L.push(">   不可能各说各话。");
+  L.push(">   判据是该插件的 `route` 会接手 `vdfs.*` 动作（`payload_key()` 的 `vdfs.` 分支）——");
+  L.push(">   「地址 + 动作」协议下不再有专用查口，容器与前端链路走同一条动作协议，");
+  L.push(">   运行期以实际 `vdfs.list` 回答为准（不回答的子树不出现在清单里）。");
   L.push(">   容器（`composite`）自身即 `<根>` 的服务者，其挂载点是运行期动态。");
   L.push(">   资源存储的**选型**（`SingleFileVdfs` / `DirVdfs` / `MemoryVdfs`）是实现细节，不在本表出现。");
   L.push("> - **自有路由** = `async fn route()` 体内 `match` 臂的字符串（臂是**相对路径**，");
@@ -575,7 +577,7 @@ function render() {
   L.push("### 3.2 VDFS 的两条链路不是一一对应");
   L.push("");
   L.push(
-    "同 `crates/symbio-plugin-vdfs/src/protocol.rs::VDFS_OPS` 的操作，前端链路与 LLM 工具链路**各有各的子集**：" +
+    "对同一条 `vdfs.*` 动作（词表见 §2.2），前端链路与 LLM 工具链路**各有各的子集**：" +
       "逐条操作见 §2.2，工具短名见 §2.1（`vdfs_*` 那九条）。" +
       "`watch` / `unwatch` / `action` **不经工具暴露**，故工具面是操作面的真子集。",
   );
@@ -826,7 +828,8 @@ function capabilityMatrixSection(root, plugins) {
   L.push("<!-- list:vdfs-ops owner -->");
   L.push("");
   L.push(
-    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-plugin-vdfs/src/protocol.rs::VDFS_OPS\`。` +
+    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-platform/src/contract\` 的 \`ACTION_VDFS_*\`` +
+      "（带负载动作由请求契约的 `ACTION_KEY` 给出同一常量）。" +
       "两条链路（前端 vs LLM 工具）不是一一对应，见 §3.2。",
   );
   L.push("");
@@ -855,8 +858,8 @@ function capabilityMatrixSection(root, plugins) {
   }
   L.push("");
   L.push(
-    "> 运行期动态分发的地址（`local/<工具短名>`、`vdfs/<操作>`、容器挂载名）不在这一节——" +
-      "它们没有可静态枚举的臂，只在 §1 出现；`vdfs/*` 的逐条定义见 §2.2。",
+    "> 运行期动态分发的地址（`local/<工具短名>`、`vdfs/<资源地址>`、容器挂载名）不在这一节——" +
+      "它们没有可静态枚举的臂，只在 §1 出现；`vdfs.*` 动作的逐条定义见 §2.2。",
   );
   L.push("");
   return L.join("\n")

@@ -234,22 +234,26 @@ export function toolFacts(root) {
 // ---------- VDFS 操作 ----------
 
 /**
- * 每个 VDFS 操作的一句话定义：`Map<操作地址, 定义>`，取自**声明它的那个常量**
+ * 每个 VDFS 动作的一句话定义：`Map<动作标识, 定义>`，取自**声明它的那个常量**
  * 正上方的 `///`。
  *
- * 三个跨插件可见的操作（`root` / `watch` / `unwatch`）归门面 `plugin-api`，其余归 vdfs 插件的
- * 协议文件——两份都收，取值时以先声明者为准（它们是**同一个常量**，不是两份事实）。
+ * 词表的 owner 是契约层 `crates/symbio-platform/src/contract`：一动作一契约的请求
+ * 结构体把 `ACTION_KEY` 指到同名常量；无参动作只有常量。这里按目录里的
+ * `ACTION_VDFS_*` 声明收，含义读声明处的注释——不在本脚本再写一份。
  */
 export function vdfsOpDocs(root) {
   const out = new Map()
-  const files = [
-    path.join(root, 'crates', 'symbio-plugin-api', 'src', 'routes.rs'),
-    path.join(root, 'crates', 'symbio-plugin-vdfs', 'src', 'protocol.rs'),
-  ]
-  for (const file of files) {
+  const dir = path.join(root, 'crates', 'symbio-platform', 'src', 'contract')
+  let files
+  try {
+    files = fs.readdirSync(dir).filter((n) => n.endsWith('.rs')).sort()
+  } catch {
+    return out
+  }
+  for (const name of files) {
     let text
     try {
-      text = fs.readFileSync(file, 'utf8')
+      text = fs.readFileSync(path.join(dir, name), 'utf8')
     } catch {
       continue
     }
@@ -264,12 +268,12 @@ export function vdfsOpDocs(root) {
         continue
       }
       const decl = line.match(
-        /\b(?:ROUTE_)?VDFS_[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"]+)"/,
+        /\bACTION_VDFS_[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"]+)"/,
       )
       if (decl) {
         if (block && block.length && !out.has(decl[1])) {
-          // core 里那三条的定义首行以地址自名开头（`vdfs/root — 进入地址空间…`），
-          // 表里已经有地址列了，去掉自名免得读成叠句
+          // 定义首行有时以动作名自名开头（`vdfs/root — 进入地址空间…`），
+          // 表里已经有动作列了，去掉自名免得读成叠句
           const text = block[0].replace(new RegExp(`^${decl[1]}\\s*[—–-]\\s*`), '')
           out.set(decl[1], text)
         }

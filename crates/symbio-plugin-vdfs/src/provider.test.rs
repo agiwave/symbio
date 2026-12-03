@@ -9,10 +9,14 @@ use serde_json::json;
 use std::sync::Mutex;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::AgentScope;
+use symbio_plugin_api::{
+    respond, respond_empty, ActionRequest, Plugin, PluginInvokeResponse, PluginMeta, PluginPayload,
+    VdfsAccess, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse,
+    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+};
 use symbio_plugin_api::{CapabilityRow, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR};
-use symbio_plugin_api::{VdfsAccess, VdfsContext, VdfsProvider, VdfsResponse};
 
-/// 记录收到地址的虚拟层替身（各操作全部直通，便于断言门面转出来的内部口径）
+/// 记录收到路径与动作的虚拟层替身（各操作全部直通，便于断言门面转出来的内部口径）
 struct Rec {
     seen: Mutex<Vec<String>>,
 }
@@ -33,43 +37,53 @@ impl Rec {
     }
 }
 
+/// route + Action 契约下的替身：动作标识住 ctx（`payload_key()`），载荷住各自的桶；
+/// 地址只经 route 的 `path` 参数进来——树内相对路径（`""`、`<子目录>/…`）
 #[async_trait]
-impl VdfsProvider for Rec {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List { .. } => {
-                self.note(path);
-                Ok(VdfsResponse::list(vec![VdfsNode::file(
+impl Plugin for Rec {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("rec", "rec")
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => {
+                self.note(&path);
+                // 替身不填地址：分发层按 `<父地址>/<name>` 回填（展示口径）
+                respond(&vec![VdfsItem::new(VdfsNode::file(
                     "a.txt",
                     "a.txt",
                     VdfsAccess::READ,
-                )]))
+                ))])
             }
-            VdfsRequest::Read => {
-                self.note(path);
-                Ok(VdfsResponse::Read(VdfsContent::text("hello")))
+            Some(ACTION_VDFS_READ) => {
+                self.note(&path);
+                respond(&VdfsContent::text("hello"))
             }
-            VdfsRequest::Write { .. } => {
-                self.note(path);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                self.note(&path);
+                respond(&VdfsWriteResponse {
                     name: None,
                     created: true,
-                }))
+                })
             }
-            VdfsRequest::Delete { .. } => {
-                self.note(path);
-                Ok(VdfsResponse::Unit)
+            Some(ACTION_VDFS_STAT) => {
+                self.note(&path);
+                respond(&VdfsNode::file("a.txt", "a.txt", VdfsAccess::READ))
             }
-            VdfsRequest::Mkdir => {
-                self.note(path);
-                Ok(VdfsResponse::Unit)
+            Some(ACTION_VDFS_MKDIR) => {
+                self.note(&path);
+                respond_empty()
             }
-            _ => Err(VdfsError::NotImplemented),
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                self.note(&path);
+                respond_empty()
+            }
+            _ => Err(VdfsError::NotImplemented.into()),
         }
     }
 }
@@ -124,7 +138,7 @@ async fn bare_address_never_reaches_the_virtual_root() {
     );
 }
 
-/// workdir 经 `call_params` 透传到物理层（缺了就解析不了相对地址）
+/// workdir 经 ctx 键（`WORKDIR`）注入物理层（缺了就解析不了相对地址）
 #[tokio::test]
 async fn workdir_reaches_the_physical_layer() {
     let dir = std::env::temp_dir().join(format!("symbio-toolvdfs-{}", std::process::id()));
@@ -399,7 +413,7 @@ async fn a_physical_path_into_the_package_is_judged_too() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
     let ctx = agent_ctx("reviewer", &dir, json!({ "fs": { "read": ["memory/**"] } }));
-    // 物理层要求 workdir（`call_params` 透传）：闸门判的是绝对路径，但放行后的
+    // 物理层要求 workdir（经 ctx 键 `WORKDIR` 注入）：闸门判的是绝对路径，但放行后的
     // 派发照样走物理通道，不能不給。
     ctx.set(WORKDIR, dir.to_string_lossy().into_owned());
     // 绝对路径落在包里：清单外 ⇒ 拒（`AGENTS.md` 不在 `memory/**` 里）。

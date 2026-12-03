@@ -143,19 +143,18 @@ export default defineCase(
       // 先订阅实时面，再投消息——否则会漏掉开头的帧（订阅是登记 sink，不回放）
       realtime = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: port });
 
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
 
-      const created = await cli.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({
+      const created = await cli.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
-        }),
-      });
+        }) } });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
-      const w = await cli.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text: ASK });
+      const w = await cli.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: ASK } });
       assertEq(w.status, 200, `写收件箱（${JSON.stringify(w.body)?.slice(0, 300)}）`);
 
       await waitFor(

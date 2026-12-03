@@ -43,17 +43,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus};
-use symbio_plugin_api::routes::{
-    ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_READ, ROUTE_VDFS_ROOT, ROUTE_VDFS_STAT,
-    ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH, ROUTE_VDFS_WRITE,
-};
+use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    event_bus_resync_of, event_bus_vdfs_change_of, Plugin, PluginFrame, PluginInvokeRequest,
-    PluginInvokeRequestExt, VdfsChange, VdfsContent, VdfsNode, AGENT_ID, EVENT_BUS_KIND_VDFS,
-    VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
+    event_bus_resync_of, event_bus_vdfs_change_of, IntoPayload, Plugin, PluginFrame,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, VdfsChange, VdfsContent, VdfsNode,
+    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
+    ACTION_VDFS_WATCH, AGENT_ID, EVENT_BUS_KIND_VDFS, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
+    WORKDIR,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
-use symbio_plugin_api::{PluginPayload, PLUGIN_ID_AGENT};
 use tokio::sync::mpsc;
 
 /// 等待一轮结束的上限。与 `apps/cli/src/client.rs` 的 `ROUND_TIMEOUT` 同量级：一轮里
@@ -103,7 +102,7 @@ pub(super) async fn run_turn(
     // ── ① 根地址 ──
     // 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼
     // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `agent_vdfs_addr` 同款）。
-    let root = match route_json(&router, ctx, ROUTE_VDFS_ROOT, agent_id, json!({})).await {
+    let root = match route_json(&router, ctx, "", agent_id, ACTION_VDFS_ROOT).await {
         Ok(v) => {
             let p = v
                 .get("path")
@@ -127,9 +126,11 @@ pub(super) async fn run_turn(
     if let Err(e) = route_json(
         &router,
         ctx,
-        ROUTE_VDFS_WRITE,
+        &agent_addr,
         agent_id,
-        json!({ "path": agent_addr, "create": true, "text": meta }),
+        VdfsWriteRequest {
+            content: VdfsContent::text(meta).with_create(),
+        },
     )
     .await
     {
@@ -145,15 +146,9 @@ pub(super) async fn run_turn(
     // 清理任务反注册——错误路径同样覆盖，无需手写配对调用。
     let opened = match subscribe_bus_frames(&router, ctx).await {
         Err(e) => Err(e),
-        Ok(rx) => route_json(
-            &router,
-            ctx,
-            ROUTE_VDFS_WATCH,
-            agent_id,
-            json!({ "path": agent_addr }),
-        )
-        .await
-        .map(|_| rx),
+        Ok(rx) => route_json(&router, ctx, &agent_addr, agent_id, ACTION_VDFS_WATCH)
+            .await
+            .map(|_| rx),
     };
     let mut bus_rx = match opened {
         Ok(rx) => rx,
@@ -167,9 +162,11 @@ pub(super) async fn run_turn(
     let queued = route_json(
         &router,
         ctx,
-        ROUTE_VDFS_WRITE,
+        &format!("{agent_addr}/{SEG_INBOX}"),
         agent_id,
-        json!({ "path": format!("{agent_addr}/{SEG_INBOX}"), "text": text }),
+        VdfsWriteRequest {
+            content: VdfsContent::text(text),
+        },
     )
     .await;
     if let Err(e) = queued {
@@ -360,27 +357,15 @@ async fn readback(
     rel: &str,
 ) -> Option<ChatNode> {
     let node: VdfsNode = serde_json::from_value(
-        route_json(
-            router,
-            ctx,
-            ROUTE_VDFS_STAT,
-            agent_id,
-            json!({ "path": rel }),
-        )
-        .await
-        .ok()?,
+        route_json(router, ctx, rel, agent_id, ACTION_VDFS_STAT)
+            .await
+            .ok()?,
     )
     .ok()?;
     let content: VdfsContent = serde_json::from_value(
-        route_json(
-            router,
-            ctx,
-            ROUTE_VDFS_READ,
-            agent_id,
-            json!({ "path": rel }),
-        )
-        .await
-        .ok()?,
+        route_json(router, ctx, rel, agent_id, ACTION_VDFS_READ)
+            .await
+            .ok()?,
     )
     .ok()?;
     message_of_node(&node, content.text?)
@@ -394,15 +379,9 @@ async fn stat_node(
     addr: &str,
 ) -> Option<VdfsNode> {
     serde_json::from_value(
-        route_json(
-            router,
-            ctx,
-            ROUTE_VDFS_STAT,
-            agent_id,
-            json!({ "path": addr }),
-        )
-        .await
-        .ok()?,
+        route_json(router, ctx, addr, agent_id, ACTION_VDFS_STAT)
+            .await
+            .ok()?,
     )
     .ok()
 }
@@ -417,15 +396,7 @@ async fn unwatch(
     agent_id: &str,
     addr: &str,
 ) {
-    if let Err(e) = route_json(
-        router,
-        ctx,
-        ROUTE_VDFS_UNWATCH,
-        agent_id,
-        json!({ "path": addr }),
-    )
-    .await
-    {
+    if let Err(e) = route_json(router, ctx, addr, agent_id, ACTION_VDFS_UNWATCH).await {
         symbio_plugin_api::plugin_warn!("telegram", "vdfs/unwatch 摘除失败（{}）: {}", addr, e);
     }
 }
@@ -439,27 +410,19 @@ fn is_resync(frame: &PluginFrame) -> bool {
     event_bus_resync_of(frame, EVENT_BUS_KIND_VDFS)
 }
 
-/// 一次 `vdfs/*` 调用：fork 请求上下文、设 WORKDIR / AGENT_ID、随参数带路由路径、
-/// 取回 JSON 载荷。
-///
-/// 路由路径取常量而非字面量：`route("<字面量>", ctx)` 会让「路由改名」不产生任何编译
-/// 错误，只在运行期表现为「调用失败」——`plugin-entry-audit` E-003 拦的正是这个。
-/// 本插件用到的协议路径都住 `symbio_plugin_api::routes`（跨插件消费的操作由 vdfs
-/// 的 `PLUGIN.yml` 投影），这里不写第二遍字面量。
 /// 经协议路径建立事件总线订阅，交回**收件端**。
 ///
 /// 与 `cli` / 前端 / `agent_run` 转播桥同一条 `event_bus/subscribe` 路由；
 /// 首个 `connected` 握手帧由收帧循环按「非 vdfs 变更帧」跳过。
+/// 订阅是**纯路由调用**（无动作载荷）：`payload_key()` 为 `None` 正是它的协议形态。
 async fn subscribe_bus_frames(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
-    let c = ctx.fork();
-    c.set_payload(json!({}))
-        .map_err(|e| format!("构造订阅载荷失败: {e}"))?;
+    // 订阅是**纯路由调用**（无动作载荷）：`payload_key()` 为 `None` 正是它的协议形态。
     let resp = router
         .clone()
-        .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), c)
+        .route(ROUTE_EVENT_BUS_SUBSCRIBE.to_string(), ctx.fork())
         .await
         .map_err(|e| format!("event_bus/subscribe 调用失败: {e}"))?;
     match resp {
@@ -468,32 +431,44 @@ async fn subscribe_bus_frames(
     }
 }
 
+/// 一次 vdfs 动作调用：fork 请求上下文、设 WORKDIR / AGENT_ID、把动作契约写进
+/// 载荷桶、随**资源地址**路由，取回 JSON 载荷。
+///
+/// 「地址 + Action」协议下地址是 route 的 `path` 参数（容器按 `vdfs/` 前缀转进
+/// 访问层），动作标识与负载在 ctx 上——`payload` 因此是 [`IntoPayload`] 的两种
+/// 形态之一（动作标识字符串 = key-only 动作；契约请求 = 带负载动作）。
+/// 回包统一按 JSON 读：`Empty`（respond_empty 的无形动作回执）视作 `Null`。
 async fn route_json(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    path: &str,
+    addr: &str,
     agent_id: &str,
-    payload: Value,
+    payload: impl IntoPayload,
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
     c.set(AGENT_ID, agent_id.to_string());
     c.set_payload(payload)
-        .map_err(|e| format!("构造 {path} 载荷失败: {e}"))?;
+        .map_err(|e| format!("构造动作载荷失败: {e}"))?;
+    let route_path = format!("vdfs/{addr}");
     let resp = router
         .clone()
-        .route(path.to_string(), c)
+        .route(route_path.clone(), c)
         .await
-        .map_err(|e| format!("{path} 调用失败: {e}"))?;
-    let v: Value = resp
-        .get::<Value>()
-        .map_err(|e| format!("{path} 响应解析失败: {e}"))?;
+        .map_err(|e| format!("{route_path} 调用失败: {e}"))?;
+    let v: Value = match resp {
+        // 无形动作（watch / unwatch）的成功回执：按「成功无产物」处理
+        PluginPayload::Empty => Value::Null,
+        other => other
+            .get::<Value>()
+            .map_err(|e| format!("{route_path} 响应解析失败: {e}"))?,
+    };
     // 失败也可能经**数据载荷**回传（`{"error": …}`）而不表现为传输错误——
     // 照实报出来，否则会退化成「响应解析失败」这种看不出原因的消息（`cli` 的
     // `ensure_agent` 同一处置）。
     if let Some(err) = v.get("error").and_then(Value::as_str) {
         if !err.is_empty() {
-            return Err(format!("{path} 未成功: {err}"));
+            return Err(format!("{route_path} 未成功: {err}"));
         }
     }
     Ok(v)

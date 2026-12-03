@@ -10,12 +10,15 @@ use symbio_platform::kernel::vdfs::{
 };
 use symbio_platform::sdk::keys::{AGENT_ID, SOURCE_PRINCIPAL, TRACE_ID};
 use symbio_platform::sdk::vdfs::declared_addr_root;
-use symbio_plugin_api::routes::{
-    ROUTE_EVENT_BUS_SUBSCRIBE, ROUTE_VDFS_LIST, ROUTE_VDFS_READ, ROUTE_VDFS_ROOT,
-    ROUTE_VDFS_SEARCH, ROUTE_VDFS_STAT, ROUTE_VDFS_TREE, ROUTE_VDFS_UNWATCH, ROUTE_VDFS_WATCH,
-    ROUTE_VDFS_WRITE,
+use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
+use symbio_plugin_api::{
+    ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
+    PLUGIN_PATH_KEY,
 };
-use symbio_plugin_api::{PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_FILE, PLUGIN_PATH_KEY};
+use symbio_plugin_api::{
+    VdfsListRequest, VdfsSearchRequest, VdfsTreeRequest, VdfsWriteRequest, ACTION_VDFS_READ,
+    ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
+};
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 
 use crate::{HttpRequest, HttpResponse};
@@ -25,6 +28,26 @@ const IDEMPOTENCY_CAPACITY: usize = 4096;
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 200;
 const MAX_TRACE_ID_BYTES: usize = 200;
 const MAX_AGENT_ID_BYTES: usize = 128;
+
+/// vdfs 调用的**地址段**（信封 route = `vdfs/<地址>`；根调用无地址段）。
+fn vdfs_addr_of(path: &str) -> &str {
+    path.strip_prefix("vdfs/").unwrap_or("")
+}
+
+/// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
+const MODEL_VDFS_READS: &[&str] = &[
+    ACTION_VDFS_STAT,
+    ACTION_VDFS_READ,
+    ACTION_VDFS_ROOT,
+    VdfsListRequest::ACTION_KEY,
+    VdfsTreeRequest::ACTION_KEY,
+    VdfsSearchRequest::ACTION_KEY,
+];
+
+/// 会话子树的变更订阅动作（与读动作同一授权口径）。
+fn is_vdfs_watch_action(action: &str) -> bool {
+    action == ACTION_VDFS_WATCH || action == ACTION_VDFS_UNWATCH
+}
 
 /// 外部 Model 实时通道允许接收的会话地址域。
 #[derive(Debug, Clone)]
@@ -76,12 +99,20 @@ pub fn authorize_model_message_at(
     root: Option<&str>,
 ) -> Result<ModelRealtimeScope, String> {
     let root = root.ok_or_else(|| "VDFS 地址根未声明".to_string())?;
-    let path = message
+    let mut path = message
         .metadata
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or("")
-        .trim_start_matches('/');
+        .trim_start_matches('/')
+        .to_string();
+    // 动作标识是调用信封的一部分（`vdfs/<地址>` + `action` + 契约字段）。
+    let action = message
+        .metadata
+        .get(PLUGIN_ACTION_KEY)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let agent_id = message
         .metadata
         .get(AGENT_ID.name())
@@ -108,19 +139,32 @@ pub fn authorize_model_message_at(
         return Err("trace_id 形状不合法".to_string());
     }
 
-    match path {
-        ROUTE_VDFS_ROOT => {}
-        ROUTE_EVENT_BUS_SUBSCRIBE => {}
-        ROUTE_VDFS_LIST | ROUTE_VDFS_TREE | ROUTE_VDFS_STAT | ROUTE_VDFS_READ
-        | ROUTE_VDFS_SEARCH | ROUTE_VDFS_WATCH | ROUTE_VDFS_UNWATCH => {
-            authorize_scoped_path(&mut message.payload, root, agent_id)?;
+    // vdfs 调用（route 首段 `vdfs`）按 metadata.action 分流：读动作与会话订阅按
+    // 地址域授权，写动作只放行收件箱文本写入。地址在信封 route 上，不在载荷里。
+    if path.split('/').next() == Some("vdfs") {
+        match action.as_str() {
+            ACTION_VDFS_ROOT => {}
+            a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
+                let normalized =
+                    authorize_scoped_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
+                path = format!("vdfs/{normalized}");
+            }
+            VdfsWriteRequest::ACTION_KEY => {
+                let normalized =
+                    authorize_inbox_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
+                path = format!("vdfs/{normalized}");
+            }
+            _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
         }
-        ROUTE_VDFS_WRITE => authorize_inbox_write(&mut message.payload, root, agent_id)?,
-        _ => return Err(format!("外部 Model 不允许调用: {path}")),
+    } else if path == ROUTE_EVENT_BUS_SUBSCRIBE {
+        // 系统握手 / 实时面长连接，无地址域可言
+    } else {
+        return Err(format!("外部 Model 不允许调用: {path}"));
     }
 
     let mut metadata = Map::new();
-    metadata.insert(PLUGIN_PATH_KEY.to_string(), Value::String(path.to_string()));
+    metadata.insert(PLUGIN_PATH_KEY.to_string(), Value::String(path));
+    metadata.insert(PLUGIN_ACTION_KEY.to_string(), Value::String(action));
     metadata.insert(
         TRACE_ID.name().to_string(),
         Value::String(trace_id.to_string()),
@@ -139,16 +183,16 @@ pub fn authorize_model_message_at(
     Ok(scope)
 }
 
-fn authorize_scoped_path(
-    payload: &mut Value,
+/// 读类 / 订阅动作的地址授权。地址在信封 route 上；载荷只剩动作自己的字段
+/// （list 的分页游标 `before`）。返回规范化后的地址（回填进 route）。
+fn authorize_scoped_addr(
+    addr: &str,
     root: &str,
     agent_id: Option<&str>,
-) -> Result<(), String> {
-    let Some(raw) = payload.get("path").and_then(Value::as_str) else {
-        return Err("VDFS 调用缺少 path".to_string());
-    };
-    let normalized = vdfs_normalize_path(raw);
-    if !valid_scoped_addr(raw, root, &format!("{root}/agent")) {
+    payload: &Value,
+) -> Result<String, String> {
+    let normalized = vdfs_normalize_path(addr);
+    if !valid_scoped_addr(addr, root, &format!("{root}/agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     if let Some(wanted) = agent_id {
@@ -183,27 +227,31 @@ fn authorize_scoped_path(
     if is_agent_config {
         return Err("外部 Model 不能读取会话配置正文".to_string());
     }
-    payload["path"] = Value::String(normalized);
-    Ok(())
+    Ok(normalized)
 }
 
-fn authorize_inbox_write(
-    payload: &mut Value,
+/// 收件箱写入授权（`vdfs.write`）：地址在信封 route 上，内容体是写契约的嵌套字段
+/// （`{"content": {"text": …, "b64": …}}`）。返回规范化后的地址。
+fn authorize_inbox_addr(
+    addr: &str,
     root: &str,
     agent_id: Option<&str>,
-) -> Result<(), String> {
-    let Some(raw) = payload.get("path").and_then(Value::as_str) else {
-        return Err("VDFS 调用缺少 path".to_string());
-    };
-    if !payload.get("text").is_some_and(Value::is_string)
-        || payload.get("b64").is_some_and(|value| !value.is_null())
+    payload: &Value,
+) -> Result<String, String> {
+    let content = payload.get("content");
+    if !content
+        .and_then(|content| content.get("text"))
+        .is_some_and(Value::is_string)
+        || content
+            .and_then(|content| content.get("b64"))
+            .is_some_and(|value| !value.is_null())
     {
         return Err("外部 Model 只能向收件箱写入文本".to_string());
     }
-    if !valid_scoped_addr(raw, root, &format!("{root}/agent")) {
+    if !valid_scoped_addr(addr, root, &format!("{root}/agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
-    let normalized = vdfs_normalize_path(raw);
+    let normalized = vdfs_normalize_path(addr);
     let Some(owner) = agent_of(&normalized, root) else {
         return Err("收件箱缺少所属会话".to_string());
     };
@@ -212,8 +260,7 @@ fn authorize_inbox_write(
     {
         return Err("外部 Model 只能写入会话收件箱".to_string());
     }
-    payload["path"] = Value::String(normalized);
-    Ok(())
+    Ok(normalized)
 }
 
 fn validate_agent_id(agent_id: &str) -> Result<(), String> {
@@ -286,29 +333,29 @@ fn has_windows_path_alias(path: &str) -> bool {
 
 /// 只读模式放行的调用白名单。
 ///
-/// 只读是令牌泄露后的兜底，不是完整安全边界：只放行 VDFS 读操作，写操作与节点动作一律拒绝。
-/// `vdfs/read` 落到任一插件配置文档时也要拒绝——配置可能含访问令牌等凭据。
+/// 只读是令牌泄露后的兜底，不是完整安全边界：只放行 VDFS 读操作（route 首段 `vdfs`，
+/// 动作见 [`MODEL_VDFS_READS`]），写操作与节点动作一律拒绝。
+/// `vdfs.read` 落到任一插件配置文档时也要拒绝——配置可能含访问令牌等凭据。
 /// `event_bus/subscribe` 不在白名单内：它是覆盖全部在途内容的长连接广播，与「点名读一份」不同形。
-pub fn is_readonly_allowed(path: &str, payload: &Value) -> bool {
-    let p = path.trim_start_matches('/');
-    if p == ROUTE_VDFS_READ && reads_config_document(payload) {
+///
+/// `metadata` 是调用信封的 metadata（动作标识在 `action` 键上，由本函数读取）。
+pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
+    if path.split('/').next() != Some("vdfs") {
         return false;
     }
-    matches!(
-        p,
-        ROUTE_VDFS_ROOT
-            | ROUTE_VDFS_LIST
-            | ROUTE_VDFS_TREE
-            | ROUTE_VDFS_STAT
-            | ROUTE_VDFS_READ
-            | ROUTE_VDFS_SEARCH
-    )
-}
-
-fn reads_config_document(payload: &Value) -> bool {
-    let Some(addr) = payload.get("path").and_then(Value::as_str) else {
+    let Some(action) = metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str) else {
         return false;
     };
+    if !MODEL_VDFS_READS.contains(&action) {
+        return false;
+    }
+    if action == ACTION_VDFS_READ && reads_config_document(vdfs_addr_of(path)) {
+        return false;
+    }
+    true
+}
+
+fn reads_config_document(addr: &str) -> bool {
     let addr = vdfs_normalize_path(addr);
     if vdfs_has_parent_segment(&addr) {
         return true;

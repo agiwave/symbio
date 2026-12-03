@@ -98,9 +98,9 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.invoke('vdfs/root', {}), 'vdfs/root').path;
+      const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
       const mount = `${root.replace(/\/+$/, '')}/mcp`;
-      const listed = dataOf(await cli.invoke('vdfs/list', { path: mount }), 'mcp list');
+      const listed = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), 'mcp list');
       const names = (listed.items ?? []).map((item) => item.path?.split('/').pop());
       assert(names.includes(STDIO) && names.includes(HTTP), `两个 server 都应可见（实际: ${names}）`);
 
@@ -109,7 +109,7 @@ export default defineCase(
         [HTTP, { toolCount: 1, serverName: 'mock-http-mcp' }],
       ]) {
         const result = dataOf(
-          await cli.invoke('vdfs/action', { path: `${mount}/${name}`, action: 'test', payload: {} }),
+          await cli.vdfsInvoke(`${mount}/${name}`, 'vdfs.action', { action: 'test', payload: {} }),
           `${name} test`,
         );
         assertEq(result.ok, true, `${name} 连接测试应通过（${result.message}）`);
@@ -126,18 +126,18 @@ export default defineCase(
         '客户端标准 Accept 头不得被自定义头覆盖',
       );
 
-      const disabled = dataOf(await cli.invoke('vdfs/write', {
-        path: `${mount}/${HTTP}`,
-        text: JSON.stringify({
+      const disabled = dataOf(await cli.vdfsInvoke(
+        `${mount}/${HTTP}`,
+        'vdfs.write',
+        { content: { text: JSON.stringify({
           type: 'http',
           url: `http://127.0.0.1:${httpPort}/mcp`,
           headers: { 'x-audit-marker': 'T115' },
           enabled: false,
-        }),
-      }), 'disable http');
+        }) } }), 'disable http');
       assert(disabled != null, '停用一个 server 应受理');
       const stillWorks = dataOf(
-        await cli.invoke('vdfs/action', { path: `${mount}/${STDIO}`, action: 'test', payload: {} }),
+        await cli.vdfsInvoke(`${mount}/${STDIO}`, 'vdfs.action', { action: 'test', payload: {} }),
         'stdio after http disabled',
       );
       assertEq(stillWorks.ok, true, '停用 HTTP 不影响另一个 stdio server');

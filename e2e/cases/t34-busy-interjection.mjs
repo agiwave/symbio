@@ -120,7 +120,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const inboxAddr = `${root.replace(/\/+$/, '')}/agent/${AID}/inbox`;
 
@@ -144,7 +144,7 @@ export default defineCase(
         timeoutMs: 30_000,
       });
 
-      const interjected = await cli.invoke('vdfs/write', { path: inboxAddr, text: INTERJECT });
+      const interjected = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
       assertEq(
         interjected.status,
         200,

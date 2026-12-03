@@ -193,10 +193,11 @@ export default defineCase(
 
         /** 发一次 `expand_skeleton` */
         const expand = (payload) =>
-          cli.invoke(
-            'vdfs/action',
-            { path: targetPath, action: 'expand_skeleton', payload },
-            { agent_id: AID },
+          cli.vdfsInvoke(
+            targetPath,
+            'vdfs.action',
+            { action: 'expand_skeleton', payload },
+            { action: 'vdfs.action', agent_id: AID },
           );
 
         // ── 判据 1：懒展开确实发生（不是只数节点）──────────────────────────

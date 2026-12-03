@@ -12,7 +12,7 @@
 //! | 本插件 | 注册表的**视图**：合成条目节点与动作、转发动词；**不自己扫目录** |
 //!
 //! 「有哪些插件」因此只有一份实现。本插件不持有任何状态，也不认识任何具体插件——
-//! 它只持所在容器的 VDFS 视图（注册表动词的入口，见 `Composite::get_vfs_provider`）。
+//! 它只持所在容器的句柄（`ctx.parent()`，注册表动词经容器的 route + vdfs 动作分发转发）。
 //!
 //! ## 一个条目 = 一个插件 = 一份配置
 //!
@@ -50,8 +50,16 @@ use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
 use symbio_plugin_api::{
-    vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, DynVdfsProvider,
+    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_call, ActionRequest,
+    IntoPayload, VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChangeSink,
+    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
+    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
+    ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_DISABLE,
+    VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR,
+    VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD, VDFS_PLUGIN_PROVIDER_FIELD, VDFS_SINK,
+    VDFS_STATUS_NONE,
 };
+use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
     DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
 };
@@ -60,12 +68,6 @@ use symbio_plugin_api::{
     PluginInvokeResponse, PluginMeta, PluginPayload, CONFIGURABLE_VISITOR, PLUGIN_FILE,
     PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER,
     PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
-};
-use symbio_plugin_api::{
-    VdfsAccess, VdfsCaller, VdfsContent, VdfsContext, VdfsError, VdfsItem, VdfsNewType, VdfsNode,
-    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE,
-    VDFS_ACTION_PLUGINS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
-    VDFS_PLUGIN_PROVIDER_FIELD, VDFS_STATUS_NONE,
 };
 
 /// 配置型插件的专属入口（固定清单）：节点挂在本插件清单里，**归属与数据权威**归
@@ -177,10 +179,8 @@ fn leaf(path: &str) -> VdfsResult<&str> {
     Ok(p)
 }
 
-fn ensure_manager(ctx: &VdfsContext) -> VdfsResult<()> {
-    let host = vdfs_host_ctx(ctx)
-        .map_err(|_| VdfsError::Forbidden("插件管理缺少可信宿主上下文".into()))?;
-    if host.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
         return Err(VdfsError::Forbidden(
             "只有管理界面可以修改插件装配或配置".into(),
         ));
@@ -349,30 +349,26 @@ fn management_actions() -> Vec<DetailAction> {
     ]
 }
 
-/// 无状态：注册表在容器那里，本插件只持它的 VDFS 视图（转发动词用）。
+/// 无状态：注册表在容器那里，本插件只持容器句柄（转发动词用）。
 pub struct PluginManagerPlugin {
-    /// 所在容器的 VDFS 视图。
+    /// 所在容器。
     ///
     /// 装配期经 `ctx.parent()` 取一次——子插件回到容器是既有通道（`hook` / `local`
-    /// 取父引用同款），取回它的 provider 即注册表动词的入口（见
-    /// `Composite::get_vfs_provider`）。取不到时（未装配 / 单测）为 `None`，
-    /// 注册表类操作如实报错，条目合成与分区仍照常可用。
-    registry_view: Option<DynVdfsProvider>,
+    /// 取父引用同款）；注册表动词经容器的 route + vdfs 动作分发转发。取不到时
+    /// （未装配 / 单测）为 `None`，注册表类操作如实报错，条目合成与分区仍照常可用。
+    parent: Option<Arc<dyn Plugin>>,
 }
 
 impl PluginManagerPlugin {
-    /// 直接给定容器的 VDFS 视图（测试用：不必真的装配一个容器）
-    fn with_registry_view(registry_view: Option<DynVdfsProvider>) -> Self {
-        Self { registry_view }
+    /// 直接给定所在容器（测试用：不必真的装配一个容器）
+    fn with_parent(parent: Option<Arc<dyn Plugin>>) -> Self {
+        Self { parent }
     }
 
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
-        let registry_view = ctx
-            .parent()
-            .and_then(|w| w.upgrade())
-            .and_then(|p| p.get_vfs_provider());
-        Arc::new(Self::with_registry_view(registry_view)) as Arc<dyn Plugin>
+        let parent = ctx.parent().and_then(|w| w.upgrade());
+        Arc::new(Self::with_parent(parent)) as Arc<dyn Plugin>
     }
 
     pub fn metadata() -> PluginMeta {
@@ -391,35 +387,43 @@ impl PluginManagerPlugin {
     /// `<根>/<插件>`（见 `symbio_platform::sdk::vdfs::descend_addr` 的「顶层为空，落到静态声明
     /// 的根」）。带着本插件的挂载点转过去，容器的子上下文会算成
     /// `<根>/plugin_manager/<插件>`——那是错的。
+    ///
+    /// 转发即「route + Action」装配：fork 当前 ctx、清父地址、把载荷按动作落桶，
+    /// 再打容器 `route(path)`。
     async fn forward(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        let view = self
-            .registry_view
+        payload: impl IntoPayload,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let parent = self
+            .parent
             .as_ref()
             .ok_or_else(|| VdfsError::internal("插件管理插件不在容器中：无法访问插件注册表"))?;
-        let at_root = ctx.clone().with_parent_addr(String::new());
-        view.dispatch(&at_root, path, req).await
+        let sub = ctx.fork();
+        sub.set(VDFS_PARENT_ADDR, String::new());
+        sub.set_payload(payload)?;
+        parent.clone().route(path.to_string(), sub).await
     }
 
-    /// 容器的注册表条目（经 `Action(plugins)`）——本插件**不自己扫目录**。
-    async fn entries(&self, ctx: &VdfsContext) -> VdfsResult<Vec<PluginEntry>> {
-        let resp = self
-            .forward(
-                ctx,
-                "",
-                VdfsRequest::Action {
-                    action: VDFS_ACTION_PLUGINS.to_string(),
-                    payload: None,
-                },
-            )
-            .await?;
-        let r = resp
-            .into_action()
-            .ok_or_else(|| VdfsError::internal("容器对注册表动词的响应类型不匹配"))?;
+    /// 容器的注册表条目（经 `vdfs.action` 动词 `plugins`）——本插件**不自己扫目录**。
+    async fn entries(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<PluginEntry>> {
+        let parent = self
+            .parent
+            .as_ref()
+            .ok_or_else(|| VdfsError::internal("插件管理插件不在容器中：无法访问插件注册表"))?;
+        let resp = vdfs_call(
+            parent,
+            "",
+            VdfsActionRequest {
+                action: VDFS_ACTION_PLUGINS.to_string(),
+                payload: None,
+            },
+            ctx,
+        )
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+        let r = payload_as::<VdfsActionResult>(resp)?;
         if !r.ok {
             return Err(VdfsError::internal(r.message));
         }
@@ -436,7 +440,11 @@ impl PluginManagerPlugin {
     }
 
     /// 单个条目（不存在 → `NotFound`）
-    async fn entry_of(&self, ctx: &VdfsContext, name: &str) -> VdfsResult<PluginEntry> {
+    async fn entry_of(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        name: &str,
+    ) -> VdfsResult<PluginEntry> {
         self.entries(ctx)
             .await?
             .into_iter()
@@ -449,18 +457,15 @@ impl PluginManagerPlugin {
     /// 条目自带**真实地址**与呈现定义，本插件只按插件名对上号——「这份配置长什么样」
     /// 只有拥有者说得出来（见 `symbio_plugin_api::capability::configurable`）。收集器缺失时（例如容器
     /// 没参与本次请求）静默为空：没有它条目照样列得出，只是少一份表单定义。
-    async fn config_entries(ctx: &VdfsContext) -> Vec<VdfsItem> {
-        let Ok(host) = vdfs_host_ctx(ctx) else {
-            return Vec::new();
-        };
-        let Some(visitor) = host.get(CONFIGURABLE_VISITOR) else {
+    async fn config_entries(ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsItem> {
+        let Some(visitor) = ctx.get(CONFIGURABLE_VISITOR) else {
             return Vec::new();
         };
         symbio_plugin_api::capability_configurables(&*visitor).await
     }
 
     /// 某插件的配置声明（按条目名对号）
-    async fn config_of(ctx: &VdfsContext, name: &str) -> Option<VdfsItem> {
+    async fn config_of(ctx: &Arc<dyn PluginInvokeRequest>, name: &str) -> Option<VdfsItem> {
         Self::config_entries(ctx)
             .await
             .into_iter()
@@ -475,7 +480,7 @@ impl PluginManagerPlugin {
     /// 下发。草稿据此渲染市场面板；用户选中一个插件后写回本目录，由根上的 `Write`
     /// 转发到容器安装。不转发容器的通用安装表单——那是「选一个插件工厂」的空下拉，
     /// 既不是市场，也不会给出候选。
-    async fn root_node(&self, ctx: &VdfsContext) -> VdfsNode {
+    async fn root_node(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsNode {
         let mut n = VdfsNode::dir("", "插件管理", VdfsAccess::LIST);
         n.description = Some("本智能体已安装的插件；点右上角「新建」从插件市场添加".to_string());
         let candidates = match self.entries(ctx).await {
@@ -504,7 +509,7 @@ impl PluginManagerPlugin {
     /// 插件条目。配置型插件 `ui_prefs` 也不作为普通条目出现：它没有资源域，
     /// 界面上只以 [`UI_SECTIONS`] 的那一项（「界面」）出现，点进去就是它的配置——
     /// 「一项 = 一个插件」，不重复。
-    async fn list_items(&self, ctx: &VdfsContext) -> VdfsResult<Vec<VdfsItem>> {
+    async fn list_items(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<VdfsItem>> {
         let entries = self.entries(ctx).await?;
         let configs = Self::config_entries(ctx).await;
         let mut out: Vec<VdfsItem> = Vec::with_capacity(entries.len() + UI_SECTIONS.len());
@@ -555,17 +560,19 @@ impl PluginManagerPlugin {
     ///
     /// 没有配置文档的插件（容器侧报 `NotFound` / 未实现 VDFS）得到一份只含投影键的
     /// 模型——条目详情因此照常渲染出概览与装配动作，而不是一片错误。
-    async fn read_entry(&self, ctx: &VdfsContext, entry: &PluginEntry) -> VdfsResult<VdfsResponse> {
+    async fn read_entry(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        entry: &PluginEntry,
+    ) -> PluginInvokeResponse<PluginPayload> {
         let rel = format!("{}/{PLUGIN_FILE}", entry.name);
-        let mut model = match self.forward(ctx, &rel, VdfsRequest::Read).await {
+        let mut model = match self.forward(ctx, &rel, ACTION_VDFS_READ).await {
             Ok(resp) => {
-                let content = resp
-                    .into_read()
-                    .ok_or_else(|| VdfsError::internal("容器对读取的响应类型不匹配"))?;
+                let content = payload_as::<VdfsContent>(resp)?;
                 serde_json::from_str::<Value>(content.as_text().unwrap_or_default())
                     .unwrap_or_else(|_| Value::Object(serde_json::Map::new()))
             }
-            Err(VdfsError::NotFound(_)) | Err(VdfsError::NotImplemented) => {
+            Err(PluginError::NotFound(_)) | Err(PluginError::NotImplemented) => {
                 Value::Object(serde_json::Map::new())
             }
             Err(e) => return Err(e),
@@ -594,9 +601,7 @@ impl PluginManagerPlugin {
 
         let text = serde_json::to_string_pretty(&model)
             .map_err(|e| VdfsError::internal(format!("插件配置序列化失败：{e}")))?;
-        Ok(VdfsResponse::Read(
-            VdfsContent::text(text).with_mime("application/json"),
-        ))
+        respond(&VdfsContent::text(text).with_mime("application/json"))
     }
 
     /// 写条目：转发到 `<插件名>/PLUGIN.yml`（**具名写**，`create` 无意义）。
@@ -604,13 +609,12 @@ impl PluginManagerPlugin {
     /// 校验归拥有者的定义（`PluginConfigFile::apply`），本插件不碰内容——它只把地址接过去。
     async fn write_entry(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
         content: VdfsContent,
-    ) -> VdfsResult<VdfsResponse> {
+    ) -> PluginInvokeResponse<PluginPayload> {
         let rel = format!("{name}/{PLUGIN_FILE}");
-        self.forward(ctx, &rel, VdfsRequest::Write { content })
-            .await
+        self.forward(ctx, &rel, VdfsWriteRequest { content }).await
     }
 
     /// 装配动作：启停（转发容器的注册表动词，插件名随载荷给）。
@@ -620,11 +624,11 @@ impl PluginManagerPlugin {
     /// `composite/vdfs.rs` 的「两个视图」）。
     async fn act(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
         action: String,
         payload: Option<Value>,
-    ) -> VdfsResult<VdfsResponse> {
+    ) -> PluginInvokeResponse<PluginPayload> {
         let mut fields = payload
             .and_then(|v| match v {
                 Value::Object(m) => Some(m),
@@ -639,7 +643,7 @@ impl PluginManagerPlugin {
             .forward(
                 ctx,
                 "",
-                VdfsRequest::Action {
+                VdfsActionRequest {
                     action,
                     payload: Some(Value::Object(fields)),
                 },
@@ -649,18 +653,18 @@ impl PluginManagerPlugin {
         Ok(resp)
     }
 
-    /// 卸载：转发到容器的 `Delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」
+    /// 卸载：转发到容器的 `vdfs.delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」
     /// 是同一件事（必需插件由容器拒绝）。
     async fn uninstall(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
         recursive: bool,
-    ) -> VdfsResult<VdfsResponse> {
-        self.forward(ctx, name, VdfsRequest::Delete { recursive })
+    ) -> PluginInvokeResponse<PluginPayload> {
+        self.forward(ctx, name, VdfsDeleteRequest { recursive })
             .await?;
         self.announce(name);
-        Ok(VdfsResponse::Unit)
+        respond_empty()
     }
 
     /// 安装：转发到**容器根上的写**（根上的写就是安装，见
@@ -668,18 +672,18 @@ impl PluginManagerPlugin {
     ///
     /// 新插件的名字由容器生成并经 [`VdfsWriteResponse::name`] 交回——与「新建一项
     /// 资源」同形，调用方本来就知道它请求的是哪个目录，地址不必由 provider 代拼。
-    ///
-    /// `VdfsWriteResponse::name`
-    async fn install(&self, ctx: &VdfsContext, content: VdfsContent) -> VdfsResult<VdfsResponse> {
-        let w = self
-            .forward(ctx, "", VdfsRequest::Write { content })
-            .await?
-            .into_write()
-            .ok_or_else(|| VdfsError::internal("容器对安装的响应类型不匹配"))?;
+    async fn install(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        content: VdfsContent,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let w = payload_as::<VdfsWriteResponse>(
+            self.forward(ctx, "", VdfsWriteRequest { content }).await?,
+        )?;
         if let Some(name) = w.name.clone() {
             self.announce(&name);
         }
-        Ok(VdfsResponse::Write(w))
+        respond(&w)
     }
 
     /// 广播一次变更：本目录下 `<name>` 这一条（新增 / 移除 / 状态变了）不再是旧样子。
@@ -697,17 +701,16 @@ impl Plugin for PluginManagerPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<DynVdfsProvider> {
-        Some(self)
-    }
-
     /// 本插件已无自有路由：清单与呈现由 `<根>/plugin_manager` 承担
-    /// （更早已随 VDFS 下线）。
+    /// （更早已随 VDFS 下线），vdfs 动作则按 `vdfs.*` 标记转入 `handle_vdfs`。
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!("未知路径: {path}")))
     }
 }
@@ -718,40 +721,46 @@ symbio_plugin_api::submit_object_creator!(
     dyn Plugin
 );
 
-#[async_trait::async_trait]
-impl VdfsProvider for PluginManagerPlugin {
-    async fn dispatch(
+impl PluginManagerPlugin {
+    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    ///
+    /// `path` 是子树内相对地址（"" = 挂载根，末段 = 插件名或分区 id）；动作标识住
+    /// ctx 的标记桶，可选负载住以标识命名的载荷桶。装配动词一律要求管理界面身份。
+    async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let key = ctx.payload_key();
         // 订阅与路径无关（本目录的变更源就是自己，见 `announce`），故在拆段之前统一处理。
-        match &req {
-            VdfsRequest::Watch { sink } => {
-                let sink = sink.clone();
+        match key.as_deref() {
+            Some(ACTION_VDFS_WATCH) => {
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: symbio_plugin_api::VdfsChange| {}));
                 vdfs_watch_changes(PLUGIN_ID_MANAGER, path, sink).await?;
-                return Ok(VdfsResponse::Unit);
+                return respond_empty();
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MANAGER, path).await?;
-                return Ok(VdfsResponse::Unit);
+                return respond_empty();
             }
             _ => {}
         }
 
         // 自身根：可列 / 可 stat / 可写（= 安装一个插件），其余拒绝
         if path.trim_matches('/').is_empty() {
-            return match req {
-                VdfsRequest::List { .. } => Ok(VdfsResponse::list(self.list_items(ctx).await?)),
-                VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.root_node(ctx).await)),
-                VdfsRequest::Write { content } => {
+            return match key.as_deref() {
+                Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_items(ctx).await?),
+                Some(ACTION_VDFS_STAT) => respond(&self.root_node(ctx).await),
+                Some(VdfsWriteRequest::ACTION_KEY) => {
                     ensure_manager(ctx)?;
-                    self.install(ctx, content).await
+                    let req = ctx.payload::<VdfsWriteRequest>()?;
+                    self.install(ctx, req.content).await
                 }
-                _ => Err(VdfsError::invalid(
-                    "插件管理根不是可操作节点，请给出 <插件名> 路径",
-                )),
+                _ => {
+                    Err(VdfsError::invalid("插件管理根不是可操作节点，请给出 <插件名> 路径").into())
+                }
             };
         }
 
@@ -759,47 +768,57 @@ impl VdfsProvider for PluginManagerPlugin {
 
         // 配置型插件的专属入口：归属 ui_prefs，读写转发到它的配置文档。
         if let Some(s) = section_of(name) {
-            return match req {
-                VdfsRequest::Stat => Ok(VdfsResponse::Stat(section_node(s))),
-                VdfsRequest::Read => self.forward(ctx, s.body, VdfsRequest::Read).await,
-                VdfsRequest::Write { content } => {
+            return match key.as_deref() {
+                Some(ACTION_VDFS_STAT) => respond(&section_node(s)),
+                Some(ACTION_VDFS_READ) => self.forward(ctx, s.body, ACTION_VDFS_READ).await,
+                Some(VdfsWriteRequest::ACTION_KEY) => {
                     ensure_manager(ctx)?;
-                    self.forward(ctx, s.body, VdfsRequest::Write { content })
-                        .await
+                    let req = ctx.payload::<VdfsWriteRequest>()?;
+                    self.forward(
+                        ctx,
+                        s.body,
+                        VdfsWriteRequest {
+                            content: req.content,
+                        },
+                    )
+                    .await
                 }
-                _ => Err(VdfsError::not_found(format!("未知路径：{path}"))),
+                _ => Err(VdfsError::not_found(format!("未知路径：{path}")).into()),
             };
         }
 
-        match req {
-            VdfsRequest::Stat => {
+        match key.as_deref() {
+            Some(ACTION_VDFS_STAT) => {
                 let entry = self.entry_of(ctx, name).await?;
                 let config = Self::config_of(ctx, name).await;
-                Ok(VdfsResponse::Stat(entry_node(&entry, config)))
+                respond(&entry_node(&entry, config))
             }
-            VdfsRequest::Read => {
+            Some(ACTION_VDFS_READ) => {
                 let entry = self.entry_of(ctx, name).await?;
                 self.read_entry(ctx, &entry).await
             }
-            VdfsRequest::Write { content } => {
+            Some(VdfsWriteRequest::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                self.write_entry(ctx, name, content).await
+                let req = ctx.payload::<VdfsWriteRequest>()?;
+                self.write_entry(ctx, name, req.content).await
             }
-            VdfsRequest::Action { action, payload } => {
+            Some(VdfsActionRequest::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                self.act(ctx, name, action, payload).await
+                let req = ctx.payload::<VdfsActionRequest>()?;
+                self.act(ctx, name, req.action, req.payload).await
             }
-            VdfsRequest::Delete { recursive } => {
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                self.uninstall(ctx, name, recursive).await
+                let req = ctx.payload::<VdfsDeleteRequest>()?;
+                self.uninstall(ctx, name, req.recursive).await
             }
-            VdfsRequest::List { .. } | VdfsRequest::Mkdir => Err(VdfsError::invalid(format!(
-                "插件条目不是目录，没有子项：{path}"
+            Some(ACTION_VDFS_MKDIR) | Some(VdfsListRequest::ACTION_KEY) => {
+                Err(VdfsError::invalid(format!("插件条目不是目录，没有子项：{path}")).into())
+            }
+            // 其余（未知动作）按未找到拒绝
+            other => Err(PluginError::NotFound(format!(
+                "VDFS: 未知动作 {other:?}（地址 {path}）"
             ))),
-            // Watch / Unwatch 已在前面处理
-            VdfsRequest::Watch { .. } | VdfsRequest::Unwatch => {
-                Err(VdfsError::internal("订阅已在入口处处理"))
-            }
         }
     }
 }

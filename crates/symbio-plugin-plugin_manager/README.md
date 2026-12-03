@@ -16,8 +16,8 @@ impl: done
 
 「这个智能体由哪些插件组成」是**容器的事实**：插件根下一层目录 = 一个插件
 （见 `symbio_platform::sdk::plugin::dir`）。本插件**不自己扫目录**，也不持任何状态——它经
-`ctx.parent` 取回所在容器的 VDFS 视图（`Composite::get_vfs_provider`），把容器的
-注册表条目列成清单，并把动词转发回容器执行：
+`ctx.parent` 取回所在容器，把容器的
+注册表条目列成清单，并把动词按 route + Action 契约转发回容器执行：
 
 | 谁 | 干什么 |
 |---|---|
@@ -29,7 +29,8 @@ impl: done
 ## 路由
 
 **无**（权威登记见 [路由参考](../../docs/004-ref/003-ROUTES.md "RE-003-ROUTES") §Plugin_manager 插件）。
-本插件是无状态 provider，`route` 恒 `NotFound`。
+非 vdfs 动作的 `route` 恒 `NotFound`；vdfs 动作（`vdfs.*` 标记）在本插件的
+`handle_vdfs` 里按契约应答。
 
 ## 清单 = 各插件的条目 + 界面分区
 

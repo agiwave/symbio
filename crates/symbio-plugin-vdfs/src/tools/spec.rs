@@ -27,7 +27,7 @@
 //!
 //! 判据是「有没有表装不下的呈现逻辑」，不是「行数够不够少」。
 
-use super::{request_of, tool, ToolVdfs};
+use super::{tool, ToolVdfs};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -141,8 +141,8 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
-                let req: super::super::protocol::VdfsPathRequest = request_of(&args);
-                let node = p.stat(&ctx, &req.path).await?;
+                let path = super::path_of(&args);
+                let node = p.stat(&ctx, &path).await?;
                 Ok(serde_json::to_value(&node)?)
             })
         },
@@ -175,12 +175,13 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
-                let req: super::super::protocol::VdfsPathRequest = request_of(&args);
-                p.delete(&ctx, &req.path, req.recursive).await?;
+                let path = super::path_of(&args);
+                let recursive = args.get("recursive").and_then(Value::as_bool).unwrap_or(false);
+                p.delete(&ctx, &path, recursive).await?;
                 Ok(serde_json::json!({
                     "success": true,
-                    "path": req.path,
-                    "message": format!("已删除 {}", req.path),
+                    "path": path,
+                    "message": format!("已删除 {path}"),
                 }))
             })
         },
@@ -209,12 +210,12 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
-                let req: super::super::protocol::VdfsPathRequest = request_of(&args);
-                p.mkdir(&ctx, &req.path).await?;
+                let path = super::path_of(&args);
+                p.mkdir(&ctx, &path).await?;
                 Ok(serde_json::json!({
                     "success": true,
-                    "path": req.path,
-                    "message": format!("已创建目录 {}", req.path),
+                    "path": path,
+                    "message": format!("已创建目录 {path}"),
                 }))
             })
         },
@@ -245,17 +246,17 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
-                let req: super::super::protocol::VdfsWriteRequest = request_of(&args);
-                let content = req.to_content();
-                let data = p.write(&ctx, &req.path, &content).await?;
+                let path = super::path_of(&args);
+                let content = super::content_of(&args)?;
+                let data = p.write(&ctx, &path, &content).await?;
                 let message = if data.created {
-                    format!("已创建文件 {}", req.path)
+                    format!("已创建文件 {path}")
                 } else {
-                    format!("已覆盖文件 {}", req.path)
+                    format!("已覆盖文件 {path}")
                 };
                 Ok(serde_json::json!({
                     "success": true,
-                    "path": req.path,
+                    "path": path,
                     "created": data.created,
                     "message": message,
                 }))
@@ -288,19 +289,22 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "path")?;
-                let req: super::super::protocol::VdfsEditRequest = request_of(&args);
-                let data = p.edit(&ctx, &req.path, &req.old_string, &req.new_string).await?;
+                super::ensure_required(&args, "old_string")?;
+                let path = super::path_of(&args);
+                let old_string = args.get("old_string").and_then(Value::as_str).unwrap_or_default();
+                let new_string = args.get("new_string").and_then(Value::as_str).unwrap_or_default();
+                let data = p.edit(&ctx, &path, old_string, new_string).await?;
                 // provider 已给出可读说明（如「内容已为最新」）时优先采用；否则据 replaced 生成
                 let message = match data.message {
                     Some(m) if !m.is_empty() => m,
                     _ if data.replaced == 0 => {
-                        format!("已编辑 {}: 内容已为最新，无需修改", req.path)
+                        format!("已编辑 {path}: 内容已为最新，无需修改")
                     }
-                    _ => format!("已编辑 {}: 替换了 {} 处", req.path, data.replaced),
+                    _ => format!("已编辑 {path}: 替换了 {} 处", data.replaced),
                 };
                 Ok(serde_json::json!({
                     "success": true,
-                    "path": req.path,
+                    "path": path,
                     // 无操作（`old_string == new_string`）在结果里是结构化的：
                     // 读侧据此跳过，不必匹配 `message` 的中文措辞。
                     "replaced": data.replaced,
@@ -332,8 +336,16 @@ pub static SPECS: &[ToolSpec] = &[
         call: |p, args, ctx| {
             Box::pin(async move {
                 super::ensure_required(&args, "pattern")?;
-                let req: super::super::protocol::VdfsSearchRequest = request_of(&args);
-                let data = p.search(&ctx, &req.path, &req.pattern).await?;
+                let path = args
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let pattern = args
+                    .get("pattern")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let data = p.search(&ctx, &path, pattern).await?;
                 Ok(search_receipt(data))
             })
         },

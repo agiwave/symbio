@@ -114,14 +114,14 @@ export default defineCase(
       try {
         await cli.waitGatewayReady();
 
-        const rootPath = (await cli.invoke('vdfs/root', {})).body?.data?.path;
+        const rootPath = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
 
         /** 读会话叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
          *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
         const readLeaf = async (c, addr, what) => {
-          const resp = await c.invoke('vdfs/read', { path: addr });
+          const resp = await c.vdfsInvoke(addr, 'vdfs.read');
           assertEq(resp.status, 200, `${what} 应成功（${JSON.stringify(resp.body)?.slice(0, 300)}）`);
           const text = resp.body?.data?.text;
           assert(
@@ -143,10 +143,10 @@ export default defineCase(
         assert(q1Node.id !== q2Node.id, '两条用户消息必须是两个节点');
 
         // ── ① 编辑：`vdfs/write(<会话>/message/<mid>, { content })` ──────────
-        const editResp = await cli.invoke('vdfs/write', {
-          path: `${agentAddr}/message/${q1Node.id}`,
-          text: JSON.stringify({ content: Q1_EDITED }),
-        });
+        const editResp = await cli.vdfsInvoke(
+          `${agentAddr}/message/${q1Node.id}`,
+          'vdfs.write',
+          { content: { text: JSON.stringify({ content: Q1_EDITED }) } });
         assertEq(
           editResp.status,
           200,
@@ -154,10 +154,10 @@ export default defineCase(
         );
 
         // ── ② 截断：`vdfs/action(<会话>/message/<mid>, truncate)` ────────────
-        const truncResp = await cli.invoke('vdfs/action', {
-          path: `${agentAddr}/message/${q2Node.id}`,
-          action: 'truncate',
-        });
+        const truncResp = await cli.vdfsInvoke(
+          `${agentAddr}/message/${q2Node.id}`,
+          'vdfs.action',
+          { action: 'truncate' });
         assertEq(
           truncResp.status,
           200,
@@ -200,7 +200,7 @@ export default defineCase(
         });
         try {
           await cli2.waitGatewayReady(20_000, 'CLI #2');
-          const rootPath2 = (await cli2.invoke('vdfs/root', {})).body?.data?.path;
+          const rootPath2 = (await cli2.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
           const addr2 = `${rootPath2.replace(/\/+$/, '')}/agent/${AID}`;
 

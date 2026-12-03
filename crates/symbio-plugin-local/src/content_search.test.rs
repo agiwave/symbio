@@ -18,6 +18,7 @@ use super::SecurityPolicy;
 use super::*;
 use std::path::Path;
 use std::sync::Arc;
+use symbio_plugin_api::{PluginInvokeRequest, PluginSimpleRequest};
 use symbio_providers::ScopeDirVdfs;
 
 fn tool() -> ContentSearchTool {
@@ -45,9 +46,13 @@ async fn fixture() -> tempfile::TempDir {
     dir
 }
 
-/// 用作用域 provider 包住临时目录，模拟宿主注入 `WORKSPACE_VDFS`。
-fn provider_in(dir: &Path) -> DynVdfsProvider {
-    Arc::new(ScopeDirVdfs::at(dir.to_path_buf())) as DynVdfsProvider
+/// 用作用域插件包住临时目录，模拟宿主注入 `WORKSPACE_VDFS`。
+fn provider_in(dir: &Path) -> Arc<dyn Plugin> {
+    Arc::new(ScopeDirVdfs::at(dir.to_path_buf()))
+}
+
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
 async fn search_all(dir: &Path, output_mode: &str) -> String {
@@ -56,7 +61,7 @@ async fn search_all(dir: &Path, output_mode: &str) -> String {
         .search(
             "MARK",
             &provider,
-            &VdfsContext::empty(),
+            &vctx(),
             "",
             output_mode,
             None,
@@ -79,7 +84,7 @@ async fn search_window(dir: &Path, offset: usize, head_limit: usize) -> String {
         .search(
             "MARK",
             &provider,
-            &VdfsContext::empty(),
+            &vctx(),
             "",
             "content",
             None,
@@ -383,7 +388,7 @@ async fn no_match_reports_single_line() {
         .search(
             "NOMATCHHERE",
             &provider,
-            &VdfsContext::empty(),
+            &vctx(),
             "",
             "content",
             None,

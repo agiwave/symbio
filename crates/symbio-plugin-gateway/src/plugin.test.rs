@@ -5,10 +5,11 @@
 use super::*;
 
 use symbio_plugin_api::{
-    Plugin, PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
-    VdfsCaller, VdfsContent, VdfsRequest, PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
+    payload_as, plugin_error_as_vdfs, IntoPayload, Plugin, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, PluginSimpleRequest, VdfsCaller,
+    VdfsContent, VdfsError, VdfsListRequest, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
 };
-use symbio_plugin_api::{VdfsContext, VdfsError, VdfsProvider};
 
 #[test]
 fn worker_role_disables_inbound_even_when_host_config_enables_it() {
@@ -32,27 +33,32 @@ fn serve_skips_inbound_only_when_it_shares_the_control_port() {
 }
 
 /// 以子插件直接收的**已剥离前缀**路径（如 `status`）调用 route，
-/// 模拟 home composite 转发后的行为。
-async fn call(
-    plugin: Arc<GatewayPlugin>,
-    path: &str,
-    payload: Option<serde_json::Value>,
-) -> PluginInvokeResponse<PluginPayload> {
+/// 模拟 home composite 转发后的行为（无动作标记 = 不进 vdfs 分派）。
+async fn call(plugin: Arc<GatewayPlugin>, path: &str) -> PluginInvokeResponse<PluginPayload> {
     let ctx = PluginSimpleRequest::new(None, None);
-    if let Some(p) = payload {
-        ctx.set_payload(p).unwrap();
-    }
     plugin.clone().route(path.to_string(), Arc::new(ctx)).await
 }
 
-fn vctx() -> VdfsContext {
-    VdfsContext::empty()
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-fn manager_vctx() -> VdfsContext {
+fn manager_vctx() -> Arc<dyn PluginInvokeRequest> {
     let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     host.set(VDFS_CALLER, VdfsCaller::Manager);
-    symbio_plugin_api::vdfs_context(&host)
+    host
+}
+
+/// route + Action 信封下发起一次 vdfs 调用（测试侧垫片，语义与旧 dispatch 同形）。
+async fn vdfs(
+    plugin: &Arc<GatewayPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+    payload: impl IntoPayload,
+) -> Result<PluginPayload, PluginError> {
+    let sub = ctx.fork();
+    sub.set_payload(payload)?;
+    plugin.clone().route(path.to_string(), sub).await
 }
 
 /// 测试用目录：这些用例都不触发落盘（坏值在写盘之前就被拦下），
@@ -65,12 +71,12 @@ fn tdir() -> PluginDir {
 #[tokio::test]
 async fn config_document_is_the_only_child_of_the_root() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    let items = plugin
-        .dispatch(&vctx(), "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+    let items = payload_as::<Vec<VdfsItem>>(
+        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(
         items[0].node.name, PLUGIN_FILE,
@@ -92,12 +98,12 @@ async fn config_document_reads_current_config() {
         ..GatewayConfig::default()
     };
     let plugin = Arc::new(GatewayPlugin::new(None, cfg, tdir()));
-    let content = plugin
-        .dispatch(&manager_vctx(), PLUGIN_FILE, VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap();
+    let content = payload_as::<VdfsContent>(
+        vdfs(&plugin, &manager_vctx(), PLUGIN_FILE, ACTION_VDFS_READ)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     let got: GatewayConfig = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert!(got.inbound_enabled);
     assert_eq!(got.inbound_protocol, "http");
@@ -109,16 +115,19 @@ async fn config_document_reads_current_config() {
 async fn config_document_write_validates_before_applying() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     let bad = VdfsContent::text(r#"{"inbound_port": 70000}"#);
-    match plugin
-        .dispatch(
-            &manager_vctx(),
-            PLUGIN_FILE,
-            VdfsRequest::Write { content: bad },
-        )
-        .await
+    match vdfs(
+        &plugin,
+        &manager_vctx(),
+        PLUGIN_FILE,
+        VdfsWriteRequest { content: bad },
+    )
+    .await
     {
-        Err(VdfsError::Invalid(v)) => assert_eq!(v.fields[0].field, "inbound_port"),
-        other => panic!("应为字段级校验错误，实得 {other:?}"),
+        Err(e) => match plugin_error_as_vdfs(e) {
+            VdfsError::Invalid(v) => assert_eq!(v.fields[0].field, "inbound_port"),
+            other => panic!("应为字段级校验错误，实得 {other:?}"),
+        },
+        Ok(_) => panic!("应为字段级校验错误，实得 Ok"),
     }
     // 未被改动
     assert_eq!(plugin.config.read().await.inbound_port, 9231);
@@ -127,23 +136,23 @@ async fn config_document_write_validates_before_applying() {
 #[tokio::test]
 async fn config_mutation_requires_a_trusted_manager() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    for caller in [None, Some(symbio_plugin_api::VdfsCaller::Model)] {
+    for caller in [None, Some(VdfsCaller::Model)] {
         let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
         if let Some(caller) = caller {
-            host.set(symbio_plugin_api::VDFS_CALLER, caller);
+            host.set(VDFS_CALLER, caller);
         }
-        let ctx = symbio_plugin_api::vdfs_context(&host);
-        let err = plugin
-            .dispatch(
-                &ctx,
-                PLUGIN_FILE,
-                VdfsRequest::Write {
-                    content: VdfsContent::text(r#"{"inbound_port": 9232}"#),
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+        let err = vdfs(
+            &plugin,
+            &host,
+            PLUGIN_FILE,
+            VdfsWriteRequest {
+                content: VdfsContent::text(r#"{"inbound_port": 9232}"#),
+            },
+        )
+        .await
+        .unwrap_err();
+        let kind = format!("{:?}", plugin_error_as_vdfs(err));
+        assert!(kind.contains("Forbidden"), "{kind}");
         assert_eq!(plugin.config.read().await.inbound_port, 9231);
     }
 }
@@ -151,7 +160,7 @@ async fn config_mutation_requires_a_trusted_manager() {
 #[tokio::test]
 async fn status_reports_server_not_running_when_inbound_disabled() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    let resp = call(plugin, "status", None).await.unwrap();
+    let resp = call(plugin, "status").await.unwrap();
     let v = resp.serialize().unwrap();
     assert_eq!(v["inbound_running"], false);
     assert_eq!(v["inbound_enabled"], false);
@@ -160,10 +169,9 @@ async fn status_reports_server_not_running_when_inbound_disabled() {
 #[tokio::test]
 async fn unknown_path_is_not_found() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    assert!(call(plugin.clone(), "bogus", None).await.is_err());
+    assert!(call(plugin.clone(), "bogus").await.is_err());
     // 配置文档之外无其它节点
-    assert!(plugin
-        .dispatch(&vctx(), "bogus", VdfsRequest::Stat)
+    assert!(vdfs(&plugin, &vctx(), "bogus", ACTION_VDFS_STAT)
         .await
         .is_err());
 }

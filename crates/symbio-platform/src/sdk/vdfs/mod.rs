@@ -5,10 +5,11 @@
 //! ## 模块边界（重要）
 //!
 //! ```text
-//! crates/symbio-platform/src/kernel/vdfs/*.rs     纯接口：VdfsProvider trait + 域类型（words / access / node / …）
-//! crates/symbio-platform/src/sdk/vdfs/host.rs      symbio 桥：上下文注入 + 错误翻译 + 变更广播
+//! crates/symbio-platform/src/kernel/vdfs/*.rs     纯接口：域类型（words / access / node / …）
+//! crates/symbio-platform/src/contract/vdfs_*.rs   线上契约：一动作一请求（route + Action 分发面）
+//! crates/symbio-platform/src/sdk/vdfs/host.rs      symbio 桥：错误翻译 + 变更广播
 //! crates/symbio-platform/src/sdk/vdfs/address.rs   当前父地址机制：根的静态声明 + 拼接 + 路径守卫
-//! providers/vdfs_service/         存储实现：单文件 / 目录 / 内存三种拓扑
+//! providers/vdfs_service/         存储实现：单文件 / 目录 / 内存三种拓扑（各自实现 Plugin）
 //! crates/symbio-plugin-vdfs/src/protocol.rs        线路信封：vdfs/* 请求响应 + 协议路径常量
 //! crates/symbio-plugin-vdfs/src/fs.rs              地址规则（根名在这里）+ 两半分流 + 展示口径映射
 //! crates/symbio-plugin-vdfs/src/host.rs            访问层：取「根服务者」+ 翻译操作 + 树遍历 + 事件投递
@@ -16,7 +17,9 @@
 //! ```
 //!
 //! **纯接口已在 `symbio_kernel`**（ C2b），这里只留宿主侧的两项：symbio 桥与
-//! 当前父地址机制。线上形状与访问层都在 vdfs 插件内部。
+//! 当前父地址机制。线上形状与访问层都在 vdfs 插件内部。读写经
+//! **route + Action 契约**分发（`payload_key()` 认动作、`payload::<T>()` 取负载），
+//! 不再有独立的 provider trait。
 //!
 //! ## 四条不变量
 //!
@@ -33,13 +36,12 @@
 // ——那会让 `crate::sdk::vdfs::<内核符号>` 成为第二条合法路径（DE-018 的 ）。
 use crate::kernel::vdfs::*;
 
-// 例外：`config_mount_vdfs!` 的宏体写
-// `$crate::sdk::vdfs::{VdfsProvider, VdfsContext, VdfsRequest, VdfsResult, VdfsResponse}`，
-// 展开在消费方 crate——这五条必须是公开路径。
-pub use crate::kernel::vdfs::{VdfsContext, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult};
-
+pub mod action;
 pub mod address;
 pub mod host;
+
+// ---- 「地址 + Action」调用助手 ----
+pub use action::{payload_as, plugin_error_as_vdfs, respond, vdfs_call};
 
 // ---- 当前父地址机制（根声明 + 拼接；消费方全在本 crate 内）----
 pub use address::{absolute_addr, declared_addr_root, descend_addr, join_addr, AddrRootDecl};
@@ -47,6 +49,6 @@ pub use address::{absolute_addr, declared_addr_root, descend_addr, join_addr, Ad
 
 // ---- symbio 桥 ----
 pub use host::{
-    vdfs_context, vdfs_from_plugin_error, vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes, VdfsChangeSubscriptions,
+    vdfs_from_plugin_error, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+    VdfsChangeSubscriptions,
 };

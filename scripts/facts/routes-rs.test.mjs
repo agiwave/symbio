@@ -99,22 +99,22 @@ test('声明了一条 route() 里不存在的地址 ⇒ 抛错（不生成幽灵
 });
 
 test('两个插件声明同一条绝对地址 ⇒ 抛错（一个地址只能有一个 owner）', () => {
-  // home 是根容器：臂本身就是完整地址，因此它能与 vdfs 撞到同一条绝对地址
-  const homeSrc = ROUTE_SRC.replace(/"real"|"nested\/deep"/g, '"vdfs/root"');
+  // home 是根容器：臂本身就是完整地址，因此它能与 alpha 的相对臂撞到同一条绝对地址。
+  // 两个臂都真实存在，冲突只可能来自「同一地址被两个 owner 声明」。
+  const homeSrc = ROUTE_SRC.replace(/"real"|"nested\/deep"/g, '"alpha/real"');
   withRepo(
     {
       home: {
-        "PLUGIN.yml": "plugin_id: home\nplugin_assembly: none\nplugin_routes: vdfs/root\n",
+        "PLUGIN.yml": "plugin_id: home\nplugin_assembly: none\nplugin_routes: alpha/real\n",
         "src/plugin.rs": homeSrc,
       },
-      vdfs: {
-        "PLUGIN.yml": "plugin_id: vdfs\nplugin_assembly: none\nplugin_routes: root\n",
-        "src/plugin.rs": "fn unrelated() {}",
-        "src/protocol.rs": "pub const VDFS_OPS: &[&str] = &[ROUTE_VDFS_ROOT];",
+      alpha: {
+        "PLUGIN.yml": manifest("plugin_routes: real\n"),
+        "src/plugin.rs": ROUTE_SRC,
       },
     },
     (root) => {
-      assert.throws(() => collectDeclaredRoutes(root), /已由 home 声明/);
+      assert.throws(() => collectDeclaredRoutes(root), /已由 (home|alpha) 声明/);
     },
   );
 });

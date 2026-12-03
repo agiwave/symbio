@@ -1031,17 +1031,6 @@ test('E-012 命中：`ROUTE_HOOK_FIRE = "hooks/fire"`（M4 之前的真实形态
   assert.match(r.stdout, /E-012 .*分发目标/)
 })
 
-test('E-012 放行：值在 `VDFS_OPS` 里（含跨文件引用 core 的 `ROUTE_VDFS_*`）', () => {
-  const r = audit({
-    ...CLEAN,
-    [ROUTE_FILE]: `pub const ROUTE_VDFS_WATCH: &str = "vdfs/watch";\n`,
-    'crates/symbio-plugin-vdfs/src/protocol.rs':
-      `pub const VDFS_PING: &str = "vdfs/ping";\n` +
-      `pub const VDFS_OPS: &[&str] = &[VDFS_PING, ROUTE_VDFS_WATCH];\n`,
-  })
-  assert.doesNotMatch(r.stdout, E012_HIT)
-})
-
 test('E-012 豁免：动态分发的地址带理由放行；空理由仍报', () => {
   const ghost = `pub const ROUTE_LOCAL_SEARCH: &str = "local/search";\n`
   const withReason = audit({

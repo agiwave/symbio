@@ -94,15 +94,15 @@ export default defineCase(
       );
 
       // ③ 非 CLI 面：会话节点（VDFS `vdfs/stat`，浏览器前端读的就是它）仍是 completed。
-      const root = await cli.invoke('vdfs/root', {});
+      const root = await cli.vdfsInvoke('', 'vdfs.root');
       const rootPath = root.body?.data?.path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应有根地址');
       const url = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
       await waitFor(
-        async () => (await cli.invoke('vdfs/stat', { path: url })).body?.data?.outcome === 'completed',
+        async () => (await cli.vdfsInvoke(url, 'vdfs.stat')).body?.data?.outcome === 'completed',
         { what: '会话节点 outcome=completed', timeoutMs: 20_000 },
       );
-      const node = (await cli.invoke('vdfs/stat', { path: url })).body?.data;
+      const node = (await cli.vdfsInvoke(url, 'vdfs.stat')).body?.data;
       assertEq(node.error ?? null, null, '正常轮不得带停摆 error');
     } finally {
       if (process.env.E2E_KEEP) console.log('DEBUG homedir:', hd.homedir);

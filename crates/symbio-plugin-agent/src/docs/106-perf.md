@@ -46,9 +46,9 @@ impl: done
 
 ## 3. 目标一：会话清单有界（默认最新 100）
 
-- `vdfs/list` 可选带 `limit` / `before`；provider 不认则降级全量。
-- **不新增专用端点**：走既有调用级参数袋（`VDFS_PARAM_LIMIT` / `VDFS_PARAM_BEFORE`），
- **不改 `VdfsProvider::list` 的签名**，其余 provider 零改动。
+- `vdfs/list` 可选带 `limit` / `before`（`VdfsListRequest` 契约载荷）；存储侧不认则降级全量。
+- **不新增专用端点**：走既有 vdfs/list 动作的契约载荷（可选字段，谁传谁生效），
+ 不改存储实现的 route 形状，其余 provider 零改动。
 - 「100」是**名义值**（对会话清单＝会话条数；对转写＝根节点数，见 §4）。
 - ⚠️ 封顶会让更早的条目在侧栏不可见，因此必须与「加载更老」（`before` 游标）配套。
  存储拆分（§11）之后后端成本已不再是瓶颈，封顶的收益主要在前端渲染，
@@ -114,7 +114,7 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 | 项 | 做法 |
 |---|---|
-| 有界 `list` | `VdfsPathRequest` 加可选 `limit` / `before` → 宿主注入调用级参数 → provider 自取 |
+| 有界 `list` | `VdfsListRequest` 契约载荷（可选 `limit` / `before`）随动作一起分发，存储侧自取 |
 | 转写树化 | 复合节点（Turn / ToolCall）→ 目录；内容节点 → 文件（**推迟**，见 §8） |
 | 删除归一 | 删掉会话专属的 `chat/delete_message` 写路径（**推迟**） |
 

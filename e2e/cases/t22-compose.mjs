@@ -186,20 +186,19 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
     const send = async (c, aid, text, workdir) => {
-      const root = (await c.invoke('vdfs/root', {})).body?.data?.path;
+      const root = (await c.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
 
-      const created = await c.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({
+      const created = await c.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({
           metadata: { workdir, mode: 'auto', risk_level: 'medium' },
-        }),
-      });
+        }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await c.invoke('vdfs/write', { path: `${agentAddr}/inbox`, text });
+      const w = await c.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 

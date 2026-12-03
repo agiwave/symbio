@@ -6,32 +6,36 @@ use serde_json::json;
 
 #[test]
 fn readonly_allowlist() {
-    let none = json!({});
-    let at = |rel: &str| json!({ "path": format!("@vfs/{rel}") });
+    let act = |action: &str| json!({ "action": action });
+    let read = act("vdfs.read");
 
-    assert!(is_readonly_allowed("vdfs/list", &none));
-    assert!(is_readonly_allowed("vdfs/root", &none));
-    assert!(is_readonly_allowed("vdfs/read", &at("agent/abc")));
-    assert!(is_readonly_allowed("vdfs/search", &at("model")));
+    assert!(is_readonly_allowed("vdfs", &act("vdfs.list")));
+    assert!(is_readonly_allowed("vdfs", &act("vdfs.root")));
+    assert!(is_readonly_allowed("vdfs/agent/abc", &read));
+    assert!(is_readonly_allowed("vdfs/model", &act("vdfs.search")));
 
-    assert!(!is_readonly_allowed("home/get_homedir", &none));
-    assert!(!is_readonly_allowed("home/get_workspace", &none));
-    assert!(!is_readonly_allowed("vdfs/write", &none));
-    assert!(!is_readonly_allowed("vdfs/delete", &none));
-    assert!(!is_readonly_allowed("vdfs/action", &none));
-    assert!(!is_readonly_allowed("agent/stats", &none));
-    assert!(!is_readonly_allowed("bogus/path", &none));
+    assert!(!is_readonly_allowed("home/get_homedir", &read));
+    assert!(!is_readonly_allowed("home/get_workspace", &read));
+    assert!(!is_readonly_allowed("vdfs", &act("vdfs.write")));
+    assert!(!is_readonly_allowed("vdfs", &act("vdfs.delete")));
+    assert!(!is_readonly_allowed("vdfs", &act("vdfs.action")));
+    assert!(!is_readonly_allowed("agent/stats", &read));
+    assert!(!is_readonly_allowed("bogus/path", &read));
 
-    assert!(!is_readonly_allowed("vdfs/read", &at("gateway/PLUGIN.yml")));
-    assert!(!is_readonly_allowed("vdfs/read", &at("web/PLUGIN.yml")));
-    assert!(is_readonly_allowed("vdfs/stat", &at("web/PLUGIN.yml")));
-    assert!(is_readonly_allowed("vdfs/read", &at("web")));
+    assert!(!is_readonly_allowed("vdfs/gateway/PLUGIN.yml", &read));
+    assert!(!is_readonly_allowed("vdfs/web/PLUGIN.yml", &read));
+    assert!(is_readonly_allowed(
+        "vdfs/web/PLUGIN.yml",
+        &act("vdfs.stat")
+    ));
+    assert!(is_readonly_allowed("vdfs/web", &read));
 }
 
 #[test]
 fn readonly_rejects_normalized_config_aliases() {
-    let read =
-        |addr: &str| is_readonly_allowed("vdfs/read", &json!({ "path": format!("@vfs/{addr}") }));
+    let read = |addr: &str| {
+        is_readonly_allowed(&format!("vdfs/{addr}"), &json!({ "action": "vdfs.read" }))
+    };
     for addr in [
         "gateway/PLUGIN.yml/.",
         "gateway//PLUGIN.yml",
@@ -65,12 +69,12 @@ fn readonly_rejects_normalized_config_aliases() {
             assert!(!read(addr), "Windows 流别名必须拒绝：{addr}");
         }
         assert!(
-            is_readonly_allowed("vdfs/read", &json!({ "path": "C:/docs/readme.txt" })),
+            is_readonly_allowed("vdfs/C:/docs/readme.txt", &json!({ "action": "vdfs.read" })),
             "标准盘符不是备用数据流"
         );
         assert!(!is_readonly_allowed(
-            "vdfs/read",
-            &json!({ "path": "C:readme.txt" })
+            "vdfs/C:readme.txt",
+            &json!({ "action": "vdfs.read" })
         ));
     }
 }
@@ -131,40 +135,41 @@ fn idempotency_key_shape_is_bounded() {
     ));
 }
 
-fn model_message(path: &str, payload: Value) -> PluginMessageWire {
+fn model_message(path: &str, action: &str, payload: Value) -> PluginMessageWire {
     PluginMessageWire {
-        metadata: json!({ "path": path }),
+        metadata: json!({ "path": path, "action": action }),
         payload,
     }
 }
 
-fn authorize(path: &str, payload: Value) -> Result<PluginMessageWire, String> {
-    let mut message = model_message(path, payload);
+fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWire, String> {
+    let mut message = model_message(path, action, payload);
     authorize_model_message_at(&mut message, Some("@vfs"))?;
     Ok(message)
 }
 
 #[test]
 fn model_allows_public_chat_routes() {
-    for path in [
-        "vdfs/list",
-        "vdfs/tree",
-        "vdfs/stat",
-        "vdfs/read",
-        "vdfs/search",
-        "vdfs/watch",
-        "vdfs/unwatch",
+    for action in [
+        "vdfs.list",
+        "vdfs.tree",
+        "vdfs.stat",
+        "vdfs.read",
+        "vdfs.search",
+        "vdfs.watch",
+        "vdfs.unwatch",
     ] {
         assert!(
-            authorize(path, json!({ "path": "@vfs/agent" })).is_ok(),
-            "{path}"
+            authorize("vdfs/@vfs/agent", action, json!({})).is_ok(),
+            "{action}"
         );
     }
-    assert!(authorize("vdfs/root", json!({})).is_ok());
-    assert!(authorize("event_bus/subscribe", json!({})).is_ok());
+    assert!(authorize("vdfs", "vdfs.root", json!({})).is_ok());
+    assert!(authorize("event_bus/subscribe", "", json!({})).is_ok());
     assert!(authorize(
-        "vdfs/write",
-        json!({ "path": "@vfs/agent/s1/inbox", "text": "hello" })
+        "vdfs/@vfs/agent/s1/inbox",
+        "vdfs.write",
+        json!({ "content": { "text": "hello" } })
     )
     .is_ok());
 }
@@ -181,12 +186,14 @@ fn model_denies_internal_and_management_routes() {
         "plugin_manager/list",
         "local/cmd",
         "gateway/status",
-        "vdfs/action",
-        "vdfs/delete",
-        "vdfs/mkdir",
-        "vdfs/edit",
     ] {
-        assert!(authorize(path, json!({})).is_err(), "{path}");
+        assert!(authorize(path, "", json!({})).is_err(), "{path}");
+    }
+    for action in ["vdfs.action", "vdfs.delete", "vdfs.mkdir", "vdfs.edit"] {
+        assert!(
+            authorize("vdfs/@vfs/agent", action, json!({})).is_err(),
+            "{action}"
+        );
     }
 }
 
@@ -204,7 +211,7 @@ fn model_rejects_scope_and_alias_escapes() {
         "@vfs/agent/PLUGIN.yml",
     ] {
         assert!(
-            authorize("vdfs/read", json!({ "path": addr })).is_err(),
+            authorize(&format!("vdfs/{addr}"), "vdfs.read", json!({})).is_err(),
             "地址必须拒绝：{addr}"
         );
     }
@@ -215,7 +222,7 @@ fn model_rejects_scope_and_alias_escapes() {
         "@vfs/agent/s1/inbox::$DATA",
     ] {
         assert!(
-            authorize("vdfs/read", json!({ "path": addr })).is_err(),
+            authorize(&format!("vdfs/{addr}"), "vdfs.read", json!({})).is_err(),
             "Windows 地址必须拒绝：{addr:?}"
         );
     }
@@ -223,7 +230,7 @@ fn model_rejects_scope_and_alias_escapes() {
 
 #[test]
 fn model_normalizes_allowed_addresses_and_strips_metadata() {
-    let mut message = model_message("vdfs/read", json!({ "path": " @vfs/agent//s1/message" }));
+    let mut message = model_message("vdfs/@vfs/agent//s1/message", "vdfs.read", json!({}));
     message.metadata["trace_id"] = json!("trace-1");
     message.metadata["agent_id"] = json!("s1");
     message.metadata["source_principal"] = json!("agent:spoofed");
@@ -231,11 +238,11 @@ fn model_normalizes_allowed_addresses_and_strips_metadata() {
     message.metadata["approval_grants"] = json!(["*"]);
     message.metadata["unknown"] = json!("drop");
     authorize_model_message_at(&mut message, Some("@vfs")).expect("allowed");
-    assert_eq!(message.payload["path"], "@vfs/agent/s1/message");
     assert_eq!(
         message.metadata,
         json!({
-            "path": "vdfs/read",
+            "path": "vdfs/@vfs/agent/s1/message",
+            "action": "vdfs.read",
             "trace_id": "trace-1",
             "source_principal": "person/gateway",
             "agent_id": "s1"
@@ -245,39 +252,53 @@ fn model_normalizes_allowed_addresses_and_strips_metadata() {
 
 #[test]
 fn model_checks_agent_and_pagination_confinement() {
-    let mut mismatched = model_message("vdfs/read", json!({ "path": "@vfs/agent/s1" }));
+    let mut mismatched = model_message("vdfs/@vfs/agent/s1", "vdfs.read", json!({}));
     mismatched.metadata["agent_id"] = json!("s2");
     assert!(authorize_model_message_at(&mut mismatched, Some("@vfs")).is_err());
 
     let mut paged = model_message(
-        "vdfs/list",
-        json!({ "path": "@vfs/agent/s1", "before": "@vfs/agent/s1/old" }),
+        "vdfs/@vfs/agent/s1",
+        "vdfs.list",
+        json!({ "before": "@vfs/agent/s1/old" }),
     );
     paged.metadata["agent_id"] = json!("s1");
     assert!(authorize_model_message_at(&mut paged, Some("@vfs")).is_ok());
     assert!(authorize(
-        "vdfs/list",
-        json!({ "path": "@vfs/agent", "before": "@vfs/gateway/PLUGIN.yml" })
+        "vdfs/@vfs/agent",
+        "vdfs.list",
+        json!({ "before": "@vfs/gateway/PLUGIN.yml" })
     )
     .is_err());
 }
 
 #[test]
 fn model_inbox_write_is_text_only_and_exact() {
-    for payload in [
-        json!({ "path": "@vfs/agent/s1/inbox", "b64": "aGVsbG8=" }),
-        json!({ "path": "@vfs/agent/s1/inbox", "text": "x", "b64": "eA==" }),
-        json!({ "path": "@vfs/agent/s1/message", "text": "x" }),
-        json!({ "path": "@vfs/agent/s1/inbox/extra", "text": "x" }),
-        json!({ "path": "@vfs/agent/s1/inbox", "text": 4 }),
+    for (addr, payload) in [
+        (
+            "@vfs/agent/s1/inbox",
+            json!({ "content": { "b64": "aGVsbG8=" } }),
+        ),
+        (
+            "@vfs/agent/s1/inbox",
+            json!({ "content": { "text": "x", "b64": "eA==" } }),
+        ),
+        (
+            "@vfs/agent/s1/message",
+            json!({ "content": { "text": "x" } }),
+        ),
+        (
+            "@vfs/agent/s1/inbox/extra",
+            json!({ "content": { "text": "x" } }),
+        ),
+        ("@vfs/agent/s1/inbox", json!({ "content": { "text": 4 } })),
     ] {
-        assert!(authorize("vdfs/write", payload).is_err());
+        assert!(authorize(&format!("vdfs/{addr}"), "vdfs.write", payload).is_err());
     }
 }
 
 #[test]
 fn model_realtime_scope_filters_paths_and_control_frames() {
-    let mut message = model_message("event_bus/subscribe", json!({ "agent_id": "s1" }));
+    let mut message = model_message("event_bus/subscribe", "", json!({ "agent_id": "s1" }));
     message.metadata["agent_id"] = json!("s1");
     let scope = authorize_model_message_at(&mut message, Some("@vfs")).expect("scope");
     let vdfs = |path: &str| {

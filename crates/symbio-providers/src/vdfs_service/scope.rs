@@ -1,28 +1,37 @@
-//! 作用域目录 provider —— 上下文三 provider 键的**当前磁盘后端**。
+//! 作用域目录存储 —— 上下文两个作用域键（`WORKSPACE_VDFS` / `AGENT_VDFS`）的
+//! **当前磁盘后端**。
 //!
 //! `ScopeDirVdfs` 把一个固定目录当作 VDFS 子树根：调用方只给相对地址
 //! （`AGENTS.md`、`MEMORY.md`、`SKILL.md`…），本类型负责把地址落到根下，
-//! 并挡住 `..` 与绝对路径。插件只见 `dyn VdfsProvider`，因此后端换成内存 /
-//! 网络时插件无感——这正是  把「目录字符串」换成「存储接口」的收益。
+//! 并挡住 `..` 与绝对路径。它同时是一个 [`Plugin`]——作用域读写走
+//! route + vdfs 动作（契约住 `symbio_plugin_api` 的 `Vdfs*Request`），后端换成
+//! 内存 / 网络时插件无感——这正是  把「目录字符串」换成「存储接口」的收益。
 //!
 //! ## 为什么不放 vdfs 插件的 `physical.rs`
 //!
-//! `PhysicalFs` 从 `VdfsContext` 的 `workdir` 参数取根，是「访问层的物理半」：
-//! 根随每次请求走参数进来。作用域 provider 的根**绑在实例上**（`ctx[WORKSPACE_VDFS]`
-//! 里就带着它），两者生命周期与所有权不同，故独立实现，不复用那半边。
+//! 物理半的根随每次请求走 ctx 参数进来（`WORKDIR`）；作用域存储的根**绑在实例上**
+//! （`ctx[WORKSPACE_VDFS]` 里就带着它），两者生命周期与所有权不同，故独立实现，
+//! 不复用那半边。
 //!
 //! ## 受控的物理根
 //!
 //! [`ScopeDirVdfs::physical_root`] 仅供宿主 / 执行层（`shell` / `hook` 的 cwd）
-//! 使用，**不对扩展插件暴露**——插件拿到的是 `dyn VdfsProvider`，没有这个方法。
+//! 使用，**不对扩展插件暴露**——插件拿到的是 `Arc<dyn Plugin>`，没有这个方法。
 //! 这样「进程执行环境」能拿到真实目录，而「插件存数据」只走抽象接口。
 
 use async_trait::async_trait;
 use base64::Engine as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use symbio_platform::kernel::vdfs::{
-    vdfs_has_parent_segment, VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode,
-    VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    vdfs_has_parent_segment, VdfsAccess, VdfsResult, VdfsValidationError,
+};
+use symbio_plugin_api::{
+    respond, respond_empty, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, Plugin,
+    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
+    PluginPayload, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode,
+    VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
 };
 
 /// 单次读取上限（与 `PhysicalFs` 同一口径，避免超大文件打爆响应）。
@@ -167,193 +176,249 @@ impl ScopeDirVdfs {
     }
 }
 
-#[async_trait]
-impl VdfsProvider for ScopeDirVdfs {
-    async fn dispatch(
+impl ScopeDirVdfs {
+    /// 列 `path` 目录的直接子节点（地址由分发层回填，本处留空）
+    async fn list_items(&self, path: &str) -> VdfsResult<Vec<VdfsItem>> {
+        let target = self.resolve(path)?;
+        let resolved = self.guard_read(&target, path).await?;
+        let mut rd = tokio::fs::read_dir(&resolved)
+            .await
+            .map_err(|e| VdfsError::invalid(format!("无法列举 `{path}`：{e}")))?;
+        let mut nodes = Vec::new();
+        while let Some(entry) = rd
+            .next_entry()
+            .await
+            .map_err(|e| VdfsError::internal(format!("遍历失败：{e}")))?
+        {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Ok(meta) = entry.metadata().await else {
+                continue;
+            };
+            let is_dir = meta.is_dir();
+            let mut node = Self::node_from(name, is_dir);
+            if !is_dir {
+                node.size = Some(meta.len());
+            }
+            node.updated_at = Self::updated_at_of(&meta);
+            nodes.push(VdfsItem::new(node));
+            if nodes.len() >= MAX_LIST_ENTRIES {
+                break;
+            }
+        }
+        nodes.sort_by(|a, b| {
+            b.node
+                .is_dir()
+                .cmp(&a.node.is_dir())
+                .then_with(|| a.node.name.cmp(&b.node.name))
+        });
+        Ok(nodes)
+    }
+
+    /// 读 `path` 节点的元数据
+    async fn stat_node(&self, path: &str) -> VdfsResult<VdfsNode> {
+        let target = self.resolve(path)?;
+        let resolved = self.guard_read(&target, path).await?;
+        let meta = tokio::fs::metadata(&resolved)
+            .await
+            .map_err(|e| VdfsError::not_found(format!("无法读取元数据 `{path}`：{e}")))?;
+        let name = if path.is_empty() {
+            self.root
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("作用域")
+                .to_string()
+        } else {
+            Self::basename(path)
+        };
+        let mut node = Self::node_from(name, meta.is_dir());
+        if !meta.is_dir() {
+            node.size = Some(meta.len());
+        }
+        node.updated_at = Self::updated_at_of(&meta);
+        Ok(node)
+    }
+
+    /// 读 `path` 节点的内容
+    async fn read_content(&self, path: &str) -> VdfsResult<VdfsContent> {
+        let target = self.resolve(path)?;
+        let resolved = self.guard_read(&target, path).await?;
+        let meta = tokio::fs::metadata(&resolved)
+            .await
+            .map_err(|e| VdfsError::not_found(format!("无法读取元数据 `{path}`：{e}")))?;
+        if meta.is_dir() {
+            return Err(VdfsError::Forbidden(format!(
+                "`{path}` 是目录，没有正文可读"
+            )));
+        }
+        if meta.len() > MAX_FILE_SIZE {
+            return Err(VdfsError::Forbidden(format!(
+                "文件过大：{} 字节（上限 {MAX_FILE_SIZE}）",
+                meta.len()
+            )));
+        }
+        let bytes = tokio::fs::read(&resolved)
+            .await
+            .map_err(|e| VdfsError::internal(format!("读取失败：{e}")))?;
+        match String::from_utf8(bytes.clone()) {
+            Ok(text) => Ok(VdfsContent::text(text)),
+            // 二进制文件（索引缓存、图片…）按 b64 走 VdfsContent::binary。
+            // 作用域存储若只能放文本，就挡住了  想覆盖的缓存类数据。
+            Err(_) => {
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                Ok(VdfsContent::binary(b64, bytes.len() as u64))
+            }
+        }
+    }
+
+    /// 写 `path` 节点（不存在即创建）+ 变更广播
+    async fn write_content(
         &self,
-        _ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List { .. } => {
-                let target = self.resolve(path)?;
-                let resolved = self.guard_read(&target, path).await?;
-                let mut rd = tokio::fs::read_dir(&resolved)
-                    .await
-                    .map_err(|e| VdfsError::invalid(format!("无法列举 `{path}`：{e}")))?;
-                let mut nodes = Vec::new();
-                while let Some(entry) = rd
-                    .next_entry()
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("遍历失败：{e}")))?
-                {
-                    let Ok(name) = entry.file_name().into_string() else {
-                        continue;
-                    };
-                    let Ok(meta) = entry.metadata().await else {
-                        continue;
-                    };
-                    let is_dir = meta.is_dir();
-                    let mut node = Self::node_from(name, is_dir);
-                    if !is_dir {
-                        node.size = Some(meta.len());
-                    }
-                    node.updated_at = Self::updated_at_of(&meta);
-                    nodes.push(node);
-                    if nodes.len() >= MAX_LIST_ENTRIES {
-                        break;
-                    }
-                }
-                nodes.sort_by(|a, b| {
-                    b.is_dir()
-                        .cmp(&a.is_dir())
-                        .then_with(|| a.name.cmp(&b.name))
-                });
-                Ok(VdfsResponse::list(nodes))
+        content: &VdfsContent,
+    ) -> VdfsResult<VdfsWriteResponse> {
+        let target = self.resolve(path)?;
+        self.guard_write(&target).await?;
+        let bytes: Vec<u8> = match (&content.text, &content.b64) {
+            (Some(t), _) => t.as_bytes().to_vec(),
+            (None, Some(b)) => base64::engine::general_purpose::STANDARD
+                .decode(b)
+                .map_err(|e| {
+                    VdfsError::Invalid(VdfsValidationError::new(format!("b64 解码失败：{e}")))
+                })?,
+            (None, None) => {
+                return Err(VdfsError::invalid("写入需要 text 或 b64 之一"));
             }
-            VdfsRequest::Stat => {
-                let target = self.resolve(path)?;
-                let resolved = self.guard_read(&target, path).await?;
-                let meta = tokio::fs::metadata(&resolved)
-                    .await
-                    .map_err(|e| VdfsError::not_found(format!("无法读取元数据 `{path}`：{e}")))?;
-                let name = if path.is_empty() {
-                    self.root
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("作用域")
-                        .to_string()
-                } else {
-                    Self::basename(path)
-                };
-                let mut node = Self::node_from(name, meta.is_dir());
-                if !meta.is_dir() {
-                    node.size = Some(meta.len());
-                }
-                node.updated_at = Self::updated_at_of(&meta);
-                Ok(VdfsResponse::Stat(node))
+        };
+        let created = !target.exists();
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
+        }
+        tokio::fs::write(&target, &bytes)
+            .await
+            .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
+        self.notify(path);
+        Ok(VdfsWriteResponse {
+            name: None,
+            created,
+        })
+    }
+
+    /// 删除 `path` 节点 + 变更广播
+    async fn delete_node(&self, path: &str, recursive: bool) -> VdfsResult<()> {
+        let target = self.resolve(path)?;
+        let resolved = self.guard_read(&target, path).await?;
+        let meta = tokio::fs::metadata(&resolved)
+            .await
+            .map_err(|e| VdfsError::not_found(format!("无法访问 `{path}`：{e}")))?;
+        if meta.is_dir() {
+            if !recursive {
+                return Err(VdfsError::invalid(format!(
+                    "目录需要 recursive=true：`{path}`"
+                )));
             }
-            VdfsRequest::Read => {
-                let target = self.resolve(path)?;
-                let resolved = self.guard_read(&target, path).await?;
-                let meta = tokio::fs::metadata(&resolved)
-                    .await
-                    .map_err(|e| VdfsError::not_found(format!("无法读取元数据 `{path}`：{e}")))?;
-                if meta.is_dir() {
-                    return Err(VdfsError::Forbidden(format!(
-                        "`{path}` 是目录，没有正文可读"
-                    )));
-                }
-                if meta.len() > MAX_FILE_SIZE {
-                    return Err(VdfsError::Forbidden(format!(
-                        "文件过大：{} 字节（上限 {MAX_FILE_SIZE}）",
-                        meta.len()
-                    )));
-                }
-                let bytes = tokio::fs::read(&resolved)
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("读取失败：{e}")))?;
-                match String::from_utf8(bytes.clone()) {
-                    Ok(text) => Ok(VdfsResponse::Read(VdfsContent::text(text))),
-                    // 二进制文件（索引缓存、图片…）按 b64 走 VdfsContent::binary。
-                    // 作用域存储若只能放文本，就挡住了  想覆盖的缓存类数据。
-                    Err(_) => {
-                        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                        Ok(VdfsResponse::Read(VdfsContent::binary(
-                            b64,
-                            bytes.len() as u64,
-                        )))
-                    }
-                }
+            tokio::fs::remove_dir_all(&resolved)
+                .await
+                .map_err(|e| VdfsError::internal(format!("删除目录失败：{e}")))?;
+        } else {
+            tokio::fs::remove_file(&resolved)
+                .await
+                .map_err(|e| VdfsError::internal(format!("删除文件失败：{e}")))?;
+        }
+        self.notify(path);
+        Ok(())
+    }
+
+    /// 在 `path` 处新建目录
+    async fn mkdir_node(&self, path: &str) -> VdfsResult<()> {
+        let target = self.resolve(path)?;
+        self.guard_write(&target).await?;
+        tokio::fs::create_dir_all(&target)
+            .await
+            .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
+        Ok(())
+    }
+}
+
+/// 作用域存储同时是一个 [`Plugin`]：作用域读写走 route + vdfs 动作
+/// （动作标识在 `payload_key()` 上，带负载的动作经 `payload::<T>()` 取契约请求）。
+#[async_trait]
+impl Plugin for ScopeDirVdfs {
+    fn meta(&self) -> PluginMeta {
+        let name = if self.kind.is_empty() {
+            "作用域"
+        } else {
+            self.kind.as_str()
+        };
+        PluginMeta::new(name, name)
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let addr = path.as_str();
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_items(addr).await?),
+            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr).await?),
+            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr).await?),
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
+                respond(&self.write_content(addr, &req.content).await?)
             }
-            VdfsRequest::Write { content } => {
-                let target = self.resolve(path)?;
-                self.guard_write(&target).await?;
-                let bytes: Vec<u8> = match (&content.text, &content.b64) {
-                    (Some(t), _) => t.as_bytes().to_vec(),
-                    (None, Some(b)) => base64::engine::general_purpose::STANDARD
-                        .decode(b)
-                        .map_err(|e| {
-                            VdfsError::Invalid(
-                                symbio_platform::kernel::vdfs::VdfsValidationError::new(format!(
-                                    "b64 解码失败：{e}"
-                                )),
-                            )
-                        })?,
-                    (None, None) => {
-                        return Err(VdfsError::invalid("写入需要 text 或 b64 之一"));
-                    }
-                };
-                let created = !target.exists();
-                if let Some(parent) = target.parent() {
-                    tokio::fs::create_dir_all(parent)
-                        .await
-                        .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                let req: VdfsDeleteRequest = ctx.payload()?;
+                self.delete_node(addr, req.recursive).await?;
+                respond_empty()
+            }
+            Some(ACTION_VDFS_MKDIR) => {
+                self.mkdir_node(addr).await?;
+                respond_empty()
+            }
+            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默——
+            // 没有编排方的 watch 订阅照记，只是无处投递。
+            Some(ACTION_VDFS_WATCH) => {
+                if let Some(sink) = ctx.get(VDFS_SINK) {
+                    let _ = vdfs_watch_changes(&self.kind, addr, sink).await; // grep-audit-allow S-002-bonus: sink 投递是编排方的关注点，订阅失败只影响本次 watch
                 }
-                tokio::fs::write(&target, &bytes)
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
-                self.notify(path);
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
-                    name: None,
-                    created,
-                }))
+                respond_empty()
             }
-            VdfsRequest::Delete { recursive } => {
-                let target = self.resolve(path)?;
-                let resolved = self.guard_read(&target, path).await?;
-                let meta = tokio::fs::metadata(&resolved)
-                    .await
-                    .map_err(|e| VdfsError::not_found(format!("无法访问 `{path}`：{e}")))?;
-                if meta.is_dir() {
-                    if !recursive {
-                        return Err(VdfsError::invalid(format!(
-                            "目录需要 recursive=true：`{path}`"
-                        )));
-                    }
-                    tokio::fs::remove_dir_all(&resolved)
-                        .await
-                        .map_err(|e| VdfsError::internal(format!("删除目录失败：{e}")))?;
-                } else {
-                    tokio::fs::remove_file(&resolved)
-                        .await
-                        .map_err(|e| VdfsError::internal(format!("删除文件失败：{e}")))?;
-                }
-                self.notify(path);
-                Ok(VdfsResponse::Unit)
+            Some(ACTION_VDFS_UNWATCH) => {
+                vdfs_unwatch_changes(&self.kind, addr).await.ok();
+                respond_empty()
             }
-            VdfsRequest::Mkdir => {
-                let target = self.resolve(path)?;
-                self.guard_write(&target).await?;
-                tokio::fs::create_dir_all(&target)
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
-                Ok(VdfsResponse::Unit)
+            // 节点动作是 owner 插件的自持动词，作用域存储没有
+            Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
+                Err(VdfsError::NotImplemented.into())
             }
-            _ => Err(VdfsError::NotImplemented),
+            other => Err(PluginError::NotFound(format!(
+                "作用域存储不支持的动作：{other:?}（地址 `{addr}`）"
+            ))),
         }
     }
 }
 
-/// 把三个作用域 provider 挂进请求 ctx（统一注入口）。
+/// 把两个作用域存储挂进请求 ctx（统一注入口）。
 ///
-/// 传 `None` 表示该作用域不存在（没选工作区 / 无会话 / 无选中 agent）——
+/// 传 `None` 表示该作用域不存在（没选工作区 / 无会话）——
 /// 插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
 ///
 /// 所有注入点（宿主 drive / gather、agent 开轮收集）都走这一个函数，
-/// 避免各自拼 provider 形态而漂移。
+/// 避免各自拼存储形态而漂移。
 pub fn attach_scope_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
     work_dir: Option<&Path>,
     agent_dir: Option<&Path>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
-    use symbio_platform::kernel::vdfs::DynVdfsProvider;
     use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
 
-    let mk = |dir: Option<&Path>| -> Option<DynVdfsProvider> {
-        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as DynVdfsProvider)
+    let mk = |dir: Option<&Path>| -> Option<std::sync::Arc<dyn symbio_platform::kernel::plugin::Plugin>> {
+        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as _)
     };
     ctx.set(WORKSPACE_VDFS, mk(work_dir));
     ctx.set(AGENT_VDFS, mk(agent_dir));
@@ -377,11 +442,10 @@ pub fn attach_round_providers(
     agent_dir: Option<&Path>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
-    use symbio_platform::kernel::vdfs::DynVdfsProvider;
     use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
 
-    let mk = |dir: Option<&Path>| -> Option<DynVdfsProvider> {
-        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as DynVdfsProvider)
+    let mk = |dir: Option<&Path>| -> Option<std::sync::Arc<dyn symbio_platform::kernel::plugin::Plugin>> {
+        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as _)
     };
     ctx.set(WORKSPACE_VDFS, mk(work_dir));
     ctx.set(AGENT_VDFS, mk(agent_dir));

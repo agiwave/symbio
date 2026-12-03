@@ -92,6 +92,10 @@ pub struct DecideRequest {
     pub context: Vec<ChatNode>,
 }
 
+impl crate::kernel::plugin::ActionRequest for DecideRequest {
+    const ACTION_KEY: &'static str = "classify.decide";
+}
+
 /// `classify` 的**判决结果**：判决本身，或一次**待跑的模型往返**。
 ///
 /// ## 为什么不是一个 `Verdict`
@@ -156,6 +160,10 @@ pub struct ParseVerdictRequest {
     pub agent_id: String,
     /// 分类器的应答正文（自由文本）。
     pub text: String,
+}
+
+impl crate::kernel::plugin::ActionRequest for ParseVerdictRequest {
+    const ACTION_KEY: &'static str = "classify.parse";
 }
 
 /// 编排层要**执行**的那个枚举：这一轮该走哪条路。
@@ -273,6 +281,10 @@ pub struct ComposeRequest {
     /// 就会让 `compose` 的分派从"看判决"退化成"看字段在不在"。
     #[serde(default)]
     pub snapshot: RunSnapshot,
+}
+
+impl crate::kernel::plugin::ActionRequest for ComposeRequest {
+    const ACTION_KEY: &'static str = "compose.wording";
 }
 
 /// `compose/wording` 的**出参**。

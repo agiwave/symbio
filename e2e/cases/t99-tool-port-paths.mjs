@@ -108,28 +108,25 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T99');
 
       // ── 会话与发言口（收件箱地址面，与前端同一条入口）──────────────────
-      const rootResp = await cli.invoke('vdfs/root', {});
+      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
       const addr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
-      const created = await cli.invoke(
-        'vdfs/write',
-        {
-          path: addr,
-          create: true,
-          text: JSON.stringify({
+      const created = await cli.vdfsInvoke(
+        addr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({
             metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', provider_id: PROVIDER_ID },
-          }),
-        },
-        { agent_id: AID },
+          }) } },
+        { action: 'vdfs.write', agent_id: AID },
       );
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       const say = async (text) => {
-        const w = await cli.invoke('vdfs/write', { path: `${addr}/inbox`, text }, { agent_id: AID });
+        const w = await cli.vdfsInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } }, { action: 'vdfs.write', agent_id: AID });
         assertEq(w.status, 200, `写收件箱「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
       const transcript = async () => (await readAgentMessages(cli, AID)) ?? [];

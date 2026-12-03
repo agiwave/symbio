@@ -117,23 +117,22 @@ export default defineCase(
       rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
 
       // 会话先建出来（收件箱是会话内部的集合），并把风险档提到 `high`。
-      const rootResp = await cli.invoke('vdfs/root', {});
+      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
       const inboxAddr = `${agentAddr}/inbox`;
-      const created = await cli.invoke('vdfs/write', {
-        path: agentAddr,
-        create: true,
-        text: JSON.stringify({
+      const created = await cli.vdfsInvoke(
+        agentAddr,
+        'vdfs.write',
+        { content: { create: true, text: JSON.stringify({
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'high', sandbox_id: 'none' },
-        }),
-      });
+        }) } });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       // 发一轮，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。
       const mark = rt.agentChanges().length;
-      const w = await cli.invoke('vdfs/write', { path: inboxAddr, text: '取一下那个页面' });
+      const w = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text: '取一下那个页面' } });
       assertEq(w.status, 200, `写收件箱：${JSON.stringify(w.body)?.slice(0, 300)}`);
       await waitFor(
         () => {

@@ -48,33 +48,33 @@ export default defineCase(
       assert(resp.body?.data == null || resp.body?.ok === false, `${what} 不得返回成功数据：${message}`);
       assert(message.includes('路径不允许') || message.includes('超出工作区'), `${what} 应给出工作区拒绝理由：${message}`);
     };
-    const physical = (op, payload) => cli.invoke(op, payload, { workdir: hd.workdir });
+    const physical = (addr, action, body) => cli.vdfsInvoke(addr, action, body, { workdir: hd.workdir });
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.invoke('vdfs/root', {}), 'vdfs/root').path;
+      const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
       const rootAddr = root.replace(/\/+$/, '');
 
-      const readInside = dataOf(await physical('vdfs/read', { path: inside }), '读取工作区内文件');
+      const readInside = dataOf(await physical(inside, 'vdfs.read'), '读取工作区内文件');
       assertEq(readInside.text, 'inside\n', '工作区内绝对地址仍可读');
-      await physical('vdfs/write', { path: 'relative.txt', text: 'relative\n' });
+      await physical('relative.txt', 'vdfs.write', { content: { text: 'relative\n' } });
       assertEq(readFileSync(join(hd.workdir, 'relative.txt'), 'utf8'), 'relative\n');
 
-      for (const [op, payload] of [
-        ['vdfs/read', { path: outside }],
-        ['vdfs/list', { path: outside }],
-        ['vdfs/stat', { path: outside }],
-        ['vdfs/write', { path: outside, text: 'changed\n' }],
-        ['vdfs/delete', { path: outside, recursive: false }],
-        ['vdfs/mkdir', { path: join(hd.homedir, 'outside-dir') }],
+      for (const [addr, action, body] of [
+        [outside, 'vdfs.read'],
+        [outside, 'vdfs.list'],
+        [outside, 'vdfs.stat'],
+        [outside, 'vdfs.write', { content: { text: 'changed\n' } }],
+        [outside, 'vdfs.delete', { recursive: false }],
+        [join(hd.homedir, 'outside-dir'), 'vdfs.mkdir'],
       ]) {
-        deniedOutside(await physical(op, payload), `${op} 工作区外绝对地址`);
+        deniedOutside(await physical(addr, action, body), `${action} 工作区外绝对地址`);
       }
       assertEq(readFileSync(outside, 'utf8'), 'outside\n', '被拒写入不得改动工作区外文件');
       assert(!existsSync(join(hd.homedir, 'outside-dir')), '被拒 mkdir 不得创建工作区外目录');
 
       const config = dataOf(
-        await cli.invoke('vdfs/read', { path: `${rootAddr}/local/PLUGIN.yml` }),
+        await cli.vdfsInvoke(`${rootAddr}/local/PLUGIN.yml`, 'vdfs.read'),
         '管理端读取本地工具配置',
       );
       const local = JSON.parse(config.text);
@@ -83,29 +83,33 @@ export default defineCase(
       assertEq(local.require_approval_for_medium_risk, true, '缺省中风险操作必须审批');
       assertEq(local.block_high_risk_commands, false, '缺省高风险操作保留一次性审批机会');
 
-      const modelRead = await cli.invokeModel('vdfs/read', { path: `${rootAddr}/local/PLUGIN.yml` });
+      const modelRead = await cli.invokeModel(
+        `vdfs/${rootAddr}/local/PLUGIN.yml`,
+        {},
+        { action: 'vdfs.read' },
+      );
       const modelBody = modelRead.body;
       const modelMessage = JSON.stringify(modelBody);
       assertEq(modelRead.status, 400, `外部 Model 配置读取应被入口拒绝：${modelMessage}`);
       assert(modelMessage.includes('会话地址域'), `Model 配置拒绝须点名会话域边界：${modelMessage}`);
 
-      for (const [path, payload] of [
+      for (const [path, payload, action] of [
         ['agent/stats', {}],
         ['hook/list', {}],
         ['local/cmd', { command: 'echo nope' }],
-        ['vdfs/delete', { path: `${rootAddr}/agent/unused-t118` }],
-        ['vdfs/write', { path: `${rootAddr}/local/not-inbox.txt`, text: 'nope' }],
-        ['vdfs/write', { path: `${rootAddr}/agent/unused-t118/inbox`, b64: 'bm9wZQ==' }],
-        ['vdfs/read', { path: `${rootAddr}/agent/../local/PLUGIN.yml` }],
+        [`vdfs/${rootAddr}/agent/unused-t118`, {}, 'vdfs.delete'],
+        [`vdfs/${rootAddr}/local/not-inbox.txt`, { content: { text: 'nope' } }, 'vdfs.write'],
+        [`vdfs/${rootAddr}/agent/unused-t118/inbox`, { content: { b64: 'bm9wZQ==' } }, 'vdfs.write'],
+        [`vdfs/${rootAddr}/agent/../local/PLUGIN.yml`, {}, 'vdfs.read'],
       ]) {
-        const denied = await cli.invokeModel(path, payload);
+        const denied = await cli.invokeModel(path, payload, action ? { action } : {});
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
       }
-      assertEq((await cli.invokeModel('vdfs/root', {})).status, 200, '公开 Model 仍可获取地址根');
+      assertEq((await cli.invokeModel('vdfs', {}, { action: 'vdfs.root' })).status, 200, '公开 Model 仍可获取地址根');
       const spoofed = await cli.invokeModel(
-        'vdfs/read',
-        { path: `${rootAddr}/agent/unused-t118` },
-        { source_principal: 'agent:spoofed', workdir: hd.homedir, agent_id: 'other' },
+        `vdfs/${rootAddr}/agent/unused-t118`,
+        {},
+        { action: 'vdfs.read', source_principal: 'agent:spoofed', workdir: hd.homedir, agent_id: 'other' },
       );
       assertEq(spoofed.status, 400, '伪造 agent_id 不得越过地址一致性校验');
     } finally {

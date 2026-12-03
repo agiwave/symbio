@@ -42,23 +42,46 @@ pub mod list;
 pub mod read;
 pub mod spec;
 
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::Arc;
 use symbio_plugin_api::collectors::ApprovalSummary;
 use symbio_plugin_api::{
-    CapabilityCategory, CapabilityMeta, CapabilityRiskLevel, PluginError, PortExecutor,
+    CapabilityCategory, CapabilityMeta, CapabilityRiskLevel, PluginError, PortExecutor, VdfsContent,
 };
 
 /// 工具链路的封装 provider（地址翻译 + 按挂载名直调，见 `super::super::provider`）
 pub use super::provider::ToolVdfs;
 
-/// 把**已拆好的调用参数**解析为具体请求类型（缺省容忍空载荷）。
-///
-/// 参数由端口执行体外壳（`PortExecutor::execute`）从信封拆出后作为入参给出，
-/// 因此这里不再自己回读 `ctx.payload()`——「拆信封」只有一处。
-pub(crate) fn request_of<T: DeserializeOwned + Default>(args: &Value) -> T {
-    serde_json::from_value::<T>(args.clone()).unwrap_or_default()
+/// 抽取 `path` 参数（schema 已由 [`ensure_required`] 先行校验非空）。
+pub(crate) fn path_of(args: &Value) -> String {
+    args.get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 把 `text` / `b64` 参数装配成内容体（与前端协议的写契约同一形状）。
+pub(crate) fn content_of(args: &Value) -> Result<VdfsContent, PluginError> {
+    let text = args
+        .get("text")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let b64 = args.get("b64").and_then(|v| v.as_str()).map(str::to_string);
+    match (&text, &b64) {
+        (Some(t), _) => Ok(VdfsContent {
+            size: t.len() as u64,
+            text: Some(t.clone()),
+            ..Default::default()
+        }),
+        (None, Some(b)) => Ok(VdfsContent {
+            b64: Some(b.clone()),
+            binary: true,
+            ..Default::default()
+        }),
+        (None, None) => Err(PluginError::ValidationError(
+            "写入需要 text 或 b64 之一作为内容".to_string(),
+        )),
+    }
 }
 
 /// 校验 schema 声明为 `required` 的**字符串**参数确实存在且非空。

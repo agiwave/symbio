@@ -11,35 +11,34 @@ deps: [DE-009-VDFS规范]
 
 # VDFS 前端页面规范
 
-范围：Symbio 前端的「三栏资源页」——一套 `vdfs/*` 协议驱动全部资源页的呈现
+范围：Symbio 前端的「三栏资源页」——一套 `vdfs` 动作驱动全部资源页的呈现
 关联：
-`docs/003-design/009-VDFS规范.md`（**机制规范，权威**：接口、访问位、协议操作、分层）、
-`crates/symbio-platform/src/kernel/vdfs/`（纯接口）、
-`crates/symbio-plugin-vdfs/src/protocol.rs`（线路信封）、
-`packages/ui/src/schemas/vdfs.ts`（前端数据契约）、
+`docs/003-design/009-VDFS规范.md`（**机制规范，权威**：调用形状、访问位、协议动作、分层）、
+`crates/symbio-platform/src/kernel/vdfs/`（域类型与路径工具）、
+`crates/symbio-platform/src/contract/vdfs_*.rs`（动作契约）、
+`crates/symbio-plugin-vdfs/src/protocol.rs`（组合动作响应形状）、
+`packages/ui/src/schemas/vdfs.ts`（前端数据契约 + 动作常量）、
+`packages/ui/src/services/vdfs.ts`（地址 + 动作 → 请求的机械翻译）、
 `packages/ui/src/composables/useVdfs.ts`（页面逻辑）、
 `packages/ui/src/views/VdfsView.vue`（页面装配）
 
-> 本文件只写**前端页面规范**与**现行装配形态**（§7）。机制（trait、访问位、协议操作）
-> 一律以 `013-vdfs.md` 为准，本文件不重复、不覆盖。凡与本文件冲突，以 `013-vdfs.md`
+> 本文件只写**前端页面规范**与**现行装配形态**（§7）。机制（调用形状、访问位、协议动作）
+> 一律以 `009-VDFS规范.md` 为准，本文件不重复、不覆盖。凡与本文件冲突，以 `009-VDFS规范.md`
 > 的机制条款为准。
->
-> **迁移过程**（S1–S17 的改动、验收与提交号）只在 `git log`；中间形态
-> （`EntityProvider` / `EntityVdfsAdapter` / `EntityStore`）**已不存在**，不要在代码里找它们。
 
 ---
 
 ## 1. 目标
 
-**一个协议、一个页面、一处注册**——把「项目里所有的资源与数据」收敛为同一棵
-虚拟树上的节点，让**前端与大语言模型用同一组操作、同一种寻址方式**访问，
+**一个调用形状、一个页面、一处注册**——把「项目里所有的资源与数据」收敛为同一棵
+虚拟树上的节点，让**前端与大语言模型用同一组动作、同一种寻址方式**访问，
 从而让整个前端收敛为「通用资源状态查看 / 管理工具」：新增一类资源只需后端
-新增一个 `VdfsProvider`，前端零页面开发。
+新增一个在 `route` 上应答 vdfs 动作的插件，前端零页面开发。
 
-**已达成**：`entities/*` 无任何路由——前后端只剩 `vdfs/*` 一个资源协议，
-新能力一律接入 VDFS（迁移期两者并存的过程记录只在 `git log`）。
+**已达成**：`entities/*` 无任何路由——前后端只剩 `vdfs/<地址>` + 动作这一个资源协议，
+新能力一律接入 VDFS。
 
-不变量（承 `013-vdfs.md` §1，前端侧重申）：
+不变量（承 `009-VDFS规范.md` §1，前端侧重申）：
 
 1. **路径是唯一地址**：节点地址 = `<根>/<子目录>/<相对路径>`（前端口径，
  见 §3）。
@@ -48,7 +47,7 @@ deps: [DE-009-VDFS规范]
 4. **前端零资源知识**：前端只持有 `ext → 渲染器` 这一张纯 UI 映射；**不得**硬编码
  资源类型清单、标签、**图标**、路径模板、能力开关。图标是后端主动注册的（§4.6）：
  挂载点与树的每一层都自带 `plugin_icon`，前端没有任何「名字 / `kind` → 图」的字典。
-5. **实时靠订阅，禁止轮询**：列表刷新一律经事件总线 `vdfs` 频道 + `vdfs/watch`。
+5. **实时靠订阅，禁止轮询**：列表刷新一律经事件总线 `vdfs` 频道 + `vdfs.watch`。
 
 ---
 
@@ -58,13 +57,14 @@ deps: [DE-009-VDFS规范]
 
 | 层 | 落点 | 说明 |
 |---|---|---|
-| 纯接口 | `crates/symbio-platform/src/kernel/vdfs/` | `VdfsProvider` trait + 域类型 |
+| 纯接口 | `crates/symbio-platform/src/kernel/vdfs/` | 域类型 + 路径工具 + 错误（无 trait） |
 | 宿主桥 | `crates/symbio-platform/src/sdk/vdfs/host.rs` | 上下文注入 + 错误翻译 |
-| 线路信封 | `crates/symbio-plugin-vdfs/src/protocol.rs` | 13 个 `vdfs/*` 操作（闭集 `VDFS_OPS`，成员逐个列在该常量里；清单见 `docs/004-ref/006-当前事实表.md` §3.2）+ 使用方形状 |
-| 访问层 | `crates/symbio-plugin-vdfs/src/fs.rs` + `host.rs` | `<根>`/物理分流（UnifiedFs）+ 翻译操作 + 树遍历 + 事件投递 |
-| 拓扑 | `crates/symbio-plugin-composite/src/vdfs.rs` | 逐子插件经 `Plugin::get_vfs_provider` 查询聚合子目录 provider → 组合成包含子目录列表的 provider（系统链路）；`traverse` 中经根行 `put(CapabilityRow::mount_root(…))` 登记供 LLM 工具取根，并按同一判据为子插件派生挂载行（插件不自行注册） |
+| 动作契约 | `crates/symbio-platform/src/contract/vdfs_*.rs` | 一动作一契约；无参动作只用 `ACTION_VDFS_*` 常量，不定义空结构体 |
+| 线路响应 | `crates/symbio-plugin-vdfs/src/protocol.rs` | tree / edit / search 等组合动作的响应形状 + 使用方形状 |
+| 访问层 | `crates/symbio-plugin-vdfs/src/fs.rs` + `host.rs` | 按动作分发、`<根>`/物理分流（UnifiedFs）+ 树遍历 + 事件投递 |
+| 拓扑 | `crates/symbio-plugin-composite/src/vdfs.rs` | 容器在 `route` 上应答根语义：列表 = 对子插件发 `vdfs.stat` 探测（应答即暴露）→ 组合目录；`traverse` 中经根行 `put(CapabilityRow::mount_root(…))` 登记供 LLM 工具取根，并按同一判据为子插件派生挂载行（插件不自行注册） |
 | LLM 工具 | `crates/symbio-plugin-vdfs/src/tools/*` | `vdfs_*` 工具 + `ToolVdfs`（统一走 UnifiedFs） |
-| 物理 / 虚拟 provider | `crates/symbio-plugin-vdfs/src/physical.rs`、各自持插件 | 物理磁盘（含路径守卫）、设置分区、会话等 |
+| 物理 / 虚拟实现 | `crates/symbio-plugin-vdfs/src/physical.rs`、各自持插件 | 物理磁盘（含路径守卫）、设置分区、会话等 |
 
 ### 2.2 前端
 
@@ -73,7 +73,7 @@ deps: [DE-009-VDFS规范]
 | 文件 | 职责 |
 |---|---|
 | `schemas/vdfs.ts` | 数据契约 + 路径代数 |
-| `services/vdfs.ts` | 路径 → 请求的机械翻译 |
+| `services/vdfs.ts` | 地址 + 动作 → 请求的机械翻译（`callPlugin(vdfsRouteOf(addr), body, timeout, { metadata: { action } })`） |
 | `composables/useVdfs.ts` | 页面逻辑（目录 / 选中 / 详情 / 实时）；**动作执行与后续效果单点**（`runAction` + `applyEffects`） |
 | `registry/vdfsTypes.ts` | `ext → 渲染器标识`（零组件导入） |
 | `registry/vdfsRenderers.ts` | `标识 → 组件`（唯一装配点） |
@@ -91,7 +91,7 @@ deps: [DE-009-VDFS规范]
 | `views/VdfsView.vue` | 路由宿主：浏览器地址 ↔ 数据地址换算 + 宿主件注入（返回键 / logo / 数据位置） |
 | `router/index.ts` | `/vdfs/:dir(.*)*`（`MainLayout` 子路由；深链/返回键多级地址） |
 
-**实时面只有一条通道**：`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记（§6）。
+**实时面只有一条通道**：`event_bus` 的 `vdfs` 频道 + `vdfs.watch` 登记（§6）。
 消息是 `<根>/agent/<id>/message` 目录里的**文件**，流式输出 = 该文件内容的
 **增长**（`updated` + `delta`）；会话运行态是会话节点 `<根>/agent/<id>` 的
 `status`（`updated`，无 `delta` ⇒ 回读）。判据与推导见
@@ -103,8 +103,8 @@ deps: [DE-009-VDFS规范]
 ## 3. 地址模型：`<根>`
 
 > **`<根>` 是运行期锚点，不是常量**：根名是后端 vdfs 插件的挂载规则，前端不写死
-> （审计规则 S-010 强制）。启动期 `main.ts` 挂载前调 `vdfs/root` 拿根地址登记进
-> `schemas/vdfsRoot`（全前端唯一持有地），路径代数与换算一律读锚点。
+> （审计规则 S-010 强制）。启动期 `main.ts` 挂载前对裸 `vdfs` 发 `vdfs.root` 拿根地址
+> 登记进 `schemas/vdfsRoot`（全前端唯一持有地），路径代数与换算一律读锚点。
 > 后端改挂载名，前端零改动。未引导（引导失败）时锚点为空串——判虚拟恒假，
 > 页面降级为只剩物理半，可诊断而不报错。
 
@@ -120,25 +120,28 @@ deps: [DE-009-VDFS规范]
 ```
 
 这与大语言模型侧 `ToolVdfs` 的**虚拟地址前缀**（`VIRTUAL_PREFIX = "<根>/"`）
-**同源**：前端与 LLM 因此使用**同一种寻址方式**（`013-vdfs.md` 不变量 5 的落地）。
+**同源**：前端与 LLM 因此使用**同一种寻址方式**（`009-VDFS规范.md` 不变量 5 的落地）。
 
-### 3.2 与线路协议的关系（关键）
+### 3.2 与调用形状的关系（关键）
 
-**地址口径前后端同源**：`vdfs/*` 的 `path` 就是**展示地址**本身——
-`<根>/...` 打头的是虚拟层，其余是物理层（`013-vdfs.md` §3.1、不变量 3）。
+**地址口径前后端同源**：`vdfs/<地址>` 的地址段就是**展示地址**本身——`<根>/...` 打头的
+是虚拟层，其余是物理层（`009-VDFS规范.md` §3.1、不变量 3）。动作不进路径，走请求
+metadata 的 `action`（前端 `schemas/vdfs.ts` 的 `VDFS_ACT_*`）：
 判别规则只有一条，且唯一实现在后端门面 `crates/symbio-plugin-vdfs/src/fs.rs::UnifiedFs`：
 
 ```text
-前端 / LLM 地址 <根>/agent/abc ──原样上线──▶ 线路 path = "<根>/agent/abc"
-线路返回节点 path "<根>/agent/abc" ──原样使用──▶ 前端直接寻址 / 比对
+前端 / LLM 地址 <根>/agent/abc ──vdfsRouteOf──▶ route path = "vdfs/<根>/agent/abc"
+动作                          ──metadata.action──▶ ctx.payload_key()（如 "vdfs.stat"）
+回包节点 path "<根>/agent/abc" ──原样使用──▶ 前端直接寻址 / 比对
 ```
 
-- **前端服务层不做任何地址翻译**：`services/vdfs.ts` 只封装调用，
- 没有 `toWirePath` / `toVdfsPath`（后端 `normalize_addr` 不强加前导 `/`，也**不剥掉**
- 调用方带来的那个 `/`——它是操作系统的绝对锚点，见 [DE-009-VDFS规范](009-VDFS规范.md "DE-009-VDFS规范")）。
+- **前端服务层不做任何地址翻译**：`services/vdfs.ts` 只把地址拼成 route 路径、把动作
+ 写进 metadata（`vdfsRouteOf` + `VDFS_ACT_*`），没有 `toWirePath` / `toVdfsPath`
+ （后端 `normalize_addr` 不强加前导 `/`，也**不剥掉**调用方带来的那个 `/`——它是操作系统
+ 的绝对锚点，见 [DE-009-VDFS规范](009-VDFS规范.md "DE-009-VDFS规范")）。
 - 页面逻辑、渲染器、路径代数**只认 `<根>` 口径**。
 - **口径翻译唯一在后端一处**：`<根>/agent/x` ↔ 树内 `agent/x`
- （`UnifiedFs` 进出两处各一次）。provider 永远只见自己子树内的相对路径。
+ （`UnifiedFs` 进出两处各一次）。实现方永远只见自己子树内的相对路径。
 
 ### 3.3 路径代数
 
@@ -154,10 +157,10 @@ deps: [DE-009-VDFS规范]
 
 ### 4.1 左栏：导航（绑定地址的子目录清单）
 
-- **数据源**：`vdfs/list('<绑定地址>')` 的目录内容——绑定
+- **数据源**：对绑定地址发 `vdfs.list` 得到的目录内容——绑定
  `<根>` 时由访问层**合成**（见 [VDFS 插件](../../crates/symbio-plugin-vdfs/README.md "crates/symbio-plugin-vdfs/README")），
  返回普通目录节点集合（`kind = dir`），前端只做形状映射，
- **不消费** `vdfs/providers` 端点（该端点已随 `VdfsMountInfo` 一并删除）。
+ **没有**独立的挂载清单端点（根目录的 `vdfs.list` 就是子目录清单）。
 - **每一项携带**：`name`（子目录名）、`title`（展示标题）、`plugin_icon`（后端声明的
  SVG 图元，见 §4.6）、`description`
  （语义说明）、`new_type`（可新建的那一种东西，§5）。
@@ -198,10 +201,10 @@ deps: [DE-009-VDFS规范]
 
 ### 4.2 中栏：列表 / 树
 
-- **数据源**：当前目录地址 `<根>/<…>` 的目录内容（`vdfs/list`）。列表形态只读当前层；
+- **数据源**：当前目录地址 `<根>/<…>` 的目录内容（`vdfs.list`）。列表形态只读当前层；
   树形态也只把当前层的 `items` 作为顶层，目录首次展开时再按该目录地址调用一次
-  `vdfs/list`，把直接子项挂到该节点下。不得在进入目录时预取整棵子树，也不得用
-  `vdfs/tree` 的深度 / 数量截断代替按需加载。
+  `vdfs.list`，把直接子项挂到该节点下。不得在进入目录时预取整棵子树，也不得用
+  `vdfs.tree` 的深度 / 数量截断代替按需加载。
 - **树节点状态**：未加载、加载中、已加载与加载失败是四种不同事实。加载成功才缓存
   直接子项；收起不丢缓存，失败保留节点并允许重试。同目录并发展开只发一个请求，
   换目录后迟到响应不得挂回旧树。尚未加载的分支不能据“没找到”判定条目已删除。
@@ -224,7 +227,7 @@ deps: [DE-009-VDFS规范]
  **不再显示「新建目录」按钮**——「新建」就是新建那一种资源；该类型若声明了两条
  入口（主入口 + 整包导入），用户在右栏详情区先选入口（选完**直接进入该类型的
  详情页**或**选文件**，没有命名输入）。
- 目录结构由 provider 内部维护，前端不暴露 mkdir 入口。
+ 目录结构由实现方内部维护，前端不暴露 mkdir 入口。
 - **导航**：**列表顶部不出现面包屑**。路径即导航：层级靠左栏就地切
  子目录、中栏点目录钻入（push 新地址页）或左上角返回键（回 push 来源页）；
  「浏览内部」（§4.4）是 push 进容器目录地址的页面。
@@ -245,7 +248,7 @@ deps: [DE-009-VDFS规范]
   自管加载态 / 失败重试 / 变更订阅（`rendererReadsNodeText === false`），因此它们的
   `schema` 里只有**动作**、没有字段；`form` 的字段值来自正文，两类不能混用。
 - **校验错误消费**：`write` 失败时按 `parseVdfsValidation` 还原字段级错误，
- 逐字段高亮（`013-vdfs.md` §8）。
+ 逐字段高亮（`009-VDFS规范.md` §8）。
 
 ### 4.4 「浏览内部」= push 页面
 
@@ -254,7 +257,7 @@ deps: [DE-009-VDFS规范]
  `schema.client_action_effects` 里给出声明式副作用 `[{kind: "open"}]`；
  点击后 **push 进容器同名目录的地址页**（`/vdfs/<容器>/<id>`），由**同一个
  VdfsView** 承接——全 App 只有一份三栏实现，没有浮层组件。纯导航不需要后端
- 往返，也不要求 provider 实现一个动作。
+ 往返，也不要求实现方实现一个动作。
 - **形态**：与首页完全一致（同一个控件 `VdfsWorkbench`，只是绑定的数据地址
  不同）：左栏 = **绑定地址**（`<根>/<容器>/<id>`）的子目录导航、
  中栏 = 选中子目录内容、右栏 = 按 `ext` 分发的详情渲染器。
@@ -295,7 +298,7 @@ deps: [DE-009-VDFS规范]
   `PluginMeta.icon` 发射时也调用同一函数；插件管理投影不得绕过。非法值一律视为
   **未声明图标**，不插入 `plugin_icon`，前端便不画图标——**不存在名字 / `kind`
   登记链**：图标只有后端节点这一个 owner（挂载点读 `plugin_icon`，子区段与树节点
-  读 provider 在节点上自报的同名属性）。
+  读实现方在节点上自报的同名属性）。
 - **前端纵深剪枝**：`iconFromSvg` 用 `DOMParser` 再按同一标签 / 属性白名单检查，
   从白名单元素重建规范片段后才进入 `innerHTML`；解析失败或不支持该环境同样回退。
   内置 `svgIcon` 常量属于可信前端资产，不经这条插件数据通道。
@@ -317,7 +320,7 @@ deps: [DE-009-VDFS规范]
 - 声明了 → 中栏列表头显示**添加按钮**；
 - 未声明 → 不显示添加按钮（该目录由系统管理）。
 
-**为什么是「一个」而不是「清单」**：一个 provider = 一棵子树 = 一种资源，
+**为什么是「一个」而不是「清单」**：一个实现方 = 一棵子树 = 一种资源，
 「本目录可建的东西」自然只有一类。清单形态下，每个目录都要为「我到底能建几种」
 维持一份判据，而使用方（前端）拿到清单后仍要按 `ext` 反查渲染器——两处知识必然
 漂移。收敛为一个之后，「能不能建」是一个 `Option`，判据只有一个。
@@ -335,18 +338,18 @@ deps: [DE-009-VDFS规范]
 与「导出」「删除」同级——不是第二种新建入口（见
 [设计总览](README.md "DE-000-设计总览") 的创建入口边界）。
 
-名字**不由前端先问**：它是 provider 的私有知识（`id 归 provider`）。名字要么在
+名字**不由前端先问**：它是实现方的私有知识（`id 归实现方`）。名字要么在
 详情页里产生（会话由**最后一条用户消息**派生标题——列表名跟随「最近在聊什么」，
-不是被第一句话钉住），要么在保存时由 provider 生成（写目录自身，见 §5.3）。
+不是被第一句话钉住），要么在保存时由实现方生成（写目录自身，见 §5.3）。
 
 **两条键：`ext` 与 `node_ext`**。类型里的 `ext` 是**呈现扩展名**（地址末段
-后缀，provider 用 `id_of` 按它剥条目 id），它**不**决定详情怎么渲染：配置型资源
+后缀，实现方用 `id_of` 按它剥条目 id），它**不**决定详情怎么渲染：配置型资源
 （model / mcp / skill）落成后统一是 `ext = form`。所以类型必须另声明
 `node_ext`（落成后的渲染器键，缺省 = `ext`）与 `schema`（表单定义）。漏了
 `node_ext` 草稿会落到通用兜底，漏了 `schema` 会渲染出空表单。
 
 **「怎么把它造出来」不在这份声明里**：`VdfsNewType` 只回答「落成后长什么样」，
-它**没有** `source` 之类的字段——创建语义归 provider（见 §5.3），整包导入是
+它**没有** `source` 之类的字段——创建语义归实现方（见 §5.3），整包导入是
 详情页上的一条动作。
 
 ### 5.2 域类型（后端）
@@ -373,7 +376,7 @@ pub struct VdfsNewType {
 ```
 
 - 挂在 `VdfsNode.new_type`（目录节点；缺省不序列化）。
-- provider **根**的类型挂在**根节点自己的自述**上（`Stat("")` 回包里的
+- 实现方 **根**的类型挂在**根节点自己的自述**上（`vdfs.stat` 于空地址的回包里的
  `VdfsNode.new_type`），由容器合成**子目录节点**时现场取——与「更深层节点在
  自己的 `list` 结果里带 `new_type`」是**同一条通道**，使用方不必先知道某个节点
  是不是根。它是挂载点自述里唯一动态的部分（agent 的 schema 需运行期汇流，
@@ -381,32 +384,32 @@ pub struct VdfsNewType {
 
 ### 5.3 创建动作（协议不变）
 
-新建 = **对目录自身的一次 `vdfs/write`**（`create: true`，不给名字）：
+新建 = **对目录地址的一次 `vdfs.write` 动作**（`create: true`，不给名字）：
 
 ```
 新建类型 ext 的新元素，于当前目录 dir：
  目标地址 = dir // 目录自身：使用方不说叫什么
- vdfs/write { path: dir, text: <详情页填好的字段>, create: true }
- → provider 生成 id，并在 VdfsWriteResponse.name 里给出新条目的名字
+ vdfs.write { content: { text: <详情页填好的字段>, create: true } }
+ → 实现方生成 id，并在 VdfsWriteResponse.name 里给出新条目的名字
  （地址由调用方用 dir + name 拼）
  → 使用方刷新后选中那一项（详情页从草稿态变成带内容的那一页）
 
-整包导入（详情页的 import 动作）：条目名由 provider 从**文件名**推导
+整包导入（详情页的 import 动作）：条目名由实现方从**文件名**推导
  动作地址 = dir // 同样是目录自身
- vdfs/action { path: dir, action: "import", payload: {filename, b64} }
- → provider 解包，按 pack_name_of(file.name) 定条目 id
+ vdfs.action { action: "import", payload: {filename, b64} }
+ → 实现方解包，按 pack_name_of(file.name) 定条目 id
 ```
 
-- **创建语义由 provider 自持**：文件系统 provider 落为文件；会话 provider 落为
- 会话；设置 provider 可拒绝（无 `w` 位 / 无类型声明）。
+- **创建语义由实现方自持**：文件系统实现方落为文件；会话实现方落为
+ 会话；设置实现方可拒绝（无 `w` 位 / 无类型声明）。
 - **`create` 只回答「目标不存在时怎么办」**：`true` → 建；`false` → `NotFound`。
  它**不改变内容的处理方式**——详情页填好的字段原样落盘。唯一例外是内容为空
- （「先建一个，随后再填」），此时 provider 落一份最小合法内容。
+ （「先建一个，随后再填」），此时实现方落一份最小合法内容。
 - **具名写**（`path` 指向具体名字，如 LLM 直接写 `<根>/model/foo`）：名字就是
  那个名字，**不存在则创建**——这就是「有名字但文件不存在则自动创建」。
 - 前端**不**认识任何具体类型——只负责「选入口 + 进入草稿详情（或选文件）+
  组装地址 + 发写请求」。
-- 目录（无扩展名的结构节点）不属于「新建类型」，仍走 `vdfs/mkdir`。
+- 目录（无扩展名的结构节点）不属于「新建类型」，仍走 `vdfs.mkdir`。
 
 ### 5.4 前端职责
 
@@ -429,10 +432,10 @@ pub struct VdfsNewType {
 ### 5.5 表单动作与草稿载荷
 
 - `DetailForm` 的保存事件分别交出**字段值**与**动作 payload**，两种绑定都不把二者合并。
-  页面在没有动作 payload 时走 `vdfs/write`；有 payload 时把字段值放入 `fields`，与动作
-  payload 一起交给 `vdfs/action` 的 `save` 动作，实际字段值优先于声明 payload 中的同名字段。
+  页面在没有动作 payload 时走 `vdfs.write`；有 payload 时把字段值放入 `fields`，与动作
+  payload 一起交给 `vdfs.action` 的 `save` 动作，实际字段值优先于声明 payload 中的同名字段。
   中间层不解释具体控制键。
-- 「测试连接」等自检动作上抛当前表单草稿。页面把它作为动作 payload 发送；provider 先按
+- 「测试连接」等自检动作上抛当前表单草稿。页面把它作为动作 payload 发送；实现方先按
   自身更新语义合并草稿再验证，验证不落盘、不改运行期状态。
 - 动作结果与保存结果走同一条忙态、错误与焦点恢复通道；动作失败不得伪装成保存成功。
 - 非创建动作（如测试连接）成功只更新反馈，不得清空草稿；创建动作成功并回传新 id 时，
@@ -446,8 +449,8 @@ pub struct VdfsNewType {
 - **列表刷新靠订阅，非轮询**：视图订阅总线 `vdfs` 频道（`kind = "vdfs"`），
  按**路径**精确刷新；订阅范围与当前目录严格绑定
  （切目录 = 解旧订阅 + 登新订阅）。
-- **订阅地址用前端口径**（`<根>/agent`），服务层翻译为线路 path（`/agent`）。
-- 后端对无实时能力的 provider 默认 no-op，前端无需按 provider 分流。
+- **订阅地址用前端口径**（`<根>/agent`），服务层拼成 route 路径 `vdfs/<根>/agent`，地址段原样保留。
+- 后端对无实时能力的实现方默认 no-op，前端无需按实现方分流。
 - 细粒度帧**不得**触发全量刷新。两域分流：**消息域**（会话流式，
  `stores/agentTranscriptSync.ts`）走**增量零回读**（`delta` 追加、48ms 合帧）；
  **资源域**（列表 / 资源清单）防抖重拉当前目录收敛。
@@ -471,7 +474,7 @@ pub struct VdfsNewType {
  （挂载层回到类别清单，判据与理由见 §4.1）。
 - **路由**：`/` 重定向到 `/vdfs`（= 地址 `<根>`）；`vdfs/:dir(.*)*` 承接 `<根>` 之下的
  多级深链。每个地址是一个**可回退的页面**——「浏览内部」= push 进容器目录地址，不是浮层。
-- **后端**：资源存储只有 `providers/vdfs_service` 的三个 `VdfsProvider` 实现
+- **后端**：资源存储只有 `providers/vdfs_service` 的三个存储实现
  （单文件 / 目录 / 内存）；`EntityProvider` / `EntityVdfsAdapter` / `EntityStore` /
  `StorageService` 一套实体与存储抽象**已不存在**（见本文 §8 一致性要求）。
 
@@ -481,7 +484,7 @@ pub struct VdfsNewType {
 
 - 前端**不得**出现 `/` 口径的地址常量或拼接——一切路径运算经 `schemas/vdfs.ts`
  的路径代数，口径恒为 `<根>`。
-- 地址翻译**只允许**出现在 `services/vdfs.ts` 一处；页面与渲染器不得感知线路口径。
+- 地址翻译**只允许**出现在 `services/vdfs.ts` 一处；页面与渲染器不得感知路由路径口径。
 - 前端**不得**硬编码资源类型、标签、图标、能力或路径模板；只允许 `ext → 渲染器`
  这一张纯 UI 映射。图标、标题、说明、可删除性都由节点自述（`plugin_icon` /
  `title` / `deletable`），前端不登记、不兜底、不按名字猜。
@@ -497,7 +500,7 @@ pub struct VdfsNewType {
  能力判据与寻址信息，由机制消费，不是给用户的类型名或权限标签。用户可见的呈现
  只来自 `title` / `description` / `status` / `meta_tags` / 时间（§4.2）。
 - ⚠️ **不得为了列表好看而在后端删这些字段**：详情渲染、能力判据与渲染器分发都要
- 用它们；该收敛的地方是**渲染层**，不是数据源。同理，provider 也**不要**把机制
+ 用它们；该收敛的地方是**渲染层**，不是数据源。同理，实现方也**不要**把机制
  说明写进 `description`——那个字段只出现在用户看的列表里。
-- 机制条款（trait、访问位、协议操作、分层）一律以 `013-vdfs.md` 为准，本文件不得
+- 机制条款（调用形状、访问位、协议动作、分层）一律以 `009-VDFS规范.md` 为准，本文件不得
  与之冲突。

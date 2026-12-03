@@ -32,14 +32,14 @@
 //! 不是拿一份清单做集合减法。
 
 use super::{family, Registry};
-use crate::kernel::vdfs::VdfsProvider;
+use crate::kernel::plugin::Plugin;
 use std::sync::Arc;
 
-/// 取 VDFS 根 provider（**服务 `<根>` 的那一个**）。
+/// 取 VDFS 根插件（**服务 `<根>` 的那一个**；route 即它的资源面）。
 ///
 /// 无容器注册时为 `None`（等价于「系统里没有资源」）——调用方给空根降级
 /// （`crates/symbio-plugin-vdfs/src/host.rs::root_of`），不在这里替它造一个。
-pub async fn capability_vdfs_root(visitor: &dyn Registry) -> Option<Arc<dyn VdfsProvider>> {
+pub async fn capability_vdfs_root(visitor: &dyn Registry) -> Option<Arc<dyn Plugin>> {
     visitor
         .list(family::MOUNT)
         .await

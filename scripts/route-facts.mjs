@@ -25,9 +25,10 @@
  * `local/<工具短名>` 按运行期已注册的工具名分发、容器按挂载名分发——静态提不出臂，
  * 因此**不在** `controlPlaneRoutes` 的产出里（`docs/004-ref/006-当前事实表.md` §1 把它们标成「动态」）。
  *
- * `vdfs/<操作>` 是第三种形态：它没有 `match` 臂，但操作集合就是源码里那张常量表
- * `VDFS_OPS`，可以读出来（`vdfsOps`）。判「一条地址能不能被分发」时必须把它算进来，
- * 否则 `vdfs/watch` 这类**真实存在**的地址会被读成幽灵——这正是 E-012 要抓的反面。
+ * `vdfs.<动作>` 是第三种形态：路由 path 只承载**资源地址**，操作在线上 `metadata.action`
+ * 里，动作词表就是契约层 `crates/symbio-platform/src/contract` 的 `ACTION_VDFS_*` 常量
+ * （`vdfsOps`）。判「一条动作能不能被分发」时必须把它算进来，否则 `vdfs.watch` 这类
+ * **真实存在**的动作会被读成幽灵——这正是 E-012 要抓的反面。
  */
 // @gate lib
 
@@ -222,47 +223,50 @@ export function routeConstDecls(root) {
 }
 
 /**
- * `VDFS_OPS` 里出现的**标识符**（按声明顺序，`ROUTE_VDFS_*` 与 `VDFS_*` 都可能）。
+ * 契约层里的 VDFS 动作声明（常量名 + 动作标识），按文件名与声明顺序。
  *
- * 正则若写成 `/\bVDFS_[A-Z_]+\b/`，`ROUTE_VDFS_ROOT` 里的 `VDFS` 前面是 `_`（词字符）、
- * **没有词边界** ⇒ 匹配不上 ⇒ 三个跨插件操作从清单里静默消失，看起来像
- * 「操作被删了」而不是「抽取漏了」。
+ * 「地址 + 动作」协议下动作词表的 owner 不再是 vdfs 插件自己的常量表，而是
+ * `crates/symbio-platform/src/contract`：一动作一契约，请求结构体的 `ACTION_KEY`
+ * 指向 `ACTION_VDFS_*`；无参动作没有契约结构体，只有同名常量。
+ */
+function vdfsActionDecls(root) {
+  const dir = path.join(root, "crates", "symbio-platform", "src", "contract");
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const file of readdirSync(dir).filter((n) => n.endsWith(".rs")).sort()) {
+    const txt = stripComments(readFileSync(path.join(dir, file), "utf8"));
+    for (const m of txt.matchAll(
+      /pub const (ACTION_VDFS_[A-Z0-9_]+)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"([^"]+)"/g,
+    )) {
+      out.push({ name: m[1], value: m[2] });
+    }
+  }
+  return out;
+}
+
+/**
+ * 动作常量名集合（`ACTION_VDFS_*`，按声明顺序）。
  *
- * 返回**名字**而不是值：生成器要判「vdfs 插件的 `VDFS_OPS` 是否引用了
- * `routeConstName(声明地址)`」，而那个常量正住在待生成的 `routes.rs` 里——
- * 先把名字解析成值会与本次生成互相依赖（首轮生成时文件还不存在）。
+ * 返回**名字**而不是值：生成器要判「动作是否引用了某条地址的常量名」，先把名字
+ * 解析成值会与本次生成互相依赖（首轮生成时文件还不存在）。
  *
- * 协议文件不存在 ⇒ 空集合（那说明这个根里没有 vdfs 插件）。对拿它做**成员判定**的
+ * 契约目录不存在 ⇒ 空集合（那说明这个根里没有契约层）。对拿它做**成员判定**的
  * 守卫，空集合的失效方向是「什么都判红」，不是静默放行。
  */
 export function vdfsOpIds(root) {
-  const abs = path.join(root, "crates", "symbio-plugin-vdfs", "src", "protocol.rs");
-  if (!existsSync(abs)) return new Set();
-  const txt = stripComments(readFileSync(abs, "utf8"));
-  const block = txt.match(/pub const VDFS_OPS\s*:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/);
-  if (!block) return new Set();
-  return new Set([...block[1].matchAll(/\b((?:ROUTE_)?VDFS_[A-Z0-9_]+)\b/g)].map((m) => m[1]));
+  return new Set(vdfsActionDecls(root).map((d) => d.name));
 }
 
-/**
- * `VDFS_OPS` 里的操作词，解析回字面量（按声明顺序）。
- *
- * 名字有**两种来源**：`VDFS_*` 定义在协议文件里，`ROUTE_VDFS_*` 跨插件可见、归宿主
- * `routes.rs`（生成物）。解析时两边都查。
- */
+/** 动作标识词表（`vdfs.list` 这种线上值，按声明顺序）。 */
 export function vdfsOps(root) {
-  const abs = path.join(root, "crates", "symbio-plugin-vdfs", "src", "protocol.rs");
-  if (!existsSync(abs)) return [];
-  const consts = new Map(routeConstDecls(root).map((d) => [d.name, d.value]));
-  const txt = stripComments(readFileSync(abs, "utf8"));
-  for (const m of txt.matchAll(/pub const (VDFS_[A-Z0-9_]+)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"([^"]+)"/g)) {
-    consts.set(m[1], m[2]);
-  }
-  return [...vdfsOpIds(root)].map((id) => consts.get(id)).filter(Boolean);
+  return vdfsActionDecls(root).map((d) => d.value);
 }
 
 /**
- * 「这条地址能不能被分发」的集合：静态臂 ∪ vdfs 操作词。
+ * 「这条地址能不能被分发」的集合：各插件 `route()` 的静态臂。
+ *
+ * vdfs 的动作标识**不再进这个集合**：地址只回答「哪个资源」，动作是 route 之外的
+ * `metadata.action`（`vdfs.list` 这种带点的线上值，本来也不构成一条路径）。
  *
  * 它是**充分非必要**的：不在这里不代表不合法（`local/<工具名>`、容器挂载名由运行期
  * 集合决定，静态读不出），所以拿它判红时必须允许逐行豁免并写明运行期来源。反过来，
@@ -270,7 +274,7 @@ export function vdfsOps(root) {
  * 本集合刻意不含白名单。
  */
 export function dispatchableRoutes(root) {
-  return new Set([...controlPlaneRoutes(root), ...vdfsOps(root)]);
+  return new Set(controlPlaneRoutes(root));
 }
 
 /**

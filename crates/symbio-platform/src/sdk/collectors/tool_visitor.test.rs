@@ -5,14 +5,18 @@
 
 use super::*;
 
+use crate::contract::ACTION_VDFS_READ;
 use crate::kernel::capability::{family, CapabilityMeta, CapabilityRow};
-use crate::kernel::present::DetailField;
-use crate::kernel::vdfs::{
-    VdfsContent, VdfsContext, VdfsError, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult,
+use crate::kernel::plugin::{
+    Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
+    PluginPayload, PluginSimpleRequest,
 };
+use crate::kernel::present::DetailField;
+use crate::kernel::vdfs::VdfsContent;
 use crate::sdk::capability::{
     capability_configurables, capability_option_fields, capability_prompts, capability_vdfs_root,
 };
+use crate::sdk::vdfs::action::{payload_as, respond};
 
 // ==================== 模型族（DE-025 §3：一行一个目录项，生效位在行上） ====================
 //
@@ -242,32 +246,47 @@ async fn tool_list_of_another_kind_is_empty() {
 
 // ==================== 挂载族（这一族今天只有根一形） ====================
 
-/// 可辨认的 VDFS 桧：`dispatch(Read)` 回自己的标签（身份 = 内容）。
+/// 可辨认的 VDFS 桩：`vdfs.read` 回自己的标签（身份 = 内容）。
 struct StubMount(&'static str);
 
 #[async_trait]
-impl VdfsProvider for StubMount {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        _path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::Read => Ok(VdfsResponse::Read(VdfsContent::text(self.0))),
-            _ => Err(VdfsError::NotImplemented),
+impl Plugin for StubMount {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("stub-mount", self.0)
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        _path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().as_deref() == Some(ACTION_VDFS_READ) {
+            return respond(&VdfsContent::text(self.0));
         }
+        Err(crate::kernel::vdfs::VdfsError::NotImplemented.into())
+    }
+
+    async fn traverse(
+        self: Arc<Self>,
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        Err(crate::kernel::vdfs::VdfsError::NotImplemented.into())
     }
 }
 
-/// 读一份挂载实现的标签（`dispatch(Read)` 的回声就是它的身份）
-async fn mount_label(provider: &Arc<dyn VdfsProvider>) -> String {
-    provider
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::Read)
+/// 读一份挂载实现的标签（`vdfs.read` 的回声就是它的身份）
+async fn mount_label(plugin: Arc<dyn Plugin>) -> String {
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    let sub = ctx.fork();
+    sub.set_payload(ACTION_VDFS_READ).unwrap();
+    let payload = plugin
+        .route(String::new(), sub)
         .await
-        .expect("桩的 Read 必须成功")
-        .into_read()
-        .and_then(|c| c.text)
+        .expect("桩的 Read 必须成功");
+    payload_as::<VdfsContent>(payload)
+        .expect("桩的 Read 必须带正文")
+        .text
         .expect("桩的 Read 必须带正文")
 }
 
@@ -282,7 +301,7 @@ async fn root_is_the_only_mount_shape() {
         .await;
 
     let root = capability_vdfs_root(&mgr).await.expect("根已在表里");
-    assert_eq!(mount_label(&root).await, "系统根");
+    assert_eq!(mount_label(root).await, "系统根");
 }
 
 /// 再登记一个根 = **单槽移交**（同一保留行名后写者胜，旧根不留痕）。
@@ -295,7 +314,7 @@ async fn root_re_registration_is_a_single_slot_handover() {
         .await;
 
     let root = capability_vdfs_root(&mgr).await.expect("根应在槽位里");
-    assert_eq!(mount_label(&root).await, "新根");
+    assert_eq!(mount_label(root).await, "新根");
 }
 
 // ==================== 选项 / 可配置两族（DE-025 §3：两个专服单族 trait 退场） ====================

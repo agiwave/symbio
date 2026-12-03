@@ -75,14 +75,16 @@ pub const MEMORY_DESCRIPTION: &str =
 
 /// 记忆门面（共享实现）：两道闸门由 [`super::config::MemoryConfig`] 给出。
 ///
-/// 生产形态经 `AGENT_VDFS` provider 读写，相对地址就是文件名；
-/// 不再拼物理路径。「落位」用例的 `host_dir` / `file_path` helper 只存在于测试文件。
+/// 生产形态经 `AGENT_VDFS` 作用域插件读写（vdfs 动作契约，`ctx` 供子调用 fork），
+/// 相对地址就是文件名；不再拼物理路径。「落位」用例的 `host_dir` / `file_path`
+/// helper 只存在于测试文件。
 pub fn store(
-    provider: Option<symbio_plugin_api::DynVdfsProvider>,
+    plugin: Option<std::sync::Arc<dyn symbio_plugin_api::Plugin>>,
+    ctx: std::sync::Arc<dyn symbio_plugin_api::PluginInvokeRequest>,
     write_max_bytes: usize,
     inject_max_bytes: usize,
 ) -> MemoryFile {
-    MemoryFile::via(provider, MEMORY_FILE, write_max_bytes, inject_max_bytes)
+    MemoryFile::via(plugin, ctx, MEMORY_FILE, write_max_bytes, inject_max_bytes)
 }
 
 /// VDFS 节点规格 —— `list` 与 `stat` 共用，两条链路不会分叉

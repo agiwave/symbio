@@ -23,6 +23,12 @@ pub struct HookRegistration {
     pub hooks: Vec<HookConfigEntry>,
 }
 
+impl symbio_plugin_api::ActionRequest for HookRegistration {
+    /// 注册臂没有线上调用方（名单只由本插件在装配时写入内存注册表），
+    /// 键名只为过 ctx 机制的类型闸。
+    const ACTION_KEY: &'static str = "hook.register";
+}
+
 #[derive(Debug, Clone)]
 pub struct HookExecutionResult {
     pub success: bool,

@@ -1,11 +1,9 @@
 //! VDFS 宿主桥（symbio 侧）—— 把纯接口接到 symbio 类型上
 //!
-//! ⚠️ 这是 core 中**唯一**依赖宿主的部分。它只做三件事：
+//! ⚠️ 这是 core 中**唯一**依赖宿主的部分。它只做两件事：
 //!
-//! 1. **上下文注入**：`Arc<dyn PluginInvokeRequest>` ↔ [`VdfsContext`]
-//!    （provider 经 `ctx.require::<Arc<dyn PluginInvokeRequest>>()` 取回宿主句柄）；
-//! 2. **错误翻译**：[`VdfsError`] ↔ [`PluginError`] 双向映射；
-//! 3. **变更广播**：挂载点写 / 删后 [`vdfs_notify_change`]，`watch` 经
+//! 1. **错误翻译**：[`VdfsError`] ↔ [`PluginError`] 双向映射；
+//! 2. **变更广播**：挂载点写 / 删后 [`vdfs_notify_change`]，`watch` 经
 //!    [`vdfs_watch_changes`] 订阅后转发——前端因此无需轮询（**非**轮询实现）。
 //!    转发由 [`VdfsChangeSubscriptions`] 统一收敛：**一条变更只会出总线一次**
 //!    （命中多条相关订阅时也只调用一个投递器），同一路径的多位订阅者
@@ -13,19 +11,17 @@
 //!
 //! ## 为什么只有这些
 //!
-//! 纯接口（[`crate::kernel::vdfs::VdfsProvider`] trait 与其域类型）在
-//! [`crate::sdk::vdfs`]；`vdfs/*` 的**分发**（收集挂载点、
-//! 路径解析、树状遍历、事件投递）是 vdfs 插件的职责，见 `crates/symbio-plugin-vdfs/src/host.rs`。
+//! 「route + Action 契约」成型后，vdfs 读写全部走 [`crate::kernel::plugin::Plugin::route`]
+//! 的动作分发（请求契约住 `crate::contract::vdfs_*`），实现方直接从请求 ctx 取
+//! 调用级参数；旧的「上下文注入」半（`VdfsContext` ↔ 宿主句柄）随之消失。
+//! 本模块剩下的两件事与调用协议无关，是宿主侧的公共服务。
 //!
 //! 本模块之所以留在 core，是因为**实现方**（如 `plugin_manager` 插件）是插件而非
-//! 宿主本身——它需要把宿主句柄从 [`VdfsContext`] 里取出、并把调用宿主服务
-//! 得到的 [`PluginError`] 翻回协议错误。让它去依赖 `crates/symbio-plugin-vdfs` 会破坏
-//! 「插件之间不互相依赖」的分层。
-//!
-//! `VdfsProvider`
+//! 宿主本身——它需要把调用宿主服务得到的 [`PluginError`] 翻回协议错误。让它去依赖
+//! `crates/symbio-plugin-vdfs` 会破坏「插件之间不互相依赖」的分层。
 
-use super::{VdfsChange, VdfsChangeSink, VdfsContext, VdfsError, VdfsResult, VdfsValidationError};
-use crate::kernel::plugin::{PluginError, PluginInvokeRequest};
+use super::{VdfsChange, VdfsChangeSink, VdfsError, VdfsResult, VdfsValidationError};
+use crate::kernel::plugin::PluginError;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -44,16 +40,6 @@ pub fn vdfs_from_plugin_error(e: PluginError) -> VdfsError {
         PluginError::InternalError(m) => VdfsError::Internal(m),
         other => VdfsError::Internal(other.to_string()),
     }
-}
-
-/// 把 symbio 请求上下文装进不透明 [`VdfsContext`]
-pub fn vdfs_context(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsContext {
-    VdfsContext::new(ctx.clone())
-}
-
-/// 从 [`VdfsContext`] 取回 symbio 请求上下文
-pub fn vdfs_host_ctx(ctx: &VdfsContext) -> VdfsResult<Arc<dyn PluginInvokeRequest>> {
-    ctx.require::<Arc<dyn PluginInvokeRequest>>().cloned()
 }
 
 // ==================== 变更订阅表 ====================

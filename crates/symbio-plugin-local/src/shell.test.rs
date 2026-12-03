@@ -76,7 +76,11 @@ fn assert_all_snapshots_use_derived_ids(ops: &[ChatNode], msg_id: &str, tool_cal
 /// 直接调工具的内部入口 `run`：信封拆解（ctx → `env`）在 `PortExecutor::execute`
 /// 外壳里，生产语义由单测另行覆盖，测试只关心执行本体。
 async fn exec(tool: &ShellTool, ctx: Arc<dyn PluginInvokeRequest>) -> Result<Value, PluginError> {
-    let args = ctx.payload::<Value>().unwrap_or(Value::Null);
+    // 参数住通用扩展桶（与生产信封一致：动作载荷经 `set_raw("payload", …)` 落桶）。
+    let args = ctx
+        .get_raw("payload")
+        .and_then(|any| any.downcast_ref::<Value>().cloned())
+        .unwrap_or(Value::Null);
     let env = ExecEnv::from_request(&*ctx);
     tool.run(args, &env, ctx).await
 }

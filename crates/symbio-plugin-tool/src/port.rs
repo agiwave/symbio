@@ -56,18 +56,17 @@ use symbio_plugin_api::{
     events::EVENT_AUTHZ_GRANTED,
     events::EVENT_TOOL_REQUESTED,
     failure_kind, family, plugin_error, plugin_info, plugin_warn, ApprovalGrant,
-    CapabilityRiskLevel, DynVdfsProvider, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass,
-    PortExecContext, PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb,
-    ABORT_SIGNAL, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST,
-    EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
-    WORKSPACE_VDFS,
+    CapabilityRiskLevel, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin, PluginError,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass, PortExecContext,
+    PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL, AGENT_ID,
+    AGENT_VDFS, BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL,
+    SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR, WORKSPACE_VDFS,
 };
 
-/// 存档作用域 provider：会话私有数据落 `AGENT_VDFS`（根 = agent_dir）；
-/// 无会话的宿主态降级到 `WORKSPACE_VDFS`。都不在就不存档。宿主已在上下文注入三作用域
-/// provider；这里只取本插件需要的那一个，不再拿 `scratch_dir` 拼物理路径。
-fn archive_provider(exec: &PortExecContext) -> Option<DynVdfsProvider> {
+/// 存档作用域插件句柄：会话私有数据落 `AGENT_VDFS`（根 = agent_dir）；
+/// 无会话的宿主态降级到 `WORKSPACE_VDFS`。都不在就不存档。宿主已在上下文注入两作用域
+/// 存储（各自实现 Plugin）；这里只取本插件需要的那一个，不再拿 `scratch_dir` 拼物理路径。
+fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
     let ctx = exec.ctx.as_ref()?;
     ctx.get(AGENT_VDFS)
         .flatten()
@@ -1042,7 +1041,8 @@ async fn finish(
     raw: String,
     success: bool,
     pending: Option<serde_json::Value>,
-    provider: Option<&DynVdfsProvider>,
+    plugin: Option<&Arc<dyn Plugin>>,
+    ctx: Option<&Arc<dyn PluginInvokeRequest>>,
     agent_id: Option<&str>,
 ) -> PortOutcome {
     let (text, guard) = match &pending {
@@ -1055,7 +1055,7 @@ async fn finish(
             }),
         ),
         None => {
-            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, provider, agent_id).await;
+            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, plugin, ctx, agent_id).await;
             (
                 guarded.text,
                 serde_json::json!({
@@ -1103,16 +1103,18 @@ async fn finish(
 ///
 /// 两者都是**事实值**，环只读；`failure_kind` 进父节点元数据，`why` 交给能力包的
 /// 效果端口（DE-025 ）。
+#[allow(clippy::too_many_arguments)] // 参数都是事实值（路由句柄 + 语境 + 失败原因），拆结构体只会多一层无谓装配
 async fn finish_with(
     raw: String,
     success: bool,
     pending: Option<serde_json::Value>,
-    provider: Option<&DynVdfsProvider>,
+    plugin: Option<&Arc<dyn Plugin>>,
+    ctx: Option<&Arc<dyn PluginInvokeRequest>>,
     agent_id: Option<&str>,
     failure_kind: Option<&str>,
     why: &str,
 ) -> PortOutcome {
-    let mut out = finish(raw, success, pending, provider, agent_id).await;
+    let mut out = finish(raw, success, pending, plugin, ctx, agent_id).await;
     if let Some(fact) = out.facts.first_mut().and_then(|f| f.as_object_mut()) {
         if let Some(kind) = failure_kind {
             fact.insert("failure_kind".into(), serde_json::json!(kind));
@@ -1281,7 +1283,8 @@ fn protocol_input(payload: &serde_json::Value) -> Option<ProtocolInput<'_>> {
 /// 「缺 id / 缺 name / 参数解析失败」。
 async fn refuse_protocol(
     protocol: ProtocolInput<'_>,
-    provider: Option<&DynVdfsProvider>,
+    plugin: Option<&Arc<dyn Plugin>>,
+    ctx: Option<&Arc<dyn PluginInvokeRequest>>,
     agent_id: Option<&str>,
 ) -> Option<PortOutcome> {
     if protocol.id_missing {
@@ -1291,7 +1294,8 @@ async fn refuse_protocol(
                 "Error: 模型未返回有效的工具调用 ID（协议错误）".to_string(),
                 false,
                 None,
-                provider,
+                plugin,
+                ctx,
                 agent_id,
                 Some(failure_kind::ERROR),
                 "",
@@ -1306,7 +1310,8 @@ async fn refuse_protocol(
                 "Error: 模型未返回有效的工具名称（协议错误）".to_string(),
                 false,
                 None,
-                provider,
+                plugin,
+                ctx,
                 agent_id,
                 Some(failure_kind::ERROR),
                 "",
@@ -1330,7 +1335,8 @@ async fn refuse_protocol(
             text,
             false,
             None,
-            provider,
+            plugin,
+            ctx,
             agent_id,
             Some(failure_kind::ERROR),
             "参数 JSON 解析失败，未执行",
@@ -1706,7 +1712,7 @@ impl ToolPort {
             };
         }
         let original_args = artifact_args(&artifact.payload);
-        let archive_vdfs = archive_provider(&exec);
+        let archive_vdfs = archive_plugin(&exec);
         let aid = archive_agent_id(&exec);
         // 分岔的判据是事实里的 `kind`（动作闭集 `answer | approve | deny`），不是
         // 债行载荷：债表只问存在性、不读载荷，动作语义由写方落成具体事实。
@@ -1718,6 +1724,7 @@ impl ToolPort {
                     true,
                     None,
                     archive_vdfs.as_ref(),
+                    exec.ctx.as_ref(),
                     aid,
                 )
                 .await,
@@ -1775,6 +1782,7 @@ impl ToolPort {
                             false,
                             None,
                             archive_vdfs.as_ref(),
+                            exec.ctx.as_ref(),
                             aid,
                             Some(failure_kind::PERMISSION_DENIED),
                             &reason,
@@ -1797,6 +1805,7 @@ impl ToolPort {
                         false,
                         None,
                         archive_vdfs.as_ref(),
+                        exec.ctx.as_ref(),
                         aid,
                         // 判决词（线上契约，与 `Authz::Denied{detail:"user_rejected"}` 同一词）。
                         Some("user_rejected"),
@@ -1895,12 +1904,13 @@ impl ToolPort {
         // ⇒ 留痕但不冒充成功；这里就是派发处本身，不在它外面另补一个 if。
         let outcome = match &call.failure {
             Some(failure) => {
-                let overflow_archive = archive_provider(&exec);
+                let overflow_archive = archive_plugin(&exec);
                 let raw = finish_with(
                     failure.text.clone(),
                     false,
                     None,
                     overflow_archive.as_ref(),
+                    exec.ctx.as_ref(),
                     archive_agent_id(&exec),
                     Some(failure.kind),
                     "",
@@ -2019,7 +2029,7 @@ impl ToolPort {
             .get(KEY_ARGS)
             .cloned()
             .unwrap_or(serde_json::Value::Null);
-        let archive_vdfs = archive_provider(&exec);
+        let archive_vdfs = archive_plugin(&exec);
         let aid = archive_agent_id(&exec);
         // 授权专用入口（环的 gate 调用）：只判一次、只落一条授权事实，**不执行、
         // 不写 `sent`**。这是环上唯一的下判点——拒绝的债因此没有 `sent` 可等，
@@ -2046,7 +2056,9 @@ impl ToolPort {
         }
         // 协议失败：判定与措辞都在执行体（DE-048 ）。环只搬原始读数与兜底 id。
         if let Some(protocol) = protocol_input(&payload) {
-            if let Some(out) = refuse_protocol(protocol, archive_vdfs.as_ref(), aid).await {
+            if let Some(out) =
+                refuse_protocol(protocol, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await
+            {
                 return out;
             }
         }
@@ -2087,6 +2099,7 @@ impl ToolPort {
                     false,
                     None,
                     archive_vdfs.as_ref(),
+                    exec.ctx.as_ref(),
                     aid,
                     Some("blocked"),
                     &why,
@@ -2103,6 +2116,7 @@ impl ToolPort {
                 false,
                 None,
                 archive_vdfs.as_ref(),
+                exec.ctx.as_ref(),
                 aid,
                 Some(failure_kind::ERROR),
                 "",
@@ -2167,6 +2181,7 @@ impl ToolPort {
                 false,
                 None,
                 archive_vdfs.as_ref(),
+                exec.ctx.as_ref(),
                 aid,
             )
             .await;
@@ -2179,6 +2194,7 @@ impl ToolPort {
                     false,
                     None,
                     archive_vdfs.as_ref(),
+                    exec.ctx.as_ref(),
                     aid,
                 )
                 .await
@@ -2252,6 +2268,7 @@ impl ToolPort {
                         false,
                         None,
                         archive_vdfs.as_ref(),
+                        exec.ctx.as_ref(),
                         aid,
                         Some("blocked"),
                         &why,
@@ -2382,7 +2399,6 @@ impl ToolPort {
                     tool_name,
                     invoke_name
                 );
-                let _ = tool_ctx.set_payload(args.clone());
                 // 绑定在**派发之前**从调用方 ctx 读出：装配期容器随 ctx 走，
                 // 执行体不由能力表的行携带。
                 let bound = tool_ctx
@@ -2472,7 +2488,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await;
                 }
                 _ = tokio::time::sleep(std::time::Duration::from_secs(TOOL_EXEC_IDLE_TIMEOUT_SECS)) => {
                     let now = progress.emitted();
@@ -2499,7 +2515,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await;
                 }
             }
         };
@@ -2519,7 +2535,15 @@ impl ToolPort {
                                 &ctx,
                             )
                             .await;
-                            return finish(text, false, None, archive_vdfs.as_ref(), aid).await;
+                            return finish(
+                                text,
+                                false,
+                                None,
+                                archive_vdfs.as_ref(),
+                                exec.ctx.as_ref(),
+                                aid,
+                            )
+                            .await;
                         }
                     };
                     let pending = pending_prompt_from(&data);
@@ -2572,7 +2596,15 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    finish(res, true, pending, archive_vdfs.as_ref(), aid).await
+                    finish(
+                        res,
+                        true,
+                        pending,
+                        archive_vdfs.as_ref(),
+                        exec.ctx.as_ref(),
+                        aid,
+                    )
+                    .await
                 }
                 _ => {
                     let text = "Error: Unexpected payload type".to_string();
@@ -2584,7 +2616,15 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    finish(text, false, None, archive_vdfs.as_ref(), aid).await
+                    finish(
+                        text,
+                        false,
+                        None,
+                        archive_vdfs.as_ref(),
+                        exec.ctx.as_ref(),
+                        aid,
+                    )
+                    .await
                 }
             },
             Err(e) => {
@@ -2605,7 +2645,15 @@ impl ToolPort {
                     &ctx,
                 )
                 .await;
-                finish(text, false, None, archive_vdfs.as_ref(), aid).await
+                finish(
+                    text,
+                    false,
+                    None,
+                    archive_vdfs.as_ref(),
+                    exec.ctx.as_ref(),
+                    aid,
+                )
+                .await
             }
         }
     }

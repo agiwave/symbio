@@ -7,7 +7,8 @@
 //!
 //! - `embedding`：`crate::symbio_platform::sdk::embedding::EmbeddingService` 的实现
 //!   （经工厂 `creator_create_object::<dyn EmbeddingService>(...)` 取用）
-//! - `vdfs_service`：**基于 `VdfsProvider` 接口的集中实现**（单文件 / 目录 / 内存）
+//! - `vdfs_service`：**直接实现 `Plugin`（route + vdfs 动作契约）的集中实现**
+//!   （单文件 / 目录 / 内存 + 作用域目录）
 //!
 //! 「单文件长期记忆」此前也住在这里，唯一生产消费方 `memory` 插件已 把它
 //! 收回自己的私有模块（`symbio-plugin-memory/src/memory_file.rs`），本层不再出口。
@@ -27,7 +28,7 @@
 //! - **可替换的宿主服务**走工厂：trait 在 core、实现在本层、业务模块只 `use` trait，
 //!   例如 `embedding`。这类服务的价值正是「换实现不改调用方」。
 //! - **不存在第二种实现的机制底座**直接组合具体类型：`vdfs_service` 的三个实现
-//!   本身就是 `VdfsProvider`（接口在 core 已定，不会换）；业务模块在编译期就知道
+//!   本身就是 `Plugin`（route 分发在 core 已定，不会换）；业务模块在编译期就知道
 //!   自己要用哪种拓扑，再套一层 `dyn` 工厂只是把一次构造调用换成一次字符串查表。
 //!   因此业务模块**直接** `use crate::providers::{DirVdfs, SingleFileVdfs, MemoryVdfs}`。
 //!
@@ -38,7 +39,7 @@
 //!    配置，不在 `ctx` 里。
 //! 2. `DirVdfs` 有 **21 个**非 trait 的 `pub fn`（`write_json` / `entries` /
 //!    `import_pack` / `entry_dir` …），插件用的正是这些；工厂只能返回
-//!    `dyn VdfsProvider`，那些方法一个都调不到。
+//!    `Arc<dyn Plugin>`，那些方法一个都调不到。
 //!
 //! 把它们塞进工厂等于「三次 `ctx` 存取 + 一次字符串查表 + 一次 downcast」换掉一次
 //! 编译期检查的直接构造—— 决策 1 否决的就是这个。

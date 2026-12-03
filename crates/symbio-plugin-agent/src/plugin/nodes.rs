@@ -20,9 +20,10 @@ use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsContext, VdfsError, VdfsNode, VdfsResult, VDFS_STATUS_ACTIVE,
+    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_STATUS_ACTIVE,
     VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
+use symbio_plugin_api::VdfsListRequest;
 
 /// 会话的**运行态**——非持久化，随进程与当前请求变化。
 ///
@@ -171,19 +172,20 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
     n
 }
 
-// ==================== 有界列表（VDFS 调用级参数袋） ====================
+// ==================== 有界列表（vdfs.list 契约载荷） ====================
 //
 // 「只取一页」不是会话专有需求——任何清单都会有这一天。所以它不是一个新接口，
-// 而是 `vdfs/list` 的**调用级参数**：谁传谁生效，不传就与从前逐字节一致
-// （`VdfsProvider::list` 的签名因此不必改动，其它 provider 一行都不用动）。
+// 而是 `vdfs/list` 的**契约载荷**：谁传谁生效，不传就与从前逐字节一致
+// （消费方与存储侧都不必为它改签名）。
 
-/// 从调用级参数袋里取窗口：`limit`（条数，名义值）与 `before`（游标 = 上一页
-/// 最后一个条目的地址）。
-pub(crate) fn window_params(ctx: &VdfsContext) -> (Option<u32>, Option<&str>) {
-    (
-        ctx.param_as::<u32>(VDFS_PARAM_LIMIT),
-        ctx.param_str(VDFS_PARAM_BEFORE),
-    )
+/// 有界窗口参数（`vdfs.list` 契约载荷）：清单按会话条目计、转写按根节点计。
+/// `limit`（条数，名义值）与 `before`（游标 = 上一页最后一个条目的地址）。
+///
+/// 载荷桶缺席（未带 `VdfsListRequest` 的调用）按全量处理——与访问层转发的
+/// `unwrap_or_default` 语义一致。
+pub(crate) fn window_params(ctx: &Arc<dyn PluginInvokeRequest>) -> (Option<u32>, Option<String>) {
+    let req: VdfsListRequest = ctx.payload().unwrap_or_default();
+    (req.limit, req.before.filter(|cursor| !cursor.is_empty()))
 }
 
 /// 沿 `parent_id` 上溯的步数上限（防御成环；正常转写远小于此）
@@ -382,7 +384,7 @@ pub(crate) fn messages_dir_node() -> VdfsNode {
     node.kind = KIND_MESSAGES.to_string();
     // **不进导航**：转写已经在会话正文里显示，左栏再列一段「消息」是同一份数据的
     // 第二个入口。`hidden` 只影响清单（导航），按 `<aid>/message` 的寻址照常，
-    // 按 `kind` 发现段名的消费方带 `VDFS_PARAM_WITH_HIDDEN` 那次 list 也照常看得见。
+    // 带 `with_hidden`（`VdfsListRequest` 契约载荷）的那次 list 也照常看得见。
     node.hidden = true;
     node
 }
@@ -423,7 +425,7 @@ pub(crate) fn inbox_dir_node() -> VdfsNode {
     node.kind = KIND_INBOX.to_string();
     // **不进导航**：收件箱是**内部机制**（待消费的用户消息队列，被消费才落库），
     // 不是用户要浏览的一份资源。隐藏只影响清单：写入 `<aid>/inbox/<iid>` 照常可入队，
-    // 按 `kind` 发现段名的消费方带 `VDFS_PARAM_WITH_HIDDEN` 那次 list 仍看得见。
+    // 带 `with_hidden`（`VdfsListRequest` 契约载荷）的那次 list 仍看得见。
     node.hidden = true;
     node
 }
@@ -458,7 +460,7 @@ pub(crate) fn history_dir_node() -> VdfsNode {
 ///
 /// 它是**内部机制**（超限工具结果的全文存档，供模型按需取回），不是用户要浏览的
 /// 资源，因此 `hidden`——只影响清单；`vdfs_read` 按 `<aid>/tool_archives/<file>`
-/// 寻址照常，带 `VDFS_PARAM_WITH_HIDDEN` 的 list 也看得见。
+/// 寻址照常，带 `with_hidden`（`VdfsListRequest` 契约载荷）的 list 也看得见。
 pub(crate) fn tool_archives_dir_node() -> VdfsNode {
     let mut node = VdfsNode::dir("tool_archives", TITLE_TOOL_ARCHIVES, VdfsAccess::LIST);
     node.hidden = true;

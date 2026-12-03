@@ -5,7 +5,49 @@
 use super::*;
 
 use std::path::Path;
-use symbio_platform::kernel::vdfs::VdfsContent;
+use symbio_plugin_api::{
+    payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginSimpleRequest, VdfsActionRequest, VdfsItem,
+};
+
+type Ctx = Arc<dyn PluginInvokeRequest>;
+
+fn vctx() -> Ctx {
+    Arc::new(PluginSimpleRequest::new(None, None))
+}
+
+/// route + Action 信封下的调用：动作/载荷一次写进 ctx，域错误从 PluginError 翻回
+async fn call<T>(
+    p: impl Plugin + Clone + 'static,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> VdfsResult<T>
+where
+    T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
+{
+    let ctx = vctx();
+    ctx.set_payload(payload).unwrap();
+    let resp = Arc::new(p)
+        .route(addr.to_string(), ctx)
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+    payload_as(resp)
+}
+
+/// 无形响应动作（delete）：空载荷，只关心成败与错误形状
+async fn call_unit(
+    p: impl Plugin + Clone + 'static,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> VdfsResult<()> {
+    let ctx = vctx();
+    ctx.set_payload(payload).unwrap();
+    Arc::new(p)
+        .route(addr.to_string(), ctx)
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+    Ok(())
+}
 
 fn store_in(base: &Path) -> SingleFileVdfs {
     SingleFileVdfs::at(base, "model", "provider.json").with_label("模型")
@@ -23,8 +65,7 @@ async fn writes_then_reads_the_main_file_only() {
     // 条目内部不进地址空间：主文件之外的文件列不出来
     std::fs::create_dir_all(s.entry_dir("p1").join("secret")).unwrap();
     std::fs::write(s.entry_dir("p1").join("secret/note.txt"), b"x").unwrap();
-    let err = s
-        .dispatch(&VdfsContext::empty(), "p1", VdfsRequest::List {})
+    let err = call::<Vec<VdfsItem>>(s.clone(), "p1", VdfsListRequest::default())
         .await
         .unwrap_err();
     assert!(
@@ -47,43 +88,30 @@ async fn keeps_the_existing_disk_layout() {
 async fn default_provider_ops_work_without_any_differential() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
 
-    let _ = s
-        .dispatch(
-            &ctx,
-            "p1.model",
-            VdfsRequest::Write {
-                content: VdfsContent::text("{\"id\":\"p1\"}"),
-            },
-        )
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "p1.model",
+        VdfsWriteRequest {
+            content: VdfsContent::text("{\"id\":\"p1\"}"),
+        },
+    )
+    .await
+    .unwrap();
+    // 呈现扩展名不是地址的一部分
+    let c = call::<VdfsContent>(s.clone(), "p1", ACTION_VDFS_READ)
         .await
         .unwrap();
-    // 呈现扩展名不是地址的一部分
-    assert_eq!(
-        s.dispatch(&ctx, "p1", VdfsRequest::Read)
-            .await
-            .unwrap()
-            .into_read()
-            .unwrap()
-            .as_text(),
-        Some("{\"id\":\"p1\"}")
-    );
-    let node = s
-        .dispatch(&ctx, "p1.model", VdfsRequest::Stat)
+    assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
+    let node = call::<VdfsNode>(s.clone(), "p1.model", ACTION_VDFS_STAT)
         .await
-        .unwrap()
-        .into_stat()
         .unwrap();
     assert_eq!(node.name, "p1");
     assert_eq!(node.ext.as_deref(), Some("json"));
     assert_eq!(node.access, VdfsAccess::READ_WRITE);
 
-    let listed = s
-        .dispatch(&ctx, "", VdfsRequest::List {})
+    let listed = call::<Vec<VdfsItem>>(s.clone(), "", VdfsListRequest::default())
         .await
-        .unwrap()
-        .into_list()
         .unwrap();
     assert_eq!(
         listed
@@ -93,14 +121,14 @@ async fn default_provider_ops_work_without_any_differential() {
         vec!["p1"]
     );
 
-    assert!(matches!(
-        s.dispatch(&ctx, "nope", VdfsRequest::Delete { recursive: false })
-            .await
-            .unwrap_err(),
-        VdfsError::NotFound(_)
-    ));
-    let _ = s
-        .dispatch(&ctx, "p1", VdfsRequest::Delete { recursive: false })
+    let err = call_unit(s.clone(), "nope", VdfsDeleteRequest { recursive: false })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, VdfsError::NotFound(_)),
+        "删除不存在的条目报 NotFound：{err:?}"
+    );
+    call_unit(s.clone(), "p1", VdfsDeleteRequest { recursive: false })
         .await
         .unwrap();
     assert!(s.entries().await.unwrap().is_empty());
@@ -484,22 +512,25 @@ fn import_guard_preserves_the_only_old_copy_when_rollback_fails() {
 async fn unsupported_ops_stay_not_implemented() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    assert!(s
-        .dispatch(&ctx, "d", VdfsRequest::Mkdir)
+    let err = call_unit(s.clone(), "d", ACTION_VDFS_MKDIR)
         .await
-        .unwrap_err()
-        .is_not_implemented());
-    assert!(s
-        .dispatch(
-            &ctx,
-            "p1",
-            VdfsRequest::Action {
-                action: "test".to_string(),
-                payload: None
-            }
-        )
-        .await
-        .unwrap_err()
-        .is_not_implemented());
+        .unwrap_err();
+    assert!(
+        matches!(err, VdfsError::NotImplemented),
+        "单文件型条目没有「新建目录」语义：{err:?}"
+    );
+    let err = call_unit(
+        s,
+        "p1",
+        VdfsActionRequest {
+            action: "test".to_string(),
+            payload: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, VdfsError::NotImplemented),
+        "节点动作是 owner 插件的自持动词，本存储不接：{err:?}"
+    );
 }

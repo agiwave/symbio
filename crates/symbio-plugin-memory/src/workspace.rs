@@ -72,17 +72,19 @@ pub const SEGMENT_TITLE: &str = "工作区记忆";
 pub const MEMORY_DESCRIPTION: &str =
     "本工作区的长期记忆（跨会话保留）：用户偏好、项目约定、已定结论、环境事实。";
 
-/// 由工作区作用域 provider 构造记忆门面（`None` = 没选工作区）。
+/// 由工作区作用域插件构造记忆门面（`None` = 没选工作区）。
 ///
-/// 作用域闸门从「目录字符串是否为空」改为「provider 是否存在」——
+/// 作用域闸门从「目录字符串是否为空」改为「作用域插件是否存在」——
 /// 两者等价，但后者不再让插件认识物理目录。两道容量闸门仍在此注入。
 pub fn store(
-    provider: Option<symbio_plugin_api::DynVdfsProvider>,
+    plugin: Option<std::sync::Arc<dyn symbio_plugin_api::Plugin>>,
+    ctx: std::sync::Arc<dyn symbio_plugin_api::PluginInvokeRequest>,
     write_max_bytes: usize,
     inject_max_bytes: usize,
 ) -> MemoryFile {
     MemoryFile::via(
-        provider,
+        plugin,
+        ctx,
         WORK_MEMORY_FILE,
         write_max_bytes,
         inject_max_bytes,

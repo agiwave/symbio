@@ -30,25 +30,38 @@ export * from './vdfs-form'
 // 要与下面的响应类型、变更词汇、地址代数同处一个文件——拆开就是把契约拆成两半。
 // 控制面路由（`home/*` / `event_bus/*` / `gateway/*`）不在此列，
 // 它们在 `constants/routes.gen.ts`——那份由后端路由注册表生成，不是手写登记处。
-export const VDFS_LIST = 'vdfs/list'
-/** 树状遍历（递归；节点的 `t` 位控制可遍历性） */
-export const VDFS_TREE = 'vdfs/tree'
-export const VDFS_STAT = 'vdfs/stat'
-export const VDFS_READ = 'vdfs/read'
-export const VDFS_WRITE = 'vdfs/write'
-export const VDFS_DELETE = 'vdfs/delete'
-export const VDFS_WATCH = 'vdfs/watch'
-export const VDFS_UNWATCH = 'vdfs/unwatch'
-/** 执行节点动作（provider 自持的动词，如「测试连接」） */
-export const VDFS_ACTION = 'vdfs/action'
+//
+// ## 「地址 + 动作」信封（与后端 contract 层的 ACTION_KEY 逐字对齐）
+//
+// 资源调用 = **route 路径**（`vdfs/<资源地址>`，无地址 = `vdfs`）+ **动作**
+// （metadata.action，取下面这些键）+ **载荷**（body = 对应契约字段，无参数动作
+// 发空对象）。后端契约定义见 `symbio-platform/src/contract/vdfs_*.rs`。
+/** 列目录（`vdfs.list`；载荷 {limit?, before?, with_hidden?}） */
+export const VDFS_ACT_LIST = 'vdfs.list'
+/** 树状遍历（递归；节点的 `t` 位控制可遍历性；载荷 {depth?, limit?}） */
+export const VDFS_ACT_TREE = 'vdfs.tree'
+export const VDFS_ACT_STAT = 'vdfs.stat'
+export const VDFS_ACT_READ = 'vdfs.read'
+/** 写内容（载荷 {content: {text | b64, create?}}，与后端 VdfsWriteRequest 对齐） */
+export const VDFS_ACT_WRITE = 'vdfs.write'
+export const VDFS_ACT_DELETE = 'vdfs.delete'
+/** 执行节点动作（载荷 {action, payload?}） */
+export const VDFS_ACT_ACTION = 'vdfs.action'
+export const VDFS_ACT_WATCH = 'vdfs.watch'
+export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 /**
- * **进入地址空间**：列出虚拟根——**不给地址**（后端 `plugins/vdfs/protocol.rs::VDFS_ROOT`）。
+ * **进入地址空间**：列出虚拟根——**不给地址**（route 路径就是裸 `vdfs`）。
  *
  * 根叫什么归后端 vdfs 插件，前端不该知道它：回包里的 `path` 即根地址，
  * 由 `services/vdfs.ensureVdfsRoot` 在启动期取回并登记进锚点
  * （`schemas/vdfsRoot`），此后一律当**运行期数据**从它往下拼。
  */
-export const VDFS_ROOT_OP = 'vdfs/root'
+export const VDFS_ACT_ROOT = 'vdfs.root'
+
+/** vdfs 资源调用的 route 路径：地址进路径（空地址 = 裸 `vdfs`），动作进 metadata */
+export function vdfsRouteOf(addr: string): string {
+  return addr ? `vdfs/${addr}` : 'vdfs'
+}
 
 /**
  * 节点状态词。

@@ -1,11 +1,13 @@
-//! VDFS 存储装配层——**基于 `VdfsProvider` 接口的集中实现**
+//! VDFS 存储装配层——**直接实现 `Plugin`（route + vdfs 动作）的集中实现**
 //!
 //! 取代旧的 `storage_service`（`StorageService` + `EntityStore` + `FileEntityStore`）。
 //! 旧那一层的问题不是「多了一层」，而是**它讲的不是 VDFS 的话**：磁盘资源用一套
 //! 私有 trait（`list_entities` / `read_entity` / `write_entity`）表达，再由每个插件
 //! 手翻成 `VdfsNode` / `VdfsContent`，于是「一类资源 = 一份存储抽象 + 一份翻译」。
 //!
-//! 这里反过来：**存储实现直接就是 `VdfsProvider`**。三种拓扑、一份磁盘布局：
+//! 这里反过来：**存储实现直接就是 `Plugin`**——vdfs 动作在 `route` 里按
+//! `payload_key()` 分发（契约住 `symbio_plugin_api` 的 `Vdfs*Request`）。
+//! 三种拓扑、一份磁盘布局：
 //!
 //! | 实现 | 一个条目 = | 条目内部 | 适用 |
 //!|---|---|---|---|
@@ -26,7 +28,8 @@
 //! ## 与「废除实体机制」的关系
 //!
 //! 本模块**不定义任何新抽象**——没有 trait、没有注册表、没有适配器。每个资源仍然
-//! 自己 `impl VdfsProvider`；本模块只是把那些 `impl` 里重复的**落盘 plumbing**
+//! 自己接 vdfs 动作（owner 插件在自己的 `handle_vdfs` 里组合这些原语）；本模块只是把
+//! 那些 route 实现里重复的**落盘 plumbing**
 //! （id 安全化、条目寻址、原子写、mtime、整包 zip、变更广播）收成一处。
 //! 差异（标题、状态、`ext`、`schema`、写前校验、写后内存同步）仍留在各插件，
 //! 由它们在调用点以普通 Rust 参数传入，不经过任何通用钩子。

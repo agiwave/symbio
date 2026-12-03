@@ -17,10 +17,10 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::{
-    missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, DynVdfsProvider, ExecEnv,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent, VdfsContext, VdfsRequest,
-    VdfsResponse,
+    missing_caller, payload_as, port_result, vdfs_call, CapabilityMeta, CapabilityRiskLevel,
+    ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
+    VdfsItem, VdfsListRequest, ACTION_VDFS_READ,
 };
 
 const MAX_RESULTS: usize = 1000;
@@ -29,25 +29,22 @@ const MAX_OUTPUT_BYTES: usize = 1_048_576;
 /// 递归列举作用域内的文件，返回相对地址（名字序、深度优先）。
 ///
 /// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `WORKSPACE_VDFS` 的
-/// `List` 逐层展开（`ScopeDirVdfs` 只接受相对地址并做逃逸守卫）。复刻了
+/// `vdfs.list` 逐层展开（`ScopeDirVdfs` 只接受相对地址并做逃逸守卫）。复刻了
 /// `standard_filters(true)` 的两个关键语义——隐藏文件（`.` 开头）与
 /// `.gitignore`（每层可叠加，子目录优先）。排序固定为名字序，与原来的
 /// `sort_by_file_name` 一致，保证 `offset` / `head_limit` 窗口跨平台稳定。
 fn collect_files<'a>(
-    provider: &'a DynVdfsProvider,
-    vctx: &'a VdfsContext,
+    plugin: &'a Arc<dyn Plugin>,
+    ctx: &'a Arc<dyn PluginInvokeRequest>,
     dir: &'a str,
     ignores: &'a mut Vec<Gitignore>,
     out: &'a mut Vec<String>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let resp = provider
-            .dispatch(vctx, dir, VdfsRequest::List {})
+        let resp = vdfs_call(plugin, dir, VdfsListRequest::default(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
-        let VdfsResponse::List(nodes) = resp else {
-            return Ok(());
-        };
+        let nodes = payload_as::<Vec<VdfsItem>>(resp).map_err(|e| format!("列举目录失败: {e}"))?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by(|a, b| a.node.name.cmp(&b.node.name));
         for node in nodes {
@@ -68,12 +65,12 @@ fn collect_files<'a>(
                 continue;
             }
             if is_dir {
-                let pushed = load_ignore(provider, vctx, &rel).await;
+                let pushed = load_ignore(plugin, ctx, &rel).await;
                 let has_pushed = pushed.is_some();
                 if let Some(ig) = pushed {
                     ignores.push(ig);
                 }
-                collect_files(provider, vctx, &rel, ignores, out).await?;
+                collect_files(plugin, ctx, &rel, ignores, out).await?;
                 if has_pushed {
                     ignores.pop();
                 }
@@ -87,8 +84,8 @@ fn collect_files<'a>(
 
 /// 读某层的 `.gitignore` 并编译为 matcher；没有文件就是「不忽略」。
 async fn load_ignore(
-    provider: &DynVdfsProvider,
-    vctx: &VdfsContext,
+    plugin: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
     dir: &str,
 ) -> Option<Gitignore> {
     let path = if dir.is_empty() {
@@ -96,13 +93,8 @@ async fn load_ignore(
     } else {
         format!("{dir}/.gitignore")
     };
-    let VdfsResponse::Read(content) = provider
-        .dispatch(vctx, &path, VdfsRequest::Read)
-        .await
-        .ok()?
-    else {
-        return None;
-    };
+    let resp = vdfs_call(plugin, &path, ACTION_VDFS_READ, ctx).await.ok()?;
+    let content = payload_as::<VdfsContent>(resp).ok()?;
     let text = content.text?;
     let mut builder = GitignoreBuilder::new("");
     for line in text.lines() {
@@ -125,9 +117,9 @@ fn content_bytes(content: VdfsContent) -> Option<Vec<u8>> {
 
 /// 内容搜索工具
 ///
-/// 持有 `SecurityPolicy` 做**用户配置的路径策略**判定（禁止路径等）——provider
+/// 持有 `SecurityPolicy` 做**用户配置的路径策略**判定（禁止路径等）——作用域
 /// 只保证「不逃逸作用域」，不实现用户自定义的 `forbidden_paths` 等规则，这一层
-/// 不能少。但路径本身是 VDFS 相对地址（不是物理路径），逃逸守卫在 provider 的
+/// 不能少。但路径本身是 VDFS 相对地址（不是物理路径），逃逸守卫在作用域插件的
 /// `resolve` / `guard_read` 里做。
 #[derive(Clone)]
 pub struct ContentSearchTool {
@@ -142,7 +134,8 @@ impl ContentSearchTool {
     async fn execute_inner(
         &self,
         args: &Value,
-        provider: Option<&DynVdfsProvider>,
+        plugin: Option<&Arc<dyn Plugin>>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<Value> {
         validate_params(args, &["pattern"]).map_err(PluginError::ValidationError)?;
 
@@ -193,13 +186,13 @@ impl ContentSearchTool {
             )));
         }
 
-        let provider = provider.ok_or_else(|| {
+        let plugin = plugin.ok_or_else(|| {
             PluginError::ValidationError("当前上下文没有工作区作用域，无法搜索文件内容".into())
         })?;
         // 作用域只认相对地址（拒绝绝对路径与 `..` 父段，见 ScopeDirVdfs::resolve），
-        // 由 provider 统一做逃逸守卫；插件不再自行 canonicalize / 拼物理路径。
+        // 由作用域插件统一做逃逸守卫；插件不再自行 canonicalize / 拼物理路径。
         let rel_root = search_path.trim_start_matches("./").trim_end_matches('/');
-        // 用户配置的路径策略（forbidden_paths / workspace_only 等）仍需生效：provider
+        // 用户配置的路径策略（forbidden_paths / workspace_only 等）仍需生效：作用域
         // 只管「不逃逸作用域」，不管「用户禁止读哪一段」。这里按相对地址判定。
         if !self
             .security
@@ -210,13 +203,12 @@ impl ContentSearchTool {
                 "搜索路径被安全策略拒绝。".into(),
             ));
         }
-        let vctx = VdfsContext::empty();
 
         match self
             .search(
                 pattern,
-                provider,
-                &vctx,
+                plugin,
+                ctx,
                 rel_root,
                 output_mode,
                 include,
@@ -257,8 +249,8 @@ impl ContentSearchTool {
     async fn search(
         &self,
         pattern: &str,
-        provider: &DynVdfsProvider,
-        vctx: &VdfsContext,
+        plugin: &Arc<dyn Plugin>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         rel_root: &str,
         output_mode: &str,
         include: Option<&str>,
@@ -312,14 +304,14 @@ impl ContentSearchTool {
             )
         };
 
-        // 经作用域 provider 递归列举文件：不读物理盘，逃逸由 provider 守卫。
+        // 经作用域插件递归列举文件：不读物理盘，逃逸由作用域守卫。
         // 名字序在 collect_files 里钉死，保证 offset / head_limit 窗口跨平台稳定。
         let mut files = Vec::new();
         let mut ignores = Vec::new();
-        if let Some(ig) = load_ignore(provider, vctx, "").await {
+        if let Some(ig) = load_ignore(plugin, ctx, "").await {
             ignores.push(ig);
         }
-        collect_files(provider, vctx, rel_root, &mut ignores, &mut files).await?;
+        collect_files(plugin, ctx, rel_root, &mut ignores, &mut files).await?;
 
         let mut searcher = SearcherBuilder::new().line_number(true).build();
 
@@ -359,13 +351,15 @@ impl ContentSearchTool {
                 format!("{rel_root}/{rel}")
             };
 
-            // 经 provider 读取正文；二进制以 b64 返回，解码后同样可搜。
-            let Some(VdfsResponse::Read(read)) =
-                provider.dispatch(vctx, &rel, VdfsRequest::Read).await.ok()
-            else {
-                continue;
+            // 经作用域插件读取正文；二进制以 b64 返回，解码后同样可搜。
+            let content = match vdfs_call(plugin, &rel, ACTION_VDFS_READ, ctx).await {
+                Ok(resp) => match payload_as::<VdfsContent>(resp) {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                },
+                Err(_) => continue,
             };
-            let Some(content) = content_bytes(read) else {
+            let Some(content) = content_bytes(content) else {
                 continue;
             };
 
@@ -589,8 +583,8 @@ impl ContentSearchTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let provider = ctx.get(symbio_plugin_api::WORKSPACE_VDFS).flatten();
-        let data = self.execute_inner(&args, provider.as_ref()).await?;
+        let plugin = ctx.get(symbio_plugin_api::WORKSPACE_VDFS).flatten();
+        let data = self.execute_inner(&args, plugin.as_ref(), &ctx).await?;
         Ok(serde_json::to_value(&data)?)
     }
 }

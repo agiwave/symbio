@@ -29,7 +29,7 @@
 //! 从**上下文里的当前父地址 + 相对地址**拼出（容器在转发点改写），前端用
 //! `vdfs/root` 拿到的**地址数据**，两边都不持有名字。
 
-use super::{fs::VDFS_ADDR_ROOT, host, protocol as p, provider::ToolVdfs, tools};
+use super::{fs::normalize_addr, fs::VDFS_ADDR_ROOT, host, provider::ToolVdfs, tools};
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::PLUGIN_ID_VDFS;
 use symbio_plugin_api::{
@@ -83,31 +83,17 @@ impl Plugin for VdfsPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 调用方可能给协议全名（`vdfs/list`），也可能给短名（`list`——容器已剥掉
-        // `vdfs/` 前缀）。两种都归一成协议全名，使 `VDFS_OPS` 与实现共享同一定义。
-        let op = format!(
-            "vdfs/{}",
-            path.trim_start_matches('/').trim_start_matches("vdfs/")
-        );
-        if !p::VDFS_OPS.contains(&op.as_str()) {
-            return Err(PluginError::NotFound(format!("VDFS: 未知路径 '{path}'")));
-        }
+        // 调用 = 地址（`path` 参数，展示口径）+ 动作（ctx 的动作标记桶）。
+        // 兼容两种地址形态：调用方给协议全名（`vdfs/<资源地址>`——经容器转发时
+        // 首段已剥）或纯资源地址（门面递归回到容器后转回来的形态）。两种都归一。
+        let addr = normalize_addr(path.trim_start_matches("vdfs/"))?;
 
-        // 取容器注册的统一文件系统：本插件只转发，不认识任何资源类别
+        // 取容器注册的统一文件系统：本插件只翻译，不认识任何资源类别
         let parent = self.get_parent().await;
         let fs = host::resolve_fs(parent.as_ref(), &ctx).await;
 
-        // 前端给的是**展示地址**（如 `.vdfsv2/agent/x` 或 `README.md`），门面按前缀
-        // 分流；运行时状态（workdir）仍要透传，物理层据此解析相对地址。
-        let params = host::call_params(&ctx);
-
-        host::dispatch_with(&fs, &op, &ctx, params)
-            .await
-            .unwrap_or_else(|| {
-                Err(PluginError::InternalError(format!(
-                    "VDFS: 协议路径未分发 {op}"
-                )))
-            })
+        // 运行时状态（workdir 等）都在 ctx 上，物理层直接读；本层不再搬运参数。
+        host::handle(&fs, &addr, &ctx).await
     }
 
     async fn traverse(

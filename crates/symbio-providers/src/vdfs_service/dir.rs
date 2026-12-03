@@ -18,19 +18,24 @@
 use super::entry;
 use async_trait::async_trait;
 use std::path::PathBuf;
+use std::sync::Arc;
 use symbio_platform::kernel::vdfs::{
-    vdfs_has_parent_segment, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError,
-    VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
-    VDFS_ACTION_EXPORT,
+    vdfs_has_parent_segment, VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult,
 };
 use symbio_platform::sdk::vdfs::host::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
+};
+use symbio_plugin_api::{
+    respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsDeleteRequest,
+    VdfsItem, VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR,
+    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
 };
 
 /// 列目录上限（与物理层同一口径，避免超大目录打爆响应）
 const MAX_LIST_ENTRIES: usize = 2000;
 
-/// 目录型条目存储（同时是一个可直接注册的 `VdfsProvider`）
+/// 目录型条目存储（同时是一个可直接挂载的 `Plugin`，vdfs 动作走 route 分发）
 #[derive(Debug, Clone)]
 pub struct DirVdfs {
     /// 变更广播频道键 = vdfs 子目录名（约定 = 插件名）
@@ -328,173 +333,197 @@ impl DirVdfs {
     }
 }
 
-/// 目录型是一个**完整**的 provider：条目内部天然就是真实文件，
-/// 无呈现差异的资源可以直接注册它（LLM 侧即可整树浏览）。
+// ==================== vdfs 动作臂（route 分发的实现体） ====================
+
+impl DirVdfs {
+    /// 列 `path`：空 = 条目清单，非空 = 条目内部目录（地址由分发层回填，本处留空）
+    async fn list_nodes(&self, path: &str) -> VdfsResult<Vec<VdfsItem>> {
+        match entry::split_rel(path) {
+            None => Ok(self
+                .entries()
+                .await?
+                .iter()
+                .map(|e| VdfsItem::new(self.node_of(e)))
+                .collect()),
+            Some((id, rel)) => {
+                let id = self.id_of(id);
+                // 条目存在性先校验：不存在的条目应报 NotFound，而不是空目录
+                if !self.exists(&id) {
+                    return Err(VdfsError::not_found(format!("未找到条目「{id}」")));
+                }
+                Ok(self
+                    .list_inner(&id, rel)
+                    .await?
+                    .into_iter()
+                    .map(VdfsItem::new)
+                    .collect())
+            }
+        }
+    }
+
+    /// 读 `path` 节点的元数据
+    async fn stat_node(&self, path: &str) -> VdfsResult<VdfsNode> {
+        match entry::split_rel(path) {
+            // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
+            None => Ok(VdfsNode::dir("", self.label.clone(), VdfsAccess::LIST)),
+            Some((id, "")) => Ok(self.node_of(&self.entry(&self.id_of(id)).await?)),
+            Some((id, rel)) => {
+                let id = self.id_of(id);
+                let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+                let target = self.checked_inner(&id, rel).await?;
+                Ok(entry::tree_node(&target, &name).await?)
+            }
+        }
+    }
+
+    /// 读 `path` 节点的内容
+    async fn read_content(&self, path: &str) -> VdfsResult<VdfsContent> {
+        let (id, rel) = entry::split_rel(path)
+            .ok_or_else(|| VdfsError::invalid("该路径是目录，不可读取内容"))?;
+        let id = self.id_of(id);
+        if rel.is_empty() {
+            Ok(VdfsContent::text(self.read_text(&id).await?))
+        } else {
+            self.read_inner(&id, rel).await
+        }
+    }
+
+    /// 写 `path` 节点 + 变更广播
+    ///
+    /// 二进制写入 = 把字节当成一个**整包**解到这个条目上。这是**存储层原语**
+    /// 的语义：目录型条目没有「一份内容」可言，写字节就是解包。对外的**入口形态**
+    /// 只有详情页的 `import` 动作（owner 插件在 handle_vdfs 里调 [`Self::import_pack`]）。
+    async fn write_content(
+        &self,
+        path: &str,
+        content: &VdfsContent,
+    ) -> VdfsResult<VdfsWriteResponse> {
+        if content.binary {
+            let (id, _) = entry::split_rel(path)
+                .ok_or_else(|| VdfsError::invalid("整包只能导入到挂载根下的条目地址"))?;
+            let name = self.pack_name_of(id);
+            let bytes = super::pack::decode_b64(content.b64.as_deref().unwrap_or_default())
+                .map_err(|e| VdfsError::invalid(e.0))?;
+            let created = self.import_pack(&name, &bytes).await?;
+            return Ok(VdfsWriteResponse {
+                name: None,
+                created,
+            });
+        }
+        let (id, rel) = entry::split_rel(path)
+            .ok_or_else(|| VdfsError::invalid("目录型条目只能写到条目地址上"))?;
+        let id = self.id_of(id);
+        let created = self
+            .write_inner(&id, rel, content.as_text().unwrap_or_default())
+            .await?;
+        Ok(VdfsWriteResponse {
+            name: None,
+            created,
+        })
+    }
+
+    /// 删除 `path` 节点 + 变更广播
+    async fn delete_node(&self, path: &str, recursive: bool) -> VdfsResult<()> {
+        let (id, rel) = entry::split_rel(path)
+            .ok_or_else(|| VdfsError::Forbidden("不可删除挂载根".to_string()))?;
+        let id = self.id_of(id);
+        if rel.is_empty() {
+            let _guard = entry::mutation_guard(&self.base).await;
+            // 存在性校验：删不存在的条目报 NotFound，而不是静默成功
+            entry::read_entry_locked(&self.base, &id, &self.manifest).await?;
+            if !recursive {
+                let inner = self.list_inner_locked(&id, "").await?;
+                if inner.iter().any(|n| n.name != self.manifest) {
+                    return Err(VdfsError::invalid(format!(
+                        "条目「{id}」内部还有 {count} 个文件，需要 recursive=true",
+                        count = inner.len()
+                    )));
+                }
+            }
+            entry::remove_entry_locked(&self.base, &id).await?;
+            vdfs_notify_change(&self.kind, &id);
+            return Ok(());
+        }
+        self.remove_inner(&id, rel).await
+    }
+
+    /// 在 `path` 处新建目录
+    async fn mkdir_node(&self, path: &str) -> VdfsResult<()> {
+        let (id, rel) = entry::split_rel(path)
+            .ok_or_else(|| VdfsError::invalid("只能在挂载根下新建条目目录"))?;
+        let id = self.id_of(id);
+        if rel.is_empty() {
+            return self.mkdir_entry(&id).await;
+        }
+        let _guard = entry::mutation_guard(&self.base).await;
+        let target = self.checked_inner(&id, rel).await?;
+        tokio::fs::create_dir_all(&target)
+            .await
+            .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
+        let target = self.checked_inner(&id, rel).await?;
+        let meta = tokio::fs::symlink_metadata(&target)
+            .await
+            .map_err(|e| VdfsError::internal(format!("复验目录失败：{e}")))?;
+        if !meta.is_dir() {
+            return Err(VdfsError::Forbidden("目录在创建过程中被替换".to_string()));
+        }
+        vdfs_notify_change(&self.kind, &id);
+        Ok(())
+    }
+}
+
+/// 目录型是一个**完整的** vdfs 动作处理方：条目内部天然就是真实文件，
+/// 无呈现差异的资源可以直接把它当挂载后端（LLM 侧即可整树浏览）。
 ///
 /// 自述（标题 / 图标 / 根访问位 / 根可新建类型）已并入 PluginMeta，
 /// 由持有本 store 的插件在 `Plugin::meta()` 中提供。
 #[async_trait]
-impl VdfsProvider for DirVdfs {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List { .. } => match entry::split_rel(path) {
-                None => Ok(VdfsResponse::list(
-                    self.entries()
-                        .await?
-                        .iter()
-                        .map(|e| self.node_of(e))
-                        .collect::<Vec<VdfsNode>>(),
-                )),
-                Some((id, rel)) => {
-                    let id = self.id_of(id);
-                    // 条目存在性先校验：不存在的条目应报 NotFound，而不是空目录
-                    if !self.exists(&id) {
-                        return Err(VdfsError::not_found(format!("未找到条目「{id}」")));
-                    }
-                    Ok(VdfsResponse::list(self.list_inner(&id, rel).await?))
-                }
-            },
+impl Plugin for DirVdfs {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new(self.kind.clone(), self.label.clone()).with_root_access(VdfsAccess::LIST)
+    }
 
-            VdfsRequest::Stat => match entry::split_rel(path) {
-                // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填
-                None => Ok(VdfsResponse::Stat(VdfsNode::dir(
-                    "",
-                    self.label.clone(),
-                    VdfsAccess::LIST,
-                ))),
-                Some((id, "")) => Ok(VdfsResponse::Stat(
-                    self.node_of(&self.entry(&self.id_of(id)).await?),
-                )),
-                Some((id, rel)) => {
-                    let id = self.id_of(id);
-                    let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
-                    let target = self.checked_inner(&id, rel).await?;
-                    Ok(VdfsResponse::Stat(entry::tree_node(&target, &name).await?))
-                }
-            },
-
-            VdfsRequest::Read => {
-                let (id, rel) = entry::split_rel(path)
-                    .ok_or_else(|| VdfsError::invalid("该路径是目录，不可读取内容"))?;
-                let id = self.id_of(id);
-                let content = if rel.is_empty() {
-                    VdfsContent::text(self.read_text(&id).await?)
-                } else {
-                    self.read_inner(&id, rel).await?
-                };
-                Ok(VdfsResponse::Read(content))
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let addr = path.as_str();
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_nodes(addr).await?),
+            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr).await?),
+            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr).await?),
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
+                respond(&self.write_content(addr, &req.content).await?)
             }
-
-            VdfsRequest::Write { content } => {
-                // 二进制写入 = 把字节当成一个**整包**解到这个条目上。这是**存储层
-                // 原语**的语义：目录型条目没有「一份内容」可言，写字节就是解包。
-                // 对外的**入口形态**只有详情页的 `import` 动作
-                // （`VDFS_ACTION_IMPORT`）——它把包字节按 `VdfsUnpack` 装好再交给
-                // provider，见 `symbio_platform::kernel::vdfs` 的「节点动作」一节。
-                if content.binary {
-                    let (id, _) = entry::split_rel(path)
-                        .ok_or_else(|| VdfsError::invalid("整包只能导入到挂载根下的条目地址"))?;
-                    let name = self.pack_name_of(id);
-                    let bytes = super::pack::decode_b64(content.b64.as_deref().unwrap_or_default())
-                        .map_err(|e| VdfsError::invalid(e.0))?;
-                    let created = self.import_pack(&name, &bytes).await?;
-                    return Ok(VdfsResponse::Write(VdfsWriteResponse {
-                        name: None,
-                        created,
-                    }));
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                let req: VdfsDeleteRequest = ctx.payload()?;
+                self.delete_node(addr, req.recursive).await?;
+                respond_empty()
+            }
+            Some(ACTION_VDFS_MKDIR) => {
+                self.mkdir_node(addr).await?;
+                respond_empty()
+            }
+            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
+            Some(ACTION_VDFS_WATCH) => {
+                if let Some(sink) = ctx.get(VDFS_SINK) {
+                    vdfs_watch_changes(&self.kind, addr, sink).await.ok();
                 }
-                let (id, rel) = entry::split_rel(path)
-                    .ok_or_else(|| VdfsError::invalid("目录型条目只能写到条目地址上"))?;
-                let id = self.id_of(id);
-                let created = self
-                    .write_inner(&id, rel, content.as_text().unwrap_or_default())
-                    .await?;
-                Ok(VdfsResponse::Write(VdfsWriteResponse {
-                    name: None,
-                    created,
-                }))
+                respond_empty()
             }
-
-            VdfsRequest::Delete { recursive } => {
-                let (id, rel) = entry::split_rel(path)
-                    .ok_or_else(|| VdfsError::Forbidden("不可删除挂载根".to_string()))?;
-                let id = self.id_of(id);
-                if rel.is_empty() {
-                    let _guard = entry::mutation_guard(&self.base).await;
-                    // 存在性校验：删不存在的条目报 NotFound，而不是静默成功
-                    entry::read_entry_locked(&self.base, &id, &self.manifest).await?;
-                    if !recursive {
-                        let inner = self.list_inner_locked(&id, "").await?;
-                        if inner.iter().any(|n| n.name != self.manifest) {
-                            return Err(VdfsError::invalid(format!(
-                                "条目「{id}」内部还有 {count} 个文件，需要 recursive=true",
-                                count = inner.len()
-                            )));
-                        }
-                    }
-                    entry::remove_entry_locked(&self.base, &id).await?;
-                    vdfs_notify_change(&self.kind, &id);
-                    return Ok(VdfsResponse::Unit);
-                }
-                self.remove_inner(&id, rel).await?;
-                Ok(VdfsResponse::Unit)
+            Some(ACTION_VDFS_UNWATCH) => {
+                vdfs_unwatch_changes(&self.kind, addr).await.ok();
+                respond_empty()
             }
-
-            VdfsRequest::Mkdir => {
-                let (id, rel) = entry::split_rel(path)
-                    .ok_or_else(|| VdfsError::invalid("只能在挂载根下新建条目目录"))?;
-                let id = self.id_of(id);
-                if rel.is_empty() {
-                    return self.mkdir_entry(&id).await.map(|_| VdfsResponse::Unit);
-                }
-                let _guard = entry::mutation_guard(&self.base).await;
-                let target = self.checked_inner(&id, rel).await?;
-                tokio::fs::create_dir_all(&target)
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("创建目录失败：{e}")))?;
-                let target = self.checked_inner(&id, rel).await?;
-                let meta = tokio::fs::symlink_metadata(&target)
-                    .await
-                    .map_err(|e| VdfsError::internal(format!("复验目录失败：{e}")))?;
-                if !meta.is_dir() {
-                    return Err(VdfsError::Forbidden("目录在创建过程中被替换".to_string()));
-                }
-                vdfs_notify_change(&self.kind, &id);
-                Ok(VdfsResponse::Unit)
+            // 节点动作是 owner 插件的自持动词（如 export / import），本存储不接
+            Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
+                Err(VdfsError::NotImplemented.into())
             }
-
-            VdfsRequest::Action { action, payload: _ } => {
-                if action != VDFS_ACTION_EXPORT {
-                    return Err(VdfsError::NotImplemented);
-                }
-                let (id, _) = entry::split_rel(path)
-                    .ok_or_else(|| VdfsError::invalid("「导出」只对条目可用"))?;
-                let id = self.id_of(id);
-                let pack = self.export_pack(&id).await?;
-                let data = serde_json::to_value(&pack)
-                    .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                Ok(VdfsResponse::Action(VdfsActionResult {
-                    action: VDFS_ACTION_EXPORT.to_string(),
-                    ok: true,
-                    message: format!("已打包「{}」", pack.filename),
-                    data: Some(data),
-                }))
-            }
-
-            VdfsRequest::Watch { sink } => {
-                vdfs_watch_changes(&self.kind, path, sink).await?;
-                Ok(VdfsResponse::Unit)
-            }
-
-            VdfsRequest::Unwatch => {
-                vdfs_unwatch_changes(&self.kind, path).await?;
-                Ok(VdfsResponse::Unit)
-            }
+            other => Err(PluginError::NotFound(format!(
+                "目录型存储不支持的动作：{other:?}（地址 `{addr}`）"
+            ))),
         }
     }
 }

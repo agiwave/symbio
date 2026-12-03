@@ -5,64 +5,86 @@
 use super::*;
 
 use std::path::Path;
+use symbio_platform::kernel::vdfs::VdfsChangeSink;
+use symbio_plugin_api::{
+    payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginSimpleRequest,
+};
 
-fn store_in(base: &Path) -> DirVdfs {
-    DirVdfs::at(base, "skill", "SKILL.md").with_label("技能")
+type Ctx = Arc<dyn PluginInvokeRequest>;
+
+fn vctx() -> Ctx {
+    Arc::new(PluginSimpleRequest::new(None, None))
+}
+
+/// route + Action 信封下的调用：动作/载荷一次写进 ctx，域错误从 PluginError 翻回
+async fn call<T>(p: Arc<dyn Plugin>, addr: &str, payload: impl IntoPayload) -> VdfsResult<T>
+where
+    T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
+{
+    let ctx = vctx();
+    ctx.set_payload(payload).unwrap();
+    let resp = p
+        .route(addr.to_string(), ctx)
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+    payload_as(resp)
+}
+
+/// 无形响应动作（delete / mkdir / watch / unwatch）：空载荷，只关心成败与错误形状
+async fn call_unit(p: Arc<dyn Plugin>, addr: &str, payload: impl IntoPayload) -> VdfsResult<()> {
+    let ctx = vctx();
+    ctx.set_payload(payload).unwrap();
+    p.route(addr.to_string(), ctx)
+        .await
+        .map_err(plugin_error_as_vdfs)?;
+    Ok(())
+}
+
+fn store_in(base: &Path) -> Arc<dyn Plugin> {
+    Arc::new(DirVdfs::at(base, "skill", "SKILL.md").with_label("技能"))
 }
 
 #[tokio::test]
 async fn entry_is_a_drillable_directory() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = store_in(&tmp.path().join("skill"));
-    let ctx = VdfsContext::empty();
+    let base = tmp.path().join("skill");
+    let s = store_in(&base);
 
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo.skill",
-            VdfsRequest::Write {
-                content: VdfsContent::text("# demo"),
-            },
-        )
-        .await
-        .unwrap();
-    assert!(tmp.path().join("skill/demo/SKILL.md").exists());
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "demo.skill",
+        VdfsWriteRequest {
+            content: VdfsContent::text("# demo"),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(base.join("demo/SKILL.md").exists());
 
     // 条目内部进地址空间：写一个附属文件，再从根下钻读回
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo/scripts/run.sh",
-            VdfsRequest::Write {
-                content: VdfsContent::text("echo hi"),
-            },
-        )
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "demo/scripts/run.sh",
+        VdfsWriteRequest {
+            content: VdfsContent::text("echo hi"),
+        },
+    )
+    .await
+    .unwrap();
+    let c = call::<VdfsContent>(s.clone(), "demo/scripts/run.sh", ACTION_VDFS_READ)
         .await
         .unwrap();
-    assert_eq!(
-        s.dispatch(&ctx, "demo/scripts/run.sh", VdfsRequest::Read)
-            .await
-            .unwrap()
-            .into_read()
-            .unwrap()
-            .as_text(),
-        Some("echo hi")
-    );
-    let items = s
-        .dispatch(&ctx, "demo", VdfsRequest::List {})
+    assert_eq!(c.as_text(), Some("echo hi"));
+    let items = call::<Vec<VdfsItem>>(s.clone(), "demo", VdfsListRequest::default())
         .await
-        .unwrap()
-        .into_list()
         .unwrap();
     let names: Vec<&str> = items.iter().map(|it| it.node.name.as_str()).collect();
     assert_eq!(names, vec!["scripts", "SKILL.md"], "目录在前、按名升序");
 
     // 根清单把条目呈现为**目录**（可下钻），不是叶子文件
-    let root = s
-        .dispatch(&ctx, "", VdfsRequest::List {})
+    let root = call::<Vec<VdfsItem>>(s.clone(), "", VdfsListRequest::default())
         .await
-        .unwrap()
-        .into_list()
         .unwrap();
     assert_eq!(root.len(), 1);
     assert!(root[0].node.is_dir());
@@ -73,83 +95,65 @@ async fn entry_is_a_drillable_directory() {
 #[tokio::test]
 async fn non_ascii_text_degrades_to_binary_channel() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = store_in(tmp.path());
-    std::fs::create_dir_all(s.entry_dir("demo")).unwrap();
-    std::fs::write(s.inner_path("demo", "img.bin"), [0u8, 159, 1, 2]).unwrap();
-    let c = s
-        .dispatch(&VdfsContext::empty(), "demo/img.bin", VdfsRequest::Read)
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    std::fs::create_dir_all(store.entry_dir("demo")).unwrap();
+    std::fs::write(store.inner_path("demo", "img.bin"), [0u8, 159, 1, 2]).unwrap();
+    let c = call::<VdfsContent>(Arc::new(store), "demo/img.bin", ACTION_VDFS_READ)
         .await
-        .unwrap()
-        .into_read()
         .unwrap();
     assert!(c.binary, "非 UTF-8 内容必须走二进制通道，而不是报错");
 }
 
 /// 导出 → 导入往返，且导入即整目录覆盖（附属文件不残留）
+///
+/// 节点动作是 owner 插件的自持动词：存储层直接出 `export_pack` / `import_pack`
+/// 两个原语（owner 的 `export` / `import` 动作臂就是对它们的调用）。
 #[tokio::test]
 async fn pack_roundtrip_replaces_whole_entry() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo",
-            VdfsRequest::Write {
-                content: VdfsContent::text("# demo"),
-            },
-        )
-        .await
-        .unwrap();
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo/extra.txt",
-            VdfsRequest::Write {
-                content: VdfsContent::text("x"),
-            },
-        )
-        .await
-        .unwrap();
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    let _ = call::<VdfsWriteResponse>(
+        Arc::new(store.clone()),
+        "demo",
+        VdfsWriteRequest {
+            content: VdfsContent::text("# demo"),
+        },
+    )
+    .await
+    .unwrap();
+    let _ = call::<VdfsWriteResponse>(
+        Arc::new(store.clone()),
+        "demo/extra.txt",
+        VdfsWriteRequest {
+            content: VdfsContent::text("x"),
+        },
+    )
+    .await
+    .unwrap();
 
-    let r = s
-        .dispatch(
-            &ctx,
-            "demo",
-            VdfsRequest::Action {
-                action: VDFS_ACTION_EXPORT.to_string(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap()
-        .into_action()
-        .unwrap();
-    assert!(r.ok);
-    let b64 = r.data.unwrap()["b64"].as_str().unwrap().to_string();
-    let bytes = super::super::pack::decode_b64(&b64).unwrap();
+    let pack = store.export_pack("demo").await.unwrap();
+    assert_eq!(pack.id, "demo", "导出包以条目 id 作顶层目录名");
 
     // 换一个只含主文件的包导回：附属文件必须消失
-    let _ = s
-        .dispatch(
-            &ctx,
-            "other",
-            VdfsRequest::Write {
-                content: VdfsContent::text("# only"),
-            },
-        )
-        .await
-        .unwrap();
-    let only = s.export_pack("other").await.unwrap();
-    s.import_pack("demo", &super::super::pack::decode_b64(&only.b64).unwrap())
+    let _ = call::<VdfsWriteResponse>(
+        Arc::new(store.clone()),
+        "other",
+        VdfsWriteRequest {
+            content: VdfsContent::text("# only"),
+        },
+    )
+    .await
+    .unwrap();
+    let only = store.export_pack("other").await.unwrap();
+    store
+        .import_pack("demo", &super::super::pack::decode_b64(&only.b64).unwrap())
         .await
         .unwrap();
     assert!(
-        !s.inner_path("demo", "extra.txt").exists(),
+        !store.inner_path("demo", "extra.txt").exists(),
         "导入即替换：旧包里没覆盖到的文件不得残留"
     );
-    assert_eq!(s.read_text("demo").await.unwrap(), "# only");
-    let _ = bytes.len();
+    assert_eq!(store.read_text("demo").await.unwrap(), "# only");
 }
 
 /// 带子结构的条目非 `recursive` 不得删除
@@ -157,53 +161,60 @@ async fn pack_roundtrip_replaces_whole_entry() {
 async fn delete_with_children_needs_recursive() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo",
-            VdfsRequest::Write {
-                content: VdfsContent::text("# demo"),
-            },
-        )
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "demo",
+        VdfsWriteRequest {
+            content: VdfsContent::text("# demo"),
+        },
+    )
+    .await
+    .unwrap();
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "demo/a.txt",
+        VdfsWriteRequest {
+            content: VdfsContent::text("x"),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        call_unit(s.clone(), "demo", VdfsDeleteRequest { recursive: false })
+            .await
+            .is_err()
+    );
+    call_unit(s.clone(), "demo", VdfsDeleteRequest { recursive: true })
         .await
         .unwrap();
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo/a.txt",
-            VdfsRequest::Write {
-                content: VdfsContent::text("x"),
-            },
-        )
-        .await
-        .unwrap();
-    assert!(s
-        .dispatch(&ctx, "demo", VdfsRequest::Delete { recursive: false })
-        .await
-        .is_err());
-    let _ = s
-        .dispatch(&ctx, "demo", VdfsRequest::Delete { recursive: true })
-        .await
-        .unwrap();
-    assert!(!s.exists("demo"));
+    assert!(!store.exists("demo"), "recursive 删除后条目目录必须消失");
 }
 
 #[tokio::test]
 async fn mkdir_conflicts_on_existing_entry() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    let _ = s.dispatch(&ctx, "demo", VdfsRequest::Mkdir).await.unwrap();
-    assert!(matches!(
-        s.dispatch(&ctx, "demo", VdfsRequest::Mkdir)
-            .await
-            .unwrap_err(),
-        VdfsError::Conflict(_)
-    ));
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    call_unit(s.clone(), "demo", ACTION_VDFS_MKDIR)
+        .await
+        .unwrap();
+    let err = call_unit(s.clone(), "demo", ACTION_VDFS_MKDIR)
+        .await
+        .unwrap_err();
+    // 线上通道只有 PluginError 一种语言：Conflict 经 `From<VdfsError>` 收敛为
+    // ValidationError（文案带「冲突：」前缀），翻回域侧即 `Invalid`。
+    let VdfsError::Invalid(v) = err else {
+        panic!("应为冲突类错误");
+    };
+    assert!(
+        v.message.contains("条目已存在"),
+        "拒绝理由要点名冲突对象：{}",
+        v.message
+    );
     // 空条目（无主文件）读不到内容，但列得出来
-    assert!(s.read_text("demo").await.is_err());
-    assert_eq!(s.entries().await.unwrap().len(), 1);
+    assert!(store.read_text("demo").await.is_err());
+    assert_eq!(store.entries().await.unwrap().len(), 1);
 }
 
 /// 呈现扩展名不是地址的一部分：`demo` / `demo.skill` 同解
@@ -211,35 +222,23 @@ async fn mkdir_conflicts_on_existing_entry() {
 async fn presentation_ext_is_not_part_of_the_address() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    let _ = s
-        .dispatch(
-            &ctx,
-            "demo.skill",
-            VdfsRequest::Write {
-                content: VdfsContent::text("# a"),
-            },
-        )
+    let _ = call::<VdfsWriteResponse>(
+        s.clone(),
+        "demo.skill",
+        VdfsWriteRequest {
+            content: VdfsContent::text("# a"),
+        },
+    )
+    .await
+    .unwrap();
+    let c = call::<VdfsContent>(s.clone(), "demo", ACTION_VDFS_READ)
         .await
         .unwrap();
-    assert_eq!(
-        s.dispatch(&ctx, "demo", VdfsRequest::Read)
-            .await
-            .unwrap()
-            .into_read()
-            .unwrap()
-            .as_text(),
-        Some("# a")
-    );
-    assert_eq!(
-        s.dispatch(&ctx, "demo.skill", VdfsRequest::Stat)
-            .await
-            .unwrap()
-            .into_stat()
-            .unwrap()
-            .name,
-        "demo"
-    );
+    assert_eq!(c.as_text(), Some("# a"));
+    let node = call::<VdfsNode>(s, "demo.skill", ACTION_VDFS_STAT)
+        .await
+        .unwrap();
+    assert_eq!(node.name, "demo");
 }
 
 /// 广播频道按 `kind` 全局持有（同一 provider 会被每次 traverse 重新构造），
@@ -247,25 +246,30 @@ async fn presentation_ext_is_not_part_of_the_address() {
 #[tokio::test]
 async fn watch_and_unwatch_are_paired() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = DirVdfs::at(tmp.path(), "watch-skill", "SKILL.md");
-    let ctx = VdfsContext::empty();
+    let s: Arc<dyn Plugin> = Arc::new(DirVdfs::at(tmp.path(), "watch-skill", "SKILL.md"));
+    let store = DirVdfs::at(tmp.path(), "watch-skill", "SKILL.md");
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = {
+    let sink: VdfsChangeSink = {
         let seen = seen.clone();
-        std::sync::Arc::new(move |c: symbio_platform::kernel::vdfs::VdfsChange| {
+        Arc::new(move |c: symbio_platform::kernel::vdfs::VdfsChange| {
             seen.lock().unwrap().push(c.path);
         })
     };
-    let _ = s
-        .dispatch(&ctx, "", VdfsRequest::Watch { sink })
-        .await
-        .unwrap();
-    s.write_text("demo", "# x").await.unwrap();
-    // 广播是异步投递：给转发任务一点时间
+    // sink 经 ctx 键传入（容器转发时改写坐标系）；动作标识在标记桶上
+    let ctx = vctx();
+    ctx.set_payload(ACTION_VDFS_WATCH).unwrap();
+    ctx.set(VDFS_SINK, sink);
+    s.clone().route(String::new(), ctx).await.unwrap();
+
+    store.write_text("demo", "# x").await.unwrap();
+    // 广播是同步投递；给本轮调度一点时间
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(seen.lock().unwrap().as_slice(), ["demo"]);
-    let _ = s.dispatch(&ctx, "", VdfsRequest::Unwatch).await.unwrap();
-    s.write_text("demo", "# y").await.unwrap();
+
+    let ctx = vctx();
+    ctx.set_payload(ACTION_VDFS_UNWATCH).unwrap();
+    s.route(String::new(), ctx).await.unwrap();
+    store.write_text("demo", "# y").await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(seen.lock().unwrap().len(), 1, "unwatch 后不得再收到事件");
 }
@@ -274,21 +278,21 @@ async fn watch_and_unwatch_are_paired() {
 async fn locked_list_and_delete_do_not_reenter_the_mutation_lock() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    s.write_text("demo", "# demo").await.unwrap();
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    store.write_text("demo", "# demo").await.unwrap();
 
-    tokio::time::timeout(std::time::Duration::from_secs(5), s.entries())
+    tokio::time::timeout(std::time::Duration::from_secs(5), store.entries())
         .await
         .expect("持锁列表不得重入变更锁")
         .unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        s.dispatch(&ctx, "demo", VdfsRequest::Delete { recursive: true }),
+        call_unit(s, "demo", VdfsDeleteRequest { recursive: true }),
     )
     .await
     .expect("持锁删除不得重入变更锁")
     .unwrap();
-    assert!(!s.exists("demo"));
+    assert!(!store.exists("demo"), "删除成功后条目目录必须消失");
 }
 
 #[cfg(unix)]
@@ -315,43 +319,43 @@ fn try_directory_link(target: &Path, link: &Path) -> bool {
 async fn inner_operations_reject_preexisting_directory_links() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    s.write_text("demo", "# demo").await.unwrap();
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    store.write_text("demo", "# demo").await.unwrap();
     let outside = tmp.path().join("outside");
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("secret.txt"), "keep").unwrap();
-    if !try_directory_link(&outside, &s.entry_dir("demo").join("link")) {
+    if !try_directory_link(&outside, &store.entry_dir("demo").join("link")) {
         eprintln!("directory link creation unsupported; skipping inner-link test");
         return;
     }
 
-    for result in [
-        s.dispatch(&ctx, "demo/link/secret.txt", VdfsRequest::Read)
+    let results: Vec<VdfsResult<()>> = vec![
+        call::<VdfsContent>(s.clone(), "demo/link/secret.txt", ACTION_VDFS_READ)
+            .await
+            .map(|_: VdfsContent| ()),
+        call::<Vec<VdfsItem>>(s.clone(), "demo/link", VdfsListRequest::default())
             .await
             .map(|_| ()),
-        s.dispatch(&ctx, "demo/link", VdfsRequest::List {})
+        call::<VdfsNode>(s.clone(), "demo/link", ACTION_VDFS_STAT)
             .await
             .map(|_| ()),
-        s.dispatch(&ctx, "demo/link", VdfsRequest::Stat)
-            .await
-            .map(|_| ()),
-        s.dispatch(
-            &ctx,
+        call::<VdfsWriteResponse>(
+            s.clone(),
             "demo/link/new.txt",
-            VdfsRequest::Write {
+            VdfsWriteRequest {
                 content: VdfsContent::text("escape"),
             },
         )
         .await
         .map(|_| ()),
-        s.dispatch(&ctx, "demo/link/new-dir", VdfsRequest::Mkdir)
-            .await
-            .map(|_| ()),
-        s.dispatch(&ctx, "demo/link", VdfsRequest::Delete { recursive: true })
-            .await
-            .map(|_| ()),
-    ] {
-        assert!(matches!(result, Err(VdfsError::Forbidden(_))), "{result:?}");
+        call_unit(s.clone(), "demo/link/new-dir", ACTION_VDFS_MKDIR).await,
+        call_unit(s, "demo/link", VdfsDeleteRequest { recursive: true }).await,
+    ];
+    for result in results {
+        assert!(
+            matches!(result, Err(VdfsError::Forbidden(_))),
+            "条目内链接一律拒绝，实际 {result:?}"
+        );
     }
     assert_eq!(
         std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
@@ -364,19 +368,17 @@ async fn inner_operations_reject_preexisting_directory_links() {
 #[tokio::test]
 async fn inner_write_is_atomic_and_uses_the_shared_mutation_lock() {
     let tmp = tempfile::tempdir().unwrap();
-    let s = store_in(tmp.path());
-    s.write_text("demo", "# demo").await.unwrap();
-    let target = s.inner_path("demo", "a.txt");
-    let old_view = s.inner_path("demo", "old-view.txt");
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    store.write_text("demo", "# demo").await.unwrap();
+    let target = store.inner_path("demo", "a.txt");
+    let old_view = store.inner_path("demo", "old-view.txt");
     std::fs::write(&target, "old complete").unwrap();
     std::fs::hard_link(&target, &old_view).unwrap();
 
-    let lock = entry::mutation_lock(&s.base);
+    let lock = entry::mutation_lock(&store.base);
     let guard = lock.lock().await;
-    let writer = {
-        let s = s.clone();
-        tokio::spawn(async move { s.write_inner("demo", "a.txt", "new complete").await })
-    };
+    let s = store.clone();
+    let writer = tokio::spawn(async move { s.write_inner("demo", "a.txt", "new complete").await });
     tokio::task::yield_now().await;
     assert!(
         !writer.is_finished(),
@@ -391,7 +393,10 @@ async fn inner_write_is_atomic_and_uses_the_shared_mutation_lock() {
 
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "new complete");
     assert_eq!(std::fs::read_to_string(&old_view).unwrap(), "old complete");
-    assert_eq!(std::fs::read_dir(s.entry_dir("demo")).unwrap().count(), 3);
+    assert_eq!(
+        std::fs::read_dir(store.entry_dir("demo")).unwrap().count(),
+        3
+    );
 }
 
 #[cfg(unix)]
@@ -399,13 +404,13 @@ async fn inner_write_is_atomic_and_uses_the_shared_mutation_lock() {
 async fn inner_atomic_replacement_preserves_existing_file_mode() {
     use std::os::unix::fs::PermissionsExt as _;
     let tmp = tempfile::tempdir().unwrap();
-    let s = store_in(tmp.path());
-    let target = s.inner_path("demo", "a.txt");
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    let target = store.inner_path("demo", "a.txt");
     std::fs::create_dir_all(target.parent().unwrap()).unwrap();
     std::fs::write(&target, "old").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
 
-    s.write_inner("demo", "a.txt", "new").await.unwrap();
+    store.write_inner("demo", "a.txt", "new").await.unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
     assert_eq!(
         std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
@@ -418,8 +423,8 @@ async fn inner_atomic_replacement_preserves_existing_file_mode() {
 async fn inner_rel_rejects_separator_smuggling() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let ctx = VdfsContext::empty();
-    s.write_text("demo", "# x").await.unwrap();
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
+    store.write_text("demo", "# x").await.unwrap();
 
     // 哨兵目录放在条目根之外：证明「若没有守卫就真的会够到」
     let outside = tmp.path().join("vdfs-sentinel");
@@ -433,17 +438,19 @@ async fn inner_rel_rejects_separator_smuggling() {
         r"demo/..\vdfs-sentinel",
     ] {
         for r in [
-            s.dispatch(&ctx, bad, VdfsRequest::Read).await.map(|_| ()),
-            s.dispatch(
-                &ctx,
+            call::<VdfsContent>(s.clone(), bad, ACTION_VDFS_READ)
+                .await
+                .map(|_: VdfsContent| ()),
+            call::<VdfsWriteResponse>(
+                s.clone(),
                 bad,
-                VdfsRequest::Write {
+                VdfsWriteRequest {
                     content: VdfsContent::text("pwned"),
                 },
             )
             .await
             .map(|_| ()),
-            s.dispatch(&ctx, bad, VdfsRequest::Delete { recursive: true })
+            call_unit(s.clone(), bad, VdfsDeleteRequest { recursive: true })
                 .await
                 .map(|_| ()),
         ] {

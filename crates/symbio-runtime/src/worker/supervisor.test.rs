@@ -1,4 +1,7 @@
 use super::*;
+/// 写收件箱的 route 路径（裸地址进路径，动作在 metadata）。
+const VDFS_WRITE_ROUTE: &str = "vdfs/agent/child/inbox";
+
 use tokio::task::JoinSet;
 
 fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
@@ -18,6 +21,18 @@ fn message(route: &str) -> PluginMessageWire {
     PluginMessageWire {
         metadata: json!({ "path": route, "agent_id": "child" }),
         payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
+    }
+}
+
+/// 子会话启动用的写消息：地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上。
+fn write_message(addr: &str) -> PluginMessageWire {
+    PluginMessageWire {
+        metadata: json!({
+            "path": format!("vdfs/{addr}"),
+            "agent_id": "child",
+            "action": VdfsWriteRequest::ACTION_KEY,
+        }),
+        payload: json!({ "content": { "text": "hello" } }),
     }
 }
 
@@ -46,7 +61,7 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
         &supervisor.inner,
         &parent,
         "child",
-        message(ROUTE_VDFS_WRITE),
+        write_message("agent/child/inbox"),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
@@ -80,14 +95,14 @@ async fn shutdown_rejects_new_requests_and_subagent_starts() {
     supervisor.shutdown().await;
 
     assert!(supervisor
-        .invoke(message(ROUTE_VDFS_WRITE), VdfsCaller::Model)
+        .invoke(write_message("agent/child/inbox"), VdfsCaller::Model)
         .await
         .is_err());
     assert!(start_subagent(
         &supervisor.inner,
         &parent,
         "child",
-        message(ROUTE_VDFS_WRITE),
+        write_message("agent/child/inbox"),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
@@ -130,7 +145,7 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
             &inner,
             &parent,
             "child",
-            message(ROUTE_VDFS_WRITE),
+            write_message("agent/child/inbox"),
             VdfsCaller::Model,
             &CancellationToken::new(),
             &start_dispatched,
@@ -205,13 +220,12 @@ fn routing_rejects_unknown_agent_scope() {
     )
     .expect("supervisor");
 
-    let mut unknown = message(ROUTE_VDFS_WRITE);
-    unknown.payload["path"] = json!("agent/missing/inbox");
+    // 资源地址随 route 走（`vdfs/<地址>`），会话归属以显式地址为准。
+    let unknown = message("vdfs/agent/missing/inbox");
     assert!(supervisor.agent_for(&unknown).is_err());
 
-    let mut mismatch = message(ROUTE_VDFS_WRITE);
+    let mut mismatch = message("vdfs/agent/child/inbox");
     mismatch.metadata["agent_id"] = json!("parent");
-    mismatch.payload["path"] = json!("agent/child/inbox");
     assert_eq!(
         supervisor
             .agent_for(&mismatch)
@@ -237,16 +251,10 @@ fn routing_ignores_agent_segments_outside_the_declared_root() {
     let declared = agent_node_path("child").expect("agent path");
     let root = declared_addr_root().expect("declared root");
 
+    assert_eq!(agent_path_in("agent/child/inbox"), Some("child"));
+    assert_eq!(agent_path_in(&format!("{declared}/inbox")), Some("child"));
     assert_eq!(
-        agent_path_in(&json!({ "path": "agent/child/inbox" })),
-        Some("child")
-    );
-    assert_eq!(
-        agent_path_in(&json!({ "path": format!("{declared}/inbox") })),
-        Some("child")
-    );
-    assert_eq!(
-        agent_path_in(&json!({ "path": format!("{declared}/subagent/grand/messages") })),
+        agent_path_in(&format!("{declared}/subagent/grand/messages")),
         Some("grand")
     );
 
@@ -255,8 +263,7 @@ fn routing_ignores_agent_segments_outside_the_declared_root() {
         format!("{root}/other/agent/child/inbox"),
         "/agent/child/inbox".to_string(),
     ] {
-        let mut request = message(ROUTE_VDFS_WRITE);
-        request.payload["path"] = json!(path);
+        let request = message(&format!("vdfs/{path}"));
         assert_eq!(supervisor.agent_for(&request).expect("control route"), None);
     }
 }
@@ -271,19 +278,16 @@ fn temporary_context_never_routes_reads_to_worker() {
     )
     .expect("supervisor");
 
-    for route in [
-        symbio_plugin_api::routes::ROUTE_VDFS_LIST,
-        symbio_plugin_api::routes::ROUTE_VDFS_STAT,
-        symbio_plugin_api::routes::ROUTE_VDFS_READ,
+    for action in [
+        VdfsListRequest::ACTION_KEY,
+        ACTION_VDFS_STAT,
+        ACTION_VDFS_READ,
     ] {
-        let mut read = message(route);
+        let addr = join_addr(&agent_node_path("child").expect("agent path"), "messages");
+        let mut read = message(&format!("vdfs/{addr}"));
         read.metadata["agent_id"] = json!("v2_sess_not_persisted");
-        read.payload = json!({
-            "path": join_addr(
-                &agent_node_path("child").expect("agent path"),
-                "messages"
-            )
-        });
+        read.metadata["action"] = json!(action);
+        read.payload = json!({});
         assert_eq!(supervisor.agent_for(&read).expect("agent read"), None);
     }
 }
@@ -338,30 +342,32 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     )
     .expect("supervisor");
 
-    for route in [
-        symbio_plugin_api::routes::ROUTE_VDFS_ROOT,
-        symbio_plugin_api::routes::ROUTE_VDFS_LIST,
+    for (route, action) in [
+        ("vdfs", ACTION_VDFS_ROOT),
+        ("vdfs/agent", VdfsListRequest::ACTION_KEY),
     ] {
         let mut global = message(route);
         global.metadata["agent_id"] = json!("v2_sess_not_persisted");
+        global.metadata["action"] = json!(action);
         global.payload = json!({});
         assert_eq!(supervisor.agent_for(&global).expect("global route"), None);
     }
 
-    let mut create = message(ROUTE_VDFS_WRITE);
+    let mut create = message(&format!(
+        "vdfs/{}",
+        agent_node_path("new-agent").expect("agent path")
+    ));
+    create.metadata["action"] = json!(VdfsWriteRequest::ACTION_KEY);
     create
         .metadata
         .as_object_mut()
         .expect("metadata")
         .remove("agent_id");
-    create.payload = json!({
-        "path": agent_node_path("new-agent").expect("agent path"),
-        "create": true,
-        "text": "{}",
-    });
+    create.payload = json!({ "content": { "create": true, "text": "{}" } });
     assert_eq!(supervisor.agent_for(&create).expect("create route"), None);
 
-    create.payload["path"] = json!(agent_node_path("parent").expect("agent path"));
+    let parent_addr = agent_node_path("parent").expect("agent path");
+    create.metadata["path"] = json!(format!("vdfs/{parent_addr}"));
     assert_eq!(
         supervisor.agent_for(&create).expect("existing upsert"),
         Some("parent".to_string())
@@ -386,19 +392,18 @@ fn agent_reads_never_route_to_worker() {
 
     // 会话存在也不派发只读投影：读方不能抢走 worker 的 WAL 写令牌。
     write_agent(&temp.path().join("agent/child"), "child", None);
-    for route in [
-        "agent/stats",
-        "agent/changes",
-        symbio_plugin_api::routes::ROUTE_VDFS_READ,
-        symbio_plugin_api::routes::ROUTE_VDFS_LIST,
-        symbio_plugin_api::routes::ROUTE_VDFS_STAT,
+    for action in [
+        ACTION_VDFS_READ,
+        VdfsListRequest::ACTION_KEY,
+        ACTION_VDFS_STAT,
     ] {
-        let mut msg = message(route);
-        msg.payload = json!({ "path": "agent/child/inbox" });
+        let mut msg = message("vdfs/agent/child/inbox");
+        msg.metadata["action"] = json!(action);
+        msg.payload = json!({});
         assert_eq!(
-            supervisor.agent_for(&msg).expect(route),
+            supervisor.agent_for(&msg).expect(action),
             None,
-            "route={route}"
+            "action={action}"
         );
     }
 }
@@ -407,34 +412,44 @@ fn agent_reads_never_route_to_worker() {
 fn nested_agent_paths_route_to_the_leaf_worker() {
     let parent = agent_node_path("parent").expect("agent path");
     let child = join_addr(&parent, "subagent/child");
-    let mut nested = json!({ "path": join_addr(&child, "inbox/item") });
+    let nested = join_addr(&child, "inbox/item");
     assert_eq!(agent_path_in(&nested), Some("child"));
     assert!(!agent_node_in(&nested));
-    assert_eq!(agent_prefix_in(&nested).as_deref(), Some(child.as_str()));
-    nested
-        .as_object_mut()
-        .expect("object")
-        .insert("path".to_string(), json!(child));
-    assert!(agent_node_in(&nested));
+    assert_eq!(
+        agent_prefix_in(&format!("vdfs/{nested}"), &json!({})).as_deref(),
+        Some(child.as_str())
+    );
+    assert!(agent_node_in(&child));
 }
 
 #[test]
 fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
     let path = agent_node_path("s1").expect("agent path");
+    let route = format!("vdfs/{path}");
     // 数据操作入口
-    assert!(is_agent_delete(ROUTE_VDFS_DELETE, &json!({ "path": path })));
+    assert!(is_agent_delete(
+        &route,
+        &json!({ "action": VdfsDeleteRequest::ACTION_KEY }),
+        &json!({})
+    ));
     // 详情按钮的统一动作入口：同样是「删除会话」，必须走同一条生命周期
     assert!(is_agent_delete(
-        ROUTE_VDFS_ACTION,
-        &json!({ "path": path, "action": "delete" })
+        &route,
+        &json!({ "action": VdfsActionRequest::ACTION_KEY }),
+        &json!({ "action": "delete" })
     ));
     // 其他动作（重置 / 测试）仍进 worker，不能被这条短路
     assert!(!is_agent_delete(
-        ROUTE_VDFS_ACTION,
-        &json!({ "path": path, "action": "reset" })
+        &route,
+        &json!({ "action": VdfsActionRequest::ACTION_KEY }),
+        &json!({ "action": "reset" })
     ));
     // 非删除动作的其他路由不受影响
-    assert!(!is_agent_delete(ROUTE_VDFS_WRITE, &json!({ "path": path })));
+    assert!(!is_agent_delete(
+        &route,
+        &json!({ "action": VdfsWriteRequest::ACTION_KEY }),
+        &json!({})
+    ));
 }
 
 #[tokio::test]
@@ -508,8 +523,7 @@ async fn subagent_rejects_payload_targeting_another_agent() {
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
-    let mut wrong_target = message(ROUTE_VDFS_WRITE);
-    wrong_target.payload["path"] = json!("agent/other/inbox");
+    let wrong_target = write_message("agent/other/inbox");
 
     let error = start_subagent(
         &supervisor.inner,
@@ -522,7 +536,7 @@ async fn subagent_rejects_payload_targeting_another_agent() {
     )
     .await
     .expect_err("must reject another payload target");
-    assert!(error.contains("载荷的会话归属不一致"));
+    assert!(error.contains("子会话启动地址的会话归属不一致"));
     assert!(!supervisor.inner.workers.lock().await.contains_key("child"));
 }
 
@@ -694,7 +708,7 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
             agent_dir,
             &state_for_dispatch,
             request_id,
-            message(ROUTE_VDFS_WRITE),
+            message(VDFS_WRITE_ROUTE),
             VdfsCaller::Model,
         )
         .await

@@ -13,16 +13,17 @@
 
 import { callPlugin, type PluginOptions } from './plugin'
 import {
-  VDFS_ACTION,
-  VDFS_DELETE,
-  VDFS_LIST,
-  VDFS_READ,
-  VDFS_ROOT_OP,
-  VDFS_STAT,
-  VDFS_TREE,
-  VDFS_UNWATCH,
-  VDFS_WATCH,
-  VDFS_WRITE,
+  VDFS_ACT_ACTION,
+  VDFS_ACT_DELETE,
+  VDFS_ACT_LIST,
+  VDFS_ACT_READ,
+  VDFS_ACT_ROOT,
+  VDFS_ACT_STAT,
+  VDFS_ACT_TREE,
+  VDFS_ACT_UNWATCH,
+  VDFS_ACT_WATCH,
+  VDFS_ACT_WRITE,
+  vdfsRouteOf,
   type VdfsActionResponse,
   type VdfsContent,
   type VdfsListResponse,
@@ -63,10 +64,14 @@ const READBACK_TIMEOUT_MS = 30_000
 
 function callReadback<TOutput>(
   reason: ReadbackReason,
-  path: string,
+  action: string,
+  addr: string,
   input: unknown
 ): Promise<TOutput> {
-  return callPlugin<TOutput>(path, input, READBACK_TIMEOUT_MS, { origin: reason })
+  return callPlugin<TOutput>(vdfsRouteOf(addr), input, READBACK_TIMEOUT_MS, {
+    origin: reason,
+    metadata: { action },
+  })
 }
 
 /**
@@ -91,17 +96,19 @@ export async function ensureVdfsRoot(): Promise<void> {
   if (vdfsRootResolved()) return
   rootBootstrap ??= withFallback(
     async () => {
-      // `vdfs/root` 的定义就是「不给地址」：给了也不看，免得出现两套入参
-      const resp = await callPlugin<VdfsListResponse>(VDFS_ROOT_OP, {})
+      // `vdfs.root` 的定义就是「不给地址」：route 路径就是裸 `vdfs`，给了也不看
+      const resp = await callPlugin<VdfsListResponse>('vdfs', {}, READBACK_TIMEOUT_MS, {
+        metadata: { action: VDFS_ACT_ROOT },
+      })
       if (resp?.path) {
         setVdfsRoot(resp.path)
         logger.info('vdfs-service', 'root anchored:', resp.path)
       } else {
-        logger.error('vdfs-service', 'vdfs/root 未返回根地址，虚拟半不可用')
+        logger.error('vdfs-service', 'vdfs.root 未返回根地址，虚拟半不可用')
       }
     },
     () => {},
-    { tag: 'vdfs-service', what: 'vdfs/root failed，虚拟半不可用' }
+    { tag: 'vdfs-service', what: 'vdfs.root failed，虚拟半不可用' }
   ).finally(() => {
     rootBootstrap = null
   })
@@ -141,14 +148,14 @@ export async function listVdfs(
     logger.warn('vdfs-service', `listVdfs 缺地址且根锚点未就绪，返回空列表（${reason}）`)
     return { path: '', node: emptyNode(''), items: [] }
   }
-  const payload: Record<string, unknown> = { path: addr }
+  const payload: Record<string, unknown> = {}
   if (opts?.limit !== undefined) payload.limit = opts.limit
   if (opts?.before) payload.before = opts.before
   if (opts?.withHidden) payload.with_hidden = true
   // 空目录要带上 `path`，故兜底是 thunk（惰性）而非常量
   const empty = (): VdfsListResponse => ({ path: addr, node: emptyNode(addr), items: [] })
   return withFallback(
-    async () => (await callReadback<VdfsListResponse>(reason, VDFS_LIST, payload)) ?? empty(),
+    async () => (await callReadback<VdfsListResponse>(reason, VDFS_ACT_LIST, addr, payload)) ?? empty(),
     empty,
     { tag: 'vdfs-service', what: `listVdfs(${addr}) failed` },
     onFallback
@@ -179,12 +186,12 @@ export async function treeVdfs(
     logger.warn('vdfs-service', `treeVdfs 缺地址且根锚点未就绪，返回空树（${reason}）`)
     return { nodes: [], truncated: false }
   }
-  const payload: Record<string, unknown> = { path: addr }
+  const payload: Record<string, unknown> = {}
   if (opts?.depth !== undefined) payload.depth = opts.depth
   if (opts?.limit !== undefined) payload.limit = opts.limit
   const empty = (): VdfsTreeResponse => ({ nodes: [], truncated: false })
   return withFallback(
-    async () => (await callReadback<VdfsTreeResponse>(reason, VDFS_TREE, payload)) ?? empty(),
+    async () => (await callReadback<VdfsTreeResponse>(reason, VDFS_ACT_TREE, addr, payload)) ?? empty(),
     empty,
     { tag: 'vdfs-service', what: `treeVdfs(${addr}) failed` },
     onFallback
@@ -194,7 +201,7 @@ export async function treeVdfs(
 /** 读元数据；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */
 export function statVdfs(reason: ReadbackReason, path: string): Promise<VdfsNode | null> {
   // 节点不存在是**预期内**的失败（stat 的常规用法就是先探一下），故降为 debug
-  return withFallback(() => callReadback<VdfsNode>(reason, VDFS_STAT, { path }), () => null, {
+  return withFallback(() => callReadback<VdfsNode>(reason, VDFS_ACT_STAT, path, {}), () => null, {
     tag: 'vdfs-service',
     what: `statVdfs(${path}) failed`,
     level: 'debug',
@@ -208,7 +215,7 @@ export function readVdfs(
   onFallback?: (err: unknown) => void
 ): Promise<VdfsContent | null> {
   return withFallback(
-    () => callReadback<VdfsContent>(reason, VDFS_READ, { path }),
+    () => callReadback<VdfsContent>(reason, VDFS_ACT_READ, path, {}),
     () => null,
     { tag: 'vdfs-service', what: `readVdfs(${path}) failed` },
     onFallback
@@ -232,14 +239,10 @@ export async function writeVdfs(
   opts?: { create?: boolean; ctx?: PluginOptions }
 ): Promise<VdfsWriteResponse> {
   return callPlugin<VdfsWriteResponse>(
-    VDFS_WRITE,
-    {
-      path,
-      text,
-      create: opts?.create,
-    },
+    vdfsRouteOf(path),
+    { content: { text, create: opts?.create } },
     undefined,
-    opts?.ctx
+    { ...opts?.ctx, metadata: { ...(opts?.ctx?.metadata ?? {}), action: VDFS_ACT_WRITE } }
   )
 }
 
@@ -289,7 +292,9 @@ export function downloadBlob(filename: string, data: BlobPart, mime = 'applicati
  * 同形：成功即成功）。
  */
 export async function deleteVdfs(path: string, recursive = false): Promise<void> {
-  await callPlugin(VDFS_DELETE, { path, recursive })
+  await callPlugin(vdfsRouteOf(path), { recursive }, undefined, {
+    metadata: { action: VDFS_ACT_DELETE },
+  })
 }
 
 /**
@@ -308,14 +313,13 @@ export async function runVdfsAction(
   ctx?: PluginOptions
 ): Promise<VdfsActionResponse> {
   return callPlugin<VdfsActionResponse>(
-    VDFS_ACTION,
+    vdfsRouteOf(path),
     {
-      path,
       action,
       ...(payload === undefined ? {} : { payload }),
     },
     undefined,
-    ctx
+    { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action: VDFS_ACT_ACTION } }
   )
 }
 
@@ -324,7 +328,7 @@ export async function runVdfsAction(
  * 两个函数均吞错：无实时能力的 provider 由后端默认 no-op。
  */
 export async function watchVdfs(path: string): Promise<void> {
-  await withFallback(() => callPlugin(VDFS_WATCH, { path }), () => {}, {
+  await withFallback(() => callPlugin(vdfsRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_WATCH } }), () => {}, {
     tag: 'vdfs-service',
     what: `watchVdfs(${path}) failed`,
     level: 'debug',
@@ -332,7 +336,7 @@ export async function watchVdfs(path: string): Promise<void> {
 }
 
 export async function unwatchVdfs(path: string): Promise<void> {
-  await withFallback(() => callPlugin(VDFS_UNWATCH, { path }), () => {}, {
+  await withFallback(() => callPlugin(vdfsRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_UNWATCH } }), () => {}, {
     tag: 'vdfs-service',
     what: `unwatchVdfs(${path}) failed`,
     level: 'debug',

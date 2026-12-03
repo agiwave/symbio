@@ -13,10 +13,11 @@ use symbio_platform::kernel::plugin::{
 use symbio_platform::sdk::event_bus::EventBus;
 use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
-use symbio_plugin_api::routes::{ROUTE_VDFS_ACTION, ROUTE_VDFS_DELETE, ROUTE_VDFS_WRITE};
 use symbio_plugin_api::{
-    event_bus_build_envelope, PluginInvokeRequestExt, SymbioKey, VdfsCaller, EVENT_BUS_KIND_SYSTEM,
-    EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_PATH_KEY, VDFS_CALLER,
+    event_bus_build_envelope, ActionRequest, PluginInvokeRequestExt, SymbioKey, VdfsActionRequest,
+    VdfsCaller, VdfsDeleteRequest, VdfsListRequest, VdfsSearchRequest, VdfsTreeRequest,
+    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, EVENT_BUS_KIND_SYSTEM,
+    EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY, VDFS_CALLER,
 };
 use tokio::io::{split, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::Child;
@@ -46,13 +47,45 @@ const CONTROL_PLANE_AGENT_READS: &[&str] = &["agent/stats", "agent/changes"];
 
 /// 只读 VDFS 投影永远留控制面：读方一旦派给 worker，就会让长驻读进程长期持有
 /// WAL 写令牌，真正要写的进程反而拿到 `NotTheWriter`。
+///
+/// 新调用信封里 VDFS 调用一律是 route 首段 `vdfs` + metadata 上的动作标识
+/// （`vdfs/<地址>` + `action`），所以这里收的是**动作标识**而不是 route 名。
 const CONTROL_PLANE_VDFS_READS: &[&str] = &[
-    symbio_plugin_api::routes::ROUTE_VDFS_READ,
-    symbio_plugin_api::routes::ROUTE_VDFS_LIST,
-    symbio_plugin_api::routes::ROUTE_VDFS_STAT,
-    symbio_plugin_api::routes::ROUTE_VDFS_TREE,
-    symbio_plugin_api::routes::ROUTE_VDFS_SEARCH,
+    ACTION_VDFS_STAT,
+    ACTION_VDFS_READ,
+    VdfsListRequest::ACTION_KEY,
+    VdfsTreeRequest::ACTION_KEY,
+    VdfsSearchRequest::ACTION_KEY,
+    ACTION_VDFS_ROOT,
 ];
+
+/// route 的首段是不是 `vdfs`：新调用信封里所有 VDFS 调用的地址都随 route 走
+/// （`vdfs/<地址>`），动作标识在 metadata 的 `action` 键上。
+fn is_vdfs_route(path: &str) -> bool {
+    path.split('/').next() == Some("vdfs")
+}
+
+/// `vdfs/<地址>` 里的**地址**（展示口径，与旧载荷 `path` 字段同形；根调用无地址段）。
+fn vdfs_addr_of(path: &str) -> &str {
+    path.strip_prefix("vdfs/").unwrap_or("")
+}
+
+/// 信封 metadata 上的动作标识（[`PLUGIN_ACTION_KEY`] 标记桶的线上形态）。
+fn action_of(metadata: &Value) -> Option<&str> {
+    metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str)
+}
+
+/// 本次调用的**资源地址**：vdfs 调用的地址随 route 走；非 vdfs 路由保留旧约定，
+/// 从载荷的 `path` 字段兜底。
+fn message_target_addr(route: &str, payload: &Value) -> Option<String> {
+    if is_vdfs_route(route) {
+        return Some(vdfs_addr_of(route).to_string());
+    }
+    payload
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
 
 const CONTROL_PREFIXES: &[&str] = &[
     "home/",
@@ -214,7 +247,10 @@ impl WorkerSupervisor {
         {
             return Ok(None);
         }
-        if CONTROL_PLANE_VDFS_READS.contains(&path) {
+        if is_vdfs_route(path)
+            && action_of(&message.metadata)
+                .is_some_and(|action| CONTROL_PLANE_VDFS_READS.contains(&action))
+        {
             return Ok(None);
         }
         if CONTROL_PLANE_AGENT_READS.contains(&path) {
@@ -264,11 +300,14 @@ impl WorkerSupervisor {
             .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        // 「删除会话」有两条等价入口：`vdfs/delete` 与 `vdfs/action {action:"delete"}`。
+        // 「删除会话」有两条等价入口：`vdfs.delete` 动作与 `vdfs.action {action:"delete"}`。
         // 后者是详情按钮的统一动作通道。二者都必须先拆掉该会话的 worker 树、再走
         // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
-        if !is_agent_delete(route, &message.payload) || !agent_node_in(&message.payload) {
+        let targeted_addr = message_target_addr(route, &message.payload);
+        if !is_agent_delete(route, &message.metadata, &message.payload)
+            || !targeted_addr.as_deref().is_some_and(agent_node_in)
+        {
             return Ok(None);
         }
         let _routing = self.inner.routing.write().await;
@@ -450,17 +489,33 @@ fn agent_for_message<'a>(
         .metadata
         .get(AGENT_ID.name())
         .and_then(Value::as_str);
-    let targeted = agent_path_in(&message.payload);
-    if let Some(agent_id) = targeted {
-        // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 路径才是资源归属。
-        let creating = message
-            .metadata
-            .get(PLUGIN_PATH_KEY)
+    let route = message
+        .metadata
+        .get(PLUGIN_PATH_KEY)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    // 资源地址：vdfs 调用随 route 走；非 vdfs 路由从载荷 `path` 兜底。
+    // 两种形态都借用自 message，`agent_id` 因此可以带 'a 出函数。
+    let addr = if is_vdfs_route(route) {
+        vdfs_addr_of(route)
+    } else {
+        message
+            .payload
+            .get("path")
             .and_then(Value::as_str)
-            == Some(ROUTE_VDFS_WRITE)
-            && message.payload.get("create").and_then(Value::as_bool) == Some(true)
-            && agent_node_path(agent_id).as_deref()
-                == message.payload.get("path").and_then(Value::as_str);
+            .unwrap_or_default()
+    };
+    if let Some((agent_id, _)) = agent_path_target(addr) {
+        // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 地址才是资源归属。
+        let creating = is_vdfs_route(route)
+            && action_of(&message.metadata) == Some(VdfsWriteRequest::ACTION_KEY)
+            && message
+                .payload
+                .get("content")
+                .and_then(|content| content.get("create"))
+                .and_then(Value::as_bool)
+                == Some(true)
+            && agent_node_path(agent_id).as_deref() == Some(addr);
         if creating && find_agent_dir(&agent_root, agent_id).is_none() {
             return Ok(None);
         }
@@ -468,11 +523,6 @@ fn agent_for_message<'a>(
             .map(|_| Some(agent_id))
             .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {agent_id}")));
     }
-    let route = message
-        .metadata
-        .get(PLUGIN_PATH_KEY)
-        .and_then(Value::as_str)
-        .unwrap_or_default();
     if !is_worker_agent_route(route) {
         return Ok(None);
     }
@@ -487,12 +537,16 @@ fn agent_node_path(agent_id: &str) -> Option<String> {
     Some(join_addr(&join_addr(root, "agent"), agent_id))
 }
 
-fn agent_path_target(payload: &Value) -> Option<(&str, usize)> {
-    let path = payload.get("path")?.as_str()?;
-    if path.starts_with('/') {
+/// 会话归属地址 → `(会话 id, 归属段截点)`。
+///
+/// 地址是**展示口径**（旧载荷 `path` / 新信封 `vdfs/<地址>` 的地址段同形）：
+/// `agent/...` 或 `<根>/agent/...` 两种起点，`subagent` 嵌套逐层下钻。
+/// `/` 打头的是文件系统绝对地址（工作目录资源），与任何会话都无关。
+fn agent_path_target(addr: &str) -> Option<(&str, usize)> {
+    if addr.starts_with('/') {
         return None;
     }
-    let segments: Vec<_> = path
+    let segments: Vec<_> = addr
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
@@ -521,29 +575,28 @@ fn agent_path_target(payload: &Value) -> Option<(&str, usize)> {
     Some((id, end))
 }
 
-fn agent_path_in(payload: &Value) -> Option<&str> {
-    agent_path_target(payload).map(|(id, _)| id)
+fn agent_path_in(addr: &str) -> Option<&str> {
+    agent_path_target(addr).map(|(id, _)| id)
 }
 
-fn agent_node_in(payload: &Value) -> bool {
-    let Some(path) = payload.get("path").and_then(Value::as_str) else {
-        return false;
-    };
-    let count = path
+fn agent_node_in(addr: &str) -> bool {
+    let count = addr
         .split('/')
         .filter(|segment| !segment.is_empty())
         .count();
-    agent_path_target(payload).is_some_and(|(_, end)| end + 1 == count)
+    agent_path_target(addr).is_some_and(|(_, end)| end + 1 == count)
 }
 
-/// 是否「删除会话」请求：`vdfs/delete` 或 `vdfs/action {action:"delete"}`。
+/// 是否「删除会话」请求：`vdfs.delete` 动作，或 `vdfs.action {action:"delete"}`。
 ///
 /// 两条入口在协议上是等价的（前者是数据操作，后者是详情按钮的统一动作通道），
 /// 生命周期处理必须一致：都要先拆 worker 树，再走控制面删除。
-fn is_agent_delete(route: &str, payload: &Value) -> bool {
-    route == ROUTE_VDFS_DELETE
-        || (route == ROUTE_VDFS_ACTION
-            && payload.get("action").and_then(Value::as_str) == Some("delete"))
+fn is_agent_delete(route: &str, metadata: &Value, payload: &Value) -> bool {
+    let action = action_of(metadata);
+    is_vdfs_route(route)
+        && (action == Some(VdfsDeleteRequest::ACTION_KEY)
+            || (action == Some(VdfsActionRequest::ACTION_KEY)
+                && payload.get("action").and_then(Value::as_str) == Some("delete")))
 }
 
 impl WorkerSupervisor {
@@ -719,16 +772,23 @@ async fn start_subagent(
             parent.agent_id()
         ));
     }
-    let path = message
+    let route = message
         .metadata
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if path != ROUTE_VDFS_WRITE && path != ROUTE_VDFS_ACTION {
+    // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点 / `vdfs.action`
+    // 触发启动类动作）——新信封里 route 首段 `vdfs` + metadata 动作标识。
+    if !(is_vdfs_route(route)
+        && matches!(
+            action_of(&message.metadata),
+            Some(VdfsWriteRequest::ACTION_KEY) | Some(VdfsActionRequest::ACTION_KEY)
+        ))
+    {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
     }
-    if agent_path_in(&message.payload) != Some(child_agent_id) {
-        return Err("子会话启动载荷的会话归属不一致".to_string());
+    if agent_path_in(vdfs_addr_of(route)) != Some(child_agent_id) {
+        return Err("子会话启动地址的会话归属不一致".to_string());
     }
     if message
         .metadata
@@ -767,13 +827,13 @@ async fn start_subagent(
     Ok(())
 }
 
-fn agent_prefix_in(payload: &Value) -> Option<String> {
-    let path = payload.get("path")?.as_str()?;
-    let segments: Vec<_> = path
+fn agent_prefix_in(route: &str, payload: &Value) -> Option<String> {
+    let addr = message_target_addr(route, payload)?;
+    let segments: Vec<_> = addr
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
-    let (_, end) = agent_path_target(payload)?;
+    let (_, end) = agent_path_target(&addr)?;
     Some(segments[..=end].join("/"))
 }
 
@@ -801,8 +861,12 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
         ],
     );
     let message = PluginMessageWire {
-        metadata: json!({ "path": ROUTE_VDFS_ACTION, "agent_id": child_agent_id }),
-        payload: json!({ "path": prefix, "action": "abort" }),
+        metadata: json!({
+            "path": format!("vdfs/{prefix}"),
+            "action": VdfsActionRequest::ACTION_KEY,
+            "agent_id": child_agent_id,
+        }),
+        payload: json!({ "action": "abort" }),
     };
     let Ok(reply_rx) = deliver(
         child_agent_id,
@@ -1167,7 +1231,14 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                         let start_inner = Arc::clone(&inner);
                         let parent_state = Arc::clone(&state);
                         let task_id = id.clone();
-                        let agent_prefix = agent_prefix_in(&message.payload);
+                        let agent_prefix = agent_prefix_in(
+                            message
+                                .metadata
+                                .get(PLUGIN_PATH_KEY)
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                            &message.payload,
+                        );
                         tokio::spawn(async move {
                             let result = start_subagent(
                                 &start_inner,

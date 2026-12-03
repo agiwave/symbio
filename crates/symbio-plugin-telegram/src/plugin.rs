@@ -9,10 +9,15 @@ use std::sync::Arc;
 use symbio_plugin_api::PluginInvokeRequestExt;
 use symbio_plugin_api::PLUGIN_ID_TELEGRAM;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, CapabilityMeta, Plugin, PluginConfigFile, PluginDir, PluginError,
-    PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason,
+    plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
+    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
+    PluginStopReason,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, SuccessResponse};
+use symbio_plugin_api::{
+    VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsResult,
+    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT, PLUGIN_FILE, VDFS_CALLER,
+};
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
@@ -616,10 +621,6 @@ impl Plugin for TelegramPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn symbio_plugin_api::VdfsProvider>> {
-        Some(self)
-    }
-
     /// 停用即收口长轮询：
     /// 复用 `stop_listener` 的取消令牌——路由臂与停用路径必须是**同一条**收口逻辑，
     /// 否则「面板上停了」与「插件被停用」会走出两种状态。
@@ -660,6 +661,11 @@ impl Plugin for TelegramPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
+
         let path = path.strip_prefix('/').unwrap_or(&path);
 
         let data = match path {
@@ -725,25 +731,76 @@ impl TelegramPlugin {
 //
 // 本插件只有配置、没有资源树，因此挂载根的内容恒为「一个配置文件」。
 // 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里，这里只做寻址分流。
+// 四臂动作由「route + Action 契约」分发（`payload_key()` 认动作）按这份骨架实现。
 
-#[async_trait]
-impl symbio_plugin_api::PluginConfigMount for TelegramPlugin {
-    type Config = TelegramConfig;
-    const TITLE: &'static str = "Telegram";
-
-    fn config_file(&self) -> &PluginConfigFile {
-        &self.config_file
+/// 纯配置挂载点的读 / 写闸门：正文只对管理界面开放（机制骨架同款）。
+fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+        return Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ));
     }
+    Ok(())
+}
 
-    fn config_slot(&self) -> &RwLock<TelegramConfig> {
-        &self.config
+impl TelegramPlugin {
+    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    async fn handle_vdfs(
+        &self,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let path = path.trim_matches('/');
+        let file = &self.config_file;
+        let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
+        match ctx.payload_key().as_deref() {
+            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
+            Some(VdfsListRequest::ACTION_KEY) => {
+                if path.is_empty() {
+                    return respond(&vec![VdfsItem::new(file.node())]);
+                }
+                Err(
+                    VdfsError::not_found(format!("{MOUNT_TITLE}是配置挂载点，没有子项：{path}"))
+                        .into(),
+                )
+            }
+            // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
+            Some(ACTION_VDFS_STAT) => {
+                if path.is_empty() {
+                    return respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST));
+                }
+                if path == PLUGIN_FILE {
+                    return respond(&file.node());
+                }
+                Err(not_found())
+            }
+            Some(ACTION_VDFS_READ) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let content = file.read(&self.config).await?;
+                    return respond(&content);
+                }
+                Err(not_found())
+            }
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                if path == PLUGIN_FILE {
+                    ensure_config_manager(ctx)?;
+                    let req: VdfsWriteRequest = ctx.payload().unwrap_or_default();
+                    let resp = file.apply(&self.config, &req.content).await?;
+                    return respond(&resp);
+                }
+                Err(not_found())
+            }
+            _ => Err(not_found()),
+        }
     }
 }
+
+/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+const MOUNT_TITLE: &str = "Telegram";
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]
 mod tests;
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_TELEGRAM, TelegramPlugin::build, dyn Plugin);
-
-symbio_plugin_api::impl_config_mount_vdfs!(TelegramPlugin);

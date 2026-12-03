@@ -110,7 +110,7 @@ const VDFS_ACCESS_RS = 'crates/symbio-platform/src/kernel/vdfs/access.rs'
 const VDFS_NODE_RS = 'crates/symbio-platform/src/kernel/vdfs/node.rs'
 const VDFS_CONTENT_RS = 'crates/symbio-platform/src/kernel/vdfs/content.rs'
 const VDFS_ERROR_RS = 'crates/symbio-platform/src/kernel/vdfs/error.rs'
-const VDFS_REQUEST_RS = 'crates/symbio-platform/src/kernel/vdfs/request.rs'
+const VDFS_WRITE_RS = 'crates/symbio-platform/src/contract/vdfs_write.rs'
 const VDFS_CHANGE_RS = 'crates/symbio-platform/src/kernel/vdfs/change.rs'
 const VDFS_PROTOCOL_RS = 'crates/symbio-plugin-vdfs/src/protocol.rs'
 const VDFS_TS = 'packages/ui/src/schemas/vdfs.ts'
@@ -135,7 +135,13 @@ const TRANSPORT_RS = 'crates/symbio-platform/src/kernel/plugin/transport.rs'
 const PLUGIN_TS = 'packages/ui/src/services/plugin.ts'
 
 /** 后端常量源：自动发现其中 `VDFS_*` 前缀的 `&str` 常量 */
-const RUST_CONST_FILES = [VDFS_WORDS_RS, VDFS_PROTOCOL_RS]
+const RUST_CONST_FILES = [
+  VDFS_WORDS_RS,
+  VDFS_PROTOCOL_RS,
+  // 动作词表（`VDFS_ACTION_*` 子动作 + 字段名）随「动作契约」迁入 contract；
+  // 前端仍按同名镜像它们，真源跟着搬家。
+  'crates/symbio-platform/src/contract/vdfs_action.rs',
+]
 
 /** 前端常量源 */
 const TS_CONST_FILES = [VDFS_TS]
@@ -143,9 +149,9 @@ const TS_CONST_FILES = [VDFS_TS]
 /**
  * 名字不同、但确实是同一份协议词的镜像对。
  *
- * 为什么会有别名：前端有时要在名字里区分**用途**——`VDFS_ROOT_OP` 是"取根地址的
- * 那个 op"，名字里带 `OP` 才不会与 `schemas/vdfsRoot` 的根**地址**混淆；而后端
- * 只有一份常量名。名字不同 ⇒ 自动发现看不见它们，因此必须显式登记。
+ * 为什么会有别名：前端有时要在名字里区分**用途**——`VDFS_ACT_*` 是"某个资源动作
+ * 的键"，后端则按契约把常量命名为 `ACTION_VDFS_*`；名字不同 ⇒ 自动发现看不见它们，
+ * 因此必须显式登记。
  *
  * 会话域的四条（`VDFS_KIND_MESSAGES` / `VDFS_KIND_INBOX` / `VDFS_EXT_AGENT` /
  * `VDFS_EXT_MESSAGE`）属另一类：会话词表已**下沉**到会话插件
@@ -153,55 +159,57 @@ const TS_CONST_FILES = [VDFS_TS]
  * 指向那个文件即**继续受本组逐字比对**——下沉不该让镜像失去看守。
  */
 const ALIASES = [
+  // —— 「地址 + 动作」信封（2026-12）：动作键的单一真相在 contract，
+  // 前端按 `VDFS_ACT_*` 镜像。动作键是 route path 之外的另一半，改名同样要两边一起改。
   {
-    ts: 'VDFS_ROOT_OP',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_ROOT' },
+    ts: 'VDFS_ACT_ROOT',
+    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_ROOT' },
     what: '进入地址空间：列出虚拟根（不给地址）',
   },
   {
-    ts: 'VDFS_ACTION',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_ACTION' },
-    what: 'VDFS 动作分发（gateway 白名单按名判定、前端按旧名镜像）',
+    ts: 'VDFS_ACT_LIST',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_list.rs', name: 'ACTION_VDFS_LIST' },
+    what: '列目录',
   },
   {
-    ts: 'VDFS_DELETE',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_DELETE' },
-    what: '删除 VDFS 节点（Server 会话删除生命周期与前端按旧名镜像）',
+    ts: 'VDFS_ACT_TREE',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_tree.rs', name: 'ACTION_VDFS_TREE' },
+    what: '树状遍历',
   },
   {
-    ts: 'VDFS_WATCH',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_WATCH' },
-    what: '订阅某地址的变更（跨插件可见，故常量归宿主的 `routes.rs`）',
+    ts: 'VDFS_ACT_STAT',
+    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_STAT' },
+    what: '读元数据',
   },
   {
-    ts: 'VDFS_UNWATCH',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_UNWATCH' },
-    what: '取消订阅某地址的变更（跨插件可见，故常量归宿主的 `routes.rs`）',
+    ts: 'VDFS_ACT_READ',
+    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_READ' },
+    what: '读内容',
   },
   {
-    ts: 'VDFS_LIST',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_LIST' },
-    what: '列目录（gateway 白名单按名判定、前端按旧名镜像）',
+    ts: 'VDFS_ACT_WRITE',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_write.rs', name: 'ACTION_VDFS_WRITE' },
+    what: '写内容（载荷 `{content:{text|b64,create?}}`）',
   },
   {
-    ts: 'VDFS_TREE',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_TREE' },
-    what: '树状遍历（gateway 白名单按名判定、前端按旧名镜像）',
+    ts: 'VDFS_ACT_DELETE',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_delete.rs', name: 'ACTION_VDFS_DELETE' },
+    what: '删除节点',
   },
   {
-    ts: 'VDFS_STAT',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_STAT' },
-    what: '读元数据（telegram / cli 调用、gateway 白名单按名判定、前端按旧名镜像）',
+    ts: 'VDFS_ACT_ACTION',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_action.rs', name: 'ACTION_VDFS_ACTION' },
+    what: '执行节点动作（载荷 `{action,payload?}`）',
   },
   {
-    ts: 'VDFS_READ',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_READ' },
-    what: '读内容（telegram / cli 调用、gateway 白名单按名判定、前端按旧名镜像）',
+    ts: 'VDFS_ACT_WATCH',
+    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_WATCH' },
+    what: '订阅某地址的变更',
   },
   {
-    ts: 'VDFS_WRITE',
-    rust: { file: 'crates/symbio-plugin-api/src/routes.rs', name: 'ROUTE_VDFS_WRITE' },
-    what: '写内容（telegram / cli 调用、前端按旧名镜像）',
+    ts: 'VDFS_ACT_UNWATCH',
+    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_UNWATCH' },
+    what: '取消订阅某地址的变更',
   },
   {
     // ：event_bus 线上契约按规则 B 迁入 symbio-contract（sdk 侧只留投递机制面）。
@@ -429,7 +437,7 @@ const STRUCT_SETS = [
   },
   {
     what: 'VDFS 写入响应',
-    rust: { file: VDFS_REQUEST_RS, struct: 'VdfsWriteResponse' },
+    rust: { file: VDFS_WRITE_RS, struct: 'VdfsWriteResponse' },
     ts: { file: VDFS_TS, interface: 'VdfsWriteResponse' },
   },
   {

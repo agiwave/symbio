@@ -29,6 +29,7 @@ use symbio_plugin_api::events::{
 };
 use symbio_plugin_api::retrieval::{retrieve_all, RetrievalRequest};
 use symbio_plugin_api::FactDraft;
+use symbio_plugin_api::ProjectToolsRequest;
 use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::PRINCIPAL_USER;
 
@@ -139,18 +140,36 @@ struct ToolProjectionView {
     collisions: Vec<serde_json::Value>,
 }
 
+/// `agent/project` 的请求载荷：要投影哪一轮（开轮事实的 seq）。
+///
+/// seq 是**开轮事实的身份**（`handle_consume` 返回的那一个）；本路由把该 seq
+/// 对应的终答事实折成消息节点并收束本轮。载荷缺席 / 解析不出 / 无 seq ⇒ 拒绝
+/// （fail-closed 与原信封判据一致）。
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+struct ProjectRequest {
+    #[serde(default)]
+    seq: Option<u64>,
+}
+
+impl symbio_platform::kernel::plugin::ActionRequest for ProjectRequest {
+    const ACTION_KEY: &'static str = "agent.project";
+}
+
 /// 经 route 问模型插件要一次投影；取不到 ⇒ `Err`，由调用方落「本轮无工具」。
 ///
 /// 跨插件只走 route（与 `compose/wording` 同一形态）：子上下文是同一份 ctx 的
 /// fork；父句柄取**本插件的挂载父**（`get_parent`，与能力收集同一条路），不依赖
-/// 调用方 ctx 上有没有父指针——驱动重建的 ctx 不保证带它。
+/// 调用方 ctx 上有没有父指针——驱动重建的 ctx 不保证带它。请求载荷是共享契约
+/// [`ProjectToolsRequest`]（`model.project_tools`），两侧从同一类型拿桶名。
 async fn project_tools(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
     names: &[String],
 ) -> Result<ToolProjectionView, PluginError> {
     let child = ctx.fork();
-    child.set_payload(json!({ "names": names }))?;
+    child.set_payload(ProjectToolsRequest {
+        names: names.to_vec(),
+    })?;
     let response = parent
         .clone()
         .route(
@@ -957,10 +976,9 @@ impl AgentPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let aid = require_sid(&ctx, "agent/project")?;
-        let payload = ctx.payload::<Value>()?;
-        let seq = payload
-            .get("seq")
-            .and_then(Value::as_u64)
+        let seq = ctx
+            .payload::<ProjectRequest>()?
+            .seq
             .ok_or_else(|| PluginError::ValidationError("agent/project 需要 seq".into()))?;
         let source = self.fact_source_for(&ctx, &aid).await?;
         // 等的是**本根**那一份驱动（不是进程级主根入口）：CLI 与子智能体容器的

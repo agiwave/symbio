@@ -9,7 +9,7 @@
 //! | 面 | 用在哪 | 谁读 |
 //! |---|---|---|
 //! | 提示词族（`family::PROMPT`） | 一条段 `persona-tone` | `agent`（轮内正文的系统提示词）与 `compose`（措辞请求的系统提示词），二者都经 `capability_prompts` 读 |
-//! | 配置（`PluginConfigFile`） | `<根>/persona/PLUGIN.yml` 的 `persona` 键 | 设置页（`capability_announce_configurable`）与 VDFS（`PluginConfigMount` 四臂） |
+//! | 配置（`PluginConfigFile`） | `<根>/persona/PLUGIN.yml` 的 `persona` 键 | 设置页（`capability_announce_configurable`）与 VDFS（route 分发的四臂） |
 //!
 //! 没有工具、没有新的事实、没有新的路由、没有新端口——**这正是本条要证明的事**：
 //! 「同一个人在两条输出面上口吻一致」不需要宿主为它加一格影响类。

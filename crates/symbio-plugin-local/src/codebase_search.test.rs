@@ -14,10 +14,15 @@
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use symbio_plugin_api::{PluginInvokeRequest, PluginSimpleRequest};
 
-/// 把临时目录绑成工作区作用域 provider（索引缓存只认相对地址）。
-fn provider_in(dir: &std::path::Path) -> DynVdfsProvider {
+/// 把临时目录绑成工作区作用域插件（索引缓存只认相对地址）。
+fn provider_in(dir: &std::path::Path) -> Arc<dyn Plugin> {
     Arc::new(symbio_providers::ScopeDirVdfs::at(dir.to_path_buf()))
+}
+
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
 fn index_file_in(dir: &std::path::Path) -> PathBuf {
@@ -69,7 +74,7 @@ async fn scanned(dir: &Path, name: &str, content: &str, fingerprint: Fingerprint
     }
 }
 
-/// 测试侧包装：把 provider / vctx 的装配收在测试文件里，业务代码不留接缝。
+/// 测试侧包装：把 provider / ctx 的装配收在测试文件里，业务代码不留接缝。
 async fn refresh(
     scanned: &[ScannedFile],
     previous: Option<&CodeIndex>,
@@ -77,15 +82,15 @@ async fn refresh(
     embed: &Arc<dyn EmbeddingService>,
 ) -> Option<(CodeIndex, IndexStats)> {
     let provider = provider_in(dir);
-    let vctx = VdfsContext::empty();
-    refresh_index(scanned, previous, &provider, &vctx, embed).await
+    let ctx = vctx();
+    refresh_index(scanned, previous, &provider, &ctx, embed).await
 }
 
-/// 测试侧包装：经 provider 嵌入单个相对地址的文件。
+/// 测试侧包装：经作用域插件嵌入单个相对地址的文件。
 async fn embed_in(dir: &Path, rel: &str, embed: &Arc<dyn EmbeddingService>) -> Vec<Chunk> {
     let provider = provider_in(dir);
-    let vctx = VdfsContext::empty();
-    embed_file(&provider, &vctx, rel, embed).await
+    let ctx = vctx();
+    embed_file(&provider, &ctx, rel, embed).await
 }
 
 // ==================== 增量判据 ====================
@@ -338,13 +343,14 @@ fn decode_rejects_absurd_length_prefix() {
 async fn index_round_trips_through_disk() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider_in(dir.path());
+    let ctx = vctx();
     let idx = sample_index();
 
-    save_to_disk(&provider, &idx).await.expect("落盘");
+    save_to_disk(&provider, &ctx, &idx).await.expect("落盘");
     let path = index_file_in(dir.path());
     assert!(path.exists(), "索引文件应存在于 {}", path.display());
 
-    let back = load_from_disk(&provider).await.expect("读回");
+    let back = load_from_disk(&provider, &ctx).await.expect("读回");
     assert_eq!(back.files.len(), 2);
     assert_eq!(back.files[0].chunks[0].norm, vec![0.5, -0.25, 0.125]);
 
@@ -359,7 +365,8 @@ async fn index_round_trips_through_disk() {
 async fn missing_index_file_is_not_an_error() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider_in(dir.path());
-    assert!(load_from_disk(&provider).await.is_none());
+    let ctx = vctx();
+    assert!(load_from_disk(&provider, &ctx).await.is_none());
 }
 
 /// 磁盘上的索引损坏 ⇒ None，让上层重建
@@ -367,6 +374,7 @@ async fn missing_index_file_is_not_an_error() {
 async fn corrupt_index_file_loads_as_none() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider_in(dir.path());
+    let ctx = vctx();
     let path = index_file_in(dir.path());
     tokio::fs::create_dir_all(path.parent().unwrap())
         .await
@@ -374,7 +382,7 @@ async fn corrupt_index_file_loads_as_none() {
     tokio::fs::write(&path, b"not an index at all")
         .await
         .unwrap();
-    assert!(load_from_disk(&provider).await.is_none());
+    assert!(load_from_disk(&provider, &ctx).await.is_none());
 }
 
 /// 落盘路径必须是**工作区内**的 `.symbio/cache/`——这是"工作区级数据落在工作区里"
@@ -399,6 +407,7 @@ fn index_lives_under_the_workspace_dot_symbio() {
 async fn disk_loaded_index_is_cached_for_subsequent_calls() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider_in(dir.path());
+    let ctx = vctx();
     let embed = CountingEmbed::new();
     let key = dir.path().to_string_lossy().to_string();
 
@@ -411,7 +420,7 @@ async fn disk_loaded_index_is_cached_for_subsequent_calls() {
     .unwrap();
 
     // 建一次（rebuild 绕过任何既有状态），落盘 + 进缓存
-    let (built, s1) = get_index(&key, &provider, true, &embed.as_service())
+    let (built, s1) = get_index(&key, &provider, &ctx, true, &embed.as_service())
         .await
         .expect("首次构建");
     let chunks = built.chunk_count();
@@ -422,7 +431,7 @@ async fn disk_loaded_index_is_cached_for_subsequent_calls() {
     cache().lock().await.remove(&key);
 
     let before = embed.calls();
-    let (from_disk, s2) = get_index(&key, &provider, false, &embed.as_service())
+    let (from_disk, s2) = get_index(&key, &provider, &ctx, false, &embed.as_service())
         .await
         .expect("读盘");
     assert_eq!(s2.embedded_files, 0, "指纹未变，不该重嵌");
@@ -436,7 +445,7 @@ async fn disk_loaded_index_is_cached_for_subsequent_calls() {
         .unwrap();
 
     let before = embed.calls();
-    let (again, s3) = get_index(&key, &provider, false, &embed.as_service())
+    let (again, s3) = get_index(&key, &provider, &ctx, false, &embed.as_service())
         .await
         .expect("第三次");
     assert_eq!(
@@ -524,7 +533,8 @@ fn t199_dir() -> std::path::PathBuf {
 async fn invalid_regex_falls_back_to_literal_with_a_notice() {
     let dir = t199_dir();
     let provider = provider_in(&dir);
-    let (hits, notice) = keyword_search(&provider, "(", 10).await;
+    let ctx = vctx();
+    let (hits, notice) = keyword_search(&provider, &ctx, "(", 10).await;
 
     let notice = notice.expect("查询非法必须带说明（不许与「没搜到」同形）");
     assert!(
@@ -540,11 +550,12 @@ async fn invalid_regex_falls_back_to_literal_with_a_notice() {
 async fn valid_regex_and_empty_result_carry_no_notice() {
     let dir = t199_dir();
     let provider = provider_in(&dir);
-    let (hits, notice) = keyword_search(&provider, "target", 10).await;
+    let ctx = vctx();
+    let (hits, notice) = keyword_search(&provider, &ctx, "target", 10).await;
     assert!(!hits.is_empty());
     assert!(notice.is_none(), "合法查询不得伪造降级说明");
 
-    let (empty, notice) = keyword_search(&provider, "no_such_symbol_anywhere", 10).await;
+    let (empty, notice) = keyword_search(&provider, &ctx, "no_such_symbol_anywhere", 10).await;
     assert!(empty.is_empty());
     assert!(
         notice.is_none(),

@@ -8,12 +8,15 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 use symbio_plugin_api::vocab::{CHAT_NOTIFY, CHAT_ROOM_DELETED, PARTICIPANTS_LIST};
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, vdfs_context, vdfs_host_ctx, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes, DetailAction, DetailCondition, DetailDefinition, Plugin, PluginDir,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, VdfsAccess, VdfsActionResult, VdfsContent, VdfsContext, VdfsError, VdfsItem,
-    VdfsNewType, VdfsNode, VdfsProvider, VdfsRequest, VdfsResponse, VdfsResult, VdfsWriteResponse,
+    payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
+    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, DetailAction,
+    DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, RoomNotice,
+    VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
+    VdfsListRequest, VdfsNewType, VdfsNode, VdfsResult, VdfsWriteResponse, ACTION_VDFS_MKDIR,
+    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
 };
+use symbio_plugin_api::{VdfsActionRequest, VdfsDeleteRequest, VdfsWriteRequest};
 use tokio::sync::Mutex;
 
 const PLUGIN_ID: &str = "chat";
@@ -94,23 +97,20 @@ impl ChatPlugin {
             .with_root_access(VdfsAccess::dir(true, false))
     }
 
-    async fn source_names(&self, ctx: &VdfsContext) -> VdfsResult<Vec<String>> {
-        let host = vdfs_host_ctx(ctx)?;
+    /// 父容器根的资源清单：其它插件作为参与方来源的候选（挂载目录名）。
+    ///
+    /// 走「地址 + Action」通道对**容器根**发一次 `vdfs.list`（`""` = 容器根自身），
+    /// 条目地址由访问层回填，这里只认节点名。
+    async fn source_names(&self, host: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<String>> {
         let router = self
             .router
             .as_ref()
             .and_then(Weak::upgrade)
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
-        let provider = router
-            .clone()
-            .get_vfs_provider()
-            .ok_or_else(|| VdfsError::internal("父容器未暴露 VDFS 根"))?;
-        let response = provider
-            .dispatch(&vdfs_context(&host), "", VdfsRequest::List {})
-            .await?;
-        let items = response
-            .into_list()
-            .ok_or_else(|| VdfsError::internal("父容器根清单形状错误"))?;
+        let response = vdfs_call(&router, "", VdfsListRequest::default(), host)
+            .await
+            .map_err(plugin_error_as_vdfs)?;
+        let items = payload_as::<Vec<VdfsItem>>(response)?;
         Ok(items
             .into_iter()
             .map(|item| item.node.name)
@@ -118,8 +118,10 @@ impl ChatPlugin {
             .collect())
     }
 
-    async fn discover(&self, ctx: &VdfsContext) -> VdfsResult<Vec<ParticipantDescriptor>> {
-        let host = vdfs_host_ctx(ctx)?;
+    async fn discover(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> VdfsResult<Vec<ParticipantDescriptor>> {
         let router = self
             .router
             .as_ref()
@@ -127,9 +129,11 @@ impl ChatPlugin {
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
         let mut participants = Vec::new();
         for source in self.source_names(ctx).await? {
-            let call = host.fork();
-            call.set_payload(json!({}))
-                .map_err(|e| VdfsError::internal(e.to_string()))?;
+            // 参与方清单是**纯路由调用**（无动作载荷）：fork 隔离收集期的上下文改写，
+            // 并清掉继承来的动作标记——否则接收方会把 `participants/list` 误判成
+            // 发起方（如 `vdfs.read`）的资源动作。
+            let call = ctx.fork();
+            call.clear_action();
             match router
                 .clone()
                 .route(format!("{source}/{PARTICIPANTS_LIST}"), call)
@@ -159,7 +163,7 @@ impl ChatPlugin {
 
     async fn create_room(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         request: CreateRoomRequest,
     ) -> VdfsResult<VdfsWriteResponse> {
         // **标题自动生成**：新建不问名字（群聊没有需要先填的字段），由 provider
@@ -210,7 +214,7 @@ impl ChatPlugin {
     /// 按后端发现的参与方清单解析「邀请谁」：固定 / 自动加入的成员始终在场。
     async fn resolve_members(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         requested: &[String],
     ) -> VdfsResult<Vec<Member>> {
         let participants = self.discover(ctx).await?;
@@ -237,7 +241,7 @@ impl ChatPlugin {
     /// 更新房间标题 / 成员（群聊快照表单的写入落点）。
     async fn update_room(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
         request: CreateRoomRequest,
     ) -> VdfsResult<VdfsWriteResponse> {
@@ -267,7 +271,7 @@ impl ChatPlugin {
 
     pub(crate) async fn send_message(
         &self,
-        _ctx: &VdfsContext,
+        _ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
         request: SendMessageRequest,
     ) -> VdfsResult<Message> {
@@ -390,14 +394,16 @@ impl ChatPlugin {
         Ok(message)
     }
 
-    pub(crate) async fn notify_sources(&self, ctx: &VdfsContext, room_id: &str, event: &str) {
+    pub(crate) async fn notify_sources(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        event: &str,
+    ) {
         let Ok(file) = self.store.load_room(room_id).await else {
             return;
         };
         let Some(router) = self.router.as_ref().and_then(Weak::upgrade) else {
-            return;
-        };
-        let Ok(host) = vdfs_host_ctx(ctx) else {
             return;
         };
         let mut sources: Vec<String> = file
@@ -408,7 +414,7 @@ impl ChatPlugin {
         sources.sort();
         sources.dedup();
         for source in sources {
-            Self::spawn_notification(router.clone(), host.clone(), source, room_id, event);
+            Self::spawn_notification(router.clone(), ctx.clone(), source, room_id, event);
         }
     }
 
@@ -423,9 +429,8 @@ impl ChatPlugin {
         let event = event.to_string();
         tokio::spawn(async move {
             let call = host.fork();
-            if call.set_payload(json!({ "room_id": room_id })).is_err() {
-                return;
-            }
+            // 通知载荷走 `chat.notice` 契约（接收方从同一桶读，见 contract::room_notice）
+            let _ = call.set_payload(RoomNotice { room_id });
             let path = format!("{source}/{event}");
             match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(path, call)).await {
                 Ok(Ok(_)) => {}
@@ -450,7 +455,7 @@ impl ChatPlugin {
 
     async fn action(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         action: &str,
         payload: Option<&Value>,
@@ -581,7 +586,11 @@ impl ChatPlugin {
         })
     }
 
-    async fn list(&self, _ctx: &VdfsContext, path: &str) -> VdfsResult<Vec<VdfsItem>> {
+    async fn list(
+        &self,
+        _ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<Vec<VdfsItem>> {
         if path.is_empty() {
             // 房间条目**只描述自己**（标题 / 消息数 / 动作），不掺参与方候选：
             // 候选是详情页里「邀请谁」的事，读房间地址时才去发现。列清单顺手发现
@@ -663,7 +672,7 @@ impl ChatPlugin {
         }
     }
 
-    async fn stat(&self, _ctx: &VdfsContext, path: &str) -> VdfsResult<VdfsNode> {
+    async fn stat(&self, _ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<VdfsNode> {
         if path.is_empty() {
             // 只列不钻（`lwt` → `lw`）：见 `metadata()` 的说明。
             let mut node =
@@ -728,7 +737,11 @@ impl ChatPlugin {
         }
     }
 
-    async fn read(&self, ctx: &VdfsContext, path: &str) -> VdfsResult<VdfsContent> {
+    async fn read(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<VdfsContent> {
         if path == ROOT_FILE {
             let snapshot = RootSnapshot {
                 rooms: self
@@ -825,7 +838,7 @@ impl ChatPlugin {
 
     async fn write(
         &self,
-        ctx: &VdfsContext,
+        ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<VdfsWriteResponse> {
@@ -875,38 +888,42 @@ impl ChatPlugin {
             _ => Err(forbidden("消息与成员由群聊动作维护")),
         }
     }
-}
 
-#[async_trait]
-impl VdfsProvider for ChatPlugin {
-    async fn dispatch(
+    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    ///
+    /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
+    /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识）。各臂与旧
+    /// `VdfsProvider::dispatch` 逐分支一致，信封换成「契约 + respond」。
+    async fn handle_vdfs(
         &self,
-        ctx: &VdfsContext,
         path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
-        match req {
-            VdfsRequest::List { .. } => Ok(VdfsResponse::List(self.list(ctx, path).await?)),
-            VdfsRequest::Stat => Ok(VdfsResponse::Stat(self.stat(ctx, path).await?)),
-            VdfsRequest::Read => Ok(VdfsResponse::Read(self.read(ctx, path).await?)),
-            VdfsRequest::Write { content } => {
+        match ctx.payload_key().as_deref() {
+            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list(ctx, path).await?),
+            Some(ACTION_VDFS_STAT) => respond(&self.stat(ctx, path).await?),
+            Some(ACTION_VDFS_READ) => respond(&self.read(ctx, path).await?),
+            Some(VdfsWriteRequest::ACTION_KEY) => {
+                let req: VdfsWriteRequest = ctx.payload()?;
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
                 if path.contains('/') {
                     let room_id = path.split('/').next().unwrap_or_default();
                     self.ensure_room_live(room_id).await?;
                 } else if self.deleted.lock().await.contains(path) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{path}")));
+                    return Err(VdfsError::not_found(format!("群聊不存在：{path}")).into());
                 }
-                Ok(VdfsResponse::Write(self.write(ctx, path, &content).await?))
+                let response = self.write(ctx, path, &req.content).await?;
+                respond(&response)
             }
-            VdfsRequest::Delete { recursive } => {
-                if !recursive {
-                    return Err(VdfsError::invalid("删除群聊必须递归删除"));
+            Some(VdfsDeleteRequest::ACTION_KEY) => {
+                let req: VdfsDeleteRequest = ctx.payload().unwrap_or_default();
+                if !req.recursive {
+                    return Err(VdfsError::invalid("删除群聊必须递归删除").into());
                 }
                 if path.is_empty() || path == ROOT_FILE || !safe_segment(path) {
-                    return Err(forbidden("只能删除完整群聊房间"));
+                    return Err(forbidden("只能删除完整群聊房间").into());
                 }
                 let lock = self.room_lock(path).await;
                 let _guard = lock.lock().await;
@@ -931,23 +948,20 @@ impl VdfsProvider for ChatPlugin {
                             .collect()
                     }
                 };
-                if let (Some(router), Ok(host)) = (
-                    self.router.as_ref().and_then(Weak::upgrade),
-                    vdfs_host_ctx(ctx),
-                ) {
+                if let Some(router) = self.router.as_ref().and_then(Weak::upgrade) {
                     for source in sources {
                         Self::spawn_notification(
                             router.clone(),
-                            host.clone(),
+                            ctx.clone(),
                             source,
                             path,
                             CHAT_ROOM_DELETED,
                         );
                     }
                 }
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Mkdir => {
+            Some(ACTION_VDFS_MKDIR) => {
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
                 let mut segments = path.split('/');
@@ -955,12 +969,12 @@ impl VdfsProvider for ChatPlugin {
                 self.ensure_room_live(room_id).await?;
                 let rest: Vec<&str> = segments.collect();
                 if rest.first() != Some(&"participant_data") {
-                    return Err(forbidden("只能创建参与方扩展目录"));
+                    return Err(forbidden("只能创建参与方扩展目录").into());
                 }
                 let target = self.store.root().join(room_id).join("participant_data");
                 for segment in rest.iter().skip(1) {
                     if !safe_segment(segment) {
-                        return Err(VdfsError::invalid("扩展目录名非法"));
+                        return Err(VdfsError::invalid("扩展目录名非法").into());
                     }
                 }
                 let relative = rest[1..].join("/");
@@ -968,26 +982,36 @@ impl VdfsProvider for ChatPlugin {
                     .await
                     .map_err(|e| VdfsError::internal(format!("创建扩展目录失败：{e}")))?;
                 vdfs_notify_change(PLUGIN_ID, path);
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Action { action, payload } => {
+            Some(VdfsActionRequest::ACTION_KEY) => {
+                let req: VdfsActionRequest = ctx.payload().unwrap_or_default();
                 let lock = self.room_lock(path).await;
                 let _guard = lock.lock().await;
-                let response = self.action(ctx, path, &action, payload.as_ref()).await?;
+                let response = self
+                    .action(ctx, path, &req.action, req.payload.as_ref())
+                    .await?;
                 drop(_guard);
-                if action == "send" {
+                if req.action == "send" {
                     self.notify_sources(ctx, path, CHAT_NOTIFY).await;
                 }
-                Ok(VdfsResponse::Action(response))
+                respond(&response)
             }
-            VdfsRequest::Watch { sink } => {
+            Some(ACTION_VDFS_WATCH) => {
+                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
+                let sink: VdfsChangeSink = ctx
+                    .get(VDFS_SINK)
+                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
                 vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
-            VdfsRequest::Unwatch => {
+            Some(ACTION_VDFS_UNWATCH) => {
                 vdfs_unwatch_changes(PLUGIN_ID, path).await?;
-                Ok(VdfsResponse::Unit)
+                respond_empty()
             }
+            other => Err(PluginError::NotFound(format!(
+                "[chat] 未知 vdfs 动作：{other:?}"
+            ))),
         }
     }
 }
@@ -998,15 +1022,15 @@ impl Plugin for ChatPlugin {
         Self::metadata()
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(self)
-    }
-
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
+        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+            return self.handle_vdfs(&path, &ctx).await;
+        }
         Err(PluginError::NotFound(format!("[chat] 未知路由：{path}")))
     }
 }

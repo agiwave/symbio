@@ -43,15 +43,14 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
       assert(resp.body?.data != null, '网关应返回 Data 载荷');
       return resp.body.data;
     };
-    const root = dataOf(await cli.invoke('vdfs/root', {})).path;
+    const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root')).path;
     const mount = `${root.replace(/\/+$/, '')}/model`;
-    const before = dataOf(await cli.invoke('vdfs/list', { path: mount }));
+    const before = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'));
 
-    const result = dataOf(await cli.invoke('vdfs/action', {
-      path: mount,
-      action: 'test',
-      payload: { ...providerConfig(llm.port), skip_validation: true },
-    }));
+    const result = dataOf(await cli.vdfsInvoke(
+      mount,
+      'vdfs.action',
+      { action: 'test', payload: { ...providerConfig(llm.port), skip_validation: true } }));
     assertEq(result.ok, true, `草稿测试应通过（${result.message}）`);
     assert(result.message.includes('mock-model'), `回执应含模型名（${result.message}）`);
     assert(result.message.includes('openai_chat'), `回执应含协议（${result.message}）`);
@@ -60,22 +59,21 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
     assertEq(result.data?.api_protocol, 'openai_chat', '结构化回执应含协议');
     assert(Number.isInteger(result.data?.elapsed_ms) && result.data.elapsed_ms >= 0, '结构化回执应含非负耗时');
 
-    const after = dataOf(await cli.invoke('vdfs/list', { path: mount }));
+    const after = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'));
     assertEq(
       (after.items ?? []).map((item) => item.path),
       (before.items ?? []).map((item) => item.path),
       '测试草稿不得新建或改变 Provider 条目',
     );
 
-    const failed = dataOf(await cli.invoke('vdfs/action', {
-      path: mount,
-      action: 'test',
-      payload: { ...providerConfig(llm.port), api_protocol: 'not-a-protocol' },
-    }));
+    const failed = dataOf(await cli.vdfsInvoke(
+      mount,
+      'vdfs.action',
+      { action: 'test', payload: { ...providerConfig(llm.port), api_protocol: 'not-a-protocol' } }));
     assertEq(failed.ok, false, '无效协议应给出失败回执');
     assert(failed.message.includes('not-a-protocol'), '失败回执应保留原因');
     assertEq(failed.data, undefined, '失败回执不应伪装成测试成功数据');
-    const afterFailure = dataOf(await cli.invoke('vdfs/list', { path: mount }));
+    const afterFailure = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'));
     assertEq(
       (afterFailure.items ?? []).map((item) => item.path),
       (before.items ?? []).map((item) => item.path),

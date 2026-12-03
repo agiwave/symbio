@@ -3,7 +3,7 @@
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::{IntoPayload, PluginSimpleRequest};
 use tokio::sync::Notify;
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -32,8 +32,11 @@ impl Drop for TestDir {
     }
 }
 
-fn plugin_in(dir: &TestDir) -> ChatPlugin {
-    ChatPlugin::new(PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID), None)
+fn plugin_in(dir: &TestDir) -> Arc<ChatPlugin> {
+    Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        None,
+    ))
 }
 
 fn participant(id: &str, auto_join: bool, required: bool) -> ParticipantDescriptor {
@@ -67,70 +70,56 @@ async fn seed_room(plugin: &ChatPlugin, id: &str, members: Vec<Member>) {
         .unwrap();
 }
 
-fn vctx() -> VdfsContext {
-    let host: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    vdfs_context(&host)
+fn vctx() -> Arc<dyn PluginInvokeRequest> {
+    Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-async fn action(plugin: &ChatPlugin, path: &str, action: &str, payload: Value) -> Value {
-    plugin
-        .dispatch(
-            &vctx(),
-            path,
-            VdfsRequest::Action {
-                action: action.to_string(),
-                payload: Some(payload),
-            },
-        )
-        .await
-        .unwrap()
-        .into_action()
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+async fn vdfs(
+    plugin: &Arc<ChatPlugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+    payload: impl IntoPayload,
+) -> PluginInvokeResponse<PluginPayload> {
+    let plugin: Arc<dyn Plugin> = plugin.clone();
+    vdfs_call(&plugin, path, payload, ctx).await
+}
+
+async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Value) -> Value {
+    let result = vdfs(
+        plugin,
+        &vctx(),
+        path,
+        VdfsActionRequest {
+            action: action.to_string(),
+            payload: Some(payload),
+        },
+    )
+    .await
+    .unwrap();
+    payload_as::<VdfsActionResult>(result)
         .unwrap()
         .data
         .unwrap()
 }
 
-async fn send_error(plugin: &ChatPlugin, path: &str, payload: Value) -> String {
-    plugin
-        .dispatch(
-            &vctx(),
-            path,
-            VdfsRequest::Action {
-                action: "send".to_string(),
-                payload: Some(payload),
-            },
-        )
-        .await
-        .expect_err("发送应被拒绝")
-        .to_string()
+async fn send_error(plugin: &Arc<ChatPlugin>, path: &str, payload: Value) -> String {
+    vdfs(
+        plugin,
+        &vctx(),
+        path,
+        VdfsActionRequest {
+            action: "send".to_string(),
+            payload: Some(payload),
+        },
+    )
+    .await
+    .expect_err("发送应被拒绝")
+    .to_string()
 }
 
 struct FakeRouter {
     participants: Vec<ParticipantDescriptor>,
-}
-
-struct FakeRoot;
-
-#[async_trait]
-impl VdfsProvider for FakeRoot {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        _path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List {} => Ok(VdfsResponse::List(vec![
-                VdfsItem::new(VdfsNode::dir(
-                    "broken",
-                    "故障来源",
-                    VdfsAccess::LIST_TRAVERSE,
-                )),
-                VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
-            ])),
-            _ => Err(VdfsError::not_found("容器未实现该操作")),
-        }
-    }
 }
 
 #[async_trait]
@@ -139,15 +128,22 @@ impl Plugin for FakeRouter {
         PluginMeta::new("container", "测试容器")
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(Arc::new(FakeRoot))
-    }
-
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // 容器根的 vdfs.list（`source_names` 经 `vdfs_call` 发起）：回答资源清单
+        if ctx.payload_key().as_deref() == Some(VdfsListRequest::ACTION_KEY) {
+            return respond(&vec![
+                VdfsItem::new(VdfsNode::dir(
+                    "broken",
+                    "故障来源",
+                    VdfsAccess::LIST_TRAVERSE,
+                )),
+                VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
+            ]);
+        }
         match path.as_str() {
             "broken/participants/list" => Err(PluginError::InternalError("发现故障".into())),
             "profile/participants/list" => Ok(PluginPayload::new(&self.participants)),
@@ -164,27 +160,6 @@ impl Plugin for FakeRouter {
     }
 }
 
-struct FormerSourceRoot;
-
-#[async_trait]
-impl VdfsProvider for FormerSourceRoot {
-    async fn dispatch(
-        &self,
-        _ctx: &VdfsContext,
-        _path: &str,
-        req: VdfsRequest,
-    ) -> VdfsResult<VdfsResponse> {
-        match req {
-            VdfsRequest::List {} => Ok(VdfsResponse::List(vec![VdfsItem::new(VdfsNode::dir(
-                "former-source",
-                "已离开来源",
-                VdfsAccess::LIST_TRAVERSE,
-            ))])),
-            _ => Err(VdfsError::not_found("容器未实现该操作")),
-        }
-    }
-}
-
 struct FormerSourceRouter {
     deleted: std::sync::Mutex<Vec<String>>,
 }
@@ -195,15 +170,18 @@ impl Plugin for FormerSourceRouter {
         PluginMeta::new("container", "删除通知测试")
     }
 
-    fn get_vfs_provider(self: Arc<Self>) -> Option<Arc<dyn VdfsProvider>> {
-        Some(Arc::new(FormerSourceRoot))
-    }
-
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        if ctx.payload_key().as_deref() == Some(VdfsListRequest::ACTION_KEY) {
+            return respond(&vec![VdfsItem::new(VdfsNode::dir(
+                "former-source",
+                "已离开来源",
+                VdfsAccess::LIST_TRAVERSE,
+            ))]);
+        }
         if path == format!("former-source/{CHAT_ROOM_DELETED}") {
             self.deleted.lock().unwrap().push(path);
         }
@@ -257,10 +235,10 @@ async fn send_does_not_wait_for_source_notifications() {
         started: AtomicUsize::new(0),
         release: Notify::new(),
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(
         &plugin,
         "room",
@@ -297,25 +275,26 @@ async fn extension_write_reports_creation_and_overwrite() {
     let path = "room/participant_data/6d65/state.json";
 
     for (content, created) in [("第一次", true), ("第二次", false)] {
-        let response = plugin
-            .dispatch(
-                &VdfsContext::empty(),
+        let response = payload_as::<VdfsWriteResponse>(
+            vdfs(
+                &plugin,
+                &vctx(),
                 path,
-                VdfsRequest::Write {
+                VdfsWriteRequest {
                     content: VdfsContent::text(content),
                 },
             )
             .await
-            .unwrap()
-            .into_write()
-            .unwrap();
+            .unwrap(),
+        )
+        .unwrap();
         assert_eq!(response.created, created);
-        let stored = plugin
-            .dispatch(&VdfsContext::empty(), path, VdfsRequest::Read)
-            .await
-            .unwrap()
-            .into_read()
-            .unwrap();
+        let stored = payload_as::<VdfsContent>(
+            vdfs(&plugin, &vctx(), path, ACTION_VDFS_READ)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(stored.text.as_deref(), Some(content));
     }
 }
@@ -326,10 +305,10 @@ async fn deleting_room_notifies_sources_that_are_no_longer_members() {
     let router = Arc::new(FormerSourceRouter {
         deleted: std::sync::Mutex::new(Vec::new()),
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(
         &plugin,
         "room",
@@ -344,10 +323,14 @@ async fn deleting_room_notifies_sources_that_are_no_longer_members() {
         .retain(|member| member.principal.id != "former");
     plugin.store.save_room(&file).await.unwrap();
 
-    plugin
-        .dispatch(&vctx(), "room", VdfsRequest::Delete { recursive: true })
-        .await
-        .unwrap();
+    vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         while router.deleted.lock().unwrap().is_empty() {
             tokio::task::yield_now().await;
@@ -369,10 +352,10 @@ async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
     let router = Arc::new(FakeRouter {
         participants: vec![participant("me", true, true)],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
 
     let result = action(&plugin, "", "create", json!({})).await;
     let id = result["id"].as_str().unwrap();
@@ -388,10 +371,10 @@ async fn auto_title_uses_max_existing_number_not_room_count() {
     let router = Arc::new(FakeRouter {
         participants: vec![participant("me", true, true)],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
 
     seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
     let mut renamed = plugin.store.load_room("r1").await.unwrap();
@@ -422,10 +405,10 @@ async fn auto_title_ignores_user_named_rooms() {
     let router = Arc::new(FakeRouter {
         participants: vec![participant("me", true, true)],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
 
     let result = action(&plugin, "", "create", json!({})).await;
@@ -443,10 +426,10 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
             participant("auto", true, false),
         ],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     let created = action(&plugin, "", "create", json!({})).await;
     let id = created["id"].as_str().unwrap();
 
@@ -492,10 +475,10 @@ async fn create_room_selects_auto_join_and_requested_members() {
             participant("auto", true, false),
         ],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
 
     let result = action(
         &plugin,
@@ -522,29 +505,30 @@ async fn create_room_selects_auto_join_and_requested_members() {
     assert!(file.members[0].required && !file.members[0].removable);
     assert!(!file.members[1].required && file.members[1].removable);
 
-    let listed = plugin
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+    let listed = payload_as::<Vec<VdfsItem>>(
+        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].node.name, id);
 
-    let written = plugin
-        .dispatch(
+    let written = payload_as::<VdfsWriteResponse>(
+        vdfs(
+            &plugin,
             &vctx(),
             "",
-            VdfsRequest::Write {
+            VdfsWriteRequest {
                 content: VdfsContent::text(
                     json!({ "id": "written-room", "title": "写入创建", "members": [] }).to_string(),
                 ),
             },
         )
         .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+        .unwrap(),
+    )
+    .unwrap();
     assert!(written.created);
     assert_eq!(
         plugin
@@ -669,18 +653,18 @@ async fn progress_round_trips_and_rejects_non_members() {
     assert_eq!(updated.text, "完成");
     assert!(updated.detail_ref.is_empty());
 
-    let error = plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room",
-            VdfsRequest::Action {
-                action: "progress".to_string(),
-                payload: Some(json!({ "principal_id": "outsider", "status": "idle" })),
-            },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(error, VdfsError::Forbidden(_)));
+    let error = vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        VdfsActionRequest {
+            action: "progress".to_string(),
+            payload: Some(json!({ "principal_id": "outsider", "status": "idle" })),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, PluginError::Forbidden(_)));
     assert!(plugin
         .store
         .load_progress("room", "outsider")
@@ -779,84 +763,83 @@ async fn delete_room_removes_messages_progress_and_listing() {
     )
     .await;
 
-    let error = plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room",
-            VdfsRequest::Delete { recursive: false },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(error, VdfsError::Invalid(_)));
-    let error = plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room/messages",
-            VdfsRequest::Delete { recursive: true },
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(error, VdfsError::Forbidden(_)));
+    let error = vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        VdfsDeleteRequest { recursive: false },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, PluginError::ValidationError(_)));
+    let error = vdfs(
+        &plugin,
+        &vctx(),
+        "room/messages",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, PluginError::Forbidden(_)));
     for path in [".", ".."] {
-        let error = plugin
-            .dispatch(
-                &VdfsContext::empty(),
-                path,
-                VdfsRequest::Delete { recursive: true },
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(error, VdfsError::Forbidden(_)));
+        let error = vdfs(
+            &plugin,
+            &vctx(),
+            path,
+            VdfsDeleteRequest { recursive: true },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, PluginError::Forbidden(_)));
     }
 
-    plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room",
-            VdfsRequest::Delete { recursive: true },
-        )
-        .await
-        .unwrap();
+    vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        VdfsDeleteRequest { recursive: true },
+    )
+    .await
+    .unwrap();
     assert!(!plugin.store.root().join("room").exists());
-    assert!(plugin
-        .dispatch(&VdfsContext::empty(), "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
-        .is_empty());
-    assert!(plugin
-        .dispatch(&VdfsContext::empty(), "room/room.json", VdfsRequest::Read)
-        .await
-        .is_err());
-    assert!(plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room/participant_data/6d65/progress.json",
-            VdfsRequest::Write {
-                content: VdfsContent::text("{}"),
-            },
-        )
+    assert!(payload_as::<Vec<VdfsItem>>(
+        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+            .await
+            .unwrap()
+    )
+    .unwrap()
+    .is_empty());
+    assert!(vdfs(&plugin, &vctx(), "room/room.json", ACTION_VDFS_READ)
         .await
         .is_err());
-    assert!(plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room",
-            VdfsRequest::Write {
-                content: VdfsContent::text(json!({ "title": "重建", "members": [] }).to_string(),),
-            },
-        )
-        .await
-        .is_err());
-    assert!(plugin
-        .dispatch(
-            &VdfsContext::empty(),
-            "room/participant_data/6d65",
-            VdfsRequest::Mkdir,
-        )
-        .await
-        .is_err());
+    assert!(vdfs(
+        &plugin,
+        &vctx(),
+        "room/participant_data/6d65/progress.json",
+        VdfsWriteRequest {
+            content: VdfsContent::text("{}"),
+        },
+    )
+    .await
+    .is_err());
+    assert!(vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        VdfsWriteRequest {
+            content: VdfsContent::text(json!({ "title": "重建", "members": [] }).to_string(),),
+        },
+    )
+    .await
+    .is_err());
+    assert!(vdfs(
+        &plugin,
+        &vctx(),
+        "room/participant_data/6d65",
+        ACTION_VDFS_MKDIR,
+    )
+    .await
+    .is_err());
     assert!(!plugin.store.root().join("room").exists());
 }
 
@@ -877,7 +860,7 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         assert!(!safe_segment(id));
         let error = plugin
             .create_room(
-                &VdfsContext::empty(),
+                &vctx(),
                 CreateRoomRequest {
                     id: Some(id.to_string()),
                     title: "非法".into(),
@@ -891,30 +874,78 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
             "标识 {id:?} 必须被拒绝"
         );
     }
-    for (path, request) in [
-        (
-            "room/participant_data/../outside.txt",
-            VdfsRequest::Write {
-                content: VdfsContent::text("overwrite"),
-            },
-        ),
-        (
-            "room/participant_data/..\\outside.txt",
-            VdfsRequest::Write {
-                content: VdfsContent::text("overwrite"),
-            },
-        ),
-        ("room/participant_data/../outside.txt", VdfsRequest::Read),
-        ("room/participant_data/../outside.txt", VdfsRequest::Stat),
-        ("room/participant_data/..", VdfsRequest::Mkdir),
-        ("../outside.txt", VdfsRequest::Delete { recursive: true }),
+    for path in [
+        "room/participant_data/../outside.txt",
+        "room/participant_data/..\\outside.txt",
     ] {
-        let error = plugin
-            .dispatch(&VdfsContext::empty(), path, request)
+        let error = vdfs(
+            &plugin,
+            &vctx(),
+            path,
+            VdfsWriteRequest {
+                content: VdfsContent::text("overwrite"),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                PluginError::ValidationError(_) | PluginError::Forbidden(_)
+            ),
+            "路径 {path:?} 必须被拒绝，实际为 {error:?}"
+        );
+    }
+    for path in ["room/participant_data/../outside.txt"] {
+        let error = vdfs(&plugin, &vctx(), path, ACTION_VDFS_READ)
             .await
             .unwrap_err();
         assert!(
-            matches!(error, VdfsError::Invalid(_) | VdfsError::Forbidden(_)),
+            matches!(
+                error,
+                PluginError::ValidationError(_) | PluginError::Forbidden(_)
+            ),
+            "路径 {path:?} 必须被拒绝，实际为 {error:?}"
+        );
+    }
+    for path in ["room/participant_data/../outside.txt"] {
+        let error = vdfs(&plugin, &vctx(), path, ACTION_VDFS_STAT)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                PluginError::ValidationError(_) | PluginError::Forbidden(_)
+            ),
+            "路径 {path:?} 必须被拒绝，实际为 {error:?}"
+        );
+    }
+    for path in ["room/participant_data/.."] {
+        let error = vdfs(&plugin, &vctx(), path, ACTION_VDFS_MKDIR)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                PluginError::ValidationError(_) | PluginError::Forbidden(_)
+            ),
+            "路径 {path:?} 必须被拒绝，实际为 {error:?}"
+        );
+    }
+    for path in ["../outside.txt"] {
+        let error = vdfs(
+            &plugin,
+            &vctx(),
+            path,
+            VdfsDeleteRequest { recursive: true },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                PluginError::ValidationError(_) | PluginError::Forbidden(_)
+            ),
             "路径 {path:?} 必须被拒绝，实际为 {error:?}"
         );
     }
@@ -1006,11 +1037,7 @@ async fn root_stat_never_discovers_participants() {
     // `Err(内部错误)`，而不是悄悄把合成路径拖进递归。
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
-    let node = plugin
-        .dispatch(&vctx(), "", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
+    let node = payload_as::<VdfsNode>(vdfs(&plugin, &vctx(), "", ACTION_VDFS_STAT).await.unwrap())
         .unwrap();
     let new_type = node.new_type.expect("根必须声明可新建类型");
     // **点「新建」直接落成**：群聊没有要先填的东西，标题由 provider 自动生成，
@@ -1027,10 +1054,10 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
     let router = Arc::new(FakeRouter {
         participants: vec![participant("me", true, true)],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(
         &plugin,
         "room",
@@ -1040,12 +1067,12 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
 
     action(&plugin, "", "create", json!({ "title": "" })).await;
 
-    let rooms = plugin
-        .dispatch(&vctx(), "", VdfsRequest::List {})
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+    let rooms = payload_as::<Vec<VdfsItem>>(
+        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     let titles: Vec<&str> = rooms.iter().map(|item| item.node.title.as_str()).collect();
     assert_eq!(
         titles.len(),
@@ -1065,11 +1092,7 @@ async fn the_room_is_a_workspace_resource_without_a_save_action() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
 
-    let root = plugin
-        .dispatch(&vctx(), "", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
+    let root = payload_as::<VdfsNode>(vdfs(&plugin, &vctx(), "", ACTION_VDFS_STAT).await.unwrap())
         .unwrap();
     let new_type = root.new_type.expect("根必须声明可新建类型");
     // 「点一下即落成」是新建的**形态**判据：群聊没有要先填的东西，摆草稿页只是把
@@ -1087,12 +1110,12 @@ async fn the_room_is_a_workspace_resource_without_a_save_action() {
         vec![Member::from(participant("me", true, true))],
     )
     .await;
-    let node = plugin
-        .dispatch(&vctx(), "room", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
-        .unwrap();
+    let node = payload_as::<VdfsNode>(
+        vdfs(&plugin, &vctx(), "room", ACTION_VDFS_STAT)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(node.ext.as_deref(), Some("room"), "房间是工作区资源");
     assert!(node.access.read && node.access.write, "房间条目应可读写");
 
@@ -1132,10 +1155,10 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
             participant("optional", false, false),
         ],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(
         &plugin,
         "room",
@@ -1150,12 +1173,12 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
     )
     .await;
 
-    let content = plugin
-        .dispatch(&vctx(), "room", VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap();
+    let content = payload_as::<VdfsContent>(
+        vdfs(&plugin, &vctx(), "room", ACTION_VDFS_READ)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(value["room"]["title"], "测试房间");
     assert_eq!(value["messages"][0]["text"], "第一条");
@@ -1181,17 +1204,17 @@ async fn room_read_survives_a_broken_participant_source() {
     let router = Arc::new(FakeRouter {
         participants: Vec::new(),
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(&plugin, "room", Vec::new()).await;
-    let content = plugin
-        .dispatch(&vctx(), "room", VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap();
+    let content = payload_as::<VdfsContent>(
+        vdfs(&plugin, &vctx(), "room", ACTION_VDFS_READ)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(value["room"]["title"], "测试房间");
     assert!(value["participants"].as_array().is_some(), "降级为空候选");
@@ -1206,10 +1229,10 @@ async fn room_address_write_updates_title_and_members() {
             participant("optional", false, false),
         ],
     });
-    let plugin = ChatPlugin::new(
+    let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    );
+    ));
     seed_room(
         &plugin,
         "room",
@@ -1217,20 +1240,21 @@ async fn room_address_write_updates_title_and_members() {
     )
     .await;
 
-    let written = plugin
-        .dispatch(
+    let written = payload_as::<VdfsWriteResponse>(
+        vdfs(
+            &plugin,
             &vctx(),
             "room",
-            VdfsRequest::Write {
+            VdfsWriteRequest {
                 content: VdfsContent::text(
                     json!({ "title": "改过的房间", "members": ["me", "optional"] }).to_string(),
                 ),
             },
         )
         .await
-        .unwrap()
-        .into_write()
-        .unwrap();
+        .unwrap(),
+    )
+    .unwrap();
     assert!(!written.created);
     let file = plugin.store.load_room("room").await.unwrap();
     assert_eq!(file.room.title, "改过的房间");
@@ -1254,13 +1278,10 @@ async fn room_address_write_updates_title_and_members() {
 /// 一张 1×1 PNG 的 base64：内容不重要，重要的是「原样去、原样回」。
 const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-async fn read_workspace(plugin: &ChatPlugin, room: &str) -> Value {
-    let content = plugin
-        .dispatch(&vctx(), room, VdfsRequest::Read)
-        .await
-        .unwrap()
-        .into_read()
-        .unwrap();
+async fn read_workspace(plugin: &Arc<ChatPlugin>, room: &str) -> Value {
+    let content =
+        payload_as::<VdfsContent>(vdfs(plugin, &vctx(), room, ACTION_VDFS_READ).await.unwrap())
+            .unwrap();
     serde_json::from_str(content.text.as_deref().unwrap()).unwrap()
 }
 
@@ -1299,30 +1320,32 @@ async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_re
     assert!(image["size"].as_u64().unwrap() > 0);
 
     // 按引用读回来的是同一份字节：二进制通道原样交回，不猜类型
-    let content = plugin
-        .dispatch(
+    let content = payload_as::<VdfsContent>(
+        vdfs(
+            &plugin,
             &vctx(),
             "room/attachments/00000000000000000001-0.png",
-            VdfsRequest::Read,
+            ACTION_VDFS_READ,
         )
         .await
-        .unwrap()
-        .into_read()
-        .unwrap();
+        .unwrap(),
+    )
+    .unwrap();
     assert!(content.binary);
     assert_eq!(content.b64.as_deref(), Some(PNG_B64));
 
     // 图片目录列得出来（房间是目录，藏在里面的文件不该是黑洞），但不可写
-    let listed = plugin
-        .dispatch(
+    let listed = payload_as::<Vec<VdfsItem>>(
+        vdfs(
+            &plugin,
             &vctx(),
             &format!("room/{}", crate::store::ATTACHMENTS_DIR),
-            VdfsRequest::List {},
+            VdfsListRequest::default(),
         )
         .await
-        .unwrap()
-        .into_list()
-        .unwrap();
+        .unwrap(),
+    )
+    .unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].node.name, "00000000000000000001-0.png");
 }
@@ -1346,24 +1369,24 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
     let reject = |payload: Value| {
         let plugin = &plugin;
         async move {
-            plugin
-                .dispatch(
-                    &vctx(),
-                    "/room",
-                    VdfsRequest::Action {
-                        action: "send".to_string(),
-                        payload: Some(payload),
-                    },
-                )
-                .await
-                .unwrap_err()
+            vdfs(
+                plugin,
+                &vctx(),
+                "/room",
+                VdfsActionRequest {
+                    action: "send".to_string(),
+                    payload: Some(payload),
+                },
+            )
+            .await
+            .unwrap_err()
         }
     };
 
     // 空消息（既没字也没图）不是消息
     assert!(matches!(
         reject(json!({ "text": "  " })).await,
-        VdfsError::Invalid(_)
+        PluginError::ValidationError(_)
     ));
     // 只收图片：其它 MIME 一律拒
     assert!(matches!(
@@ -1372,7 +1395,7 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
             "images": [{ "mime": "text/plain", "b64": PNG_B64 }],
         }))
         .await,
-        VdfsError::Invalid(_)
+        PluginError::ValidationError(_)
     ));
     // 超过条数上限
     let too_many: Vec<Value> = (0..MAX_IMAGES + 1)
@@ -1380,7 +1403,7 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
         .collect();
     assert!(matches!(
         reject(json!({ "text": "", "images": too_many })).await,
-        VdfsError::Invalid(_)
+        PluginError::ValidationError(_)
     ));
 }
 
@@ -1412,11 +1435,7 @@ fn required_members_are_never_reported_as_removable() {
 async fn the_room_list_is_a_flat_list_not_a_tree() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
-    let node = plugin
-        .dispatch(&vctx(), "", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
+    let node = payload_as::<VdfsNode>(vdfs(&plugin, &vctx(), "", ACTION_VDFS_STAT).await.unwrap())
         .unwrap();
     assert!(node.access.list, "要能列房间");
     assert!(node.access.write, "要能新建房间");
@@ -1443,12 +1462,12 @@ async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() 
 
     action(&plugin, "room", "send", json!({ "text": "开会了" })).await;
 
-    let node = plugin
-        .dispatch(&vctx(), "room", VdfsRequest::Stat)
-        .await
-        .unwrap()
-        .into_stat()
-        .unwrap();
+    let node = payload_as::<VdfsNode>(
+        vdfs(&plugin, &vctx(), "room", ACTION_VDFS_STAT)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     // 老房间文件没有 `updated_at` 时退回创建时间；发过消息就必须是那条消息的时间
     assert!(
         node.updated_at.unwrap() >= before.created_at,

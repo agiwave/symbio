@@ -260,11 +260,12 @@ const DYNAMIC_NAMESPACES = new Set(['local', 'web', 'vdfs', 'composite', 'worker
  *
  * - `parse_path(` —— 容器按子插件名分发（`composite`）；
  * - `.find(|t| t.name() ==` —— 按已注册工具名分发（`local` / `web`）；
- * - `VDFS_OPS` —— 按 13 个操作的常量表校验后分发（`vdfs`）。
+ * - `normalize_addr(` —— 地址归一后按动作标记分发（`vdfs`：地址在 path，
+ *   动作在 `metadata.action`，没有可枚举的静态臂）。
  *
  * 与「恒 `Err`」区分开很重要：把 `local` 判成死路由会让审计立刻失去可信度。
  */
-const DYNAMIC_DISPATCH = /parse_path\(|\.find\(\|t\| t\.name\(\)|VDFS_OPS/
+const DYNAMIC_DISPATCH = /parse_path\(|\.find\(\|t\| t\.name\(\)|normalize_addr\(/
 
 // ── 插件事实提取 ─────────────────────────────────────────────────────────
 const PLUGINS_DIR = path.join(repoRoot, 'crates')
@@ -1503,7 +1504,7 @@ for (const abs of VOCAB_MD_FILES) {
 // ① 名 ↔ 值：`ROUTE_VDFS_WATCH` 的值必须是 `"vdfs/watch"`。名字是调用方
 //    唯一读得见的线索：名字说 A、值说 B 时，读代码的人会照着名字拼出一条不存在的地址，
 //    而编译与测试都不会响。
-// ② 值真实存在：值必须落在 `dispatchableRoutes`（`route()` 的静态臂 ∪ `VDFS_OPS`）。
+// ② 值真实存在：值必须落在 `dispatchableRoutes`（各插件 `route()` 的静态臂）。
 //    `AGENT_CHAT`（幽灵常量）与 `"agent/chat"`（少一截的真实路由）都以「登记了一条
 //    没人能到达的地址」的形态存在过。E-005 明确**跳过常量定义行**——定义行就是那条地址
 //    的真相源，拿自己判自己必然假阳性——所以值的真实性此前无人看。
@@ -1532,7 +1533,7 @@ const ROUTE_MODULE = routeConstPath(repoRoot)
         'error',
         rel(ROUTE_MODULE),
         decl.line,
-        `"${decl.value}" 不是任何插件的分发目标：既不是 \`route()\` 的臂，也不在 \`VDFS_OPS\` 里` +
+        `"${decl.value}" 不是任何插件的分发目标：它不在任何插件 \`route()\` 的静态臂里` +
           `（动态分发的地址请写 \`plugin-entry-allow E-012: <运行期来源>\`）`,
       )
     }
