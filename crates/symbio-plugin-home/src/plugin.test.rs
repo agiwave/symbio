@@ -103,27 +103,6 @@ async fn concurrent_workspace_updates_and_flush_keep_disk_and_memory_consistent(
     }
 }
 
-// ---- 路由原语 ----
-
-/// `parse_path` 把路径切成「子插件名 + 剩余路径」：前导斜杠可省，无分隔符时剩余为空串。
-/// 返回 `None` 即"没有名字可用"——调用方据此走 worker 兜底而不是误转发。
-#[test]
-fn parse_path_splits_name_and_rest() {
-    assert_eq!(
-        HomePlugin::parse_path("/agent/host"),
-        Some(("agent", "host"))
-    );
-    assert_eq!(
-        HomePlugin::parse_path("agent/host"),
-        Some(("agent", "host"))
-    );
-    assert_eq!(HomePlugin::parse_path("/agent"), Some(("agent", "")));
-    assert_eq!(HomePlugin::parse_path("agent"), Some(("agent", "")));
-    assert_eq!(HomePlugin::parse_path("/agent/"), Some(("agent", "")));
-    assert_eq!(HomePlugin::parse_path("/"), None);
-    assert_eq!(HomePlugin::parse_path(""), None);
-}
-
 /// 首次启动给一个"可写的空壳"；重复调用幂等，且**已有值不得被覆盖**。
 #[test]
 fn ensure_defaults_is_idempotent_and_preserves_existing() {

@@ -56,17 +56,6 @@ impl Composite {
         Self { registry, vdfs }
     }
 
-    fn parse_path(path: &str) -> Option<(&str, &str)> {
-        let path = path.trim_start_matches('/');
-        if path.is_empty() {
-            return None;
-        }
-        match path.find('/') {
-            Some(idx) => Some((&path[..idx], &path[idx + 1..])),
-            None => Some((path, "")),
-        }
-    }
-
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         // 子插件的父引用要指向**本容器自己**，而它在 `Arc::new_cyclic` 之前还不存在
@@ -154,7 +143,9 @@ impl Plugin for Composite {
         }
 
         // 其余：协议路由的纯转发
-        if let Some((name, rest)) = Self::parse_path(path) {
+        let forward_path = path.trim_start_matches('/');
+        let (name, rest) = forward_path.split_once('/').unwrap_or((forward_path, ""));
+        if !name.is_empty() {
             // 快照取完即释放锁——随后要走 `await`（子插件路由），持锁跨 await
             // 会让一次慢请求阻塞整个容器。
             let plugin_opt = lock_read(self.registry.instances()).get(name).cloned();

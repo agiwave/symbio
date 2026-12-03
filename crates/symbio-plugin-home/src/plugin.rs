@@ -433,18 +433,6 @@ impl HomePlugin {
         plugin_info!("home", "配置已持久化至: {}", dir.config_path().display());
         Ok(())
     }
-
-    /// 解析路径，返回 (子插件名, 剩余路径)
-    fn parse_path(path: &str) -> Option<(&str, &str)> {
-        let path = path.trim_start_matches('/');
-        if path.is_empty() {
-            return None;
-        }
-        match path.find('/') {
-            Some(idx) => Some((&path[..idx], &path[idx + 1..])),
-            None => Some((path, "")),
-        }
-    }
 }
 
 impl Default for HomePlugin {
@@ -551,7 +539,9 @@ impl Plugin for HomePlugin {
             _ => {}
         }
 
-        if let Some((name, rest)) = Self::parse_path(path) {
+        let forward_path = path.trim_start_matches('/');
+        let (name, rest) = forward_path.split_once('/').unwrap_or((forward_path, ""));
+        if !name.is_empty() {
             let plugin_opt = {
                 let instances = self.instances.read().await;
                 instances.get(name).cloned()

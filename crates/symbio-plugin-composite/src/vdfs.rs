@@ -107,15 +107,6 @@ fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
     }
 }
 
-/// 拆分树内路径：`(首段, 其余)`；根（空路径）返回 `None`
-fn split_first(path: &str) -> Option<(&str, &str)> {
-    match path.find('/') {
-        Some(i) => Some((&path[..i], &path[i + 1..])),
-        None if path.is_empty() => None,
-        None => Some((path, "")),
-    }
-}
-
 /// 子树内全路径 = `<子目录>/…`；任一段为空则跳过（不产生空段或多余分隔符）
 fn child_path(dir: &str, rel: &str) -> String {
     match (dir.is_empty(), rel.is_empty()) {
@@ -248,10 +239,11 @@ impl CompositeVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let Some((name, rest)) = split_first(path) else {
+        if path.is_empty() {
             // `handle` 已把空地址分给 `handle_root`；走到这里是调用链被改坏。
             return Err(VdfsError::invalid("空地址不是子挂载").into());
-        };
+        }
+        let (name, rest) = path.split_once('/').unwrap_or((path, ""));
 
         // 快照取完即释放锁——随后要走 `await`（子插件路由），持锁跨 await
         // 会让一次慢请求阻塞整个容器。
