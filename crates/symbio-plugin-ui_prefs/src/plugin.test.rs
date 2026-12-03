@@ -1,10 +1,11 @@
 //! `plugin.rs` 的单元测试 —— 配置挂载点读写、落盘与隐藏属性。
 
 use super::*;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsListRequest, VdfsWriteRequest, PLUGIN_FILE,
-    VDFS_CALLER,
+    PluginSimpleRequest, VdfsCaller, VdfsContent, PLUGIN_FILE, VDFS_CALLER,
 };
 use tempfile::TempDir;
 
@@ -44,7 +45,7 @@ async fn mount_serves_the_config_document() {
     let p = plugin(&tmp, UiPrefsConfig::default());
 
     let nodes = payload_as::<Vec<VdfsItem>>(
-        vdfs(&p, &vctx(), "", VdfsListRequest::default())
+        vdfs(&p, &vctx(), "", vdfs_list::Request::default())
             .await
             .unwrap(),
     )
@@ -69,7 +70,7 @@ async fn write_updates_slot_and_persists() {
     value["font_size"] = serde_json::json!("large");
     value["volume"] = serde_json::json!(0.8);
     let content = VdfsContent::text(value.to_string()).with_mime("application/json");
-    vdfs(&p, &ctx, PLUGIN_FILE, VdfsWriteRequest { content })
+    vdfs(&p, &ctx, PLUGIN_FILE, vdfs_write::Request { content })
         .await
         .unwrap();
 
@@ -84,12 +85,15 @@ async fn write_updates_slot_and_persists() {
         "配置必须落盘，重启后可重建权威值"
     );
 
-    let text =
-        payload_as::<VdfsContent>(vdfs(&p, &ctx, PLUGIN_FILE, ACTION_VDFS_READ).await.unwrap())
-            .unwrap()
-            .as_text()
-            .unwrap_or_default()
-            .to_string();
+    let text = payload_as::<VdfsContent>(
+        vdfs(&p, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY)
+            .await
+            .unwrap(),
+    )
+    .unwrap()
+    .as_text()
+    .unwrap_or_default()
+    .to_string();
     assert!(text.contains("\"dark\""));
     assert!(text.contains("\"large\""));
 }
@@ -107,7 +111,7 @@ async fn config_mutation_requires_a_trusted_manager() {
             &p,
             &host,
             PLUGIN_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(r#"{"theme":"dark"}"#),
             },
         )
@@ -134,7 +138,7 @@ async fn invalid_write_is_rejected() {
     let mut value = serde_json::to_value(UiPrefsConfig::default()).unwrap();
     value["theme"] = serde_json::json!("neon");
     let content = VdfsContent::text(value.to_string()).with_mime("application/json");
-    assert!(vdfs(&p, &ctx, PLUGIN_FILE, VdfsWriteRequest { content })
+    assert!(vdfs(&p, &ctx, PLUGIN_FILE, vdfs_write::Request { content })
         .await
         .is_err());
     assert_eq!(p.config.read().await.theme, "light");

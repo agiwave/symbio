@@ -3,10 +3,10 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_root;
 
-use symbio_plugin_api::{
-    payload_as, PluginSimpleRequest, VdfsListRequest, VdfsListResponse, ACTION_VDFS_ROOT,
-};
+use symbio_plugin_api::{payload_as, PluginSimpleRequest};
 
 fn build_plugin() -> Arc<dyn Plugin> {
     VdfsPlugin::build(Arc::new(PluginSimpleRequest::new(None, None)))
@@ -47,9 +47,9 @@ async fn route_unknown_path_is_not_found() {
 async fn list_vdfs_root_without_parent_is_empty() {
     let ctx = ctx_with_path();
     // 进入地址空间：`vdfs` + `vdfs.root` 动作——不给地址，回包里的 `path` 即根地址
-    ctx.set_payload(ACTION_VDFS_ROOT).unwrap();
+    ctx.set_payload(vdfs_root::ACTION_KEY).unwrap();
     let resp = build_plugin().route(String::new(), ctx).await.unwrap();
-    let data = payload_as::<VdfsListResponse>(resp).unwrap();
+    let data = payload_as::<vdfs_list::Response>(resp).unwrap();
     assert_eq!(data.path, VDFS_ADDR_ROOT);
     assert!(data.items.is_empty());
 }
@@ -60,7 +60,7 @@ async fn list_vdfs_root_without_parent_is_empty() {
 #[tokio::test]
 async fn list_unknown_dir_is_not_found_even_without_a_container() {
     let ctx = ctx_with_path();
-    ctx.set_payload(VdfsListRequest::default()).unwrap();
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let err = build_plugin()
         .route(".vdfsv2/nope".to_string(), ctx)
         .await

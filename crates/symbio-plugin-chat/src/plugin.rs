@@ -12,11 +12,19 @@ use symbio_plugin_api::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, DetailAction,
     DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, RoomNotice,
-    VdfsAccess, VdfsActionResult, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
-    VdfsListRequest, VdfsNewType, VdfsNode, VdfsResult, VdfsWriteResponse, ACTION_VDFS_MKDIR,
-    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
+    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNewType,
+    VdfsNode, VdfsResult, VDFS_SINK,
 };
-use symbio_plugin_api::{VdfsActionRequest, VdfsDeleteRequest, VdfsWriteRequest};
+
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use tokio::sync::Mutex;
 
 const PLUGIN_ID: &str = "chat";
@@ -107,7 +115,7 @@ impl ChatPlugin {
             .as_ref()
             .and_then(Weak::upgrade)
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
-        let response = vdfs_call(&router, "", VdfsListRequest::default(), host)
+        let response = vdfs_call(&router, "", vdfs_list::Request::default(), host)
             .await
             .map_err(plugin_error_as_vdfs)?;
         let items = payload_as::<Vec<VdfsItem>>(response)?;
@@ -165,7 +173,7 @@ impl ChatPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         request: CreateRoomRequest,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         // **标题自动生成**：新建不问名字（群聊没有需要先填的字段），由 provider
         // 起一个能认出来是「第几个」的名字；用户随时能在头部就地重命名。
         // 显式给了标题（老客户端 / 改名）仍按 1 到 80 字符校验。
@@ -205,7 +213,7 @@ impl ChatPlugin {
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, &file.room.id);
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             name: Some(file.room.id),
             created: true,
         })
@@ -244,7 +252,7 @@ impl ChatPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
         request: CreateRoomRequest,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         let title = request.title.trim().to_string();
         if title.is_empty() || title.chars().count() > 80 {
             return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
@@ -263,7 +271,7 @@ impl ChatPlugin {
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             name: None,
             created: false,
         })
@@ -459,7 +467,7 @@ impl ChatPlugin {
         path: &str,
         action: &str,
         payload: Option<&Value>,
-    ) -> VdfsResult<VdfsActionResult> {
+    ) -> VdfsResult<vdfs_action::Response> {
         let payload = payload.cloned().unwrap_or_else(|| json!({}));
         let result = match (path, action) {
             ("", "create") => {
@@ -578,7 +586,7 @@ impl ChatPlugin {
             }
             _ => return Err(VdfsError::not_found(format!("未知群聊动作：{action}"))),
         };
-        Ok(VdfsActionResult {
+        Ok(vdfs_action::Response {
             action: action.to_string(),
             ok: true,
             message: "操作成功".to_string(),
@@ -841,7 +849,7 @@ impl ChatPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         if path == ROOT_FILE {
             let value: Value =
                 serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
@@ -880,7 +888,7 @@ impl ChatPlugin {
                 )
                 .await?;
                 vdfs_notify_change(PLUGIN_ID, path);
-                Ok(VdfsWriteResponse {
+                Ok(vdfs_write::Response {
                     name: None,
                     created,
                 })
@@ -901,11 +909,11 @@ impl ChatPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list(ctx, path).await?),
-            Some(ACTION_VDFS_STAT) => respond(&self.stat(ctx, path).await?),
-            Some(ACTION_VDFS_READ) => respond(&self.read(ctx, path).await?),
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list(ctx, path).await?),
+            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat(ctx, path).await?),
+            Some(vdfs_read::ACTION_KEY) => respond(&self.read(ctx, path).await?),
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
                 if path.contains('/') {
@@ -917,8 +925,8 @@ impl ChatPlugin {
                 let response = self.write(ctx, path, &req.content).await?;
                 respond(&response)
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
-                let req: VdfsDeleteRequest = ctx.payload().unwrap_or_default();
+            Some(vdfs_delete::Request::ACTION_KEY) => {
+                let req: vdfs_delete::Request = ctx.payload().unwrap_or_default();
                 if !req.recursive {
                     return Err(VdfsError::invalid("删除群聊必须递归删除").into());
                 }
@@ -961,7 +969,7 @@ impl ChatPlugin {
                 }
                 respond_empty()
             }
-            Some(ACTION_VDFS_MKDIR) => {
+            Some(vdfs_mkdir::ACTION_KEY) => {
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
                 let mut segments = path.split('/');
@@ -984,8 +992,8 @@ impl ChatPlugin {
                 vdfs_notify_change(PLUGIN_ID, path);
                 respond_empty()
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req: VdfsActionRequest = ctx.payload().unwrap_or_default();
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req: vdfs_action::Request = ctx.payload().unwrap_or_default();
                 let lock = self.room_lock(path).await;
                 let _guard = lock.lock().await;
                 let response = self
@@ -997,7 +1005,7 @@ impl ChatPlugin {
                 }
                 respond(&response)
             }
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
@@ -1005,7 +1013,7 @@ impl ChatPlugin {
                 vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID, path).await?;
                 respond_empty()
             }

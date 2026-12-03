@@ -74,17 +74,21 @@ use symbio_plugin_api::{
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest,
     Registry, CONFIGURABLE_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
-use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption};
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
-    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
-    ACTION_VDFS_STAT, NODE_KEY_ICON, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS,
-    VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
-    VDFS_PLUGIN_PROVIDER_FIELD, VDFS_SINK,
+    vdfs_action, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, NODE_KEY_ICON, VDFS_CALLER, VDFS_EXT_FORM,
+    VDFS_PARENT_ADDR, VDFS_SINK,
 };
+use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption};
 
 use symbio_plugin_api::collectors::new_registry;
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 
 /// 容器的 VDFS（包含子目录列表的组合视图，见模块文档）
 pub struct CompositeVdfs {
@@ -144,7 +148,7 @@ impl CompositeVdfs {
         // ——于是这个半成品永远删不掉。注册表自己既能处理未挂载的目录，也能给出
         // 「必需插件不可删」的准确理由，直接交给它。
         let name = path.trim_matches('/');
-        if ctx.payload_key().as_deref() == Some(VdfsDeleteRequest::ACTION_KEY)
+        if ctx.payload_key().as_deref() == Some(vdfs_delete::Request::ACTION_KEY)
             && !name.is_empty()
             && !name.contains('/')
         {
@@ -169,7 +173,7 @@ impl CompositeVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
             // 列子挂载目录：探测合成（`vdfs.stat` 应答即暴露）。
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 let dirs = self.children_of(ctx).await?;
                 let mut items = Vec::with_capacity(dirs.len());
                 for (d, p) in &dirs {
@@ -183,7 +187,7 @@ impl CompositeVdfs {
                 // 隐藏属性在这里生效：`hidden` 的子目录不出现在清单里，但仍留在
                 // 实例表中——目录本身照旧存在，按路径照常可寻址（见 `forward`）。
                 let all = ctx
-                    .payload::<VdfsListRequest>()
+                    .payload::<vdfs_list::Request>()
                     .map(|r| r.with_hidden)
                     .unwrap_or(false);
                 let out: Vec<VdfsItem> = items
@@ -193,30 +197,30 @@ impl CompositeVdfs {
                 respond(&out)
             }
             // 自身节点：合成的目录节点（子节点 = 各子插件子目录，由 list 探测给出）。
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 let dirs = self.children_of(ctx).await?;
                 respond(&self.self_node(&dirs))
             }
             // 本目录上的写 = **安装**：与「新建一项资源」同形（往目录里加一个东西，
-            // 名字由注册表生成并经 `VdfsWriteResponse::name` 交回）。
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            // 名字由注册表生成并经 `vdfs_write::Response::name` 交回）。
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<VdfsWriteRequest>()?;
+                let req = ctx.payload::<vdfs_write::Request>()?;
                 self.install_plugin(&req.content)
             }
             // 注册表动词（见下文「插件注册表（运行期）」）：列 / 启停。
             // 判据都是**载荷里的插件名**，不是路径——注册表是本目录上的视图，
             // 停用的插件在资源树里没有位置（模块文档「两个视图」）。
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsActionRequest>()?;
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_action::Request>()?;
                 match req.action.as_str() {
-                    VDFS_ACTION_PLUGINS => self.list_registry(req.action),
-                    VDFS_ACTION_ENABLE => {
+                    vdfs_action::VDFS_ACTION_PLUGINS => self.list_registry(req.action),
+                    vdfs_action::VDFS_ACTION_ENABLE => {
                         ensure_manager(ctx)?;
                         self.set_plugin_enabled(req.action, req.payload.as_ref(), true)
                             .await
                     }
-                    VDFS_ACTION_DISABLE => {
+                    vdfs_action::VDFS_ACTION_DISABLE => {
                         ensure_manager(ctx)?;
                         self.set_plugin_enabled(req.action, req.payload.as_ref(), false)
                             .await
@@ -224,10 +228,10 @@ impl CompositeVdfs {
                     _ => Err(VdfsError::invalid(format!("未知动作：{}", req.action)).into()),
                 }
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 Err(VdfsError::Forbidden("目录不是可读文件；请读取其子节点".to_string()).into())
             }
-            Some(ACTION_VDFS_MKDIR) => {
+            Some(vdfs_mkdir::ACTION_KEY) => {
                 Err(VdfsError::invalid("目录不是可操作节点，请给出 <子目录>/... 路径").into())
             }
             _ => Err(VdfsError::invalid("目录不是可操作节点，请给出 <子目录>/... 路径").into()),
@@ -266,7 +270,7 @@ impl CompositeVdfs {
         // watch 转发：子插件报出的相对路径在此补成树内全路径，再交给上层 sink。
         // 用 [`VdfsChange::map_paths`] 一次覆盖全部路径（含 `node` 载荷内的路径），
         // 不逐字段重建——新增字段时不会漏转发。
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::ACTION_VDFS_WATCH) {
+        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::vdfs_watch::ACTION_KEY) {
             if let Some(sink) = ctx.get(VDFS_SINK) {
                 let dir = name.to_string();
                 let wrapped: VdfsChangeSink =
@@ -281,13 +285,13 @@ impl CompositeVdfs {
         // 都不出现，不因它来自哪个插件而异（`with_hidden` 那次调用除外）。
         //
         // 过滤只作用于**裸清单**（`Vec<VdfsItem>`）：VDFS 入口插件回答的是入口信封
-        // （`VdfsListResponse`：path + node + items），隐藏过滤已在访问层完成，本层
+        // （`vdfs_list::Response`：path + node + items），隐藏过滤已在访问层完成，本层
         // 若把信封当清单解析就成了「map 当 sequence」。类型擦除下按形状分流——容器
         // 仍然不认识任何具体资源，只认识「清单」这一种形状。
-        if ctx.payload_key().as_deref() == Some(VdfsListRequest::ACTION_KEY) {
+        if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
             if let Ok(serde_json::Value::Array(_)) = resp.serialize() {
                 let all = ctx
-                    .payload::<VdfsListRequest>()
+                    .payload::<vdfs_list::Request>()
                     .map(|r| r.with_hidden)
                     .unwrap_or(false);
                 let mut items = payload_as::<Vec<VdfsItem>>(resp)?;
@@ -421,7 +425,7 @@ impl CompositeVdfs {
         t.schema = serde_json::to_value(DetailDefinition::form(
             "添加插件",
             vec![DetailField::select(
-                VDFS_PLUGIN_PROVIDER_FIELD,
+                vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD,
                 "插件工厂",
                 options,
                 "",
@@ -485,7 +489,7 @@ impl CompositeVdfs {
             VDFS_PARENT_ADDR,
             descend_addr(&ctx.get(VDFS_PARENT_ADDR).unwrap_or_default(), dir),
         );
-        let _ = sub.set_payload(ACTION_VDFS_STAT);
+        let _ = sub.set_payload(vdfs_stat::ACTION_KEY);
         let resp = p.clone().route(String::new(), sub).await.ok()?;
         let node = payload_as::<VdfsNode>(resp).ok()?;
         n.new_type = node.new_type;
@@ -508,16 +512,16 @@ impl CompositeVdfs {
     // 重拉当前目录——它本来就会看到新状态。跨窗口同步装配态没有需求，为它接一条
     // 容器级的订阅通道，是给机制加一份没人要的能力。
 
-    /// `vdfs.action{plugins}` —— 列出插件注册表（回包 `data[VDFS_PLUGINS_FIELD]`）
+    /// `vdfs.action{plugins}` —— 列出插件注册表（回包 `data[vdfs_action::VDFS_PLUGINS_FIELD]`）
     fn list_registry(&self, action: String) -> PluginInvokeResponse<PluginPayload> {
         let entries = self.registry.entries();
         let total = entries.len();
         let enabled = entries.iter().filter(|e| e.enabled).count();
-        respond(&VdfsActionResult {
+        respond(&vdfs_action::Response {
             action,
             ok: true,
             message: format!("共 {total} 个插件，其中 {enabled} 个已启用"),
-            data: Some(serde_json::json!({ VDFS_PLUGINS_FIELD: entries })),
+            data: Some(serde_json::json!({ vdfs_action::VDFS_PLUGINS_FIELD: entries })),
         })
     }
 
@@ -533,14 +537,15 @@ impl CompositeVdfs {
         enabled: bool,
     ) -> PluginInvokeResponse<PluginPayload> {
         let name = payload
-            .and_then(|p| p.get(VDFS_PLUGIN_NAME_FIELD))
+            .and_then(|p| p.get(vdfs_action::VDFS_PLUGIN_NAME_FIELD))
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .trim()
             .to_string();
         if name.is_empty() {
             return Err(VdfsError::invalid(format!(
-                "「{action}」需要在载荷里给出插件名（{{\"{VDFS_PLUGIN_NAME_FIELD}\": \"…\"}}）"
+                "「{action}」需要在载荷里给出插件名（{{\"{}\": \"…\"}}）",
+                vdfs_action::VDFS_PLUGIN_NAME_FIELD
             ))
             .into());
         }
@@ -548,7 +553,7 @@ impl CompositeVdfs {
             .set_enabled(&name, enabled)
             .await
             .map_err(VdfsError::invalid)?;
-        respond(&VdfsActionResult {
+        respond(&vdfs_action::Response {
             action,
             ok: true,
             message: format!("已{}「{name}」", if enabled { "启用" } else { "停用" }),
@@ -560,7 +565,7 @@ impl CompositeVdfs {
     ///
     /// 与「新建一项资源」是同一条机制形态（写目录自身、名字由注册表生成）：
     /// 使用方只说「往这个目录里加一个插件」，加的是谁由表单字段（`provider`）决定，
-    /// 落成后的名字经 [`VdfsWriteResponse::name`] 交回。
+    /// 落成后的名字经 [`vdfs_write::Response::name`] 交回。
     fn install_plugin(&self, content: &VdfsContent) -> PluginInvokeResponse<PluginPayload> {
         // 与「新建一项资源」同一条判据：写挂载点目录自身没有任何「已存在的目标」
         // 可覆盖，`create` 是唯一说得通的意思（见 `VdfsContent::create`）。
@@ -575,7 +580,7 @@ impl CompositeVdfs {
         let value: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| VdfsError::invalid(format!("安装表单不是合法 JSON：{e}")))?;
         let provider = value
-            .get(VDFS_PLUGIN_PROVIDER_FIELD)
+            .get(vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD)
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .trim()
@@ -587,7 +592,7 @@ impl CompositeVdfs {
             .registry
             .install(&provider)
             .map_err(VdfsError::invalid)?;
-        respond(&VdfsWriteResponse {
+        respond(&vdfs_write::Response {
             name: Some(name),
             created: true,
         })

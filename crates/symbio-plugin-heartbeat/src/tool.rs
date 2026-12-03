@@ -24,13 +24,14 @@ use super::setting::HeartbeatConfig;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs, port_result,
     vdfs_call, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginMessageWire, PortExecContext, PortExecutor, PortInput,
-    PortOutcome, SandboxFact, VdfsCaller, VdfsContent, VdfsNode, VdfsWriteRequest,
-    ACTION_VDFS_STAT, AGENT_ID,
+    PortOutcome, SandboxFact, VdfsCaller, VdfsContent, VdfsNode, AGENT_ID,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -210,7 +211,7 @@ async fn read_metadata(
     let resp = vdfs_call(
         parent,
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-        ACTION_VDFS_STAT,
+        vdfs_stat::ACTION_KEY,
         ctx,
     )
     .await?;
@@ -237,7 +238,7 @@ async fn save(
     );
     // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
     let mut metadata = json!({ "path": format!("vdfs/{addr}") });
-    metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(VdfsWriteRequest::ACTION_KEY);
+    metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
     let invoke = PluginMessageWire {
         metadata,
         payload: json!({
@@ -251,7 +252,7 @@ async fn save(
     vdfs_call(
         parent,
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(body.to_string()),
         },
         ctx,

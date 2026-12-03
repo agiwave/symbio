@@ -5,7 +5,7 @@
 
 use super::*;
 
-use crate::contract::ACTION_VDFS_READ;
+use crate::contract::vdfs_read;
 use crate::kernel::capability::{family, CapabilityMeta, CapabilityRow};
 use crate::kernel::plugin::{
     Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
@@ -260,7 +260,7 @@ impl Plugin for StubMount {
         _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if ctx.payload_key().as_deref() == Some(ACTION_VDFS_READ) {
+        if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
             return respond(&VdfsContent::text(self.0));
         }
         Err(crate::kernel::vdfs::VdfsError::NotImplemented.into())
@@ -279,7 +279,7 @@ impl Plugin for StubMount {
 async fn mount_label(plugin: Arc<dyn Plugin>) -> String {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     let sub = ctx.fork();
-    sub.set_payload(ACTION_VDFS_READ).unwrap();
+    sub.set_payload(vdfs_read::ACTION_KEY).unwrap();
     let payload = plugin
         .route(String::new(), sub)
         .await

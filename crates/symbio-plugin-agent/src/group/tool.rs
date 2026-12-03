@@ -13,12 +13,12 @@ use crate::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
+use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
     PortInput, PortOutcome, BOUND_AGENT_ID,
 };
-use symbio_plugin_api::{VdfsActionRequest, VdfsActionResult};
 
 pub struct ChatSendTool {
     plugin: Weak<AgentPlugin>,
@@ -148,11 +148,11 @@ impl ChatSendTool {
         let root = root_addr(&router, &ctx)
             .await
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
-        let result = super::call_vdfs::<VdfsActionResult>(
+        let result = super::call_vdfs::<vdfs_action::Response>(
             &router,
             &ctx,
             &format!("{root}/chat/{room_id}"),
-            VdfsActionRequest {
+            vdfs_action::Request {
                 action: "send".to_string(),
                 payload: Some(json!({
                     "text": text,

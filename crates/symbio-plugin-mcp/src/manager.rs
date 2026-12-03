@@ -60,7 +60,7 @@ impl TestConnectionResult {
     ///
     /// **版本与耗时一并带上**：这两样只有握手那一刻拿得到，测试连接是它们唯一的出口，
     /// 打进日志等于没人看。`instructions` 是一整段 server 说明，塞进一行提示会把版本 /
-    /// 工具数挤掉——它走 `data`（见 `plugin.rs` 的 `VDFS_ACTION_TEST` 臂）。
+    /// 工具数挤掉——它走 `data`（见 `plugin.rs` 的 `vdfs_action::VDFS_ACTION_TEST` 臂）。
     pub fn success_message(&self) -> String {
         let who = match (&self.server_name, &self.server_version) {
             (Some(n), Some(v)) => format!("{n} {v}"),

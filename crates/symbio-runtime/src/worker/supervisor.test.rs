@@ -30,7 +30,7 @@ fn write_message(addr: &str) -> PluginMessageWire {
         metadata: json!({
             "path": format!("vdfs/{addr}"),
             "agent_id": "child",
-            "action": VdfsWriteRequest::ACTION_KEY,
+            "action": vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
     }
@@ -279,9 +279,9 @@ fn temporary_context_never_routes_reads_to_worker() {
     .expect("supervisor");
 
     for action in [
-        VdfsListRequest::ACTION_KEY,
-        ACTION_VDFS_STAT,
-        ACTION_VDFS_READ,
+        vdfs_list::Request::ACTION_KEY,
+        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
     ] {
         let addr = join_addr(&agent_node_path("child").expect("agent path"), "messages");
         let mut read = message(&format!("vdfs/{addr}"));
@@ -343,8 +343,8 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     .expect("supervisor");
 
     for (route, action) in [
-        ("vdfs", ACTION_VDFS_ROOT),
-        ("vdfs/agent", VdfsListRequest::ACTION_KEY),
+        ("vdfs", vdfs_root::ACTION_KEY),
+        ("vdfs/agent", vdfs_list::Request::ACTION_KEY),
     ] {
         let mut global = message(route);
         global.metadata["agent_id"] = json!("v2_sess_not_persisted");
@@ -357,7 +357,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         "vdfs/{}",
         agent_node_path("new-agent").expect("agent path")
     ));
-    create.metadata["action"] = json!(VdfsWriteRequest::ACTION_KEY);
+    create.metadata["action"] = json!(vdfs_write::Request::ACTION_KEY);
     create
         .metadata
         .as_object_mut()
@@ -393,9 +393,9 @@ fn agent_reads_never_route_to_worker() {
     // 会话存在也不派发只读投影：读方不能抢走 worker 的 WAL 写令牌。
     write_agent(&temp.path().join("agent/child"), "child", None);
     for action in [
-        ACTION_VDFS_READ,
-        VdfsListRequest::ACTION_KEY,
-        ACTION_VDFS_STAT,
+        vdfs_read::ACTION_KEY,
+        vdfs_list::Request::ACTION_KEY,
+        vdfs_stat::ACTION_KEY,
     ] {
         let mut msg = message("vdfs/agent/child/inbox");
         msg.metadata["action"] = json!(action);
@@ -429,25 +429,25 @@ fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
     // 数据操作入口
     assert!(is_agent_delete(
         &route,
-        &json!({ "action": VdfsDeleteRequest::ACTION_KEY }),
+        &json!({ "action": vdfs_delete::Request::ACTION_KEY }),
         &json!({})
     ));
     // 详情按钮的统一动作入口：同样是「删除会话」，必须走同一条生命周期
     assert!(is_agent_delete(
         &route,
-        &json!({ "action": VdfsActionRequest::ACTION_KEY }),
+        &json!({ "action": vdfs_action::Request::ACTION_KEY }),
         &json!({ "action": "delete" })
     ));
     // 其他动作（重置 / 测试）仍进 worker，不能被这条短路
     assert!(!is_agent_delete(
         &route,
-        &json!({ "action": VdfsActionRequest::ACTION_KEY }),
+        &json!({ "action": vdfs_action::Request::ACTION_KEY }),
         &json!({ "action": "reset" })
     ));
     // 非删除动作的其他路由不受影响
     assert!(!is_agent_delete(
         &route,
-        &json!({ "action": VdfsWriteRequest::ACTION_KEY }),
+        &json!({ "action": vdfs_write::Request::ACTION_KEY }),
         &json!({})
     ));
 }

@@ -48,7 +48,7 @@ VDFS 定义，桥层一次性翻译为宿主错误。呈现描述作为不透明
 
 **owner 插件在自己的 `route` 上应答 vdfs 动作**：`payload_key()` 以 `vdfs.` 打头即转入
 自己的 vdfs 分发。带参动作的请求是契约类型（`vdfs_*.rs`，经门面 `symbio_plugin_api`
-转出），无参动作只认字符串常量（`ACTION_VDFS_*`），不为空负载定义空结构体。未实现的
+转出），无参动作只认模块常量 `ACTION_KEY`（如 `vdfs_stat::ACTION_KEY`），不为空负载定义空结构体。未实现的
 动作返回 `NotFound` / `NotImplemented`，消费方据此隐藏入口。
 
 owner 插件不声明 `mount / category / root`，不接收自身绝对地址，也不在变更中报告挂载名。
@@ -164,7 +164,7 @@ README.md                    工作目录相对路径
 具名写不要求调用方先 `stat` 再选择写或建。配置型资源以地址为身份，不存在时就地创建；
 只有更新既有对象字段时，对象缺失才应报错。
 
-目录自身写入表示“在此新建，名称由实现方决定”。实现方在 `VdfsWriteResponse.name`
+目录自身写入表示“在此新建，名称由实现方决定”。实现方在 `vdfs_write::Response::name`
 返回生成名；具名写返回空名字。调用方用请求目录与返回名定位新节点。
 
 `create` 只表达创建意图，不改变内容处理。新建要求完整合法内容；仅当内容为空且
@@ -185,12 +185,12 @@ README.md                    工作目录相对路径
 路径只承载资源地址，操作全在动作标识里——**不存在把操作编进路径、一个地址一个操作的
 协议路径**。
 
-原子动作：`vdfs.stat`（回 `VdfsNode`）、`vdfs.list`（回 `VdfsListResponse{path,node,items}`）、
-`vdfs.read`（回 `VdfsContent`）、`vdfs.write`（回 `VdfsWriteResponse`）、`vdfs.mkdir`
-（回 `VdfsWriteResponse`）、`vdfs.delete` / `vdfs.watch` / `vdfs.unwatch`（回
-`SuccessResponse`）、`vdfs.action`（回 `VdfsActionResult`）。带参动作的请求契约分别是
-`VdfsListRequest`、`VdfsWriteRequest`、`VdfsDeleteRequest`、`VdfsTreeRequest`、
-`VdfsSearchRequest`、`VdfsEditRequest`、`VdfsActionRequest`。
+原子动作：`vdfs.stat`（回 `VdfsNode`）、`vdfs.list`（回 `vdfs_list::Response{path,node,items}`）、
+`vdfs.read`（回 `VdfsContent`）、`vdfs.write`（回 `vdfs_write::Response`）、`vdfs.mkdir`
+（回 `vdfs_write::Response`）、`vdfs.delete` / `vdfs.watch` / `vdfs.unwatch`（回
+`SuccessResponse`）、`vdfs.action`（回 `vdfs_action::Response`）。带参动作的请求契约住在各自的
+动作模块里：`vdfs_list::Request`、`vdfs_write::Request`、`vdfs_delete::Request`、
+`vdfs_tree::Request`、`vdfs_search::Request`、`vdfs_edit::Request`、`vdfs_action::Request`。
 
 | 动作 | 语义 |
 |---|---|

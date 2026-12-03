@@ -37,7 +37,7 @@ impl: done
 实时订阅归宿主前端，动作由详情 `actions` 声明后按需触发。
 
 **操作与工具清单以 [docs/004-ref/006-当前事实表.md](../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表") §3 为准**（动作闭集是
-`crates/symbio-platform/src/contract/mod.rs` 的 `ACTION_VDFS_*` 常量；工具集完整性由 `tools/mod.rs` 的
+`crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`；工具集完整性由 `tools/mod.rs` 的
 `tools_cover_all_ops` 测试锁死）——本 README 不抄那份会漂移的清单。
 
 ## 模块分工

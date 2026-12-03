@@ -121,7 +121,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
         .invoke(
             message(
                 "vdfs/write",
-                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY
+                symbio_plugin_api::vdfs_write::Request::ACTION_KEY
             ),
             CancellationToken::new()
         )
@@ -130,7 +130,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert!(router.calls.lock().await.is_empty());
     assert!(ingress
         .invoke(
-            message("vdfs/root", symbio_plugin_api::ACTION_VDFS_ROOT),
+            message("vdfs/root", symbio_plugin_api::vdfs_root::ACTION_KEY),
             CancellationToken::new()
         )
         .await
@@ -142,7 +142,10 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     drop(calls);
     assert!(ingress
         .invoke_trusted(
-            message("vdfs/list", symbio_plugin_api::VdfsListRequest::ACTION_KEY),
+            message(
+                "vdfs/list",
+                symbio_plugin_api::vdfs_list::Request::ACTION_KEY
+            ),
             CancellationToken::new()
         )
         .await

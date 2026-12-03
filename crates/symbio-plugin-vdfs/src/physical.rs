@@ -31,12 +31,17 @@ use base64::Engine as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
     ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginPayload, SymbioKey, VdfsAccess, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem,
-    VdfsListRequest, VdfsNode, VdfsResult, VdfsValidationError, VdfsWriteRequest,
-    VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, WORKDIR,
+    PluginPayload, SymbioKey, VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VdfsValidationError, WORKDIR,
 };
 use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Mutex;
@@ -712,7 +717,7 @@ impl PhysicalFs {
         // 原子替换避免 readers 撞上原地截断；同一把进程锁也串行化写、导入式删除与读。
         let _io_guard = io_lock().lock().await;
         match action {
-            VdfsListRequest::ACTION_KEY => respond(
+            vdfs_list::Request::ACTION_KEY => respond(
                 &self
                     .do_list(ctx, addr)
                     .await?
@@ -723,18 +728,18 @@ impl PhysicalFs {
                     })
                     .collect::<Vec<_>>(),
             ),
-            ACTION_VDFS_STAT => respond(&self.do_stat(ctx, addr).await?),
-            ACTION_VDFS_READ => respond(&self.do_read(ctx, addr).await?),
-            VdfsWriteRequest::ACTION_KEY => {
-                let req = ctx.payload::<VdfsWriteRequest>().unwrap_or_default();
+            vdfs_stat::ACTION_KEY => respond(&self.do_stat(ctx, addr).await?),
+            vdfs_read::ACTION_KEY => respond(&self.do_read(ctx, addr).await?),
+            vdfs_write::Request::ACTION_KEY => {
+                let req = ctx.payload::<vdfs_write::Request>().unwrap_or_default();
                 respond(&self.do_write(ctx, addr, &req.content).await?)
             }
-            VdfsDeleteRequest::ACTION_KEY => {
-                let req = ctx.payload::<VdfsDeleteRequest>().unwrap_or_default();
+            vdfs_delete::Request::ACTION_KEY => {
+                let req = ctx.payload::<vdfs_delete::Request>().unwrap_or_default();
                 self.do_delete(ctx, addr, req.recursive).await?;
                 respond_empty()
             }
-            ACTION_VDFS_MKDIR => {
+            vdfs_mkdir::ACTION_KEY => {
                 self.do_mkdir(ctx, addr).await?;
                 respond_empty()
             }
@@ -870,7 +875,7 @@ impl PhysicalFs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         let base = workdir(ctx)?;
         let target = join_target(&base, path);
         let mut resolved = self.guard_write(&base, &target).await?;
@@ -955,7 +960,7 @@ impl PhysicalFs {
         temp_guard.disarm();
         sync_parent_best_effort(rechecked_parent);
 
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             // 具名写：名字是调用方给的（磁盘层没有「匿名新建」这一形态）
             name: None,
             created,

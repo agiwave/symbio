@@ -36,7 +36,7 @@ impl: done
  `list` / `stat` 外一概拒绝；子目录根不可读 / 删 / `mkdir`，
  而**写子目录根**是「新建」的机制形态、一律转发给子插件判定；删除子目录根 =
  卸载该插件（走注册表，必需插件由注册表拒绝）。合成子目录节点时把 `PluginMeta::hidden`
- 回填进 `VdfsNode::hidden` 并据此过滤清单；子插件回答的**入口信封**（`VdfsListResponse`）
+ 回填进 `VdfsNode::hidden` 并据此过滤清单；子插件回答的**入口信封**（`vdfs_list::Response`）
  原样透传（它自己已完成隐藏过滤）。
 - **对称性**：容器与叶子插件实现同一 `Plugin` Trait，接口完全一致。
 

@@ -69,7 +69,7 @@ async fn write_profile(
         plugin,
         &vctx(),
         "me/profile.json",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(profile.to_string()),
         },
     )
@@ -78,7 +78,7 @@ async fn write_profile(
 
 async fn read_profile(plugin: &Arc<ProfilePlugin>) -> Value {
     let content = payload_as::<VdfsContent>(
-        vdfs(plugin, &vctx(), "me/profile.json", ACTION_VDFS_READ)
+        vdfs(plugin, &vctx(), "me/profile.json", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -95,7 +95,7 @@ async fn upload(
         plugin,
         &vctx(),
         "me/avatar",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: "upload".to_string(),
             payload: Some(json!({ "mime": mime, "b64": BASE64.encode(bytes) })),
         },
@@ -117,9 +117,9 @@ impl Plugin for FakeRoot {
         _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // `root_addr` 对容器根发的纯路由调用（`vdfs.root` 动作标识只写标记桶）；
-        // 响应必须能按 `VdfsListResponse` 解（lib 只取 `path`，但形状要完整）
+        // 响应必须能按 `vdfs_list::Response` 解（lib 只取 `path`，但形状要完整）
         assert_eq!(path, "vdfs");
-        respond(&VdfsListResponse {
+        respond(&vdfs_list::Response {
             path: "vfs://test/".into(),
             node: VdfsNode::dir("", "测试根", VdfsAccess::LIST_TRAVERSE),
             items: Vec::new(),
@@ -152,7 +152,7 @@ async fn default_profile_is_created_once_and_preserves_existing_values() {
     );
     assert!(plugin.profile_path().exists());
     assert!(matches!(
-        vdfs(&plugin, &vctx(), "me/avatar", ACTION_VDFS_READ).await,
+        vdfs(&plugin, &vctx(), "me/avatar", vdfs_read::ACTION_KEY).await,
         Err(PluginError::NotFound(_))
     ));
 
@@ -167,14 +167,14 @@ async fn default_profile_is_created_once_and_preserves_existing_values() {
     assert_eq!(read_profile(&plugin).await["bio"], "已有介绍");
 
     let listed = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "me", VdfsListRequest::default())
+        vdfs(&plugin, &vctx(), "me", vdfs_list::Request::default())
             .await
             .unwrap(),
     )
     .unwrap();
     assert_eq!(listed.len(), 2);
     let stat = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "me/profile.json", ACTION_VDFS_STAT)
+        vdfs(&plugin, &vctx(), "me/profile.json", vdfs_stat::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -200,7 +200,7 @@ async fn profile_write_validates_and_normalizes_without_losing_old_value() {
         &plugin,
         &vctx(),
         "me/profile.json",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("not json"),
         },
     )
@@ -280,7 +280,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         &plugin,
         &vctx(),
         "me/avatar",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: "upload".to_string(),
             payload: Some(json!({ "b64": b64, "mime": "image/png" })),
         },
@@ -329,7 +329,7 @@ async fn avatar_upload_checks_mime_magic_and_round_trips_supported_formats() {
         upload(&plugin, mime, bytes).await.unwrap();
         assert_eq!(read_profile(&plugin).await["avatar_ext"], *ext);
         let content = payload_as::<VdfsContent>(
-            vdfs(&plugin, &vctx(), "me/avatar", ACTION_VDFS_READ)
+            vdfs(&plugin, &vctx(), "me/avatar", vdfs_read::ACTION_KEY)
                 .await
                 .unwrap(),
         )
@@ -351,7 +351,7 @@ async fn avatar_upload_checks_mime_magic_and_round_trips_supported_formats() {
         &plugin,
         &vctx(),
         "me/avatar",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("forbidden"),
         },
     )
@@ -385,7 +385,7 @@ async fn avatar_upload_rejects_invalid_content_without_changing_current_avatar()
         &plugin,
         &vctx(),
         "me/avatar",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: "upload".into(),
             payload: Some(json!({ "mime": "image/png", "b64": "%%%" })),
         },
@@ -411,7 +411,7 @@ async fn profile_write_cannot_replace_avatar_extension_and_exact_size_limit_is_a
     .unwrap();
     assert_eq!(read_profile(&plugin).await["avatar_ext"], "png");
     let content = payload_as::<VdfsContent>(
-        vdfs(&plugin, &vctx(), "me/avatar", ACTION_VDFS_READ)
+        vdfs(&plugin, &vctx(), "me/avatar", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -429,7 +429,7 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
     let plugin = plugin_in(&dir);
 
     let items = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
             .await
             .unwrap(),
     )
@@ -455,7 +455,7 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
 
     // 同一份形状在 stat 上也成立（选中项与详情页不能各说各话）
     let stat = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "me", ACTION_VDFS_STAT)
+        vdfs(&plugin, &vctx(), "me", vdfs_stat::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -474,7 +474,7 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
         &plugin,
         &vctx(),
         "me",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(json!({ "name": "新名字", "bio": "新介绍" }).to_string()),
         },
     )

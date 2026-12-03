@@ -7,10 +7,13 @@
 use crate::memory_file::MemoryFile;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, VdfsAccess, VdfsContent,
-    VdfsError, VdfsNode, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    VdfsError, VdfsNode,
 };
 
 fn vctx() -> Arc<dyn PluginInvokeRequest> {
@@ -69,14 +72,14 @@ impl Plugin for FileProvider {
     ) -> PluginInvokeResponse<PluginPayload> {
         let full = self.path(&path);
         match ctx.payload_key().as_deref() {
-            Some(ACTION_VDFS_READ) => match std::fs::read_to_string(&full) {
+            Some(vdfs_read::ACTION_KEY) => match std::fs::read_to_string(&full) {
                 Ok(text) => respond(&VdfsContent::text(text)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     Err(VdfsError::not_found("记忆文件不存在").into())
                 }
                 Err(e) => Err(VdfsError::internal(format!("读取失败：{e}")).into()),
             },
-            Some(ACTION_VDFS_STAT) => match std::fs::metadata(&full) {
+            Some(vdfs_stat::ACTION_KEY) => match std::fs::metadata(&full) {
                 Ok(meta) => {
                     let name = full
                         .file_name()
@@ -97,15 +100,15 @@ impl Plugin for FileProvider {
                 }
                 Err(e) => Err(VdfsError::internal(format!("读取元数据失败：{e}")).into()),
             },
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsWriteRequest>()?;
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_write::Request>()?;
                 if let Some(parent) = full.parent() {
                     std::fs::create_dir_all(parent)
                         .map_err(|e| VdfsError::internal(format!("创建记忆目录失败：{e}")))?;
                 }
                 std::fs::write(&full, req.content.text.unwrap_or_default())
                     .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: None,
                     created: true,
                 })

@@ -43,17 +43,27 @@ use super::protocol::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_edit;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_search;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_tree;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, ActionRequest, Plugin, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload,
-    SuccessResponse, VdfsListResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_ROOT,
-    ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, CAPABILITY_VISITOR,
-    EVENT_BUS_KIND_VDFS,
+    SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsChange, VdfsChangeSink, VdfsContent,
-    VdfsDeleteRequest, VdfsEditRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsResult,
-    VdfsSearchRequest, VdfsTreeRequest, VdfsWriteRequest, VdfsWriteResponse, VDFS_SINK,
+    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VDFS_SINK,
 };
 
 // 变更事件的 `kind` 不自持：取自词表的家 `symbio_plugin_api::event_bus::EVENT_BUS_KIND_VDFS`
@@ -262,19 +272,19 @@ pub async fn handle(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     match ctx.payload_key().as_deref() {
-        Some(ACTION_VDFS_ROOT) => root(fs, ctx).await,
-        Some(VdfsListRequest::ACTION_KEY) => list(fs, addr, ctx).await,
-        Some(VdfsTreeRequest::ACTION_KEY) => tree(fs, addr, ctx).await,
-        Some(ACTION_VDFS_STAT) => stat(fs, addr, ctx).await,
-        Some(ACTION_VDFS_READ) => read(fs, addr, ctx).await,
-        Some(VdfsWriteRequest::ACTION_KEY) => write(fs, addr, ctx).await,
-        Some(VdfsDeleteRequest::ACTION_KEY) => delete(fs, addr, ctx).await,
-        Some(ACTION_VDFS_MKDIR) => mkdir(fs, addr, ctx).await,
-        Some(VdfsEditRequest::ACTION_KEY) => edit(fs, addr, ctx).await,
-        Some(VdfsSearchRequest::ACTION_KEY) => search(fs, addr, ctx).await,
-        Some(ACTION_VDFS_WATCH) => watch(fs, addr, ctx, true).await,
-        Some(ACTION_VDFS_UNWATCH) => watch(fs, addr, ctx, false).await,
-        Some(VdfsActionRequest::ACTION_KEY) => action(fs, addr, ctx).await,
+        Some(vdfs_root::ACTION_KEY) => root(fs, ctx).await,
+        Some(vdfs_list::Request::ACTION_KEY) => list(fs, addr, ctx).await,
+        Some(vdfs_tree::Request::ACTION_KEY) => tree(fs, addr, ctx).await,
+        Some(vdfs_stat::ACTION_KEY) => stat(fs, addr, ctx).await,
+        Some(vdfs_read::ACTION_KEY) => read(fs, addr, ctx).await,
+        Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
+        Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
+        Some(vdfs_mkdir::ACTION_KEY) => mkdir(fs, addr, ctx).await,
+        Some(vdfs_edit::Request::ACTION_KEY) => edit(fs, addr, ctx).await,
+        Some(vdfs_search::Request::ACTION_KEY) => search(fs, addr, ctx).await,
+        Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
+        Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
+        Some(vdfs_action::Request::ACTION_KEY) => action(fs, addr, ctx).await,
         other => Err(PluginError::NotFound(format!(
             "VDFS: 未知动作 {other:?}（地址 {addr}）"
         ))),
@@ -310,7 +320,7 @@ async fn list(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsListRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_list::Request = ctx.payload().unwrap_or_default();
     let addr = normalize_addr(addr)?;
     let before = req.before.filter(|b| !b.is_empty());
     list_at(fs, ctx, addr, req.limit, before, req.with_hidden).await
@@ -328,13 +338,13 @@ async fn list_at(
     // 有界列表 / 发现开关：装进子调用的载荷桶——实现方（含组合容器的转发逻辑）
     // 从同一个契约类型上读它们，行为与「调用方直接带了这份载荷」完全一致。
     let sub = ctx.fork();
-    let _ = sub.set_payload(VdfsListRequest {
+    let _ = sub.set_payload(vdfs_list::Request {
         limit,
         before: before.clone(),
         with_hidden,
     });
     let mut items = payload_as::<Vec<VdfsItem>>(
-        fs.call(VdfsListRequest::ACTION_KEY, &addr, &sub)
+        fs.call(vdfs_list::Request::ACTION_KEY, &addr, &sub)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
@@ -345,8 +355,8 @@ async fn list_at(
 
     // 目录自身节点：实现方未应答 stat 时按目录形态兜底
     let stat_sub = ctx.fork();
-    let _ = stat_sub.set_payload(ACTION_VDFS_STAT);
-    let mut node = match fs.call(ACTION_VDFS_STAT, &addr, &stat_sub).await {
+    let _ = stat_sub.set_payload(vdfs_stat::ACTION_KEY);
+    let mut node = match fs.call(vdfs_stat::ACTION_KEY, &addr, &stat_sub).await {
         Ok(payload) => match payload_as::<VdfsNode>(payload) {
             Ok(mut n) => {
                 if n.title.is_empty() {
@@ -370,7 +380,7 @@ async fn list_at(
     node.search = Some(node.search.unwrap_or(items.len() >= LIST_SEARCH_MIN_ITEMS));
     inject_actions(&mut node);
 
-    respond(&VdfsListResponse {
+    respond(&vdfs_list::Response {
         path: addr,
         node,
         items,
@@ -383,7 +393,7 @@ async fn stat(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let mut n = payload_as::<VdfsNode>(
-        fs.call(ACTION_VDFS_STAT, addr, ctx)
+        fs.call(vdfs_stat::ACTION_KEY, addr, ctx)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
@@ -403,7 +413,7 @@ async fn read(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     let c = payload_as::<VdfsContent>(
-        fs.call(ACTION_VDFS_READ, addr, ctx)
+        fs.call(vdfs_read::ACTION_KEY, addr, ctx)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
@@ -415,13 +425,13 @@ async fn write(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsWriteRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_write::Request = ctx.payload().unwrap_or_default();
     // 机制级守卫：写入必须携带内容（语义级校验归实现方）
     if req.content.text.is_none() && req.content.b64.is_none() {
         return Err(VdfsError::invalid("写入需要 text 或 b64 之一作为内容").into());
     }
-    let r = payload_as::<VdfsWriteResponse>(
-        fs.call(VdfsWriteRequest::ACTION_KEY, addr, ctx)
+    let r = payload_as::<vdfs_write::Response>(
+        fs.call(vdfs_write::Request::ACTION_KEY, addr, ctx)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
@@ -437,7 +447,7 @@ async fn delete(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    fs.call(VdfsDeleteRequest::ACTION_KEY, addr, ctx).await?;
+    fs.call(vdfs_delete::Request::ACTION_KEY, addr, ctx).await?;
     respond(&SuccessResponse::default())
 }
 
@@ -446,9 +456,9 @@ async fn mkdir(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    fs.call(ACTION_VDFS_MKDIR, addr, ctx).await?;
+    fs.call(vdfs_mkdir::ACTION_KEY, addr, ctx).await?;
     // 与写目录自身同形：名字由实现方生成（这里是显式目录名，故为 `None`）。
-    respond(&VdfsWriteResponse {
+    respond(&vdfs_write::Response {
         name: None,
         created: true,
     })
@@ -472,7 +482,7 @@ async fn action(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsActionRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_action::Request = ctx.payload().unwrap_or_default();
     if req.action.trim().is_empty() {
         return Err(VdfsError::invalid("动作标识不能为空").into());
     }
@@ -485,9 +495,10 @@ async fn action(
         // 删净。这样不必先 stat 判断形态——多一次分发只会在同一次动作里制造
         // 两次上下文切换（会话删除时的 worker 作用域会因此失效）。
         let sub = ctx.fork();
-        let _ = sub.set_payload(VdfsDeleteRequest { recursive: true });
-        fs.call(VdfsDeleteRequest::ACTION_KEY, addr, &sub).await?;
-        return respond(&VdfsActionResult {
+        let _ = sub.set_payload(vdfs_delete::Request { recursive: true });
+        fs.call(vdfs_delete::Request::ACTION_KEY, addr, &sub)
+            .await?;
+        return respond(&vdfs_action::Response {
             action: req.action,
             ok: true,
             message: "已删除".to_string(),
@@ -500,8 +511,8 @@ async fn action(
         });
     }
 
-    // 其余动作：原样转发（实现方自持），回包已是 VdfsActionResult 形状。
-    fs.call(VdfsActionRequest::ACTION_KEY, addr, ctx).await
+    // 其余动作：原样转发（实现方自持），回包已是 vdfs_action::Response 形状。
+    fs.call(vdfs_action::Request::ACTION_KEY, addr, ctx).await
 }
 
 // ==================== 组合操作（edit / search / tree）====================
@@ -549,9 +560,9 @@ pub(crate) async fn edit_via(
     }
 
     let read_sub = ctx.fork();
-    let _ = read_sub.set_payload(ACTION_VDFS_READ);
+    let _ = read_sub.set_payload(vdfs_read::ACTION_KEY);
     let raw = payload_as::<VdfsContent>(
-        fs.call(ACTION_VDFS_READ, rel, &read_sub)
+        fs.call(vdfs_read::ACTION_KEY, rel, &read_sub)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
@@ -600,10 +611,10 @@ pub(crate) async fn edit_via(
     let size = final_content.len();
 
     let write_sub = ctx.fork();
-    let _ = write_sub.set_payload(VdfsWriteRequest {
+    let _ = write_sub.set_payload(vdfs_write::Request {
         content: VdfsContent::text(final_content),
     });
-    fs.call(VdfsWriteRequest::ACTION_KEY, rel, &write_sub)
+    fs.call(vdfs_write::Request::ACTION_KEY, rel, &write_sub)
         .await
         .map_err(plugin_error_as_vdfs)?;
 
@@ -623,9 +634,9 @@ async fn list_children(
     dir: &str,
 ) -> VdfsResult<Vec<VdfsItem>> {
     let sub = ctx.fork();
-    let _ = sub.set_payload(VdfsListRequest::default());
+    let _ = sub.set_payload(vdfs_list::Request::default());
     payload_as::<Vec<VdfsItem>>(
-        fs.call(VdfsListRequest::ACTION_KEY, dir, &sub)
+        fs.call(vdfs_list::Request::ACTION_KEY, dir, &sub)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )
@@ -712,7 +723,7 @@ async fn edit(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsEditRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_edit::Request = ctx.payload().unwrap_or_default();
     let addr = normalize_addr(addr)?;
     let r = edit_via(fs, ctx, &addr, &req.old_string, &req.new_string).await?;
     respond(&r)
@@ -723,7 +734,7 @@ async fn search(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsSearchRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_search::Request = ctx.payload().unwrap_or_default();
     let addr = normalize_addr(addr)?;
     let r = search_via(fs, ctx, &addr, &req.pattern).await?;
     respond(&r)
@@ -739,9 +750,9 @@ async fn watch(
     if subscribe {
         // 订阅出口 = 事件总线：实现方报出的变更（门面已翻展示口径）原样上线。
         sub.set(VDFS_SINK, event_bus_sink());
-        fs.call(ACTION_VDFS_WATCH, addr, &sub).await?;
+        fs.call(vdfs_watch::ACTION_KEY, addr, &sub).await?;
     } else {
-        fs.call(ACTION_VDFS_UNWATCH, addr, &sub).await?;
+        fs.call(vdfs_unwatch::ACTION_KEY, addr, &sub).await?;
     }
     respond(&SuccessResponse::default())
 }
@@ -756,7 +767,7 @@ async fn tree(
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let req: VdfsTreeRequest = ctx.payload().unwrap_or_default();
+    let req: vdfs_tree::Request = ctx.payload().unwrap_or_default();
     let addr = normalize_addr(addr)?;
     let depth_limit = req.depth.unwrap_or(3); // 0 = 不限
     let count_limit = req.limit.unwrap_or(500).max(1) as usize;

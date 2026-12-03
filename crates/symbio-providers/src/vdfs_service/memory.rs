@@ -22,12 +22,19 @@ use symbio_platform::sdk::clock::clock_now_ms;
 use symbio_platform::sdk::vdfs::host::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent,
-    VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest, VdfsWriteResponse,
-    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-    VDFS_SINK,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent, VdfsItem,
+    VdfsNode, VDFS_SINK,
 };
 
 /// 一条内存条目
@@ -187,7 +194,7 @@ impl MemoryVdfs {
     }
 
     /// 写 `path` 节点 + 变更广播
-    fn write_content(&self, path: &str, content: &VdfsContent) -> VdfsResult<VdfsWriteResponse> {
+    fn write_content(&self, path: &str, content: &VdfsContent) -> VdfsResult<vdfs_write::Response> {
         if path.is_empty() {
             return Err(VdfsError::invalid("内存条目只能写到条目地址上"));
         }
@@ -196,7 +203,7 @@ impl MemoryVdfs {
         }
         let id = self.id_of(path);
         let created = self.set(&id, content.as_text().unwrap_or_default());
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             name: None,
             created,
         })
@@ -229,29 +236,29 @@ impl Plugin for MemoryVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = path.as_str();
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_nodes(addr)?),
-            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr)?),
-            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr)?),
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list_nodes(addr)?),
+            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat_node(addr)?),
+            Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr)?),
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content)?)
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.delete_node(addr)?;
                 respond_empty()
             }
             // 内存条目是叶子：没有「新建目录」语义，也没有节点动作
-            Some(ACTION_VDFS_MKDIR) | Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
+            Some(vdfs_mkdir::ACTION_KEY) | Some(vdfs_action::Request::ACTION_KEY) => {
                 Err(VdfsError::NotImplemented.into())
             }
             // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     vdfs_watch_changes(&self.kind, addr, sink).await.ok();
                 }
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(&self.kind, addr).await.ok();
                 respond_empty()
             }

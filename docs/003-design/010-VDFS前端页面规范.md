@@ -59,7 +59,7 @@ deps: [DE-009-VDFS规范]
 |---|---|---|
 | 纯接口 | `crates/symbio-platform/src/kernel/vdfs/` | 域类型 + 路径工具 + 错误（无 trait） |
 | 宿主桥 | `crates/symbio-platform/src/sdk/vdfs/host.rs` | 上下文注入 + 错误翻译 |
-| 动作契约 | `crates/symbio-platform/src/contract/vdfs_*.rs` | 一动作一契约；无参动作只用 `ACTION_VDFS_*` 常量，不定义空结构体 |
+| 动作契约 | `crates/symbio-platform/src/contract/vdfs_*.rs` | 一动作一模块；无参动作只保留模块的 `ACTION_KEY` 常量，不定义空结构体 |
 | 线路响应 | `crates/symbio-plugin-vdfs/src/protocol.rs` | tree / edit / search 等组合动作的响应形状 + 使用方形状 |
 | 访问层 | `crates/symbio-plugin-vdfs/src/fs.rs` + `host.rs` | 按动作分发、`<根>`/物理分流（UnifiedFs）+ 树遍历 + 事件投递 |
 | 拓扑 | `crates/symbio-plugin-composite/src/vdfs.rs` | 容器在 `route` 上应答根语义：列表 = 对子插件发 `vdfs.stat` 探测（应答即暴露）→ 组合目录；`traverse` 中经根行 `put(CapabilityRow::mount_root(…))` 登记供 LLM 工具取根，并按同一判据为子插件派生挂载行（插件不自行注册） |
@@ -390,7 +390,7 @@ pub struct VdfsNewType {
 新建类型 ext 的新元素，于当前目录 dir：
  目标地址 = dir // 目录自身：使用方不说叫什么
  vdfs.write { content: { text: <详情页填好的字段>, create: true } }
- → 实现方生成 id，并在 VdfsWriteResponse.name 里给出新条目的名字
+ → 实现方生成 id，并在 `vdfs_write::Response.name` 里给出新条目的名字
  （地址由调用方用 dir + name 拼）
  → 使用方刷新后选中那一项（详情页从草稿态变成带内容的那一页）
 

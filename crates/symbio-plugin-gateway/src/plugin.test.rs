@@ -3,12 +3,15 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, Plugin, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, PluginSimpleRequest, VdfsCaller,
-    VdfsContent, VdfsError, VdfsListRequest, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
-    PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
+    VdfsContent, VdfsError, PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
 };
 
 #[test]
@@ -72,7 +75,7 @@ fn tdir() -> PluginDir {
 async fn config_document_is_the_only_child_of_the_root() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     let items = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", VdfsListRequest::default())
+        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
             .await
             .unwrap(),
     )
@@ -99,7 +102,7 @@ async fn config_document_reads_current_config() {
     };
     let plugin = Arc::new(GatewayPlugin::new(None, cfg, tdir()));
     let content = payload_as::<VdfsContent>(
-        vdfs(&plugin, &manager_vctx(), PLUGIN_FILE, ACTION_VDFS_READ)
+        vdfs(&plugin, &manager_vctx(), PLUGIN_FILE, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -119,7 +122,7 @@ async fn config_document_write_validates_before_applying() {
         &plugin,
         &manager_vctx(),
         PLUGIN_FILE,
-        VdfsWriteRequest { content: bad },
+        vdfs_write::Request { content: bad },
     )
     .await
     {
@@ -145,7 +148,7 @@ async fn config_mutation_requires_a_trusted_manager() {
             &plugin,
             &host,
             PLUGIN_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(r#"{"inbound_port": 9232}"#),
             },
         )
@@ -171,7 +174,7 @@ async fn unknown_path_is_not_found() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     assert!(call(plugin.clone(), "bogus").await.is_err());
     // 配置文档之外无其它节点
-    assert!(vdfs(&plugin, &vctx(), "bogus", ACTION_VDFS_STAT)
+    assert!(vdfs(&plugin, &vctx(), "bogus", vdfs_stat::ACTION_KEY)
         .await
         .is_err());
 }

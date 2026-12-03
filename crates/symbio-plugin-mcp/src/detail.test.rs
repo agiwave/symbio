@@ -54,7 +54,7 @@ fn definition_covers_mcp_form_surface() {
     let import = def
         .actions
         .iter()
-        .find(|a| a.id == symbio_plugin_api::VDFS_ACTION_IMPORT)
+        .find(|a| a.id == symbio_plugin_api::vdfs_action::VDFS_ACTION_IMPORT)
         .expect("详情页要给出导入入口，否则草稿上无从导入");
     assert_eq!(
         import.pack.as_deref(),

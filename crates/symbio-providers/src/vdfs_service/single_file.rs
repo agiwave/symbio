@@ -18,11 +18,18 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsError, VdfsNode
 use symbio_platform::sdk::vdfs::host::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsDeleteRequest,
-    VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
-    ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VDFS_SINK,
 };
 use tokio::sync::OwnedMutexGuard;
 
@@ -427,7 +434,7 @@ impl SingleFileVdfs {
         &self,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         if path.is_empty() {
             return Err(VdfsError::invalid("单文件型条目只能写到条目地址上"));
         }
@@ -440,7 +447,7 @@ impl SingleFileVdfs {
             self.write_text(&id, content.as_text().unwrap_or_default())
                 .await?
         };
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             name: None,
             created,
         })
@@ -473,7 +480,7 @@ impl Plugin for SingleFileVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = path.as_str();
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 let items: Vec<symbio_plugin_api::VdfsItem> = self
                     .list_nodes(addr)
                     .await?
@@ -482,33 +489,31 @@ impl Plugin for SingleFileVdfs {
                     .collect();
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr).await?),
-            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr).await?),
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat_node(addr).await?),
+            Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr).await?),
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content).await?)
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.delete_node(addr).await?;
                 respond_empty()
             }
             // 单文件型条目没有「新建目录」语义
-            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     vdfs_watch_changes(&self.kind, addr, sink).await.ok();
                 }
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(&self.kind, addr).await.ok();
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词（如 export），本存储不接
-            Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
-                Err(VdfsError::NotImplemented.into())
-            }
+            Some(vdfs_action::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "单文件型存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

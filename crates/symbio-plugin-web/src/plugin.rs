@@ -12,13 +12,16 @@ use super::{
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::collectors::{ApprovalEffect, ApprovalSummary, FactsOf};
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_WEB;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PortExecutor, VdfsAccess, VdfsCaller, VdfsError, VdfsItem,
-    VdfsListRequest, VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_READ,
-    ACTION_VDFS_STAT, PLUGIN_FILE, VDFS_CALLER,
+    PluginMeta, PluginPayload, PortExecutor, VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsNode,
+    VdfsResult, PLUGIN_FILE, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField};
 use tokio::sync::RwLock;
@@ -300,7 +303,7 @@ impl WebPlugin {
         let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
         match ctx.payload_key().as_deref() {
             // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     return respond(&vec![VdfsItem::new(file.node())]);
                 }
@@ -310,7 +313,7 @@ impl WebPlugin {
                 )
             }
             // 自身根：名字留空——存储侧不知道自己的挂载名，由使用方回填
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
                     return respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST));
                 }
@@ -319,7 +322,7 @@ impl WebPlugin {
                 }
                 Err(not_found())
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_manager(ctx)?;
                     return respond(&file.read(slot).await?);
@@ -327,11 +330,11 @@ impl WebPlugin {
                 Err(not_found())
             }
             // 写 = 配置的唯一写入路径：校验 → 原子落盘 → 发布内存 → 广播
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_manager(ctx)?;
-                    let req = ctx.payload::<VdfsWriteRequest>()?;
-                    let resp: VdfsWriteResponse = file.apply(slot, &req.content).await?;
+                    let req = ctx.payload::<vdfs_write::Request>()?;
+                    let resp: vdfs_write::Response = file.apply(slot, &req.content).await?;
                     return respond(&resp);
                 }
                 Err(not_found())

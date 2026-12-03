@@ -159,26 +159,17 @@ pub use symbio_platform::kernel::vdfs::{
     VDFS_EXT_ZIP, VDFS_KIND_DIR, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
     VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
-// ---- 契约臂：Action 契约（地址 + 动作 + 负载；动作标识见类型上的 `ACTION_KEY`）----
+// ---- 契约臂：Action 契约（一动作一模块）----
+//
+// 动作契约**不再平铺成类型名**：`vdfs.list` 的请求 / 回包 / 标识分别是
+// `vdfs_list::Request` / `vdfs_list::Response` / `vdfs_list::ACTION_KEY`，模块名就是
+// 动作的资源域后缀。无参动作（`vdfs.stat` 等）的模块只有 `ACTION_KEY`。
+// 门面按模块转出，插件只认 `symbio_plugin_api::{action}::…` 这一种写法。
 pub use symbio_platform::contract::hook::HookFireRequest;
-#[rustfmt::skip] //：锁定转出块排布，动作词表按语义分组
-pub use symbio_platform::contract::vdfs_action::{
-    VdfsActionRequest, VdfsActionResult, ACTION_VDFS_ACTION, VDFS_ACTION_ABORT,
-    VDFS_ACTION_CLEAR, VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE, VDFS_ACTION_EXPAND_SKELETON,
-    VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_ACTION_PLUGINS, VDFS_ACTION_RETRY_COMPACTION,
-    VDFS_ACTION_RETRY_SUBTREE, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TEST,
-    VDFS_ACTION_TRUNCATE, VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD,
-    VDFS_PLUGIN_PROVIDER_FIELD,
-};
-pub use symbio_platform::contract::vdfs_delete::VdfsDeleteRequest;
-pub use symbio_platform::contract::vdfs_edit::VdfsEditRequest;
-pub use symbio_platform::contract::vdfs_list::{VdfsListRequest, VdfsListResponse};
-pub use symbio_platform::contract::vdfs_search::VdfsSearchRequest;
-pub use symbio_platform::contract::vdfs_tree::VdfsTreeRequest;
-pub use symbio_platform::contract::vdfs_write::{VdfsWriteRequest, VdfsWriteResponse};
+#[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
-    ACTION_VDFS_WATCH,
+    vdfs_action, vdfs_delete, vdfs_edit, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_root, vdfs_search,
+    vdfs_stat, vdfs_tree, vdfs_unwatch, vdfs_watch, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,

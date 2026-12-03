@@ -15,11 +15,11 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginInvokeRequest};
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsItem};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
-use symbio_plugin_api::{
-    payload_as, vdfs_call, VdfsActionRequest, VdfsActionResult, VdfsListRequest, VdfsWriteRequest,
-    VdfsWriteResponse, VDFS_KIND_DIR,
-};
+use symbio_plugin_api::{payload_as, vdfs_call, VDFS_KIND_DIR};
 use tokio::sync::{mpsc, Mutex};
 
 pub(crate) mod round;
@@ -291,7 +291,7 @@ pub(crate) async fn vdfs_read_text(
     ctx: &Arc<dyn PluginInvokeRequest>,
     addr: &str,
 ) -> Result<String, String> {
-    call_vdfs::<VdfsContent>(router, ctx, addr, symbio_plugin_api::ACTION_VDFS_READ)
+    call_vdfs::<VdfsContent>(router, ctx, addr, symbio_plugin_api::vdfs_read::ACTION_KEY)
         .await
         .map(|content| content.text.unwrap_or_default())
 }
@@ -678,11 +678,11 @@ impl AgentPlugin {
         let Ok(root) = root_addr(&router, ctx).await else {
             return;
         };
-        if let Err(error) = call_vdfs::<VdfsActionResult>(
+        if let Err(error) = call_vdfs::<vdfs_action::Response>(
             &router,
             ctx,
             &format!("{root}/chat/{room_id}"),
-            VdfsActionRequest {
+            vdfs_action::Request {
                 action: "progress".to_string(),
                 payload: Some(json!({
                     "principal_id": principal_id,
@@ -726,11 +726,11 @@ impl AgentPlugin {
         last_seq: u64,
     ) -> Result<(), String> {
         let path = state_path(root, room_id, principal_id);
-        call_vdfs::<VdfsWriteResponse>(
+        call_vdfs::<vdfs_write::Response>(
             router,
             ctx,
             &path,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(json!({ "last_seq": last_seq }).to_string()),
             },
         )
@@ -788,7 +788,7 @@ impl AgentPlugin {
             &router,
             ctx,
             &format!("{root}/chat"),
-            VdfsListRequest::default(),
+            vdfs_list::Request::default(),
         )
         .await
         else {

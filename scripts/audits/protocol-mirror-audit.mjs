@@ -150,7 +150,7 @@ const TS_CONST_FILES = [VDFS_TS]
  * 名字不同、但确实是同一份协议词的镜像对。
  *
  * 为什么会有别名：前端有时要在名字里区分**用途**——`VDFS_ACT_*` 是"某个资源动作
- * 的键"，后端则按契约把常量命名为 `ACTION_VDFS_*`；名字不同 ⇒ 自动发现看不见它们，
+ * 的键"，后端则按契约把动作标识命名为各模块的 `ACTION_KEY`；名字不同 ⇒ 自动发现看不见它们，
  * 因此必须显式登记。
  *
  * 会话域的四条（`VDFS_KIND_MESSAGES` / `VDFS_KIND_INBOX` / `VDFS_EXT_AGENT` /
@@ -163,52 +163,52 @@ const ALIASES = [
   // 前端按 `VDFS_ACT_*` 镜像。动作键是 route path 之外的另一半，改名同样要两边一起改。
   {
     ts: 'VDFS_ACT_ROOT',
-    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_ROOT' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_root.rs', name: 'ACTION_KEY' },
     what: '进入地址空间：列出虚拟根（不给地址）',
   },
   {
     ts: 'VDFS_ACT_LIST',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_list.rs', name: 'ACTION_VDFS_LIST' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_list.rs', name: 'ACTION_KEY' },
     what: '列目录',
   },
   {
     ts: 'VDFS_ACT_TREE',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_tree.rs', name: 'ACTION_VDFS_TREE' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_tree.rs', name: 'ACTION_KEY' },
     what: '树状遍历',
   },
   {
     ts: 'VDFS_ACT_STAT',
-    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_STAT' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_stat.rs', name: 'ACTION_KEY' },
     what: '读元数据',
   },
   {
     ts: 'VDFS_ACT_READ',
-    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_READ' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_read.rs', name: 'ACTION_KEY' },
     what: '读内容',
   },
   {
     ts: 'VDFS_ACT_WRITE',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_write.rs', name: 'ACTION_VDFS_WRITE' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_write.rs', name: 'ACTION_KEY' },
     what: '写内容（载荷 `{content:{text|b64,create?}}`）',
   },
   {
     ts: 'VDFS_ACT_DELETE',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_delete.rs', name: 'ACTION_VDFS_DELETE' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_delete.rs', name: 'ACTION_KEY' },
     what: '删除节点',
   },
   {
     ts: 'VDFS_ACT_ACTION',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_action.rs', name: 'ACTION_VDFS_ACTION' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_action.rs', name: 'ACTION_KEY' },
     what: '执行节点动作（载荷 `{action,payload?}`）',
   },
   {
     ts: 'VDFS_ACT_WATCH',
-    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_WATCH' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_watch.rs', name: 'ACTION_KEY' },
     what: '订阅某地址的变更',
   },
   {
     ts: 'VDFS_ACT_UNWATCH',
-    rust: { file: 'crates/symbio-platform/src/contract/mod.rs', name: 'ACTION_VDFS_UNWATCH' },
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_unwatch.rs', name: 'ACTION_KEY' },
     what: '取消订阅某地址的变更',
   },
   {
@@ -437,7 +437,7 @@ const STRUCT_SETS = [
   },
   {
     what: 'VDFS 写入响应',
-    rust: { file: VDFS_WRITE_RS, struct: 'VdfsWriteResponse' },
+    rust: { file: VDFS_WRITE_RS, struct: 'Response' },
     ts: { file: VDFS_TS, interface: 'VdfsWriteResponse' },
   },
   {

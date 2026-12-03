@@ -208,13 +208,13 @@ async fn write_accepts_structured_json_fields() {
         plugin.clone(),
         &management_ctx(),
         "",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(payload).with_create(),
         },
     )
     .await
     .expect("结构化字段必须能保存（留空 = 不限制）");
-    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
+    let w = payload_as::<vdfs_write::Response>(resp).expect("期望 Write 响应");
     // 新建 id 由 provider 生成（与 mcp / skill 一致），不是 name 字段。
     let id = w.name.expect("匿名写必须回传生成的 id");
     plugin.reload().await;
@@ -240,17 +240,22 @@ async fn write_roundtrips_structured_json_fields() {
         plugin.clone(),
         &management_ctx(),
         "",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(payload).with_create(),
         },
     )
     .await
     .expect("结构化字段必须能保存");
-    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
+    let w = payload_as::<vdfs_write::Response>(resp).expect("期望 Write 响应");
     let id = w.name.expect("匿名写必须回传生成的 id");
-    let read = vdfs(plugin.clone(), &management_ctx(), &id, ACTION_VDFS_READ)
-        .await
-        .expect("读回档案");
+    let read = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        &id,
+        vdfs_read::ACTION_KEY,
+    )
+    .await
+    .expect("读回档案");
     let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
@@ -289,17 +294,22 @@ async fn write_roundtrips_rule_table() {
         plugin.clone(),
         &management_ctx(),
         "",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(payload).with_create(),
         },
     )
     .await
     .expect("规则表格必须能保存");
-    let w = payload_as::<VdfsWriteResponse>(resp).expect("期望 Write 响应");
+    let w = payload_as::<vdfs_write::Response>(resp).expect("期望 Write 响应");
     let id = w.name.expect("匿名写必须回传生成的 id");
-    let read = vdfs(plugin.clone(), &management_ctx(), &id, ACTION_VDFS_READ)
-        .await
-        .expect("读回档案");
+    let read = vdfs(
+        plugin.clone(),
+        &management_ctx(),
+        &id,
+        vdfs_read::ACTION_KEY,
+    )
+    .await
+    .expect("读回档案");
     let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
@@ -377,7 +387,7 @@ async fn failed_reload_rolls_back_management_write_and_reports_failure() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("before").to_string()).with_create(),
         },
     )
@@ -395,7 +405,7 @@ async fn failed_reload_rolls_back_management_write_and_reports_failure() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("after").to_string()).with_create(),
         },
     )
@@ -417,7 +427,7 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
         plugin.clone(),
         &management_ctx(),
         "victim",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
         },
     )
@@ -434,7 +444,7 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
         plugin.clone(),
         &management_ctx(),
         "victim",
-        VdfsDeleteRequest { recursive: true },
+        vdfs_delete::Request { recursive: true },
     )
     .await
     .unwrap_err();
@@ -445,7 +455,7 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
         plugin.clone(),
         &management_ctx(),
         "default",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: crate::detail::ACTION_COPY.into(),
             payload: None,
         },
@@ -507,7 +517,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &model_ctx(),
         "model-profile",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("model-profile").to_string()).with_create(),
         },
     )
@@ -520,7 +530,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &management_ctx(),
         "victim",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("victim").to_string()).with_create(),
         },
     )
@@ -530,7 +540,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &model_ctx(),
         "victim",
-        VdfsDeleteRequest { recursive: true },
+        vdfs_delete::Request { recursive: true },
     )
     .await
     .unwrap_err();
@@ -541,7 +551,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &model_ctx(),
         "victim",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: crate::detail::ACTION_COPY.into(),
             payload: None,
         },
@@ -570,7 +580,7 @@ async fn unknown_or_metadata_forged_caller_cannot_manage_profiles() {
         plugin.clone(),
         &forged,
         "forged",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("forged").to_string()).with_create(),
         },
     )
@@ -587,7 +597,7 @@ async fn management_context_can_write_and_delete_profiles() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(valid_payload("custom").to_string()).with_create(),
         },
     )
@@ -598,7 +608,7 @@ async fn management_context_can_write_and_delete_profiles() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        VdfsDeleteRequest { recursive: true },
+        vdfs_delete::Request { recursive: true },
     )
     .await
     .expect("管理上下文应允许删除");
@@ -608,7 +618,7 @@ async fn management_context_can_write_and_delete_profiles() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: crate::detail::ACTION_COPY.into(),
             payload: None,
         },
@@ -626,7 +636,7 @@ async fn canonical_builtin_ids_are_protected_for_write_and_delete() {
             plugin.clone(),
             &management_ctx(),
             path,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(valid_payload("overwrite").to_string()).with_create(),
             },
         )
@@ -637,7 +647,7 @@ async fn canonical_builtin_ids_are_protected_for_write_and_delete() {
             plugin.clone(),
             &management_ctx(),
             path,
-            VdfsDeleteRequest { recursive: true },
+            vdfs_delete::Request { recursive: true },
         )
         .await
         .unwrap_err();
@@ -652,7 +662,7 @@ async fn empty_write_is_a_validation_error_and_creates_nothing() {
         plugin.clone(),
         &management_ctx(),
         "",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("  \n").with_create(),
         },
     )
@@ -727,7 +737,7 @@ async fn invalid_configs_return_field_paths_and_are_not_written() {
             plugin.clone(),
             &management_ctx(),
             &id,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(payload.to_string()).with_create(),
             },
         )

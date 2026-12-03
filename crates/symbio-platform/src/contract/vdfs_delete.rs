@@ -11,15 +11,15 @@ use crate::kernel::plugin::ActionRequest;
 
 /// 删除 `path` 节点；`recursive` 仅对目录有意义。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsDeleteRequest {
+pub struct Request {
     /// 删除目录时是否递归
     #[serde(default)]
     pub recursive: bool,
 }
 
-/// 动作标识：`vdfs.delete`。
-pub const ACTION_VDFS_DELETE: &str = "vdfs.delete";
+/// 动作：删除 `path` 节点；`recursive` 仅对目录有意义。
+pub const ACTION_KEY: &str = "vdfs.delete";
 
-impl ActionRequest for VdfsDeleteRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_DELETE;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }

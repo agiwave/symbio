@@ -25,11 +25,9 @@ use symbio_plugin_api::{
 };
 use symbio_plugin_api::{
     CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload, SandboxFace,
-    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
-    VdfsResult, VdfsValidationError, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR,
-    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, PLUGIN_ID_AGENT,
-    PLUGIN_ID_SANDBOX, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
+    VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
+    VdfsNewType, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX,
+    VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 
@@ -37,6 +35,15 @@ use crate::detail::sandbox_detail_definition;
 use crate::engine::{Engine, SandboxProfileConfig, SandboxRegistry, SandboxValidationError};
 use crate::grants::GrantStore;
 use crate::policy::Policy;
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "沙箱";
 const MANIFEST: &str = "sandbox.json";
@@ -623,7 +630,7 @@ impl SandboxPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.trim_matches('/').is_empty() {
                     return Err(VdfsError::not_found(format!("{LABEL}是叶子资源：{path}")).into());
                 }
@@ -637,7 +644,7 @@ impl SandboxPlugin {
                 let items: Vec<VdfsItem> = nodes.into_iter().map(VdfsItem::new).collect();
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.trim_matches('/').is_empty() {
                     return respond(
                         &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
@@ -656,7 +663,7 @@ impl SandboxPlugin {
                     .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
                 respond(&Self::archive_node(&id, cfg))
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path.trim_matches('/').is_empty() {
                     return Err(VdfsError::invalid(format!("该路径是目录：{path}")).into());
                 }
@@ -675,9 +682,9 @@ impl SandboxPlugin {
                     .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
                 respond(&VdfsContent::text(text).with_mime("application/json"))
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_management_context(ctx)?;
-                let req: VdfsWriteRequest = ctx.payload()?;
+                let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;
                 if content.binary {
                     return Err(VdfsError::invalid(format!("{LABEL}不接受二进制写入")).into());
@@ -722,12 +729,12 @@ impl SandboxPlugin {
                     .await?;
                 self.reload_after_mutation(&id, previous).await?;
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: generated,
                     created,
                 })
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 ensure_management_context(ctx)?;
                 if path.trim_matches('/').is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
@@ -742,9 +749,9 @@ impl SandboxPlugin {
                 self.reload_after_mutation(&id, previous).await?;
                 respond_empty()
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
+            Some(vdfs_action::Request::ACTION_KEY) => {
                 ensure_management_context(ctx)?;
-                let req: VdfsActionRequest = ctx.payload()?;
+                let req: vdfs_action::Request = ctx.payload()?;
                 if req.action != crate::detail::ACTION_COPY {
                     return Err(
                         VdfsError::invalid(format!("{LABEL}不支持动作：{}", req.action)).into(),
@@ -769,15 +776,15 @@ impl SandboxPlugin {
                     .write_json(&new_id, &serde_json::to_value(&cfg).unwrap_or_default())
                     .await?;
                 self.reload_after_mutation(&new_id, None).await?;
-                respond(&VdfsActionResult {
+                respond(&vdfs_action::Response {
                     action: req.action,
                     ok: true,
                     message: format!("已创建沙箱「{}」", cfg.name),
                     data: Some(serde_json::json!({ "id": new_id })),
                 })
             }
-            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
@@ -785,7 +792,7 @@ impl SandboxPlugin {
                 vdfs_watch_changes(PLUGIN_ID_SANDBOX, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_SANDBOX, path).await?;
                 respond_empty()
             }

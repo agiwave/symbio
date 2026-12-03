@@ -19,7 +19,7 @@ use crate::kernel::plugin::ActionRequest;
 
 /// 对 `path` 节点执行**节点动作**（provider 自持的动词，VDFS 只透传）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsActionRequest {
+pub struct Request {
     /// 动作标识（provider 自持；当前内置约定见本模块词表）
     pub action: String,
     /// 动作载荷（可选；宿主方言，VDFS 只透传）
@@ -27,11 +27,11 @@ pub struct VdfsActionRequest {
     pub payload: Option<Value>,
 }
 
-/// 动作标识：`vdfs.action`。
-pub const ACTION_VDFS_ACTION: &str = "vdfs.action";
+/// 动作：对 `path` 节点执行节点动作（provider 自持的动词，VDFS 只透传）。
+pub const ACTION_KEY: &str = "vdfs.action";
 
-impl ActionRequest for VdfsActionRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_ACTION;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }
 
 // ==================== 回包 ====================
@@ -40,7 +40,7 @@ impl ActionRequest for VdfsActionRequest {
 /// 形状随动作而定（导出是 zip 的 `b64`、注册表是 `{"plugins": …}`、
 /// 截断是被删条目的 id 列表）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsActionResult {
+pub struct Response {
     /// 回的是哪个动作（与请求的 `action` 相同）。
     pub action: String,
     /// 动作是否成功。
@@ -64,7 +64,7 @@ pub struct VdfsActionResult {
 /// - [`VDFS_ACTION_TEST`]「测试连接」——模型 / MCP 这类外部资源的连通性自检；
 /// - [`VDFS_ACTION_EXPORT`]「导出」/ [`VDFS_ACTION_IMPORT`]「导入」——**一对逆向**
 ///   动作：导出把整目录资源打包成一个 zip 随
-///   [`VdfsActionResult::data`](self::VdfsActionResult::data) 返回，
+///   [`Response::data`](self::Response::data) 返回，
 ///   导入把这样一个 zip 的字节写进目标地址。两者都是 provider 自持的动词，
 ///   与写动作同走 `VdfsContent::b64` 二进制通道，区别只在「谁发起、对哪个地址」：
 ///   写是通用写入，导入是**本目录的一种操作**；
@@ -100,7 +100,7 @@ pub struct VdfsActionResult {
 /// 不需要认识「区间」这个概念。会话消息的落地形态见
 /// `crates/symbio-plugin-agent/src/commands.rs::truncate_messages` / `clear_messages`（写语义域）。
 ///
-/// 回执里的被删 id 列表（随 [`VdfsActionResult::data`](self::VdfsActionResult::data)）是**权威**列表：
+/// 回执里的被删 id 列表（随 [`Response::data`](self::Response::data)）是**权威**列表：
 /// 调用方据此幂等对齐本地视图，不依赖推送。
 pub const VDFS_ACTION_TEST: &str = "test";
 /// 节点动作标识：**导出**（打包下载；与 [`VDFS_ACTION_IMPORT`] 互为逆向）
@@ -113,7 +113,7 @@ pub const VDFS_ACTION_EXPORT: &str = "export";
 pub const VDFS_ACTION_IMPORT: &str = "import";
 /// 节点动作标识：**截断**（列表资源：删除该条目**及其之后**的全部条目）。
 ///
-/// 结果里带被删条目的 id 列表（随 `VdfsActionResult::data`）——消费方用它做
+/// 结果里带被删条目的 id 列表（随 `Response::data`）——消费方用它做
 /// 幂等对齐：本地若因锚点缺失而删窄了，据权威列表补齐。
 pub const VDFS_ACTION_TRUNCATE: &str = "truncate";
 /// 节点动作标识：**清空**（列表资源：保留容器本身，清掉全部条目）
@@ -136,7 +136,7 @@ pub const VDFS_ACTION_ABORT: &str = "abort";
 /// 绝不写后端），需要展开时按 `mid` 向后端按需拉回那棵子树——本动作就是这条读出口。
 /// 入参 `{ depth?: "1"|"all", since_seq?: i64 }`（缺省 `all`、不带 seq 过滤；
 /// **非法值拒绝并报错码**，不静默按缺省处理），
-/// 出参是子树节点的窄帧序列（随 [`VdfsActionResult::data`](self::VdfsActionResult::data)）。
+/// 出参是子树节点的窄帧序列（随 [`Response::data`](self::Response::data)）。
 ///
 /// 与 `truncate`/恢复同族：落点是**那条骨架消息自身**（「对这条消息做点什么」的
 /// 地址就是它自己），只是它**只读**——不改存储，只回一段子树。
@@ -185,7 +185,7 @@ pub const VDFS_ACTION_RETRY_COMPACTION: &str = "retry_compaction";
 
 /// 节点动作标识：**列出插件注册表**（容器根的自持动词）。
 ///
-/// 回包见 [`VdfsActionResult::data`](self::VdfsActionResult::data)：`{"plugins": [PluginEntry, …]}`。
+/// 回包见 [`Response::data`](self::Response::data)：`{"plugins": [PluginEntry, …]}`。
 pub const VDFS_ACTION_PLUGINS: &str = "plugins";
 /// 节点动作标识：**启用**（把停用的插件恢复为已挂载）。
 ///

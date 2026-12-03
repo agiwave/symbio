@@ -29,10 +29,10 @@ async fn scoped_read_write_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let r = call::<VdfsWriteResponse>(
+    let r = call::<vdfs_write::Response>(
         provider.clone(),
         "MEMORY.md",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("hello scope"),
         },
     )
@@ -40,7 +40,7 @@ async fn scoped_read_write_roundtrip() {
     .unwrap();
     assert!(r.created);
 
-    let content = call::<VdfsContent>(provider.clone(), "MEMORY.md", ACTION_VDFS_READ)
+    let content = call::<VdfsContent>(provider.clone(), "MEMORY.md", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(content.text.as_deref(), Some("hello scope"));
@@ -57,10 +57,10 @@ async fn parent_segment_and_absolute_path_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let bad = call::<VdfsContent>(provider.clone(), "../escape.md", ACTION_VDFS_READ).await;
+    let bad = call::<VdfsContent>(provider.clone(), "../escape.md", vdfs_read::ACTION_KEY).await;
     assert!(bad.is_err(), "父段地址必须被拒绝");
 
-    let bad = call::<VdfsContent>(provider, "/etc/passwd", ACTION_VDFS_READ).await;
+    let bad = call::<VdfsContent>(provider, "/etc/passwd", vdfs_read::ACTION_KEY).await;
     assert!(bad.is_err(), "绝对路径必须被拒绝");
 }
 
@@ -71,14 +71,14 @@ async fn list_and_stat_see_only_scope_entries() {
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let items = call::<Vec<VdfsItem>>(provider.clone(), "", VdfsListRequest::default())
+    let items = call::<Vec<VdfsItem>>(provider.clone(), "", vdfs_list::Request::default())
         .await
         .unwrap();
     let names: Vec<_> = items.iter().map(|n| n.node.name.as_str()).collect();
     assert!(names.contains(&"AGENTS.md"));
     assert!(names.contains(&"sub"));
 
-    let node = call::<VdfsNode>(provider.clone(), "AGENTS.md", ACTION_VDFS_STAT)
+    let node = call::<VdfsNode>(provider.clone(), "AGENTS.md", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(node.name, "AGENTS.md");
@@ -98,12 +98,12 @@ async fn stat_and_list_carry_the_modified_time() {
     std::fs::write(dir.path().join("AGENTS.md"), "mtime").unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let stat = call::<VdfsNode>(provider.clone(), "AGENTS.md", ACTION_VDFS_STAT)
+    let stat = call::<VdfsNode>(provider.clone(), "AGENTS.md", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     assert!(stat.updated_at.is_some(), "Stat 必须带 mtime，供按时间淘汰");
 
-    let list = call::<Vec<VdfsItem>>(provider, "", VdfsListRequest::default())
+    let list = call::<Vec<VdfsItem>>(provider, "", vdfs_list::Request::default())
         .await
         .unwrap();
     assert!(
@@ -119,17 +119,17 @@ async fn binary_files_roundtrip_as_base64() {
     let bytes = vec![0u8, 1, 2, 0xff, 0xfe, 0x80];
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
 
-    call::<VdfsWriteResponse>(
+    call::<vdfs_write::Response>(
         provider.clone(),
         "cache/index.bin",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::binary(encoded.clone(), bytes.len() as u64),
         },
     )
     .await
     .unwrap();
 
-    let content = call::<VdfsContent>(provider, "cache/index.bin", ACTION_VDFS_READ)
+    let content = call::<VdfsContent>(provider, "cache/index.bin", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(
@@ -160,7 +160,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
 
     // agent 层仍是子智能体目录，而不是被 agent_home_root() 顶回 {}
     let kept = ctx.get(AGENT_VDFS).flatten().unwrap();
-    let read = call::<VdfsContent>(kept, "AGENTS.md", ACTION_VDFS_READ)
+    let read = call::<VdfsContent>(kept, "AGENTS.md", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(read.text.as_deref(), Some("评审子智能体"));

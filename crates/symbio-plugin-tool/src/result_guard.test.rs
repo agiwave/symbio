@@ -8,7 +8,8 @@
 
 use super::*;
 use std::path::{Path, PathBuf};
-use symbio_plugin_api::{payload_as, PluginInvokeRequest, PluginSimpleRequest, ACTION_VDFS_READ};
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::{payload_as, PluginInvokeRequest, PluginSimpleRequest};
 use symbio_providers::ScopeDirVdfs;
 
 // 本 crate 的测试二进制不链接 vdfs 插件，取回地址的根名判据需要一条静态声明才测得到。
@@ -35,15 +36,20 @@ fn vctx() -> Arc<dyn PluginInvokeRequest> {
 
 async fn list_count(provider: &Arc<dyn Plugin>) -> usize {
     let ctx = vctx();
-    let resp = vdfs_call(provider, ARCHIVE_REL_DIR, VdfsListRequest::default(), &ctx)
-        .await
-        .unwrap();
+    let resp = vdfs_call(
+        provider,
+        ARCHIVE_REL_DIR,
+        vdfs_list::Request::default(),
+        &ctx,
+    )
+    .await
+    .unwrap();
     payload_as::<Vec<VdfsItem>>(resp).unwrap().len()
 }
 
 async fn read_text(provider: &Arc<dyn Plugin>, rel: &str) -> String {
     let ctx = vctx();
-    let resp = vdfs_call(provider, rel, ACTION_VDFS_READ, &ctx)
+    let resp = vdfs_call(provider, rel, vdfs_read::ACTION_KEY, &ctx)
         .await
         .unwrap();
     payload_as::<VdfsContent>(resp)
@@ -136,9 +142,14 @@ async fn prune_keeps_only_latest_files() {
     prune_archive_dir(&provider, &ctx, 3).await;
     assert_eq!(list_count(&provider).await, 3, "应只保留最新 3 个");
     // 最新内容（content-5）必须还在
-    let resp = vdfs_call(&provider, ARCHIVE_REL_DIR, VdfsListRequest::default(), &ctx)
-        .await
-        .unwrap();
+    let resp = vdfs_call(
+        &provider,
+        ARCHIVE_REL_DIR,
+        vdfs_list::Request::default(),
+        &ctx,
+    )
+    .await
+    .unwrap();
     let items = payload_as::<Vec<VdfsItem>>(resp).unwrap();
     let mut found = false;
     for item in items {

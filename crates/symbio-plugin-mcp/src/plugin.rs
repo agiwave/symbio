@@ -181,14 +181,20 @@ impl Default for McpPlugin {
 // 写后把 server 回灌进内存 config 与 manager 缓存。
 
 use symbio_plugin_api::{
-    respond, respond_empty, ActionRequest, VdfsAccess, VdfsActionRequest, VdfsActionResult,
-    VdfsChange, VdfsChangeSink, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem,
-    VdfsListRequest, VdfsNewType, VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse,
-    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-    VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_ACTION_TEST, VDFS_EXT_FORM, VDFS_SINK,
+    respond, respond_empty, vdfs_action, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_UNKNOWN,
 };
 use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "MCP";
 
@@ -349,14 +355,14 @@ impl McpPlugin {
         let key = ctx.payload_key();
         if matches!(
             key.as_deref(),
-            Some(VdfsWriteRequest::ACTION_KEY)
-                | Some(VdfsDeleteRequest::ACTION_KEY)
-                | Some(VdfsActionRequest::ACTION_KEY)
+            Some(vdfs_write::Request::ACTION_KEY)
+                | Some(vdfs_delete::Request::ACTION_KEY)
+                | Some(vdfs_action::Request::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
         }
         match key.as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "{LABEL}是叶子资源，没有子项：{path}"
@@ -372,7 +378,7 @@ impl McpPlugin {
                     .collect::<Vec<VdfsItem>>();
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -380,7 +386,7 @@ impl McpPlugin {
                     // （MCP Server），草稿页与落成后的条目是同一张详情（`node_ext = form`
                     // + 详情定义），因此「点添加」与「选中一项」在交互上没有第二种
                     // 形态——差别只在草稿没有内容，且此时**多出一条「导入整包」动作**
-                    // （[`VDFS_ACTION_IMPORT`]，见 `detail::mcp_detail_definition`）。
+                    // （[`vdfs_action::VDFS_ACTION_IMPORT`]，见 `detail::mcp_detail_definition`）。
                     // 导入**不是类型里的字段**：类型只说「这类东西落成后长什么样」
                     //。
                     //
@@ -402,7 +408,7 @@ impl McpPlugin {
             }
             // 详情读的是**表单能填的形状**（server.json），条目内部文件走
             // `read(<id>/<rel>)` 这一真实地址（目录型天然支持）。
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(
                         VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
@@ -436,17 +442,19 @@ impl McpPlugin {
                     .map_err(|e| VdfsError::internal(format!("序列化 MCP 详情失败：{e}")))?;
                 respond(&VdfsContent::text(text).with_mime("application/json"))
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsWriteRequest>()?;
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_write::Request>()?;
                 let content = req.content;
                 let store = self.store();
                 // 二进制载荷**不再是创建通道**：整包导入已改走详情页动作
-                // （`VDFS_ACTION_IMPORT`，见上面的 `Action` 分支）。这里显式拒绝，
+                // （`vdfs_action::VDFS_ACTION_IMPORT`，见上面的 `Action` 分支）。这里显式拒绝，
                 // 而不是让它落到文本分支——那会报「manifest 不是合法 JSON」，
                 // 让人以为是内容格式问题，而真正的原因是**用错了通道**。
                 if content.binary {
                     return Err(VdfsError::invalid(format!(
-                        "{LABEL}不接受二进制写入：整包导入请走 `{VDFS_ACTION_IMPORT}` 动作"
+                        "{}不接受二进制写入：整包导入请走 `{}` 动作",
+                        LABEL,
+                        vdfs_action::VDFS_ACTION_IMPORT
                     ))
                     .into());
                 }
@@ -483,14 +491,14 @@ impl McpPlugin {
                 // 落盘成功后把 server 从磁盘回灌到内存 config（并失效相关缓存）
                 self.reload_server_from_storage(&id).await?;
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
-                // 调用方自己给的（见 [`VdfsWriteResponse::name`]）。
+                // 调用方自己给的（见 [`vdfs_write::Response::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: generated,
                     created,
                 })
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
@@ -502,14 +510,14 @@ impl McpPlugin {
                 self.forget_server(&id).await;
                 respond_empty()
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsActionRequest>()?;
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_action::Request>()?;
                 let action = req.action;
                 let payload = req.payload;
                 // 「导入」落在**挂载根**上（草稿详情页那条动作就打在根上）：
                 // 条目名由包的文件名推导——使用方给不了名字，也就没有「导到哪个
                 // 名字下」这回事。其余动作（test / export）都作用在**已有条目**上。
-                if action == VDFS_ACTION_IMPORT {
+                if action == vdfs_action::VDFS_ACTION_IMPORT {
                     if !path.trim_matches('/').is_empty() {
                         return Err(VdfsError::invalid(format!(
                             "「导入」只对{LABEL}挂载根可用：{path}"
@@ -522,7 +530,7 @@ impl McpPlugin {
                     let name = pack.name_of(PLUGIN_ID_MCP);
                     let created = self.store().import_pack(&name, &bytes).await?;
                     self.reload_server_from_storage(&name).await?;
-                    return respond(&VdfsActionResult {
+                    return respond(&vdfs_action::Response {
                         action,
                         ok: true,
                         message: format!(
@@ -543,7 +551,7 @@ impl McpPlugin {
                 match action.as_str() {
                     // 连接测试：stdio 握手 / http streams。连接失败映射为 ok=false（失败是
                     // **结果**，不是协议错误）
-                    VDFS_ACTION_TEST => {
+                    vdfs_action::VDFS_ACTION_TEST => {
                         let server = self.server_config(&id).await?;
                         let (ok, message, data) =
                             match self.manager.test_connection(&id, &server).await {
@@ -565,7 +573,7 @@ impl McpPlugin {
                                 }
                                 Err(e) => (false, e, None),
                             };
-                        respond(&VdfsActionResult {
+                        respond(&vdfs_action::Response {
                             action: action.clone(),
                             ok,
                             message,
@@ -573,11 +581,11 @@ impl McpPlugin {
                         })
                     }
                     // 导出：整包打包下载（与「导入整包」互为逆向）
-                    VDFS_ACTION_EXPORT => {
+                    vdfs_action::VDFS_ACTION_EXPORT => {
                         let pack = self.store().export_pack(&id).await?;
                         let data = serde_json::to_value(&pack)
                             .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                        respond(&VdfsActionResult {
+                        respond(&vdfs_action::Response {
                             action: action.clone(),
                             ok: true,
                             message: format!("已打包「{}」", pack.filename),
@@ -588,19 +596,19 @@ impl McpPlugin {
                 }
             }
             // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
                     .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}));
                 vdfs_watch_changes(PLUGIN_ID_MCP, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MCP, path).await?;
                 respond_empty()
             }
             // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
-            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "VDFS: 未知动作 {other:?}（地址 {path}）"
             ))),

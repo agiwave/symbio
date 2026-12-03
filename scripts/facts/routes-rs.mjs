@@ -121,7 +121,7 @@ function registrationCheck(root) {
   const vdfsIds = vdfsOpIds(root);
   return (dir, abs) => {
     if (pluginRouteArms(root, dir).includes(abs)) return true;
-    return dir === "vdfs" && vdfsIds.has(routeConstName(abs));
+    return dir === "vdfs" && vdfsIds.has(`vdfs_${abs.split("/")[1]}`);
   };
 }
 

@@ -15,13 +15,11 @@ use symbio_platform::kernel::event::{Entity, Verb};
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsNode, VdfsResult};
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_USER_ANSWER};
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::AGENT_ID;
-use symbio_plugin_api::{
-    vdfs_from_plugin_error, VdfsCaller, VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_RETRY_COMPACTION,
-    VDFS_ACTION_RETRY_SUBTREE, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE, VDFS_CALLER,
-};
-use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
+use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
     /// 转写区段（`<id>/message[/mid]`）：列表与单条消息。
@@ -124,7 +122,7 @@ impl AgentPlugin {
                         self.patch_message(id, mid, &patch)
                             .await
                             .map_err(vdfs_from_plugin_error)?;
-                        Ok(VdfsReply::Write(VdfsWriteResponse {
+                        Ok(VdfsReply::Write(vdfs_write::Response {
                             name: None,
                             created: false,
                         }))
@@ -139,17 +137,17 @@ impl AgentPlugin {
                 // 转写区段（列表与单条）**不可 delete**：`delete` 的全局语义是
                 // 「**这一个**节点没了」，而「从这条删到末尾」是一种**区间**语义，
                 // 有它自己的动作——[`symbio_platform::kernel::vdfs::VDFS_ACTION_TRUNCATE`]（落在起始消息上）。
-                // 动作承载这类集合操作——理由见 `VDFS_ACTION_TRUNCATE` 的文档。
+                // 动作承载这类集合操作——理由见 `vdfs_action::VDFS_ACTION_TRUNCATE` 的文档。
                 Err(VdfsError::Forbidden(format!(
                     "转写区段不可 delete：删除某条及其之后请用 action(\"{truncate}\")：{path}",
-                    truncate = VDFS_ACTION_TRUNCATE,
+                    truncate = vdfs_action::VDFS_ACTION_TRUNCATE,
                 )))
             }
             // 节点动作：转写区段上只有两类动词——**区间删除**
             // （`truncate`，落在单条消息上）与**恢复**（见下）。
             VdfsOp::Action { action, payload } => {
                 match (mid, action.as_str(), payload.as_ref()) {
-                    (Some(mid), VDFS_ACTION_TRUNCATE, _) => {
+                    (Some(mid), vdfs_action::VDFS_ACTION_TRUNCATE, _) => {
                         let deleted_ids = self
                             .truncate_messages(id, mid)
                             .await
@@ -166,7 +164,7 @@ impl AgentPlugin {
                         } else {
                             format!("已从 {mid} 起截断 {} 条消息", deleted_ids.len())
                         };
-                        Ok(VdfsReply::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(vdfs_action::Response {
                             action: action.clone(),
                             ok: true,
                             message,
@@ -181,7 +179,7 @@ impl AgentPlugin {
                     // 新一轮）。必须排在下面的恢复 catch-all **之前**：那一臂拿 `word` 去
                     // `ResumeAction` 反序列化，`"expand_skeleton"` 不在词表里会掉进
                     // `NotImplemented`。
-                    (Some(mid), VDFS_ACTION_EXPAND_SKELETON, payload) => {
+                    (Some(mid), vdfs_action::VDFS_ACTION_EXPAND_SKELETON, payload) => {
                         // 入参校验先行（判据 1）：非法 depth / since_seq 有错误码，
                         // 不静默按缺省处理——静默忽略会让「以为只要直接子」的调用方
                         // 实际拿到整棵树，而他无从知道。
@@ -189,7 +187,7 @@ impl AgentPlugin {
                         let msgs = self.transcript_of(id).await?;
                         // 骨架不存在 ⇒ 空子树（只读动作，「没有」就是空，不是错误）。
                         let subtree = subtree_nodes(&msgs, mid, depth.as_deref(), since_seq);
-                        Ok(VdfsReply::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(vdfs_action::Response {
                             action: action.clone(),
                             ok: true,
                             message: format!("已重取 {mid} 的子树（{} 个节点）", subtree.len()),
@@ -212,13 +210,13 @@ impl AgentPlugin {
                     // 必须排在下面的恢复 catch-all **之前**：`switch_branch` 不在
                     // `ResumeAction` 的词表里，掉进那一臂会被读成 `NotImplemented`——
                     // 而「这个动词不存在」是假话，它存在，只是不开轮。
-                    (Some(mid), VDFS_ACTION_SWITCH_BRANCH, payload) => {
+                    (Some(mid), vdfs_action::VDFS_ACTION_SWITCH_BRANCH, payload) => {
                         let to = switch_branch_target(payload)?;
                         let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         self.switch_branch(id, mid, &to, &actor)
                             .await
                             .map_err(vdfs_from_plugin_error)?;
-                        Ok(VdfsReply::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(vdfs_action::Response {
                             action: action.clone(),
                             ok: true,
                             message: format!("已把 {mid} 所在的分支组切到 {to}"),
@@ -235,7 +233,7 @@ impl AgentPlugin {
                     //
                     // 新支的请求因此天然不带旧支的产出：`of` 是旧支的轮锚，投影按
                     // `scope.branch` 折出「当前读哪一支」，旧支子树在请求装配时被裁掉。
-                    (Some(mid), VDFS_ACTION_RETRY_SUBTREE, _payload) => {
+                    (Some(mid), vdfs_action::VDFS_ACTION_RETRY_SUBTREE, _payload) => {
                         let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         let message = self
                             .retry_branch(id, mid, &actor)
@@ -285,8 +283,8 @@ impl AgentPlugin {
                                 None,
                             );
                         }
-                        Ok(VdfsReply::Action(VdfsActionResult {
-                            action: VDFS_ACTION_RETRY_SUBTREE.to_string(),
+                        Ok(VdfsReply::Action(vdfs_action::Response {
+                            action: vdfs_action::VDFS_ACTION_RETRY_SUBTREE.to_string(),
                             ok: true,
                             message: format!("已重试 {mid}：新的一支 {new_id} 已开轮"),
                             data: Some(json!({
@@ -302,7 +300,7 @@ impl AgentPlugin {
                     // （目标就是该节点），不在这里重跑（恢复只能从事实进环）。读面因此
                     // 丢弃失败叶；压缩债源看到「该节点的最新一次移除」就换一把带纪元的
                     // 前缀指纹，不欠水位也重跑失败时那段切片——驱动由事实源写口踢出。
-                    (Some(mid), VDFS_ACTION_RETRY_COMPACTION, _payload) => {
+                    (Some(mid), vdfs_action::VDFS_ACTION_RETRY_COMPACTION, _payload) => {
                         let msgs = self.transcript_of(id).await?;
                         let node =
                             msgs.iter()
@@ -346,8 +344,8 @@ impl AgentPlugin {
                                 },
                             )
                             .map_err(|e| VdfsError::internal(format!("压缩重试落格失败：{e}")))?;
-                        Ok(VdfsReply::Action(VdfsActionResult {
-                            action: VDFS_ACTION_RETRY_COMPACTION.to_string(),
+                        Ok(VdfsReply::Action(vdfs_action::Response {
+                            action: vdfs_action::VDFS_ACTION_RETRY_COMPACTION.to_string(),
                             ok: true,
                             message: format!("已重试压缩 {mid}"),
                             data: Some(json!({
@@ -422,7 +420,7 @@ impl AgentPlugin {
                             "deny" => "拒绝",
                             _ => "答复",
                         };
-                        Ok(VdfsReply::Action(VdfsActionResult {
+                        Ok(VdfsReply::Action(vdfs_action::Response {
                             action: action.to_string(),
                             ok: true,
                             message: format!("已记录对 {mid} 的{label}；由宿主再驱动一环"),

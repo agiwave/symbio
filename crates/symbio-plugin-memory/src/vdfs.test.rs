@@ -80,7 +80,7 @@ where
 async fn root_node_leaves_its_name_to_the_caller() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let root = call::<VdfsNode>(&p, &vctx(None, Some(tmp.path())), "", ACTION_VDFS_STAT)
+    let root = call::<VdfsNode>(&p, &vctx(None, Some(tmp.path())), "", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(root.name, "", "provider 不知道自己被挂在哪里");
@@ -101,7 +101,7 @@ async fn root_lists_both_memory_files() {
         &p,
         &vctx(None, Some(tmp.path())),
         "",
-        VdfsListRequest::default(),
+        vdfs_list::Request::default(),
     )
     .await
     .unwrap();
@@ -114,7 +114,7 @@ async fn root_lists_both_memory_files() {
         &p,
         &vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path())),
         "",
-        VdfsListRequest::default(),
+        vdfs_list::Request::default(),
     )
     .await
     .unwrap();
@@ -143,7 +143,7 @@ async fn workspace_without_workdir_is_absent() {
         &p,
         &vctx(None, Some(tmp.path())),
         workspace::MOUNT_FILE,
-        ACTION_VDFS_STAT,
+        vdfs_stat::ACTION_KEY,
     )
     .await;
     assert!(stat.is_err(), "没有工作区 → stat 如实 NotFound");
@@ -151,7 +151,7 @@ async fn workspace_without_workdir_is_absent() {
         &p,
         &vctx(None, Some(tmp.path())),
         workspace::MOUNT_FILE,
-        ACTION_VDFS_READ,
+        vdfs_read::ACTION_KEY,
     )
     .await;
     assert!(read.is_err(), "没有工作区 → read 无从谈起");
@@ -166,7 +166,7 @@ async fn no_subdirectories_under_the_root() {
         &p,
         &vctx(None, Some(tmp.path())),
         "sub",
-        VdfsListRequest::default(),
+        vdfs_list::Request::default(),
     )
     .await
     .unwrap_err();
@@ -180,18 +180,18 @@ async fn memory_file_is_readable_and_writable() {
     let ctx = vctx(None, Some(tmp.path()));
 
     // 还没写过 → 空串（不是错误）
-    let text = call::<VdfsContent>(&p, &ctx, MEMORY_FILE, ACTION_VDFS_READ)
+    let text = call::<VdfsContent>(&p, &ctx, MEMORY_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap()
         .text
         .unwrap();
     assert_eq!(text, "");
 
-    let resp = call::<VdfsWriteResponse>(
+    let resp = call::<vdfs_write::Response>(
         &p,
         &ctx,
         MEMORY_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("只改必要之处"),
         },
     )
@@ -214,11 +214,11 @@ async fn workspace_file_roundtrips_to_the_physical_memory_file() {
     let p = plugin_in(tmp.path());
     let c = vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path()));
 
-    let first = call::<VdfsWriteResponse>(
+    let first = call::<vdfs_write::Response>(
         &p,
         &c,
         workspace::MOUNT_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("偏好中文"),
         },
     )
@@ -226,11 +226,11 @@ async fn workspace_file_roundtrips_to_the_physical_memory_file() {
     .unwrap();
     assert!(first.created, "首次写入即创建");
 
-    let again = call::<VdfsWriteResponse>(
+    let again = call::<vdfs_write::Response>(
         &p,
         &c,
         workspace::MOUNT_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("偏好中文 + 简洁"),
         },
     )
@@ -238,7 +238,7 @@ async fn workspace_file_roundtrips_to_the_physical_memory_file() {
     .unwrap();
     assert!(!again.created, "覆盖写入不是创建");
 
-    let content = call::<VdfsContent>(&p, &c, workspace::MOUNT_FILE, ACTION_VDFS_READ)
+    let content = call::<VdfsContent>(&p, &c, workspace::MOUNT_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(content.text.as_deref(), Some("偏好中文 + 简洁"));
@@ -272,11 +272,11 @@ async fn writes_over_the_limit_are_rejected_for_both_scopes() {
     let c = vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path()));
 
     for (path, label) in [(MEMORY_FILE, "智能体"), (workspace::MOUNT_FILE, "工作区")] {
-        let err = call::<VdfsWriteResponse>(
+        let err = call::<vdfs_write::Response>(
             &p,
             &c,
             path,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text("x".repeat(64)),
             },
         )
@@ -297,11 +297,11 @@ async fn binary_writes_are_rejected_for_both_scopes() {
     let p = plugin_in(tmp.path());
     let c = vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path()));
     for path in [MEMORY_FILE, workspace::MOUNT_FILE] {
-        let err = call::<VdfsWriteResponse>(
+        let err = call::<vdfs_write::Response>(
             &p,
             &c,
             path,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::binary("AA==", 1),
             },
         )
@@ -323,7 +323,7 @@ async fn memory_cannot_be_deleted() {
     let c = vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path()));
 
     for path in [MEMORY_FILE, workspace::MOUNT_FILE] {
-        let err = call_raw(&p, &c, path, VdfsDeleteRequest { recursive: false })
+        let err = call_raw(&p, &c, path, vdfs_delete::Request { recursive: false })
             .await
             .unwrap_err();
         let err = plugin_error_as_vdfs(err);
@@ -334,7 +334,7 @@ async fn memory_cannot_be_deleted() {
     }
 
     let err = plugin_error_as_vdfs(
-        call_raw(&p, &c, "", VdfsDeleteRequest { recursive: true })
+        call_raw(&p, &c, "", vdfs_delete::Request { recursive: true })
             .await
             .unwrap_err(),
     );
@@ -350,7 +350,7 @@ async fn config_document_is_reachable_by_its_real_name() {
         &p,
         &vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
-        ACTION_VDFS_STAT,
+        vdfs_stat::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -370,11 +370,11 @@ async fn config_write_leaves_memory_and_disk_in_agreement() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
 
-    call::<VdfsWriteResponse>(
+    call::<vdfs_write::Response>(
         &p,
         &manager_vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(r#"{"workspace_enabled": false, "memory_max_bytes": 999}"#),
         },
     )
@@ -421,11 +421,11 @@ async fn config_document_never_carries_memory_body() {
     let ctx = vctx(None, Some(tmp.path()));
 
     // 经记忆文件写口写一段正文
-    call::<VdfsWriteResponse>(
+    call::<vdfs_write::Response>(
         &p,
         &ctx,
         MEMORY_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("记住：部署走蓝绿。"),
         },
     )
@@ -433,7 +433,7 @@ async fn config_document_never_carries_memory_body() {
     .unwrap();
 
     // 读配置文档：不含任何正文字段，只有闸门
-    let content = call::<VdfsContent>(&p, &ctx, PLUGIN_FILE, ACTION_VDFS_READ)
+    let content = call::<VdfsContent>(&p, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     let model: serde_json::Value =
@@ -460,11 +460,11 @@ async fn config_write_only_touches_gates() {
     let ctx = vctx(None, Some(tmp.path()));
 
     // 先写正文
-    call::<VdfsWriteResponse>(
+    call::<vdfs_write::Response>(
         &p,
         &ctx,
         MEMORY_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("原记忆正文"),
         },
     )
@@ -472,11 +472,11 @@ async fn config_write_only_touches_gates() {
     .unwrap();
 
     // 写配置：只带闸门
-    call::<VdfsWriteResponse>(
+    call::<vdfs_write::Response>(
         &p,
         &manager_vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(r#"{"memory_max_bytes":777}"#),
         },
     )
@@ -505,11 +505,11 @@ async fn only_config_mutation_requires_a_manager() {
             host.set(VDFS_CALLER, caller);
         }
         symbio_providers::attach_scope_providers(&*host, None, Some(tmp.path()));
-        let err = call::<VdfsWriteResponse>(
+        let err = call::<vdfs_write::Response>(
             &p,
             &host,
             PLUGIN_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(r#"{"memory_max_bytes":1}"#),
             },
         )
@@ -517,11 +517,11 @@ async fn only_config_mutation_requires_a_manager() {
         .unwrap_err();
         assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
         assert_ne!(p.config_slot().read().await.memory_max_bytes, 1);
-        call::<VdfsWriteResponse>(
+        call::<vdfs_write::Response>(
             &p,
             &host,
             MEMORY_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text("普通记忆仍可写"),
             },
         )
@@ -539,7 +539,7 @@ async fn unknown_path_is_not_found() {
         &p,
         &vctx(None, Some(tmp.path())),
         "nope.md",
-        ACTION_VDFS_READ,
+        vdfs_read::ACTION_KEY,
     )
     .await
     .unwrap_err();

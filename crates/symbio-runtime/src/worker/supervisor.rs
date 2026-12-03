@@ -14,10 +14,9 @@ use symbio_platform::sdk::event_bus::EventBus;
 use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::{
-    event_bus_build_envelope, ActionRequest, PluginInvokeRequestExt, SymbioKey, VdfsActionRequest,
-    VdfsCaller, VdfsDeleteRequest, VdfsListRequest, VdfsSearchRequest, VdfsTreeRequest,
-    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, EVENT_BUS_KIND_SYSTEM,
-    EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY, VDFS_CALLER,
+    event_bus_build_envelope, ActionRequest, PluginInvokeRequestExt, SymbioKey, VdfsCaller,
+    EVENT_BUS_KIND_SYSTEM, EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY,
+    VDFS_CALLER,
 };
 use tokio::io::{split, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::Child;
@@ -38,6 +37,15 @@ use super::{
     BuildId, DurableInbox, InboxRequest, RequestId, WorkerBootstrap, WorkerError, WorkerId,
 };
 use crate::root_factory::RootFactory;
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_search;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_tree;
+use symbio_plugin_api::vdfs_write;
 
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -51,12 +59,12 @@ const CONTROL_PLANE_AGENT_READS: &[&str] = &["agent/stats", "agent/changes"];
 /// 新调用信封里 VDFS 调用一律是 route 首段 `vdfs` + metadata 上的动作标识
 /// （`vdfs/<地址>` + `action`），所以这里收的是**动作标识**而不是 route 名。
 const CONTROL_PLANE_VDFS_READS: &[&str] = &[
-    ACTION_VDFS_STAT,
-    ACTION_VDFS_READ,
-    VdfsListRequest::ACTION_KEY,
-    VdfsTreeRequest::ACTION_KEY,
-    VdfsSearchRequest::ACTION_KEY,
-    ACTION_VDFS_ROOT,
+    vdfs_stat::ACTION_KEY,
+    vdfs_read::ACTION_KEY,
+    vdfs_list::Request::ACTION_KEY,
+    vdfs_tree::Request::ACTION_KEY,
+    vdfs_search::Request::ACTION_KEY,
+    vdfs_root::ACTION_KEY,
 ];
 
 /// route 的首段是不是 `vdfs`：新调用信封里所有 VDFS 调用的地址都随 route 走
@@ -508,7 +516,7 @@ fn agent_for_message<'a>(
     if let Some((agent_id, _)) = agent_path_target(addr) {
         // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 地址才是资源归属。
         let creating = is_vdfs_route(route)
-            && action_of(&message.metadata) == Some(VdfsWriteRequest::ACTION_KEY)
+            && action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
             && message
                 .payload
                 .get("content")
@@ -594,8 +602,8 @@ fn agent_node_in(addr: &str) -> bool {
 fn is_agent_delete(route: &str, metadata: &Value, payload: &Value) -> bool {
     let action = action_of(metadata);
     is_vdfs_route(route)
-        && (action == Some(VdfsDeleteRequest::ACTION_KEY)
-            || (action == Some(VdfsActionRequest::ACTION_KEY)
+        && (action == Some(vdfs_delete::Request::ACTION_KEY)
+            || (action == Some(vdfs_action::Request::ACTION_KEY)
                 && payload.get("action").and_then(Value::as_str) == Some("delete")))
 }
 
@@ -782,7 +790,7 @@ async fn start_subagent(
     if !(is_vdfs_route(route)
         && matches!(
             action_of(&message.metadata),
-            Some(VdfsWriteRequest::ACTION_KEY) | Some(VdfsActionRequest::ACTION_KEY)
+            Some(vdfs_write::Request::ACTION_KEY) | Some(vdfs_action::Request::ACTION_KEY)
         ))
     {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
@@ -863,7 +871,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
     let message = PluginMessageWire {
         metadata: json!({
             "path": format!("vdfs/{prefix}"),
-            "action": VdfsActionRequest::ACTION_KEY,
+            "action": vdfs_action::Request::ACTION_KEY,
             "agent_id": child_agent_id,
         }),
         payload: json!({ "action": "abort" }),

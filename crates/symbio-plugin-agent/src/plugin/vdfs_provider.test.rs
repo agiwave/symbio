@@ -8,10 +8,8 @@ use symbio_platform::kernel::vdfs::{
     VDFS_STATUS_ACTIVE,
 };
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginSimpleRequest, VdfsActionRequest,
-    VdfsActionResult, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest,
-    VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-    VDFS_ACTION_EXPAND_SKELETON, VDFS_ACTION_SWITCH_BRANCH, VDFS_ACTION_TRUNCATE,
+    payload_as, plugin_error_as_vdfs, vdfs_action, PluginInvokeRequest, PluginSimpleRequest,
+    VdfsItem,
 };
 // 地址构造辅助：只被本测试用，故不经 `plugin.rs` 的共享面转出（那里会让
 // `unused_imports` 误报——它看不见「仅经 glob 链使用」的再导出）。
@@ -19,6 +17,14 @@ use crate::plugin::nodes::{message_dir_path, message_path};
 use symbio_platform::kernel::keys::SymbioKey;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 /// route + Action 信封下的调用上下文。
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -292,11 +298,11 @@ impl Resp {
         payload_as(self.0)
     }
 
-    fn into_write(self) -> VdfsResult<VdfsWriteResponse> {
+    fn into_write(self) -> VdfsResult<vdfs_write::Response> {
         payload_as(self.0)
     }
 
-    fn into_action(self) -> VdfsResult<VdfsActionResult> {
+    fn into_action(self) -> VdfsResult<vdfs_action::Response> {
         payload_as(self.0)
     }
 }
@@ -312,30 +318,30 @@ async fn vdfs_dispatch(
     let sub = ctx.fork();
     match req {
         Req::List => sub
-            .set_payload(VdfsListRequest::default())
+            .set_payload(vdfs_list::Request::default())
             .map_err(vdfs_from_plugin_error)?,
         Req::Stat => sub
-            .set_payload(ACTION_VDFS_STAT)
+            .set_payload(vdfs_stat::ACTION_KEY)
             .map_err(vdfs_from_plugin_error)?,
         Req::Read => sub
-            .set_payload(ACTION_VDFS_READ)
+            .set_payload(vdfs_read::ACTION_KEY)
             .map_err(vdfs_from_plugin_error)?,
         Req::Write { content } => sub
-            .set_payload(VdfsWriteRequest { content })
+            .set_payload(vdfs_write::Request { content })
             .map_err(vdfs_from_plugin_error)?,
         Req::Delete { recursive } => sub
-            .set_payload(VdfsDeleteRequest { recursive })
+            .set_payload(vdfs_delete::Request { recursive })
             .map_err(vdfs_from_plugin_error)?,
         Req::Action { action, payload } => sub
-            .set_payload(VdfsActionRequest { action, payload })
+            .set_payload(vdfs_action::Request { action, payload })
             .map_err(vdfs_from_plugin_error)?,
         Req::Watch { sink } => {
             sub.set(VDFS_SINK, sink);
-            sub.set_payload(ACTION_VDFS_WATCH)
+            sub.set_payload(vdfs_watch::ACTION_KEY)
                 .map_err(vdfs_from_plugin_error)?;
         }
         Req::Unwatch => sub
-            .set_payload(ACTION_VDFS_UNWATCH)
+            .set_payload(vdfs_unwatch::ACTION_KEY)
             .map_err(vdfs_from_plugin_error)?,
     }
     p.clone()
@@ -1613,13 +1619,13 @@ async fn switch_branch(
     id: &str,
     mid: &str,
     payload: Option<Value>,
-) -> Result<VdfsActionResult, VdfsError> {
+) -> Result<vdfs_action::Response, VdfsError> {
     vdfs_dispatch(
         p,
         &host_vctx(),
         &message_path(id, mid),
         Req::Action {
-            action: VDFS_ACTION_SWITCH_BRANCH.to_string(),
+            action: vdfs_action::VDFS_ACTION_SWITCH_BRANCH.to_string(),
             payload,
         },
     )
@@ -1780,7 +1786,7 @@ async fn truncate_removes_the_target_and_everything_after() {
         &vctx(),
         &message_path(&id, "m1"),
         Req::Action {
-            action: VDFS_ACTION_TRUNCATE.to_string(),
+            action: vdfs_action::VDFS_ACTION_TRUNCATE.to_string(),
             payload: None,
         },
     )
@@ -1832,7 +1838,7 @@ async fn truncate_of_missing_target_changes_nothing() {
         &vctx(),
         &message_path(&id, "nope"),
         Req::Action {
-            action: VDFS_ACTION_TRUNCATE.to_string(),
+            action: vdfs_action::VDFS_ACTION_TRUNCATE.to_string(),
             payload: None,
         },
     )
@@ -1861,9 +1867,12 @@ async fn unknown_or_misplaced_action_is_not_implemented() {
         // 动作标识不认识
         (message_path(&id, "m0"), "explode"),
         // 动作对、地址不对：`truncate` 落在列表目录上
-        (message_dir_path(&id), VDFS_ACTION_TRUNCATE),
+        (message_dir_path(&id), vdfs_action::VDFS_ACTION_TRUNCATE),
         // 同上：`switch_branch` 的目标是**一条消息所在的那一组**，列表目录上没有这一组
-        (message_dir_path(&id), VDFS_ACTION_SWITCH_BRANCH),
+        (
+            message_dir_path(&id),
+            vdfs_action::VDFS_ACTION_SWITCH_BRANCH,
+        ),
     ] {
         assert!(
             matches!(
@@ -1906,7 +1915,7 @@ async fn expand_skeleton(
         &vctx(),
         &message_path(id, target),
         Req::Action {
-            action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
+            action: vdfs_action::VDFS_ACTION_EXPAND_SKELETON.to_string(),
             payload,
         },
     )
@@ -2040,7 +2049,7 @@ async fn expand_skeleton_rejects_malformed_params() {
             &vctx(),
             &message_path(&id, "s"),
             Req::Action {
-                action: VDFS_ACTION_EXPAND_SKELETON.to_string(),
+                action: vdfs_action::VDFS_ACTION_EXPAND_SKELETON.to_string(),
                 payload: Some(payload.clone()),
             },
         )

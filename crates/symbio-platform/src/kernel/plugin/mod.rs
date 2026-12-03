@@ -197,7 +197,7 @@ mod into_payload_sealed {
 ///   存进 `T::ACTION_KEY` 桶——完整的「标识 + 负载」一次写入；
 /// - **标识形态**（`&str` / `String`）：只写标记桶，不写载荷——key-only 动作
 ///   （stat / read / mkdir 这类「只有地址没有参数」的操作）不必为它们造空结构体，
-///   调用方 `set_payload(ACTION_VDFS_STAT)` 一行即可，route 侧按标记分发。
+///   调用方 `set_payload(vdfs_stat::ACTION_KEY)` 一行即可，route 侧按标记分发。
 ///
 /// 密封是刻意的：`serde_json::Value` 等无键形状**不得**混进来——那会让「这次调用
 /// 是哪个动作」重新变成读侧的猜测。

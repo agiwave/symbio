@@ -13,9 +13,10 @@ use super::*;
 use symbio_platform::kernel::vdfs::{
     VdfsAccess, VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult,
 };
+use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_from_plugin_error;
-use symbio_plugin_api::VDFS_ACTION_ABORT;
-use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
+
+use symbio_plugin_api::vdfs_write;
 
 impl AgentPlugin {
     /// 挂载根：会话清单 / 根节点 / 新建（名字由 provider 生成）。
@@ -170,11 +171,11 @@ impl AgentPlugin {
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
-            VdfsOp::Action { action, .. } if action == VDFS_ACTION_ABORT => {
+            VdfsOp::Action { action, .. } if action == vdfs_action::VDFS_ACTION_ABORT => {
                 self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;
                 let ok = state.abort_current_turn().await;
-                Ok(VdfsReply::Action(VdfsActionResult {
+                Ok(VdfsReply::Action(vdfs_action::Response {
                     action,
                     ok,
                     message: if ok {
@@ -443,7 +444,7 @@ impl AgentPlugin {
                     .await
                     .map_err(vdfs_from_plugin_error)?;
                 self.workdir_watches.ensure_watch(&workdir, id);
-                Ok(VdfsReply::Write(VdfsWriteResponse {
+                Ok(VdfsReply::Write(vdfs_write::Response {
                     name: None,
                     created: false,
                 }))

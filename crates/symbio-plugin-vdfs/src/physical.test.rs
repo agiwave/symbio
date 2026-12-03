@@ -119,23 +119,28 @@ async fn writes_then_reads_back_relative_address() {
     let fs = PhysicalFs::new();
     let ctx = ctx_in(&base);
 
-    call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "a.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("hello"),
         },
     )
     .await
     .unwrap();
-    let c = call_key::<VdfsContent>(&fs, &ctx, "a.txt", ACTION_VDFS_READ)
+    let c = call_key::<VdfsContent>(&fs, &ctx, "a.txt", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(c.text.as_deref(), Some("hello"));
     // `docs` 与 `/docs` 是两个位置：首部 `/` 是绝对锚点，落点不在工作目录里
-    let anchored =
-        call_key::<VdfsContent>(&fs, &ctx, "/symbio-anchor-probe-a7c1.txt", ACTION_VDFS_READ).await;
+    let anchored = call_key::<VdfsContent>(
+        &fs,
+        &ctx,
+        "/symbio-anchor-probe-a7c1.txt",
+        vdfs_read::ACTION_KEY,
+    )
+    .await;
     assert!(
         matches!(anchored, Err(VdfsError::Forbidden(_))),
         "默认工作区策略应拒绝锚点地址，而不是命中工作区里的 a.txt：{anchored:?}"
@@ -172,11 +177,11 @@ async fn write_creates_missing_parents() {
     let fs = PhysicalFs::new();
     let ctx = ctx_in(&base);
 
-    let r = call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    let r = call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "x/y/z.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("deep"),
         },
     )
@@ -196,11 +201,11 @@ async fn workspace_only_allows_safe_nonexistent_nested_parents() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "new/deep/file.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("safe"),
         },
     )
@@ -226,11 +231,11 @@ async fn unix_parent_symlink_escape_is_rejected_for_all_mutations() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    let write = call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    let write = call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "escape/new/deep.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("owned"),
         },
     )
@@ -239,13 +244,16 @@ async fn unix_parent_symlink_escape_is_rejected_for_all_mutations() {
     assert!(matches!(write, VdfsError::Forbidden(_)), "{write:?}");
     assert!(!outside.join("new/deep.txt").exists());
 
+    assert!(call_req_unit(
+        &fs,
+        &ctx,
+        "escape",
+        vdfs_delete::Request { recursive: true }
+    )
+    .await
+    .is_err());
     assert!(
-        call_req_unit(&fs, &ctx, "escape", VdfsDeleteRequest { recursive: true })
-            .await
-            .is_err()
-    );
-    assert!(
-        call_key_unit(&fs, &ctx, "escape/created", ACTION_VDFS_MKDIR)
+        call_key_unit(&fs, &ctx, "escape/created", vdfs_mkdir::ACTION_KEY)
             .await
             .is_err()
     );
@@ -269,11 +277,11 @@ async fn unix_target_symlink_is_rejected_for_all_mutations() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    assert!(call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    assert!(call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "link.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("changed"),
         },
     )
@@ -283,11 +291,11 @@ async fn unix_target_symlink_is_rejected_for_all_mutations() {
         &fs,
         &ctx,
         "link.txt",
-        VdfsDeleteRequest { recursive: false }
+        vdfs_delete::Request { recursive: false }
     )
     .await
     .is_err());
-    assert!(call_key_unit(&fs, &ctx, "link.txt", ACTION_VDFS_MKDIR)
+    assert!(call_key_unit(&fs, &ctx, "link.txt", vdfs_mkdir::ACTION_KEY)
         .await
         .is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
@@ -321,7 +329,7 @@ async fn windows_ads_aliases_are_rejected_before_canonicalization() {
     let ctx = ctx_in(&base);
     for addr in ["PLUGIN.yml:secret", "PLUGIN.yml::$DATA"] {
         assert!(matches!(
-            call_key::<VdfsContent>(&fs, &ctx, addr, ACTION_VDFS_READ).await,
+            call_key::<VdfsContent>(&fs, &ctx, addr, vdfs_read::ACTION_KEY).await,
             Err(VdfsError::Forbidden(_))
         ));
     }
@@ -346,15 +354,15 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            ACTION_VDFS_READ,
+            vdfs_read::ACTION_KEY,
         )
         .await
         .map(|_: VdfsContent| ()),
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            VdfsListRequest::default(),
+            vdfs_list::Request::default(),
         )
         .await
         .map(|_| ()),
@@ -362,15 +370,15 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            ACTION_VDFS_STAT,
+            vdfs_stat::ACTION_KEY,
         )
         .await
         .map(|_: VdfsNode| ()),
-        call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+        call_req::<vdfs_write::Response, vdfs_write::Request>(
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text("changed"),
             },
         )
@@ -380,14 +388,14 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            VdfsDeleteRequest { recursive: false },
+            vdfs_delete::Request { recursive: false },
         )
         .await,
         call_key_unit(
             &fs,
             &ctx,
             "plugins/model/p1/provider.json",
-            ACTION_VDFS_MKDIR,
+            vdfs_mkdir::ACTION_KEY,
         )
         .await,
     ];
@@ -398,16 +406,23 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
         );
     }
     assert!(matches!(
-        call_key::<VdfsContent>(&fs, &ctx, "plugins/model/p1/new.json", ACTION_VDFS_READ).await,
+        call_key::<VdfsContent>(
+            &fs,
+            &ctx,
+            "plugins/model/p1/new.json",
+            vdfs_read::ACTION_KEY
+        )
+        .await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
         std::fs::read_to_string(&manifest).unwrap(),
         r#"{"api_key":"secret"}"#
     );
-    let content = call_key::<VdfsContent>(&fs, &ctx, "plugins-other/readme.txt", ACTION_VDFS_READ)
-        .await
-        .unwrap();
+    let content =
+        call_key::<VdfsContent>(&fs, &ctx, "plugins-other/readme.txt", vdfs_read::ACTION_KEY)
+            .await
+            .unwrap();
     assert_eq!(content.text.as_deref(), Some("keep"));
 }
 
@@ -426,25 +441,30 @@ async fn windows_junction_parent_escape_is_rejected() {
     }
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
-    assert!(call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    assert!(call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "escape/new/file.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("owned"),
         },
     )
     .await
     .is_err());
     assert!(!outside.join("new/file.txt").exists());
+    assert!(call_req_unit(
+        &fs,
+        &ctx,
+        "escape",
+        vdfs_delete::Request { recursive: true }
+    )
+    .await
+    .is_err());
     assert!(
-        call_req_unit(&fs, &ctx, "escape", VdfsDeleteRequest { recursive: true })
+        call_key_unit(&fs, &ctx, "escape/new", vdfs_mkdir::ACTION_KEY)
             .await
             .is_err()
     );
-    assert!(call_key_unit(&fs, &ctx, "escape/new", ACTION_VDFS_MKDIR)
-        .await
-        .is_err());
 }
 
 /// Windows：有权限创建符号链接时，目标链接同样不能绕过三种变更操作。
@@ -462,11 +482,11 @@ async fn windows_target_symlink_is_rejected_when_supported() {
     }
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
-    assert!(call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    assert!(call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "link.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("changed"),
         },
     )
@@ -476,11 +496,11 @@ async fn windows_target_symlink_is_rejected_when_supported() {
         &fs,
         &ctx,
         "link.txt",
-        VdfsDeleteRequest { recursive: false }
+        vdfs_delete::Request { recursive: false }
     )
     .await
     .is_err());
-    assert!(call_key_unit(&fs, &ctx, "link.txt", ACTION_VDFS_MKDIR)
+    assert!(call_key_unit(&fs, &ctx, "link.txt", vdfs_mkdir::ACTION_KEY)
         .await
         .is_err());
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
@@ -513,19 +533,20 @@ async fn linked_base_or_base_ancestor_is_rejected_before_every_operation() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_key::<VdfsContent>(&fs, &ctx, "keep.txt", ACTION_VDFS_READ).await,
+        call_key::<VdfsContent>(&fs, &ctx, "keep.txt", vdfs_read::ACTION_KEY).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(&fs, &ctx, "", VdfsListRequest::default()).await,
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
+            .await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+        call_req::<vdfs_write::Response, vdfs_write::Request>(
             &fs,
             &ctx,
             "new.txt",
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text("owned")
             }
         )
@@ -537,13 +558,13 @@ async fn linked_base_or_base_ancestor_is_rejected_before_every_operation() {
             &fs,
             &ctx,
             "keep.txt",
-            VdfsDeleteRequest { recursive: false }
+            vdfs_delete::Request { recursive: false }
         )
         .await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_key_unit(&fs, &ctx, "new-dir", ACTION_VDFS_MKDIR).await,
+        call_key_unit(&fs, &ctx, "new-dir", vdfs_mkdir::ACTION_KEY).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
@@ -568,12 +589,17 @@ async fn reads_reject_links_even_when_the_target_is_inside_the_workspace() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_key::<VdfsContent>(&fs, &ctx, "link/secret.txt", ACTION_VDFS_READ).await,
+        call_key::<VdfsContent>(&fs, &ctx, "link/secret.txt", vdfs_read::ACTION_KEY).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(&fs, &ctx, "link", VdfsListRequest::default())
-            .await,
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
+            &fs,
+            &ctx,
+            "link",
+            vdfs_list::Request::default()
+        )
+        .await,
         Err(VdfsError::Forbidden(_))
     ));
 }
@@ -590,11 +616,11 @@ async fn write_replaces_the_file_instead_of_truncating_it_in_place() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "a.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("new complete"),
         },
     )
@@ -620,11 +646,11 @@ async fn atomic_replacement_preserves_existing_file_mode() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "a.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("new"),
         },
     )
@@ -666,11 +692,11 @@ async fn atomic_replacement_preserves_existing_file_acl() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
 
-    call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         "a.txt",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("new"),
         },
     )
@@ -698,7 +724,7 @@ async fn recursive_delete_rejects_nested_links_before_deleting_any_child() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_req_unit(&fs, &ctx, "tree", VdfsDeleteRequest { recursive: true }).await,
+        call_req_unit(&fs, &ctx, "tree", vdfs_delete::Request { recursive: true }).await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
@@ -733,11 +759,11 @@ async fn concurrent_reads_and_writes_never_observe_partial_content() {
         let ctx = base_ctx.fork();
         let payload = payload.clone();
         tasks.push(tokio::spawn(async move {
-            call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+            call_req::<vdfs_write::Response, vdfs_write::Request>(
                 &fs,
                 &ctx,
                 "shared.txt",
-                VdfsWriteRequest {
+                vdfs_write::Request {
                     content: VdfsContent::text(payload),
                 },
             )
@@ -753,9 +779,10 @@ async fn concurrent_reads_and_writes_never_observe_partial_content() {
         let expected = payloads.clone();
         tasks.push(tokio::spawn(async move {
             for _ in 0..32 {
-                let content = call_key::<VdfsContent>(&fs, &ctx, "shared.txt", ACTION_VDFS_READ)
-                    .await
-                    .unwrap();
+                let content =
+                    call_key::<VdfsContent>(&fs, &ctx, "shared.txt", vdfs_read::ACTION_KEY)
+                        .await
+                        .unwrap();
                 assert!(expected.contains(&content.text.unwrap()));
             }
         }));
@@ -790,11 +817,11 @@ async fn workspace_only_rejects_sibling_prefix_on_actual_write() {
     let fs = workspace_fs();
     let ctx = ctx_in(&base);
     let addr = sibling.join("escape.txt").to_string_lossy().into_owned();
-    assert!(call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    assert!(call_req::<vdfs_write::Response, vdfs_write::Request>(
         &fs,
         &ctx,
         &addr,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("owned"),
         },
     )
@@ -837,7 +864,7 @@ async fn list_puts_dirs_first_then_sorts_by_name() {
     std::fs::write(base.join("alpha.txt"), "a").unwrap();
 
     let items =
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(&fs, &ctx, "", VdfsListRequest::default())
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
             .await
             .unwrap();
     let names: Vec<&str> = items.iter().map(|it| it.node.name.as_str()).collect();
@@ -854,7 +881,7 @@ async fn directory_is_not_readable_as_content() {
     let ctx = ctx_in(&base);
     std::fs::create_dir_all(base.join("sub")).unwrap();
 
-    let err = call_key::<VdfsContent>(&fs, &ctx, "sub", ACTION_VDFS_READ)
+    let err = call_key::<VdfsContent>(&fs, &ctx, "sub", vdfs_read::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(matches!(err, VdfsError::Forbidden(_)));
@@ -870,11 +897,11 @@ async fn delete_dir_requires_recursive() {
     std::fs::write(base.join("sub/in.txt"), "x").unwrap();
 
     assert!(
-        call_req_unit(&fs, &ctx, "sub", VdfsDeleteRequest { recursive: false })
+        call_req_unit(&fs, &ctx, "sub", vdfs_delete::Request { recursive: false })
             .await
             .is_err()
     );
-    call_req_unit(&fs, &ctx, "sub", VdfsDeleteRequest { recursive: true })
+    call_req_unit(&fs, &ctx, "sub", vdfs_delete::Request { recursive: true })
         .await
         .unwrap();
     assert!(!base.join("sub").exists());
@@ -889,9 +916,10 @@ async fn delete_dir_requires_recursive() {
 async fn missing_workdir_param_is_internal_error() {
     let fs = PhysicalFs::new();
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    let err = call_req::<Vec<VdfsItem>, VdfsListRequest>(&fs, &ctx, "", VdfsListRequest::default())
-        .await
-        .unwrap_err();
+    let err =
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
+            .await
+            .unwrap_err();
     assert!(
         matches!(err, VdfsError::Internal(_)),
         "接线错误不是用户错误"
@@ -945,36 +973,36 @@ async fn default_fs_rejects_outside_reads_and_mutations() {
     let outside_addr = outside.to_string_lossy().into_owned();
 
     let results: Vec<VdfsResult<()>> = vec![
-        call_key::<VdfsContent>(&fs, &ctx, &outside_addr, ACTION_VDFS_READ)
+        call_key::<VdfsContent>(&fs, &ctx, &outside_addr, vdfs_read::ACTION_KEY)
             .await
             .map(|_: VdfsContent| ()),
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
             &fs,
             &ctx,
             &outside_addr,
-            VdfsListRequest::default(),
+            vdfs_list::Request::default(),
         )
         .await
         .map(|_| ()),
-        call_key::<VdfsNode>(&fs, &ctx, &outside_addr, ACTION_VDFS_STAT)
+        call_key::<VdfsNode>(&fs, &ctx, &outside_addr, vdfs_stat::ACTION_KEY)
             .await
             .map(|_: VdfsNode| ()),
-        call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+        call_req::<vdfs_write::Response, vdfs_write::Request>(
             &fs,
             &ctx,
             &outside_addr,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text("owned"),
             },
         )
         .await
         .map(|_| ()),
-        call_key_unit(&fs, &ctx, &outside_addr, ACTION_VDFS_MKDIR).await,
+        call_key_unit(&fs, &ctx, &outside_addr, vdfs_mkdir::ACTION_KEY).await,
         call_req_unit(
             &fs,
             &ctx,
             &outside_addr,
-            VdfsDeleteRequest { recursive: true },
+            vdfs_delete::Request { recursive: true },
         )
         .await,
     ];

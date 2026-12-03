@@ -443,7 +443,7 @@ const DYNAMIC_TOOLS = {
 /** 路由按运行期规则分发、无法静态枚举的插件：标注而不是留空 */
 const DYNAMIC_ROUTES = {
   local: "`local/<工具短名>`——按已注册工具名分发（与 §2.1 的工具清单同一份集合）",
-  // 操作数从契约层动态推导（`ACTION_VDFS_*` 增删时不再漂移）
+  // 操作数从契约层动态推导（动作模块增删时不再漂移）
   vdfs: `\`vdfs/<资源地址>\`——操作在动作标识里（见 §2.2，${
     vdfsOps(ROOT).length
   } 个动作），路径只承载地址` ,
@@ -828,8 +828,8 @@ function capabilityMatrixSection(root, plugins) {
   L.push("<!-- list:vdfs-ops owner -->");
   L.push("");
   L.push(
-    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-platform/src/contract\` 的 \`ACTION_VDFS_*\`` +
-      "（带负载动作由请求契约的 `ACTION_KEY` 给出同一常量）。" +
+    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-platform/src/contract\` 的 13 个动作模块` +
+      "（每个模块的 `ACTION_KEY` 就是该动作的线上标识）。" +
       "两条链路（前端 vs LLM 工具）不是一一对应，见 §3.2。",
   );
   L.push("");

@@ -22,11 +22,18 @@ use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::ActionRequest;
 use symbio_platform::kernel::vdfs::{VdfsChangeSink, VdfsError, VdfsNode, VdfsResult};
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_from_plugin_error, VdfsActionRequest, VdfsActionResult,
-    VdfsCaller, VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest,
-    VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
-    ACTION_VDFS_WATCH, VDFS_CALLER, VDFS_SINK,
+    respond, respond_empty, vdfs_from_plugin_error, VdfsCaller, VdfsContent, VdfsItem, VDFS_CALLER,
+    VDFS_SINK,
 };
 
 /// 域内操作枚举（线上动作的域内落点）。
@@ -56,14 +63,14 @@ pub(crate) enum VdfsOp {
 
 /// 域响应（**线上形状的唯一装配点**收在 [`respond_vdfs`]）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `VdfsWriteResponse`、action → `VdfsActionResult`、
+/// write → `vdfs_write::Response`、action → `vdfs_action::Response`、
 /// delete / mkdir / watch / unwatch → 空载荷。
 pub(crate) enum VdfsReply {
     List(Vec<VdfsItem>),
     Stat(VdfsNode),
     Read(VdfsContent),
-    Write(VdfsWriteResponse),
-    Action(VdfsActionResult),
+    Write(vdfs_write::Response),
+    Action(vdfs_action::Response),
     Unit,
 }
 
@@ -81,42 +88,42 @@ impl VdfsReply {
 /// 线上动作（`payload_key()` + 载荷桶）→ 域内操作枚举。
 fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
     match ctx.payload_key().as_deref() {
-        Some(VdfsListRequest::ACTION_KEY) => Ok(VdfsOp::List),
-        Some(ACTION_VDFS_STAT) => Ok(VdfsOp::Stat),
-        Some(ACTION_VDFS_READ) => Ok(VdfsOp::Read),
-        Some(VdfsWriteRequest::ACTION_KEY) => Ok(VdfsOp::Write {
+        Some(vdfs_list::Request::ACTION_KEY) => Ok(VdfsOp::List),
+        Some(vdfs_stat::ACTION_KEY) => Ok(VdfsOp::Stat),
+        Some(vdfs_read::ACTION_KEY) => Ok(VdfsOp::Read),
+        Some(vdfs_write::Request::ACTION_KEY) => Ok(VdfsOp::Write {
             content: ctx
-                .payload::<VdfsWriteRequest>()
+                .payload::<vdfs_write::Request>()
                 .map_err(vdfs_from_plugin_error)?
                 .content,
         }),
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
-        Some(VdfsDeleteRequest::ACTION_KEY) => Ok(VdfsOp::Delete),
-        Some(ACTION_VDFS_MKDIR) => Ok(VdfsOp::Mkdir),
-        Some(VdfsActionRequest::ACTION_KEY) => {
+        Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
+        Some(vdfs_mkdir::ACTION_KEY) => Ok(VdfsOp::Mkdir),
+        Some(vdfs_action::Request::ACTION_KEY) => {
             let req = ctx
-                .payload::<VdfsActionRequest>()
+                .payload::<vdfs_action::Request>()
                 .map_err(vdfs_from_plugin_error)?;
             Ok(VdfsOp::Action {
                 action: req.action,
                 payload: req.payload,
             })
         }
-        Some(ACTION_VDFS_WATCH) => Ok(VdfsOp::Watch {
+        Some(vdfs_watch::ACTION_KEY) => Ok(VdfsOp::Watch {
             // 缺席即静默：没有编排方的 watch 收到请求后无处投递，但订阅本身成立
             // （机制口径）；传空 sink 也把登记做完。
             sink: ctx
                 .get(VDFS_SINK)
                 .unwrap_or_else(|| Arc::new(|_: symbio_platform::kernel::vdfs::VdfsChange| {})),
         }),
-        Some(ACTION_VDFS_UNWATCH) => Ok(VdfsOp::Unwatch),
+        Some(vdfs_unwatch::ACTION_KEY) => Ok(VdfsOp::Unwatch),
         _ => Err(VdfsError::NotImplemented),
     }
 }
 
 /// 域响应 → 线上载荷（**响应形状的唯一装配点**）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `VdfsWriteResponse`、action → `VdfsActionResult`、
+/// write → `vdfs_write::Response`、action → `vdfs_action::Response`、
 /// delete / mkdir / watch / unwatch → 空载荷。
 fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
     match resp {

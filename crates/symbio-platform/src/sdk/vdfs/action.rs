@@ -12,7 +12,7 @@
 //! ## 与 key-only 动作的关系
 //!
 //! 无参数动作（stat / read / mkdir / root / watch / unwatch）不定义 Request
-//! 结构体：调用方传**动作标识字符串**（`set_payload(ACTION_VDFS_STAT)`，见
+//! 结构体：调用方传**动作标识字符串**（`set_payload(vdfs_stat::ACTION_KEY)`，见
 //! [`IntoPayload`] 的标识形态）即可，载荷桶为空——「只有一个常量 ActionKey」
 //! 的调用与带负载的调用走完全相同的通道。
 //!

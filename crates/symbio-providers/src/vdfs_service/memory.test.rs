@@ -5,9 +5,10 @@
 use super::*;
 
 use symbio_platform::kernel::vdfs::{VdfsChange, VdfsChangeSink};
+use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginSimpleRequest, VdfsActionRequest,
+    PluginSimpleRequest,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -38,14 +39,14 @@ where
 async fn ops_mirror_the_disk_shapes() {
     let m = MemoryVdfs::new("model");
 
-    let items = call::<Vec<VdfsItem>>(m.clone(), "", VdfsListRequest::default())
+    let items = call::<Vec<VdfsItem>>(m.clone(), "", vdfs_list::Request::default())
         .await
         .unwrap();
     assert!(items.is_empty(), "空表也是合法的清单");
-    let r = call::<VdfsWriteResponse>(
+    let r = call::<vdfs_write::Response>(
         m.clone(),
         "p1.model",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("{\"id\":\"p1\"}"),
         },
     )
@@ -57,18 +58,18 @@ async fn ops_mirror_the_disk_shapes() {
         r.name.is_none(),
         "名字是调用方给的，provider 没有新名字可交回"
     );
-    let c = call::<VdfsContent>(m.clone(), "p1", ACTION_VDFS_READ)
+    let c = call::<VdfsContent>(m.clone(), "p1", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
-    let n = call::<VdfsNode>(m.clone(), "p1.model", ACTION_VDFS_STAT)
+    let n = call::<VdfsNode>(m.clone(), "p1.model", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(n.name, "p1");
-    call_unit(m.clone(), "p1", VdfsDeleteRequest { recursive: false })
+    call_unit(m.clone(), "p1", vdfs_delete::Request { recursive: false })
         .await
         .unwrap();
-    let err = call_unit(m.clone(), "p1", VdfsDeleteRequest { recursive: false })
+    let err = call_unit(m.clone(), "p1", vdfs_delete::Request { recursive: false })
         .await
         .unwrap_err();
     assert!(
@@ -119,7 +120,7 @@ async fn replace_all_is_silent_set_is_announced() {
     };
     // sink 经 ctx 键传入；动作标识在标记桶上（route 地址 `""` = 自身根）
     let ctx = vctx();
-    ctx.set_payload(ACTION_VDFS_WATCH).unwrap();
+    ctx.set_payload(vdfs_watch::ACTION_KEY).unwrap();
     ctx.set(VDFS_SINK, sink);
     Arc::new(m.clone()).route(String::new(), ctx).await.unwrap();
 
@@ -145,7 +146,7 @@ async fn replace_all_is_silent_set_is_announced() {
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     assert_eq!(seen.read().unwrap().len(), 1);
     let ctx = vctx();
-    ctx.set_payload(ACTION_VDFS_UNWATCH).unwrap();
+    ctx.set_payload(vdfs_unwatch::ACTION_KEY).unwrap();
     Arc::new(m.clone()).route(String::new(), ctx).await.unwrap();
     m.set("again", "4");
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -160,7 +161,7 @@ async fn replace_all_is_silent_set_is_announced() {
 #[tokio::test]
 async fn unsupported_ops_stay_not_implemented() {
     let m = MemoryVdfs::new("model");
-    let err = call_unit(m.clone(), "d", ACTION_VDFS_MKDIR)
+    let err = call_unit(m.clone(), "d", vdfs_mkdir::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(
@@ -170,7 +171,7 @@ async fn unsupported_ops_stay_not_implemented() {
     let err = call_unit(
         m.clone(),
         "p1",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: "export".to_string(),
             payload: None,
         },
@@ -181,10 +182,10 @@ async fn unsupported_ops_stay_not_implemented() {
         matches!(err, VdfsError::NotImplemented),
         "节点动作是 owner 插件的自持动词，本存储不接：{err:?}"
     );
-    let err = call::<VdfsWriteResponse>(
+    let err = call::<vdfs_write::Response>(
         m.clone(),
         "p1",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::binary("eA==", 1),
         },
     )

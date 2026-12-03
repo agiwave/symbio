@@ -4,6 +4,7 @@
 
 use super::*;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
+use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::{capability_prompts, PluginInvokeRequestExt, Registry, VDFS_PARENT_ADDR};
 use tempfile::TempDir;
 
@@ -75,7 +76,7 @@ async fn filled_profile_is_injected() {
 /// 挂载点是**纯配置挂载点**：根下列出配置文档，按真实文件名可读写
 #[tokio::test]
 async fn mount_serves_the_config_document() {
-    use symbio_plugin_api::{payload_as, VdfsListRequest};
+    use symbio_plugin_api::payload_as;
 
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, SettingConfig::default());
@@ -83,7 +84,7 @@ async fn mount_serves_the_config_document() {
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
 
     let sub = ctx.fork();
-    sub.set_payload(VdfsListRequest::default()).unwrap();
+    sub.set_payload(vdfs_list::Request::default()).unwrap();
     let nodes =
         payload_as::<Vec<VdfsItem>>(p.clone().route(String::new(), sub).await.unwrap()).unwrap();
     assert_eq!(nodes.len(), 1, "挂载根下恒为一份配置文档");

@@ -40,7 +40,7 @@ async fn write_config(plugin: &Arc<McpPlugin>, ctx: &Ctx, id: &str, manifest: se
         plugin,
         ctx,
         id,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(manifest.to_string()).with_create(),
         },
     )
@@ -49,7 +49,7 @@ async fn write_config(plugin: &Arc<McpPlugin>, ctx: &Ctx, id: &str, manifest: se
 }
 
 async fn read_config(plugin: &Arc<McpPlugin>, id: &str) -> serde_json::Value {
-    let resp = vdfs(plugin, &caller_ctx(None), id, ACTION_VDFS_READ)
+    let resp = vdfs(plugin, &caller_ctx(None), id, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     let content = payload_as::<VdfsContent>(resp).unwrap();
@@ -81,7 +81,7 @@ async fn new_type_declares_the_landing_detail() {
         &Arc::new(McpPlugin::default()),
         &caller_ctx(None),
         "",
-        ACTION_VDFS_STAT,
+        vdfs_stat::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -221,7 +221,7 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
             &plugin,
             &ctx,
             "local",
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(remote_manifest().to_string()).with_create(),
             },
         )
@@ -235,7 +235,7 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
             &plugin,
             &ctx,
             "local",
-            VdfsDeleteRequest { recursive: true },
+            vdfs_delete::Request { recursive: true },
         )
         .await
         .unwrap_err();
@@ -243,12 +243,16 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
             plugin_error_as_vdfs(error),
             VdfsError::Forbidden(_)
         ));
-        for action in [VDFS_ACTION_TEST, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT] {
+        for action in [
+            vdfs_action::VDFS_ACTION_TEST,
+            vdfs_action::VDFS_ACTION_EXPORT,
+            vdfs_action::VDFS_ACTION_IMPORT,
+        ] {
             let error = vdfs(
                 &plugin,
                 &ctx,
                 "local",
-                VdfsActionRequest {
+                vdfs_action::Request {
                     action: action.to_string(),
                     payload: None,
                 },
@@ -271,11 +275,16 @@ async fn list_and_stat_never_expose_url_userinfo() {
     let manager = caller_ctx(Some(VdfsCaller::Manager));
     write_config(&plugin, &manager, "remote", remote_manifest()).await;
 
-    let resp = vdfs(&plugin, &caller_ctx(None), "", VdfsListRequest::default())
-        .await
-        .unwrap();
+    let resp = vdfs(
+        &plugin,
+        &caller_ctx(None),
+        "",
+        vdfs_list::Request::default(),
+    )
+    .await
+    .unwrap();
     let list = payload_as::<Vec<VdfsItem>>(resp).unwrap();
-    let resp = vdfs(&plugin, &caller_ctx(None), "", ACTION_VDFS_STAT)
+    let resp = vdfs(&plugin, &caller_ctx(None), "", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     let stat = payload_as::<VdfsNode>(resp).unwrap();
@@ -306,7 +315,7 @@ async fn unparseable_url_fails_closed_instead_of_returning_raw_credentials() {
     )
     .await;
 
-    let error = vdfs(&plugin, &caller_ctx(None), "broken", ACTION_VDFS_READ)
+    let error = vdfs(&plugin, &caller_ctx(None), "broken", vdfs_read::ACTION_KEY)
         .await
         .unwrap_err();
     let message = error.to_string();

@@ -15,13 +15,18 @@ use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
     PLUGIN_PATH_KEY,
 };
-use symbio_plugin_api::{
-    VdfsListRequest, VdfsSearchRequest, VdfsTreeRequest, VdfsWriteRequest, ACTION_VDFS_READ,
-    ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-};
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 
 use crate::{HttpRequest, HttpResponse};
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_search;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_tree;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(600);
 const IDEMPOTENCY_CAPACITY: usize = 4096;
@@ -36,17 +41,17 @@ fn vdfs_addr_of(path: &str) -> &str {
 
 /// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
 const MODEL_VDFS_READS: &[&str] = &[
-    ACTION_VDFS_STAT,
-    ACTION_VDFS_READ,
-    ACTION_VDFS_ROOT,
-    VdfsListRequest::ACTION_KEY,
-    VdfsTreeRequest::ACTION_KEY,
-    VdfsSearchRequest::ACTION_KEY,
+    vdfs_stat::ACTION_KEY,
+    vdfs_read::ACTION_KEY,
+    vdfs_root::ACTION_KEY,
+    vdfs_list::Request::ACTION_KEY,
+    vdfs_tree::Request::ACTION_KEY,
+    vdfs_search::Request::ACTION_KEY,
 ];
 
 /// 会话子树的变更订阅动作（与读动作同一授权口径）。
 fn is_vdfs_watch_action(action: &str) -> bool {
-    action == ACTION_VDFS_WATCH || action == ACTION_VDFS_UNWATCH
+    action == vdfs_watch::ACTION_KEY || action == vdfs_unwatch::ACTION_KEY
 }
 
 /// 外部 Model 实时通道允许接收的会话地址域。
@@ -143,13 +148,13 @@ pub fn authorize_model_message_at(
     // 地址域授权，写动作只放行收件箱文本写入。地址在信封 route 上，不在载荷里。
     if path.split('/').next() == Some("vdfs") {
         match action.as_str() {
-            ACTION_VDFS_ROOT => {}
+            vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
                 let normalized =
                     authorize_scoped_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
                 path = format!("vdfs/{normalized}");
             }
-            VdfsWriteRequest::ACTION_KEY => {
+            vdfs_write::Request::ACTION_KEY => {
                 let normalized =
                     authorize_inbox_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
                 path = format!("vdfs/{normalized}");
@@ -349,7 +354,7 @@ pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
     if !MODEL_VDFS_READS.contains(&action) {
         return false;
     }
-    if action == ACTION_VDFS_READ && reads_config_document(vdfs_addr_of(path)) {
+    if action == vdfs_read::ACTION_KEY && reads_config_document(vdfs_addr_of(path)) {
         return false;
     }
     true

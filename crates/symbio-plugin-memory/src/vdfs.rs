@@ -52,13 +52,18 @@ use super::plugin::MemoryPlugin;
 use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORKSPACE_LABEL};
 use crate::memory_file::MemoryFile;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
     ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginPayload, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
-    VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest,
-    VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-    PLUGIN_FILE, PLUGIN_ID_MEMORY, VDFS_CALLER, VDFS_SINK,
+    PluginPayload, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNode, PLUGIN_FILE, PLUGIN_ID_MEMORY, VDFS_CALLER, VDFS_SINK,
 };
 
 const LABEL: &str = PLUGIN_TITLE;
@@ -87,7 +92,7 @@ impl MemoryPlugin {
         let agent = self.store(ctx).await;
         let ws = self.workspace_store_of(ctx).await;
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(
                         VdfsError::not_found(format!("{LABEL}根下没有子目录：{path}")).into(),
@@ -100,7 +105,7 @@ impl MemoryPlugin {
                 }
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => match path {
+            Some(vdfs_stat::ACTION_KEY) => match path {
                 // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填
                 "" => respond(&VdfsNode::dir("", LABEL, VdfsAccess::LIST_TRAVERSE)),
                 MEMORY_FILE => respond(&agent_memory_node(&agent).await),
@@ -117,7 +122,7 @@ impl MemoryPlugin {
                 PLUGIN_FILE => respond(&self.config_file().node()),
                 other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
             },
-            Some(ACTION_VDFS_READ) => match path {
+            Some(vdfs_read::ACTION_KEY) => match path {
                 MEMORY_FILE => {
                     let text = agent.read().await.map_err(VdfsError::internal)?;
                     respond(&VdfsContent::text(text))
@@ -133,8 +138,8 @@ impl MemoryPlugin {
                 }
                 other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
             },
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;
                 match path {
                     MEMORY_FILE => {
@@ -149,7 +154,7 @@ impl MemoryPlugin {
                         // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
                         agent.write(text).await.map_err(VdfsError::invalid)?;
                         vdfs_notify_change(PLUGIN_ID_MEMORY, MEMORY_FILE);
-                        respond(&VdfsWriteResponse {
+                        respond(&vdfs_write::Response {
                             name: None,
                             created: !existed,
                         })
@@ -166,7 +171,7 @@ impl MemoryPlugin {
                         // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
                         ws.write(text).await.map_err(VdfsError::invalid)?;
                         vdfs_notify_change(PLUGIN_ID_MEMORY, WORKSPACE_FILE);
-                        respond(&VdfsWriteResponse {
+                        respond(&vdfs_write::Response {
                             name: None,
                             created: !existed,
                         })
@@ -189,7 +194,7 @@ impl MemoryPlugin {
                 }
             }
             // 记忆**不可删除**（见模块文档）：要清空就写入空内容
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
@@ -199,7 +204,7 @@ impl MemoryPlugin {
                 ))
                 .into())
             }
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
@@ -207,7 +212,7 @@ impl MemoryPlugin {
                 vdfs_watch_changes(PLUGIN_ID_MEMORY, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MEMORY, path).await?;
                 respond_empty()
             }

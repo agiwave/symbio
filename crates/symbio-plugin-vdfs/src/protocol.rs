@@ -5,21 +5,21 @@
 //! **请求**形状全部在契约层（`symbio_platform::contract::vdfs_*`，经门面转出）：
 //! 一动作一契约，地址是 route 的 `path` 参数不进载荷。本文件只剩**响应**形状：
 //!
-//! - [`VdfsListResponse`]（list / root 的响应）归内核 `symbio_plugin_api::vdfs`
+//! - [`vdfs_list::Response`]（list / root 的响应）归内核 `symbio_plugin_api::vdfs`
 //!   ——它有两个 Rust 侧消费方（本插件构造、`agent` 读 `path`），属于领域；
 //! - [`VdfsTreeResponse`] / [`VdfsEditResponse`] / [`VdfsSearchResult`] 是
 //!   **访问层组合操作**（tree / edit / search）的回包：它们不属于任何 owner
 //!   插件、也不进契约层（只有 vdfs 插件自己生产与消费），住本文件。
 //!
 //! 原子动作的响应形状（stat → `VdfsNode`、list → `Vec<VdfsItem>`、read →
-//! `VdfsContent`、write → `VdfsWriteResponse`、action → `VdfsActionResult`、
+//! `VdfsContent`、write → `vdfs_write::Response`、action → `vdfs_action::Response`、
 //! delete / mkdir / watch / unwatch → 空载荷）由各实现方经
 //! `symbio_plugin_api::respond` 装配，本文件不再复制。
 
 use serde::{Deserialize, Serialize};
 use symbio_plugin_api::VdfsItem;
 
-// `vdfs/list` 与 `vdfs/root` 的响应形状定义在 `symbio_plugin_api::vdfs`（`VdfsListResponse`）：
+// `vdfs/list` 与 `vdfs/root` 的响应形状定义在 `symbio_plugin_api::vdfs`（`vdfs_list::Response`）：
 // 它有两个 Rust 侧消费方（本插件构造、`agent` 读 `path`），按 E-009 后者不能
 // `use symbio_plugin_vdfs` 该类型属于领域而不是某个插件——访问层直接从门面取用。
 

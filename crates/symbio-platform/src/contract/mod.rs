@@ -41,35 +41,32 @@ pub mod vdfs_action;
 pub mod vdfs_delete;
 pub mod vdfs_edit;
 pub mod vdfs_list;
+pub mod vdfs_mkdir;
+pub mod vdfs_read;
+pub mod vdfs_root;
 pub mod vdfs_search;
+pub mod vdfs_stat;
 pub mod vdfs_tree;
+pub mod vdfs_unwatch;
+pub mod vdfs_watch;
 pub mod vdfs_write;
 
-// ==================== key-only 动作标识 ====================
+// ==================== 一动作一模块 ====================
 //
-// 「只有地址没有参数」的动作**不定义请求结构体**——为它们造一个空结构体等于给
-// 「没有负载」这件事起两个名字（类型名 + ACTION_KEY），让每个调用点多付一行、
-// 每个 route 多一臂。它们的动作标识以常量形式住在这里：调用方
-// `ctx.set_payload(ACTION_VDFS_STAT)` 只写标记桶（见
-// `kernel::plugin::IntoPayload` 的标识形态），route 侧按标记分发。
+// 每个动作一个模块，模块名就是动作的资源域后缀（`vdfs_list` → `vdfs.list`），
+// 模块内的名字是**固定三件套**：
 //
-// 带负载的动作（list / write / delete / tree / search / edit / action）不走这里：
-// 它们的标识在各自请求类型的 `ActionRequest::ACTION_KEY` 上——类型与标识一个
-// owner，不会漂移。
-
-/// 动作：读取 `path` 节点的元数据
-pub const ACTION_VDFS_STAT: &str = "vdfs.stat";
-/// 动作：读取 `path` 节点的内容（`r` 位）
-pub const ACTION_VDFS_READ: &str = "vdfs.read";
-/// 动作：在 `path` 处新建目录
-pub const ACTION_VDFS_MKDIR: &str = "vdfs.mkdir";
-/// 动作：列容器根的挂载点（响应复用 [`VdfsListResponse`](crate::kernel::vdfs::VdfsListResponse) 形状——
-/// `path` 就是根地址，由宿主填它自己挂的那个名字）
-pub const ACTION_VDFS_ROOT: &str = "vdfs.root";
-/// 动作：订阅 `path` 子树的数据变更（sink 走 ctx 的 `VDFS_SINK` 键，不随 fork 复制）
-pub const ACTION_VDFS_WATCH: &str = "vdfs.watch";
-/// 动作：取消订阅（与 [`ACTION_VDFS_WATCH`] 严格配对）
-pub const ACTION_VDFS_UNWATCH: &str = "vdfs.unwatch";
+// - `Request` / `Response`：载荷与回包的纯形状（无载荷 / 无独立回包的动作不造类型）；
+// - `ACTION_KEY`：动作标识字符串，也是 ctx 载荷桶键。
+//
+// 类型名与标识一个 owner，不会漂移；调用方写
+// `symbio_plugin_api::vdfs_list::Request` / `vdfs_list::ACTION_KEY`，
+// 不再从门面吃平铺出来的 `vdfs_list::Request` 一类私有前缀名。
+//
+// 「只有地址没有参数」的动作（stat / read / mkdir / root / watch / unwatch）**不定义
+// 请求结构体**——为它们造一个空结构体等于给「没有负载」这件事起两个名字（类型名 +
+// 动作标识）。它们的模块只剩 `ACTION_KEY`：调用方 `ctx.set_payload(vdfs_stat::ACTION_KEY)`
+// 只写标记桶（见 `kernel::plugin::IntoPayload` 的标识形态），route 侧按标记分发。
 
 #[cfg(test)]
 #[path = "mod.test.rs"]

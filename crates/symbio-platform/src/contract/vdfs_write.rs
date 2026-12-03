@@ -15,24 +15,24 @@ use crate::kernel::vdfs::VdfsContent;
 ///
 /// `path` 可指向**具名节点**，也可指向**目录自身**（`""` = 根）——后者是「新建」
 /// 的机制形态：使用方只说建在哪个目录，名字由 provider 生成并在
-/// [`VdfsWriteResponse::name`](self::VdfsWriteResponse::name) 里交回
+/// [`Response::name`](self::Response::name) 里交回
 /// （那是使用方拿到新名字的**唯一**途径；漏填等于新建之后找不到新节点）。
 ///
 /// [`VdfsContent::create`] 是**使用方的写意图**（不存在时怎么办）：具名节点缺省
 /// **就地创建**——配置型资源的地址就是它的身份（`model` / `mcp` / `skill` 皆如此），
 /// 只有「更新既有对象的字段」型语义才报错。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsWriteRequest {
+pub struct Request {
     /// 写入的内容体（文本 / 二进制互斥；`create` 位是写意图）
     #[serde(default)]
     pub content: VdfsContent,
 }
 
-/// 动作标识：`vdfs.write`。
-pub const ACTION_VDFS_WRITE: &str = "vdfs.write";
+/// 动作：写入 `path` 节点（`w` 位）。
+pub const ACTION_KEY: &str = "vdfs.write";
 
-impl ActionRequest for VdfsWriteRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_WRITE;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }
 
 // ==================== 回包 ====================
@@ -40,7 +40,7 @@ impl ActionRequest for VdfsWriteRequest {
 /// 写回包。`name` 是使用方拿到新节点名字的**唯一**途径：写目录自身（`""` = 根）
 /// 的「新建」由 provider 生成名字并在这里交回（漏填等于新建之后找不到新节点）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsWriteResponse {
+pub struct Response {
     /// 新建（写目录自身）时：provider 生成的节点名；覆盖既有节点为 `None`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,

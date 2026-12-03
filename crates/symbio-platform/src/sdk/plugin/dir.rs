@@ -85,7 +85,7 @@
 //! 不向上推任何东西——「写完之后还要做什么」（重启监听 / 重建缓存）留在插件
 //! 自己的 `write` 里。
 
-use crate::contract::vdfs_write::VdfsWriteResponse;
+use crate::contract::vdfs_write;
 use crate::kernel::keys::SymbioKey;
 use crate::kernel::present::DetailDefinition;
 use crate::kernel::vdfs::{
@@ -719,7 +719,7 @@ fn default_entry_order() -> i32 {
 /// if path == PLUGIN_FILE { return respond(&self.config_file.read(&self.config).await?); }
 /// // 写入侧
 /// if path == PLUGIN_FILE {
-///     let req: VdfsWriteRequest = ctx.payload()?;
+///     let req: vdfs_write::Request = ctx.payload()?;
 ///     let resp = self.config_file.apply(&self.config, &req.content).await?;
 ///     self.apply_side_effects().await;   // 仅需要副作用的插件（如重启监听）
 ///     return respond(&resp);
@@ -788,7 +788,7 @@ impl PluginConfigFile {
         &self,
         slot: &RwLock<C>,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse>
+    ) -> VdfsResult<vdfs_write::Response>
     where
         C: Serialize + DeserializeOwned,
     {
@@ -802,7 +802,7 @@ impl PluginConfigFile {
         *slot = next;
         drop(slot);
         self.announce();
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             // 具名写：写的就是本插件那份配置文档，名字是调用方给的
             name: None,
             created: false,

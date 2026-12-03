@@ -45,7 +45,7 @@ async fn package_mutations_require_a_trusted_manager() {
         // 写（安装/保存）
         let err = {
             let sub = ctx.fork();
-            sub.set_payload(VdfsWriteRequest {
+            sub.set_payload(vdfs_write::Request {
                 content: VdfsContent::text(r#"{"id":"demo"}"#).with_create(),
             })
             .unwrap();
@@ -55,16 +55,19 @@ async fn package_mutations_require_a_trusted_manager() {
 
         let err = {
             let sub = ctx.fork();
-            sub.set_payload(VdfsDeleteRequest { recursive: true })
+            sub.set_payload(vdfs_delete::Request { recursive: true })
                 .unwrap();
             plugin.clone().route(String::new(), sub).await.unwrap_err()
         };
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
 
-        for action in [VDFS_ACTION_IMPORT, VDFS_ACTION_EXPORT] {
+        for action in [
+            vdfs_action::VDFS_ACTION_IMPORT,
+            vdfs_action::VDFS_ACTION_EXPORT,
+        ] {
             let err = {
                 let sub = ctx.fork();
-                sub.set_payload(VdfsActionRequest {
+                sub.set_payload(vdfs_action::Request {
                     action: action.to_string(),
                     payload: None,
                 })
@@ -77,7 +80,7 @@ async fn package_mutations_require_a_trusted_manager() {
             );
         }
         // 清单不受影响：无 caller 也能列
-        vdfs(&plugin, &ctx, "", VdfsListRequest::default())
+        vdfs(&plugin, &ctx, "", vdfs_list::Request::default())
             .await
             .unwrap();
     }
@@ -196,14 +199,14 @@ async fn store_roundtrip_through_the_dir_impl() {
     );
     assert_eq!(s.read_text("demo").await.unwrap(), md);
     let items = payload_as::<Vec<VdfsItem>>(
-        vdfs_dir(&s, &ctx, "", VdfsListRequest::default())
+        vdfs_dir(&s, &ctx, "", vdfs_list::Request::default())
             .await
             .unwrap(),
     )
     .unwrap();
     assert!(items[0].node.is_dir(), "条目内部可下钻");
     let content = payload_as::<VdfsContent>(
-        vdfs_dir(&s, &ctx, "demo/SKILL.md", ACTION_VDFS_READ)
+        vdfs_dir(&s, &ctx, "demo/SKILL.md", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -237,7 +240,7 @@ async fn vdfs_dir(
 /// 落成后的节点 `ext = form` ⇒ 必须显式声明 `node_ext` 与 `schema`。
 ///
 /// 类型位**只描述落成后的样子**：整包导入是详情页的一条动作
-/// （`VDFS_ACTION_IMPORT`），不是这里的一个字段——故类型上没有任何导入痕迹。
+/// （`vdfs_action::VDFS_ACTION_IMPORT`），不是这里的一个字段——故类型上没有任何导入痕迹。
 #[tokio::test]
 async fn new_type_declares_the_landing_detail() {
     let plugin = test_plugin(std::path::Path::new(
@@ -246,7 +249,7 @@ async fn new_type_declares_the_landing_detail() {
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
     // 走 stat 根地址，与更深层节点同一条通道（`VdfsNode::new_type`）。
     let root = payload_as::<VdfsNode>(
-        vdfs(&plugin, &caller_ctx(None), "", ACTION_VDFS_STAT)
+        vdfs(&plugin, &caller_ctx(None), "", vdfs_stat::ACTION_KEY)
             .await
             .unwrap(),
     )

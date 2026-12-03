@@ -29,9 +29,10 @@
 //! 默认 `AGENTS.md`。稳定指令归用户在其文件里维护，setting 只负责"读出来、给模型看"。
 
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     payload_as, vdfs_call, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContent,
-    ACTION_VDFS_READ, AGENT_VDFS, WORKSPACE_VDFS,
+    AGENT_VDFS, WORKSPACE_VDFS,
 };
 
 /// 【工作区指令】段名（收集器覆盖键）与标题
@@ -53,7 +54,7 @@ async fn read_instructions(
     file_name: &str,
 ) -> Option<String> {
     let plugin = plugin?;
-    let resp = vdfs_call(&plugin, file_name, ACTION_VDFS_READ, ctx)
+    let resp = vdfs_call(&plugin, file_name, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
     let content = payload_as::<VdfsContent>(resp).ok()?;

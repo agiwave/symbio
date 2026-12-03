@@ -74,7 +74,7 @@ lists: [route-contracts=owner]
 
 ### 资源（VDFS）
 
-资源型插件**不提供任何资源类私有路由**：其资源统一经 VDFS 寻址（`<根>/<插件名>/…`）。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/vdfs_*.rs`，无参动作为 `ACTION_VDFS_*` 常量）——本文不抄那份清单。每个 `<根>` 子目录由对应插件**在自己的 `route` 上应答 vdfs 动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点 / §8 一致性要求）。
+资源型插件**不提供任何资源类私有路由**：其资源统一经 VDFS 寻址（`<根>/<插件名>/…`）。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/vdfs_*.rs`，无参动作为各自模块的 `ACTION_KEY` 常量）——本文不抄那份清单。每个 `<根>` 子目录由对应插件**在自己的 `route` 上应答 vdfs 动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点 / §8 一致性要求）。
 
 ---
 
@@ -122,7 +122,7 @@ lists: [route-contracts=owner]
 
 | 地址 | 动作 | 调用方 | 返回 |
 |---|---|---|---|
-| `<根>/loop/<aid>`（容器内相对地址 `loop/<aid>`） | `run_turn` | `agent` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `VdfsActionResult`，`data` 为 `TurnReport` |
+| `<根>/loop/<aid>`（容器内相对地址 `loop/<aid>`） | `run_turn` | `agent` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `vdfs_action::Response`，`data` 为 `TurnReport` |
 
 授权三条（缺一即拒绝）：宿主 ctx 上有 `TURN_DISPATCH`（`WIRE=false` 的进程内键，线上不可伪造）；
 `dispatch.spec.agent_id == <aid>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，

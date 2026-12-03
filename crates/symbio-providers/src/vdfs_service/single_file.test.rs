@@ -5,9 +5,10 @@
 use super::*;
 
 use std::path::Path;
+use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginSimpleRequest, VdfsActionRequest, VdfsItem,
+    PluginSimpleRequest, VdfsItem,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -65,7 +66,7 @@ async fn writes_then_reads_the_main_file_only() {
     // 条目内部不进地址空间：主文件之外的文件列不出来
     std::fs::create_dir_all(s.entry_dir("p1").join("secret")).unwrap();
     std::fs::write(s.entry_dir("p1").join("secret/note.txt"), b"x").unwrap();
-    let err = call::<Vec<VdfsItem>>(s.clone(), "p1", VdfsListRequest::default())
+    let err = call::<Vec<VdfsItem>>(s.clone(), "p1", vdfs_list::Request::default())
         .await
         .unwrap_err();
     assert!(
@@ -89,28 +90,28 @@ async fn default_provider_ops_work_without_any_differential() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
 
-    let _ = call::<VdfsWriteResponse>(
+    let _ = call::<vdfs_write::Response>(
         s.clone(),
         "p1.model",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("{\"id\":\"p1\"}"),
         },
     )
     .await
     .unwrap();
     // 呈现扩展名不是地址的一部分
-    let c = call::<VdfsContent>(s.clone(), "p1", ACTION_VDFS_READ)
+    let c = call::<VdfsContent>(s.clone(), "p1", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
-    let node = call::<VdfsNode>(s.clone(), "p1.model", ACTION_VDFS_STAT)
+    let node = call::<VdfsNode>(s.clone(), "p1.model", vdfs_stat::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(node.name, "p1");
     assert_eq!(node.ext.as_deref(), Some("json"));
     assert_eq!(node.access, VdfsAccess::READ_WRITE);
 
-    let listed = call::<Vec<VdfsItem>>(s.clone(), "", VdfsListRequest::default())
+    let listed = call::<Vec<VdfsItem>>(s.clone(), "", vdfs_list::Request::default())
         .await
         .unwrap();
     assert_eq!(
@@ -121,14 +122,14 @@ async fn default_provider_ops_work_without_any_differential() {
         vec!["p1"]
     );
 
-    let err = call_unit(s.clone(), "nope", VdfsDeleteRequest { recursive: false })
+    let err = call_unit(s.clone(), "nope", vdfs_delete::Request { recursive: false })
         .await
         .unwrap_err();
     assert!(
         matches!(err, VdfsError::NotFound(_)),
         "删除不存在的条目报 NotFound：{err:?}"
     );
-    call_unit(s.clone(), "p1", VdfsDeleteRequest { recursive: false })
+    call_unit(s.clone(), "p1", vdfs_delete::Request { recursive: false })
         .await
         .unwrap();
     assert!(s.entries().await.unwrap().is_empty());
@@ -512,7 +513,7 @@ fn import_guard_preserves_the_only_old_copy_when_rollback_fails() {
 async fn unsupported_ops_stay_not_implemented() {
     let tmp = tempfile::tempdir().unwrap();
     let s = store_in(tmp.path());
-    let err = call_unit(s.clone(), "d", ACTION_VDFS_MKDIR)
+    let err = call_unit(s.clone(), "d", vdfs_mkdir::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(
@@ -522,7 +523,7 @@ async fn unsupported_ops_stay_not_implemented() {
     let err = call_unit(
         s,
         "p1",
-        VdfsActionRequest {
+        vdfs_action::Request {
             action: "test".to_string(),
             payload: None,
         },

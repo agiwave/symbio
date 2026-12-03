@@ -377,11 +377,9 @@ impl Default for ModelPlugin {
 // 读磁盘（真相源），避免镜像与磁盘在校验路径上出现分歧。
 
 use symbio_plugin_api::{
-    respond, respond_empty, ActionRequest, VdfsAccess, VdfsActionRequest, VdfsActionResult,
-    VdfsChange, VdfsChangeSink, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsListRequest,
-    VdfsNewType, VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR,
-    ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_TEST,
-    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
+    respond, respond_empty, vdfs_action, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
+    VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
 use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 
@@ -756,14 +754,14 @@ impl ModelPlugin {
         let key = ctx.payload_key();
         if matches!(
             key.as_deref(),
-            Some(VdfsWriteRequest::ACTION_KEY)
-                | Some(VdfsDeleteRequest::ACTION_KEY)
-                | Some(VdfsActionRequest::ACTION_KEY)
+            Some(vdfs_write::Request::ACTION_KEY)
+                | Some(vdfs_delete::Request::ACTION_KEY)
+                | Some(vdfs_action::Request::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
         }
         match key.as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "{LABEL}是叶子资源，没有子项：{path}"
@@ -773,7 +771,7 @@ impl ModelPlugin {
                 // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
                 respond(&self.mirrored_nodes().await)
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -805,7 +803,7 @@ impl ModelPlugin {
                     .is_some_and(|provider| provider.id == id);
                 respond(&with_default(node_of(&p, entry.updated_at), is_default))
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(
                         VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
@@ -830,8 +828,8 @@ impl ModelPlugin {
                     .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
                 respond(&VdfsContent::text(projected).with_mime("application/json"))
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsWriteRequest>()?;
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_write::Request>()?;
                 let content = req.content;
                 if content.binary {
                     return Err(VdfsError::invalid(format!("{LABEL}不支持整包导入（zip）")).into());
@@ -850,14 +848,14 @@ impl ModelPlugin {
                 };
                 let (created, _) = self.save_manifest(&id, &manifest).await?;
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
-                // 调用方自己给的（见 [`VdfsWriteResponse::name`]）。
+                // 调用方自己给的（见 [`vdfs_write::Response::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: generated,
                     created,
                 })
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
                 }
@@ -873,8 +871,8 @@ impl ModelPlugin {
                     .await?;
                 respond_empty()
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req = ctx.payload::<VdfsActionRequest>()?;
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_action::Request>()?;
                 let action = req.action;
                 let payload = req.payload;
                 match action.as_str() {
@@ -894,14 +892,14 @@ impl ModelPlugin {
                         }
                         let id = Self::resolve_id(path, true)?;
                         self.save_manifest(&id, &manifest).await?;
-                        respond(&VdfsActionResult {
+                        respond(&vdfs_action::Response {
                             action,
                             ok: true,
                             message: "Provider 配置已保存".into(),
                             data: Some(json!({ "id": id })),
                         })
                     }
-                    VDFS_ACTION_TEST => {
+                    vdfs_action::VDFS_ACTION_TEST => {
                         let id = Self::resolve_id(path, true)?;
                         let previous = if path.trim_matches('/').is_empty() {
                             None
@@ -912,7 +910,7 @@ impl ModelPlugin {
                             .test_of(&id, previous, payload)
                             .await
                             .map_err(vdfs_from_plugin_error)?;
-                        respond(&VdfsActionResult {
+                        respond(&vdfs_action::Response {
                             action: action.clone(),
                             ok,
                             message: detail,
@@ -950,7 +948,7 @@ impl ModelPlugin {
                             symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
                         }
                         symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
-                        respond(&VdfsActionResult {
+                        respond(&vdfs_action::Response {
                             action,
                             ok: true,
                             message: format!("已将「{}」设为默认 Provider", provider.name),
@@ -961,19 +959,19 @@ impl ModelPlugin {
                 }
             }
             // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
                     .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}));
                 vdfs_watch_changes(PLUGIN_ID_MODEL, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MODEL, path).await?;
                 respond_empty()
             }
             // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
-            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "VDFS: 未知动作 {other:?}（地址 {path}）"
             ))),
@@ -992,6 +990,15 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_MODEL, ModelPlugin::build, d
 // **类型必须唯一**——调用方（agent）与本插件各持一份同名同形结构时，载荷桶里的
 // 原生值 downcast 只能命中其中之一，另一侧必报 `Payload type mismatch`。
 use symbio_plugin_api::ProjectToolsRequest;
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 #[async_trait]
 impl Plugin for ModelPlugin {

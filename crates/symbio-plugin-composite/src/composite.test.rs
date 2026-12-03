@@ -337,10 +337,10 @@ impl Plugin for SilentView {
     ) -> PluginInvokeResponse {
         // 应答 vdfs 动作即暴露：stat 探测回一个目录节点，list 回空清单
         match ctx.payload_key().as_deref() {
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("silent", "静默视图", VdfsAccess::LIST))
             }
-            Some(VdfsListRequest::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
             _ => Ok(PluginPayload::new(&Vec::<serde_json::Value>::new())),
         }
     }
@@ -370,7 +370,7 @@ async fn resource_tree_membership_is_derived_from_providers() {
 
     // 那一格背后正是子插件自己：往目录上发一次 List 就落到它身上
     let ctx = host();
-    ctx.set_payload(VdfsListRequest::default()).unwrap();
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let resp = composite
         .clone()
         .route("silent".to_string(), ctx)
@@ -393,9 +393,8 @@ use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::capability_option_fields;
 use symbio_plugin_api::{
     family, payload_as, plugin_error_as_vdfs, respond, ActionRequest, PluginStopReason, Registry,
-    VdfsAccess, VdfsCaller, VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsNode,
-    VdfsWriteRequest, ACTION_VDFS_STAT, OPTION_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_OPTIONS,
-    TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, WORKDIR,
+    VdfsAccess, VdfsCaller, VdfsContent, VdfsItem, VdfsNode, OPTION_VISITOR, PLUGIN_FILE,
+    TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, WORKDIR,
 };
 
 /// 一次性插件根：判据的来源是磁盘（装配位写在 `PLUGIN.yml`），不能拿内存替身测
@@ -460,7 +459,7 @@ async fn mount_names(composite: &Arc<Composite>) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (name, child) in composite.registry.snapshot() {
         let sub = ctx.fork();
-        let _ = sub.set_payload(ACTION_VDFS_STAT);
+        let _ = sub.set_payload(vdfs_stat::ACTION_KEY);
         if let Ok(resp) = child.clone().route(String::new(), sub).await {
             if payload_as::<VdfsNode>(resp).is_ok() {
                 names.push(name);
@@ -554,7 +553,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         .clone()
         .route("agent/guard-1".to_string(), {
             let sub = ctx.fork();
-            let _ = sub.set_payload(VdfsWriteRequest { content: create });
+            let _ = sub.set_payload(vdfs_write::Request { content: create });
             sub
         })
         .await
@@ -564,7 +563,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
             .clone()
             .route("agent".to_string(), {
                 let sub = ctx.fork();
-                let _ = sub.set_payload(VdfsListRequest::default());
+                let _ = sub.set_payload(vdfs_list::Request::default());
                 sub
             })
             .await
@@ -579,7 +578,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         .clone()
         .route("agent/guard-1/inbox".to_string(), {
             let sub = ctx.fork();
-            let _ = sub.set_payload(VdfsWriteRequest {
+            let _ = sub.set_payload(vdfs_write::Request {
                 content: VdfsContent::text("停用心跳之后这条照发"),
             });
             sub
@@ -594,6 +593,10 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::VdfsError;
 
 /// 反向用例：**必需**插件卸不掉（可以停用）——「可卸载」不是「什么都能删」。
@@ -618,7 +621,7 @@ async fn uninstalling_a_required_plugin_is_refused_and_the_directory_survives() 
         .clone()
         .route("vdfs".to_string(), {
             let sub = ctx.fork();
-            let _ = sub.set_payload(VdfsDeleteRequest { recursive: true });
+            let _ = sub.set_payload(vdfs_delete::Request { recursive: true });
             sub
         })
         .await

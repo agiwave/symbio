@@ -31,7 +31,7 @@ pub const NODE_KEY_ICON: &str = "plugin_icon";
 ///
 /// 现在只留**类型**这一层：本结构描述「这类东西落成后长什么样」，由 provider
 /// 自持。**导入不是类型的一种**，它是详情页上的一条动作
-/// （`VDFS_ACTION_IMPORT`），与 `VDFS_ACTION_EXPORT` / `delete` 同级——
+/// （`vdfs_action::VDFS_ACTION_IMPORT`），与 `vdfs_action::VDFS_ACTION_EXPORT` / `delete` 同级——
 ///
 /// ## 两条独立的键：`ext` 与 `node_ext`
 ///
@@ -51,7 +51,7 @@ pub const NODE_KEY_ICON: &str = "plugin_icon";
 /// 「新建」在机制上就是一次 vdfs write 动作（`create: true`）。本结构
 /// 只声明**草稿长什么样**；具体写什么、怎么校验，由 provider 在 `write` 中自持。
 /// 需要「先选个本地包再落盘」这类**额外操作**时，那是详情页的动作
-/// （`VDFS_ACTION_IMPORT`），不是本结构的字段。
+/// （`vdfs_action::VDFS_ACTION_IMPORT`），不是本结构的字段。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VdfsNewType {
     /// 新元素**呈现扩展名**（地址末段后缀，`id_of` 按它剥 id；**不是**渲染器键）
@@ -263,7 +263,7 @@ pub struct VdfsNode {
     ///
     /// ⚠️ 它是**至多一种**（见 [`VdfsNewType`]）：一个目录接受的是**一类**东西。
     /// 同一个类型的多种落盘路径（表单填 / 整包导入）不是两种类型，后者是详情页
-    /// 上的一条动作（`VDFS_ACTION_IMPORT`），不在这里堆成一张清单。
+    /// 上的一条动作（`vdfs_action::VDFS_ACTION_IMPORT`），不在这里堆成一张清单。
     ///
     /// `Box` 不是随手加的：`VdfsNewType` 带四个 `Option<String>` + `schema`
     /// （≈150 字节），而 `VdfsNode` 是**全系统数量最多**的类型

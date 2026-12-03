@@ -32,9 +32,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
+use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::{
     plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload,
-    PluginSimpleRequest, VdfsListResponse, CAPABILITY_VISITOR,
+    PluginSimpleRequest, CAPABILITY_VISITOR,
 };
 
 type PluginInvokeResponse = symbio_plugin_api::PluginInvokeResponse<PluginPayload>;
@@ -42,7 +43,7 @@ type PluginInvokeResponse = symbio_plugin_api::PluginInvokeResponse<PluginPayloa
 /// 造一个带动作（与可选负载）的调用方上下文。
 ///
 /// 契约形态的 `set_payload` 会一并写入动作标记——所以 `vdfs.list` 的隐藏开关
-/// 直接写进 `VdfsListRequest.with_hidden`，不再有 `VDFS_PARAM_WITH_HIDDEN` 那种
+/// 直接写进 `vdfs_list::Request.with_hidden`，不再有 `VDFS_PARAM_WITH_HIDDEN` 那种
 /// 调用级参数袋。
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
@@ -93,15 +94,15 @@ impl Plugin for LeafPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("", "leaf", VdfsAccess::LIST_TRAVERSE))
             }
-            Some(VdfsListRequest::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
                 "a.txt",
                 "A",
                 VdfsAccess::READ,
             ))]),
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path.is_empty() {
                     Err(VdfsError::Forbidden("目录不是可读文件".into()).into())
                 } else {
@@ -136,17 +137,17 @@ impl Plugin for FakeChild {
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
             // 容器经 `probe_child` 发这一条来判断「是否有 VDFS 视图」，并取回 new_type。
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 let mut n = VdfsNode::dir(self.dir, self.label, VdfsAccess::LIST_TRAVERSE);
                 n.hidden = self.hidden;
                 respond(&n)
             }
-            Some(VdfsListRequest::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
                 "a.txt",
                 "A",
                 VdfsAccess::READ,
             ))]),
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 // 目录自身不可读（与统一文件系统的守卫同口径）。
                 if path.is_empty() {
                     Err(VdfsError::Forbidden("目录不是可读文件".into()).into())
@@ -155,7 +156,7 @@ impl Plugin for FakeChild {
                 }
             }
             // 「目录已存在」是 child 自己的判定——容器不替子插件判类型。
-            Some(ACTION_VDFS_MKDIR) => Err(VdfsError::invalid("目录已存在，无需创建").into()),
+            Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::invalid("目录已存在，无需创建").into()),
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -303,7 +304,7 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     ]);
 
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -324,7 +325,7 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     assert_eq!(items[0].node.kind, VDFS_KIND_DIR);
 
     let root_node = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "", &ctx_with(ACTION_VDFS_STAT))
+        dispatch(&vdfs, "", &ctx_with(vdfs_stat::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -357,7 +358,7 @@ async fn mount_nodes_only_emit_normalized_meta_icons() {
     let vdfs = container_map(map);
 
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -396,7 +397,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
 
     // 列表里只有未隐藏的那个
     let root = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -413,7 +414,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
         dispatch(
             &vdfs,
             "",
-            &ctx_with(VdfsListRequest {
+            &ctx_with(vdfs_list::Request {
                 with_hidden: true,
                 ..Default::default()
             }),
@@ -432,7 +433,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
 
     // 但按路径 stat 照常命中，且**如实报告**隐藏属性
     let n = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "masked", &ctx_with(ACTION_VDFS_STAT))
+        dispatch(&vdfs, "masked", &ctx_with(vdfs_stat::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -443,7 +444,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
 
     // 子树内容也照常可读
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "masked", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "masked", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -472,7 +473,7 @@ async fn hidden_children_from_any_provider_are_filtered() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(VdfsListRequest::ACTION_KEY) => {
+                Some(vdfs_list::Request::ACTION_KEY) => {
                     let mut masked = VdfsNode::file("secret.txt", "内部", VdfsAccess::READ);
                     masked.hidden = true;
                     respond(&vec![
@@ -480,7 +481,7 @@ async fn hidden_children_from_any_provider_are_filtered() {
                         VdfsItem::new(masked),
                     ])
                 }
-                Some(ACTION_VDFS_STAT) => {
+                Some(vdfs_stat::ACTION_KEY) => {
                     respond(&VdfsNode::dir("mixed", "mixed", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
@@ -490,7 +491,7 @@ async fn hidden_children_from_any_provider_are_filtered() {
 
     let vdfs = container_of("mixed", Arc::new(MixedPlugin));
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "mixed", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "mixed", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -565,7 +566,7 @@ async fn distinct_mount_names_each_get_a_dir() {
     assert_eq!(dirs[1].1.meta().name, "甲");
 
     let root = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -585,7 +586,7 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
     }]);
 
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "alpha", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "alpha", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -595,7 +596,7 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
     assert!(items[0].path.is_empty(), "条目地址留给分发层");
 
     let c = payload_as::<VdfsContent>(
-        dispatch(&vdfs, "alpha/a.txt", &ctx_with(ACTION_VDFS_READ))
+        dispatch(&vdfs, "alpha/a.txt", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -612,14 +613,14 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
 async fn empty_container_is_an_empty_vfs() {
     let vdfs = container(Vec::new());
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
     .unwrap();
     assert!(items.is_empty());
     let n = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "", &ctx_with(ACTION_VDFS_STAT))
+        dispatch(&vdfs, "", &ctx_with(vdfs_stat::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -647,7 +648,7 @@ async fn guards_self_and_child_dir_roots() {
 
     assert!(matches!(
         plugin_error_as_vdfs(
-            dispatch(&vdfs, "alpha", &ctx_with(ACTION_VDFS_READ))
+            dispatch(&vdfs, "alpha", &ctx_with(vdfs_read::ACTION_KEY))
                 .await
                 .map(|_| ())
                 .unwrap_err()
@@ -659,7 +660,7 @@ async fn guards_self_and_child_dir_roots() {
             dispatch(
                 &vdfs,
                 "alpha",
-                &ctx_with(VdfsWriteRequest {
+                &ctx_with(vdfs_write::Request {
                     content: VdfsContent::text("x")
                 })
             )
@@ -672,7 +673,7 @@ async fn guards_self_and_child_dir_roots() {
     );
     assert!(matches!(
         plugin_error_as_vdfs(
-            dispatch(&vdfs, "alpha", &ctx_with(ACTION_VDFS_MKDIR))
+            dispatch(&vdfs, "alpha", &ctx_with(vdfs_mkdir::ACTION_KEY))
                 .await
                 .map(|_| ())
                 .unwrap_err()
@@ -682,7 +683,7 @@ async fn guards_self_and_child_dir_roots() {
     // 自身目录也不可操作
     assert!(matches!(
         plugin_error_as_vdfs(
-            dispatch(&vdfs, "", &ctx_with(ACTION_VDFS_READ))
+            dispatch(&vdfs, "", &ctx_with(vdfs_read::ACTION_KEY))
                 .await
                 .map(|_| ())
                 .unwrap_err()
@@ -696,7 +697,7 @@ async fn guards_self_and_child_dir_roots() {
 /// 装配面的安装 / 启停 / 卸载只接受可信 Manager；普通读取不受影响。
 #[tokio::test]
 async fn plugin_assembly_verbs_require_a_trusted_manager() {
-    use symbio_plugin_api::{VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE};
+    use symbio_plugin_api::vdfs_action;
 
     let root = temp_root("assembly-authz");
     put_manifest(&root, "alpha", "甲");
@@ -722,7 +723,7 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
                 dispatch(
                     &vdfs,
                     "alpha",
-                    &caller_ctx(caller, VdfsDeleteRequest { recursive: false })
+                    &caller_ctx(caller, vdfs_delete::Request { recursive: false })
                 )
                 .await
                 .map(|_| ())
@@ -730,7 +731,10 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
             ),
             VdfsError::Forbidden(_)
         ));
-        for action in [VDFS_ACTION_DISABLE, VDFS_ACTION_ENABLE] {
+        for action in [
+            vdfs_action::VDFS_ACTION_DISABLE,
+            vdfs_action::VDFS_ACTION_ENABLE,
+        ] {
             assert!(matches!(
                 plugin_error_as_vdfs(
                     dispatch(
@@ -738,10 +742,10 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
                         "",
                         &caller_ctx(
                             caller,
-                            VdfsActionRequest {
+                            vdfs_action::Request {
                                 action: action.into(),
                                 payload: Some(serde_json::json!({
-                                    VDFS_PLUGIN_NAME_FIELD: "alpha"
+                                    vdfs_action::VDFS_PLUGIN_NAME_FIELD: "alpha"
                                 })),
                             }
                         ),
@@ -760,7 +764,7 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
                     "",
                     &caller_ctx(
                         caller,
-                        VdfsWriteRequest {
+                        vdfs_write::Request {
                             content: VdfsContent::text("{}").with_create(),
                         }
                     ),
@@ -778,7 +782,7 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
         "alpha/a.txt",
         &caller_ctx(
             Some(symbio_plugin_api::VdfsCaller::Manager),
-            ACTION_VDFS_READ
+            vdfs_read::ACTION_KEY
         ),
     )
     .await
@@ -829,7 +833,7 @@ async fn deleting_child_dir_root_uninstalls_the_plugin() {
         "alpha",
         &caller_ctx(
             Some(symbio_plugin_api::VdfsCaller::Manager),
-            VdfsDeleteRequest { recursive: false },
+            vdfs_delete::Request { recursive: false },
         ),
     )
     .await
@@ -863,7 +867,7 @@ async fn deleting_unmounted_plugin_dir_uninstalls_it() {
         "alpha",
         &caller_ctx(
             Some(symbio_plugin_api::VdfsCaller::Manager),
-            VdfsDeleteRequest { recursive: false },
+            vdfs_delete::Request { recursive: false },
         ),
     )
     .await
@@ -879,7 +883,7 @@ async fn deleting_unmounted_plugin_dir_uninstalls_it() {
 /// 写在挂载点目录自身：`rel` 原样（空串）转发；回执里只有**名字**，没有地址
 ///
 /// 「新建 = 写目录自身」在容器层唯一要做的事就是转发——新条目落在哪，由调用方拿
-/// 自己的请求地址 + 回执里的名字拼出来（见 `VdfsWriteResponse::name`）。容器不再
+/// 自己的请求地址 + 回执里的名字拼出来（见 `vdfs_write::Response::name`）。容器不再
 /// 替子插件拼前缀：它连自己挂在哪里都不知道。
 #[tokio::test]
 async fn dir_root_write_is_forwarded_verbatim() {
@@ -898,15 +902,15 @@ async fn dir_root_write_is_forwarded_verbatim() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(VdfsWriteRequest::ACTION_KEY) => {
-                    let _req: VdfsWriteRequest = ctx.payload()?;
+                Some(vdfs_write::Request::ACTION_KEY) => {
+                    let _req: vdfs_write::Request = ctx.payload()?;
                     assert_eq!(path, "", "容器必须原样转发空 rel，而不是替子插件拼名字");
-                    respond(&VdfsWriteResponse {
+                    respond(&vdfs_write::Response {
                         name: Some("generated-1".to_string()),
                         created: true,
                     })
                 }
-                Some(ACTION_VDFS_STAT) => {
+                Some(vdfs_stat::ACTION_KEY) => {
                     respond(&VdfsNode::dir("rw", "rw", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
@@ -915,11 +919,11 @@ async fn dir_root_write_is_forwarded_verbatim() {
     }
 
     let vdfs = container_of("rw", Arc::new(RootWritablePlugin));
-    let r = payload_as::<VdfsWriteResponse>(
+    let r = payload_as::<vdfs_write::Response>(
         dispatch(
             &vdfs,
             "rw",
-            &ctx_with(VdfsWriteRequest {
+            &ctx_with(vdfs_write::Request {
                 content: VdfsContent::text("{}").with_create(),
             }),
         )
@@ -956,8 +960,8 @@ async fn read_content_carries_no_address() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(ACTION_VDFS_READ) => respond(&VdfsContent::text("{}")),
-                Some(ACTION_VDFS_STAT) => {
+                Some(vdfs_read::ACTION_KEY) => respond(&VdfsContent::text("{}")),
+                Some(vdfs_stat::ACTION_KEY) => {
                     respond(&VdfsNode::dir("echo", "echo", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
@@ -967,7 +971,7 @@ async fn read_content_carries_no_address() {
 
     let vdfs = container_of("echo", Arc::new(EchoContentPlugin));
     let c = payload_as::<VdfsContent>(
-        dispatch(&vdfs, "echo/item.json", &ctx_with(ACTION_VDFS_READ))
+        dispatch(&vdfs, "echo/item.json", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -994,7 +998,7 @@ async fn rejects_unknown_dir() {
     ]);
 
     let err = plugin_error_as_vdfs(
-        dispatch(&vdfs, "nope", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "nope", &ctx_with(vdfs_list::Request::default()))
             .await
             .map(|_| ())
             .unwrap_err(),
@@ -1053,14 +1057,14 @@ impl Plugin for EchoPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 let parent = ctx.get(VDFS_PARENT_ADDR).unwrap_or_default();
                 respond(&VdfsContent::text(format!(
                     "{}:{parent}/{path}",
                     self.label
                 )))
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("echo", "echo", VdfsAccess::LIST_TRAVERSE))
             }
             _ => Err(VdfsError::NotImplemented.into()),
@@ -1091,7 +1095,7 @@ async fn sub_provider_served_via_route() {
 
     // 经组合视图读子插件：父地址续接、相对路径透传
     let c = payload_as::<VdfsContent>(
-        dispatch(&vdfs, "agent/x/f.md", &ctx_with(ACTION_VDFS_READ))
+        dispatch(&vdfs, "agent/x/f.md", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
     )
@@ -1128,13 +1132,13 @@ impl Plugin for ExplicitPather {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
                 "inner",
                 "内层",
                 VdfsAccess::LIST,
             ))
             .with_path("elsewhere/inner")]),
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE))
             }
             _ => Err(VdfsError::NotImplemented.into()),
@@ -1157,12 +1161,12 @@ impl Plugin for BlankPather {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
                 "inner",
                 "内层",
                 VdfsAccess::LIST,
             ))]),
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE))
             }
             _ => Err(VdfsError::NotImplemented.into()),
@@ -1175,7 +1179,7 @@ async fn container_leaves_item_addresses_untouched() {
     // ① 未填 → 容器也不填（留给访问层按请求地址回填）
     let vdfs = container_of("outer", Arc::new(BlankPather));
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "outer", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -1188,7 +1192,7 @@ async fn container_leaves_item_addresses_untouched() {
     // ② 自己填过 → 原样透出（「地址推不出来」的条目，只有拥有者知道）
     let vdfs = container_of("outer", Arc::new(ExplicitPather));
     let items = payload_as::<Vec<VdfsItem>>(
-        dispatch(&vdfs, "outer", &ctx_with(VdfsListRequest::default()))
+        dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -1200,7 +1204,7 @@ async fn container_leaves_item_addresses_untouched() {
     );
 }
 
-/// 子插件回答**入口信封**（`VdfsListResponse`）时，容器原样透传。
+/// 子插件回答**入口信封**（`vdfs_list::Response`）时，容器原样透传。
 ///
 /// 回归 `vdfs.rs::forward` 的形状分流：信封是对象（`path` + `node` + `items`），
 /// 隐藏过滤由入口插件自己完成；容器若把信封当裸清单解析，就成了「map 当
@@ -1221,13 +1225,13 @@ async fn child_list_envelope_is_forwarded_verbatim() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(VdfsListRequest::ACTION_KEY) => respond(&VdfsListResponse {
+                Some(vdfs_list::Request::ACTION_KEY) => respond(&vdfs_list::Response {
                     path: "env/sub".to_string(),
                     node: VdfsNode::dir("sub", "子目录", VdfsAccess::LIST),
                     items: vec![VdfsItem::new(VdfsNode::file("b.md", "B", VdfsAccess::READ))
                         .with_path("env/sub/b.md")],
                 }),
-                Some(ACTION_VDFS_STAT) => {
+                Some(vdfs_stat::ACTION_KEY) => {
                     respond(&VdfsNode::dir("env", "env", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
@@ -1236,8 +1240,8 @@ async fn child_list_envelope_is_forwarded_verbatim() {
     }
 
     let vdfs = container_of("env", Arc::new(EnvelopePlugin));
-    let data = payload_as::<VdfsListResponse>(
-        dispatch(&vdfs, "env/sub", &ctx_with(VdfsListRequest::default()))
+    let data = payload_as::<vdfs_list::Response>(
+        dispatch(&vdfs, "env/sub", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
     )
@@ -1269,10 +1273,10 @@ impl Plugin for ProbeChild {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 respond(&VdfsNode::dir("probe", "探针", VdfsAccess::LIST_TRAVERSE))
             }
-            Some(VdfsListRequest::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -1307,7 +1311,7 @@ async fn config_broadcast_carries_no_capability_visitor() {
 
     // 配置广播发生在 `children_of`（根 list 才会走到它）；能力收集器挂在
     // 宿主请求上，容器必须用干净子上下文发广播。
-    let ctx = ctx_with(VdfsListRequest::default());
+    let ctx = ctx_with(vdfs_list::Request::default());
     let capabilities: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(CAPABILITY_VISITOR, capabilities);
 

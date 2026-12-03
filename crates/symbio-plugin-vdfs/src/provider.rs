@@ -11,7 +11,7 @@
 //!
 //! 1. **取虚拟层根**：从持有的 `Registry` 里取容器登记的组合根，与前端链路取到的
 //!    是**同一个根**；
-//! 2. **装配动作载荷**：fork 子 ctx、写入对应契约（[`VdfsListRequest`] 等）后经
+//! 2. **装配动作载荷**：fork 子 ctx、写入对应契约（[`vdfs_list::Request`] 等）后经
 //!    [`UnifiedFs::call`] 发起——工具参数就是契约字段，一层翻译；
 //! 3. **Agent 权限路径闸**（[`Self::entry`]）：地址落在**当前 Agent 自己的包**里时，
 //!    按它 manifest 声明的 `fs.read` / `fs.write` glob 判。
@@ -29,10 +29,12 @@ use super::host::edit_via;
 use super::protocol::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
-    Registry, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode,
-    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, WORKDIR,
+    Registry, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -147,9 +149,9 @@ impl ToolVdfs {
     ) -> VdfsResult<Vec<VdfsItem>> {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
-        let _ = sub.set_payload(VdfsListRequest::default());
+        let _ = sub.set_payload(vdfs_list::Request::default());
         payload_as(
-            fs.call(VdfsListRequest::ACTION_KEY, path, &sub)
+            fs.call(vdfs_list::Request::ACTION_KEY, path, &sub)
                 .await
                 .map_err(plugin_error_as_vdfs)?,
         )
@@ -163,9 +165,9 @@ impl ToolVdfs {
     ) -> VdfsResult<VdfsNode> {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::ACTION_VDFS_STAT);
+        let _ = sub.set_payload(symbio_plugin_api::vdfs_stat::ACTION_KEY);
         payload_as(
-            fs.call(symbio_plugin_api::ACTION_VDFS_STAT, path, &sub)
+            fs.call(symbio_plugin_api::vdfs_stat::ACTION_KEY, path, &sub)
                 .await
                 .map_err(plugin_error_as_vdfs)?,
         )
@@ -179,9 +181,9 @@ impl ToolVdfs {
     ) -> VdfsResult<VdfsContent> {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::ACTION_VDFS_READ);
+        let _ = sub.set_payload(symbio_plugin_api::vdfs_read::ACTION_KEY);
         payload_as(
-            fs.call(symbio_plugin_api::ACTION_VDFS_READ, path, &sub)
+            fs.call(symbio_plugin_api::vdfs_read::ACTION_KEY, path, &sub)
                 .await
                 .map_err(plugin_error_as_vdfs)?,
         )
@@ -193,15 +195,15 @@ impl ToolVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         let fs = self.entry(ctx, path, true).await?;
         audit_outside_workdir(ctx, "write", path);
         let sub = ctx.fork();
-        let _ = sub.set_payload(VdfsWriteRequest {
+        let _ = sub.set_payload(vdfs_write::Request {
             content: content.clone(),
         });
         payload_as(
-            fs.call(VdfsWriteRequest::ACTION_KEY, path, &sub)
+            fs.call(vdfs_write::Request::ACTION_KEY, path, &sub)
                 .await
                 .map_err(plugin_error_as_vdfs)?,
         )
@@ -217,8 +219,8 @@ impl ToolVdfs {
         let fs = self.entry(ctx, path, true).await?;
         audit_outside_workdir(ctx, "delete", path);
         let sub = ctx.fork();
-        let _ = sub.set_payload(VdfsDeleteRequest { recursive });
-        fs.call(VdfsDeleteRequest::ACTION_KEY, path, &sub)
+        let _ = sub.set_payload(vdfs_delete::Request { recursive });
+        fs.call(vdfs_delete::Request::ACTION_KEY, path, &sub)
             .await
             .map_err(plugin_error_as_vdfs)?;
         Ok(())
@@ -229,8 +231,8 @@ impl ToolVdfs {
         let fs = self.entry(ctx, path, true).await?;
         audit_outside_workdir(ctx, "mkdir", path);
         let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::ACTION_VDFS_MKDIR);
-        fs.call(symbio_plugin_api::ACTION_VDFS_MKDIR, path, &sub)
+        let _ = sub.set_payload(symbio_plugin_api::vdfs_mkdir::ACTION_KEY);
+        fs.call(symbio_plugin_api::vdfs_mkdir::ACTION_KEY, path, &sub)
             .await
             .map_err(plugin_error_as_vdfs)?;
         Ok(())

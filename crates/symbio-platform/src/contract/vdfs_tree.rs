@@ -10,7 +10,7 @@ use crate::kernel::plugin::ActionRequest;
 
 /// 递归遍历 `path` 子树（**扁平**返回——层级由每个条目的 `path` 还原）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsTreeRequest {
+pub struct Request {
     /// 最大深度（缺省 3；`0` = 不限）
     #[serde(default)]
     pub depth: Option<u32>,
@@ -19,9 +19,9 @@ pub struct VdfsTreeRequest {
     pub limit: Option<u32>,
 }
 
-/// 动作标识：`vdfs.tree`。
-pub const ACTION_VDFS_TREE: &str = "vdfs.tree";
+/// 动作：递归遍历 `path` 子树（扁平返回，层级由各条目的 `path` 还原）。
+pub const ACTION_KEY: &str = "vdfs.tree";
 
-impl ActionRequest for VdfsTreeRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_TREE;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }

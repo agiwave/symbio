@@ -26,12 +26,19 @@ use std::sync::Arc;
 use symbio_platform::kernel::vdfs::{
     vdfs_has_parent_segment, VdfsAccess, VdfsResult, VdfsValidationError,
 };
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, Plugin,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNode,
-    VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT,
-    ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
+    PluginPayload, VdfsContent, VdfsError, VdfsItem, VdfsNode, VDFS_SINK,
 };
 
 /// 单次读取上限（与 `PhysicalFs` 同一口径，避免超大文件打爆响应）。
@@ -277,7 +284,7 @@ impl ScopeDirVdfs {
         &self,
         path: &str,
         content: &VdfsContent,
-    ) -> VdfsResult<VdfsWriteResponse> {
+    ) -> VdfsResult<vdfs_write::Response> {
         let target = self.resolve(path)?;
         self.guard_write(&target).await?;
         let bytes: Vec<u8> = match (&content.text, &content.b64) {
@@ -301,7 +308,7 @@ impl ScopeDirVdfs {
             .await
             .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
         self.notify(path);
-        Ok(VdfsWriteResponse {
+        Ok(vdfs_write::Response {
             name: None,
             created,
         })
@@ -363,38 +370,36 @@ impl Plugin for ScopeDirVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = path.as_str();
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_items(addr).await?),
-            Some(ACTION_VDFS_STAT) => respond(&self.stat_node(addr).await?),
-            Some(ACTION_VDFS_READ) => respond(&self.read_content(addr).await?),
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list_items(addr).await?),
+            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat_node(addr).await?),
+            Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr).await?),
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content).await?)
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
-                let req: VdfsDeleteRequest = ctx.payload()?;
+            Some(vdfs_delete::Request::ACTION_KEY) => {
+                let req: vdfs_delete::Request = ctx.payload()?;
                 self.delete_node(addr, req.recursive).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_MKDIR) => {
+            Some(vdfs_mkdir::ACTION_KEY) => {
                 self.mkdir_node(addr).await?;
                 respond_empty()
             }
             // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默——
             // 没有编排方的 watch 订阅照记，只是无处投递。
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     let _ = vdfs_watch_changes(&self.kind, addr, sink).await; // grep-audit-allow S-002-bonus: sink 投递是编排方的关注点，订阅失败只影响本次 watch
                 }
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(&self.kind, addr).await.ok();
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词，作用域存储没有
-            Some(symbio_plugin_api::VdfsActionRequest::ACTION_KEY) => {
-                Err(VdfsError::NotImplemented.into())
-            }
+            Some(vdfs_action::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "作用域存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

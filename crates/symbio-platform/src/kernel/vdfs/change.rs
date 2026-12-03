@@ -106,7 +106,7 @@ pub type VdfsChangeSink = Arc<dyn Fn(VdfsChange) + Send + Sync>;
 // ==================== watch sink 的 ctx 键 ====================
 //
 // 键与值同住（先例：`EVENT_SINK` 住 `kernel::exec`）：值类型 [`VdfsChangeSink`]
-// 属本域，键就落这里。watch 动作（契约层 `ACTION_VDFS_WATCH`）的 sink 不走
+// 属本域，键就落这里。watch 动作（契约层 `vdfs_watch::ACTION_KEY`）的 sink 不走
 // 线上载荷——它是进程内闭包——随 **ctx 键**逐层下传：访问层构造 sink 写入，
 // 容器转发 watch 时包一层补挂载名后覆盖，资源域实现从 ctx 读出投递。
 

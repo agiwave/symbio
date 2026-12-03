@@ -8,11 +8,16 @@ use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Mutex;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::AgentScope;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginInvokeResponse, PluginMeta, PluginPayload,
-    VdfsAccess, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse,
-    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT,
+    VdfsAccess, VdfsItem,
 };
 use symbio_plugin_api::{CapabilityRow, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR};
 
@@ -51,7 +56,7 @@ impl Plugin for Rec {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 self.note(&path);
                 // 替身不填地址：分发层按 `<父地址>/<name>` 回填（展示口径）
                 respond(&vec![VdfsItem::new(VdfsNode::file(
@@ -60,26 +65,26 @@ impl Plugin for Rec {
                     VdfsAccess::READ,
                 ))])
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 self.note(&path);
                 respond(&VdfsContent::text("hello"))
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 self.note(&path);
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: None,
                     created: true,
                 })
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 self.note(&path);
                 respond(&VdfsNode::file("a.txt", "a.txt", VdfsAccess::READ))
             }
-            Some(ACTION_VDFS_MKDIR) => {
+            Some(vdfs_mkdir::ACTION_KEY) => {
                 self.note(&path);
                 respond_empty()
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.note(&path);
                 respond_empty()
             }

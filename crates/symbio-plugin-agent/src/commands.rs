@@ -42,7 +42,8 @@ use symbio_plugin_api::clock_now_ms;
 
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsResult};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
-use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VdfsWriteResponse, VDFS_CALLER};
+use symbio_plugin_api::vdfs_write;
+use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
     // ==================== 会话本体：新建 / 覆盖 ====================
@@ -116,7 +117,7 @@ impl AgentPlugin {
         //   「新建会话」——它只说建在哪个目录，不说叫什么。
         if existing.is_none() && content.create {
             // 名字是不是**本插件生成的**——决定回执里要不要交回它
-            // （见 [`symbio_plugin_api::VdfsWriteResponse::name`]）。
+            // （见 [`symbio_plugin_api::vdfs_write::Response::name`]）。
             let anonymous = named.is_none();
             let id = match named {
                 Some(id) => id,
@@ -155,7 +156,7 @@ impl AgentPlugin {
             // 只在身份被显式改写时做幂等兜底。
             self.bind_agent_identity(&agent).await;
             self.notify_change(&id);
-            return Ok(VdfsReply::Write(VdfsWriteResponse {
+            return Ok(VdfsReply::Write(vdfs_write::Response {
                 name: anonymous.then_some(id),
                 created: true,
             }));
@@ -199,7 +200,7 @@ impl AgentPlugin {
         // 资源变更（标题 / metadata）走粗粒度信号：消费方重拉清单收敛。
         // 不带节点视图，见 `symbio_platform::sdk::vdfs::host::vdfs_notify_change`。
         self.notify_change(&id);
-        Ok(VdfsReply::Write(VdfsWriteResponse {
+        Ok(VdfsReply::Write(vdfs_write::Response {
             name: None,
             created: false,
         }))

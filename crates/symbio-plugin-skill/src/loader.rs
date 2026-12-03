@@ -2,9 +2,10 @@ use crate::types::Skill;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     payload_as, vdfs_call, Plugin, PluginError, PluginInvokeRequest, VdfsContent, VdfsItem,
-    VdfsListRequest, ACTION_VDFS_READ,
 };
 use tokio::fs;
 use tracing::{debug, warn};
@@ -129,7 +130,7 @@ pub async fn load_skills_from_scope(
     budget: LoadBudget,
 ) -> Result<Vec<Skill>, PluginError> {
     let root = rel_root.trim_end_matches('/');
-    let Ok(resp) = vdfs_call(plugin, root, VdfsListRequest::default(), ctx).await else {
+    let Ok(resp) = vdfs_call(plugin, root, vdfs_list::Request::default(), ctx).await else {
         return Ok(Vec::new());
     };
     let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
@@ -141,7 +142,7 @@ pub async fn load_skills_from_scope(
             continue; // 隐藏目录（.git / .symbio / .vscode…）不当技能
         }
         let rel = format!("{root}/{}/SKILL.md", item.node.name);
-        let Ok(resp) = vdfs_call(plugin, &rel, ACTION_VDFS_READ, ctx).await else {
+        let Ok(resp) = vdfs_call(plugin, &rel, vdfs_read::ACTION_KEY, ctx).await else {
             continue;
         };
         let Ok(content) = payload_as::<VdfsContent>(resp) else {

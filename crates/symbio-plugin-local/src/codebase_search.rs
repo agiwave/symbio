@@ -43,13 +43,15 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::EmbeddingService;
 use symbio_plugin_api::{
     creator_create_object, missing_caller, payload_as, port_result, vdfs_call, CapabilityMeta,
     CapabilityRiskLevel, ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
-    VdfsItem, VdfsListRequest, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, EMBEDDING_LOCAL,
-    WORKSPACE_VDFS,
+    VdfsItem, VdfsNode, EMBEDDING_LOCAL, WORKSPACE_VDFS,
 };
 
 const CHUNK_LINES: usize = 40;
@@ -346,7 +348,7 @@ fn collect_source_files<'a>(
     out: &'a mut Vec<ScannedFile>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let resp = vdfs_call(plugin, dir, VdfsListRequest::default(), ctx)
+        let resp = vdfs_call(plugin, dir, vdfs_list::Request::default(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
         let nodes = payload_as::<Vec<VdfsItem>>(resp).map_err(|e| format!("列举目录失败: {e}"))?;
@@ -408,7 +410,9 @@ async fn load_ignore(
     } else {
         format!("{dir}/.gitignore")
     };
-    let resp = vdfs_call(plugin, &path, ACTION_VDFS_READ, ctx).await.ok()?;
+    let resp = vdfs_call(plugin, &path, vdfs_read::ACTION_KEY, ctx)
+        .await
+        .ok()?;
     let content = payload_as::<VdfsContent>(resp).ok()?;
     let text = content.text?;
     let mut builder = GitignoreBuilder::new("");
@@ -472,7 +476,7 @@ async fn embed_file(
     rel: &str,
     embed: &Arc<dyn EmbeddingService>,
 ) -> Vec<Chunk> {
-    let content = match vdfs_call(plugin, rel, ACTION_VDFS_READ, ctx).await {
+    let content = match vdfs_call(plugin, rel, vdfs_read::ACTION_KEY, ctx).await {
         Ok(resp) => match payload_as::<VdfsContent>(resp) {
             Ok(c) => c,
             Err(_) => return Vec::new(),
@@ -812,7 +816,7 @@ async fn load_from_disk(
     plugin: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Option<CodeIndex> {
-    let resp = vdfs_call(plugin, INDEX_REL_PATH, ACTION_VDFS_READ, ctx)
+    let resp = vdfs_call(plugin, INDEX_REL_PATH, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
     let content = payload_as::<VdfsContent>(resp).ok()?;
@@ -851,7 +855,7 @@ async fn save_to_disk(
     vdfs_call(
         plugin,
         INDEX_REL_PATH,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::binary(b64, bytes.len() as u64),
         },
         ctx,
@@ -956,7 +960,7 @@ async fn keyword_search(
 
     let mut out: Vec<Value> = Vec::new();
     'outer: for scanned in files {
-        let content = match vdfs_call(plugin, &scanned.rel, ACTION_VDFS_READ, ctx).await {
+        let content = match vdfs_call(plugin, &scanned.rel, vdfs_read::ACTION_KEY, ctx).await {
             Ok(resp) => match payload_as::<VdfsContent>(resp) {
                 Ok(c) => c,
                 Err(_) => continue,

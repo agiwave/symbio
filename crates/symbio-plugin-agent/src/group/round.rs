@@ -11,9 +11,11 @@ use symbio_plugin_api::events::{
 };
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
+use symbio_plugin_api::vdfs_call;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
-use symbio_plugin_api::{vdfs_call, VdfsListRequest, VdfsWriteRequest, VdfsWriteResponse};
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
     PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, BOUND_AGENT_ID,
@@ -319,7 +321,7 @@ impl VdfsSink {
         vdfs_call(
             &router,
             &format!("vdfs/{dir}"),
-            symbio_plugin_api::ACTION_VDFS_MKDIR,
+            symbio_plugin_api::vdfs_mkdir::ACTION_KEY,
             &ctx,
         )
         .await
@@ -345,11 +347,11 @@ impl NodeSink for VdfsSink {
     async fn write(&self, index: usize, node: &ChatNode) -> Result<(), String> {
         let path = format!("{}/{index:08}.message", self.dir);
         let body = serde_json::to_string(node).map_err(|e| e.to_string())?;
-        super::call_vdfs::<VdfsWriteResponse>(
+        super::call_vdfs::<vdfs_write::Response>(
             &self.router,
             &self.ctx,
             &path,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(body),
             },
         )
@@ -719,13 +721,13 @@ async fn next_work_index(
     ctx: &Arc<dyn PluginInvokeRequest>,
     path: &str,
 ) -> Result<usize, String> {
-    // 走的是**入口信封**（`vdfs.list` 在访问层回答 `VdfsListResponse`），
+    // 走的是**入口信封**（`vdfs.list` 在访问层回答 `vdfs_list::Response`），
     // 不是裸清单——地址是含根名的绝对地址，必然经过 vdfs 前门。
-    let listed = super::call_vdfs::<symbio_plugin_api::VdfsListResponse>(
+    let listed = super::call_vdfs::<symbio_plugin_api::vdfs_list::Response>(
         router,
         ctx,
         path,
-        VdfsListRequest::default(),
+        vdfs_list::Request::default(),
     )
     .await?;
     Ok(listed

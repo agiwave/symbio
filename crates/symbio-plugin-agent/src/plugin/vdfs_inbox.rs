@@ -10,8 +10,10 @@ use super::*;
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsNode, VdfsResult};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
-use symbio_plugin_api::{VdfsActionResult, VdfsWriteResponse};
-use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR, VDFS_CALLER};
+
+use symbio_plugin_api::{vdfs_action, VdfsCaller, AGENT_ID, VDFS_CALLER};
+
+use symbio_plugin_api::vdfs_write;
 
 impl AgentPlugin {
     /// 收件箱（`<id>/inbox[/iid]`）：**待消费**的用户消息。
@@ -212,7 +214,7 @@ impl AgentPlugin {
                 // （与新建会话回执返回生成的 id 同一手法）；写具名条目
                 // （`<inbox>/<iid>`）时那个名字本来就是调用方给的，回传没有信息量。
                 let anonymous = iid.is_none();
-                Ok(VdfsReply::Write(VdfsWriteResponse {
+                Ok(VdfsReply::Write(vdfs_write::Response {
                     name: anonymous.then(|| item.id.clone()),
                     created: true,
                 }))
@@ -231,21 +233,23 @@ impl AgentPlugin {
                             "收件箱里没有待消费条目 {iid}\
                              （已出队的那条已是会话里的消息，中止请走 \
                              action(会话地址, \"{abort}\")）：{path}",
-                            abort = VDFS_ACTION_ABORT
+                            abort = vdfs_action::VDFS_ACTION_ABORT
                         )))
                     }
                 }
                 None => Err(VdfsError::Forbidden(format!(
                     "收件箱不可整体删除：清空待消费队列请用 action(\"{clear}\")：{path}",
-                    clear = VDFS_ACTION_CLEAR,
+                    clear = vdfs_action::VDFS_ACTION_CLEAR,
                 ))),
             },
             // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
             // 消息，中止它走 `action(<会话地址>, "abort")`（与删除条目同款分界）。
-            VdfsOp::Action { action, .. } if iid.is_none() && action == VDFS_ACTION_CLEAR => {
+            VdfsOp::Action { action, .. }
+                if iid.is_none() && action == vdfs_action::VDFS_ACTION_CLEAR =>
+            {
                 self.agent_of(id).await?;
                 let ids = self.clear_inbox(id).await;
-                Ok(VdfsReply::Action(VdfsActionResult {
+                Ok(VdfsReply::Action(vdfs_action::Response {
                     action: action.clone(),
                     ok: true,
                     message: format!("已取消 {} 条待消费消息", ids.len()),

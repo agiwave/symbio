@@ -48,9 +48,7 @@ use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, IntoPayload, Plugin, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, VdfsChange, VdfsContent, VdfsNode,
-    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH,
-    ACTION_VDFS_WATCH, AGENT_ID, EVENT_BUS_KIND_VDFS, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
-    WORKDIR,
+    AGENT_ID, EVENT_BUS_KIND_VDFS, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use tokio::sync::mpsc;
@@ -59,6 +57,12 @@ use tokio::sync::mpsc;
 /// 可能有长工具调用（构建 / 测试），超时是**兜底**，不是预期路径。
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 /// 收件箱段名（地址契约 `<会话>/inbox` 的一段）。
 ///
 /// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处。
@@ -102,7 +106,7 @@ pub(super) async fn run_turn(
     // ── ① 根地址 ──
     // 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼
     // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `agent_vdfs_addr` 同款）。
-    let root = match route_json(&router, ctx, "", agent_id, ACTION_VDFS_ROOT).await {
+    let root = match route_json(&router, ctx, "", agent_id, vdfs_root::ACTION_KEY).await {
         Ok(v) => {
             let p = v
                 .get("path")
@@ -128,7 +132,7 @@ pub(super) async fn run_turn(
         ctx,
         &agent_addr,
         agent_id,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(meta).with_create(),
         },
     )
@@ -146,7 +150,7 @@ pub(super) async fn run_turn(
     // 清理任务反注册——错误路径同样覆盖，无需手写配对调用。
     let opened = match subscribe_bus_frames(&router, ctx).await {
         Err(e) => Err(e),
-        Ok(rx) => route_json(&router, ctx, &agent_addr, agent_id, ACTION_VDFS_WATCH)
+        Ok(rx) => route_json(&router, ctx, &agent_addr, agent_id, vdfs_watch::ACTION_KEY)
             .await
             .map(|_| rx),
     };
@@ -164,7 +168,7 @@ pub(super) async fn run_turn(
         ctx,
         &format!("{agent_addr}/{SEG_INBOX}"),
         agent_id,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(text),
         },
     )
@@ -357,13 +361,13 @@ async fn readback(
     rel: &str,
 ) -> Option<ChatNode> {
     let node: VdfsNode = serde_json::from_value(
-        route_json(router, ctx, rel, agent_id, ACTION_VDFS_STAT)
+        route_json(router, ctx, rel, agent_id, vdfs_stat::ACTION_KEY)
             .await
             .ok()?,
     )
     .ok()?;
     let content: VdfsContent = serde_json::from_value(
-        route_json(router, ctx, rel, agent_id, ACTION_VDFS_READ)
+        route_json(router, ctx, rel, agent_id, vdfs_read::ACTION_KEY)
             .await
             .ok()?,
     )
@@ -379,7 +383,7 @@ async fn stat_node(
     addr: &str,
 ) -> Option<VdfsNode> {
     serde_json::from_value(
-        route_json(router, ctx, addr, agent_id, ACTION_VDFS_STAT)
+        route_json(router, ctx, addr, agent_id, vdfs_stat::ACTION_KEY)
             .await
             .ok()?,
     )
@@ -396,7 +400,7 @@ async fn unwatch(
     agent_id: &str,
     addr: &str,
 ) {
-    if let Err(e) = route_json(router, ctx, addr, agent_id, ACTION_VDFS_UNWATCH).await {
+    if let Err(e) = route_json(router, ctx, addr, agent_id, vdfs_unwatch::ACTION_KEY).await {
         symbio_plugin_api::plugin_warn!("telegram", "vdfs/unwatch 摘除失败（{}）: {}", addr, e);
     }
 }

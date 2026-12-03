@@ -9,7 +9,7 @@ use crate::kernel::plugin::ActionRequest;
 
 /// 编辑 `path` 节点的内容（精确字符串替换）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsEditRequest {
+pub struct Request {
     /// 待查找并替换的文本（必须精确匹配一次）
     pub old_string: String,
     /// 替换为的文本（默认空字符串）
@@ -17,9 +17,9 @@ pub struct VdfsEditRequest {
     pub new_string: String,
 }
 
-/// 动作标识：`vdfs.edit`。
-pub const ACTION_VDFS_EDIT: &str = "vdfs.edit";
+/// 动作：编辑 `path` 节点的内容（精确字符串替换）。
+pub const ACTION_KEY: &str = "vdfs.edit";
 
-impl ActionRequest for VdfsEditRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_EDIT;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }

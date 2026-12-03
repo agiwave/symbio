@@ -21,13 +21,16 @@ use super::instructions;
 use super::segment;
 use async_trait::async_trait;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_SETTING;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, respond, ActionRequest, CapabilityRow,
     Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsCaller, VdfsError, VdfsItem,
-    VdfsListRequest, VdfsNode, VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT,
-    CAPABILITY_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER,
+    VdfsNode, CAPABILITY_VISITOR, PLUGIN_FILE, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER,
 };
 use tokio::sync::RwLock;
 
@@ -182,7 +185,7 @@ impl SettingPlugin {
         let not_found = || VdfsError::not_found(format!("未知路径：{path}"));
         match ctx.payload_key().as_deref() {
             // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     respond(&vec![VdfsItem::new(file.node())])
                 } else {
@@ -193,12 +196,12 @@ impl SettingPlugin {
                 }
             }
             // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
-            Some(ACTION_VDFS_STAT) => match path {
+            Some(vdfs_stat::ACTION_KEY) => match path {
                 "" => respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST)),
                 PLUGIN_FILE => respond(&file.node()),
                 _ => Err(not_found().into()),
             },
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_config_manager(ctx)?;
                     let content = file.read(&self.config).await?;
@@ -206,10 +209,10 @@ impl SettingPlugin {
                 }
                 Err(not_found().into())
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_config_manager(ctx)?;
-                    let req: VdfsWriteRequest = ctx.payload()?;
+                    let req: vdfs_write::Request = ctx.payload()?;
                     let resp = file.apply(&self.config, &req.content).await?;
                     return respond(&resp);
                 }

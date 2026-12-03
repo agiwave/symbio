@@ -4,9 +4,10 @@
 
 use super::*;
 
-use crate::contract::vdfs_list::VdfsListRequest;
-use crate::contract::vdfs_write::VdfsWriteRequest;
-use crate::contract::{ACTION_VDFS_READ, ACTION_VDFS_STAT};
+use crate::contract::vdfs_list;
+use crate::contract::vdfs_read;
+use crate::contract::vdfs_stat;
+use crate::contract::vdfs_write;
 use crate::kernel::plugin::{
     ActionRequest, IntoPayload, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload,
@@ -543,19 +544,19 @@ async fn config_mount_dispatch(
     let sub = ctx.fork();
     sub.set_payload(payload).unwrap();
     match sub.payload_key().as_deref() {
-        Some(VdfsListRequest::ACTION_KEY) => respond(&vec![mount.file.node()]),
-        Some(ACTION_VDFS_STAT) => respond(&mount.file.node()),
-        Some(ACTION_VDFS_READ) => {
+        Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![mount.file.node()]),
+        Some(vdfs_stat::ACTION_KEY) => respond(&mount.file.node()),
+        Some(vdfs_read::ACTION_KEY) => {
             if sub.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
                 return Err(VdfsError::Forbidden("配置正文仅管理面可读".into()).into());
             }
             respond(&mount.file.read(&mount.config).await?)
         }
-        Some(VdfsWriteRequest::ACTION_KEY) => {
+        Some(vdfs_write::Request::ACTION_KEY) => {
             if sub.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
                 return Err(VdfsError::Forbidden("配置正文仅管理面可写".into()).into());
             }
-            let req: VdfsWriteRequest = sub.payload()?;
+            let req: vdfs_write::Request = sub.payload()?;
             respond(&mount.file.apply(&mount.config, &req.content).await?)
         }
         _ => Err(VdfsError::not_found(format!("未知动作：{path}")).into()),
@@ -570,22 +571,24 @@ async fn config_body_requires_manager_but_metadata_stays_visible() {
     for caller in [None, Some(VdfsCaller::Model)] {
         let ctx = config_ctx(caller);
         let listed = payload_as::<Vec<VdfsNode>>(
-            config_mount_dispatch(&mount, &ctx, "", VdfsListRequest::default())
+            config_mount_dispatch(&mount, &ctx, "", vdfs_list::Request::default())
                 .await
                 .unwrap(),
         )
         .unwrap();
         assert_eq!(listed[0].name, PLUGIN_FILE);
-        assert!(config_mount_dispatch(&mount, &ctx, "", ACTION_VDFS_STAT)
-            .await
-            .is_ok());
-        let read = config_mount_dispatch(&mount, &ctx, PLUGIN_FILE, ACTION_VDFS_READ).await;
+        assert!(
+            config_mount_dispatch(&mount, &ctx, "", vdfs_stat::ACTION_KEY)
+                .await
+                .is_ok()
+        );
+        let read = config_mount_dispatch(&mount, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY).await;
         assert!(matches!(read, Err(PluginError::Forbidden(_))), "{read:?}");
         let write = config_mount_dispatch(
             &mount,
             &ctx,
             PLUGIN_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(r#"{"port": 1}"#),
             },
         )
@@ -599,18 +602,18 @@ async fn config_body_requires_manager_but_metadata_stays_visible() {
 
     let manager = config_ctx(Some(VdfsCaller::Manager));
     let content = payload_as::<VdfsContent>(
-        config_mount_dispatch(&mount, &manager, PLUGIN_FILE, ACTION_VDFS_READ)
+        config_mount_dispatch(&mount, &manager, PLUGIN_FILE, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
     .unwrap();
     assert!(content.text.unwrap().contains("secret"));
-    let written = payload_as::<VdfsWriteResponse>(
+    let written = payload_as::<vdfs_write::Response>(
         config_mount_dispatch(
             &mount,
             &manager,
             PLUGIN_FILE,
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(r#"{"port": 9090}"#),
             },
         )

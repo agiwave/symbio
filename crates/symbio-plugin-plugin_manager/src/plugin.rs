@@ -50,16 +50,21 @@ use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_call, ActionRequest,
-    IntoPayload, VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChangeSink,
-    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
-    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
-    ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_DISABLE,
-    VDFS_ACTION_ENABLE, VDFS_ACTION_PLUGINS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR,
-    VDFS_PLUGINS_FIELD, VDFS_PLUGIN_NAME_FIELD, VDFS_PLUGIN_PROVIDER_FIELD, VDFS_SINK,
-    VDFS_STATUS_NONE,
+    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_action, vdfs_call,
+    ActionRequest, IntoPayload, VdfsAccess, VdfsCaller, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR,
+    VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
 };
@@ -318,7 +323,7 @@ fn management_actions() -> Vec<DetailAction> {
     vec![
         // 启用：只在停用时可见
         DetailAction {
-            id: VDFS_ACTION_ENABLE.to_string(),
+            id: vdfs_action::VDFS_ACTION_ENABLE.to_string(),
             label: "启用".to_string(),
             style: "primary".to_string(),
             when: Some(cond_equals(PLUGIN_KEY_ENABLED, Value::Bool(false))),
@@ -327,7 +332,7 @@ fn management_actions() -> Vec<DetailAction> {
         },
         // 停用：已启用**且**允许停用时可见（界面底座插件拒绝停用，见 `ASSEMBLY_UNDISABLABLE_PLUGINS`）
         DetailAction {
-            id: VDFS_ACTION_DISABLE.to_string(),
+            id: vdfs_action::VDFS_ACTION_DISABLE.to_string(),
             label: "停用".to_string(),
             style: "secondary".to_string(),
             when: Some(cond_all(vec![
@@ -415,24 +420,26 @@ impl PluginManagerPlugin {
         let resp = vdfs_call(
             parent,
             "",
-            VdfsActionRequest {
-                action: VDFS_ACTION_PLUGINS.to_string(),
+            vdfs_action::Request {
+                action: vdfs_action::VDFS_ACTION_PLUGINS.to_string(),
                 payload: None,
             },
             ctx,
         )
         .await
         .map_err(plugin_error_as_vdfs)?;
-        let r = payload_as::<VdfsActionResult>(resp)?;
+        let r = payload_as::<vdfs_action::Response>(resp)?;
         if !r.ok {
             return Err(VdfsError::internal(r.message));
         }
         let list = r
             .data
-            .and_then(|d| d.get(VDFS_PLUGINS_FIELD).cloned())
+            .and_then(|d| d.get(vdfs_action::VDFS_PLUGINS_FIELD).cloned())
             .ok_or_else(|| {
                 VdfsError::internal(format!(
-                    "容器未在 {VDFS_ACTION_PLUGINS} 回包里给出 {VDFS_PLUGINS_FIELD} 字段"
+                    "容器未在 {} 回包里给出 {} 字段",
+                    vdfs_action::VDFS_ACTION_PLUGINS,
+                    vdfs_action::VDFS_PLUGINS_FIELD
                 ))
             })?;
         serde_json::from_value(list)
@@ -493,10 +500,10 @@ impl PluginManagerPlugin {
             title: "添加插件".to_string(),
             description: Some("从插件市场选择要安装的可选插件".to_string()),
             // `provider_field` 随 schema 下发：安装载荷的键名只有容器一处定义
-            // （`VDFS_PLUGIN_PROVIDER_FIELD`），前端据此构造载荷，杜绝两侧各写一遍漂移。
+            // （`vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD`），前端据此构造载荷，杜绝两侧各写一遍漂移。
             schema: Some(serde_json::json!({
                 "candidates": candidates,
-                "provider_field": VDFS_PLUGIN_PROVIDER_FIELD,
+                "provider_field": vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD,
             })),
             ..Default::default()
         }));
@@ -566,7 +573,7 @@ impl PluginManagerPlugin {
         entry: &PluginEntry,
     ) -> PluginInvokeResponse<PluginPayload> {
         let rel = format!("{}/{PLUGIN_FILE}", entry.name);
-        let mut model = match self.forward(ctx, &rel, ACTION_VDFS_READ).await {
+        let mut model = match self.forward(ctx, &rel, vdfs_read::ACTION_KEY).await {
             Ok(resp) => {
                 let content = payload_as::<VdfsContent>(resp)?;
                 serde_json::from_str::<Value>(content.as_text().unwrap_or_default())
@@ -614,7 +621,8 @@ impl PluginManagerPlugin {
         content: VdfsContent,
     ) -> PluginInvokeResponse<PluginPayload> {
         let rel = format!("{name}/{PLUGIN_FILE}");
-        self.forward(ctx, &rel, VdfsWriteRequest { content }).await
+        self.forward(ctx, &rel, vdfs_write::Request { content })
+            .await
     }
 
     /// 装配动作：启停（转发容器的注册表动词，插件名随载荷给）。
@@ -636,14 +644,14 @@ impl PluginManagerPlugin {
             })
             .unwrap_or_default();
         fields.insert(
-            VDFS_PLUGIN_NAME_FIELD.to_string(),
+            vdfs_action::VDFS_PLUGIN_NAME_FIELD.to_string(),
             Value::String(name.to_string()),
         );
         let resp = self
             .forward(
                 ctx,
                 "",
-                VdfsActionRequest {
+                vdfs_action::Request {
                     action,
                     payload: Some(Value::Object(fields)),
                 },
@@ -661,7 +669,7 @@ impl PluginManagerPlugin {
         name: &str,
         recursive: bool,
     ) -> PluginInvokeResponse<PluginPayload> {
-        self.forward(ctx, name, VdfsDeleteRequest { recursive })
+        self.forward(ctx, name, vdfs_delete::Request { recursive })
             .await?;
         self.announce(name);
         respond_empty()
@@ -670,15 +678,16 @@ impl PluginManagerPlugin {
     /// 安装：转发到**容器根上的写**（根上的写就是安装，见
     /// `CompositeVdfs::install_plugin`）。
     ///
-    /// 新插件的名字由容器生成并经 [`VdfsWriteResponse::name`] 交回——与「新建一项
+    /// 新插件的名字由容器生成并经 [`vdfs_write::Response::name`] 交回——与「新建一项
     /// 资源」同形，调用方本来就知道它请求的是哪个目录，地址不必由 provider 代拼。
     async fn install(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         content: VdfsContent,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let w = payload_as::<VdfsWriteResponse>(
-            self.forward(ctx, "", VdfsWriteRequest { content }).await?,
+        let w = payload_as::<vdfs_write::Response>(
+            self.forward(ctx, "", vdfs_write::Request { content })
+                .await?,
         )?;
         if let Some(name) = w.name.clone() {
             self.announce(&name);
@@ -734,14 +743,14 @@ impl PluginManagerPlugin {
         let key = ctx.payload_key();
         // 订阅与路径无关（本目录的变更源就是自己，见 `announce`），故在拆段之前统一处理。
         match key.as_deref() {
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
                     .unwrap_or_else(|| Arc::new(|_: symbio_plugin_api::VdfsChange| {}));
                 vdfs_watch_changes(PLUGIN_ID_MANAGER, path, sink).await?;
                 return respond_empty();
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_MANAGER, path).await?;
                 return respond_empty();
             }
@@ -751,11 +760,11 @@ impl PluginManagerPlugin {
         // 自身根：可列 / 可 stat / 可写（= 安装一个插件），其余拒绝
         if path.trim_matches('/').is_empty() {
             return match key.as_deref() {
-                Some(VdfsListRequest::ACTION_KEY) => respond(&self.list_items(ctx).await?),
-                Some(ACTION_VDFS_STAT) => respond(&self.root_node(ctx).await),
-                Some(VdfsWriteRequest::ACTION_KEY) => {
+                Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list_items(ctx).await?),
+                Some(vdfs_stat::ACTION_KEY) => respond(&self.root_node(ctx).await),
+                Some(vdfs_write::Request::ACTION_KEY) => {
                     ensure_manager(ctx)?;
-                    let req = ctx.payload::<VdfsWriteRequest>()?;
+                    let req = ctx.payload::<vdfs_write::Request>()?;
                     self.install(ctx, req.content).await
                 }
                 _ => {
@@ -769,15 +778,17 @@ impl PluginManagerPlugin {
         // 配置型插件的专属入口：归属 ui_prefs，读写转发到它的配置文档。
         if let Some(s) = section_of(name) {
             return match key.as_deref() {
-                Some(ACTION_VDFS_STAT) => respond(&section_node(s)),
-                Some(ACTION_VDFS_READ) => self.forward(ctx, s.body, ACTION_VDFS_READ).await,
-                Some(VdfsWriteRequest::ACTION_KEY) => {
+                Some(vdfs_stat::ACTION_KEY) => respond(&section_node(s)),
+                Some(vdfs_read::ACTION_KEY) => {
+                    self.forward(ctx, s.body, vdfs_read::ACTION_KEY).await
+                }
+                Some(vdfs_write::Request::ACTION_KEY) => {
                     ensure_manager(ctx)?;
-                    let req = ctx.payload::<VdfsWriteRequest>()?;
+                    let req = ctx.payload::<vdfs_write::Request>()?;
                     self.forward(
                         ctx,
                         s.body,
-                        VdfsWriteRequest {
+                        vdfs_write::Request {
                             content: req.content,
                         },
                     )
@@ -788,31 +799,31 @@ impl PluginManagerPlugin {
         }
 
         match key.as_deref() {
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 let entry = self.entry_of(ctx, name).await?;
                 let config = Self::config_of(ctx, name).await;
                 respond(&entry_node(&entry, config))
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 let entry = self.entry_of(ctx, name).await?;
                 self.read_entry(ctx, &entry).await
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<VdfsWriteRequest>()?;
+                let req = ctx.payload::<vdfs_write::Request>()?;
                 self.write_entry(ctx, name, req.content).await
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
+            Some(vdfs_action::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<VdfsActionRequest>()?;
+                let req = ctx.payload::<vdfs_action::Request>()?;
                 self.act(ctx, name, req.action, req.payload).await
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<VdfsDeleteRequest>()?;
+                let req = ctx.payload::<vdfs_delete::Request>()?;
                 self.uninstall(ctx, name, req.recursive).await
             }
-            Some(ACTION_VDFS_MKDIR) | Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_mkdir::ACTION_KEY) | Some(vdfs_list::Request::ACTION_KEY) => {
                 Err(VdfsError::invalid(format!("插件条目不是目录，没有子项：{path}")).into())
             }
             // 其余（未知动作）按未找到拒绝

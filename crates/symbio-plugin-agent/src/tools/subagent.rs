@@ -58,10 +58,11 @@ use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction, ResumeRequest};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
+use symbio_plugin_api::ActionRequest;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
-    plugin_error_as_vdfs, vdfs_call, ACTION_VDFS_ROOT, EVENT_BUS_KIND_VDFS,
+    plugin_error_as_vdfs, vdfs_call, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
@@ -70,12 +71,7 @@ use symbio_plugin_api::{
     PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PROVIDER_ID,
     RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
-use symbio_plugin_api::{
-    ActionRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-};
-use symbio_plugin_api::{
-    VdfsActionRequest, VdfsError, VdfsListResponse, VdfsWriteRequest, VDFS_STATUS_WORKING,
-};
+use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
 
 // ── 本工具的身份约定（续跑参数经**载荷**回传，由 tool_executor 落到 meta.prompt）──
 /// 工具名。**两处必须同源**：`CapabilityMeta.name`（LLM 看到的短名）与待审批载荷
@@ -84,6 +80,14 @@ use symbio_plugin_api::{
 const NAME: &str = "agent_run";
 /// 子会话元数据键：父会话 id（agent 存储归档依据）
 const KEY_PARENT_AGENT_ID: &str = "parent_agent_id";
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 /// 收件箱段名（地址契约 `<aid>/inbox` 的一段）。
 ///
 /// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处，
@@ -503,7 +507,7 @@ impl AgentRunCapability {
                     &effective_workdir,
                 );
                 metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
-                    json!(VdfsWriteRequest::ACTION_KEY);
+                    json!(vdfs_write::Request::ACTION_KEY);
                 PluginMessageWire {
                     metadata,
                     payload: json!({
@@ -527,7 +531,7 @@ impl AgentRunCapability {
                     &effective_workdir,
                 );
                 metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
-                    json!(symbio_plugin_api::ACTION_VDFS_ACTION);
+                    json!(symbio_plugin_api::vdfs_action::ACTION_KEY);
                 PluginMessageWire {
                     metadata,
                     payload: json!({
@@ -588,7 +592,7 @@ impl AgentRunCapability {
             vdfs_call(
                 &parent,
                 &format!("{rel}/{SEG_INBOX}"),
-                VdfsWriteRequest {
+                vdfs_write::Request {
                     content: VdfsContent::text(message),
                 },
                 &ctx,
@@ -609,7 +613,7 @@ impl AgentRunCapability {
             vdfs_call(
                 &parent,
                 &format!("{rel}/{SEG_MESSAGES}/{}", r.target_id),
-                VdfsActionRequest {
+                vdfs_action::Request {
                     action: word,
                     payload: Some(json!({
                         "args": r.args,
@@ -723,7 +727,7 @@ async fn agent_exists(
     agent_id: &str,
 ) -> bool {
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    vdfs_call(parent, &addr, ACTION_VDFS_STAT, ctx)
+    vdfs_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
         .await
         .is_ok()
 }
@@ -815,7 +819,7 @@ async fn validate_subagent_exists(
         ));
     }
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    let node = match vdfs_call(&parent, &addr, ACTION_VDFS_STAT, ctx).await {
+    let node = match vdfs_call(&parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
         Ok(resp) => match payload_as::<VdfsNode>(resp) {
             Ok(node)
                 if node
@@ -907,7 +911,7 @@ async fn register_subagent(
     vdfs_call(
         &parent,
         &addr,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(body).with_create(),
         },
         &write_ctx,
@@ -1369,7 +1373,9 @@ async fn stat_node(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<VdfsNode> {
-    let resp = vdfs_call(router, rel, ACTION_VDFS_STAT, ctx).await.ok()?;
+    let resp = vdfs_call(router, rel, vdfs_stat::ACTION_KEY, ctx)
+        .await
+        .ok()?;
     payload_as::<VdfsNode>(resp).ok()
 }
 
@@ -1379,7 +1385,9 @@ async fn read_text(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<String> {
-    let resp = vdfs_call(router, rel, ACTION_VDFS_READ, ctx).await.ok()?;
+    let resp = vdfs_call(router, rel, vdfs_read::ACTION_KEY, ctx)
+        .await
+        .ok()?;
     payload_as::<VdfsContent>(resp).ok()?.text
 }
 
@@ -1395,14 +1403,14 @@ async fn agent_vdfs_addr(
     agent_id: &str,
 ) -> Result<String, PluginError> {
     let c = ctx.fork();
-    c.set_payload(ACTION_VDFS_ROOT)?;
+    c.set_payload(vdfs_root::ACTION_KEY)?;
     let resp = parent
         .clone()
         .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), c)
         .await
         .map_err(|e| PluginError::InternalError(format!("vdfs/root 失败: {e}")))?;
-    let v: VdfsListResponse = resp
-        .get::<VdfsListResponse>()
+    let v: vdfs_list::Response = resp
+        .get::<vdfs_list::Response>()
         .map_err(|e| PluginError::InternalError(format!("vdfs/root 载荷解析失败: {e}")))?;
     let root = v.path.trim_end_matches('/');
     if root.is_empty() {
@@ -1431,9 +1439,9 @@ async fn vdfs_watch(
     let c = ctx.fork();
     // 地址在 route 的 path 上（`vdfs/<addr>` = 访问层）；动作只写标记桶。
     let _ = c.set_payload(if subscribe {
-        ACTION_VDFS_WATCH
+        vdfs_watch::ACTION_KEY
     } else {
-        ACTION_VDFS_UNWATCH
+        vdfs_unwatch::ACTION_KEY
     });
     let target = format!("vdfs/{addr}");
     if let Err(e) = parent.clone().route(target, c).await {

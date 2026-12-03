@@ -27,7 +27,7 @@
 //! | 消费者 | 拿到的形态 |
 //! |---|---|
 //! | 其它插件要印一个可编辑地址（提示词里的「地址：…」） | **上下文父地址 + 相对地址**（`absolute_addr`）：转发时由容器写入，插件不持有根名 |
-//! | 前端要进入地址空间 | `vdfs` + [`ACTION_VDFS_ROOT`]：**不给地址**就能列出根，回包里的 `path` 即根地址 |
+//! | 前端要进入地址空间 | `vdfs` + [`vdfs_root::ACTION_KEY`]：**不给地址**就能列出根，回包里的 `path` 即根地址 |
 //!
 //! 「改挂载名」因此只需改本文件这一行。
 //!
@@ -59,10 +59,12 @@ use super::physical::PhysicalFs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_has_parent_segment;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
     payload_as, respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsError,
-    VdfsItem, VdfsListRequest, VdfsNode, VdfsResult, ACTION_VDFS_STAT, VDFS_SINK,
+    VdfsItem, VdfsNode, VdfsResult, VDFS_SINK,
 };
 
 /// 虚拟根目录的字面名字：系统资源统一在此目录之下。
@@ -72,7 +74,7 @@ use symbio_plugin_api::{
 ///
 /// - 其它插件要印可编辑地址 → 用**上下文父地址**拼相对地址（core 的
 ///   `absolute_addr`，转发时容器已写入父地址），本插件之外无人认识这个名字；
-/// - 前端要进入地址空间 → `vdfs` + [`ACTION_VDFS_ROOT`]，
+/// - 前端要进入地址空间 → `vdfs` + [`vdfs_root::ACTION_KEY`]，
 ///   回包里的 `path` 即根地址，前端把它当**运行期数据**持有。
 ///
 /// 根名同时经 `AddrRootDecl` 静态声明（编译期随二进制生效，容器装配子插件
@@ -236,8 +238,10 @@ impl UnifiedFs {
         // 一致，消费者无需为「没有容器」写第二条分支。
         let Some(root) = self.virtual_root.clone() else {
             return match action {
-                VdfsListRequest::ACTION_KEY if rel.is_empty() => respond(&Vec::<VdfsItem>::new()),
-                ACTION_VDFS_STAT if rel.is_empty() => {
+                vdfs_list::Request::ACTION_KEY if rel.is_empty() => {
+                    respond(&Vec::<VdfsItem>::new())
+                }
+                vdfs_stat::ACTION_KEY if rel.is_empty() => {
                     respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::not_found(rel).into()),
@@ -246,7 +250,7 @@ impl UnifiedFs {
 
         match action {
             // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
-            VdfsListRequest::ACTION_KEY => {
+            vdfs_list::Request::ACTION_KEY => {
                 let mut items =
                     payload_as::<Vec<VdfsItem>>(root.route(rel.to_string(), ctx.clone()).await?)?;
                 self.retag(&mut items);
@@ -255,7 +259,7 @@ impl UnifiedFs {
             // watch：事件路径补成展示地址——订阅者看到的坐标系与请求时一致。
             // `map_paths` 一次覆盖全部路径（含载荷内的），不逐字段重建。
             // sink 经 ctx 键下传（组合容器转发时还会再包一层补挂载名）。
-            symbio_plugin_api::ACTION_VDFS_WATCH => {
+            symbio_plugin_api::vdfs_watch::ACTION_KEY => {
                 let sub = ctx.fork();
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     let wrapped: VdfsChangeSink =

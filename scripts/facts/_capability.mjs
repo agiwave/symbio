@@ -237,9 +237,9 @@ export function toolFacts(root) {
  * 每个 VDFS 动作的一句话定义：`Map<动作标识, 定义>`，取自**声明它的那个常量**
  * 正上方的 `///`。
  *
- * 词表的 owner 是契约层 `crates/symbio-platform/src/contract`：一动作一契约的请求
- * 结构体把 `ACTION_KEY` 指到同名常量；无参动作只有常量。这里按目录里的
- * `ACTION_VDFS_*` 声明收，含义读声明处的注释——不在本脚本再写一份。
+ * 词表的 owner 是契约层 `crates/symbio-platform/src/contract`：一动作一模块，
+ * 每个模块的 `ACTION_KEY` 就是该动作的线上标识（无参动作的模块只有这一个常量）。
+ * 这里按目录里的 `ACTION_KEY` 声明收，含义读声明处的注释——不在本脚本再写一份。
  */
 export function vdfsOpDocs(root) {
   const out = new Map()
@@ -257,7 +257,7 @@ export function vdfsOpDocs(root) {
     } catch {
       continue
     }
-    const lines = text.split('\n')
+    const lines = text.split(/\r?\n/)
     /** 当前连续注释块；取它的**第一行**（一句话定义），不是最后一行 */
     let block = null
     for (const line of lines) {
@@ -267,9 +267,7 @@ export function vdfsOpDocs(root) {
         else if (doc[1].trim()) block.push(doc[1].trim())
         continue
       }
-      const decl = line.match(
-        /\bACTION_VDFS_[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"]+)"/,
-      )
+      const decl = line.match(/\bACTION_KEY\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"]+)"/)
       if (decl) {
         if (block && block.length && !out.has(decl[1])) {
           // 定义首行有时以动作名自名开头（`vdfs/root — 进入地址空间…`），

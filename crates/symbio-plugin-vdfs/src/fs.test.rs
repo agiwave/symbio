@@ -6,10 +6,13 @@ use super::*;
 
 use async_trait::async_trait;
 use std::path::Path;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, respond_empty, ActionRequest, IntoPayload,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsContent,
-    VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_WATCH, WORKDIR,
+    WORKDIR,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -29,7 +32,7 @@ where
     payload_as(resp)
 }
 
-/// 带负载动作（VdfsListRequest / VdfsWriteRequest 等）的门面调用：
+/// 带负载动作（vdfs_list::Request / vdfs_write::Request 等）的门面调用：
 /// 动作标识与载荷一次写进 ctx，动作名从契约类型上拿（`ActionRequest::ACTION_KEY`）
 async fn call_req<T, P>(fs: &UnifiedFs, addr: &str, payload: P) -> VdfsResult<T>
 where
@@ -71,17 +74,17 @@ impl Plugin for V {
     async fn route(self: Arc<Self>, path: String, ctx: Ctx) -> Resp {
         self.seen.lock().unwrap().push(path.clone());
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 let n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
                 // 替身按**树内口径**给出条目地址——门面负责翻回展示口径
                 respond(&vec![VdfsItem::new(n).with_path("agent")])
             }
-            Some(ACTION_VDFS_READ) => respond(&VdfsContent::text("v")),
-            Some(VdfsWriteRequest::ACTION_KEY) => respond(&VdfsWriteResponse {
+            Some(vdfs_read::ACTION_KEY) => respond(&VdfsContent::text("v")),
+            Some(vdfs_write::Request::ACTION_KEY) => respond(&vdfs_write::Response {
                 name: None,
                 created: true,
             }),
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     sink(VdfsChange::bare("agent/abc"));
                     sink(VdfsChange::bare("agent/old"));
@@ -183,7 +186,7 @@ async fn virtual_address_is_translated_both_ways() {
     let f = fs_with_virtual(v.clone());
 
     let items =
-        call_req::<Vec<VdfsItem>, VdfsListRequest>(&f, ".vdfsv2", VdfsListRequest::default())
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&f, ".vdfsv2", vdfs_list::Request::default())
             .await
             .unwrap();
     assert_eq!(v.seen(), vec![""], "根目录进树内口径是空串");
@@ -194,7 +197,7 @@ async fn virtual_address_is_translated_both_ways() {
 async fn deep_virtual_address_keeps_dir_prefix() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
-    let c = call_key::<VdfsContent>(&f, ".vdfsv2/agent/abc", ACTION_VDFS_READ)
+    let c = call_key::<VdfsContent>(&f, ".vdfsv2/agent/abc", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(v.seen(), vec!["agent/abc"]);
@@ -218,9 +221,9 @@ async fn bare_address_goes_to_physical_untouched() {
     let f = fs_with_virtual(v.clone());
 
     let ctx = physical_ctx(tmp.path());
-    ctx.set_payload(VdfsListRequest::default()).unwrap();
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let items = payload_as::<Vec<VdfsItem>>(
-        f.call(VdfsListRequest::ACTION_KEY, "src", &ctx)
+        f.call(vdfs_list::Request::ACTION_KEY, "src", &ctx)
             .await
             .map_err(plugin_error_as_vdfs)
             .unwrap(),
@@ -233,8 +236,8 @@ async fn bare_address_goes_to_physical_untouched() {
     let v2 = V::new();
     let f2 = fs_with_virtual(v2.clone());
     let ctx = physical_ctx(tmp.path());
-    ctx.set_payload(VdfsListRequest::default()).unwrap();
-    f2.call(VdfsListRequest::ACTION_KEY, "", &ctx)
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    f2.call(vdfs_list::Request::ACTION_KEY, "", &ctx)
         .await
         .unwrap();
     assert!(v2.seen().is_empty());
@@ -242,9 +245,9 @@ async fn bare_address_goes_to_physical_untouched() {
     // 锚点地址带着 `/` 交给物理层——门面不替它折叠；工作区策略拒绝盘根下的 `/etc`
     let (f3, v3) = (fs_with_virtual(V::new()), V::new());
     let ctx = physical_ctx(tmp.path());
-    ctx.set_payload(ACTION_VDFS_READ).unwrap();
+    ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
     let err = f3
-        .call(ACTION_VDFS_READ, "/etc/hosts", &ctx)
+        .call(vdfs_read::ACTION_KEY, "/etc/hosts", &ctx)
         .await
         .map_err(plugin_error_as_vdfs)
         .unwrap_err();
@@ -269,12 +272,12 @@ async fn protected_storage_cannot_be_read_through_an_absolute_physical_path() {
     std::fs::write(&manifest, r#"{"api_key":"secret"}"#).unwrap();
     let fs = UnifiedFs::with_protected_roots(None, vec![protected.clone()]);
     let ctx = physical_ctx(&base);
-    ctx.set_payload(ACTION_VDFS_READ).unwrap();
+    ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
     let absolute = manifest.to_string_lossy().replace('\\', "/");
 
     for path in [absolute.as_str(), "plugins/model/p1/provider.json"] {
         let err = fs
-            .call(ACTION_VDFS_READ, path, &ctx)
+            .call(vdfs_read::ACTION_KEY, path, &ctx)
             .await
             .map_err(plugin_error_as_vdfs)
             .unwrap_err();
@@ -289,15 +292,15 @@ async fn protected_storage_cannot_be_read_through_an_absolute_physical_path() {
 /// 写入回执**不带地址**，门面因此原样透出
 ///
 /// 请求地址已经是调用方给的，回执里唯一可能有值的是 provider 生成的**名字**
-/// （匿名写，见 `VdfsWriteResponse::name`）——它不需要翻译。
+/// （匿名写，见 `vdfs_write::Response::name`）——它不需要翻译。
 #[tokio::test]
 async fn write_response_is_passed_through_untouched() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
-    let r = call_req::<VdfsWriteResponse, VdfsWriteRequest>(
+    let r = call_req::<vdfs_write::Response, vdfs_write::Request>(
         &f,
         ".vdfsv2/setting/x",
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text("1"),
         },
     )
@@ -325,7 +328,7 @@ async fn watch_retags_change_paths() {
         }
 
         async fn route(self: Arc<Self>, _path: String, ctx: Ctx) -> Resp {
-            if ctx.payload_key().as_deref() == Some(ACTION_VDFS_WATCH) {
+            if ctx.payload_key().as_deref() == Some(vdfs_watch::ACTION_KEY) {
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     sink(VdfsChange::bare("agent/abc"));
                     sink(VdfsChange::bare("agent/old"));
@@ -340,14 +343,14 @@ async fn watch_retags_change_paths() {
     let got: Captured = Arc::new(std::sync::Mutex::new(Vec::new()));
     let out = got.clone();
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(ACTION_VDFS_WATCH).unwrap();
+    ctx.set_payload(vdfs_watch::ACTION_KEY).unwrap();
     ctx.set(
         VDFS_SINK,
         Arc::new(move |c: VdfsChange| {
             out.lock().unwrap().push(c.path); // grep-audit-allow S-002: temporary guard drops at this semicolon; await is outside the callback
         }) as VdfsChangeSink,
     );
-    f.call(ACTION_VDFS_WATCH, ".vdfsv2/agent", &ctx)
+    f.call(vdfs_watch::ACTION_KEY, ".vdfsv2/agent", &ctx)
         .await
         .unwrap();
 
@@ -364,9 +367,9 @@ async fn route_reports_traversal_before_touching_either_half() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(VdfsListRequest::default()).unwrap();
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let err = f
-        .call(VdfsListRequest::ACTION_KEY, "a/../../b", &ctx)
+        .call(vdfs_list::Request::ACTION_KEY, "a/../../b", &ctx)
         .await
         .map_err(plugin_error_as_vdfs)
         .unwrap_err();

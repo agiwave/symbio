@@ -148,7 +148,7 @@ impl Plugin for StoredWorkdirParent {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
         // 续会话判据只走 stat（vdfs.stat 动作标记）；其余一律 NotFound
-        if ctx.payload_key().as_deref() == Some(ACTION_VDFS_STAT) {
+        if ctx.payload_key().as_deref() == Some(vdfs_stat::ACTION_KEY) {
             *self.fixture.seen_path.lock().unwrap() = Some(path.clone());
             return symbio_plugin_api::respond(&self.fixture.node.clone());
         }

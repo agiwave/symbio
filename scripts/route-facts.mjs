@@ -26,7 +26,7 @@
  * 因此**不在** `controlPlaneRoutes` 的产出里（`docs/004-ref/006-当前事实表.md` §1 把它们标成「动态」）。
  *
  * `vdfs.<动作>` 是第三种形态：路由 path 只承载**资源地址**，操作在线上 `metadata.action`
- * 里，动作词表就是契约层 `crates/symbio-platform/src/contract` 的 `ACTION_VDFS_*` 常量
+ * 里，动作词表就是契约层 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`
  * （`vdfsOps`）。判「一条动作能不能被分发」时必须把它算进来，否则 `vdfs.watch` 这类
  * **真实存在**的动作会被读成幽灵——这正是 E-012 要抓的反面。
  */
@@ -226,8 +226,8 @@ export function routeConstDecls(root) {
  * 契约层里的 VDFS 动作声明（常量名 + 动作标识），按文件名与声明顺序。
  *
  * 「地址 + 动作」协议下动作词表的 owner 不再是 vdfs 插件自己的常量表，而是
- * `crates/symbio-platform/src/contract`：一动作一契约，请求结构体的 `ACTION_KEY`
- * 指向 `ACTION_VDFS_*`；无参动作没有契约结构体，只有同名常量。
+ * `crates/symbio-platform/src/contract`：一动作一模块，模块的 `ACTION_KEY` 就是
+ * 该动作的线上标识。
  */
 function vdfsActionDecls(root) {
   const dir = path.join(root, "crates", "symbio-platform", "src", "contract");
@@ -236,16 +236,16 @@ function vdfsActionDecls(root) {
   for (const file of readdirSync(dir).filter((n) => n.endsWith(".rs")).sort()) {
     const txt = stripComments(readFileSync(path.join(dir, file), "utf8"));
     for (const m of txt.matchAll(
-      /pub const (ACTION_VDFS_[A-Z0-9_]+)\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"([^"]+)"/g,
+      /pub const ACTION_KEY\s*:\s*&\s*(?:'static\s+)?str\s*=\s*"([^"]+)"/g,
     )) {
-      out.push({ name: m[1], value: m[2] });
+      out.push({ module: file.replace(/\.rs$/, ""), value: m[1] });
     }
   }
   return out;
 }
 
 /**
- * 动作常量名集合（`ACTION_VDFS_*`，按声明顺序）。
+ * 动作模块名集合（`vdfs_list` 等，按声明顺序）。
  *
  * 返回**名字**而不是值：生成器要判「动作是否引用了某条地址的常量名」，先把名字
  * 解析成值会与本次生成互相依赖（首轮生成时文件还不存在）。
@@ -254,7 +254,7 @@ function vdfsActionDecls(root) {
  * 守卫，空集合的失效方向是「什么都判红」，不是静默放行。
  */
 export function vdfsOpIds(root) {
-  return new Set(vdfsActionDecls(root).map((d) => d.name));
+  return new Set(vdfsActionDecls(root).map((d) => d.module));
 }
 
 /** 动作标识词表（`vdfs.list` 这种线上值，按声明顺序）。 */

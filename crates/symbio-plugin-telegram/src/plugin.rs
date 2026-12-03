@@ -6,6 +6,10 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PluginInvokeRequestExt;
 use symbio_plugin_api::PLUGIN_ID_TELEGRAM;
 use symbio_plugin_api::{
@@ -15,8 +19,7 @@ use symbio_plugin_api::{
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, SuccessResponse};
 use symbio_plugin_api::{
-    VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsListRequest, VdfsNode, VdfsResult,
-    VdfsWriteRequest, ACTION_VDFS_READ, ACTION_VDFS_STAT, PLUGIN_FILE, VDFS_CALLER,
+    VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsNode, VdfsResult, PLUGIN_FILE, VDFS_CALLER,
 };
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
@@ -755,7 +758,7 @@ impl TelegramPlugin {
         let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
         match ctx.payload_key().as_deref() {
             // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if path.is_empty() {
                     return respond(&vec![VdfsItem::new(file.node())]);
                 }
@@ -765,7 +768,7 @@ impl TelegramPlugin {
                 )
             }
             // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
                     return respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST));
                 }
@@ -774,7 +777,7 @@ impl TelegramPlugin {
                 }
                 Err(not_found())
             }
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_config_manager(ctx)?;
                     let content = file.read(&self.config).await?;
@@ -782,10 +785,10 @@ impl TelegramPlugin {
                 }
                 Err(not_found())
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 if path == PLUGIN_FILE {
                     ensure_config_manager(ctx)?;
-                    let req: VdfsWriteRequest = ctx.payload().unwrap_or_default();
+                    let req: vdfs_write::Request = ctx.payload().unwrap_or_default();
                     let resp = file.apply(&self.config, &req.content).await?;
                     return respond(&resp);
                 }

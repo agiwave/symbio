@@ -1,19 +1,21 @@
 //! 动作面的对账：**动作标识集合就是对外能力面**。
 //!
 //! 「地址 + 动作」协议把操作从 `VDFS_OPS` 常量表搬到契约层：带负载动作的标识在
-//! 请求结构体的 `ActionRequest::ACTION_KEY` 上，无参动作只有 `ACTION_VDFS_*` 常量。
+//! 请求结构体的 `ActionRequest::ACTION_KEY` 上，无参动作只有各自模块的 `ACTION_KEY`。
 //! 这里用一份清单钉住两者合起来的结果——加一个动作就是改一次对外能力，必须是有意
 //! 的（协议操作表、LLM 工具清单、前端都要跟着动）。
 //!
 //! 本测试住在契约层而不是 `kernel::vdfs`：动作集合归契约层所有，内核不应反向依赖它。
 
-use super::vdfs_action::VdfsActionRequest;
-use super::vdfs_delete::VdfsDeleteRequest;
-use super::vdfs_list::VdfsListRequest;
-use super::vdfs_write::VdfsWriteRequest;
-use super::{
-    ACTION_VDFS_MKDIR, ACTION_VDFS_READ, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH,
-};
+use crate::contract::vdfs_action;
+use crate::contract::vdfs_delete;
+use crate::contract::vdfs_list;
+use crate::contract::vdfs_mkdir;
+use crate::contract::vdfs_read;
+use crate::contract::vdfs_stat;
+use crate::contract::vdfs_unwatch;
+use crate::contract::vdfs_watch;
+use crate::contract::vdfs_write;
 use crate::kernel::plugin::ActionRequest;
 
 /// 唯一接口的最小契约：**path 是独立参数**（route 先按 path、再按动作），
@@ -23,15 +25,15 @@ use crate::kernel::plugin::ActionRequest;
 #[test]
 fn action_key_set_is_the_operation_surface() {
     let keys = [
-        VdfsListRequest::ACTION_KEY,
-        ACTION_VDFS_STAT,
-        ACTION_VDFS_READ,
-        VdfsWriteRequest::ACTION_KEY,
-        VdfsDeleteRequest::ACTION_KEY,
-        ACTION_VDFS_MKDIR,
-        VdfsActionRequest::ACTION_KEY,
-        ACTION_VDFS_WATCH,
-        ACTION_VDFS_UNWATCH,
+        vdfs_list::Request::ACTION_KEY,
+        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
+        vdfs_write::Request::ACTION_KEY,
+        vdfs_delete::Request::ACTION_KEY,
+        vdfs_mkdir::ACTION_KEY,
+        vdfs_action::Request::ACTION_KEY,
+        vdfs_watch::ACTION_KEY,
+        vdfs_unwatch::ACTION_KEY,
     ];
     assert_eq!(
         keys,

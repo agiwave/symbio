@@ -30,9 +30,8 @@ use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     clock_now_ms, descend_addr, join_addr, payload_as, plugin_error_as_vdfs, vdfs_call,
     ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
-    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError, VdfsListRequest, VdfsNode, VdfsResult,
-    VdfsWriteRequest, EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER,
-    VDFS_STATUS_WORKING,
+    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult,
+    EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
 };
 
 /// 扫描间隔（秒）
@@ -42,6 +41,8 @@ const MAX_PER_TICK: usize = 2;
 /// 心跳间隔的确定性抖动上限（秒）：按会话 id 哈希错峰，避免同间隔会话同时触发
 const JITTER_SECS: u64 = 30;
 
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 /// 收件箱段名（地址契约 `<会话>/inbox` 的一段）。
 ///
 /// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处。
@@ -264,7 +265,7 @@ impl HeartbeatPlugin {
         );
         // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
         let mut metadata = json!({ "path": format!("vdfs/{addr}") });
-        metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(VdfsWriteRequest::ACTION_KEY);
+        metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
         let invoke = PluginMessageWire {
             metadata,
             payload: json!({ "content": { "text": body } }),
@@ -276,7 +277,7 @@ impl HeartbeatPlugin {
         vdfs_call(
             parent,
             &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
-            VdfsWriteRequest {
+            vdfs_write::Request {
                 content: VdfsContent::text(body),
             },
             req,
@@ -292,7 +293,7 @@ async fn list_agents(
     parent: &Arc<dyn Plugin>,
     req: &Arc<dyn PluginInvokeRequest>,
 ) -> VdfsResult<Vec<symbio_plugin_api::VdfsItem>> {
-    let resp = vdfs_call(parent, PLUGIN_ID_AGENT, VdfsListRequest::default(), req)
+    let resp = vdfs_call(parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), req)
         .await
         .map_err(plugin_error_as_vdfs)?;
     payload_as::<Vec<symbio_plugin_api::VdfsItem>>(resp)

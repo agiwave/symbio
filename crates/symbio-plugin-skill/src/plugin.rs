@@ -206,13 +206,19 @@ use symbio_plugin_api::{
     ActionRequest,
 };
 use symbio_plugin_api::{
-    VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsCaller, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsNewType, VdfsNode,
-    VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_READ, ACTION_VDFS_STAT,
-    ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_ACTION_EXPORT, VDFS_ACTION_IMPORT, VDFS_CALLER,
-    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE,
+    vdfs_action, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
+    VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
+
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "技能";
 
@@ -346,7 +352,7 @@ impl SkillPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
                         "{LABEL}是叶子资源，没有子项：{path}"
@@ -362,7 +368,7 @@ impl SkillPlugin {
                     .collect();
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -370,7 +376,7 @@ impl SkillPlugin {
                     // 草稿页与落成后的条目是**同一张**详情（`node_ext = form` + 详情
                     // 定义），因此「点添加」与「选中一项」在交互上没有第二种形态
                     // ——差别只在草稿没有内容，且此时**多出一条「导入整包」动作**
-                    // （[`VDFS_ACTION_IMPORT`]，见 `detail::skill_detail_definition`）。
+                    // （[`vdfs_action::VDFS_ACTION_IMPORT`]，见 `detail::skill_detail_definition`）。
                     // 导入**不是类型里的字段**：类型只说「这类东西落成后长什么样」
                     //。
                     //
@@ -392,7 +398,7 @@ impl SkillPlugin {
             }
             // 详情读的是**表单能填的形状**（config JSON），不是 Markdown 原文——
             // 原文由 `read(<id>/SKILL.md)` 这一真实地址给出（目录型天然支持）。
-            Some(ACTION_VDFS_READ) => {
+            Some(vdfs_read::ACTION_KEY) => {
                 if path.is_empty() {
                     return Err(
                         VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
@@ -406,17 +412,19 @@ impl SkillPlugin {
                     .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
                 respond(&VdfsContent::text(body).with_mime("application/json"))
             }
-            Some(VdfsWriteRequest::ACTION_KEY) => {
+            Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req: VdfsWriteRequest = ctx.payload()?;
+                let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;
                 // 二进制载荷**不再是创建通道**：整包导入已改走详情页动作
-                // （`VDFS_ACTION_IMPORT`）。这里显式拒绝，而不是让它落到文本分支
+                // （`vdfs_action::VDFS_ACTION_IMPORT`）。这里显式拒绝，而不是让它落到文本分支
                 // ——那会报「manifest 不是合法 JSON」，让人以为是内容格式问题，
                 // 而真正的原因是**用错了通道**。
                 if content.binary {
                     return Err(VdfsError::invalid(format!(
-                        "{LABEL}不接受二进制写入：整包导入请走 `{VDFS_ACTION_IMPORT}` 动作"
+                        "{}不接受二进制写入：整包导入请走 `{}` 动作",
+                        LABEL,
+                        vdfs_action::VDFS_ACTION_IMPORT
                     ))
                     .into());
                 }
@@ -438,14 +446,14 @@ impl SkillPlugin {
                     validate_manifest(&id, &manifest).map_err(vdfs_from_plugin_error)?;
                 let created = self.store().write_text(&id, &normalized).await?;
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
-                // 调用方自己给的（见 [`VdfsWriteResponse::name`]）。
+                // 调用方自己给的（见 [`vdfs_write::Response::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: generated,
                     created,
                 })
             }
-            Some(VdfsDeleteRequest::ACTION_KEY) => {
+            Some(vdfs_delete::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;
                 if path.is_empty() {
                     return Err(VdfsError::Forbidden(format!("不可删除挂载点：{path}")).into());
@@ -457,15 +465,18 @@ impl SkillPlugin {
                 s.remove(&id).await?;
                 respond_empty()
             }
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req: VdfsActionRequest = ctx.payload()?;
-                if matches!(req.action.as_str(), VDFS_ACTION_IMPORT | VDFS_ACTION_EXPORT) {
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req: vdfs_action::Request = ctx.payload()?;
+                if matches!(
+                    req.action.as_str(),
+                    vdfs_action::VDFS_ACTION_IMPORT | vdfs_action::VDFS_ACTION_EXPORT
+                ) {
                     ensure_manager(ctx)?;
                 }
                 // 「导入」落在**挂载根**上（草稿详情页那条动作就打在根上）：
                 // 条目名由包的文件名推导——使用方给不了名字，也就没有「导到哪个
                 // 名字下」这回事。其余动作（export）都作用在**已有条目**上。
-                if req.action == VDFS_ACTION_IMPORT {
+                if req.action == vdfs_action::VDFS_ACTION_IMPORT {
                     if !path.trim_matches('/').is_empty() {
                         return Err(VdfsError::invalid(format!(
                             "「导入」只对{LABEL}挂载根可用：{path}"
@@ -477,7 +488,7 @@ impl SkillPlugin {
                     let bytes = pack.bytes().map_err(|e| VdfsError::invalid(e.0))?;
                     let name = pack.name_of(PLUGIN_ID_SKILL);
                     let created = self.store().import_pack(&name, &bytes).await?;
-                    return respond(&VdfsActionResult {
+                    return respond(&vdfs_action::Response {
                         action: req.action,
                         ok: true,
                         message: format!(
@@ -487,7 +498,7 @@ impl SkillPlugin {
                         data: None,
                     });
                 }
-                if req.action != VDFS_ACTION_EXPORT {
+                if req.action != vdfs_action::VDFS_ACTION_EXPORT {
                     return Err(VdfsError::NotImplemented.into());
                 }
                 if path.is_empty() {
@@ -499,14 +510,14 @@ impl SkillPlugin {
                 let pack = self.store().export_pack(&id).await?;
                 let data = serde_json::to_value(&pack)
                     .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                respond(&VdfsActionResult {
+                respond(&vdfs_action::Response {
                     action: req.action,
                     ok: true,
                     message: format!("已打包「{}」", pack.filename),
                     data: Some(data),
                 })
             }
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
@@ -514,7 +525,7 @@ impl SkillPlugin {
                 vdfs_watch_changes(PLUGIN_ID_SKILL, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID_SKILL, path).await?;
                 respond_empty()
             }

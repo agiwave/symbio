@@ -4,15 +4,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
+use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_mkdir;
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
+use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::vocab::PARTICIPANTS_LIST;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes,
     vdfs_watch_changes, ActionRequest, DetailDefinition, DetailField, Plugin, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, VdfsAccess, VdfsActionRequest, VdfsActionResult, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsDeleteRequest, VdfsError, VdfsItem, VdfsListRequest, VdfsListResponse,
-    VdfsNode, VdfsResult, VdfsWriteRequest, VdfsWriteResponse, ACTION_VDFS_MKDIR, ACTION_VDFS_READ,
-    ACTION_VDFS_ROOT, ACTION_VDFS_STAT, ACTION_VDFS_UNWATCH, ACTION_VDFS_WATCH, VDFS_SINK,
+    PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult, VDFS_SINK,
 };
 use tokio::sync::Mutex;
 
@@ -204,14 +212,14 @@ impl ProfilePlugin {
             .and_then(Weak::upgrade)
             .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))?;
         let call = ctx.fork();
-        let _ = call.set_payload(ACTION_VDFS_ROOT);
+        let _ = call.set_payload(vdfs_root::ACTION_KEY);
         // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`）：route 路径取插件目录名常量，
         // 改名会编译失败，不在调用点手写字符串。
         let response = router
             .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
             .await?;
         let value = response
-            .get::<VdfsListResponse>()
+            .get::<vdfs_list::Response>()
             .map_err(PluginError::InternalError)?;
         let path = value.path.trim_end_matches('/').to_string();
         if path.is_empty() {
@@ -231,7 +239,7 @@ impl ProfilePlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
         match ctx.payload_key().as_deref() {
-            Some(VdfsListRequest::ACTION_KEY) => {
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 let items = match path {
                     // 「我的」= 一张资料表：条目本身是表单资源，点一下就能改，
                     // 不必先进入目录再点 `profile.json`。
@@ -250,7 +258,7 @@ impl ProfilePlugin {
                 };
                 respond(&items)
             }
-            Some(ACTION_VDFS_STAT) => {
+            Some(vdfs_stat::ACTION_KEY) => {
                 let node = match path {
                     "" => VdfsNode::dir("", "我的", VdfsAccess::LIST_TRAVERSE),
                     "me" => profile_node(),
@@ -268,7 +276,7 @@ impl ProfilePlugin {
                 };
                 respond(&node)
             }
-            Some(ACTION_VDFS_READ) => match path {
+            Some(vdfs_read::ACTION_KEY) => match path {
                 "me" | "me/profile.json" => {
                     let profile = self.load().await.map_err(VdfsError::internal)?;
                     respond(
@@ -304,8 +312,8 @@ impl ProfilePlugin {
                 }
                 _ => Err(VdfsError::invalid("该路径不是可读文件").into()),
             },
-            Some(VdfsWriteRequest::ACTION_KEY) => {
-                let req: VdfsWriteRequest = ctx.payload()?;
+            Some(vdfs_write::Request::ACTION_KEY) => {
+                let req: vdfs_write::Request = ctx.payload()?;
                 let _guard = self.mutation.lock().await;
                 if path != "me" && path != "me/profile.json" {
                     return Err(forbidden("头像必须通过 upload 动作更新").into());
@@ -333,30 +341,30 @@ impl ProfilePlugin {
                 self.save(&profile).await.map_err(VdfsError::internal)?;
                 drop(_guard);
                 vdfs_notify_change(PLUGIN_ID, "me/profile.json");
-                respond(&VdfsWriteResponse {
+                respond(&vdfs_write::Response {
                     name: None,
                     created: false,
                 })
             }
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
-            Some(VdfsDeleteRequest::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
-            Some(ACTION_VDFS_MKDIR) => Err(forbidden("资料目录由系统管理").into()),
-            Some(VdfsActionRequest::ACTION_KEY) => {
-                let req: VdfsActionRequest = ctx.payload()?;
+            Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
+            Some(vdfs_mkdir::ACTION_KEY) => Err(forbidden("资料目录由系统管理").into()),
+            Some(vdfs_action::Request::ACTION_KEY) => {
+                let req: vdfs_action::Request = ctx.payload()?;
                 if path != "me/avatar" || req.action != "upload" {
                     return Err(VdfsError::not_found(format!("未知动作：{}", req.action)).into());
                 }
                 let _guard = self.mutation.lock().await;
                 self.upload_avatar(req.payload.as_ref().unwrap_or(&json!({})))
                     .await?;
-                respond(&VdfsActionResult {
+                respond(&vdfs_action::Response {
                     action: req.action,
                     ok: true,
                     message: "头像已更新".into(),
                     data: None,
                 })
             }
-            Some(ACTION_VDFS_WATCH) => {
+            Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：订阅登记照记，变更无处投递（无编排方的 watch）
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
@@ -364,7 +372,7 @@ impl ProfilePlugin {
                 vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
                 respond_empty()
             }
-            Some(ACTION_VDFS_UNWATCH) => {
+            Some(vdfs_unwatch::ACTION_KEY) => {
                 vdfs_unwatch_changes(PLUGIN_ID, path).await?;
                 respond_empty()
             }

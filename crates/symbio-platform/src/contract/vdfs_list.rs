@@ -17,7 +17,7 @@ use crate::kernel::plugin::ActionRequest;
 use crate::kernel::vdfs::{VdfsItem, VdfsNode};
 /// 列出 `path` 目录的直接子节点（`l` 位）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsListRequest {
+pub struct Request {
     /// 有界列表：至多返回多少项（`None` = 全量，与加窗口之前完全一致）。
     ///
     /// 单位是**provider 自己定的**：会话清单按「会话条目」计，转写按**根节点**计
@@ -38,11 +38,11 @@ pub struct VdfsListRequest {
     pub with_hidden: bool,
 }
 
-/// 动作标识（路由 path 之外的第二半）：`vdfs.list`。
-pub const ACTION_VDFS_LIST: &str = "vdfs.list";
+/// 动作：列出 `path` 目录的直接子节点（`l` 位）。
+pub const ACTION_KEY: &str = "vdfs.list";
 
-impl ActionRequest for VdfsListRequest {
-    const ACTION_KEY: &'static str = ACTION_VDFS_LIST;
+impl ActionRequest for Request {
+    const ACTION_KEY: &'static str = ACTION_KEY;
 }
 
 // ==================== 回包 ====================
@@ -52,7 +52,7 @@ impl ActionRequest for VdfsListRequest {
 /// `items[].path` **恒留空**——地址是调用方自己的事（根到那里，就拼什么），
 /// 回包不替调用方重述一遍（那既是冗余，也容易在「改名 / 移动」场景里漂移）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsListResponse {
+pub struct Response {
     /// 列的是哪个地址（根为空串）。
     #[serde(default)]
     pub path: String,

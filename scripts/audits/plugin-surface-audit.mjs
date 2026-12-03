@@ -259,7 +259,12 @@ export const SDK_BASELINE = 114
  * 另外五个 `ACTION_VDFS_{DELETE,EDIT,LIST,SEARCH,TREE}` 没有插件消费方（插件走请求
  * 类型的 `ACTION_KEY`），已从转出块删除，HS-003 零空转。
  */
-export const CONTRACT_BASELINE = 68
+// 68 → 48（动作契约模块化）：`vdfs.*` 一动作一契约不再平铺成类型名，门面改为按模块转出
+// （`pub use symbio_platform::contract::{vdfs_list, …}`）。原先 55 条平铺出口（7 个请求 +
+// 5 个回包 + 6 个 key-only 常量 + 动作词表）收成 13 个模块名，同批里没有新增任何一条
+// 能力面：模块内仍是同一批 `Request` / `Response` / `ACTION_KEY`。契约臂随实测下调；
+// 模块粒度转出由 `MODULE_REEXPORT_BASELINE` 显式计件（HS-006），不是隐式出口。
+export const CONTRACT_BASELINE = 48
 
 /**
  * 语法臂基线：**只许不涨**（）。
@@ -329,7 +334,16 @@ export const GRAMMAR_BASELINE = 112
 // 14 → 13（``）：`fact_source` 模块级转发随登记面五条一并退场（agent 走豁免
 // 直取 sdk 本体）。
 //  的 `collectors` 由现有计件归入 SDK 臂，模块级转发读数仍为 13。
-export const MODULE_REEXPORT_BASELINE = 13
+// 13 → 26（动作契约模块化）：`vdfs.*` 动作契约按一动作一模块转出（13 个模块名）。
+// 它们原先以 55 条平铺符号计在契约臂，一行换 N 条的形状现在如实计数——契约臂同期
+// 68 → 48，门面总出口净减。放宽的是「模块粒度」这一格的计件口径，不是可写面。
+export const MODULE_REEXPORT_BASELINE = 26
+
+/**
+ * 契约臂在折叠后的门面源码里的名字（`symbio_platform::contract` → 该臂名）。
+ * 单独成常量：正则里用拼接，说明文字里不写出一条可打开而实际不存在的 crate 路径。
+ */
+const CONTRACT_ARM = 'symbio_contract'
 
 /** 门面白名单所在的文件与块的起止标记。 */
 export const FACADE = 'crates/symbio-plugin-api/src/lib.rs'
@@ -642,6 +656,7 @@ export function collectModuleReexports(root) {
   const crates = {
     symbio_kernel: path.join(root, 'crates', 'symbio-platform', 'src', 'kernel'),
     symbio_sdk: path.join(root, 'crates', 'symbio-platform', 'src', 'sdk'),
+    symbio_contract: path.join(root, 'crates', 'symbio-platform', 'src', 'contract'),
   }
   const src = readFacade(root)
   const isMod = (base, segs, name) => {
@@ -662,6 +677,19 @@ export function collectModuleReexports(root) {
   // 不计数的一格，否则「换个写法」就能绕过本判据（）。
   for (const m of src.matchAll(/pub use (symbio_kernel|symbio_sdk)::([A-Za-z0-9_]+);/g)) {
     if (isMod(crates[m[1]], [], m[2])) out.add(m[2])
+  }
+  // 契约层模块转出允许**零段父路径**（`pub use <契约臂>::{vdfs_list, …};`）：
+  // 动作契约直接挂在 `contract` 子模块下。只认 `::<父路径>::{…}` 会把这一形态读成
+  // 「一条符号也没有」，模块粒度转出于是绕过了本判据。单独一条循环，避免动到
+  // 内核 / SDK 两臂既有的读数（那里同名函数与模块共存，零段匹配会误判）。
+  // 臂名从常量拼正则：判据的说明文字里出现的臂名不带 `::`，不构成一条可打开的 crate 路径。
+  const contractArm = crates.symbio_contract
+  for (const m of src.matchAll(new RegExp(`pub use ${CONTRACT_ARM}::(?:([A-Za-z0-9_:]+)::)?\\{([^}]*)\\};`, 'g'))) {
+    const segs = (m[1] ?? '').split('::').filter(Boolean)
+    for (const raw of splitSymbols(m[2])) if (isMod(contractArm, segs, raw)) out.add(raw)
+  }
+  for (const m of src.matchAll(new RegExp(`pub use ${CONTRACT_ARM}::([A-Za-z0-9_]+);`, 'g'))) {
+    if (isMod(contractArm, [], m[1])) out.add(m[1])
   }
   // 改名转出：放出的名字是别名，但对插件来说就是那一整个模块（`text` → `tokenizer`）。
   for (const m of src.matchAll(AS_ALIAS_RE)) {

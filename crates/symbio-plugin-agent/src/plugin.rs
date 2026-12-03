@@ -44,9 +44,7 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
-use symbio_plugin_api::{
-    payload_as, vdfs_call, VdfsListRequest, VdfsListResponse, ACTION_VDFS_ROOT, PLUGIN_ID_AGENT,
-};
+use symbio_plugin_api::{payload_as, vdfs_call, PLUGIN_ID_AGENT};
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};
 
@@ -437,7 +435,7 @@ impl AgentPlugin {
         let Some(parent) = self.get_parent() else {
             return Vec::new();
         };
-        match vdfs_call(&parent, PLUGIN_ID_AGENT, VdfsListRequest::default(), ctx).await {
+        match vdfs_call(&parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), ctx).await {
             Ok(resp) => payload_as::<Vec<VdfsItem>>(resp)
                 .map(|items| {
                     items
@@ -788,7 +786,7 @@ pub(crate) async fn root_addr(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<String, PluginError> {
     let call = ctx.fork();
-    call.set_payload(ACTION_VDFS_ROOT)?;
+    call.set_payload(vdfs_root::ACTION_KEY)?;
     // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`，不带地址）：容器按首段
     // 转给 vdfs 插件，根名由后端给出，调用方不持有它。
     let response = router
@@ -796,7 +794,7 @@ pub(crate) async fn root_addr(
         .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
         .await?;
     let v = response
-        .get::<VdfsListResponse>()
+        .get::<vdfs_list::Response>()
         .map_err(PluginError::InternalError)?;
     let path = v.path.trim_end_matches('/').to_string();
     if path.is_empty() {
@@ -1009,6 +1007,8 @@ pub(crate) use self::words::{
 
 // 收件箱条目类型：`nodes` / `vdfs_inbox` / `inbox` 经 `use super::*;` 取用
 pub(crate) use super::active::InboxItem;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_root;
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

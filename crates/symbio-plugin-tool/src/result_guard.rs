@@ -23,9 +23,12 @@
 
 use std::sync::Arc;
 use symbio_plugin_api::text::{default_tokenizer, split_head_tail, HeadTailSplit, Tokenizer};
+use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     clock_now_ms, descend_addr, payload_as, plugin_warn, vdfs_call, Plugin, PluginInvokeRequest,
-    VdfsContent, VdfsDeleteRequest, VdfsItem, VdfsListRequest, VdfsWriteRequest, PLUGIN_ID_AGENT,
+    VdfsContent, VdfsItem, PLUGIN_ID_AGENT,
 };
 
 /// 单条工具结果 token 预算（默认 ≈ 32KB 文本），可由调用方按需覆盖。
@@ -115,14 +118,14 @@ async fn archive_full_text(
     let resp = vdfs_call(
         plugin,
         &rel,
-        VdfsWriteRequest {
+        vdfs_write::Request {
             content: VdfsContent::text(text),
         },
         ctx,
     )
     .await
     .ok()?;
-    payload_as::<symbio_plugin_api::VdfsWriteResponse>(resp).ok()?;
+    payload_as::<symbio_plugin_api::vdfs_write::Response>(resp).ok()?;
     prune_archive_dir(plugin, ctx, ARCHIVE_KEEP).await;
     Some(rel)
 }
@@ -136,7 +139,8 @@ async fn prune_archive_dir(
     ctx: &Arc<dyn PluginInvokeRequest>,
     keep: usize,
 ) {
-    let Ok(resp) = vdfs_call(plugin, ARCHIVE_REL_DIR, VdfsListRequest::default(), ctx).await else {
+    let Ok(resp) = vdfs_call(plugin, ARCHIVE_REL_DIR, vdfs_list::Request::default(), ctx).await
+    else {
         return;
     };
     let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
@@ -149,7 +153,7 @@ async fn prune_archive_dir(
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1))); // 新 → 旧
     for (_, name) in files.into_iter().skip(keep) {
         let rel = format!("{ARCHIVE_REL_DIR}/{name}");
-        if let Err(err) = vdfs_call(plugin, &rel, VdfsDeleteRequest::default(), ctx).await {
+        if let Err(err) = vdfs_call(plugin, &rel, vdfs_delete::Request::default(), ctx).await {
             // 归档裁剪是尽力而为：删不掉不阻断守卫收尾，但要留下线索。
             plugin_warn!("tool", "[Tool] 归档裁剪失败：{err}");
         }

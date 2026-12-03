@@ -257,7 +257,7 @@ impl SymbioClient {
         let resp = self
             .route(
                 symbio_plugin_api::PLUGIN_ID_VDFS,
-                symbio_plugin_api::ACTION_VDFS_ROOT,
+                symbio_plugin_api::vdfs_root::ACTION_KEY,
                 json!({}),
                 None,
                 None,
@@ -337,7 +337,7 @@ impl SymbioClient {
     ///
     /// 写的是**具名目标** `<根>/agent/<id>`（route = `vdfs/<根>/agent/<id>`，
     /// 动作 `vdfs.write`）且带 `create` 意图，而 VDFS 对这两件事
-    /// 的约定正好覆盖旧路由的两种情形（见 `VdfsWriteRequest` 的 `create` 位表）：
+    /// 的约定正好覆盖旧路由的两种情形（见 `vdfs_write::Request` 的 `create` 位表）：
     ///
     /// - 目标不存在 ⇒ **就地创建**，地址末段就是会话 id —— 这正是 CLI 需要的
     ///   「客户端指定会话 id」；
@@ -369,7 +369,7 @@ impl SymbioClient {
         let resp = self
             .route(
                 &format!("vdfs/{addr}"),
-                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY,
+                symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
                 json!({
                     "content": {
                         "create": true,
@@ -480,7 +480,7 @@ impl SymbioClient {
         let resp = self
             .route(
                 &format!("vdfs/{inbox_addr}"),
-                symbio_plugin_api::VdfsWriteRequest::ACTION_KEY,
+                symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
                 json!({
                     "content": {
                         // 正文是**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」
@@ -716,7 +716,7 @@ impl SymbioClient {
         let resp = self
             .route(
                 &format!("vdfs/{addr}"),
-                symbio_plugin_api::ACTION_VDFS_STAT,
+                symbio_plugin_api::vdfs_stat::ACTION_KEY,
                 json!({}),
                 None,
                 Some(addr),
