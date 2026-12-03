@@ -12,7 +12,7 @@ use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, respond_empty, ActionRequest, IntoPayload,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsContent,
-    WORKDIR,
+    VDFS_PARENT_ADDR, WORKDIR,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
@@ -51,16 +51,21 @@ where
 /// 记录收到路径与形状的虚拟层替身
 struct V {
     seen: std::sync::Mutex<Vec<String>>,
+    parents: std::sync::Mutex<Vec<String>>,
 }
 
 impl V {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             seen: std::sync::Mutex::new(Vec::new()),
+            parents: std::sync::Mutex::new(Vec::new()),
         })
     }
     fn seen(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
+    }
+    fn parents(&self) -> Vec<String> {
+        self.parents.lock().unwrap().clone()
     }
 }
 
@@ -73,6 +78,10 @@ impl Plugin for V {
 
     async fn route(self: Arc<Self>, path: String, ctx: Ctx) -> Resp {
         self.seen.lock().unwrap().push(path.clone());
+        self.parents
+            .lock()
+            .unwrap()
+            .push(ctx.get(VDFS_PARENT_ADDR).unwrap_or_default());
         match ctx.payload_key().as_deref() {
             Some(vdfs_list::Request::ACTION_KEY) => {
                 let n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
@@ -305,6 +314,27 @@ async fn protected_storage_cannot_be_read_through_an_absolute_physical_path() {
 ///
 /// 请求地址已经是调用方给的，回执里唯一可能有值的是 provider 生成的**名字**
 /// （匿名写，见 `vdfs_write::Response::name`）——它不需要翻译。
+#[tokio::test]
+async fn absolute_virtual_call_resets_parent_to_the_root() {
+    let v = V::new();
+    let f = fs_with_virtual(v.clone());
+    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
+    ctx.set(VDFS_PARENT_ADDR, "vfs://agent/current".to_string());
+    ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
+
+    f.call(vdfs_read::ACTION_KEY, "vfs://setting/x", &ctx)
+        .await
+        .unwrap();
+
+    assert_eq!(v.seen(), vec!["setting/x"]);
+    assert_eq!(v.parents(), vec!["vfs://"]);
+    assert_eq!(
+        ctx.get(VDFS_PARENT_ADDR).as_deref(),
+        Some("vfs://agent/current"),
+        "重置只作用于虚拟根子调用，不能改写调用方上下文"
+    );
+}
+
 #[tokio::test]
 async fn write_response_is_passed_through_untouched() {
     let v = V::new();

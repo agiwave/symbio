@@ -67,7 +67,7 @@ use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
     payload_as, respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VDFS_SINK,
+    VdfsItem, VdfsNode, VdfsResult, VDFS_PARENT_ADDR, VDFS_SINK,
 };
 
 /// 虚拟根目录的字面名字：系统资源统一在此目录之下。
@@ -225,11 +225,19 @@ impl UnifiedFs {
             };
         };
 
+        // 这里拿到的是**绝对虚拟地址**（调用前已剥掉 `vfs://` 根），不是当前
+        // 会话目录下的相对转发。调用 ctx 可能来自 `vfs://agent/<id>` 的工具轮次；
+        // 若把那个父地址带进全局组合根，下一级转发会把 setting/model 等绝对资源
+        // 错接到会话目录下。只 fork 重置本次虚拟根调用，物理分支与调用方不变。
+        let root_ctx = ctx.fork();
+        root_ctx.set(VDFS_PARENT_ADDR, VDFS_ADDR_ROOT.to_string());
+
         match action {
             // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
             vdfs_list::Request::ACTION_KEY => {
-                let mut items =
-                    payload_as::<Vec<VdfsItem>>(root.route(rel.to_string(), ctx.clone()).await?)?;
+                let mut items = payload_as::<Vec<VdfsItem>>(
+                    root.route(rel.to_string(), root_ctx.clone()).await?,
+                )?;
                 self.retag(&mut items);
                 respond(&items)
             }
@@ -237,17 +245,16 @@ impl UnifiedFs {
             // `map_paths` 一次覆盖全部路径（含载荷内的），不逐字段重建。
             // sink 经 ctx 键下传（组合容器转发时还会再包一层补挂载名）。
             symbio_plugin_api::vdfs_watch::ACTION_KEY => {
-                let sub = ctx.fork();
                 if let Some(sink) = ctx.get(VDFS_SINK) {
                     let wrapped: VdfsChangeSink =
                         Arc::new(move |c: VdfsChange| sink(c.map_paths(to_display)));
-                    sub.set(VDFS_SINK, wrapped);
+                    root_ctx.set(VDFS_SINK, wrapped);
                 }
-                root.route(rel.to_string(), sub).await
+                root.route(rel.to_string(), root_ctx).await
             }
             // 其余动作（stat / read / write / delete / mkdir / action / unwatch）
             // 原样递给根插件：动作与载荷都在 ctx 上，本层无可翻译者。
-            _ => root.route(rel.to_string(), ctx.clone()).await,
+            _ => root.route(rel.to_string(), root_ctx).await,
         }
     }
 }
