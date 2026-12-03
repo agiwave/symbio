@@ -23,7 +23,8 @@
 //!
 //! ## 动作在 ctx 上，地址在 route 参数上
 //!
-//! 调用 = `route("vdfs/<资源地址>")` + `payload_key()` 上的动作标识 + 可选载荷桶。
+//! 调用 = `route(<资源地址>)` + `payload_key()` 上的动作标识 + 可选载荷桶。
+//! 外层 `vdfs` 插件段已由容器消费；资源地址以 `vfs://` 区分虚拟层，其余走物理层。
 //! 本层按动作分发（[`handle`]），每个动作 handler 把地址原样交给 [`UnifiedFs::call`]，
 //! 需要**子调用**的组合操作（list_at 的 stat 自查、edit 的 read+write、search 与
 //! tree 的递归 list）fork 出子 ctx、写入对应动作契约后发起。

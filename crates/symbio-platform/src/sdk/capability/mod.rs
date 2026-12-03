@@ -1,7 +1,7 @@
 //! 能力表的**宿主侧**：收集通道、审批 / 可配置 / 模型 / 提示词 / 挂载族的自由函数。
 //!
 //! 契约本体（`Capability` / `Registry` trait、元数据、行与族词汇、`failure_kind`）已在
-//! `symbio_kernel`（ C2b）。
+//! `crate::kernel::capability`。
 
 mod collect;
 mod config_snapshot;

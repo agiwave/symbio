@@ -214,13 +214,13 @@ pub fn vdfs_notify_change(kind: &str, path: &str) {
     hub_of(kind).notify(&VdfsChange::bare(path));
 }
 
-/// 订阅某挂载点的变更（`VdfsProvider::watch` 的实现体）；变化发生时调用 `sink`。
+/// 订阅某挂载点的变更（`vdfs.watch` 动作的事件入口）；变化发生时调用 `sink`。
 pub async fn vdfs_watch_changes(kind: &str, path: &str, sink: VdfsChangeSink) -> VdfsResult<()> {
     hub_of(kind).watch(path, sink);
     Ok(())
 }
 
-/// 取消订阅（`VdfsProvider::unwatch` 的实现体；与 [`vdfs_watch_changes`] 严格配对）
+/// 取消订阅（`vdfs.unwatch` 动作的事件入口；与 [`vdfs_watch_changes`] 严格配对）
 pub async fn vdfs_unwatch_changes(kind: &str, path: &str) -> VdfsResult<()> {
     hub_of(kind).unwatch(path);
     Ok(())

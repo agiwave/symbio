@@ -2,7 +2,7 @@
 //!
 //! ## 职责
 //!
-//! 1. **协议入口**：`vdfs/*` → 取容器注册的 VDFS 根 → `host::dispatch_with`（前端链路）
+//! 1. **HTTP/前端入口**：`vdfs/<资源地址>` + `metadata.action` → 解析虚拟根 → `host::handle`
 //! 2. **工具供给**：`traverse` 中构造封装 provider（`provider::ToolVdfs`，持有本次
 //!    广播的能力管理器）并注册 `vdfs_*` 工具（LLM 链路）
 //!

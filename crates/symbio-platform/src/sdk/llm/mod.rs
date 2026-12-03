@@ -18,8 +18,8 @@
 //!
 //! 它们住内核的凭据原本只有一条： C2b 说「封闭语法 trait 及其**签名类型**进
 //! 内核」，而 `ModelProvider` 的签名里全是它们。 把那条 trait 退进 model 插件
-//! 之后凭据就不存在了——内核里**没有任何生产代码**再读这些名字。按 `kernel/src/lib.rs`
-//! 抬头的判据（内核只装语法，**词汇**归 `symbio_sdk` 与各 owner），它们的归属是本层。
+//! 之后凭据就不存在了——内核里**没有任何生产代码**再读这些名字。按 `crate::kernel`
+//! 抬头的判据（内核只装语法，**词汇**归 SDK 与各 owner），它们的归属是本层。
 //!
 //! 执行契约不在本层：`ModelProvider` 在 `crates/symbio-plugin-model/src/provider.rs`
 //! （模块私有），一次往返的执行面是 `port.model` 的执行体。
