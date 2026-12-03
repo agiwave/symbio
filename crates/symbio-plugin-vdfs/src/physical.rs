@@ -710,13 +710,13 @@ impl PhysicalFs {
     /// 分发先按地址定位、再按动作落地。动作标识与载荷都在 ctx 上。
     pub async fn call(
         &self,
-        action: &str,
         addr: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 原子替换避免 readers 撞上原地截断；同一把进程锁也串行化写、导入式删除与读。
         let _io_guard = io_lock().lock().await;
-        match action {
+        let action = ctx.payload_key().unwrap_or_default();
+        match action.as_str() {
             vdfs_list::Request::ACTION_KEY => respond(
                 &self
                     .do_list(ctx, addr)

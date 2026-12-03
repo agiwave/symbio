@@ -25,10 +25,7 @@ where
 {
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set_payload(action).unwrap();
-    let resp = fs
-        .call(action, addr, &ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    let resp = fs.call(addr, &ctx).await.map_err(plugin_error_as_vdfs)?;
     payload_as(resp)
 }
 
@@ -41,10 +38,7 @@ where
 {
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set_payload(payload).unwrap();
-    let resp = fs
-        .call(P::ACTION_KEY, addr, &ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    let resp = fs.call(addr, &ctx).await.map_err(plugin_error_as_vdfs)?;
     payload_as(resp)
 }
 
@@ -244,7 +238,7 @@ async fn bare_address_goes_to_physical_untouched() {
     let ctx = physical_ctx(tmp.path());
     ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let items = payload_as::<Vec<VdfsItem>>(
-        f.call(vdfs_list::Request::ACTION_KEY, "src", &ctx)
+        f.call("src", &ctx)
             .await
             .map_err(plugin_error_as_vdfs)
             .unwrap(),
@@ -258,9 +252,7 @@ async fn bare_address_goes_to_physical_untouched() {
     let f2 = fs_with_virtual(v2.clone());
     let ctx = physical_ctx(tmp.path());
     ctx.set_payload(vdfs_list::Request::default()).unwrap();
-    f2.call(vdfs_list::Request::ACTION_KEY, "", &ctx)
-        .await
-        .unwrap();
+    f2.call("", &ctx).await.unwrap();
     assert!(v2.seen().is_empty());
 
     // 锚点地址带着 `/` 交给物理层——门面不替它折叠；工作区策略拒绝盘根下的 `/etc`
@@ -268,7 +260,7 @@ async fn bare_address_goes_to_physical_untouched() {
     let ctx = physical_ctx(tmp.path());
     ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
     let err = f3
-        .call(vdfs_read::ACTION_KEY, "/etc/hosts", &ctx)
+        .call("/etc/hosts", &ctx)
         .await
         .map_err(plugin_error_as_vdfs)
         .unwrap_err();
@@ -298,7 +290,7 @@ async fn protected_storage_cannot_be_read_through_an_absolute_physical_path() {
 
     for path in [absolute.as_str(), "plugins/model/p1/provider.json"] {
         let err = fs
-            .call(vdfs_read::ACTION_KEY, path, &ctx)
+            .call(path, &ctx)
             .await
             .map_err(plugin_error_as_vdfs)
             .unwrap_err();
@@ -322,9 +314,7 @@ async fn absolute_virtual_call_resets_parent_to_the_root() {
     ctx.set(VDFS_PARENT_ADDR, "vfs://agent/current".to_string());
     ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
 
-    f.call(vdfs_read::ACTION_KEY, "vfs://setting/x", &ctx)
-        .await
-        .unwrap();
+    f.call("vfs://setting/x", &ctx).await.unwrap();
 
     assert_eq!(v.seen(), vec!["setting/x"]);
     assert_eq!(v.parents(), vec!["vfs://"]);
@@ -392,9 +382,7 @@ async fn watch_retags_change_paths() {
             out.lock().unwrap().push(c.path); // grep-audit-allow S-002: temporary guard drops at this semicolon; await is outside the callback
         }) as VdfsChangeSink,
     );
-    f.call(vdfs_watch::ACTION_KEY, "vfs://agent", &ctx)
-        .await
-        .unwrap();
+    f.call("vfs://agent", &ctx).await.unwrap();
 
     let events = got.lock().unwrap().clone();
     assert_eq!(events.len(), 2);
@@ -411,7 +399,7 @@ async fn route_reports_traversal_before_touching_either_half() {
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let err = f
-        .call(vdfs_list::Request::ACTION_KEY, "a/../../b", &ctx)
+        .call("a/../../b", &ctx)
         .await
         .map_err(plugin_error_as_vdfs)
         .unwrap_err();

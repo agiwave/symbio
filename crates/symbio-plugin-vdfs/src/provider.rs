@@ -33,8 +33,8 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
-    Registry, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
+    payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginInvokeRequestExt, Registry,
+    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -150,11 +150,7 @@ impl ToolVdfs {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
         let _ = sub.set_payload(vdfs_list::Request::default());
-        payload_as(
-            fs.call(vdfs_list::Request::ACTION_KEY, path, &sub)
-                .await
-                .map_err(plugin_error_as_vdfs)?,
-        )
+        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
     }
 
     /// 读取节点元数据
@@ -166,11 +162,7 @@ impl ToolVdfs {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
         let _ = sub.set_payload(symbio_plugin_api::vdfs_stat::ACTION_KEY);
-        payload_as(
-            fs.call(symbio_plugin_api::vdfs_stat::ACTION_KEY, path, &sub)
-                .await
-                .map_err(plugin_error_as_vdfs)?,
-        )
+        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
     }
 
     /// 读取内容（`r` 位）
@@ -182,11 +174,7 @@ impl ToolVdfs {
         let fs = self.entry(ctx, path, false).await?;
         let sub = ctx.fork();
         let _ = sub.set_payload(symbio_plugin_api::vdfs_read::ACTION_KEY);
-        payload_as(
-            fs.call(symbio_plugin_api::vdfs_read::ACTION_KEY, path, &sub)
-                .await
-                .map_err(plugin_error_as_vdfs)?,
-        )
+        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
     }
 
     /// 写入内容（`w` 位）
@@ -202,11 +190,7 @@ impl ToolVdfs {
         let _ = sub.set_payload(vdfs_write::Request {
             content: content.clone(),
         });
-        payload_as(
-            fs.call(vdfs_write::Request::ACTION_KEY, path, &sub)
-                .await
-                .map_err(plugin_error_as_vdfs)?,
-        )
+        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
     }
 
     /// 删除节点
@@ -220,9 +204,7 @@ impl ToolVdfs {
         audit_outside_workdir(ctx, "delete", path);
         let sub = ctx.fork();
         let _ = sub.set_payload(vdfs_delete::Request { recursive });
-        fs.call(vdfs_delete::Request::ACTION_KEY, path, &sub)
-            .await
-            .map_err(plugin_error_as_vdfs)?;
+        fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?;
         Ok(())
     }
 
@@ -232,9 +214,7 @@ impl ToolVdfs {
         audit_outside_workdir(ctx, "mkdir", path);
         let sub = ctx.fork();
         let _ = sub.set_payload(symbio_plugin_api::vdfs_mkdir::ACTION_KEY);
-        fs.call(symbio_plugin_api::vdfs_mkdir::ACTION_KEY, path, &sub)
-            .await
-            .map_err(plugin_error_as_vdfs)?;
+        fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?;
         Ok(())
     }
 

@@ -24,10 +24,7 @@ where
     T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
 {
     ctx.set_payload(action).unwrap();
-    let resp = fs
-        .call(action, addr, ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    let resp = fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     payload_as(resp)
 }
 
@@ -39,9 +36,7 @@ async fn call_key_unit(
     action: &'static str,
 ) -> VdfsResult<()> {
     ctx.set_payload(action).unwrap();
-    fs.call(action, addr, ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     Ok(())
 }
 
@@ -52,10 +47,7 @@ where
     P: ActionRequest + IntoPayload,
 {
     ctx.set_payload(payload).unwrap();
-    let resp = fs
-        .call(P::ACTION_KEY, addr, ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    let resp = fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     payload_as(resp)
 }
 
@@ -65,9 +57,7 @@ where
     P: ActionRequest + IntoPayload,
 {
     ctx.set_payload(payload).unwrap();
-    fs.call(P::ACTION_KEY, addr, ctx)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     Ok(())
 }
 

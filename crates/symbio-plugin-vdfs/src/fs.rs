@@ -176,14 +176,13 @@ impl UnifiedFs {
     /// 唯一入口：按地址前缀分流（虚拟 / 物理），动作标识与载荷都在 ctx 上。
     pub async fn call(
         &self,
-        action: &str,
         addr: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = normalize_addr(addr)?;
         match half_of(&addr) {
-            Half::Virtual(v) => self.call_virtual(action, &v, ctx).await,
-            Half::Physical(p) => self.physical.call(action, &p, ctx).await,
+            Half::Virtual(v) => self.call_virtual(&v, ctx).await,
+            Half::Physical(p) => self.physical.call(&p, ctx).await,
         }
     }
 
@@ -206,15 +205,15 @@ impl UnifiedFs {
     /// 虚拟半的派发：树内相对地址递给根插件（组合容器）。
     async fn call_virtual(
         &self,
-        action: &str,
         rel: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        let action = ctx.payload_key().unwrap_or_default();
         // 虚拟层降级用的空语义（无容器登记时）：自身目录可列出（内容为空）、
         // 可 stat，其余地址一律 `NotFound`——「系统没有资源」与「资源为空」表现
         // 一致，消费者无需为「没有容器」写第二条分支。
         let Some(root) = self.virtual_root.clone() else {
-            return match action {
+            return match action.as_str() {
                 vdfs_list::Request::ACTION_KEY if rel.is_empty() => {
                     respond(&Vec::<VdfsItem>::new())
                 }
@@ -232,7 +231,7 @@ impl UnifiedFs {
         let root_ctx = ctx.fork();
         root_ctx.set(VDFS_PARENT_ADDR, VDFS_ADDR_ROOT.to_string());
 
-        match action {
+        match action.as_str() {
             // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
             vdfs_list::Request::ACTION_KEY => {
                 let mut items = payload_as::<Vec<VdfsItem>>(
