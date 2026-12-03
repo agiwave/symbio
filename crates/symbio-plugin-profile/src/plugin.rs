@@ -384,14 +384,6 @@ impl Plugin for ProfilePlugin {
         }
         Err(PluginError::NotFound("[profile] 未知路由".into()))
     }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<Value>::new()))
-    }
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID, ProfilePlugin::build, dyn Plugin);

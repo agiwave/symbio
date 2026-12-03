@@ -585,7 +585,6 @@ impl Plugin for HomePlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let mut results = Vec::new();
         let instances = {
             let guard = self.instances.read().await;
             guard
@@ -594,21 +593,19 @@ impl Plugin for HomePlugin {
                 .collect::<Vec<_>>()
         };
 
-        // 遍历端点原样下传：叶子插件用 path 参数自己判定是否参与收集
+        // 遍历端点原样下传：叶子插件用 path 参数自己判定是否参与收集。
+        // 收集是广播：NotFound 是「不参与」的正常答复（判据同 composite 的
+        // broadcast_collect）；真正的收集期失败走 capability 错误桶，这里只留痕。
         for (_name, plugin) in instances {
             let req_ctx = ctx.fork();
-            if let Ok(res) = plugin.traverse(path.clone(), req_ctx).await {
-                if let Ok(val) = res.get::<serde_json::Value>() {
-                    if let Some(arr) = val.as_array() {
-                        results.extend(arr.clone());
-                    } else {
-                        results.push(val);
-                    }
+            if let Err(e) = plugin.traverse(path.clone(), req_ctx).await {
+                if !matches!(e, PluginError::NotFound(_)) {
+                    symbio_plugin_api::plugin_warn!("home", "遍历收集 {e}");
                 }
             }
         }
 
-        Ok(PluginPayload::new(&results))
+        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
     }
 }
 

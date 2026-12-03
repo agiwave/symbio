@@ -149,14 +149,6 @@ impl Plugin for HooksPlugin {
             _ => Err(PluginError::NotFound(format!("Unknown path: {path}"))),
         }
     }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
-    }
 }
 
 #[cfg(test)]

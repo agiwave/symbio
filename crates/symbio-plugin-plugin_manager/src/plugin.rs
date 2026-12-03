@@ -710,14 +710,6 @@ impl Plugin for PluginManagerPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound(format!("未知路径: {path}")))
     }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
-    }
 }
 
 symbio_plugin_api::submit_object_creator!(

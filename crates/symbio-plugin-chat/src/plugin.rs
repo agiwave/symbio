@@ -1009,14 +1009,6 @@ impl Plugin for ChatPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         Err(PluginError::NotFound(format!("[chat] 未知路由：{path}")))
     }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<Value>::new()))
-    }
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID, ChatPlugin::build, dyn Plugin);

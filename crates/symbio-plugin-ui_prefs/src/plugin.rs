@@ -101,15 +101,6 @@ impl Plugin for UiPrefsPlugin {
             symbio_plugin_api::absolute_addr(&ctx, symbio_plugin_api::PLUGIN_FILE)
         )))
     }
-
-    /// 不参与能力收集：这份配置只给前端读，没有任何模型侧消费者。
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
-    }
 }
 
 // ==================== VDFS：`<根>/ui_prefs/PLUGIN.yml` ====================

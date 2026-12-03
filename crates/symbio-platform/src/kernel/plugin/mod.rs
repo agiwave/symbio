@@ -445,12 +445,22 @@ pub trait Plugin: Send + Sync + 'static {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload>;
 
-    /// 分形遍历接口
+    /// 分形遍历接口：一次**广播**，容器对每个子插件各问一遍
+    ///
+    /// 端点经 `path` 参数传入（`TRAVERSE_AVAILABLE_TOOLS` / `TRAVERSE_AVAILABLE_OPTIONS`），
+    /// 产物不走返回值——插件经 ctx 上的收集通道（`CAPABILITY_VISITOR` / `OPTION_VISITOR`）
+    /// 写入，失败走 capability 错误桶。`NotFound` 是「本插件**不参与**这次收集」的
+    /// 正常答复，不是失败。
+    ///
+    /// 默认实现返回 `NotFound`（即不参与）：大多数插件没有任何可贡献能力，照抄
+    /// 一段「返回空表」的实现是纯噪音——要参与的插件才覆写本方法。
     async fn traverse(
         self: Arc<Self>,
-        path: String,
-        ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload>;
+        _path: String,
+        _ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        Err(PluginError::NotFound("本插件不参与遍历收集".to_string()))
+    }
 
     /// 取本插件直接暴露的虚拟文件系统 provider（**系统链路 / 文件系统视角**）。
     ///

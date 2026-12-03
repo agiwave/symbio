@@ -50,14 +50,6 @@ impl Plugin for CostPlugin {
             "[cost] 本插件没有路由：{path}"
         )))
     }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()))
-    }
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_COST, CostPlugin::build, dyn Plugin);
