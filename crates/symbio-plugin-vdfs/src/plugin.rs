@@ -83,10 +83,9 @@ impl Plugin for VdfsPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 调用 = 地址（`path` 参数，展示口径）+ 动作（ctx 的动作标记桶）。
-        // 兼容两种地址形态：调用方给协议全名（`vdfs/<资源地址>`——经容器转发时
-        // 首段已剥）或纯资源地址（门面递归回到容器后转回来的形态）。两种都归一。
-        let addr = normalize_addr(path.trim_start_matches("vdfs/"))?;
+        // `path` 只剩资源地址：外层容器已经消费 `vdfs` 插件段。这里不能再剥
+        // `vdfs/`，否则工作目录下同名的物理目录会被当成协议前缀吃掉。
+        let addr = normalize_addr(&path)?;
 
         // 取容器注册的统一文件系统：本插件只翻译，不认识任何资源类别
         let parent = self.get_parent().await;

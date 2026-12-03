@@ -35,6 +35,8 @@ export default defineCase(
     });
     mkdirSync(join(hd.workdir, 'notes'), { recursive: true });
     writeFileSync(join(hd.workdir, PHYSICAL_REL), PHYSICAL_TEXT, 'utf8');
+    mkdirSync(join(hd.workdir, 'vdfs'), { recursive: true });
+    writeFileSync(join(hd.workdir, 'vdfs', 'physical.txt'), PHYSICAL_TEXT, 'utf8');
 
     const cli = startLongLivedCli({
       homedir: hd.homedir,
@@ -71,6 +73,12 @@ export default defineCase(
       const physical = await cli.vdfsInvoke('notes\\t120.txt', 'vdfs.read', {}, { workdir: hd.workdir });
       assertEq(physical.status, 200, `物理文件应可读（${JSON.stringify(physical.body)}）`);
       assertEq(physical.body?.data?.text, PHYSICAL_TEXT, '物理文件内容应逐字返回');
+
+      // `vdfs/` 只是外层 route 的插件段，不是资源地址前缀；物理目录恰好同名时
+      // 不得被 vdfs 插件的兼容裁剪吃掉首段。
+      const sameNameDir = await cli.vdfsInvoke('vdfs/physical.txt', 'vdfs.read', {}, { workdir: hd.workdir });
+      assertEq(sameNameDir.status, 200, `名为 vdfs 的物理目录应可读（${JSON.stringify(sameNameDir.body)}）`);
+      assertEq(sameNameDir.body?.data?.text, PHYSICAL_TEXT, '物理 vdfs 目录内容不应被剥段');
 
       // 非法方案名不获得方案锚点，必须走物理路径而不是虚拟根。
       const invalidScheme = await cli.vdfsInvoke('1://agent', 'vdfs.stat');
