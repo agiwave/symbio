@@ -4471,7 +4471,6 @@ name = "symbio-platform"
 version = "0.1.14"
 dependencies = [
  "async-trait",
- "dashmap",
  "dirs 6.0.0",
  "indexmap 2.14.2",
  "inventory",
@@ -4479,7 +4478,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "shellexpand",
  "tempfile",
  "thiserror 2.0.21",
  "time",

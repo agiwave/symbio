@@ -1,18 +1,16 @@
-//! 内核 crate：**封闭语法**的最小实现（DE-023 /  C2a）
+//! 内核臂：封闭语法、基础原语契约与通用冻结机制。
 //!
-//! 这里只装语法：事件信封与 Entity×Verb、视图与预算、事件源、投影构造器、声明容器与
-//! 环求解器、时延档位。词汇（事实名 / 视图名 / 插件 id / 路由）与行为（投影函数 /
-//! actor 策略 / 执行体）住在 `symbio_sdk` 与各 owner 插件——加一项词汇或行为不应
-//! 落进本 crate（DE-023 ）。
+//! 这里装事件信封与 Entity×Verb、视图与预算、事件源、投影构造器、声明容器、环求解器、
+//! 时延档位、VDFS 路径代数与存储平凡基线。事实名、视图名、插件 id、路由、actor 策略和
+//! 执行体属于 SDK 或 owner 插件；新增能力不得在这里长出业务分支。
 //!
-//! 依赖方向单向：`symbio_sdk`（宿主机制与策略）依赖本 crate，反过来不成立。 把中间那层
-//! 整体并入 `symbio_sdk`，仓内写法统一成 `crate::kernel::event::…`；根账本归控制面（C-003 / C-004）。
+//! 平台内部只允许 `sdk → kernel/contract`、`contract → kernel`。内核不得反向依赖 SDK、
+//! 契约或部署事实，由 V-003 与 CS 系列判据共同守界。
 //!
 //! ## 内核文件集
 //!
-//! 下面的 `core-kernel-files:` 标记是 CS-001（形状）与 CS-004（插件 id 字面量）
-//! 的**判定范围**，由 `scripts/audits/arch-shape-audit.mjs` 读取。C2b 把五个封闭语法 trait
-//! 及其签名类型也搬进来后，标记整份迁到本文件（C2a 时它还分居 kernel.rs）。
+//! 下面的 `core-kernel-files:` 标记是 CS-001（形状）与 CS-004（插件 id 字面量）的判定范围，
+//! 由 `scripts/audits/arch-shape-audit.mjs` 读取。
 // core-kernel-files: actors.rs adapters.rs keys.rs capability/family.rs capability/mod.rs capability/row.rs chat/chat_node.rs chat/mod.rs chat/principal.rs decl/mod.rs decl/ring.rs event/mod.rs exec/mod.rs plugin/error.rs plugin/mod.rs plugin/response.rs plugin/transport.rs present/detail.rs present/mod.rs present/reading.rs projection/mod.rs store/mod.rs vdfs/access.rs vdfs/change.rs vdfs/content.rs vdfs/error.rs vdfs/mod.rs vdfs/node.rs vdfs/path.rs vdfs/words.rs view/mod.rs
 
 pub mod actors;

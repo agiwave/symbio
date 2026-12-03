@@ -182,7 +182,7 @@ board.columns: [impl]
 > ⚠️ **本区块由 `node scripts/audits/registry-audit.mjs --write` 维护（标记之间），请勿手改标记区内内容。**
 > 状态的唯一登记处是各条目文件本身，本区块是投影。字段规范见 [SP-001](../005-spec/001.md)，机制见 [DE-017 · 登记与汇总机制](017-登记与汇总机制.md "DE-017-登记与汇总机制")。
 
-**计数**：active 105 · draft 0 · retired 1（共 106）
+**计数**：active 106 · draft 0 · retired 1（共 107）
 
 ## 现行设计（active）
 
@@ -256,6 +256,7 @@ board.columns: [impl]
 | [`DE-115-技能编译与自我改进`](../../crates/symbio-plugin-skill/src/docs/115-技能编译与自我改进.md) | 技能编译与自我改进（插件专题设计） | 与代码一致 |
 | [`DE-116-长期记忆与语义检索`](../../crates/symbio-plugin-memory/src/docs/116-长期记忆与语义检索.md) | 长期记忆与语义检索（插件专题设计） | 与代码一致 |
 | [`apps/desktop/README`](../../apps/desktop/README.md) | 桌面交付物（Tauri 原生窗口） | 与代码一致 |
+| [`crates/symbio-platform/README`](../../crates/symbio-platform/README.md) | Symbio 平台 | 与代码一致 |
 | [`crates/symbio-plugin-agent/README`](../../crates/symbio-plugin-agent/README.md) | Agent Orchestration Architecture (会话编排架构说明书) | 与代码一致 |
 | [`crates/symbio-plugin-agent/src/docs/README`](../../crates/symbio-plugin-agent/src/docs/README.md) | Agent 插件文档 | 与代码一致 |
 | [`crates/symbio-plugin-chat/README`](../../crates/symbio-plugin-chat/README.md) | 通用群聊插件 | 与代码一致 |

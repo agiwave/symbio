@@ -121,8 +121,8 @@ const ROOT = rootArg
  * `--churn`：最近 N 次非 merge 提交里，`crates/symbio-platform/src/sdk/` 的改动占比。
  *
  * **报告，不设门禁**（[DE-023](../../docs/003-design/023-内核边界与扩展局部性.md "DE-023-内核边界与扩展局部性") A1）：
- * 单次提交的占比没有阈值可定——修内核 bug 的提交本就该 100% 落在内核；判据是**走向**
- * （扩展类提交占比趋 0）。形状由 CS-001…CS-004 判，走向由本报告看，两者不互相冒充。
+ * 单次提交的占比没有阈值可定——修 SDK 机制的提交本就该 100% 落在 SDK；判据是**走向**
+ * （扩展类提交的 SDK 占比趋 0）。形状由 CS-001…CS-004 判，走向由本报告看，两者不互相冒充。
  *
  * 不落 `CURRENT.md`：那份事实表只收「离线可重生成的代码投影」（`facts/README.md`），
  * 而 git 历史每次提交都变——写进去会让门禁每轮都「修复 1 个文件」，把漂移判据淹掉。
@@ -136,13 +136,13 @@ function printChurn(windowSize = 50) {
       maxBuffer: 32 * 1024 * 1024,
     })
   } catch {
-    console.log(yellow('内核改动占比：`git log` 不可读（浅克隆 / 无 git），本节缺数'))
+    console.log(yellow('SDK 机制改动占比：`git log` 不可读（浅克隆 / 无 git），本节缺数'))
     return
   }
   let commits = 0
-  let coreCommits = 0
+  let sdkCommits = 0
   let total = 0
-  let core = 0
+  let sdkLines = 0
   let counted = false
   for (const line of raw.split('\n')) {
     if (line.trim() === '\x1e') {
@@ -155,24 +155,24 @@ function printChurn(windowSize = 50) {
     const n = (m[1] === '-' ? 0 : Number(m[1])) + (m[2] === '-' ? 0 : Number(m[2]))
     total += n
     if (m[3].startsWith('crates/symbio-platform/src/sdk/')) {
-      core += n
+      sdkLines += n
       if (!counted) {
-        coreCommits += 1
+        sdkCommits += 1
         counted = true
       }
     }
   }
   if (commits === 0) {
-    console.log(yellow('内核改动占比：窗口内没有提交，本节缺数'))
+    console.log(yellow('SDK 机制改动占比：窗口内没有提交，本节缺数'))
     return
   }
   const pct = (a, b) => (b === 0 ? '0.0' : ((a / b) * 100).toFixed(1))
-  console.log(`内核改动占比（最近 ${commits} 次非 merge 提交，报告不设门禁）`)
+  console.log(`SDK 机制改动占比（最近 ${commits} 次非 merge 提交，报告不设门禁）`)
   console.log(
-    `  动过内核的提交：${coreCommits} / ${commits}（${pct(coreCommits, commits)}%）`,
+    `  动过 SDK 的提交：${sdkCommits} / ${commits}（${pct(sdkCommits, commits)}%）`,
   )
-  console.log(`  内核改动行：${core} / ${total}（${pct(core, total)}%）`)
-  console.log(dim('  判据是走向：扩展类提交的内核占比应逐步趋 0。'))
+  console.log(`  SDK 改动行：${sdkLines} / ${total}（${pct(sdkLines, total)}%）`)
+  console.log(dim('  判据是走向：扩展类提交的 SDK 占比应逐步趋 0。'))
 }
 
 if (CHURN) {
@@ -765,15 +765,10 @@ if (pluginRefs.length > 0) {
  */
 const NOUN_BASELINE = {
   // （DE-023 C2b）：判定范围随语法整份迁到 `crates/symbio-platform/src/kernel`（标记在
-  // `crates/symbio-platform/src/kernel/mod.rs`）。域词汇里只剩两处**随类型一起**搬进内核的存量：
-  //  - `chat/principal.rs`：`from_legacy` / `tool_principal` 的工具族前缀表（地址协议
-  //    词汇，13 处）。清它要把这两个解析入口改成宿主侧自由函数（与 `actor_can_*`
-  //    同一形态），见 DE-023  的 C2b 步；
-  //  - `capability/family.rs`：能力家族 id `"model"` 与插件目录同名（1 处，报的是
-  //    家族词汇而非插件依赖）。
+  // `crates/symbio-platform/src/kernel/mod.rs`）。域词汇里只剩 `capability/family.rs` 的
+  // 能力家族 id `"model"` 与插件目录同名（1 处，报的是家族词汇而非插件依赖）。
   // 只许降，整张表的目标仍是空表。
   'crates/symbio-platform/src/kernel/capability/family.rs': 1,
-  'crates/symbio-platform/src/kernel/chat/principal.rs': 0,
 }
 
 const NOUN_ALLOW_RE =
@@ -867,12 +862,13 @@ if (hasPlugins && pluginIds.length > 0) {
         `插件 id 字面量回流：${rel} 有 ${n} 处 > 冻结 ${cap} —— ` +
           '词汇（插件 id / 路由 / 装配位）由 owner 声明，内核只 seal（DE-023  / ）',
       )
-    } else if (n < cap) {
+    } else if (cap > 0 && n < cap) {
       ratchetDown.push(`${rel} ${n}<${cap}`)
     }
   }
   for (const rel of Object.keys(NOUN_BASELINE)) {
-    if (!nounCounts.has(rel)) ratchetDown.push(`${rel} 0<${NOUN_BASELINE[rel]}`)
+    const cap = NOUN_BASELINE[rel]
+    if (cap > 0 && !nounCounts.has(rel)) ratchetDown.push(`${rel} 0<${cap}`)
   }
   if (ratchetDown.length && errors.length === 0) {
     console.log(

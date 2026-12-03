@@ -17,7 +17,6 @@ dead_code = "warn"
 # 不认识任何具体插件、provider 或运行时（装配根与宿主才认识）。
 [dependencies]
 async-trait = { workspace = true }
-dashmap = { workspace = true }
 dirs = { workspace = true }
 indexmap = { workspace = true }
 inventory = { workspace = true }
@@ -25,7 +24,6 @@ quick-xml = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
-shellexpand = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["serde", "formatting", "parsing", "macros"] }
 tokio = { workspace = true, features = ["sync", "time"] }

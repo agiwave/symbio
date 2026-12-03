@@ -270,6 +270,12 @@ test('CS-004 只量内核文件集：域文件里的插件 id 字面量不判红
   assert.match(bad.stderr, /回流/)
 })
 
+test('CS-004：零值基线不产生 `0<0` 同步提示', () => {
+  const r = audit(nounFiles(FIVE_TRAITS), { baseline: '5:5:0' })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.doesNotMatch(r.stdout, /0<0/)
+})
+
 // ==================== CS-002 放宽必须写清当前理由 ====================
 
 test('放宽注释的理由空泛 ⇒ CS-002 变红', () => {
