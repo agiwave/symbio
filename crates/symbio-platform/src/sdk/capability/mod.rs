@@ -2,6 +2,13 @@
 //!
 //! 契约本体（`Capability` / `Registry` trait、元数据、行与族词汇、`failure_kind`）已在
 //! `crate::kernel::capability`。
+//!
+//! ## 依赖边界
+//!
+//! 本域持有能力收集与挂载的宿主机制：可依赖 `kernel` / `contract`，跨域只允许
+//! 经 `plugin` 的执行与目录机制、`authz` 的主体绑定。不得依赖 `collectors`、
+//! `drive`、`agent` 等上层消费域，也不得按具体能力名或插件 id 写分支。
+//! 新增跨域边先检查能否由调用方在域外侧接；实际边由 V-002/V-003 审计。
 
 mod collect;
 mod config_snapshot;
