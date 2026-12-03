@@ -119,8 +119,9 @@ deps: [DE-009-VDFS规范]
 <根>/plugin_manager/appearance # 设置分区
 ```
 
-这与大语言模型侧 `ToolVdfs` 的**虚拟地址前缀**（`VIRTUAL_PREFIX = "<根>/"`）
-**同源**：前端与 LLM 因此使用**同一种寻址方式**（`009-VDFS规范.md` 不变量 5 的落地）。
+这与大语言模型侧 `ToolVdfs` 的**虚拟地址根**（`UnifiedFs` 的 `VDFS_ADDR_ROOT`，
+方案前缀 `<根>`）**同源**：前端与 LLM 因此使用**同一种寻址方式**（`009-VDFS规范.md`
+不变量 5 的落地）。
 
 ### 3.2 与调用形状的关系（关键）
 
@@ -147,7 +148,7 @@ metadata 的 `action`（前端 `schemas/vdfs.ts` 的 `VDFS_ACT_*`）：
 
 `schemas/vdfs.ts` 的路径工具（`vdfsJoin` / `vdfsParent` / `vdfsBase`）是
 **全部路径运算的唯一来源**，统一以 `<根>` 为根。
-子目录名 = `<根>/` 之后的首段。
+子目录名 = 根名之后的首段（方案根的 `//` 属于根名，不另算一段）。
 
 ---
 

@@ -41,6 +41,7 @@ import {
   providerConfig,
   PROVIDER_ID,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 /** 本用例的会话 id */
@@ -200,7 +201,7 @@ export default defineCase(
         await cli.waitGatewayReady();
         const rootPath = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-        const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
+        const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
         const readLeaf = async (what) => {
           const resp = await cli.vdfsInvoke(agentAddr, 'vdfs.read');

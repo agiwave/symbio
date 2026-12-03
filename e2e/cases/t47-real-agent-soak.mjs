@@ -81,6 +81,7 @@ import {
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 const AID = 'e2e-t47';
@@ -285,7 +286,7 @@ export default defineCase(
         typeof rootPath === 'string' && rootPath.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(root.body).slice(0, 200)}）`,
       );
-      const agentPath = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
+      const agentPath = `${trimAddr(rootPath)}/agent/${AID}`;
       const readAgentNode = async () =>
         (await cli.vdfsInvoke(agentPath, 'vdfs.stat')).body?.data;
       const waitOutsideWorking = () =>

@@ -114,7 +114,7 @@ export default defineCase(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const addr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
+      const addr = `${root}/agent/${AID}`;
       const created = await cli.vdfsInvoke(
         addr,
         'vdfs.write',

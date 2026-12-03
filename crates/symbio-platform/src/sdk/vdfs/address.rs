@@ -16,7 +16,8 @@
 //! 子插件        ──存下父地址────▶ 绝对地址 = join(父地址, 相对地址)，本地纯数据操作
 //! ```
 //!
-//! - 根名的字面量**只在 vdfs 插件内**（`crates/symbio-plugin-vdfs/src/fs.rs`），它经
+//! - 根名是**方案形态**（`<scheme>://`，与 `http://` / `file://` 同类），字面量**只在
+//!   vdfs 插件内**（`crates/symbio-plugin-vdfs/src/fs.rs`），它经
 //!   [`AddrRootDecl`] 静态声明——早于任何插件实例构造，容器转发时即可读取；
 //! - 当前父地址是**上下文数据**（`VDFS_PARENT_ADDR`）：父插件把请求转发给子
 //!   插件时改写它，与 `WORKDIR` / `AGENT_ID` 同类；
@@ -49,14 +50,40 @@ inventory::collect!(AddrRootDecl);
 /// 与裸名都是同一个根。本模块（core）对具体名字零知识——它由 vdfs 插件
 /// 声明，字面量只存在于那个插件里。
 pub fn declared_addr_root() -> Option<&'static str> {
-    inventory::iter::<AddrRootDecl>()
-        .next()
-        .map(|d| d.0.trim().trim_matches('/'))
+    inventory::iter::<AddrRootDecl>().next().map(|d| {
+        let root = d.0.trim();
+        // 方案形态的根（`<scheme>://`）：尾部的 `//` 是方案分隔，不是可折叠的分隔符。
+        if root.ends_with("://") {
+            root
+        } else {
+            root.trim_end_matches('/')
+        }
+    })
+}
+
+/// 地址是否落在**已声明的地址空间根**之下（含根自身）。
+///
+/// 根可以是路径段（`@root`）或方案前缀（`<scheme>://`）：前者要求段边界，后者只需
+/// 前缀（根名之后直接接相对路径）。没声明根时恒假。caller（如变更投影）用它
+/// 区分「虚拟资源」与「工作目录里的真实文件」，不写根名字面量。
+pub fn is_virtual_addr(addr: &str) -> bool {
+    let Some(root) = declared_addr_root() else {
+        return false;
+    };
+    if addr == root {
+        return true;
+    }
+    match addr.strip_prefix(root) {
+        // 方案根：`<scheme>://agent` 在 `<scheme>://` 之下（`//` 已属于根名）。
+        Some(rest) => root.ends_with("://") || rest.starts_with('/'),
+        None => false,
+    }
 }
 
 /// 纯核：`join_addr(parent, rel)` —— 把相对地址接到父地址上，拼出绝对地址。
 ///
 /// - `join_addr("@root/agent", "abc/MEMORY.md")` → `@root/agent/abc/MEMORY.md`
+/// - `join_addr("<scheme>://", "agent")` → `<scheme>://agent`（方案根的 `//` 属于根名）
 /// - `join_addr("agent", "x")` → `agent/x`（父地址本身也可以是相对的）
 /// - `join_addr("", "x")` → `x`（无父可接：原样返回相对地址，见模块文档的降级说明）
 /// - `join_addr("/", "docs")` → `/docs`（**父地址的绝对锚点必须带走**：从 `/docs`
@@ -64,12 +91,27 @@ pub fn declared_addr_root() -> Option<&'static str> {
 ///   ）
 pub fn join_addr(parent: &str, rel: &str) -> String {
     let parent = parent.trim();
+    let rel = rel.trim();
+    // 方案形态的父地址（`<scheme>://…`）：`//` 是方案分隔，不是可折叠的空段，
+    // 根名之后直接接相对路径（`<scheme>://` + `agent` → `<scheme>://agent`）——与
+    // `http://` / `file://` 的地址形态一致。
+    if let Some(scheme_end) = parent.find("://") {
+        let (scheme, rest) = parent.split_at(scheme_end + 3);
+        let rest = rest.trim_matches('/');
+        let rel = rel.trim_matches('/');
+        let body = match (rest.is_empty(), rel.is_empty()) {
+            (true, _) => rel.to_string(),
+            (false, true) => rest.to_string(),
+            (false, false) => format!("{rest}/{rel}"),
+        };
+        return format!("{scheme}{body}");
+    }
     // 首部连续的 `/` 是锚点（最多认两个：一个 = 文件系统根，两个 = UNC 形态），
     // 与段间分隔符不同——它参与位置判定，不能当作冗余斜杠折叠掉。
     let anchor_len = parent.chars().take_while(|c| *c == '/').count().min(2);
     let (anchor, parent_rest) = parent.split_at(anchor_len);
     let parent_rest = parent_rest.trim_matches('/');
-    let rel = rel.trim().trim_matches('/');
+    let rel = rel.trim_matches('/');
     let body = match (parent_rest.is_empty(), rel.is_empty()) {
         (true, _) => rel.to_string(),
         (false, true) => parent_rest.to_string(),

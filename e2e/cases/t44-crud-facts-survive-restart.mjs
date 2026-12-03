@@ -40,6 +40,7 @@ import {
   assertTranscriptInvariants,
   msgRoleOf,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 /** 本用例的会话 id */
 const AID = 'e2e-t44';
@@ -116,7 +117,7 @@ export default defineCase(
 
         const rootPath = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-        const agentAddr = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
+        const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
         /** 读会话叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
          *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
@@ -202,7 +203,7 @@ export default defineCase(
           await cli2.waitGatewayReady(20_000, 'CLI #2');
           const rootPath2 = (await cli2.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
-          const addr2 = `${rootPath2.replace(/\/+$/, '')}/agent/${AID}`;
+          const addr2 = `${trimAddr(rootPath2)}/agent/${AID}`;
 
           const reopened = await readLeaf(cli2, addr2, '重启后读会话叶子');
           const reopenedShape = shapeOf(reopened.messages);

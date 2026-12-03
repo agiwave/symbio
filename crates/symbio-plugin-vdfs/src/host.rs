@@ -156,7 +156,9 @@ fn fill_paths(base: &str, items: &mut [VdfsItem]) {
 
 /// 目录自身节点的兜底（实现方未应答 stat 时）
 fn dir_self(addr: &str) -> VdfsNode {
-    let name = if addr.is_empty() {
+    // 两个根（工作目录根 / 虚拟根）都没有名字，都印成 `.`——根名是方案前缀，
+    // 末段切出来是空串，不能拿它当名字。
+    let name = if addr.is_empty() || addr == VDFS_ADDR_ROOT {
         ".".to_string()
     } else {
         addr.rsplit('/').next().unwrap_or(addr).to_string()
@@ -649,7 +651,7 @@ async fn list_children(
 ///
 /// `base` 为搜索基地址（空 = 工作目录根）。**模式相对于 `base`**，**结果与 `base`
 /// 同坐标系**（即返回可直接再次寻址的完整地址）——两条链路、虚拟层与物理层都是
-/// 这一条规则，因此 `*.rs` 在 `.vdfsv2/agent` 下与在 `src` 下含义一致。
+/// 这一条规则，因此 `*.rs` 在 `vfs://agent` 下与在 `src` 下含义一致。
 pub(crate) async fn search_via(
     fs: &UnifiedFs,
     ctx: &Arc<dyn PluginInvokeRequest>,

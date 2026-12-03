@@ -228,6 +228,13 @@ test('S-010 catches stale and suffixed root spellings too', () => {
   assert.equal(s010Audit({ 'packages/ui/src/x.ts': "const b = '.vdfs2/x'\n" }).status, 1)
 })
 
+test('S-010 catches the scheme-form root outside the plugin', () => {
+  assert.equal(
+    s010Audit({ 'packages/ui/src/x.ts': "const a = 'vfs://agent'\n" }).status,
+    1,
+  )
+})
+
 test('S-010 stays silent inside the vdfs plugin (the owner)', () => {
   const r = s010Audit({
     'crates/symbio-plugin-vdfs/src/fs.rs': 'pub const VDFS_ADDR_ROOT: &str = ".vdfsv2";\n',

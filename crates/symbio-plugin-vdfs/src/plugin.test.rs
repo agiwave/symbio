@@ -23,8 +23,8 @@ fn tool_path_facts_resolve_physical_addresses_but_preserve_virtual_root() {
         symbio_plugin_api::SandboxFact::new("vdfs_path", "c:/work/repo/src/main.rs")
     );
     assert_eq!(
-        path_intent_fact(".vdfsv2/sandbox/strict", "/workspace"),
-        symbio_plugin_api::SandboxFact::new("vdfs_path", ".vdfsv2/sandbox/strict")
+        path_intent_fact("vfs://sandbox/strict", "/workspace"),
+        symbio_plugin_api::SandboxFact::new("vdfs_path", "vfs://sandbox/strict")
     );
     assert_eq!(
         path_intent_fact("/etc/passwd", "/workspace"),
@@ -62,7 +62,7 @@ async fn list_unknown_dir_is_not_found_even_without_a_container() {
     let ctx = ctx_with_path();
     ctx.set_payload(vdfs_list::Request::default()).unwrap();
     let err = build_plugin()
-        .route(".vdfsv2/nope".to_string(), ctx)
+        .route("vfs://nope".to_string(), ctx)
         .await
         .unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
@@ -98,8 +98,9 @@ fn tools_cover_all_ops() {
 fn declaration_is_reachable_and_normalized() {
     let root = symbio_plugin_api::descend_addr("", "");
     assert_eq!(root, VDFS_ADDR_ROOT);
+    // 根是方案前缀：只保留 `://`，不再带路径分隔符。
     assert!(
-        !root.ends_with('/') && !root.starts_with('/'),
+        root.ends_with("://") && !root.starts_with('/'),
         "应已归一化: {root}"
     );
 }
@@ -107,14 +108,14 @@ fn declaration_is_reachable_and_normalized() {
 /// 转发跳的改写规则：顶层落到声明的根；嵌套时在当前父地址上续接
 #[test]
 fn descend_starts_at_root_then_layers() {
-    // 顶层（转发方自己没有父地址）→ 根 + 本级名
+    // 顶层（转发方自己没有父地址）→ 根 + 本级名（方案根后不另加分隔符）
     assert_eq!(
         symbio_plugin_api::descend_addr("", "agent"),
-        format!("{VDFS_ADDR_ROOT}/agent")
+        format!("{VDFS_ADDR_ROOT}agent")
     );
     assert_eq!(
         symbio_plugin_api::descend_addr("  ", "agent"),
-        format!("{VDFS_ADDR_ROOT}/agent")
+        format!("{VDFS_ADDR_ROOT}agent")
     );
     // 嵌套（转发方已有父地址）→ 原地续接，不回落到根
     assert_eq!(

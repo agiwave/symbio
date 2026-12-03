@@ -122,7 +122,7 @@ export default defineCase(
       await cli.waitGatewayReady();
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const inboxAddr = `${root.replace(/\/+$/, '')}/agent/${AID}/inbox`;
+      const inboxAddr = `${root}/agent/${AID}/inbox`;
 
       // ── 第 1 轮：登记一个在跑任务（就绪集 = 用户可见的任务在场）──────────
       cli.send(`请${DECLARE}`);

@@ -581,7 +581,7 @@ export interface VdfsValidationError {
 // 任何模块不得再手写字符串拼接/切分。**口径恒为「根锚点」**（§3）：根叫什么
 // 由 `schemas/vdfsRoot` 在启动期引导，这里不持有它的字面量。
 
-import { vdfsRoot } from './vdfsRoot'
+import { isUnderVdfsRoot, vdfsRoot, vdfsRootIsScheme, vdfsRootRel } from './vdfsRoot'
 
 /** 规整目录段：空 / 根 → 根；否则去尾部斜杠 */
 function normalizeDir(dir: string): string {
@@ -595,7 +595,10 @@ function normalizeDir(dir: string): string {
 export function vdfsJoin(dir: string, name: string): string {
   const d = normalizeDir(dir)
   const n = name.replace(/^\/+|\/+$/g, '')
-  return n ? `${d}/${n}` : d
+  if (!n) return d
+  // 方案根（`<scheme>://`）：根名之后直接接相对路径——与 `http://` / `file://` 同类。
+  if (d === vdfsRoot() && vdfsRootIsScheme()) return `${d}${n}`
+  return `${d}/${n}`
 }
 
 /** 父目录（类别根的父 = 虚拟根；虚拟根的父 = 虚拟根） */
@@ -603,6 +606,12 @@ export function vdfsParent(path: string): string {
   const root = vdfsRoot()
   const p = path.replace(/\/+$/, '')
   if (!p || p === root) return root
+  const rel = vdfsRootRel(p)
+  if (rel !== null) {
+    if (!rel) return root
+    const i = rel.lastIndexOf('/')
+    return i < 0 ? root : vdfsJoin(root, rel.slice(0, i))
+  }
   const i = p.lastIndexOf('/')
   return i <= 0 ? root : p.slice(0, i)
 }
@@ -612,6 +621,12 @@ export function vdfsBase(path: string): string {
   const root = vdfsRoot()
   const p = path.replace(/\/+$/, '')
   if (!p || p === root) return root
+  const rel = vdfsRootRel(p)
+  if (rel !== null) {
+    if (!rel) return root
+    const i = rel.lastIndexOf('/')
+    return i < 0 ? rel : rel.slice(i + 1)
+  }
   const i = p.lastIndexOf('/')
   return i < 0 ? p : p.slice(i + 1)
 }
@@ -644,8 +659,8 @@ export function isVdfsDir(node: { access?: string } | null | undefined): boolean
  * 参与任何能力判定**，只作为「这个地址是不是系统资源」的判据保留。
  */
 export function isVdfsSystemAddr(path: string): boolean {
-  const root = vdfsRoot()
-  return path === root || path.startsWith(`${root}/`)
+  // 根可以是路径段或方案前缀（`<scheme>://`）：判据统一在 `isUnderVdfsRoot`。
+  return isUnderVdfsRoot(path)
 }
 
 /**

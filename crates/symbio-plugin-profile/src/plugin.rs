@@ -221,7 +221,8 @@ impl ProfilePlugin {
         let value = response
             .get::<vdfs_list::Response>()
             .map_err(PluginError::InternalError)?;
-        let path = value.path.trim_end_matches('/').to_string();
+        // 归一化保留方案根（`<scheme>://` 的 `//` 不是尾斜杠），其余尾斜杠折掉。
+        let path = symbio_plugin_api::vdfs_normalize_path(&value.path);
         if path.is_empty() {
             return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
         }

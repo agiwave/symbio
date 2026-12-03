@@ -18,6 +18,17 @@ fn join_addr_normalizes_both_sides() {
     assert_eq!(join_addr("  ", "agent/x"), "agent/x");
 }
 
+/// 方案形态的根（`<scheme>://`，与 `http://` / `file://` 同类）：`//` 属于根名。
+#[test]
+fn join_addr_keeps_the_scheme_prefix() {
+    assert_eq!(join_addr("xs://", "agent"), "xs://agent");
+    assert_eq!(join_addr("xs://", ""), "xs://");
+    assert_eq!(join_addr("xs://agent", "/abc"), "xs://agent/abc");
+    assert_eq!(join_addr("xs://agent/", "abc/"), "xs://agent/abc");
+    // 单字母方案不认：`C://foo` 是盘符路径（`C:/foo`）
+    assert_eq!(join_addr("C://docs", "a.md"), "C://docs/a.md");
+}
+
 /// 父地址首部的 `/` 是绝对锚点，必须被子地址带走
 ///
 /// 折叠掉它，从 `/docs` 出发的一次遍历就交出不带锚点的相对写法——绝对子树被读成

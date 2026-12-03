@@ -9,7 +9,7 @@ use symbio_platform::kernel::vdfs::{
     vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
 };
 use symbio_platform::sdk::keys::{AGENT_ID, SOURCE_PRINCIPAL, TRACE_ID};
-use symbio_platform::sdk::vdfs::declared_addr_root;
+use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
@@ -125,9 +125,10 @@ pub fn authorize_model_message_at(
     if let Some(agent_id) = agent_id {
         validate_agent_id(agent_id)?;
     }
+    // 地址拼接只走一份规则（`join_addr`）：根可以是路径段或方案前缀（`<scheme>://`）。
     let domain = match agent_id {
-        Some(agent_id) => format!("{root}/agent/{agent_id}"),
-        None => format!("{root}/agent"),
+        Some(agent_id) => join_addr(root, &format!("agent/{agent_id}")),
+        None => join_addr(root, "agent"),
     };
     let scope = ModelRealtimeScope {
         root: root.to_string(),
@@ -197,7 +198,7 @@ fn authorize_scoped_addr(
     payload: &Value,
 ) -> Result<String, String> {
     let normalized = vdfs_normalize_path(addr);
-    if !valid_scoped_addr(addr, root, &format!("{root}/agent")) {
+    if !valid_scoped_addr(addr, root, &join_addr(root, "agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     if let Some(wanted) = agent_id {
@@ -210,7 +211,7 @@ fn authorize_scoped_addr(
             let Some(before) = before.as_str() else {
                 return Err("分页游标必须是地址".to_string());
             };
-            if !valid_scoped_addr(before, root, &format!("{root}/agent"))
+            if !valid_scoped_addr(before, root, &join_addr(root, "agent"))
                 || agent_id.is_some_and(|wanted| {
                     agent_of(&vdfs_normalize_path(before), root).as_deref() != Some(wanted)
                 })
@@ -222,11 +223,11 @@ fn authorize_scoped_addr(
     let is_agent_config = {
         #[cfg(windows)]
         {
-            normalized.eq_ignore_ascii_case(&format!("{root}/agent/PLUGIN.yml"))
+            normalized.eq_ignore_ascii_case(&join_addr(root, &format!("agent/{PLUGIN_FILE}")))
         }
         #[cfg(not(windows))]
         {
-            normalized == format!("{root}/agent/PLUGIN.yml")
+            normalized == join_addr(root, &format!("agent/{PLUGIN_FILE}"))
         }
     };
     if is_agent_config {
@@ -253,14 +254,14 @@ fn authorize_inbox_addr(
     {
         return Err("外部 Model 只能向收件箱写入文本".to_string());
     }
-    if !valid_scoped_addr(addr, root, &format!("{root}/agent")) {
+    if !valid_scoped_addr(addr, root, &join_addr(root, "agent")) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     let normalized = vdfs_normalize_path(addr);
     let Some(owner) = agent_of(&normalized, root) else {
         return Err("收件箱缺少所属会话".to_string());
     };
-    if normalized != format!("{root}/agent/{owner}/inbox")
+    if normalized != join_addr(root, &format!("agent/{owner}/inbox"))
         || agent_id.is_some_and(|wanted| wanted != owner)
     {
         return Err("外部 Model 只能写入会话收件箱".to_string());
@@ -285,7 +286,8 @@ fn validate_agent_id(agent_id: &str) -> Result<(), String> {
 }
 
 fn agent_of(addr: &str, root: &str) -> Option<String> {
-    let rest = addr.strip_prefix(&format!("{root}/agent/"))?;
+    // 会话挂载点 = 根 + `agent`：根可以是路径段或方案前缀（`<scheme>://`）。
+    let rest = addr.strip_prefix(&format!("{}/", join_addr(root, "agent")))?;
     if rest.is_empty() {
         return None;
     }
@@ -322,6 +324,11 @@ fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
 
 #[cfg(windows)]
 fn has_windows_path_alias(path: &str) -> bool {
+    // 方案前缀（`<scheme>://`）里的冒号是方案分隔，不是盘符 / 流名。
+    let path = match path.find("://").filter(|end| *end >= 2) {
+        Some(end) => path[end + 3..].trim_start_matches('/'),
+        None => path,
+    };
     let mut segments = path.split('/').peekable();
     let mut previous = "";
     while let Some(segment) = segments.next() {

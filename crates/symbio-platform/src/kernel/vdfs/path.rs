@@ -18,6 +18,11 @@ pub fn vdfs_has_parent_segment(path: &str) -> bool {
 /// 只放过首段的标准盘符；`canonicalize` 会隐藏流名，因此调用方必须在 I/O 前判定。
 pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
     let path = vdfs_normalize_path(path);
+    // 方案前缀（`<scheme>://`）里的冒号是方案分隔，不是 NTFS 备用数据流。
+    let path = match path.find("://").filter(|end| *end >= 2) {
+        Some(end) => path[end + 3..].trim_start_matches('/'),
+        None => path.as_str(),
+    };
     path.split('/').enumerate().any(|(index, segment)| {
         let drive_prefix = index == 0
             && segment.len() == 2
@@ -27,7 +32,31 @@ pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
     })
 }
 
+/// 方案前缀（`<scheme>://`）的字节长度；不是 URI 形态时返回 0。
+///
+/// 方案名按 RFC 3986：字母开头，后续字母 / 数字 / `+` / `-` / `.`。单字母方案
+/// 不认——Windows 的 `C://foo` 是盘符路径（`C:/foo`），不是 URI。
+fn scheme_prefix_len(value: &str) -> usize {
+    let Some(end) = value.find("://") else {
+        return 0;
+    };
+    if end < 2 {
+        return 0;
+    }
+    let scheme = &value[..end];
+    let mut chars = scheme.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        || !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
+        return 0;
+    }
+    end + 3
+}
+
 /// 地址的词法归一化：统一分隔符、逐段去除首尾空白、折叠重复分隔符与 `.`，保留绝对锚点和 `..`。
+///
+/// 方案形态的地址（`<scheme>://agent`，与 `http://` / `file://` 同类）保留方案前缀：
+/// 根名里的 `//` 是方案分隔，不是可折叠的空段。
 ///
 /// 这里**不解析** `..`：事实层必须让穿越意图继续可见，物理层再按自己的边界拒绝。
 pub fn vdfs_normalize_path(path: &str) -> String {
@@ -37,11 +66,20 @@ pub fn vdfs_normalize_path(path: &str) -> String {
     } else if let Some(rest) = value.strip_prefix("//./") {
         value = rest.to_string();
     }
-    if value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic() {
-        value[..1].make_ascii_lowercase();
+    let scheme_len = scheme_prefix_len(&value);
+    let (scheme, rest) = value.split_at(scheme_len);
+    // 方案之后的斜杠是分隔符（`<scheme>:///agent`），不是文件系统锚点。
+    let rest = if scheme_len > 0 {
+        rest.trim_start_matches('/')
+    } else {
+        rest
+    };
+    let mut rest = rest.to_string();
+    if rest.as_bytes().get(1) == Some(&b':') && rest.as_bytes()[0].is_ascii_alphabetic() {
+        rest[..1].make_ascii_lowercase();
     }
-    let anchor_len = value.chars().take_while(|c| *c == '/').count().min(2);
-    let (anchor, body) = value.split_at(anchor_len);
+    let anchor_len = rest.chars().take_while(|c| *c == '/').count().min(2);
+    let (anchor, body) = rest.split_at(anchor_len);
     let mut segments: Vec<String> = body
         .split('/')
         .map(str::trim)
@@ -57,7 +95,7 @@ pub fn vdfs_normalize_path(path: &str) -> String {
         }
     }
     let body = segments.join("/");
-    format!("{anchor}{body}")
+    format!("{scheme}{anchor}{body}")
 }
 
 /// 相对路径按调用方工作目录解析为事实坐标；绝对路径原样归一化。
@@ -66,6 +104,10 @@ pub fn vdfs_normalize_path(path: &str) -> String {
 /// 因而原样交给策略层拒绝。UNC 与 POSIX 的首部锚点均保留。
 pub fn vdfs_resolve_path(path: &str, base: &str) -> String {
     let normalized = vdfs_normalize_path(path);
+    // 方案形态的地址（`<scheme>://…`）是已限定的命名空间，不接任何工作目录。
+    if scheme_prefix_len(&normalized) > 0 {
+        return normalized;
+    }
     let drive_relative = normalized.as_bytes().get(1) == Some(&b':')
         && normalized
             .as_bytes()
@@ -99,7 +141,9 @@ pub fn vdfs_path_within(path: &str, prefix: &str) -> bool {
         return false;
     }
     match path.strip_prefix(&prefix) {
-        Some(rest) => rest.is_empty() || rest.starts_with('/'),
+        // 方案根（`<scheme>://`）之后直接是相对路径：任何剩余部分都在根之内；
+        // 非方案前缀仍按段边界比较（`@rootx` 不在 `@root` 之内）。
+        Some(rest) => prefix.ends_with("://") || rest.is_empty() || rest.starts_with('/'),
         None => false,
     }
 }

@@ -158,7 +158,7 @@ export default defineCase(
     const runTurn = async (cli, aid, text) => {
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const base = root.replace(/\/+$/, '');
+      const base = root;
       const agentAddr = `${base}/agent/${aid}`;
 
       const created = await cli.vdfsInvoke(

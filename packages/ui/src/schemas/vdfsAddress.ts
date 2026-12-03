@@ -24,7 +24,8 @@
  * 规范：../../../../docs/003-design/010-VDFS前端页面规范.md（路由宿主只做承载）
  */
 
-import { vdfsRoot } from './vdfsRoot'
+import { isUnderVdfsRoot, vdfsRoot, vdfsRootRel } from './vdfsRoot'
+import { vdfsJoin } from './vdfs'
 
 /** 首页的浏览器地址 */
 export const VDFS_HOME_PATH = '/vdfs'
@@ -37,12 +38,11 @@ export const VDFS_HOME_PATH = '/vdfs'
  */
 export function vdfsAddrOf(rel: string | string[] | undefined | null): string {
   const root = vdfsRoot()
-  if (Array.isArray(rel)) {
-    const joined = rel.filter(Boolean).join('/')
-    return joined ? `${root}/${joined}` : root
-  }
-  const s = (rel ?? '').trim()
-  return s ? `${root}/${s}` : root
+  const joined = Array.isArray(rel)
+    ? rel.filter(Boolean).join('/')
+    : (rel ?? '').trim()
+  // 拼接走唯一规则 `vdfsJoin`：方案根（`<scheme>://`）后不另加分隔符。
+  return joined ? vdfsJoin(root, joined) : root
 }
 
 /**
@@ -56,10 +56,9 @@ export function vdfsAddrOf(rel: string | string[] | undefined | null): string {
 export function vdfsBrowserPathOf(addr: string): string {
   const root = vdfsRoot()
   const a = (addr ?? '').trim()
-  if (!root) return VDFS_HOME_PATH
-  if (a === root) return VDFS_HOME_PATH
-  if (a.startsWith(`${root}/`)) return `${VDFS_HOME_PATH}/${a.slice(root.length + 1)}`
-  return VDFS_HOME_PATH
+  if (!root || !isUnderVdfsRoot(a)) return VDFS_HOME_PATH
+  const rel = vdfsRootRel(a) ?? ''
+  return rel ? `${VDFS_HOME_PATH}/${rel}` : VDFS_HOME_PATH
 }
 
 /**

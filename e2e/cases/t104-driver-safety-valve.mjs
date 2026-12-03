@@ -33,6 +33,7 @@ import {
   PROVIDER_ID,
   readFileSyncSafe,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 const AID = 'e2e-t104';
 const GATEWAY_PORT = nextPort();
@@ -97,7 +98,7 @@ export default defineCase(
       const root = await cli.vdfsInvoke('', 'vdfs.root');
       const rootPath = root.body?.data?.path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应有根地址');
-      const url = `${rootPath.replace(/\/+$/, '')}/agent/${AID}`;
+      const url = `${trimAddr(rootPath)}/agent/${AID}`;
       await waitFor(
         async () => (await cli.vdfsInvoke(url, 'vdfs.stat')).body?.data?.outcome === 'completed',
         { what: '会话节点 outcome=completed', timeoutMs: 20_000 },

@@ -120,7 +120,7 @@ export default defineCase(
       const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
+      const agentAddr = `${root}/agent/${AID}`;
       const inboxAddr = `${agentAddr}/inbox`;
       const created = await cli.vdfsInvoke(
         agentAddr,

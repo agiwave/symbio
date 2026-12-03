@@ -180,6 +180,22 @@ describe('路径代数（根锚点口径）', () => {
     expect(vdfsBase('@vfs/setting/')).toBe('setting')
     expect(vdfsBase(ROOT)).toBe(ROOT)
   })
+
+  it('方案根：`//` 属于根名，不归一成 `:`', () => {
+    setVdfsRoot('test://')
+    try {
+      expect(vdfsRoot()).toBe('test://')
+      expect(vdfsJoin(vdfsRoot(), 'agent')).toBe('test://agent')
+      expect(vdfsJoin(vdfsJoin(vdfsRoot(), 'agent'), 'abc')).toBe('test://agent/abc')
+      expect(vdfsParent('test://agent')).toBe('test://')
+      expect(vdfsParent('test://agent/abc')).toBe('test://agent')
+      expect(vdfsBase('test://agent')).toBe('agent')
+      expect(isVdfsSystemAddr('test://agent')).toBe(true)
+      expect(isVdfsSystemAddr('test://agentx')).toBe(true)
+    } finally {
+      setVdfsRoot(ROOT)
+    }
+  })
 })
 
 describe('actionFileOf（动作结果里的文件载荷）', () => {
@@ -227,6 +243,14 @@ describe('vdfsRoot — 根锚点', () => {
   it('登记后可读回，且自动归一化尾部分隔符', () => {
     setVdfsRoot(`${ROOT}/`)
     expect(vdfsRoot()).toBe(ROOT)
+  })
+
+  it('方案根保留 `://`，不把 `//` 当尾斜杠折叠', () => {
+    setVdfsRoot('test://')
+    expect(vdfsRoot()).toBe('test://')
+    setVdfsRoot('test:///')
+    expect(vdfsRoot()).toBe('test://')
+    setVdfsRoot(ROOT)
   })
 
   it('reset 后退化为空串（无虚拟半）', () => {

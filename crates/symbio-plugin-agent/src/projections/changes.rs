@@ -124,11 +124,15 @@ fn edit_was_noop(payload: &serde_json::Value) -> bool {
 
 /// 归一成工作目录内的相对路径；界外 / 虚拟根 / 空路径 ⇒ `None`。
 ///
-/// 虚拟根的名字由 vdfs 插件经 [`AddrRootDecl`] 声明，core 只持有**声明**、
-/// 不持有字面量——所以这里问声明，不认某个拼法。
+/// 虚拟根的判据由 vdfs 插件经 [`AddrRootDecl`] 声明，core 只持有**声明**、
+/// 不持有字面量——所以这里问声明（`is_virtual_addr`），不认某个拼法。
+/// 根既可以是路径段（`@root`），也可以是方案前缀（`<scheme>://`）。
 fn inside_workdir(raw: &str) -> Option<String> {
     let normalized = raw.trim().replace('\\', "/");
     if normalized.is_empty() || normalized.starts_with('/') {
+        return None;
+    }
+    if symbio_platform::sdk::vdfs::address::is_virtual_addr(&normalized) {
         return None;
     }
     // Windows 盘符（`C:/…`）也是绝对路径。
@@ -144,9 +148,6 @@ fn inside_workdir(raw: &str) -> Option<String> {
         }
     }
     if segments.is_empty() {
-        return None;
-    }
-    if symbio_platform::sdk::vdfs::address::declared_addr_root() == Some(segments[0]) {
         return None;
     }
     Some(segments.join("/"))

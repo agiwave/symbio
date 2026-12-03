@@ -120,7 +120,7 @@ impl Plugin for FakeRoot {
         // 响应必须能按 `vdfs_list::Response` 解（lib 只取 `path`，但形状要完整）
         assert_eq!(path, "vdfs");
         respond(&vdfs_list::Response {
-            path: "vfs://test/".into(),
+            path: "test://root/".into(),
             node: VdfsNode::dir("", "测试根", VdfsAccess::LIST_TRAVERSE),
             items: Vec::new(),
         })
@@ -250,7 +250,7 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     assert_eq!(participant.source_plugin, "profile");
     assert_eq!(participant.description, "写测试");
     // 资料条目自己就是表单资源（`ext = form`），详情地址就是 `me`。
-    assert_eq!(participant.detail_ref, "vfs://test/profile/me");
+    assert_eq!(participant.detail_ref, "test://root/profile/me");
     assert!(participant.membership.auto_join);
     assert!(participant.membership.required);
     assert!(!participant.membership.removable);
@@ -296,7 +296,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         .unwrap();
     assert_eq!(
         after[0].principal.avatar_ref.as_deref(),
-        Some("vfs://test/profile/me/avatar")
+        Some("test://root/profile/me/avatar")
     );
 }
 

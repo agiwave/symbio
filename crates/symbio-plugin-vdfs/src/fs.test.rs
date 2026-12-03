@@ -108,7 +108,16 @@ fn addresses_normalize_and_keep_the_absolute_anchor() {
     assert_eq!(normalize_addr(".").unwrap(), "");
     assert_eq!(normalize_addr("a//b/").unwrap(), "a/b");
     assert_eq!(normalize_addr("./a").unwrap(), "a");
-    assert_eq!(normalize_addr(".vdfsv2/agent/").unwrap(), ".vdfsv2/agent");
+    // 虚拟根名是方案前缀：`//` 属于根名，不是可折叠的空段。
+    assert_eq!(normalize_addr("vfs://").unwrap(), "vfs://");
+    assert_eq!(normalize_addr("vfs:///").unwrap(), "vfs://");
+    assert_eq!(normalize_addr("vfs://agent/").unwrap(), "vfs://agent");
+    assert_eq!(
+        normalize_addr("vfs:///agent//abc").unwrap(),
+        "vfs://agent/abc"
+    );
+    // 单一斜杠不是方案形态：物理地址原样归一。
+    assert_eq!(normalize_addr("vfs:/agent").unwrap(), "vfs:/agent");
     assert_eq!(normalize_addr("D:/tmp/a.txt").unwrap(), "D:/tmp/a.txt");
     // 首部的 `/` 是操作系统的绝对锚点，不是可折叠的分隔符：
     // `/docs` 与 `docs` 归一后仍是两个地址，物理层据此落到两个位置。
@@ -123,10 +132,10 @@ fn traversal_is_rejected() {
     for bad in [
         "../x",
         "a/../b",
-        ".vdfsv2/../../etc",
+        "vfs://../../etc",
         // 反斜杠形式：`\` 也是分隔符，只按 `/` 分段会放行（已实证可逃出条目目录）
         r"demo/..\..\escaped",
-        r".vdfsv2/skill/demo/..\..\..\escaped",
+        r"vfs://skill/demo/..\..\..\escaped",
         r"src\..\..\..\Windows",
         r"..\etc",
         // 被空白包裹的 `..`：逐段 trim 后才现形
@@ -148,34 +157,31 @@ fn backslash_names_that_are_not_traversal_still_pass() {
 #[test]
 fn display_paths_are_virtual_prefixed() {
     assert_eq!(to_display(""), VDFS_ADDR_ROOT);
-    assert_eq!(to_display("agent"), ".vdfsv2/agent");
-    assert_eq!(to_display("agent/abc"), ".vdfsv2/agent/abc");
+    assert_eq!(to_display("agent"), "vfs://agent");
+    assert_eq!(to_display("agent/abc"), "vfs://agent/abc");
 }
 
 #[test]
-fn only_exact_first_segment_is_virtual() {
-    assert_eq!(half_of(".vdfsv2"), Half::Virtual(String::new()));
-    assert_eq!(half_of(".vdfsv2/x"), Half::Virtual("x".to_string()));
+fn scheme_prefixed_addresses_are_virtual() {
+    assert_eq!(half_of("vfs://"), Half::Virtual(String::new()));
+    assert_eq!(half_of("vfs://x"), Half::Virtual("x".to_string()));
     assert_eq!(
-        half_of(".vdfsv2/agent/abc"),
+        half_of("vfs://agent/abc"),
         Half::Virtual("agent/abc".to_string())
     );
-    // `.vdfsv2foo` 不是虚拟地址；物理地址原样透传
+    // 单斜杠不是方案形态（`vfs:` 只是工作目录里的名字）；物理地址原样透传
     assert_eq!(
-        half_of(".vdfsv2foo"),
-        Half::Physical(".vdfsv2foo".to_string())
+        half_of("vfs:/agent"),
+        Half::Physical("vfs:/agent".to_string())
     );
     assert_eq!(half_of(""), Half::Physical(String::new()));
     assert_eq!(
         half_of("README.md"),
         Half::Physical("README.md".to_string())
     );
-    // 锚点地址永不虚拟：`/.vdfsv2/x` 说的是磁盘上的那个目录
+    // 锚点地址永不虚拟：`/vfs://x` 说的是磁盘上的那个目录
     assert_eq!(half_of("/docs"), Half::Physical("/docs".to_string()));
-    assert_eq!(
-        half_of("/.vdfsv2/x"),
-        Half::Physical("/.vdfsv2/x".to_string())
-    );
+    assert_eq!(half_of("/vfs://x"), Half::Physical("/vfs://x".to_string()));
 }
 
 // ==================== 分流 ====================
@@ -186,18 +192,18 @@ async fn virtual_address_is_translated_both_ways() {
     let f = fs_with_virtual(v.clone());
 
     let items =
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&f, ".vdfsv2", vdfs_list::Request::default())
+        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&f, "vfs://", vdfs_list::Request::default())
             .await
             .unwrap();
     assert_eq!(v.seen(), vec![""], "根目录进树内口径是空串");
-    assert_eq!(items[0].path, ".vdfsv2/agent", "结果回到展示口径");
+    assert_eq!(items[0].path, "vfs://agent", "结果回到展示口径");
 }
 
 #[tokio::test]
 async fn deep_virtual_address_keeps_dir_prefix() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
-    let c = call_key::<VdfsContent>(&f, ".vdfsv2/agent/abc", vdfs_read::ACTION_KEY)
+    let c = call_key::<VdfsContent>(&f, "vfs://agent/abc", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(v.seen(), vec!["agent/abc"]);
@@ -299,7 +305,7 @@ async fn write_response_is_passed_through_untouched() {
     let f = fs_with_virtual(v.clone());
     let r = call_req::<vdfs_write::Response, vdfs_write::Request>(
         &f,
-        ".vdfsv2/setting/x",
+        "vfs://setting/x",
         vdfs_write::Request {
             content: VdfsContent::text("1"),
         },
@@ -350,15 +356,15 @@ async fn watch_retags_change_paths() {
             out.lock().unwrap().push(c.path); // grep-audit-allow S-002: temporary guard drops at this semicolon; await is outside the callback
         }) as VdfsChangeSink,
     );
-    f.call(vdfs_watch::ACTION_KEY, ".vdfsv2/agent", &ctx)
+    f.call(vdfs_watch::ACTION_KEY, "vfs://agent", &ctx)
         .await
         .unwrap();
 
     let events = got.lock().unwrap().clone();
     assert_eq!(events.len(), 2);
-    assert_eq!(events[0], ".vdfsv2/agent/abc".to_string());
+    assert_eq!(events[0], "vfs://agent/abc".to_string());
     // 兄弟子树的变更同样补上挂载前缀——坐标系始终只有一个
-    assert_eq!(events[1], ".vdfsv2/agent/old".to_string());
+    assert_eq!(events[1], "vfs://agent/old".to_string());
 }
 
 /// 未知操作地址（穿越）在分流阶段就失败，不会两半都试一遍

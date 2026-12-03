@@ -30,6 +30,7 @@ import {
   assertEq,
   defineCase,
   profileWait,
+  vdfsAddr,
 } from '../helpers.mjs';
 
 /** `event_bus/ping` 的回包形如 `pong (N subscribers)`。 */
@@ -70,7 +71,7 @@ export default defineCase(
       const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const mount = `${root.replace(/\/+$/, '')}/agent`;
+      const mount = vdfsAddr(root, 'agent');
 
       // 基线订阅数：CLI 自身可能已有一条（不假设是 0）。
       const baseline = subscriberCount(await cli.invoke('event_bus/ping', {}));
@@ -173,13 +174,13 @@ export default defineCase(
           e?.type === 'bus_event' &&
           e?.data?.kind === 'vdfs' &&
           typeof e?.data?.data?.path === 'string' &&
-          e.data.data.path.startsWith(`${mount}/${aid}`),
+          e.data.data.path.startsWith(vdfsAddr(mount, aid)),
         `会话 ${aid} 的 vdfs 变更`,
       );
       // 无载荷变更（`path` only）是合法形状：它表示「这个地址变了，回读」。
       // 因此这里只钉住信封与归属地址，不假设每条变更都带节点快照。
       assert(
-        change.data.data.path.startsWith(`${mount}/${aid}`),
+        change.data.data.path.startsWith(vdfsAddr(mount, aid)),
         `变更必须落在该会话子树内（实得 ${change.data.data.path}）`,
       );
 

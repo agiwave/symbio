@@ -10,7 +10,7 @@ use super::*;
 /// 截断回执的文案口径只有一处（`finish`）：不截断时静默，截断时自带续查指引
 #[test]
 fn finish_is_quiet_when_complete_and_guided_when_truncated() {
-    let done = VdfsTreeResponse::finish(vec![], false, vec![], 500, ".vdfsv2/docs");
+    let done = VdfsTreeResponse::finish(vec![], false, vec![], 500, "vfs://docs");
     assert!(!done.truncated);
     assert!(done.pending.is_empty());
     assert!(
@@ -21,13 +21,13 @@ fn finish_is_quiet_when_complete_and_guided_when_truncated() {
     let truncated = VdfsTreeResponse::finish(
         vec![],
         true,
-        vec![".vdfsv2/docs/adr".to_string()],
+        vec!["vfs://docs/adr".to_string()],
         500,
-        ".vdfsv2/docs",
+        "vfs://docs",
     );
     assert!(truncated.truncated);
     // pending 语义：因配额耗尽没展开的目录原样回传——续查地址由生产者给，不靠消费者猜
-    assert_eq!(truncated.pending, vec![".vdfsv2/docs/adr".to_string()]);
+    assert_eq!(truncated.pending, vec!["vfs://docs/adr".to_string()]);
     assert!(truncated.message.contains("树已截断"));
     assert!(truncated.message.contains("500"));
     assert!(
@@ -43,7 +43,7 @@ fn finish_is_quiet_when_complete_and_guided_when_truncated() {
     let v = serde_json::to_value(&truncated).unwrap();
     assert_eq!(
         v["pending"],
-        serde_json::json!([".vdfsv2/docs/adr"]),
+        serde_json::json!(["vfs://docs/adr"]),
         "pending 不回传，模型只能猜——这是那次零产出会话的根因"
     );
     assert!(v.get("message").is_some());
@@ -76,14 +76,14 @@ fn edit_response_keeps_replaced_and_hides_empty_message() {
 #[test]
 fn search_result_defaults_to_untruncated() {
     let plain = VdfsSearchResult {
-        results: vec![".vdfsv2/x/a.txt".to_string()],
+        results: vec!["vfs://x/a.txt".to_string()],
         truncated: false,
     };
     let v = serde_json::to_value(&plain).unwrap();
-    assert_eq!(v["results"], serde_json::json!([".vdfsv2/x/a.txt"]));
+    assert_eq!(v["results"], serde_json::json!(["vfs://x/a.txt"]));
     assert_eq!(v["truncated"], serde_json::json!(false));
 
     let back: VdfsSearchResult = serde_json::from_value(v).unwrap();
-    assert_eq!(back.results, vec![".vdfsv2/x/a.txt".to_string()]);
+    assert_eq!(back.results, vec!["vfs://x/a.txt".to_string()]);
     assert!(!back.truncated, "缺省 = 未截断");
 }

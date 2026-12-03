@@ -215,7 +215,7 @@ export default defineCase(
     const send = async (aid, text) => {
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
+      const agentAddr = `${root}/agent/${aid}`;
       // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
       // 两个会话若共用同一目录，第二个会在清单里被折叠掉——本用例需要同时看到两者。
       const workdir = join(hd.workdir, aid);
@@ -233,7 +233,7 @@ export default defineCase(
     const agentNodeOf = async (aid) => {
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const listed = await cli.vdfsInvoke(`${root.replace(/\/+$/, '')}/agent`, 'vdfs.list');
+      const listed = await cli.vdfsInvoke(`${root}/agent`, 'vdfs.list');
       assertEq(listed.status, 200, `列会话清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);
       return (listed.body?.data?.items ?? []).find((node) => node.name === aid) ?? null;
     };

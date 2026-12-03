@@ -9,14 +9,14 @@
 //!   （构造时注入），② 把域响应封装成大模型更易消费的形状（行号、ignore 过滤、
 //!   人类可读 `message` …）。
 //!
-//! 工具不认识能力管理器、不认识目录拓扑、不走协议信封——地址规则（`.vdfsv2`
+//! 工具不认识能力管理器、不认识目录拓扑、不走协议信封——地址规则（`vfs://`
 //! 前缀 = 虚拟，其余 = 磁盘）、两半分流、workdir 透传全部在 [`ToolVdfs`] 背后的
 //! `UnifiedFs` 一处，与前端链路（`super::host`）
 //! 共用同一份实现，不存在第二套。
 //!
 //! ## 地址规则（实现在 `UnifiedFs`）
 //!
-//! 1. **虚拟目录 `.vdfsv2`**：系统资源类别统一挂接在此目录之下；`vdfs_list('.vdfsv2')`
+//! 1. **虚拟目录 `vfs://`**：系统资源类别统一挂接在此目录之下；`vdfs_list('vfs://')`
 //!    即可枚举当前可访问的全部类别；
 //! 2. **其余地址 = 物理磁盘**：相对路径从工作目录开始（`README.md`），绝对路径照
 //!    操作系统解析（首部的 `/` 是绝对锚点：`/docs` 是文件系统根下的 docs，
@@ -116,7 +116,7 @@ pub(crate) fn ensure_required(args: &Value, field: &str) -> Result<(), PluginErr
 /// 重复出现由 `e2e/cases/t46-prompt-shape-baseline.mjs` 判红（同一段 ≥200 B 的
 /// description 出现在 ≥3 个工具 schema 里即红）。
 pub const PATH_DESC: &str =
-    "路径（统一文件系统）。磁盘文件有两种写法，**不是同一个位置**：① 相对工作目录——'README.md'、'src/main.rs'、'tmp/note.md' 都落在工作目录之下，工作目录根本身写成 '.'；② 绝对路径——首部的 '/' 是操作系统的绝对锚点，'/docs' 指文件系统根下的 docs（POSIX 的 /docs，Windows 落在工作目录所在盘的根目录下），带盘符的 'D:/tmp/a.txt' 同理。因此 '/docs' 与 'docs' 是两个位置：前者在文件系统根，后者在工作目录里；想把工作目录下的 docs 当成绝对路径交给工具，请写 '.' 再加名字，不要照抄一条外部机器的绝对路径。系统资源：以 '.vdfsv2' 打头，列 '.vdfsv2' 可枚举全部资源类别，'.vdfsv2/<类别>/...' 深入对应资源（如 '.vdfsv2/plugin_manager/appearance'）。";
+    "路径（统一文件系统）。磁盘文件有两种写法，**不是同一个位置**：① 相对工作目录——'README.md'、'src/main.rs'、'tmp/note.md' 都落在工作目录之下，工作目录根本身写成 '.'；② 绝对路径——首部的 '/' 是操作系统的绝对锚点，'/docs' 指文件系统根下的 docs（POSIX 的 /docs，Windows 落在工作目录所在盘的根目录下），带盘符的 'D:/tmp/a.txt' 同理。因此 '/docs' 与 'docs' 是两个位置：前者在文件系统根，后者在工作目录里；想把工作目录下的 docs 当成绝对路径交给工具，请写 '.' 再加名字，不要照抄一条外部机器的绝对路径。系统资源：以 'vfs://' 打头，列 'vfs://' 可枚举全部资源类别，'vfs://<类别>/...' 深入对应资源（如 'vfs://plugin_manager/appearance'）。";
 
 /// `path` 参数在 schema 里的短说明：完整语义由 [`crate::context`] 的 `vdfs_path` 段注入。
 pub const PATH_SHORT: &str = "路径，语义见上下文";

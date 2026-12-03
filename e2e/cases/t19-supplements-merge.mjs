@@ -82,7 +82,7 @@ async function openAgent(cli, { aid, workdir }) {
   const root = rootResp.body?.data?.path;
   assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
 
-  const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
+  const agentAddr = `${root}/agent/${aid}`;
   const inboxAddr = `${agentAddr}/inbox`;
   const created = await cli.vdfsInvoke(
     agentAddr,

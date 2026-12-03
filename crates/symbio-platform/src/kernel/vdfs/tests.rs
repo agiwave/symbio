@@ -305,6 +305,8 @@ fn alternate_data_stream_detection_preserves_only_the_drive_colon() {
         );
     }
     for path in [
+        // 方案前缀里的冒号是方案分隔，不是 NTFS 流名
+        "xs://agent/PLUGIN.yml",
         "C:/docs/readme.txt",
         r"\\?\C:\docs\readme.txt",
         r"\\server\share\readme.txt",
@@ -330,6 +332,11 @@ fn path_within_respects_segment_boundary() {
     // 前缀尾部多余的斜杠不影响判定
     assert!(vdfs_path_within("/etc/passwd", "/etc/"));
     assert!(!vdfs_path_within("/anything", ""));
+    // 方案前缀的根（`xs://`）：根名之后直接是相对路径
+    assert!(vdfs_path_within("xs://agent", "xs://"));
+    assert!(vdfs_path_within("xs://agent/s1", "xs://agent"));
+    assert!(!vdfs_path_within("xs://agentx", "xs://agent"));
+    assert!(!vdfs_path_within("xs://agent", "xs://other"));
 }
 
 #[test]
@@ -340,11 +347,14 @@ fn path_normalization_preserves_anchor_and_parent_intent() {
     assert_eq!(vdfs_normalize_path(r"\\server\share\x"), "//server/share/x");
     assert_eq!(vdfs_normalize_path(r"\\?\C:\docs\x"), "c:/docs/x");
     assert_eq!(vdfs_normalize_path("a/../b"), "a/../b");
-    let root = [".", "vdfs", "v2"].concat();
+    // 方案前缀是锚点：`//` 不折叠，方案之后的斜杠只是分隔符。
+    assert_eq!(vdfs_normalize_path(" xs:// "), "xs://");
     assert_eq!(
-        vdfs_normalize_path(&format!(" {root} / gateway / PLUGIN.yml ")),
-        format!("{root}/gateway/PLUGIN.yml")
+        vdfs_normalize_path(" xs:// / gateway // PLUGIN.yml "),
+        "xs://gateway/PLUGIN.yml"
     );
+    // 单字母方案不认（`C://foo` 是盘符路径）
+    assert_eq!(vdfs_normalize_path("C://docs//x"), "c:/docs/x");
 }
 
 #[test]
@@ -363,6 +373,11 @@ fn path_resolution_uses_workdir_without_absolutizing_drive_relative_paths() {
         "//srv/share/a"
     );
     assert_eq!(vdfs_resolve_path("C:secret", "/workspace"), "c:secret");
+    // 方案形态的地址不接工作目录
+    assert_eq!(
+        vdfs_resolve_path("xs://agent/a", "/workspace"),
+        "xs://agent/a"
+    );
     assert_eq!(
         vdfs_resolve_path("a/../b", "/workspace"),
         "/workspace/a/../b"

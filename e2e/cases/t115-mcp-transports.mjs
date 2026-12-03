@@ -99,7 +99,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady();
       const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
-      const mount = `${root.replace(/\/+$/, '')}/mcp`;
+      const mount = `${root}/mcp`;
       const listed = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), 'mcp list');
       const names = (listed.items ?? []).map((item) => item.path?.split('/').pop());
       assert(names.includes(STDIO) && names.includes(HTTP), `两个 server 都应可见（实际: ${names}）`);

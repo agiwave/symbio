@@ -42,6 +42,7 @@ import {
   readAgentMessages,
   msgRoleOf,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 /**
  * 两侧同用一个会话 id：相位（抖动）因此相同，触发时刻才可对照。
@@ -121,7 +122,7 @@ async function bootSide(label, { heartbeatEnabled }) {
     const resp = await cli.vdfsInvoke('', 'vdfs.root');
     const path = resp.body?.data?.path;
     assert(typeof path === 'string' && path.length > 0, 'vdfs/root 应返回根地址');
-    return path.replace(/\/+$/, '');
+    return trimAddr(path);
   };
 
   const side = {

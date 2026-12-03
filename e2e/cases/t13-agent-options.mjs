@@ -47,6 +47,7 @@ import {
   providerConfig,
   PROVIDER_ID,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 /** 会话选项栏的安全项由沙箱插件贡献（ 裁决 B）：mode/risk_level 已并入沙箱档案，
  *  会话自有字段只剩 workdir，另两项由 agent / model 插件贡献，heartbeat 由心跳插件贡献。 */
@@ -110,7 +111,7 @@ export default defineCase(
       // ① 进入地址空间：根地址是**运行期数据**（根叫什么归 vdfs 插件，使用方不写死）
       const rootPath = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
-      const mount = `${rootPath.replace(/\/+$/, '')}/agent`;
+      const mount = `${trimAddr(rootPath)}/agent`;
 
       /** 列会话清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
       const listMount = async (what) => dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), what);

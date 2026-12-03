@@ -198,7 +198,7 @@ export default defineCase(
     const send = async ({ cli, hd, aid }) => {
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${aid}`;
+      const agentAddr = `${root}/agent/${aid}`;
 
       const created = await cli.vdfsInvoke(
         agentAddr,
@@ -223,7 +223,7 @@ export default defineCase(
     const waitDone = async ({ cli, aid }) => {
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const agentPath = `${root.replace(/\/+$/, '')}/agent/${aid}`;
+      const agentPath = `${root}/agent/${aid}`;
       await waitFor(
         async () => {
           const node = (await cli.vdfsInvoke(agentPath, 'vdfs.stat')).body?.data;

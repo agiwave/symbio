@@ -30,7 +30,39 @@ export function vdfsRoot(): string {
 
 /** 登记根地址（引导入口调用；幂等，重复登记以最后一次为准） */
 export function setVdfsRoot(root: string): void {
-  anchor = (root ?? '').trim().replace(/\/+$/, '')
+  const trimmed = (root ?? '').trim()
+  // 方案形态的根（`<scheme>://`）：`//` 是方案分隔，不是可折叠的尾斜杠；
+  // 根名之后多写的斜杠（`<scheme>:///`）只是冗余分隔，折掉。
+  const scheme = trimmed.match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//)?.[0] ?? ''
+  if (scheme) {
+    anchor = scheme + trimmed.slice(scheme.length).replace(/\/+$/, '')
+    return
+  }
+  anchor = trimmed.replace(/\/+$/, '')
+}
+
+/** 根是否方案形态（`<scheme>://`，与 `http://` / `file://` 同类） */
+export function vdfsRootIsScheme(root = anchor): boolean {
+  return root.endsWith('://')
+}
+
+/**
+ * 地址是否落在根之下（含根自身）。
+ *
+ * 根可以是路径段（`@vfs`）或方案前缀（`<scheme>://`）：前者要求段边界
+ * （`@vfsx` 不在 `@vfs` 之下），后者根名之后直接就是相对路径。
+ */
+export function isUnderVdfsRoot(path: string, root = anchor): boolean {
+  if (!root || !path) return false
+  if (path === root) return true
+  if (!path.startsWith(root)) return false
+  return vdfsRootIsScheme(root) || path[root.length] === '/'
+}
+
+/** 根之下的相对路径（根自身 → `''`）；不在根之下 ⇒ `null` */
+export function vdfsRootRel(path: string, root = anchor): string | null {
+  if (!isUnderVdfsRoot(path, root)) return null
+  return path.slice(root.length).replace(/^\/+|\/+$/g, '')
 }
 
 /** 是否已引导（测试与诊断用） */

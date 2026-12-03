@@ -15,6 +15,7 @@ import {
   providerConfig,
   PROVIDER_ID,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 export default defineCase('T119 多智能体群聊：资料、动态成员、默认智能体回复与房间级清理', async () => {
   const llm = await new MockLlm([
@@ -96,9 +97,11 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       const response = await cli.vdfsInvoke('', 'vdfs.root');
       return response.status === 200 && typeof response.body?.data?.path === 'string';
     }, { what: `无 agent serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
-    const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), '读取 VDFS 根').path.replace(/\/+$/, '');
+    const root = trimAddr(
+      dataOf(await cli.vdfsInvoke('', 'vdfs.root'), '读取 VDFS 根').path,
+    );
     const rootItems = dataOf(await cli.vdfsInvoke(root, 'vdfs.list'), '读取根挂载').items;
-    assert(rootItems.some((item) => item.path.replace(/\/+$/, '').endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
+    assert(rootItems.some((item) => trimAddr(item.path).endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
     const assistantDefinition = await readJson(`${root}/agent/assistant`, '读取默认智能体');
     assertEq(assistantDefinition.id, 'assistant');
     assertEq(assistantDefinition.metadata.auto_reply, true);

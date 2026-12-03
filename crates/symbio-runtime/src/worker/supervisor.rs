@@ -515,6 +515,12 @@ fn agent_for_message<'a>(
     };
     if let Some((agent_id, _)) = agent_path_target(addr) {
         // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 地址才是资源归属。
+        // 地址形态可以不同（`<scheme>:///agent/id` 的冗余斜杠由归一化折叠），
+        // 因此「是不是这个会话节点」按**归一后的地址**比，不按原字符串比。
+        let same_node = agent_node_path(agent_id).is_some_and(|expected| {
+            symbio_platform::kernel::vdfs::vdfs_normalize_path(addr)
+                == symbio_platform::kernel::vdfs::vdfs_normalize_path(&expected)
+        });
         let creating = is_vdfs_route(route)
             && action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
             && message
@@ -523,7 +529,7 @@ fn agent_for_message<'a>(
                 .and_then(|content| content.get("create"))
                 .and_then(Value::as_bool)
                 == Some(true)
-            && agent_node_path(agent_id).as_deref() == Some(addr);
+            && same_node;
         if creating && find_agent_dir(&agent_root, agent_id).is_none() {
             return Ok(None);
         }

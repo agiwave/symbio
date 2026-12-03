@@ -152,7 +152,7 @@ export default defineCase(
 
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const inboxAddr = `${root.replace(/\/+$/, '')}/agent/${AID}/inbox`;
+      const inboxAddr = `${root}/agent/${AID}/inbox`;
 
       // ── ① 逐轮填充，直到观测到摘要问答在飞（触发轮自适应，不硬编码）──────────
       let compressed = false;

@@ -614,9 +614,9 @@ async fn forward_events(
 
 fn agent_address(root_addr: &str, agent_id: &str) -> Result<String, String> {
     super::id::validate_agent_id(agent_id).map_err(|error| error.to_string())?;
-    Ok(format!(
-        "{}/agent/{agent_id}",
-        root_addr.trim_end_matches('/')
+    Ok(symbio_plugin_api::join_addr(
+        root_addr,
+        &format!("agent/{agent_id}"),
     ))
 }
 

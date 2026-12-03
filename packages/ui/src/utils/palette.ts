@@ -21,7 +21,8 @@
  * 筛词在本地做——于是打字不需要再发请求，面板的开与关也不会放大后端的读放大。
  */
 
-import type { VdfsItem } from '@/schemas/vdfs'
+import { vdfsJoin, type VdfsItem } from '@/schemas/vdfs'
+import { vdfsRootRel } from '@/schemas/vdfsRoot'
 
 /** 命令到达目的地后的语义：默认导航；只有显式 `new` 才发新建请求 */
 export type PaletteAction = 'navigate' | 'new'
@@ -79,10 +80,9 @@ export const COMMANDS_GROUP = '命令'
 
 /** 节点相对根的路径段（根自身 = `[]`；非根下的地址 = `null`，不参与面板） */
 function relSegments(addr: string, root: string): string[] | null {
-  const a = (addr ?? '').trim()
-  if (a === root) return []
-  if (!a.startsWith(`${root}/`)) return null
-  return a.slice(root.length + 1).split('/').filter(Boolean)
+  // 根可以是路径段或方案前缀（`<scheme>://`）：相对地址由同一判据给出。
+  const rel = vdfsRootRel((addr ?? '').trim(), root)
+  return rel === null ? null : rel.split('/').filter(Boolean)
 }
 
 /** 根的直接子节点 = 类别，它们的下一层 = 资源条目 */
@@ -190,7 +190,7 @@ export function buildPalette(nodes: VdfsItem[], opts: PaletteOptions): PaletteGr
       const score = matchScore(r, q)
       if (score === null) continue
       const segs = relSegments(r.path, root)
-      const dir = segs ? `${root}/${segs[0]}` : ''
+      const dir = segs && segs[0] ? vdfsJoin(root, segs[0]) : ''
       const list = byCategory.get(dir) ?? []
       list.push({ score, item: r })
       byCategory.set(dir, list)

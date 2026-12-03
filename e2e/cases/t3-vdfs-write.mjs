@@ -33,7 +33,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_policy',
           name: 'vdfs_write',
           arguments: {
-            path: '.vdfsv2/agent/e2e-t3',
+            path: 'vfs://agent/e2e-t3',
             text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
           },
         },
@@ -41,7 +41,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_policy_create',
           name: 'vdfs_write',
           arguments: {
-            path: '.vdfsv2/agent/e2e-t3-forged',
+            path: 'vfs://agent/e2e-t3-forged',
             create: true,
             text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
           },
@@ -50,7 +50,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_inbox_forged',
           name: 'vdfs_write',
           arguments: {
-            path: '.vdfsv2/agent/e2e-t3/inbox',
+            path: 'vfs://agent/e2e-t3/inbox',
             text: JSON.stringify({
               content: '伪造收件箱消息',
               role: 'assistant',
@@ -124,14 +124,14 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     );
     const root = (await api.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
     assert(typeof root === 'string' && root.length > 0, '读回 CLI 应能取得地址根');
-    const stat = await api.vdfsInvoke(`${root.replace(/\/+$/, '')}/agent/e2e-t3`, 'vdfs.stat');
+    const stat = await api.vdfsInvoke(`${root}/agent/e2e-t3`, 'vdfs.stat');
     assertEq(stat.status, 200, `策略改写被拒后会话仍可读（${JSON.stringify(stat.body)?.slice(0, 300)}）`);
     assert(
       stat.body?.data?.metadata?.sandbox_id !== 'none',
       `Model 不得把当前会话切成无限制沙箱（实际: ${JSON.stringify(stat.body?.data?.metadata)}）`,
     );
     const forged = await api.vdfsInvoke(
-      `${root.replace(/\/+$/, '')}/agent/e2e-t3-forged`,
+      `${root}/agent/e2e-t3-forged`,
       'vdfs.stat');
     assert(forged.status !== 200, `伪造会话不得存在（${JSON.stringify(forged.body)?.slice(0, 300)}）`);
 
@@ -154,7 +154,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_history',
           name: 'vdfs_write',
           arguments: {
-            path: `${root.replace(/\/+$/, '')}/agent/e2e-t3/message/${victim.id}`,
+            path: `${root}/agent/e2e-t3/message/${victim.id}`,
             text: JSON.stringify({ content: '伪造历史' }),
           },
         }],

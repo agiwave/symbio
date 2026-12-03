@@ -845,10 +845,10 @@ export async function subscribeAgentRealtime(cli, { agentId, gatewayPort }) {
     typeof root === 'string' && root.length > 0,
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
-  const rootAddr = root.replace(/\/+$/, '');
-  const watchPath = `${rootAddr}/${AGENT_SEG}`;
+  // 与后端同一条拼接规则：方案根后不另加斜杠，事件路径才会逐字相等。
+  const watchPath = vdfsAddr(root, AGENT_SEG);
   /** 本次观测的作用域（订阅的父目录的**子集**） */
-  const scope = `${watchPath}/${agentId}`;
+  const scope = vdfsAddr(watchPath, agentId);
 
   // ② 总线广播口（WS：首帧即订阅请求，此后这条连接只承载该频道的帧）
   const ws = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/v1/ws`);
@@ -1070,7 +1070,7 @@ export async function readAgentMessages(cli, aid) {
     typeof root === 'string' && root.length > 0,
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
-  return readTranscriptAt(cli, `${root.replace(/\/+$/, '')}/${AGENT_SEG}/${aid}`);
+  return readTranscriptAt(cli, `${root}/${AGENT_SEG}/${aid}`);
 }
 
 /**
@@ -1086,7 +1086,7 @@ export async function vdfsRoot(cli) {
     typeof root === 'string' && root.length > 0,
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
-  return root.replace(/\/+$/, '');
+  return root;
 }
 
 /** 顶层会话的容器地址 `<根>/agent/<aid>`。 */
@@ -1278,6 +1278,35 @@ export function agentWalEvents(homedir, aid) {
 }
 
 // ---------- 断言辅助 ----------
+/**
+ * 地址去尾部斜杠：方案根（`vfs://`）的 `//` 是方案分隔，不是尾斜杠。
+ *
+ * 测试里拿它拼子地址（`${trimAddr(root)}/agent`）时，方案根会得到合法地址
+ * `vfs:///agent`（归一化折叠）；直接 `trim_end_matches('/')` 会把它切成 `vfs:`。
+ */
+export function trimAddr(path) {
+  const s = String(path ?? '')
+  const scheme = s.match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//)?.[0]
+  if (scheme) return scheme + s.slice(scheme.length).replace(/\/+$/, '')
+  return s.replace(/\/+$/, '')
+}
+
+/**
+ * 根 + 相对路径 → 地址（与后端 `join_addr` 同一条规则）。
+ *
+ * 方案根（`vfs://`）后直接接相对路径：`vdfsAddr('vfs://', 'agent')` →
+ * `vfs://agent`；普通根仍用 `/` 分隔。测试拿它拼地址后再与事件路径按字符串
+ * 比较时，两边必须是同一个坐标系。
+ */
+export function vdfsAddr(root, ...parts) {
+  const rel = parts
+    .join('/')
+    .replace(/^\/+|\/+$/g, '')
+  if (!rel) return String(root ?? '').trim()
+  const base = trimAddr(root)
+  return base.endsWith('://') ? `${base}${rel}` : `${base}/${rel}`
+}
+
 export function assert(cond, msg) {
   if (!cond) throw new Error(`断言失败: ${msg}`);
 }

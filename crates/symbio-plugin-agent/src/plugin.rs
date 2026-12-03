@@ -796,7 +796,8 @@ pub(crate) async fn root_addr(
     let v = response
         .get::<vdfs_list::Response>()
         .map_err(PluginError::InternalError)?;
-    let path = v.path.trim_end_matches('/').to_string();
+    // 归一化保留方案根（`<scheme>://` 的 `//` 不是尾斜杠），其余尾斜杠折掉。
+    let path = symbio_plugin_api::vdfs_normalize_path(&v.path);
     if path.is_empty() {
         return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
     }

@@ -1412,14 +1412,16 @@ async fn agent_vdfs_addr(
     let v: vdfs_list::Response = resp
         .get::<vdfs_list::Response>()
         .map_err(|e| PluginError::InternalError(format!("vdfs/root 载荷解析失败: {e}")))?;
-    let root = v.path.trim_end_matches('/');
-    if root.is_empty() {
+    if v.path.trim().is_empty() {
         return Err(PluginError::InternalError(format!(
             "vdfs/root 未返回根地址，无法订阅子会话变更: {}",
             v.path
         )));
     }
-    Ok(format!("{root}/{PLUGIN_ID_AGENT}/{agent_id}"))
+    Ok(symbio_plugin_api::join_addr(
+        &v.path,
+        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
+    ))
 }
 
 /// 登记 / 摘除一条 VDFS 订阅（与 `vdfs/watch` 的引用计数严格配对）。

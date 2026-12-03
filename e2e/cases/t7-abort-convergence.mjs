@@ -26,6 +26,7 @@ import {
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
+import { trimAddr } from '../helpers.mjs';
 
 export default defineCase('T7 中止收敛：运行中 action(会话地址, abort)，节点全部终态 + outcome=aborted', async () => {
   // 流式场景：正文分片慢吐（拉长运行窗口），给 abort 留出时序空间
@@ -112,7 +113,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     const root = await cli.vdfsInvoke('', 'vdfs.root');
     const rootPath = root.body?.data?.path;
     assert(typeof rootPath === 'string' && rootPath.length > 0, `vdfs/root 应返回根地址（${JSON.stringify(root.body)?.slice(0, 200)}）`);
-    const stat = await cli.vdfsInvoke(`${rootPath.replace(/\/+$/, '')}/agent/e2e-t7`, 'vdfs.stat');
+    const stat = await cli.vdfsInvoke(`${trimAddr(rootPath)}/agent/e2e-t7`, 'vdfs.stat');
     const node = stat.body?.data;
     assert(!!node, `vdfs/stat 应返回会话节点（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
     assert(node.outcome === 'aborted', `会话节点 outcome 应为 aborted（实际 ${JSON.stringify(node.outcome)}）`);

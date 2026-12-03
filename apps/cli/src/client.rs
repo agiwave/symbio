@@ -361,10 +361,10 @@ impl SymbioClient {
             metadata.insert("agent_id".to_string(), json!(a));
         }
 
-        let addr = format!(
-            "{}/{AGENT_SEG}/{}",
-            self.root_addr.trim_end_matches('/'),
-            self.agent_id
+        // 地址拼接只走一份规则（`join_addr`）：根可以是路径段或方案前缀。
+        let addr = symbio_plugin_api::join_addr(
+            &self.root_addr,
+            &format!("{AGENT_SEG}/{}", self.agent_id),
         );
         let resp = self
             .route(
@@ -472,11 +472,7 @@ impl SymbioClient {
             self.options_dirty = false;
         }
 
-        let inbox_addr = format!(
-            "{}/{AGENT_SEG}/{}/inbox",
-            self.root_addr.trim_end_matches('/'),
-            self.agent_id
-        );
+        let inbox_addr = symbio_plugin_api::join_addr(&self.agent_addr(), "inbox");
         let resp = self
             .route(
                 &format!("vdfs/{inbox_addr}"),
@@ -640,7 +636,11 @@ impl SymbioClient {
         change: &VdfsChange,
         scope: Option<&str>,
     ) -> Option<(String, VdfsNode)> {
-        let prefix = format!("{}/{AGENT_SEG}/", self.root_addr.trim_end_matches('/'));
+        // 前缀同样走 `join_addr`：方案根后不另加斜杠，路径根后需要一段边界。
+        let prefix = format!(
+            "{}/",
+            symbio_plugin_api::join_addr(&self.root_addr, AGENT_SEG)
+        );
         let rest = change.path.strip_prefix(&prefix)?;
         let mut segs = rest.split('/');
         let aid = segs.next()?;
@@ -656,11 +656,7 @@ impl SymbioClient {
 
     /// 会话节点自身的地址（`<根>/agent/<aid>`）。
     fn agent_addr(&self) -> String {
-        format!(
-            "{}/{AGENT_SEG}/{}",
-            self.root_addr.trim_end_matches('/'),
-            self.agent_id
-        )
+        symbio_plugin_api::join_addr(&self.root_addr, &format!("{AGENT_SEG}/{}", self.agent_id))
     }
 
     /// 会话节点视图 → **本轮是否结束**。

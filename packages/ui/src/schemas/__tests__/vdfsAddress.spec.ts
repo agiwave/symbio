@@ -111,6 +111,24 @@ describe('vdfsBrowserPathOf — 数据地址 → 浏览器地址', () => {
       expect(vdfsAddrOf(path.slice(VDFS_HOME_PATH.length + 1))).toBe(addr)
     }
   })
+
+  it('方案根（`test://`）：地址、浏览器地址与往返一致', () => {
+    setVdfsRoot('test://')
+    try {
+      expect(vdfsAddrOf('agent')).toBe('test://agent')
+      expect(vdfsAddrOf('agent/abc')).toBe('test://agent/abc')
+      expect(vdfsAddrOf(undefined)).toBe('test://')
+      expect(vdfsBrowserPathOf('test://')).toBe(VDFS_HOME_PATH)
+      expect(vdfsBrowserPathOf('test://agent/abc')).toBe('/vdfs/agent/abc')
+      expect(vdfsBrowserPathOf('test://agentx')).toBe('/vdfs/agentx')
+      for (const rel of ['agent', 'agent/abc', 'a/b/c']) {
+        const addr = vdfsAddrOf(rel)
+        expect(vdfsAddrOf(vdfsBrowserPathOf(addr).slice(VDFS_HOME_PATH.length + 1))).toBe(addr)
+      }
+    } finally {
+      setVdfsRoot(ROOT)
+    }
+  })
 })
 
 describe('isVdfsDeepPage — 是否 push 出来的地址页', () => {

@@ -145,7 +145,7 @@ export default defineCase(
 
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const agentAddr = `${root.replace(/\/+$/, '')}/agent/${AID}`;
+      const agentAddr = `${root}/agent/${AID}`;
 
       const created = await cli.vdfsInvoke(
         agentAddr,

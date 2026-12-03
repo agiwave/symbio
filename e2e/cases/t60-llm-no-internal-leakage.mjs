@@ -12,7 +12,7 @@ import './_selfrun.mjs';
 // ① user 消息正文 == 用户原话（系统侧注入只能走独立字段，不得拼进正文——
 //    正文必须保持原话）；
 // ② system 消息不含 homedir / workdir / mock 端口 / 回环地址（记忆地址用
-//    相对路径 `.vdfsv2/...` 是既定设计，不在判据范围）。
+//    相对路径 `vfs://...` 是既定设计，不在判据范围）。
 //
 // ## 为什么带「判据自检」
 //
@@ -96,8 +96,8 @@ export default defineCase(
       }
       // 记忆地址用相对路径（既定设计）——顺带钉住，防止「修泄漏」把地址也删了
       assert(
-        systemTextOf(reqs[0]).includes('.vdfsv2/'),
-        '记忆段地址应为相对路径 .vdfsv2/...（无环境泄漏与地址可读并存）',
+        systemTextOf(reqs[0]).includes('vfs://'),
+        '记忆段地址应为相对路径 vfs://...（无环境泄漏与地址可读并存）',
       );
 
       // ── ③ 判据自检（反向用例：坏输入必须抛）─────────────────────────────
@@ -116,7 +116,7 @@ export default defineCase(
       );
       // 好输入必须过（否则抛错那条可能是「永远抛」的另一极）
       assertUserTextPure(fakeReq('x'), U1, '自检：好输入');
-      assertNoEnvLeak(fakeReq('【工作区记忆】（地址：.vdfsv2/memory/WORKSPACE.md）'), { homedir: hd.homedir }, '自检：好输入');
+      assertNoEnvLeak(fakeReq('【工作区记忆】（地址：vfs://memory/WORKSPACE.md）'), { homedir: hd.homedir }, '自检：好输入');
       // 形状自检：fakeReq 真的是「一条 system 在头」的真实形状（自检不能建在
       // 一个失真的夹具上——那两类错误互相掩盖）
       assertEq(messagesOf(fakeReq('x'))[0].role, 'system', '自检夹具形状');

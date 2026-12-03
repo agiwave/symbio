@@ -44,7 +44,7 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
       return resp.body.data;
     };
     const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root')).path;
-    const mount = `${root.replace(/\/+$/, '')}/model`;
+    const mount = `${root}/model`;
     const before = dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'));
 
     const result = dataOf(await cli.vdfsInvoke(

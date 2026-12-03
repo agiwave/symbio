@@ -248,8 +248,10 @@ impl AgentScope {
     /// `addr` 须已归一（`vdfs::fs::normalize_addr`：无 `..`、无空段；首部的 `/` 是
     /// **绝对锚点**，会原样保留——POSIX 下它因此落进形态 2）。
     pub fn own_rel(&self, root_name: &str, addr: &str) -> Option<String> {
-        // 形态 1：虚拟地址。root_name 由 vdfs 插件经静态声明给出（core 对根名零知识）。
-        let base = format!("{root_name}/agent/{}", self.id);
+        // 形态 1：虚拟地址。root_name 由 vdfs 插件经静态声明给出（core 对根名零知识），
+        // 拼接规则用 `join_addr`：根可以是路径段（`@root`）或方案前缀（`<scheme>://`）。
+        // 会话挂载段就是本作用域自己的名字（`agent/<id>`），不是 deploy 的依赖。
+        let base = crate::sdk::vdfs::join_addr(root_name, &format!("agent/{}", self.id));
         if addr == base {
             return Some(String::new());
         }

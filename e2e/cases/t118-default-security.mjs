@@ -53,7 +53,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady();
       const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
-      const rootAddr = root.replace(/\/+$/, '');
+      const rootAddr = root;
 
       const readInside = dataOf(await physical(inside, 'vdfs.read'), '读取工作区内文件');
       assertEq(readInside.text, 'inside\n', '工作区内绝对地址仍可读');

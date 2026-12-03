@@ -124,6 +124,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { red, green, yellow, dim, bold, stripAnsi } from './color.mjs'
 import { machine, describe, budget, recordRun, measuredMs, stageWallMs, setBatchLanes, setTaskKeyScope } from './gate.d/_machine.mjs'
 import { resolveScope, skipReason } from './gate.d/_scope.mjs'
+import { prepareGateTmp } from './gate-tmp.mjs'
 import { PRESETS, presetIds } from './gate.d/_presets.mjs'
 import {
   LOGS_DIR_NAME,
@@ -190,6 +191,9 @@ const repoRoot = path.resolve(scriptDir, '..')
 // 两个进程会写进同一个目录、日志互相覆盖——正是本轮改掉的那个病，换了个形态回来。
 const logRoot = path.join(repoRoot, '.workbuddy-ai', LOGS_DIR_NAME)
 const runId = makeRunId(new Date())
+// 嵌套门禁（测试里 spawn 的）只读父门禁的日志根：**不得按本轮再剪枝**，
+// 否则父门禁自己那一轮会被推到保留线之外，失败处反而无日志可读。
+let nestedGate = false
 let logDir = path.join(logRoot, runId)
 let ensured = false
 /** 确保本轮日志目录存在并写下指针；返回该目录（同一轮内是稳定的）。 */
@@ -208,7 +212,7 @@ function ensureLogDir() {
   }
   logDir = path.join(logRoot, id)
   writeRunPointer(logRoot, id)
-  pruneOldRuns(logRoot)
+  if (!nestedGate) pruneOldRuns(logRoot)
   ensured = true
   return logDir
 }
@@ -822,6 +826,15 @@ if (listOnly) {
     for (const t of tasks) console.log(`   · ${t.label}`)
   }
   process.exit(0)
+}
+
+// 临时落点在**开跑前**清空：所有子进程（`node --test` / e2e / cargo）继承
+// `TMPDIR` / `TMP` / `TEMP`，所以系统临时区不再一轮叠一轮地留测试夹具。
+// 嵌套门禁（`gate.test.mjs` 里 spawn 的）继承标记，复用父门禁的落点、不清空。
+const gateTmp = prepareGateTmp()
+nestedGate = !gateTmp.cleaned
+if (gateTmp.cleaned) {
+  console.log(dim(`  临时目录：${gateTmp.root}（本轮开始已清空）`))
 }
 
 // 泳道计划在**打印之前**就算出来：下面那行编排与真正的调度共用同一个 `lanePlan`

@@ -145,16 +145,15 @@ impl Plugin for VdfsPlugin {
 
 fn path_intent_fact(path: &str, workdir: &str) -> symbio_plugin_api::SandboxFact {
     let expanded = symbio_plugin_api::plugin_expand_tilde_path(std::path::Path::new(path));
-    let normalized = symbio_plugin_api::vdfs_normalize_path(&expanded.to_string_lossy());
-    let root = super::fs::VDFS_ADDR_ROOT;
-    let value = if normalized == root
-        || normalized
-            .strip_prefix(root)
-            .is_some_and(|rest| rest.starts_with('/'))
-    {
-        normalized
-    } else {
-        symbio_plugin_api::vdfs_resolve_path(&normalized, workdir)
+    let raw = expanded.to_string_lossy();
+    // 虚拟地址按本插件的地址规则归一（根名是方案前缀，`//` 属于根名）；
+    // 其余是物理地址，按工作目录解析。
+    let value = match super::fs::normalize_addr(&raw) {
+        Ok(addr) if super::fs::is_virtual_addr(&addr) => addr,
+        _ => {
+            let normalized = symbio_plugin_api::vdfs_normalize_path(&raw);
+            symbio_plugin_api::vdfs_resolve_path(&normalized, workdir)
+        }
     };
     symbio_plugin_api::SandboxFact::new("vdfs_path", value)
 }

@@ -52,7 +52,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady();
       const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
-      const market = `${root.replace(/\/+$/, '')}/plugin_manager`;
+      const market = `${root}/plugin_manager`;
       const entry = `${market}/${PLUGIN}`;
 
       const node = dataOf(await cli.vdfsInvoke(market, 'vdfs.stat'), 'market stat');
