@@ -21,7 +21,7 @@
  * | SC-001 | 工具名以**字面量**出现在 `crates/symbio-plugin-agent/src/**`（非测试）的**比较位置** | 工具名是注册表里的事实，比较它就是「按名分流」；分流该由工具自声明的能力给出 |
  * | SC-002 | 协议层的**预算 wire 键**直接跟数字字面量 | 预算是协议约束的**取值**，唯一的家是 `protocols/profile.rs`；写死在调用点就是第二份 |
  * | SC-003 | 档案表里的**思考字段名**在协议层被当作 delta 读字段 | 整行解析与前缀提取必须认同一份名单，抄第二份的代价是前缀截断重复/吃字 |
- * | SC-004 | **供应商名**字面量出现在 `if` 式判据（`==` / `contains` / `starts_with` …） | 「这家网关要特殊处理」是数据（落档案表），不是分支；`match` 臂不判——那是别名的登记表 |
+ * | SC-004 | **供应商名**字面量出现在 `if` 式判据（`==` / `contains` / `starts_with` …） | 「这家网关要特殊处理」是数据（落档案表），不是分支；`match` 分支不判——那是别名的登记表 |
  * | SC-005 | 豁免注释**悬空**（写了 `special-case-allow` 而那一行没有命中） | 登记了而代码没了，等于这条判据对那一处永久失效（`panic-audit` 的 PN-003 同族） |
  * | SC-006 | 工具名以**字面量**出现在 `sdk` / `kernel` / `contract` / `loop` / `agent` 的**非测试代码**（不限于比较位置） | 这些树是「加能力不该动」的架构面；能力名落进去，要么是按名分流，要么是新能力在逼架构记住它 |
  *
@@ -38,7 +38,7 @@
  *
  * ## 为什么 SC-006 反向：逐处基线，每处写明当前理由
  *
- * 架构面里「工具名一次都不出现」在迁移期做不到——存量是会话写臂读取
+ * 架构面里「工具名一次都不出现」在迁移期做不到——存量是会话写路径读取
  * 心跳插件的 metadata 命名空间。故 SC-006 用**逐处基线**
  * （`scripts/baselines/tool-names.json`：文件 + 工具名 + 处数），并且：
  *
@@ -89,15 +89,15 @@ const DEFAULT_AGENT = path.join('crates', 'symbio-plugin-agent', 'src')
 const DEFAULT_PROTOCOLS = path.join('crates', 'symbio-plugin-model', 'src', 'protocols')
 
 /**
- * SC-006 的扫描根：**能力不该逼架构认识自己的名字**的树（平台四臂 + 控制面两插件）。
+ * SC-006 的扫描根：**能力不该逼架构认识自己的名字**的树（平台四模块 + 控制面两插件）。
  *
  * 为什么是这几棵：`glossary` 夹具（EX-001）证明新增能力包只改自己与生成物；反过来，
  * 工具名一旦落到这四棵的任何一处，就说明某条通用链路开始认识某个具体能力。
  * 测试文件不在内（它本来就该按名造工具）。
  */
 const MSG_ROOTS = [
-  // 架构层是平台的中性三臂（`symbio-platform`：sdk 宿主机制与策略 / kernel 封闭语法 /
-  // contract 形状）。deploy 臂是装配常量（`PLUGIN_ID_*` / `ROUTE_*`），它按职责就认识
+  // 架构层是平台的中性三模块（`symbio-platform`：sdk 宿主机制与策略 / kernel 封闭语法 /
+  // contract 形状）。deploy 模块是装配常量（`PLUGIN_ID_*` / `ROUTE_*`），它按职责就认识
   // 插件身份，不在内。已退役的 core 残余树也不在扫描范围内。
   ['sdk', path.join('crates', 'symbio-platform', 'src', 'sdk')],
   ['kernel', path.join('crates', 'symbio-platform', 'src', 'kernel')],
@@ -127,7 +127,7 @@ const BUDGET_KEYS = [
 ]
 
 /**
- * 供应商名。判据只看**分支形态**（`==` / `contains` / `starts_with` …），不看 `match` 臂：
+ * 供应商名。判据只看**分支形态**（`==` / `contains` / `starts_with` …），不看 `match` 分支：
  * `protocols/mod.rs` 的别名表就是一张 `match`，那是「同一份数据换个写法」，不是特判。
  *
  * 名单不追求穷尽——它挡的是**回流**：新增一家网关时，人写 `if model.contains("新家")`
@@ -165,7 +165,7 @@ function codeLines(file) {
  *   - `matches!(x, "a" | "b")`——同上，换了语法；
  *   - `x.starts_with("glm")` / `.contains(` / `.ends_with(`——按名嗅探（前缀族）。
  *
- * 刻意**不含** `=>`（match 臂）：别名表与闭集映射都写成 match 臂，那是数据表的另一种写法。
+ * 刻意**不含** `=>`（match 分支）：别名表与闭集映射都写成 match 分支，那是数据表的另一种写法。
  * 刻意**不含** `unwrap_or("ask_user")` / `.get("heartbeat")`：那是缺省值与键名，
  * 不是「按名字判身份」——把它们算进来，豁免会写满整个仓（两处现成实例，见 SC-001 的注）。
  */

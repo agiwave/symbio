@@ -149,6 +149,15 @@ struct RevokeRequest {
 // 控制动词的请求体类型。`grant`/`grants`/`revoke` 是**按 URI 寻址**的控制动词：
 // 调用信封只有 `sandbox/<动词>` 与请求体，没有动作标识。`ACTION_KEY` 在这里只承担
 // `payload::<T>()` 的桶名定位（桶缺席时由通用体桶兜底），不是可路由的动作名。
+/// 本会话选中的沙箱档案名：上下文里是**地址**（`<scheme>://sandbox/<名>`）。
+///
+/// 档案名只在本插件内使用——跨插件不传裸 id，读方按地址段取。
+fn selected_profile(ctx: &dyn symbio_plugin_api::PluginInvokeRequest) -> Option<String> {
+    use symbio_plugin_api::PluginInvokeRequestExt;
+    ctx.get(symbio_plugin_api::SANDBOX_KEY)
+        .and_then(|addr| symbio_providers::sandbox_id_of(&addr).map(str::to_string))
+}
+
 impl ActionRequest for GrantRequest {
     const ACTION_KEY: &'static str = "sandbox.grant";
 }
@@ -173,7 +182,7 @@ fn ensure_control_context(ctx: &dyn PluginInvokeRequest) -> Result<(), PluginErr
 
 /// Sandbox 插件本体。
 ///
-/// **无插件级"当前选中项"**：沙箱选择是会话级数据，随 `ctx[SANDBOX_ID]` 传来，
+/// **无插件级"当前选中项"**：沙箱选择是会话级数据，随 `ctx[SANDBOX_KEY]`（地址）传来，
 /// 每次 traverse 现取现用并绑定进发布的 [`Engine`]。多会话并行不共享可变选中态。
 pub struct SandboxPlugin {
     /// 本插件目录（VDFS 存储根）。
@@ -293,7 +302,7 @@ impl SandboxPlugin {
         self.grants
             .ensure_ready()
             .map_err(PluginError::InternalError)?;
-        let selected = ctx.get(symbio_plugin_api::SANDBOX_ID);
+        let selected = selected_profile(ctx);
         let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());
         let id = registry
             .resolved_profile_id(requested.or(selected.as_deref()))
@@ -557,7 +566,7 @@ impl Plugin for SandboxPlugin {
                         .collect()
                 };
                 archives.sort_by(|a, b| a.1.cmp(&b.1));
-                let selected = ctx.get(symbio_plugin_api::SANDBOX_ID);
+                let selected = selected_profile(ctx.as_ref());
                 let warning = {
                     let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
                     reg.reload_error.clone()
@@ -582,7 +591,7 @@ impl Plugin for SandboxPlugin {
 
         // 按本会话选中的 sandbox_id 绑定引擎句柄（裁决 B / 按 id 解析）：
         // 选择随 ctx 来自会话 metadata，插件不留跨会话共享选中态。
-        let selected = ctx.get(symbio_plugin_api::SANDBOX_ID);
+        let selected = selected_profile(ctx.as_ref());
         let projected_grants = {
             let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());
             registry
@@ -624,7 +633,7 @@ impl SandboxPlugin {
     /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 挂载根），与动作、负载一样来自调用信封；
-    /// 各臂与旧 `VdfsProvider::dispatch` 逐分支一致。写面动作（write / delete /
+    /// 各分支与旧 `VdfsProvider::dispatch` 逐分支一致。写面动作（write / delete /
     /// action）一律先过可信宿主检查。
     async fn handle_actions(
         &self,

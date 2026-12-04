@@ -21,7 +21,7 @@ use crate::sdk::collectors::{
     approval_policy_init_slot, approval_policy_publish, ApprovalEvaluation, ApprovalPolicy,
     ApprovalScopes,
 };
-use crate::sdk::keys::{SANDBOX_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{SANDBOX_KEY, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_init_slot, sandbox_publish, SandboxDecision, SandboxFace};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -128,7 +128,7 @@ impl SandboxFace for FakeSandbox {
 
 fn ctx_with_sandbox(decision: SandboxDecision) -> (Arc<dyn PluginInvokeRequest>, Arc<FakeSandbox>) {
     let ctx = ctx();
-    ctx.set(SANDBOX_ID, "default".to_string());
+    ctx.set(SANDBOX_KEY, sandbox_addr("default"));
     let sandbox = FakeSandbox::new(decision);
     sandbox_init_slot(&ctx);
     assert!(sandbox_publish(&ctx, sandbox.clone()));
@@ -139,7 +139,7 @@ fn ctx_with_sandbox(decision: SandboxDecision) -> (Arc<dyn PluginInvokeRequest>,
 fn explicit_sandbox_selection_without_a_handle_fails_closed() {
     let tool = StubTool::new("read_file", CapabilityRiskLevel::Low);
     let ctx = ctx();
-    ctx.set(crate::sdk::keys::SANDBOX_ID, "strict".to_string());
+    ctx.set(crate::sdk::keys::SANDBOX_KEY, sandbox_addr("strict"));
     let payload = approval_gate(
         &ctx,
         &tool.meta(),
@@ -157,15 +157,31 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
     assert!(!tool.executed.load(Ordering::SeqCst));
 }
 
+/// 沙箱地址：与 `bind_call` 同口径——sdk 的生产面不生产地址，测试里按部署身份拼一份。
+fn sandbox_addr(name: &str) -> String {
+    crate::sdk::vdfs::join_addr(
+        crate::sdk::address::VAP_SCHEME,
+        &format!("{}/{}", crate::deploy::PLUGIN_ID_SANDBOX, name),
+    )
+}
+
 fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
-    // 会话地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
+    // 智能体地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
     // 「只有地址、无视图」的绑定。
     let addr = crate::sdk::vdfs::join_addr(
         crate::sdk::address::VAP_SCHEME,
         &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, agent_id),
     );
     ctx.set(AGENT_KEY, AgentHome::new(addr, None));
+    // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
+    ctx.set(
+        crate::sdk::keys::AGENT_PRINCIPAL,
+        crate::sdk::vdfs::join_addr(
+            crate::sdk::vdfs::address::VAP_SCHEME,
+            &format!("agent/{agent_id}"),
+        ),
+    );
 }
 
 /// 端口执行上下文：与派发侧同形（ctx 是唯一被用到的字段）。
@@ -323,8 +339,11 @@ fn valid_grant_passes_once_and_replay_is_consumed() {
         "call-1",
         "vdfs_delete",
         &args,
-        Some("agent-1".into()),
-        Some(PolicyBinding::new("default", 7)),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
+        Some(PolicyBinding::new(sandbox_addr("default"), 7)),
         Duration::from_secs(60),
     )
     .attach(&c);
@@ -444,7 +463,10 @@ async fn expired_grant_cannot_pass() {
         "call-1",
         "vdfs_delete",
         &args,
-        Some("agent-1".into()),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
         None,
         Duration::from_millis(1),
     )
@@ -514,7 +536,10 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
         "call-1",
         "vdfs_delete",
         &args,
-        Some("agent-1".into()),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
         None,
         Duration::from_secs(60),
     )
@@ -531,7 +556,10 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
             "call-1",
             "vdfs_delete",
             &args,
-            Some("agent-1"),
+            Some(&*crate::sdk::vdfs::join_addr(
+                crate::sdk::vdfs::address::VAP_SCHEME,
+                "agent/agent-1"
+            )),
             None,
         ),
         "沙箱 deny 必须先于 grant 消费"
@@ -702,7 +730,10 @@ async fn executor_executes_inner_with_a_valid_grant() {
         "call-1",
         "vdfs_delete",
         &args,
-        Some("agent-1".into()),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
         None,
         Duration::from_secs(60),
     )
@@ -884,7 +915,10 @@ async fn executor_uses_published_policy_and_profile_binding() {
         "call-1",
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
-        Some("agent-1".into()),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
         Some(PolicyBinding::new("default", 3)),
         Duration::from_secs(60),
     )
@@ -943,7 +977,10 @@ async fn policy_deny_cannot_be_overridden_by_a_valid_grant() {
         "call-1",
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
-        Some("agent-1".into()),
+        Some(
+            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+                .to_string(),
+        ),
         Some(PolicyBinding::new("default", 3)),
         Duration::from_secs(60),
     )

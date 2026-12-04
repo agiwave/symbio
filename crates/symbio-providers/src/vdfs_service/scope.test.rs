@@ -144,7 +144,7 @@ async fn binary_files_roundtrip_as_base64() {
 /// 开轮注入不得覆盖上层已重挂的 agent 作用域（T15：子空间会话要读自己的 AGENTS.md）
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
-    use super::agent_session_addr;
+    use crate::agent::agent_uri as agent_addr;
     use symbio_platform::sdk::agent::{AgentHome, AGENT_KEY};
 
     let work_dir = tempfile::tempdir().unwrap();
@@ -156,7 +156,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
     let sub_scoped: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(agent_dir.path().to_path_buf()));
     ctx.set(
         AGENT_KEY,
-        AgentHome::new(agent_session_addr("child"), Some(sub_scoped)),
+        AgentHome::new(agent_addr("child"), Some(sub_scoped)),
     );
 
     attach_round_providers(
@@ -170,7 +170,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
 
     // agent 层仍是子智能体地址与目录，而不是被本会话顶回
     let kept = ctx.get(AGENT_KEY).unwrap();
-    assert_eq!(kept.id(), "child");
+    assert!(kept.addr().ends_with("/child"), "{}", kept.addr());
     let store = kept.store().unwrap();
     let read = call::<VdfsContent>(store, "AGENTS.md", vdfs_read::ACTION_KEY)
         .await

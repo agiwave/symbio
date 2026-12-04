@@ -71,14 +71,14 @@ fn facts() -> Vec<Event> {
         "memory.encoded",
         Entity::Memory,
         Verb::Asserted,
-        "agent/main",
+        crate::sdk::authz::PRINCIPAL_MAIN,
     )]
 }
 
 fn request<'a>(facts: &'a [Event], recall: Option<&'a RecallFacts<'a>>) -> ContextRequest<'a> {
     ContextRequest {
         request_round: 0,
-        principal: "agent/main",
+        principal: crate::sdk::authz::PRINCIPAL_MAIN,
         query: Some("上周那份设计"),
         facts,
         recall,

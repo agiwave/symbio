@@ -114,7 +114,6 @@ impl HookEvent {
 /// 一并上移：构造方在门面 `fire_hook`，读取方在 `hook` 插件——跨 crate 形状）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookFireRequest {
-    pub agent_id: String,
     pub event: HookEvent,
 }
 

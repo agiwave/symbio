@@ -107,7 +107,7 @@ async fn non_ascii_text_degrades_to_binary_channel() {
 /// 导出 → 导入往返，且导入即整目录覆盖（附属文件不残留）
 ///
 /// 节点动作是 owner 插件的自持动词：存储层直接出 `export_pack` / `import_pack`
-/// 两个原语（owner 的 `export` / `import` 动作臂就是对它们的调用）。
+/// 两个原语（owner 的 `export` / `import` 动作分支就是对它们的调用）。
 #[tokio::test]
 async fn pack_roundtrip_replaces_whole_entry() {
     let tmp = tempfile::tempdir().unwrap();

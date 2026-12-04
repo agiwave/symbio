@@ -257,7 +257,7 @@ impl ModelPlugin {
             .with_order(2)
             .with_icon(r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>"#)
         // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `handle_actions` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 见下方 `handle_actions` 的 stat 分支）——它是挂载点的动态自述，容器
         // 合成根节点时向 provider 发一次 stat 现场取，不进这份同步纯数据
     }
 

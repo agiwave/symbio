@@ -23,7 +23,7 @@ use symbio_plugin_api::port::{
 };
 use symbio_plugin_api::{
     sandbox_publish, AgentScope, PluginDir, PluginInvokeRequestExt, SandboxFace, SandboxFact,
-    AGENT_PERMS, BOUND_AGENT_ID, CAPABILITY_VISITOR, SANDBOX,
+    AGENT_KEY, AGENT_PERMS, CAPABILITY_VISITOR, SANDBOX,
 };
 
 fn meta(name: &str) -> CapabilityMeta {
@@ -248,16 +248,14 @@ impl Plugin for RoundCollectingParent {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         if ctx.get(CAPABILITY_VISITOR).is_some() {
-            assert!(
-                ctx.get(BOUND_AGENT_ID).is_some(),
-                "收集上下文必须带会话绑定"
-            );
+            assert!(ctx.get(AGENT_KEY).is_some(), "收集上下文必须带智能体地址");
             let pass = self.pass.fetch_add(1, Ordering::SeqCst);
             if let Some(bindings) = ctx.get(PORT_BINDINGS) {
                 let port = scoped_port_name(&ctx, &format!("round-{pass}"));
                 bindings.bind(&[port], "round-context-test", Some(Arc::new(DummyExecutor)));
             }
-            if let Some(agent_id) = ctx.get(BOUND_AGENT_ID) {
+            let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
+            if !agent_id.is_empty() {
                 AgentScope {
                     id: agent_id,
                     root: self.root.clone(),
@@ -294,7 +292,8 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     });
     let p = context_plugin(dir.path(), Some(Arc::clone(&parent)));
     let mut agent = Agent::new("round-context");
-    agent.metadata["agent_id"] = serde_json::json!("reviewer");
+    // 会话即智能体：声明的主体就是自己的 id（不存在「另选一个档案」的第二身份）。
+    agent.metadata["agent_id"] = serde_json::json!("round-context");
     p.save_agent(&agent).await.unwrap();
 
     let base: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
@@ -342,7 +341,7 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
             symbio_plugin_api::agent_perms_of(round.as_ref())
                 .as_ref()
                 .map(|scope| scope.id.as_str()),
-            Some("reviewer")
+            Some("round-context")
         );
         assert!(
             symbio_plugin_api::sandbox_of(round.as_ref()).is_some_and(|face| face.permits(&[])),
@@ -374,7 +373,7 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
             .unwrap()
             .as_ref()
             .map(|scope| scope.id.as_str()),
-        Some("reviewer")
+        Some("round-context")
     );
 }
 

@@ -11,7 +11,6 @@ use symbio_platform::kernel::plugin::{
     PluginMessageWire, PluginPayload, PluginPayloadWire, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::AGENT_ID;
 use symbio_plugin_api::routes::{ROUTE_AGENT_WORKER_READY, ROUTE_EVENT_BUS_SUBSCRIBE};
 use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 use symbio_plugin_api::{
@@ -64,7 +63,6 @@ impl WorkerRecovery for PluginRecovery {
         let runtime = &self.runtime;
         let ctx = Arc::new(PluginSimpleRequest::new(None, None));
         crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), &runtime.homedir);
-        ctx.set(AGENT_ID, worker.agent_id().to_string());
         symbio_providers::attach_agent_identity(ctx.as_ref(), worker.agent_id());
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         install_worker_ports(&ctx, Arc::clone(&runtime.launcher));
@@ -558,7 +556,6 @@ async fn worker_events(
 
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    ctx.set(AGENT_ID, worker.agent_id().to_string());
     symbio_providers::attach_agent_identity(ctx.as_ref(), worker.agent_id());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     // 订阅会话子树：动作是 key-only 标记，地址在 route 上（`vdfs/<地址>`）。

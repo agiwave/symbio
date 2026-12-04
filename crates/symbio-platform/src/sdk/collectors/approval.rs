@@ -12,13 +12,12 @@ use std::sync::Arc;
 
 use crate::kernel::capability::{CapabilityMeta, CapabilityRiskLevel};
 use crate::kernel::plugin::{PluginInvokeRequest, PluginInvokeRequestExt};
-use crate::sdk::agent::agent_id_in;
 use crate::sdk::capability::port::{
     AuthzVerdict, PortErrorClass, PortExecContext, PortExecutor, PortInput, PortOutcome, RESULT_KEY,
 };
 use crate::sdk::capability::{ApprovalGrant, ApprovalGrants, PolicyBinding};
 use crate::sdk::collectors::approval_policy::{approval_policy_of, ApprovalEvaluation};
-use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_KEY, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_of, SandboxFact};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -28,6 +27,14 @@ use serde_json::{json, Value};
 /// 这不是模型参数，也不是可持久化授权：只有本闸门验证并消费 [`ApprovalGrant`] 后才能写
 /// `"true"`。shell 等内层执行体只认这个 ctx 标记，绝不读 `args.approved`。
 const TRUSTED_APPROVED: &str = "approved";
+
+/// 请求上下文里的**主体地址**：格子里原样取（它存的就是地址），不派生、不补缺省。
+fn principal_in(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> Option<String> {
+    use crate::kernel::plugin::PluginInvokeRequestExt;
+    ctx.get(crate::sdk::keys::AGENT_PRINCIPAL)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
 
 /// 工具自声明的审批摘要；属于注册机制，不进入内核能力数据面。
 #[derive(Debug, Clone)]
@@ -235,7 +242,7 @@ fn approval_gate_inner(
             mode = value;
         }
         profile_version = decision.profile_version;
-    } else if ctx.get(SANDBOX_ID).is_some() {
+    } else if ctx.get(SANDBOX_KEY).is_some() {
         return Some(json!({
             "error": format!("沙箱未放行工具 {} 的本次调用：已选择沙箱但沙箱句柄不可用", meta.name),
             "success": false,
@@ -246,13 +253,12 @@ fn approval_gate_inner(
     // 一次性凭据只在此 mandatory pre-execution gate 消费一次。call/tool/args/agent/
     // profile version/expiry 全部由 SDK 原子校验；顶层 args.approved 在绑定比较中被忽略。
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let agent_id = {
-        let id = agent_id_in(ctx.as_ref());
-        (!id.trim().is_empty()).then_some(id)
-    };
+    // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
+    // 不从会话地址解段——那段怎么排是 agent 域的内部规则。
+    let principal = principal_in(ctx.as_ref());
     let policy_binding = (profile_version > 0).then(|| {
         PolicyBinding::new(
-            ctx.get(SANDBOX_ID).unwrap_or_else(|| "legacy".to_string()),
+            ctx.get(SANDBOX_KEY).unwrap_or_else(|| "legacy".to_string()),
             profile_version,
         )
     });
@@ -261,7 +267,7 @@ fn approval_gate_inner(
         &call_id,
         &meta.name,
         args,
-        agent_id.as_deref(),
+        principal.as_deref(),
         policy_binding.as_ref(),
     );
     // 先覆盖掉任何继承来的旧标记，再只在本轮 grant 消费成功时发布 "true"。
@@ -312,10 +318,9 @@ fn approval_policy_gate(
     }
 
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let agent_id = {
-        let id = agent_id_in(ctx.as_ref());
-        (!id.trim().is_empty()).then_some(id)
-    };
+    // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
+    // 不从会话地址解段——那段怎么排是 agent 域的内部规则。
+    let principal = principal_in(ctx.as_ref());
     let current_binding = policy.binding();
     let binding = evaluation
         .binding()
@@ -326,7 +331,7 @@ fn approval_policy_gate(
         &call_id,
         &meta.name,
         args,
-        agent_id.as_deref(),
+        principal.as_deref(),
         binding.as_ref(),
     );
     ctx.set_raw(TRUSTED_APPROVED, Arc::new(is_approved.to_string()));
@@ -542,7 +547,7 @@ impl PortExecutor for GatedExecutor {
                 &input.payload,
                 self.approval.as_ref(),
             )
-        } else if request.get(SANDBOX_ID).is_some() || sandbox_of(request.as_ref()).is_some() {
+        } else if request.get(SANDBOX_KEY).is_some() || sandbox_of(request.as_ref()).is_some() {
             match &self.facts {
                 Some(FactSource::Sync(facts)) => approval_gate_with_facts(
                     &request,

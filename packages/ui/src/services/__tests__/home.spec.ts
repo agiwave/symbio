@@ -1,9 +1,9 @@
 /**
- * home 服务 —— `home/*` 四条臂的**前端进程内驱动面**（node 环境）。
+ * home 服务 —— `home/*` 四条路由的**前端进程内驱动面**（node 环境）。
  *
- * ## 为什么这四条臂落在这里，而不在 e2e
+ * ## 为什么这四条路由落在这里，而不在 e2e
  *
- * 四条臂全是 **home 插件的臂**（`home/set_workspace` · `home/get_workspace` 由 home 处理，
+ * 四条路由全是 **home 插件的分支**（`home/set_workspace` · `home/get_workspace` 由 home 处理，
  * 前缀 = 目录名，没有第二条命名空间）。它们经 gateway **不可达**——`gateway/plugin.rs` 的入站 router 是
  * worker composite，而 home 是 composite 的**父**，`Composite::route` 对认不出的名字直接
  * `NotFound`、不向上转发（RE-005
@@ -15,9 +15,9 @@
  *
  * 断言**地址字面量**而不是「调用了某个函数」（与 `agent.spec.ts` 同一条纪律）：
  * 地址拼错在真实环境里表现为「换了 homedir 却没生效」「工作区切了但下一次新建会话
- * 仍落到旧路径」——都是**静默退化**，肉眼很难发现。四条臂各一条 + 三处语义分支：
+ * 仍落到旧路径」——都是**静默退化**，肉眼很难发现。四条路由各一条 + 三处语义分支：
  *
- * | 臂 | 地址 | 副作用 |
+ * | 分支 | 地址 | 副作用 |
  * |---|---|---|
  * | `getHomedirInfo` | `home/get_homedir` | 无（缺字段 ⇒ 退形状合法的空值，页面照常渲染） |
  * | `switchHomedir` | `home/reload` | 无（失败 ⇒ 抛出，调用方不得持久化目标或报告成功） |
@@ -55,7 +55,7 @@ beforeEach(() => {
   loadSystemLocationMock.mockReturnValue({ kind: 'local', localPath: '' })
 })
 
-describe('home 服务：home/* 两条臂', () => {
+describe('home 服务：home/* 两条路由', () => {
   it('getHomedirInfo 打 home/get_homedir，原样回传', async () => {
     const payload = { homedir: '/home/me/symbio', bootstrap_path: '/home/me/.symbio_bootstrap' }
     callPluginMock.mockResolvedValueOnce(payload)
@@ -128,7 +128,7 @@ describe('home 服务：启动回放', () => {
   })
 })
 
-describe('home 服务：workspace 两条臂', () => {
+describe('home 服务：workspace 两条路由', () => {
   const workspace = (workdir: string) => ({
     workdir,
     expanded_path: workdir,

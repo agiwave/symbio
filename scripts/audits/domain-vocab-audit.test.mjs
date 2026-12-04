@@ -5,7 +5,7 @@
  *   ① 干净夹具（无 `schemas/`、域间单向）→ exit 0；
  *   ② V-001：`schemas/` 目录重新出现 → exit 1（它是被拆掉的杂物抽屉）；
  *   ③ V-002：两个域互引 → exit 1；把这一族写进基线 → exit 0（基线只放行**登记过的**环）；
- *   ④ V-003：kernel 臂反向引用 sdk 臂 → exit 1（合并前这条由 cargo 依赖图挡住）。
+ *   ④ V-003：kernel 模块反向引用 sdk 模块 → exit 1（合并前这条由 cargo 依赖图挡住）。
  *
  * 夹具只需要 `symbio-sdk/src/lib.rs` + 各域 `mod.rs`：审计的口径是「域目录名 +
  * 生产文件里的 `crate::sdk::<域>::…` 路径」，两样都在最小夹具里可造。
@@ -71,11 +71,11 @@ test('V-002：登记进基线的环放行（基线只放行登记过的）', () 
   expectAudit(r, 0, [/✓ V-002/])
 })
 
-test('V-003：kernel 臂引用 sdk 臂 ⇒ exit 1（cargo 图不再免费挡住，靠判据）', () => {
+test('V-003：kernel 模块引用 sdk 模块 ⇒ exit 1（cargo 图不再免费挡住，靠判据）', () => {
   const files = cleanTree()
   files['crates/symbio-platform/src/kernel/mod.rs'] = `use crate::sdk::alpha::Alpha;\n\npub struct Kernel;\n`
   const r = audit(files)
-  expectAudit(r, 1, [/V-003/, /kernel 臂不得依赖 sdk 臂/])
+  expectAudit(r, 1, [/V-003/, /kernel 模块不得依赖 sdk 模块/])
 })
 
 test('V-003：允许 sdk → kernel/contract、contract → kernel；注释里的反向引用不算', () => {
@@ -87,20 +87,20 @@ test('V-003：允许 sdk → kernel/contract、contract → kernel；注释里�
   expectAudit(r, 0, [/✓ V-003/])
 })
 
-test('V-003：crate::{…} 分组、空白与别名不能绕过臂方向', () => {
+test('V-003：crate::{…} 分组、空白与别名不能绕过模块方向', () => {
   const files = cleanTree()
   files['crates/symbio-platform/src/kernel/mod.rs'] =
     'use crate::{sdk::alpha::Alpha, contract::Nothing};\nuse crate :: deploy as generated;\n'
   const r = audit(files)
   expectAudit(r, 1, [
     /V-003/,
-    /kernel 臂不得依赖 sdk 臂/,
-    /kernel 臂不得依赖 contract 臂/,
-    /kernel 臂不得依赖 deploy 臂/,
+    /kernel 模块不得依赖 sdk 模块/,
+    /kernel 模块不得依赖 contract 模块/,
+    /kernel 模块不得依赖 deploy 模块/,
   ])
 })
 
-test('V-003：只识别分组顶层臂，kernel::{sdk} 不是对 sdk 臂的依赖', () => {
+test('V-003：只识别分组顶层分支，kernel::{sdk} 不是对 sdk 模块的依赖', () => {
   const files = cleanTree()
   files['crates/symbio-platform/src/kernel/sdk.rs'] = 'pub struct KernelSdkEntry;\n'
   files['crates/symbio-platform/src/contract/mod.rs'] =

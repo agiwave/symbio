@@ -207,7 +207,7 @@ export function agentNameOf(
 //
 // 形状：`icon` / `tone`（色调 CSS 钩子，具体配色由视图层样式表映射）/ `label`
 // （面向用户的族名）。**未登记命名空间退回 `kind` 表，两者都缺 → `undefined`**——
-// 新主体上线不判红（与 `foldNodeKind` 的默认臂同一纪律）。
+// 新主体上线不判红（与 `foldNodeKind` 的默认分支同一纪律）。
 
 /** 主体色调语义（视图层据此挂 CSS 类；不含具体色值） */
 export type PrincipalTone = 'person' | 'agent' | 'tool' | 'system' | 'neutral'

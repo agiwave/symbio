@@ -88,11 +88,11 @@ impl Plugin for NoDriveRoot {
     }
 }
 
-/// 开面后的下界上下文：会话主体随 `AGENT_ID` 载体带进来（ 起驱动也要它）。
+/// 开面后的下界上下文：会话主体随 `BOUND_AGENT_ID` 载体带进来（ 起驱动也要它）。
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
-        serde_json::json!("main"),
+        symbio_plugin_api::AGENT_PRINCIPAL.name().to_string(),
+        serde_json::json!(symbio_providers::agent::agent_uri("main")),
     )]);
     Arc::new(PluginSimpleRequest::from_parts(
         serde_json::json!({}),

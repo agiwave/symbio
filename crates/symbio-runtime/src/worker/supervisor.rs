@@ -11,7 +11,7 @@ use symbio_platform::kernel::plugin::{
     Plugin, PluginFrame, PluginMessageWire, PluginPayload, PluginSimpleRequest,
 };
 use symbio_platform::sdk::event_bus::EventBus;
-use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
+use symbio_platform::sdk::keys::WORKDIR;
 use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::{
     event_bus_build_envelope, ActionRequest, PluginInvokeRequestExt, SymbioKey, VdfsCaller,
@@ -503,10 +503,7 @@ fn agent_for_message<'a>(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
-    let declared = message
-        .metadata
-        .get(AGENT_ID.name())
-        .and_then(Value::as_str);
+    let declared = symbio_providers::agent::inbound_agent_id(&message.metadata);
     let route = message
         .metadata
         .get(PLUGIN_PATH_KEY)
@@ -808,12 +805,7 @@ async fn start_subagent(
     if agent_path_in(resource_route_addr(route)) != Some(child_agent_id) {
         return Err("子会话启动地址的会话归属不一致".to_string());
     }
-    if message
-        .metadata
-        .get(AGENT_ID.name())
-        .and_then(Value::as_str)
-        != Some(child_agent_id)
-    {
+    if symbio_providers::agent::inbound_agent_id(&message.metadata) != Some(child_agent_id) {
         return Err("子会话启动消息的会话归属不一致".to_string());
     }
 

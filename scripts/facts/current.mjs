@@ -513,7 +513,7 @@ function render() {
     // 静态路由**不在此逐条列**——同一批字符串在 §2.3 已有完整表，逐条写两遍会让读者
     // 不知道该信哪一格。本格只答「这个插件对外开了几条」这个**插件视角**的问题，
     // 逐条职责去 §2.3（路由视角）。两格各答一问，不是同一问的两次回答。
-    // 动态路由必须留在本格：它们没有可静态枚举的臂，§2.3 装不下。
+    // 动态路由必须留在本格：它们没有可静态枚举的路由，§2.3 装不下。
     const routeCell = p.routes.length
       ? `${p.routes.length} 条静态（见 §2.3）`
       : DYNAMIC_ROUTES[p.dirName]
@@ -533,7 +533,7 @@ function render() {
   L.push(">   运行期以实际 `vdfs.list` 回答为准（不回答的子树不出现在清单里）。");
   L.push(">   容器（`composite`）自身即 `<根>` 的服务者，其挂载点是运行期动态。");
   L.push(">   资源存储的**选型**（`SingleFileVdfs` / `DirVdfs` / `MemoryVdfs`）是实现细节，不在本表出现。");
-  L.push("> - **自有路由** = `async fn route()` 体内 `match` 臂的字符串（臂是**相对路径**，");
+  L.push("> - **自有路由** = `async fn route()` 体内 `match` 分支的字符串（路由是**相对路径**，");
   L.push(">   容器已剥掉首段，故地址前缀是**插件目录名**——容器按目录名建实例表并按它分发；");
   L.push(">   `PluginMeta` 首参不参与路由——它只是**出厂 id**，");
   L.push(">   插件**身份**取自 `PLUGIN.yml`（见 " + refLink('DE-002-架构总览', '003-design/002-架构总览.md') + "）。");
@@ -565,7 +565,7 @@ function render() {
   L.push(`- 静态可提取地址共 **${staticRoutes.length}** 条，逐条与各自职责见 §2.3；`);
   L.push(
     `- **前端侧常量**：\`packages/ui/src/constants/routes.gen.ts\`——同 ${staticRoutes.length} 条，` +
-      "由后端 `route()` 的 `match` 臂**生成**（`scripts/facts/routes-ts.mjs`），不是手写登记处；" +
+      "由后端 `route()` 的 `match` 分支**生成**（`scripts/facts/routes-ts.mjs`），不是手写登记处；" +
       "前端在别处写死同一条地址由 `mechanism-audit` 的 M-008 判红。",
   );
   L.push(
@@ -761,7 +761,7 @@ function maskRoot(text) {
  * |---|---|
  * | LLM 工具 | `CapabilityMeta.description`（模型与前端看到的原文）＋ `category` / `risk` |
  * | VDFS 操作 | `VDFS_*` 常量正上方的文档注释 |
- * | 路由 | 插件 `route()` 里那条 `match` 臂正上方的注释 |
+ * | 路由 | 插件 `route()` 里那条 `match` 分支正上方的注释 |
  *
  * **缺的一律写 `—`，绝不替它编一句**（同一条纪律的反面教材曾是这个文件里那张手写
  * `TOOL_NOTES` 表——它与本节的描述列逐条讲同一件事，既冗余又不会跟着代码走）。
@@ -780,7 +780,7 @@ function capabilityMatrixSection(root, plugins) {
       "语义全部**从代码提取**，人不在表里维护任何一句——" +
       "工具取 `CapabilityMeta.description`（模型与前端看到的原文）与同体的" +
       "`category` / `risk`，VDFS 操作取 `VDFS_*` 常量上方的文档注释，" +
-      "路由取插件 `route()` 里那条 `match` 臂上方的注释。" +
+      "路由取插件 `route()` 里那条 `match` 分支上方的注释。" +
       "覆盖面（有哪些插件、哪些配置面）见 §1。",
   );
   L.push(">");
@@ -851,7 +851,7 @@ function capabilityMatrixSection(root, plugins) {
       "本表是**路由视角**——两者各答一问，不重复列同一批地址。",
   );
   L.push("");
-  L.push("| 路由 | 一句话职责（`route()` 臂上的注释） |");
+  L.push("| 路由 | 一句话职责（`route()` 分支上的注释） |");
   L.push("|---|---|");
   for (const r of routes) {
     L.push(`| \`${r}\` | ${cell(maskRoot(cap.routeDocs.get(r) ?? UNKNOWN))} |`);
@@ -859,7 +859,7 @@ function capabilityMatrixSection(root, plugins) {
   L.push("");
   L.push(
     "> 运行期动态分发的地址（`local/<工具短名>`、`vdfs/<资源地址>`、容器挂载名）不在这一节——" +
-      "它们没有可静态枚举的臂，只在 §1 出现；`vdfs.*` 动作的逐条定义见 §2.2。",
+      "它们没有可静态枚举的路由，只在 §1 出现；`vdfs.*` 动作的逐条定义见 §2.2。",
   );
   L.push("");
   return L.join("\n")

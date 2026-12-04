@@ -5,18 +5,18 @@
  * ## 它解决的是「同一个契约手写两份」
  *
  * 前端要调后端的一个动作，就得知道那条地址。此前这件事有两份抄本：后端插件里的
- * `match` 臂（**注册处**），和前端手写的常量登记表。
+ * `match` 分支（**注册处**），和前端手写的常量登记表。
  * 抄本漂移不会有任何信号——它表现为运行期一次「找不到插件」，而报出来的错是后端的
  * `NotFound`，看不出前端写了个过期的词。
  *
  * 现在前端那一侧**是生成的**：`gen → routes.gen.ts` 是纯函数，所以「前后端地址不一致」
- * 这件事在结构上不再可表达。要新增一条控制面路由，只有一条路——在后端加一条臂，
+ * 这件事在结构上不再可表达。要新增一条控制面路由，只有一条路——在后端加一条路由，
  * 门禁自动重跑（见 `scripts/gate.d/60-facts.mjs`）。
  *
  * ## 提取实现不在这里
  *
  * 「什么算一条路由」由 `scripts/route-facts.mjs` 单独拥有，`facts/current.mjs`
- * 的 §1 路由列读的是同一份实现。两份生成物各写一遍正则，就会各有一个「臂」的定义。
+ * 的 §1 路由列读的是同一份实现。两份生成物各写一遍正则，就会各有一个「分支」的定义。
  *
  * ## 命名
  *
@@ -38,11 +38,11 @@ const OUT_REL = "packages/ui/src/constants/routes.gen.ts";
 const HEADER = `/**
  * 控制面路由常量 —— **由后端生成，请勿手改**。
  *
- * ⚠️ 本文件由 \`scripts/facts/routes-ts.mjs\` 从后端 \`route()\` 的 \`match\` 臂生成，
+ * ⚠️ 本文件由 \`scripts/facts/routes-ts.mjs\` 从后端 \`route()\` 的 \`match\` 分支生成，
  * 门禁会自动重新生成（\`scripts/gate.d/60-facts.mjs\`）。在这里手改一行，下一次门禁
- * 就会把它覆盖掉——真正要改的地方是后端那条臂。
+ * 就会把它覆盖掉——真正要改的地方是后端那条路由。
  *
- * 地址的**注册处**就是插件里的 \`match\` 臂（提取实现：\`scripts/route-facts.mjs\`），
+ * 地址的**注册处**就是插件里的 \`match\` 分支（提取实现：\`scripts/route-facts.mjs\`），
  * 所以这份清单没有第二份真相，也不可能与后端不一致。
  *
  * ## 这里不包含什么
@@ -66,7 +66,7 @@ const HEADER = `/**
 
 /** R-003 文件头承认（契约面）。改口径要同时改上面那段说明——两处必须说同一句话 */
 const WAIVER =
-  '// dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 臂是唯一注册处）';
+  '// dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 分支是唯一注册处）';
 
 
 /** 按首段（插件目录名）分组——常量表是用来**查**的，分组即索引 */
@@ -111,7 +111,7 @@ function renderFromCode() {
 // 而且它每次都变 ⇒ autoWork 的内容哈希永远对不上。
 export default {
   id: "routes-ts",
-  title: "前端路由常量（后端 `route()` 臂的投影）",
+  title: "前端路由常量（后端 `route()` 分支的投影）",
   out: OUT_REL,
   stamp: false,
   render: renderFromCode,

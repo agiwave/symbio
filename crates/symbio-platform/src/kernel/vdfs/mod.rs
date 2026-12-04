@@ -26,7 +26,7 @@ pub use error::{VdfsError, VdfsFieldError, VdfsResult, VdfsValidationError};
 pub use node::{vdfs_derive_ext, VdfsItem, VdfsNewType, VdfsNode, NODE_KEY_ICON};
 pub use path::{
     vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    vdfs_resolve_path,
+    vdfs_resolve_path, vdfs_strip_vap_scheme, VAP_SCHEME,
 };
 pub(crate) use path::{vdfs_join_path, vdfs_scheme_prefix_len};
 

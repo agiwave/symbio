@@ -62,7 +62,7 @@ async fn acknowledge_updates_persists_cursor_and_captured_chat_id() {
     );
 }
 
-/// `set_chat_id` 是路由臂，绑定必须落盘而不是只改内存。
+/// `set_chat_id` 是路由分支，绑定必须落盘而不是只改内存。
 #[tokio::test]
 async fn set_chat_id_persists_to_plugin_file() {
     let (_tmp, dir, plugin) = temp_plugin();

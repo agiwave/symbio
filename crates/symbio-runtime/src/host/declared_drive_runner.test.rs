@@ -124,7 +124,7 @@ impl Plugin for RootWithFamilyRow {
 
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
+        symbio_plugin_api::AGENT_PRINCIPAL.name().to_string(),
         json!("main"),
     )]);
     Arc::new(PluginSimpleRequest::from_parts(json!({}), Some(&meta)))

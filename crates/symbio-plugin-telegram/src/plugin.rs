@@ -120,7 +120,7 @@ async fn acknowledge_updates(
 
 /// 把配置槽写成 `PLUGIN.yml`（运行态字段的落盘入口）。
 ///
-/// 日志而不是返回错误：调用点是后台轮询与路由臂，前者没有人能接收 `Err`；
+/// 日志而不是返回错误：调用点是后台轮询与路由分支，前者没有人能接收 `Err`；
 /// 丢弃时**必须留痕**——重启后重复处理历史更新正是「静默落盘失败」的后果。
 async fn save_config(config: &RwLock<TelegramConfig>, config_file: &PluginConfigFile) {
     let value = match serde_json::to_value(&*config.read().await) {
@@ -564,7 +564,7 @@ pub(super) fn find_best_split_point(text: &str, max_len: usize) -> usize {
 
 /// 按 Bot API 上限切块并逐条发送，返回发出条数。
 ///
-/// 路由臂（`send`）与 `notify` 端口执行体共用这一份——两处各写一遍，切块边界或
+/// 路由分支（`send`）与 `notify` 端口执行体共用这一份——两处各写一遍，切块边界或
 /// 错误分流迟早会漂移。
 pub(super) async fn send_text(
     client: &reqwest::Client,
@@ -625,7 +625,7 @@ impl Plugin for TelegramPlugin {
     }
 
     /// 停用即收口长轮询：
-    /// 复用 `stop_listener` 的取消令牌——路由臂与停用路径必须是**同一条**收口逻辑，
+    /// 复用 `stop_listener` 的取消令牌——路由分支与停用路径必须是**同一条**收口逻辑，
     /// 否则「面板上停了」与「插件被停用」会走出两种状态。
     async fn stop(self: Arc<Self>, _reason: PluginStopReason) -> Result<(), PluginError> {
         self.handle_stop_listener().await?;
@@ -736,7 +736,7 @@ impl TelegramPlugin {
 //
 // 本插件只有配置、没有资源树，因此挂载根的内容恒为「一个配置文件」。
 // 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里，这里只做寻址分流。
-// 四臂动作由「route + Action 契约」分发（`payload_key()` 认动作）按这份骨架实现。
+// 四模块动作由「route + Action 契约」分发（`payload_key()` 认动作）按这份骨架实现。
 
 /// 纯配置挂载点的读 / 写闸门：正文只对管理界面开放（机制骨架同款）。
 fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
@@ -801,7 +801,7 @@ impl TelegramPlugin {
     }
 }
 
-/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "Telegram";
 
 #[cfg(test)]

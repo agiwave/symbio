@@ -120,7 +120,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert!(ingress
         .invoke(
             message(
-                "vdfs/write",
+                &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"),
                 symbio_plugin_api::vdfs_write::Request::ACTION_KEY
             ),
             CancellationToken::new()
@@ -260,7 +260,7 @@ async fn trusted_transport_uses_manager_and_overwrites_forged_caller() {
     let ingress = GatewayIngress::new(router.clone(), false);
     let message = PluginMessageWire {
         metadata: json!({
-            "path": "vdfs/write",
+            "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"),
             VDFS_CALLER.name(): "model",
         }),
         payload: json!({}),

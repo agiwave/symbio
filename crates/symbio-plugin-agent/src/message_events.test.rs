@@ -111,7 +111,11 @@ fn an_edit_lands_one_fact_with_the_patched_message() {
     let e = &facts[0];
     assert_eq!(e.kind, EVENT_MESSAGE_EDITED);
     assert_eq!((e.entity, e.verb), (Entity::Message, Verb::Asserted));
-    assert_eq!(e.actor, "person/local", "编辑是用户对列表的操作");
+    assert_eq!(
+        e.actor,
+        symbio_plugin_api::PRINCIPAL_USER,
+        "编辑是用户对列表的操作"
+    );
     assert_eq!(
         e.produced_by,
         Some(user_seq),
@@ -273,7 +277,7 @@ fn a_carrier_without_seq_falls_back_to_the_slice_tail() {
         symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(2_000)
     .with_payload(serde_json::json!({
@@ -727,7 +731,12 @@ fn an_assistant_edit_is_attributed_to_the_agent_not_the_user() {
         edited(
             &open_wal(&dir),
             &sid_of(&dir),
-            &patched_msg("u-1", "流式累积的一段", Some("agent/main"), 1_500),
+            &patched_msg(
+                "u-1",
+                "流式累积的一段",
+                Some(symbio_plugin_api::PRINCIPAL_MAIN),
+                1_500,
+            ),
         ),
         "助手正文编辑",
     );
@@ -737,7 +746,8 @@ fn an_assistant_edit_is_attributed_to_the_agent_not_the_user() {
         .find(|e| e.kind == EVENT_MESSAGE_EDITED)
         .expect("编辑事实");
     assert_eq!(
-        edit.actor, "agent/main",
+        edit.actor,
+        symbio_plugin_api::PRINCIPAL_MAIN,
         "助手产出署本会话主体——署成 user 是冒用身份"
     );
     assert_eq!(edit.ts, 1_500, "时刻取自消息本身，不是一律 0");
@@ -753,7 +763,12 @@ fn a_tool_result_edit_is_attributed_to_the_agent_not_the_user() {
         edited(
             &open_wal(&dir),
             &sid_of(&dir),
-            &patched_msg("u-1", "找不到文件", Some("agent/main"), 1_700),
+            &patched_msg(
+                "u-1",
+                "找不到文件",
+                Some(symbio_plugin_api::PRINCIPAL_MAIN),
+                1_700,
+            ),
         ),
         "工具结果编辑",
     );
@@ -762,7 +777,7 @@ fn a_tool_result_edit_is_attributed_to_the_agent_not_the_user() {
         .into_iter()
         .find(|e| e.kind == EVENT_MESSAGE_EDITED)
         .expect("编辑事实");
-    assert_eq!(edit.actor, "agent/main");
+    assert_eq!(edit.actor, symbio_plugin_api::PRINCIPAL_MAIN);
     assert_eq!(edit.ts, 1_700);
 
     std::fs::remove_dir_all(&dir).ok();
@@ -790,7 +805,11 @@ fn only_a_user_message_is_attributed_to_the_user() {
         .into_iter()
         .find(|e| e.kind == EVENT_MESSAGE_EDITED)
         .expect("编辑事实");
-    assert_eq!(edit.actor, "person/local", "用户的话才署用户");
+    assert_eq!(
+        edit.actor,
+        symbio_plugin_api::PRINCIPAL_USER,
+        "用户的话才署用户"
+    );
     assert_eq!(edit.ts, 1_600);
 
     std::fs::remove_dir_all(&dir).ok();
@@ -815,7 +834,8 @@ fn an_explicit_principal_is_not_rewritten_to_the_agent() {
         .find(|e| e.kind == EVENT_MESSAGE_EDITED)
         .expect("编辑事实");
     assert_eq!(
-        edit.actor, "agent/sub-1",
+        edit.actor,
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/sub-1"),
         "自带主体优先于本会话兜底——不许串主体"
     );
 
@@ -844,7 +864,12 @@ fn the_messages_own_timestamp_wins() {
         edited(
             &open_wal(&dir),
             &sid_of(&dir),
-            &patched_msg("u-1", "带时刻", Some("agent/main"), 1_234_567),
+            &patched_msg(
+                "u-1",
+                "带时刻",
+                Some(symbio_plugin_api::PRINCIPAL_MAIN),
+                1_234_567,
+            ),
         ),
         "带时刻的编辑",
     );

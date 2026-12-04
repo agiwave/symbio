@@ -12,7 +12,7 @@
 //! 装配层按**部署根**（`Home` / 子智能体的容器树 / 测试装配）构造实例：
 //! [`DriveBinding::bind`] 收根插件、交还该根的唯一实例。事实源在打开那一刻
 //! 就把这份句柄连同会话身份、工作目录一起绑在自己身上，[`DriveTarget`] 直接
-//! 带着事实源句柄交回实现——写口**不再**用「进程级入口 + 按会话 id 反查事实源」，
+//! 带着事实源句柄交回实现——写口**不再**用「进程级入口 + 按智能体 id 反查事实源」，
 //! 子空间会话因此不会落到主根的 store 上。
 //!
 //! ## 为什么返回 future 而不是自己 spawn
@@ -54,18 +54,18 @@ pub struct DriveTarget {
     /// 会话级插件数据目录：由会话插件按自己的唯一布局解析，随驱动目标交回，
     /// 再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录，能力面不得据此开档。
     pub agent_dir: Option<String>,
-    /// 会话主体来源：metadata 的 `agent_id`（空串 = 无绑定主体 ⇒ `agent/main`）。
+    /// 本会话的主体：**地址**（`<scheme>://agent/<名>`），不是裸 id。
     ///
-    /// 由写口在打开会话事实源时取来，`drive_on_new_fact` 据此设 `BOUND_AGENT_ID`——
-    /// **全链路只有这一处设它**，其余执行体只读。`None` = 取不到（拒绝回落主体）。
-    pub bound_agent_id: Option<String>,
-    /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏呈现的唯一安全选项。
+    /// 由写口在打开事实源时按自己的域规则算好，`drive_on_new_fact`
+    /// 据此设 `AGENT_PRINCIPAL`——全链路只有这一处设它，其余执行体只读不解析。
+    /// `None` = 取不到（拒绝回落主体）。
+    pub agent_principal: Option<String>,
+    /// 会话选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
     ///
     /// 与 `workdir` / `agent_id` 同一来源、同一理由：`append` 不携带运行选项，由写口
-    /// 在打开会话事实源时从 metadata 取来；`drive_on_new_fact` 挂进本轮 ctx
-    /// （`SANDBOX_ID`），沙箱句柄按它解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
-    /// 解析链的**唯一实现**在会话侧（`store/layout.rs::resolve_agent_params`）。
-    pub sandbox_id: Option<String>,
+    /// 在打开会话事实源时从 metadata 取来并转成地址；`drive_on_new_fact` 挂进本轮 ctx
+    /// （`SANDBOX_KEY`），沙箱句柄从地址段解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
+    pub sandbox_key: Option<String>,
     /// 存量兼容的审批回退值：无沙箱 / 沙箱未配该项时，`drive_on_new_fact` 用它写
     /// `MODE` / `RISK_LEVEL`。选项栏已不再让用户选这两项。
     pub mode: String,

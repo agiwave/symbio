@@ -26,17 +26,17 @@
  * | 编号  | 规则                                                          | 为什么 |
  * |-------|---------------------------------------------------------------|--------|
  * | E-001 | `PluginMeta::new` 首参必须 == 插件目录名                        | 目录名才是路由前缀（`composite.rs`「目录名 = 实例名」）；首参不参与路由（ 之后它只是**出厂 id**，身份取自 `PLUGIN.yml`），不一致就会让文档写出幽灵路由 |
- * | E-002 | 地址的**前缀**必须是插件目录名（或容器前缀 `worker`）——引用侧与注册侧各判一遍 | 抓「幽灵命名空间」：引用侧 `hooks/...` 是写错了前缀的路径；臂侧 `work/set_workspace`（长在 home 的 `match` 里）是**注册**了一条没有目录的名字。home 是根容器、收到未剥离的路径参数，故它的臂必须以 `home/` 开头；其余插件只会收到剥掉首段后的尾巴，臂写成绝对形 ⇒ 真实地址是 `<自己的目录>/<臂>`，与写它的人想的那条不是一条 |
+ * | E-002 | 地址的**前缀**必须是插件目录名（或容器前缀 `worker`）——引用侧与注册侧各判一遍 | 抓「幽灵命名空间」：引用侧 `hooks/...` 是写错了前缀的路径；注册侧 `work/set_workspace`（长在 home 的 `match` 里）是**注册**了一条没有目录的名字。home 是根容器、收到未剥离的路径参数，故它的分支必须以 `home/` 开头；其余插件只会收到剥掉首段后的尾巴，分支写成绝对形 ⇒ 真实地址是 `<自己的目录>/<分支>`，与写它的人想的那条不是一条 |
  * | E-003 | `route("<字面量>", …)` 一律违规                                | 调用侧的绝对地址必须来自 `crate::routes` 常量，否则改名不会编译失败 |
  * | E-004 | `traverse` 内不得出现 `available_tools` / `available_options` 字面量 | 协议端点只有两个，且必须是常量（`TRAVERSE_AVAILABLE_*`） |
- * | E-005 | 引用的路径必须对应到某条真实 `route` 臂                        | 抓「路径写错一截」：`agent/chat` 少了 `/send` |
+ * | E-005 | 引用的路径必须对应到某条真实 `route` 分支                        | 抓「路径写错一截」：`agent/chat` 少了 `/send` |
  * | E-006 | **权威清单**（`003-ROUTES.md` / `CURRENT.md` / 插件 README）里的路径前缀必须合法 | `hooks/fire` 只出现在文档里，只扫代码的守卫会完整地漏掉它 |
  * | E-007 | 插件不得按**强引用**持有兄弟插件实例（`Arc<dyn Plugin>` 字段）  | 跨插件调用必须经 `ctx.parent()` 走容器；按值持有会绕过地址分发、并在插件重建后钉住旧实例（`telegram` 的 `llm_plugin` 就是这么烂掉的） |
  * | E-008 | 文档里标了 `<!-- vocab:PREFIX_ -->` 的**词表行**必须与代码常量逐字一致 | 闭集的第二份真相常驻文档：`013-vdfs.md` 的 status 行曾一直写 `error`，而代码早已改名为 `failed`——漂移会从文档**流回**代码 |
- * | E-009 | 插件依赖边闭集：**`[dependencies]` 的 `symbio-*` 按身份分档——扩展层只许 `plugin-api` / `providers` / `http`（+ 第三方），控制面（`loop` / `agent`）另许平台 `symbio-platform`**；兄弟插件、`symbio` 宿主门面（只许 dev）、`include!`/`#[path]` 跨 crate、源码 `symbio_plugin_<兄弟>` 一律禁，**测试代码同样判**；没有例外 | 「插件之间互不可见」是架构公理，但它的**载体换过一次而判据没跟**。拆 crate 前兄弟插件是同 crate 的私有模块，`crate::plugins::web` 编得过；拆 crate（）后能让插件互可见的唯一动作是加一行依赖，而旧实现从不读清单 ⇒ 本条曾**静默空转**。现判六条通路：清单闭集（含 `alias = { package }` 改名与 `.workspace = true` 继承两种绕法；扩展层直连 `symbio-platform` 同样红——共享语法走门面的语法臂，``）· 源码裸 `symbio_plugin_<x>` · 旧路径兜底 · `symbio` 宿主门面（`pub use` 全部插件，只许 dev）· `include!`/`#[path]`（不需要依赖也能搬源码）· `symbio-providers` 的三条准入条件（自身不依赖插件 / 不含端口名 / 不含业务事实名）。控制面直连平台的符号量**不记账**（：原 `plugin-agent-sdk` 冻结账与 `agent-retire-audit` 一并退役，其两条单槽登记绊线改住 `facts-boundary-audit` 的 FB-003 / FB-004） |
+ * | E-009 | 插件依赖边闭集：**`[dependencies]` 的 `symbio-*` 按身份分档——扩展层只许 `plugin-api` / `providers` / `http`（+ 第三方），控制面（`loop` / `agent`）另许平台 `symbio-platform`**；兄弟插件、`symbio` 宿主门面（只许 dev）、`include!`/`#[path]` 跨 crate、源码 `symbio_plugin_<兄弟>` 一律禁，**测试代码同样判**；没有例外 | 「插件之间互不可见」是架构公理，但它的**载体换过一次而判据没跟**。拆 crate 前兄弟插件是同 crate 的私有模块，`crate::plugins::web` 编得过；拆 crate（）后能让插件互可见的唯一动作是加一行依赖，而旧实现从不读清单 ⇒ 本条曾**静默空转**。现判六条通路：清单闭集（含 `alias = { package }` 改名与 `.workspace = true` 继承两种绕法；扩展层直连 `symbio-platform` 同样红——共享语法走门面的语法导出，``）· 源码裸 `symbio_plugin_<x>` · 旧路径兜底 · `symbio` 宿主门面（`pub use` 全部插件，只许 dev）· `include!`/`#[path]`（不需要依赖也能搬源码）· `symbio-providers` 的三条准入条件（自身不依赖插件 / 不含端口名 / 不含业务事实名）。控制面直连平台的符号量**不记账**（：原 `plugin-agent-sdk` 冻结账与 `agent-retire-audit` 一并退役，其两条单槽登记绊线改住 `facts-boundary-audit` 的 FB-003 / FB-004） |
  * | E-013 | `crates/symbio-providers/src/orchestrator/**` 的 import 根 ⊆ 闭族（core 端口 / 通用库 / 自身 `super` / owner 声明表 / owner 自己的折叠），**测试同样判** | 驱动器片跨墙只准用 [ §4](../../docs/003-design/001-核心架构.md "DE-001-核心架构") 的闭族通货：宿主机制面 `symbio_platform::sdk::` + 封闭语法 `symbio_platform::kernel::` + 通用库 + crate 根日志/工厂宏 + 本插件自己的模块根。它一旦 import 会话模块（或任何兄弟插件），切片就退回「搬家」：卸载 loop 时编译面仍钉着会话内部类型。E-009 已拦兄弟插件的全部依赖通路（清单 / 源码 / 宿主门面），但拦不住 `crate::providers` / 第三方 crate 这类**族外根**；本条把闭族写成枚举白名单，族外新增必须先回到  §4 论证「它代表哪条事实，或哪个方向的世界端口」 |
- * | E-011 | 纯配置挂载点插件不得手写 `impl VdfsProvider`                    | 「挂载根 = 一份配置文档」的插件（`CONFIG_MOUNT_PLUGINS`）四臂 dispatch 骨架逐字相同，机制侧已提供唯一实现（`symbio_platform::sdk::PluginConfigMount` 的泛型 blanket impl）。手写一份 = 把同一段语义复制出去：四份副本改一条错误文案要改四处，新增插件「记得抄对每条分支」是纯人肉负担。本条与行数棘轮互补——棘轮在**事后**度量规模，本条在**事前**禁止把已收口的语义再摊开 |
- * | E-012 | `ROUTE_*` 常量：**名**去掉前缀后逐字等于**值**的大写，且**值**必须是真实分发目标 | 名字与值分叉 ⇒ 照名字拼出的地址不存在；值不在 `route()` 的臂也不在 `VDFS_OPS` ⇒ 登记的是一条没人能到达的地址（`AGENT_CHAT` 就是这个形态）。E-005 判「引用」不判「定义」，这两条此前无守卫，而 `route.rs` 的文档还声称有 |
+ * | E-011 | 纯配置挂载点插件不得手写 `impl VdfsProvider`                    | 「挂载根 = 一份配置文档」的插件（`CONFIG_MOUNT_PLUGINS`）四动作 dispatch 骨架逐字相同，机制侧已提供唯一实现（`symbio_platform::sdk::PluginConfigMount` 的泛型 blanket impl）。手写一份 = 把同一段语义复制出去：四份副本改一条错误文案要改四处，新增插件「记得抄对每条分支」是纯人肉负担。本条与行数棘轮互补——棘轮在**事后**度量规模，本条在**事前**禁止把已收口的语义再摊开 |
+ * | E-012 | `ROUTE_*` 常量：**名**去掉前缀后逐字等于**值**的大写，且**值**必须是真实分发目标 | 名字与值分叉 ⇒ 照名字拼出的地址不存在；值不在 `route()` 的分支也不在 `VDFS_OPS` ⇒ 登记的是一条没人能到达的地址（`AGENT_CHAT` 就是这个形态）。E-005 判「引用」不判「定义」，这两条此前无守卫，而 `route.rs` 的文档还声称有 |
  * | E-015 | 每份插件 crate 必须有 `README.md`（能力包的自述页） | 它不是一个「可有可无的文档」：`docs/004-ref/006-当前事实表.md` 的插件表有一列直接渲染「有 / **缺**」，而那一列长期挂着六个 `缺` 且没有任何判据会红——手册页缺失是**读者**的失败，不是作者的失败，所以它只能靠机制拦。README 还承载 E-006（路由权威清单）与 AO-005（兄弟插件地址）两处判据的输入面 |
  * | E-014 | 真插件 crate 的**导出根**（`src/lib.rs`）不得有 `pub` 项 | E-009 拦得住「已经依赖」，拦不住「随时可以依赖」：只要 `lib.rs` 还留着一个能用的 `pub` 类型，兄弟插件就有绕过注册机制的直接通路。注册入口是 crate 根的 `submit_object_creator!` 宏，不是 `pub` 项，所以白名单为空；内层私有模块的 `pub fn` 不可达，不算导出 |
  *
@@ -58,7 +58,7 @@
  * ## 地址规则（本脚本的依据）
  *
  * 见 [`crates/symbio-plugin-api/src/routes.rs`](../../crates/symbio-plugin-api/src/routes.rs) 的模块文档：
- * 地址只有「绝对地址」与「相对臂」两种形态，前缀是**插件目录名**，
+ * 地址只有「绝对地址」与「相对地址」两种形态，前缀是**插件目录名**，
  * 路径是 `route()` 的**参数**（随容器剥前缀逐层下传），`traverse` 的 path 参数只有两个合法端点值。
  *
  * ## 已知边界（写清楚，免得把它的绿灯当成证明）
@@ -92,9 +92,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { red, yellow, green, dim } from '../color.mjs'
 import { blankComments, blankTestModules } from '../rust-scan.mjs'
-// 「什么算一条路由臂」「哪些地址能被分发」由 route-facts 单一持有：本脚本与
+// 「什么算一条路由分支」「哪些地址能被分发」由 route-facts 单一持有：本脚本与
 // `facts/current` / `facts/routes-ts` 读的是同一份实现（两份判据各写一遍正则，
-// 就会有一份开始漏掉复合臂而另一份不报）。
+// 就会有一份开始漏掉复合分支而另一份不报）。
 import {
   dispatchableRoutes,
   fnBody,
@@ -251,17 +251,17 @@ function countConstRefs(name, files) {
 
 // ── 动态命名空间：按运行期规则分发，静态无法枚举 → E-005 不判定 ──────────
 //
-// 判据是「该插件的 `route` 有没有静态 `match` 臂」。下面这些插件的分发键来自
+// 判据是「该插件的 `route` 有没有静态 `match` 分支」。下面这些插件的分发键来自
 // 运行期集合（工具名 / 子插件名 / `VDFS_OPS`），因此任何子路径都可能是合法的。
 const DYNAMIC_NAMESPACES = new Set(['local', 'web', 'vdfs', 'composite', 'worker', 'home'])
 
 /**
- * 「运行期分发」的代码特征——`route` 体里没有静态臂，但也不是死路由。
+ * 「运行期分发」的代码特征——`route` 体里没有静态分支，但也不是死路由。
  *
  * - `parse_path(` —— 容器按子插件名分发（`composite`）；
  * - `.find(|t| t.name() ==` —— 按已注册工具名分发（`local` / `web`）；
  * - `normalize_addr(` —— 地址归一后按动作标记分发（`vdfs`：地址在 path，
- *   动作在 `metadata.action`，没有可枚举的静态臂）。
+ *   动作在 `metadata.action`，没有可枚举的静态分支）。
  *
  * 与「恒 `Err`」区分开很重要：把 `local` 判成死路由会让审计立刻失去可信度。
  */
@@ -276,7 +276,7 @@ const crateDirOf = (id) => path.join(PLUGINS_DIR, PLUGIN_CRATE_PREFIX + id)
 /**
  * 纯配置挂载点插件（挂载根下只有一份 `PLUGIN.yml`）——E-011 的适用范围。
  *
- * 这些插件应当实现 `symbio_platform::sdk::PluginConfigMount`（四臂 dispatch 由机制侧提供），
+ * 这些插件应当实现 `symbio_platform::sdk::PluginConfigMount`（四动作 dispatch 由机制侧提供），
  * 而不是各自手写 `impl VdfsProvider`。**名单即「哪些插件的挂载根确实只有一份配置」
  * 的事实表**：新插件两者之一必居其一——要么加进本名单并实现 `PluginConfigMount`，
  * 要么它有资源条（条目 CRUD / 动态子节点），那就不属于这里。
@@ -323,7 +323,7 @@ function discoverPlugins() {
     // `vdfs/actions.rs` 的 `FakeContainer`）与测试用例里的假路径都不该参与判定。
     // 顺序陷阱：`walk` 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs`
     // 之前——不过滤掉它，`indexOf('async fn route(')` 会取到测试里的那个 `route`，
-    // 于是 agent 被误判成「恒 NotFound、零路由臂」。
+    // 于是 agent 被误判成「恒 NotFound、零路由分支」。
     const files = walk(dir, isProdRs)
     const txts = files.map((f) => ({ abs: f, txt: readCode(f) }))
     const implFile = txts.find((t) => t.txt.includes(`impl Plugin for`))
@@ -345,11 +345,11 @@ function discoverPlugins() {
       travBody,
       arms,
       endpoints: travBody ? traverseEndpoints(travBody) : [],
-      // 分派形态：静态 `match` 臂 / 运行期规则 / 恒 `Err`
+      // 分派形态：静态 `match` 分支 / 运行期规则 / 恒 `Err`
       //
-      // 「恒 `Err`」的判据是**既没有臂、也没有运行期分发**——`agent` / `mcp` /
+      // 「恒 `Err`」的判据是**既没有分支、也没有运行期分发**——`agent` / `mcp` /
       // `model` / `setting` 是这一类（`route` 直接返回 `NotFound` 并指路 VDFS）。
-      // `composite` / `local` / `web` / `vdfs` 有臂为零但按运行期集合分发，不是死路由。
+      // `composite` / `local` / `web` / `vdfs` 有分支为零但按运行期集合分发，不是死路由。
       kind: arms.length
         ? 'static'
         : routeBody && DYNAMIC_DISPATCH.test(routeBody)
@@ -404,8 +404,8 @@ for (const p of pluginDirs) {
   if (id) metaIdToDirs.set(id, p.dirName)
 }
 
-// 合法绝对路径集：插件目录名 + 相对臂。
-// `home` 是系统根（不挂在任何前缀下），它的臂已经是全名，原样收。
+// 合法绝对路径集：插件目录名 + 相对地址。
+// `home` 是系统根（不挂在任何前缀下），它的分支已经是全名，原样收。
 const validPaths = new Set()
 for (const p of pluginDirs) {
   for (const arm of p.arms) {
@@ -615,7 +615,7 @@ for (const abs of codeFiles) {
 
     // E-011：纯配置挂载点插件不得手写 `dispatch`
     //
-    // 「挂载根 = 一份配置文档」的插件（见 `symbio_platform::sdk::PluginConfigMount`）四臂
+    // 「挂载根 = 一份配置文档」的插件（见 `symbio_platform::sdk::PluginConfigMount`）四模块
     // dispatch 骨架逐字相同，机制侧已提供**唯一**实现（泛型 blanket impl）。手写
     // 一份就是把同一段语义复制出去——四份副本改一条错误文案要改四处，且新增插件
     // 「记得抄对每条分支」是纯人肉负担。
@@ -635,7 +635,7 @@ for (const abs of codeFiles) {
           rel(abs),
           i + 1,
           '`impl VdfsProvider` —— 纯配置挂载点插件应实现 `PluginConfigMount`，' +
-            '四臂 dispatch 由机制侧提供（见 `symbio_platform::sdk::PluginConfigMount`）',
+            '四动作 dispatch 由机制侧提供（见 `symbio_platform::sdk::PluginConfigMount`）',
         )
       }
     }
@@ -677,30 +677,30 @@ for (const abs of codeFiles) {
         'warning',
         rel(abs),
         i + 1,
-        `\`${lit}\` 不对应任何一条真实 \`route\` 臂（\`${head}\` 插件是静态分派的）`,
+        `\`${lit}\` 不对应任何一条真实 \`route\` 分支（\`${head}\` 插件是静态分派的）`,
       )
     }
   }
 }
 
-// ── E-002（臂侧）：注册处写下的前缀必须与「谁会把它送到这里」一致 ─────────
+// ── E-002（注册侧）：注册处写下的前缀必须与「谁会把它送到这里」一致 ─────────
 //
 // 上面那条 E-002 判的是**引用**：某处写了一条 `hooks/fire`。它必须保守——全仓字面量
 // 里大半是 MIME、JSON-RPC 方法名、shell 候选与模型 id，按形状全量判会产出几十条误报。
 // 代价是「**注册侧**写错前缀」这一半原本无人判：`work/set_workspace` 就长在 home 的
-// `match` 臂里，`work` 既不是插件也没有目录，一路活到文档照抄才被人看见。
-// 本遍只看臂（`route` 的 `match` 左值），语法读 `route-facts` 的同一份实现
-// （`routeArmLines`），所以「什么算一条臂」不会在这里和生成器各有一份定义。
+// `match` 分支里，`work` 既不是插件也没有目录，一路活到文档照抄才被人看见。
+// 本遍只看分支（`route` 的 `match` 左值），语法读 `route-facts` 的同一份实现
+// （`routeArmLines`），所以「什么算一条路由」不会在这里和生成器各有一份定义。
 //
 // 判据分两种，各对应一条分发事实：
 //
-// - **home（根容器）的臂必须以 `home/` 开头**。home 收到的路径参数未经剥离，臂就是
+// - **home（根容器）的分支必须以 `home/` 开头**。home 收到的路径参数未经剥离，分支就是
 //   完整地址 ⇒ 首段不是 `home` 时，那条地址没有任何调用方能到达（或者更坏：首段恰好
-//   是某个兄弟名时，这条臂在 `parse_path` **之前**拦截，把本该转给 worker 子树的路径
+//   是某个兄弟名时，这条路由在 `parse_path` **之前**拦截，把本该转给 worker 子树的路径
 //   吃掉）。
-// - **其余插件的臂不得以插件目录名或容器前缀开头**。容器剥掉首段才转发，这些插件
-//   永远只收到尾巴；臂写成 `agent/stats` 时真实地址是 `<自己的目录>/agent/stats`，
-//   而写它的人想的是 `agent/stats` —— 意图不可达，且生成器会照臂补出一个更长的
+// - **其余插件的分支不得以插件目录名或容器前缀开头**。容器剥掉首段才转发，这些插件
+//   永远只收到尾巴；分支写成 `agent/stats` 时真实地址是 `<自己的目录>/agent/stats`，
+//   而写它的人想的是 `agent/stats` —— 意图不可达，且生成器会照分支补出一个更长的
 //   假地址。
 //
 // 两侧都是注册处的事实，与「前缀 = 目录名」这条地址规则同源；`extractRouteArms` 补
@@ -724,8 +724,8 @@ for (const dirName of dirNames) {
           'error',
           rel(abs),
           i + 1,
-          `根容器 home 的臂 \`${a.arm}\` 首段是 \`${first}\` —— home 收到的是**未剥离**的路径参数，` +
-            `臂就是完整地址：这条前缀不是 \`home\`，没有任何调用方能到达它`,
+          `根容器 home 的分支 \`${a.arm}\` 首段是 \`${first}\` —— home 收到的是**未剥离**的路径参数，` +
+            `分支就是完整地址：这条前缀不是 \`home\`，没有任何调用方能到达它`,
         )
         continue
       }
@@ -736,7 +736,7 @@ for (const dirName of dirNames) {
         'error',
         rel(abs),
         i + 1,
-        `\`${dirName}\` 的臂 \`${a.arm}\` 写成了绝对形 —— 容器剥掉首段才转发，这里只会收到尾巴；` +
+        `\`${dirName}\` 的分支 \`${a.arm}\` 写成了绝对形 —— 容器剥掉首段才转发，这里只会收到尾巴；` +
           `它真正可达的地址是 \`${dirName}/${a.arm}\`，而写它的人想的是 \`${a.arm}\``,
       )
     }
@@ -790,7 +790,7 @@ function pluginIdOfDir(dir) {
  *
  * - 扩展层插件的宿主机制依赖只有 `symbio-plugin-api`（宿主词汇层），另许
  *   `symbio-providers`（外部世界连接原语库）与 `symbio-http`（通用入站线路设施）
- *   这两类不认插件或应用装配的第三方等价库。共享语法由门面的语法臂
+ *   这两类不认插件或应用装配的第三方等价库。共享语法由门面的语法导出
  *   转出，manifest 直连 kernel 等于绕开门面的计件与消费方核对。
  * - 控制面（`loop` / `agent`，DE-026 的影响类）另许 `symbio-platform`：它们按轮的
  *   顺序运行、直接读事件流，源码前缀也按同一身份豁免（HS-001）。平台是一个 crate
@@ -859,7 +859,7 @@ function depNameOf(code) {
         if (!depWhitelistFor(id).has(dep) && !exempted(raw, i, 'E-009')) {
           const why =
             dep === 'symbio-platform'
-              ? `\`${dep}\` 是平台 crate（语法 / 机制 / ABI 形状 / 部署常量），只许控制面（\`loop\` / \`agent\`）直连 —— 扩展层插件经门面的四臂取，直连等于绕开门面的计件与消费方核对`
+              ? `\`${dep}\` 是平台 crate（语法 / 机制 / ABI 形状 / 部署常量），只许控制面（\`loop\` / \`agent\`）直连 —— 扩展层插件经门面的四模块取，直连等于绕开门面的计件与消费方核对`
               : /^symbio-plugin-/.test(dep)
                   ? `\`${dep}\` 是兄弟插件 —— 跨插件调用只能经容器路由（\`ctx.parent()\` → \`parent.route(ctx)\`）+ 地址常量`
                   : `\`${dep}\` 不在插件依赖白名单`
@@ -1504,12 +1504,12 @@ for (const abs of VOCAB_MD_FILES) {
 // ① 名 ↔ 值：`ROUTE_VDFS_WATCH` 的值必须是 `"vdfs/watch"`。名字是调用方
 //    唯一读得见的线索：名字说 A、值说 B 时，读代码的人会照着名字拼出一条不存在的地址，
 //    而编译与测试都不会响。
-// ② 值真实存在：值必须落在 `dispatchableRoutes`（各插件 `route()` 的静态臂）。
+// ② 值真实存在：值必须落在 `dispatchableRoutes`（各插件 `route()` 的静态分支）。
 //    `AGENT_CHAT`（幽灵常量）与 `"agent/chat"`（少一截的真实路由）都以「登记了一条
 //    没人能到达的地址」的形态存在过。E-005 明确**跳过常量定义行**——定义行就是那条地址
 //    的真相源，拿自己判自己必然假阳性——所以值的真实性此前无人看。
 //
-// 动态命名空间（`local/<工具名>`、容器挂载名）静态提不出臂：那样的值必须**逐行豁免并
+// 动态命名空间（`local/<工具名>`、容器挂载名）静态提不出分支：那样的值必须**逐行豁免并
 // 写明运行期来源**，而不是给脚本加一张白名单表——表会让 `local/serch` 这种拼错的工具名
 // 一路静默放行，而拼错工具名恰是这类地址最容易犯的错。
 const ROUTE_MODULE = routeConstPath(repoRoot)
@@ -1533,7 +1533,7 @@ const ROUTE_MODULE = routeConstPath(repoRoot)
         'error',
         rel(ROUTE_MODULE),
         decl.line,
-        `"${decl.value}" 不是任何插件的分发目标：它不在任何插件 \`route()\` 的静态臂里` +
+        `"${decl.value}" 不是任何插件的分发目标：它不在任何插件 \`route()\` 的静态分支里` +
           `（动态分发的地址请写 \`plugin-entry-allow E-012: <运行期来源>\`）`,
       )
     }

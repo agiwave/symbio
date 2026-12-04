@@ -30,8 +30,7 @@ fn agent_node(status: &str, error: Option<&str>) -> VdfsNode {
 #[tokio::test]
 async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_agent_identity(ctx.as_ref(), "current-instance");
-    ctx.set(BOUND_AGENT_ID, "current-agent".to_string());
+    symbio_providers::attach_agent_identity(ctx.as_ref(), "current-agent");
     ctx.set(WORKDIR, "/workspace/current".to_string());
 
     let facts = AgentRunCapability::intent_facts(
@@ -551,7 +550,8 @@ fn relabel_anchors_top_level_assistant_as_tool_response() {
     let principal = node.principal.expect("主体就是身份的那一份写");
     assert_eq!(principal.kind, PrincipalKind::Tool);
     assert_eq!(
-        principal.id, "agent/run",
+        principal.id,
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/run"),
         "族归工具自己（`agent_run` 的合成地址），否则读侧可见域判据当它是子 agent 的第三方私有"
     );
     assert_eq!(

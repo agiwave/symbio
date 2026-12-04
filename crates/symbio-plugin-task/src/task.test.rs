@@ -616,7 +616,10 @@ fn a_spec_without_assign_work_writes_nothing() {
     let view = ready_view(&snap, 9_999, 1);
 
     // 只持 `produce.artifact` 的工人主体：能产物，不能派活。
-    let speaker = trivial_actor_spec("agent/worker");
+    let speaker = trivial_actor_spec(symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        "agent/worker",
+    ));
     assert!(
         ScheduleDecider
             .decide(&speaker, &view, &snap, PRINCIPAL_SCHEDULER, 9_999)
@@ -857,7 +860,8 @@ fn judgement<'a>(args: &'a serde_json::Value, principal: &'a str) -> BeforeReque
 fn role_holders_may_write_the_task_table() {
     let args = serde_json::json!({});
     for agent in ["main", "autonomous", "planner", "arbiter", "verifier"] {
-        let principal = symbio_plugin_api::principal_of(Some(agent));
+        let principal =
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}"));
         assert!(
             matches!(
                 TaskTable.before(&judgement(&args, &principal)),
@@ -868,7 +872,7 @@ fn role_holders_may_write_the_task_table() {
     }
 }
 
-/// 平凡值（无 `AGENT_ID` ⇒ `agent/main`）照常放行——生产里的绝对多数会话是这一形态。
+/// 平凡值（无 `BOUND_AGENT_ID` ⇒ `agent/main`）照常放行——生产里的绝对多数会话是这一形态。
 #[test]
 fn the_trivial_agent_may_write_the_task_table() {
     let args = serde_json::json!({});
@@ -888,7 +892,8 @@ fn the_trivial_agent_may_write_the_task_table() {
 fn producer_only_principals_are_refused_the_task_table() {
     let args = serde_json::json!({});
     for agent in ["worker", "peer-b", "market", "gatekeeper", "reflex"] {
-        let principal = symbio_plugin_api::principal_of(Some(agent));
+        let principal =
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}"));
         let BeforeDecision::Refuse(refusal) = TaskTable.before(&judgement(&args, &principal))
         else {
             panic!("主体 `{principal}` 不持权威，必须被拒");

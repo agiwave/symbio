@@ -116,7 +116,7 @@ closed_set! {
         /// 判决意图（快速档分类）。
         JudgeIntent => "judge.intent",
         /// 发言（一轮的收束格）。首响与追加在同一条通道上，**不按轮次位置分能力**：
-        /// 生产里每次收束都是「本轮尚无收束格」，追加臂从未被派发。
+        /// 生产里每次收束都是「本轮尚无收束格」，追加分支从未被派发。
         Reply => "reply",
         /// 定义工作（任务分解、派活）。
         DefineWork => "define.work",
@@ -396,14 +396,14 @@ impl PermissionMatrix {
     /// 写侧判定（收束闸）：主体能否**收束一轮发言**——运行器落收束格前的判据。
     ///
     /// 只有一个能力 [`Capability::Reply`]：首响与追加是同一条通道上的两种位置，
-    /// 生产里所有收束都在「本轮尚无收束格」的位置（删掉了不可达的追加臂）。
+    /// 生产里所有收束都在「本轮尚无收束格」的位置（删掉了不可达的追加分支）。
     /// 未持有 ⇒ 拒绝入格（fail-closed）。
     pub fn can_reply(&self, principal: &str) -> bool {
         self.can_write(principal, Capability::Reply)
     }
 
     /// 写侧判定（**产物闸**）：主体能否**产生产物**——运行器落 `artifact.added`
-    /// 前的判据（`turn_runner::closure_gate` 的 `ClosureKind::Artifact` 臂）。
+    /// 前的判据（`turn_runner::closure_gate` 的 `ClosureKind::Artifact` 分支）。
     ///
     /// 与 [`Self::can_reply`] 并列而**不是**它的一个分支：
     /// 收束有两条路，谓词各问自己那一项能力。对等主体（`agent:peer-b`）只持

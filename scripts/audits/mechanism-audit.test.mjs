@@ -272,7 +272,7 @@ test('M-008 不误报：带斜杠的无关字符串（词表按成员关系判�
   assert.equal(r.status, 0, r.stdout)
 })
 
-test('M-008 词表来自生成物：后端加一条臂，前端写死它当场红（规则代码不必跟着改）', () => {
+test('M-008 词表来自生成物：后端加一条路由，前端写死它当场红（规则代码不必跟着改）', () => {
   const gen = `export const ROUTE_HOME_RELOAD = 'home/reload'\nexport const ROUTE_ZETA_PING = 'zeta/ping'\n`
   const r = audit({
     ...CLEAN,

@@ -10,7 +10,7 @@
  * |---|---|
  * | LLM 工具 | `CapabilityMeta.description`（模型与前端看到的原文）+ `category` / `risk`（决定它怎么被呈现、审批） |
  * | VDFS 操作 | `VDFS_*` 常量正上方的 `///`（该操作的一句话定义） |
- * | 前端路由 | 插件 `route()` 里那条 `match` 臂正上方的 `///`（该地址的一句话职责） |
+ * | 前端路由 | 插件 `route()` 里那条 `match` 分支正上方的 `///`（该地址的一句话职责） |
  *
  * 所以这里是**提取**不是复述：改一句描述、重跑，矩阵就跟着变；人不用维护任何表格。
  *
@@ -60,14 +60,18 @@ export function vdfsAddrRoot() {
   // 根名可以引用唯一 owner 的常量（如 `symbio_plugin_api::VAP_SCHEME`）：
   // 沿引用到平台地址模块取字面量，仍保证事实只有一处来源。
   const name = value.split('::').pop()
-  const platform = path.resolve(
-    here, '..', '..', 'crates', 'symbio-platform', 'src', 'sdk', 'vdfs', 'address.rs',
-  )
-  const pm = fs.readFileSync(platform, 'utf8').match(
-    new RegExp(`pub const ${name}:\\s*&str\\s*=\\s*"([^"]+)"`),
-  )
-  if (!pm) throw new Error(`cannot resolve VAP_ADDR_ROOT reference ${value}`)
-  return pm[1]
+  // 常量可能住在 `sdk/vdfs/address.rs`（转出处）或 `kernel/vdfs/path.rs`（协议语法的家）：
+  // 两处都看，仍保证事实只有一处来源。
+  for (const platform of [
+    path.resolve(here, '..', '..', 'crates', 'symbio-platform', 'src', 'sdk', 'vdfs', 'address.rs'),
+    path.resolve(here, '..', '..', 'crates', 'symbio-platform', 'src', 'kernel', 'vdfs', 'path.rs'),
+  ]) {
+    const pm = fs.readFileSync(platform, 'utf8').match(
+      new RegExp(`pub const ${name}:\\s*&str\\s*=\\s*"([^"]+)"`),
+    )
+    if (pm) return pm[1]
+  }
+  throw new Error(`cannot resolve VAP_ADDR_ROOT reference ${value}`)
 }
 
 // ---------- 源文件收集 ----------

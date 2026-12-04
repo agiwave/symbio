@@ -17,7 +17,7 @@ use symbio_plugin_api::payload_as;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
-    PortInput, PortOutcome, BOUND_AGENT_ID,
+    PortInput, PortOutcome,
 };
 
 pub struct ChatSendTool {
@@ -74,7 +74,7 @@ impl PortExecutor for ChatSendTool {
         let Some(ctx) = exec.ctx else {
             return missing_caller();
         };
-        port_result(self.run(input.payload, ctx).await)
+        port_result(self.run(input.payload, ctx, exec.source).await)
     }
 }
 
@@ -83,6 +83,7 @@ impl ChatSendTool {
         &self,
         args: Value,
         ctx: Arc<dyn PluginInvokeRequest>,
+        caller: String,
     ) -> Result<Value, PluginError> {
         let plugin = self.plugin.upgrade().ok_or_else(|| {
             PluginError::InternalError("智能体工具的宿主插件已被释放".to_string())
@@ -110,12 +111,14 @@ impl ChatSendTool {
             return Err(PluginError::ValidationError("消息正文不能为空".to_string()));
         }
         // 发送者只能来自运行时：模型参数里没有 principal_id 这一格。
-        let principal = ctx
-            .get(BOUND_AGENT_ID)
-            .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| {
-                PluginError::ValidationError("缺少调用者身份，无法确定发言者".to_string())
-            })?;
+        // 群聊轮的身份是**房间成员**（`agents/assistant` 这一族），随执行上下文带来；
+        // 它不是会话地址段，故走端口字段而不是另设一个裸 id 的上下文键。
+        let principal = caller.trim().to_string();
+        if principal.is_empty() {
+            return Err(PluginError::ValidationError(
+                "缺少调用者身份，无法确定发言者".to_string(),
+            ));
+        }
         let quote = match args.get("quote") {
             None | Some(Value::Null) => None,
             Some(Value::String(value)) if !value.trim().is_empty() => {

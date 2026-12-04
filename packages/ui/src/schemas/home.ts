@@ -1,7 +1,7 @@
 // Corresponding Backend: crates/symbio-plugin-home/src/schemas.rs
 
 /**
- * home 控制面四条臂的载荷契约。
+ * home 控制面四条路由的载荷契约。
  *
  * **命名空间 = 后端模块名**（`home_reload` / `home_get_workspace` /
  * `home_set_workspace` / `home_get_homedir`），**类型名 = 后端结构体名**——那一个

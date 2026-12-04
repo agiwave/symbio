@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct Request {
+    /// 本次轮次属于哪个智能体（线上字段名；id 的合法形态归 agent 域）。
+    ///
+    /// 装配口把它展开成 `AGENT_KEY`（地址 + 存储视图），插件只认地址。会话与智能体
+    /// 合并之后不再有「另绑一个档案」的第二身份，`bound_agent_id` 已删除。
     pub agent_id: Option<String>,
-    /// 可选绑定的 Agent 档案 id（与实例 `agent_id` 区分）。
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bound_agent_id: Option<String>,
     pub message: Option<ChatNode>,
     /// 选定的 Model Provider ID。
     ///
@@ -41,7 +42,7 @@ pub struct Request {
     /// 入站请求的**来源主体**（[DE-001 §12](../../../../../docs/003-design/001-核心架构.md "DE-001-核心架构")
     /// 跨体承诺的「向谁宣告」）。
     ///
-    /// 完整主体名（如 `agent:main`）——**谁把这条消息交进来**。它不是「以谁的身份
+    /// 完整主体地址（如 `agent:main`）——**谁把这条消息交进来**。它不是「以谁的身份
     /// 跑轮」（那是 `agent_id` ⇒ 会话主体），而是「这条入站消息的出处」：轮末
     /// `record_derived` 把它用作 `commitment.*` 的 `to`（本主体向**它**立约）。
     /// `None` = 无来源声明（同机直呼 / 心跳等本机路径）⇒ 落 `PRINCIPAL_USER`，

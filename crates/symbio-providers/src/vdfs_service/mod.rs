@@ -48,8 +48,8 @@ mod single_file;
 pub use dir::DirVdfs;
 pub use memory::MemoryVdfs;
 pub use scope::{
-    adopt_inbound_agent, agent_home, agent_home_root, agent_home_with_work, agent_session_addr,
-    attach_agent_identity, attach_round_providers, attach_scope_providers, ScopeDirVdfs,
+    agent_home, agent_home_root, agent_home_with_work, attach_round_providers,
+    attach_scope_providers, ScopeDirVdfs,
 };
 pub use single_file::SingleFileVdfs;
 

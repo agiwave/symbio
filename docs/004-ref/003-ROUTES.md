@@ -11,9 +11,9 @@ lists: [route-contracts=owner]
 
 > **文档类型：参考（手写）** — 本文是路由的**机制叙述 + 契约表**。
 >
-> - **地址与一句话职责的唯一表是 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")**（从插件 `route` 的 `match` 臂提取，改代码即变）——本文不列第二张地址表。
+> - **地址与一句话职责的唯一表是 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")**（从插件 `route` 的 `match` 分支提取，改代码即变）——本文不列第二张地址表。
 > - **契约表**（下文）：只放只有人知道的事——调用方 / 返回类型 / 备注，以地址为**键**。键必须是 §2.3 里的静态路由（多一个键判红，见 `scripts/facts.test.mjs`）；可以缺（新路由还没人写契约行）。
-> - 改契约只改本文这张表；改地址 = 改代码（`route` 加 `match` 臂 + 臂上一句职责注释）。
+> - 改契约只改本文这张表；改地址 = 改代码（`route` 加 `match` 分支 + 分支上一句职责注释）。
 > - 「仓内无调用方」的口径 = `plugin-entry-audit` 路由表的 `refs=0`（只统计仓内；网关会把外部 `path` 原样转发，故对外 API 天然 `refs=0`——`telegram` 六条即此形态）。
 
 ## 路由契约表
@@ -47,7 +47,7 @@ lists: [route-contracts=owner]
 | `telegram/status` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_status::Response` | 通道运行状态 |
 | `telegram/stop_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | — |
 
-> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 臂，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
+> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
 
 ## 路由语法
 
@@ -82,7 +82,7 @@ lists: [route-contracts=owner]
 
 根插件，自身终结以下路径；其余路径按首段剥离后转发给 `worker`（Composite），未命中的一律兜底转发给 `worker`（源码：`crates/symbio-plugin-home/src/plugin.rs` 的 `route`）。四条静态路由（`home/get_homedir` / `home/get_workspace` / `home/reload` / `home/set_workspace`）的契约见上表。
 
-> **这四条臂全部以 `home/` 开头**（`home` 是系统根、前缀即目录名）：工作区切换与 homedir 管理是同一份 home 自有状态（`PLUGIN.yml` 的 `work` / `homedir` 配置段），故同一条命名空间。它与 `memory` 插件的记忆挂载点（`<根>/memory`）互不相干；`memory` 插件的 `route` 恒 `NotFound`，故不冲突。
+> **这四条路由全部以 `home/` 开头**（`home` 是系统根、前缀即目录名）：工作区切换与 homedir 管理是同一份 home 自有状态（`PLUGIN.yml` 的 `work` / `homedir` 配置段），故同一条命名空间。它与 `memory` 插件的记忆挂载点（`<根>/memory`）互不相干；`memory` 插件的 `route` 恒 `NotFound`，故不冲突。
 
 ---
 
@@ -118,7 +118,7 @@ lists: [route-contracts=owner]
 
 ## Loop 插件（单环驱动器）
 
-**无 `route` 臂**（`route` 恒 `NotFound`）。唯一入口是 VDFS 动作面：
+**无 `route` 分支**（`route` 恒 `NotFound`）。唯一入口是 VDFS 动作面：
 
 | 地址 | 动作 | 调用方 | 返回 |
 |---|---|---|---|
@@ -286,4 +286,4 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 ---
 
-> **维护原则**：新增路由 = 在插件 `route` 加 `match` 臂 + 臂上一句职责注释（地址与职责自动进 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")），契约（调用方 / 返回类型 / 备注）来本文的契约表补一行；删除路由时**只把路径挪进 §退役路由索引**，不在此处写过程叙述。
+> **维护原则**：新增路由 = 在插件 `route` 加 `match` 分支 + 分支上一句职责注释（地址与职责自动进 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")），契约（调用方 / 返回类型 / 备注）来本文的契约表补一行；删除路由时**只把路径挪进 §退役路由索引**，不在此处写过程叙述。

@@ -25,8 +25,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use symbio_plugin_api::{
-    principal_of, production_matrix, Contribution, Contributor, Entity, Event, FactDraft, Settling,
-    Verb, CAP_ASSERT_VERIFICATION,
+    production_matrix, Contribution, Contributor, Entity, Event, FactDraft, Settling, Verb,
+    CAP_ASSERT_VERIFICATION,
 };
 
 use crate::decl::{ledger, EVENT_VERDICT_ASSERTED, OWNER};
@@ -49,8 +49,8 @@ impl Contributor for EliminationVerdicts {
 
     fn contribute(&self, at: &Settling<'_>) -> Vec<Contribution> {
         // 写侧闸：裁决的作者行必须持 `assert.verification`，缺能力一条都不写。
-        let arbiter = principal_of(Some("arbiter"));
-        if !production_matrix().can_write_name(&arbiter, CAP_ASSERT_VERIFICATION) {
+        let arbiter = symbio_plugin_api::PRINCIPAL_ARBITER;
+        if !production_matrix().can_write_name(arbiter, CAP_ASSERT_VERIFICATION) {
             return Vec::new();
         }
         // 读自己的视图：本包就是 owner，直接调折叠函数，不经过 `shared_views` 生成物

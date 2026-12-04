@@ -203,7 +203,10 @@ fn flatten_whole_tree_detaches_run_children_keeps_tool_results() {
 fn flatten_whole_tree_detaches_children_of_user_turn_anchor() {
     let mut user = node("user-1", None);
     user.msg_type = Some(NodeKind::Body);
-    user.principal = Some(Principal::new(PrincipalKind::Person, "person/local"));
+    user.principal = Some(Principal::new(
+        PrincipalKind::Person,
+        symbio_plugin_api::PRINCIPAL_USER,
+    ));
     let mut tree = vec![
         user,
         node("reasoning-1", Some("user-1")),

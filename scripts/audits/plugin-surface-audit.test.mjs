@@ -6,11 +6,11 @@
  *   ⑤ 门面白名单条数超过基线 → exit 1 —— 只许降（HS-002）；
  *   ⑥ 范围读不出（缺 `crates/`）→ exit 2；
  *   ⑦ 门面里有一条扩展层零引用的符号 → exit 1 —— 白名单不许有空转条目（HS-003）；
- *   ⑧ 胶水层的嵌入臂被设为默认 → exit 1，⑨ 不是 `optional` → exit 1 —— 重臂默认必须关（HS-004，）；
- *   ⑩ 门面自己的 manifest 依赖旧 core 的 crate 名 → exit 1 —— 机制臂归零之后把回头路堵死（HS-005，）；
+ *   ⑧ 胶水层的嵌入运行时被设为默认 → exit 1，⑨ 不是 `optional` → exit 1 —— 重依赖默认必须关（HS-004，）；
+ *   ⑩ 门面自己的 manifest 依赖旧 core 的 crate 名 → exit 1 —— 机制条目归零之后把回头路堵死（HS-005，）；
  *   ⑪ 门面模块级转发条数超过基线 → exit 1 —— 一行换 N 条也得在账上有数（HS-006，）；
- *   ⑫ 机制臂块回到门面 → exit 1 —— 判据按**来源分区**读，不靠一条会失灵的块锚点（）；
- *   ⑬ 门面一条 `pub use …::` 都读不到 → exit 1 —— 「0 条机制臂」与「一条都没读到」不许长得一样（）。
+ *   ⑫ 机制条目块回到门面 → exit 1 —— 判据按**来源分区**读，不靠一条会失灵的块锚点（）；
+ *   ⑬ 门面一条 `pub use …::` 都读不到 → exit 1 —— 「0 条机制条目」与「一条都没读到」不许长得一样（）。
  *
  * 插件的 **manifest 依赖边**不在这里判：它只有 `plugin-entry-audit` 的 E-009 一个
  * owner（按身份分档：扩展层 plugin-api / providers，控制面另许 kernel；``）。
@@ -74,7 +74,7 @@ function fixture(plugins) {
   return root
 }
 
-/** 胶水层 `symbio-providers` 的最小 manifest：用来判 HS-004（重臂默认必须关）。 */
+/** 胶水层 `symbio-providers` 的最小 manifest：用来判 HS-004（重依赖默认必须关）。 */
 const PROVIDERS_OK = `[package]
 name = "symbio-providers"
 
@@ -197,7 +197,7 @@ test('⑦ 白名单超基线 ⇒ 红（HS-002 只许降）', () => {
   }
 })
 
-test('⑦b SDK 臂超基线 ⇒ 红（：机制面同进棘轮）', () => {
+test('⑦b SDK 面超基线 ⇒ 红（：机制面同进棘轮）', () => {
   const many = Array.from({ length: SDK_BASELINE + 3 }, (_, i) => `S${i}`)
   const root = fixture({
     // 每一条都有人用（HS-003 不参与本用例），只有条数越界 ⇒ 红只能来自 HS-002。
@@ -213,13 +213,13 @@ test('⑦b SDK 臂超基线 ⇒ 红（：机制面同进棘轮）', () => {
   try {
     const r = runOn(root)
     assert.equal(r.status, 1, r.stdout + r.stderr)
-    assert.match(r.stdout, /机制臂（SDK）/, '报的必须是 SDK 臂越界，不是别的错')
+    assert.match(r.stdout, /机制条目（SDK）/, '报的必须是 SDK 面越界，不是别的错')
   } finally {
     rmTree(root)
   }
 })
 
-test('⑦c SDK 臂恰好等于基线 ⇒ 绿（棘轮不动就没事）', () => {
+test('⑦c SDK 面恰好等于基线 ⇒ 绿（棘轮不动就没事）', () => {
   const many = Array.from({ length: SDK_BASELINE }, (_, i) => `S${i}`)
   const root = fixture({
     'symbio-plugin-fix': {
@@ -273,7 +273,7 @@ test('⑧ 范围读不出 ⇒ exit 2', () => {
   }, { prefix: 'plugin-surface-empty-' })
 })
 
-test('⑩ 胶水层把嵌入臂设为默认 ⇒ 红（HS-004）', () => {
+test('⑩ 胶水层把嵌入运行时设为默认 ⇒ 红（HS-004）', () => {
   const root = fixture({
     'symbio-plugin-fix': {},
     'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
@@ -287,7 +287,7 @@ test('⑩ 胶水层把嵌入臂设为默认 ⇒ 红（HS-004）', () => {
   }
 })
 
-test('⑪ 嵌入臂不是 optional ⇒ 红（HS-004）', () => {
+test('⑪ 嵌入运行时不是 optional ⇒ 红（HS-004）', () => {
   const root = fixture({
     'symbio-plugin-fix': {},
     'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
@@ -301,7 +301,7 @@ test('⑪ 嵌入臂不是 optional ⇒ 红（HS-004）', () => {
   }
 })
 
-test('⑫ 嵌入臂默认关闭 ⇒ 绿（HS-004 的正例）', () => {
+test('⑫ 嵌入运行时默认关闭 ⇒ 绿（HS-004 的正例）', () => {
   const root = fixture({
     'symbio-plugin-fix': {},
     'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
@@ -406,7 +406,7 @@ test('manifest 依赖边不在本脚本判（owner 是 E-009）', () => {
   }
 })
 
-test('readWhitelist 只认机制臂那一个块锚点', () => {
+test('readWhitelist 只认机制条目那一个块锚点', () => {
   // ① 锚点块还在（历史形状）⇒ 逐条读出。这一断言必须走**解析**分支，不能被
   //    `i < 0 → []` 的早退蒙混过关——否则「读不出」与「已经归零」在测试里长得一模一样，
   //    正是  记的空转绿形状（夹具消失，判据扫 0 条，报绿）。
@@ -419,8 +419,8 @@ test('readWhitelist 只认机制臂那一个块锚点', () => {
     rmTree(old)
   }
 
-  // ② 只有 SDK 臂 ⇒ 机制臂归零，返回空清单而不是把 SDK 臂顶上来（ / ）。
-  //    这正是踩过的坑：块锚点被「顺手改成 symbio_sdk」，114 条 SDK 臂当场被当机制臂审。
+  // ② 只有 SDK 面 ⇒ 机制条目归零，返回空清单而不是把 SDK 面顶上来（ / ）。
+  //    这正是踩过的坑：块锚点被「顺手改成 symbio_sdk」，114 条 SDK 面当场被当机制条目审。
   const sdkOnly = fixture({
     'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{\n    PluginDir,\n};\n' },
   })
@@ -449,19 +449,19 @@ test('readGrammar 收齐多个 kernel 分块，且 `as` 取别名', () => {
     },
   })
   try {
-    // 语法臂按来源分块，读的时候必须全收——只读第一块会让多半语法臂逃过 HS-003。
+    // 语法导出按来源分块，读的时候必须全收——只读第一块会让多半语法导出逃过 HS-003。
     assert.deepEqual(readGrammar(root), ['Event', 'Seq', 'VdfsError', 'vdfs_unavailable_reason'])
-    // 机制臂块（旧 core 来源）在夹具里不存在 ⇒ 空清单，不是「读不出」
+    // 机制条目块（旧 core 来源）在夹具里不存在 ⇒ 空清单，不是「读不出」
     assert.deepEqual(readWhitelist(root), [])
   } finally {
     rmTree(root)
   }
 })
 
-test('⑮ 机制臂块回到门面 ⇒ 红（HS-002）：判据靠来源分区，不靠死锚点', () => {
+test('⑮ 机制条目块回到门面 ⇒ 红（HS-002）：判据靠来源分区，不靠死锚点', () => {
   // 这一条是  的正例：旧 core 整棵删掉之后，`BLOCK_START` 式的块锚点再也打不中，
   // HS-002 于是恒读到「0 条」、恒等于基线、恒绿。改判「门面把这些 `pub use` 发给了谁」之后，
-  // 任何一个四臂之外的来源都算机制臂——不需要锚点，写回来就红。
+  // 任何一个四模块之外的来源都算机制条目——不需要锚点，写回来就红。
   const root = fixture({
     'symbio-plugin-fix': { rs: 'use symbio_plugin_api::Event;\npub fn f(_: Event) {}\n' },
     'symbio-plugin-api': {
@@ -477,7 +477,7 @@ test('⑮ 机制臂块回到门面 ⇒ 红（HS-002）：判据靠来源分区�
 })
 
 test('⑯ 门面一条 `pub use …::` 都读不到 ⇒ 读不出即红（）', () => {
-  // 「0 条机制臂」与「一条都没读到」在数字上都是 0。前者是归零，后者是判据失效——
+  // 「0 条机制条目」与「一条都没读到」在数字上都是 0。前者是归零，后者是判据失效——
   // 两者不许长得一样，否则删掉门面内容就能让 HS-002 永久通过。
   const root = fixture({
     'symbio-plugin-fix': {},

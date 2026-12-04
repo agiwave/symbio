@@ -107,7 +107,7 @@ impl McpPlugin {
             .with_order(5)
             .with_icon(r#"<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>"#)
         // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `handle_actions` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 见下方 `handle_actions` 的 stat 分支）——它是挂载点的动态自述，容器
         // 合成根节点时向 provider 发一次 stat 现场取，不进这份同步纯数据
     }
 

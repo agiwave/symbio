@@ -18,9 +18,12 @@ fn principal_for(role: NodeRole) -> symbio_plugin_api::principal::Principal {
     use symbio_plugin_api::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("agent/main"),
+        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy("system/local"),
+        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "system/local",
+        )),
     }
 }
 

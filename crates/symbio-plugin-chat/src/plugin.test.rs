@@ -1039,7 +1039,7 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
         .unwrap();
     let message = json!({
         "id": "m1",
-        "principal": { "id": "agent/main", "title": "助手" },
+        "principal": { "id": symbio_plugin_api::PRINCIPAL_MAIN, "title": "助手" },
         "type": "body",
         "status": "completed",
         "meta": { "tool_call_id": "call-1" },
@@ -1056,7 +1056,10 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
     let items = list_files(&root, &["work.stream"]).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].ext.as_deref(), Some("message"));
-    assert_eq!(items[0].attributes["principal"]["id"], "agent/main");
+    assert_eq!(
+        items[0].attributes["principal"]["id"],
+        symbio_plugin_api::PRINCIPAL_MAIN
+    );
     assert_eq!(items[0].attributes["tool_call_id"], "call-1");
     let stream = stat_file(&root, &["work.stream"]).await.unwrap();
     assert_eq!(stream.ext.as_deref(), Some("stream"));

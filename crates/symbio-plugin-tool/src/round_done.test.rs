@@ -8,7 +8,7 @@ fn request() -> DriveRequest {
     DriveRequest {
         agent_id: "s-1".to_string(),
         provider: None,
-        principal: "agent/main".to_string(),
+        principal: symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
     }
 }
 
@@ -32,7 +32,7 @@ fn row_request<'a>(key: &'a [(String, String)]) -> RowRequest<'a> {
         key,
         anchor: "anchor",
         now_ms: 0,
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         user_seq: 7,
         facts: &[],
         history: &[],

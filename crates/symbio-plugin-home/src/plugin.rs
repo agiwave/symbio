@@ -459,8 +459,8 @@ impl Plugin for HomePlugin {
         match path {
             // 热重载：切换 homedir（可选）并重建全部子插件。
             //
-            // （原先这条臂上方挂的是「资源类别清单由 `vdfs/providers` 下发」——
-            // 那段说的是资源清单的来处，与本臂无关。语义抽取按「紧邻臂的注释」取值，
+            // （原先这条路由上方挂的是「资源类别清单由 `vdfs/providers` 下发」——
+            // 那段说的是资源清单的来处，与本分支无关。语义抽取按「紧邻分支的注释」取值，
             // 挂错在表里会被读成 `home/reload` 的职责，故一并改正。）
             "home/reload" => {
                 let req: home_reload::Request = ctx.payload().unwrap_or_default();

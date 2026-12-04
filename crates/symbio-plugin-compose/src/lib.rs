@@ -7,7 +7,7 @@
 //!
 //! | 文件 | 职责 |
 //! |---|---|
-//! | [`plugin`] | 插件本体：路由臂 `compose` + 模板 / 填表的分派 + 配置文档 |
+//! | [`plugin`] | 插件本体：路由分支 `compose` + 模板 / 填表的分派 + 配置文档 |
 //! | [`debt`] | 生成的行债（`compose-wording-model`，端口 `model.assist`） |
 //! | [`templates`] | 模板表（**数据 + 纯函数**，零 LLM 往返） |
 //! | [`wording`] | 生成请求的**提示词**（不再有 provider 往返） |

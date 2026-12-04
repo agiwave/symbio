@@ -54,7 +54,7 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
         facts,
         vec![
             SandboxFact::new("heartbeat_action", "set"),
-            SandboxFact::new("agent_id", "agent-1"),
+            SandboxFact::new("agent", symbio_providers::agent::agent_uri("agent-1")),
         ]
     );
 
@@ -63,7 +63,7 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
         defaults,
         vec![
             SandboxFact::new("heartbeat_action", "get"),
-            SandboxFact::new("agent_id", "agent-1"),
+            SandboxFact::new("agent", symbio_providers::agent::agent_uri("agent-1")),
         ]
     );
 }

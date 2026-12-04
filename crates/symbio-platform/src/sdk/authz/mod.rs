@@ -24,12 +24,12 @@
 //!
 //! 1. **构造期**：认不出的能力名 ⇒ 拒绝整体构造（`PolicyError`，本 crate 定义），
 //!    降级为**空矩阵**并告警——不是「跳过那一行」，笔误不能变成一条悄悄生效的拒绝；
-//! 2. **写侧**：运行器落格前判（`turn_runner::closure_gate`，按**种类**分两臂）：
+//! 2. **写侧**：运行器落格前判（`turn_runner::closure_gate`，按**种类**分两模块）：
 //!    发言收束（收束格）判 `can_reply`，产物收束
 //!    （`artifact.added`）判 `can_produce_artifact`
 //!    未持有 ⇒ **不落那一格，
 //!    但落一条否定事实** `model.speech.denied{key, kind, why, reason}`
-//!    发言臂下该轮留在未收束态——除非它落过产物格（产物也是「这一轮有事发生」）。
+//!    发言分支下该轮留在未收束态——除非它落过产物格（产物也是「这一轮有事发生」）。
 //!
 //!    **「拒绝 = 不落格」是旧口径，已订正为「拒绝 = 落 `denied` 且不落格」。**
 //!    差别不是记账习惯：不落 `denied` 时，「被拒」与「根本没跑完」在日志上同形，
@@ -67,15 +67,6 @@ use std::sync::{OnceLock, RwLock};
 use crate::sdk::governance::VisScope;
 use crate::sdk::governance::{Capability, PermissionMatrix};
 
-/// id 的**归属段**（`<namespace>/<name>` 的第一段）——不是主体清单，是路由用的地址解析首段。
-///
-/// 「什么地址算哪一族」只在这里回答一次：主体派生（[`principal_of`] 认下已带
-/// 命名空间的地址）与测试面的地址形状判据都读它。归 `authz` 而不是视图层：
-/// 它回答的是主体身份的族属，与视图预算无关（`DE-018` 的  同批归位）。
-pub fn principal_namespace(id: &str) -> Option<&str> {
-    id.split_once('/').map(|(ns, _)| ns)
-}
-
 /// 本机主智能体的身份——**表里那一行的名字**与收束事件的 `actor`
 /// 是同一个常量：授权判定的对象若与实际写入的主体各写一份字符串，两边迟早漂移
 /// 到「判的是 A、写的是 B」而没有任何东西会变红。
@@ -100,13 +91,13 @@ pub use crate::sdk::keys::PRINCIPAL_USER;
 /// 今天写侧闸按会话主体判，不按工具主体判，故这一行是**声明性**的——它把「工具
 /// 是主体」写进表；`plugin::attributed` 会按 kind=Tool 补上这个
 /// principal 值，判据不变。
-pub const PRINCIPAL_TOOL_VDFS_WRITE: &str = "vdfs/write";
+pub const PRINCIPAL_TOOL_VDFS_WRITE: &str = "vap://vdfs/write";
 
 /// **网页取回工具**的身份。
-pub const PRINCIPAL_TOOL_WEB_FETCH: &str = "web/fetch";
+pub const PRINCIPAL_TOOL_WEB_FETCH: &str = "vap://web/fetch";
 
 /// **本地检索工具**的身份。
-pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "local/content_search";
+pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "vap://local/content_search";
 
 /// **压缩器**系统主体——compaction 事件的将来发言方。
 ///
@@ -118,11 +109,11 @@ pub const PRINCIPAL_TOOL_CONTENT_SEARCH: &str = "local/content_search";
 /// 自主发起者的身份（[DE-042 §3](../../../../../docs/003-design/042-自主层与长期目标.md "DE-042-自主层与长期目标")）
 /// ——表里那一行的名字与 `AutonomousInitiator` 四个事件的 `actor` 是同一个常量。
 ///
-/// 与 [`PRINCIPAL_MAIN`] 同理：判定用的主体名与实际写入的主体名各写一份字符串，两边
+/// 与 [`PRINCIPAL_MAIN`] 同理：判定用的主体地址与实际写入的主体地址各写一份字符串，两边
 /// 迟早漂移到「判的是 A、写的是 B」而没有任何东西会变红——**这里尤其致命**，因为这一行
 /// 存在的全部理由就是**少给**（它不持 `reply.*`）；名字对不上，那行就成了一条谁也管不到的
 /// 死记录，而自主行为照旧能冒充用户对话。
-pub const PRINCIPAL_AUTONOMOUS: &str = "agent/autonomous";
+pub const PRINCIPAL_AUTONOMOUS: &str = "vap://agent/autonomous";
 
 /// 会话反射档的身份（`agent/reflex`）——只持 `judge.intent` 的窄行键。
 /// 抢占判定面已删，今天没有 actor 构造这个主体；本行保留为**窄权限的参照行**
@@ -130,7 +121,7 @@ pub const PRINCIPAL_AUTONOMOUS: &str = "agent/autonomous";
 ///
 /// 它同属「少给」一侧：只持 `judge.intent`、不持 `reply.*`（DE-037 §5）——表是权威，
 /// 未登记 = 拒。
-pub const PRINCIPAL_REFLEX: &str = "agent/reflex";
+pub const PRINCIPAL_REFLEX: &str = "vap://agent/reflex";
 
 /// **对等主体**的身份（[DE-038 §3](../../../../../docs/003-design/038-多主体与对等承诺.md "DE-038-多主体与对等承诺")）
 /// ——表里那一行的名字与对等体写事件用的 `actor` 是同一个常量。
@@ -143,7 +134,7 @@ pub const PRINCIPAL_REFLEX: &str = "agent/reflex";
 ///；登记过的行就是它的权威能力集。
 /// DE-038 §3.1 的纪律是：**对等主体出现必须自带窄行同批落地**（同「闸不能晚于
 /// 发起者」）——窄行不是补丁，是它唯一的入口。
-pub const PRINCIPAL_PEER: &str = "agent/peer-b";
+pub const PRINCIPAL_PEER: &str = "vap://agent/peer-b";
 
 /// **市场**的身份（[DE-043 §3](../../../../../docs/003-design/043-多智能体社会.md "DE-043-多智能体社会")）——
 /// 组织形态三角色的第一行，落地。
@@ -154,7 +145,7 @@ pub const PRINCIPAL_PEER: &str = "agent/peer-b";
 ///
 /// 与前三条窄行同形：主体出现必须自带窄行同批落地，未登记的 `agent/market` 会走派生
 /// 拿主智能体整套（含 `reply.*`）——「市场不得冒充主控发言」于是被静默推翻。
-pub const PRINCIPAL_MARKET: &str = "agent/market";
+pub const PRINCIPAL_MARKET: &str = "vap://agent/market";
 
 /// **仲裁者**的身份（[DE-043 §3](../../../../../docs/003-design/043-多智能体社会.md "DE-043-多智能体社会")）——
 /// 组织形态三角色的第二行，落地。
@@ -166,7 +157,7 @@ pub const PRINCIPAL_MARKET: &str = "agent/market";
 ///
 /// 可见域 `public`：仲裁裁决是**集体决策**的产物（DE-043 §1「集体决策 = 多个主体对同一
 /// verdict 的竞争 + 仲裁者」），藏起来的裁决没有仲裁。
-pub const PRINCIPAL_ARBITER: &str = "agent/arbiter";
+pub const PRINCIPAL_ARBITER: &str = "vap://agent/arbiter";
 
 /// **守门者**的身份（[DE-043 §3](../../../../../docs/003-design/043-多智能体社会.md "DE-043-多智能体社会")）——
 /// 组织形态三角色的第三行，落地。
@@ -174,21 +165,21 @@ pub const PRINCIPAL_ARBITER: &str = "agent/arbiter";
 /// 只持 `judge.intent`：准入门槛的权威动作是**判来者意图**，与 [`PRINCIPAL_REFLEX`]
 /// 同款独持先例（判定者不得直接发言）。可见域 `thread_private`：守门判定是判定者自己的
 /// 工作记录（DE-043 §3「public 与 thread_private 并存」的另一半），不是公共域公告。
-pub const PRINCIPAL_GATEKEEPER: &str = "agent/gatekeeper";
+pub const PRINCIPAL_GATEKEEPER: &str = "vap://agent/gatekeeper";
 
 /// **工人**的身份（[DE-032 §3](../../../../../docs/003-design/032-工具调用与产物.md "DE-032-工具调用与产物")）——
 /// S02 worker 行，与执行路径同形落地。
 ///
 /// 只持 `produce.artifact`：工人的权威动作是**产生产物**（`agent_run` 委派链上以产物
 /// 收束的子主体，与对等行同形）。它**没有发言权**（不持 `reply.*`）——「以产物收束」
-/// 的字面含义：这一轮的答话不入格，工具结果入格（收束闸的产物臂）。
+/// 的字面含义：这一轮的答话不入格，工具结果入格（收束闸的产物分支）。
 ///
 /// 与 [`PRINCIPAL_PEER`] 的两点不同，正是它必须**另立一行**的理由：对等体是**图侧**的
 /// 协作方（`scope: root`，与主智能体平级），工人是**树侧**的委派落点（`agent_run` 派生的
 /// 子会话，`scope: child`，受委派上限约束）；对等体经入站消息协作，工人经委派链驱动。
 /// 窄的方向相同（只持产物能力）而角色不同——合并成一行会让「树侧委派」与「图侧协作」
-/// 共享同一个主体名，而两者的驱动路径与上限判据都不同。
-pub const PRINCIPAL_WORKER: &str = "agent/worker";
+/// 共享同一个主体地址，而两者的驱动路径与上限判据都不同。
+pub const PRINCIPAL_WORKER: &str = "vap://agent/worker";
 
 /// **规划者**的身份（[DE-033 §3](../../../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")）——
 /// S03 规划者行，落地（驱动路径的裁决见该任务文档）。
@@ -201,7 +192,7 @@ pub const PRINCIPAL_WORKER: &str = "agent/worker";
 /// ⇒ 判据见 [`crate::sdk::pattern_for_principal`]）——与 DE-033 §3 的 ActorSpec 行 `pattern: decider`
 /// 一致：规划步在该阶的规格里是**规则驱动**的（同 `AutonomousInitiator` 先例），
 /// 不是又一个会说话的会话主体。
-pub const PRINCIPAL_PLANNER: &str = "agent/planner";
+pub const PRINCIPAL_PLANNER: &str = "vap://agent/planner";
 
 /// **验证者**的身份（[DE-033 §3](../../../../../docs/003-design/033-多步任务与返工.md "DE-033-多步任务与返工")）——
 /// S03 验证者行，落地（驱动路径的裁决见该任务文档）。
@@ -214,7 +205,7 @@ pub const PRINCIPAL_PLANNER: &str = "agent/planner";
 ///
 /// 与仲裁行的可见域差异：裁决是**集体决策**的产物（public），验证判定是判定者自己的
 /// 工作记录（thread_private）——与守门行同一条理由。
-pub const PRINCIPAL_VERIFIER: &str = "agent/verifier";
+pub const PRINCIPAL_VERIFIER: &str = "vap://agent/verifier";
 
 /// 本机会话**内容的属主**：`thread_private`（C10 缺省）下「谁能读到」等同于
 /// 「是不是属主」，所以属主取值就是读侧闸的答案。
@@ -356,12 +347,12 @@ static MATRIX: OnceLock<EffectiveMatrix> = OnceLock::new();
 /// 「看见别人的 shared」只能来自部署登记。
 ///
 /// **登记与会话同寿**：
-/// 每条登记都带**登记者**（会话 id），会话删除时随 [`unbind_agent`] 整册回收。
+/// 每条登记都带**登记者**（智能体 id），会话删除时随 [`unbind_agent`] 整册回收。
 /// 同一会话重复登记只替换自己那一条（幂等）；同一主体被多个存活会话登记时取
 /// **最近一次**——收束闸与委派上限的读法不变，变的是行不再比会话活得久。
 type BoundRows = HashMap<String, Vec<Binding>>;
 
-/// 一条绑定：**登记者**（会话 id）与它声明的能力行。
+/// 一条绑定：**登记者**（智能体 id）与它声明的能力行。
 struct Binding {
     holder: String,
     grants: Vec<Capability>,
@@ -430,7 +421,7 @@ pub fn bind_root(agent_id: &str, principal: &str) {
 /// **委派绑定**：`Scope::Child(parent)` 按
 /// **父能力 ∩ 子主体的显式声明**登记——委派不放大权威。
 ///
-/// - `agent_id`：登记者（会话 id）——行随会话创建而来、随删除而去；
+/// - `agent_id`：登记者（智能体 id）——行随会话创建而来、随删除而去；
 /// - `principal`：会话主体（[`request_principal`] 的产出）；
 /// - `from`：父主体（`Scope::Child(parent)` 的 `parent`）。
 ///
@@ -484,7 +475,7 @@ fn bind_inheriting_in(matrix: &EffectiveMatrix, agent_id: &str, principal: &str,
 
 /// **会话结束 ⇒ 登记行回收**：一次删掉该会话登记过的全部行。
 ///
-/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——会话 id 因此是
+/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——智能体 id 因此是
 /// 绑定面的**生命周期单位**，进程级只增不减只属于「会话还活着」的那些行。
 pub fn unbind_agent(agent_id: &str) {
     if agent_id.is_empty() {
@@ -553,42 +544,6 @@ fn insert_binding(map: &mut BoundRows, holder: &str, principal: &str, grants: Ve
         "authz",
         "[governance] 绑定即登记：{principal} ⇒ {granted} 项能力（登记者 {holder}；能力随绑定来，可见域不登记）"
     );
-}
-
-/// 本机会话的**主体派生**（部署事实 → [`PRINCIPAL_MAIN`] 同族的取值点）：
-/// 会话选定了哪个 agent，这轮所有断言就是哪个主体；未选 ⇒ 主智能体。
-///
-/// 判据是 [`principal_namespace`]——
-/// 「什么地址算哪一族」只定义一次；两处各写一个字面量迟早漂移成「判的是 A、写的是 B」。
-///
-/// 平凡值（DE-038 §4）：今天所有会话未选智能体 ⇒ 恒为 `agent/main`，与
-/// [`PRINCIPAL_MAIN`] **逐字一致**（收束事件的 `actor` 取的正是它）。
-pub fn principal_of(agent_id: Option<&str>) -> String {
-    match agent_id.map(str::trim).filter(|s| !s.is_empty()) {
-        None => PRINCIPAL_MAIN.to_string(),
-        // 已是可路由地址 `<ns>/<name>` 的主体名就原样认下——派生点不二次加 namespace。
-        // 未带 namespace 的裸名走 agent 归属（本会话主体一族）；person/tool/system
-        // 三类由调用方给出完整地址（`person/local` / `vdfs/write` / `system/compactor`），
-        // 不会走到这里。
-        Some(id) if principal_namespace(id).is_some() => id.to_string(),
-        Some(id) => format!("agent/{id}"),
-    }
-}
-
-/// 一次**请求上下文**的主体身份——全 crate 唯一读 `ctx[BOUND_AGENT_ID]` 并派生主体名的取值点。
-///
-/// 派生本身是 [`principal_of`]（部署事实的唯一 owner），这里只多一层「从请求上下文取
-/// 那个 id」。写事件的 `actor`、写消息的 `principal`、写侧闸判的对象三者都走它——
-/// 三处各推一次迟早漂移成「判的是 A、写的是 B」。
-///
-/// 为什么住 core 而不留会话插件（ 裁决三 1 组）：
-/// 它是对 core 既有键（`BOUND_AGENT_ID`）的**纯派生函数**，不属于任何一个切片；会话驱动器
-/// 切成独立插件后，
-/// 读侧（`agent/stats`）与写侧隔着 E-009 的插件墙两头都要用，留在任一侧都会变成
-/// 另一条反向引用。
-pub fn request_principal(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> String {
-    use crate::kernel::plugin::PluginInvokeRequestExt;
-    principal_of(ctx.get(crate::sdk::keys::BOUND_AGENT_ID).as_deref())
 }
 
 /// 本机授权矩阵——**该主体当次判定的唯一取表口**（行的形状不变：`(主体, 能力名, 可见域)`，

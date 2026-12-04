@@ -13,4 +13,4 @@ shared_events: task.asserted, task.held, task.opened
 
 # 授权行：调度者只持 `assign.work`——发放的权威动作是派活，
 # 不立任务（`define.work`）、不发言（`reply`）。
-principal_scheduler: scheduler/main|assign.work|thread_private
+principal_scheduler: vap://scheduler/main|assign.work|thread_private

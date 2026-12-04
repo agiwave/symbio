@@ -293,7 +293,7 @@ impl WebPlugin {
     ///
     /// 本插件在 VDFS 上的全部内容 = 一份配置文档（`<根>/web/PLUGIN.yml`）：
     /// 空 path 列 / stat 出这份文档的入口，读写打在 `PLUGIN.yml` 上——与配置挂载点
-    /// 四臂骨架的语义逐字一致，改走「地址 + Action」装配。
+    /// 四动作骨架的语义逐字一致，改走「地址 + Action」装配。
     async fn handle_actions(
         &self,
         path: &str,
@@ -348,10 +348,10 @@ impl WebPlugin {
 
 // ==================== VDFS：配置文档（`<根>/web/PLUGIN.yml`） ====================
 //
-// 本插件在 VDFS 上的全部内容 = 一个配置文档。四臂动作分发在本插件
+// 本插件在 VDFS 上的全部内容 = 一个配置文档。四动作分发在本插件
 // `handle_actions`（route 的 `vdfs.*` 分派）里按契约装配，本处只留挂载点标题。
 
-/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "网络工具";
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_WEB, WebPlugin::build, dyn Plugin);

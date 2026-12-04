@@ -533,8 +533,8 @@ fn config_ctx(caller: Option<VdfsCaller>) -> std::sync::Arc<dyn PluginInvokeRequ
     host
 }
 
-/// owner 插件的 route vdfs 四臂（与 `PluginConfigFile` 文档注释同形）：
-/// 元数据臂（list / stat）全开放，正文臂（read / write）要求管理面调用者。
+/// owner 插件的 route vdfs 四个动作（与 `PluginConfigFile` 文档注释同形）：
+/// 元数据分支（list / stat）全开放，正文分支（read / write）要求管理面调用者。
 async fn config_mount_dispatch(
     mount: &TestConfigMount,
     ctx: &std::sync::Arc<dyn PluginInvokeRequest>,

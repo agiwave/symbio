@@ -1087,10 +1087,10 @@ test('coreChangeParts：判据码与非空当前理由同时给出才算声明',
 // ================= 历史路径别名（平台合并 / 运行时合并之后读历史） =================
 //
 // 合并前提交里的路径永远是旧的：`canonicalPath` 把它们折算回现在的树。最危险的是
-// **差一截**——`src/` 被折成 `<臂>/src/`、`lib.rs` 没折成 `mod.rs`——折算不报错，
+// **差一截**——`src/` 被折成 `<分支>/src/`、`lib.rs` 没折成 `mod.rs`——折算不报错，
 // 只是树匹配全部落空，判据对历史静默失明。
 
-test('canonicalPath：四个平台臂的 lib.rs → mod.rs，src/ 下的文件不多出一层 src', () => {
+test('canonicalPath：四个平台模块的 lib.rs → mod.rs，src/ 下的文件不多出一层 src', () => {
   for (const part of ['kernel', 'sdk', 'contract', 'deploy']) {
     assert.equal(canonicalPath(`crates/symbio-${part}/src/lib.rs`), `crates/symbio-platform/src/${part}/mod.rs`)
     assert.equal(canonicalPath(`crates/symbio-${part}/src/a/b.rs`), `crates/symbio-platform/src/${part}/a/b.rs`)

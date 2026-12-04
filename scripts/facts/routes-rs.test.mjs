@@ -25,7 +25,7 @@ const GEN_FILE = path.join(REPO, "crates", "symbio-plugin-api", "src", "routes.r
 
 const ROUTE_SRC = `async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
     match path.as_str() {
-        // 一条真实臂
+        // 一条真实分支
         "real" => Ok(PluginPayload::default()),
         "nested/deep" => Ok(PluginPayload::default()),
         _ => Err(PluginError::NotFound("x".into())),
@@ -61,7 +61,7 @@ function withRepo(plugins, fn) {
 const manifest = (extra = "") =>
   `plugin_id: alpha\nplugin_assembly: none\n${extra}`;
 
-test('声明 → 绝对地址 + 常量名；说明取注册处 `match` 臂上方的注释', () => {
+test('声明 → 绝对地址 + 常量名；说明取注册处 `match` 分支上方的注释', () => {
   withRepo(
     {
       alpha: {
@@ -78,7 +78,7 @@ test('声明 → 绝对地址 + 常量名；说明取注册处 `match` 臂上方
           ["alpha/real", "ROUTE_ALPHA_REAL"],
         ],
       );
-      assert.equal(routes.find((r) => r.route === "alpha/real").doc, "一条真实臂");
+      assert.equal(routes.find((r) => r.route === "alpha/real").doc, "一条真实分支");
       assert.match(routes.find((r) => r.route === "alpha/nested/deep").doc, /注册处/);
     },
   );
@@ -99,8 +99,8 @@ test('声明了一条 route() 里不存在的地址 ⇒ 抛错（不生成幽灵
 });
 
 test('两个插件声明同一条绝对地址 ⇒ 抛错（一个地址只能有一个 owner）', () => {
-  // home 是根容器：臂本身就是完整地址，因此它能与 alpha 的相对臂撞到同一条绝对地址。
-  // 两个臂都真实存在，冲突只可能来自「同一地址被两个 owner 声明」。
+  // home 是根容器：路由本身就是完整地址，因此它能与 alpha 的相对地址撞到同一条绝对地址。
+  // 两个分支都真实存在，冲突只可能来自「同一地址被两个 owner 声明」。
   const homeSrc = ROUTE_SRC.replace(/"real"|"nested\/deep"/g, '"alpha/real"');
   withRepo(
     {
@@ -119,7 +119,7 @@ test('两个插件声明同一条绝对地址 ⇒ 抛错（一个地址只能有
   );
 });
 
-test('非法相对臂（含 `-` / 首尾斜杠 / `..`）⇒ 抛错', () => {
+test('非法相对地址（含 `-` / 首尾斜杠 / `..`）⇒ 抛错', () => {
   for (const arm of ["weird-arm", "/real", "real/", "../x"]) {
     withRepo(
       {
@@ -129,7 +129,7 @@ test('非法相对臂（含 `-` / 首尾斜杠 / `..`）⇒ 抛错', () => {
         },
       },
       (root) => {
-        assert.throws(() => collectDeclaredRoutes(root), /不是合法相对臂/, `应拒绝 ${arm}`);
+        assert.throws(() => collectDeclaredRoutes(root), /不是合法相对地址/, `应拒绝 ${arm}`);
       },
     );
   }

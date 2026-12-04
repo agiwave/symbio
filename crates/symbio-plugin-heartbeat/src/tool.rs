@@ -16,7 +16,7 @@
 //!
 //! ## 校验留在这里，不留在那里
 //!
-//! 间隔下限与非空提示词是**设置的判据**，不是存储的判据（会话写臂不认识 `heartbeat`
+//! 间隔下限与非空提示词是**设置的判据**，不是存储的判据（会话写路径不认识 `heartbeat`
 //! 的内容）。写进存储的必须已经是合法的配置，否则调度侧要替它兜底，一份数据两个 owner。
 
 use super::plugin::HeartbeatPlugin;
@@ -26,7 +26,6 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     action_call, descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs,
     port_result, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
@@ -59,9 +58,9 @@ impl HeartbeatTool {
     ) -> Vec<SandboxFact> {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("get");
         let mut facts = vec![SandboxFact::new("heartbeat_action", action)];
-        let agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
-        if !agent_id.is_empty() {
-            facts.push(SandboxFact::new("agent_id", agent_id));
+        // 事实值是**智能体地址**（跨插件唯一的身份形态）：本插件不认识「哪一段是智能体 id」。
+        if let Some(addr) = agent_uri(ctx.as_ref()) {
+            facts.push(SandboxFact::new("agent", addr));
         }
         facts
     }
@@ -128,25 +127,20 @@ impl HeartbeatTool {
             PluginError::InternalError("无法取得本作用域的 VDFS 视图".to_string())
         })?;
 
-        let agent_id = {
-            let id = symbio_plugin_api::agent_id_in(ctx.as_ref());
-            if id.trim().is_empty() {
-                return Err(PluginError::ValidationError(
-                    "心跳设置需要会话上下文（agent_id）".to_string(),
-                ));
-            }
-            id
+        let Some(agent) = agent_uri(ctx.as_ref()) else {
+            return Err(PluginError::ValidationError(
+                "心跳设置需要会话上下文（智能体地址）".to_string(),
+            ));
         };
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
 
-        let mut hb =
-            HeartbeatConfig::from_metadata(&read_metadata(&parent, &ctx, &agent_id).await?);
+        let mut hb = HeartbeatConfig::from_metadata(&read_metadata(&parent, &ctx, &agent).await?);
 
         let data = match action {
             // 查看当前配置（未设置过则返回默认值：未启用）
             "get" => json!({
                 "success": true,
-                "agent_id": agent_id,
+                "agent": agent,
                 "heartbeat": hb.view(),
             }),
 
@@ -172,12 +166,12 @@ impl HeartbeatTool {
                     ));
                 }
                 hb.enabled = true;
-                save(&parent, &ctx, &agent_id, &hb).await?;
+                save(&parent, &ctx, &agent, &hb).await?;
 
                 json!({
                     "success": true,
                     "message": "心跳任务已启用（会话空闲达到间隔后自动触发）",
-                    "agent_id": agent_id,
+                    "agent": agent,
                     "heartbeat": hb.view(),
                 })
             }
@@ -185,12 +179,12 @@ impl HeartbeatTool {
             // 停用：配置保留，便于再次 set 启用
             "cancel" => {
                 hb.enabled = false;
-                save(&parent, &ctx, &agent_id, &hb).await?;
+                save(&parent, &ctx, &agent, &hb).await?;
 
                 json!({
                     "success": true,
                     "message": "心跳任务已停用（配置保留，可再次 set 启用）",
-                    "agent_id": agent_id,
+                    "agent": agent,
                     "heartbeat": hb.view(),
                 })
             }
@@ -206,19 +200,20 @@ impl HeartbeatTool {
     }
 }
 
+/// 本请求的**智能体地址**（跨插件唯一的身份形态）；无会话作用域 ⇒ `None`。
+fn agent_uri(ctx: &dyn PluginInvokeRequest) -> Option<String> {
+    symbio_plugin_api::agent_home_of(ctx).map(|home| home.addr().to_string())
+}
+
 /// 读会话的 metadata 整块（`stat` 的 `attributes.metadata`，与清单同一投影口径）。
 async fn read_metadata(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    agent: &str,
 ) -> Result<Value, PluginError> {
-    let resp = action_call(
-        parent,
-        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-        vdfs_stat::ACTION_KEY,
-        ctx,
-    )
-    .await?;
+    // vdfs 入口收**相对地址**：剥方案前缀是通用代数（`strip_vap_scheme`），不涉段语义。
+    let rel = symbio_plugin_api::strip_vap_scheme(agent);
+    let resp = action_call(parent, rel, vdfs_stat::ACTION_KEY, ctx).await?;
     let node =
         payload_as::<VdfsNode>(resp).map_err(|e| PluginError::InternalError(e.to_string()))?;
     Ok(node
@@ -232,13 +227,13 @@ async fn read_metadata(
 async fn save(
     parent: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    agent: &str,
     hb: &HeartbeatConfig,
 ) -> Result<(), PluginError> {
     let body = json!({ "metadata": { "heartbeat": hb.view() } });
     let addr = join_addr(
         &descend_addr("", ""),
-        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
+        symbio_plugin_api::strip_vap_scheme(agent),
     );
     // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
     let mut metadata = json!({ "path": format!("vdfs/{addr}") });
@@ -255,7 +250,7 @@ async fn save(
     }
     action_call(
         parent,
-        &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
+        symbio_plugin_api::strip_vap_scheme(agent),
         vdfs_write::Request {
             content: VdfsContent::text(body.to_string()),
         },

@@ -10,11 +10,11 @@ impl: done
 # Symbio 平台
 
 `symbio-platform` 是插件编译图的最底层，**零工作区内依赖**。它不依赖具体插件、provider、
-runtime 或装配根；一个 crate 内按四个语义臂组织。
+runtime 或装配根；一个 crate 内按四个语义分支组织。
 
-## 四臂职责
+## 四模块职责
 
-| 臂 | 职责 | 不允许 |
+| 模块 | 职责 | 不允许 |
 |---|---|---|
 | `kernel` | 封闭语法、基础原语契约、声明与环求解、VDFS 路径代数、存储平凡基线 | 业务 owner、能力名、插件 id、具体策略 |
 | `contract` | 稳定 ABI、请求 / 响应、线格式与纯 codec | 运行时状态、IO、具体插件状态 |
@@ -34,7 +34,7 @@ sdk ──→ kernel
 deploy：无领域依赖
 ```
 
-平台内部只允许 `sdk → kernel/contract`、`contract → kernel`。四臂同住一个 crate，因此
+平台内部只允许 `sdk → kernel/contract`、`contract → kernel`。四模块同住一个 crate，因此
 方向由 `domain-vocab-audit` 的 V-003 守界，而不是由 cargo 依赖图免费保证。
 
 ## 公开面与消费方

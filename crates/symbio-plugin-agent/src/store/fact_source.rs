@@ -34,7 +34,7 @@ pub(crate) fn remember_storage_dir(dir: &Path) {
 /// 契约实现：一个会话的 `WalStore` + 五方法。
 pub(crate) struct AgentFactSource {
     /// 自引用弱句柄：`append` 踢驱动时把本会话的事实源**原样交回**，
-    /// 不再按会话 id 走开面反查（反查会落到进程级主根的 store 上）。
+    /// 不再按智能体 id 走开面反查（反查会落到进程级主根的 store 上）。
     me: Weak<Self>,
     wal: Arc<WalStore>,
     /// 会话身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
@@ -44,8 +44,9 @@ pub(crate) struct AgentFactSource {
     agent_dir: Option<PathBuf>,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，驱动收口把它带进工具上下文。
     workdir: Option<String>,
-    /// 会话主体来源（metadata 的 `agent_id`）：随驱动目标交回，`append` 不再反查。
-    bound_agent_id: Option<String>,
+    /// 本会话主体：**agent 地址**（打开时由会话元数据里的档案名转成），随驱动目标
+    /// 交回；`append` 不再反查。
+    agent_principal: Option<String>,
     /// 会话运行参数（`mode` / `risk_level` / `provider_id`）：随驱动目标交回，
     /// `append` 不再反查 metadata。
     params: AgentParams,
@@ -88,7 +89,7 @@ impl AgentFactSource {
         agent_id: String,
         agent_dir: Option<PathBuf>,
         workdir: Option<String>,
-        bound_agent_id: Option<String>,
+        agent_principal: Option<String>,
         params: AgentParams,
         agent_scope: Arc<RwLock<Option<symbio_plugin_api::AgentScope>>>,
         source_principal: Arc<RwLock<Option<String>>>,
@@ -104,7 +105,7 @@ impl AgentFactSource {
             agent_id,
             agent_dir,
             workdir,
-            bound_agent_id,
+            agent_principal,
             params,
             agent_scope,
             source_principal,
@@ -120,7 +121,7 @@ impl AgentFactSource {
     /// 工具结果落格之后的**补充折叠**（同步、落在工具结果之后）。
     ///
     /// 为什么触发点在这里：合并消息必须排在工具结果**之后**（本轮的第二次请求
-    /// 才会把它当已有输入）。写臂那一刻落格会插在 `tool_calls` 与结果之间，违反
+    /// 才会把它当已有输入）。写路径那一刻落格会插在 `tool_calls` 与结果之间，违反
     /// 协议顺序；而批次边界没有别的事实时刻——`artifact.added` 就是工具结果本身，
     /// 且它经过本事实源这唯一写口。此处折叠后，环的下一次请求重读事实自然读到。
     ///
@@ -185,13 +186,14 @@ impl FactSource for AgentFactSource {
         // 载体缺失（metadata 读不到）就显式失败——不回落主体；载体在而值为空是
         // 「会话确实没有绑定智能体」，其主体定义就是 `agent/main`。
         let actor = if actor == symbio_platform::kernel::event::OWNER_PRINCIPAL {
-            let Some(agent_id) = self.bound_agent_id.as_deref() else {
+            let Some(principal) = self.agent_principal.as_deref() else {
                 return Err(format!(
-                    "事实归属为 `{}`，但会话主体不可用（metadata 取不到 agent_id；拒绝回落主体）",
+                    "事实归属为 `{}`，但会话主体不可用（取不到主体地址；拒绝回落主体）",
                     symbio_platform::kernel::event::OWNER_PRINCIPAL
                 ));
             };
-            symbio_plugin_api::principal_of(Some(agent_id.trim()))
+            // 打开时算好的主体地址，原样用：这里不解地址、不二次派生。
+            principal.trim().to_string()
         } else {
             actor
         };
@@ -244,39 +246,44 @@ impl FactSource for AgentFactSource {
             {
                 let facts: Arc<dyn FactSource> = this;
                 let scope_now = self.agent_scope.read().ok().and_then(|scope| scope.clone());
-                let target = DriveTarget {
-                    agent_id: self.agent_id.clone(),
-                    workdir: self.workdir.clone(),
-                    agent_dir: self
-                        .agent_dir
-                        .as_ref()
-                        .map(|dir| dir.to_string_lossy().into_owned()),
-                    // 主体是打开时取的；带驱动的事实源必须有它（打开处已校验）。
-                    bound_agent_id: Some(self.bound_agent_id.clone().ok_or_else(|| {
-                        "会话主体不可用：带驱动的事实源缺少 agent_id".to_string()
-                    })?),
-                    sandbox_id: self.params.sandbox_id.clone(),
-                    mode: self.params.mode.clone(),
-                    risk_level: self.params.risk_level.clone(),
-                    provider_id: self.params.provider_id.clone(),
-                    // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
-                    agent_scope: scope_now,
-                    // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
-                    source_principal: self
-                        .source_principal
-                        .read()
-                        .ok()
-                        .and_then(|source| source.clone()),
-                    // 中止信号只取**当前值**（共享格子，见字段文档）。
-                    abort: self
-                        .abort_signal
-                        .read()
-                        .ok()
-                        .and_then(|signal| signal.clone()),
-                    port_bindings: self.port_bindings.clone(),
-                    facts,
-                    sink: self.sink.clone(),
-                };
+                let target =
+                    DriveTarget {
+                        agent_id: self.agent_id.clone(),
+                        workdir: self.workdir.clone(),
+                        agent_dir: self
+                            .agent_dir
+                            .as_ref()
+                            .map(|dir| dir.to_string_lossy().into_owned()),
+                        // 主体是打开时取的；带驱动的事实源必须有它（打开处已校验）。
+                        agent_principal: Some(self.agent_principal.clone().ok_or_else(|| {
+                            "会话主体不可用：带驱动的事实源缺少主体地址".to_string()
+                        })?),
+                        sandbox_key: self
+                            .params
+                            .sandbox_id
+                            .as_deref()
+                            .map(symbio_providers::sandbox_addr),
+                        mode: self.params.mode.clone(),
+                        risk_level: self.params.risk_level.clone(),
+                        provider_id: self.params.provider_id.clone(),
+                        // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
+                        agent_scope: scope_now,
+                        // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
+                        source_principal: self
+                            .source_principal
+                            .read()
+                            .ok()
+                            .and_then(|source| source.clone()),
+                        // 中止信号只取**当前值**（共享格子，见字段文档）。
+                        abort: self
+                            .abort_signal
+                            .read()
+                            .ok()
+                            .and_then(|signal| signal.clone()),
+                        port_bindings: self.port_bindings.clone(),
+                        facts,
+                        sink: self.sink.clone(),
+                    };
                 if let Some(task) = drive.kick(target) {
                     handle.spawn(task);
                 }
@@ -298,7 +305,7 @@ impl FactSource for AgentFactSource {
     }
 }
 
-/// 开面实现：按会话 id 取共享 `AgentStore` 的同一事实源。
+/// 开面实现：按智能体 id 取共享 `AgentStore` 的同一事实源。
 ///
 /// 开面是**装配层的读面**（CLI 投影 / VDFS 读），不承载某个部署根的驱动：
 /// 这里显式交出只读事实源（无驱动、静默出口），写入与开轮不走这条路。

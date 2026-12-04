@@ -20,9 +20,12 @@ fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Pr
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("agent/main"),
+        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy("system/local"),
+        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "system/local",
+        )),
     }
 }
 
@@ -1151,9 +1154,11 @@ async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
     child.metadata["parent_agent_id"] = serde_json::json!("parent-sess");
     store.save_agent(&child).await.expect("子会话落盘失败");
 
+    let parent_principal =
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b");
     assert_eq!(
         delegating_principal_in(&store, &child).await.as_deref(),
-        Some("agent/peer-b"),
+        Some(parent_principal.as_str()),
         "子会话挂**父会话主体**（不是父会话 id，也不是子会话自己的主体）"
     );
 

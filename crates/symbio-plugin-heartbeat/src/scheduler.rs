@@ -15,7 +15,7 @@
 //!
 //! 落格失败（会话正被写 / 无事实源 / 开档失败）都是**暂时的**：留着原锚点、下一个
 //! tick 重试。按整段 `interval_seconds` 推迟等于把一次本可成功的触发白白睡掉。
-//! 失败也**不会**压进队列——写臂在入队之前就把它拒了（收件箱是 FIFO，一条永远跑不起来
+//! 失败也**不会**压进队列——写路径在入队之前就把它拒了（收件箱是 FIFO，一条永远跑不起来
 //! 的队首会把后面的用户消息一起堵死）。
 
 use super::plugin::HeartbeatPlugin;
@@ -130,8 +130,8 @@ pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64
 /// 心跳这一轮要发出去的用户消息：提示词 + 两片 `meta`。
 ///
 /// - `meta.heartbeat = true`：给**前端**区分展示用（这条是自动发的）；
-/// - `meta.trigger = {kind, idle_ms}`：给**会话写臂**就地消费的触发声明
-///   （标记落法）。它由写臂在入队前
+/// - `meta.trigger = {kind, idle_ms}`：给**会话写路径**就地消费的触发声明
+///   （标记落法）。它由写路径在入队前
 ///   折叠成事实源里的四格，**不要求活到转写**——两片各归各的消费者，不合成一个。
 ///
 /// 消息 id 带触发时刻的毫秒（`hb_<aid>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
@@ -244,7 +244,7 @@ impl HeartbeatPlugin {
         }
     }
 
-    /// 开一轮 = 向 `<会话>/inbox` 写一次（写臂负责落格与入队，#4）。
+    /// 开一轮 = 向 `<会话>/inbox` 写一次（写路径负责落格与入队，#4）。
     async fn fire_once(
         &self,
         parent: &Arc<dyn Plugin>,
@@ -256,7 +256,7 @@ impl HeartbeatPlugin {
         let message = trigger_message(&view.id, &hb, idle_ms);
         let body =
             serde_json::to_string(&message).map_err(|e| VdfsError::Internal(e.to_string()))?;
-        // 心跳只是控制面调度器：会话写臂归 worker，直接写本进程的 VDFS 会在 worker
+        // 心跳只是控制面调度器：会话写路径归 worker，直接写本进程的 VDFS 会在 worker
         // 持令牌时拿到 NotTheWriter。先走同一条会话分发桥；没有运行时（单测）仍用
         // 构造期注入的容器句柄兜底（route + `vdfs.write` 契约）。
         let addr = join_addr(

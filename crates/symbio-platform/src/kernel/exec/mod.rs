@@ -344,7 +344,7 @@ impl ExecAbortSignal {
     /// 等到中止（已中止则立即返回）。
     ///
     /// 取代历史上 `wait_for_abort_signal` 的 `select!{ flag 轮询 | cancel | rx }`
-    /// 三臂——`abort()` 已经承担了「唤醒」职责，因此不再需要轮询臂。
+    /// 三条分支——`abort()` 已经承担了「唤醒」职责，因此不再需要轮询分支。
     pub async fn cancelled(&self) {
         self.cancel.cancelled().await;
     }

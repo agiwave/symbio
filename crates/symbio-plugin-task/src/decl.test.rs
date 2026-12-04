@@ -132,7 +132,7 @@ fn the_readyset_report_passes_the_owner_value_through() {
         { "task_id": "b", "seq": 2, "depends_on": ["a"] },
     ], "cap": 2 });
     let ctx = ReportCtx {
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         readable: true,
     };
 

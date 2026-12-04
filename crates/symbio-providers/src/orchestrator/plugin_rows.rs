@@ -29,7 +29,6 @@ use symbio_plugin_api::rows::{
     ask_id, handler_for, RowReply, RowRequest, RowStep, ASK_KIND, PLUGIN_ROW,
 };
 use symbio_plugin_api::FactDraft;
-use symbio_plugin_api::PluginInvokeRequestExt;
 
 use crate::ring::table::DebtRow;
 
@@ -204,7 +203,7 @@ impl PortExecutor for PluginRowExecutor {
                 format!("没有 `{row}` 的行实现"),
             );
         };
-        // 行执行体的主体只从会话载体来（`AGENT_ID` 由开面时唯一设置）。取不到就
+        // 行执行体的主体只从会话载体来（`BOUND_AGENT_ID` 由开面时唯一设置）。取不到就
         // 显式失败——不回落 `agent/main`，也不回落 `"user"`。
         let Some(principal) = agent_principal(&exec) else {
             return PortOutcome::failed(
@@ -288,17 +287,17 @@ fn paused() -> PortOutcome {
     PortOutcome::failed(PortErrorClass::NeedsHuman, "等待模型回执")
 }
 
-/// 行执行体的会话主体：只读开面时唯一设置的 `AGENT_ID` 载体。
+/// 行执行体的会话主体：只读开面时唯一设置的主体地址（`AGENT_PRINCIPAL`）。
 ///
-/// 载体不在（`ctx` 缺失或键未设）就返回 `None`，由调用方显式失败——不交给
-/// `principal_of(None)` 去默认派生 `agent/main`。载体在而值为空 = 会话确实
-/// 没有绑定智能体，其主体定义就是 `agent/main`（`principal_of` 的语义）。
+/// 载体不在（`ctx` 缺失或两个地址键都未设）就返回 `None`，由调用方显式失败——
+/// 不交给 `PRINCIPAL_MAIN` 去默认派生 `agent/main`。
 fn agent_principal(exec: &PortExecContext) -> Option<String> {
-    let agent_id = exec
-        .ctx
+    use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
+    exec.ctx
         .as_deref()
-        .and_then(|ctx| ctx.get(symbio_plugin_api::BOUND_AGENT_ID))?;
-    Some(symbio_plugin_api::principal_of(Some(agent_id.trim())))
+        .and_then(|ctx| ctx.get(symbio_plugin_api::AGENT_PRINCIPAL))
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn row_request<'a>(

@@ -59,10 +59,10 @@ pub(crate) const EVENT_VERDICT_ASSERTED: &str = "verdict.asserted";
 /// 裁决的归属主体：仲裁者（`principal_*` 注册表里已登记的行，`assert.verification`）。
 ///
 /// 这是 `EventDecl::owner` 的第二态——「作者主体 ≠ 会话主体」：写裁决的那一轮可能是
-/// 任一省话，但裁决的签名者恒为仲裁者。装配期会拿它查主体注册表，查不到即拒绝装配
-///；`plugin-api` 门面没有导出 `PRINCIPAL_ARBITER`，本包又不依赖 SDK
-/// （E-009），故取登记表里同一个字面量。
-const VERDICT_AUTHOR: &str = "agent/arbiter";
+/// 任一省话，但裁决的签名者恒为仲裁者。装配期会拿它查主体注册表，查不到即拒绝装配；
+/// 名字取自门面的 [`symbio_plugin_api::PRINCIPAL_ARBITER`]，与授权表、`elimination`
+/// 的写侧闸是同一串地址 —— 三处各写一份字面量迟早漂成「判的是 A、签的是 B」。
+const VERDICT_AUTHOR: &str = symbio_plugin_api::PRINCIPAL_ARBITER;
 
 /// 本包交出的事件格：裁决落 `verdict × asserted`，载荷由 [`crate::elimination`] 给。
 pub(crate) const EVENTS: &[EventDecl] =

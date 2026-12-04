@@ -411,8 +411,9 @@ impl AgentPlugin {
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
         }) {
-            Some(agent) => symbio_plugin_api::principal_of(Some(&agent)),
-            None => symbio_platform::sdk::authz::request_principal(ctx.as_ref()),
+            Some(agent) => symbio_providers::agent::agent_uri(&agent),
+            None => crate::identity::principal_addr_in(ctx.as_ref())
+                .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
         };
         // 能力方贡献的配置键（技能编译开关归 `skill`、就绪集容量归 `task`）
         // 都由 owner 自己读—— 起开关按报表列交值， 起容量在 owner 的

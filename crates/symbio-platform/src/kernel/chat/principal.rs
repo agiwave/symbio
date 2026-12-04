@@ -11,7 +11,7 @@
 //! `is_agent_id` 用命名空间登记表分派（`AGENT_NAMESPACES`），加一族只是登记多一条。
 
 // arch-shape-allow CS-004 tool ×2: 用途=wire 词汇（PrincipalKind::Tool 的序列化词与 legacy 前缀 "tool"）；不是插件引用=这是主体地址协议的既有词汇，与插件目录名无关，内核不因此认识任何插件实现；依据=主体地址协议的 legacy tool 前缀仍在历史事实中出现，删除会让旧日志不可读；登记=2026-11-03
-// arch-shape-allow CS-004 agent ×4: 用途=wire 词汇（PrincipalKind::Agent 序列化词、agent 命名空间与 legacy 主体族）；不是插件引用=这些都是主体地址协议词汇，不引用智能体插件实现；依据=历史消息与委派工具名仍需读侧兼容，删除会改变既有主体身份；登记=2026-12-02
+// arch-shape-allow CS-004 agent ×2: 用途=wire 词汇（PrincipalKind::Agent 序列化词、agent 命名空间与 legacy 主体族）；不是插件引用=这些都是主体地址协议词汇，不引用智能体插件实现；依据=历史消息与委派工具名仍需读侧兼容，删除会改变既有主体身份；登记=2026-12-02
 // arch-shape-allow CS-004 mcp ×2: 用途=wire 词汇（工具地址的 mcp 命名空间与合成前缀）；不是插件引用=这是工具地址协议段，不调用 MCP 插件实现；依据=既有工具主体地址以 mcp 命名空间路由，读侧必须保持稳定；登记=2026-11-30
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -146,7 +146,10 @@ impl Principal {
     pub fn tool_principal(name: &str) -> Principal {
         let name = name.trim();
         if name.is_empty() {
-            return Principal::new(PrincipalKind::Tool, "legacy/unknown");
+            return Principal::new(
+                PrincipalKind::Tool,
+                format!("{}legacy/unknown", crate::kernel::vdfs::VAP_SCHEME),
+            );
         }
         let id = if name.contains('/') {
             name.to_string()
@@ -155,7 +158,7 @@ impl Principal {
         } else if let Some((head, rest)) = name.split_once('_') {
             // 归属命名空间是**部署事实**（各插件 `PLUGIN.yml` 的 `tool_namespace:`，
             // 见 `TOOL_NAMESPACES`）：加一个带工具的插件 = 在自己目录里写一行，
-            // 这里的匹配臂不动。`agent` 不在登记表里——它不是插件，是委派工具名的
+            // 这里的匹配分支不动。`agent` 不在登记表里——它不是插件，是委派工具名的
             // 合成前缀，与 `mcp` / `legacy` 同属拼接规则的产物。
             if !rest.is_empty() && (TOOL_NAMESPACES.contains(&head) || head == "agent") {
                 format!("{head}/{rest}")
@@ -165,7 +168,10 @@ impl Principal {
         } else {
             format!("legacy/{name}")
         };
-        Principal::new(PrincipalKind::Tool, id)
+        Principal::new(
+            PrincipalKind::Tool,
+            format!("{}{id}", crate::kernel::vdfs::VAP_SCHEME),
+        )
     }
 
     /// 从历史 `principal: String` 一次性映射—— 读侧别名的实现点。
@@ -181,7 +187,10 @@ impl Principal {
     ///
     /// 只在一次性读侧别名里用；新写入点直接构造 `Principal` 结构体，
     /// 不走这条映射（构造即定型）。
-    pub fn from_legacy(s: &str) -> Principal {
+    pub fn from_legacy(raw: impl AsRef<str>) -> Principal {
+        use crate::kernel::vdfs::{vdfs_strip_vap_scheme, VAP_SCHEME};
+        // 地址只有一种形态：进来先剥方案前缀，判族按相对地址的第一段，出场补回前缀。
+        let s = vdfs_strip_vap_scheme(raw.as_ref());
         // 新形态：`<ns>/<name>` 已带 namespace。
         if let Some((ns, _)) = s.split_once('/') {
             let kind = match ns {
@@ -196,25 +205,27 @@ impl Principal {
                 // 未登记 ⇒ fail-closed，kind 猜宽不放大权限面。
                 _ => PrincipalKind::Agent,
             };
-            return Principal::new(kind, s);
+            return Principal::new(kind, format!("{VAP_SCHEME}{s}"));
         }
         // 旧形态：`agent:xxx` / `person:xxx` / `tool:xxx` / `system:xxx`（ v1）。
         if let Some((kind_word, name)) = s.split_once(':') {
             let (kind, id) = match kind_word {
-                "person" => (PrincipalKind::Person, s.to_string()),
-                "tool" => (PrincipalKind::Tool, format!("legacy/{name}")),
-                "system" => (PrincipalKind::System, s.to_string()),
+                "person" => (PrincipalKind::Person, format!("{VAP_SCHEME}person/{name}")),
+                "tool" => (PrincipalKind::Tool, format!("{VAP_SCHEME}legacy/{name}")),
+                "system" => (PrincipalKind::System, format!("{VAP_SCHEME}system/{name}")),
                 // agent:xxx → agent/xxx（本机部署的 agent 都住在 agent 命名空间）
-                _ => (PrincipalKind::Agent, format!("agent/{name}")),
+                _ => (PrincipalKind::Agent, format!("{VAP_SCHEME}agent/{name}")),
             };
             return Principal::new(kind, id);
         }
-        // 裸字面量 `user` / 其他未标身份的历史主体名 → Person。
+        // 裸字面量 `user` / 其他未标身份的历史主体地址 → Person。
         if s == "user" {
-            return Principal::new(PrincipalKind::Person, "person/local");
+            // 人的主体地址（`person/local`）：本函数是读侧别名，只做族与形态归一，
+            // 不引 sdk 的主体常量（kernel 不得依赖 sdk 模块，V-003）。
+            return Principal::new(PrincipalKind::Person, format!("{VAP_SCHEME}person/local"));
         }
         // 兜底：当作 agent 一族挂在 agent 下，判据仍可路由（不静默丢）。
-        Principal::new(PrincipalKind::Agent, format!("agent/{s}"))
+        Principal::new(PrincipalKind::Agent, format!("{VAP_SCHEME}agent/{s}"))
     }
 }
 

@@ -15,7 +15,7 @@ import './_selfrun.mjs';
 //
 // ## 场景（三个轮次）
 //
-// - **A 轮 1**（正对照）：`agent/main` 委托一个**不存在**的智能体 ⇒ 工具失败 ⇒
+// - **A 轮 1**（正对照）：`vap://agent/main` 委托一个**不存在**的智能体 ⇒ 工具失败 ⇒
 //   立约 + 违约 ⇒ 声誉 −1 ⇒ 轮末落裁决。这一轮的 `agent_run` **放行**（闸只在
 //   裁决之后才可能拒）——正对照与淘汰同批，缺了它「闸恒拒」也能全绿。
 // - **A 轮 2**：再委托 ⇒ 闸拒（同会话，覆盖层里已有那条撤销）；轮末不再落第二条
@@ -201,12 +201,12 @@ export default defineCase(
         const data = stats.body?.data;
         assert(data, `响应应带 data 载荷（实际: ${JSON.stringify(stats.body)}）`);
         assertEq(
-          data.reputation.by_principal['agent/main']?.score,
+          data.reputation.by_principal['vap://agent/main']?.score,
           -2,
           '两轮各一笔违约 ⇒ 声誉 −2（闸拒的那笔也如实记账）',
         );
         assertEq(
-          data.reputation.by_principal['agent/main']?.broken,
+          data.reputation.by_principal['vap://agent/main']?.broken,
           2,
           '违约两笔',
         );

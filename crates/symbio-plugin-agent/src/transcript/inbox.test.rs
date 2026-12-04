@@ -15,9 +15,12 @@ fn principal_for(role: cm::NodeRole) -> symbio_platform::kernel::chat::principal
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         cm::NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        cm::NodeRole::Assistant => Principal::from_legacy("agent/main"),
+        cm::NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
         cm::NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        cm::NodeRole::System => Principal::from_legacy("system/local"),
+        cm::NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "system/local",
+        )),
     }
 }
 
@@ -118,7 +121,7 @@ async fn cancel_and_clear_only_affect_queued_items() {
 
 /// `run_inbox_turn` 的上下文是**自己造的**：只带目标会话与工作目录。
 ///
-/// 发起者的 `AGENT_ID` 刻意不沿用——跨空间写入时那是发起者自己的会话
+/// 发起者的 `AGENT_KEY` 刻意不沿用——跨空间写入时那是发起者自己的会话
 /// （父会话 → 子智能体空间），沿用会把消息投错会话。这里从**入口**侧验一次：
 /// 入队带 `workdir` 时它会出现在条目上（消费者据此还原请求级上下文）。
 #[tokio::test]
@@ -128,7 +131,6 @@ async fn enqueue_carries_request_params_and_workdir() {
         sandbox_id: Some("strict".to_string()),
         mode: Some("auto".to_string()),
         risk_level: Some("high".to_string()),
-        bound_agent_id: Some("ag1".to_string()),
         ..Default::default()
     };
     let item = p
@@ -143,9 +145,9 @@ async fn enqueue_carries_request_params_and_workdir() {
     assert_eq!(item.params.sandbox_id.as_deref(), Some("strict"));
     assert_eq!(item.params.mode.as_deref(), Some("auto"));
     assert_eq!(item.params.risk_level.as_deref(), Some("high"));
-    assert_eq!(item.params.bound_agent_id.as_deref(), Some("ag1"));
     assert_eq!(item.workdir.as_deref(), Some("C:/w"));
-    // 与"哪条消息发给哪个 Agent"无关的字段不在条目参数里（各只有一个位置）
+    // 与"哪条消息发给哪个 Agent"无关的字段不在条目参数里（各只有一个位置）；
+    // 也不再有第二个「绑定档案」字段——会话与智能体已合并成一个身份。
     assert!(item.params.agent_id.is_none());
     assert!(item.params.message.is_none());
     assert!(item.params.resume.is_none());

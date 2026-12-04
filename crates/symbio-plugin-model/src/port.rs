@@ -27,8 +27,8 @@ use symbio_plugin_api::port::{
 use symbio_plugin_api::text::{default_tokenizer, HeuristicTokenizer, Tokenizer};
 use symbio_plugin_api::{
     llm_short_id, removed_ids, unselected_roots, CapabilityMeta, ClosureReason, Entity, ExecEnv,
-    ExecEventSink, ExecTranscriptWriter, FactDraft, PluginError, PluginInvokeRequestExt,
-    PromptMessage, Verb, EVENT_FAILED, EVENT_RESPONSE,
+    ExecEventSink, ExecTranscriptWriter, FactDraft, PluginError, PromptMessage, Verb, EVENT_FAILED,
+    EVENT_RESPONSE,
 };
 
 use crate::provider::ModelProvider;
@@ -808,25 +808,28 @@ impl PortExecutor for ModelExecutor {
                 }
             }
         };
-        // 收束闸 · 发言臂：主体未持 `reply.*` ⇒ 不落 `chat.assistant.final`。
+        // 收束闸 · 发言分支：主体未持 `reply.*` ⇒ 不落 `chat.assistant.final`。
         // `agent.close-scope` 以它为欠债来源（`Decl.owes.source`），不落它 ⇒ 本轮
         // 派生事实（记忆 / 任务 / 承诺）与 `agent.settled` 都不产生——拒绝要落到
         // 收束层（t73）。答案仍经 `reply` 回给调用方：收束格是记录，不是呈现。
         //
-        // 判的对象取**请求上下文的主体**（`ctx[AGENT_ID]` 的纯派生），与工具端
-        // 同一取值口径；载荷里的 `principal` 是记账字段，不是授权判据。
-        let Some(agent_id) = exec
-            .ctx
-            .as_deref()
-            .and_then(|ctx| ctx.get(symbio_plugin_api::BOUND_AGENT_ID))
-        else {
+        // 判的对象取**请求上下文的主体**（主体地址的纯派生），与工具端同一取值口径；
+        // 载荷里的 `principal` 是记账字段，不是授权判据。
+        let gate_principal = {
+            use symbio_plugin_api::PluginInvokeRequestExt;
+            exec.ctx
+                .as_deref()
+                .and_then(|ctx| ctx.get(symbio_plugin_api::AGENT_PRINCIPAL))
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        let Some(gate_principal) = gate_principal else {
             // 主体缺失就是装配错误：**不回落** `agent/main`，也不回落 `"user"`。
             return PortOutcome::failed(
                 PortErrorClass::NonRetryable,
-                "模型执行体缺少会话主体：装配层未设 BOUND_AGENT_ID（拒绝回落）",
+                "模型执行体缺少会话主体：装配层未设主体地址（拒绝回落）",
             );
         };
-        let gate_principal = symbio_plugin_api::principal_of(Some(agent_id.as_str()));
         let speech_denied = outcome.error.is_none()
             && world_kind == EVENT_CHAT_ASSISTANT_FINAL
             && !symbio_plugin_api::production_matrix().can_reply(&gate_principal);

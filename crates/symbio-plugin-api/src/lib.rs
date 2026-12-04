@@ -1,10 +1,10 @@
 //! 插件 API —— **扩展层插件的唯一宿主依赖**。
 //!
-//! 本 crate 只做两件事：拥有插件间共享的端口与词汇，以及把 `symbio-platform` 四臂中
+//! 本 crate 只做两件事：拥有插件间共享的端口与词汇，以及把 `symbio-platform` 四模块中
 //! 扩展层真正需要的条目逐条转出。门面不是第二实现层，也不转发插件类型或会话状态。
 //!
-//! 平台四臂同住一个 crate：`kernel`（封闭语法与冻结原语）、`contract`（稳定 ABI 与纯
-//! codec）、`sdk`（宿主机制）、`deploy`（生成装配事实）。门面按这四臂计件，白名单只许
+//! 平台四模块同住一个 crate：`kernel`（封闭语法与冻结原语）、`contract`（稳定 ABI 与纯
+//! codec）、`sdk`（宿主机制）、`deploy`（生成装配事实）。门面按这四模块计件，白名单只许
 //! 收窄，每条出口必须有真实扩展消费方；条数与基线由 `plugin-surface-audit` 唯一维护。
 //!
 //! 扩展层插件只写 `symbio_plugin_api::…`，不得直接依赖 `symbio-platform`、兄弟插件或
@@ -78,11 +78,11 @@ pub use symbio_platform::sdk::submit_row;
 // （HS-002）。通配导出会让「插件能看见什么」重新变成不可审的隐式集合。
 //
 // **控制面不在此列**：控制面按影响类运行，可直接依赖平台；把它们压进门面只会逼出
-// 假豁免。装配常量来自平台的 `deploy` 臂，是生成事实，不是能力插件的私事。
+// 假豁免。装配常量来自平台的 `deploy` 分支，是生成事实，不是能力插件的私事。
 pub use symbio_platform::deploy::*;
 
-// ---- 语法臂：平台 kernel 的封闭语法 ----
-// 这一臂是内核本来就有的共享类型（事件 / 视图 / 声明容器 / 能力元数据），按来源计件；
+// ---- 语法导出：平台 kernel 的封闭语法 ----
+// 这一分支是内核本来就有的共享类型（事件 / 视图 / 声明容器 / 能力元数据），按来源计件；
 // 是否进入门面仍要求有真实扩展消费方。
 pub use symbio_platform::contract::dialog::{
     ComposeRequest, DecideOutcome, DecideRequest, DecisionPlan, ParseVerdictRequest, RunSnapshot,
@@ -121,7 +121,7 @@ pub use symbio_platform::kernel::vdfs::{
     VDFS_EXT_ZIP, VDFS_KIND_DIR, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
     VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
-// ---- 契约臂：Action 契约（一动作一模块）----
+// ---- 契约层：Action 契约（一动作一模块）----
 //
 // 动作契约**不再平铺成类型名**：`vdfs.list` 的请求 / 回包 / 标识分别是
 // `vdfs_list::Request` / `vdfs_list::Response` / `vdfs_list::ACTION_KEY`，模块名就是
@@ -145,15 +145,15 @@ pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACH
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
 pub use symbio_platform::contract::model_tools::ProjectToolsRequest;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
-// ---- SDK 臂：平台 SDK 的宿主机制 ----
-// 这一臂只转出扩展层真实需要的机制入口；每条都须有消费方，白名单只许收窄。
+// ---- SDK 面：平台 SDK 的宿主机制 ----
+// 这一分支只转出扩展层真实需要的机制入口；每条都须有消费方，白名单只许收窄。
 #[rustfmt::skip] //：锁定转出块排布，净零搬迁的机械行口径
 pub use symbio_platform::contract::event_bus::{
     event_bus_build_envelope, event_bus_resync_of, event_bus_vdfs_change_of, EVENT_BUS_KIND_SYSTEM,
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, agent_id_in, agent_perms_of, AgentHome, AgentScope, AGENT_KEY, AGENT_PERMS}; // 会话身份三键（id / 目录 / 视图）收成 AGENT_KEY 一键：转出块按净零行锁排布，不因合并而涨行
+#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, agent_perms_of, AgentHome, AgentScope, AGENT_KEY, AGENT_PERMS}; // 会话身份三键（id / 目录 / 视图）收成 AGENT_KEY 一键：转出块按净零行锁排布，不因合并而涨行
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,
@@ -165,9 +165,9 @@ pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, crea
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
-    VdfsCaller, BOUND_AGENT_ID, MODE, PRINCIPAL_SCHEDULER, PRINCIPAL_USER, PROVIDER_ID,
-    REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, TRACE_ID, VDFS_CALLER,
-    VDFS_PARENT_ADDR, WORKDIR,
+    VdfsCaller, AGENT_PRINCIPAL, MODE, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER, PRINCIPAL_USER,
+    PROVIDER_ID, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_KEY, TOOL_CALL_ID, TOOL_NODE_ID, TRACE_ID,
+    VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR,
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};
 pub use symbio_platform::sdk::plugin::{
@@ -195,10 +195,10 @@ pub use symbio_platform::sdk::{
     collectors, plugin_debug, plugin_error, plugin_info, plugin_warn, submit_object_creator,
 };
 
-// ---- 授权判定：SDK 臂的一部分 ----
-// 这些入口只读部署授权表、ActorSpec 与事件流，不认识轮次、幕或判决，因此与其它宿主
-// 机制同属 SDK 臂，按同一白名单基线计件。
+// ---- 授权判定：SDK 面的一部分 ----
+// 只读部署授权表 / ActorSpec / 事件流，不认识轮次与幕；与其它宿主机制同属 SDK 面。
 pub use symbio_platform::sdk::actors::{actor_can_assign_work, commitment_events};
 pub use symbio_platform::sdk::authz::{
-    principal_of, production_matrix, CAP_ASSERT_VERIFICATION, CAP_DEFINE_WORK, PRINCIPAL_AUTONOMOUS,
+    production_matrix, CAP_ASSERT_VERIFICATION, CAP_DEFINE_WORK, PRINCIPAL_ARBITER,
+    PRINCIPAL_AUTONOMOUS,
 };

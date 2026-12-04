@@ -32,6 +32,22 @@ pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
     })
 }
 
+/// 虚拟地址方案前缀：`<scheme>://`，与 `http://` / `file://` 同类。
+///
+/// 字面量住这里（协议语法归 kernel）：sdk 的 `address` 模块从本处转出，插件经
+/// `symbio_plugin_api::VAP_SCHEME` 取。全仓只有这一处写这五个字节。
+pub const VAP_SCHEME: &str = "vap://";
+
+/// 去掉 VAP 方案前缀，返回其后的地址；非 VAP 地址原样返回。
+pub fn vdfs_strip_vap_scheme(value: &str) -> &str {
+    let value = value.trim_start_matches('/');
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with(VAP_SCHEME) {
+        return value[VAP_SCHEME.len()..].trim_start_matches('/');
+    }
+    value
+}
+
 /// 方案前缀（`<scheme>://`）的字节长度；不是 URI 形态时返回 0。
 ///
 /// 方案名按 RFC 3986：字母开头，后续字母 / 数字 / `+` / `-` / `.`。单字母方案

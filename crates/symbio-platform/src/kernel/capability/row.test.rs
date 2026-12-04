@@ -46,7 +46,7 @@ fn a_tool_row_carries_a_snapshot_of_the_meta() {
 
 /// 新族在**声明方**定义：一个 [`CapabilityFamily`] 常量 + 自己的载荷类型。
 ///
-/// 行词汇只按族过滤、按具体类型下转型——内核没有它的枚举臂，这就是「加一族不改
+/// 行词汇只按族过滤、按具体类型下转型——内核没有它的枚举分支，这就是「加一族不改
 /// 内核」的最小证据。
 #[test]
 fn a_family_declared_outside_core_round_trips_its_payload() {

@@ -24,7 +24,7 @@ use crate::kernel::store::{MemoryStore, Store};
 
 use crate::sdk::plugin::effects::FactDraft;
 
-/// 写方主体：完整主体名（如 `person/local` / `agent:main`）。
+/// 写方主体：完整主体地址（如 `person/local` / `agent:main`）。
 pub type Principal = String;
 
 /// 事实（= 内核信封 `Event`）：读面交出的就是入库后的完整事实。

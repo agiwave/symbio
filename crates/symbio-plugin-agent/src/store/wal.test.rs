@@ -22,7 +22,7 @@ use symbio_plugin_api::vocab;
 
 /// 造一条 pending 事件（入库前无 seq；带溯源与正文载荷）。
 fn ev(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) -> Event {
-    Event::pending(id, kind, entity, verb, "agent/main")
+    Event::pending(id, kind, entity, verb, symbio_plugin_api::PRINCIPAL_MAIN)
         .with_produced_by(0)
         .with_payload(serde_json::json!({ "text": text }))
 }
@@ -33,7 +33,7 @@ fn ev(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) 
 /// I2 只查"有没有边"时这是绿的，`provenance_dangling` 上线后它必须红——
 /// 根事件本来就没有上游，正确的写法是**不带边**。
 fn ev_root(id: &str, kind: &str, entity: Entity, verb: Verb, _turn: u64, text: &str) -> Event {
-    Event::pending(id, kind, entity, verb, "agent/main")
+    Event::pending(id, kind, entity, verb, symbio_plugin_api::PRINCIPAL_MAIN)
         .with_payload(serde_json::json!({ "text": text }))
 }
 
@@ -315,7 +315,7 @@ fn memory_store_trivial_value_still_completes_the_loop() {
     assert!(check_all(vocab(), &snapshot).is_empty());
     // 平凡值锚仍是规则模式（零 LLM 也能跑完整闭环）。
     assert_eq!(
-        symbio_plugin_api::testkit::trivial_actor_spec("agent/main").pattern,
+        symbio_plugin_api::testkit::trivial_actor_spec(symbio_plugin_api::PRINCIPAL_MAIN).pattern,
         Pattern::Decider
     );
 }
@@ -965,7 +965,7 @@ fn an_artifact_round_is_complete_after_reopen() {
         EVENT_ARTIFACT_ADDED,
         Entity::Artifact,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "tool": "vdfs_read", "text": "文件内容：hello" }));
     let assistant = Event::pending(
@@ -973,7 +973,7 @@ fn an_artifact_round_is_complete_after_reopen() {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "text": "回显完成",
@@ -1038,7 +1038,7 @@ fn final_without_provenance(round: u64) -> Event {
         symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "text": "答", "status": "completed" }))
 }
@@ -1147,7 +1147,7 @@ fn the_grid_gate_rejects_a_name_that_is_not_on_the_table() {
 
 /// 段四·名字在表上、但**不住在这一格** ⇒ 同一形态，`declared` 给出表上那一格。
 ///
-/// 故意挑一条**同时**缺 `produced_by` 的事件：名字表这一臂排在 I2 之前——坐标错位时
+/// 故意挑一条**同时**缺 `produced_by` 的事件：名字表这一分支排在 I2 之前——坐标错位时
 /// I2 读到的输入本身就是错位的，先判 I2 会把「事件自述矛盾」误报成「缺溯源」。
 #[test]
 fn the_grid_gate_rejects_a_name_claiming_another_cell() {
@@ -1159,7 +1159,7 @@ fn the_grid_gate_rejects_a_name_claiming_another_cell() {
         EVENT_CHAT_ASSISTANT_FINAL,
         given.0,
         given.1,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "text": "答" }));
 
@@ -1185,7 +1185,7 @@ fn the_grid_gate_rejects_a_name_claiming_another_cell() {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_produced_by(0)
     .with_payload(serde_json::json!({ "text": "答" }));
@@ -1277,7 +1277,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
             FIXTURE,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         ))
         .expect_err("表上住 Round/Progressed，自述 Round/Closed 不得入库");
     assert!(
@@ -1302,7 +1302,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
             FIXTURE,
             Entity::Scope,
             Verb::Progressed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         ))
         .expect_err("没有声明格位的名字不得入库");
     assert!(
@@ -1318,7 +1318,7 @@ fn injected_declarations_are_the_grid_the_gate_reads() {
 /// 1. 写闸对 `Domain` **没有任何特判**——它不因为「这是个不认识的领域」而放行或拒绝，
 ///    判据仍是「名字与格位是否同源」。放行的唯一理由是装配表里有那一行。
 /// 2. 格位仍然要逐字对上：声明说 `Domain × Opened`，事件自述 `Domain × Closed` ⇒ 拒。
-///    若闸门对 `Domain` 开了「同实体就放行」的口子，这一臂会静默失效。
+///    若闸门对 `Domain` 开了「同实体就放行」的口子，这一分支会静默失效。
 ///
 /// 反面对照更重要：**同一个名字**换到没有注入声明的实例上 ⇒ `OffGrid { declared: None }`。
 /// 内核不认识 `Domain` 里的任何领域，这正是「加一个领域不改内核」的写侧证据。
@@ -1418,7 +1418,7 @@ fn a_domain_cell_is_gated_like_any_other_declared_cell() {
             FIXTURE,
             Entity::Domain,
             Verb::Opened,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         ))
         .expect_err("没有 owner 声明 ⇒ 内核不认识这个领域，必须拒");
     assert!(

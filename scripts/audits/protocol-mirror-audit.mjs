@@ -122,7 +122,7 @@ const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
 const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
 const READING_TS = 'packages/ui/src/schemas/reading.ts'
-// home 控制面四条臂：后端一份 `schemas.rs`（四个模块），前端一份 `schemas/home.ts`
+// home 控制面四条路由：后端一份 `schemas.rs`（四个模块），前端一份 `schemas/home.ts`
 // （四个同名 namespace）。见 [] 决策 2。
 const HOME_SCHEMAS_RS = 'crates/symbio-plugin-home/src/schemas.rs'
 const HOME_TS = 'packages/ui/src/schemas/home.ts'
@@ -583,7 +583,7 @@ const STRUCT_SETS = [
     rust: { file: READING_RS, struct: 'ReadingPanel' },
     ts: { file: READING_TS, interface: 'ReadingPanel' },
   },
-  // ── home 四条控制面臂的载荷（相应批次 段二 / [] 决策 2）────────────
+  // ── home 四条控制面分支的载荷（相应批次 段二 / [] 决策 2）────────────
   //
   // 这一族**必须**带模块限定：`crates/symbio-plugin-home/src/schemas.rs` 里四个模块各有一个
   // `Response`，不限定就会拿第一个匹配去比四个接口。前端把同名结构体放进**同名

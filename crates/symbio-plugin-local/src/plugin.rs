@@ -393,7 +393,7 @@ impl LocalPlugin {
     ///
     /// 本插件在 VDFS 上的全部内容 = 一份配置文档（`<根>/local/PLUGIN.yml`）：
     /// 空 path 列 / stat 出这份文档的入口，读写打在 `PLUGIN.yml` 上——与配置挂载点
-    /// 四臂骨架的语义逐字一致，改走「地址 + Action」装配。
+    /// 四动作骨架的语义逐字一致，改走「地址 + Action」装配。
     async fn handle_actions(
         &self,
         path: &str,
@@ -451,11 +451,11 @@ impl LocalPlugin {
 // ==================== VDFS：配置文档（`<根>/local/PLUGIN.yml`） ====================
 //
 // 本插件只有配置、没有资源树，因此挂载根的内容恒为「一个配置文件」。
-// 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里；四臂动作分发在本插件
+// 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里；四动作分发在本插件
 // `handle_actions`（route 的 `vdfs.*` 分派）里按契约装配，本处只留挂载点标题与写后副作用。
 // 地址就是**真实文件名** `PLUGIN.yml`——它是插件目录里的一个普通文件。
 
-/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "本地工具";
 
 impl LocalPlugin {

@@ -11,7 +11,7 @@ use symbio_plugin_api::ContextProvider;
 fn request<'a>(recall: Option<&'a RecallFacts<'a>>) -> ContextRequest<'a> {
     ContextRequest {
         request_round: 0,
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         query: Some("上次那份设计"),
         facts: &[],
         recall,
@@ -59,7 +59,7 @@ fn renders_the_turn_opening_reading_from_facts() {
         EVENT_AGENT_RECALL,
         symbio_plugin_api::Entity::Scope,
         symbio_plugin_api::Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     );
     fact.payload = serde_json::json!({
         "degraded": false,
@@ -67,7 +67,7 @@ fn renders_the_turn_opening_reading_from_facts() {
     });
     let req = ContextRequest {
         request_round: 0,
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         query: Some("上次那份设计"),
         facts: &[fact],
         recall: None,

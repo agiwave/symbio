@@ -4435,6 +4435,7 @@ dependencies = [
  "symbio",
  "symbio-platform",
  "symbio-plugin-api",
+ "symbio-providers",
  "symbio-runtime",
  "tokio",
 ]
@@ -4460,6 +4461,7 @@ dependencies = [
  "serde_json",
  "symbio-platform",
  "symbio-plugin-api",
+ "symbio-providers",
  "tempfile",
  "tokio",
  "tokio-util",

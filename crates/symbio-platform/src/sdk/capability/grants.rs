@@ -147,7 +147,7 @@ struct GrantInner {
     call_id: String,
     tool: String,
     args: Value,
-    agent_id: Option<String>,
+    principal: Option<String>,
     policy_binding: Option<PolicyBinding>,
     expires_at: SystemTime,
     consumed: AtomicBool,
@@ -158,7 +158,7 @@ impl ApprovalGrant {
         call_id: impl Into<String>,
         tool: impl Into<String>,
         args: &Value,
-        agent_id: Option<String>,
+        principal: Option<String>,
         policy_binding: Option<PolicyBinding>,
         ttl: Duration,
     ) -> Self {
@@ -171,7 +171,7 @@ impl ApprovalGrant {
                 call_id: call_id.into(),
                 tool: tool.into(),
                 args: bound_args,
-                agent_id,
+                principal,
                 policy_binding,
                 expires_at: SystemTime::now() + ttl,
                 consumed: AtomicBool::new(false),
@@ -188,7 +188,7 @@ impl ApprovalGrant {
         call_id: &str,
         tool: &str,
         args: &Value,
-        agent_id: Option<&str>,
+        principal: Option<&str>,
         policy_binding: Option<&PolicyBinding>,
     ) -> bool {
         let Some(grant) = ctx
@@ -204,7 +204,7 @@ impl ApprovalGrant {
         let valid = grant.inner.call_id == call_id
             && grant.inner.tool == tool
             && grant.inner.args == bound_args
-            && grant.inner.agent_id.as_deref() == agent_id
+            && grant.inner.principal.as_deref() == principal
             && grant.inner.policy_binding.as_ref() == policy_binding
             && SystemTime::now() <= grant.inner.expires_at;
         valid

@@ -6,7 +6,6 @@ use crate::routes::ROUTE_HOOK_FIRE;
 pub use symbio_platform::contract::hook::HookEvent;
 use symbio_platform::contract::hook::HookFireRequest;
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
-use symbio_platform::sdk::agent::agent_id_in;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookOutput {
@@ -53,11 +52,10 @@ pub async fn fire_hook(
         None => return HookOutput::default(),
     };
 
-    let agent_id = agent_id_in(ctx.as_ref());
-
     let hook_ctx = ctx.fork();
+    // 契约只带事件：钩子脚本看的是「发生了什么」，不是「谁在跑」——会话 id 是
+    // agent 域的内部概念，不往跨插件载荷里塞（要身份就传会话地址）。
     let _ = hook_ctx.set_payload(HookFireRequest {
-        agent_id,
         event: event.clone(),
     });
 

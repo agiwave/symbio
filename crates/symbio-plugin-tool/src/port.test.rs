@@ -971,10 +971,8 @@ fn resume_call(
     let mut facts = vec![aliases_fact(aliases)];
     facts.extend(artifacts);
     facts.push(answer.clone());
-    let agent_id = symbio_plugin_api::agent_home_of(ctx.as_ref())
-        .expect("恢复夹具必须有会话")
-        .id()
-        .to_string();
+    // 宿主在入站身份装配时落下的 id 格（`AGENT_ID`）：夹具照抄，不在这里解析地址。
+    let agent_id = ctx.get(symbio_providers::AGENT_ID).unwrap_or_default();
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),

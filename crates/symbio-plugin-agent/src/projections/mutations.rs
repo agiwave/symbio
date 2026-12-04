@@ -99,7 +99,7 @@ impl MessageMutations {
     ///
     /// 两个名字由调用方在构造期交进来（`v.message_edited` / `v.message_removed`，
     /// DE-024 ）：`match` 的三目键从「格子 + 名字常量」改成「格子 + 形参」——
-    /// 匹配臂里放不下变量，故拆成 `verb` 的 `match` 加一层名字判等。
+    /// 匹配分支里放不下变量，故拆成 `verb` 的 `match` 加一层名字判等。
     pub fn collect(events: &[Event], v: &MessageVocab) -> Self {
         let mut edited = HashMap::new();
         for e in events {

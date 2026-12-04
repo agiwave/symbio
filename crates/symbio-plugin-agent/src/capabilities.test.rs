@@ -189,7 +189,7 @@ async fn collection_preserves_request_scoped_host_ports() {
     );
     let parent: Arc<dyn Plugin> = Arc::new(DuplicatePortParent);
 
-    collect_capabilities(Some(&parent), &ctx, None).await;
+    collect_capabilities(Some(&parent), &ctx).await;
 
     let collected = ctx
         .get(symbio_plugin_api::port::PORT_BINDINGS)
@@ -213,7 +213,7 @@ async fn duplicate_port_providers_are_reported_through_the_collection_ctx() {
         symbio_platform::kernel::plugin::PluginSimpleRequest::new(None, None),
     );
     let parent: Arc<dyn Plugin> = Arc::new(DuplicatePortParent);
-    collect_capabilities(Some(&parent), &ctx, None).await;
+    collect_capabilities(Some(&parent), &ctx).await;
 
     // 经 plugin-api 的转出口读（与生产 turn 同一条出口；agent 的 sdk 用法是冻结集）。
     let errors = symbio_plugin_api::capability_take_errors(&ctx).await;

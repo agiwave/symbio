@@ -4,7 +4,7 @@
  * ## 它替掉了什么
  *
  * `Principal::tool_principal` 里曾写死一段 `"vdfs" | "web" | "local" | "agent"`：
- * 加一个带工具插件的命名空间 = 改 `kernel` 的一处 `match` 臂，而**漏改不会报错**——
+ * 加一个带工具插件的命名空间 = 改 `kernel` 的一处 `match` 分支，而**漏改不会报错**——
  * 那个插件的工具响应主体会静默落成 `legacy/<name>`，地址还在、族也对，只是它
  * 不再与授权表里那一行对齐（`vdfs/write` 那行从此没人引用得到）。
  *
@@ -33,7 +33,7 @@ const OUT_REL = "crates/symbio-platform/src/kernel/chat/tool_namespaces.gen.rs";
 const HEADER = `//! 工具主体的命名空间集合 —— **由 \`scripts/facts/tool-namespaces.mjs\` 生成，请勿手改**。
 //!
 //! 事实源：各插件自己目录里的 \`PLUGIN.yml\` 的 \`tool_namespace:\` 行。
-//! 加一个带工具的插件 = 在**自己目录**里写一行；\`kernel\` 的匹配臂不动。
+//! 加一个带工具的插件 = 在**自己目录**里写一行；\`kernel\` 的匹配分支不动。
 //!
 //! 不在这里的三个命名空间：\`mcp\` / \`agent\` / \`legacy\`——它们是工具名拼接规则的
 //! 产物（\`mcp__server__tool\`、\`agent_xxx\`、兜底段），不是部署事实，住 \`principal.rs\`。`;

@@ -63,7 +63,7 @@ fn assistant_turn(round: u64, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "text": text,
@@ -79,7 +79,7 @@ fn artifact(round: u64, tool: &str, text: &str) -> Event {
         EVENT_ARTIFACT_ADDED,
         Entity::Artifact,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "tool": tool, "text": text }))
 }
@@ -187,7 +187,7 @@ fn report(round: u64, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_REPORTED,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "text": text, "tool_rounds": 1, "quiet_ms": 0 }))
 }
@@ -347,7 +347,7 @@ fn snapshot(msgs: &[(&str, &str, &str)]) -> Event {
         symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": messages }))
 }
@@ -447,7 +447,7 @@ fn branch(of: &str, into: &str) -> Event {
         symbio_platform::sdk::test_fixtures::EVENT_SCOPE_BRANCH,
         Entity::Scope,
         Verb::Asserted,
-        "person/local",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({ "of": of, "into": into }))
 }

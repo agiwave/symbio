@@ -14,7 +14,7 @@ use symbio_plugin_api::events::{
 use crate::declarations::{EVENT_AGENT_SETTLED, EVENT_AGENT_TERMINATED};
 
 fn event(id: &str, kind: &str, entity: Entity, verb: Verb, payload: serde_json::Value) -> Event {
-    Event::pending(id, kind, entity, verb, "agent/main").with_payload(payload)
+    Event::pending(id, kind, entity, verb, symbio_plugin_api::PRINCIPAL_MAIN).with_payload(payload)
 }
 
 /// 派发清单：本轮一次调用（wire id 与节点身份**不同**）。
@@ -105,7 +105,7 @@ fn denial() -> Event {
 fn model_request(id: &str, root: Option<&str>) -> Event {
     let mut payload = serde_json::json!({
         "provider": "LMStudio",
-        "principal": "agent/main",
+        "principal": symbio_plugin_api::PRINCIPAL_MAIN,
     });
     if let Some(root) = root {
         payload["root_id"] = serde_json::json!(root);
@@ -363,7 +363,7 @@ fn dispatch_projects_placeholder_immediately() {
             "root_id": "u1",
             "tier": "deep",
             "budget_ms": 600000,
-            "principal": "agent/main",
+            "principal": symbio_plugin_api::PRINCIPAL_MAIN,
         }),
     );
     assert!(watches(&dispatch));
@@ -391,7 +391,7 @@ fn closing_facts_retire_placeholder() {
             EVENT_SCOPE_DISPATCH,
             Entity::Scope,
             Verb::Asserted,
-            serde_json::json!({ "root_id": "u1", "principal": "agent/main" }),
+            serde_json::json!({ "root_id": "u1", "principal": symbio_plugin_api::PRINCIPAL_MAIN }),
         );
         index.frames_for(&dispatch, &wal);
 

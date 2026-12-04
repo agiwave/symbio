@@ -84,7 +84,7 @@ pub struct AgentPlugin {
     /// 共享同一实例（按会话的重入位因此只有一份）。
     drive: OnceLock<Option<Arc<dyn symbio_platform::sdk::drive::DriveEntry>>>,
     /// 指向自身的弱引用：轮收尾的后台任务（[`AgentPlugin::spawn_round_closer`]）
-    /// 要活得比写臂久，必须持有一份 `'static` 的插件句柄，而 `dispatch` 只有 `&self`。
+    /// 要活得比写路径久，必须持有一份 `'static` 的插件句柄，而 `dispatch` 只有 `&self`。
     ///
     /// 装配期在 [`Self::build`] 里登记一次（`Weak` 不延长生命周期，不构成泄漏）；
     /// 直接 `new` 出来的实例（测试）没有它，收尾任务因而只投影、不抽干。

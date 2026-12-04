@@ -40,7 +40,7 @@ fn branch(id: &str, of: &str, into: &str) -> Event {
         EVENT_SCOPE_BRANCH,
         Entity::Scope,
         Verb::Asserted,
-        "person/local",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({ "of": of, "into": into }))
 }
@@ -52,7 +52,7 @@ fn picked(id: &str, selected: &str) -> Event {
         EVENT_SCOPE_BRANCH_SELECTED,
         Entity::Scope,
         Verb::Asserted,
-        "person/local",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({ "selected": selected }))
 }
@@ -193,7 +193,7 @@ fn 一条分支格都没有时列表零改动() {
             "assistant.final",
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )],
     );
     assert!(nodes.iter().all(|n| n.meta.is_none()));

@@ -948,7 +948,7 @@ impl ChatPlugin {
     /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
-    /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识）。各臂与旧
+    /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识）。各分支与旧
     /// `VdfsProvider::dispatch` 逐分支一致，信封换成「契约 + respond」。
     async fn handle_actions(
         &self,

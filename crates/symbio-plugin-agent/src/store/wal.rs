@@ -193,7 +193,7 @@ impl WalInner {
     /// 事实源只判「名字与格位同源」和「声明有没有上游」。
     fn gate(&self, event: &Event, vocab: &Vocab) -> Result<(), AppendError> {
         // **先判名字与格位是否同源，再判事实之间的关系**：坐标本身错位时，
-        // 后面每条判定的输入都是错位的——所以这一臂排在最前，且它不需要任何索引。
+        // 后面每条判定的输入都是错位的——所以这一分支排在最前，且它不需要任何索引。
         // 三份词汇表的取舍顺序见 [`Vocab`]（DE-024 ）。
         let given = (event.entity, event.verb);
         let declared = vocab.cell(&event.kind);

@@ -255,7 +255,7 @@ const RULES = {
   /**
    * M-008 控制面路由名只能取自 `constants/routes.gen.ts`
    *
-   * 那条地址的**注册处**是后端插件 `route()` 里的一条 `match` 臂，前端那份是它的
+   * 那条地址的**注册处**是后端插件 `route()` 里的一条 `match` 分支，前端那份是它的
    * 消费视图。手写常量是第二份真相：它漂移时没有任何测试会红，只在运行期表现为
    * 后端报 `NotFound`，而报错里看不出前端写了个过期的词。
    *
@@ -276,7 +276,7 @@ const RULES = {
       return null
     },
     message:
-      '控制面路由名只能取自 constants/routes.gen.ts（后端 route() 臂的生成物）—— 此处不得写死',
+      '控制面路由名只能取自 constants/routes.gen.ts（后端 route() 分支的生成物）—— 此处不得写死',
   },
   /**
    * M-009 `apps/cli/src` 不得直读业务 `meta` 字段
@@ -390,7 +390,7 @@ auditFiles(
 )
 
 console.log('--- M-008: 控制面路由名只能取自 constants/routes.gen.ts ---')
-// 词表来自生成物本身：后端加一条臂 ⇒ 生成物多一行 ⇒ 前端任何手写同一条地址的地方
+// 词表来自生成物本身：后端加一条路由 ⇒ 生成物多一行 ⇒ 前端任何手写同一条地址的地方
 // 下一次门禁就红。规则代码里因此没有一份路由清单。
 auditFiles(
   `packages/ui/src（不含 constants/routes.gen.ts，词表 ${GEN_ROUTES.size} 条）`,

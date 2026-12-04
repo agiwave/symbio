@@ -6,7 +6,7 @@
 //! 1. **系统提示词**（`CapabilityRow::prompt`）：[`segment`] 拼出的【本智能体】段；
 //! 2. **VDFS 挂载点**（`<根>/setting`）：配置文档本身，用户在设置页 / 该地址上编辑。
 //!
-//! 挂载点是**纯配置挂载点**：四臂 vdfs 动作（list / stat / read / write）由本文件的
+//! 挂载点是**纯配置挂载点**：四个 vdfs 动作（list / stat / read / write）由本文件的
 //! [`SettingPlugin::handle_actions`] 按 route 动作分发（`vdfs.` 前缀 payload key）回答，
 //! 呈现与校验共用 [`PluginConfigFile`]。
 //!
@@ -122,7 +122,7 @@ impl Plugin for SettingPlugin {
         Self::metadata()
     }
 
-    /// 路由入口：`vdfs.` 动作走配置文档四臂，其余无自有协议——本插件的全部内容
+    /// 路由入口：`vdfs.` 动作走配置文档四动作，其余无自有协议——本插件的全部内容
     /// 就是一份配置文档，走 VDFS。
     async fn route(
         self: Arc<Self>,
@@ -161,7 +161,7 @@ impl Plugin for SettingPlugin {
 
 // ==================== VDFS：配置文档（`<根>/setting/PLUGIN.yml`） ====================
 
-/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "智能体";
 
 /// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
@@ -175,7 +175,7 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsE
 }
 
 impl SettingPlugin {
-    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各分支与配置挂载点语义一致。
     async fn handle_actions(
         &self,
         path: &str,

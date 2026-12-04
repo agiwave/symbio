@@ -155,7 +155,10 @@ impl PortExecutor for AssistExecutor {
             // 身份写 `principal`（ / S-014）：`role` 只是存量反序列化落点。
             vec![ChatNode {
                 id: llm_short_id(),
-                principal: Some(Principal::new(PrincipalKind::Person, "person/local")),
+                principal: Some(Principal::new(
+                    PrincipalKind::Person,
+                    symbio_plugin_api::PRINCIPAL_USER,
+                )),
                 content: Some(MessageContent::Text(request.user.clone())),
                 ..Default::default()
             }]
@@ -248,7 +251,10 @@ fn ensure_user_tail(wire: &mut Vec<ChatNode>) {
     if ends_with_agent {
         wire.push(ChatNode {
             id: llm_short_id(),
-            principal: Some(Principal::new(PrincipalKind::Person, "person/local")),
+            principal: Some(Principal::new(
+                PrincipalKind::Person,
+                symbio_plugin_api::PRINCIPAL_USER,
+            )),
             content: Some(MessageContent::Text(
                 "请按 system 指令给出最终答复。".into(),
             )),
@@ -350,12 +356,12 @@ fn transcript_nodes(
     for fact in window {
         let (principal, text) = match fact.kind.as_str() {
             EVENT_USER_MESSAGE => (
-                Principal::new(PrincipalKind::Person, "person/local"),
+                Principal::new(PrincipalKind::Person, symbio_plugin_api::PRINCIPAL_USER),
                 fact.payload.get("text"),
             ),
             EVENT_CHAT_ASSISTANT_FINAL => (
                 // plugin-entry-allow E-005: `agent/main` 是会话主体 id（Principal），不是插件路由地址
-                Principal::new(PrincipalKind::Agent, "agent/main"),
+                Principal::new(PrincipalKind::Agent, symbio_plugin_api::PRINCIPAL_MAIN),
                 fact.payload
                     .get("text")
                     .or_else(|| fact.payload.get("answer")),

@@ -54,7 +54,9 @@ const GOVERNANCE_REL = "crates/symbio-platform/src/sdk/governance/mod.rs";
 const KEY_PREFIX = "principal_";
 
 /** 有常量、但**不入表**的主体——理由见 `keys` 域里 `PRINCIPAL_USER` 的文档。 */
+// 主体就是地址：常量的值带方案前缀，比较一律按去掉前缀的归属/名字判（`NOT_A_ROW` 亦然）。
 const NOT_A_ROW = new Map([["person/local", "用户发言不是权威动作种类，能力表不为它立行"]]);
+const stripScheme = (id) => id.replace(/^[a-z][a-z0-9+.-]*:\/\//, "");
 
 const HEADER = `//! 本机主体清单：\`(主体, 能力名, 可见域)\` —— **由 \`scripts/facts/authz-rows.mjs\` 生成，请勿手改**。
 //!
@@ -138,8 +140,10 @@ export function collectPrincipals(root) {
         );
       }
       const [id, capsRaw, scope] = parts;
-      if (!/^[a-z][a-z0-9_]*\/[a-z][a-z0-9_-]*$/.test(id)) {
-        throw new Error(`${where}：\`${key}\` 的主体 ${JSON.stringify(id)} 不是 \`<namespace>/<name>\` 形态`);
+      // 主体就是地址：允许带方案前缀（`<scheme>://<ns>/<name>`）；不带前缀的相对形态
+      // 也认（历史行与手写行的兼容），两形态在消费侧归一到同一串。
+      if (!/^(?:[a-z][a-z0-9+.-]*:\/\/)?[a-z][a-z0-9_]*\/[a-z][a-z0-9_-]*$/.test(id)) {
+        throw new Error(`${where}：\`${key}\` 的主体 ${JSON.stringify(id)} 不是 \`<scheme>://<namespace>/<name>\` 形态`);
       }
       const caps = capsRaw.split("+").map((s) => s.trim()).filter(Boolean);
       if (caps.length === 0) throw new Error(`${where}：\`${key}\` 一项能力都没声明——空行等于「什么都不许」，请写明意图`);
@@ -165,7 +169,7 @@ export function collectPrincipals(root) {
 
   // 双向核对：常量 ⇄ 行。少一条是多出来的常量，多一条是没人能引用的主体。
   for (const id of consts.keys()) {
-    if (NOT_A_ROW.has(id) || seen.has(id)) continue;
+    if (NOT_A_ROW.has(stripScheme(id)) || seen.has(id)) continue;
     throw new Error(
       `\`${AUTHZ_MOD_REL}\` 的常量 ${id} 没有对应的 \`principal_*\` 行——` +
         "声明了主体却没给授权（或是行被删了而常量还在）",

@@ -48,7 +48,7 @@ use symbio_platform::sdk::drive::{
     declared_drive_entry, DriveBinding, DriveBindingDecl, DriveEntry, DriveTarget,
 };
 use symbio_platform::sdk::keys::{
-    VdfsCaller, BOUND_AGENT_ID, MODE, RISK_LEVEL, SANDBOX_ID, SOURCE_PRINCIPAL, VDFS_CALLER,
+    VdfsCaller, AGENT_PRINCIPAL, MODE, RISK_LEVEL, SANDBOX_KEY, SOURCE_PRINCIPAL, VDFS_CALLER,
     WORKDIR,
 };
 use symbio_platform::sdk::plugin::fact_source::{
@@ -71,14 +71,14 @@ pub struct FactWorld<'a> {
     pub workdir: &'a str,
     /// 会话级插件数据目录：由会话插件随驱动目标交回，装配在这里挂进 ctx。
     pub agent_dir: Option<&'a str>,
-    /// 会话主体来源（metadata 的 `agent_id`，空串 = 无绑定主体）。
-    /// 由装配层随事实源带入，`drive_on_new_fact` 只在这里设一次 `AGENT_ID`。
-    pub bound_agent_id: &'a str,
-    /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏呈现的唯一安全选项。
+    /// 本会话主体：**主体地址**（`agent/<名>` 一族），不是地址也不是裸 id。
+    /// 由装配层随事实源带入，`drive_on_new_fact` 只在这里设一次 `AGENT_PRINCIPAL`。
+    pub agent_principal: &'a str,
+    /// 会话选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
     ///
-    /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_ID`），
-    /// 沙箱句柄按它解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
-    pub sandbox_id: Option<&'a str>,
+    /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_KEY`），
+    /// 沙箱插件从地址段解析档案并出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
+    pub sandbox_key: Option<&'a str>,
     /// 存量兼容的审批回退值（无沙箱 / 沙箱未配该项时写入 ctx）。
     pub mode: &'a str,
     /// 存量兼容的阈值回退值（见 `mode`）。
@@ -148,11 +148,10 @@ pub async fn drive_on_new_fact(
     }
     ctx.set(VDFS_CALLER, VdfsCaller::Model);
     ctx.set(WORKDIR, world.workdir.to_string());
-    // 实例身份与绑定主体分开装载：`AGENT_KEY` 是本会话在地址空间里的位置
-    // （`<scheme>://agent/<id>`，同时带着该地址的存储视图），`BOUND_AGENT_ID` 是 metadata
-    // 里选中的档案（空串 ⇒ `agent/main`）。前者是会话身份，后者是主体归属，
-    // 两件事不能共用一个键——否则工具会拿实例 id 当授权主体。
-    ctx.set(BOUND_AGENT_ID, world.bound_agent_id.to_string());
+    // 身份两种表达各管一段：`AGENT_KEY` 是本会话在地址空间里的位置（含存储视图），
+    // `AGENT_PRINCIPAL` 是本轮**主体地址**（authz 的词汇，由生产者算好）。跨插件不传裸 id，
+    // 也不在这里把地址解成主体地址——段怎么排是 agent 域的规则。
+    ctx.set(AGENT_PRINCIPAL, world.agent_principal.to_string());
     // 作用域存储一律经 `AGENT_KEY` / `work_store`：插件拿地址寻址，不再各自
     // 拼物理路径，也不需要单独的「会话目录」键。
     let work_dir = (!world.workdir.is_empty()).then(|| Path::new(world.workdir));
@@ -164,11 +163,11 @@ pub async fn drive_on_new_fact(
             work_dir,
         )),
     );
-    // 会话选中的沙箱 id 同址装配（裁决 B / ）：与 `workdir` / `agent_id` 同一来源
-    // （会话 metadata）。沙箱插件在 gather 的 traverse 里按它绑定引擎；gather 后宿主
-    // 经引擎的通用只读口解析出审批参数，再覆盖 `MODE` / `RISK_LEVEL`。
-    if let Some(sandbox_id) = world.sandbox_id {
-        ctx.set(SANDBOX_ID, sandbox_id.to_string());
+    // 沙箱同址装配：与 `workdir` / `agent_id` 同一来源（会话 metadata），值是**地址**。
+    // 沙箱插件在 gather 的 traverse 里按地址段绑定引擎；gather 后宿主经引擎的通用
+    // 只读口解析出审批参数，再覆盖 `MODE` / `RISK_LEVEL`。
+    if let Some(sandbox_key) = world.sandbox_key {
+        ctx.set(SANDBOX_KEY, sandbox_key.to_string());
     }
     // 存量兼容回退：先写会话解析出的 mode / risk_level；沙箱句柄在 gather 里解析到
     // 值时覆盖这两个键。无沙箱装配 / 沙箱未配该项时保留这里的值，审批闸门照旧可读。
@@ -419,9 +418,9 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
         })
         .unwrap_or_default();
     // 会话主体是装配层打开事实源时取的；推进路径不猜、不回落。
-    let Some(agent_id) = target.bound_agent_id.as_deref() else {
+    let Some(agent_principal) = target.agent_principal.as_deref() else {
         eprintln!(
-            "驱动失败（{}）：会话主体不可用（metadata 未给出 agent_id，拒绝回落 agent/main）",
+            "驱动失败（{}）：会话主体不可用（事实源未给出主体地址，拒绝回落 agent/main）",
             target.agent_id
         );
         return;
@@ -433,8 +432,8 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
         provider: target.provider_id.as_deref(),
         workdir: &workdir,
         agent_dir: target.agent_dir.as_deref(),
-        bound_agent_id: agent_id,
-        sandbox_id: target.sandbox_id.as_deref(),
+        agent_principal,
+        sandbox_key: target.sandbox_key.as_deref(),
         mode: &target.mode,
         risk_level: &target.risk_level,
         agent_scope: target.agent_scope.as_ref(),
@@ -456,7 +455,7 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
                 eprintln!("{notice}");
             }
             // 两条安全阀同形落一条机制事实：stderr 之外还得有读方。
-            record_stall(&target.agent_id, agent_id, &report.outcome);
+            record_stall(&target.agent_id, agent_principal, &report.outcome);
         }
         Err(e) => {
             // 宿主装配层不链 `tracing`（插件日志宏在这里展开不出来），退回 stderr。
@@ -492,24 +491,23 @@ fn drive_notice(agent_id: &str, outcome: &super::DriveOutcome) -> Option<String>
 /// 走**只读开面**（`drive == None`）：这条事实是通知，不是环的输入。若经绑定驱动的
 /// 写口落地，`append` 会再踢一次驱动——`Exhausted` 就从「停下」变成「写完再跑一轮」，
 /// 步数预算失去意义。
-fn record_stall(agent_id: &str, bound_agent_id: &str, outcome: &super::DriveOutcome) {
+fn record_stall(agent_id: &str, principal: &str, outcome: &super::DriveOutcome) {
     let Ok(facts) = open_fact_source(agent_id) else {
         // 开面不可用（未装配会话插件）：保持 stderr 路径，不把一次通知失败升级成错误。
         return;
     };
-    land_stall(facts.as_ref(), agent_id, bound_agent_id, outcome);
+    land_stall(facts.as_ref(), agent_id, principal, outcome);
 }
 
 /// 落格本体（`record_stall` 的写入口，装配层测试可直接喂事实源验形状）。
 ///
 /// **归属只有一条规则**：`declared_owner` 从声明表取（`driver.stalled` 声明为
-/// `@principal`）。`@principal` 是「会话主体」这个**哨兵**，解析它用的
-/// `principal_of(agent_id)` 与 `AgentFactSource::append` 是同一个函数——这里解析
-/// 是因为只读开面没有会话主体载体（`agent_id = None`），不是第二条归属规则。
+/// `@principal`）。`@principal` 是「会话主体」这个**哨兵**，由调用方把主体地址原样
+/// 交进来（生产者按自己的域规则算好）——这里不解析地址，也不从 id 二次派生。
 pub fn land_stall(
     facts: &dyn FactSource,
     agent_id: &str,
-    bound_agent_id: &str,
+    principal: &str,
     outcome: &super::DriveOutcome,
 ) {
     let head = facts.head();
@@ -518,7 +516,7 @@ pub fn land_stall(
     };
     let owner = super::declared_owner(&draft.kind);
     let owner = if owner == symbio_platform::kernel::event::OWNER_PRINCIPAL {
-        symbio_platform::sdk::authz::principal_of(Some(bound_agent_id.trim()))
+        principal.trim().to_string()
     } else {
         owner.to_string()
     };

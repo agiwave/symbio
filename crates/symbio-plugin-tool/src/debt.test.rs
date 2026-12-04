@@ -8,7 +8,7 @@ fn request() -> DriveRequest {
     DriveRequest {
         agent_id: "s-1".to_string(),
         provider: None,
-        principal: "agent/main".to_string(),
+        principal: symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
     }
 }
 

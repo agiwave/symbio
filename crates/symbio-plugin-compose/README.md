@@ -26,7 +26,7 @@ impl: done
 
 入参 `ComposeRequest`，出参是 `String`（一段面向用户的文本），定义在
 [`symbio_platform::sdk::dialog`](../symbio-platform/src/contract/dialog.rs) ——
-契约跨插件（`agent` 生产，本插件消费），故落在平台契约臂。
+契约跨插件（`agent` 生产，本插件消费），故落在平台契约层。
 
 出参是文本而非枚举，与 `classify` 正好相反：**判决是给编排层执行的，措辞是给人看的。**
 措辞只被展示，因此不需要结构化。

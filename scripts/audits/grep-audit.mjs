@@ -408,7 +408,10 @@ const s010Files = walkS010(S010_ROOT).filter((f) => {
   if (path.resolve(f) === path.resolve(s010Self)) return false
   const rel = path.relative(S010_ROOT, f).split(path.sep).join('/')
   if (rel.startsWith('crates/symbio-plugin-vdfs/')) return false // 所有者（含 README：根名在它的文档里本来就该出现）
-  if (rel.startsWith('crates/symbio-platform/src/sdk/vdfs/address')) return false // 方案字面量的唯一实现处
+  if (rel === 'crates/symbio-platform/src/kernel/vdfs/path.rs') return false // 方案字面量的唯一实现处（协议语法归 kernel，sdk 的 address 从这里转出）
+  if (rel === 'crates/symbio-platform/src/sdk/authz/mod.rs') return false // 系统主体地址常量的 owner（判定 / 建行 / 写 actor 同一串）
+  if (rel === 'crates/symbio-platform/src/sdk/keys/mod.rs') return false // 主 / 用户 / 调度器三条主体地址常量
+  if (rel.startsWith('docs/004-ref/')) return false // 事实表的生成投影（内容来自 PLUGIN.yml，不是源码字面量）
   if (rel.startsWith('docs/archive/')) return false // 历史
   if (rel.startsWith('cli/target/') || rel.startsWith('apps/desktop/target/')) return false // 构建产物
   return true

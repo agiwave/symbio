@@ -175,7 +175,7 @@ impl AgentPlugin {
                     // 落点与 `truncate`/恢复同一个位置：`<aid>/message/<mid>`，`mid` 就是
                     // 被折叠的**骨架自身**。前端本地释放了它的子节点、展开时按需拉回——
                     // 这条读出口只回那棵子树的窄帧，**不改存储**（与恢复不同，它不触发起
-                    // 新一轮）。必须排在下面的恢复 catch-all **之前**：那一臂拿 `word` 去
+                    // 新一轮）。必须排在下面的恢复 catch-all **之前**：那一分支拿 `word` 去
                     // `ResumeAction` 反序列化，`"expand_skeleton"` 不在词表里会掉进
                     // `NotImplemented`。
                     (Some(mid), actions::EXPAND_SKELETON, payload) => {
@@ -206,11 +206,12 @@ impl AgentPlugin {
                     // 不开轮、不产生消息。
                     //
                     // 必须排在下面的恢复 catch-all **之前**：`switch_branch` 不在
-                    // `ResumeAction` 的词表里，掉进那一臂会被读成 `NotImplemented`——
+                    // `ResumeAction` 的词表里，掉进那一分支会被读成 `NotImplemented`——
                     // 而「这个动词不存在」是假话，它存在，只是不开轮。
                     (Some(mid), actions::SWITCH_BRANCH, payload) => {
                         let to = switch_branch_target(payload)?;
-                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
+                        let actor = crate::identity::principal_addr_in(&**ctx)
+                            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
                         self.switch_branch(id, mid, &to, &actor)
                             .await
                             .map_err(plugin_error_as_vdfs)?;
@@ -231,7 +232,8 @@ impl AgentPlugin {
                     // 新支的请求因此天然不带旧支的产出：`of` 是旧支的轮锚，投影按
                     // `scope.branch` 折出「当前读哪一支」，旧支子树在请求装配时被裁掉。
                     (Some(mid), actions::RETRY_SUBTREE, _payload) => {
-                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
+                        let actor = crate::identity::principal_addr_in(&**ctx)
+                            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
                         let message = self
                             .retry_branch(id, mid, &actor)
                             .await
@@ -328,7 +330,8 @@ impl AgentPlugin {
                                     "重试未能入格：事实源为空，没有可用的溯源锚".to_string(),
                                 )
                             })?;
-                        let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
+                        let actor = crate::identity::principal_addr_in(&**ctx)
+                            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
                         source
                             .append(
                                 actor,

@@ -46,7 +46,7 @@ fn want(id: &str, seq: u64, produced_by: Option<u64>) -> Event {
         EVENT_CONATION_EXPRESSED,
         Entity::Conation,
         Verb::Opened,
-        "agent/autonomous",
+        symbio_plugin_api::PRINCIPAL_AUTONOMOUS,
     )
     .with_payload(serde_json::json!({ "goal": "把周报写了", "source_seq": 5 }));
     e.seq = Some(Seq::new(seq));

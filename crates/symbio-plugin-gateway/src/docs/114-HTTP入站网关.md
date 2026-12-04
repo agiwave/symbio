@@ -344,7 +344,7 @@ Runtime 的转发条件不是授权白名单。只有没有运行时的独立 in
  路由、地址与 metadata 在 Runtime / worker 之前校验和清洗，实时帧只在外部 Model 通道上按会话域过滤。
  这是外部客户端的公开聊天协议，不改变宿主内部 worker / 子智能体的 Model 语义。
 - 危险操作分级（`local/cmd`（Windows）/ `local/sh` 类、`vdfs/write|delete` 归为
- `danger`）：**预留**，现行只有只读白名单与外部 Model 白名单两层。home 的臂不在任何分级里——
+ `danger`）：**预留**，现行只有只读白名单与外部 Model 白名单两层。home 的分支不在任何分级里——
  外部 `Model` 入站拒绝（§4.1），可信 Manager 仍须经过网关只读白名单。
 - 审计：`trace_id` 随 `metadata` 透传进上下文，invoke 记入 tracing。
 - **HTTPS**：不做。策略：默认纯 HTTP + 回环绑定；远程/HTTPS 交由外部反代（Caddy / ssh tunnel / cloudflared）。

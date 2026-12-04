@@ -15,7 +15,7 @@ pub(crate) fn require_sid(
     ctx: &Arc<dyn PluginInvokeRequest>,
     route: &str,
 ) -> Result<String, PluginError> {
-    let aid = symbio_plugin_api::agent_id_in(ctx.as_ref());
+    let aid = crate::identity::agent_id_of_ctx(ctx.as_ref());
     if aid.is_empty() {
         return Err(PluginError::ValidationError(format!(
             "{route} 需要 metadata.agent_id"
@@ -41,8 +41,15 @@ pub(crate) fn viewer_of(
     if !declared {
         return Ok(None);
     }
+    // 主体就是地址：声明值可能是历史形态（`agent:main` / `user` / 相对地址），
+    // 读侧别名归一到地址一次，之后全程一种形态（判等、建行、写 `actor` 同一串）。
     Ok(ctx
         .payload::<ViewerRequest>()
         .map_err(|e| PluginError::ValidationError(format!("{route} 载荷不合法：{e}")))?
-        .principal)
+        .principal
+        .map(|declared| {
+            symbio_platform::kernel::chat::Principal::from_legacy(&declared)
+                .id
+                .to_string()
+        }))
 }

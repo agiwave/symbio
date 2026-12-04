@@ -112,7 +112,8 @@ fn judgement<'a>(
 #[test]
 fn a_revoked_principal_cannot_delegate() {
     let args = json!({ "prompt": "做件事" });
-    let req = judgement(&args, "agent/worker", true);
+    let worker = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/worker");
+    let req = judgement(&args, &worker, true);
     let BeforeDecision::Refuse(refusal) = DelegationGate.before(&req) else {
         panic!("已收回 assign.work 的主体必须被拒");
     };
@@ -121,7 +122,7 @@ fn a_revoked_principal_cannot_delegate() {
         refusal.kind,
         symbio_plugin_api::failure_kind::PERMISSION_DENIED
     );
-    assert!(refusal.reason.contains("agent/worker"), "拒因要点名主体");
+    assert!(refusal.reason.contains(&worker), "拒因要点名主体");
     assert!(
         refusal.reason.contains("assign.work 已被淘汰回路收回"),
         "拒因要写明成因（实际: {}）",
@@ -138,7 +139,11 @@ fn a_revoked_principal_cannot_delegate() {
 fn an_unrevoked_principal_may_delegate() {
     let args = json!({ "prompt": "做件事" });
     assert!(matches!(
-        DelegationGate.before(&judgement(&args, "agent/worker", false)),
+        DelegationGate.before(&judgement(
+            &args,
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/worker"),
+            false
+        )),
         BeforeDecision::Allow
     ));
 }

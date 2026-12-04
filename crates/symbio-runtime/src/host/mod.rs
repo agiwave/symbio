@@ -106,16 +106,23 @@ impl Host {
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
         let gathered = self.gather(base, agent_id, provider).await?;
-        // 会话主体只从开面时唯一设置的会话作用域（`AGENT_KEY`）来。载体不在就显式
-        // 失败，不用 `principal_of(None)` 默认派生 `agent/main`；载体在但地址段为空 =
-        // 会话**确实没有绑定智能体**，其主体定义就是 `agent/main`（`principal_of` 的语义）。
+        // 主体就是地址：主体格（`AGENT_PRINCIPAL`）里原样存着它。格缺席时取本次驱动
+        // 的智能体地址（`AGENT_KEY` 的 `addr()`）——不解段、不拼 `agent/`，那两件事
+        // 归 agent 域。
         let principal = {
-            let Some(home) = symbio_plugin_api::agent_home_of(gathered.ctx.as_ref()) else {
-                return Err(
-                    "驱动缺少会话主体载体（AGENT_KEY）；拒绝由缺失值派生 agent/main".to_string(),
-                );
-            };
-            symbio_plugin_api::principal_of(Some(home.id().trim()))
+            use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
+            gathered
+                .ctx
+                .get(symbio_platform::sdk::keys::AGENT_PRINCIPAL)
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .or_else(|| {
+                    gathered
+                        .ctx
+                        .get(symbio_platform::sdk::agent::AGENT_KEY)
+                        .map(|home| home.addr().to_string())
+                })
+                .unwrap_or_else(|| symbio_platform::sdk::authz::PRINCIPAL_MAIN.to_string())
         };
         let workdir = base.get(WORKDIR).unwrap_or_default();
         // 出口**同一句柄两处共持**：执行体经 `ExecEventSink::of(ctx)`（键 `EVENT_SINK`）

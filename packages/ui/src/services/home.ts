@@ -9,14 +9,14 @@
  * 3. 容器 `composite` 的构造（子插件由它扫描 `<homedir>/*` 得到：一层目录 = 一个插件）
  * 4. **系统目录 (homedir) 切换**：调用 `home/reload` 热重载子插件
  * 5. **工作区 (workdir) 切换**：调用 `home/set_workspace` · `home/get_workspace` 路由
- *    （同样由 home 插件处理——前缀必须是目录名，这几条臂的 owner 就是 home）
+ *    （同样由 home 插件处理——前缀必须是目录名，这几条路由的 owner 就是 home）
  *
  * 因此本服务统一提供：
  * - `getHomedirInfo` / `switchHomedir`：homedir 信息与切换
  * - `getWorkspacePath` / `setWorkspacePath`：当前 workdir 与切换
  *
  * 对应后端代码：crates/symbio-plugin-home/src/plugin.rs
- * 对应 schema：`schemas/home.ts`——四条臂的载荷各按后端模块名收在一个同名 namespace
+ * 对应 schema：`schemas/home.ts`——四条路由的载荷各按后端模块名收在一个同名 namespace
  * 里。本模块**不再自持契约**（此前那三个「本模块私有契约」正是抄本），
  * 字段形状由 `protocol-mirror-audit` D 组逐字段看守。
  */

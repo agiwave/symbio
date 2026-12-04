@@ -15,6 +15,8 @@ dead_code = "warn"
 [dependencies]
 symbio-platform = { path = "../symbio-platform" }
 symbio-plugin-api = { path = "../symbio-plugin-api" }
+# 会话 id 的字段名与形状归 agent 域（providers）；本 crate 只借它的判据，不自己定义。
+symbio-providers = { path = "../symbio-providers" }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 serde = { workspace = true }

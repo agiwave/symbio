@@ -748,7 +748,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
           agent_id: targetSid,
         },
       )
-      // 防御性处理：后端 resume 臂有忙碌守卫，忙碌时回执 `ok:false` +
+      // 防御性处理：后端 resume 分支有忙碌守卫，忙碌时回执 `ok:false` +
       // `data.status = "agent_busy"`（**不是**抛错，走不到 catch）。此时必须复位
       // 前端 working 状态，否则 UI 会卡在"处理中…"且重试按钮不消失。
       const busy = !resp.ok && (resp.data as { status?: string } | undefined)?.status === 'agent_busy'

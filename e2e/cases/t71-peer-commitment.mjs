@@ -12,16 +12,16 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 对等主体真的跑了一轮（主体 = 登记窄行 `agent/peer-b`） | 事实源 `actor` / 声誉列逐字段 |
+// | 对等主体真的跑了一轮（主体 = 登记窄行 `vap://agent/peer-b`） | 事实源 `actor` / 声誉列逐字段 |
 // | 产物收束成立：发言格被拒、轮照样了结 | 产物格（`artifact.added`）在、作者 = 对等主体；`invariants` 为空 |
-// | 来源主体是**数据** | 声誉列 `by_principal['agent/peer-b']` 的 `offered` / `kept` / `broken` / `score` |
+// | 来源主体是**数据** | 声誉列 `by_principal['vap://agent/peer-b']` 的 `offered` / `kept` / `broken` / `score` |
 // | 派生事实照写（`closure_denied` 数产物） | 同一条产物格——收束族被跳过就一格都不会有 |
 // | 请求包不串主体（t30 纪律） | mock-llm `/_requests` 回读逐条正文 |
 //
 // ## 场景
 //
-// 主会话（`agent/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
-// `agent/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'agent/main'`
+// 主会话（`vap://agent/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
+// `vap://agent/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'vap://agent/main'`
 // 的收件箱消息。对等体的模型调 `agent_run` 委托一个**不存在**的智能体（工具失败
 // ⇒ 立约 + 违约，不需要真的派生子会话），结果回灌后模型给出汇总——发言闸拒它
 // （窄行无 `reply.*`），但产物格已落 ⇒ 轮以**产物**收束，轮末承诺族入格：
@@ -50,9 +50,9 @@ import {
 } from '../helpers.mjs';
 import { join } from 'node:path';
 
-/** 主会话（无 `--agent` ⇒ 主体 `agent/main`）——来源主体的**出处**。 */
+/** 主会话（无 `--agent` ⇒ 主体 `vap://agent/main`）——来源主体的**出处**。 */
 const MAIN_SID = 'e2e-t71-main';
-/** 对等会话（metadata 绑 `peer-b` ⇒ 主体 `agent/peer-b`，授权表登记窄行）。 */
+/** 对等会话（metadata 绑 `peer-b` ⇒ 主体 `vap://agent/peer-b`，授权表登记窄行）。 */
 const PEER_SID = 'e2e-t71-peer';
 
 /** 对等智能体的人格——它只出现在**对等会话**的请求包里，是「不串」的正向探针。 */
@@ -185,7 +185,7 @@ export default defineCase(
           risk_level: 'medium',
         });
         const sent = await sendInbox(api, PEER_SID, PEER_Q, {
-          source_principal: 'agent/main',
+          source_principal: 'vap://agent/main',
         });
         assertEq(
           sent.status,
@@ -200,7 +200,7 @@ export default defineCase(
         await waitFor(
           async () => {
             const r = await api.invoke('agent/stats', {}, { agent_id: PEER_SID });
-            return r.body?.data?.reputation?.by_principal?.['agent/peer-b']?.broken === 1;
+            return r.body?.data?.reputation?.by_principal?.['vap://agent/peer-b']?.broken === 1;
           },
           { what: '对等轮收尾（声誉列记到违约）', timeoutMs: 30_000 },
         );
@@ -208,7 +208,7 @@ export default defineCase(
         // ── ④ 可见结果：产物格在、作者是对等主体；发言闸拒由 ⑧ 的转写判 ──────
         const artifact = walLines(peerWalPath).find((e) => e.kind === 'artifact.added');
         assert(artifact, `产物格必须存在（实际 kinds: ${JSON.stringify(walLines(peerWalPath).map((e) => e.kind))}）`);
-        assertEq(artifact.actor, 'agent/peer-b', '产物格的作者 = 对等主体');
+        assertEq(artifact.actor, 'vap://agent/peer-b', '产物格的作者 = 对等主体');
 
         // ── ⑤ 生产出口读数：invariants 为空（C4 认产物）+ 声誉列逐字段 ──────
         const inv = await api.invoke('agent/stats', {}, { agent_id: PEER_SID });
@@ -220,9 +220,9 @@ export default defineCase(
           0,
           `产物收束 ⇒ 不变量清单为空（C4 认产物格；实际: ${JSON.stringify(stats.invariants)}）`,
         );
-        const peerRep = stats.reputation.by_principal['agent/peer-b'];
+        const peerRep = stats.reputation.by_principal['vap://agent/peer-b'];
         assert(peerRep, `声誉列应有对等主体的条目（实际: ${JSON.stringify(stats.reputation)}）`);
-        assertEq(peerRep.principal, 'agent/peer-b');
+        assertEq(peerRep.principal, 'vap://agent/peer-b');
         assertEq(peerRep.offered, 1, '立约 1 次（真实委托算出来的）');
         assertEq(peerRep.kept, 0, '违约 ⇒ kept 0');
         assertEq(peerRep.broken, 1, '违约 1 次');

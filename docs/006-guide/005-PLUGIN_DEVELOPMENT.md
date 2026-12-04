@@ -41,7 +41,7 @@ rust-version = "1.91"
 
 [dependencies]
 # **只依赖门面**：`symbio-plugin-api` 已经转出语法（kernel）、ABI 形状（contract）与
-# 机制（sdk）三臂，装配常量也经它转出（平台 `deploy` 臂的 `PLUGIN_ID_*`）。直接写
+# 机制（sdk）三模块，装配常量也经它转出（平台 `deploy` 模块的 `PLUGIN_ID_*`）。直接写
 # kernel / contract / sdk / deploy 四行会被 `plugin-surface-audit`（HS-001）判红——
 # 那不是风格问题，它决定「插件依赖几个架构模块」由边界决定还是由某段代码顺手写了哪个前缀决定。
 symbio-plugin-api = { path = "../symbio-plugin-api" }
@@ -64,7 +64,7 @@ plugin_assembly: sub_agent # 进标准插件树；或 none（不进）
 plugin_order: 300 # sub_agent 必填，整数，决定挂载顺序
 ```
 
-**加插件 = 建目录 + 写 `PLUGIN.yml` + 写代码。** 平台 `deploy` 臂的 `PLUGIN_ID_*` 与装配清单、
+**加插件 = 建目录 + 写 `PLUGIN.yml` + 写代码。** 平台 `deploy` 模块的 `PLUGIN_ID_*` 与装配清单、
 `symbio` 的依赖行与 `pub use` 行都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；
 手改生成区会被 `gen-facts --check` 判红。
 
@@ -112,7 +112,7 @@ impl Plugin for MyPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 容器已剥掉插件前缀，`path` 是**相对臂**
+        // 容器已剥掉插件前缀，`path` 是**相对地址**
         match path.as_str() {
             "greet" => {
                 let name = ctx.get(NAME).unwrap_or_default();
@@ -255,7 +255,7 @@ plugin_author: me # 作者
 构造，不是不存在）。`meta` 的另一半（`order` / `icon` / `hidden` / `root_access`）
 是**挂载点呈现**，只在运行期读，不投影——没有挂载点就没有这些属性。
 
-> 配置读写走门面的 `PluginDir` + `PluginConfigFile`（实现住在平台 `sdk` 臂的 `plugin::dir`）：插件持有自己的
+> 配置读写走门面的 `PluginDir` + `PluginConfigFile`（实现住在平台 `sdk` 模块的 `plugin::dir`）：插件持有自己的
 > `PluginConfigFile`，读 / 写**自己**的 `PLUGIN.yml`（`PluginConfigFile::apply` = 校验 → 落内存 →
 > 落自己的文件 → 广播）。对外地址自动是 `<根>/my_plugin/PLUGIN.yml`，无需写任何路由。
 > 要出现在设置页，只需在 `traverse` 里 `capability_announce_configurable(&ctx, &self.config_file)`——
@@ -281,18 +281,20 @@ async fn route(
 ```
 
 **参数**：
-- `path` - 目标路径（容器已剥掉插件前缀，是**相对臂**）
+- `path` - 目标路径（容器已剥掉插件前缀，是**相对地址**）
 
 **上下文键**：
 - `PLUGIN_PAYLOAD_KEY` - 请求数据（`plugin_payload::<T>(&ctx)` 取）
 - `WORKDIR` - 工作区路径
-- `AGENT_ID` - 会话 ID
+- `AGENT_KEY` - 会话作用域：会话地址 + 存储视图（`AgentHome`）
+- `AGENT_PRINCIPAL` - 本轮主体地址（`<scheme>://<归属>/<名>`，缺省 `PRINCIPAL_MAIN`）。主体就是地址：读方原样用，不拼、不拆
+- `SANDBOX_KEY` - 本轮沙箱地址（`<scheme>://sandbox/<名>`）
 
 **返回**：
 - `Ok(PluginPayload::Data(...))` - 一次性数据
 - `Ok(PluginPayload::Empty)` - 成功但无返回值
 - `Ok(PluginPayload::Agent(channel))` - 流式会话（**跨进程传输**）
-- `Err(PluginError)` - 错误；未知臂一律 `PluginError::NotFound`
+- `Err(PluginError)` - 错误；未知分支一律 `PluginError::NotFound`
 
 ### traverse
 
@@ -375,8 +377,8 @@ async fn route(
 ## 前端集成
 
 新增一条控制面路由**不需要在前端登记**：`packages/ui/src/constants/routes.gen.ts` 是后端
-`route` 的 `match` 臂的**生成物**（`scripts/facts/routes-ts.mjs`，门禁自动重跑并暂存），
-加一条臂就多一个同名常量 `ROUTE_<插件目录名>_<操作>`。在前端别处写死同一条地址，
+`route` 的 `match` 分支的**生成物**（`scripts/facts/routes-ts.mjs`，门禁自动重跑并暂存），
+加一条路由就多一个同名常量 `ROUTE_<插件目录名>_<操作>`。在前端别处写死同一条地址，
 由 `mechanism-audit` 的 M-008 判红。
 
 ### 创建服务客户端

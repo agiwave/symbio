@@ -164,7 +164,7 @@ fn prepared_request_carries_exactly_one_system_message() {
         symbio_plugin_api::chat_node::ChatNode {
             id: "s1".to_string(),
             principal: Some(symbio_plugin_api::principal::Principal::from_legacy(
-                "system/local",
+                symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "system/local"),
             )),
             content: Some(MessageContent::Text("记忆段".to_string())),
             ..Default::default()

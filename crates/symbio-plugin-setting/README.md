@@ -18,7 +18,7 @@ impl: done
 |---|---|
 | 系统提示词【本智能体】 | `Registry::put`（提示词段行 `CapabilityRow::prompt`，`segment.rs`） |
 | 指令注入段【工作区指令】/【本智能体指令】 | `instructions.rs`：按 `agents_file_name` 读两级指令文件，工作区级存在且非空即覆盖智能体级；两级都无则不注入 |
-| 配置文档 `<根>/setting/PLUGIN.yml` | `PluginConfigMount`（四臂 dispatch 由机制提供）+ `capability_announce_configurable` |
+| 配置文档 `<根>/setting/PLUGIN.yml` | `PluginConfigMount`（四动作 dispatch 由机制提供）+ `capability_announce_configurable` |
 
 ## 与相邻插件的分工
 

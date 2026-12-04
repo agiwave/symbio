@@ -22,7 +22,7 @@
 //! [`chat_node`] 私有取用，主体只在 `crate::kernel::chat::principal`。sdk 公开面只留
 //! 自己的实现——`message_of_node`（依赖 keys 域的宿主地址知识，按规划判服务层）。
 //! 一次性问答载荷与 `SEG_MESSAGES` 是纯形状、零 sdk 内部读者，已迁入
-//! `symbio-contract`（计件随之走契约臂）。
+//! `symbio-contract`（计件随之走契约层）。
 //!
 //! 本域**不依赖任何其它域**（只依赖 serde）：`llm` / `turn` / `projection` 都指向它。
 //! 一旦这里开始 `use` 别的域，就说明某个「机制」被误当成了形状。

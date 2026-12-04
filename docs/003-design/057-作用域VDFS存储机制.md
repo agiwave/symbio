@@ -28,15 +28,16 @@ deps: []
 
 ## 地址由部署层生产，sdk 只读
 
-地址里的插件段是**部署身份**（`PLUGIN_ID_AGENT`）：只有部署层认得它，机制层不认识（`V-003`：平台 sdk 臂不得依赖 deploy 臂）。
+地址里的插件段是**部署身份**（`PLUGIN_ID_AGENT`）：只有部署层认得它，机制层不认识（`V-003`：平台 sdk 模块不得依赖 deploy 模块）。
 
-- 地址只在 `agent_session_addr` 一处拼装；`sdk` 侧只做两件事——把宿主给的地址装进 `AGENT_KEY`、按**形状**从地址里取段（方案前缀 + 插件段后的第一段），不比对段名。
+- 地址只在 `providers::agent::agent_uri` 一处拼装；`sdk` 侧只做两件事——把宿主给的地址装进 `AGENT_KEY`、按**形状**从地址里取段（方案前缀 + 插件段后的第一段），不比对段名。
 - 入站请求的线路 `metadata` 只声明 `agent_id`，展开成地址是宿主边界的事（`adopt_inbound_agent`），不写在请求装配的内核里——那一层既不该认识会话键，也不该认识部署身份。
+- id 的**字段名、形状与地址同住** `providers::agent`（`AGENT_ID_FIELD` / `validate_agent_id` / `agent_uri`）。它不在平台的 `sdk::keys`：那一域收的是**语义通用**的键，「值类型是 `String`」不等于「每个插件都该认识这个名词」。字段名外露一份，各插件就会各自判 id 形状、各自拼 `agent/<id>`。
 - 注入只有一条通道：`attach_scope_providers`（全量：地址 + 视图）、`attach_round_providers`（开轮：保留已有地址，只重挂工作区）、`attach_agent_identity`（只要身份：地址 + 空视图）。消费方不自己拼存储形态，否则形态各写一份必然漂移。
 
 ## 身份与存储分家
 
-`AGENT_KEY` 里的地址段是授权、归属、审批、选择、血缘与路由的身份来源；`AgentHome::id` 只给必须落 id 的内部面（事实源路径、审计字段、授权绑定行），**不拿它拼目录**。绑定主体（`BOUND_AGENT_ID`）是另一件事，不与会话身份共用键。
+`AGENT_KEY` 里的地址是授权、归属、审批、选择、血缘与路由的身份来源。**系统层主体只有一种表达：地址**——显示名由协议的 `title` 承担，不存在需要另行拼接的「主体名」层；裸 id 只住认它是 id 的那一侧（`providers::agent` 的字段名与形状校验），跨插件不外露、不派生、不解段。本轮主体（`AGENT_PRINCIPAL`）与沙箱选择（`SANDBOX_KEY`）同样是**地址**：读方原样取用（比较、转发、下发），不自己拼、也不自己拆。
 
 - 数据地址由逻辑路径与作用域视图决定，不把主体 id 拼进物理路径。
 - VDFS 事实源不能被绝对路径、目录接口或错误消息绕开暴露。
@@ -69,8 +70,9 @@ deps: []
 
 ## 实现入口
 
-- 会话键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`），键名注册在 `crates/symbio-platform/src/sdk/keys/mod.rs`。
-- 地址拼装与注入口：`crates/symbio-providers/src/vdfs_service/scope.rs`（`agent_session_addr` / `attach_scope_providers` / `attach_round_providers` / `attach_agent_identity` / `adopt_inbound_agent`）。
+- 会话键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`）。
+- agent 域的身份面：`crates/symbio-providers/src/agent.rs`（`AGENT_ID_FIELD` / `validate_agent_id` / `agent_uri` / `attach_agent_identity` / `adopt_inbound_agent`）。
+- 存储注入口：`crates/symbio-providers/src/vdfs_service/scope.rs`（`attach_scope_providers` / `attach_round_providers`）。
 - 磁盘实现：`crates/symbio-providers/src/vdfs_service/scope.rs`（`ScopeDirVdfs` / `AgentHomeVdfs`）。
 - 会话开轮重挂：`crates/symbio-plugin-agent/src/plugin/round.rs`。
 - 工具超限存档：`crates/symbio-plugin-tool/src/result_guard.rs`。

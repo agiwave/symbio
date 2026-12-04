@@ -2,7 +2,7 @@
  * facts/routes-ts + route-facts 回归测试
  *
  * 一个只会亮绿灯的守卫等于没有守卫。这里对**每一个判据方向**都注入一次：
- * 后端加一条臂 ⇒ 生成物必须有它；不是臂的字符串 ⇒ 不能有它；
+ * 后端加一条路由 ⇒ 生成物必须有它；不是路由的字符串 ⇒ 不能有它；
  * 手改生成物 ⇒ 与代码不一致必须被抓住。
  *
  * 跑法：node --test scripts/facts/routes-ts.test.mjs
@@ -40,7 +40,7 @@ ${arms}
 }
 `
 
-test('后端加一条臂 ⇒ 生成物里有同名同值的常量', () => {
+test('后端加一条路由 ⇒ 生成物里有同名同值的常量', () => {
   const root = fixtureRepo('demo', ROUTE_FN(`            "demo/ping" => ok(),`))
   try {
     const routes = controlPlaneRoutes(root)
@@ -51,7 +51,7 @@ test('后端加一条臂 ⇒ 生成物里有同名同值的常量', () => {
   }
 })
 
-test('相对臂补回目录名前缀；home 是根容器，臂本身就是完整地址', () => {
+test('相对地址补回目录名前缀；home 是根容器，路由本身就是完整地址', () => {
   assert.deepEqual(extractRouteArms(ROUTE_FN(`            "ping" => ok(),`), 'demo'), [
     'demo/ping',
   ])
@@ -60,12 +60,12 @@ test('相对臂补回目录名前缀；home 是根容器，臂本身就是完整
   ])
 })
 
-test('复合臂（`"a/b" | "c"`）两条都收', () => {
+test('复合分支（`"a/b" | "c"`）两条都收', () => {
   const arms = extractRouteArms(ROUTE_FN(`            "a/b" | "c/d" => ok(),`), 'x')
   assert.deepEqual(arms, ['x/a/b', 'x/c/d'])
 })
 
-test('不是臂的字符串不算路由（`get("…")` 里的是参数名）', () => {
+test('不是路由的字符串不算路由（`get("…")` 里的是参数名）', () => {
   // 这正是提取口径的边界：整段抓字符串会把 `cfg.get("approved")` 报成一条路由，
   // 于是一个不存在的地址进了前端契约——它不会红，只会在运行期变成 NotFound。
   const src = ROUTE_FN(`            "demo/ping" => ok(),`) + `let v = cfg.get("approved");\n`

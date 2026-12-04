@@ -343,7 +343,7 @@ impl AgentHome {
         }
     }
 
-    /// 带工作区视图的构造：`store` 是会话地址树（含 `work/` 段），`work` 是工作区
+    /// 带工作区视图的构造：`store` 是智能体地址树（含 `work/` 段），`work` 是工作区
     /// 自己的相对根（地址相对 workdir，消费方不必自己拼段名）。
     pub fn with_work(
         addr: impl Into<String>,
@@ -362,12 +362,6 @@ impl AgentHome {
         &self.addr
     }
 
-    /// 地址段里的会话 id。**只给内部身份面用**（事实源 / 审计 / 授权绑定），
-    /// 不拿它拼路径——路径一律经 [`Self::store`] 的相对地址走。
-    pub fn id(&self) -> &str {
-        agent_id_of(&self.addr).unwrap_or("")
-    }
-
     /// 该地址下的存储视图（会话数据根）；无会话目录时为 `None`（作用域不存在）。
     pub fn store(&self) -> Option<Arc<dyn crate::kernel::plugin::Plugin>> {
         self.store.clone()
@@ -375,41 +369,18 @@ impl AgentHome {
 
     /// 工作区视图（相对根 = workdir）；没选工作区时为 `None`。
     ///
-    /// 它与 [`Self::store`] 是同一会话地址树上的两个根，但地址都按**各自的相对根**
+    /// 它与 [`Self::store`] 是同一智能体地址树上的两个根，但地址都按**各自的相对根**
     /// 给——读工作区的插件不必知道 `work/` 这一段叫什么。
     pub fn work_store(&self) -> Option<Arc<dyn crate::kernel::plugin::Plugin>> {
         self.work.clone()
     }
 }
 
-/// 会话地址里工作区的段名：`<scheme>://agent/<id>/work/**` 解析到工作区根。
+/// 智能体地址里工作区的段名：`<scheme>://agent/<id>/work/**` 解析到工作区根。
 ///
-/// 工作区不再是独立的上下文键——它就是会话地址下的这一段。读者（memory /
+/// 工作区不再是独立的上下文键——它就是智能体地址下的这一段。读者（memory /
 /// setting / tool）拼相对地址时只认这一个常量，不各自写 `"work"`。
 pub const AGENT_WORK_SEGMENT: &str = "work";
-
-/// 从会话地址里取 id：`<scheme>://<插件段>/<id>[/…]` → `<id>`。
-///
-/// 只按**形状**判（方案前缀 + 插件段后的第一段），不比对插件段名：段名是部署
-/// 身份，sdk 不认识它（`V-003`），地址由部署层生产（`providers::agent_session_addr`）。
-/// 会话 id 本身不含 `/`，故只取首段；不是本方案地址时返回 `None`。
-///
-/// 判前缀用的是字面比较而不是 [`crate::sdk::address::is_virtual_addr`]：后者要求
-/// vdfs 插件已把根名静态声明进构建（`inventory`），而会话地址的解析在**没有 vdfs
-/// 装配**的测试 / 子进程里同样必须成立。
-pub fn agent_id_of(addr: &str) -> Option<&str> {
-    let trimmed = addr.trim_start_matches('/');
-    if !trimmed
-        .get(..crate::sdk::address::VAP_SCHEME.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(crate::sdk::address::VAP_SCHEME))
-    {
-        return None;
-    }
-    let rest = crate::sdk::address::strip_vap_scheme(addr);
-    let mut segments = rest.split('/');
-    segments.next()?; // 插件段：部署身份，这里只跳过、不解释
-    segments.next().filter(|id| !id.is_empty())
-}
 
 /// 会话作用域 Key —— **键与值同住**（值是 [`AgentHome`]，本域类型）。
 ///
@@ -430,16 +401,6 @@ impl SymbioKey for AgentKeyKey {
     }
 }
 pub const AGENT_KEY: AgentKeyKey = AgentKeyKey;
-
-/// 读会话 id（无会话 / 地址段为空 ⇒ 空串）。
-///
-/// 只给**必须落 id 的内部面**用：事实源路径、审计字段、授权绑定行。路径一律经
-/// [`AgentHome::store`] 的相对地址走，不拿这个 id 拼目录。
-pub fn agent_id_in(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> String {
-    agent_home_of(ctx)
-        .map(|home| home.id().to_string())
-        .unwrap_or_default()
-}
 
 /// 读会话作用域（无会话 ⇒ `None`）。
 pub fn agent_home_of(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> Option<AgentHome> {

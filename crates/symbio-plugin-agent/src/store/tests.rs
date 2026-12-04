@@ -279,7 +279,7 @@ fn text_msg(role_is_user: bool, text: &str) -> ChatNode {
         principal: Some(Principal::from_legacy(if role_is_user {
             symbio_plugin_api::PRINCIPAL_USER
         } else {
-            "agent/main"
+            symbio_plugin_api::PRINCIPAL_MAIN
         })),
         content: Some(MessageContent::Text(text.into())),
         ..Default::default()
@@ -472,7 +472,7 @@ async fn missing_first_exchange_projection_is_rebuilt_from_wal() {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 Verb::Closed,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_ts(2_000)
             .with_produced_by(1)

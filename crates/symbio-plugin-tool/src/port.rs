@@ -59,8 +59,8 @@ use symbio_plugin_api::{
     CapabilityRiskLevel, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass, PortExecContext,
     PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL,
-    BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ID,
-    TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
+    CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_KEY, TOOL_CALL_ID,
+    TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
 };
 
 /// 存档作用域插件句柄：会话私有数据落 `AGENT_KEY`（根 = agent_dir）；
@@ -72,7 +72,7 @@ fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
         .and_then(|h| h.store().or_else(|| h.work_store()))
 }
 
-/// 占位符取回地址用的会话 id：只作地址前缀，不参与存储寻址。
+/// 占位符取回地址用的智能体 id：只作地址前缀，不参与存储寻址。
 fn archive_agent_id(exec: &PortExecContext) -> Option<&str> {
     let aid = exec.agent_id.trim();
     (!aid.is_empty()).then_some(aid)
@@ -826,11 +826,14 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     // 行为只读「发生了什么」与宿主面；端口手里没有内核 `Event` 切片，
     // 两片历史交空片是诚实的缺省（行为不得据此假设历史非空）。
     //
-    // 主体 = **发起这次调用的主体**（`ctx[AGENT_ID]` 的纯派生，与会话写侧同一取值口径），
-    // 不是会话 id：立约格的 `from` 落在「谁许的诺」头上、声誉按主体聚合（DE-038），
+    // 主体 = **发起这次调用的主体**（主体地址的纯派生，与会话写侧同一取值口径），
+    // 不是智能体 id：立约格的 `from` 落在「谁许的诺」头上、声誉按主体聚合（DE-038），
     // 两者混用会把账记到会话名下。
-    let bound_agent_id = exec.ctx.as_deref().and_then(|ctx| ctx.get(BOUND_AGENT_ID));
-    let principal = symbio_plugin_api::principal_of(bound_agent_id.as_deref());
+    let principal = exec
+        .ctx
+        .as_deref()
+        .and_then(principal_in)
+        .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
     // 承诺对象 = **这条消息的来源主体**（`to` 是数据，不是写死的常量）。
     // 宿主已在句柄束里解析好（`PortExecHandles.source`）；空 = 本机用户发起，
     // 回落会话身份（旧口径的唯一保留处，不是第二套默认）。
@@ -987,43 +990,53 @@ fn approved_resume_exec(
                 (decision.profile_version > 0).then(|| {
                     PolicyBinding::new(
                         request
-                            .get(SANDBOX_ID)
+                            .get(SANDBOX_KEY)
                             .unwrap_or_else(|| "legacy".to_string()),
                         decision.profile_version,
                     )
                 })
             }
-            None if request.get(SANDBOX_ID).is_none() => None,
+            None if request.get(SANDBOX_KEY).is_none() => None,
             None => {
                 return Err("恢复批准失败：已选择沙箱但沙箱句柄不可用".to_string());
             }
         }
     };
-    let agent_id = {
-        let id = symbio_plugin_api::agent_id_in(request.as_ref());
-        if !id.trim().is_empty() {
-            Some(id)
-        } else {
-            let value = exec.agent_id.trim();
-            (!value.is_empty()).then(|| value.to_string())
+    let approved_ctx = request.fork();
+    // 批准沿用**同一个身份**：`fork` 已带走 `AGENT_KEY` / `AGENT_PRINCIPAL`。缺主体时
+    // 按裸名补一份主体地址（`principal_of` 的格式化）——这里不拼地址、不解地址，
+    // 那两件事都归 agent 域。
+    if principal_in(approved_ctx.as_ref()).is_none() {
+        let name = exec.agent_id.trim();
+        if !name.is_empty() {
+            approved_ctx.set(
+                symbio_plugin_api::AGENT_PRINCIPAL,
+                symbio_providers::agent::agent_uri(name),
+            );
         }
-    };
+    }
+    let principal = principal_in(approved_ctx.as_ref());
     let grant = ApprovalGrant::issue(
         call_id,
         canonical_tool,
         original_args,
-        agent_id.clone(),
+        principal,
         policy_binding,
         Duration::from_secs(60),
     );
-    let approved_ctx = request.fork();
-    if let Some(agent_id) = agent_id {
-        symbio_providers::attach_agent_identity(approved_ctx.as_ref(), &agent_id);
-    }
     grant.attach(&approved_ctx);
     let mut approved_exec = exec.clone();
     approved_exec.ctx = Some(approved_ctx);
     Ok(approved_exec)
+}
+
+/// 请求上下文里的主体地址：格子里放的就是主体地址，原样取——不在这里派生、不解地址
+/// （地址段怎么排是 agent 域的内部规则）。
+fn principal_in(ctx: &dyn PluginInvokeRequest) -> Option<String> {
+    use symbio_plugin_api::PluginInvokeRequestExt;
+    ctx.get(symbio_plugin_api::AGENT_PRINCIPAL)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 /// 答复原文：字符串按原文用（不再套一层 JSON 引号），其余按 JSON 文本。
@@ -1466,7 +1479,7 @@ struct ExecWindow {
 /// 执行窗口按**会话**分格（DE-048 ）。
 ///
 /// 不分格会在委派时死锁：父会话的 `agent_run` 持写侧窗口、等子会话跑完，而子会话的
-/// 工具调用又来抢同一把锁。子会话有独立的 `AGENT_ID`，格子因此天然不互相等待；
+/// 工具调用又来抢同一把锁。子会话有独立的智能体地址（`AGENT_KEY`），格子因此天然不互相等待；
 /// 同会话内部的写侧独占则保持不变。
 static WINDOWS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, Arc<ExecWindow>>>,
@@ -2297,7 +2310,11 @@ impl ToolPort {
                 .as_ref()
                 .map(|reader| reader.events())
                 .unwrap_or_default();
-            let principal = symbio_plugin_api::principal_of(ctx.get(BOUND_AGENT_ID).as_deref());
+            let principal = exec
+                .ctx
+                .as_deref()
+                .and_then(principal_in)
+                .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
             // 读侧：闸要的结论从**本会话事实切片**折出来（只读 `reader.events()`）。
             // 判的是调用方主体的 `assign.work`，不解析工具参数里的目标——闸与目标是否存在无关。
             let readings =
@@ -2326,8 +2343,9 @@ impl ToolPort {
             }
         }
 
-        let agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
-        let window = window_for(&agent_id);
+        // 串行窗按**主体**分：同一智能体的连续调用互相让路，跨主体不互堵。
+        let window_key = principal_in(ctx.as_ref()).unwrap_or_default();
+        let window = window_for(&window_key);
         let read_only = matches!(risk, Some(CapabilityRiskLevel::Low));
         let _shared = if read_only {
             Some(window.gate.read().await)

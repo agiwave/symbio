@@ -849,7 +849,10 @@ async fn traverse_projects_capped_grants_and_publishes_the_matching_policy() {
         .unwrap();
 
     let strict_ctx = ctx();
-    strict_ctx.set(symbio_plugin_api::SANDBOX_ID, "strict".to_string());
+    strict_ctx.set(
+        symbio_plugin_api::SANDBOX_KEY,
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "sandbox/strict"),
+    );
     plugin
         .clone()
         .traverse(String::new(), strict_ctx.clone())

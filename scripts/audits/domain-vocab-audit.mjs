@@ -42,7 +42,7 @@
  * |---|---|---|
  * | V-001 | `symbio-sdk/src/schemas/` 不存在 | 它是被拆掉的杂物抽屉；回来 = 分类失败 |
  * | V-002 | 域间依赖图无环 | 拆分形状的唯一承重理由；环不会让编译器报错 |
- * | V-003 | 平台四臂的依赖只许 `sdk → kernel/contract`、`contract → kernel` |  把四个 crate 合成一个，cargo 依赖图不再免费保证 kernel 不认识宿主；这条补回同一个保证 |
+ * | V-003 | 平台四模块的依赖只许 `sdk → kernel/contract`、`contract → kernel` |  把四个 crate 合成一个，cargo 依赖图不再免费保证 kernel 不认识宿主；这条补回同一个保证 |
  *
  * 其余输出是**报告**（每域体量、边数明细），不判失败：它们是下一次决策的输入，不是
  * 本次的红线——一份只会误报的守卫最后一定被喂豁免喂到失效。
@@ -134,7 +134,7 @@ function* prodFiles(dir) {
   }
 }
 
-// sdk 臂是平台 crate 下的一个模块（）：域内的跨域路径是 `crate::sdk::<域>::…`。
+// sdk 模块是平台 crate 下的一个模块（）：域内的跨域路径是 `crate::sdk::<域>::…`。
 // 裸 `crate::<域>` 是合并前的写法，现在指不到任何域——不认它，免得判据靠旧形态活着。
 const PATH_RE = /\bcrate::sdk::([A-Za-z_][A-Za-z0-9_]*)/g
 
@@ -144,7 +144,7 @@ for (const domain of domains) {
     const src = stripComments(fs.readFileSync(file, 'utf8'))
     const rel = path.relative(ROOT, file).replace(/\\/g, '/')
     for (const m of src.matchAll(PATH_RE)) {
-      // sdk 臂是平台 crate 下的一个模块（），域内路径是 `crate::sdk::<域>::…`；
+      // sdk 模块是平台 crate 下的一个模块（），域内路径是 `crate::sdk::<域>::…`；
       // 只认域名的第一段：`crate::sdk::actors::control` 与 `crate::sdk::actors` 同一条边。
       if (domainSet.has(m[1])) addEdge(domain, m[1], rel)
     }
@@ -232,25 +232,25 @@ for (const c of cyclic) {
   report('V-002', 'symbio-sdk/', `出现新的域间依赖环：${c.split('|').join(' ⇄ ')}（不在 BASELINE 里）`)
 }
 
-// ── V-003：平台四臂的依赖方向 ────────────────────────────────────────────
+// ── V-003：平台四模块的依赖方向 ────────────────────────────────────────────
 //
 //  之前 kernel / sdk / contract / deploy 是四个 crate：在 kernel 里写
 // 「依赖宿主 sdk crate」编译不过，依赖方向由 cargo 图免费守着。合成一个 crate 之后
 // 这条保证消失了——同样的写法换成 `use crate::sdk::…` 照样编译。这里把编译期的
 // 保证补成一条判据：只许 `sdk → kernel/contract`、`contract → kernel`；deploy
-// 零内部依赖。判的是剥注释后的代码（文档里比较两臂不受限）。
+// 零内部依赖。判的是剥注释后的代码（文档里比较两模块不受限）。
 const ARM_DIR = path.resolve(SRC_DIR, '..')
 const ARM_ALLOWED = new Set(['sdk→kernel', 'sdk→contract', 'contract→kernel'])
 const ARMS = ['kernel', 'sdk', 'contract', 'deploy']
 if (!fs.existsSync(ARM_DIR)) {
-  console.error(red(`✗ 范围读不出：${path.relative(ROOT, ARM_DIR).replace(/\\/g, '/')} 不存在——臂间依赖没有输入（）`))
+  console.error(red(`✗ 范围读不出：${path.relative(ROOT, ARM_DIR).replace(/\\/g, '/')} 不存在——分支间依赖没有输入（）`))
   process.exit(2)
 }
 /**
- * 取出 `crate::<臂>` 直接路径，以及 `crate::{...}` use 树的**顶层**臂名。
+ * 取出 `crate::<分支>` 直接路径，以及 `crate::{...}` use 树的**顶层**分支名。
  *
  * 只识别顶层分组项：`crate::kernel::{sdk}` 里的 `sdk` 是 kernel 模块内的条目，
- * 不是对 sdk 臂的依赖。允许 `crate :: sdk` 的空白与 `sdk as host` 别名。
+ * 不是对 sdk 模块的依赖。允许 `crate :: sdk` 的空白与 `sdk as host` 别名。
  */
 function referencedArms(src) {
   const found = new Set()
@@ -290,7 +290,7 @@ function referencedArms(src) {
 const armHits = new Set()
 for (const from of ARMS) {
   const dir = path.join(ARM_DIR, from)
-  if (!fs.existsSync(dir)) continue // 回归夹具只造 sdk 臂；真仓的 ARM_DIR 已在上面校验
+  if (!fs.existsSync(dir)) continue // 回归夹具只造 sdk 模块；真仓的 ARM_DIR 已在上面校验
   for (const file of prodFiles(dir)) {
     const src = stripComments(fs.readFileSync(file, 'utf8'))
     for (const to of referencedArms(src)) {
@@ -298,7 +298,7 @@ for (const from of ARMS) {
       const rel = path.relative(ROOT, file).replace(/\\/g, '/')
       if (armHits.has(`${rel}:${from}→${to}`)) continue
       armHits.add(`${rel}:${from}→${to}`)
-      report('V-003', rel, `${from} 臂不得依赖 ${to} 臂（合并为单 crate 后由本判据补回依赖方向）`)
+      report('V-003', rel, `${from} 模块不得依赖 ${to} 模块（合并为单 crate 后由本判据补回依赖方向）`)
     }
   }
 }
@@ -335,7 +335,7 @@ console.log('')
 const codeNames = {
   'V-001': 'schemas 目录不存在（否定型：正例见回归测试）',
   'V-002': `域间依赖无新增环（基线 ${BASELINE.length} 族，只许降）`,
-  'V-003': '平台四臂只许 sdk → kernel/contract、contract → kernel（）',
+  'V-003': '平台四模块只许 sdk → kernel/contract、contract → kernel（）',
 }
 for (const [code, name] of Object.entries(codeNames)) {
   const n = hits.get(code) ?? 0

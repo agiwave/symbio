@@ -54,7 +54,7 @@ fn worker_request_frame_preserves_trusted_caller() {
         id: RequestId::parse("caller-frame").expect("id"),
         worker: worker(1, 1),
         message: PluginMessageWire {
-            metadata: json!({ "path": "vdfs/write" }),
+            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write") }),
             payload: json!({}),
         },
         caller: VdfsCaller::Model,
@@ -672,7 +672,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
             id: RequestId::parse("sub1").expect("id"),
             child_agent_id: "agent-2".to_string(),
             message: PluginMessageWire {
-                metadata: json!({ "path": "vdfs/write", "agent_id": "agent-2" }),
+                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_id": "agent-2" }),
                 payload: json!({ "path": "agent/agent-2/inbox", "text": "hello" }),
             },
             caller: VdfsCaller::Model,

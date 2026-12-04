@@ -16,14 +16,14 @@ fn principal_for(
             Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER)
         }
         symbio_platform::kernel::chat::chat_node::NodeRole::Assistant => {
-            Principal::from_legacy("agent/main")
+            Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN)
         }
         symbio_platform::kernel::chat::chat_node::NodeRole::Tool => {
             Principal::from_legacy("legacy/unknown")
         }
-        symbio_platform::kernel::chat::chat_node::NodeRole::System => {
-            Principal::from_legacy("system/local")
-        }
+        symbio_platform::kernel::chat::chat_node::NodeRole::System => Principal::from_legacy(
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "system/local"),
+        ),
     }
 }
 
@@ -358,7 +358,7 @@ fn latest_context_watermark_reads_what_the_writer_put_on_the_final_fact() {
             symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_payload(json!({
             "text": "答",

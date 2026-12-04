@@ -72,7 +72,7 @@ const CELL_RE = /\(\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*Entity::([A-Za-z0-9_]+)\s*,\s
  *
  * 角色必须跟着格位一起投影到共享表上。理由是可判的：写闸判 I1「每轮至多一条 final」
  * 靠的是 `is_turn_final`，而它读的正是 `FactRole::FinalizesScope`。迁移期内核 `CELLS`
- * 那第三臂替所有名字答了这一问，那一臂删掉之后，共享表若只投影名字 + 格位，
+ * 那第三模块替所有名字答了这一问，那一分支删掉之后，共享表若只投影名字 + 格位，
  * 「这一轮已经答完了」就会静默失效——闸门不报错，它只是不再拦。
  */
 const ROLES_RE = /&\s*\[([^\]]*)\]/
@@ -309,7 +309,7 @@ export function render(rows) {
     L.push(...portOfFactFn(rows))
     return `${L.join('\n').replace(/\n+$/, '')}\n`
   }
-  L.push('/// 跨插件共享的事件行（名字 + 格位 + 角色）——写闸的**共享臂**。')
+  L.push('/// 跨插件共享的事件行（名字 + 格位 + 角色）——写闸的**共享分支**。')
   L.push('///')
   L.push('/// 每一行的格位与角色都来自 owner 自己的 `EventDecl`；链接了本 crate 的每个进程')
   L.push('/// 都认识这些名字，不必把 owner 插件链进同一个二进制——那正是 E-009 禁掉的边')

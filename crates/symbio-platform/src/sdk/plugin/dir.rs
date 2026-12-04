@@ -833,7 +833,7 @@ impl PluginConfigFile {
 //
 // 旧机制（`PluginConfigMount` trait + `config_mount_dispatch` + `impl_config_mount_vdfs!`
 // 宏）已随「route + Action 契约」下线：owner 插件在各自的 `route`（`vdfs.` 前缀
-// payload key 分派进 `handle_actions`）里按契约自答四臂（list / stat / read / write），
+// payload key 分派进 `handle_actions`）里按契约自答四模块（list / stat / read / write），
 // 管理界面守卫用本插件自己的 `VDFS_CALLER` 检查。共享的只有 [`PluginConfigFile`]。
 
 /// 值 → 内容（pretty JSON，`mime = application/json`）

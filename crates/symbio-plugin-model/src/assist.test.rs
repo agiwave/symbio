@@ -120,7 +120,10 @@ fn text_of(node: &ChatNode) -> String {
 #[test]
 fn ensure_user_tail_appends_only_after_agent() {
     let mut wire = vec![ChatNode {
-        principal: Some(Principal::new(PrincipalKind::Person, "person/local")),
+        principal: Some(Principal::new(
+            PrincipalKind::Person,
+            symbio_plugin_api::PRINCIPAL_USER,
+        )),
         content: Some(MessageContent::Text("问".into())),
         ..Default::default()
     }];
@@ -128,7 +131,10 @@ fn ensure_user_tail_appends_only_after_agent() {
     assert_eq!(wire.len(), 1, "已经是用户结尾，不得追加");
 
     wire.push(ChatNode {
-        principal: Some(Principal::new(PrincipalKind::Agent, "agent/main")),
+        principal: Some(Principal::new(
+            PrincipalKind::Agent,
+            symbio_plugin_api::PRINCIPAL_MAIN,
+        )),
         content: Some(MessageContent::Text("答".into())),
         ..Default::default()
     });

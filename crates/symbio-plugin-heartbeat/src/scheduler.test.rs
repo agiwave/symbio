@@ -144,7 +144,7 @@ fn agent_view_tolerates_a_node_without_metadata() {
 }
 
 /// 触发消息带**两片** `meta`，各有其消费者：`heartbeat` 给前端（这条是自动发的），
-/// `trigger` 给会话写臂（就地折叠成事实源里那四格）。
+/// `trigger` 给会话写路径（就地折叠成事实源里那四格）。
 #[test]
 fn trigger_message_carries_both_meta_slices() {
     let hb = HeartbeatConfig {
@@ -177,7 +177,7 @@ fn trigger_message_carries_both_meta_slices() {
     assert_eq!(meta[EVENT_TRIGGER_META_KEY]["idle_ms"], json!(4_321));
 }
 
-/// 消息可被 `serde_json` 序列化：写臂那一跳传的是 JSON 文本，序列化失败等于不触发。
+/// 消息可被 `serde_json` 序列化：写路径那一跳传的是 JSON 文本，序列化失败等于不触发。
 #[test]
 fn trigger_message_serializes_for_the_inbox_write() {
     let hb = HeartbeatConfig {

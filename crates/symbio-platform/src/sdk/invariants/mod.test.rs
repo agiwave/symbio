@@ -523,7 +523,7 @@ fn read_side_budget_follows_declared_tiers_and_skips_when_none_declared() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "agent/autonomous",
+            crate::sdk::authz::PRINCIPAL_AUTONOMOUS,
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),
@@ -574,7 +574,7 @@ fn declared_budget_prefers_spec_numeric_and_falls_back_to_tier() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "agent/autonomous",
+            crate::sdk::authz::PRINCIPAL_AUTONOMOUS,
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),
@@ -601,7 +601,7 @@ fn declared_budget_prefers_spec_numeric_and_falls_back_to_tier() {
             "task.progress",
             Entity::Task,
             Verb::Progressed,
-            "agent/autonomous",
+            crate::sdk::authz::PRINCIPAL_AUTONOMOUS,
         )
         .with_produced_by(0)
         .with_cost_ms(2_000),
@@ -644,7 +644,7 @@ fn declared_budget_prefers_spec_numeric_and_falls_back_to_tier() {
 
 // ── C6 /：停机判据读声明，不读名字 ───────────────────────────────
 
-/// 停机事实的第二臂同样读角色（C6）：具体事件名不出现在判据里。
+/// 停机事实的第二分支同样读角色（C6）：具体事件名不出现在判据里。
 #[test]
 fn a_stop_fact_is_a_grid_cell_or_a_declared_role() {
     const VOCAB: &[EventDecl] = &[EventDecl::with_roles(
@@ -657,7 +657,7 @@ fn a_stop_fact_is_a_grid_cell_or_a_declared_role() {
         is_stop_fact(VOCAB, &denied),
         "声明了 stops_scope 的新名字就是停机事实"
     );
-    // 收束格整格算，不看名字（第一臂与词汇无关）。
+    // 收束格整格算，不看名字（第一条分支与词汇无关）。
     assert!(is_stop_fact(
         VOCAB,
         &pending("c-1", "fixture.any", Entity::Scope, Verb::Closed, 1)
@@ -672,6 +672,6 @@ fn a_stop_fact_is_a_grid_cell_or_a_declared_role() {
             VOCAB,
             &pending("u-1", "fixture.other", Entity::Scope, Verb::Asserted, 1)
         ),
-        "没声明角色的 `round × asserted` 不是停机事实——角色表就是这一臂的唯一入口"
+        "没声明角色的 `round × asserted` 不是停机事实——角色表就是这一分支的唯一入口"
     );
 }

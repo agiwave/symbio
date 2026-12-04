@@ -41,7 +41,7 @@ pub fn get_http_client() -> &'static reqwest::Client {
 
 /// 等到中止（`abort` 已置位则立即返回）。
 ///
-/// 收口前这里是一个 `select!` 三臂：100ms 轮询标志位 | 通道取消 | 收 Abort 帧。
+/// 收口前这里是一个 `select!` 三模块：100ms 轮询标志位 | 通道取消 | 收 Abort 帧。
 /// 现在只剩一条——`ExecAbortSignal::abort` 置位的同时就唤醒等待者，**无需轮询**；
 /// 而「通道关闭 ⇒ 中止」的语义改由发起方在退出时显式调用 `abort()` 承担
 /// （隐式的 sender drop 换成一次命名调用，行为不变、意图更清楚）。

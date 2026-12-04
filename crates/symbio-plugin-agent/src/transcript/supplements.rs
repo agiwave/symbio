@@ -140,7 +140,7 @@ fn merge_content(items: &[InboxItem]) -> cm::MessageContent {
 /// 取批 + 合并 + 落格都在本域内完成。落格由会话事实源在 `artifact.added`
 /// （工具结果）之后调用 [`Self::land_merged_sync`]，经消息列表的**唯一写入口**
 /// `apply` 落一条 `message.added`——合并消息因此必然排在工具结果**之后**
-/// （写臂那一刻落格会插在 `tool_calls` 与结果之间，违反协议顺序）。
+/// （写路径那一刻落格会插在 `tool_calls` 与结果之间，违反协议顺序）。
 pub(crate) struct SupplementDrain {
     config: Arc<tokio::sync::RwLock<super::super::config::AgentConfig>>,
     change_subs: Arc<VdfsChangeSubscriptions>,

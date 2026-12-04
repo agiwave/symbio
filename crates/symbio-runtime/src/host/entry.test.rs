@@ -116,7 +116,7 @@ fn safety_valve_lands_one_mechanism_fact() {
     // 先垫一条事实，让溯源锚（I2）有指处。
     FactSource::append(
         &source,
-        "agent/main".into(),
+        symbio_plugin_api::PRINCIPAL_MAIN.into(),
         FactDraft {
             key: "seed".into(),
             kind: "user.message".into(),
@@ -131,7 +131,7 @@ fn safety_valve_lands_one_mechanism_fact() {
     super::super::drive::land_stall(
         &source,
         "sess-1",
-        "agent-1",
+        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1"),
         &super::super::DriveOutcome::Stalled(vec![key()]),
     );
 
@@ -144,7 +144,7 @@ fn safety_valve_lands_one_mechanism_fact() {
     assert_eq!(stall.payload["outstanding"][0]["port"], "p");
     assert_eq!(stall.produced_by, Some(0), "溯源锚指落格前的最后一条");
     assert!(
-        stall.actor.contains("agent-1"),
+        stall.actor.contains("agent/agent-1"),
         "写方是会话主体，不是匿名：{}",
         stall.actor
     );
@@ -152,7 +152,7 @@ fn safety_valve_lands_one_mechanism_fact() {
 
 /// 归属只由声明表决定：`driver.stalled` 声明成会话主体哨兵，落格时解析成会话主体。
 ///
-/// 若哪天把它改成 `.owned("person/local")`，这条会在「声明仍是哨兵」的断言处先红
+/// 若哪天把它改成 `.owned(symbio_plugin_api::PRINCIPAL_USER)`，这条会在「声明仍是哨兵」的断言处先红
 /// ——改归属必须同时改这条用例，那是显式的架构动作，不是一次顺手。
 #[test]
 fn stall_owner_comes_from_the_declaration_table() {
@@ -168,14 +168,14 @@ fn stall_owner_comes_from_the_declaration_table() {
     super::super::drive::land_stall(
         &source,
         "sess-9",
-        "agent-9",
+        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-9"),
         &super::super::DriveOutcome::Stalled(vec![key()]),
     );
     let facts = FactSource::facts(&source);
     assert_eq!(facts.len(), 1);
     assert_eq!(
         facts[0].actor,
-        symbio_platform::sdk::authz::principal_of(Some("agent-9")),
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-9"),
         "哨兵解析成会话主体（与 AgentFactSource::append 同一个函数）"
     );
 }

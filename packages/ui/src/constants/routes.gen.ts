@@ -1,11 +1,11 @@
 /**
  * 控制面路由常量 —— **由后端生成，请勿手改**。
  *
- * ⚠️ 本文件由 `scripts/facts/routes-ts.mjs` 从后端 `route()` 的 `match` 臂生成，
+ * ⚠️ 本文件由 `scripts/facts/routes-ts.mjs` 从后端 `route()` 的 `match` 分支生成，
  * 门禁会自动重新生成（`scripts/gate.d/60-facts.mjs`）。在这里手改一行，下一次门禁
- * 就会把它覆盖掉——真正要改的地方是后端那条臂。
+ * 就会把它覆盖掉——真正要改的地方是后端那条路由。
  *
- * 地址的**注册处**就是插件里的 `match` 臂（提取实现：`scripts/route-facts.mjs`），
+ * 地址的**注册处**就是插件里的 `match` 分支（提取实现：`scripts/route-facts.mjs`），
  * 所以这份清单没有第二份真相，也不可能与后端不一致。
  *
  * ## 这里不包含什么
@@ -26,7 +26,7 @@
  * 承认本文件的未用导出：**口径写在生成器里**，所以重新生成不会把这句话冲掉。
  */
 
-// dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 臂是唯一注册处）
+// dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 分支是唯一注册处）
 
 // ==================== agent ====================
 

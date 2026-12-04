@@ -4,7 +4,7 @@ fn request(provider: Option<&str>) -> DriveRequest {
     DriveRequest {
         agent_id: "s".into(),
         provider: provider.map(str::to_string),
-        principal: "agent/main".into(),
+        principal: symbio_plugin_api::PRINCIPAL_MAIN.into(),
     }
 }
 
@@ -37,7 +37,8 @@ fn user_turn_debt_derives_its_identity_from_the_input_fact() {
     assert_eq!(reply.payload["root_id"], "u-1");
     assert_eq!(reply.payload["provider"], "p");
     assert_eq!(
-        reply.payload["principal"], "agent/main",
+        reply.payload["principal"],
+        symbio_plugin_api::PRINCIPAL_MAIN,
         "会话主体随驱动请求而来，不再写死 user"
     );
     // 时序只按**端口**表达：不写兄弟插件的行名，也不拼债 id（`after` 为空）。

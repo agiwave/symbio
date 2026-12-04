@@ -163,17 +163,22 @@ fn row<'a>(v: &'a serde_json::Value, principal: &str) -> &'a serde_json::Value {
 #[test]
 fn the_ledger_books_the_promise_maker() {
     let events = vec![
-        offered("c1", "agent/main", 10),
-        kept("c1", "agent/main", 11),
-        offered("c2", "agent/main", 12),
-        breached("c2", "agent/main", "子智能体没起来", 13),
+        offered("c1", symbio_plugin_api::PRINCIPAL_MAIN, 10),
+        kept("c1", symbio_plugin_api::PRINCIPAL_MAIN, 11),
+        offered("c2", symbio_plugin_api::PRINCIPAL_MAIN, 12),
+        breached(
+            "c2",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            "子智能体没起来",
+            13,
+        ),
         offered("c3", "agent:peer-b", 14),
     ];
     let v = ledger(&events, i64::MAX);
     assert_eq!(
-        row(&v, "agent/main"),
+        row(&v, symbio_plugin_api::PRINCIPAL_MAIN),
         &serde_json::json!({
-            "principal": "agent/main",
+            "principal": symbio_plugin_api::PRINCIPAL_MAIN,
             "offered": 2,
             "kept": 1,
             "broken": 1,
@@ -236,13 +241,18 @@ fn a_self_report_never_moves_the_ledger() {
 fn a_closure_without_its_offer_is_skipped() {
     let v = ledger(
         &[
-            kept("ghost-1", "agent/main", 10),
-            breached("ghost-2", "agent/main", "没有对应的立约", 11),
+            kept("ghost-1", symbio_plugin_api::PRINCIPAL_MAIN, 10),
+            breached(
+                "ghost-2",
+                symbio_plugin_api::PRINCIPAL_MAIN,
+                "没有对应的立约",
+                11,
+            ),
         ],
         i64::MAX,
     );
     assert_eq!(
-        v["by_principal"].get("agent/main"),
+        v["by_principal"].get(symbio_plugin_api::PRINCIPAL_MAIN),
         None,
         "没立过约的主体不该被折成一行——那会让假了结凭空造出一本书"
     );
@@ -255,7 +265,10 @@ fn a_closure_without_its_offer_is_skipped() {
 /// 不是本视图的缺席态——缺席态只有四个，都在读口那一侧回答。
 #[test]
 fn a_principal_that_never_promised_has_no_row() {
-    let v = ledger(&[offered("c1", "agent/main", 10)], i64::MAX);
+    let v = ledger(
+        &[offered("c1", symbio_plugin_api::PRINCIPAL_MAIN, 10)],
+        i64::MAX,
+    );
     assert_eq!(
         v["by_principal"].get("agent/ghost"),
         None,
@@ -267,16 +280,21 @@ fn a_principal_that_never_promised_has_no_row() {
 #[test]
 fn the_ledger_respects_as_of() {
     let events = vec![
-        offered("c1", "agent/main", 10),
-        kept("c1", "agent/main", 11),
-        offered("c2", "agent/main", 900),
-        breached("c2", "agent/main", "未来的一次违约", 901),
+        offered("c1", symbio_plugin_api::PRINCIPAL_MAIN, 10),
+        kept("c1", symbio_plugin_api::PRINCIPAL_MAIN, 11),
+        offered("c2", symbio_plugin_api::PRINCIPAL_MAIN, 900),
+        breached(
+            "c2",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            "未来的一次违约",
+            901,
+        ),
     ];
     let v = ledger(&events, 500);
     assert_eq!(
-        row(&v, "agent/main"),
+        row(&v, symbio_plugin_api::PRINCIPAL_MAIN),
         &serde_json::json!({
-            "principal": "agent/main",
+            "principal": symbio_plugin_api::PRINCIPAL_MAIN,
             "offered": 1,
             "kept": 1,
             "broken": 0,
@@ -290,10 +308,15 @@ fn the_ledger_respects_as_of() {
 #[test]
 fn the_same_slice_always_gives_the_same_ledger() {
     let events = vec![
-        breached("c2", "agent/main", "子智能体没起来", 30),
-        offered("c2", "agent/main", 20),
-        offered("c1", "agent/main", 10),
-        kept("c1", "agent/main", 11),
+        breached(
+            "c2",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            "子智能体没起来",
+            30,
+        ),
+        offered("c2", symbio_plugin_api::PRINCIPAL_MAIN, 20),
+        offered("c1", symbio_plugin_api::PRINCIPAL_MAIN, 10),
+        kept("c1", symbio_plugin_api::PRINCIPAL_MAIN, 11),
     ];
     assert_eq!(ledger(&events, i64::MAX), ledger(&events, i64::MAX));
 }
@@ -303,9 +326,17 @@ fn the_same_slice_always_gives_the_same_ledger() {
 #[test]
 fn rows_come_out_in_key_order_and_an_empty_slice_is_an_empty_book() {
     let events = vec![
-        offered("c1", "agent/main", 10),
-        offered("c2", "agent:peer-b", 11),
-        offered("c3", "agent/aaa", 12),
+        offered("c1", symbio_plugin_api::PRINCIPAL_MAIN, 10),
+        offered(
+            "c2",
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b"),
+            11,
+        ),
+        offered(
+            "c3",
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/aaa"),
+            12,
+        ),
     ];
     let v = ledger(&events, i64::MAX);
     let keys: Vec<&str> = v["by_principal"]
@@ -316,7 +347,11 @@ fn rows_come_out_in_key_order_and_an_empty_slice_is_an_empty_book() {
         .collect();
     assert_eq!(
         keys,
-        vec!["agent/aaa", "agent/main", "agent:peer-b"],
+        vec![
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/aaa"),
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b"),
+        ],
         "字节确定：同一份事实源永远同一串键序"
     );
     assert_eq!(

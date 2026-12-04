@@ -59,7 +59,7 @@ fn amounts_add_up_per_currency_and_per_principal() {
     let events = vec![
         response(
             "m-1",
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             None,
             Some((150_000_000, "usd")),
             &["spend"],
@@ -67,7 +67,7 @@ fn amounts_add_up_per_currency_and_per_principal() {
         ),
         response(
             "m-2",
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             None,
             Some((50_000_000, "USD")),
             &["spend"],
@@ -81,7 +81,14 @@ fn amounts_add_up_per_currency_and_per_principal() {
             &["spend"],
             30,
         ),
-        response("m-4", "agent/main", None, Some((7, "cny")), &["spend"], 40),
+        response(
+            "m-4",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            None,
+            Some((7, "cny")),
+            &["spend"],
+            40,
+        ),
     ];
     let got = eval_spend(&events, i64::MAX);
 
@@ -97,7 +104,7 @@ fn amounts_add_up_per_currency_and_per_principal() {
                 "by_currency",
                 "USD",
                 "by_principal",
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
                 "amount_nano"
             ]
         ),
@@ -110,7 +117,7 @@ fn amounts_add_up_per_currency_and_per_principal() {
                 "by_currency",
                 "USD",
                 "by_principal",
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
                 "charges"
             ]
         ),
@@ -146,9 +153,30 @@ fn amounts_add_up_per_currency_and_per_principal() {
 fn the_stamp_decides_the_ledger_not_the_port_name() {
     // 三条同形应答：只有盖章的那条进账。端口名一律 `model`，差别只在章。
     let events = vec![
-        response("m-1", "agent/main", None, Some((9, "USD")), &[], 10),
-        response("m-2", "agent/main", None, Some((9, "USD")), &["usage"], 20),
-        response("m-3", "agent/main", None, Some((9, "USD")), &["spend"], 30),
+        response(
+            "m-1",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            None,
+            Some((9, "USD")),
+            &[],
+            10,
+        ),
+        response(
+            "m-2",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            None,
+            Some((9, "USD")),
+            &["usage"],
+            20,
+        ),
+        response(
+            "m-3",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            None,
+            Some((9, "USD")),
+            &["spend"],
+            30,
+        ),
     ];
     let got = eval_spend(&events, i64::MAX);
     assert_eq!(
@@ -163,7 +191,7 @@ fn as_of_hides_later_responses() {
     let events = vec![
         response(
             "m-1",
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             None,
             Some((100, "USD")),
             &["spend"],
@@ -171,7 +199,7 @@ fn as_of_hides_later_responses() {
         ),
         response(
             "m-2",
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             None,
             Some((200, "USD")),
             &["spend"],
@@ -189,7 +217,7 @@ fn as_of_hides_later_responses() {
 fn zero_amount_is_a_charge_not_a_missing_entry() {
     let events = vec![response(
         "m-1",
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
         None,
         Some((0, "USD")),
         &["spend"],
@@ -209,11 +237,32 @@ fn zero_amount_is_a_charge_not_a_missing_entry() {
 
 #[test]
 fn malformed_spend_is_skipped_instead_of_inventing_a_bucket() {
-    let mut missing_currency = response("m-1", "agent/main", None, None, &["spend"], 10);
+    let mut missing_currency = response(
+        "m-1",
+        symbio_plugin_api::PRINCIPAL_MAIN,
+        None,
+        None,
+        &["spend"],
+        10,
+    );
     missing_currency.payload["spend"] = json!({ "amount_nano": 5 });
-    let mut blank_currency = response("m-2", "agent/main", None, None, &["spend"], 20);
+    let mut blank_currency = response(
+        "m-2",
+        symbio_plugin_api::PRINCIPAL_MAIN,
+        None,
+        None,
+        &["spend"],
+        20,
+    );
     blank_currency.payload["spend"] = json!({ "amount_nano": 5, "currency": "  " });
-    let mut negative = response("m-3", "agent/main", None, None, &["spend"], 30);
+    let mut negative = response(
+        "m-3",
+        symbio_plugin_api::PRINCIPAL_MAIN,
+        None,
+        None,
+        &["spend"],
+        30,
+    );
     negative.payload["spend"] = json!({ "amount_nano": -5, "currency": "USD" });
 
     let got = eval_spend(&[missing_currency, blank_currency, negative], i64::MAX);
@@ -229,13 +278,41 @@ fn malformed_spend_is_skipped_instead_of_inventing_a_bucket() {
 #[test]
 fn tokens_add_up_and_count_only_measured_responses() {
     let events = vec![
-        response("m-1", "agent/main", Some((1000, 100)), None, &["usage"], 10),
-        response("m-2", "agent/main", Some((500, 100)), None, &["usage"], 20),
+        response(
+            "m-1",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            Some((1000, 100)),
+            None,
+            &["usage"],
+            10,
+        ),
+        response(
+            "m-2",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            Some((500, 100)),
+            None,
+            &["usage"],
+            20,
+        ),
         response("m-3", "sub/worker", Some((7, 3)), None, &["usage"], 30),
         // 没给 usage：章在、读数不在 —— 不进 measured、不补零。
-        response("m-4", "agent/main", None, None, &["usage"], 40),
+        response(
+            "m-4",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            None,
+            None,
+            &["usage"],
+            40,
+        ),
         // 没盖章：usage 在也不算。
-        response("m-5", "agent/main", Some((9999, 9999)), None, &[], 50),
+        response(
+            "m-5",
+            symbio_plugin_api::PRINCIPAL_MAIN,
+            Some((9999, 9999)),
+            None,
+            &[],
+            50,
+        ),
     ];
     let got = eval_tokens(&events, i64::MAX);
 
@@ -243,7 +320,14 @@ fn tokens_add_up_and_count_only_measured_responses() {
     assert_eq!(field(&got, &["input"]), json!(1507));
     assert_eq!(field(&got, &["output"]), json!(203));
     assert_eq!(
-        field(&got, &["by_principal", "agent/main", "measured"]),
+        field(
+            &got,
+            &[
+                "by_principal",
+                symbio_plugin_api::PRINCIPAL_MAIN,
+                "measured"
+            ]
+        ),
         json!(2)
     );
     assert_eq!(
@@ -254,7 +338,14 @@ fn tokens_add_up_and_count_only_measured_responses() {
 
 #[test]
 fn no_measurement_at_all_reads_as_zero_calls_not_zero_tokens() {
-    let events = vec![response("m-1", "agent/main", None, None, &["usage"], 10)];
+    let events = vec![response(
+        "m-1",
+        symbio_plugin_api::PRINCIPAL_MAIN,
+        None,
+        None,
+        &["usage"],
+        10,
+    )];
     let got = eval_tokens(&events, i64::MAX);
     assert_eq!(field(&got, &["calls"]), json!(0));
     assert_eq!(field(&got, &["input"]), json!(0));
@@ -269,7 +360,7 @@ fn no_measurement_at_all_reads_as_zero_calls_not_zero_tokens() {
 fn zero_tokens_are_a_measurement_not_a_missing_one() {
     let events = vec![response(
         "m-1",
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
         Some((0, 0)),
         None,
         &["usage"],
@@ -278,7 +369,14 @@ fn zero_tokens_are_a_measurement_not_a_missing_one() {
     let got = eval_tokens(&events, i64::MAX);
     assert_eq!(field(&got, &["calls"]), json!(1), "测到零 ≠ 没测量");
     assert_eq!(
-        field(&got, &["by_principal", "agent/main", "measured"]),
+        field(
+            &got,
+            &[
+                "by_principal",
+                symbio_plugin_api::PRINCIPAL_MAIN,
+                "measured"
+            ]
+        ),
         json!(1)
     );
 }

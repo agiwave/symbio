@@ -69,8 +69,11 @@ fn audit_outside_workdir(ctx: &Arc<dyn PluginInvokeRequest>, op: &str, addr: &st
         return;
     };
     if outside_workdir(&workdir, &addr) {
-        let id = symbio_plugin_api::agent_id_in(ctx.as_ref());
-        let agent = if id.is_empty() { "-".to_string() } else { id };
+        // 身份只报**智能体地址**（跨插件唯一的身份形态）：vdfs 不认识「哪一段是智能体 id」，
+        // 也不该认识——那是 agent 域的内部规则。
+        let agent = symbio_plugin_api::agent_home_of(ctx.as_ref())
+            .map(|home| home.addr().to_string())
+            .unwrap_or_else(|| "-".to_string());
         symbio_plugin_api::plugin_warn!(
             "vdfs",
             "LLM 工作区外变更尝试：agent={agent} op={op} path={addr} workdir={workdir}"

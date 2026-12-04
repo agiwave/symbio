@@ -68,8 +68,8 @@ use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
     port_result, ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginPayload, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, SandboxFact, BOUND_AGENT_ID, MODE, PROVIDER_ID,
-    RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, SandboxFact, MODE, PROVIDER_ID, RISK_LEVEL, SANDBOX_KEY,
+    TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
 use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
 
@@ -174,7 +174,11 @@ impl AgentRunCapability {
                     .map_err(|error| error.to_string())?;
                 stored.agent_id.clone()
             }
-            None => requested_agent.or_else(|| ctx.get(BOUND_AGENT_ID)),
+            None => requested_agent.or_else(|| {
+                // 默认 = 本会话自己（会话即智能体）：地址段就是它的 id。
+                let current = crate::identity::agent_id_of_ctx(ctx.as_ref());
+                (!current.trim().is_empty()).then_some(current)
+            }),
         };
         let mut facts = Vec::new();
         if let Some(agent_id) = agent_id.filter(|value| !value.trim().is_empty()) {
@@ -343,10 +347,10 @@ impl AgentRunCapability {
                 "agent_run 需要 tool_call_id 上下文".to_string(),
             ));
         }
-        let parent_agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
+        let parent_agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
         if parent_agent_id.is_empty() {
             return Err(PluginError::ValidationError(
-                "agent_run 需要会话上下文（AGENT_ID）".to_string(),
+                "需要会话上下文（AGENT_KEY）".to_string(),
             ));
         }
         let parent = self
@@ -366,8 +370,7 @@ impl AgentRunCapability {
         // 本能力读的 agent 挂载点经**本作用域容器**的 VDFS 视图。默认值先过一遍
         // 本作用域的挂载点：不在我的清单里 ⇒ 我这一层没有默认（跨作用域不继承「选中」）。
         // **显式** `agent_id` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
-        let current_agent = match ctx
-            .get(symbio_plugin_api::BOUND_AGENT_ID)
+        let current_agent = match Some(crate::identity::agent_id_of_ctx(ctx.as_ref()))
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
         {
@@ -433,7 +436,7 @@ impl AgentRunCapability {
                 // `parent_agent_id` 由 agent 存储解释为归档位置
                 // （父会话目录的 agents/ 子目录）与列表过滤依据；
                 // `agent_id` / `workdir` 供 chat 编排回退链与详情展示。
-                // `sandbox_id` / `provider_id` 也随之落成会话属性——它们定义
+                // `sandbox_id` / `provider_id` 也随之落成智能体属性——它们定义
                 // 「这个子会话怎么跑」，属**会话事实**而非消息属性
                 // （地址写入不承载运行选项，归属是会话 metadata）。
                 // 安全语义由沙箱承接（裁决 B）：子会话继承父会话的沙箱选择，
@@ -447,7 +450,11 @@ impl AgentRunCapability {
                         KEY_PARENT_AGENT_ID: parent_agent_id,
                         "agent_id": agent_id,
                         "workdir": effective_workdir,
-                        "sandbox_id": ctx.get(SANDBOX_ID),
+                        // 子会话的沙箱选择落**档案名**（会话自己的元数据，读回时再转地址）。
+                        "sandbox_id": ctx
+                            .get(SANDBOX_KEY)
+                            .as_deref()
+                            .and_then(symbio_providers::sandbox_id_of),
                         // 存量兼容回退：子会话继承父会话的审批参数（沙箱句柄会覆盖）。
                         "mode": ctx.get(MODE),
                         "risk_level": ctx.get(RISK_LEVEL),
@@ -499,7 +506,7 @@ impl AgentRunCapability {
         // ── 发起这一轮：发消息 = 写收件箱；恢复 = 对目标消息做动作 ──
         //
         // `agent/chat/send` 已随输入面双轨退役。进程内入队
-        // 从此只剩**会话自己**那两条内部路径（收件箱写臂与它调的自主开轮）；一切跨作用域
+        // 从此只剩**会话自己**那两条内部路径（收件箱写路径与它调的自主开轮）；一切跨作用域
         // 的写者——本工具建的子会话、CLI、telegram、心跳调度插件——都写地址面，
         // 因为它们都不持有（也不该持有）那个 `AgentPlugin` 实例。
         //
@@ -572,11 +579,11 @@ impl AgentRunCapability {
                         subject: ctx
                             .get(TOOL_CALL_ID)
                             .unwrap_or_else(|| child_agent_id.clone()),
-                        agent_id: symbio_plugin_api::agent_id_in(ctx.as_ref()),
+                        agent_id: crate::identity::agent_id_of_ctx(ctx.as_ref()),
                         origin: None,
                         scratch_dir: None,
                         reader: None,
-                        source: symbio_plugin_api::agent_id_in(ctx.as_ref()),
+                        source: crate::identity::agent_id_of_ctx(ctx.as_ref()),
                     },
                     PortInput {
                         port: PORT_AGENT_SUBAGENT.to_string(),
@@ -673,7 +680,7 @@ impl AgentRunCapability {
         //
         // 出口由**执行期环境**给出（`route()` 直连调用时退化为 `Null`：同一份代码
         // 不发增量）；中止同样来自环境——出口没有可关闭的通道，因此「对端消失」
-        // 不再是可依赖的信号，中止必须写成一条 select 臂。
+        // 不再是可依赖的信号，中止必须写成一条 select 分支。
         //
         // 转播任务**spawn**（不是内联 await）：① 与后台推进的子会话并发排水，
         // 避免订阅通道积压；② 父会话中止时本 future 会被 drop，而 spawn 出去的
@@ -839,10 +846,10 @@ async fn validate_subagent_exists(
     ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> Result<SubagentMetadata, PluginError> {
-    let current_agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
+    let current_agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
     if current_agent_id.is_empty() {
         return Err(PluginError::ValidationError(
-            "续会话需要当前会话上下文（AGENT_ID）".to_string(),
+            "续会话需要当前会话上下文（AGENT_KEY）".to_string(),
         ));
     }
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
@@ -1064,7 +1071,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
     loop {
         tokio::select! {
             // 父会话中止 / 本轮收尾（`AbortGuard` 注销时置位）→ 停止转播。
-            // 出口没有可关闭的通道，因此中止必须**显式**感知；这条臂取代了
+            // 出口没有可关闭的通道，因此中止必须**显式**感知；这条路由取代了
             // 「send 失败 ⇒ 对端已消失」那个隐式信号（它曾把每一次正常收尾
             // 都误读成中止）。
             _ = abort.cancelled() => break,

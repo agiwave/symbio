@@ -17,6 +17,12 @@
 //! 先例：`TURN_DISPATCH`（值类型 `TurnDispatch`）本就住 `turn` 域。
 //! 判据。
 //!
+//! **值类型通用 ≠ 语义通用**：判据问的是「这个值说的是什么」，不是「它是哪种 Rust
+//! 类型」。一个 `String` 若只对某个域有意义（会话 id、沙箱 id、插件内的房间 id），
+//! 键就跟语义走，留在本域等于宣布「每个插件都该认识这个名词」——各插件于是分别判
+//! 它的形状、分别拼它的路径。已按此迁出的第四批：`agent_id` 归 providers 的
+//! `agent` 域（字段、形状、地址三件同住），本域不再认识裸会话 id。
+//!
 //! ## 命名：两种形态，互不重叠
 //!
 //! | 形态 | 写成 | 例 |
@@ -83,14 +89,12 @@ macro_rules! define_string_key {
 }
 
 define_string_key!(WorkdirKey, WORKDIR, "workdir");
-// **入站元数据字段**：外部（前端 / CLI / 网关）在 `metadata.agent_id` 里声明「这次
-// 请求属于哪个会话」。它只是信封字段，不是插件的会话身份——插件一律读 `AGENT_KEY`
-// （`<scheme>://agent/<id>`，自带地址与存储视图）。本键因此不从 `symbio_plugin_api`
-// 转出：外部协议保留，内部身份收敛。
-define_string_key!(AgentIdKey, AGENT_ID, "agent_id");
-// 绑定的 Agent 档案 id（metadata 的 `agent_id`；空串 = 无绑定 ⇒ `agent/main`）。
-// 与实例身份（`AGENT_KEY` 的地址段）分家：前者是主体归属，后者是会话地址。
-define_string_key!(BoundAgentIdKey, BOUND_AGENT_ID, "bound_agent_id");
+// 本请求的**主体**：**地址**（`<scheme>://agent/<名>`），不是裸 id。
+//
+// 跨插件只传地址——主体就是地址，由**知道自己是谁的那一侧**写入（agent 域 / 装配侧 /
+// 入站网关）；消费方原样读，不派生、不拼接、不解段。缺省 ⇒ `PRINCIPAL_MAIN`
+// （`<scheme>://agent/main`）。没有独立主体时它与 `AGENT_KEY` 同址（会话即智能体）。
+define_string_key!(AgentPrincipalKey, AGENT_PRINCIPAL, "agent_principal");
 
 /// VDFS 调用主体。只有宿主入口能写入，模型经元数据提供的同名字符串不会通过类型检查。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -140,7 +144,7 @@ impl SymbioKey for TrustedVdfsWriteKey {
 pub const TRUSTED_VDFS_WRITE: TrustedVdfsWriteKey = TrustedVdfsWriteKey;
 
 // 入站请求的**来源主体**（DE-001 §12 跨体承诺的「向谁宣告」）：调用方经请求
-// `metadata.source_principal` 声明「这条消息是谁发的」（完整主体名，如
+// `metadata.source_principal` 声明「这条消息是谁发的」（完整主体地址，如
 // `agent:main`）；网关 `build_ctx` 把 metadata 落进 ctx，会话插件的收件箱入队口
 // 取走它随条目寄存，轮末 `record_derived` 用它做 `commitment.*` 的 `to`。
 // 缺省（同机直呼 / 心跳等无来源声明的路径）⇒ 本机用户——与接线前写死的常量
@@ -150,7 +154,7 @@ define_string_key!(SourcePrincipalKey, SOURCE_PRINCIPAL, "source_principal");
 // 线上形态 = 请求 `metadata.trace_id`，因此读它的地方就是读 metadata 的地方
 // （壳层 `route_v2`、网关 `dispatch_once`）。
 define_string_key!(TraceIdKey, TRACE_ID, "trace_id");
-// 当前父地址：本插件在地址空间中挂载点的绝对地址。与 `WORKDIR` / `AGENT_ID`
+// 当前父地址：本插件在地址空间中挂载点的绝对地址。与 `WORKDIR`
 // 同类的**上下文数据**：父插件把请求转发给子插件时（route / traverse）改写它，
 // 子插件在少数需要协议级绝对地址的场合读它拼接（见 `crate::sdk::vdfs::address`）。
 // 缺省（顶层请求 / 无 vdfs 装配）为空。
@@ -169,9 +173,10 @@ define_string_key!(ProviderIdKey, PROVIDER_ID, "provider_id");
 define_string_key!(RiskLevelKey, RISK_LEVEL, "risk_level");
 // sandbox 执行前投影的当前档案永久授权清单（能力名 → 允许的最高风险档），已按档案阈值封顶。
 define_string_key!(ApprovalGrantsKey, APPROVAL_GRANTS, "approval_grants");
-// 会话选定的沙箱档案 id；缺省由 sandbox 解析为 default，显式 none 才表示不限制。
-// 审批模式与档案阈值由 sandbox 决定，随 chat 请求 / metadata 走 req>metadata>默认 回退链。
-define_string_key!(SandboxIdKey, SANDBOX_ID, "sandbox_id");
+// 本轮选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
+// 缺省由 sandbox 解析为 default，显式 none 才表示不限制；档案 id 由 sandbox 从
+// 地址段取，其它插件只传地址、不认 id。
+define_string_key!(SandboxKeyKey, SANDBOX_KEY, "sandbox_key");
 
 // 常用业务属性 Key
 define_string_key!(IdKey, ID, "id");
@@ -232,12 +237,15 @@ pub const REQUIRED_PLUGINS: RequiredPluginsKey = RequiredPluginsKey;
 // `CAPABILITY_ERRORS`（值类型带 `CapabilityError`）搬去 `crate::sdk::capability::error`。
 // 判据同  根因一：键与值同住，`keys` 只留机制与通用词汇键。
 
-// ==================== 主体名 ====================
-// 判定用的主体名与实际写入的主体名各写一份字符串会漂，故只在这里定义一次（与上面的协议键
+// ==================== 系统主体的地址 ====================
+// 判定用的主体与实际写入的主体各写一份字符串会漂，故只在这里定义一次（与上面的协议键
 // 同族：都是「宿主方言的字符串」）。`authz` 的授权表与 `chat` 的缺省主体都从这里取。
-/// 主会话主体。
-pub const PRINCIPAL_MAIN: &str = "agent/main";
-/// 用户主体。
-pub const PRINCIPAL_USER: &str = "person/local";
-/// 调度器主体。
-pub const PRINCIPAL_SCHEDULER: &str = "scheduler/main";
+//
+// **主体只有一种表达：地址**（`<scheme>://<归属>/<名>`）。没有「主体地址」这一层——
+// 需要给人看的是协议里的 `title`，不是这个值。判等、建行、写 `actor` 三处用同一串。
+/// 本机主智能体的地址。
+pub const PRINCIPAL_MAIN: &str = "vap://agent/main";
+/// 本机用户的地址。
+pub const PRINCIPAL_USER: &str = "vap://person/local";
+/// 调度器的地址。
+pub const PRINCIPAL_SCHEDULER: &str = "vap://scheduler/main";

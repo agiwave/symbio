@@ -277,12 +277,7 @@ async fn execute_aggregates_context_across_hooks() {
     let cfgs = vec![cmd_hook("echo alpha"), cmd_hook("echo beta")];
 
     let out = HookExecutor::new()
-        .execute(
-            &cfgs,
-            &HookEvent::PreCompact,
-            "s1",
-            &dir.path().to_string_lossy(),
-        )
+        .execute(&cfgs, &HookEvent::PreCompact, &dir.path().to_string_lossy())
         .await;
 
     let ctx = out.context.unwrap_or_default();
@@ -313,7 +308,6 @@ async fn blocking_hook_stops_the_chain() {
         .execute(
             &[deny, after],
             &HookEvent::PreCompact,
-            "s1",
             &dir.path().to_string_lossy(),
         )
         .await;
@@ -355,7 +349,6 @@ async fn oversized_command_output_is_rejected() {
         .execute(
             &[cmd_hook(command)],
             &HookEvent::PreCompact,
-            "s1",
             &dir.path().to_string_lossy(),
         )
         .await;
@@ -419,7 +412,6 @@ async fn aggregated_context_is_bounded_across_hooks() {
         .execute(
             &[cmd_hook(print.clone()), cmd_hook(print)],
             &HookEvent::PreCompact,
-            "s1",
             &dir.path().to_string_lossy(),
         )
         .await;

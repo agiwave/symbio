@@ -16,13 +16,13 @@ shared_events: message.added, user.answer, agent.recall, scope.branch_selected, 
 # crates/symbio-platform/src/sdk/authz/rows.gen.rs）。能力名的闭集住 governance::Capability。
 # 本插件声明的十个会话主体：主智能体 5 项；其余九行都是**比主智能体窄**的记录
 # （窄行是唯一入口：未登记主体不派生任何能力）。
-principal_main: agent/main|judge.intent+reply+define.work+produce.artifact+assign.work|thread_private
-principal_autonomous: agent/autonomous|define.work|thread_private
-principal_reflex: agent/reflex|judge.intent|thread_private
-principal_peer: agent/peer-b|produce.artifact|thread_private
-principal_market: agent/market|assign.work|public
-principal_arbiter: agent/arbiter|assert.verification|public
-principal_gatekeeper: agent/gatekeeper|judge.intent|thread_private
-principal_worker: agent/worker|produce.artifact|thread_private
-principal_planner: agent/planner|define.work|thread_private
-principal_verifier: agent/verifier|assert.verification|thread_private
+principal_main: vap://agent/main|judge.intent+reply+define.work+produce.artifact+assign.work|thread_private
+principal_autonomous: vap://agent/autonomous|define.work|thread_private
+principal_reflex: vap://agent/reflex|judge.intent|thread_private
+principal_peer: vap://agent/peer-b|produce.artifact|thread_private
+principal_market: vap://agent/market|assign.work|public
+principal_arbiter: vap://agent/arbiter|assert.verification|public
+principal_gatekeeper: vap://agent/gatekeeper|judge.intent|thread_private
+principal_worker: vap://agent/worker|produce.artifact|thread_private
+principal_planner: vap://agent/planner|define.work|thread_private
+principal_verifier: vap://agent/verifier|assert.verification|thread_private

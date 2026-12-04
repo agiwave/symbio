@@ -23,7 +23,7 @@ fn at(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
         kind,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     );
     event.payload = payload;
     event.seq = Some(symbio_platform::kernel::event::Seq::new(seq));

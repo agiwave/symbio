@@ -179,8 +179,8 @@
         "CC-001",
         "EX-007"
       ],
-      "change": "`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号",
-      "why": "补记理由：`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法臂，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号（历史提交无法改写，按不追改原则登记）"
+      "change": "`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法导出，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号",
+      "why": "补记理由：`chat` 组合模块按符号分拣：sdk 的 `chat::chat_node` 转出改私有 `use`、`chat::principal` 纯转出模块删除，门面两条模块级条目换到语法导出，sdk 自有实现改在根上逐条计件（`symbio-sdk/src/chat/*`、`symbio-plugin-api/src/lib.rs`、`symbio-plugin-agent/src/*`）；已推送，正文的 `Core-Change:` 缺决策号（历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "cb0ba4e4",
@@ -195,8 +195,8 @@
       "rules": [
         "CC-001"
       ],
-      "change": "转播锚从 provider wire id 换成工具卡节点地址：`symbio-sdk/src/keys/mod.rs` 新增 `TOOL_NODE_ID` 键（SDK 臂 +1，基线同批 107→108）；已推送，提交信息未写 `Core-Change:` 段；机制授权归 ",
-      "why": "补记理由：转播锚从 provider wire id 换成工具卡节点地址：`symbio-sdk/src/keys/mod.rs` 新增 `TOOL_NODE_ID` 键（SDK 臂 +1，基线同批 107→108）；已推送，提交信息未写 `Core-Change:` 段；机制授权归 （历史提交无法改写，按不追改原则登记）"
+      "change": "转播锚从 provider wire id 换成工具卡节点地址：`symbio-sdk/src/keys/mod.rs` 新增 `TOOL_NODE_ID` 键（SDK 面 +1，基线同批 107→108）；已推送，提交信息未写 `Core-Change:` 段；机制授权归 ",
+      "why": "补记理由：转播锚从 provider wire id 换成工具卡节点地址：`symbio-sdk/src/keys/mod.rs` 新增 `TOOL_NODE_ID` 键（SDK 面 +1，基线同批 107→108）；已推送，提交信息未写 `Core-Change:` 段；机制授权归 （历史提交无法改写，按不追改原则登记）"
     },
     {
       "sha": "58e668ca",

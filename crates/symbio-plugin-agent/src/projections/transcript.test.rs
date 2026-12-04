@@ -2,7 +2,7 @@
 //!
 // doc-link-allow D-004: 同上，「四格 → 三角色」是静态映射非版本改造
 //! 与「四格 → 三角色」的基本口径分开成文件：那些是**追加**，折叠是**改写**。
-//! 混在一个文件里，后来的人会以为折叠只是又一种投影臂——而它补的是一个**正确性**
+//! 混在一个文件里，后来的人会以为折叠只是又一种投影分支——而它补的是一个**正确性**
 //! 缺口（少了它，一次截断在 prompt 面上等于没发生过）。
 
 use super::transcript;
@@ -55,7 +55,7 @@ fn assistant(round: u64, text_id: &str, text: &str) -> Event {
         EVENT_CHAT_ASSISTANT_FINAL,
         Entity::Scope,
         Verb::Closed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "text": text,
@@ -204,7 +204,7 @@ fn snapshot(tag: &str, msgs: Vec<serde_json::Value>) -> Event {
         symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": msgs }))
 }
@@ -350,7 +350,7 @@ fn an_empty_or_malformed_snapshot_does_not_wipe_the_history() {
         symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": "我不是数组" }));
     let base = vec![user(0, "u-0", "问"), assistant(0, "f-0", "答")];
@@ -453,7 +453,7 @@ fn branch(of: &str, into: &str) -> Event {
         symbio_platform::sdk::test_fixtures::EVENT_SCOPE_BRANCH,
         Entity::Scope,
         Verb::Asserted,
-        "person/local",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({ "of": of, "into": into }))
 }
@@ -505,7 +505,7 @@ fn switching_back_moves_the_request_package_back() {
             symbio_platform::sdk::test_fixtures::EVENT_SCOPE_BRANCH_SELECTED,
             Entity::Scope,
             Verb::Asserted,
-            "person/local",
+            symbio_plugin_api::PRINCIPAL_USER,
         )
         .with_payload(serde_json::json!({ "selected": "t-1" })),
     );

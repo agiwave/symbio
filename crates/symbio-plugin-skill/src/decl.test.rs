@@ -195,7 +195,7 @@ fn compiled_count_only_counts_skill_tagged_facts() {
             EVENT_MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_payload(serde_json::json!({ "tag": tag, "content": id }))
     };
@@ -226,7 +226,7 @@ fn compile_switch_reads_the_latest_config_event() {
             EVENT_AGENT_CONFIG,
             Entity::Scope,
             Verb::Asserted,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_payload(serde_json::json!({ "skill_compile_enabled": on }))
     };
@@ -267,7 +267,7 @@ fn only_low_confidence_skills_retreat() {
             EVENT_MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         );
         e.seq = Some(symbio_plugin_api::testkit::Seq::new(seq));
         e.ts = 1;
@@ -280,7 +280,7 @@ fn only_low_confidence_skills_retreat() {
             EVENT_MEMORY_CALIBRATED,
             Entity::Memory,
             Verb::Asserted,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         );
         e.seq = Some(symbio_plugin_api::testkit::Seq::new(seq));
         e.ts = 1;
@@ -321,7 +321,7 @@ fn observed_event(id: &str, kind: &str, payload: serde_json::Value, ts: i64) -> 
         kind,
         Entity::Memory,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(ts)
     .with_payload(payload)

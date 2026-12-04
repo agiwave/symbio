@@ -468,18 +468,6 @@ impl Plugin for AgentHomeVdfs {
     }
 }
 
-/// 会话地址：`<scheme>://<会话插件段>/<id>`。
-///
-/// 插件段取**部署身份**（`PLUGIN_ID_AGENT`）——那是只有部署层认得的事实，所以
-/// 地址在这里生产、在 sdk 里只被装进 `AGENT_KEY`（`V-003`：sdk 臂不得依赖 deploy
-/// 臂）。全项目拼会话地址的地方都经这一个函数：段名换一次就够，别处不再写第二份。
-pub fn agent_session_addr(agent_id: &str) -> String {
-    symbio_platform::sdk::vdfs::join_addr(
-        symbio_platform::sdk::address::VAP_SCHEME,
-        &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, agent_id),
-    )
-}
-
 /// 会话作用域：地址 + 存储视图（`AGENT_KEY` 的值）。
 ///
 /// 地址是身份（`<scheme>://<会话插件段>/<id>`），存储视图是该地址上的可寻址面——会话数据在根，
@@ -510,37 +498,7 @@ pub fn agent_home_with_work(
             tree_work,
         )) as Arc<dyn Plugin>
     });
-    symbio_plugin_api::AgentHome::with_work(agent_session_addr(agent_id), store, work)
-}
-
-/// 只绑身份的会话作用域：**地址 + 空视图**，用于「入站请求只声明了 `agent_id`」的场合。
-///
-/// 与 [`attach_scope_providers`] 是同一条注入通道的薄壳：身份绑好之后，存储仍由
-/// 宿主在驱动 / 收集时按真实目录补（`attach_scope_providers` / `attach_round_providers`）。
-/// 消费方不必知道地址怎么拼——那是本模块 [`agent_session_addr`] 的事。
-pub fn attach_agent_identity(
-    ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
-    agent_id: &str,
-) {
-    attach_scope_providers(ctx, Some(agent_home(agent_id, None, None)));
-}
-
-/// 入站身份展开：线路 `metadata` 只声明 `agent_id`，地址由**部署层**补上。
-///
-/// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的会话键、
-/// 还得认识部署身份，`V-003` 两条都占）。入站上下文只有宿主会造，展开因此归宿主
-/// 一侧：已有绑定就什么都不做（子树 ctx 的地址优先），没有才补地址 + 空视图。
-pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest) {
-    if ctx.get(symbio_plugin_api::AGENT_KEY).is_some() {
-        return;
-    }
-    let Some(agent_id) = ctx.get(symbio_platform::sdk::keys::AGENT_ID) else {
-        return;
-    };
-    if agent_id.trim().is_empty() {
-        return;
-    }
-    attach_agent_identity(ctx, &agent_id);
+    symbio_plugin_api::AgentHome::with_work(crate::agent::agent_uri(agent_id), store, work)
 }
 
 /// 把作用域存储挂进请求 ctx（统一注入口）。

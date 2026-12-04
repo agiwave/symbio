@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 // T75 角色主体执行路径（相应批次，S02/S03）：
-// `agent/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它调
+// `vap://agent/worker` 经**委派链真跑一轮**——产物格的作者是工人自己；同一轮里它调
 // `todo_write` 被**任务表写侧闸**诚实拒止（纯产出主体不立任务，C15 的精神）。
 //
 // ## 本用例钉的是什么
@@ -11,14 +11,14 @@ import './_selfrun.mjs';
 // | 格 | 单测钉在哪 | 这里钉什么 |
 // |---|---|---|
 // | 委派 ⇒ 子会话拿登记窄行 | `chat_loop/state.test.rs`（五字段真值） | 子会话真跑一轮，`ActorSpec` 的后果落在格子上 |
-// | 产物收束（作者 = 工人） | `turn_runner.test.rs`（收束闸分种类） | 真实轮次的 `artifact.added` actor = `agent/worker`、转写无助手正文 |
+// | 产物收束（作者 = 工人） | `turn_runner.test.rs`（收束闸分种类） | 真实轮次的 `artifact.added` actor = `vap://agent/worker`、转写无助手正文 |
 // | 收窄生效（vs 派生整套） | `authz.test.rs`（行窄于派生） | 未登记的 `worker` 会派生出助手正文；登记的**没有** |
 // | 任务表闸拒纯产出主体 | `tool_executor.test.rs`（闸的接线） | 拒因回灌进模型下一发请求 |
 //
 // ## 场景（两个轮次）
 //
-// - **轮 1**（正对照）：`agent/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
-//   任务格作者 = `agent/main`。缺了这一格，「闸恒拒」也能全绿。
+// - **轮 1**（正对照）：`vap://agent/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
+//   任务格作者 = `vap://agent/main`。缺了这一格，「闸恒拒」也能全绿。
 // - **轮 2**：`agent_run` 委派 `worker` ⇒ 子会话三发请求：真调 `vdfs_read`（产物格）、
 //   调 `todo_write`（被拒）、收尾正文（发言闸拒 ⇒ 转写里没有助手正文，产物收束已足）。
 //
@@ -178,7 +178,7 @@ export default defineCase(
       assert(taskOpened, `轮 1 应落任务格（实际 kinds: ${JSON.stringify(r1Events.map((e) => e.kind))}）`);
       assertEq(
         taskOpened.actor,
-        'agent/main',
+        'vap://agent/main',
         '主智能体持 define.work ⇒ 任务格照常落（作者 = 会话主体）',
       );
 
@@ -223,7 +223,7 @@ export default defineCase(
       // 产物收束：工具结果入格，**作者 = 工人自己**。
       const artifact = childEvents.find((e) => e.kind === 'artifact.added');
       assert(artifact, `工人子会话必须落产物格（实际 kinds: ${JSON.stringify(kinds)}）`);
-      assertEq(artifact.actor, 'agent/worker', '产物格的作者 = 工人（委派链上的登记窄行主体）');
+      assertEq(artifact.actor, 'vap://agent/worker', '产物格的作者 = 工人（委派链上的登记窄行主体）');
       assertEq(artifact.payload?.tool, 'vdfs_read', '产物来自工人真调的那个工具');
       // I2 的溯源位由宿主按 `provenance_at` 取「本会话刚落地的那条事实」给出：
       // 产物是**这次工具请求**的直接结果，因此断言指向的是一条 `request` 事实
@@ -283,7 +283,7 @@ export default defineCase(
         // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。
         const rep = childStats.body?.data?.reputation;
-        assertEq(rep?.own?.principal, 'agent/worker', 'own 列的主体 = 目标会话自己的主体（工人）');
+        assertEq(rep?.own?.principal, 'vap://agent/worker', 'own 列的主体 = 目标会话自己的主体（工人）');
         assertEq(
           Object.keys(rep?.by_principal ?? {}).length,
           0,
@@ -302,7 +302,7 @@ export default defineCase(
         // 父会话的承诺了结：不直读事种，改判声誉列——委派成功 ⇒ offered 1、kept 1。
         const parentStats = await api.invoke('agent/stats', {}, { agent_id: AID });
         const parentRep =
-          parentStats.body?.data?.reputation?.by_principal?.['agent/main'];
+          parentStats.body?.data?.reputation?.by_principal?.['vap://agent/main'];
         assert(parentRep, `父会话声誉列应有主体条目（实际: ${JSON.stringify(parentStats.body?.data?.reputation)}）`);
         assertEq(parentRep.offered, 1, '委派立约 1 次');
         assertEq(parentRep.kept, 1, '工人真跑完 ⇒ 守约了结');

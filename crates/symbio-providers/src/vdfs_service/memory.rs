@@ -141,7 +141,7 @@ fn created_of(table: &mut BTreeMap<String, MemEntry>, id: &str, e: MemEntry) -> 
     table.insert(id.to_string(), e).is_none()
 }
 
-// ==================== vdfs 动作臂（route 分发的实现体） ====================
+// ==================== vdfs 动作分支（route 分发的实现体） ====================
 
 impl MemoryVdfs {
     /// 列 `path` 目录的直接子节点（内存条目是叶子，只有根可列；地址由分发层回填）

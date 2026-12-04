@@ -24,8 +24,8 @@
 //!    子只保留父也持有的能力，空交集登记为「什么都不许」而不是退回部署行；
 //! 10. **读侧闸一条判据**：属主恒放行 ∨ 矩阵判定，两处消费方（stats
 //!     整列闸、召回逐条预过滤）共用同一个写法；
-//! 11. **主体名的两条派生分支与命名空间登记表同源**：资产侧的裸 slug
-//!     只能兜底进 agent 一族，完整地址不二次加前缀。
+//! 11. **主体就是地址**：没有「主体名」这一层，也没有「裸 slug → 主体」的派生；
+//!     旧串只经 `from_legacy` 做一次形态归一。
 
 use super::*;
 use crate::sdk::governance::Capability;
@@ -244,7 +244,7 @@ fn the_three_role_rows_are_narrower_than_main() {
     assert!(matrix.can_write(PRINCIPAL_WORKER, Capability::ProduceArtifact));
     assert!(
         !matrix.can_reply(PRINCIPAL_WORKER) && !matrix.can_reply(PRINCIPAL_WORKER),
-        "工人以产物收束（收束闸的产物臂），不以主控身份发言"
+        "工人以产物收束（收束闸的产物分支），不以主控身份发言"
     );
     assert!(
         !matrix.can_write(PRINCIPAL_WORKER, Capability::DefineWork)
@@ -384,7 +384,8 @@ fn an_unregistered_subject_gets_no_row_at_all() {
 fn only_the_main_agent_may_close_a_turn() {
     let matrix = production_matrix();
     assert!(
-        matrix.can_reply("agent/main") && matrix.can_reply("agent/main"),
+        matrix.can_reply(crate::sdk::authz::PRINCIPAL_MAIN)
+            && matrix.can_reply(crate::sdk::authz::PRINCIPAL_MAIN),
         "首响与追加都必须放行，否则生产对话直接断"
     );
     assert!(
@@ -401,9 +402,21 @@ fn only_the_main_agent_may_close_a_turn() {
 #[test]
 fn read_side_is_scoped_by_owner_and_membership() {
     let matrix = production_matrix();
-    assert!(matrix.can_see("agent/main", "agent/main", VisScope::ThreadPrivate));
-    assert!(!matrix.can_see("user", "agent/main", VisScope::ThreadPrivate));
-    assert!(!matrix.can_see("agent/ghost", "agent/main", VisScope::Shared));
+    assert!(matrix.can_see(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::ThreadPrivate
+    ));
+    assert!(!matrix.can_see(
+        "user",
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::ThreadPrivate
+    ));
+    assert!(!matrix.can_see(
+        "agent/ghost",
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::Shared
+    ));
 }
 
 /// **读侧那一条判据只有一处写法**（[`content_visible`]，⑧）：属主恒放行 ∨ 矩阵判定。
@@ -443,147 +456,25 @@ fn the_read_gate_is_owner_or_membership_in_one_judgement() {
 #[test]
 fn the_degraded_empty_matrix_denies_everything() {
     let deny_all = PermissionMatrix::from_names(&[]).expect("空表无主体可校验");
-    assert!(!deny_all.can_reply("agent/main"));
+    assert!(!deny_all.can_reply(crate::sdk::authz::PRINCIPAL_MAIN));
     assert!(
-        !deny_all.can_see("user", "agent/main", VisScope::ThreadPrivate),
+        !deny_all.can_see(
+            "user",
+            crate::sdk::authz::PRINCIPAL_MAIN,
+            VisScope::ThreadPrivate
+        ),
         "非属主读不到（thread_private 比的是属主，空矩阵不给任何人开例外）"
     );
-    assert!(!deny_all.can_see("agent/main", "agent/main", VisScope::Shared));
-}
-
-/// **所有 `PRINCIPAL_*` 常量都是可路由地址 `<namespace>/<name>`**
-/// ——id 第一段是归属 namespace，可路由到那个插件或概念；
-/// 这条把「授权表与主体地址形态同源」钉在编译期。
-///
-/// 判据**逐条枚举**常量而不是 grep 字符串：加一个常量必须**同时加进本判据的列表**，
-/// 忘了加即本测试红——比「grep 扫字符串」硬，因为 grep 会漏拼写近似的项。
-#[test]
-fn all_principals_are_routable_ids() {
-    for (name, principal) in [
-        ("PRINCIPAL_MAIN", PRINCIPAL_MAIN),
-        ("PRINCIPAL_USER", PRINCIPAL_USER),
-        ("PRINCIPAL_AUTONOMOUS", PRINCIPAL_AUTONOMOUS),
-        ("PRINCIPAL_REFLEX", PRINCIPAL_REFLEX),
-        ("PRINCIPAL_PEER", PRINCIPAL_PEER),
-        ("PRINCIPAL_MARKET", PRINCIPAL_MARKET),
-        ("PRINCIPAL_ARBITER", PRINCIPAL_ARBITER),
-        ("PRINCIPAL_GATEKEEPER", PRINCIPAL_GATEKEEPER),
-        ("PRINCIPAL_WORKER", PRINCIPAL_WORKER),
-        ("PRINCIPAL_PLANNER", PRINCIPAL_PLANNER),
-        ("PRINCIPAL_VERIFIER", PRINCIPAL_VERIFIER),
-        ("PRINCIPAL_TOOL_VDFS_WRITE", PRINCIPAL_TOOL_VDFS_WRITE),
-        ("PRINCIPAL_TOOL_WEB_FETCH", PRINCIPAL_TOOL_WEB_FETCH),
-        (
-            "PRINCIPAL_TOOL_CONTENT_SEARCH",
-            PRINCIPAL_TOOL_CONTENT_SEARCH,
-        ),
-    ] {
-        let ns = principal_namespace(principal);
-        assert!(
-            ns.is_some_and(|s| !s.is_empty()),
-            "`{name} = {principal}` 不是 `<ns>/<name>` 可路由地址（第一段是归属，可解析）"
-        );
-    }
-    // 关键锚点逐字锁死——漂移即红：id 形状就是  2 那张表里的取值。
-    assert_eq!(PRINCIPAL_MAIN, "agent/main");
-    assert_eq!(PRINCIPAL_USER, "person/local");
-    assert_eq!(PRINCIPAL_TOOL_VDFS_WRITE, "vdfs/write");
-    // agent 一族住在 `agent/` 段；其他三族各住自己的 namespace。
-    for p in [PRINCIPAL_MAIN, PRINCIPAL_AUTONOMOUS, PRINCIPAL_REFLEX] {
-        assert_eq!(
-            principal_namespace(p),
-            Some("agent"),
-            "`{p}` 属会话主体一族"
-        );
-    }
-    for p in [PRINCIPAL_USER, PRINCIPAL_TOOL_VDFS_WRITE] {
-        assert_ne!(
-            principal_namespace(p),
-            Some("agent"),
-            "`{p}` 不属会话主体一族"
-        );
-    }
-}
-
-/// **主体名的两条派生分支与地址形状同源**。
-///
-/// `principal_of` 是全 crate 唯一把「资产 id」折成「主体地址」的地方，它的两条分支必须
-/// 各钉一次：**裸名兜底进 `agent/`**（⇒ 这条主体恒落在会话主体一族），
-/// **已带命名空间的原样认下**（⇒ 派生点绝不二次加前缀）。
-///
-/// 为什么这条判据归 core、反例却归包侧：包侧 `agent/host/manifest.rs::is_valid_id` 禁斜杠
-/// 是本判据的**前半**（不给包自述族属的入口），但它无法证明「兜底出来的主体确实带可路由
-/// 的归属段」——那是 id 语法与路由首段之间的一致性，只有这里能判。
-/// 「原样认下」这一支若被放宽 ⇒ 包自称的族说了算（身份伪造）。
-#[test]
-fn principal_of_derives_a_bare_asset_id_into_the_agent_family() {
-    // ① 裸 slug ⇒ 兜底进 agent 一族，且兜底结果必须带可路由的会话归属段
-    let derived = principal_of(Some("t210-agent"));
-    assert_eq!(derived, "agent/t210-agent");
-    assert_eq!(
-        principal_namespace(&derived),
-        Some("agent"),
-        "兜底出来的主体必须落在会话主体一族（第一段是归属）"
-    );
-    // ② 完整地址原样认下：派生点绝不二次加前缀（`agent/agent/x` 这种形状不许出现）
-    assert_eq!(principal_of(Some("agent/x")), "agent/x");
-    assert_eq!(principal_of(Some("person/local")), "person/local");
-    assert_eq!(
-        principal_namespace("person/local"),
-        Some("person"),
-        "人一族住在 person 段"
-    );
-    // ③ 缺省与空白 ⇒ 主会话主体（同一条判据的第三格）
-    assert_eq!(principal_of(None), PRINCIPAL_MAIN);
-    assert_eq!(principal_of(Some("   ")), PRINCIPAL_MAIN);
-}
-
-/// **三行工具主体登记进表**——今天写侧闸按会话主体判，
-/// 这三行是**声明性**的；但表里没有行就等于「工具不是主体」，
-/// `plugin::attributed` 按 kind=Tool 补上的 principal 就没底。
-#[test]
-fn tool_principals_have_declared_rows() {
-    let matrix = production_matrix();
-    for tool in [
-        PRINCIPAL_TOOL_VDFS_WRITE,
-        PRINCIPAL_TOOL_WEB_FETCH,
-        PRINCIPAL_TOOL_CONTENT_SEARCH,
-    ] {
-        let grants = matrix.grants_of(tool);
-        assert!(!grants.is_empty(), "`{tool}` 应在授权表里有一行");
-        assert!(
-            grants.contains(&Capability::ProduceArtifact),
-            "`{tool}` 的权威动作是产生产物（produce.artifact）"
-        );
-        // 工具主体的归属段不是会话那一段——工具响应因此不属于任何会话主体一族。
-        assert_ne!(
-            principal_namespace(tool),
-            Some("agent"),
-            "`{tool}` 的归属段是工具自己的 namespace"
-        );
-    }
-}
-
-/// **人不入能力表**（ 与 [authz/mod.rs 模块文档]「两张表里的人」）——
-/// `PRINCIPAL_USER` 归一为 `person/local` 之后仍**不立行**；判据：
-/// `production_matrix().can_reply(PRINCIPAL_USER)` 依旧为假。
-#[test]
-fn person_local_is_not_in_the_capability_table() {
-    assert!(
-        !production_matrix().can_reply(PRINCIPAL_USER),
-        "人不入能力表——`person/local` 没有 reply.* 权限（与归一前 `user` 同）"
-    );
-    assert!(
-        production_matrix().grants_of(PRINCIPAL_USER).is_empty(),
-        "`person/local` 在授权表里没有行——归一常量值不改变『人不入表』这条纪律"
-    );
-    // 归一后 user 住 `person/` 段，不属会话主体一族（can_reply 仍拒）。
-    assert_eq!(principal_namespace(PRINCIPAL_USER), Some("person"));
+    assert!(!deny_all.can_see(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::Shared
+    ));
 }
 
 // ── 绑定即登记──────────────────────────────────────────────
 //
-// 运行期绑定面（`BOUND`）是**进程级**登记：下面五条用例只碰自己独有的主体名
+// 运行期绑定面（`BOUND`）是**进程级**登记：下面五条用例只碰自己独有的主体地址
 // （`agent/t-bind-*`），不碰别处引用的 `agent/main` / `ghost` / `worker` / `sub`
 // ——Rust 单测在同一进程里并行跑，共享这一张表；用独有名是这里的纪律。
 
@@ -939,25 +830,89 @@ fn every_principal_constant_is_a_row_and_every_row_is_a_constant() {
     );
 }
 
-/// **可路由地址的归属段解析**：`<ns>/<name>` 或更长的路径都取
-/// 第一段——与 VDFS 地址、route 常量同族形状。判据随函数归本报（DE-018 的：
-/// `view` 模块整体搬走之后，`principal_namespace` 只剩这一处）。
+/// 地址的**归属段**（`<scheme>://<归属>/<名>` 的第一段）——测试面判据用。
+///
+/// 生产侧不再有「解地址段」的入口（主体就是地址，写入端给什么就存什么）；这条只是
+/// 测试用来断言「登记的主体确实带可路由的归属段」。
+fn ns_of(addr: &str) -> Option<&str> {
+    let rest = crate::sdk::vdfs::address::strip_vap_scheme(addr);
+    rest.split_once('/')
+        .map(|(ns, _)| ns)
+        .filter(|ns| !ns.is_empty())
+}
+
+/// **登记的主体都是可路由地址**：第一段是归属 namespace。
+///
+/// 判据**逐条枚举**常量而不是 grep 字符串：加一个常量必须同时加进本列表，
+/// 忘了加即本测试红。
 #[test]
-fn principal_namespace_is_the_first_route_segment() {
-    assert_eq!(principal_namespace("agent/main"), Some("agent"));
-    assert_eq!(principal_namespace("vdfs/write"), Some("vdfs"));
-    assert_eq!(principal_namespace("person/local"), Some("person"));
-    // 多段路径也取首段——将来 `<ns>/<sub>/<name>` 的形态不破坏判据。
-    assert_eq!(principal_namespace("agent/s42/worker"), Some("agent"));
-    // 边界：首段空（`/foo`）→ 返回 Some("")；地址必须以归属段起头才能路由。
-    assert_eq!(principal_namespace("/foo"), Some(""));
-    // 未带 namespace 的裸 id：没有归属段，返回 None。
-    assert_eq!(principal_namespace("user"), None);
-    assert_eq!(principal_namespace(""), None);
-    // 大小写敏感：`Agent` 与 `agent` 是两个归属段。
-    assert_eq!(
-        principal_namespace("Agent/main"),
-        Some("Agent"),
-        "归属段按字面比较，不做大小写归一"
+fn all_principals_are_routable_ids() {
+    for (name, principal) in [
+        ("PRINCIPAL_MAIN", PRINCIPAL_MAIN),
+        ("PRINCIPAL_USER", PRINCIPAL_USER),
+        ("PRINCIPAL_AUTONOMOUS", PRINCIPAL_AUTONOMOUS),
+        ("PRINCIPAL_REFLEX", PRINCIPAL_REFLEX),
+        ("PRINCIPAL_PEER", PRINCIPAL_PEER),
+        ("PRINCIPAL_MARKET", PRINCIPAL_MARKET),
+        ("PRINCIPAL_ARBITER", PRINCIPAL_ARBITER),
+        ("PRINCIPAL_GATEKEEPER", PRINCIPAL_GATEKEEPER),
+        ("PRINCIPAL_WORKER", PRINCIPAL_WORKER),
+        ("PRINCIPAL_PLANNER", PRINCIPAL_PLANNER),
+        ("PRINCIPAL_VERIFIER", PRINCIPAL_VERIFIER),
+        ("PRINCIPAL_TOOL_VDFS_WRITE", PRINCIPAL_TOOL_VDFS_WRITE),
+        ("PRINCIPAL_TOOL_WEB_FETCH", PRINCIPAL_TOOL_WEB_FETCH),
+        (
+            "PRINCIPAL_TOOL_CONTENT_SEARCH",
+            PRINCIPAL_TOOL_CONTENT_SEARCH,
+        ),
+    ] {
+        assert!(
+            ns_of(principal).is_some_and(|s| !s.is_empty()),
+            "`{name} = {principal}` 不是可路由地址（第一段是归属，可解析）"
+        );
+    }
+    for p in [PRINCIPAL_MAIN, PRINCIPAL_AUTONOMOUS, PRINCIPAL_REFLEX] {
+        assert_eq!(ns_of(p), Some("agent"), "`{p}` 属会话主体一族");
+    }
+    for p in [PRINCIPAL_USER, PRINCIPAL_TOOL_VDFS_WRITE] {
+        assert_ne!(ns_of(p), Some("agent"), "`{p}` 不属会话主体一族");
+    }
+}
+
+/// **三行工具主体登记进表**——今天写侧闸按会话主体判，这三行是**声明性**的；
+/// 表里没有行就等于「工具不是主体」。
+#[test]
+fn tool_principals_have_declared_rows() {
+    let matrix = production_matrix();
+    for tool in [
+        PRINCIPAL_TOOL_VDFS_WRITE,
+        PRINCIPAL_TOOL_WEB_FETCH,
+        PRINCIPAL_TOOL_CONTENT_SEARCH,
+    ] {
+        let grants = matrix.grants_of(tool);
+        assert!(!grants.is_empty(), "`{tool}` 应在授权表里有一行");
+        assert!(
+            grants.contains(&Capability::ProduceArtifact),
+            "`{tool}` 的权威动作是产生产物（produce.artifact）"
+        );
+        assert_ne!(
+            ns_of(tool),
+            Some("agent"),
+            "`{tool}` 的归属段是工具自己的 namespace"
+        );
+    }
+}
+
+/// **人不入能力表**——`PRINCIPAL_USER` 归一为 `person/local` 的地址形态之后仍**不立行**。
+#[test]
+fn person_local_is_not_in_the_capability_table() {
+    assert!(
+        !production_matrix().can_reply(PRINCIPAL_USER),
+        "人不入能力表——`person/local` 没有 reply.* 权限"
     );
+    assert!(
+        production_matrix().grants_of(PRINCIPAL_USER).is_empty(),
+        "`person/local` 在授权表里没有行——归一常量值不改变「人不入表」这条纪律"
+    );
+    assert_eq!(ns_of(PRINCIPAL_USER), Some("person"));
 }

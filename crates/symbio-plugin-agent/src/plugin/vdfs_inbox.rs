@@ -117,7 +117,7 @@ impl AgentPlugin {
                 // 写体声明了 `meta.trigger` ⇒ 这条写入在说「这是一次自主触发」，
                 // 于是它**先落事实才准入队**：存储所有者的写窗口纪律住在
                 // `transcript/autonomous.rs`，
-                // 识别与判据住在这条臂上。落格没成 ⇒ `Conflict` 且**队列没碰**——
+                // 识别与判据住在这条路由上。落格没成 ⇒ `Conflict` 且**队列没碰**——
                 // 收件箱是 FIFO，一条永远跑不起来的队首会把后面的用户消息一起堵死。
                 let idle_ms = trigger_declaration(&message)?;
                 let item = match idle_ms {
@@ -161,7 +161,7 @@ impl AgentPlugin {
                         .await
                     }
                 };
-                // **入队之后由本臂开轮**（同一插件内，不跨插件依赖）。
+                // **入队之后由本分支开轮**（同一插件内，不跨插件依赖）。
                 //
                 // 没有这一下，「入队」与「开轮」之间就没有人接：`agent_run` 起的子会话
                 // 只写这份 inbox、从不调 `agent/consume`，队列项会永远停在队首。
@@ -169,7 +169,7 @@ impl AgentPlugin {
                 // 不是「这条消息被人签收了」。
                 //
                 // **两条分支不分家**：自主触发的分支先落触发事实（`request_autonomous_round`
-                // 只入队、不落 `user.message`），开轮同样归本臂——心跳侧没有任何消费者，
+                // 只入队、不落 `user.message`），开轮同样归本条分支——心跳侧没有任何消费者，
                 // 少这一下则那一轮永远不开（事实链里只有触发、没有 `user.message`）。
                 // 开轮单元的固定形状：`user.message` → `agent.config`（溯源指前者）。
                 {
@@ -197,7 +197,7 @@ impl AgentPlugin {
                         .await
                         .map_err(|e| VdfsError::Internal(format!("开轮失败: {e}")))?;
                     // 收尾：等这轮驱动空闲后投影终答（见 `spawn_round_closer`）。
-                    // 本臂的调用方可能是 CLI（自己会 `agent/project`，幂等），也可能
+                    // 本分支的调用方可能是 CLI（自己会 `agent/project`，幂等），也可能
                     // 是 `agent_run`（子会话没有投影方——缺席就永远停在 `working`）。
                     if let Some(seq) = seq {
                         // 收尾任务沿用本轮开轮前的可信基底 ctx；能力收集写在独立

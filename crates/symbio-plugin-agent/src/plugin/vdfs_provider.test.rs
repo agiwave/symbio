@@ -62,7 +62,8 @@ impl Plugin for ScopePublishingParent {
         _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
-        if let Some(agent_id) = ctx.get(symbio_plugin_api::BOUND_AGENT_ID) {
+        let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
+        if !agent_id.is_empty() {
             symbio_plugin_api::AgentScope {
                 id: agent_id,
                 root: self.root.clone(),
@@ -80,7 +81,8 @@ async fn worker_restores_undeployed_root_identity() {
     let mut agent = Agent::new("worker-auth-root");
     agent.metadata["agent_id"] = serde_json::json!("worker-auth-reviewer");
     p.save_agent(&agent).await.unwrap();
-    let principal = symbio_plugin_api::principal_of(Some("worker-auth-reviewer"));
+    let principal =
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/worker-auth-reviewer");
     assert!(!symbio_plugin_api::production_matrix().can_reply(&principal));
 
     p.restore_agent_identity(&agent.id).await.unwrap();
@@ -103,7 +105,10 @@ async fn worker_restores_delegation_intersection_without_reply() {
     p.restore_agent_identity(&child.id).await.unwrap();
 
     let matrix = symbio_plugin_api::production_matrix();
-    let child_principal = symbio_plugin_api::principal_of(Some("worker-auth-child-reviewer"));
+    let child_principal = symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        "agent/worker-auth-child-reviewer",
+    );
     assert!(matrix.can_write_name(&child_principal, symbio_plugin_api::CAP_ASSERT_VERIFICATION));
     assert!(!matrix.can_reply(&child_principal));
     symbio_platform::sdk::authz::unbind_agent(&parent.id);
@@ -147,7 +152,8 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
         symbio_plugin_api::PluginDir::at(dir.path(), "agent"),
     ));
     let mut agent = p.agent_of(&id).await.unwrap();
-    agent.metadata["agent_id"] = json!("resume-reviewer");
+    // 会话即智能体：主体就是自己的 id。
+    agent.metadata["agent_id"] = json!("resume-after-restart");
     p.save_agent(&agent).await.unwrap();
     p.restore_agent_identity(&id).await.unwrap();
     let store = p.get_store().await.unwrap();
@@ -189,7 +195,7 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
             .unwrap()
             .as_ref()
             .map(|scope| scope.id.as_str()),
-        Some("resume-reviewer")
+        Some("resume-after-restart")
     );
     wait_agent_idle(&p, &id).await;
     let state = p.active_mgr.get_or_create(&id).await;
@@ -872,7 +878,7 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
     .into_write()
     .unwrap();
 
-    let principal = symbio_plugin_api::principal_of(Some("t182-agent"));
+    let principal = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/t182-agent");
     assert!(
         symbio_plugin_api::production_matrix().can_reply(&principal),
         "创建即登记：未部署身份拿到会话面缺省行"
@@ -917,8 +923,8 @@ async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
     .into_write()
     .unwrap();
 
-    let old = symbio_plugin_api::principal_of(Some("t182-rewrite-old"));
-    let new = symbio_plugin_api::principal_of(Some("t182-rewrite-new"));
+    let old = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/t182-rewrite-old");
+    let new = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/t182-rewrite-new");
     let matrix = symbio_plugin_api::production_matrix();
     assert!(matrix.grants_of(&old).is_empty(), "旧身份的登记随改写撤回");
     assert!(matrix.can_reply(&new), "新身份即时登记，不必等下一轮");
@@ -958,7 +964,8 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
     .await
     .unwrap();
 
-    let child_principal = symbio_plugin_api::principal_of(Some("t182-child-agent"));
+    let child_principal =
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/t182-child-agent");
     let matrix = symbio_plugin_api::production_matrix();
     assert!(
         !matrix.can_reply(&child_principal),
@@ -1098,7 +1105,7 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
     for body in [
         r#"{"content":"x","id":"forged"}"#,
         r#"{"content":"x","role":"assistant"}"#,
-        r#"{"content":"x","principal":{"kind":"legacy","id":"agent/main"}}"#,
+        r#"{"content":"x","principal":{"kind":"legacy","id":symbio_plugin_api::PRINCIPAL_MAIN}}"#,
         r#"{"content":"x","type":"skeleton"}"#,
         r#"{"content":"x","status":"streaming"}"#,
         r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,

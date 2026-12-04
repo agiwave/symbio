@@ -69,7 +69,7 @@ const CORE = {
     `pub const ROUTE_AGENT_CHAT_SEND: &str = "agent/chat/send";\n`,
 }
 
-/** 一个干净的最小插件：两条静态路由臂 + 只认 `available_tools` 的 traverse */
+/** 一个干净的最小插件：两条静态路由分支 + 只认 `available_tools` 的 traverse */
 const PLUGIN = `use crate::assembly::PLUGIN_ID_AGENT;
 use crate::symbio_platform::sdk::{PluginError, PluginMeta, TRAVERSE_AVAILABLE_TOOLS};
 
@@ -139,7 +139,7 @@ auditCase('E-002 命中：代码里引用 meta id 当命名空间（`agents/upda
       `pub fn p() -> String { "agents/update".to_string() }\n`,
   }), 1, [/E-002 .*caller\.rs:1/])
 
-// E-002 的**臂侧**：注册处写错前缀。真实案例 `work/set_workspace`——两条臂长在 home 的
+// E-002 的**注册侧**：注册处写错前缀。真实案例 `work/set_workspace`——两条路由长在 home 的
 // `match` 里，`work` 既不是插件也没有目录，只扫引用的那半永远看不见它。
 const HOME_ARMS = (arms) => ({
   'crates/symbio-platform/src/deploy/mod.rs':
@@ -164,12 +164,12 @@ ${arms}
 `,
 })
 
-auditCase('E-002 臂侧命中：home 的臂前缀不是 `home`（幽灵命名空间 `work/*`）', () => audit({
+auditCase('E-002 注册侧命中：home 的分支前缀不是 `home`（幽灵命名空间 `work/*`）', () => audit({
     ...CLEAN,
     ...HOME_ARMS(`            "work/set_workspace" => Ok(PluginPayload::new(&1)),`),
   }), 1, [/E-002 .*symbio-plugin-home\/src\/plugin\.rs:\d+/, /没有任何调用方能到达/])
 
-test('E-002 臂侧不误报：home 的臂以 `home/` 开头（根容器收到的路径参数未经剥离）', () => {
+test('E-002 注册侧不误报：home 的分支以 `home/` 开头（根容器收到的路径参数未经剥离）', () => {
   const r = audit({
     ...CLEAN,
     ...HOME_ARMS(`            "home/set_workspace" => Ok(PluginPayload::new(&1)),`),
@@ -177,7 +177,7 @@ test('E-002 臂侧不误报：home 的臂以 `home/` 开头（根容器收到的
   assert.equal(r.status, 0, r.stdout)
 })
 
-auditCase('E-002 臂侧命中：普通插件把臂写成绝对形（`agent/update` 落在 agent 里）', () => audit({
+auditCase('E-002 注册侧命中：普通插件把分支写成绝对形（`agent/update` 落在 agent 里）', () => audit({
     ...CLEAN,
     'crates/symbio-plugin-agent/src/plugin.rs': PLUGIN.replace(
       '"update" => Ok(PluginPayload::new(&2)),',
@@ -185,7 +185,7 @@ auditCase('E-002 臂侧命中：普通插件把臂写成绝对形（`agent/updat
     ),
   }), 1, [/E-002 .*symbio-plugin-agent\/src\/plugin\.rs:\d+.*绝对形/])
 
-test('E-002 臂侧可豁免：留理由的 `plugin-entry-allow`', () => {
+test('E-002 注册侧可豁免：留理由的 `plugin-entry-allow`', () => {
   const r = audit({
     ...CLEAN,
     ...HOME_ARMS(
@@ -510,11 +510,11 @@ test('E-007 豁免理由为空视为未豁免', () => {
 })
 
 // ── 提取正确性：测试替身不得顶替生产实现 ──────────────────────────────
-test('提取正确性：`*.test.rs` 里的假 route 不参与臂提取', () => {
+test('提取正确性：`*.test.rs` 里的假 route 不参与分支提取', () => {
   const r = audit({
     ...CLEAN,
     // walk 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs` 之前；
-    // 不过滤掉它，agent 会被误判成「恒 NotFound、零路由臂」。
+    // 不过滤掉它，agent 会被误判成「恒 NotFound、零路由分支」。
     'crates/symbio-plugin-loop/src/chat_loop/state.test.rs': `impl Plugin for FakePlugin {
     async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
         if path != "hook/fire" {
@@ -837,7 +837,7 @@ test('E-009 不误报：装配方 `crates/symbio` 聚合全部插件（inventory
 
 // ── E-009 后半（依赖边闭集）：`symbio-*` 按插件身份分档 ─────────────────────
 //
-// 平台 crate（`symbio-platform`，kernel / sdk / contract / deploy 四臂）只许控制面直连：
+// 平台 crate（`symbio-platform`，kernel / sdk / contract / deploy 四模块）只许控制面直连：
 // 扩展层经门面取，直连等于绕开门面。dev / build 仍只判兄弟插件。`symbio-providers` 的
 // 三条准入条件由 providers 条件块实际检查。本条**没有例外**：原 agent 的 sdk 冻结账
 // 随  退役，不再有按符号放行的出口。
@@ -935,7 +935,7 @@ test('E-009 无例外：留下一份退役的豁免文件不会让任何依赖�
 
 // ── E-011：纯配置挂载点插件不得手写 `impl VdfsProvider` ──────────────────
 //
-// 真实形态：gateway / local / telegram / web 四臂 dispatch 骨架逐字相同，机制侧
+// 真实形态：gateway / local / telegram / web 四动作 dispatch 骨架逐字相同，机制侧
 // 已提供唯一实现（`symbio_platform::sdk::PluginConfigMount`）。手写一份就是把同一段语义
 // 复制出去。判据靠 `CONFIG_MOUNT_PLUGINS` 名单——名单即「挂载根只有一份配置」的事实表。
 const E011_HIT = /\[ERROR\]\s+E-011\s+\S+:\d/
@@ -998,8 +998,8 @@ test('E-011 豁免：带理由的 plugin-entry-allow 不再报；空理由仍报
 const ROUTE_FILE = 'crates/symbio-plugin-api/src/routes.rs'
 const E012_HIT = /E-012 .*routes\.rs:\d/
 
-/** 干净 fixture 里 `agent` 有 `chat/send` / `update` 两条臂 ⇒ 这两个值是分发目标 */
-test('E-012 不误报：名与值同构、且值就是插件的臂', () => {
+/** 干净 fixture 里 `agent` 有 `chat/send` / `update` 两条路由 ⇒ 这两个值是分发目标 */
+test('E-012 不误报：名与值同构、且值就是插件的分支', () => {
   assert.doesNotMatch(audit(CLEAN).stdout, E012_HIT)
 })
 

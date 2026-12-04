@@ -166,8 +166,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const streamItems = dataOf(await cli.vdfsInvoke(progress.detail_ref, 'vdfs.list'), '读取工作消息流');
     assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
-    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'agents/assistant'), '工具请求应归智能体主体');
-    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vdfs/read'), '工具响应应归工具主体');
+    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vap://agents/assistant'), '工具请求应归智能体主体');
+    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vap://vdfs/read'), '工具响应应归工具主体');
     const statePath = `${roomPath}/participant_data/${Buffer.from('agents/assistant').toString('hex')}/agent-state.json`;
     let watermark;
     try {

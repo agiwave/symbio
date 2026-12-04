@@ -55,4 +55,4 @@ pub mod round;
 pub use round::{llm_emit_message, llm_removed_frame, llm_short_id};
 
 // 请求词汇（`PromptMessage` / `PromptToolCall`）已迁契约层：sdk 内部不再
-// 读它们（projection 只有注释引用），门面的契约臂从 `crate::contract::llm` 直接转出。
+// 读它们（projection 只有注释引用），门面的契约层从 `crate::contract::llm` 直接转出。

@@ -13,7 +13,9 @@ use symbio_platform::kernel::chat::chat_node::NodeRole;
 
 /// 构造器入参：本文件的节点模仿**落库/流式面**，身份写 `principal`。
 fn assistant_principal() -> symbio_platform::kernel::chat::principal::Principal {
-    symbio_platform::kernel::chat::principal::Principal::from_legacy("agent/main")
+    symbio_platform::kernel::chat::principal::Principal::from_legacy(
+        symbio_plugin_api::PRINCIPAL_MAIN,
+    )
 }
 
 // ── 对话面节点形状（dialog_node，原 compose.test.rs）────────────────────
@@ -35,7 +37,7 @@ fn dialog_node_is_a_completed_assistant_text_node() {
     assert_eq!(node.node_role(), Some(NodeRole::Assistant));
     assert_eq!(
         node.principal.as_ref().map(|p| p.id.as_str()),
-        Some("agent/main"),
+        Some(symbio_plugin_api::PRINCIPAL_MAIN),
         "落库/流式面写主体，不写残留 role 格"
     );
     assert_eq!(node.msg_type, Some(NodeKind::Body));

@@ -621,8 +621,14 @@ impl AgentPlugin {
     /// 登记以**会话 id** 为持有人：同一会话换主体只替换这一条（旧行先撤），
     /// 删除会话时整册回收（[`Self::delete_agent_internal`]）。
     async fn bind_agent_identity(&self, agent: &Agent) {
-        let principal =
-            symbio_plugin_api::principal_of(agent.metadata.get("agent_id").and_then(Value::as_str));
+        let principal = agent
+            .metadata
+            .get("agent_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(symbio_providers::agent::agent_uri)
+            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
         let Ok(store) = self.get_store().await else {
             return;
         };
@@ -662,13 +668,23 @@ impl AgentPlugin {
 
         let mut parent: Option<&Agent> = None;
         for agent in chain.iter().rev() {
-            let principal = symbio_plugin_api::principal_of(
-                agent.metadata.get("agent_id").and_then(Value::as_str),
-            );
+            let principal = agent
+                .metadata
+                .get("agent_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(symbio_providers::agent::agent_uri)
+                .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
             if let Some(parent) = parent {
-                let parent_principal = symbio_plugin_api::principal_of(
-                    parent.metadata.get("agent_id").and_then(Value::as_str),
-                );
+                let parent_principal = parent
+                    .metadata
+                    .get("agent_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(symbio_providers::agent::agent_uri)
+                    .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
                 symbio_platform::sdk::authz::bind_inheriting(
                     &agent.id,
                     &principal,
@@ -711,7 +727,7 @@ impl AgentPlugin {
 
     /// 删除会话的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
     ///
-    /// 唯一入口是 vdfs 动作分发的两条 delete 臂（会话本体与 `sub_agent_at`
+    /// 唯一入口是 vdfs 动作分发的两条 delete 分支（会话本体与 `sub_agent_at`
     /// 的子会话），两者语义相同，共用这一份实现。
     ///
     /// ## 为什么没有第二条删除路径

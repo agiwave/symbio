@@ -136,7 +136,7 @@ pub const EVENT_USER_ANSWER: &str = "user.answer";
 /// user.message — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Opened)`
 pub const EVENT_USER_MESSAGE: &str = "user.message";
 
-/// 跨插件共享的事件行（名字 + 格位 + 角色）——写闸的**共享臂**。
+/// 跨插件共享的事件行（名字 + 格位 + 角色）——写闸的**共享分支**。
 ///
 /// 每一行的格位与角色都来自 owner 自己的 `EventDecl`；链接了本 crate 的每个进程
 /// 都认识这些名字，不必把 owner 插件链进同一个二进制——那正是 E-009 禁掉的边

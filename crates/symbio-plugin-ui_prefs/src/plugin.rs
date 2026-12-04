@@ -91,7 +91,7 @@ impl Plugin for UiPrefsPlugin {
         Self::metadata()
     }
 
-    /// 路由入口：`vdfs.` 动作走配置文档四臂，其余无自有协议——界面偏好一律经 VDFS 访问。
+    /// 路由入口：`vdfs.` 动作走配置文档四动作，其余无自有协议——界面偏好一律经 VDFS 访问。
     async fn route(
         self: Arc<Self>,
         path: String,
@@ -109,7 +109,7 @@ impl Plugin for UiPrefsPlugin {
 
 // ==================== VDFS：`<根>/ui_prefs/PLUGIN.yml` ====================
 
-/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "界面偏好";
 
 /// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
@@ -123,7 +123,7 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsE
 }
 
 impl UiPrefsPlugin {
-    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各分支与配置挂载点语义一致。
     async fn handle_actions(
         &self,
         path: &str,

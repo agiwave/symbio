@@ -53,7 +53,7 @@
 //!
 //! 注册表（`BehaviorDecl` + `handlers()`）、宏与扩展点是**一个类型闭包**：采集实现
 //! 在定义类型的 crate 里生成，跨 crate 遍历必须先能命名它。它属于
-//!  的机制臂，门面 `symbio_plugin_api::effects` 只转出路径。
+//!  的机制条目，门面 `symbio_plugin_api::effects` 只转出路径。
 
 use crate::kernel::event::{Entity, Event, Verb};
 use crate::sdk::plugin::behaviors::Kind;

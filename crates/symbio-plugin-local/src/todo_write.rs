@@ -10,7 +10,7 @@ use std::sync::Arc;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, ExecEnv, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, BOUND_AGENT_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, WORKDIR,
 };
 use tokio::sync::{OnceCell, RwLock};
 
@@ -184,14 +184,12 @@ impl TodoWriteTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let agent = symbio_plugin_api::agent_id_in(ctx.as_ref());
         let wd = ctx.get(WORKDIR).unwrap_or_default();
-        let aid = ctx.get(BOUND_AGENT_ID).unwrap_or_default();
-        let key = if agent.is_empty() {
-            format!("{}::{}", wd, aid)
-        } else {
-            agent
-        };
+        // 会话即智能体：**智能体地址**就是这棵待办列表的键——整串地址当不透明键用，
+        // 不从中截 id（那是 agent 域的内部规则），也不另取一份裸 id。
+        let key = symbio_plugin_api::agent_home_of(ctx.as_ref())
+            .map(|home| home.addr().to_string())
+            .unwrap_or(wd);
         let data = self.execute_inner(&args, &key).await?;
         Ok(serde_json::to_value(&data)?)
     }

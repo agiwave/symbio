@@ -24,9 +24,12 @@ fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Pr
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         NodeRole::User => Principal::from_legacy(PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy("agent/main"),
+        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
         NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy("system/local"),
+        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "system/local",
+        )),
     }
 }
 
@@ -100,26 +103,32 @@ fn shapes(msgs: &[symbio_platform::kernel::chat::chat_node::ChatNode]) -> Vec<Sh
 
 /// 压缩失败格：只认 `failed` 格 + `stamp.failure = compression`。
 fn compression_failed_event(id: &str, compression_id: &str, ts: i64) -> Event {
-    Event::pending(id, "failed", Entity::Scope, Verb::Asserted, "agent/main")
-        .with_ts(ts)
-        .with_payload(serde_json::json!({
-            "port": "compact",
-            "stamp": { "role": "internal", "failure": "compression" },
-            "class": "non_retryable",
-            "reason": "non_retryable_provider: boom",
-            "root_id": "u-1",
-            "final_id": "chat.assistant.final:u-1",
-            "compression_id": compression_id,
-            "failure_class": "non_retryable_provider",
-            "detail": "boom",
-            "text": "上下文压缩失败：boom（non_retryable_provider）。",
-            "fingerprint": "u-0|1000|",
-            "from": "u-0",
-            "to": "chat.assistant.final:u-1",
-            "truncate": {},
-            "keep_from": null,
-            "split": false
-        }))
+    Event::pending(
+        id,
+        "failed",
+        Entity::Scope,
+        Verb::Asserted,
+        symbio_plugin_api::PRINCIPAL_MAIN,
+    )
+    .with_ts(ts)
+    .with_payload(serde_json::json!({
+        "port": "compact",
+        "stamp": { "role": "internal", "failure": "compression" },
+        "class": "non_retryable",
+        "reason": "non_retryable_provider: boom",
+        "root_id": "u-1",
+        "final_id": "chat.assistant.final:u-1",
+        "compression_id": compression_id,
+        "failure_class": "non_retryable_provider",
+        "detail": "boom",
+        "text": "上下文压缩失败：boom（non_retryable_provider）。",
+        "fingerprint": "u-0|1000|",
+        "from": "u-0",
+        "to": "chat.assistant.final:u-1",
+        "truncate": {},
+        "keep_from": null,
+        "split": false
+    }))
 }
 
 /// 压缩失败不再是「静默成功」：读面出现一个 `Failed` 压缩叶（重试入口的形状来源）。
@@ -161,7 +170,7 @@ fn removing_the_compression_failure_hides_the_node() {
             "message.removed",
             Entity::Message,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(11)
         .with_payload(serde_json::json!({ "ids": [compression_id] })),
@@ -205,7 +214,7 @@ fn final_event(payload: serde_json::Value) -> Event {
         events::EVENT_CHAT_ASSISTANT_FINAL,
         Verb::Closed,
         2_000,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
         payload,
     )
 }
@@ -412,7 +421,7 @@ fn fallback_carries_the_failure_reason_onto_the_turn_node() {
             events::EVENT_CHAT_ASSISTANT_FALLBACK,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(2_000)
         .with_payload(serde_json::json!({
@@ -492,7 +501,7 @@ fn final_completed_clears_the_previous_failure_on_the_same_user_root() {
             events::EVENT_CHAT_ASSISTANT_FALLBACK,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(2_000)
         .with_payload(serde_json::json!({
@@ -626,7 +635,7 @@ fn aborted_status_lands_on_the_round_root() {
             events::EVENT_CHAT_ASSISTANT_FINAL,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(2_000)
         .with_payload(serde_json::json!({
@@ -635,7 +644,7 @@ fn aborted_status_lands_on_the_round_root() {
             "reason": "interrupted",
             "text": "",
             "answer": "",
-            "principal": "agent/main",
+            "principal": symbio_plugin_api::PRINCIPAL_MAIN,
         })),
     ];
 
@@ -669,7 +678,7 @@ fn later_aborted_round_clears_the_previous_failure_on_the_same_root() {
             events::EVENT_CHAT_ASSISTANT_FALLBACK,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(2_000)
         .with_payload(serde_json::json!({
@@ -682,7 +691,7 @@ fn later_aborted_round_clears_the_previous_failure_on_the_same_root() {
             events::EVENT_CHAT_ASSISTANT_FINAL,
             Entity::Scope,
             Verb::Closed,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(3_000)
         .with_payload(serde_json::json!({
@@ -709,7 +718,7 @@ fn tool_requested(calls: &[&str]) -> Event {
         "tool.requested",
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "root_id": "T1",
@@ -738,7 +747,7 @@ fn round_output_rides_the_artifact_cell_and_lands_before_its_tool_card() {
             events::EVENT_ARTIFACT_ADDED,
             Entity::Artifact,
             Verb::Asserted,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(1_500)
         .with_payload(serde_json::json!({
@@ -794,7 +803,7 @@ fn artifact_builds_call_and_result_under_the_call() {
             events::EVENT_ARTIFACT_ADDED,
             Entity::Artifact,
             Verb::Asserted,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_ts(1_500)
         .with_payload(serde_json::json!({
@@ -833,7 +842,7 @@ fn tool_calls_reference_does_not_duplicate_the_card() {
             events::EVENT_ARTIFACT_ADDED,
             Entity::Artifact,
             Verb::Asserted,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
         )
         .with_payload(serde_json::json!({
             "tool": "read", "text": "内容", "tool_call_id": "T-016",
@@ -864,7 +873,7 @@ fn dispatch_list(no: u64, root: &str, calls: &[(&str, &str)]) -> Event {
         "tool.requested",
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(1_000 + no as i64 * 100)
     .with_payload(serde_json::json!({
@@ -888,7 +897,7 @@ fn prompt_artifact(no: u64, call: &str) -> Event {
         events::EVENT_ARTIFACT_ADDED,
         Entity::Artifact,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(1_000 + no as i64 * 100 + 1)
     .with_payload(serde_json::json!({
@@ -971,7 +980,7 @@ fn an_aggregated_response_alone_does_not_birth_a_card() {
                     "id": "node_ask_1", "wire_id": "call_ask_1",
                     "name": "ask_user", "args": "{}",
                 }],
-                "principal": "agent/main",
+                "principal": symbio_plugin_api::PRINCIPAL_MAIN,
             }),
         ),
         prompt_artifact(1, "call_ask_1"),
@@ -1151,7 +1160,7 @@ fn reported_mirrors_the_persisted_shape() {
         EVENT_CHAT_ASSISTANT_REPORTED,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(3_000)
     .with_payload(serde_json::json!({
@@ -1181,7 +1190,7 @@ fn opening_hangs_under_the_scope_root() {
         CHAT.opening,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(2_000)
     .with_payload(serde_json::json!({
@@ -1210,7 +1219,7 @@ fn opening_without_root_id_backfills_parent_from_its_id() {
         CHAT.opening,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(3_000)
     .with_payload(serde_json::json!({
@@ -1266,7 +1275,7 @@ fn response_answer_lands_as_a_child_at_its_own_position() {
                 "id": "model-1", "attempt": 1,
                 "root_id": "T1", "text_id": "T1-text", "text": "答",
                 "answer": "答", "answer_id": "T1-text", "calls": [],
-                "principal": "agent/main",
+                "principal": symbio_plugin_api::PRINCIPAL_MAIN,
             }),
         ),
     ];
@@ -1290,7 +1299,7 @@ fn denied_speech_keeps_tool_rounds_but_drops_the_answer() {
         "model.speech.denied",
         Entity::Scope,
         Verb::Asserted,
-        "agent/peer-b",
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b"),
     )
     .with_ts(3_000)
     .with_payload(serde_json::json!({
@@ -1310,7 +1319,7 @@ fn denied_speech_keeps_tool_rounds_but_drops_the_answer() {
                 "root_id": "T1", "text_id": "T1-t0", "text": "让我调用工具",
                 "answer": "让我调用工具", "answer_id": "T1-t0",
                 "calls": [{ "port": "tool", "id": "c-1", "name": "agent_run", "arguments": {} }],
-                "principal": "agent/peer-b",
+                "principal": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b"),
             }),
         ),
         // 答复轮：无 `calls` ⇒ 被拒后不产节点。
@@ -1323,7 +1332,7 @@ fn denied_speech_keeps_tool_rounds_but_drops_the_answer() {
                 "id": "model-2", "attempt": 1,
                 "root_id": "T1", "text_id": "T1-t1", "text": "汇总正文",
                 "answer": "汇总正文", "answer_id": "T1-t1", "calls": [],
-                "principal": "agent/peer-b",
+                "principal": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/peer-b"),
             }),
         ),
         denied,
@@ -1524,7 +1533,7 @@ fn snapshot_event(msgs: Vec<symbio_platform::kernel::chat::chat_node::ChatNode>)
         symbio_plugin_api::events::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(3_000)
     .with_payload(serde_json::json!({
@@ -1613,7 +1622,7 @@ fn a_snapshot_with_keep_from_preserves_the_uncompressed_suffix() {
             events::EVENT_CHAT_ASSISTANT_FINAL,
             Verb::Closed,
             1_100,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             serde_json::json!({
                 "text": "被压掉的答复", "root_id": "T-old", "text_id": "T-old-text",
                 "status": "completed",
@@ -1632,7 +1641,7 @@ fn a_snapshot_with_keep_from_preserves_the_uncompressed_suffix() {
             events::EVENT_CHAT_ASSISTANT_FINAL,
             Verb::Closed,
             1_600,
-            "agent/main",
+            symbio_plugin_api::PRINCIPAL_MAIN,
             serde_json::json!({
                 "text": "保留的答复", "root_id": "T-keep", "text_id": "T-keep-text",
                 "status": "completed",
@@ -1689,7 +1698,7 @@ fn a_malformed_snapshot_payload_is_not_a_snapshot() {
         symbio_plugin_api::events::EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": "我不是数组" }));
     let events = vec![user_event("u-node", "问"), broken];

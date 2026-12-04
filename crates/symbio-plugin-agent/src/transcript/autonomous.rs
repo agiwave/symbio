@@ -9,7 +9,7 @@
 //! 那是存储所有者的写窗口纪律，不是某个触发器的私事（归属裁决见
 //!  裁决一 #5/#6）。
 //!
-//! 于是「谁来发起」在这里不重要：今天唯一的入口是收件箱写臂（`write(<会话地址>/inbox)`，
+//! 于是「谁来发起」在这里不重要：今天唯一的入口是收件箱写路径（`write(<会话地址>/inbox)`，
 //! 写体带 `meta.trigger` 触发声明，识别在 `plugin/nodes.rs::trigger_declaration`），
 //! 它经 [`AgentPlugin::request_autonomous_round`] 开这一轮。任何触发器（心跳、巡检、
 //! 外部调度、网关）声明同一件事，落的都是这同三格——**发起者的身份不是这段代码的输入**。
@@ -232,12 +232,12 @@ impl AgentPlugin {
 ///
 /// ## 两处「单点定义」，本类型各引用一次
 ///
-/// - **主体名**：`PRINCIPAL_AUTONOMOUS`——表里那一行与这里四个事件的 `actor` 是同一个
+/// - **主体地址**：`PRINCIPAL_AUTONOMOUS`——表里那一行与这里四个事件的 `actor` 是同一个
 ///   常量。名字分两处写，授权表那行就成了一条谁也管不到的死记录（见该常量的文档）。
 /// - **预算**：`LatencyTier::Autonomic`——`86400000` 不在本文件出现第二次。
 ///
 /// 能力那一半**不在这里**：`capabilities = [define.work]` 的权威是授权表
-/// （`authz::ROWS` 里 `PRINCIPAL_AUTONOMOUS` 那一行），本类型只负责按那个主体名写事件。
+/// （`authz::ROWS` 里 `PRINCIPAL_AUTONOMOUS` 那一行），本类型只负责按那个主体地址写事件。
 /// 两处各写一份能力清单必然漂移成「表授予 A、闸门判 B」——两边都是合法能力名。
 struct AutonomousInitiator;
 

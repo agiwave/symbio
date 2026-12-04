@@ -732,7 +732,7 @@ export function parseRelocationHeader(message) {
  * 路径所属的树；不在 `crates/` 下则返回路径本身。
  *
  * 树是**机制面里能互相搬东西的最小单位**：平台合并（）之前是 crate 根，之后平台的
- * 四臂同住一个 crate，树取到臂——否则 `kernel → sdk` 搬一块实现会被读成「同树内删了
+ * 四模块同住一个 crate，树取到分支——否则 `kernel → sdk` 搬一块实现会被读成「同树内删了
  * 又加」，EX-004 的搬迁证据就少一类。历史路径先折算（合并前的提交写的是旧 crate 根）。
  */
 function treeOf(filePath) {
@@ -1333,7 +1333,7 @@ function main() {
     ['7d2811b9', ' 第一批：7 个域搬进 SDK，原文件留转发桩（复制式搬迁，不是搬家）'],
     ['09906cbb', ' 第三批：agent / embedding 两域，同上'],
     ['1069f346', ' P2-3b2-1：配置 / facts 读点切到 agent 端口同源投影（补件随 P2 批次绿点，缺 Core-Change 行；不追改历史）'],
-    ['5c7586a2', ' / ：平台四臂与运行时物理合并，Core-Change 已署名；历史路径别名启用后重判出缺 Migration 段，不追改既有提交'],
+    ['5c7586a2', ' / ：平台四模块与运行时物理合并，Core-Change 已署名；历史路径别名启用后重判出缺 Migration 段，不追改既有提交'],
   ])
   let migrations = 0
   let relocations = 0

@@ -48,7 +48,6 @@ use symbio_platform::kernel::plugin::{
 use symbio_platform::sdk::capability::{capability_init_error_bucket, CAPABILITY_ERRORS};
 use symbio_plugin_api::collectors::new_registry;
 use symbio_plugin_api::AgentScope;
-use symbio_plugin_api::BOUND_AGENT_ID;
 use symbio_plugin_api::OPTION_VISITOR;
 use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 
@@ -60,9 +59,9 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 /// - `WORKDIR`（可选）：工作目录，决定 local / skill / agent 的作用域
 /// - `AGENT_KEY`：会话地址（含 id 段与存储视图）
 ///
-/// `agent_scope`（可选）：会话绑定的智能体作用域。收集器把它设成通用的
-/// `AGENT_KEY` 键——由 **子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树；
-/// 收集器不认识任何具体段名。缺省（`None` 或空串）时 子智能体插件不贡献任何工具。
+/// 作用域不再作为独立参数传入：**会话即智能体**，`AGENT_KEY` 的地址段就是作用域，
+/// 由**子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树——收集器不认识任何
+/// 具体段名，也不发布第二份裸 id。
 ///
 /// ## 语义
 ///
@@ -73,7 +72,6 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 pub async fn collect_capabilities(
     parent: Option<&Arc<dyn Plugin>>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_scope: Option<&str>,
 ) -> Arc<dyn Registry> {
     let manager: Arc<dyn Registry> = new_registry();
 
@@ -82,12 +80,9 @@ pub async fn collect_capabilities(
     };
 
     let traverse_ctx = ctx.fork();
-    // 作用域展开：会话绑定 `agent`（metadata.agent_id）时，把这一个通用作用域键交给
-    // 各插件自行决定认不认——子智能体插件据此把子树的 prompt rows / 工具按
-    // `agent/<id>/…` 展开。收集器**只做展开**，不认识「人格」「记忆」这些段名。
-    if let Some(scope) = agent_scope.map(str::trim).filter(|s| !s.is_empty()) {
-        traverse_ctx.set(BOUND_AGENT_ID, scope.to_string());
-    }
+    // 作用域展开交给地址本身：`AGENT_KEY` 已在 ctx 里（会话即智能体），子智能体插件
+    // 据此把子树的 prompt rows / 工具按 `agent/<id>/…` 展开。收集器**只做展开**，
+    // 不认识「人格」「记忆」这些段名，也不再发布第二份裸 id。
     traverse_ctx.set(symbio_plugin_api::CAPABILITY_VISITOR, manager.clone());
     // 端口收集容器：本次装配新建，插件在 traverse 里把绑定写进它。
     // 判重就在写入点上：同名再登记当场把该键转成不可执行并落错误桶，

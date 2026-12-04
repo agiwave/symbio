@@ -435,7 +435,7 @@ async fn subscribe_bus_frames(
     }
 }
 
-/// 一次 vdfs 动作调用：fork 请求上下文、设 WORKDIR / AGENT_ID、把动作契约写进
+/// 一次 vdfs 动作调用：fork 请求上下文、设 WORKDIR / 会话地址、把动作契约写进
 /// 载荷桶、随**资源地址**路由，取回 JSON 载荷。
 ///
 /// 「地址 + Action」协议下地址是 route 的 `path` 参数（容器按 `vdfs/` 前缀转进

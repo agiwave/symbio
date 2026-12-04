@@ -23,7 +23,7 @@ impl: done
 
 入参 `DecideRequest`、出参 `Verdict`，都在
 [`symbio_platform::sdk::dialog`](../symbio-platform/src/contract/dialog.rs) ——
-契约跨插件（`agent` 生产，本插件与 `compose` 消费），故落在平台契约臂。
+契约跨插件（`agent` 生产，本插件与 `compose` 消费），故落在平台契约层。
 
 `Verdict` 是**闭集枚举**（`Answered` / `Escalate` / `Report`），不是自由文本；
 其中的 `reason` 是**理由码**（数据），词表就在同一个模块里（`REASON_*`）——新增一类

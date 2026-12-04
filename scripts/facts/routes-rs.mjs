@@ -7,12 +7,12 @@
  * 却不属于任何插件的 Rust 文件。现在它是各插件 `PLUGIN.yml` 里 `plugin_routes:`
  * 那些行的投影——加地址 = 改**自己目录**里的清单，共享文件零 diff（DE-024 ）。
  *
- * ## 事实源是清单，注册处仍是 `match` 臂
+ * ## 事实源是清单，注册处仍是 `match` 分支
  *
  * `plugin_routes` 只回答「这个插件导出了哪几条地址给 Rust 消费方」。地址本身是否
- * 真实存在，由插件自己的 `route()` 臂（或 `VDFS_OPS`）回答——生成器逐条核对，
+ * 真实存在，由插件自己的 `route()` 分支（或 `VDFS_OPS`）回答——生成器逐条核对，
  * 声明了一条没人能到达的地址就直接抛错（**不生成**，不是生成一条幽灵常量）。
- * 前端侧的同名常量由 `routes-ts.mjs` 从同一批臂生成，两栈名字同构。
+ * 前端侧的同名常量由 `routes-ts.mjs` 从同一批分支生成，两栈名字同构。
  *
  * ## 为什么不对全量路由生成常量
  *
@@ -21,7 +21,7 @@
  * 那正是这份表上一轮清理掉的腐烂。插件通过 `plugin_routes` 明确导出范围。
  *
  * 这条口径由 [`assertRustConsumers`] **机检**：此前它只写在生成物头部，生成器
- * 实际只核对注册处（`route()` 臂）存在，不核对常量有没有人用。于是
+ * 实际只核对注册处（`route()` 分支）存在，不核对常量有没有人用。于是
  * `classify/decide` · `classify/parse` 留下了两条零引用常量，又因为
  * `arch-dead-code-audit` 只扫 `pub fn` 而一路全绿——约定不机检就等于没有。
  *
@@ -45,8 +45,8 @@ const OUT_REL = "crates/symbio-plugin-api/src/routes.rs";
 
 const HEADER = `//! 跨插件调用路径常量 —— **由 \`scripts/facts/routes-rs.mjs\` 生成，请勿手改**。
 //!
-//! 事实源：各插件自己目录里的 \`PLUGIN.yml\` 的 \`plugin_routes:\` 行（相对臂）。
-//! 生成器按目录名补前缀、与该插件 \`route()\` 的真实臂（或 \`VDFS_OPS\`）核对后
+//! 事实源：各插件自己目录里的 \`PLUGIN.yml\` 的 \`plugin_routes:\` 行（相对地址）。
+//! 生成器按目录名补前缀、与该插件 \`route()\` 的真实分支（或 \`VDFS_OPS\`）核对后
 //! 产出常量。加一条跨插件地址 = 改**自己目录**里的清单；手改本文件会被
 //! \`gen-facts --check\` 判红。
 //!
@@ -57,10 +57,10 @@ const HEADER = `//! 跨插件调用路径常量 —— **由 \`scripts/facts/rou
 //! | 形态 | 形状 | 谁写它 | 谁读它 |
 //! |---|---|---|---|
 //! | **绝对地址** | \`<插件目录名>/<子路径>\` | 调用方（\`route(<地址>, …)\` 传参） | 容器剥首段 → 目标插件的 \`match\` |
-//! | **相对臂** | \`<子路径>\` | 目标插件自己的 \`route\` 体内 \`match\` | 容器剥完首段后剩下的那截 |
+//! | **相对地址** | \`<子路径>\` | 目标插件自己的 \`route\` 体内 \`match\` | 容器剥完首段后剩下的那截 |
 //!
-//! 插件里的 \`match\` 只写相对臂，跨插件调用只写绝对地址——不要在插件内匹配绝对
-//! 地址，也不要在调用侧写相对臂。
+//! 插件里的 \`match\` 只写相对地址，跨插件调用只写绝对地址——不要在插件内匹配绝对
+//! 地址，也不要在调用侧写相对地址。
 //!
 //! ## 二、前缀是**插件目录名**，不是 \`PluginMeta\`
 //!
@@ -74,7 +74,7 @@ const HEADER = `//! 跨插件调用路径常量 —— **由 \`scripts/facts/rou
 //!
 //! ## 四、本模块只收**有真实 Rust 调用方**的地址
 //!
-//! 前端要用的地址是 \`route()\` 臂的生成物（\`packages/ui/src/constants/routes.gen.ts\`），
+//! 前端要用的地址是 \`route()\` 的生成物（\`packages/ui/src/constants/routes.gen.ts\`），
 //! 不在本模块登记。插件只声明自己要导出给 Rust 调用方的那几条，不为「将来可能
 //! 用到」预置常量。生成器逐条在 \`crates/\` 的生产 \`.rs\`（已剥注释 / 测试 /
 //! \`use\` 转出行，且排除本文件）里核对常量名，查不到消费方直接抛错——这条
@@ -86,7 +86,7 @@ const HEADER = `//! 跨插件调用路径常量 —— **由 \`scripts/facts/rou
 //! 这条与「值必须是真实分发目标」一起由 \`scripts/audits/plugin-entry-audit.mjs\` 的
 //! E-012 检查。`;
 
-/** 相对臂的合法形状：生成器只认 match 臂提取器认得的字符，再加一条「不能有 `-`」。 */
+/** 相对地址的合法形状：生成器只认 match 分支提取器认得的字符，再加一条「不能有 `-`」。 */
 const ARM_RE = /^[a-z][a-z0-9_/]*$/;
 
 /** `plugin_routes: a, b` → `["a", "b"]`；空值 / 缺键 ⇒ `[]` */
@@ -100,7 +100,7 @@ function parseRouteList(raw, where) {
   for (const arm of arms) {
     if (!ARM_RE.test(arm) || arm.startsWith("/") || arm.endsWith("/") || arm.includes("//") || arm.split("/").includes("..")) {
       throw new Error(
-        `${where}：plugin_routes 里的 ${JSON.stringify(arm)} 不是合法相对臂` +
+        `${where}：plugin_routes 里的 ${JSON.stringify(arm)} 不是合法相对地址` +
           "（小写字母 / 数字 / `_` / `/`，不以 `/` 开头或结尾，不含 `..` 与 `-`）",
       );
     }
@@ -113,8 +113,8 @@ function parseRouteList(raw, where) {
 /**
  * 一个插件声明的地址是否真的能被分发。
  *
- * 静态臂与 `VDFS_OPS` 是两种注册形态：前者按目录名补前缀后是绝对地址；后者没有
- * `match` 臂，只能核对「`VDFS_OPS` 是否引用了这条地址的常量名」——按名字核对而不是
+ * 静态分支与 `VDFS_OPS` 是两种注册形态：前者按目录名补前缀后是绝对地址；后者没有
+ * `match` 分支，只能核对「`VDFS_OPS` 是否引用了这条地址的常量名」——按名字核对而不是
  * 解析成值，避免与本次生成互相依赖（首轮生成时 `routes.rs` 还不存在）。
  */
 function registrationCheck(root) {
@@ -139,7 +139,7 @@ export function collectDeclaredRoutes(root) {
       if (!registered(dir, abs)) {
         throw new Error(
           `${where}：plugin_routes 声明了 ${JSON.stringify(arm)}（${abs}），` +
-            `但 ${dir} 插件的 route() 臂 / VDFS_OPS 里没有这条地址——生成一条没人能到达的常量比不生成更坏`,
+            `但 ${dir} 插件的 route() 分支 / VDFS_OPS 里没有这条地址——生成一条没人能到达的常量比不生成更坏`,
         );
       }
       const prior = byRoute.get(abs);
@@ -160,8 +160,8 @@ export function collectDeclaredRoutes(root) {
       route: abs,
       name: routeConstName(abs),
       prefix: abs.split("/")[0],
-      // 说明取自注册处（`match` 臂正上方的注释）——vdfs 的三条走 VDFS_OPS，没有臂
-      doc: docs.get(abs) ?? (byRoute.get(abs) === "vdfs" ? "经 `VDFS_OPS` 分发（无静态 `match` 臂）" : "注册处：该插件 `route()` 的 `match` 臂"),
+      // 说明取自注册处（`match` 分支正上方的注释）——vdfs 的三条走 VDFS_OPS，没有分支
+      doc: docs.get(abs) ?? (byRoute.get(abs) === "vdfs" ? "经 `VDFS_OPS` 分发（无静态 `match` 分支）" : "注册处：该插件 `route()` 的 `match` 分支"),
     }));
 }
 
@@ -206,9 +206,9 @@ export function rustConsumerCorpus(root) {
 /**
  * 纯函数：每条声明的常量必须能在消费方语料里整词找到。
  *
- * 名字由 `routeConstName` 从 `[a-z0-9_/]` 的相对臂生成，不含正则元字符，可直接插值。
+ * 名字由 `routeConstName` 从 `[a-z0-9_/]` 的相对地址生成，不含正则元字符，可直接插值。
  * 报错指回事实源——要修的是插件自己的 `PLUGIN.yml` 清单，不是生成物；`route()`
- * 臂与前端 `routes.gen.ts` 的全量镜像都不受这条影响。
+ * 分支与前端 `routes.gen.ts` 的全量镜像都不受这条影响。
  */
 export function assertRustConsumers(routes, corpus) {
   const orphan = routes.filter((r) => !new RegExp(`\\b${r.name}\\b`).test(corpus));
@@ -217,7 +217,7 @@ export function assertRustConsumers(routes, corpus) {
       `${OUT_REL}：以下 plugin_routes 声明没有任何真实 Rust 消费方——` +
         `本模块只收有 Rust 调用方的地址，前端全量镜像由 routes-ts.mjs 负责：\n` +
         orphan.map((r) => `  · ${r.name}（${r.route}）`).join("\n") +
-        `\n从对应插件的 PLUGIN.yml 删掉这些声明即可（route() 臂与前端常量不变）`,
+        `\n从对应插件的 PLUGIN.yml 删掉这些声明即可（route() 分支与前端常量不变）`,
     );
   }
   return routes;

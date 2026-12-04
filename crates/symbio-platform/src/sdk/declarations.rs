@@ -141,7 +141,7 @@ fn assert_owners_registered(frozen: &Frozen) {
         assert!(
             matrix.is_deployed(owner),
             "事件 `{}` 的声明归属 `{}` 不在主体注册表里（各插件 PLUGIN.yml 的 `principal_*` 行）；\
-             装配期拒绝未登记的主体名",
+             装配期拒绝未登记的主体地址",
             event.name,
             owner
         );

@@ -7,7 +7,7 @@
  *
  * 主体到主体的**直接调用**前提是**持有对方的句柄**。本扫描禁止两种形态：
  *
- *   - NDC-001：主体类型名出现在其定义域（平台的 `symbio_platform::sdk::actors`）、臂根重导出
+ *   - NDC-001：主体类型名出现在其定义域（平台的 `symbio_platform::sdk::actors`）、分支根重导出
  *     （`sdk/mod.rs`）或**测试文件**（`*.test.rs`——测试是排演驱动方，
  *     组装主体 + Store 正是 彩排的受认可形态，不是运行时路径）之外。
  *     注释不计（文档提到名字 ≠ 对象图边）。运行时代码能拿到主体 ⇒ 持有即可直连。
@@ -52,7 +52,7 @@ const PRINCIPALS = ['Decider', 'Reasoner', 'RecallTranslator', 'CommitmentKeeper
 const DEFINITION_DIRS = ['symbio-platform/src/sdk/actors/']
 /**
  * 另外两处合法出口：
- *  - sdk 臂根重导出（平台合并后是 `sdk/mod.rs`，）；
+ *  - sdk 模块根重导出（平台合并后是 `sdk/mod.rs`，）；
  *  - **主体模式的枚举定义**：`Pattern { Decider, Reasoner, … }` 是封闭语法里的
  *    变体**声明**，不是对主体类型的指称（ 同一条理由，只是那处剥的是
  *    `Pattern::Decider` 的用法形态，枚举体本身剥不掉）。它随  C2b 住在内核。

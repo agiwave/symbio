@@ -13,7 +13,7 @@ unused_variables = "warn"
 dead_code = "warn"
 
 [dependencies]
-# 平台四臂（kernel / contract / sdk / deploy）的唯一入口。扩展层插件只依赖本 crate，
+# 平台四模块（kernel / contract / sdk / deploy）的唯一入口。扩展层插件只依赖本 crate，
 # 门面按白名单逐条转出；装配常量与宿主机制都不另开插件依赖。
 symbio-platform = { path = "../symbio-platform" }
 # `rc` feature：`PluginFrame::Data` 的载荷是 `Arc<Value>`，反序列化需要 serde 的 opt-in。

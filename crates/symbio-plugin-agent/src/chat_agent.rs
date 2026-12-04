@@ -89,8 +89,16 @@ pub(super) async fn delegating_principal_in(
 ) -> Option<String> {
     let parent_id = agent.parent_agent_id()?;
     let parent = store.load_agent(parent_id).await.ok()?;
-    let agent = parent.metadata.get("agent_id").and_then(|v| v.as_str());
-    Some(symbio_plugin_api::principal_of(agent))
+    let agent = parent
+        .metadata
+        .get("agent_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    Some(match agent {
+        Some(id) => symbio_providers::agent::agent_uri(id),
+        None => symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
+    })
 }
 
 #[cfg(test)]

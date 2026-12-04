@@ -264,7 +264,7 @@ inbound_max_connections: 64
 
 > 出站配置（前端连向何处）不在这里——连接目标由前端"系统目录"切换器统一管理（localStorage 为权威），经 `initGatewayTransport` 决定同源 / 远端 HTTP 出站。
 >
-> 只读白名单是独立第二层限制：精确放行 `vdfs.root`、`vdfs.list`、`vdfs.tree`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条臂不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
+> 只读白名单是独立第二层限制：精确放行 `vdfs.root`、`vdfs.list`、`vdfs.tree`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条路由不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
 > **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 动作；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
 >

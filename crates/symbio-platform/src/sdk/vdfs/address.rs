@@ -20,7 +20,7 @@
 //!   vdfs 插件内**（`crates/symbio-plugin-vdfs/src/fs.rs`），它经
 //!   [`AddrRootDecl`] 静态声明——早于任何插件实例构造，容器转发时即可读取；
 //! - 当前父地址是**上下文数据**（`VDFS_PARENT_ADDR`）：父插件把请求转发给子
-//!   插件时改写它，与 `WORKDIR` / `AGENT_ID` 同类；
+//!   插件时改写它，与 `WORKDIR` 同类；
 //! - 拼接规则全项目只有一份：`join_addr`；带上下文的封装入口是
 //!   `absolute_addr`。
 //!
@@ -42,17 +42,12 @@ use crate::sdk::keys::VDFS_PARENT_ADDR;
 /// **任何插件实例构造之前**就可用（容器装配子插件时要用），同时不引入
 /// 「容器认识 vdfs」的依赖——容器只认本类型，不认识任何具体插件。
 /// VAP 方案前缀：虚拟地址的命名空间（`<scheme>://`，与 `http://` 同类）。
-pub const VAP_SCHEME: &str = "vap://";
+///
+/// 字面量与剥离规则住在 `kernel::vdfs::path`（协议语法归 kernel）；本模块转出同一份。
+pub use crate::kernel::vdfs::VAP_SCHEME;
 
-/// 去掉 VAP 方案前缀，返回插件段起头的相对地址；非 VAP 地址原样返回。
-pub fn strip_vap_scheme(addr: &str) -> &str {
-    let addr = addr.trim_start_matches('/');
-    let lower = addr.to_ascii_lowercase();
-    if lower.starts_with(VAP_SCHEME) {
-        return addr[VAP_SCHEME.len()..].trim_start_matches('/');
-    }
-    addr
-}
+/// 去掉 VAP 方案前缀，返回插件段起头的地址；非 VAP 地址原样返回。
+pub use crate::kernel::vdfs::vdfs_strip_vap_scheme as strip_vap_scheme;
 
 pub struct AddrRootDecl(pub &'static str);
 

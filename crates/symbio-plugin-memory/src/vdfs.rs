@@ -83,7 +83,7 @@ impl MemoryPlugin {
     ///
     /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
     /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识，见
-    /// [`ActionRequest`]）。各臂与旧 `VdfsProvider::dispatch` 逐分支一致。
+    /// [`ActionRequest`]）。各分支与旧 `VdfsProvider::dispatch` 逐分支一致。
     pub(crate) async fn handle_actions(
         &self,
         path: &str,
@@ -216,7 +216,7 @@ impl MemoryPlugin {
                 vdfs_unwatch_changes(PLUGIN_ID_MEMORY, path).await?;
                 respond_empty()
             }
-            // mkdir / action 等动作对本挂载点无意义（与旧 dispatch 的兜底臂一致）
+            // mkdir / action 等动作对本挂载点无意义（与旧 dispatch 的兜底分支一致）
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }

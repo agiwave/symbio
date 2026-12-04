@@ -18,8 +18,8 @@ use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, BOUND_AGENT_ID,
-    CAPABILITY_VISITOR, PORT_BINDINGS, WORKDIR,
+    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, CAPABILITY_VISITOR,
+    PORT_BINDINGS, WORKDIR,
 };
 use tokio::sync::mpsc;
 
@@ -710,7 +710,12 @@ fn exec_ctx(
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    call.set(BOUND_AGENT_ID, principal.to_string());
+    // 发言者身份以**主体地址**进上下文（成员身份可能自带命名空间，如 `agents/assistant`，
+    // 原样承载）。跨插件不传裸 id，也不在别处把地址解回主体地址。
+    call.set(
+        symbio_plugin_api::AGENT_PRINCIPAL,
+        principal.trim().to_string(),
+    );
     symbio_providers::attach_agent_identity(call.as_ref(), holder);
     call
 }

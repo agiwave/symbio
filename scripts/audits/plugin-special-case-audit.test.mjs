@@ -11,7 +11,7 @@
  *   ④ SC-001 不误报：注释里的比较、`.test.rs` 里的比较 → 绿；
  *   ⑤ SC-002 预算键直接跟数字 → 红；读档案表 → 绿；
  *   ⑥ SC-003 绕开档案表直接读思考字段 → 红；走 `first_str` + 表键 → 绿；
- *   ⑦ SC-004 供应商名进 `contains` 判据 → 红；`match` 臂（别名登记表）与
+ *   ⑦ SC-004 供应商名进 `contains` 判据 → 红；`match` 分支（别名登记表）与
  *      `"anthropic-version"` 头名 → 绿；
  *   ⑧ SC-005 豁免悬空（登记了而那一行没命中）→ 红；
  *   ⑨ 带理由的豁免 → 绿；**空理由**不算豁免 → 红；
@@ -323,7 +323,7 @@ test('SC-004：供应商名进 if 式判据 ⇒ 红', () => {
   assert.match(r.stderr, /SC-004/)
 })
 
-test('SC-004 不误报：match 臂（别名登记表）与头名不算分支', () => {
+test('SC-004 不误报：match 分支（别名登记表）与头名不算分支', () => {
   const r = run({
     protocols: {
       'mod.rs': 'let id = match alias {\n    "anthropic_messages" | "anthropic" => MODEL_PROTOCOL_ANTHROPIC_MESSAGES,\n    _ => MODEL_PROTOCOL_OPENAI_CHAT,\n};\n',

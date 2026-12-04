@@ -302,7 +302,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     .unwrap();
     assert_eq!(
         m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("person/local"),
+        Some(crate::sdk::authz::PRINCIPAL_USER),
         "人说的话归 person/local"
     );
 
@@ -320,7 +320,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     );
     assert_eq!(
         m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("vdfs/write"),
+        Some(crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE),
         "工具结果归工具自己（地址由工具名合成）"
     );
 
@@ -331,7 +331,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     .unwrap();
     assert_eq!(
         m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("agent/main"),
+        Some(crate::sdk::authz::PRINCIPAL_MAIN),
         "其余归本机主智能体"
     );
 
@@ -517,7 +517,7 @@ fn the_principal_wins_when_both_identity_cells_disagree() {
     let node: ChatNode = serde_json::from_value(serde_json::json!({
         "id": "m-1",
         "role": "assistant",
-        "principal": { "kind": "tool", "id": "vdfs/write" },
+        "principal": { "kind": "tool", "id": crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE },
     }))
     .expect("带两格的历史节点必须还能读进来");
     assert_eq!(

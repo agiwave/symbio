@@ -5,7 +5,7 @@
 //! 这个能力包从插件树里消失。债行与端口提供者行同一条装配位：停用后环既读不到
 //! `conation.promote` 这笔债，也解析不到 `conation` 端口的执行体。
 //!
-//! 给它一个 `route` 臂只会多一条永远 `NotFound` 的地址，所以 `route` 恒 `NotFound`——
+//! 给它一个 `route` 分支只会多一条永远 `NotFound` 的地址，所以 `route` 恒 `NotFound`——
 //! 那不是占位符而是**答案**（`E-012` 判过同一个病）。
 
 use async_trait::async_trait;

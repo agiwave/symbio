@@ -42,7 +42,10 @@ fn attributed_fills_by_role_and_never_overwrites() {
     relayed.principal = Some(Principal::from_legacy("agent/reviewer"));
     assert_eq!(
         of(relayed),
-        Some("agent/reviewer".to_string()),
+        Some(
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/reviewer")
+                .to_string()
+        ),
         "不得把子智能体的发言改成本会话主体"
     );
 

@@ -543,9 +543,9 @@ pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode>
 ///
 /// ## 为什么识别在这里，而落格在那里
 ///
-/// 声明的**词汇**是共享的（写方心跳调度插件与读方本写臂分属两个插件，
+/// 声明的**词汇**是共享的（写方心跳调度插件与读方本写路径分属两个插件，
 /// 故键名与 kind 住在 core 的 `event` 域）；声明的**后果**是存储所有者的写窗口纪律
-/// （先把事实源那四格落进，落成了才入队）。两者都在这条写臂上收口，见
+/// （先把事实源那四格落进，落成了才入队）。两者都在这条写路径上收口，见
 ///  #4 与
 ///  后果段。
 ///
@@ -559,7 +559,7 @@ pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode>
 ///
 /// 登记表是 `symbio_platform::kernel::event::EVENT_TRIGGER_KINDS`（各插件 `PLUGIN.yml` 的 `trigger_kinds:`
 /// 的投影）。本函数只判**成员资格**：加一种触发方式 = 产出方在自己目录里加一行，
-/// 这条写臂不动。反过来，把这里写成「等值于某一个 kind」就是把别人的部署事实
+/// 这条写路径不动。反过来，把这里写成「等值于某一个 kind」就是把别人的部署事实
 /// 抄进 agent——每加一种触发方式都要改会话插件。
 pub(crate) fn trigger_declaration(message: &cm::ChatNode) -> VdfsResult<Option<i64>> {
     let Some(trigger) = message

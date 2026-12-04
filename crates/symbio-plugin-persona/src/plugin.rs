@@ -156,7 +156,7 @@ impl Plugin for PersonaPlugin {
         Self::metadata()
     }
 
-    /// 路由入口：`vdfs.` 动作走配置文档四臂，其余无自有协议。
+    /// 路由入口：`vdfs.` 动作走配置文档四动作，其余无自有协议。
     ///
     /// 人格的编辑面是 VDFS（`<根>/persona/PLUGIN.yml`，`ext = form`）——与 `web` /
     /// `memory` 同一取舍：宿主与用户走同一条链路，不为「人格」再造一条协议。
@@ -206,7 +206,7 @@ impl Plugin for PersonaPlugin {
 
 // ==================== VDFS：配置文档（`<根>/persona/PLUGIN.yml`） ====================
 //
-// 本插件在 VDFS 上的全部内容 = 一个配置文档：四臂 vdfs 动作由下方 `handle_actions`
+// 本插件在 VDFS 上的全部内容 = 一个配置文档：四个 vdfs 动作由下方 `handle_actions`
 // 按 route 动作分发（`vdfs.` 前缀 payload key）。
 
 /// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
@@ -220,7 +220,7 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsE
 }
 
 impl PersonaPlugin {
-    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
+    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各分支与配置挂载点语义一致。
     async fn handle_actions(
         &self,
         path: &str,

@@ -128,7 +128,7 @@ fn seed(tag: &str) -> PathBuf {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 Verb::Closed,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_produced_by(s0)
             .with_cost_ms(1200)
@@ -153,7 +153,7 @@ fn seed(tag: &str) -> PathBuf {
                 EVENT_CHAT_ASSISTANT_FALLBACK,
                 Entity::Scope,
                 Verb::Closed,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_produced_by(s1)
             .with_cost_ms(3000)
@@ -224,7 +224,7 @@ fn seed_instance(tag: &str, n: usize) -> (PathBuf, Vec<PathBuf>) {
                     EVENT_CHAT_ASSISTANT_FINAL,
                     Entity::Scope,
                     Verb::Closed,
-                    "agent/main",
+                    symbio_plugin_api::PRINCIPAL_MAIN,
                 )
                 .with_produced_by(u)
                 .with_cost_ms(100 * (i as u64 + 1)),
@@ -963,7 +963,7 @@ fn archival_does_not_shrink_the_readout() {
                 EVENT_AGENT_CONSOLIDATED,
                 Entity::Message,
                 Verb::Progressed,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_payload(serde_json::json!({
                 "messages": [{ "id": "snap-1" }],
@@ -1055,7 +1055,7 @@ fn declaring_the_owner_reads_everything() {
 fn a_non_owner_reads_nothing_at_all() {
     let wal = seed("gate-nonowner");
     let root = wal.parent().expect("WAL 有父目录").to_path_buf();
-    for viewer in ["agent/main", "agent/ghost"] {
+    for viewer in [symbio_plugin_api::PRINCIPAL_MAIN, "agent/ghost"] {
         let got = read_path(
             "s1",
             &wal,
@@ -1130,7 +1130,7 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 Verb::Closed,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_produced_by(s0)
             .with_cost_ms(1200)
@@ -1162,8 +1162,14 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
     let agent_principal = symbio_platform::sdk::authz::PRINCIPAL_MAIN;
 
     // ① 矩阵内主体（非属主）：读得到——共享内容让这份事实源不再纯私有。
-    let as_member =
-        read_path("s1", &wal, Some("agent/main"), agent_principal, &root).expect("矩阵内主体读数");
+    let as_member = read_path(
+        "s1",
+        &wal,
+        Some(symbio_plugin_api::PRINCIPAL_MAIN),
+        agent_principal,
+        &root,
+    )
+    .expect("矩阵内主体读数");
     assert!(as_member.has_wal);
     assert_eq!(
         as_member.checkpoint["event_count"], 3,
@@ -1216,7 +1222,14 @@ fn a_matrix_member_reads_shared_content_and_an_outsider_still_cannot() {
     for e in events {
         store2.append(e).unwrap();
     }
-    let denied = read_path("s1", &wal, Some("agent/main"), agent_principal, &root).expect("读数");
+    let denied = read_path(
+        "s1",
+        &wal,
+        Some(symbio_plugin_api::PRINCIPAL_MAIN),
+        agent_principal,
+        &root,
+    )
+    .expect("读数");
     assert!(
         denied.reports.is_empty() && denied.checkpoint["event_count"] == 0,
         "内容全私有 ⇒ 矩阵内非属主回到空切片（翻面的是可见域，不是别的）"
@@ -1516,7 +1529,7 @@ fn calibration_column_is_absent_when_no_owner_registers_it() {
                         EVENT_MEMORY_CALIBRATED,
                         Entity::Memory,
                         Verb::Asserted,
-                        "agent/main",
+                        symbio_plugin_api::PRINCIPAL_MAIN,
                     )
                     .with_produced_by(0)
                     .with_payload(serde_json::json!({
@@ -1630,7 +1643,7 @@ fn transcript_column_surfaces_tool_rows() {
                 EVENT_ARTIFACT_ADDED,
                 Entity::Artifact,
                 Verb::Asserted,
-                "agent/main",
+                symbio_plugin_api::PRINCIPAL_MAIN,
             )
             .with_produced_by(0)
             .with_payload(serde_json::json!({ "tool": "vdfs_read", "text": "文件内容" })),
@@ -1691,7 +1704,7 @@ fn the_usage_section_counts_only_measured_responses() {
             "output": 200,
             "calls": 2,
             "by_principal": {
-                "agent/main": { "principal": "agent/main", "input": 1000, "output": 200, "measured": 1 },
+                symbio_plugin_api::PRINCIPAL_MAIN: { "principal": symbio_plugin_api::PRINCIPAL_MAIN, "input": 1000, "output": 200, "measured": 1 },
                 "sub/worker": { "principal": "sub/worker", "input": 500, "output": 0, "measured": 1 },
             },
         })),
@@ -1743,7 +1756,7 @@ fn the_usage_section_reports_one_row_per_currency() {
     let reports = reports_of(
         Some(serde_json::json!({
             "input": 10, "output": 5, "calls": 1,
-            "by_principal": { "agent/main": { "principal": "agent/main", "input": 10, "output": 5, "measured": 1 } },
+            "by_principal": { symbio_plugin_api::PRINCIPAL_MAIN: { "principal": symbio_plugin_api::PRINCIPAL_MAIN, "input": 10, "output": 5, "measured": 1 } },
         })),
         Some(serde_json::json!({
             "by_currency": {

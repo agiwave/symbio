@@ -15,7 +15,7 @@ fn ev(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
         kind,
         Entity::Scope,
         Verb::Asserted,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     );
     e.seq = Some(Seq::new(seq));
     e.ts = 1;
@@ -35,7 +35,7 @@ fn settling<'a>(history: &'a [Event], response: Option<&'a str>) -> Settling<'a>
     Settling {
         face: SettleFace::Generated,
         now_ms: 1,
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         user_seq: 7,
         anchor: "t1",
         user_text: "把周报整理成摘要",

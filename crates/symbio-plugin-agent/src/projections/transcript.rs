@@ -205,7 +205,7 @@ pub fn transcript(c: ChatVocab, m: MessageVocab) -> Projection<TranscriptView> {
                 Some(ChatSlot::FinalReply) => {
                     let text = outputs.produced_text(e);
                     // 空正文的收束格不进转写：空行不是对话内容（空正文跳过，
-                    // 与补充 / 汇报两条臂同一判据）。
+                    // 与补充 / 汇报两条路由同一判据）。
                     if !text.trim().is_empty() {
                         push(
                             TranscriptEntry {

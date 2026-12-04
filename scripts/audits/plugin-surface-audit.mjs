@@ -19,12 +19,12 @@
  * | HS-001 | 非控制面插件的源码（注释外）出现 `symbio_platform::` | 从门面取那个符号；门面里没有 ⇒ 说明它还不该给插件看，先论证再加白名单 |
  * | HS-002 | 门面白名单条数超过基线（只许降） | 加一条要配一条决策理由，并同步上调基线 |
  * | HS-003 | 门面白名单里有符号在**扩展层插件代码里零引用** | 删掉它——白名单的每一条都要报得出消费方（与 C-003 同一把尺子）；报不出的就是空转条目 |
- * | HS-004 | 插件胶水层 `symbio-providers` 把**嵌入臂**设成默认开启（`default = ["embedding"]` 或依赖不是 `optional`） | 那一条 `default = []` 是有意的：`ort` / `tokenizers` 带来 55 个传递依赖（168 → 113），而插件侧只有 `local` 一个消费者。要开就在宿主与需要它的插件那里显式开（） |
+ * | HS-004 | 插件胶水层 `symbio-providers` 把**嵌入运行时**设成默认开启（`default = ["embedding"]` 或依赖不是 `optional`） | 那一条 `default = []` 是有意的：`ort` / `tokenizers` 带来 55 个传递依赖（168 → 113），而插件侧只有 `local` 一个消费者。要开就在宿主与需要它的插件那里显式开（） |
  * | HS-005 | 门面 manifest **或任一活跃 crate 的源码 / manifest** 里出现旧 core 名（两种拼写） | 旧 core 已整棵并入平台（）；门面对宿主侧只依赖 `symbio-platform` 一条（ 五层规划），活跃区不再把已删名写成引用。要一条控制面符号，先论证它属于扩展面还是该换成宿主调用口（） |
- * | HS-006 | 语法臂条数 > 基线，或模块级转发条数 > 基线 | 两格都「只许不涨」：语法臂不计债但计件；模块转发一行换 N 条，要显式（） |
+ * | HS-006 | 语法导出条数 > 基线，或模块级转发条数 > 基线 | 两格都「只许不涨」：语法导出不计债但计件；模块转发一行换 N 条，要显式（） |
  *
  * `symbio_platform::kernel::` 前缀对扩展层插件同样不放行（）：DE-002 说扩展层插件的**唯一**
- * 宿主依赖是 `symbio-plugin-api`，而语法臂本来就把扩展层要用的共享类型转出去了。放行
+ * 宿主依赖是 `symbio-plugin-api`，而语法导出本来就把扩展层要用的共享类型转出去了。放行
  * 源码前缀等于绕开门面的计件与消费方核对——插件随手写一条 `symbio_platform::kernel::…` 即可，
  * 既不进门面棘轮、也不需要论证。控制面（`loop` / `agent`）仍豁免这一档。
  *
@@ -72,7 +72,7 @@ export const CONTROL_PLANE = ['symbio-plugin-api', 'symbio-plugin-agent']
  *
  * 平台是一个 crate（`symbio-platform`），语法 / 机制 / ABI 形状 / 部署常量是它的四个
  * 子模块（`kernel` / `sdk` / `contract` / `deploy`）。扩展层插件的唯一宿主依赖是
- * `symbio-plugin-api`，四臂已经把扩展层要用的东西逐条转了出去。直接写
+ * `symbio-plugin-api`，四模块已经把扩展层要用的东西逐条转了出去。直接写
  * `symbio_platform::…` 会绕开门面的计件与消费方核对——那正是本判据要守的通道
  * （ /  / ）。控制面（`loop` / `agent`）按身份豁免。
  *
@@ -81,8 +81,8 @@ export const CONTROL_PLANE = ['symbio-plugin-api', 'symbio-plugin-agent']
 export const FORBIDDEN_PREFIXES = ['symbio_platform::']
 
 /**
- * 四臂在门面源码里的路径前缀。四臂按**子模块**分（不是按 crate），这里把它们折回四个
- * 臂名——下面各读法因此不必区分「来源是 crate 还是子模块」，臂名也仍是判据码里的叫法。
+ * 四模块在门面源码里的路径前缀。四模块按**子模块**分（不是按 crate），这里把它们折回四个
+ * 分支名——下面各读法因此不必区分「来源是 crate 还是子模块」，分支名也仍是判据码里的叫法。
  */
 export const ARM_PREFIXES = {
   'symbio_platform::kernel': 'symbio_kernel',
@@ -92,7 +92,7 @@ export const ARM_PREFIXES = {
 }
 
 /**
- * 读门面源码，并把平台四臂的路径前缀折成臂名（`symbio_platform::sdk::x` → 合并前的臂内路径写法）。
+ * 读门面源码，并把平台四模块的路径前缀折成分支名（`symbio_platform::sdk::x` → 合并前的分支内路径写法）。
  * 门面文件不存在 ⇒ `null`（判据的输入不在，不许亮绿灯）。
  */
 export function readFacade(root) {
@@ -106,19 +106,19 @@ export function readFacade(root) {
 }
 
 /**
- * 机制臂条数基线：**只降不升**（HS-002）。实测低于它时打提示要求同步下调。
+ * 机制条目条数基线：**只降不升**（HS-002）。实测低于它时打提示要求同步下调。
  *
- * 只数机制臂。门面按来源分四臂（ /  / ）：语法臂来自平台的 `kernel` 子模块
- * （直接依赖 6 个，插件取共享类型不增加任何机制面）、契约臂来自 `symbio-contract`
- * （纯形状 ABI，零状态零 IO，同样不计债）、SDK 臂来自 `sdk` 子模块（机制实现，但不认
- * 容器概念，同样不计债）、机制臂曾来自旧 core（每条都要控制面支撑）。
- * 把前两臂计进基线，会让「欠账还剩多少」被两个与债无关的数字稀释——248 听起来离 0
+ * 只数机制条目。门面按来源分四模块（ /  / ）：语法导出来自平台的 `kernel` 子模块
+ * （直接依赖 6 个，插件取共享类型不增加任何机制面）、契约层来自 `symbio-contract`
+ * （纯形状 ABI，零状态零 IO，同样不计债）、SDK 面来自 `sdk` 子模块（机制实现，但不认
+ * 容器概念，同样不计债）、机制条目曾来自旧 core（每条都要控制面支撑）。
+ * 把前两模块计进基线，会让「欠账还剩多少」被两个与债无关的数字稀释——248 听起来离 0
  * 很远，133 才是真实的待还量。
  *
  * 115 → 72（ 第一批：`text` / `clock` / `logger` / `event_bus` / `creator` /
  * `vdfs` / `keys` 七个域搬进 `symbio-sdk`）→ 25（第二批：`chat` / `capability` /
  * `adapters` / `llm` / `plugin` 五个域；另把 `chat` 的三个子命名空间与内核语法
- * `ring` 各归其臂）→ 19（第三批：`agent` 与 `embedding` 两个域）→ 6（第四批：`turn` /
+ * `ring` 各归其分支）→ 19（第三批：`agent` 与 `embedding` 两个域）→ 6（第四批：`turn` /
  * `projection` / `invariants` 三个域，）。这些条**不是还清了存量**，是搬了家：
  * 它们一条不少地留在门面上，只是改从 `symbio_sdk` / `symbio_kernel` 取（HS-003 照旧
  * 逐条核消费方）。
@@ -132,12 +132,12 @@ export function readFacade(root) {
 export const WHITELIST_BASELINE = 0
 
 /**
- * SDK 臂（机制面）的基线：**这一臂同样进棘轮**（ 第 3 条）。
+ * SDK 面（机制面）的基线：**这一分支同样进棘轮**（ 第 3 条）。
  *
- * 此前这一臂「不计债」——只由 HS-003 要求「每条有扩展层消费方」。代价是它成了
+ * 此前这一分支「不计债」——只由 HS-003 要求「每条有扩展层消费方」。代价是它成了
  * 门面增长的**零代价通道**：`` 加两条（校准视图 / 字符截断）、`` 改判前
  * 还要再加一条（保真度内核），没有任何门禁会红。机制面是「能力能调用宿主什么」的
- * 完整清单，与 `core` 臂是同一件事的两种住址，因此必须同一把尺子。
+ * 完整清单，与 `core` 分支是同一件事的两种住址，因此必须同一把尺子。
  *
  * 准入（ §5.1 的两条判据）：与容器概念无关 ∧ ≥2 条能力要用。一条能力撑不起
  * 一次架构改动——要加一条就把理由写成决策，并同步上调本基线。
@@ -161,7 +161,7 @@ export const WHITELIST_BASELINE = 0
 // `#[macro_export]` 给出，**同两个名字换住所**。视图缺席原因 `ViewUnavailable` 只有
 // 控制面 `agent` 用，按 HS-003 不上门面（`agent` 走 E-009）。
 // 124 → 126（）：`chat` 组合模块分拣——`chat_node` / `principal` 两个模块级条目
-// 回到语法臂（它们本来就是内核共享语法），SDK 臂腾出的两格换成 sdk 自己的实现出口：
+// 回到语法导出（它们本来就是内核共享语法），SDK 面腾出的两格换成 sdk 自己的实现出口：
 // `AssistReply` / `AssistRequest` / `SEG_MESSAGES` / `message_of_node`。净 +2 是把原先
 // 藏在「一行放出整个命名空间」里的实现摊到账上（HS-006 的另一格，），四条的实现
 // 与消费方都没变——不是新增机制面。
@@ -174,25 +174,25 @@ export const WHITELIST_BASELINE = 0
 // 常量不含任何能力名，声明方（agent 子作用域）与读方（agent 装配）是两个消费方，
 // 且前缀形状归声明方——控制面不再按名字猜副本。
 // 119 → 143（``）：`llm` 与 `dialog` 两块词汇从内核迁进 `symbio-sdk`（内核里零读者，
-// 凭据只有一条已不存在的 trait）。门面上**同一个名字换了个住所**——24 条出口从语法臂
-// 搬到 SDK 臂，一条不是新增：`RoundOutput` / `RoundToolCallInfo` / `PromptMessage` /
+// 凭据只有一条已不存在的 trait）。门面上**同一个名字换了个住所**——24 条出口从语法导出
+// 搬到 SDK 面，一条不是新增：`RoundOutput` / `RoundToolCallInfo` / `PromptMessage` /
 // `PromptToolCall` / `ModelFinishReason` / `ModelUsage` / `ModelSpend` 与 `dialog` 的
-// 判决 / 措辞契约，消费方一条没变（HS-003 照旧逐条核）。语法臂同批 −24，见
+// 判决 / 措辞契约，消费方一条没变（HS-003 照旧逐条核）。语法导出同批 −24，见
 // `GRAMMAR_BASELINE` 的注。这是「把读数改成真的」，不是放宽。
 // 143 → 138（``）：一次往返的**产物**五个名字（`RoundOutput` / `RoundToolCallInfo` /
 // `ModelFinishReason` / `ModelUsage` / `ModelSpend`）退回 model 插件——`port.model` 之后
 // 会话侧读的是事实键（`usage` / `spend` / `reason`），全仓没有第二个读者，它们不再是
 // 跨插件词汇。留下的请求侧（`PromptMessage` / `PromptToolCall`）与 `dialog` 的三个消费方
-// 没变，所以这是一个**净减**，不是搬臂。
+// 没变，所以这是一个**净减**，不是搬分支。
 // 138 → 131（``）：按「谁在用」压缩——`fact_source` 登记面五条的唯一插件消费方
 // 是控制面 agent（owner），按  /  分档走 agent 的 sdk 豁免（冻结账，）直取本体，
 // 不占扩展层门面计件；测试面消费不再续命（通道归 `plugin-api::testkit` feature）。
 // 133 → 132（2026-11-12 同步）：`` 把协议命名的规则收进模型插件时，sdk 的副本与
-// 门面的转出行同批删除，实测臂已降到 132 而基线没跟（守卫的 △ 提示）；基线跟着降，
+// 门面的转出行同批删除，实测分支已降到 132 而基线没跟（守卫的 △ 提示）；基线跟着降，
 // 账本只许降（`` 同一把尺子）。
-// 132 → 113（``）：契约臂成立，dialog 17 条 + llm 请求词汇 2 条改从
+// 132 → 113（``）：契约层成立，dialog 17 条 + llm 请求词汇 2 条改从
 // `symbio-contract` 转出（五层规划的第一批，逐域套规则 B 的结果见该条映射表），
-// SDK 臂余下的是服务面（规则 C），基线随实测下调，余量不留。
+// SDK 面余下的是服务面（规则 C），基线随实测下调，余量不留。
 // 113 → 110（`` 批 2）：chat 域的一次性问答载荷三条（`AssistRequest` /
 // `AssistReply` / `SEG_MESSAGES`）改从契约层转出——纯 serde 形状 + 字面量，三个
 // 互不相认的插件共享，零 sdk 内部读者。同批复核把普查表里带状态 / 机制键的域
@@ -203,24 +203,24 @@ export const WHITELIST_BASELINE = 0
 // `text_floor_char_boundary`）改从契约层转出——纯 std 算法、memory / skill / local /
 // mcp / web 多 owner 共享，verify 以 `#[path]` standalone 包含同一份源码。
 // `tokenizer` 是有预算语义的宿主机制（``），按规则 C 留守。
-// 107 → 108（``）：`TOOL_NODE_ID`（工具卡在转写里的节点地址键）入 SDK 臂——
+// 107 → 108（``）：`TOOL_NODE_ID`（工具卡在转写里的节点地址键）入 SDK 面——
 // §5.1 两条准入逐条过（不提能力名 ∧ tool 写 / agent 读两个插件用），裁决见
 // `003-design/023` 的 。
-// 108 → 109（``）：`AGENT_DIR`（会话级插件数据目录键）入 SDK 臂——不提能力名，
+// 108 → 109（``）：`AGENT_DIR`（会话级插件数据目录键）入 SDK 面——不提能力名，
 // 会话插件写 / memory 插件读两个消费方，裁决见 `003-design/018` 的 。
 // 109 → 112（``）：三条作用域存储键 `AGENT_VDFS` / `WORKSPACE_VDFS` /
-// `AGENT_VDFS` 入 SDK 臂——值是进程内 `DynVdfsProvider`，不提能力名；宿主三处
+// `AGENT_VDFS` 入 SDK 面——值是进程内 `DynVdfsProvider`，不提能力名；宿主三处
 // 注入写，memory / tool / local / skill 四个插件读（远超两条准入）。裁决见
 // `003-design/057` 的 。
 // 112 → 106（``）：event_bus 线上契约六条（信封 / 解包 / 频道常量）按规则 B
-// 迁入契约层，门面 SDK 臂 −6、契约臂 +6，两臂合计不变。留 SDK 的三条是投递机制面
+// 迁入契约层，门面 SDK 面 −6、契约层 +6，两模块合计不变。留 SDK 的三条是投递机制面
 // （有状态 / creator 装配，规则 C）。裁决见 `003-design/054` 的 。
 // 106 → 112（``）：沙箱横切句柄六条（接口 / 意图事实 / ctx 键 / 建槽 / 发布 / 读取）
-// 入 SDK 臂——§5.1 两条准入逐条过：不提能力名（SandboxFace / SandboxFact / SANDBOX /
+// 入 SDK 面——§5.1 两条准入逐条过：不提能力名（SandboxFace / SandboxFact / SANDBOX /
 // sandbox_* 全是中性机制词汇），≥2 条能力要用（发布方 sandbox 插件 + 拦截消费方 tool +
 // 查询消费方 shell 工具，远超两条）。裁决见 `003-design/058` 的 。
 // 112 → 113（`` 裁决 B 前端闭环）：`SANDBOX_ID`（会话选中的沙箱档案 id，值类型
-// String）入 SDK 臂——§5.1 两条准入逐条过：不提能力名（中性机制词汇），消费方跨
+// String）入 SDK 面——§5.1 两条准入逐条过：不提能力名（中性机制词汇），消费方跨
 // agent（写入 metadata / DriveTarget）与 sandbox（traverse 里按 id 选档）两个插件。
 // 会话选项栏由 sandbox 插件贡献字段，前端零业务改动。裁决见 `003-design/058` 。
 // 会话身份三键（实例 id / 物理目录 / 会话视图）与工作区视图键收敛为一个 `AGENT_KEY`
@@ -240,22 +240,26 @@ export const WHITELIST_BASELINE = 0
 // 117 → 115：subagent 插件退场，`AgentPermissions` / `SCOPE_TWIN` 随最后一个生产消费方删除。
 // 2026-12-04：+2 = `strip_vap_scheme` 与 `VAP_SCHEME`（VAP 方案前缀的唯一实现与
 // 字面量 owner）。消费方是 composite 的地址转发与 vdfs 的挂载根声明，两处共用一条规则。
+// 2026-12-04（续）114 → 115：主体就是地址——`PRINCIPAL_MAIN` / `PRINCIPAL_ARBITER`
+// 两个常量为跨插件判定词汇（判定、建行、写 `actor` 三处同一串），同批退掉 `principal_of`
+// 一条派生入口（净 +1）。两条都不提能力名（§5.1 前半）；消费方：MAIN 在 agent / model /
+// runtime 三处写缺省主体，ARBITER 在 reputation 的声明表与写侧闸两处签名。
 export const SDK_BASELINE = 115
 
 /**
- * 契约臂基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
- * 依赖只有 kernel + serde——这一臂涨 = 插件 ABI 变重，要与「插件真的要用」同批论证。
+ * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
+ * 依赖只有 kernel + serde——这一分支涨 = 插件 ABI 变重，要与「插件真的要用」同批论证。
  *
  * 19 → 22（`` 批 2）：chat 域三条随批 1 的同一判据迁入（同一类型闭包的
- * 地址搬迁，不是新增承诺——sdk 侧同批 −3，两臂合计读数不变）。
+ * 地址搬迁，不是新增承诺——sdk 侧同批 −3，两模块合计读数不变）。
  * 22 → 25（``）：text 域三条同判据迁入（sdk 侧同批 −3）。
- * 25 → 31（``）：event_bus 域六条线上契约同判据迁入（sdk 侧同批 −6，两臂合计不变）。
+ * 25 → 31（``）：event_bus 域六条线上契约同判据迁入（sdk 侧同批 −6，两模块合计不变）。
  * 31 → 32：`SEG_ATTACHMENTS` 一条——消息附件目录段，群聊房间与智能体对话两个插件
  * 各写一份就会漂移（`shared-name-audit` 的 SV-001 首次抓到），与 `SEG_MESSAGES`
  * 同一判据（纯路径段字面量，≥2 个扩展消费方）；门面转出块以 `rustfmt::skip`
  * 单行承载，facade-loc 基线净零。
  * 32 → 67（`vdfs-router` 批）：VDFS 从「协议路径信封」改为「地址 + 动作」后，
- * 一动作一契约落 `symbio-platform/src/contract/vdfs_*.rs` 并经契约臂转出——
+ * 一动作一契约落 `symbio-platform/src/contract/vdfs_*.rs` 并经契约层转出——
  * 7 个带参动作的请求契约、5 个动作响应形状、6 个无参动作的 key-only 常量，
  * 加 `RoomNotice`（chat 房间通知）与 `ProjectToolsRequest`（模型工具投影），
  * 全部有 ≥2 个跨插件消费方（前端 / LLM 工具 / 网关 / agent / heartbeat / cli）。
@@ -269,10 +273,10 @@ export const SDK_BASELINE = 115
 // 68 → 48（动作契约模块化）：`vdfs.*` 一动作一契约不再平铺成类型名，门面改为按模块转出
 // （`pub use symbio_platform::contract::{vdfs_list, …}`）。原先 55 条平铺出口（7 个请求 +
 // 5 个回包 + 6 个 key-only 常量 + 动作词表）收成 13 个模块名，同批里没有新增任何一条
-// 能力面：模块内仍是同一批 `Request` / `Response` / `ACTION_KEY`。契约臂随实测下调；
+// 能力面：模块内仍是同一批 `Request` / `Response` / `ACTION_KEY`。契约层随实测下调；
 // 模块粒度转出由 `MODULE_REEXPORT_BASELINE` 显式计件（HS-006），不是隐式出口。
 // 48 → 56（一动作一模块收口续）：本轮把通用 `vdfs.action` 信封与插件私有实现里的动作
-// 也收成独立契约模块，契约臂 +9 个模块名（chat_notify / chat_progress / chat_room_deleted /
+// 也收成独立契约模块，契约层 +9 个模块名（chat_notify / chat_progress / chat_room_deleted /
 // chat_send / participants_list / plugin_registry / action / vdfs_export / vdfs_import /
 // vdfs_test，其中 vdfs_action 退役由 action 顶替）、−1（RoomNotice 被 chat_room_deleted
 // 取代）。与上一轮同构：仍是「动作从通用信封/插件私有处搬到契约层」的搬迁，每个模块都有
@@ -280,10 +284,10 @@ export const SDK_BASELINE = 115
 export const CONTRACT_BASELINE = 56
 
 /**
- * 语法臂基线：**只许不涨**（）。
+ * 语法导出基线：**只许不涨**（）。
  *
- * 这一臂长期「不计债」——理由是内核本来就有的共享类型不增加机制面。理由成立，但它顺带
- * 让 136 条（门面里最大的一臂）成了唯一没有任何数字约束的通道：加一条语法符号不需要过
+ * 这一分支长期「不计债」——理由是内核本来就有的共享类型不增加机制面。理由成立，但它顺带
+ * 让 136 条（门面里最大的一个模块面）成了唯一没有任何数字约束的通道：加一条语法符号不需要过
  * 任何棘轮。不计**债**与不计**数**是两件事，后者改起来一分钱不花。
  */
 // 136 → 137（``）：`response` 载荷的写方移入执行体后，`answer_id` 必须与读侧
@@ -298,12 +302,12 @@ export const CONTRACT_BASELINE = 56
 // 直取的三条语法（`event::branch::{removed_ids, unselected_roots}`、`ClosureReason`）
 // 必须经门面转出——它们本来就是内核共享类型，只是此前有一条旁路没被计件。此前实测
 // 136（基线 137 留了一格余量），加三条后按实测收平到 139。
-// 139 → 141（``）：`chat_node` / `principal` 两个模块级条目从 SDK 臂换到语法臂。
-// 它们本来就是 `symbio-kernel` 的共享语法，此前经 sdk 的整模块转出才被记在 SDK 臂；
+// 139 → 141（``）：`chat_node` / `principal` 两个模块级条目从 SDK 面换到语法导出。
+// 它们本来就是 `symbio-kernel` 的共享语法，此前经 sdk 的整模块转出才被记在 SDK 面；
 // 同两个名字换主人，门面之外没有任何新增的可写路径。
-// 141 → 116（``）：其中 24 条是 `llm` / `dialog` 迁进 `symbio-sdk` 之后换臂（名字、
+// 141 → 116（``）：其中 24 条是 `llm` / `dialog` 迁进 `symbio-sdk` 之后换分支（名字、
 // 消费方都没动，见 `SDK_BASELINE` 的注），余下 1 条是 `` 撤掉的模型行读口。
-// 语法臂「只许不涨」，下调是账本跟着实测走。
+// 语法导出「只许不涨」，下调是账本跟着实测走。
 // 116 → 108（``）：`Builder` / `EVENT_RETRY` / `EventStore` / `Store` /
 // `VDFS_KIND_DIR` / `Seq` 六条零生产消费方（全部消费方是插件测试面）——测试通道归
 // `plugin-api::testkit`，门面不再为测试夹具背书；`EVENT_RETRY` 控制面 loop 改取内核本体。
@@ -319,7 +323,7 @@ export const CONTRACT_BASELINE = 56
 // `NODE_KEY_ICON` / `NODE_KEY_HOME_ROUTE`。插件不得直依赖 `symbio_kernel`（HS-001），
 // 各写一份字面量又会静默漂移（键名一改，投影就悄悄不生效），故经门面转出这两个常量：
 // 转的是**键名**，不是新增的可写路径。
-// 113 → 111：`CapabilityFamily` 只剩测试面消费者，移入 `testkit`，语法臂随实删下调。
+// 113 → 111：`CapabilityFamily` 只剩测试面消费者，移入 `testkit`，语法导出随实删下调。
 // 111 → 112（路径参数化改造）：`PLUGIN_PATH_KEY` 是信封 metadata 的线上字段名——
 // gateway / agent 插件要写它、宿主读侧（ingress / supervisor）读它，各写一份字面量会静默
 // 漂移；插件不得直依赖内核（HS-001），故经门面转出键名。转的是**键名**，不是新增的
@@ -343,12 +347,12 @@ export const GRAMMAR_BASELINE = 112
 // 按 CS-008 / CP-004 留在门面，没有换成 `pub use`。
 // 13 → 14（）：`reports` 模块随登记面整块搬进 sdk，一行放出报表的全部类型与读口；
 // 这是  要显式化的形状。`views` 没有上门面（零扩展消费方，HS-003）。
-//  后 `chat_node` / `principal` 改由语法臂从内核转出：同两个名字换来源，条数不变。
+//  后 `chat_node` / `principal` 改由语法导出从内核转出：同两个名字换来源，条数不变。
 // 14 → 13（``）：`fact_source` 模块级转发随登记面五条一并退场（agent 走豁免
 // 直取 sdk 本体）。
-//  的 `collectors` 由现有计件归入 SDK 臂，模块级转发读数仍为 13。
+//  的 `collectors` 由现有计件归入 SDK 面，模块级转发读数仍为 13。
 // 13 → 26（动作契约模块化）：`vdfs.*` 动作契约按一动作一模块转出（13 个模块名）。
-// 它们原先以 55 条平铺符号计在契约臂，一行换 N 条的形状现在如实计数——契约臂同期
+// 它们原先以 55 条平铺符号计在契约层，一行换 N 条的形状现在如实计数——契约层同期
 // 68 → 48，门面总出口净减。放宽的是「模块粒度」这一格的计件口径，不是可写面。
 // 26 → 35（一动作一模块收口续）：上一轮只模块化了 `vdfs.*`；本轮把原先藏在通用
 // `vdfs.action` 信封与插件私有实现里的动作也各自收进契约层，新增 9 个模块名：
@@ -362,7 +366,7 @@ export const GRAMMAR_BASELINE = 112
 export const MODULE_REEXPORT_BASELINE = 35
 
 /**
- * 契约臂在折叠后的门面源码里的名字（`symbio_platform::contract` → 该臂名）。
+ * 契约层在折叠后的门面源码里的名字（`symbio_platform::contract` → 该分支名）。
  * 单独成常量：正则里用拼接，说明文字里不写出一条可打开而实际不存在的 crate 路径。
  */
 const CONTRACT_ARM = 'symbio_contract'
@@ -370,7 +374,7 @@ const CONTRACT_ARM = 'symbio_contract'
 /** 门面白名单所在的文件与块的起止标记。 */
 export const FACADE = 'crates/symbio-plugin-api/src/lib.rs'
 /**
- * `symbio-providers` 的**重臂**：嵌入推理的原生运行时 `ort`（连同 `tokenizers`）。
+ * `symbio-providers` 的**重依赖**：嵌入推理的原生运行时 `ort`（连同 `tokenizers`）。
  * 它默认必须关（）：判据只看 manifest——重依赖是 `optional = true`，
  * 且 `[features] default` 不含 `embedding`。
  */
@@ -380,14 +384,14 @@ export const HEAVY_ARM = {
   feature: 'embedding',
 }
 
-/** 返回 `symbio-providers` manifest 里重臂的违规项（文件不存在 ⇒ 无此风险，返回空）。 */
+/** 返回 `symbio-providers` manifest 里重依赖的违规项（文件不存在 ⇒ 无此风险，返回空）。 */
 export function heavyArmViolations(toml) {
   const errors = []
   const depLine = toml.split(/\r?\n/).find((l) => new RegExp(`^${HEAVY_ARM.dep}\\s*=`).test(l.trim()))
   if (!depLine || !/optional\s*=\s*true/.test(depLine)) {
     errors.push(
       `${HEAVY_ARM.manifest}  里 \`${HEAVY_ARM.dep}\` 不是 \`optional = true\`——` +
-        `嵌入臂必须可选（HS-004，）：插件不该为一个胶水符号链接整套 ONNX 运行时`,
+        `嵌入运行时必须可选（HS-004，）：插件不该为一个胶水符号链接整套 ONNX 运行时`,
     )
   }
   const idx = toml.indexOf('[features]')
@@ -408,12 +412,12 @@ export function heavyArmViolations(toml) {
  * 门面里按来源 crate 分区的三条 `pub use` 语句形态。
  *
  * **这里原来是一条块锚点**（`BLOCK_START` 锚的是旧的 core 门面块）。 删掉那个
- * crate 之后锚点再也打不中，`readWhitelist` 于是恒返回 `[]`——HS-002 读到「机制臂 0 条」、
+ * crate 之后锚点再也打不中，`readWhitelist` 于是恒返回 `[]`——HS-002 读到「机制条目 0 条」、
  * 恒等于基线 0、恒绿。**判据与它守的对象一起消失，而它自己不红**（ 的第二次实例，
  * 而且是同一个人在同一件事上第二次踩）。
  *
  * 改法是换判据的形状：不问「那段块在不在」，问「门面把这些 `pub use` 都发给了谁」。
- * 分区是**穷尽**的——除 kernel / contract / sdk / deploy 之外的任何来源都算机制臂，所以
+ * 分区是**穷尽**的——除 kernel / contract / sdk / deploy 之外的任何来源都算机制条目，所以
  * 旧 core 若回来不需要任何锚点也当场红；同时要求**至少读到一条** `pub use …::`，
  * 读不到就退 null（判不了不许亮绿灯）。
  */
@@ -428,9 +432,9 @@ export const FACADE_ARMS = ['symbio_kernel', 'symbio_contract', 'symbio_sdk', 's
  * 拆开拼写：它已不在活跃区作引用，但这条判据必须能报出被禁的名字。
  */
 export const RETIRED_CORE_CRATE = `symbio${'-'}core`
-/** 同一旧名在 Rust 源码里的下划线拼写（`pub use` 语句按它判「四臂之外」）。 */
+/** 同一旧名在 Rust 源码里的下划线拼写（`pub use` 语句按它判「四模块之外」）。 */
 export const RETIRED_CORE_MODULE = `symbio${'_'}core`
-/** 语法臂：可能有多块（按 kernel 子模块分组），因此按正则全量取。 */
+/** 语法导出：可能有多块（按 kernel 子模块分组），因此按正则全量取。 */
 const GRAMMAR_RE = /pub use symbio_kernel(?:::[A-Za-z0-9_:]+)?::\{([^}]*)\}/g
 /**
  * 单名一行的写法（`pub use symbio_platform::kernel::view::Budget;` / `pub use symbio_platform::sdk::clock::clock_now_ms;`）。
@@ -441,8 +445,8 @@ const GRAMMAR_RE = /pub use symbio_kernel(?:::[A-Za-z0-9_:]+)?::\{([^}]*)\}/g
  */
 const GRAMMAR_SINGLE_RE = /pub use symbio_kernel(?:::[A-Za-z0-9_]+)*::([A-Za-z0-9_]+);/g
 /**
- * SDK 臂：同样按模块分组、可能有多块（）。它**不计债**——这些机制只依赖内核，
- * 插件取它们不增加「要认识整个宿主」的代价——但它是门面对插件的承诺，所以和语法臂
+ * SDK 面：同样按模块分组、可能有多块（）。它**不计债**——这些机制只依赖内核，
+ * 插件取它们不增加「要认识整个宿主」的代价——但它是门面对插件的承诺，所以和语法导出
  * 一样受 HS-003 管（每一条都要报得出消费方）。
  */
 const SDK_RE = /pub use symbio_sdk(?:::[A-Za-z0-9_:]+)?::\{([^}]*)\}/g
@@ -452,21 +456,21 @@ const CONTRACT_SINGLE_RE = /pub use symbio_contract(?:::[A-Za-z0-9_]+)*::([A-Za-
 /**
  * 带改名的转发（`pub use symbio_platform::sdk::text::tokenizer as text;`）。
  *
- * 四臂的另外两条正则都要求 `;` 紧跟在名字后，改名写法读不到——而插件看到的正是
+ * 四模块的另外两条正则都要求 `;` 紧跟在名字后，改名写法读不到——而插件看到的正是
  * **别名**。读不到它，这一行既不进棘轮、也逃过 HS-003（一条完全不可审的出口）。
  * 条目名取别名：消费方写的就是别名。
  */
 const AS_ALIAS_RE =
   /pub use\s+(symbio_kernel|symbio_contract|symbio_sdk|symbio_deploy)((?:::[A-Za-z0-9_]+)*)::([A-Za-z0-9_]+)\s+as\s+([A-Za-z0-9_]+)\s*;/g
 
-/** 各臂的源码根（相对 `crates/`；四臂同住平台 crate 的四个子目录）。 */
+/** 各分支的源码根（相对 `crates/`；四模块同住平台 crate 的四个子目录）。 */
 const CRATE_SRC = {
   symbio_kernel: path.join('symbio-platform', 'src', 'kernel'),
   symbio_contract: path.join('symbio-platform', 'src', 'contract'),
   symbio_sdk: path.join('symbio-platform', 'src', 'sdk'),
 }
 
-/** `pub use <臂>::<segs>::<name>` 指向的是不是一个真实模块（按文件判，不按名字猜）。 */
+/** `pub use <模块>::<segs>::<name>` 指向的是不是一个真实模块（按文件判，不按名字猜）。 */
 function isModuleItem(root, crate, segs, name) {
   const dir = CRATE_SRC[crate]
   if (!dir) return false
@@ -478,8 +482,8 @@ function isModuleItem(root, crate, segs, name) {
  * 门面在根上转出的**模块名**（含改名后的别名）。
  *
  * 这些名字是「本 crate 内的转手」：`pub use rows::{RowHandler, …};` 的 `rows` 已由
- * 根上一行 `pub use symbio_platform::sdk::plugin::rows;` 从机制臂转来，第二条只是把同一个
- * 来源的符号再摊到根上——它不是「四臂之外的来源」，不该按白名单条目计。判据按
+ * 根上一行 `pub use symbio_platform::sdk::plugin::rows;` 从机制条目转来，第二条只是把同一个
+ * 来源的符号再摊到根上——它不是「四模块之外的来源」，不该按白名单条目计。判据按
  * **来源**分区，所以别名必须跟随它的来处（``）。
  */
 export function facadeModuleAliases(root, src) {
@@ -512,10 +516,10 @@ function splitSymbols(body) {
 }
 
 /**
- * 门面按来源臂分区读数。
+ * 门面按来源分支分区读数。
  *
- * 返回 `{ counts, other }`：`counts` 是每个来源 crate 的语句数（日志里显示，让「0 条机制臂」
- * 是一次**读数**而不是一次沉默），`other` 是除四臂之外那些语句放出的符号名。
+ * 返回 `{ counts, other }`：`counts` 是每个来源 crate 的语句数（日志里显示，让「0 条机制条目」
+ * 是一次**读数**而不是一次沉默），`other` 是除四模块之外那些语句放出的符号名。
  * 读不到任何 `pub use …::` ⇒ `null`（判据的输入不在，不许亮绿灯，）。
  */
 export function readFacadeArms(root) {
@@ -529,8 +533,8 @@ export function readFacadeArms(root) {
       ? fs.readdirSync(ownDir).map((f) => f.replace(/\.rs$/, '')).concat(['crate', 'self', 'super'])
       : [],
   )
-  // 根上从四臂转出的模块名也是「本 crate 内的转手」：`pub use rows::{…}` 的来源
-  // 不是另一个 crate，而是同一份机制臂的再摊开（``）。
+  // 根上从四模块转出的模块名也是「本 crate 内的转手」：`pub use rows::{…}` 的来源
+  // 不是另一个 crate，而是同一份机制条目的再摊开（``）。
   for (const name of facadeModuleAliases(root, src)) own.add(name)
   const counts = {}
   const other = []
@@ -556,7 +560,7 @@ export function readFacadeArms(root) {
 }
 
 /**
- * 读出门面白名单的符号清单：**除四臂之外的一切来源**。
+ * 读出门面白名单的符号清单：**除四模块之外的一切来源**。
  *
  * 空清单是一次**测量结果**（门面今天只从 kernel / contract / sdk / deploy 取东西），它的证据是
  * `readFacadeArms` 确实读到了 `read > 0` 条语句——这正是它和「锚点打不中所以返回 []」
@@ -567,7 +571,7 @@ export function readWhitelist(root) {
   return arms === null ? null : arms.other
 }
 
-/** 读出门面语法臂的符号清单（`symbio_kernel` 各分块的并集）。 */
+/** 读出门面语法导出的符号清单（`symbio_kernel` 各分块的并集）。 */
 export function readGrammar(root) {
   const src = readFacade(root)
   if (src === null) return null
@@ -578,7 +582,7 @@ export function readGrammar(root) {
   return out.length ? out : null
 }
 
-/** 读出门面契约臂的符号清单（`symbio_contract` 各分块的并集，）。 */
+/** 读出门面契约层的符号清单（`symbio_contract` 各分块的并集，）。 */
 export function readContractArm(root) {
   const src = readFacade(root)
   if (src === null) return null
@@ -588,7 +592,7 @@ export function readContractArm(root) {
   return out.length ? out : null
 }
 
-/** 读出门面 SDK 臂的符号清单（`symbio_sdk` 各分块的并集）。 */
+/** 读出门面 SDK 面的符号清单（`symbio_sdk` 各分块的并集）。 */
 export function readSdkArm(root) {
   const src = readFacade(root)
   if (src === null) return null
@@ -625,7 +629,7 @@ function dependenciesHas(toml, name) {
  * `composite` / `model` 的测试直取 sdk， 的门面口径节）。此前本函数把
  * `.test.rs` 也计入消费方，注释把「只有测试在用」的复判悬空委托给 C-003——
  * 而门面从来不在 C-003 的扫描范围里，委托落空，测试面消费在给条目续命
- * （实测 SDK 臂 138 条里有 7 条的生产消费为零）。
+ * （实测 SDK 面 138 条里有 7 条的生产消费为零）。
  */
 export function collectConsumers(root, pluginNames) {
   const used = new Set()
@@ -700,11 +704,11 @@ export function collectModuleReexports(root) {
   for (const m of src.matchAll(/pub use (symbio_kernel|symbio_sdk)::([A-Za-z0-9_]+);/g)) {
     if (isMod(crates[m[1]], [], m[2])) out.add(m[2])
   }
-  // 契约层模块转出允许**零段父路径**（`pub use <契约臂>::{vdfs_list, …};`）：
+  // 契约层模块转出允许**零段父路径**（`pub use <契约层>::{vdfs_list, …};`）：
   // 动作契约直接挂在 `contract` 子模块下。只认 `::<父路径>::{…}` 会把这一形态读成
   // 「一条符号也没有」，模块粒度转出于是绕过了本判据。单独一条循环，避免动到
-  // 内核 / SDK 两臂既有的读数（那里同名函数与模块共存，零段匹配会误判）。
-  // 臂名从常量拼正则：判据的说明文字里出现的臂名不带 `::`，不构成一条可打开的 crate 路径。
+  // 内核 / SDK 两模块既有的读数（那里同名函数与模块共存，零段匹配会误判）。
+  // 分支名从常量拼正则：判据的说明文字里出现的分支名不带 `::`，不构成一条可打开的 crate 路径。
   const contractArm = crates.symbio_contract
   for (const m of src.matchAll(new RegExp(`pub use ${CONTRACT_ARM}::(?:([A-Za-z0-9_:]+)::)?\\{([^}]*)\\};`, 'g'))) {
     const segs = (m[1] ?? '').split('::').filter(Boolean)
@@ -778,7 +782,7 @@ export function run(root) {
             `${path.relative(root, f).split(path.sep).join('/')}:${idx + 1}  \`${specific?.[0] ?? pfx}\`——` +
               '扩展层插件源码只经 `symbio_plugin_api::…` 取宿主面（HS-001 / ）：' +
               '`symbio_platform::` 是平台 crate（语法 / 机制 / ABI 形状 / 部署常量），扩展层插件依赖它等于绕开门面直接认宿主；' +
-              '扩展层要的共享类型由门面的四臂转出，绕开它等于绕开门面的计件与消费方核对',
+              '扩展层要的共享类型由门面的四模块转出，绕开它等于绕开门面的计件与消费方核对',
           )
         }
       }
@@ -800,30 +804,30 @@ export function run(root) {
   const n = wl.length
   if (n > WHITELIST_BASELINE) {
     errors.push(
-      `门面机制臂 ${n} 条 > 基线 ${WHITELIST_BASELINE}——HS-002 只许降（ / ）；` +
+      `门面机制条目 ${n} 条 > 基线 ${WHITELIST_BASELINE}——HS-002 只许降（ / ）；` +
         '新增一条要把「谁消费、为什么非给插件不可」写成决策理由，并同步上调 `WHITELIST_BASELINE`',
     )
   }
   const nc = contract.length
   if (nc > CONTRACT_BASELINE) {
     errors.push(
-      `门面契约臂 ${nc} 条 > 基线 ${CONTRACT_BASELINE}——HS-002 只许降（）：` +
+      `门面契约层 ${nc} 条 > 基线 ${CONTRACT_BASELINE}——HS-002 只许降（）：` +
         '契约层是插件 ABI 的纯形状面，新增一条要与「插件真的要用」同批论证并同步上调基线',
     )
   }
   const ns = sdk.length
   if (ns > SDK_BASELINE) {
     errors.push(
-      `门面机制臂（SDK）${ns} 条 > 基线 ${SDK_BASELINE}——HS-002 只许降，两臂同一把尺子（）；` +
+      `门面机制条目（SDK）${ns} 条 > 基线 ${SDK_BASELINE}——HS-002 只许降，两模块同一把尺子（）；` +
         '新增一条要过 §5.1 的两条准入（不提能力名 ∧ ≥2 条能力要用），写成决策并同步上调 `SDK_BASELINE`',
     )
   }
 
-  // 语法臂与模块级转发：两条零代价通道，同一把尺子（）。
+  // 语法导出与模块级转发：两条零代价通道，同一把尺子（）。
   if (gram.length > GRAMMAR_BASELINE) {
     errors.push(
-      `门面语法臂 ${gram.length} 条 > 基线 ${GRAMMAR_BASELINE}——HS-006 只许不涨（）：` +
-        '语法臂不计债，但计件；新增一条要写成决策并同步上调 `GRAMMAR_BASELINE`',
+      `门面语法导出 ${gram.length} 条 > 基线 ${GRAMMAR_BASELINE}——HS-006 只许不涨（）：` +
+        '语法导出不计债，但计件；新增一条要写成决策并同步上调 `GRAMMAR_BASELINE`',
     )
   }
   const moduleEntries = [...collectModuleReexports(root)]
@@ -841,7 +845,7 @@ export function run(root) {
   // 反过来又逼着控制面去挖 E-009 不允许的 sdk 直连。测试面不计（与 C-003 同尺）：
   // 只被测试用的条目是空转，通道归 `plugin-api::testkit`（E-009 ⑥ 的测试设施公共出口）。
   const used = collectConsumers(root, plugins)
-  // 两臂都判：语法臂不计债，但同样不许有空转条目——它也是门面对插件的承诺。
+  // 两模块都判：语法导出不计债，但同样不许有空转条目——它也是门面对插件的承诺。
   for (const s of [...wl, ...gram, ...contract, ...sdk]) {
     if (used.has(s)) continue
     errors.push(
@@ -852,7 +856,7 @@ export function run(root) {
 
   // HS-005：旧 core 名不得回到活跃区（门面 manifest + 任一活跃 crate 的源码 / manifest）。
   //
-  // 前半（）：门面不得依赖旧 core。机制臂归零之后，这一条把「下次再为一条控制面
+  // 前半（）：门面不得依赖旧 core。机制条目归零之后，这一条把「下次再为一条控制面
   // 符号整块依赖实现层」的路堵死——否则 21 个插件的编译图会重新背上控制面。
   // 后半（）：旧 core 整棵并入 sdk 之后，任何 `use` / 依赖键写它都是编译不了的
   // 死引用。**这条判据不是「名字不存在所以永远绿」**：被禁名以常量拼出，但扫描面是
@@ -901,7 +905,7 @@ export function run(root) {
     }
   }
 
-  // HS-004：插件胶水层的重臂默认必须是关的。文件不存在 ⇒ 这个仓没有那层胶水，无此风险。
+  // HS-004：插件胶水层的重依赖默认必须是关的。文件不存在 ⇒ 这个仓没有那层胶水，无此风险。
   const heavyP = path.join(root, HEAVY_ARM.manifest)
   const heavy = fs.existsSync(heavyP) ? heavyArmViolations(fs.readFileSync(heavyP, 'utf8')) : []
   errors.push(...heavy)
@@ -915,7 +919,7 @@ export function run(root) {
   if (n < WHITELIST_BASELINE) {
     console.log(
       yellow(
-        `△ HS-002 门面机制臂 ${n} 条 < 基线 ${WHITELIST_BASELINE}：请把 ` +
+        `△ HS-002 门面机制条目 ${n} 条 < 基线 ${WHITELIST_BASELINE}：请把 ` +
           '`WHITELIST_BASELINE` 同步下调（账本只许降，基线跟着降才不是空转）',
       ),
     )
@@ -923,7 +927,7 @@ export function run(root) {
   if (ns < SDK_BASELINE) {
     console.log(
       yellow(
-        `△ HS-002 门面机制臂（SDK）${ns} 条 < 基线 ${SDK_BASELINE}：请把 ` +
+        `△ HS-002 门面机制条目（SDK）${ns} 条 < 基线 ${SDK_BASELINE}：请把 ` +
           '`SDK_BASELINE` 同步下调（账本只许降，基线跟着降才不是空转）',
       ),
     )
@@ -932,14 +936,14 @@ export function run(root) {
     green(
       `✓ HS-001 扩展层零直接依赖：${scannedPlugins} 个非控制面插件的 ${scannedFiles} 个源文件` +
         `没有 \`symbio_platform::sdk::\` / \`symbio_platform::deploy::\` / \`symbio_platform::kernel::\` 前缀（控制面 ${CONTROL_PLANE.length} 个源码前缀豁免：` +
-        `${CONTROL_PLANE.join(' / ')}；manifest 依赖边归 E-009，控制面不豁免）· HS-002 机制臂 ${n} 条（基线 ${WHITELIST_BASELINE}，` +
+        `${CONTROL_PLANE.join(' / ')}；manifest 依赖边归 E-009，控制面不豁免）· HS-002 机制条目 ${n} 条（基线 ${WHITELIST_BASELINE}，` +
         `读数来自 ${arms.read} 条 \`pub use\` 语句：` +
         `${FACADE_ARMS.map((c) => `${c} ${arms.counts[c] ?? 0}`).join(' · ')}）` +
-        `+ 契约臂 ${nc} 条（基线 ${CONTRACT_BASELINE}， 五层规划）` +
-        `+ SDK 服务臂 ${ns} 条（基线 ${SDK_BASELINE}， 起同进棘轮；规则 D 长期只降）` +
-        `· 语法臂 ${gram.length} 条（基线 ${GRAMMAR_BASELINE}，不计债但计件）` +
+        `+ 契约层 ${nc} 条（基线 ${CONTRACT_BASELINE}， 五层规划）` +
+        `+ SDK 服务分支 ${ns} 条（基线 ${SDK_BASELINE}， 起同进棘轮；规则 D 长期只降）` +
+        `· 语法导出 ${gram.length} 条（基线 ${GRAMMAR_BASELINE}，不计债但计件）` +
         `· 模块级转发 ${moduleEntries.length} 条（基线 ${MODULE_REEXPORT_BASELINE}）` +
-        `· HS-003 每条都有扩展层消费方（0 空转）· HS-004 胶水层重臂默认关闭（${HEAVY_ARM.feature}）` +
+        `· HS-003 每条都有扩展层消费方（0 空转）· HS-004 胶水层重依赖默认关闭（${HEAVY_ARM.feature}）` +
         `· HS-005 活跃区无旧 core 名（扫 ${allRs.length} 个源码 / ${allManifests.length} 个 manifest）`,
     ),
   )

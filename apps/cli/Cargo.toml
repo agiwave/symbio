@@ -17,6 +17,8 @@ symbio-plugin-api = { path = "../../crates/symbio-plugin-api" }
 # 核心库：进程内直连同一套分形插件树；serve 模式经共享 RuntimeHost 提供 HTTP/WS。
 symbio = { path = "../../crates/symbio" }
 symbio-runtime = { path = "../../crates/symbio-runtime" }
+# 线上字段名（会话 id）归 agent 域：客户端按名字填 metadata，不自己攒字面量。
+symbio-providers = { path = "../../crates/symbio-providers" }
 # include_dir 只被 CLI 的 build.rs / embedded_ui 用来编译期内嵌 packages/ui/dist。
 # 内嵌只属于需要 serve 的 CLI 入口；桌面原生窗口也是加载 CLI serve 的地址，不另嵌 UI。
 include_dir = { workspace = true }

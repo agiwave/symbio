@@ -39,7 +39,7 @@ fn subagent_request() -> SubagentRequest {
     SubagentRequest {
         child_agent_id: "child".to_string(),
         message: PluginMessageWire {
-            metadata: json!({ "path": "vdfs/write", "agent_id": "child" }),
+            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_id": "child" }),
             payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
         },
     }
@@ -142,7 +142,7 @@ async fn worker_route_uses_the_trusted_frame_caller() {
         caller: Arc::clone(&caller),
     });
     let message = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/write", VDFS_CALLER.name(): "manager" }),
+        metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), VDFS_CALLER.name(): "manager" }),
         payload: json!({}),
     };
 

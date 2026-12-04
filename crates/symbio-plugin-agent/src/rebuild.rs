@@ -530,7 +530,7 @@ fn nodes_of(
         Some(ChatSlot::UserMessage) => vec![user_node(e)],
         // 收束 / 进展 / 兜底：三种格子共用一份产出形状（`produced_payload`），
         // 差别只在 `status`。它们只记**轮级结局**，正文 / 思考归对应的一次模型往返
-        // （上一臂）——所以这里只出骨架（与无模型轮自己的正文）。
+        // （上一分支）——所以这里只出骨架（与无模型轮自己的正文）。
         Some(ChatSlot::FinalReply | ChatSlot::Fallback | ChatSlot::Progress) => produced_nodes(e),
         // 轮边界汇报：界面文本，进列表（用户看得见），但不是模型的对话内容。
         Some(ChatSlot::Reported) => vec![reported_node(e)],

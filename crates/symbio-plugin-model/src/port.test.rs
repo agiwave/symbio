@@ -119,10 +119,13 @@ fn input(payload: serde_json::Value) -> PortInput {
 }
 
 fn exec_context() -> symbio_plugin_api::port::PortExecContext {
-    // 开面后的下界：主体随 `AGENT_ID` 载体带进来（发言闸只读这一点）。
+    // 开面后的下界：主体随地址载体带进来（发言闸只读这一点）。
     let meta = serde_json::Map::from_iter([(
-        symbio_plugin_api::BOUND_AGENT_ID.name().to_string(),
-        json!("main"),
+        symbio_plugin_api::AGENT_PRINCIPAL.name().to_string(),
+        json!(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            symbio_plugin_api::PRINCIPAL_MAIN
+        )),
     )]);
     symbio_plugin_api::port::PortExecContext {
         abort: symbio_plugin_api::ExecAbortSignal::new(),

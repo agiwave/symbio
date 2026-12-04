@@ -97,7 +97,7 @@ impl HooksPlugin {
             .await;
         let result = self
             .executor
-            .execute(configs.as_slice(), &req.event, &req.agent_id, &workdir)
+            .execute(configs.as_slice(), &req.event, &workdir)
             .await;
 
         Ok(result)

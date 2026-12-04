@@ -670,7 +670,7 @@ for (const [value, per] of [...constHomes.entries()].sort((a, b) => a[0].localeC
   )
 }
 
-// ③ 机制层（平台 `symbio-platform` 四臂 / 装配方 `symbio`）不许自己写词汇层已有的事件名。
+// ③ 机制层（平台 `symbio-platform` 四模块 / 装配方 `symbio`）不许自己写词汇层已有的事件名。
 //   合法形态只有 import 同一常量，或由生成器从同源投影一份（带「生成」标记的整份跳过）。
 for (const [value, per] of [...coreLiteralHomes.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
   const home = vocab.names.get(value)

@@ -174,7 +174,7 @@ fn snapshot(tag: &str, msgs: &[(&str, &str, &str)]) -> Event {
         EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": messages }))
 }
@@ -207,7 +207,7 @@ fn snapshot_carries_the_first_uncompressed_fact() {
         EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "messages": [{ "id": "s-0", "role": "user", "content": "摘要" }],
@@ -239,7 +239,7 @@ fn a_malformed_snapshot_does_not_eat_the_valid_one() {
         EVENT_AGENT_CONSOLIDATED,
         Entity::Message,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({ "messages": "我不是数组" }));
     let evs = vec![snapshot("a", &[("s-0", "user", "摘要一")]), broken];
@@ -257,7 +257,7 @@ fn the_cell_must_be_message_progressed() {
         EVENT_AGENT_CONSOLIDATED,
         Entity::System,
         Verb::Progressed,
-        "agent/main",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_payload(serde_json::json!({
         "messages": [{ "id": "s", "role": "user", "content": "x" }]

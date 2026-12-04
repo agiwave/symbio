@@ -600,7 +600,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
             sub
         })
         .await
-        .expect("收件箱写臂照常（它不认识心跳在不在装配里）");
+        .expect("收件箱写路径照常（它不认识心跳在不在装配里）");
 
     // 收尾：整树停机（会话的收件箱消费者是常驻任务）
     Plugin::stop(composite.clone(), PluginStopReason::Shutdown)

@@ -24,9 +24,7 @@ pub(crate) async fn compose_wording(
     verdict: Verdict,
     snapshot: RunSnapshot,
 ) -> Option<WordingReply> {
-    let agent_id = symbio_plugin_api::agent_home_of(ctx.as_ref())?
-        .id()
-        .to_string();
+    let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
     let request = ComposeRequest {
         agent_id: agent_id.clone(),
         verdict,

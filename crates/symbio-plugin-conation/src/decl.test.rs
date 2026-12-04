@@ -13,7 +13,7 @@
 use super::*;
 use symbio_plugin_api::testkit::Seq;
 
-const INITIATOR: &str = "agent/autonomous";
+const INITIATOR: &str = symbio_plugin_api::PRINCIPAL_AUTONOMOUS;
 
 /// 一条已表达、已带序号的欲事件。
 fn expressed(id: &str, goal: &str, seq: u64, ts: i64) -> Event {
@@ -248,7 +248,7 @@ fn every_view_ships_both_halves_and_its_reads_are_declared() {
 
 fn report_ctx() -> symbio_plugin_api::reports::ReportCtx<'static> {
     symbio_plugin_api::reports::ReportCtx {
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         readable: true,
     }
 }

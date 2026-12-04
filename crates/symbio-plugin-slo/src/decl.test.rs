@@ -17,7 +17,7 @@
 use super::*;
 use symbio_plugin_api::testkit::Seq;
 
-const PRINCIPAL: &str = "agent/main";
+const PRINCIPAL: &str = symbio_plugin_api::PRINCIPAL_MAIN;
 
 /// 一轮的派发格（`scope.dispatch`）：本幕以哪一档跑。**档位的唯一来源。**
 ///

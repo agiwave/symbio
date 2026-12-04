@@ -111,7 +111,7 @@ fn dedup_declared_twins(
 ///
 /// - 有效绑定取装配期收集容器 `PortBindings` 的 `bound()`只有描述行、
 ///   没有执行体的孤儿行不进清单；只有绑定、没有描述行的内部端口也不进清单。
-///   作用域允许由 `collect_capabilities` 的 `agent_scope` 在同一次收集里保证。
+///   作用域允许由 `AGENT_KEY` 的地址段在同一次收集里保证（会话即智能体）。
 /// - **本插件不算别名**：候选集合交给 `model/project_tools`，取回
 ///   `{ exposed, aliases, collisions }` 原样落 `agent.config`。协议字符集是模型
 ///   侧的知识，会话不认识 `_` 替换，也不替碰撞做「优先匹配」——碰撞整组退出由投影
@@ -257,12 +257,8 @@ impl AgentPlugin {
                 work_dir.as_deref(),
             )),
         );
-        let manager = crate::capabilities::collect_capabilities(
-            self.get_parent().as_ref(),
-            &round_ctx,
-            agent_scope.as_deref(),
-        )
-        .await;
+        let manager =
+            crate::capabilities::collect_capabilities(self.get_parent().as_ref(), &round_ctx).await;
         // 选中了智能体 ⇒ 收集期必须发布权限作用域。发布不到就拒绝，不能当作
         // 「没有选智能体」的宿主态放行——那正是 t84 的漏过窗口。
         let agent_perms = crate::capabilities::require_agent_scope(
@@ -276,9 +272,9 @@ impl AgentPlugin {
         })
     }
 
-    /// 把**一条已出队**的条目落成本轮（写臂与轮收尾抽干共用同一份落格）。
+    /// 把**一条已出队**的条目落成本轮（写路径与轮收尾抽干共用同一份落格）。
     ///
-    /// 入队形态（`InboxItem`）是两条路径的共同语言：写臂按一条开轮，轮收尾把
+    /// 入队形态（`InboxItem`）是两条路径的共同语言：写路径按一条开轮，轮收尾把
     /// 一批补充合并成一条（`merge_supplements`）后同样以一条开下一轮。
     pub(crate) async fn consume_item_turn(
         &self,
@@ -752,13 +748,13 @@ impl AgentPlugin {
     /// 开轮之后的**收尾**：等写口踢出的驱动空闲 → 投影终答 → 把排队的补充
     /// 抽干成**下一轮**。
     ///
-    /// 起后台任务而不是在写臂里等：写入的回执语义是「已经开轮」，不是「这一轮
+    /// 起后台任务而不是在写路径里等：写入的回执语义是「已经开轮」，不是「这一轮
     /// 已经跑完」。收尾也不靠时间——`settled` 等的是驱动自己的空闲通知
     /// （`DriveEntry::settled`），驱动跑到 `NoDebt` 才可能返回。
     ///
     /// ## 为什么抽干挂在这里（t19 的 A 线）
     ///
-    /// 写臂在忙窗只入队、不开轮（`take_inbox_front` 的忙门）。没有批次边界的轮
+    /// 写路径在忙窗只入队、不开轮（`take_inbox_front` 的忙门）。没有批次边界的轮
     /// （无工具调用）结束后，排队条目只能由**后台消费者**接手；本任务就是那个
     /// 消费者：本轮收尾后抽一批、合并成一条、开下一轮，直到队列排空。
     ///

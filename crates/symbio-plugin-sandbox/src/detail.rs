@@ -107,8 +107,8 @@ fn rule_table_field() -> DetailField {
         ("url", "URL"),
         ("mcp_tool", "MCP 工具"),
         ("mcp_argument", "MCP 参数"),
-        ("agent_id", "子智能体"),
-        ("agent_id", "会话"),
+        ("agent", "子智能体"),
+        ("agent", "会话"),
         ("heartbeat_action", "心跳动作"),
     ];
     let kind_opts: Vec<DetailOption> = kinds

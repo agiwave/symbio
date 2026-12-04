@@ -52,7 +52,7 @@ fn settling<'a>(
     Settling {
         face: SettleFace::Generated,
         now_ms: 1,
-        principal: "agent/main",
+        principal: symbio_plugin_api::PRINCIPAL_MAIN,
         user_seq: 41,
         anchor: "t3",
         user_text,

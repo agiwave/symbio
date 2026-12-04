@@ -4,7 +4,7 @@
 //!
 //! CLI 与浏览器前端的差别只在「传输层」：浏览器走 HTTP/WS 网关，本 CLI 直接
 //! 拿到 `Arc<dyn Plugin>` 根节点在**进程内**调用 `root.route(ctx)`。二者用的是
-//! 同一套上下文键（PLUGIN_PATH_KEY / payload / AGENT_ID / WORKDIR / …），因此不需要任何
+//! 同一套上下文键（PLUGIN_PATH_KEY / payload / AGENT_KEY / WORKDIR / …），因此不需要任何
 //! 协议改动 —— 换传输 = 换「请求 → PluginSimpleRequest」这一层适配。
 //!
 //! ## 下行通道：事件总线的 `vdfs` 频道
@@ -52,7 +52,7 @@ use symbio_platform::kernel::vdfs::{
 use symbio_runtime::RuntimeHost;
 //：线上契约（解包 / 频道词表）按规则 B 迁入 symbio-contract，
 // 宿主侧经门面取用（导入路径不变，改的是转发源）。
-use symbio_platform::sdk::keys::{AGENT_ID, WORKDIR};
+use symbio_platform::sdk::keys::WORKDIR;
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, ActionRequest, EVENT_BUS_KIND_VDFS,
 };
@@ -308,7 +308,9 @@ impl SymbioClient {
         }
         metadata.insert(WORKDIR.name().to_string(), json!(self.workdir));
         if let Some(aid) = aid {
-            metadata.insert(AGENT_ID.name().to_string(), json!(aid));
+            // 客户端只报「这次请求属于哪个会话」这一个字段；字段名归 agent 域，
+            // 客户端不自己写第二份字面量（改名字只改 owner）。
+            metadata.insert(symbio_providers::AGENT_ID_FIELD.to_string(), json!(aid));
         }
         let reply = self
             .host
@@ -497,7 +499,7 @@ impl SymbioClient {
             }
         }
 
-        // 收件箱写臂在 worker 内自行开轮、收轮并投影；CLI 只等事件总线的会话状态收敛，
+        // 收件箱写路径在 worker 内自行开轮、收轮并投影；CLI 只等事件总线的会话状态收敛，
         // 不在控制面打开同一会话的 WAL（那会与 worker 的写者令牌冲突）。
 
         // 本轮的业务错误（失败结局的 `error`）。**不预置初值**：循环的每个出口都在

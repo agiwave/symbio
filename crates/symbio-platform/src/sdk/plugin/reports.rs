@@ -377,7 +377,7 @@ pub fn read_view_with_ver(name: &str, snapshot: &[Event]) -> Result<(u32, Value)
 /// 「出口顶层键集合 == 已登记 `slot` 集合」是构造保证——全装配下的回归判据见
 /// `crates/symbio` 的 `report_columns_acceptance`。
 ///
-/// ## 为什么住在机制臂而不是读方
+/// ## 为什么住在机制条目而不是读方
 ///
 /// 报表登记表与「读全部」是同一个类型闭包：登记要 `inventory::collect!`，读取要
 /// 冻结声明表（[`crate::sdk::declarations::sealed_declarations`]）——两者都在本 crate。

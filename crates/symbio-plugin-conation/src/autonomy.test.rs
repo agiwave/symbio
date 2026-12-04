@@ -9,10 +9,12 @@
 use super::*;
 use symbio_plugin_api::Verb;
 
-const INITIATOR: &str = "agent/reflex";
+fn initiator() -> String {
+    symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/reflex")
+}
 
 fn held(id: &str, task: &str, ts: i64) -> Event {
-    Event::pending(id, EVENT_TASK_HELD, Entity::Task, Verb::Held, INITIATOR)
+    Event::pending(id, EVENT_TASK_HELD, Entity::Task, Verb::Held, initiator())
         .with_ts(ts)
         .with_payload(json!({ "task_id": task }))
 }
@@ -23,7 +25,7 @@ fn asserted(id: &str, task: &str, ts: i64) -> Event {
         EVENT_TASK_ASSERTED,
         Entity::Task,
         Verb::Asserted,
-        INITIATOR,
+        initiator(),
     )
     .with_ts(ts)
     .with_payload(json!({ "task_id": task }))
@@ -66,7 +68,7 @@ fn recovery_does_not_wash_out_the_intervention() {
                 "task.progress",
                 Entity::Task,
                 Verb::Progressed,
-                INITIATOR,
+                initiator(),
             )
             .with_ts(150)
             .with_payload(json!({ "task_id": "t1" })),
@@ -85,7 +87,7 @@ fn recovery_does_not_wash_out_the_intervention() {
 fn unfinished_tasks_are_excluded_from_both_sides() {
     let v = autonomy(
         &[
-            Event::pending("o1", "task.opened", Entity::Task, Verb::Opened, INITIATOR)
+            Event::pending("o1", "task.opened", Entity::Task, Verb::Opened, initiator())
                 .with_ts(100)
                 .with_payload(json!({ "task_id": "running" })),
             held("h1", "suspended", 200),
@@ -143,15 +145,21 @@ fn merge_adds_numerator_and_denominator() {
 fn ignores_non_task_events() {
     let v = autonomy(
         &[
-            Event::pending("x1", EVENT_TASK_HELD, Entity::Scope, Verb::Held, INITIATOR)
-                .with_ts(100)
-                .with_payload(json!({ "task_id": "t1" })),
+            Event::pending(
+                "x1",
+                EVENT_TASK_HELD,
+                Entity::Scope,
+                Verb::Held,
+                initiator(),
+            )
+            .with_ts(100)
+            .with_payload(json!({ "task_id": "t1" })),
             Event::pending(
                 "x2",
                 EVENT_TASK_ASSERTED,
                 Entity::Task,
                 Verb::Asserted,
-                INITIATOR,
+                initiator(),
             )
             .with_ts(150)
             .with_payload(json!({ "other": 1 })),

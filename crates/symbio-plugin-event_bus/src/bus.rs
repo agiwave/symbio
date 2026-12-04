@@ -8,7 +8,7 @@
 //!
 //! 判据：把一次「函数调用」（`event_bus_register_subscriber` 的特权后门）
 //! 改成一次「声明」（发布端口）+ 一条协议路径（`event_bus/subscribe` 路由）——
-//! 前端、CLI、网关、子智能体转播桥走**同一条**订阅路径，服务臂随迁移净减。
+//! 前端、CLI、网关、子智能体转播桥走**同一条**订阅路径，服务分支随迁移净减。
 
 use dashmap::DashMap;
 use serde_json::{json, Value};

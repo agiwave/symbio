@@ -31,7 +31,7 @@
  * | origin | 集合 | 真源 | 为什么不读 owner 文档 |
  * |---|---|---|---|
  * | `code` | 工具 / VDFS 操作 / 路由 | `_capability.mjs` + 扫插件目录 | owner 文档本身就是代码投影，读它是循环论证 |
- * | `rust` | 错误码 | `PluginErrorCode::as_str` 的匹配臂 | 同上；且这样能顺带判「Rust 加了码、表没收」 |
+ * | `rust` | 错误码 | `PluginErrorCode::as_str` 的匹配分支 | 同上；且这样能顺带判「Rust 加了码、表没收」 |
  * | `scripts` | 判据码 | 各脚本的 `@ns` / `@codes` 声明（`gate-codes-audit.collect`） | 同上（GATE_CODES 由同一份声明生成） |
  * | `owner-list` | 配置键 | owner 清单表自己被标记的那一块 | 配置键散在 N 个 `config.rs` 里，**今天没有**单一代码侧清单；见下面的已知边界 |
  *
@@ -98,7 +98,7 @@ function listOwners(root) {
 }
 
 /**
- * 错误码：`PluginErrorCode::as_str` 的匹配臂（线上字面量，即 `code` 字段的值）。
+ * 错误码：`PluginErrorCode::as_str` 的匹配分支（线上字面量，即 `code` 字段的值）。
  *
  * `UNKNOWN` **刻意不收**：它是对端版本超前 / 帧未携带 code 时的兜底，
  * 不是生产侧会发出的分类，RE-002 的表也不收它。收了它会让「owner 没收全部成员」
@@ -113,7 +113,7 @@ function rustErrorCodes(root) {
   const arms = [...txt.matchAll(/PluginErrorCode::(\w+)\s*=>\s*"([A-Z][A-Z0-9_]*)"/g)]
   const codes = arms.filter(([, , lit]) => lit !== 'UNKNOWN').map(([, , lit]) => lit)
   if (codes.length < 10) {
-    throw new Error(`${rel} 里只认出 ${codes.length} 个错误码——判据自己失效了（as_str 的匹配臂形状变了？）`)
+    throw new Error(`${rel} 里只认出 ${codes.length} 个错误码——判据自己失效了（as_str 的匹配分支形状变了？）`)
   }
   return new Set(codes)
 }

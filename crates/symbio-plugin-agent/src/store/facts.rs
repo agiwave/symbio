@@ -193,7 +193,11 @@ impl AgentStore {
         let agent_id = self
             .agent_dir(agent_id)
             .and_then(|dir| super::layout::read_agent_id(&dir));
-        symbio_plugin_api::principal_of(agent_id.as_deref())
+        agent_id
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty())
+            .map(|id| symbio_providers::agent::agent_uri(&id))
+            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string())
     }
 
     /// 本会话绑定的智能体作用域（metadata 的 `agent_id`）；未绑定 / 空串 ⇒ `None`。
@@ -236,20 +240,29 @@ impl AgentStore {
         let workdir = super::layout::read_workdir(&dir);
         // 运行参数与 workdir 同一读法：地址写入面不承载运行选项，metadata 是来源。
         let params = super::layout::read_agent_params(&dir);
-        // 会话主体的唯一来源；取不到时**原样传 `None`，不回落 `agent/main`**。
+        // 主体的唯一来源：会话自己的档案名，这里就近转成**主体地址**（authz 的词汇）——
+        // 会话即智能体，主体地址就是 `agent/<档案名>`。取不到时原样传 `None`，不回落。
         //
         // 拒绝点不在「打开」而在「落账」：`AgentFactSource::append` 碰到 `@principal`
         // 而主体为 `None` 时显式失败。打开就要求主体会把**只读面**一起判死——
         // 旧会话 / 载体读不到的会话连读数（`agent/stats`、`agent/changes`）都打不开，
         // 而那两条路径根本不落账。
-        let bound_agent_id = super::layout::read_agent_id(&dir);
+        let agent_principal = super::layout::read_agent_id(&dir).map(|id| {
+            // 空串 = 会话没有独立主体 ⇒ 主体就是 `agent/main`（与 `principal_of` 同一口径）。
+            let name = if id.trim().is_empty() {
+                "main".to_string()
+            } else {
+                id.trim().to_string()
+            };
+            symbio_providers::agent::agent_uri(&name)
+        });
         Ok(self.facts(agent_key)?.map(|wal| {
             super::fact_source::AgentFactSource::open(
                 wal,
                 agent_key.to_string(),
                 Some(dir),
                 workdir,
-                bound_agent_id,
+                agent_principal,
                 params,
                 self.agent_scope_cell(agent_key),
                 self.source_principal_cell(agent_key),

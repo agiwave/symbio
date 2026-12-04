@@ -19,7 +19,7 @@ fn drive() -> DriveRequest {
     DriveRequest {
         agent_id: "agent/test".into(),
         provider: None,
-        principal: "agent/main".into(),
+        principal: symbio_plugin_api::PRINCIPAL_MAIN.into(),
     }
 }
 

@@ -819,7 +819,7 @@ export const oldCrate = (name) => `crates/symbio-${name}/`
 export const LEGACY_TREES = Object.freeze([
   // 会话插件改名为智能体插件：历史基线里的旧 crate 路径指同一格。
   [oldCrate('plugin-session'), `crates/symbio-plugin-agent/`],
-  // 平台四臂：`crates/symbio-<臂>/src/<x>` → `crates/symbio-platform/src/<臂>/<x>`
+  // 平台四模块：`crates/symbio-<分支>/src/<x>` → `crates/symbio-platform/src/<分支>/<x>`
   ...['kernel', 'sdk', 'contract', 'deploy'].flatMap((part) => [
     [`${oldCrate(part)}src/lib.rs/`, `crates/symbio-platform/src/${part}/mod.rs/`],
     [`${oldCrate(part)}src/`, `crates/symbio-platform/src/${part}/`],
