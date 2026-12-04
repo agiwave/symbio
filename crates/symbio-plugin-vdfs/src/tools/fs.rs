@@ -69,9 +69,8 @@ fn audit_outside_workdir(ctx: &Arc<dyn PluginInvokeRequest>, op: &str, addr: &st
         return;
     };
     if outside_workdir(&workdir, &addr) {
-        let agent = ctx
-            .get(symbio_plugin_api::AGENT_ID)
-            .unwrap_or_else(|| "-".to_string());
+        let id = symbio_plugin_api::agent_id_in(ctx.as_ref());
+        let agent = if id.is_empty() { "-".to_string() } else { id };
         symbio_plugin_api::plugin_warn!(
             "vdfs",
             "LLM 工作区外变更尝试：agent={agent} op={op} path={addr} workdir={workdir}"

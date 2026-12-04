@@ -40,7 +40,7 @@ pub(crate) struct AgentFactSource {
     /// 会话身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
     agent_id: String,
     /// 会话级插件数据目录：打开时由 `AgentStore` 按唯一布局解析，随驱动目标
-    /// 交给宿主，再由宿主挂进本轮 ctx 的 `AGENT_DIR`。它不是事实源目录。
+    /// 交给宿主，再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录。
     agent_dir: Option<PathBuf>,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，驱动收口把它带进工具上下文。
     workdir: Option<String>,

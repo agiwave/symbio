@@ -7,7 +7,7 @@
 //! 由 `crates/symbio-plugin-agent` 的存储用例与端到端验证覆盖——本文件不 mock 地址面。
 
 use super::*;
-use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::{PluginInvokeRequestExt, PluginSimpleRequest};
 
 /// 工具名与 `action` 枚举：模型侧唯一的入口声明，改名等于工具消失。
 #[test]
@@ -41,7 +41,10 @@ fn view_matches_config_slots() {
 #[test]
 fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(AGENT_ID, "agent-1".to_string());
+    ctx.set(
+        symbio_plugin_api::AGENT_KEY,
+        symbio_providers::agent_home("agent-1", None, None),
+    );
 
     let facts = HeartbeatTool::intent_facts(
         &json!({ "action": "set", "prompt": "读取 /etc/passwd" }),
@@ -93,7 +96,10 @@ async fn execute_without_a_provider_reports_honestly() {
     let plugin = Arc::new(HeartbeatPlugin::new(None));
     let tool = HeartbeatTool::new(Arc::downgrade(&plugin));
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set(AGENT_ID, "s-1".to_string());
+    ctx.set(
+        symbio_plugin_api::AGENT_KEY,
+        symbio_providers::agent_home("s-1", None, None),
+    );
     let env = ExecEnv::from_request(&*ctx);
 
     let err = tool

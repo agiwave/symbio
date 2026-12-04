@@ -15,7 +15,7 @@
 //! | `args` | 调用参数（模型发的原样 JSON） |
 //! | `call_id` | 本次调用的 id（幂等与节点挂靠；结果节点 id 由它派生） |
 //! | `node_id` | 工具卡在实时面上的节点 id（执行窗口的状态帧写到它上面；可选） |
-//! | `scratch_dir` | 宿主为本轮准备的可写目录（进程执行面保留；结果存档已改走 `ctx[WORKSPACE_VDFS]`） |
+//! | `scratch_dir` | 宿主为本轮准备的可写目录（进程执行面保留；结果存档已改走 `ctx[work_store]`） |
 //! | `artifact` | `{ key, produced_by, allowed, denied_reason }`：落产物格的上下文，`allowed` 是环侧产物闸的结论 |
 //! | `land_only` | `{ text, success, needs_user_action, prompt, failure_kind }`：只落产物格、不再执行（唤醒结果与没跑到的结果走这一形态） |
 //! | `gate` | `{ authorized, spent_ms, requested_ms, budget_ms }`：外部执行闸门的中性输入；快慢与开窗由执行体判 |
@@ -58,19 +58,18 @@ use symbio_plugin_api::{
     failure_kind, family, plugin_error, plugin_info, plugin_warn, ApprovalGrant,
     CapabilityRiskLevel, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL, AGENT_ID,
-    AGENT_VDFS, BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL,
-    SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR, WORKSPACE_VDFS,
+    PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL,
+    BOUND_AGENT_ID, CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ID,
+    TOOL_CALL_ID, TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
 };
 
-/// 存档作用域插件句柄：会话私有数据落 `AGENT_VDFS`（根 = agent_dir）；
-/// 无会话的宿主态降级到 `WORKSPACE_VDFS`。都不在就不存档。宿主已在上下文注入两作用域
+/// 存档作用域插件句柄：会话私有数据落 `AGENT_KEY`（根 = agent_dir）；
+/// 无会话的宿主态降级到 `work_store`。都不在就不存档。宿主已在上下文注入两作用域
 /// 存储（各自实现 Plugin）；这里只取本插件需要的那一个，不再拿 `scratch_dir` 拼物理路径。
 fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
     let ctx = exec.ctx.as_ref()?;
-    ctx.get(AGENT_VDFS)
-        .flatten()
-        .or_else(|| ctx.get(WORKSPACE_VDFS).flatten())
+    symbio_plugin_api::agent_home_of(ctx.as_ref())
+        .and_then(|h| h.store().or_else(|| h.work_store()))
 }
 
 /// 占位符取回地址用的会话 id：只作地址前缀，不参与存储寻址。
@@ -1000,13 +999,15 @@ fn approved_resume_exec(
             }
         }
     };
-    let agent_id = request
-        .get(AGENT_ID)
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
+    let agent_id = {
+        let id = symbio_plugin_api::agent_id_in(request.as_ref());
+        if !id.trim().is_empty() {
+            Some(id)
+        } else {
             let value = exec.agent_id.trim();
             (!value.is_empty()).then(|| value.to_string())
-        });
+        }
+    };
     let grant = ApprovalGrant::issue(
         call_id,
         canonical_tool,
@@ -1017,7 +1018,7 @@ fn approved_resume_exec(
     );
     let approved_ctx = request.fork();
     if let Some(agent_id) = agent_id {
-        approved_ctx.set(AGENT_ID, agent_id);
+        symbio_providers::attach_agent_identity(approved_ctx.as_ref(), &agent_id);
     }
     grant.attach(&approved_ctx);
     let mut approved_exec = exec.clone();
@@ -2325,7 +2326,7 @@ impl ToolPort {
             }
         }
 
-        let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+        let agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
         let window = window_for(&agent_id);
         let read_only = matches!(risk, Some(CapabilityRiskLevel::Low));
         let _shared = if read_only {
@@ -2368,13 +2369,12 @@ impl ToolPort {
                 )
                 .await;
         }
-        let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
         let workdir = ctx.get(WORKDIR).unwrap_or_default();
 
         let tool_ctx = ctx.fork();
         tool_ctx.set(VDFS_CALLER, VdfsCaller::Model);
         tool_ctx.set(WORKDIR, workdir);
-        tool_ctx.set(AGENT_ID, agent_id);
+        // 会话作用域随 fork 继承（`AGENT_KEY` 带着地址与存储视图），这里不再重设。
         tool_ctx.set(TOOL_CALL_ID, tool_call_id.clone());
         // 工具卡在转写里的节点地址（挂靠锚）。与 wire id 分键：许多 OpenAI 兼容
         // 网关跨轮复用 `call_0` 这类短 wire id，转写树的挂靠必须指向卡的真实

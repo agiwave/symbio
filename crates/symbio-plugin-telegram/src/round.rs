@@ -48,7 +48,7 @@ use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     event_bus_resync_of, event_bus_vdfs_change_of, IntoPayload, Plugin, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, VdfsChange, VdfsContent, VdfsNode,
-    AGENT_ID, EVENT_BUS_KIND_VDFS, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
+    EVENT_BUS_KIND_VDFS, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING, WORKDIR,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use tokio::sync::mpsc;
@@ -451,7 +451,7 @@ async fn route_json(
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
-    c.set(AGENT_ID, agent_id.to_string());
+    symbio_providers::attach_agent_identity(c.as_ref(), agent_id);
     c.set_payload(payload)
         .map_err(|e| format!("构造动作载荷失败: {e}"))?;
     let route_path = format!("vdfs/{addr}");

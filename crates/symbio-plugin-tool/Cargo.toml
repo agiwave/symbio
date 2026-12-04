@@ -19,8 +19,10 @@ tokio = { workspace = true, features = ["full"] }
 async-trait = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+# 会话作用域的注入口与作用域存储后端：审批放行的 ctx 要带上「属于哪个会话」
+# （地址 + 视图），地址由 providers 按部署身份拼，本 crate 不攒 `vap://` 字面量。
+symbio-providers = { path = "../symbio-providers" }
 
 [dev-dependencies]
 # 测试里工具桩经 `register_tool` 收口注册（与生产同一条写入路径：端口行 + 工具行），
 # 收口函数住在收集器 crate。
-symbio-providers = { path = "../symbio-providers" }

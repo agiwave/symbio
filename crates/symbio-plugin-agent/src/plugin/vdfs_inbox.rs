@@ -13,7 +13,7 @@ use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 
 use super::actions;
 use symbio_plugin_api::action::Outcome;
-use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_CALLER};
+use symbio_plugin_api::{VdfsCaller, VDFS_CALLER};
 
 use symbio_plugin_api::vdfs_write;
 
@@ -188,7 +188,9 @@ impl AgentPlugin {
                     // 能力收集与开轮都按**这条消息的会话**算：fork 出独立上下文，
                     // 把会话键与事实源重挂到子会话（子插件的能力可见域据此计算）。
                     let inbox_ctx = ctx.fork();
-                    inbox_ctx.set(AGENT_ID, id.to_string());
+                    if let Some(home) = self.scoped_home(ctx, id).await {
+                        inbox_ctx.set(symbio_plugin_api::AGENT_KEY, home);
+                    }
                     inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                     let seq = self
                         .consume_inbox_turn(&inbox_ctx, id, Arc::clone(&source))

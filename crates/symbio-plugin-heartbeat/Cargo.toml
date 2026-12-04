@@ -35,6 +35,8 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 symbio-plugin-api = { path = "../symbio-plugin-api", features = ["test-fixtures"] }
+# 测试夹具：会话作用域（地址 + 视图）由 providers 造，测试不自己拼地址字面量。
+symbio-providers = { path = "../symbio-providers" }
 tempfile = { workspace = true }
 # 测试用：tokio 时间控制（start_paused / advance）
 tokio = { workspace = true, features = ["test-util"] }

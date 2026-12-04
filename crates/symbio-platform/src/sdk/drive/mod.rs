@@ -47,16 +47,16 @@ pub const EVENT_DRIVER_STALLED: &str = "driver.stalled";
 /// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按 `agent_id`
 /// 去开面反查，子空间会话的事实源不会被解析成主根的 store。
 pub struct DriveTarget {
-    /// 本会话身份（驱动上下文里的 `AGENT_ID`）。
+    /// 本会话身份（驱动上下文里的 `AGENT_KEY` 地址段）。
     pub agent_id: String,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
     pub workdir: Option<String>,
     /// 会话级插件数据目录：由会话插件按自己的唯一布局解析，随驱动目标交回，
-    /// 再由宿主挂进本轮 ctx 的 `AGENT_DIR`。它不是事实源目录，能力面不得据此开档。
+    /// 再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录，能力面不得据此开档。
     pub agent_dir: Option<String>,
     /// 会话主体来源：metadata 的 `agent_id`（空串 = 无绑定主体 ⇒ `agent/main`）。
     ///
-    /// 由写口在打开会话事实源时取来，`drive_on_new_fact` 据此设 `AGENT_ID`——
+    /// 由写口在打开会话事实源时取来，`drive_on_new_fact` 据此设 `BOUND_AGENT_ID`——
     /// **全链路只有这一处设它**，其余执行体只读。`None` = 取不到（拒绝回落主体）。
     pub bound_agent_id: Option<String>,
     /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏呈现的唯一安全选项。

@@ -24,16 +24,13 @@
 //!
 //! ## 只读：内容不在配置里
 //!
-//! 本模块经作用域插件句柄（`ctx[WORKSPACE_VDFS]` / `ctx[AGENT_VDFS]`）以 vdfs 动作
+//! 本模块经作用域插件句柄（`ctx[work_store]` / `ctx[AGENT_KEY]`）以 vdfs 动作
 //! 契约**现读**文件正文，不提供写接口、不落地投影字段。文件名由 [`super::config`] 配，
 //! 默认 `AGENTS.md`。稳定指令归用户在其文件里维护，setting 只负责"读出来、给模型看"。
 
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::{
-    action_call, payload_as, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContent,
-    AGENT_VDFS, WORKSPACE_VDFS,
-};
+use symbio_plugin_api::{action_call, payload_as, Plugin, PluginInvokeRequest, VdfsContent};
 
 /// 【工作区指令】段名（收集器覆盖键）与标题
 pub const WORKSPACE_SEGMENT_NAME: &str = "workspace-instructions";
@@ -85,7 +82,12 @@ pub async fn resolve(
     file_name: &str,
 ) -> Option<InstructionSegment> {
     // 工作区级：就近优先。有内容即覆盖，不再看智能体级。
-    let ws = read_instructions(ctx.get(WORKSPACE_VDFS).flatten(), ctx, file_name).await;
+    let ws = read_instructions(
+        symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store()),
+        ctx,
+        file_name,
+    )
+    .await;
     if let Some(body) = ws {
         return Some(InstructionSegment {
             name: WORKSPACE_SEGMENT_NAME,
@@ -95,7 +97,12 @@ pub async fn resolve(
     }
 
     // 智能体级：工作区级缺席时的兜底。
-    let agent = read_instructions(ctx.get(AGENT_VDFS).flatten(), ctx, file_name).await;
+    let agent = read_instructions(
+        symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.store()),
+        ctx,
+        file_name,
+    )
+    .await;
     agent.map(|body| InstructionSegment {
         name: AGENT_SEGMENT_NAME,
         title: AGENT_SEGMENT_TITLE,

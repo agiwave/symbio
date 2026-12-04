@@ -19,7 +19,6 @@ use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::events::{EVENT_MESSAGE_REMOVED, EVENT_USER_ANSWER};
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::FactDraft;
-use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
@@ -264,7 +263,9 @@ impl AgentPlugin {
                             .await
                             .map_err(|e| VdfsError::internal(format!("开轮取事实源失败: {e}")))?;
                         let inbox_ctx = ctx.fork();
-                        inbox_ctx.set(AGENT_ID, id.to_string());
+                        if let Some(home) = self.scoped_home(ctx, id).await {
+                            inbox_ctx.set(symbio_plugin_api::AGENT_KEY, home);
+                        }
                         inbox_ctx.set(FACT_SOURCE, Arc::clone(&source));
                         let seq = self
                             .consume_inbox_turn(&inbox_ctx, id, Arc::clone(&source))

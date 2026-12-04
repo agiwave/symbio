@@ -68,7 +68,7 @@ use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
     port_result, ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginPayload, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, SandboxFact, AGENT_ID, BOUND_AGENT_ID, MODE, PROVIDER_ID,
+    PortExecutor, PortInput, PortOutcome, SandboxFact, BOUND_AGENT_ID, MODE, PROVIDER_ID,
     RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
 use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
@@ -316,7 +316,7 @@ impl AgentRunCapability {
         #[derive(serde::Deserialize, Clone)]
         struct RunRequest {
             /// 可选：目标智能体 id（agent id）。省略 → 默认用当前会话的智能体
-            ///（ctx[AGENT_ID]）；两者皆空 → 子会话以无智能体的纯对话模式运行。
+            ///（ctx[AGENT_KEY]）；两者皆空 → 子会话以无智能体的纯对话模式运行。
             #[serde(default)]
             agent_id: Option<String>,
             /// 首次调用必填；恢复调用（审批后续跑）可缺省
@@ -343,7 +343,7 @@ impl AgentRunCapability {
                 "agent_run 需要 tool_call_id 上下文".to_string(),
             ));
         }
-        let parent_agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+        let parent_agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
         if parent_agent_id.is_empty() {
             return Err(PluginError::ValidationError(
                 "agent_run 需要会话上下文（AGENT_ID）".to_string(),
@@ -362,7 +362,7 @@ impl AgentRunCapability {
         // ── 解析目标智能体：显式参数 > 当前会话绑定的智能体 > None（纯对话子会话）──
         //
         // ⚠️ **默认值必须在本作用域可解释**（与 `forward_to_sub_agent`
-        // 清空 `AGENT_ID` 是同一条规则：跨作用域不继承「选中」）。
+        // 清空 `AGENT_KEY` 是同一条规则：跨作用域不继承「选中」）。
         // 本能力读的 agent 挂载点经**本作用域容器**的 VDFS 视图。默认值先过一遍
         // 本作用域的挂载点：不在我的清单里 ⇒ 我这一层没有默认（跨作用域不继承「选中」）。
         // **显式** `agent_id` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
@@ -572,11 +572,11 @@ impl AgentRunCapability {
                         subject: ctx
                             .get(TOOL_CALL_ID)
                             .unwrap_or_else(|| child_agent_id.clone()),
-                        agent_id: ctx.get(AGENT_ID).unwrap_or_default(),
+                        agent_id: symbio_plugin_api::agent_id_in(ctx.as_ref()),
                         origin: None,
                         scratch_dir: None,
                         reader: None,
-                        source: ctx.get(AGENT_ID).unwrap_or_default(),
+                        source: symbio_plugin_api::agent_id_in(ctx.as_ref()),
                     },
                     PortInput {
                         port: PORT_AGENT_SUBAGENT.to_string(),
@@ -839,7 +839,7 @@ async fn validate_subagent_exists(
     ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> Result<SubagentMetadata, PluginError> {
-    let current_agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+    let current_agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
     if current_agent_id.is_empty() {
         return Err(PluginError::ValidationError(
             "续会话需要当前会话上下文（AGENT_ID）".to_string(),

@@ -48,8 +48,8 @@ use symbio_platform::sdk::drive::{
     declared_drive_entry, DriveBinding, DriveBindingDecl, DriveEntry, DriveTarget,
 };
 use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_DIR, AGENT_ID, BOUND_AGENT_ID, MODE, RISK_LEVEL, SANDBOX_ID,
-    SOURCE_PRINCIPAL, VDFS_CALLER, WORKDIR,
+    VdfsCaller, BOUND_AGENT_ID, MODE, RISK_LEVEL, SANDBOX_ID, SOURCE_PRINCIPAL, VDFS_CALLER,
+    WORKDIR,
 };
 use symbio_platform::sdk::plugin::fact_source::{
     declared_fact_source_opener, FactSource, FACT_SOURCE,
@@ -148,20 +148,22 @@ pub async fn drive_on_new_fact(
     }
     ctx.set(VDFS_CALLER, VdfsCaller::Model);
     ctx.set(WORKDIR, world.workdir.to_string());
-    // 会话级数据目录：会话插件按唯一布局解析，宿主只递值；能力插件据此
-    // 存取自己的会话数据，不反向拼会话存储布局，也不拿它开事实源。
-    if let Some(dir) = world.agent_dir {
-        ctx.set(AGENT_DIR, dir.to_string());
-    }
-    // 实例身份与绑定主体分开装载：`AGENT_ID` 是目录 / 事实源身份（旧 SESSION_ID），
-    // `BOUND_AGENT_ID` 是 metadata 里选中的档案（空串 ⇒ `agent/main`）。旧代码把
-    // 两者都叫 AGENT_ID，改名后必须靠两个键区分，否则工具会拿实例 id 当授权主体。
-    ctx.set(AGENT_ID, world.agent_id.to_string());
+    // 实例身份与绑定主体分开装载：`AGENT_KEY` 是本会话在地址空间里的位置
+    // （`<scheme>://agent/<id>`，同时带着该地址的存储视图），`BOUND_AGENT_ID` 是 metadata
+    // 里选中的档案（空串 ⇒ `agent/main`）。前者是会话身份，后者是主体归属，
+    // 两件事不能共用一个键——否则工具会拿实例 id 当授权主体。
     ctx.set(BOUND_AGENT_ID, world.bound_agent_id.to_string());
-    // 三个作用域 VDFS provider：存储一律经 provider，插件不再各自拼物理路径。
-    // 目录字符串仍是对外协议键（上方 WORKDIR / AGENT_DIR），但插件消费面换成 provider。
+    // 作用域存储一律经 `AGENT_KEY` / `work_store`：插件拿地址寻址，不再各自
+    // 拼物理路径，也不需要单独的「会话目录」键。
     let work_dir = (!world.workdir.is_empty()).then(|| Path::new(world.workdir));
-    symbio_providers::attach_scope_providers(&ctx, work_dir, world.agent_dir.map(Path::new));
+    symbio_providers::attach_scope_providers(
+        &ctx,
+        Some(symbio_providers::agent_home(
+            world.agent_id,
+            world.agent_dir.map(Path::new),
+            work_dir,
+        )),
+    );
     // 会话选中的沙箱 id 同址装配（裁决 B / ）：与 `workdir` / `agent_id` 同一来源
     // （会话 metadata）。沙箱插件在 gather 的 traverse 里按它绑定引擎；gather 后宿主
     // 经引擎的通用只读口解析出审批参数，再覆盖 `MODE` / `RISK_LEVEL`。

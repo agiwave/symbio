@@ -343,6 +343,7 @@ impl WorkerSupervisor {
             message.payload,
             message.metadata.as_object(),
         ));
+        symbio_providers::adopt_inbound_agent(context.as_ref());
         crate::runtime::attach_vdfs_protected_roots(context.as_ref(), &homedir);
         context.set(VDFS_CALLER, caller);
         root.clone()

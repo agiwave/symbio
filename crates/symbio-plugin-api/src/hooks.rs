@@ -6,7 +6,7 @@ use crate::routes::ROUTE_HOOK_FIRE;
 pub use symbio_platform::contract::hook::HookEvent;
 use symbio_platform::contract::hook::HookFireRequest;
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
-use symbio_platform::sdk::keys::AGENT_ID;
+use symbio_platform::sdk::agent::agent_id_in;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookOutput {
@@ -53,7 +53,7 @@ pub async fn fire_hook(
         None => return HookOutput::default(),
     };
 
-    let agent_id = ctx.get(AGENT_ID).unwrap_or_default();
+    let agent_id = agent_id_in(ctx.as_ref());
 
     let hook_ctx = ctx.fork();
     let _ = hook_ctx.set_payload(HookFireRequest {

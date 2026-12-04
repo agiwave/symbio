@@ -82,46 +82,15 @@ macro_rules! define_string_key {
     };
 }
 
-// 作用域 VDFS 键：值是进程内 trait object，无字符串 / JSON 形态，
-// 与 `PLUGIN_PARENT` 同一纪律（`WIRE = false`）。两个键把「目录字符串」换成
-// 「绑定作用域根的虚拟文件系统视图」——插件只经 route + vdfs 动作读写
-// （`payload_key()` 认动作、契约请求住 `crate::contract::vdfs_*`），
-// 不再各自 `Path::join` 物理路径；存储后端因此可替换（磁盘 / 内存 / 网络）。
-// `None` = 作用域不存在（没选工作区 / 无会话），是正常降级而非故障。
-macro_rules! define_vdfs_key {
-    ($struct_name:ident, $const_name:ident, $key_name:expr) => {
-        pub struct $struct_name;
-        impl SymbioKey for $struct_name {
-            type Value = Option<std::sync::Arc<dyn crate::kernel::plugin::Plugin>>;
-            const WIRE: bool = false;
-            fn name(&self) -> &'static str {
-                $key_name
-            }
-            fn parse(&self, _s: &str) -> Option<Self::Value> {
-                None
-            }
-            fn format(&self, _v: &Self::Value) -> String {
-                "vdfs_scope".to_string()
-            }
-        }
-        pub const $const_name: $struct_name = $struct_name;
-    };
-}
-
 define_string_key!(WorkdirKey, WORKDIR, "workdir");
+// **入站元数据字段**：外部（前端 / CLI / 网关）在 `metadata.agent_id` 里声明「这次
+// 请求属于哪个会话」。它只是信封字段，不是插件的会话身份——插件一律读 `AGENT_KEY`
+// （`<scheme>://agent/<id>`，自带地址与存储视图）。本键因此不从 `symbio_plugin_api`
+// 转出：外部协议保留，内部身份收敛。
 define_string_key!(AgentIdKey, AGENT_ID, "agent_id");
 // 绑定的 Agent 档案 id（metadata 的 `agent_id`；空串 = 无绑定 ⇒ `agent/main`）。
-// 与实例身份 `AGENT_ID` 分家：前者是主体归属，后者是目录 / 事实源身份。
+// 与实例身份（`AGENT_KEY` 的地址段）分家：前者是主体归属，后者是会话地址。
 define_string_key!(BoundAgentIdKey, BOUND_AGENT_ID, "bound_agent_id");
-// 会话级插件数据目录：由会话插件按自己的唯一存储布局解析，宿主随本轮基础
-// 上下文统一递给插件。能力插件只读这个目录存取自己的会话数据（记忆文件是首例），
-// **不得**拿它拼事实源路径或重新打开 WAL（ / FB-002）。
-define_string_key!(AgentDirKey, AGENT_DIR, "agent_dir");
-// 两个作用域存储视图：分别对应 agent_dir / work_dir。
-// 它们取代 WORKDIR / AGENT_DIR 在插件侧的消费面；后两者仍是对外协议键
-// （metadata / CLI / 前端头），只是插件不再拿它们拼物理路径。
-define_vdfs_key!(AgentVdfsKey, AGENT_VDFS, "agent_vdfs_provider");
-define_vdfs_key!(WorkspaceVdfsKey, WORKSPACE_VDFS, "workspace_vdfs_provider");
 
 /// VDFS 调用主体。只有宿主入口能写入，模型经元数据提供的同名字符串不会通过类型检查。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

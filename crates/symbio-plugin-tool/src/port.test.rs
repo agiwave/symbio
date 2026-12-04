@@ -808,7 +808,7 @@ async fn ctx_with_resume_tool(
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     static NEXT_AGENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let agent = NEXT_AGENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    req.set(AGENT_ID, format!("agent-test-{agent}"));
+    symbio_providers::attach_agent_identity(&req, &format!("agent-test-{agent}"));
     req.set(RISK_LEVEL, "low".to_string());
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
@@ -971,7 +971,10 @@ fn resume_call(
     let mut facts = vec![aliases_fact(aliases)];
     facts.extend(artifacts);
     facts.push(answer.clone());
-    let agent_id = ctx.get(AGENT_ID).expect("恢复夹具必须有会话");
+    let agent_id = symbio_plugin_api::agent_home_of(ctx.as_ref())
+        .expect("恢复夹具必须有会话")
+        .id()
+        .to_string();
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),
@@ -1280,7 +1283,7 @@ async fn identical_answer_ids_in_different_agents_resume_independently() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx_a, seen_a) = ctx_with_resume_tool(&parent).await;
     let (ctx_b, seen_b) = ctx_with_resume_tool(&parent).await;
-    ctx_b.set(AGENT_ID, "agent-2".to_string());
+    symbio_providers::attach_agent_identity(ctx_b.as_ref(), "agent-2");
     attach_resume_sandbox(
         &ctx_a,
         symbio_plugin_api::SandboxDecision {
@@ -2167,7 +2170,7 @@ async fn ctx_with_probes(
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
-    req.set(AGENT_ID, agent.to_string());
+    symbio_providers::attach_agent_identity(&req, agent);
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
     req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));

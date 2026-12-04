@@ -11,6 +11,7 @@ use super::*;
 use crate::kernel::capability::failure_kind;
 use crate::kernel::exec::{ExecAbortSignal, ExecEventSink};
 use crate::kernel::plugin::{PluginInvokeRequestExt, PluginSimpleRequest};
+use crate::sdk::agent::{AgentHome, AGENT_KEY};
 use crate::sdk::capability::port::{
     port_result, PortErrorClass, PortExecContext, PortExecutor, PortFactEmit, PortInput,
     PortOutcome,
@@ -20,7 +21,7 @@ use crate::sdk::collectors::{
     approval_policy_init_slot, approval_policy_publish, ApprovalEvaluation, ApprovalPolicy,
     ApprovalScopes,
 };
-use crate::sdk::keys::{AGENT_ID, SANDBOX_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{SANDBOX_ID, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_init_slot, sandbox_publish, SandboxDecision, SandboxFace};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -158,7 +159,13 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
 
 fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
-    ctx.set(AGENT_ID, agent_id.to_string());
+    // 会话地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
+    // 「只有地址、无视图」的绑定。
+    let addr = crate::sdk::vdfs::join_addr(
+        crate::sdk::address::VAP_SCHEME,
+        &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, agent_id),
+    );
+    ctx.set(AGENT_KEY, AgentHome::new(addr, None));
 }
 
 /// 端口执行上下文：与派发侧同形（ctx 是唯一被用到的字段）。

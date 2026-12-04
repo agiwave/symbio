@@ -74,7 +74,8 @@ pub(crate) use orchestrator::{plugin_rows, ring};
 #[cfg(feature = "embedding")]
 pub use embedding::unavailable_reason as embedding_unavailable_reason;
 pub use vdfs_service::{
-    agent_home_root, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,
+    adopt_inbound_agent, agent_home, agent_home_root, agent_home_with_work, agent_session_addr,
+    attach_agent_identity, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,
     id_of as vdfs_id_of, safe_segment as vdfs_safe_segment, DirVdfs, MemoryVdfs, ScopeDirVdfs,
     SingleFileVdfs, VdfsPack, VdfsUnpack,
 };

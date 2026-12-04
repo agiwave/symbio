@@ -20,9 +20,8 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     action_call, missing_caller, payload_as, port_result, CapabilityMeta, CapabilityRiskLevel,
-    ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
-    VdfsItem,
+    ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PortExecContext,
+    PortExecutor, PortInput, PortOutcome, VdfsContent, VdfsItem,
 };
 
 const MAX_RESULTS: usize = 1000;
@@ -30,7 +29,7 @@ const MAX_OUTPUT_BYTES: usize = 1_048_576;
 
 /// 递归列举作用域内的文件，返回相对地址（名字序、深度优先）。
 ///
-/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `WORKSPACE_VDFS` 的
+/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `work_store` 的
 /// `vdfs.list` 逐层展开（`ScopeDirVdfs` 只接受相对地址并做逃逸守卫）。复刻了
 /// `standard_filters(true)` 的两个关键语义——隐藏文件（`.` 开头）与
 /// `.gitignore`（每层可叠加，子目录优先）。排序固定为名字序，与原来的
@@ -587,7 +586,7 @@ impl ContentSearchTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let plugin = ctx.get(symbio_plugin_api::WORKSPACE_VDFS).flatten();
+        let plugin = symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store());
         let data = self.execute_inner(&args, plugin.as_ref(), &ctx).await?;
         Ok(serde_json::to_value(&data)?)
     }

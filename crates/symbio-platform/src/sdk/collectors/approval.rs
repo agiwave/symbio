@@ -12,12 +12,13 @@ use std::sync::Arc;
 
 use crate::kernel::capability::{CapabilityMeta, CapabilityRiskLevel};
 use crate::kernel::plugin::{PluginInvokeRequest, PluginInvokeRequestExt};
+use crate::sdk::agent::agent_id_in;
 use crate::sdk::capability::port::{
     AuthzVerdict, PortErrorClass, PortExecContext, PortExecutor, PortInput, PortOutcome, RESULT_KEY,
 };
 use crate::sdk::capability::{ApprovalGrant, ApprovalGrants, PolicyBinding};
 use crate::sdk::collectors::approval_policy::{approval_policy_of, ApprovalEvaluation};
-use crate::sdk::keys::{AGENT_ID, APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID};
+use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_of, SandboxFact};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -245,7 +246,10 @@ fn approval_gate_inner(
     // 一次性凭据只在此 mandatory pre-execution gate 消费一次。call/tool/args/agent/
     // profile version/expiry 全部由 SDK 原子校验；顶层 args.approved 在绑定比较中被忽略。
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let agent_id = ctx.get(AGENT_ID).filter(|value| !value.trim().is_empty());
+    let agent_id = {
+        let id = agent_id_in(ctx.as_ref());
+        (!id.trim().is_empty()).then_some(id)
+    };
     let policy_binding = (profile_version > 0).then(|| {
         PolicyBinding::new(
             ctx.get(SANDBOX_ID).unwrap_or_else(|| "legacy".to_string()),
@@ -308,7 +312,10 @@ fn approval_policy_gate(
     }
 
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
-    let agent_id = ctx.get(AGENT_ID).filter(|value| !value.trim().is_empty());
+    let agent_id = {
+        let id = agent_id_in(ctx.as_ref());
+        (!id.trim().is_empty()).then_some(id)
+    };
     let current_binding = policy.binding();
     let binding = evaluation
         .binding()

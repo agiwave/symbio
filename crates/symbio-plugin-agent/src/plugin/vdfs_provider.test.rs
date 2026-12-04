@@ -2111,7 +2111,7 @@ async fn expand_skeleton_rejects_malformed_params() {
 
 // ==================== 工具结果存档读段 ====================
 
-/// 写入端（`tool` 的 L0 守卫）把超限全文写进 `AGENT_VDFS` 根下的
+/// 写入端（`tool` 的 L0 守卫）把超限全文写进 `AGENT_KEY` 根下的
 /// `tool_archives/<file>`——其根就是本会话的 `agent_dir`。占位符印出的取回地址
 /// 经组合 VDFS 剥前缀后按 `<aid>/tool_archives/<file>` 路由到这里。本测试模拟写入
 /// 落点，验证会话地址面能读到**同一份物理文件**（取回链路不落空）。
@@ -2122,7 +2122,7 @@ async fn tool_archives_read_back_via_agent_address() {
     let s = Agent::new(id);
     p.save_agent(&s).await.unwrap();
 
-    // 模拟写入端：AGENT_VDFS 根 = agent_dir，相对地址 tool_archives/<file>
+    // 模拟写入端：AGENT_KEY 根 = agent_dir，相对地址 tool_archives/<file>
     let agent_dir = p
         .get_store()
         .await

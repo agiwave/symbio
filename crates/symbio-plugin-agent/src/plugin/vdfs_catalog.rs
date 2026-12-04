@@ -482,7 +482,7 @@ impl AgentPlugin {
     ///
     /// ## 为什么读段住在本插件
     ///
-    /// 写入端（`symbio-plugin-tool`）把全文写进 `AGENT_VDFS` 根下的
+    /// 写入端（`symbio-plugin-tool`）把全文写进 `AGENT_KEY` 根下的
     /// `tool_archives/<file>`，占位符印出的取回地址是会话地址面上的
     /// `<根>/agent/<aid>/tool_archives/<file>`（根名由 vdfs 插件静态声明、经运行期
     /// 数据取得）。组合 VDFS 剥掉虚拟前缀后按 `<aid>/tool_archives/<file>` 路由到

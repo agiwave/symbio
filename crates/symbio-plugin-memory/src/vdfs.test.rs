@@ -27,7 +27,14 @@ fn vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> Ctx {
     if let Some(w) = workdir {
         ctx.set(WORKDIR, w.to_string());
     }
-    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
+    symbio_providers::attach_scope_providers(
+        &*ctx,
+        Some(symbio_providers::agent_home(
+            "session",
+            agent_dir,
+            workdir.map(Path::new),
+        )),
+    );
     ctx
 }
 
@@ -37,7 +44,14 @@ fn manager_vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> Ctx {
     if let Some(w) = workdir {
         ctx.set(WORKDIR, w.to_string());
     }
-    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
+    symbio_providers::attach_scope_providers(
+        &*ctx,
+        Some(symbio_providers::agent_home(
+            "session",
+            agent_dir,
+            workdir.map(Path::new),
+        )),
+    );
     ctx
 }
 
@@ -504,7 +518,14 @@ async fn only_config_mutation_requires_a_manager() {
         if let Some(caller) = caller {
             host.set(VDFS_CALLER, caller);
         }
-        symbio_providers::attach_scope_providers(&*host, None, Some(tmp.path()));
+        symbio_providers::attach_scope_providers(
+            &*host,
+            Some(symbio_providers::agent_home(
+                "session",
+                Some(tmp.path()),
+                None,
+            )),
+        );
         let err = call::<vdfs_write::Response>(
             &p,
             &host,

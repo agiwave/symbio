@@ -24,7 +24,14 @@ fn ctx(
 ) -> (Arc<dyn PluginInvokeRequest>, Arc<DefaultToolVisitor>) {
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_scope_providers(&*ctx, workdir.map(Path::new), agent_dir);
+    symbio_providers::attach_scope_providers(
+        &*ctx,
+        Some(symbio_providers::agent_home(
+            "session",
+            agent_dir,
+            workdir.map(Path::new),
+        )),
+    );
     ctx.set(VDFS_PARENT_ADDR, parent_addr.to_string());
     let visitor = Arc::new(DefaultToolVisitor::new());
     ctx.set(
@@ -93,7 +100,7 @@ async fn sub_agent_instance_injects_its_own_memory() {
     let p = plugin_in(&agent_dir);
     std::fs::write(agent_dir.join(memory::MEMORY_FILE), "评审时先读测试。").unwrap();
 
-    // 子树实例的 AGENT_VDFS 根 = 该子智能体自己的目录（真实注入链里由 agent
+    // 子树实例的 AGENT_KEY 根 = 该子智能体自己的目录（真实注入链里由 agent
     // 插件的 `forward_to_sub_agent` 按 `AgentScope.root` 重挂），不是外层系统树
     // 目录——两者必须对齐，否则
     // provider 读的是外层 MEMORY.md，读不到刚写下的这份。

@@ -46,7 +46,7 @@ async fn fixture() -> tempfile::TempDir {
     dir
 }
 
-/// 用作用域插件包住临时目录，模拟宿主注入 `WORKSPACE_VDFS`。
+/// 用作用域插件包住临时目录，模拟宿主注入 `work_store`。
 fn provider_in(dir: &Path) -> Arc<dyn Plugin> {
     Arc::new(ScopeDirVdfs::at(dir.to_path_buf()))
 }
@@ -352,12 +352,16 @@ async fn no_window_returns_everything_without_note() {
 #[tokio::test]
 async fn result_carries_the_llm_visible_text_in_output() {
     use symbio_plugin_api::{
-        ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKSPACE_VDFS,
+        ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, AGENT_KEY,
     };
+    use symbio_providers::agent_home_with_work;
 
     let dir = fixture().await;
     let req = PluginSimpleRequest::new(None, None);
-    req.set(WORKSPACE_VDFS, Some(provider_in(dir.path())));
+    req.set(
+        AGENT_KEY,
+        agent_home_with_work("session", None, Some(provider_in(dir.path()))),
+    );
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);
 

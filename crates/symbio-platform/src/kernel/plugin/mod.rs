@@ -428,6 +428,10 @@ impl PluginSimpleRequest {
                 extensions.insert(k.clone(), value);
             }
         }
+        // 入站身份（`metadata.agent_id` → 会话地址）**不在这里展开**：地址的插件段
+        // 是部署身份，kernel 与 sdk 都不认识它（`V-003`）。metadata 里的原始字段已经
+        // 落进上面的扩展桶，宿主一侧读它、补 `AGENT_KEY`
+        // （`symbio_providers::adopt_inbound_agent`）。
         Self {
             envs: Arc::new(RwLock::new(HashMap::new())),
             extensions: Arc::new(RwLock::new(extensions)),

@@ -153,7 +153,7 @@ pub use symbio_platform::contract::event_bus::{
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-pub use symbio_platform::sdk::agent::{agent_perms_of, AgentScope, AGENT_PERMS};
+#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, agent_id_in, agent_perms_of, AgentHome, AgentScope, AGENT_KEY, AGENT_PERMS}; // 会话身份三键（id / 目录 / 视图）收成 AGENT_KEY 一键：转出块按净零行锁排布，不因合并而涨行
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,
@@ -165,9 +165,9 @@ pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, crea
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_DIR, AGENT_ID, AGENT_VDFS, BOUND_AGENT_ID, MODE, PRINCIPAL_SCHEDULER,
-    PRINCIPAL_USER, PROVIDER_ID, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID,
-    TOOL_NODE_ID, TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR, WORKSPACE_VDFS,
+    VdfsCaller, BOUND_AGENT_ID, MODE, PRINCIPAL_SCHEDULER, PRINCIPAL_USER, PROVIDER_ID,
+    REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ID, TOOL_CALL_ID, TOOL_NODE_ID, TRACE_ID, VDFS_CALLER,
+    VDFS_PARENT_ADDR, WORKDIR,
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};
 pub use symbio_platform::sdk::plugin::{

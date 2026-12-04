@@ -7,7 +7,6 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::{
     ActionRequest, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
 };
-use symbio_plugin_api::AGENT_ID;
 
 use crate::stats_reading::ViewerRequest;
 
@@ -16,7 +15,7 @@ pub(crate) fn require_sid(
     ctx: &Arc<dyn PluginInvokeRequest>,
     route: &str,
 ) -> Result<String, PluginError> {
-    let aid = ctx.get(AGENT_ID).unwrap_or_default();
+    let aid = symbio_plugin_api::agent_id_in(ctx.as_ref());
     if aid.is_empty() {
         return Err(PluginError::ValidationError(format!(
             "{route} 需要 metadata.agent_id"

@@ -8,7 +8,7 @@
 //! <根>/memory/AGENT.md     会话记忆（rw；物理文件 = {agent_dir}/MEMORY.md）
 //! ```
 //!
-//! 三者的作用域分别来自装配位置、`ctx[WORKDIR]` 与 `ctx[AGENT_DIR]`，
+//! 三者的作用域分别来自装配位置、`ctx[WORKDIR]` 与 `ctx[AGENT_KEY]`，
 //! 物理文件名统一 `MEMORY.md`机制一致、可预测。挂载名则各自点明作用域，
 //! 列表里不会撞名。三者都归本插件——稳定指令 `AGENTS.md` 归 `setting`，与本挂载点
 //! 无关。智能体 / 工作区两份地址不随会话变；会话那份跟着当前会话的作用域走。

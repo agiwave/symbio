@@ -33,7 +33,7 @@ use super::working::{WorkingState, WorkingTransition};
 /// ## 为什么**不存**发起者的请求上下文
 ///
 /// 消费者自己造一个干净上下文（只带目标会话 id 与工作目录），不复用发起者的
-/// `Arc<dyn PluginInvokeRequest>`：发起者的头里带着**它自己**的 `AGENT_ID`，而跨空间
+/// `Arc<dyn PluginInvokeRequest>`：发起者的头里带着**它自己**的 `AGENT_KEY`，而跨空间
 /// 写入（父会话 → 子智能体空间）时那个 id 与目标会话**不是同一个**——沿用它会
 /// 让消费者把消息投到发起者的会话上。工作目录因此单独存一份（它确实是本次请求的
 /// 信息，且不能从目标会话的 metadata 必然推出）。

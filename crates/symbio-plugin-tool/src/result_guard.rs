@@ -4,12 +4,12 @@
 //! 本模块在结果交回环**之前**按 token 预算裁剪：
 //!
 //! 1. 估算 token 数 ≤ 预算 → 原样返回；
-//! 2. 否则：把全文存档到**会话作用域**（`AGENT_VDFS` 下的 [`ARCHIVE_REL_DIR`]，
+//! 2. 否则：把全文存档到**会话作用域**（`AGENT_KEY` 下的 [`ARCHIVE_REL_DIR`]，
 //!    取回走会话地址面 `<根>/agent/<aid>/tool_archives/…`——根名由 vdfs 插件静态
 //!    声明、经运行期数据取得，不在此写字面量），并对正文做 **head/tail 摘要**
 //!    （保留前 60% + 后 40% 预算，尾部通常是结论/错误，更关键），中间插入占位说明。
 //!
-//! 存档不再由插件拿物理路径直写——调用方递来作用域插件句柄（`ctx[AGENT_VDFS]`
+//! 存档不再由插件拿物理路径直写——调用方递来作用域插件句柄（`ctx[AGENT_KEY]`
 //! 里绑定的存储 Plugin），本模块只认相对地址、以 vdfs 动作契约写入。这样后端换成
 //! 内存 / 网络存储时插件无感，也避免每个插件各拼一份物理路径。 把存档根从工作区
 //! 收窄到会话：会话私有数据不污染工作区根目录，滚动淘汰也不再跨会话互相挤掉。
@@ -37,7 +37,7 @@ pub const DEFAULT_TOKEN_CAP: usize = 8192;
 /// 每个会话的 L0 存档目录保留的最新文件数（防无限累积；超出按修改时间淘汰）。
 pub const ARCHIVE_KEEP: usize = 20;
 
-/// 存档目录在 `AGENT_VDFS` 下的相对地址。
+/// 存档目录在 `AGENT_KEY` 下的相对地址。
 ///
 /// 相对地址是 provider 的寻址键；印给模型的取回地址由 [`retrieval_address`] 在此
 /// 基础上补会话地址面前缀，两者指向同一物理文件。
@@ -167,8 +167,8 @@ fn omit_placeholder_prefix(omit: usize) -> String {
 
 /// 守卫工具结果：超过预算则存档 + head/tail 摘要，否则原样返回。
 ///
-/// `plugin`：会话作用域插件句柄（调用方从 `ctx[AGENT_VDFS]` 取，缺席降级
-/// `ctx[WORKSPACE_VDFS]`）；`ctx` 是本次执行的调用上下文（vdfs 子调用从它 fork，
+/// `plugin`：会话作用域插件句柄（调用方从 `ctx[AGENT_KEY]` 取，缺席降级
+/// `ctx[work_store]`）；`ctx` 是本次执行的调用上下文（vdfs 子调用从它 fork，
 /// 两者都缺席才表示没有可写作用域）。`agent_id`：仅用于生成占位符里的会话地址面
 /// 取回地址。插件缺席 → 不存档，占位符如实说明。
 pub async fn guard_result(

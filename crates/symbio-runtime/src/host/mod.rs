@@ -20,7 +20,7 @@ use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_platform::kernel::store::MemoryStore;
 use symbio_platform::sdk::capability::CAPABILITY_VISITOR;
-use symbio_platform::sdk::keys::{AGENT_DIR, AGENT_ID, PROVIDER_ID, WORKDIR};
+use symbio_platform::sdk::keys::{PROVIDER_ID, WORKDIR};
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_platform::sdk::plugin::TRAVERSE_AVAILABLE_TOOLS;
 use symbio_plugin_api::debt::{
@@ -106,16 +106,16 @@ impl Host {
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
         let gathered = self.gather(base, agent_id, provider).await?;
-        // 会话主体只从开面时唯一设置的 `AGENT_ID` 载体来。载体不在就显式失败，
-        // 不用 `principal_of(None)` 默认派生 `agent/main`；载体在但值为空 = 会话
-        // **确实没有绑定智能体**，其主体定义就是 `agent/main`（`principal_of` 的语义）。
+        // 会话主体只从开面时唯一设置的会话作用域（`AGENT_KEY`）来。载体不在就显式
+        // 失败，不用 `principal_of(None)` 默认派生 `agent/main`；载体在但地址段为空 =
+        // 会话**确实没有绑定智能体**，其主体定义就是 `agent/main`（`principal_of` 的语义）。
         let principal = {
-            let Some(agent_id) = gathered.ctx.get(symbio_plugin_api::AGENT_ID) else {
+            let Some(home) = symbio_plugin_api::agent_home_of(gathered.ctx.as_ref()) else {
                 return Err(
-                    "驱动缺少会话主体载体（AGENT_ID）；拒绝由缺失值派生 agent/main".to_string(),
+                    "驱动缺少会话主体载体（AGENT_KEY）；拒绝由缺失值派生 agent/main".to_string(),
                 );
             };
-            symbio_plugin_api::principal_of(Some(agent_id.trim()))
+            symbio_plugin_api::principal_of(Some(home.id().trim()))
         };
         let workdir = base.get(WORKDIR).unwrap_or_default();
         // 出口**同一句柄两处共持**：执行体经 `ExecEventSink::of(ctx)`（键 `EVENT_SINK`）
@@ -183,17 +183,19 @@ impl Host {
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
-        ctx.set(AGENT_ID, agent_id.to_string());
+        // 入站 base 可能只有 metadata 里的 id（没有宿主注入的会话作用域）：
+        // 这里补一个「只有地址、无存储视图」的身份，存储仍由下面的 attach 注入。
+        if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_id.trim().is_empty() {
+            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_id);
+        }
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
-        // 三个作用域 VDFS provider：gather 收集链与 drive 驱动链同址注入，
-        // 插件在 traverse 里读到的存储面与执行期一致。
-        let work_dir = (!workdir.is_empty()).then(|| PathBuf::from(&workdir));
-        let agent_dir = base.get(AGENT_DIR).map(PathBuf::from);
+        // 作用域存储：gather 收集链与 drive 驱动链同址注入，插件在 traverse 里读到的
+        // 存储面与执行期一致。会话作用域从 base **原样继承**（它已带地址与视图），
+        // 不在这里按 id 重建——否则子空间会在收集期丢掉自己的子树地址。
         symbio_providers::attach_scope_providers(
             ctx.as_ref(),
-            work_dir.as_deref(),
-            agent_dir.as_deref(),
+            symbio_plugin_api::agent_home_of(base.as_ref()),
         );
         if let Some(provider) = provider {
             ctx.set(PROVIDER_ID, provider.to_string());

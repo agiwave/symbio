@@ -30,8 +30,8 @@ use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     action_call, descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs,
     port_result, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginMessageWire, PortExecContext, PortExecutor, PortInput,
-    PortOutcome, SandboxFact, VdfsCaller, VdfsContent, VdfsNode, AGENT_ID,
+    PluginMessageWire, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFact,
+    VdfsCaller, VdfsContent, VdfsNode,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -59,7 +59,8 @@ impl HeartbeatTool {
     ) -> Vec<SandboxFact> {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("get");
         let mut facts = vec![SandboxFact::new("heartbeat_action", action)];
-        if let Some(agent_id) = ctx.get(AGENT_ID) {
+        let agent_id = symbio_plugin_api::agent_id_in(ctx.as_ref());
+        if !agent_id.is_empty() {
             facts.push(SandboxFact::new("agent_id", agent_id));
         }
         facts
@@ -127,12 +128,15 @@ impl HeartbeatTool {
             PluginError::InternalError("无法取得本作用域的 VDFS 视图".to_string())
         })?;
 
-        let agent_id = ctx
-            .get(AGENT_ID)
-            .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| {
-                PluginError::ValidationError("心跳设置需要会话上下文（agent_id）".to_string())
-            })?;
+        let agent_id = {
+            let id = symbio_plugin_api::agent_id_in(ctx.as_ref());
+            if id.trim().is_empty() {
+                return Err(PluginError::ValidationError(
+                    "心跳设置需要会话上下文（agent_id）".to_string(),
+                ));
+            }
+            id
+        };
         let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("get");
 
         let mut hb =

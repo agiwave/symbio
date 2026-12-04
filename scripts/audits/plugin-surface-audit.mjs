@@ -223,6 +223,11 @@ export const WHITELIST_BASELINE = 0
 // String）入 SDK 臂——§5.1 两条准入逐条过：不提能力名（中性机制词汇），消费方跨
 // agent（写入 metadata / DriveTarget）与 sandbox（traverse 里按 id 选档）两个插件。
 // 会话选项栏由 sandbox 插件贡献字段，前端零业务改动。裁决见 `003-design/058` 。
+// 会话身份三键（实例 id / 物理目录 / 会话视图）与工作区视图键收敛为一个 `AGENT_KEY`
+// （值 `AgentHome` = 会话地址 + 双视图），净 **−3**：新增 `AgentHome` / `AGENT_KEY` /
+// `agent_home_of` / `agent_id_in` 四条，退掉旧的 id / 目录 / 两个视图四条门面转出。
+// 地址即身份——插件不再分别取「id」「目录」「provider」；消费方跨 agent / memory /
+// setting / skill / tool / local / heartbeat / telegram 八个插件，远超 §5.1 两条准入。
 // 113 → 117（``）：`SandboxDecision` 让 sandbox 发布方与 tool 执行闸门交换同一次
 // 快照裁决；`ApprovalGrant` 让 tool 审批恢复与 collectors 执行闸门交换一次性凭据；
 // `VdfsCaller` / `VDFS_CALLER` 让宿主管理入口与模型执行链交换进程内可信主体。

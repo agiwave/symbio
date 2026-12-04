@@ -3,7 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`，见 `CONTRIBUTING.md`）：
 //! `result_guard.rs` 只保留生产代码，测试全部放本文件。
 //!
-//! 存档走 `AGENT_VDFS`（根 = 会话目录）：这里用 `ScopeDirVdfs` 绑一个临时根
+//! 存档走 `AGENT_KEY`（根 = 会话目录）：这里用 `ScopeDirVdfs` 绑一个临时根
 //! 模拟会话作用域，既验证虚拟地址（提示词里印的那条），也验证它确实落到存储根下。
 
 use super::*;

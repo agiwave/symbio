@@ -6,7 +6,7 @@
 //! |---|---|---|---|
 //! | 智能体自身（分形：随实例走） | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes` | `MemoryFile::write` / `MemoryFile::inject` | **拒绝** / **截断** + 告知地址 |
 //! | 工作区（会话作用域 `ctx[WORKDIR]`） | `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
-//! | 会话（`ctx[AGENT_DIR]`） | `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
+//! | 会话（`ctx[AGENT_KEY]`） | `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes` | 同上（同一份共享实现） | 同上 |
 //!
 //! 注入为什么比写入小得多：注入的正文**每一轮**都在烧上下文（4 KiB），
 //! 写入是一次性的（16 KiB，超出部分模型按地址 `vdfs_read` 取全文）。

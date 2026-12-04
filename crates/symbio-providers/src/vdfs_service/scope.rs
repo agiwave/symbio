@@ -1,5 +1,4 @@
-//! 作用域目录存储 —— 上下文两个作用域键（`WORKSPACE_VDFS` / `AGENT_VDFS`）的
-//! **当前磁盘后端**。
+//! 作用域目录存储 —— 上下文唯一作用域键（`AGENT_KEY`）的**当前磁盘后端**。
 //!
 //! `ScopeDirVdfs` 把一个固定目录当作 VDFS 子树根：调用方只给相对地址
 //! （`AGENTS.md`、`MEMORY.md`、`SKILL.md`…），本类型负责把地址落到根下，
@@ -10,7 +9,7 @@
 //! ## 为什么不放 vdfs 插件的 `physical.rs`
 //!
 //! 物理半的根随每次请求走 ctx 参数进来（`WORKDIR`）；作用域存储的根**绑在实例上**
-//! （`ctx[WORKSPACE_VDFS]` 里就带着它），两者生命周期与所有权不同，故独立实现，
+//! （`AGENT_KEY` 的值里就带着它），两者生命周期与所有权不同，故独立实现，
 //! 不复用那半边。
 //!
 //! ## 受控的物理根
@@ -409,61 +408,199 @@ impl Plugin for ScopeDirVdfs {
     }
 }
 
-/// 把两个作用域存储挂进请求 ctx（统一注入口）。
+/// 会话地址段的保留字：工作区挂在会话地址下的这一段（值归 `sdk::agent`）。
+pub use symbio_platform::sdk::agent::AGENT_WORK_SEGMENT as WORK_SEGMENT;
+
+/// 会话地址树：`<scheme>://<会话插件段>/<id>` 下的两个根。
 ///
-/// 传 `None` 表示该作用域不存在（没选工作区 / 无会话）——
-/// 插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
+/// - 根：会话自己的数据目录（记忆 / 存档 / 插件私有数据）；
+/// - `work/`：本会话选中的工作区（用户目录，`WORKDIR` 的物理根）。
+///
+/// 两者同属一个会话地址，按**首段**分流；工作区缺席（没选工作区）时 `work` 段
+/// 报 `NotFound`，其余照常——这与会话数据是否存在无关。
+pub struct AgentHomeVdfs {
+    home: Arc<ScopeDirVdfs>,
+    work: Option<Arc<dyn Plugin>>,
+}
+
+impl AgentHomeVdfs {
+    pub fn new(home: Arc<ScopeDirVdfs>, work: Option<Arc<dyn Plugin>>) -> Self {
+        Self { home, work }
+    }
+}
+
+#[async_trait]
+impl Plugin for AgentHomeVdfs {
+    fn meta(&self) -> PluginMeta {
+        PluginMeta::new("会话作用域", "会话作用域")
+    }
+
+    async fn route(
+        self: Arc<Self>,
+        path: String,
+        ctx: Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let rel = path.trim_start_matches('/');
+        let (seg, rest) = match rel.split_once('/') {
+            Some((seg, rest)) => (seg, rest),
+            None => (rel, ""),
+        };
+        if seg == WORK_SEGMENT {
+            let Some(work) = &self.work else {
+                return Err(PluginError::NotFound("本会话没有工作区".into()));
+            };
+            return work.clone().route(rest.to_string(), ctx).await;
+        }
+        // 根列表：把 `work` 作为一条合成目录条目暴露出来（可达性与 stat 一致）。
+        if rel.is_empty() && self.work.is_some() {
+            if let Some(vdfs_list::Request::ACTION_KEY) = ctx.payload_key().as_deref() {
+                let resp = self.home.clone().route(String::new(), ctx).await?;
+                let mut items: Vec<VdfsItem> = symbio_plugin_api::payload_as(resp)?;
+                items.push(VdfsItem::new(VdfsNode::dir(
+                    WORK_SEGMENT,
+                    "工作区",
+                    VdfsAccess::LIST_TRAVERSE,
+                )));
+                return respond(&items);
+            }
+        }
+        self.home.clone().route(path, ctx).await
+    }
+}
+
+/// 会话地址：`<scheme>://<会话插件段>/<id>`。
+///
+/// 插件段取**部署身份**（`PLUGIN_ID_AGENT`）——那是只有部署层认得的事实，所以
+/// 地址在这里生产、在 sdk 里只被装进 `AGENT_KEY`（`V-003`：sdk 臂不得依赖 deploy
+/// 臂）。全项目拼会话地址的地方都经这一个函数：段名换一次就够，别处不再写第二份。
+pub fn agent_session_addr(agent_id: &str) -> String {
+    symbio_platform::sdk::vdfs::join_addr(
+        symbio_platform::sdk::address::VAP_SCHEME,
+        &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, agent_id),
+    )
+}
+
+/// 会话作用域：地址 + 存储视图（`AGENT_KEY` 的值）。
+///
+/// 地址是身份（`<scheme>://<会话插件段>/<id>`），存储视图是该地址上的可寻址面——会话数据在根，
+/// 工作区在 `work/` 段。两者都没有时视图为空（无会话作用域）；地址仍然成立，
+/// 调用方据此报「没有这一层」。
+pub fn agent_home(
+    agent_id: &str,
+    agent_dir: Option<&Path>,
+    work_dir: Option<&Path>,
+) -> symbio_plugin_api::AgentHome {
+    let work = work_dir.map(|p| Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as Arc<dyn Plugin>);
+    agent_home_with_work(agent_id, agent_dir, work)
+}
+
+/// 同 [`agent_home`]，但工作区给的是**已建好的视图**——子会话切身份时复用它，
+/// 不必知道工作区的物理路径（工作区属于外层会话，数据目录属于子会话）。
+pub fn agent_home_with_work(
+    agent_id: &str,
+    agent_dir: Option<&Path>,
+    work: Option<Arc<dyn Plugin>>,
+) -> symbio_plugin_api::AgentHome {
+    // 地址树里的 `work/` 段与 `work` 视图共用同一个工作区根：树内的段只做转发，
+    // 不重复建第二个 ScopeDirVdfs（两份会各自持有一个根，改一处另一处看不见）。
+    let tree_work = work.clone();
+    let store = agent_dir.map(|dir| {
+        Arc::new(AgentHomeVdfs::new(
+            Arc::new(ScopeDirVdfs::at(dir.to_path_buf())),
+            tree_work,
+        )) as Arc<dyn Plugin>
+    });
+    symbio_plugin_api::AgentHome::with_work(agent_session_addr(agent_id), store, work)
+}
+
+/// 只绑身份的会话作用域：**地址 + 空视图**，用于「入站请求只声明了 `agent_id`」的场合。
+///
+/// 与 [`attach_scope_providers`] 是同一条注入通道的薄壳：身份绑好之后，存储仍由
+/// 宿主在驱动 / 收集时按真实目录补（`attach_scope_providers` / `attach_round_providers`）。
+/// 消费方不必知道地址怎么拼——那是本模块 [`agent_session_addr`] 的事。
+pub fn attach_agent_identity(
+    ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
+    agent_id: &str,
+) {
+    attach_scope_providers(ctx, Some(agent_home(agent_id, None, None)));
+}
+
+/// 入站身份展开：线路 `metadata` 只声明 `agent_id`，地址由**部署层**补上。
+///
+/// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的会话键、
+/// 还得认识部署身份，`V-003` 两条都占）。入站上下文只有宿主会造，展开因此归宿主
+/// 一侧：已有绑定就什么都不做（子树 ctx 的地址优先），没有才补地址 + 空视图。
+pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest) {
+    if ctx.get(symbio_plugin_api::AGENT_KEY).is_some() {
+        return;
+    }
+    let Some(agent_id) = ctx.get(symbio_platform::sdk::keys::AGENT_ID) else {
+        return;
+    };
+    if agent_id.trim().is_empty() {
+        return;
+    }
+    attach_agent_identity(ctx, &agent_id);
+}
+
+/// 把作用域存储挂进请求 ctx（统一注入口）。
+///
+/// 会话作用域只挂一个键（`AGENT_KEY`）：值里既有地址又有存储视图（会话数据 + `work/`
+/// 工作区），调用方不再分别取「目录」「provider」「工作区视图」。`None` 表示该作用域
+/// 不存在（没选会话）——插件读到 `None` 即降级，语义等同 `MemoryFile::absent`。
 ///
 /// 所有注入点（宿主 drive / gather、agent 开轮收集）都走这一个函数，
 /// 避免各自拼存储形态而漂移。
 pub fn attach_scope_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
-    work_dir: Option<&Path>,
-    agent_dir: Option<&Path>,
+    agent: Option<symbio_plugin_api::AgentHome>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
-    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
-
-    let mk = |dir: Option<&Path>| -> Option<std::sync::Arc<dyn symbio_platform::kernel::plugin::Plugin>> {
-        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as _)
-    };
-    ctx.set(WORKSPACE_VDFS, mk(work_dir));
-    ctx.set(AGENT_VDFS, mk(agent_dir));
+    if let Some(agent) = agent {
+        ctx.set(symbio_plugin_api::AGENT_KEY, agent);
+    }
 }
 
-/// 会话开轮时的作用域注入：**保留 `AGENT_VDFS` 的既有绑定**，只按本会话重挂
-/// `WORKSPACE_VDFS` / `AGENT_VDFS`。
+/// 会话开轮时的作用域注入：**保留 `AGENT_KEY` 的既有绑定**。
 ///
-/// 为什么不能复用 [`attach_scope_providers`]：开轮 ctx 可能已经是**子树 ctx**——
-/// 子会话的收件箱是经 `agent/<id>/agent/<aid>/inbox` 下钻写入的，owner 插件在
-/// VDFS 下钻 / 子智能体转发时已按 `AgentScope.root` 把该子树的 `AGENT_VDFS` 重挂到
-/// `{homedir}/agent/<id>`（人格 / 记忆属于那个子智能体）。若再用 `agent_home_root()`
-/// （`{homedir}`）覆盖，系统树人格就会顶掉子智能体人格：T15 现场是子空间开出的轮次
-/// 注入了顶层 `AGENTS.md`，而不是「评审子智能体」的。
+/// 为什么不能直接覆盖会话作用域：开轮 ctx 可能已经是**子树 ctx**——子会话的
+/// 收件箱是经 `agent/<id>/agent/<aid>/inbox` 下钻写入的，owner 插件在下钻 / 子智能体
+/// 转发时已把该子树的 `AGENT_KEY` 重挂到 `<scheme>://agent/<子 id>`（人格 / 记忆属于那个
+/// 子智能体）。若再用本会话的地址覆盖，系统树人格就会顶掉子智能体人格：T15 现场是
+/// 子空间开出的轮次注入了顶层 `AGENTS.md`，而不是「评审子智能体」的。
 ///
-/// 顶层会话（ctx 由宿主注入，未下钻）的 `AGENT_VDFS` 本来就是 `agent_home_root()`，
-/// 保留它同样正确。因此这里不碰 agent 作用域，把主动权留给上层插件。
+/// 顶层会话（ctx 由宿主注入，未下钻）的 `AGENT_KEY` 本来就是本会话地址，保留它
+/// 同样正确。因此这里只在**没有绑定**时补一份，把主动权留给上层插件。
 pub fn attach_round_providers(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
-    work_dir: Option<&Path>,
-    agent_dir: Option<&Path>,
+    agent: Option<symbio_plugin_api::AgentHome>,
 ) {
     use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
-    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
-
-    let mk = |dir: Option<&Path>| -> Option<std::sync::Arc<dyn symbio_platform::kernel::plugin::Plugin>> {
-        dir.map(|p| std::sync::Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as _)
-    };
-    ctx.set(WORKSPACE_VDFS, mk(work_dir));
-    ctx.set(AGENT_VDFS, mk(agent_dir));
+    let Some(agent) = agent else { return };
+    match ctx.get(symbio_plugin_api::AGENT_KEY) {
+        // 已有绑定（子树 ctx）：地址与存储视图保留，只按本次开轮重挂工作区。
+        Some(home) => {
+            if home.work_store().is_none() && agent.work_store().is_some() {
+                ctx.set(
+                    symbio_plugin_api::AGENT_KEY,
+                    symbio_plugin_api::AgentHome::with_work(
+                        home.addr(),
+                        home.store(),
+                        agent.work_store(),
+                    ),
+                );
+            }
+        }
+        None => ctx.set(symbio_plugin_api::AGENT_KEY, agent),
+    }
 }
 
-/// 系统智能体根目录（`{homedir}`）——系统树 `AGENT_VDFS` 的绑定根。
+/// 系统智能体根目录（`{homedir}`）——系统树 `AGENT_KEY` 的绑定根。
 ///
-/// 系统树的 `memory` 实例经 `AGENT_VDFS` 读写 `{homedir}/AGENTS.md`（系统智能体
+/// 系统树的 `memory` 实例经 `AGENT_KEY` 读写 `{homedir}/AGENTS.md`（系统智能体
 /// 自身记忆）。**不是** `{homedir}/agent/<id>`：那是「选中的子智能体」目录，
 /// 由 owner 插件在转发时按 `AgentScope.root` 重挂到子树 ctx
-/// （子树 ctx 的 `AGENT_VDFS` 才指向它）。宿主与会话开轮的注入点与 `agent_id`
+/// （子树 ctx 的 `AGENT_KEY` 才指向它）。宿主与会话开轮的注入点与 `agent_id`
 /// 无关——把选中 id 的目录当根会让系统树去读子智能体的记忆（T39 回归）。
 /// `homedir` 取 `SYMBIO_HOMEDIR`，缺省 `~/.symbio`。
 pub fn agent_home_root() -> Option<PathBuf> {

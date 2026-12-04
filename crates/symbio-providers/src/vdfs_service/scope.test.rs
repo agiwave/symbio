@@ -144,28 +144,39 @@ async fn binary_files_roundtrip_as_base64() {
 /// 开轮注入不得覆盖上层已重挂的 agent 作用域（T15：子空间会话要读自己的 AGENTS.md）
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
-    use symbio_platform::sdk::keys::{AGENT_VDFS, WORKSPACE_VDFS};
+    use super::agent_session_addr;
+    use symbio_platform::sdk::agent::{AgentHome, AGENT_KEY};
 
     let work_dir = tempfile::tempdir().unwrap();
     let agent_dir = tempfile::tempdir().unwrap();
     std::fs::write(agent_dir.path().join("AGENTS.md"), "评审子智能体").unwrap();
 
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    // 模拟 owner 插件在子树 ctx 上按 AgentScope.root 重挂的那一份
-    // （值类型 = 作用域键的 `Option<Arc<dyn Plugin>>`，与 `attach_scope_providers` 同形）
+    // 模拟 owner 插件在子树 ctx 上按子智能体目录重挂的那一份（地址 = 子智能体）。
     let sub_scoped: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(agent_dir.path().to_path_buf()));
-    ctx.set(AGENT_VDFS, Some(sub_scoped));
+    ctx.set(
+        AGENT_KEY,
+        AgentHome::new(agent_session_addr("child"), Some(sub_scoped)),
+    );
 
-    attach_round_providers(&*ctx, Some(work_dir.path()), Some(agent_dir.path()));
+    attach_round_providers(
+        &*ctx,
+        Some(agent_home(
+            "main",
+            Some(agent_dir.path()),
+            Some(work_dir.path()),
+        )),
+    );
 
-    // agent 层仍是子智能体目录，而不是被 agent_home_root() 顶回 {}
-    let kept = ctx.get(AGENT_VDFS).flatten().unwrap();
-    let read = call::<VdfsContent>(kept, "AGENTS.md", vdfs_read::ACTION_KEY)
+    // agent 层仍是子智能体地址与目录，而不是被本会话顶回
+    let kept = ctx.get(AGENT_KEY).unwrap();
+    assert_eq!(kept.id(), "child");
+    let store = kept.store().unwrap();
+    let read = call::<VdfsContent>(store, "AGENTS.md", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(read.text.as_deref(), Some("评审子智能体"));
 
-    // 另外两层按本次开轮参数重挂
-    assert!(ctx.get(WORKSPACE_VDFS).flatten().is_some());
-    assert!(ctx.get(AGENT_VDFS).flatten().is_some());
+    // 工作区按本次开轮参数补上（地址树里的 `work/` 段与 `work` 视图同源）
+    assert!(kept.work_store().is_some());
 }

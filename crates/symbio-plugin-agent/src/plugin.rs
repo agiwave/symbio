@@ -457,6 +457,26 @@ impl AgentPlugin {
     ///
     /// 实现在收敛手柄上（它与这里共用**同一个** `OnceCell`，见
     /// [`super::store::resolve_store`]）——插件这里只是门面，不是第二个初始化路径。
+    /// 把一份上下文重挂到**指定会话**：会话数据根换成该会话目录，工作区沿用外层。
+    ///
+    /// 子会话开轮（收件箱 / 消息写口）用它：`AGENT_KEY` 必须是**子会话自己的地址**，
+    /// 否则子插件的记忆 / 存档会落到外层会话目录里。工作区不随会话切换——它是用户
+    /// 选中的那一份，子会话共享。
+    pub(crate) async fn scoped_home(
+        &self,
+        base: &Arc<dyn PluginInvokeRequest>,
+        agent_id: &str,
+    ) -> Option<symbio_plugin_api::AgentHome> {
+        let store = self.get_store().await.ok()?;
+        let dir = store.agent_dir(agent_id);
+        let work = symbio_plugin_api::agent_home_of(base.as_ref()).and_then(|h| h.work_store());
+        Some(symbio_providers::agent_home_with_work(
+            agent_id,
+            dir.as_deref(),
+            work,
+        ))
+    }
+
     pub(crate) async fn get_store(&self) -> Result<Arc<AgentStore>, PluginError> {
         self.convergence.get_store().await
     }
@@ -716,7 +736,7 @@ impl Plugin for AgentPlugin {
             .await;
 
             // 三层文件记忆（智能体 / 工作区 / 会话）归 memory 插件：
-            // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_DIR`，
+            // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_KEY`，
             // 不认识记忆文件，也不再注册 `agent-memory` 段。
             // 首响的运行时债表（`agent.opening`）：装载期只挂「这一族归谁申报」，
             // 每轮 `rows()` 现算是否欠首响（开关读当轮 `agent.config`）。

@@ -11,7 +11,7 @@ use symbio_plugin_api::PLUGIN_ID_SKILL;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, AGENT_VDFS, TRAVERSE_AVAILABLE_TOOLS, WORKSPACE_VDFS,
+    PluginPayload, TRAVERSE_AVAILABLE_TOOLS,
 };
 use tokio::sync::RwLock;
 
@@ -113,8 +113,9 @@ impl SkillPlugin {
         };
         let work_path = workdir.as_ref().map(Path::new);
         let scope_root = self.dir.dir().parent().map(Path::to_path_buf);
-        let agent_vdfs = ctx.get(AGENT_VDFS).flatten();
-        let workspace_vdfs = ctx.get(WORKSPACE_VDFS).flatten();
+        let agent_vdfs = symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.store());
+        let workspace_vdfs =
+            symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store());
 
         // **本插件自己的目录**是第一来源（其后才是配置里的 `skill_dirs`）。
         // 于是子 Agent 的 skill 实例自包含——技能就放在 `<agent dir>/skill/` 下，

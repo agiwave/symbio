@@ -18,7 +18,7 @@ use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
 use symbio_plugin_api::{
     ExecAbortSignal, ExecEventSink, ExecTranscriptWriter, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, AGENT_ID, BOUND_AGENT_ID,
+    PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, BOUND_AGENT_ID,
     CAPABILITY_VISITOR, PORT_BINDINGS, WORKDIR,
 };
 use tokio::sync::mpsc;
@@ -711,7 +711,7 @@ fn exec_ctx(
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
     call.set(BOUND_AGENT_ID, principal.to_string());
-    call.set(AGENT_ID, holder.to_string());
+    symbio_providers::attach_agent_identity(call.as_ref(), holder);
     call
 }
 

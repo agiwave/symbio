@@ -8,7 +8,7 @@
 //!
 //! 索引是**派生数据**，必须随时跟得上磁盘。三条机制叠在一起：
 //!
-//! 1. **每次调用都做一次文件集指纹扫描**（经 `WORKSPACE_VDFS` 递归 `vdfs.list` 全部候选
+//! 1. **每次调用都做一次文件集指纹扫描**（经 `work_store` 递归 `vdfs.list` 全部候选
 //!    文件，几百个文件 ≈ 毫秒级），与上次索引比对；文件集（相对路径 + `updated_at`
 //!    + 字节数）完全一致就直接复用，一次嵌入都不做。
 //! 2. **有差异时只重嵌改动过的文件**：未变文件的块原样搬过来，新增/改动的文件重新
@@ -51,7 +51,7 @@ use symbio_plugin_api::{
     action_call, creator_create_object, missing_caller, payload_as, port_result, CapabilityMeta,
     CapabilityRiskLevel, ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
-    VdfsItem, VdfsNode, EMBEDDING_LOCAL, WORKSPACE_VDFS,
+    VdfsItem, VdfsNode, EMBEDDING_LOCAL,
 };
 
 const CHUNK_LINES: usize = 40;
@@ -203,7 +203,7 @@ fn cache() -> &'static tokio::sync::Mutex<HashMap<String, Arc<CodeIndex>>> {
 
 /// 诊断/检索工具：语义代码检索
 ///
-/// **不持策略**：检索根恒为 `WORKSPACE_VDFS` 作用域（索引建在它里面、
+/// **不持策略**：检索根恒为 `work_store` 作用域（索引建在它里面、
 /// `keyword_search` 也从它出发），入参 `path` 只是对**已经落在工作区内的结果**做子串过滤
 /// （见 `execute_inner` 尾部的 `retain`），不参与任何一次读 ⇒ 不存在可校验的
 /// 越界读。按 `content_search` 那样补一次 `is_path_allowed_for_read` 会得到一段
@@ -335,7 +335,7 @@ fn is_source_file(p: &Path) -> bool {
 
 /// 递归列举作用域内的源码文件（VDFS 相对地址，名字序，深度优先）。
 ///
-/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `WORKSPACE_VDFS` 的 `vdfs.list`
+/// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `work_store` 的 `vdfs.list`
 /// 逐层展开（逃逸守卫在作用域插件的 `resolve` / `guard_read` 里）。复刻了原来
 /// 两处关键语义——`standard_filters(true)` 的隐藏文件 / `.gitignore`（每层可
 /// 叠加，子目录优先）与 `filter_entry` 的非源码大目录跳过。名字序钉死，保证
@@ -1042,9 +1042,11 @@ impl CodebaseSearchTool {
                 "Empty workdir in context".to_string(),
             ));
         }
-        let plugin = ctx.get(WORKSPACE_VDFS).flatten().ok_or_else(|| {
-            PluginError::ValidationError("当前上下文没有工作区作用域，无法检索代码库".into())
-        })?;
+        let plugin = symbio_plugin_api::agent_home_of(ctx.as_ref())
+            .and_then(|h| h.work_store())
+            .ok_or_else(|| {
+                PluginError::ValidationError("当前上下文没有工作区作用域，无法检索代码库".into())
+            })?;
         let data = self.execute_inner(&args, &cache_key, &plugin, &ctx).await?;
         Ok(serde_json::to_value(&data)?)
     }

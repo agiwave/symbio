@@ -22,7 +22,10 @@ fn ctx_with(
     }
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_scope_providers(&*ctx, work_dir, agent_dir);
+    symbio_providers::attach_scope_providers(
+        &*ctx,
+        Some(symbio_providers::agent_home("session", agent_dir, work_dir)),
+    );
     ctx
 }
 

@@ -23,11 +23,11 @@
 //!                                                  ├─ web     : 搜索/抓取
 //!                                                  ├─ mcp     : 外部 MCP 工具
 //!                                                  ├─ skill   : 技能
-//!                                                  └─ agent   : 仅当 ctx[AGENT_ID] 存在时贡献
+//!                                                  └─ agent   : 仅当 ctx[AGENT_KEY] 存在时贡献
 //!                                                               （身份/认知/子智能体）
 //! ```
 //!
-//! agent 是否贡献工具完全由 `ctx[AGENT_ID]` 决定——**不选择 agent 的会话照常运行**，
+//! agent 是否贡献工具完全由 `ctx[AGENT_KEY]`（会话地址）决定——**不选择 agent 的会话照常运行**，
 //! 只是没有智能体相关的工具与人格。
 //!
 //! ## 为什么放在 agent 插件
@@ -58,10 +58,10 @@ use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 ///
 /// 调用方需在 `ctx` 中预先设置好各插件判定所需的上下文键：
 /// - `WORKDIR`（可选）：工作目录，决定 local / skill / agent 的作用域
-/// - `AGENT_ID`：会话标识
+/// - `AGENT_KEY`：会话地址（含 id 段与存储视图）
 ///
 /// `agent_scope`（可选）：会话绑定的智能体作用域。收集器把它设成通用的
-/// `AGENT_ID` 键——由 **子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树；
+/// `AGENT_KEY` 键——由 **子智能体插件自己**决定要不要按 `agent/<id>/…` 展开子树；
 /// 收集器不认识任何具体段名。缺省（`None` 或空串）时 子智能体插件不贡献任何工具。
 ///
 /// ## 语义

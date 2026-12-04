@@ -6,7 +6,6 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node::NodeRole;
 use symbio_platform::kernel::event::Event;
 use symbio_plugin_api::routes::ROUTE_COMPOSE_WORDING;
-use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::{
     ComposeRequest, PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict, WordingReply,
 };
@@ -25,7 +24,9 @@ pub(crate) async fn compose_wording(
     verdict: Verdict,
     snapshot: RunSnapshot,
 ) -> Option<WordingReply> {
-    let agent_id = ctx.get(AGENT_ID)?;
+    let agent_id = symbio_plugin_api::agent_home_of(ctx.as_ref())?
+        .id()
+        .to_string();
     let request = ComposeRequest {
         agent_id: agent_id.clone(),
         verdict,

@@ -30,7 +30,6 @@ use symbio_plugin_api::events::{
 use symbio_plugin_api::retrieval::{retrieve_all, RetrievalRequest};
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::ProjectToolsRequest;
-use symbio_plugin_api::AGENT_ID;
 use symbio_plugin_api::PRINCIPAL_USER;
 
 pub(crate) struct PreparedExecutionContext {
@@ -239,26 +238,24 @@ impl AgentPlugin {
         // 作用域按**会话自己的绑定**展开（metadata.agent_id）：收集器只把它当通用的
         // agent 作用域键递下去，子智能体插件自行把子树 prompt rows / 工具加前缀。
         let agent_scope = store.agent_agent_scope(agent_id);
-        // 会话级数据目录：会话存储布局的唯一 owner 是本插件，收集期把目录
-        // 按**值**递上请求 ctx（memory 的会话记忆据此落位）。
+        // 会话级数据目录：会话存储布局的唯一 owner 是本插件，收集期把**作用域**
+        // 按值递上请求 ctx（memory 的会话记忆据此落位）。地址是身份，目录只在
+        // 本插件内部用来构造视图——不再作为独立键递给别的插件。
         let agent_dir = store.agent_dir(agent_id);
-        if let Some(dir) = &agent_dir {
-            round_ctx.set(
-                symbio_plugin_api::AGENT_DIR,
-                dir.to_string_lossy().into_owned(),
-            );
-        }
         // 作用域 VDFS provider：在真实能力收集前挂上工作区 / 会话两层。
-        // `AGENT_VDFS` 不由本处决定——保留 ctx 的既有绑定。
+        // 会话作用域只在 ctx 还没有绑定时补一份——子空间开轮时 ctx 可能已经被
+        // 子智能体插件重挂到该子智能体地址，这里不能覆盖，否则子会话会注入顶层的
+        // 人格而不是自己的（T15）。
         let work_dir = ctx
             .get(symbio_plugin_api::WORKDIR)
             .map(std::path::PathBuf::from);
-        // 子空间开轮时 ctx 可能已经被子智能体插件重挂 `AGENT_VDFS` 到该子智能体目录，
-        // 这里不能覆盖，否则子会话会注入顶层人格而不是自己的（T15）。
         symbio_providers::attach_round_providers(
             round_ctx.as_ref(),
-            work_dir.as_deref(),
-            agent_dir.as_deref(),
+            Some(symbio_providers::agent_home(
+                agent_id,
+                agent_dir.as_deref(),
+                work_dir.as_deref(),
+            )),
         );
         let manager = crate::capabilities::collect_capabilities(
             self.get_parent().as_ref(),
@@ -463,7 +460,7 @@ impl AgentPlugin {
             .await;
         let next_ctx = self.get_parent().map(|_| {
             let ctx = host.fork();
-            ctx.set(AGENT_ID, agent_id.to_string());
+            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_id);
             ctx.set(FACT_SOURCE, Arc::clone(&source));
             ctx
         });

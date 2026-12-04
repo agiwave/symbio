@@ -19,7 +19,7 @@
 //! |---|---|---|---|
 //! | 智能体自身 | `{agent_dir}/MEMORY.md` | **装配**（本插件目录的父目录，分形） | `MEMORY.md` |
 //! | 工作区 | `{work_dir}/MEMORY.md` | **会话**（`ctx[WORKDIR]`，可选） | `WORKSPACE.md` |
-//! | 会话 | `{agent_dir}/MEMORY.md` | **会话**（`ctx[AGENT_DIR]`，可选） | `AGENT.md` |
+//! | 会话 | `{agent_dir}/MEMORY.md` | **会话**（`ctx[AGENT_KEY]`，可选） | `AGENT.md` |
 //!
 //! 工作区腿的闸门（没选工作区 → 无作用域；`workspace_enabled` 关 → 不注入）在
 //! [`Self::workspace_store_of`] / [`Self::contribute_workspace_prompt`] 两处收口；
@@ -44,8 +44,7 @@ use symbio_plugin_api::PLUGIN_ID_MEMORY;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, AGENT_VDFS, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
-    WORKSPACE_VDFS,
+    PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, DetailSection};
 use tokio::sync::RwLock;
@@ -167,12 +166,12 @@ impl MemoryPlugin {
 
     /// 依生效配置构造**智能体记忆**门面（两道闸门在此注入，调用点不必各自判断）。
     ///
-    /// 作用域来自 `ctx[AGENT_VDFS]`（作用域插件缺失 = 无此层），
-    /// 不再由插件目录反推物理路径。
+    /// 作用域来自 `ctx[AGENT_KEY]`（会话作用域缺失 / 无目录 = 无此层），
+    /// 不再由插件目录反推物理路径，也不再单独持有「会话目录」键。
     pub(crate) async fn store(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> MemoryFile {
         let cfg = self.config.read().await;
         memory::store(
-            ctx.get(AGENT_VDFS).flatten(),
+            symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.store()),
             ctx.clone(),
             cfg.effective_memory_max_bytes(),
             cfg.effective_memory_inject_bytes(),
@@ -181,7 +180,7 @@ impl MemoryPlugin {
 
     /// 由请求上下文 + 生效配置构造**工作区记忆**门面。
     ///
-    /// **作用域闸门**（`ctx[WORKSPACE_VDFS]` 缺失 → 无作用域）与**两道容量闸门**
+    /// **作用域闸门**（会话没有工作区视图 → 无作用域）与**两道容量闸门**
     /// 都在这一处注入，因此调用点不必各自判断。
     pub(crate) async fn workspace_store_of(
         &self,
@@ -189,7 +188,7 @@ impl MemoryPlugin {
     ) -> MemoryFile {
         let cfg = self.config.read().await;
         workspace::store(
-            ctx.get(WORKSPACE_VDFS).flatten(),
+            symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store()),
             ctx.clone(),
             cfg.effective_workspace_max_bytes(),
             cfg.effective_workspace_inject_bytes(),

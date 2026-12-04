@@ -10,7 +10,7 @@ use std::sync::Arc;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, ExecEnv, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, AGENT_ID, BOUND_AGENT_ID, WORKDIR,
+    PortExecutor, PortInput, PortOutcome, BOUND_AGENT_ID, WORKDIR,
 };
 use tokio::sync::{OnceCell, RwLock};
 
@@ -184,7 +184,7 @@ impl TodoWriteTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let agent = ctx.get(AGENT_ID).unwrap_or_default();
+        let agent = symbio_plugin_api::agent_id_in(ctx.as_ref());
         let wd = ctx.get(WORKDIR).unwrap_or_default();
         let aid = ctx.get(BOUND_AGENT_ID).unwrap_or_default();
         let key = if agent.is_empty() {
