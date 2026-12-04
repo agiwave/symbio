@@ -127,3 +127,33 @@ fn running_round_receives_new_messages_as_appendable_context() {
     assert!(text.contains("[m5] 另一个智能体（agents/other）：我也补充一句"));
     assert!(text.contains("继续调用 chat_send"));
 }
+
+#[test]
+fn roster_carries_member_capabilities_and_multi_room_guidance() {
+    let user = message("m1", 1, "users/me", "用户", "谁来接手");
+    let mut snapshot = snapshot(vec![user]);
+    snapshot.members = vec![
+        member("users/me", "用户"),
+        serde_json::json!({
+            "principal": { "id": "agents/assistant", "title": "助手" },
+            "description": "负责代码审查"
+        }),
+        serde_json::json!({
+            "principal": { "id": "agents/writer", "title": "写手" },
+            "description": "负责撰写文档"
+        }),
+    ];
+    let agent = agent("你是助手");
+
+    let system = build_prompt(&agent, "room-1", &snapshot, 0);
+    let delivery = build_delivery(&agent, "room-1", &snapshot, 0);
+
+    // 成员简介让智能体知道「谁能做什么」，而不是只看到名字。
+    assert!(system.contains("agents/writer（写手，智能体：负责撰写文档）"));
+    // 多智能体协作判据：先看点名，再决定是否接手。
+    assert!(system.contains("点名了别的智能体就让它接"));
+    assert!(system.contains("需要别人协助时用 mentions 点名"));
+    // 多群聊语义：消息按房间独立送达到这一轮。
+    assert!(system.contains("每个群聊的消息分成独立轮次送达"));
+    assert!(delivery.contains("那些房间的消息会各自单独送达"));
+}

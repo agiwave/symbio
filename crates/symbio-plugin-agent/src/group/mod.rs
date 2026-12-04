@@ -862,7 +862,16 @@ fn build_prompt(
         } else {
             ""
         };
-        roster.push(format!("- {id}（{title}{tag}）"));
+        // 成员简介是「这个成员能做什么」的唯一来源：缺了它，多智能体房间里
+        // 只能凭名字猜谁适合接手，协作退化成所有人重复回答同一条消息。
+        let description = member
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| format!("：{}", value.chars().take(200).collect::<String>()))
+            .unwrap_or_default();
+        roster.push(format!("- {id}（{title}{tag}{description}）"));
     }
     let roster = if roster.is_empty() {
         "（成员列表为空）".to_string()
@@ -881,7 +890,13 @@ fn build_prompt(
          本房间共有 {members} 位成员：\n{roster}\n\n\
          判断是否要发言：只有你和对方两人时，对方的发言通常就是直接对你说的；\
          多人房间里，没有点名你的消息可能是在对别人说话，按需要决定是否发言。\
-         你只依据本房间的内容判断和回复；其它群聊与本轮无关，不要臆测。\n\n\
+         多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
+\
+         需要别人协助时用 mentions 点名（被点名的一方会收到这条消息），任务完成后简短说明结果；
+\
+         同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
+\
+         本轮的历史与回复只属于本房间，不要把其它房间的上下文混进来。\n\n\
          更早的历史（本次收到的消息不在这里）：\n{history}",
         instructions = agent.instructions,
         title = snapshot.room.title,
@@ -924,7 +939,9 @@ fn build_delivery(
     format!(
         "你收到群聊「{title}」（房间 id：{room_id}）发给你的消息：\n{delivered}\n\n\
          请处理这些消息。需要回复时，调用 chat_send 工具发送到这个群聊：可以一次发送多条，\
-         也可以用 quote 引用某条消息（用消息行方括号里的 id），用 mentions 点名成员（用括号里的主体 id）。\
+         也可以用 quote 引用某条消息（用消息行方括号里的 id），用 mentions 点名成员（用括号里的主体 id）。
+\
+         如果你同时还在其它群聊，那些房间的消息会各自单独送达，不在本条里；本轮回复只发到本房间。\
          不需要回复就直接结束本轮——不要输出 [NO_REPLY] 之类的占位符，也不要复述工具调用过程。",
         title = snapshot.room.title,
         room_id = room_id,
