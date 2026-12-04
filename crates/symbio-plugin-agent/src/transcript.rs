@@ -47,7 +47,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::VdfsChange;
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use {
     symbio_plugin_api::plugin_debug, symbio_plugin_api::plugin_error,
     symbio_plugin_api::plugin_info,

@@ -32,7 +32,7 @@
 //
 // 「facts 必须最后」的原话是「前面任何自动修复都可能改代码」。逐个看：`05-fmt` 在它之前；
 // `10-backend` / `20-frontend-static` 只写 `target/`；`55-verify` 只写
-// `.workbuddy-ai/verify-target/`。没有一个阶段在本阶段之后改**源码**，所以生成提前是安全的。
+// verify 阶段的独立输出目录。没有一个阶段在本阶段之后改**源码**，所以生成提前是安全的。
 // 而 `--check` 留到 `60-facts`：它问的是「这一整轮跑完，事实还和代码一致吗」。
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

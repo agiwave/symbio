@@ -77,7 +77,7 @@ async fn list_unknown_dir_is_not_found_even_without_a_container() {
 fn tools_cover_all_ops() {
     let visitor: Arc<dyn symbio_plugin_api::Registry> =
         Arc::new(symbio_plugin_api::collectors::DefaultToolVisitor::new());
-    let names: Vec<String> = tools::vdfs_tools(Arc::new(ToolVdfs::new(visitor)))
+    let names: Vec<String> = tools::vdfs_tools(Arc::new(ToolFs::new(visitor)))
         .iter()
         .map(|(m, _, _)| m.name.clone())
         .collect();

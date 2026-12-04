@@ -202,7 +202,7 @@ impl SkillPlugin {
 // 标题/摘要/config）与写前的表单校验。
 
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes,
+    plugin_error_as_vdfs, respond, respond_empty, vdfs_unwatch_changes, vdfs_watch_changes,
     ActionRequest,
 };
 use symbio_plugin_api::{
@@ -442,8 +442,7 @@ impl SkillPlugin {
                         .map_err(|e| VdfsError::invalid(format!("manifest 不是合法 JSON：{e}")))?
                 };
                 // SKILL.md 是 Markdown：走**纯文本**写入，不能被 JSON 序列化
-                let normalized =
-                    validate_manifest(&id, &manifest).map_err(vdfs_from_plugin_error)?;
+                let normalized = validate_manifest(&id, &manifest).map_err(plugin_error_as_vdfs)?;
                 let created = self.store().write_text(&id, &normalized).await?;
                 // 名字只在**匿名写**（打在挂载根上）时才需要交回：具名写的名字是
                 // 调用方自己给的（见 [`vdfs_write::Response::name`]）。

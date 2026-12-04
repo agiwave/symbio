@@ -319,30 +319,30 @@ async fn vdfs_dispatch(
     match req {
         Req::List => sub
             .set_payload(vdfs_list::Request::default())
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Stat => sub
             .set_payload(vdfs_stat::ACTION_KEY)
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Read => sub
             .set_payload(vdfs_read::ACTION_KEY)
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Write { content } => sub
             .set_payload(vdfs_write::Request { content })
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Delete { recursive } => sub
             .set_payload(vdfs_delete::Request { recursive })
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Action { action, payload } => sub
             .set_payload(vdfs_action::Request { action, payload })
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
         Req::Watch { sink } => {
             sub.set(VDFS_SINK, sink);
             sub.set_payload(vdfs_watch::ACTION_KEY)
-                .map_err(vdfs_from_plugin_error)?;
+                .map_err(plugin_error_as_vdfs)?;
         }
         Req::Unwatch => sub
             .set_payload(vdfs_unwatch::ACTION_KEY)
-            .map_err(vdfs_from_plugin_error)?,
+            .map_err(plugin_error_as_vdfs)?,
     }
     p.clone()
         .route(path.to_string(), sub)

@@ -19,7 +19,7 @@
 //
 // ## 耗时从哪来
 //
-// 上一轮自己的实测结果（`.workbuddy-ai/e2e-case-times.json`），不是手填的常量：
+// 上一轮自己的实测结果（临时区里的耗时表，落点见 `repo-tmp.mjs`），不是手填的常量：
 // 用例变慢/变快时它下一轮自动跟上，不会像硬编码的权重那样悄悄过期。
 // 读不到（首次跑、文件损坏）⇒ 全部等权 ⇒ 退化成文件名序，与改动前的行为一致。
 //
@@ -30,9 +30,10 @@
 // 分开带走——**只改谁先跑，不改谁用哪段端口**。
 import fs from 'node:fs'
 import path from 'node:path'
+import { E2E_TIMES } from './repo-tmp.mjs'
 
-/** 实测耗时缓存的位置（相对仓库根）。与门禁日志同目录：都是「本机工具链的账」。 */
-export const TIMES_FILE = path.join('.workbuddy-ai', 'e2e-case-times.json')
+/** 实测耗时缓存的位置（相对仓库根）。与门禁日志同属临时区：「本机工具链的账」。 */
+export const TIMES_FILE = E2E_TIMES
 
 /**
  * 并发度的**结构上限**（与机器无关）。

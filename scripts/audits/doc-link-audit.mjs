@@ -189,6 +189,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listSourceFiles, isSourceCommentLine, codeRanges, inCode } from '../gens/gen-doc-refs.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const defaultRoot = path.resolve(scriptDir, '..', '..')
@@ -495,8 +496,8 @@ function backtickHits(file, text, limit = 8) {
  */
 const EVIDENCE_ANCHOR = /`([A-Za-z0-9_][A-Za-z0-9_./-]*?\.(?:rs|ts|vue|mjs|js|toml|ya?ml|json))(::[A-Za-z0-9_]+|:[0-9]+)`/g
 const EVIDENCE_WAIVER_RE = /<!--\s*doc-link-allow\s+D-017\s*:\s*(\S.*?)\s*-->/g
-/** 建索引时跳过的目录名：构建产物 / 依赖 / 版本库 / 临时目录（`tmp/` 是忽略区，存不存在不可复现） */
-const EVIDENCE_SKIP_DIRS = new Set([...SKIP_DIRS, '.workbuddy-ai', 'vendor', 'tmp', '.symbio'])
+/** 建索引时跳过的目录名：构建产物 / 依赖 / 版本库 / 临时区（忽略区，存不存在不可复现） */
+const EVIDENCE_SKIP_DIRS = new Set([...SKIP_DIRS, TMP_DIR_NAME, 'vendor', TMP_DIR_NAME, '.symbio'])
 const evidenceIndex = new Map()
 const evidencePaths = []
 const evidenceLineCache = new Map()

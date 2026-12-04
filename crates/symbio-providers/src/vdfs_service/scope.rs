@@ -179,7 +179,7 @@ impl ScopeDirVdfs {
         if self.kind.is_empty() {
             return;
         }
-        symbio_platform::sdk::vdfs::host::vdfs_notify_change(&self.kind, path);
+        symbio_platform::sdk::vdfs::changes::vdfs_notify_change(&self.kind, path);
     }
 }
 

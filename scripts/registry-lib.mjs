@@ -54,6 +54,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { TMP_DIR_NAME } from './repo-tmp.mjs'
 
 // ==================== schema 配置 ====================
 
@@ -439,13 +440,8 @@ export const SCAN_SKIP_DIRS = new Set([
   'build',
   '.venv',
   // 工作区数据与对外模板：不是本仓的阅读文档（内容由会话 / 模板自己管）
-  '.workbuddy-ai',
-  // 会话工作区（记忆 / 项目数据）：与 `.workbuddy-ai` 同性质，`.gitignore` 的
-  // `.workbuddy*/` 一并盖住；内容由会话自己管，不进本仓登记
-  '.workbuddy',
-  // 临时区（`.gitignore` 的 `tmp/`）：迁移备份 / 报告草稿的落点，不进登记
-  'tmp',
-  // IDE 会话工作区（对话产物 / 规划草稿）：与 `.workbuddy` 同性质，不进本仓登记
+  TMP_DIR_NAME,
+  // IDE 会话工作区（对话产物 / 规划草稿）：与临时区同性质，不进本仓登记
   '.trae',
   // 编辑器扩展的计数报告（VSCode Counter 每次运行新建一个日期目录）：机器产物、
   // 不是阅读文档，`.gitignore` 的 `.VSCode*/` 已盖住，登记机制也不该看见它
@@ -1085,7 +1081,7 @@ export function auditEntries(entries, root, projections = [], kinds = {}) {
     }
     // RG-032：**锚必须可核对**——字段里指到 `.gitignore` 覆盖的路径即红。
     // 与本条并行的 RG-012 判「`exit` 指的文件此刻在不在」，判的是「下一次提交还能不能核对」：
-    // `tmp/` 下的报告、`logs/` 里的门禁日志清一次就没了，写进 `evidence` 等于把证据
+    // 临时区里的报告、`logs/` 里的门禁日志清一次就没了，写进 `evidence` 等于把证据
     // 押在一个不进 git 的地址上（本仓实际发生过：一篇 done 任务的证据目录已不存在）。
     // 只判 `evidence` / `where` / `exit` 三个字段——它们是「锚」，`reason` 是散文。
     for (const f of ANCHOR_FIELDS) {

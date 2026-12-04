@@ -4,7 +4,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::exec::ExecAbortSignal;
 use symbio_platform::sdk::chat::agent_chat;
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use tokio::sync::{Mutex, Notify, RwLock};
 
 use super::plugin::AgentRuntime;

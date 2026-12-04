@@ -114,6 +114,7 @@ import { fileURLToPath } from 'node:url'
 import { red, yellow, green, dim } from '../color.mjs'
 import { blankComments, blankTestModules, matchBrace, skipString } from '../rust-scan.mjs'
 import { stringLiteralsOf } from '../gate.d/_shared.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const argv = process.argv.slice(2)
 const rootArg = argv.find((a) => a.startsWith('--root='))
@@ -310,7 +311,7 @@ function portValueLiterals() {
   const aliases = new Map()
   const strRefs = []
   const portExprs = []
-  const skip = new Set(['target', 'node_modules', '.git', '.symbio', '.workbuddy-ai'])
+  const skip = new Set(['target', 'node_modules', '.git', '.symbio', TMP_DIR_NAME])
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -586,7 +587,7 @@ function argumentAt(code, openIdx, n) {
  */
 function protocolWritePoints() {
   const hits = new Map()
-  const skip = new Set(['target', 'node_modules', '.git', '.symbio', '.workbuddy-ai'])
+  const skip = new Set(['target', 'node_modules', '.git', '.symbio', TMP_DIR_NAME])
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -729,7 +730,7 @@ const PTS7_ROOTS = [
 
 function pts7Files(root) {
   const out = []
-  const skip = new Set(['target', 'node_modules', '.git', '.symbio', '.workbuddy-ai'])
+  const skip = new Set(['target', 'node_modules', '.git', '.symbio', TMP_DIR_NAME])
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

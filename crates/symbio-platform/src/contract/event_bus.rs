@@ -31,7 +31,7 @@ pub const EVENT_BUS_KIND_SYSTEM: &str = "system";
 /// VDFS 变更频道 —— **资源实时的唯一频道**。
 ///
 /// 不由本模块发布：一切资源的生命周期与状态变化都是 VDFS 变更，由 provider 写成功后
-/// 调 `crate::sdk::vdfs::host::vdfs_notify_change`，经声明的发布端口原样投到总线上
+/// 调 `crate::sdk::vdfs::changes::vdfs_notify_change`，经声明的发布端口原样投到总线上
 /// （规范 §9；信封与 `VdfsChange` 形状重合，不再有独立的 `VdfsChangeEvent`）。
 /// 常量放这里而非 vdfs 插件，是贯彻上面那条「闭集只有一个家」——发布方只是引用者。
 pub const EVENT_BUS_KIND_VDFS: &str = "vdfs";

@@ -2,7 +2,7 @@
  * VDFS 协议（前端侧类型契约）
  *
  * 域类型与常量对齐后端纯接口：crates/symbio-platform/src/kernel/vdfs/
- * 操作路径/信封对齐后端线路层：crates/symbio-plugin-vdfs/src/protocol.rs
+ * 操作路径/信封对齐后端线路层：crates/symbio-plugin-vdfs/src/response.rs
  * 规范：../../../../docs/003-design/009-VDFS规范.md
  *
  * 前端只消费协议形状；**资源类型、能力、标签、路径模板一律来自后端**，

@@ -1,17 +1,17 @@
 //! VDFS 工具集 —— 把 VDFS 暴露给大语言模型
 //!
-//! ## 每个工具 = 一个工具端口执行体（`PortExecutor`），持有封装的 provider
+//! ## 每个工具 = 一个工具端口执行体（`PortExecutor`），持有 [`ToolFs`]
 //!
 //! 本目录下的每一个文件（`list.rs` / `read.rs` / …）定义一个**端口执行体实现**：
 //!
 //! - `meta()` 返回工具的 LLM 元数据（名称 / 描述 / 入参 schema / 示例 / 风险类别）；
-//! - `execute()` 做两件事——① **对文件系统的操作改为对 `ToolVdfs` 的操作**
+//! - `execute()` 做两件事——① **对文件系统的操作改为对 `ToolFs` 的操作**
 //!   （构造时注入），② 把域响应封装成大模型更易消费的形状（行号、ignore 过滤、
 //!   人类可读 `message` …）。
 //!
 //! 工具不认识能力管理器、不认识目录拓扑、不走协议信封——地址规则（`vfs://`
-//! 前缀 = 虚拟，其余 = 磁盘）、两半分流、workdir 透传全部在 [`ToolVdfs`] 背后的
-//! `UnifiedFs` 一处，与前端链路（`super::host`）
+//! 前缀 = 虚拟，其余 = 磁盘）、两半分流、workdir 透传全部在 [`ToolFs`] 背后的
+//! `UnifiedFs` 一处，与前端链路（`crate::actions`）
 //! 共用同一份实现，不存在第二套。
 //!
 //! ## 地址规则（实现在 `UnifiedFs`）
@@ -22,15 +22,15 @@
 //!    操作系统解析（首部的 `/` 是绝对锚点：`/docs` 是文件系统根下的 docs，
 //!    `<盘符>:/tmp/a.txt` 是那个盘上的文件）——`docs` 与 `/docs` 是两个位置。
 //!
-//! ## provider 从哪来
+//! ## ToolFs 从哪来
 //!
 //! 工具注册广播（`traverse`）的 ctx 携带 `CAPABILITY_VISITOR`；`plugin.rs` 在那次
-//! 广播中构造 [`ToolVdfs::new`] 并把工具注册进同一个 visitor。执行时
-//! visitor 里已注册好全部挂载 provider（容器同时注册的组合根供前端链路使用）。
+//! 广播中构造 [`ToolFs::new`] 并把工具注册进同一个 visitor。执行时
+//! visitor 里已注册好全部挂载资源（容器同时注册的组合根供前端链路使用）。
 //!
 //! ## 同形工具走表（[`spec`]）
 //!
-//! 八个工具里，**六个**是「转发到 provider 的某个方法 + 包一层回执」的同形体，
+//! 八个工具里，**六个**是「转发到 [`ToolFs`] 的某个方法 + 包一层回执」的同形体，
 //! 差异只有「名字 / 描述 / schema / 示例 / 保留策略 / 调哪个方法」六样。
 //! 它们由 [`spec::SPECS`] 一张表驱动，`PortExecutor` 实现**只有一份**
 //! （[`spec::VdfsTool`]）——不再一个工具一个文件。
@@ -49,8 +49,9 @@ use symbio_plugin_api::{
     CapabilityCategory, CapabilityMeta, CapabilityRiskLevel, PluginError, PortExecutor, VdfsContent,
 };
 
-/// 工具链路的封装 provider（地址翻译 + 按挂载名直调，见 `super::super::provider`）
-pub use super::provider::ToolVdfs;
+mod fs;
+
+pub use fs::ToolFs;
 
 /// 抽取 `path` 参数（schema 已由 [`ensure_required`] 先行校验非空）。
 pub(crate) fn path_of(args: &Value) -> String {
@@ -148,14 +149,14 @@ pub fn tool(
     }
 }
 
-/// 构造全部 VDFS 工具：每个工具持有**同一个**封装 provider（无状态，可复用）。
+/// 构造全部 VDFS 工具：每个工具持有**同一个** [`ToolFs`]（无状态，可复用）。
 ///
 /// 顺序固定（`tools_cover_all_ops` 测试锁死）：表装不下的两个（`list` / `read`）
 /// 手动插入到它们在原清单里的位置，其余六条由 [`spec::SPECS`] 按表序展开。
 /// 返回 `(meta, 执行体, 审批摘要)`：meta 供注册点静态交档，执行体经注册收口
 /// 落进装配期容器；摘要与元数据分离，不进入内核能力数据面。
 pub fn vdfs_tools(
-    provider: Arc<ToolVdfs>,
+    fs: Arc<ToolFs>,
 ) -> Vec<(
     CapabilityMeta,
     Arc<dyn PortExecutor>,
@@ -170,12 +171,12 @@ pub fn vdfs_tools(
             .iter()
             .find(|s| s.name == name)
             .unwrap_or_else(|| panic!("规格表缺少工具 {name}"));
-        let t = spec::VdfsTool::new(provider.clone(), s);
+        let t = spec::VdfsTool::new(fs.clone(), s);
         (t.meta(), Arc::new(t), s.approval.clone())
     };
 
-    let list_tool = list::ListTool::new(provider.clone());
-    let read_tool = read::ReadTool::new(provider.clone());
+    let list_tool = list::ListTool::new(fs.clone());
+    let read_tool = read::ReadTool::new(fs.clone());
     vec![
         (list_tool.meta(), Arc::new(list_tool), None), // 1. vdfs_list
         by_name("vdfs_stat"),                          // 2. vdfs_stat

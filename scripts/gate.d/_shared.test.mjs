@@ -712,7 +712,7 @@ test('gate：e2e 失败详情不能按 ci 模式关掉（CI 上日志文件看�
   assert.doesNotMatch(
     src,
     /^\s*if\s*\(\s*ctx\.ci/m,
-    // 本地有 `.workbuddy-ai/gate-logs/`，CI 上那个目录在 runner 里、没人上传 ⇒
+    // 本地有门禁日志根，CI 上那个目录在 runner 里、没人上传 ⇒
     // 「（详见日志）+ 一条本机路径」是一条零信息的红。方向恰好反了。
     '58-e2e.mjs 又用 ctx.ci 做条件 ⇒ CI 红了但零信息',
   )

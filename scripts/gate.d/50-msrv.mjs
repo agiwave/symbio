@@ -18,10 +18,11 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { red, stripAnsi } from '../color.mjs'
+import { MSRV_TARGET } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
-const msrvTargetDir = path.join(repoRoot, '.workbuddy-ai', 'msrv-target')
+const msrvTargetDir = path.join(repoRoot, MSRV_TARGET)
 
 /**
  * 声明了 `rust-version` 的 workspace 成员，按版本分组：`Map<version, [crate]>`。
@@ -76,7 +77,7 @@ export default {
   // 输入面：`rust`。MSRV 只可能被 Rust 源（语言特性）、清单与工具链声明动到；
   // 纯文档 / 纯前端改动不改变「这些 crate 能不能用 1.91.0 编出来」这个结论。
   needs: ['rust'],
-  // 阶段级并发：CARGO_TARGET_DIR 指向独立的 `.workbuddy-ai/msrv-target/<版本>`，与
+  // 阶段级并发：CARGO_TARGET_DIR 指向临时区里独立的 `<版本>` 目录，与
   // backend 的编译**不争 `.cargo-lock`**；1.91 与 1.93 的产物本就互不复用，并发只是让
   // 两套 rustc 同时推进（单 crate 编译的 CPU 上不去，两条编译流水线叠着跑才用得起来）。
   parallel: true,

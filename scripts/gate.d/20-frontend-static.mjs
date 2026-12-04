@@ -15,7 +15,7 @@
 //                          只打印不落盘 ⇒ 连 `coverage/` 都不写
 //   - `eslint .`           只读（不带 `--fix`）
 // 反过来，批内没有哪个阶段会写本阶段要读的东西（backend 只写 `target/`，docs 只读，
-// baseline / baseline-scope 只读 git，msrv 写 `.workbuddy-ai/msrv-target`）。
+// baseline / baseline-scope 只读 git，msrv 写临时区里的独立 target）。
 //
 // ## 收益（2026-10-09 A/B 实测，两轮都先 `touch crates/symbio/src/lib.rs` 强制重编译）
 //

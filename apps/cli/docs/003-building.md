@@ -66,4 +66,5 @@ node apps/cli/scripts/build-cli.mjs --check # 先看当前是否干净
 node apps/cli/scripts/repair-target-cache.mjs --fix
 ```
 
-> 该修复思路已沉淀为通用 skill `cargo-target-cache-repair`（`~/.workbuddy/skills/`），可跨项目复用。
+> 该修复步骤已由 `apps/cli/scripts/repair-target-cache.mjs` 固化（默认 dry-run），
+> 换项目时连同脚本一起复用即可，不依赖仓库外的工具目录。

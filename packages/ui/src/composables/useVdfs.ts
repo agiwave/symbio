@@ -727,7 +727,7 @@ export function useVdfs(opts: UseVdfsOptions) {
    *
    * 为什么不在这里判「条目够不够多」：那是一条**阈值**，各前端各判一份必然分叉
    * （网页 20 条、桌面 5 条、CLI 干脆不做），而用户看到的应该是同一个答案。
-   * 后端在**列表分发**里统一回答（`plugins/vdfs/host.rs::LIST_SEARCH_MIN_ITEMS`），
+   * 后端在**列表分发**里统一回答（`plugins/vdfs/actions.rs::LIST_SEARCH_MIN_ITEMS`），
    * provider 也可以按自己的资源特征覆盖（`VdfsNode::search`）——前端只读结果。
    *
    * 未声明（`undefined`，如 `stat` 上的节点）一律按**不启用**处理：没有声明的
@@ -991,7 +991,7 @@ export function useVdfs(opts: UseVdfsOptions) {
   // `vdfs/stat`）时补进节点自述——单例资源（`deletable = false`，如个人资料）
   // 不补，前端因此不会摆出一个必然失败的入口；
   // 定义被多处投递的 provider（会话）把「删除」
-  // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `host::inject_actions`）。
+  // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `actions::inject_actions`）。
   // 动作执行后的后续动作由后端在结果 `data.effects` 里回答，本层只按 `kind`
   // 执行（见 `applyEffects`）。
   function readableError(err: unknown): string {

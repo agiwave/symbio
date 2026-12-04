@@ -43,7 +43,7 @@ use symbio_platform::kernel::present::{
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use symbio_plugin_api::{payload_as, vdfs_call, PLUGIN_ID_AGENT};
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};

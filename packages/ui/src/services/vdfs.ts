@@ -1,7 +1,7 @@
 /**
  * VDFS 服务层 —— 统一资源与数据访问的前端入口
  *
- * 与后端对齐：crates/symbio-platform/src/sdk/vdfs/host.rs（分发）+ plugins/vdfs（协议入口）
+ * 与后端对齐：crates/symbio-plugin-vdfs/src/actions.rs（分发）+ plugins/vdfs（协议入口）
  * 规范：../../../../docs/003-design/009-VDFS规范.md（机制）、../../../../docs/003-design/010-VDFS前端页面规范.md（前端页面规范）
  *
  * 设计：本层只做「地址 → 请求」的机械翻译，不含任何资源类型知识。
@@ -165,7 +165,7 @@ export async function listVdfs(
 /**
  * 树状遍历（**一次请求拿一整棵子树的扁平条目**）。
  *
- * 命令面板用它而不是 `vdfs/search`：后者的匹配对象只有**文件**（`host::search_via`
+ * 命令面板用它而不是 `vdfs/search`：后者的匹配对象只有**文件**（`actions::search_via`
  * 显式跳过目录节点），而资源条目（会话 / 模型 / 智能体……）在这个地址空间里就是
  * 目录——用文件搜索去找它们必然一无所获。`tree` 交回的正是「地址 + 自述」，
  * 层级由每条的 `path` 表达，前端不需要认识任何拓扑。

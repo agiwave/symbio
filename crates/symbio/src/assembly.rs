@@ -96,7 +96,7 @@
 //!
 //! - **LLM 工具名不在这里**：工具名是 `CapabilityMeta.name` 短名，属各插件自己的
 //!   实现细节（`agent_run` 由 owner 插件注册，`vdfs_*` 由
-//!   `crates/symbio-plugin-vdfs/src/protocol.rs::VDFS_OPS` 派生），不经全局注册表。
+//!   `crates/symbio-platform/src/contract/vdfs_action.rs` 派生），不经全局注册表。
 //! - **model 协议 id 不在这里**：协议 id 是插件内部实现细节，定义在
 //!   `crates/symbio-plugin-model/src/protocols/mod.rs`；core 既不暴露 `MODEL_PROTOCOL_*` 常量，
 //!   也不定义 `ModelProtocol` trait。

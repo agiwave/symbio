@@ -17,11 +17,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { red, green } from '../color.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', 'tmp', '.symbio', '.trae', '.workbuddy-ai'])
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', TMP_DIR_NAME, '.symbio', '.trae', TMP_DIR_NAME])
 const EXTS = ['.md', '.rs', '.mjs', '.js', '.ts', '.vue', '.json', '.yml', '.yaml', '.toml']
 
 export function auditDecisionLiterals(root) {

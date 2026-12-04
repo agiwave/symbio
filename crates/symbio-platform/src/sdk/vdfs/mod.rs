@@ -7,17 +7,19 @@
 //! ```text
 //! crates/symbio-platform/src/kernel/vdfs/*.rs     纯接口：域类型与路径词法
 //! crates/symbio-platform/src/contract/vdfs_*.rs   线上契约：一动作一请求（route + Action 分发面）
-//! crates/symbio-platform/src/sdk/vdfs/host.rs      symbio 桥：错误翻译 + 变更广播
+//! crates/symbio-platform/src/sdk/vdfs/action.rs    调用、响应解析与错误转换
+//! crates/symbio-platform/src/sdk/vdfs/changes.rs   变更订阅与广播
 //! crates/symbio-platform/src/sdk/vdfs/address.rs   当前父地址机制：根的静态声明 + 拼接
 //! crates/symbio-providers/src/vdfs_service/       存储实现：单文件 / 目录 / 内存三种拓扑
-//! crates/symbio-plugin-vdfs/src/protocol.rs        线路信封：vdfs/* 请求响应 + 协议路径常量
+//! crates/symbio-plugin-vdfs/src/response.rs        tree / edit / search 的组合响应
 //! crates/symbio-plugin-vdfs/src/fs.rs              根名 + 虚拟 / 物理策略 + 展示口径映射
-//! crates/symbio-plugin-vdfs/src/host.rs            访问层：取「根服务者」+ 翻译操作 + 树遍历 + 事件投递
+//! crates/symbio-plugin-vdfs/src/actions.rs         动作层：取「根服务者」+ 翻译操作 + 树遍历 + 事件投递
+//! crates/symbio-plugin-vdfs/src/tools/fs.rs        LLM 工具的权限闸、审计与统一 FS 调用
 //! crates/symbio-plugin-composite/src/vdfs.rs       拓扑：包含子目录列表的 provider（子目录 = 子插件名）
 //! ```
 //!
-//! **纯接口与路径词法在 kernel**，这里只留宿主侧的两项：symbio 桥与当前父地址机制。
-//! 线上形状与访问层都在 vdfs 插件内部。读写经 **route + Action 契约**分发
+//! **纯接口与路径词法在 kernel**；本模块提供动作调用、变更订阅与父地址三项 SDK 服务。
+//! 线上形状与动作层都在 vdfs 插件内部。读写经 **route + Action 契约**分发
 //! （`payload_key()` 认动作、`payload::<T>()` 取负载），不再有独立的 provider trait。
 //!
 //! ## 四条不变量
@@ -37,7 +39,7 @@ use crate::kernel::vdfs::*;
 
 pub mod action;
 pub mod address;
-pub mod host;
+pub mod changes;
 
 // ---- 「地址 + Action」调用助手 ----
 pub use action::{payload_as, plugin_error_as_vdfs, respond, vdfs_call};
@@ -46,8 +48,7 @@ pub use action::{payload_as, plugin_error_as_vdfs, respond, vdfs_call};
 pub use address::{absolute_addr, declared_addr_root, descend_addr, join_addr, AddrRootDecl};
 // 路径守卫（`..` 段判定 / 前缀段比较）已随纯接口住内核，经上面的 glob 取用
 
-// ---- symbio 桥 ----
-pub use host::{
-    vdfs_from_plugin_error, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-    VdfsChangeSubscriptions,
+// ---- 变更订阅与广播 ----
+pub use changes::{
+    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, VdfsChangeSubscriptions,
 };

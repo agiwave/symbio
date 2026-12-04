@@ -112,7 +112,6 @@ const VDFS_CONTENT_RS = 'crates/symbio-platform/src/kernel/vdfs/content.rs'
 const VDFS_ERROR_RS = 'crates/symbio-platform/src/kernel/vdfs/error.rs'
 const VDFS_WRITE_RS = 'crates/symbio-platform/src/contract/vdfs_write.rs'
 const VDFS_CHANGE_RS = 'crates/symbio-platform/src/kernel/vdfs/change.rs'
-const VDFS_PROTOCOL_RS = 'crates/symbio-plugin-vdfs/src/protocol.rs'
 const VDFS_TS = 'packages/ui/src/schemas/vdfs.ts'
 
 const CHAT_NODE_RS = 'crates/symbio-platform/src/kernel/chat/chat_node.rs'
@@ -137,7 +136,6 @@ const PLUGIN_TS = 'packages/ui/src/services/plugin.ts'
 /** 后端常量源：自动发现其中 `VDFS_*` 前缀的 `&str` 常量 */
 const RUST_CONST_FILES = [
   VDFS_WORDS_RS,
-  VDFS_PROTOCOL_RS,
   // 动作词表（`VDFS_ACTION_*` 子动作 + 字段名）随「动作契约」迁入 contract；
   // 前端仍按同名镜像它们，真源跟着搬家。
   'crates/symbio-platform/src/contract/vdfs_action.rs',

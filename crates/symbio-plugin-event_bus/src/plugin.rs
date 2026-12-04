@@ -5,7 +5,7 @@
 //! 2. **广播**：帧原样投递给每个已注册连接，`{ kind, agent_id, data }` 由消费方自己分派
 //! 3. **握手**：新连接拿到一条 `system` 帧（`connected`）
 //!
-//! 发布方在本进程里只有一个：vdfs 宿主的变更投递（`crates/symbio-plugin-vdfs/src/host.rs`，一切资源与
+//! 发布方在本进程里只有一个：vdfs 宿主的变更投递（`crates/symbio-plugin-vdfs/src/actions.rs`，一切资源与
 //! 转写的实时变化都走它）。投递实现住 [`crate::bus`]（登记表 / 扇出 / 慢消费者处置 / resync
 //! 补送， 随订阅声明化从 sdk 随迁），经 crate 根的 `submit_event_bus_sink!` 声明进
 //! sdk 的发布端口——sdk 侧只有线上契约与端口 trait，不持有订阅者登记表。本插件因此不是

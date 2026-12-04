@@ -39,7 +39,7 @@
 use super::super::active::{ActiveAgentState, InboxItem};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 
 /// 合并标记的三个键名（唯一真源在共享词汇表；重建侧与 loop 侧也读它们）。
 pub use crate::projections::facts::{META_SUPPLEMENT, META_SUPPLEMENT_COUNT, META_SUPPLEMENT_IDS};

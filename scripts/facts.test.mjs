@@ -31,6 +31,7 @@ import { execFileSync } from 'node:child_process'
 import { discover, runOrder } from './gens/gen-facts.mjs'
 import { validateFact, stripStamp, emit, driftOf } from './facts/_lib.mjs'
 import { closedSets, NO_MEMBER_SET } from './facts/_sets.mjs'
+import { TMP_DIR_NAME } from './repo-tmp.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RUNNER = path.join(REPO, 'scripts', 'gens', 'gen-facts.mjs')
@@ -40,10 +41,10 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gen-facts-'))
 /**
  * 收集一棵树里的 `.md` 语料——「散文指路」类判据的扫描面。
  *
- * ## 为什么必须跳过 `.workbuddy-ai/`（之后）
+ * ## 为什么必须跳过 `tmp/`（之后）
  *
  * 门禁的失败详情会把**失败项日志的末 N 行**写进
- * `.workbuddy-ai/gate-logs/<runId>/_summary.md`，而那段正文就是**被扫文档的原文引用**。
+ * 门禁日志根下 `<runId>/_summary.md`，而那段正文就是**被扫文档的原文引用**。
  * 把引用当「指路」判，结果是：一条早已修好的错误引用会被**它自己那次失败的记录**
  * 永久喂红——而且红在一个日志文件上、与源码无关（症状：改完文档重跑仍红，
  * 指出的行号落在一个 `_summary.md` 里，读者以为判据坏了）。
@@ -54,13 +55,13 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'gen-facts-'))
  * ## 范围收窄到哪里为止
  *
  * 跳过的只有**工具产物目录**（`node_modules` / `target` / `.git` / `archive` /
- * `.workbuddy-ai` / `tmp`），**一个文档目录都没跳**——收窄的方向是「把不是文档的东西排除」，
+ * `tmp` / `tmp`），**一个文档目录都没跳**——收窄的方向是「把不是文档的东西排除」，
  * 不是「把判据够不着的地方缩小」。`tmp/` 是 `.gitignore` 的临时区（报告草稿 / 迁移备份的
  * 落点，同登记机制的 `SCAN_SKIP_DIRS` 口径）——不在版本控制里，也就不是判据的对象。
  * 回归测试双向钉住这一点（见文件末尾那条）。
  */
 export function proseDocs(root) {
-  const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', 'archive', '.workbuddy-ai', 'tmp'])
+  const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', 'archive', TMP_DIR_NAME])
   const out = []
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -619,7 +620,7 @@ test('跨文档：封闭集不得在别处成表复述（覆盖职责边界表�
     const docs = []
     const walk = (d) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        if (e.name === '.git' || e.name === 'node_modules' || e.name === 'target' || e.name === 'tmp') continue
+        if (e.name === '.git' || e.name === 'node_modules' || e.name === 'target' || e.name === TMP_DIR_NAME) continue
         const p = path.join(d, e.name)
         if (e.isDirectory()) walk(p)
         else if (e.name.endsWith('.md')) docs.push(p)
@@ -639,7 +640,7 @@ test('跨文档：封闭集不得在别处成表复述（覆盖职责边界表�
     const bad = []
     let scanned = 0
     for (const { rel, file } of docs) {
-      if (rel.startsWith('docs/archive/') || rel.includes('.workbuddy-ai/')) continue
+      if (rel.startsWith('docs/archive/') || rel.includes(`${TMP_DIR_NAME}/`)) continue
       scanned++
       const text = fs.readFileSync(file, 'utf8')
       // `prose: false` —— 跨文档只判「成表」，理由见上。
@@ -806,21 +807,21 @@ test('散文里的 RE-006 节次指路：节次必须存在', () => {
 
 test('散文判据的扫描面：文档目录全进语料，工具产物目录一律不进', () => {
   // 反向钉住 `proseDocs` 的范围。两个方向都要判，缺一个都不算钉住：
-  //   · 只判「`.workbuddy-ai/` 不进」⇒ 把整个语料砍空也照样绿（判据退化成装饰）；
+  //   · 只判「`tmp/` 不进」⇒ 把整个语料砍空也照样绿（判据退化成装饰）；
   //   · 只判「`docs/` 进」⇒ 门禁失败详情（引用被扫文档的原文）会把判据喂成永久红。
   //   · `tmp/`（`.gitignore` 的临时区）与两者同口径：报告草稿不进语料、也不砍空。
   const root = tmp()
   fs.mkdirSync(path.join(root, 'docs', '004-ref'), { recursive: true })
-  fs.mkdirSync(path.join(root, '.workbuddy-ai', 'gate-logs', '20261015-120438'), { recursive: true })
+  fs.mkdirSync(path.join(root, TMP_DIR_NAME, 'gate-logs', '20261015-120438'), { recursive: true })
   fs.mkdirSync(path.join(root, 'node_modules', 'x'), { recursive: true })
-  fs.mkdirSync(path.join(root, 'tmp', 'analysis'), { recursive: true })
+  fs.mkdirSync(path.join(root, TMP_DIR_NAME, 'analysis'), { recursive: true })
   fs.writeFileSync(path.join(root, 'docs', '004-ref', 'a.md'), '见 RE-006 §99 那一节\n')
   fs.writeFileSync(
-    path.join(root, '.workbuddy-ai', 'gate-logs', '20261015-120438', '_summary.md'),
+    path.join(root, TMP_DIR_NAME, 'gate-logs', '20261015-120438', '_summary.md'),
     '失败详情里引用了「见 RE-006 §99 那一节」这句原文\n',
   )
   fs.writeFileSync(path.join(root, 'node_modules', 'x', 'readme.md'), '见 RE-006 §99\n')
-  fs.writeFileSync(path.join(root, 'tmp', 'analysis', 'draft.md'), '见 RE-006 §99 那一节\n')
+  fs.writeFileSync(path.join(root, TMP_DIR_NAME, 'analysis', 'draft.md'), '见 RE-006 §99 那一节\n')
   const rels = proseDocs(root).map((f) => f.rel).sort()
   assert.deepEqual(
     rels,

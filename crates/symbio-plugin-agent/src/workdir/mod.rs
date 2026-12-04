@@ -19,7 +19,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::PluginError;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsNode};
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 
 use self::fs_watcher::FsWatcher;
 use super::types::Agent;

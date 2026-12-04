@@ -100,6 +100,7 @@ import { fileURLToPath } from 'node:url'
 import { green, red, yellow, dim } from '../color.mjs'
 import { blankComments, matchBrace } from '../rust-scan.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
@@ -149,7 +150,7 @@ const SKIP_DIRS = new Set([
   'verify-target',
   'node_modules',
   '.git',
-  '.workbuddy-ai',
+  TMP_DIR_NAME,
   '.symbio',
   'dist',
   'archive',

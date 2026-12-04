@@ -51,12 +51,13 @@ import { fileURLToPath } from 'node:url'
 import { green, red } from '../color.mjs'
 import { stripComments, stripTestModules } from '../rust-scan.mjs'
 import { BASELINE } from '../gate.d/_shared.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const REPO_ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio', 'archive', 'docs'])
+const SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio', 'archive', 'docs'])
 /** 生产源码根：crates 与 apps 分别覆盖，收集后按绝对路径去重。 */
 const SRC_DIRS = [path.join('crates'), path.join('apps')]
 /** 命中形态：与 M6 的 S-012 同一族的「形状」判据，不取词表。

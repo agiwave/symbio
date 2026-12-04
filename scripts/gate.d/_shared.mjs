@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { stripAnsi, yellow } from '../color.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 // 本文件自身路径：自动上调 `BASELINE` 时就地重写这里（`acceptBaseline`）。
 const SHARED_MJS = fileURLToPath(import.meta.url)
@@ -898,7 +899,7 @@ export function legacyPathspecs(trees) {
 export const GATE_BUCKETS = ['guard', 'weekly', 'report', 'test', 'lib', 'off']
 
 const GATE_DECL_RE = /^\/\/\s*@gate\s+([A-Za-z]+)\s*$/
-const GATE_SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio'])
+const GATE_SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio'])
 
 /**
  * 阶段文件（`gate.d/` 下非 `_` 前缀）由 `gate.mjs` 按文件名接入，不写 `@gate` 声明：

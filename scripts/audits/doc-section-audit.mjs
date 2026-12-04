@@ -90,12 +90,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { green, red, yellow } from '../color.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const REPO_ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio', 'archive'])
+const SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio', 'archive'])
 
 /** 活跃文档：`docs/` 下的 `*.md`（跳过 archive 与垃圾目录） */
 function activeDocs(root) {

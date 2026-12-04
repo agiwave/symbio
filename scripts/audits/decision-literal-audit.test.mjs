@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import fs from 'node:fs'
 import { withTempTree } from '../fs-walk.mjs'
 import { auditDecisionLiterals } from './decision-literal-audit.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const forbidden = (n) => `D-${900 + n}`
 const registration = '// @codes D-001\n'
@@ -61,7 +62,7 @@ test('DL-001：测试夹具或导入后的伪声明不能白名单编号', () =>
 test('DL-001：临时目录不进入活跃文档扫描面', () => {
   withTempTree({
     'scripts/audits/registered.mjs': registration,
-    'tmp/history.md': `### ${forbidden(3)} 历史草稿\n`,
+    [`${TMP_DIR_NAME}/history.md`]: `### ${forbidden(3)} 历史草稿\n`,
   }, (root) => {
     assert.deepEqual(auditDecisionLiterals(root).violations, [])
   })

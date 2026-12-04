@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { orderForStart, loadTimes, recordTimes, suggestConcurrency, TIMES_FILE } from './e2e-order.mjs'
+import { TMP_DIR_NAME } from './repo-tmp.mjs'
 
 const mk = (...names) => names.map((name) => ({ name, file: `/x/${name}.mjs` }))
 
@@ -108,7 +109,7 @@ test('缓存缺失或损坏 ⇒ loadTimes 返回空表，不抛（排期坏了�
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-order-'))
   try {
     assert.deepEqual(loadTimes(root), {}, '文件不存在')
-    fs.mkdirSync(path.join(root, '.workbuddy-ai'), { recursive: true })
+    fs.mkdirSync(path.join(root, TMP_DIR_NAME), { recursive: true })
     fs.writeFileSync(path.join(root, TIMES_FILE), '{ 这不是 JSON')
     assert.deepEqual(loadTimes(root), {}, '文件名对但内容坏')
     fs.writeFileSync(path.join(root, TIMES_FILE), '[1,2,3]')

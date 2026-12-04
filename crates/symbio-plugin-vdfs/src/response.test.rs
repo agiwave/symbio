@@ -1,4 +1,4 @@
-//! `crates/symbio-plugin-vdfs/src/protocol.rs` 的单元测试 —— 拆自源码末尾的测试模块。
+//! `response.rs` 的单元测试：组合响应与截断提示。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!

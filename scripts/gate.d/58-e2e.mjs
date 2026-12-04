@@ -24,6 +24,7 @@ import { latestE2ELogs } from './_logs.mjs'
 // 起跑顺序（LPT）与耗时缓存：与 `e2e/run-tests.mjs` 共用同一份实现与同一个文件。
 import { orderForStart, loadTimes, recordTimes, suggestConcurrency } from '../e2e-order.mjs'
 import { cliBinaryState } from '../cli-binary.mjs'
+import { GATE_LOGS } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
@@ -111,11 +112,11 @@ export default {
       run: async () => {
         const cases = discoverCases()
         // 读**本轮**的日志（`ctx.logDir` 就是本轮目录）：门禁的日志改成每轮一个
-        // 目录后，平铺的 `.workbuddy-ai/gate-logs/` 下只剩指针文件，读它会得到
+        // 目录后，日志根下只剩指针文件，读它会得到
         // 空集——而空集与「没有数据」在这条判据里都返回 ok，于是它会**静默**
         // 从「每次跑完都印一行」退化成「永远不印」。取数口径与门外复核用的
         // `e2e-concurrency.mjs` 共用（`_logs.mjs::latestE2ELogs`），不分叉。
-        const logs = latestE2ELogs(path.join(repoRoot, '.workbuddy-ai', 'gate-logs'), { runDir: ctx.logDir })
+        const logs = latestE2ELogs(path.join(repoRoot, GATE_LOGS), { runDir: ctx.logDir })
         const times = logs.map((l) => l.ms).filter((ms) => ms > 0)
         if (times.length === 0) {
           console.log(dim('      ↳ 本轮没有 e2e 逐例耗时（用例未跑或日志缺失，跳过）'))
@@ -241,7 +242,7 @@ export default {
           // 失败项才打印、只取末 6 行，撑不爆 CI 日志。
           //
           // ⚠️ 这行**原先带 `if (ctx.ci !== true)`**：本地打印、CI 不打印。方向恰好
-          // 反了——本地有 `.workbuddy-ai/gate-logs/` 可以打开，CI 上那个目录在 runner
+          // 反了——本地有日志根可以打开，CI 上那个目录在 runner
           // 里、没人上传，于是「（详见日志）+ 一条本机路径」就是一条**零信息的红**。
           // 2026-10-07 首次在 v2-plan 上跑 CI 正是如此：42/42 全红，日志里只有 42 个
           // 文件名，真正的原因（缺 `apps/desktop/node_modules`）一行没露。

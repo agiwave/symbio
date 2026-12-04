@@ -460,7 +460,7 @@ export function compactFieldText(f: DetailField, value: unknown): string {
  *
  * 自定义渲染器（文本 / 只读 / 会话）不再从页面接收「机制动作注入」——按钮就在
  * 节点自己的 `schema.actions` 里（可写节点通常由访问层补「删除」；定义被多处
- * 投递的 provider 自行声明，见后端 `host::inject_actions`）。本函数是读取它的
+ * 投递的 provider 自行声明，见后端 `actions::inject_actions`）。本函数是读取它的
  * 唯一点，免得各渲染器各写一份形状判断。
  */
 export function declaredActionsOf(

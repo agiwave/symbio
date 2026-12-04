@@ -385,7 +385,7 @@ function traitShape(body) {
  * 内核文件集：`core-kernel-files:` 标记是**唯一声明处**。
  *
  * 为什么按文件而不是按目录：内核是**语法**的集合，语法声明散在域文件里
- * （`capability/mod.rs` 有 `Capability`/`Registry`，`vdfs/provider.rs` 有 `VdfsProvider`），
+ * （`capability/mod.rs` 有 `Capability`/`Registry`，`vdfs/access.rs` 有访问位词法），
  * 按目录划会把整个域的行为也算进内核。文件集只回答「哪几个文件是内核边界」。
  *
  * C2a 之后标记分居两处：`symbio_sdk/kernel.rs`（仍在 core 的语法）与

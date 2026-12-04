@@ -320,7 +320,7 @@ function discoverPlugins() {
   for (const dirName of dirs) {
     const dir = crateDirOf(dirName)
     // 只取**生产** `.rs`：测试替身（`composite/vdfs.rs` 的 `FakeChild`、
-    // `vdfs/host.rs` 的 `FakeContainer`）与测试用例里的假路径都不该参与判定。
+    // `vdfs/actions.rs` 的 `FakeContainer`）与测试用例里的假路径都不该参与判定。
     // 顺序陷阱：`walk` 先深度再同级，`chat_loop/state.test.rs` 会排在 `plugin.rs`
     // 之前——不过滤掉它，`indexOf('async fn route(')` 会取到测试里的那个 `route`，
     // 于是 agent 被误判成「恒 NotFound、零路由臂」。
@@ -461,7 +461,7 @@ const FIELD_DECL_RE = /^\s*(?:pub\s+)?([a-z_][a-z0-9_]*)\s*:\s*(.+?),?\s*$/
 
 /**
  * 这两个名字在本仓**专指「向上引用父」**（`gateway` / `hook` / `local` /
- * `vdfs::host` / `agent` 的编排链都用它们指向容器）。
+ * `vdfs::actions` / `agent` 的编排链都用它们指向容器）。
  * 容器挂载子插件时把自身 `Weak` 塞进子 ctx，`ctx.parent()` 取的就是它——
  * 父引用是**允许**按值持有的（弱引用拿不到时才能退化为错误，强引用不会）。
  */

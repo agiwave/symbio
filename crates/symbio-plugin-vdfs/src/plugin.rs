@@ -2,15 +2,15 @@
 //!
 //! ## 职责
 //!
-//! 1. **HTTP/前端入口**：`vdfs/<资源地址>` + `metadata.action` → 解析虚拟根 → `host::handle`
-//! 2. **工具供给**：`traverse` 中构造封装 provider（`provider::ToolVdfs`，持有本次
-//!    广播的能力管理器）并注册 `vdfs_*` 工具（LLM 链路）
+//! 1. **HTTP/前端入口**：`vdfs/<资源地址>` + `metadata.action` → 解析虚拟根 → `actions::handle`
+//! 2. **工具供给**：`traverse` 中构造 `tools::ToolFs`（持有本次广播的能力管理器）
+//!    并注册 `vdfs_*` 工具（LLM 链路）
 //!
 //! 两条链路消费**同一批**注册的挂载 provider，因此不存在「前端支持而 LLM 不支持」
 //! 的资源；差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。
 //!
 //! 变更投递不经本插件：provider 的回调由访问层接到事件总线
-//! （`host::event_bus_sink`），少一跳、少一个长驻任务。
+//! （`actions::event_bus_sink`），少一跳、少一个长驻任务。
 //!
 //! 本插件**不含任何资源语义**，也**不持有拓扑**：不认识会话 / 模型 / 设置，
 //! 不认识挂载点，只认识「根 provider + 全路径」——虚拟根归组合容器所有。
@@ -29,7 +29,7 @@
 //! 从**上下文里的当前父地址 + 相对地址**拼出（容器在转发点改写），前端用
 //! `vdfs/root` 拿到的**地址数据**，两边都不持有名字。
 
-use super::{fs::normalize_addr, fs::VDFS_ADDR_ROOT, host, provider::ToolVdfs, tools};
+use super::{actions, fs::normalize_addr, fs::VDFS_ADDR_ROOT, tools, tools::ToolFs};
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::PLUGIN_ID_VDFS;
 use symbio_plugin_api::{
@@ -89,10 +89,10 @@ impl Plugin for VdfsPlugin {
 
         // 取容器注册的统一文件系统：本插件只翻译，不认识任何资源类别
         let parent = self.get_parent().await;
-        let fs = host::resolve_fs(parent.as_ref(), &ctx).await;
+        let fs = actions::resolve_fs(parent.as_ref(), &ctx).await;
 
         // 运行时状态（workdir 等）都在 ctx 上，物理层直接读；本层不再搬运参数。
-        host::handle(&fs, &addr, &ctx).await
+        actions::handle(&fs, &addr, &ctx).await
     }
 
     async fn traverse(
@@ -105,9 +105,9 @@ impl Plugin for VdfsPlugin {
         }
 
         if let Some(visitor) = ctx.get(CAPABILITY_VISITOR) {
-            // 封装 provider 持有本次广播的能力管理器；工具注册进同一个 visitor，
-            // 执行时其中已注册好全部挂载 provider（容器同时注册的组合根供前端链路用）。
-            let provider = Arc::new(ToolVdfs::new(visitor.clone()));
+            // ToolFs 持有本次广播的能力管理器；工具注册进同一个 visitor，
+            // 执行时其中已注册好全部挂载资源（容器同时注册的组合根供前端链路用）。
+            let fs = Arc::new(ToolFs::new(visitor.clone()));
             // 路径事实提取器：VDFS 工具族的参数统一叫 `path`，工具自己
             // 知道这是路径、翻成开放 kind 事实；沙箱按用户配的目录黑白名单裁决。
             // 沙箱不认识工具名，闸门不认识目录配置——两边只经 `vdfs_path` 对接。
@@ -125,7 +125,7 @@ impl Plugin for VdfsPlugin {
                     }
                 },
             );
-            for (meta, executor, approval) in tools::vdfs_tools(provider) {
+            for (meta, executor, approval) in tools::vdfs_tools(fs) {
                 symbio_plugin_api::collectors::register_tool_with_summary(
                     &ctx,
                     meta,

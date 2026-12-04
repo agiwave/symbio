@@ -244,7 +244,27 @@
         <!-- 深链指向的条目没找到时，占位符必须给出理由：否则「← 选择一个资源」
              读起来像是用户自己没选，而不是地址里的那一项失效了。 -->
         <p v-if="focusNotice" class="placeholder-notice">{{ focusNotice }}</p>
-        <p v-else>← 选择一个资源查看/编辑</p>
+        <!-- 常态空态：不只说「没选」，还告诉用户「怎么选」和「还能怎么找」。
+             右侧空白是三栏里面积最大的一块，只放一句小字既浪费也让人不知道下一步。 -->
+        <template v-else>
+          <svg
+            class="placeholder-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <line x1="8" y1="9" x2="16" y2="9" />
+            <line x1="8" y1="13" x2="14" y2="13" />
+          </svg>
+          <p class="placeholder-title">从左侧选择一项</p>
+          <p class="placeholder-hint">选中后在这里查看详情或编辑</p>
+          <p class="placeholder-tip">Ctrl / Cmd + K 搜索全部资源</p>
+        </template>
       </div>
     </template>
   </Workbench>
@@ -1247,10 +1267,44 @@ defineExpose({ confirmRouteLeave })
 .vdfs-placeholder {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.35rem;
+  padding: 1.5rem;
   color: var(--text-muted);
   font-size: 0.85rem;
+  text-align: center;
+}
+
+.placeholder-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 0.35rem;
+  color: var(--text-disabled);
+}
+
+.placeholder-title {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-secondary);
+}
+
+.placeholder-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.placeholder-tip {
+  margin: 0.35rem 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
 }
 
 /* 详情骨架：内边距与 DetailShell 默认形态对齐（0.75rem 1rem），

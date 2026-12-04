@@ -30,7 +30,7 @@ use crate::kernel::plugin::{
     IntoPayload, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload,
 };
-use crate::kernel::vdfs::{VdfsError, VdfsResult};
+use crate::kernel::vdfs::{VdfsError, VdfsResult, VdfsValidationError};
 
 /// 以「地址 + Action」发起一次子调用。
 ///
@@ -83,5 +83,19 @@ pub fn payload_as<T: DeserializeOwned + Serialize + Clone + Send + Sync + 'stati
 /// 把 [`PluginError`] 翻回域错误（调用方侧用的反向映射；实现侧 `?` 走内核的
 /// `From<VdfsError> for PluginError`）。
 pub fn plugin_error_as_vdfs(e: PluginError) -> VdfsError {
-    super::host::vdfs_from_plugin_error(e)
+    match e {
+        PluginError::NotFound(m) => VdfsError::NotFound(m),
+        PluginError::NotImplemented => VdfsError::NotImplemented,
+        PluginError::ValidationError(m) => match serde_json::from_str::<VdfsValidationError>(&m) {
+            Ok(v) => VdfsError::Invalid(v),
+            Err(_) => VdfsError::Invalid(VdfsValidationError::new(m)),
+        },
+        PluginError::Forbidden(m) => VdfsError::Forbidden(m),
+        PluginError::InternalError(m) => VdfsError::Internal(m),
+        other => VdfsError::Internal(other.to_string()),
+    }
 }
+
+#[cfg(test)]
+#[path = "action.test.rs"]
+mod tests;

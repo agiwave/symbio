@@ -19,7 +19,7 @@ use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::FactDraft;
 use symbio_plugin_api::AGENT_ID;
-use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VDFS_CALLER};
+use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
     /// 转写区段（`<id>/message[/mid]`）：列表与单条消息。
@@ -121,7 +121,7 @@ impl AgentPlugin {
                         })?;
                         self.patch_message(id, mid, &patch)
                             .await
-                            .map_err(vdfs_from_plugin_error)?;
+                            .map_err(plugin_error_as_vdfs)?;
                         Ok(VdfsReply::Write(vdfs_write::Response {
                             name: None,
                             created: false,
@@ -151,7 +151,7 @@ impl AgentPlugin {
                         let deleted_ids = self
                             .truncate_messages(id, mid)
                             .await
-                            .map_err(vdfs_from_plugin_error)?;
+                            .map_err(plugin_error_as_vdfs)?;
                         // 回执带**权威**的被删 id 列表：消费方本地若因锚点缺失而删窄了，
                         // 据它补齐（`vdfs/delete` 只回 `{path}`，带不回这个）。
                         let data = serde_json::to_value(&deleted_ids)
@@ -215,7 +215,7 @@ impl AgentPlugin {
                         let actor = symbio_platform::sdk::authz::request_principal(&**ctx);
                         self.switch_branch(id, mid, &to, &actor)
                             .await
-                            .map_err(vdfs_from_plugin_error)?;
+                            .map_err(plugin_error_as_vdfs)?;
                         Ok(VdfsReply::Action(vdfs_action::Response {
                             action: action.clone(),
                             ok: true,
@@ -238,7 +238,7 @@ impl AgentPlugin {
                         let message = self
                             .retry_branch(id, mid, &actor)
                             .await
-                            .map_err(vdfs_from_plugin_error)?;
+                            .map_err(plugin_error_as_vdfs)?;
                         // 新支的轮根 = 新一条用户消息的节点 id（`retry_branch` 已铸好，
                         // 并把它换到返回节点上）。入队用这个 id：地址末段即身份。
                         let new_id = message.id.clone();
@@ -414,7 +414,7 @@ impl AgentPlugin {
                             },
                         )
                         .await
-                        .map_err(vdfs_from_plugin_error)?;
+                        .map_err(plugin_error_as_vdfs)?;
                         let label = match kind {
                             "approve" => "批准",
                             "deny" => "拒绝",

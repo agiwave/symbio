@@ -42,7 +42,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::chat::agent_chat;
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 
 /// 抽干上界：一次取几条。
 ///

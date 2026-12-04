@@ -1,4 +1,4 @@
-//! `crates/symbio-plugin-vdfs/src/provider.rs` 的单元测试 —— 拆自源码末尾的测试模块。
+//! `tools/fs.rs` 的单元测试：权限闸、审计与统一 FS 调用。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
@@ -95,10 +95,10 @@ impl Plugin for Rec {
 
 /// 把替身登记为 **`vfs://` 的服务者**（工具链路取根的唯一途径），
 /// 收到的路径一律是树内相对路径（`""`、`<子目录>/…`）。
-async fn tool_with_root(root: Arc<Rec>) -> ToolVdfs {
+async fn tool_with_root(root: Arc<Rec>) -> ToolFs {
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     visitor.put(CapabilityRow::mount_root(root)).await;
-    ToolVdfs::new(visitor)
+    ToolFs::new(visitor)
 }
 
 fn ctx() -> Arc<dyn PluginInvokeRequest> {
@@ -181,7 +181,7 @@ async fn workdir_reaches_the_physical_layer() {
 }
 
 // 两条 `move` 用例（跨半被拒 / 同半转发）已随移动整条下线删除。
-// `ToolVdfs` 不再有 `move_item`，跨半也不再可能（载荷里没有第二个地址）。
+// `ToolFs` 不再有 `move_item`，跨半也不再可能（载荷里没有第二个地址）。
 
 /// 审计只看**绝对地址**：相对地址恒在工作目录内；虚拟地址不是磁盘路径
 #[test]
@@ -249,14 +249,14 @@ async fn search_composes_list_walk() {
 #[tokio::test]
 async fn missing_root_degrades_to_empty_virtual_layer() {
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
-    let vdfs = ToolVdfs::new(visitor);
+    let vdfs = ToolFs::new(visitor);
     let items = vdfs.list(&ctx(), "vfs://").await.unwrap();
     assert!(items.is_empty(), "无容器 = 无资源类别，但仍是一棵合法的树");
 }
 
 // ── Agent 权限路径闸──────────────────────────────────────────────
 //
-// 判据落在 `ToolVdfs` 这一个入口上（全部工具共用），所以反向用例也只需要一条：
+// 判据落在 `ToolFs` 这一个入口上（全部工具共用），所以反向用例也只需要一条：
 // **越界必拒，且请求根本没有到 provider**（`seen` 空）——后者是「零副作用」的
 // 可观测形状：闸门在派发之前，不是拦在落盘那一刻。
 

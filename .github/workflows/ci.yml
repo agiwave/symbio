@@ -39,7 +39,6 @@ on:
       - '**/dist/**'
       - '**/coverage/**'
       - 'apps/desktop/.vbuild*/**'
-      - '.workbuddy-ai/**'
   pull_request:
     # 这里是**目标**分支：`v2 → main` 的 PR 命中 `main`，早已会跑；
     # 列上 `v2*` 是为了反向的 `feat/… → v2` 这类评审也照样被验证（形状写法，防改名，同上）。
@@ -50,7 +49,6 @@ on:
       - '**/dist/**'
       - '**/coverage/**'
       - 'apps/desktop/.vbuild*/**'
-      - '.workbuddy-ai/**'
   workflow_dispatch:
 
 jobs:
@@ -186,7 +184,7 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            .workbuddy-ai/msrv-target
+            tmp/msrv-target
           # 与 rust-checks 分开的 key：不同编译器不共享 artifact，混用只会互相覆盖
           key: ${{ runner.os }}-cargo-msrv191-${{ hashFiles('**/Cargo.lock') }}
 

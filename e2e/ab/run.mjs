@@ -31,18 +31,19 @@
 //     node e2e/ab/run.mjs --provider=LMStudio [--corpus=<file>] [--tasks=id1,id2]
 //                         [--repeat=1] [--temperature=0] [--json=<out>] [--dry-run]
 // `--dry-run` 只打印两臂的请求体形状与字节数，**一个请求都不发**（不花任何预算）。
-// 报告写 `tmp/prompt-ab/`（一次性读数，**不入库**：它是一次实验的快照，不是项目的现状）。
+// 报告写临时区的 `prompt-ab/`（一次性读数，**不入库**：它是一次实验的快照，不是项目的现状）。
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PROMPT_AB } from '../../scripts/repo-tmp.mjs';
 import { TASKS, structuredBodyFor } from './tasks.mjs';
 import { flattenRequest, parseFlatCalls, parseNativeMarkupCalls, hasNativeMarkup, structuredCalls } from './flatten.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
-const REPORT_PATH = join(REPO, 'tmp', 'prompt-ab', 'PROMPT_AB.md');
+const REPORT_PATH = join(REPO, PROMPT_AB, 'PROMPT_AB.md');
 
 function arg(name, dflt = undefined) {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));

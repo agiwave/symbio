@@ -26,21 +26,20 @@
 //! ## 与其他层的分工
 //!
 //! - 纯接口（trait + 域类型）：`symbio_plugin_api::vdfs`
-//! - symbio 桥（上下文注入 / 错误翻译）：`symbio_platform::sdk::vdfs::host`
+//! - 变更订阅与广播：`symbio_platform::sdk::vdfs::changes`
 //! - 地址规则与两半分流（**唯一的翻译点**）：本插件的 `fs` 模块
 //! - 物理文件层（磁盘读写 + 路径守卫）：本插件的 `physical` 模块
-//! - 线路信封（`vdfs/*` 请求响应 + 协议路径）：本插件的 `protocol` 模块
-//! - 访问层（取根 / 翻译操作 / 树遍历 / 事件投递）：本插件的 `host` 模块
-//! - LLM 工具链路（把工具调用改为对 `UnifiedFs` 的调用）：本插件的 `provider` 模块
+//! - 前端组合响应（tree / edit / search）：本插件的 `response` 模块
+//! - 动作层（取根 / 翻译操作 / 树遍历 / 事件投递）：本插件的 `actions` 模块
+//! - LLM 工具链路（权限闸 + 载荷装配 + 对 `UnifiedFs` 的调用）：`tools::fs`
 //! - 路径语义上下文段（工具共用，注入一次）：本插件的 `context` 模块
 //! - 虚拟层拓扑（容器聚合 + 注册为根）：`crates/symbio-plugin-composite/src/vdfs.rs`
 
+mod actions;
 mod behavior;
 mod context;
 mod fs;
-mod host;
 mod physical;
 mod plugin;
-mod protocol;
-mod provider;
+mod response;
 mod tools;

@@ -4,7 +4,7 @@
 // **全量门禁**（10+ 分钟），在这次运行里写下新的一轮日志——查一次用法，代价是
 // 七分钟。与 `commit.mjs` 同类陷阱（那里 `--help` 会**真的提交一次**）。
 //
-// 另一半代价曾经更重：日志原先是平铺的 `.workbuddy-ai/gate-logs/<任务>.log`，
+// 另一半代价曾经更重：日志原先是平铺在日志根下的 `<任务>.log`，
 // 每轮覆盖同名文件 ⇒ 失败之后**再跑一次门禁，失败证据就没了**。现在每轮一个目录
 // （`gate.d/_logs.mjs`），本文件末尾两条判据钉住这件事：失败详情必须印在失败处、
 // 上一轮的日志不许被这一轮冲掉。
@@ -19,6 +19,8 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { stripAnsi } from './color.mjs'
+import { TMP_DIR_NAME } from './repo-tmp.mjs'
+import { GATE_LOGS } from './repo-tmp.mjs'
 import { derive, fingerprintOf, describe, budget, machine, setBatchLanes, pruneStaleTaskKeys } from './gate.d/_machine.mjs'
 import { CONCURRENCY_CEILING } from './e2e-order.mjs'
 import { PRESETS, presetIds } from './gate.d/_presets.mjs'
@@ -142,7 +144,7 @@ test('放行对照：合法阶段 id 通过校验并真的跑起来（不是把�
 // 失效方式不是「报错」而是**静默作用在错误的仓库上**：门禁的每个阶段都以脚本
 // 所在的仓库为准（阶段模块自己解析仓库根，docs 的守卫也各自锚定自己所在的位置），
 // 所以从别的仓库调用它，跑的是**本仓**的门禁——写它的 `target/`、把它的
-// `.workbuddy-ai/gate-logs/` 指到新的一轮，本地模式还替它 `git add`。
+// 日志根指到新的一轮，本地模式还替它 `git add`。
 // 实测来源：`commit.test.mjs` 的 `--gate` 用例（在临时仓库里调 `commit.mjs --gate`）
 // 让 symbio 的门禁真的跑了起来，起的 cargo 抢走 `.cargo-lock`，把**正在跑的门禁**
 // 卡在 `Blocking waiting for file lock` 上。
@@ -165,7 +167,7 @@ test('★ 拒绝在**别的仓库**里跑：否则会静默门禁另一个仓库
     assert.doesNotMatch(out, /══ 门禁 ══/, `不得进入门禁主流程：${out}`)
     assert.doesNotMatch(out, /── 阶段 \d+\/\d+/, `不得执行任何阶段：${out}`)
     // 调用方仓库里不得留下门禁产物（日志目录就是「它在这儿跑过」的物证）
-    assert.ok(!fs.existsSync(path.join(foreign, '.workbuddy-ai')), '门禁不得在调用方仓库里留下产物')
+    assert.ok(!fs.existsSync(path.join(foreign, TMP_DIR_NAME)), '门禁不得在调用方仓库里留下产物')
   } finally {
     fs.rmSync(foreign, { recursive: true, force: true })
   }
@@ -423,7 +425,7 @@ test('★ 0 项阶段声明了 `mayBeEmpty` ⇒ 记「未判定」，不是从�
 
 test('★ 每轮一个日志目录：跑第二轮不许冲掉第一轮的失败证据', () => {
   const demo = withDemoStage()
-  const logRoot = path.join(repoRoot, '.workbuddy-ai', 'gate-logs')
+  const logRoot = path.join(repoRoot, GATE_LOGS)
   /** 从门禁自己的输出里读本轮目录——**不列目录**。
    *  列目录会被并发跑的门禁进程干扰（门内测试会 spawn 门禁，同一秒里可能多出目录），
    *  而门禁自己印的那一行就是权威（它印的就是它写的那个目录）。 */
@@ -481,7 +483,7 @@ test('★ 注入的阶段不进仓：演示阶段落在临时目录，`scripts/g
 })
 
 test('★ 懒建日志目录：`--help` 与被拒绝的调用不留空目录（否则门禁测试会撒一地空壳）', () => {
-  const logRoot = path.join(repoRoot, '.workbuddy-ai', 'gate-logs')
+  const logRoot = path.join(repoRoot, GATE_LOGS)
   const snapshot = () =>
     fs.existsSync(logRoot)
       ? fs

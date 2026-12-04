@@ -1,55 +1,19 @@
-//! VDFS 宿主桥（symbio 侧）—— 把纯接口接到 symbio 类型上
-//!
-//! ⚠️ 这是 core 中**唯一**依赖宿主的部分。它只做两件事：
-//!
-//! 1. **错误翻译**：[`VdfsError`] ↔ [`PluginError`] 双向映射；
-//! 2. **变更广播**：挂载点写 / 删后 [`vdfs_notify_change`]，`watch` 经
-//!    [`vdfs_watch_changes`] 订阅后转发——前端因此无需轮询（**非**轮询实现）。
-//!    转发由 [`VdfsChangeSubscriptions`] 统一收敛：**一条变更只会出总线一次**
-//!    （命中多条相关订阅时也只调用一个投递器），同一路径的多位订阅者
-//!    按引用计数配对 `watch` / `unwatch`。
-//!
-//! ## 为什么只有这些
-//!
-//! 「route + Action 契约」成型后，vdfs 读写全部走 [`crate::kernel::plugin::Plugin::route`]
-//! 的动作分发（请求契约住 `crate::contract::vdfs_*`），实现方直接从请求 ctx 取
-//! 调用级参数；旧的「上下文注入」半（`VdfsContext` ↔ 宿主句柄）随之消失。
-//! 本模块剩下的两件事与调用协议无关，是宿主侧的公共服务。
-//!
-//! 本模块之所以留在 core，是因为**实现方**（如 `plugin_manager` 插件）是插件而非
-//! 宿主本身——它需要把调用宿主服务得到的 [`PluginError`] 翻回协议错误。让它去依赖
-//! `crates/symbio-plugin-vdfs` 会破坏「插件之间不互相依赖」的分层。
+//! VDFS 变更订阅与广播：挂载点写 / 删后 [`vdfs_notify_change`]，`watch` 经
+//! [`vdfs_watch_changes`] 订阅后转发——前端因此无需轮询（**非**轮询实现）。
+//! 转发由 [`VdfsChangeSubscriptions`] 统一收敛：**一条变更只会出总线一次**
+//! （命中多条相关订阅时也只调用一个投递器），同一路径的多位订阅者
+//! 按引用计数配对 `watch` / `unwatch`。
 
-use super::{VdfsChange, VdfsChangeSink, VdfsError, VdfsResult, VdfsValidationError};
-use crate::kernel::plugin::PluginError;
+use super::{VdfsChange, VdfsChangeSink, VdfsResult};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-
-/// [`PluginError`] → [`VdfsError`]（provider 调宿主服务后翻译回协议错误）
-///
-/// 反向的 [`From<VdfsError> for PluginError`] 随两个类型住内核（orphan 规则）。
-pub fn vdfs_from_plugin_error(e: PluginError) -> VdfsError {
-    match e {
-        PluginError::NotFound(m) => VdfsError::NotFound(m),
-        PluginError::NotImplemented => VdfsError::NotImplemented,
-        PluginError::ValidationError(m) => match serde_json::from_str::<VdfsValidationError>(&m) {
-            Ok(v) => VdfsError::Invalid(v),
-            Err(_) => VdfsError::Invalid(VdfsValidationError::new(m)),
-        },
-        PluginError::Forbidden(m) => VdfsError::Forbidden(m),
-        PluginError::InternalError(m) => VdfsError::Internal(m),
-        other => VdfsError::Internal(other.to_string()),
-    }
-}
-
-// ==================== 变更订阅表 ====================
 
 /// 被订阅路径 → 引用计数 + 投递器；变更**同步**投递，不经后台任务。
 ///
 /// ## 为什么「一条变更只出总线一次」是必须的
 ///
 /// 广播源是整棵子树共用的（[`vdfs_notify_change`] 不按路径分流），而投递的终点是**一个
-/// 全局广播出口**（`crates/symbio-plugin-vdfs/src/host.rs::event_bus_sink` → `EventBus::try_publish`
+/// 全局广播出口**（`crates/symbio-plugin-vdfs/src/actions.rs::event_bus_sink` → `EventBus::try_publish`
 /// 推给全部前端连接）。因此两条**重叠**的订阅（会话清单订 `<根>/agent`、转写订
 /// `<根>/agent/<id>/message`）若各投一次，同一条变更就会在总线上出现两次——
 /// 前端把它当两条变更各落地一次，流式正文当场叠字。
@@ -229,17 +193,17 @@ pub async fn vdfs_unwatch_changes(kind: &str, path: &str) -> VdfsResult<()> {
 // ==================== 变更订阅表 ====================
 
 #[cfg(test)]
-#[path = "host.test.rs"]
+#[path = "changes.test.rs"]
 mod tests;
 
 // ── panic 面登记（PN-001…003）─────────────────────────────────────────
 // 本文件每一处 `unwrap` / `expect` / `panic!` / `unreachable!` 的理由。登记放在
 // 文件内而不是集中一张表：理由与它解释的那段代码会一起被 review、一起被删。
 // 判据见 `scripts/audits/panic-audit.mjs`。**加一处 panic 必须同时加一行登记，理由非空。**
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::watch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::unwatch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::notify: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::has_subscribers: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::has_subscribers: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::paths: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
-// panic-allow crates/symbio-platform/src/sdk/vdfs/host.rs::hub_of: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::watch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::unwatch: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::notify: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::has_subscribers: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::has_subscribers: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::paths: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。
+// panic-allow crates/symbio-platform/src/sdk/vdfs/changes.rs::hub_of: std 锁中毒只在持锁期间 panic 时传播，本仓把这些锁当无中毒用（同一条约定）。改成毒后恢复是行为变更，需单独 ADR。

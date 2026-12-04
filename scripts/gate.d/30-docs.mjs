@@ -25,11 +25,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gateDeclarations } from './_shared.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio'])
+const SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio'])
 
 /** `scripts/` 下全部回归测试，相对名（`gate.d/_shared`） */
 function testNames(root) {

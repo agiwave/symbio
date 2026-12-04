@@ -1,6 +1,6 @@
 //! `vdfs_list` —— 列出目录下的直接子项（**面向 LLM：ignore 过滤 + 目录优先排序**）
 //!
-//! 本工具把「访问文件系统」改为「调用封装 provider 的 `list`」，拿到条目列表
+//! 本工具通过 [`ToolFs::list`] 访问文件系统，拿到条目列表
 //! （[`VdfsItem`] = 地址 + `VdfsNode`）后按名称 glob 做 ignore 过滤，
 //! 封装成 `{entries:[{name,type,size,modified}], truncated, count, message}` 形状。
 //!
@@ -11,7 +11,7 @@
 //! **虚拟目录 `vfs://`**：系统资源类别统一挂接在此目录之下；对 `vfs://` 列目录
 //! 即返回当前可访问的全部类别，无需独立工具。
 
-use super::{tool, ToolVdfs};
+use super::{tool, ToolFs};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -24,12 +24,12 @@ const MAX_ENTRIES: usize = 2000;
 
 /// 列目录工具（工具端口执行体）
 pub struct ListTool {
-    provider: Arc<ToolVdfs>,
+    fs: Arc<ToolFs>,
 }
 
 impl ListTool {
-    pub fn new(provider: Arc<ToolVdfs>) -> Self {
-        Self { provider }
+    pub fn new(fs: Arc<ToolFs>) -> Self {
+        Self { fs }
     }
 
     pub fn meta(&self) -> CapabilityMeta {
@@ -81,7 +81,7 @@ impl ListTool {
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        let items = self.provider.list(&ctx, &path).await?;
+        let items = self.fs.list(&ctx, &path).await?;
 
         // ignore 过滤（按文件名 glob）
         let ignore: Vec<String> = raw

@@ -94,7 +94,7 @@ const USAGE = `用法：node scripts/commit.mjs [选项]
 // 补它的理由：脚本原先不认 `--help`，于是 `node scripts/commit.mjs --help` 会**真的
 // 提交一次**（把暂存区里的东西提上去）——想查用法，代价是一次误提交（只能
 // `git reset --soft HEAD~1` 回退）。与 `gate.mjs` 的 `--help` 同类陷阱（那里是白跑
-// 十分钟门禁 + 覆盖 `.workbuddy-ai/gate-logs/*.log`，最需要日志的那一刻它没了）。
+// 十分钟门禁 + 覆盖日志根下的 `*.log`，最需要日志的那一刻它没了）。
 // 判据 = `commit.test.mjs` 的 `--help` 用例：退出 0、打印用法、**不产生提交**。
 if (hasFlag('--help') || hasFlag('-h')) {
   console.log(USAGE)

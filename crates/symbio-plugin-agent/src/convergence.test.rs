@@ -12,7 +12,7 @@ use crate::plugin::{OUTCOME_COMPLETED, OUTCOME_FAILED};
 use crate::types::Agent;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex as StdMutex};
-use symbio_platform::sdk::vdfs::host::VdfsChangeSubscriptions;
+use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use symbio_plugin_api::PluginDir;
 use tokio::sync::{oneshot, Notify};
 use tokio::task::JoinSet;

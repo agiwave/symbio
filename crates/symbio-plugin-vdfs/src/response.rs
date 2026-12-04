@@ -35,7 +35,7 @@ pub struct VdfsTreeResponse {
     /// 因**配额耗尽**而没能展开的目录（截断时才非空）。
     ///
     /// 为什么必须回这一份：`d781a6c7` 号会话里，一次递归树调用的 500 个
-    /// 配额被 `.workbuddy-ai`(180) + `.git`(73) + `.symbio`(60) 吃掉大半，`docs/adr`
+    /// 配额被 `tmp`(180) + `.git`(73) + `.symbio`(60) 吃掉大半，`docs/adr`
     /// 只剩一个目录节点——那 63 个 ADR 一个都没有，而回执**只说 `truncated: true`，
     /// 没说缺了什么**。于是模型开始**猜** ADR 编号（`../../../../docs/003-design/014-单环一表.md` …一路猜到 doc-link-allow D-010: 同行反引号路径是历史叙述——记录 d781a6c7 会话里模型实际猜过的编号（仓库只到，该文件当时不存在），非入链。
     /// `.md`），逐个用 shell 试，132 次全是「系统找不到指定的文件」，会话跑
@@ -108,5 +108,5 @@ pub struct VdfsSearchResult {
 }
 
 #[cfg(test)]
-#[path = "protocol.test.rs"]
+#[path = "response.test.rs"]
 mod tests;

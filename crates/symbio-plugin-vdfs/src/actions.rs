@@ -40,7 +40,7 @@
 //! 物理层与它无关，照常可用。
 
 pub use super::fs::{normalize_addr, UnifiedFs, VDFS_ADDR_ROOT};
-use super::protocol::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
+use super::response::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -508,7 +508,7 @@ async fn action(
 //
 // 实现方只出**原子动作**（list / stat / read / write / delete / mkdir / action）；
 // 组合逻辑在访问层**只写一次**——前端协议入口用 [`handle`] 里的 handler，LLM 工具
-// 链路（`provider::ToolVdfs`）直接调用 `edit_via` / `search_via`，任何实现方都无需
+// 链路（`tools::ToolFs`）直接调用 `edit_via` / `search_via`，任何实现方都无需
 // 重复实现这些逻辑。
 //
 // 注意**移动不在其中**：它不是组合操作而是被整条下线了——理由见
@@ -820,5 +820,5 @@ async fn tree(
 }
 
 #[cfg(test)]
-#[path = "host.test.rs"]
+#[path = "actions.test.rs"]
 mod tests;

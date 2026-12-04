@@ -1,10 +1,10 @@
 //! `vdfs_read` —— 读取文件内容（**面向 LLM：带行号 + 分页**）
 //!
-//! 本工具把「访问文件系统」改为「调用封装 provider 的 `read`」，拿到
+//! 本工具通过 [`ToolFs::read`] 访问文件系统，拿到
 //! `VdfsContent` 后做行号 + 分页封装；二进制内容（已含 `b64` / `mime`）
 //! 直接透传，供多模态链路消费。
 
-use super::{tool, ToolVdfs};
+use super::{tool, ToolFs};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -15,12 +15,12 @@ use symbio_plugin_api::{
 
 /// 读文件工具（工具端口执行体）
 pub struct ReadTool {
-    provider: Arc<ToolVdfs>,
+    fs: Arc<ToolFs>,
 }
 
 impl ReadTool {
-    pub fn new(provider: Arc<ToolVdfs>) -> Self {
-        Self { provider }
+    pub fn new(fs: Arc<ToolFs>) -> Self {
+        Self { fs }
     }
 
     pub fn meta(&self) -> CapabilityMeta {
@@ -69,7 +69,7 @@ impl ReadTool {
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        let content = self.provider.read(&ctx, &path).await?;
+        let content = self.fs.read(&ctx, &path).await?;
 
         // 二进制（图片等）原样透传：VdfsContent 已含 b64 + mime，由多模态链路消费
         if content.binary {

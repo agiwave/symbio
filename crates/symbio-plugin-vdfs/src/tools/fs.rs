@@ -4,7 +4,7 @@
 //! 区分，它们只持有本类型：
 //!
 //! ```text
-//! vdfs_* 工具 ──▶ ToolVdfs（取根 + 载荷装配）──▶ UnifiedFs ──▶ 虚拟层 / 物理层
+//! vdfs_* 工具 ──▶ ToolFs（取根 + 载荷装配）──▶ UnifiedFs ──▶ 虚拟层 / 物理层
 //! ```
 //!
 //! ## 本层只做三件事
@@ -22,19 +22,15 @@
 //! 地址规则、两半分流、路径回填、根守卫**全部在 [`UnifiedFs`] 一处**，
 //! 本文件不再重复实现。
 //!
-//! `host::root_of`
-
-use super::fs::{UnifiedFs, VDFS_ADDR_ROOT};
-use super::host::edit_via;
-use super::protocol::{VdfsEditResponse, VdfsSearchResult};
+use crate::actions::{edit_via, protected_roots, search_via};
+use crate::fs::{UnifiedFs, VDFS_ADDR_ROOT};
+use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginInvokeRequestExt, Registry,
-    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
+    payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_stat,
+    vdfs_write, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent,
+    VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -51,12 +47,12 @@ fn audit_path_key(p: &Path) -> String {
 
 /// 目标是否落在工作目录之外。
 ///
-/// 判定先用**物理层那一条解析规则**（[`super::physical::join_target`]）把地址变成真实
+/// 判定先用**物理层那一条解析规则**（[`crate::physical::join_target`]）把地址变成真实
 /// 路径，再比前缀——不在这里重算一遍「什么叫绝对」：首部 `/` 是绝对锚点，Windows 下
 /// 它会带着工作目录的盘符落到盘根（`Path::is_absolute()` 对它返回假，照它判就等于漏判）。
 fn outside_workdir(workdir: &str, addr: &str) -> bool {
     let base = Path::new(workdir);
-    let target = super::physical::join_target(base, addr);
+    let target = crate::physical::join_target(base, addr);
     !PathBuf::from(audit_path_key(&target)).starts_with(PathBuf::from(audit_path_key(base)))
 }
 
@@ -69,7 +65,7 @@ fn audit_outside_workdir(ctx: &Arc<dyn PluginInvokeRequest>, op: &str, addr: &st
     let Some(workdir) = ctx.get(WORKDIR) else {
         return;
     };
-    let Ok(addr) = super::fs::normalize_addr(addr) else {
+    let Ok(addr) = crate::fs::normalize_addr(addr) else {
         return;
     };
     if outside_workdir(&workdir, &addr) {
@@ -87,11 +83,11 @@ fn audit_outside_workdir(ctx: &Arc<dyn PluginInvokeRequest>, op: &str, addr: &st
 ///
 /// 工具构造时持有 `Arc<Self>`；执行时它把操作交给统一文件系统，工具因此不必
 /// 感知能力管理器与目录拓扑。
-pub struct ToolVdfs {
+pub struct ToolFs {
     visitor: Arc<dyn Registry>,
 }
 
-impl ToolVdfs {
+impl ToolFs {
     /// 持有能力管理器构造（工具注册广播的 ctx 中取到的即是它）
     pub fn new(visitor: Arc<dyn Registry>) -> Self {
         Self { visitor }
@@ -114,7 +110,7 @@ impl ToolVdfs {
         let Some(scope) = symbio_plugin_api::agent_perms_of(ctx.as_ref()) else {
             return Ok(());
         };
-        let Ok(addr) = super::fs::normalize_addr(path) else {
+        let Ok(addr) = crate::fs::normalize_addr(path) else {
             // 地址本身不合法：交给下游出一致的错，不在这里抢先报第二种错。
             return Ok(());
         };
@@ -137,8 +133,44 @@ impl ToolVdfs {
     ) -> VdfsResult<UnifiedFs> {
         Self::ensure_allowed(ctx, path, write)?;
         let root = symbio_plugin_api::capability_vdfs_root(&*self.visitor).await;
-        let protected_roots = super::host::protected_roots(ctx);
+        let protected_roots = protected_roots(ctx);
         Ok(UnifiedFs::with_protected_roots(root, protected_roots))
+    }
+
+    /// 带形响应动作：路径闸 → 变更审计 → fork 载荷 → 统一 FS → 解析响应。
+    async fn call<T>(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+        payload: impl IntoPayload,
+        audit: Option<&str>,
+    ) -> VdfsResult<T>
+    where
+        T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
+    {
+        let fs = self.entry(ctx, path, audit.is_some()).await?;
+        if let Some(op) = audit {
+            audit_outside_workdir(ctx, op, path);
+        }
+        let sub = ctx.fork();
+        let _ = sub.set_payload(payload);
+        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
+    }
+
+    /// 空响应动作（delete / mkdir）：成功只表示动作已落地。
+    async fn call_empty(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+        payload: impl IntoPayload,
+        audit: &str,
+    ) -> VdfsResult<()> {
+        let fs = self.entry(ctx, path, true).await?;
+        audit_outside_workdir(ctx, audit, path);
+        let sub = ctx.fork();
+        let _ = sub.set_payload(payload);
+        fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?;
+        Ok(())
     }
 
     /// 列出目录的直接子节点（**条目** = 地址 + 节点）
@@ -147,10 +179,8 @@ impl ToolVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
     ) -> VdfsResult<Vec<VdfsItem>> {
-        let fs = self.entry(ctx, path, false).await?;
-        let sub = ctx.fork();
-        let _ = sub.set_payload(vdfs_list::Request::default());
-        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
+        self.call(ctx, path, vdfs_list::Request::default(), None)
+            .await
     }
 
     /// 读取节点元数据
@@ -159,10 +189,7 @@ impl ToolVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
     ) -> VdfsResult<VdfsNode> {
-        let fs = self.entry(ctx, path, false).await?;
-        let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::vdfs_stat::ACTION_KEY);
-        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
+        self.call(ctx, path, vdfs_stat::ACTION_KEY, None).await
     }
 
     /// 读取内容（`r` 位）
@@ -171,10 +198,7 @@ impl ToolVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
     ) -> VdfsResult<VdfsContent> {
-        let fs = self.entry(ctx, path, false).await?;
-        let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::vdfs_read::ACTION_KEY);
-        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
+        self.call(ctx, path, vdfs_read::ACTION_KEY, None).await
     }
 
     /// 写入内容（`w` 位）
@@ -184,13 +208,10 @@ impl ToolVdfs {
         path: &str,
         content: &VdfsContent,
     ) -> VdfsResult<vdfs_write::Response> {
-        let fs = self.entry(ctx, path, true).await?;
-        audit_outside_workdir(ctx, "write", path);
-        let sub = ctx.fork();
-        let _ = sub.set_payload(vdfs_write::Request {
+        let req = vdfs_write::Request {
             content: content.clone(),
-        });
-        payload_as(fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?)
+        };
+        self.call(ctx, path, req, Some("write")).await
     }
 
     /// 删除节点
@@ -200,22 +221,14 @@ impl ToolVdfs {
         path: &str,
         recursive: bool,
     ) -> VdfsResult<()> {
-        let fs = self.entry(ctx, path, true).await?;
-        audit_outside_workdir(ctx, "delete", path);
-        let sub = ctx.fork();
-        let _ = sub.set_payload(vdfs_delete::Request { recursive });
-        fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?;
-        Ok(())
+        self.call_empty(ctx, path, vdfs_delete::Request { recursive }, "delete")
+            .await
     }
 
     /// 新建目录
     pub async fn mkdir(&self, ctx: &Arc<dyn PluginInvokeRequest>, path: &str) -> VdfsResult<()> {
-        let fs = self.entry(ctx, path, true).await?;
-        audit_outside_workdir(ctx, "mkdir", path);
-        let sub = ctx.fork();
-        let _ = sub.set_payload(symbio_plugin_api::vdfs_mkdir::ACTION_KEY);
-        fs.call(path, &sub).await.map_err(plugin_error_as_vdfs)?;
-        Ok(())
+        self.call_empty(ctx, path, vdfs_mkdir::ACTION_KEY, "mkdir")
+            .await
     }
 
     /// 内容编辑——**组合操作**：read → 精确替换 → write，
@@ -233,7 +246,7 @@ impl ToolVdfs {
     }
 
     /// 文件名 Glob 搜索（`path` 为可选搜索基目录）——**组合操作**：
-    /// 递归 list + 模式过滤，逻辑只在访问层一份（[`super::host::search_via`]）
+    /// 递归 list + 模式过滤，逻辑只在访问层一份（[`search_via`]）
     pub async fn search(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -241,10 +254,10 @@ impl ToolVdfs {
         pattern: &str,
     ) -> VdfsResult<VdfsSearchResult> {
         let fs = self.entry(ctx, path, false).await?;
-        super::host::search_via(&fs, ctx, path, pattern).await
+        search_via(&fs, ctx, path, pattern).await
     }
 }
 
 #[cfg(test)]
-#[path = "provider.test.rs"]
+#[path = "fs.test.rs"]
 mod tests;

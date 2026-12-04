@@ -8,8 +8,8 @@
 //
 // ## 日志在哪（2026-10-15 起每轮一个目录）
 //
-// 门禁的日志原先是平铺的 `.workbuddy-ai/gate-logs/e2e-*.log`，每轮覆盖同名文件；
-// 现在改成每轮一个目录（`.workbuddy-ai/gate-logs/<runId>/`）。取数因此不能只看
+// 门禁的日志原先是平铺在日志根下的 `e2e-*.log`，每轮覆盖同名文件；
+// 现在改成每轮一个目录（日志根 / `<runId>`）。取数因此不能只看
 // 「最新一轮」——`--only=backend` 跑一轮之后最新目录里没有 e2e 日志，读到空集
 // 就只会说「没有数据」。正确的是**按用例名跨轮次取最新的那一份**（`_logs.mjs`
 // 的 `latestE2ELogs`，与门内 58-e2e 的同一条判据共用实现）。
@@ -27,9 +27,10 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { latestE2ELogs } from './gate.d/_logs.mjs'
+import { GATE_LOGS } from './repo-tmp.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const LOG_ROOT = path.join(REPO, '.workbuddy-ai', 'gate-logs')
+const LOG_ROOT = path.join(REPO, GATE_LOGS)
 
 /** 必须与 `gate.d/58-e2e.mjs` 的 `cpuCap` 上界一致。故意各写一份而不是共用导出：
  *  `gate.d/` 不 import 外部脚本（阶段模块彼此独立），共用一个常量会把两个本该

@@ -180,12 +180,12 @@ impl Default for McpPlugin {
 // 本模块只剩 **mcp 特有的三件事**：详情定义随节点下发、transport 必填项校验、
 // 写后把 server 回灌进内存 config 与 manager 缓存。
 
+use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_action, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
     VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_UNKNOWN,
 };
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
@@ -483,7 +483,7 @@ impl McpPlugin {
                     Err(VdfsError::NotFound(_)) => None,
                     Err(error) => return Err(error.into()),
                 };
-                let mut server = validate_manifest(&manifest).map_err(vdfs_from_plugin_error)?;
+                let mut server = validate_manifest(&manifest).map_err(plugin_error_as_vdfs)?;
                 restore_projected_credentials(&mut server, previous.as_ref());
                 let normalized = serde_json::to_value(&server)
                     .map_err(|e| VdfsError::internal(format!("序列化 MCP 配置失败：{e}")))?;

@@ -35,8 +35,8 @@
     </div>
 
     <!-- 副标题（描述） -->
-    <div v-if="subtitle" class="card-preview">
-      <span class="preview-text">{{ subtitle }}</span>
+    <div v-if="previewText" class="card-preview">
+      <span class="preview-text">{{ previewText }}</span>
     </div>
 
     <!-- 元信息行 -->
@@ -93,6 +93,29 @@ const emit = defineEmits<{
 
 const statusClass = computed(() => `status-${props.status}`)
 const badgeClass = computed(() => `kind-${props.badgeKind}`)
+
+/**
+ * 列表预览：把描述收成一行纯文本。
+ *
+ * `subtitle` 是用户消息 / 模型回复的原文，常带 Markdown 强调、行内代码、
+ * 标题与列表前缀。卡片预览不做 Markdown 渲染（它是列表，不是正文），
+ * 原样显示就会出现「**16 个目录**」这种裸露标记。这里只做展示层清洗：
+ * 去掉标记、压平空白，让两行预览读起来像一句话；内容语义不变。
+ */
+const previewText = computed(() => plainPreview(props.subtitle ?? ''))
+
+function plainPreview(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+\.\s+/gm, '')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 /**
  * 可访问名称带上状态：状态点只有鼠标 `title`，读屏用户只看得到标题，

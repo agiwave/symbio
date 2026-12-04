@@ -6,13 +6,13 @@ use super::*;
 
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 
-fn empty_provider() -> Arc<ToolVdfs> {
-    Arc::new(ToolVdfs::new(Arc::new(DefaultToolVisitor::new())))
+fn empty_fs() -> Arc<ToolFs> {
+    Arc::new(ToolFs::new(Arc::new(DefaultToolVisitor::new())))
 }
 
 #[test]
 fn metas_are_llm_ready() {
-    for (m, _, _) in vdfs_tools(empty_provider()) {
+    for (m, _, _) in vdfs_tools(empty_fs()) {
         assert!(!m.description.is_empty());
         assert_eq!(m.category, Some(CapabilityCategory::Resource));
         assert!(m.input_schema.get("type").is_some());
@@ -30,7 +30,7 @@ fn mutating_tools_declare_approval_targets_and_effects() {
         ("vdfs_delete", "file_delete"),
         ("vdfs_mkdir", "file_modify"),
     ];
-    for (meta, _, approval) in vdfs_tools(empty_provider()) {
+    for (meta, _, approval) in vdfs_tools(empty_fs()) {
         if let Some((_, effect)) = expected.iter().find(|(name, _)| *name == meta.name) {
             let summary = approval
                 .unwrap_or_else(|| panic!("{} 缺少审批摘要", meta.name))
@@ -49,7 +49,7 @@ fn mutating_tools_declare_approval_targets_and_effects() {
 /// 请求）——核心层不收「两个地址」的操作，要用移动由外层组合，当前外层没提供。
 #[test]
 fn tools_cover_all_ops() {
-    let names: Vec<String> = vdfs_tools(empty_provider())
+    let names: Vec<String> = vdfs_tools(empty_fs())
         .iter()
         .map(|(m, _, _)| m.name.clone())
         .collect();

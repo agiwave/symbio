@@ -57,12 +57,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONCURRENCY_CEILING } from '../e2e-order.mjs'
+import { GATE_CALIBRATION } from '../repo-tmp.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPO = path.resolve(HERE, '..', '..')
 
-/** 校准文件（per-machine，落点被 `.gitignore` 的 `.workbuddy*` 规则覆盖）。 */
-export const CALIBRATION_FILE = path.join(REPO, '.workbuddy-ai', 'gate-calibration.json')
+/** 校准文件（per-machine，落点在临时区，由 `repo-tmp.mjs` 定名）。 */
+export const CALIBRATION_FILE = path.join(REPO, GATE_CALIBRATION)
 
 /**
  * 单核探针的**基准读数**：`43ms`。

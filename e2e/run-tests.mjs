@@ -6,7 +6,7 @@
 // - `E2E_DEBUG=1`                     失败时输出错误堆栈
 // - `E2E_CONCURRENCY=N`               覆盖并发度（默认见下）
 // - `E2E_PROFILE=real`                用真实 provider 跑（不影响等待上限：mock 与真 provider 统一 120s）
-// - 失败用例的**完整输出**写到 `.workbuddy-ai/e2e-failures/<runId>/<case>.log`
+// - 失败用例的**完整输出**写到临时区 `<runId>/<case>.log`（落点见 `scripts/repo-tmp.mjs`）
 //   （终端只印末 8 行；抖动类失败要全文才定得了归属，而重跑一轮代价最高）
 //
 // 为什么子进程隔离：用例各自起 mock、各自建临时 homedir、CLI 走子进程，
@@ -35,6 +35,7 @@ import os from 'node:os';
 import { red, green, dim, bold } from '../scripts/color.mjs';
 import { ensureCliBinary } from '../scripts/cli-binary.mjs';
 import { orderForStart, loadTimes, recordTimes, suggestConcurrency } from '../scripts/e2e-order.mjs';
+import { E2E_FAILURES } from '../scripts/repo-tmp.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
@@ -54,7 +55,7 @@ const CASE_TIMEOUT_MS = 120_000;
  * **独立入口**那条路——诊断时用的正是它，而它此前只有 8 行。
  */
 function saveFailure(caseName, output, runId) {
-  const dir = resolve(repoRoot, '.workbuddy-ai', 'e2e-failures', runId);
+  const dir = resolve(repoRoot, E2E_FAILURES, runId);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${caseName}.log`);
   writeFileSync(file, output);

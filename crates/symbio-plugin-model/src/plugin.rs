@@ -376,12 +376,12 @@ impl Default for ModelPlugin {
 // 分工与旧写法一致：`list` 读内存镜像，`stat` / `read` / `delete` / `action`
 // 读磁盘（真相源），避免镜像与磁盘在校验路径上出现分歧。
 
+use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_action, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
     VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
-use symbio_plugin_api::{vdfs_from_plugin_error, vdfs_unwatch_changes, vdfs_watch_changes};
 
 const LABEL: &str = "模型";
 
@@ -631,21 +631,21 @@ impl ModelPlugin {
                 &id,
                 move |previous| async move {
                     let merged = merge_manifest(&update_id, previous.as_deref(), &update_manifest)
-                        .map_err(vdfs_from_plugin_error)?;
+                        .map_err(plugin_error_as_vdfs)?;
                     let normalized = update_plugin
                         .validate_manifest(&update_id, &merged)
                         .await
-                        .map_err(vdfs_from_plugin_error)?;
+                        .map_err(plugin_error_as_vdfs)?;
                     let provider = serde_json::from_value::<ModelProviderConfig>(
                         normalized.clone(),
                     )
                     .map_err(|e| {
-                        vdfs_from_plugin_error(PluginError::ParseError(format!(
+                        plugin_error_as_vdfs(PluginError::ParseError(format!(
                             "规范化结果回读失败: {e}"
                         )))
                     })?;
                     let text = serde_json::to_string_pretty(&normalized).map_err(|e| {
-                        vdfs_from_plugin_error(PluginError::ParseError(e.to_string()))
+                        plugin_error_as_vdfs(PluginError::ParseError(e.to_string()))
                     })?;
                     Ok((normalized.clone(), (normalized, provider, text)))
                 },
@@ -909,7 +909,7 @@ impl ModelPlugin {
                         let (ok, detail, data) = self
                             .test_of(&id, previous, payload)
                             .await
-                            .map_err(vdfs_from_plugin_error)?;
+                            .map_err(plugin_error_as_vdfs)?;
                         respond(&vdfs_action::Response {
                             action: action.clone(),
                             ok,
@@ -940,7 +940,7 @@ impl ModelPlugin {
                         let mut providers = self.providers.write().await;
                         let previous_default =
                             providers.resolve(None).map(|provider| provider.id.clone());
-                        self.persist_default(&id).map_err(vdfs_from_plugin_error)?;
+                        self.persist_default(&id).map_err(plugin_error_as_vdfs)?;
                         providers.default_provider_id = Some(id.clone());
                         drop(providers);
                         if let Some(previous) = previous_default.filter(|previous| *previous != id)

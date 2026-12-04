@@ -43,7 +43,7 @@ use symbio_plugin_api::clock_now_ms;
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsResult};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::{vdfs_from_plugin_error, VdfsCaller, VDFS_CALLER};
+use symbio_plugin_api::{plugin_error_as_vdfs, VdfsCaller, VDFS_CALLER};
 
 impl AgentPlugin {
     // ==================== 会话本体：新建 / 覆盖 ====================
@@ -151,7 +151,7 @@ impl AgentPlugin {
             agent.updated_at = clock_now_ms();
             self.save_agent(&agent)
                 .await
-                .map_err(vdfs_from_plugin_error)?;
+                .map_err(plugin_error_as_vdfs)?;
             // 创建即登记：会话诞生的那一刻声明主体行，运行期装配点
             // 只在身份被显式改写时做幂等兜底。
             self.bind_agent_identity(&agent).await;
@@ -193,12 +193,12 @@ impl AgentPlugin {
         agent.updated_at = clock_now_ms();
         self.save_agent(&agent)
             .await
-            .map_err(vdfs_from_plugin_error)?;
+            .map_err(plugin_error_as_vdfs)?;
         if identity_touched {
             self.bind_agent_identity(&agent).await;
         }
         // 资源变更（标题 / metadata）走粗粒度信号：消费方重拉清单收敛。
-        // 不带节点视图，见 `symbio_platform::sdk::vdfs::host::vdfs_notify_change`。
+        // 不带节点视图，见 `symbio_platform::sdk::vdfs::changes::vdfs_notify_change`。
         self.notify_change(&id);
         Ok(VdfsReply::Write(vdfs_write::Response {
             name: None,

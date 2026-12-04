@@ -21,6 +21,7 @@ const repoRoot = path.resolve(import.meta.dirname, '..', '..')
 const REPO_KINDS = loadKinds(repoRoot).kinds
 const ALL_KEYS = allKeys(REPO_KINDS)
 import { runRegistryAudit } from './registry-audit.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 import { runRegistryBoard } from '../registry-board.mjs'
 
 // ================= 夹具 =================
@@ -838,13 +839,13 @@ test('RG-031：闭环档的任务文件必须已删——done / wont 都红，�
 
 test('RG-032：锚不许落在 .gitignore 覆盖的路径上——三类各红一次，真锚绿', () => {
   // 夹具仓自带 `.gitignore`（`caseRoot` 不写，这里第一个用例补上；后续用例共用同一份形状）
-  const gi = ['tmp/', 'logs/', '.workbuddy*/', '*.log'].join('\n')
+  const gi = [`${TMP_DIR_NAME}/`, 'logs/', '.cache*/', '*.log'].join('\n')
   // 键以 `/` 开头 = 仓根相对——`.gitignore` 必须在**仓根**，否则 `loadIgnoreRules` 读不到
   const withIgnore = (files) => caseRoot({ '/.gitignore': gi, ...files })
 
   // 反向三条：目录前缀 / 别的目录前缀 / 通配前缀
   const inTmp = withIgnore({
-    'task/001.md': taskDoc('T-001', { status: 'done', evidence: '实测见 tmp/verify-2026-10-24/01.md 的全项通过' }),
+    'task/001.md': taskDoc('T-001', { status: 'done', evidence: `实测见 ${TMP_DIR_NAME}/verify-2026-10-24/01.md 的全项通过` }),
   })
   // `evidence` 只在闭环档合法，而 RG-031 判的就是闭环档文件不许留——夹具里两者必然同时红，
   // 故这一格走 `errsOfOpen`（滤掉 RG-031），RG-032 的那一条照旧要出现。
@@ -855,10 +856,10 @@ test('RG-032：锚不许落在 .gitignore 覆盖的路径上——三类各红�
   })
   expectOnly(errsOf(inLogs), /RG-032 `where` 指到被忽略的路径 `logs\/gate-3\.log`（命中 .gitignore 的 `logs\/`）/)
 
-  const inWorkbuddy = withIgnore({
-    'task/001.md': taskDoc('T-001', { exit: '`.workbuddy-ai/gate-logs/` 下留最近的日志即可' }),
+  const inCache = withIgnore({
+    'task/001.md': taskDoc('T-001', { exit: '`.cache/gate-logs/` 下留最近的日志即可' }),
   })
-  expectOnly(errsOf(inWorkbuddy), /RG-032 `exit` 指到被忽略的路径 `\.workbuddy-ai\/gate-logs`（命中 .gitignore 的 `\.workbuddy\*\/`）/)
+  expectOnly(errsOf(inCache), /RG-032 `exit` 指到被忽略的路径 `\.cache\/gate-logs`（命中 .gitignore 的 `\.cache\*\/`）/)
 
   // 正向两条：`docs/` 与 `scripts/` 下的真锚不判；`*.log` 按 basename 也命中（后缀规则在工作）
   const ok = withIgnore({

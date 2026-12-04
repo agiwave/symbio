@@ -18,8 +18,8 @@
 //    额外断言 stderr 带 `error[E`：类型/借用/隐私错误都有错误码，而**语法错误没有**。
 //    少了这半条，一个被人改坏的文件也会被记成"反例生效"——那正是最坏的假绿。
 //
-// 输出落在 `.workbuddy-ai/verify-target/`（与 msrv 的 `msrv-target` 同策略：
-// 不污染 `target/`，`.workbuddy-ai/` 已在 paths-ignore 与 .gitignore 内）。
+// 输出落在临时区（与 msrv 的独立 target 同策略：不污染 `target/`；
+// 具体落点由 `repo-tmp.mjs` 定名，且已在 `.gitignore` 内）。
 //
 // **本阶段不产出事实文件**：`verify/facts/mod.rs` 的生成在 `06-facts-write`（与
 // `doc-count-audit` 同一条生成链的前置），所以这里只剩「编译 + 运行 + 反例档」，
@@ -58,11 +58,12 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { green, red, yellow, dim } from '../color.mjs'
 import { BASELINE, ratchetOrBump } from './_shared.mjs'
+import { VERIFY_TARGET } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(scriptDir, '..', '..')
 const verifyDir = path.join(repoRoot, 'docs', '003-design', 'verify')
-const outDir = path.join(repoRoot, '.workbuddy-ai', 'verify-target')
+const outDir = path.join(repoRoot, VERIFY_TARGET)
 
 const exeSuffix = process.platform === 'win32' ? '.exe' : ''
 

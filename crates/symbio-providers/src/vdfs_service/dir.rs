@@ -22,7 +22,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::vdfs::{
     vdfs_has_parent_segment, VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult,
 };
-use symbio_platform::sdk::vdfs::host::{
+use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
 use symbio_plugin_api::vdfs_action;

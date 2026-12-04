@@ -145,11 +145,6 @@ const CHAT_TS_SRC = [
   tsIface('ChatNode', 'id', 'parent_id'),
 ].join('\n')
 
-/** 后端 vdfs 插件私有常量源（A 组的自动发现范围） */
-const PROTOCOL_RS_SRC = [
-  'pub const VDFS_LIST: &str = "vdfs/list";',
-].join('\n')
-
 /**
  * 后端契约模块：动作标识的单一真相。
  *
@@ -469,10 +464,12 @@ const HOME_TS_SRC = [
 const BASE = {
   'crates/symbio-platform/src/kernel/vdfs/words.rs': VDFS_WORDS_RS_SRC,
   ...VDFS_TYPES_RS,
-  'crates/symbio-plugin-vdfs/src/protocol.rs': PROTOCOL_RS_SRC,
   'crates/symbio-platform/src/contract/vdfs_root.rs': CONTRACT_MOD_RS_SRC,
   // A 组的第三个常量源：节点动作词表随「地址 + 动作」契约迁入 contract
-  'crates/symbio-platform/src/contract/vdfs_action.rs': 'pub const VDFS_ACTION_TEST: &str = "test";',
+  'crates/symbio-platform/src/contract/vdfs_action.rs': [
+    'pub const VDFS_ACTION_TEST: &str = "test";',
+    'pub const VDFS_LIST: &str = "vdfs/list";',
+  ].join('\n'),
   // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/vdfs.ts`
   'crates/symbio-platform/src/contract/event_bus.rs':
     '// Corresponding Frontend: packages/ui/src/schemas/vdfs.ts\npub const EVENT_BUS_KIND_VDFS: &str = "vdfs";\n',
@@ -565,16 +562,6 @@ test('后端改了会话 ext、前端没跟 → 变红', () => {
   assert.equal(r.status, 1)
   assert.match(r.stdout, /VDFS_EXT_AGENT/)
   assert.match(r.stdout, /取值不一致/)
-})
-
-test('后端改了 op 路由（自动发现，无需登记）→ 变红', () => {
-  const r = mirror({
-    'crates/symbio-plugin-vdfs/src/protocol.rs': [
-      'pub const VDFS_LIST: &str = "vdfs/ls";',
-    ].join('\n'),
-  })
-  assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_LIST/)
 })
 
 test('后端改了别名目标（`ACTION_KEY`）→ 变红，且报出别名关系', () => {

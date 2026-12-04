@@ -16,7 +16,7 @@ deps: [DE-009-VDFS规范]
 `docs/003-design/009-VDFS规范.md`（**机制规范，权威**：调用形状、访问位、协议动作、分层）、
 `crates/symbio-platform/src/kernel/vdfs/`（域类型与路径工具）、
 `crates/symbio-platform/src/contract/vdfs_*.rs`（动作契约）、
-`crates/symbio-plugin-vdfs/src/protocol.rs`（组合动作响应形状）、
+`crates/symbio-plugin-vdfs/src/response.rs`（组合动作响应形状）、
 `packages/ui/src/schemas/vdfs.ts`（前端数据契约 + 动作常量）、
 `packages/ui/src/services/vdfs.ts`（地址 + 动作 → 请求的机械翻译）、
 `packages/ui/src/composables/useVdfs.ts`（页面逻辑）、
@@ -58,12 +58,13 @@ deps: [DE-009-VDFS规范]
 | 层 | 落点 | 说明 |
 |---|---|---|
 | 纯接口 | `crates/symbio-platform/src/kernel/vdfs/` | 域类型 + 路径工具 + 错误（无 trait） |
-| 宿主桥 | `crates/symbio-platform/src/sdk/vdfs/host.rs` | 上下文注入 + 错误翻译 |
+| SDK 动作服务 | `crates/symbio-platform/src/sdk/vdfs/action.rs` | 动作调用、响应解析与错误转换 |
+| 变更服务 | `crates/symbio-platform/src/sdk/vdfs/changes.rs` | 订阅计数、变更广播与最长前缀匹配 |
 | 动作契约 | `crates/symbio-platform/src/contract/vdfs_*.rs` | 一动作一模块；无参动作只保留模块的 `ACTION_KEY` 常量，不定义空结构体 |
-| 线路响应 | `crates/symbio-plugin-vdfs/src/protocol.rs` | tree / edit / search 等组合动作的响应形状 + 使用方形状 |
-| 访问层 | `crates/symbio-plugin-vdfs/src/fs.rs` + `host.rs` | 按动作分发、`<根>`/物理分流（UnifiedFs）+ 树遍历 + 事件投递 |
+| 组合响应 | `crates/symbio-plugin-vdfs/src/response.rs` | tree / edit / search 的响应形状与截断提示 |
+| 动作与分流 | `crates/symbio-plugin-vdfs/src/actions.rs` + `fs.rs` | 按 ctx 动作分发、`<根>`/物理分流（UnifiedFs）+ 树遍历 + 事件投递 |
 | 拓扑 | `crates/symbio-plugin-composite/src/vdfs.rs` | 容器在 `route` 上应答根语义：列表 = 对子插件发 `vdfs.stat` 探测（应答即暴露）→ 组合目录；`traverse` 中经根行 `put(CapabilityRow::mount_root(…))` 登记供 LLM 工具取根，并按同一判据为子插件派生挂载行（插件不自行注册） |
-| LLM 工具 | `crates/symbio-plugin-vdfs/src/tools/*` | `vdfs_*` 工具 + `ToolVdfs`（统一走 UnifiedFs） |
+| LLM 工具 | `crates/symbio-plugin-vdfs/src/tools/*` | `vdfs_*` 工具 + `ToolFs`（权限闸、审计与统一 FS 调用） |
 | 物理 / 虚拟实现 | `crates/symbio-plugin-vdfs/src/physical.rs`、各自持插件 | 物理磁盘（含路径守卫）、设置分区、会话等 |
 
 ### 2.2 前端
@@ -119,7 +120,7 @@ deps: [DE-009-VDFS规范]
 <根>/plugin_manager/appearance # 设置分区
 ```
 
-这与大语言模型侧 `ToolVdfs` 的**虚拟地址根**（`UnifiedFs` 的 `VDFS_ADDR_ROOT`，
+这与大语言模型侧 `ToolFs` 的**虚拟地址根**（`UnifiedFs` 的 `VDFS_ADDR_ROOT`，
 方案前缀 `<根>`）**同源**：前端与 LLM 因此使用**同一种寻址方式**（`009-VDFS规范.md`
 不变量 5 的落地）。
 

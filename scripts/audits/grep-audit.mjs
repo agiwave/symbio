@@ -48,6 +48,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { red, yellow, green } from '../color.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 /** 源码树里的 `.rs`（S-012…S-015 各自的根都由调用方给）。 */
 const walk = (dir) => walkFiles(dir, { exts: ['.rs'], tolerant: true })
 
@@ -360,18 +361,20 @@ const S010_EXTS = new Set(['.rs', '.ts', '.vue', '.md'])
 // 漏掉它会让规则去审计「agent 自己写下的记忆」：实测一次会话把 `.vdfs` 字面量
 // 写进 `.symbio/agent/<id>/MEMORY.md`（模型在正文里引用挂载路径），
 // 门禁于是因为**运行期数据**判红——源码一个字节没改。
-// `tmp` 同理：`.gitignore` 的临时区（报告草稿 / 迁移备份的落点），不在版本控制里，
+// 临时区同理：`.gitignore` 的忽略区（报告草稿 / 迁移备份的落点），不在版本控制里，
 // 与登记机制的 `SCAN_SKIP_DIRS` 同一口径——分析稿里引用挂载路径不算源码树的违规。
+// `.trae` 是 IDE 会话工作区（需求 / 计划草稿），与临时区同性质、同样被
+// `.gitignore` 忽略：规划稿里引用挂载路径不算源码树违规（同 `doc-symbol-audit` 的
+// `SKIP_DIRS`）。
 const S010_SKIP_DIRS = new Set([
   'node_modules',
   'target',
   'dist',
   '.git',
-  '.workbuddy',
-  '.workbuddy-ai',
+  TMP_DIR_NAME,
   '.symbio',
+  '.trae',
   '.venv',
-  'tmp',
 ])
 // 与 resolveScope 同策略：cwd 是仓库树就用 cwd（回归测试注入临时树），否则退回仓库根。
 // 「是不是仓库树」由 `looksLikeRepoTree` 统一判——从前这里各写一份 `isDir(cwd/'symbio')`，

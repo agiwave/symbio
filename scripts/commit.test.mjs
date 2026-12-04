@@ -21,6 +21,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { stripAnsi } from './color.mjs'
+import { TMP_DIR_NAME } from './repo-tmp.mjs'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
 const commitScript = path.join(repoRoot, 'scripts', 'commit.mjs')
@@ -129,7 +130,7 @@ test('★ --gate 不被 --dry-run 吞掉：真的进门禁步骤，且门禁拒�
   assert.doesNotMatch(out, /── 阶段 \d+\/\d+/, `门禁不得执行任何阶段：\n${out}`)
 
   // ④ 调用方仓库里不得留下门禁产物（日志目录就是「它在这儿跑过」的物证）
-  assert.ok(!fs.existsSync(path.join(root, '.workbuddy-ai')), '门禁不得在调用方仓库里留下产物')
+  assert.ok(!fs.existsSync(path.join(root, TMP_DIR_NAME)), '门禁不得在调用方仓库里留下产物')
   assert.equal(git(['rev-parse', 'HEAD']).stdout.trim(), headBefore, '不得产生提交')
 })
 

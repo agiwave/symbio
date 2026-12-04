@@ -116,6 +116,13 @@ describe('VdfsCard — 文本与标签', () => {
     expect(mountCard({ subtitle: '描述' }).find('.preview-text').text()).toBe('描述')
   })
 
+  it('副标题按纯文本预览：Markdown 标记不裸露，空白压平', () => {
+    const w = mountCard({
+      subtitle: '## 结论\n\n当前目录包含 **16 个目录**，见 `README.md`\n- 第一项\n- 第二项',
+    })
+    expect(w.find('.preview-text').text()).toBe('结论 当前目录包含 16 个目录，见 README.md 第一项 第二项')
+  })
+
   it('badge 的 kind 落到 class，缺省 default', () => {
     const w = mountCard({ badge: '3 条', badgeKind: 'warn' })
     const badge = w.find('.activity-text')

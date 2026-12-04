@@ -13,8 +13,8 @@ use super::*;
 use symbio_platform::kernel::vdfs::{
     VdfsAccess, VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult,
 };
+use symbio_plugin_api::plugin_error_as_vdfs;
 use symbio_plugin_api::vdfs_action;
-use symbio_plugin_api::vdfs_from_plugin_error;
 
 use symbio_plugin_api::vdfs_write;
 
@@ -40,7 +40,7 @@ impl AgentPlugin {
                 let all = self
                     .list_agents_window(None, None)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 // 不按工作区折叠：每个 Agent 都独立列出；归档备份不进主清单。
                 let projected: Vec<_> = all
                     .into_iter()
@@ -148,7 +148,7 @@ impl AgentPlugin {
                 let events = self
                     .get_store()
                     .await
-                    .map_err(vdfs_from_plugin_error)?
+                    .map_err(plugin_error_as_vdfs)?
                     .read_events(id)
                     .map_err(VdfsError::internal)?;
                 Ok(VdfsReply::Read(agent_content(
@@ -164,7 +164,7 @@ impl AgentPlugin {
                 self.agent_of(id).await?;
                 self.delete_agent_internal(id)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Unit)
             }
             req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
@@ -200,11 +200,11 @@ impl AgentPlugin {
         match req {
             VdfsOp::List => {
                 self.agent_of(id).await?;
-                let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
+                let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
                 let subs = store
                     .list_sub_agents(id)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 // 子会话是**只读记录**：它不在会话清单里，也不能继续对话。
                 // 只读由节点访问位表达（`r`），前端据此不给输入面——与归档备份
                 // 同一条机制，不靠任何场景字段。
@@ -253,7 +253,7 @@ impl AgentPlugin {
                 let events = self
                     .get_store()
                     .await
-                    .map_err(vdfs_from_plugin_error)?
+                    .map_err(plugin_error_as_vdfs)?
                     .read_events(&agent.id)
                     .map_err(VdfsError::internal)?;
                 Ok(VdfsReply::Read(agent_content(
@@ -266,7 +266,7 @@ impl AgentPlugin {
                 self.sub_agent_of(id, sub).await?;
                 self.delete_agent_internal(sub)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Unit)
             }
             req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
@@ -336,7 +336,7 @@ impl AgentPlugin {
                 let events = self
                     .get_store()
                     .await
-                    .map_err(vdfs_from_plugin_error)?
+                    .map_err(plugin_error_as_vdfs)?
                     .read_events(&member.id)
                     .map_err(VdfsError::internal)?;
                 Ok(VdfsReply::Read(agent_content(
@@ -362,11 +362,11 @@ impl AgentPlugin {
         &self,
         workdir: Option<&str>,
     ) -> VdfsResult<Vec<super::super::types::AgentSummary>> {
-        let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
+        let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
         let all = store
             .list_agents_window(None, None)
             .await
-            .map_err(vdfs_from_plugin_error)?;
+            .map_err(plugin_error_as_vdfs)?;
         Ok(super::super::types::archived_workspace_agents(
             &all, workdir,
         ))
@@ -388,11 +388,8 @@ impl AgentPlugin {
                 "会话 {id} 的历史里不存在打包会话 {member}"
             )));
         }
-        let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
-        store
-            .load_agent(member)
-            .await
-            .map_err(vdfs_from_plugin_error)
+        let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
+        store.load_agent(member).await.map_err(plugin_error_as_vdfs)
     }
 
     /// 会话工作目录（`<id>/workdir[/rel]`）：目录树与文件读写。
@@ -410,7 +407,7 @@ impl AgentPlugin {
                 self.workdir_watches.ensure_watch(&workdir, id);
                 super::super::workdir::list_children(&workdir, Some(rel))
                     .await
-                    .map_err(vdfs_from_plugin_error)
+                    .map_err(plugin_error_as_vdfs)
                     .map(VdfsReply::list)
             }
             VdfsOp::Stat => {
@@ -420,7 +417,7 @@ impl AgentPlugin {
                 }
                 super::super::workdir::read_node(&workdir, rel)
                     .await
-                    .map_err(vdfs_from_plugin_error)
+                    .map_err(plugin_error_as_vdfs)
                     .map(VdfsReply::Stat)
             }
             VdfsOp::Read => {
@@ -430,7 +427,7 @@ impl AgentPlugin {
                 let workdir = self.workdir_of(id).await?;
                 let text = super::super::workdir::read_content(&workdir, rel)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Read(VdfsContent::text(text)))
             }
             VdfsOp::Write { content } => {
@@ -442,7 +439,7 @@ impl AgentPlugin {
                 let text = content.text.as_deref().unwrap_or("");
                 super::super::workdir::write_node(&workdir, rel, text)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 self.workdir_watches.ensure_watch(&workdir, id);
                 Ok(VdfsReply::Write(vdfs_write::Response {
                     name: None,
@@ -456,7 +453,7 @@ impl AgentPlugin {
                 let workdir = self.workdir_of(id).await?;
                 super::super::workdir::delete_node(&workdir, rel)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Unit)
             }
             VdfsOp::Watch { sink } => {
@@ -511,7 +508,7 @@ impl AgentPlugin {
         let agent_dir = self
             .get_store()
             .await
-            .map_err(vdfs_from_plugin_error)?
+            .map_err(plugin_error_as_vdfs)?
             .agent_dir(id)
             .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有数据目录")))?;
         let root = agent_dir.join("tool_archives");
@@ -520,7 +517,7 @@ impl AgentPlugin {
         match req {
             VdfsOp::List => super::super::workdir::list_children(&root, Some(rel))
                 .await
-                .map_err(vdfs_from_plugin_error)
+                .map_err(plugin_error_as_vdfs)
                 .map(VdfsReply::list),
             VdfsOp::Stat => {
                 if rel.is_empty() {
@@ -528,7 +525,7 @@ impl AgentPlugin {
                 }
                 super::super::workdir::read_node(&root, rel)
                     .await
-                    .map_err(vdfs_from_plugin_error)
+                    .map_err(plugin_error_as_vdfs)
                     .map(VdfsReply::Stat)
             }
             VdfsOp::Read => {
@@ -537,7 +534,7 @@ impl AgentPlugin {
                 }
                 let text = super::super::workdir::read_content(&root, rel)
                     .await
-                    .map_err(vdfs_from_plugin_error)?;
+                    .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Read(VdfsContent::text(text)))
             }
             VdfsOp::Write { .. } => Err(VdfsError::Forbidden(format!("存档不可写入：{path}"))),

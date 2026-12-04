@@ -1,7 +1,7 @@
 //! `vdfs_list` 的结果形状契约。
 //!
 //! 三条判据都来自实跑观察，不是设想：
-//! 1. **目录在前**——provider 的 `list` 本就按「目录优先、名升序」排好，本工具再排一次。
+//! 1. **目录在前**——`ToolFs::list` 本就按「目录优先、名升序」排好，本工具再排一次。
 //!    此前那一次比较器写反（`tb.cmp(ta)`），线上输出一直是**文件在前**，而注释与工具
 //!    描述都写着目录在前；没有用例锁形状，反向排序发了很久没人发现。
 //! 2. **回执自带账目**——`message` 报「N 个目录 + M 个文件」。实测会话
@@ -19,8 +19,8 @@ use symbio_plugin_api::{
     ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
 };
 
-fn empty_provider() -> Arc<ToolVdfs> {
-    Arc::new(ToolVdfs::new(Arc::new(DefaultToolVisitor::new())))
+fn empty_fs() -> Arc<ToolFs> {
+    Arc::new(ToolFs::new(Arc::new(DefaultToolVisitor::new())))
 }
 
 /// 在临时工作目录里造一棵最小树：两个目录、三个文件。
@@ -44,7 +44,7 @@ async fn list(path: &str, workdir: &str, ignore: Option<Value>) -> Value {
     if let Some(ig) = ignore {
         args["ignore"] = ig;
     }
-    ListTool::new(empty_provider())
+    ListTool::new(empty_fs())
         .run(args, &env, ctx)
         .await
         .expect("列举应成功")

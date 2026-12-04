@@ -17,7 +17,7 @@
  *   - *.md（docs/、各模块 README.md / docs/、CHANGELOG 等）
  *   - *.rs 的 `//!`（模块文档）与 `///`（项文档）
  *
- * 排除：archive/、node_modules/、target/、.git/、.symbio/、以及 .workbuddy 开头的目录
+ * 排除：archive/、node_modules/、target/、.git/、.symbio/、临时区
  */
 // @gate lib
 
@@ -38,7 +38,7 @@ const ONLY_RS = argv.includes('--rs')
 const ONLY_MD = argv.includes('--md')
 const QUERY = argv.filter((a) => !a.startsWith('--'))[0]
 
-const EXCLUDED = /(^|[\/\\])(archive|node_modules|target|\.git|\.symbio)(\/|\\|$)|(^|[\/\\])\.workbuddy[^/\\]*([\/\\]|$)/
+const EXCLUDED = /(^|[\/\\])(archive|node_modules|target|\.git|\.symbio|tmp)(\/|\\|$)/
 const MD_MAX_BYTES = 2 * 1024 * 1024
 const RS_MAX_BYTES = 1024 * 1024
 

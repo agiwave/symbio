@@ -1,4 +1,4 @@
-//! `crates/symbio-plugin-vdfs/src/host.rs` 的单元测试 —— 拆自源码末尾的测试模块。
+//! `actions.rs` 的单元测试：动作分发、组合操作与事件投递。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
@@ -7,7 +7,7 @@
 //! 旧 `VdfsProvider::dispatch(VdfsContext, path, VdfsRequest)` 已整条下线：动作标识
 //! 现在住 ctx 的 `payload_key()`，载荷住对应契约桶，地址是 `route` 的 `path` 参数。
 //! 测试替身因此改实现 `Plugin::route`，按 `payload_key()` 分发并以 `respond` /
-//! `respond_empty` 回答；所有断言改走统一入口 `host::handle`。
+//! `respond_empty` 回答；所有断言改走统一入口 `actions::handle`。
 //!
 //! 两条按新机制**重写**（原用例的行为结论都保留，没有删除用例）：
 //!
@@ -252,7 +252,7 @@ impl Plugin for TestRoot {
         let (p, rel) = self.resolve(&path)?;
         match ctx.payload_key().as_deref() {
             // 与生产容器同构：**不填条目地址**（它不知道自己挂在哪），
-            // 地址由访问层按请求地址回填（`host::fill_paths`）
+            // 地址由访问层按请求地址回填（`actions::fill_paths`）
             Some(vdfs_list::Request::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             Some(vdfs_stat::ACTION_KEY) => {
                 if rel.is_empty() {
@@ -914,7 +914,7 @@ async fn resolve_fs_uses_parent_plugin_as_root() {
 // ── 截断必须自带续查地址（2026-10-13，`d781a6c7` 号会话）────────────────────
 //
 // 那次会话一次递归树调用用 500 个配额打根目录，长度被
-// `.workbuddy-ai` 这类噪声吃掉大半，`docs/adr` 只剩一个目录节点——回执却只说
+// `tmp` 这类噪声吃掉大半，`docs/adr` 只剩一个目录节点——回执却只说
 // `truncated: true`，没说缺了什么。于是模型开始**猜**文件名（一路猜到 `.md`），
 // 132 次「找不到文件」后被用户中止，会话零产出。
 //

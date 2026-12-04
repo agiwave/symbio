@@ -67,7 +67,7 @@
  *   run(o) 执行命令：输出全文落日志 + 只信退出码；**默认统计式输出**——通过的
  *   任务不往控制台刷输出（阶段尾一行统计、汇总一张阶段表），失败的任务把攒下的
  *   输出随条目名当场印出；`GATE_VERBOSE=1` 恢复逐条实时转发。
- *   logDir = **本轮**的日志目录（`.workbuddy-ai/gate-logs/<runId>/`；每轮一个，
+ *   logDir = **本轮**的日志目录（`GATE_LOGS/<runId>`；每轮一个，
  *     保留最近 KEEP_RUNS 轮，见 gate.d/_logs.mjs）。
  *
  * 参数：
@@ -125,6 +125,7 @@ import { red, green, yellow, dim, bold, stripAnsi } from './color.mjs'
 import { machine, describe, budget, recordRun, measuredMs, stageWallMs, setBatchLanes, setTaskKeyScope } from './gate.d/_machine.mjs'
 import { resolveScope, skipReason } from './gate.d/_scope.mjs'
 import { prepareGateTmp } from './gate-tmp.mjs'
+import { GATE_LOGS } from './repo-tmp.mjs'
 import { PRESETS, presetIds } from './gate.d/_presets.mjs'
 import {
   LOGS_DIR_NAME,
@@ -168,7 +169,7 @@ const repoRoot = path.resolve(scriptDir, '..')
 
 // ── 日志落点：**每轮一个目录** ────────────────────────────────────────────
 //
-// 早先一律写 `.workbuddy-ai/gate-logs/<任务名>.log`，每轮以 `w` 覆盖。后果不是
+// 早先一律写日志根下平铺的 `<任务名>.log`，每轮以 `w` 覆盖。后果不是
 // 「旧日志没了」这么轻：失败之后**再跑一次门禁就会把失败证据冲掉**，而门禁一轮
 // 7 分钟——「再跑一遍才能看到底哪错了」于是成了这里最贵的动作，且常常白跑
 // （下一次跑的时候那个错误已经不出现 / 已经被覆盖）。
@@ -189,7 +190,7 @@ const repoRoot = path.resolve(scriptDir, '..')
 // 那个与正在跑的门禁本身）会拿到同一个 id。`fs.mkdirSync` 不带 recursive 时
 // EEXIST 是**原子**信号，据此换后缀即可；若用 `recursive: true` 则永远不报错，
 // 两个进程会写进同一个目录、日志互相覆盖——正是本轮改掉的那个病，换了个形态回来。
-const logRoot = path.join(repoRoot, '.workbuddy-ai', LOGS_DIR_NAME)
+const logRoot = path.join(repoRoot, GATE_LOGS)
 const runId = makeRunId(new Date())
 // 嵌套门禁（测试里 spawn 的）只读父门禁的日志根：**不得按本轮再剪枝**，
 // 否则父门禁自己那一轮会被推到保留线之外，失败处反而无日志可读。
@@ -344,7 +345,7 @@ if (onlyRaw !== null && only.length === 0) {
 // 门禁的每个阶段都以**脚本所在的仓库**为准：各阶段模块自己解析 `repoRoot`
 // （`path.resolve(scriptDir, '..', '..')`），docs 的守卫也各自锚定自己所在的位置。
 // 所以从另一个仓库调用它，跑的是**另一个仓库**的门禁——而且会真的写它的
-// `target/`、在它的 `.workbuddy-ai/gate-logs/` 里留下本轮日志，本地模式还会替它
+// `target/`、在它的临时区日志根里留下本轮日志，本地模式还会替它
 // `git add`。
 //
 // 这不是「参数用错了」，是**静默作用在错误的仓库上**，所以这里拒绝而不是照跑。
@@ -385,7 +386,7 @@ if (callerRoot && !samePath(callerRoot, repoRoot)) {
   console.error('')
   console.error('  门禁的每个阶段都以**脚本所在的仓库**为准（阶段模块自己解析仓库根，')
   console.error('  docs 的守卫也各自锚定自己所在的位置），所以从这里跑它，跑的是上面')
-  console.error('  那个仓库的门禁——会真的写它的 target/、在它的 .workbuddy-ai/')
+  console.error('  那个仓库的门禁——会真的写它的 target/、在它的临时区')
   console.error('  gate-logs/ 里留下本轮日志，本地模式还会替它 git add。')
   console.error('')
   console.error('  要门禁本仓库：cd 到它下面再跑；要门禁别的仓库：那个仓库得有自己的')

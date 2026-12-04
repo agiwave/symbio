@@ -24,8 +24,9 @@ import { readFileSync } from 'node:fs';
 import { join, relative, sep, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 const walk = (dir, exts) =>
-  walkFiles(dir, { exts, skipDirs: new Set(['target', 'node_modules', '.workbuddy']) })
+  walkFiles(dir, { exts, skipDirs: new Set(['target', 'node_modules', TMP_DIR_NAME]) })
 
 
 // `--root=` 只为回归测试开的口子：测试在临时目录造一棵最小仓库，好让本脚本的报告

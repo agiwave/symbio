@@ -59,12 +59,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { green, red } from '../color.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const REPO_ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
 
-const SKIP_DIRS = new Set(['node_modules', 'target', '.git', 'tmp', '.workbuddy-ai', '.symbio', 'archive'])
+const SKIP_DIRS = new Set(['node_modules', 'target', '.git', TMP_DIR_NAME, '.symbio', 'archive'])
 const INVARIANTS_REL = path.join('crates', 'symbio-platform', 'src', 'sdk', 'invariants', 'mod.rs')
 const FACTS_REL = path.join('docs', '003-design', 'verify', 'facts', 'mod.rs')
 

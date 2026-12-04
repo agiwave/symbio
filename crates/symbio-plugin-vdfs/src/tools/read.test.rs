@@ -12,8 +12,8 @@ use symbio_plugin_api::{
     ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, WORKDIR,
 };
 
-fn empty_provider() -> Arc<ToolVdfs> {
-    Arc::new(ToolVdfs::new(Arc::new(DefaultToolVisitor::new())))
+fn empty_fs() -> Arc<ToolFs> {
+    Arc::new(ToolFs::new(Arc::new(DefaultToolVisitor::new())))
 }
 
 /// 文本文件：正文进 `content`，带行号与分页读数，并回显请求地址。
@@ -27,7 +27,7 @@ async fn text_result_carries_numbered_content_and_pagination_echo() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);
 
-    let tool = ReadTool::new(empty_provider());
+    let tool = ReadTool::new(empty_fs());
     let data = tool
         .run(
             serde_json::json!({ "path": "note.txt", "offset": 2, "limit": 1 }),
@@ -77,7 +77,7 @@ async fn reading_a_directory_answers_with_the_next_call_not_with_a_path_lookalik
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);
 
-    let err = ReadTool::new(empty_provider())
+    let err = ReadTool::new(empty_fs())
         .run(serde_json::json!({ "path": "sub" }), &env, ctx)
         .await
         .expect_err("目录没有正文，应报错");
@@ -107,7 +107,7 @@ async fn a_missing_path_names_the_address_and_labels_the_workdir_as_context() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);
 
-    let err = ReadTool::new(empty_provider())
+    let err = ReadTool::new(empty_fs())
         .run(serde_json::json!({ "path": "nope.md" }), &env, ctx)
         .await
         .expect_err("不存在的文件应报错");

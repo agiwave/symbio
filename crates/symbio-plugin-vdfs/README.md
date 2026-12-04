@@ -47,10 +47,10 @@ impl: done
 | 文件 | 职责 |
 |------|------|
 | `fs.rs` | `UnifiedFs`——根字面量、虚拟 / 物理策略与地址翻译；词法归一化复用平台 kernel |
-| `host.rs` | 访问层：取根 / 翻译操作 / 树遍历 / 事件投递 |
+| `actions.rs` | 动作层：取根 / 翻译操作 / 树遍历 / 事件投递 |
 | `physical.rs` | 物理文件层（磁盘读写 + 路径守卫） |
-| `provider.rs` | `ToolVdfs` 封装 provider（工具链路） |
-| `protocol.rs` | 线路信封（`vdfs/*` 请求响应 + `VDFS_OPS`） |
+| `tools/fs.rs` | `ToolFs`：工具链路的权限闸、审计与统一 FS 调用 |
+| `response.rs` | tree / edit / search 的组合响应与截断提示 |
 | `plugin.rs` | 插件装配（`route` 分发 + `traverse` 注册工具） |
 | `tools/` | LLM 工具端口执行体（表驱动同形工具 + 独立呈现工具） |
 
@@ -58,7 +58,7 @@ impl: done
 
 - **能力判据只认访问位**（`r`/`w`/`l`/`t`）；`is_dir` = `access.list`。
 - **变更投递不经本插件**：provider 回调由访问层接到事件总线
- （`host::event_bus_sink`），少一跳、少一个长驻任务。
+ （`actions::event_bus_sink`），少一跳、少一个长驻任务。
 - **隐藏是机制级**：`VdfsNode.hidden` —— 列表不出现、可达性不变。
 - **路径守卫**：物理层默认限定当前工作区，黑名单与宿主保护根在读、列、`stat` 和所有变更上
   统一拒绝；解析符号链接后复验（防链接逃逸）；写路径拒绝符号链接。绝对地址仍是合法语法，
@@ -66,20 +66,21 @@ impl: done
   （`normalize_for_comparison`）。
 - **物理层策略与形状**：`FsPolicy` = `forbidden_paths` 黑名单 + 默认开启的
   `workspace_only` / `allowed_roots`；LLM 链路对**工作目录之外的变更尝试**记一条告警
-  （`provider.rs::audit_outside_workdir`），默认由物理层拒绝；相对地址恒在工作目录内，不记读；
+  （`tools/fs.rs::audit_outside_workdir`），默认由物理层拒绝；相对地址恒在工作目录内，不记读；
  读上限 10MB、列目录上限 2000 项、非 UTF-8 名称跳过；`list` 目录在前、各自按名
  升序，文件 `rw` / 目录 `wlt`；图片扩展名映射为 `binary = true` + MIME，`read`
  返回 base64（多模态）。
-- **组合操作只写一次**：`VdfsProvider` 只含原子操作，`edit` / `search`
- 由访问层组合（`host::edit_via` / `host::search_via`）——读改写、遍历过滤属组合
- 逻辑，放 trait 里会逼每个实现方重复实现；前端协议入口与 LLM 工具链路共用同一份
- 实现，`VdfsEditResponse` / `VdfsSearchResult` 因此属于访问层形状。递归 `tree` 的 BFS
+- **组合操作只写一次**：资源提供方只实现原子动作，`edit` / `search`
+ 由访问层组合（`actions::edit_via` / `actions::search_via`）——读改写、遍历过滤属组合
+ 逻辑，放资源侧会逼每个实现方重复实现；前端协议入口与 LLM 工具链路共用同一份
+ 实现，`VdfsEditResponse` / `VdfsSearchResult` 因此属于访问层响应。递归 `tree` 的 BFS
  只保留宿主协议，不进入 LLM 工具面。
 
 ## 关联
 
-- 机制规范：[`docs/003-design/009-VDFS规范.md`](../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范")
-- 前端页面规范：[`docs/003-design/010-VDFS前端页面规范.md`](../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范")
-- 纯接口（trait + 域类型）：`symbio_platform::kernel::vdfs`
-- symbio 桥（上下文注入 / 错误翻译）：`symbio_platform::kernel::vdfs::host`
+- 机制规范：[VDFS 规范](../../docs/003-design/009-VDFS规范.md "DE-009")
+- 前端页面规范：[VDFS 前端页面规范](../../docs/003-design/010-VDFS前端页面规范.md "DE-010")
+- 纯接口（域类型 + 路径词法 + 错误）：`symbio_platform::kernel::vdfs`
+- 动作调用与错误转换：`symbio_platform::sdk::vdfs::action`
+- 变更订阅与广播：`symbio_platform::sdk::vdfs::changes`
 - 虚拟层拓扑（容器聚合 + 注册为根）：`../composite/README.md`

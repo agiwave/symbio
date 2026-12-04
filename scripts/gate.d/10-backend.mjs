@@ -24,7 +24,7 @@ export default {
   needs: ['rust'],
   // 阶段级并发：本阶段只写 `target/`，与批内其他泳道无数据依赖——docs 守卫只读
   // 源码与 scripts，baseline 只读 git 历史与 scripts，msrv 用独立的
-  // `.workbuddy-ai/msrv-target`（不与 backend 争 `.cargo-lock`）。fmt 已拆到
+  // 临时区里的独立 target（不与 backend 争 `.cargo-lock`）。fmt 已拆到
   // `05-fmt.mjs` 屏障阶段（rustfmt 就地重写非原子，必须先于一切读 `.rs` 的泳道）。
   // ⚠️ frontend-build 不能进这批：编译 CLI 时 `build.rs` 在编译期内嵌
   //    `packages/ui/dist`，而 vite build 会重写它——见 `56-frontend-build.mjs`。前端另外三个

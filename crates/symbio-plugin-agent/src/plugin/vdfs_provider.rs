@@ -32,7 +32,7 @@ use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_from_plugin_error, VdfsCaller, VdfsContent, VdfsItem, VDFS_CALLER,
+    plugin_error_as_vdfs, respond, respond_empty, VdfsCaller, VdfsContent, VdfsItem, VDFS_CALLER,
     VDFS_SINK,
 };
 
@@ -94,7 +94,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         Some(vdfs_write::Request::ACTION_KEY) => Ok(VdfsOp::Write {
             content: ctx
                 .payload::<vdfs_write::Request>()
-                .map_err(vdfs_from_plugin_error)?
+                .map_err(plugin_error_as_vdfs)?
                 .content,
         }),
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
@@ -103,7 +103,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         Some(vdfs_action::Request::ACTION_KEY) => {
             let req = ctx
                 .payload::<vdfs_action::Request>()
-                .map_err(vdfs_from_plugin_error)?;
+                .map_err(plugin_error_as_vdfs)?;
             Ok(VdfsOp::Action {
                 action: req.action,
                 payload: req.payload,
@@ -295,10 +295,10 @@ impl AgentPlugin {
     pub(crate) async fn agent_of(&self, id: &str) -> VdfsResult<Agent> {
         self.get_store()
             .await
-            .map_err(vdfs_from_plugin_error)?
+            .map_err(plugin_error_as_vdfs)?
             .load_agent_checked(id)
             .await
-            .map_err(vdfs_from_plugin_error)?
+            .map_err(plugin_error_as_vdfs)?
             .ok_or_else(|| VdfsError::not_found(format!("会话不存在：{id}")))
     }
 
@@ -394,11 +394,8 @@ impl AgentPlugin {
         id: &str,
         sub: &str,
     ) -> VdfsResult<super::super::types::Agent> {
-        let store = self.get_store().await.map_err(vdfs_from_plugin_error)?;
-        let agent = store
-            .load_agent(sub)
-            .await
-            .map_err(vdfs_from_plugin_error)?;
+        let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
+        let agent = store.load_agent(sub).await.map_err(plugin_error_as_vdfs)?;
         if agent.id == sub && agent.parent_agent_id() == Some(id) {
             Ok(agent)
         } else {

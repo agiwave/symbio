@@ -71,7 +71,7 @@ node scripts/gate.mjs --ci # 对齐 CI（cargo test --workspace）
 ```
 
 覆盖：Rust 编译 / 单测 / clippy / rustfmt、TypeScript 类型检查、vitest、静态审计、
-**MSRV 实编译校验**、事实文件生成。完整输出落 `.workbuddy-ai/gate-logs/`；通过数低于基线
+**MSRV 实编译校验**、事实文件生成。完整输出落 `tmp/gate-logs/`；通过数低于基线
 会报错、高于基线提示更新 `BASELINE`。
 
 **格式化与事实文件由门禁自动做完。** `cargo fmt` 与 `facts/current` 是确定性的
@@ -95,7 +95,7 @@ node scripts/gen.mjs              # 窄入口：只格式化 + 生成，不跑�
 回归测试 `scripts/gate.d/_shared.test.mjs` 与 `scripts/gate.test.mjs` 会守住这一点。
 
 **失败后不需要为了看日志重跑一次。** 每轮门禁的日志落在
-`.workbuddy-ai/gate-logs/<轮次>/`（`YYYYMMDD-HHMMSS`，同秒再来一轮加 `-2`；只留最近
+`tmp/gate-logs/<轮次>/`（`YYYYMMDD-HHMMSS`，同秒再来一轮加 `-2`；只留最近
 10 轮），每个任务的完整输出边跑边落 `<任务名>.log`（流式写入：进程被 kill 或超时，
 日志也已完整——「跑挂了」不该等于「没有日志」）。**失败项的日志末 40 行直接印在汇总的
 「失败详情」段里**，相对路径一并给出；要更多行设 `GATE_FAIL_TAIL=200`。该目录下还有一份
@@ -128,7 +128,7 @@ node scripts/gen.mjs              # 窄入口：只格式化 + 生成，不跑�
 桌面原生窗口壳（`apps/desktop/src`）不进插件树，只拉起 CLI serve、等就绪并加载本机地址。
 
 MSRV 阶段会换编译器（`RUSTUP_TOOLCHAIN` 覆盖 `rust-toolchain.toml`）并写独立 target
-（`.workbuddy-ai/msrv-target/`），所以**不会**动日常构建缓存；本机没装该工具链时跳过并提示
+（`tmp/msrv-target/`），所以**不会**动日常构建缓存；本机没装该工具链时跳过并提示
 （`rustup toolchain install 1.91.0`），CI 的 `msrv-check` job 装好后一定会真跑。
 
 ⚠️ **检查项的权威清单只在 `scripts/gate.mjs`**——本文档、CI、记忆里都不另抄一份，
@@ -216,7 +216,7 @@ CI 侧另有 `commit-msg-check` job，用 `--range` 把本次引入的提交逐�
  旧判据只认 `mod tests` 名字，于是 `turn.rs` 那种 `mod tool_call_tests { … }` 里的测试一个都数不到。
  两者共同点：**余量只有两个出口**——容差内是一条限期提示（`BASELINE_GRACE`），超出容差即红（）。所以「门禁通过」不再需要你逐个复跑脚本读警告：余量要算数的部分，门禁已经判了。
 改常量时**在常量旁写明原因**（`git log -S<常量名>` 能查到历次调整的判据）。
-- ⚠️ `.workbuddy-ai/` 被 gitignore：**不要提交、不要删除**。仓库另有 `.workbuddy/`（旧 harness 遗留）——以 `.workbuddy-ai/` 为准。
+- ⚠️ `tmp/` 被 gitignore：**不要提交**。门禁日志、MSRV / verify 构建缓存与 E2E 失败日志都落在它下面，随时可删。
 
 ---
 

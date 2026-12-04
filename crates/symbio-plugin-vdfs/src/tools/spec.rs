@@ -2,15 +2,15 @@
 //!
 //! ## 为什么有本模块
 //!
-//! VDFS 的工具里，有六个的形状**逐字相同**：一个持 `Arc<ToolVdfs>` 的结构体、
+//! VDFS 的工具里，有六个的形状**逐字相同**：一个持 `Arc<ToolFs>` 的结构体、
 //! 一个 `meta()`（名字 / 描述 / schema / 示例 / 保留策略）、一个 `execute()`
-//! （`ensure_required` → 取参数 → 调 provider 的某个方法 → 拼一个回执 JSON）。
+//! （`ensure_required` → 取参数 → 调 [`ToolFs`] 的某个方法 → 拼一个回执 JSON）。
 //! 它们真正不同的只有四样东西：
 //!
 //! 1. **工具名与描述**（喂给 LLM 的文案）；
 //! 2. **入参 schema 与示例**；
 //! 3. **上下文保留策略**（`LastOnly` / 无）；
-//! 4. **调用哪个 provider 方法、怎么把结果拼成回执**——这是唯一的**真逻辑**。
+//! 4. **调用哪个 [`ToolFs`] 方法、怎么把结果拼成回执**——这是唯一的**真逻辑**。
 //!
 //! 此前这四样散在独立文件里，而第 1~3 样之外的部分（结构体声明、`new`、`impl`、
 //! 导入行）是纯复制。新增一个工具 = 新建一个文件、抄一遍骨架、填四个洞。
@@ -27,7 +27,7 @@
 //!
 //! 判据是「有没有表装不下的呈现逻辑」，不是「行数够不够少」。
 
-use super::{tool, ToolVdfs};
+use super::{tool, ToolFs};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -38,12 +38,12 @@ use symbio_plugin_api::{
     PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome,
 };
 
-/// 工具的真逻辑签名：`(provider, 已拆好的参数, ctx) -> 回执 JSON`。
+/// 工具的真逻辑签名：`(ToolFs, 已拆好的参数, ctx) -> 回执 JSON`。
 ///
 /// 具名 trait object（而非 `async fn` 指针）是因为 `async` 闭包不能直接存进
 /// 静态表；调用方 [`VdfsTool::execute`] 只负责把三个参数透传过来。
 pub type ToolCall = fn(
-    Arc<ToolVdfs>,
+    Arc<ToolFs>,
     Value,
     Arc<dyn PluginInvokeRequest>,
 ) -> BoxFuture<'static, Result<Value, PluginError>>;
@@ -65,19 +65,19 @@ pub struct ToolSpec {
     /// `file_op`，工作目录变更账按声明折，不按工具名猜）；读 / 统计族声明空集。
     pub behaviors: &'static [&'static str],
     pub approval: Option<ApprovalSummary>,
-    /// 真逻辑：取参数、调 provider、拼回执
+    /// 真逻辑：取参数、调 [`ToolFs`]、拼回执
     pub call: ToolCall,
 }
 
 /// 同形工具的**唯一**端口执行体——所有 [`ToolSpec`] 共用它。
 pub struct VdfsTool {
-    provider: Arc<ToolVdfs>,
+    fs: Arc<ToolFs>,
     spec: &'static ToolSpec,
 }
 
 impl VdfsTool {
-    pub fn new(provider: Arc<ToolVdfs>, spec: &'static ToolSpec) -> Self {
-        Self { provider, spec }
+    pub fn new(fs: Arc<ToolFs>, spec: &'static ToolSpec) -> Self {
+        Self { fs, spec }
     }
 
     pub fn meta(&self) -> CapabilityMeta {
@@ -110,7 +110,7 @@ impl VdfsTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        (self.spec.call)(self.provider.clone(), args, ctx).await
+        (self.spec.call)(self.fs.clone(), args, ctx).await
     }
 }
 
@@ -355,7 +355,7 @@ pub static SPECS: &[ToolSpec] = &[
 /// `vdfs_search` 的回执封装（结果列表 + 总计 + 截断提示）。
 const SEARCH_MAX_RESULTS: usize = 1000;
 
-fn search_receipt(mut data: super::super::protocol::VdfsSearchResult) -> Value {
+fn search_receipt(mut data: crate::response::VdfsSearchResult) -> Value {
     let mut results = std::mem::take(&mut data.results);
     let mut truncated = data.truncated;
     if results.len() > SEARCH_MAX_RESULTS {

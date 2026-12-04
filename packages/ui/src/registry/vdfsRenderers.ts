@@ -2,7 +2,7 @@
  * VDFS 渲染器装配 —— 「渲染器标识 → 组件」的唯一装配点（UI 资产，非数据契约）
  *
  * 机制分层：
- * - `schemas/vdfs.ts`   数据契约（与后端 protocol.rs 对齐，零组件知识）
+ * - `schemas/vdfs.ts`   数据契约（与后端 response.rs 及动作契约对齐，零组件知识）
  * - `registry/vdfsTypes.ts` 渲染器标识与 ext → 渲染器映射（纯 UI 映射，零组件导入）
  * - 本文件               把标识绑定到具体 Vue 组件（**唯一 import 组件的地方**）
  *

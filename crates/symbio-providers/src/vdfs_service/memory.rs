@@ -19,7 +19,7 @@ use std::sync::{Arc, RwLock};
 use symbio_platform::kernel::plugin::error::{lock_read, lock_write};
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsError, VdfsResult};
 use symbio_platform::sdk::clock::clock_now_ms;
-use symbio_platform::sdk::vdfs::host::{
+use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
 use symbio_plugin_api::vdfs_action;
