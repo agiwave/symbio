@@ -44,3 +44,11 @@ fn join_addr_carries_the_absolute_anchor() {
     assert_eq!(join_addr("//srv/share", "a.md"), "//srv/share/a.md");
     assert_eq!(join_addr("D:/tmp", "a.txt"), "d:/tmp/a.txt");
 }
+
+#[test]
+fn vap_scheme_is_stripped_only_when_present() {
+    assert_eq!(strip_vap_scheme("vap://agent/assistant"), "agent/assistant");
+    assert_eq!(strip_vap_scheme("/VAP://agent"), "agent");
+    assert_eq!(strip_vap_scheme("agent/assistant"), "agent/assistant");
+    assert_eq!(strip_vap_scheme("/docs"), "docs");
+}

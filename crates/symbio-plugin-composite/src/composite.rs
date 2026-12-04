@@ -133,7 +133,9 @@ impl Plugin for Composite {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let path = path.strip_prefix('/').unwrap_or(&path);
+        // VAP 地址（方案根 + 插件段起的资源路径）按同一地址空间
+        // 解析：方案前缀只是命名空间，容器只消费插件段起的相对路径。
+        let path = symbio_plugin_api::strip_vap_scheme(&path);
 
         // vdfs 资源调用（动作标记以 `vdfs.` 起头）：整体转入组合视图——
         // 根语义（本目录自身）、子挂载转发、单段卸载拦截都在那里

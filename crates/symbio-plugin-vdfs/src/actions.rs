@@ -19,12 +19,12 @@
 //! 也不必知道。于是「新增资源 = 新增一个注册」不需要改动本层任何一行。
 //!
 //! 地址规则（根名前缀 = 虚拟，其余 = 磁盘）也不在本层：它在 [`UnifiedFs`]，
-//! 两条链路共用同一个实例；根名本身只归 [`super::fs::VDFS_ADDR_ROOT`] 一处。
+//! 两条链路共用同一个实例；根名本身只归 [`super::fs::VAP_ADDR_ROOT`] 一处。
 //!
 //! ## 动作在 ctx 上，地址在 route 参数上
 //!
 //! 调用 = `route(<资源地址>)` + `payload_key()` 上的动作标识 + 可选载荷桶。
-//! 外层 `vdfs` 插件段已由容器消费；资源地址以 `vfs://` 区分虚拟层，其余走物理层。
+//! 外层 `vdfs` 插件段已由容器消费；资源地址以 `vap://` 区分虚拟层，其余走物理层。
 //! 本层按动作分发（[`handle`]），每个动作 handler 把地址原样交给 [`UnifiedFs::call`]，
 //! 需要**子调用**的组合操作（list_at 的 stat 自查、edit 的 read+write、search 与
 //! tree 的递归 list）fork 出子 ctx、写入对应动作契约后发起。
@@ -39,7 +39,7 @@
 //! 而非报错——「系统没有资源」与「资源为空」表现一致，前端与 LLM 都不必特判；
 //! 物理层与它无关，照常可用。
 
-pub use super::fs::{normalize_addr, UnifiedFs, VDFS_ADDR_ROOT};
+pub use super::fs::{normalize_addr, UnifiedFs, VAP_ADDR_ROOT};
 use super::response::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -159,7 +159,7 @@ fn fill_paths(base: &str, items: &mut [VdfsItem]) {
 fn dir_self(addr: &str) -> VdfsNode {
     // 两个根（工作目录根 / 虚拟根）都没有名字，都印成 `.`——根名是方案前缀，
     // 末段切出来是空串，不能拿它当名字。
-    let name = if addr.is_empty() || addr == VDFS_ADDR_ROOT {
+    let name = if addr.is_empty() || addr == VAP_ADDR_ROOT {
         ".".to_string()
     } else {
         addr.rsplit('/').next().unwrap_or(addr).to_string()
@@ -288,15 +288,19 @@ pub async fn handle(
         Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
         Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
         Some(vdfs_action::Request::ACTION_KEY) => action(fs, addr, ctx).await,
-        other => Err(PluginError::NotFound(format!(
-            "VDFS: 未知动作 {other:?}（地址 {addr}）"
+        // VAP：地址不只承载文件系统动作。非 `vdfs.*` 的动作原样交给地址所属
+        // 插件，由它决定支持与否（不支持时返回 NotImplemented / NotFound）。
+        // 访问层因此不再拥有全部动作名的所有权。
+        Some(_) => fs.call(addr, ctx).await,
+        None => Err(PluginError::NotFound(format!(
+            "VDFS: 缺少动作标识（地址 {addr}）"
         ))),
     }
 }
 
 /// `vdfs.root` —— **进入地址空间**：列出虚拟根，调用方不给地址。
 ///
-/// 地址由宿主填上**自己挂的那个名字**（[`VDFS_ADDR_ROOT`]）——消费方因此不需要知道
+/// 地址由宿主填上**自己挂的那个名字**（[`VAP_ADDR_ROOT`]）——消费方因此不需要知道
 /// 它，拿回包里的 `path` 当运行期数据即可。除此之外与 list 完全同一条路径
 /// （同一个 [`list_at`]，同一套回填与展示口径）。
 async fn root(
@@ -304,7 +308,7 @@ async fn root(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     // 请求载荷忽略：本动作的定义就是「不给地址」（给了也不看，免得出现两套入参）
-    list_at(fs, ctx, VDFS_ADDR_ROOT.to_string(), None, None, false).await
+    list_at(fs, ctx, VAP_ADDR_ROOT.to_string(), None, None, false).await
 }
 
 /// 列表检索入口的**机制阀值**：条目数达到它才认为「这份清单值得检索」。
@@ -634,7 +638,7 @@ async fn list_children(
 ///
 /// `base` 为搜索基地址（空 = 工作目录根）。**模式相对于 `base`**，**结果与 `base`
 /// 同坐标系**（即返回可直接再次寻址的完整地址）——两条链路、虚拟层与物理层都是
-/// 这一条规则，因此 `*.rs` 在 `vfs://agent` 下与在 `src` 下含义一致。
+/// 这一条规则，因此 `*.rs` 在 `vap://agent` 下与在 `src` 下含义一致。
 pub(crate) async fn search_via(
     fs: &UnifiedFs,
     ctx: &Arc<dyn PluginInvokeRequest>,

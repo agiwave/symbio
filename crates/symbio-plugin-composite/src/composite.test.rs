@@ -254,6 +254,22 @@ async fn route_chain_extends_parent_addr_per_level() {
     );
 }
 
+/// VAP 地址按插件段解析：方案前缀是命名空间，容器只消费相对地址。
+#[tokio::test]
+async fn vap_uri_is_resolved_to_the_child_plugin() {
+    let probe = Probe::new();
+    let composite = composite_of(vec![("probe", Arc::clone(&probe) as Arc<dyn Plugin>)]);
+
+    let ctx = host();
+    ctx.set_payload("chat.send").unwrap();
+    composite
+        .route(format!("{}probe/x", symbio_plugin_api::VAP_SCHEME), ctx)
+        .await
+        .expect("VAP URI 应找到 probe 子插件");
+
+    assert_eq!(probe.routes().len(), 1, "恰好转发一次");
+}
+
 /// traverse 转发链：嵌套容器收集能力时同样逐级续接
 #[tokio::test]
 async fn traverse_chain_extends_parent_addr_per_level() {

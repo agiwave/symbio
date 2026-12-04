@@ -15,13 +15,14 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginInvokeRequest};
 use symbio_platform::kernel::vdfs::{VdfsContent, VdfsItem};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
-use symbio_plugin_api::vdfs_action;
+
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{payload_as, vdfs_call, VDFS_KIND_DIR};
 use tokio::sync::{mpsc, Mutex};
 
+pub(crate) mod chat_protocol;
 pub(crate) mod round;
 pub(crate) mod tool;
 
@@ -678,19 +679,17 @@ impl AgentPlugin {
         let Ok(root) = root_addr(&router, ctx).await else {
             return;
         };
-        if let Err(error) = call_vdfs::<vdfs_action::Response>(
+        if let Err(error) = chat_protocol::call(
             &router,
-            ctx,
             &format!("{root}/chat/{room_id}"),
-            vdfs_action::Request {
-                action: "progress".to_string(),
-                payload: Some(json!({
-                    "principal_id": principal_id,
-                    "status": status,
-                    "text": text.chars().take(4000).collect::<String>(),
-                    "detail_ref": detail_ref
-                })),
-            },
+            chat_protocol::PROGRESS,
+            json!({
+                "principal_id": principal_id,
+                "status": status,
+                "text": text.chars().take(4000).collect::<String>(),
+                "detail_ref": detail_ref,
+            }),
+            ctx,
         )
         .await
         {

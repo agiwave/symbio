@@ -93,7 +93,7 @@ impl Plugin for Rec {
     }
 }
 
-/// 把替身登记为 **`vfs://` 的服务者**（工具链路取根的唯一途径），
+/// 把替身登记为 **`vap://` 的服务者**（工具链路取根的唯一途径），
 /// 收到的路径一律是树内相对路径（`""`、`<子目录>/…`）。
 async fn tool_with_root(root: Arc<Rec>) -> ToolFs {
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
@@ -105,25 +105,25 @@ fn ctx() -> Arc<dyn PluginInvokeRequest> {
     Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-/// 虚拟地址：`vfs://<子目录>/…` 进虚拟层时剥成树内相对路径 `<子目录>/…`
+/// 虚拟地址：`vap://<子目录>/…` 进虚拟层时剥成树内相对路径 `<子目录>/…`
 #[tokio::test]
 async fn virtual_address_is_routed_to_root() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
-    vdfs.read(&ctx(), "vfs://setting/appearance").await.unwrap();
-    assert_eq!(rec.seen(), vec!["setting/appearance"]);
+    vdfs.read(&ctx(), "vap://setting/appearance").await.unwrap();
+    assert_eq!(rec.seen(), vec!["vap://setting/appearance"]);
 }
 
-/// `vfs://` 本体 = 根目录：列目录进树内口径就是空串
+/// `vap://` 本体 = 根目录：列目录进树内口径就是空串
 #[tokio::test]
 async fn virtual_root_lists_through_the_same_root() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
-    vdfs.list(&ctx(), "vfs://").await.unwrap();
-    assert_eq!(rec.seen(), vec![""]);
-    // `vfs://` 与 `vfs://` 等价
-    vdfs.list(&ctx(), "vfs://").await.unwrap();
-    assert_eq!(rec.seen(), vec!["", ""]);
+    vdfs.list(&ctx(), "vap://").await.unwrap();
+    assert_eq!(rec.seen(), vec!["vap://"]);
+    // `vap://` 与 `vap://` 等价
+    vdfs.list(&ctx(), "vap://").await.unwrap();
+    assert_eq!(rec.seen(), vec!["vap://", "vap://"]);
 }
 
 /// 裸地址属于物理层：**不触达**虚拟根，也不被补任何前缀
@@ -191,7 +191,7 @@ fn audit_flags_only_absolute_changes_outside_workdir() {
     let outside = wd.parent().unwrap().join("symbio-outside-a.txt");
 
     assert!(!outside_workdir(&wd.to_string_lossy(), "README.md"));
-    assert!(!outside_workdir(&wd.to_string_lossy(), "vfs://agent"));
+    assert!(!outside_workdir(&wd.to_string_lossy(), "vap://agent"));
     assert!(!outside_workdir(
         &wd.to_string_lossy(),
         &inside.to_string_lossy()
@@ -207,7 +207,7 @@ fn audit_flags_only_absolute_changes_outside_workdir() {
 async fn traversal_is_rejected_on_both_links() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
-    for bad in ["../../etc/passwd", "vfs://../../x"] {
+    for bad in ["../../etc/passwd", "vap://../../x"] {
         let err = vdfs.read(&ctx(), bad).await.unwrap_err();
         assert!(matches!(err, VdfsError::Invalid(_)), "{bad} 应被拒");
         assert!(err.to_string().contains("向上穿越"));
@@ -221,14 +221,18 @@ async fn edit_composes_read_and_write() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
     let r = vdfs
-        .edit(&ctx(), "vfs://a.txt", "hello", "world")
+        .edit(&ctx(), "vap://a.txt", "hello", "world")
         .await
         .unwrap();
     assert_eq!(r.replaced, 1);
-    assert_eq!(rec.seen(), vec!["a.txt", "a.txt"], "先 read 后 write");
+    assert_eq!(
+        rec.seen(),
+        vec!["vap://a.txt", "vap://a.txt"],
+        "先 read 后 write"
+    );
 
     let err = vdfs
-        .edit(&ctx(), "vfs://a.txt", "nope", "x")
+        .edit(&ctx(), "vap://a.txt", "nope", "x")
         .await
         .unwrap_err();
     assert!(matches!(err, VdfsError::Invalid(_)));
@@ -239,10 +243,10 @@ async fn edit_composes_read_and_write() {
 async fn search_composes_list_walk() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
-    let r = vdfs.search(&ctx(), "vfs://x", "*.txt").await.unwrap();
-    assert_eq!(r.results, vec!["vfs://x/a.txt"], "结果与请求地址同坐标系");
+    let r = vdfs.search(&ctx(), "vap://x", "*.txt").await.unwrap();
+    assert_eq!(r.results, vec!["vap://x/a.txt"], "结果与请求地址同坐标系");
     assert!(!r.truncated);
-    assert_eq!(rec.seen(), vec!["x"], "搜索走虚拟层的 list");
+    assert_eq!(rec.seen(), vec!["vap://x"], "搜索走虚拟层的 list");
 }
 
 /// 无容器注册根时降级为空文件系统（而非报错），物理层照常可用
@@ -250,7 +254,7 @@ async fn search_composes_list_walk() {
 async fn missing_root_degrades_to_empty_virtual_layer() {
     let visitor: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     let vdfs = ToolFs::new(visitor);
-    let items = vdfs.list(&ctx(), "vfs://").await.unwrap();
+    let items = vdfs.list(&ctx(), "vap://").await.unwrap();
     assert!(items.is_empty(), "无容器 = 无资源类别，但仍是一棵合法的树");
 }
 
@@ -291,13 +295,13 @@ async fn a_path_outside_the_declared_globs_never_reaches_the_provider() {
     );
 
     // 清单内：放行
-    vdfs.read(&ctx, "vfs://agent/reviewer/assets/icon.svg")
+    vdfs.read(&ctx, "vap://agent/reviewer/assets/icon.svg")
         .await
         .unwrap();
     // 清单外：拒。人格文件与根本身（条目概览）都不在 `assets/**` 里。
     for bad in [
-        "vfs://agent/reviewer/AGENTS.md",
-        "vfs://agent/reviewer", // 根本身（条目概览）也要读权限
+        "vap://agent/reviewer/AGENTS.md",
+        "vap://agent/reviewer", // 根本身（条目概览）也要读权限
     ] {
         let err = vdfs.read(&ctx, bad).await.unwrap_err();
         assert!(
@@ -311,12 +315,15 @@ async fn a_path_outside_the_declared_globs_never_reaches_the_provider() {
     }
     // **别人的包**不归本声明管（没有谁的 manifest 能描述别人的树）：照常放行。
     // 这是作用域边界，不是漏洞——把它写进用例，免得下一个人以为是漏判。
-    vdfs.read(&ctx, "vfs://agent/other/AGENTS.md")
+    vdfs.read(&ctx, "vap://agent/other/AGENTS.md")
         .await
         .unwrap();
     assert_eq!(
         rec.seen(),
-        vec!["agent/reviewer/assets/icon.svg", "agent/other/AGENTS.md"],
+        vec![
+            "vap://agent/reviewer/assets/icon.svg",
+            "vap://agent/other/AGENTS.md"
+        ],
         "被拒的请求一个都没到 provider 那儿（零副作用）"
     );
 }
@@ -332,13 +339,13 @@ async fn read_and_write_lists_are_judged_separately() {
         json!({ "fs": { "read": ["**"], "write": ["memory/**"] } }),
     );
 
-    vdfs.read(&ctx, "vfs://agent/reviewer/AGENTS.md")
+    vdfs.read(&ctx, "vap://agent/reviewer/AGENTS.md")
         .await
         .unwrap();
     let err = vdfs
         .write(
             &ctx,
-            "vfs://agent/reviewer/AGENTS.md",
+            "vap://agent/reviewer/AGENTS.md",
             &VdfsContent::text("改写我"),
         )
         .await
@@ -347,29 +354,29 @@ async fn read_and_write_lists_are_judged_separately() {
     // 写清单内：放行（子智能体改自己的记忆是声明出来的能力，不是漏洞）。
     vdfs.write(
         &ctx,
-        "vfs://agent/reviewer/memory/AGENTS.md",
+        "vap://agent/reviewer/memory/AGENTS.md",
         &VdfsContent::text("新记忆"),
     )
     .await
     .unwrap();
     // edit / delete / mkdir 都走写侧（`edit` 先读后写，两关都要过）。
     assert!(vdfs
-        .edit(&ctx, "vfs://agent/reviewer/AGENTS.md", "a", "b")
+        .edit(&ctx, "vap://agent/reviewer/AGENTS.md", "a", "b")
         .await
         .is_err());
     assert!(vdfs
-        .delete(&ctx, "vfs://agent/reviewer/AGENTS.md", false)
+        .delete(&ctx, "vap://agent/reviewer/AGENTS.md", false)
         .await
         .is_err());
     assert!(vdfs
-        .mkdir(&ctx, "vfs://agent/reviewer/skill")
+        .mkdir(&ctx, "vap://agent/reviewer/skill")
         .await
         .is_err());
     assert_eq!(
         rec.seen(),
         vec![
-            "agent/reviewer/AGENTS.md",       // 读（读清单放行）
-            "agent/reviewer/memory/AGENTS.md", // 写（写清单放行）
+            "vap://agent/reviewer/AGENTS.md",       // 读（读清单放行）
+            "vap://agent/reviewer/memory/AGENTS.md", // 写（写清单放行）
         ],
         "写侧三次调用只有清单内那次到了 provider；edit 连它的 read 都没发生——         闸门在派发之前，不在落盘那一刻"
     );
@@ -386,7 +393,7 @@ async fn an_empty_fs_list_denies_the_whole_package() {
         json!({}),
     );
     assert!(vdfs
-        .read(&ctx, "vfs://agent/reviewer/AGENTS.md")
+        .read(&ctx, "vap://agent/reviewer/AGENTS.md")
         .await
         .is_err());
     assert!(rec.seen().is_empty(), "一个都没放行");
@@ -398,10 +405,10 @@ async fn an_empty_fs_list_denies_the_whole_package() {
 async fn no_agent_scope_means_host_mode() {
     let rec = Rec::new();
     let vdfs = tool_with_root(rec.clone()).await;
-    vdfs.read(&ctx(), "vfs://agent/reviewer/AGENTS.md")
+    vdfs.read(&ctx(), "vap://agent/reviewer/AGENTS.md")
         .await
         .unwrap();
-    assert_eq!(rec.seen(), vec!["agent/reviewer/AGENTS.md"]);
+    assert_eq!(rec.seen(), vec!["vap://agent/reviewer/AGENTS.md"]);
 }
 
 /// 换成**物理绝对路径**必须同案：模型从概览的 `dir` 属性看得见真实目录，

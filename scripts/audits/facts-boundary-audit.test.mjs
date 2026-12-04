@@ -36,7 +36,7 @@ function repo(extra = {}) {
   const files = {}
   for (const rel of CAPABILITY_FILES) files[rel] = '// 空能力文件\n'
   files[OPENER_REL] = 'static AGENT_FACT_OPENER: AgentFactOpener = AgentFactOpener;\nsymbio_platform::sdk::submit_fact_source_opener!(AGENT_FACT_OPENER);\n'
-  files[VDFS_REL] = 'symbio_plugin_api::inventory::submit! {\n    symbio_plugin_api::AddrRootDecl(VDFS_ADDR_ROOT)\n}\n'
+  files[VDFS_REL] = 'symbio_plugin_api::inventory::submit! {\n    symbio_plugin_api::AddrRootDecl(VAP_ADDR_ROOT)\n}\n'
   return { ...files, ...extra }
 }
 
@@ -198,7 +198,7 @@ test('FB-004 正例：零处声明 ⇒ 绿 + 提示（没有 vdfs 插件是合�
 
 test('FB-004 正例：注释与定义行都不算声明', () => {
   const files = repo()
-  files[VDFS_REL] = '// symbio_plugin_api::AddrRootDecl(VDFS_ADDR_ROOT) 只是注释\n'
+  files[VDFS_REL] = '// symbio_plugin_api::AddrRootDecl(VAP_ADDR_ROOT) 只是注释\n'
   files['crates/symbio-plugin-api/src/inventory.rs'] = 'pub struct AddrRootDecl(&\'static str);\n'
   const r = audit(files)
   assert.equal(r.status, 0, out(r))

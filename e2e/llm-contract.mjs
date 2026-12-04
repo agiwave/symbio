@@ -515,7 +515,7 @@ export function assertUserTextPure(req, expectedText, label) {
  *
  * 拦的失效：把测试/宿主环境细节（绝对路径、端口）拼进提示词——一是噪声，
  * 二是「在哪台机器上跑」会改变模型看到的内容（可复现性直接没了）。
- * 判据只覆盖**环境细节**：记忆地址用相对路径（`vfs://...`）是既定设计，
+ * 判据只覆盖**环境细节**：记忆地址用相对路径（`vap://...`）是既定设计，
  * 不在本判据范围。
  */
 export function assertNoEnvLeak(req, { homedir, workdir, port } = {}, label) {

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub use crate::actions::ImageUpload;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PrincipalRef {
     pub id: String,
@@ -147,16 +149,6 @@ pub struct MessageImage {
     pub size: u64,
 }
 
-/// 发送时随消息上传的一张图片（**只出现在请求里**，落盘后变成 [`MessageImage`]）。
-#[derive(Debug, Clone, Deserialize)]
-pub struct ImageUpload {
-    pub mime: String,
-    /// 不含 `data:` 前缀的标准 base64
-    pub b64: String,
-    #[serde(default)]
-    pub name: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomSnapshot {
     pub room: Room,
@@ -200,52 +192,6 @@ impl RoomWorkspace {
             participants,
         }
     }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct CreateRoomRequest {
-    /// 调用方指定的房间标识；`None`（通用表单不提交 id）= 由 provider 按标题派生。
-    ///
-    /// 显式给了就必须是安全路径段：`Some("")` 按非法标识拒绝，不做静默兜底。
-    #[serde(default)]
-    pub id: Option<String>,
-    /// 标题。直接新建只提交 `{}`（标题由 provider 自动生成），所以允许缺省；
-    /// 改名 / 表单提交仍按 1..80 字符校验。
-    #[serde(default)]
-    pub title: String,
-    /// `None` = 没提交成员字段（编辑时保留原成员）；`Some([])` = 显式清空可选成员。
-    #[serde(default)]
-    pub members: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct SendMessageRequest {
-    /// 正文；带图片时可以为空（一张图不配字也是合法消息）
-    #[serde(default)]
-    pub text: String,
-    /// 发送者主体 id。缺省时由实现取房间的必留成员（前端旧调用）；模型工具
-    /// **必须**由运行时注入，不能从参数里自报。
-    #[serde(default)]
-    pub principal_id: Option<String>,
-    /// 随这条消息上传的图片（顺序即展示顺序）
-    #[serde(default)]
-    pub images: Vec<ImageUpload>,
-    /// 引用的消息 id（可选）
-    #[serde(default)]
-    pub quote: Option<String>,
-    /// 被 @ 的成员主体 id（可选）
-    #[serde(default)]
-    pub mentions: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ProgressRequest {
-    pub principal_id: String,
-    pub status: String,
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub detail_ref: String,
 }
 
 pub fn now_ms() -> i64 {

@@ -125,7 +125,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
 /// write → `vdfs_write::Response`、action → `vdfs_action::Response`、
 /// delete / mkdir / watch / unwatch → 空载荷。
-fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
+pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
     match resp {
         VdfsReply::List(items) => respond(&items),
         VdfsReply::Stat(node) => respond(&node),

@@ -39,7 +39,7 @@ const PLUGIN_CRATE_PREFIX = 'symbio-plugin-'
 export const UNKNOWN = '—'
 
 /**
- * VDFS 地址根名（`crates/symbio-plugin-vdfs/src/fs.rs` 的 `VDFS_ADDR_ROOT`）。
+ * VDFS 地址根名（`crates/symbio-plugin-vdfs/src/fs.rs` 的 `VAP_ADDR_ROOT`）。
  *
  * 输出到文档时替换为 `<vdfs_root>` 占位（见 S-010：根名字面量只归 vdfs 插件）——
  * 「生成器不手写事实」那条纪律的同一条：根名改了，两份投影（RE-006 的能力矩阵与
@@ -53,9 +53,21 @@ export function vdfsAddrRoot() {
     here, '..', '..', ...PLUGINS_DIR_REL, PLUGIN_CRATE_PREFIX + 'vdfs', 'src', 'fs.rs',
   )
   const src = fs.readFileSync(file, 'utf8')
-  const m = src.match(/pub const VDFS_ADDR_ROOT:\s*&str\s*=\s*"([^"]+)"/)
-  if (!m) throw new Error('cannot extract VDFS_ADDR_ROOT from crates/symbio-plugin-vdfs/src/fs.rs')
-  return m[1]
+  const m = src.match(/pub const VAP_ADDR_ROOT:\s*&str\s*=\s*([^;]+);/)
+  if (!m) throw new Error('cannot extract VAP_ADDR_ROOT from crates/symbio-plugin-vdfs/src/fs.rs')
+  const value = m[1].trim()
+  if (value.startsWith('"')) return value.slice(1, -1)
+  // 根名可以引用唯一 owner 的常量（如 `symbio_plugin_api::VAP_SCHEME`）：
+  // 沿引用到平台地址模块取字面量，仍保证事实只有一处来源。
+  const name = value.split('::').pop()
+  const platform = path.resolve(
+    here, '..', '..', 'crates', 'symbio-platform', 'src', 'sdk', 'vdfs', 'address.rs',
+  )
+  const pm = fs.readFileSync(platform, 'utf8').match(
+    new RegExp(`pub const ${name}:\\s*&str\\s*=\\s*"([^"]+)"`),
+  )
+  if (!pm) throw new Error(`cannot resolve VAP_ADDR_ROOT reference ${value}`)
+  return pm[1]
 }
 
 // ---------- 源文件收集 ----------

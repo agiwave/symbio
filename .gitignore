@@ -13,7 +13,7 @@ symbio/embedding/
 .e2e*/
 .playwright-cli/
 tmp/
-
+.tmp/
 
 # Build outputs
 dist/

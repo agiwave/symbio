@@ -41,6 +41,19 @@ use crate::sdk::keys::VDFS_PARENT_ADDR;
 /// 根名是 vdfs 插件的挂载规则，字面量只存在于那个插件里；静态声明使它在
 /// **任何插件实例构造之前**就可用（容器装配子插件时要用），同时不引入
 /// 「容器认识 vdfs」的依赖——容器只认本类型，不认识任何具体插件。
+/// VAP 方案前缀：虚拟地址的命名空间（`<scheme>://`，与 `http://` 同类）。
+pub const VAP_SCHEME: &str = "vap://";
+
+/// 去掉 VAP 方案前缀，返回插件段起头的相对地址；非 VAP 地址原样返回。
+pub fn strip_vap_scheme(addr: &str) -> &str {
+    let addr = addr.trim_start_matches('/');
+    let lower = addr.to_ascii_lowercase();
+    if lower.starts_with(VAP_SCHEME) {
+        return addr[VAP_SCHEME.len()..].trim_start_matches('/');
+    }
+    addr
+}
+
 pub struct AddrRootDecl(pub &'static str);
 
 inventory::collect!(AddrRootDecl);

@@ -86,21 +86,58 @@ async fn vdfs(
 }
 
 async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Value) -> Value {
-    let result = vdfs(
-        plugin,
-        &vctx(),
-        path,
-        vdfs_action::Request {
-            action: action.to_string(),
-            payload: Some(payload),
-        },
-    )
-    .await
-    .unwrap();
-    payload_as::<vdfs_action::Response>(result)
-        .unwrap()
-        .data
-        .unwrap()
+    let result = match action {
+        actions::CREATE | "create" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::CreateRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        actions::SEND | "send" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        actions::UPDATE | "update" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::UpdateRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        actions::JOIN | "join" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::JoinRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        actions::LEAVE | "leave" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::LeaveRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        actions::PROGRESS | "progress" => vdfs(
+            plugin,
+            &vctx(),
+            path,
+            serde_json::from_value::<actions::ProgressRequest>(payload).unwrap(),
+        )
+        .await
+        .unwrap(),
+        other => panic!("未知测试动作：{other}"),
+    };
+    payload_as::<Value>(result).unwrap_or(Value::Null)
 }
 
 async fn send_error(plugin: &Arc<ChatPlugin>, path: &str, payload: Value) -> String {
@@ -108,10 +145,7 @@ async fn send_error(plugin: &Arc<ChatPlugin>, path: &str, payload: Value) -> Str
         plugin,
         &vctx(),
         path,
-        vdfs_action::Request {
-            action: "send".to_string(),
-            payload: Some(payload),
-        },
+        serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
     )
     .await
     .expect_err("发送应被拒绝")
@@ -544,7 +578,7 @@ async fn create_room_selects_auto_join_and_requested_members() {
     let error = plugin
         .create_room(
             &vctx(),
-            CreateRoomRequest {
+            actions::CreateRequest {
                 id: Some(id.to_string()),
                 title: "重复".into(),
                 members: Some(vec![]),
@@ -657,9 +691,11 @@ async fn progress_round_trips_and_rejects_non_members() {
         &plugin,
         &vctx(),
         "room",
-        vdfs_action::Request {
-            action: "progress".to_string(),
-            payload: Some(json!({ "principal_id": "outsider", "status": "idle" })),
+        actions::ProgressRequest {
+            principal_id: "outsider".into(),
+            status: "idle".into(),
+            text: String::new(),
+            detail_ref: String::new(),
         },
     )
     .await
@@ -863,7 +899,7 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         let error = plugin
             .create_room(
                 &vctx(),
-                CreateRoomRequest {
+                actions::CreateRequest {
                     id: Some(id.to_string()),
                     title: "非法".into(),
                     members: Some(vec![]),
@@ -1386,10 +1422,7 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
                 plugin,
                 &vctx(),
                 "/room",
-                vdfs_action::Request {
-                    action: "send".to_string(),
-                    payload: Some(payload),
-                },
+                serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
             )
             .await
             .unwrap_err()

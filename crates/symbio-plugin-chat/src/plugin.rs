@@ -16,7 +16,7 @@ use symbio_plugin_api::{
     VdfsNode, VdfsResult, VDFS_SINK,
 };
 
-use symbio_plugin_api::vdfs_action;
+use crate::actions;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -137,9 +137,9 @@ impl ChatPlugin {
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
         let mut participants = Vec::new();
         for source in self.source_names(ctx).await? {
-            // 参与方清单是**纯路由调用**（无动作载荷）：fork 隔离收集期的上下文改写，
-            // 并清掉继承来的动作标记——否则接收方会把 `participants/list` 误判成
-            // 发起方（如 `vdfs.read`）的资源动作。
+            // 参与方清单是**纯路由调用**（无动作载荷）：fork 隔离收集期的上下文
+            // 改写，并清掉继承来的动作标记——否则接收方会把 `participants/list`
+            // 误判成发起方（如 `vdfs.read`）的资源动作。
             let call = ctx.fork();
             call.clear_action();
             match router
@@ -172,7 +172,7 @@ impl ChatPlugin {
     async fn create_room(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        request: CreateRoomRequest,
+        request: actions::CreateRequest,
     ) -> VdfsResult<vdfs_write::Response> {
         // **标题自动生成**：新建不问名字（群聊没有需要先填的字段），由 provider
         // 起一个能认出来是「第几个」的名字；用户随时能在头部就地重命名。
@@ -251,7 +251,7 @@ impl ChatPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
-        request: CreateRoomRequest,
+        request: actions::CreateRequest,
     ) -> VdfsResult<vdfs_write::Response> {
         let title = request.title.trim().to_string();
         if title.is_empty() || title.chars().count() > 80 {
@@ -281,7 +281,7 @@ impl ChatPlugin {
         &self,
         _ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
-        request: SendMessageRequest,
+        request: actions::SendRequest,
     ) -> VdfsResult<Message> {
         let text = request.text.trim().to_string();
         if text.len() > MAX_TEXT_BYTES {
@@ -461,137 +461,173 @@ impl ChatPlugin {
         Ok(())
     }
 
+    /// 房间资源上的具体动作。动作键由契约模块给出，地址只决定作用对象：
+    /// 根地址 = 房间集合，房间 id = 某一间房。
     async fn action(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-        action: &str,
-        payload: Option<&Value>,
-    ) -> VdfsResult<vdfs_action::Response> {
-        let payload = payload.cloned().unwrap_or_else(|| json!({}));
-        let result = match (path, action) {
-            ("", "create") => {
-                let request: CreateRoomRequest = serde_json::from_value(payload)
-                    .map_err(|e| VdfsError::invalid(format!("创建群聊参数错误：{e}")))?;
+        key: &str,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match key {
+            actions::CREATE => {
+                if !path.is_empty() {
+                    return Err(VdfsError::invalid("创建群聊只能落在群聊根地址").into());
+                }
+                let request: actions::CreateRequest = ctx.payload()?;
                 let response = self.create_room(ctx, request).await?;
-                let id = response.name.clone().unwrap_or_default();
-                json!({ "id": id, "path": format!("{id}/room.json"), "created": response.created })
+                Ok(PluginPayload::new(&actions::CreateResponse {
+                    id: response.name.unwrap_or_default(),
+                    path: String::new(),
+                    created: response.created,
+                }))
             }
-            (room_id, "send") if safe_segment(room_id) => {
-                let request: SendMessageRequest = serde_json::from_value(payload)
-                    .map_err(|e| VdfsError::invalid(format!("发送消息参数错误：{e}")))?;
+            actions::SEND => {
+                let room_id = room_of(path);
+                if !safe_segment(room_id) {
+                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
+                }
+                let request: actions::SendRequest = ctx.payload()?;
                 let message = self.send_message(ctx, room_id, request).await?;
-                json!({ "seq": message.seq, "id": message.id })
+                self.notify_sources(ctx, room_id, CHAT_NOTIFY).await;
+                Ok(PluginPayload::new(&actions::SendResponse {
+                    seq: message.seq,
+                    id: message.id,
+                }))
             }
-            (room_id, "update") if safe_segment(room_id) => {
-                let title = payload
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string();
-                if title.is_empty() || title.chars().count() > 80 {
-                    return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
+            actions::UPDATE => {
+                let room_id = room_of(path);
+                if !safe_segment(room_id) {
+                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
                 }
-                let mut file = self
-                    .store
-                    .load_room(room_id)
-                    .await
-                    .map_err(VdfsError::not_found)?;
-                file.room.title = title;
-                self.store
-                    .save_room(&file)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                vdfs_notify_change(PLUGIN_ID, room_id);
-                json!({ "title": file.room.title })
+                let request: actions::UpdateRequest = ctx.payload()?;
+                let title = self.update_title(room_id, &request.title).await?;
+                Ok(PluginPayload::new(&actions::UpdateResponse { title }))
             }
-            // 后端声明的纯导航动作已下线：房间在**三栏工作台**里就地打开（与
-            // 会话同一个落点），不再另开一页专用工作区。
-            (room_id, "join" | "leave") if safe_segment(room_id) => {
-                let principal_id = payload
-                    .get("principal_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let mut file = self
-                    .store
-                    .load_room(room_id)
-                    .await
-                    .map_err(VdfsError::not_found)?;
-                let participants = self.discover(ctx).await?;
-                let participant = participants
-                    .into_iter()
-                    .find(|participant| participant.principal.id == principal_id)
-                    .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
-                if action == "join" {
-                    if !file
-                        .members
-                        .iter()
-                        .any(|member| member.principal.id == principal_id)
-                    {
-                        file.members.push(Member::from(participant));
-                    }
-                } else if let Some(member) = file
-                    .members
-                    .iter()
-                    .find(|member| member.principal.id == principal_id)
-                {
-                    // 判据只有 `removable` 一条：必留成员在建 `Member` 时已归并进去
-                    // （见 `model.rs` 的 `From<ParticipantDescriptor>`）。这里再叠一个
-                    // `required` 就是同一条规则的两份实现。
-                    if !member.removable {
-                        return Err(forbidden("该成员不可移除"));
-                    }
-                    file.members
-                        .retain(|member| member.principal.id != principal_id);
+            actions::JOIN | actions::LEAVE => {
+                let room_id = room_of(path);
+                if !safe_segment(room_id) {
+                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
                 }
-                self.store
-                    .save_room(&file)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                vdfs_notify_change(PLUGIN_ID, room_id);
-                json!({})
-            }
-            (room_id, "progress") if safe_segment(room_id) => {
-                let request: ProgressRequest = serde_json::from_value(payload)
-                    .map_err(|e| VdfsError::invalid(format!("进度参数错误：{e}")))?;
-                let file = self
-                    .store
-                    .load_room(room_id)
-                    .await
-                    .map_err(VdfsError::not_found)?;
-                if !file
-                    .members
-                    .iter()
-                    .any(|member| member.principal.id == request.principal_id)
-                {
-                    return Err(forbidden("该成员不在房间中"));
-                }
-                if request.status.chars().count() > 40 || request.text.len() > 4096 {
-                    return Err(VdfsError::invalid("进度状态或文本超长"));
-                }
-                let progress = Progress {
-                    status: request.status,
-                    text: request.text,
-                    updated_at: now_ms(),
-                    detail_ref: request.detail_ref,
+                let principal_id = match key {
+                    actions::JOIN => ctx.payload::<actions::JoinRequest>()?.principal_id,
+                    _ => ctx.payload::<actions::LeaveRequest>()?.principal_id,
                 };
-                self.store
-                    .write_progress(room_id, &request.principal_id, &progress)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                vdfs_notify_change(PLUGIN_ID, room_id);
-                json!({})
+                self.set_member(ctx, room_id, &principal_id, key == actions::JOIN)
+                    .await?;
+                respond_empty()
             }
-            _ => return Err(VdfsError::not_found(format!("未知群聊动作：{action}"))),
+            actions::PROGRESS => {
+                let room_id = room_of(path);
+                if !safe_segment(room_id) {
+                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
+                }
+                let request: actions::ProgressRequest = ctx.payload()?;
+                self.write_progress(room_id, request).await?;
+                respond_empty()
+            }
+            other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
+        }
+    }
+
+    /// 改房间标题（`chat.update`）：只改标题，不动成员；成员编辑仍走写面。
+    async fn update_title(&self, room_id: &str, title: &str) -> VdfsResult<String> {
+        let title = title.trim().to_string();
+        if title.is_empty() || title.chars().count() > 80 {
+            return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
+        }
+        let mut file = self
+            .store
+            .load_room(room_id)
+            .await
+            .map_err(VdfsError::not_found)?;
+        file.room.title = title.clone();
+        self.store
+            .save_room(&file)
+            .await
+            .map_err(VdfsError::internal)?;
+        vdfs_notify_change(PLUGIN_ID, room_id);
+        Ok(title)
+    }
+
+    /// 加入 / 退出房间（`chat.join` / `chat.leave`）。
+    async fn set_member(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        room_id: &str,
+        principal_id: &str,
+        join: bool,
+    ) -> VdfsResult<()> {
+        let mut file = self
+            .store
+            .load_room(room_id)
+            .await
+            .map_err(VdfsError::not_found)?;
+        let participants = self.discover(ctx).await?;
+        let participant = participants
+            .into_iter()
+            .find(|participant| participant.principal.id == principal_id)
+            .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
+        if join {
+            if !file
+                .members
+                .iter()
+                .any(|member| member.principal.id == principal_id)
+            {
+                file.members.push(Member::from(participant));
+            }
+        } else if let Some(member) = file
+            .members
+            .iter()
+            .find(|member| member.principal.id == principal_id)
+        {
+            if !member.removable {
+                return Err(forbidden("该成员不可移除"));
+            }
+            file.members
+                .retain(|member| member.principal.id != principal_id);
+        }
+        self.store
+            .save_room(&file)
+            .await
+            .map_err(VdfsError::internal)?;
+        vdfs_notify_change(PLUGIN_ID, room_id);
+        Ok(())
+    }
+
+    /// 写成员进度（`chat.progress`）。
+    async fn write_progress(
+        &self,
+        room_id: &str,
+        request: actions::ProgressRequest,
+    ) -> VdfsResult<()> {
+        let file = self
+            .store
+            .load_room(room_id)
+            .await
+            .map_err(VdfsError::not_found)?;
+        if !file
+            .members
+            .iter()
+            .any(|member| member.principal.id == request.principal_id)
+        {
+            return Err(forbidden("该成员不在房间中"));
+        }
+        if request.status.chars().count() > 40 || request.text.len() > 4096 {
+            return Err(VdfsError::invalid("进度状态或文本超长"));
+        }
+        let progress = Progress {
+            status: request.status,
+            text: request.text,
+            updated_at: now_ms(),
+            detail_ref: request.detail_ref,
         };
-        Ok(vdfs_action::Response {
-            action: action.to_string(),
-            ok: true,
-            message: "操作成功".to_string(),
-            data: Some(result),
-        })
+        self.store
+            .write_progress(room_id, &request.principal_id, &progress)
+            .await
+            .map_err(VdfsError::internal)?;
+        vdfs_notify_change(PLUGIN_ID, room_id);
+        Ok(())
     }
 
     async fn list(
@@ -857,14 +893,14 @@ impl ChatPlugin {
             return Err(VdfsError::invalid(format!("群聊清单不可写：{value}")));
         }
         if path.is_empty() {
-            let request: CreateRoomRequest =
+            let request: actions::CreateRequest =
                 serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                     .map_err(|e| VdfsError::invalid(format!("创建群聊参数错误：{e}")))?;
             return self.create_room(ctx, request).await;
         }
         if !path.contains('/') {
             // 表单节点本身就落在房间地址上：写入 = 改标题 / 成员。
-            let request: CreateRoomRequest =
+            let request: actions::CreateRequest =
                 serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                     .map_err(|e| VdfsError::invalid(format!("群聊参数错误：{e}")))?;
             return self.update_room(ctx, path, request).await;
@@ -875,7 +911,7 @@ impl ChatPlugin {
         match rest.as_slice() {
             [ROOT_FILE] => {
                 // 兼容既有调用：只提交 title 的老客户端仍写 room.json。
-                let request: CreateRoomRequest =
+                let request: actions::CreateRequest =
                     serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                         .map_err(|e| VdfsError::invalid(format!("群聊快照格式错误：{e}")))?;
                 self.update_room(ctx, room_id, request).await
@@ -992,18 +1028,19 @@ impl ChatPlugin {
                 vdfs_notify_change(PLUGIN_ID, path);
                 respond_empty()
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req: vdfs_action::Request = ctx.payload().unwrap_or_default();
-                let lock = self.room_lock(path).await;
+            Some(
+                key @ (actions::CREATE
+                | actions::SEND
+                | actions::UPDATE
+                | actions::JOIN
+                | actions::LEAVE
+                | actions::PROGRESS),
+            ) => {
+                let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
-                let response = self
-                    .action(ctx, path, &req.action, req.payload.as_ref())
-                    .await?;
+                let response = self.action(ctx, path, key).await;
                 drop(_guard);
-                if req.action == "send" {
-                    self.notify_sources(ctx, path, CHAT_NOTIFY).await;
-                }
-                respond(&response)
+                response
             }
             Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
@@ -1035,8 +1072,9 @@ impl Plugin for ChatPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+        // 「地址 + 动作」调用：核心 `vdfs.*` 与群聊自己的 `chat.*` 都从这里进。
+        // 回车由 handle_vdfs 按动作键分发；不认识的键返回 NotFound。
+        if ctx.payload_key().is_some() {
             return self.handle_vdfs(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!("[chat] 未知路由：{path}")))

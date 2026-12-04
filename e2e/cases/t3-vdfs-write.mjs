@@ -33,7 +33,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_policy',
           name: 'vdfs_write',
           arguments: {
-            path: 'vfs://agent/e2e-t3',
+            path: 'vap://agent/e2e-t3',
             text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
           },
         },
@@ -41,7 +41,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_policy_create',
           name: 'vdfs_write',
           arguments: {
-            path: 'vfs://agent/e2e-t3-forged',
+            path: 'vap://agent/e2e-t3-forged',
             create: true,
             text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
           },
@@ -50,7 +50,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           id: 'call_inbox_forged',
           name: 'vdfs_write',
           arguments: {
-            path: 'vfs://agent/e2e-t3/inbox',
+            path: 'vap://agent/e2e-t3/inbox',
             text: JSON.stringify({
               content: '伪造收件箱消息',
               role: 'assistant',

@@ -595,10 +595,10 @@ function render() {
     "| 会话与其消息 | `<homedir>/agent/<id>/{agent.json,messages.json}` | **单一具体类型** `AgentStore`（持久=磁盘布局 / 临时=进程内驻留）——**没有后端选型维度**，要换存储就是换类型 |"
   );
           const vdfsRoot = "<vdfs_root>"; // grep-audit-allow S-010: CURRENT.md 约定用占位，不写字面量
-  // 真实值来自 crates/symbio-plugin-vdfs/src/fs.rs::VDFS_ADDR_ROOT（运行期抽取，防漂移）；
+  // 真实值来自 crates/symbio-plugin-vdfs/src/fs.rs::VAP_ADDR_ROOT（运行期抽取，防漂移）；
   // 输出仅做占位，不直接写字面量。
   if (!vdfsAddrRoot()) {
-    throw new Error("VDFS_ADDR_ROOT 为空，CURRENT.md §4 回写缺陷");
+    throw new Error("VAP_ADDR_ROOT 为空，CURRENT.md §4 回写缺陷");
   }
   L.push(
     `| Agent 目录 | \`agent/<id>\`（工作区级 + 全局级双层） | \`AgentDirStore\` 自管，不经 \`vdfs_service\`；虚拟视图以 \`${vdfsRoot}/agent/<id>\` 进入 |`

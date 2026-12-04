@@ -58,16 +58,17 @@ export default defineCase(
       }, { what: 'vdfs/root 连续两次稳定可读', timeoutMs: 20_000 });
       assertEq(rootResp.status, 200, `vdfs/root 应成功（${JSON.stringify(rootResp.body)}）`);
       const root = rootResp.body?.data?.path;
-      assertEq(root, 'vfs://', '方案根应保留 `://`，不折成路径分隔符');
+      assertEq(root, 'vap://', '方案根应保留 `://`，不折成路径分隔符');
 
       // 方案名大小写与根后的多余斜杠必须归一化到同一虚拟根。
-      const upperRoot = await cli.vdfsInvoke('VFS:///', 'vdfs.list');
+      const upperRoot = await cli.vdfsInvoke('VAP:///', 'vdfs.list');
       assertEq(upperRoot.status, 200, `大写方案根应可访问（${JSON.stringify(upperRoot.body)}）`);
       assertEq(upperRoot.body?.data?.path, root, '大写方案根回包应使用归一化根名');
 
-      const upperAgent = await cli.vdfsInvoke(`VFS:///agent/${AID}`, 'vdfs.stat');
+      const upperAgent = await cli.vdfsInvoke(`VAP:///agent/${AID}`, 'vdfs.stat');
       assertEq(upperAgent.status, 200, `大写方案地址应命中同一会话（${JSON.stringify(upperAgent.body)}）`);
       assertEq(upperAgent.body?.data?.name, AID, '虚拟地址归一化后应命中正确会话');
+
 
       // 反斜杠是路径分隔符；物理文件仍落工作目录，不被方案根截获。
       const physical = await cli.vdfsInvoke('notes\\t120.txt', 'vdfs.read', {}, { workdir: hd.workdir });

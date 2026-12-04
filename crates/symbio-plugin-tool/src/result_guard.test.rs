@@ -13,7 +13,7 @@ use symbio_plugin_api::{payload_as, PluginInvokeRequest, PluginSimpleRequest};
 use symbio_providers::ScopeDirVdfs;
 
 // 本 crate 的测试二进制不链接 vdfs 插件，取回地址的根名判据需要一条静态声明才测得到。
-// 名字取测试专用值——根名字面量只归 vdfs 插件（`fs::VDFS_ADDR_ROOT`），这里不写它。
+// 名字取测试专用值——根名字面量只归 vdfs 插件（`fs::VAP_ADDR_ROOT`），这里不写它。
 symbio_plugin_api::inventory::submit! {
     symbio_plugin_api::AddrRootDecl(".test-vdfs-root")
 }

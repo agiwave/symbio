@@ -23,7 +23,7 @@
 //! 本文件不再重复实现。
 //!
 use crate::actions::{edit_via, protected_roots, search_via};
-use crate::fs::{UnifiedFs, VDFS_ADDR_ROOT};
+use crate::fs::{UnifiedFs, VAP_ADDR_ROOT};
 use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -114,7 +114,7 @@ impl ToolFs {
             // 地址本身不合法：交给下游出一致的错，不在这里抢先报第二种错。
             return Ok(());
         };
-        if scope.path_allowed_addr(VDFS_ADDR_ROOT, &addr, write) {
+        if scope.path_allowed_addr(VAP_ADDR_ROOT, &addr, write) {
             return Ok(());
         }
         Err(VdfsError::Forbidden(format!(

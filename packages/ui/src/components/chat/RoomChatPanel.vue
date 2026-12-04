@@ -342,7 +342,8 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
 import { READBACK_REASON } from '@/services/readback'
-import { readVdfs, runVdfsAction } from '@/services/vdfs'
+import { readVdfs } from '@/services/vdfs'
+import { joinRoom, leaveRoom, sendMessage, updateRoom } from '@/services/chatActions'
 import { subscribeVdfsChanged } from '@/services/eventBus'
 import { formatDateTime } from '@/utils/time'
 import { isImeComposing } from '@/utils/keyboard'
@@ -647,7 +648,7 @@ async function send(): Promise<void> {
   if ((!text && images.length === 0) || sending.value || props.readOnly) return
   sending.value = true
   try {
-    const response = await runVdfsAction(roomPath.value, 'send', {
+    await sendMessage(roomPath.value, {
       text,
       images: images.map((image) => ({
         mime: image.mimeType,
@@ -657,7 +658,6 @@ async function send(): Promise<void> {
       ...(quoteTarget.value ? { quote: quoteTarget.value.id } : {}),
       ...(mentionedIds.value.length ? { mentions: [...mentionedIds.value] } : {}),
     })
-    if (!response.ok) throw new Error(response.message || '发送失败')
     draft.value = ''
     attachedImages.value = []
     quoteTarget.value = null
@@ -677,10 +677,7 @@ async function join(candidate: ChatParticipant): Promise<void> {
   if (memberBusy.value) return
   memberBusy.value = candidate.principal.id
   try {
-    const response = await runVdfsAction(roomPath.value, 'join', {
-      principal_id: candidate.principal.id,
-    })
-    if (!response.ok) throw new Error(response.message || '加入失败')
+    await joinRoom(roomPath.value, candidate.principal.id)
     await load()
   } catch (error) {
     showToast('error', errorText(error))
@@ -698,10 +695,7 @@ async function confirmLeave(): Promise<void> {
   if (!member || memberBusy.value) return
   memberBusy.value = member.principal.id
   try {
-    const response = await runVdfsAction(roomPath.value, 'leave', {
-      principal_id: member.principal.id,
-    })
-    if (!response.ok) throw new Error(response.message || '退出失败')
+    await leaveRoom(roomPath.value, member.principal.id)
     pendingLeave.value = null
     await load()
   } catch (error) {
@@ -757,8 +751,7 @@ async function submitRename(): Promise<void> {
   }
   renamingBusy.value = true
   try {
-    const response = await runVdfsAction(roomPath.value, 'update', { title: next })
-    if (!response.ok) throw new Error(response.message || '重命名失败')
+    await updateRoom(roomPath.value, next)
     renaming.value = false
     await load()
   } catch (error) {

@@ -182,7 +182,7 @@ board.columns: [impl]
 > ⚠️ **本区块由 `node scripts/audits/registry-audit.mjs --write` 维护（标记之间），请勿手改标记区内内容。**
 > 状态的唯一登记处是各条目文件本身，本区块是投影。字段规范见 [SP-001](../005-spec/001.md)，机制见 [DE-017 · 登记与汇总机制](017-登记与汇总机制.md "DE-017-登记与汇总机制")。
 
-**计数**：active 106 · draft 0 · retired 1（共 107）
+**计数**：active 107 · draft 0 · retired 1（共 108）
 
 ## 现行设计（active）
 
@@ -241,6 +241,7 @@ board.columns: [impl]
 | [`DE-058-沙箱机制`](058-沙箱机制.md) | 沙箱机制 | 部分落地 |
 | [`DE-059-通用表格列定义裁决`](059-通用表格列定义裁决.md) | 通用表格列定义裁决 | 与代码一致 |
 | [`DE-060-Server运行时与会话执行`](060-Server运行时与会话执行.md) | Server 运行时与会话执行 | 部分落地 |
+| [`DE-061-VAP规范`](061-VAP规范.md) | VAP 虚拟地址协议规范 | 与代码一致 |
 | [`DE-101-context-compression-design`](../../crates/symbio-plugin-agent/src/docs/101-context-compression-design.md) | 会话上下文压缩设计 | 与代码一致 |
 | [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Agent / Loop 插件模块分工 | 与代码一致 |
 | [`DE-105-node-state-streaming`](../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |

@@ -187,7 +187,7 @@ test('S-009 waiver requires a reason', () => {
 })
 
 // ── S-010：vdfs 挂载根名不得出现在 vdfs 插件之外 ──────────────────────
-// 根名是 vdfs 插件的挂载规则（crates/symbio-plugin-vdfs/src/fs.rs::VDFS_ADDR_ROOT，全仓唯一字面量）。
+// 根名是 vdfs 插件的挂载规则（crates/symbio-plugin-vdfs/src/fs.rs::VAP_ADDR_ROOT，全仓唯一字面量）。
 // 历史上它曾蔓延到前端与十几份文档，「改个挂载名」变成全仓手术——本规则把收口钉死。
 // S-010 的扫描根与 resolveScope 同策略（cwd 有 `crates/` 即视为仓库树），故用
 // 独立的夹具构造器：按相对路径布文件，直接跑脚本。
@@ -230,14 +230,14 @@ test('S-010 catches stale and suffixed root spellings too', () => {
 
 test('S-010 catches the scheme-form root outside the plugin', () => {
   assert.equal(
-    s010Audit({ 'packages/ui/src/x.ts': "const a = 'vfs://agent'\n" }).status,
+    s010Audit({ 'packages/ui/src/x.ts': "const a = 'vap://agent'\n" }).status,
     1,
   )
 })
 
 test('S-010 stays silent inside the vdfs plugin (the owner)', () => {
   const r = s010Audit({
-    'crates/symbio-plugin-vdfs/src/fs.rs': 'pub const VDFS_ADDR_ROOT: &str = ".vdfsv2";\n',
+    'crates/symbio-plugin-vdfs/src/fs.rs': 'pub const VAP_ADDR_ROOT: &str = ".vdfsv2";\n',
     'crates/symbio-plugin-vdfs/README.md': '根目录 `.vdfs/agent` 说明。\n',
   })
   assert.equal(r.status, 0)

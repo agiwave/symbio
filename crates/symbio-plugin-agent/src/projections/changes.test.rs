@@ -15,7 +15,7 @@ use symbio_plugin_api::effects::FileOp;
 use symbio_plugin_api::events::EVENT_ARTIFACT_ADDED;
 
 // 测试夹具：会话 crate 的测试二进制不链接 vdfs 插件，虚拟根的判据需要一条静态
-// 声明才测得到。名字取测试专用值——根名的字面量只归 vdfs 插件（`fs::VDFS_ADDR_ROOT`）。
+// 声明才测得到。名字取测试专用值——根名的字面量只归 vdfs 插件（`fs::VAP_ADDR_ROOT`）。
 symbio_plugin_api::inventory::submit! {
     symbio_plugin_api::AddrRootDecl(".test-vdfs-root")
 }

@@ -328,7 +328,7 @@ console.log()
 
 // ── S-010: vdfs 挂载根名不得出现在 vdfs 插件之外 ───────────────────────
 //
-// 根名是 vdfs 插件自己的挂载规则（`crates/symbio-plugin-vdfs/src/fs.rs::VDFS_ADDR_ROOT`，
+// 根名是 vdfs 插件自己的挂载规则（`crates/symbio-plugin-vdfs/src/fs.rs::VAP_ADDR_ROOT`，
 // 全仓唯一的字面量）。历史上它曾以 `.vdfs` 的形态蔓延到全系统——前端路径代数、
 // 提示词地址、十几份文档——导致「改个挂载名」变成全仓手术。现机制已收口：
 // 后端插件经 `AddrRootDecl` 静态声明、父地址经上下文传递（`VDFS_PARENT_ADDR`）、
@@ -337,20 +337,21 @@ console.log()
 //
 // 判据（按 token 匹配，宁可误报到注释也不放过地址字面量）：
 //   · `.vdfs` 裸名 / `.vdfs/…`（地址） / 带版本后缀的变体（`.vdfsv2`、`.vdfs2`）；
-//   · 方案形态的根 `vfs://`（与 `http://` / `file://` 同类）。
+//   · 方案形态的根 `vap://`（与 `http://` / `file://` 同类）。
 //     **连字符后缀不判**（`.vdfs-card` 这类 CSS 类名是另一码事），
 //     其它字母数字后缀（`.vdfsx`）同样不判——按形状判根名，不猜意图。
 // 范围：仓内全部 .rs / .ts / .vue / .md（`scripts/` 工具自身除外），
 //       **不含**构建产物与运行期数据目录（`.symbio` 等，见 `S010_SKIP_DIRS`）——
 //       审计对象是源码树；运行期数据不在版本控制里，模型往里写什么与规则无关。
 // 豁免（写在规则里，逐条留痕）：
-//   · `crates/symbio-plugin-vdfs/src/**` —— 根名的所有者，字面量只允许在这里；
+//   · `crates/symbio-plugin-vdfs/src/**` —— 挂载根名的所有者；
+//   · `crates/symbio-platform/src/sdk/vdfs/address*` —— VAP 方案字面量的唯一实现处；
 //   · 本文件（审计脚本自己要描述这条规则）。
 // 逐行豁免：`grep-audit-allow S-010: 理由`（本行或紧邻上一行，理由不可为空）。
 console.log('--- S-010: vdfs 挂载根名归属检查 ---')
 
 const S010_TOKEN_RE =
-  /(?<![A-Za-z0-9_.])(?:\.vdfs(?:v?\d+)?(?![A-Za-z0-9_-])|vfs:\/\/)/g
+  /(?<![A-Za-z0-9_.])(?:\.vdfs(?:v?\d+)?(?![A-Za-z0-9_-])|vap:\/\/)/g
 // 理由必须含**至少一个字母 / 数字 / 汉字**：markdown 里 `<!-- ... :   -->` 的
 // 注释终止符 `-->` 不能充当理由（空理由视为未豁免的约定不能被它绕过）。
 const WAIVER_S010_RE = /grep-audit-allow S-010:[^\n]*[A-Za-z0-9\u4e00-\u9fff]/
@@ -407,6 +408,7 @@ const s010Files = walkS010(S010_ROOT).filter((f) => {
   if (path.resolve(f) === path.resolve(s010Self)) return false
   const rel = path.relative(S010_ROOT, f).split(path.sep).join('/')
   if (rel.startsWith('crates/symbio-plugin-vdfs/')) return false // 所有者（含 README：根名在它的文档里本来就该出现）
+  if (rel.startsWith('crates/symbio-platform/src/sdk/vdfs/address')) return false // 方案字面量的唯一实现处
   if (rel.startsWith('docs/archive/')) return false // 历史
   if (rel.startsWith('cli/target/') || rel.startsWith('apps/desktop/target/')) return false // 构建产物
   return true

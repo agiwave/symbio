@@ -233,7 +233,9 @@ export const WHITELIST_BASELINE = 0
 // 118 → 117（``）：`TaskVocab` 的唯一生产消费方是 task，类型与常量归位插件，
 // 删除 SDK 文件与门面转出；模块级转发保持 13，门面生产行数 1272 → 1271。
 // 117 → 115：subagent 插件退场，`AgentPermissions` / `SCOPE_TWIN` 随最后一个生产消费方删除。
-export const SDK_BASELINE = 113
+// 2026-12-04：+2 = `strip_vap_scheme` 与 `VAP_SCHEME`（VAP 方案前缀的唯一实现与
+// 字面量 owner）。消费方是 composite 的地址转发与 vdfs 的挂载根声明，两处共用一条规则。
+export const SDK_BASELINE = 115
 
 /**
  * 契约臂基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，

@@ -2,9 +2,9 @@
 //!
 //! ## 为什么在 vdfs 插件里
 //!
-//! VDFS 整体负责**一棵地址空间**：`vfs://` 打头的是虚拟目录（系统资源类别），
+//! VDFS 整体负责**一棵地址空间**：`vap://` 打头的是虚拟目录（系统资源类别），
 //! 其余地址一律是磁盘上的真实文件。既然两类地址由同一个门面分发，物理文件
-//! 访问自然也属于本插件——它不是「挂载点」，没有名字、不参与 `vfs://` 的目录合成。
+//! 访问自然也属于本插件——它不是「挂载点」，没有名字、不参与 `vap://` 的目录合成。
 //!
 //! （此前它住在 `crates/symbio-plugin-local`，以 `local` 挂载点身份注册，于是每次本地文件访问
 //! 都要先被翻译成 `local/<相对路径>`、再由分发层拆回挂载名与相对路径。那层翻译
@@ -581,7 +581,7 @@ async fn nearest_existing_ancestor(target: &Path) -> VdfsResult<PathBuf> {
 ///
 /// 只出**原子动作**（list / stat / read / write / delete / mkdir），经 [`Self::call`]
 /// 被统一门面按地址分流调用；组合操作（edit / search / tree）在访问层组合，
-/// 不区分虚拟与物理。它**不参与 `vfs://` 的目录合成**，`label` / `order` /
+/// 不区分虚拟与物理。它**不参与 `vap://` 的目录合成**，`label` / `order` /
 /// 根节点的 `new_type` 这些「被合成进资源树时才有人读」的声明在这里没有意义。
 pub struct PhysicalFs {
     policy: FsPolicy,

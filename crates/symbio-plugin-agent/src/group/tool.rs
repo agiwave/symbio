@@ -13,7 +13,7 @@ use crate::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::payload_as;
 use symbio_plugin_api::{
     missing_caller, port_result, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext, PortExecutor,
@@ -148,22 +148,23 @@ impl ChatSendTool {
         let root = root_addr(&router, &ctx)
             .await
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
-        let result = super::call_vdfs::<vdfs_action::Response>(
+        let response = super::chat_protocol::call(
             &router,
-            &ctx,
             &format!("{root}/chat/{room_id}"),
-            vdfs_action::Request {
-                action: "send".to_string(),
-                payload: Some(json!({
-                    "text": text,
-                    "principal_id": principal,
-                    "quote": quote,
-                    "mentions": mentions,
-                })),
-            },
+            super::chat_protocol::SEND,
+            json!({
+                "text": text,
+                "principal_id": principal,
+                "images": [],
+                "quote": quote,
+                "mentions": mentions,
+            }),
+            &ctx,
         )
         .await
-        .map_err(PluginError::InternalError)?;
-        Ok(result.data.unwrap_or(Value::Null))
+        .map_err(|error| PluginError::InternalError(error.to_string()))?;
+        let reply = payload_as::<super::chat_protocol::SendResponse>(response)
+            .map_err(|error| PluginError::InternalError(error.to_string()))?;
+        Ok(json!({ "seq": reply.seq, "id": reply.id }))
     }
 }

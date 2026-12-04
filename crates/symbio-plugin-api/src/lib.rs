@@ -10,9 +10,10 @@
 //! 扩展层插件只写 `symbio_plugin_api::…`，不得直接依赖 `symbio-platform`、兄弟插件或
 //! 装配 crate。控制面按影响类可直接依赖平台，但仍不得依赖兄弟插件或装配 crate。
 //!
-//! 声明收集与冻结住在平台 SDK；跨插件事件词汇的回落表由本 crate 的生成物持有。收集在
+//! 声明收集与冻结住在平台 SDK；
+//! 地址方案与插件动作的边界见 `docs/003-design/061-VAP规范.md`。
+//! 动作定义按资源域归 owner，共享拼写才进词汇层。跨插件事件词汇的回落表由本 crate 的生成物持有。收集在
 //! 链接期发生，因此插件之间仍保持零编译依赖。
-
 pub mod debt;
 pub mod declarations;
 pub mod drive;
@@ -21,23 +22,21 @@ pub mod hooks;
 pub mod port;
 pub mod routes;
 pub mod termination;
-pub mod vocab;
-
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod testkit;
+pub mod vocab;
 // 已搬到 `symbio_platform::sdk` 的端口模块不再各留一份转发文件：
 // 模块名在根上一行转出，插件照旧写 `symbio_plugin_api::rows::…`。`text` 的实现住在
 // `symbio_platform::sdk::text::tokenizer`，沿用它原来的门面名转出。
-pub use symbio_platform::sdk::plugin::reports;
-pub use symbio_platform::sdk::plugin::{behaviors, context, effects, retrieval, rows, settle};
-pub use symbio_platform::sdk::text::tokenizer as text;
-
 pub use context::{
     fit_sections, providers as context_providers, sections as context_sections, Cadence,
     ContextProvider, ContextRequest, ContextSection, DelegateVerdict, LiveInputs, RecallFacts,
     RecallLine, SectionFit,
 };
 pub use declarations::{declared_event_cell, vocab};
+pub use symbio_platform::sdk::plugin::reports;
+pub use symbio_platform::sdk::plugin::{behaviors, context, effects, retrieval, rows, settle};
+pub use symbio_platform::sdk::text::tokenizer as text;
 // `sealed_declarations` 的插件消费方全是控制面（loop 驱动器取冻结表；agent 经
 // 2026-11-12 的取字同源批改走本门面）——loop 没有 sdk 直连通道（E-009 只另许 kernel），
 // 门面是 loop 的唯一合法取径。
@@ -70,7 +69,6 @@ pub use symbio_platform::sdk::submit_declarations;
 pub use symbio_platform::sdk::submit_reports;
 pub use symbio_platform::sdk::submit_retriever;
 pub use symbio_platform::sdk::submit_row;
-
 // ==================== 扩展层宿主面 ====================
 // 本块是**扩展层插件唯一需要认识的宿主入口**：能力包与结构件插件只写
 // `symbio_plugin_api::…`，不得直接依赖 `symbio-platform`。HS-001 同时检查源码前缀与
@@ -183,7 +181,9 @@ pub use symbio_platform::sdk::round::node_build;
 //  沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项。
 #[rustfmt::skip] //：锁定转出块排布，压缩陈旧注释抵消新增行（同  口径）
 pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
-pub use symbio_platform::sdk::address::{absolute_addr, descend_addr, join_addr, AddrRootDecl};
+pub use symbio_platform::sdk::address::{
+    absolute_addr, descend_addr, join_addr, strip_vap_scheme, AddrRootDecl, VAP_SCHEME,
+};
 pub use symbio_platform::sdk::vdfs::action::{
     payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
 };

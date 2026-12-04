@@ -87,7 +87,11 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     return response.body?.data;
   };
   const readJson = async (path, what) => JSON.parse(dataOf(await cli.vdfsInvoke(path, 'vdfs.read'), what).text);
-  const action = async (path, name, payload = {}) => dataOf(
+  const action = async (path, key, payload = {}) => dataOf(
+    await cli.vdfsInvoke(path, key, payload),
+    `${key} ${path}`,
+  );
+  const envelope = async (path, name, payload = {}) => dataOf(
     await cli.vdfsInvoke(path, 'vdfs.action', { action: name, payload }),
     `${name} ${path}`,
   ).data;
@@ -121,20 +125,20 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       { content: { text: JSON.stringify({ name: '测试用户', bio: '群聊资料' }) } }), '更新个人资料');
     assertEq((await readJson(profilePath, '回读个人资料')).name, '测试用户');
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nH8AAAAASUVORK5CYII=';
-    const upload = await action(`${root}/profile/me/avatar`, 'upload', { b64: png, mime: 'image/png' });
+    const upload = await envelope(`${root}/profile/me/avatar`, 'upload', { b64: png, mime: 'image/png' });
     assertEq(upload, undefined, '头像上传应成功且无返回数据');
     const avatar = dataOf(await cli.vdfsInvoke(`${root}/profile/me/avatar`, 'vdfs.read'), '读取头像');
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');
 
-    const created = await action(`${root}/chat`, 'create', { title: '协同验证', members: ['agents/assistant'] });
+    const created = await action(`${root}/chat`, 'chat.create', { title: '协同验证', members: ['agents/assistant'] });
     const roomId = created.id;
     assert(roomId, '创建动作应给出房间 id');
     const roomPath = `${root}/chat/${roomId}`;
     const initial = await readJson(`${roomPath}/room.json`, '读取新房间');
     assertEq(initial.members.map((item) => item.principal.id).sort(), ['agents/assistant', 'me']);
 
-    await action(roomPath, 'send', { text: '大家好，请回复一句。' });
+    await action(roomPath, 'chat.send', { text: '大家好，请回复一句。' });
     let snapshot;
     try {
       await waitFor(async () => {
@@ -179,7 +183,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(requests.some((request) => JSON.stringify(request.body).includes('协同验证')), '智能体提示词应包含房间历史');
 
     const firstRoundMessages = workMessages.map((message) => ({ path: message.path, id: message.id }));
-    await action(roomPath, 'send', { text: '再补充一句。' });
+    await action(roomPath, 'chat.send', { text: '再补充一句。' });
     await waitFor(async () => {
       snapshot = await readJson(`${roomPath}/room.json`, '等待智能体第二次回复');
       return snapshot.messages.filter((message) => message.principal.id === 'agents/assistant').length >= 2;
@@ -205,8 +209,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
 
     const removed = await cli.vdfsInvoke(
       roomPath,
-      'vdfs.action',
-      { action: 'leave', payload: { principal_id: 'me' } });
+      'chat.leave',
+      { principal_id: 'me' });
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
     await cli.vdfsInvoke(roomPath, 'vdfs.delete', { recursive: true });
     assert((await cli.vdfsInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');

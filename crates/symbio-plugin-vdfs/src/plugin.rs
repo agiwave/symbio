@@ -21,15 +21,15 @@
 //!
 //! - **根之下有什么** = 容器的注册（根行 `CapabilityRow::mount_root` /
 //!   挂载行 `CapabilityRow::mount`，均经 `Registry::put`）；
-//! - **根挂在哪个地址上** = 本插件的挂载规则（[`VDFS_ADDR_ROOT`]），经
+//! - **根挂在哪个地址上** = 本插件的挂载规则（[`VAP_ADDR_ROOT`]），经
 //!   [`symbio_plugin_api::AddrRootDecl`] **静态声明**——随二进制生效，早于任何插件实例构造，
 //!   容器转发请求时据此改写子上下文的当前父地址（`symbio_platform::sdk::vdfs::address`）。
 //!
-//! 因此「根改叫什么」只需改 [`VDFS_ADDR_ROOT`] 一行：其它插件的绝对地址一律
+//! 因此「根改叫什么」只需改 [`VAP_ADDR_ROOT`] 一行：其它插件的绝对地址一律
 //! 从**上下文里的当前父地址 + 相对地址**拼出（容器在转发点改写），前端用
 //! `vdfs/root` 拿到的**地址数据**，两边都不持有名字。
 
-use super::{actions, fs::normalize_addr, fs::VDFS_ADDR_ROOT, tools, tools::ToolFs};
+use super::{actions, fs::normalize_addr, fs::VAP_ADDR_ROOT, tools, tools::ToolFs};
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::PLUGIN_ID_VDFS;
 use symbio_plugin_api::{
@@ -38,10 +38,10 @@ use symbio_plugin_api::{
 };
 use tokio::sync::RwLock;
 
-// 根名的静态声明：字面量只在本插件内（fs::VDFS_ADDR_ROOT），编译期随二进制
+// 根名的静态声明：字面量只在本插件内（fs::VAP_ADDR_ROOT），编译期随二进制
 // 生效——容器的转发点在任何实例构造之前就要用它。
 symbio_plugin_api::inventory::submit! {
-    symbio_plugin_api::AddrRootDecl(VDFS_ADDR_ROOT)
+    symbio_plugin_api::AddrRootDecl(VAP_ADDR_ROOT)
 }
 
 /// VDFS 插件：把**容器注册的 VDFS 根**以一组 `vdfs/*` 操作暴露给前端与 LLM。
@@ -148,7 +148,7 @@ fn path_intent_fact(path: &str, workdir: &str) -> symbio_plugin_api::SandboxFact
     // 虚拟地址按本插件的地址规则归一（根名是方案前缀，`//` 属于根名）；
     // 其余是物理地址，按工作目录解析。
     let value = match super::fs::normalize_addr(&raw) {
-        Ok(addr) if symbio_plugin_api::vdfs_path_within(&addr, VDFS_ADDR_ROOT) => addr,
+        Ok(addr) if symbio_plugin_api::vdfs_path_within(&addr, VAP_ADDR_ROOT) => addr,
         _ => {
             let normalized = symbio_plugin_api::vdfs_normalize_path(&raw);
             symbio_plugin_api::vdfs_resolve_path(&normalized, workdir)

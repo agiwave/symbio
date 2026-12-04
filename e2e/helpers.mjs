@@ -1279,10 +1279,10 @@ export function agentWalEvents(homedir, aid) {
 
 // ---------- 断言辅助 ----------
 /**
- * 地址去尾部斜杠：方案根（`vfs://`）的 `//` 是方案分隔，不是尾斜杠。
+ * 地址去尾部斜杠：方案根（`vap://`）的 `//` 是方案分隔，不是尾斜杠。
  *
  * 测试里拿它拼子地址（`${trimAddr(root)}/agent`）时，方案根会得到合法地址
- * `vfs:///agent`（归一化折叠）；直接 `trim_end_matches('/')` 会把它切成 `vfs:`。
+ * `vap:///agent`（归一化折叠）；直接 `trim_end_matches('/')` 会把它切成 `vfs:`。
  */
 export function trimAddr(path) {
   const s = String(path ?? '')
@@ -1294,8 +1294,8 @@ export function trimAddr(path) {
 /**
  * 根 + 相对路径 → 地址（与后端 `join_addr` 同一条规则）。
  *
- * 方案根（`vfs://`）后直接接相对路径：`vdfsAddr('vfs://', 'agent')` →
- * `vfs://agent`；普通根仍用 `/` 分隔。测试拿它拼地址后再与事件路径按字符串
+ * 方案根（`vap://`）后直接接相对路径：`vdfsAddr('vap://', 'agent')` →
+ * `vap://agent`；普通根仍用 `/` 分隔。测试拿它拼地址后再与事件路径按字符串
  * 比较时，两边必须是同一个坐标系。
  */
 export function vdfsAddr(root, ...parts) {
