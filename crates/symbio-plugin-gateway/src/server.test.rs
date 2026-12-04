@@ -197,7 +197,7 @@ async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
     let mut subscription = PluginMessageWire {
         metadata: json!({
             "path": "event_bus/subscribe",
-            "agent_uri": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
+            "agent_adr": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
         }),
         payload: json!({}),
     };

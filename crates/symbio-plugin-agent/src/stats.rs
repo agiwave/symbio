@@ -89,7 +89,7 @@ pub(crate) struct TierRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AgentStats {
     /// 会话地址（`<方案>://agent/<名>`）：读方拿它寻址，不拿裸 id。
-    pub agent_uri: String,
+    pub agent_adr: String,
     /// 事实源在不在。不在 = 这个会话还没跑过一轮，全零读数是**有据的零**，
     /// 不是错误（读方不该为了读而创建文件）。
     pub has_wal: bool,
@@ -352,7 +352,7 @@ pub(crate) fn read(
     let capability_views = capability_views(&snapshot);
 
     let reading = AgentStats {
-        agent_uri: crate::identity::agent_uri(agent_id),
+        agent_adr: crate::identity::agent_adr(agent_id),
         has_wal,
         reports,
         checkpoint,
@@ -411,7 +411,7 @@ impl AgentPlugin {
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
         }) {
-            Some(agent) => crate::identity::agent_uri(&agent),
+            Some(agent) => crate::identity::agent_adr(&agent),
             None => crate::identity::principal_addr_in(ctx.as_ref())
                 .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
         };

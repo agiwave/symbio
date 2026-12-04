@@ -53,6 +53,6 @@ export async function grantSandboxToolForever(
     ROUTE_SANDBOX_GRANT,
     body,
     30_000,
-    { agent_uri: vdfsPrincipalAddr(agentId), origin: 'sandbox-grant' },
+    { agent_adr: vdfsPrincipalAddr(agentId), origin: 'sandbox-grant' },
   )
 }

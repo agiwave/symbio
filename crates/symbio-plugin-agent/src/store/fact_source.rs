@@ -240,7 +240,7 @@ impl FactSource for AgentFactSource {
                 let target =
                     DriveTarget {
                         // 会话地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
-                        agent_uri: crate::identity::agent_uri(&self.agent_id),
+                        agent_adr: crate::identity::agent_adr(&self.agent_id),
                         workdir: self.workdir.clone(),
                         agent_dir: self
                             .agent_dir

@@ -49,7 +49,7 @@ import './_selfrun.mjs';
 // （`chat_loop::request_principal`）。父会话不带 `--agent` ⇒ `vap://agent/main`。
 // 两个会话因此在同一套机制下**自己走到两个主体上**，没有用例侧的旁路。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -356,7 +356,7 @@ export default defineCase(
 
       // ── 证据 ③：代际立约从**生产出口**读得到 ─────────────────────────────
       // 委托成功 ⇒ 立约一次、了结一次：声誉列把这对事实算成 offered / kept。
-      const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(PARENT_SID) });
+      const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(PARENT_SID) });
         assertEq(
           inv.status,
           200,
@@ -392,7 +392,7 @@ export default defineCase(
         const denied = await api.invoke(
           'agent/stats',
           { principal: 'agent:ghost' },
-          { agent_uri: agentUri(PARENT_SID) },
+          { agent_adr: agentAdr(PARENT_SID) },
         );
         assertEq(
           denied.status,

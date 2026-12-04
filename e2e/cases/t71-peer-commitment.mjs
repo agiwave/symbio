@@ -27,7 +27,7 @@ import './_selfrun.mjs';
 // （窄行无 `reply.*`），但产物格已落 ⇒ 轮以**产物**收束，轮末承诺族入格：
 // `from = agent/peer-b`（跑轮的主体）、`to = agent/main`（消息的来源主体）。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -200,7 +200,7 @@ export default defineCase(
         // 改判，而 offered/broken 是这一能力的对外口径。
         await waitFor(
           async () => {
-            const r = await api.invoke('agent/stats', {}, { agent_uri: agentUri(PEER_SID) });
+            const r = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(PEER_SID) });
             return r.body?.data?.reputation?.by_principal?.['vap://agent/peer-b']?.broken === 1;
           },
           { what: '对等轮收尾（声誉列记到违约）', timeoutMs: 30_000 },
@@ -212,7 +212,7 @@ export default defineCase(
         assertEq(artifact.actor, 'vap://agent/peer-b', '产物格的作者 = 对等主体');
 
         // ── ⑤ 生产出口读数：invariants 为空（C4 认产物）+ 声誉列逐字段 ──────
-        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(PEER_SID) });
+        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(PEER_SID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);

@@ -239,7 +239,7 @@ fn model_rejects_scope_and_alias_escapes() {
 fn model_normalizes_allowed_addresses_and_strips_metadata() {
     let mut message = model_message("vdfs/@vfs/agent//s1/message", "vdfs.read", json!({}));
     message.metadata["trace_id"] = json!("trace-1");
-    message.metadata["agent_uri"] = json!(declared_agent("s1"));
+    message.metadata["agent_adr"] = json!(declared_agent("s1"));
     message.metadata["source_principal"] = json!("agent:spoofed");
     message.metadata["workdir"] = json!("/etc");
     message.metadata["approval_grants"] = json!(["*"]);
@@ -252,7 +252,7 @@ fn model_normalizes_allowed_addresses_and_strips_metadata() {
             "action": "vdfs.read",
             "trace_id": "trace-1",
             "source_principal": "person/gateway",
-            "agent_uri": declared_agent("s1")
+            "agent_adr": declared_agent("s1")
         })
     );
 }
@@ -260,7 +260,7 @@ fn model_normalizes_allowed_addresses_and_strips_metadata() {
 #[test]
 fn model_checks_agent_and_pagination_confinement() {
     let mut mismatched = model_message("vdfs/@vfs/agent/s1", "vdfs.read", json!({}));
-    mismatched.metadata["agent_uri"] = json!(declared_agent("s2"));
+    mismatched.metadata["agent_adr"] = json!(declared_agent("s2"));
     assert!(authorize_model_message_at(&mut mismatched, Some("@vfs")).is_err());
 
     let mut paged = model_message(
@@ -268,7 +268,7 @@ fn model_checks_agent_and_pagination_confinement() {
         "vdfs.list",
         json!({ "before": "@vfs/agent/s1/old" }),
     );
-    paged.metadata["agent_uri"] = json!(declared_agent("s1"));
+    paged.metadata["agent_adr"] = json!(declared_agent("s1"));
     assert!(authorize_model_message_at(&mut paged, Some("@vfs")).is_ok());
     assert!(authorize(
         "vdfs/@vfs/agent",
@@ -306,7 +306,7 @@ fn model_inbox_write_is_text_only_and_exact() {
 #[test]
 fn model_realtime_scope_filters_paths_and_control_frames() {
     let mut message = model_message("event_bus/subscribe", "", json!({}));
-    message.metadata["agent_uri"] = json!(declared_agent("s1"));
+    message.metadata["agent_adr"] = json!(declared_agent("s1"));
     let scope = authorize_model_message_at(&mut message, Some("@vfs")).expect("scope");
     let vdfs = |path: &str| {
         PluginFrame::data(json!({

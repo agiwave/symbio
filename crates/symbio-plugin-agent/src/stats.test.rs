@@ -570,7 +570,7 @@ fn panel_matches_the_columns_it_describes() {
     );
     assert_eq!(
         panel.subtitle.as_deref(),
-        Some(crate::identity::agent_uri("s1").as_str()),
+        Some(crate::identity::agent_adr("s1").as_str()),
         "副标题带会话地址"
     );
 
@@ -837,7 +837,7 @@ fn stats_recompute_equals_direct_apply() {
 
     assert!(got.has_wal);
     assert_eq!(
-        got.agent_uri,
+        got.agent_adr,
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
     );
 

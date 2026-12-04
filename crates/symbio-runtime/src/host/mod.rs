@@ -101,11 +101,11 @@ impl Host {
     pub async fn drive(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        agent_uri: &str,
+        agent_adr: &str,
         provider: Option<&str>,
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
-        let gathered = self.gather(base, agent_uri, provider).await?;
+        let gathered = self.gather(base, agent_adr, provider).await?;
         // 主体就是地址：主体格（`AGENT_PRINCIPAL`）里原样存着它。格缺席时取本次驱动
         // 的智能体地址（`AGENT_KEY` 的 `addr()`）——不解段、不拼 `agent/`，那两件事
         // 归 agent 域。
@@ -156,7 +156,7 @@ impl Host {
             source: Arc::clone(&self.source),
             executors: gathered.executors,
             sources: gathered.sources,
-            agent_uri: agent_uri.to_string(),
+            agent_adr: agent_adr.to_string(),
             provider: provider.map(str::to_string),
             principal,
             handles,
@@ -186,15 +186,15 @@ impl Host {
     async fn gather(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        agent_uri: &str,
+        agent_adr: &str,
         provider: Option<&str>,
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
         // 入站 base 可能只有 metadata 里的会话地址（没有宿主注入的会话作用域）：
         // 这里补一个「只有地址、无存储视图」的身份，存储仍由下面的 attach 注入。
-        if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_uri.trim().is_empty() {
-            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_uri);
+        if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_adr.trim().is_empty() {
+            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_adr);
         }
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
@@ -306,7 +306,7 @@ struct HostDriveSupport {
     source: Arc<dyn FactSource>,
     executors: HashMap<String, Arc<dyn PortExecutor>>,
     sources: Vec<Arc<dyn DeclaredDebtSource>>,
-    agent_uri: String,
+    agent_adr: String,
     provider: Option<String>,
     /// 本会话主体（**主体地址**，随债表请求下传）。
     principal: String,
@@ -416,7 +416,7 @@ impl DriveSupport for HostDriveSupport {
 
     fn rows(&self) -> Vec<DriveRow> {
         let request = DriveRequest {
-            agent_uri: self.agent_uri.clone(),
+            agent_adr: self.agent_adr.clone(),
             provider: self.provider.clone(),
             principal: self.principal.clone(),
         };

@@ -11,7 +11,7 @@ const CONSOLIDATED: &str = EVENT_MEMORY_CONSOLIDATED;
 
 fn request() -> DriveRequest {
     DriveRequest {
-        agent_uri: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
+        agent_adr: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
         provider: Some("test".to_string()),
         principal: "user".to_string(),
     }

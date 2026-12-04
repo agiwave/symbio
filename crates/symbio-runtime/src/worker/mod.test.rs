@@ -546,7 +546,7 @@ fn supervisor_routes_only_existing_agent_scope() {
     fs::create_dir_all(temp.path().join("agent").join(session)).expect("agent dir");
     fs::write(
         temp.path().join("agent").join(session).join("agent.json"),
-        json!({ "id": session, "agent_uri": addr_of(session), "metadata": {} }).to_string(),
+        json!({ "id": session, "agent_adr": addr_of(session), "metadata": {} }).to_string(),
     )
     .expect("agent metadata");
     let supervisor = WorkerSupervisor::new(
@@ -557,7 +557,7 @@ fn supervisor_routes_only_existing_agent_scope() {
 
     // agent 动作按声明地址归属
     let agent_call = PluginMessageWire {
-        metadata: json!({ "path": "agent/consume", "agent_uri": addr_of(session) }),
+        metadata: json!({ "path": "agent/consume", "agent_adr": addr_of(session) }),
         payload: json!({}),
     };
     assert_eq!(
@@ -576,7 +576,7 @@ fn supervisor_routes_only_existing_agent_scope() {
     );
 
     let control_call = PluginMessageWire {
-        metadata: json!({ "path": "home/reload", "agent_uri": addr_of(session) }),
+        metadata: json!({ "path": "home/reload", "agent_adr": addr_of(session) }),
         payload: json!({}),
     };
     assert_eq!(supervisor.agent_for(&control_call).expect("route"), None);
@@ -592,7 +592,7 @@ fn supervisor_routes_only_existing_agent_scope() {
         nested.join("agent.json"),
         json!({
             "id": "child",
-            "agent_uri": addr_of("child"),
+            "agent_adr": addr_of("child"),
             "metadata": { "parent_agent_id": "parent" }
         })
         .to_string(),
@@ -679,7 +679,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
                 "agent/agent-2",
             ),
             message: PluginMessageWire {
-                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_uri": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2") }),
+                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_adr": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2") }),
                 payload: json!({ "text": "hello" }),
             },
             caller: VdfsCaller::Model,

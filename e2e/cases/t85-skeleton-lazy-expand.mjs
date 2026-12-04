@@ -42,7 +42,7 @@ import './_selfrun.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -198,7 +198,7 @@ export default defineCase(
             targetPath,
             'agent.expand_skeleton',
             { payload },
-            { action: 'agent.expand_skeleton', agent_uri: agentUri(AID) },
+            { action: 'agent.expand_skeleton', agent_adr: agentAdr(AID) },
           );
 
         // ── 判据 1：懒展开确实发生（不是只数节点）──────────────────────────

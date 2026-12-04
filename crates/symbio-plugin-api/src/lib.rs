@@ -153,7 +153,7 @@ pub use symbio_platform::contract::event_bus::{
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, AgentHome, AGENT_KEY}; // 会话作用域一键：地址 + 两个视图；线上地址字段（agent_uri）消费方直取 platform
+#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, AgentHome, AGENT_KEY}; // 会话作用域一键：地址 + 两个视图；线上地址字段（agent_adr）消费方直取 platform
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,

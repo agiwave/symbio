@@ -31,7 +31,7 @@ import './_selfrun.mjs';
 // 第一轮收束落完格才有数据。首轮请求发出去的那一刻，任务还只是模型嘴里
 // 的一段 JSON——把断言放在那里等于断言「还没有发生的事没发生」。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -185,7 +185,7 @@ export default defineCase(
         const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T31');
 
-        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
+        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -224,7 +224,7 @@ export default defineCase(
         const denied = await api.invoke(
           'agent/stats',
           { principal: 'agent:ghost' },
-          { agent_uri: agentUri(AID) },
+          { agent_adr: agentAdr(AID) },
         );
         assertEq(
           denied.status,

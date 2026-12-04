@@ -55,7 +55,7 @@ import { join } from 'node:path';
 // 拿被测会话当 REPL 会话就会把被测会话的空闲基线抹掉（SID_OK 于是比 SID_BROAD
 // 晚触发）。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -248,7 +248,7 @@ export default defineCase(
     };
 
     const statsOf = async (aid) =>
-      (await cli.invoke('agent/stats', {}, { agent_uri: agentUri(aid) })).body?.data;
+      (await cli.invoke('agent/stats', {}, { agent_adr: agentAdr(aid) })).body?.data;
 
     /**
      * 某个会话「装心跳那一轮」发出去的 `heartbeat` 调用参数。

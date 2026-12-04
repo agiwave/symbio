@@ -43,7 +43,7 @@ import './_selfrun.mjs';
 //   D 另起 homedir + 端口（要 `classify_enabled=false`）
 //   E 另起 homedir + 端口（要它"从一开始就没有 classify"）
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -339,7 +339,7 @@ export default defineCase(
       await cli2.waitGatewayReady(20_000, 'E 线进程（classify 未挂载）');
       try {
         // 停用后路由必须消失（卸载的判据是"路由 NotFound"，不是"读了 enabled 字段"）
-        const gone = await cli2.invoke('classify/decide', { principal: agentUri(AIDS.unmounted), utterance: '你好' });
+        const gone = await cli2.invoke('classify/decide', { principal: agentAdr(AIDS.unmounted), utterance: '你好' });
         assert(gone.status >= 400, `停用后 classify/decide 应不可达（实得 ${gone.status}）`);
 
         const unmBase = await reqCount();

@@ -37,8 +37,8 @@ export interface ChangeRow {
 
 /** `agent/changes` 的响应（后端 `AgentChanges` 的镜像）。 */
 export interface AgentChanges {
-  /** 会话地址（`<方案>://agent/<名>`），后端 `AgentChanges.agent_uri` 的镜像。 */
-  agent_uri: string
+  /** 会话地址（`<方案>://agent/<名>`），后端 `AgentChanges.agent_adr` 的镜像。 */
+  agent_adr: string
   /** 事实源在不在；`false` = 这个会话还没跑过一轮。 */
   has_wal: boolean
   /** 读方有权看这份清单；`false` + 空行 = 有源但不给看。 */
@@ -54,7 +54,7 @@ export async function readAgentChanges(
 ): Promise<AgentChanges> {
   const body: AgentChangesRequest = principal ? { principal } : {}
   return callPlugin<AgentChanges, AgentChangesRequest>(ROUTE_AGENT_CHANGES, body, 30_000, {
-    agent_uri: vdfsPrincipalAddr(agentId),
+    agent_adr: vdfsPrincipalAddr(agentId),
     origin: 'agent-changes',
   })
 }

@@ -58,7 +58,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -207,7 +207,7 @@ export default defineCase(
       //      绝不是 `Answered`（那会让用户看到沉默）；
       //   ③ 措辞三条产线：模板照常 / 生成取不到模型 ⇒ **变体兜底**（不是空白）/
       //      `Report` 无产线 ⇒ 空串（平凡值）。
-      const decided = await cli.invoke('classify/decide', { principal: agentUri(AID), utterance: '你好' });
+      const decided = await cli.invoke('classify/decide', { principal: agentAdr(AID), utterance: '你好' });
       assertEq(
         decided.status,
         200,
@@ -219,7 +219,7 @@ export default defineCase(
       assertEq(decided.body?.data?.verdict?.reason, 'greeting', '问候的理由码');
 
       const undecided = await cli.invoke('classify/decide', {
-        principal: agentUri(AID),
+        principal: agentAdr(AID),
         utterance: '我们刚才聊了什么',
       });
       // 规则未命中 ⇒ 给**计划**（编排层经引擎 `model` 端口派发）；兜底 `Escalate`
@@ -238,7 +238,7 @@ export default defineCase(
 
       /** 调一次 `compose/wording` 并取出答话文本（出参形状见 `schemas::dialog::WordingReply`） */
       const compose = async (verdict, context = [], snapshot = null) => {
-        const payload = { principal: agentUri(AID), verdict, context };
+        const payload = { principal: agentAdr(AID), verdict, context };
         if (snapshot) payload.snapshot = snapshot;
         const r = await cli.invoke('compose/wording', payload);
         assertEq(
@@ -326,7 +326,7 @@ export default defineCase(
 
       cli = await startCli();
       for (const path of ['classify/decide', 'compose/wording']) {
-        const r = await cli.invoke(path, { agent_uri: agentUri(SID_OFF) });
+        const r = await cli.invoke(path, { agent_adr: agentAdr(SID_OFF) });
         assert(
           r.status >= 400,
           `停用后 ${path} 应不可达（实得 ${r.status}：${JSON.stringify(r.body)?.slice(0, 200)}）`,

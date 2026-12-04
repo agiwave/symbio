@@ -977,13 +977,13 @@ fn resume_call(
     let mut facts = vec![aliases_fact(aliases)];
     facts.extend(artifacts);
     facts.push(answer.clone());
-    // 宿主在入站身份装配时落下的线上地址格（`agent_uri`，值是完整地址）：
+    // 宿主在入站身份装配时落下的线上地址格（`agent_adr`，值是完整地址）：
     // 夹具自备同名词表键（架构键表归 platform，插件不从 platform 取符号）。
-    struct FixtureAgentUri;
-    impl symbio_plugin_api::SymbioKey for FixtureAgentUri {
+    struct FixtureAgentAdr;
+    impl symbio_plugin_api::SymbioKey for FixtureAgentAdr {
         type Value = String;
         fn name(&self) -> &'static str {
-            "agent_uri"
+            "agent_adr"
         }
         fn parse(&self, s: &str) -> Option<String> {
             Some(s.to_string())
@@ -992,7 +992,7 @@ fn resume_call(
             v.clone()
         }
     }
-    let agent_addr = ctx.get(FixtureAgentUri).unwrap_or_default();
+    let agent_addr = ctx.get(FixtureAgentAdr).unwrap_or_default();
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),

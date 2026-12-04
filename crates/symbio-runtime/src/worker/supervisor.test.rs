@@ -19,7 +19,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
         dir.join("agent.json"),
         json!({
             "id": id,
-            "agent_uri": agent_addr_of(id),
+            "agent_adr": agent_addr_of(id),
             "metadata": { "parent_agent_id": parent }
         })
         .to_string(),
@@ -29,7 +29,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
 
 fn message(route: &str) -> PluginMessageWire {
     PluginMessageWire {
-        metadata: json!({ "path": route, "agent_uri": agent_addr_of("child") }),
+        metadata: json!({ "path": route, "agent_adr": agent_addr_of("child") }),
         payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
     }
 }
@@ -39,7 +39,7 @@ fn write_message(addr: &str) -> PluginMessageWire {
     PluginMessageWire {
         metadata: json!({
             "path": format!("vdfs/{addr}"),
-            "agent_uri": addr,
+            "agent_adr": addr,
             "action": vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
@@ -243,7 +243,7 @@ fn routing_rejects_unknown_agent_scope() {
     assert!(supervisor.agent_for(&unknown).is_err());
 
     let mut mismatch = message("vdfs/agent/child/inbox");
-    mismatch.metadata["agent_uri"] = json!(agent_addr_of("parent"));
+    mismatch.metadata["agent_adr"] = json!(agent_addr_of("parent"));
     assert_eq!(
         supervisor
             .agent_for(&mismatch)
@@ -252,7 +252,7 @@ fn routing_rejects_unknown_agent_scope() {
     );
 
     let mut unknown_action = message("agent/consume");
-    unknown_action.metadata["agent_uri"] = json!(agent_addr_of("missing"));
+    unknown_action.metadata["agent_adr"] = json!(agent_addr_of("missing"));
     unknown_action.payload = json!({});
     assert!(supervisor.agent_for(&unknown_action).is_err());
 }
@@ -297,7 +297,7 @@ fn temporary_context_never_routes_reads_to_worker() {
     ] {
         let addr = symbio_plugin_api::join_addr(&agent_addr_of("child"), "messages");
         let mut read = message(&format!("vdfs/{addr}"));
-        read.metadata["agent_uri"] = json!(agent_addr_of("child"));
+        read.metadata["agent_adr"] = json!(agent_addr_of("child"));
         read.metadata["action"] = json!(action);
         read.payload = json!({});
         assert_eq!(supervisor.agent_for(&read).expect("agent read"), None);
@@ -359,7 +359,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         ("vdfs/agent", vdfs_list::Request::ACTION_KEY),
     ] {
         let mut global = message(route);
-        global.metadata["agent_uri"] = json!(agent_addr_of("child"));
+        global.metadata["agent_adr"] = json!(agent_addr_of("child"));
         global.metadata["action"] = json!(action);
         global.payload = json!({});
         assert_eq!(supervisor.agent_for(&global).expect("global route"), None);
@@ -371,7 +371,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         .metadata
         .as_object_mut()
         .expect("metadata")
-        .remove("agent_uri");
+        .remove("agent_adr");
     create.payload = json!({ "content": { "create": true, "text": "{}" } });
     assert_eq!(supervisor.agent_for(&create).expect("create route"), None);
 
@@ -394,7 +394,7 @@ fn agent_reads_never_route_to_worker() {
 
     for route in ["agent/stats", "agent/changes"] {
         let mut msg = message(route);
-        msg.metadata["agent_uri"] = json!(agent_addr_of("child"));
+        msg.metadata["agent_adr"] = json!(agent_addr_of("child"));
         msg.payload = json!({});
         assert_eq!(supervisor.agent_for(&msg).expect(route), None);
     }

@@ -49,7 +49,7 @@ struct WorkerRuntime {
     worker: WorkerId,
     launcher: Arc<StdioLauncher>,
     homedir: PathBuf,
-    /// 本进程服务的会话地址（agent.json `agent_uri` 格读出，全程原样用）。
+    /// 本进程服务的会话地址（agent.json `agent_adr` 格读出，全程原样用）。
     agent_addr: String,
 }
 
@@ -157,7 +157,7 @@ impl WorkerRuntime {
 #[derive(serde::Deserialize)]
 struct SubagentRequest {
     /// 子会话**地址**（agent 插件经自己的 identity 拼装，宿主零转化）。
-    child_agent_uri: String,
+    child_agent_adr: String,
     message: PluginMessageWire,
 }
 
@@ -214,7 +214,7 @@ impl StdioLauncher {
             output
                 .send(WorkerLine::StartSubagent {
                     id: id.clone(),
-                    child_agent_addr: request.child_agent_uri,
+                    child_agent_addr: request.child_agent_adr,
                     message: request.message,
                     caller,
                 })
@@ -333,7 +333,7 @@ where
 
     let homedir = std::fs::canonicalize(&homedir)
         .map_err(|error| format!("解析系统目录失败 {}: {error}", homedir.display()))?;
-    // 会话目录由宿主按地址定位后传入；agent_uri（WorkerId 携带）与目录是同一身份的
+    // 会话目录由宿主按地址定位后传入；agent_adr（WorkerId 携带）与目录是同一身份的
     // 两次传递，这里只做路径规范化与安全边界校验，不再读元数据「校验一致」——
     // 那是把同一件事说两遍的拼接形态。
     let agent_dir = std::fs::canonicalize(&agent_dir)
@@ -546,8 +546,8 @@ async fn worker_events(
     agent_addr: &str,
     homedir: &Path,
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
-    // 订阅地址就是本会话的地址（agent.json `agent_uri` 格，启动时读出）——
-    // 无需任何换算，agent_uri 即存取地址。
+    // 订阅地址就是本会话的地址（agent.json `agent_adr` 格，启动时读出）——
+    // 无需任何换算，agent_adr 即存取地址。
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     symbio_providers::attach_agent_identity(ctx.as_ref(), agent_addr);

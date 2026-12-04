@@ -53,7 +53,7 @@ pub(crate) fn id_of(addr: &str) -> Option<&str> {
 /// 名字只在本插件内部存在（存储目录名、子智能体名）；它到地址的换算是本域的
 /// 规则，与 [`id_of`] 互为逆运算、同住此处。全插件拼地址只经这一个函数：
 /// 段名换一次就够，别处不再写第二份。
-pub(crate) fn agent_uri(name: &str) -> String {
+pub(crate) fn agent_adr(name: &str) -> String {
     symbio_plugin_api::join_addr(
         symbio_plugin_api::VAP_SCHEME,
         &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),

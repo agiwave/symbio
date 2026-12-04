@@ -69,7 +69,7 @@ pub(crate) struct ChangeRow {
 /// 会话变更清单：最近改过的在前。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AgentChanges {
-    pub agent_uri: String,
+    pub agent_adr: String,
     /// 事实源在不在；`false` = 这个会话还没跑过一轮（有据的空，不是错误）。
     pub has_wal: bool,
     /// 读方有权看这份清单。`false` + 空行 = 有源但不给看，与「没改过」分开。
@@ -106,7 +106,7 @@ pub(crate) fn read_changes(
         Vec::new()
     };
     AgentChanges {
-        agent_uri: crate::identity::agent_uri(agent_id),
+        agent_adr: crate::identity::agent_adr(agent_id),
         has_wal,
         readable: may_read,
         rows,

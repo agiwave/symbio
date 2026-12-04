@@ -567,7 +567,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         {
           ctx: {
             workdir: store.getAgentWorkdir(aid) ?? '',
-            agent_uri: vdfsPrincipalAddr(aid),
+            agent_adr: vdfsPrincipalAddr(aid),
           },
         },
       )
@@ -632,7 +632,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       }
       const ctx = {
         workdir: store.getAgentWorkdir(aid) ?? '',
-        agent_uri: vdfsPrincipalAddr(aid),
+        agent_adr: vdfsPrincipalAddr(aid),
       }
       const [stopped, cleared] = await Promise.allSettled([
         runVdfsAction(target.addr, VDFS_ACTION_ABORT, undefined, ctx),
@@ -749,7 +749,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         },
         {
           workdir: store.getAgentWorkdir(targetSid) ?? '',
-          agent_uri: vdfsPrincipalAddr(targetSid),
+          agent_adr: vdfsPrincipalAddr(targetSid),
         },
       )
       // 防御性处理：后端 resume 分支有忙碌守卫，忙碌时回执 `ok:false` +
@@ -810,7 +810,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         { depth },
         {
           workdir: store.getAgentWorkdir(aid) ?? '',
-          agent_uri: vdfsPrincipalAddr(aid),
+          agent_adr: vdfsPrincipalAddr(aid),
         },
       )
       const nodes = (resp.data as { nodes?: ChatNode[] } | undefined)?.nodes
@@ -856,7 +856,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         { to },
         {
           workdir: store.getAgentWorkdir(aid) ?? '',
-          agent_uri: vdfsPrincipalAddr(aid),
+          agent_adr: vdfsPrincipalAddr(aid),
         },
       )
       if (!resp.ok) {

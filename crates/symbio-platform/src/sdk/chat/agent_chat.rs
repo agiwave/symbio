@@ -9,7 +9,7 @@ pub struct Request {
     /// 本次轮次跑在哪个智能体地址上（线上字段名，值 = **主体地址**，如
     /// `<方案>://agent/<名>`）。线上没有裸 id：id 是 agent 插件的内部概念，出插件
     /// 就是地址。装配口把它展开成 `AGENT_KEY`（地址 + 存储视图），插件只认地址。
-    pub agent_uri: Option<String>,
+    pub agent_adr: Option<String>,
     pub message: Option<ChatNode>,
     /// 选定的 Model Provider ID。
     ///
@@ -42,7 +42,7 @@ pub struct Request {
     /// 跨体承诺的「向谁宣告」）。
     ///
     /// 完整主体地址——**谁把这条消息交进来**。它不是
-    /// 「以谁的身份跑轮」（那是 `agent_uri` ⇒ 会话主体），而是「这条入站消息的出处」：轮末
+    /// 「以谁的身份跑轮」（那是 `agent_adr` ⇒ 会话主体），而是「这条入站消息的出处」：轮末
     /// `record_derived` 把它用作 `commitment.*` 的 `to`（本主体向**它**立约）。
     /// `None` = 无来源声明（同机直呼 / 心跳等本机路径）⇒ 落 `PRINCIPAL_USER`，
     /// 与接线前写死的常量逐字一致。

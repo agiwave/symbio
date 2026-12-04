@@ -148,7 +148,7 @@ async fn enqueue_carries_request_params_and_workdir() {
     assert_eq!(item.workdir.as_deref(), Some("C:/w"));
     // 与"哪条消息发给哪个 Agent"无关的字段不在条目参数里（各只有一个位置）；
     // 也不再有第二个「绑定档案」字段——会话与智能体已合并成一个身份。
-    assert!(item.params.agent_uri.is_none());
+    assert!(item.params.agent_adr.is_none());
     assert!(item.params.message.is_none());
     assert!(item.params.resume.is_none());
 }

@@ -534,7 +534,7 @@ pub fn attach_agent_identity(
     if !agent_addr.trim().is_empty() {
         use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
         ctx.set(
-            symbio_platform::sdk::agent::AGENT_URI,
+            symbio_platform::sdk::agent::AGENT_ADR,
             agent_addr.to_string(),
         );
     }
@@ -543,7 +543,7 @@ pub fn attach_agent_identity(
     // 入站网关）在知道自己是代表谁运行时写（`AGENT_PRINCIPAL`）。
 }
 
-/// 入站身份展开：线路 `metadata` 声明的会话地址经 [`AGENT_URI`] 格落到宿主，
+/// 入站身份展开：线路 `metadata` 声明的会话地址经 [`AGENT_ADR`] 格落到宿主，
 /// 地址由**装配侧**展开成作用域。
 ///
 /// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的会话键、
@@ -554,7 +554,7 @@ pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeR
     if ctx.get(symbio_plugin_api::AGENT_KEY).is_some() {
         return;
     }
-    let Some(agent_addr) = ctx.get(symbio_platform::sdk::agent::AGENT_URI) else {
+    let Some(agent_addr) = ctx.get(symbio_platform::sdk::agent::AGENT_ADR) else {
         return;
     };
     if agent_addr.trim().is_empty() {

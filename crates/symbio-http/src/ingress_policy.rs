@@ -15,11 +15,11 @@ use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
     PLUGIN_ID_AGENT, PLUGIN_PATH_KEY,
 };
-// 线上只有**会话地址**（`metadata.agent_uri`，来自 `sdk::agent` 的信封词汇）：本
+// 线上只有**会话地址**（`metadata.agent_adr`，来自 `sdk::agent` 的信封词汇）：本
 // crate 不解析地址——域收窄与归属判断是纯地址前缀语义（声明值原样作为域根，域外
 // 地址一律拒绝；声明值不是合法地址时它匹配不到任何真实地址，效果等同全拒）。
 // 「什么算合法会话」由地址的主人（agent 插件）与装配侧定义。
-use symbio_platform::sdk::agent::AGENT_URI_FIELD;
+use symbio_platform::sdk::agent::AGENT_ADR_FIELD;
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 
 use crate::{HttpRequest, HttpResponse};
@@ -133,11 +133,11 @@ pub fn authorize_model_message_at(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    // 线上只有**会话地址**（`metadata.agent_uri`）：声明了就原样作为地址域，没声明
+    // 线上只有**会话地址**（`metadata.agent_adr`）：声明了就原样作为地址域，没声明
     // 则域是会话挂载点（部署拓扑）。
     let declared = message
         .metadata
-        .get(AGENT_URI_FIELD)
+        .get(AGENT_ADR_FIELD)
         .and_then(Value::as_str);
     // 地址代数只走一份规则（`join_addr` / `vdfs_normalize_path`）：根可以是路径段
     // 或方案前缀（`<scheme>://`）。
@@ -204,7 +204,7 @@ pub fn authorize_model_message_at(
     );
     if let Some(declared) = declared {
         metadata.insert(
-            AGENT_URI_FIELD.to_string(),
+            AGENT_ADR_FIELD.to_string(),
             Value::String(declared.to_string()),
         );
     }

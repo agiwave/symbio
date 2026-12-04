@@ -326,7 +326,7 @@ impl WorkerSupervisor {
         // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
         let targeted_addr = message_target_addr(route, &message.payload);
-        // 删除目标必须是**会话节点地址本身**（某目录的 agent_uri 精确命中）。
+        // 删除目标必须是**会话节点地址本身**（某目录的 agent_adr 精确命中）。
         if !is_agent_delete(route, &message.metadata, &message.payload)
             || !targeted_addr
                 .as_deref()
@@ -402,7 +402,7 @@ impl WorkerSupervisor {
         let Some((agent_dir, _)) = find_agent_dir_by_addr(&self.agent_root(), agent_addr) else {
             return;
         };
-        // 树内会话的身份 = 各目录 agent.json 的 `agent_uri` 格（agent 插件写入的地址）。
+        // 树内会话的身份 = 各目录 agent.json 的 `agent_adr` 格（agent 插件写入的地址）。
         let ids: std::collections::HashSet<_> = agent_dirs(&agent_dir)
             .into_iter()
             .filter_map(|dir| agent_addr_in_file(&dir))
@@ -505,7 +505,7 @@ async fn cancel_subagent(
 /// 消息的会话归属：返回**归一化会话地址**（最深命中的目录地址）。
 ///
 /// 定位是纯地址前缀语义：会话目录的身份是 agent 插件写进 agent.json 的
-/// `agent_uri` 格，目标地址（route 资源地址 / 声明地址）落在哪个目录的地址域内、
+/// `agent_adr` 格，目标地址（route 资源地址 / 声明地址）落在哪个目录的地址域内、
 /// 取最深一层（子树下钻同语义）。架构层不解析地址、不取段——「目录 ↔ 会话」
 /// 的绑定只存在于元数据里，worker / supervisor 全程以地址为键。
 fn agent_for_message(
@@ -551,7 +551,7 @@ fn agent_for_message(
         // agent 动作按**声明地址**归属——线上只传地址，无声明即错误需求。
         let declared = message
             .metadata
-            .get(symbio_platform::sdk::agent::AGENT_URI_FIELD)
+            .get(symbio_platform::sdk::agent::AGENT_ADR_FIELD)
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -592,7 +592,7 @@ fn canonical_target(addr: &str) -> String {
     symbio_platform::sdk::vdfs::join_addr(root, addr.trim_start_matches('/'))
 }
 
-/// 按会话地址定位目录：读各目录 agent.json 的 `agent_uri` 格（agent 插件写入），
+/// 按会话地址定位目录：读各目录 agent.json 的 `agent_adr` 格（agent 插件写入），
 /// 归一化后取**最深前缀命中**（子树地址下钻同语义）。返回 (目录, 目录地址)。
 fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, String)> {
     let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
@@ -761,7 +761,7 @@ async fn get_or_spawn_at(
     if let Some(worker) = inner.workers.lock().await.get(agent_addr) {
         return Ok(Arc::clone(worker));
     }
-    // 会话键就是地址：epoch 注册、worker 索引、收件箱全按 agent_uri 原样索引。
+    // 会话键就是地址：epoch 注册、worker 索引、收件箱全按 agent_adr 原样索引。
     let registry = EpochRegistry::new(agent_addr, &agent_dir).map_err(|e| e.to_string())?;
     let worker_id = registry
         .allocate(inner.build_id.clone())
@@ -842,7 +842,7 @@ async fn start_subagent(
     }
     let declared = message
         .metadata
-        .get(symbio_platform::sdk::agent::AGENT_URI_FIELD)
+        .get(symbio_platform::sdk::agent::AGENT_ADR_FIELD)
         .and_then(Value::as_str)
         .unwrap_or_default();
     if declared.trim().is_empty() || normalize(declared) != child_scope {
@@ -904,7 +904,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
         metadata: json!({
             "path": format!("vdfs/{child_agent_addr}"),
             "action": "agent.abort",
-            "agent_uri": child_agent_addr,
+            "agent_adr": child_agent_addr,
         }),
         payload: json!({}),
     };
@@ -928,11 +928,11 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
     }
 }
 
-/// 目录的会话身份：agent 插件写进 agent.json 的 `agent_uri` 格（地址原样，不解析）。
+/// 目录的会话身份：agent 插件写进 agent.json 的 `agent_adr` 格（地址原样，不解析）。
 fn agent_addr_in_file(dir: &Path) -> Option<String> {
     let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
     value
-        .get("agent_uri")
+        .get("agent_adr")
         .and_then(Value::as_str)
         .map(str::to_string)
 }

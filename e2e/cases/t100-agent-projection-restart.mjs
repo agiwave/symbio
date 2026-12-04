@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T100 会话投影归位：两支持久化、切支、冷重启后，转写与选中态逐形重建。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -92,7 +92,7 @@ export default defineCase(
       const rootA = users[0].id;
 
       const retryMark = sub.agentChanges().length;
-      const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_uri: agentUri(AID) });
+      const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_adr: agentAdr(AID) });
       assert(
         retry.status === 200 && retry.body?.data?.ok === true,
         `retry_subtree 应被受理（${JSON.stringify(retry.body)}）`,
@@ -121,7 +121,7 @@ export default defineCase(
         rootB,
         'switch_branch',
         { to: rootA },
-        { agent_uri: agentUri(AID) },
+        { agent_adr: agentAdr(AID) },
       );
       assert(
         switched.status === 200 && switched.body?.data?.ok === true,

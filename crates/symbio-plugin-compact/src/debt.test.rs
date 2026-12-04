@@ -17,7 +17,7 @@ const LIMIT: u64 = 1_000;
 
 fn drive() -> DriveRequest {
     DriveRequest {
-        agent_uri: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/test"),
+        agent_adr: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/test"),
         provider: None,
         principal: symbio_plugin_api::PRINCIPAL_MAIN.into(),
     }

@@ -311,7 +311,7 @@ impl SymbioClient {
             // 客户端只报「这次请求跑在哪个会话地址上」这一个字段：值是**完整地址**。
             // 地址代数经共享的门面拼装（段名取部署身份），客户端不写字面量。
             metadata.insert(
-                symbio_platform::sdk::agent::AGENT_URI_FIELD.to_string(),
+                symbio_platform::sdk::agent::AGENT_ADR_FIELD.to_string(),
                 json!(symbio_plugin_api::join_addr(
                     symbio_plugin_api::VAP_SCHEME,
                     &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, aid)

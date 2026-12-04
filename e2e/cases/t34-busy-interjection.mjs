@@ -29,7 +29,7 @@ import './_selfrun.mjs';
 // 收束的落笔顺序是**先 final 再派生事实**（`derived_facts` 的注释）；插话在下一轮
 // 开跑前入队，才能被那一轮取走，否则它只是排在队里等下一条。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -61,7 +61,7 @@ const TODOS = [{ id: 't1', content: '长任务', status: 'in_progress', priority
 
 /** 就绪集里的任务 id（用户可见面：`agent/stats` 的 readyset 投影） */
 async function readysetTaskIds(api) {
-  const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
+  const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
   assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
   const stats = inv.body?.data;
   assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);

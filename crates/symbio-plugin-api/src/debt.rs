@@ -18,7 +18,7 @@ pub const DEBT_FAMILY: CapabilityFamily = CapabilityFamily::multi("debt");
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveRequest {
     /// 会话地址（`<方案>://agent/<名>`）：线上没有裸 id，出 agent 插件就是地址。
-    pub agent_uri: String,
+    pub agent_adr: String,
     /// 选定的 provider 标识（可为空）。
     pub provider: Option<String>,
     /// 本会话主体（**主体地址**）。

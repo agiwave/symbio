@@ -59,7 +59,7 @@ impl HeartbeatTool {
         let action = args.get("action").and_then(Value::as_str).unwrap_or("get");
         let mut facts = vec![SandboxFact::new("heartbeat_action", action)];
         // 事实值是**智能体地址**（跨插件唯一的身份形态）：本插件不认识「哪一段是智能体 id」。
-        if let Some(addr) = agent_uri(ctx.as_ref()) {
+        if let Some(addr) = agent_adr(ctx.as_ref()) {
             facts.push(SandboxFact::new("agent", addr));
         }
         facts
@@ -127,7 +127,7 @@ impl HeartbeatTool {
             PluginError::InternalError("无法取得本作用域的 VDFS 视图".to_string())
         })?;
 
-        let Some(agent) = agent_uri(ctx.as_ref()) else {
+        let Some(agent) = agent_adr(ctx.as_ref()) else {
             return Err(PluginError::ValidationError(
                 "心跳设置需要会话上下文（智能体地址）".to_string(),
             ));
@@ -201,7 +201,7 @@ impl HeartbeatTool {
 }
 
 /// 本请求的**智能体地址**（跨插件唯一的身份形态）；无会话作用域 ⇒ `None`。
-fn agent_uri(ctx: &dyn PluginInvokeRequest) -> Option<String> {
+fn agent_adr(ctx: &dyn PluginInvokeRequest) -> Option<String> {
     symbio_plugin_api::agent_home_of(ctx).map(|home| home.addr().to_string())
 }
 

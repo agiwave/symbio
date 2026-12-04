@@ -54,11 +54,11 @@ impl DriveEntry for MainDriveEntry {
         main_drive()?.kick(target)
     }
 
-    fn settled(&self, agent_uri: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
-        let agent_uri = agent_uri.to_string();
+    fn settled(&self, agent_adr: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        let agent_adr = agent_adr.to_string();
         Box::pin(async move {
             if let Some(drive) = main_drive() {
-                drive.settled(&agent_uri).await;
+                drive.settled(&agent_adr).await;
             }
         })
     }

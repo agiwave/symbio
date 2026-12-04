@@ -66,7 +66,7 @@ use super::Host;
 pub struct FactWorld<'a> {
     pub facts: Arc<dyn FactSource>,
     /// 本会话地址（`<方案>://agent/<名>`）。
-    pub agent_uri: &'a str,
+    pub agent_adr: &'a str,
     /// 选定的 provider（会话 metadata 的 `provider_id`）；`None` = 模型侧默认。
     pub provider: Option<&'a str>,
     pub workdir: &'a str,
@@ -99,10 +99,10 @@ pub struct FactWorld<'a> {
 ///
 /// 这是读面（CLI 投影 / `agent/project`）：不绑驱动、出口显式静默。开轮写口
 /// 不走这里——它由会话插件按本根绑定，见 `AgentPlugin::fact_source`。
-pub fn open_fact_source(agent_uri: &str) -> Result<Arc<dyn FactSource>, String> {
+pub fn open_fact_source(agent_adr: &str) -> Result<Arc<dyn FactSource>, String> {
     declared_fact_source_opener()
         .ok_or_else(|| "没有登记事实源开面".to_string())?
-        .open(agent_uri)
+        .open(agent_adr)
 }
 
 /// 等本会话驱动空闲（**等，不是推**）——**查询口**，不是状态。
@@ -119,9 +119,9 @@ pub fn open_fact_source(agent_uri: &str) -> Result<Arc<dyn FactSource>, String> 
 /// 「这个会话还能不能推进」是**运行时的读数**，不是装配层的判断。装配层只回答
 /// 「主部署用哪个入口」；把等待体留在装配 crate 会让「状态在宿主、读数在装配」
 /// 重新分裂一次（P1 的原始病灶缩小一号，不是治好）。判据见。
-pub async fn settled(agent_uri: &str) {
+pub async fn settled(agent_adr: &str) {
     if let Some(entry) = declared_drive_entry() {
-        entry.settled(agent_uri).await;
+        entry.settled(agent_adr).await;
     }
 }
 
@@ -156,7 +156,7 @@ pub async fn drive_on_new_fact(
     symbio_providers::attach_scope_providers(
         &ctx,
         Some(symbio_providers::agent_home_from_addr(
-            world.agent_uri,
+            world.agent_adr,
             world.agent_dir.map(Path::new),
             work_dir,
         )),
@@ -186,7 +186,7 @@ pub async fn drive_on_new_fact(
     ctx.set(FACT_SOURCE, Arc::clone(&world.facts));
     let base: Arc<dyn PluginInvokeRequest> = Arc::new(ctx);
     let host = Host::with_store(Arc::clone(root), Arc::clone(&world.facts));
-    host.drive(&base, world.agent_uri, world.provider, world.sink.clone())
+    host.drive(&base, world.agent_adr, world.provider, world.sink.clone())
         .await
 }
 
@@ -226,12 +226,12 @@ mod host {
             }
         }
 
-        fn kick_state(&self, agent_uri: &str) -> Arc<KickState> {
+        fn kick_state(&self, agent_adr: &str) -> Arc<KickState> {
             let mut guard = self
                 .kicks
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            Arc::clone(guard.entry(agent_uri.to_string()).or_insert_with(|| {
+            Arc::clone(guard.entry(agent_adr.to_string()).or_insert_with(|| {
                 Arc::new(KickState {
                     running: AtomicBool::new(false),
                     dirty: AtomicBool::new(false),
@@ -248,7 +248,7 @@ mod host {
             &self,
             target: DriveTarget,
         ) -> Option<Pin<Box<dyn Future<Output = ()> + Send + 'static>>> {
-            let state = self.kick_state(&target.agent_uri);
+            let state = self.kick_state(&target.agent_adr);
             // 最新目标先落槽：即使已有驱动在跑，它下一圈也要用**这一份**（作用域 /
             // 中止信号 / workdir 都随目标带过来；拿首份跑完整轮就是 t84 放行窗口）。
             *state
@@ -293,12 +293,12 @@ mod host {
             })))
         }
 
-        fn settled(&self, agent_uri: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        fn settled(&self, agent_adr: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
             // 驱动自身调用 ⇒ 直接返回，不自锁。
             if IN_DRIVE.try_with(|_| ()).is_ok() {
                 return Box::pin(async {});
             }
-            Box::pin(wait_idle(self.kick_state(agent_uri)))
+            Box::pin(wait_idle(self.kick_state(agent_adr)))
         }
     }
 
@@ -413,13 +413,13 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
     let Some(agent_principal) = target.agent_principal.as_deref() else {
         eprintln!(
             "驱动失败（{}）：会话主体不可用（事实源未给出主体地址，拒绝回落 agent/main）",
-            target.agent_uri
+            target.agent_adr
         );
         return;
     };
     let world = FactWorld {
         facts: Arc::clone(&target.facts),
-        agent_uri: &target.agent_uri,
+        agent_adr: &target.agent_adr,
         // 提供方随会话 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
         provider: target.provider_id.as_deref(),
         workdir: &workdir,
@@ -441,16 +441,16 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
                 matches!(&report.outcome, super::DriveOutcome::Waiting(_)),
                 Ordering::Release,
             );
-            if let Some(notice) = drive_notice(&target.agent_uri, &report.outcome) {
+            if let Some(notice) = drive_notice(&target.agent_adr, &report.outcome) {
                 // 宿主装配层不链 `tracing`（插件日志宏在这里展开不出来），退回 stderr。
                 eprintln!("{notice}");
             }
             // 两条安全阀同形落一条机制事实：stderr 之外还得有读方。
-            record_stall(&target.agent_uri, agent_principal, &report.outcome);
+            record_stall(&target.agent_adr, agent_principal, &report.outcome);
         }
         Err(e) => {
             // 宿主装配层不链 `tracing`（插件日志宏在这里展开不出来），退回 stderr。
-            eprintln!("驱动失败（{}）：{e}", target.agent_uri);
+            eprintln!("驱动失败（{}）：{e}", target.agent_adr);
         }
     }
 }
@@ -461,15 +461,15 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
 ///
 /// 判据与文案同址，是为了不出现「一条有声、一条闷着」的不对称——闷着的那条
 /// 迟早被当成正常结束。
-fn drive_notice(agent_uri: &str, outcome: &super::DriveOutcome) -> Option<String> {
+fn drive_notice(agent_adr: &str, outcome: &super::DriveOutcome) -> Option<String> {
     use super::DriveOutcome;
     match outcome {
         DriveOutcome::Exhausted { steps, outstanding } => Some(format!(
-            "驱动停摆（{agent_uri}）：步数预算用尽（{steps} 步），未收束 {} 笔：{outstanding:?}",
+            "驱动停摆（{agent_adr}）：步数预算用尽（{steps} 步），未收束 {} 笔：{outstanding:?}",
             outstanding.len()
         )),
         DriveOutcome::Stalled(open) => Some(format!(
-            "驱动停摆（{agent_uri}）：一圈没有新增事实，未收束 {} 笔：{open:?}",
+            "驱动停摆（{agent_adr}）：一圈没有新增事实，未收束 {} 笔：{open:?}",
             open.len()
         )),
         _ => None,
@@ -482,12 +482,12 @@ fn drive_notice(agent_uri: &str, outcome: &super::DriveOutcome) -> Option<String
 /// 走**只读开面**（`drive == None`）：这条事实是通知，不是环的输入。若经绑定驱动的
 /// 写口落地，`append` 会再踢一次驱动——`Exhausted` 就从「停下」变成「写完再跑一轮」，
 /// 步数预算失去意义。
-fn record_stall(agent_uri: &str, principal: &str, outcome: &super::DriveOutcome) {
-    let Ok(facts) = open_fact_source(agent_uri) else {
+fn record_stall(agent_adr: &str, principal: &str, outcome: &super::DriveOutcome) {
+    let Ok(facts) = open_fact_source(agent_adr) else {
         // 开面不可用（未装配会话插件）：保持 stderr 路径，不把一次通知失败升级成错误。
         return;
     };
-    land_stall(facts.as_ref(), agent_uri, principal, outcome);
+    land_stall(facts.as_ref(), agent_adr, principal, outcome);
 }
 
 /// 落格本体（`record_stall` 的写入口，装配层测试可直接喂事实源验形状）。
@@ -497,12 +497,12 @@ fn record_stall(agent_uri: &str, principal: &str, outcome: &super::DriveOutcome)
 /// 交进来（生产者按自己的域规则算好）——这里不解析地址，也不从 id 二次派生。
 pub fn land_stall(
     facts: &dyn FactSource,
-    agent_uri: &str,
+    agent_adr: &str,
     principal: &str,
     outcome: &super::DriveOutcome,
 ) {
     let head = facts.head();
-    let Some(draft) = stall_draft(agent_uri, outcome, head) else {
+    let Some(draft) = stall_draft(agent_adr, outcome, head) else {
         return;
     };
     let owner = super::declared_owner(&draft.kind);
@@ -518,7 +518,7 @@ pub fn land_stall(
 ///
 /// 幂等键取**落格前的水位**：每次停摆落一条，同一次停摆不会重复（这条路径不绑驱动，
 /// 写自己不触发再跑一轮；水位只在别的写入前进）。
-fn stall_draft(agent_uri: &str, outcome: &super::DriveOutcome, head: u64) -> Option<FactDraft> {
+fn stall_draft(agent_adr: &str, outcome: &super::DriveOutcome, head: u64) -> Option<FactDraft> {
     use super::DriveOutcome;
     let (verdict, outstanding) = match outcome {
         DriveOutcome::Exhausted { outstanding, .. } => ("exhausted", outstanding),
@@ -526,7 +526,7 @@ fn stall_draft(agent_uri: &str, outcome: &super::DriveOutcome, head: u64) -> Opt
         _ => return None,
     };
     let mut payload = serde_json::json!({
-        "agent_uri": agent_uri,
+        "agent_adr": agent_adr,
         "outcome": verdict,
         "outstanding": stalled_keys(outstanding),
     });

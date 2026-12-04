@@ -2755,7 +2755,7 @@ fn is_safe_log_key(key: &str) -> bool {
             | "paths"
             | "workdir"
             | "cwd"
-            | "agent_uri"
+            | "agent_adr"
             | "tool_call_id"
             | "timeout"
             | "timeout_secs"

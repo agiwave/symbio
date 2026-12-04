@@ -26,7 +26,7 @@ pub(crate) async fn compose_wording(
 ) -> Option<WordingReply> {
     let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
     let request = ComposeRequest {
-        principal: crate::identity::agent_uri(&agent_id),
+        principal: crate::identity::agent_adr(&agent_id),
         verdict,
         context: crate::rebuild::rebuild(facts, &CHAT_VOCAB, &MESSAGE_VOCAB)
             .into_iter()

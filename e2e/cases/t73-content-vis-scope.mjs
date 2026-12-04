@@ -30,7 +30,7 @@ import './_selfrun.mjs';
 // 用户的答案照旧经 `produced` 回给调用方——收束格是**记录**，不是呈现。
 // （同形先例：t71 对等主体的汇总轮，发言闸拒 ⇒ 那句话不进任何格子。）
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -115,11 +115,11 @@ export default defineCase(
 
         /** 以某个读方身份读某个会话的 stats（agent_id 走 metadata，与 CLI 绑定的会话无关）。 */
         const readAs = (principal, aid) =>
-          api.invoke('agent/stats', { principal }, { agent_uri: agentUri(aid) });
+          api.invoke('agent/stats', { principal }, { agent_adr: agentAdr(aid) });
 
         // ── 会话 A：同一条事实源、三种读法，差异只来自闸 ─────────────────────
         const ownerA = (await readAs('person/local', SHARED_SID)).body.data;
-        assertEq(ownerA.agent_uri, agentUri(SHARED_SID), '读的是会话 A');
+        assertEq(ownerA.agent_adr, agentAdr(SHARED_SID), '读的是会话 A');
         assert(ownerA.has_wal, '会话 A 事实源应在');
         assert(
           ownerA.checkpoint.event_count > 0,
@@ -148,7 +148,7 @@ export default defineCase(
 
         // ── 会话 B：同一读方、无共享内容 ⇒ 照旧空切片（判据随内容走的反判据）───
         const ownerB = (await readAs('person/local', NOSHARED_SID)).body.data;
-        assertEq(ownerB.agent_uri, agentUri(NOSHARED_SID), '读的是会话 B');
+        assertEq(ownerB.agent_adr, agentAdr(NOSHARED_SID), '读的是会话 B');
         assert(ownerB.has_wal, '会话 B 事实源应在（有过轮次）');
         assert(
           ownerB.checkpoint.event_count > 0,

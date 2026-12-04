@@ -39,9 +39,9 @@ fn subagent_request() -> SubagentRequest {
     // 测试数据：子会话地址（地址的拼与解都归 agent 插件，测试外只传地址原样）。
     let child = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/child");
     SubagentRequest {
-        child_agent_uri: child.clone(),
+        child_agent_adr: child.clone(),
         message: PluginMessageWire {
-            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_uri": child }),
+            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_adr": child }),
             payload: json!({ "text": "hello" }),
         },
     }

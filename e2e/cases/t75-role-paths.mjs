@@ -28,7 +28,7 @@ import './_selfrun.mjs';
 // 主智能体整套含 `reply.*`），子会话转写会**多出一段**助手正文。那段正文就是
 // 「工人以主控身份发言」的静默面，本用例把它钉成断言。
 import {
-  agentUri,
+  agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -265,7 +265,7 @@ export default defineCase(
       try {
         await api.waitGatewayReady();
 
-        const childStats = await api.invoke('agent/stats', {}, { agent_uri: agentUri(childSid) });
+        const childStats = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(childSid) });
         assertEq(
           childStats.status,
           200,
@@ -301,7 +301,7 @@ export default defineCase(
         );
 
         // 父会话的承诺了结：不直读事种，改判声誉列——委派成功 ⇒ offered 1、kept 1。
-        const parentStats = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
+        const parentStats = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
         const parentRep =
           parentStats.body?.data?.reputation?.by_principal?.['vap://agent/main'];
         assert(parentRep, `父会话声誉列应有主体条目（实际: ${JSON.stringify(parentStats.body?.data?.reputation)}）`);

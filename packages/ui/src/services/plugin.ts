@@ -43,7 +43,7 @@ export type PluginFrame =
 
 export const HEAD_PATH = "path";
 export const HEAD_WORKDIR = "workdir";
-export const HEAD_AGENT_URI = "agent_uri";
+export const HEAD_AGENT_ADR = "agent_adr";
 export const HEAD_TRACE_ID = "trace_id";
 
 /**
@@ -302,8 +302,8 @@ class WsConnection extends Connection {
 
 export interface PluginOptions {
   workdir?: string;
-  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_uri`，后端按它展开会话作用域。 */
-  agent_uri?: string;
+  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_adr`，后端按它展开会话作用域。 */
+  agent_adr?: string;
   metadata?: Record<string, unknown>;
   /**
    * 调用来源（诊断键，见 [`HEAD_ORIGIN`]）。进 `metadata.origin`，由
@@ -334,8 +334,8 @@ function buildMetadata(request: SendRouteOptions): Record<string, string> {
   };
   // 会话地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个会话——
   // 没有声明 = 宿主态，与「声明了非法值」同形（后端 adopt 按同一判据跳过）。
-  if (request.agent_uri) {
-    metadata[HEAD_AGENT_URI] = request.agent_uri;
+  if (request.agent_adr) {
+    metadata[HEAD_AGENT_ADR] = request.agent_adr;
   }
 
   const workdir = request.workdir ?? lastWorkdir;
