@@ -146,13 +146,11 @@ impl Plugin for Rec {
                     Err(VdfsError::Forbidden(format!("不允许删除 {path}")).into())
                 }
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req: vdfs_action::Request = ctx.payload().unwrap_or_default();
-                self.note(&format!("action:{}", req.action));
-                respond(&vdfs_action::Response {
-                    action: req.action.clone(),
+            Some("chat.send") => {
+                self.note(&format!("action:{path}"));
+                respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
-                    message: format!("{path} 已执行 {}", req.action),
+                    message: format!("{path} 收到 chat.send"),
                     data: None,
                 })
             }
@@ -293,7 +291,6 @@ impl Plugin for TestRoot {
                 }
                 Arc::clone(p).route(rel, ctx).await
             }
-            Some(vdfs_action::Request::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             // 非 vdfs 动作（VAP）原样交给地址所属实现——访问层不拥有全部动作名。
             Some("chat.send") => respond(&json!({ "ok": true })),
             Some(vdfs_watch::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
@@ -327,28 +324,6 @@ async fn missing_action_is_rejected() {
     assert!(matches!(err, PluginError::NotFound(_)));
     let err = dispatch(&fs, "", &ctx_empty()).await.unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
-}
-
-/// `vdfs.action`：动作标识与展示地址原样转发，本层不解释语义
-#[tokio::test]
-async fn action_forwards_verb_and_relative_path() {
-    let (fs, rec) = fs_roots();
-    let ctx = ctx_with(vdfs_action::Request {
-        action: "ping".into(),
-        payload: None,
-    });
-    let resp = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_action::Response>().unwrap();
-    assert_eq!(data.action, "ping");
-    assert!(data.ok);
-    assert_eq!(rec.seen(), vec!["action:ping"], "provider 只收到动作标识");
-
-    // 空动作标识 → 拒绝（不打扰 provider）
-    let bad = ctx_with(vdfs_action::Request {
-        action: "  ".into(),
-        payload: None,
-    });
-    assert!(dispatch(&fs, "vap://mem/a.txt", &bad).await.is_err());
 }
 
 /// 类别根列表：门面把内部口径回填成 `vap://...` 展示地址 + `ext` 推导
@@ -458,43 +433,6 @@ fn has_action(node: &VdfsNode, id: &str) -> bool {
             a.iter()
                 .any(|x| x.get("id").and_then(|v| v.as_str()) == Some(id))
         })
-}
-
-/// `vdfs/action delete`：由访问层收口成一次 `Delete`，回执里给出后续效果
-/// （刷新列表 + 清空选中）。前端不再为删除写一条业务分支。
-#[tokio::test]
-async fn delete_action_dispatches_delete_and_returns_effects() {
-    let (fs, rec) = fs_roots();
-    let ctx = ctx_with(vdfs_action::Request {
-        action: "delete".into(),
-        payload: None,
-    });
-    let resp = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_action::Response>().unwrap();
-    assert!(data.ok);
-    assert_eq!(data.action, "delete");
-    let effects: Vec<_> = data
-        .data
-        .as_ref()
-        .and_then(|d| d.get("effects"))
-        .and_then(|e| e.as_array())
-        .expect("effects")
-        .iter()
-        .filter_map(|e| e.get("kind").and_then(|v| v.as_str()))
-        .collect();
-    assert_eq!(effects, vec!["refresh-list", "clear-selection"]);
-    // provider 没有收到 `Action: delete`——它只收到真正的删除请求
-    assert!(!rec.seen().iter().any(|s| s == "action:delete"));
-}
-
-#[tokio::test]
-async fn delete_action_rejects_resource_root() {
-    let (fs, _) = fs_roots();
-    let ctx = ctx_with(vdfs_action::Request {
-        action: "delete".into(),
-        payload: None,
-    });
-    assert!(dispatch(&fs, "vap://mem", &ctx).await.is_err());
 }
 
 /// `with_hidden` 从**请求载荷**进子调用：清单的「发现」读法靠它。

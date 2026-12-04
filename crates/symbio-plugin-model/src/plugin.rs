@@ -378,7 +378,7 @@ impl Default for ModelPlugin {
 
 use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_action, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
+    respond, respond_empty, vdfs_test, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
     VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
@@ -756,7 +756,9 @@ impl ModelPlugin {
             key.as_deref(),
             Some(vdfs_write::Request::ACTION_KEY)
                 | Some(vdfs_delete::Request::ACTION_KEY)
-                | Some(vdfs_action::Request::ACTION_KEY)
+                | Some(crate::actions::save::ACTION_KEY)
+                | Some(crate::actions::set_default::ACTION_KEY)
+                | Some(vdfs_test::Request::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
         }
@@ -871,92 +873,85 @@ impl ModelPlugin {
                     .await?;
                 respond_empty()
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req = ctx.payload::<vdfs_action::Request>()?;
-                let action = req.action;
+            Some(crate::actions::save::ACTION_KEY) => {
+                let req = ctx.payload::<crate::actions::save::Request>()?;
                 let payload = req.payload;
-                match action.as_str() {
-                    "save" => {
-                        let mut manifest = payload
-                            .as_ref()
-                            .and_then(|value| value.get("fields"))
-                            .cloned()
-                            .ok_or_else(|| VdfsError::invalid("保存动作缺少 fields 对象"))?;
-                        if payload.as_ref().is_some_and(|value| {
-                            value.get("skip_validation").and_then(Value::as_bool) == Some(true)
-                        }) {
-                            manifest
-                                .as_object_mut()
-                                .ok_or_else(|| VdfsError::invalid("保存动作的 fields 必须是对象"))?
-                                .insert("skip_validation".to_string(), Value::Bool(true));
-                        }
-                        let id = Self::resolve_id(path, true)?;
-                        self.save_manifest(&id, &manifest).await?;
-                        respond(&vdfs_action::Response {
-                            action,
-                            ok: true,
-                            message: "Provider 配置已保存".into(),
-                            data: Some(json!({ "id": id })),
-                        })
+                {
+                    let mut manifest = payload
+                        .as_ref()
+                        .and_then(|value| value.get("fields"))
+                        .cloned()
+                        .ok_or_else(|| VdfsError::invalid("保存动作缺少 fields 对象"))?;
+                    if payload.as_ref().is_some_and(|value| {
+                        value.get("skip_validation").and_then(Value::as_bool) == Some(true)
+                    }) {
+                        manifest
+                            .as_object_mut()
+                            .ok_or_else(|| VdfsError::invalid("保存动作的 fields 必须是对象"))?
+                            .insert("skip_validation".to_string(), Value::Bool(true));
                     }
-                    vdfs_action::VDFS_ACTION_TEST => {
-                        let id = Self::resolve_id(path, true)?;
-                        let previous = if path.trim_matches('/').is_empty() {
-                            None
-                        } else {
-                            Some(self.store().read_text(&id).await?)
-                        };
-                        let (ok, detail, data) = self
-                            .test_of(&id, previous, payload)
-                            .await
-                            .map_err(plugin_error_as_vdfs)?;
-                        respond(&vdfs_action::Response {
-                            action: action.clone(),
-                            ok,
-                            message: detail,
-                            data,
-                        })
-                    }
-                    "set-default" => {
-                        if path.is_empty() {
-                            return Err(
-                                VdfsError::invalid("「设为默认」只对 Provider 条目可用").into()
-                            );
-                        }
-                        let id = Self::id_of(path);
-                        let store = self.store();
-                        let _guard = store.mutation_guard().await;
-                        let entry = store.entry_locked(&id).await?;
-                        let provider = config_of(&id, entry.raw.as_deref().unwrap_or_default())
-                            .ok_or_else(|| {
-                                VdfsError::internal(format!("Provider「{id}」的清单不是合法配置"))
-                            })?;
-                        if !provider.enabled {
-                            return Err(VdfsError::invalid(format!(
-                                "Provider「{id}」已停用，不能设为默认"
-                            ))
-                            .into());
-                        }
-                        let mut providers = self.providers.write().await;
-                        let previous_default =
-                            providers.resolve(None).map(|provider| provider.id.clone());
-                        self.persist_default(&id).map_err(plugin_error_as_vdfs)?;
-                        providers.default_provider_id = Some(id.clone());
-                        drop(providers);
-                        if let Some(previous) = previous_default.filter(|previous| *previous != id)
-                        {
-                            symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
-                        }
-                        symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
-                        respond(&vdfs_action::Response {
-                            action,
-                            ok: true,
-                            message: format!("已将「{}」设为默认 Provider", provider.name),
-                            data: None,
-                        })
-                    }
-                    _ => Err(VdfsError::NotImplemented.into()),
+                    let id = Self::resolve_id(path, true)?;
+                    self.save_manifest(&id, &manifest).await?;
+                    respond(&symbio_plugin_api::action::Outcome {
+                        ok: true,
+                        message: "Provider 配置已保存".into(),
+                        data: Some(json!({ "id": id })),
+                    })
                 }
+            }
+            Some(vdfs_test::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_test::Request>()?;
+                let payload = req.payload;
+                {
+                    let id = Self::resolve_id(path, true)?;
+                    let previous = if path.trim_matches('/').is_empty() {
+                        None
+                    } else {
+                        Some(self.store().read_text(&id).await?)
+                    };
+                    let (ok, detail, data) = self
+                        .test_of(&id, previous, payload)
+                        .await
+                        .map_err(plugin_error_as_vdfs)?;
+                    respond(&symbio_plugin_api::action::Outcome {
+                        ok,
+                        message: detail,
+                        data,
+                    })
+                }
+            }
+            Some(crate::actions::set_default::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「设为默认」只对 Provider 条目可用").into());
+                }
+                let id = Self::id_of(path);
+                let store = self.store();
+                let _guard = store.mutation_guard().await;
+                let entry = store.entry_locked(&id).await?;
+                let provider = config_of(&id, entry.raw.as_deref().unwrap_or_default())
+                    .ok_or_else(|| {
+                        VdfsError::internal(format!("Provider「{id}」的清单不是合法配置"))
+                    })?;
+                if !provider.enabled {
+                    return Err(VdfsError::invalid(format!(
+                        "Provider「{id}」已停用，不能设为默认"
+                    ))
+                    .into());
+                }
+                let mut providers = self.providers.write().await;
+                let previous_default = providers.resolve(None).map(|provider| provider.id.clone());
+                self.persist_default(&id).map_err(plugin_error_as_vdfs)?;
+                providers.default_provider_id = Some(id.clone());
+                drop(providers);
+                if let Some(previous) = previous_default.filter(|previous| *previous != id) {
+                    symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
+                }
+                symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
+                respond(&symbio_plugin_api::action::Outcome {
+                    ok: true,
+                    message: format!("已将「{}」设为默认 Provider", provider.name),
+                    data: None,
+                })
             }
             // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
             Some(vdfs_watch::ACTION_KEY) => {
@@ -1020,8 +1015,17 @@ impl Plugin for ModelPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 动作（ctx 标记桶以 `vdfs.` 起头）：`path` 是子树内相对地址（"" = 插件根）
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+        // 本插件根地址面自己实现的动作：vdfs 资源调用（标记以 `vdfs.` 起头）
+        // + 本插件私有的模型配置动作（`model.save` / `model.set_default`，定义在
+        // `actions.rs`、由 detail 的动作按钮发起）。两者都在 `handle_vdfs` 里按标识
+        // 分派；不放行就会被下面的路径路由当成未知地址。
+        if ctx.payload_key().is_some_and(|k| {
+            k.starts_with("vdfs.")
+                || matches!(
+                    k.as_str(),
+                    crate::actions::save::ACTION_KEY | crate::actions::set_default::ACTION_KEY
+                )
+        }) {
             return self.handle_vdfs(&path, &ctx).await;
         }
 

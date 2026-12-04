@@ -69,24 +69,26 @@ impl Plugin for FakeRegistry {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req = ctx.payload::<vdfs_action::Request>()?;
-                if req.action == vdfs_action::VDFS_ACTION_PLUGINS {
-                    return respond(&vdfs_action::Response {
-                        action: req.action,
-                        ok: true,
-                        message: format!("共 {} 个插件", self.entries.len()),
-                        data: Some(
-                            serde_json::json!({ vdfs_action::VDFS_PLUGINS_FIELD: self.entries }),
-                        ),
-                    });
-                }
+            Some(plugin_registry::list::ACTION_KEY) => {
+                respond(&symbio_plugin_api::action::Outcome {
+                    ok: true,
+                    message: format!("共 {} 个插件", self.entries.len()),
+                    data: Some(serde_json::json!({ plugin_registry::PLUGINS_FIELD: self.entries })),
+                })
+            }
+            Some(
+                action @ (plugin_registry::enable::ACTION_KEY
+                | plugin_registry::disable::ACTION_KEY),
+            ) => {
+                let payload = ctx
+                    .get_raw(PLUGIN_PAYLOAD_KEY)
+                    .and_then(|value| value.downcast::<Value>().ok())
+                    .map(|value| (*value).clone());
                 self.acts
                     .lock()
                     .unwrap()
-                    .push((req.action.clone(), req.payload.clone()));
-                respond(&vdfs_action::Response {
-                    action: req.action,
+                    .push((action.to_string(), payload));
+                respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: "ok".to_string(),
                     data: None,
@@ -282,7 +284,7 @@ async fn root_declares_market_new_type_with_candidates() {
     // 两侧漂移正是「保存失败：请选择一个插件工厂」的根因（slo 装不上）。
     assert_eq!(
         schema["provider_field"].as_str(),
-        Some(vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD),
+        Some(plugin_registry::PROVIDER_FIELD),
         "下发的 provider_field 必须与容器 install_plugin 读取的字段同名"
     );
 
@@ -600,19 +602,19 @@ async fn entry_actions_cover_enable_disable_and_uninstall() {
     assert_eq!(
         ids,
         vec![
-            vdfs_action::VDFS_ACTION_ENABLE,
-            vdfs_action::VDFS_ACTION_DISABLE,
+            plugin_registry::enable::ACTION_KEY,
+            plugin_registry::disable::ACTION_KEY,
             "delete"
         ],
         "`delete` 与前端机制动作同名——因此既换了文案，也顶掉了兜底那一个"
     );
 
     assert_eq!(
-        action_of(&d, vdfs_action::VDFS_ACTION_ENABLE).when,
+        action_of(&d, plugin_registry::enable::ACTION_KEY).when,
         Some(cond_equals(PLUGIN_KEY_ENABLED, Value::Bool(false)))
     );
     assert_eq!(
-        action_of(&d, vdfs_action::VDFS_ACTION_DISABLE).when,
+        action_of(&d, plugin_registry::disable::ACTION_KEY).when,
         Some(cond_all(vec![
             cond_equals(PLUGIN_KEY_ENABLED, Value::Bool(true)),
             cond_equals(PLUGIN_KEY_CAN_DISABLE, Value::Bool(true)),
@@ -688,7 +690,7 @@ async fn undisablable_required_plugin_hides_both_destructive_actions() {
 
     // 条件对这份模型求值：停用与卸载都不显示（`holds` 的判据见 `schemas/detail.rs`）
     let d = definition_of(&stat(&p, &vctx(), PLUGIN_ID_MANAGER).await);
-    let disable = action_of(&d, vdfs_action::VDFS_ACTION_DISABLE)
+    let disable = action_of(&d, plugin_registry::disable::ACTION_KEY)
         .when
         .clone()
         .unwrap();
@@ -712,19 +714,16 @@ async fn disable_forwards_the_plugin_name_in_the_payload() {
         &p,
         &caller_ctx(Some(VdfsCaller::Manager)),
         "beta",
-        vdfs_action::Request {
-            action: vdfs_action::VDFS_ACTION_DISABLE.to_string(),
-            payload: None,
-        },
+        plugin_registry::disable::ACTION_KEY,
     )
     .await
     .unwrap();
 
     let acts = fake.acts.lock().unwrap();
     assert_eq!(acts.len(), 1);
-    assert_eq!(acts[0].0, vdfs_action::VDFS_ACTION_DISABLE);
+    assert_eq!(acts[0].0, plugin_registry::disable::ACTION_KEY);
     assert_eq!(
-        acts[0].1.as_ref().unwrap()[vdfs_action::VDFS_PLUGIN_NAME_FIELD],
+        acts[0].1.as_ref().unwrap()[plugin_registry::NAME_FIELD],
         Value::String("beta".to_string())
     );
 }
@@ -1015,17 +1014,9 @@ async fn manager_mutations_require_a_trusted_manager() {
             .unwrap_err();
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
         // 停用动作
-        let err = vdfs(
-            &p,
-            &ctx,
-            "beta",
-            vdfs_action::Request {
-                action: vdfs_action::VDFS_ACTION_DISABLE.to_string(),
-                payload: None,
-            },
-        )
-        .await
-        .unwrap_err();
+        let err = vdfs(&p, &ctx, "beta", plugin_registry::disable::ACTION_KEY)
+            .await
+            .unwrap_err();
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
         // 配置写（appearance 入口）
         let err = vdfs(

@@ -14,7 +14,7 @@ vi.mock('@/services/plugin', () => ({ callPlugin: vi.fn(), connectPlugin: vi.fn(
 vi.mock('@/utils/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }))
 
 import { callPlugin } from '@/services/plugin'
-import { VDFS_ACT_ACTION, vdfsJoin } from '@/schemas/vdfs'
+import { vdfsJoin } from '@/schemas/vdfs'
 import { setVdfsRoot } from '@/schemas/vdfsRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
@@ -49,8 +49,8 @@ describe('runVdfsAction（vdfs.action）', () => {
     expect(r.ok).toBe(true)
     expect(r.message).toBe('校验通过')
     expect(lastCall().route).toBe('vdfs/@vfs/model/openai-gpt4o')
-    expect(lastCall().action).toBe(VDFS_ACT_ACTION)
-    expect(lastCall().body).toEqual({ action: 'test' })
+    expect(lastCall().action).toBe('test')
+    expect(lastCall().body).toEqual({})
   })
 
   it('无载荷时不发送 payload 字段（后端按 Option 处理）', async () => {
@@ -58,17 +58,15 @@ describe('runVdfsAction（vdfs.action）', () => {
     await runVdfsAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test')
 
     expect(lastCall().route).toBe('vdfs/@vfs/mcp/github')
-    expect(lastCall().body).toEqual({ action: 'test' })
+    expect(lastCall().body).toEqual({})
   })
 
   it('有载荷时原样透传（前端不解释其内容）', async () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({ action: 'test', ok: true, message: 'ok' })
     await runVdfsAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test', { verbose: true })
 
-    expect(lastCall().body).toEqual({
-      action: 'test',
-      payload: { verbose: true },
-    })
+    expect(lastCall().action).toBe('test')
+    expect(lastCall().body).toEqual({ payload: { verbose: true } })
   })
 })
 

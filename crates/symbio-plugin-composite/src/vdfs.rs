@@ -68,18 +68,14 @@ use super::composite::broadcast_collect;
 use super::registry::PluginRegistry;
 use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_MANAGER;
-use symbio_plugin_api::{descend_addr, lock_read};
 use symbio_plugin_api::{
-    payload_as, respond, respond_empty, ActionRequest, Plugin, PluginDir, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest,
-    Registry, CONFIGURABLE_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
+    action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, respond_empty,
+    ActionRequest, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
+    PluginSimpleRequest, Registry, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
+    VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON,
+    TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK,
 };
-use symbio_plugin_api::{
-    vdfs_action, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, NODE_KEY_ICON, VDFS_CALLER, VDFS_EXT_FORM,
-    VDFS_PARENT_ADDR, VDFS_SINK,
-};
-use symbio_plugin_api::{DetailDefinition, DetailField, DetailOption};
 
 use symbio_plugin_api::collectors::new_registry;
 
@@ -202,22 +198,16 @@ impl CompositeVdfs {
             // 注册表动词（见下文「插件注册表（运行期）」）：列 / 启停。
             // 判据都是**载荷里的插件名**，不是路径——注册表是本目录上的视图，
             // 停用的插件在资源树里没有位置（模块文档「两个视图」）。
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req = ctx.payload::<vdfs_action::Request>()?;
-                match req.action.as_str() {
-                    vdfs_action::VDFS_ACTION_PLUGINS => self.list_registry(req.action),
-                    vdfs_action::VDFS_ACTION_ENABLE => {
-                        ensure_manager(ctx)?;
-                        self.set_plugin_enabled(req.action, req.payload.as_ref(), true)
-                            .await
-                    }
-                    vdfs_action::VDFS_ACTION_DISABLE => {
-                        ensure_manager(ctx)?;
-                        self.set_plugin_enabled(req.action, req.payload.as_ref(), false)
-                            .await
-                    }
-                    _ => Err(VdfsError::invalid(format!("未知动作：{}", req.action)).into()),
-                }
+            Some(plugin_registry::list::ACTION_KEY) => self.list_registry(),
+            Some(plugin_registry::enable::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                let req = ctx.payload::<plugin_registry::enable::Request>()?;
+                self.set_plugin_enabled(&req.name, true).await
+            }
+            Some(plugin_registry::disable::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                let req = ctx.payload::<plugin_registry::disable::Request>()?;
+                self.set_plugin_enabled(&req.name, false).await
             }
             Some(vdfs_read::ACTION_KEY) => {
                 Err(VdfsError::Forbidden("目录不是可读文件；请读取其子节点".to_string()).into())
@@ -417,7 +407,7 @@ impl CompositeVdfs {
         t.schema = serde_json::to_value(DetailDefinition::form(
             "添加插件",
             vec![DetailField::select(
-                vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD,
+                plugin_registry::PROVIDER_FIELD,
                 "插件工厂",
                 options,
                 "",
@@ -504,16 +494,15 @@ impl CompositeVdfs {
     // 重拉当前目录——它本来就会看到新状态。跨窗口同步装配态没有需求，为它接一条
     // 容器级的订阅通道，是给机制加一份没人要的能力。
 
-    /// `vdfs.action{plugins}` —— 列出插件注册表（回包 `data[vdfs_action::VDFS_PLUGINS_FIELD]`）
-    fn list_registry(&self, action: String) -> PluginInvokeResponse<PluginPayload> {
+    /// `vdfs.action{plugins}` —— 列出插件注册表（回包 `data[plugin_registry::PLUGINS_FIELD]`）
+    fn list_registry(&self) -> PluginInvokeResponse<PluginPayload> {
         let entries = self.registry.entries();
         let total = entries.len();
         let enabled = entries.iter().filter(|e| e.enabled).count();
-        respond(&vdfs_action::Response {
-            action,
+        respond(&Outcome {
             ok: true,
             message: format!("共 {total} 个插件，其中 {enabled} 个已启用"),
-            data: Some(serde_json::json!({ vdfs_action::VDFS_PLUGINS_FIELD: entries })),
+            data: Some(serde_json::json!({ plugin_registry::PLUGINS_FIELD: entries })),
         })
     }
 
@@ -524,29 +513,22 @@ impl CompositeVdfs {
     /// 见模块文档「两个视图」）。
     async fn set_plugin_enabled(
         &self,
-        action: String,
-        payload: Option<&serde_json::Value>,
+        name: &str,
         enabled: bool,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let name = payload
-            .and_then(|p| p.get(vdfs_action::VDFS_PLUGIN_NAME_FIELD))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default()
-            .trim()
-            .to_string();
+        let name = name.trim();
         if name.is_empty() {
             return Err(VdfsError::invalid(format!(
-                "「{action}」需要在载荷里给出插件名（{{\"{}\": \"…\"}}）",
-                vdfs_action::VDFS_PLUGIN_NAME_FIELD
+                "启停需要在载荷里给出插件名（{{\"{}\": \"…\"}}）",
+                plugin_registry::NAME_FIELD
             ))
             .into());
         }
         self.registry
-            .set_enabled(&name, enabled)
+            .set_enabled(name, enabled)
             .await
             .map_err(VdfsError::invalid)?;
-        respond(&vdfs_action::Response {
-            action,
+        respond(&Outcome {
             ok: true,
             message: format!("已{}「{name}」", if enabled { "启用" } else { "停用" }),
             data: None,
@@ -572,7 +554,7 @@ impl CompositeVdfs {
         let value: serde_json::Value = serde_json::from_str(text)
             .map_err(|e| VdfsError::invalid(format!("安装表单不是合法 JSON：{e}")))?;
         let provider = value
-            .get(vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD)
+            .get(plugin_registry::PROVIDER_FIELD)
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .trim()

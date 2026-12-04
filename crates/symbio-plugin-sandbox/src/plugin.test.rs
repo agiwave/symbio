@@ -455,10 +455,7 @@ async fn failed_reload_rolls_back_management_delete_and_copy() {
         plugin.clone(),
         &management_ctx(),
         "default",
-        vdfs_action::Request {
-            action: crate::detail::ACTION_COPY.into(),
-            payload: None,
-        },
+        crate::detail::ACTION_COPY,
     )
     .await
     .unwrap_err();
@@ -551,10 +548,7 @@ async fn model_context_cannot_write_delete_or_action_sandbox_profiles() {
         plugin.clone(),
         &model_ctx(),
         "victim",
-        vdfs_action::Request {
-            action: crate::detail::ACTION_COPY.into(),
-            payload: None,
-        },
+        crate::detail::ACTION_COPY,
     )
     .await
     .unwrap_err();
@@ -618,10 +612,7 @@ async fn management_context_can_write_and_delete_profiles() {
         plugin.clone(),
         &management_ctx(),
         "custom",
-        vdfs_action::Request {
-            action: crate::detail::ACTION_COPY.into(),
-            payload: None,
-        },
+        crate::detail::ACTION_COPY,
     )
     .await
     .unwrap_err();

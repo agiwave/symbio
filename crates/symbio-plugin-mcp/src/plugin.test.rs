@@ -244,20 +244,29 @@ async fn model_and_missing_caller_cannot_mutate_or_execute_mcp_configs() {
             VdfsError::Forbidden(_)
         ));
         for action in [
-            vdfs_action::VDFS_ACTION_TEST,
-            vdfs_action::VDFS_ACTION_EXPORT,
-            vdfs_action::VDFS_ACTION_IMPORT,
+            vdfs_test::Request::ACTION_KEY,
+            vdfs_export::Request::ACTION_KEY,
+            vdfs_import::Request::ACTION_KEY,
         ] {
-            let error = vdfs(
-                &plugin,
-                &ctx,
-                "local",
-                vdfs_action::Request {
-                    action: action.to_string(),
-                    payload: None,
-                },
-            )
-            .await
+            let error = if action == vdfs_test::Request::ACTION_KEY {
+                vdfs(&plugin, &ctx, "local", vdfs_test::Request { payload: None }).await
+            } else if action == vdfs_export::Request::ACTION_KEY {
+                vdfs(
+                    &plugin,
+                    &ctx,
+                    "local",
+                    vdfs_export::Request { payload: None },
+                )
+                .await
+            } else {
+                vdfs(
+                    &plugin,
+                    &ctx,
+                    "local",
+                    vdfs_import::Request { payload: None },
+                )
+                .await
+            }
             .unwrap_err();
             assert!(
                 matches!(plugin_error_as_vdfs(error), VdfsError::Forbidden(_)),

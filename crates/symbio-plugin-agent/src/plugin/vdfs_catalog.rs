@@ -8,13 +8,14 @@
 //! 与 `vdfs_provider` 的分工是形状上的：那边只回答「这个地址归哪个域」，
 //! 这边回答「这个域对这个请求给出什么值」——值一律转发既有会话能力，不新造协议。
 
+use super::actions;
 use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
 use symbio_platform::kernel::vdfs::{
     VdfsAccess, VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult,
 };
+use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::plugin_error_as_vdfs;
-use symbio_plugin_api::vdfs_action;
 
 use symbio_plugin_api::vdfs_write;
 
@@ -171,12 +172,11 @@ impl AgentPlugin {
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
-            VdfsOp::Action { action, .. } if action == vdfs_action::VDFS_ACTION_ABORT => {
+            VdfsOp::Action { action, .. } if action == actions::ABORT => {
                 self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;
                 let ok = state.abort_current_turn().await;
-                Ok(VdfsReply::Action(vdfs_action::Response {
-                    action,
+                Ok(VdfsReply::Action(Outcome {
                     ok,
                     message: if ok {
                         "已中止在途一轮".to_string()

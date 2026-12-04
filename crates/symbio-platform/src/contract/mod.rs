@@ -10,24 +10,32 @@
 //!
 //! 扩展层插件经 `symbio-plugin-api` 的契约臂取用，不直接依赖平台；宿主侧可按影响类
 //! 直接依赖。门面白名单只许收窄，每条出口必须有真实消费方。
+pub mod action;
 pub mod chat;
+pub mod chat_notify;
+pub mod chat_progress;
+pub mod chat_room_deleted;
+pub mod chat_send;
 pub mod dialog;
 pub mod event_bus;
 pub mod hook;
 pub mod llm;
 pub mod merge_kernel;
 pub mod model_tools;
-pub mod room_notice;
+pub mod participants_list;
+pub mod plugin_registry;
 pub mod text;
-pub mod vdfs_action;
 pub mod vdfs_delete;
 pub mod vdfs_edit;
+pub mod vdfs_export;
+pub mod vdfs_import;
 pub mod vdfs_list;
 pub mod vdfs_mkdir;
 pub mod vdfs_read;
 pub mod vdfs_root;
 pub mod vdfs_search;
 pub mod vdfs_stat;
+pub mod vdfs_test;
 pub mod vdfs_tree;
 pub mod vdfs_unwatch;
 pub mod vdfs_watch;

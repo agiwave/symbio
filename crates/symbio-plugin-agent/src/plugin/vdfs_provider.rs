@@ -17,12 +17,13 @@
 //!   覆盖 / 删除），再把变更投进这里的订阅表。写语义归 `commands`，调用身份与资源域的
 //!   权限边界由各域入口收窄。
 
+use super::actions;
 use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::ActionRequest;
 use symbio_platform::kernel::vdfs::{VdfsChangeSink, VdfsError, VdfsNode, VdfsResult};
-use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -63,14 +64,14 @@ pub(crate) enum VdfsOp {
 
 /// 域响应（**线上形状的唯一装配点**收在 [`respond_vdfs`]）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `vdfs_write::Response`、action → `vdfs_action::Response`、
+/// write → `vdfs_write::Response`、action → `action::Outcome`、
 /// delete / mkdir / watch / unwatch → 空载荷。
 pub(crate) enum VdfsReply {
     List(Vec<VdfsItem>),
     Stat(VdfsNode),
     Read(VdfsContent),
     Write(vdfs_write::Response),
-    Action(vdfs_action::Response),
+    Action(Outcome),
     Unit,
 }
 
@@ -100,15 +101,90 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
         Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
         Some(vdfs_mkdir::ACTION_KEY) => Ok(VdfsOp::Mkdir),
-        Some(vdfs_action::Request::ACTION_KEY) => {
-            let req = ctx
-                .payload::<vdfs_action::Request>()
-                .map_err(plugin_error_as_vdfs)?;
-            Ok(VdfsOp::Action {
-                action: req.action,
-                payload: req.payload,
-            })
-        }
+        Some(actions::abort::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::ABORT.to_string(),
+            payload: ctx
+                .payload::<actions::abort::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::clear::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::CLEAR.to_string(),
+            payload: ctx
+                .payload::<actions::clear::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::truncate::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::TRUNCATE.to_string(),
+            payload: ctx
+                .payload::<actions::truncate::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::expand_skeleton::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::EXPAND_SKELETON.to_string(),
+            payload: ctx
+                .payload::<actions::expand_skeleton::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::switch_branch::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::SWITCH_BRANCH.to_string(),
+            payload: ctx
+                .payload::<actions::switch_branch::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::retry_subtree::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::RETRY_SUBTREE.to_string(),
+            payload: ctx
+                .payload::<actions::retry_subtree::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::retry_compaction::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::RETRY_COMPACTION.to_string(),
+            payload: ctx
+                .payload::<actions::retry_compaction::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::answer::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::ANSWER.to_string(),
+            payload: ctx
+                .payload::<actions::answer::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::approve::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::APPROVE.to_string(),
+            payload: ctx
+                .payload::<actions::approve::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::reject::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::REJECT.to_string(),
+            payload: ctx
+                .payload::<actions::reject::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::retry::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::RETRY.to_string(),
+            payload: ctx
+                .payload::<actions::retry::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::supply::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::SUPPLY.to_string(),
+            payload: ctx
+                .payload::<actions::supply::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
         Some(vdfs_watch::ACTION_KEY) => Ok(VdfsOp::Watch {
             // 缺席即静默：没有编排方的 watch 收到请求后无处投递，但订阅本身成立
             // （机制口径）；传空 sink 也把登记做完。
@@ -123,7 +199,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
 
 /// 域响应 → 线上载荷（**响应形状的唯一装配点**）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
-/// write → `vdfs_write::Response`、action → `vdfs_action::Response`、
+/// write → `vdfs_write::Response`、action → `action::Outcome`、
 /// delete / mkdir / watch / unwatch → 空载荷。
 pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
     match resp {

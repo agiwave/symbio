@@ -9,6 +9,7 @@
 //!   保存 / 设为默认 / 删除）
 //! - id·name 派生回落链（前端 slug 去重，后端 `validate_manifest` 兜底）
 
+use symbio_plugin_api::vdfs_test::ACTION_KEY as VDFS_ACTION_TEST;
 use symbio_plugin_api::vocab::COND_CAP_TEST_CONNECTION;
 use symbio_plugin_api::{
     DetailAction, DetailBadge, DetailCondition, DetailDefinition, DetailField, DetailOption,
@@ -596,7 +597,7 @@ pub fn model_detail_definition() -> DetailDefinition {
         ],
         actions: vec![
             DetailAction {
-                id: "test".into(),
+                id: VDFS_ACTION_TEST.into(),
                 label: "测试连接".into(),
                 style: "secondary".into(),
                 when: Some(DetailCondition {
@@ -608,7 +609,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "save".into(),
+                id: "model.save".into(),
                 label: "跳过校验保存".into(),
                 style: "secondary".into(),
                 // 同为 save 的第二形态：显式指定图标区分（其余动作按 id 默认图标）
@@ -617,7 +618,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "save".into(),
+                id: "model.save".into(),
                 label: "保存".into(),
                 style: "primary".into(),
                 busy_label: Some("保存中…".into()),
@@ -630,7 +631,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "set-default".into(),
+                id: "model.set_default".into(),
                 label: "设为默认 Provider".into(),
                 style: "icon".into(),
                 when: Some(DetailCondition {

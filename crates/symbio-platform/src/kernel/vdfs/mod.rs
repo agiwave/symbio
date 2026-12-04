@@ -13,7 +13,7 @@ mod path;
 mod words;
 
 // ---- 纯接口：词表常量 ----
-// 动作词表（`VDFS_ACTION_*` 等）迁住契约层 `crate::contract::vdfs_action`。
+// 动作标识迁住各自的动作模块（`crate::contract::vdfs_test` 等）。
 pub use words::{
     VDFS_EXT_FORM, VDFS_EXT_ZIP, VDFS_KIND_DIR, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
     VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,

@@ -7,12 +7,14 @@
 //!
 //! 本测试住在契约层而不是 `kernel::vdfs`：动作集合归契约层所有，内核不应反向依赖它。
 
-use crate::contract::vdfs_action;
 use crate::contract::vdfs_delete;
+use crate::contract::vdfs_export;
+use crate::contract::vdfs_import;
 use crate::contract::vdfs_list;
 use crate::contract::vdfs_mkdir;
 use crate::contract::vdfs_read;
 use crate::contract::vdfs_stat;
+use crate::contract::vdfs_test;
 use crate::contract::vdfs_unwatch;
 use crate::contract::vdfs_watch;
 use crate::contract::vdfs_write;
@@ -31,7 +33,9 @@ fn action_key_set_is_the_operation_surface() {
         vdfs_write::Request::ACTION_KEY,
         vdfs_delete::Request::ACTION_KEY,
         vdfs_mkdir::ACTION_KEY,
-        vdfs_action::Request::ACTION_KEY,
+        vdfs_test::Request::ACTION_KEY,
+        vdfs_import::Request::ACTION_KEY,
+        vdfs_export::Request::ACTION_KEY,
         vdfs_watch::ACTION_KEY,
         vdfs_unwatch::ACTION_KEY,
     ];
@@ -44,7 +48,9 @@ fn action_key_set_is_the_operation_surface() {
             "vdfs.write",
             "vdfs.delete",
             "vdfs.mkdir",
-            "vdfs.action",
+            "vdfs.test",
+            "vdfs.import",
+            "vdfs.export",
             "vdfs.watch",
             "vdfs.unwatch",
         ],

@@ -14,7 +14,7 @@ use symbio_plugin_api::{
 ///
 /// 这是 mode / risk_level 消失后**唯一的会话安全选项**——用户选一个沙箱，
 /// 审批模式与风险阈值由该沙箱档案内部承载（裁决 B）。
-pub(crate) const ACTION_COPY: &str = "copy";
+pub(crate) const ACTION_COPY: &str = "sandbox.copy";
 
 pub(crate) fn sandbox_option_field(
     archives: &[(String, String)],

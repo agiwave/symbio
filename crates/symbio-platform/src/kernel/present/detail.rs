@@ -15,8 +15,7 @@
 //! `new_type`（[`crate::kernel::vdfs::VdfsNode::new_type`]——根与
 //! 更深层节点同一条通道）；其余一律来自 [`DetailDefinition::actions`]
 //! 里声明的动作——**导入与导出都在这里**
-//! （[`vdfs_action::VDFS_ACTION_IMPORT`](crate::contract::vdfs_action::VDFS_ACTION_IMPORT) /
-//! [`vdfs_action::VDFS_ACTION_EXPORT`](crate::contract::vdfs_action::VDFS_ACTION_EXPORT)），它们与「测试连接」「删除」同级，没有特殊地位。
+//! （`vdfs.import` / `vdfs.export`），它们与「测试连接」「删除」同级，没有特殊地位。
 //!
 
 use crate::kernel::vdfs::VdfsFieldError;

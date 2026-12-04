@@ -108,7 +108,7 @@ pub use symbio_platform::kernel::plugin::{
     ActionRequest, IntoPayload, Plugin, PluginChannel, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMessageWire,
     PluginMeta, PluginPayload, PluginSimpleRequest, PluginStopReason, SimpleResponse,
-    SuccessResponse, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY,
+    SuccessResponse, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY, PLUGIN_PAYLOAD_KEY,
 };
 pub use symbio_platform::kernel::present::{
     DetailAction, DetailBadge, DetailColumn, DetailCondition, DetailDefinition, DetailField,
@@ -130,8 +130,10 @@ pub use symbio_platform::kernel::vdfs::{
 pub use symbio_platform::contract::hook::HookFireRequest;
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    vdfs_action, vdfs_delete, vdfs_edit, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_root, vdfs_search,
-    vdfs_stat, vdfs_tree, vdfs_unwatch, vdfs_watch, vdfs_write,
+    action, chat_notify, chat_progress, chat_room_deleted, chat_send, participants_list,
+    plugin_registry, vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list,
+    vdfs_mkdir, vdfs_read, vdfs_root, vdfs_search, vdfs_stat, vdfs_test, vdfs_tree, vdfs_unwatch,
+    vdfs_watch, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,
@@ -142,7 +144,6 @@ pub use symbio_platform::contract::llm::{PromptMessage, PromptToolCall};
 pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACHMENTS, SEG_MESSAGES};
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
 pub use symbio_platform::contract::model_tools::ProjectToolsRequest;
-pub use symbio_platform::contract::room_notice::RoomNotice;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
 // ---- SDK 臂：平台 SDK 的宿主机制 ----
 // 这一臂只转出扩展层真实需要的机制入口；每条都须有消费方，白名单只许收窄。

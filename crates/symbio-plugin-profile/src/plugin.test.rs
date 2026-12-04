@@ -95,8 +95,7 @@ async fn upload(
         plugin,
         &vctx(),
         "me/avatar",
-        vdfs_action::Request {
-            action: "upload".to_string(),
+        AvatarUploadRequest {
             payload: Some(json!({ "mime": mime, "b64": BASE64.encode(bytes) })),
         },
     )
@@ -138,6 +137,9 @@ impl Plugin for FakeRoot {
 fn participant_ctx() -> (Arc<dyn PluginInvokeRequest>, Arc<dyn Plugin>) {
     let root: Arc<dyn Plugin> = Arc::new(FakeRoot);
     let ctx = PluginSimpleRequest::new(Some(Arc::downgrade(&root)), None);
+    // 参与方清单是动作调用：地址是本插件根，动词在动作标识上（不再是路径尾段）。
+    ctx.set_payload(symbio_plugin_api::participants_list::ACTION_KEY)
+        .unwrap();
     (Arc::new(ctx), root)
 }
 
@@ -233,11 +235,7 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     .await
     .unwrap();
 
-    let payload = plugin
-        .clone()
-        .route("participants/list".to_string(), ctx)
-        .await
-        .unwrap();
+    let payload = plugin.clone().route(String::new(), ctx).await.unwrap();
     let participants: Vec<Participant> = payload.get().unwrap();
     assert_eq!(participants.len(), 1);
     let participant = &participants[0];
@@ -268,7 +266,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
 
     let before: Vec<Participant> = plugin
         .clone()
-        .route("participants/list".to_string(), ctx.clone())
+        .route(String::new(), ctx.clone())
         .await
         .unwrap()
         .get()
@@ -280,8 +278,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         &plugin,
         &vctx(),
         "me/avatar",
-        vdfs_action::Request {
-            action: "upload".to_string(),
+        AvatarUploadRequest {
             payload: Some(json!({ "b64": b64, "mime": "image/png" })),
         },
     )
@@ -289,7 +286,7 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
     .unwrap();
 
     let after: Vec<Participant> = plugin
-        .route("participants/list".to_string(), ctx)
+        .route(String::new(), ctx)
         .await
         .unwrap()
         .get()
@@ -385,8 +382,7 @@ async fn avatar_upload_rejects_invalid_content_without_changing_current_avatar()
         &plugin,
         &vctx(),
         "me/avatar",
-        vdfs_action::Request {
-            action: "upload".into(),
+        AvatarUploadRequest {
             payload: Some(json!({ "mime": "image/png", "b64": "%%%" })),
         },
     )

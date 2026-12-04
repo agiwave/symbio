@@ -26,7 +26,6 @@ use std::sync::Arc;
 use symbio_platform::kernel::vdfs::{
     vdfs_has_parent_segment, VdfsAccess, VdfsResult, VdfsValidationError,
 };
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -40,6 +39,7 @@ use symbio_plugin_api::{
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
     PluginPayload, VdfsContent, VdfsError, VdfsItem, VdfsNode, VDFS_SINK,
 };
+use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 
 /// 单次读取上限（与 `PhysicalFs` 同一口径，避免超大文件打爆响应）。
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
@@ -399,7 +399,9 @@ impl Plugin for ScopeDirVdfs {
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词，作用域存储没有
-            Some(vdfs_action::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_export::Request::ACTION_KEY)
+            | Some(vdfs_import::Request::ACTION_KEY)
+            | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "作用域存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

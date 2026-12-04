@@ -29,6 +29,7 @@
 //! 私有词汇，架构层不承载它们（ / ）——环只按 `port.model` 收事实，
 //! 事实的键名才是跨侧契约。
 
+mod actions;
 mod assist;
 mod bound_provider;
 mod debt;

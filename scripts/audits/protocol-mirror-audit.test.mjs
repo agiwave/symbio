@@ -157,6 +157,7 @@ const CONTRACT_MOD_RS_SRC = [
 
 /** 后端 vdfs 词表（A 组的另一常量源；词表常量住在 `vdfs/words.rs`） */
 const VDFS_WORDS_RS_SRC = [
+  'pub const VDFS_LIST: &str = "vdfs/list";',
   'pub const VDFS_KIND_MESSAGES: &str = "messages";',
   'pub const VDFS_EXT_AGENT: &str = "agent";',
   'pub const VDFS_EXT_MESSAGE: &str = "message";',
@@ -465,11 +466,8 @@ const BASE = {
   'crates/symbio-platform/src/kernel/vdfs/words.rs': VDFS_WORDS_RS_SRC,
   ...VDFS_TYPES_RS,
   'crates/symbio-platform/src/contract/vdfs_root.rs': CONTRACT_MOD_RS_SRC,
-  // A 组的第三个常量源：节点动作词表随「地址 + 动作」契约迁入 contract
-  'crates/symbio-platform/src/contract/vdfs_action.rs': [
-    'pub const VDFS_ACTION_TEST: &str = "test";',
-    'pub const VDFS_LIST: &str = "vdfs/list";',
-  ].join('\n'),
+  // 通用 `vdfs.action` 信封已退役：动作词表按一动作一模块住在 contract 各模块，
+  // 不再有一个集中的 vdfs_action.rs 常量源（VDFS_LIST 词回归 words.rs）。
   // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/vdfs.ts`
   'crates/symbio-platform/src/contract/event_bus.rs':
     '// Corresponding Frontend: packages/ui/src/schemas/vdfs.ts\npub const EVENT_BUS_KIND_VDFS: &str = "vdfs";\n',

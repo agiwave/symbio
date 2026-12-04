@@ -13,7 +13,6 @@
 
 import { callPlugin, type PluginOptions } from './plugin'
 import {
-  VDFS_ACT_ACTION,
   VDFS_ACT_DELETE,
   VDFS_ACT_LIST,
   VDFS_ACT_READ,
@@ -314,12 +313,9 @@ export async function runVdfsAction(
 ): Promise<VdfsActionResponse> {
   return callPlugin<VdfsActionResponse>(
     vdfsRouteOf(path),
-    {
-      action,
-      ...(payload === undefined ? {} : { payload }),
-    },
+    payload === undefined ? {} : { payload },
     undefined,
-    { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action: VDFS_ACT_ACTION } }
+    { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action } }
   )
 }
 

@@ -266,7 +266,13 @@ export const SDK_BASELINE = 115
 // 5 个回包 + 6 个 key-only 常量 + 动作词表）收成 13 个模块名，同批里没有新增任何一条
 // 能力面：模块内仍是同一批 `Request` / `Response` / `ACTION_KEY`。契约臂随实测下调；
 // 模块粒度转出由 `MODULE_REEXPORT_BASELINE` 显式计件（HS-006），不是隐式出口。
-export const CONTRACT_BASELINE = 48
+// 48 → 56（一动作一模块收口续）：本轮把通用 `vdfs.action` 信封与插件私有实现里的动作
+// 也收成独立契约模块，契约臂 +9 个模块名（chat_notify / chat_progress / chat_room_deleted /
+// chat_send / participants_list / plugin_registry / action / vdfs_export / vdfs_import /
+// vdfs_test，其中 vdfs_action 退役由 action 顶替）、−1（RoomNotice 被 chat_room_deleted
+// 取代）。与上一轮同构：仍是「动作从通用信封/插件私有处搬到契约层」的搬迁，每个模块都有
+// ≥2 个跨插件消费方，未新增任何能力面。计件已在 `MODULE_REEXPORT_BASELINE` 同步（26→35）。
+export const CONTRACT_BASELINE = 56
 
 /**
  * 语法臂基线：**只许不涨**（）。
@@ -339,7 +345,16 @@ export const GRAMMAR_BASELINE = 112
 // 13 → 26（动作契约模块化）：`vdfs.*` 动作契约按一动作一模块转出（13 个模块名）。
 // 它们原先以 55 条平铺符号计在契约臂，一行换 N 条的形状现在如实计数——契约臂同期
 // 68 → 48，门面总出口净减。放宽的是「模块粒度」这一格的计件口径，不是可写面。
-export const MODULE_REEXPORT_BASELINE = 26
+// 26 → 35（一动作一模块收口续）：上一轮只模块化了 `vdfs.*`；本轮把原先藏在通用
+// `vdfs.action` 信封与插件私有实现里的动作也各自收进契约层，新增 9 个模块名：
+// `chat_notify` / `chat_progress` / `chat_room_deleted` / `chat_send`（群聊事件，
+// agent 与 chat 两插件各一份）、`participants_list`（群成员发现，chat/profile/agent
+// 三方）、`plugin_registry`（注册表列/启停，composite 与 plugin_manager 两方）、
+// `action`（通用动作桥 Outcome）、`vdfs_export` / `vdfs_import` / `vdfs_test`
+// （原信封动词升级为独立动作，mcp/model/skill 多插件消费）。每个都有 ≥2 个跨插件
+// 消费方，模块内仍是同一批 `Request` / `ACTION_KEY`，是从信封与插件私有处搬来，
+// 不是新增能力面；同批通用信封 `vdfs_action` 与 `RoomNotice` 退场。
+export const MODULE_REEXPORT_BASELINE = 35
 
 /**
  * 契约臂在折叠后的门面源码里的名字（`symbio_platform::contract` → 该臂名）。

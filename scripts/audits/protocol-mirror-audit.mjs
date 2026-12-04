@@ -136,9 +136,8 @@ const PLUGIN_TS = 'packages/ui/src/services/plugin.ts'
 /** 后端常量源：自动发现其中 `VDFS_*` 前缀的 `&str` 常量 */
 const RUST_CONST_FILES = [
   VDFS_WORDS_RS,
-  // 动作词表（`VDFS_ACTION_*` 子动作 + 字段名）随「动作契约」迁入 contract；
-  // 前端仍按同名镜像它们，真源跟着搬家。
-  'crates/symbio-platform/src/contract/vdfs_action.rs',
+  // `vdfs_action` 通用信封已退役：每个动作独立持有 `ACTION_KEY`，前端的
+  // `VDFS_ACTION_*` 常量改由下面的 ALIASES 逐条指向各动作模块的真源。
 ]
 
 /** 前端常量源 */
@@ -194,11 +193,8 @@ const ALIASES = [
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_delete.rs', name: 'ACTION_KEY' },
     what: '删除节点',
   },
-  {
-    ts: 'VDFS_ACT_ACTION',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_action.rs', name: 'ACTION_KEY' },
-    what: '执行节点动作（载荷 `{action,payload?}`）',
-  },
+  // 通用 `vdfs.action` 信封已退役：节点动作各自拥有动作键与契约载荷，
+  // 前端按动作逐条镜像（见下面 VDFS_ACTION_TEST / EXPORT / ... 各条）。
   {
     ts: 'VDFS_ACT_WATCH',
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_watch.rs', name: 'ACTION_KEY' },
@@ -208,6 +204,75 @@ const ALIASES = [
     ts: 'VDFS_ACT_UNWATCH',
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_unwatch.rs', name: 'ACTION_KEY' },
     what: '取消订阅某地址的变更',
+  },
+
+  // —— 节点动作键（通用 `vdfs.action` 信封已退役，每动作独立持有 ACTION_KEY）。
+  // 前端仍按 `VDFS_ACTION_*` 镜像；真源按动作归属分处 contract 各动作模块与
+  // agent 的会话动作模块。改名必须两边一起改，这组别名让它们继续受逐字比对。
+  {
+    ts: 'VDFS_ACTION_TEST',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_test.rs', name: 'ACTION_KEY' },
+    what: '节点动作：连接测试',
+  },
+  {
+    ts: 'VDFS_ACTION_EXPORT',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_export.rs', name: 'ACTION_KEY' },
+    what: '节点动作：导出打包',
+  },
+  {
+    ts: 'VDFS_ACTION_IMPORT',
+    rust: { file: 'crates/symbio-platform/src/contract/vdfs_import.rs', name: 'ACTION_KEY' },
+    what: '节点动作：导入整包',
+  },
+  {
+    ts: 'VDFS_ACTION_TRUNCATE',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'truncate' },
+    what: '会话动作：截断（删除该条目及其后全部）',
+  },
+  {
+    ts: 'VDFS_ACTION_CLEAR',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'clear' },
+    what: '会话动作：清空列表',
+  },
+  {
+    ts: 'VDFS_ACTION_ABORT',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'abort' },
+    what: '会话动作：中止活动',
+  },
+  {
+    ts: 'VDFS_ACTION_EXPAND_SKELETON',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'expand_skeleton' },
+    what: '会话动作：惰性重取骨架子树',
+  },
+  {
+    ts: 'VDFS_ACTION_SWITCH_BRANCH',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'switch_branch' },
+    what: '会话动作：切换候选答复分支',
+  },
+  {
+    ts: 'VDFS_ACTION_PLUGINS',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'ACTION_KEY' },
+    what: '容器根动作：列出插件注册表',
+  },
+  {
+    ts: 'VDFS_ACTION_ENABLE',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'enable' },
+    what: '容器根动作：启用插件',
+  },
+  {
+    ts: 'VDFS_ACTION_DISABLE',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'disable' },
+    what: '容器根动作：停用插件',
+  },
+  {
+    ts: 'VDFS_PLUGINS_FIELD',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'PLUGINS_FIELD' },
+    what: '插件注册表列表回包 `data` 的字段名',
+  },
+  {
+    ts: 'VDFS_PLUGIN_NAME_FIELD',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'NAME_FIELD' },
+    what: '启停动作载荷 / 安装表单里的插件名字段',
   },
   {
     // ：event_bus 线上契约按规则 B 迁入 symbio-contract（sdk 侧只留投递机制面）。
@@ -740,12 +805,21 @@ function metaReads(src) {
 // ==================== 提取 ====================
 
 
-/** 后端：全部 `pub const NAME: &str = "v"`（含 `pub(crate)`） */
+/**
+ * 后端：全部 `pub const NAME: &str = "v"`（含 `pub(crate)`）。
+ *
+ * 动作键的单一 owner 在各动作模块，但不少模块用宏批量生成
+ * （`session_action!` / `toggle_action!`）——字面量键写在宏实参里，展开后才是
+ * `pub const ACTION_KEY`。这里连宏实参一起读，把「模块名 → 动作键」也登记进结果，
+ * 使前端镜像能逐字比对到真源，而不是被迫在别处抄一份具名常量。
+ */
 function rustConsts(src) {
   const out = new Map()
   const re = /(?:pub|pub\(crate\))\s+const\s+(\w+)\s*:\s*&str\s*=\s*"([^"]*)"/g
   let m
   while ((m = re.exec(src))) out.set(m[1], m[2])
+  const macro = /\b(?:session_action|toggle_action)!\(\s*(\w+)\s*,\s*"([^"]*)"/g
+  while ((m = macro.exec(src))) out.set(m[1], m[2])
   return out
 }
 

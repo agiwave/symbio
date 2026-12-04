@@ -595,9 +595,37 @@ impl Plugin for AgentPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：整体转入会话地址面——
-        // `path` 是子树内相对地址（`""` = 本插件根），见 `vdfs_provider::handle_vdfs`。
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+        // 跨插件动作：群聊成员发现与房间事件通知。地址就是本插件，动词在动作标识上。
+        // 先分流这三个：它们作用在插件根，不走会话地址面。
+        match ctx.payload_key().as_deref() {
+            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
+                return Ok(PluginPayload::new(
+                    &super::group::participants(&self, &ctx).await?,
+                ));
+            }
+            Some(symbio_plugin_api::chat_notify::ACTION_KEY) => {
+                let notice: symbio_plugin_api::chat_notify::Request = ctx.payload()?;
+                let plugin = self.clone();
+                let ctx = ctx.clone();
+                let room_id = notice.room_id;
+                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
+                return Ok(PluginPayload::new(&json!({ "ok": true })));
+            }
+            Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) => {
+                let notice: symbio_plugin_api::chat_room_deleted::Request = ctx.payload()?;
+                let plugin = self.clone();
+                let room_id = notice.room_id;
+                tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
+                return Ok(PluginPayload::new(&json!({ "ok": true })));
+            }
+            _ => {}
+        }
+
+        // 数据面：其余任何带动作标记的调用都落在会话地址面上，转入 `handle_vdfs`——
+        // `path` 是子树内相对地址（`""` = 本插件根）。已知动作由 `action_request` 执行，
+        // 未知动作在那里如实报 `NotImplemented`（不静默成功、也不在入口挡成 NotFound）。
+        // 纯 path 调用（stats / consume / project 等读数口）没有动作标记，落到下面的路由表。
+        if ctx.payload_key().is_some() {
             return self.handle_vdfs(path, &ctx).await;
         }
 
@@ -631,29 +659,6 @@ impl Plugin for AgentPlugin {
                 self.restore_agent_identity(&aid).await?;
                 let _source = self.fact_source_for(&ctx, &aid).await?;
                 return Ok(PluginPayload::Empty);
-            }
-            // 群聊成员发现：每个 Agent 会话都是可邀请成员。
-            "participants/list" => {
-                return Ok(PluginPayload::new(
-                    &super::group::participants(&self, &ctx).await?,
-                ));
-            }
-            // 群聊新消息：把消息投递给房间里的每位成员，由成员自行决定是否/如何回复。
-            "notify" => {
-                let notice: symbio_plugin_api::RoomNotice = ctx.payload()?;
-                let plugin = self.clone();
-                let ctx = ctx.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
-                return Ok(PluginPayload::new(&json!({ "ok": true })));
-            }
-            // 房间删除：停止该房间的所有成员任务。
-            "room_deleted" => {
-                let notice: symbio_plugin_api::RoomNotice = ctx.payload()?;
-                let plugin = self.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
-                return Ok(PluginPayload::new(&json!({ "ok": true })));
             }
             // 本表只留「不是数据 CRUD」的路由：会话与消息的增删改查**全部**经 VDFS
             // 地址完成（`vdfs/list|read|write|action|delete`）。在路由上再开一条数据面
@@ -753,7 +758,7 @@ impl Plugin for AgentPlugin {
             // 本行在 `plugin_row` 端口认领 ⇒ 模型行按端口等它，不再读 `compose_enabled`。
             visitor
                 .put(symbio_plugin_api::debt::debt_row(
-                    "agent.answer",
+                    crate::answer::AGENT_ANSWER,
                     Arc::new(crate::answer::AnswerDebts)
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
@@ -763,7 +768,7 @@ impl Plugin for AgentPlugin {
             // `agent.config`。措辞仍归 compose，转写仍归本插件（D-020）。
             visitor
                 .put(symbio_plugin_api::debt::debt_row(
-                    "agent.progress",
+                    crate::progress::AGENT_PROGRESS,
                     Arc::new(crate::progress::ProgressDebts)
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
@@ -984,6 +989,7 @@ fn unbounded_number(key: &str, label: &str, description: &str, default: Value) -
 //
 // 读写删都转发既有会话能力（AgentStore + 会话 metadata 合并），不新造协议。
 
+pub(crate) mod actions;
 mod nodes;
 mod round;
 mod vdfs_catalog;

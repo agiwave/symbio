@@ -11,7 +11,9 @@ use symbio_platform::kernel::vdfs::{VdfsContent, VdfsError, VdfsNode, VdfsResult
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_platform::sdk::plugin::fact_source::FACT_SOURCE;
 
-use symbio_plugin_api::{vdfs_action, VdfsCaller, AGENT_ID, VDFS_CALLER};
+use super::actions;
+use symbio_plugin_api::action::Outcome;
+use symbio_plugin_api::{VdfsCaller, AGENT_ID, VDFS_CALLER};
 
 use symbio_plugin_api::vdfs_write;
 
@@ -233,24 +235,21 @@ impl AgentPlugin {
                             "收件箱里没有待消费条目 {iid}\
                              （已出队的那条已是会话里的消息，中止请走 \
                              action(会话地址, \"{abort}\")）：{path}",
-                            abort = vdfs_action::VDFS_ACTION_ABORT
+                            abort = actions::ABORT
                         )))
                     }
                 }
                 None => Err(VdfsError::Forbidden(format!(
                     "收件箱不可整体删除：清空待消费队列请用 action(\"{clear}\")：{path}",
-                    clear = vdfs_action::VDFS_ACTION_CLEAR,
+                    clear = actions::CLEAR,
                 ))),
             },
             // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
             // 消息，中止它走 `action(<会话地址>, "abort")`（与删除条目同款分界）。
-            VdfsOp::Action { action, .. }
-                if iid.is_none() && action == vdfs_action::VDFS_ACTION_CLEAR =>
-            {
+            VdfsOp::Action { action, .. } if iid.is_none() && action == actions::CLEAR => {
                 self.agent_of(id).await?;
                 let ids = self.clear_inbox(id).await;
-                Ok(VdfsReply::Action(vdfs_action::Response {
-                    action: action.clone(),
+                Ok(VdfsReply::Action(Outcome {
                     ok: true,
                     message: format!("已取消 {} 条待消费消息", ids.len()),
                     data: Some(json!(ids)),

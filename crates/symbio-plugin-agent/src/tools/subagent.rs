@@ -80,7 +80,7 @@ use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
 const NAME: &str = "agent_run";
 /// 子会话元数据键：父会话 id（agent 存储归档依据）
 const KEY_PARENT_AGENT_ID: &str = "parent_agent_id";
-use symbio_plugin_api::vdfs_action;
+use crate::plugin::actions;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_root;
@@ -103,6 +103,22 @@ pub struct AgentRunCapability {
     agent_ids: Vec<String>,
     /// 插件间路由入口（composite 容器弱引用，构造时由插件实例捕获）
     router: Option<std::sync::Weak<dyn Plugin>>,
+}
+
+/// 恢复动作 → 线上动作标识（每个动作自己拥有 key，不再走通用信封）。
+fn resume_action_key(
+    action: &symbio_platform::kernel::chat::chat_node::ResumeAction,
+) -> &'static str {
+    use symbio_platform::kernel::chat::chat_node::ResumeAction;
+    match action {
+        ResumeAction::RetrySubtree => actions::retry_subtree::ACTION_KEY,
+        ResumeAction::Retry => actions::retry::ACTION_KEY,
+        ResumeAction::Approve => actions::approve::ACTION_KEY,
+        ResumeAction::Reject => actions::reject::ACTION_KEY,
+        ResumeAction::Supply => actions::supply::ACTION_KEY,
+        ResumeAction::Answer => actions::answer::ACTION_KEY,
+        ResumeAction::RetryCompaction => actions::retry_compaction::ACTION_KEY,
+    }
 }
 
 impl AgentRunCapability {
@@ -515,15 +531,6 @@ impl AgentRunCapability {
                     }),
                 }
             } else if let Some(r) = &resume_req {
-                let action = serde_json::to_value(&r.action)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_string))
-                    .ok_or_else(|| {
-                        PluginError::InternalError(format!(
-                            "恢复动作词形不可序列化：{:?}",
-                            r.action
-                        ))
-                    })?;
                 let mut metadata = worker_request_metadata(
                     &ctx,
                     &format!("vdfs/{agent_addr}/{SEG_MESSAGES}/{}", r.target_id),
@@ -531,11 +538,10 @@ impl AgentRunCapability {
                     &effective_workdir,
                 );
                 metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
-                    json!(symbio_plugin_api::vdfs_action::ACTION_KEY);
+                    json!(resume_action_key(&r.action));
                 PluginMessageWire {
                     metadata,
                     payload: json!({
-                        "action": action,
                         "payload": {
                             "args": r.args,
                             "reason": r.reason,
@@ -604,30 +610,51 @@ impl AgentRunCapability {
             // 一批新消息之后，等到被消费时候选早已被改写，语义当场失效）。落点 =
             // 目标消息自身，动作名直接取 `ResumeAction` 的 snake_case 线上词——
             // **不另造一套**（同一批语义多一套名字就多一处漂移）。
-            let word = serde_json::to_value(&r.action)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_string))
-                .ok_or_else(|| {
-                    PluginError::InternalError(format!("恢复动作词形不可序列化：{:?}", r.action))
-                })?;
-            vdfs_call(
-                &parent,
-                &format!("{rel}/{SEG_MESSAGES}/{}", r.target_id),
-                vdfs_action::Request {
-                    action: word,
-                    payload: Some(json!({
-                        "args": r.args,
-                        "reason": r.reason,
-                        "answer": r.answer,
-                        // 恢复也跑解析链，这一档由动作载荷给（实现侧读键）
-                        "mode": ctx.get(MODE),
-                        "risk_level": ctx.get(RISK_LEVEL),
-                    })),
-                },
-                &ctx,
-            )
-            .await
-            .map(|_| ())
+            let payload = Some(json!({
+                "args": r.args,
+                "reason": r.reason,
+                "answer": r.answer,
+                // 恢复也跑解析链，这一档由动作载荷给（实现侧读键）
+                "mode": ctx.get(MODE),
+                "risk_level": ctx.get(RISK_LEVEL),
+            }));
+            let addr = format!("{rel}/{SEG_MESSAGES}/{}", r.target_id);
+            let out = match r.action {
+                symbio_platform::kernel::chat::chat_node::ResumeAction::RetrySubtree => {
+                    vdfs_call(
+                        &parent,
+                        &addr,
+                        actions::retry_subtree::Request { payload },
+                        &ctx,
+                    )
+                    .await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::Retry => {
+                    vdfs_call(&parent, &addr, actions::retry::Request { payload }, &ctx).await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::Approve => {
+                    vdfs_call(&parent, &addr, actions::approve::Request { payload }, &ctx).await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::Reject => {
+                    vdfs_call(&parent, &addr, actions::reject::Request { payload }, &ctx).await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::Supply => {
+                    vdfs_call(&parent, &addr, actions::supply::Request { payload }, &ctx).await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::Answer => {
+                    vdfs_call(&parent, &addr, actions::answer::Request { payload }, &ctx).await
+                }
+                symbio_platform::kernel::chat::chat_node::ResumeAction::RetryCompaction => {
+                    vdfs_call(
+                        &parent,
+                        &addr,
+                        actions::retry_compaction::Request { payload },
+                        &ctx,
+                    )
+                    .await
+                }
+            };
+            out.map(|_| ())
         } else {
             // 三个调用形态已保证二者必有其一；走到这里说明上面漏了一种形态，
             // 如实报错而不是凭空发起一轮没有输入的执行。

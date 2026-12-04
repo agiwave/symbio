@@ -6,14 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use symbio_plugin_api::vocab::{CHAT_NOTIFY, CHAT_ROOM_DELETED, PARTICIPANTS_LIST};
 use symbio_plugin_api::{
     payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, DetailAction,
     DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, RoomNotice,
-    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNewType,
-    VdfsNode, VdfsResult, VDFS_SINK,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
+    VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode,
+    VdfsResult, VDFS_SINK,
 };
 
 use crate::actions;
@@ -65,6 +64,13 @@ pub struct ChatPlugin {
     /// 房间。房间只是共享环境、成员各自驱动，写路径只需要对**同一房间**串行。
     rooms: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     deleted: Mutex<HashSet<String>>,
+}
+
+/// 房间事件通知的两种动作；动作键由契约层给出，这里的枚举只做内部分支。
+#[derive(Clone, Copy)]
+enum RoomEvent {
+    Notify,
+    Deleted,
 }
 
 impl ChatPlugin {
@@ -137,16 +143,12 @@ impl ChatPlugin {
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
         let mut participants = Vec::new();
         for source in self.source_names(ctx).await? {
-            // 参与方清单是**纯路由调用**（无动作载荷）：fork 隔离收集期的上下文
-            // 改写，并清掉继承来的动作标记——否则接收方会把 `participants/list`
-            // 误判成发起方（如 `vdfs.read`）的资源动作。
+            // 参与方清单是**动作调用**：来源插件按动作标识应答，地址不再承载动词。
             let call = ctx.fork();
             call.clear_action();
-            match router
-                .clone()
-                .route(format!("{source}/{PARTICIPANTS_LIST}"), call)
-                .await
-            {
+            call.set_payload(symbio_plugin_api::participants_list::ACTION_KEY)
+                .map_err(plugin_error_as_vdfs)?;
+            match router.clone().route(source.clone(), call).await {
                 Ok(response) => match response.get::<Vec<ParticipantDescriptor>>() {
                     Ok(mut found) => participants.append(&mut found),
                     Err(error) => symbio_plugin_api::plugin_warn!(
@@ -402,11 +404,11 @@ impl ChatPlugin {
         Ok(message)
     }
 
-    pub(crate) async fn notify_sources(
+    async fn notify_sources(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
-        event: &str,
+        event: RoomEvent,
     ) {
         let Ok(file) = self.store.load_room(room_id).await else {
             return;
@@ -431,22 +433,32 @@ impl ChatPlugin {
         host: Arc<dyn PluginInvokeRequest>,
         source: String,
         room_id: &str,
-        event: &str,
+        event: RoomEvent,
     ) {
         let room_id = room_id.to_string();
-        let event = event.to_string();
         tokio::spawn(async move {
             let call = host.fork();
-            // 通知载荷走 `chat.notice` 契约（接收方从同一桶读，见 contract::room_notice）
-            let _ = call.set_payload(RoomNotice { room_id });
-            let path = format!("{source}/{event}");
-            match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(path, call)).await {
+            let action = match event {
+                RoomEvent::Notify => {
+                    let _ = call.set_payload(symbio_plugin_api::chat_notify::Request {
+                        room_id: room_id.clone(),
+                    });
+                    symbio_plugin_api::chat_notify::ACTION_KEY
+                }
+                RoomEvent::Deleted => {
+                    let _ = call.set_payload(symbio_plugin_api::chat_room_deleted::Request {
+                        room_id: room_id.clone(),
+                    });
+                    symbio_plugin_api::chat_room_deleted::ACTION_KEY
+                }
+            };
+            match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(source.clone(), call)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(PluginError::NotFound(_))) => {}
                 Ok(Err(error)) => {
-                    symbio_plugin_api::plugin_warn!("chat", "通知 {source}/{event} 失败：{error}")
+                    symbio_plugin_api::plugin_warn!("chat", "通知 {source}/{action} 失败：{error}")
                 }
-                Err(_) => symbio_plugin_api::plugin_warn!("chat", "通知 {source}/{event} 超时"),
+                Err(_) => symbio_plugin_api::plugin_warn!("chat", "通知 {source}/{action} 超时"),
             }
         });
     }
@@ -489,7 +501,7 @@ impl ChatPlugin {
                 }
                 let request: actions::SendRequest = ctx.payload()?;
                 let message = self.send_message(ctx, room_id, request).await?;
-                self.notify_sources(ctx, room_id, CHAT_NOTIFY).await;
+                self.notify_sources(ctx, room_id, RoomEvent::Notify).await;
                 Ok(PluginPayload::new(&actions::SendResponse {
                     seq: message.seq,
                     id: message.id,
@@ -999,7 +1011,7 @@ impl ChatPlugin {
                             ctx.clone(),
                             source,
                             path,
-                            CHAT_ROOM_DELETED,
+                            RoomEvent::Deleted,
                         );
                     }
                 }

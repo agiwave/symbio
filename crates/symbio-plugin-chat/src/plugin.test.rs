@@ -178,11 +178,15 @@ impl Plugin for FakeRouter {
                 VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
             ]);
         }
-        match path.as_str() {
-            "broken/participants/list" => Err(PluginError::InternalError("发现故障".into())),
-            "profile/participants/list" => Ok(PluginPayload::new(&self.participants)),
-            _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
+        // 参与方清单是动作调用：地址是来源插件名，动词在动作标识上。
+        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
+            return match path.as_str() {
+                "broken" => Err(PluginError::InternalError("发现故障".into())),
+                "profile" => Ok(PluginPayload::new(&self.participants)),
+                _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
+            };
         }
+        Ok(PluginPayload::new(&json!({ "ok": true })))
     }
 
     async fn traverse(
@@ -216,7 +220,10 @@ impl Plugin for FormerSourceRouter {
                 VdfsAccess::LIST_TRAVERSE,
             ))]);
         }
-        if path == format!("former-source/{CHAT_ROOM_DELETED}") {
+        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
+            return respond(&Vec::<ParticipantDescriptor>::new());
+        }
+        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) {
             self.deleted.lock().unwrap().push(path);
         }
         Ok(PluginPayload::new(&json!({ "ok": true })))
@@ -245,9 +252,14 @@ impl Plugin for BlockingNotifyRouter {
     async fn route(
         self: Arc<Self>,
         path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
+        ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        assert_eq!(path, "me-source/notify");
+        // 通知是动作调用：地址是来源插件，动词在动作标识上。
+        assert_eq!(path, "me-source");
+        assert_eq!(
+            ctx.payload_key().as_deref(),
+            Some(symbio_plugin_api::chat_notify::ACTION_KEY)
+        );
         self.started.fetch_add(1, Ordering::SeqCst);
         self.release.notified().await;
         Ok(PluginPayload::new(&json!({ "ok": true })))
@@ -374,7 +386,7 @@ async fn deleting_room_notifies_sources_that_are_no_longer_members() {
     .expect("已离开的来源仍应收到删房通知");
     assert_eq!(
         router.deleted.lock().unwrap().as_slice(),
-        &[format!("former-source/{CHAT_ROOM_DELETED}")]
+        &["former-source".to_string()]
     );
 }
 

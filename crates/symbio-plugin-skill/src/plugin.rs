@@ -206,8 +206,8 @@ use symbio_plugin_api::{
     ActionRequest,
 };
 use symbio_plugin_api::{
-    vdfs_action, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
+    vdfs_export, vdfs_import, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
+    VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
@@ -376,7 +376,7 @@ impl SkillPlugin {
                     // 草稿页与落成后的条目是**同一张**详情（`node_ext = form` + 详情
                     // 定义），因此「点添加」与「选中一项」在交互上没有第二种形态
                     // ——差别只在草稿没有内容，且此时**多出一条「导入整包」动作**
-                    // （[`vdfs_action::VDFS_ACTION_IMPORT`]，见 `detail::skill_detail_definition`）。
+                    // （[`vdfs_import::Request::ACTION_KEY`]，见 `detail::skill_detail_definition`）。
                     // 导入**不是类型里的字段**：类型只说「这类东西落成后长什么样」
                     //。
                     //
@@ -417,14 +417,14 @@ impl SkillPlugin {
                 let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;
                 // 二进制载荷**不再是创建通道**：整包导入已改走详情页动作
-                // （`vdfs_action::VDFS_ACTION_IMPORT`）。这里显式拒绝，而不是让它落到文本分支
+                // （`vdfs_import::Request::ACTION_KEY`）。这里显式拒绝，而不是让它落到文本分支
                 // ——那会报「manifest 不是合法 JSON」，让人以为是内容格式问题，
                 // 而真正的原因是**用错了通道**。
                 if content.binary {
                     return Err(VdfsError::invalid(format!(
                         "{}不接受二进制写入：整包导入请走 `{}` 动作",
                         LABEL,
-                        vdfs_action::VDFS_ACTION_IMPORT
+                        vdfs_import::Request::ACTION_KEY
                     ))
                     .into());
                 }
@@ -464,42 +464,35 @@ impl SkillPlugin {
                 s.remove(&id).await?;
                 respond_empty()
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req: vdfs_action::Request = ctx.payload()?;
-                if matches!(
-                    req.action.as_str(),
-                    vdfs_action::VDFS_ACTION_IMPORT | vdfs_action::VDFS_ACTION_EXPORT
-                ) {
-                    ensure_manager(ctx)?;
-                }
+            Some(vdfs_import::Request::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                let req: vdfs_import::Request = ctx.payload()?;
                 // 「导入」落在**挂载根**上（草稿详情页那条动作就打在根上）：
                 // 条目名由包的文件名推导——使用方给不了名字，也就没有「导到哪个
-                // 名字下」这回事。其余动作（export）都作用在**已有条目**上。
-                if req.action == vdfs_action::VDFS_ACTION_IMPORT {
-                    if !path.trim_matches('/').is_empty() {
-                        return Err(VdfsError::invalid(format!(
-                            "「导入」只对{LABEL}挂载根可用：{path}"
-                        ))
-                        .into());
-                    }
-                    let pack = symbio_providers::VdfsUnpack::from_payload(req.payload.as_ref())
-                        .map_err(|e| VdfsError::invalid(e.0))?;
-                    let bytes = pack.bytes().map_err(|e| VdfsError::invalid(e.0))?;
-                    let name = pack.name_of(PLUGIN_ID_SKILL);
-                    let created = self.store().import_pack(&name, &bytes).await?;
-                    return respond(&vdfs_action::Response {
-                        action: req.action,
-                        ok: true,
-                        message: format!(
-                            "{}{LABEL}「{name}」",
-                            if created { "已导入" } else { "已覆盖" }
-                        ),
-                        data: None,
-                    });
+                // 名字下」这回事。
+                if !path.trim_matches('/').is_empty() {
+                    return Err(VdfsError::invalid(format!(
+                        "「导入」只对{LABEL}挂载根可用：{path}"
+                    ))
+                    .into());
                 }
-                if req.action != vdfs_action::VDFS_ACTION_EXPORT {
-                    return Err(VdfsError::NotImplemented.into());
-                }
+                let pack = symbio_providers::VdfsUnpack::from_payload(req.payload.as_ref())
+                    .map_err(|e| VdfsError::invalid(e.0))?;
+                let bytes = pack.bytes().map_err(|e| VdfsError::invalid(e.0))?;
+                let name = pack.name_of(PLUGIN_ID_SKILL);
+                let created = self.store().import_pack(&name, &bytes).await?;
+                respond(&symbio_plugin_api::action::Outcome {
+                    ok: true,
+                    message: format!(
+                        "{}{LABEL}「{name}」",
+                        if created { "已导入" } else { "已覆盖" }
+                    ),
+                    data: None,
+                })
+            }
+            Some(vdfs_export::Request::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                let _req: vdfs_export::Request = ctx.payload()?;
                 if path.is_empty() {
                     return Err(
                         VdfsError::invalid(format!("「导出」只对{LABEL}条目可用：{path}")).into(),
@@ -509,8 +502,7 @@ impl SkillPlugin {
                 let pack = self.store().export_pack(&id).await?;
                 let data = serde_json::to_value(&pack)
                     .map_err(|e| VdfsError::internal(format!("导出结果序列化失败: {e}")))?;
-                respond(&vdfs_action::Response {
-                    action: req.action,
+                respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: format!("已打包「{}」", pack.filename),
                     data: Some(data),

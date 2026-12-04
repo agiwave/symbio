@@ -735,7 +735,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     try {
       const resp = await runVdfsAction(
         vdfsMessageAddr(target.scheme, targetSid, payload.targetId),
-        payload.action,
+        `agent.${payload.action}`,
         {
           args: payload.args ?? null,
           reason: payload.reason ?? null,

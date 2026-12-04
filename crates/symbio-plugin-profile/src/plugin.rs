@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -14,7 +13,6 @@ use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::vocab::PARTICIPANTS_LIST;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes,
     vdfs_watch_changes, ActionRequest, DetailDefinition, DetailField, Plugin, PluginDir,
@@ -27,6 +25,18 @@ use tokio::sync::Mutex;
 const PLUGIN_ID: &str = "profile";
 const PROFILE_FILE: &str = "profile.json";
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+/// 动作：上传当前用户头像（只作用于 `me/avatar`）。
+const ACTION_AVATAR_UPLOAD: &str = "profile.avatar_upload";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct AvatarUploadRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    payload: Option<Value>,
+}
+
+impl ActionRequest for AvatarUploadRequest {
+    const ACTION_KEY: &'static str = ACTION_AVATAR_UPLOAD;
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Profile {
@@ -350,16 +360,17 @@ impl ProfilePlugin {
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
             Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
             Some(vdfs_mkdir::ACTION_KEY) => Err(forbidden("资料目录由系统管理").into()),
-            Some(vdfs_action::Request::ACTION_KEY) => {
-                let req: vdfs_action::Request = ctx.payload()?;
-                if path != "me/avatar" || req.action != "upload" {
-                    return Err(VdfsError::not_found(format!("未知动作：{}", req.action)).into());
+            Some(AvatarUploadRequest::ACTION_KEY) => {
+                let req: AvatarUploadRequest = ctx.payload()?;
+                if path != "me/avatar" {
+                    return Err(
+                        VdfsError::not_found(format!("动作只对头像地址可用：{path}")).into(),
+                    );
                 }
                 let _guard = self.mutation.lock().await;
                 self.upload_avatar(req.payload.as_ref().unwrap_or(&json!({})))
                     .await?;
-                respond(&vdfs_action::Response {
-                    action: req.action,
+                respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: "头像已更新".into(),
                     data: None,
@@ -394,12 +405,16 @@ impl Plugin for ProfilePlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(path, &ctx).await;
-        }
-        if path == PARTICIPANTS_LIST {
+        // 跨插件动作：成员发现。地址就是本插件，动词在动作标识上。
+        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
             let participant = self.participant(&ctx).await?;
             return Ok(PluginPayload::new(&vec![participant]));
+        }
+        // 其余带动作标记的都是本插件地址面的动作（vdfs.* 资源动作 + 本插件私有的
+        // profile.avatar_upload 等），统一进 handle_vdfs 按标识分派——未知动作在那里
+        // 报 NotImplemented，不在这里用路径前缀猜（前缀会把非 vdfs 动作挡在外面）。
+        if ctx.payload_key().is_some() {
+            return self.handle_vdfs(path, &ctx).await;
         }
         Err(PluginError::NotFound("[profile] 未知路由".into()))
     }

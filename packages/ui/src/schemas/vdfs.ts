@@ -46,7 +46,6 @@ export const VDFS_ACT_READ = 'vdfs.read'
 export const VDFS_ACT_WRITE = 'vdfs.write'
 export const VDFS_ACT_DELETE = 'vdfs.delete'
 /** 执行节点动作（载荷 {action, payload?}） */
-export const VDFS_ACT_ACTION = 'vdfs.action'
 export const VDFS_ACT_WATCH = 'vdfs.watch'
 export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 /**
@@ -343,9 +342,9 @@ export function actionFileOf(data: unknown): VdfsActionFile | null {
 }
 
 /** 已知动作标识：连接测试（后端 `VDFS_ACTION_TEST`） */
-export const VDFS_ACTION_TEST = 'test'
+export const VDFS_ACTION_TEST = 'vdfs.test'
 /** 已知动作标识：导出打包（后端 `VDFS_ACTION_EXPORT`） */
-export const VDFS_ACTION_EXPORT = 'export'
+export const VDFS_ACTION_EXPORT = 'vdfs.export'
 /**
  * 已知动作标识：**导入整包**（后端 `VDFS_ACTION_IMPORT`）——与「导出」互为逆向。
  *
@@ -354,12 +353,12 @@ export const VDFS_ACTION_EXPORT = 'export'
  * 结果里带 `filename` + `b64`（见 `actionFileOf`），前端也只认那个形状。
  * 两个方向都是形状判定，故新增同类动作无需改前端。
  */
-export const VDFS_ACTION_IMPORT = 'import'
+export const VDFS_ACTION_IMPORT = 'vdfs.import'
 /**
  * 已知动作标识：**截断**（后端 `VDFS_ACTION_TRUNCATE`）——列表资源删除
  * 「该条目及其之后」的全部条目，`data` 带回被删条目 id 列表。
  */
-export const VDFS_ACTION_TRUNCATE = 'truncate'
+export const VDFS_ACTION_TRUNCATE = 'agent.truncate'
 /**
  * 已知动作标识：**清空**（后端 `VDFS_ACTION_CLEAR`）——列表资源保留容器、
  * 清掉全部条目。
@@ -374,7 +373,7 @@ export const VDFS_ACTION_TRUNCATE = 'truncate'
  * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs/delete`）在用户眼里
  * 是同一件事的两种做法，留着只会让人在两条重叠的路径之间犹豫。
  */
-export const VDFS_ACTION_CLEAR = 'clear'
+export const VDFS_ACTION_CLEAR = 'agent.clear'
 /**
  * 已知动作标识：**中止**（后端 `VDFS_ACTION_ABORT`）——停止该节点正在进行的
  * 活动。会话节点（`<挂载目录>/<aid>`）上它表示「中止正在跑的那一轮」。
@@ -383,14 +382,14 @@ export const VDFS_ACTION_CLEAR = 'clear'
  * 也**不**作用于排队中的条目（取消排队 = 删那条队列项）。两者作用在
  * 两个不同的对象上，因此是两个动词、两个地址。
  */
-export const VDFS_ACTION_ABORT = 'abort'
+export const VDFS_ACTION_ABORT = 'agent.abort'
 /**
  * 已知动作标识：**惰性重取骨架子树**（后端 `VDFS_ACTION_EXPAND_SKELETON`）——
  * 折叠并本地释放了子节点的骨架，展开时按 `mid` 向后端按需拉回那棵子树。
  * 落点在**那条骨架消息自身**（`<aid>/message/<mid>`），与 `truncate`/恢复同族，
  * 但**只读**：不改存储，只回一段窄帧序列（`data.nodes`）。
  */
-export const VDFS_ACTION_EXPAND_SKELETON = 'expand_skeleton'
+export const VDFS_ACTION_EXPAND_SKELETON = 'agent.expand_skeleton'
 /**
  * 已知动作标识：**切换分支**（后端 `VDFS_ACTION_SWITCH_BRANCH`）——同一问题的另一支
  * 答复。落点在成员节点自身（`<aid>/message/<mid>`），载荷 `{"to": 候选 id}`。
@@ -398,7 +397,7 @@ export const VDFS_ACTION_EXPAND_SKELETON = 'expand_skeleton'
  * 它与恢复动词的分界：那些「让这一轮接着走」（开一次往返），这一条**只换读法**
  * ——落一条选择事实，不开轮、不产生消息。
  */
-export const VDFS_ACTION_SWITCH_BRANCH = 'switch_branch'
+export const VDFS_ACTION_SWITCH_BRANCH = 'agent.switch_branch'
 /**
  * 已知动作标识：**列出插件注册表**（后端 `VDFS_ACTION_PLUGINS`）——容器根的
  * 自持动词，回包 `data.plugins` 是全部插件的条目（含没有 VDFS 的与已停用的）。
@@ -408,7 +407,7 @@ export const VDFS_ACTION_SWITCH_BRANCH = 'switch_branch'
  * 「资源树与插件注册表」）。前端不直接用它——插件管理插件的清单由后端合成，
  * 这里登记它只是让协议词保持一份镜像。
  */
-export const VDFS_ACTION_PLUGINS = 'plugins'
+export const VDFS_ACTION_PLUGINS = 'plugin.list'
 /**
  * 已知动作标识：**启用**（后端 `VDFS_ACTION_ENABLE`）——把停用的插件恢复为已挂载。
  *
@@ -416,12 +415,12 @@ export const VDFS_ACTION_PLUGINS = 'plugins'
  * 路径：注册表动词作用在「注册表里的某一项」上，而那一项在资源树里可能根本没有
  * 位置（停用的插件不在资源树里）。
  */
-export const VDFS_ACTION_ENABLE = 'enable'
+export const VDFS_ACTION_ENABLE = 'plugin.enable'
 /**
  * 已知动作标识：**停用**（后端 `VDFS_ACTION_DISABLE`）——插件连同配置与数据留在
  * 插件根，但不再挂载（与「卸载」的区别正是删不删那些东西）。
  */
-export const VDFS_ACTION_DISABLE = 'disable'
+export const VDFS_ACTION_DISABLE = 'plugin.disable'
 /** [`VDFS_ACTION_PLUGINS`] 回包 `data` 的字段名（后端 `VDFS_PLUGINS_FIELD`） */
 export const VDFS_PLUGINS_FIELD = 'plugins'
 /**

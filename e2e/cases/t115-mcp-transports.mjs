@@ -109,7 +109,7 @@ export default defineCase(
         [HTTP, { toolCount: 1, serverName: 'mock-http-mcp' }],
       ]) {
         const result = dataOf(
-          await cli.vdfsInvoke(`${mount}/${name}`, 'vdfs.action', { action: 'test', payload: {} }),
+          await cli.vdfsInvoke(`${mount}/${name}`, 'vdfs.test', { payload: {} }),
           `${name} test`,
         );
         assertEq(result.ok, true, `${name} 连接测试应通过（${result.message}）`);
@@ -137,7 +137,7 @@ export default defineCase(
         }) } }), 'disable http');
       assert(disabled != null, '停用一个 server 应受理');
       const stillWorks = dataOf(
-        await cli.vdfsInvoke(`${mount}/${STDIO}`, 'vdfs.action', { action: 'test', payload: {} }),
+        await cli.vdfsInvoke(`${mount}/${STDIO}`, 'vdfs.test', { payload: {} }),
         'stdio after http disabled',
       );
       assertEq(stillWorks.ok, true, '停用 HTTP 不影响另一个 stdio server');

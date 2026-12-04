@@ -697,8 +697,6 @@ async fn guards_self_and_child_dir_roots() {
 /// 装配面的安装 / 启停 / 卸载只接受可信 Manager；普通读取不受影响。
 #[tokio::test]
 async fn plugin_assembly_verbs_require_a_trusted_manager() {
-    use symbio_plugin_api::vdfs_action;
-
     let root = temp_root("assembly-authz");
     put_manifest(&root, "alpha", "甲");
     let mut map: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
@@ -731,29 +729,32 @@ async fn plugin_assembly_verbs_require_a_trusted_manager() {
             ),
             VdfsError::Forbidden(_)
         ));
-        for action in [
-            vdfs_action::VDFS_ACTION_DISABLE,
-            vdfs_action::VDFS_ACTION_ENABLE,
+        for error in [
+            dispatch(
+                &vdfs,
+                "",
+                &caller_ctx(
+                    caller,
+                    plugin_registry::enable::Request {
+                        name: "alpha".into(),
+                    },
+                ),
+            )
+            .await,
+            dispatch(
+                &vdfs,
+                "",
+                &caller_ctx(
+                    caller,
+                    plugin_registry::disable::Request {
+                        name: "alpha".into(),
+                    },
+                ),
+            )
+            .await,
         ] {
             assert!(matches!(
-                plugin_error_as_vdfs(
-                    dispatch(
-                        &vdfs,
-                        "",
-                        &caller_ctx(
-                            caller,
-                            vdfs_action::Request {
-                                action: action.into(),
-                                payload: Some(serde_json::json!({
-                                    vdfs_action::VDFS_PLUGIN_NAME_FIELD: "alpha"
-                                })),
-                            }
-                        ),
-                    )
-                    .await
-                    .map(|_| ())
-                    .unwrap_err()
-                ),
+                plugin_error_as_vdfs(error.map(|_| ()).unwrap_err()),
                 VdfsError::Forbidden(_)
             ));
         }

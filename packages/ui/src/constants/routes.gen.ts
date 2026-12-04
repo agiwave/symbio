@@ -32,10 +32,7 @@
 
 export const ROUTE_AGENT_CHANGES = 'agent/changes'
 export const ROUTE_AGENT_CONSUME = 'agent/consume'
-export const ROUTE_AGENT_NOTIFY = 'agent/notify'
-export const ROUTE_AGENT_PARTICIPANTS_LIST = 'agent/participants/list'
 export const ROUTE_AGENT_PROJECT = 'agent/project'
-export const ROUTE_AGENT_ROOM_DELETED = 'agent/room_deleted'
 export const ROUTE_AGENT_STATS = 'agent/stats'
 export const ROUTE_AGENT_WORKER_READY = 'agent/worker_ready'
 

@@ -1161,9 +1161,9 @@ export async function abortAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
   const resp = await cli.vdfsInvoke(
     addr,
-    'vdfs.action',
-    { action: 'abort' },
-    { action: 'vdfs.action', agent_id: aid, ...metadata },
+    'agent.abort',
+    {},
+    { action: 'agent.abort', agent_id: aid, ...metadata },
   );
   return resp;
 }
@@ -1189,9 +1189,9 @@ export async function resumeAgent(cli, aid, targetId, action, payload = {}, meta
   const addr = `${await agentAddr(cli, aid)}/${SEG_MESSAGES}/${targetId}`;
   const resp = await cli.vdfsInvoke(
     addr,
-    'vdfs.action',
-    { action, payload },
-    { action: 'vdfs.action', agent_id: aid, ...metadata },
+    `agent.${action}`,
+    { payload },
+    { action: `agent.${action}`, agent_id: aid, ...metadata },
   );
   return resp;
 }

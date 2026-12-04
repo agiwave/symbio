@@ -83,7 +83,7 @@ export default defineCase(
       assertEq(enabled.plugin_enabled, true, '安装后插件应处于启用态');
 
       const disabled = dataOf(
-        await cli.vdfsInvoke(entry, 'vdfs.action', { action: 'disable', payload: {} }),
+        await cli.vdfsInvoke(entry, 'plugin.disable', { name: PLUGIN }),
         'disable',
       );
       assert(disabled !== null, '停用应受理');
@@ -98,7 +98,7 @@ export default defineCase(
       );
 
       const reenabled = dataOf(
-        await cli.vdfsInvoke(entry, 'vdfs.action', { action: 'enable', payload: {} }),
+        await cli.vdfsInvoke(entry, 'plugin.enable', { name: PLUGIN }),
         'enable',
       );
       assert(reenabled !== null, '启用应受理');

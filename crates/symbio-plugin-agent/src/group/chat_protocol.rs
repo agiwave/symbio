@@ -1,11 +1,12 @@
-//! 群聊动作的**调用方言**（chat 插件拥有动作定义，这里只保留本插件要发的调用）。
+//! 群聊动作的**调用方言**：本插件只保留要发出的那几个动作。
 //!
-//! 群聊动作不属于核心文件系统动作，因此不放进架构契约层；agent 作为调用方只按
-//! 「房间地址 + 动作标识」发送 JSON 载荷，回包按自己的窄形状解析。
+//! 跨插件动作（send / progress）的标识与请求形状按 DE-061 住在契约层，这里从门面
+//! 重导出标识；回包按本插件的窄形状解析。chat 私有的动作（create / join / …）不在此列。
 
 use serde::{Deserialize, Serialize};
 
-pub use symbio_plugin_api::vocab::{CHAT_ACTION_PROGRESS as PROGRESS, CHAT_ACTION_SEND as SEND};
+pub use symbio_plugin_api::chat_progress::ACTION_KEY as PROGRESS;
+pub use symbio_plugin_api::chat_send::ACTION_KEY as SEND;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SendResponse {

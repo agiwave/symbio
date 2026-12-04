@@ -146,7 +146,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
             // 就删掉重导）。它是与「在表单里填」并列的另一条创建路，也是详情页
             // 的一条动作——不是 `new_type` 上的一个字段。
             DetailAction {
-                id: symbio_plugin_api::vdfs_action::VDFS_ACTION_IMPORT.into(),
+                id: symbio_plugin_api::vdfs_import::ACTION_KEY.into(),
                 label: "导入整包".into(),
                 style: "secondary".into(),
                 when: Some(DetailCondition {
@@ -162,7 +162,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
             // 「导出」：VDFS 节点动作 `export`（vdfs/action）→ provider 的
             // `export_zip`；与「导入整包」互为逆向
             DetailAction {
-                id: symbio_plugin_api::vdfs_action::VDFS_ACTION_EXPORT.into(),
+                id: symbio_plugin_api::vdfs_export::ACTION_KEY.into(),
                 label: "导出整包".into(),
                 style: "secondary".into(),
                 disabled_when: Some(DetailCondition {

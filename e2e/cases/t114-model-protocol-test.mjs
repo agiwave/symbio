@@ -78,7 +78,7 @@ export default defineCase(
           skip_validation: true,
         };
         const result = dataOf(
-          await cli.vdfsInvoke(mount, 'vdfs.action', { action: 'test', payload }),
+          await cli.vdfsInvoke(mount, 'vdfs.test', { payload }),
           `${protocol} test`,
         );
         assertEq(result.ok, true, `${protocol} 草稿测试应通过（${result.message}）`);
@@ -93,8 +93,8 @@ export default defineCase(
 
       const failed = dataOf(await cli.vdfsInvoke(
         mount,
-        'vdfs.action',
-        { action: 'test', payload: {
+        'vdfs.test',
+        { payload: {
           ...providerConfig(port, { api_protocol: 'not-a-protocol' }),
           skip_validation: true,
         } }), 'invalid protocol');

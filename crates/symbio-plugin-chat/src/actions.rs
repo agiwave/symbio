@@ -1,23 +1,26 @@
-//! 群聊资源动作 —— **由 chat 插件自己拥有**的动作词汇与载荷形状。
+//! 群聊资源动作：chat 插件自有的动作词汇与载荷形状。
 //!
-//! 这些动作只作用在群聊地址上（群聊根 / 房间），不属于核心文件系统动作，因此
-//! 不放进 `symbio-platform/contract`。跨插件调用方按「地址 + 动作标识」调用，
-//! 载荷就是这里的请求形状。
+//! 只在本插件内消费的动作（create / update / join / leave）定义在这里；它们作用在
+//! 群聊地址上，不进 `symbio-platform/contract`。跨插件动作（send / progress）按
+//! DE-061「一动作一契约模块」住在契约层，这里只 `pub use` 重导出供本插件内部使用，
+//! 不与契约层各写一份——agent 作为调用方也从同一处取用。
 
 use serde::{Deserialize, Serialize};
 
 /// 房间集合根地址上的创建动作。
 pub const CREATE: &str = "chat.create";
-/// 房间地址上的发言动作。
-pub use symbio_plugin_api::vocab::CHAT_ACTION_SEND as SEND;
+/// 房间地址上的发言动作（跨插件契约：agent 也按同一形状发送）。
+pub use symbio_plugin_api::chat_send::{
+    ImageUpload, Request as SendRequest, Response as SendResponse, ACTION_KEY as SEND,
+};
 /// 房间地址上的改名动作。
 pub const UPDATE: &str = "chat.update";
 /// 房间地址上的加入动作。
 pub const JOIN: &str = "chat.join";
 /// 房间地址上的退出动作。
 pub const LEAVE: &str = "chat.leave";
-/// 房间地址上的成员进度动作。
-pub use symbio_plugin_api::vocab::CHAT_ACTION_PROGRESS as PROGRESS;
+/// 房间地址上的成员进度动作（跨插件契约）。
+pub use symbio_plugin_api::chat_progress::{Request as ProgressRequest, ACTION_KEY as PROGRESS};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateRequest {
@@ -34,36 +37,6 @@ pub struct CreateResponse {
     pub id: String,
     pub path: String,
     pub created: bool,
-}
-
-/// 随消息上传的一张图片（只出现在请求里，落盘后变成消息附件）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ImageUpload {
-    pub mime: String,
-    /// 不含 `data:` 前缀的标准 base64。
-    pub b64: String,
-    #[serde(default)]
-    pub name: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct SendRequest {
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub principal_id: Option<String>,
-    #[serde(default)]
-    pub images: Vec<ImageUpload>,
-    #[serde(default)]
-    pub quote: Option<String>,
-    #[serde(default)]
-    pub mentions: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct SendResponse {
-    pub seq: u64,
-    pub id: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -86,16 +59,6 @@ pub struct LeaveRequest {
     pub principal_id: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ProgressRequest {
-    pub principal_id: String,
-    pub status: String,
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub detail_ref: String,
-}
-
 macro_rules! local_action {
     ($ty:ty, $key:expr) => {
         impl symbio_plugin_api::ActionRequest for $ty {
@@ -105,8 +68,6 @@ macro_rules! local_action {
 }
 
 local_action!(CreateRequest, CREATE);
-local_action!(SendRequest, SEND);
 local_action!(UpdateRequest, UPDATE);
 local_action!(JoinRequest, JOIN);
 local_action!(LeaveRequest, LEAVE);
-local_action!(ProgressRequest, PROGRESS);

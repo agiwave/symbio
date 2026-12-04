@@ -42,7 +42,15 @@ import {
   NODE_KIND_TYPING,
 } from '@/schemas/chat_node'
 import { typingIdOf } from '@/registry/messageTypes'
-import { VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING } from '@/schemas/vdfs'
+import {
+  VDFS_STATUS_ACTIVE,
+  VDFS_STATUS_FAILED,
+  VDFS_STATUS_WORKING,
+  VDFS_ACTION_ABORT,
+  VDFS_ACTION_CLEAR,
+  VDFS_ACTION_EXPAND_SKELETON,
+  VDFS_ACTION_SWITCH_BRANCH,
+} from '@/schemas/vdfs'
 
 /** 地址方案（运行期数据；测试里给一份固定的） */
 const SCHEME = { mountDir: '/root/agent', messagesSeg: 'message', inboxSeg: 'inbox' }
@@ -382,9 +390,9 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     await c.abort()
     const [abortCall, clearCall] = hoisted.actions
     expect(abortCall.path).toBe(ADDR)
-    expect(abortCall.action).toBe('abort')
+    expect(abortCall.action).toBe(VDFS_ACTION_ABORT)
     expect(clearCall.path).toBe(`${ADDR}/inbox`)
-    expect(clearCall.action).toBe('clear')
+    expect(clearCall.action).toBe(VDFS_ACTION_CLEAR)
     expect((abortCall.ctx as Record<string, unknown>).agent_id).toBe('s1')
     expect(c.isStopping.value).toBe(false)
     expect(c.stopNotice.value).toEqual({ tone: 'success', text: '已停止当前请求' })
@@ -410,7 +418,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
       .mockResolvedValueOnce({ action: 'clear', ok: true, message: 'ok' })
     const c = conn()
     await c.abort()
-    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual(['abort', 'clear'])
+    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
   })
 
   it('★ 连点 / 重复 Esc 在请求期和权威终态帧到达前都只发一次', async () => {
@@ -459,7 +467,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     hoisted.runVdfsAction.mockRejectedValueOnce(new Error('IPC 断了'))
     const c = conn()
     await expect(c.abort()).resolves.toBeUndefined()
-    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual(['abort', 'clear'])
+    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
     expect(c.stopNotice.value).toMatchObject({ tone: 'error', text: expect.stringContaining('当前请求未能中止') })
     expect(hoisted.showToast).toHaveBeenCalledWith('error', '当前请求未能中止，请重试')
   })
@@ -517,7 +525,7 @@ describe('resume — 会话恢复', () => {
     const a = hoisted.actions[0]
     expect(a.path).toBe(`${ADDR}/message/t1`)
     // 动作词就是 ResumeAction 的线上词形，不另造一套
-    expect(a.action).toBe('retry')
+    expect(a.action).toBe('agent.retry')
     expect(a.payload).toEqual({
       args: null,
       reason: null,
@@ -626,7 +634,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       Record<string, unknown>,
     ]
     expect(path).toBe(`${ADDR}/message/t1`)
-    expect(action).toBe('expand_skeleton')
+    expect(action).toBe(VDFS_ACTION_EXPAND_SKELETON)
     expect(payload).toEqual({ depth: 'all' })
     // 只读：不动运行态
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
@@ -736,7 +744,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     const c = conn()
     c.skeletonLazy.onCollapse('skel', true)
     await vi.waitFor(() => expect(hoisted.runVdfsAction).toHaveBeenCalledTimes(1))
-    expect(hoisted.runVdfsAction.mock.calls[0][1]).toBe('expand_skeleton')
+    expect(hoisted.runVdfsAction.mock.calls[0][1]).toBe(VDFS_ACTION_EXPAND_SKELETON)
 
     hoisted.runVdfsAction.mockClear()
     c.skeletonLazy.onCollapse('other', true)
@@ -817,7 +825,7 @@ describe('switchBranch — 一个动作，不动运行态', () => {
     expect(hoisted.actions).toHaveLength(1)
     const a = hoisted.actions[0]
     expect(a.path).toBe(`${ADDR}/message/t2`)
-    expect(a.action).toBe('switch_branch')
+    expect(a.action).toBe(VDFS_ACTION_SWITCH_BRANCH)
     expect(a.payload).toEqual({ to: 't1' })
     expect(a.ctx).toEqual({ workdir: '/work', agent_id: 's1' })
   })

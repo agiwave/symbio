@@ -5,7 +5,7 @@
 use super::*;
 
 use std::path::Path;
-use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_test;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest, VdfsItem,
@@ -520,16 +520,9 @@ async fn unsupported_ops_stay_not_implemented() {
         matches!(err, VdfsError::NotImplemented),
         "单文件型条目没有「新建目录」语义：{err:?}"
     );
-    let err = call_unit(
-        s,
-        "p1",
-        vdfs_action::Request {
-            action: "test".to_string(),
-            payload: None,
-        },
-    )
-    .await
-    .unwrap_err();
+    let err = call_unit(s, "p1", vdfs_test::Request { payload: None })
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, VdfsError::NotImplemented),
         "节点动作是 owner 插件的自持动词，本存储不接：{err:?}"

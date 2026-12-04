@@ -62,16 +62,18 @@ async fn package_mutations_require_a_trusted_manager() {
         assert!(matches!(plugin_error_as_vdfs(err), VdfsError::Forbidden(_)));
 
         for action in [
-            vdfs_action::VDFS_ACTION_IMPORT,
-            vdfs_action::VDFS_ACTION_EXPORT,
+            vdfs_import::Request::ACTION_KEY,
+            vdfs_export::Request::ACTION_KEY,
         ] {
             let err = {
                 let sub = ctx.fork();
-                sub.set_payload(vdfs_action::Request {
-                    action: action.to_string(),
-                    payload: None,
-                })
-                .unwrap();
+                if action == vdfs_import::Request::ACTION_KEY {
+                    sub.set_payload(vdfs_import::Request { payload: None })
+                        .unwrap();
+                } else {
+                    sub.set_payload(vdfs_export::Request { payload: None })
+                        .unwrap();
+                }
                 plugin.clone().route(String::new(), sub).await.unwrap_err()
             };
             assert!(
@@ -240,7 +242,7 @@ async fn vdfs_dir(
 /// 落成后的节点 `ext = form` ⇒ 必须显式声明 `node_ext` 与 `schema`。
 ///
 /// 类型位**只描述落成后的样子**：整包导入是详情页的一条动作
-/// （`vdfs_action::VDFS_ACTION_IMPORT`），不是这里的一个字段——故类型上没有任何导入痕迹。
+/// （`vdfs.import`），不是这里的一个字段——故类型上没有任何导入痕迹。
 #[tokio::test]
 async fn new_type_declares_the_landing_detail() {
     let plugin = test_plugin(std::path::Path::new(

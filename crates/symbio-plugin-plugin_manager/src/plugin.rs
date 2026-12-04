@@ -50,10 +50,10 @@ use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_action, vdfs_call,
-    ActionRequest, IntoPayload, VdfsAccess, VdfsCaller, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR,
-    VDFS_SINK, VDFS_STATUS_NONE,
+    payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty, vdfs_call,
+    ActionRequest, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller, VdfsChangeSink,
+    VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
+    VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
 
@@ -69,10 +69,10 @@ use symbio_plugin_api::{
     DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
 };
 use symbio_plugin_api::{
-    Plugin, PluginDir, PluginEntry, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, CONFIGURABLE_VISITOR, PLUGIN_FILE,
-    PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER,
-    PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
+    Plugin, PluginDir, PluginEntry, PluginError, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginMeta, PluginPayload, CONFIGURABLE_VISITOR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE,
+    PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED,
+    PLUGIN_KEY_VERSION,
 };
 
 /// 配置型插件的专属入口（固定清单）：节点挂在本插件清单里，**归属与数据权威**归
@@ -323,7 +323,7 @@ fn management_actions() -> Vec<DetailAction> {
     vec![
         // 启用：只在停用时可见
         DetailAction {
-            id: vdfs_action::VDFS_ACTION_ENABLE.to_string(),
+            id: plugin_registry::enable::ACTION_KEY.to_string(),
             label: "启用".to_string(),
             style: "primary".to_string(),
             when: Some(cond_equals(PLUGIN_KEY_ENABLED, Value::Bool(false))),
@@ -332,7 +332,7 @@ fn management_actions() -> Vec<DetailAction> {
         },
         // 停用：已启用**且**允许停用时可见（界面底座插件拒绝停用，见 `ASSEMBLY_UNDISABLABLE_PLUGINS`）
         DetailAction {
-            id: vdfs_action::VDFS_ACTION_DISABLE.to_string(),
+            id: plugin_registry::disable::ACTION_KEY.to_string(),
             label: "停用".to_string(),
             style: "secondary".to_string(),
             when: Some(cond_all(vec![
@@ -417,29 +417,21 @@ impl PluginManagerPlugin {
             .parent
             .as_ref()
             .ok_or_else(|| VdfsError::internal("插件管理插件不在容器中：无法访问插件注册表"))?;
-        let resp = vdfs_call(
-            parent,
-            "",
-            vdfs_action::Request {
-                action: vdfs_action::VDFS_ACTION_PLUGINS.to_string(),
-                payload: None,
-            },
-            ctx,
-        )
-        .await
-        .map_err(plugin_error_as_vdfs)?;
-        let r = payload_as::<vdfs_action::Response>(resp)?;
+        let resp = vdfs_call(parent, "", plugin_registry::list::ACTION_KEY, ctx)
+            .await
+            .map_err(plugin_error_as_vdfs)?;
+        let r = payload_as::<symbio_plugin_api::action::Outcome>(resp)?;
         if !r.ok {
             return Err(VdfsError::internal(r.message));
         }
         let list = r
             .data
-            .and_then(|d| d.get(vdfs_action::VDFS_PLUGINS_FIELD).cloned())
+            .and_then(|d| d.get(plugin_registry::PLUGINS_FIELD).cloned())
             .ok_or_else(|| {
                 VdfsError::internal(format!(
                     "容器未在 {} 回包里给出 {} 字段",
-                    vdfs_action::VDFS_ACTION_PLUGINS,
-                    vdfs_action::VDFS_PLUGINS_FIELD
+                    plugin_registry::list::ACTION_KEY,
+                    plugin_registry::PLUGINS_FIELD
                 ))
             })?;
         serde_json::from_value(list)
@@ -500,10 +492,10 @@ impl PluginManagerPlugin {
             title: "添加插件".to_string(),
             description: Some("从插件市场选择要安装的可选插件".to_string()),
             // `provider_field` 随 schema 下发：安装载荷的键名只有容器一处定义
-            // （`vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD`），前端据此构造载荷，杜绝两侧各写一遍漂移。
+            // （`plugin_registry::PROVIDER_FIELD`），前端据此构造载荷，杜绝两侧各写一遍漂移。
             schema: Some(serde_json::json!({
                 "candidates": candidates,
-                "provider_field": vdfs_action::VDFS_PLUGIN_PROVIDER_FIELD,
+                "provider_field": plugin_registry::PROVIDER_FIELD,
             })),
             ..Default::default()
         }));
@@ -634,7 +626,7 @@ impl PluginManagerPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
-        action: String,
+        action: &str,
         payload: Option<Value>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let mut fields = payload
@@ -644,19 +636,18 @@ impl PluginManagerPlugin {
             })
             .unwrap_or_default();
         fields.insert(
-            vdfs_action::VDFS_PLUGIN_NAME_FIELD.to_string(),
+            plugin_registry::NAME_FIELD.to_string(),
             Value::String(name.to_string()),
         );
-        let resp = self
-            .forward(
-                ctx,
-                "",
-                vdfs_action::Request {
-                    action,
-                    payload: Some(Value::Object(fields)),
-                },
-            )
-            .await?;
+        let parent = self
+            .parent
+            .as_ref()
+            .ok_or_else(|| VdfsError::internal("插件管理插件不在容器中：无法访问插件注册表"))?;
+        let sub = ctx.fork();
+        sub.set(VDFS_PARENT_ADDR, String::new());
+        sub.set_payload(action)?;
+        sub.set_raw(PLUGIN_PAYLOAD_KEY, Arc::new(Value::Object(fields)));
+        let resp = parent.clone().route(String::new(), sub).await?;
         self.announce(name);
         Ok(resp)
     }
@@ -717,7 +708,19 @@ impl Plugin for PluginManagerPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+        // 本插件地址面自己实现的动作：vdfs 资源调用 + 插件注册表动词
+        // （`plugin.list/enable/disable`，由 detail 的动作按钮与容器转发发起）。
+        // 两者都在 `handle_vdfs` 里按标识分派；注册表动词不以 `vdfs.` 起头，
+        // 只按前缀放行会把它们挡在门口。
+        if ctx.payload_key().is_some_and(|k| {
+            k.starts_with("vdfs.")
+                || matches!(
+                    k.as_str(),
+                    symbio_plugin_api::plugin_registry::list::ACTION_KEY
+                        | symbio_plugin_api::plugin_registry::enable::ACTION_KEY
+                        | symbio_plugin_api::plugin_registry::disable::ACTION_KEY
+                )
+        }) {
             return self.handle_vdfs(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!("未知路径: {path}")))
@@ -813,10 +816,15 @@ impl PluginManagerPlugin {
                 let req = ctx.payload::<vdfs_write::Request>()?;
                 self.write_entry(ctx, name, req.content).await
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
+            Some(plugin_registry::enable::ACTION_KEY) => {
                 ensure_manager(ctx)?;
-                let req = ctx.payload::<vdfs_action::Request>()?;
-                self.act(ctx, name, req.action, req.payload).await
+                self.act(ctx, name, plugin_registry::enable::ACTION_KEY, None)
+                    .await
+            }
+            Some(plugin_registry::disable::ACTION_KEY) => {
+                ensure_manager(ctx)?;
+                self.act(ctx, name, plugin_registry::disable::ACTION_KEY, None)
+                    .await
             }
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;

@@ -18,7 +18,6 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsError, VdfsNode
 use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -31,6 +30,7 @@ use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VDFS_SINK,
 };
+use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 use tokio::sync::OwnedMutexGuard;
 
 struct ImportGuard {
@@ -513,7 +513,9 @@ impl Plugin for SingleFileVdfs {
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词（如 export），本存储不接
-            Some(vdfs_action::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_export::Request::ACTION_KEY)
+            | Some(vdfs_import::Request::ACTION_KEY)
+            | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "单文件型存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

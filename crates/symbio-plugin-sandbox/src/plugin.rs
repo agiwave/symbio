@@ -35,7 +35,6 @@ use crate::detail::sandbox_detail_definition;
 use crate::engine::{Engine, SandboxProfileConfig, SandboxRegistry, SandboxValidationError};
 use crate::grants::GrantStore;
 use crate::policy::Policy;
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -452,8 +451,13 @@ impl Plugin for SandboxPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：档案管理面全在这里应答
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
+        // 本插件档案管理面的动作：vdfs 资源调用（标记以 `vdfs.` 起头）+ 沙箱档案
+        // 复制（`sandbox.copy`，由 detail 的动作按钮发起）。两者都在 `handle_vdfs`
+        // 里按标识分派；`grant`/`grants`/`revoke` 是控制面路径动作，走下面的 match。
+        if ctx
+            .payload_key()
+            .is_some_and(|k| k.starts_with("vdfs.") || k == crate::detail::ACTION_COPY)
+        {
             return self.handle_vdfs(path, &ctx).await;
         }
 
@@ -749,14 +753,8 @@ impl SandboxPlugin {
                 self.reload_after_mutation(&id, previous).await?;
                 respond_empty()
             }
-            Some(vdfs_action::Request::ACTION_KEY) => {
+            Some(crate::detail::ACTION_COPY) => {
                 ensure_management_context(ctx)?;
-                let req: vdfs_action::Request = ctx.payload()?;
-                if req.action != crate::detail::ACTION_COPY {
-                    return Err(
-                        VdfsError::invalid(format!("{LABEL}不支持动作：{}", req.action)).into(),
-                    );
-                }
                 let id = Self::id_of(path);
                 let _reload = self.reload_lock.lock().await;
                 let mut cfg = {
@@ -776,8 +774,7 @@ impl SandboxPlugin {
                     .write_json(&new_id, &serde_json::to_value(&cfg).unwrap_or_default())
                     .await?;
                 self.reload_after_mutation(&new_id, None).await?;
-                respond(&vdfs_action::Response {
-                    action: req.action,
+                respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: format!("已创建沙箱「{}」", cfg.name),
                     data: Some(serde_json::json!({ "id": new_id })),

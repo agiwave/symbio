@@ -49,8 +49,8 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
 
     const result = dataOf(await cli.vdfsInvoke(
       mount,
-      'vdfs.action',
-      { action: 'test', payload: { ...providerConfig(llm.port), skip_validation: true } }));
+      'vdfs.test',
+      { payload: { ...providerConfig(llm.port), skip_validation: true } }));
     assertEq(result.ok, true, `草稿测试应通过（${result.message}）`);
     assert(result.message.includes('mock-model'), `回执应含模型名（${result.message}）`);
     assert(result.message.includes('openai_chat'), `回执应含协议（${result.message}）`);
@@ -68,8 +68,8 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
 
     const failed = dataOf(await cli.vdfsInvoke(
       mount,
-      'vdfs.action',
-      { action: 'test', payload: { ...providerConfig(llm.port), api_protocol: 'not-a-protocol' } }));
+      'vdfs.test',
+      { payload: { ...providerConfig(llm.port), api_protocol: 'not-a-protocol' } }));
     assertEq(failed.ok, false, '无效协议应给出失败回执');
     assert(failed.message.includes('not-a-protocol'), '失败回执应保留原因');
     assertEq(failed.data, undefined, '失败回执不应伪装成测试成功数据');

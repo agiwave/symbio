@@ -45,16 +45,20 @@ fn definition_covers_mcp_form_surface() {
         .find(|f| f.key == "timeout_secs")
         .unwrap();
     assert_eq!(timeout.default, Some(serde_json::json!(30)));
-    // 动作：test/save/delete 全齐
+    // 动作：test/save/delete 全齐（标识取契约/插件 owner，不在这里抄字面量）
     let ids: Vec<&str> = def.actions.iter().map(|a| a.id.as_str()).collect();
-    assert!(ids.contains(&"test") && ids.contains(&"save") && ids.contains(&"delete"));
+    assert!(
+        ids.contains(&symbio_plugin_api::vdfs_test::ACTION_KEY)
+            && ids.contains(&"save")
+            && ids.contains(&"delete")
+    );
 
     // 导入整包是**详情页动作**（不是 `new_type` 上的字段）：只在草稿态出现，
     // 载荷声明为一个本地 zip——使用方据此先取文件再执行。
     let import = def
         .actions
         .iter()
-        .find(|a| a.id == symbio_plugin_api::vdfs_action::VDFS_ACTION_IMPORT)
+        .find(|a| a.id == symbio_plugin_api::vdfs_import::ACTION_KEY)
         .expect("详情页要给出导入入口，否则草稿上无从导入");
     assert_eq!(
         import.pack.as_deref(),

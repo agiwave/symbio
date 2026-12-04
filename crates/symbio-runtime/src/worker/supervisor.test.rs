@@ -432,17 +432,16 @@ fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
         &json!({ "action": vdfs_delete::Request::ACTION_KEY }),
         &json!({})
     ));
-    // 详情按钮的统一动作入口：同样是「删除会话」，必须走同一条生命周期
-    assert!(is_agent_delete(
-        &route,
-        &json!({ "action": vdfs_action::Request::ACTION_KEY }),
-        &json!({ "action": "delete" })
-    ));
-    // 其他动作（重置 / 测试）仍进 worker，不能被这条短路
+    // 会话动作（中止 / 重试）不是删除，仍进 worker
     assert!(!is_agent_delete(
         &route,
-        &json!({ "action": vdfs_action::Request::ACTION_KEY }),
-        &json!({ "action": "reset" })
+        &json!({ "action": "agent.abort" }),
+        &json!({})
+    ));
+    assert!(!is_agent_delete(
+        &route,
+        &json!({ "action": "agent.retry_subtree" }),
+        &json!({})
     ));
     // 非删除动作的其他路由不受影响
     assert!(!is_agent_delete(

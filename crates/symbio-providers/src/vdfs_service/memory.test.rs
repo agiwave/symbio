@@ -5,7 +5,7 @@
 use super::*;
 
 use symbio_platform::kernel::vdfs::{VdfsChange, VdfsChangeSink};
-use symbio_plugin_api::vdfs_action;
+use symbio_plugin_api::vdfs_export;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest,
@@ -168,16 +168,9 @@ async fn unsupported_ops_stay_not_implemented() {
         matches!(err, VdfsError::NotImplemented),
         "内存条目没有目录语义：{err:?}"
     );
-    let err = call_unit(
-        m.clone(),
-        "p1",
-        vdfs_action::Request {
-            action: "export".to_string(),
-            payload: None,
-        },
-    )
-    .await
-    .unwrap_err();
+    let err = call_unit(m.clone(), "p1", vdfs_export::Request { payload: None })
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, VdfsError::NotImplemented),
         "节点动作是 owner 插件的自持动词，本存储不接：{err:?}"

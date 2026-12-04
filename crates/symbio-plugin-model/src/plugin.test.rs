@@ -439,10 +439,7 @@ async fn cross_entry_operations_wait_for_the_resource_mutation_lock() {
                 &plugin,
                 &ctx,
                 "b-provider",
-                vdfs_action::Request {
-                    action: "set-default".into(),
-                    payload: None,
-                },
+                crate::actions::set_default::ACTION_KEY,
             )
             .await
         })
@@ -587,13 +584,12 @@ async fn save_action_skips_connection_without_persisting_control_keys() {
         .await
         .unwrap();
 
-    let result = payload_as::<vdfs_action::Response>(
+    let result = payload_as::<symbio_plugin_api::action::Outcome>(
         vdfs(
             &plugin,
             &manager_ctx(),
             "openai-1",
-            vdfs_action::Request {
-                action: "save".into(),
+            crate::actions::save::Request {
                 payload: Some(json!({
                     "fields": {
                         "name": "离线配置",
@@ -639,13 +635,12 @@ async fn test_action_validates_the_draft_without_saving_it() {
         .await
         .unwrap();
 
-    let result = payload_as::<vdfs_action::Response>(
+    let result = payload_as::<symbio_plugin_api::action::Outcome>(
         vdfs(
             &plugin,
             &manager_ctx(),
             "openai-1",
-            vdfs_action::Request {
-                action: vdfs_action::VDFS_ACTION_TEST.into(),
+            vdfs_test::Request {
                 payload: Some(json!({ "api_protocol": "not-a-protocol" })),
             },
         )
@@ -671,13 +666,12 @@ async fn draft_test_action_validates_without_creating_an_entry() {
     let mut draft = sample_value();
     draft["api_protocol"] = serde_json::json!("not-a-protocol");
 
-    let result = payload_as::<vdfs_action::Response>(
+    let result = payload_as::<symbio_plugin_api::action::Outcome>(
         vdfs(
             &plugin,
             &manager_ctx(),
             "",
-            vdfs_action::Request {
-                action: vdfs_action::VDFS_ACTION_TEST.into(),
+            vdfs_test::Request {
                 payload: Some(draft),
             },
         )
@@ -723,13 +717,12 @@ async fn test_action_reports_tested_model_protocol_and_latency() {
     let mut draft = sample_value();
     draft["api_base"] = json!(format!("http://{addr}/v1"));
     draft["api_protocol"] = json!("openai_chat");
-    let result = payload_as::<vdfs_action::Response>(
+    let result = payload_as::<symbio_plugin_api::action::Outcome>(
         vdfs(
             &plugin,
             &manager_ctx(),
             "",
-            vdfs_action::Request {
-                action: vdfs_action::VDFS_ACTION_TEST.into(),
+            vdfs_test::Request {
                 payload: Some(draft),
             },
         )
@@ -770,24 +763,18 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
         &plugin,
         &manager_ctx(),
         "a-provider",
-        vdfs_action::Request {
-            action: "set-default".into(),
-            payload: None,
-        },
+        crate::actions::set_default::ACTION_KEY,
     )
     .await;
     assert!(rejected.is_err());
     assert!(plugin.providers.read().await.default_provider_id.is_none());
 
-    let result = payload_as::<vdfs_action::Response>(
+    let result = payload_as::<symbio_plugin_api::action::Outcome>(
         vdfs(
             &plugin,
             &manager_ctx(),
             "b-provider",
-            vdfs_action::Request {
-                action: "set-default".into(),
-                payload: None,
-            },
+            crate::actions::set_default::ACTION_KEY,
         )
         .await
         .unwrap(),
@@ -814,10 +801,7 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
         &plugin,
         &manager_ctx(),
         "c-provider",
-        vdfs_action::Request {
-            action: "set-default".into(),
-            payload: None,
-        },
+        crate::actions::set_default::ACTION_KEY,
     )
     .await;
     assert!(failed.is_err());
@@ -863,10 +847,7 @@ async fn set_default_announces_both_changed_default_markers() {
         &plugin,
         &ctx,
         "b-default",
-        vdfs_action::Request {
-            action: "set-default".into(),
-            payload: None,
-        },
+        crate::actions::set_default::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -1038,10 +1019,7 @@ async fn provider_mutations_require_a_trusted_manager() {
             &plugin,
             &ctx,
             "openai-1",
-            vdfs_action::Request {
-                action: "set-default".into(),
-                payload: None,
-            },
+            crate::actions::set_default::ACTION_KEY,
         )
         .await;
         assert!(action.is_err(), "管理面 mutation 必须拒绝未授权调用");

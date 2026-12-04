@@ -44,7 +44,6 @@ use super::response::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_edit;
 use symbio_plugin_api::vdfs_list;
@@ -287,7 +286,6 @@ pub async fn handle(
         Some(vdfs_search::Request::ACTION_KEY) => search(fs, addr, ctx).await,
         Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
         Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
-        Some(vdfs_action::Request::ACTION_KEY) => action(fs, addr, ctx).await,
         // VAP：地址不只承载文件系统动作。非 `vdfs.*` 的动作原样交给地址所属
         // 插件，由它决定支持与否（不支持时返回 NotImplemented / NotFound）。
         // 访问层因此不再拥有全部动作名的所有权。
@@ -456,56 +454,6 @@ async fn mkdir(
         name: None,
         created: true,
     })
-}
-
-/// `vdfs.action` —— 执行**后端侧**的节点动作（如「测试连接」「删除」）。
-///
-/// 本层对**资源语义**一无所知：实现方自持的动作只把 `(地址, 动作标识, 载荷)`
-/// 原样转发（未实现 → `NotImplemented`）。「删除」是唯一由本层收口的机制内置
-/// 动作：任何可写节点都能删，不必每个实现方再实现一遍；成功后回答
-/// 「刷新列表 + 清空选中」两个后续效果。
-///
-/// **纯前端动作不经过这里**：导航类按钮在定义里声明 `execute = client` 与
-/// 声明式 `effects`，前端直接执行，避免为一个必然 `NotImplemented` 的动作
-/// 产生往返。
-///
-/// 结果里的 `data.effects` 是**后续动作**（前端只按 `kind` 执行），与实现方
-/// 自带的 `data` 并列，互不解释。
-async fn action(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    let req: vdfs_action::Request = ctx.payload().unwrap_or_default();
-    if req.action.trim().is_empty() {
-        return Err(VdfsError::invalid("动作标识不能为空").into());
-    }
-
-    if req.action == ACTION_DELETE {
-        if addr.is_empty() {
-            return Err(VdfsError::invalid("不能删除资源根").into());
-        }
-        // 一律 `recursive = true`：文件忽略该标记（按自身类型删），目录则允许一次
-        // 删净。这样不必先 stat 判断形态——多一次分发只会在同一次动作里制造
-        // 两次上下文切换（会话删除时的 worker 作用域会因此失效）。
-        let sub = ctx.fork();
-        let _ = sub.set_payload(vdfs_delete::Request { recursive: true });
-        fs.call(addr, &sub).await?;
-        return respond(&vdfs_action::Response {
-            action: req.action,
-            ok: true,
-            message: "已删除".to_string(),
-            data: Some(serde_json::json!({
-                "effects": [
-                    { "kind": "refresh-list" },
-                    { "kind": "clear-selection" },
-                ],
-            })),
-        });
-    }
-
-    // 其余动作：原样转发（实现方自持），回包已是 vdfs_action::Response 形状。
-    fs.call(addr, ctx).await
 }
 
 // ==================== 组合操作（edit / search / tree）====================

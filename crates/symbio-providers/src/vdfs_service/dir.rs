@@ -25,7 +25,6 @@ use symbio_platform::kernel::vdfs::{
 use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -38,6 +37,7 @@ use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsItem, VDFS_SINK,
 };
+use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 
 /// 列目录上限（与物理层同一口径，避免超大目录打爆响应）
 const MAX_LIST_ENTRIES: usize = 2000;
@@ -525,7 +525,9 @@ impl Plugin for DirVdfs {
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词（如 export / import），本存储不接
-            Some(vdfs_action::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
+            Some(vdfs_export::Request::ACTION_KEY)
+            | Some(vdfs_import::Request::ACTION_KEY)
+            | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
                 "目录型存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VdfsFormDetail from '../VdfsFormDetail.vue'
 import DetailForm from '../DetailForm.vue'
-import type { DetailDefinition, VdfsItem } from '@/schemas/vdfs'
+import { VDFS_ACTION_EXPORT, type DetailDefinition, type VdfsItem } from '@/schemas/vdfs'
 
 function formNode(schema: Partial<DetailDefinition>): VdfsItem {
   return {
@@ -57,7 +57,7 @@ describe('VdfsFormDetail 传参基线（通道适配 + 直通）', () => {
       actions: [
         { id: 'save', label: '保存', style: 'primary' },
         { id: 'copy', label: '复制为可编辑档案', style: 'secondary' },
-        { id: 'export', label: '导出', style: 'secondary' },
+        { id: VDFS_ACTION_EXPORT, label: '导出', style: 'secondary' },
         { id: 'delete', label: '删除', style: 'danger' },
       ],
     })
@@ -65,7 +65,7 @@ describe('VdfsFormDetail 传参基线（通道适配 + 直通）', () => {
     const w = mount(VdfsFormDetail, { props: { node, data: {} } })
     expect(w.findComponent(DetailForm).props('definition').actions?.map((a) => a.id)).toEqual([
       'copy',
-      'export',
+      VDFS_ACTION_EXPORT,
     ])
   })
 

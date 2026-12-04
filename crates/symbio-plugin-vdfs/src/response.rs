@@ -12,7 +12,7 @@
 //!   插件、也不进契约层（只有 vdfs 插件自己生产与消费），住本文件。
 //!
 //! 原子动作的响应形状（stat → `VdfsNode`、list → `Vec<VdfsItem>`、read →
-//! `VdfsContent`、write → `vdfs_write::Response`、action → `vdfs_action::Response`、
+//! `VdfsContent`、write → `vdfs_write::Response`、action → 动作自己的回包（`action::Outcome`）、
 //! delete / mkdir / watch / unwatch → 空载荷）由各实现方经
 //! `symbio_plugin_api::respond` 装配，本文件不再复制。
 

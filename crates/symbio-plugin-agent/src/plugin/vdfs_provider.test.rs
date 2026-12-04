@@ -8,8 +8,7 @@ use symbio_platform::kernel::vdfs::{
     VDFS_STATUS_ACTIVE,
 };
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, vdfs_action, PluginInvokeRequest, PluginSimpleRequest,
-    VdfsItem,
+    payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginSimpleRequest, VdfsItem,
 };
 // 地址构造辅助：只被本测试用，故不经 `plugin.rs` 的共享面转出（那里会让
 // `unused_imports` 误报——它看不见「仅经 glob 链使用」的再导出）。
@@ -160,7 +159,7 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
         &resume_vctx("remote:resume-reviewer"),
         &message_path(&id, "approval-card"),
         Req::Action {
-            action: "approve".into(),
+            action: actions::APPROVE.to_string(),
             payload: Some(json!({ "answer": true, "mode": "once" })),
         },
     )
@@ -222,7 +221,7 @@ async fn resume_waits_for_active_turn_before_reattaching_round() {
                 &resume_vctx("remote:waiting-reviewer"),
                 &message_path(&id, "approval-card"),
                 Req::Action {
-                    action: "answer".into(),
+                    action: actions::ANSWER.to_string(),
                     payload: Some(json!({ "answer": "继续", "mode": "once" })),
                 },
             )
@@ -302,7 +301,7 @@ impl Resp {
         payload_as(self.0)
     }
 
-    fn into_action(self) -> VdfsResult<vdfs_action::Response> {
+    fn into_action(self) -> VdfsResult<symbio_plugin_api::action::Outcome> {
         payload_as(self.0)
     }
 }
@@ -332,9 +331,36 @@ async fn vdfs_dispatch(
         Req::Delete { recursive } => sub
             .set_payload(vdfs_delete::Request { recursive })
             .map_err(plugin_error_as_vdfs)?,
-        Req::Action { action, payload } => sub
-            .set_payload(vdfs_action::Request { action, payload })
-            .map_err(plugin_error_as_vdfs)?,
+        Req::Action { action, payload } => {
+            let set = |payload| -> Result<(), symbio_plugin_api::PluginError> {
+                match action.as_str() {
+                    actions::ABORT => sub.set_payload(actions::abort::Request { payload }),
+                    actions::CLEAR => sub.set_payload(actions::clear::Request { payload }),
+                    actions::TRUNCATE => sub.set_payload(actions::truncate::Request { payload }),
+                    actions::EXPAND_SKELETON => {
+                        sub.set_payload(actions::expand_skeleton::Request { payload })
+                    }
+                    actions::SWITCH_BRANCH => {
+                        sub.set_payload(actions::switch_branch::Request { payload })
+                    }
+                    actions::RETRY_SUBTREE => {
+                        sub.set_payload(actions::retry_subtree::Request { payload })
+                    }
+                    actions::RETRY_COMPACTION => {
+                        sub.set_payload(actions::retry_compaction::Request { payload })
+                    }
+                    actions::ANSWER => sub.set_payload(actions::answer::Request { payload }),
+                    actions::APPROVE => sub.set_payload(actions::approve::Request { payload }),
+                    actions::REJECT => sub.set_payload(actions::reject::Request { payload }),
+                    actions::RETRY => sub.set_payload(actions::retry::Request { payload }),
+                    actions::SUPPLY => sub.set_payload(actions::supply::Request { payload }),
+                    // 未知动作也要如实写进标记桶：让请求走到分发层的 NotImplemented，
+                    // 而不是在测试辅助里提前挡成 NotFound（那会掩盖分发层的真实行为）。
+                    other => sub.set_payload(other),
+                }
+            };
+            set(payload).map_err(plugin_error_as_vdfs)?;
+        }
         Req::Watch { sink } => {
             sub.set(VDFS_SINK, sink);
             sub.set_payload(vdfs_watch::ACTION_KEY)
@@ -1619,13 +1645,13 @@ async fn switch_branch(
     id: &str,
     mid: &str,
     payload: Option<Value>,
-) -> Result<vdfs_action::Response, VdfsError> {
+) -> Result<symbio_plugin_api::action::Outcome, VdfsError> {
     vdfs_dispatch(
         p,
         &host_vctx(),
         &message_path(id, mid),
         Req::Action {
-            action: vdfs_action::VDFS_ACTION_SWITCH_BRANCH.to_string(),
+            action: actions::SWITCH_BRANCH.to_string(),
             payload,
         },
     )
@@ -1786,7 +1812,7 @@ async fn truncate_removes_the_target_and_everything_after() {
         &vctx(),
         &message_path(&id, "m1"),
         Req::Action {
-            action: vdfs_action::VDFS_ACTION_TRUNCATE.to_string(),
+            action: actions::TRUNCATE.to_string(),
             payload: None,
         },
     )
@@ -1838,7 +1864,7 @@ async fn truncate_of_missing_target_changes_nothing() {
         &vctx(),
         &message_path(&id, "nope"),
         Req::Action {
-            action: vdfs_action::VDFS_ACTION_TRUNCATE.to_string(),
+            action: actions::TRUNCATE.to_string(),
             payload: None,
         },
     )
@@ -1867,12 +1893,9 @@ async fn unknown_or_misplaced_action_is_not_implemented() {
         // 动作标识不认识
         (message_path(&id, "m0"), "explode"),
         // 动作对、地址不对：`truncate` 落在列表目录上
-        (message_dir_path(&id), vdfs_action::VDFS_ACTION_TRUNCATE),
+        (message_dir_path(&id), actions::TRUNCATE),
         // 同上：`switch_branch` 的目标是**一条消息所在的那一组**，列表目录上没有这一组
-        (
-            message_dir_path(&id),
-            vdfs_action::VDFS_ACTION_SWITCH_BRANCH,
-        ),
+        (message_dir_path(&id), actions::SWITCH_BRANCH),
     ] {
         assert!(
             matches!(
@@ -1915,7 +1938,7 @@ async fn expand_skeleton(
         &vctx(),
         &message_path(id, target),
         Req::Action {
-            action: vdfs_action::VDFS_ACTION_EXPAND_SKELETON.to_string(),
+            action: actions::EXPAND_SKELETON.to_string(),
             payload,
         },
     )
@@ -2049,7 +2072,7 @@ async fn expand_skeleton_rejects_malformed_params() {
             &vctx(),
             &message_path(&id, "s"),
             Req::Action {
-                action: vdfs_action::VDFS_ACTION_EXPAND_SKELETON.to_string(),
+                action: actions::EXPAND_SKELETON.to_string(),
                 payload: Some(payload.clone()),
             },
         )

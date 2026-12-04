@@ -91,10 +91,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     await cli.vdfsInvoke(path, key, payload),
     `${key} ${path}`,
   );
-  const envelope = async (path, name, payload = {}) => dataOf(
-    await cli.vdfsInvoke(path, 'vdfs.action', { action: name, payload }),
-    `${name} ${path}`,
-  ).data;
+  const payloadAction = async (path, key, payload = {}) => dataOf(
+    await cli.vdfsInvoke(path, key, { payload }),
+    `${key} ${path}`,
+  );
 
   try {
     await waitFor(async () => {
@@ -125,8 +125,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       { content: { text: JSON.stringify({ name: '测试用户', bio: '群聊资料' }) } }), '更新个人资料');
     assertEq((await readJson(profilePath, '回读个人资料')).name, '测试用户');
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nH8AAAAASUVORK5CYII=';
-    const upload = await envelope(`${root}/profile/me/avatar`, 'upload', { b64: png, mime: 'image/png' });
-    assertEq(upload, undefined, '头像上传应成功且无返回数据');
+    const upload = await payloadAction(`${root}/profile/me/avatar`, 'profile.avatar_upload', { b64: png, mime: 'image/png' });
+    assertEq(upload.data, undefined, '头像上传应成功且无返回数据');
     const avatar = dataOf(await cli.vdfsInvoke(`${root}/profile/me/avatar`, 'vdfs.read'), '读取头像');
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');

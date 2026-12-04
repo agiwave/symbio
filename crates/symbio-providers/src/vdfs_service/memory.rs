@@ -22,7 +22,6 @@ use symbio_platform::sdk::clock::clock_now_ms;
 use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
 };
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
@@ -36,6 +35,7 @@ use symbio_plugin_api::{
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent, VdfsItem,
     VdfsNode, VDFS_SINK,
 };
+use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 
 /// 一条内存条目
 #[derive(Debug, Clone)]
@@ -248,9 +248,10 @@ impl Plugin for MemoryVdfs {
                 respond_empty()
             }
             // 内存条目是叶子：没有「新建目录」语义，也没有节点动作
-            Some(vdfs_mkdir::ACTION_KEY) | Some(vdfs_action::Request::ACTION_KEY) => {
-                Err(VdfsError::NotImplemented.into())
-            }
+            Some(vdfs_mkdir::ACTION_KEY)
+            | Some(vdfs_export::Request::ACTION_KEY)
+            | Some(vdfs_import::Request::ACTION_KEY)
+            | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
             Some(vdfs_watch::ACTION_KEY) => {
                 if let Some(sink) = ctx.get(VDFS_SINK) {

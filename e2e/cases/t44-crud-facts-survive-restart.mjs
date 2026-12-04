@@ -157,8 +157,8 @@ export default defineCase(
         // ── ② 截断：`vdfs/action(<会话>/message/<mid>, truncate)` ────────────
         const truncResp = await cli.vdfsInvoke(
           `${agentAddr}/message/${q2Node.id}`,
-          'vdfs.action',
-          { action: 'truncate' });
+          'agent.truncate',
+          {});
         assertEq(
           truncResp.status,
           200,

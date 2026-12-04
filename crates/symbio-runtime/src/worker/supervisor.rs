@@ -37,7 +37,6 @@ use super::{
     BuildId, DurableInbox, InboxRequest, RequestId, WorkerBootstrap, WorkerError, WorkerId,
 };
 use crate::root_factory::RootFactory;
-use symbio_plugin_api::vdfs_action;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
@@ -601,16 +600,12 @@ fn agent_node_in(addr: &str) -> bool {
     agent_path_target(addr).is_some_and(|(_, end)| end + 1 == count)
 }
 
-/// 是否「删除会话」请求：`vdfs.delete` 动作，或 `vdfs.action {action:"delete"}`。
+/// 是否「删除会话」请求：`vdfs.delete` 是唯一入口。
 ///
-/// 两条入口在协议上是等价的（前者是数据操作，后者是详情按钮的统一动作通道），
-/// 生命周期处理必须一致：都要先拆 worker 树，再走控制面删除。
-fn is_agent_delete(route: &str, metadata: &Value, payload: &Value) -> bool {
-    let action = action_of(metadata);
-    is_vdfs_route(route)
-        && (action == Some(vdfs_delete::Request::ACTION_KEY)
-            || (action == Some(vdfs_action::Request::ACTION_KEY)
-                && payload.get("action").and_then(Value::as_str) == Some("delete")))
+/// 生命周期处理必须先拆 worker 树，再走控制面删除；动作标识直接是删除本身，
+/// 不再从通用信封的载荷里猜。
+fn is_agent_delete(route: &str, metadata: &Value, _payload: &Value) -> bool {
+    is_vdfs_route(route) && action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
 }
 
 impl WorkerSupervisor {
@@ -791,13 +786,11 @@ async fn start_subagent(
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点 / `vdfs.action`
-    // 触发启动类动作）——新信封里 route 首段 `vdfs` + metadata 动作标识。
+    // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点）或 agent 自己的
+    // 启动类动作——route 首段 `vdfs` + metadata 动作标识。
+    let action = action_of(&message.metadata).unwrap_or_default();
     if !(is_vdfs_route(route)
-        && matches!(
-            action_of(&message.metadata),
-            Some(vdfs_write::Request::ACTION_KEY) | Some(vdfs_action::Request::ACTION_KEY)
-        ))
+        && (action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent.")))
     {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
     }
@@ -877,10 +870,10 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
     let message = PluginMessageWire {
         metadata: json!({
             "path": format!("vdfs/{prefix}"),
-            "action": vdfs_action::Request::ACTION_KEY,
+            "action": "agent.abort",
             "agent_id": child_agent_id,
         }),
-        payload: json!({ "action": "abort" }),
+        payload: json!({}),
     };
     let Ok(reply_rx) = deliver(
         child_agent_id,

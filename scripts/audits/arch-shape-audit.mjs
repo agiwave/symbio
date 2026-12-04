@@ -316,12 +316,13 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // core-shape-allow structFields:  审批策略协议需要四格——`PolicyBinding{profile_id, revision}` 两格把一次性批准绑到档案快照（删档重建不得复用、无关档案变化不得失效），`ApprovalEvaluation` 与 `ApprovalScopes` 各一格不透明 tuple 把策略裁决与服务端授权范围交给跨 crate 的平台/前端；内部表示均为私有 enum / 位集，不认工具名、路径策略或业务词。降 pub(crate) 跨不过 crate，折成一格必丢一条约束；决策见 [DE-058](../../docs/003-design/058-沙箱机制.md "DE-058-沙箱机制") D-001。基线钉到实测 613，不留余量。
 // core-shape-allow structFields:  挂载点自报的能力位——`VdfsNode.deletable`(1) 是 provider 对「本节点可删」的唯一表态（`VdfsNode::undeletable`），与同族机制位 `hidden` 同形；放进 `attributes` 会让访问层靠字符串键约定判能力，而能力只该由类型承载、不该靠键名猜（单例资源给不出删除入口的判据见 [009-VDFS规范](../../docs/003-design/009-VDFS规范.md "009-VDFS规范") §3.2）。这一格没有新增世界域名 / 端口名 / 事实名，也不含任何业务词。基线钉到实测 614，不留余量。
 // core-shape-allow structFields:  「地址 + 动作」协议把 VDFS 一动作一契约搬进契约层——`vdfs_list::Request`(3) / `vdfs_write::Request`(1) / `vdfs_delete::Request`(1) / `vdfs_tree::Request` / `vdfs_search::Request` / `vdfs_edit::Request` / `vdfs_action::Request`(2)、响应形状 `vdfs_list::Response`(3) / `vdfs_write::Response`(2) / `vdfs_action::Response`，以及共享投影契约 `ProjectToolsRequest`(1)，共 10 格进入扫描面。这些是插件 ABI 的**纯形状面**：每个字段都有唯一消费方（前端信封 / LLM 工具 / 复合容器），折成一格必丢一条协议约束、降可见性跨不过 crate；设计见 [009-VDFS规范](../../docs/003-design/009-VDFS规范.md "009-VDFS规范") §2.1 / §6。基线钉到实测 625，不留余量。
+// core-shape-allow structFields:  一动作一模块收口（DE-061 §2）把动作形状从通用信封与插件私有处搬进契约层，净 +16 格，**全是搬迁、零新增业务数据面**。逐条：通用 `vdfs.action` 信封退役 −6（`vdfs_action::Request{action,payload}` 2 格拆进各动作模块、`vdfs_action::Response{action,ok,message,data}` 4 格去掉回显的 `action` 后由 `action::Outcome{ok,message,data}` 3 格统一承载）；`RoomNotice`(1) 拆成 `chat_notify::Request{room_id}`(1) 与 `chat_room_deleted::Request{room_id}`(1)，与旧通知同一载荷、只是按事件分成两个动作；`chat_send` 的 `ImageUpload`(3)/`Request`(5: text/principal_id/images/quote/mentions)/`Response`(2: seq/id) 与 `chat_progress::Request`(4) 是从 chat 插件私有 `actions.rs` 的 `SendRequest`/`SendResponse`/`ImageUpload`/`ProgressRequest` **逐字搬入**（字段逐个一致，diff 可核），调用方 agent 与实现方 chat 从此共用一份形状；`plugin_registry::Request`(1: name) 与 `vdfs_export`/`vdfs_import`/`vdfs_test::Request`(各 1) 是信封动词升级为独立动作后各自持有的请求形状。每格此前都存在、且各有 ≥2 个真实消费方（见协议镜像别名与门面基线论证）；没有新增世界域名 / 端口名 / 事实名。设计见 [DE-061](../../docs/003-design/061-VAP规范.md "DE-061-VAP规范") §2：请求与回包形状都归契约层、provider 回包统一为 Outcome。基线钉到实测 641，不留余量。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 625, enumVariants: 249 }
+  : { structFields: 641, enumVariants: 249 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',
