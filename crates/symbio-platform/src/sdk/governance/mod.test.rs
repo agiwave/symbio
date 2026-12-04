@@ -47,19 +47,22 @@ fn read_only_policy_is_rejected() {
 #[test]
 fn paired_policy_serves_both_sides() {
     let matrix = PermissionMatrix::new(vec![PrincipalPolicy::paired(
-        "agent/main",
+        crate::sdk::authz::PRINCIPAL_MAIN,
         vec![Capability::Reply, Capability::Reply],
         VisScope::ThreadPrivate,
     )])
     .expect("成对策略必过");
     assert_eq!(
-        matrix.grants_of("agent/main"),
+        matrix.grants_of(crate::sdk::authz::PRINCIPAL_MAIN),
         [Capability::Reply, Capability::Reply]
     );
-    assert_eq!(matrix.sees_of("agent/main"), Some(VisScope::ThreadPrivate));
-    assert!(matrix.can_write("agent/main", Capability::Reply));
+    assert_eq!(
+        matrix.sees_of(crate::sdk::authz::PRINCIPAL_MAIN),
+        Some(VisScope::ThreadPrivate)
+    );
+    assert!(matrix.can_write(crate::sdk::authz::PRINCIPAL_MAIN, Capability::Reply));
     assert!(
-        !matrix.can_write("agent/main", Capability::AssignWork),
+        !matrix.can_write(crate::sdk::authz::PRINCIPAL_MAIN, Capability::AssignWork),
         "未持有的能力必拒"
     );
 }
@@ -68,16 +71,24 @@ fn paired_policy_serves_both_sides() {
 #[test]
 fn unknown_principal_is_fail_closed() {
     let matrix = PermissionMatrix::new(vec![PrincipalPolicy::paired(
-        "agent/main",
+        crate::sdk::authz::PRINCIPAL_MAIN,
         vec![Capability::Reply],
         VisScope::Public,
     )])
     .expect("成对策略必过");
     assert!(!matrix.can_write("agent/ghost", Capability::Reply));
     assert_eq!(matrix.sees_of("agent/ghost"), None);
-    assert!(!matrix.can_see("agent/ghost", "agent/main", VisScope::Shared));
+    assert!(!matrix.can_see(
+        "agent/ghost",
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::Shared
+    ));
     // Public 是唯一例外：它的语义就是任何人可见。
-    assert!(matrix.can_see("agent/ghost", "agent/main", VisScope::Public));
+    assert!(matrix.can_see(
+        "agent/ghost",
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::Public
+    ));
 }
 
 /// C10：`vis_scope` 的缺省值是 `thread_private`（默认隔离是缺省值，不是配置项）。
@@ -91,24 +102,40 @@ fn vis_scope_defaults_to_thread_private() {
 fn thread_private_yields_zero_out_of_bounds_reads() {
     let matrix = PermissionMatrix::new(vec![
         PrincipalPolicy::paired(
-            "agent/main",
+            crate::sdk::authz::PRINCIPAL_MAIN,
             vec![Capability::Reply],
             VisScope::ThreadPrivate,
         ),
         PrincipalPolicy::paired(
-            "agent/worker",
+            crate::sdk::authz::PRINCIPAL_WORKER,
             vec![Capability::ProduceArtifact],
             VisScope::ThreadPrivate,
         ),
     ])
     .expect("成对策略必过");
     // 别人的 thread_private 内容：worker 看不到 main 的，main 也看不到 worker 的。
-    assert!(!matrix.can_see("agent/worker", "agent/main", VisScope::ThreadPrivate));
-    assert!(!matrix.can_see("agent/main", "agent/worker", VisScope::ThreadPrivate));
+    assert!(!matrix.can_see(
+        crate::sdk::authz::PRINCIPAL_WORKER,
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::ThreadPrivate
+    ));
+    assert!(!matrix.can_see(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        crate::sdk::authz::PRINCIPAL_WORKER,
+        VisScope::ThreadPrivate
+    ));
     // 本人可见。
-    assert!(matrix.can_see("agent/main", "agent/main", VisScope::ThreadPrivate));
+    assert!(matrix.can_see(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::ThreadPrivate
+    ));
     // 提权必须显式：shared 对矩阵内主体开放。
-    assert!(matrix.can_see("agent/worker", "agent/main", VisScope::Shared));
+    assert!(matrix.can_see(
+        crate::sdk::authz::PRINCIPAL_WORKER,
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        VisScope::Shared
+    ));
 }
 
 /// `from_names`（授权表构造面）：能力**名** → 枚举的闭集翻译，成功时照样过成对性。
@@ -119,16 +146,19 @@ fn thread_private_yields_zero_out_of_bounds_reads() {
 #[test]
 fn from_names_translates_a_name_table_into_a_paired_matrix() {
     let matrix = PermissionMatrix::from_names(&[(
-        "agent/main",
+        crate::sdk::authz::PRINCIPAL_MAIN,
         &["reply", "reply"],
         VisScope::ThreadPrivate,
     )])
     .expect("认得出的能力名必过");
     assert_eq!(
-        matrix.grants_of("agent/main"),
+        matrix.grants_of(crate::sdk::authz::PRINCIPAL_MAIN),
         [Capability::Reply, Capability::Reply]
     );
-    assert_eq!(matrix.sees_of("agent/main"), Some(VisScope::ThreadPrivate));
+    assert_eq!(
+        matrix.sees_of(crate::sdk::authz::PRINCIPAL_MAIN),
+        Some(VisScope::ThreadPrivate)
+    );
     // 闭集之外的行不复存在 ⇒ 未知主体照旧 fail-closed。
     assert!(!matrix.can_write("agent/ghost", Capability::Reply));
 }
@@ -140,30 +170,46 @@ fn from_names_translates_a_name_table_into_a_paired_matrix() {
 /// 「表本身不合法」，于是宿主降级空矩阵 + 告警（`crate::sdk::authz::production_matrix`）。
 #[test]
 fn a_name_outside_the_closed_set_refuses_construction() {
-    let err =
-        PermissionMatrix::from_names(&[("agent/main", &["reply.fisrt"], VisScope::ThreadPrivate)])
-            .expect_err("拼写错误必须拒绝整体构造");
+    let err = PermissionMatrix::from_names(&[(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        &["reply.fisrt"],
+        VisScope::ThreadPrivate,
+    )])
+    .expect_err("拼写错误必须拒绝整体构造");
     let text = err.to_string();
     assert!(text.contains("reply.fisrt"), "错误要点名那个能力：{text}");
-    assert!(text.contains("agent/main"), "错误要点名那一行：{text}");
+    assert!(
+        text.contains(crate::sdk::authz::PRINCIPAL_MAIN),
+        "错误要点名那一行：{text}"
+    );
 }
 
 /// `can_reply`：只问**一个**能力（`reply`），不再按轮次位置分叉。
 #[test]
 fn can_reply_reads_the_single_reply_capability() {
     // 持 `reply` ⇒ 放行；不持 ⇒ 拒（证明判的是能力，不是恒真）。
-    let holder = PermissionMatrix::from_names(&[("agent/main", &["reply"], VisScope::default())])
-        .expect("成对策略必过");
-    assert!(holder.can_reply("agent/main"));
+    let holder = PermissionMatrix::from_names(&[(
+        crate::sdk::authz::PRINCIPAL_MAIN,
+        &["reply"],
+        VisScope::default(),
+    )])
+    .expect("成对策略必过");
+    assert!(holder.can_reply(crate::sdk::authz::PRINCIPAL_MAIN));
 
-    let speaker_less =
-        PermissionMatrix::from_names(&[("agent/worker", &["define.work"], VisScope::default())])
-            .expect("成对策略必过");
-    assert!(!speaker_less.can_reply("agent/worker"), "不持 reply");
+    let speaker_less = PermissionMatrix::from_names(&[(
+        crate::sdk::authz::PRINCIPAL_WORKER,
+        &["define.work"],
+        VisScope::default(),
+    )])
+    .expect("成对策略必过");
+    assert!(
+        !speaker_less.can_reply(crate::sdk::authz::PRINCIPAL_WORKER),
+        "不持 reply"
+    );
 
     // 空矩阵（表构造失败时的降级兜底）⇒ 一概拒绝；未知主体 ⇒ fail-closed。
     let deny_all = PermissionMatrix::from_names(&[]).expect("空表无主体可校验");
-    assert!(!deny_all.can_reply("agent/main"));
+    assert!(!deny_all.can_reply(crate::sdk::authz::PRINCIPAL_MAIN));
     assert!(!holder.can_reply("agent/ghost"));
 }
 
@@ -176,7 +222,7 @@ fn foreign_principal_reads_nothing_from_a_private_thread() {
 
     let matrix = PermissionMatrix::new(vec![
         PrincipalPolicy::paired(
-            "agent/main",
+            crate::sdk::authz::PRINCIPAL_MAIN,
             vec![Capability::Reply],
             VisScope::ThreadPrivate,
         ),
@@ -205,7 +251,7 @@ fn foreign_principal_reads_nothing_from_a_private_thread() {
                 EVENT_CHAT_ASSISTANT_FINAL,
                 Entity::Scope,
                 crate::sdk::event::Verb::Closed,
-                "agent/main",
+                crate::sdk::authz::PRINCIPAL_MAIN,
             )
             .with_produced_by(0),
         )
@@ -222,7 +268,13 @@ fn foreign_principal_reads_nothing_from_a_private_thread() {
     // 实体落地——user 发言的共享归属是 thread 的属性，不是 author 的）。
     let own: Vec<_> = snapshot
         .iter()
-        .filter(|e| matrix.can_see("agent/main", &e.actor, VisScope::ThreadPrivate))
+        .filter(|e| {
+            matrix.can_see(
+                crate::sdk::authz::PRINCIPAL_MAIN,
+                &e.actor,
+                VisScope::ThreadPrivate,
+            )
+        })
         .collect();
     assert_eq!(own.len(), 1, "main 可见自己的 final；user 消息归 user");
     assert_eq!(own[0].kind, EVENT_CHAT_ASSISTANT_FINAL);
@@ -336,34 +388,37 @@ fn grants_overlay_supports_the_revoke_restore_revoke_loop() {
 
     let overlay = GrantsOverlay::fold([]);
     assert!(
-        !overlay.is_revoked("agent/main", "assign.work"),
+        !overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"),
         "空覆盖层 = 什么都没收回（表本身是权威，覆盖层只答减法）"
     );
 
-    let overlay = GrantsOverlay::fold([revoke("agent/main")]);
-    assert!(overlay.is_revoked("agent/main", "assign.work"));
+    let overlay = GrantsOverlay::fold([revoke(crate::sdk::authz::PRINCIPAL_MAIN)]);
+    assert!(overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"));
     assert!(
-        !overlay.is_revoked("agent/market", "assign.work"),
+        !overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MARKET, "assign.work"),
         "撤销按 (主体, 能力) 精确命中，不波及别的主体"
     );
     assert!(
-        !overlay.is_revoked("agent/main", "reply"),
+        !overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "reply"),
         "也不波及同一主体的别的能力——淘汰只收回 assign.work"
     );
 
-    let overlay = GrantsOverlay::fold([revoke("agent/main"), restore("agent/main")]);
+    let overlay = GrantsOverlay::fold([
+        revoke(crate::sdk::authz::PRINCIPAL_MAIN),
+        restore(crate::sdk::authz::PRINCIPAL_MAIN),
+    ]);
     assert!(
-        !overlay.is_revoked("agent/main", "assign.work"),
+        !overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"),
         "恢复是撤销的逆操作（申诉成立 ⇒ 重新可委派）"
     );
 
     let overlay = GrantsOverlay::fold([
-        revoke("agent/main"),
-        restore("agent/main"),
-        revoke("agent/main"),
+        revoke(crate::sdk::authz::PRINCIPAL_MAIN),
+        restore(crate::sdk::authz::PRINCIPAL_MAIN),
+        revoke(crate::sdk::authz::PRINCIPAL_MAIN),
     ]);
     assert!(
-        overlay.is_revoked("agent/main", "assign.work"),
+        overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"),
         "恢复之后再违约 ⇒ 再淘汰（last-wins，不是一次性事件）"
     );
 }
@@ -378,18 +433,18 @@ fn overlay_revokes_on_an_unrecognizable_query_name() {
     // 空覆盖层（表是权威、覆盖层只答减法）：认得出的查询名照旧答「未收回」，
     // 认不出的查询名按已收回判。
     let overlay = GrantsOverlay::fold([]);
-    assert!(!overlay.is_revoked("agent/main", "reply"));
+    assert!(!overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "reply"));
     assert!(
-        overlay.is_revoked("agent/main", "reply.fisrt"),
+        overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "reply.fisrt"),
         "认不出的查询名必须按已收回判（fail-closed）"
     );
     // 流水里只有恢复也一样：认不出的查询名无格可查，仍按已收回判。
     let overlay = GrantsOverlay::fold([GrantsChange::Restore {
-        principal: "agent/main".to_string(),
+        principal: crate::sdk::authz::PRINCIPAL_MAIN.to_string(),
         capability: "assign.work".to_string(),
     }]);
-    assert!(overlay.is_revoked("agent/main", "assign.wrok"));
-    assert!(!overlay.is_revoked("agent/main", "assign.work"));
+    assert!(overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.wrok"));
+    assert!(!overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"));
 }
 
 /// 变更流水里的**收回**项带认不出的能力名 ⇒ 该主体对**任何**能力查询都按已收回判
@@ -403,33 +458,33 @@ fn overlay_revokes_on_an_unrecognizable_query_name() {
 #[test]
 fn a_typoed_revoke_revokes_the_whole_principal() {
     let typoed_revoke = || GrantsChange::Revoke {
-        principal: "agent/main".to_string(),
+        principal: crate::sdk::authz::PRINCIPAL_MAIN.to_string(),
         capability: "assign.wrok".to_string(),
     };
 
     // 该主体的任何能力查询——认得出的名字也一样——都按已收回判。
     let overlay = GrantsOverlay::fold([typoed_revoke()]);
     assert!(
-        overlay.is_revoked("agent/main", "assign.work"),
+        overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"),
         "笔误的收回对该主体整体生效，不是只对那一格"
     );
     assert!(
-        overlay.is_revoked("agent/main", "reply"),
+        overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "reply"),
         "任何能力查询都按已收回判"
     );
     // 只波及那一个主体：别人的查询照旧按流水答。
-    assert!(!overlay.is_revoked("agent/market", "assign.work"));
+    assert!(!overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MARKET, "assign.work"));
 
     // 同名 `Restore` 也不能解除（读法见文档注释）。
     let overlay = GrantsOverlay::fold([
         typoed_revoke(),
         GrantsChange::Restore {
-            principal: "agent/main".to_string(),
+            principal: crate::sdk::authz::PRINCIPAL_MAIN.to_string(),
             capability: "assign.wrok".to_string(),
         },
     ]);
     assert!(
-        overlay.is_revoked("agent/main", "assign.work"),
+        overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"),
         "同名恢复不解除整体收回"
     );
 
@@ -437,11 +492,11 @@ fn a_typoed_revoke_revokes_the_whole_principal() {
     let overlay = GrantsOverlay::fold([
         typoed_revoke(),
         GrantsChange::Restore {
-            principal: "agent/main".to_string(),
+            principal: crate::sdk::authz::PRINCIPAL_MAIN.to_string(),
             capability: "assign.work".to_string(),
         },
     ]);
-    assert!(overlay.is_revoked("agent/main", "assign.work"));
+    assert!(overlay.is_revoked(crate::sdk::authz::PRINCIPAL_MAIN, "assign.work"));
 }
 
 /// 载荷读数的**唯一取值口**（⑧）：三处复写的那一段现在只有一份。

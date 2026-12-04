@@ -47,7 +47,13 @@ fn join_addr_carries_the_absolute_anchor() {
 
 #[test]
 fn vap_scheme_is_stripped_only_when_present() {
-    assert_eq!(strip_vap_scheme("vap://agent/assistant"), "agent/assistant");
+    assert_eq!(
+        strip_vap_scheme(&crate::sdk::vdfs::join_addr(
+            crate::sdk::vdfs::address::VAP_SCHEME,
+            "agent/assistant"
+        )),
+        "agent/assistant"
+    );
     assert_eq!(strip_vap_scheme("/VAP://agent"), "agent");
     assert_eq!(strip_vap_scheme("agent/assistant"), "agent/assistant");
     assert_eq!(strip_vap_scheme("/docs"), "docs");

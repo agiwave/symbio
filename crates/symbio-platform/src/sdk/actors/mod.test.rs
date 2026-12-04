@@ -26,7 +26,7 @@ use crate::sdk::test_fixtures::{
 
 #[test]
 fn trivial_spec_is_the_s01_baseline() {
-    let spec = trivial_actor_spec("agent/main");
+    let spec = trivial_actor_spec(crate::sdk::authz::PRINCIPAL_MAIN);
     assert_eq!(
         spec.pattern,
         Pattern::Decider,
@@ -251,7 +251,7 @@ fn rehearse_turn(utterance: &str, reply: Option<&str>) -> (EventStore, Result<u6
                         EVENT_CHAT_ASSISTANT_FINAL,
                         Entity::Scope,
                         Verb::Closed,
-                        "agent/main",
+                        crate::sdk::authz::PRINCIPAL_MAIN,
                     )
                     .with_produced_by(seq.value())
                     .with_payload(serde_json::json!({ "text": reply })),
@@ -268,7 +268,7 @@ fn rehearse_turn(utterance: &str, reply: Option<&str>) -> (EventStore, Result<u6
                         EVENT_CHAT_ASSISTANT_FALLBACK,
                         Entity::Scope,
                         Verb::Closed,
-                        "agent/main",
+                        crate::sdk::authz::PRINCIPAL_MAIN,
                     )
                     .with_produced_by(seq.value())
                     .with_payload(serde_json::json!({ "text": "抱歉，我暂时答不上来。" })),
@@ -338,7 +338,7 @@ fn memory_event_without_provenance_is_caught() {
             MEMORY_ENCODED,
             Entity::Memory,
             Verb::Opened,
-            "agent/main",
+            crate::sdk::authz::PRINCIPAL_MAIN,
         )
     };
     let bad = crate::sdk::invariants::produced_by_coverage(std::slice::from_ref(&bare));
@@ -549,9 +549,9 @@ fn assert_task(store: &EventStore, id: &str, actor: &str) {
 #[test]
 fn cyclic_dependency_graph_is_rejected() {
     let store = EventStore::new();
-    open_task(&store, "a", &["c"], "agent/main");
-    open_task(&store, "b", &["a"], "agent/main");
-    open_task(&store, "c", &["b"], "agent/main");
+    open_task(&store, "a", &["c"], crate::sdk::authz::PRINCIPAL_MAIN);
+    open_task(&store, "b", &["a"], crate::sdk::authz::PRINCIPAL_MAIN);
+    open_task(&store, "c", &["b"], crate::sdk::authz::PRINCIPAL_MAIN);
     let bad = acyclic_deps(&store.range(crate::sdk::event::Seq::new(0)));
     assert_eq!(bad.len(), 3, "环上三个节点都要被点名：{bad:?}");
     assert!(bad[0].why.contains("依赖环"), "{}", bad[0].why);
@@ -562,9 +562,9 @@ fn cyclic_dependency_graph_is_rejected() {
 fn breaking_one_edge_makes_graph_pass() {
     let store = EventStore::new();
     // 同一张图，只去掉 c→b 这条边。
-    open_task(&store, "a", &["c"], "agent/main");
-    open_task(&store, "b", &["a"], "agent/main");
-    open_task(&store, "c", &[], "agent/main");
+    open_task(&store, "a", &["c"], crate::sdk::authz::PRINCIPAL_MAIN);
+    open_task(&store, "b", &["a"], crate::sdk::authz::PRINCIPAL_MAIN);
+    open_task(&store, "c", &[], crate::sdk::authz::PRINCIPAL_MAIN);
     let snapshot = store.range(crate::sdk::event::Seq::new(0));
     assert!(
         acyclic_deps(&snapshot).is_empty(),
@@ -577,7 +577,7 @@ fn breaking_one_edge_makes_graph_pass() {
 #[test]
 fn dangling_dependency_is_rejected() {
     let store = EventStore::new();
-    open_task(&store, "a", &["ghost"], "agent/main");
+    open_task(&store, "a", &["ghost"], crate::sdk::authz::PRINCIPAL_MAIN);
     let bad = acyclic_deps(&store.range(crate::sdk::event::Seq::new(0)));
     assert_eq!(bad.len(), 1, "{bad:?}");
     assert!(bad[0].why.contains("悬空"), "{}", bad[0].why);
@@ -601,12 +601,12 @@ fn self_verifier_is_rejected_at_construction() {
     // 反向：拆成两个主体 → 通过（验证者 ≠ 产出者）。
     let split = PermissionMatrix::new(vec![
         PrincipalPolicy::paired(
-            "agent/planner",
+            crate::sdk::authz::PRINCIPAL_PLANNER,
             vec![Capability::DefineWork],
             VisScope::ThreadPrivate,
         ),
         PrincipalPolicy::paired(
-            "agent/verifier",
+            crate::sdk::authz::PRINCIPAL_VERIFIER,
             vec![Capability::AssertVerification],
             VisScope::ThreadPrivate,
         ),
@@ -630,7 +630,7 @@ fn n_step_chain_terminates_within_rework_bound() {
             &store,
             &format!("t{i}"),
             &deps.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-            "agent/planner",
+            crate::sdk::authz::PRINCIPAL_PLANNER,
         );
     }
     for i in 0..n {
@@ -641,12 +641,16 @@ fn n_step_chain_terminates_within_rework_bound() {
                     TASK_PROGRESSED,
                     Entity::Task,
                     Verb::Progressed,
-                    "agent/main",
+                    crate::sdk::authz::PRINCIPAL_MAIN,
                 )
                 .with_payload(serde_json::json!({ "task_id": format!("t{i}") })),
             )
             .unwrap();
-        assert_task(&store, &format!("t{i}"), "agent/verifier");
+        assert_task(
+            &store,
+            &format!("t{i}"),
+            crate::sdk::authz::PRINCIPAL_VERIFIER,
+        );
     }
     let snapshot = store.range(crate::sdk::event::Seq::new(0));
     assert!(acyclic_deps(&snapshot).is_empty());

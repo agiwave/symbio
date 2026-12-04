@@ -6,17 +6,27 @@ use super::*;
 /// `kind` snake_case、`id` 原样、`title` 缺省不出现。
 #[test]
 fn principal_wire_shape_is_three_fields() {
-    let p = Principal::new(PrincipalKind::Tool, "vdfs/write").with_title("VDFS 写文件");
+    let p = Principal::new(
+        PrincipalKind::Tool,
+        crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE,
+    )
+    .with_title("VDFS 写文件");
     let v = serde_json::to_value(&p).unwrap();
     assert_eq!(v["kind"], serde_json::json!("tool"));
-    assert_eq!(v["id"], serde_json::json!("vdfs/write"));
+    assert_eq!(
+        v["id"],
+        serde_json::json!(crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE)
+    );
     assert_eq!(v["title"], serde_json::json!("VDFS 写文件"));
 
     // title=None 不出现——skip_serializing_if = "Option::is_none"。
-    let bare = Principal::new(PrincipalKind::Agent, "agent/main");
+    let bare = Principal::new(PrincipalKind::Agent, crate::sdk::authz::PRINCIPAL_MAIN);
     let v = serde_json::to_value(&bare).unwrap();
     assert_eq!(v["kind"], serde_json::json!("agent"));
-    assert_eq!(v["id"], serde_json::json!("agent/main"));
+    assert_eq!(
+        v["id"],
+        serde_json::json!(crate::sdk::authz::PRINCIPAL_MAIN)
+    );
     assert!(v.get("title").is_none(), "title=None 时不上 wire");
 }
 
@@ -54,52 +64,64 @@ fn is_agent_covers_only_agent_kind() {
 fn from_legacy_maps_all_known_shapes() {
     // 新形态：`<ns>/<name>`——agent 归 Agent，person 归 Person，vdfs/web/local 归 Tool，
     // system 归 System。
-    let p = Principal::from_legacy("agent/main");
+    let p = Principal::from_legacy(crate::sdk::authz::PRINCIPAL_MAIN);
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "agent/main");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_MAIN);
 
-    let p = Principal::from_legacy("person/local");
+    let p = Principal::from_legacy(crate::sdk::authz::PRINCIPAL_USER);
     assert_eq!(p.kind, PrincipalKind::Person);
-    assert_eq!(p.id, "person/local");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_USER);
 
-    let p = Principal::from_legacy("vdfs/write");
+    let p = Principal::from_legacy(crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE);
     assert_eq!(p.kind, PrincipalKind::Tool);
-    assert_eq!(p.id, "vdfs/write");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE);
 
-    let p = Principal::from_legacy("system/compactor");
+    let p = Principal::from_legacy(crate::sdk::vdfs::join_addr(
+        crate::sdk::vdfs::address::VAP_SCHEME,
+        "system/compactor",
+    ));
     assert_eq!(p.kind, PrincipalKind::System);
-    assert_eq!(p.id, "system/compactor");
+    assert_eq!(
+        p.id,
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "system/compactor")
+    );
 
     // 旧形态 `agent:xxx` → `{Agent, agent/xxx}`（本机部署的 agent 都住在 agent 下）。
     let p = Principal::from_legacy("agent:main");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "agent/main");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_MAIN);
 
     let p = Principal::from_legacy("agent:worker");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "agent/worker");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_WORKER);
 
-    // 旧形态 `person:local` → `{Person, person:local}` 保留（namespace 段就是 person，
-    // 只是分隔符不同——从 legacy 走时不重解析，原样存 id 也不影响判据）。
+    // 旧形态 `person:local` → `{Person, person/local 的地址形态}`：分隔符归一到地址，
+    // 族属不变（读侧别名只做一次归一，不留第二形态）。
     let p = Principal::from_legacy("person:local");
     assert_eq!(p.kind, PrincipalKind::Person);
-    assert_eq!(p.id, "person:local");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_USER);
 
-    // 旧形态 `tool:vdfs_write` → `{Tool, legacy/vdfs_write}`（未识别归属插件时的兜底 namespace）。
+    // 旧形态 `tool:vdfs_write` → `{Tool, legacy/vdfs_write 的地址形态}`（未识别归属插件时的兜底 namespace）。
     let p = Principal::from_legacy("tool:vdfs_write");
     assert_eq!(p.kind, PrincipalKind::Tool);
-    assert_eq!(p.id, "legacy/vdfs_write");
+    assert_eq!(
+        p.id,
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "legacy/vdfs_write")
+    );
 
     // 裸字面量 `user` → Person + `person/local`（今天的会话属主）。
     let p = Principal::from_legacy("user");
     assert_eq!(p.kind, PrincipalKind::Person);
-    assert_eq!(p.id, "person/local");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_USER);
 
     // 完全裸的名字（无冒号无斜杠）——兜底当作 agent 挂 agent 下；授权表按 id 精确判，
     // 未登记 ⇒ fail-closed，kind 猜宽不放大权限面。
     let p = Principal::from_legacy("reviewer");
     assert_eq!(p.kind, PrincipalKind::Agent);
-    assert_eq!(p.id, "agent/reviewer");
+    assert_eq!(
+        p.id,
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/reviewer")
+    );
 }
 
 /// `from_legacy` **可幂等**——已经是新形态的 id 再喂一次得到同一 Principal（读侧
@@ -107,16 +129,16 @@ fn from_legacy_maps_all_known_shapes() {
 #[test]
 fn from_legacy_is_idempotent_on_new_shape() {
     for id in [
-        "agent/main",
-        "person/local",
-        "vdfs/write",
-        "system/compactor",
+        crate::sdk::authz::PRINCIPAL_MAIN.to_string(),
+        crate::sdk::authz::PRINCIPAL_USER.to_string(),
+        crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE.to_string(),
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "system/compactor"),
         // `tool_principal` 合成的三个 namespace 都要读回 Tool 族
-        "legacy/todo_write",
-        "mcp/mockserv/echo",
-        "agent/run",
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "legacy/todo_write"),
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "mcp/mockserv/echo"),
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/run"),
     ] {
-        let p1 = Principal::from_legacy(id);
+        let p1 = Principal::from_legacy(&id);
         let p2 = Principal::from_legacy(&p1.id);
         assert_eq!(p1, p2, "from_legacy({id}) 应幂等");
     }
@@ -128,44 +150,59 @@ fn tool_principal_maps_wire_tool_names() {
     // 首段是归属插件 ⇒ `ns/其余`，与 authz 登记的主体行逐一对齐
     let p = Principal::tool_principal("vdfs_write");
     assert_eq!(p.kind, PrincipalKind::Tool);
-    assert_eq!(p.id, "vdfs/write");
-    assert_eq!(Principal::tool_principal("web_fetch").id, "web/fetch");
+    assert_eq!(p.id, crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE);
+    assert_eq!(
+        Principal::tool_principal("web_fetch").id,
+        crate::sdk::authz::PRINCIPAL_TOOL_WEB_FETCH
+    );
     assert_eq!(
         Principal::tool_principal("local_content_search").id,
-        "local/content_search"
+        crate::sdk::authz::PRINCIPAL_TOOL_CONTENT_SEARCH
     );
-    assert_eq!(Principal::tool_principal("agent_run").id, "agent/run");
+    assert_eq!(
+        Principal::tool_principal("agent_run").id,
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/run")
+    );
 
     // 限定名原样（含 MCP 的斜杠形态）
     assert_eq!(
         Principal::tool_principal("local/todo_write").id,
-        "local/todo_write"
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "local/todo_write")
     );
     assert_eq!(
         Principal::tool_principal("mcp/github/create_issue").id,
-        "mcp/github/create_issue"
+        crate::sdk::vdfs::join_addr(
+            crate::sdk::vdfs::address::VAP_SCHEME,
+            "mcp/github/create_issue"
+        )
     );
 
     // MCP 双下划线拼接名 ⇒ `mcp/server/tool`
     assert_eq!(
         Principal::tool_principal("mcp__mockserv__echo").id,
-        "mcp/mockserv/echo"
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "mcp/mockserv/echo")
     );
 
     // 只名历史工具 ⇒ legacy 兜底段，族不变
     assert_eq!(
         Principal::tool_principal("todo_write").id,
-        "legacy/todo_write"
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "legacy/todo_write")
     );
     assert_eq!(
         Principal::tool_principal("context_compact").id,
-        "legacy/context_compact"
+        crate::sdk::vdfs::join_addr(
+            crate::sdk::vdfs::address::VAP_SCHEME,
+            "legacy/context_compact"
+        )
     );
-    assert_eq!(Principal::tool_principal("").id, "legacy/unknown");
+    assert_eq!(
+        Principal::tool_principal("").id,
+        crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "legacy/unknown")
+    );
     assert_eq!(Principal::tool_principal("  ").kind, PrincipalKind::Tool);
 }
 
-/// **工具命名空间是部署事实，不是写死的匹配臂**（DE-025 ）。
+/// **工具命名空间是部署事实，不是写死的匹配分支**（DE-025 ）。
 ///
 /// 登记表 `TOOL_NAMESPACES` 由各插件 `PLUGIN.yml` 的 `tool_namespace:` 生成：
 /// 加一个带工具的插件 = 在自己目录里写一行，这里的判据证明那条声明真的生效
@@ -183,7 +220,10 @@ fn every_declared_tool_namespace_round_trips() {
         let p = Principal::tool_principal(&format!("{ns}_do_thing"));
         assert_eq!(
             p.id,
-            format!("{ns}/do_thing"),
+            crate::sdk::vdfs::join_addr(
+                crate::sdk::vdfs::address::VAP_SCHEME,
+                &format!("{ns}/do_thing")
+            ),
             "登记过的命名空间必须合成 <ns>/<tool>"
         );
         assert_eq!(p.kind, PrincipalKind::Tool);
@@ -195,7 +235,10 @@ fn every_declared_tool_namespace_round_trips() {
     }
     assert_eq!(
         Principal::tool_principal("unknown_ns_do_thing").id,
-        "legacy/unknown_ns_do_thing",
+        crate::sdk::vdfs::join_addr(
+            crate::sdk::vdfs::address::VAP_SCHEME,
+            "legacy/unknown_ns_do_thing"
+        ),
         "未声明的插件落 legacy/：缺省要看得见，不能变成一个没人能判的地址"
     );
 }
