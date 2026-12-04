@@ -42,12 +42,9 @@
 
 use std::sync::Arc;
 use symbio_platform::kernel::capability::Registry;
-use symbio_platform::kernel::plugin::{
-    Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-};
+use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_platform::sdk::capability::{capability_init_error_bucket, CAPABILITY_ERRORS};
 use symbio_plugin_api::collectors::new_registry;
-use symbio_plugin_api::AgentScope;
 use symbio_plugin_api::OPTION_VISITOR;
 use symbio_plugin_api::{TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS};
 
@@ -96,14 +93,9 @@ pub async fn collect_capabilities(
     );
     traverse_ctx.set(symbio_plugin_api::port::PORT_BINDINGS, bindings.clone());
     capability_init_error_bucket(&traverse_ctx);
-    // Agent 权限作用域槽：子智能体插件在 traverse 里发布（它是唯一能把
-    // `agent_id` 解析成一份声明的地方），收集结束后由本函数把同一个 `Arc` 挂回
-    // 调用方 ctx——工具执行期从那里读。与错误桶同一条路：容器对每个子插件各
-    // fork 一份，插件写在自己那份上，收集方与兄弟都看不见，只能靠**共享的可变槽**。
-    symbio_platform::sdk::agent::agent_perms_init_slot(&traverse_ctx);
     // 沙箱句柄共享槽：sandbox 插件在 traverse 里发布引擎，会话在这里建槽、
     // 收集结束后把同一个 Arc 挂回轮 ctx——工具执行期据此取句柄调 intercept / permits。
-    // 与 AGENT_PERMS 同一条路：容器对每个子插件各 fork 一份，靠共享槽跨 fork 交换句柄。
+    // 容器对每个子插件各 fork 一份，靠共享槽跨 fork 交换句柄。
     symbio_plugin_api::sandbox_init_slot(&traverse_ctx);
 
     if let Err(e) = parent
@@ -123,11 +115,6 @@ pub async fn collect_capabilities(
     if let Some(bucket) = traverse_ctx.get(CAPABILITY_ERRORS) {
         ctx.set(CAPABILITY_ERRORS, bucket);
     }
-    // 权限作用域同理（同一个 Arc，不复制内容）：没有发布 = 本会话没选中 Agent，
-    // 工具侧按宿主态处理。
-    if let Some(slot) = traverse_ctx.get(symbio_plugin_api::AGENT_PERMS) {
-        ctx.set(symbio_plugin_api::AGENT_PERMS, slot);
-    }
     // 沙箱句柄同理（同一个 `Arc`）：没发布 = 本会话没装沙箱插件，消费方全放行降级。
     if let Some(slot) = traverse_ctx.get(symbio_plugin_api::SANDBOX) {
         ctx.set(symbio_plugin_api::SANDBOX, slot);
@@ -140,24 +127,6 @@ pub async fn collect_capabilities(
     // 同一条 traverse 通路）；本插件的职责止于收集能力表。
 
     manager
-}
-
-/// 取出本轮生效的 Agent 权限作用域（如果某个插件发布了它）。
-///
-/// 智能体目录的 owner 插件退场后，**没有任何插件再发布作用域**——会话仍可绑定
-/// `metadata.agent_id`（选项栏 / 子会话委托用它做身份与展示），但权限回落到宿主态。
-/// 因此这里以「发布者缺席」为正常路径：发布到了就校验 id 一致，没发布就不设闸。
-pub(crate) fn require_agent_scope(
-    bound: Option<&str>,
-    published: Option<AgentScope>,
-) -> Result<Option<AgentScope>, PluginError> {
-    match (bound, published) {
-        (Some(id), Some(scope)) if scope.id != id => Err(PluginError::InternalError(format!(
-            "会话绑定智能体 {id}，但能力收集期发布的是 {}；拒绝错配作用域",
-            scope.id
-        ))),
-        (_, published) => Ok(published),
-    }
 }
 
 // 错误通道（CapabilityError / CAPABILITY_ERRORS / capability_report_error / capability_take_errors）

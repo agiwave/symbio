@@ -553,7 +553,10 @@ fn supervisor_routes_only_existing_agent_scope() {
     .expect("supervisor");
 
     let agent_call = PluginMessageWire {
-        metadata: json!({ "path": "agent/consume", "agent_id": agent_id }),
+        metadata: json!({
+            "path": "agent/consume",
+            "agent_uri": symbio_providers::agent::agent_uri(agent_id)
+        }),
         payload: json!({}),
     };
     assert_eq!(

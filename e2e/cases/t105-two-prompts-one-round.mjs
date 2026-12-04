@@ -27,6 +27,7 @@ import './_selfrun.mjs';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -228,7 +229,7 @@ export default defineCase(
           card1.id,
           'answer',
           { answer: ANSWER_1, mode: 'interactive' },
-          { agent_id: AID },
+          { agent_uri: agentUri(AID) },
         );
         assert(
           inv1.status === 200 && inv1.body?.data?.ok === true,
@@ -345,7 +346,7 @@ export default defineCase(
           card2.id,
           'answer',
           { answer: ANSWER_2, mode: 'interactive' },
-          { agent_id: AID },
+          { agent_uri: agentUri(AID) },
         );
         assert(
           inv2.status === 200 && inv2.body?.data?.ok === true,

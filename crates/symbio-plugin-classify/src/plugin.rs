@@ -140,7 +140,7 @@ impl ClassifyPlugin {
                 symbio_plugin_api::plugin_info!(
                     "classify",
                     "[Classify] 规则短路命中（agent={}, reason={}）",
-                    req.agent_id,
+                    req.principal,
                     reason
                 );
                 return DecideOutcome::Decided {

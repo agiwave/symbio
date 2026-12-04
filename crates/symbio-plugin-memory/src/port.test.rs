@@ -67,7 +67,7 @@ async fn run(events: Vec<Event>) -> (bool, Arc<Mutex<Vec<FactDraft>>>) {
         emit: PortFactEmit::new(Arc::new(Captured(captured.clone()))),
         ctx: None,
         subject: "memory:memory-consolidate:1".to_string(),
-        agent_id: "s-1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-1"),
         origin: None,
         scratch_dir: None,
         reader: Some(Arc::new(Snapshot(events))),

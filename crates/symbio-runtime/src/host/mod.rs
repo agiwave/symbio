@@ -101,11 +101,11 @@ impl Host {
     pub async fn drive(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        agent_id: &str,
+        agent_uri: &str,
         provider: Option<&str>,
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
-        let gathered = self.gather(base, agent_id, provider).await?;
+        let gathered = self.gather(base, agent_uri, provider).await?;
         // 主体就是地址：主体格（`AGENT_PRINCIPAL`）里原样存着它。格缺席时取本次驱动
         // 的智能体地址（`AGENT_KEY` 的 `addr()`）——不解段、不拼 `agent/`，那两件事
         // 归 agent 域。
@@ -144,7 +144,8 @@ impl Host {
             // 出口由装配层按**本部署根**交来（会话插件给真实转写句柄，
             // 内部请求显式静默）；宿主不再写死静默。
             sink,
-            agent_id: agent_id.to_string(),
+            // 会话身份就是主体地址：执行体读这一格时不解段、不拼接。
+            principal: principal.clone(),
             source,
         };
         let support: Arc<dyn DriveSupport> = Arc::new(HostDriveSupport {
@@ -155,7 +156,7 @@ impl Host {
             source: Arc::clone(&self.source),
             executors: gathered.executors,
             sources: gathered.sources,
-            agent_id: agent_id.to_string(),
+            agent_uri: agent_uri.to_string(),
             provider: provider.map(str::to_string),
             principal,
             handles,
@@ -185,15 +186,15 @@ impl Host {
     async fn gather(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
-        agent_id: &str,
+        agent_uri: &str,
         provider: Option<&str>,
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
-        // 入站 base 可能只有 metadata 里的 id（没有宿主注入的会话作用域）：
+        // 入站 base 可能只有 metadata 里的会话地址（没有宿主注入的会话作用域）：
         // 这里补一个「只有地址、无存储视图」的身份，存储仍由下面的 attach 注入。
-        if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_id.trim().is_empty() {
-            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_id);
+        if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_uri.trim().is_empty() {
+            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_uri);
         }
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
@@ -305,9 +306,9 @@ struct HostDriveSupport {
     source: Arc<dyn FactSource>,
     executors: HashMap<String, Arc<dyn PortExecutor>>,
     sources: Vec<Arc<dyn DeclaredDebtSource>>,
-    agent_id: String,
+    agent_uri: String,
     provider: Option<String>,
-    /// 本会话主体（开面时从 `agent_id` 解析，随债表请求下传）。
+    /// 本会话主体（**主体地址**，随债表请求下传）。
     principal: String,
     /// 交给执行体的不透明句柄束（宿主装配，环原样转交）。
     handles: PortExecHandles,
@@ -415,7 +416,7 @@ impl DriveSupport for HostDriveSupport {
 
     fn rows(&self) -> Vec<DriveRow> {
         let request = DriveRequest {
-            agent_id: self.agent_id.clone(),
+            agent_uri: self.agent_uri.clone(),
             provider: self.provider.clone(),
             principal: self.principal.clone(),
         };

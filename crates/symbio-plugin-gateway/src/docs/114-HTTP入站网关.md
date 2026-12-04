@@ -99,7 +99,7 @@ crates/symbio-plugin-gateway/src/
 - 会话地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
   NTFS 备用数据流；`message/<虚拟节点 ID>` 的末段允许 `round:` / `opening:` / `report:` 等
   节点身份冒号，它不是物理文件名。根名由运行期声明提供，入口不写字面量；
-- Model metadata 只保留 `path`、`trace_id` 与可选 `agent_id`，并固定记来源为
+- Model metadata 只保留 `path`、`trace_id` 与可选 `agent_uri`（值是会话地址），并固定记来源为
   `person/gateway`。`workdir`、`source_principal`、运行模式、provider、风险、沙箱与审批
   等字段全部剥离，不能借收件箱或 worker 上下文伪造执行参数；
 - Model 的 `event_bus/subscribe` 与 SSE 通道只转发会话地址域内的 VDFS 变更；系统握手与
@@ -143,7 +143,7 @@ crates/symbio-plugin-gateway/src/
 
 ```http
 POST /api/v1/invoke
-{ "metadata": { "path": "vdfs/read", "agent_id": "s_xxx", "trace_id": "..." },
+{ "metadata": { "path": "vdfs/read", "agent_uri": "<方案>://agent/s_xxx", "trace_id": "..." },
  "payload": { "path": "<根>/agent/s_xxx" } }
 ```
 
@@ -229,7 +229,7 @@ Authorization: Bearer <token>
    外部 Model 的会话域过滤由入口完成。
 
 外部 Model 按 §4.1 使用同一条公开聊天契约，但 watch 地址必须落在会话地址域内；若在
-订阅与 watch 的 metadata 都声明同一个 `agent_id`，实时帧进一步收窄到该会话。未声明时
+订阅与 watch 的 metadata 都声明同一个 `agent_uri`，实时帧进一步收窄到该会话。未声明时
 只保证不越过整个会话域，不能把它当作不同会话之间的授权隔离。Manager 客户端的 watch
 与订阅不受这层公开聊天限制。
 
@@ -238,11 +238,11 @@ Authorization: Bearer <token>
 → { "metadata": { "path": "event_bus/subscribe" }, "payload": {} }
 → { "metadata": { "path": "vdfs/watch" }, "payload": { "path": "<根>/agent/<id>" } }
 // 此后该连接逐帧下发 PluginFrame::Data：
-← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "agent_id": null,
+← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "principal": null,
  "data": { "path": "<根>/agent/<id>/message/m1", "data": { "id": "m1", "content": "第一" } } } } }
-← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "agent_id": null,
+← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "principal": null,
  "data": { "path": "<根>/agent/<id>/message/m1", "data": { "id": "m1", "delta": "第二" } } } } }
-← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "agent_id": null,
+← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "principal": null,
  "data": { "path": "<根>/agent/<id>", "data": { "…": "全量节点视图" } } } } } // 运行态：随载荷落定
 ```
 
@@ -281,14 +281,14 @@ GET /api/v1/health → { "ok": true }
 GET /api/v1/events
 Authorization: Bearer <token>
 → 200 text/event-stream
-data: {"type":"bus_event","data":{"kind":"vdfs","agent_id":null,"data":{"path":"<根>/agent/<id>/…"}}}
+data: {"type":"bus_event","data":{"kind":"vdfs","principal":null,"data":{"path":"<根>/agent/<id>/…"}}}
 
-data: {"type":"bus_event","data":{"kind":"system","agent_id":null,"data":{"event":"connected","connection_id":"…"}}}
+data: {"type":"bus_event","data":{"kind":"system","principal":null,"data":{"event":"connected","connection_id":"…"}}}
 ```
 
 = `event_bus/subscribe` 的**只读包装**，不新增信源、不新增帧形状：
 
-- 每条 `data:` 承载**总线信封原样**（`{type:"bus_event", data:{kind, agent_id, data}}`），
+- 每条 `data:` 承载**总线信封原样**（`{type:"bus_event", data:{kind, principal, data}}`），
   `kind` 由消费方自行分派；WS 客户端看到的是同一份东西，只是外层多包一层
   `{"Data": …}`。不写 `event:` 具名事件——那会让 `EventSource.onmessage` 收不到。
 - **要收到会话流仍需 `vdfs/watch`**（见 §5.3）：总线只是广播口，本端点不登记 watch、
@@ -381,11 +381,11 @@ wscat -c "ws://127.0.0.1:9231/api/v1/ws" -H "Authorization: Bearer $T"
 > {"metadata":{"path":"event_bus/subscribe"},"payload":{}}
 > {"metadata":{"path":"vdfs/watch"},"payload":{"path":"<根>/agent/s_xxx"}}
 
-# 4) 另开一条连接发消息（fire-and-forget；收件箱地址面，`agent_id` 由地址末段给）。
+# 4) 另开一条连接发消息（fire-and-forget；收件箱地址面，`agent_uri` 由地址给出）。
 # 需要重试语义时带 Idempotency-Key：同一把键的第二次投递回 409（见 §5.1.1）。
 curl -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuidgen)" \
  -X POST http://127.0.0.1:9231/api/v1/invoke \
- -d '{"metadata":{"path":"vdfs/write","agent_id":"s_xxx"},"payload":{"path":"<根>/agent/s_xxx/inbox","text":"你好"}}'
+ -d '{"metadata":{"path":"vdfs/write","agent_uri":"<方案>://agent/s_xxx"},"payload":{"path":"<根>/agent/s_xxx/inbox","text":"你好"}}'
 # → {"type":"Data","data":{...}}（受理即回；正文走第 3 步那条连接的变更帧）
 
 # 5) 回到订阅那条 wscat 窗口：应持续收到 kind=vdfs 的 bus_event 变更帧

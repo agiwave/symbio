@@ -11,6 +11,7 @@
 
 import { ROUTE_SANDBOX_GRANT } from '@/constants/routes.gen'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
+import { vdfsPrincipalAddr } from '@/schemas/vdfs'
 import { callPlugin } from './plugin'
 
 /** 授权清单（后端 `ApprovalGrants` 的线上形态：工具名 → 允许的最高风险档）。 */
@@ -52,6 +53,6 @@ export async function grantSandboxToolForever(
     ROUTE_SANDBOX_GRANT,
     body,
     30_000,
-    { agent_id: agentId, origin: 'sandbox-grant' },
+    { agent_uri: vdfsPrincipalAddr(agentId), origin: 'sandbox-grant' },
   )
 }

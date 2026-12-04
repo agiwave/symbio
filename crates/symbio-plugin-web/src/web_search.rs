@@ -1,8 +1,8 @@
 //! Web 搜索工具 —— 工具端口执行体（`PortExecutor`）
 
 use super::net_guard::{
-    agent_network_allowed, read_response_text, send_with_safe_redirects,
-    validate_upstream_http_url, OutboundBody, OutboundRequest, SandboxPolicy,
+    read_response_text, send_with_safe_redirects, validate_upstream_http_url, OutboundBody,
+    OutboundRequest, SandboxPolicy,
 };
 use super::web_config::WebConfig;
 use async_trait::async_trait;
@@ -95,7 +95,6 @@ struct JsonSearchRequest<'a> {
     max_results: usize,
     lr: Option<&'a str>,
     timeout_secs: u64,
-    agent_scope: Option<&'a symbio_plugin_api::AgentScope>,
     policy: SandboxPolicy<'a>,
     trusted_origin: Option<url::Origin>,
 }
@@ -118,7 +117,6 @@ impl WebSearchTool {
     async fn execute_inner(
         &self,
         args: &Value,
-        agent_scope: Option<&symbio_plugin_api::AgentScope>,
         sandbox: Option<&dyn SandboxFace>,
     ) -> PluginInvokeResponse<Value> {
         let query = args
@@ -179,7 +177,6 @@ impl WebSearchTool {
                 max_results,
                 lr: None,
                 timeout_secs,
-                agent_scope,
                 policy,
                 trusted_origin,
             })
@@ -204,7 +201,6 @@ impl WebSearchTool {
                 max_results,
                 lr: lr.as_deref(),
                 timeout_secs,
-                agent_scope,
                 policy,
                 trusted_origin,
             })
@@ -221,14 +217,7 @@ impl WebSearchTool {
 
         // 最后回退到 DuckDuckGo (HTML 抓取)
         match self
-            .search_duckduckgo(
-                &upstream,
-                max_results,
-                timeout_secs,
-                agent_scope,
-                policy,
-                trusted_origin,
-            )
+            .search_duckduckgo(&upstream, max_results, timeout_secs, policy, trusted_origin)
             .await
         {
             Ok(results) => Ok(json!({
@@ -247,7 +236,6 @@ impl WebSearchTool {
             api_key,
             max_results,
             timeout_secs,
-            agent_scope,
             policy,
             trusted_origin,
             ..
@@ -269,7 +257,7 @@ impl WebSearchTool {
             None,
             policy,
             trusted_origin,
-            |host| agent_network_allowed(host, agent_scope),
+            |_| Ok(()), // 上游地址由宿主配置决定，判据只有 ① scheme 与 ② SSRF
         )
         .await
         .map_err(|error| error.to_string())?;
@@ -309,7 +297,6 @@ impl WebSearchTool {
             max_results,
             lr,
             timeout_secs,
-            agent_scope,
             policy,
             trusted_origin,
         } = request;
@@ -333,7 +320,7 @@ impl WebSearchTool {
             None,
             policy,
             trusted_origin,
-            |host| agent_network_allowed(host, agent_scope),
+            |_| Ok(()), // 上游地址由宿主配置决定，判据只有 ① scheme 与 ② SSRF
         )
         .await
         .map_err(|error| error.to_string())?;
@@ -370,7 +357,6 @@ impl WebSearchTool {
         endpoint: &str,
         max_results: usize,
         timeout_secs: u64,
-        agent_scope: Option<&symbio_plugin_api::AgentScope>,
         policy: SandboxPolicy<'_>,
         trusted_origin: Option<url::Origin>,
     ) -> Result<Vec<Value>, String> {
@@ -386,7 +372,7 @@ impl WebSearchTool {
             Some("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
             policy,
             trusted_origin,
-            |host| agent_network_allowed(host, agent_scope),
+            |_| Ok(()), // 上游地址由宿主配置决定，判据只有 ① scheme 与 ② SSRF
         )
         .await
         .map_err(|error| error.to_string())?;
@@ -505,12 +491,11 @@ impl WebSearchTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let scope = symbio_plugin_api::agent_perms_of(ctx.as_ref());
         let sandbox = symbio_plugin_api::sandbox_of(ctx.as_ref());
         let timeout_secs = self.config.read().await.web_timeout;
         let data = tokio::time::timeout(
             Duration::from_secs(timeout_secs),
-            self.execute_inner(&args, scope.as_ref(), sandbox.as_deref()),
+            self.execute_inner(&args, sandbox.as_deref()),
         )
         .await
         .map_err(|_| {

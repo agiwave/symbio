@@ -71,8 +71,8 @@ use crate::kernel::chat::chat_node::ChatNode;
 /// `classify` 的入参：这一轮发生了什么
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecideRequest {
-    /// 会话 id（插件据此取自己的上下文；两个插件都不持有会话状态）
-    pub agent_id: String,
+    /// 会话主体（**主体地址**，插件据此取自己的上下文；两个插件都不持有会话状态）
+    pub principal: String,
     /// 用户这一轮说的话；无用户输入时为 `None`（如后台触发的判定）
     #[serde(default)]
     pub utterance: Option<String>,
@@ -156,8 +156,8 @@ pub struct DecisionPlan {
 /// 拥有同一份词表 ⇒ 词表只有一处。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParseVerdictRequest {
-    /// 会话 id（插件据此取自己的上下文）。
-    pub agent_id: String,
+    /// 会话主体（**主体地址**，插件据此取自己的上下文）。
+    pub principal: String,
     /// 分类器的应答正文（自由文本）。
     pub text: String,
 }
@@ -261,8 +261,8 @@ pub struct RunSnapshot {
 /// `compose` 的入参
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComposeRequest {
-    /// 会话 id
-    pub agent_id: String,
+    /// 会话主体（**主体地址**）。
+    pub principal: String,
     /// 上游判决结果 —— 措辞**执行**判决，不重新判决
     pub verdict: Verdict,
     /// **对话线**投影（与 [`DecideRequest::context`] 同一份规则、同一个函数）。

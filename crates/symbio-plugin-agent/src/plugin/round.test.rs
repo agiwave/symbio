@@ -22,8 +22,8 @@ use symbio_plugin_api::port::{
     PORT_BINDINGS,
 };
 use symbio_plugin_api::{
-    sandbox_publish, AgentScope, PluginDir, PluginInvokeRequestExt, SandboxFace, SandboxFact,
-    AGENT_KEY, AGENT_PERMS, CAPABILITY_VISITOR, SANDBOX,
+    sandbox_publish, PluginDir, PluginInvokeRequestExt, SandboxFace, SandboxFact, AGENT_KEY,
+    CAPABILITY_VISITOR, SANDBOX,
 };
 
 fn meta(name: &str) -> CapabilityMeta {
@@ -222,7 +222,6 @@ impl SandboxFace for TestSandbox {
 }
 
 struct RoundCollectingParent {
-    root: std::path::PathBuf,
     pass: AtomicUsize,
 }
 
@@ -254,15 +253,6 @@ impl Plugin for RoundCollectingParent {
                 let port = scoped_port_name(&ctx, &format!("round-{pass}"));
                 bindings.bind(&[port], "round-context-test", Some(Arc::new(DummyExecutor)));
             }
-            let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
-            if !agent_id.is_empty() {
-                AgentScope {
-                    id: agent_id,
-                    root: self.root.clone(),
-                    permissions: Default::default(),
-                }
-                .publish(&ctx);
-            }
             assert!(sandbox_publish(
                 &ctx,
                 Arc::new(TestSandbox { permitted: true })
@@ -287,7 +277,6 @@ fn context_plugin(
 async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     let dir = tempfile::tempdir().unwrap();
     let parent: Arc<dyn Plugin> = Arc::new(RoundCollectingParent {
-        root: dir.path().join("subagent").join("reviewer"),
         pass: AtomicUsize::new(0),
     });
     let p = context_plugin(dir.path(), Some(Arc::clone(&parent)));
@@ -305,14 +294,6 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     );
     base.set(PORT_BINDINGS, Arc::new(host_bindings));
 
-    let stale_scope = AgentScope {
-        id: "stale-agent".into(),
-        root: dir.path().join("stale-agent"),
-        permissions: Default::default(),
-    };
-    let stale_perms = Arc::new(OnceLock::new());
-    stale_perms.set(stale_scope.clone()).unwrap();
-    base.set(AGENT_PERMS, stale_perms.clone());
     let stale_sandbox = Arc::new(OnceLock::new());
     assert!(stale_sandbox
         .set(Arc::new(TestSandbox { permitted: false }) as Arc<dyn SandboxFace>)
@@ -337,26 +318,12 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     );
 
     for round in [&first.ctx, &second.ctx] {
-        assert_eq!(
-            symbio_plugin_api::agent_perms_of(round.as_ref())
-                .as_ref()
-                .map(|scope| scope.id.as_str()),
-            Some("round-context")
-        );
         assert!(
             symbio_plugin_api::sandbox_of(round.as_ref()).is_some_and(|face| face.permits(&[])),
             "每轮必须发布自己的沙箱句柄"
         );
     }
     assert_eq!(base.get(PORT_BINDINGS).unwrap().bound(), ["agent.subagent"]);
-    assert_eq!(
-        base.get(AGENT_PERMS)
-            .unwrap()
-            .get()
-            .map(|scope| scope.id.as_str()),
-        Some("stale-agent"),
-        "能力收集不得改写可信基底"
-    );
     assert!(
         !base.get(SANDBOX).unwrap().get().unwrap().permits(&[]),
         "可信基底上的旧槽不得被本轮替换"
@@ -365,15 +332,6 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     assert_eq!(
         *store.source_principal_cell(&agent.id).read().unwrap(),
         Some("remote:second".into())
-    );
-    assert_eq!(
-        store
-            .agent_scope_cell(&agent.id)
-            .read()
-            .unwrap()
-            .as_ref()
-            .map(|scope| scope.id.as_str()),
-        Some("round-context")
     );
 }
 

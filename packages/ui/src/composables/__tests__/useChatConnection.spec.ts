@@ -311,7 +311,8 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
     expect((w.opts as { ctx: Record<string, unknown> }).ctx).toEqual({
       workdir: '/work',
-      agent_id: 's1',
+      // 未引导根时 vdfsPrincipalAddr 退化为相对形态（可诊断降级）
+      agent_uri: '/agent/s1',
     })
     // 发言不再是协议路由
     expect(hoisted.actions).toHaveLength(0)
@@ -393,7 +394,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     expect(abortCall.action).toBe(VDFS_ACTION_ABORT)
     expect(clearCall.path).toBe(`${ADDR}/inbox`)
     expect(clearCall.action).toBe(VDFS_ACTION_CLEAR)
-    expect((abortCall.ctx as Record<string, unknown>).agent_id).toBe('s1')
+    expect((abortCall.ctx as Record<string, unknown>).agent_uri).toBe('/agent/s1')
     expect(c.isStopping.value).toBe(false)
     expect(c.stopNotice.value).toEqual({ tone: 'success', text: '已停止当前请求' })
   })
@@ -827,7 +828,7 @@ describe('switchBranch — 一个动作，不动运行态', () => {
     expect(a.path).toBe(`${ADDR}/message/t2`)
     expect(a.action).toBe(VDFS_ACTION_SWITCH_BRANCH)
     expect(a.payload).toEqual({ to: 't1' })
-    expect(a.ctx).toEqual({ workdir: '/work', agent_id: 's1' })
+    expect(a.ctx).toEqual({ workdir: '/work', agent_uri: '/agent/s1' })
   })
 
   it('不置 working / failed：换个读法不是跑了一轮', async () => {

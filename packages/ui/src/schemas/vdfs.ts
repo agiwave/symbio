@@ -754,6 +754,18 @@ export function vdfsAgentAddr(mountDir: string, agentId: string): string {
   return vdfsJoin(mountDir, agentId)
 }
 
+/**
+ * 会话**主体地址**：`<根>/agent/<id>`。
+ *
+ * 线上（请求 metadata 的 `agent_uri`）只认这一种形态——后端按它展开会话作用域、
+ * 校验地址一致性。族名 `agent` 与方案前缀都是协议事实：方案随根地址（运行期数据）
+ * 而来，族名是 agent 插件在地址空间里的归属段。挂载目录**不是**这里的输入：
+ * 子智能体空间的挂载各有一份，但主体地址永远走全局 agent 族。
+ */
+export function vdfsPrincipalAddr(agentId: string): string {
+  return vdfsJoin(vdfsJoin(vdfsRoot(), 'agent'), agentId)
+}
+
 /** 会话转写列表的地址：`<挂载目录>/<id>/<转写段>` */
 export function vdfsMessagesAddr(s: VdfsAgentScheme, agentId: string): string {
   return vdfsJoin(vdfsAgentAddr(s.mountDir, agentId), s.messagesSeg)

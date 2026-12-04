@@ -340,8 +340,8 @@ pub struct PortExecContext {
     /// 本次执行所服务的**触发事实标识**（`request` 事实的幂等键）：
     /// 同一批派发里的不同调用各有各的标识，可由执行体用作产物的命名基准。
     pub subject: String,
-    /// 会话身份（宿主原样交值）：执行体需要会话身份时读这一格，不读 `subject`。
-    pub agent_id: String,
+    /// 会话主体（**主体地址**，宿主原样交值）：执行体需要会话身份时读这一格，不读 `subject`。
+    pub principal: String,
     /// 产生方（归属序号）；`None` = 无归属。
     pub origin: Option<u64>,
     /// 工作目录（宿主为本轮准备的可写目录）；`None` = 无。
@@ -381,8 +381,8 @@ pub struct PortExecHandles {
     pub scratch_dir: Option<PathBuf>,
     /// 增量出口（宿主决定去向）。
     pub sink: ExecEventSink,
-    /// 会话身份（宿主原样交值；空串 = 无）。
-    pub agent_id: String,
+    /// 会话主体（**主体地址**，宿主原样交值；空串 = 无）。
+    pub principal: String,
     /// 入站来源主体（宿主原样交值；空串 = 本机用户发起 ⇒ 效果面回落会话身份）。
     pub source: String,
 }
@@ -393,7 +393,7 @@ impl Default for PortExecHandles {
             ctx: None,
             scratch_dir: None,
             sink: ExecEventSink::silent(),
-            agent_id: String::new(),
+            principal: String::new(),
             source: String::new(),
         }
     }

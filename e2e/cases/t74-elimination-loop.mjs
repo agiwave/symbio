@@ -32,6 +32,7 @@ import './_selfrun.mjs';
 // B 轮末的派生事实看到本地已有裁决 ⇒ 不再落第二条（幂等）。本用例从 B 的拒因与
 // 声誉列判这条复制事实已生效，不再直读 `source_seq` / `produced_by`。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -196,7 +197,7 @@ export default defineCase(
         );
 
         // 读数：A 的声誉（−2：两笔违约）与不变量为空。
-        const stats = await api.invoke('agent/stats', {}, { agent_id: A_SID });
+        const stats = await api.invoke('agent/stats', {}, { agent_uri: agentUri(A_SID) });
         assertEq(stats.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(stats.body)}）`);
         const data = stats.body?.data;
         assert(data, `响应应带 data 载荷（实际: ${JSON.stringify(stats.body)}）`);

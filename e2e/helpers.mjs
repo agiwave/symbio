@@ -1298,6 +1298,16 @@ export function trimAddr(path) {
  * `vap://agent`；普通根仍用 `/` 分隔。测试拿它拼地址后再与事件路径按字符串
  * 比较时，两边必须是同一个坐标系。
  */
+/**
+ * 会话主体地址（线上 `agent_uri` 字段的唯一合法值形态）：`vap://agent/<id>`。
+ *
+ * 线上没有裸 id——id 只在 agent 插件内部与存储目录上存在；e2e 从 id 到线上值
+ * 的换算统一走这里（与后端 `providers::agent::agent_uri` 同一条规则）。
+ */
+export function agentUri(aid) {
+  return `vap://agent/${aid}`
+}
+
 export function vdfsAddr(root, ...parts) {
   const rel = parts
     .join('/')

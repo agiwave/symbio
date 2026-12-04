@@ -20,7 +20,7 @@
 //! **值类型通用 ≠ 语义通用**：判据问的是「这个值说的是什么」，不是「它是哪种 Rust
 //! 类型」。一个 `String` 若只对某个域有意义（会话 id、沙箱 id、插件内的房间 id），
 //! 键就跟语义走，留在本域等于宣布「每个插件都该认识这个名词」——各插件于是分别判
-//! 它的形状、分别拼它的路径。已按此迁出的第四批：`agent_id` 归 providers 的
+//! 它的形状、分别拼它的路径。已按此迁出的第四批：会话地址归 providers 的
 //! `agent` 域（字段、形状、地址三件同住），本域不再认识裸会话 id。
 //!
 //! ## 命名：两种形态，互不重叠
@@ -167,7 +167,7 @@ define_string_key!(ToolCallIdKey, TOOL_CALL_ID, "tool_call_id");
 define_string_key!(ToolNodeIdKey, TOOL_NODE_ID, "tool_node_id");
 // 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，失败可交互，但 confirm/ask_user 仍不弹框）
 define_string_key!(ModeKey, MODE, "mode");
-// 会话选定的 Model Provider ID（与 agent_id 同级别：随 chat_send 传输 + agent.metadata 持久化）
+// 会话选定的 Model Provider ID（与会话地址同级别：随 chat_send 传输 + agent.metadata 持久化）
 define_string_key!(ProviderIdKey, PROVIDER_ID, "provider_id");
 // 会话自动放行偏好：low / medium / high；最终有效阈值由 sandbox 档案与本偏好取较小值。
 define_string_key!(RiskLevelKey, RISK_LEVEL, "risk_level");

@@ -484,7 +484,7 @@ pub(super) fn panel_of(stats: &AgentStats, ctx: &ReportCtx<'_>) -> ReadingPanel 
 
     ReadingPanel {
         title: "会话读数".into(),
-        subtitle: Some(stats.agent_id.clone()),
+        subtitle: Some(stats.agent_uri.clone()),
         sections,
     }
 }

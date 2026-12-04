@@ -4,6 +4,7 @@
 //! 实现只保留生产代码，测试全部放本文件。
 
 use super::*;
+use symbio_platform::kernel::plugin::PluginError;
 
 use symbio_platform::sdk::capability::capability_option_fields;
 
@@ -23,76 +24,6 @@ async fn collect_without_parent_returns_empty() {
     );
     let v = collect_options(None, &ctx).await;
     assert!(capability_option_fields(&*v).await.is_empty());
-}
-
-#[test]
-fn bound_agent_without_published_scope_falls_back_to_host() {
-    // 智能体目录 owner 退场后没有插件发布作用域：绑定 agent_id 仍是合法身份，
-    // 权限回落到宿主态，而不是拒绝整轮。
-    assert!(require_agent_scope(Some("t84-zero"), None)
-        .expect("没有发布作用域不是失败")
-        .is_none());
-}
-
-#[test]
-fn no_agent_bound_may_run_in_host_mode() {
-    assert!(require_agent_scope(None, None)
-        .expect("没选智能体是合法宿主态")
-        .is_none());
-}
-
-#[test]
-fn published_scope_is_passed_through() {
-    let scope = AgentScope {
-        id: "t84-zero".into(),
-        root: std::path::PathBuf::from("/tmp/agent/t84-zero"),
-        permissions: Default::default(),
-    };
-    let got = require_agent_scope(Some("t84-zero"), Some(scope.clone())).expect("作用域已发布");
-    assert_eq!(got.expect("Some").id, scope.id);
-}
-
-#[test]
-fn published_scope_with_a_different_id_is_rejected() {
-    let scope = AgentScope {
-        id: "t84-other".into(),
-        root: std::path::PathBuf::from("/tmp/agent/t84-other"),
-        permissions: Default::default(),
-    };
-    let err = require_agent_scope(Some("t84-zero"), Some(scope))
-        .expect_err("发布作用域与会话绑定不是同一个 Agent 时必须拒绝");
-    assert!(
-        err.to_string().contains("t84-other"),
-        "错误要能指认实际发布的作用域：{err}"
-    );
-}
-
-/// 作用域校验的真值表（**不依赖并发**）：发布者缺席是正常路径（会话以宿主身份
-/// 运行）；发布到了就必须与绑定 id 一致，错配仍拒绝。
-#[test]
-fn scope_passes_through_or_rejects_a_mismatched_id() {
-    let scope = AgentScope {
-        id: "t84-zero".into(),
-        root: std::path::PathBuf::from("/tmp/agent/t84-zero"),
-        permissions: Default::default(),
-    };
-    // (绑定, 已发布作用域, 本轮是否允许)
-    let cases: [(Option<&str>, Option<AgentScope>, bool); 4] = [
-        (None, None, true),
-        (None, Some(scope.clone()), true),
-        (Some("t84-zero"), None, true),
-        (Some("t84-zero"), Some(scope.clone()), true),
-    ];
-    for (bound, published, want_ok) in cases {
-        let got = require_agent_scope(bound, published);
-        assert_eq!(got.is_ok(), want_ok, "bound={bound:?} 的放行判定翻转");
-    }
-    let mismatched = AgentScope {
-        id: "t84-other".into(),
-        root: std::path::PathBuf::from("/tmp/agent/t84-other"),
-        permissions: Default::default(),
-    };
-    assert!(require_agent_scope(Some("t84-zero"), Some(mismatched)).is_err());
 }
 
 // ==================== 装配期端口判重（接线判据） ====================

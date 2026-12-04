@@ -51,7 +51,7 @@ fn bare_ctx() -> Arc<dyn PluginInvokeRequest> {
 
 fn request(utterance: Option<&str>) -> DecideRequest {
     DecideRequest {
-        agent_id: "s1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
         utterance: utterance.map(str::to_string),
         context: Vec::new(),
     }
@@ -59,7 +59,7 @@ fn request(utterance: Option<&str>) -> DecideRequest {
 
 fn parse_request(text: &str) -> ParseVerdictRequest {
     ParseVerdictRequest {
-        agent_id: "s1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
         text: text.to_string(),
     }
 }
@@ -287,7 +287,7 @@ async fn decide_without_payload_fails() {
     assert!(r.is_err(), "缺载荷应报错，实得 {:?}", r.is_ok());
 }
 
-/// 契约扩展不破坏老调用方：只带最初那两个字段的载荷必须仍可解析
+/// 契约不要求多余字段：只带必备两字段的载荷必须可解析（可选字段全缺省）
 #[tokio::test]
 async fn legacy_payload_without_new_fields_still_parses() {
     let req = PluginSimpleRequest::new(None, None);
@@ -299,7 +299,10 @@ async fn legacy_payload_without_new_fields_still_parses() {
     );
     req.set_raw(
         DecideRequest::ACTION_KEY,
-        Arc::new(serde_json::json!({ "agent_id": "s1", "utterance": "你好" })),
+        Arc::new(serde_json::json!({
+            "principal": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
+            "utterance": "你好"
+        })),
     );
     let p = plugin(ClassifyConfig::default())
         .route("decide".to_string(), Arc::new(req))

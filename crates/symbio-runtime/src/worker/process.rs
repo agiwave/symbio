@@ -63,7 +63,10 @@ impl WorkerRecovery for PluginRecovery {
         let runtime = &self.runtime;
         let ctx = Arc::new(PluginSimpleRequest::new(None, None));
         crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), &runtime.homedir);
-        symbio_providers::attach_agent_identity(ctx.as_ref(), worker.agent_id());
+        symbio_providers::attach_agent_identity(
+            ctx.as_ref(),
+            &symbio_providers::agent::agent_uri(worker.agent_id()),
+        );
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         install_worker_ports(&ctx, Arc::clone(&runtime.launcher));
         runtime
@@ -556,7 +559,10 @@ async fn worker_events(
 
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    symbio_providers::attach_agent_identity(ctx.as_ref(), worker.agent_id());
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &symbio_providers::agent::agent_uri(worker.agent_id()),
+    );
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     // 订阅会话子树：动作是 key-only 标记，地址在 route 上（`vdfs/<地址>`）。
     action_call(

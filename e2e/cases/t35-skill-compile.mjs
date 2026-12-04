@@ -30,6 +30,7 @@ import './_selfrun.mjs';
 // 2. **注入段真的被改写**：摘技能 / 换段都发生在请求装配里，只有回读**发给大模型
 //    的请求包**才看得见这一层。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -219,7 +220,7 @@ export default defineCase(
       });
       try {
         await api.waitGatewayReady(20_000, 'T35 读回进程');
-        const inv = await api.invoke('agent/stats', {}, { agent_id: SID_A });
+        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(SID_A) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats?.has_wal, '跑过三轮 ⇒ 事实源应在');

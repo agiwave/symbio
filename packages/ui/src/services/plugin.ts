@@ -43,7 +43,7 @@ export type PluginFrame =
 
 export const HEAD_PATH = "path";
 export const HEAD_WORKDIR = "workdir";
-export const HEAD_AGENT_ID = "agent_id";
+export const HEAD_AGENT_URI = "agent_uri";
 export const HEAD_TRACE_ID = "trace_id";
 
 /**
@@ -302,7 +302,8 @@ class WsConnection extends Connection {
 
 export interface PluginOptions {
   workdir?: string;
-  agent_id?: string;
+  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_uri`，后端按它展开会话作用域。 */
+  agent_uri?: string;
   metadata?: Record<string, unknown>;
   /**
    * 调用来源（诊断键，见 [`HEAD_ORIGIN`]）。进 `metadata.origin`，由
@@ -325,14 +326,17 @@ interface SendRouteOptions extends PluginOptions {
  * 构造路由请求的 metadata（call 与 connect 两种语义共用，保证对称）
  */
 function buildMetadata(request: SendRouteOptions): Record<string, string> {
-  const agentId = `v2_sess_${Math.random().toString(36).substring(2, 10)}`
   const traceId = `trace_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
 
   const metadata: Record<string, string> = {
     [HEAD_PATH]: request.path,
-    [HEAD_AGENT_ID]: request.agent_id ?? agentId,
     [HEAD_TRACE_ID]: traceId,
   };
+  // 会话地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个会话——
+  // 没有声明 = 宿主态，与「声明了非法值」同形（后端 adopt 按同一判据跳过）。
+  if (request.agent_uri) {
+    metadata[HEAD_AGENT_URI] = request.agent_uri;
+  }
 
   const workdir = request.workdir ?? lastWorkdir;
   if (workdir) {

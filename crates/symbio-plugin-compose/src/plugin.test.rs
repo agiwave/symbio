@@ -41,7 +41,7 @@ fn ctx(payload: Option<ComposeRequest>) -> Arc<dyn PluginInvokeRequest> {
 
 fn request(verdict: Verdict) -> ComposeRequest {
     ComposeRequest {
-        agent_id: "s1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
         verdict,
         context: Vec::new(),
         snapshot: RunSnapshot::default(),
@@ -51,7 +51,7 @@ fn request(verdict: Verdict) -> ComposeRequest {
 /// 带运行现状的 `Report` 请求（`snapshot` 是汇报唯一读的字段）。
 fn report(snapshot: RunSnapshot) -> ComposeRequest {
     ComposeRequest {
-        agent_id: "s1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1"),
         verdict: Verdict::Report,
         context: Vec::new(),
         snapshot,

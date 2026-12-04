@@ -153,7 +153,7 @@ pub use symbio_platform::contract::event_bus::{
     EVENT_BUS_KIND_VDFS, EVENT_BUS_RESYNC_MARKER_TYPE,
 };
 pub use symbio_platform::kernel::capability::failure_kind;
-#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, agent_perms_of, AgentHome, AgentScope, AGENT_KEY, AGENT_PERMS}; // 会话身份三键（id / 目录 / 视图）收成 AGENT_KEY 一键：转出块按净零行锁排布，不因合并而涨行
+#[rustfmt::skip] pub use symbio_platform::sdk::agent::{agent_home_of, AgentHome, AGENT_KEY}; // 会话作用域一键：地址 + 两个视图；没有 id / 目录 / 权限声明可转出
 pub use symbio_platform::sdk::capability::{
     capability_announce_config_snapshot, capability_announce_configurable,
     capability_configurables, capability_prompts, capability_report_error, capability_take_errors,

@@ -24,6 +24,7 @@ import './_selfrun.mjs';
 // （`llm.requests()`），转写经生产读出口（`vdfs/read`）；停用走插件目录
 // `PLUGIN.yml` 的 `plugin_enabled: false`（与 t17 / t90 同一条装配位）。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -121,12 +122,12 @@ export default defineCase(
         { content: { create: true, text: JSON.stringify({
             metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', provider_id: PROVIDER_ID },
           }) } },
-        { action: 'vdfs.write', agent_id: AID },
+        { action: 'vdfs.write', agent_uri: agentUri(AID) },
       );
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
       const say = async (text) => {
-        const w = await cli.vdfsInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } }, { action: 'vdfs.write', agent_id: AID });
+        const w = await cli.vdfsInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } }, { action: 'vdfs.write', agent_uri: agentUri(AID) });
         assertEq(w.status, 200, `写收件箱「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
       const transcript = async () => (await readAgentMessages(cli, AID)) ?? [];

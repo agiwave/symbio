@@ -33,7 +33,6 @@ use crate::kernel::exec::{ExecAbortSignal, ExecEventSink};
 use crate::kernel::plugin::Plugin;
 use crate::sdk::capability::port::PortBindings;
 
-use crate::sdk::agent::AgentScope;
 use crate::sdk::plugin::fact_source::FactSource;
 
 /// 驱动安全阀出口的机制事实名（`Exhausted` / `Stalled` 共用一种形状）。
@@ -44,11 +43,11 @@ pub const EVENT_DRIVER_STALLED: &str = "driver.stalled";
 
 /// 一次踢驱动要交回的全部输入：**根已绑在实现实例上**，这里只带本会话的事实。
 ///
-/// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按 `agent_id`
+/// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按地址
 /// 去开面反查，子空间会话的事实源不会被解析成主根的 store。
 pub struct DriveTarget {
     /// 本会话身份（驱动上下文里的 `AGENT_KEY` 地址段）。
-    pub agent_id: String,
+    pub agent_uri: String,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
     pub workdir: Option<String>,
     /// 会话级插件数据目录：由会话插件按自己的唯一布局解析，随驱动目标交回，
@@ -62,7 +61,7 @@ pub struct DriveTarget {
     pub agent_principal: Option<String>,
     /// 会话选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
     ///
-    /// 与 `workdir` / `agent_id` 同一来源、同一理由：`append` 不携带运行选项，由写口
+    /// 与 `workdir` / `agent_uri` 同一来源、同一理由：`append` 不携带运行选项，由写口
     /// 在打开会话事实源时从 metadata 取来并转成地址；`drive_on_new_fact` 挂进本轮 ctx
     /// （`SANDBOX_KEY`），沙箱句柄从地址段解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
     pub sandbox_key: Option<String>,
@@ -73,13 +72,6 @@ pub struct DriveTarget {
     pub risk_level: String,
     /// 显式指定的 provider；`None` = 由模型侧选默认（本契约不猜）。
     pub provider_id: Option<String>,
-    /// 本会话的 Agent 权限作用域：`agent_id` 经 owner 插件解析后的运行期
-    /// 事实（目录根 + 声明），由**收集方**在 `collect_capabilities` 之后发布到事实源；
-    /// `None` = 本会话没有选中 Agent（宿主态，工具侧按宿主权限处理）。
-    ///
-    /// 载在驱动目标上而不是让执行体回头解析：工具执行跑在驱动新建的 ctx 里，
-    /// 与收集期的轮 ctx 不是同一个；重新读 manifest 就是第二个解析器。
-    pub agent_scope: Option<AgentScope>,
     /// 本轮入站来源主体：请求 `metadata.source_principal` 声明的数据，
     /// 由开轮写方从收件箱条目发布、事实源随目标带过来。`None` = 本机用户发起。
     pub source_principal: Option<String>,
@@ -116,7 +108,7 @@ pub trait DriveEntry: Send + Sync + 'static {
     /// 答复未到）都算停——驱动已返回、`running` 已清。
     ///
     /// 严禁在驱动体内调用：实现检测到「由驱动自身调用」时直接返回，不自锁。
-    fn settled(&self, agent_id: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+    fn settled(&self, agent_uri: &str) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 }
 
 /// 按**部署根**造驱动实例的工厂。

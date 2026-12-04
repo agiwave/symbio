@@ -35,7 +35,6 @@ use symbio_plugin_api::PRINCIPAL_USER;
 pub(crate) struct PreparedExecutionContext {
     pub(crate) manager: Arc<dyn Registry>,
     pub(crate) ctx: Arc<dyn PluginInvokeRequest>,
-    agent_perms: Option<symbio_plugin_api::AgentScope>,
 }
 
 impl PreparedExecutionContext {
@@ -46,7 +45,6 @@ impl PreparedExecutionContext {
         source_principal: Option<String>,
     ) {
         store.set_source_principal(agent_id, source_principal);
-        store.set_agent_scope(agent_id, self.agent_perms.clone());
     }
 }
 
@@ -58,27 +56,20 @@ pub(crate) struct RoundOpenError {
 fn execution_context_snapshot(
     store: &super::super::store::AgentStore,
     agent_id: &str,
-) -> (Option<String>, Option<symbio_plugin_api::AgentScope>) {
-    let source = store
+) -> Option<String> {
+    store
         .source_principal_cell(agent_id)
         .read()
         .ok()
-        .and_then(|source| source.clone());
-    let scope = store
-        .agent_scope_cell(agent_id)
-        .read()
-        .ok()
-        .and_then(|scope| scope.clone());
-    (source, scope)
+        .and_then(|source| source.clone())
 }
 
 fn restore_execution_context(
     store: &super::super::store::AgentStore,
     agent_id: &str,
-    snapshot: &(Option<String>, Option<symbio_plugin_api::AgentScope>),
+    snapshot: &Option<String>,
 ) {
-    store.set_source_principal(agent_id, snapshot.0.clone());
-    store.set_agent_scope(agent_id, snapshot.1.clone());
+    store.set_source_principal(agent_id, snapshot.clone());
 }
 
 /// 工具表的**去重**：子 Agent 作用域会把同一能力再注册一遍，而 `PrefixedCapability`
@@ -217,10 +208,6 @@ impl AgentPlugin {
         let round_ctx = ctx.fork();
         // 收集槽归本轮所有；不得从调用方继承上一轮的 OnceLock 或端口容器。
         round_ctx.set(
-            symbio_plugin_api::AGENT_PERMS,
-            Arc::new(std::sync::OnceLock::new()),
-        );
-        round_ctx.set(
             symbio_plugin_api::SANDBOX,
             Arc::new(std::sync::OnceLock::new()),
         );
@@ -235,9 +222,6 @@ impl AgentPlugin {
             Arc::new(host_bindings),
         );
 
-        // 作用域按**会话自己的绑定**展开（metadata.agent_id）：收集器只把它当通用的
-        // agent 作用域键递下去，子智能体插件自行把子树 prompt rows / 工具加前缀。
-        let agent_scope = store.agent_agent_scope(agent_id);
         // 会话级数据目录：会话存储布局的唯一 owner 是本插件，收集期把**作用域**
         // 按值递上请求 ctx（memory 的会话记忆据此落位）。地址是身份，目录只在
         // 本插件内部用来构造视图——不再作为独立键递给别的插件。
@@ -259,16 +243,9 @@ impl AgentPlugin {
         );
         let manager =
             crate::capabilities::collect_capabilities(self.get_parent().as_ref(), &round_ctx).await;
-        // 选中了智能体 ⇒ 收集期必须发布权限作用域。发布不到就拒绝，不能当作
-        // 「没有选智能体」的宿主态放行——那正是 t84 的漏过窗口。
-        let agent_perms = crate::capabilities::require_agent_scope(
-            agent_scope.as_deref(),
-            symbio_plugin_api::agent_perms_of(round_ctx.as_ref()),
-        )?;
         Ok(PreparedExecutionContext {
             manager,
             ctx: round_ctx,
-            agent_perms,
         })
     }
 
@@ -456,7 +433,10 @@ impl AgentPlugin {
             .await;
         let next_ctx = self.get_parent().map(|_| {
             let ctx = host.fork();
-            symbio_providers::attach_agent_identity(ctx.as_ref(), agent_id);
+            symbio_providers::attach_agent_identity(
+                ctx.as_ref(),
+                &symbio_providers::agent::agent_uri(agent_id),
+            );
             ctx.set(FACT_SOURCE, Arc::clone(&source));
             ctx
         });

@@ -193,7 +193,7 @@ fn exec_ctx(c: Arc<dyn PluginInvokeRequest>) -> PortExecContext {
         emit: PortFactEmit::silent(),
         ctx: Some(c),
         subject: String::new(),
-        agent_id: "s".to_string(),
+        principal: crate::sdk::vdfs::join_addr(crate::sdk::address::VAP_SCHEME, "agent/s"),
         origin: None,
         scratch_dir: None,
         reader: None,

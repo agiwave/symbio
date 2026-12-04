@@ -201,7 +201,7 @@ async fn every_search_provider_is_denied_before_dns_or_connect() {
         };
         let tool = WebSearchTool::new(Arc::new(RwLock::new(config)));
         let error = tool
-            .execute_inner(&json!({"query": "guarded"}), None, Some(&sandbox))
+            .execute_inner(&json!({"query": "guarded"}), Some(&sandbox))
             .await
             .expect_err("沙箱拒绝必须终止搜索");
         assert!(error.to_string().contains("test denial"), "{error}");

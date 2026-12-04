@@ -36,10 +36,10 @@ pub const EVENT_BUS_SINK: &str = "event_bus_sink";
 /// 当前已服务 `dyn Plugin` / `dyn ModelProtocol` / `dyn EmbeddingService` 三个类型族，
 /// 这里是第四个——不为一个端口发明第二条装配路径。
 pub trait EventBusPublisher: Send + Sync {
-    /// 投递一帧。`kind` / `agent_id` / `data` 与信封三层一一对应
+    /// 投递一帧。`kind` / `principal` / `data` 与信封三层一一对应
     /// （信封形状见 `crate::contract::event_bus::event_bus_build_envelope`）；
     /// 无订阅者时实现自行静默。
-    fn publish(&self, kind: &str, agent_id: Option<&str>, data: Value);
+    fn publish(&self, kind: &str, principal: Option<&str>, data: Value);
 
     fn publish_frame(&self, frame: PluginFrame);
 }
@@ -62,9 +62,9 @@ pub struct EventBus;
 
 impl EventBus {
     /// 推送事件给全部已订阅连接（经声明的发布端口）。
-    pub fn try_publish(kind: &str, agent_id: Option<&str>, data: Value) {
+    pub fn try_publish(kind: &str, principal: Option<&str>, data: Value) {
         if let Some(publisher) = PUBLISHER.as_ref() {
-            publisher.publish(kind, agent_id, data);
+            publisher.publish(kind, principal, data);
         }
     }
 

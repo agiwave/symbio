@@ -73,13 +73,13 @@ pub mod vdfs_service;
 pub(crate) use orchestrator::{plugin_rows, ring};
 
 // `embedding` 实例经 `submit_object_creator!` 注册，调用方只取「为什么不可用」。
-pub use agent::{adopt_inbound_agent, attach_agent_identity, AGENT_ID, AGENT_ID_FIELD};
+pub use agent::{adopt_inbound_agent, attach_agent_identity, AGENT_URI, AGENT_URI_FIELD};
 #[cfg(feature = "embedding")]
 pub use embedding::unavailable_reason as embedding_unavailable_reason;
 pub use sandbox::{addr as sandbox_addr, id_of as sandbox_id_of};
 pub use vdfs_service::{
-    agent_home, agent_home_root, agent_home_with_work, attach_round_providers,
-    attach_scope_providers, auto_id as vdfs_auto_id, id_of as vdfs_id_of,
+    agent_home, agent_home_from_addr, agent_home_root, agent_home_with_work,
+    attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id, id_of as vdfs_id_of,
     safe_segment as vdfs_safe_segment, DirVdfs, MemoryVdfs, ScopeDirVdfs, SingleFileVdfs, VdfsPack,
     VdfsUnpack,
 };

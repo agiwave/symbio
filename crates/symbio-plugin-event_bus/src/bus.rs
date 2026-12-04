@@ -82,10 +82,10 @@ impl EventBusPublisher for BusPublisher {
     /// （历史上这里把 `Full` 与 `Closed` 合并成一句 `is_err()` 并静默摘除，
     /// 且不写日志。已退役的转写流当初正是作为这条缺陷的机制级纠正而写的；
     /// 本次把同一条纠正补到本频道。）
-    fn publish(&self, kind: &str, agent_id: Option<&str>, data: Value) {
+    fn publish(&self, kind: &str, principal: Option<&str>, data: Value) {
         // 载荷按**所有权**搬进信封（零拷贝），整个信封只分配两个小 Map：
         // 出帧路径上因此**没有任何整树遍历**，见 `event_bus_build_envelope`。
-        let frame = PluginFrame::data(event_bus_build_envelope(kind, agent_id, data));
+        let frame = PluginFrame::data(event_bus_build_envelope(kind, principal, data));
 
         self.publish_frame(frame);
     }

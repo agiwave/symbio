@@ -195,7 +195,10 @@ async fn model_policy_runs_before_routing_and_manager_keeps_management_access() 
 #[tokio::test]
 async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
     let mut subscription = PluginMessageWire {
-        metadata: json!({ "path": "event_bus/subscribe", "agent_id": "s1" }),
+        metadata: json!({
+            "path": "event_bus/subscribe",
+            "agent_uri": symbio_providers::agent::agent_uri("s1")
+        }),
         payload: json!({}),
     };
     let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
@@ -355,7 +358,7 @@ impl Plugin for OneFrameRouter {
         mine.tx
             .send(PluginFrame::data(json!({
                 "type": "bus_event",
-                "data": {"kind": "system", "agent_id": null, "data": {"event": "connected"}},
+                "data": {"kind": "system", "principal": null, "data": {"event": "connected"}},
             })))
             .await
             .map_err(|error| PluginError::InternalError(error.to_string()))?;

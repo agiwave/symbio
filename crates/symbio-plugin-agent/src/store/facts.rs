@@ -200,17 +200,6 @@ impl AgentStore {
             .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string())
     }
 
-    /// 本会话绑定的智能体作用域（metadata 的 `agent_id`）；未绑定 / 空串 ⇒ `None`。
-    ///
-    /// 能力收集据此展开子树（`agent/<id>/…` 的 prompt rows 与工具）：作用域是
-    /// **会话自己的绑定**，不是请求参数，也不由收集器去猜。
-    pub(crate) fn agent_agent_scope(&self, agent_id: &str) -> Option<String> {
-        self.agent_dir(agent_id)
-            .and_then(|dir| super::layout::read_agent_id(&dir))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    }
-
     /// 按**部署根**绑定的契约事实源：驱动句柄与执行期出口随事实源一起打开。
     ///
     /// 只读调用方走 [`Self::read_events_opt`]（只读快照，不取写者令牌）；开轮写口必须走本方法，
@@ -264,7 +253,6 @@ impl AgentStore {
                 workdir,
                 agent_principal,
                 params,
-                self.agent_scope_cell(agent_key),
                 self.source_principal_cell(agent_key),
                 abort_signal,
                 port_bindings,

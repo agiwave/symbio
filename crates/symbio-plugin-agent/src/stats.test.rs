@@ -568,7 +568,11 @@ fn panel_matches_the_columns_it_describes() {
             .filter_map(|s| s.title.clone())
             .collect::<Vec<_>>()
     );
-    assert_eq!(panel.subtitle.as_deref(), Some("s1"), "副标题带会话 id");
+    assert_eq!(
+        panel.subtitle.as_deref(),
+        Some(symbio_providers::agent::agent_uri("s1").as_str()),
+        "副标题带会话地址"
+    );
 
     // ① 时延段：一行对应一个档位，值与列逐字对上
     let perf = &panel.sections[0];
@@ -832,7 +836,10 @@ fn stats_recompute_equals_direct_apply() {
     let got = read_at(&wal, symbio_platform::sdk::authz::PRINCIPAL_MAIN);
 
     assert!(got.has_wal);
-    assert_eq!(got.agent_id, "s1");
+    assert_eq!(
+        got.agent_uri,
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
+    );
 
     // 读方复算：同一份切片、同一个 as-of，各列各自直接 apply。
     let store = EventWalStore::open_readonly(&wal).unwrap();

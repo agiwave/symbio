@@ -140,7 +140,7 @@ fn safety_valve_lands_one_mechanism_fact() {
     let stall = &facts[1];
     assert_eq!(stall.kind, EVENT_DRIVER_STALLED, "出口必须用机制事实名落格");
     assert_eq!(stall.payload["outcome"], "stalled");
-    assert_eq!(stall.payload["agent_id"], "sess-1");
+    assert_eq!(stall.payload["agent_uri"], "sess-1");
     assert_eq!(stall.payload["outstanding"][0]["port"], "p");
     assert_eq!(stall.produced_by, Some(0), "溯源锚指落格前的最后一条");
     assert!(

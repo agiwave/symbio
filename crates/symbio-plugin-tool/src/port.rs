@@ -72,10 +72,10 @@ fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
         .and_then(|h| h.store().or_else(|| h.work_store()))
 }
 
-/// 占位符取回地址用的智能体 id：只作地址前缀，不参与存储寻址。
+/// 占位符取回地址用的会话 id 段：ctx 里的主体格是**地址**，id 段经 providers 的
+/// 唯一反向映射取（拼取回地址要用存储挂载段名下的 id），不自己解段。
 fn archive_agent_id(exec: &PortExecContext) -> Option<&str> {
-    let aid = exec.agent_id.trim();
-    (!aid.is_empty()).then_some(aid)
+    symbio_providers::agent::agent_id_of(exec.principal.trim())
 }
 
 /// 端口名：名字住 `plugin-api` 的词汇面，提供者与消费方 import 同一常量。
@@ -838,7 +838,8 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     // 宿主已在句柄束里解析好（`PortExecHandles.source`）；空 = 本机用户发起，
     // 回落会话身份（旧口径的唯一保留处，不是第二套默认）。
     let source = if exec.source.trim().is_empty() {
-        exec.agent_id.clone()
+        // 回落会话主体：格里的就是**主体地址**，原样用。
+        exec.principal.clone()
     } else {
         exec.source.clone()
     };
@@ -1007,12 +1008,9 @@ fn approved_resume_exec(
     // 按裸名补一份主体地址（`principal_of` 的格式化）——这里不拼地址、不解地址，
     // 那两件事都归 agent 域。
     if principal_in(approved_ctx.as_ref()).is_none() {
-        let name = exec.agent_id.trim();
-        if !name.is_empty() {
-            approved_ctx.set(
-                symbio_plugin_api::AGENT_PRINCIPAL,
-                symbio_providers::agent::agent_uri(name),
-            );
+        let addr = exec.principal.trim();
+        if !addr.is_empty() {
+            approved_ctx.set(symbio_plugin_api::AGENT_PRINCIPAL, addr.to_string());
         }
     }
     let principal = principal_in(approved_ctx.as_ref());
@@ -2751,7 +2749,7 @@ fn is_safe_log_key(key: &str) -> bool {
             | "paths"
             | "workdir"
             | "cwd"
-            | "agent_id"
+            | "agent_uri"
             | "tool_call_id"
             | "timeout"
             | "timeout_secs"

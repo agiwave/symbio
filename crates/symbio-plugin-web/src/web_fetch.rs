@@ -1,8 +1,7 @@
 //! Web 获取工具 —— 工具端口执行体（`PortExecutor`）
 
 use super::net_guard::{
-    agent_network_allowed, read_response_text, send_with_safe_redirects, validate_http_url,
-    OutboundRequest, SandboxPolicy,
+    read_response_text, send_with_safe_redirects, validate_http_url, OutboundRequest, SandboxPolicy,
 };
 use super::web_config::WebConfig;
 use async_trait::async_trait;
@@ -31,7 +30,6 @@ impl WebFetchTool {
     async fn execute_inner(
         &self,
         args: Value,
-        agent_scope: Option<&symbio_plugin_api::AgentScope>,
         sandbox: Option<&dyn SandboxFace>,
     ) -> Result<Value, PluginError> {
         let url = args
@@ -64,7 +62,7 @@ impl WebFetchTool {
                     symbio_plugin_api::CapabilityRiskLevel::Low,
                 ),
                 None,
-                |host| agent_network_allowed(host, agent_scope),
+                |_| Ok(()), // web_fetch 没有宿主域名白名单：判据只有 ① scheme 与 ② SSRF
             )
             .await?;
 
@@ -135,11 +133,8 @@ impl WebFetchTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let scope = symbio_plugin_api::agent_perms_of(ctx.as_ref());
         let sandbox = sandbox_of(ctx.as_ref());
-        let result = self
-            .execute_inner(args, scope.as_ref(), sandbox.as_deref())
-            .await?;
+        let result = self.execute_inner(args, sandbox.as_deref()).await?;
         Ok(serde_json::to_value(&result)?)
     }
 }

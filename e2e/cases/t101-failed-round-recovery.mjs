@@ -1,6 +1,7 @@
 import './_selfrun.mjs';
 // T101 失败轮恢复：用户轮锚声明整轮重试，修改持久化后建支且保留旧失败历史。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -77,12 +78,12 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
       `${await agentAddr(cli, AID)}/message/${failedRoot.id}`,
       'vdfs.write',
       { content: { text: JSON.stringify({ ...failedRoot, content: EDITED }) } },
-      { action: 'vdfs.write', agent_id: AID },
+      { action: 'vdfs.write', agent_uri: agentUri(AID) },
     );
     assert(updated.status === 200, `修改用户轮锚应受理（${JSON.stringify(updated.body)}）`);
 
     const retryMark = sub.agentChanges().length;
-    const retry = await resumeAgent(cli, AID, failedRoot.id, 'retry_subtree', {}, { agent_id: AID });
+    const retry = await resumeAgent(cli, AID, failedRoot.id, 'retry_subtree', {}, { agent_uri: agentUri(AID) });
     assert(
       retry.status === 200 && retry.body?.data?.ok === true,
       `retry_subtree 应以用户轮锚被受理（${JSON.stringify(retry.body)}）`,

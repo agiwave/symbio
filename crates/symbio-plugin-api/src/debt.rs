@@ -17,11 +17,11 @@ pub const DEBT_FAMILY: CapabilityFamily = CapabilityFamily::multi("debt");
 /// 一次驱动的应用侧输入：会话地址、选定的 provider 与会话主体。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveRequest {
-    /// 会话地址里的 id（应用数据）。
-    pub agent_id: String,
+    /// 会话地址（`<方案>://agent/<名>`）：线上没有裸 id，出 agent 插件就是地址。
+    pub agent_uri: String,
     /// 选定的 provider 标识（可为空）。
     pub provider: Option<String>,
-    /// 本会话主体（开面时从 `agent_id` 经 `principal_of` 得到）。
+    /// 本会话主体（**主体地址**）。
     ///
     /// 债表用它给请求载荷定归属，避免写死 `"user"` 让两套主体并存。
     pub principal: String,

@@ -25,6 +25,7 @@ import './_selfrun.mjs';
 // 同一路径按次数计、按最后一次有效动作呈现」。
 import { join } from 'node:path';
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -129,11 +130,11 @@ export default defineCase(
         await api.waitGatewayReady();
 
         // ── 证据 ②：从生产路由读出口 ──────────────────────────────────────
-        const inv = await api.invoke('agent/changes', {}, { agent_id: AID });
+        const inv = await api.invoke('agent/changes', {}, { agent_uri: agentUri(AID) });
         assertEq(inv.status, 200, `agent/changes 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const got = inv.body?.data;
         assert(got, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
-        assertEq(got.agent_id, AID, '出口应回带会话 id');
+        assertEq(got.agent_uri, agentUri(AID), '出口应回带会话地址');
         assertEq(got.has_wal, true, '跑过一轮 ⇒ 事实源在');
         assertEq(got.readable, true, '未声明读方 = 本机默认 ⇒ 可读');
 
@@ -152,13 +153,13 @@ export default defineCase(
 
         // ── 证据 ③：读侧闸（同一条源、三种读法，差异只来自闸）───────────────
         const asOwner = (
-          await api.invoke('agent/changes', { principal: 'person/local' }, { agent_id: AID })
+          await api.invoke('agent/changes', { principal: 'person/local' }, { agent_uri: agentUri(AID) })
         ).body.data;
         assertEq(asOwner.readable, true, '属主恒放行');
         assertEq(asOwner.rows, got.rows, '属主读到与默认读法逐字相同');
 
         const outsider = (
-          await api.invoke('agent/changes', { principal: 'agent:ghost' }, { agent_id: AID })
+          await api.invoke('agent/changes', { principal: 'agent:ghost' }, { agent_uri: agentUri(AID) })
         ).body.data;
         assertEq(outsider.has_wal, true, 'ghost: 事实源存在，只是不给你看');
         assertEq(outsider.readable, false, '矩阵外主体 ⇒ 不给看要自己说出来');
@@ -166,7 +167,7 @@ export default defineCase(
 
         // ── 证据 ④：没有事实源是「有据的空」，不是「没改过」────────────────
         const missing = (
-          await api.invoke('agent/changes', {}, { agent_id: NEVER_SID })
+          await api.invoke('agent/changes', {}, { agent_uri: agentUri(NEVER_SID) })
         ).body.data;
         assertEq(missing.has_wal, false, '从未跑过的会话没有事实源');
         assertEq(missing.readable, true, '没有源 ⇒ 谈不上「不给看」');

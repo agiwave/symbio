@@ -50,12 +50,6 @@ pub(crate) struct AgentFactSource {
     /// 会话运行参数（`mode` / `risk_level` / `provider_id`）：随驱动目标交回，
     /// `append` 不再反查 metadata。
     params: AgentParams,
-    /// Agent 权限作用域：由**收集方**（轮装配 `collect_capabilities` 之后）
-    /// 发布，`append` 时随驱动目标带进本轮 ctx。`None` = 本会话没选中 Agent。
-    ///
-    /// 不放在 `params` 里：它不是 metadata 的静态选项，而是收集期才得到的运行期
-    /// 事实；打开那一刻还没人发布。
-    agent_scope: Arc<RwLock<Option<symbio_plugin_api::AgentScope>>>,
     /// 本轮入站来源主体：由开轮写方从收件箱条目的 `params` 发布，`append`
     /// 时随驱动目标带进本轮 ctx。`None` = 本机用户发起（工具侧回落会话身份）。
     source_principal: Arc<RwLock<Option<String>>>,
@@ -91,7 +85,6 @@ impl AgentFactSource {
         workdir: Option<String>,
         agent_principal: Option<String>,
         params: AgentParams,
-        agent_scope: Arc<RwLock<Option<symbio_plugin_api::AgentScope>>>,
         source_principal: Arc<RwLock<Option<String>>>,
         abort_signal: Arc<RwLock<Option<ExecAbortSignal>>>,
         port_bindings: Option<Arc<symbio_plugin_api::port::PortBindings>>,
@@ -107,7 +100,6 @@ impl AgentFactSource {
             workdir,
             agent_principal,
             params,
-            agent_scope,
             source_principal,
             abort_signal,
             port_bindings,
@@ -245,10 +237,10 @@ impl FactSource for AgentFactSource {
                 (self.me.upgrade(), tokio::runtime::Handle::try_current())
             {
                 let facts: Arc<dyn FactSource> = this;
-                let scope_now = self.agent_scope.read().ok().and_then(|scope| scope.clone());
                 let target =
                     DriveTarget {
-                        agent_id: self.agent_id.clone(),
+                        // 会话地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
+                        agent_uri: symbio_providers::agent::agent_uri(&self.agent_id),
                         workdir: self.workdir.clone(),
                         agent_dir: self
                             .agent_dir
@@ -267,7 +259,6 @@ impl FactSource for AgentFactSource {
                         risk_level: self.params.risk_level.clone(),
                         provider_id: self.params.provider_id.clone(),
                         // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
-                        agent_scope: scope_now,
                         // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
                         source_principal: self
                             .source_principal
@@ -323,7 +314,7 @@ impl FactSourceOpener for AgentFactOpener {
             .ok_or_else(|| format!("会话 {agent_id} 没有事实源"))?;
         let agent_dir = store.agent_dir(agent_id);
         let workdir = agent_dir.as_deref().and_then(super::layout::read_workdir);
-        // 只读开面不带驱动：运行参数没有消费方，取默认值即可（作用域槽为独立空置）。
+        // 只读开面不带驱动：运行参数没有消费方，取默认值即可（来源主体槽独立空置）。
         Ok(AgentFactSource::open(
             wal,
             agent_id.to_string(),
@@ -331,7 +322,6 @@ impl FactSourceOpener for AgentFactOpener {
             workdir,
             None,
             AgentParams::default(),
-            Arc::new(RwLock::new(None)),
             Arc::new(RwLock::new(None)),
             // 只读开面没有在途轮次：中止槽独立空置（不是任何会话状态的那一格）。
             Arc::new(RwLock::new(None)),

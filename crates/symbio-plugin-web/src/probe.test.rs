@@ -53,7 +53,7 @@ async fn the_probe_debt_and_executor_close_inside_the_capability_crate() {
         emit: PortFactEmit::silent(),
         ctx: None,
         subject: spec.id.clone(),
-        agent_id: "s-probe".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-probe"),
         origin: None,
         scratch_dir: None,
         reader: None,

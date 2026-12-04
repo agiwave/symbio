@@ -136,7 +136,7 @@ fn exec_context() -> symbio_plugin_api::port::PortExecContext {
             symbio_plugin_api::PluginSimpleRequest::from_parts(json!({}), Some(&meta)),
         )),
         subject: String::new(),
-        agent_id: "s".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s"),
         origin: None,
         scratch_dir: None,
         source: String::new(),

@@ -308,9 +308,12 @@ impl SymbioClient {
         }
         metadata.insert(WORKDIR.name().to_string(), json!(self.workdir));
         if let Some(aid) = aid {
-            // 客户端只报「这次请求属于哪个会话」这一个字段；字段名归 agent 域，
-            // 客户端不自己写第二份字面量（改名字只改 owner）。
-            metadata.insert(symbio_providers::AGENT_ID_FIELD.to_string(), json!(aid));
+            // 客户端只报「这次请求跑在哪个会话地址上」这一个字段：值是**完整地址**
+            //（拼装归 providers 一处），客户端不自己写第二份字面量。
+            metadata.insert(
+                symbio_providers::AGENT_URI_FIELD.to_string(),
+                json!(symbio_providers::agent::agent_uri(aid)),
+            );
         }
         let reply = self
             .host

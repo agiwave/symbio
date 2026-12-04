@@ -21,6 +21,7 @@ import './_selfrun.mjs';
 // 两轮的问答正文都在里面。这些是**已知动作**的直接后果，不依赖任何文件对账；
 // 口径属于 `transcript` 投影，出口与用例都只准调它，谁都不许另写一份。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -92,7 +93,7 @@ export default defineCase(
       try {
         await api.waitGatewayReady();
 
-        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -126,7 +127,7 @@ export default defineCase(
         // ── 证据 ②′：读侧闸——别人的对话不从你的读数里漏出去 ──────────────────
         // 不声明 `principal` = 本机默认（上面 ②）；声明属主 = 逐字相同；矩阵外主体 ⇒ 空表。
         const asOwner = (
-          await api.invoke('agent/stats', { principal: 'person/local' }, { agent_id: AID })
+          await api.invoke('agent/stats', { principal: 'person/local' }, { agent_uri: agentUri(AID) })
         ).body.data;
         assertEq(
           transcriptRows(asOwner).join('\n'),
@@ -134,7 +135,7 @@ export default defineCase(
           '读方 = 属主 ⇒ 与本机默认读到同一份转写（闸不是为了把属主挡在外面）',
         );
         const denied = (
-          await api.invoke('agent/stats', { principal: 'agent:ghost' }, { agent_id: AID })
+          await api.invoke('agent/stats', { principal: 'agent:ghost' }, { agent_uri: agentUri(AID) })
         ).body.data;
         assertEq(
           denied.transcript,

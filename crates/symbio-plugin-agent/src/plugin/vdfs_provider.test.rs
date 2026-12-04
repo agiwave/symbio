@@ -39,12 +39,10 @@ fn fixture() -> (tempfile::TempDir, Arc<AgentPlugin>) {
     (dir, plugin)
 }
 
-struct ScopePublishingParent {
-    root: std::path::PathBuf,
-}
+struct ResumeParent;
 
 #[async_trait::async_trait]
-impl Plugin for ScopePublishingParent {
+impl Plugin for ResumeParent {
     fn meta(&self) -> PluginMeta {
         PluginMeta::new("resume-scope-test", "resume-scope-test")
     }
@@ -60,17 +58,8 @@ impl Plugin for ScopePublishingParent {
     async fn traverse(
         self: Arc<Self>,
         _path: String,
-        ctx: Arc<dyn PluginInvokeRequest>,
+        _ctx: Arc<dyn PluginInvokeRequest>,
     ) -> symbio_plugin_api::PluginInvokeResponse<PluginPayload> {
-        let agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
-        if !agent_id.is_empty() {
-            symbio_plugin_api::AgentScope {
-                id: agent_id,
-                root: self.root.clone(),
-                permissions: Default::default(),
-            }
-            .publish(&ctx);
-        }
         Ok(PluginPayload::new(&Vec::<Value>::new()))
     }
 }
@@ -137,15 +126,13 @@ async fn wait_agent_idle(p: &AgentPlugin, id: &str) {
 }
 
 #[tokio::test]
-async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
+async fn resume_after_worker_restart_republishes_source_principal() {
     let (dir, seed) = fixture();
     let id = unique_id("resume-after-restart");
     seed_resumable_tool(&seed, &id).await;
     drop(seed);
 
-    let parent: Arc<dyn Plugin> = Arc::new(ScopePublishingParent {
-        root: dir.path().join("subagent").join("resume-reviewer"),
-    });
+    let parent: Arc<dyn Plugin> = Arc::new(ResumeParent);
     let p = Arc::new(AgentPlugin::new(
         Some(Arc::downgrade(&parent)),
         AgentConfig::default(),
@@ -158,7 +145,6 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
     p.restore_agent_identity(&id).await.unwrap();
     let store = p.get_store().await.unwrap();
     assert!(store.source_principal_cell(&id).read().unwrap().is_none());
-    assert!(store.agent_scope_cell(&id).read().unwrap().is_none());
 
     let response = vdfs_dispatch(
         &p,
@@ -187,15 +173,6 @@ async fn resume_after_worker_restart_republishes_source_and_agent_scope() {
     assert_eq!(
         *store.source_principal_cell(&id).read().unwrap(),
         Some("remote:resume-reviewer".to_string())
-    );
-    assert_eq!(
-        store
-            .agent_scope_cell(&id)
-            .read()
-            .unwrap()
-            .as_ref()
-            .map(|scope| scope.id.as_str()),
-        Some("resume-after-restart")
     );
     wait_agent_idle(&p, &id).await;
     let state = p.active_mgr.get_or_create(&id).await;

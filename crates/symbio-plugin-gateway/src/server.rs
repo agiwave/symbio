@@ -363,7 +363,7 @@ fn build_ctx(message: &PluginMessageWire, caller: VdfsCaller) -> Arc<dyn PluginI
         message.payload.clone(),
         message.metadata.as_object(),
     ));
-    // 入站身份：客户端只报 `agent_id`，会话地址由部署层补（同 runtime 的入站口）。
+    // 入站身份：客户端报**会话地址**（`metadata.agent_uri`），宿主按它展开会话作用域。
     symbio_providers::adopt_inbound_agent(context.as_ref());
     context.set(VDFS_CALLER, caller);
     context

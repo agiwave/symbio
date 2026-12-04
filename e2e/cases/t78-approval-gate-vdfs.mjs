@@ -43,6 +43,7 @@ import './_selfrun.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -434,7 +435,7 @@ export default defineCase(
         tc.id,
         'approve',
         { mode: 'interactive' },
-        { agent_id: SID_INTERACTIVE },
+        { agent_uri: agentUri(SID_INTERACTIVE) },
       );
       assert(
         inv.status === 200 && inv.body?.data?.ok === true,

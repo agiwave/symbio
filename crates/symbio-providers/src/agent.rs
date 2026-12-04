@@ -23,18 +23,19 @@
 ///
 /// 这是**信封字段**，不是插件的会话身份——插件一律读 `AGENT_KEY`。外部协议保留它，
 /// 因为客户端只可能报一个名字，报不了「地址 + 视图」。
-pub const AGENT_ID_FIELD: &str = "agent_id";
+pub const AGENT_URI_FIELD: &str = "agent_uri";
 
-/// 智能体 id 的上下文键：值与线上字段同名同形。
+/// 智能体**地址**的上下文键：值与线上字段同名同形（`<方案>://agent/<名>`）。
 ///
-/// 存在理由是入站解析这一段（宿主把 `metadata.agent_id` 装进 ctx 再展开成地址），
-/// 以及少数必须落裸 id 的装配点。**插件不读它**：门面不转出，插件只认地址。
-pub struct AgentIdKey;
-impl symbio_platform::kernel::keys::SymbioKey for AgentIdKey {
+/// 存在理由是入站展开这一段（宿主把 `metadata.agent_uri` 装进 ctx 再展开成
+/// 会话作用域）。**插件不读它**：门面不转出，插件只认 `AGENT_KEY` / `AGENT_PRINCIPAL`
+/// 里的地址，id 由 agent 插件按自己的规则从地址段里取。
+pub struct AgentUriKey;
+impl symbio_platform::kernel::keys::SymbioKey for AgentUriKey {
     type Value = String;
 
     fn name(&self) -> &'static str {
-        AGENT_ID_FIELD
+        AGENT_URI_FIELD
     }
 
     fn parse(&self, s: &str) -> Option<Self::Value> {
@@ -45,17 +46,17 @@ impl symbio_platform::kernel::keys::SymbioKey for AgentIdKey {
         v.clone()
     }
 }
-/// 智能体 id 键的唯一实例。
-pub const AGENT_ID: AgentIdKey = AgentIdKey;
+/// 智能体地址键的唯一实例。
+pub const AGENT_URI: AgentUriKey = AgentUriKey;
 
 /// 智能体 id 的字节上界：id 会成为一个地址段并落到路径上，不设限等于让客户端
 /// 决定路径深度。
 const MAX_AGENT_ID_BYTES: usize = 128;
 
-/// 智能体 id 的形状：单段、非空、不含分隔符与控制字符。
+/// 智能体 id 段的形状：单段、非空、不含分隔符与控制字符。
 ///
-/// 形状属于**域**，不属于任何一个入口：网关、运行时、地址授权三条路都用这一份
-/// 判断，否则「合法 id」会按入口各自定义一次。
+/// id 只在 agent 插件内部与**存储目录名**上存在；这里是它与地址互转时共用的
+/// 形状判据，网关 / 运行时不自己另写一份。
 pub fn validate_agent_id(agent_id: &str) -> Result<(), String> {
     if agent_id.is_empty()
         || agent_id.len() > MAX_AGENT_ID_BYTES
@@ -83,35 +84,62 @@ pub fn agent_uri(agent_id: &str) -> String {
     )
 }
 
-/// 从线路 `metadata` 取智能体 id：缺省或形状不合法都返回 `None`。
+/// 校验一个**智能体地址**：方案前缀 + agent 归属段 + 合法 id 段。
 ///
-/// 「没声明」与「声明了非法值」在这一层同形——两者都意味着这条请求没有可用的会话
-/// 身份；需要区分错误消息的入口（网关的 400）自己调 [`validate_agent_id`]。
-pub fn inbound_agent_id(metadata: &serde_json::Value) -> Option<&str> {
-    metadata
-        .get(AGENT_ID_FIELD)
-        .and_then(serde_json::Value::as_str)
-        .filter(|id| validate_agent_id(id).is_ok())
+/// 线上字段（`metadata.agent_uri`）的值必须是完整地址；「裸 id 出现在线上」
+/// 从这一层起就是非法输入。
+pub fn validate_agent_uri(addr: &str) -> Result<(), String> {
+    if agent_id_of(addr).is_none() {
+        return Err("agent_uri 必须是 <scheme>://agent/<名> 形态的完整地址".to_string());
+    }
+    Ok(())
 }
 
-/// 只绑身份的会话作用域：**地址 + 空视图**，用于「入站请求只声明了 `agent_id`」的场合。
+/// 地址 → id 段的**唯一反向映射**：部署层用它把会话地址落到存储目录名
+/// （`{agent_root}/<id>`）。与 [`agent_uri`] 互为逆运算，同住此处收口；
+/// 插件解段走 agent 插件自己的 `identity`，不经这里。
+pub fn agent_id_of(addr: &str) -> Option<&str> {
+    let rest = addr.strip_prefix(symbio_platform::sdk::address::VAP_SCHEME)?;
+    let prefix = format!("{}/", symbio_platform::deploy::PLUGIN_ID_AGENT);
+    let id = rest.strip_prefix(&prefix)?;
+    let id = id.split('/').next()?;
+    if id.is_empty() || validate_agent_id(id).is_err() {
+        return None;
+    }
+    Some(id)
+}
+
+/// 从线路 `metadata` 取智能体**地址**：缺省或形状不合法都返回 `None`。
+///
+/// 「没声明」与「声明了非法值」在这一层同形——两者都意味着这条请求没有可用的会话
+/// 身份；需要区分错误消息的入口（网关的 400）自己调 [`validate_agent_uri`]。
+pub fn inbound_agent_uri(metadata: &serde_json::Value) -> Option<&str> {
+    metadata
+        .get(AGENT_URI_FIELD)
+        .and_then(serde_json::Value::as_str)
+        .filter(|uri| validate_agent_uri(uri).is_ok())
+}
+
+/// 只绑身份的会话作用域：**地址 + 空视图**，用于「入站请求只声明了会话地址」的场合。
 ///
 /// 与 [`crate::vdfs_service::attach_scope_providers`] 是同一条注入通道的薄壳：身份
 /// 绑好之后，存储仍由宿主在驱动 / 收集时按真实目录补（`attach_scope_providers` /
-/// `attach_round_providers`）。消费方不必知道地址怎么拼——那是 [`agent_uri`] 的事。
+/// `attach_round_providers`）。参数是**完整地址**（`<方案>://agent/<名>`）；存储目录名
+/// 由 [`agent_id_of`] 在本层解析——那是部署层的目录映射，不出本模块。
 pub fn attach_agent_identity(
     ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
-    agent_id: &str,
+    agent_addr: &str,
 ) {
     crate::vdfs_service::attach_scope_providers(
         ctx,
-        Some(crate::vdfs_service::agent_home(agent_id, None, None)),
+        Some(crate::vdfs_service::agent_home_from_addr(
+            agent_addr, None, None,
+        )),
     );
-    // 入站 id 格：宿主认识 id 时原样落下（与线路 metadata 同键），供装配侧回读，
-    // 不构成「其它插件去猜 id」的通道——它是 id 本身，不是从地址解出来的。
-    if !agent_id.trim().is_empty() {
+    // 入站地址格：宿主认识会话地址时原样落下（与线路 metadata 同键），供装配侧回读。
+    if !agent_addr.trim().is_empty() {
         use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
-        ctx.set(AGENT_ID, agent_id.to_string());
+        ctx.set(AGENT_URI, agent_addr.to_string());
     }
     // **不在这里宣称主体**：这一格说的是「谁在跑」，不是「这条请求指向哪个智能体」。
     // 读别人的数时两者不同（槽里是目标、主体是请求方），由**发起方**（开轮 / 驱动 /
@@ -145,11 +173,11 @@ pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeR
     if ctx.get(symbio_plugin_api::AGENT_KEY).is_some() {
         return;
     }
-    let Some(agent_id) = ctx.get(AGENT_ID) else {
+    let Some(agent_addr) = ctx.get(AGENT_URI) else {
         return;
     };
-    if agent_id.trim().is_empty() {
+    if agent_addr.trim().is_empty() {
         return;
     }
-    attach_agent_identity(ctx, &agent_id);
+    attach_agent_identity(ctx, &agent_addr);
 }

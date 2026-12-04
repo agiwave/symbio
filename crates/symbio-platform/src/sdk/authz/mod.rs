@@ -378,10 +378,10 @@ fn write_bound() -> Option<std::sync::RwLockWriteGuard<'static, BoundRows>> {
     }
 }
 
-/// 清掉某个会话登记过的**全部**行（身份改写时先撤旧行，回收时整册删除）。
-fn clear_agent_rows(map: &mut BoundRows, holder: &str) {
+/// 清掉某个会话地址登记过的**全部**行（身份改写时先撤旧行，回收时整册删除）。
+fn clear_agent_rows(map: &mut BoundRows, addr: &str) {
     map.retain(|_, entries| {
-        entries.retain(|binding| binding.holder != holder);
+        entries.retain(|binding| binding.holder != addr);
         !entries.is_empty()
     });
 }
@@ -397,11 +397,11 @@ fn clear_agent_rows(map: &mut BoundRows, holder: &str) {
 /// 未部署的主体（`--agent <id>` 选定的会话身份）才登记缺省行——这是
 /// 「能力随绑定来」的入口。
 ///
-/// `agent_id` 是**登记者**：登记行随这个会话的创建而来、随它的删除而去
+/// `addr` 是**登记者**：登记行随这个会话地址的创建而来、随它的删除而去
 /// （[`unbind_agent`]）。同一会话改写身份时旧行先被撤掉——否则旧身份会挂着
 /// 一条谁也不认领的登记，直到会话结束。
-pub fn bind_root(agent_id: &str, principal: &str) {
-    if agent_id.is_empty() {
+pub fn bind_root(addr: &str, principal: &str) {
+    if addr.is_empty() {
         return;
     }
     let matrix = production_matrix();
@@ -412,17 +412,17 @@ pub fn bind_root(agent_id: &str, principal: &str) {
         Some(matrix.grants_of(PRINCIPAL_MAIN))
     };
     let Some(mut map) = write_bound() else { return };
-    clear_agent_rows(&mut map, agent_id);
+    clear_agent_rows(&mut map, addr);
     if let Some(grants) = grants {
-        insert_binding(&mut map, agent_id, principal, grants);
+        insert_binding(&mut map, addr, principal, grants);
     }
 }
 
 /// **委派绑定**：`Scope::Child(parent)` 按
 /// **父能力 ∩ 子主体的显式声明**登记——委派不放大权威。
 ///
-/// - `agent_id`：登记者（智能体 id）——行随会话创建而来、随删除而去；
-/// - `principal`：会话主体（[`request_principal`] 的产出）；
+/// - `addr`：登记者（**会话地址**）——行随会话创建而来、随删除而去；
+/// - `principal`：会话主体（主体地址）；
 /// - `from`：父主体（`Scope::Child(parent)` 的 `parent`）。
 ///
 /// 三条边界：
@@ -438,8 +438,8 @@ pub fn bind_root(agent_id: &str, principal: &str) {
 ///    未登记的主体照旧每个谓词为假。
 ///
 /// 幂等：同一会话重复绑定不重复写、不重复告警；先撤本会话旧行，再登记新行。
-pub fn bind_inheriting(agent_id: &str, principal: &str, from: &str) {
-    bind_inheriting_in(production_matrix(), agent_id, principal, from);
+pub fn bind_inheriting(addr: &str, principal: &str, from: &str) {
+    bind_inheriting_in(production_matrix(), addr, principal, from);
 }
 
 /// [`bind_inheriting`] 的**取表口显式化**：判定用哪张表由调用方给，登记仍写
@@ -448,51 +448,51 @@ pub fn bind_inheriting(agent_id: &str, principal: &str, from: &str) {
 ///
 /// 取数一律在写锁**之前**完成：`grants_of` / `bound_row_excluding` 自己会读
 /// [`BOUND`]，持写锁再调用就是自锁。
-fn bind_inheriting_in(matrix: &EffectiveMatrix, agent_id: &str, principal: &str, from: &str) {
-    if agent_id.is_empty() {
+fn bind_inheriting_in(matrix: &EffectiveMatrix, addr: &str, principal: &str, from: &str) {
+    if addr.is_empty() {
         return;
     }
     // 父侧“有没有行”要看**除本会话之外**的登记：本会话上一轮的辅助行先被排除，
     // 否则「先撤旧行再登记」会把父行误判成已存在而漏登记。
     let parent_present =
-        matrix.is_deployed(from) || matrix.bound_row_excluding(from, agent_id).is_some();
+        matrix.is_deployed(from) || matrix.bound_row_excluding(from, addr).is_some();
     let parent = if parent_present {
-        matrix.effective_grants_excluding(from, agent_id)
+        matrix.effective_grants_excluding(from, addr)
     } else {
         matrix.grants_of(PRINCIPAL_MAIN)
     };
     let row = inherited_grants(matrix, principal, &parent);
     let Some(mut map) = write_bound() else { return };
-    clear_agent_rows(&mut map, agent_id);
+    clear_agent_rows(&mut map, addr);
     if principal == from {
         return;
     }
     if !parent_present {
-        insert_binding(&mut map, agent_id, from, parent);
+        insert_binding(&mut map, addr, from, parent);
     }
-    insert_binding(&mut map, agent_id, principal, row);
+    insert_binding(&mut map, addr, principal, row);
 }
 
 /// **会话结束 ⇒ 登记行回收**：一次删掉该会话登记过的全部行。
 ///
-/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——智能体 id 因此是
+/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——**会话地址**因此是
 /// 绑定面的**生命周期单位**，进程级只增不减只属于「会话还活着」的那些行。
-pub fn unbind_agent(agent_id: &str) {
-    if agent_id.is_empty() {
+pub fn unbind_agent(addr: &str) {
+    if addr.is_empty() {
         return;
     }
     let Some(mut map) = write_bound() else { return };
     let mut removed = 0usize;
     map.retain(|_, entries| {
         let before = entries.len();
-        entries.retain(|binding| binding.holder != agent_id);
+        entries.retain(|binding| binding.holder != addr);
         removed += before - entries.len();
         !entries.is_empty()
     });
     if removed > 0 {
         crate::sdk::plugin_info!(
             "authz",
-            "[governance] 会话 {agent_id} 结束，回收 {removed} 行绑定登记"
+            "[governance] 会话 {addr} 结束，回收 {removed} 行绑定登记"
         );
     }
 }

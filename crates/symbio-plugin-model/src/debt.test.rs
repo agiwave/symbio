@@ -2,7 +2,7 @@ use super::*;
 
 fn request(provider: Option<&str>) -> DriveRequest {
     DriveRequest {
-        agent_id: "s".into(),
+        agent_uri: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s"),
         provider: provider.map(str::to_string),
         principal: symbio_plugin_api::PRINCIPAL_MAIN.into(),
     }

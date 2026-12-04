@@ -50,8 +50,8 @@ pub trait FactSource: Send + Sync + 'static {
 
 /// 事实源开面：装配层调用一次，拿到该会话的唯一句柄。
 pub trait FactSourceOpener: Send + Sync + 'static {
-    /// 为 `agent_id` 打开事实源。
-    fn open(&self, agent_id: &str) -> Result<Arc<dyn FactSource>, String>;
+    /// 为会话地址打开事实源。
+    fn open(&self, agent_uri: &str) -> Result<Arc<dyn FactSource>, String>;
 }
 
 /// `inventory` 登记项：实现者随二进制链接期生效。

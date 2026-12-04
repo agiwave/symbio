@@ -451,7 +451,10 @@ async fn route_json(
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
-    symbio_providers::attach_agent_identity(c.as_ref(), agent_id);
+    symbio_providers::attach_agent_identity(
+        c.as_ref(),
+        &symbio_providers::agent::agent_uri(agent_id),
+    );
     c.set_payload(payload)
         .map_err(|e| format!("构造动作载荷失败: {e}"))?;
     let route_path = format!("vdfs/{addr}");

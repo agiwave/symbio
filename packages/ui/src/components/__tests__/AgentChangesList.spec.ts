@@ -16,7 +16,7 @@ import type { ChangeRow, AgentChanges } from '@/services/agentChanges'
 
 function ledger(over: Partial<AgentChanges> = {}): AgentChanges {
   return {
-    agent_id: 's1',
+    agent_uri: '/agent/s1', // 根未引导时的退化形态
     has_wal: true,
     readable: true,
     rows: [],

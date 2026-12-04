@@ -503,7 +503,8 @@ fn agent_for_message<'a>(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
-    let declared = symbio_providers::agent::inbound_agent_id(&message.metadata);
+    let declared = symbio_providers::agent::inbound_agent_uri(&message.metadata)
+        .and_then(symbio_providers::agent::agent_id_of);
     let route = message
         .metadata
         .get(PLUGIN_PATH_KEY)
@@ -805,7 +806,10 @@ async fn start_subagent(
     if agent_path_in(resource_route_addr(route)) != Some(child_agent_id) {
         return Err("子会话启动地址的会话归属不一致".to_string());
     }
-    if symbio_providers::agent::inbound_agent_id(&message.metadata) != Some(child_agent_id) {
+    if symbio_providers::agent::inbound_agent_uri(&message.metadata)
+        .and_then(symbio_providers::agent::agent_id_of)
+        != Some(child_agent_id)
+    {
         return Err("子会话启动消息的会话归属不一致".to_string());
     }
 
@@ -874,7 +878,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
         metadata: json!({
             "path": format!("vdfs/{prefix}"),
             "action": "agent.abort",
-            "agent_id": child_agent_id,
+            "agent_uri": symbio_providers::agent::agent_uri(child_agent_id),
         }),
         payload: json!({}),
     };

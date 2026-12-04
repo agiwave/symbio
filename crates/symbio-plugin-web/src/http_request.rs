@@ -1,8 +1,8 @@
 //! HTTP 请求工具 —— 工具端口执行体（`PortExecutor`）
 
 use super::net_guard::{
-    agent_network_allowed, extract_host, read_response_text, send_with_safe_redirects,
-    validate_http_url, OutboundBody, OutboundRequest, SandboxPolicy,
+    extract_host, read_response_text, send_with_safe_redirects, validate_http_url, OutboundBody,
+    OutboundRequest, SandboxPolicy,
 };
 use super::web_config::WebConfig;
 use async_trait::async_trait;
@@ -41,7 +41,6 @@ impl HttpRequestTool {
     async fn execute_inner(
         &self,
         args: &Value,
-        agent_scope: Option<&symbio_plugin_api::AgentScope>,
         sandbox: Option<&dyn SandboxFace>,
     ) -> PluginInvokeResponse<Value> {
         let url = args
@@ -63,7 +62,6 @@ impl HttpRequestTool {
         // Agent 声明的出站白名单（第三道闸）。放在宿主白名单**之后**：
         // 两个清单取交集——宿主说「这些站能去」、Agent 说「这些站我要去」，
         // 少任何一票都不发。发送循环还会对每一个重定向跳重复这道判据。
-        agent_network_allowed(&extract_host(validated_url.as_str())?, agent_scope)?;
 
         // 验证方法
         let http_method = self.validate_method(method)?;
@@ -118,7 +116,7 @@ impl HttpRequestTool {
                             "主机 '{host}' 不在 allowed_domains 中"
                         )));
                     }
-                    agent_network_allowed(host, agent_scope)
+                    Ok(())
                 },
             )
             .await?;
@@ -230,11 +228,8 @@ impl HttpRequestTool {
         _env: &ExecEnv,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> Result<Value, PluginError> {
-        let scope = symbio_plugin_api::agent_perms_of(ctx.as_ref());
         let sandbox = sandbox_of(ctx.as_ref());
-        let data = self
-            .execute_inner(&args, scope.as_ref(), sandbox.as_deref())
-            .await?;
+        let data = self.execute_inner(&args, sandbox.as_deref()).await?;
         Ok(serde_json::to_value(&data)?)
     }
 }

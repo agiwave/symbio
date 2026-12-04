@@ -88,8 +88,8 @@ pub(crate) struct TierRow {
 /// 会话级读数（四列同源）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AgentStats {
-    /// 会话 id。
-    pub agent_id: String,
+    /// 会话地址（`<方案>://agent/<名>`）：读方拿它寻址，不拿裸 id。
+    pub agent_uri: String,
     /// 事实源在不在。不在 = 这个会话还没跑过一轮，全零读数是**有据的零**，
     /// 不是错误（读方不该为了读而创建文件）。
     pub has_wal: bool,
@@ -352,7 +352,7 @@ pub(crate) fn read(
     let capability_views = capability_views(&snapshot);
 
     let reading = AgentStats {
-        agent_id: agent_id.to_string(),
+        agent_uri: symbio_providers::agent::agent_uri(agent_id),
         has_wal,
         reports,
         checkpoint,

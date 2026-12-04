@@ -63,7 +63,7 @@ fn call(events: Vec<Event>) -> (PortExecContext, PortInput, Arc<Mutex<Vec<FactDr
         emit: PortFactEmit::new(Arc::new(Captured(captured.clone()))),
         ctx: None,
         subject: "conation:want-1:1".to_string(),
-        agent_id: "s-1".to_string(),
+        principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-1"),
         origin: None,
         scratch_dir: None,
         reader: Some(Arc::new(Events(events))),

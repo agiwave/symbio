@@ -30,7 +30,10 @@ fn agent_node(status: &str, error: Option<&str>) -> VdfsNode {
 #[tokio::test]
 async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_agent_identity(ctx.as_ref(), "current-agent");
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &symbio_providers::agent::agent_uri("current-agent"),
+    );
     ctx.set(WORKDIR, "/workspace/current".to_string());
 
     let facts = AgentRunCapability::intent_facts(
@@ -183,7 +186,10 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
         fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_agent_identity(ctx.as_ref(), "parent-1");
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &symbio_providers::agent::agent_uri("parent-1"),
+    );
     ctx.set(WORKDIR, "/workspace/parent".to_string());
 
     let facts = AgentRunCapability::intent_facts(
@@ -228,7 +234,10 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
         fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_agent_identity(ctx.as_ref(), "parent-1");
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &symbio_providers::agent::agent_uri("parent-1"),
+    );
 
     let error = AgentRunCapability::intent_facts(
         &json!({ "child_agent_id": "child-1", "agent_id": "allowed-agent" }),
@@ -257,7 +266,10 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
         fixture: Arc::clone(&fixture),
     });
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    symbio_providers::attach_agent_identity(ctx.as_ref(), "parent-1");
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &symbio_providers::agent::agent_uri("parent-1"),
+    );
 
     let error = AgentRunCapability::intent_facts(
         &json!({ "child_agent_id": "child-1" }),

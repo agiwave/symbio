@@ -36,7 +36,7 @@ pub const EVENT_BUS_KIND_SYSTEM: &str = "system";
 /// 常量放这里而非 vdfs 插件，是贯彻上面那条「闭集只有一个家」——发布方只是引用者。
 pub const EVENT_BUS_KIND_VDFS: &str = "vdfs";
 
-/// 构建事件信封 `{type:"bus_event", data:{kind, agent_id, data}}`。
+/// 构建事件信封 `{type:"bus_event", data:{kind, principal, data}}`。
 ///
 /// **信封形状的唯一构建入口**：投帧方一律走这里，不要手搓同形状的 `json!`——
 /// event_bus 插件的 `connected` 帧与实现侧的 `resync_marker` 都是它的调用方，手搓的
@@ -48,12 +48,12 @@ pub const EVENT_BUS_KIND_VDFS: &str = "vdfs";
 /// `json!` 对**表达式**参数展开成 `serde_json::to_value(&expr).unwrap()`，那份 `data`
 /// 会被 serde **完整遍历一遍再重建**——出帧路径上凭空多一次整树分配 + 拷贝。
 /// 直接建 `Map` 并把 `Value` 移动进去则零遍历、零拷贝。
-pub fn event_bus_build_envelope(kind: &str, agent_id: Option<&str>, data: Value) -> Value {
+pub fn event_bus_build_envelope(kind: &str, principal: Option<&str>, data: Value) -> Value {
     let mut inner = Map::with_capacity(3);
     inner.insert("kind".to_string(), Value::String(kind.to_string()));
     inner.insert(
-        "agent_id".to_string(),
-        match agent_id {
+        "principal".to_string(),
+        match principal {
             Some(s) => Value::String(s.to_string()),
             None => Value::Null,
         },

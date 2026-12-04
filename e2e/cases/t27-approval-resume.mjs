@@ -52,6 +52,7 @@ import './_selfrun.mjs';
 // 对话面（`classify` / `compose`）默认开启，会给每一轮多加一次静默请求。本用例按
 // **精确请求数**（2 次）写断言，且验的是审批/恢复链路——与对话面正交，故钉死。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -181,7 +182,7 @@ export default defineCase(
           tc.id,
           'answer',
           { answer: ANSWER, mode: 'interactive' },
-          { agent_id: AID },
+          { agent_uri: agentUri(AID) },
         );
         assert(
           inv.status === 200 && inv.body?.data?.ok === true,

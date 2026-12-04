@@ -60,6 +60,7 @@ import './_selfrun.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -350,7 +351,7 @@ export default defineCase(
       await sendAndSettle(cli, sub, DEEP_TEXT, { timeoutMs: 120_000 });
 
       // ── 证据 ①：读数口的状态列（轮次明细不再数账，逐轮的可见收束见上面的负载循环）──
-      const stats = (await cli.invoke('agent/stats', {}, { agent_id: AID })).body?.data;
+      const stats = (await cli.invoke('agent/stats', {}, { agent_uri: agentUri(AID) })).body?.data;
       assert(stats, `agent/stats 应带 data 载荷`);
       assert(stats.has_wal, `跑过 ${TOTAL_TURNS} 轮 ⇒ 事实源应在`);
       assertEq(
@@ -522,7 +523,7 @@ export default defineCase(
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const stats2 = (await reopened.invoke('agent/stats', {}, { agent_id: AID })).body?.data;
+        const stats2 = (await reopened.invoke('agent/stats', {}, { agent_uri: agentUri(AID) })).body?.data;
         assertEq(stats2.checkpoint.event_count, eventCountBefore, '重开不新增也不丢事实');
         assertEq(stats2.invariants.length, 0, '重开后八条不变量仍全绿');
         const leaf2 = await readAgentMessages(reopened, AID);

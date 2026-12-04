@@ -24,6 +24,7 @@ import {
   vdfsInboxItemAddr,
   vdfsMessageAddr,
   vdfsAgentAddr,
+  vdfsPrincipalAddr,
   type VdfsAgentScheme,
 } from '@/schemas/vdfs'
 import { isWaitingStatus, synthesizeTypingChildren } from '@/registry/messageTypes'
@@ -566,7 +567,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         {
           ctx: {
             workdir: store.getAgentWorkdir(aid) ?? '',
-            agent_id: aid,
+            agent_uri: vdfsPrincipalAddr(aid),
           },
         },
       )
@@ -629,7 +630,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         reportErrors(['无法定位会话地址，请检查地址后重试'])
         return
       }
-      const ctx = { workdir: store.getAgentWorkdir(aid) ?? '', agent_id: aid }
+      const ctx = {
+        workdir: store.getAgentWorkdir(aid) ?? '',
+        agent_uri: vdfsPrincipalAddr(aid),
+      }
       const [stopped, cleared] = await Promise.allSettled([
         runVdfsAction(target.addr, VDFS_ACTION_ABORT, undefined, ctx),
         runVdfsAction(vdfsInboxAddr(target.scheme, aid), VDFS_ACTION_CLEAR, undefined, ctx),
@@ -745,7 +749,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         },
         {
           workdir: store.getAgentWorkdir(targetSid) ?? '',
-          agent_id: targetSid,
+          agent_uri: vdfsPrincipalAddr(targetSid),
         },
       )
       // 防御性处理：后端 resume 分支有忙碌守卫，忙碌时回执 `ok:false` +
@@ -804,7 +808,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         vdfsMessageAddr(target.scheme, aid, mid),
         VDFS_ACTION_EXPAND_SKELETON,
         { depth },
-        { workdir: store.getAgentWorkdir(aid) ?? '', agent_id: aid },
+        {
+          workdir: store.getAgentWorkdir(aid) ?? '',
+          agent_uri: vdfsPrincipalAddr(aid),
+        },
       )
       const nodes = (resp.data as { nodes?: ChatNode[] } | undefined)?.nodes
       if (resp.ok && Array.isArray(nodes)) {
@@ -847,7 +854,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         vdfsMessageAddr(target.scheme, aid, mid),
         VDFS_ACTION_SWITCH_BRANCH,
         { to },
-        { workdir: store.getAgentWorkdir(aid) ?? '', agent_id: aid },
+        {
+          workdir: store.getAgentWorkdir(aid) ?? '',
+          agent_uri: vdfsPrincipalAddr(aid),
+        },
       )
       if (!resp.ok) {
         // 「没改成」必须出声：目标不在同一组 / 消息已被截断，用户点完看到的还是原来那一支，

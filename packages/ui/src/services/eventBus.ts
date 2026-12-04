@@ -29,13 +29,13 @@ export interface BusEvent {
   data: {
     // 闭集：'vdfs'（资源变更，业务身份在载荷的地址里）| 'system'（总线自身握手）
     kind: string
-    agent_id: string | null // 关联到具体会话/工作区
+    principal: string | null // 关联主体（会话地址）；null = 不限定/无主体
     data: unknown             // 原始业务数据（消费者按 kind 窄化类型）
   }
 }
 
 /**
- * 订阅过滤器：kind 必须匹配；agent_id 模糊匹配（null 表示不限定）
+ * 订阅过滤器：kind 必须匹配；principal 精确匹配（null 表示不限定）
  */
 export interface BusSubscriptionFilter {
   kind: string
@@ -453,7 +453,7 @@ function handleConnectionEvent(event: ConnectEvent): void {
     const busEvent = event as unknown as BusEvent
     if (!busEvent.data || typeof busEvent.data !== 'object') return
 
-    const { kind, agent_id } = busEvent.data
+    const { kind, principal } = busEvent.data
     if (!kind) return
 
     // 重同步指令先于订阅者派发处理掉。
@@ -469,8 +469,8 @@ function handleConnectionEvent(event: ConnectEvent): void {
 
     for (const sub of S.subscribers) {
       if (sub.filter.kind !== kind) continue
-      // agentId 过滤：null 接收所有；否则精确匹配
-      if (sub.filter.agentId != null && sub.filter.agentId !== agent_id) continue
+      // principal 过滤：null 接收所有；否则精确匹配（值是主体地址）
+      if (sub.filter.agentId != null && sub.filter.agentId !== principal) continue
       try {
         sub.handler(busEvent)
       } catch (e) {

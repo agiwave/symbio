@@ -478,14 +478,33 @@ pub fn agent_home(
     agent_dir: Option<&Path>,
     work_dir: Option<&Path>,
 ) -> symbio_plugin_api::AgentHome {
+    agent_home_from_addr(&crate::agent::agent_uri(agent_id), agent_dir, work_dir)
+}
+
+/// 同 [`agent_home`]，但身份直接给**完整地址**——调用方已持有地址（入站线路 /
+/// 驱动目标）时不必再拆回 id 重拼。
+pub fn agent_home_from_addr(
+    addr: &str,
+    agent_dir: Option<&Path>,
+    work_dir: Option<&Path>,
+) -> symbio_plugin_api::AgentHome {
     let work = work_dir.map(|p| Arc::new(ScopeDirVdfs::at(p.to_path_buf())) as Arc<dyn Plugin>);
-    agent_home_with_work(agent_id, agent_dir, work)
+    agent_home_with_work_addr(addr, agent_dir, work)
 }
 
 /// 同 [`agent_home`]，但工作区给的是**已建好的视图**——子会话切身份时复用它，
 /// 不必知道工作区的物理路径（工作区属于外层会话，数据目录属于子会话）。
 pub fn agent_home_with_work(
     agent_id: &str,
+    agent_dir: Option<&Path>,
+    work: Option<Arc<dyn Plugin>>,
+) -> symbio_plugin_api::AgentHome {
+    agent_home_with_work_addr(&crate::agent::agent_uri(agent_id), agent_dir, work)
+}
+
+/// 同 [`agent_home_with_work`]，但身份直接给**完整地址**。
+pub fn agent_home_with_work_addr(
+    addr: &str,
     agent_dir: Option<&Path>,
     work: Option<Arc<dyn Plugin>>,
 ) -> symbio_plugin_api::AgentHome {
@@ -498,7 +517,7 @@ pub fn agent_home_with_work(
             tree_work,
         )) as Arc<dyn Plugin>
     });
-    symbio_plugin_api::AgentHome::with_work(crate::agent::agent_uri(agent_id), store, work)
+    symbio_plugin_api::AgentHome::with_work(addr, store, work)
 }
 
 /// 把作用域存储挂进请求 ctx（统一注入口）。
@@ -556,10 +575,10 @@ pub fn attach_round_providers(
 /// 系统智能体根目录（`{homedir}`）——系统树 `AGENT_KEY` 的绑定根。
 ///
 /// 系统树的 `memory` 实例经 `AGENT_KEY` 读写 `{homedir}/AGENTS.md`（系统智能体
-/// 自身记忆）。**不是** `{homedir}/agent/<id>`：那是「选中的子智能体」目录，
-/// 由 owner 插件在转发时按 `AgentScope.root` 重挂到子树 ctx
-/// （子树 ctx 的 `AGENT_KEY` 才指向它）。宿主与会话开轮的注入点与 `agent_id`
-/// 无关——把选中 id 的目录当根会让系统树去读子智能体的记忆（T39 回归）。
+/// 自身记忆）。**不是** 选中子智能体那一层的目录：那一层由子树的地址决定，
+/// owner 插件在转发时按子树地址重挂 `AGENT_KEY`（子树 ctx 指向自己的地址树）。
+/// 宿主与会话开轮的注入点与「选了哪个智能体」无关——把选中那一层当根会让系统树
+/// 去读子智能体的记忆（T39 回归）。
 /// `homedir` 取 `SYMBIO_HOMEDIR`，缺省 `~/.symbio`。
 pub fn agent_home_root() -> Option<PathBuf> {
     std::env::var("SYMBIO_HOMEDIR")

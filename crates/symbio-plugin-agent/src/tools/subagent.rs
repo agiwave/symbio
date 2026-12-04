@@ -282,8 +282,9 @@ fn worker_request_metadata(
     child_agent_id: &str,
     effective_workdir: &Option<String>,
 ) -> Value {
+    // 线上只有会话地址（id 是本插件存储键，出线就换算成地址）。
     let mut metadata = json!({
-        "agent_id": child_agent_id,
+        "agent_uri": symbio_providers::agent::agent_uri(child_agent_id),
         "workdir": ctx.get(WORKDIR).or_else(|| effective_workdir.clone()),
     });
     metadata[symbio_plugin_api::PLUGIN_PATH_KEY] = json!(route);
@@ -579,11 +580,13 @@ impl AgentRunCapability {
                         subject: ctx
                             .get(TOOL_CALL_ID)
                             .unwrap_or_else(|| child_agent_id.clone()),
-                        agent_id: crate::identity::agent_id_of_ctx(ctx.as_ref()),
+                        principal: crate::identity::principal_addr_in(ctx.as_ref())
+                            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
                         origin: None,
                         scratch_dir: None,
                         reader: None,
-                        source: crate::identity::agent_id_of_ctx(ctx.as_ref()),
+                        source: crate::identity::principal_addr_in(ctx.as_ref())
+                            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
                     },
                     PortInput {
                         port: PORT_AGENT_SUBAGENT.to_string(),

@@ -14,6 +14,7 @@ import './_selfrun.mjs';
 // | `forecast.remaining` 已收回插件私有 | `agent/stats` 的 `capability_views` 里没有这个键 |
 import { join } from 'node:path';
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -131,7 +132,7 @@ export default defineCase(
       });
       try {
         await api.waitGatewayReady();
-        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
 
         const views = inv.body?.data?.capability_views ?? {};

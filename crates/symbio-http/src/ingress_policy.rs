@@ -18,7 +18,9 @@ use symbio_plugin_api::{
 // 会话 id 的字段名与形状属 agent 域（providers 的 `agent` 模块）：本 crate 只按名字取它、
 // 按域的判据校验它，不自己定义「什么算合法会话」——那份定义只能有一处。
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
-use symbio_providers::agent::{validate_agent_id, AGENT_ID_FIELD};
+use symbio_providers::agent::{
+    agent_id_of, validate_agent_id, validate_agent_uri, AGENT_URI_FIELD,
+};
 
 use crate::{HttpRequest, HttpResponse};
 use symbio_plugin_api::vdfs_list;
@@ -131,10 +133,16 @@ pub fn authorize_model_message_at(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let agent_id = message.metadata.get(AGENT_ID_FIELD).and_then(Value::as_str);
-    if let Some(agent_id) = agent_id {
-        validate_agent_id(agent_id)?;
+    // 线上只有**会话地址**（`metadata.agent_uri`，`<方案>://agent/<名>`）；id 段经
+    // providers 的唯一反向映射取出，只给地址域归属判断用。
+    let agent_uri = message
+        .metadata
+        .get(AGENT_URI_FIELD)
+        .and_then(Value::as_str);
+    if let Some(agent_uri) = agent_uri {
+        validate_agent_uri(agent_uri)?;
     }
+    let agent_id = agent_uri.and_then(agent_id_of);
     // 地址拼接只走一份规则（`join_addr`）：根可以是路径段或方案前缀（`<scheme>://`）。
     let domain = match agent_id {
         Some(agent_id) => join_addr(root, &format!("{PLUGIN_ID_AGENT}/{agent_id}")),
@@ -197,10 +205,10 @@ pub fn authorize_model_message_at(
         SOURCE_PRINCIPAL.name().to_string(),
         Value::String("person/gateway".to_string()),
     );
-    if let Some(agent_id) = agent_id {
+    if let Some(agent_uri) = agent_uri {
         metadata.insert(
-            AGENT_ID_FIELD.to_string(),
-            Value::String(agent_id.to_string()),
+            AGENT_URI_FIELD.to_string(),
+            Value::String(agent_uri.to_string()),
         );
     }
     message.metadata = Value::Object(metadata);

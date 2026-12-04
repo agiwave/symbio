@@ -156,54 +156,9 @@ fn redirect_revalidates_host_allowlist_before_next_hop() {
                     "主机 '{host}' 不在 allowed_domains 中"
                 )));
             }
-            agent_network_allowed(host, None)
+            Ok(())
         },
     )
     .expect_err("跳出自定义域名白名单必须拒绝");
     assert!(err.to_string().contains("不在 allowed_domains 中"), "{err}");
-}
-
-#[test]
-fn redirect_revalidates_agent_scope_and_allows_safe_target() {
-    let current = url::Url::parse("https://api.example.com/start").unwrap();
-    let agent = symbio_plugin_api::AgentScope {
-        id: "reviewer".into(),
-        root: std::path::PathBuf::from("/nowhere/agent/reviewer"),
-        permissions: serde_json::from_value(json!({
-            "network": { "domains": ["api.example.com"] }
-        }))
-        .unwrap(),
-    };
-
-    let err = next_redirect(
-        &current,
-        reqwest::StatusCode::TEMPORARY_REDIRECT,
-        Some("https://other.example.com/next"),
-        0,
-        |host| agent_network_allowed(host, Some(&agent)),
-    )
-    .expect_err("跳出 Agent 授权域必须拒绝");
-    assert!(
-        err.to_string().contains("permissions.network.domains"),
-        "{err}"
-    );
-
-    let safe = symbio_plugin_api::AgentScope {
-        id: "reviewer".into(),
-        root: std::path::PathBuf::from("/nowhere/agent/reviewer"),
-        permissions: serde_json::from_value(json!({
-            "network": { "domains": ["*.example.com"] }
-        }))
-        .unwrap(),
-    };
-    let target = next_redirect(
-        &current,
-        reqwest::StatusCode::PERMANENT_REDIRECT,
-        Some("/next"),
-        0,
-        |host| agent_network_allowed(host, Some(&safe)),
-    )
-    .unwrap()
-    .expect("安全跳应通过");
-    assert_eq!(target.as_str(), "https://api.example.com/next");
 }

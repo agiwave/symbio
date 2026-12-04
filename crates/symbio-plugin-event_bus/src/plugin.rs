@@ -2,7 +2,7 @@
 //!
 //! 本插件做三件事，不多做：
 //! 1. **单连接**：前端只建立一条 `core/event_bus` 长连接，订阅所有帧
-//! 2. **广播**：帧原样投递给每个已注册连接，`{ kind, agent_id, data }` 由消费方自己分派
+//! 2. **广播**：帧原样投递给每个已注册连接，`{ kind, principal, data }` 由消费方自己分派
 //! 3. **握手**：新连接拿到一条 `system` 帧（`connected`）
 //!
 //! 发布方在本进程里只有一个：vdfs 宿主的变更投递（`crates/symbio-plugin-vdfs/src/actions.rs`，一切资源与
@@ -22,7 +22,7 @@
 //! EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, change_json);
 //! ```
 //!
-//! 订阅方拿到帧后按 `kind` 分派；`agent_id` 只是 `system` 握手帧的关联信息，
+//! 订阅方拿到帧后按 `kind` 分派；`principal` 只是 `system` 握手帧的关联信息，
 //! **业务身份一律在载荷自己的地址里**（VDFS 变更的 `path`）——会话域的
 //! `kind = "agent"` 频道已废除，见 `docs/003-design/005-协议规范.md` §事件总线频道。
 //!
@@ -40,8 +40,8 @@
 //! 按它过滤省不了多少流量。`vdfs/watch` 只决定哪些变更会发布，不隔离订阅者；
 //! 已发布的帧仍广播给所有连接。HTTP 外部 Model 的会话域过滤由 Gateway 在通道出口完成。
 //!
-//! 历史上的 `pending/snapshot` 路由已随会话事件频道一并废除：它缓冲的是按 `agent_id`
-//! 灌入的事件帧，而 VDFS 变更的发布方传 `agent_id = None`（身份在地址里），缓冲永远
+//! 历史上的 `pending/snapshot` 路由已随会话事件频道一并废除：它缓冲的是按主体
+//! 灌入的事件帧，而 VDFS 变更的发布方传主体 = `None`（身份在地址里），缓冲永远
 //! 为空——路由成了恒返回空数组的空壳。
 
 use async_trait::async_trait;

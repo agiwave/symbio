@@ -2,6 +2,7 @@ import './_selfrun.mjs';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  agentUri,
   makeHomedir,
   cleanupHomedir,
   nextPort,
@@ -109,7 +110,7 @@ export default defineCase(
       const spoofed = await cli.invokeModel(
         `vdfs/${rootAddr}/agent/unused-t118`,
         {},
-        { action: 'vdfs.read', source_principal: 'agent:spoofed', workdir: hd.homedir, agent_id: 'other' },
+        { action: 'vdfs.read', source_principal: 'agent:spoofed', workdir: hd.homedir, agent_uri: agentUri('other') },
       );
       assertEq(spoofed.status, 400, '伪造 agent_id 不得越过地址一致性校验');
     } finally {

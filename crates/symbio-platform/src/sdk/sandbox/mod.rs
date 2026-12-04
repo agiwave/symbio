@@ -26,7 +26,7 @@
 //!
 //! ## ctx 键为什么是共享槽
 //!
-//! 与 [`crate::sdk::agent::AGENT_PERMS`] 同形：容器对每个参与 traverse 的插件各 fork
+//! 容器对每个参与 traverse 的插件各 fork
 //! 一份 ctx，发布方（sandbox 插件）和消费方（tool / 各工具）在收集期彼此不可见，
 //! 因此用 `Arc<OnceLock<..>>` 做一次写入的共享槽：
 //! 收集方在 traverse 前 [`sandbox_init_slot`]、发布方在 traverse 里 [`sandbox_publish`]、
@@ -171,7 +171,7 @@ impl SymbioKey for SandboxKey {
 /// 沙箱句柄键的唯一实例。
 pub const SANDBOX: SandboxKey = SandboxKey;
 
-/// 收集方在 traverse 前建槽（幂等：已有槽就复用，与 `AGENT_PERMS` 同形）。
+/// 收集方在 traverse 前建槽（幂等：已有槽就复用）。
 ///
 /// 发布方（沙箱插件）也自备一遍：两个入口共用这一幂等建槽，与能力错误桶同一形态。
 pub fn sandbox_init_slot(ctx: &Arc<dyn PluginInvokeRequest>) {

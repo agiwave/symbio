@@ -176,7 +176,7 @@ pub async fn guard_result(
     budget_tokens: usize,
     plugin: Option<&Arc<dyn Plugin>>,
     ctx: Option<&Arc<dyn PluginInvokeRequest>>,
-    agent_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> GuardedResult {
     let tok = default_tokenizer();
     let n = tok.count(text);
@@ -196,7 +196,7 @@ pub async fn guard_result(
     let archive_hint = match &archive_path {
         Some(p) => format!(
             "完整输出已存档至: {}{RETRIEVAL_HINT}",
-            retrieval_address(p, agent_id)
+            retrieval_address(p, session_id)
         ),
         None => "完整输出未存档（无可写作用域）".to_string(),
     };

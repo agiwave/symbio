@@ -4,13 +4,12 @@
 //! 一处按 IP 语义拦回环/内网、另一处只校验 scheme，用户看到的就是
 //! 「同一个内网地址，一个工具能取、另一个不能」——没有可解释的差异。
 //!
-//! ## 三道闸，缺一不可
+//! ## 两道闸，缺一不可
 //!
 //! | 闸 | 判据 | 出处 |
 //! |---|---|---|
 //! | ① scheme | 只允许 http / https | [`validate_http_url`] |
 //! | ② SSRF | 字面主机与 **DNS 返回的每一个地址**都按 IP 语义拒 | [`resolve_public_addresses`] |
-//! | ③ Agent 声明 | 每一跳的出站主机都须在**当前 Agent** 的 `permissions.network.domains` 里 | [`agent_network_allowed`] |
 //!
 //! DNS 解析后不是把结果交回 reqwest 再解析一次，而是用 `ClientBuilder::resolve`
 //! 钉住已校验的公网地址；URL 仍保留原主机名，Host 与 TLS SNI 都不会变成 IP。
@@ -20,7 +19,7 @@ use reqwest::{Client, Method, Response, StatusCode};
 use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
-use symbio_plugin_api::{AgentScope, CapabilityRiskLevel, PluginError, SandboxFace, SandboxFact};
+use symbio_plugin_api::{CapabilityRiskLevel, PluginError, SandboxFace, SandboxFact};
 use url::Url;
 
 /// 手动跟随的最大跳数；初始请求不计入其中。
@@ -423,9 +422,7 @@ fn is_redirect_status(status: StatusCode) -> bool {
     )
 }
 
-/// 解析下一跳并在发出请求前重新过 scheme / 字面主机 / 域名与 Agent 闸。
-///
-/// `validate_host` 由调用方提供宿主域名白名单与 Agent scope 的交集判据。
+/// 解析下一跳并在发出请求前重新过 scheme / 字面主机 / 公网地址判据。
 pub(crate) fn next_redirect<F>(
     current_url: &Url,
     status: StatusCode,
@@ -500,8 +497,8 @@ where
             let host = current_url
                 .host_str()
                 .ok_or_else(|| PluginError::ValidationError("URL 缺少主机".to_string()))?;
-            validate_host(host)?;
 
+            validate_host(host)?;
             let port = current_url
                 .port_or_known_default()
                 .ok_or_else(|| PluginError::ValidationError("URL 缺少端口".to_string()))?;
@@ -589,30 +586,6 @@ where
                 timeout.as_secs()
             ))
         })?
-}
-
-/// 第三道闸：出站主机须在**当前 Agent 声明的域名白名单**里。
-///
-/// 三个出站工具（`web_fetch` / `http_request` / `web_search`）共用它，所以
-/// 「同一个主机，一个工具能去、另一个不能」不会出现——`web_search` 的上游虽由
-/// 宿主配置决定，数据照样经那个主机出境，一并判。
-///
-/// `scope = None` ⇒ 本会话没有选中 Agent（宿主态，`agent:main`）：恒过。
-/// 选中了而清单为空 ⇒ 拒（**空清单即没有授权**，与授权表同一条 fail-closed 纪律）。
-pub(crate) fn agent_network_allowed(
-    host: &str,
-    scope: Option<&AgentScope>,
-) -> Result<(), PluginError> {
-    let Some(scope) = scope else {
-        return Ok(());
-    };
-    if scope.permissions.host_allowed(host) {
-        return Ok(());
-    }
-    Err(PluginError::ValidationError(format!(
-        "主机 `{host}` 不在智能体 `{}` 声明的 permissions.network.domains 里（空清单 = 无出站授权）",
-        scope.id
-    )))
 }
 
 #[cfg(test)]

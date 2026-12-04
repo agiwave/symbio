@@ -576,7 +576,7 @@ fn call_with_aliases(
             emit: symbio_plugin_api::port::PortFactEmit::silent(),
             ctx: Some(ctx),
             subject: String::new(),
-            agent_id: String::new(),
+            principal: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -649,7 +649,7 @@ async fn dispatch_puts_the_tool_card_node_id_into_the_executor_ctx() {
         emit: symbio_plugin_api::port::PortFactEmit::silent(),
         ctx: Some(Arc::clone(&ctx)),
         subject: String::new(),
-        agent_id: String::new(),
+        principal: String::new(),
         origin: None,
         scratch_dir: None,
         source: String::new(),
@@ -808,7 +808,10 @@ async fn ctx_with_resume_tool(
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     static NEXT_AGENT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let agent = NEXT_AGENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    symbio_providers::attach_agent_identity(&req, &format!("agent-test-{agent}"));
+    symbio_providers::attach_agent_identity(
+        &req,
+        &symbio_providers::agent::agent_uri(&format!("agent-test-{agent}")),
+    );
     req.set(RISK_LEVEL, "low".to_string());
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
@@ -972,7 +975,7 @@ fn resume_call(
     facts.extend(artifacts);
     facts.push(answer.clone());
     // 宿主在入站身份装配时落下的 id 格（`AGENT_ID`）：夹具照抄，不在这里解析地址。
-    let agent_id = ctx.get(symbio_providers::AGENT_ID).unwrap_or_default();
+    let agent_id = ctx.get(symbio_providers::AGENT_URI).unwrap_or_default();
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),
@@ -981,7 +984,7 @@ fn resume_call(
             emit: symbio_plugin_api::port::PortFactEmit::new(recorder),
             ctx: Some(ctx),
             subject: String::new(),
-            agent_id,
+            principal: agent_id,
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1281,7 +1284,10 @@ async fn identical_answer_ids_in_different_agents_resume_independently() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx_a, seen_a) = ctx_with_resume_tool(&parent).await;
     let (ctx_b, seen_b) = ctx_with_resume_tool(&parent).await;
-    symbio_providers::attach_agent_identity(ctx_b.as_ref(), "agent-2");
+    symbio_providers::attach_agent_identity(
+        ctx_b.as_ref(),
+        &symbio_providers::agent::agent_uri("agent-2"),
+    );
     attach_resume_sandbox(
         &ctx_a,
         symbio_plugin_api::SandboxDecision {
@@ -1388,7 +1394,7 @@ fn requested_call_with(
             emit: symbio_plugin_api::port::PortFactEmit::new(recorder),
             ctx: Some(ctx),
             subject: String::new(),
-            agent_id: String::new(),
+            principal: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1666,7 +1672,7 @@ fn authz_call(
             emit,
             ctx: None,
             subject: String::new(),
-            agent_id: String::new(),
+            principal: String::new(),
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1883,7 +1889,7 @@ fn open_call(
             emit,
             ctx,
             subject: "req-1".to_string(),
-            agent_id: "s-1".to_string(),
+            principal: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-1"),
             origin: Some(3),
             scratch_dir: None,
             source: String::new(),
@@ -2168,7 +2174,7 @@ async fn ctx_with_probes(
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
-    symbio_providers::attach_agent_identity(&req, agent);
+    symbio_providers::attach_agent_identity(&req, &symbio_providers::agent::agent_uri(agent));
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
     req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));

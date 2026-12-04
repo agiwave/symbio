@@ -30,6 +30,7 @@ import './_selfrun.mjs';
 // 对话面（`classify` 判决 / `compose` 措辞）出厂默认开启，会给每一轮多加一次静默
 // 请求。本用例与对话面正交，故按约定把它钉死——请求数才可预期。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -152,7 +153,7 @@ export default defineCase(
         assert(userTurns.length >= 2, `两轮各有一格用户发言（实际 ${userTurns.length}）`);
 
         // ── ② 出口读数：派生事实从同一份事实源算出的列 ──────────────────────
-        const inv = await api.invoke('agent/stats', {}, { agent_id: AID });
+        const inv = await api.invoke('agent/stats', {}, { agent_uri: agentUri(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);

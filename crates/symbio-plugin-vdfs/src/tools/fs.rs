@@ -23,14 +23,14 @@
 //! 本文件不再重复实现。
 //!
 use crate::actions::{edit_via, protected_roots, search_via};
-use crate::fs::{UnifiedFs, VAP_ADDR_ROOT};
+use crate::fs::UnifiedFs;
 use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_stat,
     vdfs_write, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent,
-    VdfsError, VdfsItem, VdfsNode, VdfsResult, WORKDIR,
+    VdfsItem, VdfsNode, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -95,51 +95,14 @@ impl ToolFs {
         Self { visitor }
     }
 
-    /// **路径闸**：地址落在当前 Agent 自己的包里时，按它的 glob 判。
-    ///
-    /// 判据三句话：
-    /// - 没有选中 Agent（宿主态）⇒ 恒过——没有 manifest 可声明；
-    /// - 地址不在自己包里（别人的包 / 用户工作目录）⇒ 恒过——不归本声明管；
-    /// - 在自己包里 ⇒ 按 `fs.read` / `fs.write` 判，**空清单即拒**。
-    ///
-    /// `..` 不在这里单独判：`normalize_addr` 已全局拒穿（地址规则的第一道），
-    /// manifest 里的 glob 含 `..` 在装载期就拒了（`manifest::validate`）。
-    fn ensure_allowed(
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-        write: bool,
-    ) -> VdfsResult<()> {
-        let Some(scope) = symbio_plugin_api::agent_perms_of(ctx.as_ref()) else {
-            return Ok(());
-        };
-        let Ok(addr) = crate::fs::normalize_addr(path) else {
-            // 地址本身不合法：交给下游出一致的错，不在这里抢先报第二种错。
-            return Ok(());
-        };
-        if scope.path_allowed_addr(VAP_ADDR_ROOT, &addr, write) {
-            return Ok(());
-        }
-        Err(VdfsError::Forbidden(format!(
-            "智能体 `{}` 的 permissions.fs.{} 未覆盖 `{addr}`（glob 相对 Agent 目录根，空清单 = 无授权）",
-            scope.id,
-            if write { "write" } else { "read" },
-        )))
-    }
-
     /// 本次调用的统一文件系统（虚拟层根来自容器登记，物理层是磁盘）
-    async fn entry(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-        write: bool,
-    ) -> VdfsResult<UnifiedFs> {
-        Self::ensure_allowed(ctx, path, write)?;
+    async fn entry(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<UnifiedFs> {
         let root = symbio_plugin_api::capability_vdfs_root(&*self.visitor).await;
         let protected_roots = protected_roots(ctx);
         Ok(UnifiedFs::with_protected_roots(root, protected_roots))
     }
 
-    /// 带形响应动作：路径闸 → 变更审计 → fork 载荷 → 统一 FS → 解析响应。
+    /// 带形响应动作：变更审计 → fork 载荷 → 统一 FS → 解析响应。
     async fn call<T>(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -150,7 +113,7 @@ impl ToolFs {
     where
         T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
     {
-        let fs = self.entry(ctx, path, audit.is_some()).await?;
+        let fs = self.entry(ctx).await?;
         if let Some(op) = audit {
             audit_outside_workdir(ctx, op, path);
         }
@@ -167,7 +130,7 @@ impl ToolFs {
         payload: impl IntoPayload,
         audit: &str,
     ) -> VdfsResult<()> {
-        let fs = self.entry(ctx, path, true).await?;
+        let fs = self.entry(ctx).await?;
         audit_outside_workdir(ctx, audit, path);
         let sub = ctx.fork();
         let _ = sub.set_payload(payload);
@@ -242,7 +205,7 @@ impl ToolFs {
         old_string: &str,
         new_string: &str,
     ) -> VdfsResult<VdfsEditResponse> {
-        let fs = self.entry(ctx, path, true).await?;
+        let fs = self.entry(ctx).await?;
         audit_outside_workdir(ctx, "edit", path);
         edit_via(&fs, ctx, path, old_string, new_string).await
     }
@@ -255,7 +218,7 @@ impl ToolFs {
         path: &str,
         pattern: &str,
     ) -> VdfsResult<VdfsSearchResult> {
-        let fs = self.entry(ctx, path, false).await?;
+        let fs = self.entry(ctx).await?;
         search_via(&fs, ctx, path, pattern).await
     }
 }

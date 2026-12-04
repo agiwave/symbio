@@ -69,6 +69,7 @@ import './_selfrun.mjs';
 //   C 另起 homedir + 端口（要它"从一开始就没有 compose"）
 //   D 另起 homedir + 端口（要 `compose_enabled=false`）
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -411,7 +412,7 @@ export default defineCase(
       try {
         // 停用后路由必须消失（卸载的判据是"路由 NotFound"，不是"读了 enabled 字段"）
         const gone = await cli2.invoke('compose/compose', {
-          agent_id: AIDS.unmounted,
+          principal: agentUri(AIDS.unmounted),
           verdict: { verdict: 'answered', reason: 'thanks' },
           context: [],
         });

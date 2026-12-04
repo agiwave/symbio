@@ -21,6 +21,7 @@
 import { callPlugin } from './plugin'
 import { ROUTE_AGENT_STATS } from '@/constants/routes.gen'
 import type { ReadingPanel, ReadingSection } from '@/schemas/reading'
+import { vdfsPrincipalAddr } from '@/schemas/vdfs'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
 export interface AgentStatsRequest {
@@ -35,7 +36,8 @@ export interface AgentStatsRequest {
  *  其余各列（tiers / cost / fleet …）不在本文件镜像：没有消费方就不写第二份
  *  形状（schema-audit 的「未被使用」判据盯的正是这个）。 */
 export interface AgentStats {
-  agent_id: string
+  /** 会话地址（`<方案>://agent/<名>`），后端 `AgentStats.agent_uri` 的镜像。 */
+  agent_uri: string
   has_wal: boolean
   panel: ReadingPanel
   /**
@@ -60,7 +62,7 @@ export async function readAgentStats(
 ): Promise<AgentStats> {
   const body: AgentStatsRequest = principal ? { principal } : {}
   return callPlugin<AgentStats, AgentStatsRequest>(ROUTE_AGENT_STATS, body, 30_000, {
-    agent_id: agentId,
+    agent_uri: vdfsPrincipalAddr(agentId),
     origin: 'agent-stats',
   })
 }

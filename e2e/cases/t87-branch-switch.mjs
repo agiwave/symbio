@@ -34,6 +34,7 @@ import './_selfrun.mjs';
 // 本用例逐轮读 mock 的**请求账本**（第 N 个请求体 = 第 N 幕），对话面会给同一幕多加
 // 一次静默请求，把索引整体挪走。与对话面正交 ⇒ 钉死（理由见该常量）。
 import {
+  agentUri,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -169,7 +170,7 @@ export default defineCase(
       // 水位线要在受理**之前**取：重试是 spawn 执行，它的「在跑」帧可能在 `resumeAgent`
       // 返回前就到（见下方等它跑完的那段）。
       const retryMark = sub.agentChanges().length;
-      const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_id: AID });
+      const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_uri: agentUri(AID) });
       assert(
         retry.status === 200 && retry.body?.data?.ok === true,
         `retry_subtree 应被受理（实际: ${JSON.stringify(retry.body)}）`,
@@ -262,7 +263,7 @@ export default defineCase(
         rootB,
         'switch_branch',
         { to: rootA },
-        { agent_id: AID },
+        { agent_uri: agentUri(AID) },
       );
       assert(
         switched.status === 200 && switched.body?.data?.ok === true,
