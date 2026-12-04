@@ -70,7 +70,7 @@ pub struct Request {
 /// 消息变更的线协议一度是独立的一层「显式操作」枚举（`upsert` / `append` /
 /// `remove` / `reset` / `warn`），后来收敛成只剩一个变元的 `Change`。两者都已
 /// 删除：**帧就是一条 [`ChatNode`]**（线协议上曾叫 `NodeEvent` =
-/// `{ agent_id, seq, message }`，那层包装与承载它的转写流已于 2026-09-23
+/// `{ 会话键, seq, message }`，那层包装与承载它的转写流已于 2026-09-23
 ///  一并退役——消息变更改走 `VdfsChange`）。
 ///
 /// 原来那层枚举只是在重复 `ChatNode` 已经有的字段：

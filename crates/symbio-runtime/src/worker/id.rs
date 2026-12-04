@@ -129,7 +129,9 @@ impl From<RequestId> for String {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorkerId {
-    agent_id: String,
+    /// 本 worker 服务的会话**地址**（`<方案>://agent/<名>`）：运行时一切的会话键，
+    /// 存取、比对、路由都用它原样——id 是 agent 插件内部词汇，不出插件。
+    agent_addr: String,
     epoch: Epoch,
     build_id: BuildId,
 }
@@ -138,12 +140,12 @@ impl Serialize for WorkerId {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         struct Record<'a> {
-            agent_id: &'a str,
+            agent_addr: &'a str,
             epoch: Epoch,
             build_id: &'a BuildId,
         }
         Record {
-            agent_id: &self.agent_id,
+            agent_addr: &self.agent_addr,
             epoch: self.epoch,
             build_id: &self.build_id,
         }
@@ -155,32 +157,35 @@ impl<'de> Deserialize<'de> for WorkerId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         struct Record {
-            agent_id: String,
+            agent_addr: String,
             epoch: Epoch,
             build_id: BuildId,
         }
         let record = Record::deserialize(deserializer)?;
-        Self::new(record.agent_id, record.epoch, record.build_id).map_err(serde::de::Error::custom)
+        Self::new(record.agent_addr, record.epoch, record.build_id)
+            .map_err(serde::de::Error::custom)
     }
 }
 
 impl WorkerId {
     pub fn new(
-        agent_id: impl Into<String>,
+        agent_addr: impl Into<String>,
         epoch: Epoch,
         build_id: BuildId,
     ) -> Result<Self, WorkerError> {
-        let agent_id = agent_id.into();
-        validate_agent_id(&agent_id)?;
+        let agent_addr = agent_addr.into();
+        if agent_addr.trim().is_empty() {
+            return Err(WorkerError::Invalid("worker 会话地址不能为空".to_string()));
+        }
         Ok(Self {
-            agent_id,
+            agent_addr,
             epoch,
             build_id,
         })
     }
 
-    pub fn agent_id(&self) -> &str {
-        &self.agent_id
+    pub fn agent_addr(&self) -> &str {
+        &self.agent_addr
     }
 
     pub fn epoch(&self) -> Epoch {
@@ -212,26 +217,11 @@ impl fmt::Display for WorkerId {
         write!(
             f,
             "{}@e{}:{}",
-            self.agent_id,
+            self.agent_addr,
             self.epoch,
             self.build_id.as_str()
         )
     }
-}
-
-pub(super) fn validate_agent_id(agent_id: &str) -> Result<(), WorkerError> {
-    if agent_id.is_empty()
-        || agent_id.len() > 128
-        || matches!(agent_id, "." | "..")
-        || agent_id
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | ':'))
-    {
-        return Err(WorkerError::Invalid(
-            "agent_id 不能为空、含路径分隔符/冒号/控制字符，且长度不得超过 128".to_string(),
-        ));
-    }
-    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

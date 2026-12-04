@@ -1,8 +1,17 @@
 use super::*;
-/// 写收件箱的 route 路径（裸地址进路径，动作在 metadata）。
-const VDFS_WRITE_ROUTE: &str = "vdfs/agent/child/inbox";
-
+use symbio_platform::sdk::vdfs::declared_addr_root;
 use tokio::task::JoinSet;
+
+/// 测试数据：会话地址（声明根 + agent 挂载段 + 名）。
+fn agent_addr_of(name: &str) -> String {
+    let root = declared_addr_root().expect("declared root");
+    symbio_plugin_api::join_addr(root, &format!("agent/{name}"))
+}
+
+/// 写收件箱的 route（`vdfs/<地址>`，动作标识在 metadata）。
+fn vdfs_write_route() -> String {
+    format!("vdfs/{}", agent_addr_of("child"))
+}
 
 fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
     std::fs::create_dir_all(dir).expect("agent dir");
@@ -10,6 +19,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
         dir.join("agent.json"),
         json!({
             "id": id,
+            "agent_uri": agent_addr_of(id),
             "metadata": { "parent_agent_id": parent }
         })
         .to_string(),
@@ -19,7 +29,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
 
 fn message(route: &str) -> PluginMessageWire {
     PluginMessageWire {
-        metadata: json!({ "path": route, "agent_id": "child" }),
+        metadata: json!({ "path": route, "agent_uri": agent_addr_of("child") }),
         payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
     }
 }
@@ -29,7 +39,7 @@ fn write_message(addr: &str) -> PluginMessageWire {
     PluginMessageWire {
         metadata: json!({
             "path": format!("vdfs/{addr}"),
-            "agent_id": "child",
+            "agent_uri": addr,
             "action": vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
@@ -42,8 +52,9 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
     let agents = temp.path().join("agent");
     let parent_dir = agents.join("parent");
     write_agent(&parent_dir, "parent", None);
+    // 子会话物理上存放在另一父会话的 agents/ 子目录里——归属即布局。
     write_agent(
-        &parent_dir.join("agents").join("child"),
+        &agents.join("stranger").join("agents").join("child"),
         "child",
         Some("other"),
     );
@@ -52,7 +63,7 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let parent = EpochRegistry::new("parent", parent_dir)
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
@@ -60,8 +71,8 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
     let error = start_subagent(
         &supervisor.inner,
         &parent,
-        "child",
-        write_message("agent/child/inbox"),
+        &agent_addr_of("child"),
+        write_message(&agent_addr_of("child")),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
@@ -87,7 +98,7 @@ async fn shutdown_rejects_new_requests_and_subagent_starts() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let parent = EpochRegistry::new("parent", parent_dir)
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
@@ -95,25 +106,27 @@ async fn shutdown_rejects_new_requests_and_subagent_starts() {
     supervisor.shutdown().await;
 
     assert!(supervisor
-        .invoke(write_message("agent/child/inbox"), VdfsCaller::Model)
+        .invoke(write_message(&agent_addr_of("child")), VdfsCaller::Model)
         .await
         .is_err());
     assert!(start_subagent(
         &supervisor.inner,
         &parent,
-        "child",
-        write_message("agent/child/inbox"),
+        &agent_addr_of("child"),
+        write_message(&agent_addr_of("child")),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
     )
     .await
     .is_err());
-    assert!(
-        get_or_spawn_at(&supervisor.inner, "parent", agents.join("parent"),)
-            .await
-            .is_err()
-    );
+    assert!(get_or_spawn_at(
+        &supervisor.inner,
+        &agent_addr_of("parent"),
+        agents.join("parent"),
+    )
+    .await
+    .is_err());
 }
 
 #[tokio::test]
@@ -132,7 +145,7 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let parent = EpochRegistry::new("parent", parent_dir)
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
@@ -144,8 +157,8 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
         start_subagent(
             &inner,
             &parent,
-            "child",
-            write_message("agent/child/inbox"),
+            &agent_addr_of("child"),
+            write_message(&agent_addr_of("child")),
             VdfsCaller::Model,
             &CancellationToken::new(),
             &start_dispatched,
@@ -162,9 +175,14 @@ async fn lifecycle_cancellation_unblocks_subagent_waiting_for_routing() {
         .expect("start task")
         .expect_err("cancelled start");
     assert!(error.contains("已取消"));
-    assert!(!supervisor.inner.workers.lock().await.contains_key("child"));
+    assert!(!supervisor
+        .inner
+        .workers
+        .lock()
+        .await
+        .contains_key(&agent_addr_of("child")));
     assert!(
-        DurableInbox::new("child", agents.join("parent/agents/child"))
+        DurableInbox::new(agent_addr_of("child"), agents.join("parent/agents/child"))
             .expect("inbox")
             .recover()
             .expect("recover")
@@ -190,7 +208,7 @@ async fn subagent_rejects_control_routes_before_spawning() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let parent = EpochRegistry::new("parent", parent_dir)
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
@@ -198,7 +216,7 @@ async fn subagent_rejects_control_routes_before_spawning() {
     let error = start_subagent(
         &supervisor.inner,
         &parent,
-        "child",
+        &agent_addr_of("child"),
         message("sandbox/update"),
         VdfsCaller::Model,
         &CancellationToken::new(),
@@ -225,22 +243,22 @@ fn routing_rejects_unknown_agent_scope() {
     assert!(supervisor.agent_for(&unknown).is_err());
 
     let mut mismatch = message("vdfs/agent/child/inbox");
-    mismatch.metadata["agent_id"] = json!("parent");
+    mismatch.metadata["agent_uri"] = json!(agent_addr_of("parent"));
     assert_eq!(
         supervisor
             .agent_for(&mismatch)
             .expect("path is authoritative"),
-        Some("child".to_string())
+        Some(agent_addr_of("child"))
     );
 
     let mut unknown_action = message("agent/consume");
-    unknown_action.metadata["agent_id"] = json!("missing");
+    unknown_action.metadata["agent_uri"] = json!(agent_addr_of("missing"));
     unknown_action.payload = json!({});
     assert!(supervisor.agent_for(&unknown_action).is_err());
 }
 
 #[test]
-fn routing_ignores_agent_segments_outside_the_declared_root() {
+fn routing_requires_a_declared_session_address_domain() {
     let temp = tempfile::tempdir().expect("tempdir");
     write_agent(&temp.path().join("agent/child"), "child", None);
     let supervisor = WorkerSupervisor::new(
@@ -248,24 +266,18 @@ fn routing_ignores_agent_segments_outside_the_declared_root() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let declared = agent_node_path("child").expect("agent path");
-    let root = declared_addr_root().expect("declared root");
 
-    assert_eq!(agent_path_in("agent/child/inbox"), Some("child"));
-    assert_eq!(agent_path_in(&format!("{declared}/inbox")), Some("child"));
-    assert_eq!(
-        agent_path_in(&format!("{declared}/subagent/grand/messages")),
-        Some("grand")
-    );
-
-    for path in [
-        "other/agent/child/inbox".to_string(),
-        format!("{root}/other/agent/child/inbox"),
-        "/agent/child/inbox".to_string(),
-    ] {
+    // 挂载点之外的形似路径（`other/agent/...`、`xagent/...`）不是会话地址：控制面。
+    for path in ["other/agent/child/inbox", "xagent/child/inbox"] {
         let request = message(&format!("vdfs/{path}"));
         assert_eq!(supervisor.agent_for(&request).expect("control route"), None);
     }
+    // agent 挂载子树内、但没落到任何会话目录的地址 ⇒ 请求会话不存在。
+    let missing = message("vdfs/agent/missing/inbox");
+    let error = supervisor
+        .agent_for(&missing)
+        .expect_err("outside every session address domain");
+    assert!(error.to_string().contains("请求会话不存在"), "{error}");
 }
 
 #[test]
@@ -283,9 +295,9 @@ fn temporary_context_never_routes_reads_to_worker() {
         vdfs_stat::ACTION_KEY,
         vdfs_read::ACTION_KEY,
     ] {
-        let addr = join_addr(&agent_node_path("child").expect("agent path"), "messages");
+        let addr = symbio_plugin_api::join_addr(&agent_addr_of("child"), "messages");
         let mut read = message(&format!("vdfs/{addr}"));
-        read.metadata["agent_id"] = json!("v2_sess_not_persisted");
+        read.metadata["agent_uri"] = json!(agent_addr_of("child"));
         read.metadata["action"] = json!(action);
         read.payload = json!({});
         assert_eq!(supervisor.agent_for(&read).expect("agent read"), None);
@@ -347,30 +359,27 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         ("vdfs/agent", vdfs_list::Request::ACTION_KEY),
     ] {
         let mut global = message(route);
-        global.metadata["agent_id"] = json!("v2_sess_not_persisted");
+        global.metadata["agent_uri"] = json!(agent_addr_of("child"));
         global.metadata["action"] = json!(action);
         global.payload = json!({});
         assert_eq!(supervisor.agent_for(&global).expect("global route"), None);
     }
 
-    let mut create = message(&format!(
-        "vdfs/{}",
-        agent_node_path("new-agent").expect("agent path")
-    ));
+    let mut create = message(&format!("vdfs/{}", agent_addr_of("new-agent")));
     create.metadata["action"] = json!(vdfs_write::Request::ACTION_KEY);
     create
         .metadata
         .as_object_mut()
         .expect("metadata")
-        .remove("agent_id");
+        .remove("agent_uri");
     create.payload = json!({ "content": { "create": true, "text": "{}" } });
     assert_eq!(supervisor.agent_for(&create).expect("create route"), None);
 
-    let parent_addr = agent_node_path("parent").expect("agent path");
+    let parent_addr = agent_addr_of("parent");
     create.metadata["path"] = json!(format!("vdfs/{parent_addr}"));
     assert_eq!(
         supervisor.agent_for(&create).expect("existing upsert"),
-        Some("parent".to_string())
+        Some(agent_addr_of("parent"))
     );
 }
 
@@ -385,7 +394,7 @@ fn agent_reads_never_route_to_worker() {
 
     for route in ["agent/stats", "agent/changes"] {
         let mut msg = message(route);
-        msg.metadata["agent_id"] = json!("never");
+        msg.metadata["agent_uri"] = json!(agent_addr_of("child"));
         msg.payload = json!({});
         assert_eq!(supervisor.agent_for(&msg).expect(route), None);
     }
@@ -409,22 +418,36 @@ fn agent_reads_never_route_to_worker() {
 }
 
 #[test]
-fn nested_agent_paths_route_to_the_leaf_worker() {
-    let parent = agent_node_path("parent").expect("agent path");
-    let child = join_addr(&parent, "subagent/child");
-    let nested = join_addr(&child, "inbox/item");
-    assert_eq!(agent_path_in(&nested), Some("child"));
-    assert!(!agent_node_in(&nested));
-    assert_eq!(
-        agent_prefix_in(&format!("vdfs/{nested}"), &json!({})).as_deref(),
-        Some(child.as_str())
+fn nested_agent_addresses_route_to_the_leaf_worker() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    write_agent(&temp.path().join("agent/parent"), "parent", None);
+    write_agent(
+        &temp.path().join("agent/parent/agents/child"),
+        "child",
+        Some("parent"),
     );
-    assert!(agent_node_in(&child));
+    let supervisor = WorkerSupervisor::new(
+        temp.path().to_path_buf(),
+        crate::root_factory::tests::test_root_factory(),
+    )
+    .expect("supervisor");
+
+    // 子会话目录嵌在父会话的 agents/ 下；目标地址取**最深命中**的目录。
+    let nested = message(&format!("vdfs/{}/inbox/item", agent_addr_of("child")));
+    assert_eq!(
+        supervisor.agent_for(&nested).expect("nested"),
+        Some(agent_addr_of("child"))
+    );
+    let shallow = message(&format!("vdfs/{}/inbox", agent_addr_of("parent")));
+    assert_eq!(
+        supervisor.agent_for(&shallow).expect("shallow"),
+        Some(agent_addr_of("parent"))
+    );
 }
 
 #[test]
 fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
-    let path = agent_node_path("s1").expect("agent path");
+    let path = agent_addr_of("s1");
     let route = format!("vdfs/{path}");
     // 数据操作入口
     assert!(is_agent_delete(
@@ -466,7 +489,8 @@ async fn deleting_a_agent_stops_its_worker_subtree_only() {
     let build = supervisor.inner.build_id.clone();
     let mut receivers = Vec::new();
     for id in ["parent", "child", "other"] {
-        let worker = EpochRegistry::new(id, temp.path().join(id))
+        let addr = agent_addr_of(id);
+        let worker = EpochRegistry::new(&addr, temp.path().join(id))
             .expect("registry")
             .allocate(build.clone())
             .expect("worker");
@@ -475,7 +499,7 @@ async fn deleting_a_agent_stops_its_worker_subtree_only() {
         done.cancel();
         receivers.push(receiver);
         supervisor.inner.workers.lock().await.insert(
-            id.to_string(),
+            addr,
             Arc::new(WorkerState {
                 worker,
                 local: false,
@@ -488,12 +512,12 @@ async fn deleting_a_agent_stops_its_worker_subtree_only() {
         );
     }
 
-    supervisor.stop_agent_tree("parent").await;
+    supervisor.stop_agent_tree(&agent_addr_of("parent")).await;
 
     let workers = supervisor.inner.workers.lock().await;
-    assert!(!workers.contains_key("parent"));
-    assert!(!workers.contains_key("child"));
-    assert!(workers.contains_key("other"));
+    assert!(!workers.contains_key(&agent_addr_of("parent")));
+    assert!(!workers.contains_key(&agent_addr_of("child")));
+    assert!(workers.contains_key(&agent_addr_of("other")));
     drop(workers);
     receivers.pop();
     for receiver in &mut receivers {
@@ -518,16 +542,16 @@ async fn subagent_rejects_payload_targeting_another_agent() {
         crate::root_factory::tests::test_root_factory(),
     )
     .expect("supervisor");
-    let parent = EpochRegistry::new("parent", parent_dir)
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
         .expect("registry")
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
-    let wrong_target = write_message("agent/other/inbox");
+    let wrong_target = write_message(&agent_addr_of("other"));
 
     let error = start_subagent(
         &supervisor.inner,
         &parent,
-        "child",
+        &agent_addr_of("child"),
         wrong_target,
         VdfsCaller::Model,
         &CancellationToken::new(),
@@ -536,7 +560,12 @@ async fn subagent_rejects_payload_targeting_another_agent() {
     .await
     .expect_err("must reject another payload target");
     assert!(error.contains("子会话启动地址的会话归属不一致"));
-    assert!(!supervisor.inner.workers.lock().await.contains_key("child"));
+    assert!(!supervisor
+        .inner
+        .workers
+        .lock()
+        .await
+        .contains_key(&agent_addr_of("child")));
 }
 
 #[tokio::test]
@@ -676,7 +705,7 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     let agent_dir = temp.path().join("agent");
     write_agent(&agent_dir, "child", None);
     let build = BuildId::parse(format!("{:064x}", 1)).expect("build");
-    let worker = EpochRegistry::new("child", &agent_dir)
+    let worker = EpochRegistry::new(agent_addr_of("child"), &agent_dir)
         .expect("registry")
         .allocate(build)
         .expect("worker");
@@ -703,11 +732,11 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     let mut tasks = JoinSet::new();
     tasks.spawn(async move {
         deliver(
-            "child",
+            &agent_addr_of("child"),
             agent_dir,
             &state_for_dispatch,
             request_id,
-            message(VDFS_WRITE_ROUTE),
+            message(&vdfs_write_route()),
             VdfsCaller::Model,
         )
         .await
@@ -722,7 +751,8 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     tasks.abort_all();
     while tasks.join_next().await.is_some() {}
 
-    let inbox = DurableInbox::new("child", temp.path().join("agent")).expect("inbox");
+    let inbox =
+        DurableInbox::new(agent_addr_of("child"), temp.path().join("agent")).expect("inbox");
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         loop {
             if state.pending.lock().await.is_empty()

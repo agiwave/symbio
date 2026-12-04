@@ -57,7 +57,7 @@ pub enum WorkerError {
         actual: WorkerId,
     },
     RecoveryRequired {
-        agent_id: String,
+        agent_addr: String,
         interrupted: Vec<InterruptedItem>,
     },
 }
@@ -88,11 +88,11 @@ impl fmt::Display for WorkerError {
                 write!(f, "拒绝迟到 worker 帧: 期望 {expected}，实际 {actual}")
             }
             Self::RecoveryRequired {
-                agent_id,
+                agent_addr,
                 interrupted,
             } => write!(
                 f,
-                "会话 {agent_id} 有 {} 条已认领但未完成的请求，必须先核对",
+                "会话 {agent_addr} 有 {} 条已认领但未完成的请求，必须先核对",
                 interrupted.len()
             ),
         }

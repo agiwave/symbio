@@ -115,6 +115,37 @@ impl SymbioKey for AgentKeyKey {
 }
 pub const AGENT_KEY: AgentKeyKey = AgentKeyKey;
 
+/// 线上字段名：客户端在请求 `metadata` 里用它声明「这次请求属于哪个会话」——
+/// 值是**完整地址**（`<方案>://agent/<名>`）。
+///
+/// 这是**信封字段**，不是插件的会话身份——插件一律读 [`AGENT_KEY`]。外部协议保留
+/// 它，因为客户端只可能报一个地址，报不了「地址 + 视图」。
+pub const AGENT_URI_FIELD: &str = "agent_uri";
+
+/// 智能体**地址**的上下文键：值与线上字段同名同形（`<方案>://agent/<名>`）。
+///
+/// 存在理由是入站展开这一段（宿主把 `metadata.agent_uri` 装进 ctx 再展开成会话
+/// 作用域）。**插件不读它**：门面不转出类型，插件只认 [`AGENT_KEY`] /
+/// `AGENT_PRINCIPAL` 里的地址。
+pub struct AgentUriKey;
+impl SymbioKey for AgentUriKey {
+    type Value = String;
+
+    fn name(&self) -> &'static str {
+        AGENT_URI_FIELD
+    }
+
+    fn parse(&self, s: &str) -> Option<Self::Value> {
+        Some(s.to_string())
+    }
+
+    fn format(&self, v: &Self::Value) -> String {
+        v.clone()
+    }
+}
+/// 智能体地址键的唯一实例。
+pub const AGENT_URI: AgentUriKey = AgentUriKey;
+
 /// 读会话作用域（无会话 ⇒ `None`）。
 pub fn agent_home_of(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> Option<AgentHome> {
     use crate::kernel::plugin::PluginInvokeRequestExt;

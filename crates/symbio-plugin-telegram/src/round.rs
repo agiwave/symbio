@@ -100,13 +100,13 @@ pub(super) enum RoundOutcome {
 pub(super) async fn run_turn(
     router: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    session: &str, // 渠道会话名（本插件域内词汇）：到地址的换算在下面 ①② 一次完成
     text: &str,
 ) -> RoundOutcome {
     // ── ① 根地址 ──
     // 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼
     // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `agent_vdfs_addr` 同款）。
-    let root = match route_json(&router, ctx, "", agent_id, vdfs_root::ACTION_KEY).await {
+    let root = match route_json(&router, ctx, "", "", vdfs_root::ACTION_KEY).await {
         Ok(v) => {
             let p = v
                 .get("path")
@@ -120,7 +120,7 @@ pub(super) async fn run_turn(
         }
         Err(e) => return RoundOutcome::Broken(e),
     };
-    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{agent_id}");
+    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{session}");
 
     // ── ② 建会话 / 落运行选项 ──
     // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `agent_of`），
@@ -131,7 +131,7 @@ pub(super) async fn run_turn(
         &router,
         ctx,
         &agent_addr,
-        agent_id,
+        &agent_addr,
         vdfs_write::Request {
             content: VdfsContent::text(meta).with_create(),
         },
@@ -150,9 +150,15 @@ pub(super) async fn run_turn(
     // 清理任务反注册——错误路径同样覆盖，无需手写配对调用。
     let opened = match subscribe_bus_frames(&router, ctx).await {
         Err(e) => Err(e),
-        Ok(rx) => route_json(&router, ctx, &agent_addr, agent_id, vdfs_watch::ACTION_KEY)
-            .await
-            .map(|_| rx),
+        Ok(rx) => route_json(
+            &router,
+            ctx,
+            &agent_addr,
+            &agent_addr,
+            vdfs_watch::ACTION_KEY,
+        )
+        .await
+        .map(|_| rx),
     };
     let mut bus_rx = match opened {
         Ok(rx) => rx,
@@ -167,14 +173,14 @@ pub(super) async fn run_turn(
         &router,
         ctx,
         &format!("{agent_addr}/{SEG_INBOX}"),
-        agent_id,
+        &agent_addr,
         vdfs_write::Request {
             content: VdfsContent::text(text),
         },
     )
     .await;
     if let Err(e) = queued {
-        unwatch(&router, ctx, agent_id, &agent_addr).await;
+        unwatch(&router, ctx, &agent_addr, &agent_addr).await;
         return RoundOutcome::Broken(e);
     }
 
@@ -197,7 +203,7 @@ pub(super) async fn run_turn(
         let Some(change) = event_bus_vdfs_change_of(&frame) else {
             // 非 vdfs 频道的帧（系统事件）不归本面管；背压重同步单独认。
             if is_resync(&frame) {
-                if let Some(node) = stat_node(&router, ctx, agent_id, &agent_addr).await {
+                if let Some(node) = stat_node(&router, ctx, &agent_addr, &agent_addr).await {
                     if node.status != VDFS_STATUS_WORKING {
                         break finish(&node, acc);
                     }
@@ -228,7 +234,7 @@ pub(super) async fn run_turn(
             // 否则前缀会丢。回读是幂等的当前值，与帧到达顺序无关。
             if m.content.is_none() && m.delta.is_some() && !acc.known(&m.id) {
                 let rel = format!("{agent_addr}/{SEG_MESSAGES}/{}", m.id);
-                if let Some(base) = readback(&router, ctx, agent_id, &rel).await {
+                if let Some(base) = readback(&router, ctx, &agent_addr, &rel).await {
                     m = base;
                 }
             }
@@ -237,7 +243,7 @@ pub(super) async fn run_turn(
     };
 
     // ── ⑥ 摘除 vdfs 闸门（总线订阅随收件端 drop 由插件清理任务反注册）──
-    unwatch(&router, ctx, agent_id, &agent_addr).await;
+    unwatch(&router, ctx, &agent_addr, &agent_addr).await;
     outcome
 }
 
@@ -357,17 +363,17 @@ fn message_at(agent_addr: &str, change: &VdfsChange) -> Option<ChatNode> {
 async fn readback(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    agent_addr: &str,
     rel: &str,
 ) -> Option<ChatNode> {
     let node: VdfsNode = serde_json::from_value(
-        route_json(router, ctx, rel, agent_id, vdfs_stat::ACTION_KEY)
+        route_json(router, ctx, rel, agent_addr, vdfs_stat::ACTION_KEY)
             .await
             .ok()?,
     )
     .ok()?;
     let content: VdfsContent = serde_json::from_value(
-        route_json(router, ctx, rel, agent_id, vdfs_read::ACTION_KEY)
+        route_json(router, ctx, rel, agent_addr, vdfs_read::ACTION_KEY)
             .await
             .ok()?,
     )
@@ -379,11 +385,11 @@ async fn readback(
 async fn stat_node(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    agent_addr: &str,
     addr: &str,
 ) -> Option<VdfsNode> {
     serde_json::from_value(
-        route_json(router, ctx, addr, agent_id, vdfs_stat::ACTION_KEY)
+        route_json(router, ctx, addr, agent_addr, vdfs_stat::ACTION_KEY)
             .await
             .ok()?,
     )
@@ -397,10 +403,10 @@ async fn stat_node(
 async fn unwatch(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
+    agent_addr: &str,
     addr: &str,
 ) {
-    if let Err(e) = route_json(router, ctx, addr, agent_id, vdfs_unwatch::ACTION_KEY).await {
+    if let Err(e) = route_json(router, ctx, addr, agent_addr, vdfs_unwatch::ACTION_KEY).await {
         symbio_plugin_api::plugin_warn!("telegram", "vdfs/unwatch 摘除失败（{}）: {}", addr, e);
     }
 }
@@ -446,15 +452,13 @@ async fn route_json(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
     addr: &str,
-    agent_id: &str,
+    agent_addr: &str,
     payload: impl IntoPayload,
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
-    symbio_providers::attach_agent_identity(
-        c.as_ref(),
-        &symbio_providers::agent::agent_uri(agent_id),
-    );
+    // 身份是**完整地址**（调用方按运行期根拼好；取根调用传空 = 无会话身份）。
+    symbio_providers::attach_agent_identity(c.as_ref(), agent_addr);
     c.set_payload(payload)
         .map_err(|e| format!("构造动作载荷失败: {e}"))?;
     let route_path = format!("vdfs/{addr}");

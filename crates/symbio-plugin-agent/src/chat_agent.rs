@@ -96,7 +96,7 @@ pub(super) async fn delegating_principal_in(
         .map(str::trim)
         .filter(|id| !id.is_empty());
     Some(match agent {
-        Some(id) => symbio_providers::agent::agent_uri(id),
+        Some(id) => crate::identity::agent_uri(id),
         None => symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
     })
 }

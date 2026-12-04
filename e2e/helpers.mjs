@@ -1302,7 +1302,7 @@ export function trimAddr(path) {
  * 会话主体地址（线上 `agent_uri` 字段的唯一合法值形态）：`vap://agent/<id>`。
  *
  * 线上没有裸 id——id 只在 agent 插件内部与存储目录上存在；e2e 从 id 到线上值
- * 的换算统一走这里（与后端 `providers::agent::agent_uri` 同一条规则）。
+ * 的换算统一走这里（与后端 agent 插件 `identity::agent_uri` 同一条规则）。
  */
 export function agentUri(aid) {
   return `vap://agent/${aid}`

@@ -92,7 +92,10 @@ impl Plugin for NoDriveRoot {
 fn bound_base() -> Arc<dyn PluginInvokeRequest> {
     let meta = serde_json::Map::from_iter([(
         symbio_plugin_api::AGENT_PRINCIPAL.name().to_string(),
-        serde_json::json!(symbio_providers::agent::agent_uri("main")),
+        serde_json::json!(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "agent/main"
+        )),
     )]);
     Arc::new(PluginSimpleRequest::from_parts(
         serde_json::json!({}),

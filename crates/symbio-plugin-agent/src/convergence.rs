@@ -241,9 +241,7 @@ impl Convergence {
             // 驱动的推进状态按**地址**建键（`DriveTarget.agent_uri`）：这里必须
             // 交同一把键，否则等到的是另一份永远空闲的状态，收轮会在驱动还在跑
             // 时提前投影、然后因没有终答而提前退出——会话永远停在 working。
-            entry
-                .settled(&symbio_providers::agent::agent_uri(agent_id))
-                .await;
+            entry.settled(&crate::identity::agent_uri(agent_id)).await;
         }
         if let Some(error) = opening_error {
             self.record_round_open_failure(agent_id, user_seq, source, error)
@@ -282,9 +280,7 @@ impl Convergence {
         // 执行体在看见本轮 `memory.encoded` 之后自己还，会话不留调用点。
         if let Some(entry) = drive {
             // 与 `settle_round` 同一把键：驱动状态按地址建键，见彼处的说明。
-            entry
-                .settled(&symbio_providers::agent::agent_uri(agent_id))
-                .await;
+            entry.settled(&crate::identity::agent_uri(agent_id)).await;
         }
         let events = source.range(0);
         let Some(user) = user else {

@@ -191,27 +191,28 @@ async fn archive_lives_under_the_agent_scope() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 有会话 id 时，占位符印会话地址面虚拟地址，取回端与写入端同源。
+/// 有会话地址时，占位符印会话地址面虚拟地址，取回端与写入端同源。
 #[tokio::test]
 async fn retrieval_address_uses_agent_vaddr() {
     let dir = temp_dir("vaddr");
     let provider = provider_in(&dir);
     let ctx = vctx();
+    // 会话地址 = 运行期根名 + agent 挂载段 + 会话名（测试数据构造）。
+    // 根名经 descend_addr 从 vdfs 插件的静态声明取（测试注入 `.test-vdfs-root`），不写字面量。
+    let agent_addr = format!("{}/agent/sess-abc", symbio_plugin_api::descend_addr("", ""));
     let g = guard_result(
         &"line\n".repeat(3000),
         500,
         Some(&provider),
         Some(&ctx),
-        Some("sess-abc"),
+        Some(&agent_addr),
     )
     .await;
     assert!(g.truncated);
     let rel = g.archive_path.expect("有作用域时应产出存档地址");
-    // 占位符取回地址 = 运行期根名 + agent 挂载段 + 会话 id + 相对地址。
-    // 根名经 descend_addr 从 vdfs 插件的静态声明取（测试注入 `.test-vdfs-root`），不写字面量。
-    let agent_mount = symbio_plugin_api::descend_addr("", symbio_plugin_api::PLUGIN_ID_AGENT);
-    let vaddr = retrieval_address(&rel, Some("sess-abc"));
-    assert_eq!(vaddr, format!("{agent_mount}/sess-abc/{rel}"));
+    // 占位符取回地址 = 会话地址 + 相对地址（纯地址代数 join）。
+    let vaddr = retrieval_address(&rel, Some(&agent_addr));
+    assert_eq!(vaddr, format!("{agent_addr}/{rel}"));
     assert!(
         g.text.contains(&vaddr),
         "占位符应印会话地址面虚拟地址: {}",

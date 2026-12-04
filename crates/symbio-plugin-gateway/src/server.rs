@@ -302,10 +302,10 @@ fn model_scope(metadata: &Value) -> Result<ModelRealtimeScope, String> {
 }
 
 fn authorize_model(message: &mut PluginMessageWire) -> Result<ModelRealtimeScope, String> {
-    // Gateway 单测不链接 VDFS provider；生产根名只来自运行期声明。
+    // Gateway 单测不链接 VDFS provider；根名取方案前缀形态，与生产声明同形。
     #[cfg(test)]
     {
-        authorize_model_message_at(message, Some("@vfs"))
+        authorize_model_message_at(message, Some(symbio_plugin_api::VAP_SCHEME))
     }
     #[cfg(not(test))]
     {

@@ -165,13 +165,13 @@ fn sandbox_addr(name: &str) -> String {
     )
 }
 
-fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) {
+fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
     // 智能体地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
     // 「只有地址、无视图」的绑定。
     let addr = crate::sdk::vdfs::join_addr(
         crate::sdk::address::VAP_SCHEME,
-        &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, agent_id),
+        &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, session),
     );
     ctx.set(AGENT_KEY, AgentHome::new(addr, None));
     // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
@@ -179,7 +179,7 @@ fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, agent_id: &str) 
         crate::sdk::keys::AGENT_PRINCIPAL,
         crate::sdk::vdfs::join_addr(
             crate::sdk::vdfs::address::VAP_SCHEME,
-            &format!("agent/{agent_id}"),
+            &format!("agent/{session}"),
         ),
     );
 }
@@ -424,7 +424,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
             PolicyBinding::new("default", 6),
         ),
     ];
-    for (call_id, granted_tool, args, agent_id, binding) in cases {
+    for (call_id, granted_tool, args, session, binding) in cases {
         let (c, _) = ctx_with_sandbox(SandboxDecision {
             permitted: true,
             profile_version: 7,
@@ -435,7 +435,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
             call_id,
             granted_tool,
             &original,
-            Some(agent_id.into()),
+            Some(session.into()),
             Some(binding.clone()),
             Duration::from_secs(60),
         )
@@ -448,7 +448,7 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
                 &args,
             )
             .is_some(),
-            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, agent={agent_id}, binding={binding:?}"
+            "grant 绑定变化必须失效: call={call_id}, tool={granted_tool}, agent={session}, binding={binding:?}"
         );
     }
 }

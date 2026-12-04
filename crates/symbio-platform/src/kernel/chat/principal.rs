@@ -8,7 +8,8 @@
 //!
 //! kind 与 id 分家是这条类型的**核心纪律**——过去把 kind 编进 id（`agent:main`）
 //! 意味着 id 不再可路由（"谁的 main"没人说得出），加一族就要动判据；kind 独立之后
-//! `is_agent_id` 用命名空间登记表分派（`AGENT_NAMESPACES`），加一族只是登记多一条。
+//! 族判据只读结构体字段（[`PrincipalKind::is_agent`]），字符串可读入口改走
+//! `principal_namespace` 的归属段解析，加一族不动判据。
 
 // arch-shape-allow CS-004 tool ×2: 用途=wire 词汇（PrincipalKind::Tool 的序列化词与 legacy 前缀 "tool"）；不是插件引用=这是主体地址协议的既有词汇，与插件目录名无关，内核不因此认识任何插件实现；依据=主体地址协议的 legacy tool 前缀仍在历史事实中出现，删除会让旧日志不可读；登记=2026-11-03
 // arch-shape-allow CS-004 agent ×2: 用途=wire 词汇（PrincipalKind::Agent 序列化词、agent 命名空间与 legacy 主体族）；不是插件引用=这些都是主体地址协议词汇，不引用智能体插件实现；依据=历史消息与委派工具名仍需读侧兼容，删除会改变既有主体身份；登记=2026-12-02

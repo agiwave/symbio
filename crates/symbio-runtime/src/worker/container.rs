@@ -349,7 +349,7 @@ pub async fn prepare_container(
         &image,
         "__worker",
         "--agent",
-        worker.agent_id(),
+        worker.agent_addr(),
         "--agent-dir",
         &agent_dir.to_string_lossy(),
         "--epoch",

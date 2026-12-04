@@ -354,13 +354,17 @@ async fn result_carries_the_llm_visible_text_in_output() {
     use symbio_plugin_api::{
         ExecEnv, PluginInvokeRequest, PluginInvokeRequestExt, PluginSimpleRequest, AGENT_KEY,
     };
-    use symbio_providers::agent_home_with_work;
+    use symbio_providers::agent_home_with_work_addr;
 
     let dir = fixture().await;
     let req = PluginSimpleRequest::new(None, None);
     req.set(
         AGENT_KEY,
-        agent_home_with_work("session", None, Some(provider_in(dir.path()))),
+        agent_home_with_work_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
+            None,
+            Some(provider_in(dir.path())),
+        ),
     );
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(req);
     let env = ExecEnv::from_request(&*ctx);

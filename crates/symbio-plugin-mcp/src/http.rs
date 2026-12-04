@@ -134,9 +134,11 @@ impl super::manager::McpManager {
             .as_ref()
             .ok_or("http transport requires 'url' field")?;
 
-        // 1) 完整握手（包含 agent_id 缓存）
-        let agent_id = self.http_initialize(name, config, url).await?;
-        let tools = self.http_tools_list(name, config, url, &agent_id).await?;
+        // 1) 完整握手（包含 mcp_session_id 缓存）
+        let mcp_session_id = self.http_initialize(name, config, url).await?;
+        let tools = self
+            .http_tools_list(name, config, url, &mcp_session_id)
+            .await?;
         Ok(tools)
     }
 
@@ -162,9 +164,11 @@ impl super::manager::McpManager {
         self.agent_cache.remove(name).await;
 
         // BUG-MR30/MR32：完整握手以获取 server_name/version/instructions
-        let (agent_id, server_name, server_version, instructions) =
+        let (mcp_session_id, server_name, server_version, instructions) =
             self.http_initialize_full(name, config, url).await?;
-        let tools = self.http_tools_list(name, config, url, &agent_id).await?;
+        let tools = self
+            .http_tools_list(name, config, url, &mcp_session_id)
+            .await?;
         // 协议版本以初始化响应的协商结果为准（已在 http_initialize_full 中记录）
         let proto = self.last_negotiated_protocol(name).await;
         Ok(TestConnectionResult {
@@ -219,7 +223,7 @@ impl super::manager::McpManager {
             .ok_or("http transport requires 'url' field")?;
 
         // 确保有 agent（discover 时已建过；call 单独调用则需现建）
-        let agent_id = self.http_get_or_initialize(name, config, url).await?;
+        let mcp_session_id = self.http_get_or_initialize(name, config, url).await?;
 
         // 发送 tools/call
         let call_request = JsonRpcRequest {
@@ -233,7 +237,7 @@ impl super::manager::McpManager {
         };
 
         let mut req = build_request(&self.http_client, url, config, &call_request);
-        if let Some(aid) = &agent_id {
+        if let Some(aid) = &mcp_session_id {
             req = req.header("Mcp-Agent-Id", aid);
         }
 
@@ -273,7 +277,7 @@ impl super::manager::McpManager {
     }
 
     /// 完整 initialize 握手：POST {url} (initialize) → POST notifications/initialized
-    /// 返回 (agent_id, server_name, server_version, instructions)
+    /// 返回 (mcp_session_id, server_name, server_version, instructions)
     ///
     /// BUG-MR30/MR32：返回 server_info + instructions，便于 test_connection 展示。
     async fn http_initialize_full(
@@ -303,7 +307,7 @@ impl super::manager::McpManager {
             .map_err(|e| format!("initialize HTTP request failed: {e}"))?;
 
         // 提取 agent id 头
-        let agent_id = response
+        let mcp_session_id = response
             .headers()
             .get("Mcp-Agent-Id")
             .and_then(|v| v.to_str().ok())
@@ -327,7 +331,7 @@ impl super::manager::McpManager {
             upstream = %initialize_response.server_info.name,
             upstream_version = %server_version.as_deref().unwrap_or("unknown"),
             protocol = %negotiated,
-            agent = ?agent_id,
+            agent = ?mcp_session_id,
             // BUG-MR32：透传 server instructions（如有）
             has_instructions = instructions.is_some(),
             "Connected to MCP server (http)"
@@ -343,13 +347,13 @@ impl super::manager::McpManager {
             "params": {}
         });
         let mut req = build_request(&self.http_client, url, config, &notification);
-        if let Some(aid) = &agent_id {
+        if let Some(aid) = &mcp_session_id {
             req = req.header("Mcp-Agent-Id", aid);
         }
         let _ = req.send().await; // 失败不阻断（server 可能不监听通知） // grep-audit-allow S-002-bonus: 通知类请求，server 可能不监听
 
-        // 缓存 agent_id
-        if let Some(aid) = &agent_id {
+        // 缓存 mcp_session_id
+        if let Some(aid) = &mcp_session_id {
             self.agent_cache.insert(name.to_string(), aid.clone()).await;
         }
         // 记录最近协商协议版本，供 test_connection 读取
@@ -357,18 +361,18 @@ impl super::manager::McpManager {
             .insert(name.to_string(), negotiated)
             .await;
 
-        Ok((agent_id, server_name, server_version, instructions))
+        Ok((mcp_session_id, server_name, server_version, instructions))
     }
 
-    /// HTTP initialize 便捷方法：仅返回 agent_id（call_tool 等不需要 server info 的场景）
+    /// HTTP initialize 便捷方法：仅返回 mcp_session_id（call_tool 等不需要 server info 的场景）
     async fn http_initialize(
         &self,
         name: &str,
         config: &McpServerConfig,
         url: &str,
     ) -> Result<Option<String>, String> {
-        let (agent_id, _, _, _) = self.http_initialize_full(name, config, url).await?;
-        Ok(agent_id)
+        let (mcp_session_id, _, _, _) = self.http_initialize_full(name, config, url).await?;
+        Ok(mcp_session_id)
     }
 
     /// 读取最近协商的协议版本（test_connection 内部使用）
@@ -387,7 +391,7 @@ impl super::manager::McpManager {
         url: &str,
     ) -> Result<Option<String>, String> {
         if let Some(aid) = self.agent_cache.get(name).await {
-            debug!(server = name, "复用 agent_id");
+            debug!(server = name, "复用 mcp_session_id");
             return Ok(Some(aid));
         }
         let aid = self.http_initialize(name, config, url).await?;
@@ -400,7 +404,7 @@ impl super::manager::McpManager {
         name: &str,
         config: &McpServerConfig,
         url: &str,
-        agent_id: &Option<String>,
+        mcp_session_id: &Option<String>,
     ) -> Result<Vec<McpTool>, String> {
         let mut all_tools = Vec::new();
         let mut cursor: Option<String> = None;
@@ -419,7 +423,7 @@ impl super::manager::McpManager {
             };
 
             let mut req = build_request(&self.http_client, url, config, &list_request);
-            if let Some(aid) = agent_id {
+            if let Some(aid) = mcp_session_id {
                 req = req.header("Mcp-Agent-Id", aid);
             }
 

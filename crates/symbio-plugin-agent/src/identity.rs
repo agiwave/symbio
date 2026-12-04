@@ -3,8 +3,9 @@
 //! 「地址的哪一段是 id」「id 允许什么形状」是 agent 插件自己的规则，架构层与其它
 //! 插件都不理解它（跨插件只传地址）。从前这段解析写在 `symbio-platform::sdk` 里
 //! （`agent_id_of` / `agent_id_in`），于是架构层成了「智能体语义」的第二个 owner：
-//! 段名换一次，架构层也得跟着改。现在解析收在这里，与 `providers::agent::agent_uri`
-//! 的拼装成对——拼与解同一个域，谁也别替对方认地址。
+//! 段名换一次，架构层也得跟着改。现在**拼与解都收在这里**——拼与解同一个域，
+//! 谁也别替对方认地址；架构层（platform / runtime / http / providers）不拼装、
+//! 不解析，线上只传地址。
 
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
 
@@ -45,4 +46,16 @@ pub(crate) fn id_of(addr: &str) -> Option<&str> {
     let mut segments = rest.split('/');
     segments.next()?; // 智能体段：部署身份，这里只跳过、不解释
     segments.next().filter(|id| !id.is_empty())
+}
+
+/// 本插件的**地址拼装**：名字 → `<方案>://agent/<名>`。
+///
+/// 名字只在本插件内部存在（存储目录名、子智能体名）；它到地址的换算是本域的
+/// 规则，与 [`id_of`] 互为逆运算、同住此处。全插件拼地址只经这一个函数：
+/// 段名换一次就够，别处不再写第二份。
+pub(crate) fn agent_uri(name: &str) -> String {
+    symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),
+    )
 }

@@ -144,8 +144,14 @@ async fn binary_files_roundtrip_as_base64() {
 /// 开轮注入不得覆盖上层已重挂的 agent 作用域（T15：子空间会话要读自己的 AGENTS.md）
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
-    use crate::agent::agent_uri as agent_addr;
     use symbio_platform::sdk::agent::{AgentHome, AGENT_KEY};
+    // 测试数据：会话地址（部署身份段名取自 deploy 常量，不写字面量）。
+    let agent_addr = |name: &str| {
+        symbio_platform::sdk::vdfs::join_addr(
+            symbio_platform::sdk::address::VAP_SCHEME,
+            &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),
+        )
+    };
 
     let work_dir = tempfile::tempdir().unwrap();
     let agent_dir = tempfile::tempdir().unwrap();
@@ -161,8 +167,8 @@ async fn round_injection_keeps_the_existing_agent_scope() {
 
     attach_round_providers(
         &*ctx,
-        Some(agent_home(
-            "main",
+        Some(agent_home_from_addr(
+            &agent_addr("main"),
             Some(agent_dir.path()),
             Some(work_dir.path()),
         )),

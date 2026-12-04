@@ -4,7 +4,7 @@ fn worker_args() -> Vec<String> {
     [
         "__worker",
         "--agent",
-        "agent-1",
+        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1"),
         "--agent-dir",
         "runtime/agent-1",
         "--epoch",
@@ -23,7 +23,10 @@ fn worker_args() -> Vec<String> {
 fn worker_command_validates_shared_bootstrap() {
     let argv = worker_args();
     let bootstrap = parse_worker(argv.iter().skip(1).cloned()).expect("bootstrap");
-    assert_eq!(bootstrap.worker.agent_id(), "agent-1");
+    assert_eq!(
+        bootstrap.worker.agent_addr(),
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1")
+    );
     assert_eq!(bootstrap.worker.epoch(), Epoch::new(2).unwrap());
     assert_eq!(
         bootstrap.homedir,
@@ -36,9 +39,10 @@ fn worker_command_validates_shared_bootstrap() {
 }
 
 #[test]
-fn worker_command_rejects_invalid_identity_and_unknown_flags() {
+fn worker_command_rejects_unknown_flags_and_bad_values() {
+    // 地址取值只做非空校验（地址的拼与解都归 agent 插件，架构层不解析）。
     let mut argv = worker_args();
-    argv[2] = "../bad".to_string();
+    argv[2] = String::new();
     assert!(parse_worker(argv.iter().skip(1).cloned()).is_err());
     let mut argv = worker_args();
     argv.push("--unexpected".to_string());

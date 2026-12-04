@@ -62,7 +62,6 @@
 
 // 实现源码随所有者迁入本 crate 的私有模块；出口仍是原来的 `symbio_providers::`
 // 平铺面，模块路径只保留给需要深引的装配代码。
-pub mod agent;
 #[cfg(feature = "embedding")]
 pub mod embedding;
 pub mod orchestrator;
@@ -73,13 +72,12 @@ pub mod vdfs_service;
 pub(crate) use orchestrator::{plugin_rows, ring};
 
 // `embedding` 实例经 `submit_object_creator!` 注册，调用方只取「为什么不可用」。
-pub use agent::{adopt_inbound_agent, attach_agent_identity, AGENT_URI, AGENT_URI_FIELD};
 #[cfg(feature = "embedding")]
 pub use embedding::unavailable_reason as embedding_unavailable_reason;
 pub use sandbox::{addr as sandbox_addr, id_of as sandbox_id_of};
 pub use vdfs_service::{
-    agent_home, agent_home_from_addr, agent_home_root, agent_home_with_work,
-    attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id, id_of as vdfs_id_of,
-    safe_segment as vdfs_safe_segment, DirVdfs, MemoryVdfs, ScopeDirVdfs, SingleFileVdfs, VdfsPack,
-    VdfsUnpack,
+    adopt_inbound_agent, agent_home_from_addr, agent_home_root, agent_home_with_work_addr,
+    attach_agent_identity, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,
+    id_of as vdfs_id_of, safe_segment as vdfs_safe_segment, DirVdfs, MemoryVdfs, ScopeDirVdfs,
+    SingleFileVdfs, VdfsPack, VdfsUnpack,
 };

@@ -33,9 +33,7 @@ use super::{
     DurableInbox, ReconciliationOutcome, RecoveryReport, RecoverySnapshot, RequestId, WorkerError,
     WorkerId, WorkerRecovery, WorkerStartup,
 };
-use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_watch;
-
 type SubagentReplies = Arc<StdMutex<HashMap<RequestId, oneshot::Sender<Result<(), String>>>>>;
 
 #[derive(Debug, Clone)]
@@ -51,6 +49,8 @@ struct WorkerRuntime {
     worker: WorkerId,
     launcher: Arc<StdioLauncher>,
     homedir: PathBuf,
+    /// 本进程服务的会话地址（agent.json `agent_uri` 格读出，全程原样用）。
+    agent_addr: String,
 }
 
 struct PluginRecovery {
@@ -63,10 +63,7 @@ impl WorkerRecovery for PluginRecovery {
         let runtime = &self.runtime;
         let ctx = Arc::new(PluginSimpleRequest::new(None, None));
         crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), &runtime.homedir);
-        symbio_providers::attach_agent_identity(
-            ctx.as_ref(),
-            &symbio_providers::agent::agent_uri(worker.agent_id()),
-        );
+        symbio_providers::attach_agent_identity(ctx.as_ref(), &runtime.agent_addr);
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         install_worker_ports(&ctx, Arc::clone(&runtime.launcher));
         runtime
@@ -159,7 +156,8 @@ impl WorkerRuntime {
 
 #[derive(serde::Deserialize)]
 struct SubagentRequest {
-    child_agent_id: String,
+    /// 子会话**地址**（agent 插件经自己的 identity 拼装，宿主零转化）。
+    child_agent_uri: String,
     message: PluginMessageWire,
 }
 
@@ -216,7 +214,7 @@ impl StdioLauncher {
             output
                 .send(WorkerLine::StartSubagent {
                     id: id.clone(),
-                    child_agent_id: request.child_agent_id,
+                    child_agent_addr: request.child_agent_uri,
                     message: request.message,
                     caller,
                 })
@@ -335,13 +333,21 @@ where
 
     let homedir = std::fs::canonicalize(&homedir)
         .map_err(|error| format!("解析系统目录失败 {}: {error}", homedir.display()))?;
-    let agent_dir = resolve_agent_dir(&homedir, &agent_dir, worker.agent_id())?;
+    // 会话目录由宿主按地址定位后传入；agent_uri（WorkerId 携带）与目录是同一身份的
+    // 两次传递，这里只做路径规范化与安全边界校验，不再读元数据「校验一致」——
+    // 那是把同一件事说两遍的拼接形态。
+    let agent_dir = std::fs::canonicalize(&agent_dir)
+        .map_err(|error| format!("解析会话目录失败 {}: {error}", agent_dir.display()))?;
+    let agent_root = homedir.join("agent");
+    if !agent_dir.starts_with(&agent_root) {
+        return Err("会话目录不在系统会话根内".to_string());
+    }
+    let agent_addr = worker.agent_addr().to_string();
     let root_ctx = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(root_ctx.as_ref(), &homedir);
     let root = root_factory.create_root(root_ctx).await;
-    let inbox = Arc::new(
-        DurableInbox::new(worker.agent_id(), &agent_dir).map_err(|error| error.to_string())?,
-    );
+    let inbox =
+        Arc::new(DurableInbox::new(&agent_addr, &agent_dir).map_err(|error| error.to_string())?);
     let (out_tx, mut out_rx) = mpsc::channel::<WorkerLine>(EVENT_CHANNEL_CAPACITY);
     let out_tx = Arc::new(out_tx);
     let subagent_pending: SubagentReplies = Arc::new(StdMutex::new(HashMap::new()));
@@ -355,13 +361,14 @@ where
             worker: worker.clone(),
         }),
         homedir: homedir.clone(),
+        agent_addr: agent_addr.clone(),
     });
     let recovery: Arc<dyn WorkerRecovery> = Arc::new(PluginRecovery {
         runtime: Arc::clone(&runtime),
     });
     let ready = WorkerStartup::new(
         recovery,
-        EpochRegistry::new(worker.agent_id(), &agent_dir).map_err(|error| error.to_string())?,
+        EpochRegistry::new(&agent_addr, &agent_dir).map_err(|error| error.to_string())?,
     )
     .ready(worker.clone())
     .await
@@ -376,7 +383,7 @@ where
             }
         }
     });
-    let event_rx = worker_events(&root, &worker, &homedir).await?;
+    let event_rx = worker_events(&root, &agent_addr, &homedir).await?;
     let broker = if std::env::var_os("SYMBIO_BROKER_TOKEN").is_some() {
         let token = std::env::var("SYMBIO_BROKER_TOKEN").map_err(|e| e.to_string())?;
         if token.len() < 32 || token.chars().any(char::is_whitespace) {
@@ -536,38 +543,19 @@ where
 
 async fn worker_events(
     root: &Arc<dyn Plugin>,
-    worker: &WorkerId,
+    agent_addr: &str,
     homedir: &Path,
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
+    // 订阅地址就是本会话的地址（agent.json `agent_uri` 格，启动时读出）——
+    // 无需任何换算，agent_uri 即存取地址。
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    ctx.set(VDFS_CALLER, VdfsCaller::Manager);
-    // 根地址：`vdfs` + 根动作（key-only 标记，不给地址）——回包里的 `path` 即根地址。
-    let payload = action_call(root, "vdfs", vdfs_root::ACTION_KEY, &ctx)
-        .await
-        .map_err(|error| format!("查询 VDFS 根失败: {error}"))?;
-    let root_addr = payload
-        .get::<Value>()
-        .map_err(|error| format!("读取 VDFS 根失败: {error}"))?
-        .get("path")
-        .and_then(Value::as_str)
-        .filter(|path| !path.is_empty())
-        .ok_or_else(|| "VDFS 根查询未返回根地址".to_string())?
-        .to_string();
-
-    let address = agent_address(&root_addr, worker.agent_id())?;
-
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    symbio_providers::attach_agent_identity(
-        ctx.as_ref(),
-        &symbio_providers::agent::agent_uri(worker.agent_id()),
-    );
+    symbio_providers::attach_agent_identity(ctx.as_ref(), agent_addr);
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     // 订阅会话子树：动作是 key-only 标记，地址在 route 上（`vdfs/<地址>`）。
     action_call(
         root,
-        &format!("vdfs/{address}"),
+        &format!("vdfs/{agent_addr}"),
         vdfs_watch::ACTION_KEY,
         &ctx,
     )
@@ -617,32 +605,6 @@ async fn forward_events(
             }
         }
     }
-}
-
-fn agent_address(root_addr: &str, agent_id: &str) -> Result<String, String> {
-    super::id::validate_agent_id(agent_id).map_err(|error| error.to_string())?;
-    Ok(symbio_plugin_api::join_addr(
-        root_addr,
-        &format!("agent/{agent_id}"),
-    ))
-}
-
-fn resolve_agent_dir(homedir: &Path, agent_dir: &Path, agent_id: &str) -> Result<PathBuf, String> {
-    let agent_dir = std::fs::canonicalize(agent_dir)
-        .map_err(|error| format!("解析会话目录失败 {}: {error}", agent_dir.display()))?;
-    let agent_root = homedir.join("agent");
-    if !agent_dir.starts_with(&agent_root) {
-        return Err("会话目录不在系统会话根内".to_string());
-    }
-    let metadata: Value = serde_json::from_slice(
-        &std::fs::read(agent_dir.join("agent.json"))
-            .map_err(|error| format!("读取会话元数据失败: {error}"))?,
-    )
-    .map_err(|error| format!("解析会话元数据失败: {error}"))?;
-    if metadata.get("id").and_then(Value::as_str) != Some(agent_id) {
-        return Err("会话目录与 worker 会话身份不一致".to_string());
-    }
-    Ok(agent_dir)
 }
 
 #[cfg(test)]

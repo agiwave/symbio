@@ -470,8 +470,8 @@ impl AgentPlugin {
         let store = self.get_store().await.ok()?;
         let dir = store.agent_dir(agent_id);
         let work = symbio_plugin_api::agent_home_of(base.as_ref()).and_then(|h| h.work_store());
-        Some(symbio_providers::agent_home_with_work(
-            agent_id,
+        Some(symbio_providers::agent_home_with_work_addr(
+            &crate::identity::agent_uri(agent_id),
             dir.as_deref(),
             work,
         ))

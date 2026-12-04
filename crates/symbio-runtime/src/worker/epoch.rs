@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use super::id::{validate_agent_id, BuildId, Epoch, WorkerId};
+use super::id::{BuildId, Epoch, WorkerId};
 use super::{
     exclusive_lock, read_optional_json, try_exclusive_lock, write_json_atomic, WorkerError,
 };
@@ -19,19 +19,22 @@ struct EpochRecord {
 }
 
 pub struct EpochRegistry {
-    agent_id: String,
+    /// 会话地址（运行时的会话键，epoch 记录用它标识归属）。
+    agent_addr: String,
     agent_dir: PathBuf,
 }
 
 impl EpochRegistry {
     pub fn new(
-        agent_id: impl Into<String>,
+        agent_addr: impl Into<String>,
         agent_dir: impl Into<PathBuf>,
     ) -> Result<Self, WorkerError> {
-        let agent_id = agent_id.into();
-        validate_agent_id(&agent_id)?;
+        let agent_addr = agent_addr.into();
+        if agent_addr.trim().is_empty() {
+            return Err(WorkerError::Invalid("epoch 注册缺少会话地址".to_string()));
+        }
         Ok(Self {
-            agent_id,
+            agent_addr,
             agent_dir: agent_dir.into(),
         })
     }
@@ -49,7 +52,7 @@ impl EpochRegistry {
         .ok_or_else(|| WorkerError::Invalid("epoch 已耗尽".to_string()))?;
         let epoch =
             Epoch::new(next).ok_or_else(|| WorkerError::Invalid("epoch 已耗尽".to_string()))?;
-        let worker = WorkerId::new(&self.agent_id, epoch, build_id)?;
+        let worker = WorkerId::new(&self.agent_addr, epoch, build_id)?;
         write_json_atomic(
             &self.worker_dir().join(EPOCH_FILE),
             &EpochRecord {
@@ -102,7 +105,7 @@ impl EpochRegistry {
                 message: format!("未知 epoch 记录版本 {}", record.version),
             });
         }
-        if record.worker.agent_id() != self.agent_id {
+        if record.worker.agent_addr() != self.agent_addr {
             return Err(WorkerError::Corrupt {
                 path,
                 message: "epoch 记录属于另一个会话".to_string(),

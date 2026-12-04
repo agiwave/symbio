@@ -139,7 +139,7 @@ impl TestIngress {
         mine.tx
             .send(PluginFrame::data(json!({
                 "type": "bus_event",
-                "data": {"kind": "system", "agent_id": null, "data": {"event": "connected"}},
+                "data": {"kind": "system", "session": null, "data": {"event": "connected"}},
             })))
             .await
             .map_err(|error| error.to_string())?;
@@ -518,7 +518,7 @@ async fn stop_closes_the_listener() {
 fn sse_data_line_keeps_one_event_per_envelope() {
     let line = sse_data_line(&json!({
         "type": "bus_event",
-        "data": {"kind": "vdfs", "agent_id": null, "data": {"path": "/x"}},
+        "data": {"kind": "vdfs", "session": null, "data": {"path": "/x"}},
     }));
     let text = String::from_utf8(line).expect("UTF-8 SSE event");
     assert!(text.starts_with("data: "));

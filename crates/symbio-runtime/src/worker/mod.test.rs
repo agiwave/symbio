@@ -73,13 +73,14 @@ fn worker_identity_round_trips_and_rejects_invalid_components() {
     let encoded = serde_json::to_string(&original).expect("serialize worker");
     let decoded: WorkerId = serde_json::from_str(&encoded).expect("deserialize worker");
     assert_eq!(decoded, original);
-    assert!(WorkerId::new("../escape", original.epoch(), original.build_id().clone()).is_err());
+    assert!(WorkerId::new("", original.epoch(), original.build_id().clone()).is_err());
     assert!(BuildId::parse("not-a-build-id").is_err());
     assert!(RequestId::parse("../request").is_err());
     assert!(serde_json::from_str::<Epoch>("0").is_err());
+    // 空取值一律拒绝（不做任何历史字段兼容）。
     assert!(serde_json::from_str::<WorkerId>(
         &json!({
-            "agent_id": "../escape",
+            "agent_addr": "",
             "epoch": 1,
             "build_id": build(1).as_str(),
         })
@@ -539,11 +540,13 @@ async fn startup_rejects_a_worker_that_is_not_the_current_epoch() {
 #[test]
 fn supervisor_routes_only_existing_agent_scope() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let agent_id = "agent-1";
-    fs::create_dir_all(temp.path().join("agent").join(agent_id)).expect("agent dir");
+    let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
+    let addr_of = |name: &str| symbio_plugin_api::join_addr(root, &format!("agent/{name}"));
+    let session = "agent-1";
+    fs::create_dir_all(temp.path().join("agent").join(session)).expect("agent dir");
     fs::write(
-        temp.path().join("agent").join(agent_id).join("agent.json"),
-        json!({ "id": agent_id, "metadata": {} }).to_string(),
+        temp.path().join("agent").join(session).join("agent.json"),
+        json!({ "id": session, "agent_uri": addr_of(session), "metadata": {} }).to_string(),
     )
     .expect("agent metadata");
     let supervisor = WorkerSupervisor::new(
@@ -552,31 +555,28 @@ fn supervisor_routes_only_existing_agent_scope() {
     )
     .expect("supervisor");
 
+    // agent 动作按声明地址归属
     let agent_call = PluginMessageWire {
-        metadata: json!({
-            "path": "agent/consume",
-            "agent_uri": symbio_providers::agent::agent_uri(agent_id)
-        }),
+        metadata: json!({ "path": "agent/consume", "agent_uri": addr_of(session) }),
         payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&agent_call).expect("route"),
-        Some(agent_id.to_string())
+        Some(addr_of(session))
     );
 
-    let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
-    // 新信封：vdfs 调用的资源地址随 route 走（`vdfs/<地址>`）
+    // vdfs 调用的资源地址随 route 走（`vdfs/<地址>`）
     let action_call = PluginMessageWire {
-        metadata: json!({ "path": format!("vdfs/{root}/agent/{agent_id}/inbox") }),
+        metadata: json!({ "path": format!("vdfs/{}/inbox", addr_of(session)) }),
         payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&action_call).expect("route"),
-        Some(agent_id.to_string())
+        Some(addr_of(session))
     );
 
     let control_call = PluginMessageWire {
-        metadata: json!({ "path": "home/reload", "agent_id": agent_id }),
+        metadata: json!({ "path": "home/reload", "agent_uri": addr_of(session) }),
         payload: json!({}),
     };
     assert_eq!(supervisor.agent_for(&control_call).expect("route"), None);
@@ -592,19 +592,20 @@ fn supervisor_routes_only_existing_agent_scope() {
         nested.join("agent.json"),
         json!({
             "id": "child",
+            "agent_uri": addr_of("child"),
             "metadata": { "parent_agent_id": "parent" }
         })
         .to_string(),
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        // 新信封：子会话地址随 route 走（`vdfs/<地址>`）
-        metadata: json!({ "path": "vdfs/agent/child/inbox", "agent_id": "child" }),
+        // 子会话地址随 route 走（`vdfs/<地址>`）
+        metadata: json!({ "path": format!("vdfs/{}/inbox", addr_of("child")) }),
         payload: json!({}),
     };
     assert_eq!(
         supervisor.agent_for(&nested_call).expect("route"),
-        Some("child".to_string())
+        Some(addr_of("child"))
     );
 }
 
@@ -660,7 +661,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "agent_id": "agent-2",
+            "session": "agent-2",
             "data": { "path": "agent/agent-2" }
         }
     }));
@@ -673,10 +674,13 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
         },
         WorkerLine::StartSubagent {
             id: RequestId::parse("sub1").expect("id"),
-            child_agent_id: "agent-2".to_string(),
+            child_agent_addr: symbio_plugin_api::join_addr(
+                symbio_plugin_api::VAP_SCHEME,
+                "agent/agent-2",
+            ),
             message: PluginMessageWire {
-                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_id": "agent-2" }),
-                payload: json!({ "path": "agent/agent-2/inbox", "text": "hello" }),
+                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_uri": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2") }),
+                payload: json!({ "text": "hello" }),
             },
             caller: VdfsCaller::Model,
         },

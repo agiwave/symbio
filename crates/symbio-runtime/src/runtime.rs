@@ -215,8 +215,8 @@ impl RuntimeHost {
             message.payload,
             message.metadata.as_object(),
         ));
-        // 入站身份：线路 metadata 只声明 `agent_id`，地址由部署层补（kernel 不再
-        // 认识会话键与部署身份，见 V-003）。
+        // 入站身份：线路 metadata 只声明会话地址（`agent_uri`），kernel 不再
+        // 认识会话键与部署身份（见 V-003）。
         symbio_providers::adopt_inbound_agent(context.as_ref());
         attach_vdfs_protected_roots(context.as_ref(), &self.homedir.read().await);
         context.set(VDFS_CALLER, caller);

@@ -43,7 +43,11 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(
         symbio_plugin_api::AGENT_KEY,
-        symbio_providers::agent_home("agent-1", None, None),
+        symbio_providers::agent_home_from_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1"),
+            None,
+            None,
+        ),
     );
 
     let facts = HeartbeatTool::intent_facts(
@@ -54,7 +58,10 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
         facts,
         vec![
             SandboxFact::new("heartbeat_action", "set"),
-            SandboxFact::new("agent", symbio_providers::agent::agent_uri("agent-1")),
+            SandboxFact::new(
+                "agent",
+                symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1"),
+            ),
         ]
     );
 
@@ -63,7 +70,10 @@ fn intent_facts_expose_action_and_trusted_agent_without_prompt() {
         defaults,
         vec![
             SandboxFact::new("heartbeat_action", "get"),
-            SandboxFact::new("agent", symbio_providers::agent::agent_uri("agent-1")),
+            SandboxFact::new(
+                "agent",
+                symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1"),
+            ),
         ]
     );
 }
@@ -98,7 +108,11 @@ async fn execute_without_a_provider_reports_honestly() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(
         symbio_plugin_api::AGENT_KEY,
-        symbio_providers::agent_home("s-1", None, None),
+        symbio_providers::agent_home_from_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-1"),
+            None,
+            None,
+        ),
     );
     let env = ExecEnv::from_request(&*ctx);
 

@@ -24,7 +24,11 @@ fn ctx_with(
         Arc::new(symbio_plugin_api::PluginSimpleRequest::new(None, None));
     symbio_providers::attach_scope_providers(
         &*ctx,
-        Some(symbio_providers::agent_home("session", agent_dir, work_dir)),
+        Some(symbio_providers::agent_home_from_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
+            agent_dir,
+            work_dir,
+        )),
     );
     ctx
 }

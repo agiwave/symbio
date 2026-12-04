@@ -100,12 +100,18 @@ pub(super) struct AgentMetaFile {
     /// 否则存量会话会读成空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     messages: Option<Vec<ChatNode>>,
+    /// 会话**地址**（`<方案>://agent/<名>`）：部署域（worker / supervisor）经它把
+    /// 目录定位与会话身份对上——架构层不解析地址，这里由本插件写一次、部署侧只读。
+    /// 存量文件没有 ⇒ 读侧补写（`read_agent_dir` 的就地迁移）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_uri: Option<String>,
 }
 
 impl AgentMetaFile {
     pub(super) fn of(s: &AgentSummary) -> Self {
         Self {
             id: s.id.clone(),
+            agent_uri: Some(crate::identity::agent_uri(&s.id)),
             title: s.title.clone(),
             created_at: s.created_at,
             updated_at: s.updated_at,
@@ -269,10 +275,24 @@ pub(super) fn read_messages_sync(dir: &Path) -> Option<Vec<ChatNode>> {
     parse_messages_content(&content)
 }
 
-/// 读 `agent.json`（同步；用于 spawn_blocking 里的批量读取）
+/// 读 `agent.json`（同步；用于 spawn_blocking 里的批量读取）。
+///
+/// 读侧**就地迁移**：存量文件没有地址格时按会话 id 补一次（幂等 + 原子写，并发读
+/// 同时补也写出同一份内容）——部署域（worker / supervisor）经这个格把目录与会话
+/// 身份对上，架构层不解析地址，迁移因此只能由本插件落笔。
 pub(super) fn read_meta(dir: &Path) -> Option<AgentMetaFile> {
-    let content = std::fs::read_to_string(dir.join(AGENT_FILE)).ok()?;
-    parse_meta_content(&content)
+    let path = dir.join(AGENT_FILE);
+    let content = std::fs::read_to_string(&path).ok()?;
+    let mut meta = parse_meta_content(&content)?;
+    if meta.agent_uri.is_none() {
+        meta.agent_uri = Some(crate::identity::agent_uri(&meta.id));
+        let json = serde_json::to_string(&meta).ok()?;
+        let tmp = tmp_path_for(&path);
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+    Some(meta)
 }
 
 /// 会话运行参数解析后的**结果值**。

@@ -72,10 +72,11 @@ fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
         .and_then(|h| h.store().or_else(|| h.work_store()))
 }
 
-/// 占位符取回地址用的会话 id 段：ctx 里的主体格是**地址**，id 段经 providers 的
-/// 唯一反向映射取（拼取回地址要用存储挂载段名下的 id），不自己解段。
-fn archive_agent_id(exec: &PortExecContext) -> Option<&str> {
-    symbio_providers::agent::agent_id_of(exec.principal.trim())
+/// 占位符取回地址用的会话地址：ctx 里的主体格就是**地址**，原样取用——
+/// 取回地址 = 会话地址 + 存档相对路径（纯地址代数），本插件不解析地址。
+fn archive_agent_addr(exec: &PortExecContext) -> Option<&str> {
+    let addr = exec.principal.trim();
+    (!addr.is_empty()).then_some(addr)
 }
 
 /// 端口名：名字住 `plugin-api` 的词汇面，提供者与消费方 import 同一常量。
@@ -1055,7 +1056,7 @@ async fn finish(
     pending: Option<serde_json::Value>,
     plugin: Option<&Arc<dyn Plugin>>,
     ctx: Option<&Arc<dyn PluginInvokeRequest>>,
-    agent_id: Option<&str>,
+    agent_addr: Option<&str>,
 ) -> PortOutcome {
     let (text, guard) = match &pending {
         Some(_) => (
@@ -1067,7 +1068,7 @@ async fn finish(
             }),
         ),
         None => {
-            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, plugin, ctx, agent_id).await;
+            let guarded = guard_result(&raw, DEFAULT_TOKEN_CAP, plugin, ctx, agent_addr).await;
             (
                 guarded.text,
                 serde_json::json!({
@@ -1122,11 +1123,11 @@ async fn finish_with(
     pending: Option<serde_json::Value>,
     plugin: Option<&Arc<dyn Plugin>>,
     ctx: Option<&Arc<dyn PluginInvokeRequest>>,
-    agent_id: Option<&str>,
+    agent_addr: Option<&str>,
     failure_kind: Option<&str>,
     why: &str,
 ) -> PortOutcome {
-    let mut out = finish(raw, success, pending, plugin, ctx, agent_id).await;
+    let mut out = finish(raw, success, pending, plugin, ctx, agent_addr).await;
     if let Some(fact) = out.facts.first_mut().and_then(|f| f.as_object_mut()) {
         if let Some(kind) = failure_kind {
             fact.insert("failure_kind".into(), serde_json::json!(kind));
@@ -1297,7 +1298,7 @@ async fn refuse_protocol(
     protocol: ProtocolInput<'_>,
     plugin: Option<&Arc<dyn Plugin>>,
     ctx: Option<&Arc<dyn PluginInvokeRequest>>,
-    agent_id: Option<&str>,
+    agent_addr: Option<&str>,
 ) -> Option<PortOutcome> {
     if protocol.id_missing {
         plugin_error!("tool", "[Tool] 协议失败：模型未返回工具调用 id");
@@ -1308,7 +1309,7 @@ async fn refuse_protocol(
                 None,
                 plugin,
                 ctx,
-                agent_id,
+                agent_addr,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -1324,7 +1325,7 @@ async fn refuse_protocol(
                 None,
                 plugin,
                 ctx,
-                agent_id,
+                agent_addr,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -1349,7 +1350,7 @@ async fn refuse_protocol(
             None,
             plugin,
             ctx,
-            agent_id,
+            agent_addr,
             Some(failure_kind::ERROR),
             "参数 JSON 解析失败，未执行",
         )
@@ -1483,11 +1484,11 @@ static WINDOWS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, Arc<ExecWindow>>>,
 > = std::sync::OnceLock::new();
 
-fn window_for(agent_id: &str) -> Arc<ExecWindow> {
+fn window_for(agent_addr: &str) -> Arc<ExecWindow> {
     let map = WINDOWS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
     guard
-        .entry(agent_id.to_string())
+        .entry(agent_addr.to_string())
         .or_insert_with(|| {
             Arc::new(ExecWindow {
                 gate: tokio::sync::RwLock::new(()),
@@ -1502,8 +1503,8 @@ static RESUME_CLAIMS: OnceLock<std::sync::Mutex<HashSet<String>>> = OnceLock::ne
 struct ResumeClaim(String);
 
 impl ResumeClaim {
-    fn acquire(agent_id: &str, answer_id: &str) -> Option<Self> {
-        let key = format!("{agent_id}\0{answer_id}");
+    fn acquire(agent_addr: &str, answer_id: &str) -> Option<Self> {
+        let key = format!("{agent_addr}\0{answer_id}");
         let claims = RESUME_CLAIMS.get_or_init(|| std::sync::Mutex::new(HashSet::new()));
         claims
             .lock()
@@ -1696,7 +1697,7 @@ impl ToolPort {
             };
         }
         let Some(_resume_claim) =
-            ResumeClaim::acquire(archive_agent_id(&exec).unwrap_or_default(), &answer.id)
+            ResumeClaim::acquire(archive_agent_addr(&exec).unwrap_or_default(), &answer.id)
         else {
             return PortOutcome {
                 facts: Vec::new(),
@@ -1725,7 +1726,7 @@ impl ToolPort {
         }
         let original_args = artifact_args(&artifact.payload);
         let archive_vdfs = archive_plugin(&exec);
-        let aid = archive_agent_id(&exec);
+        let agent_addr = archive_agent_addr(&exec);
         // 分岔的判据是事实里的 `kind`（动作闭集 `answer | approve | deny`），不是
         // 债行载荷：债表只问存在性、不读载荷，动作语义由写方落成具体事实。
         let (outcome, run_args) = match kind.as_str() {
@@ -1737,7 +1738,7 @@ impl ToolPort {
                     None,
                     archive_vdfs.as_ref(),
                     exec.ctx.as_ref(),
-                    aid,
+                    agent_addr,
                 )
                 .await,
                 original_args,
@@ -1795,7 +1796,7 @@ impl ToolPort {
                             None,
                             archive_vdfs.as_ref(),
                             exec.ctx.as_ref(),
-                            aid,
+                            agent_addr,
                             Some(failure_kind::PERMISSION_DENIED),
                             &reason,
                         )
@@ -1818,7 +1819,7 @@ impl ToolPort {
                         None,
                         archive_vdfs.as_ref(),
                         exec.ctx.as_ref(),
-                        aid,
+                        agent_addr,
                         // 判决词（线上契约，与 `Authz::Denied{detail:"user_rejected"}` 同一词）。
                         Some("user_rejected"),
                         "",
@@ -1923,7 +1924,7 @@ impl ToolPort {
                     None,
                     overflow_archive.as_ref(),
                     exec.ctx.as_ref(),
-                    archive_agent_id(&exec),
+                    archive_agent_addr(&exec),
                     Some(failure.kind),
                     "",
                 )
@@ -2042,7 +2043,7 @@ impl ToolPort {
             .cloned()
             .unwrap_or(serde_json::Value::Null);
         let archive_vdfs = archive_plugin(&exec);
-        let aid = archive_agent_id(&exec);
+        let agent_addr = archive_agent_addr(&exec);
         // 授权专用入口（环的 gate 调用）：只判一次、只落一条授权事实，**不执行、
         // 不写 `sent`**。这是环上唯一的下判点——拒绝的债因此没有 `sent` 可等，
         // 由 `deny-tools` 直接以 `failed{denied}` 关账。
@@ -2068,8 +2069,13 @@ impl ToolPort {
         }
         // 协议失败：判定与措辞都在执行体（DE-048 ）。环只搬原始读数与兜底 id。
         if let Some(protocol) = protocol_input(&payload) {
-            if let Some(out) =
-                refuse_protocol(protocol, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await
+            if let Some(out) = refuse_protocol(
+                protocol,
+                archive_vdfs.as_ref(),
+                exec.ctx.as_ref(),
+                agent_addr,
+            )
+            .await
             {
                 return out;
             }
@@ -2112,7 +2118,7 @@ impl ToolPort {
                     None,
                     archive_vdfs.as_ref(),
                     exec.ctx.as_ref(),
-                    aid,
+                    agent_addr,
                     Some("blocked"),
                     &why,
                 )
@@ -2129,7 +2135,7 @@ impl ToolPort {
                 None,
                 archive_vdfs.as_ref(),
                 exec.ctx.as_ref(),
-                aid,
+                agent_addr,
                 Some(failure_kind::ERROR),
                 "",
             )
@@ -2194,7 +2200,7 @@ impl ToolPort {
                 None,
                 archive_vdfs.as_ref(),
                 exec.ctx.as_ref(),
-                aid,
+                agent_addr,
             )
             .await;
         };
@@ -2207,7 +2213,7 @@ impl ToolPort {
                     None,
                     archive_vdfs.as_ref(),
                     exec.ctx.as_ref(),
-                    aid,
+                    agent_addr,
                 )
                 .await
             }
@@ -2281,7 +2287,7 @@ impl ToolPort {
                         None,
                         archive_vdfs.as_ref(),
                         exec.ctx.as_ref(),
-                        aid,
+                        agent_addr,
                         Some("blocked"),
                         &why,
                     )
@@ -2504,7 +2510,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), agent_addr).await;
                 }
                 _ = tokio::time::sleep(std::time::Duration::from_secs(TOOL_EXEC_IDLE_TIMEOUT_SECS)) => {
                     let now = progress.emitted();
@@ -2531,7 +2537,7 @@ impl ToolPort {
                         &ctx,
                     )
                     .await;
-                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), aid).await;
+                    return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), agent_addr).await;
                 }
             }
         };
@@ -2557,7 +2563,7 @@ impl ToolPort {
                                 None,
                                 archive_vdfs.as_ref(),
                                 exec.ctx.as_ref(),
-                                aid,
+                                agent_addr,
                             )
                             .await;
                         }
@@ -2618,7 +2624,7 @@ impl ToolPort {
                         pending,
                         archive_vdfs.as_ref(),
                         exec.ctx.as_ref(),
-                        aid,
+                        agent_addr,
                     )
                     .await
                 }
@@ -2638,7 +2644,7 @@ impl ToolPort {
                         None,
                         archive_vdfs.as_ref(),
                         exec.ctx.as_ref(),
-                        aid,
+                        agent_addr,
                     )
                     .await
                 }
@@ -2667,7 +2673,7 @@ impl ToolPort {
                     None,
                     archive_vdfs.as_ref(),
                     exec.ctx.as_ref(),
-                    aid,
+                    agent_addr,
                 )
                 .await
             }

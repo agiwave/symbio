@@ -643,7 +643,7 @@ impl ShellTool {
                 "Empty workdir in context".to_string(),
             ));
         }
-        // per-agent 风险等级阈值：与 agent_id/provider_id/mode 同级别，由 orchestrator
+        // per-agent 风险等级阈值：与主体地址/provider_id/mode 同级别，由 orchestrator
         // 写入 ctx。字面量→档位的映射问 [`CapabilityRiskLevel::from_name`]（唯一解析点，
         // 审批闸门用同一个方法）——不在这里再写一份 `match`。
         let threshold = ctx

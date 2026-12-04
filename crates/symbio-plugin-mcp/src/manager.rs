@@ -91,7 +91,7 @@ struct CachedTools {
 /// 同一 server 仍可能导致 server 端实体耗尽。锁可以保证公平排队。
 pub type McpServerLock = Arc<Mutex<()>>;
 
-/// agent_id 缓存（HTTP transport）
+/// mcp_session_id 缓存（HTTP transport）
 ///
 /// key: server name, value: `Mcp-Agent-Id`
 #[derive(Default, Clone)]
@@ -109,9 +109,9 @@ impl McpAgentCache {
         guard.get(name).cloned()
     }
 
-    pub async fn insert(&self, name: String, agent_id: String) {
+    pub async fn insert(&self, name: String, mcp_session_id: String) {
         let mut guard = self.inner.lock().await;
-        guard.insert(name, agent_id);
+        guard.insert(name, mcp_session_id);
     }
 
     pub async fn remove(&self, name: &str) {

@@ -570,7 +570,7 @@ fn panel_matches_the_columns_it_describes() {
     );
     assert_eq!(
         panel.subtitle.as_deref(),
-        Some(symbio_providers::agent::agent_uri("s1").as_str()),
+        Some(crate::identity::agent_uri("s1").as_str()),
         "副标题带会话地址"
     );
 

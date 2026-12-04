@@ -29,8 +29,8 @@ fn vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> Ctx {
     }
     symbio_providers::attach_scope_providers(
         &*ctx,
-        Some(symbio_providers::agent_home(
-            "session",
+        Some(symbio_providers::agent_home_from_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
             agent_dir,
             workdir.map(Path::new),
         )),
@@ -46,8 +46,8 @@ fn manager_vctx(workdir: Option<&str>, agent_dir: Option<&Path>) -> Ctx {
     }
     symbio_providers::attach_scope_providers(
         &*ctx,
-        Some(symbio_providers::agent_home(
-            "session",
+        Some(symbio_providers::agent_home_from_addr(
+            &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
             agent_dir,
             workdir.map(Path::new),
         )),
@@ -520,8 +520,8 @@ async fn only_config_mutation_requires_a_manager() {
         }
         symbio_providers::attach_scope_providers(
             &*host,
-            Some(symbio_providers::agent_home(
-                "session",
+            Some(symbio_providers::agent_home_from_addr(
+                &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/session"),
                 Some(tmp.path()),
                 None,
             )),

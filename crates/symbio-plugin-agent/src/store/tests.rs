@@ -512,10 +512,15 @@ async fn projection_only_migration_without_readable_messages_preserves_old_meta(
 
     store.migrate_split_messages().await.unwrap();
 
+    // 旧投影字段逐项保留，只补一个地址格（就地迁移，幂等）。
+    let migrated = format!(
+        r#"{{"id":"sess_unreadable","title":"旧投影","created_at":1,"updated_at":2,"metadata":{{"custom":"keep","workdir":"/tmp/legacy"}},"message_count":2,"summary":"旧摘要","meta_tags":["legacy","2 条"],"context":{{"request_tokens":64}},"has_first_exchange":null,"agent_uri":"{}"}}"#,
+        crate::identity::agent_uri("sess_unreadable")
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap(),
-        original,
-        "没有消息来源时必须原样保留旧投影，不能拿空消息重算"
+        migrated,
+        "没有消息来源时必须保留旧投影，不能拿空消息重算"
     );
     let persisted: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap()).unwrap();
@@ -525,7 +530,10 @@ async fn projection_only_migration_without_readable_messages_preserves_old_meta(
     );
     assert_eq!(persisted["message_count"], json!(2));
     assert_eq!(persisted["summary"], json!("旧摘要"));
-    assert!(persisted.get("has_first_exchange").is_none());
+    assert_eq!(
+        persisted["agent_uri"],
+        json!(crate::identity::agent_uri("sess_unreadable"))
+    );
 }
 
 /// **存量文件**（消息内联、没有投影字段）照样可读，且清单给的是友好名，

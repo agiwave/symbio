@@ -196,7 +196,7 @@ impl AgentStore {
         agent_id
             .map(|id| id.trim().to_string())
             .filter(|id| !id.is_empty())
-            .map(|id| symbio_providers::agent::agent_uri(&id))
+            .map(|id| crate::identity::agent_uri(&id))
             .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string())
     }
 
@@ -243,7 +243,7 @@ impl AgentStore {
             } else {
                 id.trim().to_string()
             };
-            symbio_providers::agent::agent_uri(&name)
+            crate::identity::agent_uri(&name)
         });
         Ok(self.facts(agent_key)?.map(|wal| {
             super::fact_source::AgentFactSource::open(

@@ -7,7 +7,7 @@ use serde_json::Value;
 use symbio_plugin_api::VdfsCaller;
 
 use super::epoch::EpochRegistry;
-use super::id::{validate_agent_id, BuildId, Epoch, RequestId, WorkerId};
+use super::id::{BuildId, Epoch, RequestId, WorkerId};
 use super::{
     create_dir_durable, exclusive_lock, io_error, now_ms, read_json, read_optional_json,
     remove_durable, rename_durable, sync_parent, write_json_atomic, WorkerError,
@@ -176,22 +176,25 @@ struct LocatedRecord {
 }
 
 pub struct DurableInbox {
-    agent_id: String,
+    /// 会话地址（收件箱归属的存取键，与 worker / epoch 一致）。
+    agent_addr: String,
     root: PathBuf,
     epochs: EpochRegistry,
 }
 
 impl DurableInbox {
     pub fn new(
-        agent_id: impl Into<String>,
+        agent_addr: impl Into<String>,
         agent_dir: impl Into<PathBuf>,
     ) -> Result<Self, WorkerError> {
-        let agent_id = agent_id.into();
-        validate_agent_id(&agent_id)?;
+        let agent_addr = agent_addr.into();
+        if agent_addr.trim().is_empty() {
+            return Err(WorkerError::Invalid("收件箱缺少会话地址".to_string()));
+        }
         let agent_dir = agent_dir.into();
         let inbox = Self {
-            epochs: EpochRegistry::new(&agent_id, &agent_dir)?,
-            agent_id,
+            epochs: EpochRegistry::new(&agent_addr, &agent_dir)?,
+            agent_addr,
             root: agent_dir.join("worker").join("inbox"),
         };
         inbox.ensure_dirs()?;
@@ -611,7 +614,7 @@ impl DurableInbox {
                 message: format!("worker 目录名 epoch 无效: {key}"),
             })?;
         WorkerId::new(
-            &self.agent_id,
+            &self.agent_addr,
             epoch,
             BuildId::parse(build_id).map_err(|_| WorkerError::Corrupt {
                 path: self.root.clone(),
@@ -626,7 +629,7 @@ impl DurableInbox {
     }
 
     fn validate_worker(&self, worker: &WorkerId) -> Result<(), WorkerError> {
-        if worker.agent_id() == self.agent_id {
+        if worker.agent_addr() == self.agent_addr {
             Ok(())
         } else {
             Err(WorkerError::Invalid(

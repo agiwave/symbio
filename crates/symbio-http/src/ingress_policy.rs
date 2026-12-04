@@ -15,12 +15,12 @@ use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
     PLUGIN_ID_AGENT, PLUGIN_PATH_KEY,
 };
-// 会话 id 的字段名与形状属 agent 域（providers 的 `agent` 模块）：本 crate 只按名字取它、
-// 按域的判据校验它，不自己定义「什么算合法会话」——那份定义只能有一处。
+// 线上只有**会话地址**（`metadata.agent_uri`，来自 `sdk::agent` 的信封词汇）：本
+// crate 不解析地址——域收窄与归属判断是纯地址前缀语义（声明值原样作为域根，域外
+// 地址一律拒绝；声明值不是合法地址时它匹配不到任何真实地址，效果等同全拒）。
+// 「什么算合法会话」由地址的主人（agent 插件）与装配侧定义。
+use symbio_platform::sdk::agent::AGENT_URI_FIELD;
 use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
-use symbio_providers::agent::{
-    agent_id_of, validate_agent_id, validate_agent_uri, AGENT_URI_FIELD,
-};
 
 use crate::{HttpRequest, HttpResponse};
 use symbio_plugin_api::vdfs_list;
@@ -133,19 +133,16 @@ pub fn authorize_model_message_at(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    // 线上只有**会话地址**（`metadata.agent_uri`，`<方案>://agent/<名>`）；id 段经
-    // providers 的唯一反向映射取出，只给地址域归属判断用。
-    let agent_uri = message
+    // 线上只有**会话地址**（`metadata.agent_uri`）：声明了就原样作为地址域，没声明
+    // 则域是会话挂载点（部署拓扑）。
+    let declared = message
         .metadata
         .get(AGENT_URI_FIELD)
         .and_then(Value::as_str);
-    if let Some(agent_uri) = agent_uri {
-        validate_agent_uri(agent_uri)?;
-    }
-    let agent_id = agent_uri.and_then(agent_id_of);
-    // 地址拼接只走一份规则（`join_addr`）：根可以是路径段或方案前缀（`<scheme>://`）。
-    let domain = match agent_id {
-        Some(agent_id) => join_addr(root, &format!("{PLUGIN_ID_AGENT}/{agent_id}")),
+    // 地址代数只走一份规则（`join_addr` / `vdfs_normalize_path`）：根可以是路径段
+    // 或方案前缀（`<scheme>://`）。
+    let domain = match declared {
+        Some(declared) => vdfs_normalize_path(declared),
         None => join_addr(root, PLUGIN_ID_AGENT),
     };
     let scope = ModelRealtimeScope {
@@ -172,7 +169,7 @@ pub fn authorize_model_message_at(
                 let normalized = authorize_scoped_addr(
                     resource_route_addr(&path),
                     root,
-                    agent_id,
+                    declared,
                     &message.payload,
                 )?;
                 path = format!("vdfs/{normalized}");
@@ -181,7 +178,7 @@ pub fn authorize_model_message_at(
                 let normalized = authorize_inbox_addr(
                     resource_route_addr(&path),
                     root,
-                    agent_id,
+                    declared,
                     &message.payload,
                 )?;
                 path = format!("vdfs/{normalized}");
@@ -205,10 +202,10 @@ pub fn authorize_model_message_at(
         SOURCE_PRINCIPAL.name().to_string(),
         Value::String("person/gateway".to_string()),
     );
-    if let Some(agent_uri) = agent_uri {
+    if let Some(declared) = declared {
         metadata.insert(
             AGENT_URI_FIELD.to_string(),
-            Value::String(agent_uri.to_string()),
+            Value::String(declared.to_string()),
         );
     }
     message.metadata = Value::Object(metadata);
@@ -220,16 +217,16 @@ pub fn authorize_model_message_at(
 fn authorize_scoped_addr(
     addr: &str,
     root: &str,
-    agent_id: Option<&str>,
+    declared: Option<&str>,
     payload: &Value,
 ) -> Result<String, String> {
     let normalized = vdfs_normalize_path(addr);
     if !valid_scoped_addr(addr, root, &join_addr(root, PLUGIN_ID_AGENT)) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
-    if let Some(wanted) = agent_id {
-        if agent_of(&normalized, root).as_deref() != Some(wanted) {
-            return Err("agent_id 与地址所属会话不一致".to_string());
+    if let Some(declared) = declared {
+        if !addr_within(&normalized, &vdfs_normalize_path(declared)) {
+            return Err("地址与声明的会话不一致".to_string());
         }
     }
     if let Some(before) = payload.get("before") {
@@ -237,10 +234,12 @@ fn authorize_scoped_addr(
             let Some(before) = before.as_str() else {
                 return Err("分页游标必须是地址".to_string());
             };
+            let normalized_before = vdfs_normalize_path(before);
+            let within_declared = declared
+                .map(vdfs_normalize_path)
+                .is_none_or(|scope| addr_within(&normalized_before, &scope));
             if !valid_scoped_addr(before, root, &join_addr(root, PLUGIN_ID_AGENT))
-                || agent_id.is_some_and(|wanted| {
-                    agent_of(&vdfs_normalize_path(before), root).as_deref() != Some(wanted)
-                })
+                || !within_declared
             {
                 return Err("分页游标越出会话地址域".to_string());
             }
@@ -270,7 +269,7 @@ fn authorize_scoped_addr(
 fn authorize_inbox_addr(
     addr: &str,
     root: &str,
-    agent_id: Option<&str>,
+    declared: Option<&str>,
     payload: &Value,
 ) -> Result<String, String> {
     let content = payload.get("content");
@@ -287,26 +286,30 @@ fn authorize_inbox_addr(
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     let normalized = vdfs_normalize_path(addr);
-    let Some(owner) = agent_of(&normalized, root) else {
-        return Err("收件箱缺少所属会话".to_string());
+    // 收件箱地址 = `{会话}/inbox`。声明了会话就精确到那一家的收件箱；没声明则放行
+    // 挂载点下任意会话的收件箱——形状是通用地址语法（挂载点下两段且末段 inbox），
+    // 不解释段名。
+    let inbox_ok = match declared {
+        Some(declared) => normalized == format!("{}/inbox", vdfs_normalize_path(declared)),
+        None => normalized
+            .strip_prefix(&format!("{}/", join_addr(root, PLUGIN_ID_AGENT)))
+            .is_some_and(|rest| {
+                let mut segments = rest.split('/');
+                segments.next().is_some_and(|seg| !seg.is_empty())
+                    && segments.next() == Some("inbox")
+                    && segments.next().is_none()
+            }),
     };
-    if normalized != join_addr(root, &format!("{PLUGIN_ID_AGENT}/{owner}/inbox"))
-        || agent_id.is_some_and(|wanted| wanted != owner)
-    {
+    if !inbox_ok {
         return Err("外部 Model 只能写入会话收件箱".to_string());
     }
     Ok(normalized)
 }
 
-fn agent_of(addr: &str, root: &str) -> Option<String> {
-    // 会话挂载点 = 根 + `agent`：根可以是路径段或方案前缀（`<scheme>://`）。
-    let rest = addr.strip_prefix(&format!("{}/", join_addr(root, PLUGIN_ID_AGENT)))?;
-    if rest.is_empty() {
-        return None;
-    }
-    let id = rest.split('/').next()?;
-    validate_agent_id(id).ok()?;
-    Some(id.to_string())
+/// 地址域归属：`addr` 等于 `scope` 或在其之下（段边界对齐——`scope` 的前缀必须是
+/// 完整段，`s1` 不匹配 `s1-evil`）。
+fn addr_within(addr: &str, scope: &str) -> bool {
+    addr == scope || addr.starts_with(&format!("{scope}/"))
 }
 
 fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
@@ -332,7 +335,10 @@ fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
     {
         return false;
     }
-    normalized == domain || agent_of(&normalized, root).is_some()
+    normalized == domain
+        || normalized
+            .strip_prefix(&format!("{}/", join_addr(root, PLUGIN_ID_AGENT)))
+            .is_some_and(|rest| !rest.is_empty())
 }
 
 #[cfg(windows)]

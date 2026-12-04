@@ -36,11 +36,13 @@ fn test_launcher() -> (
 }
 
 fn subagent_request() -> SubagentRequest {
+    // 测试数据：子会话地址（地址的拼与解都归 agent 插件，测试外只传地址原样）。
+    let child = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/child");
     SubagentRequest {
-        child_agent_id: "child".to_string(),
+        child_agent_uri: child.clone(),
         message: PluginMessageWire {
-            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_id": "child" }),
-            payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
+            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_uri": child }),
+            payload: json!({ "text": "hello" }),
         },
     }
 }
@@ -297,23 +299,6 @@ fn production_recovery_abandons_interrupted_work_and_retains_pending_requests() 
     assert!(inbox.recover().expect("final recovery").pending.len() == 1);
 }
 
-#[test]
-fn nested_agent_directory_keeps_identity_and_address() {
-    let home = tempfile::tempdir().expect("home");
-    let homedir = std::fs::canonicalize(home.path()).expect("canonical home");
-    let nested = homedir.join("agent/parent/agents/child");
-    std::fs::create_dir_all(&nested).expect("nested dir");
-    std::fs::write(nested.join("agent.json"), br#"{"id":"child"}"#).expect("agent metadata");
-
-    resolve_agent_dir(&homedir, &nested, "child").expect("nested");
-    assert_eq!(
-        agent_address("/vdfs", "child").expect("address"),
-        "/vdfs/agent/child"
-    );
-    assert!(resolve_agent_dir(&homedir, &nested, "parent").is_err());
-    assert!(resolve_agent_dir(&homedir, &homedir, "child").is_err());
-}
-
 #[tokio::test]
 async fn relayed_frames_do_not_stop_local_forwarding() {
     let (input_tx, input_rx) = mpsc::channel(3);
@@ -361,16 +346,16 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
 
     let temp = tempfile::tempdir().expect("tempdir");
     let homedir = temp.path().to_path_buf();
-    let agent_id = "duplex";
-    let agent_dir = homedir.join("agent").join(agent_id);
+    let session = "duplex";
+    let agent_dir = homedir.join("agent").join(session);
     std::fs::create_dir_all(&agent_dir).expect("agent dir");
     std::fs::write(
         agent_dir.join("agent.json"),
-        json!({ "id": agent_id }).to_string(),
+        json!({ "id": session }).to_string(),
     )
     .expect("agent metadata");
 
-    let worker = EpochRegistry::new(agent_id, &agent_dir)
+    let worker = EpochRegistry::new(session, &agent_dir)
         .expect("registry")
         .allocate(BuildId::parse(format!("{:064x}", 1)).expect("build"))
         .expect("epoch");
@@ -415,7 +400,7 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
         payload: json!({}),
     };
     let id = RequestId::parse("duplex-1").expect("id");
-    let inbox = DurableInbox::new(agent_id, &agent_dir).expect("inbox");
+    let inbox = DurableInbox::new(session, &agent_dir).expect("inbox");
     inbox
         .enqueue(
             InboxRequest::new(

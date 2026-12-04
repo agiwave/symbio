@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::id::validate_agent_id;
 use super::{run_worker, BuildId, Epoch, WorkerBootstrap, WorkerId};
 use crate::root_factory::RootFactory;
 
@@ -66,7 +65,6 @@ fn parse_worker<I: IntoIterator<Item = String>>(argv: I) -> Result<WorkerBootstr
     }
     let epoch = epoch.ok_or_else(|| "worker 缺少 epoch".to_string())?;
     let build = build.ok_or_else(|| "worker 缺少 build".to_string())?;
-    validate_agent_id(&agent).map_err(|error| error.to_string())?;
     let build = BuildId::parse(build).map_err(|error| error.to_string())?;
     let worker = WorkerId::new(agent, epoch, build).map_err(|error| error.to_string())?;
     Ok(WorkerBootstrap {

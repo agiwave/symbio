@@ -74,7 +74,7 @@ impl AgentPlugin {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         let params = agent_chat::Request {
-            agent_uri: Some(symbio_providers::agent::agent_uri(agent_id)),
+            agent_uri: Some(crate::identity::agent_uri(agent_id)),
             include_history: Some(include_history),
             // 运行选项唯一真源是会话 metadata；自主触发不得在消息级 Request 里
             // 另选 sandbox_id / mode，否则同一会话会随触发来源出现两套安全语义。

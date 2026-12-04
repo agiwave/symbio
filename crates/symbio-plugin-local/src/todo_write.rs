@@ -1,6 +1,6 @@
 //! 任务清单工具 —— 工具端口执行体（等价于 Trae 的 TodoWrite）
 //!
-//! 以会话（agent_id）为作用域维护一份结构化任务清单，
+//! 以会话（主体地址）为作用域维护一份结构化任务清单，
 //! 帮助 Agent 跟踪复杂多步任务的进度。纯内存状态，不落盘。
 
 use async_trait::async_trait;
@@ -21,7 +21,7 @@ use tokio::sync::{OnceCell, RwLock};
 /// （E-009）。
 use symbio_plugin_api::vocab::BEHAVIOR_TASK_TABLE as TASK_TABLE;
 
-/// 会话级任务清单存储：agent_id -> 任务数组
+/// 会话级任务清单存储：会话地址 -> 任务数组
 static TODO_STORE: OnceCell<RwLock<HashMap<String, Vec<Value>>>> = OnceCell::const_new();
 
 async fn todo_store() -> &'static RwLock<HashMap<String, Vec<Value>>> {

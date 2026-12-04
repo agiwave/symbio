@@ -12,7 +12,6 @@ use symbio_platform::kernel::plugin::{
 };
 use symbio_platform::sdk::event_bus::EventBus;
 use symbio_platform::sdk::keys::WORKDIR;
-use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::{
     event_bus_build_envelope, ActionRequest, PluginInvokeRequestExt, SymbioKey, VdfsCaller,
     EVENT_BUS_KIND_SYSTEM, EVENT_BUS_RESYNC_MARKER_TYPE, PLUGIN_ACTION_KEY, PLUGIN_PATH_KEY,
@@ -28,7 +27,6 @@ use super::broker::BrokerRegistry;
 use super::container::{self, BrokerTarget, WorkerConfig, WorkerMode};
 use super::epoch::EpochRegistry;
 use super::event_relay::{is_relayed, mark_relayed};
-use super::id::validate_agent_id;
 use super::process::run_worker_with_io;
 use super::protocol::{
     read_line, write_line, WorkerLine, CONTROL_CHANNEL_CAPACITY, MAX_LINE_BYTES,
@@ -44,6 +42,8 @@ use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_tree;
+use symbio_plugin_api::vdfs_unwatch;
+use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -64,6 +64,10 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_tree::Request::ACTION_KEY,
     vdfs_search::Request::ACTION_KEY,
     vdfs_root::ACTION_KEY,
+    // watch / unwatch 是变更订阅的**登记**（读投影的观测面，地址可以是挂载点
+    // 这类非会话节点）：登记表住在 vdfs 插件，worker 没有任何角色。
+    vdfs_watch::ACTION_KEY,
+    vdfs_unwatch::ACTION_KEY,
 ];
 
 /// 这条 route 是不是资源寻址调用：首段 == vdfs 插件的挂载名（`PLUGIN_ID_VDFS`）。
@@ -273,11 +277,10 @@ impl WorkerSupervisor {
         if CONTROL_PLANE_AGENT_READS.contains(&path) {
             return Ok(None);
         }
-        let Some(agent_id) = agent_for_message(&self.inner, message)? else {
+        let Some(agent_addr) = agent_for_message(&self.inner, message)? else {
             return Ok(None);
         };
-        validate_agent_id(agent_id)?;
-        Ok(Some(agent_id.to_string()))
+        Ok(Some(agent_addr))
     }
 
     pub async fn invoke(
@@ -287,17 +290,18 @@ impl WorkerSupervisor {
     ) -> Result<Option<PluginMessageWire>, String> {
         let routing = self.inner.routing.read().await;
         ensure_running(&self.inner)?;
-        let Some(agent_id) = self
+        let Some(agent_addr) = self
             .agent_for(&message)
             .map_err(|error| error.to_string())?
         else {
             return Ok(None);
         };
-        let agent_dir = find_agent_dir(&self.agent_root(), &agent_id)
-            .ok_or_else(|| format!("会话 {agent_id} 目录不存在"))?;
-        let worker = get_or_spawn_at(&self.inner, &agent_id, agent_dir.clone()).await?;
+        let agent_dir = find_agent_dir_by_addr(&self.agent_root(), &agent_addr)
+            .ok_or_else(|| format!("会话 {agent_addr} 目录不存在"))?
+            .0;
+        let worker = get_or_spawn_at(&self.inner, &agent_addr, agent_dir.clone()).await?;
         let id = self.next_request_id();
-        let reply_rx = deliver(&agent_id, agent_dir, &worker, id, message, caller).await?;
+        let reply_rx = deliver(&agent_addr, agent_dir, &worker, id, message, caller).await?;
         drop(routing);
         let result = reply_rx.await.map_err(|_| "worker 已退出".to_string())??;
         Ok(Some(PluginMessageWire {
@@ -322,17 +326,20 @@ impl WorkerSupervisor {
         // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
         let targeted_addr = message_target_addr(route, &message.payload);
+        // 删除目标必须是**会话节点地址本身**（某目录的 agent_uri 精确命中）。
         if !is_agent_delete(route, &message.metadata, &message.payload)
-            || !targeted_addr.as_deref().is_some_and(agent_node_in)
+            || !targeted_addr
+                .as_deref()
+                .is_some_and(|addr| agent_addr_in_root(&self.agent_root(), addr))
         {
             return Ok(None);
         }
         let _routing = self.inner.routing.write().await;
         ensure_running(&self.inner)?;
-        let agent_id = agent_for_message(&self.inner, &message)
+        let agent_addr = agent_for_message(&self.inner, &message)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "删除请求缺少会话归属".to_string())?;
-        self.stop_agent_tree(agent_id).await;
+        self.stop_agent_tree(&agent_addr).await;
         let homedir = self
             .inner
             .homedir
@@ -391,18 +398,19 @@ impl WorkerSupervisor {
         }
     }
 
-    async fn stop_agent_tree(&self, agent_id: &str) {
-        let Some(agent_dir) = find_agent_dir(&self.agent_root(), agent_id) else {
+    async fn stop_agent_tree(&self, agent_addr: &str) {
+        let Some((agent_dir, _)) = find_agent_dir_by_addr(&self.agent_root(), agent_addr) else {
             return;
         };
+        // 树内会话的身份 = 各目录 agent.json 的 `agent_uri` 格（agent 插件写入的地址）。
         let ids: std::collections::HashSet<_> = agent_dirs(&agent_dir)
             .into_iter()
-            .filter_map(|dir| agent_id_in_file(&dir))
+            .filter_map(|dir| agent_addr_in_file(&dir))
             .collect();
         let mut starts = self.inner.subagents.lock().await;
         let (cancelled, remaining): (Vec<_>, Vec<_>) = std::mem::take(&mut *starts)
             .into_iter()
-            .partition(|(_, start)| ids.contains(start.owner.agent_id()));
+            .partition(|(_, start)| ids.contains(start.owner.agent_addr()));
         *starts = remaining.into_iter().collect();
         drop(starts);
         for (_, start) in cancelled {
@@ -454,7 +462,7 @@ fn agent_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        if agent_id_in_file(&dir).is_some() {
+        if agent_addr_in_file(&dir).is_some() {
             dirs.push(dir.clone());
         }
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -494,119 +502,141 @@ async fn cancel_subagent(
     }
 }
 
-fn agent_for_message<'a>(
+/// 消息的会话归属：返回**归一化会话地址**（最深命中的目录地址）。
+///
+/// 定位是纯地址前缀语义：会话目录的身份是 agent 插件写进 agent.json 的
+/// `agent_uri` 格，目标地址（route 资源地址 / 声明地址）落在哪个目录的地址域内、
+/// 取最深一层（子树下钻同语义）。架构层不解析地址、不取段——「目录 ↔ 会话」
+/// 的绑定只存在于元数据里，worker / supervisor 全程以地址为键。
+fn agent_for_message(
     inner: &SupervisorInner,
-    message: &'a PluginMessageWire,
-) -> Result<Option<&'a str>, WorkerError> {
+    message: &PluginMessageWire,
+) -> Result<Option<String>, WorkerError> {
     let agent_root = inner
         .homedir
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
-    let declared = symbio_providers::agent::inbound_agent_uri(&message.metadata)
-        .and_then(symbio_providers::agent::agent_id_of);
     let route = message
         .metadata
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    // 资源地址：vdfs 调用随 route 走；非 vdfs 路由从载荷 `path` 兜底。
-    // 两种形态都借用自 message，`agent_id` 因此可以带 'a 出函数。
-    let addr = if is_resource_route(route) {
-        resource_route_addr(route)
-    } else {
-        message
-            .payload
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-    };
-    if let Some((agent_id, _)) = agent_path_target(addr) {
-        // metadata.agent_id 也用作 native IPC 的事件通道名；显式 VDFS 地址才是资源归属。
-        // 地址形态可以不同（`<scheme>:///agent/id` 的冗余斜杠由归一化折叠），
-        // 因此「是不是这个会话节点」按**归一后的地址**比，不按原字符串比。
-        let same_node = agent_node_path(agent_id).is_some_and(|expected| {
-            symbio_platform::kernel::vdfs::vdfs_normalize_path(addr)
-                == symbio_platform::kernel::vdfs::vdfs_normalize_path(&expected)
-        });
-        let creating = is_resource_route(route)
-            && action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
+    if is_resource_route(route) {
+        // 资源地址：目标 = route 上的地址。只有 agent 挂载子树内的地址才可能是
+        // 会话归属；其它挂载（model / plugin_manager / ...）是各自的资源子树，
+        // 一律控制面（worker 没有角色）。
+        let target = canonical_target(resource_route_addr(route));
+        let root = symbio_platform::sdk::vdfs::declared_addr_root()
+            .unwrap_or(symbio_plugin_api::VAP_SCHEME);
+        let agent_mount =
+            symbio_platform::sdk::vdfs::join_addr(root, symbio_plugin_api::PLUGIN_ID_AGENT);
+        if !addr_within(&target, &agent_mount) {
+            return Ok(None);
+        }
+        // 建会话写（create 且目录未定位到）放行。
+        let creating = action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
             && message
                 .payload
                 .get("content")
                 .and_then(|content| content.get("create"))
                 .and_then(Value::as_bool)
-                == Some(true)
-            && same_node;
-        if creating && find_agent_dir(&agent_root, agent_id).is_none() {
-            return Ok(None);
+                == Some(true);
+        match find_agent_dir_by_addr(&agent_root, &target) {
+            Some((_, addr)) => Ok(Some(addr)),
+            None if creating => Ok(None),
+            None => Err(WorkerError::Invalid(format!("请求会话不存在: {target}"))),
         }
-        return find_agent_dir(&agent_root, agent_id)
-            .map(|_| Some(agent_id))
-            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {agent_id}")));
-    }
-    if !is_worker_agent_route(route) {
-        return Ok(None);
-    }
-    let agent_id = declared.ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
-    find_agent_dir(&agent_root, agent_id)
-        .map(|_| Some(agent_id))
-        .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {agent_id}")))
-}
-
-fn agent_node_path(agent_id: &str) -> Option<String> {
-    let root = declared_addr_root()?;
-    Some(join_addr(&join_addr(root, "agent"), agent_id))
-}
-
-/// 会话归属地址 → `(会话 id, 归属段截点)`。
-///
-/// 地址是**展示口径**（旧载荷 `path` / 新信封 `vdfs/<地址>` 的地址段同形）：
-/// `agent/...` 或 `<根>/agent/...` 两种起点，`subagent` 嵌套逐层下钻。
-/// `/` 打头的是文件系统绝对地址（工作目录资源），与任何会话都无关。
-fn agent_path_target(addr: &str) -> Option<(&str, usize)> {
-    if addr.starts_with('/') {
-        return None;
-    }
-    let segments: Vec<_> = addr
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    let root_segments: Vec<_> = declared_addr_root()
-        .unwrap_or_default()
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    let index = if segments.first() == Some(&"agent") {
-        0
-    } else if !root_segments.is_empty()
-        && segments.len() > root_segments.len()
-        && segments.starts_with(&root_segments)
-        && segments[root_segments.len()] == "agent"
-    {
-        root_segments.len()
+    } else if is_worker_agent_route(route) {
+        // agent 动作按**声明地址**归属——线上只传地址，无声明即错误需求。
+        let declared = message
+            .metadata
+            .get(symbio_platform::sdk::agent::AGENT_URI_FIELD)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
+        find_agent_dir_by_addr(&agent_root, &canonical_target(declared))
+            .map(|(_, addr)| Some(addr))
+            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {declared}")))
     } else {
-        return None;
-    };
-    let mut id = *segments.get(index + 1)?;
-    let mut end = index + 1;
-    if segments.get(end + 1) == Some(&"subagent") {
-        id = *segments.get(end + 2)?;
-        end += 2;
+        Ok(None)
     }
-    Some((id, end))
 }
 
-fn agent_path_in(addr: &str) -> Option<&str> {
-    agent_path_target(addr).map(|(id, _)| id)
+/// 地址域归属：`addr` 等于 `scope` 或在其之下（段边界对齐）。
+fn addr_within(addr: &str, scope: &str) -> bool {
+    addr == scope || addr.starts_with(&format!("{scope}/"))
 }
 
-fn agent_node_in(addr: &str) -> bool {
-    let count = addr
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .count();
-    agent_path_target(addr).is_some_and(|(_, end)| end + 1 == count)
+/// 目标地址归一：VAP 树内相对形态（`agent/<名>/...`，无根）接到**当前声明的
+/// 地址空间根**上（生产根 = 方案前缀形态；路径段根形态的构建里接到该根），
+/// 与目录地址同域可比。这是地址代数的形态归一（vdfs 树内路径语义），
+/// 不是会话身份解析。
+fn canonical_target(addr: &str) -> String {
+    let addr = symbio_platform::kernel::vdfs::vdfs_normalize_path(addr);
+    let has_scheme = addr
+        .get(..symbio_plugin_api::VAP_SCHEME.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(symbio_plugin_api::VAP_SCHEME));
+    if has_scheme {
+        return addr;
+    }
+    let root =
+        symbio_platform::sdk::vdfs::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME);
+    // 已落在声明根之下（route 地址本就带根）→ 原样。
+    let root_norm = symbio_platform::kernel::vdfs::vdfs_normalize_path(root);
+    if addr == root_norm || addr.starts_with(&format!("{root_norm}/")) {
+        return addr;
+    }
+    // 真相对形态：接到声明根上。
+    symbio_platform::sdk::vdfs::join_addr(root, addr.trim_start_matches('/'))
+}
+
+/// 按会话地址定位目录：读各目录 agent.json 的 `agent_uri` 格（agent 插件写入），
+/// 归一化后取**最深前缀命中**（子树地址下钻同语义）。返回 (目录, 目录地址)。
+fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, String)> {
+    let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
+    fn walk(dir: &Path, target: &str, best: &mut Option<(PathBuf, String)>) {
+        if let Some(addr) = agent_addr_in_file(dir) {
+            let normalized = symbio_platform::kernel::vdfs::vdfs_normalize_path(&addr);
+            if addr_within(target, &normalized) {
+                let better = best
+                    .as_ref()
+                    .map(|(_, b)| normalized.len() > b.len())
+                    .unwrap_or(true);
+                if better {
+                    *best = Some((dir.to_path_buf(), addr));
+                }
+            }
+        }
+        let nested = dir.join("agents");
+        if let Ok(entries) = std::fs::read_dir(&nested) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, target, best);
+                }
+            }
+        }
+    }
+    let mut best: Option<(PathBuf, String)> = None;
+    if let Ok(entries) = std::fs::read_dir(agent_root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, &target, &mut best);
+            }
+        }
+    }
+    best
+}
+
+/// 删除请求的守门：目标地址必须是**某会话目录的地址本身**（精确命中）。
+fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
+    let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
+    find_agent_dir_by_addr(agent_root, &target).is_some_and(|(_, addr)| {
+        symbio_platform::kernel::vdfs::vdfs_normalize_path(&addr) == target
+    })
 }
 
 /// 是否「删除会话」请求：`vdfs.delete` 是唯一入口。
@@ -677,14 +707,14 @@ impl Drop for DispatchCleanup {
 }
 
 async fn deliver(
-    agent_id: &str,
+    agent_addr: &str,
     agent_dir: PathBuf,
     worker: &Arc<WorkerState>,
     id: RequestId,
     message: PluginMessageWire,
     caller: VdfsCaller,
 ) -> Result<oneshot::Receiver<Result<Value, String>>, String> {
-    let inbox = DurableInbox::new(agent_id, agent_dir).map_err(|error| error.to_string())?;
+    let inbox = DurableInbox::new(agent_addr, agent_dir).map_err(|error| error.to_string())?;
     inbox
         .enqueue(
             InboxRequest::new(
@@ -719,38 +749,39 @@ async fn deliver(
 
 async fn get_or_spawn_at(
     inner: &Arc<SupervisorInner>,
-    agent_id: &str,
+    agent_addr: &str,
     agent_dir: PathBuf,
 ) -> Result<Arc<WorkerState>, String> {
     ensure_running(inner)?;
-    if let Some(worker) = inner.workers.lock().await.get(agent_id) {
+    if let Some(worker) = inner.workers.lock().await.get(agent_addr) {
         return Ok(Arc::clone(worker));
     }
     let _guard = inner.spawn_lock.lock().await;
     ensure_running(inner)?;
-    if let Some(worker) = inner.workers.lock().await.get(agent_id) {
+    if let Some(worker) = inner.workers.lock().await.get(agent_addr) {
         return Ok(Arc::clone(worker));
     }
-    let registry = EpochRegistry::new(agent_id, &agent_dir).map_err(|e| e.to_string())?;
+    // 会话键就是地址：epoch 注册、worker 索引、收件箱全按 agent_uri 原样索引。
+    let registry = EpochRegistry::new(agent_addr, &agent_dir).map_err(|e| e.to_string())?;
     let worker_id = registry
         .allocate(inner.build_id.clone())
         .map_err(|e| e.to_string())?;
-    spawn_worker_erased(inner, &worker_id, agent_id, agent_dir).await
+    spawn_worker_erased(inner, &worker_id, agent_addr, agent_dir).await
 }
 
 fn spawn_worker_erased<'a>(
     inner: &'a Arc<SupervisorInner>,
     worker: &'a WorkerId,
-    map_key: &'a str,
+    agent_addr: &'a str,
     agent_dir: PathBuf,
 ) -> Pin<Box<dyn Future<Output = Result<Arc<WorkerState>, String>> + Send + 'a>> {
-    Box::pin(spawn_worker(inner, worker, map_key, agent_dir))
+    Box::pin(spawn_worker(inner, worker, agent_addr, agent_dir))
 }
 
 async fn start_subagent(
     inner: &Arc<SupervisorInner>,
     parent: &WorkerId,
-    child_agent_id: &str,
+    child_agent_addr: &str,
     message: PluginMessageWire,
     caller: VdfsCaller,
     cancel: &CancellationToken,
@@ -763,15 +794,15 @@ async fn start_subagent(
         routing = async { inner.routing.read().await } => routing,
     };
     ensure_running(inner)?;
-    validate_agent_id(child_agent_id).map_err(|error| error.to_string())?;
     let agent_root = inner
         .homedir
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
-    let parent_dir = find_agent_dir(&agent_root, parent.agent_id())
-        .ok_or_else(|| format!("父会话 {} 目录不存在", parent.agent_id()))?;
-    let registry = EpochRegistry::new(parent.agent_id(), &parent_dir).map_err(|e| e.to_string())?;
+    let (parent_dir, _) = find_agent_dir_by_addr(&agent_root, parent.agent_addr())
+        .ok_or_else(|| format!("父会话 {} 目录不存在", parent.agent_addr()))?;
+    let registry =
+        EpochRegistry::new(parent.agent_addr(), &parent_dir).map_err(|e| e.to_string())?;
     let current = registry
         .current()
         .map_err(|e| e.to_string())?
@@ -780,14 +811,14 @@ async fn start_subagent(
         .validate(&current)
         .map_err(|error| error.to_string())?;
 
-    let child_dir = find_agent_dir(&agent_root, child_agent_id)
-        .ok_or_else(|| format!("子会话 {child_agent_id} 目录不存在"))?;
-    let owner =
-        agent_owner(&child_dir).ok_or_else(|| format!("子会话 {child_agent_id} 元数据不可读"))?;
-    if owner != parent.agent_id() {
+    let (child_dir, _) = find_agent_dir_by_addr(&agent_root, child_agent_addr)
+        .ok_or_else(|| format!("子会话 {child_agent_addr} 目录不存在"))?;
+    // 子会话归属 = 物理布局：agent 插件把子会话存进父目录的 agents/ 子目录
+    // （嵌套布局是存储规则），路径包含即归属，不读任何 id 词汇。
+    if !child_dir.starts_with(parent_dir.join("agents")) {
         return Err(format!(
-            "子会话 {child_agent_id} 不属于父会话 {}",
-            parent.agent_id()
+            "子会话 {child_agent_addr} 不属于父会话 {}",
+            parent.agent_addr()
         ));
     }
     let route = message
@@ -803,20 +834,25 @@ async fn start_subagent(
     {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
     }
-    if agent_path_in(resource_route_addr(route)) != Some(child_agent_id) {
+    // 启动地址与消息声明都必须落在子会话地址域内——纯地址前缀比对。
+    let normalize = |addr: &str| symbio_platform::kernel::vdfs::vdfs_normalize_path(addr);
+    let child_scope = normalize(child_agent_addr);
+    if !addr_within(&normalize(resource_route_addr(route)), &child_scope) {
         return Err("子会话启动地址的会话归属不一致".to_string());
     }
-    if symbio_providers::agent::inbound_agent_uri(&message.metadata)
-        .and_then(symbio_providers::agent::agent_id_of)
-        != Some(child_agent_id)
-    {
+    let declared = message
+        .metadata
+        .get(symbio_platform::sdk::agent::AGENT_URI_FIELD)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if declared.trim().is_empty() || normalize(declared) != child_scope {
         return Err("子会话启动消息的会话归属不一致".to_string());
     }
 
     if cancel.is_cancelled() {
         return Err("子会话启动已取消".to_string());
     }
-    let handle = get_or_spawn_at(inner, child_agent_id, child_dir.clone()).await?;
+    let handle = get_or_spawn_at(inner, child_agent_addr, child_dir.clone()).await?;
     if cancel.is_cancelled() {
         return Err("子会话启动已取消".to_string());
     }
@@ -831,7 +867,7 @@ async fn start_subagent(
             inner.serial.fetch_add(1, Ordering::Relaxed),
         ],
     );
-    let reply_rx = deliver(child_agent_id, child_dir, &handle, id, message, caller).await?;
+    let reply_rx = deliver(child_agent_addr, child_dir, &handle, id, message, caller).await?;
     dispatched.store(true, Ordering::SeqCst);
     drop(routing);
     let _ = tokio::select! {
@@ -841,18 +877,8 @@ async fn start_subagent(
     Ok(())
 }
 
-fn agent_prefix_in(route: &str, payload: &Value) -> Option<String> {
-    let addr = message_target_addr(route, payload)?;
-    let segments: Vec<_> = addr
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    let (_, end) = agent_path_target(&addr)?;
-    Some(segments[..=end].join("/"))
-}
-
-async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, prefix: &str) {
-    let Some(worker) = inner.workers.lock().await.get(child_agent_id).cloned() else {
+async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str) {
+    let Some(worker) = inner.workers.lock().await.get(child_agent_addr).cloned() else {
         return;
     };
     let agent_root = inner
@@ -860,7 +886,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .join("agent");
-    let Some(agent_dir) = find_agent_dir(&agent_root, child_agent_id) else {
+    let Some((agent_dir, _)) = find_agent_dir_by_addr(&agent_root, child_agent_addr) else {
         return;
     };
     let id = RequestId::generated(
@@ -876,14 +902,14 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
     );
     let message = PluginMessageWire {
         metadata: json!({
-            "path": format!("vdfs/{prefix}"),
+            "path": format!("vdfs/{child_agent_addr}"),
             "action": "agent.abort",
-            "agent_uri": symbio_providers::agent::agent_uri(child_agent_id),
+            "agent_uri": child_agent_addr,
         }),
         payload: json!({}),
     };
     let Ok(reply_rx) = deliver(
-        child_agent_id,
+        child_agent_addr,
         agent_dir,
         &worker,
         id,
@@ -896,59 +922,17 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_id: &str, p
     };
     match tokio::time::timeout(WORKER_SHUTDOWN_TIMEOUT, reply_rx).await {
         Ok(Ok(Ok(_))) => {}
-        Ok(Ok(Err(error))) => warn!(%error, %child_agent_id, "子会话中止动作失败"),
-        Ok(Err(_)) => warn!(%child_agent_id, "子会话中止回复通道已关闭"),
-        Err(_) => warn!(%child_agent_id, "子会话中止动作超时"),
+        Ok(Ok(Err(error))) => warn!(%error, agent = %child_agent_addr, "子会话中止动作失败"),
+        Ok(Err(_)) => warn!(agent = %child_agent_addr, "子会话中止回复通道已关闭"),
+        Err(_) => warn!(agent = %child_agent_addr, "子会话中止动作超时"),
     }
 }
 
-fn find_agent_dir(agent_root: &Path, agent_id: &str) -> Option<PathBuf> {
-    validate_agent_id(agent_id).ok()?;
-    let direct = agent_root.join(agent_id);
-    if agent_id_in_file(&direct).as_deref() == Some(agent_id) {
-        return Some(direct);
-    }
-    fn walk(dir: &Path, agent_id: &str) -> Option<PathBuf> {
-        let nested = dir.join("agents");
-        if !nested.is_dir() {
-            return None;
-        }
-        let entries = std::fs::read_dir(&nested).ok()?;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            if agent_id_in_file(&path).as_deref() == Some(agent_id) {
-                return Some(path);
-            }
-            if let Some(found) = walk(&path, agent_id) {
-                return Some(found);
-            }
-        }
-        None
-    }
-    let entries = std::fs::read_dir(agent_root).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            if let Some(found) = walk(&path, agent_id) {
-                return Some(found);
-            }
-        }
-    }
-    None
-}
-
-fn agent_id_in_file(dir: &Path) -> Option<String> {
-    let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
-    value.get("id").and_then(Value::as_str).map(str::to_string)
-}
-
-fn agent_owner(dir: &Path) -> Option<String> {
+/// 目录的会话身份：agent 插件写进 agent.json 的 `agent_uri` 格（地址原样，不解析）。
+fn agent_addr_in_file(dir: &Path) -> Option<String> {
     let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
     value
-        .pointer("/metadata/parent_agent_id")
+        .get("agent_uri")
         .and_then(Value::as_str)
         .map(str::to_string)
 }
@@ -956,7 +940,7 @@ fn agent_owner(dir: &Path) -> Option<String> {
 async fn spawn_worker(
     inner: &Arc<SupervisorInner>,
     worker: &WorkerId,
-    map_key: &str,
+    agent_addr: &str,
     agent_dir: PathBuf,
 ) -> Result<Arc<WorkerState>, String> {
     let homedir = inner
@@ -1031,7 +1015,7 @@ async fn spawn_worker(
         .workers
         .lock()
         .await
-        .insert(map_key.to_string(), Arc::clone(&state));
+        .insert(agent_addr.to_string(), Arc::clone(&state));
     let (ready_tx, ready_rx) = oneshot::channel::<Result<(), String>>();
 
     let writer_worker = worker.clone();
@@ -1089,7 +1073,7 @@ async fn spawn_worker(
     let reader_stop = stop.clone();
     let reader = WorkerReader {
         inner: Arc::clone(inner),
-        map_key: map_key.to_string(),
+        map_key: agent_addr.to_string(),
         expected: worker.clone(),
         done: state.done.clone(),
         state: state.clone(),
@@ -1121,10 +1105,10 @@ async fn spawn_worker(
     };
     let mut workers = inner.workers.lock().await;
     if workers
-        .get(map_key)
+        .get(agent_addr)
         .is_some_and(|current| Arc::ptr_eq(current, &state))
     {
-        workers.remove(map_key);
+        workers.remove(agent_addr);
     }
     drop(workers);
     stop.cancel();
@@ -1218,7 +1202,7 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                     }
                     WorkerLine::StartSubagent {
                         id,
-                        child_agent_id,
+                        child_agent_addr,
                         message,
                         caller,
                     } => {
@@ -1245,19 +1229,11 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                         let start_inner = Arc::clone(&inner);
                         let parent_state = Arc::clone(&state);
                         let task_id = id.clone();
-                        let agent_prefix = agent_prefix_in(
-                            message
-                                .metadata
-                                .get(PLUGIN_PATH_KEY)
-                                .and_then(Value::as_str)
-                                .unwrap_or_default(),
-                            &message.payload,
-                        );
                         tokio::spawn(async move {
                             let result = start_subagent(
                                 &start_inner,
                                 &parent,
-                                &child_agent_id,
+                                &child_agent_addr,
                                 message,
                                 caller,
                                 &cancel,
@@ -1268,9 +1244,7 @@ async fn read_worker(reader: WorkerReader, stop: CancellationToken) {
                                 && cancel.is_cancelled()
                                 && dispatched.load(Ordering::SeqCst)
                             {
-                                if let Some(prefix) = agent_prefix {
-                                    abort_started_subagent(&start_inner, &child_agent_id, &prefix).await;
-                                }
+                                abort_started_subagent(&start_inner, &child_agent_addr).await;
                             }
                             start_inner.subagents.lock().await.remove(&task_id);
                             let _ = done_tx.send(());
@@ -1379,7 +1353,7 @@ async fn route_worker_event(
         .lock()
         .await
         .iter()
-        .filter(|(id, worker)| expected.agent_id() != **id && !worker.local)
+        .filter(|(id, worker)| expected.agent_addr() != **id && !worker.local)
         .map(|(id, worker)| (id.clone(), Arc::clone(worker)))
         .collect();
     for (_, worker) in workers {

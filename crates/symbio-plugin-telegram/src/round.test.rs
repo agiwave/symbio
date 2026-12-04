@@ -236,7 +236,7 @@ fn aborted_turn_still_yields_its_text() {
 fn bus_frame(kind: &str, payload: Value) -> PluginFrame {
     PluginFrame::data(serde_json::json!({
         "type": "bus_event",
-        "data": { "kind": kind, "agent_id": null, "data": payload }
+        "data": { "kind": kind, "principal": null, "data": payload }
     }))
 }
 
@@ -270,11 +270,11 @@ fn a_real_change_is_not_a_resync_marker() {
     assert!(!is_resync(&frame));
 }
 
-// ==================== 会话 id 到地址 ====================
+// ==================== 会话名到地址 ====================
 
 #[test]
-fn agent_id_is_only_a_path_segment() {
-    // 地址由「根 + 挂载段 + 会话 id」拼成，会话 id 不参与路径语义——一条断言钉住
+fn session_name_is_only_a_path_segment() {
+    // 地址由「根 + 挂载段 + 会话名」拼成，会话名不参与路径语义——一条断言钉住
     // 这个形状，免得哪天有人把 telegram 的 chat_id 拼进更深的层级。
     let addr = format!("{}/{}/{}", "root", PLUGIN_ID_AGENT, AID);
     assert_eq!(addr, "root/agent/chat-1");

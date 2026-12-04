@@ -810,7 +810,10 @@ async fn ctx_with_resume_tool(
     let agent = NEXT_AGENT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     symbio_providers::attach_agent_identity(
         &req,
-        &symbio_providers::agent::agent_uri(&format!("agent-test-{agent}")),
+        &symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            &format!("agent/agent-test-{agent}"),
+        ),
     );
     req.set(RISK_LEVEL, "low".to_string());
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
@@ -974,8 +977,22 @@ fn resume_call(
     let mut facts = vec![aliases_fact(aliases)];
     facts.extend(artifacts);
     facts.push(answer.clone());
-    // 宿主在入站身份装配时落下的 id 格（`AGENT_ID`）：夹具照抄，不在这里解析地址。
-    let agent_id = ctx.get(symbio_providers::AGENT_URI).unwrap_or_default();
+    // 宿主在入站身份装配时落下的线上地址格（`agent_uri`，值是完整地址）：
+    // 夹具自备同名词表键（架构键表归 platform，插件不从 platform 取符号）。
+    struct FixtureAgentUri;
+    impl symbio_plugin_api::SymbioKey for FixtureAgentUri {
+        type Value = String;
+        fn name(&self) -> &'static str {
+            "agent_uri"
+        }
+        fn parse(&self, s: &str) -> Option<String> {
+            Some(s.to_string())
+        }
+        fn format(&self, v: &String) -> String {
+            v.clone()
+        }
+    }
+    let agent_addr = ctx.get(FixtureAgentUri).unwrap_or_default();
     (
         PortExecContext {
             abort: ExecAbortSignal::new(),
@@ -984,7 +1001,7 @@ fn resume_call(
             emit: symbio_plugin_api::port::PortFactEmit::new(recorder),
             ctx: Some(ctx),
             subject: String::new(),
-            principal: agent_id,
+            principal: agent_addr,
             origin: None,
             scratch_dir: None,
             source: String::new(),
@@ -1286,7 +1303,7 @@ async fn identical_answer_ids_in_different_agents_resume_independently() {
     let (ctx_b, seen_b) = ctx_with_resume_tool(&parent).await;
     symbio_providers::attach_agent_identity(
         ctx_b.as_ref(),
-        &symbio_providers::agent::agent_uri("agent-2"),
+        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2"),
     );
     attach_resume_sandbox(
         &ctx_a,
@@ -2174,7 +2191,10 @@ async fn ctx_with_probes(
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
-    symbio_providers::attach_agent_identity(&req, &symbio_providers::agent::agent_uri(agent));
+    symbio_providers::attach_agent_identity(
+        &req,
+        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}")),
+    );
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
     req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));

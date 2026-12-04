@@ -627,19 +627,19 @@ impl AgentPlugin {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|id| !id.is_empty())
-            .map(symbio_providers::agent::agent_uri)
+            .map(crate::identity::agent_uri)
             .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
         let Ok(store) = self.get_store().await else {
             return;
         };
         match super::chat_agent::delegating_principal_in(&store, agent).await {
             Some(parent) => symbio_platform::sdk::authz::bind_inheriting(
-                &symbio_providers::agent::agent_uri(&agent.id),
+                &crate::identity::agent_uri(&agent.id),
                 &principal,
                 &parent,
             ),
             None => symbio_platform::sdk::authz::bind_root(
-                &symbio_providers::agent::agent_uri(&agent.id),
+                &crate::identity::agent_uri(&agent.id),
                 &principal,
             ),
         }
@@ -679,7 +679,7 @@ impl AgentPlugin {
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|id| !id.is_empty())
-                .map(symbio_providers::agent::agent_uri)
+                .map(crate::identity::agent_uri)
                 .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
             if let Some(parent) = parent {
                 let parent_principal = parent
@@ -688,16 +688,16 @@ impl AgentPlugin {
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|id| !id.is_empty())
-                    .map(symbio_providers::agent::agent_uri)
+                    .map(crate::identity::agent_uri)
                     .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
                 symbio_platform::sdk::authz::bind_inheriting(
-                    &symbio_providers::agent::agent_uri(&agent.id),
+                    &crate::identity::agent_uri(&agent.id),
                     &principal,
                     &parent_principal,
                 );
             } else {
                 symbio_platform::sdk::authz::bind_root(
-                    &symbio_providers::agent::agent_uri(&agent.id),
+                    &crate::identity::agent_uri(&agent.id),
                     &principal,
                 );
             }
@@ -765,9 +765,9 @@ impl AgentPlugin {
         let store = self.get_store().await?;
         store.delete_agent(agent_id).await?;
         // 登记行随会话同寿：删除成功后才回收（删除失败时会话仍在，行也该仍在）。
-        symbio_platform::sdk::authz::unbind_agent(&symbio_providers::agent::agent_uri(agent_id));
+        symbio_platform::sdk::authz::unbind_agent(&crate::identity::agent_uri(agent_id));
         for id in descendants {
-            symbio_platform::sdk::authz::unbind_agent(&symbio_providers::agent::agent_uri(&id));
+            symbio_platform::sdk::authz::unbind_agent(&crate::identity::agent_uri(&id));
         }
 
         // VDFS 实时链路（provider 侧变更广播 → watch 的 sink → 总线 kind="vdfs"）：

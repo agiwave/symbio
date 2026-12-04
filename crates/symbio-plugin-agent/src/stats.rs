@@ -352,7 +352,7 @@ pub(crate) fn read(
     let capability_views = capability_views(&snapshot);
 
     let reading = AgentStats {
-        agent_uri: symbio_providers::agent::agent_uri(agent_id),
+        agent_uri: crate::identity::agent_uri(agent_id),
         has_wal,
         reports,
         checkpoint,
@@ -411,7 +411,7 @@ impl AgentPlugin {
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
         }) {
-            Some(agent) => symbio_providers::agent::agent_uri(&agent),
+            Some(agent) => crate::identity::agent_uri(&agent),
             None => crate::identity::principal_addr_in(ctx.as_ref())
                 .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
         };

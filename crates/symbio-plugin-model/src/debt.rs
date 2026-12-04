@@ -111,7 +111,7 @@ impl DebtSource for ModelDebts {
         let payload = json!({
             "provider": request.provider,
             "root_id": user_id,
-            // 会话主体随驱动请求而来（开面时从 `agent_id` 解析）；不再写死 `"user"`，
+            // 会话主体随驱动请求而来（开面时由驱动方给定）；不再写死 `"user"`，
             // 与信封归属（`@principal` → `agent/*`）同源。
             "principal": request.principal,
         });

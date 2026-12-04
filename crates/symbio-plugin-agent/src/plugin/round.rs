@@ -235,8 +235,8 @@ impl AgentPlugin {
             .map(std::path::PathBuf::from);
         symbio_providers::attach_round_providers(
             round_ctx.as_ref(),
-            Some(symbio_providers::agent_home(
-                agent_id,
+            Some(symbio_providers::agent_home_from_addr(
+                &crate::identity::agent_uri(agent_id),
                 agent_dir.as_deref(),
                 work_dir.as_deref(),
             )),
@@ -435,7 +435,7 @@ impl AgentPlugin {
             let ctx = host.fork();
             symbio_providers::attach_agent_identity(
                 ctx.as_ref(),
-                &symbio_providers::agent::agent_uri(agent_id),
+                &crate::identity::agent_uri(agent_id),
             );
             ctx.set(FACT_SOURCE, Arc::clone(&source));
             ctx

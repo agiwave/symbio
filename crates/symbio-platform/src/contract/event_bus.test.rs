@@ -23,7 +23,7 @@ fn vdfs_change_of_unwraps_the_bus_envelope() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "agent_id": null,
+            "session": null,
             "data": { "path": "a.md" }
         }
     }));
@@ -37,7 +37,7 @@ fn vdfs_change_of_unwraps_the_bus_envelope() {
 fn vdfs_change_of_rejects_other_kinds() {
     let frame = PluginFrame::data(json!({
         "type": "bus_event",
-        "data": { "kind": "system", "agent_id": null, "data": {} }
+        "data": { "kind": "system", "session": null, "data": {} }
     }));
     assert!(event_bus_vdfs_change_of(&frame).is_none());
 }
@@ -69,7 +69,7 @@ fn resync_of_recognizes_the_markers_this_module_produces() {
         "type": "bus_event",
         "data": {
             "kind": EVENT_BUS_KIND_VDFS,
-            "agent_id": null,
+            "session": null,
             "data": { "type": EVENT_BUS_RESYNC_MARKER_TYPE }
         }
     }));
@@ -95,7 +95,7 @@ fn resync_of_unwraps_the_bus_envelope() {
         "type": "bus_event",
         "data": {
             "kind": "vdfs",
-            "agent_id": null,
+            "session": null,
             "data": { "type": EVENT_BUS_RESYNC_MARKER_TYPE }
         }
     }));
@@ -126,7 +126,7 @@ fn a_real_change_is_not_a_resync_marker() {
         "type": "bus_event",
         "data": {
             "kind": EVENT_BUS_KIND_SYSTEM,
-            "agent_id": null,
+            "session": null,
             "data": { "type": EVENT_BUS_RESYNC_MARKER_TYPE }
         }
     }));

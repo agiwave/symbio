@@ -470,19 +470,9 @@ impl Plugin for AgentHomeVdfs {
 
 /// 会话作用域：地址 + 存储视图（`AGENT_KEY` 的值）。
 ///
-/// 地址是身份（`<scheme>://<会话插件段>/<id>`），存储视图是该地址上的可寻址面——会话数据在根，
+/// 地址是身份（`<scheme>://agent/<名>`），存储视图是该地址上的可寻址面——会话数据在根，
 /// 工作区在 `work/` 段。两者都没有时视图为空（无会话作用域）；地址仍然成立，
 /// 调用方据此报「没有这一层」。
-pub fn agent_home(
-    agent_id: &str,
-    agent_dir: Option<&Path>,
-    work_dir: Option<&Path>,
-) -> symbio_plugin_api::AgentHome {
-    agent_home_from_addr(&crate::agent::agent_uri(agent_id), agent_dir, work_dir)
-}
-
-/// 同 [`agent_home`]，但身份直接给**完整地址**——调用方已持有地址（入站线路 /
-/// 驱动目标）时不必再拆回 id 重拼。
 pub fn agent_home_from_addr(
     addr: &str,
     agent_dir: Option<&Path>,
@@ -492,17 +482,8 @@ pub fn agent_home_from_addr(
     agent_home_with_work_addr(addr, agent_dir, work)
 }
 
-/// 同 [`agent_home`]，但工作区给的是**已建好的视图**——子会话切身份时复用它，
+/// 同 [`agent_home_from_addr`]，但工作区给的是**已建好的视图**——子会话切身份时复用它，
 /// 不必知道工作区的物理路径（工作区属于外层会话，数据目录属于子会话）。
-pub fn agent_home_with_work(
-    agent_id: &str,
-    agent_dir: Option<&Path>,
-    work: Option<Arc<dyn Plugin>>,
-) -> symbio_plugin_api::AgentHome {
-    agent_home_with_work_addr(&crate::agent::agent_uri(agent_id), agent_dir, work)
-}
-
-/// 同 [`agent_home_with_work`]，但身份直接给**完整地址**。
 pub fn agent_home_with_work_addr(
     addr: &str,
     agent_dir: Option<&Path>,
@@ -536,6 +517,50 @@ pub fn attach_scope_providers(
     if let Some(agent) = agent {
         ctx.set(symbio_plugin_api::AGENT_KEY, agent);
     }
+}
+
+/// 只绑身份的会话作用域：**地址 + 空视图**，用于「入站请求只声明了会话地址」的场合。
+///
+/// 与 [`attach_scope_providers`] 是同一条注入通道的薄壳：身份绑好之后，存储仍由
+/// 宿主在驱动 / 收集时按真实目录补（`attach_scope_providers` /
+/// `attach_round_providers`）。参数是**完整地址**（`<方案>://agent/<名>`）；存储目录
+/// 由调用方（部署层）按自己的目录规则给——本函数不解析地址。
+pub fn attach_agent_identity(
+    ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest,
+    agent_addr: &str,
+) {
+    attach_scope_providers(ctx, Some(agent_home_from_addr(agent_addr, None, None)));
+    // 入站地址格：宿主认识会话地址时原样落下（与线路 metadata 同键），供装配侧回读。
+    if !agent_addr.trim().is_empty() {
+        use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
+        ctx.set(
+            symbio_platform::sdk::agent::AGENT_URI,
+            agent_addr.to_string(),
+        );
+    }
+    // **不在这里宣称主体**：这一格说的是「谁在跑」，不是「这条请求指向哪个智能体」。
+    // 读别人的数时两者不同（槽里是目标、主体是请求方），由**发起方**（开轮 / 驱动 /
+    // 入站网关）在知道自己是代表谁运行时写（`AGENT_PRINCIPAL`）。
+}
+
+/// 入站身份展开：线路 `metadata` 声明的会话地址经 [`AGENT_URI`] 格落到宿主，
+/// 地址由**装配侧**展开成作用域。
+///
+/// 从前这一步写在 `PluginSimpleRequest::from_parts` 里（kernel 认识 sdk 的会话键、
+/// 还得认识部署身份，`V-003` 两条都占）。入站上下文只有宿主会造，展开因此归宿主
+/// 一侧：已有绑定就什么都不做（子树 ctx 的地址优先），没有才补地址 + 空视图。
+pub fn adopt_inbound_agent(ctx: &dyn symbio_platform::sdk::plugin::PluginInvokeRequest) {
+    use symbio_platform::kernel::plugin::PluginInvokeRequestExt;
+    if ctx.get(symbio_plugin_api::AGENT_KEY).is_some() {
+        return;
+    }
+    let Some(agent_addr) = ctx.get(symbio_platform::sdk::agent::AGENT_URI) else {
+        return;
+    };
+    if agent_addr.trim().is_empty() {
+        return;
+    }
+    attach_agent_identity(ctx, &agent_addr);
 }
 
 /// 会话开轮时的作用域注入：**保留 `AGENT_KEY` 的既有绑定**。

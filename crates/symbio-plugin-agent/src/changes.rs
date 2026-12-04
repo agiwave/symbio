@@ -106,7 +106,7 @@ pub(crate) fn read_changes(
         Vec::new()
     };
     AgentChanges {
-        agent_uri: symbio_providers::agent::agent_uri(agent_id),
+        agent_uri: crate::identity::agent_uri(agent_id),
         has_wal,
         readable: may_read,
         rows,

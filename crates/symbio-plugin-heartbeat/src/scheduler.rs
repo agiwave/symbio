@@ -54,9 +54,9 @@ use symbio_plugin_api::vocab::SEG_INBOX;
 /// 采用确定性哈希而非随机：同一会话每次求得的抖动稳定，避免不同 tick 间反复抖动；
 /// 同时让间隔相同的多个会话按 id 自然错开，缓解启动惊群。
 /// 对早已超时的会话，抖动相对 `interval_seconds` 可忽略，仍会在首个 tick 触发。
-pub(crate) fn phase_ms(id: &str) -> i64 {
+pub(crate) fn phase_ms(session: &str) -> i64 {
     let mut hasher = DefaultHasher::new();
-    id.hash(&mut hasher);
+    session.hash(&mut hasher);
     (hasher.finish() % JITTER_SECS) as i64 * 1_000
 }
 
@@ -134,12 +134,12 @@ pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64
 ///   （标记落法）。它由写路径在入队前
 ///   折叠成事实源里的四格，**不要求活到转写**——两片各归各的消费者，不合成一个。
 ///
-/// 消息 id 带触发时刻的毫秒（`hb_<aid>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
+/// 消息 id 带触发时刻的毫秒（`hb_<会话>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
 /// 「这次触发**是不是自主的**」由事实源里那四格说话，不靠消息上的这个布尔值。
-pub(crate) fn trigger_message(agent_id: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
+pub(crate) fn trigger_message(session: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
     let now = clock_now_ms();
     cm::ChatNode {
-        id: format!("hb_{}_{}", agent_id, now),
+        id: format!("hb_{session}_{now}"),
         // 心跳以「人」的身份入会话：它触发的是同一轮对话（provider 侧必须是 user
         // 请求），不是会话主体的自说自话。主体地址沿用 `person/local`——这是
         // 落库点 `attributed` 对 user 形的既有归属，换新地址只会让同一类消息

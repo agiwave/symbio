@@ -356,17 +356,17 @@ async fn option_fields_sort_by_order_and_drop_it() {
 #[tokio::test]
 async fn option_fields_dedupe_by_key_keeping_first_slot() {
     let mgr = DefaultToolVisitor::new();
-    mgr.put(CapabilityRow::option(20, field("agent_id", "select")))
+    mgr.put(CapabilityRow::option(20, field("owner_id", "select")))
         .await;
     mgr.put(CapabilityRow::option(10, field("workdir", "path")))
         .await;
     // 同 key 覆盖：字段换了，后写者胜（表语义：同名覆盖，槽位由 IndexMap 保留）
-    mgr.put(CapabilityRow::option(99, field("agent_id", "text")))
+    mgr.put(CapabilityRow::option(99, field("owner_id", "text")))
         .await;
 
     let list = capability_option_fields(&mgr).await;
     let keys: Vec<&str> = list.iter().map(|f| f.key.as_str()).collect();
-    assert_eq!(keys, vec!["workdir", "agent_id"]);
+    assert_eq!(keys, vec!["workdir", "owner_id"]);
     assert_eq!(list[1].widget, "text", "后者覆盖前者");
     assert!(
         !mgr.list(family::TOOL)

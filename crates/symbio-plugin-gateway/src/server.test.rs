@@ -172,7 +172,7 @@ async fn model_policy_runs_before_routing_and_manager_keeps_management_access() 
         .invoke(
             PluginMessageWire {
                 metadata: json!({ "path": "vdfs/read" }),
-                payload: json!({ "path": "@vfs/gateway/PLUGIN.yml" }),
+                payload: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "gateway/PLUGIN.yml") }),
             },
             CancellationToken::new(),
         )
@@ -197,18 +197,19 @@ async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
     let mut subscription = PluginMessageWire {
         metadata: json!({
             "path": "event_bus/subscribe",
-            "agent_uri": symbio_providers::agent::agent_uri("s1")
+            "agent_uri": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
         }),
         payload: json!({}),
     };
-    let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
+    let scope =
+        authorize_model_message_at(&mut subscription, Some(symbio_plugin_api::VAP_SCHEME)).unwrap();
     let (upstream, producer) = PluginChannel::pair(8);
     let mut downstream = filter_model_channel(upstream, scope);
     producer.tx.send(PluginFrame::data(json!({
-        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/agent/s2/message" } }
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s2/message") } }
     }))).await.unwrap();
     producer.tx.send(PluginFrame::data(json!({
-        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": "@vfs/agent/s1/message" } }
+        "type": "bus_event", "data": { "kind": "vdfs", "data": { "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1/message") } }
     }))).await.unwrap();
     producer
         .tx
@@ -217,7 +218,10 @@ async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
         })))
         .await
         .unwrap();
-    for expected in ["@vfs/agent/s1/message", "resync"] {
+    for expected in [
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1/message"),
+        "resync".to_string(),
+    ] {
         let frame = tokio::time::timeout(Duration::from_secs(2), downstream.rx.recv())
             .await
             .expect("frame")
@@ -226,7 +230,7 @@ async fn model_channel_drops_other_scopes_and_keeps_control_frames() {
         if expected == "resync" {
             assert_eq!(value["data"]["type"], "resync");
         } else {
-            assert_eq!(value["data"]["data"]["path"], expected);
+            assert_eq!(value["data"]["data"]["path"], expected, "frame={value}");
         }
     }
     downstream.cancel_token.cancel();
@@ -245,7 +249,8 @@ async fn model_channel_closes_when_upstream_closes() {
         metadata: json!({ "path": "event_bus/subscribe" }),
         payload: json!({}),
     };
-    let scope = authorize_model_message_at(&mut subscription, Some("@vfs")).unwrap();
+    let scope =
+        authorize_model_message_at(&mut subscription, Some(symbio_plugin_api::VAP_SCHEME)).unwrap();
     let (upstream, producer) = PluginChannel::pair(1);
     let mut downstream = filter_model_channel(upstream, scope);
     drop(producer);

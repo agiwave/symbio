@@ -131,7 +131,7 @@ async fn dispatcher_routes_model_worker_agent_calls_through_runtime() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
     let message = PluginMessageWire {
-        metadata: json!({ "path": "agent/consume", "agent_id": "s1" }),
+        metadata: json!({ "path": "agent/consume", "agent_uri": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1") }),
         payload: json!({}),
     };
 
