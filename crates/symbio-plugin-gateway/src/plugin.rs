@@ -242,12 +242,12 @@ impl GatewayPlugin {
         self.start_server_logged().await;
     }
 
-    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// 本插件在 VDFS 上的全部内容 = 一份配置文档（`<根>/gateway/PLUGIN.yml`）：
     /// 空 path 列 / stat 出这份文档的入口，读写打在 `PLUGIN.yml` 上——与配置挂载点
     /// 四臂骨架的语义逐字一致，改走「地址 + Action」装配。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -320,9 +320,10 @@ impl Plugin for GatewayPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 动作（ctx 标记桶以 `vdfs.` 起头）：`path` 是子树内相对地址（"" = 插件根）
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走本插件的路径表；两种入口不分「资源动作」与「控制动作」。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
 
         let path = path.strip_prefix('/').unwrap_or(&path);
@@ -368,10 +369,10 @@ impl Plugin for GatewayPlugin {
 // ==================== VDFS：配置文档（`<根>/gateway/PLUGIN.yml`） ====================
 //
 // 本插件在 VDFS 上的全部内容 = 一个配置文档。四臂动作分发在本插件
-// `handle_vdfs`（route 的 `vdfs.*` 分派）里按契约装配，本处只留挂载点标题
+// `handle_actions`（route 的 `vdfs.*` 分派）里按契约装配，本处只留挂载点标题
 // 与写后副作用（重启入站监听）。
 
-/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "开放接口";
 
 impl GatewayPlugin {

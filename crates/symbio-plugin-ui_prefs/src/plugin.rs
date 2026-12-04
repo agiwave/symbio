@@ -97,8 +97,8 @@ impl Plugin for UiPrefsPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!(
             "ui_prefs 无自有协议路由 `{path}`；界面偏好一律经 VDFS 访问（{}）",
@@ -109,7 +109,7 @@ impl Plugin for UiPrefsPlugin {
 
 // ==================== VDFS：`<根>/ui_prefs/PLUGIN.yml` ====================
 
-/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "界面偏好";
 
 /// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
@@ -124,7 +124,7 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsE
 
 impl UiPrefsPlugin {
     /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,

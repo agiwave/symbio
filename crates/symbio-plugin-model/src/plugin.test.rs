@@ -7,7 +7,7 @@ use super::*;
 use crate::model_providers::ModelPricing;
 use crate::round::ModelUsage;
 use symbio_plugin_api::{
-    payload_as, vdfs_call, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
+    action_call, payload_as, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
     VdfsChange, VdfsChangeSink,
 };
 
@@ -24,7 +24,7 @@ fn manager_ctx() -> Arc<dyn PluginInvokeRequest> {
     caller_ctx(Some(symbio_plugin_api::VdfsCaller::Manager))
 }
 
-/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `action_call` 助手同通道）。
 async fn vdfs(
     plugin: &ModelPlugin,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -32,7 +32,7 @@ async fn vdfs(
     payload: impl IntoPayload,
 ) -> PluginInvokeResponse<PluginPayload> {
     let plugin: Arc<dyn symbio_plugin_api::Plugin> = Arc::new(plugin.clone());
-    vdfs_call(&plugin, path, payload, ctx).await
+    action_call(&plugin, path, payload, ctx).await
 }
 
 /// 路径末段才是 id：`<根>/model/<id>.model` 与裸 `<id>` 同解

@@ -30,8 +30,10 @@ pub struct TelegramConfig {
     pub update_offset: i64,
 }
 
+// `set_chat_id` / `send` 是**按 URI 寻址**的控制动词：调用信封只有
+// `telegram/<动词>` 与请求体，没有动作标识。`ACTION_KEY` 在这里只承担
+// `payload::<T>()` 的桶名定位（桶缺席时由通用体桶兜底），不是可路由的动作名。
 impl ActionRequest for TelegramConfig {
-    /// `telegram/set_chat_id` 路由的载荷契约（绑定目标 chat id）。
     const ACTION_KEY: &'static str = "telegram.config";
 }
 
@@ -93,7 +95,7 @@ pub mod telegram_send {
     }
 
     impl ActionRequest for Request {
-        /// `telegram/send` 路由的载荷契约（经 Telegram 发一条消息）。
+        /// 只作 `payload::<Request>()` 的桶名（`telegram/send` 按 URI 寻址，不带动作标识）。
         const ACTION_KEY: &'static str = "telegram.send";
     }
 

@@ -19,7 +19,7 @@ use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatu
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
-use symbio_plugin_api::{payload_as, vdfs_call, VDFS_KIND_DIR};
+use symbio_plugin_api::{action_call, payload_as, VDFS_KIND_DIR};
 use tokio::sync::{mpsc, Mutex};
 
 pub(crate) mod chat_protocol;
@@ -280,7 +280,7 @@ pub(crate) async fn call_vdfs<T>(
 where
     T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
 {
-    let resp = vdfs_call(router, &format!("vdfs/{addr}"), payload, ctx)
+    let resp = action_call(router, &format!("vdfs/{addr}"), payload, ctx)
         .await
         .map_err(|e| format!("vdfs {addr} 调用失败：{e}"))?;
     payload_as::<T>(resp).map_err(|e| format!("vdfs {addr} 响应解析失败：{e}"))

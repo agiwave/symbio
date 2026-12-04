@@ -94,7 +94,7 @@ use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, text_floor_char_boundary, vdfs_call, Plugin, PluginError, PluginInvokeRequest,
+    action_call, payload_as, text_floor_char_boundary, Plugin, PluginError, PluginInvokeRequest,
     VdfsAccess, VdfsContent, VdfsNode,
 };
 
@@ -264,7 +264,7 @@ impl MemoryFile {
         let Some(MemoryBackend { plugin, ctx, rel }) = self.backend.as_ref() else {
             return Err("当前作用域没有记忆文件".to_string());
         };
-        match vdfs_call(plugin, rel, vdfs_read::ACTION_KEY, ctx).await {
+        match action_call(plugin, rel, vdfs_read::ACTION_KEY, ctx).await {
             Ok(resp) => match payload_as::<VdfsContent>(resp) {
                 Ok(content) => Ok(content.text.unwrap_or_default()),
                 Err(e) => Err(format!("读取记忆失败：{e}")),
@@ -293,7 +293,7 @@ impl MemoryFile {
                 self.write_max_bytes
             ));
         }
-        vdfs_call(
+        action_call(
             plugin,
             rel,
             vdfs_write::Request {
@@ -358,7 +358,7 @@ async fn stat_vdfs(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Result<VdfsNode, String> {
-    let resp = vdfs_call(plugin, rel, vdfs_stat::ACTION_KEY, ctx)
+    let resp = action_call(plugin, rel, vdfs_stat::ACTION_KEY, ctx)
         .await
         .map_err(|e| format!("读取记忆元数据失败：{e}"))?;
     payload_as::<VdfsNode>(resp).map_err(|e| format!("读取记忆元数据失败：{e}"))

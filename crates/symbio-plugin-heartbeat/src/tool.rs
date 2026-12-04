@@ -28,8 +28,8 @@ use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs, port_result,
-    vdfs_call, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
+    action_call, descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs,
+    port_result, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginMessageWire, PortExecContext, PortExecutor, PortInput,
     PortOutcome, SandboxFact, VdfsCaller, VdfsContent, VdfsNode, AGENT_ID,
 };
@@ -208,7 +208,7 @@ async fn read_metadata(
     ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> Result<Value, PluginError> {
-    let resp = vdfs_call(
+    let resp = action_call(
         parent,
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
         vdfs_stat::ACTION_KEY,
@@ -249,7 +249,7 @@ async fn save(
     if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await {
         return result.map(|_| ()).map_err(PluginError::InternalError);
     }
-    vdfs_call(
+    action_call(
         parent,
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
         vdfs_write::Request {

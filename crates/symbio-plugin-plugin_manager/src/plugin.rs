@@ -48,13 +48,13 @@ use std::sync::Arc;
 use symbio_plugin_api::ASSEMBLY_UNDISABLABLE_PLUGINS;
 use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
-use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty, vdfs_call,
+    action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty,
     ActionRequest, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller, VdfsChangeSink,
     VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
     VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK, VDFS_STATUS_NONE,
 };
+use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
 use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
 
 use symbio_plugin_api::vdfs_delete;
@@ -417,7 +417,7 @@ impl PluginManagerPlugin {
             .parent
             .as_ref()
             .ok_or_else(|| VdfsError::internal("插件管理插件不在容器中：无法访问插件注册表"))?;
-        let resp = vdfs_call(parent, "", plugin_registry::list::ACTION_KEY, ctx)
+        let resp = action_call(parent, "", plugin_registry::list::ACTION_KEY, ctx)
             .await
             .map_err(plugin_error_as_vdfs)?;
         let r = payload_as::<symbio_plugin_api::action::Outcome>(resp)?;
@@ -702,7 +702,7 @@ impl Plugin for PluginManagerPlugin {
     }
 
     /// 本插件已无自有路由：清单与呈现由 `<根>/plugin_manager` 承担
-    /// （更早已随 VDFS 下线），vdfs 动作则按 `vdfs.*` 标记转入 `handle_vdfs`。
+    /// （更早已随 VDFS 下线），vdfs 动作则按 `vdfs.*` 标记转入 `handle_actions`。
     async fn route(
         self: Arc<Self>,
         path: String,
@@ -710,18 +710,10 @@ impl Plugin for PluginManagerPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         // 本插件地址面自己实现的动作：vdfs 资源调用 + 插件注册表动词
         // （`plugin.list/enable/disable`，由 detail 的动作按钮与容器转发发起）。
-        // 两者都在 `handle_vdfs` 里按标识分派；注册表动词不以 `vdfs.` 起头，
+        // 两者都在 `handle_actions` 里按标识分派；注册表动词不以 `vdfs.` 起头，
         // 只按前缀放行会把它们挡在门口。
-        if ctx.payload_key().is_some_and(|k| {
-            k.starts_with("vdfs.")
-                || matches!(
-                    k.as_str(),
-                    symbio_plugin_api::plugin_registry::list::ACTION_KEY
-                        | symbio_plugin_api::plugin_registry::enable::ACTION_KEY
-                        | symbio_plugin_api::plugin_registry::disable::ACTION_KEY
-                )
-        }) {
-            return self.handle_vdfs(&path, &ctx).await;
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!("未知路径: {path}")))
     }
@@ -734,11 +726,11 @@ symbio_plugin_api::submit_object_creator!(
 );
 
 impl PluginManagerPlugin {
-    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是子树内相对地址（"" = 挂载根，末段 = 插件名或分区 id）；动作标识住
     /// ctx 的标记桶，可选负载住以标识命名的载荷桶。装配动词一律要求管理界面身份。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,

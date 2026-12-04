@@ -257,7 +257,7 @@ impl ModelPlugin {
             .with_order(2)
             .with_icon(r#"<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>"#)
         // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `handle_vdfs` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 见下方 `handle_actions` 的 stat 臂）——它是挂载点的动态自述，容器
         // 合成根节点时向 provider 发一次 stat 现场取，不进这份同步纯数据
     }
 
@@ -365,7 +365,7 @@ impl Default for ModelPlugin {
 
 // ==================== VDFS 挂载点（`<根>/model`） ====================
 //
-// 本插件在 route 上**直接应答 vdfs 动作**（`ctx.payload_key()` 以 `vdfs.` 起头）：
+// 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
 // VDFS 是唯一协议、唯一地址空间，列 / 读 / 写 / 删 / 动作的语义都在这里表达。
 //
 // 存储不自建抽象：落盘走 `providers::SingleFileVdfs`（一个条目 =
@@ -742,11 +742,23 @@ impl ModelPlugin {
 }
 
 impl ModelPlugin {
-    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    /// 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。
+    ///
+    /// 入参即 [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
+    /// 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
+    fn project_tool_names(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        let request = ctx.payload::<ProjectToolsRequest>()?;
+        respond(&super::tool_projection::project(&request.names))
+    }
+
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是子树内相对地址（"" = 挂载根，末段 = 条目 id，按呈现扩展名剥后缀）；
     /// 动作标识住 ctx 的标记桶，可选负载住以标识命名的载荷桶。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -965,6 +977,10 @@ impl ModelPlugin {
                 vdfs_unwatch_changes(PLUGIN_ID_MODEL, path).await?;
                 respond_empty()
             }
+            // 工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。入参即
+            // [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
+            // 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
+            Some(ProjectToolsRequest::ACTION_KEY) => self.project_tool_names(ctx),
             // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
             Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
             other => Err(PluginError::NotFound(format!(
@@ -1001,44 +1017,27 @@ impl Plugin for ModelPlugin {
         Self::metadata()
     }
 
-    /// `project_tools`本轮工具名的协议投影。
+    /// 本插件根地址面的动作入口与路径表。
     ///
     /// 配置的读写在 VDFS 上（`<根>/model/<id>` 的详情表单，以及节点动作
-    /// `set-default`），跨条目状态写自己的 `<本插件目录>/PLUGIN.yml`；本路由只回答
-    /// 「本轮哪些工具能见、各自叫什么」，不碰配置。
-    ///
-    /// 入参即 [`ProjectToolsRequest`]（`ctx` 载荷桶 `model.project_tools`），输出
-    /// `{ exposed, aliases, collisions }`（见 [`super::tool_projection`]）。纯计算：
-    /// 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
+    /// `set-default`），跨条目状态写自己的 `<本插件目录>/PLUGIN.yml`。
     async fn route(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 本插件根地址面自己实现的动作：vdfs 资源调用（标记以 `vdfs.` 起头）
-        // + 本插件私有的模型配置动作（`model.save` / `model.set_default`，定义在
-        // `actions.rs`、由 detail 的动作按钮发起）。两者都在 `handle_vdfs` 里按标识
-        // 分派；不放行就会被下面的路径路由当成未知地址。
-        if ctx.payload_key().is_some_and(|k| {
-            k.starts_with("vdfs.")
-                || matches!(
-                    k.as_str(),
-                    crate::actions::save::ACTION_KEY | crate::actions::set_default::ACTION_KEY
-                )
-        }) {
-            return self.handle_vdfs(&path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）——
+        // 地址面资源动作（`vdfs.*`）、私有配置动作（`model.save` / `model.set_default`）
+        // 与工具投影（`model.project_tools`）都在那张表里；否则按 URI 走路径表。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
 
         let path = path.strip_prefix('/').unwrap_or(&path);
         match path {
             // 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。
-            // `names` 清单、元素类型都由契约类型把关（缺字段 / 非字符串 → ValidationError）
-            "project_tools" => {
-                let request: ProjectToolsRequest = ctx.payload()?;
-                Ok(PluginPayload::new(&super::tool_projection::project(
-                    &request.names,
-                )))
-            }
+            // 动作形态是 `model.project_tools`，两条入口共用 `project_tool_names` 一份实现。
+            "project_tools" => self.project_tool_names(&ctx),
             _ => Err(PluginError::NotFound(format!(
                 "{PLUGIN_ID_MODEL} 无此路由：{path}"
             ))),

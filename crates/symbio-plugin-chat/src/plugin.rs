@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use symbio_plugin_api::{
-    payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
+    action_call, payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty,
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, DetailAction,
     DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
@@ -121,7 +121,7 @@ impl ChatPlugin {
             .as_ref()
             .and_then(Weak::upgrade)
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
-        let response = vdfs_call(&router, "", vdfs_list::Request::default(), host)
+        let response = action_call(&router, "", vdfs_list::Request::default(), host)
             .await
             .map_err(plugin_error_as_vdfs)?;
         let items = payload_as::<Vec<VdfsItem>>(response)?;
@@ -945,12 +945,12 @@ impl ChatPlugin {
         }
     }
 
-    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
     /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识）。各臂与旧
     /// `VdfsProvider::dispatch` 逐分支一致，信封换成「契约 + respond」。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -1066,9 +1066,7 @@ impl ChatPlugin {
                 vdfs_unwatch_changes(PLUGIN_ID, path).await?;
                 respond_empty()
             }
-            other => Err(PluginError::NotFound(format!(
-                "[chat] 未知 vdfs 动作：{other:?}"
-            ))),
+            other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
         }
     }
 }
@@ -1085,9 +1083,9 @@ impl Plugin for ChatPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 「地址 + 动作」调用：核心 `vdfs.*` 与群聊自己的 `chat.*` 都从这里进。
-        // 回车由 handle_vdfs 按动作键分发；不认识的键返回 NotFound。
+        // 回车由 handle_actions 按动作键分发；不认识的键返回 NotFound。
         if ctx.payload_key().is_some() {
-            return self.handle_vdfs(&path, &ctx).await;
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!("[chat] 未知路由：{path}")))
     }

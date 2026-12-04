@@ -18,7 +18,7 @@ pub struct SendResponse {
 ///
 /// 群聊动作的请求类型由 chat 插件拥有，agent 手里是另一份调用方言；载荷因此以
 /// JSON 值写入动作桶，接收方按自己的类型反序列化。核心契约动作仍走类型化的
-/// `vdfs_call`。
+/// `action_call`。
 pub async fn call(
     router: &std::sync::Arc<dyn symbio_plugin_api::Plugin>,
     addr: &str,

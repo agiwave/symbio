@@ -108,12 +108,23 @@ impl InvokeDispatcher for RuntimeDispatcher {
             .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        if caller == VdfsCaller::Model && !path.starts_with("vdfs/") && !is_worker_agent_route(path)
+        // 外部 Model 只走两条路：带地址段的资源调用，或 worker 会话路由。
+        if caller == VdfsCaller::Model
+            && !is_resource_addr_route(path)
+            && !is_worker_agent_route(path)
         {
             return None;
         }
         Some(host.route_invoke(message, caller).await)
     }
+}
+
+/// 这条 route 是不是**带地址段**的资源调用：首段 == vdfs 插件的挂载名，且地址非空。
+///
+/// 入口段是部署身份，值只从 owner（`PLUGIN_ID_VDFS`）取，这里不写 `"vdfs"` 字面量。
+fn is_resource_addr_route(path: &str) -> bool {
+    path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS)
+        .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/'))
 }
 
 impl RuntimeHost {

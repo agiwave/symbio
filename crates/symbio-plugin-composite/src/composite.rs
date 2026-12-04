@@ -137,20 +137,12 @@ impl Plugin for Composite {
         // 解析：方案前缀只是命名空间，容器只消费插件段起的相对路径。
         let path = symbio_plugin_api::strip_vap_scheme(&path);
 
-        // 本容器根地址面自己实现的动作：vdfs 资源调用（动作标记以 `vdfs.` 起头）
-        // + 插件注册表动词（`plugin.list` / `plugin.enable` / `plugin.disable`，
-        // 一动作一模块住在契约层）。整体转入组合视图——根语义、子挂载转发、
-        // 单段卸载拦截都在那里（见 `vdfs.rs::CompositeVdfs::handle`）。
-        // 注册表动词不放行就会被下面的「转发给子插件」当成插件名，报未知路由。
-        if ctx.payload_key().is_some_and(|k| {
-            k.starts_with("vdfs.")
-                || matches!(
-                    k.as_str(),
-                    symbio_plugin_api::plugin_registry::list::ACTION_KEY
-                        | symbio_plugin_api::plugin_registry::enable::ACTION_KEY
-                        | symbio_plugin_api::plugin_registry::disable::ACTION_KEY
-                )
-        }) {
+        // 统一入口：带动作标识的调用交组合视图的动作表按标识分派（`path` 是地址参数）——
+        // 根地址面的资源动作（`vdfs.*`）与插件注册表动词（`plugin.list` /
+        // `plugin.enable` / `plugin.disable`，一动作一模块住在契约层）都在那里：
+        // 根语义、子挂载转发、单段卸载拦截见 `vdfs.rs::CompositeVdfs::handle`。
+        // 注册表动词若不经此入口，就会被下面的「转发给子插件」当成插件名，报未知路由。
+        if ctx.payload_key().is_some() {
             return self.vdfs.handle(path, &ctx).await;
         }
 

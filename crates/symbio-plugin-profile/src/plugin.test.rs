@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use symbio_plugin_api::{
-    payload_as, vdfs_call, IntoPayload, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
+    action_call, payload_as, IntoPayload, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
 };
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -50,7 +50,7 @@ fn vctx() -> Arc<dyn PluginInvokeRequest> {
     Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `action_call` 助手同通道）。
 async fn vdfs(
     plugin: &Arc<ProfilePlugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -58,7 +58,7 @@ async fn vdfs(
     payload: impl IntoPayload,
 ) -> PluginInvokeResponse<PluginPayload> {
     let plugin: Arc<dyn Plugin> = plugin.clone();
-    vdfs_call(&plugin, path, payload, ctx).await
+    action_call(&plugin, path, payload, ctx).await
 }
 
 async fn write_profile(

@@ -42,7 +42,7 @@ pub mod address;
 pub mod changes;
 
 // ---- 「地址 + Action」调用助手 ----
-pub use action::{payload_as, plugin_error_as_vdfs, respond, vdfs_call};
+pub use action::{action_call, payload_as, plugin_error_as_vdfs, respond};
 
 // ---- 当前父地址机制（根声明 + 拼接；消费方全在本 crate 内）----
 pub use address::{absolute_addr, declared_addr_root, descend_addr, join_addr, AddrRootDecl};

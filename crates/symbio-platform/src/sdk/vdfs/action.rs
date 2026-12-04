@@ -1,12 +1,15 @@
-//! 「地址 + Action」调用的**调用方助手**——让任何插件都能以契约发起 vdfs 风格的子调用。
+//! 「地址 + Action」调用的**调用方助手**——任何插件都经它按契约发起子调用。
+//!
+//! 这里是**协议**而不是某个资源域的私有通道：`vdfs.*` 只是动作名的一个族，
+//! 与 `chat.*` / `plugin.*` 走同一条 `route(addr)` + 动作标识的路。
 //!
 //! ## 三件套
 //!
-//! - [`vdfs_call`]：fork ctx → `set_payload`（动作标识 + 可选负载一次写入）→
+//! - [`action_call`]：fork ctx → `set_payload`（动作标识 + 可选负载一次写入）→
 //!   `route(addr)`。动作在 [`ActionRequest::ACTION_KEY`] 桶上，地址是 route 的
 //!   `path` 参数——调用方不认识目标插件内部怎么分发。
 //! - [`respond`]：route 实现**侧**的回包装配——把域响应装进 [`PluginPayload`]。
-//!   各插件的 vdfs.* 动作都用它回答，线上形状由此收敛为一份。
+//!   各插件的地址面动作都用它回答，线上形状由此收敛为一份。
 //! - [`payload_as`]：调用方**侧**的回包解析——[`PluginPayload`] → 域类型。
 //!
 //! ## 与 key-only 动作的关系
@@ -40,7 +43,7 @@ use crate::kernel::vdfs::{VdfsError, VdfsResult, VdfsValidationError};
 ///
 /// fork 刻意做在助手内：子调用不得污染调用方的 ctx（动作标记与载荷桶都是
 /// 一次性的），调用方因此可以连续发起多个不同动作的子调用。
-pub async fn vdfs_call(
+pub async fn action_call(
     plugin: &Arc<dyn Plugin>,
     addr: &str,
     payload: impl IntoPayload,

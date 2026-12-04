@@ -302,9 +302,10 @@ impl Plugin for MemoryPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走本插件的路径表；两种入口不分「资源动作」与「控制动作」。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!(
             "memory 无自有协议路由 `{path}`：记忆一律经 VDFS 访问（{} / {}）",

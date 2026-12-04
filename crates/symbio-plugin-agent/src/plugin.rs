@@ -14,13 +14,13 @@
 //! ## 子模块分工（拆文件不拆行为）
 //!
 //! - [`nodes`]           VDFS 节点构造 / 路径模型 / 消息投影（纯函数，不持有 `self`）
-//! - [`vdfs_provider`]   `handle_vdfs` 的路由、订阅表与跨域共用读值
+//! - [`vdfs_provider`]   `handle_actions` 的路由、订阅表与跨域共用读值
 //! - [`vdfs_catalog`]    目录域：根清单 / 会话条目 / 记忆 / 子会话 / 工作目录
 //! - [`vdfs_messages`]   转写域：`<id>/message[/mid]` 的读、改、截断、清空
 //! - [`vdfs_inbox`]      收件箱域：`<id>/inbox[/iid]`（运行中会话的在途事件）
 //!
 //! 会话地址面按**域**分文件（判据：那一段错了红的是哪一面）；「路径 → 域」的映射
-//! 只在 `vdfs_provider::handle_vdfs` 一处。
+//! 只在 `vdfs_provider::handle_actions` 一处。
 //!
 //! 本文件保留：插件结构体与构造、内部能力（`impl AgentPlugin`）、协议路由与
 //! 能力注册（`impl Plugin`）、配置定义，以及各子模块的**共享面重导出**。
@@ -44,7 +44,7 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
-use symbio_plugin_api::{payload_as, vdfs_call, PLUGIN_ID_AGENT};
+use symbio_plugin_api::{action_call, payload_as, PLUGIN_ID_AGENT};
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};
 
@@ -435,7 +435,7 @@ impl AgentPlugin {
         let Some(parent) = self.get_parent() else {
             return Vec::new();
         };
-        match vdfs_call(&parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), ctx).await {
+        match action_call(&parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), ctx).await {
             Ok(resp) => payload_as::<Vec<VdfsItem>>(resp)
                 .map(|items| {
                     items
@@ -595,38 +595,12 @@ impl Plugin for AgentPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 跨插件动作：群聊成员发现与房间事件通知。地址就是本插件，动词在动作标识上。
-        // 先分流这三个：它们作用在插件根，不走会话地址面。
-        match ctx.payload_key().as_deref() {
-            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
-                return Ok(PluginPayload::new(
-                    &super::group::participants(&self, &ctx).await?,
-                ));
-            }
-            Some(symbio_plugin_api::chat_notify::ACTION_KEY) => {
-                let notice: symbio_plugin_api::chat_notify::Request = ctx.payload()?;
-                let plugin = self.clone();
-                let ctx = ctx.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
-                return Ok(PluginPayload::new(&json!({ "ok": true })));
-            }
-            Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) => {
-                let notice: symbio_plugin_api::chat_room_deleted::Request = ctx.payload()?;
-                let plugin = self.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
-                return Ok(PluginPayload::new(&json!({ "ok": true })));
-            }
-            _ => {}
-        }
-
-        // 数据面：其余任何带动作标记的调用都落在会话地址面上，转入 `handle_vdfs`——
-        // `path` 是子树内相对地址（`""` = 本插件根）。已知动作由 `action_request` 执行，
-        // 未知动作在那里如实报 `NotImplemented`（不静默成功、也不在入口挡成 NotFound）。
-        // 纯 path 调用（stats / consume / project 等读数口）没有动作标记，落到下面的路由表。
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）——
+        // 跨插件动作（成员发现 / 房间通知）与地址面资源动作在同一张表里，未知动作
+        // 在那里如实报 `NotImplemented`（不静默成功、也不在入口挡成 NotFound）。
+        // 纯 path 调用（stats / consume / project 等读数口）没有动作标识，落到下面的路由表。
         if ctx.payload_key().is_some() {
-            return self.handle_vdfs(path, &ctx).await;
+            return self.handle_actions(path, &ctx).await;
         }
 
         // 会话存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口

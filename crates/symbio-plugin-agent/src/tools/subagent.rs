@@ -61,8 +61,8 @@ use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::ActionRequest;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
-    plugin_error_as_vdfs, vdfs_call, EVENT_BUS_KIND_VDFS,
+    action_call, event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
+    plugin_error_as_vdfs, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
@@ -503,7 +503,7 @@ impl AgentRunCapability {
         // 的写者——本工具建的子会话、CLI、telegram、心跳调度插件——都写地址面，
         // 因为它们都不持有（也不该持有）那个 `AgentPlugin` 实例。
         //
-        // 地址走**本作用域容器**的组合 vdfs 视图（`vdfs_call`：fork + 动作契约 +
+        // 地址走**本作用域容器**的组合 vdfs 视图（`action_call`：fork + 动作契约 +
         // route，先例在 `validate_subagent_exists`）：容器把子插件按**实例名**列为
         // 子目录，`agent/<aid>` 命中的正是要写的那个会话插件实例。
         //
@@ -595,7 +595,7 @@ impl AgentRunCapability {
                 Ok(())
             }
         } else if let Some(message) = first_message {
-            vdfs_call(
+            action_call(
                 &parent,
                 &format!("{rel}/{SEG_INBOX}"),
                 vdfs_write::Request {
@@ -621,7 +621,7 @@ impl AgentRunCapability {
             let addr = format!("{rel}/{SEG_MESSAGES}/{}", r.target_id);
             let out = match r.action {
                 symbio_platform::kernel::chat::chat_node::ResumeAction::RetrySubtree => {
-                    vdfs_call(
+                    action_call(
                         &parent,
                         &addr,
                         actions::retry_subtree::Request { payload },
@@ -630,22 +630,22 @@ impl AgentRunCapability {
                     .await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::Retry => {
-                    vdfs_call(&parent, &addr, actions::retry::Request { payload }, &ctx).await
+                    action_call(&parent, &addr, actions::retry::Request { payload }, &ctx).await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::Approve => {
-                    vdfs_call(&parent, &addr, actions::approve::Request { payload }, &ctx).await
+                    action_call(&parent, &addr, actions::approve::Request { payload }, &ctx).await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::Reject => {
-                    vdfs_call(&parent, &addr, actions::reject::Request { payload }, &ctx).await
+                    action_call(&parent, &addr, actions::reject::Request { payload }, &ctx).await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::Supply => {
-                    vdfs_call(&parent, &addr, actions::supply::Request { payload }, &ctx).await
+                    action_call(&parent, &addr, actions::supply::Request { payload }, &ctx).await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::Answer => {
-                    vdfs_call(&parent, &addr, actions::answer::Request { payload }, &ctx).await
+                    action_call(&parent, &addr, actions::answer::Request { payload }, &ctx).await
                 }
                 symbio_platform::kernel::chat::chat_node::ResumeAction::RetryCompaction => {
-                    vdfs_call(
+                    action_call(
                         &parent,
                         &addr,
                         actions::retry_compaction::Request { payload },
@@ -754,7 +754,7 @@ async fn agent_exists(
     agent_id: &str,
 ) -> bool {
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    vdfs_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
+    action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
         .await
         .is_ok()
 }
@@ -830,7 +830,7 @@ fn validate_working_dir(provided: &str) -> Result<String, PluginError> {
 /// 会话的**唯一**读入口是 VDFS（`read(<根>/agent/<aid>)`），存在性因此也该由
 /// 同一层回答——不需要一条专为回答「在不在」而读回整份历史的专用路由。
 ///
-/// 调用走**本作用域容器**的组合 vdfs 视图（[`vdfs_call`]）：容器把子插件按
+/// 调用走**本作用域容器**的组合 vdfs 视图（[`action_call`]）：容器把子插件按
 /// **实例名**列为子目录，而 `route` 分发用的是同一个键，因此 `agent/<aid>`
 /// 命中的正是本工具要写入收件箱的那个会话插件实例——子智能体分形子树里
 /// 同样成立。线路形状（`vdfs/*` 的信封）不进本文件，也不新增插件间依赖。
@@ -846,7 +846,7 @@ async fn validate_subagent_exists(
         ));
     }
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    let node = match vdfs_call(&parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
+    let node = match action_call(&parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
         Ok(resp) => match payload_as::<VdfsNode>(resp) {
             Ok(node)
                 if node
@@ -935,7 +935,7 @@ async fn register_subagent(
     let body = json!({ "metadata": metadata }).to_string();
     let write_ctx = ctx.fork();
     write_ctx.set(TRUSTED_VDFS_WRITE, ());
-    vdfs_call(
+    action_call(
         &parent,
         &addr,
         vdfs_write::Request {
@@ -1400,7 +1400,7 @@ async fn stat_node(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<VdfsNode> {
-    let resp = vdfs_call(router, rel, vdfs_stat::ACTION_KEY, ctx)
+    let resp = action_call(router, rel, vdfs_stat::ACTION_KEY, ctx)
         .await
         .ok()?;
     payload_as::<VdfsNode>(resp).ok()
@@ -1412,7 +1412,7 @@ async fn read_text(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<String> {
-    let resp = vdfs_call(router, rel, vdfs_read::ACTION_KEY, ctx)
+    let resp = action_call(router, rel, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
     payload_as::<VdfsContent>(resp).ok()?.text

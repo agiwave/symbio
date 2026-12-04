@@ -712,7 +712,7 @@ fn default_entry_order() -> i32 {
 /// 插件配置文件的呈现与校验
 ///
 /// 组合 [`PluginDir`]（文件在哪）+ [`DetailDefinition`]（呈现与校验的唯一定义）。
-/// 使用方持有它，在 `route` 的 vdfs 动作分发（`payload_key()` 认动作）里调用：
+/// 使用方持有它，在 `route` 的动作分发（按 `payload_key()` 认动作）里调用：
 ///
 /// ```ignore
 /// // 查询侧（list / stat / read）
@@ -833,7 +833,7 @@ impl PluginConfigFile {
 //
 // 旧机制（`PluginConfigMount` trait + `config_mount_dispatch` + `impl_config_mount_vdfs!`
 // 宏）已随「route + Action 契约」下线：owner 插件在各自的 `route`（`vdfs.` 前缀
-// payload key 分派进 `handle_vdfs`）里按契约自答四臂（list / stat / read / write），
+// payload key 分派进 `handle_actions`）里按契约自答四臂（list / stat / read / write），
 // 管理界面守卫用本插件自己的 `VDFS_CALLER` 检查。共享的只有 [`PluginConfigFile`]。
 
 /// 值 → 内容（pretty JSON，`mime = application/json`）

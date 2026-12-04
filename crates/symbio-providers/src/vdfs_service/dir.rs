@@ -399,7 +399,7 @@ impl DirVdfs {
     ///
     /// 二进制写入 = 把字节当成一个**整包**解到这个条目上。这是**存储层原语**
     /// 的语义：目录型条目没有「一份内容」可言，写字节就是解包。对外的**入口形态**
-    /// 只有详情页的 `import` 动作（owner 插件在 handle_vdfs 里调 [`Self::import_pack`]）。
+    /// 只有详情页的 `import` 动作（owner 插件在 handle_actions 里调 [`Self::import_pack`]）。
     async fn write_content(
         &self,
         path: &str,

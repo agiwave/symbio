@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use symbio_platform::kernel::vdfs::VdfsContent;
+use symbio_plugin_api::action_call;
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
 use symbio_plugin_api::events::{
     EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_MESSAGE_ADDED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
-use symbio_plugin_api::vdfs_call;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::vocab::PORT_MODEL;
@@ -318,7 +318,7 @@ impl VdfsSink {
     ) -> Result<Self, String> {
         // 房间扩展目录归群聊插件：先建目录（key-only mkdir 动作），再按既有
         // 条目续号。`dir` 是含根名的绝对地址 ⇒ route 路径要带 `vdfs/` 前门前缀。
-        vdfs_call(
+        action_call(
             &router,
             &format!("vdfs/{dir}"),
             symbio_plugin_api::vdfs_mkdir::ACTION_KEY,

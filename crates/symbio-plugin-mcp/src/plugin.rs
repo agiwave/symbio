@@ -107,7 +107,7 @@ impl McpPlugin {
             .with_order(5)
             .with_icon(r#"<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>"#)
         // 「根下可新建类型」由 provider 自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `handle_vdfs` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 见下方 `handle_actions` 的 stat 臂）——它是挂载点的动态自述，容器
         // 合成根节点时向 provider 发一次 stat 现场取，不进这份同步纯数据
     }
 
@@ -172,7 +172,7 @@ impl Default for McpPlugin {
 
 // ==================== VDFS 挂载点（`<根>/mcp`） ====================
 //
-// 本插件在 route 上**直接应答 vdfs 动作**（`ctx.payload_key()` 以 `vdfs.` 起头）：
+// 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
 // VDFS 是唯一协议、唯一地址空间，列 / 读 / 写 / 删 / 动作的语义都在这里表达。
 //
 // 存储走 `providers::DirVdfs`（一个 server = 一个目录，主文件
@@ -344,11 +344,11 @@ fn new_manifest(id: &str) -> serde_json::Value {
 }
 
 impl McpPlugin {
-    /// vdfs 动作分发（`ctx.payload_key()` 以 `vdfs.` 起头时由 route 转入）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是子树内相对地址（"" = 挂载根，末段 = 条目 id，按呈现扩展名剥后缀）；
     /// 动作标识住 ctx 的标记桶，可选负载住以标识命名的载荷桶。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -719,15 +719,16 @@ impl Plugin for McpPlugin {
     }
 
     /// mcp 已无自有路由：每个 MCP Server 都是 VDFS 上的一个可寻址条目
-    /// （`<根>/mcp/<name>`，见 `handle_vdfs`），配置因此没有第二条入口。
+    /// （`<根>/mcp/<name>`，见 `handle_actions`），配置因此没有第二条入口。
     async fn route(
         self: Arc<Self>,
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 动作（ctx 标记桶以 `vdfs.` 起头）：`path` 是子树内相对地址（"" = 插件根）
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走本插件的路径表；两种入口不分「资源动作」与「控制动作」。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!(
             "{PLUGIN_ID_MCP} 已无自有路由，请改用 VDFS 地址"

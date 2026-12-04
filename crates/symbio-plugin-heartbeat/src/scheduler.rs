@@ -28,7 +28,7 @@ use std::time::Duration;
 use symbio_plugin_api::chat_node as cm;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    clock_now_ms, descend_addr, join_addr, payload_as, plugin_error_as_vdfs, vdfs_call,
+    action_call, clock_now_ms, descend_addr, join_addr, payload_as, plugin_error_as_vdfs,
     ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
     PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult,
     EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
@@ -274,7 +274,7 @@ impl HeartbeatPlugin {
         {
             return result.map(|_| ()).map_err(VdfsError::Internal);
         }
-        vdfs_call(
+        action_call(
             parent,
             &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
             vdfs_write::Request {
@@ -293,7 +293,7 @@ async fn list_agents(
     parent: &Arc<dyn Plugin>,
     req: &Arc<dyn PluginInvokeRequest>,
 ) -> VdfsResult<Vec<symbio_plugin_api::VdfsItem>> {
-    let resp = vdfs_call(parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), req)
+    let resp = action_call(parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), req)
         .await
         .map_err(plugin_error_as_vdfs)?;
     payload_as::<Vec<symbio_plugin_api::VdfsItem>>(resp)

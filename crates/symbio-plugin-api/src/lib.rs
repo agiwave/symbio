@@ -186,7 +186,7 @@ pub use symbio_platform::sdk::address::{
     absolute_addr, descend_addr, join_addr, strip_vap_scheme, AddrRootDecl, VAP_SCHEME,
 };
 pub use symbio_platform::sdk::vdfs::action::{
-    payload_as, plugin_error_as_vdfs, respond, respond_empty, vdfs_call,
+    action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty,
 };
 pub use symbio_platform::sdk::vdfs::changes::{
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,

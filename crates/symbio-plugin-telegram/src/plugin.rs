@@ -664,9 +664,11 @@ impl Plugin for TelegramPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：交挂载点分发面
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走下面的控制路径表。控制动词（`send` / `set_chat_id` / …）是
+        // URI 动词，按 URI 寻址时不带动作标识，不由动作表承接。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
 
         let path = path.strip_prefix('/').unwrap_or(&path);
@@ -747,8 +749,8 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
 }
 
 impl TelegramPlugin {
-    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
-    async fn handle_vdfs(
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -799,7 +801,7 @@ impl TelegramPlugin {
     }
 }
 
-/// 挂载点根节点的标题（handle_vdfs 的自答臂与配置文件标签共用这一份）。
+/// 挂载点根节点的标题（handle_actions 的自答臂与配置文件标签共用这一份）。
 const MOUNT_TITLE: &str = "Telegram";
 
 #[cfg(test)]

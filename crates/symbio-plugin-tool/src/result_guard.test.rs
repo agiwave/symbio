@@ -36,7 +36,7 @@ fn vctx() -> Arc<dyn PluginInvokeRequest> {
 
 async fn list_count(provider: &Arc<dyn Plugin>) -> usize {
     let ctx = vctx();
-    let resp = vdfs_call(
+    let resp = action_call(
         provider,
         ARCHIVE_REL_DIR,
         vdfs_list::Request::default(),
@@ -49,7 +49,7 @@ async fn list_count(provider: &Arc<dyn Plugin>) -> usize {
 
 async fn read_text(provider: &Arc<dyn Plugin>, rel: &str) -> String {
     let ctx = vctx();
-    let resp = vdfs_call(provider, rel, vdfs_read::ACTION_KEY, &ctx)
+    let resp = action_call(provider, rel, vdfs_read::ACTION_KEY, &ctx)
         .await
         .unwrap();
     payload_as::<VdfsContent>(resp)
@@ -142,7 +142,7 @@ async fn prune_keeps_only_latest_files() {
     prune_archive_dir(&provider, &ctx, 3).await;
     assert_eq!(list_count(&provider).await, 3, "应只保留最新 3 个");
     // 最新内容（content-5）必须还在
-    let resp = vdfs_call(
+    let resp = action_call(
         &provider,
         ARCHIVE_REL_DIR,
         vdfs_list::Request::default(),

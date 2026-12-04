@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use symbio_plugin_api::collectors::{
     approval_policy_init_slot, approval_policy_publish, APPROVAL_GRANTS,
 };
@@ -126,7 +126,7 @@ fn invalid_profile(errors: Vec<SandboxValidationError>) -> VdfsError {
     VdfsError::Invalid(validation)
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct GrantRequest {
     #[serde(default)]
     profile_id: Option<String>,
@@ -134,20 +134,21 @@ struct GrantRequest {
     risk: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct GrantsRequest {
     #[serde(default)]
     profile_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct RevokeRequest {
     profile_id: String,
     tool: String,
 }
 
-// 控制路由的调用契约：`ACTION_KEY` 既是 ctx 载荷桶名，也是调用信封 metadata 上的
-// 动作标识——读写双方都从类型拿，不写第二份字面量。
+// 控制动词的请求体类型。`grant`/`grants`/`revoke` 是**按 URI 寻址**的控制动词：
+// 调用信封只有 `sandbox/<动词>` 与请求体，没有动作标识。`ACTION_KEY` 在这里只承担
+// `payload::<T>()` 的桶名定位（桶缺席时由通用体桶兜底），不是可路由的动作名。
 impl ActionRequest for GrantRequest {
     const ACTION_KEY: &'static str = "sandbox.grant";
 }
@@ -451,14 +452,11 @@ impl Plugin for SandboxPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 本插件档案管理面的动作：vdfs 资源调用（标记以 `vdfs.` 起头）+ 沙箱档案
-        // 复制（`sandbox.copy`，由 detail 的动作按钮发起）。两者都在 `handle_vdfs`
-        // 里按标识分派；`grant`/`grants`/`revoke` 是控制面路径动作，走下面的 match。
-        if ctx
-            .payload_key()
-            .is_some_and(|k| k.starts_with("vdfs.") || k == crate::detail::ACTION_COPY)
-        {
-            return self.handle_vdfs(path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走下面的控制路径表。两种入口不分「资源动作」与「控制动作」——
+        // `grant`/`grants`/`revoke` 是 URI 动词，按 URI 寻址时不带动作标识。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(path, &ctx).await;
         }
 
         match path {
@@ -623,12 +621,12 @@ impl Plugin for SandboxPlugin {
 }
 
 impl SandboxPlugin {
-    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 挂载根），与动作、负载一样来自调用信封；
     /// 各臂与旧 `VdfsProvider::dispatch` 逐分支一致。写面动作（write / delete /
     /// action）一律先过可信宿主检查。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,

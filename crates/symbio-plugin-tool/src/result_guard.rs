@@ -27,7 +27,7 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    clock_now_ms, descend_addr, payload_as, plugin_warn, vdfs_call, Plugin, PluginInvokeRequest,
+    action_call, clock_now_ms, descend_addr, payload_as, plugin_warn, Plugin, PluginInvokeRequest,
     VdfsContent, VdfsItem, PLUGIN_ID_AGENT,
 };
 
@@ -115,7 +115,7 @@ async fn archive_full_text(
         content_fingerprint(text)
     );
     let rel = format!("{ARCHIVE_REL_DIR}/{file_name}");
-    let resp = vdfs_call(
+    let resp = action_call(
         plugin,
         &rel,
         vdfs_write::Request {
@@ -139,7 +139,7 @@ async fn prune_archive_dir(
     ctx: &Arc<dyn PluginInvokeRequest>,
     keep: usize,
 ) {
-    let Ok(resp) = vdfs_call(plugin, ARCHIVE_REL_DIR, vdfs_list::Request::default(), ctx).await
+    let Ok(resp) = action_call(plugin, ARCHIVE_REL_DIR, vdfs_list::Request::default(), ctx).await
     else {
         return;
     };
@@ -153,7 +153,7 @@ async fn prune_archive_dir(
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1))); // 新 → 旧
     for (_, name) in files.into_iter().skip(keep) {
         let rel = format!("{ARCHIVE_REL_DIR}/{name}");
-        if let Err(err) = vdfs_call(plugin, &rel, vdfs_delete::Request::default(), ctx).await {
+        if let Err(err) = action_call(plugin, &rel, vdfs_delete::Request::default(), ctx).await {
             // 归档裁剪是尽力而为：删不掉不阻断守卫收尾，但要留下线索。
             plugin_warn!("tool", "[Tool] 归档裁剪失败：{err}");
         }

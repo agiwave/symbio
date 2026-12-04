@@ -5,8 +5,8 @@
 use super::*;
 use symbio_plugin_api::collectors::ApprovalGrants;
 use symbio_plugin_api::{
-    payload_as, vdfs_call, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
-    PluginSimpleRequest, SymbioKey, TOOL_CALL_ID,
+    action_call, payload_as, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
+    PluginSimpleRequest, SymbioKey, PLUGIN_PAYLOAD_KEY, TOOL_CALL_ID,
 };
 
 fn ctx() -> Arc<dyn PluginInvokeRequest> {
@@ -26,14 +26,21 @@ fn model_ctx() -> Arc<dyn PluginInvokeRequest> {
     host
 }
 
-fn control_ctx(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
+/// 以「URI + 请求体」发起一次控制调用。
+///
+/// `grant` / `grants` / `revoke` 是按 URI 寻址的控制动词：调用信封只有路径与请求体，
+/// **不带动作标识**，体落通用体桶（`PLUGIN_PAYLOAD_KEY`），与线上一致。
+fn control_ctx<T: serde::Serialize>(body: T) -> Arc<dyn PluginInvokeRequest> {
     let host = ctx();
     host.set(VDFS_CALLER, VdfsCaller::Manager);
-    host.set_payload(payload).unwrap();
+    host.set_raw(
+        PLUGIN_PAYLOAD_KEY,
+        Arc::new(serde_json::to_value(body).unwrap()),
+    );
     host
 }
 
-/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `action_call` 助手同通道）。
 async fn vdfs(
     plugin: Arc<SandboxPlugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -41,7 +48,7 @@ async fn vdfs(
     payload: impl IntoPayload,
 ) -> PluginInvokeResponse<PluginPayload> {
     let plugin: Arc<dyn Plugin> = plugin;
-    vdfs_call(&plugin, path, payload, ctx).await
+    action_call(&plugin, path, payload, ctx).await
 }
 
 fn test_plugin() -> Arc<SandboxPlugin> {

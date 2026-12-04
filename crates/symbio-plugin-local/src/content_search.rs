@@ -19,7 +19,7 @@ use std::sync::Arc;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
-    missing_caller, payload_as, port_result, vdfs_call, CapabilityMeta, CapabilityRiskLevel,
+    action_call, missing_caller, payload_as, port_result, CapabilityMeta, CapabilityRiskLevel,
     ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PortExecContext, PortExecutor, PortInput, PortOutcome, VdfsContent,
     VdfsItem,
@@ -43,7 +43,7 @@ fn collect_files<'a>(
     out: &'a mut Vec<String>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let resp = vdfs_call(plugin, dir, vdfs_list::Request::default(), ctx)
+        let resp = action_call(plugin, dir, vdfs_list::Request::default(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
         let nodes = payload_as::<Vec<VdfsItem>>(resp).map_err(|e| format!("列举目录失败: {e}"))?;
@@ -95,7 +95,7 @@ async fn load_ignore(
     } else {
         format!("{dir}/.gitignore")
     };
-    let resp = vdfs_call(plugin, &path, vdfs_read::ACTION_KEY, ctx)
+    let resp = action_call(plugin, &path, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
     let content = payload_as::<VdfsContent>(resp).ok()?;
@@ -356,7 +356,7 @@ impl ContentSearchTool {
             };
 
             // 经作用域插件读取正文；二进制以 b64 返回，解码后同样可搜。
-            let content = match vdfs_call(plugin, &rel, vdfs_read::ACTION_KEY, ctx).await {
+            let content = match action_call(plugin, &rel, vdfs_read::ACTION_KEY, ctx).await {
                 Ok(resp) => match payload_as::<VdfsContent>(resp) {
                     Ok(c) => c,
                     Err(_) => continue,

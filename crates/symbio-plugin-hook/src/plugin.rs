@@ -11,6 +11,7 @@ use super::registry::{HookRegistration, HookRegistry};
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::hooks::HookOutput;
+use symbio_plugin_api::ActionRequest;
 use symbio_plugin_api::HookFireRequest;
 use symbio_plugin_api::SimpleResponse;
 use symbio_plugin_api::PLUGIN_ID_HOOK;
@@ -59,6 +60,26 @@ impl HooksPlugin {
             .with_description("提供事件钩子机制，支持插件间事件订阅与触发")
             .with_version("0.1.0")
             .with_icon(r#"<path d="M12 2v9"/><path d="M12 11a5 5 0 1 0 5 5"/>"#)
+    }
+
+    /// 动作分发：按动作标识分派（`path` 在这两个动词上没有额外语义）。
+    ///
+    /// 未知动作如实报 `NotImplemented`——不落到路径表去猜，也不假装成功。
+    async fn handle_actions(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> PluginInvokeResponse<PluginPayload> {
+        match ctx.payload_key().as_deref() {
+            Some(HookFireRequest::ACTION_KEY) => self.fire(ctx.clone()).await,
+            Some(HookRegistration::ACTION_KEY) => self.handle_register(ctx.clone()).await,
+            _ => Err(PluginError::NotImplemented),
+        }
+    }
+
+    /// `hook.fire`：触发一次命名 hook，回包是执行结果本身。
+    async fn fire(&self, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
+        let resp = self.handle_fire(ctx).await?;
+        Ok(PluginPayload::new(&resp))
     }
 
     async fn handle_fire(
@@ -130,12 +151,15 @@ impl Plugin for HooksPlugin {
             }
         }
 
+        // 统一入口：带动作标识的调用交动作表按标识分派（`hook.fire` 由其它插件经
+        // `action_call` 发起）；不带动作标识按 URI 走路径表，两条入口共用同一段实现。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&ctx).await;
+        }
+
         match path {
             // 触发一次命名 hook（生命周期点调用，插件之间的通用挂钩）。
-            "fire" => {
-                let resp = self.handle_fire(ctx).await?;
-                Ok(PluginPayload::new(&resp))
-            }
+            "fire" => self.fire(ctx).await,
             // 注册一个 hook。
             "register" => self.handle_register(ctx).await,
             // 列出已注册的 hook。

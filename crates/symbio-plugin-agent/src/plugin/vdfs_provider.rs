@@ -1,9 +1,9 @@
 //! 会话地址面的**路由、订阅与共享读值**。
 //!
 //! 职责：
-//! - [`AgentPlugin::handle_vdfs`] 是唯一入口（`route` 在 `payload_key()` 以 `vdfs.`
+//! - [`AgentPlugin::handle_actions`] 是唯一入口（`route` 在 `payload_key()` 以 `vdfs.`
 //!   起头时整体转入）：**先按 `path` 定位资源域，再按动作执行操作**——每个域各有一个
-//!   `*_at` 方法，handle_vdfs 只做路由，不碰任何域内读写。「这个地址归哪个域」的问题
+//!   `*_at` 方法，handle_actions 只做路由，不碰任何域内读写。「这个地址归哪个域」的问题
 //!   只在这一处有答案；域内怎么读写在各自的文件里：
 //!   目录面 [`vdfs_catalog`]、转写面 [`vdfs_messages`]、收件箱面 [`vdfs_inbox`]
 //!   （分文件的判据是「那一段错了谁会红」，各自的模块头写着它红的那一面）；
@@ -213,19 +213,44 @@ pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayloa
 }
 
 impl AgentPlugin {
-    /// vdfs 动作的唯一入口：**先按 `path` 定位资源域，再按动作执行操作**。
+    /// 动作表的唯一入口：**先按 `path` 定位资源域，再按动作执行操作**。
     ///
-    /// `route` 在 `payload_key()` 以 `vdfs.` 起头时整体转入；`path` 是**子树内相对
+    /// `route` 在带动作标识时整体转入；`path` 是**子树内相对
     /// 地址**（`""` = 本插件根，转发方已规范化）。
     ///
     /// 配置文件（`PLUGIN.yml`）是文档不是会话——先判路径再分流操作；其余全部经
     /// [`parse_agent_path`] 定域，各域逻辑在按域分文件的 `*_at` 方法里（见模块头）。
-    pub(crate) async fn handle_vdfs(
-        &self,
+    pub(crate) async fn handle_actions(
+        self: &Arc<Self>,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(path);
+        // 跨插件动作：作用在插件根（成员发现、房间事件通知），没有地址域语义，
+        // 但和资源动作同走这张表——动作标识是唯一的动词来源，不另开入口。
+        match ctx.payload_key().as_deref() {
+            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
+                return Ok(PluginPayload::new(
+                    &crate::group::participants(self, ctx).await?,
+                ));
+            }
+            Some(symbio_plugin_api::chat_notify::ACTION_KEY) => {
+                let notice: symbio_plugin_api::chat_notify::Request = ctx.payload()?;
+                let plugin = self.clone();
+                let ctx = ctx.clone();
+                let room_id = notice.room_id;
+                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
+                return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
+            }
+            Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) => {
+                let notice: symbio_plugin_api::chat_room_deleted::Request = ctx.payload()?;
+                let plugin = self.clone();
+                let room_id = notice.room_id;
+                tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
+                return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
+            }
+            _ => {}
+        }
         let req = action_request(ctx)?;
         // 配置文件优先：`PLUGIN.yml` 是文档，不是会话
         if path == PLUGIN_FILE {

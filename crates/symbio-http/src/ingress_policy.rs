@@ -35,8 +35,19 @@ const MAX_TRACE_ID_BYTES: usize = 200;
 const MAX_AGENT_ID_BYTES: usize = 128;
 
 /// vdfs 调用的**地址段**（信封 route = `vdfs/<地址>`；根调用无地址段）。
-fn vdfs_addr_of(path: &str) -> &str {
-    path.strip_prefix("vdfs/").unwrap_or("")
+/// 这条 route 是不是资源寻址调用：首段 == vdfs 插件的挂载名（`PLUGIN_ID_VDFS`）。
+///
+/// 入口段是部署身份，值只从 owner 取；这里只留一行判定，不写 `"vdfs"` 字面量。
+fn is_resource_route(path: &str) -> bool {
+    path.split('/').next() == Some(symbio_plugin_api::PLUGIN_ID_VDFS)
+}
+
+/// `<入口段>/<地址>` 里的**地址**（只剥入口段与一个分隔符，前导 `/` 与 `..` 留给校验拒绝）。
+fn resource_route_addr(path: &str) -> &str {
+    match path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS) {
+        Some(rest) => rest.strip_prefix('/').unwrap_or(rest),
+        None => path,
+    }
 }
 
 /// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
@@ -147,17 +158,25 @@ pub fn authorize_model_message_at(
 
     // vdfs 调用（route 首段 `vdfs`）按 metadata.action 分流：读动作与会话订阅按
     // 地址域授权，写动作只放行收件箱文本写入。地址在信封 route 上，不在载荷里。
-    if path.split('/').next() == Some("vdfs") {
+    if is_resource_route(&path) {
         match action.as_str() {
             vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
-                let normalized =
-                    authorize_scoped_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
+                let normalized = authorize_scoped_addr(
+                    resource_route_addr(&path),
+                    root,
+                    agent_id,
+                    &message.payload,
+                )?;
                 path = format!("vdfs/{normalized}");
             }
             vdfs_write::Request::ACTION_KEY => {
-                let normalized =
-                    authorize_inbox_addr(vdfs_addr_of(&path), root, agent_id, &message.payload)?;
+                let normalized = authorize_inbox_addr(
+                    resource_route_addr(&path),
+                    root,
+                    agent_id,
+                    &message.payload,
+                )?;
                 path = format!("vdfs/{normalized}");
             }
             _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
@@ -352,7 +371,7 @@ fn has_windows_path_alias(path: &str) -> bool {
 ///
 /// `metadata` 是调用信封的 metadata（动作标识在 `action` 键上，由本函数读取）。
 pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
-    if path.split('/').next() != Some("vdfs") {
+    if !is_resource_route(path) {
         return false;
     }
     let Some(action) = metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str) else {
@@ -361,7 +380,7 @@ pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
     if !MODEL_VDFS_READS.contains(&action) {
         return false;
     }
-    if action == vdfs_read::ACTION_KEY && reads_config_document(vdfs_addr_of(path)) {
+    if action == vdfs_read::ACTION_KEY && reads_config_document(resource_route_addr(path)) {
         return false;
     }
     true

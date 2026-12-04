@@ -74,7 +74,7 @@ fn vctx() -> Arc<dyn PluginInvokeRequest> {
     Arc::new(PluginSimpleRequest::new(None, None))
 }
 
-/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `vdfs_call` 助手同通道）。
+/// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `action_call` 助手同通道）。
 async fn vdfs(
     plugin: &Arc<ChatPlugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -82,7 +82,7 @@ async fn vdfs(
     payload: impl IntoPayload,
 ) -> PluginInvokeResponse<PluginPayload> {
     let plugin: Arc<dyn Plugin> = plugin.clone();
-    vdfs_call(&plugin, path, payload, ctx).await
+    action_call(&plugin, path, payload, ctx).await
 }
 
 async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Value) -> Value {
@@ -167,7 +167,7 @@ impl Plugin for FakeRouter {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 容器根的 vdfs.list（`source_names` 经 `vdfs_call` 发起）：回答资源清单
+        // 容器根的 vdfs.list（`source_names` 经 `action_call` 发起）：回答资源清单
         if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
             return respond(&vec![
                 VdfsItem::new(VdfsNode::dir(

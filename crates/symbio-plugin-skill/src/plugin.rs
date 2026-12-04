@@ -93,7 +93,7 @@ impl SkillPlugin {
             .with_order(4)
             .with_icon(r#"<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>"#)
         // 「根下可新建类型」由挂载点自持（根节点自述里的 `VdfsNode::new_type`，
-        // 见下方 `handle_vdfs` 的 stat 臂）——它是挂载点的动态自述，容器
+        // 见下方 `handle_actions` 的 stat 臂）——它是挂载点的动态自述，容器
         // 合成根节点时发一次 `Stat` 现场取，不进这份同步纯数据
     }
 
@@ -193,7 +193,7 @@ impl SkillPlugin {
 // ==================== VDFS 挂载点（`<根>/skill`） ====================
 //
 // VDFS 是唯一协议、唯一地址空间：列 / 读 / 写 / 删 / 动作的语义都在
-// [`SkillPlugin::handle_vdfs`] 的 route 动作分发里表达（动作标识与负载在 ctx 上，
+// [`SkillPlugin::handle_actions`] 的 route 动作分发里表达（动作标识与负载在 ctx 上，
 // 见 [`ActionRequest`]）。
 //
 // 存储走 `providers::DirVdfs`（一个技能 = 一个目录，主文件
@@ -342,11 +342,11 @@ fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
 }
 
 impl SkillPlugin {
-    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 挂载根），与动作、负载一样来自调用信封；
     /// 各臂与旧 `VdfsProvider::dispatch` 逐分支一致。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -539,10 +539,10 @@ impl Plugin for SkillPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // vdfs 资源调用（动作标记以 `vdfs.` 起头）：挂载点的列 / 读 / 写 / 删 /
-        // 动作全在这里应答
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(path, &ctx).await;
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
+        // 否则按 URI 走本插件的路径表；两种入口不分「资源动作」与「控制动作」。
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(path, &ctx).await;
         }
 
         match path {

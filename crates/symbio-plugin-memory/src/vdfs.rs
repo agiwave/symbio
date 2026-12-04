@@ -79,12 +79,12 @@ async fn workspace_memory_node(store: &MemoryFile) -> VdfsNode {
 }
 
 impl MemoryPlugin {
-    /// route 的 vdfs 动作分发面（`payload_key()` 以 `vdfs.` 起头的调用）。
+    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
     ///
     /// `path` 是**子树内相对地址**（`""` = 插件根），与旧 provider dispatch 的
     /// path 语义一致；动作与负载在 ctx 上（契约请求 / 动作标识，见
     /// [`ActionRequest`]）。各臂与旧 `VdfsProvider::dispatch` 逐分支一致。
-    pub(crate) async fn handle_vdfs(
+    pub(crate) async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,

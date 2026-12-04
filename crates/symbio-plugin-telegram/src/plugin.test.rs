@@ -67,12 +67,12 @@ async fn acknowledge_updates_persists_cursor_and_captured_chat_id() {
 async fn set_chat_id_persists_to_plugin_file() {
     let (_tmp, dir, plugin) = temp_plugin();
 
+    // 控制动词按 URI 寻址：只有路径与请求体，体落通用体桶，不带动作标识。
     let req = PluginSimpleRequest::new(None, None);
-    req.set_payload(TelegramConfig {
-        chat_id: Some("-100".into()),
-        ..Default::default()
-    })
-    .unwrap();
+    req.set_raw(
+        symbio_plugin_api::PLUGIN_PAYLOAD_KEY,
+        Arc::new(json!({ "chat_id": "-100" })),
+    );
 
     plugin
         .clone()

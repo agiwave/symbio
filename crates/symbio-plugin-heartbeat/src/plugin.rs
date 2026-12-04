@@ -146,7 +146,7 @@ impl HeartbeatPlugin {
 
     /// 本作用域的容器（经父引用）。取不到 = 容器已释放 = 本轮无事可做。
     ///
-    /// 对容器的 VDFS 访问走「route + Action」装配（`vdfs_call`），容器不再是
+    /// 对容器的 VDFS 访问走「route + Action」装配（`action_call`），容器不再是
     /// provider。
     pub(crate) fn parent_plugin(&self) -> Option<Arc<dyn Plugin>> {
         self.parent.as_ref().and_then(Weak::upgrade)

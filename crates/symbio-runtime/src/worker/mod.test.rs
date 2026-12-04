@@ -563,12 +563,12 @@ fn supervisor_routes_only_existing_agent_scope() {
 
     let root = symbio_platform::sdk::vdfs::declared_addr_root().expect("declared root");
     // 新信封：vdfs 调用的资源地址随 route 走（`vdfs/<地址>`）
-    let vdfs_call = PluginMessageWire {
+    let action_call = PluginMessageWire {
         metadata: json!({ "path": format!("vdfs/{root}/agent/{agent_id}/inbox") }),
         payload: json!({}),
     };
     assert_eq!(
-        supervisor.agent_for(&vdfs_call).expect("route"),
+        supervisor.agent_for(&action_call).expect("route"),
         Some(agent_id.to_string())
     );
 

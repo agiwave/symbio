@@ -241,15 +241,20 @@ impl ProfilePlugin {
 }
 
 impl ProfilePlugin {
-    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入；各分支自旧
+    /// 动作分发：route 按动作标识转入（`path` 是地址参数）；各分支自旧
     /// `VdfsProvider::dispatch` 原样搬迁，信封换成契约 + `respond` / `respond_empty`。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
         match ctx.payload_key().as_deref() {
+            // 跨插件动作：成员发现。地址是本插件根，动词在动作标识上——和资源动作
+            // 一样走这张表，不再在 route 入口按名字先分流。
+            Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
+                respond(&vec![self.participant(ctx).await?])
+            }
             Some(vdfs_list::Request::ACTION_KEY) => {
                 let items = match path {
                     // 「我的」= 一张资料表：条目本身是表单资源，点一下就能改，
@@ -405,16 +410,12 @@ impl Plugin for ProfilePlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
-        // 跨插件动作：成员发现。地址就是本插件，动词在动作标识上。
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
-            let participant = self.participant(&ctx).await?;
-            return Ok(PluginPayload::new(&vec![participant]));
-        }
-        // 其余带动作标记的都是本插件地址面的动作（vdfs.* 资源动作 + 本插件私有的
-        // profile.avatar_upload 等），统一进 handle_vdfs 按标识分派——未知动作在那里
-        // 报 NotImplemented，不在这里用路径前缀猜（前缀会把非 vdfs 动作挡在外面）。
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）——
+        // 本插件地址面的动作（`vdfs.*`）与私有动作（`profile.avatar_upload`）、
+        // 以及跨插件动作（`participants.list`）都在同一张表里；未知动作在那里
+        // 报 `NotImplemented`，不在这里用路径前缀猜。
         if ctx.payload_key().is_some() {
-            return self.handle_vdfs(path, &ctx).await;
+            return self.handle_actions(path, &ctx).await;
         }
         Err(PluginError::NotFound("[profile] 未知路由".into()))
     }

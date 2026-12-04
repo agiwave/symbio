@@ -166,8 +166,8 @@ impl Plugin for PersonaPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if ctx.payload_key().is_some_and(|k| k.starts_with("vdfs.")) {
-            return self.handle_vdfs(&path, &ctx).await;
+        if ctx.payload_key().is_some() {
+            return self.handle_actions(&path, &ctx).await;
         }
         Err(PluginError::NotFound(format!(
             "persona 无自有协议路由 `{path}`：人格一律经 VDFS 访问（<根>/persona/PLUGIN.yml）"
@@ -206,7 +206,7 @@ impl Plugin for PersonaPlugin {
 
 // ==================== VDFS：配置文档（`<根>/persona/PLUGIN.yml`） ====================
 //
-// 本插件在 VDFS 上的全部内容 = 一个配置文档：四臂 vdfs 动作由下方 `handle_vdfs`
+// 本插件在 VDFS 上的全部内容 = 一个配置文档：四臂 vdfs 动作由下方 `handle_actions`
 // 按 route 动作分发（`vdfs.` 前缀 payload key）。
 
 /// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
@@ -221,7 +221,7 @@ fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsE
 
 impl PersonaPlugin {
     /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各臂与配置挂载点语义一致。
-    async fn handle_vdfs(
+    async fn handle_actions(
         &self,
         path: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,

@@ -30,7 +30,7 @@ impl: done
 
 **无**（权威登记见 [路由参考](../../docs/004-ref/003-ROUTES.md "RE-003-ROUTES") §Plugin_manager 插件）。
 非 vdfs 动作的 `route` 恒 `NotFound`；vdfs 动作（`vdfs.*` 标记）在本插件的
-`handle_vdfs` 里按契约应答。
+`handle_actions` 里按契约应答。
 
 ## 清单 = 各插件的条目 + 界面分区
 

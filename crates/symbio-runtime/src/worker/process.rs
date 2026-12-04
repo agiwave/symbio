@@ -15,8 +15,9 @@ use symbio_platform::sdk::keys::AGENT_ID;
 use symbio_plugin_api::routes::{ROUTE_AGENT_WORKER_READY, ROUTE_EVENT_BUS_SUBSCRIBE};
 use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 use symbio_plugin_api::{
-    port_result, vdfs_call, PortBindings, PortErrorClass, PortExecContext, PortExecutor, PortInput,
-    PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PLUGIN_PATH_KEY, PORT_BINDINGS, VDFS_CALLER,
+    action_call, port_result, PortBindings, PortErrorClass, PortExecContext, PortExecutor,
+    PortInput, PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PLUGIN_PATH_KEY, PORT_BINDINGS,
+    VDFS_CALLER,
 };
 use tokio::io::{stdin, stdout, AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot};
@@ -539,7 +540,7 @@ async fn worker_events(
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     // 根地址：`vdfs` + 根动作（key-only 标记，不给地址）——回包里的 `path` 即根地址。
-    let payload = vdfs_call(root, "vdfs", vdfs_root::ACTION_KEY, &ctx)
+    let payload = action_call(root, "vdfs", vdfs_root::ACTION_KEY, &ctx)
         .await
         .map_err(|error| format!("查询 VDFS 根失败: {error}"))?;
     let root_addr = payload
@@ -558,7 +559,7 @@ async fn worker_events(
     ctx.set(AGENT_ID, worker.agent_id().to_string());
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
     // 订阅会话子树：动作是 key-only 标记，地址在 route 上（`vdfs/<地址>`）。
-    vdfs_call(
+    action_call(
         root,
         &format!("vdfs/{address}"),
         vdfs_watch::ACTION_KEY,

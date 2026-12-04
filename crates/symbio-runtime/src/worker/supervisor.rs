@@ -66,15 +66,25 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_root::ACTION_KEY,
 ];
 
-/// route 的首段是不是 `vdfs`：新调用信封里所有 VDFS 调用的地址都随 route 走
-/// （`vdfs/<地址>`），动作标识在 metadata 的 `action` 键上。
-fn is_vdfs_route(path: &str) -> bool {
-    path.split('/').next() == Some("vdfs")
+/// 这条 route 是不是资源寻址调用：首段 == vdfs 插件的挂载名（`PLUGIN_ID_VDFS`）。
+///
+/// 入口段是部署身份，值只从 owner 取；这里只留一行判定，不写 `"vdfs"` 字面量。
+fn is_resource_route(path: &str) -> bool {
+    path.split('/').next() == Some(symbio_plugin_api::PLUGIN_ID_VDFS)
+}
+
+/// 这条 route 是否**带地址段**（`<入口段>/<地址>`，地址非空）——授权面按「点名读一处」
+/// 收紧时用它，把「换一棵树再列根」挡在外面。
+fn is_resource_addr_route(path: &str) -> bool {
+    is_resource_route(path) && !resource_route_addr(path).is_empty()
 }
 
 /// `vdfs/<地址>` 里的**地址**（展示口径，与旧载荷 `path` 字段同形；根调用无地址段）。
-fn vdfs_addr_of(path: &str) -> &str {
-    path.strip_prefix("vdfs/").unwrap_or("")
+fn resource_route_addr(path: &str) -> &str {
+    match path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS) {
+        Some(rest) => rest.strip_prefix('/').unwrap_or(rest),
+        None => path,
+    }
 }
 
 /// 信封 metadata 上的动作标识（[`PLUGIN_ACTION_KEY`] 标记桶的线上形态）。
@@ -85,8 +95,8 @@ fn action_of(metadata: &Value) -> Option<&str> {
 /// 本次调用的**资源地址**：vdfs 调用的地址随 route 走；非 vdfs 路由保留旧约定，
 /// 从载荷的 `path` 字段兜底。
 fn message_target_addr(route: &str, payload: &Value) -> Option<String> {
-    if is_vdfs_route(route) {
-        return Some(vdfs_addr_of(route).to_string());
+    if is_resource_route(route) {
+        return Some(resource_route_addr(route).to_string());
     }
     payload
         .get("path")
@@ -254,7 +264,7 @@ impl WorkerSupervisor {
         {
             return Ok(None);
         }
-        if is_vdfs_route(path)
+        if is_resource_route(path)
             && action_of(&message.metadata)
                 .is_some_and(|action| CONTROL_PLANE_VDFS_READS.contains(&action))
         {
@@ -503,8 +513,8 @@ fn agent_for_message<'a>(
         .unwrap_or_default();
     // 资源地址：vdfs 调用随 route 走；非 vdfs 路由从载荷 `path` 兜底。
     // 两种形态都借用自 message，`agent_id` 因此可以带 'a 出函数。
-    let addr = if is_vdfs_route(route) {
-        vdfs_addr_of(route)
+    let addr = if is_resource_route(route) {
+        resource_route_addr(route)
     } else {
         message
             .payload
@@ -520,7 +530,7 @@ fn agent_for_message<'a>(
             symbio_platform::kernel::vdfs::vdfs_normalize_path(addr)
                 == symbio_platform::kernel::vdfs::vdfs_normalize_path(&expected)
         });
-        let creating = is_vdfs_route(route)
+        let creating = is_resource_route(route)
             && action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
             && message
                 .payload
@@ -605,7 +615,7 @@ fn agent_node_in(addr: &str) -> bool {
 /// 生命周期处理必须先拆 worker 树，再走控制面删除；动作标识直接是删除本身，
 /// 不再从通用信封的载荷里猜。
 fn is_agent_delete(route: &str, metadata: &Value, _payload: &Value) -> bool {
-    is_vdfs_route(route) && action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
+    is_resource_route(route) && action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
 }
 
 impl WorkerSupervisor {
@@ -789,12 +799,12 @@ async fn start_subagent(
     // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点）或 agent 自己的
     // 启动类动作——route 首段 `vdfs` + metadata 动作标识。
     let action = action_of(&message.metadata).unwrap_or_default();
-    if !(is_vdfs_route(route)
+    if !(is_resource_addr_route(route)
         && (action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent.")))
     {
         return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
     }
-    if agent_path_in(vdfs_addr_of(route)) != Some(child_agent_id) {
+    if agent_path_in(resource_route_addr(route)) != Some(child_agent_id) {
         return Err("子会话启动地址的会话归属不一致".to_string());
     }
     if message

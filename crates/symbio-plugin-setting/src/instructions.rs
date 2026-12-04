@@ -31,7 +31,7 @@
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
-    payload_as, vdfs_call, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContent,
+    action_call, payload_as, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, VdfsContent,
     AGENT_VDFS, WORKSPACE_VDFS,
 };
 
@@ -54,7 +54,7 @@ async fn read_instructions(
     file_name: &str,
 ) -> Option<String> {
     let plugin = plugin?;
-    let resp = vdfs_call(&plugin, file_name, vdfs_read::ACTION_KEY, ctx)
+    let resp = action_call(&plugin, file_name, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
     let content = payload_as::<VdfsContent>(resp).ok()?;
