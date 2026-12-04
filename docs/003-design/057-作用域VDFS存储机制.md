@@ -30,9 +30,9 @@ deps: []
 
 地址里的插件段是**部署身份**（`PLUGIN_ID_AGENT`）：只有部署层认得它，机制层不认识（`V-003`：平台 sdk 模块不得依赖 deploy 模块）。
 
-- 地址只在 `providers::agent::agent_uri` 一处拼装；`sdk` 侧只做两件事——把宿主给的地址装进 `AGENT_KEY`、按**形状**从地址里取段（方案前缀 + 插件段后的第一段），不比对段名。
-- 入站请求的线路 `metadata` 只声明会话地址（`agent_uri`，`<方案>://agent/<名>`），展开成会话作用域是宿主边界的事（`adopt_inbound_agent`），不写在请求装配的内核里——那一层既不该认识会话键，也不该认识部署身份。
-- id 与地址的**互转同住** `providers::agent`（`agent_uri` / `agent_id_of` / `validate_agent_id` / `validate_agent_uri`）。它不在平台的 `sdk::keys`：那一域收的是**语义通用**的键，「值类型是 `String`」不等于「每个插件都该认识这个名词」。线上只有地址；id 只在插件内部与存储目录名上存在，反向映射只供部署层落目录。
+- 地址只在 `providers::agent::agent_adr` 一处拼装；`sdk` 侧只做两件事——把宿主给的地址装进 `AGENT_KEY`、按**形状**从地址里取段（方案前缀 + 插件段后的第一段），不比对段名。
+- 入站请求的线路 `metadata` 只声明会话地址（`agent_adr`，`<方案>://agent/<名>`），展开成会话作用域是宿主边界的事（`adopt_inbound_agent`），不写在请求装配的内核里——那一层既不该认识会话键，也不该认识部署身份。
+- id 与地址的**互转同住** `providers::agent`（`agent_adr` / `agent_id_of` / `validate_agent_id` / `validate_agent_adr`）。它不在平台的 `sdk::keys`：那一域收的是**语义通用**的键，「值类型是 `String`」不等于「每个插件都该认识这个名词」。线上只有地址；id 只在插件内部与存储目录名上存在，反向映射只供部署层落目录。
 - 注入只有一条通道：`attach_scope_providers`（全量：地址 + 视图）、`attach_round_providers`（开轮：保留已有地址，只重挂工作区）、`attach_agent_identity`（只要身份：地址 + 空视图）。消费方不自己拼存储形态，否则形态各写一份必然漂移。
 
 ## 身份与存储分家
@@ -71,7 +71,7 @@ deps: []
 ## 实现入口
 
 - 会话键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`）。
-- agent 域的身份面：`crates/symbio-providers/src/agent.rs`（`AGENT_URI_FIELD` / `agent_uri` / `agent_id_of` / `validate_agent_uri` / `attach_agent_identity` / `adopt_inbound_agent`）。
+- agent 域的身份面：`crates/symbio-providers/src/agent.rs`（`AGENT_ADR_FIELD` / `agent_adr` / `agent_id_of` / `validate_agent_adr` / `attach_agent_identity` / `adopt_inbound_agent`）。
 - 存储注入口：`crates/symbio-providers/src/vdfs_service/scope.rs`（`attach_scope_providers` / `attach_round_providers`）。
 - 磁盘实现：`crates/symbio-providers/src/vdfs_service/scope.rs`（`ScopeDirVdfs` / `AgentHomeVdfs`）。
 - 会话开轮重挂：`crates/symbio-plugin-agent/src/plugin/round.rs`。
