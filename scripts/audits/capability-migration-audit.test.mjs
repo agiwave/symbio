@@ -688,6 +688,26 @@ test('capabilityNameHits：通用枚举声明不放行其它插件映射', () =>
   assert.match(hits[0].line, /compose/)
 })
 
+test('capabilityNameHits：多行 pub use 的续行是接线，不算能力定制', () => {
+  const file = {
+    path: 'crates/symbio-plugin-api/src/lib.rs',
+    added: [
+      'pub use symbio_platform::contract::{',
+      '    action, chat_notify, chat_progress, chat_room, chat_room_deleted, chat_send, participants_list,',
+      '};',
+    ],
+  }
+  assert.deepEqual(capabilityNameHits(file, ['chat'], ['chat_send']), [])
+})
+
+test('capabilityNameHits：真正的分支行仍按工具名判红', () => {
+  const file = {
+    path: CORE,
+    added: ['    if kind == chat_send {'],
+  }
+  assert.equal(capabilityNameHits(file, [], ['chat_send']).length, 1)
+})
+
 test('supplementErrors：注释里提到插件 id 与工具名 ⇒ 绿（判的是代码）', () => {
   assert.deepEqual(
     supp('feat: 端口\n\nCore-Change: EX-007 共享类型只能住机制层', [

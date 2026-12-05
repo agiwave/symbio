@@ -593,6 +593,10 @@ export function capabilityNameHits(file, ids = [], toolNames = []) {
   for (const [i, raw] of file.added.entries()) {
     if (!raw.trim()) continue
     const code = addedCode[i]
+    // 多行 `pub use { … }` 的续行没有 `use` 关键字，`USE_ONLY_LINE` 认不出；但口径写明
+    // 「`use` 行（含 `pub use` 转发）两边都不计」。不豁免续行，给共享模块加一个名字就会
+    // 让整条清单被判成「为某条能力定制」——判的是接线，不是通道。
+    if (USE_LIST_CONTINUATION.test(code)) continue
     // VdfsCaller 是通用调用主体；其 string 映射是类型的序列化，
     // 不按 plugin id 选择能力。只豁免这两个已声明枚举变体的纯映射行。
     if (
@@ -625,6 +629,16 @@ export function capabilityNameHits(file, ids = [], toolNames = []) {
 
 /** 一整行只有一个字符串字面量（可带尾逗号 / 分号）：属于署名或数据，不是判据。 */
 const BARE_LITERAL_LINE = /^\s*"[^"]*"\s*[,;]?\s*$/
+
+/**
+ * 多行 `use` 清单的续行：整行只有（可带 `::` 与 `{}` 嵌套的）路径段与逗号。
+ *
+ * 续行没有 `use` 关键字，单行判据 `USE_ONLY_LINE` 与 `isMechanismLine` 都认不出它；
+ * 但本判据的口径是「`use` 行（含 `pub use` 转发）两边都不计」——清单里加一个共享名
+ * 是接线，不是为某条能力定制通道。声明、分支、常量赋值等其它形态照旧判。
+ */
+const USE_LIST_CONTINUATION =
+  /^\s*[A-Za-z_][\w:]*(?:\s*::\s*\{[^{}]*\})?(?:\s*,\s*[A-Za-z_][\w:]*(?:\s*::\s*\{[^{}]*\})?)*\s*,?\s*$/
 
 /**
  * 一整行只有一条 `use`（含 `pub use` 转发）：删除符号时 import 行被重写、搬走实现时
