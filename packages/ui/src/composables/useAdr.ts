@@ -68,6 +68,7 @@ import {
   adrAccessOf,
   adrBase,
   adrJoin,
+  adrNodeViewOf,
   adrParent,
   type AdrActionEffect,
   type AdrChange,
@@ -77,7 +78,7 @@ import {
   type AdrNode,
   type AdrTreeNode,
 } from '@/schemas/adr'
-import { adrRoot } from '@/schemas/adrRoot'
+import { adrRoot, isUnderAdrRoot } from '@/schemas/adrRoot'
 import {
   isFormRenderer,
   isTextualRenderer,
@@ -1102,9 +1103,15 @@ export function useAdr(opts: UseAdrOptions) {
           // 拿请求地址拼 id 会永远对不上，于是「新建会话并首条消息」就在刷新后
           // 掉进「未能在列表中定位目标」——列表里明明已经有那一项。
           // 以 list 回执同源的 `cwdAddr` 为准；请求地址与末段名只作兜底。
+          //
+          // `id` 的契约是**相对当前目录的名字**，`address` 才是完整地址。地址落进
+          // `id` 槽位（调用方手上只有回执给的完整地址时最容易发生）不能变成一次
+          // 静默错配：它的形状已经说明它是地址——按地址走，与 `address` 同一条判据。
+          // 这条判据只做**形状**判断（落在根下），不猜名字、也不反推挂载空间。
           const id = effect.id
-          const candidates = effect.address
-            ? [effect.address]
+          const address = effect.address ?? (id && isUnderAdrRoot(id) ? id : undefined)
+          const candidates = address
+            ? [address]
             : id
               ? [
                   ...(cwdAddr.value ? [adrJoin(cwdAddr.value, id)] : []),
@@ -1113,9 +1120,9 @@ export function useAdr(opts: UseAdrOptions) {
               : []
           const target =
             candidates
-              .map((address) => items.value.find((n) => n.path === address))
+              .map((addr) => items.value.find((n) => n.path === addr))
               .find((n) => n != null) ??
-            (id ? items.value.find((n) => adrBase(n.path) === id) : undefined)
+            (id && !address ? items.value.find((n) => adrBase(n.path) === id) : undefined)
           if (target) {
             await select(target)
           } else if (candidates.length) {
@@ -1385,6 +1392,39 @@ export function useAdr(opts: UseAdrOptions) {
     scheduleRefresh()
   }
 
+  /**
+   * 就地收敛一条**全量节点视图**（`AdrNode` 载荷）；返回是否命中当前视图里的项。
+   *
+   * 视图由后端在变更那一刻从权威源构造（与 `list` / `stat` 同一个构造点），是幂等
+   * 的全量副本——「零回读」就是它存在的全部意义（DE-105 §3.2）。因此这里**不重拉
+   * 目录**，只把节点自述换掉；中栏卡片的状态点、选中项的访问位都随它立刻更新。
+   *
+   * 与列表项做**浅合并**（视图字段优先）而不是整体替换：视图只声明它负责的那些
+   * 自述字段，列表额外挂了呈现用的字段（如 `schema`，由清单分发补上）。整体替换
+   * 会把 `schema` 抹掉——详情页的选项栏随即变空，而这类丢失不报错、只在界面上
+   * 静默少一块。
+   *
+   * 只认**视图里已有的项**：没见过的地址不在这里凭空插入（条目集合的增删归
+   * `refresh`，视图不带「这是新增」这类语义），由调用方回读。
+   */
+  function applyNodeView(path: string, view: AdrNode): boolean {
+    const index = items.value.findIndex((n) => n.path === path)
+    if (index >= 0) {
+      const next = items.value.slice()
+      next[index] = { ...items.value[index], ...view, path }
+      items.value = next
+    }
+    const treeNode = treeMode.value ? findTreeNode(treeNodes.value, path) : null
+    if (treeNode) treeNode.item = { ...treeNode.item, ...view, path }
+    // 选中项与列表项是同一份节点自述的两个读点：视图落地后两边不能各说一套
+    // （详情页的访问位 / 状态都从它读）。
+    const sel = selectedNode.value
+    if (sel && !isAdrDraft(sel) && sel.path === path) {
+      selectedNode.value = { ...sel, ...view, path }
+    }
+    return index >= 0 || treeNode != null
+  }
+
   /** 数据变更回调（路径过滤在 handler 内，订阅恒定一条） */
   function onChange(change: AdrChange) {
     const data = change.data as { delta?: unknown; content?: unknown } | null | undefined
@@ -1406,8 +1446,18 @@ export function useAdr(opts: UseAdrOptions) {
       return
     }
 
-    // ③ 其余变更（资源信号 / 只有状态的消息帧）：只有真的影响本目录的条目集合
-    //    才重拉。
+    // ③ 全量节点视图（会话运行态 / 结局 / 标题 / 计数）：按地址**就地收敛**，零回读。
+    //    这里不能退化成「重拉当前目录」：清单由控制面读**持久事实**作答，而
+    //    `working` 是执行侧的进程局部量、不落事实（DE-105 §3.3）——重拉只会把
+    //    「运行中」读回「空闲」，于是列表状态要等到本轮收尾写了事实才动一次。
+    //    视图没命中当前视图里的项（新增出来的条目）才回读，与带正文的帧同一条规矩。
+    const view = adrNodeViewOf(change.data)
+    if (view) {
+      if (!applyNodeView(change.path, view)) refreshIfUnknownChild(change.path)
+      return
+    }
+
+    // ④ 其余变更（无载荷资源信号）：只有真的影响本目录的条目集合才重拉。
     if (affects(cwd.value, change.path)) scheduleRefresh()
     else scheduleTreeRefresh(change.path)
     // 左栏数据源那一层（子目录增删）→ 导航跟着变

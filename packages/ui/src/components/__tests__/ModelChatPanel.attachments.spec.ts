@@ -297,7 +297,10 @@ describe('ModelChatPanel 附件生命周期', () => {
 describe('Agent 懒创建附件所有权', () => {
   it('创建成功即转移给邮箱，草稿卸载不得 revoke', async () => {
     const store = useAgentsStore()
-    const create = vi.spyOn(store, 'createAgentWithFirstMessage').mockResolvedValue('s9')
+    // 地址形态按本文件的锚点方言（`panel()` 同样用 `@vfs/agent/<名>`）：这里只关心
+    // 「回执给的地址被原样交回动作」，不关心根叫什么。
+    const created = '@vfs/agent/s9'
+    const create = vi.spyOn(store, 'createAgentWithFirstMessage').mockResolvedValue(created)
     draft()
     await attachImage('first.png')
 
@@ -307,9 +310,11 @@ describe('Agent 懒创建附件所有权', () => {
       text: '',
       images: [expect.objectContaining({ thumbnailUrl: 'blob:panel-1' })],
     }))
+    // 落点用 `address`（完整地址）而不是 `id`（相对名字）：回执给的就是可路由
+    // 地址，塞进 `id` 槽位会让页面拼出对不上的路径（新建后停在「未能定位」）。
     expect(w!.emitted('effect')).toEqual([
       [{ kind: 'refresh-list' }],
-      [{ kind: 'select', id: 's9' }],
+      [{ kind: 'select', address: created }],
     ])
     expect(revokeSpy).not.toHaveBeenCalled()
 

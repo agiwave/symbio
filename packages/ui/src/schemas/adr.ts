@@ -594,6 +594,29 @@ export interface AdrChange {
   data?: unknown
 }
 
+/**
+ * 从变更载荷里读出**全量节点视图**（`AdrNode`）；不是节点视图 ⇒ `null`。
+ *
+ * 判据是**形状**，不是路径也不是动作：节点视图必须有 `name` / `kind` / `status` /
+ * `access` 四个自述字段，而消息帧（`ChatNode`）没有 `name` / `kind` / `access`。
+ * 这与信封「没有操作枚举、语义全在 `data` 的字段上」是同一条纪律——消费端按形状
+ * 落地，不从帧的来路推断它是什么。
+ *
+ * 为什么值得单独成一个判据：视图是后端在**变更那一刻**从权威源构造的幂等副本
+ * （与 `list` / `stat` 同一构造点），消费端据它**零回读**收敛。会话运行态尤其
+ * 只能这么读——`working` 是执行侧的进程局部量、不落事实，回读 `list` / `stat`
+ * 只会读到「空闲」（见 DE-105 §3.3）。
+ */
+export function adrNodeViewOf(data: unknown): AdrNode | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const node = data as Record<string, unknown>
+  if (typeof node.name !== 'string') return null
+  if (typeof node.kind !== 'string') return null
+  if (typeof node.status !== 'string') return null
+  if (typeof node.access !== 'string') return null
+  return data as AdrNode
+}
+
 /** 字段级校验错误（provider 自持校验的产物） */
 export interface AdrFieldError {
   field: string

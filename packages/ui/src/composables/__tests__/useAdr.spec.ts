@@ -1247,6 +1247,111 @@ describe('useAdr 后续动作 select：请求地址与回执地址不同族', ()
     expect(api.selectedNode.value?.path).toBe(created.path)
     wrapper.unmount()
   })
+
+  it('地址落进 `id` 槽位时按地址定位（不得拿当前目录去拼一个地址）', async () => {
+    // 新建会话的回执给的是**完整地址**（`vdfs/write` 的 `adr`）。调用方把它塞进
+    // `id`（契约上是「相对当前目录的名字」）时，旧实现会拼出
+    // `<cwd>/<完整地址>` 这种永远对不上的路径，于是新建完停在
+    // 「已执行，但未能在列表中定位目标」——列表里明明已经有那一项。
+    const ADDR = '@vfs/agent'
+    const created: AdrItem = {
+      path: `${ADDR}/s9`,
+      name: 's9',
+      title: '智能体 · s9',
+      kind: 'agent',
+      status: 'active',
+      access: 'rw',
+      ext: 'agent',
+    }
+    mocks.listAdr.mockResolvedValue({
+      path: ADDR,
+      node: {
+        path: ADDR,
+        name: 'agent',
+        title: '智能体',
+        kind: 'dir',
+        status: 'active',
+        access: 'l',
+      },
+      items: [created],
+    })
+    const { api, wrapper } = mountHost(ADDR)
+    await settle()
+
+    await api.applyEffects([{ kind: 'refresh-list' }, { kind: 'select', id: created.path }])
+    await settle()
+
+    expect(api.selectedNode.value?.path).toBe(created.path)
+    wrapper.unmount()
+  })
+})
+
+describe('useAdr 节点视图就地收敛（会话运行态）', () => {
+  const AGENT_DIR = '@vfs/agent'
+
+  function agentItem(status: string): AdrItem {
+    return {
+      path: `${AGENT_DIR}/s1`,
+      name: 's1',
+      title: '智能体 · s1',
+      kind: 'agent',
+      status,
+      access: 'rw',
+      ext: 'agent',
+      // 清单分发补上的呈现字段：视图里没有它，就地收敛不得把它抹掉
+      schema: { binding: 'option', sections: [] },
+    }
+  }
+
+  it('运行态帧按地址就地落地：状态立刻变「进行中」，且**不重拉**目录', async () => {
+    mocks.listAdr.mockResolvedValue({
+      path: AGENT_DIR,
+      node: { path: AGENT_DIR, name: 'agent', title: '智能体', kind: 'dir', status: 'active', access: 'l' },
+      items: [agentItem('active')],
+    })
+    const { api, wrapper } = mountHost(AGENT_DIR)
+    await settle()
+    const listCallsAfterMount = mocks.listAdr.mock.calls.length
+
+    emitChange({
+      path: `${AGENT_DIR}/s1`,
+      data: { name: 's1', title: '智能体 · s1', kind: 'agent', status: 'working', access: 'rw', ext: 'agent' },
+    })
+    await settle()
+
+    expect(api.items.value[0].status).toBe('working')
+    // 重拉在这里**不是等价替代**：清单读的是持久事实，`working` 不落事实——
+    // 重拉只会把「运行中」读回「空闲」，列表状态于是要等收尾才动一次。
+    expect(mocks.listAdr.mock.calls.length, '节点视图不得触发目录重拉').toBe(listCallsAfterMount)
+    // 视图只声明它负责的自述字段，清单额外挂的呈现字段不能被整体替换抹掉
+    expect(api.items.value[0].schema, '清单补上的 schema 不得丢失').toEqual({
+      binding: 'option',
+      sections: [],
+    })
+    wrapper.unmount()
+  })
+
+  it('收尾帧同样就地收敛（回到空闲），并同步选中项的同一份自述', async () => {
+    mocks.listAdr.mockResolvedValue({
+      path: AGENT_DIR,
+      node: { path: AGENT_DIR, name: 'agent', title: '智能体', kind: 'dir', status: 'active', access: 'l' },
+      items: [agentItem('working')],
+    })
+    const { api, wrapper } = mountHost(AGENT_DIR)
+    await settle()
+    await api.select(api.items.value[0])
+    await settle()
+
+    emitChange({
+      path: `${AGENT_DIR}/s1`,
+      data: { name: 's1', title: '智能体 · s1', kind: 'agent', status: 'active', access: 'rw', outcome: 'completed' },
+    })
+    await settle()
+
+    expect(api.items.value[0].status).toBe('active')
+    expect(api.selectedNode.value?.status, '选中项与列表项是同一份自述').toBe('active')
+    wrapper.unmount()
+  })
 })
 
 /**

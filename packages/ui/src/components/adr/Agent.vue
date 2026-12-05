@@ -202,7 +202,8 @@ watch(
  *   缓冲产出；workdir 缺省回退最近使用目录由 store 兜底），同时把首条消息排进
  *   邮箱——**建会话与排队是一个原子操作**（`createAgentWithFirstMessage`），
  *   否则「队列项的 id === 新建出来的 id」这条不变式就得由调用方用局部变量维持；
- * - emit('created', id) 让工作台刷新清单并立即选中新会话；
+ * - 交回两条后续动作（`refresh-list` → `select` 新会话的**完整地址**）让工作台
+ *   刷新清单并立即选中；落点用 `address`，因为回执给的就是可路由地址；
  * - 本组件卸载 → 新选中项的 ChatMainPanel/ModelChatPanel 挂载 →
  *   消费排队消息（按 id 匹配）→ 发出首条消息，完成闭环。
  */
@@ -233,8 +234,13 @@ async function onSendFirst() {
       // 创建完成是渲染器自己知道的事：交回两个**后续动作**（刷新清单 → 选中
       // 新会话），由页面层与后端 effects 走同一个执行入口。没有 `created` 这类
       // 业务事件——落点只由动作序列表达。
+      //
+      // 落点用 `address`（完整地址）而不是 `id`（相对当前目录的名字）：回执给的
+      // `agentAdr` 本来就是**可路由的完整地址**，`id` 槽位只接受目录内的名字。
+      // 把地址塞进 `id` 会让页面按「当前目录 + 名字」拼出一个永远对不上的路径，
+      // 于是新建完停在「已执行，但未能在列表中定位目标」——列表里明明已经有它。
       emit('effect', { kind: 'refresh-list' })
-      emit('effect', { kind: 'select', id })
+      emit('effect', { kind: 'select', address: id })
     }
   } catch (e) {
     // 创建失败（后端没落库）→ 必须说出来，否则「点了没反应」；草稿内容原样保留，可重试。

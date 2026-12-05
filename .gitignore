@@ -14,6 +14,7 @@ symbio/embedding/
 .playwright-cli/
 tmp/
 .tmp/
+.workbuddy-ai/
 
 # Build outputs
 dist/
