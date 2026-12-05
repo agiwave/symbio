@@ -19,7 +19,7 @@
 <template>
   <Workbench
     :rail-items="navItems"
-    :title="title"
+    :title="addressBroken ? '地址无法打开' : title"
     :has-list-content="filteredItems.length > 0 || (treeMode && treeNodes.length > 0)"
     :has-detail="hasDetail"
     :has-draft="isDraftSelected"
@@ -244,6 +244,15 @@
         <!-- 深链指向的条目没找到时，占位符必须给出理由：否则「← 选择一个资源」
              读起来像是用户自己没选，而不是地址里的那一项失效了。 -->
         <p v-if="focusNotice" class="placeholder-notice">{{ focusNotice }}</p>
+        <!-- 绑定地址整份读不出来：左栏这会儿恰好没有导航项，「从左侧选择一项」
+             会把用户留在死胡同（失效书签 / 已被删除的地址）。给一句实话和一个出口。 -->
+        <template v-else-if="addressBroken">
+          <p class="placeholder-title">这个地址打不开</p>
+          <p class="placeholder-hint">它可能已被删除或移动，左侧暂时没有可导航的目录。</p>
+          <button class="empty-action primary" type="button" @click="emit('open', adrRoot())">
+            回到首页
+          </button>
+        </template>
         <!-- 常态空态：不只说「没选」，还告诉用户「怎么选」和「还能怎么找」。
              右侧空白是三栏里面积最大的一块，只放一句小字既浪费也让人不知道下一步。 -->
         <template v-else>
@@ -374,6 +383,7 @@ const {
   cwdNode,
   cwdAddr,
   title,
+  addressBroken,
   items,
   treeMode,
   treeNodes,

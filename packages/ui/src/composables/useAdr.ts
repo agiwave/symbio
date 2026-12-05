@@ -245,6 +245,18 @@ export function useAdr(opts: UseAdrOptions) {
   /** 页标题 = 当前目录节点的标题（列表加载后即为当前目录的自述） */
   const title = computed(() => cwdNode.value?.title || cwdNode.value?.name || '资源')
 
+  /**
+   * 绑定地址**本身**读不出来（不是「目录里没有条目」）。
+   *
+   * 与 `loadError` 的区别很要紧：目录里有条目时某次刷新失败，仍是可重试的
+   * 临时故障，用户手上有导航与选中项；整份 list 失败且一条都没有时，用户
+   * 看到的是「一个空左栏 + 从左侧选择一项」——左栏恰恰什么都没有，右栏那句
+   * 提示于是成了死胡同。失效书签 / 被删地址就落在这里，页面必须给出出口。
+   */
+  const addressBroken = computed(
+    () => Boolean(loadError.value) && items.value.length === 0 && !loading.value,
+  )
+
   // ==================== 目录内容 ====================
   /** 中栏条目 = 地址 + 节点；`cwdNode` 是**目录自身的自述**（纯节点，不带地址） */
   const items = ref<AdrItem[]>([])
@@ -1021,9 +1033,24 @@ export function useAdr(opts: UseAdrOptions) {
    * 「保存一项已有资源」是同一个动作（同一条 `vdfs/write`），差别只有
    * 目标地址与 `create` 意图（目录自身没有可覆盖的目标，必须带 create）。
    *
-   * 写完落到 provider 在响应里给出的**新名字**上（`AdrWriteResponse.name`；
-   * 只有匿名写才有它）——新建的落点是刚建出来的那一项，而不是那张已经失效的草稿。
+   * 写完落到回执指出的那一项上——新建的落点是刚建出来的条目，而不是那张已经
+   * 失效的草稿。落点判据见 `createdItemOf`（两条新建路径共用，不许各写一份）。
    */
+  /** 新建回执 → 刚建出来的条目：**地址优先**，名字兜底。
+   *
+   * 访问层保证 `vdfs.write` 回执带 `adr`（provider 没给就由「目录 + 名字」补出），
+   * 而 `name` 可能为空（dir 型新建只回 `adr`）；provider 归一化名字时两者还可能
+   * 不同。只按名字找会让「已新建，但未能在列表中定位」在表单族与直接新建族
+   * 重演——与会话族那个「把地址塞进 id」的缺陷是同一类落点错配：回执给了可
+   * 路由地址，消费端却拿它去猜。
+   */
+  function createdItemOf(resp: { adr?: string; name?: string }): AdrItem | undefined {
+    return (
+      (resp.adr ? items.value.find((n) => n.path === resp.adr) : undefined) ??
+      (resp.name ? items.value.find((n) => n.name === resp.name) : undefined)
+    )
+  }
+
   async function write(payload: Record<string, unknown> | string): Promise<boolean> {
     // 详情未读到时禁止写入 / 动作：不能让旧快照或空模型被保存到真实节点上。
     if (saving.value || actionBusy.value || loadingDetail.value || detailLoadError.value) return false
@@ -1042,10 +1069,8 @@ export function useAdr(opts: UseAdrOptions) {
       if (!draft) {
         await select(node)
       } else {
-        // 新建：选中 provider 建出来的那一项。回执只给**名字**（匿名写由 provider
-        // 生成），地址由「当前目录 + 名字」构成——但中栏刚重载过，按名字找回即可
-        // （名字是目录内的路径段，唯一）。
-        const created = items.value.find((n) => n.name === resp.name)
+        // 新建：选中 provider 建出来的那一项（判据与「直接新建」同一处实现）
+        const created = createdItemOf(resp)
         if (created) {
           await select(created)
         } else {
@@ -1308,7 +1333,7 @@ export function useAdr(opts: UseAdrOptions) {
     try {
       const resp = await writeAdr(cwd.value, '{}', { create: true })
       await refresh()
-      const created = items.value.find((n) => n.name === resp.name)
+      const created = createdItemOf(resp)
       if (created) {
         await select(created)
       } else {
@@ -1516,6 +1541,8 @@ export function useAdr(opts: UseAdrOptions) {
     // 目录
     cwd,
     title,
+    /** 绑定地址整份读不出来（失效书签 / 已被删除的目录）——页面据此给出出口。 */
+    addressBroken,
     cwdNode,
     /** `cwdNode` 对应的地址（换目录后到新自述回来之前会与 `cwd` 不一致） */
     cwdAddr,

@@ -56,6 +56,7 @@ import DetailShell from '../DetailShell.vue'
 import { dispatchHotkeys } from '@/composables/useHotkeys'
 import { registerAdrRenderer, type AdrRenderer } from '@/registry/adrTypes'
 import type { DetailAction, AdrItem, AdrNewType, AdrNode, AdrTreeNode } from '@/schemas/adr'
+import { adrRoot } from '@/schemas/adrRoot'
 import { NEW_RESOURCE_EVENT } from '@/utils/newResource'
 
 /**
@@ -178,7 +179,9 @@ function installStub(
     loading?: boolean
     /** 深链到达态尚未由用户主动解除 */
     pinnedAtAddr?: boolean
-    /** 详情读取态与两类独立错误 */
+    /** 绑定地址整份读不出来（失效书签 / 已删除的地址） */
+  addressBroken?: boolean
+  /** 详情读取态与两类独立错误 */
     loadingDetail?: boolean
     detailLoadError?: string
     detailError?: string
@@ -238,6 +241,7 @@ function installStub(
     // 自述对应的地址（真实现里 `cwdAddr === cwd` 才说明自述已经跟上当前目录）
     cwdAddr: computed(() => cwdAddr.value),
     title: computed(() => '资源'),
+    addressBroken: ref(opts.addressBroken ?? false),
     items,
     treeMode: ref(opts.treeMode ?? false),
     treeNodes,
@@ -1491,6 +1495,22 @@ describe('AdrWorkbench 渲染器 effect 顺序', () => {
     await Promise.resolve()
 
     expect(seen).toEqual(['start:refresh-list', 'done:refresh-list', 'start:select'])
+    w.unmount()
+  })
+})
+
+
+describe('AdrWorkbench 失效地址出口', () => {
+  it('绑定地址整份读不出来 ⇒ 占位符给实话与回家入口，而不是「从左侧选择一项」', async () => {
+    installStub({ addressBroken: true })
+    const w = bench()
+    expect(w.text()).toContain('这个地址打不开')
+    expect(w.text()).not.toContain('从左侧选择一项')
+
+    const home = w.findAll('button').find((b) => b.text().trim() === '回到首页')
+    expect(home).toBeTruthy()
+    await home!.trigger('click')
+    expect(w.emitted('open')?.[0]).toEqual([adrRoot()])
     w.unmount()
   })
 })

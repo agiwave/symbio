@@ -2223,3 +2223,108 @@ describe('cwdAddr：目录自述的来源地址', () => {
     wrapper.unmount()
   })
 })
+
+describe('useAdr 新建落点与失效地址（表单族同类问题）', () => {
+  it('新建回执只给 adr 时按完整地址定位（不再只按名字找）', async () => {
+    const created: AdrItem = {
+      path: '@vfs/skill/pdf-extract',
+      name: 'pdf-extract',
+      title: 'PDF 提取',
+      kind: 'file',
+      status: '',
+      access: 'rw',
+    }
+    // 第一次 list = 进目录（空），写完 refresh = 已含新条目
+    mocks.listAdr
+      .mockResolvedValueOnce({
+        path: '@vfs/skill',
+        node: {
+          ...msgNode('__dir'),
+          access: 'l',
+          ext: undefined,
+          new_type: { ext: 'skill', title: '技能', direct: true },
+        },
+        items: [],
+      })
+      .mockResolvedValue({
+        path: '@vfs/skill',
+        node: {
+          ...msgNode('__dir'),
+          access: 'l',
+          ext: undefined,
+          new_type: { ext: 'skill', title: '技能', direct: true },
+        },
+        items: [created],
+      })
+    const { api, wrapper } = mountHost('@vfs/skill')
+    await settle()
+
+    // 访问层保证 write 回执带 adr；dir 型新建的 name 可能为空
+    mocks.writeAdr.mockResolvedValue({ adr: created.path, created: true })
+    await api.startNew()
+    await settle()
+
+    expect(api.selectedNode.value?.path, '回执给的是可路由地址，按地址落点').toBe(created.path)
+    wrapper.unmount()
+  })
+
+  it('草稿保存的落点同样按回执 adr 定位（两条新建路径同一判据）', async () => {
+    const created: AdrItem = {
+      path: '@vfs/skill/new-from-draft',
+      name: 'new-from-draft',
+      title: '新技能',
+      kind: 'file',
+      status: '',
+      access: 'rw',
+    }
+    const dir = {
+      path: '@vfs/skill',
+      node: {
+        ...msgNode('__dir'),
+        access: 'l',
+        ext: undefined,
+        new_type: { ext: 'skill', title: '技能' },
+      },
+      items: [created],
+    }
+    mocks.listAdr.mockResolvedValue(dir)
+    const { api, wrapper } = mountHost('@vfs/skill')
+    await settle()
+    await api.startNew()
+    await settle()
+
+    mocks.writeAdr.mockResolvedValue({ adr: created.path, created: true })
+    await api.saveFields({ name: '新技能' })
+    await settle()
+    expect(api.selectedNode.value?.path).toBe(created.path)
+    wrapper.unmount()
+  })
+
+  it('绑定地址整份读不出来才判 addressBroken，目录里还有条目时只是临时故障', async () => {
+    const dir = {
+      path: MSG_DIR,
+      node: { ...msgNode('__dir'), access: 'l', ext: undefined },
+      items: [msgNode('m1')],
+    }
+    mocks.listAdr.mockImplementation(
+      async (_reason: unknown, path: string, _opts: unknown, onError?: (e: Error) => void) => {
+        onError?.(new Error('会话不存在'))
+        return { ...dir, path }
+      },
+    )
+    const { api, wrapper } = mountHost(MSG_DIR)
+    await settle()
+    expect(api.addressBroken.value, '有条目 ⇒ 还能导航，不是死胡同').toBe(false)
+
+    mocks.listAdr.mockImplementation(
+      async (_reason: unknown, path: string, _opts: unknown, onError?: (e: Error) => void) => {
+        onError?.(new Error('会话不存在'))
+        return { ...dir, path, items: [] }
+      },
+    )
+    await api.refresh()
+    await settle()
+    expect(api.addressBroken.value, '读失败且无条目 ⇒ 页面必须给出出口').toBe(true)
+    wrapper.unmount()
+  })
+})
