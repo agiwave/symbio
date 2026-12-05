@@ -190,16 +190,23 @@ fn selected_profile_id(
         .transpose()
 }
 
+/// 永久授权动作标识（档案地址动作；协议镜像与前端 `VDFS_ACTION_SANDBOX_GRANT` 对齐）。
+pub const SANDBOX_GRANT_ACTION_KEY: &str = "sandbox.grant";
+/// 列出永久授权的动作标识。
+pub const SANDBOX_GRANTS_ACTION_KEY: &str = "sandbox.grants";
+/// 撤销永久授权的动作标识。
+pub const SANDBOX_REVOKE_ACTION_KEY: &str = "sandbox.revoke";
+
 impl ActionRequest for GrantRequest {
-    const ACTION_KEY: &'static str = "sandbox.grant";
+    const ACTION_KEY: &'static str = SANDBOX_GRANT_ACTION_KEY;
 }
 
 impl ActionRequest for GrantsRequest {
-    const ACTION_KEY: &'static str = "sandbox.grants";
+    const ACTION_KEY: &'static str = SANDBOX_GRANTS_ACTION_KEY;
 }
 
 impl ActionRequest for RevokeRequest {
-    const ACTION_KEY: &'static str = "sandbox.revoke";
+    const ACTION_KEY: &'static str = SANDBOX_REVOKE_ACTION_KEY;
 }
 
 fn ensure_control_context(ctx: &dyn PluginInvokeRequest) -> Result<(), PluginError> {
@@ -485,6 +492,71 @@ impl SandboxPlugin {
         node.schema = Some(detail_definition());
         node
     }
+
+    // ── 永久授权的**档案地址动作** ─────────────────────────────────────
+    // 从 `sandbox/grant` 这类写死的控制路由搬成档案地址上的动作：
+    // `action(<sandbox_adr>, "sandbox.grant"|"sandbox.grants"|"sandbox.revoke")`。
+    // 调用方只需持有审批卡下发的 `sandbox_adr`，不必知道沙箱插件的存在。
+    // 请求体形状不变（仍带 `sandbox_adr`，由 `control_profile` 解释）。
+    fn grant(&self, ctx: &dyn PluginInvokeRequest) -> PluginInvokeResponse<PluginPayload> {
+        let req: GrantRequest = ctx.payload()?;
+        let tool = req.tool.trim();
+        if tool.is_empty() {
+            return Err(PluginError::ValidationError("工具名不能为空".into()));
+        }
+        let risk = CapabilityRiskLevel::parse(req.risk.trim())
+            .ok_or_else(|| PluginError::ValidationError("风险等级不合法".into()))?;
+        let (id, config) = self.control_profile(ctx, req.sandbox_adr.as_deref())?;
+        if !config
+            .approval_scopes()
+            .contains(symbio_plugin_api::collectors::ApprovalScopes::PERMANENT)
+        {
+            return Err(PluginError::Forbidden("当前沙箱不允许保存永久授权".into()));
+        }
+        let threshold = CapabilityRiskLevel::parse(config.risk_ceiling())
+            .unwrap_or(CapabilityRiskLevel::Medium);
+        if risk > threshold {
+            return Err(PluginError::Forbidden(format!(
+                "当前沙箱的永久授权上限为 {}，不能保存 {} 授权",
+                threshold.as_str(),
+                risk.as_str()
+            )));
+        }
+        let grants = self
+            .grants
+            .grant(&id, tool, risk)
+            .map_err(PluginError::InternalError)?;
+        Ok(PluginPayload::new(&serde_json::json!({
+            "sandbox_adr": sandbox_adr(&id),
+            "grants": grants,
+        })))
+    }
+
+    fn list_grants(&self, ctx: &dyn PluginInvokeRequest) -> PluginInvokeResponse<PluginPayload> {
+        let req: GrantsRequest = ctx.payload()?;
+        let (id, _) = self.control_profile(ctx, req.sandbox_adr.as_deref())?;
+        Ok(PluginPayload::new(&serde_json::json!({
+            "sandbox_adr": sandbox_adr(&id),
+            "grants": self.grants.list(&id),
+        })))
+    }
+
+    fn revoke_grant(&self, ctx: &dyn PluginInvokeRequest) -> PluginInvokeResponse<PluginPayload> {
+        let req: RevokeRequest = ctx.payload()?;
+        let tool = req.tool.trim();
+        if tool.is_empty() {
+            return Err(PluginError::ValidationError("工具名不能为空".into()));
+        }
+        let (id, _) = self.control_profile(ctx, Some(&req.sandbox_adr))?;
+        let grants = self
+            .grants
+            .revoke(&id, tool)
+            .map_err(PluginError::InternalError)?;
+        Ok(PluginPayload::new(&serde_json::json!({
+            "sandbox_adr": sandbox_adr(&id),
+            "grants": grants,
+        })))
+    }
 }
 
 #[async_trait]
@@ -500,79 +572,19 @@ impl Plugin for SandboxPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
-        // 否则按 URI 走下面的控制路径表。两种入口不分「资源动作」与「控制动作」——
-        // `grant`/`grants`/`revoke` 是 URI 动词，按 URI 寻址时不带动作标识。
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）。
+        // 永久授权控制（`sandbox.grant` | `grants` | `revoke`）与档案 VDFS 管理面
+        // 都在那张表里——调用方只需持有完整 `sandbox_adr`，动作标识决定动词。
         if ctx.payload_key().is_some() {
             return self.handle_actions(path, &ctx).await;
         }
 
-        match path {
-            // 控制：为指定沙箱档案保存一条受档案上限约束的永久授权。
-            "grant" => {
-                let req: GrantRequest = ctx.payload()?;
-                let tool = req.tool.trim();
-                if tool.is_empty() {
-                    return Err(PluginError::ValidationError("工具名不能为空".into()));
-                }
-                let risk = CapabilityRiskLevel::parse(req.risk.trim())
-                    .ok_or_else(|| PluginError::ValidationError("风险等级不合法".into()))?;
-                let (id, config) =
-                    self.control_profile(ctx.as_ref(), req.sandbox_adr.as_deref())?;
-                if !config
-                    .approval_scopes()
-                    .contains(symbio_plugin_api::collectors::ApprovalScopes::PERMANENT)
-                {
-                    return Err(PluginError::Forbidden("当前沙箱不允许保存永久授权".into()));
-                }
-                let threshold = CapabilityRiskLevel::parse(config.risk_ceiling())
-                    .unwrap_or(CapabilityRiskLevel::Medium);
-                if risk > threshold {
-                    return Err(PluginError::Forbidden(format!(
-                        "当前沙箱的永久授权上限为 {}，不能保存 {} 授权",
-                        threshold.as_str(),
-                        risk.as_str()
-                    )));
-                }
-                let grants = self
-                    .grants
-                    .grant(&id, tool, risk)
-                    .map_err(PluginError::InternalError)?;
-                return Ok(PluginPayload::new(&serde_json::json!({
-                    "sandbox_adr": sandbox_adr(&id),
-                    "grants": grants,
-                })));
-            }
-            // 读数：列出指定沙箱档案当前的永久授权。
-            "grants" => {
-                let req: GrantsRequest = ctx.payload()?;
-                let (id, _) = self.control_profile(ctx.as_ref(), req.sandbox_adr.as_deref())?;
-                return Ok(PluginPayload::new(&serde_json::json!({
-                    "sandbox_adr": sandbox_adr(&id),
-                    "grants": self.grants.list(&id),
-                })));
-            }
-            // 控制：撤销指定沙箱档案对某一工具的永久授权。
-            "revoke" => {
-                let req: RevokeRequest = ctx.payload()?;
-                let tool = req.tool.trim();
-                if tool.is_empty() {
-                    return Err(PluginError::ValidationError("工具名不能为空".into()));
-                }
-                let (id, _) = self.control_profile(ctx.as_ref(), Some(&req.sandbox_adr))?;
-                let grants = self
-                    .grants
-                    .revoke(&id, tool)
-                    .map_err(PluginError::InternalError)?;
-                return Ok(PluginPayload::new(&serde_json::json!({
-                    "sandbox_adr": sandbox_adr(&id),
-                    "grants": grants,
-                })));
-            }
-            _ => {}
-        }
+        // 永久授权控制已从 `sandbox/grant` | `grants` | `revoke` 的写死路由搬成
+        // 档案地址上的动作（见 `handle_actions` 的 sandbox.grant* 分派）；调用方
+        // 只需持有审批卡下发的完整 `sandbox_adr`。本插件的 route 现在只承载
+        // 档案 VDFS 管理面（带动作标识的调用在上面对 handle_actions 分派）。
         Err(PluginError::NotFound(format!(
-            "[sandbox] 未知沙箱控制路由：{path}"
+            "[sandbox] 未知沙箱路由：{path}"
         )))
     }
 
@@ -682,6 +694,10 @@ impl SandboxPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
+            // 永久授权控制：档案地址上的动作（原 sandbox/grant|grants|revoke 路由）。
+            Some(GrantRequest::ACTION_KEY) => self.grant(ctx.as_ref()),
+            Some(GrantsRequest::ACTION_KEY) => self.list_grants(ctx.as_ref()),
+            Some(RevokeRequest::ACTION_KEY) => self.revoke_grant(ctx.as_ref()),
             Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.trim_matches('/').is_empty() {
                     return Err(VdfsError::not_found(format!("{LABEL}是叶子资源：{path}")).into());

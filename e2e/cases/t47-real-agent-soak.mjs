@@ -281,7 +281,7 @@ export default defineCase(
       // 会话节点地址：既用来判「上一轮真的离开了 working」，也用来读失败轮的结局。
       // 上一轮还在 working 时发下一句，会被并进上一轮（t87 的并发教训）；并发门禁下
       // 这个窗口会被放大，所以每轮开口前先等它离开 working，而不是只等转写里出现正文。
-      const root = await cli.vdfsInvoke('', 'vdfs.root');
+      const root = await cli.actionInvoke('', 'vdfs.root');
       const rootPath = root.body?.data?.path;
       assert(
         typeof rootPath === 'string' && rootPath.length > 0,
@@ -289,7 +289,7 @@ export default defineCase(
       );
       const agentPath = `${trimAddr(rootPath)}/agent/${AID}`;
       const readAgentNode = async () =>
-        (await cli.vdfsInvoke(agentPath, 'vdfs.stat')).body?.data;
+        (await cli.actionInvoke(agentPath, 'vdfs.stat')).body?.data;
       const waitOutsideWorking = () =>
         waitFor(
           async () => {
@@ -351,7 +351,7 @@ export default defineCase(
       await sendAndSettle(cli, sub, DEEP_TEXT, { timeoutMs: 120_000 });
 
       // ── 证据 ①：读数口的状态列（轮次明细不再数账，逐轮的可见收束见上面的负载循环）──
-      const stats = (await cli.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) })).body?.data;
+      const stats = (await cli.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) })).body?.data;
       assert(stats, `agent/stats 应带 data 载荷`);
       assert(stats.has_wal, `跑过 ${TOTAL_TURNS} 轮 ⇒ 事实源应在`);
       assertEq(
@@ -523,7 +523,7 @@ export default defineCase(
         gatewayPort: GATEWAY_PORT,
       });
       try {
-        const stats2 = (await reopened.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) })).body?.data;
+        const stats2 = (await reopened.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) })).body?.data;
         assertEq(stats2.checkpoint.event_count, eventCountBefore, '重开不新增也不丢事实');
         assertEq(stats2.invariants.length, 0, '重开后八条不变量仍全绿');
         const leaf2 = await readAgentMessages(reopened, AID);

@@ -49,8 +49,13 @@ use symbio_plugin_api::vdfs_write;
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// 会话读数口只读事实源，不碰 worker 的 WAL 写令牌；即使会话存在也留控制面。
-const CONTROL_PLANE_AGENT_READS: &[&str] = &["agent/stats", "agent/changes"];
+/// 会话读数动作只读事实源，不碰 worker 的 WAL 写令牌；即使会话存在也留控制面。
+///
+/// 它们已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的动作
+/// （`action(<agent_adr>, "agent.stats"|"agent.changes")`）——调用方只需持有 adr，
+/// 不必知道读数由哪个插件提供。动作标识与 agent 插件 `actions.rs` 逐字同构；
+/// runtime 不依赖 plugin-agent crate，故在此按字面量登记（变更须两处同步）。
+const CONTROL_PLANE_AGENT_READ_ACTIONS: &[&str] = &["agent.stats", "agent.changes"];
 
 /// 只读 VDFS 投影永远留控制面：读方一旦派给 worker，就会让长驻读进程长期持有
 /// WAL 写令牌，真正要写的进程反而拿到 `NotTheWriter`。
@@ -126,7 +131,7 @@ const CONTROL_PREFIXES: &[&str] = &[
 ];
 
 pub(crate) fn is_worker_agent_route(path: &str) -> bool {
-    path.starts_with("agent/") && !CONTROL_PLANE_AGENT_READS.contains(&path)
+    path.starts_with("agent/")
 }
 
 #[derive(Debug)]
@@ -269,12 +274,11 @@ impl WorkerSupervisor {
             return Ok(None);
         }
         if is_resource_route(path)
-            && action_of(&message.metadata)
-                .is_some_and(|action| CONTROL_PLANE_VDFS_READS.contains(&action))
+            && action_of(&message.metadata).is_some_and(|action| {
+                CONTROL_PLANE_VDFS_READS.contains(&action)
+                    || CONTROL_PLANE_AGENT_READ_ACTIONS.contains(&action)
+            })
         {
-            return Ok(None);
-        }
-        if CONTROL_PLANE_AGENT_READS.contains(&path) {
             return Ok(None);
         }
         let Some(agent_addr) = agent_for_message(&self.inner, message)? else {

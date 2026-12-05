@@ -19,7 +19,7 @@ import { setVdfsRoot } from '@/schemas/vdfsRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
 setVdfsRoot('@vfs')
-import { arrayBufferToBase64, base64ToBytes, listVdfs, readVdfs, runVdfsAction, statVdfs } from '../vdfs'
+import { arrayBufferToBase64, base64ToBytes, listVdfs, readVdfs, runAction, statVdfs } from '../vdfs'
 import { READBACK_REASON } from '../readback'
 import { vdfsChangeInScope } from '../eventBus'
 import { logger } from '@/utils/logger'
@@ -36,7 +36,7 @@ function lastCall(): { route: string; body: Record<string, unknown>; action?: st
   }
 }
 
-describe('runVdfsAction（vdfs.action）', () => {
+describe('runAction（vdfs.action）', () => {
   it('地址进 route 路径、动作进 metadata、标识与载荷原样透传', async () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({
       action: 'test',
@@ -44,7 +44,7 @@ describe('runVdfsAction（vdfs.action）', () => {
       message: '校验通过',
     })
     const path = vdfsJoin(vdfsJoin('@vfs', 'model'), 'openai-gpt4o')
-    const r = await runVdfsAction(path, 'test')
+    const r = await runAction(path, 'test')
 
     expect(r.ok).toBe(true)
     expect(r.message).toBe('校验通过')
@@ -55,7 +55,7 @@ describe('runVdfsAction（vdfs.action）', () => {
 
   it('无载荷时不发送 payload 字段（后端按 Option 处理）', async () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({ action: 'test', ok: false, message: '失败' })
-    await runVdfsAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test')
+    await runAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test')
 
     expect(lastCall().route).toBe('vdfs/@vfs/mcp/github')
     expect(lastCall().body).toEqual({})
@@ -63,7 +63,7 @@ describe('runVdfsAction（vdfs.action）', () => {
 
   it('有载荷时原样透传（前端不解释其内容）', async () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({ action: 'test', ok: true, message: 'ok' })
-    await runVdfsAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test', { verbose: true })
+    await runAction(vdfsJoin(vdfsJoin('@vfs', 'mcp'), 'github'), 'test', { verbose: true })
 
     expect(lastCall().action).toBe('test')
     expect(lastCall().body).toEqual({ payload: { verbose: true } })

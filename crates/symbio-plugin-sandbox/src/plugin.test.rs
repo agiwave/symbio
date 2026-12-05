@@ -40,6 +40,18 @@ fn control_ctx<T: serde::Serialize>(body: T) -> Arc<dyn PluginInvokeRequest> {
     host
 }
 
+/// 以「动作标识 + 契约载荷」发起一次控制动作调用（adr/action 形态）：动作标识进
+/// `PLUGIN_ACTION_KEY`（`payload_key()` 据此查动作表），body 落通用体桶——生产上
+/// body 也可落在当前动作桶（`from_parts` 的规则），`payload()` 两个桶都认。
+fn action_ctx<T: serde::Serialize>(action: &str, body: T) -> Arc<dyn PluginInvokeRequest> {
+    let host = control_ctx(body);
+    host.set_raw(
+        symbio_platform::kernel::plugin::PLUGIN_ACTION_KEY,
+        Arc::new(action.to_string()),
+    );
+    host
+}
+
 #[test]
 fn profile_adr_is_owner_produced_and_only_owner_parses_it() {
     assert_eq!(
@@ -783,26 +795,35 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     let plugin = test_plugin();
     plugin.reload().await;
 
-    let host = control_ctx(GrantRequest {
-        sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
-        tool: "shell".into(),
-        risk: "medium".into(),
-    });
+    let host = action_ctx(
+        "sandbox.grant",
+        GrantRequest {
+            sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
+            tool: "shell".into(),
+            risk: "medium".into(),
+        },
+    );
     host.set(VDFS_CALLER, VdfsCaller::Model);
     assert!(matches!(
-        plugin.clone().route("grant".to_string(), host).await,
+        plugin
+            .clone()
+            .route(sandbox_adr("default").to_string(), host)
+            .await,
         Err(PluginError::Forbidden(_))
     ));
 
     let granted = plugin
         .clone()
         .route(
-            "grant".to_string(),
-            control_ctx(GrantRequest {
-                sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
-                tool: "shell".into(),
-                risk: "medium".into(),
-            }),
+            sandbox_adr("default").to_string(),
+            action_ctx(
+                "sandbox.grant",
+                GrantRequest {
+                    sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
+                    tool: "shell".into(),
+                    risk: "medium".into(),
+                },
+            ),
         )
         .await
         .unwrap()
@@ -818,12 +839,15 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         plugin
             .clone()
             .route(
-                "grant".to_string(),
-                control_ctx(GrantRequest {
-                    sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
-                    tool: "shell".into(),
-                    risk: "high".into(),
-                }),
+                sandbox_adr("default").to_string(),
+                action_ctx(
+                    "sandbox.grant",
+                    GrantRequest {
+                        sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
+                        tool: "shell".into(),
+                        risk: "high".into(),
+                    },
+                ),
             )
             .await,
         Err(PluginError::Forbidden(_))
@@ -832,12 +856,15 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         plugin
             .clone()
             .route(
-                "grant".to_string(),
-                control_ctx(GrantRequest {
-                    sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/strict").into()),
-                    tool: "shell".into(),
-                    risk: "low".into(),
-                }),
+                sandbox_adr("strict").to_string(),
+                action_ctx(
+                    "sandbox.grant",
+                    GrantRequest {
+                        sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/strict").into()),
+                        tool: "shell".into(),
+                        risk: "low".into(),
+                    },
+                ),
             )
             .await,
         Err(PluginError::Forbidden(_))
@@ -846,11 +873,14 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     let revoked = plugin
         .clone()
         .route(
-            "revoke".to_string(),
-            control_ctx(RevokeRequest {
-                sandbox_adr: symbio_platform::vap_addr!("sandbox/default").into(),
-                tool: "shell".into(),
-            }),
+            sandbox_adr("default").to_string(),
+            action_ctx(
+                "sandbox.revoke",
+                RevokeRequest {
+                    sandbox_adr: symbio_platform::vap_addr!("sandbox/default").into(),
+                    tool: "shell".into(),
+                },
+            ),
         )
         .await
         .unwrap()

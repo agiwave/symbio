@@ -291,17 +291,27 @@ pub trait PluginInvokeRequestExt: PluginInvokeRequest {
         T: ActionRequest + serde::de::DeserializeOwned,
     {
         let key = T::ACTION_KEY;
-        // 动作桶缺席时回退到路径路由的通用请求体桶（既有 `classify/decide` 这类
-        // 按 path 分派的 HTTP 调用没有动作标识，body 只能落通用桶）。
+        // 三处取载荷，按优先级：
+        // ① 契约自己的动作桶（`T::ACTION_KEY`）；
+        // ② 路径路由的通用请求体桶（`classify/decide` 这类无动作标识的 HTTP 调用）；
+        // ③ **当前动作桶**（`payload_key()`）——key-only 动作（如 `agent.stats`）的
+        //    body 按 `from_parts` 的规则落在它自己名下，契约类型却是另一个动作
+        //    （读方声明 `ViewerRequest`）。没有这一档，这类动作的载荷会被读成缺席。
         let any = match self.get_raw(key) {
             Some(any) => any,
             None => match self.get_raw(PLUGIN_PAYLOAD_KEY) {
                 Some(any) => any,
-                None => {
-                    return Err(crate::kernel::plugin::PluginError::ValidationError(
-                        format!("Missing action payload in context: {key}"),
-                    ))
-                }
+                None => match self
+                    .payload_key()
+                    .and_then(|current| self.get_raw(&current))
+                {
+                    Some(any) => any,
+                    None => {
+                        return Err(crate::kernel::plugin::PluginError::ValidationError(
+                            format!("Missing action payload in context: {key}"),
+                        ))
+                    }
+                },
             },
         };
 

@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { controlPlaneRoutes, extractRouteArms, routeConstName } from '../route-facts.mjs'
+import { controlPlaneRoutes, extractRouteArms, externalControlPlaneRoutes, routeConstName } from '../route-facts.mjs'
 import { render } from './routes-ts.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -78,6 +78,8 @@ test('常量名与地址逐字同构：去 `ROUTE_` 前缀 = 地址大写（`/` 
 })
 
 test('真仓的生成物与后端路由一致（手改过它就红）', () => {
+  // 生成物是**对外可见面**：内部动词（`INTERNAL_ROUTES`）不进前端常量——
+  // 它们的调用方是进程内编排，前端看不见。
   const committed = fs.existsSync(GEN_FILE) ? fs.readFileSync(GEN_FILE, 'utf8') : ''
-  assert.equal(committed, render(controlPlaneRoutes(REPO)))
+  assert.equal(committed, render(externalControlPlaneRoutes(REPO)))
 })

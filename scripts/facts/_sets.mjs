@@ -53,7 +53,7 @@ import { fileURLToPath } from 'node:url'
 
 import { loadEntries } from '../registry-lib.mjs'
 import { capabilityFacts } from './_capability.mjs'
-import { pluginSources, extractRouteArms, vdfsOps } from '../route-facts.mjs'
+import { pluginSources, extractRouteArms, vdfsOps, INTERNAL_ROUTES } from '../route-facts.mjs'
 import { collect as collectGateCodes } from '../audits/gate-codes-audit.mjs'
 
 /** 正文里的清单标记：`<!-- list:<id> owner -->`（RG-029 守它与 front-matter 两面对账）。 */
@@ -209,6 +209,8 @@ export function closedSets(root) {
   const base = path.join(root, 'crates')
   // 插件目录**扫出来**而不是写死一份名单：写死的名单会与新增插件分叉，而分叉的
   // 方向是「静默漏判」——新插件的路由不进集合，于是它在别处被复述时判据看不见。
+  // 内部动词（`INTERNAL_ROUTES`）**不在集合里**：它们是插件内部实现细节，记载权
+  // 归各插件模块文档，全局事实表与对外契约不收录——判据只守对外可见面。
   for (const crateDir of fs
     .readdirSync(base, { withFileTypes: true })
     .filter(
@@ -220,7 +222,9 @@ export function closedSets(root) {
     .map((e) => e.name)) {
     const p = crateDir.slice('symbio-plugin-'.length)
     for (const src of pluginSources(path.join(base, crateDir, 'src'))) {
-      for (const a of extractRouteArms(src, p)) routes.add(a)
+      for (const a of extractRouteArms(src, p)) {
+        if (!INTERNAL_ROUTES.includes(a)) routes.add(a)
+      }
     }
   }
 

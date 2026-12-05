@@ -118,12 +118,12 @@ export default defineCase(
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       // 会话先建出来（收件箱是会话内部的集合），并把风险档提到 `high`。
-      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
       const inboxAddr = `${agentAddr}/inbox`;
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
@@ -133,7 +133,7 @@ export default defineCase(
 
       // 发一轮，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。
       const mark = rt.agentChanges().length;
-      const w = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text: '取一下那个页面' } });
+      const w = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text: '取一下那个页面' } });
       assertEq(w.status, 200, `写收件箱：${JSON.stringify(w.body)?.slice(0, 300)}`);
       await waitFor(
         () => {

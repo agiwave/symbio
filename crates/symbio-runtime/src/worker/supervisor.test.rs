@@ -392,19 +392,15 @@ fn agent_reads_never_route_to_worker() {
     )
     .expect("supervisor");
 
-    for route in ["agent/stats", "agent/changes"] {
-        let mut msg = message(route);
-        msg.metadata["agent_adr"] = json!(agent_addr_of("child"));
-        msg.payload = json!({});
-        assert_eq!(supervisor.agent_for(&msg).expect(route), None);
-    }
-
-    // 会话存在也不派发只读投影：读方不能抢走 worker 的 WAL 写令牌。
+    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的
+    // 动作：资源路由 + action 标识，与 vdfs 读投影同口径留控制面。
     write_agent(&temp.path().join("agent/child"), "child", None);
     for action in [
         vdfs_read::ACTION_KEY,
         vdfs_list::Request::ACTION_KEY,
         vdfs_stat::ACTION_KEY,
+        "agent.stats",
+        "agent.changes",
     ] {
         let mut msg = message("vdfs/agent/child/inbox");
         msg.metadata["action"] = json!(action);

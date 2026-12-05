@@ -7,7 +7,7 @@
  */
 
 import { callPlugin } from './plugin'
-import { vdfsRouteOf } from '../schemas/vdfs'
+import { adrRouteOf } from '../schemas/vdfs'
 
 /** 房间地址上的 `chat.send` */
 export const CHAT_ACT_SEND = 'chat.send'
@@ -33,7 +33,7 @@ async function callChat<T>(
   action: string,
   payload: unknown
 ): Promise<T> {
-  return callPlugin<T>(vdfsRouteOf(path), payload, undefined, {
+  return callPlugin<T>(adrRouteOf(path), payload, undefined, {
     metadata: { action },
   })
 }

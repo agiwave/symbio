@@ -61,7 +61,7 @@ const TODOS = [{ id: 't1', content: '长任务', status: 'in_progress', priority
 
 /** 就绪集里的任务 id（用户可见面：`agent/stats` 的 readyset 投影） */
 async function readysetTaskIds(api) {
-  const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+  const inv = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
   assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
   const stats = inv.body?.data;
   assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -121,7 +121,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const inboxAddr = `${root}/agent/${AID}/inbox`;
 
@@ -145,7 +145,7 @@ export default defineCase(
         timeoutMs: 30_000,
       });
 
-      const interjected = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
+      const interjected = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
       assertEq(
         interjected.status,
         200,

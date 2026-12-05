@@ -128,10 +128,10 @@ impl AgentPlugin {
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let aid = require_sid(&ctx, "agent/changes")?;
+        let aid = require_sid(&ctx, "agent.changes")?;
         // 载荷 = 读方身份声明（可选）；带了却解析不出 ⇒ 拒绝（fail-closed），
         // 与 `agent/stats` 同判据。
-        let viewer: Option<String> = viewer_of(&ctx, "agent/changes")?;
+        let viewer: Option<String> = viewer_of(&ctx, "agent.changes")?;
         // 纯读数口：只读快照，不持有写者令牌（会话 worker 才有资格写 WAL）。
         let snapshot = self
             .get_store()

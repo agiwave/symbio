@@ -20,6 +20,9 @@ pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 /// 会话发送动作。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
 pub(crate) const AGENT_SEND: &str = "agent.send";
 
+/// 会话读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
+pub(crate) const AGENT_STATS: &str = "agent.stats";
+
 /// 会话运行态中「本轮被中止」的 `outcome` 取值。
 pub(crate) const OUTCOME_ABORTED: &str = "aborted";
 

@@ -355,7 +355,7 @@ export default defineCase(
 
       // ── 证据 ③：代际立约从**生产出口**读得到 ─────────────────────────────
       // 委托成功 ⇒ 立约一次、了结一次：声誉列把这对事实算成 offered / kept。
-      const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(PARENT_SID) });
+      const inv = await api.actionInvoke(agentAdr(PARENT_SID), 'agent.stats', {}, { agent_adr: agentAdr(PARENT_SID) });
         assertEq(
           inv.status,
           200,
@@ -388,8 +388,9 @@ export default defineCase(
         );
 
         // 读侧闸：矩阵外主体 ⇒ **整列为空对象**（全有全无，不是零值条目）。
-        const denied = await api.invoke(
-          'agent/stats',
+        const denied = await api.actionInvoke(
+          agentAdr(PARENT_SID),
+          'agent.stats',
           { principal: agentAdr('ghost') },
           { agent_adr: agentAdr(PARENT_SID) },
         );

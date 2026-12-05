@@ -3,7 +3,7 @@
  *
  * 本 composable 不订阅任何通道、不写 store 权威状态——它只做三件事：
  * **发起动作**（send / abort / resume）、**乐观置位**、**从 store 派生消息树**。
- * 因此这里全部用桩：store、VDFS 出站（`runVdfsAction`）都是可断言的假实现。
+ * 因此这里全部用桩：store、VDFS 出站（`runAction`）都是可断言的假实现。
  *
  * 钉住的约定：
  * 1. **消息树**：空内容叶子（流式的占位空 body / notice）不渲染，
@@ -57,12 +57,12 @@ const hoisted = vi.hoisted(() => {
   return {
     /** writeVdfs 的调用记录（连接层不应再写地址，断言保持为空） */
     writes: [] as Array<{ path: string; text: string; opts?: unknown }>,
-    /** runVdfsAction 的调用记录 */
+    /** runAction 的调用记录 */
     actions: [] as Array<{ path: string; action: string; payload?: unknown; ctx?: unknown }>,
     /** sendAgentMessage 的调用记录（发言走自己的请求体形状，不套 payload 层） */
     sends: [] as Array<{ agentAdr: string; message: ChatNode; ctx?: unknown }>,
     writeVdfs: vi.fn(),
-    runVdfsAction: vi.fn(),
+    runAction: vi.fn(),
     sendAgentMessage: vi.fn(),
     showToast: vi.fn(),
     store: {} as Record<string, unknown>,
@@ -75,7 +75,7 @@ const hoisted = vi.hoisted(() => {
 
 vi.mock('@/services/vdfs', () => ({
   writeVdfs: hoisted.writeVdfs,
-  runVdfsAction: hoisted.runVdfsAction,
+  runAction: hoisted.runAction,
 }))
 vi.mock('@/services/agent', () => ({ sendAgentMessage: hoisted.sendAgentMessage }))
 vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.store }))
@@ -121,7 +121,7 @@ beforeEach(() => {
   hoisted.actions.length = 0
   hoisted.sends.length = 0
   hoisted.writeVdfs.mockReset()
-  hoisted.runVdfsAction.mockReset()
+  hoisted.runAction.mockReset()
   hoisted.sendAgentMessage.mockReset()
   hoisted.showToast.mockReset()
   hoisted.logger.warn.mockReset()
@@ -130,7 +130,7 @@ beforeEach(() => {
     hoisted.writes.push({ path, text, opts })
     return { created: true }
   })
-  hoisted.runVdfsAction.mockImplementation(
+  hoisted.runAction.mockImplementation(
     async (path: string, action: string, payload?: unknown, ctx?: unknown) => {
       hoisted.actions.push({ path, action, payload, ctx })
       return { action, ok: true, message: 'ok' }
@@ -395,19 +395,19 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
   })
 
   it('出站失败不抛出（abort 是尽力而为）', async () => {
-    hoisted.runVdfsAction.mockRejectedValue(new Error('x'))
+    hoisted.runAction.mockRejectedValue(new Error('x'))
     const c = conn()
     await expect(c.abort()).resolves.toBeUndefined()
-    expect(hoisted.runVdfsAction).toHaveBeenCalled()
+    expect(hoisted.runAction).toHaveBeenCalled()
   })
 
   it('一个失败不影响另一个发出（停在途 / 清排队互不依赖）', async () => {
-    hoisted.runVdfsAction
+    hoisted.runAction
       .mockRejectedValueOnce(new Error('abort 失败'))
       .mockResolvedValueOnce({ action: 'clear', ok: true, message: 'ok' })
     const c = conn()
     await c.abort()
-    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
+    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
   })
 
   it('★ 连点 / 重复 Esc 在请求期和权威终态帧到达前都只发一次', async () => {
@@ -415,7 +415,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
     hoisted.store = makeStore({ isAgentWorking: vi.fn(() => working.value) })
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
-    hoisted.runVdfsAction.mockImplementation(
+    hoisted.runAction.mockImplementation(
       async (path: string, action: string, payload?: unknown, ctx?: unknown) => {
         hoisted.actions.push({ path, action, payload, ctx })
         await gate
@@ -452,16 +452,16 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
   })
 
   it('abort 失败 → 明确提示当前请求未能中止，clear 仍照发', async () => {
-    hoisted.runVdfsAction.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.runAction.mockRejectedValueOnce(new Error('IPC 断了'))
     const c = conn()
     await expect(c.abort()).resolves.toBeUndefined()
-    expect(hoisted.runVdfsAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
+    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
     expect(c.stopNotice.value).toMatchObject({ tone: 'error', text: expect.stringContaining('当前请求未能中止') })
     expect(hoisted.showToast).toHaveBeenCalledWith('error', '当前请求未能中止，请重试')
   })
 
   it('clear 失败（拒绝）→ 单独提示排队消息未能清除', async () => {
-    hoisted.runVdfsAction
+    hoisted.runAction
       .mockResolvedValueOnce({ action: 'abort', ok: true, message: 'ok' })
       .mockRejectedValueOnce(new Error('IPC 断了'))
     const c = conn()
@@ -471,7 +471,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
   })
 
   it('clear 回执 ok:false → 也报错，不把「停了」冒充成完整成功', async () => {
-    hoisted.runVdfsAction
+    hoisted.runAction
       .mockResolvedValueOnce({ action: 'abort', ok: true, message: 'ok' })
       .mockResolvedValueOnce({ action: 'clear', ok: false, message: '队列被占用' })
     const c = conn()
@@ -481,7 +481,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
   })
 
   it('没有在途轮次不是失败，但也给出明确的已停止反馈', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'abort', ok: false, message: '会话没有在途轮次',
     })
     const c = conn()
@@ -577,12 +577,12 @@ describe('resume — 会话恢复', () => {
     expect(await unavailable.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.actions).toHaveLength(0)
 
-    hoisted.runVdfsAction.mockResolvedValueOnce({ action: 'retry', ok: false, message: '目标已不存在' })
+    hoisted.runAction.mockResolvedValueOnce({ action: 'retry', ok: false, message: '目标已不存在' })
     expect(await conn().resume({ targetId: 't1', action: 'retry' })).toBe(false)
   })
 
   it('agent_busy 回落 active，绝不置 failed（它是现状不是失败）', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'retry',
       ok: false,
       message: '会话正在处理中，无法 retry',
@@ -601,7 +601,7 @@ describe('resume — 会话恢复', () => {
   })
 
   it('出站失败 → 同会话置 failed，跨会话不置', async () => {
-    hoisted.runVdfsAction.mockRejectedValueOnce(new Error('x'))
+    hoisted.runAction.mockRejectedValueOnce(new Error('x'))
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.store.putStatus).toHaveBeenLastCalledWith(
@@ -613,7 +613,7 @@ describe('resume — 会话恢复', () => {
 
 describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
   it('动作落在会话地址，payload 带 message_id 与 depth，拿回的子树走唯一落地口装回转写', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
@@ -622,7 +622,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
     const c = conn()
     await c.expandSkeleton('t1', 'all')
     // mockResolvedValueOnce 会替换掉记录用的基础实现，故从 mock.calls 取调用参数
-    const [path, action, payload] = hoisted.runVdfsAction.mock.calls[0] as [
+    const [path, action, payload] = hoisted.runAction.mock.calls[0] as [
       string,
       string,
       Record<string, unknown>,
@@ -641,7 +641,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
   })
 
   it('未生效（ok:false 或无 nodes）→ 不装回、不摘标记', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: false,
       message: '骨架已不在',
@@ -653,13 +653,13 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
   })
 
   it('出站异常不抛出（尽力而为）', async () => {
-    hoisted.runVdfsAction.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.runAction.mockRejectedValueOnce(new Error('IPC 断了'))
     const c = conn()
     await expect(c.expandSkeleton('t1')).resolves.toBeUndefined()
   })
 
   it('判据 5（反向）：取回 0 条而账本记着 N>0 ⇒ 保持释放态 + 告警', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
@@ -678,7 +678,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
   })
 
   it('取回 0 条而账本计数也是 0 ⇒ 正常的「本来就没子节点」，照常摘标记', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
@@ -737,13 +737,13 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     hoisted.released.isReleased = vi.fn((_sid: string, mid: string) => mid === 'skel')
     const c = conn()
     c.skeletonLazy.onCollapse('skel', true)
-    await vi.waitFor(() => expect(hoisted.runVdfsAction).toHaveBeenCalledTimes(1))
-    expect(hoisted.runVdfsAction.mock.calls[0][1]).toBe(VDFS_ACTION_EXPAND_SKELETON)
+    await vi.waitFor(() => expect(hoisted.runAction).toHaveBeenCalledTimes(1))
+    expect(hoisted.runAction.mock.calls[0][1]).toBe(VDFS_ACTION_EXPAND_SKELETON)
 
-    hoisted.runVdfsAction.mockClear()
+    hoisted.runAction.mockClear()
     c.skeletonLazy.onCollapse('other', true)
     await Promise.resolve()
-    expect(hoisted.runVdfsAction).not.toHaveBeenCalled()
+    expect(hoisted.runAction).not.toHaveBeenCalled()
   })
 
   it('isReleased / summaryOf 按本会话地址问账本（组件不持会话地址）', () => {
@@ -837,7 +837,7 @@ describe('switchBranch — 一个动作，不动运行态', () => {
   })
 
   it('后端说没改成 ⇒ 出声（跨组被拒时界面停在原来那一支，只有这句话能补上差异）', async () => {
-    hoisted.runVdfsAction.mockResolvedValueOnce({
+    hoisted.runAction.mockResolvedValueOnce({
       action: 'switch_branch',
       ok: false,
       message: 'm3 与 m1 不在同一分支组',
@@ -847,7 +847,7 @@ describe('switchBranch — 一个动作，不动运行态', () => {
   })
 
   it('出站异常不抛出（尽力而为）', async () => {
-    hoisted.runVdfsAction.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.runAction.mockRejectedValueOnce(new Error('IPC 断了'))
     await expect(conn().switchBranch('t2', 't1')).resolves.toBeUndefined()
     expect(hoisted.logger.error).toHaveBeenCalled()
   })

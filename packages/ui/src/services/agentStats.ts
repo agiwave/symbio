@@ -18,8 +18,8 @@
  * 透传**，不做任何字段加工——加工就是把口径抄进第二处。
  */
 
-import { callPlugin } from './plugin'
-import { ROUTE_AGENT_STATS } from '@/constants/routes.gen'
+import { callAction } from './vdfs'
+import { VDFS_ACTION_STATS } from '@/schemas/vdfs'
 import type { ReadingPanel, ReadingSection } from '@/schemas/reading'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
@@ -60,7 +60,8 @@ export async function readAgentStats(
   principal?: string,
 ): Promise<AgentStats> {
   const body: AgentStatsRequest = principal ? { principal } : {}
-  return callPlugin<AgentStats, AgentStatsRequest>(ROUTE_AGENT_STATS, body, 30_000, {
+  // adr/action：地址就是路由，动作标识交给 owner 分派——前端不再写死插件路由。
+  return callAction<AgentStats>(agentAdr, VDFS_ACTION_STATS, body, {
     agent_adr: agentAdr,
     origin: 'agent-stats',
   })

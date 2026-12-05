@@ -130,7 +130,7 @@ export default defineCase(
         await api.waitGatewayReady();
 
         // ── 证据 ②：从生产路由读出口 ──────────────────────────────────────
-        const inv = await api.invoke('agent/changes', {}, { agent_adr: agentAdr(AID) });
+        const inv = await api.actionInvoke(agentAdr(AID), 'agent.changes', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/changes 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const got = inv.body?.data;
         assert(got, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -153,13 +153,13 @@ export default defineCase(
 
         // ── 证据 ③：读侧闸（同一条源、三种读法，差异只来自闸）───────────────
         const asOwner = (
-          await api.invoke('agent/changes', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
+          await api.actionInvoke(agentAdr(AID), 'agent.changes', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(asOwner.readable, true, '属主恒放行');
         assertEq(asOwner.rows, got.rows, '属主读到与默认读法逐字相同');
 
         const outsider = (
-          await api.invoke('agent/changes', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
+          await api.actionInvoke(agentAdr(AID), 'agent.changes', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(outsider.has_wal, true, 'ghost: 事实源存在，只是不给你看');
         assertEq(outsider.readable, false, '矩阵外主体 ⇒ 不给看要自己说出来');
@@ -167,7 +167,7 @@ export default defineCase(
 
         // ── 证据 ④：没有事实源是「有据的空」，不是「没改过」────────────────
         const missing = (
-          await api.invoke('agent/changes', {}, { agent_adr: agentAdr(NEVER_SID) })
+          await api.actionInvoke(agentAdr(NEVER_SID), 'agent.changes', {}, { agent_adr: agentAdr(NEVER_SID) })
         ).body.data;
         assertEq(missing.has_wal, false, '从未跑过的会话没有事实源');
         assertEq(missing.readable, true, '没有源 ⇒ 谈不上「不给看」');

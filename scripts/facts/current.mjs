@@ -43,7 +43,16 @@ import { pluginIds, readPluginManifest } from "./_plugin-yml.mjs";
 import { createRefLink } from "./_ref-link.mjs";
 // 路由提取只有一份实现（`route-facts.mjs`），与前端常量生成器共用——
 // 「什么算一条路由」这条判据若有两遍，它们会在没人注意时分叉。
-import { pluginSources, extractRouteArms, vdfsOps } from "../route-facts.mjs";
+import {
+  pluginSources,
+  extractRouteArms,
+  vdfsOps,
+  INTERNAL_ROUTES,
+} from "../route-facts.mjs";
+
+// 插件内部动词（worker / 编排层 / 工具执行器的跨插件调用）不是对外契约：
+// 从 §2.3 对外路由表与条数中排除，只在插件实现与模块文档里保留。
+const INTERNAL_ROUTE_SET = new Set(INTERNAL_ROUTES);
 
 // 本文件住 `scripts/facts/`，故仓根要上溯两级（原来在 `scripts/` 下只需一级）。
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -473,8 +482,11 @@ function render() {
     .map((e) => e.name)
     .sort();
   const plugins = pluginDirs.map((d) => analyzePlugin(d, ids));
-  // 静态可提取的地址全集（§3.1 报条数用；与前端生成物同一份提取口径）
-  const staticRoutes = [...new Set(plugins.flatMap((p) => p.routes))].sort();
+  // 静态可提取的**对外可见**地址（§2.3 与前端 routes.gen.ts 同一口径）。插件内部
+  // 动词是模块内部实现细节，记载权归各插件模块文档——全局事实表不收录。
+  const staticRoutes = [...new Set(plugins.flatMap((p) => p.routes))]
+    .filter((r) => !INTERNAL_ROUTE_SET.has(r))
+    .sort();
 
   const L = [];
   // front-matter **整体由生成器发出**：一份登记条目该有哪些字段，只有渲染它的人知道。
@@ -510,12 +522,12 @@ function render() {
   );
   L.push("|---|---|---|---|---|---|---|");
   for (const p of plugins) {
-    // 静态路由**不在此逐条列**——同一批字符串在 §2.3 已有完整表，逐条写两遍会让读者
-    // 不知道该信哪一格。本格只答「这个插件对外开了几条」这个**插件视角**的问题，
-    // 逐条职责去 §2.3（路由视角）。两格各答一问，不是同一问的两次回答。
+    // 本格只报**对外可见**的静态路由数——插件内部动词是模块内部实现细节，
+    // 记载权归各插件模块文档，全局事实表只收对外面（与 §2.3 同一口径）。
     // 动态路由必须留在本格：它们没有可静态枚举的路由，§2.3 装不下。
-    const routeCell = p.routes.length
-      ? `${p.routes.length} 条静态（见 §2.3）`
+    const externalCount = p.routes.filter((r) => !INTERNAL_ROUTE_SET.has(r)).length;
+    const routeCell = externalCount
+      ? `${externalCount} 条（见 §2.3）`
       : DYNAMIC_ROUTES[p.dirName]
         ? `（动态）${DYNAMIC_ROUTES[p.dirName]}`
         : "—";
@@ -558,11 +570,11 @@ function render() {
   L.push("### 3.1 前端 / 宿主路由");
   L.push("");
   L.push("```");
-  L.push("{container}/{plugin}/{action}     例：worker/agent/stats（worker 可省略）");
+  L.push("{container}/{plugin}/{action}     例：worker/gateway/status（worker 可省略）");
   L.push("```");
   L.push("");
   // 条数只在 §2.3 报一次（同一数字写两遍，读的人会以为是两个口径）。
-  L.push(`- 静态可提取地址共 **${staticRoutes.length}** 条，逐条与各自职责见 §2.3；`);
+  L.push(`- 静态可提取的**对外可见**地址共 **${staticRoutes.length}** 条，逐条与各自职责见 §2.3（模块内部实现细节不在全局事实表描述）；`);
   L.push(
     `- **前端侧常量**：\`packages/ui/src/constants/routes.gen.ts\`——同 ${staticRoutes.length} 条，` +
       "由后端 `route()` 的 `match` 分支**生成**（`scripts/facts/routes-ts.mjs`），不是手写登记处；" +
@@ -840,15 +852,21 @@ function capabilityMatrixSection(root, plugins) {
   }
   L.push("");
 
-  // ── 2.3 前端 / 宿主路由 ──
-  const routes = [...new Set(plugins.flatMap((p) => p.routes))].sort()
-  L.push("### 2.3 前端 / 宿主路由");
+  // ── 2.3 前端 / 宿主路由（对外可见）──
+  // 本表只收**对外可见**的静态路由。插件内部动词是模块内部实现细节：
+  // 调用方是进程内编排（worker 驱动 / 编排层调用），对插件外透明，
+  // 记载权归各插件模块文档——全局事实表与前端常量表都不收录（通用原则：
+  // 模块内部不进全局文档）。
+  const routes = [...new Set(plugins.flatMap((p) => p.routes))]
+    .filter((r) => !INTERNAL_ROUTE_SET.has(r))
+    .sort();
+  L.push("### 2.3 前端 / 宿主路由（对外可见）");
   L.push("");
   L.push("<!-- list:routes owner -->");
   L.push("");
   L.push(
-    `共 ${routes.length} 条静态可提取。§1 的「自有路由」格报的是同一份提取的**条数**（插件视角），` +
-      "本表是**路由视角**——两者各答一问，不重复列同一批地址。",
+    `共 ${routes.length} 条对外可见的静态路由。§1 的「自有路由」格报同一口径的条数，` +
+      "本表是**路由视角**——两者各答一问。",
   );
   L.push("");
   L.push("| 路由 | 一句话职责（`route()` 分支上的注释） |");

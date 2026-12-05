@@ -19,7 +19,7 @@ impl: partial
 | ctx 句柄 | `Arc<dyn SandboxFace>`，兼容许可、风险与拦截查询 | 编排层与工具环预检 |
 | ctx 策略 | `Arc<dyn ApprovalPolicy>`，单次求值放行、拒绝、拦截或需审批 | 平台强制闸门 |
 | VDFS 资源 | `<根>/sandbox/<id>` 具名档案 | 管理界面 |
-| Control 路由 | `sandbox/grant`、`sandbox/grants`、`sandbox/revoke` | 可信管理界面 |
+| 控制动作 | `sandbox.grant` / `sandbox.grants` / `sandbox.revoke`（对 `<sandbox_adr>` 发起的资源动作） | 可信管理界面 |
 
 接口形状定义在 `symbio_platform::sdk::sandbox` 与 `sdk::collectors::approval_policy`，
 门面转出为 `symbio_plugin_api`。SDK 与门面**不含任何工具名、op 常量、黑白名单配置项**。

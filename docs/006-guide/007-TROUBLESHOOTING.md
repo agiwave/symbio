@@ -30,8 +30,8 @@ VITE_LOG_LEVEL=debug npm run dev
 每个请求的 `metadata` 应包含 `trace_id`：
 
 ```
-INFO trace_id=abc123 path=agent/stats Start routing
-DEBUG trace_id=abc123 path=agent/stats Routing finished
+INFO trace_id=abc123 path=home/get_homedir Start routing
+DEBUG trace_id=abc123 path=home/get_homedir Routing finished
 ```
 
 **`trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」**——

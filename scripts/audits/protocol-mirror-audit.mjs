@@ -230,6 +230,21 @@ const ALIASES = [
     what: '会话动作：向会话地址发送一条用户消息',
   },
   {
+    ts: 'VDFS_ACTION_STATS',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'stats' },
+    what: '会话动作：读事实源四列读数（原 agent/stats 路由）',
+  },
+  {
+    ts: 'VDFS_ACTION_SANDBOX_GRANT',
+    rust: { file: 'crates/symbio-plugin-sandbox/src/plugin.rs', name: 'SANDBOX_GRANT_ACTION_KEY' },
+    what: '沙箱档案动作：永久放行（原 sandbox/grant 路由）',
+  },
+  {
+    ts: 'VDFS_ACTION_CHANGES',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'changes' },
+    what: '会话动作：读改过的文件清单（原 agent/changes 路由）',
+  },
+  {
     ts: 'VDFS_ACTION_TRUNCATE',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'truncate' },
     what: '会话动作：截断（删除该条目及其后全部）',

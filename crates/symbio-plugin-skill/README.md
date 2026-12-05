@@ -13,9 +13,9 @@ impl: done
 
 ## 路由
 
-只有一条自有路由 `skill/execute`（载荷 `{name, args}`，按名称执行技能）。
+执行入口是对技能地址发**资源动作** `skill.execute`（载荷 `{name, args?}`，按名称执行技能，返回定义正文）。
 技能清单与内容**不设私有路由**——已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`）。
-见 `docs/004-ref/003-ROUTES.md` §Skill 插件（**权威**）。
+对外契约见 `docs/004-ref/003-ROUTES.md` §Skill 插件与「资源动作契约」节（**权威**）。
 
 ## 机制
 

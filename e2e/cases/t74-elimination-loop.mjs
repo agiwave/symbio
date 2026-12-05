@@ -197,7 +197,7 @@ export default defineCase(
         );
 
         // 读数：A 的声誉（−2：两笔违约）与不变量为空。
-        const stats = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(A_SID) });
+        const stats = await api.actionInvoke(agentAdr(A_SID), 'agent.stats', {}, { agent_adr: agentAdr(A_SID) });
         assertEq(stats.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(stats.body)}）`);
         const data = stats.body?.data;
         assert(data, `响应应带 data 载荷（实际: ${JSON.stringify(stats.body)}）`);

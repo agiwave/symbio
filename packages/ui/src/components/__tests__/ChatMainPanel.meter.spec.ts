@@ -19,7 +19,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 interface FakeStore {
-  activeId: string
   activeAdr: string
   activeTitle: string
   activeWorkdir: string
@@ -38,7 +37,6 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
-    activeId: 's1',
     activeAdr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',
@@ -94,7 +92,7 @@ function statsWith(usage?: ReturnType<typeof usageSection>) {
  * 已挂载的面板。
  *
  * **必须逐个卸载**：假 store 是响应式的，上一个用例留下的组件会继续响应
- * `beforeEach` 里的 `activeId` 复位而不停重读——于是「读了几次」这条判据量到的
+ * `beforeEach` 里的 `activeAdr` 复位而不停重读——于是「读了几次」这条判据量到的
  * 是残留组件的次数，而它看起来像被测代码多读了一次。
  */
 const mounted: VueWrapper[] = []

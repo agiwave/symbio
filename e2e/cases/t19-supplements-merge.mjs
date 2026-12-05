@@ -78,13 +78,13 @@ const userTexts = (msgs) => msgs.filter((m) => msgRoleOf(m) === 'user').map(text
  * （与 T15 / T16 同一手法）。
  */
 async function openAgent(cli, { aid, workdir }) {
-  const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+  const rootResp = await cli.actionInvoke('', 'vdfs.root');
   const root = rootResp.body?.data?.path;
   assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
 
   const agentAddr = `${root}/agent/${aid}`;
   const inboxAddr = `${agentAddr}/inbox`;
-  const created = await cli.vdfsInvoke(
+  const created = await cli.actionInvoke(
     agentAddr,
     'vdfs.write',
     { content: { create: true, text: JSON.stringify({
@@ -94,7 +94,7 @@ async function openAgent(cli, { aid, workdir }) {
 
   /** 写一条补充进收件箱，返回它的**条目名**（= 消息 id：地址末段即身份） */
   const write = async (text) => {
-    const r = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text } });
+    const r = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text } });
     assertEq(r.status, 200, `写收件箱（${JSON.stringify(r.body)?.slice(0, 300)}）`);
     const iid = r.body?.data?.name;
     assert(typeof iid === 'string' && iid.length > 0, `回执应给出条目名（实际 ${JSON.stringify(iid)}）`);

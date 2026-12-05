@@ -22,7 +22,7 @@ import {
   VDFS_ACT_UNWATCH,
   VDFS_ACT_WATCH,
   VDFS_ACT_WRITE,
-  vdfsRouteOf,
+  adrRouteOf,
   type VdfsActionResponse,
   type VdfsContent,
   type VdfsListResponse,
@@ -67,7 +67,7 @@ function callReadback<TOutput>(
   addr: string,
   input: unknown
 ): Promise<TOutput> {
-  return callPlugin<TOutput>(vdfsRouteOf(addr), input, READBACK_TIMEOUT_MS, {
+  return callPlugin<TOutput>(adrRouteOf(addr), input, READBACK_TIMEOUT_MS, {
     origin: reason,
     metadata: { action },
   })
@@ -238,7 +238,7 @@ export async function writeVdfs(
   opts?: { create?: boolean; ctx?: PluginOptions }
 ): Promise<VdfsWriteResponse> {
   return callPlugin<VdfsWriteResponse>(
-    vdfsRouteOf(path),
+    adrRouteOf(path),
     { content: { text, create: opts?.create } },
     undefined,
     { ...opts?.ctx, metadata: { ...(opts?.ctx?.metadata ?? {}), action: VDFS_ACT_WRITE } }
@@ -291,7 +291,7 @@ export function downloadBlob(filename: string, data: BlobPart, mime = 'applicati
  * 同形：成功即成功）。
  */
 export async function deleteVdfs(path: string, recursive = false): Promise<void> {
-  await callPlugin(vdfsRouteOf(path), { recursive }, undefined, {
+  await callPlugin(adrRouteOf(path), { recursive }, undefined, {
     metadata: { action: VDFS_ACT_DELETE },
   })
 }
@@ -305,14 +305,14 @@ export async function deleteVdfs(path: string, recursive = false): Promise<void>
  * `ctx` 是调用上下文，与 [`writeVdfs`] 同款（少数动作需要它，如会话恢复需要
  * 把 `mode` / `risk_level` 之外的运行上下文带给编排）。
  */
-export async function runVdfsAction(
+export async function runAction(
   path: string,
   action: string,
   payload?: unknown,
   ctx?: PluginOptions
 ): Promise<VdfsActionResponse> {
   return callPlugin<VdfsActionResponse>(
-    vdfsRouteOf(path),
+    adrRouteOf(path),
     payload === undefined ? {} : { payload },
     undefined,
     { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action } }
@@ -320,11 +320,32 @@ export async function runVdfsAction(
 }
 
 /**
+ * 对 adr 发一个动作，**Body 原样透传**，返回后端 data（不假设 Outcome 包裹）。
+ *
+ * 与 [`runAction`] 的区别只在载荷形状：`runAction` 把 body 塞进 `{ payload }`
+ * （供 `ctx.payload::<ActionRequest>()` 解包的 provider 动作）；而读数类动作
+ * （`agent.stats` / `agent.changes`）的载荷就是顶层字段本身，owner 直接
+ * `ctx.payload::<ViewerRequest>()`。两者都是「地址 + 动作」同一条机制，
+ * 区别属于动作自己的契约，不属于传输层。
+ */
+export async function callAction<T = unknown>(
+  addr: string,
+  action: string,
+  body?: unknown,
+  ctx?: PluginOptions
+): Promise<T> {
+  return callPlugin<T>(adrRouteOf(addr), body, undefined, {
+    ...ctx,
+    metadata: { ...(ctx?.metadata ?? {}), action },
+  })
+}
+
+/**
  * 订阅 / 取消订阅指定子树的数据变更（生命周期与视图严格绑定）。
  * 两个函数均吞错：无实时能力的 provider 由后端默认 no-op。
  */
 export async function watchVdfs(path: string): Promise<void> {
-  await withFallback(() => callPlugin(vdfsRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_WATCH } }), () => {}, {
+  await withFallback(() => callPlugin(adrRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_WATCH } }), () => {}, {
     tag: 'vdfs-service',
     what: `watchVdfs(${path}) failed`,
     level: 'debug',
@@ -332,7 +353,7 @@ export async function watchVdfs(path: string): Promise<void> {
 }
 
 export async function unwatchVdfs(path: string): Promise<void> {
-  await withFallback(() => callPlugin(vdfsRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_UNWATCH } }), () => {}, {
+  await withFallback(() => callPlugin(adrRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_UNWATCH } }), () => {}, {
     tag: 'vdfs-service',
     what: `unwatchVdfs(${path}) failed`,
     level: 'debug',

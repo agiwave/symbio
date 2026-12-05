@@ -185,7 +185,7 @@ export default defineCase(
         const msgs = await readAgentMessages(api, AID);
         assertTranscriptInvariants(msgs, 'T31');
 
-        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+        const inv = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -221,8 +221,9 @@ export default defineCase(
 
         // 读侧闸：矩阵外主体 ⇒ 就绪集走**四列形态**（空切片 = `{ready: []}`），
         // 不是声誉那列的整列 `{}`——「没有任务」与「不给你看」由 `has_wal` 分辨。
-        const denied = await api.invoke(
-          'agent/stats',
+        const denied = await api.actionInvoke(
+          agentAdr(AID),
+          'agent.stats',
           { principal: agentAdr('ghost') },
           { agent_adr: agentAdr(AID) },
         );

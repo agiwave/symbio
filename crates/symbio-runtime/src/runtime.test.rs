@@ -99,20 +99,36 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
 
-    for path in [ROUTE_HOME_GET_HOMEDIR, "agent/stats", "agent/changes"] {
+    // 系统控制面路由仍交回 gateway parent（非资源、非 worker 会话路由）。
+    let message = PluginMessageWire {
+        metadata: json!({ "path": ROUTE_HOME_GET_HOMEDIR }),
+        payload: json!({}),
+    };
+    assert!(
+        dispatcher
+            .invoke_agent(message, VdfsCaller::Model)
+            .await
+            .is_none(),
+        "path={ROUTE_HOME_GET_HOMEDIR}"
+    );
+    assert!(calls.lock().unwrap().is_empty());
+
+    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的
+    // 动作（`vdfs/<agent_adr>` + action）。它们是资源路由，dispatcher 继续处理，
+    // 读侧可见性由 agent owner 的读侧闸裁决——不再由 dispatcher 按路径拦截。
+    for action in ["agent.stats", "agent.changes"] {
         let message = PluginMessageWire {
-            metadata: json!({ "path": path }),
+            metadata: json!({ "path": "vdfs/agent/main", "action": action }),
             payload: json!({}),
         };
         assert!(
             dispatcher
                 .invoke_agent(message, VdfsCaller::Model)
                 .await
-                .is_none(),
-            "path={path}"
+                .is_some(),
+            "action={action} 应作为资源路由继续分发"
         );
     }
-    assert!(calls.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

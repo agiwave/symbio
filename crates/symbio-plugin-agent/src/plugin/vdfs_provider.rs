@@ -254,6 +254,11 @@ impl AgentPlugin {
         // 跨插件动作：作用在插件根（成员发现、房间事件通知），没有地址域语义，
         // 但和资源动作同走这张表——动作标识是唯一的动词来源，不另开入口。
         match ctx.payload_key().as_deref() {
+            // 只读读数：作用在会话地址上（身份从 ctx 的 AGENT_KEY 取），不解析地址域。
+            // 它们从 path 路由搬进 adr/action——调用方只需持有会话 adr，不必知道
+            // 「stats/changes」由哪个插件处理（地址即路由，见 DE-012 / DE-005）。
+            Some(actions::stats::ACTION_KEY) => return self.handle_stats(ctx.clone()).await,
+            Some(actions::changes::ACTION_KEY) => return self.handle_changes(ctx.clone()).await,
             Some(symbio_plugin_api::participants_list::ACTION_KEY) => {
                 return Ok(PluginPayload::new(
                     &crate::group::participants(self, ctx).await?,

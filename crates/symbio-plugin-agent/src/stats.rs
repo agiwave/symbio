@@ -385,7 +385,7 @@ impl AgentPlugin {
         &self,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        let aid = require_sid(&ctx, "agent/stats")?;
+        let aid = require_sid(&ctx, "agent.stats")?;
         let store = self.get_store().await?;
         // 本会话快照立即取（读侧闸要它算可见域）；部署级扫描推迟到闸判之后——
         // `read` 只在 `may_read` 时调用 `deep_facts`（不给看就不扫）。
@@ -397,7 +397,7 @@ impl AgentPlugin {
         // 载荷 = **读方身份声明**（可选）：不带 `principal` = 本机默认，与读侧闸
         // 引入之前逐字一致；带了却读不出身份（类型不对）⇒ 声明了却判不了 ⇒ 拒绝
         // 读数，不悄悄降级成「未声明」（fail-closed）。载荷整体缺席同理拒绝。
-        let viewer: Option<String> = viewer_of(&ctx, "agent/stats")?;
+        let viewer: Option<String> = viewer_of(&ctx, "agent.stats")?;
         // 会话主体 = 目标会话自己的 principal_adr，不是请求方的。
         // 未选择主体时回落请求方取值点；两处的值都已经是完整地址，原样使用。
         let agent_principal = match self.get_or_create_agent(&aid).await.ok().and_then(|s| {

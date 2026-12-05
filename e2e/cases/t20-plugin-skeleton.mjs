@@ -157,18 +157,18 @@ export default defineCase(
      * 节点数经**生产读出口**轮询（`vdfs/read` 会话叶子，前端加载历史的同一条路）。
     */
     const runTurn = async (cli, aid, text) => {
-      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const base = root;
       const agentAddr = `${base}/agent/${aid}`;
 
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
 
       await waitFor(

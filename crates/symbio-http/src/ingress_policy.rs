@@ -62,6 +62,10 @@ const MODEL_VDFS_READS: &[&str] = &[
     vdfs_list::Request::ACTION_KEY,
     vdfs_tree::Request::ACTION_KEY,
     vdfs_search::Request::ACTION_KEY,
+    // 会话读数动作（原 `agent/stats` / `agent/changes` path 路由）：纯读，与 vdfs
+    // 读动作同口径；标识与 agent 插件 actions.rs 逐字同构（本 crate 不依赖该插件）。
+    "agent.stats",
+    "agent.changes",
 ];
 
 /// 会话子树的变更订阅动作（与读动作同一授权口径）。

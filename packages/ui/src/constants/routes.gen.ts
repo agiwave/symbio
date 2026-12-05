@@ -28,23 +28,6 @@
 
 // dead-code-allow R-003: 前后端路由契约的全量镜像——未用常量是契约的另一半，删掉它们等于让前端第一次用某条地址时必须手写字符串（owner: scripts/facts/routes-ts.mjs 生成，route() 的 match 分支是唯一注册处）
 
-// ==================== agent ====================
-
-export const ROUTE_AGENT_CHANGES = 'agent/changes'
-export const ROUTE_AGENT_CONSUME = 'agent/consume'
-export const ROUTE_AGENT_PROJECT = 'agent/project'
-export const ROUTE_AGENT_STATS = 'agent/stats'
-export const ROUTE_AGENT_WORKER_READY = 'agent/worker_ready'
-
-// ==================== classify ====================
-
-export const ROUTE_CLASSIFY_DECIDE = 'classify/decide'
-export const ROUTE_CLASSIFY_PARSE = 'classify/parse'
-
-// ==================== compose ====================
-
-export const ROUTE_COMPOSE_WORDING = 'compose/wording'
-
 // ==================== event_bus ====================
 
 export const ROUTE_EVENT_BUS_PING = 'event_bus/ping'
@@ -60,26 +43,6 @@ export const ROUTE_HOME_GET_HOMEDIR = 'home/get_homedir'
 export const ROUTE_HOME_GET_WORKSPACE = 'home/get_workspace'
 export const ROUTE_HOME_RELOAD = 'home/reload'
 export const ROUTE_HOME_SET_WORKSPACE = 'home/set_workspace'
-
-// ==================== hook ====================
-
-export const ROUTE_HOOK_FIRE = 'hook/fire'
-export const ROUTE_HOOK_LIST = 'hook/list'
-export const ROUTE_HOOK_REGISTER = 'hook/register'
-
-// ==================== model ====================
-
-export const ROUTE_MODEL_PROJECT_TOOLS = 'model/project_tools'
-
-// ==================== sandbox ====================
-
-export const ROUTE_SANDBOX_GRANT = 'sandbox/grant'
-export const ROUTE_SANDBOX_GRANTS = 'sandbox/grants'
-export const ROUTE_SANDBOX_REVOKE = 'sandbox/revoke'
-
-// ==================== skill ====================
-
-export const ROUTE_SKILL_EXECUTE = 'skill/execute'
 
 // ==================== telegram ====================
 

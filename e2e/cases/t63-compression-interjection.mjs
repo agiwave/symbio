@@ -151,7 +151,7 @@ export default defineCase(
       const waitTurns = (n, what) =>
         waitFor(async () => doneTurns() >= n, { what, timeoutMs: 60_000 });
 
-      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const inboxAddr = `${root}/agent/${AID}/inbox`;
 
@@ -171,7 +171,7 @@ export default defineCase(
       assert(compressed, '12 轮填充内应至少触发一次压缩（否则本用例测不到压缩窗口）');
 
       // ── ② 摘要在飞（慢分片窗口）⇒ 写插话（忙窗入队即返回，t34 同形）──────
-      const w = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
+      const w = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
       assertEq(
         w.status,
         200,

@@ -49,11 +49,11 @@ export default defineCase(
       assert(resp.body?.data == null || resp.body?.ok === false, `${what} 不得返回成功数据：${message}`);
       assert(message.includes('路径不允许') || message.includes('超出工作区'), `${what} 应给出工作区拒绝理由：${message}`);
     };
-    const physical = (addr, action, body) => cli.vdfsInvoke(addr, action, body, { workdir: hd.workdir });
+    const physical = (addr, action, body) => cli.actionInvoke(addr, action, body, { workdir: hd.workdir });
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
       const rootAddr = root;
 
       const readInside = dataOf(await physical(inside, 'vdfs.read'), '读取工作区内文件');
@@ -75,7 +75,7 @@ export default defineCase(
       assert(!existsSync(join(hd.homedir, 'outside-dir')), '被拒 mkdir 不得创建工作区外目录');
 
       const config = dataOf(
-        await cli.vdfsInvoke(`${rootAddr}/local/PLUGIN.yml`, 'vdfs.read'),
+        await cli.actionInvoke(`${rootAddr}/local/PLUGIN.yml`, 'vdfs.read'),
         '管理端读取本地工具配置',
       );
       const local = JSON.parse(config.text);

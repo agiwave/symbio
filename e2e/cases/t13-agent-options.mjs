@@ -109,12 +109,12 @@ export default defineCase(
       await cli.waitGatewayReady();
 
       // ① 进入地址空间：根地址是**运行期数据**（根叫什么归 vdfs 插件，使用方不写死）
-      const rootPath = dataOf(await cli.vdfsInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const rootPath = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
       const mount = `${trimAddr(rootPath)}/agent`;
 
       /** 列会话清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
-      const listMount = async (what) => dataOf(await cli.vdfsInvoke(mount, 'vdfs.list'), what);
+      const listMount = async (what) => dataOf(await cli.actionInvoke(mount, 'vdfs.list'), what);
 
       // ② 草稿定义：`new_type.schema`——新建会话前选项栏就要能完整渲染
       const draftList = await listMount('vdfs/list(<根>/agent)');
@@ -139,7 +139,7 @@ export default defineCase(
 
       // ③ 草稿态落库：`create: true` + metadata —— 新建会话前选的值随创建一次写入
       const created = dataOf(
-        await cli.vdfsInvoke(
+        await cli.actionInvoke(
           mount,
           'vdfs.write',
           { content: { create: true, text: JSON.stringify({ metadata: DRAFT }) } }),
@@ -175,7 +175,7 @@ export default defineCase(
 
       // ⑤ 选项落库：`vdfs/write(<会话地址>, { metadata })` —— 与前端选项栏同一条路径
       dataOf(
-        await cli.vdfsInvoke(
+        await cli.actionInvoke(
           agentPath,
           'vdfs.write',
           { content: { text: JSON.stringify({ metadata: { sandbox_adr: 'vap://sandbox/unattended' } }) } }),
@@ -186,7 +186,7 @@ export default defineCase(
       assertEq(wm.sandbox_adr, 'vap://sandbox/unattended', '写入的沙箱地址应回读得到');
 
       // ⑥ `stat` 不带定义（热路径设计），但带 `metadata`（值随节点）
-      const stat = dataOf(await cli.vdfsInvoke(agentPath, 'vdfs.stat'), 'vdfs/stat');
+      const stat = dataOf(await cli.actionInvoke(agentPath, 'vdfs.stat'), 'vdfs/stat');
       assert(
         stat.schema == null,
         '`stat` 不应携带选项定义（定义只挂 list 与 new_type 两处；stat 是热路径，不跑全项目收集）',

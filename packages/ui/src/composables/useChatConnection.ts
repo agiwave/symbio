@@ -1,5 +1,5 @@
 import { shallowRef, ref, computed, type ComputedRef, type InjectionKey } from 'vue'
-import { runVdfsAction } from '@/services/vdfs'
+import { runAction } from '@/services/vdfs'
 import { sendAgentMessage } from '@/services/agent'
 import { messageTextOf, type ChatNode, type ResumeAction } from '@/schemas/chat_node'
 import { logger } from '@/utils/logger'
@@ -570,8 +570,8 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         agent_adr: agentAdr,
       }
       const [stopped, cleared] = await Promise.allSettled([
-        runVdfsAction(agentAdr, VDFS_ACTION_ABORT, undefined, ctx),
-        runVdfsAction(agentAdr, VDFS_ACTION_CLEAR, undefined, ctx),
+        runAction(agentAdr, VDFS_ACTION_ABORT, undefined, ctx),
+        runAction(agentAdr, VDFS_ACTION_CLEAR, undefined, ctx),
       ])
 
       const errors: string[] = []
@@ -667,7 +667,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     const workdir = isCurrentAgent ? (store.getAgentWorkdir(agentAdr) ?? '') : ''
 
     try {
-      const resp = await runVdfsAction(
+      const resp = await runAction(
         targetAdr,
         `agent.${payload.action}`,
         {
@@ -734,7 +734,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     const agentAdr = options.agentAdr
     if (!agentAdr) return
     try {
-      const resp = await runVdfsAction(
+      const resp = await runAction(
         agentAdr,
         VDFS_ACTION_EXPAND_SKELETON,
         { message_id: mid, depth },
@@ -779,7 +779,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     const agentAdr = options.agentAdr
     if (!agentAdr) return
     try {
-      const resp = await runVdfsAction(
+      const resp = await runAction(
         agentAdr,
         VDFS_ACTION_SWITCH_BRANCH,
         { message_id: mid, to },

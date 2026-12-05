@@ -138,17 +138,17 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
     const send = async (aid, text) => {
-      const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
 
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
@@ -293,13 +293,13 @@ export default defineCase(
       await cliOff.waitGatewayReady(20_000, 'D 线进程（另一个 homedir）');
       try {
         const offBase = await reqCount();
-        const root = (await cliOff.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+        const root = (await cliOff.actionInvoke('', 'vdfs.root')).body?.data?.path;
         const agentAddr = `${root}/agent/${AIDS.off}`;
-        await cliOff.vdfsInvoke(
+        await cliOff.actionInvoke(
           agentAddr,
           'vdfs.write',
           { content: { create: true, text: JSON.stringify({ metadata: { workdir: hdOff.workdir, mode: 'auto', risk_level: 'medium' } }) } });
-        await cliOff.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
+        await cliOff.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
         // 关掉判决 ⇒ 「谢谢」照旧进工具循环 ⇒ 必然有一次 LLM 请求
         await waitFor(async () => (await reqCount()) - offBase >= 1, {
           what: 'D 线（判决关闭）出现 LLM 请求',
@@ -343,13 +343,13 @@ export default defineCase(
         assert(gone.status >= 400, `停用后 classify/decide 应不可达（实得 ${gone.status}）`);
 
         const unmBase = await reqCount();
-        const root = (await cli2.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+        const root = (await cli2.actionInvoke('', 'vdfs.root')).body?.data?.path;
         const agentAddr = `${root}/agent/${AIDS.unmounted}`;
-        await cli2.vdfsInvoke(
+        await cli2.actionInvoke(
           agentAddr,
           'vdfs.write',
           { content: { create: true, text: JSON.stringify({ metadata: { workdir: hdUn.workdir, mode: 'auto', risk_level: 'medium' } }) } });
-        await cli2.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
+        await cli2.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
         await waitFor(async () => (await reqCount()) - unmBase >= 1, {
           what: 'E 线（卸载判决插件）出现 LLM 请求',
           timeoutMs: 40_000,

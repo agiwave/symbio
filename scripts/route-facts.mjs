@@ -190,6 +190,40 @@ export function controlPlaneRoutes(root) {
 }
 
 /**
+ * **插件内部动词**：只在插件树内（Rust 跨插件 / worker 进程）调用，前端从不直接使用。
+ *
+ * 它们是「实现机制」而不是「对外契约」：调用方经父容器 route 到 owner，路径只是
+ * 一次内部寻址，前端没有任何理由知道这些字符串。资源地址化后，跨模块传递的是
+ * 可路由的 adr，owner 内部怎么分解动作对插件外透明（DE-005 / DE-006）。因此把它们
+ * 从**对外可见**的前端常量表与契约表移除，只在插件实现、`symbio-plugin-api/src/routes.rs`
+ * （Rust 调用方常量）与模块文档里保留。
+ *
+ * 判据的分工：
+ * - `controlPlaneRoutes()` / `dispatchableRoutes()`（E-012 判可分发）**仍含**这些地址；
+ * - `externalControlPlaneRoutes()`（前端常量表 / RE-006 §2.3）**不含**这些地址。
+ *
+ * 新增内部动词要确保前端零调用（否则 M-008 会因词表缺失而判前端写死路由）。
+ */
+export const INTERNAL_ROUTES = [
+  "agent/consume", // worker 驱动：收件箱出队 → user.message 事实
+  "agent/project", // worker 驱动：终答事实 → 消息节点
+  "agent/worker_ready", // worker 启动闸门（Rust 调用方常量）
+  "classify/decide", // agent 编排层 → classify 判决
+  "classify/parse", // agent 编排层 → classify 应答解析
+  "compose/wording", // agent 编排层 → compose 措辞（Rust 调用方常量）
+  "model/project_tools", // agent 编排层 → model 工具名投影（Rust 调用方常量）
+  "hook/fire", // 工具执行器 → hook 挂钩（Rust 调用方常量）
+  "hook/list", // hook 注册表枚举
+  "hook/register", // hook 注册表登记
+];
+
+/** 对外可见的控制面路由：内部动词除外的静态路由（前端常量表 / RE-006 §2.3 的口径） */
+export function externalControlPlaneRoutes(root) {
+  const internal = new Set(INTERNAL_ROUTES);
+  return controlPlaneRoutes(root).filter((r) => !internal.has(r));
+}
+
+/**
  * 路由常量的**唯一**定义处（`symbio-plugin-api`）。路径和生成物不同步时
  * `existsSync` 恒假 ⇒ 本函数返回空清单，
  * E-012 从「每条常量都判」退化成「无可判」，**以绿灯形式静默失效**。

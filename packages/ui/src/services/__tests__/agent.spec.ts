@@ -43,7 +43,7 @@ vi.mock('@/services/vdfs', () => ({
   listVdfs: vi.fn(),
   deleteVdfs: vi.fn(),
   writeVdfs: vi.fn(),
-  runVdfsAction: vi.fn(),
+  runAction: vi.fn(),
 }))
 // 地址方案是**运行期数据**（列目录认出来）；单测不去列目录，直接注入协议夹具。
 // 夹具本身是断言的一部分：它把「删除/写入落在哪个地址」钉成字面量。
@@ -55,7 +55,7 @@ vi.mock('@/services/vdfsScheme', () => ({
   vdfsAgentScheme: vi.fn(() => SCHEME),
 }))
 
-import { deleteVdfs, listVdfs, runVdfsAction, writeVdfs } from '@/services/vdfs'
+import { deleteVdfs, listVdfs, runAction, writeVdfs } from '@/services/vdfs'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '../readback'
 import {
@@ -261,7 +261,7 @@ describe('updateAgent（会话 metadata → vdfs/write）', () => {
 
 describe('updateMessage（改写某条消息 → 会话根动作）', () => {
   it('动作落在会话地址，载荷携带 message_id 与原消息补丁', async () => {
-    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+    vi.mocked(runAction).mockResolvedValueOnce({
       action: 'agent.update_message',
       ok: true,
       message: 'ok',
@@ -270,7 +270,7 @@ describe('updateMessage（改写某条消息 → 会话根动作）', () => {
     const patch: AgentMessage = { id: 'm1', content: '改过的' }
     await updateMessage('@vfs/agent/abc', patch)
 
-    expect(vi.mocked(runVdfsAction)).toHaveBeenCalledWith(
+    expect(vi.mocked(runAction)).toHaveBeenCalledWith(
       '@vfs/agent/abc',
       'agent.update_message',
       { message_id: 'm1', patch },
@@ -280,7 +280,7 @@ describe('updateMessage（改写某条消息 → 会话根动作）', () => {
 
 describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
   it('动作落在会话地址，载荷携带 message_id（不是 delete）', async () => {
-    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+    vi.mocked(runAction).mockResolvedValueOnce({
       action: VDFS_ACTION_TRUNCATE,
       ok: true,
       message: '已截断 2 条',
@@ -289,7 +289,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
 
     await deleteMessage('@vfs/agent/abc', 'm2')
 
-    expect(vi.mocked(runVdfsAction)).toHaveBeenCalledWith(
+    expect(vi.mocked(runAction)).toHaveBeenCalledWith(
       '@vfs/agent/abc',
       VDFS_ACTION_TRUNCATE,
       { message_id: 'm2' },
@@ -297,7 +297,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
   })
 
   it('回执原样透传：store 靠它做幂等对齐', async () => {
-    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+    vi.mocked(runAction).mockResolvedValueOnce({
       action: VDFS_ACTION_TRUNCATE,
       ok: true,
       message: '已截断 2 条',
@@ -310,7 +310,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
   })
 
   it('data 里的非字符串被滤掉（不把脏数据当消息 id 用）', async () => {
-    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+    vi.mocked(runAction).mockResolvedValueOnce({
       action: VDFS_ACTION_TRUNCATE,
       ok: true,
       message: 'ok',
@@ -321,7 +321,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
   })
 
   it('data 缺失 ⇒ 空列表（目标不存在 = 什么都没删）', async () => {
-    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+    vi.mocked(runAction).mockResolvedValueOnce({
       action: VDFS_ACTION_TRUNCATE,
       ok: true,
       message: '目标消息不存在，未做任何修改',

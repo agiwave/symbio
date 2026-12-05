@@ -240,7 +240,7 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 走**会话地址上的 owner 动作**，动作词取 `ResumeAction` 的线上词形：
 
 ```js
-await cli.vdfsInvoke(
+await cli.actionInvoke(
   agentAdr(AID),
   'agent.answer',
   { payload: { message_id: tcId, answer: { ... } } },

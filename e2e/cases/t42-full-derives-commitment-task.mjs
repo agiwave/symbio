@@ -151,7 +151,7 @@ export default defineCase(
         assert(userTurns.length >= 2, `两轮各有一格用户发言（实际 ${userTurns.length}）`);
 
         // ── ② 出口读数：派生事实从同一份事实源算出的列 ──────────────────────
-        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+        const inv = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);

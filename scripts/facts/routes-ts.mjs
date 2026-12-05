@@ -27,7 +27,7 @@
  */
 // @gate test
 
-import { controlPlaneRoutes, routeConstName } from "../route-facts.mjs";
+import { externalControlPlaneRoutes, routeConstName } from "../route-facts.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -98,7 +98,7 @@ export function render(routes) {
  * 这是本事实的 `render` 唯一会抛的错，runner 把它当失败（而不是当「生成成功」）。
  */
 function renderFromCode() {
-  const routes = controlPlaneRoutes(ROOT);
+  const routes = externalControlPlaneRoutes(ROOT);
   if (routes.length === 0) {
     throw new Error("未提取到任何静态路由——插件目录读不到，还是提取口径变了？");
   }

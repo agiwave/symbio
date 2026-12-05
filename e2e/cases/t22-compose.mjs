@@ -187,11 +187,11 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
     const send = async (c, aid, text, workdir) => {
-      const root = (await c.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await c.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
 
-      const created = await c.vdfsInvoke(
+      const created = await c.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
@@ -199,7 +199,7 @@ export default defineCase(
         }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await c.vdfsInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await c.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 

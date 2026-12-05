@@ -16,8 +16,9 @@ impl: done
 
 ## 路由
 
-清单见 [`docs/004-ref/003-ROUTES.md`](../../docs/004-ref/003-ROUTES.md "RE-003-ROUTES") §Classify 插件（**权威**）：
-`classify/decide`。
+唯一路由 `classify/decide`——**插件内部动词**（调用方只有 `agent` 编排层），不对外：
+本 README 就是它的权威清单，全局路由参考（`docs/004-ref/003-ROUTES.md`）只收对外可见路由，
+模块内部不在其中描述。
 
 ## 契约
 

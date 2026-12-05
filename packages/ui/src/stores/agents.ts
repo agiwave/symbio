@@ -53,7 +53,7 @@ import {
   type AgentListItem,
   type AgentMetadata
 } from '@/services/agent'
-import { writeVdfs, runVdfsAction } from '@/services/vdfs'
+import { writeVdfs, runAction } from '@/services/vdfs'
 // 档位序取自契约层（`AGENT_RISK_LEVELS` 的顺序即「从松到严」）——本 store
 // 只做比较，不重新声明档位。
 import { riskRankOf } from '@/schemas/agent_meta'
@@ -941,7 +941,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 删除前先 abort 活跃任务（地址动作；回执 `ok:false` = 本来就没在跑，无需处理）
     if (isWorkingStatus(target.status)) {
       try {
-        const resp = await runVdfsAction(agentAdr, VDFS_ACTION_ABORT)
+        const resp = await runAction(agentAdr, VDFS_ACTION_ABORT)
         if (!resp.ok) {
           logger.warn('[agents]', `abort 未生效：${resp.message}`)
           useToast().showToast('error', `中止运行中任务失败（${resp.message || '未知原因'}），任务可能仍在后台运行`)
@@ -1298,7 +1298,7 @@ export const useAgentsStore = defineStore('agents', () => {
     inboxLoadSequences.set(agentAdr, request)
     const revision = inboxLiveRevisions.get(agentAdr) ?? 0
     try {
-      const resp = await runVdfsAction(agentAdr, 'agent.list_inbox')
+      const resp = await runAction(agentAdr, 'agent.list_inbox')
       const rawEntries = Array.isArray(resp.data) ? resp.data : []
       const entries: InboxEntry[] = rawEntries
         .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')

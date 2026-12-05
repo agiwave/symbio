@@ -74,7 +74,7 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
     assert(failedReply, '失败轮应有可归属的助手失败正文');
     assertEq(failedReply.parent_id, failedRoot.id, '失败正文必须挂在用户轮锚下，才能随分支一起隐藏');
 
-    const updated = await cli.vdfsInvoke(
+    const updated = await cli.actionInvoke(
       `${await agentAddr(cli, AID)}/message/${failedRoot.id}`,
       'vdfs.write',
       { content: { text: JSON.stringify({ ...failedRoot, content: EDITED }) } },

@@ -220,7 +220,7 @@ export default defineCase(
       });
       try {
         await api.waitGatewayReady(20_000, 'T35 读回进程');
-        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(SID_A) });
+        const inv = await api.actionInvoke(agentAdr(SID_A), 'agent.stats', {}, { agent_adr: agentAdr(SID_A) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats?.has_wal, '跑过三轮 ⇒ 事实源应在');

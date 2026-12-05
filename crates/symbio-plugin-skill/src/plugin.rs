@@ -353,6 +353,25 @@ impl SkillPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
+            // 按名称执行一个技能：从 `skill/execute` 路由搬成技能地址上的动作
+            // `action(<skill_adr>, "skill.execute")`。调用方经 `<根>/skill` 发现技能
+            // 地址后，对地址发动作，不再写死插件路由。
+            Some(ExecuteRequest::ACTION_KEY) => {
+                let req: ExecuteRequest = ctx.payload()?;
+                let skills = self
+                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), ctx)
+                    .await?;
+                let skill = skills
+                    .into_iter()
+                    .find(|s| s.name == req.name)
+                    .ok_or_else(|| {
+                        PluginError::NotFound(format!("Skill not found: {}", req.name))
+                    })?;
+                Ok(PluginPayload::new(&assemble_response(
+                    &skill,
+                    req.args.as_deref(),
+                )?))
+            }
             Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
@@ -547,40 +566,17 @@ impl Plugin for SkillPlugin {
             return self.handle_actions(path, &ctx).await;
         }
 
-        match path {
-            // 按名称执行一个技能，返回它的定义正文。
-            "execute" => {
-                let req: ExecuteRequest = ctx.payload()?;
-
-                let skills = self
-                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
-                    .await?;
-                let skill = skills
-                    .into_iter()
-                    .find(|s| s.name == req.name)
-                    .ok_or_else(|| {
-                        PluginError::NotFound(format!("Skill not found: {}", req.name))
-                    })?;
-
-                // 组装（参数提示检查 / 变量替换 / 基目录前缀）与 `read_skill` 同一处：
-                // 两条路径对同一个技能给出同一种答复，不再有「工具侧检查、兜底分支放过」。
-                Ok(PluginPayload::new(&assemble_response(
-                    &skill,
-                    req.args.as_deref(),
-                )?))
-            }
-            _ => {
-                let skills = self
-                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
-                    .await?;
-                if let Some(skill) = skills.into_iter().find(|s| s.name == path) {
-                    // 名称路由没有 args 入口 ⇒ 声明了 `argument_hint` 的技能在这里
-                    // 与 `skill/execute` 一样返回校验错误，而不是把未替换的模板直接交出去。
-                    return Ok(PluginPayload::new(&assemble_response(&skill, None)?));
-                }
-                Err(PluginError::NotFound(format!("路径不存在: {path}")))
-            }
+        // 名称路由：按技能短名返回定义正文。执行动作已搬成地址上的
+        // `skill.execute`（见 handle_actions），不再有 `skill/execute` 专用路由。
+        let skills = self
+            .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
+            .await?;
+        if let Some(skill) = skills.into_iter().find(|s| s.name == path) {
+            // 名称路由没有 args 入口 ⇒ 声明了 `argument_hint` 的技能在这里
+            // 与 `skill.execute` 一样返回校验错误，而不是把未替换的模板直接交出去。
+            return Ok(PluginPayload::new(&assemble_response(&skill, None)?));
         }
+        Err(PluginError::NotFound(format!("路径不存在: {path}")))
     }
 
     async fn traverse(

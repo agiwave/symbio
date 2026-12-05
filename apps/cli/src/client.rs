@@ -744,13 +744,19 @@ impl SymbioClient {
     /// 这正是「两个前端都是渲染器」的落点：换一个产者（成本、记忆、任何只读
     /// 路由）本方法零改动，浏览器前端同样零改动。
     pub async fn print_stats(&self) -> Result<(), String> {
+        // adr/action：地址就是路由，动作标识交给 owner 分派——CLI 不再写死插件路由。
         let resp = self
-            // plugin-entry-allow E-003: CLI 是对外前端（同浏览器面），读数命令直接点名后端路由，非插件间调用
-            .route("agent/stats", "", json!({}), Some(&self.agent_adr), None)
+            .route(
+                &format!("vdfs/{}", self.agent_adr),
+                crate::protocol::AGENT_STATS,
+                json!({}),
+                Some(&self.agent_adr),
+                Some(&self.agent_adr),
+            )
             .await?;
         let panel: ReadingPanel =
             serde_json::from_value(resp.get("panel").cloned().ok_or_else(|| {
-                "agent/stats 响应里没有 panel 字段（后端形状变了？）".to_string()
+                "agent.stats 响应里没有 panel 字段（后端形状变了？）".to_string()
             })?)
             .map_err(|e| format!("读取读数面板失败: {e}"))?;
 

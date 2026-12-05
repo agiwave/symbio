@@ -16,8 +16,10 @@ impl: done
 > **命名空间是目录名 `hook`**（不是 `hooks`）——容器按目录名建实例表并按它分发
 > （`composite.rs`「目录名 = 实例名」）；`Plugin::meta` 的名字**从不参与路由**。
 >
-> 清单见 `docs/004-ref/003-ROUTES.md` §Hook 插件（**权威**）：`hook/register`、`hook/fire`、`hook/list`；
-> 触发分支是 `fire`（无 `trigger`），调用侧唯一入口是 `crate::routes::ROUTE_HOOK_FIRE`。
+> 三条路由 `hook/register`、`hook/fire`、`hook/list` 都是**插件内部动词**，不对外：
+> 本 README 就是它们的权威清单，全局路由参考（`docs/004-ref/003-ROUTES.md`）只收
+> 对外可见路由，模块内部不在其中描述。触发分支是 `fire`（无 `trigger`），
+> 调用侧唯一入口是 `crate::routes::ROUTE_HOOK_FIRE`。
 
 ## 机制
 

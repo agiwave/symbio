@@ -26,7 +26,7 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 
 - 一会话只有一个活动执行体。默认 host 模式与宿主同进程，container 模式为独立进程。
 - `WorkerSupervisor` 统一管理 `WorkerState`、`WorkerId`、durable inbox、epoch 与 broker 登记。
-- `agent/stats`、`agent/changes` 与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
+- 会话读数动作（`agent.stats` / `agent.changes`，对 `<agent_adr>` 发起）与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
 - 控制面不直接执行会话工具；执行体不启动 heartbeat 或 gateway 入站。
 - `WorkerId = { agent_adr, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
 - 本地执行体与宿主共享事件总线，事件直接到达，不再次回灌；跨 worker 通道满时丢弃当前帧并补 resync，

@@ -46,6 +46,8 @@ impl: done
 | `orchestrator.rs` + `orchestrator/{entry,consume,runner,failure,sink,rate_limit,stop,consolidate}.rs` | 会话侧编排与**一轮的生命周期**：`TurnLauncher`（`runner.rs`）装配交付包并派发 `loop/<aid>` 的 `run_turn`，`consume.rs` 等待驱动器动作返回并按结局收尾（看门狗 / 接管 / 失败）；`Convergence`（`failure.rs` / `convergence.rs`）做状态广播与失败收口；`stop.rs` 保证 Stop 钩子恰好一次；`consolidate.rs` 是压缩快照的持令牌落格口（动作 `agent/<aid>/_run/consolidate`）；`sink.rs` 与 `rate_limit.rs` 是执行期事件出口与发送限流。**主循环本体已不在本插件** |
 | `convergence.rs` | 广播出口：会话运行态的唯一发射器与可恢复错误的收敛出口（3c-1 把存储句柄收成 `Convergence`，6b-③ 随留守层归位到插件根） |
 
+> **插件内部路由动词**（只对 worker 驱动与编排层可见，不对外）：`agent/consume` 把收件箱队首落成 `user.message` 事实（开轮）、`agent/project` 把终答事实折成消息节点（收轮投影）、`agent/worker_ready` 是 worker 进程的启动闸门。三者由 `plugin.rs` 的 `route` 分派，登记在 `scripts/route-facts.mjs` 的 `INTERNAL_ROUTES`——全局事实表与对外契约不收录（模块内部由本模块文档记载）。
+
 ### 1.2 领域层（留守：存储与生命周期）
 
 | 域 | 落点 | 职责 |
@@ -60,7 +62,7 @@ impl: done
 | 选项 | `options/mod.rs` | 会话自有选项的字段声明（`build_option_definition`；收集器在 `capabilities.rs`） |
 | 工作目录 | `workdir/{mod,fs_watcher}.rs` | 会话工作目录的 VDFS 实现（`<根>/agent/<id>/workdir/<rel>`）与其下的文件系统监听 |
 | 消息变更事实 | `message_events.rs` | 「编辑 / 截断」入格的写方：`commands::patch_message` / `commands::truncate_messages` 经唯一写入口落事实，重建读路径不会让旧内容复活 |
-| 统计读数 | `stats.rs` | `agent/stats` 的只读投影出口 |
+| 统计读数 | `stats.rs` | `agent.stats` 动作（`action(<agent_adr>, "agent.stats")`）的只读投影出口 |
 | worker 进展 | `worker_progress.rs` | Q3（worker 进展）的**唯一归属**：`WorkerProgress` 类型、旧落库读法（`progress_of`）与 WAL 读法（`progress_from_wal`）、逐子会话编排的存储侧单入口 `for_agent`——驱动器只调这一个入口，「枚举 + 加载 + 复核 + 读法」这条链不在驱动器侧自拼 |
 
 ### 1.3 支撑单件（一文件一职责，留守）

@@ -110,12 +110,12 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 't72');
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
-      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
       const inboxAddr = `${agentAddr}/inbox`;
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto' } }) } });
@@ -133,14 +133,14 @@ export default defineCase(
       // 配置键也有装配期投影的身份键（`plugin_provider` / `plugin_name`…，t17 ①），
       // 整文件重写会把身份键洗掉 ⇒ manifest 校验 400。改一行 = 前端表单保存的同款语义。
       const cfgAddr = `${root}/web/PLUGIN.yml`;
-      const cur = (await cli.vdfsInvoke(cfgAddr, 'vdfs.read')).body?.data?.text ?? '';
+      const cur = (await cli.actionInvoke(cfgAddr, 'vdfs.read')).body?.data?.text ?? '';
       assert(cur.includes('tavily_api_key'), `原 PLUGIN.yml 应含 tavily_api_key（实际: ${cur.slice(0, 300)}）`);
       // `vdfs/read` 对 `ext=form` 回 **pretty JSON**（YAML 只是落盘形态，见
       // `PluginConfigFile::read`）⇒ 按改一行 = 前端表单保存的同款语义，只动
       // `tavily_api_key` 一个键（JSON.parse 后改值再序列化，身份键原样保留）。
       const cfgObj = JSON.parse(cur);
       cfgObj.tavily_api_key = '';
-      const w = await cli.vdfsInvoke(
+      const w = await cli.actionInvoke(
         cfgAddr,
         'vdfs.write',
         { content: { text: JSON.stringify(cfgObj, null, 2) } });
@@ -204,7 +204,7 @@ export default defineCase(
 /** 往收件箱发一句，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。 */
 async function runTurn(cli, rt, inboxAddr, text) {
   const mark = rt.agentChanges().length;
-  const w = await cli.vdfsInvoke(inboxAddr, 'vdfs.write', { content: { text } });
+  const w = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text } });
   assertEq(w.status, 200, `写收件箱「${text}」：${JSON.stringify(w.body)?.slice(0, 300)}`);
   await waitFor(
     () => {

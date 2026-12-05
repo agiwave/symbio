@@ -51,7 +51,7 @@ import {
   downloadBlob,
   listVdfs,
   readVdfs,
-  runVdfsAction,
+  runAction as runActionOnAdr,
   statVdfs,
   writeVdfs,
 } from '@/services/vdfs'
@@ -1168,7 +1168,7 @@ export function useVdfs(opts: UseVdfsOptions) {
     detailError.value = ''
     clearTestResult()
     try {
-      const r = await runVdfsAction(target, action, payload)
+      const r = await runActionOnAdr(target, action, payload)
       if (r?.ok) {
         if (r.message) showToast('success', r.message)
         // 文件载荷是**形状判定**而非动作判定（任何动作带回该形状都能被下载）。

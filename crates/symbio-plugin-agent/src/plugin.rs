@@ -635,17 +635,11 @@ impl Plugin for AgentPlugin {
         // 发消息 = `vdfs/write <会话地址>/inbox`，恢复 = `action(<消息地址>, <动作词>)`，
         // 中止 = `action(<会话地址>, "abort")`。裁决。
         match path {
-            // 读数：本会话 v2 事实源的四列（时延 / 兜底 / 成本 / 断点）。
-            // 纯计算、零副作用——既不落盘也不碰消息。
-            "stats" => return self.handle_stats(ctx).await,
             // 编排：把收件箱队首落成 `user.message` 事实（开轮），返回该事实的 seq。
             // 驱动不在本插件里——宿主看到这条事实后单次驱动本会话。
             "consume" => return self.handle_consume(ctx).await,
             // 投影：把该 seq 对应的终答事实折成消息节点并收束本轮。
             "project" => return self.handle_project(ctx).await,
-            // 读数：本会话改过哪些文件（`artifact.added` 的一条投影，不是新事实族）。
-            // 同样是纯计算、零副作用。
-            "changes" => return self.handle_changes(ctx).await,
             // worker 启动闸门：恢复持久化委派链的身份行，再打开事实源写句柄。
             // 只有 worker 进程调用；控制面的读数口一律走只读开法。
             "worker_ready" => {

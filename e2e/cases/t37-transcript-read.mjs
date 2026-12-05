@@ -93,7 +93,7 @@ export default defineCase(
       try {
         await api.waitGatewayReady();
 
-        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+        const inv = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
         const stats = inv.body?.data;
         assert(stats, `响应应带 data 载荷（实际: ${JSON.stringify(inv.body)}）`);
@@ -127,7 +127,7 @@ export default defineCase(
         // ── 证据 ②′：读侧闸——别人的对话不从你的读数里漏出去 ──────────────────
         // 不声明 `principal` = 本机默认（上面 ②）；声明属主 = 逐字相同；矩阵外主体 ⇒ 空表。
         const asOwner = (
-          await api.invoke('agent/stats', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
+          await api.actionInvoke(agentAdr(AID), 'agent.stats', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(
           transcriptRows(asOwner).join('\n'),
@@ -135,7 +135,7 @@ export default defineCase(
           '读方 = 属主 ⇒ 与本机默认读到同一份转写（闸不是为了把属主挡在外面）',
         );
         const denied = (
-          await api.invoke('agent/stats', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
+          await api.actionInvoke(agentAdr(AID), 'agent.stats', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(
           denied.transcript,

@@ -57,8 +57,14 @@ export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
  */
 export const VDFS_ACT_ROOT = 'vdfs.root'
 
-/** vdfs 资源调用的 route 路径：地址进路径（空地址 = 裸 `vdfs`），动作进 metadata */
-export function vdfsRouteOf(addr: string): string {
+/**
+ * 地址调用的 route 路径：**adr 进路径**（空地址 = 裸入口段），动作进 metadata。
+ *
+ * `vdfs` 只是地址空间的一个视角（协议入口段的插件目录名），不是第二套路由语法：
+ * 任何 adr 都经这条路径 + `metadata.action` 分发到自己的 owner。名字取 `adrRouteOf`
+ * 正是为了不再把「通用地址调用」误读成「vdfs 专属调用」。
+ */
+export function adrRouteOf(addr: string): string {
   return addr ? `vdfs/${addr}` : 'vdfs'
 }
 
@@ -359,6 +365,22 @@ export const VDFS_ACTION_IMPORT = 'vdfs.import'
  * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是会话地址本身。
  */
 export const VDFS_ACTION_SEND = 'agent.send'
+/**
+ * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该会话事实源的
+ * 四列（时延 / 兜底 / 成本 / 断点）。从 path 路由 `agent/stats` 搬来：调用方只需
+ * 持有会话 adr，经 `action(<agent_adr>, "agent.stats")` 取用。
+ */
+export const VDFS_ACTION_STATS = 'agent.stats'
+/**
+ * 已知动作标识：**变更清单**（后端 `actions::changes::ACTION_KEY`）——读该会话改过
+ * 哪些文件。与读数同族，从 path 路由 `agent/changes` 搬来。
+ */
+export const VDFS_ACTION_CHANGES = 'agent.changes'
+/**
+ * 已知动作标识：**永久放行**（后端 `GrantRequest::ACTION_KEY`）——在沙箱档案地址上
+ * 保存一条永久授权。从 `sandbox/grant` 路由搬来：`action(<sandbox_adr>, "sandbox.grant")`。
+ */
+export const VDFS_ACTION_SANDBOX_GRANT = 'sandbox.grant'
 /**
  * 已知动作标识：**截断**（后端 `VDFS_ACTION_TRUNCATE`）——列表资源删除
  * 「该条目及其之后」的全部条目，`data` 带回被删条目 id 列表。

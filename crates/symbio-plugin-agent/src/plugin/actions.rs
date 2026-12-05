@@ -51,6 +51,22 @@ pub mod send {
 }
 
 agent_action!(abort, "agent.abort", "动作：中止该智能体正在进行的活动。");
+
+/// 动作：读该智能体事实源的四列读数（时延 / 兜底 / 成本 / 断点）。
+///
+/// key-only：载荷就是读方身份声明（`ViewerRequest` 的顶层 `principal`），
+/// 由 owner 直接 `ctx.payload::<ViewerRequest>()` 读，本动作不另定义 Request。
+pub mod stats {
+    /// 动作标识（也是 ctx 载荷桶键）。
+    pub const ACTION_KEY: &str = "agent.stats";
+}
+
+/// 动作：读该智能体改过哪些文件（artifact.added 的投影）。
+/// 与 [`stats`] 同族，key-only，载荷是顶层读方身份声明。
+pub mod changes {
+    /// 动作标识（也是 ctx 载荷桶键）。
+    pub const ACTION_KEY: &str = "agent.changes";
+}
 agent_action!(
     clear,
     "agent.clear",

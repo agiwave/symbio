@@ -11,7 +11,7 @@ lists: [route-contracts=owner]
 
 > **文档类型：参考（手写）** — 本文是路由的**机制叙述 + 契约表**。
 >
-> - **地址与一句话职责的唯一表是 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")**（从插件 `route` 的 `match` 分支提取，改代码即变）——本文不列第二张地址表。
+> - **地址与一句话职责的唯一表是 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")**（从插件 `route` 的 `match` 分支提取，改代码即变）——本文不列第二张地址表；它只收**对外可见**路由（模块内部实现细节不在全局文档描述）。
 > - **契约表**（下文）：只放只有人知道的事——调用方 / 返回类型 / 备注，以地址为**键**。键必须是 §2.3 里的静态路由（多一个键判红，见 `scripts/facts.test.mjs`）；可以缺（新路由还没人写契约行）。
 > - 改契约只改本文这张表；改地址 = 改代码（`route` 加 `match` 分支 + 分支上一句职责注释）。
 > - 「仓内无调用方」的口径 = `plugin-entry-audit` 路由表的 `refs=0`（只统计仓内；网关会把外部 `path` 原样转发，故对外 API 天然 `refs=0`——`telegram` 六条即此形态）。
@@ -22,8 +22,6 @@ lists: [route-contracts=owner]
 
 | 地址 | 调用方 | 返回类型 | 备注 |
 |---|---|---|---|
-| `classify/decide` | `agent`（编排层） | `Verdict` | 契约 `DecideRequest` / `Verdict` 见 `symbio_platform::sdk::dialog`；不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环 |
-| `compose/wording` | `agent`（编排层） | `String` | 空串 = 没有对话面文本（平凡值），调用方据此不写节点 |
 | `event_bus/ping` | 仓内无调用方 | pong + 当前订阅数 | 存活探测 |
 | `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs.watch` 动作配对（曾漏后者） |
 | `gateway/status` | 前端（进程内 route，不经 HTTP） | 运行状态 JSON | `gateway/*` 显式排除于只读白名单 |
@@ -31,15 +29,6 @@ lists: [route-contracts=owner]
 | `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
-| `hook/fire` | `agent`（工具执行器）等插件 | `SimpleResponse` | 生命周期点调用；宿主常量 `crate::routes::ROUTE_HOOK_FIRE` |
-| `hook/list` | 仓内无调用方 | hook 清单 | — |
-| `hook/register` | 仓内无调用方 | `SimpleResponse` | — |
-| `sandbox/grant` | 前端（`services/sandboxGrant.ts`，可信 Manager） | `{profile_id, grants}` | 把指定沙箱档案对某工具的永久放行上限抬到请求风险档；策略与持久化由 sandbox 拥有，执行仍须经平台审批闸门 |
-| `sandbox/grants` | 前端（可信 Manager） | `{profile_id, grants}` | 读指定档案当前持久化授权；不接受 Model 身份 |
-| `sandbox/revoke` | 前端（可信 Manager） | `{profile_id, grants}` | 撤销指定档案对某工具的永久放行；仅管理面可调用 |
-| `agent/changes` | 前端（`services/agentChanges.ts`，会话头「变更」抽屉）/ e2e | `AgentChanges` | 只读读数：本会话改过的文件（`artifact.added` 的投影）；行呈现就绪（`{path, address, op, label, turn, changes}`），前端不解析工具参数；`address` 是**相对会话容器**的 `workdir/<path>`（与会话地址拼成完整地址）；`has_wal` / `readable` 把「没跑过」「不给看」「没改过」分成三种空 |
-| `agent/stats` | 前端（`services/agentStats.ts`）/ CLI（`client.rs`） | `AgentStats` | 只读读数；不得另写统计口径（DE-016 §4 复算判据） |
-| `skill/execute` | 仓内无调用方 | `SkillResponse` | 载荷 `{name, args}`，返回技能定义正文 |
 | `telegram/get_updates` | 外部客户端（可信 Manager 经 gateway 转发） | 更新数组 | 长轮询 |
 | `telegram/send` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_send::Response` | — |
 | `telegram/set_chat_id` | 外部客户端（可信 Manager 经 gateway 转发） | 绑定结果 JSON | 绑定目标 chat id |
@@ -48,6 +37,19 @@ lists: [route-contracts=owner]
 | `telegram/stop_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | — |
 
 > 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
+
+## 资源动作契约
+
+对资源 adr 发动作的控制动词，契约住在动作/请求模块，调用方只需持有完整地址：
+
+| 动作 | 落点地址 | 载荷 | 返回 | 备注 |
+|---|---|---|---|---|
+| `agent.stats` | `<agent_adr>` | `{principal?}`（读侧闸声明） | `AgentStats` | 只读读数，不得另写统计口径（[DE-016](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") §4） |
+| `agent.changes` | `<agent_adr>` | `{principal?}` | `AgentChanges` | 只读读数：`artifact.added` 的投影 |
+| `sandbox.grant` | `<sandbox_adr>` | `{sandbox_adr, tool, risk}` | `{profile_id, grants}` | 策略与持久化归 sandbox，执行仍须经平台审批闸门 |
+| `sandbox.grants` | `<sandbox_adr>` | `{sandbox_adr}` | `{profile_id, grants}` | 读当前持久化授权；不接受 Model 身份 |
+| `sandbox.revoke` | `<sandbox_adr>` | `{sandbox_adr, tool}` | `{profile_id, grants}` | 仅管理面可调用 |
+| `skill.execute` | `<skill 挂载面>` | `{name, args?}` | `SkillResponse` | 返回技能定义正文 |
 
 ## 路由语法
 
@@ -59,7 +61,7 @@ lists: [route-contracts=owner]
 - `{plugin}` - 目标插件 (如 `agent`, `agent`, `model`)
 - `{action}` - 具体能力 (如 `chat`, `list`, `status`)
 
-> `worker` 前缀可省略也可显式写出：`agent/stats` 与 `worker/agent/stats` 等价
+> `worker` 前缀可省略也可显式写出：`home/get_homedir` 与 `worker/home/get_homedir` 等价
 > （前者由 home 兜底转发给 worker）。
 >
 > **资源与配置都不走这条语法**：资源统一经 `vdfs/*`（`<根>/…` 寻址），配置就是资源树里的一个文档（`<根>/<插件>/PLUGIN.yml`）。本文件的 `{plugin}/*` 路由只剩那些**不是资源**的能力（会话编排、模型推理、网关状态…）。
@@ -88,7 +90,7 @@ lists: [route-contracts=owner]
 
 ## Agent 插件
 
-两条只读静态路由：`agent/stats` 与 `agent/changes`（契约见上表）。**会话编排不再有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
+**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成会话地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentStats.ts` / `agentChanges.ts` 经 `callAction` 取用）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
 
 > **会话级操作已并入 VDFS（专用路由不再存在）**：列会话清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
 >
@@ -137,25 +139,19 @@ lists: [route-contracts=owner]
 
 ## Classify 插件（对话面：判决）
 
-「这一轮该直接回答、还是派给工具循环」——只输出**枚举**，不产出面向用户的文本。唯一路由 `classify/decide`（契约见上表）。
-
-> 调用方只有 `agent`（编排层）：它投影事实、发起调用，并按判决**执行**对应路径。契约 `DecideRequest` / `Verdict` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)。不挂载本插件 ⇒ 路由 `NotFound` ⇒ 全部输入直接进工具循环（卸载平凡值）。两条产线（规则短路 0 次 LLM / 快速档 1 次静默 LLM）见 [classify 插件的 README](../../crates/symbio-plugin-classify/README.md "crates/symbio-plugin-classify/README")。
+「这一轮该直接回答、还是派给工具循环」——只输出**枚举**，不产出面向用户的文本。路由面与契约是本插件的**内部实现细节**，不在全局文档描述——全部机制（含卸载降级语义与产线）见[本插件的 README](../../crates/symbio-plugin-classify/README.md "crates/symbio-plugin-classify/README")。
 
 ---
 
 ## Compose 插件（对话面：措辞）
 
-「首响 / 答话 / 汇报」的措辞——只输出**文本**，不做判决。唯一路由 `compose/wording`（契约见上表）。
-
-> 调用方只有 `agent`。本插件**不写转写**：文本由 `agent` 落库，转写只有一个写入者。契约 `ComposeRequest` 见 [`symbio_platform::sdk::dialog`](../../crates/symbio-platform/src/contract/dialog.rs)；其中 `snapshot`（`RunSnapshot`）是 `agent` 投影的运行现状，**只有 `Report` 读它**。出参**空串 = 没有对话面文本**（平凡值），调用方据此不写节点。
->
-> 不挂载本插件 ⇒ 路由 `NotFound` ⇒ `agent` 按「缺插件」处理：`Answered` 拿不到措辞时**降级进工具循环**（不沉默），`Escalate` 没有首响，`Report` 只是"这次没说"且不消耗汇报配额（卸载平凡值）。三条产线（模板 0 次 LLM / `from_context` 生成 1 次静默 LLM / `Report` 填表 0 次 LLM）见 [compose 插件的 README](../../crates/symbio-plugin-compose/README.md "crates/symbio-plugin-compose/README")。调用方开关 `AgentConfig::compose_enabled`（`<agent 目录>/PLUGIN.yml`）；`Report` 的**触发**另归 `AgentConfig::progress_enabled` 等四个旋钮（判据行 `policy.report` 与 `report_due` 视图见 [DE-048](../003-design/048-端口机制裁决.md "DE-048-端口机制裁决")）——措辞与触发是两件事，各有各的开关。
+「首响 / 答话 / 汇报」的措辞——只输出**文本**，不做判决。路由面与契约是本插件的**内部实现细节**，不在全局文档描述——全部机制（含卸载降级语义、产线与调用方开关）见[本插件的 README](../../crates/symbio-plugin-compose/README.md "crates/symbio-plugin-compose/README")。
 
 ---
 
 ## Model 插件
 
-**本插件无自有路由**：模型往返由环按端口名 `model` 取到本插件注册的 `PortProvider`，执行体在插件内部完成一次往返；配置读写全在 VDFS 上（`<根>/model/<id>` 与 `<根>/model/PLUGIN.yml`）。Provider 的写入、删除与节点动作只接受可信 Manager；通用 `read` 将 `api_key` 置空并移除 `api_base` 的 userinfo、查询串与 fragment，提交未变化的脱敏端点时保留原端点凭据。
+**无对外路由**：模型往返由环按端口名 `model` 取到本插件注册的 `PortProvider`，执行体在插件内部完成一次往返；配置读写全在 VDFS 上（`<根>/model/<id>` 与 `<根>/model/PLUGIN.yml`）。Provider 的写入、删除与节点动作只接受可信 Manager；通用 `read` 将 `api_key` 置空并移除 `api_base` 的 userinfo、查询串与 fragment，提交未变化的脱敏端点时保留原端点凭据。路由面是本插件的**内部实现细节**，不在全局文档描述——机制见[本插件的 README](../../crates/symbio-plugin-model/README.md "crates/symbio-plugin-model/README")。
 
 ### 支持的协议
 
@@ -190,9 +186,15 @@ lists: [route-contracts=owner]
 
 ---
 
+## Sandbox 插件
+
+**无对外静态路由**：授权控制（永久放行的授予 / 读数 / 撤销）已搬成**资源动作** `action(<sandbox_adr>, "sandbox.grant" | "sandbox.grants" | "sandbox.revoke")`（契约见「资源动作契约」节；`ACTION_KEY` 单一定义点在 [`crates/symbio-plugin-sandbox/src/plugin.rs`](../../crates/symbio-plugin-sandbox/src/plugin.rs)）——调用方只需持有沙箱档案的完整地址，不必知道控制由哪个插件提供。策略与持久化归 sandbox 拥有，执行仍须经平台审批闸门。
+
+---
+
 ## Skill 插件
 
-> 唯一静态路由 `skill/execute`（契约见上表）。
+> 唯一的执行入口已搬成**资源动作**：`action(<skill 挂载面>, "skill.execute")`，载荷 `{name, args?}`（契约见「资源动作契约」节）——仓内无调用方，属对外开放接口。技能寻址与执行同源：技能本身就是 `<根>/skill/<name>` 下的可寻址资源，按名匹配只是载荷形态，不是第二种路由。
 
 > 本插件**不设配置文档**。技能清单与内容不设私有路由：已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻）。技能包的写入、删除、导入与导出只接受可信 Manager；普通读取、列举与执行不随之收紧。
 
@@ -262,7 +264,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 ## Hook 插件
 
-> **命名空间是目录名 `hook`，不是 `hooks`。** 容器（`composite`）按**目录名**建实例表并在`route` 里按它分发（「目录名 = 实例名」），所以目录名才是真正的路由前缀。三条静态路由（`register` / `fire` / `list`）的契约见上表。
+> **命名空间是目录名 `hook`，不是 `hooks`。** 容器（`composite`）按**目录名**建实例表并在`route` 里按它分发（「目录名 = 实例名」），所以目录名才是真正的路由前缀。路由面是本插件的**内部实现细节**，不在全局文档描述——机制与契约见[本插件的 README](../../crates/symbio-plugin-hook/README.md "crates/symbio-plugin-hook/README")。
 
 ### 系统事件
 
@@ -282,8 +284,8 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **只登记「路径 → 现在去哪」，不写过程叙述**（变更史与迁移审计只在 `git log`）：
 
-> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish`
+> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
 
 ---
 
-> **维护原则**：新增路由 = 在插件 `route` 加 `match` 分支 + 分支上一句职责注释（地址与职责自动进 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")），契约（调用方 / 返回类型 / 备注）来本文的契约表补一行；删除路由时**只把路径挪进 §退役路由索引**，不在此处写过程叙述。
+> **维护原则**：新增**对外**路由 = 在插件 `route` 加 `match` 分支 + 分支上一句职责注释（地址与职责自动进 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")），契约（调用方 / 返回类型 / 备注）来本文的契约表补一行；新增**资源动作** = 不加 `match` 分支，动作标识住动作/请求模块（`ACTION_KEY`），契约来本文「资源动作契约」节补一行；**模块内部的路由动词不进全局文档**——记载权归插件自己的模块文档；删除路由时**只把路径挪进 §退役路由索引**，不在此处写过程叙述。

@@ -748,7 +748,7 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
               return false;
             }
             try {
-              const inv = await api.vdfsInvoke('', 'vdfs.root');
+              const inv = await api.actionInvoke('', 'vdfs.root');
               return inv.status === 200 && typeof inv.body?.data?.path === 'string' && inv.body.data.path.length > 0;
             } catch {
               return false;
@@ -786,12 +786,13 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
       return { status: r.status, body };
     },
     /**
-     * VDFS「地址 + 动作」信封调用——与前端 `vdfsRouteOf`、后端契约 ACTION_KEY 逐字对齐：
-     * 地址进 route 路径（`vdfs/<addr>`，空地址 = 裸 `vdfs`，即不给地址的 `vdfs.root`），
+     * adr「地址 + 动作」信封调用——与前端 `adrRouteOf`、后端契约 ACTION_KEY 逐字对齐：
+     * 地址进 route 路径（`vdfs/<addr>`，空地址 = 裸 `vdfs`，即不给地址的 `vdfs.root`；
+     * vdfs 只是 adr 的一种视角，动作可以是任意 owner 的 ACTION_KEY），
      * 动作标识进 `metadata.action`，body = 对应动作的契约字段（无字段动作发空对象）。
      * 其余 metadata（`agent_adr` / `workdir`…）与 headers 透传给 {@link invoke}。
      */
-    async vdfsInvoke(addr, action, body = {}, metadata = {}, headers = {}) {
+    async actionInvoke(addr, action, body = {}, metadata = {}, headers = {}) {
       return this.invoke(addr ? `vdfs/${addr}` : 'vdfs', body, { action, ...metadata }, headers);
     },
     stop() {
@@ -839,7 +840,7 @@ export const SEG_MESSAGES = 'message';
  */
 export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   // ① 根地址锚点（前端 `main.ts` 启动期 `ensureVdfsRoot` 同款引导）
-  const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+  const rootResp = await cli.actionInvoke('', 'vdfs.root');
   const root = rootResp.body?.data?.path;
   assert(
     typeof root === 'string' && root.length > 0,
@@ -881,7 +882,7 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   });
 
   // ③ 登记 sink（缺这一步 = 零变更，见上面文档）
-  const watched = await cli.vdfsInvoke(watchPath, 'vdfs.watch');
+  const watched = await cli.actionInvoke(watchPath, 'vdfs.watch');
   assert(
     watched.status === 200,
     `vdfs/watch 应成功（${watched.status}: ${JSON.stringify(watched.body)?.slice(0, 200)}）`,
@@ -960,7 +961,7 @@ export function settledAfterWorking(sc) {
  * 等干净，再进本函数。
  *
  * 这是「边跑边等、等到了再断言」的统一入口：等的是**实时面**（用户如何看到就
- * 如何等），转写 / 读数断言随后走 `cli.vdfsInvoke`（`vdfs.read` 等生产动作）。
+ * 如何等），转写 / 读数断言随后走 `cli.actionInvoke`（`vdfs.read` 等生产动作）。
  * REPL 与一次性 CLI 走同一条收件箱地址面（`ask` 写 `<根>/agent/<aid>/inbox`，
  * 见 `apps/cli/src/client.rs`），因此会话节点的运行态帧对这条入口一样成立。
  *
@@ -1016,7 +1017,7 @@ export async function startReadbackCli({
  * 起读回 CLI 并订阅它的**会话实时面**——「边跑边等、等到了再断言」的用例的统一入口。
  *
  * 这是 e2e 读转写的**正道**（用户如何看到就如何读）：等消息 / 读历史都经这条
- * 句柄——`sub.messages()` 是前端实时面所见，`cli.vdfsInvoke(addr, 'vdfs.read')` 是前端
+ * 句柄——`sub.messages()` 是前端实时面所见，`cli.actionInvoke(addr, 'vdfs.read')` 是前端
  * 加载历史的同一出口。会话尚不存在也能订阅（`vdfs.watch` 挂的是父目录
  * `<根>/agent`，归属按作用域过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，会话
  * 由首条消息 / `vdfs.write` 建立。
@@ -1051,7 +1052,7 @@ export async function startRealtimeAgent({
  * 会以 TypeError 失败——同样是失败，不会静默变绿。
  */
 export async function readTranscriptAt(cli, addr) {
-  const resp = await cli.vdfsInvoke(addr, 'vdfs.read');
+  const resp = await cli.actionInvoke(addr, 'vdfs.read');
   if (resp.status !== 200) return null;
   const text = resp.body?.data?.text;
   if (typeof text !== 'string' || text.length === 0) return null;
@@ -1077,7 +1078,7 @@ export async function readAgentMessages(cli, aid) {
  * `ensureVdfsRoot`、CLI 的 `fetch_root_addr` 同款。
  */
 export async function vdfsRoot(cli) {
-  const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+  const rootResp = await cli.actionInvoke('', 'vdfs.root');
   const root = rootResp.body?.data?.path;
   assert(
     typeof root === 'string' && root.length > 0,
@@ -1108,7 +1109,7 @@ export async function agentAddr(cli, aid) {
  */
 export async function createAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
-  const resp = await cli.vdfsInvoke(
+  const resp = await cli.actionInvoke(
     addr,
     'vdfs.write',
     { content: { create: true, text: JSON.stringify({ metadata: { ...metadata } }) } },
@@ -1138,7 +1139,7 @@ export async function createAgent(cli, aid, metadata = {}) {
  */
 export async function sendInbox(cli, aid, text, metadata = {}) {
   const addr = `${await agentAddr(cli, aid)}/inbox`;
-  const resp = await cli.vdfsInvoke(
+  const resp = await cli.actionInvoke(
     addr,
     'vdfs.write',
     { content: { text } },
@@ -1156,7 +1157,7 @@ export async function sendInbox(cli, aid, text, metadata = {}) {
  */
 export async function abortAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
-  const resp = await cli.vdfsInvoke(
+  const resp = await cli.actionInvoke(
     addr,
     'agent.abort',
     {},
@@ -1187,7 +1188,7 @@ export async function abortAgent(cli, aid, metadata = {}) {
  */
 export async function resumeAgent(cli, aid, targetId, action, payload = {}, metadata = {}) {
   const addr = agentAdr(aid);
-  const resp = await cli.vdfsInvoke(
+  const resp = await cli.actionInvoke(
     addr,
     `agent.${action}`,
     { payload: { message_id: targetId, ...payload } },

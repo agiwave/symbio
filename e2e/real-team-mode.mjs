@@ -160,7 +160,7 @@ function walEvents(homedir, aid) {
 /** 生产出口读数：`agent/stats`（读不到按 null 处理，等待逻辑自己分辨）。 */
 async function statsOf(api, aid) {
   try {
-    const r = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(aid) });
+    const r = await api.actionInvoke(agentAdr(aid), 'agent.stats', {}, { agent_adr: agentAdr(aid) });
     return r.status === 200 ? (r.body?.data ?? null) : null;
   } catch {
     return null;

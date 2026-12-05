@@ -113,7 +113,7 @@ export default defineCase(
 
         /** 以某个读方身份读某个会话的 stats（principal 是完整主体地址，与 CLI 绑定的会话无关）。 */
         const readAs = (principal, aid) =>
-          api.invoke('agent/stats', { principal }, { agent_adr: agentAdr(aid) });
+          api.actionInvoke(agentAdr(aid), 'agent.stats', { principal }, { agent_adr: agentAdr(aid) });
 
         // ── 会话 A：同一条事实源、三种读法，差异只来自闸 ─────────────────────
         const ownerA = (await readAs('vap://person/local', SHARED_SID)).body.data;

@@ -194,7 +194,7 @@ export default defineCase(
 
         /** 发一次 `expand_skeleton` */
         const expand = (payload) =>
-          cli.vdfsInvoke(
+          cli.actionInvoke(
             targetPath,
             'agent.expand_skeleton',
             { payload },

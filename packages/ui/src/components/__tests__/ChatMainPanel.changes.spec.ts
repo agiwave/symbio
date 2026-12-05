@@ -16,7 +16,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 interface FakeStore {
-  activeId: string
   activeAdr: string
   activeTitle: string
   activeWorkdir: string
@@ -35,7 +34,6 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
-    activeId: 's1',
     activeAdr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',

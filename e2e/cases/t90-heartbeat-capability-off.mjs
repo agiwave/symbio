@@ -119,7 +119,7 @@ async function bootSide(label, { heartbeatEnabled }) {
   });
 
   const root = async () => {
-    const resp = await cli.vdfsInvoke('', 'vdfs.root');
+    const resp = await cli.actionInvoke('', 'vdfs.root');
     const path = resp.body?.data?.path;
     assert(typeof path === 'string' && path.length > 0, 'vdfs/root 应返回根地址');
     return trimAddr(path);
@@ -133,7 +133,7 @@ async function bootSide(label, { heartbeatEnabled }) {
     /** 建会话时就带上心跳配置：停用侧也**有**这份数据，缺的是执行它的插件。 */
     async createAgent() {
       const addr = `${await root()}/agent/${AID}`;
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         addr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
@@ -153,7 +153,7 @@ async function bootSide(label, { heartbeatEnabled }) {
       return addr;
     },
     async say(addr, text) {
-      const w = await cli.vdfsInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } });
       assertEq(w.status, 200, `写收件箱（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     },
     /** 转写里的 user 发言正文（读出口 = 前端加载历史同一出口）。 */
@@ -305,7 +305,7 @@ export default defineCase(
       // ── 反向对照：停用侧确实**有**心跳数据，缺的是执行它的插件 ─────────
       //
       // 上面三条读数合起来排除了「没配置所以没触发」：配置在、插件不在 ⇒ 能力不在。
-      const stat = await disabled.cli.vdfsInvoke(addrOff, 'vdfs.stat');
+      const stat = await disabled.cli.actionInvoke(addrOff, 'vdfs.stat');
       const hb = stat.body?.data?.metadata?.heartbeat;
       assertEq(stat.status, 200, `vdfs/stat 应受理（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
       assertEq(hb?.prompt, PROMPT, '停用侧会话里的心跳配置必须在（缺的只是执行它的插件）');

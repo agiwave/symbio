@@ -175,7 +175,7 @@ try {
   }
 
   const readStats = async () => {
-    const resp = await cli.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+    const resp = await cli.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
     assert(
       resp.body?.data,
       `agent/stats 应带 data 载荷（status=${resp.status}, body=${JSON.stringify(resp.body)?.slice(0, 600)}）`,

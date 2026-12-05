@@ -109,16 +109,16 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T99');
 
       // ── 会话与发言口（收件箱地址面，与前端同一条入口）──────────────────
-      const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;
       assert(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const listed = await cli.vdfsInvoke(root, 'vdfs.list');
+      const listed = await cli.actionInvoke(root, 'vdfs.list');
       const mount = (listed.body?.data?.items ?? []).find((item) => item.new_type?.ext === 'agent')?.path;
       assert(typeof mount === 'string' && mount.length > 0, '根清单应声明可新建会话的挂载目录');
-      const created = await cli.vdfsInvoke(
+      const created = await cli.actionInvoke(
         mount,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
@@ -131,7 +131,7 @@ export default defineCase(
 
       // 发言走会话 owner 动作；e2e 不拼内部收件箱地址。
       const say = async (text) => {
-        const w = await cli.vdfsInvoke(addr, 'agent.send', { text }, { action: 'agent.send', agent_adr: addr });
+        const w = await cli.actionInvoke(addr, 'agent.send', { text }, { action: 'agent.send', agent_adr: addr });
         assertEq(w.status, 200, `发送消息「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
       const transcript = async () => (await readTranscriptAt(cli, addr)) ?? [];

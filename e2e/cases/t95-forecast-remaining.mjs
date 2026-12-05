@@ -132,7 +132,7 @@ export default defineCase(
       });
       try {
         await api.waitGatewayReady();
-        const inv = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
+        const inv = await api.actionInvoke(agentAdr(AID), 'agent.stats', {}, { agent_adr: agentAdr(AID) });
         assertEq(inv.status, 200, `agent/stats 应成功（实际: ${JSON.stringify(inv.body)}）`);
 
         const views = inv.body?.data?.capability_views ?? {};

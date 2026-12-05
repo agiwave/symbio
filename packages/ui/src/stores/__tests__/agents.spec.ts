@@ -42,7 +42,7 @@ const vdfsApi = vi.hoisted(() => ({
   readVdfs: vi.fn(),
   statVdfs: vi.fn(),
   writeVdfs: vi.fn(),
-  runVdfsAction: vi.fn(async () => ({ ok: true, data: [] })),
+  runAction: vi.fn(async (): Promise<{ ok: boolean; data: unknown }> => ({ ok: true, data: [] })),
   listVdfs: vi.fn(async (): Promise<{ items: Array<Record<string, unknown>> }> => ({ items: [] })),
   watchVdfs: vi.fn(async () => {}),
   unwatchVdfs: vi.fn(async () => {}),
@@ -83,7 +83,7 @@ vi.mock('@/services/vdfs', () => ({
   readVdfs: vdfsApi.readVdfs,
   statVdfs: vdfsApi.statVdfs,
   writeVdfs: vdfsApi.writeVdfs,
-  runVdfsAction: vdfsApi.runVdfsAction,
+  runAction: vdfsApi.runAction,
   listVdfs: vdfsApi.listVdfs,
   watchVdfs: vdfsApi.watchVdfs,
   unwatchVdfs: vdfsApi.unwatchVdfs,
@@ -425,8 +425,8 @@ describe('agents store — 删除消息的级联（目标 + 其后全部）', ()
   beforeEach(() => {
     setActivePinia(createPinia())
     agentApi.deleteMessage.mockReset()
-    // 声明当前空间（生产侧由工作台按「当前目录能新建会话」声明）：叶子操作
-    // 因此按**地址**寻址——`mountDirOf` 取到的就是这个挂载目录。
+    // 声明当前空间（生产侧由工作台按「当前目录能新建会话」声明）；资源操作
+    // 直接使用完整 agent_adr，当前空间只用于清单刷新与新建。
     useAgentsStore().setAgentSpace(SCHEME.mountDir)
   })
 
@@ -1337,8 +1337,8 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     store = useAgentsStore()
-    vdfsApi.listVdfs.mockReset()
-    vdfsApi.listVdfs.mockResolvedValue({ items: [] })
+    vdfsApi.runAction.mockReset()
+    vdfsApi.runAction.mockResolvedValue({ ok: true, data: [] })
   })
 
   it('applyInboxItem 按到达顺序追加，且空 id / 空 entry 不入账', () => {
@@ -1385,15 +1385,19 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
   })
 
   it('补列期间实时新增保留、实时删除不会被旧快照复活', async () => {
-    let resolveList!: (value: { items: Array<Record<string, unknown>> }) => void
-    vdfsApi.listVdfs.mockReturnValue(new Promise((resolve) => { resolveList = resolve }))
+    let resolveList!: (value: { ok: boolean; data: Array<Record<string, unknown>> }) => void
+    vdfsApi.runAction.mockReturnValue(new Promise<{
+      ok: boolean
+      data: Array<Record<string, unknown>>
+    }>((resolve) => { resolveList = resolve }))
 
     const pending = store.refreshInbox('s1')
     store.applyInboxItem('s1', { id: 'live', label: '实时新增' })
     store.removeInboxItem('s1', 'gone')
-    resolveList({ items: [{ name: 'gone', description: '旧快照' }] })
+    resolveList({ ok: true, data: [{ id: 'gone', label: '旧快照' }] })
     await pending
 
+    expect(vdfsApi.runAction).toHaveBeenCalledWith('s1', 'agent.list_inbox')
     expect(store.getInboxItems('s1')).toEqual([{ id: 'live', label: '实时新增' }])
   })
 })

@@ -9,9 +9,9 @@
  * 调用方拿到的响应只用于确认写入结果，会话视图不据此渲染。
  */
 
-import { ROUTE_SANDBOX_GRANT } from '@/constants/routes.gen'
+import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/vdfs'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
-import { callPlugin } from './plugin'
+import { callAction } from './vdfs'
 
 /** 授权清单（后端 `ApprovalGrants` 的线上形态：工具名 → 允许的最高风险档）。 */
 export type ApprovalGrantMap = Record<string, AgentRiskLevel>
@@ -48,10 +48,11 @@ export async function grantSandboxToolForever(
     throw new Error('审批卡缺少有效的沙箱档案地址，请刷新审批卡或重新发起工具调用后再试')
   }
   const body: SandboxGrantRequest = { sandbox_adr: sandboxAdr, tool, risk }
-  return callPlugin<SandboxGrantResponse, SandboxGrantRequest>(
-    ROUTE_SANDBOX_GRANT,
+  // adr/action：沙箱档案地址就是路由，动作标识交给 owner 分派。
+  return callAction<SandboxGrantResponse>(
+    sandboxAdr,
+    VDFS_ACTION_SANDBOX_GRANT,
     body,
-    30_000,
     { agent_adr: agentAdr, origin: 'sandbox-grant' },
   )
 }

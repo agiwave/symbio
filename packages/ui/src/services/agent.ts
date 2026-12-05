@@ -36,13 +36,13 @@
  */
 
 import { callPlugin } from './plugin'
-import { deleteVdfs, listVdfs, readVdfs, runVdfsAction, writeVdfs } from './vdfs'
+import { deleteVdfs, listVdfs, readVdfs, runAction, writeVdfs } from './vdfs'
 import { READBACK_REASON } from './readback'
 import { ensureAgentMountDir } from './vdfsScheme'
 import {
   VDFS_ACTION_SEND,
   VDFS_ACTION_TRUNCATE,
-  vdfsRouteOf,
+  adrRouteOf,
   type VdfsItem,
 } from '@/schemas/vdfs'
 import { isAgentNode } from '@/registry/vdfsTypes'
@@ -203,7 +203,7 @@ export async function deleteMessage(
   agentAdr: string,
   messageId: string,
 ): Promise<DeleteMessageResult> {
-  const res = await runVdfsAction(agentAdr, VDFS_ACTION_TRUNCATE, { message_id: messageId })
+  const res = await runAction(agentAdr, VDFS_ACTION_TRUNCATE, { message_id: messageId })
   return {
     deleted_ids: Array.isArray(res.data)
       ? (res.data as unknown[]).filter((x): x is string => typeof x === 'string')
@@ -224,7 +224,7 @@ export async function updateMessage(
   agentAdr: string,
   message: AgentMessage,
 ): Promise<void> {
-  await runVdfsAction(agentAdr, AGENT_UPDATE_MESSAGE_ACTION, {
+  await runAction(agentAdr, AGENT_UPDATE_MESSAGE_ACTION, {
     message_id: message.id,
     patch: message,
   })
@@ -261,7 +261,7 @@ export async function sendAgentMessage(
   message: AgentMessage,
   ctx?: { workdir?: string; agent_adr?: string },
 ): Promise<void> {
-  await callPlugin(vdfsRouteOf(agentAdr), { text: JSON.stringify(message) }, undefined, {
+  await callPlugin(adrRouteOf(agentAdr), { text: JSON.stringify(message) }, undefined, {
     workdir: ctx?.workdir,
     agent_adr: ctx?.agent_adr ?? agentAdr,
     metadata: { action: VDFS_ACTION_SEND },

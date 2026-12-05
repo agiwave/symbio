@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
   statVdfs: vi.fn(),
   subscribeVdfsChanged: vi.fn(),
   // 动作通道：草稿上的「导入整包」要走它（载荷编码 + 目标地址在下面两条用例里钉住）
-  runVdfsAction: vi.fn(),
+  runAction: vi.fn(),
   deleteVdfs: vi.fn(),
   arrayBufferToBase64: vi.fn(),
 }))
@@ -44,7 +44,7 @@ vi.mock('@/services/vdfs', () => ({
   readVdfs: mocks.readVdfs,
   writeVdfs: mocks.writeVdfs,
   statVdfs: mocks.statVdfs,
-  runVdfsAction: mocks.runVdfsAction,
+  runAction: mocks.runAction,
   deleteVdfs: mocks.deleteVdfs,
   arrayBufferToBase64: mocks.arrayBufferToBase64,
   // 以下未被本用例触达，仅为满足模块导入
@@ -297,7 +297,7 @@ describe('useVdfs 目录刷新与写入闸门', () => {
     await expect(api.saveFields({ name: '第二个' })).resolves.toBe(false)
     await expect(api.runAction(VDFS_ACTION_TEST)).resolves.toBe(false)
     expect(mocks.writeVdfs).toHaveBeenCalledTimes(1)
-    expect(mocks.runVdfsAction).not.toHaveBeenCalled()
+    expect(mocks.runAction).not.toHaveBeenCalled()
 
     release({ name: 'created' })
     await expect(first).resolves.toBe(true)
@@ -313,13 +313,13 @@ describe('useVdfs 目录刷新与写入闸门', () => {
     await settle()
 
     let release!: () => void
-    mocks.runVdfsAction.mockReturnValue(new Promise((resolve) => {
+    mocks.runAction.mockReturnValue(new Promise((resolve) => {
       release = () => resolve({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
     }))
     const first = api.runAction(VDFS_ACTION_IMPORT)
     expect(api.actionBusy.value).toBe(true)
     await expect(api.runAction(VDFS_ACTION_IMPORT)).resolves.toBe(false)
-    expect(mocks.runVdfsAction).toHaveBeenCalledTimes(1)
+    expect(mocks.runAction).toHaveBeenCalledTimes(1)
 
     release()
     await expect(first).resolves.toBe(true)
@@ -870,7 +870,7 @@ describe('useVdfs 详情读取失败与保存失败是两条分支', () => {
     expect(api.detailLoadError.value).toBe('')
     expect(api.detailError.value).toContain('保存被拒绝')
 
-    mocks.runVdfsAction.mockRejectedValueOnce(new Error('动作失败'))
+    mocks.runAction.mockRejectedValueOnce(new Error('动作失败'))
     await expect(api.runAction(VDFS_ACTION_TEST)).resolves.toBe(false)
     expect(api.selectedNode.value?.path).toBe(item.path)
     expect(api.formData.value).toEqual(values)
@@ -992,7 +992,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
   it('File ⇒ `{filename, b64}`：编码这一步在前端，因为后端拿不到用户刚选的文件', async () => {
     const { api, wrapper } = await draft()
     mocks.arrayBufferToBase64.mockReturnValue('UEsDBA==')
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
 
     const file = new File(['PK'], 'demo.zip')
     // happy-dom 的 File 不保证实现 arrayBuffer（Node 侧 Blob 有），显式补上
@@ -1004,7 +1004,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
       b64: 'declared',
     })
 
-    expect(mocks.runVdfsAction).toHaveBeenCalledWith(MODEL_DIR, VDFS_ACTION_IMPORT, {
+    expect(mocks.runAction).toHaveBeenCalledWith(MODEL_DIR, VDFS_ACTION_IMPORT, {
       mode: 'merge',
       filename: 'demo.zip',
       b64: 'UEsDBA==',
@@ -1014,18 +1014,18 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
   it('动作打在**当前目录自身**，不是草稿的空地址（与 write 同一条落点规则）', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
 
     await api.runAction(VDFS_ACTION_IMPORT, { filename: 'demo.zip', b64: 'UEsDBA==' })
 
-    const [path] = mocks.runVdfsAction.mock.calls[0] as [string]
+    const [path] = mocks.runAction.mock.calls[0] as [string]
     expect(path, '使用方只说「在这个目录里做这件事」，名字/落点由 provider 决定').toBe(MODEL_DIR)
     wrapper.unmount()
   })
 
   it('成功 ⇒ 退出草稿（草稿是瞬态：它已落盘，继续留着等于显示一个不存在的资源）', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: true, message: '已导入' })
 
     await api.runAction(VDFS_ACTION_IMPORT, { filename: 'demo.zip', b64: 'UEsDBA==' })
 
@@ -1035,7 +1035,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
   it('草稿测试成功即使回传 id 也保留草稿，不能把未保存的配置清空', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({
+    mocks.runAction.mockResolvedValue({
       action: VDFS_ACTION_TEST,
       ok: true,
       message: '校验通过',
@@ -1044,7 +1044,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
     await api.runAction(VDFS_ACTION_TEST, { model: 'draft-model' })
 
-    expect(mocks.runVdfsAction).toHaveBeenCalledWith(MODEL_DIR, VDFS_ACTION_TEST, {
+    expect(mocks.runAction).toHaveBeenCalledWith(MODEL_DIR, VDFS_ACTION_TEST, {
       model: 'draft-model',
     })
     expect(api.selectedNode.value?.path).toBe('')
@@ -1054,13 +1054,13 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
   it('测试回执持续保留，字段变化或切走后作废', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_TEST, ok: true, message: '连接测试通过' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_TEST, ok: true, message: '连接测试通过' })
     await api.runAction(VDFS_ACTION_TEST, { model: 'draft-model' })
     expect(api.testResult.value?.message).toBe('连接测试通过')
 
     api.clearTestResult()
     expect(api.testResult.value).toBeNull()
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_TEST, ok: false, message: '认证失败' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_TEST, ok: false, message: '认证失败' })
     await api.runAction(VDFS_ACTION_TEST, { model: 'draft-model' })
     expect(api.testResult.value).toBeNull()
     expect(api.detailError.value).toBe('认证失败')
@@ -1073,7 +1073,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
   it('切走后在途测试回执不得写到新详情', async () => {
     const { api, wrapper } = await draft()
     let resolveAction!: (value: { action: string; ok: boolean; message: string }) => void
-    mocks.runVdfsAction.mockReturnValue(new Promise((resolve) => { resolveAction = resolve }))
+    mocks.runAction.mockReturnValue(new Promise((resolve) => { resolveAction = resolve }))
     const pending = api.runAction(VDFS_ACTION_TEST, { model: 'old-model' })
     api.startNew()
     resolveAction({ action: VDFS_ACTION_TEST, ok: true, message: '旧配置通过' })
@@ -1097,7 +1097,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
     mocks.readVdfs.mockResolvedValue({
       text: JSON.stringify({ name: '离线 Provider', provider: 'openai' }),
     })
-    mocks.runVdfsAction.mockResolvedValue({
+    mocks.runAction.mockResolvedValue({
       action: 'save',
       ok: true,
       message: '已保存',
@@ -1114,7 +1114,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
   it('草稿保存回传新 id 但刷新未命中 ⇒ 退出草稿，避免重复新建', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({
+    mocks.runAction.mockResolvedValue({
       action: 'save',
       ok: true,
       message: '已保存',
@@ -1131,7 +1131,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
     const { api, wrapper } = await draft()
     const firstDraft = api.selectedNode.value
     let resolveAction!: (value: { action: string; ok: boolean; data: { id: string } }) => void
-    mocks.runVdfsAction.mockReturnValue(new Promise((resolve) => {
+    mocks.runAction.mockReturnValue(new Promise((resolve) => {
       resolveAction = resolve
     }))
 
@@ -1151,7 +1151,7 @@ describe('useVdfs 草稿上的动作：载荷、落点与退出规则', () => {
 
   it('失败 ⇒ 草稿留着（用户还在那一页上，可以换个文件重试）', async () => {
     const { api, wrapper } = await draft()
-    mocks.runVdfsAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: false, message: '包不合法' })
+    mocks.runAction.mockResolvedValue({ action: VDFS_ACTION_IMPORT, ok: false, message: '包不合法' })
 
     const ok = await api.runAction(VDFS_ACTION_IMPORT, { filename: 'bad.zip', b64: 'x' })
 
@@ -1198,7 +1198,7 @@ describe('useVdfs 节点动作：成功后自动选中新资源', () => {
     await api.select(original)
     expect(api.selectedNode.value?.path).toBe(original.path)
 
-    mocks.runVdfsAction.mockResolvedValue({
+    mocks.runAction.mockResolvedValue({
       action: 'copy',
       ok: true,
       message: '已复制',
@@ -1208,7 +1208,7 @@ describe('useVdfs 节点动作：成功后自动选中新资源', () => {
     await settle()
 
     expect(ok).toBe(true)
-    expect(mocks.runVdfsAction).toHaveBeenCalledWith(original.path, 'copy', undefined)
+    expect(mocks.runAction).toHaveBeenCalledWith(original.path, 'copy', undefined)
     expect(api.selectedNode.value?.path).toBe(copied.path)
     expect(mocks.readVdfs.mock.calls.some(([, path]) => path === copied.path)).toBe(true)
     wrapper.unmount()
