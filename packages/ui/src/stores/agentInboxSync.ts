@@ -74,6 +74,8 @@ export interface InboxEntry {
  * 生产由应用外壳传 `useAgentsStore()`，测试传普通对象即可。
  */
 export interface AgentInboxSink {
+  // 三个入口的 agentAdr 都是**会话完整地址**（store 的唯一键）；VDFS 路径里的
+  // 裸 id 只用于回读，拿来当落地键会让气泡落进一个没人看的桶。
   /** 入队通知（带节点视图）⇒ 加一条 / 更新一条 */
   applyInboxItem(agentAdr: string, entry: InboxEntry): void
   /** 出队通知（无载荷，回读确认已不在）⇒ 移除一条 */
@@ -81,10 +83,10 @@ export interface AgentInboxSink {
   /** 重同步 / 打开会话时整份重列（权威清单替换本地） */
   reloadInbox(agentAdr: string): void | Promise<void>
   /**
-   * 本端已知的全部会话 id（可选）。resync 时与 `seenAgents` 取并集：断线期间
+   * 本端已知的全部会话地址（可选）。resync 时与 `seenAgents` 取并集：断线期间
    * 从未收到入队帧的会话不在 seenAgents 里，仅按后者重列会永久漏掉它的气泡。
    */
-  allAgentIds?(): string[]
+  allAgentAdrs?(): string[]
 }
 
 interface InboxSyncState {
@@ -165,7 +167,9 @@ export function handleVdfsChange(change: VdfsChange): void {
   const aid = segs[0]
   const iid = segs[2]
   if (!aid || !iid) return
-  S.seenAgents.add(aid)
+  // 裸 id 只用于回读那条队列项；落地键与 resync 目标是完整会话地址。
+  const agentAdr = `${mountDir.replace(/\/+$/, '')}/${aid}`
+  S.seenAgents.add(agentAdr)
 
   const view = change.data
   if (view != null && typeof view === 'object') {
@@ -176,7 +180,7 @@ export function handleVdfsChange(change: VdfsChange): void {
       logger.warn('[inbox-sync]', `帧身份与地址不一致（按地址落地）：${path}`)
     }
     S.itemRevisions.set(path, (S.itemRevisions.get(path) ?? 0) + 1)
-    sink.applyInboxItem(aid, { id: iid, label: inboxLabelOf(node) })
+    sink.applyInboxItem(agentAdr, { id: iid, label: inboxLabelOf(node) })
     return
   }
 
@@ -193,7 +197,7 @@ export function handleVdfsChange(change: VdfsChange): void {
       ) return
       if (!node) {
         S.itemRevisions.set(path, revision + 1)
-        sink.removeInboxItem(aid, iid)
+        sink.removeInboxItem(agentAdr, iid)
       }
     })
     .catch((err: unknown) =>
@@ -230,10 +234,10 @@ function subscribeMount(mountDir: string, sink: AgentInboxSink): () => void {
       // 重同步：漏帧会让本地多一个幽灵气泡或少一个气泡——与本端已知全部会话
       // 取并集整份重列，权威清单直接替换本地（与转写消费端的 resync 同构）。
       // 断线期间完全没有帧的会话不在 seenAgents 里，不能漏。
-      const targets = new Set([...S.seenAgents, ...(sink.allAgentIds?.() ?? [])])
-      for (const aid of targets) {
-        void Promise.resolve(sink.reloadInbox(aid)).catch((err: unknown) =>
-          logger.warn('[inbox-sync]', `重列收件箱失败：${aid}`, err),
+      const targets = new Set([...S.seenAgents, ...(sink.allAgentAdrs?.() ?? [])])
+      for (const agentAdr of targets) {
+        void Promise.resolve(sink.reloadInbox(agentAdr)).catch((err: unknown) =>
+          logger.warn('[inbox-sync]', `重列收件箱失败：${agentAdr}`, err),
         )
       }
     },

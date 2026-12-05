@@ -84,6 +84,9 @@ import { logger } from '@/utils/logger'
  * 转写落地目标（**依赖倒置**：本模块不反向依赖 Pinia store）。
  *
  * 生产由应用外壳传 `useAgentsStore()`，测试传普通对象即可。
+ *
+ * ⚠️ 这里的 `agentAdr` 是**会话完整地址**，与 store 的唯一键同源；VDFS 路径里的
+ * 裸 id 只用于回读寻址，不能拿来当落地键——两者混用会让消息落进一个没人看的桶。
  */
 export interface TranscriptSyncSink {
   /** 该会话的本地转写图里是否已有这条消息（决定要不要回读补基线） */
@@ -93,11 +96,11 @@ export interface TranscriptSyncSink {
   /** resync：按会话整份重读（权威快照替换本地转写） */
   reload(agentAdr: string): void | Promise<void>
   /**
-   * 本端已知的全部会话 id（可选）。resync 时与 `seenAgents` 取并集：
+   * 本端已知的全部会话地址（可选）。resync 时与 `seenAgents` 取并集：
    * 断线期间从未收到过帧的会话不在 seenAgents 里，仅按后者重读会永久漏掉
    * 那段正文。生产由外壳传 agents store 的清单；缺省时退化为仅 seenAgents。
    */
-  allAgentIds?(): string[]
+  allAgentAdrs?(): string[]
 }
 
 /** 增量合帧窗口（毫秒）= 60Hz 显示刷新的 3 帧——攒批的收益在 2 帧后已基本到手，
@@ -197,12 +200,13 @@ function flushPending(): void {
     S.pending.clear()
     return
   }
-  for (const [aid, msgs] of S.pending.entries()) {
-    S.pending.delete(aid)
+  // 键是会话**完整地址**（与 store 的唯一键同源），不是地址末段的裸 id。
+  for (const [agentAdr, msgs] of S.pending.entries()) {
+    S.pending.delete(agentAdr)
     try {
-      sink.applyTranscriptMessages(aid, msgs)
+      sink.applyTranscriptMessages(agentAdr, msgs)
     } catch (err) {
-      logger.error('[transcript-sync]', `转写落地失败：${aid}`, err)
+      logger.error('[transcript-sync]', `转写落地失败：${agentAdr}`, err)
     }
   }
 }
@@ -217,12 +221,12 @@ function dropPending(agentAdr?: string): void {
   }
 }
 
-/** 入队一条增量帧，并在需要时启动合帧定时器 */
-function enqueueDelta(aid: string, mid: string, delta: string): void {
-  const q = S.pending.get(aid)
+/** 入队一条增量帧，并在需要时启动合帧定时器（按完整会话地址归组） */
+function enqueueDelta(agentAdr: string, mid: string, delta: string): void {
+  const q = S.pending.get(agentAdr)
   const frame: ChatNode = { id: mid, delta }
   if (q) q.push(frame)
-  else S.pending.set(aid, [frame])
+  else S.pending.set(agentAdr, [frame])
   if (!S.flushTimer) {
     S.flushTimer = setTimeout(flushPending, FLUSH_INTERVAL_MS)
   }
@@ -302,6 +306,7 @@ function messageOfNode(node: VdfsNode, text: string): ChatNode | null {
 async function readMessage(
   mountDir: string,
   aid: string,
+  agentAdr: string,
   mid: string,
   reason: ReadbackReason,
 ): Promise<void> {
@@ -334,7 +339,7 @@ async function readMessage(
       delete identity.meta
       delete identity.timestamp
       delete identity.seq
-      sink.applyTranscriptMessages(aid, [identity])
+      sink.applyTranscriptMessages(agentAdr, [identity])
       return
     }
 
@@ -345,20 +350,20 @@ async function readMessage(
     }
     // 代际未变 ⇒ 快照包含队列里该 id 的全部待落地增量（它们都发生在读取发起
     // 之前），落地全量后丢弃队列增量，否则就是重复追加。
-    dropQueuedDelta(aid, mid)
-    sink.applyTranscriptMessages(aid, [message])
+    dropQueuedDelta(agentAdr, mid)
+    sink.applyTranscriptMessages(agentAdr, [message])
   } catch (err) {
     logger.warn('[transcript-sync]', `回读消息节点失败：${addr}`, err)
   }
 }
 
 /** 从待落地队列里移除某条消息的增量帧（回读接受 content 前调用） */
-function dropQueuedDelta(aid: string, mid: string): void {
-  const q = S.pending.get(aid)
+function dropQueuedDelta(agentAdr: string, mid: string): void {
+  const q = S.pending.get(agentAdr)
   if (!q) return
   const rest = q.filter((m) => m.id !== mid)
-  if (rest.length === 0) S.pending.delete(aid)
-  else S.pending.set(aid, rest)
+  if (rest.length === 0) S.pending.delete(agentAdr)
+  else S.pending.set(agentAdr, rest)
 }
 
 /**
@@ -391,6 +396,9 @@ export function handleVdfsChange(change: VdfsChange): void {
   const aid = segs[0]
   const mid = segs[2]
   if (!aid || !mid) return
+  // 裸 id 只用于**拼 VDFS 读取地址**；store / sink / resync 的唯一键是完整地址，
+  // 取事件路径的前缀即可——不再由末段反查任何东西（子会话地址原样保留）。
+  const agentAdr = `${mountDir.replace(/\/+$/, '')}/${aid}`
 
   const payload = change.data as Partial<ChatNode> | null | undefined
   if (payload == null || typeof payload !== 'object') return
@@ -401,18 +409,18 @@ export function handleVdfsChange(change: VdfsChange): void {
   }
   const msg: ChatNode = payload.id === mid ? (payload as ChatNode) : { ...payload, id: mid }
   const addr = messageAddr(mountDir, aid, mid)
-  S.seenAgents.add(aid)
+  S.seenAgents.add(agentAdr)
 
   // ① 删除：`status = removed`（消息词汇的删除语义——信封上没有 deleted 取值）。
   //    立即落地，不等合帧窗口：删除后本地不该再多出正文。
   if (msg.status === NODE_STATUS_REMOVED) {
     S.removed.add(addr)
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
-    dropQueuedDelta(aid, mid)
+    dropQueuedDelta(agentAdr, mid)
     try {
-      sink.applyTranscriptMessages(aid, [msg])
+      sink.applyTranscriptMessages(agentAdr, [msg])
     } catch (err) {
-      logger.error('[transcript-sync]', `删除落地失败：${aid}/${mid}`, err)
+      logger.error('[transcript-sync]', `删除落地失败：${agentAdr}/${mid}`, err)
     }
     return
   }
@@ -423,10 +431,10 @@ export function handleVdfsChange(change: VdfsChange): void {
   if (typeof msg.delta === 'string') {
     // 代际先于落地推进：回读的判定基准是「正文被写过几次」，与是否合帧无关
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
-    enqueueDelta(aid, mid, msg.delta)
-    if (sink.hasMessage(aid, mid)) return
+    enqueueDelta(agentAdr, mid, msg.delta)
+    if (sink.hasMessage(agentAdr, mid)) return
     // 身份未知：增量先落（占位），回读补身份——返回时按代际决定取不取 content
-    void readMessage(mountDir, aid, mid, READBACK_REASON.IDENTITY_UNKNOWN)
+    void readMessage(mountDir, aid, agentAdr, mid, READBACK_REASON.IDENTITY_UNKNOWN)
     return
   }
 
@@ -436,17 +444,17 @@ export function handleVdfsChange(change: VdfsChange): void {
   //    代际照常推进：若此刻有回读在飞，它拿到的快照可能比这份全量旧。
   if (msg.content != null) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
-    dropQueuedDelta(aid, mid)
-    sink.applyTranscriptMessages(aid, [msg])
+    dropQueuedDelta(agentAdr, mid)
+    sink.applyTranscriptMessages(agentAdr, [msg])
     return
   }
 
   // ④ 状态帧（`llm_state_frame` 剥掉了正文）：本地已有该节点 ⇒ 正文就是权威的
   //    前缀，逐字段合并只迁移状态（`applyTranscriptMessages` 不碰没带的字段），
   //    **零回读**。
-  if (sink.hasMessage(aid, mid)) {
+  if (sink.hasMessage(agentAdr, mid)) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
-    sink.applyTranscriptMessages(aid, [msg])
+    sink.applyTranscriptMessages(agentAdr, [msg])
     return
   }
 
@@ -464,11 +472,11 @@ export function handleVdfsChange(change: VdfsChange): void {
   // 一对 `vdfs/stat` + `vdfs/read` 的成因（骨架根节点的首帧就是「无正文」）。
   if (isSkeletonKind(nodeKindOf(msg.type))) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
-    sink.applyTranscriptMessages(aid, [msg])
+    sink.applyTranscriptMessages(agentAdr, [msg])
     return
   }
 
-  void readMessage(mountDir, aid, mid, READBACK_REASON.MISSING_BASELINE)
+  void readMessage(mountDir, aid, agentAdr, mid, READBACK_REASON.MISSING_BASELINE)
 }
 
 /**
@@ -526,10 +534,10 @@ function subscribeMount(mountDir: string, sink: TranscriptSyncSink): () => void 
       dropPending()
       // 与「本端已知全部会话」取并集：seenAgents 只含收到过帧的会话，断线期间
       // 完全静默的会话不在其中，仅按它重读会永久漏掉那段正文。
-      const targets = new Set([...S.seenAgents, ...(sink.allAgentIds?.() ?? [])])
-      for (const aid of targets) {
-        void Promise.resolve(sink.reload(aid)).catch((err: unknown) =>
-          logger.warn('[transcript-sync]', `重读转写失败：${aid}`, err),
+      const targets = new Set([...S.seenAgents, ...(sink.allAgentAdrs?.() ?? [])])
+      for (const agentAdr of targets) {
+        void Promise.resolve(sink.reload(agentAdr)).catch((err: unknown) =>
+          logger.warn('[transcript-sync]', `重读转写失败：${agentAdr}`, err),
         )
       }
     },

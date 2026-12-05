@@ -73,20 +73,37 @@ function inboxNode(over: Partial<VdfsNode> & Record<string, unknown>): VdfsNode 
   } as VdfsNode
 }
 
-/** 记录落地动作的假 sink */
+/** 会话完整地址（与生产 store 的唯一键同形） */
+const ADR = (aid: string, mount = MOUNT) => `${mount}/${aid}`
+
+/** 记录落地动作的假 sink。
+ *
+ * 对外断言把地址缩回裸 id，让「气泡语义」的用例只管文案与时序；`rawAid` 留原始
+ * 地址，专门钉住「落地键必须是完整会话地址」。
+ */
 function spySink(knownIds?: string[]) {
   const applied: Array<{ aid: string; id: string; label: string }> = []
   const removed: Array<{ aid: string; id: string }> = []
   const reloaded: string[] = []
+  const reloadRaw: string[] = []
+  const rawAid: string[] = []
+  const short = (adr: string) => adr.split('/').pop() ?? adr
   const sink: AgentInboxSink = {
-    applyInboxItem: (aid, e) => applied.push({ aid, id: e.id, label: e.label }),
-    removeInboxItem: (aid, iid) => removed.push({ aid, id: iid }),
-    reloadInbox: (aid) => {
-      reloaded.push(aid)
+    applyInboxItem: (agentAdr, e) => {
+      rawAid.push(agentAdr)
+      applied.push({ aid: short(agentAdr), id: e.id, label: e.label })
     },
-    allAgentIds: knownIds ? () => knownIds : undefined,
+    removeInboxItem: (agentAdr, iid) => {
+      rawAid.push(agentAdr)
+      removed.push({ aid: short(agentAdr), id: iid })
+    },
+    reloadInbox: (agentAdr) => {
+      reloaded.push(short(agentAdr))
+      reloadRaw.push(agentAdr)
+    },
+    allAgentAdrs: knownIds ? () => knownIds : undefined,
   }
-  return { sink, applied, removed, reloaded }
+  return { sink, applied, removed, reloaded, rawAid, reloadRaw }
 }
 
 /** 异步微任务冲尽（等 `void statVdfs()` 的 promise 链落地） */
@@ -153,6 +170,18 @@ describe('订阅生命周期', () => {
 })
 
 describe('入队帧：带节点视图 ⇒ 加一条「待发送」气泡', () => {
+  it('落地键是**会话完整地址**（裸 id 只用于回读寻址）', async () => {
+    const spy = spySink()
+    await startAgentInboxSync(spy.sink)
+    mocks.statVdfs.mockResolvedValue(null)
+
+    dispatch!(itemFrame('s1', 'i1', { name: 'i1', description: '待消费 · x' }))
+    dispatch!(itemFrame('s1', 'i1', null))
+    await settle()
+
+    expect(spy.rawAid).toEqual([ADR('s1'), ADR('s1')])
+  })
+
   it('文案取后端 description（预览），身份取地址末段', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
@@ -291,7 +320,7 @@ describe('职责边界：地址形状不对不归本模块', () => {
 describe('作用域与 resync', () => {
   it('旧订阅的 resync 回调跨越重启后不得重列新会话', async () => {
     const oldSpy = spySink()
-    const newSpy = spySink(['new'])
+    const newSpy = spySink([ADR('new')])
     await startAgentInboxSync(oldSpy.sink)
     const oldResync = fireResync!
 
@@ -325,8 +354,19 @@ describe('作用域与 resync', () => {
     expect(spy.reloaded).toEqual([])
   })
 
-  it('resync 覆盖断线期间从未收到帧的会话（allAgentIds 与 seenAgents 取并集）', async () => {
-    const spy = spySink(['b', 'c'])
+  it('resync 目标是完整会话地址（seenAgents 与 allAgentAdrs 同源）', async () => {
+    const spy = spySink([ADR('b')])
+    await startAgentInboxSync(spy.sink)
+    dispatch!(itemFrame('a', 'i1', { name: 'i1', description: '待消费 · x' }))
+    await settle()
+
+    fireResync!()
+    await settle()
+    expect([...spy.reloadRaw].sort()).toEqual([ADR('a'), ADR('b')])
+  })
+
+  it('resync 覆盖断线期间从未收到帧的会话（allAgentAdrs 与 seenAgents 取并集）', async () => {
+    const spy = spySink([ADR('b'), ADR('c')])
     await startAgentInboxSync(spy.sink)
 
     dispatch!(itemFrame('a', 'i1', { name: 'i1', description: '待消费 · x' }))

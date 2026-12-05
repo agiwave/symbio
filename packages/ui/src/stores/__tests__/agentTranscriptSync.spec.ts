@@ -80,22 +80,35 @@ function messageNode(over: Partial<VdfsNode> & Record<string, unknown>): VdfsNod
   } as VdfsNode
 }
 
-/** 记录落地动作的假 sink */
+/** 会话完整地址（与生产 store 的唯一键同形） */
+const ADR = (aid: string) => `${MOUNT}/${aid}`
+
+/** 记录落地动作的假 sink。
+ *
+ * `calls` / `reloaded` / `has` 把地址缩回裸 id，让下面「帧语义」的断言只管正文与
+ * 时序；`rawKeys` / `reloadRaw` 留原始地址，专门钉住「落地键必须是完整地址」——
+ * 那正是浏览器里消息落进没人看的桶的原因。
+ */
 function spySink(knownIds?: string[]) {
   const calls: string[] = []
   const reloaded: string[] = []
+  const rawKeys: string[] = []
+  const reloadRaw: string[] = []
   const has: Record<string, boolean> = {}
+  const short = (adr: string) => (adr.startsWith(`${MOUNT}/`) ? adr.slice(MOUNT.length + 1) : adr)
   const sink: TranscriptSyncSink = {
-    hasMessage: (aid, mid) => has[`${aid}/${mid}`] ?? false,
-    applyTranscriptMessages: (aid, ms) => {
-      for (const m of ms) calls.push(`message:${aid}:${m.id}:${m.delta ?? m.content ?? m.status ?? ''}`)
+    hasMessage: (agentAdr, mid) => has[`${short(agentAdr)}/${mid}`] ?? false,
+    applyTranscriptMessages: (agentAdr, ms) => {
+      rawKeys.push(agentAdr)
+      for (const m of ms) calls.push(`message:${short(agentAdr)}:${m.id}:${m.delta ?? m.content ?? m.status ?? ''}`)
     },
-    reload: (aid) => {
-      reloaded.push(aid)
+    reload: (agentAdr) => {
+      reloaded.push(short(agentAdr))
+      reloadRaw.push(agentAdr)
     },
-    allAgentIds: knownIds ? () => knownIds : undefined,
+    allAgentAdrs: knownIds ? () => knownIds : undefined,
   }
-  return { sink, calls, reloaded, has }
+  return { sink, calls, reloaded, rawKeys, reloadRaw, has }
 }
 
 /** 异步微任务冲尽（等 `void readMessage()` 的 stat+read 完成且落地） */
@@ -157,6 +170,21 @@ describe('订阅生命周期', () => {
 })
 
 describe('消息帧：语义全在 data 的字段上（信封没有操作枚举）', () => {
+  it('落地键是**会话完整地址**：裸 id 只用于回读寻址，不能当 store 键', async () => {
+    vi.useFakeTimers()
+    const spy = spySink()
+    await startAgentTranscriptSync(spy.sink)
+
+    // 全量帧 / 骨架帧 / 增量帧三条路径都要拿同一个完整地址落地
+    dispatch!(frame('s1', 'm1', { id: 'm1', content: '正文', status: 'completed' }))
+    dispatch!(frame('s1', 'T1', { id: 'T1', type: NODE_KIND_SKELETON, status: 'streaming' }))
+    dispatch!(frame('s1', 'm2', { id: 'm2', delta: '分片' }))
+    await vi.advanceTimersByTimeAsync(48)
+
+    expect(spy.rawKeys.every((k) => k === ADR('s1'))).toBe(true)
+    expect(spy.rawKeys).toHaveLength(3)
+  })
+
   it('delta + 身份已知 ⇒ 零回读：不发 stat/read，增量按到达顺序落地', async () => {
     vi.useFakeTimers()
     const spy = spySink()
@@ -449,7 +477,7 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
 describe('作用域与 resync', () => {
   it('旧订阅的 resync 回调跨越重启后不得重读新会话', async () => {
     const oldSpy = spySink()
-    const newSpy = spySink(['new'])
+    const newSpy = spySink([ADR('new')])
     await startAgentTranscriptSync(oldSpy.sink)
     const oldResync = fireResync!
 
@@ -477,9 +505,22 @@ describe('作用域与 resync', () => {
     expect([...spy.reloaded].sort()).toEqual(['a', 'b'])
   })
 
-  it('resync 覆盖断线期间从未收到帧的会话（allAgentIds 与 seenAgents 取并集）', async () => {
+  it('resync 的目标也是完整地址（seenAgents 与 allAgentAdrs 同源）', async () => {
     vi.useFakeTimers()
-    const spy = spySink(['b', 'c']) // c 从没发过帧，不在 seenAgents 里
+    const spy = spySink([ADR('b')])
+    await startAgentTranscriptSync(spy.sink)
+    dispatch!(frame('a', 'm1', { id: 'm1', status: 'completed' }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    fireResync!()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect([...spy.reloadRaw].sort()).toEqual([ADR('a'), ADR('b')])
+  })
+
+  it('resync 覆盖断线期间从未收到帧的会话（allAgentAdrs 与 seenAgents 取并集）', async () => {
+    vi.useFakeTimers()
+    const spy = spySink([ADR('b'), ADR('c')]) // c 从没发过帧，不在 seenAgents 里
     await startAgentTranscriptSync(spy.sink)
 
     dispatch!(frame('a', 'm1', { id: 'm1' }))
