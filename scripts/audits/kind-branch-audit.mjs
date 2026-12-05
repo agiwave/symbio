@@ -10,7 +10,7 @@
  * | 轴 | 比较 | 派生判据 | 映射表 |
  * |---|---|---|---|
  * | 形态 | `NODE_KIND_*` | `nodeKindOf(...)` / `messageTypeOf(...)` | `Record<NodeKind, …>` |
- * | 资源类型 | `VDFS_EXT_*` / `VDFS_KIND_*` | `vdfsExtOf(...)` / `resolveVdfsRenderer(...)` / `renderer*` 变量 | `Record<…, VdfsRenderer>` |
+ * | 资源类型 | `VDFS_EXT_*` / `VDFS_KIND_*` | `adrExtOf(...)` / `resolveAdrRenderer(...)` / `renderer*` 变量 | `Record<…, AdrRenderer>` |
  *
  * 另：把 `form` / `agent` / `message` / `markdown` / `json` / `text` / `dir` 这类
  * **渲染器字面量**直接拿来比较，也计一格——它就是资源分派写死在框架里的样子。
@@ -124,12 +124,12 @@ function* walk(dir) {
  *
  * 比较点：每个 `===` / `!==` 运算符，若它的**同一个原子**里出现形态记号
  * （`NODE_KIND_*` / `nodeKindOf(` / `messageTypeOf(`）或资源类型记号
- * （`VDFS_EXT_*` / `VDFS_KIND_*` / `vdfsExtOf(` / `resolveVdfsRenderer(` /
+ * （`VDFS_EXT_*` / `VDFS_KIND_*` / `adrExtOf(` / `resolveAdrRenderer(` /
  * `renderer*`），或直接把渲染器字面量拿来比较，计 1。
  * 映射表：`Record<NodeKind` / `Record<…VdfsRenderer` 每出现一次计 1。
  */
 const KIND_TOKEN = /\bNODE_KIND_[A-Z]+\b|\b(?:nodeKindOf|messageTypeOf)\s*\(/
-const RESOURCE_TOKEN = /\bVDFS_EXT_[A-Z_]+\b|\bVDFS_KIND_[A-Z_]+\b|\bvdfsExtOf\s*\(|\bresolveVdfsRenderer\s*\(|\brenderer\w*\b/
+const RESOURCE_TOKEN = /\bVDFS_EXT_[A-Z_]+\b|\bVDFS_KIND_[A-Z_]+\b|\b(?:vdfs|adr)ExtOf\s*\(|\bresolve(?:Vdfs|Adr)Renderer\s*\(|\brenderer\w*\b/
 const RENDERER_LITERAL = /'(?:form|agent|message|markdown|json|text|dir)'/
 const NON_RESOURCE_AXIS = /\.(?:widget|tag)\b/
 const OPERAND_BOUNDARY = /[&|?:;,(){}[\]]/
@@ -154,7 +154,7 @@ export function countSites(text) {
       for (let n = 0; n < ops; n++) sites.push({ line: i + 1, text: line.trim() })
     }
   })
-  for (const m of blanked.matchAll(/\bRecord<\s*NodeKind\b|\bRecord<\s*[^<>]*\bVdfsRenderer\b/g)) {
+  for (const m of blanked.matchAll(/\bRecord<\s*NodeKind\b|\bRecord<\s*[^<>]*\b(?:Vdfs|Adr)Renderer\b/g)) {
     const line = blanked.slice(0, m.index).split('\n').length
     sites.push({ line, text: `${m[0].replace(/\s+/g, ' ')} 映射表` })
   }

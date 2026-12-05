@@ -36,17 +36,17 @@
  */
 
 import { callPlugin } from './plugin'
-import { deleteVdfs, listVdfs, readVdfs, runAction, writeVdfs } from './vdfs'
+import { deleteAdr, listAdr, readAdr, runAction, writeAdr } from './adr'
 import { READBACK_REASON } from './readback'
-import { ensureAgentMountDir } from './vdfsScheme'
+import { ensureAgentMountDir } from './adrScheme'
 import {
   VDFS_ACTION_SEND,
   VDFS_ACTION_TRUNCATE,
   adrRouteOf,
-  type VdfsItem,
-} from '@/schemas/vdfs'
-import { isAgentNode } from '@/registry/vdfsTypes'
-import { agentRuntimeOf } from '@/schemas/vdfs'
+  type AdrItem,
+} from '@/schemas/adr'
+import { isAgentNode } from '@/registry/adrTypes'
+import { agentRuntimeOf } from '@/schemas/adr'
 import { ChatNode as AgentMessage } from '../schemas/chat_node'
 import { readingSectionOf } from '../schemas/reading'
 import * as AgentList from '../schemas/agent_list'
@@ -89,8 +89,8 @@ export async function listAgents(
   const path = mountDir ?? (await ensureAgentMountDir())
   const resp =
     limit === undefined
-      ? await listVdfs(READBACK_REASON.LIST_REFRESH, path)
-      : await listVdfs(READBACK_REASON.LIST_REFRESH, path, { limit })
+      ? await listAdr(READBACK_REASON.LIST_REFRESH, path)
+      : await listAdr(READBACK_REASON.LIST_REFRESH, path, { limit })
   return (resp.items || [])
     .map((n) => agentListItemOf(n))
     .filter((it): it is AgentList.AgentListItem => it !== null)
@@ -107,7 +107,7 @@ export async function listAgents(
  *
  * @returns 不是会话节点（`ext` 不命中）时 `null`
  */
-export function agentListItemOf(n: VdfsItem): AgentList.AgentListItem | null {
+export function agentListItemOf(n: AdrItem): AgentList.AgentListItem | null {
   if (!isAgentNode(n)) return null
   // 完整地址由 VDFS 访问层回填。缺失时不得退化成裸 `name`：那会把不同空间的
   // 同名会话合并，并迫使调用方重新拼接内部地址。
@@ -147,7 +147,7 @@ export function agentListItemOf(n: VdfsItem): AgentList.AgentListItem | null {
  * 报错"比"静默成功"更诚实。
  */
 export async function deleteAgent(agentAdr: string): Promise<void> {
-  await deleteVdfs(agentAdr)
+  await deleteAdr(agentAdr)
 }
 
 /**
@@ -161,7 +161,7 @@ export async function deleteAgent(agentAdr: string): Promise<void> {
  * 调用方不必各自写一遍 `JSON.parse` 的 try/catch。
  */
 export async function readAgentTranscript(agentAdr: string): Promise<AgentMessage[]> {
-  const content = await readVdfs(READBACK_REASON.TRANSCRIPT_LOAD, agentAdr)
+  const content = await readAdr(READBACK_REASON.TRANSCRIPT_LOAD, agentAdr)
   const text = content?.text
   if (!text) throw new Error(`读取会话转写失败：${agentAdr}`)
   let doc: unknown
@@ -177,7 +177,7 @@ export async function readAgentTranscript(agentAdr: string): Promise<AgentMessag
 /**
  * 删除单条消息的**回执**。
  *
- * `deleted_ids` 是后端给出的**权威**被删列表（`vdfs/action` 的 `data`）——
+ * `deleted_ids` 是后端给出的**权威**被删列表（删除动作的 `data`）——
  * store 用它做幂等对齐：本地若因锚点缺失等原因删窄了，据它补齐。
  * 这也是「截断」走 `action` 而不是 `delete` 的收益之一
  * （`vdfs/delete` 只回 `{path}`，带不回这个列表）。
@@ -249,7 +249,7 @@ export async function updateAgent(
   metadata: AgentMetadata,
   title?: string,
 ): Promise<void> {
-  await writeVdfs(
+  await writeAdr(
     agentAdr,
     JSON.stringify({ metadata, ...(title ? { title } : {}) })
   )

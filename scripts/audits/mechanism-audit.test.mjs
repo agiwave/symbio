@@ -148,7 +148,7 @@ test('M-004 命中：registry 里 import .vue', () => {
 test('M-004 放行：*Renderers.ts 是刻意的组件装配点', () => {
   const r = audit({
     ...CLEAN,
-    'registry/vdfsRenderers.ts': `import X from '@/components/X.vue'\nexport default X\n`,
+    'registry/adrRenderers.ts': `import X from '@/components/X.vue'\nexport default X\n`,
     'registry/messageRenderers.ts': `import Y from '@/components/Y.vue'\nexport default Y\n`,
   })
   assert.equal(r.status, 0, r.stdout)
@@ -208,7 +208,7 @@ test('M-006 不误报：本地 prop 取值 / 内容形状判定 / 非消息域�
   assert.doesNotMatch(r.stdout, /Ok\.vue:5/)
 })
 
-// ── M-007：地址常量只能在 schemas/vdfs.ts 定义 ────────────────────────────
+// ── M-007：地址常量只能在 schemas/adr.ts 定义 ────────────────────────────
 test('M-007 命中：组件里自己定义一份地址段常量（第二份真相）', () => {
   const r = audit({
     ...CLEAN,

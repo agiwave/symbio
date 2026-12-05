@@ -112,7 +112,7 @@ pub struct DetailColumn {
 /// 机制原生取值原语（**闭集**）——前端实现的通用取值能力，不含任何业务语义。
 ///
 /// 后端无法唤起原生对话框，故字段可声明一个原语：前端先取值、写入本字段，再提交。
-/// 闭集的**唯一定义处**是前端 `schemas/vdfs-form.ts::DETAIL_PICKS`，由
+/// 闭集的**唯一定义处**是前端 `schemas/adrForm.ts::DETAIL_PICKS`，由
 /// `protocol-mirror-audit` 的 C 组按 `DETAIL_PICK_` 前缀提取本组取值逐词比对。
 pub const DETAIL_PICK_DIRECTORY: &str = "directory";
 #[allow(dead_code)] // dead-code-allow R-002: schema 细节选项契约（消费方=protocol-mirror C 组集合比对（唯一定义处在前端 vdfs-form.ts））
@@ -190,7 +190,7 @@ pub struct DetailField {
     ///
     /// 对**没有候选菜单**的 widget（`path` / `form`），它退化为一张**值→标签表**：
     /// 紧凑渲染形态（会话选项栏）按它把当前值压成一句话（前端
-    /// `schemas/vdfs-form.compactFieldText`）。例：`path` 字段给
+    /// `schemas/adrForm.compactFieldText`）。例：`path` 字段给
     /// `{value: "", label: "未选择目录"}` 以表达「未设置」，`form` 字段给
     /// `{value: "true", label: "已开启"}` 以表达子对象的开关态。
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -271,7 +271,7 @@ pub struct DetailBadge {
 
 /// 动作按钮。`id` ∈ save | test | delete | set-default | open-container
 /// （机制语义动作，前端接统一通道）或 provider 自持的 VDFS 节点动作
-/// （`import` / `export` / `truncate`……，经 `vdfs/action` 转发）；
+/// （`import` / `export` / `truncate`……，对节点 adr 发对应动作）；
 /// `payload` 合并进 save 负载（如 `skip_validation`）；`busy_label` 为进行中文案。
 ///
 /// `icon`：图标名（可选）。语义动作 id 自带默认图标映射（前端纯 UI 资产），

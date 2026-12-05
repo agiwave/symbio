@@ -3,10 +3,10 @@
  *
  * ## 分层（与 `registry/messageTypes.ts` 同一套）
  *
- * - `schemas/vdfs-form.ts`  数据契约：字段定义 + 结构化取值的编解码纯函数
+ * - `schemas/adrForm.ts`  数据契约：字段定义 + 结构化取值的编解码纯函数
  * - 本文件                  **纯 UI 映射**：widget 名 → 呈现组 / 初始值 / 编解码 /
  *                           整行与否 / 是否只读，零组件导入
- * - `components/vdfs/DetailForm.vue`  消费方：只做「查表 → 按 `tag` 渲染五个呈现组」
+ * - `components/adr/DetailForm.vue`  消费方：只做「查表 → 按 `tag` 渲染五个呈现组」
  *
  * ## 为什么是「表 + 呈现组」而不是每个 widget 一个组件
  *
@@ -29,8 +29,8 @@
  * 一条按 widget 名的 v-if 链。收敛到本表后，那条链只剩五个呈现组。
  */
 
-import type { DetailField } from '@/schemas/vdfs'
-import { editJsonText, editTextOf, parseJsonText, parseListValue, parseMapValue, tableRows } from '@/schemas/vdfs-form'
+import type { DetailField } from '@/schemas/adr'
+import { editJsonText, editTextOf, parseJsonText, parseListValue, parseMapValue, tableRows } from '@/schemas/adrForm'
 
 /** widget 名（由后端 `DetailDefinition` 下发；前端不发明新取值） */
 export type FormWidget =
@@ -113,7 +113,7 @@ const WIDGET_SPECS: Record<FormWidget, FormWidgetSpec> = {
     fullWidth: false, readonly: false, inputType: 'text', datalist: true,
   },
   textarea: { tag: 'textarea', initial: '', toEdit: identity, fromEdit: identity, fullWidth: true, readonly: false },
-  // 结构化 widget：编辑态是多行文本，存储态是数组 / 对象（两侧约定见 schemas/vdfs-form）
+  // 结构化 widget：编辑态是多行文本，存储态是数组 / 对象（两侧约定见 schemas/adrForm）
   list: {
     tag: 'textarea', initial: '',
     toEdit: (v) => editTextOf('list', v), fromEdit: parseListValue,
@@ -129,7 +129,7 @@ const WIDGET_SPECS: Record<FormWidget, FormWidgetSpec> = {
   multi_select: { tag: 'multi_select', initial: [], toEdit: identity, fromEdit: identity, fullWidth: true, readonly: false },
   toggle: { tag: 'toggle', initial: false, toEdit: identity, fromEdit: identity, fullWidth: false, readonly: false },
   static: { tag: 'static', initial: '', toEdit: identity, fromEdit: identity, fullWidth: false, readonly: true },
-  // 路径：单行文本 + 原生选择入口（入口由字段 `pick` 声明，见 schemas/vdfs-form）
+  // 路径：单行文本 + 原生选择入口（入口由字段 `pick` 声明，见 schemas/adrForm）
   path: { tag: 'input', initial: '', toEdit: identity, fromEdit: identity, fullWidth: false, readonly: false, inputType: 'text' },
   // 结构化子对象：编辑态与存储态都是对象，由字段 `form` 子定义描述形状
   form: { tag: 'form', initial: {}, toEdit: identity, fromEdit: identity, fullWidth: true, readonly: false },

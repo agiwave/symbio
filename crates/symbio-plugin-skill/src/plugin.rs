@@ -207,8 +207,8 @@ use symbio_plugin_api::{
     ActionRequest,
 };
 use symbio_plugin_api::{
-    vdfs_export, vdfs_import, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
-    VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
+    vdfs_export, vdfs_import, AdrNewType, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink,
+    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
@@ -404,7 +404,7 @@ impl SkillPlugin {
                     // 的节点 `ext = form`——两者不同，故显式声明 `node_ext` 与详情定义。
                     return respond(
                         &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            VdfsNewType::new(PLUGIN_ID_SKILL, LABEL)
+                            AdrNewType::new(PLUGIN_ID_SKILL, LABEL)
                                 .with_description(format!(
                                     "新建{LABEL}（在详情页里填好，保存时一次写入）"
                                 ))

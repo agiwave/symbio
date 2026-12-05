@@ -1,4 +1,4 @@
-//! 节点与条目：VdfsNode 自述、VdfsItem（地址 + 节点）与 VdfsNewType（新建类型）。
+//! 节点与条目：VdfsNode 自述、VdfsItem（地址 + 节点）与 AdrNewType（新建类型）。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -7,7 +7,7 @@ use super::access::VdfsAccess;
 use super::words::{VDFS_KIND_DIR, VDFS_KIND_FILE, VDFS_STATUS_ACTIVE};
 
 /// 节点自述上的图标键：与 `PluginMeta.icon` 投影到挂载点的 `plugin_icon` 同名，
-/// 前端 `iconForNode` 只读这一处（见 `packages/ui/src/registry/vdfsIcons.ts`）。
+/// 前端 `iconForNode` 只读这一处（见 `packages/ui/src/registry/adrIcons.ts`）。
 pub const NODE_KEY_ICON: &str = "plugin_icon";
 
 // ==================== 可接受的新建类型 ====================
@@ -53,7 +53,7 @@ pub const NODE_KEY_ICON: &str = "plugin_icon";
 /// 需要「先选个本地包再落盘」这类**额外操作**时，那是详情页的动作
 /// （`vdfs.import`），不是本结构的字段。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct VdfsNewType {
+pub struct AdrNewType {
     /// 新元素**呈现扩展名**（地址末段后缀，`id_of` 按它剥 id；**不是**渲染器键）
     pub ext: String,
     /// 展示标题（如「会话」「模型」）
@@ -90,7 +90,7 @@ pub struct VdfsNewType {
     pub direct: bool,
 }
 
-impl VdfsNewType {
+impl AdrNewType {
     /// 仅 ext + title 的最小构造
     pub fn new(ext: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
@@ -261,16 +261,16 @@ pub struct VdfsNode {
     /// `None`（缺省）= 不可新建；`Some` → 使用方显示添加入口。
     /// 仅目录节点有意义；文件节点恒为 `None`。纯呈现元数据，VDFS 不解释其创建语义。
     ///
-    /// ⚠️ 它是**至多一种**（见 [`VdfsNewType`]）：一个目录接受的是**一类**东西。
+    /// ⚠️ 它是**至多一种**（见 [`AdrNewType`]）：一个目录接受的是**一类**东西。
     /// 同一个类型的多种落盘路径（表单填 / 整包导入）不是两种类型，后者是详情页
     /// 上的一条动作（`vdfs.import`），不在这里堆成一张清单。
     ///
-    /// `Box` 不是随手加的：`VdfsNewType` 带四个 `Option<String>` + `schema`
+    /// `Box` 不是随手加的：`AdrNewType` 带四个 `Option<String>` + `schema`
     /// （≈150 字节），而 `VdfsNode` 是**全系统数量最多**的类型
     /// （每条消息 / 每个文件 / 每个目录都是它）。这个字段只有**挂载点目录**才有，
     /// 内联进结构体等于给每个消息节点白背那 150 字节——`Option<Box<_>>` 是 8 字节。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_type: Option<Box<VdfsNewType>>,
+    pub new_type: Option<Box<AdrNewType>>,
     /// 场景扩展字段（flatten）
     #[serde(flatten)]
     pub attributes: serde_json::Map<String, Value>,
@@ -351,7 +351,7 @@ impl VdfsNode {
     /// 声明本目录可接受的**新建元素类型**（至多一种；`None` = 不可新建）
     ///
     /// 装箱在**这里**完成，调用方不必知道字段是 `Box`（理由见字段文档）。
-    pub fn with_new_type(mut self, new_type: Option<VdfsNewType>) -> Self {
+    pub fn with_new_type(mut self, new_type: Option<AdrNewType>) -> Self {
         self.new_type = new_type.map(Box::new);
         self
     }

@@ -9,8 +9,8 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
-// 结束类型 = 会话结局的三个取值（别名而非另写一份，见 schemas/vdfs.ts 的说明）
-import type { CompletionKind } from '@/schemas/vdfs'
+// 结束类型 = 会话结局的三个取值（别名而非另写一份，见 schemas/adr.ts 的说明）
+import type { CompletionKind } from '@/schemas/adr'
 import { DEFAULT_CHIME_VOLUME } from '@/services/completionChime'
 
 const STORAGE_KEY = 'symbio.completion-sound'

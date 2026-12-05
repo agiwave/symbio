@@ -60,8 +60,8 @@ vi.mock('@/stores/agents', () => ({
 import ChatOptionBar from '../ChatOptionBar.vue'
 import OptionFormDialog from '../OptionFormDialog.vue'
 import DirectoryPicker from '@/components/common/DirectoryPicker.vue'
-import DetailForm from '@/components/vdfs/DetailForm.vue'
-import type { DetailDefinition } from '@/schemas/vdfs'
+import DetailForm from '@/components/adr/DetailForm.vue'
+import type { DetailDefinition } from '@/schemas/adr'
 
 /** 一组虚构字段：组件不该认识任何真实业务字段名 */
 function definition(): DetailDefinition {

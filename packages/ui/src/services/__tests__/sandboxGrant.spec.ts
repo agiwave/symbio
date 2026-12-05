@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { callPlugin } = vi.hoisted(() => ({ callPlugin: vi.fn() }))
 vi.mock('@/services/plugin', () => ({ callPlugin }))
 
-import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/vdfs'
-import { adrRouteOf } from '@/schemas/vdfs'
+import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
+import { adrRouteOf } from '@/schemas/adr'
 import { grantSandboxToolForever } from '../sandboxGrant'
 
 // grep-audit-allow S-010: 测试夹具的沙箱档案完整地址（与后端 sandbox_adr("strict") 同串）

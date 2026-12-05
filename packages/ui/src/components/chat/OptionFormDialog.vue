@@ -30,8 +30,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
-import DetailForm from '@/components/vdfs/DetailForm.vue'
-import type { DetailDefinition } from '@/schemas/vdfs'
+import DetailForm from '@/components/adr/DetailForm.vue'
+import type { DetailDefinition } from '@/schemas/adr'
 
 const props = defineProps<{
   /** 字段的结构化子定义（`DetailField.form`） */

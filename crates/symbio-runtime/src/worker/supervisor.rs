@@ -325,9 +325,8 @@ impl WorkerSupervisor {
             .get(PLUGIN_PATH_KEY)
             .and_then(Value::as_str)
             .unwrap_or_default();
-        // 「删除会话」有两条等价入口：`vdfs.delete` 动作与 `vdfs.action {action:"delete"}`。
-        // 后者是详情按钮的统一动作通道。二者都必须先拆掉该会话的 worker 树、再走
-        // 控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
+        // 「删除会话」的唯一入口是 `vdfs.delete` 动作。必须先拆掉该会话的 worker 树、
+        // 再走控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
         let targeted_addr = message_target_addr(route, &message.payload);
         // 删除目标必须是**会话节点地址本身**（某目录的 agent_adr 精确命中）。
@@ -852,7 +851,7 @@ async fn start_subagent(
     if !(is_resource_addr_route(route)
         && (action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent.")))
     {
-        return Err("子会话启动只允许 vdfs/write 或 vdfs/action".to_string());
+        return Err("子会话启动只允许 vdfs.write 或 agent.* 动作".to_string());
     }
     // 启动地址与消息声明都必须落在子会话地址域内——纯地址前缀比对。
     let normalize = |addr: &str| symbio_platform::kernel::vdfs::vdfs_normalize_path(addr);

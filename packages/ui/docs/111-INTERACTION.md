@@ -18,7 +18,7 @@ impl: done
 > |---|---|
 > | 现在有什么（路由 / 工具 / 规模） | `docs/004-ref/006-当前事实表.md`（自动生成） |
 > | 路由语义与调用方 | `docs/004-ref/003-ROUTES.md` |
-> | VDFS 三栏规范（左栏 / 中栏 / 详情 / 浏览内部） | `docs/003-design/010-VDFS前端页面规范.md` |
+> | ADR 三栏规范（左栏 / 中栏 / 详情 / 浏览内部） | `docs/003-design/010-ADR前端页面规范.md` |
 > | 「发言是入队、流式渲染」等前端机制约定 | `packages/ui/docs/110-FRONTEND.md` |
 > | 会话后端机制（消息词表、压缩分层、变更帧语义） | `crates/symbio-plugin-agent/README.md` 与 `crates/symbio-plugin-agent/src/docs/` |
 > | 「还能怎么提升」的提案 | `docs/003-design/020-前端UI-UX.md` |
@@ -50,7 +50,7 @@ impl: done
 
 - 页面**不出现面包屑**、**不出现「新建目录」按钮**——路径即导航，新建 = 新建一种资源类型。
 - 一个地址 = 一个可回退的页面；层级靠「左栏切目录 + 中栏钻入 + 返回键上溯」三段承担。
- 规范见 `docs/003-design/010-VDFS前端页面规范.md`。
+ 规范见 `docs/003-design/010-ADR前端页面规范.md`。
 
 ---
 

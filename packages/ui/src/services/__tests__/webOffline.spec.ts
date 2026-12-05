@@ -50,12 +50,12 @@ vi.mock('../plugin', async (importOriginal) => {
 import { isBrowserEnvironment } from '../systemLocation'
 import { getConnectionModel, reloadGatewayTransport } from '../plugin'
 import { getHomedirInfo, restoreHomedirAtStartup, switchHomedir } from '../home'
-import { vdfsJoin } from '@/schemas/vdfs'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
-import { ensureVdfsRoot, listVdfs } from '../vdfs'
+import { adrJoin } from '@/schemas/adr'
+import { setAdrRoot } from '@/schemas/adrRoot'
+import { ensureAdrRoot, listAdr } from '../adr'
 import { READBACK_REASON } from '../readback'
 
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -68,18 +68,18 @@ describe('web 交付物：无后端启动链', () => {
 
     // main.ts 启动链的前两步：定出站、引导 VDFS 根。后端全挂时都必须 resolve。
     await expect(reloadGatewayTransport()).resolves.toBeUndefined()
-    await expect(ensureVdfsRoot()).resolves.toBeUndefined()
+    await expect(ensureAdrRoot()).resolves.toBeUndefined()
 
     expect(getConnectionModel()).toEqual({ environment: 'browser', target: 'server' })
   })
 
   it('读类仍可交互：后端不可达时返回形状合法的空目录，而不是 null/undefined', async () => {
     await reloadGatewayTransport()
-    const r = await listVdfs(READBACK_REASON.VDFS_BROWSER, vdfsJoin('@vfs', 'agent'))
+    const r = await listAdr(READBACK_REASON.VDFS_BROWSER, adrJoin('@vfs', 'agent'))
 
     expect(r).toEqual({
-      path: vdfsJoin('@vfs', 'agent'),
-      node: expect.objectContaining({ name: vdfsJoin('@vfs', 'agent') }),
+      path: adrJoin('@vfs', 'agent'),
+      node: expect.objectContaining({ name: adrJoin('@vfs', 'agent') }),
       items: [],
     })
   })

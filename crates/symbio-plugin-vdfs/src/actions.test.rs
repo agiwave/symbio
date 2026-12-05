@@ -25,8 +25,8 @@ use std::sync::Mutex;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
 use symbio_plugin_api::{
-    respond_empty, CapabilityRow, IntoPayload, PluginError, PluginMeta, PluginSimpleRequest,
-    Registry, VdfsNewType, VdfsValidationError, WORKDIR,
+    respond_empty, AdrNewType, CapabilityRow, IntoPayload, PluginError, PluginMeta,
+    PluginSimpleRequest, Registry, VdfsValidationError, WORKDIR,
 };
 
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
@@ -401,7 +401,7 @@ fn open_container_effects_reach_both_deliveries() {
     let mut item = VdfsNode::file("x", "X", VdfsAccess::READ_WRITE)
         .with_schema(json!({ "actions": actions.clone() }));
     let mut draft = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true)).with_new_type(
-        Some(VdfsNewType::new("agent", "会话").with_schema(json!({ "actions": actions }))),
+        Some(AdrNewType::new("agent", "会话").with_schema(json!({ "actions": actions }))),
     );
 
     inject_actions(&mut item);

@@ -6,7 +6,7 @@
  */
 
 import type { ReadingSection } from './reading'
-import type { AgentOutcome } from './vdfs'
+import type { AgentOutcome } from './adr'
 
 export interface AgentListItem {
   /** 会话完整、可路由的 VDFS 地址；也是前端会话状态字典的唯一键。 */

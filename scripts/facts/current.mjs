@@ -453,9 +453,9 @@ const DYNAMIC_TOOLS = {
 const DYNAMIC_ROUTES = {
   local: "`local/<工具短名>`——按已注册工具名分发（与 §2.1 的工具清单同一份集合）",
   // 操作数从契约层动态推导（动作模块增删时不再漂移）
-  vdfs: `\`vdfs/<资源地址>\`——操作在动作标识里（见 §2.2，${
+  vdfs: `\`vdfs/<adr>\`——地址进路径、动作在标识里（见 §2.2，${
     vdfsOps(ROOT).length
-  } 个动作），路径只承载地址` ,
+  } 个动作）` ,
   composite: "容器：按配置挂载的子插件名分发，运行期动态",
   model: "已无自有路由（模型往返由本插件注册的 `port.model` 执行体完成，环按端口名取行）",
 };
@@ -570,7 +570,8 @@ function render() {
   L.push("### 3.1 前端 / 宿主路由");
   L.push("");
   L.push("```");
-  L.push("{container}/{plugin}/{action}     例：worker/gateway/status（worker 可省略）");
+  L.push("vdfs/<adr> + metadata.action     资源调用：地址进路径，动作不占路径段");
+  L.push("{plugin}/{path}                    控制面静态路由，例：home/get_homedir（worker 可省略）");
   L.push("```");
   L.push("");
   // 条数只在 §2.3 报一次（同一数字写两遍，读的人会以为是两个口径）。
@@ -586,12 +587,12 @@ function render() {
   L.push("");
   // ⚠️ 这里**不列** VDFS 操作名与 LLM 工具名：两样都已在 §2.2 / §2.1 逐条列出。
   // 本节只答一句两条链路**不重合**的话——那是列表本身给不出的信息。
-  L.push("### 3.2 VDFS 的两条链路不是一一对应");
+  L.push("### 3.2 前端链路与 LLM 工具链路不是一一对应");
   L.push("");
   L.push(
-    "对同一条 `vdfs.*` 动作（词表见 §2.2），前端链路与 LLM 工具链路**各有各的子集**：" +
-      "逐条操作见 §2.2，工具短名见 §2.1（`vdfs_*` 那九条）。" +
-      "`watch` / `unwatch` / `action` **不经工具暴露**，故工具面是操作面的真子集。",
+    "对同一个动作闭集（词表见 §2.2），前端链路与 LLM 工具链路**各有各的子集**：" +
+      `逐条动作见 §2.2，工具短名见 §2.1（\`vdfs_*\` 那 ${capabilityFacts(ROOT).vdfsToolCount} 条）。` +
+      "`watch` / `unwatch` **不经工具暴露**，故工具面是动作面的真子集。",
   );
   L.push("");
 
@@ -791,7 +792,7 @@ function capabilityMatrixSection(root, plugins) {
     "> 本节是**能力面的唯一 owner**：每条能力是什么、用户与模型因此看到什么，一句话只在这里出现一次。" +
       "语义全部**从代码提取**，人不在表里维护任何一句——" +
       "工具取 `CapabilityMeta.description`（模型与前端看到的原文）与同体的" +
-      "`category` / `risk`，VDFS 操作取 `VDFS_*` 常量上方的文档注释，" +
+      "`category` / `risk`，动作取各契约模块 `ACTION_KEY` 上方的文档注释，" +
       "路由取插件 `route()` 里那条 `match` 分支上方的注释。" +
       "覆盖面（有哪些插件、哪些配置面）见 §1。",
   );
@@ -834,18 +835,18 @@ function capabilityMatrixSection(root, plugins) {
   L.push("> - 运行时权威来源：`traverse(\"available_tools\")` 广播进 `Registry`（收集口）的那份集合。");
   L.push("");
 
-  // ── 2.2 VDFS 操作 ──
-  L.push("### 2.2 VDFS 操作");
+  // ── 2.2 资源动作（ADR + action）──
+  L.push("### 2.2 资源动作（ADR + action）");
   L.push("");
   L.push("<!-- list:vdfs-ops owner -->");
   L.push("");
   L.push(
-    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-platform/src/contract\` 的 13 个动作模块` +
+    `共 ${cap.vdfsOps.length} 个，取自 \`crates/symbio-platform/src/contract\` 的各动作模块` +
       "（每个模块的 `ACTION_KEY` 就是该动作的线上标识）。" +
       "两条链路（前端 vs LLM 工具）不是一一对应，见 §3.2。",
   );
   L.push("");
-  L.push("| 操作 | 一句话定义（常量上的文档注释） |");
+  L.push("| 动作 | 一句话定义（常量上的文档注释） |");
   L.push("|---|---|");
   for (const op of cap.vdfsOps) {
     L.push(`| \`${op}\` | ${cell(maskRoot(cap.vdfsOpDocs.get(op) ?? UNKNOWN))} |`);

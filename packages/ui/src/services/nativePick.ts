@@ -10,7 +10,7 @@
  * 文件内容字段由 `pack` 动作通过 `<input type="file">` 读取内容并以 base64 上抛，
  * 不需要绝对路径——两条路径各司其职。
  */
-import { DETAIL_PICK_DIRECTORY, DETAIL_PICKS, type DetailPick } from '@/schemas/vdfs-form'
+import { DETAIL_PICK_DIRECTORY, DETAIL_PICKS, type DetailPick } from '@/schemas/adrForm'
 
 export interface BrowserPathPickRequest {
   kind: DetailPick

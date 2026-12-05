@@ -125,7 +125,7 @@ fn summary_skips_textless_assistant_messages() {
 // ==================== merge_metadata_object ====================
 //
 // 会话 metadata 有**两个**写入入口：`agent/update` 路由（CLI 用）与
-// `VdfsProvider::write`（前端用）。下面这几例锁住的是**语义**本身——两处共用
+// VDFS 写入动作（前端用）。下面这几例锁住的是**语义**本身——两处共用
 // 同一份实现，因此这些断言同时是两条路径的契约。
 
 #[test]
@@ -176,7 +176,7 @@ fn merge_metadata_writes_empty_title_verbatim() {
 
     // 本方法**不做**空串判定：空标题是"显式清空"还是"忽略"由使用方决定，
     // 它只负责忠实写入。（新建会话时"路径名 vs 显式 title"的优先级是另一件事，
-    // 在 `VdfsProvider::write` 的 create 分支里。）
+    // 在 VDFS 写入动作的 create 分支里。）
     s.merge_metadata_object(&json!({ "title": "" }));
     assert_eq!(s.metadata["title"], json!(""));
 

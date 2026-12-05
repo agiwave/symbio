@@ -30,7 +30,7 @@
 //! ## 与 VDFS 的关系
 //!
 //! **对外**，会话只有 VDFS 一个入口（`<根>/agent` 的清单 / `消息` / `子会话` /
-//! `工作目录`，见 `super::plugin` 的 `impl VdfsProvider`）；本模块是那个 provider 下面
+//! `工作目录`，见 `plugin/vdfs_provider` 的动作分发）；本模块是那个视图下面
 //! 的真相源。**对内**，它刻意**不**改用
 //! `providers::vdfs_service` 的三种集中实现：`DirVdfs` 会把条目
 //! 内部原样变成对外地址（`agent.json` / `messages/` / `tool_archives/` …），而会话
@@ -39,7 +39,7 @@
 //! 共用的只是**寻址**：根由调用方传入，id→段名取
 //! [`symbio_providers::vdfs_safe_segment`]
 //! （经 [`super::paths::safe_id`]），与资源条目同一份规则。判据见
-//! `docs/003-design/009-VDFS规范.md` §13.4（agent 目录是先例）。
+//! `docs/003-design/009-VDFS规范.md` §3（agent 目录是先例）。
 //!
 //! ## 磁盘布局
 //!

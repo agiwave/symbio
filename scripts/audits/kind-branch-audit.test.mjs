@@ -60,7 +60,7 @@ test('countSites：注释不计，Record<NodeKind, …> 计 1', () => {
 test('countSites：资源类型分派与形态分派同计一格', () => {
   assert.equal(countSites('const x = ext === VDFS_EXT_AGENT').length, 1)
   assert.equal(countSites('const x = n.kind !== VDFS_KIND_INBOX').length, 1)
-  assert.equal(countSites("const x = vdfsExtOf(n) === 'agent'").length, 1)
+  assert.equal(countSites("const x = adrExtOf(n) === 'agent'").length, 1)
   assert.equal(countSites("const x = renderer.value === 'form'").length, 1)
   assert.equal(countSites('const t: Record<string, VdfsRenderer> = {}').length, 1)
 })

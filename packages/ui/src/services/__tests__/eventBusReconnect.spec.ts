@@ -19,11 +19,11 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import { callPlugin, connectPlugin, type Connection } from '@/services/plugin'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
-setVdfsRoot('@vfs')
-import { _resetEventBusForTest, connectEventBus, subscribeVdfsChanged } from '../eventBus'
+setAdrRoot('@vfs')
+import { _resetEventBusForTest, connectEventBus, subscribeAdrChanged } from '../eventBus'
 
 /**
  * 让 `connectPlugin` 返回一个**未连接**的桩。
@@ -60,7 +60,7 @@ beforeEach(() => {
 describe('connectEventBus 的重连自愈', () => {
   it('首连不补重读，重连成功才补一次', async () => {
     let resyncs = 0
-    const off = subscribeVdfsChanged(
+    const off = subscribeAdrChanged(
       { prefix: '@vfs/agent' },
       () => {},
       () => {
@@ -83,7 +83,7 @@ describe('connectEventBus 的重连自愈', () => {
 
   it('一个重读处理器抛错不阻断其余作用域', async () => {
     const order: string[] = []
-    const offA = subscribeVdfsChanged(
+    const offA = subscribeAdrChanged(
       { prefix: '@vfs/agent' },
       () => {},
       () => {
@@ -91,7 +91,7 @@ describe('connectEventBus 的重连自愈', () => {
         throw new Error('重读失败')
       }
     )
-    const offB = subscribeVdfsChanged(
+    const offB = subscribeAdrChanged(
       { prefix: '@vfs/agent/s1' },
       () => {},
       () => {

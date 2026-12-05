@@ -39,7 +39,7 @@ const script = fileURLToPath(new URL('./protocol-mirror-audit.mjs', import.meta.
 const CHAT_RS = 'crates/symbio-platform/src/kernel/chat/chat_node.rs'
 const CHAT_TS = 'packages/ui/src/schemas/chat_node.ts'
 const DETAIL_RS = 'crates/symbio-platform/src/kernel/present/detail.rs'
-const FORM_TS = 'packages/ui/src/schemas/vdfs-form.ts'
+const FORM_TS = 'packages/ui/src/schemas/adrForm.ts'
 const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
 const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
@@ -172,7 +172,7 @@ const VDFS_TYPES_RS = {
   'crates/symbio-platform/src/kernel/vdfs/node.rs': [
     rsStruct('VdfsNode', 'path', 'name'),
     rsStruct('VdfsItem', 'path'),
-    rsStruct('VdfsNewType', 'ext', 'title'),
+    rsStruct('AdrNewType', 'ext', 'title'),
   ].join('\n'),
   'crates/symbio-platform/src/kernel/vdfs/content.rs': [rsStruct('VdfsContent', 'path', 'text')].join('\n'),
   'crates/symbio-platform/src/kernel/vdfs/error.rs': [
@@ -192,15 +192,15 @@ const VDFS_TS_SRC = [
   "export const VDFS_EXT_AGENT = 'agent'",
   "export const VDFS_EXT_MESSAGE = 'message'",
   '',
-  tsIface('VdfsNode', 'path', 'name'),
-  tsIface('VdfsItem', 'path'),
-  tsIface('VdfsChange', 'path', 'change'),
-  tsIface('VdfsAccess', 'read', 'write'),
-  tsIface('VdfsContent', 'path', 'text'),
-  tsIface('VdfsNewType', 'ext', 'title'),
-  tsIface('VdfsWriteResponse', 'name', 'created'),
-  tsIface('VdfsFieldError', 'field', 'message'),
-  tsIface('VdfsValidationError', 'message', 'fields'),
+  tsIface('AdrNode', 'path', 'name'),
+  tsIface('AdrItem', 'path'),
+  tsIface('AdrChange', 'path', 'change'),
+  tsIface('AdrAccess', 'read', 'write'),
+  tsIface('AdrContent', 'path', 'text'),
+  tsIface('AdrNewType', 'ext', 'title'),
+  tsIface('AdrWriteResponse', 'name', 'created'),
+  tsIface('AdrFieldError', 'field', 'message'),
+  tsIface('AdrValidationError', 'message', 'fields'),
 ].join('\n')
 
 /**
@@ -468,10 +468,10 @@ const BASE = {
   'crates/symbio-platform/src/contract/vdfs_root.rs': CONTRACT_MOD_RS_SRC,
   // 通用 `vdfs.action` 信封已退役：动作词表按一动作一模块住在 contract 各模块，
   // 不再有一个集中的 vdfs_action.rs 常量源（VDFS_LIST 词回归 words.rs）。
-  // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/vdfs.ts`
+  // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/adr.ts`
   'crates/symbio-platform/src/contract/event_bus.rs':
-    '// Corresponding Frontend: packages/ui/src/schemas/vdfs.ts\npub const EVENT_BUS_KIND_VDFS: &str = "vdfs";\n',
-  'packages/ui/src/schemas/vdfs.ts': VDFS_TS_SRC,
+    '// Corresponding Frontend: packages/ui/src/schemas/adr.ts\npub const EVENT_BUS_KIND_VDFS: &str = "vdfs";\n',
+  'packages/ui/src/schemas/adr.ts': VDFS_TS_SRC,
   [CHAT_RS]: CHAT_RS_SRC,
   [CHAT_TS]: CHAT_TS_SRC,
   [DETAIL_RS]: DETAIL_RS_SRC,
@@ -576,7 +576,7 @@ test('后端改了别名目标（`ACTION_KEY`）→ 变红，且报出别名关�
 
 test('前端持有后端没有的 VDFS_* 常量且未登记 → 变红（不许静默漏网）', () => {
   const r = mirror({
-    'packages/ui/src/schemas/vdfs.ts': `${VDFS_TS_SRC}\nexport const VDFS_TOTALLY_NEW = 'nope'\n`,
+    'packages/ui/src/schemas/adr.ts': `${VDFS_TS_SRC}\nexport const VDFS_TOTALLY_NEW = 'nope'\n`,
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /VDFS_TOTALLY_NEW/)
@@ -585,7 +585,7 @@ test('前端持有后端没有的 VDFS_* 常量且未登记 → 变红（不许�
 
 test('前端把常量改成别名（不再是第二份真相）→ 不红', () => {
   const r = mirror({
-    'packages/ui/src/schemas/vdfs.ts': `${VDFS_TS_SRC}\nexport const VDFS_EXT_TEXT = VDFS_EXT_MESSAGE\n`,
+    'packages/ui/src/schemas/adr.ts': `${VDFS_TS_SRC}\nexport const VDFS_EXT_TEXT = VDFS_EXT_MESSAGE\n`,
   })
   // `VDFS_EXT_TEXT` 后端没有，但它右侧不是字面量 ⇒ 不进镜像集，也不触发「未登记」
   assert.equal(r.status, 0, r.stdout)
@@ -598,7 +598,7 @@ test('后端常量源文件被删 → 变红（不是静默跳过）', () => {
 })
 
 test('前端常量源文件被删 → 变红（不是静默跳过）', () => {
-  const r = mirror({ 'packages/ui/src/schemas/vdfs.ts': null })
+  const r = mirror({ 'packages/ui/src/schemas/adr.ts': null })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /前端常量源不存在/)
 })
@@ -849,9 +849,9 @@ test('#[serde(rename)] → 比对的是**线格式名**，不是 Rust 字段名'
   // 前端改用线格式名 ⇒ 不红
   const r2 = mirror({
     [VDFS_NODE_RS]: renamed,
-    'packages/ui/src/schemas/vdfs.ts': VDFS_TS_SRC.replace(
-      tsIface('VdfsNode', 'path', 'name'),
-      tsIface('VdfsNode', 'path', 'n'),
+    'packages/ui/src/schemas/adr.ts': VDFS_TS_SRC.replace(
+      tsIface('AdrNode', 'path', 'name'),
+      tsIface('AdrNode', 'path', 'n'),
     ),
   })
   assert.equal(r2.status, 0, r2.stdout)
@@ -935,7 +935,7 @@ test('常量组不存在 → 变红（不是静默跳过）', () => {
 
 test('详情方言取值原语：后端加一个 `DETAIL_PICK_*` → 前端词表没跟，变红', () => {
   // 「原生取值」是**通用方言**的能力（`DetailField.pick`），取值集合的唯一定义处
-  // 是 `schemas/vdfs-form.ts::DETAIL_PICKS`，本条按 `DETAIL_PICK_` 前缀提取后端
+  // 是 `schemas/adrForm.ts::DETAIL_PICKS`，本条按 `DETAIL_PICK_` 前缀提取后端
   // 取值逐词比对。它原先守的是级联选项的私有原语（`OPTION_PICK_*` ↔
   // `OPTION_PICKS`），那套机制下线后随旧家一并删除——能力本身没丢，只是换了家。
   const r = mirror({
@@ -971,7 +971,7 @@ test('跨栈导航头指向不存在的文件 → 变红（前端改名后这条
 
 test('跨栈导航头指向真实文件 → 不红（两个方向都判）', () => {
   const r = mirror()
-  expectAudit(r, 0, [/✓ 后端 crates\/symbio-platform\/src\/contract\/event_bus\.rs:1 → packages\/ui\/src\/schemas\/vdfs\.ts/])
+  expectAudit(r, 0, [/✓ 后端 crates\/symbio-platform\/src\/contract\/event_bus\.rs:1 → packages\/ui\/src\/schemas\/adr\.ts/])
   // 反方向：前端 `Corresponding Backend` 同样有守卫（此前它是免检的）
   assert.match(
     r.stdout,

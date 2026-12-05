@@ -61,8 +61,8 @@ export const HEAD_TRACE_ID = "trace_id";
  *
  * ## 取值是闭集，且由**类型**保证
  *
- * 回读类动词（`listVdfs` / `statVdfs` / `readVdfs`）的来源取自
- * `services/vdfs.ts` 的 `READBACK_REASON`，并作为**必填形参**——漏填是编译错误，
+ * 回读类动词（`listAdr` / `statAdr` / `readAdr`）的来源取自
+ * `services/adr.ts` 的 `READBACK_REASON`，并作为**必填形参**——漏填是编译错误，
  * 不是「记得写」。其余路由把来源放进 [`PluginOptions.origin`]。
  */
 export const HEAD_ORIGIN = "origin";

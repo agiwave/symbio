@@ -52,7 +52,7 @@ import { logger } from '@/utils/logger'
 export interface FallbackLog {
   /** 日志模块标签，如 `'vdfs-service'` */
   tag: string
-  /** 失败的**主谓**描述，不含尾冒号（如 `listVdfs(@vfs/model) failed`） */
+  /** 失败的**主谓**描述，不含尾冒号（如 `listAdr(@vfs/model) failed`） */
   what: string
   level?: 'error' | 'warn' | 'debug'
 }
@@ -61,7 +61,7 @@ export interface FallbackLog {
  * 吞错返兜底：执行 `op`，失败则记日志并返回 `fallback()`。
  *
  * `fallback` 是**惰性**的（thunk 而非值）：兜底值常常要由入参算出来
- * （如 `listVdfs` 的空目录要带上 `path`），且正常路径上不该为它做任何计算。
+ * （如 `listAdr` 的空目录要带上 `path`），且正常路径上不该为它做任何计算。
  *
  * 返回类型与 `op` 一致，因此**兜底值必须与成功值同型**——这正是它比手写
  * try/catch 强的地方：类型系统会拦住「兜底返了 `null` 但签名说不会」这类漂移。

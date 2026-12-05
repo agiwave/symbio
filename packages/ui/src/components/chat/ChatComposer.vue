@@ -68,7 +68,7 @@ import ChatInputArea from './ChatInputArea.vue'
 import ChatOptionBar from './ChatOptionBar.vue'
 import ReadingMeter from '../common/ReadingMeter.vue'
 import type { ImageAttachment } from '@/types'
-import type { DetailDefinition } from '@/schemas/vdfs'
+import type { DetailDefinition } from '@/schemas/adr'
 import type { ReadingSection } from '@/schemas/reading'
 
 withDefaults(

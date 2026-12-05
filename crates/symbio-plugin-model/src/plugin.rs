@@ -414,8 +414,8 @@ impl Default for ModelPlugin {
 
 use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_test, ActionRequest, VdfsAccess, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
+    respond, respond_empty, vdfs_test, ActionRequest, AdrNewType, VdfsAccess, VdfsChange,
+    VdfsChangeSink, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
     VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
 
@@ -832,7 +832,7 @@ impl ModelPlugin {
                     // 「还没创建」时就能渲染出与落成后同一张表单（草稿详情页）。
                     return respond(
                         &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            VdfsNewType::new(PLUGIN_ID_MODEL, LABEL)
+                            AdrNewType::new(PLUGIN_ID_MODEL, LABEL)
                                 .with_description(format!(
                                     "新建{LABEL}（在详情页里填好，保存时一次写入）"
                                 ))
@@ -944,7 +944,7 @@ impl ModelPlugin {
                     respond(&symbio_plugin_api::action::Outcome {
                         ok: true,
                         message: "Provider 配置已保存".into(),
-                        data: Some(json!({ "id": id })),
+                        data: Some(json!({ "adr": config_adr(&id) })),
                     })
                 }
             }

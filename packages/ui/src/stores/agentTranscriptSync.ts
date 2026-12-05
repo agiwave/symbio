@@ -4,7 +4,7 @@
  * ## 一条通道，地址即身份
  *
  * 会话域的实时面只有一条（`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记，
- * 由 `subscribeVdfsChanged` 一次办妥）。**会话是容器，其下是若干并列的集合**
+ * 由 `subscribeAdrChanged` 一次办妥）。**会话是容器，其下是若干并列的集合**
  * （消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
  * 地址形状统一为 `<aid>/<集合段>/<项 id>`，**身份就是地址末段**——路径与身份
  * 是同一个事实，消费端不必再从载荷里反推地址：
@@ -44,7 +44,7 @@
  * 一旦回读在飞，`deltaGen` 就是它的作废基准：读取窗口内本端正文又变过（增量
  * 落地 / 全量替换落地）⇒ **丢弃回读的 `content`、只取身份**——本地正文**总是**
  * 真值的前缀，而回读快照可能落后。这条规则记的是「读取前该路径已应用过几次追加，
- * 响应回来若这个数变了就丢弃该响应」——它与 `useVdfs` 里详情视图的那一份是
+ * 响应回来若这个数变了就丢弃该响应」——它与 `useAdr` 里详情视图的那一份是
  * **两个实例**：两个作废时机不同，共用一个会互相误伤。
  *
  * **为什么不能靠「谁新谁赢」**：两个字符串都是真值的前缀，长的那个不一定更接近
@@ -71,11 +71,11 @@
  * 再切回 A 时，A 在后台收到的消息会丢失。
  */
 
-import { subscribeVdfsChanged } from '@/services/eventBus'
-import { statVdfs, readVdfs } from '@/services/vdfs'
+import { subscribeAdrChanged } from '@/services/eventBus'
+import { statAdr, readAdr } from '@/services/adr'
 import { READBACK_REASON, type ReadbackReason } from '@/services/readback'
-import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/vdfsScheme'
-import { type VdfsChange, type VdfsNode } from '@/schemas/vdfs'
+import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/adrScheme'
+import { type AdrChange, type AdrNode } from '@/schemas/adr'
 import { NODE_STATUS_REMOVED, nodeKindOf, type ChatNode } from '@/schemas/chat_node'
 import { isSkeletonKind } from '@/registry/messageTypes'
 import { logger } from '@/utils/logger'
@@ -243,7 +243,7 @@ function enqueueDelta(agentAdr: string, mid: string, delta: string): void {
  *
  * 返回 `null` = 状态词不在词表里（两侧已分叉，宁可丢这条也不造出状态错误的消息）。
  */
-function messageOfNode(node: VdfsNode, text: string): ChatNode | null {
+function messageOfNode(node: AdrNode, text: string): ChatNode | null {
   const v = node as Record<string, unknown>
   const status = typeof node.status === 'string' ? node.status : ''
   const known = [
@@ -318,8 +318,8 @@ async function readMessage(
   const gen = deltaGenOf(addr)
   try {
     const [node, content] = await Promise.all([
-      statVdfs(reason, addr),
-      readVdfs(reason, addr),
+      statAdr(reason, addr),
+      readAdr(reason, addr),
     ])
     if (generation !== S.generation || sink !== S.sink || S.removed.has(addr)) return
     if (!node) return // 已删（或会话没了）：删除另有 `status = removed` 帧兜底
@@ -372,7 +372,7 @@ function dropQueuedDelta(agentAdr: string, mid: string): void {
  * 分派只按**地址形状**（集合项 vs 别的东西）与**字段**（`status` / `delta` /
  * `content` 的有无），没有需要推断的操作枚举。
  */
-export function handleVdfsChange(change: VdfsChange): void {
+export function handleAdrChange(change: AdrChange): void {
   const sink = S.sink
   if (!sink) return
   const path = change.path
@@ -522,11 +522,11 @@ function attachMount(mountDir: string, sink: TranscriptSyncSink): void {
 
 function subscribeMount(mountDir: string, sink: TranscriptSyncSink): () => void {
   const generation = S.generation
-  return subscribeVdfsChanged(
+  return subscribeAdrChanged(
     // 订阅范围 = 会话挂载目录的**整棵子树**（消息项在 `<aid>/<集合段>/<项 id>`，
     // 不在直接子节点上，故不能用 directChildren）。
     { prefix: mountDir },
-    handleVdfsChange,
+    handleAdrChange,
     () => {
       if (generation !== S.generation || sink !== S.sink) return
       logger.warn('[transcript-sync]', '收到重同步信号，整份重读在途会话')

@@ -117,7 +117,7 @@ impl McpManager {
     ///
     /// 不修改任何缓存或配置。仅用于"用户点击测试连接"时的可用性验证。
     ///
-    /// 连接测试能力：供详情表单的 `test` 动作（`vdfs/action`）复用
+    /// 连接测试能力：供详情表单的 `vdfs.test` 动作复用
     pub async fn test_connection_stdio(
         &self,
         config: &McpServerConfig,

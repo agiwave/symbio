@@ -70,7 +70,7 @@ impl AgentPlugin {
     ///
     /// 载体有两处，内容同一份（一处真相、两处投递）：已落盘会话挂
     /// `VdfsNode::schema`，
-    /// 新建草稿挂 `VdfsNewType::schema`。
+    /// 新建草稿挂 `AdrNewType::schema`。
     ///
     /// 本定义同时承载会话详情页**头部动作区**的动作（`actions`）——会话的详情是
     /// 注册 editor（聊天工作区），但「有哪些动作」仍属 provider 的自述：它与 agent /
@@ -89,7 +89,7 @@ impl AgentPlugin {
     ///
     /// ⚠️ 每次调用都会广播一次全项目收集——候选项（provider 表）是运行期数据，
     /// 故不做缓存；若将来成为热点，正确的做法是在**机制层**给
-    /// `VdfsProvider` 加「自述可缓存」的通用开关，而不是给会话开特例。
+    /// VDFS 动作分发加「自述可缓存」的通用开关，而不是给会话开特例。
     pub(crate) async fn build_option_definition(&self) -> DetailDefinition {
         let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(
             symbio_platform::kernel::plugin::PluginSimpleRequest::new(None, None),
@@ -192,7 +192,7 @@ fn option(value: &str, label: &str, description: &str) -> DetailOption {
 ///
 /// `options` 在这里当**值→标签表**用（`path` 没有候选菜单）：未设置时按钮显示
 /// 「未选择目录」，而不是把字段名印上去——紧凑渲染形态的取值规则见
-/// [`DetailField::options`] 与前端 `schemas/vdfs-form.compactFieldText`。
+/// [`DetailField::options`] 与前端 `schemas/adrForm.compactFieldText`。
 fn workdir_field() -> DetailField {
     DetailField {
         key: "workdir".to_string(),

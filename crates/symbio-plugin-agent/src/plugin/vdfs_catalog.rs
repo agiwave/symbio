@@ -12,7 +12,7 @@ use super::actions;
 use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsError, VdfsNewType, VdfsNode, VdfsResult,
+    AdrNewType, VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult,
 };
 use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::plugin_error_as_vdfs;
@@ -125,7 +125,7 @@ impl AgentPlugin {
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
                 Ok(VdfsReply::Stat(
                     VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
-                        VdfsNewType::new(EXT_AGENT, "智能体")
+                        AdrNewType::new(EXT_AGENT, "智能体")
                             .with_description("新建智能体")
                             .with_schema_opt(self.agent_schema().await),
                     )),

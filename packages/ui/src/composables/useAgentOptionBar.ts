@@ -30,7 +30,7 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { useAgentsStore } from '@/stores/agents'
 import { logger } from '@/utils/logger'
-import type { DetailDefinition, DetailField } from '@/schemas/vdfs'
+import type { DetailDefinition, DetailField } from '@/schemas/adr'
 
 export interface UseAgentOptionBar {
   /** 定义里的全部字段（按分区顺序拍平；定义缺失时为空数组） */

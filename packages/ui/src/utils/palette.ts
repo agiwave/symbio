@@ -5,7 +5,7 @@
  *
  * 输入是 `vdfs/tree` 交回的**扁平条目**（地址 + 自述），输出是「按类别分组的可执行项」。
  * 全部判据只来自地址结构与节点自述，**没有任何类别名字面量**——新增一类资源时
- * 后端挂个 provider 就行，这里零改动（与 `VdfsWorkbench` 的「类型只由 `new_type` 决定」
+ * 后端挂个 provider 就行，这里零改动（与 `AdrWorkbench` 的「类型只由 `new_type` 决定」
  * 同一条纪律）。
  *
  * ## 为什么分组键是「类别目录的 title」
@@ -21,8 +21,8 @@
  * 筛词在本地做——于是打字不需要再发请求，面板的开与关也不会放大后端的读放大。
  */
 
-import { vdfsJoin, type VdfsItem } from '@/schemas/vdfs'
-import { vdfsRootRel } from '@/schemas/vdfsRoot'
+import { adrJoin, type AdrItem } from '@/schemas/adr'
+import { adrRootRel } from '@/schemas/adrRoot'
 
 /** 命令到达目的地后的语义：默认导航；只有显式 `new` 才发新建请求 */
 export type PaletteAction = 'navigate' | 'new'
@@ -35,7 +35,7 @@ export interface PaletteEntry {
   title: string
   /** 次级说明（类别命令 = 浏览/新建动作，资源项 = 地址相对段） */
   hint: string
-  /** 目标**数据地址**（浏览器地址由宿主经 `vdfsBrowserPathOf` 换算） */
+  /** 目标**数据地址**（浏览器地址由宿主经 `adrBrowserPathOf` 换算） */
   addr?: string
   /** 非 VDFS 的静态页面可直接给浏览器路由；与 addr 二选一 */
   path?: string
@@ -81,17 +81,17 @@ export const COMMANDS_GROUP = '命令'
 /** 节点相对根的路径段（根自身 = `[]`；非根下的地址 = `null`，不参与面板） */
 function relSegments(addr: string, root: string): string[] | null {
   // 根可以是路径段或方案前缀（`<scheme>://`）：相对地址由同一判据给出。
-  const rel = vdfsRootRel((addr ?? '').trim(), root)
+  const rel = adrRootRel((addr ?? '').trim(), root)
   return rel === null ? null : rel.split('/').filter(Boolean)
 }
 
 /** 根的直接子节点 = 类别，它们的下一层 = 资源条目 */
 export function splitPaletteNodes(
-  nodes: VdfsItem[],
+  nodes: AdrItem[],
   root: string
-): { categories: VdfsItem[]; resources: VdfsItem[] } {
-  const categories: VdfsItem[] = []
-  const resources: VdfsItem[] = []
+): { categories: AdrItem[]; resources: AdrItem[] } {
+  const categories: AdrItem[] = []
+  const resources: AdrItem[] = []
   for (const n of nodes ?? []) {
     const segs = relSegments(n.path, root)
     if (segs === null) continue
@@ -104,7 +104,7 @@ export function splitPaletteNodes(
 }
 
 /** 命中强度：3 = 前缀，2 = 标题含，1 = 名称/描述/标签含，null = 不命中 */
-function matchScore(item: VdfsItem, q: string): number | null {
+function matchScore(item: AdrItem, q: string): number | null {
   const name = (item.name ?? '').toLowerCase()
   const title = (item.title ?? '').toLowerCase()
   if (title.startsWith(q) || name.startsWith(q)) return 3
@@ -130,7 +130,7 @@ function relHint(addr: string, root: string): string {
   return segs && segs.length > 1 ? segs.slice(1).join('/') : ''
 }
 
-function byScoreThenTitle(a: { score: number; item: VdfsItem }, b: { score: number; item: VdfsItem }) {
+function byScoreThenTitle(a: { score: number; item: AdrItem }, b: { score: number; item: AdrItem }) {
   if (a.score !== b.score) return b.score - a.score
   return (a.item.title || a.item.name).localeCompare(b.item.title || b.item.name)
 }
@@ -145,7 +145,7 @@ function byScoreThenTitle(a: { score: number; item: VdfsItem }, b: { score: numb
  * 类别导航标题只读类别 `title`，不把内部挂载名摆给用户；新建标题只读
  * `new_type.title`（「添加插件」），hint 用「新建」补足动作语义。
  */
-export function buildPalette(nodes: VdfsItem[], opts: PaletteOptions): PaletteGroup[] {
+export function buildPalette(nodes: AdrItem[], opts: PaletteOptions): PaletteGroup[] {
   const root = opts.root ?? ''
   const perGroup = opts.perGroup ?? 8
   const max = opts.max ?? 30
@@ -185,12 +185,12 @@ export function buildPalette(nodes: VdfsItem[], opts: PaletteOptions): PaletteGr
 
   const groups: PaletteGroup[] = []
   if (q) {
-    const byCategory = new Map<string, { score: number; item: VdfsItem }[]>()
+    const byCategory = new Map<string, { score: number; item: AdrItem }[]>()
     for (const r of resources) {
       const score = matchScore(r, q)
       if (score === null) continue
       const segs = relSegments(r.path, root)
-      const dir = segs && segs[0] ? vdfsJoin(root, segs[0]) : ''
+      const dir = segs && segs[0] ? adrJoin(root, segs[0]) : ''
       const list = byCategory.get(dir) ?? []
       list.push({ score, item: r })
       byCategory.set(dir, list)

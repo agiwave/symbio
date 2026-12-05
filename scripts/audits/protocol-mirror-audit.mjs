@@ -9,7 +9,7 @@
  *   选渲染器、判状态。副本漂移不会有任何测试变红，只会在运行期表现为
  *   「消息读不到 / 渲染器选错 / 状态判反」，所以要有专门的检查。
  *
- *   本组**自动发现**：扫后端两个常量源 + 前端 `schemas/vdfs.ts`，取同名交集逐条
+ *   本组**自动发现**：扫后端两个常量源 + 前端 `schemas/adr.ts`，取同名交集逐条
  *   比对。新增一个常量即自动进入守卫——**不需要改本脚本**。此前是手工登记 3 条，
  *   剩下 26 条无人看守（一次性的体检报告只在 `git log`，条目 F-5）。
  *   名字不同的镜像登记在 `ALIASES`；前端自持（后端无对应）的常量必须登记在
@@ -17,7 +17,7 @@
  *
  * **B. 缺席检查**（前端**不得再出现**）
  *   会话的两个地址段（挂载段 `agent`、转写段 `消息`）已改为**运行期发现**
- *   （见 `packages/ui/src/services/vdfsScheme.ts`），前端不再持有它们。这两条保证
+ *   （见 `packages/ui/src/services/adrScheme.ts`），前端不再持有它们。这两条保证
  *   它们不会悄悄回来——回来就是第二份真相。
  *
  * **C. 闭集词表**（取值**集合**必须相等）
@@ -112,12 +112,12 @@ const VDFS_CONTENT_RS = 'crates/symbio-platform/src/kernel/vdfs/content.rs'
 const VDFS_ERROR_RS = 'crates/symbio-platform/src/kernel/vdfs/error.rs'
 const VDFS_WRITE_RS = 'crates/symbio-platform/src/contract/vdfs_write.rs'
 const VDFS_CHANGE_RS = 'crates/symbio-platform/src/kernel/vdfs/change.rs'
-const VDFS_TS = 'packages/ui/src/schemas/vdfs.ts'
+const VDFS_TS = 'packages/ui/src/schemas/adr.ts'
 
 const CHAT_NODE_RS = 'crates/symbio-platform/src/kernel/chat/chat_node.rs'
 const CHAT_NODE_TS = 'packages/ui/src/schemas/chat_node.ts'
 const DETAIL_RS = 'crates/symbio-platform/src/kernel/present/detail.rs'
-const FORM_TS = 'packages/ui/src/schemas/vdfs-form.ts'
+const FORM_TS = 'packages/ui/src/schemas/adrForm.ts'
 const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
 const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
@@ -362,19 +362,19 @@ const LOCAL_ONLY = []
 /**
  * 前端**不得再出现**的常量。
  *
- * 会话地址段已改为运行期发现（`services/vdfsScheme.ts`）：挂载段按「挂载点声明
+ * 会话地址段已改为运行期发现（`services/adrScheme.ts`）：挂载段按「挂载点声明
  * 可新建 `ext = agent`」认出来，转写段按 `kind = VDFS_KIND_MESSAGES` 认出来。
  * 前端持有它们就是第二份真相——这两条防止它们悄悄回来。
  */
 const ABSENT = [
   {
     name: 'VDFS_AGENT_DIR',
-    what: '会话挂载段常量（应由 vdfsScheme 运行期发现）',
+    what: '会话挂载段常量（应由 adrScheme 运行期发现）',
     pattern: /\bVDFS_AGENT_DIR\b/,
   },
   {
     name: 'VDFS_SEG_MESSAGES',
-    what: '转写段常量（应由 vdfsScheme 按 kind 发现）',
+    what: '转写段常量（应由 adrScheme 按 kind 发现）',
     pattern: /\bVDFS_SEG_MESSAGES\b/,
   },
   {
@@ -393,9 +393,9 @@ const ABSENT = [
     pattern: /\b(?:principal_id|principalId)\b/,
   },
   {
-    name: 'vdfsAgentAddr / vdfsMessageAddr / vdfsInboxAddr / vdfsPrincipalAddr / parseVdfsAgentAddr',
+    name: 'adrAgentAddr / adrMessageAddr / adrInboxAddr / adrPrincipalAddr / parseAdrAddr（含旧 vdfs 前缀）',
     what: '前端不得拼接或解析会话内部地址；使用节点 path、写回执 adr 或 owner 动作',
-    pattern: /\b(?:vdfsAgentAddr|vdfsMessageAddr|vdfsInboxAddr|vdfsPrincipalAddr|parseVdfsAgentAddr)\b/,
+    pattern: /\b(?:vdfs|adr)(?:AgentAddr|MessageAddr|InboxAddr|PrincipalAddr)\b|\bparse(?:Vdfs|Adr)AgentAddr\b/,
   },
 ]
 
@@ -450,7 +450,7 @@ const ENUM_SETS = [
     what: '机制原生取值原语（详情表单）',
     // 「原生取值」从级联选项体系搬进了**通用方言**：`pick` 现在是任何详情
     // 表单字段都能声明的能力（`DetailField::pick`），不再是选项专属。取值集合的
-    // 唯一定义处随之迁到 `schemas/vdfs-form.ts::DETAIL_PICKS`，本条按 `DETAIL_PICK_`
+    // 唯一定义处随之迁到 `schemas/adrForm.ts::DETAIL_PICKS`，本条按 `DETAIL_PICK_`
     // 前缀提取后端取值逐词比对。
     rust: { file: DETAIL_RS, constPrefix: 'DETAIL_PICK_' },
     ts: { file: FORM_TS, array: 'DETAIL_PICKS' },
@@ -511,47 +511,47 @@ const STRUCT_SETS = [
   {
     what: 'VDFS 节点',
     rust: { file: VDFS_NODE_RS, struct: 'VdfsNode' },
-    ts: { file: VDFS_TS, interface: 'VdfsNode' },
+    ts: { file: VDFS_TS, interface: 'AdrNode' },
   },
   {
     what: 'VDFS 条目（地址 + 扁平展开的节点；两侧都 flatten，故这里只比 `path`——节点字段由上一对覆盖）',
     rust: { file: VDFS_NODE_RS, struct: 'VdfsItem' },
-    ts: { file: VDFS_TS, interface: 'VdfsItem' },
+    ts: { file: VDFS_TS, interface: 'AdrItem' },
   },
   {
     what: 'VDFS 变更',
     rust: { file: VDFS_CHANGE_RS, struct: 'VdfsChange' },
-    ts: { file: VDFS_TS, interface: 'VdfsChange' },
+    ts: { file: VDFS_TS, interface: 'AdrChange' },
   },
   {
     what: 'VDFS 访问位',
     rust: { file: VDFS_ACCESS_RS, struct: 'VdfsAccess' },
-    ts: { file: VDFS_TS, interface: 'VdfsAccess' },
+    ts: { file: VDFS_TS, interface: 'AdrAccess' },
   },
   {
     what: 'VDFS 节点内容',
     rust: { file: VDFS_CONTENT_RS, struct: 'VdfsContent' },
-    ts: { file: VDFS_TS, interface: 'VdfsContent' },
+    ts: { file: VDFS_TS, interface: 'AdrContent' },
   },
   {
     what: 'VDFS 可新建类型',
-    rust: { file: VDFS_NODE_RS, struct: 'VdfsNewType' },
-    ts: { file: VDFS_TS, interface: 'VdfsNewType' },
+    rust: { file: VDFS_NODE_RS, struct: 'AdrNewType' },
+    ts: { file: VDFS_TS, interface: 'AdrNewType' },
   },
   {
     what: 'VDFS 写入响应',
     rust: { file: VDFS_WRITE_RS, struct: 'Response' },
-    ts: { file: VDFS_TS, interface: 'VdfsWriteResponse' },
+    ts: { file: VDFS_TS, interface: 'AdrWriteResponse' },
   },
   {
     what: 'VDFS 字段错误',
     rust: { file: VDFS_ERROR_RS, struct: 'VdfsFieldError' },
-    ts: { file: VDFS_TS, interface: 'VdfsFieldError' },
+    ts: { file: VDFS_TS, interface: 'AdrFieldError' },
   },
   {
     what: 'VDFS 校验错误',
     rust: { file: VDFS_ERROR_RS, struct: 'VdfsValidationError' },
-    ts: { file: VDFS_TS, interface: 'VdfsValidationError' },
+    ts: { file: VDFS_TS, interface: 'AdrValidationError' },
   },
   {
     what: '详情条件谓词',

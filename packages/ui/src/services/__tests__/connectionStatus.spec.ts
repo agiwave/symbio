@@ -18,9 +18,9 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import { connectPlugin, type ConnectEvent, type Connection } from '@/services/plugin'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 import { _resetEventBusForTest, connectEventBus } from '../eventBus'
 import { connectionStatus } from '../connectionStatus'
 

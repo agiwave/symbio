@@ -1,15 +1,14 @@
 /**
- * AgentStats 服务 —— 只读路由 `agent/stats` 的受控包装
+ * AgentStats 服务 —— 只读动作 `agent.stats` 的受控包装
  *
  * ## 为什么单独一个文件而不是并进 `agent.ts`
  *
- * 那个文件是**纯 VDFS 门面**（会话域的一切操作都走 VDFS 的 list/read/write/delete，
- * 模块头写明「这里已经没有任何会话专用路由」）。`agent/stats` 是一条**只读插件
- * 路由**，性质不同：它不碰 VDFS 节点，读的是该会话的事实源（v2-events.wal）。
+ * 那个文件是**纯 VDFS 门面**（会话域的一切操作都走 VDFS 的 list/read/write/delete）。
+ * `agent.stats` 是对会话 adr 的**只读动作**，性质不同：它不碰 VDFS 节点，读的是
+ * 该会话的事实源（v2-events.wal）。
  *
- * 并进去会让「agent.ts 无专用路由」这条自述失效，也会让一个纯函数式的门面文件
- * 长出第二种调用形态。故独立成文件，与 `home.ts`（控制面路由 → service wrapper）
- * 同族。
+ * 并进去会让一个纯函数式的门面文件长出第二种调用形态。故独立成文件，与
+ * `home.ts`（控制面路由 → service wrapper）同族。
  *
  * ## 前端只认描述，不认数
  *
@@ -18,8 +17,8 @@
  * 透传**，不做任何字段加工——加工就是把口径抄进第二处。
  */
 
-import { callAction } from './vdfs'
-import { VDFS_ACTION_STATS } from '@/schemas/vdfs'
+import { callAction } from './adr'
+import { VDFS_ACTION_STATS } from '@/schemas/adr'
 import type { ReadingPanel, ReadingSection } from '@/schemas/reading'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
@@ -27,9 +26,9 @@ export interface AgentStatsRequest {
   principal?: string
 }
 
-/** `agent/stats` 的响应（后端 `AgentStats` 的镜像）。
+/** `agent.stats` 的响应（后端 `AgentStats` 的镜像）。
  *
- *  只读路由，故这里**只声明前端会用的三族字段**：`panel`（人读的全部描述）、
+ *  只读动作，故这里**只声明前端会用的三族字段**：`panel`（人读的全部描述）、
  *  `usage`（会话头那一格，与 `panel` 里「用量」那段同一次装配）与 `has_wal`
  *  （「这个会话跑过没有」——它决定空态文案，而空态是组件层的事）。
  *  其余各列（tiers / cost / fleet …）不在本文件镜像：没有消费方就不写第二份

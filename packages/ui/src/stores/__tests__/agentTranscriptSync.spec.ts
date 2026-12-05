@@ -11,19 +11,19 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  statVdfs: vi.fn(),
-  readVdfs: vi.fn(),
+  statAdr: vi.fn(),
+  readAdr: vi.fn(),
 }))
 
-vi.mock('@/services/vdfs', () => ({
-  statVdfs: mocks.statVdfs,
-  readVdfs: mocks.readVdfs,
+vi.mock('@/services/adr', () => ({
+  statAdr: mocks.statAdr,
+  readAdr: mocks.readAdr,
 }))
 vi.mock('@/services/eventBus', () => ({
-  subscribeVdfsChanged: vi.fn(),
+  subscribeAdrChanged: vi.fn(),
 }))
-vi.mock('@/services/vdfsScheme', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/vdfsScheme')>()),
+vi.mock('@/services/adrScheme', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/adrScheme')>()),
   ensureAgentScheme: vi.fn(async () => ({
     mountDir: '/root/agent',
     messagesSeg: 'message',
@@ -41,16 +41,16 @@ import {
   registerTranscriptMount,
   type TranscriptSyncSink,
 } from '../agentTranscriptSync'
-import { subscribeVdfsChanged } from '@/services/eventBus'
-import type { VdfsChange, VdfsNode } from '@/schemas/vdfs'
+import { subscribeAdrChanged } from '@/services/eventBus'
+import type { AdrChange, AdrNode } from '@/schemas/adr'
 import { NODE_KIND_SKELETON } from '@/schemas/chat_node'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '@/services/readback'
-import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/vdfsScheme'
+import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/adrScheme'
 import { logger } from '@/utils/logger'
 
 // 订阅接线打桩：捕获 handler 与 resync 回调，测试直接派发变更
-let dispatch: ((c: VdfsChange) => void) | null = null
+let dispatch: ((c: AdrChange) => void) | null = null
 let fireResync: (() => void) | null = null
 let unsubscribes: Array<ReturnType<typeof vi.fn>> = []
 
@@ -63,21 +63,21 @@ const MSG = `${MOUNT}/s1/message`
  *
  * `mid` 独立成参，正是为了钉住「**身份在地址上**」——载荷里有没有 `id` 不影响分派。
  */
-function frame(aid: string, mid: string, data: Record<string, unknown> | null): VdfsChange {
+function frame(aid: string, mid: string, data: Record<string, unknown> | null): AdrChange {
   const c: Record<string, unknown> = { path: `${MOUNT}/${aid}/message/${mid}` }
   if (data !== null) c.data = data
-  return c as unknown as VdfsChange
+  return c as unknown as AdrChange
 }
 
 /** 消息节点（stat 回读；attributes 平铺在顶层，与后端 `message_node` 同形） */
-function messageNode(over: Partial<VdfsNode> & Record<string, unknown>): VdfsNode {
+function messageNode(over: Partial<AdrNode> & Record<string, unknown>): AdrNode {
   return {
     path: `${MSG}/m1`, name: 'm1', title: '', kind: '', access: 'r', ext: 'message',
     status: 'streaming', updated_at: 1000,
     principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     type: 'text', parent_id: 'T1', seq: 7,
     ...over,
-  } as VdfsNode
+  } as AdrNode
 }
 
 /** 会话完整地址（与生产 store 的唯一键同形） */
@@ -122,7 +122,7 @@ beforeEach(() => {
   dispatch = null
   fireResync = null
   unsubscribes = []
-  vi.mocked(subscribeVdfsChanged).mockImplementation(((_scope: unknown, handler: (c: VdfsChange) => void, onResync?: () => void) => {
+  vi.mocked(subscribeAdrChanged).mockImplementation(((_scope: unknown, handler: (c: AdrChange) => void, onResync?: () => void) => {
     dispatch = handler
     fireResync = onResync ?? null
     const unsubscribe = vi.fn()
@@ -141,7 +141,7 @@ describe('零会话冷启动', () => {
     vi.mocked(ensureAgentScheme).mockRejectedValueOnce(new NoAgentForSchemeError(MOUNT))
     await expect(startAgentTranscriptSync(spy.sink)).resolves.toBeUndefined()
     expect(logger.error).not.toHaveBeenCalled()
-    expect(subscribeVdfsChanged).not.toHaveBeenCalled()
+    expect(subscribeAdrChanged).not.toHaveBeenCalled()
 
     await startAgentTranscriptSync(spy.sink)
     dispatch!(frame('s1', 'm1', { id: 'm1', content: '首帧', status: 'completed' }))
@@ -156,8 +156,8 @@ describe('订阅生命周期', () => {
     await expect(registerTranscriptMount(MOUNT)).resolves.toBe(false)
     await expect(registerTranscriptMount('/root/sub/agent')).resolves.toBe(true)
 
-    expect(subscribeVdfsChanged).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(subscribeVdfsChanged).mock.calls.map(([scope]) => scope)).toEqual([
+    expect(subscribeAdrChanged).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(subscribeAdrChanged).mock.calls.map(([scope]) => scope)).toEqual([
       { prefix: MOUNT },
       { prefix: '/root/sub/agent' },
     ])
@@ -195,8 +195,8 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     dispatch!(frame('s1', 'm1', { id: 'm1', delta: '，第二段' }))
 
     // 零回读：一次 I/O 都没有
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
-    expect(mocks.readVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
+    expect(mocks.readAdr).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(48)
     expect(spy.calls, '增量逐条、按到达顺序落地').toEqual([
@@ -219,8 +219,8 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     expect(spy.calls, '全量帧立即落地（不等合帧窗口）').toEqual(['message:s1:m1:整条正文'])
     await vi.advanceTimersByTimeAsync(48)
 
-    expect(mocks.statVdfs, '零回读：载荷自带正文').not.toHaveBeenCalled()
-    expect(mocks.readVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr, '零回读：载荷自带正文').not.toHaveBeenCalled()
+    expect(mocks.readAdr).not.toHaveBeenCalled()
     expect(spy.calls, '队列里的增量已随全量帧丢弃').toEqual(['message:s1:m1:整条正文'])
   })
 
@@ -235,16 +235,16 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     await settle()
 
     expect(spy.calls).toEqual(['message:s1:m1:completed'])
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
-    expect(mocks.readVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
+    expect(mocks.readAdr).not.toHaveBeenCalled()
   })
 
   it('状态帧 + 身份未知（本端缺基线）⇒ 回读 stat + read 补齐身份与正文', async () => {
     vi.useFakeTimers()
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
-    mocks.statVdfs.mockResolvedValue(messageNode({ status: 'completed', seq: 3 }))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '正文', binary: false, size: 6 })
+    mocks.statAdr.mockResolvedValue(messageNode({ status: 'completed', seq: 3 }))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '正文', binary: false, size: 6 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1', status: 'completed' }))
     await vi.advanceTimersByTimeAsync(0)
@@ -252,8 +252,8 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     expect(spy.calls).toEqual(['message:s1:m1:正文'])
     // 两次回读都打消息节点（不打会话节点），且**理由**随请求给出
     // ——「为什么读」由此成为可断言的事实，而不是从时间戳反推
-    expect(mocks.statVdfs.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
-    expect(mocks.readVdfs.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
+    expect(mocks.statAdr.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
+    expect(mocks.readAdr.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
   })
 
   it('骨架组合节点（本身无正文）⇒ 零回读：回读取不到任何新信息', async () => {
@@ -276,8 +276,8 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     await vi.advanceTimersByTimeAsync(48)
 
     expect(spy.calls, '身份就地落地（载荷自给自足）').toEqual(['message:s1:T1:streaming'])
-    expect(mocks.statVdfs, '骨架无正文可补 ⇒ 不回读').not.toHaveBeenCalled()
-    expect(mocks.readVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr, '骨架无正文可补 ⇒ 不回读').not.toHaveBeenCalled()
+    expect(mocks.readAdr).not.toHaveBeenCalled()
   })
 
   it('身份取自**地址末段**：载荷漏了 id 也照常落地', async () => {
@@ -316,7 +316,7 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     await vi.advanceTimersByTimeAsync(0)
 
     expect(spy.calls).toEqual([])
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
   })
 })
 
@@ -327,8 +327,8 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     // id 未知 ⇒ 先落增量（进队列）再回读；队列里的增量发生在读取发起**之前**
     spy.has['s1/m1'] = false
     await startAgentTranscriptSync(spy.sink)
-    mocks.statVdfs.mockResolvedValue(messageNode({}))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '基线＋已发增量', binary: false, size: 10 })
+    mocks.statAdr.mockResolvedValue(messageNode({}))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '基线＋已发增量', binary: false, size: 10 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1', delta: '增量' }))
     await vi.advanceTimersByTimeAsync(0)
@@ -344,9 +344,9 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     await startAgentTranscriptSync(spy.sink)
 
     // read 慢一拍：先记下代际，增量在读取期间落地
-    let resolveStat: (n: VdfsNode) => void = () => {}
-    mocks.statVdfs.mockReturnValue(new Promise((res) => (resolveStat = res)))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '可能落后的快照', binary: false, size: 10 })
+    let resolveStat: (n: AdrNode) => void = () => {}
+    mocks.statAdr.mockReturnValue(new Promise((res) => (resolveStat = res)))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '可能落后的快照', binary: false, size: 10 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1' }))
     await settle()
@@ -367,9 +367,9 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     vi.useFakeTimers()
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
-    let resolveStat: (n: VdfsNode) => void = () => {}
-    mocks.statVdfs.mockReturnValue(new Promise((res) => (resolveStat = res)))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '旧快照', binary: false, size: 3 })
+    let resolveStat: (n: AdrNode) => void = () => {}
+    mocks.statAdr.mockReturnValue(new Promise((res) => (resolveStat = res)))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '旧快照', binary: false, size: 3 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1' }))
     await settle()
@@ -385,9 +385,9 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     vi.useFakeTimers()
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
-    let resolveStat!: (node: VdfsNode) => void
-    mocks.statVdfs.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '旧全量', binary: false, size: 3 })
+    let resolveStat!: (node: AdrNode) => void
+    mocks.statAdr.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '旧全量', binary: false, size: 3 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1' }))
     await settle()
@@ -404,9 +404,9 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     const oldSpy = spySink()
     const newSpy = spySink()
     await startAgentTranscriptSync(oldSpy.sink)
-    let resolveStat!: (node: VdfsNode) => void
-    mocks.statVdfs.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '旧全量', binary: false, size: 3 })
+    let resolveStat!: (node: AdrNode) => void
+    mocks.statAdr.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '旧全量', binary: false, size: 3 })
 
     dispatch!(frame('s1', 'm1', { id: 'm1', status: 'completed' }))
     await settle()
@@ -424,8 +424,8 @@ describe('读与流的协调（appendGuard 的代际记法）', () => {
     spy.has['s1/m1'] = false
     await startAgentTranscriptSync(spy.sink)
 
-    mocks.statVdfs.mockResolvedValue(messageNode({ status: 'completed', seq: 5 }))
-    mocks.readVdfs.mockResolvedValue({ path: `${MSG}/m1`, text: '全量', binary: false, size: 6 })
+    mocks.statAdr.mockResolvedValue(messageNode({ status: 'completed', seq: 5 }))
+    mocks.readAdr.mockResolvedValue({ path: `${MSG}/m1`, text: '全量', binary: false, size: 6 })
 
     // 第一次回读（无增量干扰）→ 接受 content
     dispatch!(frame('s1', 'm1', { id: 'm1' }))
@@ -446,12 +446,12 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
     const spy = spySink()
     await startAgentTranscriptSync(spy.sink)
 
-    dispatch!({ path: `${MOUNT}/s1`, data: { path: `${MOUNT}/s1`, status: 'active' } } as unknown as VdfsChange)
-    dispatch!({ path: `${MOUNT}/s1` } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1`, data: { path: `${MOUNT}/s1`, status: 'active' } } as unknown as AdrChange)
+    dispatch!({ path: `${MOUNT}/s1` } as unknown as AdrChange)
     await settle()
 
     expect(spy.calls).toEqual([])
-    expect(mocks.statVdfs, '会话节点的那次 stat 归 agentNodeSync，本模块不再重复').not.toHaveBeenCalled()
+    expect(mocks.statAdr, '会话节点的那次 stat 归 agentNodeSync，本模块不再重复').not.toHaveBeenCalled()
   })
 
   it('集合目录（两段）/ 更深层级（四段）/ 非消息集合段 / 别的挂载都不认', async () => {
@@ -460,17 +460,17 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
     await startAgentTranscriptSync(spy.sink)
 
     // 集合目录：列表收敛走各自的列表刷新，不是逐项实时面的职责
-    dispatch!({ path: `${MOUNT}/s1/message` } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1/message` } as unknown as AdrChange)
     // 更深层级：集合项的形状恰是 `<aid>/<集合段>/<项 id>` 三段
-    dispatch!({ path: `${MSG}/m1/深层`, data: { id: 'm1', delta: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MSG}/m1/深层`, data: { id: 'm1', delta: 'x' } } as unknown as AdrChange)
     // 非消息集合段（记忆 / 子会话 / 工作目录…）：各有各的消费端
-    dispatch!({ path: `${MOUNT}/s1/记忆/note.md`, data: { id: 'note.md', content: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1/记忆/note.md`, data: { id: 'note.md', content: 'x' } } as unknown as AdrChange)
     // 别的挂载
-    dispatch!({ path: '/root/other/x', data: { id: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: '/root/other/x', data: { id: 'x' } } as unknown as AdrChange)
     await vi.advanceTimersByTimeAsync(0)
 
     expect(spy.calls).toEqual([])
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
   })
 })
 
@@ -496,8 +496,8 @@ describe('作用域与 resync', () => {
 
     dispatch!(frame('a', 'm1', { id: 'm1' }))
     dispatch!(frame('b', 'm1', { id: 'm1' }))
-    mocks.statVdfs.mockResolvedValue(messageNode({}))
-    mocks.readVdfs.mockResolvedValue({ path: '', text: '', binary: false, size: 0 })
+    mocks.statAdr.mockResolvedValue(messageNode({}))
+    mocks.readAdr.mockResolvedValue({ path: '', text: '', binary: false, size: 0 })
     await vi.advanceTimersByTimeAsync(0)
 
     fireResync!()
@@ -524,8 +524,8 @@ describe('作用域与 resync', () => {
     await startAgentTranscriptSync(spy.sink)
 
     dispatch!(frame('a', 'm1', { id: 'm1' }))
-    mocks.statVdfs.mockResolvedValue(messageNode({}))
-    mocks.readVdfs.mockResolvedValue({ path: '', text: '', binary: false, size: 0 })
+    mocks.statAdr.mockResolvedValue(messageNode({}))
+    mocks.readAdr.mockResolvedValue({ path: '', text: '', binary: false, size: 0 })
     await vi.advanceTimersByTimeAsync(0)
 
     fireResync!()

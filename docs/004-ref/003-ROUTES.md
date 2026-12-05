@@ -28,7 +28,7 @@ lists: [route-contracts=owner]
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
 
-> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
+> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<adr>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
 
 ## 资源动作契约
 
@@ -45,21 +45,23 @@ lists: [route-contracts=owner]
 ## 路由语法
 
 ```
-{container}/{plugin}/{action}
+{container}/{plugin}/{path}
 ```
 
 - `{container}` - 容器插件 (如 `worker`)
-- `{plugin}` - 目标插件 (如 `agent`, `agent`, `model`)
-- `{action}` - 具体能力 (如 `chat`, `list`, `status`)
+- `{plugin}` - 目标插件 (如 `home` / `event_bus`)
+- `{path}` - 该插件自己终结的相对路径（控制面动词）
 
 > `worker` 前缀可省略也可显式写出：`home/get_homedir` 与 `worker/home/get_homedir` 等价
 > （前者由 home 兜底转发给 worker）。
 >
-> **资源与配置都不走这条语法**：资源统一经 `vdfs/*`（`<根>/…` 寻址），配置就是资源树里的一个文档（`<根>/<插件>/PLUGIN.yml`）。本文件的 `{plugin}/*` 路由只剩那些**不是资源**的能力（会话编排、模型推理、网关状态…）。
+> **资源动作不走这条语法**：资源调用是 `vdfs/<adr>` + `metadata.action`——地址是完整
+> VAP 资源地址（`vap://agent/<名>`），动作标识不占路径段。配置就是资源树里的一个文档
+> （`<根>/<插件>/PLUGIN.yml`），不是路由；本文件的 `{plugin}/*` 只剩控制面静态路由。
 
 ### 配置管理（**没有配置路由**）
 
-配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs.read` / `vdfs.write` 动作——与其它资源同一条链路、同一套寻址；但配置写入只接受可信宿主注入的 `VdfsCaller::Manager`，Model 与缺失调用身份的请求一律拒绝。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-VDFS前端页面规范.md) §3 地址模型）。
+配置就是一个**普通的可寻址文档**：`<插件目录>/PLUGIN.yml`，对外地址`<根>/<插件>/PLUGIN.yml`（`ext = form`）。读写用的就是 `vdfs.read` / `vdfs.write` 动作——与其它资源同一条链路、同一套寻址；但配置写入只接受可信宿主注入的 `VdfsCaller::Manager`，Model 与缺失调用身份的请求一律拒绝。定义与校验归**配置的拥有者**，默认值从它自己的 `Default` 读出（见 [DE-010](../003-design/010-ADR前端页面规范.md) §3 地址模型）。
 
 `<根>/plugin_manager/<插件名>` 是配置管理视图的**寻址别名**，不是第二条路由协议：
 读取与写入均转发到该插件的 `PLUGIN.yml`，读取额外叠加只用于呈现的装配态投影键。该别名
@@ -67,7 +69,7 @@ lists: [route-contracts=owner]
 
 ### 资源（VDFS）
 
-资源型插件**不提供任何资源类私有路由**：其资源统一经 VDFS 寻址（`<根>/<插件名>/…`）。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/vdfs_*.rs`，无参动作为各自模块的 `ACTION_KEY` 常量）——本文不抄那份清单。每个 `<根>` 子目录由对应插件**在自己的 `route` 上应答 vdfs 动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点 / §8 一致性要求）。
+资源型插件**不提供任何资源类私有路由**：资源就是完整 adr（`vap://<插件名>/…`），对地址发动作即可。**动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")**（契约住 `crates/symbio-platform/src/contract/` 的各动作模块，`ACTION_KEY` 是唯一标识）——本文不抄那份清单。每个挂载点由对应插件**在自己的 `route` 上应答动作**来提供，落盘经 `crates/symbio-providers/src/vdfs_service/`（见 [DE-010](../003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §2 分层与落点 / §8 一致性要求）。
 
 ---
 
@@ -100,7 +102,7 @@ lists: [route-contracts=owner]
 
 ```
 1. 对 `<根>/agent/<id>/inbox` 发 `vdfs.write`（纯文本）→ 入队（受理即返回）
-2. 空间空闲时自行消费该条，派发 loop/<id> 的 Action("run_turn")（见下节）
+2. 空间空闲时自行消费该条，由宿主执行体（`symbio-providers/src/orchestrator`）驱动该轮
 3. 下行：event_bus/subscribe + 对 `<根>/agent` 发 `vdfs.watch` 收 vdfs 频道
  帧类型:
  - 会话节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
@@ -109,22 +111,8 @@ lists: [route-contracts=owner]
 
 ---
 
-## Loop 插件（单环驱动器）
-
-**无 `route` 分支**（`route` 恒 `NotFound`）。唯一入口是 VDFS 动作面：
-
-| 地址 | 动作 | 调用方 | 返回 |
-|---|---|---|---|
-| `<根>/loop/<aid>`（容器内相对地址 `loop/<aid>`） | `run_turn` | `agent` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `vdfs_action::Response`，`data` 为 `TurnReport` |
-
-授权三条（缺一即拒绝）：宿主 ctx 上有 `TURN_DISPATCH`（`WIRE=false` 的进程内键，线上不可伪造）；
-`dispatch.spec.agent_adr == <完整 agent_adr>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，
-结局以 `TurnReport` 交回 agent，不另开频道。
-
-> **停用 `loop` ⇒ 该地址 `NotFound`、不再开新轮**；在飞的轮持有交付包与端口的 `Arc`，
-> 存活期长于插件实例，会在有限时间内收敛（守卫用例见
-> [`composite.test.rs`](../../crates/symbio-plugin-composite/src/composite.test.rs)）。
-> 本插件不贡献能力行与常驻任务，只贡献 1 条 Mount 行。
+> **轮驱动没有独立插件/路由**：`symbio-providers/src/orchestrator` 是装配层持有的
+> `DriveRunner`，宿主按 `drive` 族取用；不再存在 `loop/<aid>` 的 `run_turn` 地址。
 
 ---
 
@@ -201,7 +189,7 @@ skills/<name>/
 
 ## MCP 插件
 
-**本插件无自有路由，也不设配置文档**——配置就是它的资源树。Server 清单与详情不设私有路由：注册 / 列举 / 启停 / 连通性自检一律经 `<根>/mcp`（一个 server = 一个目录，主文件 `server.json`），「测试连接」是 `vdfs.action` 动作（`{ action: "test" }`）。
+**本插件无自有路由，也不设配置文档**——配置就是它的资源树。Server 清单与详情不设私有路由：注册 / 列举 / 启停 / 连通性自检一律经 `<根>/mcp`（一个 server = 一个目录，主文件 `server.json`），「测试连接」是 `vdfs.test` 动作（载荷 `{ payload }`，形状由 provider 自持）。
 
 ### MCP 配置
 
@@ -245,7 +233,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **本插件无自有路由**。清单与取值分别由 `<根>/plugin_manager` 上的 `vdfs.list` / `vdfs.read` 动作承担。
 
-它是本智能体**插件集合**的门面：清单 = **各插件交出来的配置条目 + 自有分区**（`appearance` / `about`）。前者由各插件在 `traverse` 里经 `capability_announce_configurable` 声明，容器用共享收集器收下并写回请求 ctx（见 [DE-010](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §2 分层与落点）——因此**新增一个可配置插件不需要在本插件登记任何东西**；自有分区的数据在前端 store，`read` / `write` 对它们恒 `Forbidden`。
+它是本智能体**插件集合**的门面：清单 = **各插件交出来的配置条目 + 自有分区**（`appearance` / `about`）。前者由各插件在 `traverse` 里经 `capability_announce_configurable` 声明，容器用共享收集器收下并写回请求 ctx（见 [DE-010](../003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §2 分层与落点）——因此**新增一个可配置插件不需要在本插件登记任何东西**；自有分区的数据在前端 store，`read` / `write` 对它们恒 `Forbidden`。
 
 配置条目**不是第二种东西**：它就是那个插件的配置，入口挂在`<根>/plugin_manager/<插件名>`，读 / 写转发到容器根下的 `<插件名>/PLUGIN.yml`——同一份配置仍然只有一个**文件**、一份**定义**（拥有者给的那份）。
 
@@ -275,7 +263,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **只登记「路径 → 现在去哪」，不写过程叙述**（变更史与迁移审计只在 `git log`）：
 
-> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `gateway/status` · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
+> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `gateway/status` · `loop/<aid>`（`run_turn` → 宿主执行体，无独立路由） · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
 
 ---
 

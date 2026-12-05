@@ -29,9 +29,9 @@ vi.mock('@/services/systemLocation', () => ({
 }))
 
 import Onboarding from '../Onboarding.vue'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 
 const MODEL_DIR = '@vfs/model'
 const AGENT_DIR = '@vfs/agent'

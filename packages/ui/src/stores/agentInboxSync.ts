@@ -53,11 +53,11 @@
  * `vdfs/list`。
  */
 
-import { subscribeVdfsChanged } from '@/services/eventBus'
-import { statVdfs } from '@/services/vdfs'
+import { subscribeAdrChanged } from '@/services/eventBus'
+import { statAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
-import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/vdfsScheme'
-import { type VdfsChange, type VdfsNode } from '@/schemas/vdfs'
+import { ensureAgentScheme, NoAgentForSchemeError } from '@/services/adrScheme'
+import { type AdrChange, type AdrNode } from '@/schemas/adr'
 import { logger } from '@/utils/logger'
 
 /** 一条排队中的用户消息（气泡的全部所需：地址末段即身份 + 展示文案） */
@@ -146,7 +146,7 @@ function mountOf(path: string): string | null {
  * 分派只按**地址形状**（`<aid>/<收件箱段>/<iid>` 恰三段才是条目）与**载荷有无**，
  * 没有需要推断的操作枚举。
  */
-export function handleVdfsChange(change: VdfsChange): void {
+export function handleAdrChange(change: AdrChange): void {
   const sink = S.sink
   if (!sink) return
   const path = change.path
@@ -175,7 +175,7 @@ export function handleVdfsChange(change: VdfsChange): void {
   if (view != null && typeof view === 'object') {
     // 带载荷 = 入队。身份就是地址末段，载荷里有没有 `id` 不影响分派；两者不一致
     // 是生产端的 bug，喊出来但不丢帧。
-    const node = view as VdfsNode
+    const node = view as AdrNode
     if (node.name !== undefined && node.name !== iid) {
       logger.warn('[inbox-sync]', `帧身份与地址不一致（按地址落地）：${path}`)
     }
@@ -188,7 +188,7 @@ export function handleVdfsChange(change: VdfsChange): void {
   // 读不到正文也不该读（IPC 换不来任何要显示的东西）。
   const revision = S.itemRevisions.get(path) ?? 0
   const generation = S.generation
-  void statVdfs(READBACK_REASON.RESOURCE_SIGNAL, path)
+  void statAdr(READBACK_REASON.RESOURCE_SIGNAL, path)
     .then((node) => {
       if (
         generation !== S.generation ||
@@ -212,7 +212,7 @@ export function handleVdfsChange(change: VdfsChange): void {
  * （同一个 id，落地即「换位置」）。为空（纯附件消息 / 空正文）时退回段名，
  * 至少让气泡有东西可显示。
  */
-function inboxLabelOf(node: VdfsNode): string {
+function inboxLabelOf(node: AdrNode): string {
   const d = typeof node.description === 'string' ? node.description.trim() : ''
   return d.length > 0 ? d : '待发送'
 }
@@ -226,9 +226,9 @@ function attachMount(mountDir: string, sink: AgentInboxSink): void {
 
 function subscribeMount(mountDir: string, sink: AgentInboxSink): () => void {
   const generation = S.generation
-  return subscribeVdfsChanged(
+  return subscribeAdrChanged(
     { prefix: mountDir },
-    handleVdfsChange,
+    handleAdrChange,
     () => {
       if (generation !== S.generation || sink !== S.sink) return
       // 重同步：漏帧会让本地多一个幽灵气泡或少一个气泡——与本端已知全部会话

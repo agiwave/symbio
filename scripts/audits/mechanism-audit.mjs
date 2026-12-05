@@ -14,12 +14,12 @@
  * | 编号  | 规则                                                  | 为什么                       |
  * |-------|-------------------------------------------------------|------------------------------|
  * | M-001 | 组件不得解释后端 `meta` 字段                           | 后端改字段名不该改视图        |
- * | M-002 | 组件 / 组合式不得硬编码 `.vdfs` 地址                    | 地址构造只有 `schemas/vdfs`   |
+ * | M-002 | 组件 / 组合式不得硬编码 `.vdfs` 地址                    | 地址构造只有 `schemas/adr`   |
  * | M-003 | 不得直接 `invoke`，一律经 `services/`                   | 出站协议切换只改一处          |
  * | M-004 | `registry/` `schemas/` 不得 import 组件                 | 契约与映射必须能被非视图引用  |
  * | M-005 | `schemas/` 不得依赖 `registry/` `components/` `composables/` | 数据契约零呈现依赖（防环） |
  * | M-006 | 各层不得用字面量比较消息词表（components / composables / services / stores / registry） | 词表只有 `schemas/chat_node` |
- * | M-007 | 地址常量只能在 `schemas/vdfs.ts` **定义**                | 段名常量不得有第二份真相      |
+ * | M-007 | 地址常量只能在 `schemas/adr.ts` **定义**                | 段名常量不得有第二份真相      |
  * | M-008 | 控制面路由名只能取自 `constants/routes.gen.ts`           | 它是后端生成的，手写一份就是抄本 |
  * | M-009 | `apps/cli/src` 不得直读业务 `meta` 字段                      | CLI 的协议读法收口到 `protocol.rs` |
  * | M-010 | 地址 / 协议词常量只能在 `apps/cli/src/protocol.rs` **定义**   | 第二个前端不得有第二份段名    |
@@ -190,7 +190,7 @@ const RULES = {
     rule: 'M-002',
     severity: 'error',
     test: (c) => c.match(/['"`]\.vdfs(?:\/|['"`])/),
-    message: '不得硬编码 .vdfs 地址 —— 用 schemas/vdfs 的 VDFS_ROOT / vdfsJoin / vdfsAgentAddr 构造',
+    message: '不得硬编码 .vdfs 地址 —— 用 schemas/adr 的 VDFS_ROOT / adrJoin / adrAgentAddr 构造',
   },
   // M-003 不得直接 invoke
   directInvoke: {
@@ -226,20 +226,20 @@ const RULES = {
     message: '不得用字面量比较消息词表 —— 用 schemas/chat_node 的常量或 registry/messageTypes 的判定',
   },
   /**
-   * M-007 地址段常量的**定义权**只在 `schemas/vdfs.ts`
+   * M-007 地址段常量的**定义权**只在 `schemas/adr.ts`
    *
    * M-002 只匹配 `.vdfs` 字面量，于是用 `const VDFS_AGENT_DIR = 'agent'` +
-   * `vdfsJoin(...)` 拼装的写法能绕过它——那正是 `schemas/vdfs.ts` 现在在做的事，
+   * `adrJoin(...)` 拼装的写法能绕过它——那正是 `schemas/adr.ts` 现在在做的事，
    * 且它是**有意的例外**（provider 的段名是私有知识，前端拿到的是常量而非字面量）。
    *
    * 例外必须**收口**：同样一份常量若在别处再定义一遍，就退化成第二份真相。
    * 本规则不禁止使用（导入是允许的），只禁止**定义**。
    *
    * 只匹配**值为字符串**的常量：地址段名是字符串，而 `VDFS_PAGE_SIZE = 100`
-   * 这类数值常量不是地址知识（它就在 `useVdfs.ts` 里，误报会逼人写豁免注释，
+   * 这类数值常量不是地址知识（它就在 `useAdr.ts` 里，误报会逼人写豁免注释，
    * 一个靠豁免活着的守卫等于没有守卫）。
    *
-   * **浏览器路径不判**（值以 `/` 开头）：`schemas/vdfsAddress.ts` 的
+   * **浏览器路径不判**（值以 `/` 开头）：`schemas/adrAddress.ts` 的
    * `VDFS_HOME_PATH = '/vdfs'` 是 vue-router 的路由前缀——那是路由的承载形式，
    * 不是 VDFS 数据地址。数据地址要么是 `<根>` 打头的展示地址，要么是裸段名 /
    * 树内相对路径。⚠️ 这里的判据是**「前端不导航物理地址」**，不是「地址从不以 `/`
@@ -249,8 +249,8 @@ const RULES = {
   vdfsConstDef: {
     rule: 'M-007',
     severity: 'error',
-    test: (c) => c.match(/\b(?:const|let|var)\s+(?:VDFS_[A-Z0-9_]+|vdfs[A-Z]\w*)\s*=\s*['"`](?!\/)/),
-    message: '地址常量的定义权在 schemas/vdfs.ts —— 此处不得再定义一份（导入使用是允许的）',
+    test: (c) => c.match(/\b(?:const|let|var)\s+(?:VDFS_[A-Z0-9_]+|(?:vdfs|adr)[A-Z]\w*)\s*=\s*['"`](?!\/)/),
+    message: '地址常量的定义权在 schemas/adr.ts —— 此处不得再定义一份（导入使用是允许的）',
   },
   /**
    * M-008 控制面路由名只能取自 `constants/routes.gen.ts`
@@ -263,7 +263,7 @@ const RULES = {
    * 与「后端有的路由」在结构上无法分开演进。本条守的是另一半：**别绕开生成物**。
    *
    * 判据是**成员关系**而不是形状——只命中生成物里真有的那批地址。按形状判会把
-   * `application/json`、`schemas/vdfs` 这类无关字符串全报一遍，一个靠豁免活着的
+   * `application/json`、`schemas/adr` 这类无关字符串全报一遍，一个靠豁免活着的
    * 守卫等于没有守卫。
    */
   routeLiteral: {
@@ -382,10 +382,10 @@ auditFiles(
   [RULES.vocabLiteral],
 )
 
-console.log('--- M-007: 地址常量只能在 schemas/vdfs.ts 定义（不禁止导入使用） ---')
+console.log('--- M-007: 地址常量只能在 schemas/adr.ts 定义（不禁止导入使用） ---')
 auditFiles(
-  'packages/ui/src（不含 schemas/vdfs.ts）',
-  walk(SRC, isVueOrTs).filter((f) => f !== path.join(SRC, 'schemas', 'vdfs.ts')),
+  'packages/ui/src（不含 schemas/adr.ts）',
+  walk(SRC, isVueOrTs).filter((f) => f !== path.join(SRC, 'schemas', 'adr.ts')),
   [RULES.vdfsConstDef],
 )
 

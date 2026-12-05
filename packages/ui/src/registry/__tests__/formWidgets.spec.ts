@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { DetailField } from '@/schemas/vdfs'
+import type { DetailField } from '@/schemas/adr'
 import {
   widgetFromEdit,
   widgetInitialOf,

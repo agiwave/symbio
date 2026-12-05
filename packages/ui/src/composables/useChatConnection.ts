@@ -1,5 +1,5 @@
 import { shallowRef, ref, computed, type ComputedRef, type InjectionKey } from 'vue'
-import { runAction } from '@/services/vdfs'
+import { runAction } from '@/services/adr'
 import { sendAgentMessage } from '@/services/agent'
 import { messageTextOf, type ChatNode, type ResumeAction } from '@/schemas/chat_node'
 import { logger } from '@/utils/logger'
@@ -19,7 +19,7 @@ import {
   VDFS_STATUS_ACTIVE,
   VDFS_STATUS_FAILED,
   VDFS_STATUS_WORKING,
-} from '@/schemas/vdfs'
+} from '@/schemas/adr'
 import { isWaitingStatus, synthesizeTypingChildren } from '@/registry/messageTypes'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
 

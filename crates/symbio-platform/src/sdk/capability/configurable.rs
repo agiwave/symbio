@@ -36,7 +36,7 @@
 //! 不带 `path`、而 [`VdfsItem`] 带的理由；本文件是这条边界的**唯一现存实例**。
 //!
 //! 图标不在这里：VDFS 不下发图标，前端按 `kind:名字` 查自己的 UI 映射表
-//! （`registry/vdfsIcons.ts`，`plugin_manager:<目录名>` 已登记）。声明只带数据，
+//! （`registry/adrIcons.ts`，`plugin_manager:<目录名>` 已登记）。声明只带数据，
 //! 不带 SVG。
 //!
 //! ## 注册时机

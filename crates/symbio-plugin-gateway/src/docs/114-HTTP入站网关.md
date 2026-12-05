@@ -45,7 +45,7 @@ impl: done
 
 > 依托点**不是** `config/get` / `config/set` 协议、`SETTING_SECTIONS` 分区表或
 > `load_path` / `save_path`——这三样都不存在（配置已回到插件目录）。本设计的结论是
-> **做成插件、复用既有机制、前端零改动**，依托点是 VDFS 的配置文件 + 可配置收集通道，见 [VDFS 前端页面规范](../../../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §3 地址模型 / §2 分层与落点。
+> **做成插件、复用既有机制、前端零改动**，依托点是 VDFS 的配置文件 + 可配置收集通道，见 [ADR 前端页面规范](../../../../docs/003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §3 地址模型 / §2 分层与落点。
 
 ---
 
@@ -95,7 +95,7 @@ crates/symbio-plugin-gateway/src/
   `vdfs/list|tree|stat|read|search|watch|unwatch`；
 - `vdfs/write` 只允许纯文本写入 `<根>/agent/<id>/inbox`，不接受二进制；
 - 其余路由一律拒绝，包括 `agent/*` 内部编排、`hook/*`、`telegram/*`、`home/*`、
-  `sandbox/*`、`plugin_manager/*`、`local/*` 与任意 `vdfs/action|delete|mkdir|edit`；
+  `sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit`；
 - 会话地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
   NTFS 备用数据流；`message/<虚拟节点 ID>` 的末段允许 `round:` / `opening:` / `report:` 等
   节点身份冒号，它不是物理文件名。根名由运行期声明提供，入口不写字面量；

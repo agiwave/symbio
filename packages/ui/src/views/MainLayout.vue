@@ -1,7 +1,7 @@
 <!--
   MainLayout — 应用根布局（全局单例职责，不含任何页面/导航知识）
 
-  三栏工作台由各路由页面自持（VdfsView 嵌入唯一的 VdfsWorkbench 控件），
+  三栏工作台由各路由页面自持（AdrView 嵌入唯一的 AdrWorkbench 控件），
   本文件不再有外壳三栏；只承担**跨页面全局**职责：
 
   - 路由出口（RouterView）；
@@ -12,8 +12,8 @@
 <template>
   <div class="main-layout">
     <a class="skip-link" href="#main-content">跳到主要内容</a>
-    <!-- 不加 :key：路由变化由 VdfsView 依 route.params 换算数据地址，
-         控件（VdfsWorkbench）按绑定的数据地址自行重载 -->
+    <!-- 不加 :key：路由变化由 AdrView 依 route.params 换算数据地址，
+         控件（AdrWorkbench）按绑定的数据地址自行重载 -->
     <main id="main-content" class="route-main" tabindex="-1">
       <RouterView v-slot="{ Component }">
         <component
@@ -45,15 +45,15 @@ import { startAgentNodeSync, stopAgentNodeSync, registerAgentMount } from '@/sto
 import { startAgentInboxSync, stopAgentInboxSync, registerInboxMount } from '@/stores/agentInboxSync'
 import { setChimeSettingsSource } from '@/services/completionChime'
 import { getWorkspacePath } from '@/services/home'
-import { ensureAgentMountDir } from '@/services/vdfsScheme'
-import { statVdfs, treeVdfs, listVdfs } from '@/services/vdfs'
+import { ensureAgentMountDir } from '@/services/adrScheme'
+import { statAdr, treeAdr, listAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
-import { isAgentExt, resolveVdfsRenderer } from '@/registry/vdfsTypes'
+import { isAgentExt, resolveAdrRenderer } from '@/registry/adrTypes'
 import { dispatchHotkeys, useHotkeys } from '@/composables/useHotkeys'
 import { useToast } from '@/composables/useToast'
-import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
-import { vdfsParent, isVdfsDir, type VdfsItem } from '@/schemas/vdfs'
-import { vdfsRoot } from '@/schemas/vdfsRoot'
+import { adrBrowserPathOf } from '@/schemas/adrAddress'
+import { adrParent, isAdrDir, type AdrItem } from '@/schemas/adr'
+import { adrRoot } from '@/schemas/adrRoot'
 import { useAgentsStore } from '@/stores/agents'
 import { useSoundSettingsStore } from '@/stores/soundSettings'
 import { useOnboardingStore } from '@/stores/onboarding'
@@ -92,7 +92,7 @@ const agentDir = ref('')
  * 外观面板的地址 = **认出来的**，不是写死的 `<根>/<某个挂载名>/appearance`。
  *
  * 「哪个类别下面挂着这份面板」是后端的决定：前端只用手上那张纯 UI 映射
- * （`ext → 渲染器`，`registry/vdfsTypes`）去找第一个渲染器为 `appearance`
+ * （`ext → 渲染器`，`registry/adrTypes`）去找第一个渲染器为 `appearance`
  * 的节点。写死挂载名会让「把面板挂到别的类别下」变成一次前端改动——正是
  * 「后端决策在前端固化」。
  *
@@ -110,25 +110,25 @@ async function openAppearance(): Promise<void> {
     showToast('error', '没有找到外观设置面板')
     return
   }
-  // 打开一个**文件**节点的机制形状是「父目录 + `?select=<末段名>`」（`VdfsView.onOpen`
+  // 打开一个**文件**节点的机制形状是「父目录 + `?select=<末段名>`」（`AdrView.onOpen`
   // 与 `router/guard` 同一约定）；推文件自己的地址没有意义——那是「列一份文件的清单」。
   void router.push({
-    path: vdfsBrowserPathOf(vdfsParent(target.path)),
+    path: adrBrowserPathOf(adrParent(target.path)),
     query: { select: target.name },
   })
 }
 
 /** 找外观面板的节点（渲染器认领；树优先，落空退回逐类目一层） */
-async function findAppearancePanel(): Promise<VdfsItem | null> {
-  const root = vdfsRoot()
-  const { nodes } = await treeVdfs(READBACK_REASON.JUMP_TARGET, root, { depth: 2 })
+async function findAppearancePanel(): Promise<AdrItem | null> {
+  const root = adrRoot()
+  const { nodes } = await treeAdr(READBACK_REASON.JUMP_TARGET, root, { depth: 2 })
   const tree = nodes ?? []
-  const inTree = tree.find((node) => resolveVdfsRenderer(node) === 'appearance')
+  const inTree = tree.find((node) => resolveAdrRenderer(node) === 'appearance')
   if (inTree) return inTree
-  for (const dir of tree.filter((n) => n.path !== root && isVdfsDir(n))) {
+  for (const dir of tree.filter((n) => n.path !== root && isAdrDir(n))) {
     // 读失败已被 service 吞成空清单（并留了诊断行）：一个类别读不到不终止搜索。
-    const { items } = await listVdfs(READBACK_REASON.JUMP_TARGET, dir.path)
-    const found = (items ?? []).find((item) => resolveVdfsRenderer(item) === 'appearance')
+    const { items } = await listAdr(READBACK_REASON.JUMP_TARGET, dir.path)
+    const found = (items ?? []).find((item) => resolveAdrRenderer(item) === 'appearance')
     if (found) return found
   }
   return null
@@ -156,7 +156,7 @@ const globalCommands = computed<PaletteEntry[]>(() => [
  * 这张表是**快捷键的唯一登记处**，也是速查面板的唯一信源。
  *
  * 只有跨页面的动作挂在这里；页面局部的键（列表 ↑↓、类别数字）由拥有那份状态的
- * 控件自己登记（`VdfsWorkbench`），停止生成由聊天面板登记（`ModelChatPanel`）。
+ * 控件自己登记（`AdrWorkbench`），停止生成由聊天面板登记（`ModelChatPanel`）。
  * 判键、守卫、派发的机制全在 `composables/useHotkeys.ts`，这里只声明「按了做什么」。
  */
 useHotkeys('main-layout', [
@@ -188,7 +188,7 @@ useHotkeys('main-layout', [
   {
     id: 'new-agent',
     // 与命令面板的「新建会话」同一个目的地：会话类别目录。进入带 `new_type` 的
-    // 目录且未选中任何项时，工作台会自动铺一张草稿（`VdfsWorkbench` 的 autoDraft）。
+    // 目录且未选中任何项时，工作台会自动铺一张草稿（`AdrWorkbench` 的 autoDraft）。
     keys: 'mod+n',
     group: '会话',
     label: '新建会话',
@@ -198,12 +198,12 @@ useHotkeys('main-layout', [
     //
     // 仅 push 到会话目录并不足够：用户正停在某个会话上时路由原地不动、工作台也
     // 不会铺草稿，「新建」就像失灵。到站后再发一条新建请求，由工作台按当前目录
-    // 执行与「+」按钮同一条路径（见 utils/newResource 与 VdfsWorkbench 的消费端）。
+    // 执行与「+」按钮同一条路径（见 utils/newResource 与 AdrWorkbench 的消费端）。
     run: () => {
       const go = (dir: string) => {
         // Promise.resolve 包一层：测试里 router.push 是返回 void 的桩，生产里是 Promise，
         // 两种形状都等到站后再发请求，不把「有没有返回值」变成运行时分支。
-        void Promise.resolve(router.push(vdfsBrowserPathOf(dir))).then(() =>
+        void Promise.resolve(router.push(adrBrowserPathOf(dir))).then(() =>
           nextTick(() => requestNewResource(dir))
         )
       }
@@ -240,7 +240,7 @@ watch(
     // 只有**会话挂载点**才能推导 `<aid>/<集合段>`。会话内部路径（`<aid>/agent`
     // / `<aid>/workdir` 等）也曾从这里流进来，结果三个消费端各自去 list 它、各自
     // 报「下没有任何会话可供推导」。登记前按节点自述核一次，错的地址就地挡住。
-    const node = await statVdfs(READBACK_REASON.BOOTSTRAP, dir)
+    const node = await statAdr(READBACK_REASON.BOOTSTRAP, dir)
     if (disposed) return
     if (!isAgentExt(node?.new_type?.ext)) {
       logger.warn('MainLayout', `会话空间 ${dir} 不是会话挂载点，跳过实时订阅登记`)

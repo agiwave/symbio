@@ -60,7 +60,7 @@ const hoisted = vi.hoisted(() => ({
   loggerInfo: vi.fn(),
 }))
 
-vi.mock('@/services/vdfsScheme', () => ({
+vi.mock('@/services/adrScheme', () => ({
   ensureAgentMountDir: hoisted.ensureAgentMountDir,
   // 路由图里挂着 MainLayout → 首启引导（`stores/onboarding`），它按「类别挂在哪」
   // 判定就绪状态。本用例不触达那条路径，但替身仍是**同一个模块的完整面**——
@@ -74,11 +74,11 @@ vi.mock('@/utils/logger', () => ({
 /** 每次取一份**全新**的 router（守卫挂在实例上，复用会串状态） */
 async function freshRouter() {
   vi.resetModules()
-  // 落点的地址换算走的是**真实现**（`vdfsBrowserPathOf`），而它读运行期根锚点。
+  // 落点的地址换算走的是**真实现**（`adrBrowserPathOf`），而它读运行期根锚点。
   // 生产里引导在挂载之前（`main.ts` 顶层 await），这里必须先把根登记上——
   // 未引导时判不出虚拟，任何地址都只能兜底回 `/vdfs`（那正是它该做的）。
-  const { setVdfsRoot } = await import('@/schemas/vdfsRoot')
-  setVdfsRoot('@vfs')
+  const { setAdrRoot } = await import('@/schemas/adrRoot')
+  setAdrRoot('@vfs')
   const mod = await import('../index')
   return mod.default
 }

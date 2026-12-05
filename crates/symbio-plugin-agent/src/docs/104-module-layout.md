@@ -42,8 +42,8 @@ impl: done
 | 落点 | 职责 |
 |---|---|
 | `mod.rs` | 模块声明与公共面收敛 |
-| `plugin.rs` + `plugin/{nodes,vdfs_provider,words}.rs` | 插件装配：路由分发与**退役路由的防回潮断言**、`traverse` 能力收集、VDFS 会话节点树与路径模型、会话域协议词表 |
-| `orchestrator.rs` + `orchestrator/{entry,consume,runner,failure,sink,rate_limit,stop,consolidate}.rs` | 会话侧编排与**一轮的生命周期**：`TurnLauncher`（`runner.rs`）装配交付包并派发 `loop/<aid>` 的 `run_turn`，`consume.rs` 等待驱动器动作返回并按结局收尾（看门狗 / 接管 / 失败）；`Convergence`（`failure.rs` / `convergence.rs`）做状态广播与失败收口；`stop.rs` 保证 Stop 钩子恰好一次；`consolidate.rs` 是压缩快照的持令牌落格口（动作 `agent/<aid>/_run/consolidate`）；`sink.rs` 与 `rate_limit.rs` 是执行期事件出口与发送限流。**主循环本体已不在本插件** |
+| `plugin.rs` + `plugin/{nodes,vdfs_catalog,vdfs_messages,vdfs_inbox,vdfs_provider,actions,round,words}.rs` | 插件装配：动作/路由分发、`traverse` 能力收集、VDFS 会话节点树与路径模型、会话域协议词表 |
+| **编排驱动器不在本插件** | 轮的装配、派发与收尾归 `crates/symbio-providers/src/orchestrator/`（装配层持有的 `DriveRunner`，见 §1.4）；本插件只提供收件箱事实、投影与状态出口 |
 | `convergence.rs` | 广播出口：会话运行态的唯一发射器与可恢复错误的收敛出口（3c-1 把存储句柄收成 `Convergence`，6b-③ 随留守层归位到插件根） |
 
 > **插件内部路由动词**（只对 worker 驱动与编排层可见，不对外）：`agent/consume` 把收件箱队首落成 `user.message` 事实（开轮）、`agent/project` 把终答事实折成消息节点（收轮投影）、`agent/worker_ready` 是 worker 进程的启动闸门。三者由 `plugin.rs` 的 `route` 分派，登记在 `scripts/route-facts.mjs` 的 `INTERNAL_ROUTES`——全局事实表与对外契约不收录（模块内部由本模块文档记载）。
@@ -78,15 +78,13 @@ impl: done
 
 | 层 | 落点 | 职责 |
 |---|---|---|
-| 入口 | `plugin.rs` · `provider.rs` · `mod.rs` | 插件的唯一入口：`loop/<aid>` 的 `Action("run_turn")`（授权三条见 `plugin.rs` 模块文档）。**没有 `route` 分支、没有能力行、没有常驻任务**——它贡献 1 条 Mount 行，停用即 `NotFound` |
-| 跨墙面 | `agent_port.rs` | 数据面经 `TurnDispatch`（`TurnSpec` 纯值 + 闭族对象）；会话侧读写只走 `port=agent` 的 `agent-config` / `agent-facts` / `agent-call` / `agent-call-unit` 四行，不 import 会话模块（E-009 / E-013） |
-| 主循环 | `chat_loop.rs` + `chat_loop/{state,inputs,turn,compose,delegate,drive}.rs` · `loop_rows.rs` · `report_exec.rs` · `stage_events.rs` · `turn_runner.rs` · `turn_exec.rs` | 环骨架、状态与契约、输入准备、**行表**、汇报的落点与能力口、阶段事实、执行引擎与单环派发器。`loop_rows.rs` 每行 = `Decl` 数据（`owes` / `until` / `unless` + 全局 `prio`）；**只有一张绑定表**，派发器 `turn_exec::drive` 向 `ring::drive` 传全表，结论由引擎现读；声明与视图在 `symbio_platform::kernel::decl`（DE-051） |
-| 上下文与请求 | `context.rs` + `context/{pipeline,view,prompt}.rs` · `message_build.rs` · `tokenizer.rs` · `model_chat.rs` | 压缩 / 注入 / 请求视图、助手轮装配、Token 估算与头尾切分、Model 推理请求协议 |
-| 工具与分派 | `tools.rs` + `tools/{tool_executor,tool_result_guard}.rs` · `tool_dispatch.rs` | 模型侧工具从分发到结果处理的全链路、L0 结果守卫与滚动存档 |
-| 事实与记忆 | `derived_facts.rs` · `memory_events.rs` · `task_events.rs` · `resume.rs` | 轮末派生事实（承诺 / 任务表 / 熔断 + 记忆三段）经会话动作面落格；恢复与历史重写。技能观测与校准随技能能力住 `symbio-plugin-skill`（见 [DE-041-技能编译与自我改进](../../../../docs/003-design/041-技能编译与自我改进.md "DE-041-技能编译与自我改进")） |
+| 入口 | `mod.rs` · `drive.rs` | 对外只暴露 `DriveRunner`；把宿主的 `DriveSupport` 适配成环的私有上下文 |
+| 行表 | `plugin_rows.rs` | 行执行体与声明事件；环只认债行，不认识具体插件 |
+| 环 | `ring/{engine,table,facts}.rs` | 环骨架、声明表与事实投影。`table.rs` 每行 = `Decl` 数据（`owes` / `until` / `unless` + 全局 `prio`）；**只有一张绑定表**，结论由引擎现读；声明与视图在 `symbio_platform::kernel::decl`（DE-051） |
 
-> 两片的连接只有三条：**触发**（agent → `loop/<aid>` `run_turn`）、**回程**（动作返回 `TurnReport`）、
-> **会话侧读写**（loop → `agent/<aid>/_run/<op>`）。任何第四条连接都要先完成 [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构") 的边界评审。
+> 宿主按 `drive` 族 `list` 取回执行者；没有 `loop/<aid>` 地址，也没有 `run_turn` 动作。
+> 跨片连接是 `DriveSupport` 能力束：事实、行表、端口执行体与出口。任何新连接都要先完成
+> [DE-018-模块架构](../../../../docs/003-design/018-模块架构.md "DE-018-模块架构") 的边界评审。
 
 > 依赖方向是**规范不是机制**——本仓没有判定它的审计，由评审把持：编排层可以
 > 引用领域层，领域层不得反向引用编排层（`plugin.rs` / `orchestrator/` 即会话侧

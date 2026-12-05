@@ -309,14 +309,14 @@ impl Agent {
     ///
     /// ## 为什么它是一个方法，而不是就地写几行
     ///
-    /// 会话 metadata 只有**一个**写入入口：`VdfsProvider::write`（前端用）；
-    /// `VdfsProvider::write`（前端用）。同一份浅合并语义写两遍，迟早分叉——
+    /// 会话 metadata 只有**一个**写入入口：VDFS 写入动作（前端用）。
+    /// 同一份浅合并语义写两遍，迟早分叉——
     /// 而分叉的后果是"前端改名生效、CLI 改名不生效"这类**只在一条路径上出现**
     /// 的行为差异，且没有任何测试会覆盖两条路径的**一致性**。
     ///
     /// 收敛成一处之后，那条路由又于 2026-09-23 整体退役（VDFS 的
     /// 「具名目标 + `create` ⇒ 就地创建」覆盖了它唯一的独有能力），于是本方法
-    /// 只剩 `VdfsProvider::write` 一个调用方。**保留它作为方法的理由不变**：
+    /// 只剩 VDFS 写入动作一个调用方。**保留它作为方法的理由不变**：
     /// 语义要有一个可被指向、可被测试的名字，而不是散在 `write` 的某个分支里。
     pub fn merge_metadata_object(&mut self, incoming: &serde_json::Value) {
         if let Some(new_meta) = incoming.get("metadata") {

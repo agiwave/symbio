@@ -1,7 +1,7 @@
 /**
  * 消息渲染器装配 —— 「渲染器标识 → 组件」的唯一装配点（UI 资产，非数据契约）
  *
- * 机制分层（与 `vdfsTypes.ts` / `vdfsRenderers.ts` 同一套）：
+ * 机制分层（与 `adrTypes.ts` / `adrRenderers.ts` 同一套）：
  * - `schemas/chat_node.ts`   数据契约（取值词表 + 形状，零呈现知识）
  * - `registry/messageTypes.ts`  纯 UI 映射：facets → 渲染器标识；标识 → 组件登记表
  * - 本文件                      把标识绑定到具体 Vue 组件（**唯一 import 组件的地方**）
@@ -14,7 +14,7 @@
  *
  * 未登记类型（后端先行上线了新 `type`、前端还是旧版）落到 `fallback`。
  * `BodyNode` 的末支本就是「把 `content` 当正文渲染」，正是这种场景想要的：
- * 用户看到内容而不是空白或报错。与 `vdfsRenderers` 把 `dir` / `fallback`
+ * 用户看到内容而不是空白或报错。与 `adrRenderers` 把 `dir` / `fallback`
  * 都指向只读详情是同一思路。
  */
 

@@ -108,7 +108,7 @@ impl: done
 ## 装配态一变就广播
 
 `act` / `install` / `uninstall` 成功后各广播一次变更（`vdfs_notify_change`）：条目集合与
-当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useVdfs` 的既有收敛
+当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useAdr` 的既有收敛
 路径），按钮因此不会停在旧状态上。订阅走 `vdfs_watch_changes`（本插件是自管变更源）。
 
 ## 界面分区（`appearance` / `about`，归属 `ui_prefs`）
@@ -119,7 +119,7 @@ impl: done
 - `appearance` 有正文（`body = ui_prefs/PLUGIN.yml`）：`vdfs/read` / `vdfs/write` 转发到
   容器根下的这份配置文档，`access = rw`。`about` 没有用户数据，正文恒空（`access = r`），
   读写仍明确 `Forbidden`。
-- 前端按 `ext` 直接渲染专属面板（`registry/vdfsTypes.ts` 的 `appearance` / `about`
+- 前端按 `ext` 直接渲染专属面板（`registry/adrTypes.ts` 的 `appearance` / `about`
   渲染器）；外观面板把偏好对象序列化成 JSON 写回，工作台原样落盘。
 - localStorage 只做**首屏快照 + 离线降级**：`main.ts` 在挂载前同步应用主题这条路径不能
   改成异步 VDFS 读取。

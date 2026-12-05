@@ -382,7 +382,7 @@ const ICON_MESSAGES: &str = r#"<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 
 ///
 /// `name` = 路径段（[`SEG_MESSAGES`]，ASCII）、`title` = 展示名（[`TITLE_MESSAGES`]）。
 /// `kind` 承担对外标识：消费者按它发现这一段，不必把段名写进自己的地址模板
-/// （见 `packages/ui/src/services/vdfsScheme.ts::resolveMessagesSeg`）。
+/// （见 `packages/ui/src/services/adrScheme.ts::resolveMessagesSeg`）。
 pub(crate) fn messages_dir_node() -> VdfsNode {
     let mut node =
         VdfsNode::dir(SEG_MESSAGES, TITLE_MESSAGES, VdfsAccess::LIST).with_icon(ICON_MESSAGES);
@@ -903,7 +903,7 @@ pub(crate) fn message_of<'a>(msgs: &'a [cm::ChatNode], mid: &str) -> VdfsResult<
 /// 「按变更拼实时」两条路径会在流式期间分叉：叶子少掉**正在跑的那一轮**。
 ///
 /// 这不是理论风险：前端 `loadMessages` 走的正是叶子（`fetchTranscript` →
-/// `readVdfs(vdfsAgentAddr(id))`）。只读存储的话，Turn 运行中切走再切回就会看到
+/// `readAdr(<agent adr>)`）。只读存储的话，Turn 运行中切走再切回就会看到
 /// 「正在跑的消息凭空消失」，直到 `persist_messages` 在每轮结束时落库为止。
 pub(crate) fn agent_content(
     agent: &super::super::types::Agent,

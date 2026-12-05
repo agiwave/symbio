@@ -25,7 +25,7 @@ fn readonly_allowlist() {
     assert!(!is_readonly_allowed("home/get_workspace", &read));
     assert!(!is_readonly_allowed("vdfs", &act("vdfs.write")));
     assert!(!is_readonly_allowed("vdfs", &act("vdfs.delete")));
-    assert!(!is_readonly_allowed("vdfs", &act("vdfs.action")));
+    assert!(!is_readonly_allowed("vdfs", &act("vdfs.delete")));
     assert!(!is_readonly_allowed("agent/stats", &read));
     assert!(!is_readonly_allowed("bogus/path", &read));
 
@@ -195,7 +195,7 @@ fn model_denies_internal_and_management_routes() {
     ] {
         assert!(authorize(path, "", json!({})).is_err(), "{path}");
     }
-    for action in ["vdfs.action", "vdfs.delete", "vdfs.mkdir", "vdfs.edit"] {
+    for action in ["vdfs.delete", "vdfs.mkdir", "vdfs.edit"] {
         assert!(
             authorize("vdfs/@vfs/agent", action, json!({})).is_err(),
             "{action}"

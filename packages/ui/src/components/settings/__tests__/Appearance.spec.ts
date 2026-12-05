@@ -13,7 +13,7 @@ import { nextTick } from 'vue'
 import Appearance from '../Appearance.vue'
 import { useAppearanceStore } from '@/stores/appearance'
 import { useSoundSettingsStore } from '@/stores/soundSettings'
-import type { VdfsItem } from '@/schemas/vdfs'
+import type { AdrItem } from '@/schemas/adr'
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ showToast: vi.fn() }),
@@ -30,7 +30,7 @@ vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({ openManually }),
 }))
 
-function prefNode(): VdfsItem {
+function prefNode(): AdrItem {
   return {
     path: '@vfs/plugin_manager/appearance',
     name: 'appearance',

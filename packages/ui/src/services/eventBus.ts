@@ -14,11 +14,11 @@
  */
 
 import { connectPlugin, type Connection, type ConnectEvent } from './plugin'
-import { watchVdfs, unwatchVdfs } from './vdfs'
+import { watchAdr, unwatchAdr } from './adr'
 import { logger } from '@/utils/logger'
 import { markConnected, markReconnecting, resetConnectionStatus } from './connectionStatus'
-import { VDFS_BUS_RESYNC, VDFS_EVENT_KIND, type VdfsChange } from '@/schemas/vdfs'
-import { vdfsRoot } from '@/schemas/vdfsRoot'
+import { VDFS_BUS_RESYNC, VDFS_EVENT_KIND, type AdrChange } from '@/schemas/adr'
+import { adrRoot } from '@/schemas/adrRoot'
 import { ROUTE_EVENT_BUS_SUBSCRIBE } from '@/constants/routes.gen'
 
 /**
@@ -69,7 +69,7 @@ interface EventBusState {
   reconnectTimer: ReturnType<typeof setTimeout> | null
   reconnectDelay: number
   /** 前端模式：页面间本地通知注册表（资源变更，与后端事件同构） */
-  localVdfsHandlers: Set<(change: VdfsChange) => void>
+  localAdrHandlers: Set<(change: AdrChange) => void>
   /**
    * 后端明示「你可能漏了变更」时（通道曾满），或**本端重连成功**后要执行的重读动作。
    *
@@ -96,10 +96,10 @@ interface EventBusState {
   /**
    * 已向后端登记的路径 → 引用计数。
    *
-   * 后端 `vdfs/watch` 是按路径引用计数的（`VdfsChangeSubscriptions`），前端必须
+   * 后端 `vdfs/watch` 是按路径引用计数的（`AdrChangeSubscriptions`），前端必须
    * 一一对应地登记与摘除，否则要么重复投递（叠字）、要么提前摘掉别人的订阅。
    */
-  vdfsWatchCounts: Map<string, number>
+  adrWatchCounts: Map<string, number>
   /**
    * 每个路径的在途 watch / unwatch 链。
    *
@@ -108,7 +108,7 @@ interface EventBusState {
    * `watch(A)` 又建一条——此后该路径的订阅再也摘不掉（幽灵订阅）。
    * 链上每一环等前一环结束，保证后端的计数变化严格按本端的发起顺序应用。
    */
-  vdfsWatchChain: Map<string, Promise<void>>
+  adrWatchChain: Map<string, Promise<void>>
 }
 
 const _G = globalThis as typeof globalThis & { __symEventBusState?: EventBusState }
@@ -119,11 +119,11 @@ const S: EventBusState = _G.__symEventBusState ?? (_G.__symEventBusState = {
   nextSubId: 1,
   reconnectTimer: null,
   reconnectDelay: 1000,
-  localVdfsHandlers: new Set(),
+  localAdrHandlers: new Set(),
   resyncHandlers: new Set(),
   everConnected: false,
-  vdfsWatchCounts: new Map(),
-  vdfsWatchChain: new Map()
+  adrWatchCounts: new Map(),
+  adrWatchChain: new Map()
 })
 // HMR：模块重载后复用旧 state 对象，后加的字段可能不存在——补齐而不是让它变成 undefined
 S.everConnected ??= false
@@ -141,10 +141,10 @@ export function _resetEventBusForTest(): void {
   S.connectionPromise = null
   S.everConnected = false
   S.subscribers.clear()
-  S.localVdfsHandlers.clear()
+  S.localAdrHandlers.clear()
   S.resyncHandlers.clear()
-  S.vdfsWatchCounts.clear()
-  S.vdfsWatchChain.clear()
+  S.adrWatchCounts.clear()
+  S.adrWatchChain.clear()
   resetConnectionStatus()
 }
 
@@ -257,7 +257,7 @@ export function subscribe(
 // ===== 资源变更：唯一的变更频道 + 按路径前缀分流 =====
 //
 // VDFS 是唯一的资源协议，后端只发 `kind = VDFS_EVENT_KIND` 一条频道，载荷是
-// `VdfsChange { path, data? }`（`schemas/vdfs.ts`）。
+// `AdrChange { path, data? }`（`schemas/adr.ts`）。
 // 「这条变更属于哪一类资源 / 哪一个会话」由**展示地址前缀**表达，不再靠第二条频道。
 //
 // ## 信封没有操作枚举：`{path, data?}`，语义全在 `data` 的字段上
@@ -267,17 +267,17 @@ export function subscribe(
 // `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>` 这个节点，**身份
 // 就是地址末段**（与 `data.id` 同一事实，以地址为准）。`data` 是业务载荷：消息帧上
 // 是 `ChatNode`（`delta` 追加 / `content` 替换 / `status = removed` 移除）、
-// 会话节点上是 `VdfsNode` 全量视图；缺失 = 无载荷，回读收敛（资源删除回读
+// 会话节点上是 `AdrNode` 全量视图；缺失 = 无载荷，回读收敛（资源删除回读
 // `NotFound` 即删除）。这里曾有过 `created` / `updated` / `deleted` 操作枚举与
 // 一张「按变更频率分配载荷宽度」的表，全部**没有生产性生产者**（或与载荷语义
-// 重复），操作枚举整体退役——判据见 `schemas/vdfs.VdfsChange`。
+// 重复），操作枚举整体退役——判据见 `schemas/adr.AdrChange`。
 //
 // 顺序敏感的实时面（会话运行态 / 消息正文）**也在这条通道上**：
 // 顺序是**节点属性**（`ChatNode.seq` 决定显示顺序），不靠到达顺序——消费端
 // 的协调规则见 `stores/agentTranscriptSync.ts`。
 
 /** 订阅作用域：按展示地址前缀分流（哪一类资源、哪个会话） */
-export interface VdfsChangeScope {
+export interface AdrChangeScope {
   /** 资源前缀（如 `<根>/agent`）；前缀本身与其子树内的变更都算命中 */
   prefix: string
   /**
@@ -294,7 +294,7 @@ function normPrefix(prefix: string): string {
 }
 
 /** 变更路径是否落在订阅作用域内（导出以便单测直接验证判定本身） */
-export function vdfsChangeInScope(scope: VdfsChangeScope, path: string): boolean {
+export function adrChangeInScope(scope: AdrChangeScope, path: string): boolean {
   const prefix = normPrefix(scope.prefix)
   if (!prefix) return true
   if (scope.directChildren) {
@@ -314,9 +314,9 @@ export function vdfsChangeInScope(scope: VdfsChangeScope, path: string): boolean
  *
  * ## 向后端登记 watch（本函数不可省的一半）
  *
- * 后端只向**登记过路径**的订阅者投递变更（`vdfs/watch` → `VdfsChangeSubscriptions`）。
+ * 后端只向**登记过路径**的订阅者投递变更（`vdfs/watch` → `AdrChangeSubscriptions`）。
  * 只 `subscribe` 总线而不登记，等于在一条没人开闸的频道上等事件——前端模式
- * （`publishVdfsChangedLocal`）照常工作、单测照常通过，接上真实后端后**一条
+ * （`publishAdrChangedLocal`）照常工作、单测照常通过，接上真实后端后**一条
  * 变更都收不到**。因此这里按作用域前缀登记，并在最后一个订阅者撤走时摘除。
  *
  * 登记是异步的且**不能等**：订阅必须在同步语义下立即生效（否则订阅发生在
@@ -324,33 +324,33 @@ export function vdfsChangeInScope(scope: VdfsChangeScope, path: string): boolean
  *
  * @returns 取消订阅函数
  */
-export function subscribeVdfsChanged(
-  scope: VdfsChangeScope,
-  handler: (change: VdfsChange) => void,
+export function subscribeAdrChanged(
+  scope: AdrChangeScope,
+  handler: (change: AdrChange) => void,
   onResync?: () => void
 ): () => void {
-  const dispatch = (change: VdfsChange) => {
+  const dispatch = (change: AdrChange) => {
     if (!change || typeof change.path !== 'string') return
-    if (!vdfsChangeInScope(scope, change.path)) return
+    if (!adrChangeInScope(scope, change.path)) return
     handler(change)
   }
 
-  // 前端模式通道：注册进本地注册表（publishVdfsChangedLocal 的投递目标）
-  S.localVdfsHandlers.add(dispatch)
+  // 前端模式通道：注册进本地注册表（publishAdrChangedLocal 的投递目标）
+  S.localAdrHandlers.add(dispatch)
   // 后端「你漏了变更」指令的落地：由调用方决定怎么重读自己的作用域
   if (onResync) S.resyncHandlers.add(onResync)
 
   // 后端消息通道：订阅事件总线的 vdfs 频道
   const unsub = subscribe({ kind: VDFS_EVENT_KIND }, (busEvent) => {
-    dispatch(busEvent.data?.data as VdfsChange)
+    dispatch(busEvent.data?.data as AdrChange)
   })
 
   // 向后端登记作用域前缀（同一前缀的多个订阅者共享一次登记）。
   // `<根>` 根本身不在任何 provider 身上、无实时能力，登记它会换来后端报错——
   // 订根的人只能靠各自拉取，这里与文件浏览器的处理保持一致。
   const watchPath = normPrefix(scope.prefix)
-  if (watchPath && watchPath !== vdfsRoot()) {
-    setVdfsWatch(watchPath, 1)
+  if (watchPath && watchPath !== adrRoot()) {
+    setAdrWatch(watchPath, 1)
   }
 
   let released = false
@@ -358,9 +358,9 @@ export function subscribeVdfsChanged(
     if (released) return
     released = true
     unsub()
-    S.localVdfsHandlers.delete(dispatch)
+    S.localAdrHandlers.delete(dispatch)
     if (onResync) S.resyncHandlers.delete(onResync)
-    if (watchPath && watchPath !== vdfsRoot()) setVdfsWatch(watchPath, -1)
+    if (watchPath && watchPath !== adrRoot()) setAdrWatch(watchPath, -1)
   }
 }
 
@@ -370,23 +370,23 @@ export function subscribeVdfsChanged(
  * `+1` 表示新增一个消费者，`-1` 表示释放一个；计数归零才真正 `vdfs/unwatch`。
  * 同一路径上的调用严格按发起顺序执行，避免 watch/unwatch 乱序导致的永久错位。
  */
-function setVdfsWatch(path: string, delta: 1 | -1): void {
-  const prev = S.vdfsWatchChain.get(path) ?? Promise.resolve()
+function setAdrWatch(path: string, delta: 1 | -1): void {
+  const prev = S.adrWatchChain.get(path) ?? Promise.resolve()
   const next = prev.then(async () => {
-    const cur = S.vdfsWatchCounts.get(path) ?? 0
+    const cur = S.adrWatchCounts.get(path) ?? 0
     const after = cur + delta
     if (after <= 0) {
-      if (cur > 0) await unwatchVdfs(path)
-      S.vdfsWatchCounts.delete(path)
+      if (cur > 0) await unwatchAdr(path)
+      S.adrWatchCounts.delete(path)
       return
     }
-    // watchVdfs / unwatchVdfs 自身吞错（无实时能力的 provider 由后端 no-op），
+    // watchAdr / unwatchAdr 自身吞错（无实时能力的 provider 由后端 no-op），
     // 因此这里不区分成败：计数照常推进，链路永不断。
-    if (cur === 0) await watchVdfs(path)
-    S.vdfsWatchCounts.set(path, after)
+    if (cur === 0) await watchAdr(path)
+    S.adrWatchCounts.set(path, after)
   })
   // 兜底：链上任何意外都不得阻断后续环节（否则该路径的登记会永久卡死）
-  S.vdfsWatchChain.set(
+  S.adrWatchChain.set(
     path,
     next.catch((err: unknown) => {
       logger.warn('[event-bus]', `VDFS watch 登记异常 path=${path} delta=${delta}`, err)
@@ -396,16 +396,16 @@ function setVdfsWatch(path: string, delta: 1 | -1): void {
 
 // ===== 前端模式：页面间本地通知（与后端事件同构） =====
 //
-// 清单同步有两种模式，同步器经同一订阅入口（subscribeVdfsChanged）收敛：
+// 清单同步有两种模式，同步器经同一订阅入口（subscribeAdrChanged）收敛：
 // - 后端消息模式（主通道）：后端增删改节点 → `vdfs_notify_change` → 事件总线，
 //   跨窗口一致的唯一事实源；
 // - 前端模式（乐观更新）：操作发起方已本地变更数据（如 store 内直接改 list），
-//   经 publishVdfsChangedLocal 以**同构载荷**即时通知其他页面，不等事件往返；
+//   经 publishAdrChangedLocal 以**同构载荷**即时通知其他页面，不等事件往返；
 //   后端事件随后到达，同步器幂等处理（防抖重拉收敛到服务端真相）。
 
-/** 前端模式通知：本地发布一条资源变更（载荷与后端 `VdfsChange` 同构，无载荷信封） */
-export function publishVdfsChangedLocal(change: VdfsChange): void {
-  for (const h of S.localVdfsHandlers) {
+/** 前端模式通知：本地发布一条资源变更（载荷与后端 `AdrChange` 同构，无载荷信封） */
+export function publishAdrChangedLocal(change: AdrChange): void {
+  for (const h of S.localAdrHandlers) {
     try {
       h(change)
     } catch (err) {
@@ -459,7 +459,7 @@ function handleConnectionEvent(event: ConnectEvent): void {
     // 重同步指令先于订阅者派发处理掉。
     //
     // 它**不是一条变更**（没有 `path`），若放它进派发循环，消费者会把它当成
-    // 「一条形状不对的变更」——`subscribeVdfsChanged` 的 `dispatch` 恰好会忽略它，
+    // 「一条形状不对的变更」——`subscribeAdrChanged` 的 `dispatch` 恰好会忽略它，
     // 但裸 `subscribe` 的消费者不会。因此在这里一次性截断，语义边界才清晰。
     const payload = busEvent.data.data as { type?: string } | null | undefined
     if (payload?.type === VDFS_BUS_RESYNC) {

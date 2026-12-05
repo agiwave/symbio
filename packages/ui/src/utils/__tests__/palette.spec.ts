@@ -9,19 +9,19 @@
  * - 上限是**按组序依次给额度**：牺牲的是最后的类别，不是动作。
  */
 import { describe, expect, it } from 'vitest'
-import type { VdfsItem } from '@/schemas/vdfs'
+import type { AdrItem } from '@/schemas/adr'
 import { buildPalette, flattenGroups, splitPaletteNodes, type PaletteEntry } from '../palette'
 
 const ROOT = '@vfs'
 
-function node(over: Partial<VdfsItem> & { path: string; name: string }): VdfsItem {
+function node(over: Partial<AdrItem> & { path: string; name: string }): AdrItem {
   return {
     title: over.name,
     kind: 'dir',
     status: 'active',
     access: 'lt',
     ...over,
-  } as VdfsItem
+  } as AdrItem
 }
 
 const AGENTS = node({
@@ -54,7 +54,7 @@ const MSG = node({ path: `${ROOT}/agent/abc/message/m1`, name: 'm1', title: 'm1 
 /** 外来地址（不在根之下）：一律不参与 */
 const FOREIGN = node({ path: `/etc/hosts`, name: 'hosts', title: 'hosts' })
 
-const ALL: VdfsItem[] = [AGENTS, MODELS, PLUGIN_MANAGER, SKILLS, S_ABC, S_LOGIN, M_GPT, MSG, FOREIGN]
+const ALL: AdrItem[] = [AGENTS, MODELS, PLUGIN_MANAGER, SKILLS, S_ABC, S_LOGIN, M_GPT, MSG, FOREIGN]
 
 const APPEARANCE: PaletteEntry = {
   key: 'settings:appearance',
@@ -209,7 +209,7 @@ describe('buildPalette：打字之后', () => {
 })
 
 describe('buildPalette：额度', () => {
-  const many: VdfsItem[] = [
+  const many: AdrItem[] = [
     AGENTS,
     MODELS,
     ...Array.from({ length: 12 }, (_, i) => node({ path: `${ROOT}/agent/x${i}`, name: `x${i}` })),

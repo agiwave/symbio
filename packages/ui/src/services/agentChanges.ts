@@ -1,5 +1,5 @@
 /**
- * AgentChanges 服务 —— 只读路由 `agent/changes` 的受控包装
+ * AgentChanges 服务 —— 只读动作 `agent.changes` 的受控包装
  *
  * 与 `agentStats.ts` 同族：读的是该会话的事实源（v2-events.wal），不碰 VDFS
  * 节点，因此不并进纯 VDFS 门面 `agent.ts`。两条只读出口各占一个文件，是因为
@@ -12,8 +12,8 @@
  * **相对会话容器**的（`workdir/<path>`），与会话地址拼合由调用方经地址代数完成。
  */
 
-import { callAction } from './vdfs'
-import { VDFS_ACTION_CHANGES } from '@/schemas/vdfs'
+import { callAction } from './adr'
+import { VDFS_ACTION_CHANGES } from '@/schemas/adr'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
 export interface AgentChangesRequest {
@@ -34,7 +34,7 @@ export interface ChangeRow {
   changes: number
 }
 
-/** `agent/changes` 的响应（后端 `AgentChanges` 的镜像）。 */
+/** `agent.changes` 的响应（后端 `AgentChanges` 的镜像）。 */
 export interface AgentChanges {
   /** 会话地址（`<方案>://agent/<名>`），后端 `AgentChanges.agent_adr` 的镜像。 */
   agent_adr: string

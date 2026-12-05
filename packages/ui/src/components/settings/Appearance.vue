@@ -14,7 +14,7 @@
   ## 为什么引导重开入口在这里
 
   DE-020 §10 原把「可重开引导」落在 `settings/About.vue`，但「关于」已按裁决
-  从插件清单移除（见 `registry/vdfsRenderers.ts`），没有独立渲染器。设置里的
+  从插件清单移除（见 `registry/adrRenderers.ts`），没有独立渲染器。设置里的
   「界面」入口（`plugin_manager` 的 appearance 分区）是当前唯一承载界面偏好
   的设置面板，因此把重开动作挂在这里——调用的是 store 早已备好的
   `openManually()`（不看 `dismissed`），用户跳过引导后不再永久失去它。
@@ -194,14 +194,14 @@ import { useOnboardingStore } from '@/stores/onboarding'
 import { playCompletionChime } from '@/services/completionChime'
 import { useToast } from '@/composables/useToast'
 import SettingsFormShell from './SettingsFormShell.vue'
-import type { VdfsRendererProps } from '@/components/vdfs/rendererContract'
-import type { CompletionKind } from '@/schemas/vdfs'
+import type { AdrRendererProps } from '@/components/adr/rendererContract'
+import type { CompletionKind } from '@/schemas/adr'
 
 // 声明渲染器统一契约的**全量** props：页面恒传 node / data / testing /
 // mechanism-actions…，声明了才不会被透传到根 DOM（不需要 inheritAttrs 兜底）。
 // `data` 是 ui_prefs 下发的 JSON 正文（后端权威值）；store 保留为
 // 首屏同步快照与离线降级——main.ts 在挂载前同步 apply()，这条路径不能改成异步读。
-const props = defineProps<VdfsRendererProps>()
+const props = defineProps<AdrRendererProps>()
 const emit = defineEmits<{ (e: 'action', id: string, payload?: unknown): void }>()
 
 const appearance = useAppearanceStore()

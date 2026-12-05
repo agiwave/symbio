@@ -76,17 +76,17 @@
           </svg>
         </button>
         <!-- 动作区 = 会话自有动作（进入下一级）+ 机制动作（删除），
-             去重合并由机制唯一实现（schemas/vdfs-form.mergeDetailActions）。
+             去重合并由机制唯一实现（schemas/adrForm.mergeDetailActions）。
              **排在最后**：写在本区末位，机制再把「进入下一级」归到行尾
              （`mergeDetailActions`），于是它落在整个头部的最右端——
              它是本页唯一的**导航**出口，与前面「作用于本页」的动作（重命名 /
              删除）语义不同，用左边框分隔开。
 
-             ⚠️ 分隔线挂在这一层 `<div>` 上，不能把 class 传给 `VdfsActions`：
+             ⚠️ 分隔线挂在这一层 `<div>` 上，不能把 class 传给 `AdrActions`：
              它是多根片段，外部 class 无处合并（Vue 会报 `Extraneous non-props
              attributes` 并把它丢掉，分隔线与左内边距就都没了）。 -->
         <div v-if="merged.actions.length" class="header-actions">
-          <VdfsActions
+          <AdrActions
             :actions="merged.actions"
             :busy="merged.busy"
             @run="(a) => emit('action', a)"
@@ -176,7 +176,7 @@
     <!-- 变更抽屉：与读数抽屉同一个容器形态、同一时刻只开一个（`drawer` 是唯一状态）。
          行由后端排好（路径 / 动作词 / 轮号 / 次数），本文件只做开关、代次守卫与
          错误上浮；点行把「会话地址 + 后端给的相对地址」拼成目标地址交给页面层
-         （渲染器不导航，见 VdfsWorkbench 的 open-node 约定）。 -->
+         （渲染器不导航，见 AdrWorkbench 的 open-node 约定）。 -->
     <aside v-if="changesOpen && hasActive" class="reading-drawer">
       <header class="drawer-head">
         <span class="drawer-title">变更</span>
@@ -204,13 +204,13 @@ import { logger } from '@/utils/logger'
 import { isImeComposing } from '@/utils/keyboard'
 import { useToast } from '@/composables/useToast'
 import ModelChatPanel from '../ModelChatPanel.vue'
-import VdfsActions from '@/components/vdfs/VdfsActions.vue'
+import AdrActions from '@/components/adr/AdrActions.vue'
 import ReadingPanel from '@/components/common/ReadingPanel.vue'
 import ReadingMeter from '@/components/common/ReadingMeter.vue'
 import LoadingElapsed from '@/components/common/LoadingElapsed.vue'
 import AgentChangesList from './AgentChangesList.vue'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
-import { vdfsJoin, type DetailAction } from '@/schemas/vdfs'
+import { adrJoin, type DetailAction } from '@/schemas/adr'
 import { readAgentStats, type AgentStats } from '@/services/agentStats'
 import { connectionStatus } from '@/services/connectionStatus'
 import {
@@ -220,7 +220,7 @@ import {
 } from '@/services/agentChanges'
 
 const props = defineProps<{
-  /** 会话动作（如「进入下一级」「删除」），由 Agent ← VdfsAgentDetail 从节点定义投影 */
+  /** 会话动作（如「进入下一级」「删除」），由 Agent ← AdrAgentDetail 从节点定义投影 */
   actions?: DetailAction[]
   /** 与 `actions` 等长且按索引对齐的禁用标记（定义 `disabled_when` 的投影结果） */
   actionDisabled?: boolean[]
@@ -559,12 +559,12 @@ async function loadChanges() {
 /**
  * 打开一行指向的文件：会话地址 + 后端给的相对地址 = 完整数据地址。
  *
- * 拼合走地址代数（`vdfsJoin`），本文件不认识 `workdir` 这个段名——它由后端随行
+ * 拼合走地址代数（`adrJoin`），本文件不认识 `workdir` 这个段名——它由后端随行
  * 下发。目标是一个**文件**；怎么把文件打开成页面（父目录 + 选中项）由页面层决定。
  */
 function openChange(row: ChangeRow) {
   if (!store.activeAdr) return
-  emit('effect', { kind: 'reveal', address: vdfsJoin(store.activeAdr, row.address) })
+  emit('effect', { kind: 'reveal', address: adrJoin(store.activeAdr, row.address) })
 }
 </script>
 
@@ -670,7 +670,7 @@ function openChange(row: ChangeRow) {
 /* 动作区（进入下一级 / 删除）与前面「作用于本页」的小图标按钮之间画一道分隔：
    它们是本页唯一的**导航**出口，语义与重命名不同，不该读成同一排工具。
 
-   这一层是**盒子**（`VdfsActions` 是多根片段，按钮直接排在里面），因此要自带
+   这一层是**盒子**（`AdrActions` 是多根片段，按钮直接排在里面），因此要自带
    flex 行布局——否则按钮会按 inline 排，间距与前面那排对不齐。 */
 .header-actions {
   display: flex;

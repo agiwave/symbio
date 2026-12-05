@@ -386,7 +386,7 @@ const CODE_ROOTS = [
 
 const codeFiles = CODE_ROOTS.flatMap((r) => walk(path.join(repoRoot, r), isCode))
 const consts = buildConstTable(codeFiles)
-// 同名前缀在**两侧可能不是同一套词表**：前端 `@/schemas/vdfs` 另有自己的
+// 同名前缀在**两侧可能不是同一套词表**：前端 `@/schemas/adr` 另有自己的
 // `VDFS_STATUS_*` 镜像，且它把会话节点透传的 `NodeStatus` 词（`pending` /
 // `streaming` / `waiting_user_action` / `completed`）也算进去，取值集合比 Rust 侧大。
 // E-008 判的是**设计文档与 Rust 契约**是否一致，故只用 Rust 侧的常量：
@@ -1432,9 +1432,9 @@ for (const abs of ROUTE_AUTHORITY_FILES) {
 // 枚举词表就是这个写法。不这么限定就会把**字段名**（行首的 `status`）和夹在散文里
 // 的常量名一并当成取值（首版实测：`status` 被误判为词表外的词）。
 //
-// 取值只取 **Rust 侧**常量（见上方 `rustConsts` 的说明）：前端 `schemas/vdfs.ts`
+// 取值只取 **Rust 侧**常量（见上方 `rustConsts` 的说明）：前端 `schemas/adr.ts`
 // 有自己的同名前缀镜像且取值更宽，混进来会把文档判成"漏列"。前端的词表自持性由
-// `mechanism-audit` 的 M-007 那条线管（地址常量只能在 `schemas/vdfs.ts` 定义）。
+// `mechanism-audit` 的 M-007 那条线管（地址常量只能在 `schemas/adr.ts` 定义）。
 const VOCAB_MARK_RE = /<!--\s*vocab:\s*([A-Z][A-Z0-9_]*)\s*-->/
 const ENUM_RUN_RE = /`[a-z][a-z0-9_.-]*`(?:\s*\/\s*`[a-z][a-z0-9_.-]*`)+/g
 const ENUM_WORD_RE = /`([^`\n]+)`/g

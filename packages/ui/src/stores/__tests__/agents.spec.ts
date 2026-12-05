@@ -25,7 +25,7 @@ const captured = vi.hoisted(() => ({
 }))
 
 vi.mock('@/services/eventBus', () => ({
-  subscribeVdfsChanged: (
+  subscribeAdrChanged: (
     scope: { prefix: string; directChildren?: boolean },
     handler: (e: unknown) => void
   ) => {
@@ -35,17 +35,17 @@ vi.mock('@/services/eventBus', () => ({
     captured.unsubscribes.push(unsubscribe)
     return unsubscribe
   },
-  publishVdfsChangedLocal: vi.fn(),
+  publishAdrChangedLocal: vi.fn(),
 }))
 
-const vdfsApi = vi.hoisted(() => ({
-  readVdfs: vi.fn(),
-  statVdfs: vi.fn(),
-  writeVdfs: vi.fn(),
+const adrApi = vi.hoisted(() => ({
+  readAdr: vi.fn(),
+  statAdr: vi.fn(),
+  writeAdr: vi.fn(),
   runAction: vi.fn(async (): Promise<{ ok: boolean; data: unknown }> => ({ ok: true, data: [] })),
-  listVdfs: vi.fn(async (): Promise<{ items: Array<Record<string, unknown>> }> => ({ items: [] })),
-  watchVdfs: vi.fn(async () => {}),
-  unwatchVdfs: vi.fn(async () => {}),
+  listAdr: vi.fn(async (): Promise<{ items: Array<Record<string, unknown>> }> => ({ items: [] })),
+  watchAdr: vi.fn(async () => {}),
+  unwatchAdr: vi.fn(async () => {}),
 }))
 
 const agentApi = vi.hoisted(() => ({
@@ -56,11 +56,11 @@ const agentApi = vi.hoisted(() => ({
   /**
    * 读整份转写（门面 `services/agent.readAgentTranscript`）。
    *
-   * 这里复用 `readVdfs` 的桩实现同形状的解析——本文件的用例关心的是
+   * 这里复用 `readAdr` 的桩实现同形状的解析——本文件的用例关心的是
    * **水合的合并语义**，不是文档解析；解析本身在 agent service 那一层。
    */
   readAgentTranscript: vi.fn(async (): Promise<unknown[]> => {
-    const c = await vdfsApi.readVdfs()
+    const c = await adrApi.readAdr()
     const doc = JSON.parse(c?.text ?? '{}') as { messages?: unknown[] }
     return Array.isArray(doc.messages) ? doc.messages : []
   }),
@@ -79,14 +79,14 @@ vi.mock('@/services/agent', async (importOriginal) => {
     updateMessage: vi.fn(),
   }
 })
-vi.mock('@/services/vdfs', () => ({
-  readVdfs: vdfsApi.readVdfs,
-  statVdfs: vdfsApi.statVdfs,
-  writeVdfs: vdfsApi.writeVdfs,
-  runAction: vdfsApi.runAction,
-  listVdfs: vdfsApi.listVdfs,
-  watchVdfs: vdfsApi.watchVdfs,
-  unwatchVdfs: vdfsApi.unwatchVdfs,
+vi.mock('@/services/adr', () => ({
+  readAdr: adrApi.readAdr,
+  statAdr: adrApi.statAdr,
+  writeAdr: adrApi.writeAdr,
+  runAction: adrApi.runAction,
+  listAdr: adrApi.listAdr,
+  watchAdr: adrApi.watchAdr,
+  unwatchAdr: adrApi.unwatchAdr,
 }))
 vi.mock('@/services/plugin', () => ({
   setLastWorkdir: vi.fn(),
@@ -104,19 +104,19 @@ vi.mock('@/services/completionChime', () => ({
 // 地址方案：注入夹具，避免真去列目录。
 // `ensureAgentScheme(mountDir?)` 忠实于生产契约：返回的 `mountDir` 就是请求的
 // 那个（省略 = 默认挂载目录那份）。
-vi.mock('@/services/vdfsScheme', () => ({
+vi.mock('@/services/adrScheme', () => ({
   ensureAgentMountDir: vi.fn(async () => SCHEME.mountDir),
   ensureAgentScheme: vi.fn(async (mountDir?: string) => ({
     ...SCHEME,
     mountDir: mountDir ?? SCHEME.mountDir,
   })),
-  vdfsAgentScheme: vi.fn(() => SCHEME),
+  adrAgentScheme: vi.fn(() => SCHEME),
 }))
 
 import { getLastWorkdir } from '@/services/plugin'
 import { useAgentsStore } from '../agents'
 import { startAgentNodeSync, stopAgentNodeSync, registerAgentMount } from '../agentNodeSync'
-import { VDFS_STATUS_WORKING } from '@/schemas/vdfs'
+import { VDFS_STATUS_WORKING } from '@/schemas/adr'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '@/services/readback'
 
@@ -161,22 +161,22 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     await startAgentNodeSync(store)
     agentApi.listAgents.mockClear()
     chime.playCompletionChime.mockClear()
-    vdfsApi.statVdfs.mockReset()
-    vdfsApi.statVdfs.mockResolvedValue(agentNode())
-    vdfsApi.writeVdfs.mockReset()
-    vdfsApi.readVdfs.mockResolvedValue({ text: '{"messages":[]}' })
+    adrApi.statAdr.mockReset()
+    adrApi.statAdr.mockResolvedValue(agentNode())
+    adrApi.writeAdr.mockReset()
+    adrApi.readAdr.mockResolvedValue({ text: '{"messages":[]}' })
   })
 
   it('新建会话 = 一次 vdfs/write 到会话挂载根；完整 adr 由后端生成，前端不编造', async () => {
     // 访问层把后端生成的名字合成完整地址
-    vdfsApi.writeVdfs.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
+    adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
 
     const adr = await store.createAgent({ workdir: 'D:/work' })
 
     expect(adr).toBe('@vfs/agent/s9')
-    expect(vdfsApi.writeVdfs).toHaveBeenCalledTimes(1)
-    const [path, body, opts] = vdfsApi.writeVdfs.mock.calls[0] as [string, string, { create: boolean }]
+    expect(adrApi.writeAdr).toHaveBeenCalledTimes(1)
+    const [path, body, opts] = adrApi.writeAdr.mock.calls[0] as [string, string, { create: boolean }]
     expect(path).toBe(SCHEME.mountDir)
     expect(opts).toEqual({ create: true })
     // 目标名不由前端给：会话名字来自首条消息（display_title），此处只带 metadata
@@ -186,7 +186,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
   })
 
   it('后端没给出完整 adr 时报错，而不是插一条地址为空的会话', async () => {
-    vdfsApi.writeVdfs.mockResolvedValue({ created: true })
+    adrApi.writeAdr.mockResolvedValue({ created: true })
     const store = useAgentsStore()
     await expect(store.createAgent()).rejects.toThrow()
     expect(store.list).toHaveLength(0)
@@ -201,7 +201,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
   // 「只有一扇门」的护栏。
 
   it('懒创建是原子操作：排队的首条消息归属于刚建出来的那个完整地址', async () => {
-    vdfsApi.writeVdfs.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
+    adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     const img = { base64: 'AAA', mimeType: 'image/png', thumbnailUrl: 'blob:1' }
 
@@ -221,7 +221,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
   })
 
   it('邮箱按完整地址匹配，别的会话取不走属于本会话的首条消息', async () => {
-    vdfsApi.writeVdfs.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
+    adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     await store.createAgentWithFirstMessage(undefined, { text: 'hi' })
 
@@ -230,12 +230,12 @@ describe('agents store — VDFS 变更的清单收敛', () => {
   })
 
   it('创建失败不留半截队列项，也不污染邮箱里原有的那条', async () => {
-    vdfsApi.writeVdfs.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
+    adrApi.writeAdr.mockResolvedValue({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     await store.createAgentWithFirstMessage(undefined, { text: '第一条' })
 
     // 第二次创建失败（后端没回完整 adr）
-    vdfsApi.writeVdfs.mockResolvedValue({ created: true })
+    adrApi.writeAdr.mockResolvedValue({ created: true })
     await expect(
       store.createAgentWithFirstMessage(undefined, { text: '第二条' })
     ).rejects.toThrow()
@@ -246,13 +246,13 @@ describe('agents store — VDFS 变更的清单收敛', () => {
 
   it('后端复用既有工作区会话（created: false）时：不插重复条目，首条消息落到既有地址', async () => {
     // 第一次建出新会话
-    vdfsApi.writeVdfs.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: true })
+    adrApi.writeAdr.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: true })
     const store = useAgentsStore()
     await store.createAgentWithFirstMessage({ workdir: 'D:/work' }, { text: '第一条' })
     const countAfterFirst = store.list.length
 
     // 第二次同工作区：后端判定已有活跃会话，直接交回既有完整地址
-    vdfsApi.writeVdfs.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: false })
+    adrApi.writeAdr.mockResolvedValueOnce({ adr: '@vfs/agent/s9', created: false })
     const adr = await store.createAgentWithFirstMessage(
       { workdir: 'D:/work' },
       { text: '第二条' }
@@ -313,7 +313,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
       emit({ path: '@vfs/agent/s1' })
       // 信封没有操作枚举：先回读 stat 分辨删除与否（NotFound ⇒ 本地即时移除）；
       // 理由随请求进 `metadata.origin`，路由留痕据此可判「这一次读是为什么」
-      expect(vdfsApi.statVdfs).toHaveBeenCalledWith(
+      expect(adrApi.statAdr).toHaveBeenCalledWith(
         READBACK_REASON.RESOURCE_SIGNAL,
         '@vfs/agent/s1'
       )
@@ -330,7 +330,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     const store = useAgentsStore()
     store.list.push({ agent_adr: '@vfs/agent/s1', message_count: 0, updated_at: 0, status: 'working', metadata: {} } as never)
     store.putStatus('@vfs/agent/s1', { status: 'working' })
-    vdfsApi.statVdfs.mockResolvedValue(agentNode({ status: 'failed', outcome: 'failed', error: '429' }))
+    adrApi.statAdr.mockResolvedValue(agentNode({ status: 'failed', outcome: 'failed', error: '429' }))
 
     emit({ path: '@vfs/agent/s1' })
     await flushPromises()
@@ -344,7 +344,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     const store = useAgentsStore()
     store.list.push({ agent_adr: '@vfs/agent/s1', message_count: 0, updated_at: 0, status: 'working', metadata: {} } as never)
     let resolveStat!: (node: unknown) => void
-    vdfsApi.statVdfs.mockReturnValue(new Promise((resolve) => { resolveStat = resolve }))
+    adrApi.statAdr.mockReturnValue(new Promise((resolve) => { resolveStat = resolve }))
 
     emit({ path: '@vfs/agent/s1' })
     emit({
@@ -375,7 +375,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
   it('删除（回读 NotFound）→ 本地即时移除，不等重拉', async () => {
     const store = useAgentsStore()
     store.list.push({ agent_adr: '@vfs/agent/s1', message_count: 0, updated_at: 0, metadata: {} } as never)
-    vdfsApi.statVdfs.mockResolvedValue(null)
+    adrApi.statAdr.mockResolvedValue(null)
 
     emit({ path: '@vfs/agent/s1' })
     await flushPromises()
@@ -391,7 +391,7 @@ describe('agents store — VDFS 变更的清单收敛', () => {
     emit({ path: '@vfs/agent/s1/message', data: { id: 'm1', delta: '半句' } })
     await flushPromises()
 
-    expect(vdfsApi.statVdfs).not.toHaveBeenCalled()
+    expect(adrApi.statAdr).not.toHaveBeenCalled()
     expect(agentApi.listAgents).not.toHaveBeenCalled()
     expect(store.list).toHaveLength(1)
   })
@@ -520,7 +520,7 @@ describe('agents store — 删除消息的级联（目标 + 其后全部）', ()
 describe('agents store — 历史快照与在途冲突收敛', () => {
   const AID = '@vfs/agent/s1'
   const snapshot = (messages: unknown[]) => {
-    vdfsApi.readVdfs.mockResolvedValue({ text: JSON.stringify({ messages }) })
+    adrApi.readAdr.mockResolvedValue({ text: JSON.stringify({ messages }) })
   }
   const ids = (store: ReturnType<typeof useAgentsStore>) =>
     store.getAgentMessages(AID).map((m) => m.id)
@@ -666,8 +666,8 @@ describe('agents store — 会话节点状态收敛（零回读）', () => {
     captured.scopes.length = 0
     captured.handlers.length = 0
     stopAgentNodeSync()
-    vdfsApi.readVdfs.mockReset()
-    vdfsApi.statVdfs.mockReset()
+    adrApi.readAdr.mockReset()
+    adrApi.statAdr.mockReset()
     startAgentNodeSync(useAgentsStore())
   })
 
@@ -683,7 +683,7 @@ describe('agents store — 会话节点状态收敛（零回读）', () => {
     emit({ path: AID, data: agentNode({ name: AID, status: 'active' }) })
     await flushPromises()
 
-    expect(vdfsApi.readVdfs, '状态收敛零回读：对账自愈已删除').not.toHaveBeenCalled()
+    expect(adrApi.readAdr, '状态收敛零回读：对账自愈已删除').not.toHaveBeenCalled()
   })
 
   it('会话仍在运行时同样零回读（在途节点是合法的）', async () => {
@@ -697,7 +697,7 @@ describe('agents store — 会话节点状态收敛（零回读）', () => {
     emit({ path: AID, data: agentNode({ name: AID, status: 'working' }) })
     await flushPromises()
 
-    expect(vdfsApi.readVdfs).not.toHaveBeenCalled()
+    expect(adrApi.readAdr).not.toHaveBeenCalled()
     expect(store.getAgentMessages(AID)[0].status).toBe('streaming')
   })
 })
@@ -717,8 +717,8 @@ describe('agents store — 存储号就地落定，不回读', () => {
     captured.scopes.length = 0
     captured.handlers.length = 0
     stopAgentNodeSync()
-    vdfsApi.readVdfs.mockReset()
-    vdfsApi.statVdfs.mockReset()
+    adrApi.readAdr.mockReset()
+    adrApi.statAdr.mockReset()
     startAgentNodeSync(useAgentsStore())
   })
 
@@ -767,7 +767,7 @@ describe('agents store — 存储号就地落定，不回读', () => {
 
     // 转空闲：零回读（对账已删除）
     await goIdle()
-    expect(vdfsApi.readVdfs).not.toHaveBeenCalled()
+    expect(adrApi.readAdr).not.toHaveBeenCalled()
   })
 
   it('权威号与本地号一致 ⇒ 无变化（幂等）', async () => {
@@ -787,7 +787,7 @@ describe('agents store — 存储号就地落定，不回读', () => {
     expect(store.getAgentMessages(AID).map((m) => m.id)).toEqual(['h1', 'u1'])
 
     await goIdle()
-    expect(vdfsApi.readVdfs).not.toHaveBeenCalled()
+    expect(adrApi.readAdr).not.toHaveBeenCalled()
   })
 })
 
@@ -988,8 +988,8 @@ describe('agents store — 会话运行态（节点视图帧）', () => {
     // 本组断言「这一帧不得触发整表重拉」，故调用计数必须从零起算
     // （前面的用例声明「当前空间」时会正常触发一次清单刷新）
     agentApi.listAgents.mockClear()
-    vdfsApi.statVdfs.mockReset()
-    vdfsApi.readVdfs.mockResolvedValue({ text: '{"messages":[]}' })
+    adrApi.statAdr.mockReset()
+    adrApi.readAdr.mockResolvedValue({ text: '{"messages":[]}' })
   })
 
   it('节点视图就地落 status / 标题 / 计数，零回读、零整表重拉', () => {
@@ -999,7 +999,7 @@ describe('agents store — 会话运行态（节点视图帧）', () => {
     store.applyAgentState(AID, agentNode({ status: 'working', message_count: 7 }) as never)
 
     // 状态是**节点属性**，随帧送达 ⇒ 不必也不能回读
-    expect(vdfsApi.statVdfs, '运行态帧带全量视图：不得回读').not.toHaveBeenCalled()
+    expect(adrApi.statAdr, '运行态帧带全量视图：不得回读').not.toHaveBeenCalled()
     expect(store.list[0].status).toBe('working')
     expect(store.list[0].message_count).toBe(7)
     expect(store.isAgentWorking(AID)).toBe(true)
@@ -1282,8 +1282,8 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
   it('不给不在清单里的会话兜底补绑 workdir（不偷偷改写它的 metadata）', async () => {
     // 「最近使用目录」有值 ⇒ 兜底补绑那条路本来是会被触发的
     vi.mocked(getLastWorkdir).mockReturnValue('D:/last-used')
-    vdfsApi.writeVdfs.mockClear()
-    vdfsApi.writeVdfs.mockResolvedValue({ created: false })
+    adrApi.writeAdr.mockClear()
+    adrApi.writeAdr.mockResolvedValue({ created: false })
 
     // 节点自述里没有 workdir：这正是会掉进兜底分支的形状
     await store.selectAgent(`${SCHEME.mountDir}/p1/subagent/s2`, subAgentNode({ metadata: {} }))
@@ -1291,7 +1291,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
 
     expect(store.activeWorkdir).toBeUndefined()
     expect(
-      vdfsApi.writeVdfs,
+      adrApi.writeAdr,
       '子会话是父会话派出去的一段执行记录，不该被补绑一个「最近使用目录」',
     ).not.toHaveBeenCalled()
     vi.mocked(getLastWorkdir).mockReturnValue('')
@@ -1337,8 +1337,8 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     store = useAgentsStore()
-    vdfsApi.runAction.mockReset()
-    vdfsApi.runAction.mockResolvedValue({ ok: true, data: [] })
+    adrApi.runAction.mockReset()
+    adrApi.runAction.mockResolvedValue({ ok: true, data: [] })
   })
 
   it('applyInboxItem 按到达顺序追加，且空 id / 空 entry 不入账', () => {
@@ -1386,7 +1386,7 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
 
   it('补列期间实时新增保留、实时删除不会被旧快照复活', async () => {
     let resolveList!: (value: { ok: boolean; data: Array<Record<string, unknown>> }) => void
-    vdfsApi.runAction.mockReturnValue(new Promise<{
+    adrApi.runAction.mockReturnValue(new Promise<{
       ok: boolean
       data: Array<Record<string, unknown>>
     }>((resolve) => { resolveList = resolve }))
@@ -1397,7 +1397,7 @@ describe('agents store — 收件箱气泡的收敛动作', () => {
     resolveList({ ok: true, data: [{ id: 'gone', label: '旧快照' }] })
     await pending
 
-    expect(vdfsApi.runAction).toHaveBeenCalledWith('s1', 'agent.list_inbox')
+    expect(adrApi.runAction).toHaveBeenCalledWith('s1', 'agent.list_inbox')
     expect(store.getInboxItems('s1')).toEqual([{ id: 'live', label: '实时新增' }])
   })
 })

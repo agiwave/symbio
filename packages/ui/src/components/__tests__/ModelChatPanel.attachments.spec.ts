@@ -86,7 +86,7 @@ vi.mock('../chat/ChatOptionBar.vue', async () => {
 })
 
 import ModelChatPanel from '../ModelChatPanel.vue'
-import Agent from '@/components/vdfs/Agent.vue'
+import Agent from '@/components/adr/Agent.vue'
 import { useAgentsStore } from '@/stores/agents'
 
 class ControlledFileReader {

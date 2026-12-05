@@ -224,7 +224,7 @@ async fn subagent_rejects_control_routes_before_spawning() {
     )
     .await
     .expect_err("must reject control routes");
-    assert!(error.contains("只允许 vdfs/write 或 vdfs/action"));
+    assert!(error.contains("只允许 vdfs.write 或 agent.* 动作"));
 }
 
 #[test]

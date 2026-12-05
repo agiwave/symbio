@@ -182,10 +182,9 @@ impl Default for McpPlugin {
 
 use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_export, vdfs_import, vdfs_test, ActionRequest, VdfsAccess,
-    VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode,
-    VdfsResult, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
-    VDFS_STATUS_UNKNOWN,
+    respond, respond_empty, vdfs_export, vdfs_import, vdfs_test, ActionRequest, AdrNewType,
+    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_UNKNOWN,
 };
 
 use symbio_plugin_api::vdfs_delete;
@@ -397,7 +396,7 @@ impl McpPlugin {
                     // 节点 `ext = form`——两者不同，故显式声明 `node_ext` 与详情定义。
                     return respond(
                         &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            VdfsNewType::new(PLUGIN_ID_MCP, LABEL)
+                            AdrNewType::new(PLUGIN_ID_MCP, LABEL)
                                 .with_description(
                                     "新建 MCP Server（在详情页里填好，保存时一次写入）",
                                 )

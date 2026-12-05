@@ -1,5 +1,5 @@
 /**
- * 回读的**理由**（闭集）——四个回读动词（`listVdfs` / `treeVdfs` / `statVdfs` / `readVdfs`）的
+ * 回读的**理由**（闭集）——四个回读动词（`listAdr` / `treeAdr` / `statAdr` / `readAdr`）的
  * 必填首参，随请求进 `metadata.origin`，由后端的 `Start routing` 留痕打出。
  *
  * ## 为什么要有它
@@ -16,7 +16,7 @@
  * ## 为什么单独成一个模块
  *
  * 它是**词表**，不是服务：不依赖任何东西，也不做任何事。实现方
- * （`services/vdfs.ts` 的三个动词）与消费方（各 store / composable）都从这一处
+ * （`services/adr.ts` 的三个动词）与消费方（各 store / composable）都从这一处
  * 取值——于是测试替身不必把这份闭集**再抄一遍**（抄一份就是第二份真相，
  * 词表一改，替身照旧绿）。
  *

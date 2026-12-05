@@ -260,7 +260,7 @@ test('S-010 is not fooled by lookalike tokens (browser route / import paths)', (
     'crates/symbio-plugin-vdfs/src/fs.rs': '', // 标记：这是一个仓库树
     'packages/ui/src/x.ts': [
       "import { vdfsJoin } from '../vdfs'", // 相对导入
-      "import { vdfsRoot } from '@/schemas/vdfsRoot'", // 别名导入
+      "import { adrRoot } from '@/schemas/adrRoot'", // 别名导入
       "const route = '/vdfs/agent'", // 浏览器路由（无前导点）
     ].join('\n'),
   })

@@ -86,8 +86,8 @@ const isAllowedUnused = (name) =>
 // 「registry 词表」规则自动认（组件 import 的 registry 模块即其修饰类来源），
 // 因为它在仓库这一侧、可解析；登记表只留给「词表在后端、前端只是照做」的情形。
 const ALLOW_UNUSED_SCOPED = new Map([
-  ['packages/ui/src/components/vdfs/VdfsActions.vue', new Set(['primary', 'danger'])], // DetailAction.style
-  ['packages/ui/src/components/vdfs/DetailForm.vue', new Set(['disabled', 'accent'])], // DetailBadge.style
+  ['packages/ui/src/components/adr/AdrActions.vue', new Set(['primary', 'danger'])], // DetailAction.style
+  ['packages/ui/src/components/adr/DetailForm.vue', new Set(['disabled', 'accent'])], // DetailBadge.style
 ]);
 
 // ── 工具 ────────────────────────────────────────────────────────
@@ -643,7 +643,7 @@ for (const [name, files] of allPropsDefined) {
     const t = fs.readFileSync(f, 'utf8');
     // 三类 import 都要算边：named/default（`from 'x'`）、动态（`import('x')`）、
     // **副作用裸导入**（`import 'x'` —— 注册表类模块的挂载方式，如
-    // `VdfsWorkbench.vue` 的 `import '@/registry/vdfsRenderers'`）。
+    // `AdrWorkbench.vue` 的 `import '@/registry/adrRenderers'`）。
     // 漏掉裸导入会让整条注册链在图上断开，把被注册的组件全误报成死组件。
     const specs = [
       ...[...t.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)].map((m) => m[1]),

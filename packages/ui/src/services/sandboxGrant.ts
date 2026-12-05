@@ -9,9 +9,9 @@
  * 调用方拿到的响应只用于确认写入结果，会话视图不据此渲染。
  */
 
-import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/vdfs'
+import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
-import { callAction } from './vdfs'
+import { callAction } from './adr'
 
 /** 授权清单（后端 `ApprovalGrants` 的线上形态：工具名 → 允许的最高风险档）。 */
 export type ApprovalGrantMap = Record<string, AgentRiskLevel>

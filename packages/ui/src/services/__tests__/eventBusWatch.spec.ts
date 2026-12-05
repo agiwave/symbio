@@ -1,5 +1,5 @@
 /**
- * subscribeVdfsChanged —— 「订阅即登记」单测（node 环境）
+ * subscribeAdrChanged —— 「订阅即登记」单测（node 环境）
  *
  * 锁住一个静默失效：只订阅前端总线而不向后端 `vdfs/watch` 登记路径，
  * 后端就不会往这条频道投递任何变更——前端模式（本地发布）照常工作、
@@ -19,12 +19,12 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import { callPlugin } from '@/services/plugin'
-import { VDFS_ACT_UNWATCH, VDFS_ACT_WATCH, type VdfsChange } from '@/schemas/vdfs'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { VDFS_ACT_UNWATCH, VDFS_ACT_WATCH, type AdrChange } from '@/schemas/adr'
+import { setAdrRoot } from '@/schemas/adrRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
-setVdfsRoot('@vfs')
-import { publishVdfsChangedLocal, subscribeVdfsChanged, vdfsChangeInScope } from '../eventBus'
+setAdrRoot('@vfs')
+import { publishAdrChangedLocal, subscribeAdrChanged, adrChangeInScope } from '../eventBus'
 
 /**
  * 已发生的 watch / unwatch 登记（按调用顺序）。
@@ -56,9 +56,9 @@ beforeEach(() => {
   vi.mocked(callPlugin).mockResolvedValue(undefined as never)
 })
 
-describe('subscribeVdfsChanged 的后端登记', () => {
+describe('subscribeAdrChanged 的后端登记', () => {
   it('订阅即登记作用域前缀，取消订阅即摘除', async () => {
-    const off = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
+    const off = subscribeAdrChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
     expect(registrations()).toEqual([{ op: VDFS_ACT_WATCH, path: '@vfs/agent' }])
@@ -73,8 +73,8 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('同一前缀的多个订阅者共享一次登记，最后一个撤走才 unwatch', async () => {
-    const offA = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
-    const offB = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
+    const offA = subscribeAdrChanged({ prefix: '@vfs/agent' }, () => {})
+    const offB = subscribeAdrChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
     expect(registrations().filter((r) => r.op === VDFS_ACT_WATCH)).toHaveLength(1)
@@ -90,8 +90,8 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('不同前缀各自登记，互不影响', async () => {
-    const offList = subscribeVdfsChanged({ prefix: '@vfs/agent', directChildren: true }, () => {})
-    const offOne = subscribeVdfsChanged({ prefix: '@vfs/agent/s1' }, () => {})
+    const offList = subscribeAdrChanged({ prefix: '@vfs/agent', directChildren: true }, () => {})
+    const offOne = subscribeAdrChanged({ prefix: '@vfs/agent/s1' }, () => {})
     await settle()
 
     expect(registrations().map((r) => r.path)).toEqual(['@vfs/agent', '@vfs/agent/s1'])
@@ -111,7 +111,7 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('订虚拟根不登记（根无实时能力）', async () => {
-    const off = subscribeVdfsChanged({ prefix: '@vfs' }, () => {})
+    const off = subscribeAdrChanged({ prefix: '@vfs' }, () => {})
     await settle()
     expect(registrations()).toEqual([])
 
@@ -121,7 +121,7 @@ describe('subscribeVdfsChanged 的后端登记', () => {
   })
 
   it('取消订阅可重复调用，登记计数不会被多扣', async () => {
-    const off = subscribeVdfsChanged({ prefix: '@vfs/agent' }, () => {})
+    const off = subscribeAdrChanged({ prefix: '@vfs/agent' }, () => {})
     await settle()
 
     off()
@@ -134,7 +134,7 @@ describe('subscribeVdfsChanged 的后端登记', () => {
 })
 
 /**
- * `delta` 是**传输形态**的正文增量（后端 `VdfsChange` 的可选字段），不是一条
+ * `delta` 是**传输形态**的正文增量（后端 `AdrChange` 的可选字段），不是一条
  * 独立的变更类型。
  *
  * 锁两件事，两件都是静默失效：
@@ -146,10 +146,10 @@ describe('subscribeVdfsChanged 的后端登记', () => {
  */
 describe('带 delta 的变更照常派发', () => {
   it('delta 不被当作形状异常丢弃，且原样到达消费者', () => {
-    const seen: VdfsChange[] = []
-    const off = subscribeVdfsChanged({ prefix: '@vfs/agent/s1/message' }, (c) => seen.push(c))
+    const seen: AdrChange[] = []
+    const off = subscribeAdrChanged({ prefix: '@vfs/agent/s1/message' }, (c) => seen.push(c))
 
-    publishVdfsChangedLocal({
+    publishAdrChangedLocal({
       path: '@vfs/agent/s1/message',
       data: { id: 'm1', delta: '片段' }
     })
@@ -162,9 +162,9 @@ describe('带 delta 的变更照常派发', () => {
 
   it('作用域判定只看 path，与是否带 delta 无关', () => {
     const scope = { prefix: '@vfs/agent/s1/message' }
-    expect(vdfsChangeInScope(scope, '@vfs/agent/s1/message/m1')).toBe(true)
-    expect(vdfsChangeInScope(scope, '@vfs/agent/s1')).toBe(false)
+    expect(adrChangeInScope(scope, '@vfs/agent/s1/message/m1')).toBe(true)
+    expect(adrChangeInScope(scope, '@vfs/agent/s1')).toBe(false)
     // 带 delta 的变更走的是同一个判定入口（path 决定一切）
-    expect(vdfsChangeInScope(scope, '@vfs/agent/s1/message/m2')).toBe(true)
+    expect(adrChangeInScope(scope, '@vfs/agent/s1/message/m2')).toBe(true)
   })
 })

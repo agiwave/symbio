@@ -170,7 +170,7 @@ test('R-002 ③ 承认理由必须指名消费方（`消费方=` 非空）', () 
   assert.equal(empty.status, 1, '空消费方视同没写')
 
   const ok = audit({
-    'a.rs': '#[allow(dead_code)] // dead-code-allow R-002: 前端镜像词（消费方=schemas/vdfs.ts）\nfn c() {}\n',
+    'a.rs': '#[allow(dead_code)] // dead-code-allow R-002: 前端镜像词（消费方=schemas/adr.ts）\nfn c() {}\n',
   })
   assert.equal(ok.status, 0, '理由点名消费方则放行')
 })

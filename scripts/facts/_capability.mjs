@@ -310,10 +310,12 @@ export function routeDocs(root) {
 
 /** 三族事实的集中入口：`docs/004-ref/006-当前事实表.md` 能力矩阵那节只认这一个。 */
 export function capabilityFacts(root) {
+  const tools = toolFacts(root)
   return {
-    tools: toolFacts(root),
+    tools,
     vdfsOps: vdfsOps(root),
     vdfsOpDocs: vdfsOpDocs(root),
+    vdfsToolCount: [...tools.keys()].filter((name) => name.startsWith('vdfs_')).length,
     routeDocs: routeDocs(root),
   }
 }

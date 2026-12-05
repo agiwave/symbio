@@ -658,7 +658,7 @@ async fn agent_list_carries_the_option_definition() {
 // ==================== 新建语义：id 从哪来 ====================
 //
 // 「**有名字**时 id 来自地址（使用方给），**没名字**时 id 由 provider 生成」是
-// VDFS 的通用规则（`vdfs_service::entry::id_of` 的注释、`VdfsProvider::write`
+// VDFS 的通用规则（`vdfs_service::entry::id_of` 的注释、写入动作
 // 的「两种目标形态」表）。会话不按名字生 id——
 // 把名字只当标题。2026-09-23 对齐，下面三例把三条契约钉住。
 

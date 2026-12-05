@@ -50,8 +50,8 @@ vi.mock('@/services/agentChanges', () => ({ readAgentChanges: hoisted.readAgentC
 vi.mock('../ModelChatPanel.vue', () => ({
   default: { name: 'ModelChatPanel', template: '<div class="fake-chat" />' },
 }))
-vi.mock('@/components/vdfs/VdfsActions.vue', () => ({
-  default: { name: 'VdfsActions', template: '<div class="fake-actions" />' },
+vi.mock('@/components/adr/AdrActions.vue', () => ({
+  default: { name: 'AdrActions', template: '<div class="fake-actions" />' },
 }))
 
 import { useAgentsStore } from '@/stores/agents'

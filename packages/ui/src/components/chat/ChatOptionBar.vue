@@ -140,7 +140,7 @@ import { routerKey } from 'vue-router'
 import OptionFormDialog from './OptionFormDialog.vue'
 import DirectoryPicker from '@/components/common/DirectoryPicker.vue'
 import { useAgentOptionBar } from '@/composables/useAgentOptionBar'
-import { fieldIcon } from '@/registry/vdfsIcons'
+import { fieldIcon } from '@/registry/adrIcons'
 import { pickPath } from '@/services/nativePick'
 import { getWorkspacePath } from '@/services/home'
 import { useToast } from '@/composables/useToast'
@@ -151,7 +151,7 @@ import {
   type DetailField,
   type DetailOption,
   type DetailPick,
-} from '@/schemas/vdfs'
+} from '@/schemas/adr'
 
 const props = withDefaults(
   defineProps<{

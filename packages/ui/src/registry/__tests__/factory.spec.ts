@@ -1,9 +1,9 @@
 /**
  * 渲染器注册表工厂 —— 机制层的纯逻辑单测（node 环境）
  *
- * 「标识 → 组件 + 兜底」这条机制此前在 `vdfsTypes.ts` 与 `messageTypes.ts`
+ * 「标识 → 组件 + 兜底」这条机制此前在 `adrTypes.ts` 与 `messageTypes.ts`
  * 各实现了一遍，现在只有一份。故直接对它下断言——两域各自的登记/解析行为
- * 由它们自己的 spec 覆盖（`vdfsTypes.spec.ts` / `messageRenderers.spec.ts`）。
+ * 由它们自己的 spec 覆盖（`adrTypes.spec.ts` / `messageRenderers.spec.ts`）。
  *
  * 锁定两件事：
  * 1. 三个动作的语义（register / get / resolve）；

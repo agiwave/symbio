@@ -11,30 +11,30 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { VdfsItem } from '@/schemas/vdfs'
+import type { AdrItem } from '@/schemas/adr'
 
 const hoisted = vi.hoisted(() => ({
   push: vi.fn(),
-  treeVdfs: vi.fn(),
+  treeAdr: vi.fn(),
   requestNewResource: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: hoisted.push }) }))
-vi.mock('@/services/vdfs', () => ({ treeVdfs: hoisted.treeVdfs }))
+vi.mock('@/services/adr', () => ({ treeAdr: hoisted.treeAdr }))
 vi.mock('@/utils/newResource', () => ({ requestNewResource: hoisted.requestNewResource }))
 
 import CommandPalette from '../CommandPalette.vue'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 import { READBACK_REASON } from '@/services/readback'
 import type { PaletteEntry } from '@/utils/palette'
 
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 
-function node(over: Partial<VdfsItem> & { path: string; name: string }): VdfsItem {
-  return { title: over.name, kind: 'dir', status: 'active', access: 'lt', ...over } as VdfsItem
+function node(over: Partial<AdrItem> & { path: string; name: string }): AdrItem {
+  return { title: over.name, kind: 'dir', status: 'active', access: 'lt', ...over } as AdrItem
 }
 
-const CATEGORIES: VdfsItem[] = [
+const CATEGORIES: AdrItem[] = [
   node({
     path: '@vfs/agent',
     name: 'agent',
@@ -59,7 +59,7 @@ const APPEARANCE: PaletteEntry = {
   select: 'appearance',
 }
 
-const ITEMS: VdfsItem[] = [
+const ITEMS: AdrItem[] = [
   ...CATEGORIES,
   node({ path: '@vfs/agent/abc', name: 'abc', title: 'abc 报表' }),
   node({ path: '@vfs/agent/s1', name: 's1', title: '登录问题' }),
@@ -67,16 +67,16 @@ const ITEMS: VdfsItem[] = [
 ]
 
 function arrange(
-  resp: { nodes: VdfsItem[]; truncated?: boolean } = { nodes: ITEMS },
+  resp: { nodes: AdrItem[]; truncated?: boolean } = { nodes: ITEMS },
   props: { commands?: PaletteEntry[] } = {},
 ) {
-  hoisted.treeVdfs.mockResolvedValue({ nodes: resp.nodes, truncated: resp.truncated ?? false })
+  hoisted.treeAdr.mockResolvedValue({ nodes: resp.nodes, truncated: resp.truncated ?? false })
   return mount(CommandPalette, { props: { visible: true, ...props } })
 }
 
 beforeEach(() => {
   hoisted.push.mockClear()
-  hoisted.treeVdfs.mockReset()
+  hoisted.treeAdr.mockReset()
   hoisted.requestNewResource.mockClear()
 })
 
@@ -84,8 +84,8 @@ describe('取清单的时机', () => {
   it('★ 打开取一次：`vdfs/tree` 带面板这个理由与两层深度', async () => {
     arrange()
     await flushPromises()
-    expect(hoisted.treeVdfs).toHaveBeenCalledTimes(1)
-    expect(hoisted.treeVdfs).toHaveBeenCalledWith(
+    expect(hoisted.treeAdr).toHaveBeenCalledTimes(1)
+    expect(hoisted.treeAdr).toHaveBeenCalledWith(
       READBACK_REASON.PALETTE_SEARCH,
       '@vfs',
       { depth: 2 },
@@ -94,10 +94,10 @@ describe('取清单的时机', () => {
   })
 
   it('关着的时候一次都不取（面板不替用户做后台轮询）', async () => {
-    hoisted.treeVdfs.mockResolvedValue({ nodes: [], truncated: false })
+    hoisted.treeAdr.mockResolvedValue({ nodes: [], truncated: false })
     mount(CommandPalette, { props: { visible: false } })
     await flushPromises()
-    expect(hoisted.treeVdfs).not.toHaveBeenCalled()
+    expect(hoisted.treeAdr).not.toHaveBeenCalled()
   })
 
   it('重新打开 ⇒ 再取一次（刚建好的那一项必须能被看见）', async () => {
@@ -106,7 +106,7 @@ describe('取清单的时机', () => {
     await w.setProps({ visible: false })
     await w.setProps({ visible: true })
     await flushPromises()
-    expect(hoisted.treeVdfs).toHaveBeenCalledTimes(2)
+    expect(hoisted.treeAdr).toHaveBeenCalledTimes(2)
   })
 
   it('后端取不到 ⇒ 服务层降级成空清单，面板照常可关（不抛一张坏面板）', async () => {

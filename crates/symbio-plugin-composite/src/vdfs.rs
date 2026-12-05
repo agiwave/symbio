@@ -32,7 +32,7 @@
 //! - **资源树**（`vdfs.list`）：`<根>` 下有哪些**可用**资源域。只有「已挂载**且**
 //!   应答 vdfs 动作」的子插件在里面——`telegram` 没有 VDFS 视图，它不该在资源树里
 //!   占一格；
-//! - **插件注册表**（`vdfs.action{plugins}`）：这个智能体由**哪些插件**组成。它要的
+//! - **插件注册表**（`plugin.list`）：这个智能体由**哪些插件**组成。它要的
 //!   是全集：含没有 VDFS 视图的、含**已停用**的（否则用户看不到自己刚停用的那个，
 //!   也就永远点不回「启用」）。
 //!
@@ -70,10 +70,10 @@ use std::sync::Arc;
 use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::{
     action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, respond_empty,
-    ActionRequest, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
+    ActionRequest, AdrNewType, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
     PluginSimpleRequest, Registry, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
-    VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON,
+    VdfsError, VdfsItem, VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON,
     TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK,
 };
 
@@ -389,7 +389,7 @@ impl CompositeVdfs {
     /// 一处。插件管理插件**不再转发这张通用表单**：它的「添加插件」入口改为插件
     /// 市场页（候选由管理插件 的口径下发），这张声明只服务直接访问容器目录的
     /// 场景。
-    fn install_new_type(&self) -> VdfsNewType {
+    fn install_new_type(&self) -> AdrNewType {
         let options: Vec<DetailOption> = self
             .registry
             .installable()
@@ -400,9 +400,9 @@ impl CompositeVdfs {
                 description: None,
             })
             .collect();
-        let mut t = VdfsNewType::new(PLUGIN_ID_MANAGER, "插件");
+        let mut t = AdrNewType::new(PLUGIN_ID_MANAGER, "插件");
         t.description = Some("从已注册的插件工厂里选一个装进本智能体".to_string());
-        // 落成后是一个**定义驱动的表单**节点（与新建态同一张详情，见 `VdfsNewType`）。
+        // 落成后是一个**定义驱动的表单**节点（与新建态同一张详情，见 `AdrNewType`）。
         t.node_ext = Some(VDFS_EXT_FORM.to_string());
         t.schema = serde_json::to_value(DetailDefinition::form(
             "添加插件",
@@ -481,7 +481,7 @@ impl CompositeVdfs {
     // ==================== 插件注册表（运行期） ====================
     //
     // 注册表的四个动词全部落在**本目录自己**（`path == ""`）上：列
-    // （`vdfs.action{plugins}`）、启停（`vdfs.action{enable|disable}`）、写（= 安装）。
+    // （`plugin.list`）、启停（`plugin.enable` / `plugin.disable`）、写（= 安装）。
     // 卸载落在**插件目录自身**（单段地址上的 `vdfs.delete`）——「删掉这个目录」与
     // 「卸载这个插件」是同一件事。
     //
@@ -494,7 +494,7 @@ impl CompositeVdfs {
     // 重拉当前目录——它本来就会看到新状态。跨窗口同步装配态没有需求，为它接一条
     // 容器级的订阅通道，是给机制加一份没人要的能力。
 
-    /// `vdfs.action{plugins}` —— 列出插件注册表（回包 `data[plugin_registry::PLUGINS_FIELD]`）
+    /// `plugin.list` —— 列出插件注册表（回包 `data[plugin_registry::PLUGINS_FIELD]`）
     fn list_registry(&self) -> PluginInvokeResponse<PluginPayload> {
         let entries = self.registry.entries();
         let total = entries.len();
@@ -506,7 +506,7 @@ impl CompositeVdfs {
         })
     }
 
-    /// `vdfs.action{enable|disable}` —— 启停一个插件（`payload.name` = 插件名）
+    /// `plugin.enable` / `plugin.disable` —— 启停一个插件（`payload.name` = 插件名）
     ///
     /// 名称取自**载荷**而不是路径：这个动作是「对注册表里某一项做点什么」，
     /// 而注册表是本目录上的视图——路径上没有这一项（停用的插件不在资源树里，

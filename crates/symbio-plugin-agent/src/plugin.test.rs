@@ -200,7 +200,7 @@ async fn migrated_agent_routes_stay_retired() {
         ("chat/update_message", "vdfs/write(<aid>/message/<mid>)"),
         (
             "chat/delete_message",
-            "vdfs/action(<aid>/message/<mid>, \"truncate\")",
+            "action(<aid>/message/<mid>, \"agent.truncate\")",
         ),
         (
             "chat/clear_messages",

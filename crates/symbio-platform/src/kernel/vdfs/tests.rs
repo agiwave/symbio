@@ -111,7 +111,7 @@ fn new_type_is_single_dir_scoped_and_omitted_when_absent() {
     );
 
     let dir = VdfsNode::dir("agent", "会话", VdfsAccess::LIST_WRITE_TRAVERSE).with_new_type(Some(
-        VdfsNewType::new("agent", "会话").with_description("新建会话"),
+        AdrNewType::new("agent", "会话").with_description("新建会话"),
     ));
     let v = serde_json::to_value(&dir).unwrap();
     assert_eq!(v["new_type"]["ext"], serde_json::json!("agent"));
@@ -140,7 +140,7 @@ fn new_type_is_single_dir_scoped_and_omitted_when_absent() {
 /// 键集合必须恰好是呈现字段，多一个都说明有非呈现的东西漏回来了。
 #[test]
 fn new_type_is_pure_presentation() {
-    let t = VdfsNewType::new("skill", "技能")
+    let t = AdrNewType::new("skill", "技能")
         .with_description("新建技能")
         .with_node_ext(VDFS_EXT_FORM)
         .with_schema(serde_json::json!({ "binding": "skill" }));
@@ -161,7 +161,7 @@ fn new_type_is_pure_presentation() {
     expected.sort();
     assert_eq!(keys, expected, "新建类型只允许承载呈现字段");
 
-    let back: VdfsNewType = serde_json::from_value(v).unwrap();
+    let back: AdrNewType = serde_json::from_value(v).unwrap();
     assert_eq!(back.node_ext.as_deref(), Some(VDFS_EXT_FORM));
     assert_eq!(back.schema.unwrap()["binding"], serde_json::json!("skill"));
 }

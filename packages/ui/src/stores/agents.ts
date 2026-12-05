@@ -11,7 +11,7 @@
  * ## 状态来自节点，也来自**一条**通道
  *
  * 会话的运行态是**会话节点的属性**（`status` + `attributes.outcome` / `.error`），
- * 随 `<根>/agent/<aid>` 上的变更**带全量节点视图**下发（`data` = `VdfsNode`，
+ * 随 `<根>/agent/<aid>` 上的变更**带全量节点视图**下发（`data` = `AdrNode`，
  * 与 `stat` 同一构造点），消费端零回读就地落定。因此本 store 不订阅任何事件通道、
  * 也不需要「防乱序」缓冲——状态是幂等的全量视图，变更可丢、可重放。
  *
@@ -53,7 +53,7 @@ import {
   type AgentListItem,
   type AgentMetadata
 } from '@/services/agent'
-import { writeVdfs, runAction } from '@/services/vdfs'
+import { writeAdr, runAction } from '@/services/adr'
 // 档位序取自契约层（`AGENT_RISK_LEVELS` 的顺序即「从松到严」）——本 store
 // 只做比较，不重新声明档位。
 import { riskRankOf } from '@/schemas/agent_meta'
@@ -62,13 +62,13 @@ import {
   chimeKindOfOutcome,
   isWorkingStatus,
   agentRuntimeOf,
-  type VdfsItem,
-  type VdfsNode,
-} from '@/schemas/vdfs'
+  type AdrItem,
+  type AdrNode,
+} from '@/schemas/adr'
 import { setLastWorkdir, getLastWorkdir } from '@/services/plugin'
 import { useAgentUiStateStore } from './agentUiState'
-import { publishVdfsChangedLocal } from '@/services/eventBus'
-import { ensureAgentMountDir } from '@/services/vdfsScheme'
+import { publishAdrChangedLocal } from '@/services/eventBus'
+import { ensureAgentMountDir } from '@/services/adrScheme'
 import { playCompletionChime } from '@/services/completionChime'
 import { logger } from '@/utils/logger'
 import { useToast } from '@/composables/useToast'
@@ -165,7 +165,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 声明「当前空间」= 这个会话挂载目录（幂等）。
    *
    * 由工作台在**当前目录自身声明可新建 `ext = agent`** 时调用——判据与
-   * `vdfsScheme.ensureAgentMountDir` 认出根挂载用的是同一个（「能新建会话的
+   * `adrScheme.ensureAgentMountDir` 认出根挂载用的是同一个（「能新建会话的
    * 目录就是会话挂载」），因此这里不需要任何段名字面量。
    *
    * 变化时清空清单并重拉：清单是**空间内**的事实，换了空间旧的就不该继续显示
@@ -793,7 +793,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 就住错了地方，后面发送再对也没用。
    *
    * 「新建」在机制上就是对**目录自身**的一次 `vdfs/write`（见后端
-   * `VdfsProvider::write` 的两种目标形态）：id 是 provider 的私有知识，前端不预先
+   * 写入动作的两种目标形态）：id 是 provider 的私有知识，前端不预先
    * 编造——它只需要知道「建在哪」（`<挂载目录>`），名字由后端给。
    */
   async function createAgent(metadata?: Record<string, unknown>): Promise<string> {
@@ -810,7 +810,7 @@ export const useAgentsStore = defineStore('agents', () => {
     //    **可能就是既有会话**：后端按「一工作区一活跃会话」判断，目标工作区已有
     //    活跃会话时不建第二份，直接交回它的完整地址（`created: false`）。
     const mountDir = agentSpace.value || (await ensureAgentMountDir())
-    const resp = await writeVdfs(
+    const resp = await writeAdr(
       mountDir,
       JSON.stringify({ metadata: meta }),
       { create: true }
@@ -852,7 +852,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 前端模式通知：以同构载荷即时告知其他页面（工作台清单等），不等后端事件往返；
     // 信封没有操作枚举——无载荷变更，其他页面按各自语义回读收敛；
     // 后端事件（`vdfs/write` 落库后广播）随后到达，各订阅方幂等收敛
-    publishVdfsChangedLocal({ path: agentAdr })
+    publishAdrChangedLocal({ path: agentAdr })
 
     return agentAdr
   }
@@ -884,7 +884,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * `node` = 那一项的节点自述（详情页手上就有）。**子会话必须传**：它不在挂载目录的
    * `list` 里，而 `activeWorkdir` / 标题 / 运行态都从清单项取。
    */
-  async function selectAgent(agentAdr: string, node?: VdfsItem | null) {
+  async function selectAgent(agentAdr: string, node?: AdrItem | null) {
     if (!agentAdr || (!agentAdr.includes('/') && !agentAdr.includes('://'))) return
     if (node) {
       const item = agentListItemOf(node)
@@ -964,7 +964,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 前端模式通知：以同构载荷即时告知其他页面（工作台清单等），不等后端事件往返；
     // 信封没有操作枚举——无载荷变更，消费端回读 `NotFound` 即删除；
     // 后端事件随后到达，各订阅方幂等收敛
-    publishVdfsChangedLocal({ path: agentAdr })
+    publishAdrChangedLocal({ path: agentAdr })
   }
 
   /**
@@ -1354,7 +1354,7 @@ export const useAgentsStore = defineStore('agents', () => {
    */
   function applyAgentState(
     agentAdr: string,
-    node: VdfsNode | (AgentListItem & { title?: string }),
+    node: AdrNode | (AgentListItem & { title?: string }),
     touchState = true,
   ): void {
     if (touchState) touchAgentState(agentAdr)

@@ -13,18 +13,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 const hoisted = vi.hoisted(() => ({
-  listVdfs: vi.fn(),
+  listAdr: vi.fn(),
   findMountDirByNewTypeExt: vi.fn(),
   listAgents: vi.fn(),
   readAgentTranscript: vi.fn(),
 }))
 
-vi.mock('@/services/vdfs', () => ({ listVdfs: hoisted.listVdfs }))
+vi.mock('@/services/adr', () => ({ listAdr: hoisted.listAdr }))
 vi.mock('@/services/agent', () => ({
   listAgents: hoisted.listAgents,
   readAgentTranscript: hoisted.readAgentTranscript,
 }))
-vi.mock('@/services/vdfsScheme', () => ({
+vi.mock('@/services/adrScheme', () => ({
   findMountDirByNewTypeExt: hoisted.findMountDirByNewTypeExt,
 }))
 // 连接状态是模块级 ref；引导只读它，故给一个可写对象即可
@@ -50,7 +50,7 @@ function arrange(opts: { models?: number; modelDir?: string | null; firstExchang
   hoisted.findMountDirByNewTypeExt.mockImplementation(async (ext: string) =>
     ext === 'model' ? modelDir : AGENT_DIR,
   )
-  hoisted.listVdfs.mockResolvedValue({
+  hoisted.listAdr.mockResolvedValue({
     path: modelDir ?? '',
     node: { path: modelDir ?? '', name: 'model', title: '模型', kind: 'dir', status: '', access: 'l' },
     items: Array.from({ length: models }, (_, i) => ({
@@ -99,7 +99,7 @@ describe('onboarding 自动弹出（判据是数据，不是「读过没」）',
 
   it('只有停用模型 ⇒ 仍弹，停用配置不能当成可用引擎', async () => {
     arrange({ models: 1 })
-    hoisted.listVdfs.mockResolvedValue({
+    hoisted.listAdr.mockResolvedValue({
       items: [{ path: `${MODEL_DIR}/off`, status: 'disabled' }],
     })
     const s = useOnboardingStore()
@@ -111,10 +111,10 @@ describe('onboarding 自动弹出（判据是数据，不是「读过没」）',
   it('检查完成前跳过引导 ⇒ 晚到的结果不得重新打开', async () => {
     arrange({ models: 0 })
     let release: ((value: { items: unknown[] }) => void) | undefined
-    hoisted.listVdfs.mockReturnValue(new Promise(resolve => { release = resolve }))
+    hoisted.listAdr.mockReturnValue(new Promise(resolve => { release = resolve }))
     const s = useOnboardingStore()
     const opening = s.maybeOpen()
-    await vi.waitFor(() => expect(hoisted.listVdfs).toHaveBeenCalled())
+    await vi.waitFor(() => expect(hoisted.listAdr).toHaveBeenCalled())
     s.dismiss()
     release?.({ items: [] })
     await opening

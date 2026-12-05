@@ -1449,7 +1449,7 @@ async fn read_text(
 ///
 /// 两个段各有归属，都不许在这里写死：
 /// - **根名**归 vdfs 插件（仓级守卫 S-010 禁止它出现在别处），经 `vdfs/root`
-///   取回后当**运行期数据**持有（前端 `schemas/vdfsRoot` 同款做法）；
+///   取回后当**运行期数据**持有（前端 `schemas/adrRoot` 同款做法）；
 /// - **挂载段**是容器的分发键——目录名 = 实例名，故取 `PLUGIN_ID_AGENT`。
 async fn agent_vdfs_addr(
     parent: &Arc<dyn Plugin>,

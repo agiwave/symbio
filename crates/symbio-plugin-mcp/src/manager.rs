@@ -317,7 +317,7 @@ impl McpManager {
     /// - `Ok(result)` 包含 tool count、协议版本、server 名称/版本、instructions
     /// - `Err(e)` 表示失败
     ///
-    /// 连接测试能力：供详情表单的 `test` 动作（`vdfs/action`）复用
+    /// 连接测试能力：供详情表单的 `vdfs.test` 动作复用
     pub async fn test_connection(
         &self,
         name: &str,

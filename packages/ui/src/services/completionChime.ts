@@ -23,7 +23,7 @@
  * 一轮结束只响一次。
  */
 
-import type { CompletionKind } from '@/schemas/vdfs'
+import type { CompletionKind } from '@/schemas/adr'
 import { logger } from '@/utils/logger'
 
 const MODULE_TAG = 'completion-chime'

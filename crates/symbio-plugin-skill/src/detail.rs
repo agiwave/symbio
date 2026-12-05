@@ -141,7 +141,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                 busy_label: Some("保存中…".into()),
                 ..Default::default()
             },
-            // 「导入整包」：VDFS 节点动作 `import`（vdfs/action）——**只在草稿
+            // 「导入整包」：对节点 adr 发 `vdfs.import`——**只在草稿
             // （新建）态**出现：条目名取自包的文件名，落成后无从再导（要换内容
             // 就删掉重导）。它是与「在表单里填」并列的另一条创建路，也是详情页
             // 的一条动作——不是 `new_type` 上的一个字段。
@@ -159,7 +159,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                 busy_label: Some("导入中…".into()),
                 ..Default::default()
             },
-            // 「导出」：VDFS 节点动作 `export`（vdfs/action）→ provider 的
+            // 「导出」：对节点 adr 发 `vdfs.export` → provider 的
             // `export_zip`；与「导入整包」互为逆向
             DetailAction {
                 id: symbio_plugin_api::vdfs_export::ACTION_KEY.into(),

@@ -9,18 +9,18 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  statVdfs: vi.fn(),
+  statAdr: vi.fn(),
   ensureAgentScheme: vi.fn(),
 }))
 
-vi.mock('@/services/vdfs', () => ({
-  statVdfs: mocks.statVdfs,
+vi.mock('@/services/adr', () => ({
+  statAdr: mocks.statAdr,
 }))
 vi.mock('@/services/eventBus', () => ({
-  subscribeVdfsChanged: vi.fn(),
+  subscribeAdrChanged: vi.fn(),
 }))
-vi.mock('@/services/vdfsScheme', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/vdfsScheme')>()),
+vi.mock('@/services/adrScheme', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/adrScheme')>()),
   ensureAgentScheme: mocks.ensureAgentScheme,
 }))
 vi.mock('@/utils/logger', () => ({
@@ -28,7 +28,7 @@ vi.mock('@/utils/logger', () => ({
 }))
 
 import {
-  handleVdfsChange,
+  handleAdrChange,
   registerInboxMount,
   startAgentInboxSync,
   stopAgentInboxSync,
@@ -36,15 +36,15 @@ import {
   inboxSegOf,
   type AgentInboxSink,
 } from '../agentInboxSync'
-import { subscribeVdfsChanged } from '@/services/eventBus'
-import type { VdfsChange, VdfsNode } from '@/schemas/vdfs'
+import { subscribeAdrChanged } from '@/services/eventBus'
+import type { AdrChange, AdrNode } from '@/schemas/adr'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '@/services/readback'
-import { NoAgentForSchemeError } from '@/services/vdfsScheme'
+import { NoAgentForSchemeError } from '@/services/adrScheme'
 import { logger } from '@/utils/logger'
 
 // 订阅接线打桩：捕获 handler 与 resync 回调，测试直接派发变更
-let dispatch: ((c: VdfsChange) => void) | null = null
+let dispatch: ((c: AdrChange) => void) | null = null
 let fireResync: (() => void) | null = null
 let unsubscribes: Array<ReturnType<typeof vi.fn>> = []
 
@@ -57,20 +57,20 @@ function itemFrame(
   iid: string,
   data: Record<string, unknown> | null,
   mount = MOUNT,
-): VdfsChange {
+): AdrChange {
   const c: Record<string, unknown> = { path: `${mount}/${aid}/${SEG}/${iid}` }
   if (data !== null) c.data = data
-  return c as unknown as VdfsChange
+  return c as unknown as AdrChange
 }
 
 /** 入队帧的节点视图（后端 `inbox_item_node`：正文只在 `description` 的预览里） */
-function inboxNode(over: Partial<VdfsNode> & Record<string, unknown>): VdfsNode {
+function inboxNode(over: Partial<AdrNode> & Record<string, unknown>): AdrNode {
   return {
     path: '', name: 'i1', title: '', kind: '', access: 'r', ext: 'message',
     status: 'pending', updated_at: 1000,
     description: '待消费 · 帮我跑一下测试',
     ...over,
-  } as VdfsNode
+  } as AdrNode
 }
 
 /** 会话完整地址（与生产 store 的唯一键同形） */
@@ -106,7 +106,7 @@ function spySink(knownIds?: string[]) {
   return { sink, applied, removed, reloaded, rawAid, reloadRaw }
 }
 
-/** 异步微任务冲尽（等 `void statVdfs()` 的 promise 链落地） */
+/** 异步微任务冲尽（等 `void statAdr()` 的 promise 链落地） */
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await Promise.resolve()
 }
@@ -122,8 +122,8 @@ beforeEach(() => {
     messagesSeg: 'message',
     inboxSeg: SEG,
   })
-  mocks.statVdfs.mockResolvedValue(inboxNode({}))
-  vi.mocked(subscribeVdfsChanged).mockImplementation(((_scope: unknown, handler: (c: VdfsChange) => void, onResync?: () => void) => {
+  mocks.statAdr.mockResolvedValue(inboxNode({}))
+  vi.mocked(subscribeAdrChanged).mockImplementation(((_scope: unknown, handler: (c: AdrChange) => void, onResync?: () => void) => {
     dispatch = handler
     fireResync = onResync ?? null
     const unsubscribe = vi.fn()
@@ -141,7 +141,7 @@ describe('零会话冷启动', () => {
     mocks.ensureAgentScheme.mockRejectedValueOnce(new NoAgentForSchemeError(MOUNT))
     await expect(startAgentInboxSync(spy.sink)).resolves.toBeUndefined()
     expect(logger.error).not.toHaveBeenCalled()
-    expect(subscribeVdfsChanged).not.toHaveBeenCalled()
+    expect(subscribeAdrChanged).not.toHaveBeenCalled()
 
     await startAgentInboxSync(spy.sink)
     dispatch!(itemFrame('s1', 'i1', { name: 'i1', description: '待发送' }))
@@ -156,8 +156,8 @@ describe('订阅生命周期', () => {
     await expect(registerInboxMount(MOUNT)).resolves.toBe(false)
     await expect(registerInboxMount('/root/sub/agent')).resolves.toBe(true)
 
-    expect(subscribeVdfsChanged).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(subscribeVdfsChanged).mock.calls.map(([scope]) => scope)).toEqual([
+    expect(subscribeAdrChanged).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(subscribeAdrChanged).mock.calls.map(([scope]) => scope)).toEqual([
       { prefix: MOUNT },
       { prefix: '/root/sub/agent' },
     ])
@@ -173,7 +173,7 @@ describe('入队帧：带节点视图 ⇒ 加一条「待发送」气泡', () =>
   it('落地键是**会话完整地址**（裸 id 只用于回读寻址）', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
-    mocks.statVdfs.mockResolvedValue(null)
+    mocks.statAdr.mockResolvedValue(null)
 
     dispatch!(itemFrame('s1', 'i1', { name: 'i1', description: '待消费 · x' }))
     dispatch!(itemFrame('s1', 'i1', null))
@@ -190,7 +190,7 @@ describe('入队帧：带节点视图 ⇒ 加一条「待发送」气泡', () =>
 
     expect(spy.applied).toEqual([{ aid: 's1', id: 'i1', label: '待消费 · 帮我跑一下测试' }])
     // 零回读：排队气泡是状态提示，全文由落库后的转写帧给（同一个 id）
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
   })
 
   it('description 缺失 / 为空（纯附件消息）⇒ 退回「待发送」', async () => {
@@ -217,19 +217,19 @@ describe('出队帧：无载荷 ⇒ 回读只分辨删除与否', () => {
   it('条目已不在队列（stat 解析为 null）⇒ 移除', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
-    mocks.statVdfs.mockResolvedValue(null)
+    mocks.statAdr.mockResolvedValue(null)
 
     dispatch!(itemFrame('s1', 'i1', null))
     await settle()
 
-    expect(mocks.statVdfs.mock.calls[0]).toEqual([READBACK_REASON.RESOURCE_SIGNAL, `${MOUNT}/s1/${SEG}/i1`])
+    expect(mocks.statAdr.mock.calls[0]).toEqual([READBACK_REASON.RESOURCE_SIGNAL, `${MOUNT}/s1/${SEG}/i1`])
     expect(spy.removed).toEqual([{ aid: 's1', id: 'i1' }])
   })
 
   it('条目还在（竞态：别的进程同一轮又入了一条）⇒ 不移除', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
-    mocks.statVdfs.mockResolvedValue(inboxNode({ name: 'i1' }))
+    mocks.statAdr.mockResolvedValue(inboxNode({ name: 'i1' }))
 
     dispatch!(itemFrame('s1', 'i1', null))
     await settle()
@@ -240,8 +240,8 @@ describe('出队帧：无载荷 ⇒ 回读只分辨删除与否', () => {
   it('删除回读在飞时同 id 重新入队 ⇒ 旧 null 不得删掉新条目', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
-    let resolveStat!: (node: VdfsNode | null) => void
-    mocks.statVdfs.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
+    let resolveStat!: (node: AdrNode | null) => void
+    mocks.statAdr.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
 
     dispatch!(itemFrame('s1', 'i1', null))
     dispatch!(itemFrame('s1', 'i1', { name: 'i1', description: '待消费 · 重新入队' }))
@@ -255,8 +255,8 @@ describe('出队帧：无载荷 ⇒ 回读只分辨删除与否', () => {
   it('删除回读跨越停止/重启 ⇒ 旧响应不得写入新订阅代际', async () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
-    let resolveStat!: (node: VdfsNode | null) => void
-    mocks.statVdfs.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
+    let resolveStat!: (node: AdrNode | null) => void
+    mocks.statAdr.mockReturnValueOnce(new Promise((resolve) => { resolveStat = resolve }))
 
     dispatch!(itemFrame('s1', 'i1', null))
     await startAgentInboxSync(spy.sink)
@@ -273,20 +273,20 @@ describe('职责边界：地址形状不对不归本模块', () => {
     await startAgentInboxSync(spy.sink)
 
     // 会话节点自身：归 agentNodeSync
-    dispatch!({ path: `${MOUNT}/s1`, data: { status: 'active' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1`, data: { status: 'active' } } as unknown as AdrChange)
     // 集合目录：后端不发这种变更，本模块也不该解释
-    dispatch!({ path: `${MOUNT}/s1/${SEG}`, data: { description: '待消费 · x' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1/${SEG}`, data: { description: '待消费 · x' } } as unknown as AdrChange)
     // 更深层级：集合项恰三段
-    dispatch!({ path: `${MOUNT}/s1/${SEG}/i1/深层`, data: { description: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1/${SEG}/i1/深层`, data: { description: 'x' } } as unknown as AdrChange)
     // 转写段：归 agentTranscriptSync
-    dispatch!({ path: `${MOUNT}/s1/message/m1`, data: { content: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: `${MOUNT}/s1/message/m1`, data: { content: 'x' } } as unknown as AdrChange)
     // 别的挂载（未登记）
-    dispatch!({ path: '/root/other/s1/inbox/i1', data: { description: 'x' } } as unknown as VdfsChange)
+    dispatch!({ path: '/root/other/s1/inbox/i1', data: { description: 'x' } } as unknown as AdrChange)
     await settle()
 
     expect(spy.applied).toEqual([])
     expect(spy.removed).toEqual([])
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
   })
 
   it('登记了子智能体空间的挂载目录后，其下的收件箱变更也被认', async () => {
@@ -379,9 +379,9 @@ describe('作用域与 resync', () => {
 })
 
 describe('单订阅', () => {
-  it('handleVdfsChange 在未启动时是空操作（没有 sink 可落地）', async () => {
-    expect(() => handleVdfsChange(itemFrame('s1', 'i1', { name: 'i1' }))).not.toThrow()
-    expect(mocks.statVdfs).not.toHaveBeenCalled()
+  it('handleAdrChange 在未启动时是空操作（没有 sink 可落地）', async () => {
+    expect(() => handleAdrChange(itemFrame('s1', 'i1', { name: 'i1' }))).not.toThrow()
+    expect(mocks.statAdr).not.toHaveBeenCalled()
   })
 
   it('重复启动不叠监听器（进程内天然单订阅）', async () => {
@@ -391,6 +391,6 @@ describe('单订阅', () => {
 
     // 桩按实现各返回一个 unsubscribe；这里只断言 start 被调用次数对应的订阅数
     // 由模块内部的 stop→subscribe 保证，外层可见证据是 handler 只有一个
-    expect(vi.mocked(subscribeVdfsChanged).mock.calls.length).toBeGreaterThan(0)
+    expect(vi.mocked(subscribeAdrChanged).mock.calls.length).toBeGreaterThan(0)
   })
 })

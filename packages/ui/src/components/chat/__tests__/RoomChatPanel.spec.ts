@@ -9,20 +9,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 const hoisted = vi.hoisted(() => ({
-  readVdfs: vi.fn(),
+  readAdr: vi.fn(),
   sendMessage: vi.fn(),
   joinRoom: vi.fn(),
   leaveRoom: vi.fn(),
   updateRoom: vi.fn(),
-  subscribeVdfsChanged: vi.fn(),
+  subscribeAdrChanged: vi.fn(),
   unsubscribe: vi.fn(),
   showToast: vi.fn(),
   changeHandler: null as null | (() => void),
   resyncHandler: null as null | (() => void),
 }))
 
-vi.mock('@/services/vdfs', () => ({
-  readVdfs: hoisted.readVdfs,
+vi.mock('@/services/adr', () => ({
+  readAdr: hoisted.readAdr,
 }))
 vi.mock('@/services/chatActions', () => ({
   sendMessage: hoisted.sendMessage,
@@ -30,14 +30,14 @@ vi.mock('@/services/chatActions', () => ({
   leaveRoom: hoisted.leaveRoom,
   updateRoom: hoisted.updateRoom,
 }))
-vi.mock('@/services/eventBus', () => ({ subscribeVdfsChanged: hoisted.subscribeVdfsChanged }))
+vi.mock('@/services/eventBus', () => ({ subscribeAdrChanged: hoisted.subscribeAdrChanged }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ showToast: hoisted.showToast }),
 }))
 
 import RoomChatPanel from '../RoomChatPanel.vue'
 import ChatInputArea from '../ChatInputArea.vue'
-import type { VdfsItem } from '@/schemas/vdfs'
+import type { AdrItem } from '@/schemas/adr'
 
 const PERSON_LOCAL = '@vfs/person/local'
 const AGENT_ASSISTANT = '@vfs/agent/assistant'
@@ -95,7 +95,7 @@ const roomItem = {
   status: '',
   access: 'rw',
   ext: 'room',
-} as unknown as VdfsItem
+} as unknown as AdrItem
 
 let wrapper: VueWrapper | null = null
 
@@ -109,14 +109,14 @@ beforeEach(() => {
   hoisted.changeHandler = null
   hoisted.resyncHandler = null
   hoisted.unsubscribe.mockReset()
-  hoisted.subscribeVdfsChanged.mockReset()
-  hoisted.subscribeVdfsChanged.mockImplementation((_scope, change, resync) => {
+  hoisted.subscribeAdrChanged.mockReset()
+  hoisted.subscribeAdrChanged.mockImplementation((_scope, change, resync) => {
     hoisted.changeHandler = change
     hoisted.resyncHandler = resync
     return hoisted.unsubscribe
   })
-  hoisted.readVdfs.mockReset()
-  hoisted.readVdfs.mockImplementation(async (_reason: string, path: string) =>
+  hoisted.readAdr.mockReset()
+  hoisted.readAdr.mockImplementation(async (_reason: string, path: string) =>
     path === '@vfs/chat/r1'
       ? { text: JSON.stringify(workspace), binary: false, size: 1 }
       : null,
@@ -136,7 +136,7 @@ afterEach(() => {
 describe('RoomChatPanel 读取与呈现', () => {
   it('按房间地址读一次（一份载荷铺满面板），消息按 seq 排序', async () => {
     const w = await bench()
-    expect(hoisted.readVdfs).toHaveBeenCalledWith(expect.anything(), '@vfs/chat/r1')
+    expect(hoisted.readAdr).toHaveBeenCalledWith(expect.anything(), '@vfs/chat/r1')
     expect(w.findAll('.message-text').map((node) => node.text())).toEqual(['第一条', '第二条'])
     expect(w.get('.room-name').text()).toBe('房间一')
     expect(w.get('.room-members').text()).toBe('2 位成员')
@@ -155,7 +155,7 @@ describe('RoomChatPanel 读取与呈现', () => {
   })
 
   it('引用与 @ 在消息气泡里可见，且 @ 用成员展示名', async () => {
-    hoisted.readVdfs.mockResolvedValue({
+    hoisted.readAdr.mockResolvedValue({
       text: JSON.stringify({
         ...workspace,
         messages: [
@@ -181,7 +181,7 @@ describe('RoomChatPanel 读取与呈现', () => {
   })
 
   it('只有自己一个成员时，空态给出邀请入口而不是「先打个招呼」', async () => {
-    hoisted.readVdfs.mockResolvedValue({
+    hoisted.readAdr.mockResolvedValue({
       text: JSON.stringify({ ...workspace, members: [workspace.members[0]], messages: [] }),
       binary: false,
       size: 1,
@@ -193,7 +193,7 @@ describe('RoomChatPanel 读取与呈现', () => {
   })
 
   it('self_principal_adr 为空时显示加载失败，不把消息静默归到错误一侧', async () => {
-    hoisted.readVdfs.mockResolvedValue({
+    hoisted.readAdr.mockResolvedValue({
       text: JSON.stringify({ ...workspace, self_principal_adr: '' }),
       binary: false,
       size: 1,
@@ -206,7 +206,7 @@ describe('RoomChatPanel 读取与呈现', () => {
 
   it('订阅房间地址的变更：别处来的新消息不必刷新页面', async () => {
     const w = await bench()
-    expect(hoisted.subscribeVdfsChanged).toHaveBeenCalledWith(
+    expect(hoisted.subscribeAdrChanged).toHaveBeenCalledWith(
       { prefix: '@vfs/chat/r1' },
       expect.any(Function),
       expect.any(Function),
@@ -218,7 +218,7 @@ describe('RoomChatPanel 读取与呈现', () => {
         { id: 'm3', seq: 3, principal: other, text: '第三条', created_at: 1700000003000 },
       ],
     }
-    hoisted.readVdfs.mockResolvedValue({ text: JSON.stringify(next), binary: false, size: 1 })
+    hoisted.readAdr.mockResolvedValue({ text: JSON.stringify(next), binary: false, size: 1 })
     hoisted.changeHandler?.()
     // 变更不会立刻重读：面板把短时间内到达的多条变更合并成一次读（防抖 60ms），
     // 等过这段时间再断言，否则测的是「还没读」。
@@ -232,10 +232,10 @@ describe('RoomChatPanel 读取与呈现', () => {
   })
 
   it('读取失败给出原因与重试，而不是空房间', async () => {
-    hoisted.readVdfs.mockResolvedValue(null)
+    hoisted.readAdr.mockResolvedValue(null)
     const w = await bench()
     expect(w.get('.load-error-title').text()).toBe('加载群聊失败')
-    hoisted.readVdfs.mockImplementation(async () => ({
+    hoisted.readAdr.mockImplementation(async () => ({
       text: JSON.stringify(workspace),
       binary: false,
       size: 1,
@@ -260,7 +260,7 @@ describe('RoomChatPanel 发送', () => {
       images: [],
     })
     expect((w.get('textarea').element as HTMLTextAreaElement).value).toBe('')
-    expect(hoisted.readVdfs).toHaveBeenCalledTimes(2)
+    expect(hoisted.readAdr).toHaveBeenCalledTimes(2)
   })
 
   it('不引用消息也能直接从输入区 @ 成员', async () => {
@@ -369,7 +369,7 @@ describe('RoomChatPanel 发送', () => {
         },
       ],
     }
-    hoisted.readVdfs.mockImplementation(async (_reason: string, path: string) => {
+    hoisted.readAdr.mockImplementation(async (_reason: string, path: string) => {
       if (path === '@vfs/chat/r1') {
         return { text: JSON.stringify(withImage), binary: false, size: 1 }
       }
@@ -386,7 +386,7 @@ describe('RoomChatPanel 发送', () => {
     expect(image.attributes('alt')).toBe('猫.png')
     // 同一张图只读一次（重读工作区换的是引用对象，不是同一张图）
     expect(
-      hoisted.readVdfs.mock.calls.filter((call) => String(call[1]).includes('/attachments/')),
+      hoisted.readAdr.mock.calls.filter((call) => String(call[1]).includes('/attachments/')),
     ).toHaveLength(1)
   })
 

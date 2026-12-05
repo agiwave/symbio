@@ -150,7 +150,7 @@ impl super::manager::McpManager {
     /// - 仍会建立/复用 HTTP agent（与正常调用一致）
     /// - 返回 `TestConnectionResult`（含 tool count + 协议版本 + server 名称/版本/instructions）
     ///
-    /// 连接测试能力：供详情表单的 `test` 动作（`vdfs/action`）复用
+    /// 连接测试能力：供详情表单的 `vdfs.test` 动作复用
     pub async fn test_connection_http(
         &self,
         name: &str,

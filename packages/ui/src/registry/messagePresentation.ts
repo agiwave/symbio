@@ -323,7 +323,7 @@ export function messageStatusTag(f: MessageFacets): string {
   return presentationOf(f.type).statusTag?.(f) ?? ''
 }
 
-/** 状态标签的色调类（`VdfsCard` 风格的语义色） */
+/** 状态标签的色调类（`AdrCard` 风格的语义色） */
 export type MessageStatusTone = 'warn' | 'sub' | 'err' | 'run'
 
 /**

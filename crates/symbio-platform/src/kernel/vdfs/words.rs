@@ -26,7 +26,7 @@ pub const VDFS_STATUS_UNKNOWN: &str = "unknown";
 ///
 /// 与 [`VDFS_STATUS_ACTIVE`]（就绪，一个**真实**状态）不同，本值表示**不适用**：
 /// 静态资源（如设置分区）本来就没有「运行中 / 就绪」可言，给它画一个状态点
-/// 只是噪音。列表据此**不渲染状态点**（见 `../../../../../docs/003-design/010-VDFS前端页面规范.md` §4.2）。
+/// 只是噪音。列表据此**不渲染状态点**（见 `../../../../../docs/003-design/010-ADR前端页面规范.md` §4.2）。
 ///
 /// 缺省仍是 `active`（见 `node.rs` 的 `default_status`）：只有**显式**声明本值的节点才会
 /// 失去状态点，因此这是「声明出来的无状态」，不是「忘了填」。
@@ -47,16 +47,16 @@ pub const VDFS_KIND_FILE: &str = "file";
 /// 定义驱动表单（呈现描述放 `node.schema`）
 pub const VDFS_EXT_FORM: &str = "form";
 /// 纯文本编辑器
-#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/vdfs.ts（Rust 侧无调用点））
+#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/adr.ts（Rust 侧无调用点））
 pub const VDFS_EXT_TEXT: &str = "text";
 /// JSON 编辑器
-#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/vdfs.ts（Rust 侧无调用点））
+#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/adr.ts（Rust 侧无调用点））
 pub const VDFS_EXT_JSON: &str = "json";
 /// Markdown 编辑器
-#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/vdfs.ts（Rust 侧无调用点））
+#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/adr.ts（Rust 侧无调用点））
 pub const VDFS_EXT_MARKDOWN: &str = "md";
 /// 文件树（目录节点的默认呈现）
-#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/vdfs.ts（Rust 侧无调用点））
+#[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/adr.ts（Rust 侧无调用点））
 pub const VDFS_EXT_DIR: &str = "dir";
 /// 整包（zip）——**导入**用扩展名：内容是一整个资源目录的压缩包
 pub const VDFS_EXT_ZIP: &str = "zip";

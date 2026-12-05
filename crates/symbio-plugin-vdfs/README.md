@@ -32,9 +32,9 @@ impl: done
 ## 两条链路，同一批 provider
 
 前端与 LLM 消费**同一批**注册的挂载 provider，因此不存在「前端支持而 LLM 不支持」的资源；
-差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。工具集是操作的**子集**：
-递归 `tree` 只保留宿主协议供命令面板等组合查询使用；`watch` / `unwatch` / `action` 不经 LLM 工具暴露，
-实时订阅归宿主前端，动作由详情 `actions` 声明后按需触发。
+差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。工具集是动作的**子集**：
+递归 `tree` 只保留宿主协议供命令面板等组合查询使用；`watch` / `unwatch` 不经 LLM 工具暴露，
+实时订阅归宿主前端，其它动作由详情 `actions` 声明后按需触发。
 
 **操作与工具清单以 [docs/004-ref/006-当前事实表.md](../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表") §3 为准**（动作闭集是
 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`；工具集完整性由 `tools/mod.rs` 的
@@ -79,7 +79,7 @@ impl: done
 ## 关联
 
 - 机制规范：[VDFS 规范](../../docs/003-design/009-VDFS规范.md "DE-009")
-- 前端页面规范：[VDFS 前端页面规范](../../docs/003-design/010-VDFS前端页面规范.md "DE-010")
+- 前端页面规范：[ADR 前端页面规范](../../docs/003-design/010-ADR前端页面规范.md "DE-010")
 - 纯接口（域类型 + 路径词法 + 错误）：`symbio_platform::kernel::vdfs`
 - 动作调用与错误转换：`symbio_platform::sdk::vdfs::action`
 - 变更订阅与广播：`symbio_platform::sdk::vdfs::changes`

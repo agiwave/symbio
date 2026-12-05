@@ -182,7 +182,7 @@ import {
   isUnsettledNodeStatus,
 } from '@/schemas/chat_node'
 import type { ImageAttachment } from '@/types'
-import type { DetailDefinition } from '@/schemas/vdfs'
+import type { DetailDefinition } from '@/schemas/adr'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
 import { logger } from '@/utils/logger'
 import { useHotkeys } from '@/composables/useHotkeys'

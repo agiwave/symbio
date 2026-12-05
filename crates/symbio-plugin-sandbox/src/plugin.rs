@@ -24,9 +24,9 @@ use symbio_plugin_api::{
     PluginInvokeResponse,
 };
 use symbio_plugin_api::{
-    CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload, SandboxFace,
-    VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
-    VdfsNewType, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX,
+    AdrNewType, CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload,
+    SandboxFace, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX,
     VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
@@ -716,7 +716,7 @@ impl SandboxPlugin {
                 if path.trim_matches('/').is_empty() {
                     return respond(
                         &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            VdfsNewType::new(PLUGIN_ID_SANDBOX, LABEL)
+                            AdrNewType::new(PLUGIN_ID_SANDBOX, LABEL)
                                 .with_description("新建沙箱档案（内置档只读，可复制后修改）")
                                 .with_node_ext(VDFS_EXT_FORM)
                                 .with_schema(detail_definition()),
@@ -842,7 +842,7 @@ impl SandboxPlugin {
                 respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: format!("已创建沙箱「{}」", cfg.name),
-                    data: Some(serde_json::json!({ "id": new_id })),
+                    data: Some(serde_json::json!({ "adr": sandbox_adr(&new_id) })),
                 })
             }
             Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),

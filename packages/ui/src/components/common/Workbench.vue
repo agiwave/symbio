@@ -17,7 +17,7 @@
   侧栏的 `.nav-btn` / `.nav-count` 是**全局**样式
   （styles/controls.css）：`rail-header` 插槽内容属宿主作用域，只有全局类才能命中。
 
-  VDFS 的三栏页面 = VdfsWorkbench 控件（components/vdfs）+ useVdfs 数据逻辑
+  VDFS 的三栏页面 = AdrWorkbench 控件（components/adr）+ useAdr 数据逻辑
   （绑定数据地址，自取左栏/中栏/详情）。规范：docs/003-design/009-VDFS规范.md。
 
   **列表为空且右栏正铺着新建详情**时中栏整栏收起（判据见 `showList`）。
@@ -81,7 +81,7 @@
            「暂无子目录 / 新建第一个 X」的假空态，用户以为资源没了。骨架必须
            抢在空态前面（此前 v-if 判空在前，#empty 恒存在 ⇒ 骨架分支不可达）。 -->
       <div v-if="!hasListContent && loading" class="list-skeleton" aria-busy="true">
-        <VdfsCardSkeleton v-for="i in SKELETON_COUNT" :key="i" :title-width="skeletonTitleWidth(i)" />
+        <AdrCardSkeleton v-for="i in SKELETON_COUNT" :key="i" :title-width="skeletonTitleWidth(i)" />
       </div>
       <div v-else-if="!hasListContent && $slots.empty" class="empty-state">
         <slot name="empty" />
@@ -99,7 +99,7 @@
 import type { Component } from 'vue'
 import { computed } from 'vue'
 import { vOverlayScrollbar } from '@/directives/overlayScrollbar'
-import VdfsCardSkeleton from './VdfsCardSkeleton.vue'
+import AdrCardSkeleton from './AdrCardSkeleton.vue'
 
 /**
  * 骨架卡的数量与宽度变化。
@@ -115,7 +115,7 @@ const skeletonTitleWidth = (i: number): string => SKELETON_WIDTHS[(i - 1) % SKEL
 /**
  * 侧栏导航项（宿主与容器之间的纯 UI 契约）。
  *
- * 它是**呈现投影**而非协议形状：由数据层（如 useVdfs 的 navItems）产出，
+ * 它是**呈现投影**而非协议形状：由数据层（如 useAdr 的 navItems）产出，
  * 容器只负责画。`icon` 是已解析的组件（图标映射属 registry 的纯 UI 映射）。
  */
 export interface WorkbenchRailItem {
@@ -183,7 +183,7 @@ const props = withDefaults(
  * **非草稿的空目录**（用户在看已有条目或在浏览目录，那句「此目录为空」
  * 「该目录由系统管理」是他此刻唯一的解释）。
  *
- * ⚠️ 别改回「宿主没提供 `empty` 插槽才收起」：`VdfsWorkbench` **无条件**声明该
+ * ⚠️ 别改回「宿主没提供 `empty` 插槽才收起」：`AdrWorkbench` **无条件**声明该
  * 插槽（空态文案是它的正常内容），那条判据在本项目**恒为假**、收起永不发生。
  * 该不该让位取决于右栏是不是那张新建详情，与宿主声明了哪些插槽无关。
  */

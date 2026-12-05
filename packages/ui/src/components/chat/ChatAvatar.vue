@@ -7,7 +7,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { readVdfs } from '@/services/vdfs'
+import { readAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
 
 const props = defineProps<{ title: string; avatarRef?: string | null }>()
@@ -22,7 +22,7 @@ watch(
     src.value = ''
     if (!addr) return
     try {
-      const content = await readVdfs(READBACK_REASON.VDFS_BROWSER, addr)
+      const content = await readAdr(READBACK_REASON.VDFS_BROWSER, addr)
       if (version !== loadVersion || !content?.b64) return
       src.value = `data:${content.mime || 'image/png'};base64,${content.b64}`
     } catch {

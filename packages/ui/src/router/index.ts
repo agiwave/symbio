@@ -1,11 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import MainLayout from '../views/MainLayout.vue'
-import VdfsView, {
+import AdrView, {
   UNKNOWN_ROUTE_FLAG,
   UNKNOWN_ROUTE_QUERY,
-} from '../views/VdfsView.vue'
-import { ensureAgentMountDir } from '../services/vdfsScheme'
-import { VDFS_HOME_PATH, vdfsBrowserPathOf } from '../schemas/vdfsAddress'
+} from '../views/AdrView.vue'
+import { ensureAgentMountDir } from '../services/adrScheme'
+import { VDFS_HOME_PATH, adrBrowserPathOf } from '../schemas/adrAddress'
 import { logger } from '../utils/logger'
 
 const MODULE_TAG = 'router'
@@ -52,8 +52,8 @@ function isPackagedEntryPath(path: string): boolean {
 async function coldStartPath(): Promise<string> {
   try {
     // 挂载目录是**数据地址**（`<根>/agent`），浏览器地址换算只有
-    // `vdfsBrowserPathOf` 一处实现——这里曾自己按段裁根锚点，那是第二份实现。
-    return vdfsBrowserPathOf(await ensureAgentMountDir())
+    // `adrBrowserPathOf` 一处实现——这里曾自己按段裁根锚点，那是第二份实现。
+    return adrBrowserPathOf(await ensureAgentMountDir())
   } catch (e) {
     logger.info(MODULE_TAG, 'cold start: agent mount unresolved, falling back to /vdfs', e)
     return VDFS_HOME_PATH
@@ -69,14 +69,14 @@ const router = createRouter({
       children: [
         // 首页的**落点**（会话目录，解析失败退资源根）由 `beforeEach` 决定
         // （见 `coldStartPath`）——此处留空路径，由守卫 replace 过去。
-        { path: '', component: VdfsView, name: 'home' },
+        { path: '', component: AdrView, name: 'home' },
         // 首页 = `<根>` 目录本身；`/vdfs/<dir…>` = `<根>/<dir…>` 地址页
-        // （push 出来的，如会话内部）。两者都是同一个 VdfsView：它把浏览器地址
+        // （push 出来的，如会话内部）。两者都是同一个 AdrView：它把浏览器地址
         // 换算成**数据地址**（`<根>` / `<根>/<dir…>`）绑定给唯一的三栏控件
-        // VdfsWorkbench——数据地址与浏览器地址是两个概念，路由只做承载。
+        // AdrWorkbench——数据地址与浏览器地址是两个概念，路由只做承载。
         // :dir 可选 = `<根>` 之下的相对路径（可多级，如 /vdfs/agent/<id>/workdir），
         // 深链与「浏览内部」push 出来的地址页都由本路由承接。
-        { path: 'vdfs/:dir(.*)*', name: 'vdfs', component: VdfsView },
+        { path: 'vdfs/:dir(.*)*', name: 'vdfs', component: AdrView },
         // 旧地址（`entities/:types` / `model-providers` / `mcp` / `skill` / `agent` / `settings`）
         // 的兼容 redirect 已删：本仓未发布，那些地址只存在于开发机的书签里（`SP-003 §6`：
         // 不为既有数据留兼容）。它们今天落到下面的兜底——回首页，由守卫接手落点——

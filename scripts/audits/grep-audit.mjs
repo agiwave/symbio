@@ -332,7 +332,7 @@ console.log()
 // 全仓唯一的字面量）。历史上它曾以 `.vdfs` 的形态蔓延到全系统——前端路径代数、
 // 提示词地址、十几份文档——导致「改个挂载名」变成全仓手术。现机制已收口：
 // 后端插件经 `AddrRootDecl` 静态声明、父地址经上下文传递（`VDFS_PARENT_ADDR`）、
-// 前端启动期经 `vdfs/root` 拿根地址当运行期数据（`schemas/vdfsRoot`）。
+// 前端启动期经 `vdfs.root` 拿根地址当运行期数据（`schemas/adrRoot`）。
 // 本规则把收口**钉死**：插件之外再出现根名字面量即违规。
 //
 // 判据（按 token 匹配，宁可误报到注释也不放过地址字面量）：
@@ -434,7 +434,7 @@ for (const file of s010Files) {
     if (WAIVER_S010_RE.test(l) || (i > 0 && WAIVER_S010_RE.test(lines[i - 1]))) return
     err(
       `${disp(file)}:${i + 1}  出现 vdfs 挂载根名字面量；根名只归 vdfs 插件` +
-        `（crates/symbio-plugin-vdfs/src/fs.rs），消费方用运行期数据（后端 VDFS_PARENT_ADDR / 前端 vdfsRoot 锚点）`,
+        `（crates/symbio-plugin-vdfs/src/fs.rs），消费方用运行期数据（后端 VDFS_PARENT_ADDR / 前端 adrRoot 锚点）`,
     )
     s010++
   })

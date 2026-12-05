@@ -27,13 +27,13 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { listVdfs } from '@/services/vdfs'
+import { listAdr } from '@/services/adr'
 import { listAgents } from '@/services/agent'
-import { subscribeVdfsChanged } from '@/services/eventBus'
+import { subscribeAdrChanged } from '@/services/eventBus'
 import { READBACK_REASON } from '@/services/readback'
-import { findMountDirByNewTypeExt } from '@/services/vdfsScheme'
+import { findMountDirByNewTypeExt } from '@/services/adrScheme'
 import { locationError } from '@/services/systemLocation'
-import { VDFS_EXT_MODEL, VDFS_EXT_AGENT, VDFS_STATUS_ACTIVE } from '@/schemas/vdfs'
+import { VDFS_EXT_MODEL, VDFS_EXT_AGENT, VDFS_STATUS_ACTIVE } from '@/schemas/adr'
 import { logger } from '@/utils/logger'
 
 const STORAGE_KEY = 'symbio.onboarding'
@@ -97,7 +97,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
       const dir = await findMountDirByNewTypeExt(VDFS_EXT_MODEL)
       modelDir.value = dir
       if (dir) {
-        const resp = await listVdfs(READBACK_REASON.GUIDE, dir)
+        const resp = await listAdr(READBACK_REASON.GUIDE, dir)
         modelReady.value = (resp.items ?? []).some((item) => item.status === VDFS_STATUS_ACTIVE)
       } else {
         modelReady.value = false
@@ -143,7 +143,7 @@ export const useOnboardingStore = defineStore('onboarding', () => {
     if (stopWatching) return
     // 监听整棵资源树（模型目录的挂载点由数据认出，这里不硬编码），任何变更都
     // 重新判一次；只在「等待中 + 模型就绪 + 未读」时才重开面板。
-    stopWatching = subscribeVdfsChanged({ prefix: '' }, () => {
+    stopWatching = subscribeAdrChanged({ prefix: '' }, () => {
       // 面板正开着就不用重开；已读 / 不在等待中也不打扰
       if (!awaitingModel.value || dismissed.value || open.value) return
       void refresh().then(() => {

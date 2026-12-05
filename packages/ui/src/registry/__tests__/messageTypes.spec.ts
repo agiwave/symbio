@@ -40,7 +40,7 @@ import {
   type ChatNode,
   type NodeKind,
 } from '@/schemas/chat_node'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 import {
   DEEP_COLLAPSE_LEVEL,
   MESSAGE_ROLE_LABELS,
@@ -87,7 +87,7 @@ import {
 } from '../messageTypes'
 
 // 主体命名空间从运行期根锚点取；本文件用路径形态根（与其它前端单测同款）。
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 
 /** 构造 facets：只写关心的字段，其余取「普通助手正文」缺省 */
 function facets(partial: Partial<MessageFacets> = {}): MessageFacets {

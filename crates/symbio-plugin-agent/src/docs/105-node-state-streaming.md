@@ -9,7 +9,7 @@ impl: done
 
 # 节点状态流（Node-State Streaming）—— 实时面即节点状态
 
-> 前置阅读：[VDFS 前端页面规范](../../../../docs/003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范")（机制规范）、
+> 前置阅读：[ADR 前端页面规范](../../../../docs/003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范")（机制规范）、
 > [会话消息的 VDFS 化 —— 转写即列表，流式即追加](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")（转写即列表）、
 > 环的形状与收口点见 `crates/symbio-providers/src/orchestrator/mod.rs`（会话主循环的现行 owner）。
 >
@@ -498,7 +498,7 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
  因为每条变更都指向一个明确的 `path`。因此**不需要第二种通道**。判断「本轮 /
  子会话结束」看会话节点的 `status`（不再有 `Status idle` 帧可等），**不是**根 Turn
  的终态（一轮里它会多次定格）。旧事件频道（`kind = "agent"`）已整体废除——前端
- （`stores/agentNodeSync.ts` / `composables/useVdfs.ts`）、CLI（`apps/cli/src/client.rs`）
+ （`stores/agentNodeSync.ts` / `composables/useAdr.ts`）、CLI（`apps/cli/src/client.rs`）
  与子智能体转播（`agent/host/subagent.rs`）三处消费者都订同一条 `EVENT_BUS_KIND_VDFS` 变更。
 11. **ToolCall 的 `streaming` 覆盖执行窗口**：`finalize_assistant_turn` 不得提前定格；
  每个 ToolCall 都必须以终态收场（未执行者收口为 `Completed` +
@@ -533,7 +533,7 @@ ToolCall 合成占位 tool 结果而**始终合法**——于是「模型看得�
  "没收到终态"就地把节点猜成 `completed`——服务端可能定稿成 `aborted` / `failed`，
  猜错就是"把半截谎报成正常结束"。
 21. **状态词表前后端逐字同源**：后端 `NodeStatus::as_str` 产出的每一个词，
- 前端 `schemas/vdfs.ts` / `registry/messageTypes` 都必须登记。漏一个的代价不是
+ 前端 `schemas/adr.ts` / `registry/messageTypes` 都必须登记。漏一个的代价不是
  "少显示一个标签"，而是**整条状态被静默丢弃**（消费端的未知分支），节点以"无状态"
  落进 store，被缺省兜底成 `completed`——终态被谎报。故未知状态词一律 `logger.warn`
  留痕，且新增状态词时两侧一起改。

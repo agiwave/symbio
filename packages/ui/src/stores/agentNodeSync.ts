@@ -40,14 +40,14 @@
  *   `vdfs` 频道）→ 此处收敛（跨窗口一致的唯一事实源）。对会话节点而言变更只有
  *   `path` + 载荷两个有意义的字段，所以有视图就落定、没视图就回读 + 防抖重拉。
  * - **前端模式**（乐观更新）：store 的 `createAgent` / `deleteAgent` 已直接改
- *   本地 list，并经 `publishVdfsChangedLocal` 以同构载荷即时通知其他页面，
+ *   本地 list，并经 `publishAdrChangedLocal` 以同构载荷即时通知其他页面，
  *   不等事件往返；后端事件随后幂等收敛。
  */
 
-import { subscribeVdfsChanged } from '@/services/eventBus'
-import { ensureAgentMountDir } from '@/services/vdfsScheme'
-import type { VdfsNode } from '@/schemas/vdfs'
-import { statVdfs } from '@/services/vdfs'
+import { subscribeAdrChanged } from '@/services/eventBus'
+import { ensureAgentMountDir } from '@/services/adrScheme'
+import type { AdrNode } from '@/schemas/adr'
+import { statAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
 import { logger } from '@/utils/logger'
 
@@ -58,7 +58,7 @@ export interface AgentNodeSink {
   /** 本地即时移除（回读 `NotFound` 的落地口） */
   removeAgentLocal(id: string): void
   /** 会话节点状态迁移（运行态帧随 `data` 带全量节点视图，零回读） */
-  applyAgentState(id: string, node: VdfsNode): void
+  applyAgentState(id: string, node: AdrNode): void
 }
 
 /**
@@ -124,7 +124,7 @@ function attachMount(mountDir: string, sink: AgentNodeSink): void {
 
 /** 为一个挂载目录挂订阅（每个目录一份：前缀不同，登记也不同） */
 function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
-  return subscribeVdfsChanged(
+  return subscribeAdrChanged(
     { prefix: mountDir, directChildren: true },
     (change) => {
       // 会话身份就是**完整地址**（store 的唯一键），不从末段提取裸 id。
@@ -141,10 +141,10 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
       const generation = (_readGenerations.get(change.path) ?? 0) + 1
       _readGenerations.set(change.path, generation)
       if (view != null && typeof view === 'object') {
-        sink.applyAgentState(agentAdr, view as VdfsNode)
+        sink.applyAgentState(agentAdr, view as AdrNode)
         return
       }
-      void statVdfs(READBACK_REASON.RESOURCE_SIGNAL, change.path)
+      void statAdr(READBACK_REASON.RESOURCE_SIGNAL, change.path)
         .then((node) => {
           if (_readGenerations.get(change.path) !== generation) return
           if (node) sink.applyAgentState(agentAdr, node)

@@ -8,11 +8,11 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 use symbio_plugin_api::{
     action_call, payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty,
-    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, DetailAction,
-    DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
-    VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode,
-    VdfsResult, VDFS_SINK,
+    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, AdrNewType,
+    DetailAction, DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
+    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VDFS_SINK,
 };
 
 use crate::actions;
@@ -829,7 +829,7 @@ impl ChatPlugin {
             // provider 自动生成，之后随时能在头部重命名。摆一张只问名字的草稿页，
             // 只是把「起名」这一步挡在使用之前。
             node.new_type = Some(Box::new(
-                VdfsNewType::new("chat-room", "群聊")
+                AdrNewType::new("chat-room", "群聊")
                     .with_description("点一下即可建好，标题自动生成，之后可随时重命名")
                     .with_icon(ICON_CHAT)
                     .with_direct(),

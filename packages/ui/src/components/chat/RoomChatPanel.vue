@@ -80,9 +80,9 @@
         </button>
         <!-- 动作区 = 节点自述的动作（进入下一级 / 删除），与前面「作用于本页」的
              小图标按钮用一道分隔线分开：它是本页唯一的**导航**出口。
-             分隔线挂在这一层 div 上，不能传给 VdfsActions（多根片段，class 无处合并）。 -->
+             分隔线挂在这一层 div 上，不能传给 AdrActions（多根片段，class 无处合并）。 -->
         <div v-if="actions.length" class="header-actions">
-          <VdfsActions
+          <AdrActions
             :actions="actions"
             :busy="busyFlags"
             :disabled="actionDisabled"
@@ -337,18 +337,18 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import ChatAvatar from './ChatAvatar.vue'
 import ChatInputArea from './ChatInputArea.vue'
-import VdfsActions from '@/components/vdfs/VdfsActions.vue'
+import AdrActions from '@/components/adr/AdrActions.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
 import { READBACK_REASON } from '@/services/readback'
-import { readVdfs } from '@/services/vdfs'
+import { readAdr } from '@/services/adr'
 import { joinRoom, leaveRoom, sendMessage, updateRoom } from '@/services/chatActions'
-import { subscribeVdfsChanged } from '@/services/eventBus'
+import { subscribeAdrChanged } from '@/services/eventBus'
 import { formatDateTime } from '@/utils/time'
 import { isImeComposing } from '@/utils/keyboard'
 import type { ImageAttachment } from '@/types'
-import type { DetailAction, VdfsItem } from '@/schemas/vdfs'
+import type { DetailAction, AdrItem } from '@/schemas/adr'
 import {
   parseRoomWorkspace,
   principalName,
@@ -363,8 +363,8 @@ import {
 const props = withDefaults(
   defineProps<{
     /** 房间条目（`ext = room`）；地址即数据来源 */
-    node: VdfsItem
-    /** 房间自有动作（由 VdfsRoomDetail 从节点定义投影而来，本组件不解释） */
+    node: AdrItem
+    /** 房间自有动作（由 AdrRoomDetail 从节点定义投影而来，本组件不解释） */
     actions?: DetailAction[]
     /** 与 `actions` 等长且按索引对齐的禁用标记 */
     actionDisabled?: boolean[]
@@ -517,7 +517,7 @@ async function load(): Promise<void> {
   const rev = guard.advance()
   loading.value = true
   try {
-    const content = await readVdfs(READBACK_REASON.VDFS_BROWSER, path)
+    const content = await readAdr(READBACK_REASON.VDFS_BROWSER, path)
     if (guard.revision() !== rev) return
     if (!content) {
       loadError.value = '读取失败：后端未返回内容'
@@ -576,7 +576,7 @@ async function loadImages(): Promise<void> {
   for (const image of pending) {
     const key = imageKeyOf(image)
     try {
-      const content = await readVdfs(READBACK_REASON.VDFS_BROWSER, key)
+      const content = await readAdr(READBACK_REASON.VDFS_BROWSER, key)
       if (!content?.b64) throw new Error('后端未返回内容')
       imageSrc.value = { ...imageSrc.value, [key]: `data:${image.mime};base64,${content.b64}` }
     } catch {
@@ -600,7 +600,7 @@ watch(
     mentionPickerOpen.value = false
     unsubscribe?.()
     unsubscribe = path
-      ? subscribeVdfsChanged({ prefix: path }, queueReload, queueReload)
+      ? subscribeAdrChanged({ prefix: path }, queueReload, queueReload)
       : null
     void load()
   },

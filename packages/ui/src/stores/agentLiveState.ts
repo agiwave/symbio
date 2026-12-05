@@ -9,7 +9,7 @@
  */
 
 import { shallowRef } from 'vue'
-import { isFailedStatus, isWorkingStatus } from '@/schemas/vdfs'
+import { isFailedStatus, isWorkingStatus } from '@/schemas/adr'
 import type { AgentLiveStatus } from './agentLive'
 
 export function useAgentLiveState() {

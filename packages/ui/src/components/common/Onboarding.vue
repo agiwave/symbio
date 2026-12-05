@@ -88,7 +88,7 @@ import { useRouter } from 'vue-router'
 import BaseModal from './BaseModal.vue'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { currentLocation, formatLocation, locationError } from '@/services/systemLocation'
-import { VDFS_HOME_PATH, vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
+import { VDFS_HOME_PATH, adrBrowserPathOf } from '@/schemas/adrAddress'
 
 const store = useOnboardingStore()
 const router = useRouter()
@@ -107,7 +107,7 @@ const systemText = computed(() =>
  * 用户在那里能看到全部类别，而不是被引导丢到一个不存在的地址上）。
  */
 function openDir(dir: string | null) {
-  void router.push(dir ? vdfsBrowserPathOf(dir) : VDFS_HOME_PATH)
+  void router.push(dir ? adrBrowserPathOf(dir) : VDFS_HOME_PATH)
 }
 
 /** 去配模型：关掉面板但**不记为已读**——挂上监听，配好模型后自动带回第③步 */

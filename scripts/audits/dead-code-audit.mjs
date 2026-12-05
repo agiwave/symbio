@@ -149,7 +149,7 @@ if (suspicious.length) {
 //
 // 原先只统计**其他文件**的引用（`g !== f`），于是「定义在本文件、也在本文件里用」
 // 的导出全被报了出来 —— 实测 89 条里抽查的每一条都是这一类：
-// `UseVdfsOptions` 是同文件里 `useVdfs()` 的形参类型、`messageTypeOf` 在同文件里
+// `UseAdrOptions` 是同文件里 `useAdr()` 的形参类型、`messageTypeOf` 在同文件里
 // 被调两次、`HEAD_WORKDIR` 在同文件里被读写、`OUTCOME_*` 在同文件里被比较……
 // 那不是保守，是**报告在说假话**：它把健康的导出报成可清理的垃圾，读报告的人
 // 会顺着去"修"本来没坏的东西（`schema-audit` 的前端那一半踩的是同一个坑，

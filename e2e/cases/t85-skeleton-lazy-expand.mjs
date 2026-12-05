@@ -106,7 +106,7 @@ function descendantsOf(messages, rootId) {
   return out;
 }
 
-/** 动作回执里的 `nodes`（`vdfs_action::Response.data.nodes`） */
+/** 动作回执里的 `nodes`（`action::Outcome.data.nodes`） */
 function nodesOf(resp) {
   return resp?.body?.data?.data?.nodes ?? null;
 }

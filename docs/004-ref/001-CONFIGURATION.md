@@ -15,7 +15,7 @@ created: 2026-09-07
 
 **一个插件 = 一个目录**：配置是该目录下的 `PLUGIN.yml`，与该插件自己的数据 / 资源
 同处一个目录，因此整个目录可以直接拷贝移植（机制见
-[VDFS 前端页面规范](../003-design/010-VDFS前端页面规范.md "DE-010-VDFS前端页面规范") §3 地址模型 / §8 一致性要求）。
+[ADR 前端页面规范](../003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §3 地址模型 / §8 一致性要求）。
 
 | 文件 | 用途 |
 |------|------|
@@ -266,7 +266,7 @@ inbound_max_connections: 64
 >
 > 只读白名单是独立第二层限制：精确放行 `vdfs.root`、`vdfs.list`、`vdfs.tree`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条路由不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
-> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 动作；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_adr` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_adr`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
+> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 与只读动作 `agent.stats|agent.changes`；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit` 及一切实现方自持动作均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_adr` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_adr`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
 >
 > **配置文件本身不在白名单内**：`vdfs.read` 只要地址落在任一插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就一律拒绝（`reads_config_document`）——配置可能含凭据（网关访问令牌、搜索服务 API Key），放行等于只读模式下就能把它们读走。判定先做共享 VDFS 词法归一化，`PLUGIN.yml/.`、反斜杠和重复分隔符与规范地址同禁；Windows 的 NTFS 备用数据流别名（如 `PLUGIN.yml::$DATA`）也在文件 I/O 前拒绝，`canonicalize` 会隐藏流名，不能作为唯一判据；虚拟根名运行期取自 `vdfs.root`，不写字面量。模型 `provider.json` 的 `api_key` 由 provider 在通用 `read` 出口投影为空，HTTP 层不维护资源类型表；插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。网关自身的 `gateway/*` 接口也恒走 native（前端不经 HTTP 访问本插件）。
 

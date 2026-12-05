@@ -10,7 +10,7 @@
   ## 三条口径
 
   1. **全库搜索归面板，不归中栏筛选**。中栏那个框只在**当前目录已加载的那一页**里
-     筛（判据见 `useVdfs` 的筛选一节）；把全库结果混进那里会破坏「点目录即钻入」的
+     筛（判据见 `useAdr` 的筛选一节）；把全库结果混进那里会破坏「点目录即钻入」的
      空间心智。两条入口各有各的话，这里不越界。
   2. **结果按类别分组，组序 = 左栏序**。类别名取自节点 `title`（「会话」「模型」），
      本文件不出现任何类别字面量。
@@ -91,11 +91,11 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isImeComposing } from '@/utils/keyboard'
 import BaseModal from './BaseModal.vue'
-import { treeVdfs } from '@/services/vdfs'
+import { treeAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
-import { vdfsRoot } from '@/schemas/vdfsRoot'
-import { vdfsBrowserPathOf } from '@/schemas/vdfsAddress'
-import type { VdfsItem } from '@/schemas/vdfs'
+import { adrRoot } from '@/schemas/adrRoot'
+import { adrBrowserPathOf } from '@/schemas/adrAddress'
+import type { AdrItem } from '@/schemas/adr'
 import { buildPalette, flattenGroups, type PaletteEntry } from '@/utils/palette'
 import { requestNewResource } from '@/utils/newResource'
 import { logger } from '@/utils/logger'
@@ -106,7 +106,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 const router = useRouter()
 
 const query = ref('')
-const nodes = ref<VdfsItem[]>([])
+const nodes = ref<AdrItem[]>([])
 const truncated = ref(false)
 const loading = ref(false)
 /** 清单读取失败（区别于「真的没有类别」）——失败时给重试，不误报空 */
@@ -121,7 +121,7 @@ const PALETTE_PER_GROUP = 12
 
 const groups = computed(() =>
   buildPalette(nodes.value, {
-    root: vdfsRoot(),
+    root: adrRoot(),
     query: query.value,
     commands: props.commands,
     perGroup: PALETTE_PER_GROUP,
@@ -133,7 +133,7 @@ const limited = computed(
   () =>
     flattenGroups(
       buildPalette(nodes.value, {
-        root: vdfsRoot(),
+        root: adrRoot(),
         query: query.value,
         commands: props.commands,
         perGroup: Number.MAX_SAFE_INTEGER,
@@ -151,12 +151,12 @@ const activeOptionId = computed(() => optionIdOf(activeKey.value))
 async function load() {
   loading.value = true
   loadError.value = ''
-  // treeVdfs 吞错返空清单（服务层口径不变），借观测器把「读不到」与「真没有」
+  // treeAdr 吞错返空清单（服务层口径不变），借观测器把「读不到」与「真没有」
   // 分开——否则后端挂了会被显示成「没有可新建的类别」，用户无从分辨。
   let err: unknown
-  const resp = await treeVdfs(
+  const resp = await treeAdr(
     READBACK_REASON.PALETTE_SEARCH,
-    vdfsRoot(),
+    adrRoot(),
     { depth: DEPTH },
     (e) => {
       err = e
@@ -252,8 +252,8 @@ function activate(key?: string) {
       ? { path: entry.path, query: { select: entry.select } }
       : entry.path
     : entry.select
-      ? { path: vdfsBrowserPathOf(entry.addr ?? ''), query: { select: entry.select } }
-      : vdfsBrowserPathOf(entry.addr ?? '')
+      ? { path: adrBrowserPathOf(entry.addr ?? ''), query: { select: entry.select } }
+      : adrBrowserPathOf(entry.addr ?? '')
   void Promise.resolve(router.push(target)).then(() => {
     if (isNewCommand && entry.addr) void nextTick(() => requestNewResource(entry.addr))
   })

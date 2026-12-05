@@ -627,6 +627,10 @@ async fn save_action_skips_connection_without_persisting_control_keys() {
     )
     .unwrap();
     assert!(result.ok);
+    assert_eq!(
+        result.data.as_ref().and_then(|d| d.get("adr")),
+        Some(&json!(config_adr("openai-1")))
+    );
 
     let saved: Value =
         serde_json::from_str(&plugin.store().read_text("openai-1").await.unwrap()).unwrap();

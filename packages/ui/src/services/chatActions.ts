@@ -7,7 +7,7 @@
  */
 
 import { callPlugin } from './plugin'
-import { adrRouteOf } from '../schemas/vdfs'
+import { adrRouteOf } from '../schemas/adr'
 
 /** 房间地址上的 `chat.send` */
 export const CHAT_ACT_SEND = 'chat.send'

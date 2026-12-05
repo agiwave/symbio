@@ -48,20 +48,20 @@ import {
   VDFS_ACTION_CLEAR,
   VDFS_ACTION_EXPAND_SKELETON,
   VDFS_ACTION_SWITCH_BRANCH,
-} from '@/schemas/vdfs'
+} from '@/schemas/adr'
 
 /** 本会话的完整地址（地址即身份） */
 const ADDR = '/root/agent/s1'
 
 const hoisted = vi.hoisted(() => {
   return {
-    /** writeVdfs 的调用记录（连接层不应再写地址，断言保持为空） */
+    /** writeAdr 的调用记录（连接层不应再写地址，断言保持为空） */
     writes: [] as Array<{ path: string; text: string; opts?: unknown }>,
     /** runAction 的调用记录 */
     actions: [] as Array<{ path: string; action: string; payload?: unknown; ctx?: unknown }>,
     /** sendAgentMessage 的调用记录（发言走自己的请求体形状，不套 payload 层） */
     sends: [] as Array<{ agentAdr: string; message: ChatNode; ctx?: unknown }>,
-    writeVdfs: vi.fn(),
+    writeAdr: vi.fn(),
     runAction: vi.fn(),
     sendAgentMessage: vi.fn(),
     showToast: vi.fn(),
@@ -73,8 +73,8 @@ const hoisted = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/services/vdfs', () => ({
-  writeVdfs: hoisted.writeVdfs,
+vi.mock('@/services/adr', () => ({
+  writeAdr: hoisted.writeAdr,
   runAction: hoisted.runAction,
 }))
 vi.mock('@/services/agent', () => ({ sendAgentMessage: hoisted.sendAgentMessage }))
@@ -120,13 +120,13 @@ beforeEach(() => {
   hoisted.writes.length = 0
   hoisted.actions.length = 0
   hoisted.sends.length = 0
-  hoisted.writeVdfs.mockReset()
+  hoisted.writeAdr.mockReset()
   hoisted.runAction.mockReset()
   hoisted.sendAgentMessage.mockReset()
   hoisted.showToast.mockReset()
   hoisted.logger.warn.mockReset()
   hoisted.logger.error.mockReset()
-  hoisted.writeVdfs.mockImplementation(async (path: string, text: string, opts?: unknown) => {
+  hoisted.writeAdr.mockImplementation(async (path: string, text: string, opts?: unknown) => {
     hoisted.writes.push({ path, text, opts })
     return { created: true }
   })

@@ -62,7 +62,7 @@ import {
   type NodeStatus,
   type ResumeAction,
 } from '@/schemas/chat_node'
-import { vdfsRootRel } from '@/schemas/vdfsRoot'
+import { adrRootRel } from '@/schemas/adrRoot'
 import type { MessagePrompt, MessagePromptKind } from '@/schemas/message_prompt'
 
 
@@ -247,7 +247,7 @@ export function principalNamespace(
 ): string | undefined {
   const adr = principalAdr(value)
   if (!adr) return undefined
-  const rel = vdfsRootRel(adr)
+  const rel = adrRootRel(adr)
   if (!rel) return undefined
   const slash = rel.indexOf('/')
   return slash > 0 ? rel.slice(0, slash) : undefined

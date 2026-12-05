@@ -4,7 +4,7 @@
  * ## 它替掉的是什么
  *
  * 同一件事此前在三处各写了一遍：**取一个代次号 → 异步响应回来比对 → 过期就丢**。
- * 三处写法还各不相同（`useVdfs.detailToken` / `useVdfs.appendGen+appendGenPath` /
+ * 三处写法还各不相同（`useAdr.detailToken` / `useAdr.appendGen+appendGenPath` /
  * `ChatMainPanel.loadSequence`），于是同一类竞态（慢响应覆盖新状态）要修三遍，
  * 而且每新写一处就多一次重犯的机会——与「注册表机制被发明两次」是同一种病。
  *
@@ -48,7 +48,7 @@
 
 /**
  * 代次守卫实例。按**关注点**各起一个：不同关注点的代次互不作废。
- * （`useVdfs` 里详情读取与追加代际是两个实例；会话切换是第三个。）
+ * （`useAdr` 里详情读取与追加代际是两个实例；会话切换是第三个。）
  */
 export interface GenerationGuard {
   /**

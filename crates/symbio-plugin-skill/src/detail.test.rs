@@ -13,7 +13,7 @@ fn definition_covers_skill_form_surface() {
     assert!(def.sections[1].collapsed);
     assert_eq!(def.sections[2].fields.len(), 1);
     let ids: Vec<&str> = def.actions.iter().map(|a| a.id.as_str()).collect();
-    assert!(ids.contains(&"save") && ids.contains(&"delete"));
+    assert!(ids.contains(&"save") && ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY));
 
     // 导入整包是**详情页动作**（不是 `new_type` 上的字段）：只在草稿态出现，
     // 载荷声明为一个本地 zip——使用方据此先取文件再执行。

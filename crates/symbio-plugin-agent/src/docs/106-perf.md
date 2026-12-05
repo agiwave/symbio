@@ -148,9 +148,9 @@ vdfs/list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 **当前基线**：`cargo test --lib` **528 用例**（原 518）；前端 vitest **18 文件 / 146 用例**。
 
-### 8.1 中栏前端的分页口径（`useVdfs`）
+### 8.1 中栏前端的分页口径（`useAdr`）
 
-分页做在**机制层**（`composables/useVdfs.ts`），不是会话专供：任何目录都只取
+分页做在**机制层**（`composables/useAdr.ts`），不是会话专供：任何目录都只取
 最新 `VDFS_PAGE_SIZE`（100，名义值）条，滚到距底 200px 自动续页，也留一个
 显式的「加载更早」按钮。左栏导航**不分页**（项本来就少）。
 

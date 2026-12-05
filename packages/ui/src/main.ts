@@ -12,7 +12,7 @@ import { useAppearanceStore } from './stores/appearance'
 import { initGatewayTransport } from './services/plugin'
 import { restoreHomedirAtStartup } from './services/home'
 import { setLocationError } from './services/systemLocation'
-import { ensureVdfsRoot } from './services/vdfs'
+import { ensureAdrRoot } from './services/adr'
 
 const app = createApp(App)
 
@@ -31,10 +31,10 @@ try {
   setLocationError(`启动恢复系统目录失败：${err instanceof Error ? err.message : String(err)}`)
 }
 
-// 挂载前引导 VDFS 根锚点（`vdfs/root`，见 schemas/vdfsRoot）：路由换算
-// （schemas/vdfsAddress）读它，必须先于首次导航就绪——顶层 await 消除
+// 挂载前引导 VDFS 根锚点（`vdfs/root`，见 schemas/adrRoot）：路由换算
+// （schemas/adrAddress）读它，必须先于首次导航就绪——顶层 await 消除
 // 「深链接直达 /vdfs/… 时锚点未就绪」的窗口。失败不阻断启动（降级为
-// 无虚拟半，services/vdfs 里已记日志）。
-await ensureVdfsRoot()
+// 无虚拟半，services/adr 里已记日志）。
+await ensureAdrRoot()
 
 app.mount('#app')

@@ -40,7 +40,7 @@
 //! ## 装配态一变就广播
 //!
 //! `act` / `install` / `uninstall` 成功后各广播一次变更（[`vdfs_notify_change`]）：条目集合
-//! 与当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useVdfs` 的既有
+//! 与当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useAdr` 的既有
 //! 收敛路径），按钮因此不会停在旧状态上。订阅走 [`vdfs_watch_changes`]（本插件是自管变更源）。
 
 use serde_json::Value;
@@ -50,8 +50,8 @@ use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty,
-    ActionRequest, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller, VdfsChangeSink,
-    VdfsContent, VdfsError, VdfsItem, VdfsNewType, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
+    ActionRequest, AdrNewType, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller,
+    VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
     VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
@@ -106,7 +106,7 @@ fn section_of(id: &str) -> Option<&'static SectionSpec> {
 ///
 /// ⚠️ **显式声明无状态**（[`VDFS_STATUS_NONE`]）：分区是静态的，没有「运行中 / 就绪」
 /// 可言。节点 `status` 缺省是 `active`，不清掉就会在列表里画一个绿点——那是个不存在
-/// 的信息（见 `docs/003-design/010-VDFS前端页面规范.md` §4.2）。
+/// 的信息（见 `docs/003-design/010-ADR前端页面规范.md` §4.2）。
 fn section_node(s: &SectionSpec) -> VdfsNode {
     let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE);
     n.kind = PLUGIN_ID_UI_PREFS.to_string();
@@ -218,7 +218,7 @@ fn assembly_label(entry: &PluginEntry) -> &'static str {
 /// **显式声明无状态**（[`VDFS_STATUS_NONE`]）：插件条目没有「运行中 / 就绪」这种会变化
 /// 的运行时状态——启用 / 停用是装配位，不是运行态；装配失败的原因随节点描述呈现。
 /// 不清掉节点 `status` 的缺省（`active`）就会在列表每一项上画一个绿点，那是凭空造出来的
-/// 信息（见 `docs/003-design/010-VDFS前端页面规范.md` §4.2）。启用 / 停用的判定仍在
+/// 信息（见 `docs/003-design/010-ADR前端页面规范.md` §4.2）。启用 / 停用的判定仍在
 /// 动作的条件里（见 `read` 的投影键），不依赖状态点。
 fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
     let mut definition = match config.as_ref() {
@@ -486,7 +486,7 @@ impl PluginManagerPlugin {
             Ok(entries) => market_candidates(&entries, creator_has),
             Err(_) => Vec::new(),
         };
-        n.new_type = Some(Box::new(VdfsNewType {
+        n.new_type = Some(Box::new(AdrNewType {
             ext: MARKET_EXT.to_string(),
             node_ext: Some(MARKET_EXT.to_string()),
             title: "添加插件".to_string(),
@@ -688,7 +688,7 @@ impl PluginManagerPlugin {
 
     /// 广播一次变更：本目录下 `<name>` 这一条（新增 / 移除 / 状态变了）不再是旧样子。
     ///
-    /// 这是**既有机制**（`vdfs_notify_change` → 前端 `useVdfs` 的防抖重拉 + 重读当前项），
+    /// 这是**既有机制**（`vdfs_notify_change` → 前端 `useAdr` 的防抖重拉 + 重读当前项），
     /// 不是为启停新开的一条通道：装配态变了本来就该让订阅方知道。
     fn announce(&self, name: &str) {
         vdfs_notify_change(PLUGIN_ID_MANAGER, name);

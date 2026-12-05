@@ -1,7 +1,7 @@
 /**
  * 消息呈现域的**入口** —— 消费方只认这一个名字
  *
- * ## 分层（与 `registry/vdfsTypes.ts` 同一套）
+ * ## 分层（与 `registry/adrTypes.ts` 同一套）
  *
  * - `schemas/chat_node.ts`      数据契约：取值词表（常量 + 派生类型）+ 形状，零呈现知识
  * - `messageFacts.ts`           摊平与谓词：节点 → 词表取值 → `MessageFacets`，零文案

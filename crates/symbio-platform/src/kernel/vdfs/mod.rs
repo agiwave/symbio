@@ -23,7 +23,7 @@ pub use access::VdfsAccess;
 pub use change::{VdfsChange, VdfsChangeSink, VDFS_SINK};
 pub use content::VdfsContent;
 pub use error::{VdfsError, VdfsFieldError, VdfsResult, VdfsValidationError};
-pub use node::{vdfs_derive_ext, VdfsItem, VdfsNewType, VdfsNode, NODE_KEY_ICON};
+pub use node::{vdfs_derive_ext, AdrNewType, VdfsItem, VdfsNode, NODE_KEY_ICON};
 pub use path::{
     strip_vap_scheme, vdfs_has_alternate_data_stream, vdfs_has_parent_segment, vdfs_normalize_path,
     vdfs_path_within, vdfs_resolve_path, VAP_SCHEME,

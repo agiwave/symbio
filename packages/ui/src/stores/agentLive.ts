@@ -11,7 +11,7 @@
  * 映射可以逐条断言（见 `__tests__/agentLive.spec.ts`）。
  */
 
-import type { AgentOutcome } from '@/schemas/vdfs'
+import type { AgentOutcome } from '@/schemas/adr'
 import { readingSectionOf } from '@/schemas/reading'
 import { isBlankContentNode, isInProgressMessage } from './agentTranscript'
 import type { ChatNode } from '@/schemas/chat_node'
@@ -81,8 +81,8 @@ export interface AgentRuntime {
  * 把它当 0 会让侧栏计数在一次标题更新后归零。
  * 标题同样只在节点确实带了非空 `title` 时才写进 metadata。
  *
- * 入参按**结构**声明（而不是 `Pick<VdfsNode, …>`）：`message_count` 是 VDFS 节点上的
- * 场景扩展字段（flatten 到顶层），不在 `VdfsNode` 的声明键里，只有索引签名能取到。
+ * 入参按**结构**声明（而不是 `Pick<AdrNode, …>`）：`message_count` 是 VDFS 节点上的
+ * 场景扩展字段（flatten 到顶层），不在 `AdrNode` 的声明键里，只有索引签名能取到。
  */
 export function listItemPatchOf(
   node: { title?: unknown; updated_at?: number; message_count?: unknown; has_first_exchange?: unknown; context_watermark?: unknown },

@@ -52,19 +52,19 @@ vi.mock('@/stores/agentInboxSync', () => ({
 vi.mock('@/services/completionChime', () => ({ setChimeSettingsSource: vi.fn() }))
 // 面板打开会取一次清单；本文件断言的是**键**，不是取数（取数由面板自己的单测钉）。
 // 不拦这一层，测试会去打真实的 Server HTTP 并喷一屏 fetch 失败堆栈。
-vi.mock('@/services/vdfs', () => ({
+vi.mock('@/services/adr', () => ({
   // 默认夹具是**真实形状**：树只到类别这一层（`plugin_manager` 自述 `access: 'l'`，
   // 不遍历），外观面板只出现在它自己的 `list` 里。外壳必须按渲染器认领，且要能
   // 退回「列一层」才找得到——把面板塞进树的夹具会让 `Ctrl+,` 测试假绿。
-  treeVdfs: vi.fn(async () => ({ nodes: hoisted.treeNodes, truncated: false })),
-  listVdfs: vi.fn(async (_reason: unknown, path?: string) => ({
+  treeAdr: vi.fn(async () => ({ nodes: hoisted.treeNodes, truncated: false })),
+  listAdr: vi.fn(async (_reason: unknown, path?: string) => ({
     items: hoisted.listByPath[path ?? ''] ?? [],
   })),
   // 会话空间登记前会 stat 一次节点自述，确认它真是会话挂载点。
-  statVdfs: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
+  statAdr: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
 }))
 // 会话挂载点：Cmd+N 的前提。让它由用例决定认不认得出来。
-vi.mock('@/services/vdfsScheme', () => ({
+vi.mock('@/services/adrScheme', () => ({
   ensureAgentMountDir: () =>
     hoisted.agentDir === null
       ? Promise.reject(new Error('会话挂载点未找到'))
@@ -96,11 +96,11 @@ vi.mock('@/stores/onboarding', () => ({
 import MainLayout from '../MainLayout.vue'
 import CommandPalette from '@/components/common/CommandPalette.vue'
 import HotkeySheet from '@/components/common/HotkeySheet.vue'
-import { setVdfsRoot } from '@/schemas/vdfsRoot'
+import { setAdrRoot } from '@/schemas/adrRoot'
 import { registerAgentMount, stopAgentNodeSync } from '@/stores/agentNodeSync'
 import { registerTranscriptMount, stopAgentTranscriptSync } from '@/stores/agentTranscriptSync'
 import { registerInboxMount, stopAgentInboxSync } from '@/stores/agentInboxSync'
-import { statVdfs, listVdfs } from '@/services/vdfs'
+import { statAdr, listAdr } from '@/services/adr'
 import { useAgentsStore } from '@/stores/agents'
 import type { PaletteEntry } from '@/utils/palette'
 
@@ -125,7 +125,7 @@ const APPEARANCE_ITEM = {
   ext: 'appearance',
 }
 
-setVdfsRoot('@vfs')
+setAdrRoot('@vfs')
 
 /** 按一次组合键，并等外壳把新的显隐值传进面板（props 是**渲染后**才更新的） */
 async function press(
@@ -160,8 +160,8 @@ beforeEach(() => {
   hoisted.listByPath = { [PM_CATEGORY.path]: [APPEARANCE_ITEM] }
   hoisted.agentsState.agentSpace = ''
   hoisted.agentsState.list.length = 0
-  vi.mocked(statVdfs).mockClear()
-  vi.mocked(listVdfs).mockClear()
+  vi.mocked(statAdr).mockClear()
+  vi.mocked(listAdr).mockClear()
   vi.mocked(registerAgentMount).mockClear()
   vi.mocked(registerTranscriptMount).mockClear()
   vi.mocked(registerInboxMount).mockClear()
@@ -191,7 +191,7 @@ describe('全局地标与跳转', () => {
 describe('实时订阅登记', () => {
   it('零会话不登记；首个会话出现后按挂载目录字符串登记三个消费端', async () => {
     const w = await bench()
-    expect(statVdfs).not.toHaveBeenCalled()
+    expect(statAdr).not.toHaveBeenCalled()
 
     const agentStore = useAgentsStore() as unknown as {
       agentSpace: string
@@ -201,7 +201,7 @@ describe('实时订阅登记', () => {
     agentStore.list.push({ id: 's1' })
     await flushPromises()
 
-    expect(statVdfs).toHaveBeenCalledWith(expect.anything(), '@vfs/agent')
+    expect(statAdr).toHaveBeenCalledWith(expect.anything(), '@vfs/agent')
     expect(registerAgentMount).toHaveBeenCalledWith('@vfs/agent')
     expect(registerTranscriptMount).toHaveBeenCalledWith('@vfs/agent')
     expect(registerInboxMount).toHaveBeenCalledWith('@vfs/agent')
@@ -295,7 +295,7 @@ describe('全局键（外壳这张表）', () => {
       path: '/vdfs/plugin_manager',
       query: { select: 'appearance' },
     })
-    expect(vi.mocked(listVdfs)).not.toHaveBeenCalled()
+    expect(vi.mocked(listAdr)).not.toHaveBeenCalled()
   })
 
   it('命令面板只收「壳级命令」：无地址、无挂载名，目的地由执行体自己找', async () => {

@@ -116,8 +116,8 @@ pub use symbio_platform::kernel::present::{
 };
 pub use symbio_platform::kernel::vdfs::{
     vdfs_derive_ext, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    vdfs_resolve_path, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
-    VdfsNewType, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
+    vdfs_resolve_path, AdrNewType, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
+    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
     VDFS_EXT_ZIP, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED,
     VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
