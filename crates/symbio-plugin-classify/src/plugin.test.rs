@@ -222,7 +222,7 @@ async fn the_outcome_serializes_as_a_tagged_enum() {
         plan: DecisionPlan {
             system_prompt: "p".to_string(),
             messages: Vec::new(),
-            model_id: None,
+            model_adr: None,
         },
     })
     .unwrap();
@@ -289,9 +289,9 @@ async fn decide_without_payload_fails() {
 
 /// 契约不要求多余字段：只带必备两字段的载荷必须可解析（可选字段全缺省）
 #[tokio::test]
-async fn legacy_payload_without_new_fields_still_parses() {
+async fn minimal_payload_with_optional_fields_absent_still_parses() {
     let req = PluginSimpleRequest::new(None, None);
-    // 老调用方只有一份 JSON 载荷：按线上入站形态写进动作桶（标记 + JSON 值），
+    // 调用方只有一份 JSON 载荷：按线上入站形态写进动作桶（标记 + JSON 值），
     // 读取侧「原生 downcast → JSON 反序列化」的两段回退负责把它解析回契约类型。
     req.set_raw(
         symbio_plugin_api::PLUGIN_ACTION_KEY,

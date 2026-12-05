@@ -154,8 +154,8 @@ struct ConfigurablePayload(VdfsItem);
 /// 读侧用 [`Self::payload`] 下转型，内核不认识它。
 ///
 /// 构造只走本文件的具名构造器，或新族自己的 `CapabilityRow::new`：
-/// 工具行的名字 = 元数据自述的 `name`，模型行的名字 = provider 的
-/// `provider_id()`，提示词行的名字是调用方给的**覆盖键**，调用方没有别的口子可填。
+/// 工具行的名字 = 元数据自述的 `name`，模型行的名字 = model 配置资源的
+/// 完整 `model_adr`，提示词行的名字是调用方给的**覆盖键**，调用方没有别的口子可填。
 #[derive(Clone)]
 pub struct CapabilityRow {
     family: CapabilityFamily,
@@ -194,15 +194,16 @@ impl CapabilityRow {
         Self::new(family::TOOL, name, ToolPayload { meta }, false)
     }
 
-    /// 模型行：名字 = `provider_id`，载荷是空标记（**不装执行对象**）。
+    /// 模型行：名字 = 完整 `model_adr`，载荷是空标记（**不装执行对象**）。
     ///
     /// `active` 只由**写出整批的那一方**填（model 插件的 traverse）：它知道这一批里
     /// 哪个是当次生效者。表把「唯一生效」接过去，见 [`Self::demote`]。
     ///
-    /// 两个入参都是**数据**：目录项的 id 与它带不带位。这一行因此可以被任何只持有
-    /// 目录快照的写方构造——不需要先有一个能跑的 provider 实例。
-    pub fn model(provider_id: &str, active: bool) -> Self {
-        Self::new(family::MODEL, provider_id.to_string(), ModelEntry, active)
+    /// 两个入参都是**数据**：目录项的完整配置地址与它带不带位。只有 model owner
+    /// 能从内部配置 id 构造该地址；跨模块读者不得把它拆成裸 id。这一行因此可以被
+    /// 任何只持有目录快照的写方构造——不需要先有一个能跑的 provider 实例。
+    pub fn model(model_adr: &str, active: bool) -> Self {
+        Self::new(family::MODEL, model_adr.to_string(), ModelEntry, active)
     }
 
     /// 系统提示词行：名字 = 段名（覆盖键）。

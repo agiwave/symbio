@@ -19,7 +19,7 @@
 //! |---|---|---|
 //! | `classify_enabled` | `true` | 不请判决，本轮直接进工具循环 |
 //! | `rule_shortcut` | `true`（平凡值 `false`） | 规则表不生效，全部落快速档（慢但正确） |
-//! | `model` | 缺席 | 用**会话选定的**模型（= 没有"独立模型"这件事之前的行为） |
+//! | `model_adr` | 缺席 | 用**会话选定的**模型（= 没有"独立模型"这件事之前的行为） |
 //! | `system_prompt` | 缺席 | 用内置的那份分类提示词 |
 //!
 //! 平凡值都能被直接验证，因此都是**参数**、不是预留（J2）。`classify_enabled` 的
@@ -51,7 +51,7 @@ pub struct ClassifyConfig {
     #[serde(default = "default_rule_shortcut")]
     pub rule_shortcut: bool,
 
-    /// 判决用的 **provider id**（`<根>/model/<id>`）。
+    /// 判决偏好的模型配置完整地址（`<scheme>://model/<id>`）。
     ///
     /// 判决是一次四选一分类——**最便宜最快**的模型就够，没必要用会话那个大模型。
     /// 这正是「一个能力一个插件」的直接回报：本插件的模型与会话的模型互不牵制，
@@ -62,7 +62,7 @@ pub struct ClassifyConfig {
     /// ——**降级而不失效**：一个 typo 不该让判决整条产线消失（见
     /// `capability_model_resolve`）。
     #[serde(default)]
-    pub model: Option<String>,
+    pub model_adr: Option<String>,
 
     /// 分类器系统提示词的覆盖（缺席 ⇒ 用内置那份，见 `classify::SYSTEM_PROMPT`）。
     ///
@@ -87,17 +87,17 @@ impl Default for ClassifyConfig {
         Self {
             classify_enabled: default_classify_enabled(),
             rule_shortcut: default_rule_shortcut(),
-            model: None,
+            model_adr: None,
             system_prompt: None,
         }
     }
 }
 
 impl ClassifyConfig {
-    /// 生效的模型 id。**空串与缺席同义**——设置页把输入框清空得到的是 `""`，
-    /// 不是"删掉这个键"；把它当成一个 id 去查，只会查不到。
-    pub fn model_id(&self) -> Option<&str> {
-        non_empty(self.model.as_deref())
+    /// 生效的模型配置地址。**空串与缺席同义**——设置页把输入框清空得到的是 `""`，
+    /// 不是"删掉这个键"；把它当成地址去查，只会查不到。
+    pub fn model_adr(&self) -> Option<&str> {
+        non_empty(self.model_adr.as_deref())
     }
 
     /// 生效的提示词覆盖（`None` ⇒ 调用方用内置常量）

@@ -21,7 +21,7 @@ import './_selfrun.mjs';
 // 配一个反向用例），本用例在末尾用合成请求做两步自检：坏输入必须抛、好输入
 // 必须过。两步任一不成立，说明判据本身坏了——那比被测系统坏了更严重。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -74,8 +74,8 @@ export default defineCase(
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t60',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t60'),
         stdinText: `${U1}\n${U2}\n`,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

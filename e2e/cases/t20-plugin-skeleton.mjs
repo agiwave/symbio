@@ -58,7 +58,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -139,8 +139,8 @@ export default defineCase(
       const c = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       await c.waitGatewayReady();

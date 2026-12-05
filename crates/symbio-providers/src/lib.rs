@@ -65,7 +65,6 @@
 #[cfg(feature = "embedding")]
 pub mod embedding;
 pub mod orchestrator;
-pub mod sandbox;
 pub mod vdfs_service;
 
 // 迁移后的环实现仍以 `crate::ring` / `crate::plugin_rows` 自指，保持引擎指纹不变。
@@ -74,7 +73,6 @@ pub(crate) use orchestrator::{plugin_rows, ring};
 // `embedding` 实例经 `submit_object_creator!` 注册，调用方只取「为什么不可用」。
 #[cfg(feature = "embedding")]
 pub use embedding::unavailable_reason as embedding_unavailable_reason;
-pub use sandbox::{addr as sandbox_addr, id_of as sandbox_id_of};
 pub use vdfs_service::{
     adopt_inbound_agent, agent_home_from_addr, agent_home_root, agent_home_with_work_addr,
     attach_agent_identity, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,

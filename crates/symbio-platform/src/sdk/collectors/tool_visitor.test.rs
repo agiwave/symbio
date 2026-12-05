@@ -26,29 +26,40 @@ use crate::sdk::vdfs::action::{payload_as, respond};
 // 本文件钉住的仍是**表语义本身**：生效位只有一个（单槽）、空集是一等输入、行是数据。
 
 /// 模拟 model 插件的一次 traverse：逐行 put，当次生效者带生效位。
-async fn register(mgr: &DefaultToolVisitor, active_id: Option<&str>, available: &[&'static str]) {
-    for &id in available {
-        mgr.put(CapabilityRow::model(id, active_id == Some(id)))
-            .await;
+async fn register(mgr: &DefaultToolVisitor, active_adr: Option<&str>, available: &[&'static str]) {
+    for &model_adr in available {
+        mgr.put(CapabilityRow::model(
+            model_adr,
+            active_adr == Some(model_adr),
+        ))
+        .await;
     }
 }
 
 #[tokio::test]
-async fn model_rows_carry_id_protocol_and_one_slot() {
+async fn model_rows_carry_adr_and_one_slot() {
     let mgr = DefaultToolVisitor::new();
     // 未注册 → 目录为空，也没有生效者
     assert!(mgr.list(family::MODEL).await.is_empty());
 
-    register(&mgr, Some("p1"), &["p1", "p2"]).await;
+    register(
+        &mgr,
+        Some(crate::vap_addr!("model/p1")),
+        &[crate::vap_addr!("model/p1"), crate::vap_addr!("model/p2")],
+    )
+    .await;
 
-    // 目录按 `provider_id` 索引（行名就是 provider_id），且顺序 = 注册序
+    // 目录按完整 `model_adr` 索引（行名就是配置地址），且顺序 = 注册序
     let ids: Vec<String> = mgr
         .list(family::MODEL)
         .await
         .into_iter()
         .map(|row| row.name().to_string())
         .collect();
-    assert_eq!(ids, ["p1", "p2"]);
+    assert_eq!(
+        ids,
+        [crate::vap_addr!("model/p1"), crate::vap_addr!("model/p2")]
+    );
     // 生效者 = 带位那一行；行里不装执行对象
     let actives: Vec<String> = mgr
         .list(family::MODEL)
@@ -57,9 +68,12 @@ async fn model_rows_carry_id_protocol_and_one_slot() {
         .filter(|row| row.active())
         .map(|row| row.name().to_string())
         .collect();
-    assert_eq!(actives, ["p1"], "生效位只有一个");
+    assert_eq!(actives, [crate::vap_addr!("model/p1")], "生效位只有一个");
     assert_eq!(
-        mgr.get("p1").await.expect("p1 在目录里").family(),
+        mgr.get(crate::vap_addr!("model/p1"))
+            .await
+            .expect("p1 在目录里")
+            .family(),
         family::MODEL
     );
     // 模型行**不**混进工具面（`tools` 数组只由 `list(Tool)` 拼）
@@ -74,7 +88,7 @@ async fn empty_registration_yields_no_rows() {
     assert!(mgr.list(family::MODEL).await.is_empty());
 }
 
-/// 生效者**必须是目录里的一员**：生效 id 不在目录里（未启用 / 协议工厂不可用）
+/// 生效者**必须是目录里的一员**：生效地址不在目录里（未启用 / 协议工厂不可用）
 /// ⇒ 没有任何行带位 ⇒ 没有生效者，**不**替调用方挑一个别的
 ///
 /// 静默换模型比没有模型更难查——会话会用另一个模型跑完一整轮，而配置里那个坏条目
@@ -82,7 +96,12 @@ async fn empty_registration_yields_no_rows() {
 #[tokio::test]
 async fn active_absent_from_catalog_leaves_no_slot() {
     let mgr = DefaultToolVisitor::new();
-    register(&mgr, Some("missing"), &["p1"]).await;
+    register(
+        &mgr,
+        Some(crate::vap_addr!("model/missing")),
+        &[crate::vap_addr!("model/p1")],
+    )
+    .await;
     let actives: Vec<String> = mgr
         .list(family::MODEL)
         .await
@@ -91,18 +110,31 @@ async fn active_absent_from_catalog_leaves_no_slot() {
         .map(|row| row.name().to_string())
         .collect();
     assert!(actives.is_empty(), "目录里的 p1 不带位");
-    assert!(mgr.get("p1").await.is_some(), "目录本身照常可用");
+    assert!(
+        mgr.get(crate::vap_addr!("model/p1")).await.is_some(),
+        "目录本身照常可用"
+    );
 }
 
 /// **单槽移交**：新生效行入表时，同族旧生效行降位——表里恒好只有一个生效位。
 ///
 /// 旧行**不**从表里消失（降为普通目录行）：表的同名语义是覆盖，没有删除动作
-/// （工具族同样如此），且目录归插件按 id 取用。
+/// （工具族同样如此），且目录归 model owner 按内部配置 id 取用。
 #[tokio::test]
 async fn new_active_row_demotes_the_previous_one() {
     let mgr = DefaultToolVisitor::new();
-    register(&mgr, Some("p1"), &["p1", "p2"]).await;
-    register(&mgr, Some("p2"), &["p2"]).await;
+    register(
+        &mgr,
+        Some(crate::vap_addr!("model/p1")),
+        &[crate::vap_addr!("model/p1"), crate::vap_addr!("model/p2")],
+    )
+    .await;
+    register(
+        &mgr,
+        Some(crate::vap_addr!("model/p2")),
+        &[crate::vap_addr!("model/p2")],
+    )
+    .await;
 
     let actives: Vec<String> = mgr
         .list(family::MODEL)
@@ -111,9 +143,16 @@ async fn new_active_row_demotes_the_previous_one() {
         .filter(|row| row.active())
         .map(|row| row.name().to_string())
         .collect();
-    assert_eq!(actives, ["p2"], "生效位只有一个：旧生效行必须降位");
-    // 降位那一行仍在表里（且已无位），插件按 id 照常取它
-    let p1 = mgr.get("p1").await.expect("p1 仍在目录里");
+    assert_eq!(
+        actives,
+        [crate::vap_addr!("model/p2")],
+        "生效位只有一个：旧生效行必须降位"
+    );
+    // 降位那一行仍在表里（且已无位），读者按完整地址照常取它
+    let p1 = mgr
+        .get(crate::vap_addr!("model/p1"))
+        .await
+        .expect("p1 仍在目录里");
     assert!(!p1.active());
 }
 
@@ -123,11 +162,22 @@ async fn new_active_row_demotes_the_previous_one() {
 #[tokio::test]
 async fn key_space_is_shared_across_kinds() {
     let mgr = DefaultToolVisitor::new();
-    mgr.put(CapabilityRow::tool(decl_meta("web/search"))).await;
-    register(&mgr, Some("web/search"), &["web/search"]).await;
+    mgr.put(CapabilityRow::tool(decl_meta(crate::vap_addr!(
+        "model/shared"
+    ))))
+    .await;
+    register(
+        &mgr,
+        Some(crate::vap_addr!("model/shared")),
+        &[crate::vap_addr!("model/shared")],
+    )
+    .await;
 
     assert_eq!(
-        mgr.get("web/search").await.unwrap().family(),
+        mgr.get(crate::vap_addr!("model/shared"))
+            .await
+            .unwrap()
+            .family(),
         family::MODEL,
         "同名的后写者胜（拿回的是模型行）"
     );

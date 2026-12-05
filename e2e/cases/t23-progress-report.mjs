@@ -51,7 +51,7 @@ import './_selfrun.mjs';
 // 配额**，不是时长分档（那是 `compose/templates.test.rs` 的单测射程）。`min_rounds = 1`
 // 同理：让第一个轮边界就有资格汇报，于是"边界数 = 汇报数"这条关系可以直接数出来。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -68,6 +68,7 @@ import {
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 /** 事实面读数（**诊断用**，不进判据）：把「少一条汇报」分成两种——
@@ -186,8 +187,8 @@ export default defineCase(
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: aid,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(aid),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: port,
       });
       await cli.waitGatewayReady(20_000, label);
@@ -252,7 +253,7 @@ export default defineCase(
       // 实时面在**投递之前**订阅：本用例的时序判据看的是到达序，晚一步订阅
       // 就等于把要验的那一段截掉（与浏览器前端同构：订阅一次覆盖整个会话目录）。
       const subA = await subscribeAgentRealtime(a.cli, {
-        agentId: AIDS.report,
+        agentAdr: agentAdr(AIDS.report),
         gatewayPort: a.port,
       });
       subs.push(subA);

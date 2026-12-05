@@ -12,8 +12,8 @@ pub const ACTION_KEY: &str = "chat.notify";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Request {
-    /// 事件发生的群聊房间 id
-    pub room_id: String,
+    /// 事件发生的群聊房间完整地址；接收方原样保存和路由，不解析内部存储键。
+    pub room_adr: String,
 }
 
 impl ActionRequest for Request {

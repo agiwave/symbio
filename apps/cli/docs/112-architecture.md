@@ -9,7 +9,7 @@ impl: done
 
 # 架构
 
-`symbio-cli` 与 `apps/desktop/` 调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `AGENT_ID` /
+`symbio-cli` 与 `apps/desktop/` 调用的是**同一套上下文键**（`PATH` / `PAYLOAD` / `AGENT_ADR` /
 `WORKDIR` / …）和**同一份协议**，差别只在「传输层」。浏览器前端走 HTTP/WS 网关；本 CLI 直接拿到
 `Arc<dyn Plugin>` 根节点在**进程内**调用 `root.route(ctx)`。因此本 CLI 的引入**零侵入**
 `symbio/` 与协议。
@@ -137,8 +137,10 @@ run_repl(client, &args).await // ④ 终端默认进 REPL
 
 ## 5. REPL 内置命令
 
-`/help`、`/new`（新建会话）、`/agent <ID>`（切换/续接）、`/provider <ID>`（`default` =
-回退系统默认）、`/workdir <路径>`、`/stats`（后端读数面板）、`/transport`（本机传输指标）、
+`/help`、`/new`（新建会话）、`/agent-adr <完整 agent_adr>`（切换/续接）、
+`/model-adr <完整 model_adr>`（`default` = 清除显式选择）、
+`/principal-adr <完整 principal_adr>`（设置发言主体）、`/workdir <路径>`、
+`/stats`（后端读数面板）、`/transport`（本机传输指标）、
 `/exit`（`/quit`）。命令在 `handle_command` 中处理，`/new` 用 `chrono_like_stamp`（基于
 `SystemTime` 的简易十六进制戳，避免为这一个用途引入时间库）生成会话 id。
 

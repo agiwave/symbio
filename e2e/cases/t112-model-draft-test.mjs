@@ -1,6 +1,6 @@
 import './_selfrun.mjs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -31,8 +31,8 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: 'unused-t112',
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr('unused-t112'),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort: port,
     headers: { 'sec-fetch-site': 'same-origin' },
   });

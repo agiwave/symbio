@@ -1,8 +1,14 @@
 use super::*;
 
+const USER: &str = symbio_platform::vap_addr!("person/local");
+const ASSISTANT: &str = symbio_platform::vap_addr!("agent/assistant");
+const OTHER: &str = symbio_platform::vap_addr!("agent/other");
+const WRITER: &str = symbio_platform::vap_addr!("agent/writer");
+
 fn agent(instructions: &str) -> GroupAgent {
     GroupAgent {
         id: "assistant".into(),
+        principal_adr: crate::identity::agent_adr("assistant"),
         name: "助手".into(),
         description: String::new(),
         instructions: instructions.into(),
@@ -16,7 +22,7 @@ fn message(id: &str, seq: u64, principal: &str, title: &str, text: &str) -> Room
         id: id.into(),
         seq,
         principal: Principal {
-            id: principal.into(),
+            principal_adr: principal.into(),
             title: title.into(),
         },
         text: text.into(),
@@ -37,22 +43,19 @@ fn snapshot(messages: Vec<RoomMessage>) -> RoomSnapshot {
     }
 }
 
-fn member(id: &str, title: &str) -> Value {
-    serde_json::json!({ "principal": { "id": id, "title": title } })
+fn member(adr: &str, title: &str) -> Value {
+    serde_json::json!({ "principal": { "principal_adr": adr, "title": title } })
 }
 
 #[test]
 fn group_message_is_delivered_as_the_user_input() {
-    let user = message("m1", 1, "users/me", "用户", "在吗");
+    let user = message("m1", 1, USER, "用户", "在吗");
     let snapshot = RoomSnapshot {
         room: Room {
             title: "私聊".into(),
             last_seq: 1,
         },
-        members: vec![
-            member("users/me", "用户"),
-            member("agents/assistant", "助手"),
-        ],
+        members: vec![member(USER, "用户"), member(ASSISTANT, "助手")],
         messages: vec![user],
     };
     let agent = agent("你是助手");
@@ -63,12 +66,12 @@ fn group_message_is_delivered_as_the_user_input() {
     // 系统提示只放房间背景：成员、规则、更早的历史。
     assert!(system.contains("你正在参与群聊「私聊」（房间 id：room-1）"));
     assert!(system.contains("本房间共有 2 位成员"));
-    assert!(system.contains("agents/assistant（助手，你）"));
+    assert!(system.contains(symbio_platform::vap_addr!("agent/assistant（助手，你）")));
     // 本轮收到的消息作为用户输入投递，不重复出现在系统提示里。
     assert!(delivery.contains("你收到群聊「私聊」（房间 id：room-1）发给你的消息"));
-    assert!(delivery.contains("[m1] 用户（users/me）：在吗"));
+    assert!(delivery.contains(&format!("[m1] 用户（{USER}）：在吗")));
     assert!(delivery.contains("调用 chat_send 工具"));
-    assert!(!system.contains("[m1] 用户（users/me）：在吗"));
+    assert!(!system.contains(&format!("[m1] 用户（{USER}）：在吗")));
     // 不存在隐式的「唤醒/触发」说明。
     assert!(!delivery.contains("本轮触发"));
     assert!(!system.contains("本轮触发"));
@@ -79,35 +82,35 @@ fn group_message_is_delivered_as_the_user_input() {
 
 #[test]
 fn delivery_marks_messages_that_mention_this_member() {
-    let mut ping = message("m1", 1, "users/me", "用户", "@你好 看一下");
-    ping.mentions = vec!["agents/assistant".into()];
+    let mut ping = message("m1", 1, USER, "用户", "@你好 看一下");
+    ping.mentions = vec![ASSISTANT.into()];
     let snapshot = snapshot(vec![ping]);
     let agent = agent("你是助手");
 
     let delivery = build_delivery(&agent, "room-1", &snapshot, 0);
 
-    assert!(delivery.contains("[m1] 用户（users/me）（点名了你）：@你好 看一下"));
+    assert!(delivery.contains(&format!("[m1] 用户（{USER}）（点名了你）：@你好 看一下")));
 }
 
 #[test]
 fn already_handled_messages_become_history() {
-    let old = message("m1", 1, "users/me", "用户", "旧消息");
-    let new = message("m2", 2, "users/me", "用户", "新消息");
+    let old = message("m1", 1, USER, "用户", "旧消息");
+    let new = message("m2", 2, USER, "用户", "新消息");
     let snapshot = snapshot(vec![old, new]);
     let agent = agent("你是助手");
 
     let system = build_prompt(&agent, "room-1", &snapshot, 1);
     let delivery = build_delivery(&agent, "room-1", &snapshot, 1);
 
-    assert!(delivery.contains("[m2] 用户（users/me）：新消息"));
-    assert!(!delivery.contains("[m1] 用户（users/me）：旧消息"));
-    assert!(system.contains("[m1] 用户（users/me）：旧消息"));
-    assert!(!system.contains("[m2] 用户（users/me）：新消息"));
+    assert!(delivery.contains(&format!("[m2] 用户（{USER}）：新消息")));
+    assert!(!delivery.contains(&format!("[m1] 用户（{USER}）：旧消息")));
+    assert!(system.contains(&format!("[m1] 用户（{USER}）：旧消息")));
+    assert!(!system.contains(&format!("[m2] 用户（{USER}）：新消息")));
 }
 
 #[test]
 fn prompt_explains_two_person_versus_group_rooms() {
-    let user = message("m1", 1, "users/me", "用户", "大家好");
+    let user = message("m1", 1, USER, "用户", "大家好");
     let system = build_prompt(&agent("你是助手"), "room-1", &snapshot(vec![user]), 0);
 
     assert!(system.contains("只有你和对方两人时，对方的发言通常就是直接对你说的"));
@@ -116,30 +119,30 @@ fn prompt_explains_two_person_versus_group_rooms() {
 
 #[test]
 fn running_round_receives_new_messages_as_appendable_context() {
-    let mut ping = message("m4", 4, "users/me", "用户", "顺便看下这个");
-    ping.mentions = vec!["agents/assistant".into()];
-    let other = message("m5", 5, "agents/other", "另一个智能体", "我也补充一句");
+    let mut ping = message("m4", 4, USER, "用户", "顺便看下这个");
+    ping.mentions = vec![ASSISTANT.into()];
+    let other = message("m5", 5, OTHER, "另一个智能体", "我也补充一句");
 
-    let text = format_incoming(&[&ping, &other], "agents/assistant");
+    let text = format_incoming(&[&ping, &other], ASSISTANT);
 
     assert!(text.contains("又来了 2 条新消息"));
-    assert!(text.contains("[m4] 用户（users/me）（点名了你）：顺便看下这个"));
-    assert!(text.contains("[m5] 另一个智能体（agents/other）：我也补充一句"));
+    assert!(text.contains(&format!("[m4] 用户（{USER}）（点名了你）：顺便看下这个")));
+    assert!(text.contains(&format!("[m5] 另一个智能体（{OTHER}）：我也补充一句")));
     assert!(text.contains("继续调用 chat_send"));
 }
 
 #[test]
 fn roster_carries_member_capabilities_and_multi_room_guidance() {
-    let user = message("m1", 1, "users/me", "用户", "谁来接手");
+    let user = message("m1", 1, USER, "用户", "谁来接手");
     let mut snapshot = snapshot(vec![user]);
     snapshot.members = vec![
-        member("users/me", "用户"),
+        member(USER, "用户"),
         serde_json::json!({
-            "principal": { "id": "agents/assistant", "title": "助手" },
+            "principal": { "principal_adr": ASSISTANT, "title": "助手" },
             "description": "负责代码审查"
         }),
         serde_json::json!({
-            "principal": { "id": "agents/writer", "title": "写手" },
+            "principal": { "principal_adr": WRITER, "title": "写手" },
             "description": "负责撰写文档"
         }),
     ];
@@ -149,7 +152,9 @@ fn roster_carries_member_capabilities_and_multi_room_guidance() {
     let delivery = build_delivery(&agent, "room-1", &snapshot, 0);
 
     // 成员简介让智能体知道「谁能做什么」，而不是只看到名字。
-    assert!(system.contains("agents/writer（写手，智能体：负责撰写文档）"));
+    assert!(system.contains(symbio_platform::vap_addr!(
+        "agent/writer（写手，智能体：负责撰写文档）"
+    )));
     // 多智能体协作判据：先看点名，再决定是否接手。
     assert!(system.contains("点名了别的智能体就让它接"));
     assert!(system.contains("需要别人协助时用 mentions 点名"));

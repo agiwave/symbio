@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 // 触发参数与 t8/t18 同一口径：mock 恒报 `prompt_tokens: 64`（见 `mock-llm.mjs`），
 // 上限取 80 ⇒ 每轮越线。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -42,6 +42,7 @@ import {
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const AID = 'e2e-t63';
@@ -119,8 +120,8 @@ export default defineCase(
       workdir: hd.workdir,
       // REPL 会话 = 被测会话（t34 同形）：`cli.send` 喂的发言进的就是这个会话，
       // 实时面订阅与断言才看得见。
-      agent: AID,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AID),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     let rt = null;
@@ -131,7 +132,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       /** 已收束的轮次数（终答节点到达终态；：Turn 不作为可见节点） */
       const doneTurns = () => {

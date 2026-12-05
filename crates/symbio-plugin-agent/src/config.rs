@@ -89,20 +89,8 @@ pub fn flatten_whole_tree(nodes: &mut [ChatNode], mode: PresentationTree) {
 /// 这样 agent 存储始终跟随本实例所在的作用域，顶层时是系统级会话、子智能体下
 /// 是子树会话，无需任何全局查找。
 ///
-/// ## 已移除字段
-///
-/// - `storage_dir`：存储根由父插件经 `PLUGIN_DIR` 告知、不可由配置改路径，
-///   留着只会让人误以为可改；
-/// - `agent_id`：全仓零消费者、零赋值。配置本身即按会话目录存放（id 由目录名决定），
-///   再在内容里存一份 id 属自指冗余。
-/// - `store_kind`（及 `StoreKind` 枚举）：在 `file` / `sqlite` / `memory`
-///   三个后端间选型。sqlite 是「可配置但没人能配置」——前端零引用、默认恒为 `file`、
-///   不支持子会话清单，且仍需一个磁盘目录放压缩存档；memory 表达的不是「另一种存储」
-///   而是「要不要持久化」。两者都不是同一件事的第二种实现，且  已裁决
-///   无事实源的驻留方式退场——存储只有磁盘构造点 `store::AgentStore::new`。
-///
-/// 旧配置里残留的上述键会被 serde 静默忽略（本结构未开 `deny_unknown_fields`），
-/// 无需数据迁移。
+/// 存储根不可配置：它由父插件在装配期确定。存储只有
+/// `store::AgentStore::new` 这一磁盘构造点，不提供按会话切换的存储后端选项。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentConfig {
     /// 最大保存会话轮数（每一轮以一个 User 消息开始）

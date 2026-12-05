@@ -399,14 +399,28 @@ impl WorkerSupervisor {
     }
 
     async fn stop_agent_tree(&self, agent_addr: &str) {
-        let Some((agent_dir, _)) = find_agent_dir_by_addr(&self.agent_root(), agent_addr) else {
+        if find_agent_dir_by_addr(&self.agent_root(), agent_addr).is_none() {
             return;
-        };
-        // 树内会话的身份 = 各目录 agent.json 的 `agent_adr` 格（agent 插件写入的地址）。
-        let ids: std::collections::HashSet<_> = agent_dirs(&agent_dir)
+        }
+        // 树内关系只认各会话声明的 parent_agent_adr；目录遍历仅用于读取元数据，
+        // 不再把物理嵌套当作父子归属。
+        let records: Vec<_> = agent_dirs(&self.agent_root())
             .into_iter()
-            .filter_map(|dir| agent_addr_in_file(&dir))
+            .filter_map(|dir| Some((agent_addr_in_file(&dir)?, agent_parent_adr_in_file(&dir))))
             .collect();
+        let mut ids = std::collections::HashSet::new();
+        ids.insert(agent_addr.to_string());
+        loop {
+            let before = ids.len();
+            for (addr, parent) in &records {
+                if parent.as_ref().is_some_and(|parent| ids.contains(parent)) {
+                    ids.insert(addr.clone());
+                }
+            }
+            if ids.len() == before {
+                break;
+            }
+        }
         let mut starts = self.inner.subagents.lock().await;
         let (cancelled, remaining): (Vec<_>, Vec<_>) = std::mem::take(&mut *starts)
             .into_iter()
@@ -813,9 +827,11 @@ async fn start_subagent(
 
     let (child_dir, _) = find_agent_dir_by_addr(&agent_root, child_agent_addr)
         .ok_or_else(|| format!("子会话 {child_agent_addr} 目录不存在"))?;
-    // 子会话归属 = 物理布局：agent 插件把子会话存进父目录的 agents/ 子目录
-    // （嵌套布局是存储规则），路径包含即归属，不读任何 id 词汇。
-    if !child_dir.starts_with(parent_dir.join("agents")) {
+    // 归属只认子会话自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
+    // 存储实现，runtime 不据此推断家庭关系。
+    let declared_parent = agent_parent_adr_in_file(&child_dir)
+        .ok_or_else(|| format!("子会话 {child_agent_addr} 缺少父会话地址"))?;
+    if declared_parent != parent.agent_addr() {
         return Err(format!(
             "子会话 {child_agent_addr} 不属于父会话 {}",
             parent.agent_addr()
@@ -930,11 +946,23 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
 
 /// 目录的会话身份：agent 插件写进 agent.json 的 `agent_adr` 格（地址原样，不解析）。
 fn agent_addr_in_file(dir: &Path) -> Option<String> {
+    agent_meta_value(dir, "agent_adr")
+}
+
+fn agent_parent_adr_in_file(dir: &Path) -> Option<String> {
     let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
     value
-        .get("agent_adr")
+        .get("metadata")?
+        .get("parent_agent_adr")
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
         .map(str::to_string)
+}
+
+fn agent_meta_value(dir: &Path, field: &str) -> Option<String> {
+    let value: Value = serde_json::from_slice(&std::fs::read(dir.join("agent.json")).ok()?).ok()?;
+    value.get(field).and_then(Value::as_str).map(str::to_string)
 }
 
 async fn spawn_worker(

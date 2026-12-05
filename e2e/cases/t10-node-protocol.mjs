@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -46,6 +46,7 @@ import {
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 /** 终态词（与后端 `is_terminal` 同口径） */
@@ -88,8 +89,8 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: 'unused-t10',
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr('unused-t10'),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort: GATEWAY_PORT,
   });
   let rt = null;
@@ -97,7 +98,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     await cli.waitGatewayReady();
 
     // ① 订阅实时面（发消息之前，不漏首帧）
-    rt = await subscribeAgentRealtime(cli, { agentId: 'e2e-t10', gatewayPort: GATEWAY_PORT });
+    rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t10'), gatewayPort: GATEWAY_PORT });
 
     // ② 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写。
     //    写入面**不承载**运行选项（ 决策 1）——`mode` 由会话 metadata 提供

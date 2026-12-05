@@ -84,6 +84,7 @@ impl Plugin for V {
             }
             Some(vdfs_read::ACTION_KEY) => respond(&VdfsContent::text("v")),
             Some(vdfs_write::Request::ACTION_KEY) => respond(&vdfs_write::Response {
+                adr: None,
                 name: None,
                 created: true,
             }),

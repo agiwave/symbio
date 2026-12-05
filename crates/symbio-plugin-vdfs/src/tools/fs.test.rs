@@ -71,6 +71,7 @@ impl Plugin for Rec {
             Some(vdfs_write::Request::ACTION_KEY) => {
                 self.note(&path);
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created: true,
                 })

@@ -17,7 +17,7 @@ import './_selfrun.mjs';
 // 是两次独立收放）——所以 C 跑两轮：第一轮留下自己的经验，第二轮的召回段
 // 「有自己的、没别人的」才是预过滤生效的完整形状。
 import {
-  MockLlm,
+  modelAdr, agentAdr, MockLlm,
   makeHomedir,
   makeAgentDir,
   dialogFaceOff,
@@ -101,19 +101,17 @@ export default defineCase(
     makeAgentDir(hd.homedir, {
       id: 'ghost',
       name: '未登记智能体',
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── ① 会话 A：一轮 ⇒ 经验（shared）+ 判断（thread_private）各一条 ──
-      const a = await runCli({ ...base, agent: SID_A, message: Q_A });
+      const a = await runCli({ ...base, agentAdr: agentAdr(SID_A), message: Q_A });
       assertEq(a.code, 0, `会话 A 一轮退出码（stderr: ${a.stderr.slice(0, 400)}）`);
 
       // ── ② 会话 B（矩阵内）：召回段有 A 的经验、没有 A 的判断 ──
-      const b = await runCli({ ...base, agent: SID_B, message: Q_B });
+      const b = await runCli({ ...base, agentAdr: agentAdr(SID_B), message: Q_B });
       assertEq(b.code, 0, `会话 B 一轮退出码（stderr: ${b.stderr.slice(0, 400)}）`);
       const reqsB = await llm.requests();
       const sectionB = recallSection(reqsB.at(-1));
@@ -128,9 +126,9 @@ export default defineCase(
       );
 
       // ── ③ 会话 C（矩阵外）：两轮——第二轮的召回段有自己的、没别人的 ──
-      const c1 = await runCli({ ...base, agent: SID_C, agentProfile: 'ghost', message: Q_C1 });
+      const c1 = await runCli({ ...base, agentAdr: agentAdr(SID_C), principalAdr: agentAdr('ghost'), message: Q_C1 });
       assertEq(c1.code, 0, `会话 C 第一轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
-      const c2 = await runCli({ ...base, agent: SID_C, agentProfile: 'ghost', message: Q_C2 });
+      const c2 = await runCli({ ...base, agentAdr: agentAdr(SID_C), principalAdr: agentAdr('ghost'), message: Q_C2 });
       assertEq(c2.code, 0, `会话 C 第二轮退出码（stderr: ${c2.stderr.slice(0, 400)}）`);
       const reqsC = await llm.requests();
       const sectionC = recallSection(reqsC.at(-1));

@@ -6,7 +6,7 @@ import './_selfrun.mjs';
 // 自动补。漏补会让真实服务端按默认 `text/plain` 拒收。这里是唯一的回归位：
 // e2e mock 不校验 Content-Type，漏了也不会让其他用例红——所以单独钉死。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -28,7 +28,7 @@ export default defineCase('T12 LLM POST 必须带 Content-Type: application/json
     pluginConfigs: { ...dialogFaceOff() },
   });
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', provider: PROVIDER_ID, agent: 'e2e-t12' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t12') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
 
     const reqs = await llm.requests();

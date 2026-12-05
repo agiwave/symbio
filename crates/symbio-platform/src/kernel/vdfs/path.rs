@@ -38,8 +38,19 @@ pub fn vdfs_has_alternate_data_stream(path: &str) -> bool {
 /// `symbio_plugin_api::VAP_SCHEME` 取。全仓只有这一处写这五个字节。
 pub const VAP_SCHEME: &str = "vap://";
 
+/// 测试地址构造器：拼出 `vap://<rel>`（测试不手写 scheme）。
+///
+/// scheme 字面量只住在本文件：测试要钉地址形状时用它，别在字符串里重述方案前缀。
+/// `concat!` 让结果是 `&'static str`，常量上下文也能用（`join_addr` 是运行期函数）。
+#[macro_export]
+macro_rules! vap_addr {
+    ($rel:literal) => {
+        ::core::concat!("vap://", $rel)
+    };
+}
+
 /// 去掉 VAP 方案前缀，返回其后的地址；非 VAP 地址原样返回。
-pub fn vdfs_strip_vap_scheme(value: &str) -> &str {
+pub fn strip_vap_scheme(value: &str) -> &str {
     let value = value.trim_start_matches('/');
     let lower = value.to_ascii_lowercase();
     if lower.starts_with(VAP_SCHEME) {

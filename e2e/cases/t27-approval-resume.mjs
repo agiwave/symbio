@@ -52,7 +52,7 @@ import './_selfrun.mjs';
 // 对话面（`classify` / `compose`）默认开启，会给每一轮多加一次静默请求。本用例按
 // **精确请求数**（2 次）写断言，且验的是审批/恢复链路——与对话面正交，故钉死。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -134,8 +134,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我确认一下',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         // interactive：`ask_user` 只有 interactive 档才产 pending 节点（见文件头）。
         mode: 'interactive',
       });
@@ -145,8 +145,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
       });

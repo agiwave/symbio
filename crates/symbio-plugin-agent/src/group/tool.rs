@@ -5,11 +5,11 @@
 //! 字段），本工具只是「智能体这一种发言者」的适配层。
 //!
 //! 发送者身份来自运行时上下文（`AGENT_KEY` 的地址段），不从模型参数读取——模型不能自报
-//! 成别人。引用目标用房间历史里本来就可见的消息 id；@ 名单用成员主体 id，由群聊
+//! 成别人。引用目标用房间历史里本来就可见的消息 id；@ 名单用成员主体地址，由群聊
 //! 插件校验成员资格。
 
-use super::round::CHAT_ROOM_ID;
-use crate::plugin::{root_addr, AgentPlugin};
+use super::round::CHAT_ROOM_ADR;
+use crate::plugin::AgentPlugin;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
@@ -33,8 +33,8 @@ impl ChatSendTool {
         CapabilityMeta {
             name: "chat_send".to_string(), // special-case-allow SC-006: 群聊发言的公开协议工具名；工具身份归注册表，行为由本插件声明
             description: "向群聊发送一条消息。发送者由运行时自动确定（当前智能体），不能伪造。\
-                群聊轮中可省略 room_id；用 quote 引用某条消息（房间历史里的方括号 id），\
-                用 mentions 指定要 @ 的成员主体 id（引用消息与 @ 成员是两个不同的概念）。\
+                群聊轮中可省略 room_adr；用 quote 引用某条消息（房间历史里的方括号 id），\
+                用 mentions 指定要 @ 的成员主体地址（引用消息与 @ 成员是两个不同的概念）。\
                 一轮可以多次调用发送多条消息，也可以主动发言；没有要说的就不要调用。"
                 .to_string(),
             input_schema: json!({
@@ -44,7 +44,7 @@ impl ChatSendTool {
                         "type": "string",
                         "description": "要发送的正文"
                     },
-                    "room_id": {
+                    "room_adr": {
                         "type": "string",
                         "description": "群聊房间 id；在群聊轮中省略即当前房间"
                     },
@@ -55,7 +55,7 @@ impl ChatSendTool {
                     "mentions": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "要 @ 的成员主体 id 列表（可选，必须是房间成员）"
+                        "description": "要 @ 的成员主体地址 列表（可选，必须是房间成员）"
                     }
                 },
                 "required": ["text"]
@@ -83,22 +83,22 @@ impl ChatSendTool {
         &self,
         args: Value,
         ctx: Arc<dyn PluginInvokeRequest>,
-        caller: String,
+        _caller: String,
     ) -> Result<Value, PluginError> {
         let plugin = self.plugin.upgrade().ok_or_else(|| {
             PluginError::InternalError("智能体工具的宿主插件已被释放".to_string())
         })?;
         let router = plugin.group_router()?;
-        let room_id = args
-            .get("room_id")
+        let room_adr = args
+            .get("room_adr")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string)
-            .or_else(|| ctx.get(CHAT_ROOM_ID))
+            .or_else(|| ctx.get(CHAT_ROOM_ADR))
             .ok_or_else(|| {
                 PluginError::ValidationError(
-                    "缺少 room_id：不在群聊轮中调用时需显式指定房间".to_string(),
+                    "缺少 room_adr：不在群聊轮中调用时需显式指定房间".to_string(),
                 )
             })?;
         let text = args
@@ -110,11 +110,11 @@ impl ChatSendTool {
         if text.is_empty() {
             return Err(PluginError::ValidationError("消息正文不能为空".to_string()));
         }
-        // 发送者只能来自运行时：模型参数里没有 principal_id 这一格。
-        // 群聊轮的身份是**房间成员**（`agents/assistant` 这一族），随执行上下文带来；
-        // 它不是会话地址段，故走端口字段而不是另设一个裸 id 的上下文键。
-        let principal = caller.trim().to_string();
-        if principal.is_empty() {
+        // 发送者只能来自本轮上下文：模型参数里没有 principal_adr。这里用聊天成员
+        // （完整会话地址），不是授权 persona，也不是幂等 holder。
+        let principal_adr = ctx.get(super::round::CHAT_MEMBER_ADR).unwrap_or_default();
+        let principal_adr = principal_adr.trim().to_string();
+        if principal_adr.is_empty() {
             return Err(PluginError::ValidationError(
                 "缺少调用者身份，无法确定发言者".to_string(),
             ));
@@ -148,16 +148,13 @@ impl ChatSendTool {
                 ))
             }
         };
-        let root = root_addr(&router, &ctx)
-            .await
-            .map_err(|error| PluginError::InternalError(error.to_string()))?;
         let response = super::chat_protocol::call(
             &router,
-            &format!("{root}/chat/{room_id}"),
+            &room_adr,
             super::chat_protocol::SEND,
             json!({
                 "text": text,
-                "principal_id": principal,
+                "principal_adr": principal_adr,
                 "images": [],
                 "quote": quote,
                 "mentions": mentions,

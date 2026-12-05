@@ -34,7 +34,7 @@
 //! `agents/` 子目录——`<根>/<safe(父)>/agents/<safe(子)>/`。
 //!
 //! 归属声明与路由规则（调用方无感知）：
-//! - **归属声明**：`metadata.parent_agent_id`（父会话 id）。save 时据此
+//! - **归属声明**：`metadata.parent_agent_adr`（父会话地址）。save 时据此
 //!   路由到嵌套目录（无该元数据 = 顶层会话）；
 //! - **load / delete / agent_dir**：先查顶层，未命中则扫描各会话目录的
 //!   `agents/<id>/`（子会话可凭自身 id 直接寻址）；
@@ -297,43 +297,42 @@ pub(super) fn read_meta(dir: &Path) -> Option<AgentMetaFile> {
 
 /// 会话运行参数解析后的**结果值**。
 ///
-/// `sandbox_id` 是前端选项栏呈现的唯一安全选项；`mode` / `risk_level` 作为存量
-/// 兼容回退保留——旧会话 metadata、内部/心跳路径与无沙箱装配仍走它们，沙箱句柄
-/// 解析出的审批参数会覆盖它们（ 裁决 B 的渐进迁移形态）。
+/// `sandbox_adr` 是前端选项栏呈现的唯一安全选项；`mode` / `risk_level` 是
+/// 内部/心跳路径与无沙箱装配的审批回退值，sandbox owner 投影的策略优先。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentParams {
-    /// 显式选中的沙箱档案 id；`None` = 装配侧用默认沙箱 / 全放行降级。
-    pub sandbox_id: Option<String>,
-    /// 存量兼容的审批回退值（默认 `auto`）。
+    /// 显式选中的沙箱档案地址；`None` = 由 sandbox owner 决定缺省策略。
+    pub sandbox_adr: Option<String>,
+    /// 审批回退值（默认 `auto`）。
     pub mode: String,
-    /// 存量兼容的阈值回退值（默认 `medium`）。
+    /// 阈值回退值（默认 `medium`）。
     pub risk_level: String,
-    /// 显式 provider；`None` = 由模型侧选默认
-    pub provider_id: Option<String>,
+    /// 显式模型配置地址；`None` = 由 model owner 选缺省配置。
+    pub model_adr: Option<String>,
 }
 
 impl Default for AgentParams {
     fn default() -> Self {
         Self {
-            sandbox_id: None,
+            sandbox_adr: None,
             mode: "auto".to_string(),
             risk_level: "medium".to_string(),
-            provider_id: None,
+            model_adr: None,
         }
     }
 }
 
 /// 运行参数的**唯一解析点**：`req > agent.metadata > 默认`。
 ///
-/// - `sandbox_id` 无默认（缺席 = 装配侧用默认沙箱 / 全放行降级）；
-///   `provider_id` 无默认（缺席 = 由模型侧选默认 provider）；
-///   `mode` 默认 `auto`、`risk_level` 默认 `medium`（存量兼容回退）；
+/// - `sandbox_adr` 无默认（缺席 = 由 sandbox owner 决定缺省策略）；
+///   `model_adr` 无默认（缺席 = 由 model owner 选缺省配置）；
+///   `mode` 默认 `auto`、`risk_level` 默认 `medium`（内部审批回退）；
 /// - 空串与非字符串值一律视为缺席——「写了空值」不等于「显式要空」；
 /// - 收件箱路径的 `req` 档恒为空：地址写入面不承载运行选项，metadata 是
 ///   唯一来源；直接调用方带进来的请求级参数仍然优先。
 ///
 /// 解析结果由事实源随 `DriveTarget` 交给驱动，在驱动装配处挂进本轮 ctx——
-/// 沙箱句柄按 `sandbox_id` 解析出审批参数后**覆盖** `MODE` / `RISK_LEVEL`；没有
+/// sandbox owner 按 `sandbox_adr` 解析档案并覆盖 `MODE` / `RISK_LEVEL`；没有
 /// 沙箱值时保留这里的回退值，审批闸门与模型端口照旧从这两个键读。
 pub(crate) fn resolve_agent_params(
     req: &agent_chat::Request,
@@ -353,17 +352,17 @@ pub(crate) fn resolve_agent_params(
             })
     };
     AgentParams {
-        sandbox_id: pick(req.sandbox_id.as_deref(), "sandbox_id"),
+        sandbox_adr: pick(req.sandbox_adr.as_deref(), "sandbox_adr"),
         mode: pick(req.mode.as_deref(), "mode").unwrap_or_else(|| "auto".to_string()),
         risk_level: pick(req.risk_level.as_deref(), "risk_level")
             .unwrap_or_else(|| "medium".to_string()),
-        provider_id: pick(req.provider_id.as_deref(), "provider_id"),
+        model_adr: pick(req.model_adr.as_deref(), "model_adr"),
     }
 }
 
 /// 从会话目录解析运行参数（`req` 档为空：地址写入面不承载运行选项，metadata 是来源）。
 ///
-/// 与 [`read_workdir`] / [`read_agent_id`] 同一读法：只读 `agent.json`。
+/// 与 [`read_workdir`] / [`read_principal_adr`] 同一读法：只读 `agent.json`。
 pub(super) fn read_agent_params(dir: &Path) -> AgentParams {
     let metadata = read_meta(dir).map(|meta| meta.metadata).unwrap_or_default();
     resolve_agent_params(&agent_chat::Request::default(), &metadata)
@@ -381,17 +380,20 @@ pub(super) fn read_workdir(dir: &Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// 会话 metadata 里的 `agent_id`——**会话主体的唯一来源**。
+/// 会话 metadata 里的 `principal_adr`——**会话主体地址的唯一来源**。
 ///
-/// `Some("")` = 该会话没有绑定主体（合法：主体是 `agent/main`）；
-/// `None` = metadata 读不到（调用方必须显式报错，不许回落主体）。
-pub(super) fn read_agent_id(dir: &Path) -> Option<String> {
+/// 空值（未绑定主体）在这里就折成 `agent/main`：主体格的值必须是完整地址，
+/// 下游（驱动 ctx / 事实归属）只读不派生。`None` = metadata 读不到（调用方必须
+/// 显式报错，不许回落主体）。
+pub(super) fn read_principal_adr(dir: &Path) -> Option<String> {
     let meta = read_meta(dir)?;
     Some(
         meta.metadata
-            .get("agent_id")
+            .get("principal_adr")
             .and_then(|v| v.as_str())
-            .unwrap_or_default()
+            .map(str::trim)
+            .filter(|adr| !adr.is_empty())
+            .unwrap_or(symbio_plugin_api::PRINCIPAL_MAIN)
             .to_string(),
     )
 }

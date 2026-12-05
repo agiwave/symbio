@@ -9,10 +9,10 @@ import './_selfrun.mjs';
 //
 // | 线 | 配置 | 期望 |
 // |---|---|---|
-// | A 各自独立 | `classify.model=classify-prov`、`compose.model=compose-prov`、会话选 `agent-prov` | 分类请求带 `cheap-classifier`、答话生成带 `good-writer`、worker 请求带 `agent-model` |
+// | A 各自独立 | `classify.model_adr=vap://model/classify-prov`、`compose.model_adr=vap://model/compose-prov`、会话选 `agent-prov` | 分类请求带 `cheap-classifier`、答话生成带 `good-writer`、worker 请求带 `agent-model` |
 // | A 提示词 | `classify.system_prompt=<本用例那段>` | 两次分类请求的 system 段**逐字等于**它 |
 // | B 平凡值 | 两个插件的 `PLUGIN.yml` 里**不写**这两个键 | 全部请求带 `agent-model`；system 段里**没有**本用例那段 |
-// | C 写错 id | `classify.model=nope-not-exist` | 全部请求带 `agent-model`，**而判决照常发生**（用户仍拿到答话） |
+// | C 写错地址 | `classify.model_adr=vap://model/nope-not-exist` | 全部请求带 `agent-model`，**而判决照常发生**（用户仍拿到答话） |
 //
 // ## 为什么温度也在断言里
 //
@@ -35,7 +35,7 @@ import './_selfrun.mjs';
 // 下一条；B / C 若复用 A 的输入，三个进程就会在同一批场景上互相抢匹配。三句不同的
 // 输入把三条线彻底隔开——判据是"各线的请求数"，串味会让它直接数错。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -147,8 +147,8 @@ export default defineCase(
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: aid,
-        provider: PROVIDERS.agent.id,
+        agentAdr: agentAdr(aid),
+        modelAdr: modelAdr(PROVIDERS.agent.id),
         gatewayPort: port,
       });
       await cli.waitGatewayReady(20_000, label);
@@ -194,8 +194,8 @@ export default defineCase(
       // ── A 各自独立：分类用 `classify-prov`、答话用 `compose-prov`、worker 用会话选定的 ──
       const a = await startLine(
         AIDS.independent,
-        { model: PROVIDERS.classify.id, system_prompt: TRIAGE_PROMPT },
-        { model: PROVIDERS.compose.id },
+        { model_adr: `vap://model/${PROVIDERS.classify.id}`, system_prompt: TRIAGE_PROMPT },
+        { model_adr: `vap://model/${PROVIDERS.compose.id}` },
         'A 线进程（两个插件各配一个模型）',
       );
       lines.push(a);
@@ -297,7 +297,7 @@ export default defineCase(
       // ── C 写错 id：降级而不失效 —— 落回会话选定值，而判决照常发生 ──
       const c = await startLine(
         AIDS.typo,
-        { model: 'nope-not-exist' },
+        { model_adr: 'vap://model/nope-not-exist' },
         null,
         'C 线进程（classify 的 model 写错了）',
       );

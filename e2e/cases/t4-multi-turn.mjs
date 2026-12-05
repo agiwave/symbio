@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T4 多轮会话：第二轮请求携带第一轮历史（flatten 验证）+ 转写落盘对账。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -71,8 +71,8 @@ export default defineCase('T4 多轮会话：第二轮请求携带第一轮历�
     const r = await runCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      provider: PROVIDER_ID,
-      agent: 'e2e-t4',
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr('e2e-t4'),
       stdinText: '第一轮问题\n第二轮问题\n',
     });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
@@ -97,8 +97,8 @@ export default defineCase('T4 多轮会话：第二轮请求携带第一轮历�
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t4',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t4'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t4');

@@ -341,7 +341,7 @@ fn subagent_pending_payload_is_recognized_as_pending_intent() {
         "content": "需要确认：删除文件",
         "success": false,
         "failure_kind": symbio_plugin_api::failure_kind::NEEDS_APPROVAL,
-        "prompt": { "tool_name": "agent_run", "args": { "agent_id": "child-1" } },
+        "prompt": { "tool_name": "agent_run", "args": { "child_agent_adr": symbio_platform::vap_addr!("agent/child-1") } },
     });
     let p = pending_prompt_from(&payload).expect("子会话待审批载荷必须被识别");
 
@@ -942,12 +942,12 @@ fn policy_pending_artifact(
     call_id: &str,
     tool: &str,
     args: &serde_json::Value,
-    profile_id: &str,
+    sandbox_adr: &str,
     revision: u64,
 ) -> symbio_plugin_api::port::PortFact {
     let mut artifact = pending_artifact(call_id, tool, args);
     artifact.payload["prompt"]["policy"] = serde_json::json!({
-        "profile_id": profile_id,
+        "sandbox_adr": sandbox_adr,
         "revision": revision,
     });
     artifact
@@ -1069,7 +1069,7 @@ async fn approve_resume_issues_a_bound_grant_without_mutating_agent_ctx() {
 async fn approve_resume_uses_the_persisted_policy_binding() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx, seen) = ctx_with_resume_tool(&parent).await;
-    let policy = attach_resume_policy(&ctx, "default", 7);
+    let policy = attach_resume_policy(&ctx, symbio_platform::vap_addr!("sandbox/default"), 7);
     let args = serde_json::json!({"content": "original"});
     let (exec, input) = resume_call(
         ctx.clone(),
@@ -1077,7 +1077,11 @@ async fn approve_resume_uses_the_persisted_policy_binding() {
         &[("strict", "strict")],
         answer_fact("call-1", "approve"),
         vec![policy_pending_artifact(
-            "call-1", "strict", &args, "default", 7,
+            "call-1",
+            "strict",
+            &args,
+            symbio_platform::vap_addr!("sandbox/default"),
+            7,
         )],
     );
 
@@ -1094,11 +1098,11 @@ async fn approve_resume_rejects_missing_or_malformed_policy_binding() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     for policy in [
         serde_json::Value::Null,
-        serde_json::json!({"profile_id":"", "revision":7}),
-        serde_json::json!({"profile_id":"default", "revision":"7"}),
+        serde_json::json!({"sandbox_adr":"", "revision":7}),
+        serde_json::json!({"sandbox_adr":symbio_platform::vap_addr!("sandbox/default"), "revision":"7"}),
     ] {
         let (ctx, seen) = ctx_with_resume_tool(&parent).await;
-        attach_resume_policy(&ctx, "default", 7);
+        attach_resume_policy(&ctx, symbio_platform::vap_addr!("sandbox/default"), 7);
         let args = serde_json::json!({"content": "original"});
         let mut artifact = pending_artifact("call-1", "strict", &args);
         artifact.payload["prompt"]["policy"] = policy;
@@ -1121,7 +1125,7 @@ async fn approve_resume_rejects_missing_or_malformed_policy_binding() {
 async fn approve_resume_reasks_when_the_profile_revision_changed() {
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let (ctx, seen) = ctx_with_resume_tool(&parent).await;
-    attach_resume_policy(&ctx, "default", 8);
+    attach_resume_policy(&ctx, symbio_platform::vap_addr!("sandbox/default"), 8);
     let args = serde_json::json!({"content": "original"});
     let (exec, input) = resume_call(
         ctx,
@@ -1129,7 +1133,11 @@ async fn approve_resume_reasks_when_the_profile_revision_changed() {
         &[("strict", "strict")],
         answer_fact("call-1", "approve"),
         vec![policy_pending_artifact(
-            "call-1", "strict", &args, "default", 7,
+            "call-1",
+            "strict",
+            &args,
+            symbio_platform::vap_addr!("sandbox/default"),
+            7,
         )],
     );
     let out = ToolPort.execute(exec, input).await;

@@ -16,7 +16,7 @@ fn item(id: &str, text: &str) -> InboxItem {
         message: cm::ChatNode {
             id: id.to_string(),
             principal: Some(
-                symbio_platform::kernel::chat::principal::Principal::from_legacy(
+                symbio_platform::kernel::chat::principal::Principal::from_adr(
                     symbio_plugin_api::PRINCIPAL_USER,
                 ),
             ),

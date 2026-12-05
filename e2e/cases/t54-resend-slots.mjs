@@ -36,7 +36,7 @@ import './_selfrun.mjs';
 // 掐断、它的产物**不进最终转写**（转写只由成功那批的 `TurnOutput` 构造），因此那个 id
 // 只存在于**流式广播的实时面**上——正是用户当时看到的那些帧。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -56,6 +56,7 @@ import {
   textOf,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const AID = 'e2e-t54';
@@ -130,8 +131,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t54',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('unused-t54'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     let rt = null;
@@ -139,10 +140,10 @@ export default defineCase(
       await cli.waitGatewayReady();
 
       // ① 订阅实时面（**发消息之前**，不漏首批节点帧）
-      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       // ② 会话先建出来（收件箱是会话内部的集合），再经 HTTP 边界发起对话：
-      //    收件箱地址面（会话目标挂在 metadata.agent_id）
+      //    收件箱地址面（会话目标挂在 metadata.agent_adr）
       await createAgent(cli, AID, { workdir: hd.workdir });
       const send = await sendInbox(cli, AID, '断流重发测试', { workdir: hd.workdir });
       assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);

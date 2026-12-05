@@ -28,7 +28,7 @@ import './_selfrun.mjs';
 // 主智能体整套含 `reply.*`），子会话转写会**多出一段**助手正文。那段正文就是
 // 「工人以主控身份发言」的静默面，本用例把它钉成断言。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -108,7 +108,7 @@ export default defineCase(
           {
             id: 'call_2',
             name: 'agent_run',
-            arguments: { agent_id: 'worker', prompt: WORKER_PROMPT },
+            arguments: { agent_adr: agentAdr('worker'), prompt: WORKER_PROMPT },
           },
         ],
       },
@@ -158,16 +158,14 @@ export default defineCase(
     makeAgentDir(hd.homedir, {
       id: 'worker',
       persona: '你是工人，只负责产生产物，不立任务也不发结论。',
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
     const mainWal = join(hd.homedir, 'agent', AID, V2_WAL);
 
     try {
       // ── ① 轮 1：主会话立任务（正对照——闸不打断现有流）───────────────────
-      const r1 = await runCli({ ...base, agent: AID, message: `请${Q1}` });
+      const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${Q1}` });
       assertEq(r1.code, 0, `轮 1 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -184,14 +182,14 @@ export default defineCase(
       );
 
       // ── ② 轮 2：委派工人 ⇒ 子会话真跑一轮 ────────────────────────────────
-      const r2 = await runCli({ ...base, agent: AID, message: `请${Q2}`, timeoutMs: 180_000 });
+      const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${Q2}`, timeoutMs: 180_000 });
       assertEq(r2.code, 0, `轮 2 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
       assert(
         r2.stdout.includes('已收到工人的成果'),
         `轮 2 stdout 应为收尾正文（实际: ${JSON.stringify(r2.stdout)}）`,
       );
 
-      // 子会话 id：`agent_run` 的结果正文带回 `[subagent_agent_id: <id>]`
+      // 子会话地址：`agent_run` 的结果正文带回 `[subagent_agent_adr: <adr>]`
       // （父会话 WAL 里的产物格载着那条结果——读方与生产同一条路）。
       //
       // 子会话的目录是**嵌套**的：`<agent>/<父>/agents/<子>/`（子会话不住顶层，
@@ -202,11 +200,12 @@ export default defineCase(
         (e) => e.kind === 'artifact.added' && e.payload?.tool === 'agent_run',
       );
       assert(delegateArtifact, `轮 2 应有 agent_run 的产物格（实际 kinds: ${JSON.stringify(r2Events.map((e) => e.kind))}）`);
-      const sidMatch = /\[subagent_agent_id: ([0-9a-f-]+)\]/.exec(
+      const sidMatch = /\[subagent_agent_adr: (vap:\/\/agent\/[^\]]+)\]/.exec(
         delegateArtifact.payload?.text ?? '',
       );
-      assert(sidMatch, `agent_run 结果应带回子会话 id（实际: ${(delegateArtifact.payload?.text ?? '').slice(0, 300)}）`);
-      const childSid = sidMatch[1];
+      assert(sidMatch, `agent_run 结果应带回子会话地址（实际: ${(delegateArtifact.payload?.text ?? '').slice(0, 300)}）`);
+      const childAdr = sidMatch[1];
+      const childSid = childAdr.slice(childAdr.lastIndexOf('/') + 1);
       const childWal = join(hd.homedir, 'agent', AID, 'agents', childSid, V2_WAL);
 
       await waitFor(() => readFileSyncSafe(childWal).includes('artifact.added'), {
@@ -259,7 +258,7 @@ export default defineCase(
       // ── ⑤ 生产读出口：子会话不变量为空（C4 认产物收束）+ 父会话承诺了结 ──
       const api = startLongLivedCli({
         ...base,
-        agent: AID,
+        agentAdr: agentAdr(AID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -278,8 +277,7 @@ export default defineCase(
         );
 
         // 声誉列（两个事实各断一面）：
-        // ① own 列的主体 = **目标会话自己的**主体（子会话 metadata.agent_id=worker
-        //    → agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
+        // ① own 列的主体 = **目标会话自己的**主体（子会话 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
         //    时两者不同，接错就会把「别人看我的声誉」读成「别人的声誉」。
         // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。

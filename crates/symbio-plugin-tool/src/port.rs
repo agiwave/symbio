@@ -59,7 +59,7 @@ use symbio_plugin_api::{
     CapabilityRiskLevel, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass, PortExecContext,
     PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL,
-    CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_KEY, TOOL_CALL_ID,
+    CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ADR, TOOL_CALL_ID,
     TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
 };
 
@@ -963,16 +963,16 @@ fn approved_resume_exec(
             .get("prompt")
             .and_then(|prompt| prompt.get("policy"))
             .ok_or_else(|| "恢复批准失败：旧审批卡缺少策略绑定，请重新发起调用".to_string())?;
-        let profile_id = policy
-            .get("profile_id")
+        let sandbox_adr = policy
+            .get("sandbox_adr")
             .and_then(serde_json::Value::as_str)
             .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| "恢复批准失败：审批卡策略档案无效".to_string())?;
+            .ok_or_else(|| "恢复批准失败：审批卡沙箱地址无效".to_string())?;
         let revision = policy
             .get("revision")
             .and_then(serde_json::Value::as_u64)
             .ok_or_else(|| "恢复批准失败：审批卡策略版本无效".to_string())?;
-        Some(PolicyBinding::new(profile_id, revision))
+        Some(PolicyBinding::new(sandbox_adr, revision))
     } else {
         match symbio_plugin_api::sandbox_of(request.as_ref()) {
             Some(face) => {
@@ -989,16 +989,17 @@ fn approved_resume_exec(
                         .unwrap_or_else(|| "sandbox denied the call".to_string());
                     return Err(format!("恢复批准失败：沙箱拒绝原调用：{reason}"));
                 }
-                (decision.profile_version > 0).then(|| {
-                    PolicyBinding::new(
-                        request
-                            .get(SANDBOX_KEY)
-                            .unwrap_or_else(|| "legacy".to_string()),
-                        decision.profile_version,
-                    )
-                })
+                match (
+                    decision.sandbox_adr.or_else(|| request.get(SANDBOX_ADR)),
+                    decision.profile_version,
+                ) {
+                    (Some(sandbox_adr), version) if version > 0 => {
+                        Some(PolicyBinding::new(sandbox_adr, version))
+                    }
+                    _ => None,
+                }
             }
-            None if request.get(SANDBOX_KEY).is_none() => None,
+            None if request.get(SANDBOX_ADR).is_none() => None,
             None => {
                 return Err("恢复批准失败：已选择沙箱但沙箱句柄不可用".to_string());
             }

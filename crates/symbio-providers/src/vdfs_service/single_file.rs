@@ -448,6 +448,7 @@ impl SingleFileVdfs {
                 .await?
         };
         Ok(vdfs_write::Response {
+            adr: None,
             name: None,
             created,
         })

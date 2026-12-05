@@ -2,7 +2,7 @@ import './_selfrun.mjs';
 // T70 MCP 工具调用中服务进程断连：失败回灌 LLM，会话照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   addMcpServer,
@@ -57,15 +57,15 @@ export default defineCase('T70 MCP 工具断连：失败回灌 LLM，会话照�
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '连一下 mock 服务', provider: PROVIDER_ID, agent: 'e2e-t70' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '连一下 mock 服务', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t70') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('服务断了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t70',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t70'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t70');

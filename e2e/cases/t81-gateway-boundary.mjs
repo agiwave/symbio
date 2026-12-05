@@ -21,7 +21,7 @@ import './_selfrun.mjs';
 import net from 'node:net';
 import WebSocket from '../../packages/ui/node_modules/ws/index.js';
 import {
-  makeHomedir,
+  agentAdr, makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
   nextPort,
@@ -75,7 +75,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 't81',
+      agentAdr: agentAdr('t81'),
       gatewayPort: GATEWAY_PORT,
       headers: AUTH,
     });

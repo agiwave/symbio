@@ -140,12 +140,17 @@ async fn progress_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeReq
     // 实时下发：汇报是说给**正在等**的用户听的，不能等轮末的统一投影。节点形状只
     // 出自 SDK 的唯一构造器（[`ReportDraft::to_message`]），本行只递参数；`id` 与
     // 落格载荷同值，轮末重建会按同一 id 覆盖权威副本，实时面因此不多出第二张卡。
+    let Some(principal) =
+        symbio_platform::kernel::chat::principal::Principal::try_from_adr(req.principal)
+    else {
+        return RowStep::Facts(Vec::new());
+    };
     let mut node = ReportDraft {
         text: text.clone(),
         tool_rounds: rounds,
         quiet_ms,
     }
-    .to_message(&symbio_platform::kernel::chat::principal::Principal::from_legacy(req.principal));
+    .to_message(&principal);
     node.id = format!("report:{boundary}");
     ExecEventSink::of(ctx.as_ref()).emit(node).await;
     RowStep::Facts(vec![FactDraft {

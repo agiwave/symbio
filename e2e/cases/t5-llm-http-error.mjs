@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T5 LLM HTTP 500：失败路径收敛，存储中无停在 streaming/pending 的节点。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -38,7 +38,7 @@ export default defineCase('T5 LLM HTTP 500：失败路径收敛，无「永远�
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '触发故障', provider: PROVIDER_ID, agent: 'e2e-t5', timeoutMs: 60_000 });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '触发故障', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t5'), timeoutMs: 60_000 });
     assert(r.code !== 0, '失败轮 CLI 应以非零退出码结束');
     assert(
       r.stderr.includes('mock') || r.stderr.includes('失败') || r.stderr.includes('错误'),
@@ -49,8 +49,8 @@ export default defineCase('T5 LLM HTTP 500：失败路径收敛，无「永远�
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t5',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t5'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t5');

@@ -68,7 +68,7 @@ fn merge_many(items: &[InboxItem]) -> cm::ChatNode {
         id: items[0].id.clone(),
         parent_id: None,
         principal: Some(
-            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+            symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_USER,
             ),
         ),

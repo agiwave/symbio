@@ -3,7 +3,7 @@
 //! ## 归属：会话级原语，住 agent 插件
 //!
 //! 新建会话与新建会话的子会话是同一件事的两层（子会话的存储归档、收件箱输入面、
-//! `parent_agent_id` 语义全在本插件），委托因此是**会话域**的能力；`agent_id` 只是
+//! `parent_agent_adr` 语义全在本插件），委托因此是**会话域**的能力；`agent_adr` 只是
 //! 一个可选参数，核心机制（子会话的发起 / 转播 / 恢复）与 agent 的目录、装配无关
 //! ——`agent` 插件只管「有哪些智能体、怎么与它们对话」，不承担会话。工具由本插件
 //! 在 `traverse(available_tools)` 里无条件注册（见 `super::super::plugin`）。
@@ -18,16 +18,16 @@
 //!   （`failure_kind` + `prompt`）回传，节点由 `agent/tools/tool_executor` 以统一 id
 //!   构造（工具不得自造节点身份，见 `tool_executor::PendingPrompt`）；
 //! - 无注册表、无唤醒队列、无前端专属概念。"子会话"只是本工具的内部实现：
-//!   一个由 agent 插件托管、按 `metadata.parent_agent_id` 归档到父会话
+//!   一个由 agent 插件托管、按 `metadata.parent_agent_adr` 归档到父会话
 //!   `agents/` 子目录的普通会话（归属机制见 `agent/store/file`）。
 //!
 //! ## 执行流程（三种调用形态）
 //!
-//! 首次调用（args: `agent_id` / `prompt` / `working_dir?` / `agent_id?`）：
+//! 首次调用（args: `agent_adr?` / `prompt` / `working_dir?` / `child_agent_adr?`）：
 //! 1. 校验目标 agent 目录存在、`working_dir` 合法；
-//! 2. `vdfs/write <会话地址>` 落子会话元数据（`parent_agent_id` → 存储归档父会话
-//!    子目录、不进用户会话列表；`mode` / `risk_level` / `provider_id` 随本条落成
-//!    会话属性）；
+//! 2. `vdfs/write <会话地址>` 落子会话元数据（`parent_agent_adr` → 存储归档父会话
+//!    子目录、不进用户会话列表；`mode` / `risk_level` / `model_adr` / `sandbox_adr`
+//!    随本条原样继承）；
 //! 3. `vdfs/write <会话地址>/inbox` 发起本轮（输入面双轨已退役：`agent/chat/send`
 //!    不再存在，而子会话不是本进程持有的会话实例，跨作用域写者只能走地址面；
 //!    该写入**受理即返回**，本轮在后台推进）；
@@ -68,7 +68,7 @@ use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
 use symbio_plugin_api::{
     port_result, ExecAbortSignal, ExecEnv, ExecEventSink, Plugin, PluginError, PluginFrame,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginPayload, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, SandboxFact, MODE, PROVIDER_ID, RISK_LEVEL, SANDBOX_KEY,
+    PortExecutor, PortInput, PortOutcome, SandboxFact, MODE, MODEL_ADR, RISK_LEVEL, SANDBOX_ADR,
     TOOL_CALL_ID, TOOL_NODE_ID, WORKDIR,
 };
 use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
@@ -78,8 +78,8 @@ use symbio_plugin_api::{VdfsError, VDFS_STATUS_WORKING};
 /// 里的 `prompt.tool_name`（`agent/resume` 据此决定重执行哪个工具）——只改一处
 /// 会静默断掉审批续跑，故收敛为一个常量。
 const NAME: &str = "agent_run";
-/// 子会话元数据键：父会话 id（agent 存储归档依据）
-const KEY_PARENT_AGENT_ID: &str = "parent_agent_id";
+/// 子会话元数据键：父会话完整地址（agent 存储在本域内换算归档键）
+const KEY_PARENT_AGENT_ADR: &str = "parent_agent_adr";
 use crate::plugin::actions;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
@@ -137,7 +137,7 @@ impl AgentRunCapability {
 
 struct SubagentMetadata {
     workdir: Option<String>,
-    agent_id: Option<String>,
+    principal_adr: Option<String>,
 }
 
 impl AgentRunCapability {
@@ -147,15 +147,16 @@ impl AgentRunCapability {
         router: Option<&std::sync::Weak<dyn Plugin>>,
     ) -> Result<Vec<SandboxFact>, String> {
         let requested_agent = args
-            .get("agent_id")
+            .get("agent_adr")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let child_agent_id = args
-            .get("child_agent_id")
+        let child_agent_adr = args
+            .get("child_agent_adr")
             .and_then(Value::as_str)
             .filter(|value| !value.trim().is_empty());
+        let child_agent_id = child_agent_adr.and_then(crate::identity::id_of);
         let stored = if let Some(agent_id) = child_agent_id {
             let parent = router
                 .and_then(|router| router.upgrade())
@@ -168,21 +169,23 @@ impl AgentRunCapability {
         } else {
             None
         };
-        let agent_id = match &stored {
+        let principal_adr = match &stored {
             Some(stored) => {
-                ensure_continuation_agent(requested_agent.as_deref(), stored.agent_id.as_deref())
-                    .map_err(|error| error.to_string())?;
-                stored.agent_id.clone()
+                ensure_continuation_agent(
+                    requested_agent.as_deref(),
+                    stored.principal_adr.as_deref(),
+                )
+                .map_err(|error| error.to_string())?;
+                stored.principal_adr.clone()
             }
             None => requested_agent.or_else(|| {
-                // 默认 = 本会话自己（会话即智能体）：地址段就是它的 id。
-                let current = crate::identity::agent_id_of_ctx(ctx.as_ref());
+                let current = crate::identity::agent_adr_of_ctx(ctx.as_ref());
                 (!current.trim().is_empty()).then_some(current)
             }),
         };
         let mut facts = Vec::new();
-        if let Some(agent_id) = agent_id.filter(|value| !value.trim().is_empty()) {
-            facts.push(SandboxFact::new("agent_id", agent_id));
+        if let Some(principal_adr) = principal_adr.filter(|value| !value.trim().is_empty()) {
+            facts.push(SandboxFact::new("principal_adr", principal_adr));
         }
         let working_dir = match stored {
             Some(stored) => stored.workdir,
@@ -203,8 +206,8 @@ impl AgentRunCapability {
                 symbio_plugin_api::vdfs_normalize_path(&validated),
             ));
         }
-        if let Some(child_agent_id) = child_agent_id {
-            facts.push(SandboxFact::new("child_agent_id", child_agent_id));
+        if let Some(child_agent_adr) = child_agent_adr {
+            facts.push(SandboxFact::new("child_agent_adr", child_agent_adr));
         }
         Ok(facts)
     }
@@ -219,7 +222,7 @@ impl AgentRunCapability {
             description: "将任务委托给一个独立的子智能体会话：在其独立会话中执行任务，\
                  完成后返回其最终答复；子智能体拥有自己的提示词与工具集。\n\n\
                  ## 智能体选择\n\n\
-                 `agent_id` 从 enum 中选：省略时默认使用当前会话正在使用的智能体\
+                 `agent_adr` 从 enum 中选：省略时默认使用当前会话正在使用的智能体\
                  （当它落在 enum 里时）；\
                  否则子会话以无智能体的纯对话模式运行。\n\n\
                  ## 工作目录\n\n\
@@ -229,9 +232,9 @@ impl AgentRunCapability {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "agent_id": {
+                    "agent_adr": {
                         "type": "string",
-                        "description": "可选。要执行的智能体 ID（从 enum 中选）；\
+                        "description": "可选。要执行的智能体完整地址（从 enum 中选）；\
                                 省略则默认使用当前会话正在使用的智能体",
                         "enum": self.agent_ids.clone()
                     },
@@ -245,10 +248,10 @@ impl AgentRunCapability {
                                 支持 `~` 展开（如 `~/work/proj`），禁止包含 `..`。\
                                 示例：`/tmp/proj`、`C:\\Users\\alice\\projects\\myproj`"
                     },
-                    "agent_id": {
+                    "child_agent_adr": {
                         "type": "string",
                         "description": "可选。继续之前的委托对话：传入上次工具结果末尾的 \
-                                [subagent_agent_id]，本次 prompt 将作为该对话的下一轮，\
+                                [subagent_agent_adr]，本次 prompt 将作为该对话的下一轮，\
                                 保留全部上下文；省略则新开一个子会话。"
                     }
                 },
@@ -256,7 +259,7 @@ impl AgentRunCapability {
             }),
             category: Some(symbio_plugin_api::CapabilityCategory::Chat),
             examples: Some(vec![
-                "agent_id='<agent-id>', prompt='分析这个项目的架构'".to_string()
+                "agent_adr='<本会话可用的 agent 地址>', prompt='分析这个项目的架构'".to_string(),
             ]),
             ..Default::default()
         }
@@ -320,10 +323,10 @@ impl AgentRunCapability {
     ) -> Result<Value, PluginError> {
         #[derive(serde::Deserialize, Clone)]
         struct RunRequest {
-            /// 可选：目标智能体 id（agent id）。省略 → 默认用当前会话的智能体
-            ///（ctx[AGENT_KEY]）；两者皆空 → 子会话以无智能体的纯对话模式运行。
+            /// 可选：目标智能体完整地址。省略 → 默认用当前会话的主体地址；
+            /// 两者皆空 → 子会话以无智能体的纯对话模式运行。
             #[serde(default)]
-            agent_id: Option<String>,
+            agent_adr: Option<String>,
             /// 首次调用必填；恢复调用（审批后续跑）可缺省
             #[serde(default)]
             prompt: String,
@@ -331,10 +334,9 @@ impl AgentRunCapability {
             #[serde(default)]
             working_dir: Option<String>,
             // ── 以下为续会话 / 恢复调用字段 ──
-            /// 续会话（LLM 传：继续之前的委托对话）或审批恢复（resume 机制
-            /// 透传）时的子 Agent id；省略则新开子 Agent
+            /// 续会话或审批恢复时的子会话地址；省略则新开子会话。
             #[serde(default)]
-            child_agent_id: Option<String>,
+            child_agent_adr: Option<String>,
             /// 子会话内待恢复节点 id（仅审批恢复时由 resume 机制注入）
             #[serde(default)]
             target_id: Option<String>,
@@ -348,8 +350,8 @@ impl AgentRunCapability {
                 "agent_run 需要 tool_call_id 上下文".to_string(),
             ));
         }
-        let parent_agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
-        if parent_agent_id.is_empty() {
+        let parent_agent_adr = crate::identity::agent_adr_of_ctx(ctx.as_ref());
+        if parent_agent_adr.is_empty() || crate::identity::id_of(&parent_agent_adr).is_none() {
             return Err(PluginError::ValidationError(
                 "需要会话上下文（AGENT_KEY）".to_string(),
             ));
@@ -370,20 +372,25 @@ impl AgentRunCapability {
         // 清空 `AGENT_KEY` 是同一条规则：跨作用域不继承「选中」）。
         // 本能力读的 agent 挂载点经**本作用域容器**的 VDFS 视图。默认值先过一遍
         // 本作用域的挂载点：不在我的清单里 ⇒ 我这一层没有默认（跨作用域不继承「选中」）。
-        // **显式** `agent_id` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
-        let current_agent = match Some(crate::identity::agent_id_of_ctx(ctx.as_ref()))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-        {
-            Some(id) if agent_exists(&parent, &ctx, &id).await => Some(id),
-            _ => None,
+        // **显式** `agent_adr` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
+        let current_principal = crate::identity::principal_addr_in(ctx.as_ref());
+        let current_agent = match current_principal.as_deref() {
+            Some(adr) => match crate::identity::id_of(adr) {
+                Some(id) if agent_exists(&parent, &ctx, id).await => Some(adr.to_string()),
+                _ => None,
+            },
+            None => None,
         };
-        let agent_id: Option<String> = req
-            .agent_id
+        let agent_adr: Option<String> = req
+            .agent_adr
             .clone()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .or(current_agent);
+        let agent_id = agent_adr
+            .as_deref()
+            .and_then(crate::identity::id_of)
+            .map(str::to_string);
 
         // ── 解析有效工作目录（显式参数 > 父会话继承），并校验目标 agent 目录存在 ──
         // 绝不静默降级：agent 目录缺失 / working_dir 非法直接报错回传 LLM。
@@ -394,7 +401,7 @@ impl AgentRunCapability {
         if let Some(aid) = &agent_id {
             if !agent_exists(&parent, &ctx, aid).await {
                 return Err(PluginError::NotFound(format!(
-                    "目标智能体 '{aid}' 不存在，无法委托任务。请检查 agent_id 是否正确。"
+                    "目标智能体 '{aid}' 不存在，无法委托任务。请检查 agent_adr 是否正确。"
                 )));
             }
         }
@@ -402,15 +409,23 @@ impl AgentRunCapability {
         // ── 子会话 id + 续跑请求 + 首条消息（三者按调用形态确定）──
         // 三种调用形态：审批恢复（agent_id + target_id）/ 续会话（仅
         // agent_id，LLM 携带上次结果的子会话 id 继续对话）/ 新建（都省略）。
+        let requested_child_id = req
+            .child_agent_adr
+            .as_deref()
+            .and_then(crate::identity::id_of)
+            .map(str::to_string);
         let (child_agent_id, resume_req, first_message): (
             String,
             Option<ResumeRequest>,
             Option<String>,
-        ) = match (req.child_agent_id.as_deref(), req.target_id.as_deref()) {
+        ) = match (requested_child_id.as_deref(), req.target_id.as_deref()) {
             (Some(aid), Some(tid)) if !aid.is_empty() && !tid.is_empty() => {
                 let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
-                ensure_continuation_agent(req.agent_id.as_deref(), stored.agent_id.as_deref())?;
+                ensure_continuation_agent(
+                    req.agent_adr.as_deref(),
+                    stored.principal_adr.as_deref(),
+                )?;
                 // 恢复调用：动作只认 collectors 发布的 ctx 可信标记，不读模型参数。
                 let action = resume_action(ctx.as_ref());
                 (
@@ -429,15 +444,17 @@ impl AgentRunCapability {
                 // 续会话：prompt 作为该子会话的下一轮用户消息，上下文自然延续。
                 let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
-                ensure_continuation_agent(req.agent_id.as_deref(), stored.agent_id.as_deref())?;
+                ensure_continuation_agent(
+                    req.agent_adr.as_deref(),
+                    stored.principal_adr.as_deref(),
+                )?;
                 (aid.to_string(), None, Some(req.prompt.clone()))
             }
             _ => {
                 // 首次调用：创建子会话并落元数据。
-                // `parent_agent_id` 由 agent 存储解释为归档位置
-                // （父会话目录的 agents/ 子目录）与列表过滤依据；
-                // `agent_id` / `workdir` 供 chat 编排回退链与详情展示。
-                // `sandbox_id` / `provider_id` 也随之落成智能体属性——它们定义
+                // `parent_agent_adr` 是跨模块归属事实，agent 存储在本域内换算归档；
+                // `principal_adr` / `workdir` 供 chat 编排与详情展示。
+                // `sandbox_adr` / `model_adr` 也随之落成会话属性——它们定义
                 // 「这个子会话怎么跑」，属**会话事实**而非消息属性
                 // （地址写入不承载运行选项，归属是会话 metadata）。
                 // 安全语义由沙箱承接（裁决 B）：子会话继承父会话的沙箱选择，
@@ -448,18 +465,14 @@ impl AgentRunCapability {
                     &ctx,
                     &aid,
                     &json!({
-                        KEY_PARENT_AGENT_ID: parent_agent_id,
-                        "agent_id": agent_id,
+                        KEY_PARENT_AGENT_ADR: parent_agent_adr,
+                        "principal_adr": agent_adr,
                         "workdir": effective_workdir,
-                        // 子会话的沙箱选择落**档案名**（会话自己的元数据，读回时再转地址）。
-                        "sandbox_id": ctx
-                            .get(SANDBOX_KEY)
-                            .as_deref()
-                            .and_then(symbio_providers::sandbox_id_of),
-                        // 存量兼容回退：子会话继承父会话的审批参数（沙箱句柄会覆盖）。
+                        // 资源选择原样继承完整地址；agent 不解析或反查这些资源。
+                        "sandbox_adr": ctx.get(SANDBOX_ADR),
                         "mode": ctx.get(MODE),
                         "risk_level": ctx.get(RISK_LEVEL),
-                        "provider_id": ctx.get(PROVIDER_ID),
+                        "model_adr": ctx.get(MODEL_ADR),
                         "title": format!("↳ {}", agent_id.as_deref().unwrap_or("子智能体")),
                     }),
                 )
@@ -515,7 +528,7 @@ impl AgentRunCapability {
         // route，先例在 `validate_subagent_exists`）：容器把子插件按**实例名**列为
         // 子目录，`agent/<aid>` 命中的正是要写的那个会话插件实例。
         //
-        // `mode` / `risk_level` / `provider_id` 随**会话 metadata** 继承
+        // `mode` / `risk_level` / `model_adr` 随**会话 metadata** 继承
         // （见上面 `register_subagent` 的 json）：它们是会话属性，解析链
         // `req > metadata > 默认` 的第二档已经给了答案，随行携带会让同一事实有两个
         // owner（ 理由 1）。
@@ -801,7 +814,7 @@ fn ensure_continuation_agent(
     };
     if stored != Some(provided) {
         return Err(PluginError::Forbidden(format!(
-            "续会话不能更改 agent_id；目标子会话使用的智能体与声明不一致（{provided}）"
+            "续会话不能更改 agent_adr；目标子会话使用的智能体与声明不一致（{provided}）"
         )));
     }
     Ok(())
@@ -850,8 +863,8 @@ async fn validate_subagent_exists(
     ctx: &Arc<dyn PluginInvokeRequest>,
     agent_id: &str,
 ) -> Result<SubagentMetadata, PluginError> {
-    let current_agent_id = crate::identity::agent_id_of_ctx(ctx.as_ref());
-    if current_agent_id.is_empty() {
+    let current_agent_adr = crate::identity::agent_adr_of_ctx(ctx.as_ref());
+    if current_agent_adr.is_empty() {
         return Err(PluginError::ValidationError(
             "续会话需要当前会话上下文（AGENT_KEY）".to_string(),
         ));
@@ -883,7 +896,7 @@ async fn validate_subagent_exists(
     let Some(node) = node else {
         return Err(PluginError::NotFound(format!(
             "子会话 '{agent_id}' 不存在或无消息记录，无法继续该对话。\
-             请省略 agent_id 参数以新开一个委托会话。"
+             请省略 child_agent_adr 参数以新开一个委托会话。"
         )));
     };
     let metadata = node
@@ -894,10 +907,10 @@ async fn validate_subagent_exists(
             PluginError::Forbidden("子会话缺少归属元数据，无法继续该对话".to_string())
         })?;
     let owner = metadata
-        .get(KEY_PARENT_AGENT_ID)
+        .get(KEY_PARENT_AGENT_ADR)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if owner != current_agent_id {
+    if owner != current_agent_adr {
         return Err(PluginError::Forbidden(format!(
             "子会话 '{agent_id}' 不属于当前会话，无法注入或读取其上下文"
         )));
@@ -911,11 +924,11 @@ async fn validate_subagent_exists(
             .map(validate_working_dir)
             .transpose()?
             .map(|workdir| symbio_plugin_api::vdfs_normalize_path(&workdir)),
-        agent_id: metadata
-            .get("agent_id")
+        principal_adr: metadata
+            .get("principal_adr")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|agent_id| !agent_id.is_empty())
+            .filter(|adr| !adr.is_empty())
             .map(str::to_string),
     })
 }
@@ -1256,8 +1269,11 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
     if final_result.is_empty() {
         final_result = "（子智能体已结束，未产生文本输出）".to_string();
     }
-    // 附加子会话 id：LLM 续会话的凭据（下一次调用传 agent_id 即继续此对话）。
-    final_result.push_str(&format!("\n\n[subagent_agent_id: {child_agent_id}]"));
+    // 附加子会话地址：LLM 下次原样传入 child_agent_adr 即可继续此对话。
+    final_result.push_str(&format!(
+        "\n\n[subagent_agent_adr: {}]",
+        crate::identity::agent_adr(&child_agent_id)
+    ));
     RelayOutcome::Done(final_result)
 }
 
@@ -1285,8 +1301,8 @@ fn pending_bubble_of(
         prompt: json!({
             "tool_name": NAME,
             "args": {
-                "agent_id": agent_id,
-                "child_agent_id": child_agent_id,
+                "agent_adr": agent_id.map(crate::identity::agent_adr),
+                "child_agent_adr": crate::identity::agent_adr(child_agent_id),
                 "target_id": message.id,
             }
         }),

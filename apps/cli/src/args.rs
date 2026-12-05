@@ -34,18 +34,18 @@ pub struct ServeArgs {
 pub struct Args {
     /// 一次性消息（`-m` 或位置参数）。非空即进入非交互模式。
     pub message: Option<String>,
-    /// 复用 / 继续的会话 id；缺省时新建一个会话。
-    pub agent: Option<String>,
-    /// Model Provider id；`None` 表示交由后端按系统目录配置解析。
-    pub provider: Option<String>,
+    /// 复用 / 继续的完整会话地址；缺省时新建一个会话。
+    pub agent_adr: Option<String>,
+    /// 模型配置完整地址；`None` 表示交由 model owner 解析有效默认配置。
+    pub model_adr: Option<String>,
     /// 会话运行模式：auto / interactive。
     pub mode: String,
     /// 会话工作目录（工具调用的上下文根）。
     pub workdir: PathBuf,
     /// 系统目录（homedir）：插件配置与会话存储的根。
     pub homedir: PathBuf,
-    /// 可选绑定的 Agent 档案 id。
-    pub agent_profile: Option<String>,
+    /// 可选发言主体的完整地址。
+    pub principal_adr: Option<String>,
     /// 静默：非交互模式下不打印进度/工具行。
     pub quiet: bool,
     /// 详细：额外打印模型推理（Reasoning）内容。
@@ -76,13 +76,13 @@ symbio-cli — Symbio 命令行前端（纯 Rust）
 
 选项:
   -m, --message <文本>    发送单条消息后退出（等价于位置参数）
-  -s, --agent <ID>      复用既有会话（默认新建）
-      --provider <ID>     Model Provider（默认不指定，用系统目录配置的模型；
-                          显式传 ID 才覆盖，default 是回退到系统配置的兼容写法）
+      --agent-adr <ADR>   复用既有会话的完整地址（默认新建）
+      --model-adr <ADR>   模型配置完整地址（默认由 model owner 选择；
+                          default 表示清除本次显式选择）
       --mode <MODE>       会话运行模式 auto|interactive（默认 auto）
       --workdir <路径>    会话工作目录（默认当前目录）
       --homedir <路径>    系统目录（默认 <当前目录>/.symbio）
-      --agent <ID>        绑定 Agent（可选）
+      --principal-adr <ADR>  发言主体完整地址（可选）
   -i, --repl              强制进入交互式 REPL（即使 stdin 不是终端）
       --heartbeat         心跳守护模式：常驻宿主后台心跳调度器（会话空闲达到
                           设定间隔后自动触发对话），Ctrl+C 退出
@@ -97,8 +97,9 @@ Server 模式:
 交互模式内置命令:
   /help                   显示命令列表
   /new                    新建会话
-  /agent <ID>           切换/续接会话
-  /provider <ID>          切换 Provider（default = 系统默认）
+  /agent-adr [ADR]        查看或切换/续接完整会话地址
+  /model-adr [ADR]        查看或切换模型配置（default = 系统默认）
+  /principal-adr [ADR]    查看或切换发言主体完整地址
   /workdir <路径>         切换工作目录
   /stats                  查看当前会话读数
   /transport              查看本机传输指标（路由/帧/resync/超时，仅进程内）
@@ -154,12 +155,12 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
 
     let mut args = Args {
         message: None,
-        agent: None,
-        provider: None,
+        agent_adr: None,
+        model_adr: None,
         mode: DEFAULT_MODE.to_string(),
         workdir: cwd.clone(),
         homedir: cwd.join(".symbio"),
-        agent_profile: None,
+        principal_adr: None,
         quiet: false,
         verbose: false,
         repl: false,
@@ -195,10 +196,12 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
                     None => v,
                 });
             }
-            "-s" | "--agent" => args.agent = Some(take_value("--agent", inline)?),
-            "--provider" => {
-                let v = take_value("--provider", inline)?;
-                args.provider = if v.eq_ignore_ascii_case("default") {
+            "--agent-adr" => {
+                args.agent_adr = Some(take_value("--agent-adr", inline)?);
+            }
+            "--model-adr" => {
+                let v = take_value("--model-adr", inline)?;
+                args.model_adr = if v.eq_ignore_ascii_case("default") {
                     None
                 } else {
                     Some(v)
@@ -207,7 +210,9 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Command, String>
             "--mode" => args.mode = take_value("--mode", inline)?,
             "--workdir" => args.workdir = resolve_path(&take_value("--workdir", inline)?, &cwd),
             "--homedir" => args.homedir = resolve_path(&take_value("--homedir", inline)?, &cwd),
-            "--agent-profile" => args.agent_profile = Some(take_value("--agent-profile", inline)?),
+            "--principal-adr" => {
+                args.principal_adr = Some(take_value("--principal-adr", inline)?);
+            }
             "-q" | "--quiet" => args.quiet = true,
             "-v" | "--verbose" => args.verbose = true,
             "-i" | "--repl" => args.repl = true,

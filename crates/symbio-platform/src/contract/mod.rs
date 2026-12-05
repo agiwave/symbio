@@ -14,6 +14,7 @@ pub mod action;
 pub mod chat;
 pub mod chat_notify;
 pub mod chat_progress;
+pub mod chat_room;
 pub mod chat_room_deleted;
 pub mod chat_send;
 pub mod dialog;

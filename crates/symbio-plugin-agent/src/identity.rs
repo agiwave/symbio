@@ -14,8 +14,15 @@ use symbio_platform::kernel::plugin::PluginInvokeRequest;
 /// 只给**必须落 id 的域内面**用：事实源路径、审计字段、子智能体名。路径一律经
 /// `AgentHome::store` 的相对地址走，不拿这个 id 拼目录。
 pub(crate) fn agent_id_of_ctx(ctx: &dyn PluginInvokeRequest) -> String {
+    id_of(&agent_adr_of_ctx(ctx))
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// 本请求的会话地址，原样取自 AgentHome；缺省为空串。
+pub(crate) fn agent_adr_of_ctx(ctx: &dyn PluginInvokeRequest) -> String {
     symbio_plugin_api::agent_home_of(ctx)
-        .and_then(|home| id_of(home.addr()).map(str::to_string))
+        .map(|home| home.addr().to_string())
         .unwrap_or_default()
 }
 
@@ -35,6 +42,8 @@ pub(crate) fn principal_addr_in(ctx: &dyn PluginInvokeRequest) -> Option<String>
 /// 只按**形状**判（方案前缀 + 智能体段后的第一段），不比对段名，也不要求 vdfs 根已
 /// 声明：地址解析在没有 vdfs 装配的单测 / 子进程里同样要成立。id 不含 `/`，取首段。
 pub(crate) fn id_of(addr: &str) -> Option<&str> {
+    // 调用方常见写法是 `Option<&str>.and_then(id_of)`；保持单层 Option，
+    // 非法地址与缺席在跨模块边界都按未提供处理，错误由具体动作显式报告。
     let trimmed = addr.trim_start_matches('/');
     if !trimmed
         .get(..symbio_plugin_api::VAP_SCHEME.len())
@@ -58,4 +67,10 @@ pub(crate) fn agent_adr(name: &str) -> String {
         symbio_plugin_api::VAP_SCHEME,
         &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),
     )
+}
+
+/// 是否是本插件的会话地址（只判 owner 自己的地址段，不解析 room_adr）。
+pub(crate) fn is_agent_adr(addr: &str) -> bool {
+    addr.strip_prefix(&agent_adr(""))
+        .is_some_and(|id| !id.is_empty())
 }

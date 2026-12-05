@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 // （`llm.requests()`），转写经生产读出口（`vdfs/read`）；停用走插件目录
 // `PLUGIN.yml` 的 `plugin_enabled: false`（与 t17 / t90 同一条装配位）。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -37,7 +37,7 @@ import {
   defineCase,
   providerConfig,
   PROVIDER_ID,
-  readAgentMessages,
+  readTranscriptAt,
   assertTranscriptInvariants,
   msgRoleOf,
   msgTypeOf,
@@ -60,7 +60,7 @@ const GONE_TOOLS = [
 ];
 
 /** 停用后**应仍在**工具面的会话级原语：agent_run 由 agent 注册，
- *  子智能体插件只提供 `agent_id` 的取值域——目录缺席时 enum 为空，工具照常在。 */
+ *  子智能体插件只提供 `agent_adr` 的取值域——目录缺席时 enum 为空，工具照常在。 */
 const STAYS_TOOLS = ['agent_run'];
 
 const gatewayConfig = (port) => ({
@@ -101,8 +101,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t99-live',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t99-live'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort,
     });
     try {
@@ -115,22 +115,26 @@ export default defineCase(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const addr = `${root}/agent/${AID}`;
+      const listed = await cli.vdfsInvoke(root, 'vdfs.list');
+      const mount = (listed.body?.data?.items ?? []).find((item) => item.new_type?.ext === 'agent')?.path;
+      assert(typeof mount === 'string' && mount.length > 0, '根清单应声明可新建会话的挂载目录');
       const created = await cli.vdfsInvoke(
-        addr,
+        mount,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
-            metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', provider_id: PROVIDER_ID },
+            metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium', model_adr: `vap://model/${PROVIDER_ID}` },
           }) } },
-        { action: 'vdfs.write', agent_adr: agentAdr(AID) },
       );
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
+      const addr = created.body?.data?.adr;
+      assert(typeof addr === 'string' && addr.length > 0, '创建会话应回执完整 adr');
 
+      // 发言走会话 owner 动作；e2e 不拼内部收件箱地址。
       const say = async (text) => {
-        const w = await cli.vdfsInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } }, { action: 'vdfs.write', agent_adr: agentAdr(AID) });
-        assertEq(w.status, 200, `写收件箱「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
+        const w = await cli.vdfsInvoke(addr, 'agent.send', { text }, { action: 'agent.send', agent_adr: addr });
+        assertEq(w.status, 200, `发送消息「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
-      const transcript = async () => (await readAgentMessages(cli, AID)) ?? [];
+      const transcript = async () => (await readTranscriptAt(cli, addr)) ?? [];
       const assistantTexts = async () =>
         (await transcript())
           .filter((m) => msgRoleOf(m) === 'assistant')

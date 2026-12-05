@@ -157,6 +157,7 @@ impl AgentPlugin {
             self.bind_agent_identity(&agent).await;
             self.notify_change(&id);
             return Ok(VdfsReply::Write(vdfs_write::Response {
+                adr: None,
                 name: anonymous.then_some(id),
                 created: true,
             }));
@@ -180,11 +181,11 @@ impl AgentPlugin {
             None => self.agent_of(&id).await?,
         };
         // 浅合并 —— `Agent::merge_metadata_object` 是 metadata 写入的**唯一**实现。
-        // 身份键（`agent_id` / `parent_agent_id`）若被改写，登记行随后换到新主体；
+        // 身份键（`principal_adr` / `parent_agent_adr`）若被改写，登记行随后换到新主体；
         // 其余键（title / workdir / mode…）不碰绑定面。
         let identity_touched = match value.get("metadata") {
             Some(Value::Object(meta)) => {
-                meta.contains_key("agent_id") || meta.contains_key("parent_agent_id")
+                meta.contains_key("principal_adr") || meta.contains_key("parent_agent_adr")
             }
             Some(_) => true,
             None => false,
@@ -201,6 +202,7 @@ impl AgentPlugin {
         // 不带节点视图，见 `symbio_platform::sdk::vdfs::changes::vdfs_notify_change`。
         self.notify_change(&id);
         Ok(VdfsReply::Write(vdfs_write::Response {
+            adr: None,
             name: None,
             created: false,
         }))
@@ -623,12 +625,12 @@ impl AgentPlugin {
     async fn bind_agent_identity(&self, agent: &Agent) {
         let principal = agent
             .metadata
-            .get("agent_id")
+            .get("principal_adr")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(crate::identity::agent_adr)
-            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
+            .filter(|adr| !adr.is_empty())
+            .unwrap_or(symbio_plugin_api::PRINCIPAL_MAIN)
+            .to_string();
         let Ok(store) = self.get_store().await else {
             return;
         };
@@ -660,40 +662,42 @@ impl AgentPlugin {
                     "会话 {agent_id} 的委派链存在环"
                 )));
             }
-            let parent_id = current.parent_agent_id().map(str::to_string);
+            let parent_adr = current.parent_agent_adr().map(str::to_string);
             chain.push(current);
-            let Some(parent_id) = parent_id else {
+            let Some(parent_adr) = parent_adr else {
                 break;
             };
+            let parent_key = crate::identity::id_of(&parent_adr).ok_or_else(|| {
+                PluginError::ValidationError(format!("父会话地址不属于 agent: {parent_adr}"))
+            })?;
             current = store
-                .load_agent_checked(&parent_id)
+                .load_agent_checked(parent_key)
                 .await?
-                .ok_or_else(|| PluginError::NotFound(format!("委派父会话不存在: {parent_id}")))?;
+                .ok_or_else(|| PluginError::NotFound(format!("委派父会话不存在: {parent_adr}")))?;
         }
 
         let mut parent: Option<&Agent> = None;
         for agent in chain.iter().rev() {
             let principal = agent
                 .metadata
-                .get("agent_id")
+                .get("principal_adr")
                 .and_then(Value::as_str)
                 .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .map(crate::identity::agent_adr)
-                .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
+                .filter(|adr| !adr.is_empty())
+                .unwrap_or(symbio_plugin_api::PRINCIPAL_MAIN)
+                .to_string();
             if let Some(parent) = parent {
                 let parent_principal = parent
                     .metadata
-                    .get("agent_id")
+                    .get("principal_adr")
                     .and_then(Value::as_str)
                     .map(str::trim)
-                    .filter(|id| !id.is_empty())
-                    .map(crate::identity::agent_adr)
-                    .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
+                    .filter(|adr| !adr.is_empty())
+                    .unwrap_or(symbio_plugin_api::PRINCIPAL_MAIN);
                 symbio_platform::sdk::authz::bind_inheriting(
                     &crate::identity::agent_adr(&agent.id),
                     &principal,
-                    &parent_principal,
+                    parent_principal,
                 );
             } else {
                 symbio_platform::sdk::authz::bind_root(
@@ -708,7 +712,7 @@ impl AgentPlugin {
 
     /// 会话的**全部后代 id**——删除父会话时整棵子树一并消失，登记面按同一棵树回收。
     ///
-    /// 子会话按 `metadata.parent_agent_id` 存在父目录的 `agents/` 下，可能多层；
+    /// 子会话按 `metadata.parent_agent_adr` 声明归属，存储可在父目录的 `agents/` 下嵌套；
     /// 枚举失败只跳过该层（回收尽力而为，不影响删除本身）。
     async fn descendant_agent_ids(&self, agent_id: &str) -> Vec<String> {
         let Ok(store) = self.get_store().await else {

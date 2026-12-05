@@ -68,7 +68,8 @@ impl Plugin for ResumeParent {
 async fn worker_restores_undeployed_root_identity() {
     let (_dir, p) = fixture();
     let mut agent = Agent::new("worker-auth-root");
-    agent.metadata["agent_id"] = serde_json::json!("worker-auth-reviewer");
+    agent.metadata["principal_adr"] =
+        serde_json::json!(crate::identity::agent_adr("worker-auth-reviewer"));
     p.save_agent(&agent).await.unwrap();
     let principal =
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/worker-auth-reviewer");
@@ -84,11 +85,12 @@ async fn worker_restores_undeployed_root_identity() {
 async fn worker_restores_delegation_intersection_without_reply() {
     let (_dir, p) = fixture();
     let mut parent = Agent::new("worker-auth-parent");
-    parent.metadata["agent_id"] = serde_json::json!("verifier");
+    parent.metadata["principal_adr"] = serde_json::json!(crate::identity::agent_adr("verifier"));
     p.save_agent(&parent).await.unwrap();
     let mut child = Agent::new("worker-auth-child");
-    child.metadata["agent_id"] = serde_json::json!("worker-auth-child-reviewer");
-    child.metadata["parent_agent_id"] = serde_json::json!(parent.id);
+    child.metadata["principal_adr"] =
+        serde_json::json!(crate::identity::agent_adr("worker-auth-child-reviewer"));
+    child.metadata["parent_agent_adr"] = serde_json::json!(crate::identity::agent_adr(&parent.id));
     p.save_agent(&child).await.unwrap();
 
     p.restore_agent_identity(&child.id).await.unwrap();
@@ -108,7 +110,8 @@ async fn worker_restores_delegation_intersection_without_reply() {
 async fn worker_identity_restore_rejects_broken_delegation_chain() {
     let (_dir, p) = fixture();
     let mut child = Agent::new("worker-auth-orphan");
-    child.metadata["parent_agent_id"] = serde_json::json!("worker-auth-missing-parent");
+    child.metadata["parent_agent_adr"] =
+        serde_json::json!(crate::identity::agent_adr("worker-auth-missing-parent"));
     p.save_agent(&child).await.unwrap();
 
     assert!(p.restore_agent_identity(&child.id).await.is_err());
@@ -140,7 +143,7 @@ async fn resume_after_worker_restart_republishes_source_principal() {
     ));
     let mut agent = p.agent_of(&id).await.unwrap();
     // 会话即智能体：主体就是自己的 id。
-    agent.metadata["agent_id"] = json!("resume-after-restart");
+    agent.metadata["principal_adr"] = json!(crate::identity::agent_adr("resume-after-restart"));
     p.save_agent(&agent).await.unwrap();
     p.restore_agent_identity(&id).await.unwrap();
     let store = p.get_store().await.unwrap();
@@ -784,8 +787,11 @@ async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
         &vctx(),
         "keep",
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"workdir":"/old","agent_id":"a"}}"#)
-                .with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"workdir":"/old","principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/a")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -816,8 +822,8 @@ async fn named_create_on_an_existing_agent_merges_instead_of_duplicating() {
         "提供的键被覆盖"
     );
     assert_eq!(
-        s.metadata["agent_id"],
-        serde_json::json!("a"),
+        s.metadata["principal_adr"],
+        serde_json::json!(symbio_platform::vap_addr!("agent/a")),
         "未提供的键保持不变（浅合并）"
     );
     assert_eq!(
@@ -847,7 +853,11 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
         &vctx(),
         aid,
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-agent"}}"#).with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/t182-agent")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -881,8 +891,11 @@ async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
         &vctx(),
         aid,
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-old"}}"#)
-                .with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/t182-rewrite-old")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -892,7 +905,10 @@ async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
         &vctx(),
         aid,
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"agent_id":"t182-rewrite-new"}}"#),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/t182-rewrite-new")
+            )),
         },
     )
     .await
@@ -922,7 +938,11 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
         &vctx(),
         parent,
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"agent_id":"worker"}}"#).with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/worker")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -932,9 +952,11 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
         &vctx(),
         child,
         Req::Write {
-            content: VdfsContent::text(
-                r#"{"metadata":{"agent_id":"t182-child-agent","parent_agent_id":"t182-parent"}}"#,
-            )
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"principal_adr":"{}","parent_agent_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/t182-child-agent"),
+                symbio_platform::vap_addr!("agent/t182-parent")
+            ))
             .with_create(),
         },
     )
@@ -974,8 +996,11 @@ async fn write_merges_metadata_shallowly() {
         &vctx(),
         "s1",
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"workdir":"/old","agent_id":"keep-me"}}"#)
-                .with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"workdir":"/old","principal_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("agent/keep-me")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -998,8 +1023,8 @@ async fn write_merges_metadata_shallowly() {
     let s = p.agent_of("s1").await.unwrap();
     assert_eq!(s.metadata["workdir"], serde_json::json!("/new"));
     assert_eq!(
-        s.metadata["agent_id"],
-        serde_json::json!("keep-me"),
+        s.metadata["principal_adr"],
+        serde_json::json!(symbio_platform::vap_addr!("agent/keep-me")),
         "未提到的键保持不变"
     );
     assert_eq!(s.metadata["title"], serde_json::json!("改名"));
@@ -1014,8 +1039,11 @@ async fn model_cannot_create_or_mutate_agent_policy_metadata() {
         &manager_vctx(),
         "s1",
         Req::Write {
-            content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"default","title":"原题"}}"#)
-                .with_create(),
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"sandbox_adr":"{}","title":"原题"}}}}"#,
+                symbio_platform::vap_addr!("sandbox/default")
+            ))
+            .with_create(),
         },
     )
     .await
@@ -1030,8 +1058,20 @@ async fn model_cannot_create_or_mutate_agent_policy_metadata() {
     let ctx = req;
 
     for (path, body) in [
-        ("s1", r#"{"metadata":{"sandbox_id":"none"}}"#),
-        ("s2", r#"{"metadata":{"sandbox_id":"none"}}"#),
+        (
+            "s1",
+            format!(
+                r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("sandbox/none")
+            ),
+        ),
+        (
+            "s2",
+            format!(
+                r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
+                symbio_platform::vap_addr!("sandbox/none")
+            ),
+        ),
     ] {
         let err = vdfs_dispatch(
             &p,
@@ -1080,19 +1120,22 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
     let ctx = req;
 
     for body in [
-        r#"{"content":"x","id":"forged"}"#,
-        r#"{"content":"x","role":"assistant"}"#,
-        r#"{"content":"x","principal":{"kind":"legacy","id":symbio_plugin_api::PRINCIPAL_MAIN}}"#,
-        r#"{"content":"x","type":"skeleton"}"#,
-        r#"{"content":"x","status":"streaming"}"#,
-        r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#,
+        r#"{"content":"x","id":"forged"}"#.to_string(),
+        r#"{"content":"x","role":"assistant"}"#.to_string(),
+        format!(
+            r#"{{"content":"x","principal":{{"kind":"agent","principal_adr":"{}"}}}}"#,
+            symbio_platform::vap_addr!("agent/main")
+        ),
+        r#"{"content":"x","type":"skeleton"}"#.to_string(),
+        r#"{"content":"x","status":"streaming"}"#.to_string(),
+        r#"{"content":"x","meta":{"trigger":{"kind":"scheduled","idle_ms":1}}}"#.to_string(),
     ] {
         let err = vdfs_dispatch(
             &p,
             &ctx,
             "s1/inbox",
             Req::Write {
-                content: VdfsContent::text(body),
+                content: VdfsContent::text(&body),
             },
         )
         .await
@@ -1123,7 +1166,11 @@ async fn agent_metadata_authority_cannot_be_spoofed_through_request_metadata() {
             &ctx,
             "s1",
             Req::Write {
-                content: VdfsContent::text(r#"{"metadata":{"sandbox_id":"none"}}"#).with_create(),
+                content: VdfsContent::text(format!(
+                    r#"{{"metadata":{{"sandbox_adr":"{}"}}}}"#,
+                    symbio_platform::vap_addr!("sandbox/none")
+                ))
+                .with_create(),
             },
         )
         .await
@@ -1163,9 +1210,10 @@ async fn trusted_internal_authority_only_creates_a_named_agent() {
         &ctx,
         "child",
         Req::Write {
-            content: VdfsContent::text(
-                r#"{"metadata":{"parent_agent_id":"parent","title":"子会话"}}"#,
-            )
+            content: VdfsContent::text(format!(
+                r#"{{"metadata":{{"parent_agent_adr":"{}","title":"子会话"}}}}"#,
+                symbio_platform::vap_addr!("agent/parent")
+            ))
             .with_create(),
         },
     )
@@ -1369,7 +1417,7 @@ async fn seed_messages(p: &AgentPlugin, id: &str, texts: &[&str]) {
         .map(|(i, t)| cm::ChatNode {
             id: format!("m{i}"),
             principal: Some(
-                symbio_platform::kernel::chat::principal::Principal::from_legacy(
+                symbio_platform::kernel::chat::principal::Principal::from_adr(
                     symbio_plugin_api::PRINCIPAL_USER,
                 ),
             ),
@@ -1663,7 +1711,10 @@ async fn switch_branch_changes_the_reading_not_the_facts() {
         .await
         .expect("同组内切换应当生效");
     assert!(r.ok);
-    assert_eq!(r.data, Some(json!({ "agent_id": id, "selected": "m1" })));
+    assert_eq!(
+        r.data,
+        Some(json!({ "agent_adr": crate::identity::agent_adr(&id), "selected": "m1" }))
+    );
 
     // 呈现读侧：两支**都在**（「看不见」≠「不存在」），只是选中态换了地方
     let list = p
@@ -2189,8 +2240,8 @@ async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {
     let mut s = Agent::new(id);
     s.metadata = serde_json::json!({
         "workdir": workdir,
-        "agent_id": "a1",
-        "provider_id": "p1",
+        "principal_adr": symbio_platform::vap_addr!("agent/a1"),
+        "model_adr": symbio_platform::vap_addr!("model/p1"),
         "mode": "interactive",
         "risk_level": "medium",
         "title": format!("{id}-title"),
@@ -2403,7 +2454,8 @@ async fn sub_agent_nodes_are_readonly() {
     seed(&p, "parent", "/ws/a").await;
     // 子会话是独立会话文件 + `parent_agent_id` 归属（与 workdir 无关）
     let mut sub = Agent::new("kid");
-    sub.metadata = serde_json::json!({ "parent_agent_id": "parent" });
+    sub.metadata =
+        serde_json::json!({ "parent_agent_adr": symbio_platform::vap_addr!("agent/parent") });
     p.save_agent(&sub).await.unwrap();
 
     let node = vdfs_dispatch(&p, &vctx(), "parent/subagent/kid", STAT)

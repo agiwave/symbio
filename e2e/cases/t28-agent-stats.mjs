@@ -22,7 +22,7 @@ import './_selfrun.mjs';
 // 本用例只做**取值与计数**（数轮次、求兜底率、取分位数下标），不复刻任何统计口径——
 // 口径属于投影，出口与用例都只准调它。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -82,8 +82,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '普通提问',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(ok.code, 0, `成功轮 CLI 退出码（stderr: ${ok.stderr.slice(0, 400)}）`);
 
@@ -91,8 +91,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '触发故障',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         timeoutMs: 60_000,
       });
       assert(boom.code !== 0, '失败轮 CLI 应以非零退出码结束（与 T5 同口径）');
@@ -101,8 +101,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -183,7 +183,7 @@ export default defineCase(
         // 本机默认，与上面 ①/② 的读数逐字相同。三条并排要证的是**同一条事实源、
         // 三种读法**——差异只来自闸，不来自别的。
         const asOwner = (
-          await api.invoke('agent/stats', { principal: 'person/local' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/stats', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(
           asOwner.checkpoint.event_count,
@@ -207,7 +207,7 @@ export default defineCase(
         // 相同：闸是整列判定，放行即放行整个快照。负面对照（无共享内容的会话
         // ⇒ 同一读方照旧空切片）在 t73。
         const asMain = (
-          await api.invoke('agent/stats', { principal: 'agent/main' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/stats', { principal: agentAdr('main') }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(asMain.has_wal, true, 'agent/main: 事实源存在，只是今天给你看');
         assertEq(
@@ -225,7 +225,7 @@ export default defineCase(
         // 矩阵外的未知主体 ⇒ 读数全空（fail-closed，不因 放宽）。
         // `has_wal` 仍为真，于是「有源但不给你看」与「没有源」可分辨——不是被读成
         // 「这一格没有数」。
-        for (const outsider of ['agent:ghost']) {
+        for (const outsider of [agentAdr('ghost')]) {
           const denied = (
             await api.invoke('agent/stats', { principal: outsider }, { agent_adr: agentAdr(AID) })
           ).body.data;

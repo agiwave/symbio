@@ -21,7 +21,7 @@ use crate::sdk::collectors::{
     approval_policy_init_slot, approval_policy_publish, ApprovalEvaluation, ApprovalPolicy,
     ApprovalScopes,
 };
-use crate::sdk::keys::{SANDBOX_KEY, TOOL_CALL_ID};
+use crate::sdk::keys::{SANDBOX_ADR, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_init_slot, sandbox_publish, SandboxDecision, SandboxFace};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -128,7 +128,7 @@ impl SandboxFace for FakeSandbox {
 
 fn ctx_with_sandbox(decision: SandboxDecision) -> (Arc<dyn PluginInvokeRequest>, Arc<FakeSandbox>) {
     let ctx = ctx();
-    ctx.set(SANDBOX_KEY, sandbox_addr("default"));
+    ctx.set(SANDBOX_ADR, crate::vap_addr!("sandbox/default").to_string());
     let sandbox = FakeSandbox::new(decision);
     sandbox_init_slot(&ctx);
     assert!(sandbox_publish(&ctx, sandbox.clone()));
@@ -139,7 +139,10 @@ fn ctx_with_sandbox(decision: SandboxDecision) -> (Arc<dyn PluginInvokeRequest>,
 fn explicit_sandbox_selection_without_a_handle_fails_closed() {
     let tool = StubTool::new("read_file", CapabilityRiskLevel::Low);
     let ctx = ctx();
-    ctx.set(crate::sdk::keys::SANDBOX_KEY, sandbox_addr("strict"));
+    ctx.set(
+        crate::sdk::keys::SANDBOX_ADR,
+        crate::vap_addr!("sandbox/strict").to_string(),
+    );
     let payload = approval_gate(
         &ctx,
         &tool.meta(),
@@ -155,14 +158,6 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
         .as_str()
         .is_some_and(|error| error.contains("沙箱句柄不可用")));
     assert!(!tool.executed.load(Ordering::SeqCst));
-}
-
-/// 沙箱地址：与 `bind_call` 同口径——sdk 的生产面不生产地址，测试里按部署身份拼一份。
-fn sandbox_addr(name: &str) -> String {
-    crate::sdk::vdfs::join_addr(
-        crate::sdk::address::VAP_SCHEME,
-        &format!("{}/{}", crate::deploy::PLUGIN_ID_SANDBOX, name),
-    )
 }
 
 fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
@@ -343,7 +338,10 @@ fn valid_grant_passes_once_and_replay_is_consumed() {
             crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
-        Some(PolicyBinding::new(sandbox_addr("default"), 7)),
+        Some(PolicyBinding::new(
+            crate::vap_addr!("sandbox/default").to_string(),
+            7,
+        )),
         Duration::from_secs(60),
     )
     .attach(&c);
@@ -386,42 +384,42 @@ fn grant_is_bound_to_call_tool_args_agent_and_policy_binding() {
             "vdfs_delete",
             original.clone(),
             "agent-1",
-            PolicyBinding::new("default", 7),
+            PolicyBinding::new(crate::vap_addr!("sandbox/default"), 7),
         ),
         (
             "call-1",
             "other_tool",
             original.clone(),
             "agent-1",
-            PolicyBinding::new("default", 7),
+            PolicyBinding::new(crate::vap_addr!("sandbox/default"), 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             json!({"path": "tmp/y"}),
             "agent-1",
-            PolicyBinding::new("default", 7),
+            PolicyBinding::new(crate::vap_addr!("sandbox/default"), 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
             "other-agent",
-            PolicyBinding::new("default", 7),
+            PolicyBinding::new(crate::vap_addr!("sandbox/default"), 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
             "agent-1",
-            PolicyBinding::new("strict", 7),
+            PolicyBinding::new(crate::vap_addr!("sandbox/strict"), 7),
         ),
         (
             "call-1",
             "vdfs_delete",
             original.clone(),
             "agent-1",
-            PolicyBinding::new("default", 6),
+            PolicyBinding::new(crate::vap_addr!("sandbox/default"), 6),
         ),
     ];
     for (call_id, granted_tool, args, session, binding) in cases {
@@ -870,7 +868,7 @@ fn ctx_with_policy(evaluation: ApprovalEvaluation) -> Arc<dyn PluginInvokeReques
         &c,
         Arc::new(StaticPolicy {
             evaluation,
-            binding: PolicyBinding::new("default", 3),
+            binding: PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3),
         }),
     ));
     c
@@ -899,7 +897,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
         .await;
     assert_eq!(
         result_of(&out)["prompt"]["policy"],
-        json!({"profile_id": "default", "revision": 3}),
+        json!({"sandbox_adr": crate::vap_addr!("sandbox/default"), "revision": 3}),
     );
     assert_eq!(
         result_of(&out)["prompt"]["approval_scopes"],
@@ -919,7 +917,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
             crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
-        Some(PolicyBinding::new("default", 3)),
+        Some(PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3)),
         Duration::from_secs(60),
     )
     .attach(&c);
@@ -981,7 +979,7 @@ async fn policy_deny_cannot_be_overridden_by_a_valid_grant() {
             crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
-        Some(PolicyBinding::new("default", 3)),
+        Some(PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3)),
         Duration::from_secs(60),
     )
     .attach(&c);

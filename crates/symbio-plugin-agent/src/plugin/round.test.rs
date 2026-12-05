@@ -282,7 +282,8 @@ async fn each_round_gets_fresh_collection_slots_and_host_bindings() {
     let p = context_plugin(dir.path(), Some(Arc::clone(&parent)));
     let mut agent = Agent::new("round-context");
     // 会话即智能体：声明的主体就是自己的 id（不存在「另选一个档案」的第二身份）。
-    agent.metadata["agent_id"] = serde_json::json!("round-context");
+    agent.metadata["principal_adr"] =
+        serde_json::json!(crate::identity::agent_adr("round-context"));
     p.save_agent(&agent).await.unwrap();
 
     let base: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));

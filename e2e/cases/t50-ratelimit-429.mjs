@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 用户不用重开会话、不用重启进程；历史里两轮对话都完整可读。
 // 断言只走用户可见出口：实时面（用户在看的窗口）+ 生产读出口的转写 + mock 的请求账本。
 import {
-  dialogFaceOff,
+  agentAdr, modelAdr, dialogFaceOff,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -48,7 +48,7 @@ export default defineCase('T50 限流：429 配额超额被限后冷却自动恢
   let cli = null;
   try {
     const rt = await startRealtimeAgent({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t50', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t50'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     cli = rt.cli;
     const sub = rt.sub;

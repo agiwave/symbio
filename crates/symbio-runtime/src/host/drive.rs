@@ -48,7 +48,7 @@ use symbio_platform::sdk::drive::{
     declared_drive_entry, DriveBinding, DriveBindingDecl, DriveEntry, DriveTarget,
 };
 use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_PRINCIPAL, MODE, RISK_LEVEL, SANDBOX_KEY, SOURCE_PRINCIPAL, VDFS_CALLER,
+    VdfsCaller, AGENT_PRINCIPAL, MODE, RISK_LEVEL, SANDBOX_ADR, SOURCE_PRINCIPAL, VDFS_CALLER,
     WORKDIR,
 };
 use symbio_platform::sdk::plugin::fact_source::{
@@ -67,19 +67,19 @@ pub struct FactWorld<'a> {
     pub facts: Arc<dyn FactSource>,
     /// 本会话地址（`<方案>://agent/<名>`）。
     pub agent_adr: &'a str,
-    /// 选定的 provider（会话 metadata 的 `provider_id`）；`None` = 模型侧默认。
-    pub provider: Option<&'a str>,
+    /// 选定的模型配置地址（会话 metadata 的 `model_adr`）；`None` = model owner 缺省。
+    pub model_adr: Option<&'a str>,
     pub workdir: &'a str,
     /// 会话级插件数据目录：由会话插件随驱动目标交回，装配在这里挂进 ctx。
     pub agent_dir: Option<&'a str>,
     /// 本会话主体：**主体地址**（`agent/<名>` 一族），不是地址也不是裸 id。
     /// 由装配层随事实源带入，`drive_on_new_fact` 只在这里设一次 `AGENT_PRINCIPAL`。
     pub agent_principal: &'a str,
-    /// 会话选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
+    /// 会话选定的沙箱档案地址（`sandbox_adr`），不是裸 id。
     ///
-    /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_KEY`），
-    /// 沙箱插件从地址段解析档案并出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
-    pub sandbox_key: Option<&'a str>,
+    /// `append` 不携带运行选项，由事实源打开时取来；这里挂进本轮 ctx（`SANDBOX_ADR`
+    /// 常量，线上键为 `sandbox_adr`），sandbox owner 从地址解释档案并覆盖审批策略。
+    pub sandbox_adr: Option<&'a str>,
     /// 存量兼容的审批回退值（无沙箱 / 沙箱未配该项时写入 ctx）。
     pub mode: &'a str,
     /// 存量兼容的阈值回退值（见 `mode`）。
@@ -161,14 +161,13 @@ pub async fn drive_on_new_fact(
             work_dir,
         )),
     );
-    // 沙箱同址装配：与 `workdir` / 会话地址同一来源（会话 metadata），值是**地址**。
-    // 沙箱插件在 gather 的 traverse 里按地址段绑定引擎；gather 后宿主经引擎的通用
-    // 只读口解析出审批参数，再覆盖 `MODE` / `RISK_LEVEL`。
-    if let Some(sandbox_key) = world.sandbox_key {
-        ctx.set(SANDBOX_KEY, sandbox_key.to_string());
+    // 沙箱地址原样随 ctx 传递：runtime 不解释地址，sandbox owner 在 gather 的
+    // traverse 里解析档案、绑定引擎并投影审批参数。
+    if let Some(sandbox_adr) = world.sandbox_adr {
+        ctx.set(SANDBOX_ADR, sandbox_adr.to_string());
     }
-    // 存量兼容回退：先写会话解析出的 mode / risk_level；沙箱句柄在 gather 里解析到
-    // 值时覆盖这两个键。无沙箱装配 / 沙箱未配该项时保留这里的值，审批闸门照旧可读。
+    // 内部审批回退：先写会话解析出的 mode / risk_level；sandbox owner 投影的
+    // 策略优先。无沙箱装配 / 沙箱未配该项时保留这里的值。
     ctx.set(MODE, world.mode.to_string());
     ctx.set(RISK_LEVEL, world.risk_level.to_string());
     // 入站来源主体：同址装配，工具侧 `EffectEnv.source` 只读它；
@@ -186,7 +185,7 @@ pub async fn drive_on_new_fact(
     ctx.set(FACT_SOURCE, Arc::clone(&world.facts));
     let base: Arc<dyn PluginInvokeRequest> = Arc::new(ctx);
     let host = Host::with_store(Arc::clone(root), Arc::clone(&world.facts));
-    host.drive(&base, world.agent_adr, world.provider, world.sink.clone())
+    host.drive(&base, world.agent_adr, world.model_adr, world.sink.clone())
         .await
 }
 
@@ -420,12 +419,12 @@ async fn drain(root: &Arc<dyn Plugin>, target: &DriveTarget, state: &KickState) 
     let world = FactWorld {
         facts: Arc::clone(&target.facts),
         agent_adr: &target.agent_adr,
-        // 提供方随会话 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
-        provider: target.provider_id.as_deref(),
+        // 模型配置地址随会话 metadata 一并取来（`req > metadata > 默认` 的元数据档）。
+        model_adr: target.model_adr.as_deref(),
         workdir: &workdir,
         agent_dir: target.agent_dir.as_deref(),
         agent_principal,
-        sandbox_key: target.sandbox_key.as_deref(),
+        sandbox_adr: target.sandbox_adr.as_deref(),
         mode: &target.mode,
         risk_level: &target.risk_level,
         source_principal: target.source_principal.as_deref(),

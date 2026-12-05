@@ -25,10 +25,13 @@ const ROUND_ID: &str = "round-0001";
 fn principal_for(role: NodeRole) -> symbio_plugin_api::principal::Principal {
     use symbio_plugin_api::principal::Principal;
     match role {
-        NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
-        NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+        NodeRole::User => Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER),
+        NodeRole::Assistant => Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN),
+        NodeRole::Tool => Principal::from_adr(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "legacy/unknown",
+        )),
+        NodeRole::System => Principal::from_adr(symbio_plugin_api::join_addr(
             symbio_plugin_api::VAP_SCHEME,
             "system/local",
         )),

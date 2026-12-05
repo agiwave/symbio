@@ -43,7 +43,7 @@ import './_selfrun.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -81,9 +81,9 @@ const STRICT_REL = 't78-strict.txt';
 const WRITE_TEXT = '由审批策略放行的真实写入\n';
 
 async function liveAgent(homedir, workdir, agent, mode, gatewayPort) {
-  const cli = startLongLivedCli({ homedir, workdir, agent, mode, provider: PROVIDER_ID, gatewayPort });
+  const cli = startLongLivedCli({ homedir, workdir, agentAdr: agentAdr(agent), mode, modelAdr: modelAdr(PROVIDER_ID), gatewayPort });
   await cli.waitGatewayReady();
-  const sub = await subscribeAgentRealtime(cli, { agentId: agent, gatewayPort });
+  const sub = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(agent), gatewayPort });
   return { cli, sub };
 }
 
@@ -329,7 +329,7 @@ export default defineCase(
       // 反例偏好开到 high：若消费端错误地信任会话偏好，Medium 写入会直接穿过 strict。
       await createAgent(api, SID_STRICT, {
         workdir: hd.workdir,
-        sandbox_id: 'strict',
+        sandbox_adr: 'vap://sandbox/strict',
         mode: 'interactive',
         risk_level: 'high',
       });
@@ -346,7 +346,7 @@ export default defineCase(
       assert(strictCard, 'strict 必须落下 vdfs_write 审批卡事实');
       const strictPrompt = strictCard.payload?.prompt;
       assertEq(strictPrompt?.approval_scopes, ['once'], 'strict 高于档案上限时只允许 once');
-      assertEq(strictPrompt?.policy?.profile_id, 'strict', '审批卡必须绑定 strict 档案');
+      assertEq(strictPrompt?.policy?.sandbox_adr, 'vap://sandbox/strict', '审批卡必须绑定 strict 档案地址');
       assertEq(strictPrompt?.risk_level, 'medium', 'strict 审批卡必须保留真实 Medium 风险');
       assert(
         typeof strictPrompt?.approval_reason === 'string' &&
@@ -376,8 +376,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '删掉那个垃圾文件',
-        provider: PROVIDER_ID,
-        agent: SID_INTERACTIVE,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_INTERACTIVE),
         mode: 'interactive',
         // 会话 metadata 里 CLI 写死 `risk_level: medium`（`apps/cli/src/client.rs:373`）；
         // High > Medium ⇒ 必拦。
@@ -398,8 +398,8 @@ export default defineCase(
       api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SID_INTERACTIVE,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SID_INTERACTIVE),
+        modelAdr: modelAdr(PROVIDER_ID),
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
       });
@@ -572,8 +572,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '自动模式删掉那个垃圾文件',
-        provider: PROVIDER_ID,
-        agent: SID_AUTO,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_AUTO),
         mode: 'auto',
       });
       assertEq(
@@ -589,8 +589,8 @@ export default defineCase(
       api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SID_AUTO,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SID_AUTO),
+        modelAdr: modelAdr(PROVIDER_ID),
         mode: 'auto',
         gatewayPort: GATEWAY_PORT,
       });

@@ -14,10 +14,13 @@ use symbio_platform::sdk::chat::agent_chat;
 fn principal_for(role: cm::NodeRole) -> symbio_platform::kernel::chat::principal::Principal {
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
-        cm::NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        cm::NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
-        cm::NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        cm::NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+        cm::NodeRole::User => Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER),
+        cm::NodeRole::Assistant => Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN),
+        cm::NodeRole::Tool => Principal::from_adr(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "legacy/unknown",
+        )),
+        cm::NodeRole::System => Principal::from_adr(symbio_plugin_api::join_addr(
             symbio_plugin_api::VAP_SCHEME,
             "system/local",
         )),
@@ -128,7 +131,7 @@ async fn cancel_and_clear_only_affect_queued_items() {
 async fn enqueue_carries_request_params_and_workdir() {
     let p = plugin();
     let params = agent_chat::Request {
-        sandbox_id: Some("strict".to_string()),
+        sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/strict").to_string()),
         mode: Some("auto".to_string()),
         risk_level: Some("high".to_string()),
         ..Default::default()
@@ -142,7 +145,10 @@ async fn enqueue_carries_request_params_and_workdir() {
             Some("C:/w".to_string()),
         )
         .await;
-    assert_eq!(item.params.sandbox_id.as_deref(), Some("strict"));
+    assert_eq!(
+        item.params.sandbox_adr.as_deref(),
+        Some(symbio_platform::vap_addr!("sandbox/strict"))
+    );
     assert_eq!(item.params.mode.as_deref(), Some("auto"));
     assert_eq!(item.params.risk_level.as_deref(), Some("high"));
     assert_eq!(item.workdir.as_deref(), Some("C:/w"));

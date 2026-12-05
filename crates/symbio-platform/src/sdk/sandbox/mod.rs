@@ -76,6 +76,8 @@ pub struct SandboxDecision {
     pub intercept: Option<Value>,
     pub approval_mode: Option<String>,
     pub risk_threshold: Option<String>,
+    /// 本次裁决实际使用的档案地址；由 sandbox owner 生产，供跨模块授权绑定。
+    pub sandbox_adr: Option<String>,
     pub profile_version: u64,
     pub reason: Option<String>,
 }
@@ -121,7 +123,7 @@ pub trait SandboxFace: Send + Sync {
     fn intercept(&self, tool_name: &str, args: &Value) -> Option<Value>;
 
     /// 本句柄绑定的沙箱档案的**审批参数**（`审批模式`, `风险阈值`），供装配期写进
-    /// 通用 `MODE` / `RISK_LEVEL` ctx 键（裁决 B：会话只选 sandbox_id，语义由沙箱承接）。
+    /// 通用 `MODE` / `RISK_LEVEL` ctx 键（会话只选 sandbox_adr，语义由沙箱承接）。
     ///
     /// 返回的是引擎**算出的通用值**（两个普通字符串），不是沙箱配置结构——调用方
     /// 看不到白名单、工具清单或任何内部开关。`None` = 兼容查询不提供此项；新审批

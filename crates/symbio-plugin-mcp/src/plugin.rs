@@ -497,6 +497,7 @@ impl McpPlugin {
                 // 调用方自己给的（见 [`vdfs_write::Response::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: generated,
                     created,
                 })

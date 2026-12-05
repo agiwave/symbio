@@ -24,5 +24,6 @@ url = { workspace = true }
 symbio-providers = { path = "../symbio-providers" }
 
 [dev-dependencies]
+symbio-platform = { path = "../symbio-platform" }
 # 测试里工具桩经 `register_tool` 收口注册（与生产同一条写入路径：端口行 + 工具行），
 # 收口函数住在收集器 crate。

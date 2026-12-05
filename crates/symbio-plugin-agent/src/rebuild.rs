@@ -103,17 +103,15 @@ use crate::projections::node_build::{
 };
 use symbio_platform::kernel::chat::principal::Principal;
 
-/// 事件主体 → 节点身份：重建与写侧**同一条**派生（[`Principal::from_legacy`]）。
-///
-/// 助手一侧的节点（骨架 / 正文 / 思考 / 对话面）由本会话主体说，写侧落库时补的
-/// 也是 `from_legacy(agent_principal)`——两处同派生才认得出是同一个人。
-fn actor_principal(e: &Event) -> Principal {
-    Principal::from_legacy(&e.actor)
+/// 事件主体 → 节点身份：重建与写侧使用同一条严格地址派生。
+/// 非法的历史 actor 不猜族属、不补前缀；调用方跳过该归属节点。
+fn actor_principal(e: &Event) -> Option<Principal> {
+    Principal::try_from_adr(&e.actor)
 }
 
 /// 用户一侧（发言 / 补充）：写侧 `attributed` 判 `NodeRole::User` ⇒ `person/local`。
 fn user_principal() -> Principal {
-    Principal::from_legacy(PRINCIPAL_USER)
+    Principal::from_adr(PRINCIPAL_USER)
 }
 
 /// **重建号**：[`rebuild`] 自己那台发号器（四套序号的归一表见 agent 域文档
@@ -533,11 +531,11 @@ fn nodes_of(
         // （上一分支）——所以这里只出骨架（与无模型轮自己的正文）。
         Some(ChatSlot::FinalReply | ChatSlot::Fallback | ChatSlot::Progress) => produced_nodes(e),
         // 轮边界汇报：界面文本，进列表（用户看得见），但不是模型的对话内容。
-        Some(ChatSlot::Reported) => vec![reported_node(e)],
+        Some(ChatSlot::Reported) => reported_node(e).into_iter().collect(),
         // 对话面开场白（`Escalate` 首响）：与汇报同形（带 `meta.surface = "reply"` /
         // `exclude_from_context`），只有理由码不同；父是**轮根**——它是
         // 这一轮说给用户的第一句话，和工具卡 / 正文同级，不是独立的根级节点。
-        Some(ChatSlot::Opening) => vec![opening_node(e)],
+        Some(ChatSlot::Opening) => opening_node(e).into_iter().collect(),
         // 工具结果：调用与结果两张卡都归这一格（一个事实一个 owner）。
         Some(ChatSlot::ArtifactAdded) => artifact_nodes(e, group_of_call, node_of_call),
         // 诞生格：**没有别的格可搭车**的节点在这里出生（压缩记录节点是最典型的一个）。
@@ -591,7 +589,8 @@ fn user_node(e: &Event) -> ChatNode {
 ///
 /// `id` 由载荷给（缺则按事件 id 合成）；`timestamp` 覆写成
 /// 事件自身的 `ts`（构造器取「此刻」会破坏纯函数性，见模块头）。
-fn reported_node(e: &Event) -> ChatNode {
+fn reported_node(e: &Event) -> Option<ChatNode> {
+    let principal = actor_principal(e)?;
     let draft = ReportDraft {
         text: text_of(e, "text"),
         tool_rounds: e
@@ -605,10 +604,10 @@ fn reported_node(e: &Event) -> ChatNode {
             .and_then(|v| v.as_i64())
             .unwrap_or(0),
     };
-    let mut m = draft.to_message(&actor_principal(e));
+    let mut m = draft.to_message(&principal);
     m.id = event_payload_node_id(e, "id");
     m.timestamp = Some(e.ts);
-    m
+    Some(m)
 }
 
 /// 对话面开场白（`round × asserted`）：`Escalate` 首响。
@@ -628,7 +627,8 @@ fn reported_node(e: &Event) -> ChatNode {
 ///
 /// `id` 由载荷给（缺则按事件 id 合成，同 [`reported_node`]）；`timestamp` 覆写成
 /// 事件自身的 `ts`（构造器取「此刻」会破坏纯函数性，见模块头）。
-fn opening_node(e: &Event) -> ChatNode {
+fn opening_node(e: &Event) -> Option<ChatNode> {
+    let principal = actor_principal(e)?;
     let reason = e
         .payload
         .get("reason")
@@ -639,12 +639,7 @@ fn opening_node(e: &Event) -> ChatNode {
         .get("exclude_from_context")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let mut node = dialog_node(
-        text_of(e, "text").as_str(),
-        reason,
-        exclude,
-        &actor_principal(e),
-    );
+    let mut node = dialog_node(text_of(e, "text").as_str(), reason, exclude, &principal);
     node.id = event_payload_node_id(e, "id");
     node.parent_id = e
         .payload
@@ -654,7 +649,7 @@ fn opening_node(e: &Event) -> ChatNode {
         .map(str::to_string)
         .or_else(|| node.id.strip_prefix("opening:").map(str::to_string));
     node.timestamp = Some(e.ts);
-    node
+    Some(node)
 }
 
 /// 收束 / 进展 / 兜底格 → `[Turn 根, Reasoning 子?, Text 子?, rounds 的中途产出…]`。
@@ -678,7 +673,9 @@ fn produced_nodes(e: &Event) -> Vec<ChatNode> {
     let Some(group) = payload_str(e, "root_id") else {
         return Vec::new();
     };
-    let principal = actor_principal(e);
+    let Some(principal) = actor_principal(e) else {
+        return Vec::new();
+    };
     let status = status_of(e);
     let direct = text_of(e, "text");
     // 末轮「思考即正文」：写侧把正文折成 `answer`（`text` 为空），读面按同一个数走，
@@ -876,7 +873,7 @@ fn compression_failure_node(e: &Event) -> Option<ChatNode> {
     Some(
         ChatNode {
             id,
-            principal: Some(actor_principal(e)),
+            principal: Some(actor_principal(e)?),
             msg_type: Some(NodeKind::Notice),
             content: Some(MessageContent::Text(text.to_string())),
             status: Some(NodeStatus::Failed),
@@ -913,7 +910,9 @@ fn output_nodes(e: &Event, speech_denied: bool) -> Vec<ChatNode> {
     // 后者是计费口径（谁发起这一轮，`model` 的两本账读它），
     // 拿它当发言人会把助手正文署成用户（t10：正文节点折出 `person/local`，
     // 实时面按「用户说的话」呈现，且与收束轮的答话节点主体不一致）。
-    let principal = actor_principal(e);
+    let Some(principal) = actor_principal(e) else {
+        return Vec::new();
+    };
     // 一次 `failed` 没有 `calls`：与「这次往返没有请求工具」同一条判据。
     let calls_empty = e
         .payload
@@ -1033,6 +1032,9 @@ fn unfinished_nodes(
         {
             continue;
         }
+        let Some(principal) = actor_principal(e) else {
+            continue;
+        };
         let Some(call_id) = payload_str(e, "id") else {
             continue;
         };
@@ -1105,7 +1107,7 @@ fn unfinished_nodes(
                 name.clone(),
                 args_text,
                 None,
-                &actor_principal(e),
+                &principal,
             );
             call.timestamp = Some(e.ts);
             call.status = Some(NodeStatus::Completed);
@@ -1164,6 +1166,9 @@ fn artifact_nodes(
     group_of_call: &std::collections::HashMap<String, String>,
     node_of_call: &std::collections::HashMap<String, String>,
 ) -> Vec<ChatNode> {
+    let Some(principal) = actor_principal(e) else {
+        return Vec::new();
+    };
     let call_id = payload_str(e, "tool_call_id");
     let Some(group) = call_id
         .as_deref()
@@ -1186,7 +1191,7 @@ fn artifact_nodes(
                 step,
                 &NodeStatus::Completed,
                 e.ts,
-                &actor_principal(e),
+                &principal,
             );
             v
         }
@@ -1216,7 +1221,7 @@ fn artifact_nodes(
         Some(tool.clone()),
         text_of(e, "args"),
         Some(call_id.clone()),
-        &actor_principal(e),
+        &principal,
     );
     call.timestamp = Some(e.ts);
     call.status = Some(NodeStatus::Completed);

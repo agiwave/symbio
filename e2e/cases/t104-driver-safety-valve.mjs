@@ -33,7 +33,7 @@ import {
   PROVIDER_ID,
   readFileSyncSafe,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 const AID = 'e2e-t104';
 const GATEWAY_PORT = nextPort();
@@ -72,8 +72,8 @@ export default defineCase(
       cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       await cli.waitGatewayReady();

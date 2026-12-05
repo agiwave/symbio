@@ -42,7 +42,7 @@ import {
   readAgentMessages,
   msgRoleOf,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 /**
  * 两侧同用一个会话 id：相位（抖动）因此相同，触发时刻才可对照。
@@ -113,8 +113,8 @@ async function bootSide(label, { heartbeatEnabled }) {
     homedir: hd.homedir,
     workdir: hd.workdir,
     // 中立会话 id：REPL 自己那一轮的 `updated_at` 会抹掉被测会话的空闲基线。
-    agent: `e2e-t90-live-${label}`,
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr(`e2e-t90-live-${label}`),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort,
   });
 

@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 // 同形，只能按 system（compact 插件的摘要指令）命中摘要场景。
 import { join } from 'node:path';
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -41,6 +41,7 @@ import {
   msgTypeOf,
   msgRoleOf,
   textOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const TERMINAL = new Set(['completed', 'failed', 'aborted', 'waiting_user_action']);
@@ -90,8 +91,8 @@ export default defineCase('T11 压缩的现行形态：agent.consolidated 落格
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: 'unused-t11',
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr('unused-t11'),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort: GATEWAY_PORT,
   });
   let rt = null;
@@ -99,7 +100,7 @@ export default defineCase('T11 压缩的现行形态：agent.consolidated 落格
     await cli.waitGatewayReady();
 
     // ① 订阅实时面（发消息之前，不漏首帧）
-    rt = await subscribeAgentRealtime(cli, { agentId: 'e2e-t11', gatewayPort: GATEWAY_PORT });
+    rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t11'), gatewayPort: GATEWAY_PORT });
 
     // 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写
     await createAgent(cli, 'e2e-t11', { workdir: hd.workdir });

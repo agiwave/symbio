@@ -9,7 +9,7 @@ use tempfile::TempDir;
 fn agent_with(id: &str, parent: Option<&str>) -> Agent {
     let mut s = Agent::new(id);
     if let Some(p) = parent {
-        s.metadata["parent_agent_id"] = json!(p);
+        s.metadata["parent_agent_adr"] = json!(crate::identity::agent_adr(p));
     }
     s.updated_at = 1000;
     s
@@ -105,6 +105,18 @@ async fn sub_agent_routes_into_parent_dir() {
         .await
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test]
+async fn invalid_parent_adr_is_rejected_instead_of_becoming_top_level() {
+    let tmp = TempDir::new().unwrap();
+    let store = AgentStore::new(tmp.path().to_path_buf());
+    let mut child = agent_with("orphan", None);
+    child.metadata["parent_agent_adr"] = json!("not-an-agent-address");
+
+    let error = store.save_agent(&child).await.unwrap_err();
+    assert!(error.to_string().contains("无法识别父会话地址"));
+    assert!(!tmp.path().join("orphan").exists());
 }
 
 #[tokio::test]
@@ -276,7 +288,7 @@ fn text_msg(role_is_user: bool, text: &str) -> ChatNode {
     use symbio_platform::kernel::chat::principal::Principal;
     ChatNode {
         id: format!("m{}", text.len()),
-        principal: Some(Principal::from_legacy(if role_is_user {
+        principal: Some(Principal::from_adr(if role_is_user {
             symbio_plugin_api::PRINCIPAL_USER
         } else {
             symbio_plugin_api::PRINCIPAL_MAIN

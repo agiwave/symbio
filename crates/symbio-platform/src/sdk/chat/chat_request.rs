@@ -35,9 +35,9 @@ pub struct Request {
     /// 是否使用流式输出
     pub stream: Option<bool>,
 
-    /// 指定本次会话使用的 Model Provider ID（来自 `ModelProvidersConfig.providers`）
-    /// 由 agent 编排层解析（精确 id → is_default → 首个注册），为空时同样走回退链取默认 Provider
-    pub provider_id: Option<String>,
+    /// 本次会话使用的模型配置地址（model owner 生产的完整 VDFS 地址）。
+    /// 为空时由 model owner 按自身缺省规则解析，调用方不把地址解成配置键。
+    pub model_adr: Option<String>,
     /// 是否加载历史会话消息。
     /// - `None` / `Some(true)`：从会话存储加载历史（默认行为）
     /// - `Some(false)`：仅使用本次 `single_message`，不携带任何历史会话信息

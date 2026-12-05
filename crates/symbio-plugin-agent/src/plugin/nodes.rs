@@ -495,7 +495,7 @@ pub(crate) fn parse_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
 fn inbox_user_message(content: cm::MessageContent) -> cm::ChatNode {
     cm::ChatNode {
         principal: Some(
-            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+            symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_USER,
             ),
         ),
@@ -528,7 +528,7 @@ pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode>
     })?;
     if message.principal.is_none() && message.legacy_role().is_none() {
         message.principal = Some(
-            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+            symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_USER,
             ),
         );

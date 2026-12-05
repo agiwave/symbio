@@ -209,7 +209,7 @@ impl DebtSource for SmokeDebts {
             return Vec::new();
         };
         let payload = serde_json::json!({
-            "provider": request.provider,
+            "model_adr": request.model_adr,
             "root_id": user_id,
             "principal": "user",
         });

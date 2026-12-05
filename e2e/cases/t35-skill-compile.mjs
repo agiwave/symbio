@@ -30,7 +30,7 @@ import './_selfrun.mjs';
 // 2. **注入段真的被改写**：摘技能 / 换段都发生在请求装配里，只有回读**发给大模型
 //    的请求包**才看得见这一层。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -161,8 +161,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message,
-        provider: PROVIDER_ID,
-        agent,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(agent),
       });
       assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
     };
@@ -214,8 +214,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SID_A,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SID_A),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

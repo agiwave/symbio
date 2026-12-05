@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 // 随后的正常轮必须照常工作（真实用户被断流坑过后要能继续用）。
 // 断言只走用户可见出口：CLI 成败 / stderr 错误信息 / 生产读出口的转写不变量。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -44,7 +44,7 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
   let api = null;
   try {
     // ① 断流轮：用户拿到的是「可见的失败」，而不是悬挂，也不是静默的半截答案。
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '断流测试', provider: PROVIDER_ID, agent: 'e2e-t49', timeoutMs: 90_000 });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '断流测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t49'), timeoutMs: 90_000 });
     assert(
       r.code !== 0 || r.stdout === '',
       `断流轮要么非零退出、要么拿不到一轮完整回复（实际 code=${r.code}, stdout=${JSON.stringify(r.stdout.slice(0, 200))}）`,
@@ -58,7 +58,7 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
 
     // ② 用户视角的收敛：转写里没有停在 streaming/pending 的节点（不悬挂）。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t49'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const msgsAfterDrop = await readAgentMessages(api, 'e2e-t49');
     assertTranscriptInvariants(msgsAfterDrop, 'T49 断流轮');
@@ -72,12 +72,12 @@ export default defineCase('T49 流中断：断流轮用户可见地失败并收�
     // 单写者语义下，读回进程不能与写进程同时持有会话；先退掉读回，写完再重开。
     api.stop();
     api = null;
-    const r2 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '正常回答', provider: PROVIDER_ID, agent: 'e2e-t49', timeoutMs: 90_000 });
+    const r2 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '正常回答', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t49'), timeoutMs: 90_000 });
     assert(r2.code === 0, `恢复轮应正常完成（code=${r2.code}, stderr: ${r2.stderr.slice(0, 300)}）`);
 
     // ④ 两个轮都进了同一个转写，历史一致可读。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t49', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t49'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t49');
     assertTranscriptInvariants(msgs, 'T49 全程');

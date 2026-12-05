@@ -77,28 +77,25 @@ impl PersistentChatAgent {
     }
 }
 
-/// 委派链上的**父主体**——三段取值（子 `metadata.parent_agent_id` → 父
-/// `metadata.agent_id` → [`symbio_platform::sdk::authz::principal_of`]）的**唯一实现**。
-///
-/// [`PersistentChatAgent::delegating_principal`] 是运行期读面；会话**创建**时
-/// （`commands::agent_upsert`）也要用同一份判据登记主体行，两处
-/// 各写一遍迟早分叉成「登记挂 A、运行期判 B」。
+/// 委派链上的**父主体**：子会话的 parent_agent_adr 指向父会话，
+/// 父会话的 principal_adr 是授权主体地址。
 pub(super) async fn delegating_principal_in(
     store: &AgentStore,
     agent: &super::types::Agent,
 ) -> Option<String> {
-    let parent_id = agent.parent_agent_id()?;
-    let parent = store.load_agent(parent_id).await.ok()?;
-    let agent = parent
-        .metadata
-        .get("agent_id")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|id| !id.is_empty());
-    Some(match agent {
-        Some(id) => crate::identity::agent_adr(id),
-        None => symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
-    })
+    let parent_adr = agent.parent_agent_adr()?;
+    let parent_key = crate::identity::id_of(parent_adr)?;
+    let parent = store.load_agent(parent_key).await.ok()?;
+    Some(
+        parent
+            .metadata
+            .get("principal_adr")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|adr| !adr.is_empty())
+            .unwrap_or(symbio_plugin_api::PRINCIPAL_MAIN)
+            .to_string(),
+    )
 }
 
 #[cfg(test)]

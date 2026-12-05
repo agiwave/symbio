@@ -150,7 +150,21 @@ impl ChatPlugin {
                 .map_err(plugin_error_as_vdfs)?;
             match router.clone().route(source.clone(), call).await {
                 Ok(response) => match response.get::<Vec<ParticipantDescriptor>>() {
-                    Ok(mut found) => participants.append(&mut found),
+                    Ok(mut found) => {
+                        found.retain(|participant| {
+                            let adr = participant.principal.principal_adr.trim();
+                            let valid = symbio_plugin_api::principal::Principal::try_from_adr(adr)
+                                .is_some();
+                            if !valid {
+                                symbio_plugin_api::plugin_warn!(
+                                    "chat",
+                                    "忽略 {source} 返回的非法主体地址：{adr}"
+                                );
+                            }
+                            valid
+                        });
+                        participants.append(&mut found);
+                    }
                     Err(error) => symbio_plugin_api::plugin_warn!(
                         "chat",
                         "解析 {source} 参与方清单失败：{error}"
@@ -166,7 +180,7 @@ impl ChatPlugin {
             b.membership
                 .required
                 .cmp(&a.membership.required)
-                .then_with(|| a.principal.id.cmp(&b.principal.id))
+                .then_with(|| a.principal.principal_adr.cmp(&b.principal.principal_adr))
         });
         Ok(participants)
     }
@@ -175,7 +189,7 @@ impl ChatPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         request: actions::CreateRequest,
-    ) -> VdfsResult<vdfs_write::Response> {
+    ) -> VdfsResult<RoomFile> {
         // **标题自动生成**：新建不问名字（群聊没有需要先填的字段），由 provider
         // 起一个能认出来是「第几个」的名字；用户随时能在头部就地重命名。
         // 显式给了标题（老客户端 / 改名）仍按 1 到 80 字符校验。
@@ -189,14 +203,10 @@ impl ChatPlugin {
         } else {
             requested
         };
-        // 标识由 **provider 决定**：调用方没给（通用表单不提交 id）就按标题派生；
-        // 给了就必须是安全路径段——`Some("")` 是调用方的错，不做兜底。
-        let id = match request.id.as_deref() {
-            None => room_id_of(&title),
-            Some(id) => id.trim().to_string(),
-        };
+        // 存储键只由 chat owner 生成；调用方只提交标题、成员等资源内容。
+        let id = room_id_of(&title);
         if !safe_segment(&id) {
-            return Err(VdfsError::invalid("群聊标识含有非法路径字符"));
+            return Err(VdfsError::invalid("群聊标题无法生成安全的存储地址"));
         }
         if self.store.root().join(&id).exists() {
             return Err(VdfsError::invalid(format!("群聊「{id}」已存在")));
@@ -204,21 +214,18 @@ impl ChatPlugin {
         let members = self
             .resolve_members(ctx, request.members.as_deref().unwrap_or_default())
             .await?;
-        let created_by = members
+        let created_by_principal_adr = members
             .iter()
             .find(|member| member.required)
-            .map(|member| member.principal.id.clone())
-            .unwrap_or_else(|| "system".to_string());
+            .map(|member| member.principal.principal_adr.clone())
+            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_SCHEDULER.to_string());
         let file = self
             .store
-            .create_room(id, title, created_by, members)
+            .create_room(id, title, created_by_principal_adr, members)
             .await
             .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, &file.room.id);
-        Ok(vdfs_write::Response {
-            name: Some(file.room.id),
-            created: true,
-        })
+        vdfs_notify_change(PLUGIN_ID, &file.storage_key);
+        Ok(file)
     }
 
     /// 按后端发现的参与方清单解析「邀请谁」：固定 / 自动加入的成员始终在场。
@@ -232,11 +239,11 @@ impl ChatPlugin {
         let mut members = Vec::new();
         let mut seen = HashSet::new();
         for participant in participants {
-            let invited = requested.contains(participant.principal.id.as_str());
+            let invited = requested.contains(participant.principal.principal_adr.as_str());
             if !invited && !participant.membership.auto_join {
                 continue;
             }
-            if seen.insert(participant.principal.id.clone()) {
+            if seen.insert(participant.principal.principal_adr.clone()) {
                 members.push(Member::from(participant));
             }
         }
@@ -274,6 +281,7 @@ impl ChatPlugin {
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
         Ok(vdfs_write::Response {
+            adr: None,
             name: None,
             created: false,
         })
@@ -329,6 +337,7 @@ impl ChatPlugin {
             if mention.is_empty() || mentions.contains(&mention) {
                 continue;
             }
+            require_principal_adr(&mention)?;
             mentions.push(mention);
         }
         if mentions.len() > MAX_MENTIONS {
@@ -345,7 +354,7 @@ impl ChatPlugin {
             if !file
                 .members
                 .iter()
-                .any(|member| member.principal.id == *mention)
+                .any(|member| member.principal.principal_adr == *mention)
             {
                 return Err(VdfsError::invalid(format!("不能 @ 非房间成员：{mention}")));
             }
@@ -364,22 +373,25 @@ impl ChatPlugin {
                 return Err(VdfsError::invalid(format!("引用的目标消息不存在：{quote}")));
             }
         }
-        let principal_id = request.principal_id.unwrap_or_else(|| {
+        if let Some(adr) = request.principal_adr.as_deref() {
+            require_principal_adr(adr)?;
+        }
+        let principal_adr = request.principal_adr.unwrap_or_else(|| {
             file.members
                 .iter()
                 .find(|member| member.required)
                 .or_else(|| file.members.first())
-                .map(|member| member.principal.id.clone())
+                .map(|member| member.principal.principal_adr.clone())
                 .unwrap_or_default()
         });
         let member = file
             .members
             .iter()
-            .find(|member| member.principal.id == principal_id)
+            .find(|member| member.principal.principal_adr == principal_adr)
             .ok_or_else(|| forbidden("发送方不是房间成员"))?
             .clone();
         file.members
-            .retain(|member| member.principal.id != principal_id);
+            .retain(|member| member.principal.principal_adr != principal_adr);
         file.members.insert(0, member.clone());
         self.store
             .save_room(&file)
@@ -424,7 +436,13 @@ impl ChatPlugin {
         sources.sort();
         sources.dedup();
         for source in sources {
-            Self::spawn_notification(router.clone(), ctx.clone(), source, room_id, event);
+            Self::spawn_notification(
+                router.clone(),
+                ctx.clone(),
+                source,
+                &file.room.room_adr,
+                event,
+            );
         }
     }
 
@@ -432,23 +450,33 @@ impl ChatPlugin {
         router: Arc<dyn Plugin>,
         host: Arc<dyn PluginInvokeRequest>,
         source: String,
-        room_id: &str,
+        room_adr: &str,
         event: RoomEvent,
     ) {
-        let room_id = room_id.to_string();
+        let room_adr = room_adr.to_string();
         tokio::spawn(async move {
             let call = host.fork();
             let action = match event {
                 RoomEvent::Notify => {
-                    let _ = call.set_payload(symbio_plugin_api::chat_notify::Request {
-                        room_id: room_id.clone(),
-                    });
+                    call.set_raw(
+                        symbio_plugin_api::chat_notify::ACTION_KEY,
+                        Arc::new(json!({ "room_adr": room_adr })),
+                    );
+                    call.set_raw(
+                        symbio_plugin_api::PLUGIN_ACTION_KEY,
+                        Arc::new(symbio_plugin_api::chat_notify::ACTION_KEY.to_string()),
+                    );
                     symbio_plugin_api::chat_notify::ACTION_KEY
                 }
                 RoomEvent::Deleted => {
-                    let _ = call.set_payload(symbio_plugin_api::chat_room_deleted::Request {
-                        room_id: room_id.clone(),
-                    });
+                    call.set_raw(
+                        symbio_plugin_api::chat_room_deleted::ACTION_KEY,
+                        Arc::new(json!({ "room_adr": room_adr })),
+                    );
+                    call.set_raw(
+                        symbio_plugin_api::PLUGIN_ACTION_KEY,
+                        Arc::new(symbio_plugin_api::chat_room_deleted::ACTION_KEY.to_string()),
+                    );
                     symbio_plugin_api::chat_room_deleted::ACTION_KEY
                 }
             };
@@ -482,17 +510,79 @@ impl ChatPlugin {
         key: &str,
     ) -> PluginInvokeResponse<PluginPayload> {
         match key {
+            actions::ROOMS => {
+                if !path.is_empty() {
+                    return Err(VdfsError::invalid("房间清单只能落在群聊根地址").into());
+                }
+                let rooms = self
+                    .store
+                    .list_rooms()
+                    .await
+                    .map_err(VdfsError::internal)?
+                    .into_iter()
+                    .map(|file| file.room)
+                    .collect::<Vec<_>>();
+                Ok(PluginPayload::new(&rooms))
+            }
             actions::CREATE => {
                 if !path.is_empty() {
                     return Err(VdfsError::invalid("创建群聊只能落在群聊根地址").into());
                 }
                 let request: actions::CreateRequest = ctx.payload()?;
-                let response = self.create_room(ctx, request).await?;
+                let file = self.create_room(ctx, request).await?;
                 Ok(PluginPayload::new(&actions::CreateResponse {
-                    id: response.name.unwrap_or_default(),
-                    path: String::new(),
-                    created: response.created,
+                    room_adr: file.room.room_adr,
+                    created: true,
                 }))
+            }
+            actions::SNAPSHOT => {
+                let room_key = room_of(path);
+                let snapshot = self
+                    .store
+                    .snapshot(room_key)
+                    .await
+                    .map_err(VdfsError::not_found)?;
+                Ok(PluginPayload::new(&snapshot))
+            }
+            actions::WATERMARK_READ => {
+                let room_key = room_of(path);
+                let request: actions::WatermarkReadRequest = ctx.payload()?;
+                let last_seq = self
+                    .store
+                    .read_watermark(room_key, &request.principal_adr)
+                    .await
+                    .map_err(VdfsError::internal)?;
+                Ok(PluginPayload::new(&actions::WatermarkResponse { last_seq }))
+            }
+            actions::WATERMARK_WRITE => {
+                let room_key = room_of(path);
+                let request: actions::WatermarkWriteRequest = ctx.payload()?;
+                self.store
+                    .write_watermark(room_key, &request.principal_adr, request.last_seq)
+                    .await
+                    .map_err(VdfsError::internal)?;
+                Ok(PluginPayload::new(&serde_json::json!({})))
+            }
+            actions::WORK_REF => {
+                let room_key = room_of(path);
+                let request: actions::WorkRefRequest = ctx.payload()?;
+                if !self
+                    .store
+                    .load_room(room_key)
+                    .await
+                    .map_err(VdfsError::not_found)?
+                    .members
+                    .iter()
+                    .any(|member| member.principal.principal_adr == request.principal_adr)
+                {
+                    return Err(forbidden("该成员不在房间中").into());
+                }
+                let detail_ref = format!(
+                    "{}/participant_data/{}/work.stream",
+                    room_adr(room_key),
+                    member_key(&request.principal_adr)
+                );
+                Ok(PluginPayload::new(&actions::WorkRefResponse { detail_ref }))
             }
             actions::SEND => {
                 let room_id = room_of(path);
@@ -521,11 +611,11 @@ impl ChatPlugin {
                 if !safe_segment(room_id) {
                     return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
                 }
-                let principal_id = match key {
-                    actions::JOIN => ctx.payload::<actions::JoinRequest>()?.principal_id,
-                    _ => ctx.payload::<actions::LeaveRequest>()?.principal_id,
+                let principal_adr = match key {
+                    actions::JOIN => ctx.payload::<actions::JoinRequest>()?.principal_adr,
+                    _ => ctx.payload::<actions::LeaveRequest>()?.principal_adr,
                 };
-                self.set_member(ctx, room_id, &principal_id, key == actions::JOIN)
+                self.set_member(ctx, room_id, &principal_adr, key == actions::JOIN)
                     .await?;
                 respond_empty()
             }
@@ -567,9 +657,10 @@ impl ChatPlugin {
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
-        principal_id: &str,
+        principal_adr: &str,
         join: bool,
     ) -> VdfsResult<()> {
+        require_principal_adr(principal_adr)?;
         let mut file = self
             .store
             .load_room(room_id)
@@ -578,26 +669,26 @@ impl ChatPlugin {
         let participants = self.discover(ctx).await?;
         let participant = participants
             .into_iter()
-            .find(|participant| participant.principal.id == principal_id)
+            .find(|participant| participant.principal.principal_adr == principal_adr)
             .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
         if join {
             if !file
                 .members
                 .iter()
-                .any(|member| member.principal.id == principal_id)
+                .any(|member| member.principal.principal_adr == principal_adr)
             {
                 file.members.push(Member::from(participant));
             }
         } else if let Some(member) = file
             .members
             .iter()
-            .find(|member| member.principal.id == principal_id)
+            .find(|member| member.principal.principal_adr == principal_adr)
         {
             if !member.removable {
                 return Err(forbidden("该成员不可移除"));
             }
             file.members
-                .retain(|member| member.principal.id != principal_id);
+                .retain(|member| member.principal.principal_adr != principal_adr);
         }
         self.store
             .save_room(&file)
@@ -613,6 +704,7 @@ impl ChatPlugin {
         room_id: &str,
         request: actions::ProgressRequest,
     ) -> VdfsResult<()> {
+        require_principal_adr(&request.principal_adr)?;
         let file = self
             .store
             .load_room(room_id)
@@ -621,7 +713,7 @@ impl ChatPlugin {
         if !file
             .members
             .iter()
-            .any(|member| member.principal.id == request.principal_id)
+            .any(|member| member.principal.principal_adr == request.principal_adr)
         {
             return Err(forbidden("该成员不在房间中"));
         }
@@ -635,7 +727,7 @@ impl ChatPlugin {
             detail_ref: request.detail_ref,
         };
         self.store
-            .write_progress(room_id, &request.principal_id, &progress)
+            .write_progress(room_id, &request.principal_adr, &progress)
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
@@ -846,9 +938,11 @@ impl ChatPlugin {
                 let joined: HashSet<&str> = snapshot
                     .members
                     .iter()
-                    .map(|member| member.principal.id.as_str())
+                    .map(|member| member.principal.principal_adr.as_str())
                     .collect();
-                participants.retain(|candidate| !joined.contains(candidate.principal.id.as_str()));
+                participants.retain(|candidate| {
+                    !joined.contains(candidate.principal.principal_adr.as_str())
+                });
                 let workspace = RoomWorkspace::new(snapshot, participants);
                 Ok(VdfsContent::text(
                     serde_json::to_string_pretty(&workspace)
@@ -908,7 +1002,12 @@ impl ChatPlugin {
             let request: actions::CreateRequest =
                 serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                     .map_err(|e| VdfsError::invalid(format!("创建群聊参数错误：{e}")))?;
-            return self.create_room(ctx, request).await;
+            let file = self.create_room(ctx, request).await?;
+            return Ok(vdfs_write::Response {
+                adr: None,
+                name: Some(file.storage_key),
+                created: true,
+            });
         }
         if !path.contains('/') {
             // 表单节点本身就落在房间地址上：写入 = 改标题 / 成员。
@@ -937,6 +1036,7 @@ impl ChatPlugin {
                 .await?;
                 vdfs_notify_change(PLUGIN_ID, path);
                 Ok(vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created,
                 })
@@ -1010,7 +1110,7 @@ impl ChatPlugin {
                             router.clone(),
                             ctx.clone(),
                             source,
-                            path,
+                            &room_adr(path),
                             RoomEvent::Deleted,
                         );
                     }
@@ -1041,7 +1141,12 @@ impl ChatPlugin {
                 respond_empty()
             }
             Some(
-                key @ (actions::CREATE
+                key @ (actions::ROOMS
+                | actions::SNAPSHOT
+                | actions::WATERMARK_READ
+                | actions::WATERMARK_WRITE
+                | actions::WORK_REF
+                | actions::CREATE
                 | actions::SEND
                 | actions::UPDATE
                 | actions::JOIN
@@ -1097,9 +1202,22 @@ fn forbidden(message: &str) -> VdfsError {
     VdfsError::Forbidden(message.to_string())
 }
 
+/// 跨 chat 动作只接受当前完整主体地址；不识别裸名、`kind:name` 或相对地址。
+fn require_principal_adr(adr: &str) -> VdfsResult<()> {
+    let adr = adr.trim();
+    symbio_plugin_api::principal::Principal::try_from_adr(adr)
+        .map(|_| ())
+        .ok_or_else(|| VdfsError::invalid(format!("非法主体地址：{adr}")))
+}
+
 /// 写路径的串行粒度：所有写入口都以房间 id 作为首段。
 fn room_of(path: &str) -> &str {
     path.split('/').next().unwrap_or_default()
+}
+
+/// owner 内部存储键到完整资源地址的唯一投影；调用方只原样持有结果。
+fn room_adr(key: &str) -> String {
+    crate::store::room_adr(key)
 }
 
 /// 自动标题的下一个序号。
@@ -1166,7 +1284,7 @@ fn room_definition() -> DetailDefinition {
 /// 正文（消息与成员）由前端在详情页读一次房间地址（`read`）取全。
 fn room_node(file: &crate::model::RoomFile) -> VdfsNode {
     let room = &file.room;
-    let mut node = VdfsNode::file(&room.id, &room.title, VdfsAccess::READ_WRITE)
+    let mut node = VdfsNode::file(&file.storage_key, &room.title, VdfsAccess::READ_WRITE)
         .with_ext(EXT_ROOM)
         .with_icon(ICON_CHAT);
     // 房间没有运行态（`status` 空串 = 列表上不画状态点）：它是容器，落在里面的
@@ -1203,7 +1321,7 @@ fn message_node(message: &Message) -> VdfsNode {
             .principal
             .title
             .clone()
-            .unwrap_or_else(|| message.principal.id.clone()),
+            .unwrap_or_else(|| message.principal.principal_adr.clone()),
         VdfsAccess::READ,
     )
     .with_ext("message");
@@ -1219,12 +1337,12 @@ fn message_node(message: &Message) -> VdfsNode {
 
 fn member_node(member: &Member) -> VdfsNode {
     let mut node = VdfsNode::file(
-        member_key(&member.principal.id),
+        member_key(&member.principal.principal_adr),
         member
             .principal
             .title
             .clone()
-            .unwrap_or_else(|| member.principal.id.clone()),
+            .unwrap_or_else(|| member.principal.principal_adr.clone()),
         VdfsAccess::READ,
     )
     .with_ext("json");

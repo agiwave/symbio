@@ -470,9 +470,9 @@ export const INTERNAL_NAMES = Object.freeze([
  * 拦的失效：挂了 agent 子树后根工具被挤掉（收集广播漏了兄弟插件）；前缀副本没被
  * 去掉（工具面白长一倍）；`agent_<id>_` 再套一层 `agent_`（双重前缀，名字解析歧义）。
  */
-export function assertAgentToolSurfaceDeduped(req, agentId, label) {
+export function assertAgentToolSurfaceDeduped(req, agentName, label) {
   const actual = new Set(toolNamesOf(req));
-  const prefix = `agent_${agentId}_`;
+  const prefix = `agent_${agentName}_`;
   const missingRoot = FACTORY_TOOLS.filter((t) => !actual.has(t));
   if (missingRoot.length) {
     throw new Error(`${label}: 绑定智能体后根工具被挤掉（${missingRoot.join(', ')}）`);

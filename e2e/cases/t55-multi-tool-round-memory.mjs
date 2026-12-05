@@ -37,7 +37,7 @@ import './_selfrun.mjs';
 // `once` 烧掉重入名额，否则带 `match` 的工具场景在工具结果轮再次命中 ⇒ 无限工具循环。
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -130,8 +130,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我连读两次再收束',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
       // 缺陷 B 的用户可见面：答案就是那段思考。落到兜底时这里是兜底话术，永远不含它。
@@ -197,8 +197,8 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

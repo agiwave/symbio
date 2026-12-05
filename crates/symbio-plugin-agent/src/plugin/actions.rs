@@ -34,11 +34,37 @@ macro_rules! session_action {
     };
 }
 
+/// 动作：向该会话发送一条用户消息。落点由会话地址给出，`text` 是消息正文。
+pub mod send {
+    use super::*;
+
+    pub const ACTION_KEY: &str = "agent.send";
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct Request {
+        pub text: String,
+    }
+
+    impl ActionRequest for Request {
+        const ACTION_KEY: &'static str = ACTION_KEY;
+    }
+}
+
 session_action!(abort, "agent.abort", "动作：中止该会话正在进行的活动。");
 session_action!(
     clear,
     "agent.clear",
     "动作：清空该列表资源（保留容器本身）。"
+);
+session_action!(
+    list_inbox,
+    "agent.list_inbox",
+    "动作：在会话根列出待消费消息，不暴露内部收件箱地址。"
+);
+session_action!(
+    update_message,
+    "agent.update_message",
+    "动作：在会话根改写指定消息；请求载荷携带 message_id 与原消息补丁。"
 );
 session_action!(
     truncate,

@@ -22,7 +22,7 @@ use super::working::{WorkingState, WorkingTransition};
 /// ## 为什么把请求拆成 `message` + `params` 两半
 ///
 /// 入队必须与直连发送**信息等价**，否则「经由收件箱发送」会悄悄丢掉本次运行的
-/// 请求级参数（`mode` / `risk_level` / `agent_id` / `provider_id` / `include_history`）
+/// 请求级参数（`mode` / `risk_level` / `agent_id` / `model_adr` / `sandbox_adr` / `include_history`）
 /// ——这种丢失是静默的，只在行为上表现为"选项不生效"。
 ///
 /// 于是 `params` 就是请求里**与"哪条消息发给哪个会话"无关**的那一半：

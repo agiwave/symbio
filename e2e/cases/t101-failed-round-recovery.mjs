@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T101 失败轮恢复：用户轮锚声明整轮重试，修改持久化后建支且保留旧失败历史。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -55,8 +55,8 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
     rt = await startRealtimeAgent({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AID,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AID),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const { cli, sub } = rt;

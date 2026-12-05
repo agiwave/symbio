@@ -101,6 +101,17 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
         Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
         Some(vdfs_mkdir::ACTION_KEY) => Ok(VdfsOp::Mkdir),
+        Some(actions::send::ACTION_KEY) => {
+            let request = ctx
+                .payload::<actions::send::Request>()
+                .map_err(plugin_error_as_vdfs)?;
+            Ok(VdfsOp::Action {
+                action: actions::send::ACTION_KEY.to_string(),
+                payload: Some(serde_json::to_value(request).map_err(|error| {
+                    VdfsError::internal(format!("序列化 agent.send 请求失败：{error}"))
+                })?),
+            })
+        }
         Some(actions::abort::ACTION_KEY) => Ok(VdfsOp::Action {
             action: actions::ABORT.to_string(),
             payload: ctx
@@ -112,6 +123,20 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
             action: actions::CLEAR.to_string(),
             payload: ctx
                 .payload::<actions::clear::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::list_inbox::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::list_inbox::ACTION_KEY.to_string(),
+            payload: ctx
+                .payload::<actions::list_inbox::Request>()
+                .map_err(plugin_error_as_vdfs)?
+                .payload,
+        }),
+        Some(actions::update_message::ACTION_KEY) => Ok(VdfsOp::Action {
+            action: actions::update_message::ACTION_KEY.to_string(),
+            payload: ctx
+                .payload::<actions::update_message::Request>()
                 .map_err(plugin_error_as_vdfs)?
                 .payload,
         }),
@@ -238,15 +263,15 @@ impl AgentPlugin {
                 let notice: symbio_plugin_api::chat_notify::Request = ctx.payload()?;
                 let plugin = self.clone();
                 let ctx = ctx.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_id).await });
+                let room_adr = notice.room_adr;
+                tokio::spawn(async move { plugin.schedule_group(&ctx, &room_adr).await });
                 return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
             }
             Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) => {
                 let notice: symbio_plugin_api::chat_room_deleted::Request = ctx.payload()?;
                 let plugin = self.clone();
-                let room_id = notice.room_id;
-                tokio::spawn(async move { plugin.delete_group_room_work(&room_id).await });
+                let room_adr = notice.room_adr;
+                tokio::spawn(async move { plugin.delete_group_room_work(&room_adr).await });
                 return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
             }
             _ => {}
@@ -497,7 +522,8 @@ impl AgentPlugin {
     ) -> VdfsResult<super::super::types::Agent> {
         let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
         let agent = store.load_agent(sub).await.map_err(plugin_error_as_vdfs)?;
-        if agent.id == sub && agent.parent_agent_id() == Some(id) {
+        let parent_adr = crate::identity::agent_adr(id);
+        if agent.id == sub && agent.parent_agent_adr() == Some(parent_adr.as_str()) {
             Ok(agent)
         } else {
             Err(VdfsError::not_found(format!(

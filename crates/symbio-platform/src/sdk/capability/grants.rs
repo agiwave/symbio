@@ -112,23 +112,23 @@ impl<'de> Deserialize<'de> for ApprovalGrants {
     }
 }
 
-/// 当前沙箱档案的稳定 revision；无关档案变化不使旧绑定失效。
+/// 当前沙箱档案地址的稳定 revision；无关档案变化不使旧绑定失效。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyBinding {
-    profile_id: String,
+    sandbox_adr: String,
     revision: u64,
 }
 
 impl PolicyBinding {
-    pub fn new(profile_id: impl Into<String>, revision: u64) -> Self {
+    pub fn new(sandbox_adr: impl Into<String>, revision: u64) -> Self {
         Self {
-            profile_id: profile_id.into(),
+            sandbox_adr: sandbox_adr.into(),
             revision,
         }
     }
 
-    pub fn profile_id(&self) -> &str {
-        &self.profile_id
+    pub fn sandbox_adr(&self) -> &str {
+        &self.sandbox_adr
     }
 
     pub fn revision(&self) -> u64 {

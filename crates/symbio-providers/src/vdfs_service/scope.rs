@@ -308,6 +308,7 @@ impl ScopeDirVdfs {
             .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
         self.notify(path);
         Ok(vdfs_write::Response {
+            adr: None,
             name: None,
             created,
         })

@@ -32,7 +32,7 @@ import './_selfrun.mjs';
 // 字符串都不构成判据；「下游拿到的字节里那句草稿消失了」才是。单元侧的对偶判据在
 // `turn_runner.test.rs::length_truncated_reasoning_is_not_delivered_as_answer`。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -93,8 +93,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '写一份报告',
-        provider: PROVIDER_ID,
-        agent: SID_TRUNCATED,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_TRUNCATED),
         timeoutMs: 60_000,
       });
 
@@ -113,8 +113,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '只凭思考回答',
-        provider: PROVIDER_ID,
-        agent: SID_COMPLETE,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_COMPLETE),
         timeoutMs: 60_000,
       });
       assertEq(b.code, 0, '正文空但思考写完的那一轮是回答，不是失败');
@@ -127,8 +127,8 @@ export default defineCase(
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SID_TRUNCATED,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SID_TRUNCATED),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       const msgs = await readAgentMessages(api, SID_TRUNCATED);

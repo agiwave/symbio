@@ -106,6 +106,7 @@ impl Plugin for FakeRegistry {
                 ));
                 self.writes_create.lock().unwrap().push(req.content.create);
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: Some(self.install_name.clone()),
                     created: true,
                 })

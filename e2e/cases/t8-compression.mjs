@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 // - 压缩不炸会话：触发轮回复照常完成。
 import { join } from 'node:path';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -94,8 +94,8 @@ export default defineCase('T8 上下文压缩：水位触发 agent.consolidated�
     const r = await runCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      provider: PROVIDER_ID,
-      agent: 'e2e-t8',
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr('e2e-t8'),
       stdinText: '第一轮问题\n第二轮问题\n第三轮问题\n第四轮问题\n',
       timeoutMs: 120_000,
     });
@@ -123,8 +123,8 @@ export default defineCase('T8 上下文压缩：水位触发 agent.consolidated�
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t8',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t8'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t8');

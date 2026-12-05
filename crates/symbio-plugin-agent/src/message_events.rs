@@ -532,16 +532,15 @@ fn actor_and_ts(payload: &Value) -> (String, i64) {
         return (PRINCIPAL_USER.to_string(), 0);
     };
 
-    // `principal` 兼容两种 wire 形态：新形态是
-    // `{kind, id, title?}` 对象、历史 `messages.json` 里是裸字符串——都通过
-    // `Principal::deserialize` 一次性折到 `.id`，事件层的 actor 键仍是**可路由地址字符串**。
+    // `principal` 是 `{kind, principal_adr, title?}` 对象；事件层的 actor 键取其中的
+    // 完整主体地址字符串。
     let principal = msg
         .get("principal")
         .and_then(|v| {
             serde_json::from_value::<symbio_platform::kernel::chat::principal::Principal>(v.clone())
                 .ok()
         })
-        .map(|p| p.id);
+        .map(|p| p.principal_adr);
     let actor = principal.unwrap_or_else(|| {
         match msg.get("role").and_then(Value::as_str) {
             Some("user") => PRINCIPAL_USER.to_string(),

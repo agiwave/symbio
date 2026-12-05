@@ -26,9 +26,9 @@
  *   `researcher` 智能体完成实际任务。判定：子会话落盘且归档在父会话 `agents/`
  *   子目录；事实源 `commitment.opened` + `commitment.released`（守约）；
  *   `agent/stats` 声誉列 `offered=1 / kept=1 / broken=0`；`invariants` 为空；
- *   工具结果带回 `[subagent_agent_id]`。
+ *   工具结果带回 `[subagent_agent_adr]`。
  * - **场景 B（对等协作轮）**：对等会话（主体 `agent/peer-b`，登记窄行）经收件箱
- *   收一条带 `metadata.source_principal = 'agent/main'` 的消息，对等体用真实模型
+ *   收一条带 `metadata.source_principal = 'vap://agent/main'` 的消息，对等体用真实模型
  *   跑一轮委托。判定：`artifact.added` 的作者 = 对等主体（产物收束）；
  *   事实源 `commitment.opened` + `commitment.released`；声誉列
  *   `offered=1 / kept=1 / broken=0 / score=1`；`invariants` 为空；子会话落盘。
@@ -55,6 +55,7 @@ import {
   readFileSyncSafe,
   assert,
   assertEq,
+  agentAdr,
 } from './helpers.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -159,7 +160,7 @@ function walEvents(homedir, aid) {
 /** 生产出口读数：`agent/stats`（读不到按 null 处理，等待逻辑自己分辨）。 */
 async function statsOf(api, aid) {
   try {
-    const r = await api.invoke('agent/stats', {}, { agent_id: aid });
+    const r = await api.invoke('agent/stats', {}, { agent_adr: agentAdr(aid) });
     return r.status === 200 ? (r.body?.data ?? null) : null;
   } catch {
     return null;
@@ -226,7 +227,7 @@ try {
   api = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: MAIN_SID,
+    agentAdr: agentAdr(MAIN_SID),
     gatewayPort: GATEWAY_PORT,
   });
   await api.waitGatewayReady(20_000, ' real-team');
@@ -236,11 +237,11 @@ try {
   await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
   const sentA = await sendInbox(api, MAIN_SID, MAIN_Q);
   assertEq(sentA.status, 200, `主会话收件箱写入应受理（${JSON.stringify(sentA.body)?.slice(0, 200)}）`);
-  await waitRoundSettled(api, MAIN_SID, 'agent/main', '场景 A 主会话委托轮收尾');
+  await waitRoundSettled(api, MAIN_SID, agentAdr('main'), '场景 A 主会话委托轮收尾');
 
   const statsA = await statsOf(api, MAIN_SID);
-  const repA = repOf(statsA, 'agent/main');
-  assert(repA, `声誉列应有 agent/main 条目（实际: ${JSON.stringify(statsA?.reputation)}）`);
+  const repA = repOf(statsA, agentAdr('main'));
+  assert(repA, `声誉列应有 vap://agent/main 条目（实际: ${JSON.stringify(statsA?.reputation)}）`);
   assertEq(repA.offered, 1, '真实委托恰好立约一次');
   assertEq(repA.kept, 1, '子会话成功 ⇒ 守约（kept）');
   assertEq(repA.broken, 0, '无违约');
@@ -256,25 +257,25 @@ try {
   assert(childMsgs.length >= 2, `子会话转写应有委托消息与产出（实际 ${childMsgs.length} 条）`);
   const mainMsgs = await readAgentMessages(api, MAIN_SID);
   const mainJoined = JSON.stringify(mainMsgs);
-  assert(mainJoined.includes('subagent_agent_id'), '主会话工具结果应带回 [subagent_agent_id]');
+  assert(mainJoined.includes('subagent_agent_adr'), '主会话工具结果应带回 [subagent_agent_adr]');
   console.error(`[real] 场景 A ✓（子会话 ${kidsA[0]}，声誉 kept=${repA.kept}）`);
 
   // ── 场景 B：对等协作轮（peer-b 窄行主体，收件箱 + 来源主体）──────────────────
   console.error('[real] 场景 B：对等主体 peer-b 经收件箱跑一轮真实委托 …');
   await createAgent(api, PEER_SID, {
-    agent_id: 'peer-b',
+    principal_adr: agentAdr('peer-b'),
     workdir: hd.workdir,
     mode: 'auto',
     risk_level: 'medium',
   });
-  const sentB = await sendInbox(api, PEER_SID, PEER_Q, { source_principal: 'agent/main' });
+  const sentB = await sendInbox(api, PEER_SID, PEER_Q, { source_principal: agentAdr('main') });
   assertEq(sentB.status, 200, `对等收件箱写入应受理（${JSON.stringify(sentB.body)?.slice(0, 200)}）`);
-  await waitRoundSettled(api, PEER_SID, 'agent/peer-b', '场景 B 对等轮收尾');
+  await waitRoundSettled(api, PEER_SID, agentAdr('peer-b'), '场景 B 对等轮收尾');
 
   const statsB = await statsOf(api, PEER_SID);
-  const repB = repOf(statsB, 'agent/peer-b');
-  assert(repB, `声誉列应有 agent/peer-b 条目（实际: ${JSON.stringify(statsB?.reputation)}）`);
-  assertEq(repB.principal, 'agent/peer-b');
+  const repB = repOf(statsB, agentAdr('peer-b'));
+  assert(repB, `声誉列应有 vap://agent/peer-b 条目（实际: ${JSON.stringify(statsB?.reputation)}）`);
+  assertEq(repB.principal, agentAdr('peer-b'));
   assertEq(repB.offered, 1, '对等体真实委托恰好立约一次');
   assertEq(repB.kept, 1, '真实委托成功 ⇒ 守约（kept）');
   assertEq(repB.broken, 0, '无违约（对照 t71 的 mock 违约路径）');
@@ -284,7 +285,7 @@ try {
   const peerWal = walEvents(hd.homedir, PEER_SID);
   const artifact = peerWal.find((e) => e.kind === 'artifact.added');
   assert(artifact, `对等事实源应有产物格（实际 kinds: ${JSON.stringify(peerWal.map((e) => e.kind))}）`);
-  assertEq(artifact.actor, 'agent/peer-b', '产物格作者 = 对等主体');
+  assertEq(artifact.actor, agentAdr('peer-b'), '产物格作者 = 对等主体');
   assert(peerWal.some((e) => e.kind === 'commitment.opened'), '事实源应有 commitment.opened');
   assert(peerWal.some((e) => e.kind === 'commitment.released'), '事实源应有 commitment.released');
 

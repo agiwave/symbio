@@ -123,6 +123,7 @@ impl AgentPlugin {
                             .await
                             .map_err(plugin_error_as_vdfs)?;
                         Ok(VdfsReply::Write(vdfs_write::Response {
+                            adr: None,
                             name: None,
                             created: false,
                         }))
@@ -190,7 +191,7 @@ impl AgentPlugin {
                             ok: true,
                             message: format!("已重取 {mid} 的子树（{} 个节点）", subtree.len()),
                             data: Some(json!({
-                                "agent_id": id,
+                                "agent_adr": crate::identity::agent_adr(id),
                                 "root": mid,
                                 "nodes": serde_json::to_value(&subtree)
                                     .map_err(|e| VdfsError::internal(format!(
@@ -218,7 +219,9 @@ impl AgentPlugin {
                         Ok(VdfsReply::Action(Outcome {
                             ok: true,
                             message: format!("已把 {mid} 所在的分支组切到 {to}"),
-                            data: Some(json!({ "agent_id": id, "selected": to })),
+                            data: Some(
+                                json!({ "agent_adr": crate::identity::agent_adr(id), "selected": to }),
+                            ),
                         }))
                     }
                     // ── 重试另一支（`retry_subtree`，无载荷）──
@@ -288,7 +291,7 @@ impl AgentPlugin {
                             ok: true,
                             message: format!("已重试 {mid}：新的一支 {new_id} 已开轮"),
                             data: Some(json!({
-                                "agent_id": id,
+                                "agent_adr": crate::identity::agent_adr(id),
                                 "of": mid,
                                 "into": new_id,
                             })),
@@ -349,7 +352,7 @@ impl AgentPlugin {
                             ok: true,
                             message: format!("已重试压缩 {mid}"),
                             data: Some(json!({
-                                "agent_id": id,
+                                "agent_adr": crate::identity::agent_adr(id),
                                 "target": mid,
                             })),
                         }))
@@ -427,7 +430,9 @@ impl AgentPlugin {
                         Ok(VdfsReply::Action(Outcome {
                             ok: true,
                             message: format!("已记录对 {mid} 的{label}；由宿主再驱动一环"),
-                            data: Some(json!({ "agent_id": id, "call_id": wire_id })),
+                            data: Some(
+                                json!({ "agent_adr": crate::identity::agent_adr(id), "call_id": wire_id }),
+                            ),
                         }))
                     }
                     _ => Err(VdfsError::NotImplemented),

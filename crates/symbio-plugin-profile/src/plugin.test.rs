@@ -239,7 +239,10 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     let participants: Vec<Participant> = payload.get().unwrap();
     assert_eq!(participants.len(), 1);
     let participant = &participants[0];
-    assert_eq!(participant.principal.id, "me");
+    assert_eq!(
+        participant.principal.principal_adr,
+        symbio_plugin_api::PRINCIPAL_USER
+    );
     assert_eq!(participant.principal.title, "开发者");
     assert_eq!(
         participant.principal.avatar_ref, None,

@@ -69,7 +69,7 @@ import './_selfrun.mjs';
 //   C 另起 homedir + 端口（要它"从一开始就没有 compose"）
 //   D 另起 homedir + 端口（要 `compose_enabled=false`）
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -176,8 +176,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AIDS.template,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AIDS.template),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     await cli.waitGatewayReady(20_000, 'A·B 线进程');
@@ -287,7 +287,7 @@ export default defineCase(
       // 实时面在**投递之前**订阅：本步的时序判据看的是到达序，晚一步订阅等于把要验的
       // 那一段截掉（与浏览器前端同构：订阅一次覆盖整个会话目录）。
       subB2 = await subscribeAgentRealtime(cli, {
-        agentId: AIDS.generate,
+        agentAdr: agentAdr(AIDS.generate),
         gatewayPort: GATEWAY_PORT,
       });
       await send(cli, AIDS.generate, '读一下 README', hd.workdir);
@@ -404,8 +404,8 @@ export default defineCase(
       const cli2 = startLongLivedCli({
         homedir: hdUn.homedir,
         workdir: hdUn.workdir,
-        agent: AIDS.unmounted,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AIDS.unmounted),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: unmountedPort,
       });
       await cli2.waitGatewayReady(20_000, 'C 线进程（compose 未挂载）');
@@ -455,8 +455,8 @@ export default defineCase(
       const cli3 = startLongLivedCli({
         homedir: hdOff.homedir,
         workdir: hdOff.workdir,
-        agent: AIDS.off,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AIDS.off),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: offPort,
       });
       await cli3.waitGatewayReady(20_000, 'D 线进程（compose_enabled=false）');

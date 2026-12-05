@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  makeHomedir,
+  agentAdr, makeHomedir,
   cleanupHomedir,
   nextPort,
   startLongLivedCli,
@@ -41,7 +41,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AID,
+      agentAdr: agentAdr(AID),
       gatewayPort,
     });
     try {

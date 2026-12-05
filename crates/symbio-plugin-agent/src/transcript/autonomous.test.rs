@@ -149,7 +149,7 @@ async fn autonomous_request_does_not_override_agent_sandbox_metadata() {
     seed_one_fact(&p, aid);
     let message = cm::ChatNode {
         principal: Some(
-            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+            symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_AUTONOMOUS,
             ),
         ),
@@ -162,14 +162,14 @@ async fn autonomous_request_does_not_override_agent_sandbox_metadata() {
         .request_autonomous_round(
             aid,
             None,
-            &serde_json::json!({ "sandbox_id": "strict" }),
+            &serde_json::json!({ "sandbox_adr": symbio_platform::vap_addr!("sandbox/strict") }),
             message,
             1_000,
         )
         .await
         .expect("有事实源与触发声明即应入队");
 
-    assert!(item.params.sandbox_id.is_none(), "消息级不得另选沙箱");
+    assert!(item.params.sandbox_adr.is_none(), "消息级不得另选沙箱");
     assert!(item.params.mode.is_none(), "消息级不得另设审批模式");
 }
 

@@ -277,9 +277,8 @@ pub struct ChatNode {
     /// 缺身份是「还没接线」，不是「不让人看」。反过来把 `None` 判成不可见会让
     /// 所有存量消息从视图里消失，那是拿接线覆盖旧行为（DE-038 §4 平凡值要求逐字一致）。
     ///
-    /// **读侧兼容**：wire 上历史 `messages.json` 里的
-    /// 裸字符串（`"agent:main"` / `"user"` / `"agent/main"`）由 [`Principal::deserialize`]
-    /// 一次性映射成结构体；写侧一律构造 `Principal`，序列化只出对象形态。
+    /// wire 上只接受 `{kind, principal_adr, title?}` 对象；写侧一律构造 `Principal`，
+    /// 序列化只出对象形态，旧的裸字符串与 `id` 字段不再接受。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<Principal>,
 

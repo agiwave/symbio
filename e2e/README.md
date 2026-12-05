@@ -237,18 +237,22 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 
 **恢复（resume）的驱动入口**：CLI 把 `resume: None` 写死（`apps/cli/src/client.rs`），
 `runCli` / `startLongLivedCli.send` 都**不带** resume。要在 e2e 里驱动恢复（审批 / 回填答案），
-走 **gateway HTTP 边界直发节点动作** `vdfs/action`，动作词取 `ResumeAction` 的线上词形：
+走**会话地址上的 owner 动作**，动作词取 `ResumeAction` 的线上词形：
 
 ```js
-await api.invoke('vdfs/action',
- { path: `${root}/agent/${AID}/message/${tcId}`, action: 'answer', payload: { answer: {...} } },
- { agent_id: AID });
+await cli.vdfsInvoke(
+  agentAdr(AID),
+  'agent.answer',
+  { payload: { message_id: tcId, answer: { ... } } },
+  { action: 'agent.answer', agent_adr: agentAdr(AID) },
+);
 ```
 
 （等价的封装是 `helpers.mjs` 的 `resumeAgent(cli, aid, targetId, action, payload, metadata)`。）
-落点是恢复目标**消息自身**——恢复不产生新用户消息，入队会让它排到新消息之后、候选早被改写。
-`target_id` = 提问 / 审批所在的 **ToolCall 节点 id**（从读出口取）；恢复分支是 `start_turn`
-**spawn** 执行（立即返回 `accepted`，`ok` 为判据）⇒ 要轮询 WAL / 存储等收束。参考 `t27` / `t18`。
+目标消息由 `payload.message_id` 定位（e2e 不拼消息地址）——恢复不产生新用户消息，入队会让它
+排到新消息之后、候选早被改写。`message_id` = 提问 / 审批所在的 **ToolCall 节点 id**（从读出口取）；
+恢复分支是 `start_turn` **spawn** 执行（立即返回 `accepted`，`ok` 为判据）⇒ 要轮询 WAL /
+存储等收束。参考 `t27` / `t18`。
 
 ## 门外：真实模型上的形状对照（`e2e/ab/`）
 

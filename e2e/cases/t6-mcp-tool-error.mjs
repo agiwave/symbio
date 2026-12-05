@@ -2,7 +2,7 @@ import './_selfrun.mjs';
 // T6 MCP 工具 JSON-RPC 错误：错误结果回灌 LLM，会话照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   addMcpServer,
@@ -57,15 +57,15 @@ export default defineCase('T6 MCP 工具报错：错误结果回灌 LLM，会话
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '算一下 1+2', provider: PROVIDER_ID, agent: 'e2e-t6' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '算一下 1+2', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t6') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('工具出错了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t6',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t6'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t6');

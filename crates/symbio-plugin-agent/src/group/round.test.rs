@@ -4,8 +4,8 @@ use symbio_plugin_api::chat_node::NodeRole;
 fn text_node(id: &str, text: &str) -> ChatNode {
     ChatNode {
         id: id.into(),
-        principal: Some(symbio_plugin_api::principal::Principal::from_legacy(
-            "agents/main",
+        principal: Some(symbio_plugin_api::principal::Principal::from_adr(
+            symbio_platform::vap_addr!("agent/main"),
         )),
         content: Some(MessageContent::Text(text.into())),
         status: Some(NodeStatus::Completed),
@@ -28,7 +28,7 @@ fn work_message_descriptions_prefer_backend_text() {
 fn principal_is_the_wire_identity() {
     let node = attributed(
         text_node("m1", "正文"),
-        symbio_plugin_api::principal::Principal::from_legacy("agents/main"),
+        symbio_plugin_api::principal::Principal::from_adr(symbio_platform::vap_addr!("agent/main")),
     );
     assert_eq!(node.node_role(), Some(NodeRole::Assistant));
     let wire = serde_json::to_value(node).unwrap();
@@ -61,7 +61,11 @@ fn streaming_node(id: &str) -> ChatNode {
 #[tokio::test]
 async fn streaming_progress_is_throttled() {
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let writer = WorkWriter::new(Arc::new(NullSink), "agents/main".into(), tx);
+    let writer = WorkWriter::new(
+        Arc::new(NullSink),
+        symbio_platform::vap_addr!("agent/main").into(),
+        tx,
+    );
     for index in 0..10 {
         writer.apply(streaming_node(&format!("n{index}"))).await;
     }
@@ -75,7 +79,11 @@ async fn streaming_progress_is_throttled() {
 #[tokio::test]
 async fn terminal_progress_is_never_throttled() {
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let writer = WorkWriter::new(Arc::new(NullSink), "agents/main".into(), tx);
+    let writer = WorkWriter::new(
+        Arc::new(NullSink),
+        symbio_platform::vap_addr!("agent/main").into(),
+        tx,
+    );
     writer.apply(streaming_node("n1")).await;
     writer
         .apply(ChatNode {

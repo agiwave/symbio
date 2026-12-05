@@ -14,7 +14,7 @@ import './_selfrun.mjs';
 // | `forecast.remaining` 已收回插件私有 | `agent/stats` 的 `capability_views` 里没有这个键 |
 import { join } from 'node:path';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -79,8 +79,8 @@ export default defineCase(
       const turn = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         message: ASK,
       });
       assertEq(turn.code, 0, `CLI 退出码（stderr: ${turn.stderr.slice(0, 600)}）`);
@@ -126,8 +126,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GW,
       });
       try {

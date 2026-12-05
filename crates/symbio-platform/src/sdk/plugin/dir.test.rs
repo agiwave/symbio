@@ -189,7 +189,7 @@ async fn apply_writes_the_plugins_own_file() {
         .apply(&slot, &VdfsContent::text(r#"{"port": 8080}"#))
         .await
         .unwrap();
-    // 写的是具名地址（配置文档自己的路径），回执不带地址也不带名字
+    // 内部具名写不经过 VDFS 路由，回执没有生成段。
     assert!(resp.name.is_none());
     assert!(!resp.created, "覆盖已有配置文档不是「新建」");
     assert_eq!(*slot.read().await, json!({ "port": 8080 }));

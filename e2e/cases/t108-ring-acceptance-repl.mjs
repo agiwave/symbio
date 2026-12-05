@@ -36,7 +36,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -82,8 +82,8 @@ export default defineCase(
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         stdinText: `${MSG_WORK}\n${MSG_DIRECT}\n`,
       });
       assertEq(r.code, 0, `REPL CLI 退出码（stderr 末 800 字: ${r.stderr.slice(-800)}）`);
@@ -127,7 +127,7 @@ export default defineCase(
         [
           JUDGE,
           `--homedir=${hd.homedir}`,
-          `--agent=${AID}`,
+          `--agent-adr=${agentAdr(AID)}`,
           `--cli-log=${cliLog}`,
           '--strict',
         ],

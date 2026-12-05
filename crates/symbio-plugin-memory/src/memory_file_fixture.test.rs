@@ -109,6 +109,7 @@ impl Plugin for FileProvider {
                 std::fs::write(&full, req.content.text.unwrap_or_default())
                     .map_err(|e| VdfsError::internal(format!("写入失败：{e}")))?;
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created: true,
                 })

@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import {
-  MockLlm,
+  modelAdr, agentAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startRealtimeAgent,
@@ -71,10 +71,10 @@ export default defineCase(
         },
       },
     });
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT };
     try {
       // ── 第一轮：长活 CLI + 实时面（订阅先于发消息，不漏首帧）──────────────
-      const { cli, sub } = await startRealtimeAgent({ ...base, agent: SID_ON });
+      const { cli, sub } = await startRealtimeAgent({ ...base, agentAdr: agentAdr(SID_ON) });
       let cli2 = null;
       try {
         // ① 装配期的对话轮：工具调用真的执行、转写收到结果
@@ -133,7 +133,7 @@ export default defineCase(
         cli.stop();
         await waitFor(() => cli.out.code !== '', { what: 'CLI #1 退出' });
 
-        cli2 = startLongLivedCli({ ...base, agent: SID_OFF });
+        cli2 = startLongLivedCli({ ...base, agentAdr: agentAdr(SID_OFF) });
         await cli2.waitGatewayReady(20_000, 'CLI #2（停用后）');
         cli2.send('帮我写文件');
         await waitFor(

@@ -29,7 +29,7 @@ import './_selfrun.mjs';
 // 收束的落笔顺序是**先 final 再派生事实**（`derived_facts` 的注释）；插话在下一轮
 // 开跑前入队，才能被那一轮取走，否则它只是排在队里等下一条。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -114,8 +114,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AID,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AID),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
 

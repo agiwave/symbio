@@ -139,11 +139,11 @@ pub struct DecisionPlan {
     pub system_prompt: String,
     /// 消息（对话线投影 + 本轮这句话）。
     pub messages: Vec<PromptMessage>,
-    /// 判决用的 provider id（`<根>/model/<id>`）。
+    /// 判决偏好的模型配置完整地址（model owner 生产的 `model_adr`）。
     ///
-    /// `None` = 用**会话选定**的那一个（配置的 id 写错时也落回它——降级而不失效）。
+    /// `None` = 用**会话选定**的那一个（地址取不到时也落回它——降级而不失效）。
     #[serde(default)]
-    pub model_id: Option<String>,
+    pub model_adr: Option<String>,
 }
 
 /// `classify/parse` 的入参：把分类器的**自由文本**解析成判决。

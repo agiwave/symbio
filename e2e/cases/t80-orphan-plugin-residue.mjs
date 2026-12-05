@@ -13,7 +13,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
-  cleanupHomedir,
+  modelAdr, cleanupHomedir,
   defineCase,
   makeHomedir,
   providerConfig,
@@ -37,7 +37,7 @@ export default defineCase(
       const clean = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
+        modelAdr: modelAdr(PROVIDER_ID),
         stdinText: START_AND_EXIT,
       });
       assertEq(clean.code, 0, `干净启动应正常退出（stderr: ${clean.stderr.slice(-800)}）`);
@@ -57,7 +57,7 @@ export default defineCase(
       const residue = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
+        modelAdr: modelAdr(PROVIDER_ID),
         stdinText: START_AND_EXIT,
       });
       assertEq(residue.code, 0, `残渣启动应正常退出（stderr: ${residue.stderr.slice(-800)}）`);

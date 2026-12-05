@@ -77,8 +77,8 @@ impl AgentPlugin {
             agent_adr: Some(crate::identity::agent_adr(agent_id)),
             include_history: Some(include_history),
             // 运行选项唯一真源是会话 metadata；自主触发不得在消息级 Request 里
-            // 另选 sandbox_id / mode，否则同一会话会随触发来源出现两套安全语义。
-            // `agent_id` / `provider_id` / `sandbox_id` 均由 resolve_agent_params
+            // 另选 sandbox_adr / mode，否则同一会话会随触发来源出现两套安全语义。
+            // `principal_adr` / `model_adr` / `sandbox_adr` 均由 resolve_agent_params
             // 回退到会话 metadata，工作目录同（`start_turn` 的 `ctx > metadata > 报错`
             // 第一档之前没有更早的来源）。自主触发是**本机**路径，无「来源声明」。
             ..Default::default()

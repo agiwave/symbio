@@ -15,7 +15,7 @@ import './_selfrun.mjs';
 // 却会被记成产品缺陷。本用例不需要靶子回包：本地 mock 的价值是**请求留痕**——
 // 守卫拒绝之后，靶子上应当一条请求都没有。错误文案可以照抄，留痕不能。
 //
-// ## 为什么会话要 `risk_level: 'high'` 且显式 `sandbox_id: 'none'`
+// ## 为什么会话要 `risk_level: 'high'` 且显式选择 `none` 档案地址
 //
 // `http_request` 自声明 `risk: High`，而默认沙箱档案 `default` 的自动放行上限是
 // `Medium`：会话偏好再高也不能突破档案上限（DE-058）。要验出站守卫，必须显式选
@@ -28,7 +28,7 @@ import './_selfrun.mjs';
 // 前者是「用户看得见的结果」在模型侧的唯一投影，后者是「外部世界发生了什么」。
 // 不读被测系统的任何内部存储。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   MockHttp,
   makeHomedir,
   dialogFaceOff,
@@ -46,6 +46,7 @@ import {
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const AID = 'e2e-t65';
@@ -106,15 +107,15 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t65',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('unused-t65'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
 
     let rt = null;
     try {
       await cli.waitGatewayReady();
-      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       // 会话先建出来（收件箱是会话内部的集合），并把风险档提到 `high`。
       const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
@@ -126,7 +127,7 @@ export default defineCase(
         agentAddr,
         'vdfs.write',
         { content: { create: true, text: JSON.stringify({
-          metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'high', sandbox_id: 'none' },
+          metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'high', sandbox_adr: 'vap://sandbox/none' },
         }) } });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 

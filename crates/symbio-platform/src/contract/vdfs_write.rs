@@ -37,13 +37,17 @@ impl ActionRequest for Request {
 
 // ==================== 回包 ====================
 
-/// 写回包。`name` 是使用方拿到新节点名字的**唯一**途径：写目录自身（`""` = 根）
-/// 的「新建」由 provider 生成名字并在这里交回（漏填等于新建之后找不到新节点）。
+/// 写回包。`adr` 是写入节点的完整可路由地址：写目录自身时由 VDFS 访问层把
+/// 请求目录与 provider 生成名合成为地址，具名写入时回显请求目标。调用方保存
+/// `adr` 并用于后续读取、动作和授权，不从 `name` 拼资源地址。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Response {
-    /// 新建（写目录自身）时：provider 生成的节点名；覆盖既有节点为 `None`。
+    /// 新建（写目录自身）时 provider 生成的节点名；只用于展示与诊断。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// 写入节点的完整地址；内部 provider 直调未经 VDFS 访问层时可为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adr: Option<String>,
     /// 是否为新建（而非覆盖既有节点）。
     #[serde(default)]
     pub created: bool,

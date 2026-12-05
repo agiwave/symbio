@@ -567,6 +567,7 @@ impl CompositeVdfs {
             .install(&provider)
             .map_err(VdfsError::invalid)?;
         respond(&vdfs_write::Response {
+            adr: None,
             name: Some(name),
             created: true,
         })

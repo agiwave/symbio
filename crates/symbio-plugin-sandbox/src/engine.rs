@@ -541,7 +541,7 @@ fn risk_rank(risk: &str) -> u8 {
 ///
 /// 默认态为空——只有注册表没有快照或显式档案缺失时拒绝。新策略把未选择解析为
 /// 内置 `default`；`SandboxFace::decide(None, ..)` 的无档案放行仅用于旧兼容查询。
-/// **不持有"当前选中项"**：那是智能体级选择，随 `ctx[SANDBOX_KEY]`（地址）传来并绑定进
+/// **不持有"当前选中项"**：那是智能体级选择，随 `ctx[SANDBOX_ADR]`（地址）传来并绑定进
 /// [`Engine`]，插件级不能留跨会话共享的可变选中态（否则多会话互相污染）。
 #[derive(Debug, Default)]
 pub struct SandboxRegistry {
@@ -679,7 +679,10 @@ impl SandboxRegistry {
     }
 
     pub(crate) fn policy_binding(&self, id: &str) -> PolicyBinding {
-        PolicyBinding::new(id, self.revisions.get(id).copied().unwrap_or(0))
+        PolicyBinding::new(
+            crate::plugin::sandbox_adr(id),
+            self.revisions.get(id).copied().unwrap_or(0),
+        )
     }
 
     pub(crate) fn decide_policy(
@@ -753,15 +756,16 @@ impl SandboxRegistry {
             intercept,
             approval_mode: profile.approval_mode.clone(),
             risk_threshold: profile.risk_threshold.clone(),
+            sandbox_adr: selected.map(crate::plugin::sandbox_adr),
             profile_version: version,
             reason,
         }
     }
 }
 
-/// 对外发布的沙箱句柄：**绑定到本智能体选中的沙箱**（裁决 B：从 `SANDBOX_KEY` 的地址段解析）。
+/// 对外发布的沙箱句柄：**绑定到本智能体选中的沙箱**（裁决 B：从 `SANDBOX_ADR` 的地址段解析）。
 ///
-/// 每个智能体在收集期按自己的 `ctx[SANDBOX_KEY]` 造一份 Engine；句柄里的 `selected`
+/// 每个智能体在收集期按自己的 `ctx[SANDBOX_ADR]` 造一份 Engine；句柄里的 `selected`
 /// 就是那一份选择。没有插件级共享可变选中态，多会话并行不互相污染。
 pub struct Engine {
     registry: Arc<std::sync::RwLock<SandboxRegistry>>,

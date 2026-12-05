@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 //
 // 相对 cases/：上两层即仓库根（ws 依赖来自 packages/ui 的 node_modules）
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -43,6 +43,7 @@ import {
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const TERMINAL = new Set(['completed', 'failed', 'aborted', 'waiting_user_action']);
@@ -73,8 +74,8 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: 'unused-t9',
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr('unused-t9'),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort: GATEWAY_PORT,
   });
   let rt = null;
@@ -82,7 +83,7 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
     await cli.waitGatewayReady();
 
     // ① 订阅实时面（**发消息之前**，不漏首帧）
-    rt = await subscribeAgentRealtime(cli, { agentId: 'e2e-t9', gatewayPort: GATEWAY_PORT });
+    rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t9'), gatewayPort: GATEWAY_PORT });
 
     // ② 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写
     //    （曾经的 `agent/chat/send` 会顺手 `get_or_create`，地址面要求显式创建）

@@ -1,4 +1,4 @@
-//! `classify/config.rs` 的单元测试 —— 平凡值与存量配置的兼容。
+//! `classify/config.rs` 的单元测试 —— 平凡值与缺省值。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
@@ -29,7 +29,7 @@ fn classify_enabled_defaults_to_on_and_stays_reachable() {
 fn missing_business_keys_fall_back_to_defaults() {
     let c: ClassifyConfig = serde_json::from_str("{}").unwrap();
     assert_eq!(c.rule_shortcut, default_rule_shortcut());
-    assert!(c.model_id().is_none(), "缺省模型 ⇒ 用会话选定值");
+    assert!(c.model_adr().is_none(), "缺省模型 ⇒ 用会话选定值");
     assert!(c.prompt_override().is_none(), "缺省提示词 ⇒ 用内置那份");
 }
 
@@ -43,10 +43,15 @@ fn plain_value_is_reachable_from_config() {
 /// 「独立模型」与「提示词覆盖」都能从配置里写进来（的两条产线）
 #[test]
 fn model_and_prompt_come_from_config() {
-    let c: ClassifyConfig =
-        serde_json::from_str(r#"{"model": "cheap-classifier", "system_prompt": "只输出一个词。"}"#)
-            .unwrap();
-    assert_eq!(c.model_id(), Some("cheap-classifier"));
+    let c: ClassifyConfig = serde_json::from_str(&format!(
+        r#"{{"model_adr": "{}", "system_prompt": "只输出一个词。"}}"#,
+        symbio_platform::vap_addr!("model/cheap-classifier")
+    ))
+    .unwrap();
+    assert_eq!(
+        c.model_adr(),
+        Some(symbio_platform::vap_addr!("model/cheap-classifier"))
+    );
     assert_eq!(c.prompt_override(), Some("只输出一个词。"));
 }
 
@@ -59,7 +64,7 @@ fn model_and_prompt_come_from_config() {
 #[test]
 fn blank_strings_are_same_as_absent() {
     let c: ClassifyConfig =
-        serde_json::from_str(r#"{"model": "  ", "system_prompt": ""}"#).unwrap();
-    assert!(c.model_id().is_none());
+        serde_json::from_str(r#"{"model_adr": "  ", "system_prompt": ""}"#).unwrap();
+    assert!(c.model_adr().is_none());
     assert!(c.prompt_override().is_none());
 }

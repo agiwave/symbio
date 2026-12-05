@@ -39,14 +39,22 @@ fn plugin_in(dir: &TestDir) -> Arc<ChatPlugin> {
     ))
 }
 
-fn participant(id: &str, auto_join: bool, required: bool) -> ParticipantDescriptor {
+const PERSON_LOCAL: &str = symbio_platform::vap_addr!("person/local");
+const AGENT_GUEST: &str = symbio_platform::vap_addr!("agent/guest");
+const AGENT_AUTO: &str = symbio_platform::vap_addr!("agent/auto");
+const AGENT_OPTIONAL: &str = symbio_platform::vap_addr!("agent/optional");
+const AGENT_FORMER: &str = symbio_platform::vap_addr!("agent/former");
+const AGENT_PEER: &str = symbio_platform::vap_addr!("agent/peer");
+const AGENT_OUTSIDER: &str = symbio_platform::vap_addr!("agent/outsider");
+
+fn participant(adr: &str, auto_join: bool, required: bool) -> ParticipantDescriptor {
     ParticipantDescriptor {
         principal: PrincipalRef {
-            id: id.to_string(),
-            title: Some(id.to_string()),
+            principal_adr: adr.to_string(),
+            title: Some(adr.to_string()),
             avatar_ref: None,
         },
-        source_plugin: format!("{id}-source"),
+        source_plugin: format!("{}-source", adr.rsplit('/').next().unwrap_or(adr)),
         description: String::new(),
         detail_ref: String::new(),
         membership: Membership {
@@ -63,7 +71,7 @@ async fn seed_room(plugin: &ChatPlugin, id: &str, members: Vec<Member>) {
         .create_room(
             id.to_string(),
             "测试房间".to_string(),
-            "me".to_string(),
+            PERSON_LOCAL.to_string(),
             members,
         )
         .await
@@ -255,7 +263,7 @@ impl Plugin for BlockingNotifyRouter {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 通知是动作调用：地址是来源插件，动词在动作标识上。
-        assert_eq!(path, "me-source");
+        assert_eq!(path, "local-source");
         assert_eq!(
             ctx.payload_key().as_deref(),
             Some(symbio_plugin_api::chat_notify::ACTION_KEY)
@@ -288,7 +296,7 @@ async fn send_does_not_wait_for_source_notifications() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
@@ -315,17 +323,18 @@ async fn extension_write_reports_creation_and_overwrite() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
-    let path = "room/participant_data/6d65/state.json";
+    let member_key = member_key(PERSON_LOCAL);
+    let path = format!("room/participant_data/{member_key}/state.json");
 
     for (content, created) in [("第一次", true), ("第二次", false)] {
         let response = payload_as::<vdfs_write::Response>(
             vdfs(
                 &plugin,
                 &vctx(),
-                path,
+                &path,
                 vdfs_write::Request {
                     content: VdfsContent::text(content),
                 },
@@ -336,7 +345,7 @@ async fn extension_write_reports_creation_and_overwrite() {
         .unwrap();
         assert_eq!(response.created, created);
         let stored = payload_as::<VdfsContent>(
-            vdfs(&plugin, &vctx(), path, vdfs_read::ACTION_KEY)
+            vdfs(&plugin, &vctx(), &path, vdfs_read::ACTION_KEY)
                 .await
                 .unwrap(),
         )
@@ -359,14 +368,14 @@ async fn deleting_room_notifies_sources_that_are_no_longer_members() {
         &plugin,
         "room",
         vec![
-            Member::from(participant("me", true, true)),
-            Member::from(participant("former", false, false)),
+            Member::from(participant(PERSON_LOCAL, true, true)),
+            Member::from(participant(AGENT_FORMER, false, false)),
         ],
     )
     .await;
     let mut file = plugin.store.load_room("room").await.unwrap();
     file.members
-        .retain(|member| member.principal.id != "former");
+        .retain(|member| member.principal.principal_adr != AGENT_FORMER);
     plugin.store.save_room(&file).await.unwrap();
 
     vdfs(
@@ -396,7 +405,7 @@ async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
     // `title` 若仍是必填，serde 会在这里先拒绝，按钮看起来像没反应。
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
-        participants: vec![participant("me", true, true)],
+        participants: vec![participant(PERSON_LOCAL, true, true)],
     });
     let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
@@ -404,7 +413,8 @@ async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
     ));
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let id = result["id"].as_str().unwrap();
+    let room_adr = result["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 1");
 }
@@ -415,21 +425,32 @@ async fn auto_title_uses_max_existing_number_not_room_count() {
     // 旧实现按 `len()+1` 命名，列表里就会出现两个「群聊 3」。
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
-        participants: vec![participant("me", true, true)],
+        participants: vec![participant(PERSON_LOCAL, true, true)],
     });
     let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
 
-    seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
+    seed_room(
+        &plugin,
+        "r1",
+        vec![participant(PERSON_LOCAL, true, true).into()],
+    )
+    .await;
     let mut renamed = plugin.store.load_room("r1").await.unwrap();
     renamed.room.title = "群聊 3".to_string();
     plugin.store.save_room(&renamed).await.unwrap();
-    seed_room(&plugin, "r2", vec![participant("me", true, true).into()]).await;
+    seed_room(
+        &plugin,
+        "r2",
+        vec![participant(PERSON_LOCAL, true, true).into()],
+    )
+    .await;
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let id = result["id"].as_str().unwrap();
+    let room_adr = result["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 4");
 
@@ -449,16 +470,22 @@ async fn auto_title_ignores_user_named_rooms() {
     // 用户自己起的名不占自动序号：「ccc」不该让下一个自动标题变成「群聊 2」。
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
-        participants: vec![participant("me", true, true)],
+        participants: vec![participant(PERSON_LOCAL, true, true)],
     });
     let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
-    seed_room(&plugin, "r1", vec![participant("me", true, true).into()]).await;
+    seed_room(
+        &plugin,
+        "r1",
+        vec![participant(PERSON_LOCAL, true, true).into()],
+    )
+    .await;
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let id = result["id"].as_str().unwrap();
+    let room_adr = result["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 1");
 }
@@ -468,8 +495,8 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
         participants: vec![
-            participant("me", true, true),
-            participant("auto", true, false),
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_AUTO, true, false),
         ],
     });
     let plugin = Arc::new(ChatPlugin::new(
@@ -477,12 +504,18 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     let created = action(&plugin, "", "create", json!({})).await;
-    let id = created["id"].as_str().unwrap();
+    let room_adr = created["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
 
     let error = send_error(&plugin, id, json!({ "text": "hi", "quote": "missing" })).await;
     assert!(error.contains("目标消息不存在"), "{error}");
 
-    let error = send_error(&plugin, id, json!({ "text": "hi", "mentions": ["ghost"] })).await;
+    let error = send_error(
+        &plugin,
+        id,
+        json!({ "text": "hi", "mentions": [AGENT_OUTSIDER] }),
+    )
+    .await;
     assert!(error.contains("非房间成员"), "{error}");
 
     let first = action(&plugin, id, "send", json!({ "text": "第一条" })).await;
@@ -493,9 +526,9 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
         "send",
         json!({
             "text": "回复你",
-            "principal_id": "auto",
+            "principal_adr": AGENT_AUTO,
             "quote": first_id,
-            "mentions": ["me"]
+            "mentions": [PERSON_LOCAL]
         }),
     )
     .await;
@@ -508,7 +541,7 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
         .find(|message| message.id == sent["id"].as_str().unwrap())
         .unwrap();
     assert_eq!(message.quote.as_deref(), Some(first_id.as_str()));
-    assert_eq!(message.mentions, vec!["me".to_string()]);
+    assert_eq!(message.mentions, vec![PERSON_LOCAL.to_string()]);
 }
 
 #[tokio::test]
@@ -516,9 +549,9 @@ async fn create_room_selects_auto_join_and_requested_members() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
         participants: vec![
-            participant("optional", false, false),
-            participant("me", true, true),
-            participant("auto", true, false),
+            participant(AGENT_OPTIONAL, false, false),
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_AUTO, true, false),
         ],
     });
     let plugin = Arc::new(ChatPlugin::new(
@@ -530,23 +563,24 @@ async fn create_room_selects_auto_join_and_requested_members() {
         &plugin,
         "",
         "create",
-        json!({ "title": "  项目讨论  ", "members": ["optional"] }),
+        json!({ "title": "  项目讨论  ", "members": [AGENT_OPTIONAL] }),
     )
     .await;
-    let id = result["id"].as_str().unwrap();
+    let room_adr = result["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
     assert!(result["created"].as_bool().unwrap());
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "项目讨论");
-    assert_eq!(file.room.created_by, "me");
+    assert_eq!(file.room.created_by_principal_adr, PERSON_LOCAL);
     assert_eq!(file.room.last_seq, 0);
     assert_eq!(file.room.message_count, 0);
     assert_eq!(file.room.last_message, None);
     assert_eq!(
         file.members
             .iter()
-            .map(|member| member.principal.id.as_str())
+            .map(|member| member.principal.principal_adr.as_str())
             .collect::<Vec<_>>(),
-        vec!["me", "auto", "optional"]
+        vec![PERSON_LOCAL, AGENT_AUTO, AGENT_OPTIONAL]
     );
     assert!(file.members[0].required && !file.members[0].removable);
     assert!(!file.members[1].required && file.members[1].removable);
@@ -567,7 +601,7 @@ async fn create_room_selects_auto_join_and_requested_members() {
             "",
             vdfs_write::Request {
                 content: VdfsContent::text(
-                    json!({ "id": "written-room", "title": "写入创建", "members": [] }).to_string(),
+                    json!({ "title": "写入创建", "members": [] }).to_string(),
                 ),
             },
         )
@@ -576,10 +610,11 @@ async fn create_room_selects_auto_join_and_requested_members() {
     )
     .unwrap();
     assert!(written.created);
+    let written_key = written.name.as_deref().unwrap();
     assert_eq!(
         plugin
             .store
-            .load_room("written-room")
+            .load_room(written_key)
             .await
             .unwrap()
             .room
@@ -587,18 +622,17 @@ async fn create_room_selects_auto_join_and_requested_members() {
         "写入创建"
     );
 
-    let error = plugin
+    let second = plugin
         .create_room(
             &vctx(),
             actions::CreateRequest {
-                id: Some(id.to_string()),
-                title: "重复".into(),
+                title: "项目讨论".into(),
                 members: Some(vec![]),
             },
         )
         .await
-        .unwrap_err();
-    assert!(matches!(error, VdfsError::Invalid(_)));
+        .unwrap();
+    assert_ne!(second.storage_key, id);
 }
 
 #[tokio::test]
@@ -609,8 +643,8 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
         &plugin,
         "room",
         vec![
-            Member::from(participant("me", true, true)),
-            Member::from(participant("guest", false, false)),
+            Member::from(participant(PERSON_LOCAL, true, true)),
+            Member::from(participant(AGENT_GUEST, false, false)),
         ],
     )
     .await;
@@ -619,7 +653,7 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
         &plugin,
         "room",
         "send",
-        json!({ "text": "  第一条  ", "principal_id": "guest" }),
+        json!({ "text": "  第一条  ", "principal_adr": AGENT_GUEST }),
     )
     .await;
     assert_eq!(first["seq"], 1);
@@ -635,6 +669,10 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
     assert_eq!(third["seq"], 3);
 
     let snapshot = plugin.store.snapshot("room").await.unwrap();
+    assert_eq!(
+        snapshot.room.room_adr,
+        symbio_platform::vap_addr!("chat/room")
+    );
     assert_eq!(snapshot.room.last_seq, 3);
     // 计数器从回退后的元数据继续递增，不根据消息文件重算。
     assert_eq!(snapshot.room.message_count, 2);
@@ -648,8 +686,8 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
         vec![1, 2, 3]
     );
     assert_eq!(snapshot.messages[0].text, "第一条");
-    assert_eq!(snapshot.messages[0].principal.id, "guest");
-    assert_eq!(snapshot.messages[1].principal.id, "me");
+    assert_eq!(snapshot.messages[0].principal.principal_adr, AGENT_GUEST);
+    assert_eq!(snapshot.messages[1].principal.principal_adr, PERSON_LOCAL);
 }
 
 #[tokio::test]
@@ -659,7 +697,7 @@ async fn progress_round_trips_and_rejects_non_members() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
@@ -668,7 +706,7 @@ async fn progress_round_trips_and_rejects_non_members() {
         "room",
         "progress",
         json!({
-            "principal_id": "me",
+            "principal_adr": PERSON_LOCAL,
             "status": "working",
             "text": "正在整理",
             "detail_ref": "profile/me/profile.json"
@@ -686,12 +724,12 @@ async fn progress_round_trips_and_rejects_non_members() {
         &plugin,
         "room",
         "progress",
-        json!({ "principal_id": "me", "status": "idle", "text": "完成" }),
+        json!({ "principal_adr": PERSON_LOCAL, "status": "idle", "text": "完成" }),
     )
     .await;
     let updated = plugin
         .store
-        .load_progress("room", "me")
+        .load_progress("room", PERSON_LOCAL)
         .await
         .unwrap()
         .unwrap();
@@ -704,7 +742,7 @@ async fn progress_round_trips_and_rejects_non_members() {
         &vctx(),
         "room",
         actions::ProgressRequest {
-            principal_id: "outsider".into(),
+            principal_adr: AGENT_OUTSIDER.into(),
             status: "idle".into(),
             text: String::new(),
             detail_ref: String::new(),
@@ -715,7 +753,7 @@ async fn progress_round_trips_and_rejects_non_members() {
     assert!(matches!(error, PluginError::Forbidden(_)));
     assert!(plugin
         .store
-        .load_progress("room", "outsider")
+        .load_progress("room", AGENT_OUTSIDER)
         .await
         .unwrap()
         .is_none());
@@ -728,7 +766,7 @@ async fn stale_working_progress_projects_as_interrupted() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
     let stale = now_ms() - crate::store::STALE_WORKING_MS - 1;
@@ -736,7 +774,7 @@ async fn stale_working_progress_projects_as_interrupted() {
         .store
         .write_progress(
             "room",
-            "me",
+            PERSON_LOCAL,
             &Progress {
                 status: "working".into(),
                 text: "正在处理".into(),
@@ -755,7 +793,7 @@ async fn stale_working_progress_projects_as_interrupted() {
     // 盘上仍是原值：投影不改状态，等真实进度覆盖。
     let raw = plugin
         .store
-        .load_progress("room", "me")
+        .load_progress("room", PERSON_LOCAL)
         .await
         .unwrap()
         .unwrap();
@@ -766,7 +804,7 @@ async fn stale_working_progress_projects_as_interrupted() {
         &plugin,
         "room",
         "progress",
-        json!({ "principal_id": "me", "status": "working", "text": "新一轮" }),
+        json!({ "principal_adr": PERSON_LOCAL, "status": "working", "text": "新一轮" }),
     )
     .await;
     let snapshot = plugin.store.snapshot("room").await.unwrap();
@@ -799,7 +837,7 @@ async fn delete_room_removes_messages_progress_and_listing() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
     action(&plugin, "room", "send", json!({ "text": "保留到删除前" })).await;
@@ -807,7 +845,7 @@ async fn delete_room_removes_messages_progress_and_listing() {
         &plugin,
         "room",
         "progress",
-        json!({ "principal_id": "me", "status": "done" }),
+        json!({ "principal_adr": PERSON_LOCAL, "status": "done" }),
     )
     .await;
 
@@ -865,7 +903,10 @@ async fn delete_room_removes_messages_progress_and_listing() {
     assert!(vdfs(
         &plugin,
         &vctx(),
-        "room/participant_data/6d65/progress.json",
+        &format!(
+            "room/participant_data/{}/progress.json",
+            member_key(PERSON_LOCAL)
+        ),
         vdfs_write::Request {
             content: VdfsContent::text("{}"),
         },
@@ -885,7 +926,7 @@ async fn delete_room_removes_messages_progress_and_listing() {
     assert!(vdfs(
         &plugin,
         &vctx(),
-        "room/participant_data/6d65",
+        &format!("room/participant_data/{}", member_key(PERSON_LOCAL)),
         vdfs_mkdir::ACTION_KEY,
     )
     .await
@@ -902,28 +943,19 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
     for id in ["", ".", "..", "../outside", "..\\outside", "a/b", "a\0b"] {
         assert!(!safe_segment(id));
-        let error = plugin
-            .create_room(
-                &vctx(),
-                actions::CreateRequest {
-                    id: Some(id.to_string()),
-                    title: "非法".into(),
-                    members: Some(vec![]),
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(error, VdfsError::Invalid(_)),
-            "标识 {id:?} 必须被拒绝"
-        );
     }
+    let outside_title = "../outside";
+    let generated = room_id_of(outside_title);
+    assert!(!safe_segment(outside_title));
+    assert!(safe_segment(&generated));
+    assert!(generated.starts_with("outside-"));
+    assert!(!dir.0.join("outside").exists());
     for path in [
         "room/participant_data/../outside.txt",
         "room/participant_data/..\\outside.txt",
@@ -1039,7 +1071,7 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
         .unwrap();
     let message = json!({
         "id": "m1",
-        "principal": { "id": symbio_plugin_api::PRINCIPAL_MAIN, "title": "助手" },
+        "principal": { "kind": "agent", "principal_adr": symbio_plugin_api::PRINCIPAL_MAIN, "title": "助手" },
         "type": "body",
         "status": "completed",
         "meta": { "tool_call_id": "call-1" },
@@ -1057,7 +1089,7 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].ext.as_deref(), Some("message"));
     assert_eq!(
-        items[0].attributes["principal"]["id"],
+        items[0].attributes["principal"]["principal_adr"],
         symbio_plugin_api::PRINCIPAL_MAIN
     );
     assert_eq!(items[0].attributes["tool_call_id"], "call-1");
@@ -1109,7 +1141,7 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
     // 而且能认出来是第几个（用户随后在头部就地改名）。
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
-        participants: vec![participant("me", true, true)],
+        participants: vec![participant(PERSON_LOCAL, true, true)],
     });
     let plugin = Arc::new(ChatPlugin::new(
         PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
@@ -1118,7 +1150,7 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
@@ -1168,7 +1200,7 @@ async fn the_room_is_a_workspace_resource_without_a_save_action() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
     let node = payload_as::<VdfsNode>(
@@ -1212,8 +1244,8 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
         participants: vec![
-            participant("me", true, true),
-            participant("optional", false, false),
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_OPTIONAL, false, false),
         ],
     });
     let plugin = Arc::new(ChatPlugin::new(
@@ -1223,14 +1255,14 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
     action(
         &plugin,
         "room",
         "send",
-        json!({ "text": "第一条", "principal_id": "me" }),
+        json!({ "text": "第一条", "principal_adr": PERSON_LOCAL }),
     )
     .await;
 
@@ -1243,16 +1275,19 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
     let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(value["room"]["title"], "测试房间");
     assert_eq!(value["messages"][0]["text"], "第一条");
-    assert_eq!(value["members"][0]["principal"]["id"], "me");
+    assert_eq!(
+        value["members"][0]["principal"]["principal_adr"],
+        PERSON_LOCAL
+    );
     let candidates: Vec<&str> = value["participants"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|p| p["principal"]["id"].as_str())
+        .filter_map(|p| p["principal"]["principal_adr"].as_str())
         .collect();
     assert_eq!(
         candidates,
-        ["optional"],
+        [AGENT_OPTIONAL],
         "候选只给**可加入的**：已是成员的 me 由后端排除，前端不再做差集"
     );
 }
@@ -1286,8 +1321,8 @@ async fn room_address_write_updates_title_and_members() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
         participants: vec![
-            participant("me", true, true),
-            participant("optional", false, false),
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_OPTIONAL, false, false),
         ],
     });
     let plugin = Arc::new(ChatPlugin::new(
@@ -1297,7 +1332,7 @@ async fn room_address_write_updates_title_and_members() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
@@ -1308,7 +1343,8 @@ async fn room_address_write_updates_title_and_members() {
             "room",
             vdfs_write::Request {
                 content: VdfsContent::text(
-                    json!({ "title": "改过的房间", "members": ["me", "optional"] }).to_string(),
+                    json!({ "title": "改过的房间", "members": [PERSON_LOCAL, AGENT_OPTIONAL] })
+                        .to_string(),
                 ),
             },
         )
@@ -1322,9 +1358,9 @@ async fn room_address_write_updates_title_and_members() {
     assert_eq!(
         file.members
             .iter()
-            .map(|m| m.principal.id.as_str())
+            .map(|m| m.principal.principal_adr.as_str())
             .collect::<Vec<_>>(),
-        ["me", "optional"]
+        [PERSON_LOCAL, AGENT_OPTIONAL]
     );
 
     // 重命名是房间唯一的「改自己」动作（工作区头部就地改名走它）。
@@ -1358,7 +1394,7 @@ async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_re
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
 
@@ -1421,7 +1457,7 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
     seed_room(
         &plugin,
         "room",
-        vec![Member::from(participant("me", true, true))],
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
     action(&plugin, "room", "send", json!({ "text": "纯文本" })).await;
@@ -1484,7 +1520,7 @@ fn required_members_are_never_reported_as_removable() {
     assert!(!member.removable, "但「可移出」的结论只有 false 一种");
 
     // 非必留成员的可移除性照来源走
-    assert!(Member::from(participant("guest", false, false)).removable);
+    assert!(Member::from(participant(AGENT_GUEST, false, false)).removable);
     assert!(!Member::from(participant("auditor", false, false)).required);
 }
 
@@ -1518,8 +1554,8 @@ async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() 
         &plugin,
         "room",
         vec![
-            Member::from(participant("me", true, true)),
-            Member::from(participant("peer", false, false)),
+            Member::from(participant(PERSON_LOCAL, true, true)),
+            Member::from(participant(AGENT_PEER, false, false)),
         ],
     )
     .await;
@@ -1550,5 +1586,5 @@ async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() 
 
     // 「我」由后端指明，界面据此把消息分到左右两侧
     let workspace = read_workspace(&plugin, "room").await;
-    assert_eq!(workspace["self_id"], "me");
+    assert_eq!(workspace["self_principal_adr"], PERSON_LOCAL);
 }

@@ -47,7 +47,7 @@ pub(crate) struct AgentFactSource {
     /// 本会话主体：**agent 地址**（打开时由会话元数据里的档案名转成），随驱动目标
     /// 交回；`append` 不再反查。
     agent_principal: Option<String>,
-    /// 会话运行参数（`mode` / `risk_level` / `provider_id`）：随驱动目标交回，
+    /// 会话运行参数（`mode` / `risk_level` / `model_adr` / `sandbox_adr`）：随驱动目标交回，
     /// `append` 不再反查 metadata。
     params: AgentParams,
     /// 本轮入站来源主体：由开轮写方从收件箱条目的 `params` 发布，`append`
@@ -250,14 +250,10 @@ impl FactSource for AgentFactSource {
                         agent_principal: Some(self.agent_principal.clone().ok_or_else(|| {
                             "会话主体不可用：带驱动的事实源缺少主体地址".to_string()
                         })?),
-                        sandbox_key: self
-                            .params
-                            .sandbox_id
-                            .as_deref()
-                            .map(symbio_providers::sandbox_addr),
+                        sandbox_adr: self.params.sandbox_adr.clone(),
                         mode: self.params.mode.clone(),
                         risk_level: self.params.risk_level.clone(),
-                        provider_id: self.params.provider_id.clone(),
+                        model_adr: self.params.model_adr.clone(),
                         // 作用域由轮装配发布（见字段文档）；这里只取当前值，不解析。
                         // 来源主体由开轮写方发布（见字段文档）；`None` = 本机用户发起。
                         source_principal: self

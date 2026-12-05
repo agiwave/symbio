@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 // | 字段 key 含会话自有项 + 沙箱安全项、且各有 `widget` | 定义真的被收集到（不是空壳） |
 //
 //  裁决 B：agent 自有的 mode/risk_level 已并入沙箱档案，会话选项栏改由
-// sandbox 插件贡献 `sandbox_id`（唯一安全选项）。本用例装 sandbox 插件后验证该字段
+// sandbox 插件贡献 `sandbox_adr`（唯一安全选项）。本用例装 sandbox 插件后验证该字段
 // 的完整「定义 / 值 / 落库」链路。
 // | `create: true` 时 metadata 随创建写入 | 草稿态的选择不丢 |
 // | 覆盖写入是**浅合并**（改一项不抹掉其它项） | 改一项不该抹掉另一项 |
@@ -47,14 +47,14 @@ import {
   providerConfig,
   PROVIDER_ID,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 /** 会话选项栏的安全项由沙箱插件贡献（ 裁决 B）：mode/risk_level 已并入沙箱档案，
  *  会话自有字段只剩 workdir，另两项由 agent / model 插件贡献，heartbeat 由心跳插件贡献。 */
-const OWN_FIELD_KEYS = ['workdir', 'sandbox_id', 'heartbeat'];
+const OWN_FIELD_KEYS = ['workdir', 'sandbox_adr', 'heartbeat'];
 
 /** 草稿态选中的沙箱：随 `create: true` 写入，后续覆盖写入验证浅合并 */
-const DRAFT = { sandbox_id: 'strict' };
+const DRAFT = { sandbox_adr: 'vap://sandbox/strict' };
 
 /** gateway 入站配置（与其它用例同款：本机回环、无 token） */
 function gatewayConfig(port) {
@@ -72,7 +72,7 @@ export default defineCase(
   'T13 会话选项（schema 化）：定义随节点下发 + 值随节点回读 + vdfs/write 落库 + 重启后仍在',
   async () => {
     // 本用例不发言，mock-llm 只是让 model 插件有一个可用 Provider（否则
-    // `provider_id` 字段退化为「未配置」占位候选，与本用例无关但会干扰阅读）
+    // `model_adr` 字段退化为「未配置」占位候选，与本用例无关但会干扰阅读）
     const llm = await new MockLlm([{ id: 'unused', match: '（本用例不发言）', content: '—' }]).start();
     // gateway 的**监听端口**来自插件配置，`startLongLivedCli` 的 `gatewayPort` 只是
     // 「去哪个端口探活 / 调谁」——两者必须是同一个数字，故这里算一次、两处共用。
@@ -81,7 +81,7 @@ export default defineCase(
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       // heartbeat 贡献会话选项里的 heartbeat 字段；它是可选插件（不再默认装配），
       // 本用例要验证那条通路，故显式把它装上。
-      // sandbox 贡献会话选项里的 sandbox_id（ 裁决 B：承接原 mode/risk_level 字段），
+      // sandbox 贡献会话选项里的 sandbox_adr（ 裁决 B：承接原 mode/risk_level 字段），
       // 本用例要验证那条通路，故显式装上。
       pluginConfigs: { gateway: gatewayConfig(GATEWAY_PORT), heartbeat: {}, sandbox: {} },
     });
@@ -91,8 +91,8 @@ export default defineCase(
       startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: 'unused-t13',
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr('unused-t13'),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
 
@@ -145,19 +145,18 @@ export default defineCase(
           { content: { create: true, text: JSON.stringify({ metadata: DRAFT }) } }),
         'vdfs/write(create)',
       );
-      // 匿名写（打在会话挂载根上）→ 回执只给**名字**（provider 生成的 id）；
-      // 地址由调用方拿自己的请求目录 + 这个名字拼
-      const aid = created.name;
-      assert(typeof aid === 'string' && aid.length > 0, '新建应回执会话名');
+      // 匿名写（打在会话挂载根上）→ 回执给出**完整 adr**；调用方原样保存，
+      // 不拿 name 拼地址
+      const agentPath = created.adr;
+      assert(typeof agentPath === 'string' && agentPath.length > 0, '新建应回执完整会话地址');
       assertEq(created.created, true, '新建应回执 created=true');
-      assert(aid && aid !== 'agent', `会话 id 应由 provider 生成（实得 ${aid}）`);
-      const agentPath = `${mount}/${aid}`;
+      assert(agentPath !== mount, `会话地址应由 provider 生成（实得 ${agentPath}）`);
 
       const findItem = (list, what) => {
-        const item = (list.items ?? []).find((n) => n.name === aid);
+        const item = (list.items ?? []).find((n) => n.path === agentPath);
         assert(
           item,
-          `${what} 的清单里应有会话 ${aid}（实际 ${JSON.stringify((list.items ?? []).map((n) => n.path))}）`,
+          `${what} 的清单里应有会话 ${agentPath}（实际 ${JSON.stringify((list.items ?? []).map((n) => n.path))}）`,
         );
         return item;
       };
@@ -172,19 +171,19 @@ export default defineCase(
         '清单里的定义必须与草稿定义逐字节相同（一处真相、两处投递）',
       );
       const meta = item.metadata ?? {};
-      assertEq(meta.sandbox_id, 'strict', '草稿态选的沙箱应随 create 一次写入 metadata');
+      assertEq(meta.sandbox_adr, DRAFT.sandbox_adr, '草稿态选的沙箱地址应随 create 一次写入 metadata');
 
       // ⑤ 选项落库：`vdfs/write(<会话地址>, { metadata })` —— 与前端选项栏同一条路径
       dataOf(
         await cli.vdfsInvoke(
           agentPath,
           'vdfs.write',
-          { content: { text: JSON.stringify({ metadata: { sandbox_id: 'unattended' } }) } }),
+          { content: { text: JSON.stringify({ metadata: { sandbox_adr: 'vap://sandbox/unattended' } }) } }),
         'vdfs/write(覆盖)',
       );
       const afterWrite = await listMount('vdfs/list（覆盖写入后）');
       const wm = findItem(afterWrite, '覆盖写入后').metadata ?? {};
-      assertEq(wm.sandbox_id, 'unattended', '写入的沙箱 id 应回读得到');
+      assertEq(wm.sandbox_adr, 'vap://sandbox/unattended', '写入的沙箱地址应回读得到');
 
       // ⑥ `stat` 不带定义（热路径设计），但带 `metadata`（值随节点）
       const stat = dataOf(await cli.vdfsInvoke(agentPath, 'vdfs.stat'), 'vdfs/stat');
@@ -192,7 +191,7 @@ export default defineCase(
         stat.schema == null,
         '`stat` 不应携带选项定义（定义只挂 list 与 new_type 两处；stat 是热路径，不跑全项目收集）',
       );
-      assertEq(stat.metadata?.sandbox_id, 'unattended', '`stat` 应带回当前值（值随节点下发）');
+      assertEq(stat.metadata?.sandbox_adr, 'vap://sandbox/unattended', '`stat` 应带回当前值（值随节点下发）');
 
       // ⑦ 重启进程：值仍在 —— 「落库」真的落到了盘上，不是进程内状态
       cli.stop();
@@ -201,7 +200,7 @@ export default defineCase(
 
       const afterRestart = await listMount('vdfs/list（重启后）');
       const rm = findItem(afterRestart, '重启后').metadata ?? {};
-      assertEq(rm.sandbox_id, 'unattended', '重启后沙箱 id 应仍在（落库已落盘）');
+      assertEq(rm.sandbox_adr, 'vap://sandbox/unattended', '重启后沙箱 id 应仍在（落库已落盘）');
       assert(
         findItem(afterRestart, '重启后').schema != null,
         '重启后定义仍应随清单下发（定义是后端的，不随进程生命周期）',

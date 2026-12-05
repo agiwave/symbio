@@ -167,16 +167,16 @@ define_string_key!(ToolCallIdKey, TOOL_CALL_ID, "tool_call_id");
 define_string_key!(ToolNodeIdKey, TOOL_NODE_ID, "tool_node_id");
 // 会话运行模式：auto（无人值守，失败不弹交互）| interactive（人在环，失败可交互，但 confirm/ask_user 仍不弹框）
 define_string_key!(ModeKey, MODE, "mode");
-// 会话选定的 Model Provider ID（与会话地址同级别：随 chat_send 传输 + agent.metadata 持久化）
-define_string_key!(ProviderIdKey, PROVIDER_ID, "provider_id");
+// 会话选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
+// LLM 适配器注册名与 PortProvider::provider_id 不属于这个跨会话选择键。
+define_string_key!(ModelAdrKey, MODEL_ADR, "model_adr");
 // 会话自动放行偏好：low / medium / high；最终有效阈值由 sandbox 档案与本偏好取较小值。
 define_string_key!(RiskLevelKey, RISK_LEVEL, "risk_level");
 // sandbox 执行前投影的当前档案永久授权清单（能力名 → 允许的最高风险档），已按档案阈值封顶。
 define_string_key!(ApprovalGrantsKey, APPROVAL_GRANTS, "approval_grants");
-// 本轮选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
-// 缺省由 sandbox 解析为 default，显式 none 才表示不限制；档案 id 由 sandbox 从
-// 地址段取，其它插件只传地址、不认 id。
-define_string_key!(SandboxKeyKey, SANDBOX_KEY, "sandbox_key");
+// 本轮选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址）。
+// 只有 sandbox owner 从地址解释档案，其它插件只原样传递。
+define_string_key!(SandboxAdrKey, SANDBOX_ADR, "sandbox_adr");
 
 // 常用业务属性 Key
 define_string_key!(IdKey, ID, "id");

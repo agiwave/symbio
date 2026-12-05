@@ -43,6 +43,27 @@ fn id_of_strips_presentation_extension() {
     assert_eq!(ModelPlugin::id_of("a/b/openai-1.model"), "openai-1");
 }
 
+#[test]
+fn config_adr_is_owner_produced_and_only_owner_parses_it() {
+    assert_eq!(
+        config_adr("openai-1"),
+        symbio_platform::vap_addr!("model/openai-1")
+    );
+    assert_eq!(
+        config_id_of(symbio_platform::vap_addr!("model/openai-1")),
+        Some("openai-1".to_string())
+    );
+    assert_eq!(config_id_of("openai-1"), None);
+    assert_eq!(
+        config_id_of(symbio_platform::vap_addr!("sandbox/openai-1")),
+        None
+    );
+    assert_eq!(
+        config_id_of(symbio_platform::vap_addr!("model/openai-1/extra")),
+        None
+    );
+}
+
 /// 新建的最小清单必须带 `skip_validation`：此时用户还没填 key / base，
 /// 走连接校验必然失败（新建态不该被校验挡住）。
 #[test]

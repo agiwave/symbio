@@ -18,7 +18,7 @@ import './_selfrun.mjs';
 // B 会话一句提问：分类请求（`work`）+ 完整工具轮请求 = 2 次。共 4 次，
 // 顺序固定（每轮先分类后干活），断言按请求下标取证。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -71,8 +71,8 @@ export default defineCase(
           homedir: hd.homedir,
           workdir: hd.workdir,
           message,
-          provider: PROVIDER_ID,
-          agent,
+          modelAdr: modelAdr(PROVIDER_ID),
+          agentAdr: agentAdr(agent),
         });
         assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
         return r;

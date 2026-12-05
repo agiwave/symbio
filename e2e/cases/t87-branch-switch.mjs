@@ -34,7 +34,7 @@ import './_selfrun.mjs';
 // 本用例逐轮读 mock 的**请求账本**（第 N 个请求体 = 第 N 幕），对话面会给同一幕多加
 // 一次静默请求，把索引整体挪走。与对话面正交 ⇒ 钉死（理由见该常量）。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -148,8 +148,8 @@ export default defineCase(
       rt = await startRealtimeAgent({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       const { cli, sub } = rt;

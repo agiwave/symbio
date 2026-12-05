@@ -28,13 +28,13 @@ pub struct AssistRequest {
     pub system: String,
     #[serde(default)]
     pub user: String,
-    /// 提问方**偏好的 provider id**（`<根>/model/<id>`）。
+    /// 提问方偏好的模型配置地址（model owner 生产的完整 VDFS 地址）。
     ///
     /// 能力方知道该用什么档（分类要便宜快的、措辞要好写的），这个偏好就该随请求
     /// 带进来，而不是让会话替它猜。缺席 / 空串 / 取不到该条目 ⇒ 回落**会话选定**
-    /// 的那个 provider（降级而不失效）。
+    /// 的那个配置（降级而不失效）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
+    pub model_adr: Option<String>,
 }
 
 impl crate::kernel::plugin::ActionRequest for AssistRequest {

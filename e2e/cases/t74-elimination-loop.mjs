@@ -32,7 +32,7 @@ import './_selfrun.mjs';
 // B 轮末的派生事实看到本地已有裁决 ⇒ 不再落第二条（幂等）。本用例从 B 的拒因与
 // 声誉列判这条复制事实已生效，不再直读 `source_seq` / `produced_by`。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -82,7 +82,7 @@ export default defineCase(
           {
             id: 'call_a1',
             name: 'agent_run',
-            arguments: { agent_id: 'ghost-agent', prompt: '把第一件事办了' },
+            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把第一件事办了' },
           },
         ],
       },
@@ -96,7 +96,7 @@ export default defineCase(
           {
             id: 'call_a2',
             name: 'agent_run',
-            arguments: { agent_id: 'ghost-agent', prompt: '再委托一次' },
+            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '再委托一次' },
           },
         ],
       },
@@ -110,7 +110,7 @@ export default defineCase(
           {
             id: 'call_b',
             name: 'agent_run',
-            arguments: { agent_id: 'ghost-agent', prompt: '把另一件事办了' },
+            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把另一件事办了' },
           },
         ],
       },
@@ -133,19 +133,19 @@ export default defineCase(
       },
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── ① A 轮 1：委托失败 ⇒ 违约 ⇒ 轮末落裁决 ──────────────────────────
-      const a1 = await runCli({ ...base, agent: A_SID, message: A_Q1 });
+      const a1 = await runCli({ ...base, agentAdr: agentAdr(A_SID), message: A_Q1 });
       assertEq(a1.code, 0, `A 轮 1 退出码（stderr: ${a1.stderr.slice(0, 400)}）`);
 
       // ── ② A 轮 2：再委托 ⇒ 闸拒（裁决可审计性由 ④ 的拒因与 ⑤ 的声誉列判）──
-      const a2 = await runCli({ ...base, agent: A_SID, message: A_Q2 });
+      const a2 = await runCli({ ...base, agentAdr: agentAdr(A_SID), message: A_Q2 });
       assertEq(a2.code, 0, `A 轮 2 退出码（stderr: ${a2.stderr.slice(0, 400)}）`);
 
       // ── ③ B 会话：部署级口径——别处的裁决在这里照样拒 ────────────────────
-      const b = await runCli({ ...base, agent: B_SID, message: B_Q });
+      const b = await runCli({ ...base, agentAdr: agentAdr(B_SID), message: B_Q });
       assertEq(b.code, 0, `B 会话退出码（stderr: ${b.stderr.slice(0, 400)}）`);
 
       // ── ④ 请求留痕：拒因真的回灌进了模型（用户与模型都看得见）────────────
@@ -174,7 +174,7 @@ export default defineCase(
       // ── ⑤ 生产读出口：转写不变量 + 读数 ─────────────────────────────────
       const api = startLongLivedCli({
         ...base,
-        agent: A_SID,
+        agentAdr: agentAdr(A_SID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

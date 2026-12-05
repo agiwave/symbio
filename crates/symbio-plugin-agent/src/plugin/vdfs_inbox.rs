@@ -219,6 +219,7 @@ impl AgentPlugin {
                 // （`<inbox>/<iid>`）时那个名字本来就是调用方给的，回传没有信息量。
                 let anonymous = iid.is_none();
                 Ok(VdfsReply::Write(vdfs_write::Response {
+                    adr: None,
                     name: anonymous.then(|| item.id.clone()),
                     created: true,
                 }))

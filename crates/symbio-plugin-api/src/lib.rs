@@ -118,8 +118,8 @@ pub use symbio_platform::kernel::vdfs::{
     vdfs_derive_ext, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
     vdfs_resolve_path, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
     VdfsNewType, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
-    VDFS_EXT_ZIP, VDFS_KIND_DIR, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
-    VDFS_STATUS_FAILED, VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
+    VDFS_EXT_ZIP, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED,
+    VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
 // ---- 契约层：Action 契约（一动作一模块）----
 //
@@ -130,7 +130,7 @@ pub use symbio_platform::kernel::vdfs::{
 pub use symbio_platform::contract::hook::HookFireRequest;
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    action, chat_notify, chat_progress, chat_room_deleted, chat_send, participants_list,
+    action, chat_notify, chat_progress, chat_room, chat_room_deleted, chat_send, participants_list,
     plugin_registry, vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list,
     vdfs_mkdir, vdfs_read, vdfs_root, vdfs_search, vdfs_stat, vdfs_test, vdfs_tree, vdfs_unwatch,
     vdfs_watch, vdfs_write,
@@ -165,9 +165,9 @@ pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, crea
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
-    VdfsCaller, AGENT_PRINCIPAL, MODE, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER, PRINCIPAL_USER,
-    PROVIDER_ID, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_KEY, TOOL_CALL_ID, TOOL_NODE_ID, TRACE_ID,
-    VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR,
+    VdfsCaller, AGENT_PRINCIPAL, MODE, MODEL_ADR, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER,
+    PRINCIPAL_USER, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ADR, TOOL_CALL_ID, TOOL_NODE_ID,
+    TRACE_ID, VDFS_CALLER, VDFS_PARENT_ADDR, WORKDIR,
 };
 pub use symbio_platform::sdk::llm::round::{llm_emit_message, llm_removed_frame, llm_short_id};
 pub use symbio_platform::sdk::plugin::{

@@ -37,7 +37,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -123,8 +123,8 @@ export default defineCase(
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         stdinText: '帮我回显一下\n第二轮问题\n',
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

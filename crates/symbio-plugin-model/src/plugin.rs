@@ -3,7 +3,7 @@
 //! 负责：
 //! - 多 Model Provider 注册表（`ModelProvidersConfig`，运行期内存视图）
 //! - Provider 注册：traverse 时按上下文解析出唯一生效 Provider
-//!   （`ctx[PROVIDER_ID]` > 默认 > 首个启用），绑定配置与协议实现为
+//!   （`ctx[MODEL_ADR]` > 默认 > 首个启用），绑定配置与协议实现为
 //!   `BoundProvider`（本插件 `ModelProvider` 契约的唯一实现）注册进
 //!   CAPABILITY_VISITOR。本插件只做无状态 LLM 网关：chat 编排与限流属于
 //!   agent 插件
@@ -37,6 +37,29 @@ fn ensure_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
         ));
     }
     Ok(())
+}
+
+/// 配置地址 → 本插件存储键。地址是 model 配置资源的完整 VDFS 地址；
+/// 只有 owner 在自己的目录内取末段，调用方不得做这一步。
+pub(crate) fn config_id_of(model_adr: &str) -> Option<String> {
+    let rest = symbio_plugin_api::strip_vap_scheme(model_adr.trim());
+    let mut segments = rest.split('/').filter(|segment| !segment.is_empty());
+    if segments.next()? != PLUGIN_ID_MODEL {
+        return None;
+    }
+    let id = segments.next()?;
+    if segments.next().is_some() {
+        return None;
+    }
+    Some(symbio_providers::vdfs_id_of(id, PLUGIN_ID_MODEL))
+}
+
+/// 本插件存储键 → 完整配置地址。仅用于 owner 生产选项与缺省值。
+fn config_adr(id: &str) -> String {
+    symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        &format!("{PLUGIN_ID_MODEL}/{id}"),
+    )
 }
 
 /// 跨条目的插件配置（`<本插件目录>/PLUGIN.yml`）
@@ -263,13 +286,12 @@ impl ModelPlugin {
 
     /// 参与 `available_options` 收集：贡献「Model」字段。
     ///
-    /// 候选 = 每个启用的 Provider（值 = `provider_id`）；`default` 取**生效
-    /// Provider**（请求显式 > 默认）——这一步的解析链只有后端知道
+    /// 候选 = 每个启用的模型配置（值 = `model_adr` 完整地址）；`default` 取**生效
+    /// 配置**（请求显式 > 默认）——这一步的解析链只有 owner 知道
     /// （`providers.default_provider_id`），故由后端把结论写进定义：会话 metadata
-    /// 里没有 `provider_id` 时，前端按 `default` 显示生效的那个（见
-    /// 设计文档 §6）。
+    /// 里没有 `model_adr` 时，前端按 `default` 显示生效的那个。
     ///
-    /// **不回填当前值**：值来自会话 `metadata.provider_id`，这里只声明候选与缺省。
+    /// **不回填当前值**：值来自会话 `metadata.model_adr`，这里只声明候选与缺省。
     async fn contribute_options(&self, ctx: &Arc<dyn PluginInvokeRequest>) {
         let Some(visitor) = ctx.get(symbio_plugin_api::OPTION_VISITOR) else {
             return;
@@ -280,10 +302,10 @@ impl ModelPlugin {
 
         let providers = self.providers.read().await;
         let requested = ctx
-            .get(symbio_plugin_api::PROVIDER_ID)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        // 生效 Provider：请求显式 > 默认（与后端解析链一致）
+            .get(symbio_plugin_api::MODEL_ADR)
+            .as_deref()
+            .and_then(config_id_of);
+        // 生效配置：请求显式 > 默认（与后端解析链一致）
         let effective = requested.clone().or_else(|| {
             providers
                 .resolve(providers.default_provider_id.as_deref())
@@ -297,7 +319,7 @@ impl ModelPlugin {
         visitor
             .put(CapabilityRow::option(
                 ORDER,
-                provider_field(&enabled, effective.as_deref()),
+                provider_field(&enabled, effective.as_deref(), requested.as_deref()),
             ))
             .await;
     }
@@ -307,8 +329,12 @@ impl ModelPlugin {
 ///
 /// 无可用 Provider 时下发**单个占位候选**「未配置」（说明指向设置页），而不是为它
 /// 新增「无条件禁用」这种机制。
-fn provider_field(enabled: &[&ModelProviderConfig], effective: Option<&str>) -> DetailField {
-    let options = if enabled.is_empty() {
+fn provider_field(
+    enabled: &[&ModelProviderConfig],
+    effective: Option<&str>,
+    requested: Option<&str>,
+) -> DetailField {
+    let mut options = if enabled.is_empty() {
         vec![DetailOption {
             value: String::new(),
             label: "未配置".to_string(),
@@ -318,7 +344,7 @@ fn provider_field(enabled: &[&ModelProviderConfig], effective: Option<&str>) -> 
         enabled
             .iter()
             .map(|p| DetailOption {
-                value: p.id.clone(),
+                value: config_adr(&p.id),
                 label: if p.name.is_empty() {
                     p.id.clone()
                 } else {
@@ -337,13 +363,23 @@ fn provider_field(enabled: &[&ModelProviderConfig], effective: Option<&str>) -> 
             .collect()
     };
 
+    // 显式选择已不在启用列表（被停用 / 删除）时，仍把原地址作为缺失项呈现，
+    // 不让前端静默显示成另一个模型；不生成任何裸配置键。
+    if let Some(requested) = requested.filter(|id| !enabled.iter().any(|p| &p.id == id)) {
+        options.push(DetailOption {
+            value: config_adr(requested),
+            label: format!("{requested}（配置缺失或不可用）"),
+            description: Some("请重新选择可用模型配置".to_string()),
+        });
+    }
+
     DetailField {
-        key: "provider_id".to_string(),
+        key: "model_adr".to_string(),
         label: "Model".to_string(),
-        description: Some("选择本次会话使用的 Model Provider（含默认）".to_string()),
+        description: Some("选择本次会话使用的模型配置".to_string()),
         widget: "select".to_string(),
         icon: Some("model".to_string()),
-        default: effective.map(|id| json!(id)),
+        default: effective.map(config_adr).map(|adr| json!(adr)),
         options,
         ..Default::default()
     }
@@ -865,6 +901,7 @@ impl ModelPlugin {
                 // 调用方自己给的（见 [`vdfs_write::Response::name`]）。
                 let generated = path.trim_matches('/').is_empty().then_some(id);
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: generated,
                     created,
                 })
@@ -1051,7 +1088,7 @@ impl Plugin for ModelPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         // 模型能力纳入统一注册收集机制：与 local/web/mcp 插件注册工具同构。
         // 命中 TRAVERSE_AVAILABLE_TOOLS 时，按上下文解析出**唯一生效** Provider
-        // （ctx[PROVIDER_ID] > default_provider_id > 首个 enabled），逐行写进
+        // （ctx[MODEL_ADR] > default_provider_id > 首个 enabled），逐行写进
         // CAPABILITY_VISITOR 的**能力表**（生效位标在那一行上，见
         // `capability/model.rs`）；系统提示词注册在本插件名下（`PLUGIN_ID_MODEL`）。
         match path.as_str() {
@@ -1068,11 +1105,12 @@ impl Plugin for ModelPlugin {
 
         if let Some(tool_visitor) = ctx.get(symbio_plugin_api::CAPABILITY_VISITOR) {
             let providers = self.providers.read().await;
-            // 解析唯一生效 Provider：请求显式指定 > 默认 > 首个启用
+            // 解析唯一生效配置：请求地址（仅 owner 解段）> 默认 > 首个启用。
+            // 非法地址按未显式选择处理；绝不把它当适配器注册名或裸 id。
             let requested = ctx
-                .get(symbio_plugin_api::PROVIDER_ID)
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+                .get(symbio_plugin_api::MODEL_ADR)
+                .as_deref()
+                .and_then(config_id_of);
             let active = providers.resolve(requested.as_deref()).cloned();
 
             // 目录 = **全部已启用**的 provider（按 id 索引）。插件用它选自己的模型
@@ -1139,13 +1177,14 @@ impl Plugin for ModelPlugin {
             // 「生效者必然是目录里的一员」由此是结构而不是纪律——生效位长在目录行上：
             // 生效 provider 不在目录里（未启用 / 协议工厂不可用）⇒ 没有任何行带位
             // ⇒ 会话报「未找到可用的 Model Provider」，而不是替它挑一个别的。
-            // 行里只剩**目录事实**（id + 生效位）：执行对象留在下面的
+            // 行里只剩**目录事实**（完整配置地址 + 生效位）：执行对象留在下面的
             // `ModelPort` 手里。行不再是「一个能跑的 provider」，因此表的读者
-            // 不会顺手拿到一次调用能力。
+            // 不会顺手拿到一次调用能力。生效位仍按 owner 内部 id 比较。
             for provider in &available {
                 let is_active = active_id.as_deref() == Some(provider.provider_id());
+                let model_adr = config_adr(provider.provider_id());
                 tool_visitor
-                    .put(CapabilityRow::model(provider.provider_id(), is_active))
+                    .put(CapabilityRow::model(&model_adr, is_active))
                     .await;
             }
 
@@ -1169,7 +1208,7 @@ impl Plugin for ModelPlugin {
                 symbio_plugin_api::port::register_ports(&ctx, assist.as_ref()).await;
             }
 
-            // 人格在**注册期**就已选定（上面按 `PROVIDER_ID` 解析出生效 provider），
+            // 人格在**注册期**就已选定（上面按 `MODEL_ADR` 解析出生效配置），
             // 因此这里只注册一个条目。历史上曾同时注册 `provider_id` 与 `"default"`
             // 两个键——值完全相同，而消费侧早已不再按 key 挑选，属于纯粹冗余
             // （见 `capability/prompt.rs` 的模块文档）。

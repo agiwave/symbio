@@ -398,20 +398,16 @@ impl AgentPlugin {
         // 引入之前逐字一致；带了却读不出身份（类型不对）⇒ 声明了却判不了 ⇒ 拒绝
         // 读数，不悄悄降级成「未声明」（fail-closed）。载荷整体缺席同理拒绝。
         let viewer: Option<String> = viewer_of(&ctx, "agent/stats")?;
-        // 会话主体 = **目标会话自己的**（`metadata.agent_id` → `principal_of`，
-        // 与 `delegating_principal` / 心跳回退链同一份词汇），不是请求方的：
-        // 本端点支持跨会话查数（委派监督、e2e 都传别人的 `agent_id`），而
-        // [`read`] 文档写明 `own` 列的语义是「这份事实源里的承诺是谁立的」——
-        // 接到请求方就会把「别人看我的声誉」读成「别人的声誉」（t75 抓到的错标）。
-        // 元数据没记 `agent_id`（未选智能体的会话 / 旧会话）⇒ 回落请求方取值点：
-        // 自查场景两者恒同，行为与接线前逐字一致。
+        // 会话主体 = 目标会话自己的 principal_adr，不是请求方的。
+        // 未选择主体时回落请求方取值点；两处的值都已经是完整地址，原样使用。
         let agent_principal = match self.get_or_create_agent(&aid).await.ok().and_then(|s| {
             s.metadata
-                .get("agent_id")
+                .get("principal_adr")
                 .and_then(|v| v.as_str())
                 .map(str::to_string)
+                .filter(|adr| !adr.trim().is_empty())
         }) {
-            Some(agent) => crate::identity::agent_adr(&agent),
+            Some(principal) => principal,
             None => crate::identity::principal_addr_in(ctx.as_ref())
                 .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
         };

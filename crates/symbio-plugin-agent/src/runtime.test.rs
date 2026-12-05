@@ -152,7 +152,7 @@ fn progress_settles_completed() {
 /// 安全阀事实：写方是驱动入口，不是插件。
 fn stall(verdict: &str, outstanding: serde_json::Value) -> Event {
     let mut payload = json!({
-        "agent_id": "s-1",
+        "agent_adr": symbio_platform::vap_addr!("agent/s-1"),
         "outcome": verdict,
         "outstanding": outstanding,
     });

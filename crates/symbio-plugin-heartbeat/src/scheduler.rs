@@ -144,7 +144,7 @@ pub(crate) fn trigger_message(session: &str, hb: &HeartbeatConfig, idle_ms: i64)
         // 请求），不是会话主体的自说自话。主体地址沿用 `person/local`——这是
         // 落库点 `attributed` 对 user 形的既有归属，换新地址只会让同一类消息
         // 在存量与新写之间分成两个主体。
-        principal: Some(symbio_plugin_api::principal::Principal::from_legacy(
+        principal: Some(symbio_plugin_api::principal::Principal::from_adr(
             symbio_plugin_api::PRINCIPAL_USER,
         )),
         msg_type: Some(cm::NodeKind::Body),

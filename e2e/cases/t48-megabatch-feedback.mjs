@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 //
 // 前 32 个调用真实执行（内置 `vdfs_list`，只读、快）；第 33 个被丢弃。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -86,8 +86,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '发起风暴：一口气列出目录',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
       assert(
@@ -99,8 +99,8 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

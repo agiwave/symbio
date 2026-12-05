@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -90,8 +90,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: U,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t62',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t62'),
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
 

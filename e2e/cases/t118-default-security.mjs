@@ -35,7 +35,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t118',
+      agentAdr: agentAdr('unused-t118'),
       gatewayPort,
       headers: { 'sec-fetch-site': 'same-origin' },
     });
@@ -110,9 +110,9 @@ export default defineCase(
       const spoofed = await cli.invokeModel(
         `vdfs/${rootAddr}/agent/unused-t118`,
         {},
-        { action: 'vdfs.read', source_principal: 'agent:spoofed', workdir: hd.homedir, agent_adr: agentAdr('other') },
+        { action: 'vdfs.read', source_principal: agentAdr('spoofed'), workdir: hd.homedir, agent_adr: agentAdr('other') },
       );
-      assertEq(spoofed.status, 400, '伪造 agent_id 不得越过地址一致性校验');
+      assertEq(spoofed.status, 400, '伪造 agent_adr 不得越过地址一致性校验');
     } finally {
       cli.stop();
       cleanupHomedir(hd);

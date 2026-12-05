@@ -19,23 +19,51 @@ fn defaults_use_cwd_and_dot_symbio() {
     assert_eq!(a.homedir, cwd.join(".symbio"));
     // 默认不硬编码任何 provider id —— 交由后端按系统目录配置解析，
     // 避免指向一个无预设、无密钥来源的"幽灵默认值"，首次运行必然失败。
-    assert!(a.provider.is_none());
+    assert!(a.model_adr.is_none());
     assert_eq!(a.mode, "auto");
     assert!(a.message.is_none());
 }
 
 #[test]
 fn inline_and_separated_values_both_work() {
-    let a = run(&["--provider=x", "--agent", "s1", "-m", "hi"]);
-    assert_eq!(a.provider.as_deref(), Some("x"));
-    assert_eq!(a.agent.as_deref(), Some("s1"));
+    let model_arg = format!("--model-adr={}", symbio_platform::vap_addr!("model/x"));
+    let a = run(&[
+        model_arg.as_str(),
+        "--agent-adr",
+        symbio_platform::vap_addr!("agent/s1"),
+        "-m",
+        "hi",
+    ]);
+    assert_eq!(
+        a.model_adr.as_deref(),
+        Some(symbio_platform::vap_addr!("model/x"))
+    );
+    assert_eq!(
+        a.agent_adr.as_deref(),
+        Some(symbio_platform::vap_addr!("agent/s1"))
+    );
     assert_eq!(a.message.as_deref(), Some("hi"));
 }
 
 #[test]
-fn provider_default_sentinel_falls_back_to_none() {
-    assert!(run(&["--provider", "default"]).provider.is_none());
-    assert!(run(&["--provider", "DEFAULT"]).provider.is_none());
+fn model_default_sentinel_falls_back_to_none() {
+    assert!(run(&["--model-adr", "default"]).model_adr.is_none());
+    assert!(run(&["--model-adr", "DEFAULT"]).model_adr.is_none());
+}
+
+#[test]
+fn principal_adr_is_a_complete_opaque_value() {
+    let args = run(&[
+        "--principal-adr",
+        symbio_platform::vap_addr!("agent/reviewer"),
+    ]);
+    assert_eq!(
+        args.principal_adr.as_deref(),
+        Some(symbio_platform::vap_addr!("agent/reviewer"))
+    );
+    assert!(parse(["--agent".to_string(), "s1".to_string()]).is_err());
+    assert!(parse(["--provider".to_string(), "openai".to_string()]).is_err());
+    assert!(parse(["--agent-profile".to_string(), "reviewer".to_string()]).is_err());
 }
 
 #[test]

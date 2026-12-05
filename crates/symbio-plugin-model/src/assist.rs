@@ -84,14 +84,13 @@ struct AssistExecutor {
 }
 
 impl AssistExecutor {
-    /// 偏好 provider 的解析：**只查这一次请求带进来的 id**。
+    /// 偏好模型配置的解析：请求携带完整 `model_adr`，只有 model owner 在此解段。
     ///
-    /// 命中 ⇒ 用那个条目；缺席 / 空串 / 查不到 ⇒ 回落会话选定的 `active`。
-    /// 「查不到」也算回落而不是失败：一个 typo 不该让问答整条消失。
+    /// 命中 ⇒ 用那个条目；缺席 / 空串 / 地址非法 / 查不到 ⇒ 回落会话选定的 `active`。
+    /// 「查不到」也算回落而不是失败：一个失效偏好不该让内部问答整条消失。
     fn provider_for(&self, preferred: Option<&str>) -> Arc<dyn ModelProvider> {
         preferred
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
+            .and_then(crate::plugin::config_id_of)
             .and_then(|id| {
                 self.available
                     .iter()
@@ -190,7 +189,7 @@ impl PortExecutor for AssistExecutor {
         let env = ExecEnv::new(ExecEventSink::silent(), exec.abort.clone());
         let started = std::time::Instant::now();
         // 能力方带进来的偏好优先；没带 / 取不到 ⇒ 会话选定（这一个端口实例的 active）。
-        let provider = self.provider_for(request.provider.as_deref());
+        let provider = self.provider_for(request.model_adr.as_deref());
         match provider
             // 一次性问答无工具表、不构对话轮 ⇒ 别名表为空（装配期快照缺席）。
             // internal-model-allow IM-001: 问答端口是静默的一次性往返（无工具、无会话历史、不参与档位闸门）；走 `for_turn` 会把问答伪装成对话轮。

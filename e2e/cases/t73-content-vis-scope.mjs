@@ -30,7 +30,7 @@ import './_selfrun.mjs';
 // 用户的答案照旧经 `produced` 回给调用方——收束格是**记录**，不是呈现。
 // （同形先例：t71 对等主体的汇总轮，发言闸拒 ⇒ 那句话不进任何格子。）
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -81,23 +81,21 @@ export default defineCase(
     makeAgentDir(hd.homedir, {
       id: 'reflex',
       name: '抢占判定者',
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── ① 会话 A：正常一轮 ⇒ 经验编码把用户发言编成 `vis_scope = shared` 的记忆 ──
-      const a = await runCli({ ...base, agent: SHARED_SID, message: '共享认知提问' });
+      const a = await runCli({ ...base, agentAdr: agentAdr(SHARED_SID), message: '共享认知提问' });
       assertEq(a.code, 0, `会话 A 一轮退出码（stderr: ${a.stderr.slice(0, 400)}）`);
 
       // ── ② 会话 B：绑 reflex 跑一轮 ⇒ 发言臂收束被拒 ⇒ 无记忆，但开口格在 ──────
       // CLI 仍以 0 收尾：答案照旧回给调用方（收束格是记录不是呈现，见文件头）。
       const b = await runCli({
         ...base,
-        agent: NOSHARED_SID,
-        agentProfile: 'reflex',
+        agentAdr: agentAdr(NOSHARED_SID),
+        principalAdr: agentAdr('reflex'),
         message: '无收束权提问',
       });
       assertEq(b.code, 0, `会话 B 一轮退出码（stderr: ${b.stderr.slice(0, 400)}）`);
@@ -106,19 +104,19 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SHARED_SID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SHARED_SID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
 
-        /** 以某个读方身份读某个会话的 stats（agent_id 走 metadata，与 CLI 绑定的会话无关）。 */
+        /** 以某个读方身份读某个会话的 stats（principal 是完整主体地址，与 CLI 绑定的会话无关）。 */
         const readAs = (principal, aid) =>
           api.invoke('agent/stats', { principal }, { agent_adr: agentAdr(aid) });
 
         // ── 会话 A：同一条事实源、三种读法，差异只来自闸 ─────────────────────
-        const ownerA = (await readAs('person/local', SHARED_SID)).body.data;
+        const ownerA = (await readAs('vap://person/local', SHARED_SID)).body.data;
         assertEq(ownerA.agent_adr, agentAdr(SHARED_SID), '读的是会话 A');
         assert(ownerA.has_wal, '会话 A 事实源应在');
         assert(
@@ -128,7 +126,7 @@ export default defineCase(
 
         // 矩阵内主体（`agent/main`）⇒ **读得到**他人的共享内容—— ② 的正判据。
         // 读数与属主逐字相同：闸是整列判定，放行即放行整个快照。
-        const mainA = (await readAs('agent/main', SHARED_SID)).body.data;
+        const mainA = (await readAs(agentAdr('main'), SHARED_SID)).body.data;
         assertEq(mainA.has_wal, true, 'agent/main: 事实源存在，只是今天给你看');
         assertEq(
           mainA.checkpoint.event_count,
@@ -140,14 +138,14 @@ export default defineCase(
 
         // 矩阵外的未知主体 ⇒ 空切片（fail-closed 不因这次接线放宽）。
         // `has_wal` 仍为真 ⇒ 「有源但不给你看」与「没有源」可分辨。
-        const ghostA = (await readAs('agent:ghost', SHARED_SID)).body.data;
+        const ghostA = (await readAs(agentAdr('ghost'), SHARED_SID)).body.data;
         assertEq(ghostA.has_wal, true, 'agent:ghost: 事实源存在，只是不给你看');
         assertEq(ghostA.checkpoint.event_count, 0, 'agent:ghost: 断点列为空（越界读取 0）');
         assertEq(ghostA.cost.total_ms, 0, 'agent:ghost: 成本列为 0');
         assertEq(ghostA.tiers.length, 0, 'agent:ghost: 四列为空 ⇒ 无档位行');
 
         // ── 会话 B：同一读方、无共享内容 ⇒ 照旧空切片（判据随内容走的反判据）───
-        const ownerB = (await readAs('person/local', NOSHARED_SID)).body.data;
+        const ownerB = (await readAs('vap://person/local', NOSHARED_SID)).body.data;
         assertEq(ownerB.agent_adr, agentAdr(NOSHARED_SID), '读的是会话 B');
         assert(ownerB.has_wal, '会话 B 事实源应在（有过轮次）');
         assert(
@@ -155,7 +153,7 @@ export default defineCase(
           `属主看得到会话 B 的轮次事实（实际: ${ownerB.checkpoint.event_count}）——下面的拒绝不是「没东西可读」`,
         );
 
-        const mainB = (await readAs('agent/main', NOSHARED_SID)).body.data;
+        const mainB = (await readAs(agentAdr('main'), NOSHARED_SID)).body.data;
         assertEq(mainB.has_wal, true, 'agent/main: 会话 B 事实源存在');
         assertEq(
           mainB.checkpoint.event_count,
@@ -164,7 +162,7 @@ export default defineCase(
         );
         assertEq(mainB.tiers.length, 0, 'agent/main: 会话 B 无可见事实 ⇒ 无档位行');
 
-        const ghostB = (await readAs('agent:ghost', NOSHARED_SID)).body.data;
+        const ghostB = (await readAs(agentAdr('ghost'), NOSHARED_SID)).body.data;
         assertEq(ghostB.checkpoint.event_count, 0, 'agent:ghost: 会话 B 同样空切片');
       } finally {
         api.stop();

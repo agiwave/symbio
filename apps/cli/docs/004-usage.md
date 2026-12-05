@@ -22,7 +22,7 @@ node scripts/build-cli.mjs # 在 apps/cli/ 下执行
 
 ## 0. 配置模型（首次必做）
 
-CLI 不硬编码 provider id：它按系统目录（homedir，默认 `<当前目录>/.symbio`）下的模型条目解析。
+CLI 不硬编码模型配置地址：它按系统目录（homedir，默认 `<当前目录>/.symbio`）下的模型条目解析。
 **第一次运行前必须至少有一个模型条目**，否则启动前会打印「没有可用 Provider」的提示。
 
 在系统目录里放一份 `model/<id>/provider.json`（`<id>` 自取，与文件里的 `id` 一致）即可：
@@ -51,7 +51,7 @@ CLI 不硬编码 provider id：它按系统目录（homedir，默认 `<当前目
   真实条目为准——仓库 `.symbio/model/*/provider.json` 就是现成样例。
 - 桌面端在左侧「模型」面板新建条目，与 CLI **共用同一份配置**，配一次两端都能用。
 
-`--provider <ID>` 显式指定某个模型条目；不传即用系统目录配置（`--provider default` 是等价的兼容写法）。
+`--model-adr <完整 model_adr>` 显式指定某个模型配置；不传即用系统目录配置。
 
 ---
 
@@ -84,7 +84,7 @@ printf '用一句话说明什么是插件系统。' | ../../target/debug/symbio-
 终端不支持 TTY、或想用脚本喂多轮输入来自动化验证会话时，用 `--repl` 强制进入 REPL：
 
 ```bash
-printf '第一轮\n/provider\n/exit\n' | ../../target/debug/symbio-cli.exe --repl
+printf '第一轮\n/model-adr\n/exit\n' | ../../target/debug/symbio-cli.exe --repl
 ```
 
 ### ④ 心跳守护模式（`--heartbeat`）
@@ -132,8 +132,9 @@ Origin 必须精确匹配且不能使用通配符。接入与生命周期边界�
 | --- | --- |
 | `/help` | 命令列表 |
 | `/new` | 新建会话（生成新会话 id） |
-| `/agent <ID>` | 切换/续接会话（无参数则显示当前） |
-| `/provider <ID>` | 切换 Provider（`default` = 系统默认；无参数则显示当前） |
+| `/agent-adr <完整 agent_adr>` | 切换/续接会话（无参数则显示当前） |
+| `/model-adr <完整 model_adr>` | 切换模型配置（`default` = 清除显式选择；无参数则显示当前） |
+| `/principal-adr <完整 principal_adr>` | 设置发言主体 |
 | `/workdir <路径>` | 切换工作目录（无参数则显示当前） |
 | `/stats` | 查看当前会话读数（后端下发的面板描述） |
 | `/transport` | 查看本机传输指标（路由调用 / 错误、下行帧 / 坏帧、resync、等待超时；只在本端计数） |
@@ -157,16 +158,17 @@ Origin 必须精确匹配且不能使用通配符。接入与生命周期边界�
 
 ---
 
-## 系统目录（homedir）与 Provider 语义
+## 系统目录（homedir）与模型配置语义
 
 - **homedir**：默认 `<当前目录>/.symbio`。`--homedir` 参数在 `SymbioClient::start` 内注入
  **`SYMBIO_HOMEDIR` 环境变量**（先于插件树构建）；`HomedirRegistry` 的优先级链为
  **环境变量 > 用户主目录 bootstrap 文件 > 默认 `<当前目录>/.symbio`**。该目录下没有
  任何模型条目（`crates/symbio-plugin-model/src/<id>/provider.json`）时，CLI 提示并退回内置默认配置
  （通常表现为「没有可用 Provider」）。
-- **provider**：默认 `None`（不硬编码 provider id）—— 交由后端按系统目录配置解析，与桌面端
+- **model_adr**：默认 `None`（不硬编码模型配置地址）—— 交由 model owner 按系统目录配置解析，与桌面端
  「左侧模型面板建条目」用的是同一份配置。系统目录无任何模型条目时，CLI 在启动前打印配置提示。
- `--provider <ID>` 显式覆盖；`--provider default` 是兼容写法，等同不传。
+ `--model-adr <完整 model_adr>` 显式覆盖；`--model-adr default` 清除本次显式选择，
+ 交由 model owner 解析有效默认配置。
 - **mode**：默认 `auto`（无人值守）—— 遇到需审批的工具，后端返回友好错误后继续，不挂起等待。人在环的
  审批卡片属于浏览器前端的职责。
 
@@ -175,7 +177,7 @@ Origin 必须精确匹配且不能使用通配符。接入与生命周期边界�
 ## 已知边界
 
 - **不做工具审批交互**：默认 `--mode auto`，遇需审批的工具不挂起。
-- **不做消息树持久渲染**：终端只做流式增量输出；历史回看用 `--agent <ID>` 续接会话（上下文由后端从
+- **不做消息树持久渲染**：终端只做流式增量输出；历史回看用 `--agent-adr <完整 agent_adr>` 续接会话（上下文由后端从
  存储加载），而非在本进程重放整棵树。
 - **插件树全量启动**：`gateway` 会尝试监听 `127.0.0.1:9231`、`telegram` 会读自己的配置。与正在运行的
  另一个 CLI serve 实例并存时，gateway 端口冲突只在 stderr 记一条错误，不影响会话。

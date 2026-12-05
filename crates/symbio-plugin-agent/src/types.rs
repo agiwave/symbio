@@ -286,8 +286,8 @@ impl Agent {
 
     /// 会话显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
     ///
-    /// 用户自己起的名字永远优先。自动派生的名字取绑定的 agent_id（未绑定则用
-    /// 「智能体」）+ 会话 id 短码，见 [`derive_agent_title`]；列表（`vdfs/list`）
+    /// 用户自己起的名字永远优先。自动派生的名字取 `principal_adr` 的展示末段
+    /// （未绑定则用「智能体」）+ 会话存储键短码，见 [`derive_agent_title`]；列表（`vdfs/list`）
     /// 与详情共用同一规则，保证任何入口看到的名称一致。会话内容**不参与命名**——
     /// 那是「用户第一句话」而不是这个智能体的名字。
     pub fn display_title(&self) -> String {
@@ -340,33 +340,32 @@ impl Agent {
         }
     }
 
-    /// 父会话 id（`metadata.parent_agent_id`；空/自引用视为无归属）。
+    /// 父会话地址（`metadata.parent_agent_adr`；空/自引用视为无归属）。
     ///
-    /// 子会话归属的机制级声明：存储层据此路由嵌套目录（文件后端），
-    /// 会话 provider 据此判定「子会话」清单归属。
-    pub fn parent_agent_id(&self) -> Option<&str> {
+    /// 这是跨模块的归属事实；存储层在 agent 域内把它换算成父记录键。
+    pub fn parent_agent_adr(&self) -> Option<&str> {
+        let own_adr = crate::identity::agent_adr(&self.id);
         self.metadata
-            .get("parent_agent_id")
+            .get("parent_agent_adr")
             .and_then(|v| v.as_str())
             .map(str::trim)
-            .filter(|p| !p.is_empty() && *p != self.id)
+            .filter(|p| !p.is_empty() && *p != own_adr)
     }
 }
 
-/// 自动派生的会话标题（无显式命名时的兜底）：**智能体名字 + 会话短码**。
+/// 自动派生的会话标题（无显式命名时的兜底）：**主体显示名 + 会话短码**。
 ///
 /// 标题要回答「这是哪一个智能体」，不是「用户刚才说了什么」；后者由摘要行承担
-/// （见 [`derive_agent_summary`]）。名字取 `metadata.agent_id` 的末段（地址形式
-/// `agent/foo` 也只取 `foo`），未绑定则用「智能体」；短码取会话 id 的前 6 个字符，
-/// 让同一智能体的多个会话在列表里仍然分得清。两者都不读消息——标题因此不随
-/// 聊天内容漂移。显式命名始终优先（见 [`Agent::display_title`]）。
+/// （见 [`derive_agent_summary`]）。显示名取 `metadata.principal_adr` 的末段，
+/// 未绑定则用「智能体」；短码取本会话记录键的前 6 个字符。标题派生是 agent
+/// owner 内部对自己主体地址的唯一展示解释点。
 pub(crate) fn derive_agent_title(agent: &Agent) -> String {
     const DEFAULT_AGENT_NAME: &str = "智能体";
     const SHORT_ID_CHARS: usize = 6;
 
     let name = agent
         .metadata
-        .get("agent_id")
+        .get("principal_adr")
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())

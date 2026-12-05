@@ -24,7 +24,7 @@ import './_selfrun.mjs';
 // 的是插件实例与它注册的工具；声明 / 行为 / provider 是链接期贡献，因此这里断言的
 // 是「工具面消失 + 会话照常跑完 + 事实源没有新格」。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -131,8 +131,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: `帮我记住这个术语：${TERM} = ${OLD_DEF}`,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96'),
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 400)}）`);
       assert(
@@ -153,8 +153,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: `「${TERM}」是什么意思？`,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96'),
       });
       assertEq(second.code, 0, `第二轮 CLI 退出码（stderr: ${second.stderr.slice(0, 400)}）`);
       const afterSecond = await llm.requests();
@@ -183,8 +183,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: `改一下术语：${TERM} = ${NEW_DEF}`,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96'),
       });
       assertEq(third.code, 0, `第三轮 CLI 退出码（stderr: ${third.stderr.slice(0, 400)}）`);
       assert(
@@ -197,8 +197,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: `现在的释义是什么？`,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96'),
       });
       assertEq(fourth.code, 0, `第四轮 CLI 退出码（stderr: ${fourth.stderr.slice(0, 400)}）`);
       const afterFourth = await llm.requests();
@@ -218,8 +218,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: `再定义一遍：${TERM} = ${NEW_DEF}`,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96'),
       });
       assertEq(fifth.code, 0, `第五轮 CLI 退出码（stderr: ${fifth.stderr.slice(0, 400)}）`);
       assert(
@@ -270,8 +270,8 @@ export default defineCase(
         homedir: offHd.homedir,
         workdir: offHd.workdir,
         message: '你好',
-        provider: PROVIDER_ID,
-        agent: 'e2e-t96-off',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t96-off'),
       });
       assertEq(r.code, 0, `停用 glossary 后 CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(

@@ -127,7 +127,7 @@ pub(crate) fn plan(utterance: &str, context: &[ChatNode], config: &ClassifyConfi
             .unwrap_or(SYSTEM_PROMPT)
             .to_string(),
         messages: build_messages(utterance, context),
-        model_id: config.model_id().map(str::to_string),
+        model_adr: config.model_adr().map(str::to_string),
     }
 }
 

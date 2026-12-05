@@ -21,7 +21,7 @@ import './_selfrun.mjs';
 // 两轮的问答正文都在里面。这些是**已知动作**的直接后果，不依赖任何文件对账；
 // 口径属于 `transcript` 投影，出口与用例都只准调它，谁都不许另写一份。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -79,17 +79,17 @@ export default defineCase(
       },
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 跑两轮成功对话（同一会话 ⇒ 同一份事实源）────────────────────────────
-      const r1 = await runCli({ ...base, agent: AID, message: Q1 });
+      const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
-      const r2 = await runCli({ ...base, agent: AID, message: Q2 });
+      const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q2 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 400)}）`);
 
       // ── 证据 ①：从**生产路由**读出口（gateway HTTP 边界，与前端同构）────────
-      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
+      const api = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady();
 
@@ -127,7 +127,7 @@ export default defineCase(
         // ── 证据 ②′：读侧闸——别人的对话不从你的读数里漏出去 ──────────────────
         // 不声明 `principal` = 本机默认（上面 ②）；声明属主 = 逐字相同；矩阵外主体 ⇒ 空表。
         const asOwner = (
-          await api.invoke('agent/stats', { principal: 'person/local' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/stats', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(
           transcriptRows(asOwner).join('\n'),
@@ -135,7 +135,7 @@ export default defineCase(
           '读方 = 属主 ⇒ 与本机默认读到同一份转写（闸不是为了把属主挡在外面）',
         );
         const denied = (
-          await api.invoke('agent/stats', { principal: 'agent:ghost' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/stats', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(
           denied.transcript,

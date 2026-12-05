@@ -20,7 +20,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -136,8 +136,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我搜一下内容模式',
-        provider: PROVIDER_ID,
-        agent: 'e2e-t67',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t67'),
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(r.stdout.includes('边界都验完了'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
@@ -245,8 +245,8 @@ export default defineCase(
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: 'e2e-t67',
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr('e2e-t67'),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       const msgs = await readAgentMessages(api, 'e2e-t67');

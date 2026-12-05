@@ -2,7 +2,7 @@ import './_selfrun.mjs';
 // T110 MCP 握手失败：单个 server 装配失败只跳过它，会话照常收敛（auto 模式）。
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   addMcpServer,
@@ -51,15 +51,15 @@ export default defineCase('T110 MCP 握手失败：坏 server 被跳过，会话
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '握手失败也不影响我', provider: PROVIDER_ID, agent: 'e2e-t110' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '握手失败也不影响我', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t110') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(r.stdout.includes('会话还在'), `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t110',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t110'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t110');

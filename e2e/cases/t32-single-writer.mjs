@@ -38,7 +38,7 @@ import './_selfrun.mjs';
 // 退出码非零。**失败即正确**：信号可达本身就是本用例要证的事。
 import { spawn } from 'node:child_process';
 import {
-  MockLlm,
+  modelAdr, agentAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -68,13 +68,13 @@ const TEXT_B = '乙进程的第二句话';
  * `runCli` 是 `spawnSync`——它会阻塞本进程，两个轮次就**不可能重叠**。本用例要的
  * 正是重叠，所以这里用 `spawn` 自己起，并把退出码包成 Promise。
  */
-function spawnCli({ homedir, workdir, provider, agent, message }) {
+function spawnCli({ homedir, workdir, modelAdr, agentAdr, message }) {
   const argv = [
     '--homedir', homedir,
     '--workdir', workdir,
     '--mode', 'auto',
-    '--provider', provider,
-    '--agent', agent,
+    '--model-adr', modelAdr,
+    '--agent-adr', agentAdr,
     '-m', message,
   ];
   const child = spawn(cliExe(), argv, {
@@ -121,19 +121,19 @@ export default defineCase(
         ...dialogFaceOff(),
       },
     });
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 甲先上：首条 LLM 请求到达即「甲已开轮并持住写者令牌」──────────────
       // （判据是用户可见面：mock 收到的第一个请求体属于甲这一轮。）
-      const a = spawnCli({ ...base, agent: AID, message: TEXT_A });
+      const a = spawnCli({ ...base, agentAdr: agentAdr(AID), message: TEXT_A });
       await waitFor(async () => (await llm.requests()).length >= 1, {
         what: '甲的首个 LLM 请求（= 甲已持写者令牌）',
         timeoutMs: 60_000,
       });
 
       // ── 乙上：同一会话、另一个进程。此刻令牌在甲手里 ⇒ 乙应被拒 ──
-      const b = spawnCli({ ...base, agent: AID, message: TEXT_B });
+      const b = spawnCli({ ...base, agentAdr: agentAdr(AID), message: TEXT_B });
       const bCode = await b.done;
       const aCode = await a.done;
 
@@ -156,7 +156,7 @@ export default defineCase(
       // 起一个长活 CLI（同 homedir 同会话）读会话叶子（`vdfs/read`，与前端加载
       // 历史同一出口）：只有甲的问答在；乙的那句话一个字都不在。
       // 存储层不变量（seq 连续 / 事件号唯一）由 `wal.test.rs` 的单测系守住。
-      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
+      const api = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady(20_000, 'T32 读回进程');
         const msgs = await readAgentMessages(api, AID);

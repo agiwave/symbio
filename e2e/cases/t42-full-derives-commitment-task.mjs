@@ -30,7 +30,7 @@ import './_selfrun.mjs';
 // 对话面（`classify` 判决 / `compose` 措辞）出厂默认开启，会给每一轮多加一次静默
 // 请求。本用例与对话面正交，故按约定把它钉死——请求数才可预期。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -89,7 +89,7 @@ export default defineCase(
         once: true,
         content: '我来委托。',
         toolCalls: [
-          { id: 'call_2', name: 'agent_run', arguments: { agent_id: 'reviewer', prompt: PROMPT } },
+          { id: 'call_2', name: 'agent_run', arguments: { agent_adr: agentAdr('reviewer'), prompt: PROMPT } },
         ],
       },
       // 派生子会话自己的那一次请求（`prompt` 就是它的最后一条 user 消息）
@@ -118,15 +118,13 @@ export default defineCase(
     makeAgentDir(hd.homedir, {
       id: 'reviewer',
       persona: '你是评审者。',
-      providerId: PROVIDER_ID,
-      providerPort: llm.port,
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 第 1 轮：声明任务图 ─────────────────────────────────────────────
-      const r1 = await runCli({ ...base, agent: AID, message: `请${DECLARE}` });
+      const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${DECLARE}` });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -134,7 +132,7 @@ export default defineCase(
       );
 
       // ── 第 2 轮：委托 ⇒ 代际立约 ────────────────────────────────────────
-      const r2 = await runCli({ ...base, agent: AID, message: `请${DELEGATE}`, timeoutMs: 180_000 });
+      const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${DELEGATE}`, timeoutMs: 180_000 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
       assert(
         r2.stdout.includes('已收到评审结论'),
@@ -142,7 +140,7 @@ export default defineCase(
       );
 
       // 读回 CLI：转写（读出口）与出口读数（agent/stats）都经它——用户如何看到就如何读。
-      const api = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
+      const api = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await api.waitGatewayReady();
 

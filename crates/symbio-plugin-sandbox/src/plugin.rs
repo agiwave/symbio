@@ -129,7 +129,7 @@ fn invalid_profile(errors: Vec<SandboxValidationError>) -> VdfsError {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct GrantRequest {
     #[serde(default)]
-    profile_id: Option<String>,
+    sandbox_adr: Option<String>,
     tool: String,
     risk: String,
 }
@@ -137,25 +137,57 @@ struct GrantRequest {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct GrantsRequest {
     #[serde(default)]
-    profile_id: Option<String>,
+    sandbox_adr: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct RevokeRequest {
-    profile_id: String,
+    sandbox_adr: String,
     tool: String,
 }
 
 // 控制动词的请求体类型。`grant`/`grants`/`revoke` 是**按 URI 寻址**的控制动词：
 // 调用信封只有 `sandbox/<动词>` 与请求体，没有动作标识。`ACTION_KEY` 在这里只承担
 // `payload::<T>()` 的桶名定位（桶缺席时由通用体桶兜底），不是可路由的动作名。
-/// 本会话选中的沙箱档案名：上下文里是**地址**（`<scheme>://sandbox/<名>`）。
-///
-/// 档案名只在本插件内使用——跨插件不传裸 id，读方按地址段取。
-fn selected_profile(ctx: &dyn symbio_plugin_api::PluginInvokeRequest) -> Option<String> {
+/// 沙箱档案地址 → 本插件存储键。只有 sandbox owner 解释 `sandbox_adr`；
+/// 裸档案名、其它根的地址和多余路径段都不是有效选择。
+pub(crate) fn profile_id_of(adr: &str) -> Option<String> {
+    let rest = symbio_plugin_api::strip_vap_scheme(adr.trim());
+    let mut segments = rest.split('/').filter(|segment| !segment.is_empty());
+    if segments.next()? != PLUGIN_ID_SANDBOX {
+        return None;
+    }
+    let id = segments.next()?;
+    if segments.next().is_some() {
+        return None;
+    }
+    Some(SandboxPlugin::id_of(id))
+}
+
+/// 本插件存储键 → 完整档案地址。仅由 sandbox owner 生产选项与缺省值。
+pub(crate) fn sandbox_adr(id: &str) -> String {
+    symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        &format!("{PLUGIN_ID_SANDBOX}/{id}"),
+    )
+}
+
+/// 本会话选中的沙箱档案名：上下文里是完整 `sandbox_adr`。
+fn selected_adr(ctx: &dyn symbio_plugin_api::PluginInvokeRequest) -> Option<String> {
     use symbio_plugin_api::PluginInvokeRequestExt;
-    ctx.get(symbio_plugin_api::SANDBOX_KEY)
-        .and_then(|addr| symbio_providers::sandbox_id_of(&addr).map(str::to_string))
+    ctx.get(symbio_plugin_api::SANDBOX_ADR)
+}
+
+fn selected_profile_id(
+    ctx: &dyn symbio_plugin_api::PluginInvokeRequest,
+) -> Result<Option<String>, PluginError> {
+    selected_adr(ctx)
+        .as_deref()
+        .map(|adr| {
+            profile_id_of(adr)
+                .ok_or_else(|| PluginError::ValidationError(format!("无效的沙箱档案地址：{adr}")))
+        })
+        .transpose()
 }
 
 impl ActionRequest for GrantRequest {
@@ -182,7 +214,7 @@ fn ensure_control_context(ctx: &dyn PluginInvokeRequest) -> Result<(), PluginErr
 
 /// Sandbox 插件本体。
 ///
-/// **无插件级"当前选中项"**：沙箱选择是会话级数据，随 `ctx[SANDBOX_KEY]`（地址）传来，
+/// **无插件级"当前选中项"**：沙箱选择是会话级数据，随 `ctx[SANDBOX_ADR]`（地址）传来，
 /// 每次 traverse 现取现用并绑定进发布的 [`Engine`]。多会话并行不共享可变选中态。
 pub struct SandboxPlugin {
     /// 本插件目录（VDFS 存储根）。
@@ -302,10 +334,17 @@ impl SandboxPlugin {
         self.grants
             .ensure_ready()
             .map_err(PluginError::InternalError)?;
-        let selected = selected_profile(ctx);
+        let selected = selected_profile_id(ctx)?;
+        let requested = requested
+            .map(|adr| {
+                profile_id_of(adr).ok_or_else(|| {
+                    PluginError::ValidationError(format!("无效的沙箱档案地址：{adr}"))
+                })
+            })
+            .transpose()?;
         let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());
         let id = registry
-            .resolved_profile_id(requested.or(selected.as_deref()))
+            .resolved_profile_id(requested.as_deref().or(selected.as_deref()))
             .map_err(PluginError::ValidationError)?;
         let config = registry
             .profile_config(&id)
@@ -478,7 +517,8 @@ impl Plugin for SandboxPlugin {
                 }
                 let risk = CapabilityRiskLevel::parse(req.risk.trim())
                     .ok_or_else(|| PluginError::ValidationError("风险等级不合法".into()))?;
-                let (id, config) = self.control_profile(ctx.as_ref(), req.profile_id.as_deref())?;
+                let (id, config) =
+                    self.control_profile(ctx.as_ref(), req.sandbox_adr.as_deref())?;
                 if !config
                     .approval_scopes()
                     .contains(symbio_plugin_api::collectors::ApprovalScopes::PERMANENT)
@@ -499,16 +539,16 @@ impl Plugin for SandboxPlugin {
                     .grant(&id, tool, risk)
                     .map_err(PluginError::InternalError)?;
                 return Ok(PluginPayload::new(&serde_json::json!({
-                    "profile_id": id,
+                    "sandbox_adr": sandbox_adr(&id),
                     "grants": grants,
                 })));
             }
             // 读数：列出指定沙箱档案当前的永久授权。
             "grants" => {
                 let req: GrantsRequest = ctx.payload()?;
-                let (id, _) = self.control_profile(ctx.as_ref(), req.profile_id.as_deref())?;
+                let (id, _) = self.control_profile(ctx.as_ref(), req.sandbox_adr.as_deref())?;
                 return Ok(PluginPayload::new(&serde_json::json!({
-                    "profile_id": id,
+                    "sandbox_adr": sandbox_adr(&id),
                     "grants": self.grants.list(&id),
                 })));
             }
@@ -519,13 +559,13 @@ impl Plugin for SandboxPlugin {
                 if tool.is_empty() {
                     return Err(PluginError::ValidationError("工具名不能为空".into()));
                 }
-                let (id, _) = self.control_profile(ctx.as_ref(), Some(&req.profile_id))?;
+                let (id, _) = self.control_profile(ctx.as_ref(), Some(&req.sandbox_adr))?;
                 let grants = self
                     .grants
                     .revoke(&id, tool)
                     .map_err(PluginError::InternalError)?;
                 return Ok(PluginPayload::new(&serde_json::json!({
-                    "profile_id": id,
+                    "sandbox_adr": sandbox_adr(&id),
                     "grants": grants,
                 })));
             }
@@ -551,7 +591,7 @@ impl Plugin for SandboxPlugin {
         // 收集期重建注册表（读磁盘）保证候选与句柄都是最新的。
         self.reload().await;
 
-        // 选项收集广播：贡献 sandbox_id（唯一的会话安全选项，承接 mode/risk_level）。
+        // 选项收集广播：贡献 sandbox_adr（唯一的会话安全选项，承接 mode/risk_level）。
         // 号段 70（见 agent::options 模块文档的号段约定）。
         // 广播端点由 traverse 的 `path` 参数携带（与 agent / heartbeat 同一条协议）。
         if path == symbio_plugin_api::TRAVERSE_AVAILABLE_OPTIONS {
@@ -566,7 +606,8 @@ impl Plugin for SandboxPlugin {
                         .collect()
                 };
                 archives.sort_by(|a, b| a.1.cmp(&b.1));
-                let selected = selected_profile(ctx.as_ref());
+                // 选项构造只接受 owner 内部档案键；非法地址直接报错，不回落默认。
+                let selected = selected_profile_id(ctx.as_ref())?;
                 let warning = {
                     let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
                     reg.reload_error.clone()
@@ -589,9 +630,9 @@ impl Plugin for SandboxPlugin {
             return Ok(PluginPayload::new(&Vec::<serde_json::Value>::new()));
         }
 
-        // 按本会话选中的 sandbox_id 绑定引擎句柄（裁决 B / 按 id 解析）：
+        // 按本会话选中的 sandbox_adr 绑定引擎句柄（地址只在 owner 内解析）：
         // 选择随 ctx 来自会话 metadata，插件不留跨会话共享选中态。
-        let selected = selected_profile(ctx.as_ref());
+        let selected = selected_profile_id(ctx.as_ref())?;
         let projected_grants = {
             let registry = self.registry.read().unwrap_or_else(|p| p.into_inner());
             registry
@@ -741,6 +782,7 @@ impl SandboxPlugin {
                 self.reload_after_mutation(&id, previous).await?;
                 let generated = path.trim_matches('/').is_empty().then_some(id);
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: generated,
                     created,
                 })

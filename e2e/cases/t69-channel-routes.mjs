@@ -45,7 +45,7 @@ import './_selfrun.mjs';
 // （`telegram/plugin.rs:117-122`）⇒ 无靶子可打，转交 （需先加地址配置位）。
 // 所以本用例覆盖 6 条中的 3 条，另 3 条有明确归属——不是「只补一条就宣布整面已覆盖」。
 import {
-  MockHttp,
+  agentAdr, MockHttp,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -86,7 +86,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 't69',
+      agentAdr: agentAdr('t69'),
       gatewayPort: GATEWAY_PORT,
     });
     try {
@@ -107,7 +107,7 @@ export default defineCase(
 
       // ② 负向基线：未注册事件 fire → 默认输出（「不否决主流程」的旁路观察者语义），
       //    且靶子**一次都没被打到**。
-      const idle = await cli.invoke('hook/fire', { agent_id: 't69', event: IDLE_EVENT });
+      const idle = await cli.invoke('hook/fire', { event: IDLE_EVENT });
       assertEq(idle.status, 200, `hook/fire 应 200（实得 ${idle.status}）`);
       // 逐字段比（`assertEq` 对对象走 JSON.stringify，键序敏感，不可直接比整包）
       const idleOut = idle.body?.data ?? {};
@@ -131,7 +131,7 @@ export default defineCase(
 
       // ⑤ 正向：fire 已注册事件 → 靶子收到一次 POST，正文是本次事件 JSON；
       //    回包 context 带上靶子的回答（钩子输出经路由透传给调用方）。
-      const fired = await cli.invoke('hook/fire', { agent_id: 't69', event: REGISTERED_EVENT });
+      const fired = await cli.invoke('hook/fire', { event: REGISTERED_EVENT });
       assertEq(fired.status, 200, `hook/fire 应 200（实得 ${fired.status}）`);
       const out = fired.body?.data ?? {};
       assertEq(out.should_proceed, true, '钩子允许时 should_proceed 应为 true');
@@ -177,7 +177,7 @@ export default defineCase(
 
       // ⑧ 再负向：又一次未注册事件 → 靶子计数不增（证明 ⑤ 的「收到」是注册带来的）。
       const seen = (await hookHits()).length;
-      await cli.invoke('hook/fire', { agent_id: 't69', event: IDLE_EVENT });
+      await cli.invoke('hook/fire', { event: IDLE_EVENT });
       assertEq((await hookHits()).length, seen, '未注册事件仍不应新增靶子请求');
     } finally {
       cli.stop();

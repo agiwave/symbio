@@ -961,7 +961,7 @@ impl PhysicalFs {
         sync_parent_best_effort(rechecked_parent);
 
         Ok(vdfs_write::Response {
-            // 具名写：名字是调用方给的（磁盘层没有「匿名新建」这一形态）
+            adr: None, // 具名写：名字是调用方给的（磁盘层没有「匿名新建」这一形态）
             name: None,
             created,
         })

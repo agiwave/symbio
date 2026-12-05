@@ -32,7 +32,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -115,8 +115,8 @@ export default defineCase(
       const on = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: SID_ON,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_ON),
         stdinText: TURNS_ON,
       });
       assertEq(on.code, 0, `CLI 退出码（stderr: ${on.stderr.slice(0, 600)}）`);
@@ -152,8 +152,8 @@ export default defineCase(
       const off = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: SID_OFF,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(SID_OFF),
         stdinText: `${U_WORK}\n`,
       });
       assertEq(off.code, 0, `停用后 CLI 仍应正常退出（stderr: ${off.stderr.slice(0, 600)}）`);

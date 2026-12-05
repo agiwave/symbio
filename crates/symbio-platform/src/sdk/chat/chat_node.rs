@@ -119,12 +119,12 @@ pub fn message_of_node(node: &crate::kernel::vdfs::VdfsNode, text: String) -> Op
 /// 新写方不走这条。
 fn legacy_principal(role: NodeRole, tool_name: Option<&str>) -> Principal {
     match role {
-        NodeRole::User => Principal::from_legacy(crate::sdk::keys::PRINCIPAL_USER),
+        NodeRole::User => Principal::from_adr(crate::sdk::keys::PRINCIPAL_USER),
         NodeRole::Tool => match tool_name {
             Some(name) => Principal::tool_principal(name),
-            None => Principal::from_legacy(crate::sdk::keys::PRINCIPAL_MAIN),
+            None => Principal::from_adr(crate::sdk::keys::PRINCIPAL_MAIN),
         },
-        _ => Principal::from_legacy(crate::sdk::keys::PRINCIPAL_MAIN),
+        _ => Principal::from_adr(crate::sdk::keys::PRINCIPAL_MAIN),
     }
 }
 /// 呈现派生的**宿主扩展**：形状谓词住内核，`title` / `icon` / `actions` 的翻译是宿主业务知识，

@@ -424,9 +424,15 @@ async fn write(
     if req.content.text.is_none() && req.content.b64.is_none() {
         return Err(VdfsError::invalid("写入需要 text 或 b64 之一作为内容").into());
     }
-    let r = payload_as::<vdfs_write::Response>(
+    let mut r = payload_as::<vdfs_write::Response>(
         fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?,
     )?;
+    if r.adr.is_none() {
+        r.adr = Some(match r.name.as_deref().filter(|name| !name.is_empty()) {
+            Some(name) => symbio_plugin_api::join_addr(addr, name),
+            None => addr.to_string(),
+        });
+    }
     respond(&r)
 }
 
@@ -449,9 +455,9 @@ async fn mkdir(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     fs.call(addr, ctx).await?;
-    // 与写目录自身同形：名字由实现方生成（这里是显式目录名，故为 `None`）。
     respond(&vdfs_write::Response {
         name: None,
+        adr: Some(addr.to_string()),
         created: true,
     })
 }

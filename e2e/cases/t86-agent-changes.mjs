@@ -25,7 +25,7 @@ import './_selfrun.mjs';
 // 同一路径按次数计、按最后一次有效动作呈现」。
 import { join } from 'node:path';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -108,8 +108,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我写两个文件',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);
 
@@ -122,8 +122,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -153,13 +153,13 @@ export default defineCase(
 
         // ── 证据 ③：读侧闸（同一条源、三种读法，差异只来自闸）───────────────
         const asOwner = (
-          await api.invoke('agent/changes', { principal: 'person/local' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/changes', { principal: 'vap://person/local' }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(asOwner.readable, true, '属主恒放行');
         assertEq(asOwner.rows, got.rows, '属主读到与默认读法逐字相同');
 
         const outsider = (
-          await api.invoke('agent/changes', { principal: 'agent:ghost' }, { agent_adr: agentAdr(AID) })
+          await api.invoke('agent/changes', { principal: agentAdr('ghost') }, { agent_adr: agentAdr(AID) })
         ).body.data;
         assertEq(outsider.has_wal, true, 'ghost: 事实源存在，只是不给你看');
         assertEq(outsider.readable, false, '矩阵外主体 ⇒ 不给看要自己说出来');

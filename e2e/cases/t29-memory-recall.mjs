@@ -44,7 +44,7 @@ import './_selfrun.mjs';
 // 4 条**互不相同**的记忆才凑得出巩固门槛，中间那 1 轮把 T1 的原话再说一遍：它是
 // 「同文去重」的反例轮。轮序即断言序：编码 → 注入 → 去重 → 凑齐 → 巩固。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -182,8 +182,8 @@ export default defineCase(
           homedir: hd.homedir,
           workdir: hd.workdir,
           message,
-          provider: PROVIDER_ID,
-          agent,
+          modelAdr: modelAdr(PROVIDER_ID),
+          agentAdr: agentAdr(agent),
         });
         assertEq(r.code, 0, `${agent}「${message}」退出码（stderr: ${r.stderr.slice(0, 500)}）`);
       };
@@ -328,8 +328,8 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: SID_B,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(SID_B),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

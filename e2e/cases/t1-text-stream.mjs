@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T1 文本流式：SSE 分片 → stdout 拼接 + 转写落盘（用户发言 + 完整正文）。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -44,7 +44,7 @@ export default defineCase('T1 文本流式：SSE 分片输出 + 转写落盘', a
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', provider: PROVIDER_ID, agent: 'e2e-t1' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '你好', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t1') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assertEq(r.stdout.trim(), '你好，mock世界', 'stdout 应为分片按序拼接的完整正文');
 
@@ -59,8 +59,8 @@ export default defineCase('T1 文本流式：SSE 分片输出 + 转写落盘', a
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t1',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t1'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t1');

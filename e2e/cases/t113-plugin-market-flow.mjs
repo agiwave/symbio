@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 这是「模拟市场」而不是远程下载：候选来自本构建已链接的可选插件工厂。
 // 它钉的是已实现的市场契约，不把外部插件包/更新偷渡进本批。
 import {
-  makeHomedir,
+  agentAdr, makeHomedir,
   cleanupHomedir,
   nextPort,
   startLongLivedCli,
@@ -34,7 +34,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t113',
+      agentAdr: agentAdr('unused-t113'),
       gatewayPort: port,
       headers: { 'sec-fetch-site': 'same-origin' },
     });

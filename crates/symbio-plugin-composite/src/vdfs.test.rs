@@ -907,6 +907,7 @@ async fn dir_root_write_is_forwarded_verbatim() {
                     let _req: vdfs_write::Request = ctx.payload()?;
                     assert_eq!(path, "", "容器必须原样转发空 rel，而不是替子插件拼名字");
                     respond(&vdfs_write::Response {
+                        adr: None,
                         name: Some("generated-1".to_string()),
                         created: true,
                     })

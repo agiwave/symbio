@@ -19,7 +19,7 @@ import './_selfrun.mjs';
 // 与 WS 完全同构：总线只负责广播，**收不收得到会话流取决于 `vdfs/watch`**。
 // 因此本用例自己登记 watch——端点不替调用方做这件事，也不按 `kind` 过滤。
 import {
-  MockLlm,
+  agentAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -62,7 +62,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 't83',
+      agentAdr: agentAdr('t83'),
       gatewayPort: GATEWAY_PORT,
     });
     try {

@@ -18,10 +18,13 @@ use symbio_platform::kernel::chat::chat_node::{MessageContent, NodeKind, NodeRol
 fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Principal {
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
-        NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
-        NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+        NodeRole::User => Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER),
+        NodeRole::Assistant => Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN),
+        NodeRole::Tool => Principal::from_adr(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "legacy/unknown",
+        )),
+        NodeRole::System => Principal::from_adr(symbio_plugin_api::join_addr(
             symbio_plugin_api::VAP_SCHEME,
             "system/local",
         )),

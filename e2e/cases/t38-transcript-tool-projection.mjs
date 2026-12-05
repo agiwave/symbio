@@ -36,7 +36,7 @@ import './_selfrun.mjs';
 // 循环。加 `once: true` 后它只烧一次，第二次请求落到下一条无 `match` 场景上。
 import { join } from 'node:path';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   addMcpServer,
@@ -123,8 +123,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我回显一下',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(r0.code, 0, `轮 0 CLI 退出码（stderr: ${r0.stderr.slice(0, 600)}）`);
 
@@ -133,8 +133,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '再问一句',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(r1.code, 0, `轮 1 CLI 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
 
@@ -208,8 +208,8 @@ export default defineCase(
       const api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

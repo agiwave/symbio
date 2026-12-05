@@ -96,7 +96,10 @@ fn unselected_uses_default_and_agent_preference_cannot_raise_profile_ceiling() {
     );
     assert!(evaluation.needs_approval());
     assert_eq!(evaluation.scopes(), ApprovalScopes::ALL);
-    assert_eq!(evaluation.binding().unwrap().profile_id(), "default");
+    assert_eq!(
+        evaluation.binding().unwrap().sandbox_adr(),
+        symbio_platform::vap_addr!("sandbox/default")
+    );
     assert!(evaluation
         .reason()
         .unwrap()

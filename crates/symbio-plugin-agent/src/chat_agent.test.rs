@@ -19,10 +19,13 @@ use tokio::sync::RwLock;
 fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Principal {
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
-        NodeRole::User => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
-        NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+        NodeRole::User => Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER),
+        NodeRole::Assistant => Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN),
+        NodeRole::Tool => Principal::from_adr(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "legacy/unknown",
+        )),
+        NodeRole::System => Principal::from_adr(symbio_plugin_api::join_addr(
             symbio_plugin_api::VAP_SCHEME,
             "system/local",
         )),
@@ -1140,7 +1143,10 @@ async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
 
     // 父会话：`--agent peer-b` 的会话形态（主体 = 对等体）
     let mut parent = Agent::new("parent-sess");
-    parent.metadata["agent_id"] = serde_json::json!("peer-b");
+    parent.metadata["principal_adr"] = serde_json::json!(symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        "agent/peer-b"
+    ));
     store.save_agent(&parent).await.expect("父会话落盘失败");
 
     assert_eq!(
@@ -1149,9 +1155,10 @@ async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
         "没有归属声明的会话 = 顶层会话 ⇒ 根作用域"
     );
 
-    // 子会话：`agent_run` 的登记形态（`parent_agent_id` 指回父会话；自身未选智能体）
+    // 子会话：`agent_run` 的登记形态（`parent_agent_adr` 指回父会话；自身未选主体）
     let mut child = Agent::new("child-sess");
-    child.metadata["parent_agent_id"] = serde_json::json!("parent-sess");
+    child.metadata["parent_agent_adr"] =
+        serde_json::json!(crate::identity::agent_adr("parent-sess"));
     store.save_agent(&child).await.expect("子会话落盘失败");
 
     let parent_principal =

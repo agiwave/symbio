@@ -100,10 +100,10 @@ async fn main() -> ExitCode {
     let mut client = match SymbioClient::start(
         &args.homedir,
         &args.workdir,
-        args.agent.clone(),
-        args.provider.clone(),
+        args.agent_adr.clone(),
+        args.model_adr.clone(),
         args.mode.clone(),
-        args.agent_profile.clone(),
+        args.principal_adr.clone(),
     )
     .await
     {
@@ -160,7 +160,7 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
         );
         eprintln!(
             "  会话 {} · Provider {}",
-            client.agent_id,
+            client.agent_adr,
             client.provider_label()
         );
         eprintln!("  心跳调度器随插件树常驻运行；Ctrl+C 退出。");
@@ -182,33 +182,33 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
         let Frame::Change(change) = frame else {
             continue;
         };
-        let Some((aid, node)) = client.agent_state_of_change(&change, None).await else {
+        let Some((agent_adr, node)) = client.agent_state_of_change(&change, None).await else {
             continue;
         };
-        if seen.get(&aid) == Some(&node.status) {
+        if seen.get(&agent_adr) == Some(&node.status) {
             continue;
         }
-        seen.insert(aid.clone(), node.status.clone());
+        seen.insert(agent_adr.clone(), node.status.clone());
         if args.quiet {
             continue;
         }
 
         match node.status.as_str() {
-            VDFS_STATUS_WORKING => eprintln!("▶ [{aid}] 心跳触发，开始工作"),
+            VDFS_STATUS_WORKING => eprintln!("▶ [{agent_adr}] 心跳触发，开始工作"),
             VDFS_STATUS_FAILED => {
                 let err = node
                     .attributes
                     .get("error")
                     .and_then(|v| v.as_str())
                     .unwrap_or("本轮以错误结束");
-                eprintln!("✖ [{aid}] {err}");
+                eprintln!("✖ [{agent_adr}] {err}");
             }
             _ if node.attributes.get("outcome").and_then(|v| v.as_str())
                 == Some(OUTCOME_ABORTED) =>
             {
-                eprintln!("■ [{aid}] 本轮被中止");
+                eprintln!("■ [{agent_adr}] 本轮被中止");
             }
-            _ => eprintln!("■ [{aid}] 本轮收敛，回到空闲"),
+            _ => eprintln!("■ [{agent_adr}] 本轮收敛，回到空闲"),
         }
     }
 
@@ -243,7 +243,7 @@ async fn run_once(
 
     renderer.notice(&format!(
         "会话 {} · Provider {} · 工作目录 {}",
-        client.agent_id,
+        client.agent_adr,
         client.provider_label(),
         client.workdir
     ));
@@ -286,7 +286,7 @@ async fn run_repl(client: &mut SymbioClient, args: &args::Args) -> ExitCode {
         );
         eprintln!(
             "  会话 {} · Provider {}",
-            client.agent_id,
+            client.agent_adr,
             client.provider_label()
         );
         eprintln!("  输入 /help 查看命令，/exit 退出（Ctrl+D 亦可）");
@@ -341,36 +341,50 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
         "exit" | "quit" | "q" => Ok(false),
         "help" | "h" | "?" => {
             eprintln!(
-                "命令:\n  /new                新建会话\n  /agent <ID>       切换/续接会话\n  /provider [ID]      查看或切换 Provider（ID 传 default = 系统默认）\n  /workdir [路径]     查看或切换工作目录\n  /stats              查看当前会话读数\n  /transport          查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit       退出"
+                "命令:\n  /new                          新建会话\n  /agent-adr [完整 agent_adr]    查看或切换/续接会话\n  /model-adr [完整 model_adr]    查看或切换模型（default = 系统默认）\n  /principal-adr [完整地址]      查看或切换发言主体\n  /workdir [路径]               查看或切换工作目录\n  /stats                        查看当前会话读数\n  /transport                    查看本机传输指标（路由/帧/resync/超时，仅进程内）\n  /exit | /quit                 退出"
             );
             Ok(true)
         }
         "new" => {
-            let aid = format!("cli{}", chrono_like_stamp());
-            client.switch_agent(aid).await?;
-            eprintln!("→ 新会话 {}", client.agent_id);
+            client.switch_agent(String::new()).await?;
+            eprintln!("→ 新会话 {}", client.agent_adr);
             Ok(true)
         }
-        "agent" | "s" => {
+        "agent-adr" => {
             if arg.is_empty() {
-                eprintln!("当前会话 {}", client.agent_id);
+                eprintln!("当前会话 {}", client.agent_adr);
                 return Ok(true);
             }
             client.switch_agent(arg.to_string()).await?;
-            eprintln!("→ 已切换会话 {}", client.agent_id);
+            eprintln!("→ 已切换会话 {}", client.agent_adr);
             Ok(true)
         }
-        "provider" | "p" => {
+        "model-adr" => {
             if arg.is_empty() {
-                eprintln!("当前 Provider {}", client.provider_label());
+                eprintln!("当前模型 {}", client.provider_label());
                 return Ok(true);
             }
-            client.switch_provider(if arg.eq_ignore_ascii_case("default") {
+            client.switch_model_adr(if arg.eq_ignore_ascii_case("default") {
                 None
             } else {
                 Some(arg.to_string())
             });
-            eprintln!("→ 已切换 Provider {}", client.provider_label());
+            eprintln!("→ 已切换模型 {}", client.provider_label());
+            Ok(true)
+        }
+        "principal-adr" => {
+            if arg.is_empty() {
+                eprintln!(
+                    "当前主体 {}",
+                    client.principal_adr.as_deref().unwrap_or("默认")
+                );
+                return Ok(true);
+            }
+            client.switch_principal_adr(Some(arg.to_string()));
+            eprintln!(
+                "→ 已切换主体 {}",
+                client.principal_adr.as_deref().unwrap_or("默认")
+            );
             Ok(true)
         }
         "workdir" | "w" => {
@@ -415,16 +429,6 @@ async fn handle_command(client: &mut SymbioClient, cmd: &str) -> Result<bool, St
             Ok(true)
         }
     }
-}
-
-/// 简易时间戳（`/new` 用），避免为这一个用途引入时间库。
-fn chrono_like_stamp() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("{ms:x}")
 }
 
 /// 读取全部标准输入（管道模式）。

@@ -21,7 +21,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -58,8 +58,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '第一轮：打个招呼',
-        provider: PROVIDER_ID,
-        agent: 'e2e-t56',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t56'),
       });
       assertEq(r1.code, 0, `CLI 退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
 
@@ -89,8 +89,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '第二轮：再打个招呼',
-        provider: PROVIDER_ID,
-        agent: 'e2e-t56',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t56'),
       });
       assertEq(r2.code, 0, `CLI 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
 

@@ -109,7 +109,7 @@ impl DebtSource for ModelDebts {
         // 认领，不认行名（见模块文档）。没人认领 ⇒ 前提已了，本行直接可还。
         let config_id = agent_config_id(user_id);
         let payload = json!({
-            "provider": request.provider,
+            "model_adr": request.model_adr,
             "root_id": user_id,
             // 会话主体随驱动请求而来（开面时由驱动方给定）；不再写死 `"user"`，
             // 与信封归属（`@principal` → `agent/*`）同源。

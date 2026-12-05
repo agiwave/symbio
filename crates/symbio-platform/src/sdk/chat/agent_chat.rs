@@ -11,28 +11,25 @@ pub struct Request {
     /// 就是地址。装配口把它展开成 `AGENT_KEY`（地址 + 存储视图），插件只认地址。
     pub agent_adr: Option<String>,
     pub message: Option<ChatNode>,
-    /// 选定的 Model Provider ID。
+    /// 选定的模型配置地址（model owner 生产的完整 VDFS 地址）。
     ///
-    /// 随每次发送携带；为空时回退会话 `metadata.provider_id`（默认 `none` = 用默认 Provider）。
-    /// 与 `sandbox_id` 是**完全对称**的两条链：`req > agent.metadata > 默认`
+    /// 随每次发送携带；为空时回退会话 `metadata.model_adr`，再缺省由 model owner 解析。
+    /// 与 `sandbox_adr` 是**完全对称**的两条链：`req > agent.metadata > 默认`
     /// （`crates/symbio-plugin-agent/src/store/layout.rs::resolve_agent_params`）。
-    /// 这条回退是  的前提——
-    /// 「地址写入不承载运行选项」正靠它成立，故它同时是一条不变量。
+    /// 这条回退是「地址写入不承载运行选项」的前提，故它同时是一条不变量。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider_id: Option<String>,
+    pub model_adr: Option<String>,
     /// 心跳任务专用：本次发送是否携带历史会话信息。
     /// - `None` / `Some(true)`：携带历史（默认行为）
     /// - `Some(false)`：本次发送不加载历史会话信息
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_history: Option<bool>,
-    /// 会话选中的沙箱档案 id（裁决 B / ）：前端选项栏**只呈现本项**（原
-    /// `mode` / `risk_level` 两项已并入沙箱档案，不再向用户展示）。装配期经沙箱
-    /// 句柄按本 id 解析出审批参数写回 ctx。
-    /// 随每次发送携带；为空时回退会话 `metadata.sandbox_id`。
+    /// 会话选中的沙箱档案地址：前端选项栏**只呈现本项**（原 `mode` / `risk_level`
+    /// 两项已并入沙箱档案，不再向用户展示）。sandbox owner 从地址解释档案并投影策略。
+    /// 随每次发送携带；为空时回退会话 `metadata.sandbox_adr`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_id: Option<String>,
-    /// 存量兼容字段：旧会话 metadata / 无沙箱装配下的审批回退值。选项栏已不再写入
-    /// （由 `sandbox_id` 取代），仅供 `resolve_agent_params` 回退与 e2e / 内部路径使用。
+    pub sandbox_adr: Option<String>,
+    /// 无沙箱装配下的审批回退值。选项栏不写入，仅供内部路径使用。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     /// 存量兼容字段（见 `mode`）。

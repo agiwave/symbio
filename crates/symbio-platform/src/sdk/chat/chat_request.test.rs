@@ -16,7 +16,7 @@ fn fully_populated() -> Request {
         system_prompt: Some("p".into()),
         single_message: Some(ChatNode::default()),
         stream: Some(false),
-        provider_id: Some("pid".into()),
+        model_adr: Some(crate::vap_addr!("model/pid").into()),
         load_history: Some(false),
         resume: Some(ResumeRequest {
             target_id: "t1".into(),

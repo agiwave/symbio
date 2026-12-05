@@ -210,9 +210,15 @@ impl AgentStore {
     pub async fn save_agent(&self, agent: &Agent) -> Result<(), PluginError> {
         let base = &self.base_dir;
 
-        // 归属路由：声明了 parent_agent_id 的会话存入父目录的 agents/ 子目录
-        let dir = match agent.parent_agent_id() {
-            Some(parent) => sub_dir_for(base, parent, &agent.id),
+        // 归属路由：父地址只在 agent 域内换算为父记录键。声明了父地址却无法识别
+        // 时必须拒绝保存；静默降级成顶层会话会把错误归属伪装成无父会话。
+        let dir = match agent.parent_agent_adr() {
+            Some(parent_adr) => {
+                let parent = crate::identity::id_of(parent_adr).ok_or_else(|| {
+                    PluginError::ValidationError(format!("无法识别父会话地址：{parent_adr}"))
+                })?;
+                sub_dir_for(base, parent, &agent.id)
+            }
             None => dir_for(base, &agent.id),
         };
         tokio::fs::create_dir_all(&dir)

@@ -135,6 +135,7 @@ impl Plugin for Rec {
                     .into());
                 }
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created: path == "new.txt",
                 })

@@ -18,7 +18,7 @@
 //! | 键 | 平凡值 | 平凡值下 |
 //! |---|---|---|
 //! | `instruction` | 缺席 | 用内置的那份指令段 |
-//! | `model` | 缺席 | 用**会话选定的** provider（= 没有"偏好"之前的行为） |
+//! | `model_adr` | 缺席 | 用**会话选定的** provider（= 没有"偏好"之前的行为） |
 //!
 //! 生成已搬到 `model.assist` 口债，执行体归 model 端口，本插件仍**不直连
 //! provider**。但「用哪个档」是能力方的知识：措辞知道要写得好，就在请求里带上
@@ -44,14 +44,14 @@ pub struct ComposeConfig {
     #[serde(default)]
     pub instruction: Option<String>,
 
-    /// 措辞用的**偏好 provider id**（`<根>/model/<id>`）。
+    /// 措辞偏好的模型配置完整地址（`<scheme>://model/<id>`）。
     ///
     /// 措辞是一次「写得好」的生成，本插件知道该用哪个档，就在 assist 请求里带上
-    /// 这个偏好——与 `classify.model` 同一形态（请求偏好 > 会话选定 >
+    /// 这个偏好——与 `classify.model_adr` 同一形态（请求偏好 > 会话选定 >
     /// 端口缺省）。缺席 / 空串 / 取不到该条目 ⇒ 回落**会话选定**的那一个，
     /// 降级而不失效。
     #[serde(default)]
-    pub model: Option<String>,
+    pub model_adr: Option<String>,
 }
 
 pub fn default_compose_enabled() -> bool {
@@ -63,7 +63,7 @@ impl Default for ComposeConfig {
         Self {
             compose_enabled: default_compose_enabled(),
             instruction: None,
-            model: None,
+            model_adr: None,
         }
     }
 }
@@ -74,9 +74,9 @@ impl ComposeConfig {
         non_empty(self.instruction.as_deref())
     }
 
-    /// 生效的偏好 provider id。空串与缺席同义（设置页清空得到的是 `""`）。
-    pub fn model_id(&self) -> Option<&str> {
-        non_empty(self.model.as_deref())
+    /// 生效的偏好模型配置地址。空串与缺席同义（设置页清空得到的是 `""`）。
+    pub fn model_adr(&self) -> Option<&str> {
+        non_empty(self.model_adr.as_deref())
     }
 }
 

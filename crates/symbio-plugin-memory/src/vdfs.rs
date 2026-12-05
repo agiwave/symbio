@@ -155,6 +155,7 @@ impl MemoryPlugin {
                         agent.write(text).await.map_err(VdfsError::invalid)?;
                         vdfs_notify_change(PLUGIN_ID_MEMORY, MEMORY_FILE);
                         respond(&vdfs_write::Response {
+                            adr: None,
                             name: None,
                             created: !existed,
                         })
@@ -172,6 +173,7 @@ impl MemoryPlugin {
                         ws.write(text).await.map_err(VdfsError::invalid)?;
                         vdfs_notify_change(PLUGIN_ID_MEMORY, WORKSPACE_FILE);
                         respond(&vdfs_write::Response {
+                            adr: None,
                             name: None,
                             created: !existed,
                         })

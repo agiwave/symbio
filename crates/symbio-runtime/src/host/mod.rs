@@ -20,7 +20,7 @@ use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 use symbio_platform::kernel::store::MemoryStore;
 use symbio_platform::sdk::capability::CAPABILITY_VISITOR;
-use symbio_platform::sdk::keys::{PROVIDER_ID, WORKDIR};
+use symbio_platform::sdk::keys::{MODEL_ADR, WORKDIR};
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_platform::sdk::plugin::TRAVERSE_AVAILABLE_TOOLS;
 use symbio_plugin_api::debt::{
@@ -102,10 +102,10 @@ impl Host {
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
         agent_adr: &str,
-        provider: Option<&str>,
+        model_adr: Option<&str>,
         sink: ExecEventSink,
     ) -> Result<DriveReport, String> {
-        let gathered = self.gather(base, agent_adr, provider).await?;
+        let gathered = self.gather(base, agent_adr, model_adr).await?;
         // 主体就是地址：主体格（`AGENT_PRINCIPAL`）里原样存着它。格缺席时取本次驱动
         // 的智能体地址（`AGENT_KEY` 的 `addr()`）——不解段、不拼 `agent/`，那两件事
         // 归 agent 域。
@@ -157,7 +157,7 @@ impl Host {
             executors: gathered.executors,
             sources: gathered.sources,
             agent_adr: agent_adr.to_string(),
-            provider: provider.map(str::to_string),
+            model_adr: model_adr.map(str::to_string),
             principal,
             handles,
         });
@@ -187,7 +187,7 @@ impl Host {
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
         agent_adr: &str,
-        provider: Option<&str>,
+        model_adr: Option<&str>,
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
@@ -205,8 +205,8 @@ impl Host {
             ctx.as_ref(),
             symbio_plugin_api::agent_home_of(base.as_ref()),
         );
-        if let Some(provider) = provider {
-            ctx.set(PROVIDER_ID, provider.to_string());
+        if let Some(model_adr) = model_adr {
+            ctx.set(MODEL_ADR, model_adr.to_string());
         }
         ctx.set(CAPABILITY_VISITOR, manager.clone());
         // base 可能带请求级执行绑定（例如 worker 的子会话启动口）；本次装配在同一
@@ -307,7 +307,7 @@ struct HostDriveSupport {
     executors: HashMap<String, Arc<dyn PortExecutor>>,
     sources: Vec<Arc<dyn DeclaredDebtSource>>,
     agent_adr: String,
-    provider: Option<String>,
+    model_adr: Option<String>,
     /// 本会话主体（**主体地址**，随债表请求下传）。
     principal: String,
     /// 交给执行体的不透明句柄束（宿主装配，环原样转交）。
@@ -417,7 +417,7 @@ impl DriveSupport for HostDriveSupport {
     fn rows(&self) -> Vec<DriveRow> {
         let request = DriveRequest {
             agent_adr: self.agent_adr.clone(),
-            provider: self.provider.clone(),
+            model_adr: self.model_adr.clone(),
             principal: self.principal.clone(),
         };
         // 一轮计划只刷新一次：这份快照同时喂给债表与随后的 `exists*`。

@@ -40,7 +40,7 @@ import {
   assertTranscriptInvariants,
   msgRoleOf,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { modelAdr, agentAdr, trimAddr } from '../helpers.mjs';
 
 /** 本用例的会话 id */
 const AID = 'e2e-t44';
@@ -102,16 +102,16 @@ export default defineCase(
       },
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 跑两轮成功对话（同一会话 ⇒ 同一份真源）──────────────────────────
-      const r1 = await runCli({ ...base, agent: AID, message: Q1 });
+      const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q1 });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 400)}）`);
-      const r2 = await runCli({ ...base, agent: AID, message: Q2 });
+      const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: Q2 });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 400)}）`);
 
-      const cli = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
+      const cli = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
 
@@ -197,7 +197,7 @@ export default defineCase(
         await waitFor(() => cli.out.code !== '', { what: 'CLI #1 退出' });
 
         const cli2 = startLongLivedCli({
-          ...base, agent: AID, gatewayPort: GATEWAY_PORT,
+          ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT,
         });
         try {
           await cli2.waitGatewayReady(20_000, 'CLI #2');

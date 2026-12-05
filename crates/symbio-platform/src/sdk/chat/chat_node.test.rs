@@ -301,7 +301,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     )
     .unwrap();
     assert_eq!(
-        m.principal.as_ref().map(|p| p.id.as_str()),
+        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
         Some(crate::sdk::authz::PRINCIPAL_USER),
         "人说的话归 person/local"
     );
@@ -319,7 +319,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
         Some(PrincipalKind::Tool)
     );
     assert_eq!(
-        m.principal.as_ref().map(|p| p.id.as_str()),
+        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
         Some(crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE),
         "工具结果归工具自己（地址由工具名合成）"
     );
@@ -330,7 +330,7 @@ fn message_of_node_folds_legacy_role_into_principal() {
     )
     .unwrap();
     assert_eq!(
-        m.principal.as_ref().map(|p| p.id.as_str()),
+        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
         Some(crate::sdk::authz::PRINCIPAL_MAIN),
         "其余归本机主智能体"
     );
@@ -340,15 +340,15 @@ fn message_of_node_folds_legacy_role_into_principal() {
             "m",
             serde_json::json!({
                 "role": "user",
-                "principal": {"kind": "agent", "id": "agent/sub-1"}
+                "principal": {"kind": "agent", "principal_adr": crate::vap_addr!("agent/sub-1")}
             }),
         ),
         String::new(),
     )
     .unwrap();
     assert_eq!(
-        m.principal.as_ref().map(|p| p.id.as_str()),
-        Some("agent/sub-1"),
+        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
+        Some(crate::vap_addr!("agent/sub-1")),
         "属性表带显式主体时原样认下"
     );
 }
@@ -464,7 +464,7 @@ fn derived_actions_from_shape_status_meta() {
     let user_failed = ChatNode {
         id: "u".into(),
         msg_type: Some(NodeKind::Body),
-        principal: Some(Principal::from_legacy(crate::sdk::keys::PRINCIPAL_USER)),
+        principal: Some(Principal::from_adr(crate::sdk::keys::PRINCIPAL_USER)),
         status: Some(NodeStatus::Failed),
         ..Default::default()
     }
@@ -517,7 +517,7 @@ fn the_principal_wins_when_both_identity_cells_disagree() {
     let node: ChatNode = serde_json::from_value(serde_json::json!({
         "id": "m-1",
         "role": "assistant",
-        "principal": { "kind": "tool", "id": crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE },
+        "principal": { "kind": "tool", "principal_adr": crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE },
     }))
     .expect("带两格的历史节点必须还能读进来");
     assert_eq!(

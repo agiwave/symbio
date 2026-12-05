@@ -53,9 +53,9 @@ use symbio_plugin_api::vocab::PORT_MODEL_ASSIST as ASSIST_PORT;
 pub(crate) struct ClassifyDebts {
     rule_shortcut: bool,
     system_prompt: String,
-    /// 本插件偏好的 provider id（配置的 `model`）；缺席 ⇒ 交给 `model.assist`
-    /// 回落会话选定（能力方知道该用什么档，就在请求里带偏好）。
-    provider: Option<String>,
+    /// 本插件偏好的模型配置地址（配置的 `model`）；缺席 ⇒ 交给 `model.assist`
+    /// 回落会话选定（能力方知道该用什么档，就在请求里带完整地址）。
+    model_adr: Option<String>,
 }
 
 impl DebtSource for ClassifyDebts {
@@ -126,7 +126,7 @@ impl DebtSource for ClassifyDebts {
                     json!({
                         "system": self.system_prompt,
                         "user": "",
-                        "provider": self.provider,
+                        "model_adr": self.model_adr,
                     }),
                 )
                 .when_id(ASK_KIND, ask_id),
@@ -180,7 +180,7 @@ pub(crate) fn classify_debt_rows(config: &ClassifyConfig) -> Vec<CapabilityRow> 
                 .prompt_override()
                 .unwrap_or(SYSTEM_PROMPT)
                 .to_string(),
-            provider: config.model_id().map(str::to_string),
+            model_adr: config.model_adr().map(str::to_string),
         }) as Arc<dyn DebtSource>,
     )]
 }

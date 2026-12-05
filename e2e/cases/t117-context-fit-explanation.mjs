@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 判据不读内存、不重算预算：只从真实 CLI 一轮留下的 WAL 终答载荷取 section_fit，
 // 核对保留/裁剪计数与被裁来源的 token 成本，并拒绝任何正文字段混入解释。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -42,8 +42,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '请验证裁剪解释',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(result.code, 0, `CLI 退出码（stderr: ${result.stderr.slice(0, 600)}）`);
 

@@ -34,15 +34,14 @@ pub trait IncomingMessages: Send + Sync {
     async fn next(&self) -> Option<String>;
 }
 
-/// 群聊轮的房间 id：只在本插件内部从轮次上下文传给 `chat_send` 工具，
-/// 不是跨插件的共享词汇——房间里已有地址，别的通道不需要这个键。
-pub(crate) struct ChatRoomIdKey;
+/// 群聊轮的完整房间地址：只在本插件内部从轮次上下文传给 `chat_send` 工具。
+pub(crate) struct ChatRoomAdrKey;
 
-impl SymbioKey for ChatRoomIdKey {
+impl SymbioKey for ChatRoomAdrKey {
     type Value = String;
 
     fn name(&self) -> &'static str {
-        "chat_room_id"
+        "chat_room_adr"
     }
 
     fn parse(&self, value: &str) -> Option<Self::Value> {
@@ -54,7 +53,28 @@ impl SymbioKey for ChatRoomIdKey {
     }
 }
 
-pub(crate) const CHAT_ROOM_ID: ChatRoomIdKey = ChatRoomIdKey;
+pub(crate) const CHAT_ROOM_ADR: ChatRoomAdrKey = ChatRoomAdrKey;
+
+/// 当前群聊轮次的成员地址（完整会话 VAP，只用于 chat 房间身份）。
+pub(crate) struct ChatMemberAdrKey;
+
+impl SymbioKey for ChatMemberAdrKey {
+    type Value = String;
+
+    fn name(&self) -> &'static str {
+        "chat_member_adr"
+    }
+
+    fn parse(&self, value: &str) -> Option<Self::Value> {
+        Some(value.to_string())
+    }
+
+    fn format(&self, value: &Self::Value) -> String {
+        value.clone()
+    }
+}
+
+pub(crate) const CHAT_MEMBER_ADR: ChatMemberAdrKey = ChatMemberAdrKey;
 
 const STAMP_KEY: &str = "stamp";
 const STAMP_ROLE: &str = "role";
@@ -224,9 +244,8 @@ impl WorkWriter {
 impl ExecTranscriptWriter for WorkWriter {
     async fn apply(&self, mut message: ChatNode) {
         if message.principal.is_none() {
-            message.principal = Some(symbio_plugin_api::principal::Principal::from_legacy(
-                &self.principal,
-            ));
+            message.principal =
+                symbio_plugin_api::principal::Principal::try_from_adr(&self.principal);
         }
         let key = message.id.clone();
         {
@@ -362,10 +381,13 @@ impl NodeSink for VdfsSink {
 
 /// 一轮执行的全部输入（与「写到哪儿」分开：落点由 [`NodeSink`] 决定）。
 pub struct RoundInput {
-    /// 作用域标识：群聊房间 id / 对话的智能体 id。用于幂等键与主体持有者。
+    /// 作用域标识：群聊 room_adr / 对话的智能体 id。用于幂等键与主体持有者。
     pub scope: String,
     pub agent_id: String,
-    pub principal: String,
+    /// 授权主体地址（会话 metadata.principal_adr，缺省主智能体）。
+    pub principal_adr: String,
+    /// 聊天成员地址（会话地址），不等于授权 persona。
+    pub member_adr: String,
     /// 本轮起点序号（判「这一轮对应哪条触发消息」）
     pub round_seq: u64,
     /// 系统提示（指令 + 历史上下文）
@@ -374,8 +396,8 @@ pub struct RoundInput {
     pub user_text: String,
     /// 起点节点：对话是用户那条消息，群聊是提示词快照。`None` = 不写起点。
     pub seed: Option<ChatNode>,
-    /// 群聊轮的房间 id（对话轮为 `None`）。轮内工具可据此识别「当前群聊」。
-    pub room_id: Option<String>,
+    /// 群聊轮的完整 room_adr（对话轮为 `None`）。轮内工具据此路由 chat action。
+    pub room_adr: Option<String>,
     /// 运行期间插入本轮的后续消息（群聊用；对话轮为 `None`）。
     pub incoming: Option<Arc<dyn IncomingMessages>>,
 }
@@ -388,19 +410,25 @@ pub async fn run_round(
     progress: mpsc::UnboundedSender<ProgressUpdate>,
 ) -> Result<String, String> {
     let RoundInput {
-        scope: room_id,
+        scope,
         agent_id,
-        principal,
+        principal_adr,
+        member_adr,
         round_seq,
         prompt,
         user_text,
         seed,
-        room_id: chat_room_id,
+        room_adr: chat_room_adr,
         incoming,
     } = input;
-    let principal = principal.as_str();
-    if let Some(room_id) = &chat_room_id {
-        ctx.set(CHAT_ROOM_ID, room_id.clone());
+    let principal_adr = principal_adr.as_str();
+    let member_adr = member_adr.as_str();
+    let agent_adr = crate::identity::agent_adr(&agent_id);
+    if symbio_plugin_api::principal::Principal::try_from_adr(principal_adr).is_none() {
+        return Err(format!("群聊轮次的主体地址非法：{principal_adr}"));
+    }
+    if let Some(room_adr) = &chat_room_adr {
+        ctx.set(CHAT_ROOM_ADR, room_adr.clone());
     }
     if ctx
         .get(WORKDIR)
@@ -440,9 +468,9 @@ pub async fn run_round(
         .iter()
         .map(|tool| (tool.name.clone(), tool.name.clone()))
         .collect();
-    let holder = format!("agent:{room_id}:{agent_id}:{round_seq}");
-    let _authority = PortExecContext::bind_authority(&holder, principal);
-    let writer = Arc::new(WorkWriter::new(sink, principal.into(), progress.clone()));
+    let holder = format!("agent:{scope}:{agent_id}:{round_seq}");
+    let _authority = PortExecContext::bind_authority(&holder, principal_adr);
+    let writer = Arc::new(WorkWriter::new(sink, member_adr.into(), progress.clone()));
     // 起点节点由调用方给：对话里它是「用户刚发的那条」，群聊里它是提示词快照。
     // 执行体不该自己造这条——它对「这一轮为什么跑」没有答案。
     if let Some(seed) = seed {
@@ -467,7 +495,7 @@ pub async fn run_round(
     });
     let abort = ExecAbortSignal::new();
     let mut incoming_count = 0u32;
-    let round_key = format!("{room_id}:{round_seq}");
+    let round_key = format!("{scope}:{round_seq}");
     let run = async {
         for step in 0..MAX_MODEL_ROUNDS {
             // 上一轮工作期间房间又来了消息：先插入上下文，再请求模型。
@@ -478,20 +506,26 @@ pub async fn run_round(
                 .execute(
                     PortExecContext {
                         abort: abort.clone(),
-                        idempotency_key: format!("agent:{room_id}:{agent_id}:{round_seq}:{step}"),
+                        idempotency_key: format!("agent:{scope}:{agent_id}:{round_seq}:{step}"),
                         sink: ExecEventSink::direct(writer.clone()),
                         emit: PortFactEmit::silent(),
-                        ctx: Some(exec_ctx(ctx, &router, principal, &holder)),
-                        subject: format!("{room_id}:{round_seq}"),
-                        principal: crate::identity::agent_adr(&holder),
+                        ctx: Some(exec_ctx(
+                            ctx,
+                            &router,
+                            principal_adr,
+                            member_adr,
+                            &agent_adr,
+                        )),
+                        subject: format!("{scope}:{round_seq}"),
+                        principal: principal_adr.to_string(),
                         origin: None,
                         scratch_dir: None,
                         reader: Some(facts.clone()),
-                        source: principal.into(),
+                        source: principal_adr.into(),
                     },
                     PortInput {
                         port: PORT_MODEL.into(),
-                        payload: json!({ "root_id": format!("{room_id}:{round_seq}:{step}"), "principal": principal }),
+                        payload: json!({ "root_id": format!("{scope}:{round_seq}:{step}"), "principal": principal_adr }),
                     },
                 )
                 .await;
@@ -542,11 +576,14 @@ pub async fn run_round(
                                     status: Some(NodeStatus::Completed),
                                     ..Default::default()
                                 },
-                                symbio_plugin_api::principal::Principal::from_legacy(principal),
+                                symbio_plugin_api::principal::Principal::new(
+                                    symbio_plugin_api::principal::PrincipalKind::Agent,
+                                    member_adr,
+                                ),
                             ))
                             .await;
                     }
-                    let tool_ctx = exec_ctx(ctx, &router, principal, &holder);
+                    let tool_ctx = exec_ctx(ctx, &router, principal_adr, member_adr, &agent_adr);
                     tool_ctx.set(symbio_plugin_api::TOOL_CALL_ID, call_id.clone());
                     let outcome = tool
                         .execute(
@@ -557,11 +594,11 @@ pub async fn run_round(
                                 emit: PortFactEmit::silent(),
                                 ctx: Some(tool_ctx),
                                 subject: call_id.clone(),
-                                principal: crate::identity::agent_adr(&holder),
+                                principal: principal_adr.to_string(),
                                 origin: None,
                                 scratch_dir: None,
                                 reader: Some(facts.clone()),
-                                source: principal.into(),
+                                source: principal_adr.into(),
                             },
                             PortInput {
                                 port: symbio_plugin_api::vocab::PORT_TOOL.into(),
@@ -631,7 +668,10 @@ pub async fn run_round(
                             status: Some(NodeStatus::Completed),
                             ..Default::default()
                         },
-                        symbio_plugin_api::principal::Principal::from_legacy(principal),
+                        symbio_plugin_api::principal::Principal::new(
+                            symbio_plugin_api::principal::PrincipalKind::Agent,
+                            member_adr,
+                        ),
                     ))
                     .await;
             }
@@ -678,7 +718,7 @@ async fn collect_incoming(
         principal: Some(
             symbio_plugin_api::principal::Principal::new(
                 symbio_plugin_api::principal::PrincipalKind::Person,
-                format!("chat/{round_key}"),
+                round_key.to_string(),
             )
             .with_title("群聊"),
         ),
@@ -705,18 +745,19 @@ fn attributed(node: ChatNode, principal: symbio_plugin_api::principal::Principal
 fn exec_ctx(
     ctx: &Arc<dyn PluginInvokeRequest>,
     router: &Arc<dyn Plugin>,
-    principal: &str,
-    holder: &str,
+    principal_adr: &str,
+    member_adr: &str,
+    agent_adr: &str,
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    // 发言者身份以**主体地址**进上下文（成员身份可能自带命名空间，如 `agents/assistant`，
-    // 原样承载）。跨插件不传裸 id，也不在别处把地址解回主体地址。
+    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是会话地址。
     call.set(
         symbio_plugin_api::AGENT_PRINCIPAL,
-        principal.trim().to_string(),
+        principal_adr.trim().to_string(),
     );
-    symbio_providers::attach_agent_identity(call.as_ref(), holder);
+    call.set(CHAT_MEMBER_ADR, member_adr.to_string());
+    symbio_providers::attach_agent_identity(call.as_ref(), agent_adr);
     call
 }
 

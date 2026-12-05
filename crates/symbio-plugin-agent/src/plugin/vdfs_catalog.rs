@@ -19,6 +19,56 @@ use symbio_plugin_api::plugin_error_as_vdfs;
 
 use symbio_plugin_api::vdfs_write;
 
+/// 会话根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是会话地址。
+fn is_message_targeted_action(action: &str) -> bool {
+    matches!(
+        action,
+        actions::TRUNCATE
+            | actions::EXPAND_SKELETON
+            | actions::SWITCH_BRANCH
+            | actions::RETRY_SUBTREE
+            | actions::RETRY_COMPACTION
+            | actions::ANSWER
+            | actions::APPROVE
+            | actions::REJECT
+            | actions::RETRY
+            | actions::SUPPLY
+    )
+}
+
+/// 从根动作的业务载荷取出目标消息，并把定位字段与原动作参数分离。
+///
+/// 线上通用动作信封把业务对象放在 `payload` 中；这里只在 owner 内部解释
+/// `message_id` / `target_id`，随后仍调用原消息域实现，不复制业务逻辑。
+fn take_message_target(
+    payload: Option<Value>,
+    action: &str,
+) -> VdfsResult<(String, Option<Value>)> {
+    let mut object = match payload {
+        Some(Value::Object(map)) => map,
+        Some(Value::Null) | None => serde_json::Map::new(),
+        Some(_) => {
+            return Err(VdfsError::invalid(format!(
+                "{action} 的会话根请求必须是 JSON 对象"
+            )))
+        }
+    };
+    let message_id = object
+        .remove("message_id")
+        .or_else(|| object.remove("target_id"))
+        .and_then(|value| value.as_str().map(str::to_string))
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| {
+            VdfsError::invalid(format!("{action} 缺少非空 message_id（或 target_id）"))
+        })?;
+    let payload = if object.is_empty() {
+        None
+    } else {
+        Some(Value::Object(object))
+    };
+    Ok((message_id, payload))
+}
+
 impl AgentPlugin {
     /// 挂载根：会话清单 / 根节点 / 新建（名字由 provider 生成）。
     pub(super) async fn root_at(
@@ -172,7 +222,22 @@ impl AgentPlugin {
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
-            VdfsOp::Action { action, .. } if action == actions::ABORT => {
+            VdfsOp::Action { action, payload } if action == actions::send::ACTION_KEY => {
+                let request: actions::send::Request = serde_json::from_value(
+                    payload.ok_or_else(|| VdfsError::invalid("agent.send 缺少请求正文"))?,
+                )
+                .map_err(|error| VdfsError::invalid(format!("agent.send 请求无效：{error}")))?;
+                let mut content = VdfsContent::text(request.text);
+                content.create = true;
+                self.inbox_at(ctx, path, id, None, VdfsOp::Write { content })
+                    .await?;
+                Ok(VdfsReply::Action(Outcome {
+                    ok: true,
+                    message: "消息已入队".to_string(),
+                    data: None,
+                }))
+            }
+            VdfsOp::Action { action, payload } if action == actions::ABORT => {
                 self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;
                 let ok = state.abort_current_turn().await;
@@ -185,6 +250,56 @@ impl AgentPlugin {
                     },
                     data: None,
                 }))
+            }
+            VdfsOp::Action { action, payload } if action == actions::CLEAR => {
+                self.inbox_at(ctx, path, id, None, VdfsOp::Action { action, payload })
+                    .await
+            }
+            VdfsOp::Action { action, payload } if action == actions::list_inbox::ACTION_KEY => {
+                let items = self.inbox_items(id).await;
+                let entries: Vec<Value> = items
+                    .iter()
+                    .map(|item| {
+                        let node = inbox_item_node(item);
+                        json!({
+                            "id": item.id,
+                            "label": node.description.unwrap_or_else(|| "待发送".to_string()),
+                        })
+                    })
+                    .collect();
+                Ok(VdfsReply::Action(Outcome {
+                    ok: true,
+                    message: format!("{} 条待消费消息", entries.len()),
+                    data: Some(json!(entries)),
+                }))
+            }
+            VdfsOp::Action { action, payload }
+                if is_message_targeted_action(&action)
+                    || action == actions::update_message::ACTION_KEY =>
+            {
+                let (mid, payload) = take_message_target(payload, &action)?;
+                if action == actions::update_message::ACTION_KEY {
+                    let patch = payload
+                        .as_ref()
+                        .and_then(|value| value.get("patch"))
+                        .cloned()
+                        .ok_or_else(|| VdfsError::invalid("agent.update_message 缺少 patch"))?;
+                    let content =
+                        VdfsContent::text(serde_json::to_string(&patch).map_err(|error| {
+                            VdfsError::invalid(format!("消息补丁序列化失败：{error}"))
+                        })?);
+                    return self
+                        .messages_at(ctx, path, id, Some(&mid), VdfsOp::Write { content })
+                        .await;
+                }
+                self.messages_at(
+                    ctx,
+                    path,
+                    id,
+                    Some(&mid),
+                    VdfsOp::Action { action, payload },
+                )
+                .await
             }
             _ => Err(VdfsError::NotImplemented),
         }
@@ -442,6 +557,7 @@ impl AgentPlugin {
                     .map_err(plugin_error_as_vdfs)?;
                 self.workdir_watches.ensure_watch(&workdir, id);
                 Ok(VdfsReply::Write(vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created: false,
                 }))

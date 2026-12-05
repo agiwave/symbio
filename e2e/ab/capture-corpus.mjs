@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -62,8 +62,8 @@ try {
   const r = runCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    provider: PROVIDER_ID,
-    agent: AID,
+    modelAdr: modelAdr(PROVIDER_ID),
+    agentAdr: agentAdr(AID),
     stdinText: `${CAPTURE_PROMPT}\n`,
   });
   assert(r.code === 0, `CLI 退出码非 0（stderr: ${r.stderr.slice(0, 600)}）`);

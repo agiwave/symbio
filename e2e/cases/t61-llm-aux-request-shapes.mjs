@@ -22,7 +22,7 @@ import './_selfrun.mjs';
 // 指令标记；主线 = 带工具面。顺序会随对话面调优变，结构特征不会——认错了
 // 对象，后面全判错。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -80,8 +80,8 @@ export default defineCase(
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: 'e2e-t61',
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t61'),
         stdinText: `${U_WORK}\n${U_DIRECT}\n`,
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 600)}）`);

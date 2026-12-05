@@ -1,16 +1,19 @@
 use super::*;
 
-fn request(provider: Option<&str>) -> DriveRequest {
+fn request(model_adr: Option<&str>) -> DriveRequest {
     DriveRequest {
         agent_adr: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s"),
-        provider: provider.map(str::to_string),
+        model_adr: model_adr.map(str::to_string),
         principal: symbio_plugin_api::PRINCIPAL_MAIN.into(),
     }
 }
 
 #[test]
 fn no_user_input_means_no_model_debt() {
-    let rows = ModelDebts.rows(&request(Some("p")), &DebtFacts::default());
+    let rows = ModelDebts.rows(
+        &request(Some(symbio_platform::vap_addr!("model/p"))),
+        &DebtFacts::default(),
+    );
     assert!(rows.is_empty(), "没有输入事实就没有可派的债");
 }
 
@@ -19,7 +22,10 @@ fn user_turn_debt_derives_its_identity_from_the_input_fact() {
     let mut facts = DebtFacts::default();
     facts.note_fact(EVENT_USER_MESSAGE, "u-1");
 
-    let rows = ModelDebts.rows(&request(Some("p")), &facts);
+    let rows = ModelDebts.rows(
+        &request(Some(symbio_platform::vap_addr!("model/p"))),
+        &facts,
+    );
     assert_eq!(rows.len(), 1, "没有工具产物时只有用户输入那一行");
 
     let reply = &rows[0];
@@ -35,7 +41,10 @@ fn user_turn_debt_derives_its_identity_from_the_input_fact() {
         })
     );
     assert_eq!(reply.payload["root_id"], "u-1");
-    assert_eq!(reply.payload["provider"], "p");
+    assert_eq!(
+        reply.payload["model_adr"],
+        symbio_platform::vap_addr!("model/p")
+    );
     assert_eq!(
         reply.payload["principal"],
         symbio_plugin_api::PRINCIPAL_MAIN,

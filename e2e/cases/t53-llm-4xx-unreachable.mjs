@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 用户视角判据：这一轮得到**可见的失败**并当场收敛（不悬挂、不假成功）；
 // 服务恢复后的正常轮照常工作。断言只走用户可见出口。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -63,18 +63,18 @@ export default defineCase('T53 LLM 不可用：401 错误态与起点不可达�
   let api = null;
   try {
     // ① 401：不可重试的错误态——立刻给用户可见的失败。
-    const r401 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '凭证测试', provider: PROVIDER_ID, agent: 'e2e-t53', timeoutMs: 60_000 });
+    const r401 = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '凭证测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t53'), timeoutMs: 60_000 });
     assert(r401.code !== 0, `401 轮应失败退出（实际 code=${r401.code}）`);
     assert(/401|凭证|密钥|API|错误|失败/i.test(r401.stderr), `401 失败应可见（stderr 头部: ${r401.stderr.slice(0, 300)}）`);
 
     // ② 起点不可达：连接级失败——同样可见并收敛。
-    const rDead = await runCli({ homedir: hdDead.homedir, workdir: hdDead.workdir, message: '起点不可达测试', provider: PROVIDER_ID, agent: 'e2e-t53-dead', timeoutMs: 60_000 });
+    const rDead = await runCli({ homedir: hdDead.homedir, workdir: hdDead.workdir, message: '起点不可达测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t53-dead'), timeoutMs: 60_000 });
     assert(rDead.code !== 0, `不可达轮应失败退出（实际 code=${rDead.code}）`);
     assert(/错误|失败|error|connect|拒绝|不可达/i.test(rDead.stderr), `连接失败应可见（stderr 头部: ${rDead.stderr.slice(0, 300)}）`);
 
     // ③ 收敛：两个失败轮之后，转写里没有停在 streaming/pending 的节点。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t53', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t53'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t53');
     assertTranscriptInvariants(msgs, 'T53');
@@ -88,10 +88,10 @@ export default defineCase('T53 LLM 不可用：401 错误态与起点不可达�
     // 单写者语义下读回进程先退场，避免它与恢复轮争同一会话的 WAL 写令牌。
     api.stop();
     api = null;
-    const rOk = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '恢复测试', provider: PROVIDER_ID, agent: 'e2e-t53', timeoutMs: 90_000 });
+    const rOk = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '恢复测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t53'), timeoutMs: 90_000 });
     assert(rOk.code === 0, `恢复轮应正常完成（code=${rOk.code}, stderr: ${rOk.stderr.slice(0, 300)}）`);
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t53', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t53'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const texts = (await readAgentMessages(api, 'e2e-t53') ?? []).map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
     assert(texts.includes('服务恢复后的正常回答'), '恢复轮回复应在转写里');

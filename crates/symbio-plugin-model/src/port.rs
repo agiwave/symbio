@@ -88,9 +88,9 @@ impl PortProvider for ModelPort {
 /// 从事实读面取——载荷不装载它们（`D` 陈述的执行体自解释）。
 #[derive(Debug, serde::Deserialize)]
 struct RoundTripRequest {
-    /// 首选 provider id；不在目录 ⇒ 落回当次生效者（与 `llm_round_trip` 同一条规则）。
+    /// 首选模型配置地址；不在目录 ⇒ 落回当次生效者（与内部问答同一规则）。
     #[serde(default)]
-    provider: Option<String>,
+    model_adr: Option<String>,
     #[serde(default)]
     root_id: String,
     /// 记账与装配用的容器事实：`response` 载荷的 `root_id` / `principal`、
@@ -570,8 +570,9 @@ impl PortExecutor for ModelExecutor {
             .unwrap_or_default();
         let (system_prompt, tools, messages, round, tool_aliases) = round_input(&facts, &events);
         let provider = request
-            .provider
+            .model_adr
             .as_deref()
+            .and_then(crate::plugin::config_id_of)
             .and_then(|id| self.catalog.iter().find(|p| p.provider_id() == id))
             .unwrap_or(&self.active);
         // 请求构造归执行体（ 裁决一 /  裁决二）：环交进的是**值**

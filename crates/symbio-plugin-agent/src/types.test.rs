@@ -13,15 +13,15 @@ fn principal_for(
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
         symbio_platform::kernel::chat::chat_node::NodeRole::User => {
-            Principal::from_legacy(symbio_plugin_api::PRINCIPAL_USER)
+            Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER)
         }
         symbio_platform::kernel::chat::chat_node::NodeRole::Assistant => {
-            Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN)
+            Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN)
         }
-        symbio_platform::kernel::chat::chat_node::NodeRole::Tool => {
-            Principal::from_legacy("legacy/unknown")
-        }
-        symbio_platform::kernel::chat::chat_node::NodeRole::System => Principal::from_legacy(
+        symbio_platform::kernel::chat::chat_node::NodeRole::Tool => Principal::from_adr(
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "legacy/unknown"),
+        ),
+        symbio_platform::kernel::chat::chat_node::NodeRole::System => Principal::from_adr(
             symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "system/local"),
         ),
     }
@@ -44,7 +44,7 @@ fn derive_title_uses_agent_name_and_short_id_not_content() {
     assert_eq!(derive_agent_title(&s), "智能体 · sess-1");
 
     // 绑定了具体智能体时用它的名字；地址形式只取末段
-    s.metadata = json!({ "agent_id": "agent/fullstack-dev" });
+    s.metadata = json!({ "principal_adr": crate::identity::agent_adr("fullstack-dev") });
     assert_eq!(derive_agent_title(&s), "fullstack-dev · sess-1");
 
     // 名字与短码都不从消息来：换掉整段对话，标题不变
@@ -55,7 +55,7 @@ fn derive_title_uses_agent_name_and_short_id_not_content() {
 #[test]
 fn derive_title_handles_blank_binding_and_empty_id() {
     let mut s = Agent::new("s");
-    s.metadata = json!({ "agent_id": "  " });
+    s.metadata = json!({ "principal_adr": "  " });
     assert_eq!(derive_agent_title(&s), "智能体 · s");
 
     let blank = Agent::new("");
@@ -131,13 +131,14 @@ fn summary_skips_textless_assistant_messages() {
 #[test]
 fn merge_metadata_is_shallow_and_keeps_untouched_keys() {
     let mut s = Agent::new("s1");
-    s.metadata = json!({ "workdir": "/a", "agent_id": "x" });
+    let principal_adr = crate::identity::agent_adr("x");
+    s.metadata = json!({ "workdir": "/a", "principal_adr": principal_adr });
 
     s.merge_metadata_object(&json!({ "metadata": { "workdir": "/b" } }));
 
     // 提到的键被覆盖，没提到的键**保持不变**（这正是"浅合并"的全部含义）
     assert_eq!(s.metadata["workdir"], json!("/b"));
-    assert_eq!(s.metadata["agent_id"], json!("x"));
+    assert_eq!(s.metadata["principal_adr"], json!(principal_adr));
 }
 
 #[test]

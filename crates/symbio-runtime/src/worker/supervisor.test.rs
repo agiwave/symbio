@@ -20,7 +20,7 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
         json!({
             "id": id,
             "agent_adr": agent_addr_of(id),
-            "metadata": { "parent_agent_id": parent }
+            "metadata": { "parent_agent_adr": parent.map(agent_addr_of) }
         })
         .to_string(),
     )
@@ -52,7 +52,7 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
     let agents = temp.path().join("agent");
     let parent_dir = agents.join("parent");
     write_agent(&parent_dir, "parent", None);
-    // 子会话物理上存放在另一父会话的 agents/ 子目录里——归属即布局。
+    // 即使物理上嵌在另一父目录，归属仍只由显式 parent_agent_adr 决定。
     write_agent(
         &agents.join("stranger").join("agents").join("child"),
         "child",

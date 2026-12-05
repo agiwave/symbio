@@ -25,7 +25,7 @@
 //! 10. **读侧闸一条判据**：属主恒放行 ∨ 矩阵判定，两处消费方（stats
 //!     整列闸、召回逐条预过滤）共用同一个写法；
 //! 11. **主体就是地址**：没有「主体名」这一层，也没有「裸 slug → 主体」的派生；
-//!     旧串只经 `from_legacy` 做一次形态归一。
+//!     消费方原样使用完整 `principal_adr`。
 
 use super::*;
 use crate::sdk::governance::Capability;

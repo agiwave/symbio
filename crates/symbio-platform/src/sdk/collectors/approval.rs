@@ -17,7 +17,7 @@ use crate::sdk::capability::port::{
 };
 use crate::sdk::capability::{ApprovalGrant, ApprovalGrants, PolicyBinding};
 use crate::sdk::collectors::approval_policy::{approval_policy_of, ApprovalEvaluation};
-use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_KEY, TOOL_CALL_ID};
+use crate::sdk::keys::{APPROVAL_GRANTS, MODE, RISK_LEVEL, SANDBOX_ADR, TOOL_CALL_ID};
 use crate::sdk::sandbox::{sandbox_of, SandboxFact};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -210,6 +210,7 @@ fn approval_gate_inner(
     let mut threshold = threshold_from_ctx(ctx);
     let mut mode = ctx.get(MODE).unwrap_or_default();
     let mut profile_version = 0;
+    let mut sandbox_adr = None;
 
     // 沙箱裁决是一次原子快照读取：不再分别问 permits / risk_of，也不把装配期写进
     // ctx 的旧 MODE / RISK_LEVEL 与新裁决混用。规则风险只能抬高工具风险，不能调低。
@@ -242,7 +243,8 @@ fn approval_gate_inner(
             mode = value;
         }
         profile_version = decision.profile_version;
-    } else if ctx.get(SANDBOX_KEY).is_some() {
+        sandbox_adr = decision.sandbox_adr;
+    } else if ctx.get(SANDBOX_ADR).is_some() {
         return Some(json!({
             "error": format!("沙箱未放行工具 {} 的本次调用：已选择沙箱但沙箱句柄不可用", meta.name),
             "success": false,
@@ -256,12 +258,17 @@ fn approval_gate_inner(
     // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
     // 不从会话地址解段——那段怎么排是 agent 域的内部规则。
     let principal = principal_in(ctx.as_ref());
-    let policy_binding = (profile_version > 0).then(|| {
-        PolicyBinding::new(
-            ctx.get(SANDBOX_KEY).unwrap_or_else(|| "legacy".to_string()),
-            profile_version,
-        )
-    });
+    // 未显式选择档案时沿用“不启用档案策略”的既有路径：没有地址就没有档案绑定，
+    // 不伪造 `legacy`。显式档案的裁决一定携带 owner 生产的 `sandbox_adr`。
+    let policy_binding = match (
+        sandbox_adr.or_else(|| ctx.get(SANDBOX_ADR)),
+        profile_version,
+    ) {
+        (Some(sandbox_adr), version) if version > 0 => {
+            Some(PolicyBinding::new(sandbox_adr, version))
+        }
+        _ => None,
+    };
     let is_approved = ApprovalGrant::take(
         ctx.as_ref(),
         &call_id,
@@ -430,7 +437,7 @@ fn confirm_prompt_payload_from_evaluation(
     }
     if let Some(binding) = binding {
         prompt["policy"] = json!({
-            "profile_id": binding.profile_id(),
+            "sandbox_adr": binding.sandbox_adr(),
             "revision": binding.revision(),
         });
     }
@@ -547,7 +554,7 @@ impl PortExecutor for GatedExecutor {
                 &input.payload,
                 self.approval.as_ref(),
             )
-        } else if request.get(SANDBOX_KEY).is_some() || sandbox_of(request.as_ref()).is_some() {
+        } else if request.get(SANDBOX_ADR).is_some() || sandbox_of(request.as_ref()).is_some() {
             match &self.facts {
                 Some(FactSource::Sync(facts)) => approval_gate_with_facts(
                     &request,

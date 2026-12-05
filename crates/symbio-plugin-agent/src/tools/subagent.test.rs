@@ -38,7 +38,7 @@ async fn agent_run_facts_include_target_agent_and_effective_workdir() {
 
     let facts = AgentRunCapability::intent_facts(
         &json!({
-            "agent_id": "child-agent",
+            "agent_adr": crate::identity::agent_adr("child-agent"),
             "working_dir": "/workspace\\child",
             "prompt": "读取 /etc/passwd",
         }),
@@ -50,7 +50,7 @@ async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     assert_eq!(
         facts,
         vec![
-            SandboxFact::new("agent_id", "child-agent"),
+            SandboxFact::new("principal_adr", crate::identity::agent_adr("child-agent"),),
             SandboxFact::new("vdfs_path", "/workspace/child"),
         ]
     );
@@ -61,7 +61,7 @@ async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     assert_eq!(
         inherited,
         vec![
-            SandboxFact::new("agent_id", "current-agent"),
+            SandboxFact::new("principal_adr", crate::identity::agent_adr("current-agent"),),
             SandboxFact::new("vdfs_path", "/workspace/current"),
         ]
     );
@@ -98,7 +98,7 @@ fn worker_request_metadata_preserves_source_principal_across_the_wire() {
 async fn continuation_facts_fail_closed_without_authoritative_agent_view() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     let error = AgentRunCapability::intent_facts(
-        &json!({ "child_agent_id": "child-1", "working_dir": "/allowed" }),
+        &json!({ "child_agent_adr": crate::identity::agent_adr("child-1"), "working_dir": "/allowed" }),
         &ctx,
         None,
     )
@@ -119,10 +119,12 @@ fn continuation_cannot_replace_the_stored_workdir() {
 
 #[test]
 fn continuation_cannot_replace_the_stored_agent() {
-    assert!(ensure_continuation_agent(None, Some("stored-agent")).is_ok());
-    assert!(ensure_continuation_agent(Some("stored-agent"), Some("stored-agent")).is_ok());
-    assert!(ensure_continuation_agent(Some("other-agent"), Some("stored-agent")).is_err());
-    assert!(ensure_continuation_agent(Some("other-agent"), None).is_err());
+    let stored = crate::identity::agent_adr("stored-agent");
+    let other = crate::identity::agent_adr("other-agent");
+    assert!(ensure_continuation_agent(None, Some(&stored)).is_ok());
+    assert!(ensure_continuation_agent(Some(&stored), Some(&stored)).is_ok());
+    assert!(ensure_continuation_agent(Some(&other), Some(&stored)).is_err());
+    assert!(ensure_continuation_agent(Some(&other), None).is_err());
 }
 
 /// 容器替身的可观测状态：stat 收到的地址留在 `seen_path` 上供测试断言。
@@ -173,8 +175,8 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
     node.attributes.insert(
         "metadata".into(),
         json!({
-            "parent_agent_id": "parent-1",
-            "agent_id": "stored-agent",
+            "parent_agent_adr": crate::identity::agent_adr("parent-1"),
+            "principal_adr": crate::identity::agent_adr("stored-agent"),
             "workdir": "/workspace\\stored-child"
         }),
     );
@@ -190,7 +192,7 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
     ctx.set(WORKDIR, "/workspace/parent".to_string());
 
     let facts = AgentRunCapability::intent_facts(
-        &json!({ "child_agent_id": "child-1", "working_dir": "/wrong" }),
+        &json!({ "child_agent_adr": crate::identity::agent_adr("child-1"), "working_dir": "/wrong" }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
@@ -200,9 +202,9 @@ async fn continuation_facts_read_the_target_agents_stored_workdir() {
     assert_eq!(
         facts,
         vec![
-            SandboxFact::new("agent_id", "stored-agent"),
+            SandboxFact::new("principal_adr", crate::identity::agent_adr("stored-agent"),),
             SandboxFact::new("vdfs_path", "/workspace/stored-child"),
-            SandboxFact::new("child_agent_id", "child-1"),
+            SandboxFact::new("child_agent_adr", crate::identity::agent_adr("child-1"),),
         ]
     );
     assert_eq!(
@@ -218,8 +220,8 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
     node.attributes.insert(
         "metadata".into(),
         json!({
-            "parent_agent_id": "parent-1",
-            "agent_id": "restricted-agent",
+            "parent_agent_adr": crate::identity::agent_adr("parent-1"),
+            "principal_adr": crate::identity::agent_adr("restricted-agent"),
             "workdir": "/workspace/child"
         }),
     );
@@ -234,14 +236,17 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
     symbio_providers::attach_agent_identity(ctx.as_ref(), &crate::identity::agent_adr("parent-1"));
 
     let error = AgentRunCapability::intent_facts(
-        &json!({ "child_agent_id": "child-1", "agent_id": "allowed-agent" }),
+        &json!({
+            "child_agent_adr": crate::identity::agent_adr("child-1"),
+            "agent_adr": crate::identity::agent_adr("allowed-agent")
+        }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
     .await
     .unwrap_err();
 
-    assert!(error.contains("不能更改 agent_id"), "{error}");
+    assert!(error.contains("不能更改 agent_adr"), "{error}");
 }
 
 #[tokio::test]
@@ -250,7 +255,7 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
     node.attributes.insert("message_count".into(), json!(2));
     node.attributes.insert(
         "metadata".into(),
-        json!({ "parent_agent_id": "other-parent", "workdir": "/workspace/child" }),
+        json!({ "parent_agent_adr": crate::identity::agent_adr("other-parent"), "workdir": "/workspace/child" }),
     );
     let fixture = Arc::new(StoredWorkdirFixture {
         node,
@@ -263,7 +268,7 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
     symbio_providers::attach_agent_identity(ctx.as_ref(), &crate::identity::agent_adr("parent-1"));
 
     let error = AgentRunCapability::intent_facts(
-        &json!({ "child_agent_id": "child-1" }),
+        &json!({ "child_agent_adr": crate::identity::agent_adr("child-1") }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
     )
@@ -364,7 +369,11 @@ fn only_message_item_addresses_are_relayed() {
 /// 用户会看到一张回答过的卡。
 #[test]
 fn waiting_interaction_bubbles_as_a_resume_payload() {
-    let mut card = principal_frame("m-7", PrincipalKind::Tool, "shell");
+    let mut card = principal_frame(
+        "m-7",
+        PrincipalKind::Tool,
+        symbio_platform::vap_addr!("legacy/shell"),
+    );
     card.msg_type = Some(NodeKind::Interaction);
     card.status = Some(NodeStatus::WaitingUserAction);
     card.meta = Some(json!({ "failure_kind": "needs_interaction" }));
@@ -384,10 +393,16 @@ fn waiting_interaction_bubbles_as_a_resume_payload() {
         symbio_plugin_api::failure_kind::NEEDS_INTERACTION,
         "子会话给的 kind 原样带上（前端按它分审批 UI 与提问 UI）"
     );
-    // 续跑参数是**本工具**的：agent_id / child_agent_id / target_id 三样缺一不可 resume。
+    // 续跑参数是**本工具**的：agent_adr / child_agent_adr / target_id。
     assert_eq!(prompt["tool_name"], json!("agent_run"));
-    assert_eq!(prompt["args"]["agent_id"], json!("researcher"));
-    assert_eq!(prompt["args"]["child_agent_id"], json!("child-1"));
+    assert_eq!(
+        prompt["args"]["agent_adr"],
+        json!(crate::identity::agent_adr("researcher"))
+    );
+    assert_eq!(
+        prompt["args"]["child_agent_adr"],
+        json!(crate::identity::agent_adr("child-1"))
+    );
     assert_eq!(prompt["args"]["target_id"], json!("m-7"));
 }
 
@@ -431,9 +446,9 @@ fn ordinary_frames_do_not_bubble() {
         symbio_plugin_api::failure_kind::NEEDS_APPROVAL
     );
     assert_eq!(
-        prompt["args"]["agent_id"],
+        prompt["args"]["agent_adr"],
         Value::Null,
-        "委托时可无 agent_id"
+        "委托时可无 agent_adr"
     );
     assert_eq!(text, "", "没有累积正文就是空串，不是 null");
 }
@@ -478,7 +493,11 @@ fn removal_and_user_frames_take_their_own_paths() {
     // 旧格为空、族由主体承载 ⇒ 折出来的 `User` 同样不透传（漏这一条等于按 `role` 格过滤）。
     assert!(
         matches!(
-            message_fate(&principal_frame("m-5", PrincipalKind::Person, "dynote365")),
+            message_fate(&principal_frame(
+                "m-5",
+                PrincipalKind::Person,
+                symbio_platform::vap_addr!("person/dynote365")
+            )),
             MessageFate::Withheld
         ),
         "过滤走 node_role() 这条唯一读入口，不走残留的 role 格"
@@ -491,7 +510,7 @@ fn removal_and_user_frames_take_their_own_paths() {
 #[test]
 fn resume_action_ignores_model_approved_and_requires_collector_marker() {
     let ctx = PluginSimpleRequest::from_parts(
-        json!({"agent_id": "child-1", "target_id": "card-1", "approved": true}),
+        json!({"child_agent_adr": crate::identity::agent_adr("child-1"), "target_id": "card-1", "approved": true}),
         None,
     );
     assert!(
@@ -537,7 +556,10 @@ fn relay_anchor_falls_back_to_wire_id() {
 #[test]
 fn relabel_anchors_top_level_assistant_as_tool_response() {
     let mut node = legacy_frame("m-1", NodeRole::Assistant);
-    node.principal = Some(Principal::new(PrincipalKind::Agent, "sub-agent"));
+    node.principal = Some(Principal::new(
+        PrincipalKind::Agent,
+        symbio_platform::vap_addr!("agent/sub-agent"),
+    ));
     node.content = Some(MessageContent::Text("跑完了".into()));
     relabel_for_parent(&mut node, "call-9", &HashSet::new());
     assert_eq!(
@@ -553,7 +575,7 @@ fn relabel_anchors_top_level_assistant_as_tool_response() {
     let principal = node.principal.expect("主体就是身份的那一份写");
     assert_eq!(principal.kind, PrincipalKind::Tool);
     assert_eq!(
-        principal.id,
+        principal.principal_adr,
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/run"),
         "族归工具自己（`agent_run` 的合成地址），否则读侧可见域判据当它是子 agent 的第三方私有"
     );
@@ -572,7 +594,11 @@ fn relabel_anchors_top_level_assistant_as_tool_response() {
 /// 改写后 `role` 格仍是空，而折叠结果已经是 `Tool`。
 #[test]
 fn relabel_writes_only_the_principal_and_folds_to_tool() {
-    let mut folded = principal_frame("m-2", PrincipalKind::Agent, "sub-agent");
+    let mut folded = principal_frame(
+        "m-2",
+        PrincipalKind::Agent,
+        symbio_platform::vap_addr!("agent/sub-agent"),
+    );
     assert_eq!(
         folded.node_role(),
         Some(NodeRole::Assistant),

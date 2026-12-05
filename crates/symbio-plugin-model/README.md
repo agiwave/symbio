@@ -28,10 +28,10 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 
 - provider 配置与 CRUD 位于 `<根>/model`；provider 明细是资源，默认 provider 在 `PLUGIN.yml`。
 - `ModelProvider` 是插件私有执行契约，`BoundProvider` 是其唯一实现，不向其它插件公开为第二套模型协议。
-- 会话生效 provider 按“会话选定 > 默认 provider > 首个启用 provider”解析。
-- `PLUGIN.yml/default_provider_id` 只保存显式默认指针；失效时不停改磁盘指针，而是由启用项
+- 会话生效配置按“`model_adr` 选择 > 默认配置 > 首个启用配置”解析；公共请求、会话 metadata 和选项值只传完整 `model_adr`，解析只发生在 model owner 内。
+- `PLUGIN.yml/default_provider_id` 是 owner 内部的显式默认条目键，不跨插件；失效时不停改磁盘指针，而是由启用项
   按 id 排序计算有效默认。因此停用、删除或重建同一 id 后，运行期与重启后的有效默认一致。
-- 单次请求偏好按“有效偏好 > 本次会话生效者”解析；空值、未知 id 或停用 provider 回落到会话生效者。
+- 单次请求偏好按“有效 `model_adr` > 本次会话生效者”解析；空值、未知地址或停用配置回落到会话生效者。
 - 没有有效 provider 时不登记模型端口或能力，调用点响亮失败，不猜测替代模型。
 
 ## Provider 配置写入

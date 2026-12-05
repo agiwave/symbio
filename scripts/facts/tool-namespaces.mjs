@@ -19,8 +19,9 @@
  * 不写 `tool_namespace:` 的插件，其工具一律落 `legacy/<name>`，这是一个
  * **看得见**的缺省（地址里就带着 `legacy`），不是静默失效。
  *
- * `mcp` / `agent` / `legacy` 三个合成命名空间不在这里：它们不是部署事实，
- * 是工具名拼接规则的产物（`mcp__server__tool` 与 `agent_xxx`），住 `principal.rs`。
+ * `mcp` / `legacy` 两个合成命名空间不是部署事实，是工具名拼接规则的产物
+ * （`mcp__server__tool` 与兜底段）；它们作为**合成词表**与部署事实同批生成，避免
+ * `kernel` 里再写一份字面量。`agent` 由族推断的兜底分支覆盖，不在词表里。
  */
 // @gate test
 
@@ -35,8 +36,8 @@ const HEADER = `//! 工具主体的命名空间集合 —— **由 \`scripts/fac
 //! 事实源：各插件自己目录里的 \`PLUGIN.yml\` 的 \`tool_namespace:\` 行。
 //! 加一个带工具的插件 = 在**自己目录**里写一行；\`kernel\` 的匹配分支不动。
 //!
-//! 不在这里的三个命名空间：\`mcp\` / \`agent\` / \`legacy\`——它们是工具名拼接规则的
-//! 产物（\`mcp__server__tool\`、\`agent_xxx\`、兜底段），不是部署事实，住 \`principal.rs\`。`;
+//! 不在部署事实里的两个合成命名空间：\`mcp\` / \`legacy\`——它们是工具名拼接规则的
+//! 产物（\`mcp__server__tool\`、兜底段），由下方 \`SYNTHETIC_TOOL_NAMESPACES\` 一并生成。`;
 
 const NS_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -73,6 +74,10 @@ export function render(decls) {
   L.push("/// 工具主体的命名空间：`<ns>_<tool>` 合成为 `<ns>/<tool>`（授权表按这个地址判）。");
   L.push("#[rustfmt::skip]");
   L.push(`pub const TOOL_NAMESPACES: &[&str] = &[${names.map((n) => `"${n}"`).join(", ")}];`);
+  L.push("");
+  L.push("/// 工具名拼接规则合成的命名空间：`mcp__server__tool` 与兜底段（不是部署事实）。");
+  L.push("#[rustfmt::skip]");
+  L.push('pub const SYNTHETIC_TOOL_NAMESPACES: &[&str] = &["mcp", "legacy"];');
   return `${L.join("\n")}\n`;
 }
 

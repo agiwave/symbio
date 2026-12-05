@@ -12,8 +12,8 @@ pub const ACTION_KEY: &str = "chat.room_deleted";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Request {
-    /// 事件发生的群聊房间 id
-    pub room_id: String,
+    /// 被删除房间的完整地址；接收方原样保存和清理自己的关联状态。
+    pub room_adr: String,
 }
 
 impl ActionRequest for Request {

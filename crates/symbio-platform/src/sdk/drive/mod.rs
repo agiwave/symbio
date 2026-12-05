@@ -59,19 +59,19 @@ pub struct DriveTarget {
     /// 据此设 `AGENT_PRINCIPAL`——全链路只有这一处设它，其余执行体只读不解析。
     /// `None` = 取不到（拒绝回落主体）。
     pub agent_principal: Option<String>,
-    /// 会话选定的沙箱：**沙箱地址**（`<scheme>://sandbox/<名>`），不是裸 id。
+    /// 会话选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址）。
     ///
     /// 与 `workdir` / `agent_adr` 同一来源、同一理由：`append` 不携带运行选项，由写口
-    /// 在打开会话事实源时从 metadata 取来并转成地址；`drive_on_new_fact` 挂进本轮 ctx
-    /// （`SANDBOX_KEY`），沙箱句柄从地址段解析出审批参数**覆盖** `MODE` / `RISK_LEVEL`。
-    pub sandbox_key: Option<String>,
+    /// 在打开会话事实源时从 metadata 原样取来；`drive_on_new_fact` 挂进本轮 ctx，
+    /// sandbox owner 从地址解释档案并投影审批策略。
+    pub sandbox_adr: Option<String>,
     /// 存量兼容的审批回退值：无沙箱 / 沙箱未配该项时，`drive_on_new_fact` 用它写
     /// `MODE` / `RISK_LEVEL`。选项栏已不再让用户选这两项。
     pub mode: String,
     /// 存量兼容的阈值回退值（见 `mode`）。
     pub risk_level: String,
-    /// 显式指定的 provider；`None` = 由模型侧选默认（本契约不猜）。
-    pub provider_id: Option<String>,
+    /// 显式指定的模型配置地址；`None` = 由 model owner 选默认（本契约不猜）。
+    pub model_adr: Option<String>,
     /// 本轮入站来源主体：请求 `metadata.source_principal` 声明的数据，
     /// 由开轮写方从收件箱条目发布、事实源随目标带过来。`None` = 本机用户发起。
     pub source_principal: Option<String>,

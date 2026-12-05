@@ -17,7 +17,7 @@ import './_selfrun.mjs';
 // 「启用时出现」不是多余的：只验停用侧的话，工具面整体为空也会绿——那证明不了
 // 读数是装配位造成的。两侧成对取，才是「接入 ⇒ 有能力 / 不接入 ⇒ 无能力」。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -55,8 +55,8 @@ async function toolNamesFor({ localEnabled, agentTag }) {
       homedir: hd.homedir,
       workdir: hd.workdir,
       message: '你好',
-      provider: PROVIDER_ID,
-      agent: agentTag,
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr(agentTag),
     });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
     assert(

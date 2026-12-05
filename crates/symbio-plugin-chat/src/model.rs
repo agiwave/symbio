@@ -4,7 +4,7 @@ pub use crate::actions::ImageUpload;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PrincipalRef {
-    pub id: String,
+    pub principal_adr: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,7 +83,9 @@ pub struct Progress {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Room {
-    pub id: String,
+    /// chat owner 生产的完整 VDFS 地址；读取时按内部存储键重新投影。
+    #[serde(default)]
+    pub room_adr: String,
     pub title: String,
     pub created_at: i64,
     /// 最近活动时间（最后一条消息的时间；还没有消息时等于 `created_at`）。
@@ -93,7 +95,7 @@ pub struct Room {
     /// serde 的默认值拿不到别的字段。
     #[serde(default)]
     pub updated_at: i64,
-    pub created_by: String,
+    pub created_by_principal_adr: String,
     #[serde(default)]
     pub last_seq: u64,
     #[serde(default)]
@@ -107,6 +109,9 @@ pub struct RoomFile {
     pub room: Room,
     #[serde(default)]
     pub members: Vec<Member>,
+    /// chat 自己的存储目录键；不进入公共载荷，也不允许其他模块从 room_adr 推导。
+    #[serde(skip)]
+    pub storage_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,7 +180,7 @@ pub struct RoomWorkspace {
     /// 由后端给，不让前端自己推：前端既拿不到「我是谁」，也就只能猜（比如拿
     /// 第一个成员当自己、或按名字比对）。猜错的表现是消息全跑到同一侧，而且
     /// 不会报错。
-    pub self_id: String,
+    pub self_principal_adr: String,
     pub members: Vec<Member>,
     pub messages: Vec<Message>,
     /// **可加入**的候选（已排除当前成员）：差集由后端做，前端不再二次过滤
@@ -185,7 +190,7 @@ pub struct RoomWorkspace {
 impl RoomWorkspace {
     pub fn new(snapshot: RoomSnapshot, participants: Vec<ParticipantDescriptor>) -> Self {
         Self {
-            self_id: snapshot.room.created_by.clone(),
+            self_principal_adr: snapshot.room.created_by_principal_adr.clone(),
             room: snapshot.room,
             members: snapshot.members,
             messages: snapshot.messages,

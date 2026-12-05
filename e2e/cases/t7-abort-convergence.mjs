@@ -26,7 +26,7 @@ import {
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
 export default defineCase('T7 中止收敛：运行中 action(会话地址, abort)，节点全部终态 + outcome=aborted', async () => {
   // 流式场景：正文分片慢吐（拉长运行窗口），给 abort 留出时序空间
@@ -51,8 +51,8 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
   const cli = startLongLivedCli({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: 'e2e-t7',
-    provider: PROVIDER_ID,
+    agentAdr: agentAdr('e2e-t7'),
+    modelAdr: modelAdr(PROVIDER_ID),
     gatewayPort: GATEWAY_PORT,
   });
   try {
@@ -64,7 +64,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     // ② 等会话真正开跑（LLM 收到请求）
     await waitFor(async () => (await llm.requests()).length >= 1, { what: '首轮 LLM 请求', timeoutMs: 20_000 });
 
-    // ③ 中止：走 gateway HTTP 边界（agent_id 经 metadata 透传进 ctx）
+    // ③ 中止：走 gateway HTTP 边界（agent_adr 经 metadata 透传进 ctx）
     //    入口 = 节点动作 `action(<会话地址>, "abort")`（input-face 双轨退役后唯一路径）
     const ab = await abortAgent(cli, 'e2e-t7');
     assert(ab.status === 200, `abort 调用应成功（${ab.status}: ${JSON.stringify(ab.body)?.slice(0, 200)}）`);

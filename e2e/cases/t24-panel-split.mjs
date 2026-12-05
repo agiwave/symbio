@@ -41,7 +41,7 @@ import './_selfrun.mjs';
 // 呈现也合流为一个显示区域（「对话 / 工作」分栏已退役）；本用例钉的是**后端事实**，
 // 一条线即可。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -58,6 +58,7 @@ import {
   textOf,
   msgTypeOf,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const AID = 'e2e-t24-split';
@@ -132,8 +133,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AID,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AID),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: port,
     });
     let realtime = null;
@@ -141,7 +142,7 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T24 进程');
 
       // 先订阅实时面，再投消息——否则会漏掉开头的帧（订阅是登记 sink，不回放）
-      realtime = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: port });
+      realtime = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: port });
 
       const root = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');

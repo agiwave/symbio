@@ -42,7 +42,7 @@ import './_selfrun.mjs';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -150,8 +150,8 @@ export default defineCase(
       const r = await runCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         stdinText: `${Q}\n`,
       });
       assertEq(r.code, 0, `首轮退出码（stderr: ${r.stderr.slice(0, 600)}）`);
@@ -159,8 +159,8 @@ export default defineCase(
       const cli = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

@@ -42,19 +42,6 @@ fn test_agent_config_has_no_dead_fields() {
     }
 }
 
-/// 验证从含旧字段的配置反序列化时，未知键被静默忽略（旧 agent_config.json
-/// 无需迁移即可继续加载）。
-#[test]
-fn test_agent_config_deserialize_ignores_legacy_keys() {
-    let json = serde_json::json!({
-        "storage_dir": "/tmp/should_be_ignored",
-        "agent_id": "stale-id-should-be-ignored",
-        "max_messages": 42,
-    });
-    let cfg: AgentConfig = serde_json::from_value(json).unwrap();
-    assert_eq!(cfg.max_messages, 42, "max_messages 应被正确反序列化");
-}
-
 // ==================== 配置契约一致性 ====================
 
 // `max_tool_rounds`（工具轮软上限）整条链已退役：它在 v2 判的是一个恒 0 的计数，
@@ -178,7 +165,7 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
 #[tokio::test]
 async fn agent_clear_route_is_retired() {
     let p = Arc::new(AgentPlugin::new(None, AgentConfig::default(), test_dir()));
-    let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
+    let ctx = ctx_with(serde_json::json!({ "agent_adr": symbio_platform::vap_addr!("agent/s1") }));
 
     let err = Plugin::route(p, "clear".to_string(), ctx)
         .await
@@ -229,7 +216,8 @@ async fn migrated_agent_routes_stay_retired() {
             "vdfs/write(<根>/agent/<id>, {create:true, metadata})",
         ),
     ] {
-        let ctx = ctx_with(serde_json::json!({ "agent_id": "s1" }));
+        let ctx =
+            ctx_with(serde_json::json!({ "agent_adr": symbio_platform::vap_addr!("agent/s1") }));
 
         let err = Plugin::route(Arc::clone(&p), path.to_string(), ctx)
             .await

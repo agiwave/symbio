@@ -544,7 +544,7 @@ export function cleanupHomedir(hd) {
  * `env` 是**追加**给 CLI 的环境变量（如 `SYMBIO_ROUTE_LOG=1` 打开路由留痕），
  * 不是替换——被测系统仍然继承本进程环境。
  */
-export async function runCli({ homedir, workdir, message, provider = null, agent = null, agentProfile = null, mode = 'auto', timeoutMs = 120_000, stdinText = null, env = null }) {
+export async function runCli({ homedir, workdir, message, modelAdr = null, agentAdr = null, principalAdr = null, mode = 'auto', timeoutMs = 120_000, stdinText = null, env = null }) {
   const seq = ++waitSeq;
   const limit = Math.min(profileWait(timeoutMs), remainingBudget());
   const started = Date.now();
@@ -561,11 +561,9 @@ export async function runCli({ homedir, workdir, message, provider = null, agent
   }
   const argv = [exe, '--homedir', homedir, '--workdir', workdir, '--mode', mode];
   if (message != null) argv.push('-m', message);
-  if (provider) argv.push('--provider', provider);
-  if (agent) argv.push('--agent', agent);
-  // `--agent-profile <ID>`：绑定智能体档案 ⇒ Agent `metadata.agent_id` 落这个值 ⇒
-  // `ctx[AGENT_ID]` ⇒ 主体名 `agent:<ID>`（`chat_loop::request_principal` 的取值链）。
-  if (agentProfile) argv.push('--agent-profile', agentProfile);
+  if (modelAdr) argv.push('--model-adr', modelAdr);
+  if (agentAdr) argv.push('--agent-adr', agentAdr);
+  if (principalAdr) argv.push('--principal-adr', principalAdr);
   if (stdinText != null) argv.push('--repl'); // stdin 喂多轮时强制 REPL
   // REPL 喂几行 = REPL 循环会打几个提示符（每轮先打「你 ›」再读一行）+ 收尾前再打一个
   // （第 N+1 个提示符在等 EOF）。这是关闭时机的同步锚点，见下面 stdin 段的注释。
@@ -698,12 +696,14 @@ const CLI_BUILTIN_GATEWAY_PORT = 9231; // gateway 默认端口（gateway/config.
  * 进程内插件树连同 gateway 一起消失——「发送」与「中止」两个入口要同时活着，
  * 只有常驻进程能做到（与浏览器前端同构）。
  */
-export function startLongLivedCli({ homedir, workdir, agent = 'e2e-live', mode = 'auto', provider = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
+export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = null, mode = 'auto', modelAdr = null, principalAdr = null, gatewayPort = CLI_BUILTIN_GATEWAY_PORT, headers: baseHeaders = { 'sec-fetch-site': 'same-origin' } }) {
+  const effectiveAgentAdr = givenAgentAdr ?? agentAdr('e2e-live');
   const argv = [
     '--homedir', homedir, '--workdir', workdir,
-    '--mode', mode, '--agent', agent, '--repl', '--quiet',
+    '--mode', mode, '--agent-adr', effectiveAgentAdr, '--repl', '--quiet',
   ];
-  if (provider) argv.push('--provider', provider);
+  if (modelAdr) argv.push('--model-adr', modelAdr);
+  if (principalAdr) argv.push('--principal-adr', principalAdr);
   const child = spawn(cliExe(), argv, {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, E2E_STDIO: '1' },
@@ -715,7 +715,7 @@ export function startLongLivedCli({ homedir, workdir, agent = 'e2e-live', mode =
   const api = {
     proc: child,
     out,
-    agent,
+    agentAdr: effectiveAgentAdr,
     gatewayPort,
     /** REPL 发一轮对话（异步写 stdin，不等待回复——等待用 waitFor 轮询存储/LLM） */
     send(message) {
@@ -789,7 +789,7 @@ export function startLongLivedCli({ homedir, workdir, agent = 'e2e-live', mode =
      * VDFS「地址 + 动作」信封调用——与前端 `vdfsRouteOf`、后端契约 ACTION_KEY 逐字对齐：
      * 地址进 route 路径（`vdfs/<addr>`，空地址 = 裸 `vdfs`，即不给地址的 `vdfs.root`），
      * 动作标识进 `metadata.action`，body = 对应动作的契约字段（无字段动作发空对象）。
-     * 其余 metadata（`agent_id` / `workdir`…）与 headers 透传给 {@link invoke}。
+     * 其余 metadata（`agent_adr` / `workdir`…）与 headers 透传给 {@link invoke}。
      */
     async vdfsInvoke(addr, action, body = {}, metadata = {}, headers = {}) {
       return this.invoke(addr ? `vdfs/${addr}` : 'vdfs', body, { action, ...metadata }, headers);
@@ -837,7 +837,7 @@ export const SEG_MESSAGES = 'message';
  *
  * @returns 实时面句柄（`changes` 按**到达顺序**，`close()` 收连接）
  */
-export async function subscribeAgentRealtime(cli, { agentId, gatewayPort }) {
+export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   // ① 根地址锚点（前端 `main.ts` 启动期 `ensureVdfsRoot` 同款引导）
   const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
   const root = rootResp.body?.data?.path;
@@ -848,7 +848,7 @@ export async function subscribeAgentRealtime(cli, { agentId, gatewayPort }) {
   // 与后端同一条拼接规则：方案根后不另加斜杠，事件路径才会逐字相等。
   const watchPath = vdfsAddr(root, AGENT_SEG);
   /** 本次观测的作用域（订阅的父目录的**子集**） */
-  const scope = vdfsAddr(watchPath, agentId);
+  const scope = agentAdr;
 
   // ② 总线广播口（WS：首帧即订阅请求，此后这条连接只承载该频道的帧）
   const ws = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/v1/ws`);
@@ -996,12 +996,13 @@ export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = 
 export async function startReadbackCli({
   homedir,
   workdir,
-  agent = 'e2e-readback',
+  agentAdr: givenAgentAdr = agentAdr('e2e-readback'),
   mode = 'auto',
-  provider = PROVIDER_ID,
+  modelAdr = `vap://model/${PROVIDER_ID}`,
+  principalAdr = null,
   gatewayPort = nextPort(),
 }) {
-  const cli = startLongLivedCli({ homedir, workdir, agent, mode, provider, gatewayPort });
+  const cli = startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr, mode, modelAdr, principalAdr, gatewayPort });
   try {
     await cli.waitGatewayReady();
   } catch (e) {
@@ -1017,7 +1018,7 @@ export async function startReadbackCli({
  * 这是 e2e 读转写的**正道**（用户如何看到就如何读）：等消息 / 读历史都经这条
  * 句柄——`sub.messages()` 是前端实时面所见，`cli.vdfsInvoke(addr, 'vdfs.read')` 是前端
  * 加载历史的同一出口。会话尚不存在也能订阅（`vdfs.watch` 挂的是父目录
- * `<根>/agent`，归属按作用域过滤）；CLI 以 `--agent <agent>` 启动，会话
+ * `<根>/agent`，归属按作用域过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，会话
  * 由首条消息 / `vdfs.write` 建立。
  *
  * @returns `{ cli, sub }`；收尾 `sub.close()` + `cli.stop()`（子进程退出仍由用例的
@@ -1026,14 +1027,15 @@ export async function startReadbackCli({
 export async function startRealtimeAgent({
   homedir,
   workdir,
-  agent,
+  agentAdr,
   mode = 'auto',
-  provider = PROVIDER_ID,
+  modelAdr = `vap://model/${PROVIDER_ID}`,
+  principalAdr = null,
   gatewayPort = nextPort(),
 }) {
-  const cli = await startReadbackCli({ homedir, workdir, agent, mode, provider, gatewayPort });
+  const cli = await startReadbackCli({ homedir, workdir, agentAdr, mode, modelAdr, principalAdr, gatewayPort });
   try {
-    const sub = await subscribeAgentRealtime(cli, { agentId: agent, gatewayPort });
+    const sub = await subscribeAgentRealtime(cli, { agentAdr, gatewayPort });
     return { cli, sub };
   } catch (e) {
     cli.stop();
@@ -1064,13 +1066,8 @@ export async function readTranscriptAt(cli, addr) {
  * `<根>/agent/<aid>` 读叶子——这条地址就是前端加载历史用的那一条。
  */
 export async function readAgentMessages(cli, aid) {
-  const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
-  const root = rootResp.body?.data?.path;
-  assert(
-    typeof root === 'string' && root.length > 0,
-    `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
-  );
-  return readTranscriptAt(cli, `${root}/${AGENT_SEG}/${aid}`);
+  // 会话地址是对外唯一的会话标识；测试夹具与生产同一条规则。
+  return readTranscriptAt(cli, agentAdr(aid));
 }
 
 /**
@@ -1107,7 +1104,7 @@ export async function agentAddr(cli, aid) {
  * 带 `create` 的写是 **upsert**（不存在则就地创建，已存在则浅合并 metadata），
  * 所以「新建」与「改元数据」是同一次调用。
  *
- * @param metadata 写进会话 metadata 的字段（`workdir` / `mode` / `risk_level` / `provider_id`…）
+ * @param metadata 写进会话 metadata 的字段（`workdir` / `mode` / `risk_level` / `model_adr`…）
  */
 export async function createAgent(cli, aid, metadata = {}) {
   const addr = await agentAddr(cli, aid);
@@ -1115,7 +1112,7 @@ export async function createAgent(cli, aid, metadata = {}) {
     addr,
     'vdfs.write',
     { content: { create: true, text: JSON.stringify({ metadata: { ...metadata } }) } },
-    { action: 'vdfs.write', agent_id: aid, ...metadata },
+    { action: 'vdfs.write', agent_adr: agentAdr(aid), ...metadata },
   );
   assert(
     resp.status === 200,
@@ -1136,7 +1133,7 @@ export async function createAgent(cli, aid, metadata = {}) {
  * 消息正文，身份与缺省（`role = user` / `type = text` / `status = completed`）由
  * provider 一侧补齐。
  *
- * @param metadata 透传进 ctx 的调用级字段（`agent_id` / `workdir`）
+ * @param metadata 透传进 ctx 的调用级字段（`agent_adr` / `workdir`）
  * @returns 原始回执（`{ status, body }`）；`body.data.name` 是生成的条目名
  */
 export async function sendInbox(cli, aid, text, metadata = {}) {
@@ -1145,7 +1142,7 @@ export async function sendInbox(cli, aid, text, metadata = {}) {
     addr,
     'vdfs.write',
     { content: { text } },
-    { action: 'vdfs.write', agent_id: aid, ...metadata },
+    { action: 'vdfs.write', agent_adr: agentAdr(aid), ...metadata },
   );
   return resp;
 }
@@ -1163,7 +1160,7 @@ export async function abortAgent(cli, aid, metadata = {}) {
     addr,
     'agent.abort',
     {},
-    { action: 'agent.abort', agent_id: aid, ...metadata },
+    { action: 'agent.abort', agent_adr: agentAdr(aid), ...metadata },
   );
   return resp;
 }
@@ -1181,17 +1178,20 @@ export async function abortAgent(cli, aid, metadata = {}) {
  * `args` / `reason` / `answer` 按动作词透传，`mode` / `risk_level` 是**调用级**
  * 运行选项（不同来源各带各的）。
  *
+ * 入口是**会话地址**上的 owner 动作：目标消息由 `payload.message_id` 定位，
+ * e2e 不拼消息地址（后端在 owner 内解释定位字段）。
+ *
  * 回执的 `ok` 才是判据（http 层恒 200：会话忙碌时同样 200 + `ok: false`）。
  *
  * @param targetId 恢复落点的消息 id（提问所在的 tool_call 节点 id 等稳定锚点）
  */
 export async function resumeAgent(cli, aid, targetId, action, payload = {}, metadata = {}) {
-  const addr = `${await agentAddr(cli, aid)}/${SEG_MESSAGES}/${targetId}`;
+  const addr = agentAdr(aid);
   const resp = await cli.vdfsInvoke(
     addr,
     `agent.${action}`,
-    { payload },
-    { action: `agent.${action}`, agent_id: aid, ...metadata },
+    { payload: { message_id: targetId, ...payload } },
+    { action: `agent.${action}`, agent_adr: addr, ...metadata },
   );
   return resp;
 }
@@ -1201,8 +1201,7 @@ export async function resumeAgent(cli, aid, targetId, action, payload = {}, meta
  *
  * 智能体由 `agent` 插件拥有，**每个智能体就是一个目录**（定义、状态、对话同住）。
  * 定义正文只带名称 / 介绍 / 指令与参与开关；模型与沙箱沿会话（继承根 provider），
- * 因此 `providerId` / `providerPort` / `permissions` 参数不再参与落盘，只为调用方
- * 兼容保留。
+ * 因此模型、沙箱与权限不写入智能体定义，而由会话 metadata 与运行链决定。
  */
 export function makeAgentDir(homedir, { id, name = id, persona = '' }) {
   const dir = join(homedir, 'agent', id);
@@ -1306,6 +1305,11 @@ export function trimAddr(path) {
  */
 export function agentAdr(aid) {
   return `vap://agent/${aid}`
+}
+
+/** 测试用模型配置地址构造器；生产代码只接收和透传完整 model_adr。 */
+export function modelAdr(configKey) {
+  return `vap://model/${configKey}`
 }
 
 export function vdfsAddr(root, ...parts) {

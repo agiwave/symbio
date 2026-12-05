@@ -26,7 +26,7 @@
 // WAL 是事实源本身（`agent/<aid>/v2-events.wal`），不是投影。终止写方的草稿经
 // 宿主写口落库，`(kind, key)` 吸收重复——这里读到的条数就是事实面的条数。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -63,8 +63,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '第一轮',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 600)}）`);
 
@@ -72,8 +72,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '第二轮',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
       });
       assertEq(second.code, 0, `第二轮 CLI 退出码（stderr: ${second.stderr.slice(0, 600)}）`);
 

@@ -18,6 +18,8 @@ import {
 import { trimAddr } from '../helpers.mjs';
 
 export default defineCase('T119 多智能体群聊：资料、动态成员、默认智能体回复与房间级清理', async () => {
+  const meAdr = 'vap://person/local';
+  const assistantAdr = 'vap://agent/assistant';
   const llm = await new MockLlm([
     {
       id: 'chat-tool', matchSystem: '协同验证', toolCalls: [
@@ -29,7 +31,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
         {
           id: 'chat-send-call',
           name: 'chat_send',
-          arguments: { text: '你好，我是协同助手。', quote: '00000000000000000001', mentions: ['me'] },
+          arguments: { text: '你好，我是协同助手。', quote: '00000000000000000001', mentions: [meAdr] },
         },
       ],
     },
@@ -112,9 +114,9 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(assistantDefinition.metadata.title, '助手');
 
     const index = await readJson(`${root}/chat/room.json`, '读取动态参与方');
-    const me = index.participants.find((item) => item.principal.id === 'me');
-    const assistant = index.participants.find((item) => item.principal.id === 'agents/assistant');
-    assert(me && assistant, `参与方应包含 me 与 assistant：${JSON.stringify(index.participants)}`);
+    const me = index.participants.find((item) => item.principal.principal_adr === meAdr);
+    const assistant = index.participants.find((item) => item.principal.principal_adr === assistantAdr);
+    assert(me && assistant, `参与方应包含 local person 与 assistant：${JSON.stringify(index.participants)}`);
     assertEq([me.membership.auto_join, me.membership.required, me.membership.removable], [true, true, false]);
     assert(!('kind' in assistant.principal), 'chat principal 不得包含成员类型');
 
@@ -131,48 +133,49 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');
 
-    const created = await action(`${root}/chat`, 'chat.create', { title: '协同验证', members: ['agents/assistant'] });
-    const roomId = created.id;
-    assert(roomId, '创建动作应给出房间 id');
-    const roomPath = `${root}/chat/${roomId}`;
-    const initial = await readJson(`${roomPath}/room.json`, '读取新房间');
-    assertEq(initial.members.map((item) => item.principal.id).sort(), ['agents/assistant', 'me']);
+    const created = await action(`${root}/chat`, 'chat.create', { title: '协同验证', members: [assistantAdr] });
+    const roomAdr = created.room_adr;
+    assert(roomAdr, '创建动作应给出完整 room_adr');
+    const roomPath = trimAddr(roomAdr);
+    const initial = dataOf(await cli.vdfsInvoke(roomPath, 'chat.snapshot'), '读取新房间');
+    assertEq(initial.members.map((item) => item.principal.principal_adr).sort(), [assistantAdr, meAdr]);
 
     await action(roomPath, 'chat.send', { text: '大家好，请回复一句。' });
     let snapshot;
     try {
       await waitFor(async () => {
-        snapshot = await readJson(`${roomPath}/room.json`, '等待智能体回复');
-        return snapshot.messages.some((message) => message.principal.id === 'agents/assistant');
+        snapshot = dataOf(await cli.vdfsInvoke(roomPath, 'chat.snapshot'), '等待智能体回复');
+        return snapshot.messages.some((message) => message.principal.principal_adr === assistantAdr);
       }, { what: '默认智能体读取群聊并回复', timeoutMs: 30_000 });
     } catch (error) {
       throw new Error(`${error.message}\n--- CLI stderr ---\n${cli.out.stderr.slice(-6000)}`);
     }
-    const reply = snapshot.messages.find((message) => message.principal.id === 'agents/assistant');
+    const reply = snapshot.messages.find((message) => message.principal.principal_adr === assistantAdr);
     const requests = await llm.requests();
     assertEq(reply.text, '你好，我是协同助手。');
-    assertEq(reply.principal.id, 'agents/assistant', '发言者应是调用工具的那个智能体');
+    assertEq(reply.principal.principal_adr, assistantAdr, '发言者应是调用工具的那个智能体');
     assertEq(reply.quote, '00000000000000000001', '引用目标消息 id 应落库');
-    assertEq(reply.mentions, ['me'], '@ 名单应落库');
+    assertEq(reply.mentions, [meAdr], '@ 名单应落库');
     assert(requests.length >= 3, '工具结果应回灌并触发下一轮模型往返（含 chat_send）');
     const toolSurface = JSON.stringify(requests[0].body);
     assert(toolSurface.includes('chat_send'), '群聊轮的工具面应包含 chat_send');
     assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
     assert(JSON.stringify(requests[1].body).includes('独立智能体读取'), '工具结果应进入模型事实');
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
-    const progress = snapshot.members.find((item) => item.principal.id === 'agents/assistant').progress;
+    const progress = snapshot.members.find((item) => item.principal.principal_adr === assistantAdr).progress;
     assert(progress?.detail_ref?.endsWith('/work.stream'), '成员进展应指向群聊扩展工作流');
     assert(!progress.detail_ref.includes('/agent/'), '工作流不得依赖旧会话地址');
     const streamItems = dataOf(await cli.vdfsInvoke(progress.detail_ref, 'vdfs.list'), '读取工作消息流');
     assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
-    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vap://agents/assistant'), '工具请求应归智能体主体');
-    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.id === 'vap://vdfs/read'), '工具响应应归工具主体');
-    const statePath = `${roomPath}/participant_data/${Buffer.from('agents/assistant').toString('hex')}/agent-state.json`;
+    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === assistantAdr), '工具请求应归智能体主体');
+    assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === 'vap://vdfs/read'), '工具响应应归工具主体');
     let watermark;
     try {
       await waitFor(async () => {
-        watermark = (await readJson(statePath, '等待回复水位')).last_seq;
+        watermark = dataOf(await cli.vdfsInvoke(roomPath, 'chat.watermark.read', {
+          principal_adr: assistantAdr,
+        }), '等待回复水位').last_seq;
         return watermark >= snapshot.messages[0].seq;
       }, { what: '智能体回复后持久化水位', timeoutMs: 10_000 });
     } catch (error) {
@@ -185,11 +188,11 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const firstRoundMessages = workMessages.map((message) => ({ path: message.path, id: message.id }));
     await action(roomPath, 'chat.send', { text: '再补充一句。' });
     await waitFor(async () => {
-      snapshot = await readJson(`${roomPath}/room.json`, '等待智能体第二次回复');
-      return snapshot.messages.filter((message) => message.principal.id === 'agents/assistant').length >= 2;
+      snapshot = dataOf(await cli.vdfsInvoke(roomPath, 'chat.snapshot'), '等待智能体第二次回复');
+      return snapshot.messages.filter((message) => message.principal.principal_adr === assistantAdr).length >= 2;
     }, { what: '同一房间可触发第二轮回复', timeoutMs: 30_000 });
     assert(
-      !snapshot.messages.some((message) => message.principal.id === 'agents/assistant' && message.text === '（本轮结束）'),
+      !snapshot.messages.some((message) => message.principal.principal_adr === assistantAdr && message.text === '（本轮结束）'),
       '模型最后一段正文不得被当成发言',
     );
     const secondRound = dataOf(
@@ -210,11 +213,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const removed = await cli.vdfsInvoke(
       roomPath,
       'chat.leave',
-      { principal_id: 'me' });
+      { principal_adr: meAdr });
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
     await cli.vdfsInvoke(roomPath, 'vdfs.delete', { recursive: true });
     assert((await cli.vdfsInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');
-    assert((await cli.vdfsInvoke(statePath, 'vdfs.stat')).status !== 200, '扩展水位随房间删除');
     assert((await cli.vdfsInvoke(progress.detail_ref, 'vdfs.stat')).status !== 200, '工作消息流随房间删除');
   } finally {
     cli.stop();

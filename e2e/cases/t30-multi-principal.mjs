@@ -44,12 +44,11 @@ import './_selfrun.mjs';
 //
 // ## 为什么子会话必须是**另一个主体**
 //
-// `--agent reviewer` 把会话 `metadata.agent_id` 落成 `reviewer`（CLI 的
-// `ensure_agent`），chat 编排据此回填 `ctx[AGENT_ID]` ⇒ 主体名 `agent/reviewer`
-// （`chat_loop::request_principal`）。父会话不带 `--agent` ⇒ `vap://agent/main`。
-// 两个会话因此在同一套机制下**自己走到两个主体上**，没有用例侧的旁路。
+// 子会话以 `--principal-adr vap://agent/reviewer` 写入自己的 `metadata.principal_adr`；
+// chat 编排据此确定发言主体。父会话不指定主体 ⇒ `vap://agent/main`。
+// 两个会话因此在同一套机制下走到两个主体上，没有用例侧的旁路。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -69,9 +68,9 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** 父会话（无 `--agent` ⇒ 主体 `vap://agent/main`） */
+/** 父会话（未指定 principal_adr ⇒ 主体 `vap://agent/main`） */
 const PARENT_SID = 'e2e-t30-parent';
-/** 子会话（`--agent reviewer` ⇒ 主体 `agent/reviewer`） */
+/** 子会话（`--principal-adr vap://agent/reviewer` ⇒ 主体 `vap://agent/reviewer`） */
 const CHILD_SID = 'e2e-t30-child';
 
 
@@ -182,7 +181,7 @@ export default defineCase(
           {
             id: 'call_1',
             name: 'agent_run',
-            arguments: { agent_id: 'reviewer', prompt: PROMPT },
+            arguments: { agent_adr: agentAdr('reviewer'), prompt: PROMPT },
           },
         ],
       },
@@ -210,17 +209,17 @@ export default defineCase(
     });
     makeAgentDir(hd.homedir, { id: 'reviewer' });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 三轮：父 → 子 → 父（顺序即判据，见文件头）────────────────────────
-      const p1 = await runCli({ ...base, agent: PARENT_SID, message: P1 });
+      const p1 = await runCli({ ...base, agentAdr: agentAdr(PARENT_SID), message: P1 });
       assertEq(p1.code, 0, `父会话第 1 轮退出码（stderr: ${p1.stderr.slice(0, 400)}）`);
 
-      const c1 = await runCli({ ...base, agent: CHILD_SID, agentProfile: 'reviewer', message: C1 });
+      const c1 = await runCli({ ...base, agentAdr: agentAdr(CHILD_SID), principalAdr: agentAdr('reviewer'), message: C1 });
       assertEq(c1.code, 0, `子会话第 1 轮退出码（stderr: ${c1.stderr.slice(0, 400)}）`);
 
-      const p2 = await runCli({ ...base, agent: PARENT_SID, message: P2, timeoutMs: 180_000 });
+      const p2 = await runCli({ ...base, agentAdr: agentAdr(PARENT_SID), message: P2, timeoutMs: 180_000 });
       assertEq(
         p2.code,
         0,
@@ -230,7 +229,7 @@ export default defineCase(
       // 读回 CLI：转写（读出口）与出口读数（agent/stats）都经它。
       const api = startLongLivedCli({
         ...base,
-        agent: PARENT_SID,
+        agentAdr: agentAdr(PARENT_SID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -391,7 +390,7 @@ export default defineCase(
         // 读侧闸：矩阵外主体 ⇒ **整列为空对象**（全有全无，不是零值条目）。
         const denied = await api.invoke(
           'agent/stats',
-          { principal: 'agent:ghost' },
+          { principal: agentAdr('ghost') },
           { agent_adr: agentAdr(PARENT_SID) },
         );
         assertEq(

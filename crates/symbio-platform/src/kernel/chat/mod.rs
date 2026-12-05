@@ -8,4 +8,4 @@ mod tool_namespaces_gen;
 
 pub use chat_node::*;
 pub use principal::*;
-pub use tool_namespaces_gen::TOOL_NAMESPACES;
+pub use tool_namespaces_gen::{SYNTHETIC_TOOL_NAMESPACES, TOOL_NAMESPACES};

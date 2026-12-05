@@ -47,7 +47,7 @@ use crate::sdk::keys::VDFS_PARENT_ADDR;
 pub use crate::kernel::vdfs::VAP_SCHEME;
 
 /// 去掉 VAP 方案前缀，返回插件段起头的地址；非 VAP 地址原样返回。
-pub use crate::kernel::vdfs::vdfs_strip_vap_scheme as strip_vap_scheme;
+pub use crate::kernel::vdfs::strip_vap_scheme;
 
 pub struct AddrRootDecl(pub &'static str);
 

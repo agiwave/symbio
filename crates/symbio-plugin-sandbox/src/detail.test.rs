@@ -163,20 +163,33 @@ fn sandbox_selector_defaults_and_makes_missing_state_explicit() {
     ];
     let field = sandbox_option_field(&archives, Some("gone"), Some("新档案损坏"), true);
     assert!(!field.options.iter().any(|option| option.value.is_empty()));
-    assert!(field
-        .options
-        .iter()
-        .any(|option| option.value == "default" && option.label.contains("默认")));
-    assert!(field
-        .options
-        .iter()
-        .any(|option| option.value == "none" && option.label.contains("不限制")));
+    assert_eq!(field.key, "sandbox_adr");
+    assert!(field.options.iter().any(|option| option.value
+        == symbio_platform::vap_addr!("sandbox/default")
+        && option.label.contains("默认")));
+    assert!(field.options.iter().any(|option| option.value
+        == symbio_platform::vap_addr!("sandbox/none")
+        && option.label.contains("不限制")));
     let missing = field
         .options
         .iter()
-        .find(|option| option.value == "gone")
+        .find(|option| option.value == symbio_platform::vap_addr!("sandbox/gone"))
         .unwrap();
     assert!(missing.label.contains("缺失或不可用"));
+    let selected = sandbox_option_field(&archives, Some("strict"), None, true);
+    assert_eq!(
+        selected
+            .options
+            .iter()
+            .filter(|option| option.value == symbio_platform::vap_addr!("sandbox/strict"))
+            .count(),
+        1,
+        "完整地址只能由 owner 生产一次，不能把地址当内部 id 再次包装"
+    );
+    assert_eq!(
+        selected.default.as_ref().unwrap(),
+        symbio_platform::vap_addr!("sandbox/strict")
+    );
     let description = field.description.unwrap();
     assert!(description.contains("新档案损坏"));
     assert!(description.contains("上一份良好快照"));

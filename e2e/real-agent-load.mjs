@@ -29,7 +29,7 @@
  *
  * 运行记录只打摘要到 stdout，不写密钥、不写完整响应。
  */
-import { makeHomedir, dialogFaceOff, cleanupHomedir, nextPort, startRealtimeAgent, settledAfterWorking, waitFor, assert } from './helpers.mjs';
+import { modelAdr, makeHomedir, dialogFaceOff, cleanupHomedir, nextPort, startRealtimeAgent, settledAfterWorking, waitFor, assert, agentAdr } from './helpers.mjs';
 
 /**
  * `sendAndSettle` 的整例预算是 e2e 的 120s；真实 provider 单轮就可能 60s+，
@@ -157,8 +157,8 @@ try {
   rt = await startRealtimeAgent({
     homedir: hd.homedir,
     workdir: hd.workdir,
-    agent: AID,
-    provider: 'real',
+    agentAdr: agentAdr(AID),
+    modelAdr: modelAdr('real'),
     gatewayPort: GATEWAY_PORT,
   });
   const { cli, sub } = rt;
@@ -175,7 +175,7 @@ try {
   }
 
   const readStats = async () => {
-    const resp = await cli.invoke('agent/stats', {}, { agent_id: AID });
+    const resp = await cli.invoke('agent/stats', {}, { agent_adr: agentAdr(AID) });
     assert(
       resp.body?.data,
       `agent/stats 应带 data 载荷（status=${resp.status}, body=${JSON.stringify(resp.body)?.slice(0, 600)}）`,

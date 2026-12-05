@@ -23,7 +23,7 @@ import './_selfrun.mjs';
 // 不做真实 provider 形状对照，那是 `e2e/ab/`（门外）的职责。
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, modelAdr, E2E_ROOT,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -144,7 +144,7 @@ export default defineCase('T66 多协议适配：同一用户链路在四协议�
     });
     let api = null;
     try {
-      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', provider: PROVIDER_ID, agent: aid });
+      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我回显一下', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr(aid) });
       assertEq(r.code, 0, `${label} CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
         r.stdout.includes(FINAL_TEXT),
@@ -186,8 +186,8 @@ export default defineCase('T66 多协议适配：同一用户链路在四协议�
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: aid,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(aid),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       const msgs = await readAgentMessages(api, aid);

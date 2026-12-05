@@ -25,7 +25,7 @@ pub struct Request {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
-    pub principal_id: Option<String>,
+    pub principal_adr: Option<String>,
     #[serde(default)]
     pub images: Vec<ImageUpload>,
     #[serde(default)]

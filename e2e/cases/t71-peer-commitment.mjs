@@ -27,7 +27,7 @@ import './_selfrun.mjs';
 // （窄行无 `reply.*`），但产物格已落 ⇒ 轮以**产物**收束，轮末承诺族入格：
 // `from = agent/peer-b`（跑轮的主体）、`to = agent/main`（消息的来源主体）。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   makeAgentDir,
@@ -136,7 +136,7 @@ export default defineCase(
           {
             id: 'call_1',
             name: 'agent_run',
-            arguments: { agent_id: 'ghost-agent', prompt: '把这件事办了' },
+            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把这件事办了' },
           },
         ],
       },
@@ -163,24 +163,24 @@ export default defineCase(
     // 对等智能体目录：会话绑定 `peer-b` 时能力收集要求它存在（与 t30 同一硬约束）。
     makeAgentDir(hd.homedir, { id: 'peer-b', name: '对等体' });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
     const peerWalPath = join(hd.homedir, 'agent', PEER_SID, V2_WAL);
 
     try {
       // ── ① 主会话一轮（对照：发言主体照常收束）────────────────────────────
-      const main = await runCli({ ...base, agent: MAIN_SID, message: MAIN_Q });
+      const main = await runCli({ ...base, agentAdr: agentAdr(MAIN_SID), message: MAIN_Q });
       assertEq(main.code, 0, `主会话一轮退出码（stderr: ${main.stderr.slice(0, 400)}）`);
 
       // ── ② 对等会话：经地址面创建（metadata 绑 peer-b），收一条**带来源主体**的消息
       const api = startLongLivedCli({
         ...base,
-        agent: MAIN_SID,
+        agentAdr: agentAdr(MAIN_SID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
         await api.waitGatewayReady();
         await createAgent(api, PEER_SID, {
-          agent_id: 'peer-b',
+          principal_adr: agentAdr('peer-b'),
           workdir: hd.workdir,
           mode: 'auto',
           risk_level: 'medium',

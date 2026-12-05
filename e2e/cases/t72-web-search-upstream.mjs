@@ -31,7 +31,7 @@ import './_selfrun.mjs';
 // 的正是这个槽的 `RwLock` ⇒ 把 `tavily_api_key` 清空后，同一进程内下一次搜索
 // 就该落到 DDG 回退——这同时钉住「配置文档是活的」这一机制事实。
 import {
-  MockLlm,
+  modelAdr, MockLlm,
   MockHttp,
   makeHomedir,
   dialogFaceOff,
@@ -46,6 +46,7 @@ import {
   providerConfig,
   PROVIDER_ID,
   msgRoleOf,
+  agentAdr,
 } from '../helpers.mjs';
 
 const TAVILY_KEY = 'T71TAVILYKEY';
@@ -98,8 +99,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t72',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('unused-t72'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
       headers: { 'sec-fetch-site': 'same-origin' },
     });
@@ -107,7 +108,7 @@ export default defineCase(
     let rt = null;
     try {
       await cli.waitGatewayReady(20_000, 't72');
-      rt = await subscribeAgentRealtime(cli, { agentId: AID, gatewayPort: GATEWAY_PORT });
+      rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       const rootResp = await cli.vdfsInvoke('', 'vdfs.root');
       const root = rootResp.body?.data?.path;

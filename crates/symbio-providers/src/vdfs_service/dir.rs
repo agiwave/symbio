@@ -413,6 +413,7 @@ impl DirVdfs {
                 .map_err(|e| VdfsError::invalid(e.0))?;
             let created = self.import_pack(&name, &bytes).await?;
             return Ok(vdfs_write::Response {
+                adr: None,
                 name: None,
                 created,
             });
@@ -424,6 +425,7 @@ impl DirVdfs {
             .write_inner(&id, rel, content.as_text().unwrap_or_default())
             .await?;
         Ok(vdfs_write::Response {
+            adr: None,
             name: None,
             created,
         })

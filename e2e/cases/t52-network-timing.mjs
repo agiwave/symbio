@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 // 用户视角判据：这些「慢但不坏」的形态下对话照常成功——用户拿到完整回复，会话收敛。
 // 断言只走用户可见出口：stdout 正文 + 转写不变量 + 用例整体耗时的粗对表（延迟与停顿真的发生了）。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -51,7 +51,7 @@ export default defineCase('T52 网络拟真：首字节延迟 / 逐帧抖动 / �
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '网络测试', provider: PROVIDER_ID, agent: 'e2e-t52', timeoutMs: 90_000 });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '网络测试', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t52'), timeoutMs: 90_000 });
     assert(r.code === 0, `网络拟真轮应正常完成（code=${r.code}, stderr: ${r.stderr.slice(0, 300)}）`);
     assert(
       r.stdout.includes(PIECES.join('')) && PIECES.every((p) => r.stdout.includes(p)),
@@ -66,7 +66,7 @@ export default defineCase('T52 网络拟真：首字节延迟 / 逐帧抖动 / �
     );
 
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t52', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t52'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t52');
     assertTranscriptInvariants(msgs, 'T52');

@@ -11,7 +11,7 @@ pub const ACTION_KEY: &str = "chat.progress";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Request {
-    pub principal_id: String,
+    pub principal_adr: String,
     pub status: String,
     #[serde(default)]
     pub text: String,

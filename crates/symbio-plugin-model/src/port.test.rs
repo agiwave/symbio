@@ -150,7 +150,7 @@ async fn executor_turns_round_trip_into_one_fact() {
         .execute(
             exec_context(),
             input(json!({
-                "provider": "active",
+                "model_adr": symbio_platform::vap_addr!("model/active"),
                 "system_prompt": "sys",
                 "messages": [],
                 "tools": [],
@@ -174,7 +174,7 @@ async fn a_final_answer_carries_the_measured_context_watermark() {
         .execute(
             exec_context(),
             input(json!({
-                "provider": "active",
+                "model_adr": symbio_platform::vap_addr!("model/active"),
                 "system_prompt": "sys",
                 "messages": [],
                 "tools": [],
@@ -263,7 +263,7 @@ async fn a_final_answer_without_measured_usage_or_sections_omits_the_watermark()
         .execute(
             exec_context(),
             input(json!({
-                "provider": "active",
+                "model_adr": symbio_platform::vap_addr!("model/active"),
                 "system_prompt": "sys",
                 "messages": [],
                 "tools": [],
@@ -546,7 +546,9 @@ async fn executor_builds_the_request_from_the_fact_reader() {
     let outcome = executor
         .execute(
             ctx,
-            input(json!({"provider": "active", "root_id": "u-1", "principal": "user"})),
+            input(
+                json!({"model_adr": symbio_platform::vap_addr!("model/active"), "root_id": "u-1", "principal": "user"}),
+            ),
         )
         .await;
 

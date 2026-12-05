@@ -7,7 +7,7 @@ use symbio_plugin_api::debt::DriveRequest;
 fn request() -> DriveRequest {
     DriveRequest {
         agent_adr: symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s-1"),
-        provider: None,
+        model_adr: None,
         principal: symbio_plugin_api::PRINCIPAL_MAIN.to_string(),
     }
 }

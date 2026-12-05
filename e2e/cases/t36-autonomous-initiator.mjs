@@ -55,7 +55,7 @@ import { join } from 'node:path';
 // 拿被测会话当 REPL 会话就会把被测会话的空闲基线抹掉（SID_OK 于是比 SID_BROAD
 // 晚触发）。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -207,8 +207,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t36-live',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t36-live'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
 

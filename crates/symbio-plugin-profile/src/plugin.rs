@@ -58,7 +58,7 @@ struct Participant {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Principal {
-    id: String,
+    principal_adr: String,
     title: String,
     /// 头像地址；**没设置头像时为 `None`**
     ///
@@ -150,7 +150,7 @@ impl ProfilePlugin {
         let root = self.root_addr(ctx).await?;
         Ok(Participant {
             principal: Principal {
-                id: "me".to_string(),
+                principal_adr: symbio_plugin_api::PRINCIPAL_USER.to_string(),
                 title: profile.name,
                 avatar_ref: (!profile.avatar_ext.trim().is_empty())
                     .then(|| format!("{root}/{PLUGIN_ID}/me/avatar")),
@@ -358,6 +358,7 @@ impl ProfilePlugin {
                 drop(_guard);
                 vdfs_notify_change(PLUGIN_ID, "me/profile.json");
                 respond(&vdfs_write::Response {
+                    adr: None,
                     name: None,
                     created: false,
                 })

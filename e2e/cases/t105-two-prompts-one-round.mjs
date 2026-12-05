@@ -27,7 +27,7 @@ import './_selfrun.mjs';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -193,8 +193,8 @@ export default defineCase(
         homedir: hd.homedir,
         workdir: hd.workdir,
         message: '帮我确认两件事',
-        provider: PROVIDER_ID,
-        agent: AID,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr(AID),
         mode: 'interactive',
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 600)}）`);
@@ -202,8 +202,8 @@ export default defineCase(
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         mode: 'interactive',
         gatewayPort: GATEWAY_PORT,
       });
@@ -416,8 +416,8 @@ export default defineCase(
         const api2 = await startReadbackCli({
           homedir: hd.homedir,
           workdir: hd.workdir,
-          agent: AID,
-          provider: PROVIDER_ID,
+          agentAdr: agentAdr(AID),
+          modelAdr: modelAdr(PROVIDER_ID),
           mode: 'interactive',
           gatewayPort: GATEWAY_PORT,
         });

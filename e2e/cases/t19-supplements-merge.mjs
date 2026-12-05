@@ -31,7 +31,7 @@ import './_selfrun.mjs';
 // **慢吐**，在流还没结束时把条目写进收件箱（与 T15 拉长运行窗口同一手法）。
 // 流越长窗口越宽——这里给到 ~2.4s，而两次 VDFS 写入只要毫秒级。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -151,15 +151,15 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t19',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('unused-t19'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const cliOff = startLongLivedCli({
       homedir: hdOff.homedir,
       workdir: hdOff.workdir,
-      agent: 'unused-t19c',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('unused-t19c'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT_OFF,
     });
 

@@ -13,6 +13,11 @@ pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
 /// 超过这个时长仍停在 `working` 的进度视为上一轮已中断（仅读投影，见 `snapshot`）。
 pub(crate) const STALE_WORKING_MS: i64 = 10 * 60 * 1000;
 
+/// chat owner 的地址投影；仅在本插件内部使用。
+pub(crate) fn room_adr(key: &str) -> String {
+    symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("chat/{key}"))
+}
+
 /// 图片 MIME → 落盘扩展名。
 ///
 /// 只影响人在目录里看文件名时的辨识度：展示用的 MIME 随消息一起存（`MessageImage.mime`），
@@ -89,19 +94,31 @@ impl Store {
             }
             let path = entry.path().join("room.json");
             if path.exists() {
-                rooms.push(self.read_json::<RoomFile>(&path).await?);
+                let key = entry.file_name().to_string_lossy().into_owned();
+                let mut file = self.read_json::<RoomFile>(&path).await?;
+                self.hydrate(&mut file, &key);
+                rooms.push(file);
             }
         }
         rooms.sort_by(|a, b| b.room.created_at.cmp(&a.room.created_at));
         Ok(rooms)
     }
 
-    pub async fn load_room(&self, id: &str) -> Result<RoomFile, String> {
-        self.read_json(&self.room_dir(id).join("room.json")).await
+    fn hydrate(&self, file: &mut RoomFile, key: &str) {
+        file.storage_key = key.to_string();
+        file.room.room_adr = room_adr(key);
+    }
+
+    pub async fn load_room(&self, key: &str) -> Result<RoomFile, String> {
+        let mut file: RoomFile = self
+            .read_json(&self.room_dir(key).join("room.json"))
+            .await?;
+        self.hydrate(&mut file, key);
+        Ok(file)
     }
 
     pub async fn save_room(&self, file: &RoomFile) -> Result<(), String> {
-        self.write_json(&self.room_dir(&file.room.id).join("room.json"), file)
+        self.write_json(&self.room_dir(&file.storage_key).join("room.json"), file)
             .await
     }
 
@@ -109,18 +126,20 @@ impl Store {
         &self,
         id: String,
         title: String,
-        created_by: String,
+        created_by_principal_adr: String,
         members: Vec<Member>,
     ) -> Result<RoomFile, String> {
         let created_at = now_ms();
+        let storage_key = id;
         let file = RoomFile {
+            storage_key: storage_key.clone(),
             room: Room {
-                id,
+                room_adr: String::new(),
                 title,
                 created_at,
                 // 新房间的「最近活动」就是创建时刻；第一条消息会把它推到更晚
                 updated_at: created_at,
-                created_by,
+                created_by_principal_adr,
                 last_seq: 0,
                 message_count: 0,
                 last_message: None,
@@ -128,6 +147,8 @@ impl Store {
             members,
         };
         self.save_room(&file).await?;
+        let mut file = file;
+        self.hydrate(&mut file, &storage_key);
         Ok(file)
     }
 
@@ -236,7 +257,9 @@ impl Store {
         let mut file = self.load_room(id).await?;
         let now = now_ms();
         for member in &mut file.members {
-            member.progress = self.load_progress(id, &member.principal.id).await?;
+            member.progress = self
+                .load_progress(id, &member.principal.principal_adr)
+                .await?;
             // 进程重启或轮次被杀后，盘上的 working 不会有人来收尾。这里只做读投影：
             // 超时未更新的 working 展示为「上一轮已中断」，不改盘，下一次真实进度覆盖即可。
             if let Some(progress) = member.progress.as_mut() {
@@ -258,14 +281,14 @@ impl Store {
     pub async fn write_progress(
         &self,
         room_id: &str,
-        principal_id: &str,
+        principal_adr: &str,
         progress: &Progress,
     ) -> Result<(), String> {
         self.write_json(
             &self
                 .room_dir(room_id)
                 .join("participant_data")
-                .join(member_key(principal_id))
+                .join(member_key(principal_adr))
                 .join("progress.json"),
             progress,
         )
@@ -275,18 +298,54 @@ impl Store {
     pub async fn load_progress(
         &self,
         room_id: &str,
-        principal_id: &str,
+        principal_adr: &str,
     ) -> Result<Option<Progress>, String> {
         let path = self
             .room_dir(room_id)
             .join("participant_data")
-            .join(member_key(principal_id))
+            .join(member_key(principal_adr))
             .join("progress.json");
         if path.exists() {
             Ok(Some(self.read_json(&path).await?))
         } else {
             Ok(None)
         }
+    }
+
+    fn participant_dir(&self, room_key: &str, principal_adr: &str) -> PathBuf {
+        self.room_dir(room_key)
+            .join("participant_data")
+            .join(member_key(principal_adr))
+    }
+
+    fn watermark_path(&self, room_key: &str, principal_adr: &str) -> PathBuf {
+        self.participant_dir(room_key, principal_adr)
+            .join("agent-state.json")
+    }
+
+    pub async fn read_watermark(&self, room_key: &str, principal_adr: &str) -> Result<u64, String> {
+        let path = self.watermark_path(room_key, principal_adr);
+        if !path.exists() {
+            return Ok(0);
+        }
+        let value: serde_json::Value = self.read_json(&path).await?;
+        Ok(value
+            .get("last_seq")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or_default())
+    }
+
+    pub async fn write_watermark(
+        &self,
+        room_key: &str,
+        principal_adr: &str,
+        last_seq: u64,
+    ) -> Result<(), String> {
+        self.write_json(
+            &self.watermark_path(room_key, principal_adr),
+            &serde_json::json!({ "last_seq": last_seq }),
+        )
+        .await
     }
 
     pub async fn delete_room(&self, id: &str) -> Result<Vec<Member>, String> {

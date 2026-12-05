@@ -10,7 +10,7 @@ use symbio_plugin_api::{
     DetailSection,
 };
 
-/// 会话选项字段：`sandbox_id`（单选）。候选是档案 id → name，前端只渲染 select。
+/// 会话选项字段：`sandbox_adr`（单选）。候选值是完整档案地址，前端只渲染 select。
 ///
 /// 这是 mode / risk_level 消失后**唯一的会话安全选项**——用户选一个沙箱，
 /// 审批模式与风险阈值由该沙箱档案内部承载（裁决 B）。
@@ -26,14 +26,14 @@ pub(crate) fn sandbox_option_field(
         .iter()
         .filter(|(id, _)| !id.is_empty())
         .map(|(id, name)| DetailOption {
-            value: id.clone(),
+            value: crate::plugin::sandbox_adr(id),
             label: name.clone(),
             description: None,
         })
         .collect::<Vec<_>>();
     if options.is_empty() {
         options.push(DetailOption {
-            value: "default".into(),
+            value: crate::plugin::sandbox_adr("default"),
             label: "默认".into(),
             description: None,
         });
@@ -41,7 +41,7 @@ pub(crate) fn sandbox_option_field(
     if let Some(active) = active.filter(|id| !id.is_empty()) {
         if !archives.iter().any(|(id, _)| id == active) {
             options.push(DetailOption {
-                value: active.to_string(),
+                value: crate::plugin::sandbox_adr(active),
                 label: format!("{active}（档案缺失或不可用）"),
                 description: Some("请重新选择可用档案，或选择「不限制」".to_string()),
             });
@@ -58,14 +58,14 @@ pub(crate) fn sandbox_option_field(
         description.push_str(&format!("。警告：{warning}，{impact}"));
     }
     DetailField {
-        key: "sandbox_id".to_string(),
+        key: "sandbox_adr".to_string(),
         label: "沙箱".to_string(),
         description: Some(description),
         widget: "select".to_string(),
         icon: Some("sandbox".to_string()),
-        default: Some(serde_json::json!(active
-            .filter(|id| !id.is_empty())
-            .unwrap_or("default"))),
+        default: Some(serde_json::json!(crate::plugin::sandbox_adr(
+            active.filter(|id| !id.is_empty()).unwrap_or("default")
+        ))),
         options,
         ..Default::default()
     }

@@ -23,10 +23,13 @@ use symbio_plugin_api::{events, PRINCIPAL_USER};
 fn principal_for(role: NodeRole) -> symbio_platform::kernel::chat::principal::Principal {
     use symbio_platform::kernel::chat::principal::Principal;
     match role {
-        NodeRole::User => Principal::from_legacy(PRINCIPAL_USER),
-        NodeRole::Assistant => Principal::from_legacy(symbio_plugin_api::PRINCIPAL_MAIN),
-        NodeRole::Tool => Principal::from_legacy("legacy/unknown"),
-        NodeRole::System => Principal::from_legacy(symbio_plugin_api::join_addr(
+        NodeRole::User => Principal::from_adr(PRINCIPAL_USER),
+        NodeRole::Assistant => Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN),
+        NodeRole::Tool => Principal::from_adr(symbio_plugin_api::join_addr(
+            symbio_plugin_api::VAP_SCHEME,
+            "legacy/unknown",
+        )),
+        NodeRole::System => Principal::from_adr(symbio_plugin_api::join_addr(
             symbio_plugin_api::VAP_SCHEME,
             "system/local",
         )),
@@ -202,7 +205,7 @@ fn user_event(id: &str, text: &str) -> Event {
         events::EVENT_USER_MESSAGE,
         Verb::Opened,
         1_000,
-        "user",
+        symbio_plugin_api::PRINCIPAL_USER,
         serde_json::json!({ "text": text, "tier": "full", "id": id }),
     )
 }
@@ -1254,10 +1257,16 @@ fn aborted_status_lands_on_the_turn_and_its_text() {
 
 /// 一条模型端口的协议事实（`response` / `failed` 走同一形状）。
 fn model_output_event(kind: &str, id: &str, ts: i64, payload: serde_json::Value) -> Event {
-    Event::pending(id, kind, Entity::Scope, Verb::Asserted, "system")
-        .with_ts(ts)
-        .with_produced_by(1)
-        .with_payload(payload)
+    Event::pending(
+        id,
+        kind,
+        Entity::Scope,
+        Verb::Asserted,
+        symbio_plugin_api::PRINCIPAL_MAIN,
+    )
+    .with_ts(ts)
+    .with_produced_by(1)
+    .with_payload(payload)
 }
 
 /// 应答格里**答复**那一次（无工具调用）的正文落在 `response` 的位置，节点身份
@@ -1366,7 +1375,7 @@ fn edited_event(msg: symbio_platform::kernel::chat::chat_node::ChatNode) -> Even
         EVENT_MESSAGE_EDITED,
         Entity::Message,
         Verb::Asserted,
-        "user",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({
         "message": serde_json::to_value(&msg).expect("ChatNode 必然可序列化"),
@@ -1380,7 +1389,7 @@ fn removed_event(ids: &[&str]) -> Event {
         symbio_plugin_api::events::EVENT_MESSAGE_REMOVED,
         Entity::Message,
         Verb::Closed,
-        "user",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({ "ids": ids }))
 }
@@ -1514,7 +1523,7 @@ fn a_malformed_edit_payload_is_skipped() {
             EVENT_MESSAGE_EDITED,
             Entity::Message,
             Verb::Asserted,
-            "user",
+            symbio_plugin_api::PRINCIPAL_USER,
         )
         .with_payload(serde_json::json!({ "message": "我不是一条消息" })),
     ];
@@ -1614,7 +1623,7 @@ fn a_snapshot_with_keep_from_preserves_the_uncompressed_suffix() {
             events::EVENT_USER_MESSAGE,
             Verb::Opened,
             1_000,
-            "user",
+            symbio_plugin_api::PRINCIPAL_USER,
             serde_json::json!({ "text": "被压掉的问题", "tier": "full", "id": "u-old" }),
         ),
         frame_event(
@@ -1633,7 +1642,7 @@ fn a_snapshot_with_keep_from_preserves_the_uncompressed_suffix() {
             events::EVENT_USER_MESSAGE,
             Verb::Opened,
             1_500,
-            "user",
+            symbio_plugin_api::PRINCIPAL_USER,
             serde_json::json!({ "text": "保留的问题", "tier": "full", "id": "u-keep" }),
         ),
         frame_event(
@@ -1771,7 +1780,7 @@ fn added_event(msgs: Vec<symbio_platform::kernel::chat::chat_node::ChatNode>) ->
         symbio_plugin_api::events::EVENT_MESSAGE_ADDED,
         Entity::Message,
         Verb::Opened,
-        "user",
+        symbio_plugin_api::PRINCIPAL_USER,
     )
     .with_payload(serde_json::json!({
         "messages": msgs
@@ -1832,7 +1841,7 @@ fn tool_fact_event(kind: &str, id: &str, payload: serde_json::Value) -> Event {
         kind,
         Entity::Scope,
         Verb::Asserted,
-        "system",
+        symbio_plugin_api::PRINCIPAL_MAIN,
     )
     .with_ts(1_500)
     .with_payload(payload)

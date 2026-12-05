@@ -204,6 +204,7 @@ impl MemoryVdfs {
         let id = self.id_of(path);
         let created = self.set(&id, content.as_text().unwrap_or_default());
         Ok(vdfs_write::Response {
+            adr: None,
             name: None,
             created,
         })

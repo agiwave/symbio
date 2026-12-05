@@ -31,7 +31,7 @@ import './_selfrun.mjs';
 // 落在 `PLUGIN.yml`，而「落盘了」只有**从同一目录重建插件树**才证明得了——
 // 单进程内读到的是同一个 `RwLock`，那份读数与磁盘无关。故末尾停掉 CLI 再起一个。
 import {
-  MockHttp,
+  agentAdr, MockHttp,
   makeHomedir,
   cleanupHomedir,
   startLongLivedCli,
@@ -67,7 +67,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 't70',
+      agentAdr: agentAdr('t70'),
       gatewayPort: GATEWAY_PORT,
     });
     let cli2 = null;
@@ -142,7 +142,7 @@ export default defineCase(
       cli2 = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: 't70',
+        agentAdr: agentAdr('t70'),
         gatewayPort: GATEWAY_PORT,
       });
       await cli2.waitGatewayReady(20_000, 't70-restart');

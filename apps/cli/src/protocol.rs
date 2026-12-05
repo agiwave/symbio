@@ -5,21 +5,20 @@
 //! `scripts/audits/mechanism-audit.mjs` 的 M-009 / M-010 守这条边界——散回调用点不会
 //! 报错，只会在后端改字段名时**静默错读**，而两个前端从此各有一种读法。
 //!
-//! ## 地址段名为什么由 CLI 自持
+//! ## 新建类型名为什么由 CLI 自持
 //!
-//! `AGENT_SEG` / `MESSAGES_SEG` 是 agent 插件的 `pub(crate)` 内部词汇、不在
-//! `symbio-plugin-api` 的可见面上（C-002：插件侧不深引共享层的域目录）。CLI 按**地址契约**
-//! 自持一份：拼错表现为「帧收不到」，不会静默错乱。自持不等于可以复制——三处常量
-//! 因此只在本文件定义一次（M-010）。
+//! `AGENT_CREATE_EXT` 是 agent owner 在挂载点 `new_type.ext` 上声明的**资源类型词**，
+//! 不是地址段，也不用于拼地址。CLI 用它从虚拟根清单里发现可创建会话的挂载目录；
+//! 实际创建地址与新会话地址都来自服务端回执。
 
 use serde_json::Value;
 use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeStatus};
 
-/// 会话域的**挂载段名**（ASCII）。
-pub(crate) const AGENT_SEG: &str = "agent";
+/// 会话挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
+pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 
-/// 消息集合的**路径段**（ASCII）。
-pub(crate) const MESSAGES_SEG: &str = "message";
+/// 会话发送动作。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
+pub(crate) const AGENT_SEND: &str = "agent.send";
 
 /// 会话运行态中「本轮被中止」的 `outcome` 取值。
 pub(crate) const OUTCOME_ABORTED: &str = "aborted";

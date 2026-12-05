@@ -9,10 +9,10 @@ fn assist_payload_keys_are_the_wire_contract() {
     let req = AssistRequest {
         system: "s".into(),
         user: "u".into(),
-        provider: Some("m".into()),
+        model_adr: Some(crate::vap_addr!("model/m").into()),
     };
     let json = serde_json::to_value(&req).expect("序列化是契约自身的义务");
-    for key in ["system", "user", "provider"] {
+    for key in ["system", "user", "model_adr"] {
         assert!(json.get(key).is_some(), "请求键 `{key}` 是线格式的一部分");
     }
 

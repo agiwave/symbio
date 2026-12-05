@@ -40,6 +40,27 @@ fn control_ctx<T: serde::Serialize>(body: T) -> Arc<dyn PluginInvokeRequest> {
     host
 }
 
+#[test]
+fn profile_adr_is_owner_produced_and_only_owner_parses_it() {
+    assert_eq!(
+        sandbox_adr("strict"),
+        symbio_platform::vap_addr!("sandbox/strict")
+    );
+    assert_eq!(
+        profile_id_of(symbio_platform::vap_addr!("sandbox/strict")),
+        Some("strict".to_string())
+    );
+    assert_eq!(profile_id_of("strict"), None);
+    assert_eq!(
+        profile_id_of(symbio_platform::vap_addr!("model/strict")),
+        None
+    );
+    assert_eq!(
+        profile_id_of(symbio_platform::vap_addr!("sandbox/strict/extra")),
+        None
+    );
+}
+
 /// 以「地址 + Action」发起一次 vdfs 子调用（与生产侧 `action_call` 助手同通道）。
 async fn vdfs(
     plugin: Arc<SandboxPlugin>,
@@ -763,7 +784,7 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
     plugin.reload().await;
 
     let host = control_ctx(GrantRequest {
-        profile_id: Some("default".into()),
+        sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
         tool: "shell".into(),
         risk: "medium".into(),
     });
@@ -778,7 +799,7 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         .route(
             "grant".to_string(),
             control_ctx(GrantRequest {
-                profile_id: Some("default".into()),
+                sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
                 tool: "shell".into(),
                 risk: "medium".into(),
             }),
@@ -787,7 +808,10 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         .unwrap()
         .get::<serde_json::Value>()
         .unwrap();
-    assert_eq!(granted["profile_id"], "default");
+    assert_eq!(
+        granted["sandbox_adr"],
+        symbio_platform::vap_addr!("sandbox/default")
+    );
     assert_eq!(granted["grants"], serde_json::json!({"shell":"medium"}));
 
     assert!(matches!(
@@ -796,7 +820,7 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
             .route(
                 "grant".to_string(),
                 control_ctx(GrantRequest {
-                    profile_id: Some("default".into()),
+                    sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/default").into()),
                     tool: "shell".into(),
                     risk: "high".into(),
                 }),
@@ -810,7 +834,7 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
             .route(
                 "grant".to_string(),
                 control_ctx(GrantRequest {
-                    profile_id: Some("strict".into()),
+                    sandbox_adr: Some(symbio_platform::vap_addr!("sandbox/strict").into()),
                     tool: "shell".into(),
                     risk: "low".into(),
                 }),
@@ -824,7 +848,7 @@ async fn grant_routes_are_manager_only_profile_scoped_and_threshold_checked() {
         .route(
             "revoke".to_string(),
             control_ctx(RevokeRequest {
-                profile_id: "default".into(),
+                sandbox_adr: symbio_platform::vap_addr!("sandbox/default").into(),
                 tool: "shell".into(),
             }),
         )
@@ -850,7 +874,7 @@ async fn traverse_projects_capped_grants_and_publishes_the_matching_policy() {
 
     let strict_ctx = ctx();
     strict_ctx.set(
-        symbio_plugin_api::SANDBOX_KEY,
+        symbio_plugin_api::SANDBOX_ADR,
         symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "sandbox/strict"),
     );
     plugin

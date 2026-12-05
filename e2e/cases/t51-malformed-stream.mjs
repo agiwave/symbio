@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 // 会话正常收敛；历史可读。
 // 断言只走用户可见出口：stdout 正文 + 生产读出口的转写不变量。
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -46,7 +46,7 @@ export default defineCase('T51 不规范响应：三种脏帧混入流中，用�
   let api = null;
   try {
     for (const k of KINDS) {
-      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: k.marker, provider: PROVIDER_ID, agent: 'e2e-t51', timeoutMs: 90_000 });
+      const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: k.marker, modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t51'), timeoutMs: 90_000 });
       assert(r.code === 0, `${k.kind} 轮应正常完成（code=${r.code}, stderr: ${r.stderr.slice(0, 300)}）`);
       assert(
         r.stdout.includes(k.content),
@@ -56,7 +56,7 @@ export default defineCase('T51 不规范响应：三种脏帧混入流中，用�
 
     // 收口在用户出口：三个轮都在同一会话历史里，不变量成立。
     api = await startReadbackCli({
-      homedir: hd.homedir, workdir: hd.workdir, agent: 'e2e-t51', provider: PROVIDER_ID, gatewayPort: GATEWAY_PORT,
+      homedir: hd.homedir, workdir: hd.workdir, agentAdr: agentAdr('e2e-t51'), modelAdr: modelAdr(PROVIDER_ID), gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t51');
     assertTranscriptInvariants(msgs, 'T51');

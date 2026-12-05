@@ -803,7 +803,7 @@ impl PluginConfigFile {
         drop(slot);
         self.announce();
         Ok(vdfs_write::Response {
-            // 具名写：写的就是本插件那份配置文档，名字是调用方给的
+            adr: None, // 内部具名写不经过 VDFS 路由，无需向调用方回传生成段。
             name: None,
             created: false,
         })

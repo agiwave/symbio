@@ -75,14 +75,14 @@ fn a_family_declared_outside_core_round_trips_its_payload() {
     assert!(row.payload::<String>().is_none());
 }
 
-/// 模型行的名字 = `provider_id`（表键）；生效位是行的一部分。
+/// 模型行的名字 = 完整 `model_adr`（表键）；生效位是行的一部分。
 ///
 /// 行里**没有执行对象**：构造它不需要先有一个能跑的 provider，读它的
 /// 人也拿不到一次调用能力——`payload::<T>()` 按族取不到别族的东西。
 #[test]
-fn a_model_row_carries_id_and_slot() {
-    let row = CapabilityRow::model("openai", true);
-    assert_eq!(row.name(), "openai");
+fn a_model_row_carries_adr_and_slot() {
+    let row = CapabilityRow::model(crate::vap_addr!("model/openai"), true);
+    assert_eq!(row.name(), crate::vap_addr!("model/openai"));
     assert_eq!(row.family(), family::MODEL);
     assert!(row.active(), "带位的行才占生效槽");
     assert!(
@@ -95,11 +95,11 @@ fn a_model_row_carries_id_and_slot() {
 /// `Arc`，单槽移交靠换副本入表，不靠就地改位。
 #[test]
 fn demote_returns_a_copy_with_the_slot_cleared() {
-    let row = CapabilityRow::model("openai", true);
+    let row = CapabilityRow::model(crate::vap_addr!("model/openai"), true);
 
     let demoted = row.demote();
     assert!(!demoted.active());
-    assert_eq!(demoted.name(), "openai");
+    assert_eq!(demoted.name(), crate::vap_addr!("model/openai"));
     assert_eq!(demoted.family(), family::MODEL, "退位只清位，不换族");
     assert!(row.active(), "原行不受影响");
     // 无槽的族：退位副本就是它自己（工具行没有位可清）

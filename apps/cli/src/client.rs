@@ -36,9 +36,8 @@
 //! （见 `crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md`）。
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -67,21 +66,9 @@ use crate::transport_metrics::{FrameClass, TransportMetrics};
 /// 单轮等待上限。取一个远大于真实模型耗时的值，只在「后端彻底无响应」时兜底失败。
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
-/// 生成本进程内唯一的 id（会话 id / 用户消息 id 共用）。
-fn gen_id(prefix: &str) -> String {
-    let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("{prefix}{millis:x}{n:x}")
-}
-
-// 会话域的挂载段名（ASCII）、消息集合段、中止结局词与自动模式词都由
-// `crate::protocol` 单点定义：CLI 只持有一份地址/协议词表（M-010）。
-use crate::protocol::{AGENT_SEG, MESSAGES_SEG, OUTCOME_ABORTED};
+// 会话新建类型词、发送动作、中止结局词与自动模式词由 `crate::protocol`
+// 单点定义：CLI 只持有一份协议词表（M-010），不持有会话内部地址段。
+use crate::protocol::{AGENT_CREATE_EXT, OUTCOME_ABORTED};
 
 /// 留痕开关（`SYMBIO_ROUTE_LOG=1`）：出站 `route` 与**入站变更帧**都打到 stderr。
 ///
@@ -156,22 +143,22 @@ pub struct SymbioClient {
     host: Arc<RuntimeHost>,
     /// `vdfs` 频道的下行帧（见 [`Frame`]）
     events: mpsc::UnboundedReceiver<Frame>,
-    /// 当前会话 id
-    pub agent_id: String,
+    /// 当前会话的完整可路由地址
+    pub agent_adr: String,
     /// 会话工作目录（绝对路径字符串）
     pub workdir: String,
-    /// Model Provider id；None = 用系统目录配置的默认 Provider
-    pub provider: Option<String>,
+    /// 模型配置完整地址；None = 使用 model owner 的有效默认配置
+    pub model_adr: Option<String>,
     /// 会话运行模式
     pub mode: String,
-    /// 可选 Agent 绑定
-    pub agent_profile: Option<String>,
-    /// VDFS 根地址（启动期经 `vdfs/root` 取回；会话地址从它往下拼）
+    /// 可选发言主体完整地址
+    pub principal_adr: Option<String>,
+    /// VDFS 根地址（仅用于发现可创建会话的挂载目录，不用于解析已有会话地址）
     root_addr: String,
     /// 本机传输读数（进程内诊断；见 `transport_metrics`）
     metrics: Arc<TransportMetrics>,
     /// 本端运行选项自上次 `ensure_agent` 以来变过 —— 置位则**下一次发送前**
-    /// 先补写会话 metadata。见 `switch_provider`。
+    /// 先补写会话 metadata。见 `switch_model_adr`。
     ///
     /// 只在「改选项」这条路上置位：启动期与 `switch_agent` 各自已落库一次，
     /// 故初值为 `false`。若初值为 `true`，REPL 的第一轮发送就会凭空多出一趟写入。
@@ -189,10 +176,10 @@ impl SymbioClient {
     pub async fn start(
         homedir: &Path,
         workdir: &Path,
-        agent: Option<String>,
-        provider: Option<String>,
+        agent_adr: Option<String>,
+        model_adr: Option<String>,
         mode: String,
-        agent_profile: Option<String>,
+        principal_adr: Option<String>,
     ) -> Result<Self, String> {
         std::env::set_var("SYMBIO_HOMEDIR", homedir);
         std::fs::create_dir_all(homedir)
@@ -228,26 +215,21 @@ impl SymbioClient {
         });
 
         let workdir = workdir.to_string_lossy().to_string();
-        let agent_id = agent.unwrap_or_else(|| gen_id("cli"));
 
         let mut client = Self {
             host,
             events,
-            agent_id,
+            // 新建会话时先由 ensure_agent 创建并从写回执取得完整地址。
+            agent_adr: agent_adr.unwrap_or_default(),
             workdir,
-            provider,
+            model_adr,
             mode,
-            agent_profile,
+            principal_adr,
             root_addr: String::new(),
             metrics,
             options_dirty: false,
         };
-        // 会话初始化要往 `<根>/agent/<id>` 写，因此先把根地址取回来。
-        // 根叫什么**归 vdfs 插件**（`fs::VDFS_ADDR_ROOT`），使用方不写死——
-        // 与前端同款：启动期问一次，之后一律从父地址往下拼。
         client.root_addr = client.fetch_root_addr().await?;
-        // 选项会话化：provider / mode / risk 落在会话 metadata 上。
-        // 这里已随会话创建写过一次，故 `options_dirty` 初值为 `false`。
         client.ensure_agent().await?;
         Ok(client)
     }
@@ -283,7 +265,7 @@ impl SymbioClient {
         path: &str,
         action: &str,
         payload: T,
-        aid: Option<&str>,
+        agent_adr: Option<&str>,
         addr: Option<&str>,
     ) -> Result<Value, String> {
         let label = if action.is_empty() { path } else { action };
@@ -307,15 +289,10 @@ impl SymbioClient {
             );
         }
         metadata.insert(WORKDIR.name().to_string(), json!(self.workdir));
-        if let Some(aid) = aid {
-            // 客户端只报「这次请求跑在哪个会话地址上」这一个字段：值是**完整地址**。
-            // 地址代数经共享的门面拼装（段名取部署身份），客户端不写字面量。
+        if let Some(agent_adr) = agent_adr {
             metadata.insert(
                 symbio_platform::sdk::agent::AGENT_ADR_FIELD.to_string(),
-                json!(symbio_plugin_api::join_addr(
-                    symbio_plugin_api::VAP_SCHEME,
-                    &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, aid)
-                )),
+                json!(agent_adr),
             );
         }
         let reply = self
@@ -335,45 +312,57 @@ impl SymbioClient {
         })
     }
 
-    /// 把会话元数据写入存储（workdir / provider / mode / risk_level）。
-    ///
-    /// 这些字段是后端 `resolve_agent_params` 的回退来源：会话一旦绑定，
-    /// 后续每次发送都不必重复携带（前端也正是这么做的）。
-    /// `--workdir` 等 REPL 内改动后需重新调用一次使其落库。
-    ///
-    /// ## 一次 `vdfs.write` 就是 upsert（旧 `agent/update` 的全部职责）
-    ///
-    /// 写的是**具名目标** `<根>/agent/<id>`（route = `vdfs/<根>/agent/<id>`，
-    /// 动作 `vdfs.write`）且带 `create` 意图，而 VDFS 对这两件事
-    /// 的约定正好覆盖旧路由的两种情形（见 `vdfs_write::Request` 的 `create` 位表）：
-    ///
-    /// - 目标不存在 ⇒ **就地创建**，地址末段就是会话 id —— 这正是 CLI 需要的
-    ///   「客户端指定会话 id」；
-    /// - 目标已存在 ⇒ 覆盖（浅合并 metadata），`created = false`。
-    ///
-    /// 因此「新建会话」与「改元数据」是**同一次调用**，不需要先 `stat` 再决定
-    /// 写还是建——那条多出来的往返（以及随之而来的竞态）正是旧路由存在的理由，
-    /// 现在由 VDFS 的通用语义承担，专用路由已整体退役。
-    ///
-    /// `switch_agent` 因此也不必区分「切到已有」与「切到新的」：改完 id 重新调用
-    /// 本方法即可（`/agent <ID>` 与 `--agent <ID>` 都是「打开或新建」）。
-    pub async fn ensure_agent(&self) -> Result<(), String> {
+    /// 在虚拟根的直接子节点里按 `new_type.ext` 发现会话挂载目录。
+    /// 段名由 agent owner 声明，CLI 不持有或拼接它。
+    async fn discover_agent_mount_adr(&self) -> Result<String, String> {
+        let resp = self
+            .route(
+                &format!("vdfs/{}", self.root_addr),
+                symbio_plugin_api::vdfs_list::ACTION_KEY,
+                json!({}),
+                None,
+                Some(&self.root_addr),
+            )
+            .await?;
+        let items = resp
+            .get("items")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("vdfs.list 未返回 items：{resp}"))?;
+        items
+            .iter()
+            .find(|item| {
+                item.get("path").and_then(Value::as_str).is_some_and(|_| {
+                    item.get("new_type")
+                        .and_then(|new_type| new_type.get("ext"))
+                        .and_then(Value::as_str)
+                        == Some(AGENT_CREATE_EXT)
+                })
+            })
+            .and_then(|item| item.get("path").and_then(Value::as_str))
+            .map(str::to_string)
+            .ok_or_else(|| "虚拟根未声明可创建 agent 的挂载目录".to_string())
+    }
+
+    /// 创建或更新当前会话。未提供地址时先发现会话挂载目录，再采用写回执中的
+    /// 完整 `adr`；已有地址则原样写入该节点。
+    pub async fn ensure_agent(&mut self) -> Result<(), String> {
         let mut metadata = serde_json::Map::new();
         metadata.insert("workdir".to_string(), json!(self.workdir));
         metadata.insert("mode".to_string(), json!(self.mode));
         metadata.insert("risk_level".to_string(), json!("medium"));
-        if let Some(p) = &self.provider {
-            metadata.insert("provider_id".to_string(), json!(p));
+        if let Some(adr) = &self.model_adr {
+            metadata.insert("model_adr".to_string(), json!(adr));
         }
-        if let Some(a) = &self.agent_profile {
-            metadata.insert("agent_id".to_string(), json!(a));
+        if let Some(adr) = &self.principal_adr {
+            metadata.insert("principal_adr".to_string(), json!(adr));
         }
 
-        // 地址拼接只走一份规则（`join_addr`）：根可以是路径段或方案前缀。
-        let addr = symbio_plugin_api::join_addr(
-            &self.root_addr,
-            &format!("{AGENT_SEG}/{}", self.agent_id),
-        );
+        let creating = self.agent_adr.is_empty();
+        let addr = if creating {
+            self.discover_agent_mount_adr().await?
+        } else {
+            self.agent_adr.clone()
+        };
         let resp = self
             .route(
                 &format!("vdfs/{addr}"),
@@ -381,8 +370,6 @@ impl SymbioClient {
                 json!({
                     "content": {
                         "create": true,
-                        // 内容体是会话写入的两种字段之一（`metadata` / `title`）——
-                        // 与前端选项栏、后端 provider 同一种信封形状
                         "text": json!({ "metadata": Value::Object(metadata) }).to_string(),
                     }
                 }),
@@ -390,24 +377,26 @@ impl SymbioClient {
                 Some(&addr),
             )
             .await?;
-        // 失败经数据载荷回传（`{"error": …}`），不表现为传输错误——照实报出来，
-        // 否则会退化成「响应解析失败」这种看不出原因的消息。
         if let Some(err) = resp.get("error").and_then(Value::as_str) {
             if !err.is_empty() {
                 self.metrics.note_error_payload();
                 return Err(format!("会话初始化未成功: {err}"));
             }
         }
+        if creating {
+            self.agent_adr = resp
+                .get("adr")
+                .and_then(Value::as_str)
+                .filter(|adr| !adr.is_empty())
+                .map(str::to_string)
+                .ok_or_else(|| format!("会话创建未返回完整地址：{resp}"))?;
+        }
         Ok(())
     }
 
-    /// 切会话：更新 id 并重新写入元数据。
-    ///
-    /// 不需要「换闸门」——订阅是**全会话广播**（归属由信封的 `path` 给出），
-    /// 一次订阅覆盖所有会话。切会话因此只剩「改 id + 落元数据」两件事。
-    pub async fn switch_agent(&mut self, agent_id: String) -> Result<(), String> {
-        self.agent_id = agent_id;
-        // 新会话的元数据可能与本端选项不同，落一次并清脏标记
+    /// 切换到调用方给出的完整会话地址，并写入本端选项。
+    pub async fn switch_agent(&mut self, agent_adr: String) -> Result<(), String> {
+        self.agent_adr = agent_adr;
         self.ensure_agent().await?;
         self.options_dirty = false;
         Ok(())
@@ -415,12 +404,18 @@ impl SymbioClient {
 
     /// 切换 Provider（下次发送即生效，无需重建连接）。
     ///
-    /// 落库推迟到**下一次发送**（`ask` 见 `options_dirty`）：`provider_id` 描述的是
-    /// **会话级事实**（这个会话用哪个 provider），
+    /// 落库推迟到**下一次发送**（`ask` 见 `options_dirty`）：`model_adr` 描述的是
+    /// **会话级事实**（这个会话用哪个模型配置），
     /// 它的落点是会话 metadata，不是某条消息的写体。置脏而不是立刻写，是为了让
     /// 「开着 REPL 连续切几次」只落最后一次。
-    pub fn switch_provider(&mut self, provider: Option<String>) {
-        self.provider = provider;
+    pub fn switch_model_adr(&mut self, model_adr: Option<String>) {
+        self.model_adr = model_adr;
+        self.options_dirty = true;
+    }
+
+    /// 切换下一轮写入会话 metadata 的发言主体完整地址。
+    pub fn switch_principal_adr(&mut self, principal_adr: Option<String>) {
+        self.principal_adr = principal_adr;
         self.options_dirty = true;
     }
 
@@ -474,26 +469,19 @@ impl SymbioClient {
         // 而每轮都写一遍只会让一轮对话多出一趟与内容无关的写入。
         //
         // 启动期与切会话时已各落一次（见 `connect` / `switch_agent`），故初值为
-        // `false`；REPL 内改选项（`switch_provider`）把它置脏。
+        // `false`；REPL 内改选项（`switch_model_adr` / `switch_principal_adr`）把它置脏。
         if self.options_dirty {
             self.ensure_agent().await?;
             self.options_dirty = false;
         }
 
-        let inbox_addr = symbio_plugin_api::join_addr(&self.agent_addr(), "inbox");
         let resp = self
             .route(
-                &format!("vdfs/{inbox_addr}"),
-                symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
-                json!({
-                    "content": {
-                        // 正文是**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」
-                        // ⇒ 整段就是消息正文，身份与缺省由 provider 一侧补齐（ 决策 1）。
-                        "text": text,
-                    }
-                }),
-                None,
-                Some(&inbox_addr),
+                &format!("vdfs/{}", self.agent_adr),
+                crate::protocol::AGENT_SEND,
+                json!({ "text": text }),
+                Some(&self.agent_adr),
+                Some(&self.agent_adr),
             )
             .await?;
         // 失败经数据载荷回传（`{"error": …}`），不表现为传输错误——照实报出来，
@@ -535,7 +523,7 @@ impl SymbioClient {
                 // 而不是挂在每一帧无载荷的会话变更上（见 `agent_state_of_change`）。
                 Frame::Resync => {
                     r.warn("⚠ vdfs 频道背压（后端已重同步），本轮输出可能不完整");
-                    if let Some(node) = self.stat_node(&self.agent_addr()).await {
+                    if let Some(node) = self.stat_node(&self.agent_adr).await {
                         if let Some(outcome) = Self::round_end_of(&node) {
                             if node.attributes.get("outcome").and_then(Value::as_str)
                                 == Some(OUTCOME_ABORTED)
@@ -561,8 +549,8 @@ impl SymbioClient {
                     }
                     // ── 会话运行态：本轮结束的唯一判据 ──
                     // 归属过滤在 `agent_state_of_change` 里按地址完成（`scope`）。
-                    if let Some((_sid, node)) = self
-                        .agent_state_of_change(&change, Some(&self.agent_id))
+                    if let Some((_agent_adr, node)) = self
+                        .agent_state_of_change(&change, Some(&self.agent_adr))
                         .await
                     {
                         if node.status == VDFS_STATUS_WORKING {
@@ -596,10 +584,8 @@ impl SymbioClient {
                         break;
                     }
                     // ── 消息：`data` 就是那条 ChatNode，按字段落地 ──
-                    if let Some((aid, message)) = Self::message_of_change(&change) {
-                        if aid == self.agent_id {
-                            // `delta` 追加 / `content` 整条替换 / `status = removed`
-                            // 删除，全在 `on_message` 里按字段落地。
+                    if Self::change_belongs_to_agent(&change, &self.agent_adr) {
+                        if let Some(message) = Self::message_of_change(&change) {
                             r.on_message(&message);
                         }
                     }
@@ -615,14 +601,13 @@ impl SymbioClient {
         }
     }
 
-    /// 从一条变更中解出**会话运行态**：`(aid, node)`。
+    /// 从一条变更中解出**会话运行态**：`(完整 agent_adr, node)`。
     ///
-    /// 落点判定：`path` 恰为 `<根>/agent/<aid>`（会话节点自身，后面没有更多段）。
-    /// 集合项（`<aid>/<集合段>/<项 id>`）与集合目录都不算——会话节点与它下面的
-    /// 东西是两类地址。
+    /// 会话叶子事件的 `path` 就是完整 `agent_adr`；调用方只做地址相等比较，
+    /// 不解释其下有哪些集合段。
     ///
     /// `scope` 决定**认哪些会话**，且这一步只看地址、不看载荷：
-    /// - `Some(aid)` ⇒ 只要这一个。不归我的帧**零成本丢弃**。
+    /// - `Some(agent_adr)` ⇒ 只要这一个。不归我的帧**零成本丢弃**。
     /// - `None` ⇒ 认任何会话（心跳守护模式要观察所有会话）。
     ///
     /// ## 无载荷 ⇒ 直接丢弃
@@ -644,27 +629,24 @@ impl SymbioClient {
         change: &VdfsChange,
         scope: Option<&str>,
     ) -> Option<(String, VdfsNode)> {
-        // 前缀同样走 `join_addr`：方案根后不另加斜杠，路径根后需要一段边界。
-        let prefix = format!(
-            "{}/",
-            symbio_plugin_api::join_addr(&self.root_addr, AGENT_SEG)
-        );
-        let rest = change.path.strip_prefix(&prefix)?;
-        let mut segs = rest.split('/');
-        let aid = segs.next()?;
-        if aid.is_empty() || segs.next().is_some() {
-            return None; // 更深层级（集合目录 / 集合项）不是会话节点自身
-        }
-        if scope.is_some_and(|want| want != aid) {
-            return None; // 不归我：地址已足够回答
+        // 会话叶子事件的 path 就是完整 agent_adr。只做完整值比较，不拆地址段。
+        if let Some(agent_adr) = scope {
+            if change.path != agent_adr {
+                return None;
+            }
         }
         let node = serde_json::from_value::<VdfsNode>(change.data.clone()?).ok()?;
-        Some((aid.to_string(), node))
+        Some((change.path.clone(), node))
     }
 
-    /// 会话节点自身的地址（`<根>/agent/<aid>`）。
-    fn agent_addr(&self) -> String {
-        symbio_plugin_api::join_addr(&self.root_addr, &format!("{AGENT_SEG}/{}", self.agent_id))
+    /// 变更是否位于当前会话地址子树。前缀比较只使用调用方持有的完整地址和
+    /// 通用路径边界，不解释 agent 资源内部有哪些集合段。
+    fn change_belongs_to_agent(change: &VdfsChange, agent_adr: &str) -> bool {
+        change.path == agent_adr
+            || change
+                .path
+                .strip_prefix(agent_adr)
+                .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1)
     }
 
     /// 会话节点视图 → **本轮是否结束**。
@@ -690,29 +672,13 @@ impl SymbioClient {
             .unwrap_or_else(|| "本轮以错误结束".to_string())))
     }
 
-    /// 从一条变更中解出**消息**：`(aid, ChatNode)`。
-    ///
-    /// 落点判定：`path` 是那条消息**节点自身** `<根>/agent/<aid>/message/<mid>`——
-    /// 形状 `<aid>/<集合段>/<项 id>`，**身份在地址末段**。早先落点是消息**目录**
-    /// 而身份在 `data.id`：那样 `path` 的含义随帧类型漂移，消费端必须反推地址，
-    /// 且无法推广到第二类集合。无载荷 / 解析失败 ⇒ `None`（资源信号不归消息面管）。
-    pub fn message_of_change(change: &VdfsChange) -> Option<(String, ChatNode)> {
-        let marker = format!("/{AGENT_SEG}/");
-        let rest = change.path.split_once(marker.as_str())?.1;
-        let mut segs = rest.split('/');
-        let aid = segs.next()?;
-        if aid.is_empty() || segs.next()? != MESSAGES_SEG {
-            return None;
-        }
-        // 身份在地址末段：恰为 `<aid>/message/<mid>` 三段，不能再深。
-        let mid = segs.next()?;
-        if mid.is_empty() || segs.next().is_some() {
-            return None;
-        }
-        let mut message = serde_json::from_value::<ChatNode>(change.data.clone()?).ok()?;
-        // 地址即身份（载荷里的 `id` 只是同一事实的复述，以地址为准）。
-        message.id = mid.to_string();
-        Some((aid.to_string(), message))
+    /// 从一条变更中解出**消息节点**。消息主键由节点载荷携带；
+    /// 是否属于当前会话由完整 `agent_adr` 的通用子树边界另行判定。
+    /// 无载荷 / 解析失败 ⇒ `None`（资源信号不归消息面管）。
+    pub fn message_of_change(change: &VdfsChange) -> Option<ChatNode> {
+        // 不再从 path 提取会话或消息 id：能反序列化成 ChatNode 的载荷才是消息帧，
+        // 记录主键由消息体自带；是否属于当前会话由完整 agent_adr 前缀另行判定。
+        serde_json::from_value::<ChatNode>(change.data.clone()?).ok()
     }
 
     /// 回读一个节点的当前视图（`vdfs.stat`：route = `vdfs/<地址>`，key-only 动作）。
@@ -740,9 +706,9 @@ impl SymbioClient {
         self.events.recv().await
     }
 
-    /// 查询当前 Provider（用于 REPL 的 `/provider` 状态显示）。
+    /// 查询当前模型地址（用于 REPL 的 `/model-adr` 状态显示）。
     pub fn provider_label(&self) -> String {
-        self.provider
+        self.model_adr
             .clone()
             .unwrap_or_else(|| "default（系统目录配置）".to_string())
     }
@@ -780,7 +746,7 @@ impl SymbioClient {
     pub async fn print_stats(&self) -> Result<(), String> {
         let resp = self
             // plugin-entry-allow E-003: CLI 是对外前端（同浏览器面），读数命令直接点名后端路由，非插件间调用
-            .route("agent/stats", "", json!({}), Some(&self.agent_id), None)
+            .route("agent/stats", "", json!({}), Some(&self.agent_adr), None)
             .await?;
         let panel: ReadingPanel =
             serde_json::from_value(resp.get("panel").cloned().ok_or_else(|| {

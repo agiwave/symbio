@@ -46,7 +46,7 @@ impl: done
 - **后端是单一真相源**：字段、候选、条件显隐/禁用、子表单、缺省值全部由后端
  下发；前端不做任何业务枚举。
 - **前端零业务字段名**：写入的键来自 `field.key`，前端只搬运。前端代码里出现
- `workdir` / `agent_id` 一类业务键即违规（测试用虚构字段名 `alpha` / `beta`
+ `workdir` / `model_adr` 一类业务键即违规（测试用虚构字段名 `alpha` / `beta`
  反向钉住这条）。
 - **前端零业务枚举**：候选来自 `field.options`，前端只做 `value → label` 查表。
 - **单一写入路径**：落库只有 `vdfs/write`——「地址即作用域」，不再有选项专用端点。
@@ -191,7 +191,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 ⚠️ **不要回填「当前选中值」**：值随节点 `attributes.metadata` 下发，前端按
 `field.key` 自取；「值 → 标签」由 `field.options` 承担。贡献方读会话状态来算当前值
-是旧形态的遗留做法（也是旧形态需要宿主注入 `AGENT_ID` / `PROVIDER_ID` 的原因），
+是旧形态的遗留做法（也是旧形态需要宿主注入会话标识 / 模型标识的原因），
 新形态下**没有理由**。唯一例外是 `default` 需要后端解析链的结论时（如 Model 的
 「生效 Provider = 请求显式 > 默认」——只有后端知道默认是哪个），此时把**结论**
 写进 `default`，而不是写当前值。
@@ -245,7 +245,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 ### 6.4 草稿态（新建会话前）
 
-新建会话前尚无 `agent_id`，没有落库目标：
+新建会话前尚无 `agent_adr`，没有落库目标：
 
 - 定义来自 `<根>/agent` 的 `new_type.schema`，与已落盘会话**同一份**，
  选项栏照常完整渲染；
@@ -265,8 +265,8 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 - **禁止旁路**：状态写入只允许经 `vdfs/write(<根>/agent/<id>)`；不得在组件内
  硬编码选项、不得为单一选项新增协议端点、不得引入第二条选项通道。
-- **禁止业务字段外泄**：前端不得出现业务字段名（`workdir` / `agent_id` /
- `provider_id` / `risk_level` / `mode` / `heartbeat`…）——这些只应出现在后端
+- **禁止业务字段外泄**：前端不得出现业务字段名（`workdir` / `model_adr` /
+ `sandbox_adr` / `risk_level` / `mode` / `heartbeat`…）——这些只应出现在后端
  与「会话 store 的既有读取器」中。
 - **失败降级**：收集失败 / 定义缺席不阻断会话页；选项栏退化为空（不得报错弹窗阻塞）。
 - **顺序稳定**：新增贡献方必须遵守 order 号段；相同 order 保持注册序。

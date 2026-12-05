@@ -82,7 +82,7 @@ fn patched_user(id: &str, text: &str) -> ChatNode {
     ChatNode {
         id: id.into(),
         principal: Some(
-            symbio_platform::kernel::chat::principal::Principal::from_legacy(
+            symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_USER,
             ),
         ),
@@ -824,7 +824,12 @@ fn an_explicit_principal_is_not_rewritten_to_the_agent() {
         edited(
             &open_wal(&dir),
             &sid_of(&dir),
-            &patched_msg("u-1", "别人说的话", Some("agent/sub-1"), 1_800),
+            &patched_msg(
+                "u-1",
+                "别人说的话",
+                Some(symbio_platform::vap_addr!("agent/sub-1")),
+                1_800,
+            ),
         ),
         "转播消息编辑",
     );
@@ -843,12 +848,11 @@ fn an_explicit_principal_is_not_rewritten_to_the_agent() {
 }
 
 /// 造一条待编辑的消息（身份 / 时刻由用例指定）。
-/// `principal` 用**遗留字符串**入参，测试内部一次性折成 `Principal` 结构体——
-/// 让用例继续用可读的字面量（`"agent/sub-1"`）而不必到处写 `Principal::from_legacy`。
+/// `principal` 用完整地址入参，测试内部折成 `Principal` 结构体。
 fn patched_msg(id: &str, text: &str, principal: Option<&str>, ts: i64) -> ChatNode {
     ChatNode {
         id: id.into(),
-        principal: principal.map(symbio_platform::kernel::chat::principal::Principal::from_legacy),
+        principal: principal.map(symbio_platform::kernel::chat::principal::Principal::from_adr),
         msg_type: Some(NodeKind::Body),
         content: Some(MessageContent::Text(text.into())),
         timestamp: Some(ts),

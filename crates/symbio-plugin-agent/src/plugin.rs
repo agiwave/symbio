@@ -440,7 +440,7 @@ impl AgentPlugin {
                 .map(|items| {
                     items
                         .into_iter()
-                        .map(|item: VdfsItem| item.node.name)
+                        .map(|item: VdfsItem| crate::identity::agent_adr(&item.node.name))
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -671,8 +671,8 @@ impl Plugin for AgentPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         // 群聊发言工具只在群聊轮出现：单人 Agent 对话没有房间可发。
-        // `CHAT_ROOM_ID` 由群聊轮写入本轮上下文，是「当前在群聊里」的唯一判据。
-        if ctx.get(super::group::round::CHAT_ROOM_ID).is_some()
+        // `CHAT_ROOM_ADR` 由群聊轮写入本轮上下文，是「当前在群聊里」的唯一判据。
+        if ctx.get(super::group::round::CHAT_ROOM_ADR).is_some()
             && ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_some()
         {
             let tool = super::group::tool::ChatSendTool::new(Arc::downgrade(&self));

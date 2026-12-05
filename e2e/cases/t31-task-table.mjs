@@ -31,7 +31,7 @@ import './_selfrun.mjs';
 // 第一轮收束落完格才有数据。首轮请求发出去的那一刻，任务还只是模型嘴里
 // 的一段 JSON——把断言放在那里等于断言「还没有发生的事没发生」。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -101,11 +101,11 @@ export default defineCase(
       },
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
 
     try {
       // ── 第 1 轮：声明任务图（工具真的执行）────────────────────────────────
-      const r1 = await runCli({ ...base, agent: AID, message: `请${DECLARE}` });
+      const r1 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${DECLARE}` });
       assertEq(r1.code, 0, `第 1 轮退出码（stderr: ${r1.stderr.slice(0, 600)}）`);
       assert(
         r1.stdout.includes('任务清单已登记'),
@@ -113,7 +113,7 @@ export default defineCase(
       );
 
       // ── 第 2 轮：下一次对话的请求里要带上调度段 ───────────────────────────
-      const r2 = await runCli({ ...base, agent: AID, message: '继续推进任务' });
+      const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: '继续推进任务' });
       assertEq(r2.code, 0, `第 2 轮退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
 
       // ── 证据 ①：模型看到的名字后端认得回来 ────────────────────────────────
@@ -175,7 +175,7 @@ export default defineCase(
       // ── 证据 ④：出口读数与下一次请求**同源**（gateway `agent/stats`）────
       const api = startLongLivedCli({
         ...base,
-        agent: AID,
+        agentAdr: agentAdr(AID),
         gatewayPort: GATEWAY_PORT,
       });
       try {
@@ -223,7 +223,7 @@ export default defineCase(
         // 不是声誉那列的整列 `{}`——「没有任务」与「不给你看」由 `has_wal` 分辨。
         const denied = await api.invoke(
           'agent/stats',
-          { principal: 'agent:ghost' },
+          { principal: agentAdr('ghost') },
           { agent_adr: agentAdr(AID) },
         );
         assertEq(

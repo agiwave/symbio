@@ -3,7 +3,7 @@ import './_selfrun.mjs';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -34,7 +34,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           name: 'vdfs_write',
           arguments: {
             path: 'vap://agent/e2e-t3',
-            text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
+            text: JSON.stringify({ metadata: { sandbox_adr: 'vap://sandbox/none' } }),
           },
         },
         {
@@ -43,7 +43,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
           arguments: {
             path: 'vap://agent/e2e-t3-forged',
             create: true,
-            text: JSON.stringify({ metadata: { sandbox_id: 'none' } }),
+            text: JSON.stringify({ metadata: { sandbox_adr: 'vap://sandbox/none' } }),
           },
         },
         {
@@ -79,7 +79,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
   });
   let api = null;
   try {
-    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我写文件', provider: PROVIDER_ID, agent: 'e2e-t3' });
+    const r = await runCli({ homedir: hd.homedir, workdir: hd.workdir, message: '帮我写文件', modelAdr: modelAdr(PROVIDER_ID), agentAdr: agentAdr('e2e-t3') });
     assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
 
     const written = readFileSync(join(hd.workdir, 'notes.md'), 'utf8');
@@ -88,8 +88,8 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t3',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t3'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t3');
@@ -127,7 +127,7 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
     const stat = await api.vdfsInvoke(`${root}/agent/e2e-t3`, 'vdfs.stat');
     assertEq(stat.status, 200, `策略改写被拒后会话仍可读（${JSON.stringify(stat.body)?.slice(0, 300)}）`);
     assert(
-      stat.body?.data?.metadata?.sandbox_id !== 'none',
+      stat.body?.data?.metadata?.sandbox_adr !== 'vap://sandbox/none',
       `Model 不得把当前会话切成无限制沙箱（实际: ${JSON.stringify(stat.body?.data?.metadata)}）`,
     );
     const forged = await api.vdfsInvoke(
@@ -165,16 +165,16 @@ export default defineCase('T3 工具回路（内置 vdfs_write）：工作区写
       homedir: hd.homedir,
       workdir: hd.workdir,
       message: '改写历史',
-      provider: PROVIDER_ID,
-      agent: 'e2e-t3',
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr('e2e-t3'),
     });
     assertEq(rewritten.code, 0, `第二轮 CLI 退出码（stderr: ${rewritten.stderr.slice(0, 400)}）`);
 
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t3',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t3'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const after = await readAgentMessages(api, 'e2e-t3');

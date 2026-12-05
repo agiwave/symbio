@@ -21,9 +21,9 @@ fn attributed_fills_by_role_and_never_overwrites() {
         ..Default::default()
     };
     let main = symbio_platform::sdk::authz::PRINCIPAL_MAIN;
-    // 判据看的是 **id 层**（`<ns>/<name>` 可路由地址）——kind 由 `from_legacy` 依 namespace
+    // 判据看的是 `principal_adr`（完整可路由地址）——kind 由 `from_adr` 依 namespace
     // 派生，测试不重复这条规则。
-    let of = |m: cm::ChatNode| attributed(m, main).principal.map(|p| p.id);
+    let of = |m: cm::ChatNode| attributed(m, main).principal.map(|p| p.principal_adr);
 
     // 人说的话不随会话变。
     assert_eq!(
@@ -39,7 +39,9 @@ fn attributed_fills_by_role_and_never_overwrites() {
 
     // 已带主体 ⇒ 原样交还（转播的身份优先，这是「不串主体」的写侧那一半）。
     let mut relayed = base(Some(cm::NodeRole::Assistant));
-    relayed.principal = Some(Principal::from_legacy("agent/reviewer"));
+    relayed.principal = Some(Principal::from_adr(symbio_platform::vap_addr!(
+        "agent/reviewer"
+    )));
     assert_eq!(
         of(relayed),
         Some(
@@ -53,7 +55,9 @@ fn attributed_fills_by_role_and_never_overwrites() {
     let mut user = base(Some(cm::NodeRole::User));
     user.principal = None;
     assert_eq!(
-        attributed(user, "agent/reviewer").principal.map(|p| p.id),
+        attributed(user, symbio_platform::vap_addr!("agent/reviewer"))
+            .principal
+            .map(|p| p.principal_adr),
         Some(symbio_plugin_api::PRINCIPAL_USER.to_string())
     );
 }

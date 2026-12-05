@@ -6,6 +6,7 @@
 //! 不与契约层各写一份——agent 作为调用方也从同一处取用。
 
 use serde::{Deserialize, Serialize};
+use symbio_plugin_api::ActionRequest;
 
 /// 房间集合根地址上的创建动作。
 pub const CREATE: &str = "chat.create";
@@ -21,11 +22,14 @@ pub const JOIN: &str = "chat.join";
 pub const LEAVE: &str = "chat.leave";
 /// 房间地址上的成员进度动作（跨插件契约）。
 pub use symbio_plugin_api::chat_progress::{Request as ProgressRequest, ACTION_KEY as PROGRESS};
+/// 群聊根地址上的房间清单，每项携带可直接路由的 room_adr。
+/// 与 `agent` 调度侧共用词汇（名字住在 `symbio_plugin_api::vocab`）。
+pub use symbio_plugin_api::chat_room::{
+    ROOMS, SNAPSHOT, WATERMARK_READ, WATERMARK_WRITE, WORK_REF,
+};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateRequest {
-    #[serde(default)]
-    pub id: Option<String>,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -34,9 +38,52 @@ pub struct CreateRequest {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateResponse {
-    pub id: String,
-    pub path: String,
+    /// 新房间的完整 VDFS 地址，可直接用于后续 action 路由。
+    pub room_adr: String,
     pub created: bool,
+}
+
+/// 参与方路由请求（`chat.work_ref`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkRefRequest {
+    pub principal_adr: String,
+}
+
+/// 水位读取请求（`chat.watermark.read`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WatermarkReadRequest {
+    pub principal_adr: String,
+}
+
+/// 水位写入请求（`chat.watermark.write`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WatermarkWriteRequest {
+    pub principal_adr: String,
+    #[serde(default)]
+    pub last_seq: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WatermarkResponse {
+    pub last_seq: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkRefResponse {
+    /// 该参与方在本房间内的工作流地址；由 chat owner 生成。
+    pub detail_ref: String,
+}
+
+impl ActionRequest for WorkRefRequest {
+    const ACTION_KEY: &'static str = WORK_REF;
+}
+
+impl ActionRequest for WatermarkReadRequest {
+    const ACTION_KEY: &'static str = WATERMARK_READ;
+}
+
+impl ActionRequest for WatermarkWriteRequest {
+    const ACTION_KEY: &'static str = WATERMARK_WRITE;
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -51,12 +98,12 @@ pub struct UpdateResponse {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct JoinRequest {
-    pub principal_id: String,
+    pub principal_adr: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LeaveRequest {
-    pub principal_id: String,
+    pub principal_adr: String,
 }
 
 macro_rules! local_action {

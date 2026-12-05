@@ -1,7 +1,7 @@
 import './_selfrun.mjs';
 // T100 会话投影归位：两支持久化、切支、冷重启后，转写与选中态逐形重建。
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   dialogFaceOff,
@@ -78,8 +78,8 @@ export default defineCase(
       rt = await startRealtimeAgent({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort,
       });
       const { cli, sub } = rt;
@@ -143,8 +143,8 @@ export default defineCase(
       reopened = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort,
       });
       const afterRestart = await readAgentMessages(reopened, AID);

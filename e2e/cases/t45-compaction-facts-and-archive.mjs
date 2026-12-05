@@ -41,7 +41,7 @@ import {
   providerConfig,
   PROVIDER_ID,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { modelAdr, agentAdr, trimAddr } from '../helpers.mjs';
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 /** 本用例的会话 id */
@@ -128,7 +128,7 @@ export default defineCase(
       },
     });
 
-    const base = { homedir: hd.homedir, workdir: hd.workdir, provider: PROVIDER_ID };
+    const base = { homedir: hd.homedir, workdir: hd.workdir, modelAdr: modelAdr(PROVIDER_ID) };
     const dir = join(hd.homedir, 'agent', AID);
     const messagesPath = join(dir, MESSAGES_JSON);
     const walPath = join(dir, V2_WAL);
@@ -138,7 +138,7 @@ export default defineCase(
       // ── 跑四轮（水位越过 70% ⇒ 中途自动压缩）──────────────────────────────
       const r = await runCli({
         ...base,
-        agent: AID,
+        agentAdr: agentAdr(AID),
         stdinText: `${Q_FIRST}\n第二轮问题\n第三轮问题\n第四轮问题\n`,
         timeoutMs: 120_000,
       });
@@ -196,7 +196,7 @@ export default defineCase(
       );
 
       // ── ④ 切源后历史 = 快照 + 其后事实（压缩前的轮次不复活）────────────────
-      const cli = startLongLivedCli({ ...base, agent: AID, gatewayPort: GATEWAY_PORT });
+      const cli = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
         const rootPath = (await cli.vdfsInvoke('', 'vdfs.root')).body?.data?.path;

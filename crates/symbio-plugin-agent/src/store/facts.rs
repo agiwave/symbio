@@ -190,13 +190,12 @@ impl AgentStore {
     /// 召回读侧的可见域收放按它收放——判的是读方、不是写方。会话目录/元数据
     /// 缺失时落 `agent/main`（缺省态）：那与写事件的缺省主体一致，不是第二套口径。
     pub(crate) fn agent_principal(&self, agent_id: &str) -> String {
-        let agent_id = self
+        let principal_adr = self
             .agent_dir(agent_id)
-            .and_then(|dir| super::layout::read_agent_id(&dir));
-        agent_id
-            .map(|id| id.trim().to_string())
-            .filter(|id| !id.is_empty())
-            .map(|id| crate::identity::agent_adr(&id))
+            .and_then(|dir| super::layout::read_principal_adr(&dir));
+        principal_adr
+            .map(|adr| adr.trim().to_string())
+            .filter(|adr| !adr.is_empty())
             .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string())
     }
 
@@ -229,22 +228,9 @@ impl AgentStore {
         let workdir = super::layout::read_workdir(&dir);
         // 运行参数与 workdir 同一读法：地址写入面不承载运行选项，metadata 是来源。
         let params = super::layout::read_agent_params(&dir);
-        // 主体的唯一来源：会话自己的档案名，这里就近转成**主体地址**（authz 的词汇）——
-        // 会话即智能体，主体地址就是 `agent/<档案名>`。取不到时原样传 `None`，不回落。
-        //
-        // 拒绝点不在「打开」而在「落账」：`AgentFactSource::append` 碰到 `@principal`
-        // 而主体为 `None` 时显式失败。打开就要求主体会把**只读面**一起判死——
-        // 旧会话 / 载体读不到的会话连读数（`agent/stats`、`agent/changes`）都打不开，
-        // 而那两条路径根本不落账。
-        let agent_principal = super::layout::read_agent_id(&dir).map(|id| {
-            // 空串 = 会话没有独立主体 ⇒ 主体就是 `agent/main`（与 `principal_of` 同一口径）。
-            let name = if id.trim().is_empty() {
-                "main".to_string()
-            } else {
-                id.trim().to_string()
-            };
-            crate::identity::agent_adr(&name)
-        });
+        // 主体地址的唯一来源是会话 metadata 的 principal_adr；这里原样交给事实源，
+        // 不再从档案名派生。空串表示未选择独立主体，落账时按主智能体处理。
+        let agent_principal = super::layout::read_principal_adr(&dir);
         Ok(self.facts(agent_key)?.map(|wal| {
             super::fact_source::AgentFactSource::open(
                 wal,

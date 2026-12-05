@@ -82,7 +82,7 @@ import {
   msgTypeOf,
   msgRoleOf,
 } from '../helpers.mjs';
-import { trimAddr } from '../helpers.mjs';
+import { modelAdr, trimAddr } from '../helpers.mjs';
 import { extractObservations } from '../../scripts/audits/prompt-shape-audit.mjs';
 
 const AID = 'e2e-t47';
@@ -265,8 +265,8 @@ export default defineCase(
       rt = await startRealtimeAgent({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       const { cli, sub } = rt;
@@ -518,8 +518,8 @@ export default defineCase(
       reopened = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
-        agent: AID,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AID),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: GATEWAY_PORT,
       });
       try {

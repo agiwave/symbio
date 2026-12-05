@@ -235,7 +235,7 @@ fn round_placeholder(event: &Event, root: &str) -> cm::ChatNode {
     cm::ChatNode {
         id: format!("round:{}", event.event_id),
         parent_id: Some(root.to_string()),
-        principal: Some(Principal::from_legacy(principal)),
+        principal: Principal::try_from_adr(principal),
         msg_type: Some(cm::NodeKind::Skeleton),
         status: Some(cm::NodeStatus::Streaming),
         timestamp: Some(event.ts),

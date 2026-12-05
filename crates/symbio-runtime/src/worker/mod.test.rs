@@ -593,7 +593,7 @@ fn supervisor_routes_only_existing_agent_scope() {
         json!({
             "id": "child",
             "agent_adr": addr_of("child"),
-            "metadata": { "parent_agent_id": "parent" }
+            "metadata": { "parent_agent_adr": addr_of("parent") }
         })
         .to_string(),
     )

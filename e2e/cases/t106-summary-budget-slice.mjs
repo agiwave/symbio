@@ -16,7 +16,7 @@ import './_selfrun.mjs';
 // 落进 WAL，读它就是「provider 报的水位」而不是测试自算的。
 import { join } from 'node:path';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   cleanupHomedir,
   runCli,
@@ -80,8 +80,8 @@ export default defineCase('压缩摘要按预算切片：摘要输入 ≤ k×lim
     const r = await runCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      provider: PROVIDER_ID,
-      agent: 'e2e-t106',
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr('e2e-t106'),
       stdinText: `${stdinText}\n`,
       timeoutMs: 180_000,
     });

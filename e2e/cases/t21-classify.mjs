@@ -43,7 +43,7 @@ import './_selfrun.mjs';
 //   D 另起 homedir + 端口（要 `classify_enabled=false`）
 //   E 另起 homedir + 端口（要它"从一开始就没有 classify"）
 import {
-  agentAdr,
+  modelAdr, agentAdr,
   MockLlm,
   makeHomedir,
   cleanupHomedir,
@@ -127,8 +127,8 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: AIDS.rule,
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr(AIDS.rule),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     await cli.waitGatewayReady(20_000, 'A·B·C 线进程');
@@ -286,8 +286,8 @@ export default defineCase(
       const cliOff = startLongLivedCli({
         homedir: hdOff.homedir,
         workdir: hdOff.workdir,
-        agent: AIDS.off,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AIDS.off),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: offPort,
       });
       await cliOff.waitGatewayReady(20_000, 'D 线进程（另一个 homedir）');
@@ -332,8 +332,8 @@ export default defineCase(
       const cli2 = startLongLivedCli({
         homedir: hdUn.homedir,
         workdir: hdUn.workdir,
-        agent: AIDS.unmounted,
-        provider: PROVIDER_ID,
+        agentAdr: agentAdr(AIDS.unmounted),
+        modelAdr: modelAdr(PROVIDER_ID),
         gatewayPort: unmountedPort,
       });
       await cli2.waitGatewayReady(20_000, 'E 线进程（classify 未挂载）');

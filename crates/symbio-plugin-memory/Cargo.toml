@@ -31,6 +31,7 @@ tempfile = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+symbio-platform = { path = "../symbio-platform" }
 symbio-providers = { path = "../symbio-providers" }
 symbio-plugin-api = { path = "../symbio-plugin-api", features = ["test-fixtures"] }
 tempfile = { workspace = true }

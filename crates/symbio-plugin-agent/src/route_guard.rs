@@ -10,7 +10,7 @@ use symbio_platform::kernel::plugin::{
 
 use crate::stats_reading::ViewerRequest;
 
-/// 取 `metadata.agent_id`：缺席 / 空串 ⇒ 拒绝本路由。
+/// 从当前 `agent_adr` 换算 owner 内部存储键：缺席 / 空串 ⇒ 拒绝本路由。
 pub(crate) fn require_sid(
     ctx: &Arc<dyn PluginInvokeRequest>,
     route: &str,
@@ -18,7 +18,7 @@ pub(crate) fn require_sid(
     let aid = crate::identity::agent_id_of_ctx(ctx.as_ref());
     if aid.is_empty() {
         return Err(PluginError::ValidationError(format!(
-            "{route} 需要 metadata.agent_id"
+            "{route} 需要当前会话的完整 agent_adr"
         )));
     }
     Ok(aid)
@@ -41,15 +41,14 @@ pub(crate) fn viewer_of(
     if !declared {
         return Ok(None);
     }
-    // 主体就是地址：声明值可能是历史形态（`agent:main` / `user` / 相对地址），
-    // 读侧别名归一到地址一次，之后全程一种形态（判等、建行、写 `actor` 同一串）。
-    Ok(ctx
+    // 主体必须是当前完整地址：校验后原样用于判等、建行与写 `actor`，不做旧格式归一。
+    let principal = ctx
         .payload::<ViewerRequest>()
         .map_err(|e| PluginError::ValidationError(format!("{route} 载荷不合法：{e}")))?
-        .principal
-        .map(|declared| {
-            symbio_platform::kernel::chat::Principal::from_legacy(&declared)
-                .id
-                .to_string()
-        }))
+        .principal;
+    if let Some(adr) = principal.as_deref() {
+        symbio_platform::kernel::chat::Principal::try_from_adr(adr)
+            .ok_or_else(|| PluginError::ValidationError(format!("{route} 非法主体地址：{adr}")))?;
+    }
+    Ok(principal)
 }

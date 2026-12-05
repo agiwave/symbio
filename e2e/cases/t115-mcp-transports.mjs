@@ -4,7 +4,7 @@ import './_selfrun.mjs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
-  E2E_ROOT,
+  agentAdr, E2E_ROOT,
   makeHomedir,
   cleanupHomedir,
   nextPort,
@@ -86,7 +86,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t115',
+      agentAdr: agentAdr('unused-t115'),
       gatewayPort,
       headers: { 'sec-fetch-site': 'same-origin' },
     });

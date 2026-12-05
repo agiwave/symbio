@@ -2,7 +2,7 @@ import './_selfrun.mjs';
 // T114 四协议草稿测试：同一条 `vdfs/action test` 入口逐项验证线格式适配，不落盘。
 import { createServer } from 'node:http';
 import {
-  makeHomedir,
+  agentAdr, makeHomedir,
   cleanupHomedir,
   nextPort,
   startLongLivedCli,
@@ -49,7 +49,7 @@ export default defineCase(
     const cli = startLongLivedCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'unused-t114',
+      agentAdr: agentAdr('unused-t114'),
       gatewayPort,
       headers: { 'sec-fetch-site': 'same-origin' },
     });

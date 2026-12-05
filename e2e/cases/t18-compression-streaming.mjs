@@ -36,7 +36,7 @@ import './_selfrun.mjs';
 // 其后每轮这两项都为 0——即跨轮抑制省下的正是这份重复往返。
 import { join } from 'node:path';
 import {
-  MockLlm,
+  agentAdr, modelAdr, MockLlm,
   makeHomedir,
   dialogFaceOff,
   cleanupHomedir,
@@ -109,8 +109,8 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     const r = await runCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      provider: PROVIDER_ID,
-      agent: 'e2e-t18',
+      modelAdr: modelAdr(PROVIDER_ID),
+      agentAdr: agentAdr('e2e-t18'),
       stdinText: MARKERS.join('\n') + '\n',
       timeoutMs: 120_000,
     });
@@ -214,8 +214,8 @@ export default defineCase('T18 压缩失败纪律：model.assist 失败不落事
     api = await startReadbackCli({
       homedir: hd.homedir,
       workdir: hd.workdir,
-      agent: 'e2e-t18',
-      provider: PROVIDER_ID,
+      agentAdr: agentAdr('e2e-t18'),
+      modelAdr: modelAdr(PROVIDER_ID),
       gatewayPort: GATEWAY_PORT,
     });
     const msgs = await readAgentMessages(api, 'e2e-t18');
