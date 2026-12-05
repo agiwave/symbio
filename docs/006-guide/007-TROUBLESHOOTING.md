@@ -91,16 +91,33 @@ CLI 的 `build.rs` 编译期内嵌，改了 UI 却复用旧 exe 就等于 serve 
 
 ## 编译问题
 
-### 问题：链接时间过长 (20+ 分钟)
+### 问题：链接时间过长 (20+ 分钟) / target 膨胀到 100G+
 
-**原因**：测试二进制含 ort/ONNX，完整调试信息使 MSVC 链接缓慢。
+**原因**：MSVC 下 dev/test 默认写全量 debuginfo；测试二进制含 ort/ONNX，
+`windows-sys`、`ort-sys`、`webview2-com-sys` 等生成绑定或原生胶水的 rlib
+单份可达数百 MB，链接与磁盘同时受影响。
 
 **解决**：已在 `Cargo.toml` 配置：
 
 ```toml
 [profile.test]
 debug = "line-tables-only"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test.package."*"]
+debug = false
 ```
+
+本仓 crate 保留行号表（断点与 backtrace 可用），第三方依赖不带调试信息。
+`test` 的 per-package 覆盖不随 `inherits` 继承 `dev`，所以两处都要写。
+
+**注意**：profile 改动只影响之后编译的产物，旧 hash 产物不会被自动回收。
+要立刻释放已有磁盘，在确认不需要保留旧构建后执行 `cargo clean` 并重新构建。
 
 ### 问题：`submit_object_creator!` 宏报错
 

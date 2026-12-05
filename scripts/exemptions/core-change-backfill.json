@@ -206,6 +206,14 @@
       ],
       "change": "`vdfs/list` 加调用级参数 `with_hidden`（发现面不因隐藏而断）：`symbio-kernel/src/vdfs/words.rs` 追加 `VDFS_PARAM_WITH_HIDDEN`、`mod.rs` 清单过滤据此放行；已推送，提交时既无 `Core-Change:` 也未立补件决策，决策随  补登记；机制授权归 ",
       "why": "补记理由：`vdfs/list` 加调用级参数 `with_hidden`（发现面不因隐藏而断）：`symbio-kernel/src/vdfs/words.rs` 追加 `VDFS_PARAM_WITH_HIDDEN`、`mod.rs` 清单过滤据此放行；已推送，提交时既无 `Core-Change:` 也未立补件决策，决策随  补登记；机制授权归 （历史提交无法改写，按不追改原则登记）"
+    },
+    {
+      "sha": "2acf2418",
+      "rules": [
+        "CC-001"
+      ],
+      "change": "把 chat / classify / compose / hook / model 的跨插件动作从单一契约文件拆成逐动作模块：`symbio-platform/src/contract/` 新增 `chat_rooms` / `chat_snapshot` / `chat_watermark_*` / `classify_decide` / `compose_wording` / `hook_fire` 等动作标识与请求形状，派发仍归 owner 插件。",
+      "why": "补记理由：该提交已在 origin/v2，提交信息没有独立 `Core-Change:` 行；跨插件动作的标识与纯请求形状必须被参与双方逐字共享，不能住进任何单一插件，故按 DE-061 的动作归属规则落在 contract 层。历史提交无法改写，按不追改原则登记。"
     }
   ],
   "why": "历史提交无法改写，缺 Core-Change 的事实只能逐笔登记；本表只登记既成事实，不承担授权"

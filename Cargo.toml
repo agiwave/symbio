@@ -71,10 +71,23 @@ zip = { version = "2.4.1", default-features = false }
 [profile.test]
 debug = "line-tables-only"
 
+# per-package override 不随 inherits 继承，测试二进制里的依赖要单独关一次。
+[profile.test.package."*"]
+debug = false
+
 # 壳的发布/开发档位。
 [profile.dev]
 incremental = false
 opt-level = 0
+# 与 [profile.test] 对齐：行号表足够断点与 backtrace，去掉变量级调试信息。
+# MSVC 下 dev 产物（exe/pdb）默认全量 debuginfo，是 target 膨胀到 100G+ 的主因之一。
+debug = "line-tables-only"
+
+# 第三方依赖几乎不在其中断点调试，但生成绑定 / 原生胶水（windows-sys、ort-sys、
+# webview2-com-sys 等）的全量 debuginfo 会把单份 rlib 撑到数百 MB。
+# 通配只命中非 workspace 成员：本仓 crate 仍保留上面的行号表，断点与 backtrace 可用。
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = "s"
