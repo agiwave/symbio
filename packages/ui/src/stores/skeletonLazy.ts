@@ -150,26 +150,26 @@ export const useReleasedSkeletonsStore = defineStore('releasedSkeletons', () => 
   }
 
   /** 该骨架当前是否处于「已释放」态。 */
-  function isReleased(agentId: string, mid: string): boolean {
-    return ledger.value[agentId]?.[mid] != null
+  function isReleased(agentAdr: string, mid: string): boolean {
+    return ledger.value[agentAdr]?.[mid] != null
   }
 
   /** 折叠摘要（释放时有多少后代）；未释放 ⇒ undefined。 */
-  function summaryOf(agentId: string, mid: string): ReleasedSummary | undefined {
-    return ledger.value[agentId]?.[mid]
+  function summaryOf(agentAdr: string, mid: string): ReleasedSummary | undefined {
+    return ledger.value[agentAdr]?.[mid]
   }
 
   /** 记一次释放（携带本地结算的摘要：条数 / 类型分布 / 流式中条数）。 */
-  function markReleased(agentId: string, mid: string, stats: ReleasedSummary): void {
-    const bySid = ledger.value[agentId] ?? {}
+  function markReleased(agentAdr: string, mid: string, stats: ReleasedSummary): void {
+    const bySid = ledger.value[agentAdr] ?? {}
     bySid[mid] = stats
-    ledger.value = { ...ledger.value, [agentId]: bySid }
+    ledger.value = { ...ledger.value, [agentAdr]: bySid }
     persist()
   }
 
   /** 记一次展开重取（从账本摘除该骨架）。 */
-  function markExpanded(agentId: string, mid: string): void {
-    forget(agentId, mid)
+  function markExpanded(agentAdr: string, mid: string): void {
+    forget(agentAdr, mid)
   }
 
   /**
@@ -178,12 +178,12 @@ export const useReleasedSkeletonsStore = defineStore('releasedSkeletons', () => 
    * `markExpanded` 是它的语义别名（展开重取）；「骨架已不在」的清偿也走它——
    * 账本只回答「这个骨架现在释不释放」，不回答「为什么」。
    */
-  function forget(agentId: string, mid: string): void {
-    const bySid = ledger.value[agentId]
+  function forget(agentAdr: string, mid: string): void {
+    const bySid = ledger.value[agentAdr]
     if (!bySid || bySid[mid] == null) return
     const rest = { ...bySid }
     delete rest[mid]
-    ledger.value = { ...ledger.value, [agentId]: rest }
+    ledger.value = { ...ledger.value, [agentAdr]: rest }
     persist()
   }
 
@@ -194,10 +194,10 @@ export const useReleasedSkeletonsStore = defineStore('releasedSkeletons', () => 
    * 被展开的骨架条目，而 `isReleased` 对它们恒真——下一次同 id 复用
    * （新建会话撞上旧 id）会把新骨架误判成「已释放」。
    */
-  function forgetAgent(agentId: string): void {
-    if (ledger.value[agentId] == null) return
+  function forgetAgent(agentAdr: string): void {
+    if (ledger.value[agentAdr] == null) return
     const next = { ...ledger.value }
-    delete next[agentId]
+    delete next[agentAdr]
     ledger.value = next
     persist()
   }

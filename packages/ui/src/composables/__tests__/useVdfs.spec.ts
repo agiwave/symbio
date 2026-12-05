@@ -90,7 +90,7 @@ function msgNode(id: string, title = id): VdfsNode {
     status: 'streaming',
     access: 'r',
     ext: VDFS_EXT_MESSAGE,
-    principal: { kind: 'agent', id: 'agent/main' },
+    principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     type: 'text',
     seq: 1,
   }

@@ -87,11 +87,11 @@ import { logger } from '@/utils/logger'
  */
 export interface TranscriptSyncSink {
   /** 该会话的本地转写图里是否已有这条消息（决定要不要回读补基线） */
-  hasMessage(agentId: string, messageId: string): boolean
+  hasMessage(agentAdr: string, messageId: string): boolean
   /** 应用一批消息帧（语义与后端 `Transcript::apply` 的前端镜像一致） */
-  applyTranscriptMessages(agentId: string, messages: ChatNode[]): void
+  applyTranscriptMessages(agentAdr: string, messages: ChatNode[]): void
   /** resync：按会话整份重读（权威快照替换本地转写） */
-  reload(agentId: string): void | Promise<void>
+  reload(agentAdr: string): void | Promise<void>
   /**
    * 本端已知的全部会话 id（可选）。resync 时与 `seenAgents` 取并集：
    * 断线期间从未收到过帧的会话不在 seenAgents 里，仅按后者重读会永久漏掉
@@ -208,9 +208,9 @@ function flushPending(): void {
 }
 
 /** 丢弃某会话待落地的增量帧（重读前调用：权威快照会覆盖它们） */
-function dropPending(agentId?: string): void {
-  if (agentId === undefined) S.pending.clear()
-  else S.pending.delete(agentId)
+function dropPending(agentAdr?: string): void {
+  if (agentAdr === undefined) S.pending.clear()
+  else S.pending.delete(agentAdr)
   if (S.pending.size === 0 && S.flushTimer) {
     clearTimeout(S.flushTimer)
     S.flushTimer = null

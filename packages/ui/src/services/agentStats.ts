@@ -21,7 +21,6 @@
 import { callPlugin } from './plugin'
 import { ROUTE_AGENT_STATS } from '@/constants/routes.gen'
 import type { ReadingPanel, ReadingSection } from '@/schemas/reading'
-import { vdfsPrincipalAddr } from '@/schemas/vdfs'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
 export interface AgentStatsRequest {
@@ -57,12 +56,12 @@ export interface AgentStats {
  * 与 `home.ts` 的 `getHomedirInfo` 同形。
  */
 export async function readAgentStats(
-  agentId: string,
+  agentAdr: string,
   principal?: string,
 ): Promise<AgentStats> {
   const body: AgentStatsRequest = principal ? { principal } : {}
   return callPlugin<AgentStats, AgentStatsRequest>(ROUTE_AGENT_STATS, body, 30_000, {
-    agent_adr: vdfsPrincipalAddr(agentId),
+    agent_adr: agentAdr,
     origin: 'agent-stats',
   })
 }

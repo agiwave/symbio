@@ -62,8 +62,6 @@ import {
   VDFS_ACTION_TRUNCATE,
   isWorkingStatus,
   vdfsJoin,
-  vdfsMessageAddr,
-  vdfsAgentAddr,
   type VdfsItem,
 } from '@/schemas/vdfs'
 import { setVdfsRoot } from '@/schemas/vdfsRoot'
@@ -120,7 +118,7 @@ describe('listAgents（<根>/agent → AgentListItem）', () => {
     )
     expect(out).toHaveLength(1)
     expect(out[0]).toMatchObject({
-      id: 'abc',
+      agent_adr: vdfsJoin('@vfs/agent', 'abc'),
       name: '会话标题',
       message_count: 12,
       updated_at: 1_700_000_000,
@@ -202,39 +200,38 @@ describe('listAgents（<根>/agent → AgentListItem）', () => {
     const out = await listAgents()
 
     expect(out).toHaveLength(1)
-    expect(out[0].id).toBe('abc')
+    expect(out[0].agent_adr).toBe('@vfs/agent/abc')
   })
 })
 
 describe('deleteAgent（会话级删除 → vdfs/delete）', () => {
-  it('删除会话走 VDFS 地址，而不是旧 agent/clear 路由', async () => {
+  it('删除会话直接用完整地址，而不是旧 agent/clear 路由', async () => {
     // 删除**无回执载荷**（删哪儿是调用方自己说的），故只解一个 void
     vi.mocked(deleteVdfs).mockResolvedValueOnce(undefined)
 
-    await deleteAgent('abc')
+    await deleteAgent(`${SCHEME.mountDir}/abc`)
 
-    expect(vi.mocked(deleteVdfs)).toHaveBeenCalledWith(vdfsAgentAddr(SCHEME.mountDir, 'abc'))
-    // 地址必须**带会话 id**：少了 id 就是删整个会话挂载根（灾难级）
-    expect(vdfsAgentAddr(SCHEME.mountDir, 'abc')).toBe('@vfs/agent/abc')
+    // 地址必须带会话 id：少了 id 就是删整个会话挂载根（灾难级）
+    expect(vi.mocked(deleteVdfs)).toHaveBeenCalledWith('@vfs/agent/abc')
   })
 
   it('删除失败向上抛（调用方据此回滚本地清单）', async () => {
     vi.mocked(deleteVdfs).mockRejectedValueOnce(new Error('NotFound'))
-    await expect(deleteAgent('gone')).rejects.toThrow('NotFound')
+    await expect(deleteAgent('@vfs/agent/gone')).rejects.toThrow('NotFound')
   })
 })
 
 describe('updateAgent（会话 metadata → vdfs/write）', () => {
-  it('metadata 写入走 VDFS 地址，载荷是 { metadata }', async () => {
+  it('metadata 写入走会话完整地址，载荷是 { metadata }', async () => {
     vi.mocked(writeVdfs).mockResolvedValueOnce({
       created: false,
     })
 
-    await updateAgent('abc', { workdir: '/w' })
+    await updateAgent('@vfs/agent/abc', { workdir: '/w' })
 
     // 用 lastCall：mock 的 calls 跨用例累积，取 [0] 会读到上一条用例的调用
     const [addr, body] = vi.mocked(writeVdfs).mock.lastCall!
-    expect(addr).toBe(vdfsAgentAddr(SCHEME.mountDir, 'abc'))
+    expect(addr).toBe('@vfs/agent/abc')
     // 载荷形状必须与后端 provider 的 `write` 约定一致（它只认 metadata / title）
     expect(JSON.parse(body as string)).toEqual({ metadata: { workdir: '/w' } })
   })
@@ -244,7 +241,7 @@ describe('updateAgent（会话 metadata → vdfs/write）', () => {
       created: false,
     })
 
-    await updateAgent('abc', { workdir: '/w' }, '新标题')
+    await updateAgent('@vfs/agent/abc', { workdir: '/w' }, '新标题')
 
     const body = JSON.parse(vi.mocked(writeVdfs).mock.lastCall![1] as string)
     expect(body).toEqual({ metadata: { workdir: '/w' }, title: '新标题' })
@@ -255,43 +252,34 @@ describe('updateAgent（会话 metadata → vdfs/write）', () => {
       created: false,
     })
 
-    await updateAgent('abc', { workdir: '/w' })
+    await updateAgent('@vfs/agent/abc', { workdir: '/w' })
 
     const body = JSON.parse(vi.mocked(writeVdfs).mock.lastCall![1] as string)
     expect(body).not.toHaveProperty('title')
   })
 })
 
-describe('updateMessage（改写某条消息 → vdfs/write）', () => {
-  it('写**单条消息**地址，载荷是消息 JSON', async () => {
-    vi.mocked(writeVdfs).mockResolvedValueOnce({
-      created: false,
+describe('updateMessage（改写某条消息 → 会话根动作）', () => {
+  it('动作落在会话地址，载荷携带 message_id 与原消息补丁', async () => {
+    vi.mocked(runVdfsAction).mockResolvedValueOnce({
+      action: 'agent.update_message',
+      ok: true,
+      message: 'ok',
     })
 
     const patch: AgentMessage = { id: 'm1', content: '改过的' }
-    await updateMessage('abc', patch)
+    await updateMessage('@vfs/agent/abc', patch)
 
-    const [addr, body] = vi.mocked(writeVdfs).mock.lastCall!
-    expect(addr).toBe(vdfsMessageAddr(SCHEME, 'abc', 'm1'))
-    // 地址必须**指到那一条**：少一层就落到列表上（后端会拒），再少一层就是
-    // 会话 metadata（会静默写错地方——那才是最坏的结果）
-    expect(vdfsMessageAddr(SCHEME, 'abc', 'm1')).toBe('@vfs/agent/abc/message/m1')
-    expect(JSON.parse(body as string)).toEqual({ id: 'm1', content: '改过的' })
-  })
-
-  it('地址取自 message.id —— 载荷与地址必须指同一条', async () => {
-    vi.mocked(writeVdfs).mockResolvedValueOnce({
-      created: false,
-    })
-
-    await updateMessage('abc', { id: 'm7' })
-
-    expect(vi.mocked(writeVdfs).mock.lastCall![0]).toBe(vdfsMessageAddr(SCHEME, 'abc', 'm7'))
+    expect(vi.mocked(runVdfsAction)).toHaveBeenCalledWith(
+      '@vfs/agent/abc',
+      'agent.update_message',
+      { message_id: 'm1', patch },
+    )
   })
 })
 
 describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
-  it('地址是**单条消息**，动作是 truncate（不是 delete）', async () => {
+  it('动作落在会话地址，载荷携带 message_id（不是 delete）', async () => {
     vi.mocked(runVdfsAction).mockResolvedValueOnce({
       action: VDFS_ACTION_TRUNCATE,
       ok: true,
@@ -299,13 +287,13 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
       data: ['m2', 'm3'],
     })
 
-    await deleteMessage('abc', 'm2')
+    await deleteMessage('@vfs/agent/abc', 'm2')
 
     expect(vi.mocked(runVdfsAction)).toHaveBeenCalledWith(
-      vdfsMessageAddr(SCHEME, 'abc', 'm2'),
-      VDFS_ACTION_TRUNCATE
+      '@vfs/agent/abc',
+      VDFS_ACTION_TRUNCATE,
+      { message_id: 'm2' },
     )
-    expect(vdfsMessageAddr(SCHEME, 'abc', 'm2')).toBe('@vfs/agent/abc/message/m2')
   })
 
   it('回执原样透传：store 靠它做幂等对齐', async () => {
@@ -316,7 +304,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
       data: ['m2', 'm3'],
     })
 
-    await expect(deleteMessage('abc', 'm2')).resolves.toEqual({
+    await expect(deleteMessage('@vfs/agent/abc', 'm2')).resolves.toEqual({
       deleted_ids: ['m2', 'm3'],
     })
   })
@@ -329,7 +317,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
       data: [1, null, 'm3', { id: 'm4' }],
     })
 
-    await expect(deleteMessage('abc', 'm1')).resolves.toEqual({ deleted_ids: ['m3'] })
+    await expect(deleteMessage('@vfs/agent/abc', 'm1')).resolves.toEqual({ deleted_ids: ['m3'] })
   })
 
   it('data 缺失 ⇒ 空列表（目标不存在 = 什么都没删）', async () => {
@@ -339,6 +327,6 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
       message: '目标消息不存在，未做任何修改',
     })
 
-    await expect(deleteMessage('abc', 'gone')).resolves.toEqual({ deleted_ids: [] })
+    await expect(deleteMessage('@vfs/agent/abc', 'gone')).resolves.toEqual({ deleted_ids: [] })
   })
 })

@@ -9,7 +9,8 @@ import type { ReadingSection } from './reading'
 import type { AgentOutcome } from './vdfs'
 
 export interface AgentListItem {
-  id: string;
+  /** 会话完整、可路由的 VDFS 地址；也是前端会话状态字典的唯一键。 */
+  agent_adr: string;
   /** 会话显示名（后端 display_title：metadata.title 优先，否则从会话内容自动生成） */
   name?: string;
   message_count: number;
@@ -25,13 +26,13 @@ export interface AgentListItem {
   outcome?: AgentOutcome;
   /** 会话级错误摘要（消息节点尚未创建即可失败的兜底）。 */
   error?: string;
-  /** 会话元数据摘要（workdir / title / agent_id 等） */
+  /** 会话元数据摘要（workdir / title / principal_adr 等） */
   metadata: Record<string, any>;
   /**
    * 会话的**选项定义**（后端产出的 `DetailDefinition`，`binding = "option"`）。
    *
    * 定义与值同源于会话节点（`node.schema` / `node.attributes.metadata`），因此
-   * 与会话树解耦的面板（`ModelChatPanel`，只有 `agentId`）能从清单里零额外请求
+   * 与会话树解耦的面板（`ModelChatPanel`，只有 `agentAdr`）能从清单里零额外请求
    * 拿到它——不必回读 `vdfs/stat`（那是热路径，定义不挂在那里）。
    */
   schema?: unknown;

@@ -1,18 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import { parseRoomWorkspace, principalName } from '../roomChat'
 
+const PERSON_LOCAL = '@vfs/person/local'
+const AGENT_GUEST = '@vfs/agent/guest'
+const AGENT_UNKNOWN = '@vfs/agent/unknown'
 const membership = { auto_join: false, required: false, removable: true }
 const participant = {
-  principal: { id: 'p1', title: '参与者一', avatar_ref: '@vfs/profile/p1/avatar.png' },
+  principal: {
+    principal_adr: PERSON_LOCAL,
+    title: '参与者一',
+    avatar_ref: '@vfs/profile/local/avatar.png',
+  },
   source_plugin: 'generic',
   description: '描述',
-  detail_ref: '@vfs/profile/p1/detail',
+  detail_ref: '@vfs/profile/local/detail',
   membership,
 }
 
 const wire = {
-  room: { id: 'r1', title: '房间一', created_at: 1700000000000, created_by: 'p1' },
-  self_id: 'p1',
+  room: {
+    room_adr: '@vfs/chat/r1',
+    title: '房间一',
+    created_at: 1700000000000,
+    created_by_principal_adr: PERSON_LOCAL,
+  },
+  self_principal_adr: PERSON_LOCAL,
   members: [{
     ...participant,
     auto_join: false,
@@ -22,22 +34,31 @@ const wire = {
       status: 'working',
       text: '处理中',
       updated_at: 1700000001,
-      detail_ref: '@vfs/progress/p1',
+      detail_ref: '@vfs/progress/local',
     },
   }],
   messages: [
     { id: 'm2', seq: 2, principal: participant.principal, text: '第二条', created_at: 1700000002000 },
     { id: 'm1', seq: 1, principal: participant.principal, text: '第一条', created_at: 1700000001000 },
   ],
-  participants: [participant, { ...participant, principal: { id: 'p2', title: '参与者二' } }],
+  participants: [
+    participant,
+    {
+      ...participant,
+      principal: { principal_adr: AGENT_GUEST, title: '参与者二' },
+    },
+  ],
 }
 
 describe('群聊工作区载荷解析', () => {
   it('一次读全：房间 / 成员 / 消息 / 候选都在同一份载荷里', () => {
     const parsed = parseRoomWorkspace(JSON.stringify(wire))
-    expect(parsed.room).toMatchObject({ id: 'r1', title: '房间一' })
+    expect(parsed.room).toMatchObject({ room_adr: '@vfs/chat/r1', title: '房间一' })
     expect(parsed.members[0].progress).toMatchObject({ status: 'working', text: '处理中' })
-    expect(parsed.participants.map((p) => p.principal.id)).toEqual(['p1', 'p2'])
+    expect(parsed.participants.map((p) => p.principal.principal_adr)).toEqual([
+      PERSON_LOCAL,
+      AGENT_GUEST,
+    ])
   })
 
   it('消息顺序即后端给的顺序（`seq` 升序是后端的口径，前端不重排）', () => {
@@ -52,13 +73,19 @@ describe('群聊工作区载荷解析', () => {
     expect(parseRoomWorkspace(withoutCandidates).participants).toEqual([])
   })
 
-  it('展示名缺省时退回 id，不出现没有名字的气泡', () => {
+  it('展示名缺省时退回完整主体地址，不出现没有名字的气泡', () => {
     const parsed = parseRoomWorkspace({
       ...wire,
-      messages: [{ id: 'm', seq: 1, principal: { id: 'p9' }, text: '你好', created_at: 1 }],
+      messages: [{
+        id: 'm',
+        seq: 1,
+        principal: { principal_adr: AGENT_UNKNOWN },
+        text: '你好',
+        created_at: 1,
+      }],
     })
-    expect(parsed.messages[0].principal.title).toBe('p9')
-    expect(principalName(parsed.messages[0])).toBe('p9')
+    expect(parsed.messages[0].principal.title).toBe(AGENT_UNKNOWN)
+    expect(principalName(parsed.messages[0])).toBe(AGENT_UNKNOWN)
   })
 
   it('图片只解析引用（地址 + MIME + 大小），字节不随载荷走', () => {
@@ -80,10 +107,12 @@ describe('群聊工作区载荷解析', () => {
     expect(parseRoomWorkspace(wire).messages[0].images).toEqual([])
   })
 
-  it('self_id 按后端给的原样读；缺省是空串（老后端不猜「我是谁」）', () => {
-    expect(parseRoomWorkspace(wire).self_id).toBe('p1')
-    const { self_id: _drop, ...legacy } = wire
-    expect(parseRoomWorkspace(legacy).self_id).toBe('')
+  it('self_principal_adr 按完整主体地址读取；缺失或为空直接报协议错误', () => {
+    expect(parseRoomWorkspace(wire).self_principal_adr).toBe(PERSON_LOCAL)
+    const { self_principal_adr: _drop, ...withoutSelf } = wire
+    expect(() => parseRoomWorkspace(withoutSelf)).toThrow('self_principal_adr')
+    expect(() => parseRoomWorkspace({ ...wire, self_principal_adr: '' }))
+      .toThrow('self_principal_adr 不能为空')
   })
 
   it('协议形状错误时抛错，不把坏载荷渲染成空房间', () => {

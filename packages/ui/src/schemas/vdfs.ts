@@ -355,6 +355,11 @@ export const VDFS_ACTION_EXPORT = 'vdfs.export'
  */
 export const VDFS_ACTION_IMPORT = 'vdfs.import'
 /**
+ * 已知动作标识：**发言**（后端 `actions::send::ACTION_KEY`）——向会话根发送一条
+ * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是会话地址本身。
+ */
+export const VDFS_ACTION_SEND = 'agent.send'
+/**
  * 已知动作标识：**截断**（后端 `VDFS_ACTION_TRUNCATE`）——列表资源删除
  * 「该条目及其之后」的全部条目，`data` 带回被删条目 id 列表。
  */
@@ -500,15 +505,14 @@ export function assembleVdfsTree(nodes: VdfsItem[], root: string): VdfsTreeNode[
 }
 
 /**
- * 写入回执。
- *
- * **不带地址**：写哪儿是调用方自己说的（请求里就有）。唯一需要 provider 交回的
- * 是**匿名写**（打在目录自身上的那一次）里它自己生成的名字——具名写为 `undefined`，
- * 地址由调用方拿自己的请求地址 + 这个名字拼。
+ * 写入回执。`adr` 是写入节点的完整可路由地址；调用方保存并原样用于后续读取、
+ * 动作和授权，不拿 `name` 拼接资源地址。`name` 只用于展示与诊断。
  */
 export interface VdfsWriteResponse {
-  /** 匿名写时 provider 生成的名字（具名写为 undefined） */
+  /** 新建时 provider 生成的节点名；不作为跨模块资源身份。 */
   name?: string
+  /** 写入节点的完整地址。 */
+  adr?: string
   created: boolean
 }
 
@@ -692,24 +696,12 @@ export function isVdfsUnder(path: string | null | undefined, dir: string): boole
   return path === dir || path.startsWith(`${dir}/`)
 }
 
-// ==================== 会话转写地址（地址代数的会话特例） ====================
+// ==================== 会话集合的类型词（方案由运行期发现） ====================
 //
-// 会话在 VDFS 上是「叶子 + 内部区段」：
-//
-//   <根>/agent/<aid>             会话叶子（ext = agent，点开即聊天工作区）
-//   <根>/agent/<aid>/message        转写列表（`l`）—— 会话的**本体**
-//   <根>/agent/<aid>/message/<mid>  单条消息（ext = message，`r`）
-//
-// 两个段名都由后端 provider 决定，**不是前端的知识**：
-// - 挂载段 `agent`  —— 后端 `crate::assembly::PLUGIN_ID_AGENT`，是 provider 注册时
-//   自选的挂载名（与 `model` / `skill` 等同族），前端按「挂载点声明可新建
-//   `ext = agent`」把它**认出来**；
-// - 转写段 `消息`     —— 后端 `agent::plugin::nodes::SEG_MESSAGES`，是 provider 的
-//   私有段名且**同时是展示名**，前端按 `kind = VDFS_KIND_MESSAGES` 认出来。
-//
-// 因此本文件**不持有这两个段名**：地址方案是运行期数据（`VdfsAgentScheme`），
-// 由 `services/vdfsScheme` 解析后作为参数传入。这里是纯函数，拼与解仍然成对
-// ——只是两边的「同一份实现」变成了「同一份数据」。
+// 会话在 VDFS 上是「叶子 + 内部集合」：叶子地址由节点 `path` / 写入回执 `adr`
+// 给出，集合段名（转写 / 收件箱）由 provider 决定、按 `kind` 认出来
+// （`services/vdfsScheme`）。前端**不拼接、不解析**会话内部地址——一律原样
+// 使用完整地址。
 
 /** 转写列表的场景类型（后端 `VDFS_KIND_MESSAGES`）。
  *
@@ -743,72 +735,6 @@ export interface VdfsAgentScheme {
   mountDir: string
   messagesSeg: string
   inboxSeg: string
-}
-
-/**
- * 单个会话的地址：`<挂载目录>/<id>`（叶子）。
- *
- * 只用到挂载目录——转写段与本地址无关，因此不要求完整方案。
- */
-export function vdfsAgentAddr(mountDir: string, agentId: string): string {
-  return vdfsJoin(mountDir, agentId)
-}
-
-/**
- * 会话**主体地址**：`<根>/agent/<id>`。
- *
- * 线上（请求 metadata 的 `agent_adr`）只认这一种形态——后端按它展开会话作用域、
- * 校验地址一致性。族名 `agent` 与方案前缀都是协议事实：方案随根地址（运行期数据）
- * 而来，族名是 agent 插件在地址空间里的归属段。挂载目录**不是**这里的输入：
- * 子智能体空间的挂载各有一份，但主体地址永远走全局 agent 族。
- */
-export function vdfsPrincipalAddr(agentId: string): string {
-  return vdfsJoin(vdfsJoin(vdfsRoot(), 'agent'), agentId)
-}
-
-/** 会话转写列表的地址：`<挂载目录>/<id>/<转写段>` */
-export function vdfsMessagesAddr(s: VdfsAgentScheme, agentId: string): string {
-  return vdfsJoin(vdfsAgentAddr(s.mountDir, agentId), s.messagesSeg)
-}
-
-/** 单条消息的地址：`<mountDir>/<id>/<转写段>/<mid>` */
-export function vdfsMessageAddr(
-  s: VdfsAgentScheme,
-  agentId: string,
-  messageId: string,
-): string {
-  return vdfsJoin(vdfsMessagesAddr(s, agentId), messageId)
-}
-
-/** 收件箱的地址：`<mountDir>/<id>/<收件箱段>` */
-export function vdfsInboxAddr(s: VdfsAgentScheme, agentId: string): string {
-  return vdfsJoin(vdfsAgentAddr(s.mountDir, agentId), s.inboxSeg)
-}
-
-/** 单条收件箱条目的地址：`<mountDir>/<id>/<收件箱段>/<iid>` */
-export function vdfsInboxItemAddr(
-  s: VdfsAgentScheme,
-  agentId: string,
-  itemId: string,
-): string {
-  return vdfsJoin(vdfsInboxAddr(s, agentId), itemId)
-}
-
-/**
- * 会话地址 → `{ mountDir, id }`。
- *
- * 会话在前端的身份是**地址**（空间 + id），不是裸 id——两个空间里可以有同名
- * id，而它们是两个不同的会话。所有「按地址拿到会话」的入口都走这一个解析，
- * 不各自 `split('/')`。
- */
-export function parseVdfsAgentAddr(addr: string): { mountDir: string; id: string } | null {
-  const t = addr.replace(/\/+$/, '')
-  const i = t.lastIndexOf('/')
-  if (i <= 0) return null
-  const mountDir = t.slice(0, i)
-  const id = t.slice(i + 1)
-  if (!mountDir || !id) return null
-  return { mountDir, id }
 }
 
 // ==================== 会话运行态（会话节点的场景属性） ====================

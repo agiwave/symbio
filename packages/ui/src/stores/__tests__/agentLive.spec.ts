@@ -19,7 +19,7 @@ import {
 } from '../agentLive'
 import type { AgentListItem } from '@/services/agent'
 
-function item(p: Partial<AgentListItem> & { id: string }): AgentListItem {
+function item(p: Partial<AgentListItem> & { agent_adr: string }): AgentListItem {
   return { message_count: 0, updated_at: 0, metadata: {}, ...p }
 }
 
@@ -27,7 +27,7 @@ describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
   it('状态 / 时间 / 计数 / 标题都随节点收敛', () => {
     const out = listItemPatchOf(
       { title: '新标题', updated_at: 999, message_count: 12 },
-      item({ id: 's1', message_count: 3, updated_at: 100, metadata: { workdir: '/w' } }),
+      item({ agent_adr: '@vfs/agent/s1', message_count: 3, updated_at: 100, metadata: { workdir: '/w' } }),
       'working',
     )
     expect(out).toMatchObject({
@@ -39,17 +39,17 @@ describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
   })
 
   it('节点未带 message_count → 保留原值（不能归零）', () => {
-    const out = listItemPatchOf({ title: '' }, item({ id: 's1', message_count: 7 }), 'active')
+    const out = listItemPatchOf({ title: '' }, item({ agent_adr: '@vfs/agent/s1', message_count: 7 }), 'active')
     expect(out.message_count).toBe(7)
   })
 
   it('节点未带 updated_at → 保留原值', () => {
-    const out = listItemPatchOf({ title: '' }, item({ id: 's1', updated_at: 42 }), 'active')
+    const out = listItemPatchOf({ title: '' }, item({ agent_adr: '@vfs/agent/s1', updated_at: 42 }), 'active')
     expect(out.updated_at).toBe(42)
   })
 
   it('节点未带非空 title → 保留原 metadata（不清空已有标题）', () => {
-    const out = listItemPatchOf({ title: '' }, item({ id: 's1', metadata: { title: '旧' } }), 'active')
+    const out = listItemPatchOf({ title: '' }, item({ agent_adr: '@vfs/agent/s1', metadata: { title: '旧' } }), 'active')
     expect(out.metadata).toEqual({ title: '旧' })
   })
 
@@ -58,7 +58,7 @@ describe('listItemPatchOf：会话节点 → 清单条目就地补丁', () => {
   // 输入区那条水位条会在一次标题更新后凭空消失。
   it('context_watermark 随节点收敛；这帧没带 → 保留上一次读数', () => {
     const prev = item({
-      id: 's1',
+      agent_adr: '@vfs/agent/s1',
       context_watermark: { rows: [{ label: '已用', value: '45k / 128k' }], bar: { level: 0.35 } },
     })
     const next = {
@@ -130,14 +130,14 @@ describe('liveStatusPatchOf：运行态镜像', () => {
 describe('modeRiskBackfillOf：只回填合法取值', () => {
   it('合法值回填；非法 / 缺失不写（不把脏数据搬进 UI 状态）', () => {
     const { modes, risks } = modeRiskBackfillOf([
-      item({ id: 'a', metadata: { mode: 'auto', risk_level: 'high' } }),
-      item({ id: 'b', metadata: { mode: 'interactive', risk_level: 'low' } }),
-      item({ id: 'c', metadata: { mode: 'bogus', risk_level: 'extreme' } }),
-      item({ id: 'd' }),
-      item({ id: 'e', metadata: null as unknown as Record<string, unknown> }),
+      item({ agent_adr: '@vfs/agent/a', metadata: { mode: 'auto', risk_level: 'high' } }),
+      item({ agent_adr: '@vfs/agent/b', metadata: { mode: 'interactive', risk_level: 'low' } }),
+      item({ agent_adr: '@vfs/agent/c', metadata: { mode: 'bogus', risk_level: 'extreme' } }),
+      item({ agent_adr: '@vfs/agent/d' }),
+      item({ agent_adr: '@vfs/agent/e', metadata: null as unknown as Record<string, unknown> }),
     ])
-    expect(modes).toEqual({ a: 'auto', b: 'interactive' })
-    expect(risks).toEqual({ a: 'high', b: 'low' })
+    expect(modes).toEqual({ '@vfs/agent/a': 'auto', '@vfs/agent/b': 'interactive' })
+    expect(risks).toEqual({ '@vfs/agent/a': 'high', '@vfs/agent/b': 'low' })
   })
 })
 
@@ -149,42 +149,42 @@ describe('mergeListWithLive：服务端快照权威，仅保护请求期间的�
     { status: 'failed', outcome: 'failed' },
     { status: 'active', outcome: 'aborted' },
   ] as const)('服务端终态 $status/$outcome 不被陈旧 working 镜像覆盖', (runtime) => {
-    const out = mergeListWithLive([item({ id: 'a', ...runtime })], { a: live('working') })
+    const out = mergeListWithLive([item({ agent_adr: '@vfs/agent/a', ...runtime })], { '@vfs/agent/a': live('working') })
     expect(out[0].status).toBe(runtime.status)
   })
 
   it('服务端 working 回填到本地未知 / 非运行中', () => {
-    expect(mergeListWithLive([item({ id: 'a', status: 'working' })], {})[0].status).toBe('working')
-    expect(mergeListWithLive([item({ id: 'a', status: 'working' })], { a: live('active') })[0].status).toBe('working')
+    expect(mergeListWithLive([item({ agent_adr: '@vfs/agent/a', status: 'working' })], {})[0].status).toBe('working')
+    expect(mergeListWithLive([item({ agent_adr: '@vfs/agent/a', status: 'working' })], { '@vfs/agent/a': live('active') })[0].status).toBe('working')
   })
 
   it('请求期间发生过状态迁移才保留本地值（保护新的发送 / 恢复）', () => {
-    const items = [item({ id: 'a', status: 'active' })]
-    expect(mergeListWithLive(items, { a: live('working') }, new Set(['a']))[0].status).toBe('working')
-    expect(mergeListWithLive(items, { a: live('working') })[0].status).toBe('active')
+    const items = [item({ agent_adr: '@vfs/agent/a', status: 'active' })]
+    expect(mergeListWithLive(items, { '@vfs/agent/a': live('working') }, new Set(['@vfs/agent/a']))[0].status).toBe('working')
+    expect(mergeListWithLive(items, { '@vfs/agent/a': live('working') })[0].status).toBe('active')
   })
 
   it('本地没有该会话 → 原样保留服务端条目', () => {
-    const src = item({ id: 'a', status: 'active' })
+    const src = item({ agent_adr: '@vfs/agent/a', status: 'active' })
     expect(mergeListWithLive([src], {})[0]).toEqual(src)
   })
 })
 
 describe('titleOf / workdirOf：清单项取值', () => {
   it('标题：metadata.title 优先，回退节点名；都没有给空串（调用方据此跳过）', () => {
-    expect(titleOf(item({ id: 'a', name: '节点名', metadata: { title: '元数据标题' } }))).toBe(
+    expect(titleOf(item({ agent_adr: '@vfs/agent/a', name: '节点名', metadata: { title: '元数据标题' } }))).toBe(
       '元数据标题',
     )
-    expect(titleOf(item({ id: 'a', name: '节点名' }))).toBe('节点名')
-    expect(titleOf(item({ id: 'a' }))).toBe('')
-    expect(titleOf(item({ id: 'a', metadata: { title: '' } }))).toBe('')
+    expect(titleOf(item({ agent_adr: '@vfs/agent/a', name: '节点名' }))).toBe('节点名')
+    expect(titleOf(item({ agent_adr: '@vfs/agent/a' }))).toBe('')
+    expect(titleOf(item({ agent_adr: '@vfs/agent/a', metadata: { title: '' } }))).toBe('')
   })
 
   it('工作目录：只认非空字符串', () => {
-    expect(workdirOf(item({ id: 'a', metadata: { workdir: '/w' } }))).toBe('/w')
-    expect(workdirOf(item({ id: 'a', metadata: { workdir: '' } }))).toBeUndefined()
-    expect(workdirOf(item({ id: 'a', metadata: { workdir: 123 } }))).toBeUndefined()
-    expect(workdirOf(item({ id: 'a' }))).toBeUndefined()
+    expect(workdirOf(item({ agent_adr: '@vfs/agent/a', metadata: { workdir: '/w' } }))).toBe('/w')
+    expect(workdirOf(item({ agent_adr: '@vfs/agent/a', metadata: { workdir: '' } }))).toBeUndefined()
+    expect(workdirOf(item({ agent_adr: '@vfs/agent/a', metadata: { workdir: 123 } }))).toBeUndefined()
+    expect(workdirOf(item({ agent_adr: '@vfs/agent/a' }))).toBeUndefined()
   })
 })
 

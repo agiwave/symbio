@@ -24,9 +24,9 @@ import {
   type ChatNode,
 } from '@/schemas/chat_node'
 
-const AS_PERSON = { kind: 'person', id: 'person/local' } as const
-const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
-const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
+const AS_PERSON = { kind: 'person', principal_adr: '@vfs/person/local' } as const
+const AS_AGENT = { kind: 'agent', principal_adr: '@vfs/agent/main' } as const
+const AS_TOOL = { kind: 'tool', principal_adr: '@vfs/vdfs/write' } as const
 
 function msg(p: Partial<ChatNode> & { id: string }): ChatNode {
   return { principal: AS_AGENT, type: NODE_KIND_BODY, status: 'completed', ...p }

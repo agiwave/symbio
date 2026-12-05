@@ -20,7 +20,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 interface FakeStore {
   activeId: string
-  activeAddr: string
+  activeAdr: string
   activeTitle: string
   activeWorkdir: string
   isActiveWorking: boolean
@@ -39,7 +39,7 @@ vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
     activeId: 's1',
-    activeAddr: '@vfs/agent/s1',
+    activeAdr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',
     isActiveWorking: false,
@@ -83,7 +83,7 @@ function usageSection() {
 /** 一份最小合法响应：本文件只消费 `usage`。 */
 function statsWith(usage?: ReturnType<typeof usageSection>) {
   return {
-    agent_id: 's1',
+    agent_adr: '@vfs/agent/s1',
     has_wal: true,
     panel: { title: '会话读数', sections: [] },
     ...(usage ? { usage } : {}),
@@ -108,7 +108,7 @@ function mountPanel(): VueWrapper {
 beforeEach(() => {
   hoisted.readAgentStats.mockReset()
   hoisted.readAgentStats.mockResolvedValue(statsWith(usageSection()))
-  store.activeId = 's1'
+  store.activeAdr = '@vfs/agent/s1'
   store.isActiveWorking = false
   store.loadMessages.mockClear()
   store.refreshInbox.mockClear()
@@ -123,7 +123,7 @@ describe('ChatMainPanel：会话头的用量读数', () => {
     const w = mountPanel()
     await flushPromises()
 
-    expect(hoisted.readAgentStats).toHaveBeenCalledWith('s1')
+    expect(hoisted.readAgentStats).toHaveBeenCalledWith('@vfs/agent/s1')
     const meter = w.find('.chat-header .reading-meter')
     expect(meter.exists()).toBe(true)
     // 标签与值都来自后端那一格，组件一个都不认
@@ -148,15 +148,15 @@ describe('ChatMainPanel：会话头的用量读数', () => {
 
     // 新会话的用量与旧会话不同：留下来的话两边都会「看起来正常」
     hoisted.readAgentStats.mockResolvedValue({
-      agent_id: 's2',
+      agent_adr: '@vfs/agent/s2',
       has_wal: true,
       panel: { title: '会话读数', sections: [] },
       usage: { title: '用量', rows: [{ label: '合计', value: '900' }] },
     })
-    store.activeId = 's2'
+    store.activeAdr = '@vfs/agent/s2'
     await flushPromises()
 
-    expect(hoisted.readAgentStats).toHaveBeenLastCalledWith('s2')
+    expect(hoisted.readAgentStats).toHaveBeenLastCalledWith('@vfs/agent/s2')
     expect(hoisted.readAgentStats).toHaveBeenCalledTimes(2)
     const meter = w.find('.chat-header .reading-meter')
     expect(meter.text()).toContain('900')

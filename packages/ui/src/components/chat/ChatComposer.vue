@@ -12,14 +12,14 @@
   「输入区由什么组成」就有两个答案——加一件（如引用选择器）必须记得改两处。
   这里收成一处：`ChatInputArea + ChatOptionBar` = 输入区。
 
-  ## 两种模式只差一个 `agentId`
+  ## 两种模式只差一个 `agentAdr`
 
-  - **有 `agentId`**（已落盘会话）：选项行的写入直达后端（`vdfs/write` 会话
+  - **有 `agentAdr`**（已落盘会话）：选项行的写入直达后端（`vdfs/write` 会话
     `metadata`），值由调用方经 `values` 传入（节点 `attributes.metadata`）；
-  - **无 `agentId`**（新建草稿态）：选项行的选择缓冲在机制内部，随「创建会话」
+  - **无 `agentAdr`**（新建草稿态）：选项行的选择缓冲在机制内部，随「创建会话」
     一并作为 metadata 补丁写入（`getDraftMetadata()` 取用）。
 
-  两种模式的差别对输入框不存在，故本组件不为此分叉：只把 `agentId` / `definition`
+  两种模式的差别对输入框不存在，故本组件不为此分叉：只把 `agentAdr` / `definition`
   / `values` / `scope` 原样透传下去，缓冲语义由 `ChatOptionBar` /
   `useAgentOptionBar` 自己按「有没有会话」决定。
 
@@ -54,7 +54,7 @@
     />
     <ChatOptionBar
       ref="optionsRef"
-      :agent-id="agentId"
+      :agent-adr="agentAdr"
       :definition="definition"
       :values="values"
       :scope="scope"
@@ -76,7 +76,7 @@ withDefaults(
     /** 发送 / 停止在途（决定发送键形态与可点性） */
     isLoading?: boolean
     /** 当前会话 id；缺省 = 草稿态（选项缓冲于机制内部，随创建写入） */
-    agentId?: string
+    agentAdr?: string
     /**
      * 选项定义（会话节点 `schema` / `new_type.schema`）。
      *
@@ -103,7 +103,7 @@ withDefaults(
   }>(),
   {
     isLoading: false,
-    agentId: undefined,
+    agentAdr: undefined,
     definition: null,
     values: null,
     scope: null,

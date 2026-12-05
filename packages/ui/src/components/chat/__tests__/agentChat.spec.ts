@@ -9,12 +9,12 @@ const wire = {
     enabled: true,
     auto_reply: true,
   },
-  self_id: 'user',
+  self_principal_adr: '@vfs/person/local',
   messages: [
     {
       id: 'user-1',
       type: 'body',
-      principal: { kind: 'person', id: 'user', title: '我' },
+      principal: { kind: 'person', principal_adr: '@vfs/person/local', title: '我' },
       content: { text: '你好' },
       status: 'completed',
       meta: {
@@ -26,7 +26,7 @@ const wire = {
     {
       id: 'request-c1',
       type: 'skeleton',
-      principal: { kind: 'agent', id: 'agents/assistant', title: '助手' },
+      principal: { kind: 'agent', principal_adr: '@vfs/agent/assistant', title: '助手' },
       content: { text: '@read_file {}' },
       tool_call_id: 'c1',
       status: 'completed',
@@ -36,7 +36,7 @@ const wire = {
       id: 'result-c1',
       parent_id: 'request-c1',
       type: 'body',
-      principal: { kind: 'tool', id: 'tool/read_file', title: 'read_file' },
+      principal: { kind: 'tool', principal_adr: '@vfs/legacy/read_file', title: 'read_file' },
       content: { text: '文件内容' },
       tool_call_id: 'c1',
       status: 'completed',
@@ -44,7 +44,7 @@ const wire = {
     {
       id: 'answer-1',
       type: 'body',
-      principal: { kind: 'agent', id: 'agents/assistant', title: '助手' },
+      principal: { kind: 'agent', principal_adr: '@vfs/agent/assistant', title: '助手' },
       content: { text: '这是我的回答' },
       status: 'completed',
     },
@@ -58,7 +58,7 @@ describe('智能体对话工作区载荷解析', () => {
   it('一次读全：智能体 / 节点流 / 运行态都在同一份载荷里', () => {
     const parsed = parseAgentWorkspace(JSON.stringify(wire))
     expect(parsed.agent).toMatchObject({ id: 'assistant', name: '助手' })
-    expect(parsed.self_id).toBe('user')
+    expect(parsed.self_principal_adr).toBe('@vfs/person/local')
     expect(parsed.messages.map((node) => node.id)).toEqual([
       'user-1',
       'request-c1',
@@ -78,15 +78,19 @@ describe('智能体对话工作区载荷解析', () => {
     ])
   })
 
-  it('老后端 / 降级载荷缺字段时按空处理，面板仍要打得开', () => {
+  it('消息与动态可缺省，但 self_principal_adr 必填且必须是完整地址', () => {
     const parsed = parseAgentWorkspace({
       agent: { id: 'a', name: 'A', enabled: true, auto_reply: false },
-      self_id: '',
+      self_principal_adr: '@vfs/person/local',
       status: 'active',
     })
     expect(parsed.messages).toEqual([])
     expect(parsed.activity).toBe('')
     expect(parsed.updated_at).toBeUndefined()
+    expect(() => parseAgentWorkspace({ ...wire, self_principal_adr: '' }))
+      .toThrow('self_principal_adr 不能为空')
+    const { self_principal_adr: _drop, ...withoutSelf } = wire
+    expect(() => parseAgentWorkspace(withoutSelf)).toThrow('self_principal_adr')
   })
 
   it('图片取值口唯一：只认 `meta.images`，没有就给空数组', () => {

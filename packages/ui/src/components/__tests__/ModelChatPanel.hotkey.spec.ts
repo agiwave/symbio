@@ -80,7 +80,7 @@ const chatStub = (): ChatStub => {
 let w: VueWrapper | null = null
 
 function panel() {
-  w = mount(ModelChatPanel, { props: { agentId: 's1', agentAddr: '@vfs/agent/s1' }, attachTo: document.body })
+  w = mount(ModelChatPanel, { props: { agentAdr: '@vfs/agent/s1' }, attachTo: document.body })
   return w
 }
 

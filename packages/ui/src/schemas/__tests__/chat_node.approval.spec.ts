@@ -37,8 +37,8 @@ describe('审批原因读侧 schema', () => {
 
 describe('审批策略绑定读侧 schema', () => {
   it('接受服务端绑定；初次 revision 0 合法', () => {
-    expect(approvalPolicyBindingOf({ profile_id: 'strict', revision: 0 })).toEqual({
-      profile_id: 'strict',
+    expect(approvalPolicyBindingOf({ sandbox_adr: '@vfs/sandbox/strict', revision: 0 })).toEqual({
+      sandbox_adr: '@vfs/sandbox/strict',
       revision: 0,
     })
   })
@@ -46,16 +46,16 @@ describe('审批策略绑定读侧 schema', () => {
   it.each([
     undefined,
     null,
-    'strict',
+    '@vfs/sandbox/strict',
     {},
-    { profile_id: '', revision: 0 },
-    { profile_id: '   ', revision: 0 },
-    { profile_id: 1, revision: 0 },
-    { profile_id: 'strict' },
-    { profile_id: 'strict', revision: '0' },
-    { profile_id: 'strict', revision: -1 },
-    { profile_id: 'strict', revision: 1.5 },
-    { profile_id: 'strict', revision: Number.MAX_SAFE_INTEGER + 1 },
+    { sandbox_adr: '', revision: 0 },
+    { sandbox_adr: '   ', revision: 0 },
+    { sandbox_adr: 1, revision: 0 },
+    { sandbox_adr: '@vfs/sandbox/strict' },
+    { sandbox_adr: '@vfs/sandbox/strict', revision: '0' },
+    { sandbox_adr: '@vfs/sandbox/strict', revision: -1 },
+    { sandbox_adr: '@vfs/sandbox/strict', revision: 1.5 },
+    { sandbox_adr: '@vfs/sandbox/strict', revision: Number.MAX_SAFE_INTEGER + 1 },
   ])('缺失或畸形绑定 %# 返回 null，且不产生 default', (value) => {
     expect(approvalPolicyBindingOf(value)).toBeNull()
   })

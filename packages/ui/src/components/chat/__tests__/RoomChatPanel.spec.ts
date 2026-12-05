@@ -39,13 +39,21 @@ import RoomChatPanel from '../RoomChatPanel.vue'
 import ChatInputArea from '../ChatInputArea.vue'
 import type { VdfsItem } from '@/schemas/vdfs'
 
-const author = { id: 'me', title: '我', avatar_ref: null }
-const other = { id: 'assistant', title: '助手' }
+const PERSON_LOCAL = '@vfs/person/local'
+const AGENT_ASSISTANT = '@vfs/agent/assistant'
+const AGENT_REVIEWER = '@vfs/agent/reviewer'
+const author = { principal_adr: PERSON_LOCAL, title: '我', avatar_ref: null }
+const other = { principal_adr: AGENT_ASSISTANT, title: '助手' }
 
 const workspace = {
-  room: { id: 'r1', title: '房间一', created_at: 1700000000000, created_by: 'me' },
+  room: {
+    room_adr: '@vfs/chat/r1',
+    title: '房间一',
+    created_at: 1700000000000,
+    created_by_principal_adr: PERSON_LOCAL,
+  },
   // 「我是谁」由后端给：界面据此把消息分到左右两侧（不按名字猜、不假设第一个成员）
-  self_id: 'me',
+  self_principal_adr: PERSON_LOCAL,
   members: [
     {
       principal: author,
@@ -75,7 +83,7 @@ const workspace = {
   ],
   // `participants` = **可加入**的候选：后端已排除成员（me 不在里面），前端不再做差集
   participants: [
-    { principal: { id: 'reviewer', title: '评审员' }, source_plugin: 'agent', description: '代码评审', detail_ref: '', membership: { auto_join: false, required: false, removable: true } },
+    { principal: { principal_adr: AGENT_REVIEWER, title: '评审员' }, source_plugin: 'agent', description: '代码评审', detail_ref: '', membership: { auto_join: false, required: false, removable: true } },
   ],
 }
 
@@ -134,7 +142,7 @@ describe('RoomChatPanel 读取与呈现', () => {
     expect(w.get('.room-members').text()).toBe('2 位成员')
   })
 
-  it('自己发的靠右、别人发的靠左（判据是后端给的 self_id）', async () => {
+  it('自己发的靠右、别人发的靠左（判据是后端给的 self_principal_adr）', async () => {
     const w = await bench()
     const articles = w.findAll('.message')
     expect(articles).toHaveLength(2)
@@ -155,7 +163,7 @@ describe('RoomChatPanel 读取与呈现', () => {
           {
             ...workspace.messages[1],
             quote: 'm1',
-            mentions: ['me', 'assistant'],
+            mentions: [PERSON_LOCAL, AGENT_ASSISTANT],
           },
         ],
       }),
@@ -184,14 +192,16 @@ describe('RoomChatPanel 读取与呈现', () => {
     expect(w.find('.members-drawer').exists()).toBe(true)
   })
 
-  it('缺 self_id 时谁都不算「我」：消息一律靠左，而不是乱猜', async () => {
+  it('self_principal_adr 为空时显示加载失败，不把消息静默归到错误一侧', async () => {
     hoisted.readVdfs.mockResolvedValue({
-      text: JSON.stringify({ ...workspace, self_id: '' }),
+      text: JSON.stringify({ ...workspace, self_principal_adr: '' }),
       binary: false,
       size: 1,
     })
     const w = await bench()
-    expect(w.findAll('.message.is-self')).toHaveLength(0)
+    expect(w.get('.load-error-title').text()).toBe('加载群聊失败')
+    expect(w.get('.load-error-desc').text()).toContain('self_principal_adr 不能为空')
+    expect(w.findAll('.message')).toHaveLength(0)
   })
 
   it('订阅房间地址的变更：别处来的新消息不必刷新页面', async () => {
@@ -265,7 +275,7 @@ describe('RoomChatPanel 发送', () => {
     expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '请看一下',
       images: [],
-      mentions: ['assistant'],
+      mentions: [AGENT_ASSISTANT],
     })
   })
 
@@ -286,7 +296,7 @@ describe('RoomChatPanel 发送', () => {
       text: '收到',
       images: [],
       quote: 'm2',
-      mentions: ['assistant'],
+      mentions: [AGENT_ASSISTANT],
     })
     // 发送成功即清空指向草稿，不会误带到下一条消息
     expect(w.find('.composer-context').exists()).toBe(false)
@@ -307,7 +317,7 @@ describe('RoomChatPanel 发送', () => {
       text: '',
       images: [{ mime: 'image/png', b64: 'QUJD', name: '猫.png' }],
       quote: 'm2',
-      mentions: ['assistant'],
+      mentions: [AGENT_ASSISTANT],
     })
   })
 
@@ -403,7 +413,7 @@ describe('RoomChatPanel 成员', () => {
     const join = w.findAll('.drawer-btn').find((btn) => btn.text() === '加入')
     await join!.trigger('click')
     await flushPromises()
-    expect(hoisted.joinRoom).toHaveBeenCalledWith('@vfs/chat/r1', 'reviewer')
+    expect(hoisted.joinRoom).toHaveBeenCalledWith('@vfs/chat/r1', AGENT_REVIEWER)
   })
 
   it('可移除成员才有「退出」，且需二次确认', async () => {
@@ -422,7 +432,7 @@ describe('RoomChatPanel 成员', () => {
     expect(confirm.text()).toBe('退出')
     await confirm.trigger('click')
     await flushPromises()
-    expect(hoisted.leaveRoom).toHaveBeenCalledWith('@vfs/chat/r1', 'assistant')
+    expect(hoisted.leaveRoom).toHaveBeenCalledWith('@vfs/chat/r1', AGENT_ASSISTANT)
   })
 })
 

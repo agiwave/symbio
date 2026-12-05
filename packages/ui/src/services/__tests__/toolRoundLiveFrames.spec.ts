@@ -57,8 +57,8 @@ import {
 const AID = 'sess1'
 const TURN = 'turn1'
 const REASON = 'reason1'
-const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
-const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
+const AS_AGENT = { kind: 'agent', principal_adr: '@vfs/agent/main' } as const
+const AS_TOOL = { kind: 'tool', principal_adr: '@vfs/vdfs/write' } as const
 const TC = 'tc1' // 工具子骨架节点 id（accumulator 的 node_id，8 字符 llm_short_id 形态）
 const RESULT = 'r1' // 结果子节点 id（uuid）
 

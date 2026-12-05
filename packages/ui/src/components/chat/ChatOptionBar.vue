@@ -156,7 +156,7 @@ import {
 const props = withDefaults(
   defineProps<{
     /** 当前会话 id；缺省 = 草稿态（新建会话前，选择缓冲后随创建写入） */
-    agentId?: string
+    agentAdr?: string
     /** 选项定义（`node.schema` / `new_type.schema`）；缺省 = 不渲染任何选项 */
     definition?: DetailDefinition | null
     /** 当前字段值（会话态 = 节点 `attributes.metadata`）；缺省 = 全部按定义缺省值显示 */
@@ -164,11 +164,11 @@ const props = withDefaults(
     /** 条件求值的额外键（节点 `attributes`，如 `message_count`） */
     scope?: Record<string, unknown> | null
   }>(),
-  { agentId: undefined, definition: null, values: null, scope: null },
+  { agentAdr: undefined, definition: null, values: null, scope: null },
 )
 
 const { fields, busy, draftMetadata, save } = useAgentOptionBar({
-  agentId: () => props.agentId,
+  agentAdr: () => props.agentAdr,
   definition: () => props.definition,
 })
 const { showToast } = useToast()

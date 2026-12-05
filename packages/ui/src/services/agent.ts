@@ -10,16 +10,16 @@
  * | 操作 | 入口 |
  * |---|---|
  * | 列会话清单 | `vdfs/list(<根>/agent)` |
- * | 读整份转写 | `vdfs/read(<根>/agent/<id>)` |
- * | 新建会话 | `vdfs/write(<根>/agent, { create: true })` |
- * | 删除会话 | `vdfs/delete(<根>/agent/<id>)` |
- * | 改 metadata / 标题 | `vdfs/write(<根>/agent/<id>)` |
- * | **改写某条消息** | `vdfs/write(<根>/agent/<id>/message/<mid>)` |
- * | **删除某条及其后** | `vdfs/action(…/message/<mid>, "truncate")` |
- * | **清空历史** | `vdfs/action(…/message, "clear")` |
+ * | 读整份转写 | `vdfs/read(<完整 agent_adr>)` |
+ * | 新建会话 | `vdfs/write(<挂载目录>, { create: true })`，使用回执 `adr` |
+ * | 删除会话 | `vdfs/delete(<完整 agent_adr>)` |
+ * | 改 metadata / 标题 | `vdfs/write(<完整 agent_adr>)` |
+ * | **改写某条消息** | 会话根 `agent.update_message`，请求带 `message_id` 与原补丁 |
+ * | **删除某条及其后** | 会话根 `agent.truncate`，请求带 `message_id` |
+ * | **清空待发送队列** | 会话根 `agent.clear` |
  *
- * 本文件保留的只是**地址拼接 + 形状适配**（把 VDFS 域响应映射成 store 习惯的
- * 形状），没有任何协议知识——新增一种会话操作**不需要**在这里加路由。
+ * 本文件只做**形状适配**（把 VDFS 域响应映射成 store 习惯的形状）。消息与收件箱
+ * 的内部地址归 agent 插件所有，前端不解析、不拼接这些子路径。
  *
  * ## 地址里的「哪个空间」是**参数**，不是常量
  *
@@ -28,20 +28,21 @@
  * 因此每个函数都收一个可选的 `mountDir`：省略 = 默认（根空间，行为与从前一致），
  * 传入即作用于那个空间。**没有第二份实现**——同一个函数体按参数拼地址。
  *
- * ## 发言为什么不在上表
+ * ## 发言是对会话地址的 owner 动作
  *
- * 发言不是写入也不是动作，是**一轮编排**（模型调用 → 工具执行 → 流式落库）。
- * 但它的**入口**同样是地址：往 `<A>/inbox/<iid>` 写一条即入队，
- * 由空间自己在空闲时消费。见 `composables/useChatConnection`。
+ * 发言不是写入，也不是前端编排的一轮（模型调用 → 工具执行 → 流式落库全在
+ * 会话 owner 内）：前端只向**完整会话地址**发一次 `agent.send`，收件箱与轮次
+ * 由那个空间自己解释。前端不拼收件箱地址。见 `composables/useChatConnection`。
  */
 
+import { callPlugin } from './plugin'
 import { deleteVdfs, listVdfs, readVdfs, runVdfsAction, writeVdfs } from './vdfs'
 import { READBACK_REASON } from './readback'
-import { ensureAgentMountDir, ensureAgentScheme } from './vdfsScheme'
+import { ensureAgentMountDir } from './vdfsScheme'
 import {
+  VDFS_ACTION_SEND,
   VDFS_ACTION_TRUNCATE,
-  vdfsMessageAddr,
-  vdfsAgentAddr,
+  vdfsRouteOf,
   type VdfsItem,
 } from '@/schemas/vdfs'
 import { isAgentNode } from '@/registry/vdfsTypes'
@@ -108,10 +109,14 @@ export async function listAgents(
  */
 export function agentListItemOf(n: VdfsItem): AgentList.AgentListItem | null {
   if (!isAgentNode(n)) return null
+  // 完整地址由 VDFS 访问层回填。缺失时不得退化成裸 `name`：那会把不同空间的
+  // 同名会话合并，并迫使调用方重新拼接内部地址。
+  const agentAdr = n.path?.trim()
+  if (!agentAdr) return null
   const v = n as Record<string, any>
   const runtime = agentRuntimeOf(n)
   return {
-    id: n.name,
+    agent_adr: agentAdr,
     // 后端 display_title：metadata.title 优先，否则从会话内容自动生成
     name: n.title ?? '',
     message_count: Number(v.message_count ?? 0),
@@ -141,8 +146,8 @@ export function agentListItemOf(n: VdfsItem): AgentList.AgentListItem | null {
  * 清单里找得到的会话上调用，因此这条差异在真实路径上不可达——而"删不存在的东西
  * 报错"比"静默成功"更诚实。
  */
-export async function deleteAgent(agentId: string, mountDir?: string): Promise<void> {
-  await deleteVdfs(vdfsAgentAddr(mountDir ?? (await ensureAgentMountDir()), agentId))
+export async function deleteAgent(agentAdr: string): Promise<void> {
+  await deleteVdfs(agentAdr)
 }
 
 /**
@@ -155,19 +160,15 @@ export async function deleteAgent(agentId: string, mountDir?: string): Promise<v
  * store 只需要 `ChatNode[]`。读失败（空内容 / 非 JSON）在此就地转成错误，
  * 调用方不必各自写一遍 `JSON.parse` 的 try/catch。
  */
-export async function readAgentTranscript(
-  agentId: string,
-  mountDir?: string
-): Promise<AgentMessage[]> {
-  const addr = vdfsAgentAddr(mountDir ?? (await ensureAgentMountDir()), agentId)
-  const content = await readVdfs(READBACK_REASON.TRANSCRIPT_LOAD, addr)
+export async function readAgentTranscript(agentAdr: string): Promise<AgentMessage[]> {
+  const content = await readVdfs(READBACK_REASON.TRANSCRIPT_LOAD, agentAdr)
   const text = content?.text
-  if (!text) throw new Error(`读取会话转写失败：${addr}`)
+  if (!text) throw new Error(`读取会话转写失败：${agentAdr}`)
   let doc: unknown
   try {
     doc = JSON.parse(text)
   } catch (e) {
-    throw new Error(`会话转写不是合法 JSON（${addr}）：${e}`)
+    throw new Error(`会话转写不是合法 JSON（${agentAdr}）：${e}`)
   }
   const messages = (doc as { messages?: unknown })?.messages
   return Array.isArray(messages) ? (messages as AgentMessage[]) : []
@@ -199,15 +200,10 @@ export interface DeleteMessageResult {
  * `deleted`（逐条，无 `delta`）。
  */
 export async function deleteMessage(
-  agentId: string,
+  agentAdr: string,
   messageId: string,
-  mountDir?: string
 ): Promise<DeleteMessageResult> {
-  const scheme = await ensureAgentScheme(mountDir)
-  const res = await runVdfsAction(
-    vdfsMessageAddr(scheme, agentId, messageId),
-    VDFS_ACTION_TRUNCATE
-  )
+  const res = await runVdfsAction(agentAdr, VDFS_ACTION_TRUNCATE, { message_id: messageId })
   return {
     deleted_ids: Array.isArray(res.data)
       ? (res.data as unknown[]).filter((x): x is string => typeof x === 'string')
@@ -225,16 +221,17 @@ export async function deleteMessage(
  * 仍只有聊天协议一个入口（后端对消息路径的 `create` 意图一律驳回）。
  */
 export async function updateMessage(
-  agentId: string,
+  agentAdr: string,
   message: AgentMessage,
-  mountDir?: string
 ): Promise<void> {
-  const scheme = await ensureAgentScheme(mountDir)
-  await writeVdfs(vdfsMessageAddr(scheme, agentId, message.id), JSON.stringify(message))
+  await runVdfsAction(agentAdr, AGENT_UPDATE_MESSAGE_ACTION, {
+    message_id: message.id,
+    patch: message,
+  })
 }
 
 /**
- * 合并写入会话 metadata（workdir / title / agent_id 等）。
+ * 合并写入会话 metadata（workdir / title / principal_adr 等）。
  *
  * **走 VDFS**：`write(<根>/agent/<id>)`，请求体即
  * `{ metadata?, title? }`。后端 provider 的 `write` 对这两个字段实现**浅合并**
@@ -248,13 +245,28 @@ export async function updateMessage(
  * 会话与消息的增删改查现在**全部**在 VDFS 上。
  */
 export async function updateAgent(
-  agentId: string,
+  agentAdr: string,
   metadata: AgentMetadata,
   title?: string,
-  mountDir?: string
 ): Promise<void> {
   await writeVdfs(
-    vdfsAgentAddr(mountDir ?? (await ensureAgentMountDir()), agentId),
+    agentAdr,
     JSON.stringify({ metadata, ...(title ? { title } : {}) })
   )
 }
+
+/** 发送动作的顶层请求体（与 Rust `actions::send::Request { text }` 对齐）。 */
+export async function sendAgentMessage(
+  agentAdr: string,
+  message: AgentMessage,
+  ctx?: { workdir?: string; agent_adr?: string },
+): Promise<void> {
+  await callPlugin(vdfsRouteOf(agentAdr), { text: JSON.stringify(message) }, undefined, {
+    workdir: ctx?.workdir,
+    agent_adr: ctx?.agent_adr ?? agentAdr,
+    metadata: { action: VDFS_ACTION_SEND },
+  })
+}
+
+/** 管理面改写消息也可直接走该动作。 */
+export const AGENT_UPDATE_MESSAGE_ACTION = 'agent.update_message'

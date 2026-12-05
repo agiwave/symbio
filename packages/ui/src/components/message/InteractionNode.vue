@@ -15,15 +15,15 @@
   「以后都别再问」。分档也决定了误点的代价：越宽的档，按钮的视觉重量越轻。
 
   长期范围**只认服务端 `approval_scopes`**：旧卡缺省时只显示 `once`，未知值不猜测。
-  永久授权只取当前卡的 `prompt.policy.profile_id`；绑定缺失或畸形时按钮禁用并给出
+  永久授权只取当前卡的 `prompt.policy.sandbox_adr`；绑定缺失或畸形时按钮禁用并给出
   刷新 / 重发提示，绝不回落到 `default`，也不把点击静默降级成仅本次批准。
 
   **已回答态**（`status` 不再是 `waiting_user_action`）不再隐藏表单，而是整体降透明度
   并禁用控件：用户事后回看会话时，仍能看到自己当初选了什么。
 
   提交都经 `RESUME_KEY` 注入的动作打到**父骨架**（`parent_id`）——提问与确认都是
-  某个工具调用的一部分，锚点必须是父容器骨架而不是本节点自身。子会话里的提问还要
-  带上 `parent_agent_id`，否则恢复会打到父会话。「本会话放行」另走
+  某个工具调用的一部分，锚点必须是父容器骨架而不是本节点自身。子会话审批卡的
+  续跑参数带 `child_agent_adr`，恢复据此回到子会话。「本会话放行」另走
   `ALLOW_FOR_AGENT_KEY`，「永久放行」另走 `ALLOW_FOREVER_KEY`：它们改的是
   阈值与授权清单，不是这条消息的恢复。
 -->
@@ -199,7 +199,7 @@ import { useToast } from '@/composables/useToast'
 import { isAgentRiskLevel, type AgentRiskLevel } from '@/schemas/agent_meta'
 import {
   isWaitingStatus,
-  messageParentAgentId,
+  messageResumeAgentAdr,
   promptOf,
   type MessageFacets,
 } from '@/registry/messageTypes'
@@ -346,7 +346,7 @@ function submitConfirm(approved: boolean) {
     targetId: anchorId,
     action: approved ? RESUME_ACTION_APPROVE : RESUME_ACTION_REJECT,
     reason: approved ? undefined : MESSAGE_REJECT_REASON,
-    targetAgentId: messageParentAgentId(props.node),
+    targetAgentAdr: messageResumeAgentAdr(props.node),
   })
 }
 
@@ -382,9 +382,9 @@ async function submitAllowForAgent() {
  * 「永久放行」= 先把**这个工具在当前卡绑定档案里**的上限抬到本次风险档，再批准这一次。
  *
  * 与会话放行同一条两步纪律、同一个顺序理由：抬上限必须在恢复之前落定，否则后端的
- * 授权级联读到的还是旧上限。档案名只取 `prompt.policy.profile_id`，前端不选择、不翻译，
+ * 授权级联读到的还是旧上限。档案名只取 `prompt.policy.sandbox_adr`，前端不选择、不翻译，
  * 也不从会话设置补 `default`；`revision` 由读侧守卫校验，`sandbox/grant` 请求只发
- * `{profile_id, tool, risk}`。
+ * `{sandbox_adr, tool, risk}`。
  *
  * 绑定缺失 / 畸形时**整次动作停止**：既不写授权，也不把「永久放行」静默降级成一次批准。
  * 写入已获服务端确认会失败时仍批准本次，并明确告知长期授权未生效。
@@ -400,7 +400,7 @@ async function submitAllowForever() {
   }
   if (!allowForever) return
   try {
-    await allowForever(policy.profile_id, tool, risk)
+    await allowForever(policy.sandbox_adr, tool, risk)
   } catch (e) {
     // 写失败不拦本次批准，但这是跨会话授权：必须如实告知没写进去，
     // 用户不能以为「永久放行」已生效。
@@ -423,7 +423,7 @@ function submitQuestions() {
     targetId: anchorId,
     action: RESUME_ACTION_ANSWER,
     answer: { answers },
-    targetAgentId: messageParentAgentId(props.node),
+    targetAgentAdr: messageResumeAgentAdr(props.node),
   })
 }
 </script>

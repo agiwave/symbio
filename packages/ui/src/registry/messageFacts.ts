@@ -45,8 +45,7 @@ import {
   NODE_STATUS_STREAMING,
   NODE_STATUS_WAITING_USER_ACTION,
   nodeKindOf,
-  normalizePrincipal,
-  principalId,
+  principalAdr,
   PRINCIPAL_KIND_AGENT,
   PRINCIPAL_KIND_PERSON,
   PRINCIPAL_KIND_SYSTEM,
@@ -63,6 +62,7 @@ import {
   type NodeStatus,
   type ResumeAction,
 } from '@/schemas/chat_node'
+import { vdfsRootRel } from '@/schemas/vdfsRoot'
 import type { MessagePrompt, MessagePromptKind } from '@/schemas/message_prompt'
 
 
@@ -180,22 +180,14 @@ function num(value: unknown, field: string): number {
 /**
  * 消息节点的显示名（骨架容器用）。
  *
- * 优先级：`meta.agent_id` > 按是否子会话取兜底名。
- * `meta` 是后端 flatten 的场景字段，这里只做取值，不解释语义。
- * （曾经的 `node.name` 首选项已随顶层字段退役删除——后端从未把智能体名写进
- * name，那条只是一条空通道，。`meta.agent_name` 同样从未有生产者，
- * 一并删除：读一个没人写的键只会让下一个人以为存在第二份名字来源。）
+ * 当前生产者没有把智能体显示名写进 `meta`；完整 `principal_adr` 是路由地址，
+ * 不能拿来冒充名称，因此只按是否子会话取稳定兜底名。
  */
 export function agentNameOf(
-  node: Pick<ChatNode, 'meta'>,
+  _node: Pick<ChatNode, 'meta'>,
   subAgent: boolean,
 ): string {
-  const meta = node.meta as Record<string, unknown> | undefined
-  const fromMeta = meta?.agent_id
-  return (
-    (typeof fromMeta === 'string' ? fromMeta : '') ||
-    (subAgent ? '子智能体' : '助手')
-  )
+  return subAgent ? '子智能体' : '助手'
 }
 
 // ==================== principal 前缀 → 身份呈现（[] 独立表） ====================
@@ -244,14 +236,21 @@ const PRINCIPAL_KIND_PRESENTATION: Readonly<Record<PrincipalKind, PrincipalPrese
   [PRINCIPAL_KIND_SYSTEM]: { icon: '⚙️', tone: 'system', label: '系统' },
 }
 
-/** 取主体地址的命名空间段（`<ns>/<name>` 的 `ns`）；无斜杠 / 无主体 → `undefined`。 */
+/**
+ * 取完整主体地址的命名空间段——根之下的第一段（根从运行期锚点来，不写死方案）。
+ *
+ * 只在**展示层**用来给工具族挑图标；地址本身仍是不透明标识，这里不做路由或改写。
+ * 根未引导时返回 `undefined`，呈现退回 `kind`。
+ */
 export function principalNamespace(
-  value: Principal | string | undefined | null,
+  value: Principal | undefined | null,
 ): string | undefined {
-  const id = principalId(value)
-  if (!id) return undefined
-  const slash = id.indexOf('/')
-  return slash > 0 ? id.slice(0, slash) : undefined
+  const adr = principalAdr(value)
+  if (!adr) return undefined
+  const rel = vdfsRootRel(adr)
+  if (!rel) return undefined
+  const slash = rel.indexOf('/')
+  return slash > 0 ? rel.slice(0, slash) : undefined
 }
 
 /**
@@ -259,21 +258,20 @@ export function principalNamespace(
  * 都缺（无主体）→ `undefined`。调用方据此决定「不显示身份徽标」，而不是替它编一个。
  */
 export function principalPresentationOf(
-  value: Principal | string | undefined | null,
+  value: Principal | undefined | null,
 ): PrincipalPresentation | undefined {
-  const normalized = normalizePrincipal(value)
-  if (!normalized) return undefined
-  const ns = principalNamespace(normalized)
+  if (!value) return undefined
+  const ns = principalNamespace(value)
   if (ns) {
     const hit = PRINCIPAL_NS_PRESENTATION[ns]
     if (hit) return hit
   }
-  return PRINCIPAL_KIND_PRESENTATION[normalized.kind]
+  return PRINCIPAL_KIND_PRESENTATION[value.kind]
 }
 
-/** 节点的 principal（结构体形态，历史裸字符串一并归一）。 */
+/** 节点的 principal（当前结构体形态，不做旧格式归一）。 */
 export function nodePrincipal(node: Pick<ChatNode, 'principal'>): Principal | undefined {
-  return normalizePrincipal(node.principal)
+  return node.principal
 }
 
 // ==================== 判定入参 ====================
@@ -446,10 +444,16 @@ export function messageStartedAt(node: Pick<ChatNode, 'meta'>): number | null {
   return typeof raw === 'number' && raw > 0 ? raw : null
 }
 
-/** 子会话锚点（子会话工具调用的恢复需路由回子会话） */
-export function messageParentAgentId(node: Pick<ChatNode, 'meta'>): string | undefined {
-  const raw = (node.meta as Record<string, unknown> | undefined)?.parent_agent_id
-  return typeof raw === 'string' ? raw : undefined
+/** 子会话工具等待用户动作时，续跑参数中原样回传的完整会话地址。 */
+export function messageResumeAgentAdr(node: Pick<ChatNode, 'meta'>): string | undefined {
+  const meta = node.meta
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return undefined
+  const prompt = (meta as Record<string, unknown>).prompt
+  if (!prompt || typeof prompt !== 'object' || Array.isArray(prompt)) return undefined
+  const args = (prompt as Record<string, unknown>).args
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+  const raw = (args as Record<string, unknown>).child_agent_adr
+  return typeof raw === 'string' && raw ? raw : undefined
 }
 
 /**

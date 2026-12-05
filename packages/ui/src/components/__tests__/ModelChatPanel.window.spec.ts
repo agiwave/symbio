@@ -104,7 +104,7 @@ import ModelChatPanel from '../ModelChatPanel.vue'
 import { useAgentUiStateStore } from '@/stores/agentUiState'
 import { TRANSCRIPT_WINDOW_INITIAL, TRANSCRIPT_WINDOW_STEP } from '@/composables/useTranscriptWindow'
 
-const AID = 's1'
+const AID = '@vfs/agent/s1'
 
 /** 只报 id 的替身：本文件数的是「铺了哪几条」，不是卡片内容 */
 const FakeNode = defineComponent({
@@ -120,7 +120,7 @@ let w: VueWrapper | null = null
 
 function panel() {
   w = mount(ModelChatPanel, {
-    props: { agentId: AID, agentAddr: `@vfs/agent/${AID}` },
+    props: { agentAdr: AID },
     global: { stubs: { MessageNode: FakeNode } },
     attachTo: document.body,
   })

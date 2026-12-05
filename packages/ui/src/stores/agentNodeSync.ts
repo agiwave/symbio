@@ -46,7 +46,7 @@
 
 import { subscribeVdfsChanged } from '@/services/eventBus'
 import { ensureAgentMountDir } from '@/services/vdfsScheme'
-import { vdfsBase, type VdfsNode } from '@/schemas/vdfs'
+import type { VdfsNode } from '@/schemas/vdfs'
 import { statVdfs } from '@/services/vdfs'
 import { READBACK_REASON } from '@/services/readback'
 import { logger } from '@/utils/logger'
@@ -127,8 +127,9 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
   return subscribeVdfsChanged(
     { prefix: mountDir, directChildren: true },
     (change) => {
-      const id = vdfsBase(change.path)
-      if (!id) return
+      // 会话身份就是**完整地址**（store 的唯一键），不从末段提取裸 id。
+      const agentAdr = change.path.replace(/\/+$/, '')
+      if (!agentAdr) return
       // 信封没有操作枚举，语义按载荷形状分派：
       //
       // ① `data` = 全量节点视图（与 `stat` 同源构造）⇒ **零回读**就地落定
@@ -140,14 +141,14 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
       const generation = (_readGenerations.get(change.path) ?? 0) + 1
       _readGenerations.set(change.path, generation)
       if (view != null && typeof view === 'object') {
-        sink.applyAgentState(id, view as VdfsNode)
+        sink.applyAgentState(agentAdr, view as VdfsNode)
         return
       }
       void statVdfs(READBACK_REASON.RESOURCE_SIGNAL, change.path)
         .then((node) => {
           if (_readGenerations.get(change.path) !== generation) return
-          if (node) sink.applyAgentState(id, node)
-          else sink.removeAgentLocal(id)
+          if (node) sink.applyAgentState(agentAdr, node)
+          else sink.removeAgentLocal(agentAdr)
         })
         .catch((err: unknown) =>
           logger.warn('[agent-node-sync]', `回读会话节点失败：${change.path}`, err),

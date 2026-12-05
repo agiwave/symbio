@@ -14,7 +14,7 @@
  *
  * ## 零业务
  *
- * 本文件不含任何业务字段名（workdir / agent_id / risk_level…）：它们全部由后端在
+ * 本文件不含任何业务字段名（workdir / principal_adr / risk_level…）：它们全部由后端在
  * 定义里声明，前端只搬运 `field.key` 与字段值。**没有网络层**——旧的
  * `services/options.ts`（`options/list` 拉取）随旧机制一并下线。
  *
@@ -44,11 +44,11 @@ export interface UseAgentOptionBar {
 }
 
 /**
- * @param agentId  当前会话 id 的取值函数；返回空 = 草稿态（新建会话前）
+ * @param agentAdr  当前会话 id 的取值函数；返回空 = 草稿态（新建会话前）
  * @param definition 当前定义（会话节点 `schema` / `new_type.schema`）
  */
 export function useAgentOptionBar(opts: {
-  agentId: () => string | undefined
+  agentAdr: () => string | undefined
   definition: () => DetailDefinition | null | undefined
 }): UseAgentOptionBar {
   const store = useAgentsStore()
@@ -59,7 +59,7 @@ export function useAgentOptionBar(opts: {
     (opts.definition()?.sections ?? []).flatMap((s) => s.fields ?? []),
   )
 
-  const hasAgent = (): boolean => Boolean(opts.agentId()?.trim())
+  const hasAgent = (): boolean => Boolean(opts.agentAdr()?.trim())
 
   async function save(key: string, value: unknown): Promise<void> {
     const patch = { [key]: value }
@@ -70,7 +70,7 @@ export function useAgentOptionBar(opts: {
       return
     }
 
-    const aid = opts.agentId()!.trim()
+    const aid = opts.agentAdr()!.trim()
     busy.value = true
     try {
       // 写入（`vdfs/write` 浅合并）与本地镜射都在 store 的同一个动作里——

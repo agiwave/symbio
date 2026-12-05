@@ -108,7 +108,7 @@ import {
   isAbortedStatus,
   isStreamingStatus,
   messageHasRetryAction,
-  messageParentAgentId,
+  messageResumeAgentAdr,
   messageTypeLabel,
   missingResultNoteOf,
   renderableChildrenOf,
@@ -220,7 +220,7 @@ function submitSupply() {
     action: RESUME_ACTION_SUPPLY,
     args: parsed,
     // 子会话工具调用需路由回子会话（否则 resume 会打到父会话）
-    targetAgentId: messageParentAgentId(props.node),
+    targetAgentAdr: messageResumeAgentAdr(props.node),
   })
   showSupplyForm.value = false
 }

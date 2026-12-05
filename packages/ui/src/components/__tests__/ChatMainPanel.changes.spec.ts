@@ -17,7 +17,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 interface FakeStore {
   activeId: string
-  activeAddr: string
+  activeAdr: string
   activeTitle: string
   activeWorkdir: string
   isActiveWorking: boolean
@@ -36,7 +36,7 @@ vi.mock('@/stores/agents', async () => {
   const { reactive } = await import('vue')
   const store = reactive({
     activeId: 's1',
-    activeAddr: '@vfs/agent/s1',
+    activeAdr: '@vfs/agent/s1',
     activeTitle: '一个会话',
     activeWorkdir: 'D:/work',
     isActiveWorking: false,
@@ -73,13 +73,13 @@ function row(over: Partial<ChangeRow> = {}): ChangeRow {
   }
 }
 
-function ledger(rows: ChangeRow[] = [row()], agentId = 's1') {
-  return { agent_id: agentId, has_wal: true, readable: true, rows }
+function ledger(rows: ChangeRow[] = [row()], agentAdr = '@vfs/agent/s1') {
+  return { agent_adr: agentAdr, has_wal: true, readable: true, rows }
 }
 
 function stats() {
   return {
-    agent_id: 's1',
+    agent_adr: '@vfs/agent/s1',
     has_wal: true,
     panel: { title: '会话读数', sections: [] },
   }
@@ -104,8 +104,7 @@ beforeEach(() => {
   hoisted.readAgentStats.mockResolvedValue(stats())
   hoisted.readAgentChanges.mockReset()
   hoisted.readAgentChanges.mockResolvedValue(ledger())
-  store.activeId = 's1'
-  store.activeAddr = '@vfs/agent/s1'
+  store.activeAdr = '@vfs/agent/s1'
   store.isActiveWorking = false
   store.loadMessages.mockClear()
   store.refreshInbox.mockClear()
@@ -123,7 +122,7 @@ describe('ChatMainPanel：变更抽屉', () => {
 
     await openChanges(w)
 
-    expect(hoisted.readAgentChanges).toHaveBeenCalledWith('s1')
+    expect(hoisted.readAgentChanges).toHaveBeenCalledWith('@vfs/agent/s1')
     expect(w.find('.reading-drawer .drawer-title').text()).toBe('变更')
     expect(w.find('.change-row').text()).toContain('docs/a.md')
     expect(w.find('.change-row').text()).toContain('写入')
@@ -148,10 +147,10 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(w.find('.change-row').text()).toContain('docs/a.md')
 
     hoisted.readAgentChanges.mockResolvedValue(ledger([row({ path: 'src/b.rs', address: 'workdir/src/b.rs' })], 's2'))
-    store.activeId = 's2'
+    store.activeAdr = '@vfs/agent/s2'
     await flushPromises()
 
-    expect(hoisted.readAgentChanges).toHaveBeenLastCalledWith('s2')
+    expect(hoisted.readAgentChanges).toHaveBeenLastCalledWith('@vfs/agent/s2')
     const text = w.find('.changes-list').text()
     expect(text).toContain('src/b.rs')
     expect(text, '旧会话的行不能留在新会话的抽屉里').not.toContain('docs/a.md')

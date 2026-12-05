@@ -1,6 +1,6 @@
 import { shallowRef, ref, computed, type ComputedRef, type InjectionKey } from 'vue'
-import { runVdfsAction, writeVdfs } from '@/services/vdfs'
-import { ensureAgentScheme } from '@/services/vdfsScheme'
+import { runVdfsAction } from '@/services/vdfs'
+import { sendAgentMessage } from '@/services/agent'
 import { messageTextOf, type ChatNode, type ResumeAction } from '@/schemas/chat_node'
 import { logger } from '@/utils/logger'
 import { useToast } from '@/composables/useToast'
@@ -19,29 +19,13 @@ import {
   VDFS_STATUS_ACTIVE,
   VDFS_STATUS_FAILED,
   VDFS_STATUS_WORKING,
-  parseVdfsAgentAddr,
-  vdfsInboxAddr,
-  vdfsInboxItemAddr,
-  vdfsMessageAddr,
-  vdfsAgentAddr,
-  vdfsPrincipalAddr,
-  type VdfsAgentScheme,
 } from '@/schemas/vdfs'
 import { isWaitingStatus, synthesizeTypingChildren } from '@/registry/messageTypes'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
 
 export interface UseChatConnectionOptions {
-  /** 会话 id（地址末段）：store 里所有以会话为键的状态都用它 */
-  agentId: string
-  /**
-   * 会话**完整地址** = `<挂载目录>/<id>`——三个输入动作的落点。
-   *
-   * 与 `agentId` 并存：前者是地址（写哪个 inbox、中止哪个节点、恢复落在哪条
-   * 消息），后者是 store 的键。**只带 id 就等于把「住在哪个空间」丢掉**，
-   * 而路由是 address-less 的（`chat/send` 恒落在根实例上）——那正是
-   * 「子智能体空间里发的消息跑到了父智能体」的成因。
-   */
-  agentAddr: string
+  /** 会话**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。 */
+  agentAdr: string
   onSendComplete?: () => void
 }
 
@@ -73,8 +57,8 @@ export interface ResumePayload {
   reason?: string
   /** answer（ask_user）时的答案对象 */
   answer?: unknown
-  /** 目标会话 id（子智能体的工具调用需发回子会话） */
-  targetAgentId?: string
+  /** 恢复动作的完整目标地址；原样请求，不解析、反查或重拼。缺省用当前会话地址。 */
+  targetAgentAdr?: string
 }
 
 export interface UseChatConnectionReturn {
@@ -89,7 +73,7 @@ export interface UseChatConnectionReturn {
   /** 发送一条消息。会话参数（智能体 / 模型 / 模式 / 风险等级）由后端按
    *  `agent.metadata` 解析——选择动作统一经会话选项栏落库，故此处不透传。
    *
-   * ⚠️ 它是**入队**：实现是往 `<A>/inbox/<消息 id>` **写一次**，
+   * ⚠️ 它是**入队**：实现是向会话地址发一次 `agent.send` 动作，
    *  由那个空间自己在空闲时取出才落库。因此调用返回 ≠ 消息已进流——它出现在
    *  消息列表里，是后端消费后发权威帧那一刻（前端不做乐观回显，见 `send` 实现）。
    *  等待期间的反馈是 working 状态（空白流 + working ⇒ 补一条等待骨架）。 */
@@ -125,9 +109,9 @@ export const SWITCH_BRANCH_KEY: InjectionKey<(mid: string, to: string) => void> 
  * 不经 props 逐层透传：折叠开关在 `NodeShell`（所有渲染器共用的外壳），
  * 而「释放 / 重取」只有骨架渲染器需要，两者的相遇点在组件树深层。
  *
- * 三个方法都以 `mid` 为键、**不持会话 id**：会话 id 由 composable 闭包持有
- * （`options.agentId`）——组件树里再传一份会话 id 就会出现「两个来源」
- * （与 `RESUME_KEY` 的 `targetAgentId` 只用于跨会话路由同一条理由）。
+ * 三个方法都以 `mid` 为键、**不持会话地址**：会话地址由 composable 闭包持有
+ * （`options.agentAdr`）——组件树里再传一份就会出现「两个来源」
+ * （与 `RESUME_KEY` 的 `targetAgentAdr` 只用于跨会话路由同一条理由）。
  */
 export interface SkeletonLazySurface {
   /** 折叠态变化：收起 ⇒ 本地释放子树并记账；展开 ⇒ 已释放的按需重取 */
@@ -176,9 +160,9 @@ export const ALLOW_FOR_AGENT_KEY: InjectionKey<(risk: AgentRiskLevel) => Promise
  * 同一档案下的后续会话共享，撤销在沙箱设置中进行。合成一个动作会让「这一次点击」
  * 的作用域变成一个参数，而用户看不出边界。
  *
- * ## 参数是 `(profileId, tool, risk)`
+ * ## 参数是 `(sandboxAdr, tool, risk)`
  *
- * `profileId` **只能来自渲染器当前审批卡的 `prompt.policy.profile_id`**，不是用户选择，
+ * `sandboxAdr` **只能来自渲染器当前审批卡的 `prompt.policy.sandbox_adr`**，不是用户选择，
  * 也不由提供方从当前会话设置推导；缺失 / 畸形绑定时必须拒绝写入且不得回落 `default`。
  * `tool` 是能力名（canonical name），由审批卡原样回传，前端不做名字翻译。`risk` 是
  * 这次调用的风险档：上限抬到它，同档及以下从此不问；更高的档仍会审批。
@@ -186,7 +170,7 @@ export const ALLOW_FOR_AGENT_KEY: InjectionKey<(risk: AgentRiskLevel) => Promise
  * 会话 id 依旧由提供方闭包持有（与 `ALLOW_FOR_AGENT_KEY` 同一条理由）。
  */
 export const ALLOW_FOREVER_KEY: InjectionKey<
-  (profileId: string, tool: string, risk: AgentRiskLevel) => Promise<void>
+  (sandboxAdr: string, tool: string, risk: AgentRiskLevel) => Promise<void>
 > = Symbol('chat-allow-forever')
 
 /**
@@ -234,63 +218,28 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
 
   const { onSendComplete } = options
 
-  // ==================== 寻址：三个输入动作的唯一落点 ====================
+  // ==================== 动作落点 ====================
   //
-  // 会话的输入**没有协议路由**，全部表达为「对这个会话地址的一次写入 / 动作」：
+  // 会话的输入全部表达为「对会话地址的一次动作」：
   //
-  //   send(msg)   → write(<A>/inbox/<msg.id>)            入队，空间空闲时自己消费
-  //   abort()     → action(<A>, "abort")                 中止正在跑的那一轮
-  //                 + action(<A>/inbox, "clear")         并清掉还没被消费的排队
-  //   resume(p)   → action(<A>/message/<p.targetId>, <动作>)   落在当时那条消息上
+  //   send(msg)   → action(<A>, "agent.send")     入队，空间空闲时自己消费
+  //   abort()     → action(<A>, "agent.abort")    中止正在跑的那一轮
+  //                 + action(<A>, "agent.clear")  并清掉还没被消费的排队
+  //   resume(p)   → action(<A>, "agent.<动作>")    载荷携带目标消息 id
   //
-  // 三条落点的分界与  已确立的口径一致，不新增概念：
-  // **会话节点** = 正在跑的这一轮；**inbox 条目** = 还没成为消息的消息；
-  // **message 条目** = 已经是转写里的一条消息。
-  //
-  // 段名（`inbox` / `message`）是**运行期数据**：由 provider 决定、按 `kind`
-  // 认出来（`services/vdfsScheme`），因此这里不持有任何段名字面量。
-
-  /**
-   * 某会话的地址 + 集合段方案。
-   *
-   * 会话地址优先用**调用方给的**（`options.agentAddr`——从详情页一路传下来，
-   * 含「住在哪个空间」）；其它会话（子会话恢复）按 store 的寻址镜像反查。
-   * 段名一律现解析：它是展示名，写死一份就是第二份真相。
-   */
-  async function addressingOf(
-    aid: string
-  ): Promise<{ addr: string; scheme: VdfsAgentScheme } | null> {
-    const given = aid === options.agentId ? options.agentAddr : ''
-    const mountDir = given ? parseVdfsAgentAddr(given)?.mountDir : store.mountDirOf(aid)
-    if (!mountDir) {
-      logger.error('useChatConnection', `[${aid}] 无法确定会话所在的挂载目录，动作未发出`)
-      return null
-    }
-    try {
-      const scheme = await ensureAgentScheme(mountDir)
-      // 地址的挂载目录**只有一个来源**：解析出来的那个。`ensureAgentScheme`
-      // 的契约是「返回的 `mountDir` 就是请求的那个」，这里显式对齐一次——
-      // 否则「会话地址」与「inbox 地址」会各自从一处取值，两边一旦漂移就是
-      // 「消息写到了另一个空间」，而那正是本次要修的那类 bug。
-      return { addr: vdfsAgentAddr(mountDir, aid), scheme: { ...scheme, mountDir } }
-    } catch (err) {
-      // 段名解析不出来（该挂载下还没有任何会话可供推导）⇒ 没有可写的 inbox。
-      // 不猜段名：写到一个拼错的地址上比失败更难查。
-      logger.error('useChatConnection', `[${aid}] 会话地址方案未就绪（${mountDir}）`, err)
-      return null
-    }
-  }
+  // 地址 `<A>` 由调用方给出（完整 `agent_adr`），原样使用；集合段与内部地址
+  // 归后端 owner，前端不拼接、不解析。
 
   // 用于 `removeMessage`（本地用户主动删除一条消息的 UI 交互）
-  const localOverrides = shallowRef<Record<string, Set<string>>>({}) // agentId -> set of removed msgIds
+  const localOverrides = shallowRef<Record<string, Set<string>>>({}) // agentAdr -> set of removed msgIds
   function getRemovedSet(): Set<string> {
-    return localOverrides.value[options.agentId] || new Set()
+    return localOverrides.value[options.agentAdr] || new Set()
   }
   function markRemoved(messageId: string) {
     const next = { ...localOverrides.value }
-    const cur = new Set(next[options.agentId] || new Set())
+    const cur = new Set(next[options.agentAdr] || new Set())
     cur.add(messageId)
-    next[options.agentId] = cur
+    next[options.agentAdr] = cur
     localOverrides.value = next
   }
 
@@ -375,9 +324,9 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * 「这一条左边有、右边没有」的错位——而那种错位没有任何错误信号。
    */
   const visibleMessages = computed<ChatNode[]>(() => {
-    const agentId = options.agentId
-    if (!agentId) return []
-    const all = store.getAgentMessages(agentId)
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return []
+    const all = store.getAgentMessages(agentAdr)
     const removed = getRemovedSet()
     const filtered = all.filter(m => !removed.has(m.id))
 
@@ -414,10 +363,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   })
 
   const messageTree = computed<ChatNode[]>(() => {
-    const agentId = options.agentId
-    if (!agentId) return []
-    if (nodeCacheAgent !== agentId) {
-      nodeCacheAgent = agentId
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return []
+    if (nodeCacheAgent !== agentAdr) {
+      nodeCacheAgent = agentAdr
       nodeCache.clear()
     }
     const visible = visibleMessages.value
@@ -481,9 +430,9 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
 
   // 从 store 派生 isLoading / isWaitingApproval
   const isLoading = computed(() => {
-    const aid = options.agentId
-    if (!aid) return false
-    return store.isAgentWorking(aid)
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return false
+    return store.isAgentWorking(agentAdr)
   })
 
   // 停止反馈是**动作级**状态，不是消息状态的镜像：点击时立即置位，回执后只更新
@@ -505,14 +454,14 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   }
 
   const isWaitingApproval = computed(() => {
-    const aid = options.agentId
-    if (!aid) return false
-    const msgs = store.getAgentMessages(aid)
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return false
+    const msgs = store.getAgentMessages(agentAdr)
     return msgs.some(msg => isWaitingStatus(msg.status))
   })
 
   /**
-   * 发言 = 往会话收件箱写一条。
+   * 发言 = 向会话地址发一次 `agent.send` 动作。
    *
    * 返回**是否真的入队成功**：调用方（输入区）据此决定要不要恢复草稿——
    * 失败时此前已经把输入框清空了，用户看到的只有一条错误提示，想重发还得
@@ -520,70 +469,56 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    */
   async function send(msg: ChatNode): Promise<boolean> {
     const outgoing: ChatNode = { ...msg }
-    const aid = options.agentId
+    const agentAdr = options.agentAdr
     clearStopNotice()
-    logger.info('useChatConnection', `[${aid}] Sending message`)
+    logger.info('useChatConnection', `[${agentAdr}] Sending message`)
 
-    // ⚠️ **不做乐观回显**（与从前相反，见下）。
+    // ⚠️ **不做乐观回显**。
     //
-    // 发言 = 往会话**收件箱**写一条（`<A>/inbox/<消息 id>`），落库发生在
-    // "被消费那一刻"：空间空闲时取出 → 追加存储 → 发一条权威帧。因此前端
+    // 发言是**入队**：空间空闲时取出 → 追加存储 → 发一条权威帧。因此前端
     // **不抢先生成节点**——「消息出现在流里」就是"它已被处理"的唯一可观测证据，
     // 抢先画一条会让"已发出"与"已处理"在界面上无法区分（排队的消息看起来
     // 已经发完了）。等待期间的可视反馈由下面的 working 乐观置位给
     // （空白流 + working ⇒ `agentLive.needsTypingRow` 会补一条等待骨架）。
     //
-    // `outgoing.id` 就是**队列条目的 id**（地址末段）：后端 `enqueue_inbox`
-    // 沿用调用方给的 id，因此消费时发出的**权威帧**与这条消息同 id
-    // （前端按 id 合并，不会出现两条）。
-    //
     // 立即置为 working（让 UI 立即反映 send 已经发出）；
     // 同时清空会话级错误：新一轮交互开始，上一次失败不再"最新"。
     // 这是**乐观置位**，随后会被后端会话节点的权威状态覆盖（零回读）。
-    store.putStatus(aid, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
-    store.setAgentError(aid, null)
-    store.setAgentStatus(aid, VDFS_STATUS_WORKING)
+    store.putStatus(agentAdr, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
+    store.setAgentError(agentAdr, null)
+    store.setAgentStatus(agentAdr, VDFS_STATUS_WORKING)
 
-    const target = await addressingOf(aid)
-    if (!target) {
-      const errText = 'Send failed: 会话地址方案未就绪（无法定位收件箱）'
-      store.putStatus(aid, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
-      store.setAgentStatus(aid, VDFS_STATUS_FAILED)
-      store.setAgentError(aid, errText)
+    if (!agentAdr) {
+      const errText = 'Send failed: 缺少完整会话地址'
+      store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
+      store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
+      store.setAgentError(agentAdr, errText)
       onSendComplete?.()
       return false
     }
 
     try {
-      // 写收件箱条目 = 入队。**地址即身份**：条目 id 取自地址末段
-      // （`outgoing.id`），正文就是那条消息本身（后端 `parse_inbox_message`
-      // 认 `ChatNode` 字段子集）。
+      // 落点就是会话地址本身；消息身份（含 `outgoing.id`）随载荷交给后端。
       //
       // ctx 带上会话自身的 workdir：后端把它作为 `start_turn` 回退链的第一档
       // （`vdfs_host_ctx(ctx).get(WORKDIR)`），会话还没绑过 workdir 时它是唯一的来源。
-      await writeVdfs(
-        vdfsInboxItemAddr(target.scheme, aid, outgoing.id),
-        JSON.stringify(outgoing),
-        {
-          ctx: {
-            workdir: store.getAgentWorkdir(aid) ?? '',
-            agent_adr: vdfsPrincipalAddr(aid),
-          },
-        },
-      )
+      await sendAgentMessage(agentAdr, outgoing, {
+        workdir: store.getAgentWorkdir(agentAdr) ?? '',
+        agent_adr: agentAdr,
+      })
     } catch (err: unknown) {
       const errText = `Send failed: ${err instanceof Error ? err.message : String(err)}`
       // 请求本身失败（transport 级）：收敛为「以错误结束」这个状态值。
       // 后端若已开始工作，它的节点视图随后会覆盖这里——权威在服务端。
-      store.putStatus(aid, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
-      store.setAgentStatus(aid, VDFS_STATUS_FAILED)
+      store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
+      store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
 
       // 仅当没有任何 streaming/等待消息承载错误时，才落"会话级错误状态"（而非注入错误节点）：
       // 否则助手根级骨架会在 bus Error 事件中带上错误，避免"根级节点 + 会话级"重复报错。
       // 错误作为状态（不是消息树里的节点）展示在会话级错误条，许可重试（重新发送最后一条用户消息）。
-      const hasStreaming = store.getAgentMessages(aid).some(isInProgressMessage)
+      const hasStreaming = store.getAgentMessages(agentAdr).some(isInProgressMessage)
       if (!hasStreaming) {
-        store.setAgentError(aid, errText)
+        store.setAgentError(agentAdr, errText)
       }
 
       logger.error('useChatConnection', 'Failed to send', err)
@@ -597,10 +532,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   }
 
   /**
-   * 停止：**两个动作**，作用在两个不同的对象上。
+   * 停止：**两个动作**，都作用在会话地址上。
    *
-   * 1. `action(<A>, "abort")`——中止**正在跑的那一轮**（收敛在途骨架）；
-   * 2. `action(<A>/inbox, "clear")`——清掉**还没被消费**的排队消息。
+   * 1. `action(<A>, "agent.abort")`——中止**正在跑的那一轮**（收敛在途骨架）；
+   * 2. `action(<A>, "agent.clear")`——清掉**还没被消费**的排队消息。
    *
    * 为什么必须成对：只 `abort` 不清队，消费者下一趟立刻取下一条继续跑，
    * 用户看到的是「点了停止它又跑起来了」。为什么不给 `abort` 加一个
@@ -610,12 +545,12 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * 不发——「停了但队列没清」与「队列清了但没停」都是需要被如实报告的状态。
    */
   async function abort(): Promise<void> {
-    // 同步 latch：address 解析也是异步的，不能在第一个 await 之后才去重。
+    // 同步 latch：第一个 await 之前必须去重。
     if (isStopping.value) return
     stopPhase.value = 'stopping'
     stopText.value = '正在停止当前请求…'
-    const aid = options.agentId
-    logger.info('useChatConnection', `[${aid}] aborting`)
+    const agentAdr = options.agentAdr
+    logger.info('useChatConnection', `[${agentAdr}] aborting`)
 
     const reportErrors = (errors: string[]) => {
       stopPhase.value = 'error'
@@ -624,19 +559,19 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       errors.forEach((text) => showToast('error', text))
     }
 
+    if (!agentAdr) {
+      reportErrors(['无法定位会话地址，请检查地址后重试'])
+      return
+    }
+
     try {
-      const target = await addressingOf(aid)
-      if (!target) {
-        reportErrors(['无法定位会话地址，请检查地址后重试'])
-        return
-      }
       const ctx = {
-        workdir: store.getAgentWorkdir(aid) ?? '',
-        agent_adr: vdfsPrincipalAddr(aid),
+        workdir: store.getAgentWorkdir(agentAdr) ?? '',
+        agent_adr: agentAdr,
       }
       const [stopped, cleared] = await Promise.allSettled([
-        runVdfsAction(target.addr, VDFS_ACTION_ABORT, undefined, ctx),
-        runVdfsAction(vdfsInboxAddr(target.scheme, aid), VDFS_ACTION_CLEAR, undefined, ctx),
+        runVdfsAction(agentAdr, VDFS_ACTION_ABORT, undefined, ctx),
+        runVdfsAction(agentAdr, VDFS_ACTION_CLEAR, undefined, ctx),
       ])
 
       const errors: string[] = []
@@ -647,14 +582,14 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       } else if (!stopped.value.ok) {
         // 后端以 ok:false 表示「没有在途轮次」；这不是失败，但仍明确交代。
         noActiveTurn = true
-        logger.warn('useChatConnection', `[${aid}] abort 未生效：${stopped.value.message}`)
+        logger.warn('useChatConnection', `[${agentAdr}] abort 未生效：${stopped.value.message}`)
       }
 
       if (cleared.status === 'rejected') {
         logger.error('useChatConnection', 'Failed to clear inbox:', cleared.reason)
         errors.push('排队消息未能清除，请重试')
       } else if (!cleared.value.ok) {
-        logger.warn('useChatConnection', `[${aid}] clear 未生效：${cleared.value.message}`)
+        logger.warn('useChatConnection', `[${agentAdr}] clear 未生效：${cleared.value.message}`)
         errors.push(`排队消息未能清除：${cleared.value.message || '请重试'}`)
       }
 
@@ -677,17 +612,17 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   /**
    * 会话恢复（retry_subtree/retry_compaction/retry/approve/reject/supply/answer）。
    *
-   * 内部走**消息节点上的动作**：`action(<A>/message/<targetId>, <动作>)`——
-   * 动作词就是 `ResumeAction` 的线上词形（snake_case），**不另造一套**：
-   * 它们是同一批语义，多一套就多一处漂移。
+   * 内部走**会话地址上的动作**：`action(<A>, "agent.<动作>")`，载荷携带
+   * `message_id` 指向恢复锚点——动作词就是 `ResumeAction` 的线上词形
+   * （snake_case），**不另造一套**：它们是同一批语义，多一套就多一处漂移。
    *
-   * 为什么不入队（不像发言那样写 inbox）：恢复必须落在**当时那条消息**上，
-   * 而队列项的 id 是新的；入队会丢掉锚点。。
+   * 为什么不入队（不像发言那样发送一条消息）：恢复必须落在**当时那条消息**上，
+   * 而队列项的 id 是新的；另行入队会丢掉锚点。
    *
    * 后端语义：
    * - retry_subtree：以用户消息轮锚另开一支，旧支与已产生的外部副作用不被撤销；
    * - retry_compaction：移除失败压缩节点后重新执行压缩，不动历史正文；
-   * - retry / approve / reject / supply / answer：由后端按目标节点与动作事实续接。
+   * - retry / approve / reject / supply / answer：由后端按目标消息与动作事实续接。
    *
    * 是否被受理作为布尔结果返回，供“保存并重试”决定是否关闭编辑浮层。
    *
@@ -700,47 +635,43 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * （与发言不同——发言的载荷只能是一条 `ChatNode`，恢复的载荷是自由的）。
    */
   async function resume(payload: ResumePayload) {
-    const targetSid = payload.targetAgentId || options.agentId
-    const aid = options.agentId
+    const agentAdr = options.agentAdr
+    const sessionAdr = payload.targetAgentAdr || agentAdr
+    const currentSession = !payload.targetAgentAdr || payload.targetAgentAdr === agentAdr
     logger.info(
       'useChatConnection',
-      `[${aid}] resume: action=${payload.action} targetId=${payload.targetId}${targetSid !== aid ? ` → ${targetSid}` : ''}`,
+      `[${agentAdr}] resume: action=${payload.action} targetId=${payload.targetId}${currentSession ? '' : ` → ${sessionAdr}`}`,
     )
 
     // 立即置为 working（让 UI 立即反映 resume 已经发出）；
     // 同一会话才切 working 状态，避免跨会话工具调用误改父会话状态。
-    if (targetSid === aid) {
+    if (currentSession) {
       clearStopNotice()
-      store.putStatus(aid, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
-      store.setAgentError(aid, null)
-      store.setAgentStatus(aid, VDFS_STATUS_WORKING)
+      store.putStatus(agentAdr, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
+      store.setAgentError(agentAdr, null)
+      store.setAgentStatus(agentAdr, VDFS_STATUS_WORKING)
     }
 
     // 恢复失败时的统一文案前缀：动作词随载荷带出，让用户知道是哪个操作没成功
     // （授权 / 批准 / 重试等），而不是只看到一句笼统的「操作失败」。
     const failPrefix = `操作「${payload.action}」未生效`
-
-    // 运行模式 / 风险等级：与从前同级别的回退链——会话记忆值 > 默认值。
-    // 后端把 MODE / RISK_LEVEL 写入 chat ctx，continuation chat_loop 通过
-    // ctx.fork() 继承。
-    const mode = store.getAgentMode(targetSid)
-    const riskLevel = store.getAgentRiskLevel(targetSid)
-
-    const target = await addressingOf(targetSid)
-    if (!target) {
-      if (targetSid === aid) {
-        store.putStatus(aid, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
-        store.setAgentStatus(aid, VDFS_STATUS_FAILED)
-      }
-      showToast('error', `${failPrefix}：会话地址未就绪，请稍后重试`)
+    if (!sessionAdr) {
+      showToast('error', `${failPrefix}：目标会话地址无效`)
       return false
     }
 
+    // 当前会话的运行参数由 store 回填；跨会话只有完整地址，没有可验证的状态键，
+    // 因而使用后端缺省，绝不用地址末段反查另一个会话的状态。
+    const mode = currentSession ? store.getAgentMode(agentAdr) : 'interactive'
+    const riskLevel = currentSession ? store.getAgentRiskLevel(agentAdr) : 'medium'
+    const workdir = currentSession ? (store.getAgentWorkdir(agentAdr) ?? '') : ''
+
     try {
       const resp = await runVdfsAction(
-        vdfsMessageAddr(target.scheme, targetSid, payload.targetId),
+        sessionAdr,
         `agent.${payload.action}`,
         {
+          message_id: payload.targetId,
           args: payload.args ?? null,
           reason: payload.reason ?? null,
           answer: payload.answer ?? null,
@@ -748,8 +679,8 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
           risk_level: riskLevel,
         },
         {
-          workdir: store.getAgentWorkdir(targetSid) ?? '',
-          agent_adr: vdfsPrincipalAddr(targetSid),
+          workdir,
+          agent_adr: sessionAdr,
         },
       )
       // 防御性处理：后端 resume 分支有忙碌守卫，忙碌时回执 `ok:false` +
@@ -757,26 +688,26 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       // 前端 working 状态，否则 UI 会卡在"处理中…"且重试按钮不消失。
       const busy = !resp.ok && (resp.data as { status?: string } | undefined)?.status === 'agent_busy'
       if (busy) {
-        logger.warn('useChatConnection', `[${aid}] resume rejected: agent_busy`)
-        if (targetSid === aid) {
+        logger.warn('useChatConnection', `[${agentAdr}] resume rejected: agent_busy`)
+        if (currentSession) {
           // 「会话忙」是**当前事实**（空闲），不是失败：回落 `active`，
           // 不置 `failed`——否则会显示一个并不存在的失败终态。
-          store.putStatus(aid, { status: VDFS_STATUS_ACTIVE, activity: '会话忙' })
-          store.setAgentStatus(aid, VDFS_STATUS_ACTIVE)
+          store.putStatus(agentAdr, { status: VDFS_STATUS_ACTIVE, activity: '会话忙' })
+          store.setAgentStatus(agentAdr, VDFS_STATUS_ACTIVE)
         }
         return false
       } else if (!resp.ok) {
         // 其它「没做」的如实报告（如目标消息已不在）：不静默，也不冒充失败终态
-        logger.warn('useChatConnection', `[${aid}] resume 未生效：${resp.message}`)
+        logger.warn('useChatConnection', `[${agentAdr}] resume 未生效：${resp.message}`)
         showToast('error', `${failPrefix}：${resp.message || '目标消息已不存在，请重试'}`)
         return false
       }
       return true
     } catch (err: unknown) {
       logger.error('useChatConnection', 'Failed to resume:', err)
-      if (targetSid === aid) {
-        store.putStatus(aid, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
-        store.setAgentStatus(aid, VDFS_STATUS_FAILED)
+      if (currentSession) {
+        store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
+        store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
       }
       showToast('error', `${failPrefix}：${err instanceof Error ? err.message : '未知错误'}`)
       return false
@@ -787,8 +718,8 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * 按需重取一个已折叠释放的骨架的子树（[] 前端读侧）。
    *
    * 折叠时本地把骨架的后代从转写里摘掉、只在账本留一份摘要；用户重新展开时，向
-   * 后端那条 message 地址发一次 `expand_skeleton` 动作拿回子树窄帧，走**唯一落地口**
-   * `applyTranscriptMessages` 装回转写，再从账本摘掉「已释放」标记。
+   * 后端发一次 `agent.expand_skeleton` 动作（载荷带 `message_id`）拿回子树窄帧，
+   * 走**唯一落地口** `applyTranscriptMessages` 装回转写，再从账本摘掉「已释放」标记。
    *
    * 这是只读动作：不碰运行态、不改 seq，与 `resume` 的写侧动作划清界限。
    *
@@ -800,35 +731,34 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * 告警进日志。单测钉住这条（见 `useChatConnection.spec.ts` 的反向例）。
    */
   async function expandSkeleton(mid: string, depth: '1' | 'all' = 'all') {
-    const aid = options.agentId
-    const target = await addressingOf(aid)
-    if (!target) return
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return
     try {
       const resp = await runVdfsAction(
-        vdfsMessageAddr(target.scheme, aid, mid),
+        agentAdr,
         VDFS_ACTION_EXPAND_SKELETON,
-        { depth },
+        { message_id: mid, depth },
         {
-          workdir: store.getAgentWorkdir(aid) ?? '',
-          agent_adr: vdfsPrincipalAddr(aid),
+          workdir: store.getAgentWorkdir(agentAdr) ?? '',
+          agent_adr: agentAdr,
         },
       )
       const nodes = (resp.data as { nodes?: ChatNode[] } | undefined)?.nodes
       if (resp.ok && Array.isArray(nodes)) {
-        const summary = released.summaryOf(aid, mid)
+        const summary = released.summaryOf(agentAdr, mid)
         if (nodes.length === 0 && (summary?.count ?? 0) > 0) {
           logger.warn(
             'useChatConnection',
-            `[${aid}] expand_skeleton 取回 0 条，但账本记着 ${summary!.count} 条` +
+            `[${agentAdr}] expand_skeleton 取回 0 条，但账本记着 ${summary!.count} 条` +
               '——数据可能已被截断，保持折叠态（可重试）',
           )
           showToast('error', '展开失败：未取回已释放的步骤，可重试')
           return
         }
-        store.applyTranscriptMessages(aid, nodes)
-        released.markExpanded(aid, mid)
+        store.applyTranscriptMessages(agentAdr, nodes)
+        released.markExpanded(agentAdr, mid)
       } else {
-        logger.warn('useChatConnection', `[${aid}] expand_skeleton 未生效：${resp.message}`)
+        logger.warn('useChatConnection', `[${agentAdr}] expand_skeleton 未生效：${resp.message}`)
         showToast('error', `展开失败：${resp.message || '未知原因'}`)
       }
     } catch (err: unknown) {
@@ -846,23 +776,22 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * 把一次「换个读法」报成一次「跑了一轮」是把两件事说成一件。
    */
   async function switchBranch(mid: string, to: string) {
-    const aid = options.agentId
-    const target = await addressingOf(aid)
-    if (!target) return
+    const agentAdr = options.agentAdr
+    if (!agentAdr) return
     try {
       const resp = await runVdfsAction(
-        vdfsMessageAddr(target.scheme, aid, mid),
+        agentAdr,
         VDFS_ACTION_SWITCH_BRANCH,
-        { to },
+        { message_id: mid, to },
         {
-          workdir: store.getAgentWorkdir(aid) ?? '',
-          agent_adr: vdfsPrincipalAddr(aid),
+          workdir: store.getAgentWorkdir(agentAdr) ?? '',
+          agent_adr: agentAdr,
         },
       )
       if (!resp.ok) {
         // 「没改成」必须出声：目标不在同一组 / 消息已被截断，用户点完看到的还是原来那一支，
         // 界面与后端的差异只有这句话能补上。
-        logger.warn('useChatConnection', `[${aid}] switch_branch 未生效：${resp.message}`)
+        logger.warn('useChatConnection', `[${agentAdr}] switch_branch 未生效：${resp.message}`)
         showToast('error', `切换分支失败：${resp.message || '未知原因'}`)
       }
     } catch (err: unknown) {
@@ -882,24 +811,24 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * - **展开** ⇒ 账本说它释放着才按需重取（本地本来就有 ⇒ 什么都不做）。
    */
   function onSkeletonCollapse(mid: string, open: boolean) {
-    const aid = options.agentId
+    const agentAdr = options.agentAdr
     if (open) {
-      if (released.isReleased(aid, mid)) void expandSkeleton(mid)
+      if (released.isReleased(agentAdr, mid)) void expandSkeleton(mid)
       return
     }
-    const flat = store.getAgentMessages(aid)
+    const flat = store.getAgentMessages(agentAdr)
     const node = flat.find((n) => n.id === mid)
     if (!node || isInProgressMessage(node)) return
     const subtree = subtreeOf(flat, mid, 'all')
     if (subtree.length === 0) return
-    store.removeMessages(aid, subtree.map((n) => n.id))
-    released.markReleased(aid, mid, statsOf(subtree))
+    store.removeMessages(agentAdr, subtree.map((n) => n.id))
+    released.markReleased(agentAdr, mid, statsOf(subtree))
   }
 
   const skeletonLazy: SkeletonLazySurface = {
     onCollapse: onSkeletonCollapse,
-    isReleased: (mid) => released.isReleased(options.agentId, mid),
-    summaryOf: (mid) => released.summaryOf(options.agentId, mid),
+    isReleased: (mid) => released.isReleased(options.agentAdr, mid),
+    summaryOf: (mid) => released.summaryOf(options.agentAdr, mid),
   }
 
   return {

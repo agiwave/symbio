@@ -63,15 +63,12 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import {
   isVdfsDraft,
   vdfsAccessOf,
-  vdfsBase,
-  vdfsJoin,
   type DetailAction,
   type DetailDefinition,
   type VdfsItem,
 } from '@/schemas/vdfs'
 import type { ImageAttachment } from '@/types'
 import { useAgentsStore } from '@/stores/agents'
-import { agentSpaceOf } from '@/services/vdfsScheme'
 import { useToast } from '@/composables/useToast'
 import { logger } from '@/utils/logger'
 import ChatMainPanel from '@/components/agent/ChatMainPanel.vue'
@@ -179,41 +176,19 @@ function onAction(action: DetailAction) {
 
 // 机制选中是唯一真相：渲染器挂载/切换（:key 重挂载触发 watch）即选中该会话
 //
-// 传的是**地址**（`node.path`，即 `<挂载目录>/<id>`）而不是名字：会话在前端的
-// 身份是「空间 + id」，只传 id 会把「住在哪个空间」在这一跳丢掉——子智能体空间
-// 里选中的会话于是被当成根空间的会话，消息发到了父智能体。地址解析见
-// `schemas/vdfs.parseVdfsAgentAddr`。
+// 传的是**地址**（`node.path`，即 `<挂载目录>/<id>` 或更深的子会话地址）而不是
+// 名字：会话在前端的身份就是完整地址。地址原样作为 store 键与资源动作的落点，
+// 不提取末段、不重新拼接。
 //
-// ⚠️ 地址**不一定是** `<挂载目录>/<id>`：子会话（`<父会话>/subagent/<子>`）的
-// `ext` 也是 `agent`，可它多嵌了两段。若原样交给 store，`parseVdfsAgentAddr`
-// 会把 `<父会话>/subagent` 当成「空间」，接着清单、转写、收件箱、工作目录全部
-// 按这个假空间拼地址——得到一串「会话内部不存在该路径」「没有 kind=messages 的
-// 子节点」「该路径不可写入」。
-//
-// 但子会话**不是**不能看：它在后端是**独立会话**（凭自己的 id 直取，见
-// `store::load_agent_checked` 的「嵌套子会话也凭自身 id 命中」），与父会话住在
-// 同一个空间里。于是这里只做一件事——把它**重新落到所属空间的门口**：
-// `<挂载目录>/<子>`。空间由节点自述向上认（`agentSpaceOf`），前端不认识
-// `subagent` 这个段名。
-//
-// 顺带还要把节点自述一起交给 store：子会话不在挂载目录的 `list` 里，而
+// 顺带要把节点自述一起交给 store：子会话不在挂载目录的 `list` 里，而
 // `activeWorkdir` / 标题 / 运行态都从清单项取，缺了它面板会退化成「请先选工作目录」。
-/** 选中代次：连点几项时，先发起的 stat 回执不得覆盖后选中的那一项 */
-let selectSeq = 0
-
 watch(
   () => props.node?.path,
-  async (addr) => {
+  (addr) => {
     if (!addr) return
-    const seq = ++selectSeq
     const node = props.node
-    const space = await agentSpaceOf(addr)
-    if (seq !== selectSeq) return
-    // 正常会话：`space` 就是父目录，`vdfsJoin` 拼回来的地址与 `addr` 逐字节相同；
-    // 子会话：被重新落到 `<挂载目录>/<子>`。解析不出空间（自述读不到）时**不否决**，
-    // 原样交给 store——一次 IPC 抖动不该让会话变成打不开。
-    const target = space ? vdfsJoin(space, vdfsBase(addr)) : addr
-    void store.selectAgent(target, node)
+    // 节点 path 就是完整会话 ADR（包括嵌套子会话），原样作为 store 键和资源地址。
+    void store.selectAgent(addr, node)
   },
   { immediate: true }
 )
@@ -277,7 +252,7 @@ async function onSendFirst() {
 
 defineExpose({
   currentTitle: () =>
-    store.activeId === vdfsBase(props.node?.path ?? '')
+    store.activeAdr === props.node?.path
       ? store.activeTitle
       : props.node?.title || props.node?.name || '',
 })

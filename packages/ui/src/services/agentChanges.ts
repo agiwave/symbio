@@ -13,7 +13,6 @@
  */
 
 import { callPlugin } from './plugin'
-import { vdfsPrincipalAddr } from '@/schemas/vdfs'
 import { ROUTE_AGENT_CHANGES } from '@/constants/routes.gen'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
@@ -49,12 +48,12 @@ export interface AgentChanges {
 
 /** 读一个会话的变更清单。与 `readAgentStats` 同一族口径（回读类调用）。 */
 export async function readAgentChanges(
-  agentId: string,
+  agentAdr: string,
   principal?: string,
 ): Promise<AgentChanges> {
   const body: AgentChangesRequest = principal ? { principal } : {}
   return callPlugin<AgentChanges, AgentChangesRequest>(ROUTE_AGENT_CHANGES, body, 30_000, {
-    agent_adr: vdfsPrincipalAddr(agentId),
+    agent_adr: agentAdr,
     origin: 'agent-changes',
   })
 }

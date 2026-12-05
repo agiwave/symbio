@@ -74,7 +74,7 @@ function messageNode(over: Partial<VdfsNode> & Record<string, unknown>): VdfsNod
   return {
     path: `${MSG}/m1`, name: 'm1', title: '', kind: '', access: 'r', ext: 'message',
     status: 'streaming', updated_at: 1000,
-    principal: { kind: 'agent', id: 'agent/main' },
+    principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     type: 'text', parent_id: 'T1', seq: 7,
     ...over,
   } as VdfsNode
@@ -240,7 +240,7 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     dispatch!(
       frame('s1', 'T1', {
         id: 'T1',
-        principal: { kind: 'agent', id: 'agent/main' },
+        principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
         type: NODE_KIND_SKELETON,
         status: 'streaming',
       })

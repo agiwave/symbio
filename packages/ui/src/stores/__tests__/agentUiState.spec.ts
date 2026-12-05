@@ -41,7 +41,7 @@ describe('agentUiState 草稿', () => {
     expect(s.draftOf('a')).toBe('')
   })
 
-  it('空 agentId 不写（草稿态没有 id，不能污染成一条无主记录）', () => {
+  it('空会话地址不写（草稿态没有 id，不能污染成一条无主记录）', () => {
     const s = useAgentUiStateStore()
     s.setDraft('', '无主草稿')
     expect(s.draftOf('')).toBe('')
@@ -87,7 +87,7 @@ describe('agentUiState 渲染窗口条数', () => {
     expect(s.windowSizeOf('a')).toBeNull()
   })
 
-  it('空 agentId 不写', () => {
+  it('空会话地址不写', () => {
     const s = useAgentUiStateStore()
     s.setWindowSize('', 80)
     expect(s.windowSizeOf('')).toBeNull()

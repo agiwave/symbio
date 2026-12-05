@@ -4,10 +4,11 @@
  * 写入后端的 `Agent.metadata` JSON 字段：
  *  - workdir:  会话级工作目录（决定 AI 工具调用上下文与右侧文件树）
  *  - title:    会话标题（用于会话列表展示）
- *  - agent_id: 使用的 Agent 标识
- *  - provider_id: 选定的 Model Provider ID（与 agent_id 同级别）
- *  - risk_level: 执行风险等级阈值 low/medium/high（与 agent_id 同级别）
- *  - mode: 运行模式 auto/interactive（与 agent_id 同级别）
+ *  - principal_adr: 所选智能体主体的完整地址
+ *  - model_adr: 选定的模型配置完整 VDFS 地址（与 principal_adr 同级别）
+ *  - sandbox_adr: 选定的沙箱档案完整 VDFS 地址（唯一会话安全选项）
+ *  - risk_level: 执行风险等级阈值 low/medium/high（与 principal_adr 同级别）
+ *  - mode: 运行模式 auto/interactive（与 principal_adr 同级别）
  *  - created_via: "ui" | "api"
  *  - last_message_preview: 首条消息的简短摘要（用于列表显示优化）
  *  - heartbeat: 会话心跳任务配置（空闲指定时间后自动触发提示词）
@@ -19,7 +20,7 @@
  *
  * ## 会话参数统一模型
  *
- * agent_id / provider_id / risk_level / mode / workdir 级别相同，统一走：
+ * principal_adr / model_adr / sandbox_adr / risk_level / mode / workdir 级别相同，统一走：
  * `agent.metadata` 持久化（写入唯一经**会话选项栏**——
  * 会话页选项行选择 → `vdfs/write(<根>/agent/<id>, {"metadata": …})` 浅合并）
  * + 后端各解析链按 metadata 回退取值。
@@ -81,10 +82,13 @@ export type AgentMode = (typeof AGENT_MODES)[number]
 export interface AgentMetadata {
   workdir?: string;
   title?: string;
-  agent_id?: string;
-  /** 选定的 Model Provider ID（与 agent_id 同级别：随 chat_send 传输 + agent.metadata 持久化） */
-  provider_id?: string;
-  /** 执行风险等级阈值：low / medium / high（与 agent_id 同级别） */
+  /** 所选智能体主体地址（agent owner 生产的完整 VDFS 地址；不是会话地址） */
+  principal_adr?: string;
+  /** 选定的模型配置地址（model owner 生产的完整 VDFS 地址，随 chat_send 传输并持久化） */
+  model_adr?: string;
+  /** 选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址；不拆分末段显示） */
+  sandbox_adr?: string;
+  /** 执行风险等级阈值：low / medium / high（与 principal_adr 同级别） */
   risk_level?: AgentRiskLevel;
   /** 运行模式：auto（无人值守）/ interactive（默认，会话流内可交互） */
   mode?: AgentMode;

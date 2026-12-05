@@ -2,12 +2,12 @@
  * 统一事件总线 - 前端服务层
  *
  * 与后端 `core/event_bus` 插件通讯，建立单一长连接，
- * 接收后端推送的 `bus_event` 帧（已带 `kind` / `agent_id`）。
+ * 接收后端推送的 `bus_event` 帧（已带 `kind` / `principal`）。
  *
  * 设计：
  * - **单连接**：app 启动时只调用一次 `connectEventBus()`
  * - **类型安全**：`BusEvent.kind` 是字面量联合，可直接分发
- * - **订阅式**：`subscribe({ kind, agentId }, handler)` 注册回调
+ * - **订阅式**：`subscribe({ kind, principal }, handler)` 注册回调
  * - **自动重连**：连接断开时按指数退避重连
  * - **不假设顺序**：状态由节点承载（幂等全量视图），因此本模块**没有**
  *   「回放缓冲 / 快照补帧」那类补丁——见 `subscribe` 的说明。
@@ -39,8 +39,8 @@ export interface BusEvent {
  */
 export interface BusSubscriptionFilter {
   kind: string
-  /** null/undefined 表示不限定具体会话 */
-  agentId?: string | null
+  /** null/undefined 表示不限定具体主体地址 */
+  principal?: string | null
 }
 
 /**
@@ -210,12 +210,12 @@ export async function connectEventBus(): Promise<Connection> {
  * 订阅事件总线
  *
  * - `filter.kind` 必填（如 `VDFS_EVENT_KIND`）
- * - `filter.agentId` 可选（null/undefined 接收所有该 kind 的事件）
+ * - `filter.principal` 可选（完整主体地址；null/undefined 接收所有该 kind 的事件）
  * - 首次订阅时会自动触发总线连接；连接是全局单例
  *
  * ## 这里**没有**回放缓冲
  *
- * 曾经有一段「切换会话防乱序」的机制：订阅具体 `agentId` 时先拉
+ * 曾经有一段「切换会话防乱序」的机制：订阅具体 `principal` 时先拉
  * `event_bus/pending/snapshot`，在快照派发完之前把实时事件缓存起来，再按
  * 「先快照 → 后实时」的顺序派发——因为 `Status` / `Abort` 这类事件的**顺序**
  * 决定 UI 对错。
@@ -236,7 +236,7 @@ export function subscribe(
     id: S.nextSubId++,
     filter: {
       kind: filter.kind,
-      agentId: filter.agentId ?? null
+      principal: filter.principal ?? null
     },
     handler
   }
@@ -470,7 +470,7 @@ function handleConnectionEvent(event: ConnectEvent): void {
     for (const sub of S.subscribers) {
       if (sub.filter.kind !== kind) continue
       // principal 过滤：null 接收所有；否则精确匹配（值是主体地址）
-      if (sub.filter.agentId != null && sub.filter.agentId !== principal) continue
+      if (sub.filter.principal != null && sub.filter.principal !== principal) continue
       try {
         sub.handler(busEvent)
       } catch (e) {

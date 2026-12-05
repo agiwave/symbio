@@ -33,10 +33,10 @@ export type { ConversationImage } from '@/registry/messageFacts'
 export interface AgentWorkspace {
   agent: AgentProfile
   /**
-   * **本机这一侧的主体 id**（后端给）——「我的消息靠右」的判据；与群聊同一格。
-   * 缺省按空串处理（老后端）：此时谁都不算「我」，消息一律靠左，而不是乱猜。
+   * **本机这一侧的完整主体地址**（后端给，必填）——「我的消息靠右」的判据；
+   * 与群聊同一格。缺失或为空即协议错误，不保留旧空串降级。
    */
-  self_id: string
+  self_principal_adr: string
   /** 按创建顺序（序号升序）的节点流：后端的口径，前端不重排 */
   messages: ChatNode[]
   status: string
@@ -55,6 +55,12 @@ function record(value: unknown, field: string): Record<string, unknown> {
 function text(value: unknown, field: string): string {
   if (typeof value !== 'string') throw new Error(`${field} 必须是字符串`)
   return value
+}
+
+function requiredAdr(value: unknown, field: string): string {
+  const adr = text(value, field).trim()
+  if (!adr) throw new Error(`${field} 不能为空`)
+  return adr
 }
 
 function optionalText(value: unknown, field: string): string | undefined {
@@ -110,7 +116,7 @@ export function parseAgentWorkspace(input: unknown): AgentWorkspace {
   const raw = record(inputOf(input), 'agent workspace')
   return {
     agent: profile(raw.agent),
-    self_id: raw.self_id == null ? '' : text(raw.self_id, 'self_id'),
+    self_principal_adr: requiredAdr(raw.self_principal_adr, 'self_principal_adr'),
     // 节点流由后端按序号给出且**只取最近一段**（`CONVERSATION_WINDOW`）：
     // 缺失 / 非数组一律按空对话处理，面板仍要打得开。
     messages: array(raw.messages ?? [], 'messages').map(

@@ -40,6 +40,7 @@ import {
   type ChatNode,
   type NodeKind,
 } from '@/schemas/chat_node'
+import { setVdfsRoot } from '@/schemas/vdfsRoot'
 import {
   DEEP_COLLAPSE_LEVEL,
   MESSAGE_ROLE_LABELS,
@@ -84,6 +85,9 @@ import {
   isTypingHost,
   type MessageFacets,
 } from '../messageTypes'
+
+// 主体命名空间从运行期根锚点取；本文件用路径形态根（与其它前端单测同款）。
+setVdfsRoot('@vfs')
 
 /** 构造 facets：只写关心的字段，其余取「普通助手正文」缺省 */
 function facets(partial: Partial<MessageFacets> = {}): MessageFacets {
@@ -377,8 +381,8 @@ describe('messagePreviewFollowsLiveEdge：收起态摘要取哪一端', () => {
 })
 
 describe('agentNameOf', () => {
-  it('优先级：meta.agent_id > 按子会话兜底', () => {
-    expect(agentNameOf({ meta: { agent_id: 'id1' } }, false)).toBe('id1')
+  it('没有显示名 metadata 时只使用身份兜底，不把地址当名称', () => {
+    expect(agentNameOf({ meta: { principal_adr: '@vfs/agent/reviewer' } }, false)).toBe('助手')
     expect(agentNameOf({}, false)).toBe('助手')
     expect(agentNameOf({}, true)).toBe('子智能体')
   })
@@ -395,14 +399,14 @@ describe('facetsOf：props → facets 的唯一实现', () => {
 
   it('子会话过程段 = 工具一族的骨架', () => {
     expect(
-      facetsOf({ id: 't', type: NODE_KIND_SKELETON, principal: { kind: 'tool', id: 'agent/run' } })
+      facetsOf({ id: 't', type: NODE_KIND_SKELETON, principal: { kind: 'tool', principal_adr: "@vfs/agent/run" } })
         .subAgent,
     ).toBe(true)
     expect(
       facetsOf({
         id: 't',
         type: NODE_KIND_SKELETON,
-        principal: { kind: 'agent', id: 'agent/main' },
+        principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
       }).subAgent,
     ).toBe(false)
   })
@@ -411,14 +415,14 @@ describe('facetsOf：props → facets 的唯一实现', () => {
     const node = {
       id: 'r',
       type: NODE_KIND_BODY,
-      principal: { kind: 'tool', id: 'vdfs/write' },
+      principal: { kind: 'tool', principal_adr: "@vfs/vdfs/write" },
     } as const
     expect(facetsOf(node, true).toolResult).toBe(true)
     expect(facetsOf(node, false).toolResult).toBe(false)
     expect(facetsOf(node).toolResult).toBe(false)
     // 助手正文不是工具返回，哪怕也挂在容器下
     expect(
-      facetsOf({ id: 'a', type: NODE_KIND_BODY, principal: { kind: 'agent', id: 'agent/main' } }, true)
+      facetsOf({ id: 'a', type: NODE_KIND_BODY, principal: { kind: 'agent', principal_adr: "@vfs/agent/main" } }, true)
         .toolResult,
     ).toBe(false)
   })
@@ -437,13 +441,13 @@ describe('facetsOf：props → facets 的唯一实现', () => {
       id: 'a',
       parent_id: 'u',
       type: NODE_KIND_BODY,
-      principal: { kind: 'agent', id: 'agent/main' },
+      principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     } as const
     expect(facetsOf(answer, true).responseText).toBe(true)
     const root = {
       id: 'u',
       type: NODE_KIND_BODY,
-      principal: { kind: 'person', id: 'person/local' },
+      principal: { kind: 'person', principal_adr: "@vfs/person/local" },
     } as const
     expect(facetsOf(root).responseText).toBe(false)
   })
@@ -562,7 +566,7 @@ describe('messageRetryTargetOf：重试分派（动作由后端 actions 决定�
     id,
     type: NODE_KIND_BODY,
     status: NODE_STATUS_FAILED,
-    principal: { kind: 'person', id: 'person/local' },
+    principal: { kind: 'person', principal_adr: "@vfs/person/local" },
     parent_id: parentId,
     actions: ['retry_subtree'] as ChatNode['actions'],
   })
@@ -812,7 +816,7 @@ describe('requestViewOf / childStreamOf：容器自身正文提升为「请求�
     type: NODE_KIND_SKELETON,
     status: NODE_STATUS_STREAMING,
     seq: 3,
-    principal: { kind: 'agent', id: 'agent/main' },
+    principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     content: '{"cmd":"ls"}',
     children: [],
     ...extra,
@@ -826,7 +830,7 @@ describe('requestViewOf / childStreamOf：容器自身正文提升为「请求�
     expect(req!.type).toBe(NODE_KIND_BODY)
     expect(req!.content).toBe('{"cmd":"ls"}')
     expect(req!.status).toBe(NODE_STATUS_STREAMING)
-    expect(req!.principal).toEqual({ kind: 'agent', id: 'agent/main' })
+    expect(req!.principal).toEqual({ kind: 'agent', principal_adr: '@vfs/agent/main' })
     expect(req!.meta).toEqual({ __toolRequest: true })
     // id 以宿主为键、跨帧稳定
     expect(requestIdOf('tc1')).toBe(requestIdOf('tc1'))
@@ -930,33 +934,33 @@ describe('messageTypeOf：wire 五值归一（读边界唯一折叠点）', () =
 /**
  * [] 判据 2：principal 前缀 → 图标/颜色/标签**一张独立表**。
  *
- * 主键是可路由地址的**命名空间**（`<ns>/<name>`），`kind` 只是兜底——比 role 折叠更细
+ * 主键是完整可路由地址的**命名空间**（`@vfs/<ns>/<name>`），`kind` 只是兜底——比 role 折叠更细
  * （同为 tool，`vdfs/write` 与 `web/fetch` 各有身份徽标）。钉四件事：
  * 命名空间精确命中、未登记命名空间退回 kind、缺主体返回 undefined（不替它编徽标）、
- * 历史裸字符串 principal 一并归一后进表。
+ * 结构化 principal 原样进表。
  */
 describe('principal 前缀 → 身份呈现（独立表）', () => {
   it('各命名空间有自己的图标 / 色调 / 标签', () => {
-    expect(principalPresentationOf('person/local')).toEqual({ icon: '👤', tone: 'person', label: '用户' })
-    expect(principalPresentationOf('agent/main')?.tone).toBe('agent')
-    expect(principalPresentationOf('system/compactor')?.label).toBe('系统')
+    expect(principalPresentationOf({ kind: 'person', principal_adr: '@vfs/person/local' })).toEqual({ icon: '👤', tone: 'person', label: '用户' })
+    expect(principalPresentationOf({ kind: 'agent', principal_adr: '@vfs/agent/main' })?.tone).toBe('agent')
+    expect(principalPresentationOf({ kind: 'system', principal_adr: '@vfs/system/compactor' })?.label).toBe('系统')
     // 工具族：三个命名空间标签互不相同（这正是「命名空间比 kind 细」的意义）
-    expect(principalPresentationOf('vdfs/write')?.label).toBe('文件工具')
-    expect(principalPresentationOf('web/fetch')?.label).toBe('联网工具')
-    expect(principalPresentationOf('local/content_search')?.label).toBe('本地工具')
+    expect(principalPresentationOf({ kind: 'tool', principal_adr: '@vfs/vdfs/write' })?.label).toBe('文件工具')
+    expect(principalPresentationOf({ kind: 'tool', principal_adr: '@vfs/web/fetch' })?.label).toBe('联网工具')
+    expect(principalPresentationOf({ kind: 'tool', principal_adr: '@vfs/local/content_search' })?.label).toBe('本地工具')
   })
 
   it('未登记命名空间退回 kind 表（新主体上线不判红）', () => {
     // `decider/reflex` 尚未进命名空间表 → 按 kind=agent 兜底
     expect(
-      principalPresentationOf({ kind: 'agent', id: 'decider/reflex' } as const),
+      principalPresentationOf({ kind: 'agent', principal_adr: '@vfs/decider/reflex' } as const),
     ).toEqual({
       icon: '🤖',
       tone: 'agent',
       label: '智能体',
     })
-    // 无斜杠地址（无命名空间）也退回 kind
-    expect(principalPresentationOf({ kind: 'tool', id: 'bare_tool' } as const)?.tone).toBe('tool')
+    // 无命名空间的地址也退回 kind
+    expect(principalPresentationOf({ kind: 'tool', principal_adr: 'bare_tool' } as const)?.tone).toBe('tool')
   })
 
   it('缺主体 → undefined（调用方不画徽标，而不是替它编一个）', () => {
@@ -964,34 +968,30 @@ describe('principal 前缀 → 身份呈现（独立表）', () => {
     expect(principalPresentationOf(null)).toBeUndefined()
   })
 
-  it('地址字符串进表（"person/local"→用户，"agent/main"→agent）', () => {
-    expect(principalNamespace('person/local')).toBe('person')
-    expect(principalNamespace('agent/main')).toBe('agent')
-    expect(principalPresentationOf('person/local')?.label).toBe('用户')
-    expect(principalPresentationOf('agent/main')?.tone).toBe('agent')
+  it('完整地址提取命名空间（@vfs/person/local→person）', () => {
+    const person = { kind: 'person', principal_adr: '@vfs/person/local' } as const
+    const agent = { kind: 'agent', principal_adr: '@vfs/agent/main' } as const
+    expect(principalNamespace(person)).toBe('person')
+    expect(principalNamespace(agent)).toBe('agent')
+    expect(principalPresentationOf(person)?.label).toBe('用户')
+    expect(principalPresentationOf(agent)?.tone).toBe('agent')
   })
 
   it('facetsOf 带上 principal 呈现（表被消费，非死数据）', () => {
     const f = facetsOf({
       id: 'tc',
       type: NODE_KIND_SKELETON,
-      principal: { kind: 'tool', id: 'vdfs/write' },
+      principal: { kind: 'tool', principal_adr: "@vfs/vdfs/write" },
     })
     expect(f.principal?.label).toBe('文件工具')
     // 无 principal 的节点（存量 / 未接线）：呈现缺席，不是报错
     expect(facetsOf({ id: 'x' }).principal).toBeUndefined()
   })
 
-  it('nodePrincipal 归一地址字符串为结构体，旧形态不再归一', () => {
-    expect(nodePrincipal({ principal: { kind: 'agent', id: 'agent/main' } })).toEqual({
-      kind: 'agent',
-      id: 'agent/main',
-    })
+  it('nodePrincipal 原样返回当前结构体，不读取旧 id 或裸字符串', () => {
+    const principal = { kind: 'agent' as const, principal_adr: '@vfs/agent/main' }
+    expect(nodePrincipal({ principal })).toEqual(principal)
     expect(nodePrincipal({ principal: undefined })).toBeUndefined()
-    // 旧形态没有任何生产来源（SP-003 §6）：解不出族就当「尚未标身份」
-    expect(
-      nodePrincipal({ principal: 'agent:main' as unknown as { kind: 'agent'; id: string } }),
-    ).toBeUndefined()
   })
 })
 
@@ -1006,7 +1006,7 @@ describe('压缩后的历史记忆：不是「你说的那句话」', () => {
   /** 后端那条记忆节点的形状：principal=person、正文以内部标记开头、带 meta 标记，形态是折叠叶 */
   const memory = {
     id: 'm1',
-    principal: { kind: 'person' as const, id: 'person/local' },
+    principal: { kind: 'person' as const, principal_adr: "@vfs/person/local" },
     type: NODE_KIND_NOTICE,
     status: NODE_STATUS_COMPLETED,
     content: '[CONTEXT SNAPSHOT — 压缩的历史记忆]\n…',

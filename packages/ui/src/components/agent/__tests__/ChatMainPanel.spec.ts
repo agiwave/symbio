@@ -12,7 +12,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 const mocks = vi.hoisted(() => ({
   store: {
     activeId: 's2',
-    activeAddr: '@vfs/agent/s2',
+    activeAdr: '@vfs/agent/s2',
     activeTitle: '子智能体 · 检索资料',
     activeWorkdir: undefined as string | undefined,
     activeAgentListed: false,

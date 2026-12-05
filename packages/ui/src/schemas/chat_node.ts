@@ -37,67 +37,34 @@ export const PRINCIPAL_KINDS = [
 export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number]
 
 /**
- * 本机会话属主的**主体地址**——后端 `PRINCIPAL_USER` 的镜像（`person/local`
- * 由 namespace 派 Person 一族）。用户发言没有别的地址可给；构造时直接写它。
+ * 本机会话属主的**完整主体地址**——后端 `PRINCIPAL_USER` 的镜像。
+ * 用户发言没有别的地址可给；构造时直接写它。
  */
-export const PRINCIPAL_USER = 'person/local'
+// grep-audit-allow S-010: 系统主体地址常量的前端镜像（后端 sdk/keys::PRINCIPAL_USER 的同一串）
+export const PRINCIPAL_USER = 'vap://person/local'
 
 /**
  * **主体地址**——后端 `symbio_platform::kernel::chat::principal::Principal` 的镜像。
  *
- * 三个字段正交：`kind` 是一族、`id` 是可路由地址 `<namespace>/<name>`（找到 / 调用 / 查看
- * 主体都靠这个地址）、`title` 是显示名。写侧构造即定型，序列化只出对象形态；
- * 读侧兼容历史裸字符串由 [`normalizePrincipal`] 兜住。
+ * 三个字段正交：`kind` 是一族、`principal_adr` 是完整可路由地址
+ * `<scheme>://<namespace>/<name>`（找到 / 调用 / 查看主体都靠这个地址）、
+ * `title` 是显示名。写侧构造即定型，序列化只出对象形态。
  */
 export interface Principal {
   kind: PrincipalKind;
-  id: string;
+  principal_adr: string;
   /** 显示名——工具响应节点常带、用户与主智能体常不带。 */
   title?: string;
 }
 
-/**
- * **读侧一次性映射**：历史 `messages.json` 里的
- * `principal` 是**裸字符串**（`"agent:main"` / `"user"` / `"agent/main"`），新协议
- * 里是 `Principal` 结构体；前端消费方一律通过本函数拿到结构体形态。
- *
- * 与后端 Rust 侧 `Principal::from_legacy` **逐字一致**——同一份判据两处实现由
- * `scripts/audits/protocol-mirror-audit.mjs` 的 C 组（词表）与本文件的 kind 常量数组守住。
- */
-export function normalizePrincipal(value: Principal | string | undefined | null): Principal | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value === 'object') return value
-  const s = value
-  // 只解析**地址字符串** `<ns>/<name>`——kind 由 namespace 派生。
-  //
-  // 旧形态（`agent:main` / `tool:vdfs_write` / 裸 `user`）不再归一：那些是 `ChatNode.principal`
-  // 的历史取值，字段收窄成结构体之后没有任何生产来源（`SP-003 §6`：不为旧数据写迁移分支）。
-  // 后端的 `Principal::from_legacy` 仍认旧形态，但它服务的是另一件事——`ActorSpec.principal`
-  // 里的 actor 名（`agent:researcher-01` 这类），不是本字段的兼容层。
-  const slash = s.indexOf('/')
-  if (slash <= 0) return undefined
-  const ns = s.slice(0, slash)
-  const kind: PrincipalKind =
-    ns === 'person'
-      ? PRINCIPAL_KIND_PERSON
-      : ns === 'system'
-        ? PRINCIPAL_KIND_SYSTEM
-        : // 工具命名空间：vdfs/web/local 是插件归属，mcp/legacy 是后端
-          // `Principal::tool_principal` 合成的地址段——与 Rust 命名空间表逐段对齐。
-          ns === 'vdfs' || ns === 'web' || ns === 'local' || ns === 'mcp' || ns === 'legacy'
-          ? PRINCIPAL_KIND_TOOL
-          : PRINCIPAL_KIND_AGENT
-  return { kind, id: s }
+/** 取主体的完整可路由地址；不接受旧 `id`、相对地址或旧字符串形式。 */
+export function principalAdr(value: Principal | undefined | null): string | undefined {
+  return value?.principal_adr
 }
 
-/** 取主体**可路由地址**（`<ns>/<name>`），历史字符串形态一并归一。 */
-export function principalId(value: Principal | string | undefined | null): string | undefined {
-  return normalizePrincipal(value)?.id
-}
-
-/** 取主体**族**（渲染 / 分组判据）。 */
-export function principalKind(value: Principal | string | undefined | null): PrincipalKind | undefined {
-  return normalizePrincipal(value)?.kind
+/** 取主体族（渲染 / 分组判据）；节点协议中的 principal 是结构化对象。 */
+export function principalKind(value: Principal | undefined | null): PrincipalKind | undefined {
+  return value?.kind
 }
 
 // ==================== 角色 ====================
@@ -126,7 +93,7 @@ export type ChatRole = (typeof CHAT_ROLES)[number]
  * 无主体 ⇒ `undefined`——缺省语义（当助手）留在调用侧折叠点，不在这里替它做主。
  */
 export function roleOfPrincipal(
-  value: Principal | string | undefined | null,
+  value: Principal | undefined | null,
 ): ChatRole | undefined {
   switch (principalKind(value)) {
     case PRINCIPAL_KIND_PERSON:
@@ -369,7 +336,7 @@ export type ApprovalScope = (typeof APPROVAL_SCOPES)[number]
 
 /** 审批卡对当前沙箱档案快照的绑定；永久授权只能使用这个档案，不能自选或回落。 */
 export interface ApprovalPolicyBinding {
-  profile_id: string
+  sandbox_adr: string
   /** 档案 revision；初次加载可以是 0，必须是 JSON 能精确表达的非负整数。 */
   revision: number
 }
@@ -398,16 +365,16 @@ export function approvalReasonOf(value: unknown): string | null {
  * 读取可选 `policy` 绑定；任一字段缺失或类型不合法都返回 `null`。
  *
  * 不做 `default` 回落：服务端没给绑定就意味着这次卡没有可安全写入的档案。
- * revision 只校验wire形状；`sandbox/grant` 的请求契约只接受 `profile_id/tool/risk`。
+ * revision 只校验wire形状；`sandbox/grant` 的请求契约只接受 `sandbox_adr/tool/risk`。
  */
 export function approvalPolicyBindingOf(value: unknown): ApprovalPolicyBinding | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const policy = value as Record<string, unknown>
-  const profileId = policy.profile_id
+  const sandboxAdr = policy.sandbox_adr
   const revision = policy.revision
-  if (typeof profileId !== 'string' || !profileId.trim()) return null
+  if (typeof sandboxAdr !== 'string' || !sandboxAdr.trim()) return null
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null
-  return { profile_id: profileId, revision }
+  return { sandbox_adr: sandboxAdr, revision }
 }
 
 export interface ImageUrl {
@@ -493,8 +460,9 @@ export function replaceMessageText(
 /**
  * 会话消息（后端 `symbio_platform::kernel::chat::chat_node::ChatNode` 的镜像）。
  *
- * **本接口没有 `agent_id` / `prompt` 两个顶层字段**——它们曾在此声明，但后端
- * `ChatNode` 从不下发：`agent_id` 在 `meta` 里（见 `registry/messageTypes.agentNameOf`），
+ * **本接口没有会话归属 / `prompt` 顶层字段**——它们曾在此声明，但后端
+ * `ChatNode` 从不下发；子会话恢复地址只出现在 `meta.prompt.args.child_agent_adr`
+ * （见 `registry/messageFacts.messageResumeAgentAdr`）。
  * `prompt` 在后端是 `#[serde(skip_serializing)]`（内容在 `meta.prompt`）。
  * 留着它们只会让人以为能从顶层读到。字段与后端的对应由
  * `scripts/audits/protocol-mirror-audit.mjs` 的 D 组守着。
@@ -507,18 +475,14 @@ export interface ChatNode {
   /**
    * **这条发言是谁说的**（跨栈身份字段，后端 `ChatNode.principal` 的镜像）。
    *
-   * /：wire 上是**主体地址结构体** `{kind, id, title?}`——
-   * `kind` 是一族（`person` / `agent` / `tool` / `system`）、`id` 是 `<ns>/<name>` 可路由地址、
-   * `title` 是显示名。写侧构造即定型，序列化只出对象形态。
+   * /：wire 上是**主体地址结构体** `{kind, principal_adr, title?}`——
+   * `kind` 是一族（`person` / `agent` / `tool` / `system`）、`principal_adr` 是完整
+   * `<scheme>://<ns>/<name>` 可路由地址，`title` 是显示名。写侧构造即定型。
    *
    * 身份**只有这一份**：后端的 `role` 已改 `skip_serializing`，wire 上不再
    * 出现；存量快照里的 `role` 由后端 `message_of_node` 在读边界折成本结构体。
    *
-   * 类型只收结构体：历史 `messages.json` 里遗留的裸字符串（`"agent:main"` / `"user"`）
-   * 按 `SP-003 §6`（不做历史数据兼容）不再归一——那类节点落到「尚未标身份」，可见域判据
-   * 把它当可见、角色按缺省（助手）折，与「没接线的写方」同一条路径，不会因为少一次迁移
-   * 而消失或报错。字符串仍能进 `normalizePrincipal`：**地址字符串是合法入参**
-   * （`person/local` 这类常量、以及只拿到 id 的调用点），不是兼容层。
+   * 类型只收当前结构体；旧裸字符串或 `{kind, id}` 不做迁移。
    *
    * `undefined` = 尚未标身份（历史消息、未接入的写方）——可见域判据把它当**可见**：
    * 缺身份是「还没接线」，不是「不让人看」。

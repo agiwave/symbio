@@ -31,9 +31,9 @@ import type { ChatNode } from '@/schemas/chat_node'
  * 分派轴即 `NodeKind` 五值，故 `type` 直接取折后形态；入参容忍 `string` 只为
  * 「未登记类型」那一条用例（`brand_new_type`）保留其兜底验证。
  */
-const AS_PERSON = { kind: 'person', id: 'person/local' } as const
-const AS_AGENT = { kind: 'agent', id: 'agent/main' } as const
-const AS_TOOL = { kind: 'tool', id: 'vdfs/write' } as const
+const AS_PERSON = { kind: 'person', principal_adr: '@vfs/person/local' } as const
+const AS_AGENT = { kind: 'agent', principal_adr: '@vfs/agent/main' } as const
+const AS_TOOL = { kind: 'tool', principal_adr: '@vfs/vdfs/write' } as const
 
 function msg(p: Partial<Omit<ChatNode, 'type'>> & { id: string; type?: string }): ChatNode {
   return { principal: AS_AGENT, type: 'body', content: '', status: 'completed', ...p } as unknown as ChatNode
@@ -819,10 +819,10 @@ describe('MessageNode：工具确认的授权范围', () => {
             calls.push(`allow:${risk}`)
             allowed.push(risk)
           },
-          [ALLOW_FOREVER_KEY]: async (profileId: string, tool: string, risk: string) => {
+          [ALLOW_FOREVER_KEY]: async (sandboxAdr: string, tool: string, risk: string) => {
             await Promise.resolve()
-            calls.push(`grant:${profileId}:${tool}:${risk}`)
-            granted.push(`${profileId}:${tool}:${risk}`)
+            calls.push(`grant:${sandboxAdr}:${tool}:${risk}`)
+            granted.push(`${sandboxAdr}:${tool}:${risk}`)
           },
         },
       },
@@ -897,7 +897,7 @@ describe('MessageNode：工具确认的授权范围', () => {
 
   it('服务端明确列出全部 scope 时显示两档长期放行，once 始终保留', () => {
     const w = mountWithPorts(
-      confirmTree('high', ['once', 'agent', 'permanent'], { profile_id: 'strict', revision: 0 }),
+      confirmTree('high', ['once', 'agent', 'permanent'], { sandbox_adr: '@vfs/sandbox/strict', revision: 0 }),
     ).w
     expect(w.find('button.up-approve').text()).toBe('仅本次批准')
     expect(w.find('button.up-allow-agent').text()).toBe('本会话同档免问')
@@ -908,7 +908,7 @@ describe('MessageNode：工具确认的授权范围', () => {
 
   it('严格按 scope 显示：未列 agent 不显示，未知词不猜成长期范围，once 不依赖列出', () => {
     const w = mountWithPorts(
-      confirmTree('high', ['permanent', 'future_scope'], { profile_id: 'strict', revision: 2 }),
+      confirmTree('high', ['permanent', 'future_scope'], { sandbox_adr: '@vfs/sandbox/strict', revision: 2 }),
     ).w
     expect(w.find('button.up-approve').exists()).toBe(true)
     expect(w.find('button.up-allow-agent').exists()).toBe(false)
@@ -928,7 +928,7 @@ describe('MessageNode：工具确认的授权范围', () => {
 
   it('没有风险档时 once 仍可用，两档长期放行都不出现', () => {
     const bare = mountWithPorts(
-      confirmTree(undefined, ['once', 'agent', 'permanent'], { profile_id: 'strict', revision: 0 }),
+      confirmTree(undefined, ['once', 'agent', 'permanent'], { sandbox_adr: '@vfs/sandbox/strict', revision: 0 }),
     ).w
     expect(bare.find('button.up-allow-agent').exists()).toBe(false)
     expect(bare.find('button.up-allow-forever').exists()).toBe(false)
@@ -957,29 +957,29 @@ describe('MessageNode：工具确认的授权范围', () => {
     expect(resumed[0].targetId).toBe('tc1')
   })
 
-  it('「永久放行」= 先用当前卡 profile_id 写 sandbox 档案，再批准本次', async () => {
+  it('「永久放行」= 先用当前卡 sandbox_adr 写 sandbox 档案，再批准本次', async () => {
     const { w, calls, resumed, granted } = mountWithPorts(
-      confirmTree('high', ['permanent'], { profile_id: 'strict', revision: 0 }),
+      confirmTree('high', ['permanent'], { sandbox_adr: '@vfs/sandbox/strict', revision: 0 }),
     )
 
     await w.find('button.up-allow-forever').trigger('click')
     await flushPromises()
 
-    expect(granted).toEqual(['strict:shell:high'])
+    expect(granted).toEqual(['@vfs/sandbox/strict:shell:high'])
     expect(resumed.map((p) => p.action)).toEqual(['approve'])
-    expect(calls).toEqual(['grant:strict:shell:high', 'resume:approve'])
+    expect(calls).toEqual(['grant:@vfs/sandbox/strict:shell:high', 'resume:approve'])
     expect(resumed[0].targetId).toBe('tc1')
   })
 
-  it('永久放行只使用卡内档案：前端当前会话选择不能替代或改写 profile_id', async () => {
+  it('永久放行只使用卡内档案：前端当前会话选择不能替代或改写 sandbox_adr', async () => {
     const { w, granted } = mountWithPorts(
-      confirmTree('high', ['permanent'], { profile_id: 'custom', revision: 7 }),
+      confirmTree('high', ['permanent'], { sandbox_adr: '@vfs/sandbox/custom', revision: 7 }),
     )
 
     await w.find('button.up-allow-forever').trigger('click')
     await flushPromises()
 
-    expect(granted).toEqual(['custom:shell:high'])
+    expect(granted).toEqual(['@vfs/sandbox/custom:shell:high'])
     expect(granted[0]).not.toContain('default')
   })
 
@@ -1001,11 +1001,11 @@ describe('MessageNode：工具确认的授权范围', () => {
   })
 
   it.each([
-    ['空 profile_id', { profile_id: '   ', revision: 0 }],
-    ['缺少 revision', { profile_id: 'strict' }],
-    ['字符串 revision', { profile_id: 'strict', revision: '0' }],
-    ['负 revision', { profile_id: 'strict', revision: -1 }],
-    ['非整数 revision', { profile_id: 'strict', revision: 1.5 }],
+    ['空 sandbox_adr', { sandbox_adr: '   ', revision: 0 }],
+    ['缺少 revision', { sandbox_adr: '@vfs/sandbox/strict' }],
+    ['字符串 revision', { sandbox_adr: '@vfs/sandbox/strict', revision: '0' }],
+    ['负 revision', { sandbox_adr: '@vfs/sandbox/strict', revision: -1 }],
+    ['非整数 revision', { sandbox_adr: '@vfs/sandbox/strict', revision: 1.5 }],
     ['null policy', null],
   ])('无效 policy（%s）同样阻止永久授权', async (_label, policy) => {
     const { w, calls, resumed, granted } = mountWithPorts(
@@ -1054,7 +1054,7 @@ describe('MessageNode：工具确认的授权范围', () => {
     const resumed: ResumePayload[] = []
     const w = mount(MessageNode, {
       props: {
-        node: confirmTree('high', ['permanent'], { profile_id: 'strict', revision: 0 }),
+        node: confirmTree('high', ['permanent'], { sandbox_adr: '@vfs/sandbox/strict', revision: 0 }),
       },
       global: {
         provide: {
@@ -1091,7 +1091,7 @@ describe('MessageNode：交互卡的后果说明与作答校验', () => {
             risk_level: 'high',
             description: '删除文件',
             approval_scopes: ['once', 'agent', 'permanent'],
-            policy: { profile_id: 'strict', revision: 0 },
+            policy: { sandbox_adr: '@vfs/sandbox/strict', revision: 0 },
           },
         },
       }),

@@ -46,10 +46,10 @@ export function updateRoom(path: string, title: string): Promise<ChatUpdateRespo
   return callChat(path, CHAT_ACT_UPDATE, { title })
 }
 
-export function joinRoom(path: string, principalId: string): Promise<void> {
-  return callChat(path, CHAT_ACT_JOIN, { principal_id: principalId })
+export function joinRoom(path: string, principalAdr: string): Promise<void> {
+  return callChat(path, CHAT_ACT_JOIN, { principal_adr: principalAdr })
 }
 
-export function leaveRoom(path: string, principalId: string): Promise<void> {
-  return callChat(path, CHAT_ACT_LEAVE, { principal_id: principalId })
+export function leaveRoom(path: string, principalAdr: string): Promise<void> {
+  return callChat(path, CHAT_ACT_LEAVE, { principal_adr: principalAdr })
 }

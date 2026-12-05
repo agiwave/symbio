@@ -3,8 +3,7 @@
  *
  * 本 composable 不订阅任何通道、不写 store 权威状态——它只做三件事：
  * **发起动作**（send / abort / resume）、**乐观置位**、**从 store 派生消息树**。
- * 因此这里全部用桩：store、VDFS 出站（`writeVdfs` / `runVdfsAction`）、地址方案
- * 都是可断言的假实现。
+ * 因此这里全部用桩：store、VDFS 出站（`runVdfsAction`）都是可断言的假实现。
  *
  * 钉住的约定：
  * 1. **消息树**：空内容叶子（流式的占位空 body / notice）不渲染，
@@ -12,14 +11,13 @@
  *    parent 不可见的悬挂节点升为根（不丢消息）。
  * 2. **乐观置位**：send 立刻置 working 并清会话级错误——这是「零回读」的前提，
  *    随后由后端节点状态覆盖。
- * 2b. **不做乐观回显**：发言只是往**会话地址**的收件箱写一条
- *    （`write(<A>/inbox/<消息 id>)`），落库发生在"被消费那一刻"。前端抢先
- *    生成节点会让"已发出"与"已处理"在界面上无法区分，因此 "消息出现在流里"
- *    只能由后端的权威帧说了算。
- * 2c. **输入面只有地址，没有协议路由**（本文件的核心约定）：三个动作的落点
- *    分别是 `<A>/inbox/<iid>` / `<A>` + `<A>/inbox` / `<A>/message/<mid>`。
- *    「住在哪个空间」由地址承载——这正是子智能体空间里发消息不再跑到父智能体
- *    的原因（路由是 address-less 的，恒落在根实例上）。
+ * 2b. **不做乐观回显**：发言是对**会话地址**发一次 `agent.send`，落库发生在
+ *    "被消费那一刻"。前端抢先生成节点会让"已发出"与"已处理"在界面上无法区分，
+ *    因此 "消息出现在流里"只能由后端的权威帧说了算。
+ * 2c. **输入面只有完整地址，没有内部地址拼接**（本文件的核心约定）：三个动作
+ *    都落在会话地址 `<A>` 本身；恢复 / 展开 / 切换用载荷里的 `message_id` 指向
+ *    目标消息。「住在哪个空间」由地址承载——这正是子智能体空间里发消息不再跑到
+ *    父智能体的原因（路由是 address-less 的，恒落在根实例上）。
  * 3. **失败收敛**：send 失败置 failed；仅当**没有在途消息**承载错误时才落会话级
  *    错误（否则根级节点与会话级会重复报错）。
  * 4. **跨会话保护**：resume 的目标是别的会话时，**不动本会话状态**
@@ -52,20 +50,20 @@ import {
   VDFS_ACTION_SWITCH_BRANCH,
 } from '@/schemas/vdfs'
 
-/** 地址方案（运行期数据；测试里给一份固定的） */
-const SCHEME = { mountDir: '/root/agent', messagesSeg: 'message', inboxSeg: 'inbox' }
-/** 本会话的地址 = `<挂载目录>/<id>` */
+/** 本会话的完整地址（地址即身份） */
 const ADDR = '/root/agent/s1'
 
 const hoisted = vi.hoisted(() => {
   return {
-    /** writeVdfs 的调用记录 */
+    /** writeVdfs 的调用记录（连接层不应再写地址，断言保持为空） */
     writes: [] as Array<{ path: string; text: string; opts?: unknown }>,
     /** runVdfsAction 的调用记录 */
     actions: [] as Array<{ path: string; action: string; payload?: unknown; ctx?: unknown }>,
+    /** sendAgentMessage 的调用记录（发言走自己的请求体形状，不套 payload 层） */
+    sends: [] as Array<{ agentAdr: string; message: ChatNode; ctx?: unknown }>,
     writeVdfs: vi.fn(),
     runVdfsAction: vi.fn(),
-    ensureAgentScheme: vi.fn(),
+    sendAgentMessage: vi.fn(),
     showToast: vi.fn(),
     store: {} as Record<string, unknown>,
     /** useReleasedSkeletonsStore 的桩：本文件只关心 expandSkeleton 会摘除释放标记 */
@@ -79,11 +77,7 @@ vi.mock('@/services/vdfs', () => ({
   writeVdfs: hoisted.writeVdfs,
   runVdfsAction: hoisted.runVdfsAction,
 }))
-vi.mock('@/services/vdfsScheme', () => ({
-  // 忠实于生产契约：`ensureAgentScheme(mountDir)` 返回的 `mountDir`
-  // 就是请求的那个（省略参数 = 默认挂载目录那份）。
-  ensureAgentScheme: hoisted.ensureAgentScheme,
-}))
+vi.mock('@/services/agent', () => ({ sendAgentMessage: hoisted.sendAgentMessage }))
 vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.store }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ showToast: hoisted.showToast }) }))
 // 纯函数（subtreeOf / statsOf / forgetAgent）保持真实实现——断言要的就是
@@ -109,15 +103,13 @@ function makeStore(over: Record<string, unknown> = {}) {
     getAgentMode: vi.fn(() => 'interactive'),
     getAgentRiskLevel: vi.fn(() => 'medium'),
     getAgentWorkdir: vi.fn(() => '/work'),
-    /** 会话 → 挂载目录的寻址镜像（跨会话恢复时用） */
-    mountDirOf: vi.fn(() => SCHEME.mountDir),
     ...over,
   }
 }
 
 /** 建一个连接（默认就是本会话；测别的会话时显式覆盖） */
 function conn(over: Partial<UseChatConnectionOptions> = {}) {
-  return useChatConnection({ agentId: 's1', agentAddr: ADDR, ...over })
+  return useChatConnection({ agentAdr: ADDR, ...over })
 }
 
 function msg(over: Partial<ChatNode> = {}): ChatNode {
@@ -127,17 +119,13 @@ function msg(over: Partial<ChatNode> = {}): ChatNode {
 beforeEach(() => {
   hoisted.writes.length = 0
   hoisted.actions.length = 0
+  hoisted.sends.length = 0
   hoisted.writeVdfs.mockReset()
   hoisted.runVdfsAction.mockReset()
-  hoisted.ensureAgentScheme.mockReset()
+  hoisted.sendAgentMessage.mockReset()
   hoisted.showToast.mockReset()
   hoisted.logger.warn.mockReset()
   hoisted.logger.error.mockReset()
-  hoisted.ensureAgentScheme.mockImplementation(async (mountDir?: string) => ({
-    mountDir: mountDir ?? '/root/agent',
-    messagesSeg: 'message',
-    inboxSeg: 'inbox',
-  }))
   hoisted.writeVdfs.mockImplementation(async (path: string, text: string, opts?: unknown) => {
     hoisted.writes.push({ path, text, opts })
     return { created: true }
@@ -148,13 +136,18 @@ beforeEach(() => {
       return { action, ok: true, message: 'ok' }
     },
   )
+  hoisted.sendAgentMessage.mockImplementation(
+    async (agentAdr: string, message: ChatNode, ctx?: unknown) => {
+      hoisted.sends.push({ agentAdr, message, ctx })
+    },
+  )
   hoisted.store = makeStore()
   hoisted.released = { markExpanded: vi.fn(), markReleased: vi.fn(), isReleased: vi.fn(() => false), summaryOf: vi.fn() }
 })
 
 describe('messageTree — 从 store 派生', () => {
-  it('空 agentId → 空树（不查 store）', () => {
-    const c = conn({ agentId: '', agentAddr: '' })
+  it('空地址 → 空树（不查 store）', () => {
+    const c = conn({ agentAdr: '' })
     expect(c.messageTree.value).toEqual([])
   })
 
@@ -228,7 +221,7 @@ describe('messageTree — 从 store 派生', () => {
       getAgentMessages: vi.fn(() => [msg({ id: 'a', seq: 1 })]),
     })
     const c1 = conn()
-    const c2 = conn({ agentId: 's2', agentAddr: '/root/agent/s2' })
+    const c2 = conn({ agentAdr: '/root/agent/s2' })
     c1.removeMessage('a')
     expect(c1.messageTree.value).toHaveLength(0)
     expect(c2.messageTree.value).toHaveLength(1)
@@ -275,8 +268,8 @@ describe('typing 占位合成（端到端：合成挂进 messageTree）', () => 
 })
 
 describe('派生状态 — isLoading / isWaitingApproval', () => {
-  it('空 agentId 一律 false', () => {
-    const c = conn({ agentId: '', agentAddr: '' })
+  it('空地址一律 false', () => {
+    const c = conn({ agentAdr: '' })
     expect(c.isLoading.value).toBe(false)
     expect(c.isWaitingApproval.value).toBe(false)
   })
@@ -298,75 +291,70 @@ describe('派生状态 — isLoading / isWaitingApproval', () => {
   })
 })
 
-describe('send — 写收件箱条目 + 乐观置位', () => {
-  it('写 `<A>/inbox/<消息 id>`，正文就是那条消息，ctx 带 workdir', async () => {
+describe('send — 会话地址上的 agent.send + 乐观置位', () => {
+  it('动作落在完整会话地址，载荷是那条消息，ctx 带 workdir', async () => {
     const c = conn()
     // 返回值 = 是否真的入队成功：输入区据此决定要不要恢复草稿
     await expect(c.send(msg({ id: 'u1', content: '你好' }))).resolves.toBe(true)
-    expect(hoisted.writes).toHaveLength(1)
-    const w = hoisted.writes[0]
-    // 落点是**地址**：条目 id 就是消息 id（地址即身份）
-    expect(w.path).toBe(`${ADDR}/inbox/u1`)
-    expect(JSON.parse(w.text)).toMatchObject({ id: 'u1', content: '你好' })
+    expect(hoisted.sends).toHaveLength(1)
+    const a = hoisted.sends[0]
+    // 落点就是会话地址本身；消息身份（含 outgoing.id）随请求体交给后端
+    expect(a.agentAdr).toBe(ADDR)
+    expect(a.message).toMatchObject({ id: 'u1', content: '你好' })
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
-    expect((w.opts as { ctx: Record<string, unknown> }).ctx).toEqual({
-      workdir: '/work',
-      // 未引导根时 vdfsPrincipalAddr 退化为相对形态（可诊断降级）
-      agent_adr: '/agent/s1',
-    })
-    // 发言不再是协议路由
-    expect(hoisted.actions).toHaveLength(0)
+    expect(a.ctx).toEqual({ workdir: '/work', agent_adr: ADDR })
+    // 不再写任何内部地址
+    expect(hoisted.writes).toHaveLength(0)
   })
 
-  it('子智能体空间的会话：写它**自己那个空间**的收件箱（不落回根空间）', async () => {
+  it('子智能体空间的会话：动作落在它**自己那个空间**的地址（不落回根空间）', async () => {
     const subAddr = '/root/agent/reviewer/agent/sub-1'
-    const c = conn({ agentId: 'sub-1', agentAddr: subAddr })
+    const c = conn({ agentAdr: subAddr })
     await c.send(msg({ id: 'u1' }))
-    expect(hoisted.writes[0].path).toBe(`${subAddr}/inbox/u1`)
+    expect(hoisted.sends[0].agentAdr).toBe(subAddr)
+    expect((hoisted.sends[0].ctx as Record<string, unknown>).agent_adr).toBe(subAddr)
   })
 
   it('乐观置位：置 working + 清会话级错误，但**不写消息**', async () => {
     const c = conn()
     await c.send(msg({ id: 'u1' }))
     expect(hoisted.store.putStatus).toHaveBeenCalledWith(
-      's1',
+      ADDR,
       expect.objectContaining({ status: VDFS_STATUS_WORKING }),
     )
-    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', null)
-    expect(hoisted.store.setAgentStatus).toHaveBeenCalledWith('s1', VDFS_STATUS_WORKING)
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith(ADDR, null)
+    expect(hoisted.store.setAgentStatus).toHaveBeenCalledWith(ADDR, VDFS_STATUS_WORKING)
     // 发言只是入队：消息何时出现在流里由**后端消费**决定（权威帧），前端不抢先生成
     expect(hoisted.store.applyTranscriptMessage).not.toHaveBeenCalled()
   })
 
-  it('地址不可解析 → 不发请求，如实置 failed + 会话级错误', async () => {
+  it('缺会话地址 → 不发请求，如实置 failed + 会话级错误', async () => {
     const onSendComplete = vi.fn()
-    // 既没有调用方给的地址，store 的寻址镜像也查不到 ⇒ 无从寻址
-    hoisted.store = makeStore({ mountDirOf: vi.fn(() => undefined) })
-    const c = conn({ agentAddr: '', onSendComplete })
+    const c = conn({ agentAdr: '', onSendComplete })
     await expect(c.send(msg({ id: 'u1' }))).resolves.toBe(false)
-    expect(hoisted.writes).toHaveLength(0)
+    expect(hoisted.sends).toHaveLength(0)
     expect(hoisted.store.setAgentError).toHaveBeenCalledWith(
-      's1',
-      expect.stringContaining('地址方案未就绪'),
+      '',
+      expect.stringContaining('缺少完整会话地址'),
     )
     expect(onSendComplete).toHaveBeenCalled()
   })
 
   it('失败 → 置 failed；无在途消息时落会话级错误', async () => {
-    hoisted.writeVdfs.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.sendAgentMessage.mockRejectedValueOnce(new Error('IPC 断了'))
     const onSendComplete = vi.fn()
     const c = conn({ onSendComplete })
     await expect(c.send(msg({ id: 'u1' }))).resolves.toBe(false)
     expect(hoisted.store.putStatus).toHaveBeenCalledWith(
-      's1',
+      ADDR,
       expect.objectContaining({ status: VDFS_STATUS_FAILED }),
     )
-    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', expect.stringContaining('IPC 断了'))
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith(ADDR, expect.stringContaining('IPC 断了'))
     expect(onSendComplete).toHaveBeenCalled()
   })
 
   it('失败但有在途消息 → 不落会话级错误（避免根级节点与会话级重复报错）', async () => {
-    hoisted.writeVdfs.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.sendAgentMessage.mockRejectedValueOnce(new Error('IPC 断了'))
     hoisted.store = makeStore({
       getAgentMessages: vi.fn(() => [msg({ id: 'streaming', status: NODE_STATUS_STREAMING })]),
     })
@@ -385,25 +373,25 @@ describe('send — 写收件箱条目 + 乐观置位', () => {
   })
 })
 
-describe('abort — 两个动作，作用在两个对象上', () => {
+describe('abort — 两个动作，都作用在会话地址上', () => {
   it('中止在途轮次 + 清空排队（成对，缺一个就会「点了停止它又跑起来」）', async () => {
     const c = conn()
     await c.abort()
     const [abortCall, clearCall] = hoisted.actions
     expect(abortCall.path).toBe(ADDR)
     expect(abortCall.action).toBe(VDFS_ACTION_ABORT)
-    expect(clearCall.path).toBe(`${ADDR}/inbox`)
+    expect(clearCall.path).toBe(ADDR)
     expect(clearCall.action).toBe(VDFS_ACTION_CLEAR)
-    expect((abortCall.ctx as Record<string, unknown>).agent_adr).toBe('/agent/s1')
+    expect((abortCall.ctx as Record<string, unknown>).agent_adr).toBe(ADDR)
     expect(c.isStopping.value).toBe(false)
     expect(c.stopNotice.value).toEqual({ tone: 'success', text: '已停止当前请求' })
   })
 
   it('子智能体空间：两个动作都打在子空间地址上', async () => {
     const subAddr = '/root/agent/reviewer/agent/sub-1'
-    const c = conn({ agentId: 'sub-1', agentAddr: subAddr })
+    const c = conn({ agentAdr: subAddr })
     await c.abort()
-    expect(hoisted.actions.map((a) => a.path)).toEqual([subAddr, `${subAddr}/inbox`])
+    expect(hoisted.actions.map((a) => a.path)).toEqual([subAddr, subAddr])
   })
 
   it('出站失败不抛出（abort 是尽力而为）', async () => {
@@ -437,7 +425,7 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     const c = conn()
 
     const first = c.abort()
-    await c.abort() // 地址解析尚未返回，第二个调用必须被同步 latch 拦下
+    await c.abort() // 第一个调用已置 stopping，第二个调用必须被同步 latch 拦下
     expect(c.isStopping.value).toBe(true)
     expect(c.stopNotice.value?.text).toContain('正在停止')
     await vi.waitFor(() => expect(hoisted.actions).toHaveLength(2))
@@ -454,9 +442,8 @@ describe('abort — 两个动作，作用在两个对象上', () => {
     expect(c.isStopping.value).toBe(false)
   })
 
-  it('寻址失败 → 不发动作，持久状态与 assertive toast 都说明无法定位', async () => {
-    hoisted.ensureAgentScheme.mockRejectedValueOnce(new Error('no scheme'))
-    const c = conn()
+  it('缺会话地址 → 不发动作，持久状态与 assertive toast 都说明无法定位', async () => {
+    const c = conn({ agentAdr: '' })
     await c.abort()
     expect(hoisted.actions).toHaveLength(0)
     expect(c.isStopping.value).toBe(false)
@@ -519,22 +506,23 @@ describe('abort — 两个动作，作用在两个对象上', () => {
 })
 
 describe('resume — 会话恢复', () => {
-  it('缺省目标 = 本会话；动作落在 `<A>/message/<targetId>` 上', async () => {
+  it('缺省目标 = options.agentAdr，动作落在会话地址并携带 message_id', async () => {
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(true)
     expect(hoisted.actions).toHaveLength(1)
     const a = hoisted.actions[0]
-    expect(a.path).toBe(`${ADDR}/message/t1`)
+    expect(a.path).toBe(ADDR)
     // 动作词就是 ResumeAction 的线上词形，不另造一套
     expect(a.action).toBe('agent.retry')
     expect(a.payload).toEqual({
+      message_id: 't1',
       args: null,
       reason: null,
       answer: null,
       mode: 'interactive',
       risk_level: 'medium',
     })
-    // 恢复不是入队：它必须落在当时那条消息上（入队会丢锚点）
+    // 恢复不是入队：它用 message_id 指向当时那条消息的锚点
     expect(hoisted.writes).toHaveLength(0)
   })
 
@@ -554,16 +542,22 @@ describe('resume — 会话恢复', () => {
     })
   })
 
-  it('指定 targetAgentId → 落到那个会话的地址（挂载目录按 store 的镜像反查）', async () => {
+  it('指定 targetAgentAdr → 原样作为动作地址，载荷携带 message_id', async () => {
     const c = conn()
-    await c.resume({ targetId: 't1', action: 'approve', targetAgentId: 'child-1' })
-    expect(hoisted.store.mountDirOf).toHaveBeenCalledWith('child-1')
-    expect(hoisted.actions[0].path).toBe('/root/agent/child-1/message/t1')
+    const targetAdr = '@vfs/space-a/agents/child-1'
+    await c.resume({ targetId: 't1', action: 'approve', targetAgentAdr: targetAdr })
+    expect(hoisted.actions[0].path).toBe(targetAdr)
+    expect(hoisted.actions[0].ctx).toMatchObject({ agent_adr: targetAdr })
+    expect(hoisted.actions[0].payload).toMatchObject({ message_id: 't1' })
   })
 
   it('跨会话恢复**不动本会话状态**（子智能体工具调用不误改父会话）', async () => {
     const c = conn()
-    await c.resume({ targetId: 't1', action: 'approve', targetAgentId: 'child-1' })
+    await c.resume({
+      targetId: 't1',
+      action: 'approve',
+      targetAgentAdr: '@vfs/space-a/agents/child-1',
+    })
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
     expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
   })
@@ -572,15 +566,14 @@ describe('resume — 会话恢复', () => {
     const c = conn()
     await c.resume({ targetId: 't1', action: 'retry_subtree' })
     expect(hoisted.store.putStatus).toHaveBeenCalledWith(
-      's1',
+      ADDR,
       expect.objectContaining({ status: VDFS_STATUS_WORKING }),
     )
-    expect(hoisted.store.setAgentError).toHaveBeenCalledWith('s1', null)
+    expect(hoisted.store.setAgentError).toHaveBeenCalledWith(ADDR, null)
   })
 
-  it('地址未就绪或后端拒绝时返回 false，不冒充已受理', async () => {
-    hoisted.ensureAgentScheme.mockRejectedValueOnce(new Error('not ready'))
-    const unavailable = conn({ agentAddr: '' })
+  it('空目标地址或后端拒绝时返回 false，不冒充已受理', async () => {
+    const unavailable = conn({ agentAdr: '' })
     expect(await unavailable.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.actions).toHaveLength(0)
 
@@ -593,12 +586,12 @@ describe('resume — 会话恢复', () => {
       action: 'retry',
       ok: false,
       message: '会话正在处理中，无法 retry',
-      data: { agent_id: 's1', status: 'agent_busy' },
+      data: { agent_adr: '@vfs/agent/s1', status: 'agent_busy' },
     })
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.store.putStatus).toHaveBeenLastCalledWith(
-      's1',
+      ADDR,
       expect.objectContaining({ status: VDFS_STATUS_ACTIVE }),
     )
     const failedCalls = (hoisted.store.putStatus as ReturnType<typeof vi.fn>).mock.calls.filter(
@@ -612,19 +605,19 @@ describe('resume — 会话恢复', () => {
     const c = conn()
     expect(await c.resume({ targetId: 't1', action: 'retry' })).toBe(false)
     expect(hoisted.store.putStatus).toHaveBeenLastCalledWith(
-      's1',
+      ADDR,
       expect.objectContaining({ status: VDFS_STATUS_FAILED }),
     )
   })
 })
 
 describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
-  it('动作落在 `<A>/message/<mid>`，payload 带 depth，拿回的子树走唯一落地口装回转写', async () => {
+  it('动作落在会话地址，payload 带 message_id 与 depth，拿回的子树走唯一落地口装回转写', async () => {
     hoisted.runVdfsAction.mockResolvedValueOnce({
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { agent_id: 's1', root: 't1', nodes: [{ id: 'c1', parent_id: 't1' }] },
+      data: { agent_adr: '@vfs/agent/s1', root: 't1', nodes: [{ id: 'c1', parent_id: 't1' }] },
     })
     const c = conn()
     await c.expandSkeleton('t1', 'all')
@@ -634,17 +627,17 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       string,
       Record<string, unknown>,
     ]
-    expect(path).toBe(`${ADDR}/message/t1`)
+    expect(path).toBe(ADDR)
     expect(action).toBe(VDFS_ACTION_EXPAND_SKELETON)
-    expect(payload).toEqual({ depth: 'all' })
+    expect(payload).toEqual({ message_id: 't1', depth: 'all' })
     // 只读：不动运行态
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
     expect(hoisted.store.setAgentStatus).not.toHaveBeenCalled()
     // 装回转写 + 摘除释放标记
-    expect(hoisted.store.applyTranscriptMessages).toHaveBeenCalledWith('s1', [
+    expect(hoisted.store.applyTranscriptMessages).toHaveBeenCalledWith(ADDR, [
       { id: 'c1', parent_id: 't1' },
     ])
-    expect(hoisted.released.markExpanded).toHaveBeenCalledWith('s1', 't1')
+    expect(hoisted.released.markExpanded).toHaveBeenCalledWith(ADDR, 't1')
   })
 
   it('未生效（ok:false 或无 nodes）→ 不装回、不摘标记', async () => {
@@ -670,7 +663,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { agent_id: 's1', root: 't1', nodes: [] },
+      data: { agent_adr: '@vfs/agent/s1', root: 't1', nodes: [] },
     })
     hoisted.released.summaryOf = vi.fn(() => ({ count: 3, byType: { body: 3 }, running: 0 }))
     const c = conn()
@@ -689,12 +682,12 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       action: 'expand_skeleton',
       ok: true,
       message: 'ok',
-      data: { agent_id: 's1', root: 't1', nodes: [] },
+      data: { agent_adr: '@vfs/agent/s1', root: 't1', nodes: [] },
     })
     hoisted.released.summaryOf = vi.fn(() => ({ count: 0, byType: {}, running: 0 }))
     const c = conn()
     await c.expandSkeleton('t1')
-    expect(hoisted.released.markExpanded).toHaveBeenCalledWith('s1', 't1')
+    expect(hoisted.released.markExpanded).toHaveBeenCalledWith(ADDR, 't1')
   })
 })
 
@@ -710,8 +703,8 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     hoisted.store = makeStore({ getAgentMessages: vi.fn(() => flat()) })
     const c = conn()
     c.skeletonLazy.onCollapse('skel', false)
-    expect(hoisted.store.removeMessages).toHaveBeenCalledWith('s1', ['c1', 'c2'])
-    expect(hoisted.released.markReleased).toHaveBeenCalledWith('s1', 'skel', {
+    expect(hoisted.store.removeMessages).toHaveBeenCalledWith(ADDR, ['c1', 'c2'])
+    expect(hoisted.released.markReleased).toHaveBeenCalledWith(ADDR, 'skel', {
       count: 2,
       byType: { body: 2 },
       running: 1,
@@ -753,12 +746,12 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     expect(hoisted.runVdfsAction).not.toHaveBeenCalled()
   })
 
-  it('isReleased / summaryOf 按本会话 id 问账本（组件不持会话 id）', () => {
+  it('isReleased / summaryOf 按本会话地址问账本（组件不持会话地址）', () => {
     const c = conn()
     c.skeletonLazy.isReleased('skel')
-    expect(hoisted.released.isReleased).toHaveBeenCalledWith('s1', 'skel')
+    expect(hoisted.released.isReleased).toHaveBeenCalledWith(ADDR, 'skel')
     c.skeletonLazy.summaryOf('skel')
-    expect(hoisted.released.summaryOf).toHaveBeenCalledWith('s1', 'skel')
+    expect(hoisted.released.summaryOf).toHaveBeenCalledWith(ADDR, 'skel')
   })
 })
 
@@ -821,14 +814,14 @@ describe('可见集 — 未选中支连同子树不渲染，但一条都没少',
 })
 
 describe('switchBranch — 一个动作，不动运行态', () => {
-  it('落在 `<A>/message/<mid>`，载荷只有 {to}（目标候选 id 原样交回后端）', async () => {
+  it('落在会话地址，载荷携带 message_id 与 {to}（目标候选 id 原样交回后端）', async () => {
     await conn().switchBranch('t2', 't1')
     expect(hoisted.actions).toHaveLength(1)
     const a = hoisted.actions[0]
-    expect(a.path).toBe(`${ADDR}/message/t2`)
+    expect(a.path).toBe(ADDR)
     expect(a.action).toBe(VDFS_ACTION_SWITCH_BRANCH)
-    expect(a.payload).toEqual({ to: 't1' })
-    expect(a.ctx).toEqual({ workdir: '/work', agent_adr: '/agent/s1' })
+    expect(a.payload).toEqual({ message_id: 't2', to: 't1' })
+    expect(a.ctx).toEqual({ workdir: '/work', agent_adr: ADDR })
   })
 
   it('不置 working / failed：换个读法不是跑了一轮', async () => {

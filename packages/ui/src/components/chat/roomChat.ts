@@ -9,7 +9,7 @@
 export type ChatTimestamp = number | string
 
 export interface ChatPrincipal {
-  id: string
+  principal_adr: string
   title?: string | null
   avatar_ref?: string | null
 }
@@ -56,7 +56,7 @@ export interface ChatMessage {
   images: ChatMessageImage[]
   /** 被引用的消息 id（`undefined` = 普通发言） */
   quote?: string
-  /** 被 @ 的成员主体 id（空 = 没有点名） */
+  /** 被 @ 的成员完整 principal_adr（空 = 没有点名） */
   mentions: string[]
 }
 
@@ -76,23 +76,24 @@ export interface ChatMessageImage {
 }
 
 export interface ChatRoom {
-  id: string
+  /** chat owner 生产的完整 VDFS 地址；消息 id 不在此列。 */
+  room_adr: string
   title: string
   created_at: ChatTimestamp
-  created_by: string
+  created_by_principal_adr: string
 }
 
 /** 房间地址（`read`）交回的整份工作区载荷 */
 export interface ChatRoomWorkspace {
   room: ChatRoom
   /**
-   * **本机这一侧的主体 id**（后端给）——「我的消息靠右」的判据。
+   * **本机这一侧的完整主体地址**（后端给，必填）——「我的消息靠右」的判据。
    *
    * 前端不自己推「我是谁」：手上只有成员清单，猜（第一个成员 / 按名字比对）猜错
-   * 的表现是整段对话全跑到同一侧，而且不报错。缺省按空串处理（老后端）：此时
-   * 谁都不算「我」，消息一律靠左，而不是乱猜。
+   * 的表现是整段对话全跑到同一侧，而且不报错。缺失或为空即协议错误，由面板
+   * 显示加载失败，不退化成空串猜测。
    */
-  self_id: string
+  self_principal_adr: string
   members: ChatMember[]
   /** 已按 `seq` 升序：顺序是后端的口径（`store.list_messages`），前端不重排 */
   messages: ChatMessage[]
@@ -115,6 +116,12 @@ function text(value: unknown, field: string): string {
 function optionalText(value: unknown, field: string): string | undefined {
   if (value == null) return undefined
   return text(value, field)
+}
+
+function requiredAdr(value: unknown, field: string): string {
+  const adr = text(value, field).trim()
+  if (!adr) throw new Error(`${field} 不能为空`)
+  return adr
 }
 
 function bool(value: unknown, field: string): boolean {
@@ -142,11 +149,11 @@ function numberValue(value: unknown, field: string): number {
 
 function principal(value: unknown): ChatPrincipal {
   const raw = record(value, 'principal')
-  const id = text(raw.id, 'principal.id')
+  const principalAdr = text(raw.principal_adr, 'principal.principal_adr')
   return {
-    id,
-    // 标题在协议里可缺省：缺了就用 id 顶上（界面上不能出现没有名字的气泡）
-    title: optionalText(raw.title, 'principal.title') ?? id,
+    principal_adr: principalAdr,
+    // 标题在协议里可缺省：缺了就用完整地址顶上（界面上不能出现没有名字的气泡）
+    title: optionalText(raw.title, 'principal.title') ?? principalAdr,
     avatar_ref: optionalText(raw.avatar_ref, 'principal.avatar_ref'),
   }
 }
@@ -227,10 +234,13 @@ function message(value: unknown): ChatMessage {
 function room(value: unknown): ChatRoom {
   const raw = record(value, 'room')
   return {
-    id: text(raw.id, 'room.id'),
+    room_adr: text(raw.room_adr, 'room.room_adr'),
     title: text(raw.title, 'room.title'),
     created_at: timestamp(raw.created_at, 'room.created_at'),
-    created_by: text(raw.created_by, 'room.created_by'),
+    created_by_principal_adr: text(
+      raw.created_by_principal_adr,
+      'room.created_by_principal_adr',
+    ),
   }
 }
 
@@ -242,7 +252,7 @@ export function parseRoomWorkspace(input: unknown): ChatRoomWorkspace {
   const raw = record(inputOf(input), 'room workspace')
   return {
     room: room(raw.room),
-    self_id: raw.self_id == null ? '' : text(raw.self_id, 'self_id'),
+    self_principal_adr: requiredAdr(raw.self_principal_adr, 'self_principal_adr'),
     members: array(raw.members, 'members').map(member),
     messages: array(raw.messages, 'messages').map(message),
     // 候选缺省按空处理：老后端 / 降级时没有这一段，房间仍要打得开
@@ -252,7 +262,7 @@ export function parseRoomWorkspace(input: unknown): ChatRoomWorkspace {
   }
 }
 
-/** 展示名：`title` 缺省时退回 id（成员标题一般不缺，但协议里它是可缺的）。 */
+/** 展示名：`title` 缺省时退回完整地址（成员标题一般不缺，但协议里它是可缺的）。 */
 export function principalName(who: { principal: ChatPrincipal }): string {
-  return who.principal.title || who.principal.id
+  return who.principal.title || who.principal.principal_adr
 }

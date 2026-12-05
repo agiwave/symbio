@@ -24,7 +24,7 @@ function messageNode(partial: Partial<VdfsItem> = {}): VdfsItem {
     status: 'streaming',
     access: 'r',
     ext: 'message',
-    principal: { kind: 'agent', id: 'agent/main' },
+    principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
     type: 'text',
     seq: 7,
     ...partial,

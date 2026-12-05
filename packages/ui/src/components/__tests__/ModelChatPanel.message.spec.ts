@@ -99,7 +99,7 @@ const ComposerStub = defineComponent({
 import ModelChatPanel from '../ModelChatPanel.vue'
 import { useAgentsStore } from '@/stores/agents'
 
-const AID = 's1'
+const AID = '@vfs/agent/s1'
 const IMAGE_A: ContentPart = {
   type: 'image_url',
   image_url: { url: 'data:image/png;base64,AAAA', detail: 'high' },
@@ -121,7 +121,7 @@ function userMessage(content: ChatNode['content']): ChatNode {
     id: 'u1',
     seq: 1,
     type: 'body',
-    principal: { kind: PRINCIPAL_KIND_PERSON, id: PRINCIPAL_USER },
+    principal: { kind: PRINCIPAL_KIND_PERSON, principal_adr: PRINCIPAL_USER },
     content,
     timestamp: 1,
   }
@@ -133,7 +133,7 @@ function panel(message?: ChatNode): VueWrapper {
     chatStub().messageTree.value = [message]
   }
   w = mount(ModelChatPanel, {
-    props: { agentId: AID, agentAddr: `@vfs/agent/${AID}` },
+    props: { agentAdr: AID },
     attachTo: document.body,
     global: { stubs: { MessageNode: FakeMessageNode, ChatComposer: ComposerStub } },
   })
@@ -321,7 +321,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
       ...userMessage('旧问题'),
       id: 'old-tool',
       type: 'skeleton',
-      principal: { kind: 'agent', id: 'agent/main' },
+      principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
       status: 'failed',
       actions: ['retry'],
     })
@@ -330,7 +330,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
       ...userMessage(''),
       id: 'a1',
       parent_id: 'u1',
-      principal: { kind: 'agent', id: 'agent/main' },
+      principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
       status: 'failed',
       error: '当前轮模型失败',
     })
@@ -366,7 +366,7 @@ describe('ModelChatPanel 失败轮恢复', () => {
       ...userMessage(''),
       id: 'old-reply',
       parent_id: 'u1',
-      principal: { kind: 'agent', id: 'agent/main' },
+      principal: { kind: 'agent', principal_adr: "@vfs/agent/main" },
       status: 'failed',
       error: '旧支失败原因',
     })

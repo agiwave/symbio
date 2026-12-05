@@ -75,11 +75,11 @@ export interface InboxEntry {
  */
 export interface AgentInboxSink {
   /** 入队通知（带节点视图）⇒ 加一条 / 更新一条 */
-  applyInboxItem(agentId: string, entry: InboxEntry): void
+  applyInboxItem(agentAdr: string, entry: InboxEntry): void
   /** 出队通知（无载荷，回读确认已不在）⇒ 移除一条 */
-  removeInboxItem(agentId: string, itemId: string): void
+  removeInboxItem(agentAdr: string, itemId: string): void
   /** 重同步 / 打开会话时整份重列（权威清单替换本地） */
-  reloadInbox(agentId: string): void | Promise<void>
+  reloadInbox(agentAdr: string): void | Promise<void>
   /**
    * 本端已知的全部会话 id（可选）。resync 时与 `seenAgents` 取并集：断线期间
    * 从未收到入队帧的会话不在 seenAgents 里，仅按后者重列会永久漏掉它的气泡。

@@ -140,7 +140,7 @@ export function liveStatusPatchOf(
 /**
  * 从清单项回填会话级选择（mode / risk_level）。
  *
- * 与 agent_id / provider_id 不同，mode / risk_level 的 UI 状态在 store（不在组件 ref），
+ * 与 principal_adr / model_adr 不同，mode / risk_level 的 UI 状态在 store（不在组件 ref），
  * 故需在清单刷新 / 元数据补丁时回填，使切换会话或改写后下拉态一致。
  * 只回填**合法取值**：非法值不写，避免把脏数据搬进 UI 状态。
  */
@@ -156,8 +156,8 @@ export function modeRiskBackfillOf(items: AgentListItem[]): {
     // 校验走**契约层的词表**而不是此处手写的字面量枚举：`metadata` 是
     // `Record<string, any>`，后端回包没有类型兜底，枚举必须只有一处——
     // 否则「风险等级多一个取值」会在这里被静默丢弃（既不报错也不生效）。
-    if (AGENT_MODES.includes(m.mode)) modes[it.id] = m.mode
-    if (AGENT_RISK_LEVELS.includes(m.risk_level)) risks[it.id] = m.risk_level
+    if (AGENT_MODES.includes(m.mode)) modes[it.agent_adr] = m.mode
+    if (AGENT_RISK_LEVELS.includes(m.risk_level)) risks[it.agent_adr] = m.risk_level
   }
   return { modes, risks }
 }
@@ -174,7 +174,7 @@ export function mergeListWithLive(
   changedIds: ReadonlySet<string> = new Set(),
 ): AgentListItem[] {
   return items.map((it) => {
-    const live = changedIds.has(it.id) ? liveStatuses[it.id] : undefined
+    const live = changedIds.has(it.agent_adr) ? liveStatuses[it.agent_adr] : undefined
     return live ? { ...it, status: live.status } : it
   })
 }

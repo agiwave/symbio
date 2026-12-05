@@ -15,9 +15,9 @@
     <aside class="participants" aria-label="参与角色">
       <h4>参与角色</h4>
       <p v-if="!participants.length" class="empty">暂无</p>
-      <div v-for="principal in participants" :key="principal.id" class="participant">
-        <strong>{{ principal.title || principal.id }}</strong>
-        <small>{{ principal.id }}</small>
+      <div v-for="principal in participants" :key="principal.principal_adr" class="participant">
+        <strong>{{ principal.title || principal.principal_adr }}</strong>
+        <small>{{ principal.principal_adr }}</small>
       </div>
     </aside>
   </div>
@@ -54,12 +54,12 @@ let release: (() => void) | undefined
 
 const participants = computed(() => {
   const unique = new Map<string, Principal>()
-  for (const principal of principalIds.value) {
-    unique.set(principal.id, principal)
+  for (const principal of principalAdrs.value) {
+    unique.set(principal.principal_adr, principal)
   }
   return [...unique.values()]
 })
-const principalIds = ref<Principal[]>([])
+const principalAdrs = ref<Principal[]>([])
 
 async function load() {
   const response = await listVdfs(READBACK_REASON.VDFS_BROWSER, props.node.path)
@@ -67,7 +67,7 @@ async function load() {
   const items = response.items.filter((item) => isMessageExt(item.ext))
   const loaded = await Promise.all(items.map(async (item): Promise<StreamMessage> => {
     const content = await readVdfs(READBACK_REASON.VDFS_BROWSER, item.path)
-    const principal = item.principal as Principal | string | undefined
+    const principal = item.principal as Principal | undefined
     const role = roleOfPrincipal(principal) ?? 'unknown'
     const kind = nodeKindOf(String(item.type ?? 'body'))
     return {
@@ -82,7 +82,7 @@ async function load() {
   }))
   if (stopped) return
   messages.value = loaded
-  principalIds.value = items.map((item) => item.principal as Principal).filter((item) => item && typeof item.id === 'string')
+  principalAdrs.value = items.map((item) => item.principal as Principal).filter((item) => item && typeof item.principal_adr === 'string')
 }
 
 function refresh() {

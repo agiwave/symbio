@@ -104,7 +104,7 @@ const shownBody = computed(() =>
  * `attributes.role`，由这里在读边界兜底（判据仍走契约层的 `roleOfPrincipal`）。
  */
 const roleKey = computed(() => {
-  const fromPrincipal = roleOfPrincipal(props.node.principal as Principal | string | undefined)
+  const fromPrincipal = roleOfPrincipal(props.node.principal as Principal | undefined)
   if (fromPrincipal) return fromPrincipal
   return typeof props.node.role === 'string' ? props.node.role : 'unknown'
 })

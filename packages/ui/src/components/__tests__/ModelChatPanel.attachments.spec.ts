@@ -76,7 +76,7 @@ vi.mock('../chat/ChatOptionBar.vue', async () => {
   return {
     default: defineComponent({
       name: 'ChatOptionBarStub',
-      props: { agentId: String, definition: Object, values: Object, scope: Object },
+      props: { agentAdr: String, definition: Object, values: Object, scope: Object },
       setup: (_props, { expose }) => {
         expose({ getDraftMetadata: () => ({}) })
         return () => h('div')
@@ -125,9 +125,9 @@ function chatStub(): ChatStub {
   return hoisted.chat
 }
 
-function panel(agentId = 's1'): VueWrapper {
+function panel(agentName = 's1'): VueWrapper {
   w = mount(ModelChatPanel, {
-    props: { agentId, agentAddr: `@vfs/agent/${agentId}` },
+    props: { agentAdr: `@vfs/agent/${agentName}` },
     attachTo: document.body,
   })
   return w
@@ -277,7 +277,7 @@ describe('ModelChatPanel 附件生命周期', () => {
       thumbnailUrl: 'blob:pending',
     }
     vi.spyOn(store, 'consumePendingFirstMessage').mockReturnValue({
-      id: 's1',
+      agentAdr: '@vfs/agent/s1',
       text: '',
       images: [pending],
     })

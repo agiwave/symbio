@@ -118,7 +118,7 @@
             >邀请成员</button>
           </div>
           <!-- 自己发的一律靠右、别人靠左（与所有聊天产品同一个约定）：判据只有
-               节点给出的 `self_id`，不按名字猜、也不假设「第一个成员是我」。 -->
+               节点给出的 `self_principal_adr`，不按名字猜、也不假设「第一个成员是我」。 -->
           <article
             v-for="message in messages"
             :key="message.id"
@@ -182,7 +182,7 @@
         <div v-if="!readOnly" class="composer">
           <!-- 发言的**指向信息**（引用哪条 / @ 谁）与正文分开：它们是消息的
                寻址字段，不是让用户手打 `@名字` 再靠文本解析的约定。 -->
-          <div v-if="quoteTarget || mentionedIds.length || mentionPickerOpen" class="composer-context">
+          <div v-if="quoteTarget || mentionedAdrs.length || mentionPickerOpen" class="composer-context">
             <div v-if="quoteTarget" class="context-line">
               <span class="context-label">引用</span>
               <span class="context-text">{{ quoteDraftPreview }}</span>
@@ -195,24 +195,24 @@
                 type="button"
                 @click="mentionPickerOpen = !mentionPickerOpen"
               >@ 提及</button>
-              <span v-for="member in mentionedMembers" :key="member.principal.id" class="mention-chip">
+              <span v-for="member in mentionedMembers" :key="member.principal.principal_adr" class="mention-chip">
                 {{ principalName(member) }}
                 <button
                   class="mention-remove"
                   type="button"
                   :title="`取消提及 ${principalName(member)}`"
-                  @click="toggleMention(member.principal.id)"
+                  @click="toggleMention(member.principal.principal_adr)"
                 >×</button>
               </span>
               <div v-if="mentionPickerOpen" class="mention-picker">
                 <p v-if="!mentionCandidates.length" class="mention-empty">没有可提及的其他成员</p>
                 <button
                   v-for="member in mentionCandidates"
-                  :key="member.principal.id"
+                  :key="member.principal.principal_adr"
                   class="mention-option"
-                  :class="{ 'is-picked': mentionedIds.includes(member.principal.id) }"
+                  :class="{ 'is-picked': mentionedAdrs.includes(member.principal.principal_adr) }"
                   type="button"
-                  @click="toggleMention(member.principal.id)"
+                  @click="toggleMention(member.principal.principal_adr)"
                 >{{ principalName(member) }}</button>
               </div>
             </div>
@@ -244,7 +244,7 @@
           <div v-if="activeMembers.length" class="member-activity" aria-live="polite">
             <span
               v-for="member in activeMembers"
-              :key="member.principal.id"
+              :key="member.principal.principal_adr"
               class="activity-item"
               :class="{ 'is-error': member.progress?.status === 'error' }"
             >
@@ -276,7 +276,7 @@
         <p v-if="loadError" class="drawer-error">{{ loadError }}</p>
         <p v-else-if="loading && !workspace" class="drawer-loading">正在读取成员…</p>
         <template v-else>
-          <div v-for="member in members" :key="member.principal.id" class="member">
+          <div v-for="member in members" :key="member.principal.principal_adr" class="member">
             <div class="member-head">
               <ChatAvatar :title="principalName(member)" :avatar-ref="member.principal.avatar_ref" />
               <div class="member-copy">
@@ -292,7 +292,7 @@
               <button
                 v-if="member.removable && !readOnly"
                 class="drawer-btn danger"
-                :disabled="memberBusy === member.principal.id"
+                :disabled="memberBusy === member.principal.principal_adr"
                 @click="askLeave(member)"
               >退出</button>
             </div>
@@ -300,7 +300,7 @@
 
           <template v-if="joinable.length">
             <h3 class="join-heading">可加入</h3>
-            <div v-for="candidate in joinable" :key="candidate.principal.id" class="member">
+            <div v-for="candidate in joinable" :key="candidate.principal.principal_adr" class="member">
               <div class="member-head">
                 <ChatAvatar :title="principalName(candidate)" :avatar-ref="candidate.principal.avatar_ref" />
                 <div class="member-copy">
@@ -310,7 +310,7 @@
                 <button
                   v-if="!readOnly"
                   class="drawer-btn"
-                  :disabled="memberBusy === candidate.principal.id"
+                  :disabled="memberBusy === candidate.principal.principal_adr"
                   @click="join(candidate)"
                 >加入</button>
               </div>
@@ -397,8 +397,8 @@ const memberBusy = ref<string | null>(null)
 const pendingLeave = ref<ChatMember | null>(null)
 /** 这次发言引用哪条消息（对象是消息，不是「回复给谁」） */
 const quoteTarget = ref<ChatMessage | null>(null)
-/** 这次发言 @ 谁（主体 id；后端据此唤醒对应智能体） */
-const mentionedIds = ref<string[]>([])
+/** 这次发言 @ 谁（完整主体地址；后端据此唤醒对应智能体） */
+const mentionedAdrs = ref<string[]>([])
 const mentionPickerOpen = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const inputRef = ref<{ resetHeight: () => void } | null>(null)
@@ -408,10 +408,10 @@ const inputRef = ref<{ resetHeight: () => void } | null>(null)
 const messages = computed(() => workspace.value?.messages ?? [])
 const members = computed(() => workspace.value?.members ?? [])
 const title = computed(() => workspace.value?.room.title || props.node.title || props.node.name)
-/** 这条消息是不是「我」发的（判据来自后端载荷的 `self_id`） */
-function isSelf(message: { principal: { id: string } }): boolean {
-  const me = workspace.value?.self_id
-  return Boolean(me) && message.principal.id === me
+/** 这条消息是不是「我」发的（判据来自后端载荷的 `self_principal_adr`） */
+function isSelf(message: { principal: { principal_adr: string } }): boolean {
+  const me = workspace.value?.self_principal_adr
+  return Boolean(me) && message.principal.principal_adr === me
 }
 
 /** 一条消息的单行摘要（引用条与引用草稿共用同一口径）。 */
@@ -430,13 +430,13 @@ const quoteDraftPreview = computed(() =>
   quoteTarget.value ? messagePreview(quoteTarget.value) : '',
 )
 
-/** 可 @ 的人 = 除我自己以外的成员；不在正文里解析 `@名字`，只提交主体 id。 */
+/** 可 @ 的人 = 除我自己以外的成员；不在正文里解析 `@名字`，只提交主体地址。 */
 const mentionCandidates = computed(() =>
-  members.value.filter((member) => member.principal.id !== workspace.value?.self_id),
+  members.value.filter((member) => member.principal.principal_adr !== workspace.value?.self_principal_adr),
 )
 const mentionedMembers = computed(() =>
-  mentionedIds.value
-    .map((id) => members.value.find((member) => member.principal.id === id))
+  mentionedAdrs.value
+    .map((adr) => members.value.find((member) => member.principal.principal_adr === adr))
     .filter((member): member is ChatMember => Boolean(member)),
 )
 
@@ -459,10 +459,10 @@ function startQuote(message: ChatMessage): void {
   quoteTarget.value = message
 }
 
-function toggleMention(id: string): void {
-  mentionedIds.value = mentionedIds.value.includes(id)
-    ? mentionedIds.value.filter((item) => item !== id)
-    : [...mentionedIds.value, id]
+function toggleMention(adr: string): void {
+  mentionedAdrs.value = mentionedAdrs.value.includes(adr)
+    ? mentionedAdrs.value.filter((item) => item !== adr)
+    : [...mentionedAdrs.value, adr]
 }
 
 /// 活动条只放一行短状态：模型进展正文可能很长（甚至是一段推理），
@@ -480,10 +480,10 @@ function scrollToMessage(id?: string): void {
   target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
 }
 
-/** 被 @ 的成员展示名；成员已退出时退回主体 id。 */
-function mentionName(id: string): string {
-  const member = members.value.find((item) => item.principal.id === id)
-  return member ? principalName(member) : id
+/** 被 @ 的成员展示名；成员已退出时退回完整主体地址。 */
+function mentionName(adr: string): string {
+  const member = members.value.find((item) => item.principal.principal_adr === adr)
+  return member ? principalName(member) : adr
 }
 const busyFlags = computed(() => props.actions.map((a) => a.id === props.busyActionId))
 
@@ -596,7 +596,7 @@ watch(
     loadError.value = ''
     // 引用 / @ 都属于「这一间房、这一刻」的草稿：换房不能把它们带过去。
     quoteTarget.value = null
-    mentionedIds.value = []
+    mentionedAdrs.value = []
     mentionPickerOpen.value = false
     unsubscribe?.()
     unsubscribe = path
@@ -628,8 +628,8 @@ watch(messages, (list) => {
   }
 })
 watch(members, (list) => {
-  mentionedIds.value = mentionedIds.value.filter((id) =>
-    list.some((member) => member.principal.id === id),
+  mentionedAdrs.value = mentionedAdrs.value.filter((adr) =>
+    list.some((member) => member.principal.principal_adr === adr),
   )
 })
 
@@ -656,12 +656,12 @@ async function send(): Promise<void> {
         name: image.fileName,
       })),
       ...(quoteTarget.value ? { quote: quoteTarget.value.id } : {}),
-      ...(mentionedIds.value.length ? { mentions: [...mentionedIds.value] } : {}),
+      ...(mentionedAdrs.value.length ? { mentions: [...mentionedAdrs.value] } : {}),
     })
     draft.value = ''
     attachedImages.value = []
     quoteTarget.value = null
-    mentionedIds.value = []
+    mentionedAdrs.value = []
     mentionPickerOpen.value = false
     inputRef.value?.resetHeight()
     await load()
@@ -675,9 +675,9 @@ async function send(): Promise<void> {
 
 async function join(candidate: ChatParticipant): Promise<void> {
   if (memberBusy.value) return
-  memberBusy.value = candidate.principal.id
+  memberBusy.value = candidate.principal.principal_adr
   try {
-    await joinRoom(roomPath.value, candidate.principal.id)
+    await joinRoom(roomPath.value, candidate.principal.principal_adr)
     await load()
   } catch (error) {
     showToast('error', errorText(error))
@@ -693,9 +693,9 @@ function askLeave(member: ChatMember): void {
 async function confirmLeave(): Promise<void> {
   const member = pendingLeave.value
   if (!member || memberBusy.value) return
-  memberBusy.value = member.principal.id
+  memberBusy.value = member.principal.principal_adr
   try {
-    await leaveRoom(roomPath.value, member.principal.id)
+    await leaveRoom(roomPath.value, member.principal.principal_adr)
     pendingLeave.value = null
     await load()
   } catch (error) {

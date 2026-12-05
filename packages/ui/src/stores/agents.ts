@@ -3,9 +3,9 @@
  *
  * ## 多会话缩略窗口架构
  *
- * - 每个 agent 都有独立的状态空间（`agentMessages[id]` / `agentStatuses[id]`）
+ * - 每个 agent 都有独立的状态空间（`agentMessages[agentAdr]` / `agentStatuses[agentAdr]`）
  * - 左侧列表项 = 缩略卡片：实时显示"最后一条消息预览 + 状态点"
- * - 中间主区 = 详细窗口：单一 activeId 详细渲染（与现有行为一致）
+ * - 中间主区 = 详细窗口：单一 activeAdr 详细渲染（与现有行为一致）
  * - 所有数据（历史 + 流式）都写入 store，组件**只读** — 消除切换赛跑
  *
  * ## 状态来自节点，也来自**一条**通道
@@ -28,21 +28,16 @@
  * - `agentSpace`   : 当前空间的**会话挂载目录**（根空间 `<根>/agent`；
  *                      子智能体空间 `<根>/subagent/<id>/agent`）——「会话住在哪个
  *                      空间」是地址的一部分，清单 / 新建 / 发送都按它寻址
- * - `agentMounts`  : 会话 id → 它所在的挂载目录（按 id 反查空间，供叶子操作用）
- * - `activeId`       : 当前"详细窗口"展示的会话（**地址末段**；地址见 `activeAddr`）
- * - `activeAddr`     : 当前会话的完整地址 = `<挂载目录>/<id>`（输入 / 读取的落点）
- * - `agentMessages`: 实时 messages map，key 是 agentId，value 是 `{msgId: ChatNode}`
+ * - `activeAdr`      : 当前详细窗口会话的完整 VDFS 地址，也是本地状态字典键
+ * - `agentMessages`: 实时 messages map，key 是 agentAdr，value 是 `{msgId: ChatNode}`
  *                      写入：`agentTranscriptSync`（VDFS 变更消费端）与 loadMessages
  *                      读取：ModelChatPanel（详细）
- * - `agentStatuses`: 实时状态，key 是 agentId
+ * - `agentStatuses`: 实时状态，key 是 agentAdr
  *                      写入：`applyAgentState`（节点视图帧）/ send 的乐观置位
  *                      读取：会话列表项状态展示（`<根>/agent` 实例）
  *
- * **键为什么仍是 `aid` 而不是地址**：会话 id 由后端生成为短 guid
- * （`plugin/vdfs_provider.rs::new_agent_id`），跨空间全局唯一——于是「同一个
- * 会话」在 store 里只有一份状态，而「它在哪个空间」作为**寻址信息**单独记在
- * `agentMounts` 上。把键换成地址不会多解决任何问题，只会让每个消费方都要先
- * 解析一次地址才能查表。
+ * **键统一为完整 `agent_adr`**：不同空间可能有同名会话，地址是唯一身份。
+ * UI 不截取末段生成短键，也不凭裸 id 反查挂载目录；资源操作直接使用完整地址。
  */
 
 import { defineStore } from 'pinia'
@@ -58,7 +53,7 @@ import {
   type AgentListItem,
   type AgentMetadata
 } from '@/services/agent'
-import { writeVdfs, runVdfsAction, listVdfs } from '@/services/vdfs'
+import { writeVdfs, runVdfsAction } from '@/services/vdfs'
 // 档位序取自契约层（`AGENT_RISK_LEVELS` 的顺序即「从松到严」）——本 store
 // 只做比较，不重新声明档位。
 import { riskRankOf } from '@/schemas/agent_meta'
@@ -66,19 +61,15 @@ import {
   VDFS_ACTION_ABORT,
   chimeKindOfOutcome,
   isWorkingStatus,
-  parseVdfsAgentAddr,
   agentRuntimeOf,
-  vdfsInboxAddr,
-  vdfsAgentAddr,
   type VdfsItem,
   type VdfsNode,
 } from '@/schemas/vdfs'
 import { setLastWorkdir, getLastWorkdir } from '@/services/plugin'
 import { useAgentUiStateStore } from './agentUiState'
 import { publishVdfsChangedLocal } from '@/services/eventBus'
-import { ensureAgentMountDir, ensureAgentScheme } from '@/services/vdfsScheme'
+import { ensureAgentMountDir } from '@/services/vdfsScheme'
 import { playCompletionChime } from '@/services/completionChime'
-import { READBACK_REASON } from '@/services/readback'
 import { logger } from '@/utils/logger'
 import { useToast } from '@/composables/useToast'
 import {
@@ -136,10 +127,11 @@ export const useAgentsStore = defineStore('agents', () => {
   const inboxLiveRevisions = new Map<string, number>()
   const inboxLoadSequences = new Map<string, number>()
   const inboxRemovedIds = new Map<string, Set<string>>()
-  function touchAgentState(id: string): void {
-    agentStateRevisions.set(id, (agentStateRevisions.get(id) ?? 0) + 1)
+  function touchAgentState(agentAdr: string): void {
+    agentStateRevisions.set(agentAdr, (agentStateRevisions.get(agentAdr) ?? 0) + 1)
   }
-  const activeId = ref<string | null>(null)
+  /** 当前会话的完整地址；它同时是所有会话状态字典的唯一键。 */
+  const activeAdr = ref<string | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -154,16 +146,6 @@ export const useAgentsStore = defineStore('agents', () => {
   // 进入一个会话挂载目录（`setAgentSpace`，由工作台按当前目录声明）。
   /** 当前空间的会话挂载目录；空串 = 还没解析（一律回退默认挂载目录） */
   const agentSpace = ref<string>('')
-  /**
-   * 会话 id → 它所在的挂载目录。
-   *
-   * 为什么要按 id 反查而不是只用 `agentSpace`：`list` 是**异步**收敛的，
-   * 切换空间期间旧条目仍在表里，而叶子操作（读 / 删 / 改 / 清空）可能正落在那
-   * 一条上。反查表让「这个会话属于哪个空间」成为一个**已确定的事实**，而不是
-   * 一个「现在正好在哪个空间」的猜测。
-   */
-  const agentMounts = ref<Record<string, string>>({})
-
   /**
    * **不在本空间清单里**的会话的节点自述（id → 清单项）。
    *
@@ -180,31 +162,6 @@ export const useAgentsStore = defineStore('agents', () => {
   const offListAgents = ref<Record<string, AgentListItem>>({})
 
   /**
-   * 某会话的挂载目录（叶子操作的寻址依据）。
-   *
-   * 反查不到时回退 `agentSpace`——那是「用户此刻所在的空间」，比恒回退根空间
-   * 更接近事实（子空间里的会话地址就该是子空间的）。`undefined` 交给
-   * `services/agent` 回退默认挂载目录。
-   */
-  function mountDirOf(id: string): string | undefined {
-    return agentMounts.value[id] || agentSpace.value || undefined
-  }
-
-  /** 记住一批会话所在的挂载目录（清单刷新 / 新建时调用） */
-  function rememberMounts(ids: string[], mountDir: string): void {
-    if (!mountDir || ids.length === 0) return
-    const next = { ...agentMounts.value }
-    let changed = false
-    for (const id of ids) {
-      if (next[id] !== mountDir) {
-        next[id] = mountDir
-        changed = true
-      }
-    }
-    if (changed) agentMounts.value = next
-  }
-
-  /**
    * 声明「当前空间」= 这个会话挂载目录（幂等）。
    *
    * 由工作台在**当前目录自身声明可新建 `ext = agent`** 时调用——判据与
@@ -218,7 +175,7 @@ export const useAgentsStore = defineStore('agents', () => {
     if (!mountDir || mountDir === agentSpace.value) return
     agentSpace.value = mountDir
     list.value = []
-    activeId.value = null
+    activeAdr.value = null
     void refreshList()
   }
 
@@ -252,27 +209,27 @@ export const useAgentsStore = defineStore('agents', () => {
    * 的 `handleSend`）在消息发出后才 revoke。提前 revoke 会让预览图变成裂图。
    */
   interface PendingFirstMessage {
-    /** 队列项属于哪个会话（= 刚创建出来的会话 id） */
-    id: string
+    /** 队列项属于哪个会话（= 新建写回执的完整 adr） */
+    agentAdr: string
     text: string
     images?: ImageAttachment[]
   }
 
   const pendingFirstMessage = ref<PendingFirstMessage | null>(null)
 
-  /** 取出属于 agentId 的排队首条消息（取出即清除；不匹配返回 null） */
-  function consumePendingFirstMessage(agentId: string): PendingFirstMessage | null {
+  /** 取出属于 agentAdr 的排队首条消息（取出即清除；不匹配返回 null） */
+  function consumePendingFirstMessage(agentAdr: string): PendingFirstMessage | null {
     const p = pendingFirstMessage.value
-    if (!p || p.id !== agentId) return null
+    if (!p || p.agentAdr !== agentAdr) return null
     pendingFirstMessage.value = null
     return p
   }
 
-  // 会话运行模式（auto / interactive），按 agentId 记忆，切换会话不丢
-  // 与 agent_id/provider_id/risk_level 同级别：持久化到 agent.metadata.mode
+  // 会话运行模式（auto / interactive），按 agentAdr 记忆，切换会话不丢
+  // 与 principal_adr/model_adr/risk_level 同级别：持久化到 agent.metadata.mode
   const agentModes = ref<Record<string, AgentMode>>({})
-  // 会话执行风险等级（low / medium / high），按 agentId 记忆，切换会话不丢
-  // 与 agent_id/provider_id/mode 同级别：持久化到 agent.metadata.risk_level
+  // 会话执行风险等级（low / medium / high），按 agentAdr 记忆，切换会话不丢
+  // 与 principal_adr/model_adr/mode 同级别：持久化到 agent.metadata.risk_level
   const agentRiskLevels = ref<Record<string, AgentRiskLevel>>({})
 
   // ── 多会话实时状态 ──
@@ -335,21 +292,21 @@ export const useAgentsStore = defineStore('agents', () => {
    * 或返回一份新的（返回 `undefined` 表示已在原地改完）。
    */
   function updateMessages(
-    agentId: string,
+    agentAdr: string,
     mutate: (cur: Record<string, ChatNode>) => Record<string, ChatNode> | void,
   ): void {
-    if (!agentId) return
+    if (!agentAdr) return
     const next = { ...agentMessages.value }
-    const cur = { ...(next[agentId] || {}) }
-    next[agentId] = mutate(cur) ?? cur
+    const cur = { ...(next[agentAdr] || {}) }
+    next[agentAdr] = mutate(cur) ?? cur
     commitMessages(next)
   }
 
 
   /** 当前主 API：返回 messages 数组形式（按 seq 排序；缺失 seq 时回退 timestamp）。
    *  转写树由调用方按 `parent_id` 组装；本函数只做「字典 → 有序列表」这一次投影。 */
-  function getAgentMessages(id: string): ChatNode[] {
-    return sortTranscript(Object.values(agentMessages.value[id] || {}))
+  function getAgentMessages(agentAdr: string): ChatNode[] {
+    return sortTranscript(Object.values(agentMessages.value[agentAdr] || {}))
   }
 
 
@@ -388,15 +345,15 @@ export const useAgentsStore = defineStore('agents', () => {
    *    **已存在的节点保留原序号**——否则任何一次"不带 seq 的更新"（状态迁移 /
    *    压缩后重发）都会把消息顶到列表末尾。
    */
-  function markTranscriptMutations(agentId: string, messageIds: string[]): void {
+  function markTranscriptMutations(agentAdr: string, messageIds: string[]): void {
     if (messageIds.length === 0) return
-    const mutations = transcriptMutations.get(agentId) ?? new Map<string, number>()
+    const mutations = transcriptMutations.get(agentAdr) ?? new Map<string, number>()
     for (const id of messageIds) mutations.set(id, ++transcriptMutationClock)
-    transcriptMutations.set(agentId, mutations)
+    transcriptMutations.set(agentAdr, mutations)
   }
 
-  function applyTranscriptMessages(agentId: string, messages: ChatNode[]): void {
-    if (!agentId || messages.length === 0) return
+  function applyTranscriptMessages(agentAdr: string, messages: ChatNode[]): void {
+    if (!agentAdr || messages.length === 0) return
 
     // 先剔除必然无副作用的帧（协议违例）；全被剔除时不提交，
     // 免得为一批错误帧白拷贝整份字典、白推一次版本号。
@@ -414,19 +371,19 @@ export const useAgentsStore = defineStore('agents', () => {
     }
     if (effective.length === 0) return
     // 写入代际也记录幂等删除：本地尚无该 id 的 removed 仍必须作废在飞旧快照。
-    markTranscriptMutations(agentId, effective.map((message) => message.id))
+    markTranscriptMutations(agentAdr, effective.map((message) => message.id))
 
     // 全是空操作时不提交：`updateMessages` 会白拷贝整份字典并推一次版本号，
     // 而「删除一个本地不存在的节点」正是幂等收口的常见路径（截断删除会连带
     // 发出一串这样的帧）。判据逐帧独立，故 [新建 X, 删除 X] 这种同批组合仍会提交。
-    const cur0 = agentMessages.value[agentId]
+    const cur0 = agentMessages.value[agentAdr]
     const actionable = effective.some(
       (m) => m.status !== NODE_STATUS_REMOVED || Boolean(cur0?.[m.id]),
     )
     if (!actionable) return
 
     let lastMerged: ChatNode | null = null
-    updateMessages(agentId, (cur) => {
+    updateMessages(agentAdr, (cur) => {
       for (const message of effective) {
         // 删除：`status = removed` ⇒ 就地移除该节点（协议里没有 remove 操作）。
         // 不存在时静默跳过——幂等收口的常见路径，不值得为它推一次版本号。
@@ -476,18 +433,18 @@ export const useAgentsStore = defineStore('agents', () => {
           node.content = message.content
         }
         // 顺序锚点：帧未带权威号 ⇒ 新节点按本地游标接在末尾（已存在者保留原号）。
-        if (typeof node.seq !== 'number') node.seq = nextSeq(agentId)
+        if (typeof node.seq !== 'number') node.seq = nextSeq(agentAdr)
 
         cur[message.id] = node
         lastMerged = node
-        if (typeof node.seq === 'number') raiseSeqFloor(agentId, node.seq)
+        if (typeof node.seq === 'number') raiseSeqFloor(agentAdr, node.seq)
       }
     })
 
     // 同步 status.last_preview（取合并后的 assistant 文本；取不到则不动）
     const preview = lastMerged ? previewOf(lastMerged) : null
     // 走统一变更通道：`last_event_at` 由它推进，写入方不手动维护（与其它写点同口径）
-    if (preview !== null) putStatus(agentId, { last_preview: preview })
+    if (preview !== null) putStatus(agentAdr, { last_preview: preview })
   }
 
   /**
@@ -496,8 +453,8 @@ export const useAgentsStore = defineStore('agents', () => {
    * 保留它是因为相当多调用点是单帧语义（乐观回显、编辑回写），
    * 让它们不必自己包数组。落地实现只有 `applyTranscriptMessages` 一处。
    */
-  function applyTranscriptMessage(agentId: string, message: ChatNode): void {
-    applyTranscriptMessages(agentId, [message])
+  function applyTranscriptMessage(agentAdr: string, message: ChatNode): void {
+    applyTranscriptMessages(agentAdr, [message])
   }
 
   /**
@@ -507,8 +464,8 @@ export const useAgentsStore = defineStore('agents', () => {
    * **零回读**直接追加（流式热路径）；id 未知 ⇒ 先落增量再回读身份。
    * 放在 store 是因为「本地有没有」只有这里有——它就是那张消息字典本身。
    */
-  function hasMessage(agentId: string, messageId: string): boolean {
-    return Boolean(messageId && agentMessages.value[agentId]?.[messageId])
+  function hasMessage(agentAdr: string, messageId: string): boolean {
+    return Boolean(messageId && agentMessages.value[agentAdr]?.[messageId])
   }
 
   /**
@@ -518,16 +475,16 @@ export const useAgentsStore = defineStore('agents', () => {
    * 收到更小的（压缩把序号挪到被压内容的槽位上）则**不动**——那正是"游标在前、
    * 后端序号在后"的正常情形，压回去只会让后续本地消息撞号。
    */
-  function raiseSeqFloor(agentId: string, seq: number) {
-    const cur = agentSeq.value[agentId] ?? 0
+  function raiseSeqFloor(agentAdr: string, seq: number) {
+    const cur = agentSeq.value[agentAdr] ?? 0
     if (seq <= cur) return
-    agentSeq.value = { ...agentSeq.value, [agentId]: seq }
+    agentSeq.value = { ...agentSeq.value, [agentAdr]: seq }
   }
 
-  function nextSeq(agentId: string): number {
-    const cur = agentSeq.value[agentId] ?? 0
+  function nextSeq(agentAdr: string): number {
+    const cur = agentSeq.value[agentAdr] ?? 0
     const n = cur + 1
-    agentSeq.value = { ...agentSeq.value, [agentId]: n }
+    agentSeq.value = { ...agentSeq.value, [agentAdr]: n }
     return n
   }
 
@@ -535,21 +492,21 @@ export const useAgentsStore = defineStore('agents', () => {
 
 
   /** 清空某个 agent 的实时状态（删除时调用） */
-  function dropAgentState(agentId: string) {
-    transcriptMutations.delete(agentId)
-    transcriptLoadSequences.set(agentId, (transcriptLoadSequences.get(agentId) ?? 0) + 1)
+  function dropAgentState(agentAdr: string) {
+    transcriptMutations.delete(agentAdr)
+    transcriptLoadSequences.set(agentAdr, (transcriptLoadSequences.get(agentAdr) ?? 0) + 1)
     const mnext = { ...agentMessages.value }
-    delete mnext[agentId]
+    delete mnext[agentAdr]
     commitMessages(mnext)
     const snext = { ...agentStatuses.value }
-    delete snext[agentId]
+    delete snext[agentAdr]
     commitStatuses(snext)
     const inext = { ...inboxItems.value }
-    delete inext[agentId]
+    delete inext[agentAdr]
     inboxItems.value = inext
     // 惰性重取账本同批清偿：会话没了，它的「已释放骨架」条目永远等不到展开——
     // 留着只会在同 id 复用时把新骨架误判成已释放。
-    useReleasedSkeletonsStore().forgetAgent(agentId)
+    useReleasedSkeletonsStore().forgetAgent(agentAdr)
   }
 
   /**
@@ -567,28 +524,28 @@ export const useAgentsStore = defineStore('agents', () => {
    * 会话被截断 / 删除后那些条目永远不会再被展开，留着只会让账本单调增长，
    * 并在同 id 复用时把新骨架误判成「已释放」。
    */
-  function hydrateFromHistory(agentId: string, messages: ChatNode[]) {
+  function hydrateFromHistory(agentAdr: string, messages: ChatNode[]) {
     const { map, waitingApproval, lastSeq } = hydrateTranscript(
       messages,
-      agentMessages.value[agentId] || {},
+      agentMessages.value[agentAdr] || {},
     )
     const released = useReleasedSkeletonsStore()
-    const byMid = released.ledger[agentId]
+    const byMid = released.ledger[agentAdr]
     if (byMid) {
       const values = Object.values(map)
       for (const mid of Object.keys(byMid)) {
         if (map[mid] == null) {
           // 骨架自身已不在（被截断 / 换过 id）⇒ 清偿该条目
-          released.forget(agentId, mid)
+          released.forget(agentAdr, mid)
           continue
         }
         for (const n of subtreeOf(values, mid, 'all')) delete map[n.id]
       }
     }
 
-    commitMessages({ ...agentMessages.value, [agentId]: map })
+    commitMessages({ ...agentMessages.value, [agentAdr]: map })
     // 续接游标取"已分配 seq 的最大值"，保证下一轮 nextSeq 严格递增。
-    agentSeq.value = { ...agentSeq.value, [agentId]: lastSeq }
+    agentSeq.value = { ...agentSeq.value, [agentAdr]: lastSeq }
 
     // 只还原"等待审批"（它由转写派生，是**消息**节点的属性）。
     // 「上一轮失败」不在此还原：它是**会话节点**的状态（`status == 'failed'`），
@@ -596,17 +553,17 @@ export const useAgentsStore = defineStore('agents', () => {
     // 且与节点状态可能不一致（历史里有失败骨架 ≠ 会话当前处于失败态）。
     // 缺省状态由通道给（`last_event_at` = 当前时刻）——历史里没有状态条目时，
     // 若写成 0 会被 `getAgentStaleReason` 立刻判成「状态已过期」。
-    updateStatus(agentId, (cur) => ({ ...cur, is_waiting_approval: waitingApproval }))
+    updateStatus(agentAdr, (cur) => ({ ...cur, is_waiting_approval: waitingApproval }))
   }
 
   /** 读取会话运行模式（默认 interactive） */
-  function getAgentMode(id: string): AgentMode {
-    return agentModes.value[id] || 'interactive'
+  function getAgentMode(agentAdr: string): AgentMode {
+    return agentModes.value[agentAdr] || 'interactive'
   }
 
   /** 读取会话执行风险等级（默认 medium） */
-  function getAgentRiskLevel(id: string): AgentRiskLevel {
-    return agentRiskLevels.value[id] || 'medium'
+  function getAgentRiskLevel(agentAdr: string): AgentRiskLevel {
+    return agentRiskLevels.value[agentAdr] || 'medium'
   }
 
   /**
@@ -637,8 +594,8 @@ export const useAgentsStore = defineStore('agents', () => {
    * 为什么不能省掉它、只等后端事件：`agentNodeSync` 对 `updated` 是**防抖重拉
    * 清单**（800ms），让按钮上的当前值等一个往返才更新是可见的迟钝。
    */
-  function applyAgentMetadataPatch(id: string, patch: Record<string, unknown>) {
-    const idx = list.value.findIndex((s) => s.id === id)
+  function applyAgentMetadataPatch(agentAdr: string, patch: Record<string, unknown>) {
+    const idx = list.value.findIndex((s) => s.agent_adr === agentAdr)
     if (idx < 0) return
     const cur = list.value[idx]
     const metadata = { ...(cur.metadata || {}), ...patch } as AgentMetadata
@@ -672,11 +629,11 @@ export const useAgentsStore = defineStore('agents', () => {
    * 用户下次操作（或重启）才暴露。写失败直接抛出，由调用方决定怎么提示。
    */
   async function patchAgentMetadata(
-    id: string,
+    agentAdr: string,
     patch: Record<string, unknown>
   ): Promise<void> {
-    await updateAgent(id, patch as AgentMetadata)
-    applyAgentMetadataPatch(id, patch)
+    await updateAgent(agentAdr, patch as AgentMetadata)
+    applyAgentMetadataPatch(agentAdr, patch)
   }
 
   /**
@@ -701,46 +658,32 @@ export const useAgentsStore = defineStore('agents', () => {
    * 的 metadata 写会广播一次资源变更，让会话清单白重拉一遍。
    */
   async function raiseAgentRiskLevel(
-    id: string,
+    agentAdr: string,
     level: AgentRiskLevel
   ): Promise<AgentRiskLevel> {
-    const cur = getAgentRiskLevel(id)
+    const cur = getAgentRiskLevel(agentAdr)
     if (riskRankOf(level) <= riskRankOf(cur)) return cur
-    await patchAgentMetadata(id, { risk_level: level })
+    await patchAgentMetadata(agentAdr, { risk_level: level })
     return level
   }
 
   // ---- 计算属性 ----
   const activeListItem = computed(
     () =>
-      list.value.find((s) => s.id === activeId.value) ||
+      list.value.find((s) => s.agent_adr === activeAdr.value) ||
       // 不在本空间清单里的会话（子会话）：用选中时登记的节点自述顶上，
       // 否则 `activeWorkdir` / 标题 / 运行态全部退化成「未知」。
-      offListAgents.value[activeId.value ?? ''] ||
+      offListAgents.value[activeAdr.value ?? ''] ||
       null
   )
 
-  /**
-   * 当前会话的**完整地址**（`<挂载目录>/<id>`）——输入与读取的唯一落点。
-   *
-   * 会话在前端的身份是地址而不是裸 id（两个空间里可以有同名 id）。`activeId`
-   * 保留下来是因为 store 的状态字典仍以 id 为键（见模块头「键为什么仍是 aid」），
-   * 但**跨进程的每一次寻址都必须用这个地址**：发言写 `<activeAddr>/inbox`、
-   * 中止动作打在 `activeAddr` 上、读转写读 `activeAddr`。
-   */
-  const activeAddr = computed(() => {
-    const id = activeId.value
-    if (!id) return ''
-    const dir = mountDirOf(id)
-    return dir ? vdfsAgentAddr(dir, id) : ''
-  })
   const activeTitle = computed(() => {
-    if (!activeId.value) return '会话'
+    if (!activeAdr.value) return '会话'
     // 标题按**同一判别顺序**取：缓存（新建 / 重命名时就地写过）→ 清单项的标题，
     // 清单项的标题由 `titleOf` 给（`metadata.title` 优先，回退节点名）。
     // 回退节点名这一条是子会话要的：它不在清单里，节点自述的 `title` 就是它的名字。
     const fromItem = activeListItem.value ? titleOf(activeListItem.value) : ''
-    return titles.value[activeId.value] || fromItem || '新对话'
+    return titles.value[activeAdr.value] || fromItem || '新对话'
   })
   const activeWorkdir = computed(() => {
     const m = activeListItem.value?.metadata
@@ -755,8 +698,8 @@ export const useAgentsStore = defineStore('agents', () => {
    * 没有工作区可挑——拿「请先选工作目录」挡住它，这段转写就永远看不到了。
    */
   const activeAgentListed = computed(() => {
-    const id = activeId.value
-    return Boolean(id && list.value.some((s) => s.id === id))
+    const agentAdr = activeAdr.value
+    return Boolean(agentAdr && list.value.some((s) => s.agent_adr === agentAdr))
   })
   const isActiveWorking = computed(() => isWorkingStatus(activeListItem.value?.status))
   const runningCount = computed(() => list.value.filter(s => isWorkingStatus(s.status)).length)
@@ -783,29 +726,23 @@ export const useAgentsStore = defineStore('agents', () => {
       const deletedDuringRequest = new Set(
         [...deletedAgentIds].filter((id) => !deletedAtStart.has(id)),
       )
-      const visibleItems = items.filter((it) => !deletedDuringRequest.has(it.id))
+      const visibleItems = items.filter((it) => !deletedDuringRequest.has(it.agent_adr))
       const changedIds = new Set(
         [...new Set([
           ...revisionsAtStart.keys(),
           ...agentStateRevisions.keys(),
-          ...visibleItems.map((it) => it.id),
-          ...list.value.map((it) => it.id),
+          ...visibleItems.map((it) => it.agent_adr),
+          ...list.value.map((it) => it.agent_adr),
         ])].filter((id) => agentStateRevisions.get(id) !== revisionsAtStart.get(id)),
       )
-      const incomingIds = new Set(visibleItems.map((it) => it.id))
-      const locallyAdded = list.value.filter((it) => changedIds.has(it.id) && !incomingIds.has(it.id))
+      const incomingIds = new Set(visibleItems.map((it) => it.agent_adr))
+      const locallyAdded = list.value.filter((it) => changedIds.has(it.agent_adr) && !incomingIds.has(it.agent_adr))
       if (!agentSpace.value) agentSpace.value = dir
-      rememberMounts(visibleItems.map((it) => it.id), dir)
-      if (visibleItems.length > 0) {
-        void ensureAgentScheme(dir).catch((e: unknown) =>
-          logger.warn('[agents]', '转写段解析失败', e),
-        )
-      }
       for (const it of visibleItems) {
         const wd = workdirOf(it)
         if (wd) lastUsedWorkdir.value = wd
         const t = titleOf(it)
-        if (t) titles.value[it.id] = t
+        if (t) titles.value[it.agent_adr] = t
       }
       backfillAgentMaps(visibleItems)
 
@@ -813,15 +750,15 @@ export const useAgentsStore = defineStore('agents', () => {
       list.value = [...locallyAdded, ...mergeListWithLive(visibleItems, liveStatuses, changedIds)]
       for (const item of list.value) {
         if (locallyAdded.includes(item)) continue
-        const live = changedIds.has(item.id) ? liveStatuses[item.id] : undefined
-        applyAgentState(item.id, {
+        const live = changedIds.has(item.agent_adr) ? liveStatuses[item.agent_adr] : undefined
+        applyAgentState(item.agent_adr, {
           ...item,
           title: item.name,
           ...(live
             ? {
                 status: live.status,
                 outcome: live.outcome,
-                error: getAgentError(item.id) ?? undefined,
+                error: getAgentError(item.agent_adr) ?? undefined,
               }
             : {}),
         }, false)
@@ -843,7 +780,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 创建新会话。
    *
    * @param metadata 草稿态（新建会话前）累积的 metadata 补丁——由会话选项栏的
-   *   通用缓冲产出（workdir / agent_id / provider_id / mode / risk_level / heartbeat…），
+   *   通用缓冲产出（workdir / principal_adr / model_adr / mode / risk_level / heartbeat…），
    *   与后端浅合并语义一致，故这里直接透传，前端不解释字段名。
    *   workdir 缺省时回退最近使用目录（`lastUsedWorkdir` → `getLastWorkdir`）。
    *
@@ -867,67 +804,57 @@ export const useAgentsStore = defineStore('agents', () => {
       if (fallback) meta.workdir = fallback
     }
 
-    // 1. 后端生成 id：写会话挂载根 = 「新建一个会话，名字由 provider 定」。
-    //    匿名写的回执只给**名字**（`VdfsWriteResponse.name`），地址由调用方拼——
-    //    这里要的就是那一段 id。
+    // 1. 后端返回完整 adr：匿名新建的名字由 provider 生成，访问层负责把它合成
+    //    可路由地址；前端不得用 name 或当前挂载目录重拼。
     //
     //    **可能就是既有会话**：后端按「一工作区一活跃会话」判断，目标工作区已有
-    //    活跃会话时不建第二份，直接把它的 id 交回（`created: false`）。前端因此
-    //    不需要认识工作区概念——按返回的 id 走同一条流程即可。
+    //    活跃会话时不建第二份，直接交回它的完整地址（`created: false`）。
     const mountDir = agentSpace.value || (await ensureAgentMountDir())
     const resp = await writeVdfs(
       mountDir,
       JSON.stringify({ metadata: meta }),
       { create: true }
     )
-    const id = resp.name
-    if (!id) throw new Error('新建会话未返回名字（provider 未给出新条目名）')
-    // 刚建出来的会话住在**当前空间**——记下来，后续每一次寻址都靠它
-    rememberMounts([id], mountDir)
+    const agentAdr = resp.adr?.trim()
+    if (!agentAdr) throw new Error('新建会话未返回完整 adr（拒绝用 name 拼接会话地址）')
     if (!resp.created) {
       // 复用既有会话：它在清单里已经存在，不插本地条目、不初始化空转写，
       // 选中由调用方（`emit('created')`）走机制的「刷新 + 选中」通道完成。
       if (typeof meta.workdir === 'string' && meta.workdir) {
         lastUsedWorkdir.value = meta.workdir
       }
-      return id
+      return agentAdr
     }
 
     // 2. 立即在本地插入"未持久化"条目（与后端写同一份 meta，保证
     //    ModelChatPanel onMounted 从本地 list.metadata 同步水合时拿得到草稿选择）
     const local: AgentListItem = {
-      id,
+      agent_adr: agentAdr,
       message_count: 0,
       updated_at: Math.floor(Date.now() / 1000),
       metadata: meta
     }
     list.value = [local, ...list.value]
-    deletedAgentIds.delete(id)
-    touchAgentState(id)
-    titles.value[id] = '新对话'
-    activeId.value = id
+    deletedAgentIds.delete(agentAdr)
+    touchAgentState(agentAdr)
+    titles.value[agentAdr] = '新对话'
+    activeAdr.value = agentAdr
     // 回填会话级选择（mode / risk_level）到 store map，使选择器即时反映草稿
     backfillAgentMaps([local])
 
     // 初始化空 messages / status
-    const mnext = { ...agentMessages.value, [id]: {} }
+    const mnext = { ...agentMessages.value, [agentAdr]: {} }
     commitMessages(mnext)
-    commitStatuses({ ...agentStatuses.value, [id]: newLiveStatus() })
+    commitStatuses({ ...agentStatuses.value, [agentAdr]: newLiveStatus() })
 
     if (typeof meta.workdir === 'string' && meta.workdir) lastUsedWorkdir.value = meta.workdir
 
     // 前端模式通知：以同构载荷即时告知其他页面（工作台清单等），不等后端事件往返；
     // 信封没有操作枚举——无载荷变更，其他页面按各自语义回读收敛；
     // 后端事件（`vdfs/write` 落库后广播）随后到达，各订阅方幂等收敛
-    publishVdfsChangedLocal({ path: vdfsAgentAddr(mountDir, id) })
+    publishVdfsChangedLocal({ path: agentAdr })
 
-    // 新建完就有了会话 ⇒ 转写段现在推导得出来了。补一次解析，把「引导窗口」
-    // （方案未就绪时转写变更无法路由）在第一次发言之前关掉。
-    void ensureAgentScheme(mountDir).catch((e: unknown) =>
-      logger.warn('[agents]', '转写段解析失败（将在下次清单刷新时重试）', e),
-    )
-
-    return id
+    return agentAdr
   }
 
   /**
@@ -945,48 +872,31 @@ export const useAgentsStore = defineStore('agents', () => {
     metadata: Record<string, unknown> | undefined,
     first: { text: string; images?: ImageAttachment[] }
   ): Promise<string> {
-    const id = await createAgent(metadata)
-    pendingFirstMessage.value = { id, text: first.text, images: first.images }
-    return id
+    const agentAdr = await createAgent(metadata)
+    pendingFirstMessage.value = { agentAdr, text: first.text, images: first.images }
+    return agentAdr
   }
 
   /**
-   * 选中一个会话。
-   *
-   * 入参是**会话地址**（`<挂载目录>/<id>`，即详情页拿到的 `VdfsItem.path`）——
-   * 「选中哪一项」与「它在哪个空间」在机制上是同一个事实，所以只传一次。
-   * 传裸 id 也接受（兼容只碰根空间的调用方）：地址解析不出来时按「当前空间」处理。
-   *
-   * 从地址里解析出的挂载目录会被记进 `agentMounts`，于是后续的读取 / 发送 /
-   * 删除都落回**同一个空间**——这正是「子空间里选中的会话，消息却发到父智能体」
-   * 那条链路的断点所在（地址在组件间传递时被丢成裸名字）。
+   * 选中一个会话。`agentAdr` 必须是节点给出的完整地址；不接受裸会话名，也不
+   * 从地址末段反推挂载空间。跨空间 / 子会话的读取与动作仍直接使用该地址。
    *
    * `node` = 那一项的节点自述（详情页手上就有）。**子会话必须传**：它不在挂载目录的
-   * `list` 里（住在父会话内部的清单目录下），而 `activeWorkdir` / 标题 / 运行态都从
-   * 清单项取——不登记这一份，面板会以为它没有工作目录，转写读到了也不显示。
+   * `list` 里，而 `activeWorkdir` / 标题 / 运行态都从清单项取。
    */
-  async function selectAgent(addr: string, node?: VdfsItem | null) {
-    const parsed = parseVdfsAgentAddr(addr)
-    const id = parsed?.id ?? addr
-    if (!id) return
-    if (parsed) {
-      // 先落空间再落选中：`setAgentSpace` 在空间变化时会清空清单与选中，
-      // 顺序反了会把刚设好的 activeId 抹掉。
-      setAgentSpace(parsed.mountDir)
-      rememberMounts([id], parsed.mountDir)
-    }
-    // 清单里查不到 ⇒ 按节点自述登记一份（见 `offListAgents`）；查得到就以清单为准，
-    // 顺手把旧登记清掉，避免一条过期自述盖住后来的清单。
-    // 登记键用**选中的 id**（而不是里的 `item.id`）：本次选中的是谁由地址末段决定，
-    // 两者不一致时以地址为准——否则一条不匹配的登记会静默失效，面板又退回「新对话」。
+  async function selectAgent(agentAdr: string, node?: VdfsItem | null) {
+    if (!agentAdr || (!agentAdr.includes('/') && !agentAdr.includes('://'))) return
     if (node) {
       const item = agentListItemOf(node)
-      if (item) {
-        if (list.value.some((s) => s.id === id)) delete offListAgents.value[id]
-        else offListAgents.value[id] = { ...item, id }
+      if (item && item.agent_adr === agentAdr) {
+        if (list.value.some((s) => s.agent_adr === agentAdr)) {
+          delete offListAgents.value[agentAdr]
+        } else {
+          offListAgents.value[agentAdr] = item
+        }
       }
     }
-    activeId.value = id
+    activeAdr.value = agentAdr
     // 同步最近使用目录（仅作新建默认）。
     const wd = activeWorkdir.value
     if (wd) {
@@ -1005,7 +915,7 @@ export const useAgentsStore = defineStore('agents', () => {
       try {
         await setActiveWorkdir(fallback)
       } catch (e) {
-        logger.warn('[agents]', `为会话 ${id} 兜底补绑 workdir 失败`, e)
+        logger.warn('[agents]', `为会话 ${agentAdr} 兜底补绑 workdir 失败`, e)
       }
     }
   }
@@ -1024,16 +934,14 @@ export const useAgentsStore = defineStore('agents', () => {
    * 本地清单的移除由 `removeAgentLocal` 完成（乐观收敛），后端 `deleted` 变更
    * 随后到达、各订阅方幂等收敛——两条路径行为一致。
    */
-  async function deleteAgent(id: string) {
-    const target = list.value.find(s => s.id === id)
+  async function deleteAgent(agentAdr: string) {
+    const target = list.value.find(s => s.agent_adr === agentAdr)
     if (!target) return
-    const mountDir = mountDirOf(id)
-    const addr = mountDir ? vdfsAgentAddr(mountDir, id) : ''
 
     // 删除前先 abort 活跃任务（地址动作；回执 `ok:false` = 本来就没在跑，无需处理）
-    if (isWorkingStatus(target.status) && addr) {
+    if (isWorkingStatus(target.status)) {
       try {
-        const resp = await runVdfsAction(addr, VDFS_ACTION_ABORT)
+        const resp = await runVdfsAction(agentAdr, VDFS_ACTION_ABORT)
         if (!resp.ok) {
           logger.warn('[agents]', `abort 未生效：${resp.message}`)
           useToast().showToast('error', `中止运行中任务失败（${resp.message || '未知原因'}），任务可能仍在后台运行`)
@@ -1045,18 +953,18 @@ export const useAgentsStore = defineStore('agents', () => {
     }
 
     try {
-      await apiDeleteAgent(id, mountDir)
+      await apiDeleteAgent(agentAdr)
     } catch (e) {
       logger.error('[agents]', 'deleteAgent 失败', e)
       throw e
     }
 
-    removeAgentLocal(id)
+    removeAgentLocal(agentAdr)
 
     // 前端模式通知：以同构载荷即时告知其他页面（工作台清单等），不等后端事件往返；
     // 信封没有操作枚举——无载荷变更，消费端回读 `NotFound` 即删除；
     // 后端事件随后到达，各订阅方幂等收敛
-    if (addr) publishVdfsChangedLocal({ path: addr })
+    publishVdfsChangedLocal({ path: agentAdr })
   }
 
   /**
@@ -1064,30 +972,25 @@ export const useAgentsStore = defineStore('agents', () => {
    * 活跃选中（被删的是当前会话时回退到列表首项）。供 deleteAgent 与
    * 后端 deleted 事件订阅共用，保证两条路径行为一致。
    */
-  function removeAgentLocal(id: string) {
-    touchAgentState(id)
-    deletedAgentIds.add(id)
-    list.value = list.value.filter(s => s.id !== id)
-    delete titles.value[id]
+  function removeAgentLocal(agentAdr: string) {
+    touchAgentState(agentAdr)
+    deletedAgentIds.add(agentAdr)
+    list.value = list.value.filter(s => s.agent_adr !== agentAdr)
+    delete titles.value[agentAdr]
     // 清理 in-memory 状态
-    dropAgentState(id)
+    dropAgentState(agentAdr)
     // 会话级**纯 UI 状态**（输入草稿 / 阅读位置 / 渲染窗口条数）随会话一起丢弃：
     // 放在此处而不是 deleteAgent 里，因为这里是「本地移除」的唯一实现——
     // 删除命令与后端 deleted 事件两条路径都经过它。
-    useAgentUiStateStore().forget(id)
+    useAgentUiStateStore().forget(agentAdr)
     const snext = { ...agentSeq.value }
-    delete snext[id]
+    delete snext[agentAdr]
     agentSeq.value = snext
-    // 清理寻址镜像（会话没了，它的空间归属也就没有意义）
-    if (agentMounts.value[id]) {
-      const mnext = { ...agentMounts.value }
-      delete mnext[id]
-      agentMounts.value = mnext
-    }
+    delete offListAgents.value[agentAdr]
 
-    if (activeId.value === id) {
-      activeId.value = list.value[0]?.id ?? null
-      if (activeId.value) {
+    if (activeAdr.value === agentAdr) {
+      activeAdr.value = list.value[0]?.agent_adr ?? null
+      if (activeAdr.value) {
         const nextWd = activeWorkdir.value
         if (nextWd) setLastWorkdir(nextWd)
       }
@@ -1099,17 +1002,17 @@ export const useAgentsStore = defineStore('agents', () => {
    * 同步写后端 metadata + 本地缓存 + 全局 workdir。
    */
   async function setActiveWorkdir(workdir: string) {
-    if (!activeId.value) return
-    const id = activeId.value
+    if (!activeAdr.value) return
+    const agentAdr = activeAdr.value
     // 1. 写后端
     try {
-      await updateAgent(id, { workdir }, undefined, mountDirOf(id))
+      await updateAgent(agentAdr, { workdir })
     } catch (e) {
       logger.error('[agents]', 'setActiveWorkdir 失败', e)
       throw e
     }
     // 2. 更新本地 list 条目
-    const idx = list.value.findIndex(s => s.id === id)
+    const idx = list.value.findIndex(s => s.agent_adr === agentAdr)
     if (idx >= 0) {
       const cur = list.value[idx]
       list.value[idx] = {
@@ -1123,19 +1026,19 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /** 读取指定会话的工作目录（编辑器发送/恢复时用它，而非"全局目录"） */
-  function getAgentWorkdir(id: string): string | undefined {
-    return list.value.find((s) => s.id === id)?.metadata?.workdir as string | undefined
+  function getAgentWorkdir(agentAdr: string): string | undefined {
+    return list.value.find((s) => s.agent_adr === agentAdr)?.metadata?.workdir as string | undefined
   }
 
-  async function rename(id: string, title: string) {
+  async function rename(agentAdr: string, title: string) {
     try {
-      await updateAgent(id, { title }, title, mountDirOf(id))
+      await updateAgent(agentAdr, { title }, title)
     } catch (e) {
       logger.error('[agents]', 'rename 失败', e)
       throw e
     }
-    titles.value[id] = title
-    const idx = list.value.findIndex(s => s.id === id)
+    titles.value[agentAdr] = title
+    const idx = list.value.findIndex(s => s.agent_adr === agentAdr)
     if (idx >= 0) {
       const cur = list.value[idx]
       list.value[idx] = {
@@ -1149,15 +1052,15 @@ export const useAgentsStore = defineStore('agents', () => {
    *
    * 入参是**节点状态**（`VDFS_STATUS_*`）而非布尔——「忙不忙」由
    * `isWorkingStatus()` 派生，这里只负责把状态值落到两处镜像上。 */
-  function setAgentStatus(id: string, status?: string) {
-    touchAgentState(id)
-    const idx = list.value.findIndex(s => s.id === id)
+  function setAgentStatus(agentAdr: string, status?: string) {
+    touchAgentState(agentAdr)
+    const idx = list.value.findIndex(s => s.agent_adr === agentAdr)
     if (idx >= 0) {
       list.value[idx] = { ...list.value[idx], status }
     } else {
       // 列表里还没有该会话（极少见，比如刚收到状态事件），补一个
       list.value.unshift({
-        id,
+        agent_adr: agentAdr,
         message_count: 0,
         updated_at: Math.floor(Date.now() / 1000),
         status,
@@ -1165,7 +1068,7 @@ export const useAgentsStore = defineStore('agents', () => {
       })
     }
     // 同步到 agentStatuses
-    putStatus(id, { status })
+    putStatus(agentAdr, { status })
   }
 
   /**
@@ -1185,18 +1088,18 @@ export const useAgentsStore = defineStore('agents', () => {
    * 修复（CHAT_FLOW_ANALYSIS E-13）：失败时**抛出错误**而不是 swallow，
    * 让 ChatMainPanel 能显示错误状态 + 提供重试按钮。
    */
-  async function loadMessages(id: string): Promise<ChatNode[]> {
-    const request = (transcriptLoadSequences.get(id) ?? 0) + 1
-    transcriptLoadSequences.set(id, request)
-    const localAtStart = { ...(agentMessages.value[id] ?? {}) }
-    const mutationsAtStart = new Map(transcriptMutations.get(id))
-    const msgs = await readAgentTranscript(id, mountDirOf(id))
-    if (request !== transcriptLoadSequences.get(id)) return getAgentMessages(id)
+  async function loadMessages(agentAdr: string): Promise<ChatNode[]> {
+    const request = (transcriptLoadSequences.get(agentAdr) ?? 0) + 1
+    transcriptLoadSequences.set(agentAdr, request)
+    const localAtStart = { ...(agentMessages.value[agentAdr] ?? {}) }
+    const mutationsAtStart = new Map(transcriptMutations.get(agentAdr))
+    const msgs = await readAgentTranscript(agentAdr)
+    if (request !== transcriptLoadSequences.get(agentAdr)) return getAgentMessages(agentAdr)
 
-    // 快照负责历史基线；读取期间被实时改写或删除的 id 由本地新事实接管。
+    // 快照负责历史基线；读取期间被实时改写或删除的消息 id 由本地新事实接管。
     // 只冲突节点让位，避免冷启动先到一条增量时把整份旧历史一起丢掉。
-    const localNow = agentMessages.value[id] ?? {}
-    const mutationsNow = transcriptMutations.get(id) ?? new Map<string, number>()
+    const localNow = agentMessages.value[agentAdr] ?? {}
+    const mutationsNow = transcriptMutations.get(agentAdr) ?? new Map<string, number>()
     const changedDuringRead = new Set(
       [...new Set([
         ...Object.keys(localAtStart),
@@ -1211,24 +1114,24 @@ export const useAgentsStore = defineStore('agents', () => {
       ...msgs.filter((message) => !changedDuringRead.has(message.id)),
       ...Object.values(localNow).filter((message) => changedDuringRead.has(message.id)),
     ]
-    hydrateFromHistory(id, merged)
+    hydrateFromHistory(agentAdr, merged)
     // 同步 list message_count / updated_at
-    const idx = list.value.findIndex(s => s.id === id)
+    const idx = list.value.findIndex(s => s.agent_adr === agentAdr)
     if (idx >= 0) {
       const now = Math.floor(Date.now() / 1000)
       list.value[idx] = { ...list.value[idx], message_count: merged.length, updated_at: now }
     }
-    return getAgentMessages(id)
+    return getAgentMessages(agentAdr)
   }
 
   /**
    * 从前端局部状态中精确移除一批消息（id 由后端 `chat/delete_message`
    * 返回的 `deleted_ids` 决定：目标消息 + 其后所有消息）。
    */
-  function removeMessages(agentId: string, ids: string[]) {
+  function removeMessages(agentAdr: string, ids: string[]) {
     if (ids.length === 0) return
-    markTranscriptMutations(agentId, ids)
-    updateMessages(agentId, (cur) => {
+    markTranscriptMutations(agentAdr, ids)
+    updateMessages(agentAdr, (cur) => {
       for (const id of ids) delete cur[id]
     })
   }
@@ -1242,16 +1145,16 @@ export const useAgentsStore = defineStore('agents', () => {
    *
    * @returns 实际被移除的消息（调用方据此回滚 / 记日志）
    */
-  function removeFrom(agentId: string, messageId: string): ChatNode[] {
-    if (!agentId || !messageId) return []
-    const cur = agentMessages.value[agentId]
+  function removeFrom(agentAdr: string, messageId: string): ChatNode[] {
+    if (!agentAdr || !messageId) return []
+    const cur = agentMessages.value[agentAdr]
     if (!cur || !cur[messageId]) return []
 
-    const ids = truncateIdsFrom(getAgentMessages(agentId), messageId)
+    const ids = truncateIdsFrom(getAgentMessages(agentAdr), messageId)
     if (ids.length === 0) return []
 
     const removed: ChatNode[] = []
-    updateMessages(agentId, (rest) => {
+    updateMessages(agentAdr, (rest) => {
       for (const id of ids) {
         const m = rest[id]
         if (!m) continue
@@ -1260,15 +1163,15 @@ export const useAgentsStore = defineStore('agents', () => {
       }
     })
     if (removed.length === 0) return []
-    markTranscriptMutations(agentId, removed.map((message) => message.id))
+    markTranscriptMutations(agentAdr, removed.map((message) => message.id))
     return removed
   }
 
   /** 把一批消息放回局部状态（`removeFrom` 的回滚口，仅在写后端失败时使用） */
-  function restoreMessages(agentId: string, msgs: ChatNode[]) {
+  function restoreMessages(agentAdr: string, msgs: ChatNode[]) {
     if (msgs.length === 0) return
-    markTranscriptMutations(agentId, msgs.map((message) => message.id))
-    updateMessages(agentId, (cur) => {
+    markTranscriptMutations(agentAdr, msgs.map((message) => message.id))
+    updateMessages(agentAdr, (cur) => {
       for (const m of msgs) cur[m.id] = m
     })
   }
@@ -1281,19 +1184,19 @@ export const useAgentsStore = defineStore('agents', () => {
    * 随后用后端返回的权威 `deleted_ids` 做一次幂等对齐——本地推算若因锚点缺失等原因
    * 偏窄，这里补齐。写后端失败则回滚本地改动，保持「没落库就不显示已删除」。
    */
-  async function deleteMessage(agentId: string, messageId: string): Promise<void> {
-    const removed = removeFrom(agentId, messageId)
-    syncMessageCount(agentId)
+  async function deleteMessage(agentAdr: string, messageId: string): Promise<void> {
+    const removed = removeFrom(agentAdr, messageId)
+    syncMessageCount(agentAdr)
     try {
-      const res = await apiDeleteMessage(agentId, messageId, mountDirOf(agentId))
-      removeMessages(agentId, res.deleted_ids)
+      const res = await apiDeleteMessage(agentAdr, messageId)
+      removeMessages(agentAdr, res.deleted_ids)
     } catch (e) {
       logger.error('[agents]', 'deleteMessage 失败', e)
-      restoreMessages(agentId, removed)
-      syncMessageCount(agentId)
+      restoreMessages(agentAdr, removed)
+      syncMessageCount(agentAdr)
       throw e
     }
-    syncMessageCount(agentId)
+    syncMessageCount(agentAdr)
   }
 
   /**
@@ -1306,13 +1209,13 @@ export const useAgentsStore = defineStore('agents', () => {
    * - 再调用后端 `chat/update_message` 持久化
    */
   async function updateMessage(
-    agentId: string,
+    agentAdr: string,
     message: ChatNode
   ): Promise<void> {
     if (!message.id) return
-    applyTranscriptMessage(agentId, message)
+    applyTranscriptMessage(agentAdr, message)
     try {
-      await apiUpdateMessage(agentId, message, mountDirOf(agentId))
+      await apiUpdateMessage(agentAdr, message)
     } catch (e) {
       logger.error('[agents]', 'updateMessage 失败', e)
       throw e
@@ -1320,10 +1223,10 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /** 同步 list 中某会话的 message_count / updated_at（删除后调用） */
-  function syncMessageCount(agentId: string) {
-    const idx = list.value.findIndex((s) => s.id === agentId)
+  function syncMessageCount(agentAdr: string) {
+    const idx = list.value.findIndex((s) => s.agent_adr === agentAdr)
     if (idx >= 0) {
-      const count = Object.keys(agentMessages.value[agentId] || {}).length
+      const count = Object.keys(agentMessages.value[agentAdr] || {}).length
       const now = Math.floor(Date.now() / 1000)
       list.value[idx] = { ...list.value[idx], message_count: count, updated_at: now }
     }
@@ -1341,8 +1244,8 @@ export const useAgentsStore = defineStore('agents', () => {
   // 清空（无载荷变更）、整份重列（resync / 打开会话）。
 
   /** 该会话当前排队中的条目（供聊天面板渲染「待发送」气泡） */
-  function getInboxItems(id: string): InboxEntry[] {
-    return inboxItems.value[id] ?? []
+  function getInboxItems(agentAdr: string): InboxEntry[] {
+    return inboxItems.value[agentAdr] ?? []
   }
 
   /**
@@ -1352,32 +1255,32 @@ export const useAgentsStore = defineStore('agents', () => {
    * 它被消费的先后顺序——打乱顺序会让「第二条先跑」在界面上看起来像 bug。
    * 已存在的 id 只更新文案（后端重发同一帧时幂等），不挪位置。
    */
-  function applyInboxItem(agentId: string, entry: InboxEntry): void {
-    if (!agentId || !entry?.id) return
-    inboxRemovedIds.get(agentId)?.delete(entry.id)
-    inboxLiveRevisions.set(agentId, (inboxLiveRevisions.get(agentId) ?? 0) + 1)
-    const cur = inboxItems.value[agentId] ?? []
+  function applyInboxItem(agentAdr: string, entry: InboxEntry): void {
+    if (!agentAdr || !entry?.id) return
+    inboxRemovedIds.get(agentAdr)?.delete(entry.id)
+    inboxLiveRevisions.set(agentAdr, (inboxLiveRevisions.get(agentAdr) ?? 0) + 1)
+    const cur = inboxItems.value[agentAdr] ?? []
     const idx = cur.findIndex((e) => e.id === entry.id)
     const next = idx >= 0 ? cur.map((e, i) => (i === idx ? entry : e)) : [...cur, entry]
-    inboxItems.value = { ...inboxItems.value, [agentId]: next }
+    inboxItems.value = { ...inboxItems.value, [agentAdr]: next }
   }
 
   /** 出队 / 取消 / 清空一条（回读确认已不在队列后才调到这里） */
-  function removeInboxItem(agentId: string, itemId: string): void {
-    const removed = inboxRemovedIds.get(agentId) ?? new Set<string>()
+  function removeInboxItem(agentAdr: string, itemId: string): void {
+    const removed = inboxRemovedIds.get(agentAdr) ?? new Set<string>()
     removed.add(itemId)
-    inboxRemovedIds.set(agentId, removed)
-    inboxLiveRevisions.set(agentId, (inboxLiveRevisions.get(agentId) ?? 0) + 1)
-    const cur = inboxItems.value[agentId]
+    inboxRemovedIds.set(agentAdr, removed)
+    inboxLiveRevisions.set(agentAdr, (inboxLiveRevisions.get(agentAdr) ?? 0) + 1)
+    const cur = inboxItems.value[agentAdr]
     if (!cur || cur.length === 0) return
     const next = cur.filter((e) => e.id !== itemId)
     if (next.length === cur.length) return
-    inboxItems.value = { ...inboxItems.value, [agentId]: next }
+    inboxItems.value = { ...inboxItems.value, [agentAdr]: next }
   }
 
   /** 整份替换（权威收敛：resync / 打开会话时的补列） */
-  function setInboxItems(agentId: string, entries: InboxEntry[]): void {
-    inboxItems.value = { ...inboxItems.value, [agentId]: entries }
+  function setInboxItems(agentAdr: string, entries: InboxEntry[]): void {
+    inboxItems.value = { ...inboxItems.value, [agentAdr]: entries }
   }
 
   /**
@@ -1390,32 +1293,29 @@ export const useAgentsStore = defineStore('agents', () => {
    * 失败**不抛**：队列读不到只是没有气泡，转写照样能加载（调用方在打开会话的
    * 关键路径上，不该被一条可选的可视化带崩）。
    */
-  async function refreshInbox(agentId: string): Promise<void> {
-    const request = (inboxLoadSequences.get(agentId) ?? 0) + 1
-    inboxLoadSequences.set(agentId, request)
-    const revision = inboxLiveRevisions.get(agentId) ?? 0
-    const mountDir = mountDirOf(agentId)
+  async function refreshInbox(agentAdr: string): Promise<void> {
+    const request = (inboxLoadSequences.get(agentAdr) ?? 0) + 1
+    inboxLoadSequences.set(agentAdr, request)
+    const revision = inboxLiveRevisions.get(agentAdr) ?? 0
     try {
-      const scheme = await ensureAgentScheme(mountDir)
-      const resp = await listVdfs(
-        READBACK_REASON.LIST_REFRESH,
-        vdfsInboxAddr(scheme, agentId),
-      )
-      const entries: InboxEntry[] = (resp.items ?? [])
-        .filter((n) => n.name)
-        .map((n) => ({
-          id: n.name,
-          label: (typeof n.description === 'string' && n.description.trim()) || '待发送',
+      const resp = await runVdfsAction(agentAdr, 'agent.list_inbox')
+      const rawEntries = Array.isArray(resp.data) ? resp.data : []
+      const entries: InboxEntry[] = rawEntries
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .map((entry) => ({
+          id: String(entry.id ?? ''),
+          label: typeof entry.label === 'string' && entry.label.trim() ? entry.label : '待发送',
         }))
-      if (request !== inboxLoadSequences.get(agentId)) return
+        .filter((entry) => Boolean(entry.id))
+      if (request !== inboxLoadSequences.get(agentAdr)) return
       const merged = new Map(entries.map((entry) => [entry.id, entry]))
-      if (revision !== (inboxLiveRevisions.get(agentId) ?? 0)) {
-        for (const entry of inboxItems.value[agentId] ?? []) merged.set(entry.id, entry)
+      if (revision !== (inboxLiveRevisions.get(agentAdr) ?? 0)) {
+        for (const entry of inboxItems.value[agentAdr] ?? []) merged.set(entry.id, entry)
       }
-      for (const id of inboxRemovedIds.get(agentId) ?? []) merged.delete(id)
-      setInboxItems(agentId, [...merged.values()])
+      for (const id of inboxRemovedIds.get(agentAdr) ?? []) merged.delete(id)
+      setInboxItems(agentAdr, [...merged.values()])
     } catch (e) {
-      logger.warn('[agents]', `补列收件箱失败：${agentId}`, e)
+      logger.warn('[agents]', `补列收件箱失败：${agentAdr}`, e)
     }
   }
 
@@ -1453,47 +1353,46 @@ export const useAgentsStore = defineStore('agents', () => {
    * 不是"上一条事件"。
    */
   function applyAgentState(
-    id: string,
+    agentAdr: string,
     node: VdfsNode | (AgentListItem & { title?: string }),
     touchState = true,
   ): void {
-    if (touchState) touchAgentState(id)
+    if (touchState) touchAgentState(agentAdr)
     const rt = agentRuntimeOf(node)
-    const prev = agentStatuses.value[id]
+    const prev = agentStatuses.value[agentAdr]
     const wasWorking = isWorkingStatus(prev?.status)
     const nowWorking = isWorkingStatus(rt.status)
 
     // ① 清单条目就地收敛（不整表重拉）：补丁口径见 `agentLive.listItemPatchOf`
     const title = typeof node.title === 'string' ? node.title : ''
-    const idx = list.value.findIndex((s) => s.id === id)
+    const idx = list.value.findIndex((s) => s.agent_adr === agentAdr)
     if (idx >= 0) {
       const next = listItemPatchOf(node, list.value[idx], rt.status)
       next.outcome = rt.outcome
       next.error = rt.error
       list.value[idx] = next
     }
-    if (title) titles.value[id] = title
+    if (title) titles.value[agentAdr] = title
 
     // ② 运行态镜像：节点状态 / 结局直通；activity 只在迁移时改写（见 liveStatusPatchOf）
-    putStatus(id, liveStatusPatchOf(rt, wasWorking, nowWorking, prev))
+    putStatus(agentAdr, liveStatusPatchOf(rt, wasWorking, nowWorking, prev))
 
     // ③ 会话级错误 = 节点属性（覆盖「错误发生在任何消息节点创建之前」的场景）。
     //    新一轮开始（working）时节点不带 error ⇒ 自动清空上一轮的残留。
-    setAgentError(id, rt.error ?? null)
+    setAgentError(agentAdr, rt.error ?? null)
 
     // ④ 提示音：状态迁移 + 结局选音色
     if (wasWorking && !nowWorking) {
-      playCompletionChime(chimeKindOfOutcome(rt.outcome), id)
+      playCompletionChime(chimeKindOfOutcome(rt.outcome), agentAdr)
     }
   }
 
   return {
     // state
     list,
-    activeId,
-    // 空间维度：当前会话挂载目录 / 会话 → 空间的寻址镜像
+    activeAdr,
+    // 当前空间的会话挂载目录；会话自身的完整地址保存在每个清单项中。
     agentSpace,
-    agentMounts,
     titles,
     loading,
     error,
@@ -1506,7 +1405,6 @@ export const useAgentsStore = defineStore('agents', () => {
     inboxItems,
     // computed
     activeListItem,
-    activeAddr,
     activeTitle,
     activeWorkdir,
     activeAgentListed,
@@ -1518,7 +1416,6 @@ export const useAgentsStore = defineStore('agents', () => {
     selectAgent,
     // 空间：由工作台按「当前目录能新建会话」声明（判据与挂载点识别同源）
     setAgentSpace,
-    mountDirOf,
     deleteAgent,
     // 后端 deleted 变更的落地口（与 deleteAgent 的乐观移除同一实现，
     // 见 `agentNodeSync`：两条路径行为一致）

@@ -1,9 +1,9 @@
 /**
- * 会话级 UI 状态（纯前端，按 agentId 记忆）——**唯一实现**
+ * 会话级 UI 状态（纯前端，按 agentAdr 记忆）——**唯一实现**
  *
  * ## 为什么要有它
  *
- * 会话面板是**按地址重挂载**的（`ChatMainPanel` 用 `:key="store.activeAddr"`，
+ * 会话面板是**按地址重挂载**的（`ChatMainPanel` 用 `:key="store.activeAdr"`，
  * 见那里的说明）。切走再切回时组件是全新的：输入框草稿、滚动位置一并不见。
  * 这不影响正确性，却是「切一下再回来，刚才写的东西没了」这类最高频的挫败感。
  *
@@ -24,7 +24,7 @@
  *
  * ## 为什么不需要守卫
  *
- * 读写的都是「本会话自己的」值，键由调用方给（面板只知道自己的 `agentId`）。
+ * 读写的都是「本会话自己的」值，键由调用方给（面板只知道自己的 `agentAdr`）。
  * 面板 A 永远读不到面板 B 的状态，故不存在「慢响应覆盖新会话」那类竞态
  * （那类问题的唯一来源是**共享单例**，见 `useGenerationGuard`）。
  */
@@ -33,16 +33,16 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 export const useAgentUiStateStore = defineStore('agentUiState', () => {
-  /** agentId → 输入框草稿（无记录 = 空串，不存空串） */
+  /** agentAdr → 输入框草稿（无记录 = 空串，不存空串） */
   const drafts = ref<Record<string, string>>({})
-  /** agentId → 消息区**离底距离**（像素；无记录 = 从未滚动过） */
+  /** agentAdr → 消息区**离底距离**（像素；无记录 = 从未滚动过） */
   const scrollGaps = ref<Record<string, number>>({})
-  /** agentId → 渲染窗口铺出来的根节点条数（无记录 = 用首屏默认值） */
+  /** agentAdr → 渲染窗口铺出来的根节点条数（无记录 = 用首屏默认值） */
   const windowSizes = ref<Record<string, number>>({})
 
   /** 该会话的输入草稿（无记录 ⇒ 空串） */
-  function draftOf(agentId: string): string {
-    return (agentId && drafts.value[agentId]) || ''
+  function draftOf(agentAdr: string): string {
+    return (agentAdr && drafts.value[agentAdr]) || ''
   }
 
   /**
@@ -51,12 +51,12 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
    * 空串 = **清除**该条，而不是留一条空记录：用户把输入框清空之后，这份状态就该
    * 与「从没写过」完全一样（否则 `forget` / 容量统计都要额外区分「空记录」）。
    */
-  function setDraft(agentId: string, text: string): void {
-    if (!agentId) return
-    if (draftOf(agentId) === text) return
+  function setDraft(agentAdr: string, text: string): void {
+    if (!agentAdr) return
+    if (draftOf(agentAdr) === text) return
     const next = { ...drafts.value }
-    if (text) next[agentId] = text
-    else delete next[agentId]
+    if (text) next[agentAdr] = text
+    else delete next[agentAdr]
     drafts.value = next
   }
 
@@ -68,16 +68,16 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
    * 起点就不再是那个数字。离底距离的两个端点都稳定（最新的一条恒在 DOM 里）。
    * 表示本身只有一份实现：`composables/useChatScroll` 的 `gapFromBottom`。
    */
-  function scrollGapOf(agentId: string): number | null {
-    const v = scrollGaps.value[agentId]
+  function scrollGapOf(agentAdr: string): number | null {
+    const v = scrollGaps.value[agentAdr]
     return typeof v === 'number' && Number.isFinite(v) ? v : null
   }
 
   /** 记一次阅读位置（非有限值一律忽略——那是布局中间态，不是用户位置） */
-  function setScrollGap(agentId: string, gap: number): void {
-    if (!agentId || !Number.isFinite(gap)) return
-    if (scrollGaps.value[agentId] === gap) return
-    scrollGaps.value = { ...scrollGaps.value, [agentId]: gap }
+  function setScrollGap(agentAdr: string, gap: number): void {
+    if (!agentAdr || !Number.isFinite(gap)) return
+    if (scrollGaps.value[agentAdr] === gap) return
+    scrollGaps.value = { ...scrollGaps.value, [agentAdr]: gap }
   }
 
   /**
@@ -86,25 +86,25 @@ export const useAgentUiStateStore = defineStore('agentUiState', () => {
    * 它与离底距离是**一对**：窗口决定 DOM 里有多少内容，位置决定落在这段内容的哪一处。
    * 只还原位置不还原窗口，往上翻过的位置会因为内容不够而落到窗口顶部。
    */
-  function windowSizeOf(agentId: string): number | null {
-    const v = windowSizes.value[agentId]
+  function windowSizeOf(agentAdr: string): number | null {
+    const v = windowSizes.value[agentAdr]
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null
   }
 
   /** 记一次渲染窗口条数（与记录值相同则不写——滚动是高频事件） */
-  function setWindowSize(agentId: string, size: number): void {
-    if (!agentId || !Number.isFinite(size) || size <= 0) return
-    if (windowSizes.value[agentId] === size) return
-    windowSizes.value = { ...windowSizes.value, [agentId]: size }
+  function setWindowSize(agentAdr: string, size: number): void {
+    if (!agentAdr || !Number.isFinite(size) || size <= 0) return
+    if (windowSizes.value[agentAdr] === size) return
+    windowSizes.value = { ...windowSizes.value, [agentAdr]: size }
   }
 
   /** 丢弃某会话的 UI 状态（会话被删除时调用，避免按会话数无限增长） */
-  function forget(agentId: string): void {
-    if (!agentId) return
+  function forget(agentAdr: string): void {
+    if (!agentAdr) return
     const drop = <T>(map: Record<string, T>): Record<string, T> | null => {
-      if (!(agentId in map)) return null
+      if (!(agentAdr in map)) return null
       const next = { ...map }
-      delete next[agentId]
+      delete next[agentAdr]
       return next
     }
     const nextDrafts = drop(drafts.value)

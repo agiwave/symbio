@@ -115,7 +115,7 @@
         </div>
       </template>
 
-      <template v-else-if="!messagesReady || currentLoadedId !== store.activeId">
+      <template v-else-if="!messagesReady || currentLoadedId !== store.activeAdr">
         <div class="chat-loading">
           <p>正在加载会话历史…</p>
           <!-- 没有进度通道（一次往返就是全部），只如实给「已等待 N 秒」；
@@ -142,9 +142,8 @@
             <button class="history-degraded-close" title="关闭提示" @click="historyDegraded = false">✕</button>
           </div>
           <ModelChatPanel
-            :key="store.activeAddr || 'none'"
-            :agentId="store.activeId ?? ''"
-            :agentAddr="store.activeAddr"
+            :key="store.activeAdr || 'none'"
+            :agent-adr="store.activeAdr || ''"
             :read-only="readOnly"
           />
         </div>
@@ -257,7 +256,7 @@ const store = useAgentsStore()
 // 连接状态是只读视图（写口在 `services/connectionStatus`，由事件总线调用）。
 const connection = connectionStatus()
 
-const hasActive = computed(() => !!store.activeId)
+const hasActive = computed(() => !!store.activeAdr)
 
 // 跟踪当前活跃会话的消息是否已经从后端拉取过。
 // ModelChatPanel 只会在拿到"权威"历史后才挂载，避免：
@@ -279,7 +278,7 @@ const historyReloading = ref(false)
 const loadGuard = useGenerationGuard()
 
 watch(
-  () => store.activeId,
+  () => store.activeAdr,
   async (id) => {
     const rev = loadGuard.advance()
     messagesReady.value = false
@@ -323,10 +322,10 @@ watch(
  * 重试当前会话的历史加载。
  *
  * 同样过守卫：重试期间用户切走了会话，这次响应不得落地——原先直接读
- * `store.activeId`，会把**新会话**标成已加载，而装的其实是旧会话的消息。
+ * `store.activeAdr`，会把**新会话**标成已加载，而装的其实是旧会话的消息。
  */
 async function reloadCurrent() {
-  const id = store.activeId
+  const id = store.activeAdr
   if (!id) return
   const rev = loadGuard.advance()
   loadError.value = null
@@ -361,7 +360,7 @@ const draftTitle = ref('')
 const renameInputRef = ref<HTMLInputElement | null>(null)
 
 async function startRename() {
-  if (!store.activeId) return
+  if (!store.activeAdr) return
   draftTitle.value = store.activeTitle
   renaming.value = true
   await nextTick()
@@ -391,7 +390,7 @@ function onRenameEsc(e: KeyboardEvent) {
 
 /** 提交重命名（空标题或与原名相同视为放弃——不做无意义的往返） */
 async function submitRename() {
-  const id = store.activeId
+  const id = store.activeAdr
   if (!id || !renaming.value || renameBusy.value) return
   const title = draftTitle.value.trim()
   if (!title || title === store.activeTitle) {
@@ -460,7 +459,7 @@ const changesError = ref<string | null>(null)
  * 而事实可能是路由不可用或权限不足。两者的处置完全不同。
  */
 async function loadStats() {
-  const id = store.activeId
+  const id = store.activeAdr
   if (!id) return
   const rev = panelGuard.advance()
   statsLoading.value = true
@@ -495,9 +494,9 @@ watch(panelOpen, (open) => {
 
 // 切会话 ⇒ 抽屉内容与头上的读数一起作废，并立刻为**新会话**读一次（头上的读数
 // 是常驻的，不能等用户点开抽屉才出现）。代次守卫负责把先发后到的旧响应丢掉。
-// `immediate`：从路由恢复会话时 `activeId` 在挂载前就有值，等不到「变化」。
+// `immediate`：从路由恢复会话时 `activeAdr` 在挂载前就有值，等不到「变化」。
 watch(
-  () => store.activeId,
+  () => store.activeAdr,
   () => {
     stats.value = null
     statsError.value = null
@@ -539,7 +538,7 @@ watch(changesOpen, (open) => {
 
 /** 读当前会话的变更清单；失败不静默（空表会被读成「没改过」）。 */
 async function loadChanges() {
-  const id = store.activeId
+  const id = store.activeAdr
   if (!id) return
   const rev = changesGuard.advance()
   changesLoading.value = true
@@ -564,8 +563,8 @@ async function loadChanges() {
  * 下发。目标是一个**文件**；怎么把文件打开成页面（父目录 + 选中项）由页面层决定。
  */
 function openChange(row: ChangeRow) {
-  if (!store.activeAddr) return
-  emit('effect', { kind: 'reveal', address: vdfsJoin(store.activeAddr, row.address) })
+  if (!store.activeAdr) return
+  emit('effect', { kind: 'reveal', address: vdfsJoin(store.activeAdr, row.address) })
 }
 </script>
 

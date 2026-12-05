@@ -1,7 +1,7 @@
 /**
  * 会话实时状态的落地层（从 `stores/agents.ts` 按职责拆出）。
  *
- * 它只管两张按 `agentId` 索引的表——运行态 / 会话级错误——以及
+ * 它只管两张按 `agentAdr` 索引的表——运行态 / 会话级错误——以及
  * 读写它们的**唯一变更通道**。消息转写、空间寻址、清单刷新等都留在 store 里；
  * store 组合本 composable，把同名符号解构进自己的作用域，因此调用点零改动。
  *
@@ -98,14 +98,14 @@ export function useAgentLiveState() {
    * `newLiveStatus()` 给，因此「第一次写某个会话」与「更新已有条目」是同一条路径。
    */
   function updateStatus(
-    agentId: string,
+    agentAdr: string,
     mutate: (cur: AgentLiveStatus) => AgentLiveStatus | void,
   ): void {
-    if (!agentId) return
-    const cur = agentStatuses.value[agentId] ?? newLiveStatus()
+    if (!agentAdr) return
+    const cur = agentStatuses.value[agentAdr] ?? newLiveStatus()
     const next = mutate(cur)
     if (!next) return
-    commitStatuses({ ...agentStatuses.value, [agentId]: next })
+    commitStatuses({ ...agentStatuses.value, [agentAdr]: next })
   }
 
   /**
@@ -113,7 +113,7 @@ export function useAgentLiveState() {
    *
    * ## 行为
    *
-   * - 浅合并 `partial` 到 `agentStatuses[agentId]`。
+   * - 浅合并 `partial` 到 `agentStatuses[agentAdr]`。
    * - **始终**自动把 `last_event_at` 更新为 `Date.now()`，即：
    *   - 想清空某个字段（`activity = undefined`）也要走 putStatus（不是直接改 ref）
    *   - 写入方**不需要**手动维护 `last_event_at`
@@ -127,15 +127,15 @@ export function useAgentLiveState() {
    * - `setAgentStatus` 同步 list.status 时
    * - 消息落地路径写 `last_preview`（取到预览才写）
    */
-  function putStatus(agentId: string, partial: Partial<AgentLiveStatus>) {
+  function putStatus(agentAdr: string, partial: Partial<AgentLiveStatus>) {
     // 强制覆盖 last_event_at：调用方无需、也不应手动维护这个时间戳
     const { last_event_at: _ignored, ...rest } = partial
-    updateStatus(agentId, (cur) => ({ ...cur, ...rest, last_event_at: Date.now() }))
+    updateStatus(agentAdr, (cur) => ({ ...cur, ...rest, last_event_at: Date.now() }))
   }
 
   /** 读取会话级错误状态（无失败根级骨架时的兜底错误；null = 无会话级错误） */
-  function getAgentError(agentId: string): string | null {
-    return agentErrors.value[agentId] ?? null
+  function getAgentError(agentAdr: string): string | null {
+    return agentErrors.value[agentAdr] ?? null
   }
 
   /**
@@ -149,9 +149,9 @@ export function useAgentLiveState() {
    *
    * 传 null 清除（新一轮交互开始时节点不带 error ⇒ 自动清空）。
    */
-  function setAgentError(agentId: string, err: string | null) {
-    if (!agentId) return
-    agentErrors.value = { ...agentErrors.value, [agentId]: err ?? null }
+  function setAgentError(agentAdr: string, err: string | null) {
+    if (!agentAdr) return
+    agentErrors.value = { ...agentErrors.value, [agentAdr]: err ?? null }
   }
 
   return {
