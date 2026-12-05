@@ -41,7 +41,6 @@ lists: [route-contracts=owner]
 | `sandbox.grant` | `<sandbox_adr>` | `{sandbox_adr, tool, risk}` | `{profile_id, grants}` | 策略与持久化归 sandbox，执行仍须经平台审批闸门 |
 | `sandbox.grants` | `<sandbox_adr>` | `{sandbox_adr}` | `{profile_id, grants}` | 读当前持久化授权；不接受 Model 身份 |
 | `sandbox.revoke` | `<sandbox_adr>` | `{sandbox_adr, tool}` | `{profile_id, grants}` | 仅管理面可调用 |
-| `skill.execute` | `<skill 挂载面>` | `{name, args?}` | `SkillResponse` | 返回技能定义正文 |
 
 ## 路由语法
 
@@ -186,7 +185,7 @@ lists: [route-contracts=owner]
 
 ## Skill 插件
 
-> 唯一的执行入口已搬成**资源动作**：`action(<skill 挂载面>, "skill.execute")`，载荷 `{name, args?}`（契约见「资源动作契约」节）——仓内无调用方，属对外开放接口。技能寻址与执行同源：技能本身就是 `<根>/skill/<name>` 下的可寻址资源，按名匹配只是载荷形态，不是第二种路由。
+> 唯一的执行入口是**资源动作** `skill.execute`（载荷 `{name, args?}`，契约由本插件模块文档记载）：调用方是**运行期工具执行链**——模型经 `traverse` 把技能当工具发现，宿主对技能地址发起动作。技能寻址与执行同源：技能本身就是 `<根>/skill/<name>` 下的可寻址资源，按名匹配只是载荷形态，不是第二种路由。
 
 > 本插件**不设配置文档**。技能清单与内容不设私有路由：已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻）。技能包的写入、删除、导入与导出只接受可信 Manager；普通读取、列举与执行不随之收紧。
 
@@ -220,7 +219,7 @@ mcp_servers:
 
 ## Telegram 插件
 
-> 六条静态路由的契约见上表。本插件是**对外通道**：这些路由仓内没有调用方，但网关会把外部请求里的 `path` 原样转发给容器 `route`，所以它们是**对外开放接口**，不是死代码。
+> 本插件无对外静态路由。通道运维动词（send / set_chat_id / start_listener / …）是**模块内部面**：管理走配置表单（`PLUGIN.yml` 的 `chat_id` 等字段，经通用 `vdfs.read` / `vdfs.write` 动作），监听器的启停是运行态控制——外部 Model 在入口白名单被拒，前端零使用。
 
 > 本插件挂载 `<根>/telegram`，内容就是一份配置文档 `<根>/telegram/PLUGIN.yml`（`ext = form`），读写走 `vdfs.read` / `vdfs.write` 动作。
 

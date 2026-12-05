@@ -28,13 +28,14 @@ Telegram Bot 集成插件：长轮询收发与"继续会话"交互。
 | `stop_listener` | 停止消息监听 |
 | `status` | 查询 Bot 状态 |
 
-> 清单以 `docs/004-ref/003-ROUTES.md` §Telegram 插件为准（**权威**）。
+> 清单以本 README 与 `plugin.rs` 的 `route` / 动作表为准（**权威**）。
 
 ## 怎么被调用
 
-本插件是**对外通道**：`start_listener` 等路由仓内没有调用方，但网关会把外部请求
-里的 `path` 原样转发给容器 `route`（`gateway/server.rs`），所以它们是**对外开放
-接口**，不是死代码。（审计报告里的 `refs=0` 只统计仓内调用方。）
+这些运维动词是**模块内部面**，不是对外开放接口：外部 Model 在入口白名单被拒，
+前端零使用，调用方只有 CLI 运维与 e2e。管理走**配置表单**——`PLUGIN.yml` 的
+`chat_id` 等字段经通用 `vdfs.read` / `vdfs.write` 动作读写，监听器启停是运行态控制。
+（审计报告里的 `refs=0` 只统计仓内调用方；网关转发只证明地址可达，不改变契约归属。）
 
 监听器收到消息后要调会话，走的是 **`ctx.parent` → `parent.route(path, ctx)`**（绝对地址由容器分发）。
 **不要**按值持有 agent 实例——`docs/003-design/006-插件路由与地址.md` 规则五，守卫 E-007 会拦。
