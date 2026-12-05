@@ -217,7 +217,7 @@ Authorization: Bearer <token>
 - 往收件箱写消息（`vdfs/write <根>/agent/<id>/inbox`）是 **fire-and-forget**：
  后台任务受理后**立即返回**，**不会**返回一个可以读流的 Agent 通道。
  （该写入面上不存在同义的 `agent/chat/send` 路由与 `handle_chat_send_oneoff`，
- 见 [DE-012-会话输入与地址](../../../../docs/003-design/012-会话输入与地址.md "DE-012-会话输入与地址")。）
+ 见 [DE-012-智能体输入与地址](../../../../docs/003-design/012-智能体输入与地址.md "DE-012-智能体输入与地址")。）
 - AI 的增量**不在**那条写入连接上。会话实时面——消息转写**与会话运行态**——
  是 **VDFS 变更**（`kind = "vdfs"`），落在会话子树 `<根>/agent/<id>` 上
  （`<根>` 是对外展示根，运行期取回，不写字面量——见 `docs/004-ref/003-ROUTES.md`）。

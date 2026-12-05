@@ -80,38 +80,14 @@ wont 必须有理由（reason）。分解（parent）只在任务之间，跨 ki
 > ⚠️ **本区块由 `node scripts/audits/registry-audit.mjs --write` 维护（标记之间），请勿手改标记区内内容。**
 > 状态的唯一登记处是各条目文件本身，本区块是投影。字段规范见 [SP-001](../005-spec/001.md)，机制见 [DE-017 · 登记与汇总机制](../003-design/017-登记与汇总机制.md "DE-017-登记与汇总机制")。
 
-**计数**：☐ todo 6 · 🟡 doing 2 · done 0 · wont 0（共 8）
+**计数**：☐ todo 0 · 🟡 doing 0 · done 0 · wont 0（共 0）
 
 ## 待处理（按依赖顺序）
 
-| 编号 | 任务 | 优先 | 轨 | 依赖 |
-|---|---|---|---|---|
-| `T-379-agent归属与旧元数据` | agent 旧身份元数据与物理归属判断退场 | now | arch | — |
-| `T-380-model_adr` | 模型配置选择统一 model_adr | now | arch | — |
-| `T-381-sandbox_adr` | 沙箱档案选择统一 sandbox_adr | now | arch | — |
-| `T-382-room_adr与chat动作` | 群聊房间统一 room_adr 并由 chat 动作承接内部数据 | now | arch | — |
-| `T-384-审计文档与全量验收` | 地址规则防回潮、文档对齐与全量验收 | now | arch | — |
-| `T-383-principal_adr与残留清扫` | 主体地址命名与剩余标识分类清扫 | next | arch | — |
+（无）
 
 ## 进行中
 
-| 编号 | 任务 | 优先 | 轨 | 依赖 |
-|---|---|---|---|---|
-| `T-377-资源地址统一SPRINT` | 资源地址统一与裸 ID 退场 | now | arch | — |
-| `T-378-agent_adr更名` | 智能体地址全栈统一为 agent_adr | now | arch | — |
-
-## 分解树
-
-分解关系只写在 `parent` 字段（子条目指向父条目、同 kind；编号平铺不体现层级——层级是投影不是身份）。
-同状态的父子在上面的分组表里相邻；本小节是跨状态的分解全景。
-
-- [`T-377-资源地址统一SPRINT`](377-资源地址统一SPRINT.md) 资源地址统一与裸 ID 退场（doing） · 子项 todo 6 / doing 1
-  - [`T-378-agent_adr更名`](378-agent_adr更名.md) 智能体地址全栈统一为 agent_adr（doing）
-  - [`T-379-agent归属与旧元数据`](379-agent归属与旧元数据.md) agent 旧身份元数据与物理归属判断退场（todo）
-  - [`T-380-model_adr`](380-model_adr.md) 模型配置选择统一 model_adr（todo）
-  - [`T-381-sandbox_adr`](381-sandbox_adr.md) 沙箱档案选择统一 sandbox_adr（todo）
-  - [`T-382-room_adr与chat动作`](382-room_adr与chat动作.md) 群聊房间统一 room_adr 并由 chat 动作承接内部数据（todo）
-  - [`T-383-principal_adr与残留清扫`](383-principal_adr与残留清扫.md) 主体地址命名与剩余标识分类清扫（todo）
-  - [`T-384-审计文档与全量验收`](384-审计文档与全量验收.md) 地址规则防回潮、文档对齐与全量验收（todo）
+（无）
 
 <!-- registry:summary end -->

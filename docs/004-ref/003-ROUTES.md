@@ -94,7 +94,7 @@ lists: [route-contracts=owner]
 >
 > **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的会话也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
 >
-> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是会话 metadata（对 `<根>/agent/<id>` 发 `vdfs.write` 动作、`create: true` upsert），消费链的回退顺序是「调用级 → 会话 metadata → 默认值」（[DE-012](../003-design/012-会话输入与地址.md "DE-012-会话输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
+> **运转选项（provider / mode / risk）不在写入面上**：它们的唯一 owner 是智能体 metadata（对 `<根>/agent/<id>` 发 `vdfs.write` 动作、`create: true` upsert），消费链的回退顺序是「调用级 → 智能体 metadata → 默认值」（[DE-012](../003-design/012-智能体输入与地址.md "DE-012-智能体输入与地址")）。恢复的 `mode` / `risk_level` 是这一格的仅有的两个**调用级**字段——恢复本就是「用当时的选项把当时那一轮做完」，与消息写入不是同一层级。
 >
 > `stats` 的读数只能调已有的投影、不得另写一份统计口径
 > （[DE-016](../003-design/016-工程落地与验证.md "DE-016-工程落地与验证") §4 的复算判据）；实现见 [`crates/symbio-plugin-agent/src/stats.rs`](../../crates/symbio-plugin-agent/src/stats.rs)。

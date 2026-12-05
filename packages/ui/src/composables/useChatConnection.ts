@@ -630,22 +630,22 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
    * `status = removed` 删旧节点，`content` / `delta` 写新节点与父节点状态），
    * 由 `agentTranscriptSync` 与 `agents.applyTranscriptMessages` 就地收敛。
    *
-   * 会话参数：智能体 / 模型 provider 由后端 `resolve_agent_params` 从
+   * 运行参数：智能体 / 模型 provider 由后端 `resolve_agent_params` 从
    * `agent.metadata` 回退解析；`mode` / `risk_level` 随动作载荷携带
    * （与发言不同——发言的载荷只能是一条 `ChatNode`，恢复的载荷是自由的）。
    */
   async function resume(payload: ResumePayload) {
     const agentAdr = options.agentAdr
-    const sessionAdr = payload.targetAgentAdr || agentAdr
-    const currentSession = !payload.targetAgentAdr || payload.targetAgentAdr === agentAdr
+    const targetAdr = payload.targetAgentAdr || agentAdr
+    const isCurrentAgent = !payload.targetAgentAdr || payload.targetAgentAdr === agentAdr
     logger.info(
       'useChatConnection',
-      `[${agentAdr}] resume: action=${payload.action} targetId=${payload.targetId}${currentSession ? '' : ` → ${sessionAdr}`}`,
+      `[${agentAdr}] resume: action=${payload.action} targetId=${payload.targetId}${isCurrentAgent ? '' : ` → ${targetAdr}`}`,
     )
 
     // 立即置为 working（让 UI 立即反映 resume 已经发出）；
-    // 同一会话才切 working 状态，避免跨会话工具调用误改父会话状态。
-    if (currentSession) {
+    // 只对当前智能体切 working 状态，避免跨智能体工具调用误改父智能体状态。
+    if (isCurrentAgent) {
       clearStopNotice()
       store.putStatus(agentAdr, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
       store.setAgentError(agentAdr, null)
@@ -655,20 +655,20 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     // 恢复失败时的统一文案前缀：动作词随载荷带出，让用户知道是哪个操作没成功
     // （授权 / 批准 / 重试等），而不是只看到一句笼统的「操作失败」。
     const failPrefix = `操作「${payload.action}」未生效`
-    if (!sessionAdr) {
-      showToast('error', `${failPrefix}：目标会话地址无效`)
+    if (!targetAdr) {
+      showToast('error', `${failPrefix}：目标智能体地址无效`)
       return false
     }
 
-    // 当前会话的运行参数由 store 回填；跨会话只有完整地址，没有可验证的状态键，
-    // 因而使用后端缺省，绝不用地址末段反查另一个会话的状态。
-    const mode = currentSession ? store.getAgentMode(agentAdr) : 'interactive'
-    const riskLevel = currentSession ? store.getAgentRiskLevel(agentAdr) : 'medium'
-    const workdir = currentSession ? (store.getAgentWorkdir(agentAdr) ?? '') : ''
+    // 当前智能体的运行参数由 store 回填；跨智能体只有完整地址，没有可验证的状态键，
+    // 因而使用后端缺省，绝不用地址末段反查另一个智能体的状态。
+    const mode = isCurrentAgent ? store.getAgentMode(agentAdr) : 'interactive'
+    const riskLevel = isCurrentAgent ? store.getAgentRiskLevel(agentAdr) : 'medium'
+    const workdir = isCurrentAgent ? (store.getAgentWorkdir(agentAdr) ?? '') : ''
 
     try {
       const resp = await runVdfsAction(
-        sessionAdr,
+        targetAdr,
         `agent.${payload.action}`,
         {
           message_id: payload.targetId,
@@ -680,7 +680,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         },
         {
           workdir,
-          agent_adr: sessionAdr,
+          agent_adr: targetAdr,
         },
       )
       // 防御性处理：后端 resume 分支有忙碌守卫，忙碌时回执 `ok:false` +
@@ -689,10 +689,10 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       const busy = !resp.ok && (resp.data as { status?: string } | undefined)?.status === 'agent_busy'
       if (busy) {
         logger.warn('useChatConnection', `[${agentAdr}] resume rejected: agent_busy`)
-        if (currentSession) {
-          // 「会话忙」是**当前事实**（空闲），不是失败：回落 `active`，
+        if (isCurrentAgent) {
+          // 「智能体忙」是**当前事实**（空闲），不是失败：回落 `active`，
           // 不置 `failed`——否则会显示一个并不存在的失败终态。
-          store.putStatus(agentAdr, { status: VDFS_STATUS_ACTIVE, activity: '会话忙' })
+          store.putStatus(agentAdr, { status: VDFS_STATUS_ACTIVE, activity: '智能体忙' })
           store.setAgentStatus(agentAdr, VDFS_STATUS_ACTIVE)
         }
         return false
@@ -705,7 +705,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
       return true
     } catch (err: unknown) {
       logger.error('useChatConnection', 'Failed to resume:', err)
-      if (currentSession) {
+      if (isCurrentAgent) {
         store.putStatus(agentAdr, { status: VDFS_STATUS_FAILED, activity: '错误', outcome: 'failed' })
         store.setAgentStatus(agentAdr, VDFS_STATUS_FAILED)
       }

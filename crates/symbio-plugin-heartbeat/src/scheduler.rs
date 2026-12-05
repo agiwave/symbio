@@ -28,10 +28,10 @@ use std::time::Duration;
 use symbio_plugin_api::chat_node as cm;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    action_call, clock_now_ms, descend_addr, join_addr, payload_as, plugin_error_as_vdfs,
-    ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire,
-    PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult,
-    EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
+    action_call, clock_now_ms, join_addr, payload_as, plugin_error_as_vdfs, ActionRequest, Plugin,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest,
+    VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult, EVENT_TRIGGER_KIND_SCHEDULED,
+    EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
 };
 
 /// 扫描间隔（秒）
@@ -49,14 +49,14 @@ use symbio_plugin_api::vdfs_write;
 /// 拼错的表现为「消息进不去队列」，不会静默错乱。
 use symbio_plugin_api::vocab::SEG_INBOX;
 
-/// 按会话 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
+/// 按智能体 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
 ///
-/// 采用确定性哈希而非随机：同一会话每次求得的抖动稳定，避免不同 tick 间反复抖动；
-/// 同时让间隔相同的多个会话按 id 自然错开，缓解启动惊群。
-/// 对早已超时的会话，抖动相对 `interval_seconds` 可忽略，仍会在首个 tick 触发。
-pub(crate) fn phase_ms(session: &str) -> i64 {
+/// 采用确定性哈希而非随机：同一智能体每次求得的抖动稳定，避免不同 tick 间反复抖动；
+/// 同时让间隔相同的多个智能体按 id 自然错开，缓解启动惊群。
+/// 对早已超时的智能体，抖动相对 `interval_seconds` 可忽略，仍会在首个 tick 触发。
+pub(crate) fn phase_ms(agent_id: &str) -> i64 {
     let mut hasher = DefaultHasher::new();
-    session.hash(&mut hasher);
+    agent_id.hash(&mut hasher);
     (hasher.finish() % JITTER_SECS) as i64 * 1_000
 }
 
@@ -70,12 +70,14 @@ pub(crate) fn idle_baseline(anchor: Option<i64>, updated_at: i64) -> i64 {
     anchor.map_or(updated_at, |a| a.max(updated_at))
 }
 
-/// 清单里一个会话项中**本插件用得上的那四格**。
+/// 清单里一个智能体项中**本插件用得上的那五格**。
 ///
 /// 从 [`VdfsNode`] 投影出来的目的只有一个：让 [`due`] 不依赖地址面，从而能被
 /// 逐条断言（切片前它长在宿主实例的方法里，判空闲的算术因此没法单独测）。
+/// `agent_adr` 是 owner 随节点给出的完整地址：本插件只原样透传，不拿 `id` 拼地址。
 pub(crate) struct AgentView {
     pub(crate) id: String,
+    pub(crate) agent_adr: String,
     /// 正在工作（`status == working`）：地址面读不到运行态时 provider **保守报 working**
     /// （见 `crates/symbio-plugin-agent/src/plugin/vdfs_provider.rs` 的运行态投影），本片因此继承
     /// 「宁可不触发也不打断在跑的回合」这一侧。
@@ -88,6 +90,12 @@ impl AgentView {
     pub(crate) fn of(node: &VdfsNode) -> Self {
         Self {
             id: node.name.clone(),
+            agent_adr: node
+                .attributes
+                .get("agent_adr")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
             working: node.status == VDFS_STATUS_WORKING,
             updated_at: node.updated_at,
             metadata: node
@@ -98,12 +106,18 @@ impl AgentView {
         }
     }
 
-    /// 投影的**自检**：地址面给不出这三格的那个节点不是会话项。
+    /// 投影的**自检**：地址面给不出完整地址的那个节点不是智能体项。
     ///
-    /// `agent` 挂载根的清单里只有会话（provider 自己保证），但本插件是按名字取数的
-    /// 外来读者——把「不是我认的形状就跳过」写成代码，而不是写成对别人的信任。
+    /// `agent` 挂载根的清单里只有智能体（provider 自己保证），但本插件是按名字取数的
+    /// 外来读者——把「不是我认的形状就跳过」写成代码，而不是写成对别人的信任，
+    /// 更不拿 `name` 自己拼 `<根>/agent/<id>`。
     fn is_agent_kind(node: &VdfsNode) -> bool {
         node.kind == PLUGIN_ID_AGENT
+            && node
+                .attributes
+                .get("agent_adr")
+                .and_then(Value::as_str)
+                .is_some_and(|adr| !adr.is_empty())
     }
 }
 
@@ -134,12 +148,12 @@ pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64
 ///   （标记落法）。它由写路径在入队前
 ///   折叠成事实源里的四格，**不要求活到转写**——两片各归各的消费者，不合成一个。
 ///
-/// 消息 id 带触发时刻的毫秒（`hb_<会话>_<毫秒>`），同一会话的两次心跳消息因此天然不同 id。
+/// 消息 id 带触发时刻的毫秒（`hb_<智能体>_<毫秒>`），同一智能体的两次心跳消息因此天然不同 id。
 /// 「这次触发**是不是自主的**」由事实源里那四格说话，不靠消息上的这个布尔值。
-pub(crate) fn trigger_message(session: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
+pub(crate) fn trigger_message(agent_id: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
     let now = clock_now_ms();
     cm::ChatNode {
-        id: format!("hb_{session}_{now}"),
+        id: format!("hb_{agent_id}_{now}"),
         // 心跳以「人」的身份入会话：它触发的是同一轮对话（provider 侧必须是 user
         // 请求），不是会话主体的自说自话。主体地址沿用 `person/local`——这是
         // 落库点 `attributed` 对 user 形的既有归属，换新地址只会让同一类消息
@@ -232,7 +246,7 @@ impl HeartbeatPlugin {
             if let Err(e) = self.fire_once(&parent, &req, &view, idle_ms).await {
                 symbio_plugin_api::plugin_warn!(
                     "heartbeat",
-                    "会话 {} 的心跳本轮未触发（下个 tick 重试）: {e:?}",
+                    "智能体 {} 的心跳本轮未触发（下个 tick 重试）: {e:?}",
                     view.id
                 );
                 continue;
@@ -240,11 +254,11 @@ impl HeartbeatPlugin {
             // 锚点只在**触发成功**后推进（理由见文件头「触发失败为什么不写锚点」）
             self.mark_fired(&view.id, now).await;
             fired += 1;
-            symbio_plugin_api::plugin_info!("heartbeat", "已触发会话 {} 的心跳任务", view.id);
+            symbio_plugin_api::plugin_info!("heartbeat", "已触发智能体 {} 的心跳任务", view.id);
         }
     }
 
-    /// 开一轮 = 向 `<会话>/inbox` 写一次（写路径负责落格与入队，#4）。
+    /// 开一轮 = 向 `<agent_adr>/inbox` 写一次（写路径负责落格与入队，#4）。
     async fn fire_once(
         &self,
         parent: &Arc<dyn Plugin>,
@@ -256,13 +270,11 @@ impl HeartbeatPlugin {
         let message = trigger_message(&view.id, &hb, idle_ms);
         let body =
             serde_json::to_string(&message).map_err(|e| VdfsError::Internal(e.to_string()))?;
-        // 心跳只是控制面调度器：会话写路径归 worker，直接写本进程的 VDFS 会在 worker
+        // 心跳只是控制面调度器：智能体写路径归 worker，直接写本进程的 VDFS 会在 worker
         // 持令牌时拿到 NotTheWriter。先走同一条会话分发桥；没有运行时（单测）仍用
         // 构造期注入的容器句柄兜底（route + `vdfs.write` 契约）。
-        let addr = join_addr(
-            &descend_addr("", ""),
-            &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
-        );
+        // 完整地址来自 owner 随清单节点给出的 `agent_adr`，本插件不拿 `view.id` 拼 `<根>/agent/<id>`。
+        let addr = join_addr(&view.agent_adr, SEG_INBOX);
         // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
         let mut metadata = json!({ "path": format!("vdfs/{addr}") });
         metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
@@ -276,7 +288,7 @@ impl HeartbeatPlugin {
         }
         action_call(
             parent,
-            &format!("{PLUGIN_ID_AGENT}/{}/{SEG_INBOX}", view.id),
+            &addr,
             vdfs_write::Request {
                 content: VdfsContent::text(body),
             },

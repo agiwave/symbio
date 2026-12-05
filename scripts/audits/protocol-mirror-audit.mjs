@@ -834,7 +834,7 @@ function metaReads(src) {
  * 后端：全部 `pub const NAME: &str = "v"`（含 `pub(crate)`）。
  *
  * 动作键的单一 owner 在各动作模块，但不少模块用宏批量生成
- * （`session_action!` / `toggle_action!`）——字面量键写在宏实参里，展开后才是
+ * （`agent_action!` / `toggle_action!`）——字面量键写在宏实参里，展开后才是
  * `pub const ACTION_KEY`。这里连宏实参一起读，把「模块名 → 动作键」也登记进结果，
  * 使前端镜像能逐字比对到真源，而不是被迫在别处抄一份具名常量。
  */
@@ -843,7 +843,7 @@ function rustConsts(src) {
   const re = /(?:pub|pub\(crate\))\s+const\s+(\w+)\s*:\s*&str\s*=\s*"([^"]*)"/g
   let m
   while ((m = re.exec(src))) out.set(m[1], m[2])
-  const macro = /\b(?:session_action|toggle_action)!\(\s*(\w+)\s*,\s*"([^"]*)"/g
+  const macro = /\b(?:agent_action|toggle_action)!\(\s*(\w+)\s*,\s*"([^"]*)"/g
   while ((m = macro.exec(src))) out.set(m[1], m[2])
   // 手写动作模块（载荷形状与宏模板不同，如 `send`）同样把模块名 → 键登记进来：
   // 模块体内的 `ACTION_KEY` 是第一个常量，取它即可。

@@ -91,7 +91,7 @@ pub(super) enum RoundOutcome {
     Broken(String),
 }
 
-/// 发一条用户消息给会话，等本轮结束，返回最终答复。
+/// 发一条用户消息给智能体，等本轮结束，返回最终答复。
 ///
 /// `router` 是**父容器**（`ctx.parent()`）：`telegram` 与 `agent` 在容器下平级，
 /// 只有容器的 `route` 认识绝对地址，且地址分发用的是同一个键——因此这里拼出的
@@ -100,7 +100,7 @@ pub(super) enum RoundOutcome {
 pub(super) async fn run_turn(
     router: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
-    session: &str, // 渠道会话名（本插件域内词汇）：到地址的换算在下面 ①② 一次完成
+    agent_name: &str, // 渠道绑定的智能体名（外部 chat_id 句柄；本插件域内键）
     text: &str,
 ) -> RoundOutcome {
     // ── ① 根地址 ──
@@ -120,9 +120,9 @@ pub(super) async fn run_turn(
         }
         Err(e) => return RoundOutcome::Broken(e),
     };
-    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{session}");
+    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{agent_name}");
 
-    // ── ② 建会话 / 落运行选项 ──
+    // ── ② 建智能体 / 落运行选项 ──
     // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `agent_of`），
     // 而新建会话最自然的写法正是「带 create 意图写一次 metadata」。
     let meta =

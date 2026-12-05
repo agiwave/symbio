@@ -140,6 +140,12 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
     let _ = n
         .attributes
         .insert("metadata".to_string(), s.metadata.clone());
+    // 完整地址由 owner 随清单节点给出：外来读者（心跳、渠道桥）只传它，
+    // 不拿节点名去猜 `<根>/agent/<id>`。裸 id 仍只是本插件的存储键。
+    let _ = n.attributes.insert(
+        "agent_adr".to_string(),
+        json!(crate::identity::agent_adr(&s.id)),
+    );
     let _ = n
         .attributes
         .insert("meta_tags".to_string(), json!(s.meta_tags));

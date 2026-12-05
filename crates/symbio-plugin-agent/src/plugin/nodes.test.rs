@@ -106,6 +106,11 @@ fn agent_node_carries_renderer_ext_and_presentation() {
         idle.attributes.get("has_first_exchange"),
         Some(&json!(false))
     );
+    assert_eq!(
+        idle.attributes.get("agent_adr"),
+        Some(&json!(crate::identity::agent_adr("abc"))),
+        "owner 随节点给出完整地址，外来读者不再从 name 拼地址"
+    );
 
     let busy = agent_node(&AgentSummary::of(&s), &AgentRuntime::working());
     assert_eq!(busy.status, VDFS_STATUS_WORKING);

@@ -18,9 +18,17 @@ fn hb_meta(enabled: bool, interval: u64, prompt: &str) -> Value {
     })
 }
 
+fn adr(id: &str) -> String {
+    symbio_plugin_api::join_addr(
+        symbio_plugin_api::VAP_SCHEME,
+        &format!("{PLUGIN_ID_AGENT}/{id}"),
+    )
+}
+
 fn view(id: &str, metadata: Value, updated_at: Option<i64>, working: bool) -> AgentView {
     AgentView {
         id: id.to_string(),
+        agent_adr: adr(id),
         working,
         updated_at,
         metadata,
@@ -112,26 +120,33 @@ fn anchor_raises_the_baseline_so_a_fire_is_not_repeated() {
 /// 清单里的**非会话项**不参与判定（本插件是按名字取数的外来读者）。
 #[test]
 fn agent_view_only_accepts_agent_kind_nodes() {
-    let mut node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE)
+    let mut node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
         .with_kind(PLUGIN_ID_AGENT)
+        .with_attribute("agent_adr", json!(adr("s-1")))
         .with_attribute("metadata", hb_meta(true, 60, "巡检"));
     node.updated_at = Some(1_234);
     assert!(AgentView::is_agent_kind(&node));
     let v = AgentView::of(&node);
     assert_eq!(v.id, "s-1");
+    assert_eq!(v.agent_adr, adr("s-1"));
     assert_eq!(v.updated_at, Some(1_234));
     assert!(!v.working, "status 缺席不等于在跑");
 
     // 别的 kind（挂载根、消息、收件箱）一律跳过
     let other = VdfsNode::dir("inbox", "收件箱", VdfsAccess::LIST).with_kind("dir");
     assert!(!AgentView::is_agent_kind(&other));
+
+    // owner 没给完整地址的节点不是智能体项：本插件不拿 name 拼地址
+    let no_adr = VdfsNode::file("s-2", "智能体", VdfsAccess::READ_WRITE).with_kind(PLUGIN_ID_AGENT);
+    assert!(!AgentView::is_agent_kind(&no_adr));
 }
 
 /// `status = working` 投影成 `working`（唯一一条会被地址面报的运行态）。
 #[test]
 fn agent_view_reads_the_working_status() {
-    let node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE)
+    let node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
         .with_kind(PLUGIN_ID_AGENT)
+        .with_attribute("agent_adr", json!(adr("s-1")))
         .with_status(VDFS_STATUS_WORKING);
     assert!(AgentView::of(&node).working);
 }
@@ -139,7 +154,9 @@ fn agent_view_reads_the_working_status() {
 /// metadata 缺席时投影成**空对象**而不是崩溃：`from_metadata` 据此回落默认配置。
 #[test]
 fn agent_view_tolerates_a_node_without_metadata() {
-    let node = VdfsNode::file("s-1", "会话", VdfsAccess::READ_WRITE).with_kind(PLUGIN_ID_AGENT);
+    let node = VdfsNode::file("s-1", "智能体", VdfsAccess::READ_WRITE)
+        .with_kind(PLUGIN_ID_AGENT)
+        .with_attribute("agent_adr", json!(adr("s-1")));
     assert_eq!(AgentView::of(&node).metadata, json!({}));
 }
 
