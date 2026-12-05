@@ -318,12 +318,14 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // core-shape-allow structFields:  「地址 + 动作」协议把 VDFS 一动作一契约搬进契约层——`vdfs_list::Request`(3) / `vdfs_write::Request`(1) / `vdfs_delete::Request`(1) / `vdfs_tree::Request` / `vdfs_search::Request` / `vdfs_edit::Request` / `vdfs_action::Request`(2)、响应形状 `vdfs_list::Response`(3) / `vdfs_write::Response`(2) / `vdfs_action::Response`，以及共享投影契约 `ProjectToolsRequest`(1)，共 10 格进入扫描面。这些是插件 ABI 的**纯形状面**：每个字段都有唯一消费方（前端信封 / LLM 工具 / 复合容器），折成一格必丢一条协议约束、降可见性跨不过 crate；设计见 [009-VDFS规范](../../docs/003-design/009-VDFS规范.md "009-VDFS规范") §2.1 / §6。基线钉到实测 625，不留余量。
 // core-shape-allow structFields:  一动作一模块收口（DE-061 §2）把动作形状从通用信封与插件私有处搬进契约层，净 +16 格，**全是搬迁、零新增业务数据面**。逐条：通用 `vdfs.action` 信封退役 −6（`vdfs_action::Request{action,payload}` 2 格拆进各动作模块、`vdfs_action::Response{action,ok,message,data}` 4 格去掉回显的 `action` 后由 `action::Outcome{ok,message,data}` 3 格统一承载）；`RoomNotice`(1) 拆成 `chat_notify::Request{room_id}`(1) 与 `chat_room_deleted::Request{room_id}`(1)，与旧通知同一载荷、只是按事件分成两个动作；`chat_send` 的 `ImageUpload`(3)/`Request`(5: text/principal_id/images/quote/mentions)/`Response`(2: seq/id) 与 `chat_progress::Request`(4) 是从 chat 插件私有 `actions.rs` 的 `SendRequest`/`SendResponse`/`ImageUpload`/`ProgressRequest` **逐字搬入**（字段逐个一致，diff 可核），调用方 agent 与实现方 chat 从此共用一份形状；`plugin_registry::Request`(1: name) 与 `vdfs_export`/`vdfs_import`/`vdfs_test::Request`(各 1) 是信封动词升级为独立动作后各自持有的请求形状。每格此前都存在、且各有 ≥2 个真实消费方（见协议镜像别名与门面基线论证）；没有新增世界域名 / 端口名 / 事实名。设计见 [DE-061](../../docs/003-design/061-VAP规范.md "DE-061-VAP规范") §2：请求与回包形状都归契约层、provider 回包统一为 Outcome。基线钉到实测 641，不留余量。
 // core-shape-allow structFields:  会话身份收成一个值——`AgentHome`(3：`addr` / `store` / `work`) 替掉三个并存的作用域键（实例 id、物理目录、会话视图）与工作区视图。`addr` 是跨插件唯一的身份表达（省掉就只剩裸 id，消费方又会拿它拼路径）；两个视图的相对根不同（会话数据根 / `work/` 段），合成一格会逼读方自己认段名 `AGENT_WORK_SEGMENT`；也不能靠「取地址再问 provider」凑——那等于把注入点复制到每个读者。三格各挡一条歧义，见 [DE-057](../../docs/003-design/057-作用域VDFS存储机制.md "DE-057-作用域VDFS存储机制") §三格是下限。基线钉到实测 642，不留余量（钩子契约去掉会话 id、审批绑定格由 id 换主体名各减一格）。
+// 2026-12-05（资源地址化收口）：642 → 634，`Principal` 的旧解码中转与 `from_legacy`
+// 读侧形状退役，主体地址单值化后数据面净减；账本只许降，基线随实测收平。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 642, enumVariants: 249 }
+  : { structFields: 634, enumVariants: 249 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

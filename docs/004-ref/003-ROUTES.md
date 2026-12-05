@@ -125,7 +125,7 @@ lists: [route-contracts=owner]
 | `<根>/loop/<aid>`（容器内相对地址 `loop/<aid>`） | `run_turn` | `agent` 的轮生命周期（`orchestrator/consume.rs`），**仅在进程内** | `vdfs_action::Response`，`data` 为 `TurnReport` |
 
 授权三条（缺一即拒绝）：宿主 ctx 上有 `TURN_DISPATCH`（`WIRE=false` 的进程内键，线上不可伪造）；
-`dispatch.spec.agent_id == <aid>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，
+`dispatch.spec.agent_adr == <完整 agent_adr>`；动作名逐字等于 `run_turn`。动作体就是整轮 future，
 结局以 `TurnReport` 交回 agent，不另开频道。
 
 > **停用 `loop` ⇒ 该地址 `NotFound`、不再开新轮**；在飞的轮持有交付包与端口的 `Arc`，

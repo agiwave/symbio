@@ -129,8 +129,8 @@
  * 往返漏掉；读规则/兜底字段会把「调了模型但答不可解析」读成没调。
  *
  * 用法：
- *   node scripts/obligation-ring-accept.mjs --homedir=.symbio --agent=verify-ring-3 \
- *        [--agent=verify-ring-2] [--cli-log=<file>] [--strict]
+ *   node scripts/obligation-ring-accept.mjs --homedir=.symbio --agent-adr=vap://agent/verify-ring-3 \
+ *        [--agent-adr=vap://agent/verify-ring-2] [--cli-log=<file>] [--strict]
  * 退出码：0 = 全项通过；1 = 有失效；2 = 输入读不出（会话目录 / WAL 缺失 / JSON 不可解析）。
  *
  * ⚠️ `--cli-log` 那份日志必须是**一次 CLI 实测的产物**，且它的跨度 = 所列会话的跨度
@@ -275,8 +275,15 @@ function parseArgs(argv) {
     const [k, ...rest] = a.slice(2).split('=')
     const v = rest.join('=')
     if (k === 'homedir') out.homedir = v
-    else if (k === 'agent') out.agents.push(v)
-    else if (k === 'cli-log') out.cliLog = v
+    else if (k === 'agent-adr') {
+      // 对外只收完整会话地址；`<id>` 仅是 agent owner 的内部存储键。
+      const match = /^vap:\/\/agent\/([^/]+)$/.exec(v)
+      if (!match) {
+        console.error(red(`--agent-adr 必须是完整地址 vap://agent/<id>：${v}`))
+        process.exit(2)
+      }
+      out.agents.push(match[1])
+    } else if (k === 'cli-log') out.cliLog = v
     else if (k === 'strict') out.strict = true
     else {
       console.error(red(`未知参数: ${a}`))
@@ -284,7 +291,7 @@ function parseArgs(argv) {
     }
   }
   if (!out.homedir || out.agents.length === 0) {
-    console.error(red('用法: --homedir=<dir> --agent=<aid> [--agent=<aid> ...] [--cli-log=<file>] [--strict]'))
+    console.error(red('用法: --homedir=<dir> --agent-adr=vap://agent/<id> [--agent-adr=vap://agent/<id> ...] [--cli-log=<file>] [--strict]'))
     process.exit(2)
   }
   return out

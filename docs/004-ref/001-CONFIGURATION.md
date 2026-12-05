@@ -119,10 +119,10 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |
 | `gateway` | `<根>/gateway/PLUGIN.yml` | 见下 |
 | `telegram` | `<根>/telegram/PLUGIN.yml` | 见下 |
-| `model` | `<根>/model/PLUGIN.yml` | `default_provider_id`（只有跨条目状态；每个 Provider 的明细是资源，见下） |
+| `model` | `<根>/model/PLUGIN.yml` | `default_provider_id`（仅 model owner 内部使用的默认条目键，不出插件；公共选择与会话字段为 `model_adr`。每个 Provider 的明细是资源，见下） |
 | `mcp` | 无配置文档 | 配置就是它的资源树（`<根>/mcp/<id>`） |
-| `classify` | `<根>/classify/PLUGIN.yml` | `classify_enabled` / `rule_shortcut` / `model` / `system_prompt`（字段全表见 `classify/config.rs::ClassifyConfig`） |
-| `compose` | `<根>/compose/PLUGIN.yml` | `compose_enabled` / `model` / `instruction`（字段全表见 `compose/config.rs::ComposeConfig`） |
+| `classify` | `<根>/classify/PLUGIN.yml` | `classify_enabled` / `rule_shortcut` / `model_adr` / `system_prompt`（字段全表见 `classify/config.rs::ClassifyConfig`） |
+| `compose` | `<根>/compose/PLUGIN.yml` | `compose_enabled` / `model_adr` / `instruction`（字段全表见 `compose/config.rs::ComposeConfig`） |
 | `skill` | `<根>/skill/PLUGIN.yml` | `skill_compile_enabled`（字段全表见 `skill/types.rs::SkillConfig`） |
 | `conation` | `<根>/conation/PLUGIN.yml` | `conation_enabled`（字段全表见 `conation/config.rs::ConationConfig`） |
 | `task` | `<根>/task/PLUGIN.yml` | `readyset_cap`（字段全表见 `task/config.rs::TaskConfig`） |
@@ -132,9 +132,9 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 是显式开发者选择，只关闭本地监督审批，不关闭平台审批、路径守卫或 VDFS 访问控制。
 普通插件配置正文仅可信 Manager 可读写；Model 可查看不含正文的节点元数据。HTTP 外部 Model 还受独立的公开聊天白名单约束：只允许会话域 VDFS 读/监听动作、收件箱文本写入、`vdfs.root` 与 `event_bus/subscribe`；其余管理、内部、命令和资源写路由在 Gateway 入口拒绝。
 
-> **对话面两个插件的 `model` 填的是 provider 条目的 id**（`<根>/model/<id>/`），不是模型名——
+> **对话面两个插件的 `model_adr` 填的是模型配置条目的完整地址**（`vap://model/<名>`），不是模型名或裸 id——
 > **温度是条目的参数**（`provider.json`），因此它们各自不需要 `temperature` 键：换条目就是换温度。
-> 键缺席（或为空串）⇒ 落回**会话选定的**模型；填了一个取不到的 id 同样落回会话选定值
+> 键缺席（或为空串）⇒ 落回**会话选定的**模型；填了一个取不到的地址同样落回会话选定值
 > （**降级而不失效**，但 typo 无错误信号，只有 `plugin_debug!` 留痕）。
 
 ### Model 插件
@@ -266,7 +266,7 @@ inbound_max_connections: 64
 >
 > 只读白名单是独立第二层限制：精确放行 `vdfs.root`、`vdfs.list`、`vdfs.tree`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条路由不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
-> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 动作；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_id` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_id`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
+> **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许 `vdfs.root`、`event_bus/subscribe`，以及 `<根>/agent` 域内的 `vdfs.list|tree|stat|read|search|watch|unwatch` 动作；`vdfs.write` 仅允许文本写入精确的 `<根>/agent/<id>/inbox`。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.action|delete|mkdir|edit` 均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）；可选 `agent_adr` 必须与地址所属会话一致。Model metadata 只保留 `path`、`action`、`trace_id` 与校验后的 `agent_adr`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。Model 实时通道仅投递会话域内的 VDFS 帧与系统/resync 标记；这是地址域隔离，不是用户级 ACL。
 >
 > **配置文件本身不在白名单内**：`vdfs.read` 只要地址落在任一插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就一律拒绝（`reads_config_document`）——配置可能含凭据（网关访问令牌、搜索服务 API Key），放行等于只读模式下就能把它们读走。判定先做共享 VDFS 词法归一化，`PLUGIN.yml/.`、反斜杠和重复分隔符与规范地址同禁；Windows 的 NTFS 备用数据流别名（如 `PLUGIN.yml::$DATA`）也在文件 I/O 前拒绝，`canonicalize` 会隐藏流名，不能作为唯一判据；虚拟根名运行期取自 `vdfs.root`，不写字面量。模型 `provider.json` 的 `api_key` 由 provider 在通用 `read` 出口投影为空，HTTP 层不维护资源类型表；插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。网关自身的 `gateway/*` 接口也恒走 native（前端不经 HTTP 访问本插件）。
 

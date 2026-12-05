@@ -4,7 +4,7 @@
  * 与 mechanism-audit.test.mjs 同一立场：**只会亮绿灯的守卫等于没有守卫**。
  * 这里对三组规则各注入真实违规：
  * - A 组（常量镜像）：改值 / 改名 / 前端持有后端没有的常量 ⇒ 必须变红；
- * - B 组（缺席检查）：把会话地址段常量写回前端 ⇒ 必须变红；
+ * - B 组（缺席检查）：把会话地址段、资源裸 id 或内部地址拼接函数写回前端 ⇒ 必须变红；
  *   但写进 `__tests__` ⇒ 必须**不**红（测试持有协议夹具是它的职责）。
  * - C 组（闭集词表）：枚举加变体 / 词表多词 / 丢 `rename_all` / 词表元素不是常量
  *   ⇒ 必须变红。
@@ -520,7 +520,7 @@ test('全部一致 → 退出码 0', () => {
   assert.equal(r.status, 0, r.stdout)
   assert.match(
     r.stdout,
-    /A 组 \d+ 条常量镜像 \+ B 组 2 项缺席检查 \+ C 组 7 张闭集词表 \+ D 组 31 对结构体字段 \+ E 组 6 条跨栈导航头 \+ G 组 ChatNode 顶层字段消费守卫 \+ H 组 1 个 meta 键读点/,
+    /A 组 \d+ 条常量镜像 \+ B 组 \d+ 项缺席检查 \+ C 组 7 张闭集词表 \+ D 组 31 对结构体字段 \+ E 组 6 条跨栈导航头 \+ G 组 ChatNode 顶层字段消费守卫 \+ H 组 1 个 meta 键读点/,
   )
 })
 
@@ -619,6 +619,19 @@ test('把转写段常量写回前端生产代码 → 变红', () => {
   })
   assert.equal(r.status, 1)
   assert.match(r.stdout, /VDFS_SEG_MESSAGES/)
+})
+
+test('前端生产代码恢复资源裸 id 或内部地址拼接 → 变红', () => {
+  for (const source of [
+    'const agentId = "vap://agent/a"\n',
+    'const room_id = "room"\n',
+    'const sandboxId = "sandbox"\n',
+    'const principal_id = "principal"\n',
+    'const adr = vdfsMessageAddr(agentAdr, messageId)\n',
+  ]) {
+    const r = mirror({ 'packages/ui/src/services/agent.ts': source })
+    assert.equal(r.status, 1, source)
+  }
 })
 
 test('同样的常量写在 __tests__ 里 → 不红（测试持有协议夹具是它的职责）', () => {

@@ -225,6 +225,11 @@ const ALIASES = [
     what: '节点动作：导入整包',
   },
   {
+    ts: 'VDFS_ACTION_SEND',
+    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'send' },
+    what: '会话动作：向会话地址发送一条用户消息',
+  },
+  {
     ts: 'VDFS_ACTION_TRUNCATE',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'truncate' },
     what: '会话动作：截断（删除该条目及其后全部）',
@@ -356,6 +361,26 @@ const ABSENT = [
     name: 'VDFS_SEG_MESSAGES',
     what: '转写段常量（应由 vdfsScheme 按 kind 发现）',
     pattern: /\bVDFS_SEG_MESSAGES\b/,
+  },
+  {
+    name: 'agent_id / agentId / parent_agent_id',
+    what: '会话身份只有完整 agent_adr；消息主键 parent_id 不在此列',
+    pattern: /\b(?:agent_id|agentId|parent_agent_id|parentAgentId)\b/,
+  },
+  {
+    name: 'model_id / modelId / sandbox_id / sandboxId / room_id / roomId',
+    what: '资源选择只传完整 model_adr / sandbox_adr / room_adr；适配器 providerId 不在此列',
+    pattern: /\b(?:model_id|modelId|sandbox_id|sandboxId|room_id|roomId)\b/,
+  },
+  {
+    name: 'principal_id / principalId',
+    what: '主体身份只有完整 principal_adr；消息与提及的目标主键不在此列',
+    pattern: /\b(?:principal_id|principalId)\b/,
+  },
+  {
+    name: 'vdfsAgentAddr / vdfsMessageAddr / vdfsInboxAddr / vdfsPrincipalAddr / parseVdfsAgentAddr',
+    what: '前端不得拼接或解析会话内部地址；使用节点 path、写回执 adr 或 owner 动作',
+    pattern: /\b(?:vdfsAgentAddr|vdfsMessageAddr|vdfsInboxAddr|vdfsPrincipalAddr|parseVdfsAgentAddr)\b/,
   },
 ]
 
@@ -700,9 +725,9 @@ const META_KEYS = [
     what: '待用户响应的载荷（重建面从 `artifact.added` 载荷复刻到结果节点 meta）',
   },
   {
-    key: 'agent_id',
+    key: 'principal_adr',
     owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
-    what: '子会话所属智能体',
+    what: '子会话所选主体的完整地址，供归属、审批恢复与路由原样使用',
   },
   {
     // 智能体对话里用户消息的图片引用（`ConversationImage[]`：地址 / MIME / 大小，
@@ -718,9 +743,9 @@ const META_KEYS = [
     what: '系统心跳任务产生的消息',
   },
   {
-    key: 'parent_agent_id',
+    key: 'parent_agent_adr',
     owner: 'crates/symbio-plugin-agent/src/tools/subagent.rs',
-    what: '子会话锚点（恢复需路由回子会话）',
+    what: '父会话完整地址（子会话归属与恢复锚点）',
   },
   {
     key: '__toolRequest',
@@ -820,6 +845,10 @@ function rustConsts(src) {
   while ((m = re.exec(src))) out.set(m[1], m[2])
   const macro = /\b(?:session_action|toggle_action)!\(\s*(\w+)\s*,\s*"([^"]*)"/g
   while ((m = macro.exec(src))) out.set(m[1], m[2])
+  // 手写动作模块（载荷形状与宏模板不同，如 `send`）同样把模块名 → 键登记进来：
+  // 模块体内的 `ACTION_KEY` 是第一个常量，取它即可。
+  const handWritten = /\bmod\s+(\w+)\s*\{[^{}]*?pub\s+const\s+ACTION_KEY\s*:\s*&str\s*=\s*"([^"]*)"/g
+  while ((m = handWritten.exec(src))) out.set(m[1], m[2])
   return out
 }
 
@@ -1188,7 +1217,7 @@ for (const [name, ts] of tsAll) {
 
 // ---------- B ----------
 console.log()
-console.log('--- B. 缺席检查（前端不得再持有会话地址段）---')
+console.log('--- B. 缺席检查（前端不得持有资源裸 id 或拼接内部地址）---')
 const frontendFiles = walk(path.join(REPO, 'packages', 'ui', 'src'))
 for (const a of ABSENT) {
   const hits = []
@@ -1205,7 +1234,7 @@ for (const a of ABSENT) {
   errors += hits.length
   console.log(`  ${red(BAD)} ${a.name} —— 出现 ${hits.length} 处（${a.what}）`)
   for (const h of hits.slice(0, 10)) console.log(`      ${red(h)}`)
-  console.log(dim('      这两个段名由后端 provider 决定，前端应运行期发现'))
+  console.log(dim('      资源身份与内部地址解释属于 owner；前端只保存、透传和原样路由完整地址'))
 }
 
 // ---------- C ----------

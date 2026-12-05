@@ -114,7 +114,7 @@ function accept({ archive = {}, live, extra = {}, cliLog = null, strict = false 
         fs.writeFileSync(path.join(adir, name), content)
       }
     }
-    const argv = [script, `--homedir=${homedir}`, `--agent=${AID}`]
+    const argv = [script, `--homedir=${homedir}`, `--agent-adr=vap://agent/${AID}`]
     if (cliLog !== null) {
       const logFile = path.join(homedir, 'cli.log')
       fs.writeFileSync(logFile, cliLog)

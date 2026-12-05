@@ -288,7 +288,7 @@ async fn route(
 - `WORKDIR` - 工作区路径
 - `AGENT_KEY` - 会话作用域：会话地址 + 存储视图（`AgentHome`）
 - `AGENT_PRINCIPAL` - 本轮主体地址（`<scheme>://<归属>/<名>`，缺省 `PRINCIPAL_MAIN`）。主体就是地址：读方原样用，不拼、不拆
-- `SANDBOX_KEY` - 本轮沙箱地址（`<scheme>://sandbox/<名>`）
+- `SANDBOX_ADR` - 本轮沙箱档案的完整地址，原样保存、透传和授权，不由消费方解析或拼接
 
 **返回**：
 - `Ok(PluginPayload::Data(...))` - 一次性数据

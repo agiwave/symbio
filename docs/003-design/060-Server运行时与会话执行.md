@@ -28,7 +28,7 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 - `WorkerSupervisor` 统一管理 `WorkerState`、`WorkerId`、durable inbox、epoch 与 broker 登记。
 - `agent/stats`、`agent/changes` 与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
 - 控制面不直接执行会话工具；执行体不启动 heartbeat 或 gateway 入站。
-- `WorkerId = { agent_id, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
+- `WorkerId = { agent_adr, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
 - 本地执行体与宿主共享事件总线，事件直接到达，不再次回灌；跨 worker 通道满时丢弃当前帧并补 resync，
   不注销订阅、不阻塞慢目标。
 - 宿主执行绑定随请求快照经 `AgentFactSource`、`DriveTarget`、`FactWorld` 显式传递，
@@ -51,7 +51,7 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 
 - 子会话由 Supervisor 校验 epoch 与持久父子归属，经 `agent.subagent` 请求级端口和 durable inbox
   启动或复用；父执行体不持有子对象。
-- 删除会话先 `stop_agent_tree(agent_id)`，再由控制面执行 VDFS 删除。worker 不能在 durable 请求中自删。
+- 删除会话先 `stop_agent_tree(agent_adr)`，再由控制面执行 VDFS 删除。worker 不能在 durable 请求中自删。父子归属只依据 agent owner 声明的 `parent_agent_adr`，runtime 原样比较地址，不通过目录包含关系推断。
 - 路由以显式 VDFS 资源路径为准；metadata 会话上下文不能覆盖路径叶节点，嵌套子会话按逻辑地址叶节点路由。
 - `answer/approve/reject` 落事实前重建可信来源主体、Agent 权限与 VDFS 上下文；失败不落任何答复或审批事实。
 

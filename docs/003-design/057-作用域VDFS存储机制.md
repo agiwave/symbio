@@ -26,18 +26,18 @@ deps: []
 - `work/` 段与 `work_store` 共用**同一个**工作区视图实例：树内的段只做转发，不重复建第二个根（两份会各自持有物理根，改一处另一处看不见）。
 - 会话开轮重挂工作区、**保留**上下文已有的地址与文档视图；`fork()` 继承扩展。子树读写子树自己的作用域——系统树与子树可以拥有同名相对文件，物理根把两者隔开。
 
-## 地址由部署层生产，sdk 只读
+## 地址由 agent owner 生产，其它层只读
 
-地址里的插件段是**部署身份**（`PLUGIN_ID_AGENT`）：只有部署层认得它，机制层不认识（`V-003`：平台 sdk 模块不得依赖 deploy 模块）。
+地址里的插件段是**部署身份**（`PLUGIN_ID_AGENT`）：只有 agent owner 认得它，机制层不认识（`V-003`：平台 sdk 模块不得依赖 deploy 模块）。
 
-- 地址只在 `providers::agent::agent_adr` 一处拼装；`sdk` 侧只做两件事——把宿主给的地址装进 `AGENT_KEY`、按**形状**从地址里取段（方案前缀 + 插件段后的第一段），不比对段名。
-- 入站请求的线路 `metadata` 只声明会话地址（`agent_adr`，`<方案>://agent/<名>`），展开成会话作用域是宿主边界的事（`adopt_inbound_agent`），不写在请求装配的内核里——那一层既不该认识会话键，也不该认识部署身份。
-- id 与地址的**互转同住** `providers::agent`（`agent_adr` / `agent_id_of` / `validate_agent_id` / `validate_agent_adr`）。它不在平台的 `sdk::keys`：那一域收的是**语义通用**的键，「值类型是 `String`」不等于「每个插件都该认识这个名词」。线上只有地址；id 只在插件内部与存储目录名上存在，反向映射只供部署层落目录。
+- `agent_adr` 的拼装、校验和到内部记录键的转换只存在于 agent 插件。`sdk` 只把宿主给的地址装进 `AGENT_KEY`；作用域后端按注入的视图转发，不解析地址中的资源段。
+- 入站请求的线路 `metadata` 只声明会话地址（`agent_adr`），展开成会话作用域是宿主边界的事（`adopt_inbound_agent`），不写在请求装配的内核里——那一层既不该认识会话键，也不该认识部署身份。
+- 线上只有地址；记录 id、目录名与父子存储路由只在 agent 插件内部存在。runtime、providers、HTTP、CLI 和其它插件不得反推 id，也不得通过物理目录包含关系判断会话归属。
 - 注入只有一条通道：`attach_scope_providers`（全量：地址 + 视图）、`attach_round_providers`（开轮：保留已有地址，只重挂工作区）、`attach_agent_identity`（只要身份：地址 + 空视图）。消费方不自己拼存储形态，否则形态各写一份必然漂移。
 
 ## 身份与存储分家
 
-`AGENT_KEY` 里的地址是授权、归属、审批、选择、血缘与路由的身份来源。**系统层主体只有一种表达：地址**——显示名由协议的 `title` 承担，不存在需要另行拼接的「主体名」层；裸 id 只住认它是 id 的那一侧（`providers::agent` 的字段名与形状校验），跨插件不外露、不派生、不解段。本轮主体（`AGENT_PRINCIPAL`）与沙箱选择（`SANDBOX_KEY`）同样是**地址**：读方原样取用（比较、转发、下发），不自己拼、也不自己拆。
+`AGENT_KEY` 里的地址是授权、归属、审批、选择、血缘与路由的身份来源。**系统层主体只有一种表达：地址**——显示名由协议的 `title` 承担，不存在需要另行拼接的「主体名」层；裸记录键只住在资源 owner 内部，跨插件不外露、不派生、不解段。本轮主体（`AGENT_PRINCIPAL`）、模型选择（`MODEL_ADR`）与沙箱选择（`SANDBOX_ADR`）同样是**地址**：读方原样取用（比较、转发、下发），不自己拼、也不自己拆。
 
 - 数据地址由逻辑路径与作用域视图决定，不把主体 id 拼进物理路径。
 - VDFS 事实源不能被绝对路径、目录接口或错误消息绕开暴露。
@@ -71,8 +71,8 @@ deps: []
 ## 实现入口
 
 - 会话键与值：`crates/symbio-platform/src/sdk/agent/mod.rs`（`AGENT_KEY` / `AgentHome` / `AGENT_WORK_SEGMENT`）。
-- agent 域的身份面：`crates/symbio-providers/src/agent.rs`（`AGENT_ADR_FIELD` / `agent_adr` / `agent_id_of` / `validate_agent_adr` / `attach_agent_identity` / `adopt_inbound_agent`）。
-- 存储注入口：`crates/symbio-providers/src/vdfs_service/scope.rs`（`attach_scope_providers` / `attach_round_providers`）。
+- agent 地址词表与上下文键：`crates/symbio-platform/src/sdk/agent/mod.rs`；owner 内部拼装与记录键转换：`crates/symbio-plugin-agent/src/identity.rs`。
+- 入站身份采用与作用域注入：`crates/symbio-providers/src/vdfs_service/scope.rs`（`adopt_inbound_agent` / `attach_agent_identity` / `attach_scope_providers` / `attach_round_providers`）。
 - 磁盘实现：`crates/symbio-providers/src/vdfs_service/scope.rs`（`ScopeDirVdfs` / `AgentHomeVdfs`）。
 - 会话开轮重挂：`crates/symbio-plugin-agent/src/plugin/round.rs`。
 - 工具超限存档：`crates/symbio-plugin-tool/src/result_guard.rs`。

@@ -244,7 +244,11 @@ export const WHITELIST_BASELINE = 0
 // 两个常量为跨插件判定词汇（判定、建行、写 `actor` 三处同一串），同批退掉 `principal_of`
 // 一条派生入口（净 +1）。两条都不提能力名（§5.1 前半）；消费方：MAIN 在 agent / model /
 // runtime 三处写缺省主体，ARBITER 在 reputation 的声明表与写侧闸两处签名。
-export const SDK_BASELINE = 115
+// 2026-12-05（资源地址化收口）：实测 112；本批撤掉零生产消费方的转出——
+// `VDFS_KIND_DIR`、`vap_addr`（仅测试构造器使用，测试通道归 testkit），同批
+// `agent_uri` 词汇退役撤掉 `AGENT_URI` / `AGENT_URI_FIELD`。基线随实测收平：
+// 不是放宽，账本只许降，基线跟着实测走。
+export const SDK_BASELINE = 112
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
@@ -281,7 +285,11 @@ export const SDK_BASELINE = 115
 // vdfs_test，其中 vdfs_action 退役由 action 顶替）、−1（RoomNotice 被 chat_room_deleted
 // 取代）。与上一轮同构：仍是「动作从通用信封/插件私有处搬到契约层」的搬迁，每个模块都有
 // ≥2 个跨插件消费方，未新增任何能力面。计件已在 `MODULE_REEXPORT_BASELINE` 同步（26→35）。
-export const CONTRACT_BASELINE = 56
+// 56 → 57（房间读取动作收口）：chat owner 在群聊根与房间地址上提供的五个读取与水印
+// 动作（rooms / snapshot / work_ref / watermark.read / watermark.write）共用一个契约模块
+// `chat_room`，消费方是 chat 与 agent 两插件；请求形状仍各自留在 owner 与调用方，门面
+// 只收两边必须逐字相同的动作名，未新增能力面。
+export const CONTRACT_BASELINE = 57
 
 /**
  * 语法导出基线：**只许不涨**（）。
@@ -363,7 +371,9 @@ export const GRAMMAR_BASELINE = 112
 // （原信封动词升级为独立动作，mcp/model/skill 多插件消费）。每个都有 ≥2 个跨插件
 // 消费方，模块内仍是同一批 `Request` / `ACTION_KEY`，是从信封与插件私有处搬来，
 // 不是新增能力面；同批通用信封 `vdfs_action` 与 `RoomNotice` 退场。
-export const MODULE_REEXPORT_BASELINE = 35
+// 35 → 36（房间读取动作收口）：新增 `chat_room` 一个模块名（5 条共享动作名），
+// chat 与 agent 两插件消费；同批没有把请求形状搬进门面。
+export const MODULE_REEXPORT_BASELINE = 36
 
 /**
  * 契约层在折叠后的门面源码里的名字（`symbio_platform::contract` → 该分支名）。
