@@ -584,7 +584,7 @@ async fn missing_declaration_falls_back_to_the_overview() {
 
 // ==================== 装配动作 ====================
 
-/// 三个装配动作恒在定义里（只靠条件显隐），且 `delete` 用机制同名 id
+/// 三个装配动作恒在定义里（只靠条件显隐），卸载用真实动作键
 ///
 /// 条件恒在而不是按状态增删：定义是节点的一部分，而状态一变调用方只重读正文、
 /// 不重新取节点——按状态增删会让按钮停在旧状态上（停用之后连「启用」都不出现）。
@@ -605,9 +605,9 @@ async fn entry_actions_cover_enable_disable_and_uninstall() {
         vec![
             plugin_registry::enable::ACTION_KEY,
             plugin_registry::disable::ACTION_KEY,
-            "delete"
+            vdfs_delete::ACTION_KEY
         ],
-        "`delete` 与前端机制动作同名——因此既换了文案，也顶掉了兜底那一个"
+        "卸载用真实动作键声明——既换了文案，也顶掉了兜底那一个"
     );
 
     assert_eq!(
@@ -622,10 +622,10 @@ async fn entry_actions_cover_enable_disable_and_uninstall() {
         ]))
     );
     assert_eq!(
-        action_of(&d, "delete").when,
+        action_of(&d, vdfs_delete::ACTION_KEY).when,
         Some(cond_equals(PLUGIN_KEY_REQUIRED, Value::Bool(false)))
     );
-    assert_eq!(action_of(&d, "delete").label, "卸载");
+    assert_eq!(action_of(&d, vdfs_delete::ACTION_KEY).label, "卸载");
 }
 
 /// 读条目叠投影键：装配态因此能被 `DetailAction.when` 求值（定义只认表单模型）
@@ -695,7 +695,7 @@ async fn undisablable_required_plugin_hides_both_destructive_actions() {
         .when
         .clone()
         .unwrap();
-    let delete = action_of(&d, "delete").when.clone().unwrap();
+    let delete = action_of(&d, vdfs_delete::ACTION_KEY).when.clone().unwrap();
     assert!(!disable.holds(&m), "底座插件不可停用");
     assert!(!delete.holds(&m), "必需插件不可删除");
 }

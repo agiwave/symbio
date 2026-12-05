@@ -50,7 +50,7 @@ fn definition_covers_mcp_form_surface() {
     assert!(
         ids.contains(&symbio_plugin_api::vdfs_test::ACTION_KEY)
             && ids.contains(&"save")
-            && ids.contains(&"delete")
+            && ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY)
     );
 
     // 导入整包是**详情页动作**（不是 `new_type` 上的字段）：只在草稿态出现，

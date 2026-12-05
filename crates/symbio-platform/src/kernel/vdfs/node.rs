@@ -220,7 +220,7 @@ pub struct VdfsNode {
     /// 点下去必然失败的入口，用户只会觉得「这个产品坏了」。
     ///
     /// 语义边界：只影响**机制补的那一个**删除动作（访问层 `inject_actions`）；
-    /// provider 若在自己的详情定义里显式声明了 `delete`，那是它的判断，机制不撤。
+    /// provider 若在自己的详情定义里显式声明了 `vdfs.delete`，那是它的判断，机制不撤。
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub deletable: bool,
     /// 自描述呈现描述（**宿主方言，VDFS 只透传**）。

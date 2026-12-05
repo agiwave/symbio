@@ -269,17 +269,17 @@
     </template>
   </Workbench>
 
-  <!-- 删除确认：目录是递归删除，节点内容不可撤销。与消息删除同一套确认件。 -->
+  <!-- 危险动作确认：是否危险由后端下发的 `style` 决定，前端不认识具体动作。 -->
   <ConfirmDialog
-    :visible="pendingDelete"
-    title="删除资源"
-    :message="deleteConfirmMessage"
-    :confirm-text="deleteTargetIsDir ? '递归删除' : '删除'"
+    :visible="pendingAction !== null"
+    title="确认操作"
+    :message="pendingActionMessage"
+    confirm-text="确认执行"
     danger
-    icon="🗑"
+    icon="⚠"
     icon-kind="danger"
-    @confirm="confirmDelete"
-    @cancel="cancelDelete"
+    @confirm="confirmAction"
+    @cancel="cancelAction"
   />
 
   <!-- 未保存离开确认：详情表单/文本改到一半就切走会静默丢内容，这里兜住。
@@ -336,6 +336,7 @@ import {
   type AdrActionEffect,
   type AdrItem,
   type AdrTreeNode as AdrTreeNodeData,
+  type DetailAction,
 } from '@/schemas/adr'
 import { adrRoot } from '@/schemas/adrRoot'
 import { useAgentsStore } from '@/stores/agents'
@@ -898,8 +899,8 @@ const rendererRef = ref<{ markSaved?: () => void; currentTitle?: () => string } 
  *   当前节点地址页），**不打扰后端**；
  * - `server`（缺省）：送节点动作，后端执行后按回执的 `data.effects` 收尾。
  *
- * 机制动词就地收口：`save`（字段 / 正文在渲染器里，序列化后写回）与 `delete`
- * （先确认，再走 server 动作——删除与后续效果都由后端回答）。
+ * 机制动词就地收口：`save`（字段 / 正文在渲染器里，序列化后写回）。其余动作
+ * 原样转发；是否先确认只按后端声明的 `style` 判断，前端不认识任何具体动作。
  */
 function onAction(id: string, payload?: unknown, file?: File) {
   if (file) {
@@ -910,8 +911,12 @@ function onAction(id: string, payload?: unknown, file?: File) {
     onSaveAction(payload)
     return
   }
-  if (id === 'delete') {
-    onDelete()
+  const declared = declaredActionOf(selectedNode.value, id)
+  if (declared && declared.style.split(/\s+/).includes('danger')) {
+    const node = selectedNode.value
+    if (!node) return
+    // 冻结目标：确认框打开期间选中项可能变化，动作仍须落在点击时那一项上。
+    pendingAction.value = { node, id, payload, label: declared.label || id }
     return
   }
   const clientEffects = clientActionEffectsOf(selectedNode.value, id)
@@ -992,38 +997,33 @@ function onSaveAction(payload?: unknown): void {
   })
 }
 
-/** 删除确认：确认前不动数据（目录是递归删除，节点内容不可撤销） */
-const pendingDelete = ref(false)
-const deleteTarget = shallowRef<AdrItem | null>(null)
-const deleteTargetIsDir = computed(() => Boolean(deleteTarget.value && isAdrDir(deleteTarget.value)))
+/** 后端声明的动作：只按 id 查元数据（文案 / 样式 / 载荷），不解释动作语义。 */
+function declaredActionOf(node: AdrItem | null, id: string): DetailAction | undefined {
+  const schema = node?.schema as { actions?: DetailAction[] } | undefined
+  return schema?.actions?.find((action) => action.id === id)
+}
 
-const deleteConfirmMessage = computed(() => {
-  const node = deleteTarget.value
-  if (!node) return ''
-  const name = node.title || node.name
-  return deleteTargetIsDir.value
-    ? `将递归删除目录「${name}」及其全部内容，此操作无法撤销。`
-    : `将删除「${name}」，此操作无法撤销。`
+/** 待确认的危险动作：目标、动作键与载荷都取自点击时的后端声明。 */
+interface PendingAction {
+  node: AdrItem
+  id: string
+  payload?: unknown
+  label: string
+}
+const pendingAction = shallowRef<PendingAction | null>(null)
+const pendingActionMessage = computed(() => {
+  const pending = pendingAction.value
+  return pending ? `确定执行「${pending.label}」？此操作无法撤销。` : ''
 })
 
-function onDelete() {
-  const node = selectedNode.value
-  if (!node) return
-  const currentTitle = rendererRef.value?.currentTitle?.()
-  deleteTarget.value = { ...node, title: currentTitle || node.title }
-  pendingDelete.value = true
+function confirmAction() {
+  const pending = pendingAction.value
+  pendingAction.value = null
+  if (pending) void runAction(pending.id, pending.payload, pending.node)
 }
 
-function confirmDelete() {
-  pendingDelete.value = false
-  const target = deleteTarget.value
-  deleteTarget.value = null
-  if (target) void runAction('delete')
-}
-
-function cancelDelete() {
-  pendingDelete.value = false
-  deleteTarget.value = null
+function cancelAction() {
+  pendingAction.value = null
 }
 
 defineExpose({ confirmRouteLeave })

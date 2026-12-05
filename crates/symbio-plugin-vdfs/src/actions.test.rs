@@ -356,8 +356,8 @@ async fn list_injects_delete_action_for_writable_nodes_only() {
     let data = resp.get::<vdfs_list::Response>().unwrap();
 
     // a.txt = READ_WRITE + 带 schema（注入）；sub = LIST_TRAVERSE + 无 schema（不注入）
-    assert!(has_action(&data.items[0].node, "delete"));
-    assert!(!has_action(&data.items[1].node, "delete"));
+    assert!(has_action(&data.items[0].node, vdfs_delete::ACTION_KEY));
+    assert!(!has_action(&data.items[1].node, vdfs_delete::ACTION_KEY));
     assert!(
         data.items[1].node.schema.is_none(),
         "访问层不得凭空造 schema"
@@ -366,7 +366,7 @@ async fn list_injects_delete_action_for_writable_nodes_only() {
     let ctx = ctx_with(vdfs_stat::ACTION_KEY);
     let resp = dispatch(&fs, "vap://mem/sub/b.md", &ctx).await.unwrap();
     let node = resp.get::<VdfsNode>().unwrap();
-    assert!(!has_action(&node, "delete"));
+    assert!(!has_action(&node, vdfs_delete::ACTION_KEY));
     assert!(node.schema.is_none(), "stat 不带定义，访问层也不得补");
 }
 
@@ -379,7 +379,7 @@ fn undeletable_nodes_get_no_delete_action() {
         .undeletable();
     inject_actions(&mut singleton);
     assert!(
-        !has_action(&singleton, "delete"),
+        !has_action(&singleton, vdfs_delete::ACTION_KEY),
         "不可删节点不得被补上删除动作"
     );
 
@@ -387,7 +387,7 @@ fn undeletable_nodes_get_no_delete_action() {
     let mut ordinary =
         VdfsNode::file("a", "a", VdfsAccess::READ_WRITE).with_schema(json!({ "sections": [] }));
     inject_actions(&mut ordinary);
-    assert!(has_action(&ordinary, "delete"));
+    assert!(has_action(&ordinary, vdfs_delete::ACTION_KEY));
 }
 
 /// 定义被两处投递（条目 schema + `new_type.schema`）时，执行侧必须同时补上，
@@ -422,7 +422,7 @@ fn open_container_effects_reach_both_deliveries() {
         .unwrap();
     assert!(!draft_actions
         .iter()
-        .any(|a| a.get("id").and_then(|v| v.as_str()) == Some("delete")));
+        .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(vdfs_delete::ACTION_KEY)));
 }
 
 fn has_action(node: &VdfsNode, id: &str) -> bool {

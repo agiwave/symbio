@@ -6,8 +6,8 @@
 //! **不理解任何沙箱概念**——与 mcp / model 的详情走同一条通道。
 
 use symbio_plugin_api::{
-    DetailAction, DetailColumn, DetailCondition, DetailDefinition, DetailField, DetailOption,
-    DetailSection,
+    vdfs_delete, DetailAction, DetailColumn, DetailCondition, DetailDefinition, DetailField,
+    DetailOption, DetailSection,
 };
 
 /// 会话选项字段：`sandbox_adr`（单选）。候选值是完整档案地址，前端只渲染 select。
@@ -324,7 +324,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "delete".into(),
+                id: vdfs_delete::ACTION_KEY.into(),
                 label: "删除沙箱".into(),
                 style: "icon danger".into(),
                 // 草稿态（新建）没有目标可删，与 mcp / skill 一致。

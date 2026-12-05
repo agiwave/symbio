@@ -11,7 +11,7 @@
 //! BUG-SR6 硬约束（目录名 == frontmatter name）由 `manifest_to_skill_md` 强制。
 
 use symbio_plugin_api::{
-    DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
+    vdfs_delete, DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
 };
 
 fn field(key: &str, label: &str, desc: &str, widget: &str) -> DetailField {
@@ -180,7 +180,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "delete".into(),
+                id: vdfs_delete::ACTION_KEY.into(),
                 label: "删除 Skill".into(),
                 style: "icon danger".into(),
                 disabled_when: Some(DetailCondition {

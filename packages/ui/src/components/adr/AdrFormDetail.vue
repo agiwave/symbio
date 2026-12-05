@@ -23,7 +23,7 @@
 
   本渲染器**不计算机制动作**：重命名 / 删除由页面单点算好后经 `mechanism-actions`
   传入（DetailShell 负责与定义声明的动作合并、同 id 去重）。定义里声明的
-  `delete` 因此不会和机制兜底的 `delete` 变成两个按钮——那条去重规则只有一份实现。
+  `vdfs.delete` 因此不会和机制兜底的 `vdfs.delete` 变成两个按钮——那条去重规则只有一份实现。
 -->
 <template>
   <div class="vdfs-form">

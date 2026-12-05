@@ -57,9 +57,9 @@ use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, ActionRequest, Plugin, PluginError,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload,
-    SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
+    action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, ActionRequest,
+    Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginPayload, SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{
     VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
@@ -182,8 +182,8 @@ fn dir_self(addr: &str) -> VdfsNode {
 // 动作的执行也在本层收口（见 [`action`]）：内置动词的后续效果（刷新列表 /
 // 清空选中 / 跳转）由后端回答（`data.effects`），前端不认识任何具体动作。
 
-/// 机制内置动作标识：删除（任何可写节点）
-const ACTION_DELETE: &str = "delete";
+/// 机制内置动作标识：删除（任何可写节点）——用**线上动作键**，前端只负责转发。
+const ACTION_DELETE: &str = vdfs_delete::Request::ACTION_KEY;
 /// 机制内置动作标识：进入节点内部（纯导航）
 const ACTION_OPEN_CONTAINER: &str = "open-container";
 
@@ -221,7 +221,7 @@ fn inject_frontend_effects(schema: &mut serde_json::Value) {
 
 /// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
 ///
-/// - **可写 ⇒ 有删除**：实例节点的 `schema.actions` 里补一条 `delete`（实现方
+/// - **可写 ⇒ 有删除**：实例节点的 `schema.actions` 里补一条 `vdfs.delete`（实现方
 ///   自己声明了更贴切的文案就保留它的；声明了 `deletable = false` 的单例资源
 ///   不补——它的 `Delete` 恒被实现方拒绝，给入口等于给死路）；
 /// - **导航 ⇒ 纯前端**：实例与 `new_type` 的定义里，为 `open-container` 标出
@@ -250,6 +250,7 @@ fn inject_actions(node: &mut VdfsNode) {
                         "id": ACTION_DELETE,
                         "label": "删除",
                         "style": "danger",
+                        "icon": "delete",
                         "busy_label": "删除中…",
                     }));
                 }
@@ -436,17 +437,21 @@ async fn write(
     respond(&r)
 }
 
-/// `vdfs.delete` —— 成功无产物（与 `watch` / `unwatch` 同形）。
+/// `vdfs.delete` —— 成功回统一动作回执。
 ///
-/// 不回传被删地址：那是调用方给的。回包是有形的成功载荷（`SuccessResponse`）——
-/// 线上信封的 `data` 不得为空，否则调用方分不清「成功」与「没有回答」。
+/// 不回传被删地址：那是调用方给的。回包必须是 `action::Outcome`：前端按
+/// `ok` / `message` 呈现结果，空载荷会被读成「没有回答」。
 async fn delete(
     fs: &UnifiedFs,
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     fs.call(addr, ctx).await?;
-    respond(&SuccessResponse::default())
+    respond(&Outcome {
+        ok: true,
+        message: "已删除".to_string(),
+        data: None,
+    })
 }
 
 async fn mkdir(

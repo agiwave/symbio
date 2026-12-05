@@ -49,6 +49,7 @@ use symbio_platform::kernel::present::{
     DETAIL_PICK_DIRECTORY,
 };
 use symbio_platform::sdk::capability::capability_option_fields;
+use symbio_plugin_api::vdfs_delete;
 
 /// 会话自有选项的展示顺序（号段见模块文档）
 const ORDER_WORKDIR: i32 = 10;
@@ -118,7 +119,7 @@ impl AgentPlugin {
 ///   历史打包会话 / 工作目录树）在 VDFS 上是「会话同名目录」，由页面层
 ///   `browseInto(节点路径)` 进入。它是**纯导航**、与访问位无关，位置由前端机制
 ///   固定在动作区最右端（`mergeDetailActions`）。
-/// - **删除**（`delete`）：机制内置动作（任何可写节点都能删）。这里**自己声明**
+/// - **删除**（`vdfs.delete`）：机制内置动作（任何可写节点都能删）。这里**自己声明**
 ///   而不交给访问层补：本定义同时挂在清单条目与 `new_type.schema` 两处，要求逐字节
 ///   相同（一处真相、两处投递）；访问层只补「单实例 schema」，补在这里会只落在
 ///   投递的一半上。只读实例（归档备份）由渲染器按访问位滤掉写类动作。
@@ -141,7 +142,7 @@ fn agent_detail_actions() -> Vec<DetailAction> {
             ..Default::default()
         },
         DetailAction {
-            id: "delete".to_string(),
+            id: vdfs_delete::ACTION_KEY.to_string(),
             label: "删除".to_string(),
             style: "danger".to_string(),
             busy_label: Some("删除中…".to_string()),

@@ -37,7 +37,7 @@ fn definition_covers_model_form_surface() {
     assert!(
         ids.contains(&"vdfs.test")
             && ids.contains(&"model.save")
-            && ids.contains(&"delete")
+            && ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY)
             && ids.contains(&"model.set_default")
     );
 }

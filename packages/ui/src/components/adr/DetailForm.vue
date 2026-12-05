@@ -946,7 +946,6 @@ function runAction(a: DetailAction) {
     case 'test':
       emit('action', 'test', buildSave(saveCtx()))
       return
-    case 'delete':
     case 'set-default':
     case 'open-container':
       emit('action', a.id, a.payload as Record<string, unknown> | undefined)

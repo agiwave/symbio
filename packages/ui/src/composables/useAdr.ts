@@ -1156,10 +1156,14 @@ export function useAdr(opts: UseAdrOptions) {
    * `data.effects` 驱动（见 [`applyEffects`]）。只有未声明 effects 的 provider
    * 动作才走旧的保守收敛（重拉当前目录）。
    */
-  async function runAction(action: string, payload?: unknown): Promise<boolean> {
+  async function runAction(
+    action: string,
+    payload?: unknown,
+    targetNode?: AdrItem,
+  ): Promise<boolean> {
     // 详情未读到时禁止写入 / 动作：不能让旧快照或空模型被保存到真实节点上。
     if (saving.value || actionBusy.value || loadingDetail.value || detailLoadError.value) return false
-    const node = selectedNode.value
+    const node = targetNode ?? selectedNode.value
     if (!node) return false
     const target = isAdrDraft(node) ? cwd.value : node.path
     const draftToken = draftSeq.value

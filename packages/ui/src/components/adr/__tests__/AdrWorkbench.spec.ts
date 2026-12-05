@@ -559,25 +559,37 @@ describe('AdrWorkbench 详情槽', () => {
     expect(w.find('.vdfs-detail-skeleton').exists()).toBe(false)
   })
 
-  it('删除确认冻结目标与最新标题，后续选中变化不改变删除对象', async () => {
-    const target = { ...makeNode('s1'), title: '旧标题' }
+  it('危险动作按后端声明确认，并冻结点击时的目标', async () => {
+    const action: DetailAction = {
+      id: 'vdfs.delete',
+      label: '卸载',
+      style: 'danger',
+    }
+    const target = {
+      ...makeNode('s1'),
+      title: '旧标题',
+      schema: { actions: [action] },
+    }
     installStub({ selected: target })
-    hoisted.rendererTitle = '重命名后的标题'
     const w = bench()
     const renderer = w.findComponent({ name: 'RendererStub' })
 
-    renderer.vm.$emit('action', 'delete')
+    renderer.vm.$emit('action', action.id, action.payload)
     await nextTick()
-    expect(w.text()).toContain('将删除「重命名后的标题」')
+    expect(w.text()).toContain('确定执行「卸载」')
 
     stubRefs!.selectedNode.value = makeNode('s2')
     await nextTick()
-    expect(w.text()).toContain('将删除「重命名后的标题」')
+    expect(w.text()).toContain('确定执行「卸载」')
 
     const dialog = w.findAllComponents(ConfirmDialog)[0]
     dialog.vm.$emit('confirm')
-    // 删除执行与后续效果（刷新列表 / 清空选中）都由后端动作回答
-    expect(hoisted.fns.runAction).toHaveBeenCalledWith('delete')
+    // 动作键与载荷都原样来自后端声明；目标仍是点击时冻结的 s1
+    expect(hoisted.fns.runAction).toHaveBeenCalledWith(
+      'vdfs.delete',
+      undefined,
+      expect.objectContaining({ path: '@vfs/agent/s1' }),
+    )
   })
 
   it('路由离开确认在取消后保留 dirty，确认后放行', async () => {

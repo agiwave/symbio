@@ -141,7 +141,10 @@ fn detail_declares_save_and_delete_actions() {
     let d = sandbox_detail_definition();
     let ids: Vec<&str> = d.actions.iter().map(|a| a.id.as_str()).collect();
     assert!(ids.contains(&"save"), "详情定义必须声明保存动作：{ids:?}");
-    assert!(ids.contains(&"delete"), "详情定义必须声明删除动作：{ids:?}");
+    assert!(
+        ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY),
+        "详情定义必须声明删除动作：{ids:?}"
+    );
     assert!(
         ids.contains(&ACTION_COPY),
         "内置档案必须可复制编辑：{ids:?}"

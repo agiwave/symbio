@@ -9,6 +9,7 @@
 //!   保存 / 设为默认 / 删除）
 //! - id·name 派生回落链（前端 slug 去重，后端 `validate_manifest` 兜底）
 
+use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_test::ACTION_KEY as VDFS_ACTION_TEST;
 use symbio_plugin_api::vocab::COND_CAP_TEST_CONNECTION;
 use symbio_plugin_api::{
@@ -652,7 +653,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "delete".into(),
+                id: vdfs_delete::ACTION_KEY.into(),
                 label: "删除 Provider".into(),
                 style: "icon danger".into(),
                 disabled_when: Some(DetailCondition {

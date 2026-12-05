@@ -316,9 +316,9 @@ fn overview_definition(entry: &PluginEntry) -> DetailDefinition {
 ///
 /// 显隐判据全部取自 `read` 注入的投影键（见模块文档「动作按装配态显隐」）。
 ///
-/// `delete` 这个 id 是刻意的：它就是前端**机制动作**的同名动作（渲染器 `case 'delete'`
-/// 走统一删除通道），因此声明它既换掉了兜底文案（「删除」→「卸载」），也**顶掉了**
-/// 兜底那一个——必需插件于是连按钮都不出现，而不是点了才报错。
+/// 卸载声明为真实的 `vdfs.delete` 动作键：它既换掉了兜底文案（「删除」→「卸载」），
+/// 也**顶掉了**兜底那一个——必需插件于是连按钮都不出现，而不是点了才报错。
+/// 前端只按后端下发的动作键转发，不认识「卸载」是一条删除。
 fn management_actions() -> Vec<DetailAction> {
     vec![
         // 启用：只在停用时可见
@@ -344,7 +344,7 @@ fn management_actions() -> Vec<DetailAction> {
         },
         // 卸载：非必需时可见（必需插件「可以停用，但不可删除」）
         DetailAction {
-            id: "delete".to_string(),
+            id: vdfs_delete::Request::ACTION_KEY.to_string(),
             label: "卸载".to_string(),
             style: "danger".to_string(),
             when: Some(cond_equals(PLUGIN_KEY_REQUIRED, Value::Bool(false))),

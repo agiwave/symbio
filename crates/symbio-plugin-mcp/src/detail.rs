@@ -12,6 +12,7 @@
 //! 新建态派生目录 id，`validate_manifest` 时丢弃），校验与规范化在
 //! `validate_manifest`（plugin.rs）完成。
 
+use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_test::ACTION_KEY as VDFS_ACTION_TEST;
 use symbio_plugin_api::vocab::COND_CAP_TEST_CONNECTION;
 use symbio_plugin_api::{
@@ -236,7 +237,7 @@ pub fn mcp_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "delete".into(),
+                id: vdfs_delete::ACTION_KEY.into(),
                 label: "删除 Server".into(),
                 style: "icon danger".into(),
                 disabled_when: Some(cond("is_existing", Some(serde_json::json!(false)), None)),

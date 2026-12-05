@@ -53,6 +53,8 @@ const ACTION_ICONS: Record<string, string> = {
   test: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   delete:
     '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  'vdfs.delete':
+    '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   'set-default':
     '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   // 语义是「往下钻一层」，与左上角返回键（左向 chevron）是一对逆操作。
