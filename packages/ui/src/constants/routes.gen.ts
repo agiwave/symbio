@@ -30,12 +30,7 @@
 
 // ==================== event_bus ====================
 
-export const ROUTE_EVENT_BUS_PING = 'event_bus/ping'
 export const ROUTE_EVENT_BUS_SUBSCRIBE = 'event_bus/subscribe'
-
-// ==================== gateway ====================
-
-export const ROUTE_GATEWAY_STATUS = 'gateway/status'
 
 // ==================== home ====================
 
@@ -43,12 +38,3 @@ export const ROUTE_HOME_GET_HOMEDIR = 'home/get_homedir'
 export const ROUTE_HOME_GET_WORKSPACE = 'home/get_workspace'
 export const ROUTE_HOME_RELOAD = 'home/reload'
 export const ROUTE_HOME_SET_WORKSPACE = 'home/set_workspace'
-
-// ==================== telegram ====================
-
-export const ROUTE_TELEGRAM_GET_UPDATES = 'telegram/get_updates'
-export const ROUTE_TELEGRAM_SEND = 'telegram/send'
-export const ROUTE_TELEGRAM_SET_CHAT_ID = 'telegram/set_chat_id'
-export const ROUTE_TELEGRAM_START_LISTENER = 'telegram/start_listener'
-export const ROUTE_TELEGRAM_STATUS = 'telegram/status'
-export const ROUTE_TELEGRAM_STOP_LISTENER = 'telegram/stop_listener'

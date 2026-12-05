@@ -215,6 +215,17 @@ export const INTERNAL_ROUTES = [
   "hook/fire", // 工具执行器 → hook 挂钩（Rust 调用方常量）
   "hook/list", // hook 注册表枚举
   "hook/register", // hook 注册表登记
+  // telegram 通道：前端零使用、外部 Model 被入口白名单拒绝，调用方只有 CLI 运维
+  // 与 e2e；通道自身的收发走 Telegram API 与 agent 地址面（round.rs），不经这些
+  // 路由被其它插件消费——运维动词不进对外常量表。
+  "telegram/get_updates",
+  "telegram/send",
+  "telegram/set_chat_id",
+  "telegram/start_listener",
+  "telegram/status",
+  "telegram/stop_listener",
+  // 进程内存活探针：无前端/生产消费方，e2e 仅用它做订阅者计数对照。
+  "event_bus/ping",
 ];
 
 /** 对外可见的控制面路由：内部动词除外的静态路由（前端常量表 / RE-006 §2.3 的口径） */

@@ -161,15 +161,6 @@ async fn config_mutation_requires_a_trusted_manager() {
 }
 
 #[tokio::test]
-async fn status_reports_server_not_running_when_inbound_disabled() {
-    let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    let resp = call(plugin, "status").await.unwrap();
-    let v = resp.serialize().unwrap();
-    assert_eq!(v["inbound_running"], false);
-    assert_eq!(v["inbound_enabled"], false);
-}
-
-#[tokio::test]
 async fn unknown_path_is_not_found() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     assert!(call(plugin.clone(), "bogus").await.is_err());

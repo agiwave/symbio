@@ -192,7 +192,6 @@ fn model_denies_internal_and_management_routes() {
         "sandbox/grants",
         "plugin_manager/list",
         "local/cmd",
-        "gateway/status",
     ] {
         assert!(authorize(path, "", json!({})).is_err(), "{path}");
     }

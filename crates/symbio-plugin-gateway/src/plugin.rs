@@ -328,31 +328,10 @@ impl Plugin for GatewayPlugin {
 
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        match path {
-            // 入站网关的运行状态：是否启用、协议、监听地址与端口、是否已在监听。
-            "status" => {
-                let cfg = self.config.read().await;
-                // 配置说「想绑哪儿」，`inbound_addr` 说「真的绑上了哪儿」。端口 0 /
-                // 端口冲突时两者不同，状态面只报前者就是在说谎。
-                let addr = self
-                    .server
-                    .read()
-                    .await
-                    .as_ref()
-                    .map(|h| h.local_addr().to_string());
-                let running = addr.is_some();
-                Ok(PluginPayload::new(&serde_json::json!({
-                    "inbound_enabled": cfg.inbound_enabled,
-                    "inbound_protocol": cfg.inbound_protocol,
-                    "inbound_bind": cfg.inbound_bind,
-                    "inbound_port": cfg.inbound_port,
-                    "inbound_addr": addr,
-                    "inbound_readonly": cfg.inbound_readonly,
-                    "inbound_running": running,
-                })))
-            }
-            _ => Err(PluginError::NotFound(format!("[gateway] 未知路径: {path}"))),
-        }
+        // 本插件已无对外 path 路由（`gateway/status` 已退役）：配置面走 `vdfs`
+        // 动作（见 handle_actions），URI 动词入口恒为 NotFound。
+        let _ = path;
+        Err(PluginError::NotFound(format!("[gateway] 未知路径: {path}")))
     }
 
     async fn traverse(

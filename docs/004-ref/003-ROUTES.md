@@ -14,7 +14,7 @@ lists: [route-contracts=owner]
 > - **地址与一句话职责的唯一表是 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表")**（从插件 `route` 的 `match` 分支提取，改代码即变）——本文不列第二张地址表；它只收**对外可见**路由（模块内部实现细节不在全局文档描述）。
 > - **契约表**（下文）：只放只有人知道的事——调用方 / 返回类型 / 备注，以地址为**键**。键必须是 §2.3 里的静态路由（多一个键判红，见 `scripts/facts.test.mjs`）；可以缺（新路由还没人写契约行）。
 > - 改契约只改本文这张表；改地址 = 改代码（`route` 加 `match` 分支 + 分支上一句职责注释）。
-> - 「仓内无调用方」的口径 = `plugin-entry-audit` 路由表的 `refs=0`（只统计仓内；网关会把外部 `path` 原样转发，故对外 API 天然 `refs=0`——`telegram` 六条即此形态）。
+> - 「仓内无调用方」的口径 = `plugin-entry-audit` 路由表的 `refs=0`（只统计仓内）。一条路由**是否对外看调用方事实**：前端 / 外部客户端真实消费才进本表——仅被 CLI 运维与 e2e 调用的运维动词（如 telegram 六条）是模块内部面，不进全局文档。
 
 ## 路由契约表
 
@@ -22,19 +22,11 @@ lists: [route-contracts=owner]
 
 | 地址 | 调用方 | 返回类型 | 备注 |
 |---|---|---|---|
-| `event_bus/ping` | 仓内无调用方 | pong + 当前订阅数 | 存活探测 |
 | `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs.watch` 动作配对（曾漏后者） |
-| `gateway/status` | 前端（进程内 route，不经 HTTP） | 运行状态 JSON | `gateway/*` 显式排除于只读白名单 |
 | `home/get_homedir` | 前端（`services/home.ts`） | `home_get_homedir::Response` | 只读；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
-| `telegram/get_updates` | 外部客户端（可信 Manager 经 gateway 转发） | 更新数组 | 长轮询 |
-| `telegram/send` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_send::Response` | — |
-| `telegram/set_chat_id` | 外部客户端（可信 Manager 经 gateway 转发） | 绑定结果 JSON | 绑定目标 chat id |
-| `telegram/start_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | 长轮询入队，走会话地址面 |
-| `telegram/status` | 外部客户端（可信 Manager 经 gateway 转发） | `telegram_status::Response` | 通道运行状态 |
-| `telegram/stop_listener` | 外部客户端（可信 Manager 经 gateway 转发） | `{success, message}` | — |
 
 > 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<操作>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；`vdfs/*` 的逐条定义见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
 
@@ -242,9 +234,9 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 ### 作为插件的路由
 
-挂载于 `worker`（Composite）之下，外部入站请求最终由 gateway 转发给父级 composite：自身唯一静态路由 `gateway/status`（契约见上表）。
+挂载于 `worker`（Composite）之下，外部入站请求最终由 gateway 转发给父级 composite：本插件无对外静态路由（配置面就是 `<根>/gateway/PLUGIN.yml`，走 `vdfs` 动作读写）。
 
-> 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。`gateway/*` 自身接口**恒走 native**（前端不经 HTTP 访问本插件）。
+> 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。本插件没有宿主进程内的前端消费面。
 >
 > 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（`vdfs.root` 动作、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.root|list|tree|stat|read|search` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
@@ -284,7 +276,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **只登记「路径 → 现在去哪」，不写过程叙述**（变更史与迁移审计只在 `git log`）：
 
-> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
+> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `gateway/status` · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
 
 ---
 
