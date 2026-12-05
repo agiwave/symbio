@@ -59,7 +59,7 @@ import { deleteAdr, listAdr, runAction, writeAdr } from '@/services/adr'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '../readback'
 import {
-  VDFS_ACTION_TRUNCATE,
+  ADR_ACTION_TRUNCATE,
   isWorkingStatus,
   adrJoin,
   type AdrItem,
@@ -289,7 +289,7 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
 
     expect(vi.mocked(runAction)).toHaveBeenCalledWith(
       '@vfs/agent/abc',
-      VDFS_ACTION_TRUNCATE,
+      ADR_ACTION_TRUNCATE,
       { message_id: 'm2' },
     )
   })

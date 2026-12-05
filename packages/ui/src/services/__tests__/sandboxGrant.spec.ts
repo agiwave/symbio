@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { callPlugin } = vi.hoisted(() => ({ callPlugin: vi.fn() }))
 vi.mock('@/services/plugin', () => ({ callPlugin }))
 
-import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
+import { ADR_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
 import { adrRouteOf } from '@/schemas/adr'
 import { grantSandboxToolForever } from '../sandboxGrant'
 
@@ -34,10 +34,10 @@ describe('sandbox.grant 永久授权服务', () => {
       {
         agent_adr: 's1',
         origin: 'sandbox-grant',
-        metadata: { action: VDFS_ACTION_SANDBOX_GRANT },
+        metadata: { action: ADR_ACTION_SANDBOX_GRANT },
       },
     )
-    expect(VDFS_ACTION_SANDBOX_GRANT).toBe('sandbox.grant')
+    expect(ADR_ACTION_SANDBOX_GRANT).toBe('sandbox.grant')
   })
 
   it.each(['', '   '])('空 sandbox_adr（%j）在发请求前失败，不回落 default', async (sandboxAdr) => {

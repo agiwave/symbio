@@ -1,3 +1,5 @@
+// dead-code-allow R-003: 本文件是跨栈协议常量与形状的契约面；前端由后端下发的详情动作驱动，
+// 不直接拼 `plugin.enable` / `plugin.disable` 等键，保留它们是为了让镜像审计覆盖完整动作面。
 /**
  * ADR 资源协议（前端侧类型契约）
  *
@@ -347,12 +349,15 @@ export function actionFileOf(data: unknown): AdrActionFile | null {
   return { filename: d.filename, b64: d.b64 }
 }
 
-/** 已知动作标识：连接测试（后端 `VDFS_ACTION_TEST`） */
+// 前缀约定：`vdfs.*` 用 `VDFS_ACTION_*`；插件自有动作（`agent.*` / `sandbox.*` /
+// `plugin.*`）用 `ADR_ACTION_*`。两者都是「地址 + 动作」的标识，不是两套协议。
+
+/** 已知动作标识：连接测试（后端 `vdfs.test`） */
 export const VDFS_ACTION_TEST = 'vdfs.test'
-/** 已知动作标识：导出打包（后端 `VDFS_ACTION_EXPORT`） */
+/** 已知动作标识：导出打包（后端 `vdfs.export`） */
 export const VDFS_ACTION_EXPORT = 'vdfs.export'
 /**
- * 已知动作标识：**导入整包**（后端 `VDFS_ACTION_IMPORT`）——与「导出」互为逆向。
+ * 已知动作标识：**导入整包**（后端 `vdfs.import`）——与「导出」互为逆向。
  *
  * 它声明 `pack`（载荷是一个本地文件，见 `DetailAction.pack`），因此前端这一侧
  * 只需「取文件 → 交给机制层编码」，**不认识这个动作本身**；反过来「导出」的
@@ -364,34 +369,34 @@ export const VDFS_ACTION_IMPORT = 'vdfs.import'
  * 已知动作标识：**发言**（后端 `actions::send::ACTION_KEY`）——向会话根发送一条
  * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是会话地址本身。
  */
-export const VDFS_ACTION_SEND = 'agent.send'
+export const ADR_ACTION_SEND = 'agent.send'
 /**
  * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该会话事实源的
  * 四列（时延 / 兜底 / 成本 / 断点）。从 path 路由 `agent/stats` 搬来：调用方只需
  * 持有会话 adr，经 `action(<agent_adr>, "agent.stats")` 取用。
  */
-export const VDFS_ACTION_STATS = 'agent.stats'
+export const ADR_ACTION_STATS = 'agent.stats'
 /**
  * 已知动作标识：**变更清单**（后端 `actions::changes::ACTION_KEY`）——读该会话改过
  * 哪些文件。与读数同族，从 path 路由 `agent/changes` 搬来。
  */
-export const VDFS_ACTION_CHANGES = 'agent.changes'
+export const ADR_ACTION_CHANGES = 'agent.changes'
 /**
  * 已知动作标识：**永久放行**（后端 `GrantRequest::ACTION_KEY`）——在沙箱档案地址上
  * 保存一条永久授权。从 `sandbox/grant` 路由搬来：`action(<sandbox_adr>, "sandbox.grant")`。
  */
-export const VDFS_ACTION_SANDBOX_GRANT = 'sandbox.grant'
+export const ADR_ACTION_SANDBOX_GRANT = 'sandbox.grant'
 /**
- * 已知动作标识：**截断**（后端 `VDFS_ACTION_TRUNCATE`）——列表资源删除
+ * 已知动作标识：**截断**（后端 `agent.truncate`）——列表资源删除
  * 「该条目及其之后」的全部条目，`data` 带回被删条目 id 列表。
  */
-export const VDFS_ACTION_TRUNCATE = 'agent.truncate'
+export const ADR_ACTION_TRUNCATE = 'agent.truncate'
 /**
- * 已知动作标识：**清空**（后端 `VDFS_ACTION_CLEAR`）——列表资源保留容器、
+ * 已知动作标识：**清空**（后端 `agent.clear`）——列表资源保留容器、
  * 清掉全部条目。
  *
  * 为什么「截断 / 清空」是动作而不是 `delete`：见后端
- * `symbio_platform::kernel::vdfs` 的 `VDFS_ACTION_TRUNCATE` 文档——`delete` 是
+ * `symbio_platform::contract` 的 `vdfs.delete` 文档——`delete` 是
  * **逐节点**语义，表达不了「从这里删到末尾」这类集合操作；而清空虽然也能用
  * `delete` 表达（`deleted` 落在列表目录上无歧义），仍与截断一起走动作，
  * 好让**同一个区段的删除只有一种入口形态**。
@@ -400,33 +405,33 @@ export const VDFS_ACTION_TRUNCATE = 'agent.truncate'
  * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs/delete`）在用户眼里
  * 是同一件事的两种做法，留着只会让人在两条重叠的路径之间犹豫。
  */
-export const VDFS_ACTION_CLEAR = 'agent.clear'
+export const ADR_ACTION_CLEAR = 'agent.clear'
 /**
- * 已知动作标识：**中止**（后端 `VDFS_ACTION_ABORT`）——停止该节点正在进行的
+ * 已知动作标识：**中止**（后端 `agent.abort`）——停止该节点正在进行的
  * 活动。会话节点（`<挂载目录>/<aid>`）上它表示「中止正在跑的那一轮」。
  *
  * 与「截断 / 清空」不同，它不是集合操作，而是**对一个进行中活动的控制**；
  * 也**不**作用于排队中的条目（取消排队 = 删那条队列项）。两者作用在
  * 两个不同的对象上，因此是两个动词、两个地址。
  */
-export const VDFS_ACTION_ABORT = 'agent.abort'
+export const ADR_ACTION_ABORT = 'agent.abort'
 /**
- * 已知动作标识：**惰性重取骨架子树**（后端 `VDFS_ACTION_EXPAND_SKELETON`）——
+ * 已知动作标识：**惰性重取骨架子树**（后端 `agent.expand_skeleton`）——
  * 折叠并本地释放了子节点的骨架，展开时按 `mid` 向后端按需拉回那棵子树。
  * 落点在**那条骨架消息自身**（`<aid>/message/<mid>`），与 `truncate`/恢复同族，
  * 但**只读**：不改存储，只回一段窄帧序列（`data.nodes`）。
  */
-export const VDFS_ACTION_EXPAND_SKELETON = 'agent.expand_skeleton'
+export const ADR_ACTION_EXPAND_SKELETON = 'agent.expand_skeleton'
 /**
- * 已知动作标识：**切换分支**（后端 `VDFS_ACTION_SWITCH_BRANCH`）——同一问题的另一支
+ * 已知动作标识：**切换分支**（后端 `agent.switch_branch`）——同一问题的另一支
  * 答复。落点在成员节点自身（`<aid>/message/<mid>`），载荷 `{"to": 候选 id}`。
  *
  * 它与恢复动词的分界：那些「让这一轮接着走」（开一次往返），这一条**只换读法**
  * ——落一条选择事实，不开轮、不产生消息。
  */
-export const VDFS_ACTION_SWITCH_BRANCH = 'agent.switch_branch'
+export const ADR_ACTION_SWITCH_BRANCH = 'agent.switch_branch'
 /**
- * 已知动作标识：**列出插件注册表**（后端 `VDFS_ACTION_PLUGINS`）——容器根的
+ * 已知动作标识：**列出插件注册表**（后端 `plugin.list`）——容器根的
  * 自持动词，回包 `data.plugins` 是全部插件的条目（含没有 VDFS 的与已停用的）。
  *
  * 它答的不是「这里有哪些资源」（那是 `List`），而是「这个智能体由哪些插件组成」：
@@ -434,21 +439,21 @@ export const VDFS_ACTION_SWITCH_BRANCH = 'agent.switch_branch'
  * 「资源树与插件注册表」）。前端不直接用它——插件管理插件的清单由后端合成，
  * 这里登记它只是让协议词保持一份镜像。
  */
-export const VDFS_ACTION_PLUGINS = 'plugin.list'
+export const ADR_ACTION_PLUGINS = 'plugin.list'
 /**
- * 已知动作标识：**启用**（后端 `VDFS_ACTION_ENABLE`）——把停用的插件恢复为已挂载。
+ * 已知动作标识：**启用**（后端 `plugin.enable`）——把停用的插件恢复为已挂载。
  *
  * 作用于容器根下的插件目录，插件名走**载荷**（`VDFS_PLUGIN_NAME_FIELD`）而不是
  * 路径：注册表动词作用在「注册表里的某一项」上，而那一项在资源树里可能根本没有
  * 位置（停用的插件不在资源树里）。
  */
-export const VDFS_ACTION_ENABLE = 'plugin.enable'
+export const ADR_ACTION_ENABLE = 'plugin.enable'
 /**
- * 已知动作标识：**停用**（后端 `VDFS_ACTION_DISABLE`）——插件连同配置与数据留在
+ * 已知动作标识：**停用**（后端 `plugin.disable`）——插件连同配置与数据留在
  * 插件根，但不再挂载（与「卸载」的区别正是删不删那些东西）。
  */
-export const VDFS_ACTION_DISABLE = 'plugin.disable'
-/** [`VDFS_ACTION_PLUGINS`] 回包 `data` 的字段名（后端 `VDFS_PLUGINS_FIELD`） */
+export const ADR_ACTION_DISABLE = 'plugin.disable'
+/** [`ADR_ACTION_PLUGINS`] 回包 `data` 的字段名（后端 `VDFS_PLUGINS_FIELD`） */
 export const VDFS_PLUGINS_FIELD = 'plugins'
 /**
  * 启停载荷里的字段名：**插件名**（后端 `VDFS_PLUGIN_NAME_FIELD`）。

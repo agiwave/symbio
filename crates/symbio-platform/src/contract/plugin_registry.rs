@@ -21,31 +21,44 @@ pub const PROVIDER_FIELD: &str = "provider";
 
 /// 动作：列出插件注册表（无载荷）。
 pub mod list {
-    /// 动作标识（也是 ctx 载荷桶键）。
+    /// 动作：列出容器插件注册表。
     pub const ACTION_KEY: &str = "plugin.list";
 }
 
-macro_rules! toggle_action {
-    ($module:ident, $key:literal) => {
-        pub mod $module {
-            use super::*;
+/// 动作：启用注册表中的一个插件。
+pub mod enable {
+    use super::*;
 
-            /// 动作标识（也是 ctx 载荷桶键）。
-            pub const ACTION_KEY: &str = $key;
+    /// 动作：启用注册表中的一个插件。
+    pub const ACTION_KEY: &str = "plugin.enable";
 
-            #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-            pub struct Request {
-                /// 要启停的插件名（注册表条目的名字；不是路径）。
-                #[serde(default)]
-                pub name: String,
-            }
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    pub struct Request {
+        /// 要启用的插件名（注册表条目的名字；不是路径）。
+        #[serde(default)]
+        pub name: String,
+    }
 
-            impl ActionRequest for Request {
-                const ACTION_KEY: &'static str = ACTION_KEY;
-            }
-        }
-    };
+    impl ActionRequest for Request {
+        const ACTION_KEY: &'static str = ACTION_KEY;
+    }
 }
 
-toggle_action!(enable, "plugin.enable");
-toggle_action!(disable, "plugin.disable");
+/// 动作：停用注册表中的一个插件。
+pub mod disable {
+    use super::*;
+
+    /// 动作：停用注册表中的一个插件。
+    pub const ACTION_KEY: &str = "plugin.disable";
+
+    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    pub struct Request {
+        /// 要停用的插件名（注册表条目的名字；不是路径）。
+        #[serde(default)]
+        pub name: String,
+    }
+
+    impl ActionRequest for Request {
+        const ACTION_KEY: &'static str = ACTION_KEY;
+    }
+}

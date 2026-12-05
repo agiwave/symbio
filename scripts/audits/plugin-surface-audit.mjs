@@ -287,9 +287,13 @@ export const SDK_BASELINE = 112
 // ≥2 个跨插件消费方，未新增任何能力面。计件已在 `MODULE_REEXPORT_BASELINE` 同步（26→35）。
 // 56 → 57（房间读取动作收口）：chat owner 在群聊根与房间地址上提供的五个读取与水印
 // 动作（rooms / snapshot / work_ref / watermark.read / watermark.write）共用一个契约模块
-// `chat_room`，消费方是 chat 与 agent 两插件；请求形状仍各自留在 owner 与调用方，门面
-// 只收两边必须逐字相同的动作名，未新增能力面。
-export const CONTRACT_BASELINE = 57
+// `chat_room`，消费方是 chat 与 agent 两插件。
+// 57 → 58（一动作一模块收口续）：`chat_room` / `dialog` / `hook` / `model_tools` 里的
+// 跨插件动作拆成独立模块（chat_rooms / chat_snapshot / chat_work_ref /
+// chat_watermark_read / chat_watermark_write / classify_decide / classify_parse /
+// compose_wording / hook_fire / model_project_tools），`chat_room` 与 `model_tools` 退役；
+// 类型集合与消费方未变，只是把已有动作各自归位。
+export const CONTRACT_BASELINE = 58
 
 /**
  * 语法导出基线：**只许不涨**（）。
@@ -372,8 +376,10 @@ export const GRAMMAR_BASELINE = 112
 // 消费方，模块内仍是同一批 `Request` / `ACTION_KEY`，是从信封与插件私有处搬来，
 // 不是新增能力面；同批通用信封 `vdfs_action` 与 `RoomNotice` 退场。
 // 35 → 36（房间读取动作收口）：新增 `chat_room` 一个模块名（5 条共享动作名），
-// chat 与 agent 两插件消费；同批没有把请求形状搬进门面。
-export const MODULE_REEXPORT_BASELINE = 36
+// chat 与 agent 两插件消费。
+// 36 → 45（一动作一模块收口续）：新增 10 个动作模块，退役 `chat_room`；`model_tools`
+// 原先只平铺转出一个类型，不计模块级转发。模块内仍是同一批类型与动作键，消费方未变。
+export const MODULE_REEXPORT_BASELINE = 45
 
 /**
  * 契约层在折叠后的门面源码里的名字（`symbio_platform::contract` → 该分支名）。

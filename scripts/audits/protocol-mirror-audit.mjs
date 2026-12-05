@@ -5,7 +5,7 @@
  * ## 它守的是什么（五组）
  *
  * **A. 常量镜像**（后端与前端必须**逐字相等**）
- *   前端持有的 `VDFS_*` 常量是后端协议词的**副本**——它拿这些词拼地址、认目录、
+ *   前端持有的 `VDFS_*` / `ADR_ACTION_*` 常量是后端协议词的**副本**——它拿这些词拼地址、认目录、
  *   选渲染器、判状态。副本漂移不会有任何测试变红，只会在运行期表现为
  *   「消息读不到 / 渲染器选错 / 状态判反」，所以要有专门的检查。
  *
@@ -137,7 +137,7 @@ const PLUGIN_TS = 'packages/ui/src/services/plugin.ts'
 const RUST_CONST_FILES = [
   VDFS_WORDS_RS,
   // `vdfs_action` 通用信封已退役：每个动作独立持有 `ACTION_KEY`，前端的
-  // `VDFS_ACTION_*` 常量改由下面的 ALIASES 逐条指向各动作模块的真源。
+  // `VDFS_ACTION_*` / `ADR_ACTION_*` 常量改由下面的 ALIASES 逐条指向各动作模块的真源。
 ]
 
 /** 前端常量源 */
@@ -225,62 +225,62 @@ const ALIASES = [
     what: '节点动作：导入整包',
   },
   {
-    ts: 'VDFS_ACTION_SEND',
+    ts: 'ADR_ACTION_SEND',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'send' },
     what: '会话动作：向会话地址发送一条用户消息',
   },
   {
-    ts: 'VDFS_ACTION_STATS',
+    ts: 'ADR_ACTION_STATS',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'stats' },
     what: '会话动作：读事实源四列读数（原 agent/stats 路由）',
   },
   {
-    ts: 'VDFS_ACTION_SANDBOX_GRANT',
+    ts: 'ADR_ACTION_SANDBOX_GRANT',
     rust: { file: 'crates/symbio-plugin-sandbox/src/plugin.rs', name: 'SANDBOX_GRANT_ACTION_KEY' },
     what: '沙箱档案动作：永久放行（原 sandbox/grant 路由）',
   },
   {
-    ts: 'VDFS_ACTION_CHANGES',
+    ts: 'ADR_ACTION_CHANGES',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'changes' },
     what: '会话动作：读改过的文件清单（原 agent/changes 路由）',
   },
   {
-    ts: 'VDFS_ACTION_TRUNCATE',
+    ts: 'ADR_ACTION_TRUNCATE',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'truncate' },
     what: '会话动作：截断（删除该条目及其后全部）',
   },
   {
-    ts: 'VDFS_ACTION_CLEAR',
+    ts: 'ADR_ACTION_CLEAR',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'clear' },
     what: '会话动作：清空列表',
   },
   {
-    ts: 'VDFS_ACTION_ABORT',
+    ts: 'ADR_ACTION_ABORT',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'abort' },
     what: '会话动作：中止活动',
   },
   {
-    ts: 'VDFS_ACTION_EXPAND_SKELETON',
+    ts: 'ADR_ACTION_EXPAND_SKELETON',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'expand_skeleton' },
     what: '会话动作：惰性重取骨架子树',
   },
   {
-    ts: 'VDFS_ACTION_SWITCH_BRANCH',
+    ts: 'ADR_ACTION_SWITCH_BRANCH',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'switch_branch' },
     what: '会话动作：切换候选答复分支',
   },
   {
-    ts: 'VDFS_ACTION_PLUGINS',
-    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'ACTION_KEY' },
+    ts: 'ADR_ACTION_PLUGINS',
+    rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'list' },
     what: '容器根动作：列出插件注册表',
   },
   {
-    ts: 'VDFS_ACTION_ENABLE',
+    ts: 'ADR_ACTION_ENABLE',
     rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'enable' },
     what: '容器根动作：启用插件',
   },
   {
-    ts: 'VDFS_ACTION_DISABLE',
+    ts: 'ADR_ACTION_DISABLE',
     rust: { file: 'crates/symbio-platform/src/contract/plugin_registry.rs', name: 'disable' },
     what: '容器根动作：停用插件',
   },
@@ -1162,7 +1162,7 @@ console.log(dim(`    仓库根：${REPO}`))
 console.log()
 
 // ---------- A ----------
-console.log('--- A. 常量镜像（自动发现同名 `VDFS_*`，逐字比对）---')
+console.log('--- A. 常量镜像（自动发现同名 `VDFS_*` / `ADR_ACTION_*`，逐字比对）---')
 
 const rustAll = new Map()
 for (const f of RUST_CONST_FILES) {
@@ -1188,7 +1188,7 @@ for (const f of TS_CONST_FILES) {
 
 let mirrorCount = 0
 for (const [name, ts] of tsAll) {
-  if (!name.startsWith('VDFS_')) continue
+  if (!name.startsWith('VDFS_') && !name.startsWith('ADR_ACTION_')) continue
   if (LOCAL_ONLY.some((l) => l.name === name)) continue
 
   const alias = ALIASES.find((a) => a.ts === name)

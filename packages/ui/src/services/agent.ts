@@ -40,8 +40,8 @@ import { deleteAdr, listAdr, readAdr, runAction, writeAdr } from './adr'
 import { READBACK_REASON } from './readback'
 import { ensureAgentMountDir } from './adrScheme'
 import {
-  VDFS_ACTION_SEND,
-  VDFS_ACTION_TRUNCATE,
+  ADR_ACTION_SEND,
+  ADR_ACTION_TRUNCATE,
   adrRouteOf,
   type AdrItem,
 } from '@/schemas/adr'
@@ -203,7 +203,7 @@ export async function deleteMessage(
   agentAdr: string,
   messageId: string,
 ): Promise<DeleteMessageResult> {
-  const res = await runAction(agentAdr, VDFS_ACTION_TRUNCATE, { message_id: messageId })
+  const res = await runAction(agentAdr, ADR_ACTION_TRUNCATE, { message_id: messageId })
   return {
     deleted_ids: Array.isArray(res.data)
       ? (res.data as unknown[]).filter((x): x is string => typeof x === 'string')
@@ -264,7 +264,7 @@ export async function sendAgentMessage(
   await callPlugin(adrRouteOf(agentAdr), { text: JSON.stringify(message) }, undefined, {
     workdir: ctx?.workdir,
     agent_adr: ctx?.agent_adr ?? agentAdr,
-    metadata: { action: VDFS_ACTION_SEND },
+    metadata: { action: ADR_ACTION_SEND },
   })
 }
 

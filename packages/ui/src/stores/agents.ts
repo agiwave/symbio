@@ -58,7 +58,7 @@ import { writeAdr, runAction } from '@/services/adr'
 // 只做比较，不重新声明档位。
 import { riskRankOf } from '@/schemas/agent_meta'
 import {
-  VDFS_ACTION_ABORT,
+  ADR_ACTION_ABORT,
   chimeKindOfOutcome,
   isWorkingStatus,
   agentRuntimeOf,
@@ -941,7 +941,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 删除前先 abort 活跃任务（地址动作；回执 `ok:false` = 本来就没在跑，无需处理）
     if (isWorkingStatus(target.status)) {
       try {
-        const resp = await runAction(agentAdr, VDFS_ACTION_ABORT)
+        const resp = await runAction(agentAdr, ADR_ACTION_ABORT)
         if (!resp.ok) {
           logger.warn('[agents]', `abort 未生效：${resp.message}`)
           useToast().showToast('error', `中止运行中任务失败（${resp.message || '未知原因'}），任务可能仍在后台运行`)

@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use symbio_platform::kernel::chat::chat_node::NodeRole;
 use symbio_platform::kernel::event::Event;
+use symbio_plugin_api::compose_wording::{Request as ComposeRequest, Response as WordingReply};
 use symbio_plugin_api::routes::ROUTE_COMPOSE_WORDING;
-use symbio_plugin_api::{
-    ComposeRequest, PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict, WordingReply,
-};
+use symbio_plugin_api::{PluginInvokeRequest, PluginInvokeRequestExt, RunSnapshot, Verdict};
 
 use crate::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
 

@@ -52,6 +52,47 @@ pub mod send {
 
 agent_action!(abort, "agent.abort", "动作：中止该智能体正在进行的活动。");
 
+/// 动作：把一条开轮事实对应的终答折成消息节点并收束本轮。
+pub mod project {
+    use super::*;
+
+    /// 动作标识（也是 ctx 载荷桶键）。
+    pub const ACTION_KEY: &str = "agent.project";
+
+    /// 请求载荷：要投影哪一轮（开轮事实的 seq）。
+    ///
+    /// seq 是**开轮事实的身份**；载荷缺席 / 解析不出 / 无 seq ⇒ 拒绝
+    /// （fail-closed 与原信封判据一致）。
+    #[derive(Debug, Default, Clone, Deserialize)]
+    pub struct Request {
+        #[serde(default)]
+        pub seq: Option<u64>,
+    }
+
+    impl ActionRequest for Request {
+        const ACTION_KEY: &'static str = ACTION_KEY;
+    }
+}
+
+/// 动作：读方身份声明，供 `agent.stats` / `agent.changes` 共用的动作桶。
+pub mod viewer {
+    use super::*;
+
+    /// 动作标识（也是 ctx 载荷桶键）。
+    pub const ACTION_KEY: &str = "agent.viewer";
+
+    /// 全可选：不传 = 本机默认；声明了却读不出身份 ⇒ 出口拒绝（fail-closed）。
+    #[derive(Debug, Default, Clone, Deserialize)]
+    pub struct Request {
+        #[serde(default)]
+        pub principal: Option<String>,
+    }
+
+    impl ActionRequest for Request {
+        const ACTION_KEY: &'static str = ACTION_KEY;
+    }
+}
+
 /// 动作：读该智能体事实源的四列读数（时延 / 兜底 / 成本 / 断点）。
 ///
 /// key-only：载荷就是读方身份声明（`ViewerRequest` 的顶层 `principal`），

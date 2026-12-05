@@ -27,10 +27,10 @@
 //! 而 `Answered` 会让一次分类故障表现成**用户什么都收不到**——静默，无信号。
 
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole};
+use symbio_plugin_api::classify_decide::Plan as DecisionPlan;
 use symbio_plugin_api::Verdict;
 use symbio_plugin_api::{
-    DecisionPlan, PromptMessage, REASON_CLARIFY, REASON_FROM_CONTEXT, REASON_NEEDS_WORK,
-    REASON_REFUSE,
+    PromptMessage, REASON_CLARIFY, REASON_FROM_CONTEXT, REASON_NEEDS_WORK, REASON_REFUSE,
 };
 
 use super::config::ClassifyConfig;

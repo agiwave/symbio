@@ -1,4 +1,4 @@
-//! Hook 事件契约 —— 事件枚举与 fire 路由的请求形状。
+//! Hook 事件契约 —— 事件枚举。
 //!
 //! ## 为什么在契约层
 //!
@@ -7,10 +7,10 @@
 //! ∧ 纯 serde 形状 ∧ 零状态零 IO ⇒ 住契约层（迁自门面 `hooks.rs`：门面只该是
 //! 转发面，不该长着词汇本体）。`HookOutput` 仍住门面——它只有 `fire_hook` 一个
 //! 读取口径，没有第二个消费者。
+//!
+//! `hook.fire` 的请求形状与动作标识在 [`crate::contract::hook_fire`]。
 
 use serde::{Deserialize, Serialize};
-
-use crate::kernel::plugin::ActionRequest;
 
 /// Hook 事件枚举，用于在关键业务节点触发外部通知或拦截
 ///
@@ -108,15 +108,4 @@ impl HookEvent {
             HookEvent::StopFailure { .. } => "StopFailure",
         }
     }
-}
-
-/// `hook/fire` 路由的请求（原 `hook` 插件私有的 `HookFireRequest`，随事件枚举
-/// 一并上移：构造方在门面 `fire_hook`，读取方在 `hook` 插件——跨 crate 形状）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HookFireRequest {
-    pub event: HookEvent,
-}
-
-impl ActionRequest for HookFireRequest {
-    const ACTION_KEY: &'static str = "hook.fire";
 }

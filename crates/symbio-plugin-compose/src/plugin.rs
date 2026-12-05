@@ -46,12 +46,13 @@
 
 use async_trait::async_trait;
 use std::sync::Arc;
+use symbio_plugin_api::compose_wording::{Request as ComposeRequest, Response as WordingReply};
+use symbio_plugin_api::Verdict;
 use symbio_plugin_api::PLUGIN_ID_COMPOSE;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,
 };
-use symbio_plugin_api::{ComposeRequest, Verdict, WordingReply};
 use symbio_plugin_api::{DetailDefinition, DetailField};
 
 use super::config::ComposeConfig;

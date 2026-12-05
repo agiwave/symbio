@@ -9,7 +9,7 @@
  * 调用方拿到的响应只用于确认写入结果，会话视图不据此渲染。
  */
 
-import { VDFS_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
+import { ADR_ACTION_SANDBOX_GRANT } from '@/schemas/adr'
 import type { AgentRiskLevel } from '@/schemas/agent_meta'
 import { callAction } from './adr'
 
@@ -51,7 +51,7 @@ export async function grantSandboxToolForever(
   // adr/action：沙箱档案地址就是路由，动作标识交给 owner 分派。
   return callAction<SandboxGrantResponse>(
     sandboxAdr,
-    VDFS_ACTION_SANDBOX_GRANT,
+    ADR_ACTION_SANDBOX_GRANT,
     body,
     { agent_adr: agentAdr, origin: 'sandbox-grant' },
   )

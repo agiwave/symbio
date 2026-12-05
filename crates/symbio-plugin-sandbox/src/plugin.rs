@@ -190,7 +190,7 @@ fn selected_profile_id(
         .transpose()
 }
 
-/// 永久授权动作标识（档案地址动作；协议镜像与前端 `VDFS_ACTION_SANDBOX_GRANT` 对齐）。
+/// 永久授权动作标识（档案地址动作；协议镜像与前端 `ADR_ACTION_SANDBOX_GRANT` 对齐）。
 pub const SANDBOX_GRANT_ACTION_KEY: &str = "sandbox.grant";
 /// 列出永久授权的动作标识。
 pub const SANDBOX_GRANTS_ACTION_KEY: &str = "sandbox.grants";

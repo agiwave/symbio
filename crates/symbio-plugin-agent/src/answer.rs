@@ -37,15 +37,14 @@ use serde_json::{json, Value};
 
 use symbio_platform::kernel::event::{ClosureReason, Entity, Event, Verb};
 use symbio_platform::sdk::authz::PRINCIPAL_MAIN;
+use symbio_plugin_api::compose_wording::Response as WordingReply;
 use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::{
     EVENT_AGENT_CONFIG, EVENT_CHAT_ASSISTANT_FINAL, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
 use symbio_plugin_api::AssistReply;
-use symbio_plugin_api::{
-    FactDraft, PluginInvokeRequest, RunSnapshot, Verdict, WordingReply, EVENT_RESPONSE,
-};
+use symbio_plugin_api::{FactDraft, PluginInvokeRequest, RunSnapshot, Verdict, EVENT_RESPONSE};
 
 use crate::declarations::OWNER;
 use crate::wording::compose_wording;

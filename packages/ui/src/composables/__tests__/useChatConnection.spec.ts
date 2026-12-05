@@ -44,10 +44,10 @@ import {
   VDFS_STATUS_ACTIVE,
   VDFS_STATUS_FAILED,
   VDFS_STATUS_WORKING,
-  VDFS_ACTION_ABORT,
-  VDFS_ACTION_CLEAR,
-  VDFS_ACTION_EXPAND_SKELETON,
-  VDFS_ACTION_SWITCH_BRANCH,
+  ADR_ACTION_ABORT,
+  ADR_ACTION_CLEAR,
+  ADR_ACTION_EXPAND_SKELETON,
+  ADR_ACTION_SWITCH_BRANCH,
 } from '@/schemas/adr'
 
 /** 本会话的完整地址（地址即身份） */
@@ -379,9 +379,9 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
     await c.abort()
     const [abortCall, clearCall] = hoisted.actions
     expect(abortCall.path).toBe(ADDR)
-    expect(abortCall.action).toBe(VDFS_ACTION_ABORT)
+    expect(abortCall.action).toBe(ADR_ACTION_ABORT)
     expect(clearCall.path).toBe(ADDR)
-    expect(clearCall.action).toBe(VDFS_ACTION_CLEAR)
+    expect(clearCall.action).toBe(ADR_ACTION_CLEAR)
     expect((abortCall.ctx as Record<string, unknown>).agent_adr).toBe(ADDR)
     expect(c.isStopping.value).toBe(false)
     expect(c.stopNotice.value).toEqual({ tone: 'success', text: '已停止当前请求' })
@@ -407,7 +407,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
       .mockResolvedValueOnce({ action: 'clear', ok: true, message: 'ok' })
     const c = conn()
     await c.abort()
-    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
+    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([ADR_ACTION_ABORT, ADR_ACTION_CLEAR])
   })
 
   it('★ 连点 / 重复 Esc 在请求期和权威终态帧到达前都只发一次', async () => {
@@ -455,7 +455,7 @@ describe('abort — 两个动作，都作用在会话地址上', () => {
     hoisted.runAction.mockRejectedValueOnce(new Error('IPC 断了'))
     const c = conn()
     await expect(c.abort()).resolves.toBeUndefined()
-    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([VDFS_ACTION_ABORT, VDFS_ACTION_CLEAR])
+    expect(hoisted.runAction.mock.calls.map((call) => call[1])).toEqual([ADR_ACTION_ABORT, ADR_ACTION_CLEAR])
     expect(c.stopNotice.value).toMatchObject({ tone: 'error', text: expect.stringContaining('当前请求未能中止') })
     expect(hoisted.showToast).toHaveBeenCalledWith('error', '当前请求未能中止，请重试')
   })
@@ -628,7 +628,7 @@ describe('expandSkeleton — 折叠骨架按需重取（只读）', () => {
       Record<string, unknown>,
     ]
     expect(path).toBe(ADDR)
-    expect(action).toBe(VDFS_ACTION_EXPAND_SKELETON)
+    expect(action).toBe(ADR_ACTION_EXPAND_SKELETON)
     expect(payload).toEqual({ message_id: 't1', depth: 'all' })
     // 只读：不动运行态
     expect(hoisted.store.putStatus).not.toHaveBeenCalled()
@@ -738,7 +738,7 @@ describe('skeletonLazy — 折叠释放 / 展开重取（[] 前端半写侧）',
     const c = conn()
     c.skeletonLazy.onCollapse('skel', true)
     await vi.waitFor(() => expect(hoisted.runAction).toHaveBeenCalledTimes(1))
-    expect(hoisted.runAction.mock.calls[0][1]).toBe(VDFS_ACTION_EXPAND_SKELETON)
+    expect(hoisted.runAction.mock.calls[0][1]).toBe(ADR_ACTION_EXPAND_SKELETON)
 
     hoisted.runAction.mockClear()
     c.skeletonLazy.onCollapse('other', true)
@@ -819,7 +819,7 @@ describe('switchBranch — 一个动作，不动运行态', () => {
     expect(hoisted.actions).toHaveLength(1)
     const a = hoisted.actions[0]
     expect(a.path).toBe(ADDR)
-    expect(a.action).toBe(VDFS_ACTION_SWITCH_BRANCH)
+    expect(a.action).toBe(ADR_ACTION_SWITCH_BRANCH)
     expect(a.payload).toEqual({ message_id: 't2', to: 't1' })
     expect(a.ctx).toEqual({ workdir: '/work', agent_adr: ADDR })
   })

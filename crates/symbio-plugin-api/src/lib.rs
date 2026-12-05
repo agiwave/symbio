@@ -85,8 +85,7 @@ pub use symbio_platform::deploy::*;
 // 这一分支是内核本来就有的共享类型（事件 / 视图 / 声明容器 / 能力元数据），按来源计件；
 // 是否进入门面仍要求有真实扩展消费方。
 pub use symbio_platform::contract::dialog::{
-    ComposeRequest, DecideOutcome, DecideRequest, DecisionPlan, ParseVerdictRequest, RunSnapshot,
-    Verdict, WordingReply, REASON_ACK, REASON_CLARIFY, REASON_EMPTY, REASON_FROM_CONTEXT,
+    RunSnapshot, Verdict, REASON_ACK, REASON_CLARIFY, REASON_EMPTY, REASON_FROM_CONTEXT,
     REASON_GREETING, REASON_NEEDS_WORK, REASON_REFUSE, REASON_THANKS, REASON_UNCLASSIFIED,
 };
 pub use symbio_platform::kernel::capability::{
@@ -127,13 +126,13 @@ pub use symbio_platform::kernel::vdfs::{
 // `vdfs_list::Request` / `vdfs_list::Response` / `vdfs_list::ACTION_KEY`，模块名就是
 // 动作的资源域后缀。无参动作（`vdfs.stat` 等）的模块只有 `ACTION_KEY`。
 // 门面按模块转出，插件只认 `symbio_plugin_api::{action}::…` 这一种写法。
-pub use symbio_platform::contract::hook::HookFireRequest;
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    action, chat_notify, chat_progress, chat_room, chat_room_deleted, chat_send, participants_list,
-    plugin_registry, vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list,
-    vdfs_mkdir, vdfs_read, vdfs_root, vdfs_search, vdfs_stat, vdfs_test, vdfs_tree, vdfs_unwatch,
-    vdfs_watch, vdfs_write,
+    action, chat_notify, chat_progress, chat_room_deleted, chat_rooms, chat_send, chat_snapshot,
+    chat_watermark_read, chat_watermark_write, chat_work_ref, classify_decide, classify_parse,
+    compose_wording, hook_fire, model_project_tools, participants_list, plugin_registry,
+    vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_root,
+    vdfs_search, vdfs_stat, vdfs_test, vdfs_tree, vdfs_unwatch, vdfs_watch, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,
@@ -143,7 +142,6 @@ pub use symbio_platform::contract::llm::{PromptMessage, PromptToolCall};
 #[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写·附件地址段，纯形状 + 字面量，agent / compact / model / agent 共享
 pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACHMENTS, SEG_MESSAGES};
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
-pub use symbio_platform::contract::model_tools::ProjectToolsRequest;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
 // ---- SDK 面：平台 SDK 的宿主机制 ----
 // 这一分支只转出扩展层真实需要的机制入口；每条都须有消费方，白名单只许收窄。

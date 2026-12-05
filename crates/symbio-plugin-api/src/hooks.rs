@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::routes::ROUTE_HOOK_FIRE;
 pub use symbio_platform::contract::hook::HookEvent;
-use symbio_platform::contract::hook::HookFireRequest;
+use symbio_platform::contract::hook_fire::Request as HookFireRequest;
 use symbio_platform::kernel::plugin::{Plugin, PluginInvokeRequest, PluginInvokeRequestExt};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

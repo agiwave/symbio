@@ -18,7 +18,7 @@
  */
 
 import { callAction } from './adr'
-import { VDFS_ACTION_STATS } from '@/schemas/adr'
+import { ADR_ACTION_STATS } from '@/schemas/adr'
 import type { ReadingPanel, ReadingSection } from '@/schemas/reading'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
@@ -60,7 +60,7 @@ export async function readAgentStats(
 ): Promise<AgentStats> {
   const body: AgentStatsRequest = principal ? { principal } : {}
   // adr/action：地址就是路由，动作标识交给 owner 分派——前端不再写死插件路由。
-  return callAction<AgentStats>(agentAdr, VDFS_ACTION_STATS, body, {
+  return callAction<AgentStats>(agentAdr, ADR_ACTION_STATS, body, {
     agent_adr: agentAdr,
     origin: 'agent-stats',
   })

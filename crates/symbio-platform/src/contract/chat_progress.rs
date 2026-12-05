@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kernel::plugin::ActionRequest;
 
-/// 动作标识（也是 ctx 载荷桶键）。
+/// 动作：上报群聊成员在当前房间的处理进度。
 pub const ACTION_KEY: &str = "chat.progress";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -53,13 +53,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use symbio_plugin_api::classify_decide::{Request as DecideRequest, Response as DecideOutcome};
+use symbio_plugin_api::classify_parse::Request as ParseVerdictRequest;
+use symbio_plugin_api::Verdict;
 use symbio_plugin_api::PLUGIN_ID_CLASSIFY;
 use symbio_plugin_api::REASON_UNCLASSIFIED;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,
 };
-use symbio_plugin_api::{DecideOutcome, DecideRequest, ParseVerdictRequest, Verdict};
 use symbio_plugin_api::{DetailDefinition, DetailField};
 
 use super::config::ClassifyConfig;

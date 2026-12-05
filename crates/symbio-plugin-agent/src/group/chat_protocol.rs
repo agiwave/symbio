@@ -1,22 +1,16 @@
 //! 群聊动作的**调用方言**：本插件只保留要发出的那几个动作。
 //!
-//! 跨插件动作（send / progress）的标识与请求形状按 DE-061 住在契约层，这里从门面
-//! 重导出标识；回包按本插件的窄形状解析。chat 私有的动作（create / join / …）不在此列；
-//! 房间读取类动作由两侧共用，名字住 `symbio_plugin_api::vocab`。
-
-use serde::{Deserialize, Serialize};
+//! 跨插件动作（send / progress / rooms / snapshot / work_ref / watermark）的标识与
+//! 请求 / 回包形状按 DE-061 住在契约层，这里从门面重导出；chat 私有的动作
+//! （create / join / …）不在此列，也不由本插件发出。
 
 pub use symbio_plugin_api::chat_progress::ACTION_KEY as PROGRESS;
-pub use symbio_plugin_api::chat_room::{
-    ROOMS, SNAPSHOT, WATERMARK_READ, WATERMARK_WRITE, WORK_REF,
-};
-pub use symbio_plugin_api::chat_send::ACTION_KEY as SEND;
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct SendResponse {
-    pub seq: u64,
-    pub id: String,
-}
+pub use symbio_plugin_api::chat_rooms::ACTION_KEY as ROOMS;
+pub use symbio_plugin_api::chat_send::{Response as SendResponse, ACTION_KEY as SEND};
+pub use symbio_plugin_api::chat_snapshot::ACTION_KEY as SNAPSHOT;
+pub use symbio_plugin_api::chat_watermark_read::ACTION_KEY as WATERMARK_READ;
+pub use symbio_plugin_api::chat_watermark_write::ACTION_KEY as WATERMARK_WRITE;
+pub use symbio_plugin_api::chat_work_ref::ACTION_KEY as WORK_REF;
 
 /// 以「地址 + 插件自有动作」发起子调用。
 ///

@@ -1034,10 +1034,10 @@ mod tests;
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_MODEL, ModelPlugin::build, dyn Plugin);
 
 // `model/project_tools` 的请求契约住在平台契约层
-// （`symbio_platform::contract::model_tools::ProjectToolsRequest`，经门面转出）：
+// （`symbio_platform::contract::model_project_tools::Request`，经门面转出）：
 // **类型必须唯一**——调用方（agent）与本插件各持一份同名同形结构时，载荷桶里的
 // 原生值 downcast 只能命中其中之一，另一侧必报 `Payload type mismatch`。
-use symbio_plugin_api::ProjectToolsRequest;
+use symbio_plugin_api::model_project_tools::Request as ProjectToolsRequest;
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;

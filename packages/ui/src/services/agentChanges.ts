@@ -13,7 +13,7 @@
  */
 
 import { callAction } from './adr'
-import { VDFS_ACTION_CHANGES } from '@/schemas/adr'
+import { ADR_ACTION_CHANGES } from '@/schemas/adr'
 
 /** 读方身份声明：不传 = 本机默认（署主全量读数）。 */
 export interface AgentChangesRequest {
@@ -53,7 +53,7 @@ export async function readAgentChanges(
 ): Promise<AgentChanges> {
   const body: AgentChangesRequest = principal ? { principal } : {}
   // adr/action：地址就是路由，动作标识交给 owner 分派——前端不再写死插件路由。
-  return callAction<AgentChanges>(agentAdr, VDFS_ACTION_CHANGES, body, {
+  return callAction<AgentChanges>(agentAdr, ADR_ACTION_CHANGES, body, {
     agent_adr: agentAdr,
     origin: 'agent-changes',
   })

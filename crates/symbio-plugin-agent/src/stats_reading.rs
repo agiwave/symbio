@@ -30,23 +30,8 @@ use symbio_plugin_api::reports::ReportCtx;
 
 use super::stats::{AgentStats, TierRow};
 
-/// 读侧出口的**读方身份声明**：`agent/stats` 与 `agent/changes` 同一份载荷形状。
-///
-/// 全部可选——不传 = 本机默认。`principal` 只回答「我是谁」；**可见域与属主不在
-/// 载荷里**（请求方自己声明「我能看到什么」等于给自己授权）。声明了却读不出身份
-/// ⇒ 出口拒绝（fail-closed），判据落在各出口的解析处。
-#[derive(Debug, Default, Clone, serde::Deserialize)]
-pub(super) struct ViewerRequest {
-    /// 读方身份；缺席 / `null` ⇒ 不判定。
-    #[serde(default)]
-    pub principal: Option<String>,
-}
-
-impl symbio_platform::kernel::plugin::ActionRequest for ViewerRequest {
-    /// 读方声明走自己的动作桶：调用方带 `metadata.action = agent.viewer` 与
-    /// 载荷 `{principal?}`；不带标记的调用没有载荷桶，按「未声明」处理。
-    const ACTION_KEY: &'static str = "agent.viewer";
-}
+/// 读侧出口的**读方身份声明**：见 [`crate::plugin::actions::viewer`]。
+pub(super) use crate::plugin::actions::viewer::Request as ViewerRequest;
 
 /// 本会话事实源的**内容侧可见域**（②）：记忆载荷 `vis_scope` 的最宽取值。
 ///

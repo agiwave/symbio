@@ -49,8 +49,8 @@
     }
   ],
   "total": {
-    "lines": 1122,
-    "why": "门面总行数跟随实测同步收紧，不留余量（主体名与地址分家：门面不再转出地址解析入口，钩子契约去掉会话 id，净减 2 行）"
+    "lines": 1120,
+    "why": "门面总行数跟随实测同步收紧，不留余量（动作契约按模块转出后，平铺的 DecideRequest / ComposeRequest / HookFireRequest / ProjectToolsRequest 转出退役，净减 2 行）"
   },
   "total_note": "门面总行数跟随实测同步收紧，不留余量。"
 }

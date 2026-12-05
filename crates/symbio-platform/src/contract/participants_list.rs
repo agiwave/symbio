@@ -4,5 +4,5 @@
 //! 按同一动作标识应答 `Vec<ParticipantDescriptor>`。动作作用在来源插件地址上，
 //! 不需要载荷。
 
-/// 动作标识（也是 ctx 载荷桶键）。
+/// 动作：列出来源插件可加入群聊的参与方。
 pub const ACTION_KEY: &str = "participants.list";

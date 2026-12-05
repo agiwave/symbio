@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kernel::plugin::ActionRequest;
 
-/// 动作标识（也是 ctx 载荷桶键）。
+/// 动作：向房间地址发送一条消息。
 pub const ACTION_KEY: &str = "chat.send";
 
 /// 随消息上传的一张图片（只出现在请求里，落盘后变成消息附件）。

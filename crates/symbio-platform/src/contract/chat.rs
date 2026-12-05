@@ -8,6 +8,9 @@
 //! ∧ 内核不读 ⇒ 规则 B（[DE-023](../../../../docs/003-design/023-内核边界与扩展局部性.md "DE-023-内核边界与扩展局部性")
 //! 的 ）全过，住契约层。
 //!
+//! **这里没有动作**：`AssistRequest` 是 `model.assist` 端口的行载荷，不是地址上的
+//! 动作；端口的名字与派发归 `symbio_plugin_api::port`。
+//!
 //! ## 与「对话轮」的区分是判据而非命名偏好
 //!
 //! 对话轮（`Request` / `round_trip` 的 `ChatNode` 历史）参与会话、可带工具、留历史；
@@ -35,10 +38,6 @@ pub struct AssistRequest {
     /// 的那个配置（降级而不失效）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_adr: Option<String>,
-}
-
-impl crate::kernel::plugin::ActionRequest for AssistRequest {
-    const ACTION_KEY: &'static str = "chat.assist";
 }
 
 /// 一次性问答的回复（`model.assist` 的应收载荷）。

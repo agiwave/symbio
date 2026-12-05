@@ -27,9 +27,9 @@ use symbio_plugin_api::debt::{agent_config_id, agent_recall_id};
 use symbio_plugin_api::events::{
     EVENT_AGENT_CONFIG, EVENT_ARTIFACT_ADDED, EVENT_SCOPE_DISPATCH, EVENT_USER_MESSAGE,
 };
+use symbio_plugin_api::model_project_tools::Request as ProjectToolsRequest;
 use symbio_plugin_api::retrieval::{retrieve_all, RetrievalRequest};
 use symbio_plugin_api::FactDraft;
-use symbio_plugin_api::ProjectToolsRequest;
 use symbio_plugin_api::PRINCIPAL_USER;
 
 pub(crate) struct PreparedExecutionContext {
@@ -130,20 +130,7 @@ struct ToolProjectionView {
     collisions: Vec<serde_json::Value>,
 }
 
-/// `agent/project` 的请求载荷：要投影哪一轮（开轮事实的 seq）。
-///
-/// seq 是**开轮事实的身份**（`handle_consume` 返回的那一个）；本路由把该 seq
-/// 对应的终答事实折成消息节点并收束本轮。载荷缺席 / 解析不出 / 无 seq ⇒ 拒绝
-/// （fail-closed 与原信封判据一致）。
-#[derive(Debug, Default, Clone, serde::Deserialize)]
-struct ProjectRequest {
-    #[serde(default)]
-    seq: Option<u64>,
-}
-
-impl symbio_platform::kernel::plugin::ActionRequest for ProjectRequest {
-    const ACTION_KEY: &'static str = "agent.project";
-}
+use super::actions::project::Request as ProjectRequest;
 
 /// 经 route 问模型插件要一次投影；取不到 ⇒ `Err`，由调用方落「本轮无工具」。
 ///

@@ -12,10 +12,10 @@ import {
   isInProgressMessage,
 } from '@/stores/agentTranscript'
 import {
-  VDFS_ACTION_ABORT,
-  VDFS_ACTION_CLEAR,
-  VDFS_ACTION_EXPAND_SKELETON,
-  VDFS_ACTION_SWITCH_BRANCH,
+  ADR_ACTION_ABORT,
+  ADR_ACTION_CLEAR,
+  ADR_ACTION_EXPAND_SKELETON,
+  ADR_ACTION_SWITCH_BRANCH,
   VDFS_STATUS_ACTIVE,
   VDFS_STATUS_FAILED,
   VDFS_STATUS_WORKING,
@@ -570,8 +570,8 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
         agent_adr: agentAdr,
       }
       const [stopped, cleared] = await Promise.allSettled([
-        runAction(agentAdr, VDFS_ACTION_ABORT, undefined, ctx),
-        runAction(agentAdr, VDFS_ACTION_CLEAR, undefined, ctx),
+        runAction(agentAdr, ADR_ACTION_ABORT, undefined, ctx),
+        runAction(agentAdr, ADR_ACTION_CLEAR, undefined, ctx),
       ])
 
       const errors: string[] = []
@@ -736,7 +736,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     try {
       const resp = await runAction(
         agentAdr,
-        VDFS_ACTION_EXPAND_SKELETON,
+        ADR_ACTION_EXPAND_SKELETON,
         { message_id: mid, depth },
         {
           workdir: store.getAgentWorkdir(agentAdr) ?? '',
@@ -781,7 +781,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     try {
       const resp = await runAction(
         agentAdr,
-        VDFS_ACTION_SWITCH_BRANCH,
+        ADR_ACTION_SWITCH_BRANCH,
         { message_id: mid, to },
         {
           workdir: store.getAgentWorkdir(agentAdr) ?? '',
