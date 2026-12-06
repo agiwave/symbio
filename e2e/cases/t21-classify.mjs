@@ -196,6 +196,13 @@ export default defineCase(
         timeoutMs: 40_000,
       });
       await waitMessages(cli, AIDS.classify, 1, 'B 线的输入落库');
+      // compose 的答话是**第二个**请求（分类之后）写下的；只等分类请求与输入落库
+      // 就去读转写，读到的可能是「答话还没到」的中间态（并发 e2e 下实测偶发 0 条）。
+      // 这里等它真的出现再断言：仍然是「恰一条」，泄漏的形态（多出第二条）照旧判红。
+      await waitFor(async () => {
+        const msgs = (await readAgentMessages(cli, AIDS.classify)) ?? [];
+        return msgs.filter((m) => msgRoleOf(m) === 'assistant').length >= 1;
+      }, { what: 'B 线的 compose 答话落库', timeoutMs: 40_000 });
       const clsMsgs = await readAgentMessages(cli, AIDS.classify);
       assertTranscriptInvariants(clsMsgs, 'T21-B');
       assert(
