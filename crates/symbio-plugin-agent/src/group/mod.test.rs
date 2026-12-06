@@ -109,6 +109,57 @@ fn already_handled_messages_become_history() {
 }
 
 #[test]
+fn delivery_decision_uses_structured_mentions_and_author_type() {
+    let mut mentioned = message("m1", 1, USER, "用户", "请研究员处理");
+    mentioned.mentions = vec![ASSISTANT.into()];
+    assert!(should_deliver(&mentioned, ASSISTANT, false));
+    assert!(!should_deliver(&mentioned, OTHER, true));
+
+    let mut both = message("m2", 2, USER, "用户", "两位一起看");
+    both.mentions = vec![ASSISTANT.into(), OTHER.into()];
+    assert!(should_deliver(&both, ASSISTANT, false));
+    assert!(should_deliver(&both, OTHER, false));
+
+    let agent_broadcast = message("m3", 3, OTHER, "另一智能体", "我补充一句");
+    assert!(!should_deliver(&agent_broadcast, ASSISTANT, true));
+    assert!(!should_deliver(&agent_broadcast, ASSISTANT, false));
+
+    let person_broadcast = message("m4", 4, USER, "用户", "大家看看");
+    assert!(should_deliver(&person_broadcast, ASSISTANT, true));
+    assert!(!should_deliver(&person_broadcast, ASSISTANT, false));
+
+    let own = message("m5", 5, ASSISTANT, "助手", "我自己的发言");
+    assert!(!should_deliver(&own, ASSISTANT, true));
+
+    let other_channel = message(
+        "m6",
+        6,
+        symbio_platform::vap_addr!("telegram/123"),
+        "Telegram",
+        "收到",
+    );
+    assert!(should_deliver(&other_channel, ASSISTANT, true));
+    assert!(!should_deliver(&other_channel, ASSISTANT, false));
+}
+
+#[test]
+fn running_context_excludes_messages_addressed_to_other_agents() {
+    let mut for_other = message("m1", 1, USER, "用户", "写手接手");
+    for_other.mentions = vec![OTHER.into()];
+    let agent_note = message("m2", 2, WRITER, "写手", "我继续");
+    let mut for_me = message("m3", 3, USER, "用户", "你继续");
+    for_me.mentions = vec![ASSISTANT.into()];
+
+    let fresh = [&for_other, &agent_note, &for_me]
+        .into_iter()
+        .filter(|message| should_deliver(message, ASSISTANT, true))
+        .collect::<Vec<_>>();
+
+    assert_eq!(fresh.len(), 1);
+    assert!(fresh[0].text.contains("你继续"));
+}
+
+#[test]
 fn prompt_explains_two_person_versus_group_rooms() {
     let user = message("m1", 1, USER, "用户", "大家好");
     let system = build_prompt(&agent("你是助手"), "room-1", &snapshot(vec![user]), 0);
@@ -157,7 +208,7 @@ fn roster_carries_member_capabilities_and_multi_room_guidance() {
     )));
     // 多智能体协作判据：先看点名，再决定是否接手。
     assert!(system.contains("点名了别的智能体就让它接"));
-    assert!(system.contains("需要别人协助时用 mentions 点名"));
+    assert!(system.contains("交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址"));
     // 多群聊语义：消息按房间独立送达到这一轮。
     assert!(system.contains("每个群聊的消息分成独立轮次送达"));
     assert!(delivery.contains("那些房间的消息会各自单独送达"));

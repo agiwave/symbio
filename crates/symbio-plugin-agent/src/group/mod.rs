@@ -141,6 +141,7 @@ struct GroupInbox {
     ctx: Arc<dyn PluginInvokeRequest>,
     room_adr: String,
     self_id: String,
+    auto_reply: bool,
     cursor: Mutex<u64>,
 }
 
@@ -150,6 +151,7 @@ impl GroupInbox {
         ctx: Arc<dyn PluginInvokeRequest>,
         room_adr: String,
         self_id: String,
+        auto_reply: bool,
         cursor: u64,
     ) -> Self {
         Self {
@@ -157,6 +159,7 @@ impl GroupInbox {
             ctx,
             room_adr,
             self_id,
+            auto_reply,
             cursor: Mutex::new(cursor),
         }
     }
@@ -183,7 +186,7 @@ impl round::IncomingMessages for GroupInbox {
             .messages
             .iter()
             .filter(|message| {
-                message.seq > *cursor && message.principal.principal_adr != self.self_id
+                message.seq > *cursor && should_deliver(message, &self.self_id, self.auto_reply)
             })
             .collect();
         *cursor = (*cursor).max(latest);
@@ -192,6 +195,22 @@ impl round::IncomingMessages for GroupInbox {
         }
         Some(format_incoming(&fresh, &self.self_id))
     }
+}
+
+/// 一条房间消息是否应进入某个 agent 成员的新轮次或运行中上下文。
+///
+/// 结构化点名是调度边界：点名了谁就由谁处理，其他成员不抢答。智能体之间没有
+/// 点名的发言只留在房间历史里，避免一句普通回复再次唤醒所有智能体；人或其他
+/// 非 agent 参与方的无点名消息仍按 `auto_reply` 决定是否作为广播处理。
+fn should_deliver(message: &RoomMessage, self_id: &str, auto_reply: bool) -> bool {
+    let author = message.principal.principal_adr.as_str();
+    if author == self_id {
+        return false;
+    }
+    if !message.mentions.is_empty() {
+        return message.mentions.iter().any(|adr| adr == self_id);
+    }
+    !crate::identity::is_agent_adr(author) && auto_reply
 }
 
 /// 把运行期间到达的消息写成模型能直接读的一段上下文。
@@ -375,29 +394,52 @@ impl AgentPlugin {
                 .read_watermark(&router, ctx, room_adr, &member_adr)
                 .await;
             let key = (room_adr.to_string(), member_adr.clone());
-            let mut states = self.group.states.lock().await;
-            let state = states.entry(key.clone()).or_insert(RoomAgentState {
-                watermark: persisted,
-                running: false,
-            });
-            state.watermark = state.watermark.max(persisted);
-            let unseen_from = state.watermark;
-            let unseen: Vec<&RoomMessage> = snapshot
-                .messages
-                .iter()
-                .filter(|message| {
-                    message.seq > unseen_from && message.principal.principal_adr != member_adr
-                })
-                .collect();
-            // 点名会越过「自动处理」开关：被点名的消息总是要处理。
-            let mentioned = unseen
-                .iter()
-                .any(|message| message.mentions.contains(&member_adr));
-            if unseen.is_empty() || state.running || (!agent.auto_reply && !mentioned) {
+            let advance_without_round = {
+                let mut states = self.group.states.lock().await;
+                let state = states.entry(key.clone()).or_insert(RoomAgentState {
+                    watermark: persisted,
+                    running: false,
+                });
+                state.watermark = state.watermark.max(persisted);
+                let unseen_from = state.watermark;
+                let deliverable = snapshot.messages.iter().any(|message| {
+                    message.seq > unseen_from
+                        && should_deliver(message, &member_adr, agent.auto_reply)
+                });
+                if state.running {
+                    continue;
+                }
+                if deliverable {
+                    state.running = true;
+                    starts.push((key, agent, snapshot.clone(), unseen_from));
+                    continue;
+                }
+                // 没有该成员要处理的新消息：这些房间发言仍已「看过」。水位必须落盘，
+                // 否则进程恢复或下一次通知会把同一条旧消息重新判成未读。
+                latest > unseen_from
+            };
+            if !advance_without_round {
                 continue;
             }
-            state.running = true;
-            starts.push((key, agent, snapshot.clone(), unseen_from));
+            match self
+                .write_watermark(&router, ctx, room_adr, &member_adr, latest)
+                .await
+            {
+                Ok(()) => {
+                    let mut states = self.group.states.lock().await;
+                    if let Some(state) = states.get_mut(&key) {
+                        if !state.running {
+                            state.watermark = state.watermark.max(latest);
+                        }
+                    }
+                }
+                Err(error) => {
+                    symbio_plugin_api::plugin_warn!(
+                        "agent",
+                        "写入跳过消息的群聊水位失败（{room_adr} / {member_adr}）：{error}"
+                    );
+                }
+            }
         }
         // 被 @ 但已经没有在线会话的智能体成员（会话被删除 / 打包 / 进程重启后未恢复）：
         // 消息永远送不到，用户得不到任何反馈。这里为该成员写一条一次性可见说明。
@@ -570,6 +612,7 @@ impl AgentPlugin {
             ctx.clone(),
             room_adr.to_string(),
             member_adr.clone(),
+            agent.auto_reply,
             round_seq,
         ));
         let sink = Arc::new(
@@ -880,9 +923,11 @@ fn build_prompt(
          本房间共有 {members} 位成员：\n{roster}\n\n\
          判断是否要发言：只有你和对方两人时，对方的发言通常就是直接对你说的；\
          多人房间里，没有点名你的消息可能是在对别人说话，按需要决定是否发言。\
+         点名是调度边界：只点了别的智能体的消息不会送给你；智能体之间没有点名的发言也不会触发新一轮。
+\
          多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
 \
-         需要别人协助时用 mentions 点名（被点名的一方会收到这条消息），任务完成后简短说明结果；
+         需要别人协助或交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址，不要只在正文写 @名字；任务完成后简短说明结果；
 \
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \
@@ -910,7 +955,7 @@ fn build_delivery(
     let mut delivered = Vec::new();
     let mut delivered_bytes = 0usize;
     for message in snapshot.messages.iter().rev() {
-        if message.seq <= unseen_from || message.principal.principal_adr == self_id {
+        if message.seq <= unseen_from || !should_deliver(message, &self_id, agent.auto_reply) {
             continue;
         }
         let line = message_line(message, &self_id);
@@ -932,6 +977,7 @@ fn build_delivery(
          也可以用 quote 引用某条消息（用消息行方括号里的 id），用 mentions 点名成员（用括号里的主体 id）。
 \
          如果你同时还在其它群聊，那些房间的消息会各自单独送达，不在本条里；本轮回复只发到本房间。\
+         需要另一个智能体接手时，用 chat_send 的 mentions 点名它的完整主体地址；没有点名的智能体消息不会唤醒它。\
          不需要回复就直接结束本轮——不要输出 [NO_REPLY] 之类的占位符，也不要复述工具调用过程。",
         title = snapshot.room.title,
         room_adr = room_adr,
