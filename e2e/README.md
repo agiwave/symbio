@@ -26,6 +26,8 @@ HTTP/SSE（LLM）、stdio/JSON-RPC（MCP）、磁盘（homedir）。
 | `cases/*.mjs` | **测试用例（每用例一文件）** |
 | `cases/_selfrun.mjs` | 用例自执行引导（`_` 前缀 = 共享材料，不当作用例） |
 | `run-tests.mjs` | runner：发现式加载 `cases/`，每用例独立子进程运行；开跑前确保被测二进制对应当前源码 |
+| `real-provider.mjs` | **门外真实入口的共享闸门**：provider 配置读取（默认仓内 `.symbio/model/LMStudio/provider.json`，`<PREFIX>_*` 环境变量可覆盖）与服务可达性检查；缺服务时拒绝启动（退出码 2），**不回退 mock** |
+| `real-team-mode.mjs` / `real-group-team.mjs` / `real-agent-load.mjs` | 门外真实环境入口：委派/对等团队、群聊定向调度交接链、有界压测。显式运行，不进 CI 也不进门禁 |
 
 ## 运行
 
@@ -253,6 +255,22 @@ await cli.actionInvoke(
 排到新消息之后、候选早被改写。`message_id` = 提问 / 审批所在的 **ToolCall 节点 id**（从读出口取）；
 恢复分支是 `start_turn` **spawn** 执行（立即返回 `accepted`，`ok` 为判据）⇒ 要轮询 WAL /
 存储等收束。参考 `t27` / `t18`。
+
+## 门外：真实模型上的行为验证（`e2e/real-*.mjs`）
+
+真实入口只显式运行，共用 `real-provider.mjs` 的配置与可达性闸门。**等待预算由入口自己管**：
+`helpers.waitFor` 的整例上限 120s 是 mock 用例的快速失败闸门，而真实模型单次请求在本机
+实测可达 150s（含数千字符推理），一轮群聊是分钟级——沿用那条上限只会把产品行为判成超时。
+所以 `real-group-team.mjs` 用 `--budget-ms` / `--poll-ms` 声明自己的预算，`real-agent-load.mjs`
+用 `sendAndSettleLong`，两者同一条理由；**上限本身不为它们放宽**。
+
+| 入口 | 判什么 |
+|---|---|
+| `real-team-mode.mjs` | 树形委派与对等协作轮：立约/守约、声誉列、产物格、子会话落盘（每个场景一个子进程，各有一整份整例预算） |
+| `real-group-team.mjs` | 群聊定向调度：用户只 @一人时其余成员不抢答；交接必须落结构化 `mentions`；被点名者回复一次；未被点名的回复不重新唤醒调度方；双方水位覆盖末条 |
+
+模型侧的复读（同一轮里重复发交接）不算框架失败：真实入口只把它记进摘要的 `handoffCount`，
+判据仍然是「框架是否按点名派发、按水位收束」。
 
 ## 门外：真实模型上的形状对照（`e2e/ab/`）
 

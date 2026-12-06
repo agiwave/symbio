@@ -42,7 +42,7 @@
  */
 import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   makeHomedir,
@@ -60,9 +60,7 @@ import {
   assertEq,
   agentAdr,
 } from './helpers.mjs';
-
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_PROVIDER_JSON = join(REPO, '.symbio', 'model', 'LMStudio', 'provider.json');
+import { loadRealProvider, requireServer } from './real-provider.mjs';
 
 /** 会话事实源文件名（与 `crates/symbio-plugin-agent/src/paths.rs::V2_WAL_FILE` 同口径）。 */
 const V2_WAL = 'v2-events.wal';
@@ -75,52 +73,6 @@ const MAIN_Q =
 const PEER_Q =
   '请务必通过 agent_run 工具，把任务「写出冒泡排序的时间复杂度，并用一句话解释」委托给 researcher 智能体执行。';
 
-
-/** 拒启动：真实 provider 入口不允许含糊其辞地继续跑。 */
-function refuse(why) {
-  console.error(`✖ 拒绝启动（真实 provider 入口不回退 mock）: ${why}`);
-  process.exit(2);
-}
-
-/** 读真实 provider 配置：默认仓内 `.symbio/model/LMStudio/provider.json`，env 可逐项覆盖。 */
-function loadRealProvider() {
-  const path = process.env.SYMBIO_TEAM_PROVIDER_JSON || DEFAULT_PROVIDER_JSON;
-  const raw = readFileSyncSafe(path);
-  if (!raw.trim()) {
-    refuse(`provider 配置不存在或为空: ${path}（也可用 SYMBIO_TEAM_PROVIDER_JSON 指定其它路径）`);
-  }
-  let cfg;
-  try {
-    cfg = JSON.parse(raw);
-  } catch (e) {
-    refuse(`provider 配置不是合法 JSON: ${path}（${e.message}）`);
-  }
-  if (!cfg.api_base || !cfg.model) {
-    refuse(`provider 配置缺 api_base / model: ${path}`);
-  }
-  if (process.env.SYMBIO_TEAM_API_BASE) cfg.api_base = process.env.SYMBIO_TEAM_API_BASE;
-  if (process.env.SYMBIO_TEAM_MODEL) cfg.model = process.env.SYMBIO_TEAM_MODEL;
-  if (process.env.SYMBIO_TEAM_API_KEY) cfg.api_key = process.env.SYMBIO_TEAM_API_KEY;
-  return cfg;
-}
-
-/** 真实服务可达性闸门：/models 必须列出目标模型，否则这条入口没有存在意义。 */
-async function requireServer(cfg) {
-  const base = cfg.api_base.replace(/\/+$/, '');
-  const headers = cfg.api_key ? { Authorization: `Bearer ${cfg.api_key}` } : {};
-  let ids;
-  try {
-    const resp = await fetch(`${base}/models`, { headers });
-    const body = await resp.json();
-    ids = (body?.data ?? []).map((m) => m?.id).filter(Boolean);
-  } catch (e) {
-    refuse(`真实服务不可达: ${base}（${e.message}）。请先启动本地 LMStudio 服务。`);
-  }
-  if (!ids.includes(cfg.model)) {
-    refuse(`服务 ${base} 未加载模型 ${cfg.model}（可用: ${ids.join(', ') || '（空）'}）`);
-  }
-  console.error(`[real] provider ${cfg.id} → ${base} · 模型 ${cfg.model} ✓`);
-}
 
 /** 读一份事实源 WAL 的行（末行未落全则丢弃——崩溃语义「已落盘的才算」）。 */
 function walEvents(homedir, aid) {
