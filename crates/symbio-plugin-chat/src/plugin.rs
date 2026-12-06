@@ -702,6 +702,13 @@ impl ChatPlugin {
                 .iter()
                 .any(|member| member.principal.principal_adr == principal_adr)
             {
+                // 入群前的历史不是给新成员的任务：首次加入（以及退出后重新加入）
+                // 从当前末条开始投递。join 与 send 共用房间锁，因此这里读到的
+                // last_seq 与水位写入之间不会插进另一条消息。重复加入不重置。
+                self.store
+                    .write_watermark(room_id, principal_adr, file.room.last_seq)
+                    .await
+                    .map_err(VdfsError::internal)?;
                 file.members.push(Member::from(participant));
             }
         } else if let Some(member) = file

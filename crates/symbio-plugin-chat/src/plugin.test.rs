@@ -647,6 +647,59 @@ async fn send_strips_a_members_mention_of_itself() {
 }
 
 #[tokio::test]
+async fn join_starts_at_the_current_seq_and_rejoin_rebuilds_the_boundary() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_GUEST, false, false),
+        ],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    let created = action(&plugin, "", "create", json!({})).await;
+    let room_adr = created["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
+    action(&plugin, id, "send", json!({ "text": "旧消息一" })).await;
+    action(&plugin, id, "send", json!({ "text": "旧消息二" })).await;
+
+    action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
+    assert_eq!(
+        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        2
+    );
+
+    // 已处理到更后面时重复邀请不能把水位拉回房间末条之前。
+    plugin
+        .store
+        .write_watermark(id, AGENT_GUEST, 3)
+        .await
+        .unwrap();
+    action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
+    assert_eq!(
+        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        3
+    );
+
+    action(
+        &plugin,
+        id,
+        "leave",
+        json!({ "principal_adr": AGENT_GUEST }),
+    )
+    .await;
+    action(&plugin, id, "send", json!({ "text": "离开期间的新消息一" })).await;
+    action(&plugin, id, "send", json!({ "text": "离开期间的新消息二" })).await;
+    action(&plugin, id, "join", json!({ "principal_adr": AGENT_GUEST })).await;
+    assert_eq!(
+        plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
+        4
+    );
+}
+
+#[tokio::test]
 async fn create_room_selects_auto_join_and_requested_members() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
