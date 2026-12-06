@@ -27,7 +27,7 @@ HTTP/SSE（LLM）、stdio/JSON-RPC（MCP）、磁盘（homedir）。
 | `cases/_selfrun.mjs` | 用例自执行引导（`_` 前缀 = 共享材料，不当作用例） |
 | `run-tests.mjs` | runner：发现式加载 `cases/`，每用例独立子进程运行；开跑前确保被测二进制对应当前源码 |
 | `real-provider.mjs` | **门外真实入口的共享闸门**：provider 配置读取（默认仓内 `.symbio/model/LMStudio/provider.json`，`<PREFIX>_*` 环境变量可覆盖）与服务可达性检查；缺服务时拒绝启动（退出码 2），**不回退 mock** |
-| `real-team-mode.mjs` / `real-group-team.mjs` / `real-agent-load.mjs` | 门外真实环境入口：委派/对等团队、群聊定向调度交接链、有界压测。显式运行，不进 CI 也不进门禁 |
+| `real-team-mode.mjs` / `real-group-team.mjs` / `real-group-project.mjs` / `real-agent-load.mjs` | 门外真实环境入口：委派/对等团队、群聊定向调度交接链、主控型多角色协作、有界压测。显式运行，不进 CI 也不进门禁 |
 
 ## 运行
 
@@ -267,7 +267,8 @@ await cli.actionInvoke(
 | 入口 | 判什么 |
 |---|---|
 | `real-team-mode.mjs` | 树形委派与对等协作轮：立约/守约、声誉列、产物格、子会话落盘（每个场景一个子进程，各有一整份整例预算） |
-| `real-group-team.mjs` | 群聊定向调度：用户只 @一人时其余成员不抢答；交接必须落结构化 `mentions`；被点名者回复一次；未被点名的回复不重新唤醒调度方；双方水位覆盖末条 |
+| `real-group-team.mjs` | 群聊定向调度：用户只 @一人时其余成员不抢答；交接必须落结构化 `mentions`；被点名者回复一次；回执回到派活人后链路最终停住；双方水位覆盖末条 |
+| `real-group-project.mjs` | 主控型协作：人把网页开发任务交给主控；主控把设计派给设计师；设计之后实现被派给开发者（主控或设计师转交都算）；两名接手者都发言；房间最终不再增长；三名成员水位覆盖末条 |
 
 模型侧的复读（同一轮里重复发交接）不算框架失败：真实入口只把它记进摘要的 `handoffCount`，
 判据仍然是「框架是否按点名派发、按水位收束」。
