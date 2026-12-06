@@ -551,6 +551,10 @@ pub async fn run_round(
                 .cloned()
                 .unwrap_or_default();
             if !calls.is_empty() {
+                // 群聊里成功发言就是这一轮的对外动作：发送后立即收束，等下一条
+                // 点名或回执再开一轮。否则模型会在同一轮里把“等待对方回复”
+                // 理解成继续催办，真实模型上曾连续四次 @同一成员。
+                let mut sent_chat_message = false;
                 for call in calls {
                     let call_id = call
                         .get("wire_id")
@@ -647,6 +651,13 @@ pub async fn run_round(
                         kind: EVENT_ARTIFACT_ADDED.into(),
                         payload: json!({ "tool": name, "tool_call_id": call_id, "text": text, "success": success }),
                     });
+                    if should_end_after_tool(chat_room_adr.is_some(), name, success) {
+                        sent_chat_message = true;
+                    }
+                }
+                writer.flush().await?;
+                if sent_chat_message {
+                    return Ok(String::new());
                 }
                 continue;
             }
@@ -698,6 +709,31 @@ pub async fn run_round(
         symbio_plugin_api::plugin_warn!("agent", "收束工作消息失败：{error}");
     }
     result
+}
+
+/// 群聊里成功发出一条消息后，本轮不再继续请求模型。
+///
+/// 普通会话没有房间回执，不受这条规则影响；失败的发送要把错误留给模型修正，
+/// 因此也不能提前结束。
+fn should_end_after_tool(is_group_round: bool, tool_name: &str, success: bool) -> bool {
+    is_group_round && success && tool_name == "chat_send"
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::should_end_after_tool;
+
+    #[test]
+    fn successful_group_send_ends_the_turn() {
+        assert!(should_end_after_tool(true, "chat_send", true));
+    }
+
+    #[test]
+    fn failed_send_and_other_tools_continue_the_turn() {
+        assert!(!should_end_after_tool(true, "chat_send", false));
+        assert!(!should_end_after_tool(true, "vdfs_write", true));
+        assert!(!should_end_after_tool(false, "chat_send", true));
+    }
 }
 
 /// 把运行期间到达的新消息变成一条 `message.added` 事实，追加到本轮上下文。

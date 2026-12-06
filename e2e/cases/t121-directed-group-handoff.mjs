@@ -131,6 +131,14 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
     }, { what: '双方水位覆盖交接链最后一条消息', timeoutMs: 10_000 });
 
     const allGroup = await groupRequests();
+    const rawGroupRequests = (await llm.requests())
+      .filter((request) => request.body.messages?.some((m) => m.role === 'system'
+        && String(m.content).includes('你正在参与群聊')));
+    for (const request of rawGroupRequests) {
+      const tools = (request.body.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
+      assert(tools.includes('chat_send'), `群聊工具面必须有 chat_send（实际 ${tools.join(',')}）`);
+      assert(!tools.includes('agent_run'), `群聊工具面不得有 agent_run（实际 ${tools.join(',')}）`);
+    }
     const researcherTurns = allGroup.filter((request) => request.system.includes(`${RESEARCHER}（研究员，你`));
     const writerTurns = allGroup.filter((request) => request.system.includes(`${WRITER}（写手，你`));
     const researcherStarts = researcherTurns.filter((request) => !request.isToolResult);

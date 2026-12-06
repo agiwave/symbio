@@ -700,34 +700,38 @@ impl Plugin for AgentPlugin {
             // 时清单为空，工具照常注册。
             // 注册走 `register_tool` 唯一收口。`risk` 传 `None`——本工具
             // 没有参数级风险覆写，静态缺省档（`meta.effective_risk()`）就是它的风险回答。
-            let agent_run = crate::tools::subagent::AgentRunCapability::new(
-                ctx.get(symbio_plugin_api::WORKDIR),
-                self.agent_id_candidates(&ctx).await,
-                self.parent.clone(),
-            );
-            let agent_run_router = self.parent.clone();
-            let agent_run_facts: symbio_plugin_api::collectors::AsyncFactsOf =
-                Arc::new(move |args: &Value, ctx: &Arc<dyn PluginInvokeRequest>| {
-                    let args = args.clone();
-                    let ctx = ctx.clone();
-                    let agent_run_router = agent_run_router.clone();
-                    Box::pin(async move {
-                        crate::tools::subagent::AgentRunCapability::intent_facts(
-                            &args,
-                            &ctx,
-                            agent_run_router.as_ref(),
-                        )
-                        .await
-                    })
-                });
-            symbio_plugin_api::collectors::register_tool_with_async_facts(
-                &ctx,
-                agent_run.meta(),
-                None,
-                Some(agent_run_facts),
-                agent_run,
-            )
-            .await;
+            // 群聊轮次不提供 agent_run：房间成员之间的交接必须经 chat_send，
+            // 否则同一件工作会在房间和私有子会话里各跑一份，回执与水位都看不见。
+            if ctx.get(super::group::round::CHAT_ROOM_ADR).is_none() {
+                let agent_run = crate::tools::subagent::AgentRunCapability::new(
+                    ctx.get(symbio_plugin_api::WORKDIR),
+                    self.agent_id_candidates(&ctx).await,
+                    self.parent.clone(),
+                );
+                let agent_run_router = self.parent.clone();
+                let agent_run_facts: symbio_plugin_api::collectors::AsyncFactsOf =
+                    Arc::new(move |args: &Value, ctx: &Arc<dyn PluginInvokeRequest>| {
+                        let args = args.clone();
+                        let ctx = ctx.clone();
+                        let agent_run_router = agent_run_router.clone();
+                        Box::pin(async move {
+                            crate::tools::subagent::AgentRunCapability::intent_facts(
+                                &args,
+                                &ctx,
+                                agent_run_router.as_ref(),
+                            )
+                            .await
+                        })
+                    });
+                symbio_plugin_api::collectors::register_tool_with_async_facts(
+                    &ctx,
+                    agent_run.meta(),
+                    None,
+                    Some(agent_run_facts),
+                    agent_run,
+                )
+                .await;
+            }
 
             // 三层文件记忆（智能体 / 工作区 / 会话）归 memory 插件：
             // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_KEY`，
