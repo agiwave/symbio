@@ -275,7 +275,22 @@ impl ChatPlugin {
             .map_err(VdfsError::not_found)?;
         file.room.title = title;
         if let Some(members) = request.members.as_ref() {
-            file.members = self.resolve_members(ctx, members).await?;
+            let previous: HashSet<String> = file
+                .members
+                .iter()
+                .map(|member| member.principal.principal_adr.clone())
+                .collect();
+            let resolved = self.resolve_members(ctx, members).await?;
+            for member in &resolved {
+                let principal_adr = &member.principal.principal_adr;
+                if !previous.contains(principal_adr) {
+                    self.store
+                        .write_watermark(room_id, principal_adr, file.room.last_seq)
+                        .await
+                        .map_err(VdfsError::internal)?;
+                }
+            }
+            file.members = resolved;
         }
         self.store
             .save_room(&file)

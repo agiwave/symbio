@@ -321,12 +321,13 @@ const VOCAB_BASELINE = process.env.VOCAB_BASELINE
 // 2026-12-05（资源地址化收口）：642 → 634，`Principal` 的旧解码中转与 `from_legacy`
 // 读侧形状退役，主体地址单值化后数据面净减；账本只许降，基线随实测收平。
 // core-shape-allow structFields:  动作契约收口（DE-061 §2）：`chat_work_ref` 的 Request/Response 2 格、`chat_watermark_read` 的 Request/Response 2 格、`chat_watermark_write` 的 Request 2 格、`plugin_registry` 由宏生成改为两个显式模块 1 格，共 +7。前 6 格是从 chat 插件私有 `actions.rs` **逐字搬入**的跨插件请求 / 回包形状（字段逐个一致，diff 可核），第 7 格是启停动作各自持有 `Request`；没有新增世界域名 / 端口名 / 事实名，也没有为某个插件开口子。基线钉到实测 641，不留余量。
+// core-shape-allow structFields:  `chat_join::Request`(1: principal_adr) 是 agent 邀请候选入群与 chat 实现共同消费的最小动作载荷；按 DE-061 §2，跨插件动作的请求形状只能有一个 owner，不能复用其他动作的 Request 或在调用方另抄 JSON 类型。该字段与既有成员/水位请求的主体地址同义，不含权限、路径或模型参数。基线钉到实测 642，不留余量。
 const DATA_BASELINE = process.env.CORE_DATA_BASELINE
   ? (() => {
       const [structFields, enumVariants] = process.env.CORE_DATA_BASELINE.split(':').map((n) => Number(n))
       return { structFields, enumVariants }
     })()
-  : { structFields: 641, enumVariants: 249 }
+  : { structFields: 642, enumVariants: 249 }
 
 const CELL_LABEL = {
   traits: '`pub trait` 数（接缝数）',

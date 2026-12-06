@@ -293,7 +293,9 @@ export const SDK_BASELINE = 112
 // chat_watermark_read / chat_watermark_write / classify_decide / classify_parse /
 // compose_wording / hook_fire / model_project_tools），`chat_room` 与 `model_tools` 退役；
 // 类型集合与消费方未变，只是把已有动作各自归位。
-export const CONTRACT_BASELINE = 58
+// 58 → 59（chat.join 跨插件邀请）：agent 的 chat_members 与 chat owner 共用加入动作，
+// 请求只含 principal_adr；按 DE-061 §2 一动作一契约，不把该形状留在调用方私有模块。
+export const CONTRACT_BASELINE = 59
 
 /**
  * 语法导出基线：**只许不涨**（）。
@@ -379,7 +381,7 @@ export const GRAMMAR_BASELINE = 112
 // chat 与 agent 两插件消费。
 // 36 → 45（一动作一模块收口续）：新增 10 个动作模块，退役 `chat_room`；`model_tools`
 // 原先只平铺转出一个类型，不计模块级转发。模块内仍是同一批类型与动作键，消费方未变。
-export const MODULE_REEXPORT_BASELINE = 45
+export const MODULE_REEXPORT_BASELINE = 46
 
 /**
  * 契约层在折叠后的门面源码里的名字（`symbio_platform::contract` → 该分支名）。

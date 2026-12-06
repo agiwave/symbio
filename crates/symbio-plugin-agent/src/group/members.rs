@@ -38,8 +38,7 @@ impl ChatMembersTool {
 
     pub fn meta(&self) -> CapabilityMeta {
         CapabilityMeta {
-            // special-case-allow SC-006: 群聊成员管理的公开协议工具名；身份归注册表，行为由本插件声明
-            name: "chat_members".to_string(),
+            name: "chat_members".to_string(), // special-case-allow SC-006: 群聊成员管理的公开协议工具名；工具身份归注册表，行为由本插件声明
             description: "查看当前群聊成员和可邀请的智能体，或邀请已有智能体入群。\
                 需要新角色时用 create_and_invite：提供 title（名称）、description（一句话职责）、\
                 instructions（角色与工作要求），宿主会创建新智能体并加入当前房间，返回的 \
@@ -75,7 +74,7 @@ impl ChatMembersTool {
                     },
                     {
                         "properties": {"action": {"const": "create_and_invite"}},
-                        "required": ["action", "title", "instructions"]
+                        "required": ["action", "title", "description", "instructions"]
                     }
                 ]
             }),
@@ -194,10 +193,7 @@ impl ChatMembersTool {
             "create_and_invite" => {
                 reject_extra(&args, &["action", "title", "description", "instructions"])?;
                 let title = required_text(&args, "title", MAX_TITLE_CHARS)?;
-                // description 只是成员清单里的一句话摘要；省略时用 title，不因为
-                // 一个可选元数据字段让模型反复重试创建。
-                let description = optional_text(&args, "description", MAX_DESCRIPTION_CHARS)?
-                    .unwrap_or_else(|| title.clone());
+                let description = required_text(&args, "description", MAX_DESCRIPTION_CHARS)?;
                 let instructions = required_text(&args, "instructions", MAX_INSTRUCTIONS_CHARS)?;
                 let creation_key = format!("{title}\0{instructions}");
                 if let Some(existing) = self
@@ -406,63 +402,8 @@ async fn invite(
     Ok(())
 }
 
-use symbio_platform::kernel::plugin::Plugin;
+use symbio_plugin_api::Plugin;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn create_rejects_reserved_fields_and_limits_text() {
-        let args = json!({
-            "action": "create_and_invite",
-            "title": "测试",
-            "description": "职责",
-            "instructions": "完成测试",
-            "workdir": "C:/outside",
-        });
-        assert!(reject_extra(&args, &["action", "title", "description", "instructions"]).is_err());
-        assert!(required_text(&json!({"title": ""}), "title", 80).is_err());
-        assert!(required_text(&json!({"title": "x".repeat(81)}), "title", 80).is_err());
-    }
-
-    #[test]
-    fn invite_requires_a_complete_agent_address() {
-        let args = json!({"principal_adr": "designer"});
-        assert!(required_address(&args).is_err());
-        let args = json!({"principal_adr": "vap://person/local"});
-        assert!(required_address(&args).is_err());
-        let args = json!({"principal_adr": "vap://agent/designer"});
-        assert_eq!(
-            required_address(&args).unwrap(),
-            "vap://agent/designer".to_string()
-        );
-    }
-
-    #[test]
-    fn list_only_offers_agents_not_already_in_the_room_or_self() {
-        let workspace: WorkspaceView = serde_json::from_value(json!({
-            "members": [
-                {"principal": {"principal_adr": "vap://agent/a", "title": "甲"}},
-                {"principal": {"principal_adr": "vap://agent/lead", "title": "主控"}}
-            ],
-            "participants": [
-                {"principal": {"principal_adr": "vap://agent/a", "title": "甲"}},
-                {"principal": {"principal_adr": "vap://agent/b", "title": "乙"}},
-                {"principal": {"principal_adr": "vap://agent/lead", "title": "主控"}},
-                {"principal": {"principal_adr": "vap://person/local", "title": "我"}}
-            ]
-        }))
-        .unwrap();
-        let candidates = invitable_agents(&workspace, Some("vap://agent/lead"));
-        assert_eq!(candidates.len(), 1);
-        assert_eq!(candidates[0]["principal_adr"], "vap://agent/b");
-    }
-
-    #[test]
-    fn description_is_optional_but_instructions_are_not() {
-        assert_eq!(optional_text(&json!({}), "description", 80).unwrap(), None);
-        assert!(optional_text(&json!({"description": 42}), "description", 80).is_err());
-        assert!(required_text(&json!({}), "instructions", 100).is_err());
-    }
-}
+#[path = "members.test.rs"]
+mod tests;

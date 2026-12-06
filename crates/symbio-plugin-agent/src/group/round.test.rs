@@ -1,5 +1,21 @@
 use super::*;
+use crate::group::tool::END_TURN_AFTER_SUCCESS;
 use symbio_plugin_api::chat_node::NodeRole;
+use symbio_plugin_api::{CapabilityMeta, CapabilityRiskLevel};
+
+#[test]
+fn end_round_boundary_is_carried_by_tool_metadata() {
+    let meta = CapabilityMeta {
+        name: "example_round_end".into(),
+        description: String::new(),
+        input_schema: serde_json::json!({}),
+        risk: Some(CapabilityRiskLevel::Low),
+        behaviors: &[END_TURN_AFTER_SUCCESS],
+        ..Default::default()
+    };
+    assert!(meta.declares(END_TURN_AFTER_SUCCESS));
+    assert!(!CapabilityMeta::default().declares(END_TURN_AFTER_SUCCESS));
+}
 
 fn text_node(id: &str, text: &str) -> ChatNode {
     ChatNode {

@@ -716,26 +716,6 @@ pub async fn run_round(
     result
 }
 
-#[cfg(test)]
-mod turn_tests {
-    use super::super::tool::END_TURN_AFTER_SUCCESS;
-    use symbio_plugin_api::{CapabilityMeta, CapabilityRiskLevel};
-
-    #[test]
-    fn end_turn_boundary_is_carried_by_tool_metadata() {
-        let meta = CapabilityMeta {
-            name: "example_turn_end".into(),
-            description: String::new(),
-            input_schema: serde_json::json!({}),
-            risk: Some(CapabilityRiskLevel::Low),
-            behaviors: &[END_TURN_AFTER_SUCCESS],
-            ..Default::default()
-        };
-        assert!(meta.declares(END_TURN_AFTER_SUCCESS));
-        assert!(!CapabilityMeta::default().declares(END_TURN_AFTER_SUCCESS));
-    }
-}
-
 /// 把运行期间到达的新消息变成一条 `message.added` 事实，追加到本轮上下文。
 ///
 /// 用 `message.added` 而不是 `user.message`：前者只追加一条消息，不会重置模型端的

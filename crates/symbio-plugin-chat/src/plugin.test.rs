@@ -1549,6 +1549,74 @@ async fn room_address_write_updates_title_and_members() {
             .collect::<Vec<_>>(),
         [PERSON_LOCAL, AGENT_OPTIONAL]
     );
+    assert_eq!(
+        plugin
+            .store
+            .read_watermark("room", AGENT_OPTIONAL)
+            .await
+            .unwrap(),
+        0
+    );
+
+    // 与 chat.join 相同：写面新增成员从当前末条开始，不回放加入前的广播；
+    // 重复保存成员关系不能把已推进的水位拉回末条。
+    action(&plugin, "room", "send", json!({ "text": "加入后的消息" })).await;
+    plugin
+        .store
+        .write_watermark("room", AGENT_OPTIONAL, 2)
+        .await
+        .unwrap();
+    // 故意高于当前末条，验证重复保存不会把它改回 1。
+    vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        vdfs_write::Request {
+            content: VdfsContent::text(
+                json!({ "title": "改过的房间", "members": [PERSON_LOCAL, AGENT_OPTIONAL] })
+                    .to_string(),
+            ),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        plugin
+            .store
+            .read_watermark("room", AGENT_OPTIONAL)
+            .await
+            .unwrap(),
+        2
+    );
+    action(
+        &plugin,
+        "room",
+        "leave",
+        json!({ "principal_adr": AGENT_OPTIONAL }),
+    )
+    .await;
+    action(&plugin, "room", "send", json!({ "text": "离开期间的消息" })).await;
+    vdfs(
+        &plugin,
+        &vctx(),
+        "room",
+        vdfs_write::Request {
+            content: VdfsContent::text(
+                json!({ "title": "改过的房间", "members": [PERSON_LOCAL, AGENT_OPTIONAL] })
+                    .to_string(),
+            ),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        plugin
+            .store
+            .read_watermark("room", AGENT_OPTIONAL)
+            .await
+            .unwrap(),
+        2
+    );
 
     // 重命名是房间唯一的「改自己」动作（工作区头部就地改名走它）。
     let data = action(&plugin, "room", "update", json!({ "title": "再改一次" })).await;
