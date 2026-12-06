@@ -1,0 +1,171 @@
+import './_selfrun.mjs';
+// T121 群聊定向调度：只 @研究员时写手不启动；研究员显式 @写手完成交接。
+import { spawn } from 'node:child_process';
+import {
+  MockLlm, makeHomedir, cleanupHomedir, cliExe, waitFor, assert, assertEq,
+  defineCase, nextPort, providerConfig, PROVIDER_ID, makeAgentDir, agentAdr, trimAddr,
+} from '../helpers.mjs';
+
+const RESEARCHER = agentAdr('researcher');
+const WRITER = agentAdr('writer');
+
+export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智能体经 mentions 交接', async () => {
+  const llm = await new MockLlm([
+    {
+      id: 'researcher-handoff',
+      matchSystem: 'agent/researcher（研究员，你',
+      match: '只请研究员调查',
+      once: true,
+      toolCalls: [{
+        id: 'researcher-to-writer',
+        name: 'chat_send',
+        arguments: {
+          text: '请写手根据调查结果完成文稿。',
+          mentions: [WRITER],
+        },
+      }],
+    },
+    {
+      id: 'writer-reply',
+      matchSystem: 'agent/writer（写手，你',
+      match: '请写手根据调查结果完成文稿',
+      once: true,
+      toolCalls: [{
+        id: 'writer-final',
+        name: 'chat_send',
+        arguments: { text: '文稿已完成。' },
+      }],
+    },
+    { id: 'rounds-done', afterTool: true, content: '（本轮结束）' },
+  ]).start();
+  const port = nextPort();
+  const hd = makeHomedir({
+    providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
+    pluginConfigs: {
+      sandbox: {},
+      gateway: {
+        inbound_enabled: true,
+        inbound_protocol: 'http',
+        inbound_bind: '127.0.0.1',
+        inbound_port: port,
+        inbound_token: '',
+        inbound_readonly: false,
+      },
+    },
+  });
+  makeAgentDir(hd.homedir, { id: 'researcher', name: '研究员', persona: '负责调查' });
+  makeAgentDir(hd.homedir, { id: 'writer', name: '写手', persona: '负责写作' });
+  const child = spawn(cliExe(), [
+    'serve', '--bind', '127.0.0.1', '--port', String(port), '--homedir', hd.homedir,
+  ], { cwd: hd.workdir, stdio: ['ignore', 'pipe', 'pipe'] });
+  const stderr = [];
+  child.stderr.on('data', (chunk) => stderr.push(chunk.toString()));
+
+  const invoke = async (path, payload, metadata = {}) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/v1/invoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ metadata: { path, ...metadata }, payload }),
+    });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  const dataOf = (response, what) => {
+    assertEq(response.status, 200, `${what}：${JSON.stringify(response.body).slice(0, 500)}`);
+    return response.body?.data;
+  };
+  const action = async (path, key, payload = {}) => dataOf(
+    await invoke(path ? `vdfs/${path}` : 'vdfs', payload, { action: key }), `${key} ${path}`,
+  );
+  const snapshot = (room) => action(room, 'chat.snapshot');
+  let requests = [];
+  const groupRequests = async () => {
+    requests = await llm.requests();
+    return requests
+      .map((request) => {
+        const system = request.body.messages?.find((m) => m.role === 'system')?.content ?? '';
+        const lastUser = [...(request.body.messages ?? [])]
+          .reverse().find((m) => m.role === 'user' && typeof m.content === 'string')?.content ?? '';
+        return {
+          system,
+          lastUser,
+          isToolResult: request.body.messages?.at(-1)?.role === 'tool',
+        };
+      })
+      .filter((request) => request.system.includes('你正在参与群聊'));
+  };
+
+  try {
+    await waitFor(async () => (await invoke('vdfs', {}, { action: 'vdfs.root' })).status === 200, {
+      what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
+    });
+    const root = trimAddr((await action('', 'vdfs.root')).path);
+    const created = await action(`${root}/chat`, 'chat.create', {
+      title: '定向交接', members: [RESEARCHER, WRITER],
+    });
+    const room = trimAddr(created.room_adr);
+    await action(room, 'chat.send', {
+      text: '只请研究员调查，写手先不要回答。',
+      mentions: [RESEARCHER],
+    });
+
+    let current;
+    await waitFor(async () => {
+      current = await snapshot(room);
+      return current.messages.some((message) => message.text === '文稿已完成。');
+    }, { what: '研究员点名写手并由写手完成交接回复', timeoutMs: 10_000 });
+
+    assertEq(current.messages.length, 3, '房间应恰好保留用户、研究员交接、写手回复三条消息');
+    const [userMessage, handoff, reply] = current.messages;
+    assertEq(userMessage.mentions, [RESEARCHER]);
+    assertEq(handoff.principal.principal_adr, RESEARCHER);
+    assertEq(handoff.mentions, [WRITER], '研究员交接必须落结构化 @');
+    assertEq(reply.principal.principal_adr, WRITER);
+    assertEq(reply.text, '文稿已完成。');
+
+    // 等两轮收尾和轮末水位写完，再核对没有额外唤醒。
+    await waitFor(async () => {
+      const watermarks = await Promise.all([RESEARCHER, WRITER].map(async (principal_adr) => (
+        await action(room, 'chat.watermark.read', { principal_adr })
+      ).last_seq));
+      return watermarks.every((seq) => seq >= reply.seq);
+    }, { what: '双方水位覆盖交接链最后一条消息', timeoutMs: 10_000 });
+
+    const allGroup = await groupRequests();
+    const researcherTurns = allGroup.filter((request) => request.system.includes(`${RESEARCHER}（研究员，你`));
+    const writerTurns = allGroup.filter((request) => request.system.includes(`${WRITER}（写手，你`));
+    const researcherStarts = researcherTurns.filter((request) => !request.isToolResult);
+    const writerStarts = writerTurns.filter((request) => !request.isToolResult);
+    assertEq(researcherStarts.length, 1, '研究员只应被用户的 @启动一轮');
+    assertEq(writerStarts.length, 1, '写手只应被研究员的 @交接启动一轮');
+    assertEq(writerTurns.filter((request) => request.lastUser.includes('只请研究员调查')).length, 0,
+      '写手的本次投递不得包含明确 @研究员的用户消息');
+    assertEq(writerStarts.filter((request) => request.lastUser.includes('请写手根据调查结果完成文稿')).length, 1,
+      '写手的首轮输入必须来自 @交接');
+    assertEq(researcherTurns.filter((request) => request.lastUser.includes('文稿已完成')).length, 0,
+      '写手未点名的完成回复不得插入研究员的收尾上下文');
+
+    const watermarks = {};
+    for (const [name, principal_adr] of [['researcher', RESEARCHER], ['writer', WRITER]]) {
+      watermarks[name] = (await action(room, 'chat.watermark.read', { principal_adr })).last_seq;
+      assert(watermarks[name] >= reply.seq, `${name} 水位应覆盖最后房间序号`);
+    }
+    console.log(JSON.stringify({
+      groupModelRequests: allGroup.length,
+      researcherRequests: researcherTurns.length,
+      writerRequests: writerTurns.length,
+      messages: current.messages.map((m) => ({ seq: m.seq, from: m.principal.principal_adr, mentions: m.mentions })),
+      watermarks,
+    }));
+  } catch (error) {
+    const diagnostic = await groupRequests().catch(() => []);
+    const detail = diagnostic.map((request) => ({
+      identities: request.system.match(/- vap:\/\/agent\/[^\n]+/g),
+      lastUser: request.lastUser.slice(0, 500),
+    }));
+    throw new Error(`${error.message}\n--- LLM requests ---\n${JSON.stringify(detail, null, 2)}\n--- CLI stderr ---\n${stderr.join('').slice(-6000)}`);
+  } finally {
+    child.kill();
+    llm.stop();
+    cleanupHomedir(hd);
+  }
+});

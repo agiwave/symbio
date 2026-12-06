@@ -39,11 +39,12 @@
  * 真实模型一轮可达分钟级（含推理与嵌套子会话），等待上限放宽到 600s/场景。
  * 失败时保留现场 homedir 并打印路径（WAL / 转写都在里面，可事后取证）。
  */
-import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   makeHomedir,
+  makeAgentDir,
   dialogFaceOff,
   cleanupHomedir,
   nextPort,
@@ -117,28 +118,6 @@ async function requireServer(cfg) {
     refuse(`服务 ${base} 未加载模型 ${cfg.model}（可用: ${ids.join(', ') || '（空）'}）`);
   }
   console.error(`[real] provider ${cfg.id} → ${base} · 模型 ${cfg.model} ✓`);
-}
-
-/** 真实 provider 版的智能体目录：与 `makeAgentDir` 同形，模型沿会话继承根 provider。 */
-function makeRealAgentDir(homedir, { id, name }) {
-  const dir = join(homedir, 'agent', id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'agent.json'),
-    JSON.stringify(
-      {
-        id,
-        name,
-        description: `${name} 的测试定义`,
-        instructions: '',
-        enabled: true,
-        auto_reply: true,
-      },
-      null,
-      2,
-    ),
-  );
-  return dir;
 }
 
 /** 读一份事实源 WAL 的行（末行未落全则丢弃——崩溃语义「已落盘的才算」）。 */
@@ -218,7 +197,7 @@ for (const a of [
   { id: 'researcher', name: '研究员' },
   { id: 'peer-b', name: '对等体' },
 ]) {
-  makeRealAgentDir(hd.homedir, a);
+  makeAgentDir(hd.homedir, a);
 }
 
 let api = null;

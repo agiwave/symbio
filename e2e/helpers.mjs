@@ -1212,11 +1212,16 @@ export function makeAgentDir(homedir, { id, name = id, persona = '' }) {
     JSON.stringify(
       {
         id,
-        name,
-        description: `${name} 的测试定义`,
-        instructions: persona,
-        enabled: true,
-        auto_reply: true,
+        messages: [],
+        created_at: 0,
+        updated_at: 0,
+        metadata: {
+          title: name,
+          description: `${name} 的测试定义`,
+          instructions: persona,
+          enabled: true,
+          auto_reply: true,
+        },
       },
       null,
       2,
