@@ -16,10 +16,11 @@ use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginIn
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
 
 use symbio_plugin_api::PLUGIN_ID_AGENT;
-use symbio_plugin_api::{action_call, payload_as};
+use symbio_plugin_api::{action_call, payload_as, PluginInvokeRequestExt};
 use tokio::sync::{mpsc, Mutex};
 
 pub(crate) mod chat_protocol;
+pub(crate) mod members;
 pub(crate) mod round;
 pub(crate) mod tool;
 
@@ -67,6 +68,8 @@ pub(crate) struct GroupAgent {
     pub instructions: String,
     pub enabled: bool,
     pub auto_reply: bool,
+    /// 会话自己的工作目录；创建新成员时沿用，而不是读取调度请求的共享上下文。
+    pub workdir: Option<String>,
 }
 
 impl GroupAgent {
@@ -109,6 +112,12 @@ impl GroupAgent {
                 .get("auto_reply")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            workdir: meta
+                .get("workdir")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
         })
     }
 }
@@ -636,7 +645,10 @@ impl AgentPlugin {
                 .await
                 .retain(|_, task| !task.is_finished());
             let plugin = self.clone();
-            let ctx = ctx.clone();
+            let ctx = ctx.fork();
+            if let Some(workdir) = &agent.workdir {
+                ctx.set(symbio_plugin_api::WORKDIR, workdir.clone());
+            }
             let room_adr = room_adr.to_string();
             let task_key = key.clone();
             let task = tokio::spawn(async move {
@@ -1114,7 +1126,10 @@ fn build_prompt(
          如果人把一件多步任务交给你负责（例如“你来安排”“你盯着完成”），把自己当负责人：先拆成几步，\
          按顺序一次派一件事给最合适的成员，收到回执再派下一步；卡住或需要决策时告诉人，不要自己重复同一件事。\
          被点名接活时，这一轮就是把这件事做完：直接在工作目录里动手（写文件、跑命令），做完用 chat_send 汇报；\
-         群聊里的交接只走 chat_send 的 mentions——不要在群里用 agent_run 另起一份同样的活，那样结果不在房间里，也没人收到回执。\
+         群聊里的交接只走 chat_send 的 mentions——不要另起私有子会话复制同样的活，那样结果不在房间里，也没人收到回执。\
+         缺少合适成员时，先调用 chat_members 的 list 查看可邀请的智能体；需要已有成员就 invite，\
+         需要新角色就 create_and_invite 并写清 title、description、instructions。拿到完整 agent_adr 后再用 chat_send 点名派活；\
+         不要重复创建职责相同的成员，也不要凭空编造成员地址。\
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \
          本轮的历史与回复只属于本房间，不要把其它房间的上下文混进来。\n\n\

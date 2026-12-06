@@ -14,6 +14,7 @@ fn agent(instructions: &str) -> GroupAgent {
         instructions: instructions.into(),
         enabled: true,
         auto_reply: true,
+        workdir: None,
     }
 }
 

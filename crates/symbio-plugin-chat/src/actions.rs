@@ -15,8 +15,8 @@ pub use symbio_plugin_api::chat_send::{
 };
 /// 房间地址上的改名动作。
 pub const UPDATE: &str = "chat.update";
-/// 房间地址上的加入动作。
-pub const JOIN: &str = "chat.join";
+/// 房间地址上的加入动作（跨插件契约：agent 可邀请已发现的参与方）。
+pub use symbio_plugin_api::chat_join::{Request as JoinRequest, ACTION_KEY as JOIN};
 /// 房间地址上的退出动作。
 pub const LEAVE: &str = "chat.leave";
 /// 房间地址上的成员进度动作（跨插件契约）。
@@ -64,11 +64,6 @@ pub struct UpdateResponse {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct JoinRequest {
-    pub principal_adr: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LeaveRequest {
     pub principal_adr: String,
 }
@@ -83,5 +78,4 @@ macro_rules! local_action {
 
 local_action!(CreateRequest, CREATE);
 local_action!(UpdateRequest, UPDATE);
-local_action!(JoinRequest, JOIN);
 local_action!(LeaveRequest, LEAVE);

@@ -468,6 +468,11 @@ pub async fn run_round(
         .iter()
         .map(|tool| (tool.name.clone(), tool.name.clone()))
         .collect();
+    let end_turn_tools: std::collections::HashSet<String> = tools
+        .iter()
+        .filter(|tool| tool.declares(super::tool::END_TURN_AFTER_SUCCESS))
+        .map(|tool| tool.name.clone())
+        .collect();
     let holder = format!("agent:{scope}:{agent_id}:{round_seq}");
     let _authority = PortExecContext::bind_authority(&holder, principal_adr);
     let writer = Arc::new(WorkWriter::new(sink, member_adr.into(), progress.clone()));
@@ -554,7 +559,7 @@ pub async fn run_round(
                 // 群聊里成功发言就是这一轮的对外动作：发送后立即收束，等下一条
                 // 点名或回执再开一轮。否则模型会在同一轮里把“等待对方回复”
                 // 理解成继续催办，真实模型上曾连续四次 @同一成员。
-                let mut sent_chat_message = false;
+                let mut end_turn = false;
                 for call in calls {
                     let call_id = call
                         .get("wire_id")
@@ -651,12 +656,12 @@ pub async fn run_round(
                         kind: EVENT_ARTIFACT_ADDED.into(),
                         payload: json!({ "tool": name, "tool_call_id": call_id, "text": text, "success": success }),
                     });
-                    if should_end_after_tool(chat_room_adr.is_some(), name, success) {
-                        sent_chat_message = true;
+                    if success && end_turn_tools.contains(name) {
+                        end_turn = true;
                     }
                 }
                 writer.flush().await?;
-                if sent_chat_message {
+                if end_turn {
                     return Ok(String::new());
                 }
                 continue;
@@ -711,28 +716,23 @@ pub async fn run_round(
     result
 }
 
-/// 群聊里成功发出一条消息后，本轮不再继续请求模型。
-///
-/// 普通会话没有房间回执，不受这条规则影响；失败的发送要把错误留给模型修正，
-/// 因此也不能提前结束。
-fn should_end_after_tool(is_group_round: bool, tool_name: &str, success: bool) -> bool {
-    is_group_round && success && tool_name == "chat_send"
-}
-
 #[cfg(test)]
 mod turn_tests {
-    use super::should_end_after_tool;
+    use super::super::tool::END_TURN_AFTER_SUCCESS;
+    use symbio_plugin_api::{CapabilityMeta, CapabilityRiskLevel};
 
     #[test]
-    fn successful_group_send_ends_the_turn() {
-        assert!(should_end_after_tool(true, "chat_send", true));
-    }
-
-    #[test]
-    fn failed_send_and_other_tools_continue_the_turn() {
-        assert!(!should_end_after_tool(true, "chat_send", false));
-        assert!(!should_end_after_tool(true, "vdfs_write", true));
-        assert!(!should_end_after_tool(false, "chat_send", true));
+    fn end_turn_boundary_is_carried_by_tool_metadata() {
+        let meta = CapabilityMeta {
+            name: "example_turn_end".into(),
+            description: String::new(),
+            input_schema: serde_json::json!({}),
+            risk: Some(CapabilityRiskLevel::Low),
+            behaviors: &[END_TURN_AFTER_SUCCESS],
+            ..Default::default()
+        };
+        assert!(meta.declares(END_TURN_AFTER_SUCCESS));
+        assert!(!CapabilityMeta::default().declares(END_TURN_AFTER_SUCCESS));
     }
 }
 

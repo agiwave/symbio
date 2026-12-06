@@ -672,6 +672,9 @@ impl Plugin for AgentPlugin {
             let tool = super::group::tool::ChatSendTool::new(Arc::downgrade(&self));
             let meta = tool.meta();
             symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool)).await;
+            let members = super::group::members::ChatMembersTool::new(Arc::downgrade(&self));
+            let meta = members.meta();
+            symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(members)).await;
         }
         // 选项收集：会话作为选项宿主贡献「自有选项」（工作目录 / 风险等级 /
         // 运行模式）。与其它插件同构——命中 available_options 时才注册，

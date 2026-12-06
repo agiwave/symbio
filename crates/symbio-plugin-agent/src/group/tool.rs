@@ -20,6 +20,11 @@ use symbio_plugin_api::{
     PortInput, PortOutcome,
 };
 
+/// 工具自声明：成功后结束当前群聊轮次，等待下一条点名或回执。
+///
+/// 这是 agent 群聊轮次读取的内部行为名，不是模型协议里的工具名。
+pub const END_TURN_AFTER_SUCCESS: &str = "end_turn_after_success";
+
 pub struct ChatSendTool {
     plugin: Weak<AgentPlugin>,
 }
@@ -67,6 +72,7 @@ impl ChatSendTool {
             category: Some(CapabilityCategory::Chat),
             // 发言是普通会话行为；默认 Medium 会让每次自动回复都停在审批闸门前。
             risk: Some(CapabilityRiskLevel::Low),
+            behaviors: &[END_TURN_AFTER_SUCCESS],
             ..Default::default()
         }
     }

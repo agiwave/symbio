@@ -686,6 +686,8 @@ impl ChatPlugin {
         join: bool,
     ) -> VdfsResult<()> {
         require_principal_adr(principal_adr)?;
+        // handle_actions 已在 chat.join / chat.send 共用的房间锁内调用本方法，
+        // 因此成员关系、初始水位和消息序号相对彼此原子推进。
         let mut file = self
             .store
             .load_room(room_id)
