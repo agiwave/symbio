@@ -760,6 +760,38 @@ async fn progress_round_trips_and_rejects_non_members() {
 }
 
 #[tokio::test]
+async fn watermark_only_moves_forward() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(AGENT_AUTO, true, false))],
+    )
+    .await;
+
+    plugin
+        .store
+        .write_watermark("room", AGENT_AUTO, 7)
+        .await
+        .unwrap();
+    plugin
+        .store
+        .write_watermark("room", AGENT_AUTO, 4)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        plugin
+            .store
+            .read_watermark("room", AGENT_AUTO)
+            .await
+            .unwrap(),
+        7
+    );
+}
+
+#[tokio::test]
 async fn stale_working_progress_projects_as_interrupted() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);

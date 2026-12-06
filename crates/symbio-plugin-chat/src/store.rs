@@ -341,6 +341,9 @@ impl Store {
         principal_adr: &str,
         last_seq: u64,
     ) -> Result<(), String> {
+        // 同一成员的跳过扫描与轮末完成可能先后到达；水位表示「已处理到哪里」，
+        // 只能前进，不能让较慢的旧扫描把较新的完成位置写回去。
+        let last_seq = last_seq.max(self.read_watermark(room_key, principal_adr).await?);
         self.write_json(
             &self.watermark_path(room_key, principal_adr),
             &serde_json::json!({ "last_seq": last_seq }),
