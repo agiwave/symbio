@@ -163,8 +163,7 @@ impl ChatSendTool {
             }),
             &ctx,
         )
-        .await
-        .map_err(|error| PluginError::InternalError(error.to_string()))?;
+        .await?;
         let reply = payload_as::<super::chat_protocol::SendResponse>(response)
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
         Ok(json!({ "seq": reply.seq, "id": reply.id }))

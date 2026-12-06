@@ -545,6 +545,46 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
 }
 
 #[tokio::test]
+async fn send_rejects_an_immediate_exact_duplicate_from_the_same_member() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_AUTO, true, false),
+        ],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    let created = action(&plugin, "", "create", json!({})).await;
+    let room_adr = created["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
+
+    let first = action(&plugin, id, "send", json!({ "text": "同一句" })).await;
+    assert_eq!(first["seq"], 1);
+
+    // 紧邻的完全重复（模型重复调用 / 通道重试 / 界面双击）：显式拒绝，不落第二条。
+    let error = send_error(&plugin, id, json!({ "text": "同一句" })).await;
+    assert!(error.contains("完全相同"), "{error}");
+    assert_eq!(plugin.store.list_messages(id).await.unwrap().len(), 1);
+
+    // 换成另一个成员说同一句不是重复：判据是「同发送者」。
+    let other = action(
+        &plugin,
+        id,
+        "send",
+        json!({ "text": "同一句", "principal_adr": AGENT_AUTO }),
+    )
+    .await;
+    assert_eq!(other["seq"], 2);
+
+    // 中间有了别人的消息，同一句可以再发：判据只看紧邻的上一条。
+    let again = action(&plugin, id, "send", json!({ "text": "同一句" })).await;
+    assert_eq!(again["seq"], 3);
+}
+
+#[tokio::test]
 async fn create_room_selects_auto_join_and_requested_members() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {

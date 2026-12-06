@@ -160,6 +160,32 @@ fn running_context_excludes_messages_addressed_to_other_agents() {
 }
 
 #[test]
+fn trailing_agent_chain_counts_only_uninterrupted_agent_speech() {
+    let human = || message("m1", 1, USER, "用户", "干活");
+    let from_a = || message("m2", 2, ASSISTANT, "助手", "交给写手");
+    let from_b = || message("m3", 3, WRITER, "写手", "收到");
+
+    assert_eq!(
+        trailing_agent_chain(&[human()]),
+        0,
+        "人之后一条 agent 都没有"
+    );
+    assert_eq!(trailing_agent_chain(&[human(), from_a(), from_b()]), 2);
+    assert_eq!(
+        trailing_agent_chain(&[human(), from_a(), from_b(), human()]),
+        0,
+        "人一开口，连续计数归零"
+    );
+    assert_eq!(
+        trailing_agent_chain(&[from_a(), from_b(), human(), from_b()]),
+        1,
+        "只看末尾连续段"
+    );
+    // 封顶常量是行为面的一部分：改它必须同时改真实入口的判定与说明。
+    assert_eq!(MAX_AGENT_CHAIN, 6);
+}
+
+#[test]
 fn prompt_explains_two_person_versus_group_rooms() {
     let user = message("m1", 1, USER, "用户", "大家好");
     let system = build_prompt(&agent("你是助手"), "room-1", &snapshot(vec![user]), 0);

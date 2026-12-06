@@ -363,13 +363,14 @@ impl ChatPlugin {
             .quote
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
+        // 消息集合只读一次：引用目标校验与「完全重复」判定共用同一份快照。
+        let existing = self
+            .store
+            .list_messages(room_id)
+            .await
+            .map_err(VdfsError::internal)?;
         if let Some(quote) = &quote {
-            let messages = self
-                .store
-                .list_messages(room_id)
-                .await
-                .map_err(VdfsError::internal)?;
-            if !messages.iter().any(|message| &message.id == quote) {
+            if !existing.iter().any(|message| &message.id == quote) {
                 return Err(VdfsError::invalid(format!("引用的目标消息不存在：{quote}")));
             }
         }
@@ -390,6 +391,22 @@ impl ChatPlugin {
             .find(|member| member.principal.principal_adr == principal_adr)
             .ok_or_else(|| forbidden("发送方不是房间成员"))?
             .clone();
+        // 完全重复的消息不该在房间里长成两条：模型的重复调用、通道重试、界面双击
+        // 都走同一条发送动作。判据只看**紧邻的上一条**（同发送者 / 同正文 / 同引用 /
+        // 同点名），不是「历史里出现过」——中间插了别的消息后再说同样的话仍然允许。
+        // 拒绝是显式的：调用方（模型 / 通道 / 界面）会拿到一条错误，而不是一条
+        // 悄悄没写进去的成功回执。
+        if let Some(last) = existing.last() {
+            if last.principal.principal_adr == member.principal.principal_adr
+                && last.text == text
+                && last.quote == quote
+                && last.mentions == mentions
+            {
+                return Err(VdfsError::invalid(
+                    "与你在本房间的上一条消息完全相同，未重复发送",
+                ));
+            }
+        }
         file.members
             .retain(|member| member.principal.principal_adr != principal_adr);
         file.members.insert(0, member.clone());

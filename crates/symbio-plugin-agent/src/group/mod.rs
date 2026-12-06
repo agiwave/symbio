@@ -202,6 +202,23 @@ impl round::IncomingMessages for GroupInbox {
 /// 结构化点名是调度边界：点名了谁就由谁处理，其他成员不抢答。智能体之间没有
 /// 点名的发言只留在房间历史里，避免一句普通回复再次唤醒所有智能体；人或其他
 /// 非 agent 参与方的无点名消息仍按 `auto_reply` 决定是否作为广播处理。
+/// 智能体之间连续发言的封顶条数。
+///
+/// 群聊里 agent→agent 的「收到 / 确认」没有天然终点：真实模型上实测过研究员与写手
+/// 互相 @ 确认十几轮。判据是**最后一条人（非 agent）发言之后，房间里最多再有这么多
+/// 条 agent 发言**；到达上限后 agent 的点名不再唤醒成员（水位照旧推进），只为被点名
+/// 的成员写一条可见进展，等人接手——人再发一条就重新开始计数。
+const MAX_AGENT_CHAIN: usize = 6;
+
+/// 房间末尾**连续**的 agent 发言数（人或其他通道一开口就归零）。
+fn trailing_agent_chain(messages: &[RoomMessage]) -> usize {
+    messages
+        .iter()
+        .rev()
+        .take_while(|message| crate::identity::is_agent_adr(&message.principal.principal_adr))
+        .count()
+}
+
 fn should_deliver(message: &RoomMessage, self_id: &str, auto_reply: bool) -> bool {
     let author = message.principal.principal_adr.as_str();
     if author == self_id {
@@ -358,6 +375,9 @@ impl AgentPlugin {
             .last()
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
+        // 接力封顶：最后一条人发言之后 agent 已经说了够多，就不再为 agent 的点名
+        // 唤醒下一个成员（见 [`MAX_AGENT_CHAIN`]）。人的消息不受影响。
+        let chain_closed = trailing_agent_chain(&snapshot.messages) >= MAX_AGENT_CHAIN;
         let store = self
             .convergence
             .get_store()
@@ -394,6 +414,8 @@ impl AgentPlugin {
                 .read_watermark(&router, ctx, room_adr, &member_adr)
                 .await;
             let key = (room_adr.to_string(), member_adr.clone());
+            // 被 agent 点名、但因接力封顶而没有派发的那条消息（用于写可见说明）。
+            let mut blocked_mention = None;
             let advance_without_round = {
                 let mut states = self.group.states.lock().await;
                 let state = states.entry(key.clone()).or_insert(RoomAgentState {
@@ -405,6 +427,8 @@ impl AgentPlugin {
                 let deliverable = snapshot.messages.iter().any(|message| {
                     message.seq > unseen_from
                         && should_deliver(message, &member_adr, agent.auto_reply)
+                        && !(chain_closed
+                            && crate::identity::is_agent_adr(&message.principal.principal_adr))
                 });
                 if state.running {
                     continue;
@@ -414,6 +438,18 @@ impl AgentPlugin {
                     starts.push((key, agent, snapshot.clone(), unseen_from));
                     continue;
                 }
+                if chain_closed {
+                    blocked_mention = snapshot
+                        .messages
+                        .iter()
+                        .find(|message| {
+                            message.seq > unseen_from
+                                && message.principal.principal_adr != member_adr
+                                && crate::identity::is_agent_adr(&message.principal.principal_adr)
+                                && message.mentions.iter().any(|adr| adr == &member_adr)
+                        })
+                        .map(|message| message.seq);
+                }
                 // 没有该成员要处理的新消息：这些房间发言仍已「看过」。水位必须落盘，
                 // 否则进程恢复或下一次通知会把同一条旧消息重新判成未读。
                 latest > unseen_from
@@ -421,10 +457,10 @@ impl AgentPlugin {
             if !advance_without_round {
                 continue;
             }
-            match self
+            let written = self
                 .write_watermark(&router, ctx, room_adr, &member_adr, latest)
-                .await
-            {
+                .await;
+            match &written {
                 Ok(()) => {
                     let mut states = self.group.states.lock().await;
                     if let Some(state) = states.get_mut(&key) {
@@ -438,6 +474,26 @@ impl AgentPlugin {
                         "agent",
                         "写入跳过消息的群聊水位失败（{room_adr} / {member_adr}）：{error}"
                     );
+                }
+            }
+            // 接力封顶吃掉一条点名时必须可见：否则用户只看到两条 agent 客气地
+            // 互相回不完，而不知道是哪一步断了。
+            if written.is_ok() {
+                if let Some(seq) = blocked_mention {
+                    let detail = work_ref(&router, ctx, room_adr, &member_adr)
+                        .await
+                        .unwrap_or_default();
+                    self.report_progress(
+                        ctx,
+                        room_adr,
+                        &member_adr,
+                        "error",
+                        &format!(
+                            "智能体之间的接力已达上限（{MAX_AGENT_CHAIN} 条），seq={seq} 的点名没有派发；请人接手或再发一条消息。"
+                        ),
+                        &detail,
+                    )
+                    .await;
                 }
             }
         }
@@ -944,6 +1000,8 @@ fn build_prompt(
          多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
 \
          需要别人协助或交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址，不要只在正文写 @名字；任务完成后简短说明结果；
+\
+         收到结果就结束本轮：不要为了确认、致谢或复述再用 mentions 点名对方——智能体之间连续发言有上限，超过后点名不再派发（只给被点名者写一条说明）。
 \
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \
