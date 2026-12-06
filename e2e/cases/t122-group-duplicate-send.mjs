@@ -1,5 +1,6 @@
 import './_selfrun.mjs';
 // T122 群聊重复发言：同一轮里模型重复发送完全相同的消息，只落一条，第二次以显式错误回灌。
+// 判据是「自己最近发过的消息」而不是「紧邻的上一条」：真实模型会隔着几条把同一段再发一次。
 import { spawn } from 'node:child_process';
 import {
   MockLlm, makeHomedir, cleanupHomedir, cliExe, waitFor, assert, assertEq,
@@ -8,7 +9,7 @@ import {
 
 const ASSISTANT = agentAdr('assistant');
 
-export default defineCase('T122 群聊重复发言：完全相同的紧邻消息只落一条并显式拒绝', async () => {
+export default defineCase('T122 群聊重复发言：同一成员重复的消息只落一条并显式拒绝', async () => {
   const llm = await new MockLlm([
     {
       id: 'first-send',
@@ -83,7 +84,7 @@ export default defineCase('T122 群聊重复发言：完全相同的紧邻消息
     await waitFor(async () => {
       const requests = await llm.requests();
       return requests.some((request) => (request.body.messages ?? []).some(
-        (message) => message.role === 'tool' && String(message.content).includes('完全相同'),
+        (message) => message.role === 'tool' && String(message.content).includes('重复'),
       ));
     }, { what: '重复发送以显式错误回灌给模型', timeoutMs: 10_000 });
 
@@ -92,7 +93,7 @@ export default defineCase('T122 群聊重复发言：完全相同的紧邻消息
       (message) => message.principal.principal_adr === ASSISTANT,
     );
     assertEq(snapshot.messages.length, 2, '房间应只有用户消息与一条助手回复');
-    assertEq(assistantMessages.length, 1, '完全相同的紧邻消息不得落成第二条');
+    assertEq(assistantMessages.length, 1, '同一成员重复的消息不得落成第二条');
     assertEq(assistantMessages[0].text, '同一句回复');
 
     const requests = await llm.requests();
@@ -100,8 +101,8 @@ export default defineCase('T122 群聊重复发言：完全相同的紧邻消息
       .flatMap((request) => request.body.messages ?? [])
       .filter((message) => message.role === 'tool')
       .map((message) => String(message.content))
-      .filter((content) => content.includes('完全相同'));
-    assert(rejection.length >= 1, '模型必须看到「完全相同，未重复发送」的显式错误');
+      .filter((content) => content.includes('重复'));
+    assert(rejection.length >= 1, '模型必须看到「重复，未重复发送」的显式错误');
 
     console.log(JSON.stringify({
       messages: snapshot.messages.map((message) => ({

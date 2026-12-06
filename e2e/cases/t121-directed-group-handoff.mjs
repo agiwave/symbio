@@ -135,22 +135,28 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
     const writerTurns = allGroup.filter((request) => request.system.includes(`${WRITER}（写手，你`));
     const researcherStarts = researcherTurns.filter((request) => !request.isToolResult);
     const writerStarts = writerTurns.filter((request) => !request.isToolResult);
-    assertEq(researcherStarts.length, 1, '研究员只应被用户的 @启动一轮');
+    // 研究员的第二轮不是「被再次点名」：写手做完后没有点名任何人，它的第一条发言
+    // 作为「派活回执」回到派活人（框架算的），派活人据此验收。
+    assertEq(researcherStarts.length, 2, '研究员应被启动两轮：用户的 @ + 写手的回执');
     assertEq(writerStarts.length, 1, '写手只应被研究员的 @交接启动一轮');
     assertEq(writerTurns.filter((request) => request.lastUser.includes('只请研究员调查')).length, 0,
       '写手的本次投递不得包含明确 @研究员的用户消息');
     assertEq(writerStarts.filter((request) => request.lastUser.includes('请写手根据调查结果完成文稿')).length, 1,
       '写手的首轮输入必须来自 @交接');
-    assertEq(researcherTurns.filter((request) => request.lastUser.includes('文稿已完成')).length, 0,
-      '写手未点名的完成回复不得插入研究员的收尾上下文');
+    const handback = researcherStarts.filter((request) => request.lastUser.includes('文稿已完成'));
+    assertEq(handback.length, 1, '写手未点名的完成回复应作为派活回执送到研究员');
+    assert(handback[0].lastUser.includes('（派活回执）'), '回执必须在投递里标出来源');
 
     const watermarks = {};
     for (const [name, principal_adr] of [['researcher', RESEARCHER], ['writer', WRITER]]) {
       watermarks[name] = (await action(room, 'chat.watermark.read', { principal_adr })).last_seq;
       assert(watermarks[name] >= reply.seq, `${name} 水位应覆盖最后房间序号`);
     }
+    // 回执只叫醒派活人一次，之后不再有新消息：房间仍恰好三条。
+    assertEq((await snapshot(room)).messages.length, 3, '回执不得引出新的房间发言');
     console.log(JSON.stringify({
       groupModelRequests: allGroup.length,
+      handbacks: handback.length,
       researcherRequests: researcherTurns.length,
       writerRequests: writerTurns.length,
       messages: current.messages.map((m) => ({ seq: m.seq, from: m.principal.principal_adr, mentions: m.mentions })),

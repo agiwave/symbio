@@ -37,7 +37,9 @@ impl ChatSendTool {
                 用 mentions 指定要 @ 的成员主体地址（引用消息与 @ 成员是两个不同的概念）。\
                 点名决定哪个成员会被唤醒：只 @ 接手工作的智能体；智能体之间未点名的消息不会触发新轮次，\
                 交接时必须填写 mentions，不要只在正文写 @名字。\
-                一轮可以多次调用发送多条消息，也可以主动发言；没有要说的就不要调用。"
+                一轮可以多次调用发送多条消息，也可以主动发言；没有要说的就不要调用。\
+                不要发「收到 / 确认」这类没有新信息的话：回执到了就进入下一步或收尾；\
+                同一条人消息之后智能体连续发言有上限，到了上限发送会被拒绝。"
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -150,6 +152,17 @@ impl ChatSendTool {
                 ))
             }
         };
+        // 同一条人消息之后，房间里智能体连续发言有硬上限：到顶就拒绝发送并说明
+        // 为什么，而不是让两个成员在**同一轮**里把「确认/收到」来回刷下去。
+        let left = super::agent_speech_budget_left(&router, &ctx, &room_adr)
+            .await
+            .map_err(PluginError::InternalError)?;
+        if left == 0 {
+            return Err(PluginError::ValidationError(
+                "房间里智能体已经连续发了多条消息、人还没开口：这一轮请结束，等人回一句再继续。"
+                    .to_string(),
+            ));
+        }
         let response = super::chat_protocol::call(
             &router,
             &room_adr,

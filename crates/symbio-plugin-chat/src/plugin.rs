@@ -50,6 +50,8 @@ const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_IMAGES_TOTAL_BYTES: usize = 24 * 1024 * 1024;
 /// 一条消息最多 @ 多少位成员。
 const MAX_MENTIONS: usize = 20;
+/// 去重只看自己最近几条消息：模型的复读通常紧邻，也会隔着几句话说回原话。
+const DEDUPE_RECENT_SELF_MESSAGES: usize = 8;
 /// 群聊气泡：挂载点与房间列表共用同一份自报图标。
 const ICON_CHAT: &str = r#"<path d="M22 11.5a9.4 9.4 0 0 1-10.2 9.3 10 10 0 0 1-3.8-.7L2 22l2.3-6.6A9.4 9.4 0 0 1 12.5 2.4a9.4 9.4 0 0 1 9.5 9.1z"/><path d="M8 11.5h.01M12 11.5h.01M16 11.5h.01"/>"#;
 /// 房间内「消息」区段的自报图标（后端即图标 owner）。
@@ -391,21 +393,27 @@ impl ChatPlugin {
             .find(|member| member.principal.principal_adr == principal_adr)
             .ok_or_else(|| forbidden("发送方不是房间成员"))?
             .clone();
+        // 自己点名自己没有意义：发送方已经是这条消息的作者，把名字留在 mentions 里
+        // 只会把它伪装成「一次派活」。真实模型上见过接手者把收到的点名原样回指
+        // 自己（于是结果既没回流给派活人，也没被当成完成）。这里直接去掉。
+        mentions.retain(|mention| *mention != member.principal.principal_adr);
         // 完全重复的消息不该在房间里长成两条：模型的重复调用、通道重试、界面双击
-        // 都走同一条发送动作。判据只看**紧邻的上一条**（同发送者 / 同正文 / 同引用 /
-        // 同点名），不是「历史里出现过」——中间插了别的消息后再说同样的话仍然允许。
-        // 拒绝是显式的：调用方（模型 / 通道 / 界面）会拿到一条错误，而不是一条
-        // 悄悄没写进去的成功回执。
-        if let Some(last) = existing.last() {
-            if last.principal.principal_adr == member.principal.principal_adr
-                && last.text == text
-                && last.quote == quote
-                && last.mentions == mentions
-            {
-                return Err(VdfsError::invalid(
-                    "与你在本房间的上一条消息完全相同，未重复发送",
-                ));
-            }
+        // 都走同一条发送动作。判据是自己最近发出的那几条（同正文 / 同引用 / 同点名）：
+        // 紧邻的复读最常见；真实模型上还见过隔着几条消息把同一段派活再发一遍
+        // （接手者插了几句话，紧邻判定就失效了）。拒绝是显式的：调用方（模型 /
+        // 通道 / 界面）会拿到一条错误，而不是一条悄悄没写进去的成功回执。
+        if existing
+            .iter()
+            .filter(|message| message.principal.principal_adr == member.principal.principal_adr)
+            .rev()
+            .take(DEDUPE_RECENT_SELF_MESSAGES)
+            .any(|message| {
+                message.text == text && message.quote == quote && message.mentions == mentions
+            })
+        {
+            return Err(VdfsError::invalid(
+                "与你在这个房间里最近发过的消息重复，未重复发送",
+            ));
         }
         file.members
             .retain(|member| member.principal.principal_adr != principal_adr);

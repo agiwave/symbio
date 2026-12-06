@@ -112,34 +112,78 @@ fn already_handled_messages_become_history() {
 fn delivery_decision_uses_structured_mentions_and_author_type() {
     let mut mentioned = message("m1", 1, USER, "用户", "请研究员处理");
     mentioned.mentions = vec![ASSISTANT.into()];
-    assert!(should_deliver(&mentioned, ASSISTANT, false));
-    assert!(!should_deliver(&mentioned, OTHER, true));
+    let one = vec![mentioned];
+    assert!(should_deliver(&one, 0, ASSISTANT, false));
+    assert!(!should_deliver(&one, 0, OTHER, true));
 
     let mut both = message("m2", 2, USER, "用户", "两位一起看");
     both.mentions = vec![ASSISTANT.into(), OTHER.into()];
-    assert!(should_deliver(&both, ASSISTANT, false));
-    assert!(should_deliver(&both, OTHER, false));
+    let two = vec![both];
+    assert!(should_deliver(&two, 0, ASSISTANT, false));
+    assert!(should_deliver(&two, 0, OTHER, false));
 
-    let agent_broadcast = message("m3", 3, OTHER, "另一智能体", "我补充一句");
-    assert!(!should_deliver(&agent_broadcast, ASSISTANT, true));
-    assert!(!should_deliver(&agent_broadcast, ASSISTANT, false));
+    let agent_broadcast = vec![message("m3", 3, OTHER, "另一智能体", "我补充一句")];
+    assert!(!should_deliver(&agent_broadcast, 0, ASSISTANT, true));
+    assert!(!should_deliver(&agent_broadcast, 0, ASSISTANT, false));
 
-    let person_broadcast = message("m4", 4, USER, "用户", "大家看看");
-    assert!(should_deliver(&person_broadcast, ASSISTANT, true));
-    assert!(!should_deliver(&person_broadcast, ASSISTANT, false));
+    let person_broadcast = vec![message("m4", 4, USER, "用户", "大家看看")];
+    assert!(should_deliver(&person_broadcast, 0, ASSISTANT, true));
+    assert!(!should_deliver(&person_broadcast, 0, ASSISTANT, false));
 
-    let own = message("m5", 5, ASSISTANT, "助手", "我自己的发言");
-    assert!(!should_deliver(&own, ASSISTANT, true));
+    let own = vec![message("m5", 5, ASSISTANT, "助手", "我自己的发言")];
+    assert!(!should_deliver(&own, 0, ASSISTANT, true));
 
-    let other_channel = message(
+    let other_channel = vec![message(
         "m6",
         6,
         symbio_platform::vap_addr!("telegram/123"),
         "Telegram",
         "收到",
+    )];
+    assert!(should_deliver(&other_channel, 0, ASSISTANT, true));
+    assert!(!should_deliver(&other_channel, 0, ASSISTANT, false));
+}
+
+#[test]
+fn handback_returns_each_dispatch_result_to_the_dispatcher_once() {
+    // 主控把活派给写手：写手做完直接说一句（不点名），这句话作为回执送回主控。
+    let mut dispatch = message("m2", 2, ASSISTANT, "主控", "写手，把结论写成一句话");
+    dispatch.mentions = vec![WRITER.into()];
+    let report = message("m3", 3, WRITER, "写手", "写好了：两侧同时向中间夹");
+    let room = vec![
+        message("m1", 1, USER, "用户", "整理一句结论"),
+        dispatch,
+        report,
+    ];
+
+    assert_eq!(
+        handback_dispatcher(&room, 2),
+        Some(ASSISTANT),
+        "第一条发言回给派活人"
     );
-    assert!(should_deliver(&other_channel, ASSISTANT, true));
-    assert!(!should_deliver(&other_channel, ASSISTANT, false));
+    assert!(should_deliver(&room, 2, ASSISTANT, true));
+    // 回执不是广播：其他智能体不会因此被叫醒。
+    assert!(!should_deliver(&room, 2, OTHER, true));
+
+    // 只回一次：派活后的后续发言不再回到派活人（否则一句「收到」就能锁进互相确认）。
+    let follow_up = message("m4", 4, WRITER, "写手", "另外补一句");
+    let mut room = room;
+    room.push(follow_up);
+    assert_eq!(handback_dispatcher(&room, 3), None);
+    assert!(!should_deliver(&room, 3, ASSISTANT, true));
+}
+
+#[test]
+fn handback_ignores_dispatch_that_came_from_a_person() {
+    // 人自己点名的活，做完就留在房间里，不需要再回给某个人。
+    let mut from_user = message("m1", 1, USER, "用户", "写手，写一句");
+    from_user.mentions = vec![WRITER.into()];
+    let report = message("m2", 2, WRITER, "写手", "写好了");
+    let room = vec![from_user, report];
+
+    assert_eq!(handback_dispatcher(&room, 1), None);
+    assert!(!should_deliver(&room, 1, ASSISTANT, true));
+    assert!(!should_deliver(&room, 1, USER, true), "人不因回执被唤醒");
 }
 
 #[test]
@@ -150,9 +194,10 @@ fn running_context_excludes_messages_addressed_to_other_agents() {
     let mut for_me = message("m3", 3, USER, "用户", "你继续");
     for_me.mentions = vec![ASSISTANT.into()];
 
-    let fresh = [&for_other, &agent_note, &for_me]
-        .into_iter()
-        .filter(|message| should_deliver(message, ASSISTANT, true))
+    let room = vec![for_other, agent_note, for_me];
+    let fresh = (0..room.len())
+        .filter(|index| should_deliver(&room, *index, ASSISTANT, true))
+        .map(|index| &room[index])
         .collect::<Vec<_>>();
 
     assert_eq!(fresh.len(), 1);
@@ -160,29 +205,65 @@ fn running_context_excludes_messages_addressed_to_other_agents() {
 }
 
 #[test]
-fn trailing_agent_chain_counts_only_uninterrupted_agent_speech() {
+fn dispatch_cap_counts_only_agent_dispatches() {
     let human = || message("m1", 1, USER, "用户", "干活");
-    let from_a = || message("m2", 2, ASSISTANT, "助手", "交给写手");
-    let from_b = || message("m3", 3, WRITER, "写手", "收到");
+    let dispatch = || {
+        let mut dispatched = message("m2", 2, ASSISTANT, "助手", "交给写手");
+        dispatched.mentions = vec![WRITER.into()];
+        dispatched
+    };
+    let report = || message("m3", 3, WRITER, "写手", "做完了");
 
     assert_eq!(
-        trailing_agent_chain(&[human()]),
+        agent_dispatches_since_human(&[human()]),
         0,
-        "人之后一条 agent 都没有"
+        "人之后一次派活都没有"
     );
-    assert_eq!(trailing_agent_chain(&[human(), from_a(), from_b()]), 2);
+    // 回执不消耗预算：一次派活 + 一次回执算一次派活。
     assert_eq!(
-        trailing_agent_chain(&[human(), from_a(), from_b(), human()]),
+        agent_dispatches_since_human(&[human(), dispatch(), report()]),
+        1
+    );
+    assert_eq!(
+        agent_dispatches_since_human(&[human(), dispatch(), report(), human()]),
         0,
         "人一开口，连续计数归零"
     );
     assert_eq!(
-        trailing_agent_chain(&[from_a(), from_b(), human(), from_b()]),
+        agent_dispatches_since_human(&[dispatch(), human(), dispatch()]),
         1,
         "只看末尾连续段"
     );
     // 封顶常量是行为面的一部分：改它必须同时改真实入口的判定与说明。
-    assert_eq!(MAX_AGENT_CHAIN, 6);
+    // 8 次要装得下 设计→开发→测试 三步再加返工。
+    assert_eq!(MAX_AGENT_DISPATCHES, 8);
+}
+
+#[test]
+fn speech_budget_counts_every_agent_message_after_a_human() {
+    let human = || message("m1", 1, USER, "用户", "干活");
+    let dispatch = || {
+        let mut dispatched = message("m2", 2, ASSISTANT, "助手", "交给写手");
+        dispatched.mentions = vec![WRITER.into()];
+        dispatched
+    };
+    let report = || message("m3", 3, WRITER, "写手", "做完了");
+    let ack = || message("m4", 4, ASSISTANT, "助手", "收到");
+
+    assert_eq!(agent_speech_since_human(&[human()]), 0);
+    // 派活、回执、确认都算连续发言：硬闸看的是房间尾部的 agent 连续段。
+    assert_eq!(
+        agent_speech_since_human(&[human(), dispatch(), report(), ack()]),
+        3
+    );
+    assert_eq!(
+        agent_speech_since_human(&[human(), dispatch(), report(), human()]),
+        0,
+        "人一开口，计数归零"
+    );
+    // 上限要装得下 设计→开发→测试 三步的派活与回执，又不能大到任由模型刷屏。
+    // 16 > 8：回执与汇报不消耗派活预算，所以发言上限必须更高（关系见 README）。
+    assert_eq!(MAX_AGENT_SPEECH_PER_TURN, 16);
 }
 
 #[test]
@@ -200,7 +281,7 @@ fn running_round_receives_new_messages_as_appendable_context() {
     ping.mentions = vec![ASSISTANT.into()];
     let other = message("m5", 5, OTHER, "另一个智能体", "我也补充一句");
 
-    let text = format_incoming(&[&ping, &other], ASSISTANT);
+    let text = format_incoming(&[(&ping, false), (&other, false)], ASSISTANT);
 
     assert!(text.contains("又来了 2 条新消息"));
     assert!(text.contains(&format!("[m4] 用户（{USER}）（点名了你）：顺便看下这个")));

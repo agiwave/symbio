@@ -182,11 +182,19 @@ impl round::IncomingMessages for GroupInbox {
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
         let mut cursor = self.cursor.lock().await;
-        let fresh: Vec<&RoomMessage> = snapshot
+        let fresh: Vec<(&RoomMessage, bool)> = snapshot
             .messages
             .iter()
-            .filter(|message| {
-                message.seq > *cursor && should_deliver(message, &self.self_id, self.auto_reply)
+            .enumerate()
+            .filter(|(index, message)| {
+                message.seq > *cursor
+                    && should_deliver(&snapshot.messages, *index, &self.self_id, self.auto_reply)
+            })
+            .map(|(index, message)| {
+                (
+                    message,
+                    handback_dispatcher(&snapshot.messages, index) == Some(self.self_id.as_str()),
+                )
             })
             .collect();
         *cursor = (*cursor).max(latest);
@@ -197,21 +205,30 @@ impl round::IncomingMessages for GroupInbox {
     }
 }
 
-/// 一条房间消息是否应进入某个 agent 成员的新轮次或运行中上下文。
+/// 同一条人发言之后，智能体之间最多还能派几次活。
 ///
-/// 结构化点名是调度边界：点名了谁就由谁处理，其他成员不抢答。智能体之间没有
-/// 点名的发言只留在房间历史里，避免一句普通回复再次唤醒所有智能体；人或其他
-/// 非 agent 参与方的无点名消息仍按 `auto_reply` 决定是否作为广播处理。
-/// 智能体之间连续发言的封顶条数。
+/// 群聊里 agent→agent 的往返没有天然终点：真实模型上实测过研究员与写手互相 @
+/// 确认十几轮。判据是**最后一条人（非 agent）发言之后，智能体发出的带点名发言数**
+/// ——回执（无点名的发言）不消耗预算，因为它一定来自某一次派活。到达上限后 agent
+/// 的新派活不再唤醒成员（水位照旧推进），只为被点名的成员写一条可见进展，等人
+/// 接手——人再发一条就重新开始计数。
 ///
-/// 群聊里 agent→agent 的「收到 / 确认」没有天然终点：真实模型上实测过研究员与写手
-/// 互相 @ 确认十几轮。判据是**最后一条人（非 agent）发言之后，房间里最多再有这么多
-/// 条 agent 发言**；到达上限后 agent 的点名不再唤醒成员（水位照旧推进），只为被点名
-/// 的成员写一条可见进展，等人接手——人再发一条就重新开始计数。
-const MAX_AGENT_CHAIN: usize = 6;
+/// 上限按「一次人发言能撑起多少步工作」定：主控把需求拆给 设计 → 开发 → 测试 是
+/// 3 次派活，留一次返工的余量，取 8。
+const MAX_AGENT_DISPATCHES: usize = 8;
 
-/// 房间末尾**连续**的 agent 发言数（人或其他通道一开口就归零）。
-fn trailing_agent_chain(messages: &[RoomMessage]) -> usize {
+/// 同一条人发言之后，房间里智能体最多还能说多少条（派活 + 回执 + 汇报）。
+///
+/// 调度侧的派活封顶只管「要不要唤醒新成员」，管不住成员在**同一轮里**连续
+/// `chat_send`：真实模型上，两个成员把「确认已交付」在一轮内来回说到三十几条，
+/// 房间看上去像卡住了。这是发送侧的硬闸：到了上限 `chat_send` 直接返回校验错误，
+/// 模型据此收尾，用户也不用刷一屏「收到」。人再发一句即重新计数。
+///
+/// 16 条对应的是一次人发言里完成「设计 → 开发 → 测试」再加一两轮返工与汇报的余量。
+const MAX_AGENT_SPEECH_PER_TURN: usize = 16;
+
+/// 房间末尾连续的智能体发言数（人或其他通道一开口就归零）。
+fn agent_speech_since_human(messages: &[RoomMessage]) -> usize {
     messages
         .iter()
         .rev()
@@ -219,7 +236,40 @@ fn trailing_agent_chain(messages: &[RoomMessage]) -> usize {
         .count()
 }
 
-fn should_deliver(message: &RoomMessage, self_id: &str, auto_reply: bool) -> bool {
+/// 房间末尾**连续**的 agent 派活数（人或其他通道一开口就归零）。
+fn agent_dispatches_since_human(messages: &[RoomMessage]) -> usize {
+    messages
+        .iter()
+        .rev()
+        .take_while(|message| crate::identity::is_agent_adr(&message.principal.principal_adr))
+        .filter(|message| !message.mentions.is_empty())
+        .count()
+}
+
+/// 一条房间消息是否应进入某个 agent 成员的新轮次或运行中上下文。
+///
+/// 结构化点名是调度边界：点名了谁就由谁处理，其他成员不抢答。智能体之间没有
+/// 点名的发言不会广播，但会**回到派活人**（见 [`handback_dispatcher`]）；人或其他
+/// 非 agent 参与方的无点名消息仍按 `auto_reply` 决定是否作为广播处理。
+/// 这一轮是否由一次点名派活发起（点名落在本次未读区间里）。
+fn was_dispatched(agent: &GroupAgent, snapshot: &RoomSnapshot, unseen_from: u64) -> bool {
+    let self_id = member_adr(&agent.id);
+    snapshot.messages.iter().any(|message| {
+        message.seq > unseen_from
+            && message.principal.principal_adr != self_id
+            && message.mentions.iter().any(|adr| adr == &self_id)
+    })
+}
+
+/// 一次「派活」：智能体点名叫了人（回执与人的消息都不是派活）。
+fn is_agent_dispatch(message: &RoomMessage) -> bool {
+    crate::identity::is_agent_adr(&message.principal.principal_adr) && !message.mentions.is_empty()
+}
+
+fn should_deliver(messages: &[RoomMessage], index: usize, self_id: &str, auto_reply: bool) -> bool {
+    let Some(message) = messages.get(index) else {
+        return false;
+    };
     let author = message.principal.principal_adr.as_str();
     if author == self_id {
         return false;
@@ -227,35 +277,51 @@ fn should_deliver(message: &RoomMessage, self_id: &str, auto_reply: bool) -> boo
     if !message.mentions.is_empty() {
         return message.mentions.iter().any(|adr| adr == self_id);
     }
-    !crate::identity::is_agent_adr(author) && auto_reply
+    if crate::identity::is_agent_adr(author) {
+        return handback_dispatcher(messages, index) == Some(self_id);
+    }
+    auto_reply
+}
+
+/// 「派活回执」的收件人：智能体接手一条点名自己的派活后，**第一条**无点名发言
+/// 回到派活人，就像同事做完事直接交代一声。
+///
+/// 为什么要框架兜这一层：真实模型上，接手者常常做完就结束（不点名任何人），于是
+/// 派活的主控永远等不到结果，只能靠模型自己记得回点——而回点又和「不要互相确认」
+/// 打架，最后的失败现场是十八轮 `@` 来 `@` 去。回执由框架算出，模型只要把活做完
+/// 正常说一句就有结果送到派活人那里。
+///
+/// 只回一次：派活之后作者的第一条发言才算回执，后续发言不再回到派活人（否则
+/// 一句「收到」就能把两个人锁进互相确认）。
+fn handback_dispatcher(messages: &[RoomMessage], index: usize) -> Option<&str> {
+    let author = &messages.get(index)?.principal.principal_adr;
+    if !crate::identity::is_agent_adr(author) || !messages.get(index)?.mentions.is_empty() {
+        return None;
+    }
+    let dispatched_at = messages[..index]
+        .iter()
+        .rposition(|message| message.mentions.iter().any(|adr| adr == author))?;
+    let dispatcher = messages[dispatched_at].principal.principal_adr.as_str();
+    if !crate::identity::is_agent_adr(dispatcher) || dispatcher == author {
+        return None;
+    }
+    let spoke_first_since = messages[dispatched_at + 1..index]
+        .iter()
+        .any(|message| &message.principal.principal_adr == author);
+    if spoke_first_since {
+        return None;
+    }
+    Some(dispatcher)
 }
 
 /// 把运行期间到达的消息写成模型能直接读的一段上下文。
-fn format_incoming(messages: &[&RoomMessage], self_id: &str) -> String {
+fn format_incoming(messages: &[(&RoomMessage, bool)], self_id: &str) -> String {
     let mut lines = vec![format!(
         "你在处理这一轮时，群聊里又来了 {} 条新消息：",
         messages.len()
     )];
-    for message in messages {
-        let text: String = message.text.chars().take(4000).collect();
-        let mut marks = Vec::new();
-        if let Some(quote) = &message.quote {
-            marks.push(format!("引用 {quote}"));
-        }
-        if message.mentions.iter().any(|id| id == self_id) {
-            marks.push("点名了你".into());
-        } else if !message.mentions.is_empty() {
-            marks.push(format!("@ {}", message.mentions.join("、")));
-        }
-        let marks = if marks.is_empty() {
-            String::new()
-        } else {
-            format!("（{}）", marks.join("；"))
-        };
-        lines.push(format!(
-            "[{}] {}（{}）{}：{}",
-            message.id, message.principal.title, message.principal.principal_adr, marks, text
-        ));
+    for (message, handback) in messages {
+        lines.push(message_line(message, self_id, *handback));
     }
     lines.push(
         "这些消息紧接在你当前的工作之后；需要回应就继续调用 chat_send，不需要就结束本轮。".into(),
@@ -375,9 +441,9 @@ impl AgentPlugin {
             .last()
             .map(|message| message.seq)
             .unwrap_or(snapshot.room.last_seq);
-        // 接力封顶：最后一条人发言之后 agent 已经说了够多，就不再为 agent 的点名
-        // 唤醒下一个成员（见 [`MAX_AGENT_CHAIN`]）。人的消息不受影响。
-        let chain_closed = trailing_agent_chain(&snapshot.messages) >= MAX_AGENT_CHAIN;
+        // 派活封顶：最后一条人发言之后 agent 已经派够了活，就不再为新的点名
+        // 唤醒下一个成员（见 [`MAX_AGENT_DISPATCHES`]）。人的消息与回执不受影响。
+        let chain_closed = agent_dispatches_since_human(&snapshot.messages) >= MAX_AGENT_DISPATCHES;
         let store = self
             .convergence
             .get_store()
@@ -424,12 +490,20 @@ impl AgentPlugin {
                 });
                 state.watermark = state.watermark.max(persisted);
                 let unseen_from = state.watermark;
-                let deliverable = snapshot.messages.iter().any(|message| {
-                    message.seq > unseen_from
-                        && should_deliver(message, &member_adr, agent.auto_reply)
-                        && !(chain_closed
-                            && crate::identity::is_agent_adr(&message.principal.principal_adr))
-                });
+                let deliverable = snapshot
+                    .messages
+                    .iter()
+                    .enumerate()
+                    .any(|(index, message)| {
+                        message.seq > unseen_from
+                            && should_deliver(
+                                &snapshot.messages,
+                                index,
+                                &member_adr,
+                                agent.auto_reply,
+                            )
+                            && !(chain_closed && is_agent_dispatch(message))
+                    });
                 if state.running {
                     continue;
                 }
@@ -445,7 +519,7 @@ impl AgentPlugin {
                         .find(|message| {
                             message.seq > unseen_from
                                 && message.principal.principal_adr != member_adr
-                                && crate::identity::is_agent_adr(&message.principal.principal_adr)
+                                && is_agent_dispatch(message)
                                 && message.mentions.iter().any(|adr| adr == &member_adr)
                         })
                         .map(|message| message.seq);
@@ -489,7 +563,7 @@ impl AgentPlugin {
                         &member_adr,
                         "error",
                         &format!(
-                            "智能体之间的接力已达上限（{MAX_AGENT_CHAIN} 条），seq={seq} 的点名没有派发；请人接手或再发一条消息。"
+                            "智能体之间的派活已达上限（同一条消息后 {MAX_AGENT_DISPATCHES} 次），seq={seq} 的点名没有派发；请人接手或再发一条消息。"
                         ),
                         &detail,
                     )
@@ -713,20 +787,16 @@ impl AgentPlugin {
             let detail_ref = detail_ref.clone();
             tokio::spawn(async move {
                 while let Some(update) = progress_rx.recv().await {
-                    let text = if update.status == "failed" || update.status == "aborted" {
-                        update.text.clone()
-                    } else {
-                        "正在处理".to_string()
+                    // 轮次内部的进展状态是节点状态（`streaming` / `completed` / …），
+                    // 成员进度只认 working / idle / error。不归一化的话，调度方看到的
+                    // 永远是空的——「正在处理」只在 `working` 上显示，而轮次几乎全部
+                    // 时间在报 `streaming`。
+                    let (status, text) = match update.status.as_str() {
+                        "failed" | "aborted" => ("error", update.text.clone()),
+                        _ => ("working", "正在处理".to_string()),
                     };
                     plugin
-                        .report_progress(
-                            &ctx,
-                            &room_adr,
-                            &member_adr,
-                            &update.status,
-                            &text,
-                            &detail_ref,
-                        )
+                        .report_progress(&ctx, &room_adr, &member_adr, status, &text, &detail_ref)
                         .await;
                 }
             })
@@ -741,9 +811,33 @@ impl AgentPlugin {
                 let replied = room_last_seq(&router, ctx, room_adr)
                     .await
                     .is_some_and(|seq| seq > snapshot.room.last_seq);
-                let text = if replied { "已回复" } else { "本轮结束" };
-                self.report_progress(ctx, room_adr, &member_adr, "idle", text, &detail_ref)
+                if replied {
+                    self.report_progress(ctx, room_adr, &member_adr, "idle", "已回复", &detail_ref)
+                        .await;
+                } else if was_dispatched(agent, snapshot, unseen_from) {
+                    // 被点了名却没交东西：调度方看不见「它跑完了但什么也没说」才是最糟的
+                    // ——真实模型上出现过程序员只发了内部思考、没调用 chat_send 就结轮，
+                    // 主控只能一直等。写成一条可见的失败，调度方可以再派一次或换人。
+                    self.report_progress(
+                        ctx,
+                        room_adr,
+                        &member_adr,
+                        "error",
+                        "被点名后没有在房间里说任何话就结束了本轮（没有调用 chat_send）；可以再派一次或换人。",
+                        &detail_ref,
+                    )
                     .await;
+                } else {
+                    self.report_progress(
+                        ctx,
+                        room_adr,
+                        &member_adr,
+                        "idle",
+                        "本轮结束",
+                        &detail_ref,
+                    )
+                    .await;
+                }
             }
             Err(error) => {
                 self.report_progress(ctx, room_adr, &member_adr, "error", &error, &detail_ref)
@@ -890,6 +984,16 @@ impl AgentPlugin {
     }
 }
 
+/// `chat_send` 发送前的硬闸：人开口之前，房间里智能体连续发言已经够多就不再接受。
+pub(crate) async fn agent_speech_budget_left(
+    router: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    room_adr: &str,
+) -> Result<usize, String> {
+    let snapshot = read_room(router, ctx, room_adr).await?;
+    Ok(MAX_AGENT_SPEECH_PER_TURN.saturating_sub(agent_speech_since_human(&snapshot.messages)))
+}
+
 async fn work_ref(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -923,11 +1027,12 @@ fn build_prompt(
     let self_id = member_adr(&agent.id);
     let mut history = Vec::new();
     let mut history_bytes = 0usize;
-    for message in snapshot.messages.iter().rev() {
+    for (index, message) in snapshot.messages.iter().enumerate().rev() {
         if message.seq > unseen_from && message.principal.principal_adr != self_id {
             continue;
         }
-        let line = message_line(message, &self_id);
+        let handback = handback_dispatcher(&snapshot.messages, index) == Some(self_id.as_str());
+        let line = message_line(message, &self_id, handback);
         history_bytes += line.len();
         if history_bytes > 16 * 1024 && !history.is_empty() {
             break;
@@ -999,10 +1104,17 @@ fn build_prompt(
 \
          多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
 \
-         需要别人协助或交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址，不要只在正文写 @名字；任务完成后简短说明结果；
-\
-         收到结果就结束本轮：不要为了确认、致谢或复述再用 mentions 点名对方——智能体之间连续发言有上限，超过后点名不再派发（只给被点名者写一条说明）。
-\
+                  需要别人协助或交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址，不要只在正文写 @名字；任务完成后简短说明结果；\
+         交接是有去有回的：接手者做完后的第一条发言会作为「回执」自动送到派活人那里，所以接手者直接说结果就行，不用回点派活人；\
+         派活人收到回执后直接进入下一步或收尾；活全部完成、没有新任务时给一句总结就结束本轮，不要再点名——\
+         不要发「收到」「已确认」「请确认完成」这类没有新内容的话，也不要要求对方回执确认：\
+         真实模型上两个成员就是这样把「确认已交付」来回刷到十几条。\
+         智能体之间的派活有上限（同一条消息之后最多 8 次），超过后点名不再派发（只给被点名者写一条说明）；\
+         连续发言也有上限（同一条消息之后最多 16 条），到顶后 chat_send 会被拒绝。\
+         如果人把一件多步任务交给你负责（例如“你来安排”“你盯着完成”），把自己当负责人：先拆成几步，\
+         按顺序一次派一件事给最合适的成员，收到回执再派下一步；卡住或需要决策时告诉人，不要自己重复同一件事。\
+         被点名接活时，这一轮就是把这件事做完：直接在工作目录里动手（写文件、跑命令），做完用 chat_send 汇报；\
+         群聊里的交接只走 chat_send 的 mentions——不要在群里用 agent_run 另起一份同样的活，那样结果不在房间里，也没人收到回执。\
          同一个智能体可能同时参与多个群聊：每个群聊的消息分成独立轮次送达，
 \
          本轮的历史与回复只属于本房间，不要把其它房间的上下文混进来。\n\n\
@@ -1028,11 +1140,14 @@ fn build_delivery(
     let self_id = member_adr(&agent.id);
     let mut delivered = Vec::new();
     let mut delivered_bytes = 0usize;
-    for message in snapshot.messages.iter().rev() {
-        if message.seq <= unseen_from || !should_deliver(message, &self_id, agent.auto_reply) {
+    for (index, message) in snapshot.messages.iter().enumerate().rev() {
+        if message.seq <= unseen_from
+            || !should_deliver(&snapshot.messages, index, &self_id, agent.auto_reply)
+        {
             continue;
         }
-        let line = message_line(message, &self_id);
+        let handback = handback_dispatcher(&snapshot.messages, index) == Some(self_id.as_str());
+        let line = message_line(message, &self_id, handback);
         delivered_bytes += line.len();
         if delivered_bytes > 32 * 1024 && !delivered.is_empty() {
             break;
@@ -1052,6 +1167,8 @@ fn build_delivery(
 \
          如果你同时还在其它群聊，那些房间的消息会各自单独送达，不在本条里；本轮回复只发到本房间。\
          需要另一个智能体接手时，用 chat_send 的 mentions 点名它的完整主体地址；没有点名的智能体消息不会唤醒它。\
+         带「派活回执」的是你派出去的活的结果：接手者做完直接说一句就会回到你这里，不用让它回点你；\
+         验收后继续派下一步或直接收尾，不要再为了确认、致谢去点它。\
          不需要回复就直接结束本轮——不要输出 [NO_REPLY] 之类的占位符，也不要复述工具调用过程。",
         title = snapshot.room.title,
         room_adr = room_adr,
@@ -1059,11 +1176,14 @@ fn build_delivery(
     )
 }
 
-fn message_line(message: &RoomMessage, self_id: &str) -> String {
+fn message_line(message: &RoomMessage, self_id: &str, handback: bool) -> String {
     let text: String = message.text.chars().take(4000).collect();
     let mut marks = Vec::new();
     if let Some(quote) = &message.quote {
         marks.push(format!("引用 {quote}"));
+    }
+    if handback {
+        marks.push("派活回执".into());
     }
     if message.mentions.iter().any(|id| id == self_id) {
         marks.push("点名了你".into());

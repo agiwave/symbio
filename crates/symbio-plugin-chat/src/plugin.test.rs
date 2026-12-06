@@ -545,7 +545,7 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
 }
 
 #[tokio::test]
-async fn send_rejects_an_immediate_exact_duplicate_from_the_same_member() {
+async fn send_rejects_recent_duplicates_from_the_same_member() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {
         participants: vec![
@@ -566,7 +566,7 @@ async fn send_rejects_an_immediate_exact_duplicate_from_the_same_member() {
 
     // 紧邻的完全重复（模型重复调用 / 通道重试 / 界面双击）：显式拒绝，不落第二条。
     let error = send_error(&plugin, id, json!({ "text": "同一句" })).await;
-    assert!(error.contains("完全相同"), "{error}");
+    assert!(error.contains("重复"), "{error}");
     assert_eq!(plugin.store.list_messages(id).await.unwrap().len(), 1);
 
     // 换成另一个成员说同一句不是重复：判据是「同发送者」。
@@ -579,9 +579,71 @@ async fn send_rejects_an_immediate_exact_duplicate_from_the_same_member() {
     .await;
     assert_eq!(other["seq"], 2);
 
-    // 中间有了别人的消息，同一句可以再发：判据只看紧邻的上一条。
-    let again = action(&plugin, id, "send", json!({ "text": "同一句" })).await;
-    assert_eq!(again["seq"], 3);
+    // 中间夹了别人的消息也算复读：真实模型上见过隔着几条把同一段派活又发一遍。
+    let error = send_error(&plugin, id, json!({ "text": "同一句" })).await;
+    assert!(error.contains("重复"), "{error}");
+    assert_eq!(plugin.store.list_messages(id).await.unwrap().len(), 2);
+
+    // 换了内容的发言正常放行。
+    let next = action(&plugin, id, "send", json!({ "text": "换一句" })).await;
+    assert_eq!(next["seq"], 3);
+}
+
+#[tokio::test]
+async fn send_strips_a_members_mention_of_itself() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_AUTO, true, false),
+        ],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    let created = action(&plugin, "", "create", json!({})).await;
+    let room_adr = created["room_adr"].as_str().unwrap();
+    let id = room_adr.rsplit('/').next().unwrap();
+
+    // 自己点名自己没有意义，还会把它伪装成一次派活（真实模型上见过接手者这么干）。
+    let sent = action(
+        &plugin,
+        id,
+        "send",
+        json!({ "text": "结果如下", "principal_adr": AGENT_AUTO, "mentions": [AGENT_AUTO] }),
+    )
+    .await;
+    let message = plugin
+        .store
+        .list_messages(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|message| message.id == sent["id"].as_str().unwrap())
+        .unwrap();
+    assert!(message.mentions.is_empty(), "{:?}", message.mentions);
+    // 点别人不受影响。
+    let sent = action(
+        &plugin,
+        id,
+        "send",
+        json!({
+            "text": "请看结果",
+            "principal_adr": AGENT_AUTO,
+            "mentions": [AGENT_AUTO, PERSON_LOCAL]
+        }),
+    )
+    .await;
+    let message = plugin
+        .store
+        .list_messages(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|message| message.id == sent["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(message.mentions, vec![PERSON_LOCAL.to_string()]);
 }
 
 #[tokio::test]
