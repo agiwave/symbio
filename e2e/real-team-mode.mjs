@@ -11,7 +11,8 @@
  * ## 用法
  *
  * ```bash
- * node e2e/real-team-mode.mjs
+ * node e2e/real-team-mode.mjs                 # 两个场景：各自一个子进程（各自一份整例预算）
+ * node e2e/real-team-mode.mjs --scenario=a    # 只跑一个场景（调试时用）
  * ```
  *
  * provider 默认取仓内 `.symbio/model/LMStudio/provider.json`（指向 127.0.0.1:1234 的
@@ -39,6 +40,7 @@
  * 真实模型一轮可达分钟级（含推理与嵌套子会话），等待上限放宽到 600s/场景。
  * 失败时保留现场 homedir 并打印路径（WAL / 转写都在里面，可事后取证）。
  */
+import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -174,6 +176,42 @@ function repOf(stats, principal) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+//
+// **场景边界 = 进程边界**。helpers 的整例预算是从本进程启动起算的 120s
+// （`HARD_MAX_MS`）；两个场景同进程串行时，第二个场景只剩第一个用剩的时间。
+// 真实模型一轮可达分钟级，场景 A 用掉约 50s 之后，场景 B 会在自己的收尾前被整例上限
+// 掐断（实测：B 在 67s 处被掐，现场里对等体的工具调用刚发出去）。
+// 这里按场景拆成独立子进程，每个场景各有一整份预算——不调大、也不绕过那个上限。
+
+/** `--scenario=a|b`；不给时本进程只做驱动，逐个场景起子进程。 */
+const SCENARIO = process.argv
+  .slice(2)
+  .map((arg) => (arg.startsWith('--scenario=') ? arg.slice('--scenario='.length) : null))
+  .find((value) => value !== null) ?? null;
+
+if (SCENARIO !== null && SCENARIO !== 'a' && SCENARIO !== 'b') {
+  console.error(`✖ 未知场景：${SCENARIO}（只认 a / b）`);
+  process.exit(2);
+}
+
+if (SCENARIO === null) {
+  // 驱动：逐个场景起进程并汇总退出码；失败不吞（任一场景失败 ⇒ 整体非 0）。
+  let failed = 0;
+  for (const id of ['a', 'b']) {
+    console.error(`[real] 场景 ${id.toUpperCase()}：独立进程（整例预算各自一份）…`);
+    const code = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url), `--scenario=${id}`], {
+        stdio: 'inherit',
+      });
+      child.on('close', (code) => resolve(code ?? 1));
+    });
+    if (code !== 0) {
+      failed = code;
+      break;
+    }
+  }
+  process.exit(failed);
+}
 
 const cfg = loadRealProvider();
 await requireServer(cfg);
@@ -211,6 +249,7 @@ try {
   });
   await api.waitGatewayReady(20_000, ' real-team');
 
+  if (SCENARIO === 'a') {
   // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子会话）────────────
   console.error('[real] 场景 A：主会话经 agent_run 委派 researcher …');
   await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
@@ -239,6 +278,11 @@ try {
   assert(mainJoined.includes('subagent_agent_adr'), '主会话工具结果应带回 [subagent_agent_adr]');
   console.error(`[real] 场景 A ✓（子会话 ${kidsA[0]}，声誉 kept=${repA.kept}）`);
 
+  console.log('\n══ 团队模式真实环境验证（LMStudio）══');
+  console.log(`  provider: ${cfg.id} → ${cfg.api_base} · 模型 ${cfg.model}`);
+  console.log(`  场景 A 树形委派: ✓ 主会话立约/守约，子会话 ${kidsA[0]} 落盘`);
+  console.log('  判定出口: 退出码 / agent/stats（声誉列 + invariants）/ 事实源 WAL / 转写');
+  } else {
   // ── 场景 B：对等协作轮（peer-b 窄行主体，收件箱 + 来源主体）──────────────────
   console.error('[real] 场景 B：对等主体 peer-b 经收件箱跑一轮真实委托 …');
   await createAgent(api, PEER_SID, {
@@ -274,9 +318,9 @@ try {
 
   console.log('\n══ 团队模式真实环境验证（LMStudio）══');
   console.log(`  provider: ${cfg.id} → ${cfg.api_base} · 模型 ${cfg.model}`);
-  console.log(`  场景 A 树形委派: ✓ 主会话立约/守约，子会话 ${kidsA[0]} 落盘`);
   console.log(`  场景 B 对等协作: ✓ 对等主体产物收束，声誉 offered=1 kept=1 broken=0`);
   console.log('  判定出口: 退出码 / agent/stats（声誉列 + invariants）/ 事实源 WAL / 转写');
+  }
 } catch (e) {
   exitCode = 1;
   console.error(`\n✖ 失败: ${e.message}`);

@@ -904,7 +904,19 @@ fn build_prompt(
             .filter(|value| !value.is_empty())
             .map(|value| format!("：{}", value.chars().take(200).collect::<String>()))
             .unwrap_or_default();
-        roster.push(format!("- {id}（{title}{tag}{description}）"));
+        // 成员进度是「它现在能不能马上接活」的唯一来源：调度方在派活前要能看见
+        // 谁正忙（新消息会插进它当前轮次，不丢），谁上一轮失败了（可以再派一次）。
+        // 人没有进度条目 —— 缺 `progress` 就是不显示状态，不是「空闲」的同义词。
+        let state = match member
+            .get("progress")
+            .and_then(|value| value.get("status"))
+            .and_then(Value::as_str)
+        {
+            Some("working") => "· 正在处理",
+            Some("error") => "· 上一轮失败",
+            _ => "",
+        };
+        roster.push(format!("- {id}（{title}{tag}{description}）{state}"));
     }
     let roster = if roster.is_empty() {
         "（成员列表为空）".to_string()
@@ -924,6 +936,10 @@ fn build_prompt(
          判断是否要发言：只有你和对方两人时，对方的发言通常就是直接对你说的；\
          多人房间里，没有点名你的消息可能是在对别人说话，按需要决定是否发言。\
          点名是调度边界：只点了别的智能体的消息不会送给你；智能体之间没有点名的发言也不会触发新一轮。
+\
+         成员后面的「正在处理」表示它这一轮还没结束：此时点名它不会丢消息，消息会插进它当前轮次；
+\
+         「上一轮失败」表示它的上一轮出错过，可以再派一次；没有状态后缀的成员现在可以直接接活。
 \
          多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
 \
