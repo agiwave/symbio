@@ -111,6 +111,13 @@ struct WorkspaceView {
 }
 
 impl ChatMembersTool {
+    fn remember_created(&self, key: String, agent_adr: &str) {
+        self.created
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(key, agent_adr.to_string());
+    }
+
     async fn run(
         &self,
         args: Value,
@@ -249,10 +256,7 @@ impl ChatMembersTool {
                         PluginError::InternalError(format!("创建智能体 {id} 失败：{error}"))
                     })?;
                 // 从这里起agent已经存在：即使入群失败，也要让同轮重试复用该地址。
-                self.created
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .insert(creation_key, agent_adr.clone());
+                self.remember_created(creation_key, &agent_adr);
                 match invite(&router, &ctx, &room_adr, &agent_adr).await {
                     Ok(()) => Ok(json!({
                         "created": true,

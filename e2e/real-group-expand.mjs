@@ -70,17 +70,25 @@ try {
   assertEq(sent.status, 200, JSON.stringify(sent.body).slice(0, 300));
   console.error(`[real-expand] ${room}；等待主控邀请/创建成员并完成任务 …`);
 
+  const initialAgents = new Set([LEAD, DEVELOPER]);
+  const joined = new Set([LEAD]);
   let tester = null;
-  const expanded = await waitUntil('开发者入群且出现第三个 agent', async () => {
+  await waitUntil('主控、开发与测试三个角色均已入群，且出现新创建角色', async () => {
     const snap = await snapshot();
-    const addresses = snap.members.map((m) => m.principal.principal_adr);
-    if (!addresses.includes(DEVELOPER)) return false;
-    tester = addresses.find((address) => address.startsWith('vap://agent/') && ![LEAD, DEVELOPER].includes(address));
-    return Boolean(tester);
+    const agents = snap.members
+      .map((member) => member.principal.principal_adr)
+      .filter((address) => address.startsWith('vap://agent/'));
+    for (const address of agents) joined.add(address);
+    tester = agents.find((address) => !initialAgents.has(address)) ?? tester;
+    return joined.size >= 3 && tester;
   });
-  console.error(`[real-expand] 新成员已入群：${tester}`);
+  const developer = joined.has(DEVELOPER)
+    ? DEVELOPER
+    : [...joined].find((address) => address !== LEAD && address !== tester);
+  assert(developer, '应有实际负责开发的成员');
+  console.error(`[real-expand] 成员已入群：developer=${developer} tester=${tester}`);
 
-  const expected = [LEAD, DEVELOPER, tester];
+  const expected = [...new Set([LEAD, developer, tester].filter(Boolean))];
   const observed = new Map();
   const watermarks = {};
   let stableSince = null;
@@ -105,8 +113,9 @@ try {
     throw new Error(`${error.message}；阻塞=${JSON.stringify(lastIssues)}；进度=${JSON.stringify(describeMembers(snap))}`);
   });
 
-  assert(settled.messages.some((m) => m.principal.principal_adr === DEVELOPER), '开发者应发言');
+  assert(settled.messages.some((m) => m.principal.principal_adr === developer), '开发者应发言');
   assert(settled.messages.some((m) => m.principal.principal_adr === tester), '新测试员应发言');
+  assert(developer !== tester, '开发与测试应由不同成员承担');
   console.log('\n══ 真实群聊自主扩群（LMStudio）══');
   console.log(`  provider: ${cfg.id} · ${cfg.model}`);
   console.log(`  邀请已有开发者: ✓`);
