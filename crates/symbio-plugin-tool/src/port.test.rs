@@ -2136,6 +2136,7 @@ struct ProbeTool {
     active: Arc<AtomicUsize>,
     peak: Arc<AtomicUsize>,
     sleep_ms: u64,
+    both_started: Option<Arc<tokio::sync::Barrier>>,
 }
 
 impl ProbeTool {
@@ -2167,6 +2168,9 @@ impl ProbeTool {
     ) -> Result<serde_json::Value, PluginError> {
         let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.peak.fetch_max(now, Ordering::SeqCst);
+        if let Some(barrier) = &self.both_started {
+            barrier.wait().await;
+        }
         tokio::time::sleep(std::time::Duration::from_millis(self.sleep_ms)).await;
         self.active.fetch_sub(1, Ordering::SeqCst);
         Ok(serde_json::json!({ "content": format!("done:{}", self.meta.name) }))
@@ -2189,6 +2193,7 @@ fn probe(
         active: active.clone(),
         peak: peak.clone(),
         sleep_ms,
+        both_started: None,
     })
 }
 
@@ -2261,19 +2266,27 @@ async fn side_effect_calls_never_overlap_with_another_call() {
 async fn read_only_calls_run_concurrently() {
     let active = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
-    let a = probe("probe_a", CapabilityRiskLevel::Low, &active, &peak, 40);
-    let b = probe("probe_b", CapabilityRiskLevel::Low, &active, &peak, 40);
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let mut a = probe("probe_a", CapabilityRiskLevel::Low, &active, &peak, 10);
+    let mut b = probe("probe_b", CapabilityRiskLevel::Low, &active, &peak, 10);
+    Arc::get_mut(&mut a).unwrap().both_started = Some(barrier.clone());
+    Arc::get_mut(&mut b).unwrap().both_started = Some(barrier);
     let parent: Arc<dyn Plugin> = Arc::new(NopPlugin);
     let ctx = ctx_with_probes(&parent, "test-exec-window-read", vec![a, b]).await;
     let port_a = ToolPort;
     let port_b = ToolPort;
-    let (x, y) = tokio::join!(
-        port_a.execute(
-            call("probe_a", ctx.clone()).0,
-            call("probe_a", ctx.clone()).1
-        ),
-        port_b.execute(call("probe_b", ctx.clone()).0, call("probe_b", ctx).1),
-    );
+    let run = async {
+        tokio::join!(
+            port_a.execute(
+                call("probe_a", ctx.clone()).0,
+                call("probe_a", ctx.clone()).1
+            ),
+            port_b.execute(call("probe_b", ctx.clone()).0, call("probe_b", ctx).1),
+        )
+    };
+    let (x, y) = tokio::time::timeout(std::time::Duration::from_secs(2), run)
+        .await
+        .expect("两条只读调用应同时到达屏障；串行执行会在这里超时");
     assert!(x.error.is_none() && y.error.is_none());
     assert_eq!(
         peak.load(Ordering::SeqCst),

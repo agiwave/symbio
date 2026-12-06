@@ -58,25 +58,11 @@ impl ChatMembersTool {
                         "type": "string",
                         "description": "invite 时必填：候选智能体的完整主体地址"
                     },
-                    "title": { "type": "string", "description": "新智能体名称（create_and_invite）" },
-                    "description": { "type": "string", "description": "新智能体的一句话职责（create_and_invite）" },
-                    "instructions": { "type": "string", "description": "新智能体的角色指令与工作要求（create_and_invite）" }
+                    "title": { "type": "string", "description": "create_and_invite 必填：新智能体名称" },
+                    "description": { "type": "string", "description": "create_and_invite 必填：新智能体的一句话职责" },
+                    "instructions": { "type": "string", "description": "create_and_invite 必填：新智能体的角色指令与工作要求，应包含具体任务边界与完成后用 chat_send 汇报" }
                 },
-                "required": ["action"],
-                "oneOf": [
-                    {
-                        "properties": {"action": {"const": "list"}},
-                        "required": ["action"]
-                    },
-                    {
-                        "properties": {"action": {"const": "invite"}},
-                        "required": ["action", "principal_adr"]
-                    },
-                    {
-                        "properties": {"action": {"const": "create_and_invite"}},
-                        "required": ["action", "title", "description", "instructions"]
-                    }
-                ]
+                "required": ["action"]
             }),
             category: Some(CapabilityCategory::Chat),
             risk: Some(CapabilityRiskLevel::Medium),
@@ -196,21 +182,34 @@ impl ChatMembersTool {
                 let description = required_text(&args, "description", MAX_DESCRIPTION_CHARS)?;
                 let instructions = required_text(&args, "instructions", MAX_INSTRUCTIONS_CHARS)?;
                 let creation_key = format!("{title}\0{instructions}");
-                if let Some(existing) = self
-                    .created
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get(&creation_key)
-                    .cloned()
-                {
-                    return Ok(json!({
-                        "created": false,
-                        "already_created_this_round": true,
-                        "invited": true,
-                        "agent_adr": existing,
-                        "title": title,
-                        "next": "不要再创建同职责角色；直接用 chat_send 的 mentions 点名这个地址。",
-                    }));
+                let existing = {
+                    let created = self
+                        .created
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    created.get(&creation_key).cloned()
+                };
+                if let Some(existing) = existing {
+                    // 上次可能创建成功但入群失败；重试同一请求只补邀请，不再创建。
+                    return match invite(&router, &ctx, &room_adr, &existing).await {
+                        Ok(()) => Ok(json!({
+                            "created": false,
+                            "already_created_this_round": true,
+                            "invited": true,
+                            "agent_adr": existing,
+                            "title": title,
+                            "next": "不要再创建同职责角色；直接用 chat_send 的 mentions 点名这个地址。",
+                        })),
+                        Err(error) => Ok(json!({
+                            "created": false,
+                            "already_created_this_round": true,
+                            "invited": false,
+                            "agent_adr": existing,
+                            "title": title,
+                            "join_error": error.to_string(),
+                            "next": "角色已经存在，不要重复创建；修正候选或入群错误后重试 invite。",
+                        })),
+                    };
                 }
                 let workdir = ctx
                     .get(WORKDIR)
@@ -249,19 +248,18 @@ impl ChatMembersTool {
                     .map_err(|error| {
                         PluginError::InternalError(format!("创建智能体 {id} 失败：{error}"))
                     })?;
+                // 从这里起agent已经存在：即使入群失败，也要让同轮重试复用该地址。
+                self.created
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .insert(creation_key, agent_adr.clone());
                 match invite(&router, &ctx, &room_adr, &agent_adr).await {
-                    Ok(()) => {
-                        self.created
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                            .insert(creation_key, agent_adr.clone());
-                        Ok(json!({
-                            "created": true,
-                            "invited": true,
-                            "agent_adr": agent_adr,
-                            "title": title,
-                        }))
-                    }
+                    Ok(()) => Ok(json!({
+                        "created": true,
+                        "invited": true,
+                        "agent_adr": agent_adr,
+                        "title": title,
+                    })),
                     Err(error) => Ok(json!({
                         "created": true,
                         "invited": false,
