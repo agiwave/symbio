@@ -23,11 +23,17 @@ const MAX_INSTRUCTIONS_CHARS: usize = 12_000;
 
 pub struct ChatMembersTool {
     plugin: Weak<AgentPlugin>,
+    /// 本轮已经成功创建的角色，键为 title + 指令。工具实例随轮次注册与释放，
+    /// 因此不跨轮保存，也不构成成员注册表。
+    created: std::sync::Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl ChatMembersTool {
     pub fn new(plugin: Weak<AgentPlugin>) -> Self {
-        Self { plugin }
+        Self {
+            plugin,
+            created: Default::default(),
+        }
     }
 
     pub fn meta(&self) -> CapabilityMeta {
@@ -57,7 +63,21 @@ impl ChatMembersTool {
                     "description": { "type": "string", "description": "新智能体的一句话职责（create_and_invite）" },
                     "instructions": { "type": "string", "description": "新智能体的角色指令与工作要求（create_and_invite）" }
                 },
-                "required": ["action"]
+                "required": ["action"],
+                "oneOf": [
+                    {
+                        "properties": {"action": {"const": "list"}},
+                        "required": ["action"]
+                    },
+                    {
+                        "properties": {"action": {"const": "invite"}},
+                        "required": ["action", "principal_adr"]
+                    },
+                    {
+                        "properties": {"action": {"const": "create_and_invite"}},
+                        "required": ["action", "title", "instructions"]
+                    }
+                ]
             }),
             category: Some(CapabilityCategory::Chat),
             risk: Some(CapabilityRiskLevel::Medium),
@@ -133,7 +153,10 @@ impl ChatMembersTool {
                         "title": member.principal.title,
                         "description": member.description,
                     })).collect::<Vec<_>>(),
-                    "invitable_agents": invitable_agents(&workspace),
+                    "invitable_agents": invitable_agents(
+                        &workspace,
+                        ctx.get(super::round::CHAT_MEMBER_ADR).as_deref(),
+                    ),
                 }))
             }
             "invite" => {
@@ -171,8 +194,28 @@ impl ChatMembersTool {
             "create_and_invite" => {
                 reject_extra(&args, &["action", "title", "description", "instructions"])?;
                 let title = required_text(&args, "title", MAX_TITLE_CHARS)?;
-                let description = required_text(&args, "description", MAX_DESCRIPTION_CHARS)?;
+                // description 只是成员清单里的一句话摘要；省略时用 title，不因为
+                // 一个可选元数据字段让模型反复重试创建。
+                let description = optional_text(&args, "description", MAX_DESCRIPTION_CHARS)?
+                    .unwrap_or_else(|| title.clone());
                 let instructions = required_text(&args, "instructions", MAX_INSTRUCTIONS_CHARS)?;
+                let creation_key = format!("{title}\0{instructions}");
+                if let Some(existing) = self
+                    .created
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get(&creation_key)
+                    .cloned()
+                {
+                    return Ok(json!({
+                        "created": false,
+                        "already_created_this_round": true,
+                        "invited": true,
+                        "agent_adr": existing,
+                        "title": title,
+                        "next": "不要再创建同职责角色；直接用 chat_send 的 mentions 点名这个地址。",
+                    }));
+                }
                 let workdir = ctx
                     .get(WORKDIR)
                     .map(|value| value.trim().to_string())
@@ -211,12 +254,18 @@ impl ChatMembersTool {
                         PluginError::InternalError(format!("创建智能体 {id} 失败：{error}"))
                     })?;
                 match invite(&router, &ctx, &room_adr, &agent_adr).await {
-                    Ok(()) => Ok(json!({
-                        "created": true,
-                        "invited": true,
-                        "agent_adr": agent_adr,
-                        "title": title,
-                    })),
+                    Ok(()) => {
+                        self.created
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(creation_key, agent_adr.clone());
+                        Ok(json!({
+                            "created": true,
+                            "invited": true,
+                            "agent_adr": agent_adr,
+                            "title": title,
+                        }))
+                    }
                     Err(error) => Ok(json!({
                         "created": true,
                         "invited": false,
@@ -248,18 +297,36 @@ fn reject_extra(args: &Value, allowed: &[&str]) -> Result<(), PluginError> {
 }
 
 fn required_text(args: &Value, field: &str, max_chars: usize) -> Result<String, PluginError> {
-    let value = args
-        .get(field)
-        .and_then(Value::as_str)
+    optional_text(args, field, max_chars)?.ok_or_else(|| {
+        PluginError::ValidationError(format!(
+            "{field} 不能为空；请在 JSON 中提供非空字符串 {field:?}"
+        ))
+    })
+}
+
+fn optional_text(
+    args: &Value,
+    field: &str,
+    max_chars: usize,
+) -> Result<Option<String>, PluginError> {
+    let Some(raw) = args.get(field) else {
+        return Ok(None);
+    };
+    let value = raw
+        .as_str()
         .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| PluginError::ValidationError(format!("{field} 不能为空")))?;
+        .filter(|value| !value.is_empty());
+    let Some(value) = value else {
+        return Err(PluginError::ValidationError(format!(
+            "{field} 必须是非空字符串"
+        )));
+    };
     if value.chars().count() > max_chars {
         return Err(PluginError::ValidationError(format!(
             "{field} 超过 {max_chars} 字符"
         )));
     }
-    Ok(value.to_string())
+    Ok(Some(value.to_string()))
 }
 
 fn required_address(args: &Value) -> Result<String, PluginError> {
@@ -274,11 +341,21 @@ fn required_address(args: &Value) -> Result<String, PluginError> {
     Ok(address)
 }
 
-fn invitable_agents(workspace: &WorkspaceView) -> Vec<Value> {
+fn invitable_agents(workspace: &WorkspaceView, self_adr: Option<&str>) -> Vec<Value> {
+    let members: std::collections::HashSet<&str> = workspace
+        .members
+        .iter()
+        .map(|member| member.principal.principal_adr.as_str())
+        .collect();
     workspace
         .participants
         .iter()
-        .filter(|candidate| crate::identity::is_agent_adr(&candidate.principal.principal_adr))
+        .filter(|candidate| {
+            let address = candidate.principal.principal_adr.as_str();
+            crate::identity::is_agent_adr(address)
+                && !members.contains(address)
+                && Some(address) != self_adr
+        })
         .map(|candidate| {
             json!({
                 "principal_adr": candidate.principal.principal_adr,
@@ -363,17 +440,29 @@ mod tests {
     }
 
     #[test]
-    fn list_only_offers_agent_candidates() {
+    fn list_only_offers_agents_not_already_in_the_room_or_self() {
         let workspace: WorkspaceView = serde_json::from_value(json!({
-            "members": [],
+            "members": [
+                {"principal": {"principal_adr": "vap://agent/a", "title": "甲"}},
+                {"principal": {"principal_adr": "vap://agent/lead", "title": "主控"}}
+            ],
             "participants": [
                 {"principal": {"principal_adr": "vap://agent/a", "title": "甲"}},
+                {"principal": {"principal_adr": "vap://agent/b", "title": "乙"}},
+                {"principal": {"principal_adr": "vap://agent/lead", "title": "主控"}},
                 {"principal": {"principal_adr": "vap://person/local", "title": "我"}}
             ]
         }))
         .unwrap();
-        let candidates = invitable_agents(&workspace);
+        let candidates = invitable_agents(&workspace, Some("vap://agent/lead"));
         assert_eq!(candidates.len(), 1);
-        assert_eq!(candidates[0]["principal_adr"], "vap://agent/a");
+        assert_eq!(candidates[0]["principal_adr"], "vap://agent/b");
+    }
+
+    #[test]
+    fn description_is_optional_but_instructions_are_not() {
+        assert_eq!(optional_text(&json!({}), "description", 80).unwrap(), None);
+        assert!(optional_text(&json!({"description": 42}), "description", 80).is_err());
+        assert!(required_text(&json!({}), "instructions", 100).is_err());
     }
 }

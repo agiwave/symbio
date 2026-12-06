@@ -156,7 +156,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(reply.principal.principal_adr, assistantAdr, '发言者应是调用工具的那个智能体');
     assertEq(reply.quote, '00000000000000000001', '引用目标消息 id 应落库');
     assertEq(reply.mentions, [meAdr], '@ 名单应落库');
-    assert(requests.length >= 3, '工具结果应回灌并触发下一轮模型往返（含 chat_send）');
+    assert(requests.length === 2, `成功 chat_send 后本轮应收口，不再请求模型（实际 ${requests.length} 次）`);
     const toolSurface = JSON.stringify(requests[0].body);
     assert(toolSurface.includes('chat_send'), '群聊轮的工具面应包含 chat_send');
     assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
@@ -170,6 +170,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === assistantAdr), '工具请求应归智能体主体');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === 'vap://vdfs/read'), '工具响应应归工具主体');
+    const sendFacts = workMessages.filter((message) => message.tool_call_id === 'chat-send-call');
+    assert(sendFacts.length >= 2, `chat_send 的调用与结果应进入工作流事实（实际 ${sendFacts.length} 条）`);
     let watermark;
     try {
       await waitFor(async () => {

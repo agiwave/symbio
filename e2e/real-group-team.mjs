@@ -58,6 +58,7 @@ import {
   agentAdr,
 } from './helpers.mjs';
 import { loadRealProvider, requireServer } from './real-provider.mjs';
+import { settlementIssues } from './real-group-observe.mjs';
 
 const args = new Map(
   process.argv
@@ -240,12 +241,25 @@ try {
   assert(reply.text.trim().length > 0, '写手回复不应为空');
   console.error(`[real-group] 写手回复 seq=${reply.seq}：${reply.text.slice(0, 80)}`);
 
-  // ── 收束：双方离开 working 后再静置一个窗口 ─────────────────────────────────
-  const quiet = await waitUntil('两名成员都离开 working', async () => {
+  // ── 收束：双方明确终态且水位覆盖末条后再静置一个窗口 ────────────────────────
+  const observed = new Map();
+  const watermarks = {};
+  let quietSeq = -1;
+  const quiet = await waitUntil('两名成员明确终态且水位覆盖末条', async () => {
     const snap = await snapshot();
-    return snap.members.every((m) => m.progress?.status !== 'working') ? snap : false;
+    const lastSeq = snap.messages.at(-1)?.seq ?? 0;
+    for (const principal of [RESEARCHER, WRITER]) {
+      const response = await api.actionInvoke(room, 'chat.watermark.read', { principal_adr: principal });
+      if (response.status === 200) watermarks[principal] = response.body.data.last_seq;
+    }
+    const issues = settlementIssues(
+      snap, observed, [RESEARCHER, WRITER], watermarks, lastSeq,
+    );
+    if (issues.length > 0) return false;
+    if (quietSeq < 0) quietSeq = lastSeq;
+    return lastSeq === quietSeq ? snap : false;
   });
-  const quietSeq = quiet.messages.at(-1)?.seq ?? 0;
+  quietSeq = quiet.messages.at(-1)?.seq ?? 0;
   await sleep(QUIET_MS);
   const settled = await snapshot();
   // 静置窗口里不得再长出新消息：智能体之间的接力有一次就停（框架侧的接力封顶

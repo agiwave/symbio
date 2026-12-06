@@ -42,6 +42,7 @@ import {
   agentAdr,
 } from './helpers.mjs';
 import { loadRealProvider, requireServer } from './real-provider.mjs';
+import { settlementIssues, describeMembers } from './real-group-observe.mjs';
 
 const args = new Map(
   process.argv
@@ -181,10 +182,18 @@ try {
         text: m.text.slice(0, 40),
       })),
     );
-  // 成员进度只认 working / idle / error；其它状态（`streaming` 之类）一律算在忙。
-  const busy = (member) => {
-    const status = member.progress?.status;
-    return Boolean(status) && status !== 'idle' && status !== 'error';
+  // 只要求实际被派活的角色到达终态；未参与的旁观者保持 null 不阻塞。
+  const expected = [LEAD];
+  const observed = new Map();
+  const watermarks = {};
+  const refreshExpected = (messages) => {
+    for (const message of messages) {
+      for (const address of message.mentions ?? []) {
+        if ([DESIGNER, DEVELOPER].includes(address) && !expected.includes(address)) {
+          expected.push(address);
+        }
+      }
+    }
   };
 
   const sent = await api.actionInvoke(
@@ -196,25 +205,34 @@ try {
   assertEq(sent.status, 200, `用户点名发言应受理（${JSON.stringify(sent.body)?.slice(0, 200)}）`);
   console.error('[real-project] 已发出需求给主控，等真实模型按角色推进并收束 …');
 
-  // ── 收束：全员离开在忙状态后，静置一个窗口不再增长 ─────────────────────────
+  // ── 收束：已运行成员明确终态 + 水位覆盖末条 + 静置窗口无新消息 ─────────────
   let stableSince = null;
   let stableSeq = -1;
-  const settled = await waitUntil('房间收束（全员空闲且静置窗口内不再增长）', async () => {
+  let lastIssues = [];
+  let lastProgress = [];
+  const settled = await waitUntil('房间收束（参与者明确终态、水位覆盖末条且静置无增长）', async () => {
     const snap = await snapshot();
+    refreshExpected(snap.messages);
     const lastSeq = snap.messages.at(-1)?.seq ?? 0;
-    const anyBusy = snap.members.some(busy);
-    if (anyBusy || lastSeq !== stableSeq) {
+    for (const address of expected) {
+      const response = await api.actionInvoke(room, 'chat.watermark.read', { principal_adr: address });
+      if (response.status === 200) watermarks[address] = response.body.data.last_seq;
+    }
+    lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);
+    lastProgress = describeMembers(snap);
+    if (lastIssues.length > 0 || lastSeq !== stableSeq) {
       stableSince = Date.now();
       stableSeq = lastSeq;
-      if (lastSeq >= MAX_AGENT_SPEECH_PER_TURN) {
-        console.error(`[real-project] 已到连续发言上限（seq=${lastSeq}），等成员收尾 …`);
-      }
       return false;
     }
     if (stableSince === null) stableSince = Date.now();
     return Date.now() - stableSince >= QUIET_MS ? snap : false;
   }).catch(async (error) => {
-    throw new Error(`${error.message}；房间现状：${summary(await snapshot())}`);
+    const snap = await snapshot();
+    throw new Error(
+      `${error.message}；阻塞=${JSON.stringify(lastIssues)}；进度=${JSON.stringify(lastProgress)}；` +
+      `水位=${JSON.stringify(watermarks)}；房间现状：${summary(snap)}`,
+    );
   });
   console.error(`[real-project] 房间收束：${settled.messages.length} 条消息`);
 

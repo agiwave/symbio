@@ -12,17 +12,14 @@ const ASSISTANT = agentAdr('assistant');
 export default defineCase('T122 群聊重复发言：同一成员重复的消息只落一条并显式拒绝', async () => {
   const llm = await new MockLlm([
     {
-      id: 'first-send',
+      id: 'duplicate-send',
       match: '请回复一次',
       once: true,
-      toolCalls: [{ id: 'send-a', name: 'chat_send', arguments: { text: '同一句回复' } }],
-    },
-    {
-      // 收到成功回执后模型又发了一遍完全相同的消息（真实模型上观察到的复读）。
-      id: 'repeat-send',
-      afterTool: true,
-      once: true,
-      toolCalls: [{ id: 'send-b', name: 'chat_send', arguments: { text: '同一句回复' } }],
+      // 同一批工具调用模拟模型复读：第一条成功，第二条被去重拒绝并随结果落盘。
+      toolCalls: [
+        { id: 'send-a', name: 'chat_send', arguments: { text: '同一句回复' } },
+        { id: 'send-b', name: 'chat_send', arguments: { text: '同一句回复' } },
+      ],
     },
     { id: 'rounds-done', afterTool: true, content: '（本轮结束）' },
   ]).start();
@@ -80,13 +77,11 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
       return snapshot.messages.length >= 2;
     }, { what: '助手回复落入房间', timeoutMs: 10_000 });
 
-    // 再等一轮收尾，确保第二次 chat_send 已经被处理（无论成功还是被拒绝）。
-    await waitFor(async () => {
-      const requests = await llm.requests();
-      return requests.some((request) => (request.body.messages ?? []).some(
-        (message) => message.role === 'tool' && String(message.content).includes('重复'),
-      ));
-    }, { what: '重复发送以显式错误回灌给模型', timeoutMs: 10_000 });
+    // 成功 chat_send 后本轮即收口，不再有下一次模型请求；直接重放同一发送，
+    // 验证调用方会收到显式校验错误（同批第二个工具调用也走同一规则）。
+    const duplicate = await invoke(`vdfs/${room}`, { text: '同一句回复', principal_adr: ASSISTANT }, { action: 'chat.send' });
+    assertEq(duplicate.status, 400, `重复发送应被拒绝：${JSON.stringify(duplicate.body)}`);
+    assert(JSON.stringify(duplicate.body).includes('重复'), '错误应明确说明重复');
 
     const snapshot = await action(room, 'chat.snapshot');
     const assistantMessages = snapshot.messages.filter(
@@ -96,13 +91,7 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     assertEq(assistantMessages.length, 1, '同一成员重复的消息不得落成第二条');
     assertEq(assistantMessages[0].text, '同一句回复');
 
-    const requests = await llm.requests();
-    const rejection = requests
-      .flatMap((request) => request.body.messages ?? [])
-      .filter((message) => message.role === 'tool')
-      .map((message) => String(message.content))
-      .filter((content) => content.includes('重复'));
-    assert(rejection.length >= 1, '模型必须看到「重复，未重复发送」的显式错误');
+    const rejection = [JSON.stringify(duplicate.body)];
 
     console.log(JSON.stringify({
       messages: snapshot.messages.map((message) => ({

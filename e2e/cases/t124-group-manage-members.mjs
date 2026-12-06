@@ -22,7 +22,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     },
     {
       id: 'lead-invite-existing', matchSystem: 'agent/lead（主控，你',
-      match: 'invitable_agents', once: true, afterTool: true,
+      once: true, afterTool: true,
       toolCalls: [{
         id: 'invite-1', name: 'chat_members',
         arguments: { action: 'invite', principal_adr: DEVELOPER },
@@ -30,7 +30,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     },
     {
       id: 'lead-create-tester', matchSystem: 'agent/lead（主控，你',
-      match: 'already_member', once: true, afterTool: true,
+      once: true, afterTool: true,
       toolCalls: [{
         id: 'create-1', name: 'chat_members',
         arguments: {
@@ -41,7 +41,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
         },
       }],
     },
-    { id: 'setup-done', matchSystem: 'agent/lead（主控，你', match: '"created":true', once: true, afterTool: true,
+    { id: 'setup-done', matchSystem: 'agent/lead（主控，你', once: true, afterTool: true,
       toolCalls: [{ id: 'setup-summary', name: 'chat_send', arguments: { text: '团队已组建。' } }] },
     {
       id: 'lead-dispatch-developer', matchSystem: 'agent/lead（主控，你', match: DELIVERY, once: true,
@@ -126,12 +126,13 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     }, { what: 'list→invite→create_and_invite→组建完成', timeoutMs: 20_000 });
 
     let members = current.members.map((member) => member.principal.principal_adr).sort();
+    console.error(`[t124] 扩编后成员：${members.join(', ')}`);
     assert(members.includes(DEVELOPER), `开发者应已入群：${members.join(',')}`);
     let tester = members.find((address) => address.startsWith('vap://agent/')
       && ![LEAD, DEVELOPER].includes(address));
     assert(tester, `应存在第三个新建 agent：${members.join(',')}`);
 
-    const testerId = tester.rsplit('/').pop();
+    const testerId = tester.split('/').pop();
     const definitionPath = join(hd.homedir, 'agent', testerId, 'agent.json');
     assert(existsSync(definitionPath), `新会话应落盘：${definitionPath}`);
     const definition = JSON.parse(readFileSync(definitionPath, 'utf8'));
@@ -142,11 +143,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     assert(!('principal_adr' in definition.metadata), '模型不能指定主体地址');
 
     // 把运行时生成的 tester 地址注入第二阶段场景；不要求 mock 理解工具返回值。
-    const scenarios = (await llm.plan?.scenarios) ?? [];
-    const response = await fetch(`http://127.0.0.1:${llm.port}/_plan`);
-    const observed = await response.json();
-    const plan = observed.plan ?? observed;
-    const nextScenarios = (plan.scenarios ?? []).map((scenario) => scenario.id === 'lead-dispatch-tester'
+    const nextScenarios = llm.plan.scenarios.map((scenario) => scenario.id === 'lead-dispatch-tester'
       ? {
         ...scenario,
         toolCalls: scenario.toolCalls.map((call) => ({
@@ -155,7 +152,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
         })),
       }
       : scenario);
-    await llm.setPlan(nextScenarios, plan.fallback ?? null);
+    await llm.setPlan(nextScenarios, llm.plan.fallback ?? null);
 
     await action(room, 'chat.send', { text: DELIVERY, mentions: [LEAD] });
     await waitFor(async () => {
