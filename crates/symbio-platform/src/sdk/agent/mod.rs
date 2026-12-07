@@ -45,19 +45,8 @@ pub struct AgentHome {
 }
 
 impl AgentHome {
-    pub fn new(
-        addr: impl Into<String>,
-        store: Option<Arc<dyn crate::kernel::plugin::Plugin>>,
-    ) -> Self {
-        Self {
-            addr: addr.into(),
-            store,
-            work: None,
-        }
-    }
-
-    /// 带工作区视图的构造：`store` 是智能体地址树（含 `work/` 段），`work` 是工作区
-    /// 自己的相对根（地址相对 workdir，消费方不必自己拼段名）。
+    /// 唯一构造器：`store` 是智能体地址树（含 `work/` 段），`work` 是工作区
+    /// 自己的相对根（地址相对 workdir，消费方不必自己拼段名）；无工作区传 `None`。
     pub fn with_work(
         addr: impl Into<String>,
         store: Option<Arc<dyn crate::kernel::plugin::Plugin>>,

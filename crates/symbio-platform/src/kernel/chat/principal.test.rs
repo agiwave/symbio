@@ -53,15 +53,6 @@ fn kind_words_match_serde_names() {
     }
 }
 
-/// `is_agent()` 只在 `Agent` 一族为真——kind 层族判据的运行时形态。
-#[test]
-fn is_agent_covers_only_agent_kind() {
-    assert!(PrincipalKind::Agent.is_agent());
-    assert!(!PrincipalKind::Person.is_agent());
-    assert!(!PrincipalKind::Tool.is_agent());
-    assert!(!PrincipalKind::System.is_agent());
-}
-
 #[test]
 fn from_adr_infers_kind_only_from_complete_vap_addresses() {
     for (adr, kind) in [

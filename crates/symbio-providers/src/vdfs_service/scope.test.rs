@@ -162,7 +162,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
     let sub_scoped: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(agent_dir.path().to_path_buf()));
     ctx.set(
         AGENT_KEY,
-        AgentHome::new(agent_addr("child"), Some(sub_scoped)),
+        AgentHome::with_work(agent_addr("child"), Some(sub_scoped), None),
     );
 
     attach_round_providers(

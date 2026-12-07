@@ -168,7 +168,7 @@ fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
         crate::kernel::vdfs::VAP_SCHEME,
         &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, session),
     );
-    ctx.set(AGENT_KEY, AgentHome::new(addr, None));
+    ctx.set(AGENT_KEY, AgentHome::with_work(addr, None, None));
     // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
     ctx.set(
         crate::sdk::keys::AGENT_PRINCIPAL,

@@ -8,7 +8,7 @@
 //!
 //! kind 与地址分家是这条类型的**核心纪律**——过去把 kind 编进 `agent:main`
 //! 意味着地址不再可路由（"谁的 main"没人说得出），加一族就要动判据；kind 独立之后
-//! 族判据只读结构体字段（[`PrincipalKind::is_agent`]），地址推断只读当前 VAP 地址的
+//! 族判据直接读结构体字段 `kind`，地址推断只读当前 VAP 地址的
 //! 归属段，加一族不动判据。
 
 // arch-shape-allow CS-004 tool ×1: 用途=wire 词汇（PrincipalKind::Tool 的序列化词与工具地址的 legacy 合成段）；不是插件引用=这是主体地址协议的既有词汇，与插件目录名无关，内核不因此认识任何插件实现；依据=工具主体地址使用 tool/legacy 命名空间，构造与序列化必须保持稳定；登记=2026-11-03
@@ -48,14 +48,6 @@ impl PrincipalKind {
             PrincipalKind::Tool => "tool",
             PrincipalKind::System => "system",
         }
-    }
-
-    /// 是否智能体一族——kind 层的族判据，生产面今天没有调用点（基线在案）。
-    ///
-    /// 从结构体字段**直接读**，不从地址反推：协议携带 `Principal` 结构体；只有字符串
-    /// 可读的入口（如授权表）才按地址的归属段解析。
-    pub fn is_agent(&self) -> bool {
-        matches!(self, PrincipalKind::Agent)
     }
 }
 

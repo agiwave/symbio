@@ -91,10 +91,18 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     assertEq(assistantMessages.length, 1, '同一成员重复的消息不得落成第二条');
     assertEq(assistantMessages[0].text, '同一句回复');
 
-    const requests = await llm.requests();
-    const assistantRequests = requests.filter((request) => String(
+    const assistantRequestsOf = async () => (await llm.requests()).filter((request) => String(
       request.body.messages?.find((message) => message.role === 'system')?.content ?? '',
     ).includes(`${ASSISTANT}（助手，你`));
+    // 纠正请求在工具结果回灌后才发出：snapshot 先落库不等于这一趟往返已经到达 mock。
+    // 并发 e2e 下两步之间会被调度拉开，先等到它出现再取请求表。
+    await waitFor(
+      async () => (await assistantRequestsOf()).some(
+        (request) => request.body.messages?.at(-1)?.role === 'tool',
+      ),
+      { what: '重复发送被拒后的纠正请求到达 mock', timeoutMs: 20_000 },
+    );
+    const assistantRequests = await assistantRequestsOf();
     const correction = assistantRequests.find((request) => request.body.messages?.at(-1)?.role === 'tool');
     assert(correction, '同批发送一成功一失败后，必须再次请求模型处理失败结果');
     const toolText = JSON.stringify(correction.body.messages.filter((message) => message.role === 'tool'));

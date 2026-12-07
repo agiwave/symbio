@@ -249,6 +249,18 @@ export default defineCase(
         what: 'C 线工具结果落库',
         timeoutMs: 40_000,
       });
+      // 工具结果落库早于模型最终答话：并发 e2e 下两步之间可能隔一次调度，
+      // 直接读转写会读到「工具已跑完、答话还没写下」的中间态。先等答话出现，
+      // 下面的内容判据与「恰一条助手文本」判据才不会把调度延迟误报成产品缺陷。
+      await waitFor(
+        async () => ((await readAgentMessages(cli, AIDS.work)) ?? []).some(
+          (m) =>
+            msgRoleOf(m) === 'assistant' &&
+            msgTypeOf(m) === 'text' &&
+            (m.content ?? '').includes('README'),
+        ),
+        { what: 'C 线模型最终答话落库', timeoutMs: 40_000 },
+      );
       const workMsgs = await readAgentMessages(cli, AIDS.work);
       assertTranscriptInvariants(workMsgs, 'T21-C');
       assert(
