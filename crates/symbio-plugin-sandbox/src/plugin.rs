@@ -237,6 +237,10 @@ impl SandboxPlugin {
     /// 静态工厂（满足 `submit_object_creator!` 协议）。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SANDBOX);
+        // 旧位置 = 兄弟插件 `agent` 的目录。**这是全仓唯一按插件名推导别人物理落位的地方**，
+        // 判据上要写清为什么绕不开：一次性迁移必须读旧数据**原来所在的位置**，而那个位置
+        // 就是历史版本的布局，只有这次迁移知道。它的寿命等于「还有人从旧版升级」——
+        // 迁移窗口关闭时连同 `GrantStore::load_locked` 的 legacy 分支一起删，不要让它变成常驻。
         let legacy_agent_dir = dir
             .dir()
             .parent()
