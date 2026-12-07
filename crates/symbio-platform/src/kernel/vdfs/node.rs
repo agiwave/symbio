@@ -356,12 +356,6 @@ impl VdfsNode {
         self
     }
 
-    /// 声明本目录清单的**检索入口**（`None` = 不表态，由机制按条目数判）
-    pub fn with_search(mut self, search: Option<bool>) -> Self {
-        self.search = search;
-        self
-    }
-
     pub fn with_kind(mut self, kind: impl Into<String>) -> Self {
         self.kind = kind.into();
         self
@@ -374,21 +368,6 @@ impl VdfsNode {
 
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
-        self
-    }
-
-    pub fn with_size(mut self, size: u64) -> Self {
-        self.size = Some(size);
-        self
-    }
-
-    pub fn with_children(mut self, n: u32) -> Self {
-        self.children = Some(n);
-        self
-    }
-
-    pub fn with_binary(mut self, binary: bool) -> Self {
-        self.binary = binary;
         self
     }
 

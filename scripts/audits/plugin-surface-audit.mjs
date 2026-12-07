@@ -248,7 +248,9 @@ export const WHITELIST_BASELINE = 0
 // `VDFS_KIND_DIR`、`vap_addr`（仅测试构造器使用，测试通道归 testkit），同批
 // `agent_uri` 词汇退役撤掉 `AGENT_URI` / `AGENT_URI_FIELD`。基线随实测收平：
 // 不是放宽，账本只许降，基线跟着实测走。
-export const SDK_BASELINE = 112
+// 112 → 110：VAP 方案词根的门面转出收口到 kernel 直转，`strip_vap_scheme` /
+// `VAP_SCHEME` 不再经 sdk 别名进 plugin-api。名字与消费方未变，换的是转出 owner。
+export const SDK_BASELINE = 110
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，
