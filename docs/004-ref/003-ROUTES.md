@@ -237,7 +237,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 配置条目**不是第二种东西**：它就是那个插件的配置，入口挂在`<根>/plugin_manager/<插件名>`，读 / 写转发到容器根下的 `<插件名>/PLUGIN.yml`——同一份配置仍然只有一个**文件**、一份**定义**（拥有者给的那份）。
 
-装配动作（启用 / 停用 / 卸载）与「添加插件」也走这里，但**动词在容器**：本插件只把`Action(enable|disable)`（插件名进载荷）、`Delete(<插件名>)`、根上的 `Write`（安装）转发回所在容器（见 `composite/vdfs.rs` 的「插件注册表」一节）。必需插件（构造者经`REQUIRED_PLUGINS` 声明）**不可删除，但可停用**；界面底座插件（`ASSEMBLY_UNDISABLABLE_PLUGINS`）连停用也拒绝——停掉它就没有界面再把它打开。
+装配动作（启用 / 停用 / 卸载）与「添加插件」也走这里，但**动词在容器**：本插件只把`Action(enable|disable)`（插件名进载荷）、`Delete(<插件名>)`、根上的 `Write`（安装）转发回所在容器（见 `composite/vdfs.rs` 的「插件注册表」一节）。必需插件（构造者经`REQUIRED_PLUGINS` 声明）**不可删除，但可停用**；界面底座插件（`undisablable_plugins()`，来自各插件自报的 `undisablable`）连停用也拒绝——停掉它就没有界面再把它打开。
 
 ---
 

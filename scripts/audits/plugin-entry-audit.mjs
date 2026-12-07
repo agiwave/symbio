@@ -38,6 +38,7 @@
  * | E-011 | 纯配置挂载点插件不得手写 `impl VdfsProvider`                    | 「挂载根 = 一份配置文档」的插件（`CONFIG_MOUNT_PLUGINS`）四动作 dispatch 骨架逐字相同，机制侧已提供唯一实现（`symbio_platform::sdk::PluginConfigMount` 的泛型 blanket impl）。手写一份 = 把同一段语义复制出去：四份副本改一条错误文案要改四处，新增插件「记得抄对每条分支」是纯人肉负担。本条与行数棘轮互补——棘轮在**事后**度量规模，本条在**事前**禁止把已收口的语义再摊开 |
  * | E-012 | `ROUTE_*` 常量：**名**去掉前缀后逐字等于**值**的大写，且**值**必须是真实分发目标 | 名字与值分叉 ⇒ 照名字拼出的地址不存在；值不在 `route()` 的分支也不在 `VDFS_OPS` ⇒ 登记的是一条没人能到达的地址（`AGENT_CHAT` 就是这个形态）。E-005 判「引用」不判「定义」，这两条此前无守卫，而 `route.rs` 的文档还声称有 |
  * | E-015 | 每份插件 crate 必须有 `README.md`（能力包的自述页） | 它不是一个「可有可无的文档」：`docs/004-ref/006-当前事实表.md` 的插件表有一列直接渲染「有 / **缺**」，而那一列长期挂着六个 `缺` 且没有任何判据会红——手册页缺失是**读者**的失败，不是作者的失败，所以它只能靠机制拦。README 还承载 E-006（路由权威清单）与 AO-005（兄弟插件地址）两处判据的输入面 |
+ * | E-016 | `submit_plugin_decl!` 的 id == 插件目录名，每个插件恰好一条，全仓装配序唯一，`PLUGIN.yml` 不得残留已迁走的装配键 | 装配位（装第几位 / 可否停用 / 是否市场可选 / 是否必装）由插件自报，链接期进 `inventory`。运行期那份校验（`symbio_platform::deploy::validate`）只看**链接进本次构建**的声明：它看不见目录名，也看不见没被链接的兄弟插件。声明里的 id 决定它进哪张清单，目录名决定它挂在哪条路由前缀下——不一致时运行期清单与真实目录各说一套，而没有任何测试会因此变红（E-001 当初被写出来的形状）。`PLUGIN.yml` 里再留一份装配键就是同一事实两个 owner |
  * | E-014 | 真插件 crate 的**导出根**（`src/lib.rs`）不得有 `pub` 项 | E-009 拦得住「已经依赖」，拦不住「随时可以依赖」：只要 `lib.rs` 还留着一个能用的 `pub` 类型，兄弟插件就有绕过注册机制的直接通路。注册入口是 crate 根的 `submit_object_creator!` 宏，不是 `pub` 项，所以白名单为空；内层私有模块的 `pub fn` 不可达，不算导出 |
  *
  * （原 E-010「消费方不得深引 `symbio_platform::sdk::<域>::`」已迁至
@@ -45,7 +46,7 @@
  * **内核出口**的事，不是插件门面的事；两处各判一遍就是两个 owner，域清单与豁免通道
  * 必然分叉。C-002 是它的全量版——域目录动态取自 core、额外拦裸 `use …::core::<域>;`。）
  *
- * E-001 ~ E-004、E-007 ~ E-009、E-011、E-012、E-014 是 **ERROR**（判据 airtight，可进 `--strict` 门禁）；
+ * E-001 ~ E-004、E-007 ~ E-009、E-011、E-012、E-014、E-016 是 **ERROR**（判据 airtight，可进 `--strict` 门禁）；
  * E-005 / E-006 是 **WARNING**（需要「动态命名空间」白名单配合，宁可先报给人看）。
  *
  * 报告段另给一张表：**每条路由 → 消费方计数**。`refs=0` 的行是「定义了但没人用」
@@ -87,7 +88,7 @@
 
 // 判据码命名空间（登记表 docs/004-ref/GATE_CODES.md 由这些行生成，判据见 gate-codes-audit.mjs）
 // @ns E 插件入口与门面
-// @codes E-001 E-002 E-003 E-004 E-005 E-006 E-007 E-008 E-009 E-011 E-012 E-013 E-014 E-015
+// @codes E-001 E-002 E-003 E-004 E-005 E-006 E-007 E-008 E-009 E-011 E-012 E-013 E-014 E-015 E-016
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -108,6 +109,9 @@ import {
   routeConstName,
 } from '../route-facts.mjs'
 import { walkFiles } from '../fs-walk.mjs'
+// 装配声明的唯一读取点：与 `uninstall-edge-audit` / `capability-ledger-audit` 同一份
+// 解析（各写一遍正则，就会有一份开始漏掉订单/旗标的写法）。
+import { pluginManifestRel, readPluginDecl, readPluginManifest } from '../facts/_plugin-yml.mjs'
 const walk = (dir, filter) => walkFiles(dir, { keep: filter, skipDirs: SKIP_DIRS, tolerant: true })
 
 
@@ -272,6 +276,9 @@ const DYNAMIC_DISPATCH = /parse_path\(|\.find\(\|t\| t\.name\(\)|normalize_addr\
 // ── 插件事实提取 ─────────────────────────────────────────────────────────
 const PLUGINS_DIR = path.join(repoRoot, 'crates')
 const PLUGIN_CRATE_PREFIX = 'symbio-plugin-'
+
+/** 已从清单迁到 `submit_plugin_decl!` 的键：清单里再留一份就是同一事实的第二个 owner。 */
+const MOVED_KEYS = ['plugin_assembly', 'plugin_order', 'plugin_optional', 'plugin_undisablable']
 /** 插件 id -> crate 目录（crates/symbio-plugin-<id>） */
 const crateDirOf = (id) => path.join(PLUGINS_DIR, PLUGIN_CRATE_PREFIX + id)
 
@@ -430,6 +437,74 @@ for (const p of pluginDirs) {
       `插件目录名是 \`${p.dirName}\`，而 \`PluginMeta::new\` 首参是 \`${p.metaId}\`；` +
         `容器按**目录名**分发，首参不一致会让生成器/文档写出 \`${p.metaId}/…\` 这类不存在的路由`,
     )
+  }
+}
+
+// ── E-016：装配声明与目录名一致、全仓自洽 ───────────────────────────────
+//
+// 装配位（装第几位 / 可否停用 / 是否市场可选 / 是否必装）由插件自己在 `src/lib.rs`
+// 的 `submit_plugin_decl!` 里自报，链接期进 `inventory`。运行期那份校验
+// （`symbio_platform::deploy::validate`）只看**链接进本次构建**的声明；本脚本看**全仓
+// 所有插件目录**——两边各判自己看得见的那一半，没有一条判据被写两遍：
+//
+// - 脚本判：id 是字面量且 == 目录名（运行期看不见目录）、每个插件恰好一条声明、
+//   全仓装配序唯一（子集装配里看不见缺的那个插件）、`PLUGIN.yml` 不得残留已迁走的键。
+// - 运行期判：`required ∧ optional`、`optional ∧ undisablable`、宿主插件带启停属性。
+//
+// 为什么 id 一致性必须在这里：目录名是路由前缀（E-001 同一条判据的邻居），声明里的 id
+// 决定「它进哪张清单」。两者不一致时，运行期的清单与真实目录各说一套，而没有任何测试
+// 会因此变红——那正是 E-001 当初被写出来的形状。
+{
+  const seenOrder = new Map()
+  for (const p of pluginDirs) {
+    const rel = `crates/${PLUGIN_CRATE_PREFIX}${p.dirName}/src/lib.rs`
+    let decl
+    try {
+      decl = readPluginDecl(repoRoot, p.dirName)
+    } catch (e) {
+      report('E-016', 'error', rel, 0, String(e.message ?? e).replace(`${repoRoot}`, ''))
+      continue
+    }
+    if (decl.id === null) {
+      report('E-016', 'error', rel, decl.line, '`submit_plugin_decl!` 的 `id` 必须是字符串字面量——审计要拿它与目录名比对')
+    } else if (decl.id !== p.dirName) {
+      report(
+        'E-016',
+        'error',
+        rel,
+        decl.line,
+        `插件目录名是 \`${p.dirName}\`，而装配声明的 id 是 \`${decl.id}\`；` +
+          '声明决定它进哪张清单，目录名决定它挂在哪条路由前缀下，两者必须是同一个名字',
+      )
+    }
+    if (decl.assembly === 'sub_agent') {
+      if (!(decl.order > 0)) {
+        report('E-016', 'error', rel, decl.line, '子树插件的 `order` 必须是正整数——装配序决定挂载与补目录的顺序')
+      } else if (seenOrder.has(decl.order)) {
+        report(
+          'E-016',
+          'error',
+          rel,
+          decl.line,
+          `装配序 ${decl.order} 已被 \`${seenOrder.get(decl.order)}\` 占用——重复会让挂载顺序取决于链接顺序`,
+        )
+      } else {
+        seenOrder.set(decl.order, p.dirName)
+      }
+    }
+    // 装配位已迁到 Rust：清单里再留一份就是第二个 owner，迟早与代码分叉。
+    const manifest = readPluginManifest(repoRoot, p.dirName)
+    for (const key of MOVED_KEYS) {
+      if (key in manifest) {
+        report(
+          'E-016',
+          'error',
+          pluginManifestRel(p.dirName),
+          0,
+          `\`${key}\` 已迁到 \`src/lib.rs\` 的 \`submit_plugin_decl!\`——清单里留一份等于同一事实两个 owner`,
+        )
+      }
+    }
   }
 }
 
@@ -1588,6 +1663,7 @@ const ruleNames = {
   'E-013': 'loop 驱动器的 import 根 ⊆ 闭族',
   'E-014': '插件导出根零 pub',
   'E-015': '插件有 README',
+  'E-016': '装配声明 == 目录名且全仓自洽',
 }
 for (const [rule, name] of Object.entries(ruleNames)) {
   const n = hitsByRule.get(rule) ?? 0

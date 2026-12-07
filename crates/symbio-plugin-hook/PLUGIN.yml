@@ -1,7 +1,6 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: hook
 plugin_comment: 钩子
-plugin_assembly: sub_agent
-plugin_order: 130
 # 跨插件地址（相对地址）：生成 crates/symbio-plugin-api/src/routes.rs 的 ROUTE_* 常量
 plugin_routes: fire

@@ -40,13 +40,9 @@ const ROSTER_TEXT = [
   '',
 ].join('\n')
 
-const DEPLOY_TEXT = [
-  'pub const ASSEMBLY_SUB_AGENT_PLUGINS: &[&str] = &[',
-  '    "plugin_manager",',
-  '    "a",',
-  '];',
-  '',
-].join('\n')
+/** 装配声明：子树清单的来源是每个插件 `src/lib.rs` 的 `submit_plugin_decl!`。 */
+const declOf = (id, extra = '') =>
+  `symbio_plugin_api::submit_plugin_decl!(id: "${id}", order: 100${extra});\n`
 
 const LEDGER_TEXT = [
   '---',
@@ -102,9 +98,8 @@ function cleanTree() {
     [LEDGER]: LEDGER_TEXT,
     'crates/symbio-plugin-a/Cargo.toml': '[package]\nname = "symbio-plugin-a"\n',
     'crates/symbio-plugin-c/Cargo.toml': '[package]\nname = "symbio-plugin-c"\n',
-    'crates/symbio-plugin-a/src/lib.rs': 'pub const A: &str = "a";\n',
-    'crates/symbio-plugin-c/src/lib.rs': 'pub const B: &str = "b";\n',
-    'crates/symbio-platform/src/deploy/mod.rs': DEPLOY_TEXT,
+    'crates/symbio-plugin-a/src/lib.rs': `pub const A: &str = "a";\n${declOf('a')}`,
+    'crates/symbio-plugin-c/src/lib.rs': `pub const B: &str = "b";\n${declOf('c')}`,
   }
 }
 

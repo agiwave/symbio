@@ -1,10 +1,8 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: heartbeat
 plugin_comment: 心跳调度：会话空闲后自主开一轮（经地址面写会话收件箱，随每棵子树分形）
-plugin_assembly: sub_agent
-plugin_order: 50
 # 高阶能力：市场可选、不默认装配（scripts/facts/assembly.mjs → ASSEMBLY_OPTIONAL_PLUGINS）
-plugin_optional: true
 # 本插件产出的**触发方式**（scripts/facts/trigger-kinds.mjs 读取 →
 # crates/symbio-platform/src/kernel/event/trigger_kinds.gen.rs）。写体 `meta.trigger.kind`
 # 只认登记过的取值，拼错在写路径当场拒（不静默降级成一条普通用户消息）。

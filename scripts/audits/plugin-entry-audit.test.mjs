@@ -37,15 +37,38 @@ const DECLARED_RULES = [...fs.readFileSync(script, 'utf8').matchAll(/^ {2}'(E-\d
  */
 function audit(files, { strict = false, readme = true } = {}) {
   return withTempTree(files, (root) => {
+    const pluginDirs = new Set(
+      Object.keys(files)
+        .map((r) => (r.match(/^(crates\/symbio-plugin-[^/]+)\//) || [])[1])
+        .filter(Boolean)
+        // 门面 crate 不是插件（`symbio-plugin-api`）：它没有装配位。
+        .filter((d) => d !== 'crates/symbio-plugin-api'),
+    )
     if (readme) {
       // 每份夹具插件都补一页 README：E-015 判的就是「有没有」，正文不参与判定。
-      for (const dir of new Set(
-        Object.keys(files)
-          .map((r) => (r.match(/^(crates\/symbio-plugin-[^/]+)\//) || [])[1])
-          .filter(Boolean),
-      )) {
+      for (const dir of pluginDirs) {
         const p = path.join(root, dir, 'README.md')
         if (!fs.existsSync(p)) fs.writeFileSync(p, '# fixture' + String.fromCharCode(10))
+      }
+    }
+    // 装配声明（E-016）：真仓里由插件自己写，夹具里由本函数补一条——否则每条用例都会
+    // 额外红在「没有 submit_plugin_decl!」上，而那不是它要测的东西。装配序按目录名
+    // 派生，保证同一棵树内唯一。
+    let seq = 100
+    for (const dir of [...pluginDirs].sort()) {
+      const id = dir.slice('crates/symbio-plugin-'.length)
+      const yml = path.join(root, dir, 'PLUGIN.yml')
+      if (!fs.existsSync(yml)) fs.writeFileSync(yml, `plugin_id: ${id}${String.fromCharCode(10)}`)
+      const lib = path.join(root, dir, 'src', 'lib.rs')
+      fs.mkdirSync(path.dirname(lib), { recursive: true })
+      const cur = fs.existsSync(lib) ? fs.readFileSync(lib, 'utf8') : ''
+      if (!cur.includes('submit_plugin_decl!')) {
+        fs.writeFileSync(
+          lib,
+          cur +
+            `symbio_plugin_api::submit_plugin_decl!(id: "${id}", order: ${seq++});` +
+            String.fromCharCode(10),
+        )
       }
     }
     const env = { ...process.env, NO_COLOR: '1' }
@@ -1167,4 +1190,55 @@ test('E-015 不误报：插件有 README.md', () => {
   })
   assert.equal(r.status, 0, r.stdout)
   assert.doesNotMatch(r.stdout, E015_HIT)
+})
+
+// ── E-016：装配声明 == 目录名且全仓自洽 ──────────────────────────────────
+// 装配位由插件自己在 `src/lib.rs` 的 `submit_plugin_decl!` 里自报（装第几位 / 可否停用 /
+// 是否市场可选 / 是否必装），链接期进 `inventory`。运行期那份校验只看**链接进本次构建**
+// 的声明，所以「声明与目录名是否同一个名字」「全仓装配序是否唯一」只剩这里能判。
+// 夹具的声明由 `audit()` 自动补（见函数头），下列用例显式写出声明以制造违规。
+
+const E016_HIT = /\[ERROR\]\s+E-016\s+crates\/symbio-plugin-(agent|telegram)\//
+
+test('E-016 命中：声明 id 与目录名不一致', () => {
+  const r = audit({
+    ...CLEAN,
+    'crates/symbio-plugin-agent/src/lib.rs':
+      'symbio_plugin_api::submit_plugin_decl!(id: "agents", order: 100);\n',
+  })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, E016_HIT)
+})
+
+test('E-016 命中：两个插件抢同一个装配序', () => {
+  const r = audit({
+    ...CLEAN,
+    'crates/symbio-plugin-agent/src/lib.rs':
+      'symbio_plugin_api::submit_plugin_decl!(id: "agent", order: 100);\n',
+    // `discoverPlugins` 只收有 `impl Plugin for` 的目录——第二份声明要挂在真插件上。
+    'crates/symbio-plugin-telegram/src/plugin.rs': TELEGRAM_PLUGIN,
+    'crates/symbio-plugin-telegram/src/lib.rs':
+      'symbio_plugin_api::submit_plugin_decl!(id: "telegram", order: 100);\n',
+    'crates/symbio-plugin-telegram/README.md': '# telegram',
+  })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /E-016.*装配序 100 已被/)
+})
+
+test('E-016 命中：清单里残留已迁走的装配键', () => {
+  const r = audit({
+    ...CLEAN,
+    'crates/symbio-plugin-agent/PLUGIN.yml': 'plugin_id: agent\nplugin_assembly: sub_agent\n',
+  })
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /E-016.*plugin_assembly.*已迁到/)
+})
+
+test('E-016 不误报：host 插件写 assembly: none', () => {
+  const r = audit({
+    ...CLEAN,
+    'crates/symbio-plugin-agent/src/lib.rs':
+      'symbio_plugin_api::submit_plugin_decl!(id: "agent", assembly: none);\n',
+  })
+  assert.equal(r.status, 0, r.stdout)
 })

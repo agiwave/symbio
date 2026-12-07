@@ -64,7 +64,7 @@ const PLUGIN_CRATE_PREFIX = "symbio-plugin-";
 const refLink = createRefLink(ROOT, "docs/ref");
 // 插件工厂 id 的 owner 是**插件自己**（`crates/symbio-plugin-<id>/src/lib.rs` 的
 // `pub(crate) const`）。这里读的装配清单只剩「跨 crate 必须认识」的那几个（地址根 /
-// 装配拓扑，见 `scripts/facts/assembly.mjs` 的 ROUTING_IDS）；其余 id 由
+// 装配拓扑，见 `crates/symbio-platform/src/deploy/mod.rs` 的常量）；其余 id 由
 // `analyzePlugin` 从各 crate 自己的常量表解析。
 const IDS_FILE = path.join(ROOT, "crates", "symbio-platform", "src", "deploy", "mod.rs");
 /**

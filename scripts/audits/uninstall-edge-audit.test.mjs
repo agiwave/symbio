@@ -52,7 +52,12 @@ const HOST_CARGO = [
   '# <<< plugin-links:end',
 ].join('\n')
 
-/** 搭一棵最小的假仓：alpha / beta 可卸载、locked 不可停用。 */
+/** 装配声明：可卸载插件的 lib.rs 必有这一条（`readPluginDecl` 的唯一输入）。 */
+const decl = (id, tail = '') =>
+  `symbio_plugin_api::submit_plugin_decl!(id: "${id}", order: 100${tail});
+`
+
+/** 搭一棵最小的假仓：alpha / beta 可卸载、locked 必装。 */
 function makeTree(extra = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'uninstall-edge-'))
   const write = (rel, text) => {
@@ -62,13 +67,13 @@ function makeTree(extra = {}) {
   }
   write('crates/symbio-plugin-alpha/PLUGIN.yml', 'plugin_id: alpha\n')
   write('crates/symbio-plugin-alpha/Cargo.toml', '[package]\nname = "symbio-plugin-alpha"\n')
-  write('crates/symbio-plugin-alpha/src/lib.rs', 'pub fn a() {}\n')
+  write('crates/symbio-plugin-alpha/src/lib.rs', `pub fn a() {}\n${decl('alpha')}`)
   write('crates/symbio-plugin-beta/PLUGIN.yml', 'plugin_id: beta\n')
   write('crates/symbio-plugin-beta/Cargo.toml', '[package]\nname = "symbio-plugin-beta"\n')
-  write('crates/symbio-plugin-beta/src/lib.rs', 'pub fn b() {}\n')
-  write('crates/symbio-plugin-locked/PLUGIN.yml', 'plugin_id: locked\nplugin_undisablable: true\n')
+  write('crates/symbio-plugin-beta/src/lib.rs', `pub fn b() {}\n${decl('beta')}`)
+  write('crates/symbio-plugin-locked/PLUGIN.yml', 'plugin_id: locked\n')
   write('crates/symbio-plugin-locked/Cargo.toml', '[package]\nname = "symbio-plugin-locked"\n')
-  write('crates/symbio-plugin-locked/src/lib.rs', 'pub fn c() {}\n')
+  write('crates/symbio-plugin-locked/src/lib.rs', `pub fn c() {}\n${decl('locked', ', required')}`)
   write('crates/symbio-platform/src/kernel/mod.rs', 'pub fn k() {}\n')
   write('crates/symbio-platform/Cargo.toml', '[package]\nname = "symbio-platform"\n')
   write('crates/symbio/src/lib.rs', HOST_LIB)
@@ -90,7 +95,7 @@ const edgeMessages = (root) => judge(root).errors
 
 // ── 目标集合 ──────────────────────────────────────────────────────────────
 
-test('disablablePlugins：排除不可停用与 plugin-api，crate 名转下划线', () => {
+test('disablablePlugins：排除必装与 plugin-api，crate 名转下划线', () => {
   withTree({}, (root) => {
     const { targets, skipped } = disablablePlugins(root)
     assert.deepEqual(targets.map((t) => t.id), ['alpha', 'beta'])
@@ -138,14 +143,14 @@ test('rustEdges：别的 crate 写 `use` ⇒ 红并点名目标', () => {
 })
 
 test('rustEdges：插件 A 引用插件 B ⇒ 红（最该抓的一条）', () => {
-  withTree({ 'crates/symbio-plugin-beta/src/lib.rs': 'use symbio_plugin_alpha as a;\n' }, (root) => {
+  withTree({ 'crates/symbio-plugin-beta/src/lib.rs': `use symbio_plugin_alpha as a;\n${decl('beta')}` }, (root) => {
     const { hits } = rustEdges({ root, targets: disablablePlugins(root).targets })
     assert.deepEqual(hits.map((h) => h.target), ['alpha'])
   })
 })
 
 test('rustEdges：自己的 crate 引用自己 ⇒ 不算边', () => {
-  withTree({ 'crates/symbio-plugin-alpha/src/lib.rs': 'pub use symbio_plugin_alpha::inner;\n' }, (root) => {
+  withTree({ 'crates/symbio-plugin-alpha/src/lib.rs': `pub use symbio_plugin_alpha::inner;\n${decl('alpha')}` }, (root) => {
     assert.deepEqual(rustEdges({ root, targets: disablablePlugins(root).targets }).hits, [])
   })
 })

@@ -1,13 +1,11 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: reputation
 plugin_comment: 声誉台账：把承诺三格折成各主体的守约与违约账（淘汰裁决与出口共用的那一个口径）
 # 读数能力包：没有工具、没有路由、没有行为、没有端口——交一条视图与一种裁决事实。实例仍然
 # 要有（与 `cost` 同一条理由）：装配清单按插件目录挂载，停用插件 ⇒ 实例不构造 ⇒ 这条视图
 # 从插件树里消失。
-plugin_assembly: sub_agent
-plugin_order: 61
 # 高阶读数：市场可选、不默认装配（scripts/facts/assembly.mjs → ASSEMBLY_OPTIONAL_PLUGINS）
-plugin_optional: true
 # `commitment.*` 四格的 owner 是 `loop`，写方是效果通路与 `agent` 的立约效果；本包只折别人的
 # 格。本包自己只写淘汰裁决 `verdict.asserted`（声明在本包 `decl.rs`，归属缺省 `@principal`），
 # 单消费方 ⇒ 仍然没有 `shared_events`。

@@ -70,5 +70,5 @@ symbio-cli --heartbeat [--homedir <路径>]
 
 - 多进程共享同一 store 时存在极小的同 tick 竞态窗口（A 进程刚触发、心跳消息尚未落盘时 B 进程同 tick 扫描）；守护模式部署建议 store 隔离。
 - 日志中的 `~/.symbio/...` 为静态模板文本，不代表实际 homedir 解析结果。
-- **可停用**：本插件在必需清单里（`ASSEMBLY_SUB_AGENT_PLUGINS`），因此**可停用不可删除**。停用的可执行形态是注册表的 `set_enabled(false)` ⇒ `stop(Disabled)`：常驻循环在停机窗口内退出（超时要 `abort`），能力表里的 `heartbeat` 两行（工具 + 选项）随下一轮收集消失，会话那一侧一行不少。判据两处各钉一半：本片 `plugin.test.rs`，容器侧 `crates/symbio-plugin-composite/src/composite.test.rs`（经工厂 id + 真实 `mount_all`，不 import 兄弟模块）。
+- **可停用也可删除**：本插件是市场可选插件（`submit_plugin_decl!(…, optional)`）——不进默认装配、不在必装集，两条破坏性动作都不受限。停用的可执行形态是注册表的 `set_enabled(false)` ⇒ `stop(Disabled)`：常驻循环在停机窗口内退出（超时要 `abort`），能力表里的 `heartbeat` 两行（工具 + 选项）随下一轮收集消失，会话那一侧一行不少。判据两处各钉一半：本片 `plugin.test.rs`，容器侧 `crates/symbio-plugin-composite/src/composite.test.rs`（经工厂 id + 真实 `mount_all`，不 import 兄弟模块）。
 - **停用后已存的配置不动**：`metadata.heartbeat` 是会话的数据，不是本插件的数据——它的 owner 是那块 metadata 的语义，谁在场都能读；卸载会话才带走它。

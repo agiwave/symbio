@@ -1,8 +1,7 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: web
 plugin_comment: 网络访问
-plugin_assembly: sub_agent
-plugin_order: 100
 
 # 授权行（同 agent 的口径）：工具主体——工具响应的权威动作是**产生产物**。
 principal_tool_fetch: vap://web/fetch|produce.artifact|thread_private

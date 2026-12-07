@@ -1,8 +1,7 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: skill
 plugin_comment: 技能
-plugin_assembly: sub_agent
-plugin_order: 150
 # 本插件**拥有**的事件名不再进跨插件共享表（scripts/facts/events-rs.mjs 读的 `shared_events`）：
 # `memory.calibrated` 除 owner 之外没有生产读方——折叠搬进本包之后，唯一的另一个
 # 读者改按报表登记读 `slot: calibration`，名字因此回到 `decl.rs` 自己那行常量（`CS-007`）。

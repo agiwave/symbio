@@ -60,8 +60,8 @@ impl: done
 条目上恒有三个动作（启用 / 停用 / 卸载），显隐由 `DetailAction.when` 判定：
 
 - `启用`：停用时可见；
-- `停用`：已启用**且**允许停用时可见（界面底座插件拒绝停用，见装配方的
- `ASSEMBLY_UNDISABLABLE_PLUGINS`）；
+- `停用`：已启用**且**允许停用时可见（界面底座插件拒绝停用，见
+ `symbio_platform::deploy::undisablable_plugins()`——集合来自各插件自报的 `undisablable`）；
 - `卸载`（`id = vdfs.delete`）：非必需时可。声明真实动作键既换了文案
   （「删除」→「卸载」），也顶掉了兜底那一个——必需插件于是连按钮都不出现，
   而不是点了才报错；前端只按后端下发的动作键转发。
@@ -90,8 +90,8 @@ impl: done
 
 候选三判据（缺一不可，见 `market_candidates`）：
 
-1. **可选**——`PLUGIN.yml` 声明 `plugin_optional: true`，即不在 `ASSEMBLY_CORE_PLUGINS` 内
-   （核心插件默认加载且不可删除，不进市场）；
+1. **可选**——插件在 `src/lib.rs` 的 `submit_plugin_decl!` 里自报 `optional`，即不在
+   `core_plugins()` 内（核心插件默认加载，不进市场）；
 2. **未装配**——当前容器注册表里没有它的**挂载实例**，不看目录是否存在：历史 homedir
    会残留旧版默认装配留下的可选插件目录，那些目录没挂上也不在跑，不该把市场占满到
    「一个都没有」；从市场安装它们走容器 `install`（只按实例表判重），正好重新启用；
@@ -131,8 +131,8 @@ impl: done
 
 ## 关联
 
-- 核心 / 可选插件清单：`crates/symbio-platform/src/deploy/mod.rs` 的 `ASSEMBLY_CORE_PLUGINS` /
-  `ASSEMBLY_OPTIONAL_PLUGINS`（由 `scripts/facts/assembly.mjs` 从 `PLUGIN.yml` 投影生成）
+- 核心 / 可选插件清单：`symbio_platform::deploy` 的 `core_plugins()` / `optional_plugins()`
+  （各插件 `src/lib.rs` 的 `submit_plugin_decl!` 链接期进 `inventory`，`deploy` 只做投影）
 - 装配判据与运行期增删：`crates/symbio-plugin-composite/src/registry.rs`
 - 注册表动词（根上的 `Action(plugins|enable|disable)` / `Write` / `Delete`）：
  `crates/symbio-plugin-composite/src/vdfs.rs`

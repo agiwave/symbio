@@ -22,9 +22,10 @@
  *
  * ## 判谁
  *
- * 目标 = `crates/symbio-plugin-*` 里 `plugin_undisablable` 不为 `true` 的插件。
- * `plugin_manager` / `vdfs` 是界面底座（`ASSEMBLY_UNDISABLABLE_PLUGINS`），没有
- * 「卸载」这条路，对它们的编译期边不构成静默边——判了只会逼人写豁免。
+ * 目标 = `crates/symbio-plugin-*` 里**没有自报 `required`** 的插件。判据取必装集
+ * 而不是「不可停用集」：`uninstall` 拒绝的是 `required`（`PluginRegistry::is_required`），
+ * 停用判据是另一条（`undisablable`）。两者不是同一个集合——`model` 必装但可停用。
+ * 对必装插件来说没有「卸载」这条路，它们的编译期边不构成静默边，判了只会逼人写豁免。
  *
  * ## 豁免只承认一种链接形态
  *
@@ -63,7 +64,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { green, red, dim } from '../color.mjs'
 import { blankComments } from '../rust-scan.mjs'
-import { PLUGIN_CRATE_PREFIX, pluginIds, readPluginManifest } from '../facts/_plugin-yml.mjs'
+import { PLUGIN_CRATE_PREFIX, pluginIds, readPluginDecl } from '../facts/_plugin-yml.mjs'
 import { walkFiles } from '../fs-walk.mjs'
 /** 按**文件名谓词**收文件（判据只关心 `*.rs` / `Cargo.toml` 这类名字）。 */
 function walk(dir, out, names) {
@@ -90,24 +91,24 @@ const SCAN_ROOTS = ['crates', 'apps/desktop/src']
 const SKIP_DIRS = new Set(['target', 'node_modules', '.git'])
 
 /**
- * 可卸载插件：`crates/symbio-plugin-*` 里 `plugin_undisablable` 不为 `true` 的那些。
+ * 可卸载插件：`crates/symbio-plugin-*` 里**没有自报 `required`** 的那些。
  *
  * 返回的 `crate` 是 Rust 里的标识符形态（`-` → `_`），`manifest` 用连字符形态
- * （Cargo 依赖键）。清单读不出 / 为空都往上抛——那是「范围读空了」，不是「没有插件」。
+ * （Cargo 依赖键）。声明读不出 / 为空都往上抛——那是「范围读空了」，不是「没有插件」。
  */
 export function disablablePlugins(root) {
   const ids = pluginIds(root)
   const out = []
   const skipped = []
   for (const id of ids) {
-    const manifest = readPluginManifest(root, id)
+    const decl = readPluginDecl(root, id)
     const entry = {
       id,
       crate: `${PLUGIN_CRATE_PREFIX}${id}`.replace(/-/g, '_'),
       manifest: `${PLUGIN_CRATE_PREFIX}${id}`,
       dir: `crates/${PLUGIN_CRATE_PREFIX}${id}`,
     }
-    if (manifest.plugin_undisablable === 'true') skipped.push(entry)
+    if (decl.required) skipped.push(entry)
     else out.push(entry)
   }
   return { targets: out, skipped }

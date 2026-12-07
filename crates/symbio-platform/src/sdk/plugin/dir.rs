@@ -211,11 +211,11 @@ pub const PLUGIN_RESERVED_KEYS: &[&str] = &[
 // 键名与它投影的来源**逐字对应**，改一处就能顺着找到另一处：
 // `plugin_version` ← `PluginEntry::version`（**即 [`PLUGIN_KEY_VERSION`] 的真值**）、
 // `plugin_required` ← `PluginEntry::required`、
-// `plugin_can_disable` ← `ASSEMBLY_UNDISABLABLE_PLUGINS` 的补集。
+// `plugin_can_disable` ← 装配声明里 `undisablable` 的补集。
 
 /// 投影键：构造者是否声明为必需（`PluginEntry::required`）——必需即**不可删除**
 pub const PLUGIN_KEY_REQUIRED: &str = "plugin_required";
-/// 投影键：是否允许停用（= 不在装配方的 `ASSEMBLY_UNDISABLABLE_PLUGINS` 里）
+/// 投影键：是否允许停用（= 不在装配声明自报的 `undisablable` 集合里）
 pub const PLUGIN_KEY_CAN_DISABLE: &str = "plugin_can_disable";
 
 /// 插件自身目录 Key（[`PluginDir`]）—— **键与值同住**（ 根因一）

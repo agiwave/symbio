@@ -14,7 +14,7 @@ use super::*;
 
 use std::path::Path;
 use symbio_plugin_api::{PluginError, PluginPayload};
-use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER, PLUGIN_ID_VDFS};
+use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER};
 
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
@@ -398,16 +398,23 @@ impl Plugin for NopPlugin {
 
 // ==================== 停用：界面底座插件不可关 ====================
 
-/// 界面底座插件（[`ASSEMBLY_UNDISABLABLE_PLUGINS`]）拒绝停用——停掉它就没有界面再把它打开
+/// 界面底座插件（[`undisablable_plugins`]）拒绝停用——停掉它就没有界面再把它打开
+///
+/// 底座集合来自**装配声明**，而声明是链接事实：本测试二进制只链接本 crate，
+/// 兄弟插件的声明不在这里。故夹具自带两条声明（见文件末尾），测试判的是机制
+/// ——「声明为底座 ⇒ 拒绝停用」——而不是「哪几个插件恰好是底座」（那是装配根的验收面，
+/// 由 `crates/symbio/src/assembly_acceptance.test.rs` 判）。
 #[tokio::test]
 async fn disabling_an_undisablable_plugin_is_refused() {
     let root = temp_root("undisablable");
+    put_plugin(&root, LEDGER_BASE, r#"{"plugin_provider": "ledger_base"}"#);
     let reg = registry_at(&root, Vec::new());
 
-    for name in ASSEMBLY_UNDISABLABLE_PLUGINS {
-        let err = reg.set_enabled(name, false).await.unwrap_err();
-        assert!(err.contains("界面底座"), "{name} 应被拒绝停用：{err}");
-    }
+    let err = reg.set_enabled(LEDGER_BASE, false).await.unwrap_err();
+    assert!(
+        err.contains("界面底座"),
+        "{LEDGER_BASE} 应被拒绝停用：{err}"
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -442,18 +449,22 @@ async fn disabling_writes_the_flag_and_drops_the_instance() {
 
 /// 必装插件不可删除（可以停用）；不存在的插件如实报错
 ///
-/// 判据取编译期 [`ASSEMBLY_REQUIRED_PLUGINS`]，与注入的默认装配清单无关：这里的
+/// 判据取装配声明投影的 [`required_plugins`]，与注入的默认装配清单无关：这里的
 /// 清单刻意只放 `alpha`，验证「不在必装集 ⇒ 即便在默认装配清单里也能删」的另一半。
 #[tokio::test]
 async fn uninstall_refuses_required_and_unknown_plugins() {
     let root = temp_root("uninstall");
-    put_plugin(&root, PLUGIN_ID_VDFS, r#"{"plugin_provider": "vdfs"}"#);
+    put_plugin(
+        &root,
+        LEDGER_LOCKED,
+        r#"{"plugin_provider": "ledger_locked"}"#,
+    );
     put_plugin(&root, "alpha", r#"{"plugin_provider": "alpha"}"#);
     let reg = registry_at(&root, vec!["alpha".to_string()]);
 
-    let err = reg.uninstall(PLUGIN_ID_VDFS).await.unwrap_err();
+    let err = reg.uninstall(LEDGER_LOCKED).await.unwrap_err();
     assert!(err.contains("必需插件"), "必装插件只能停用：{err}");
-    assert!(root.join(PLUGIN_ID_VDFS).exists(), "拒绝时不得动目录");
+    assert!(root.join(LEDGER_LOCKED).exists(), "拒绝时不得动目录");
 
     // alpha 虽在注入的默认装配清单里，但不在必装集 ⇒ 允许卸载。
     reg.uninstall("alpha").await.unwrap();
@@ -485,3 +496,18 @@ async fn uninstall_removes_the_instance_and_the_directory() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// ==================== 装配声明夹具 ====================
+//
+// 「必装」「界面底座」是**装配声明的投影**，而声明是链接事实：本 crate 的测试二进制只
+// 链接自己，兄弟插件的声明不会进来。判机制的两个用例因此自带声明，而不是借真实插件的
+// 名字——否则用例是否成立就取决于「那个兄弟 crate 恰好被链接」，是一条看不见的前提。
+//
+// 名字带 `ledger_` 前缀：它们不是插件目录，不与任何真实 id 撞车；装配序取大值，
+// 排在真实插件之后（本二进制里没有真实插件，只是让顺序在夹具内部稳定）。
+
+const LEDGER_BASE: &str = "ledger_base";
+const LEDGER_LOCKED: &str = "ledger_locked";
+
+symbio_plugin_api::submit_plugin_decl!(id: LEDGER_BASE, order: 9001, undisablable);
+symbio_plugin_api::submit_plugin_decl!(id: LEDGER_LOCKED, order: 9002, required);

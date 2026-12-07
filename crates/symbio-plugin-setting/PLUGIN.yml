@@ -1,7 +1,6 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: setting
 plugin_comment: 智能体自身的信息设置与指令（分形：系统树与每棵子树各有一份）
-plugin_assembly: sub_agent
 # 默认核心集：AGENTS.md 指令注入依赖本插件在每次装配中在场
 # （人格 / 稳定指令归 setting；动态记忆归 memory 的 MEMORY.md）
-plugin_order: 190

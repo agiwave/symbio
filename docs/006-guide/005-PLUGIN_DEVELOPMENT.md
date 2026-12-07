@@ -41,7 +41,8 @@ rust-version = "1.91"
 
 [dependencies]
 # **只依赖门面**：`symbio-plugin-api` 已经转出语法（kernel）、ABI 形状（contract）与
-# 机制（sdk）三模块，装配清单也经它转出（平台 `deploy` 模块的 `ASSEMBLY_*`）。直接写
+# 机制（sdk）三模块，装配声明的提交宏也经它转出（平台 `deploy` 模块的
+# `submit_plugin_decl!` 与投影函数）。直接写
 # kernel / contract / sdk / deploy 四行会被 `plugin-surface-audit`（HS-001）判红——
 # 那不是风格问题，它决定「插件依赖几个架构模块」由边界决定还是由某段代码顺手写了哪个前缀决定。
 symbio-plugin-api = { path = "../symbio-plugin-api" }
@@ -55,18 +56,40 @@ tracing = { workspace = true }
 **外部依赖只写 `{ workspace = true }`**，版本唯一源在根 `[workspace.dependencies]`。
 根清单的 `members = ["crates/*", …]` 会自动收进新目录，不用改 `Cargo.toml`。
 
-`PLUGIN.yml` 是**编译期装配声明**（`scripts/facts/assembly.mjs` 读取）：
+`PLUGIN.yml` 是**插件清单**（`scripts/facts/` 读取，供路由 / 授权 / 事件名等运行期事实）：
 
 ```yaml
-plugin_id: my_plugin # 必须等于目录名，否则生成器报错
+plugin_id: my_plugin # 必须等于目录名，否则审计报错
 plugin_comment: 我的插件
-plugin_assembly: sub_agent # 进标准插件树；或 none（不进）
-plugin_order: 300 # sub_agent 必填，整数，决定挂载顺序
+plugin_routes: root, watch # 本插件的路由分支（生成 routes.rs）
+# 授权行 / 跨插件事件名等按需追加
 ```
 
-**加插件 = 建目录 + 写 `PLUGIN.yml` + 写代码。** 装配清单、`symbio` 的依赖行与 `pub use` 行
-都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；手改生成区会被
-`gen-facts --check` 判红。
+**装配位不在清单里，在代码里**：装第几位、能不能被停用 / 卸载、是不是市场可选，
+由插件在 `src/lib.rs` 里自报一条装配声明：
+
+```rust
+// 普通子树插件：order 必填（正整数），决定挂载与补目录的顺序
+symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", order: 300);
+
+// 带属性：旗标名就是 `PluginDecl` 上的 builder 方法（拼错是编译错误）
+symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", order: 300, optional);
+//                                   也可以 , undisablable   界面底座，拒绝停用
+//                                   也可以 , required        必装，拒绝卸载
+
+// 宿主插件（目录即根，不参与容器扫描）
+symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", assembly: none);
+```
+
+**加插件 = 建目录 + 写 `PLUGIN.yml` + 写 `submit_plugin_decl!` + 写代码。** 装配清单、
+`symbio` 的依赖行与 `pub use` 行都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；
+手改生成区会被 `gen-facts --check` 判红。
+
+声明为什么在 Rust 而不是 YAML：改装配位要跟插件的其余代码一起被编译、被审，而 YAML 里
+的布尔值改动不会被任何编译器看见。代价写在明处——**必装是插件自报**，于是任何插件都能
+把自己标成不可删；救济是让扩张可见：`crates/symbio/src/assembly_acceptance.test.rs` 的
+`required_set_only_shrinks` 对一份显式期望值判精确相等，加一笔必装必须出现在 diff 里
+并说明理由。
 
 **插件 id 自己持有。** 部署身份是插件的自述，不是 core 的字典：在 `src/lib.rs` 写一条
 `pub(crate) const PLUGIN_ID_MY_PLUGIN: &str = "my_plugin";`（值必须等于目录名，E-001 守）。
@@ -238,9 +261,10 @@ impl MyTool {
 
 **不需要在任何地方登记**：容器扫描自己的目录（= 系统根，其下一层目录即一个插件），
 逐目录读 `PLUGIN.yml`，`plugin_provider` 指向已注册的工厂（`creator_has`）即实例化，
-并把该目录经 ctx 键 `PLUGIN_DIR` 告知插件。标准树挂哪些插件由各插件 `PLUGIN.yml` 的
-`plugin_assembly: sub_agent` 决定——生成器把它投影进 `symbio_platform::deploy::ASSEMBLY_SUB_AGENT_PLUGINS`
-（`home` 的 `SYSTEM_PLUGINS` 只是这份清单的别名，没有第二处要同步）。
+并把该目录经 ctx 键 `PLUGIN_DIR` 告知插件。标准树挂哪些插件由各插件自己 `src/lib.rs` 的
+`submit_plugin_decl!` 决定——声明链接期进 `inventory`，`symbio_platform::deploy` 的
+`core_plugins()` 把「非 optional 的那批」投影出来（`home` 的 `system_plugins()` 只是
+调这个投影，没有第二处要同步）。
 
 > ⚠️ **插件不要推导自己的目录。** 目录一律用 `PLUGIN_DIR` 给的 `PluginDir`
 > （`plugin_dir_from_ctx(ctx, PLUGIN_X)` / `self.dir`），**不要**按插件名反推落位

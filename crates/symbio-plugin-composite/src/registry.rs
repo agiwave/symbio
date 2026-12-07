@@ -50,7 +50,7 @@ use symbio_plugin_api::{
     PluginEntry, PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest,
     PluginStopReason, PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_PROVIDER, REQUIRED_PLUGINS,
 };
-use symbio_plugin_api::{ASSEMBLY_REQUIRED_PLUGINS, ASSEMBLY_UNDISABLABLE_PLUGINS};
+use symbio_plugin_api::{required_plugins, undisablable_plugins};
 
 /// **系统级插件工厂**：它们的目录就是**系统根本身**，与业务插件**并列**而非包含其中。
 ///
@@ -99,7 +99,7 @@ pub struct PluginRegistry {
     root: PathBuf,
     /// 构造者声明的**默认装配清单**（开箱补目录、默认挂载）。
     ///
-    /// 其中只有 [`ASSEMBLY_REQUIRED_PLUGINS`] 那份子集不可删；默认内置但可删的插件
+    /// 其中只有 [`required_plugins`] 那份子集不可删；默认内置但可删的插件
     /// 也在这里（否则首次启动不会补目录），删与不删由 `is_required` 另查必装集。
     required: Vec<String>,
     /// 构造上下文：运行期挂载新插件时由它派生子上下文
@@ -183,12 +183,12 @@ impl PluginRegistry {
 
     /// `name` 是否不可删除（= 构造者的必装底座）
     ///
-    /// 判据取编译期 [`ASSEMBLY_REQUIRED_PLUGINS`]，与 ctx 注入的 `self.required`
+    /// 判据取装配声明投影的 [`required_plugins`]，与 ctx 注入的 `self.required`
     /// （**默认装配清单**，决定 `ensure_required` 补哪些目录）刻意分开：默认内置
     /// 可删的插件也在 `self.required` 里（开箱补目录），但不在必装集里（允许卸载）。
     /// 「补目录」与「不可删」是两件事，各读各的清单。
     pub fn is_required(&self, name: &str) -> bool {
-        ASSEMBLY_REQUIRED_PLUGINS.contains(&name)
+        required_plugins().contains(&name)
     }
 
     /// 某插件的目录（**公开**：资源树合成挂载点节点时也要读它的身份）
@@ -504,12 +504,12 @@ impl PluginRegistry {
 
     /// 写装配位并即时生效：`true` = 挂载，`false` = 卸载（实例表随之增删）。
     ///
-    /// 界面底座插件（[`ASSEMBLY_UNDISABLABLE_PLUGINS`]）拒绝停用——理由见该常量文档。
+    /// 界面底座插件（[`undisablable_plugins`]）拒绝停用——理由见该函数文档。
     ///
     /// 停用一侧会先调 [`Plugin::stop`]：**摘实例之前**，
     /// 让插件有一次清理的机会（关监听 / 停后台任务 / 落盘）。
     pub async fn set_enabled(&self, name: &str, enabled: bool) -> Result<(), String> {
-        if !enabled && ASSEMBLY_UNDISABLABLE_PLUGINS.contains(&name) {
+        if !enabled && undisablable_plugins().contains(&name) {
             return Err(format!(
                 "「{name}」是界面底座插件，停用后界面将无法再操作它（如需停用请直接改 {PLUGIN_FILE}）"
             ));

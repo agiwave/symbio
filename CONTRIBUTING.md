@@ -309,16 +309,18 @@ mod tests;
 
 ## 5. 插件开发流程
 
-新增一个业务插件的最短路径（**加插件 = 建 crate 目录 + 写 `PLUGIN.yml` + 实现声明**，
-装配方与 `symbio-platform` 平台四臂零改动）：
+新增一个业务插件的最短路径（**加插件 = 建 crate 目录 + 写 `PLUGIN.yml` + 写一条装配声明 +
+实现 `Plugin`**，装配方与 `symbio-platform` 平台四臂零改动）：
 
 1. 建 crate：`crates/symbio-plugin-<name>/`，内含
  `Cargo.toml`（`name = "symbio-plugin-<name>"`，内部依赖走 `path`，外部版本一律 `{ workspace = true }`）、
- `PLUGIN.yml`（`plugin_id` **必须等于目录名**；`plugin_assembly: sub_agent` + 整数 `plugin_order`，或 `none`）、
+ `PLUGIN.yml`（`plugin_id` **必须等于目录名**；路由 / 授权行 / 跨插件事件名都写在这里）、
  `src/lib.rs` 与 `src/plugin.rs`。根清单的 `members = ["crates/*", …]` 会自动收进，不用改 `Cargo.toml`。
-2. 装配行由生成器投影：`crates/symbio-platform/src/deploy/mod.rs` 的 `PLUGIN_ID_*` 与装配清单来自各插件
- `PLUGIN.yml`；`crates/symbio/Cargo.toml` 的依赖行与 `crates/symbio/src/lib.rs` 的 `pub use` 行
- 来自目录投影（`scripts/facts/plugin-links-*.mjs`）。**两侧都不手改**，门禁自动重生成。
+2. 在 `src/lib.rs` 写一条装配声明：`submit_plugin_decl!(id: "<name>", order: <整数>)`，
+ 按需追加 `optional` / `undisablable` / `required` 旗标（宿主插件写 `assembly: none`）。
+ 声明链接期进 `inventory`，`symbio-platform::deploy` 只做收集与投影——**装配方零改动**。
+ `crates/symbio/Cargo.toml` 的依赖行与 `crates/symbio/src/lib.rs` 的 `pub use` 行来自目录投影
+ （`scripts/facts/plugin-links-*.mjs`）。**生成区不手改**，门禁自动重生成。
 3. 实现 [`Plugin`](docs/003-design/005-协议规范.md "DE-005-协议规范") trait 的 `route` 与 `traverse`；在文件末尾用
  `submit_object_creator!(PLUGIN_<NAME>, <Name>Plugin::build, dyn Plugin)` 自注册。
  **无需改 `init.rs`**：`home` 按装配清单构造子插件——这正是"零配置"。

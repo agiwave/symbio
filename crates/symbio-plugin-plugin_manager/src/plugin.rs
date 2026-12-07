@@ -45,7 +45,7 @@
 
 use serde_json::Value;
 use std::sync::Arc;
-use symbio_plugin_api::ASSEMBLY_UNDISABLABLE_PLUGINS;
+use symbio_plugin_api::undisablable_plugins;
 use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
@@ -54,7 +54,7 @@ use symbio_plugin_api::{
     VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
     VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK, VDFS_STATUS_NONE,
 };
-use symbio_plugin_api::{creator_has, ASSEMBLY_OPTIONAL_PLUGINS};
+use symbio_plugin_api::{creator_has, optional_plugins};
 use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
 
 use symbio_plugin_api::vdfs_delete;
@@ -137,10 +137,10 @@ const MARKET_EXT: &str = "market";
 /// 可选插件目录，那些目录既没挂上也不在跑，不该把市场占满到「一个都没有」——从市场
 /// 安装它们走的正是容器 `install`（只按实例表判重），会把目录重新启用。
 ///
-/// 第三项不可省：只按 `ASSEMBLY_OPTIONAL_PLUGINS` 渲染会给一个「点了没反应」的按钮——
+/// 第三项不可省：只按 `optional_plugins()` 渲染会给一个「点了没反应」的按钮——
 /// 那个工厂若没被链接进本二进制，容器没有它的 creator，安装只会得到 NotFound。
 fn market_candidates<F: Fn(&str) -> bool>(entries: &[PluginEntry], linked: F) -> Vec<Value> {
-    ASSEMBLY_OPTIONAL_PLUGINS
+    optional_plugins()
         .iter()
         .filter(|id| !entries.iter().any(|e| e.name == **id && e.mounted))
         .filter(|id| linked(id))
@@ -330,7 +330,7 @@ fn management_actions() -> Vec<DetailAction> {
             busy_label: Some("启用中…".to_string()),
             ..Default::default()
         },
-        // 停用：已启用**且**允许停用时可见（界面底座插件拒绝停用，见 `ASSEMBLY_UNDISABLABLE_PLUGINS`）
+        // 停用：已启用**且**允许停用时可见（界面底座插件拒绝停用，见 `undisablable_plugins()`）
         DetailAction {
             id: plugin_registry::disable::ACTION_KEY.to_string(),
             label: "停用".to_string(),
@@ -591,7 +591,7 @@ impl PluginManagerPlugin {
         obj.insert(PLUGIN_KEY_REQUIRED.to_string(), Value::Bool(entry.required));
         obj.insert(
             PLUGIN_KEY_CAN_DISABLE.to_string(),
-            Value::Bool(!ASSEMBLY_UNDISABLABLE_PLUGINS.contains(&entry.name.as_str())),
+            Value::Bool(!undisablable_plugins().contains(&entry.name.as_str())),
         );
         obj.insert(
             PLUGIN_KEY_VERSION.to_string(),

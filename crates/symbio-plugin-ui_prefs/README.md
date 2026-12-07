@@ -18,7 +18,7 @@ impl: done
 - 入口：插件管理 →「外观」分区（读写转发到本插件）
 - 不声明 `configurable`：避免 `ui_prefs` 条目里出现第二张通用外观表单
 - 不进侧边栏：`PluginMeta.hidden = true`
-- 核心插件：默认加载且不可删除（`plugin_undisablable: true`）
+- 核心且必装：默认加载、不可删除、不可停用（`submit_plugin_decl!` 里 `undisablable` + `required`）
 
 ## 「关于」的归属
 

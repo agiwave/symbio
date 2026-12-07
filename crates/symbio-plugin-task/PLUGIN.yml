@@ -1,8 +1,7 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: task
 plugin_comment: 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
-plugin_assembly: sub_agent
-plugin_order: 45
 # 本插件导出给别的插件命名的跨插件事件名（scripts/facts/events-rs.mjs 读取 →
 # crates/symbio-plugin-api/src/events.rs）。格位仍住 decl::EVENTS。
 # task.assigned（租约）不在此列： 后无外部消费方，名字随 owner 走（CS-007）。

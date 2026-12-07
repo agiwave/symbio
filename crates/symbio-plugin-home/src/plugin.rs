@@ -40,16 +40,17 @@ use {
 
 /// 系统必备插件：**home 的策略**，随构造交给容器。
 ///
-/// 系统（根）Agent 挂载的插件清单。**当前与子 Agent 子树逐项相同**，故直接取
-/// 装配方的 `ASSEMBLY_SUB_AGENT_PLUGINS`
-/// ——这里**不是**第二份手抄的字面量。父子因此「结构一致、能力对齐」；二者的差异在
-/// **收集期作用域**（`vdfs` 单槽归根、`model` 单槽按收集方）而非清单内容——详见
-/// `ASSEMBLY_SUB_AGENT_PLUGINS` 的文档。
+/// 系统（根）Agent 挂载的插件清单。**当前与子 Agent 子树逐项相同**，故直接取装配声明
+/// 投影出的核心集（`symbio_plugin_api::core_plugins()`——各插件自报的
+/// `submit_plugin_decl!` 里非 `optional` 的那批），父子因此「结构一致、能力对齐」；
+/// 二者的差异在**收集期作用域**（`vdfs` 单槽归根、`model` 单槽按收集方）而非清单内容。
 ///
-/// 默认装配取**核心集**：可选插件由 `plugin_optional` 声明，不进这张清单，
-/// 因此不会在首次启动时被补出目录，而是出现在插件市场里等用户按需安装。这里仍无
-/// 第二份字面量——`SYSTEM_PLUGINS` 是核心集的纯别名。
-pub const SYSTEM_PLUGINS: &[&str] = symbio_plugin_api::ASSEMBLY_CORE_PLUGINS;
+/// 这里**不是**第二份手抄的字面量，也不是本模块的判断：清单 owner 是每个插件自己的
+/// 装配声明，本函数只借出 `deploy` 的投影。默认装配取**核心集**——可选插件不进这张
+/// 清单，因此不会在首次启动时被补出目录，而是出现在插件市场里等用户按需安装。
+fn system_plugins() -> &'static [&'static str] {
+    symbio_plugin_api::core_plugins()
+}
 
 /// Home 自己的插件目录 = **系统根** `<homedir>`
 ///
@@ -348,7 +349,7 @@ impl HomePlugin {
         sub_context.set(PLUGIN_DIR, PluginDir::at(dir.dir(), PLUGIN_ID_COMPOSITE));
         sub_context.set(
             REQUIRED_PLUGINS,
-            SYSTEM_PLUGINS.iter().map(|s| (*s).to_string()).collect(),
+            system_plugins().iter().map(|s| (*s).to_string()).collect(),
         );
 
         let worker =

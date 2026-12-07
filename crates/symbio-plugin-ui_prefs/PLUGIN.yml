@@ -1,6 +1,4 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: ui_prefs
 plugin_comment: 界面偏好（外观 / 提示音 / 关于）的后端权威数据
-plugin_assembly: sub_agent
-plugin_order: 215
-plugin_undisablable: true

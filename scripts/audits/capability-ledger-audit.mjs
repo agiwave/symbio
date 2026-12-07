@@ -50,6 +50,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { green, red } from '../color.mjs'
+import { pluginIds, readPluginDecl } from '../facts/_plugin-yml.mjs'
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
@@ -57,7 +58,6 @@ const ROOT = rootArg ? path.resolve(rootArg.slice('--root='.length)) : path.reso
 
 const ROSTER_REL = 'docs/003-design/008-能力注册表与能力坐标系.md'
 const LEDGER_REL = 'docs/003-design/026-能力拆分与影响类.md'
-const DEPLOY_REL = 'crates/symbio-platform/src/deploy/mod.rs'
 const TASKS_REL = 'docs/007-task'
 
 /** 实现状态的三档闭集：设计在不在 / 实现还在不在，是两个字段。 */
@@ -452,16 +452,26 @@ for (const row of ledger) {
 //
 // 「设计保留、实现撤回」与「还在默认装配里」不能同时成立：状态说没实现，装配清单
 // 却把它装给每个新会话。判据从处置账取该行的专用包（`与 #N 同包` 沿链找），再对
-// `ASSEMBLY_SUB_AGENT_PLUGINS` 的插件 id。**与 done 行同包共享是例外**——同一个 crate
+// **子 Agent 子树装配清单**的插件 id。**与 done 行同包共享是例外**——同一个 crate
 // 里既有已实现的能力又有撤回的能力时，装的是前者，不是后者。
-const deployText = readRel(DEPLOY_REL)
-function assemblyIds(text) {
-  if (!text) return null
-  const m = text.match(/ASSEMBLY_SUB_AGENT_PLUGINS[\s\S]*?=\s*&\[([\s\S]*?)\];/)
-  if (!m) return null
-  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+//
+// 清单的来源是各插件 `src/lib.rs` 的 `submit_plugin_decl!`（声明是链接期事实，
+// 没有中间生成物可读）；缺声明的插件由 E-001/E-016 判，这里读不到就当「判据没有
+// 输入」报出来，而不是静默跳过。
+function assemblyIds(root) {
+  const ids = []
+  for (const id of pluginIds(root)) {
+    let decl
+    try {
+      decl = readPluginDecl(root, id)
+    } catch {
+      return null
+    }
+    if (decl.assembly === 'sub_agent') ids.push(decl.id)
+  }
+  return ids.length ? ids : null
 }
-const assembly = assemblyIds(deployText)
+const assembly = assemblyIds(ROOT)
 const ledgerByKey = new Map(ledger.map((row) => [keyOf(row.name), row]))
 // 设计与实现是两本账：名册说 done、处置账说撤回，必有一本在说假话。
 for (const r of roster) {
@@ -486,9 +496,9 @@ for (const r of roster) {
 if (statusColumnOk) {
   if (!assembly) {
     report(
-      DEPLOY_REL,
-      '默认装配清单读不出（找不到 `ASSEMBLY_SUB_AGENT_PLUGINS`）—— planned 行没有可核对的装配面，' +
-        '「实现撤回」与「仍在默认装配」之间的冲突看不见',
+      'crates/symbio-plugin-*/src/lib.rs',
+      '默认装配清单读不出（各插件的 `submit_plugin_decl!` 缺失或不可解析）—— planned 行没有' +
+        '可核对的装配面，「实现撤回」与「仍在默认装配」之间的冲突看不见',
     )
   } else {
     for (const r of roster) {
@@ -502,7 +512,7 @@ if (statusColumnOk) {
         report(
           `${ROSTER_REL}:${r.line}`,
           `「${r.name}」标 ${r.status}，但专用包 \`${crate}\` 仍在默认装配清单` +
-            `（\`ASSEMBLY_SUB_AGENT_PLUGINS\` 里的 \`${id}\`）—— 状态说实现撤回，装配却说每个新会话都装它`,
+            `（\`${id}\` 的 \`submit_plugin_decl!\` 声明为子 Agent 插件）—— 状态说实现撤回，装配却说每个新会话都装它`,
         )
       }
     }

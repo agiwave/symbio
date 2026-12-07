@@ -1,9 +1,8 @@
-# 编译期装配声明（scripts/facts/assembly.mjs 读取；不是运行期 VDFS 配置）
+# 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
+# 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: agent
 plugin_routes: worker_ready
 plugin_comment: 智能体
-plugin_assembly: sub_agent
-plugin_order: 27
 # 本插件导出给别的插件命名的跨插件事件名（scripts/facts/events-rs.mjs 读取 →
 # crates/symbio-plugin-api/src/events.rs）。格位仍住在 declarations::EVENTS。
 # `commitment.opened` / `released` / `broken` 三格随委托工具 `agent_run` 迁入

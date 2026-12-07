@@ -28,10 +28,22 @@ async fn every_assembled_package_can_be_constructed() {
     let _ = crate::assembly::PLUGIN_ID_HOME;
 
     let linked: Vec<&'static str> = creator_ids::<dyn Plugin>();
-    for id in symbio_platform::deploy::ASSEMBLY_SUB_AGENT_PLUGINS {
+    for id in symbio_platform::deploy::sub_agent_plugins() {
         assert!(
             linked.contains(id),
             "装配表里的 `{id}` 没有注册工厂（`submit_object_creator!` 漏了？）"
+        );
+    }
+
+    // 反方向：每个链接进来的插件都必须自报装配位。装配声明是插件的自述
+    // （`submit_plugin_decl!`），漏一条的后果是它「装了但没人知道」——不补目录、
+    // 不进市场、也没法被停用。宿主插件（`assembly: none`）同样要有声明。
+    for id in &linked {
+        assert!(
+            symbio_platform::deploy::declared_plugins()
+                .iter()
+                .any(|d| d.id == *id),
+            "`{id}` 已链接进本二进制，却没有 `submit_plugin_decl!`——装配声明缺失"
         );
     }
 
@@ -56,6 +68,35 @@ async fn every_assembled_package_can_be_constructed() {
             "PluginMeta 首参必须等于目录名（E-001）"
         );
     }
+}
+
+/// 必装集的**棘轮**：只许减，加要在这里留痕。
+///
+/// 必装由插件自报（`submit_plugin_decl!(…, required)`），代价是任何插件都能把自己标成
+/// 不可删。这条用例就是那道闸：新增一笔必装必须改这份期望值，改动因此出现在 diff 里、
+/// 被 reviewer 看见；而减少一笔不需要任何「豁免」——收窄本来就该是免费的。
+///
+/// 为什么判据是「精确相等」而不是「包含」：包含只能拦住偷偷删，拦不住偷偷加。
+#[tokio::test]
+async fn required_set_only_shrinks() {
+    let _ = crate::assembly::PLUGIN_ID_HOME;
+    let expected = [
+        // 插件管理入口：删了就没有启停 / 删除任何插件的界面
+        "plugin_manager",
+        // 模型服务：没有它不产生任何回复
+        "model",
+        // 资源树底座：界面所有资源页经它取数（同时是界面底座）
+        "vdfs",
+        // 界面偏好底座：外观 / 关于的后端权威（同时是界面底座）
+        "ui_prefs",
+    ];
+    let actual = symbio_platform::deploy::required_plugins();
+    assert_eq!(
+        actual,
+        expected.as_slice(),
+        "必装集变了。减少是允许的（改这里的期望值即可）；增加必须说明「缺了它为什么一次正常\
+         会话都跑不起来」——裁决权在改基线的人手里，但改动必须可见"
+    );
 }
 
 #[test]

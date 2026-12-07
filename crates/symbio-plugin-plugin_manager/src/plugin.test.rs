@@ -674,7 +674,7 @@ async fn read_forwards_the_owners_config_text() {
 
 /// 界面底座插件：可停用与否由**投影键**表达，删除与否由必需位表达
 ///
-/// 插件管理插件自己就是底座（[`ASSEMBLY_UNDISABLABLE_PLUGINS`]）：它必需、不可停用、
+/// 插件管理插件自己就是底座（`undisablable_plugins()` 里有它，见本 crate 的装配声明）：它必需、不可停用、
 /// 因而两个破坏性动作都不出现——但定义里**恒在**，只是条件不成立。
 #[tokio::test]
 async fn undisablable_required_plugin_hides_both_destructive_actions() {
@@ -916,25 +916,30 @@ async fn ctx_with_configs() -> Arc<dyn PluginInvokeRequest> {
 
 // ==================== 插件市场 ====================
 
+// 市场候选来自**装配声明的投影**（`optional_plugins()`），而声明是链接事实：本 crate 的
+// 测试二进制只链接自己，兄弟插件的 optional 声明不会进来。判机制的用例因此自带声明
+// （见文件末尾夹具），而不是借真实插件的名字——否则用例是否成立取决于「那个兄弟 crate
+// 恰好被链接」，是一条看不见的前提。
+
 /// 候选判据一、二：声明可选、当前未装配（按挂载实例，不按目录存在）
 #[test]
 fn market_candidates_are_optional_and_unmounted() {
     // mounted = true ⇒ 已在装配中（即便目录是旧版残留，也不该重复出现在市场）
-    let entries = vec![entry("setting", "setting", false, true)];
+    let entries = vec![entry(MARKET_MOUNTED, MARKET_MOUNTED, false, true)];
     let candidates = market_candidates(&entries, |_| true);
 
     assert!(
-        !candidates.iter().any(|c| c["name"] == "setting"),
+        !candidates.iter().any(|c| c["name"] == MARKET_MOUNTED),
         "已装配的可选插件不在候选里"
     );
     assert!(
         candidates
             .iter()
-            .any(|c| c["name"] == "conation" && c["source"] == "builtin"),
+            .any(|c| c["name"] == MARKET_FREE && c["source"] == "builtin"),
         "未安装的可选插件应在候选里"
     );
     assert!(
-        !candidates.iter().any(|c| c["name"] == "agent"),
+        !candidates.iter().any(|c| c["name"] == MARKET_CORE),
         "核心插件不进市场"
     );
 }
@@ -943,19 +948,19 @@ fn market_candidates_are_optional_and_unmounted() {
 #[test]
 fn market_candidates_exclude_unlinked_factories() {
     let entries: Vec<PluginEntry> = Vec::new();
-    let candidates = market_candidates(&entries, |id| id != "conation");
-    assert!(!candidates.iter().any(|c| c["name"] == "conation"));
-    assert!(candidates.iter().any(|c| c["name"] == "slo"));
+    let candidates = market_candidates(&entries, |id| id != MARKET_FREE);
+    assert!(!candidates.iter().any(|c| c["name"] == MARKET_FREE));
+    assert!(candidates.iter().any(|c| c["name"] == MARKET_STALE));
 }
 
 /// 历史 homedir 残留的可选插件目录（没挂上、不在跑）仍要出现在市场：
 /// 从市场安装走的是容器 `install`，它只按实例表判重，会重新启用这份目录。
 #[test]
 fn market_offers_optional_plugin_with_stale_directory() {
-    let entries = vec![entry("slo", "slo", false, false)]; // enabled/mounted = false
+    let entries = vec![entry(MARKET_STALE, MARKET_STALE, false, false)]; // enabled/mounted = false
     let candidates = market_candidates(&entries, |_| true);
     assert!(
-        candidates.iter().any(|c| c["name"] == "slo"),
+        candidates.iter().any(|c| c["name"] == MARKET_STALE),
         "残留目录不等于已装配，市场必须能把它列出来供重新安装"
     );
 }
@@ -1037,3 +1042,18 @@ async fn manager_mutations_require_a_trusted_manager() {
     assert!(fake.deletes.lock().unwrap().is_empty());
     assert!(fake.writes.lock().unwrap().is_empty());
 }
+
+// ==================== 装配声明夹具 ====================
+//
+// 市场候选 = 装配声明里 `optional` 的那批。本 crate 的测试二进制只链接自己，所以夹具
+// 自带三条可选、一条核心。名字与装配序都取测试专用值，不与真实插件目录撞车。
+
+const MARKET_MOUNTED: &str = "market_mounted";
+const MARKET_FREE: &str = "market_free";
+const MARKET_STALE: &str = "market_stale";
+const MARKET_CORE: &str = "market_core";
+
+symbio_plugin_api::submit_plugin_decl!(id: MARKET_MOUNTED, order: 9101, optional);
+symbio_plugin_api::submit_plugin_decl!(id: MARKET_FREE, order: 9102, optional);
+symbio_plugin_api::submit_plugin_decl!(id: MARKET_STALE, order: 9103, optional);
+symbio_plugin_api::submit_plugin_decl!(id: MARKET_CORE, order: 9104);
