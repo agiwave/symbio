@@ -31,7 +31,7 @@ macro_rules! model_action {
     };
 }
 
-model_action!(save, "model.save");
+model_action!(save, "save");
 
 /// 动作：把某个 Provider 设为默认（无载荷，落点由地址给出）。
 pub mod set_default {

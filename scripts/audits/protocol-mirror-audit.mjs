@@ -240,6 +240,11 @@ const ALIASES = [
     what: '沙箱档案动作：永久放行（原 sandbox/grant 路由）',
   },
   {
+    ts: 'ADR_ACTION_SANDBOX_COPY',
+    rust: { file: 'crates/symbio-plugin-sandbox/src/detail.rs', name: 'ACTION_COPY' },
+    what: '沙箱档案动作：复制为可编辑档案',
+  },
+  {
     ts: 'ADR_ACTION_CHANGES',
     rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'changes' },
     what: '会话动作：读改过的文件清单（原 agent/changes 路由）',

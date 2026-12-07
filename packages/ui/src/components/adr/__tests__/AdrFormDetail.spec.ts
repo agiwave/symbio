@@ -56,15 +56,15 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
     const node = formNode({
       actions: [
         { id: 'save', label: '保存', style: 'primary' },
-        { id: 'copy', label: '复制为可编辑档案', style: 'secondary' },
+        { id: 'sandbox.copy', label: '复制为可编辑档案', style: 'secondary' },
         { id: VDFS_ACTION_EXPORT, label: '导出', style: 'secondary' },
-        { id: 'delete', label: '删除', style: 'danger' },
+        { id: 'vdfs.delete', label: '删除', style: 'danger' },
       ],
     })
     node.access = 'r'
     const w = mount(AdrFormDetail, { props: { node, data: {} } })
     expect(w.findComponent(DetailForm).props('definition').actions?.map((a) => a.id)).toEqual([
-      'copy',
+      'sandbox.copy',
       VDFS_ACTION_EXPORT,
     ])
   })
@@ -126,10 +126,10 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
     })
     const form = w.findComponent(DetailForm)
     form.vm.$emit('action', 'save', { fields: { name: '离线' }, skip_validation: true })
-    form.vm.$emit('action', 'test', { model: '草稿模型' })
+    form.vm.$emit('action', 'vdfs.test', { model: '草稿模型' })
     expect(w.emitted('action')).toEqual([
       ['save', { fields: { name: '离线' }, skip_validation: true }],
-      ['test', { model: '草稿模型' }],
+      ['vdfs.test', { model: '草稿模型' }],
     ])
   })
 
@@ -172,7 +172,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
     const node = formNode({
       actions: [
         { id: 'save', label: '保存', style: 'primary' },
-        { id: 'copy', label: '复制', style: 'secondary' },
+        { id: 'sandbox.copy', label: '复制', style: 'secondary' },
       ],
     })
     node.path = ''
@@ -184,7 +184,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
     const node = formNode({
       sections: [{ fields: [{ key: 'model', label: '模型', widget: 'text' }] }],
       actions: [
-        { id: 'test', label: '测试连接', style: 'secondary' },
+        { id: 'vdfs.test', label: '测试连接', style: 'secondary' },
         { id: 'save', label: '保存', style: 'primary' },
       ],
     })
@@ -196,7 +196,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
 
     await button.trigger('click')
 
-    expect(w.emitted('action')).toEqual([['test', { model: 'draft-model' }]])
+    expect(w.emitted('action')).toEqual([['vdfs.test', { model: 'draft-model' }]])
     expect(w.emitted('save')).toBeUndefined()
   })
 

@@ -728,7 +728,7 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
         definition: def({
           binding: 'option',
           sections: [{ fields: [{ key: 'model', label: '模型', widget: 'text' }] }],
-          actions: [{ id: 'test', label: '测试连接', style: 'secondary' }],
+          actions: [{ id: 'vdfs.test', label: '测试连接', style: 'secondary' }],
         }),
         node: adrNode,
         values: { model: 'saved-model' },
@@ -737,7 +737,7 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
     })
     await w.find('input').setValue('draft-model')
     await w.find('button[title="测试连接"]').trigger('click')
-    const testEvs = emittedAction(w, 'test')
+    const testEvs = emittedAction(w, 'vdfs.test')
     expect(testEvs[testEvs.length - 1]?.[1]).toEqual({ model: 'draft-model' })
     expect(emittedAction(w, 'save')).toHaveLength(0)
   })

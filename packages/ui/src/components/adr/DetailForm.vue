@@ -427,6 +427,7 @@ import {
   widgetSpecOf,
   widgetToEdit,
 } from '@/registry/formWidgets'
+import { VDFS_ACTION_TEST } from '@/schemas/adr'
 import { buildSave, type SaveContext } from './detailForm/save'
 import { staticDisplayOf, subDefinitionOf, subSummaryOf } from './detailForm/display'
 import type {
@@ -943,8 +944,10 @@ function runAction(a: DetailAction) {
     case 'cancel':
       emit('cancel')
       return
-    case 'test':
-      emit('action', 'test', buildSave(saveCtx()))
+    case VDFS_ACTION_TEST:
+      // 连接测试的 wire 动作就是契约键（`vdfs.test`）：上抛当前草稿，
+      // 由页面层按动作标识转发；不能只传静态声明载荷（草稿会丢失）。
+      emit('action', VDFS_ACTION_TEST, buildSave(saveCtx()))
       return
     case 'set-default':
     case 'open-container':

@@ -59,6 +59,8 @@ import { computed } from 'vue'
 import DetailForm from './DetailForm.vue'
 import type { AdrRendererProps } from './rendererContract'
 import {
+  ADR_ACTION_SANDBOX_COPY,
+  VDFS_ACT_DELETE,
   VDFS_ACTION_EXPORT,
   VDFS_ACTION_TEST,
   isAdrDraft,
@@ -108,10 +110,10 @@ function fieldLabelOf(key: string): string {
 
 /** 草稿只禁用依赖已存在资源的动作；测试连接可验证当前字段。 */
 const DRAFT_UNAVAILABLE_ACTIONS = new Set<string>([
-  'delete',
+  VDFS_ACT_DELETE,
   VDFS_ACTION_EXPORT,
   'open-container',
-  'copy',
+  ADR_ACTION_SANDBOX_COPY,
 ])
 
 /**
@@ -137,7 +139,7 @@ const definition = computed<DetailDefinition>(() => {
       ? raw.actions
       : (raw.actions ?? []).filter(
           (a) =>
-            a.id === 'open-container' || a.id === 'copy' || a.id === VDFS_ACTION_TEST || a.id === VDFS_ACTION_EXPORT
+            a.id === 'open-container' || a.id === ADR_ACTION_SANDBOX_COPY || a.id === VDFS_ACTION_TEST || a.id === VDFS_ACTION_EXPORT
         )
     )?.filter((a) => !draft || !DRAFT_UNAVAILABLE_ACTIONS.has(a.id)),
   }

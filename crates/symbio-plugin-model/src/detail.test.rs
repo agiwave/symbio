@@ -36,7 +36,7 @@ fn definition_covers_model_form_surface() {
     let ids: Vec<&str> = def.actions.iter().map(|a| a.id.as_str()).collect();
     assert!(
         ids.contains(&"vdfs.test")
-            && ids.contains(&"model.save")
+            && ids.contains(&"save")
             && ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY)
             && ids.contains(&"model.set_default")
     );

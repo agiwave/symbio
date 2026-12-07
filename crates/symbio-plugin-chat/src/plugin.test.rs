@@ -491,6 +491,26 @@ async fn auto_title_ignores_user_named_rooms() {
 }
 
 #[tokio::test]
+async fn list_rooms_skips_unreadable_room_files() {
+    // 一个残留 / 损坏的 room.json 不得让整个群聊清单失败：其它房间仍要列得出来。
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "ok",
+        vec![participant(PERSON_LOCAL, true, true).into()],
+    )
+    .await;
+    let broken = dir.0.join(PLUGIN_ID).join("broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("room.json"), r#"{"room":{"id":"broken"}}"#).unwrap();
+
+    let rooms = plugin.store.list_rooms().await.unwrap();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].storage_key, "ok");
+}
+
+#[tokio::test]
 async fn send_validates_reply_target_and_mentions_against_the_room() {
     let dir = TestDir::new();
     let router = Arc::new(FakeRouter {

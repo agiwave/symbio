@@ -387,6 +387,11 @@ export const ADR_ACTION_CHANGES = 'agent.changes'
  */
 export const ADR_ACTION_SANDBOX_GRANT = 'sandbox.grant'
 /**
+ * 已知动作标识：**复制沙箱档案**（后端 `sandbox.copy`）——把内置只读档案
+ * 复制成一份可编辑档案。只读节点的动作允许表要按这个真实动作键判断。
+ */
+export const ADR_ACTION_SANDBOX_COPY = 'sandbox.copy'
+/**
  * 已知动作标识：**截断**（后端 `agent.truncate`）——列表资源删除
  * 「该条目及其之后」的全部条目，`data` 带回被删条目 id 列表。
  */

@@ -610,7 +610,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "model.save".into(),
+                id: "save".into(),
                 label: "跳过校验保存".into(),
                 style: "secondary".into(),
                 // 同为 save 的第二形态：显式指定图标区分（其余动作按 id 默认图标）
@@ -619,7 +619,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ..Default::default()
             },
             DetailAction {
-                id: "model.save".into(),
+                id: "save".into(),
                 label: "保存".into(),
                 style: "primary".into(),
                 busy_label: Some("保存中…".into()),
@@ -635,6 +635,8 @@ pub fn model_detail_definition() -> DetailDefinition {
                 id: "model.set_default".into(),
                 label: "设为默认 Provider".into(),
                 style: "icon".into(),
+                // 动作 id 是契约键（非机制语义 id），图标需显式给出。
+                icon: Some("set-default".into()),
                 when: Some(DetailCondition {
                     all: vec![
                         DetailCondition {

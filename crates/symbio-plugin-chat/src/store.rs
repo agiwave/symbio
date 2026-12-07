@@ -95,9 +95,18 @@ impl Store {
             let path = entry.path().join("room.json");
             if path.exists() {
                 let key = entry.file_name().to_string_lossy().into_owned();
-                let mut file = self.read_json::<RoomFile>(&path).await?;
-                self.hydrate(&mut file, &key);
-                rooms.push(file);
+                // 单个房间文件读不出来时跳过它而不是让整个清单失败：一个残留的
+                // 坏条目不该把其它房间一起挡在界面之外。
+                match self.read_json::<RoomFile>(&path).await {
+                    Ok(mut file) => {
+                        self.hydrate(&mut file, &key);
+                        rooms.push(file);
+                    }
+                    Err(error) => symbio_plugin_api::plugin_warn!(
+                        "chat",
+                        "跳过无法解析的群聊「{key}」：{error}"
+                    ),
+                }
             }
         }
         rooms.sort_by(|a, b| b.room.created_at.cmp(&a.room.created_at));
