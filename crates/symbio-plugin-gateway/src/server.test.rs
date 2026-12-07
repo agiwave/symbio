@@ -246,7 +246,11 @@ async fn upstream_cancelled(token: &CancellationToken) -> bool {
 #[tokio::test]
 async fn model_channel_closes_when_upstream_closes() {
     let mut subscription = PluginMessageWire {
-        metadata: json!({ "path": "event_bus/subscribe" }),
+        metadata: json!({
+            "path": "event_bus/subscribe",
+            // 订阅必须先声明可见范围：实时面按地址投递，没有范围就没有订阅。
+            "agent_adr": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/s1")
+        }),
         payload: json!({}),
     };
     let scope =
@@ -451,7 +455,7 @@ async fn configured_token_enables_cors_preflight_without_bypassing_auth() {
 }
 
 #[tokio::test]
-async fn readonly_mode_forbids_sse_and_normal_mode_uses_model_subscription() {
+async fn readonly_mode_forbids_sse_and_sse_requires_trusted_transport() {
     let (readonly_handle, readonly_address) = start_gateway(true, "").await;
     let denied = get_once(
         readonly_address,
@@ -463,9 +467,19 @@ async fn readonly_mode_forbids_sse_and_normal_mode_uses_model_subscription() {
     stop(readonly_handle).await;
 
     let (handle, address) = start_gateway(false, "").await;
-    let allowed = get_once(
+    // 无同源证据 = 非可信传输：实时面按地址投递，SSE 没有地址就拒绝。
+    let denied_model = get_once(
         address,
         "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+    )
+    .await;
+    assert!(denied_model.starts_with("HTTP/1.1 403 Forbidden"));
+    assert!(denied_model.contains("实时订阅必须声明地址"));
+
+    // 地址随查询串声明：`?agent_adr=<地址>`。
+    let allowed = get_once(
+        address,
+        "GET /api/v1/events?agent_adr=vap%3A%2F%2Fagent%2Fs1 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     )
     .await;
     assert!(allowed.starts_with("HTTP/1.1 200 OK"));

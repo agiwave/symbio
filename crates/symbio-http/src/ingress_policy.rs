@@ -13,7 +13,7 @@ use symbio_platform::sdk::vdfs::{declared_addr_root, join_addr};
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
-    PLUGIN_ID_AGENT, PLUGIN_PATH_KEY,
+    PLUGIN_PATH_KEY,
 };
 // 线上只有**会话地址**（`metadata.agent_adr`，来自 `sdk::agent` 的信封词汇）：本
 // crate 不解析地址——域收窄与归属判断是纯地址前缀语义（声明值原样作为域根，域外
@@ -73,16 +73,24 @@ fn is_vdfs_watch_action(action: &str) -> bool {
     action == vdfs_watch::ACTION_KEY || action == vdfs_unwatch::ACTION_KEY
 }
 
-/// 外部 Model 实时通道允许接收的会话地址域。
+/// 实时订阅的**订阅地址**字段（`metadata.scope`）：「这条连接关心哪些地址」。
+///
+/// 与 `agent_adr`（可见范围）是两件事：范围是「你能看哪儿」，订阅是「你想看哪儿」。
+/// 订阅地址必须落在范围内；缺省时取范围本身（单地址订阅不必写两遍）。
+const REALTIME_SCOPE_KEY: &str = "scope";
+
+/// 外部 Model 实时通道的投递口径：**订阅地址集合**。
+///
+/// 没有「会话域」这种中间概念——帧投不投递，只看帧路径落在不在订阅地址之下。
+/// 地址是通用语法（`<根>/agent` 是智能体列表，`<根>/model` 是模型列表），
+/// 服务端不解释段名。
 #[derive(Debug, Clone)]
 pub struct ModelRealtimeScope {
-    /// 服务端的投递口径：声明了会话就是那一家，没声明则是会话挂载点（页面级单连接
-    /// 订阅没有单一会话，服务端只能给到「会话域」这一层，客户端再按主体二次过滤）。
-    domain: String,
+    scopes: Vec<String>,
 }
 
 impl ModelRealtimeScope {
-    /// 只放行系统握手、resync 与作用域内的 VDFS 变更。
+    /// 只放行系统握手、resync 与订阅地址内的 VDFS 变更。
     pub fn allows_frame(&self, frame: &PluginFrame) -> bool {
         let Some(value) = frame.value() else {
             return false;
@@ -104,7 +112,9 @@ impl ModelRealtimeScope {
                 let Some(path) = change.get("path").and_then(Value::as_str) else {
                     return false;
                 };
-                valid_scoped_addr(path, &self.domain)
+                self.scopes
+                    .iter()
+                    .any(|scope| valid_scoped_addr(path, scope))
             }
             _ => false,
         }
@@ -123,7 +133,8 @@ pub fn authorize_model_message_at(
     message: &mut PluginMessageWire,
     root: Option<&str>,
 ) -> Result<ModelRealtimeScope, String> {
-    let root = root.ok_or_else(|| "VDFS 地址根未声明".to_string())?;
+    // 地址根未装配时无法判断任何地址，直接拒。
+    root.ok_or_else(|| "VDFS 地址根未声明".to_string())?;
     let mut path = message
         .metadata
         .get(PLUGIN_PATH_KEY)
@@ -166,19 +177,22 @@ pub fn authorize_model_message_at(
         || action == vdfs_write::Request::ACTION_KEY
         || action == vdfs_root::ACTION_KEY;
     let route_entry = path.split('/').next().unwrap_or_default().to_string();
-    // 需要地址域的动作（读 / 订阅 / 写）必须先有声明；`vdfs.root` 与握手没有地址。
+    // 读 / 写动作：地址域就是声明值（读一处、写一处，都在它之下）。
     let require_domain = || {
         declared_domain
-            .as_deref()
-            .ok_or_else(|| "缺少会话地址声明（agent_adr）".to_string())
+            .clone()
+            .ok_or_else(|| "缺少地址声明（agent_adr）".to_string())
     };
+    // 实时订阅的订阅地址：调用方给（`scope`，字符串或数组），缺省取声明值。
+    // 地址是通用语法——`<根>/agent` 就是「智能体列表」，服务端不解释段名。
+    let mut scopes: Vec<String> = Vec::new();
     if is_vdfs_call {
         match action.as_str() {
             vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
                 let normalized = authorize_scoped_addr(
                     resource_route_addr(&path),
-                    require_domain()?,
+                    &require_domain()?,
                     &message.payload,
                 )?;
                 path = format!("{route_entry}/{normalized}");
@@ -186,7 +200,7 @@ pub fn authorize_model_message_at(
             vdfs_write::Request::ACTION_KEY => {
                 let normalized = authorize_inbox_addr(
                     resource_route_addr(&path),
-                    require_domain()?,
+                    &require_domain()?,
                     &message.payload,
                 )?;
                 path = format!("{route_entry}/{normalized}");
@@ -194,7 +208,17 @@ pub fn authorize_model_message_at(
             _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
         }
     } else if path == ROUTE_EVENT_BUS_SUBSCRIBE {
-        // 系统握手 / 实时面长连接，无地址域可言
+        // 实时面：订阅地址必须落在声明范围内，没有范围就没有订阅（fail-closed）。
+        scopes = realtime_scopes(&message.metadata);
+        let domain = require_domain()?;
+        if scopes.is_empty() {
+            scopes.push(domain.clone());
+        }
+        for scope in &scopes {
+            if !valid_scoped_addr(scope, &domain) {
+                return Err("订阅地址越出声明的地址范围".to_string());
+            }
+        }
     } else {
         return Err(format!("外部 Model 不允许调用: {path}"));
     }
@@ -216,12 +240,39 @@ pub fn authorize_model_message_at(
             Value::String(declared.to_string()),
         );
     }
+    if !scopes.is_empty() {
+        metadata.insert(
+            REALTIME_SCOPE_KEY.to_string(),
+            Value::Array(scopes.iter().cloned().map(Value::String).collect()),
+        );
+    }
     message.metadata = Value::Object(metadata);
-    // 实时面的投递口径：声明了会话就是那一家；页面级单连接订阅没有单一会话，此时
-    // 落到会话挂载点——这是服务端唯一能给的「会话域」，客户端再按主体过滤。
+    // 投递口径 = 订阅地址集合。没有「默认域」：读 / 写动作的 scope 为空（不走实时面），
+    // 订阅动作的 scope 在上面按声明范围校验过。
     Ok(ModelRealtimeScope {
-        domain: declared_domain.unwrap_or_else(|| join_addr(root, PLUGIN_ID_AGENT)),
+        scopes: scopes
+            .iter()
+            .map(|scope| vdfs_normalize_path(scope))
+            .collect(),
     })
+}
+
+/// 读订阅地址（`metadata.scope`）：字符串或字符串数组。
+///
+/// 地址就是订阅目标本身——`<根>/agent` 是智能体列表，`<根>/model` 是模型列表。
+/// 空数组 / 非法形状一律视为未声明，由调用方决定缺省。
+fn realtime_scopes(metadata: &Value) -> Vec<String> {
+    match metadata.get(REALTIME_SCOPE_KEY) {
+        Some(Value::String(scope)) if !scope.trim().is_empty() => vec![scope.trim().to_string()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|scope| !scope.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// 读类 / 订阅动作的地址授权。地址在信封 route 上；载荷只剩动作自己的字段

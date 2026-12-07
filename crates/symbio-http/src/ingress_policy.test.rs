@@ -377,3 +377,38 @@ fn reserve_idempotency_maps_invalid_and_duplicate_keys_to_http_errors() {
         .expect("released key")
         .is_some());
 }
+
+#[test]
+fn realtime_subscription_requires_a_declared_address() {
+    let mut message = model_message("event_bus/subscribe", "", json!({}));
+    assert!(
+        authorize_model_message_at(&mut message, Some("@vfs")).is_err(),
+        "没有地址声明就没有投递口径"
+    );
+}
+
+#[test]
+fn realtime_scope_must_lie_within_the_declared_range() {
+    let subscribe = |scope: Value| {
+        let mut message = model_message("event_bus/subscribe", "", json!({}));
+        message.metadata[AGENT_ADR_FIELD] = json!(declared_agent("s1"));
+        message.metadata["scope"] = scope;
+        authorize_model_message_at(&mut message, Some("@vfs"))
+    };
+
+    // 越界：兄弟智能体、智能体列表根都在「自己那棵子树」之外。
+    assert!(subscribe(json!(declared_agent("s2"))).is_err());
+    assert!(subscribe(json!(join_addr("@vfs", "agent"))).is_err());
+
+    // 范围内：精确到子树，投递口径就是它。
+    let scope = subscribe(json!(format!("{}/message", declared_agent("s1")))).expect("scope");
+    let vdfs = |path: &str| {
+        PluginFrame::data(json!({
+            "type": "bus_event",
+            "data": { "kind": "vdfs", "data": { "path": path } }
+        }))
+    };
+    assert!(scope.allows_frame(&vdfs(&format!("{}/message/r1", declared_agent("s1")))));
+    assert!(!scope.allows_frame(&vdfs(&format!("{}/inbox", declared_agent("s1")))));
+    assert!(!scope.allows_frame(&vdfs(&format!("{}/message", declared_agent("s2")))));
+}

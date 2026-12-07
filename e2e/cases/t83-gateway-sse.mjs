@@ -77,10 +77,13 @@ export default defineCase(
       const baseline = subscriberCount(await cli.invoke('event_bus/ping', {}));
 
       // ── ① 打开 SSE，按事件块解析 ──
+      // SSE 没有信封，订阅地址随查询串走（`?agent_adr=`）：投递口径就是这个地址
+      // 之下的变更，与 WS 首帧声明同一套语义。
       const controller = new AbortController();
-      const resp = await fetch(`http://127.0.0.1:${GATEWAY_PORT}/api/v1/events`, {
-        signal: controller.signal,
-      });
+      const resp = await fetch(
+        `http://127.0.0.1:${GATEWAY_PORT}/api/v1/events?agent_adr=${encodeURIComponent(mount)}`,
+        { signal: controller.signal },
+      );
       assertEq(resp.status, 200, `SSE 应回 200（实得 ${resp.status}）`);
       assert(
         (resp.headers.get('content-type') ?? '').startsWith('text/event-stream'),

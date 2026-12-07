@@ -114,10 +114,11 @@ impl Ingress for GatewayIngress {
                     serde_json::json!({ "error": "只读模式下不开放实时订阅" }),
                 ));
             }
-            return match self.subscribe(request.trusted_transport).await {
+            return match self.subscribe(&request).await {
                 Ok(channel) => IngressReply::Events(channel),
                 Err(error) => IngressReply::Response(HttpResponse::json(
-                    500,
+                    // 订阅失败只有一个成因：这条传输没有声明地址的能力或权限。
+                    403,
                     serde_json::json!({ "error": error }),
                 )),
             };
@@ -200,8 +201,8 @@ impl GatewayIngress {
         filter_model_payload(payload, caller, &message.metadata)
     }
 
-    async fn subscribe(&self, trusted: bool) -> Result<PluginChannel, String> {
-        let caller = if trusted {
+    async fn subscribe(&self, request: &HttpRequest) -> Result<PluginChannel, String> {
+        let caller = if request.trusted_transport {
             VdfsCaller::Manager
         } else {
             VdfsCaller::Model
@@ -216,9 +217,14 @@ impl GatewayIngress {
         {
             Ok(PluginPayload::Agent(channel)) => {
                 if caller == VdfsCaller::Model {
+                    // SSE 没有信封，订阅地址随查询串走：`?agent_adr=<地址>`。
+                    // 没有地址就没有投递口径，拒绝——不回落到任何"默认域"。
+                    let addr = query_param(&request.path, "agent_adr").ok_or_else(|| {
+                        "实时订阅必须声明地址：GET /api/v1/events?agent_adr=<地址>".to_string()
+                    })?;
                     Ok(filter_model_channel(
                         channel,
-                        model_scope(&Value::Object(Default::default()))?,
+                        model_scope(&serde_json::json!({ "agent_adr": addr }))?,
                     ))
                 } else {
                     Ok(channel)
@@ -299,6 +305,39 @@ fn model_scope(metadata: &Value) -> Result<ModelRealtimeScope, String> {
     };
     message.metadata[PLUGIN_PATH_KEY] = Value::String(ROUTE_EVENT_BUS_SUBSCRIBE.to_string());
     authorize_model(&mut message)
+}
+
+/// 查询串参数（只做 `%XX` / `+` 解码——地址里可能带 `://` 与 `/`）。
+///
+/// SSE 的 `GET /api/v1/events` 没有信封，订阅地址只能随查询串走。
+fn query_param(path: &str, key: &str) -> Option<String> {
+    let (_, query) = path.split_once('?')?;
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then(|| percent_decode(value))
+    })
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 3 <= bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
+                decoded.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(if bytes[index] == b'+' {
+            b' '
+        } else {
+            bytes[index]
+        });
+        index += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 fn authorize_model(message: &mut PluginMessageWire) -> Result<ModelRealtimeScope, String> {

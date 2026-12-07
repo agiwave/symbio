@@ -851,13 +851,19 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   /** 本次观测的作用域（订阅的父目录的**子集**） */
   const scope = agentAdr;
 
-  // ② 总线广播口（WS：首帧即订阅请求，此后这条连接只承载该频道的帧）
+  // ② 总线广播口：首帧就是订阅请求，**地址随帧声明**——订阅哪个地址就投递哪个地址
+  //    之下的变更（`agent_adr` 是可见范围，也是本条连接的订阅地址）。
   const ws = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/v1/ws`);
   await new Promise((res, rej) => {
     ws.once('open', res);
     ws.once('error', rej);
   });
-  ws.send(JSON.stringify({ metadata: { path: 'event_bus/subscribe' }, payload: {} }));
+  ws.send(
+    JSON.stringify({
+      metadata: { path: 'event_bus/subscribe', agent_adr: scope },
+      payload: {},
+    }),
+  );
 
   /** 作用域内的变更（`{path, data?}`，按到达顺序） */
   const changes = [];
