@@ -73,19 +73,19 @@ try {
   const initialAgents = new Set([LEAD, DEVELOPER]);
   const joined = new Set([LEAD]);
   let tester = null;
-  await waitUntil('主控、开发与测试三个角色均已入群，且出现新创建角色', async () => {
+  const developer = DEVELOPER;
+  await waitUntil('已有开发者被邀请入群，且出现新创建的测试角色', async () => {
     const snap = await snapshot();
     const agents = snap.members
       .map((member) => member.principal.principal_adr)
       .filter((address) => address.startsWith('vap://agent/'));
     for (const address of agents) joined.add(address);
     tester = agents.find((address) => !initialAgents.has(address)) ?? tester;
-    return joined.size >= 3 && tester;
+    return joined.has(DEVELOPER) && tester;
+  }).catch(async (error) => {
+    const snap = await snapshot();
+    throw new Error(`${error.message}；进度=${JSON.stringify(describeMembers(snap))}；最近消息=${JSON.stringify(snap.messages.slice(-4).map((m) => ({ seq: m.seq, from: m.principal.principal_adr, text: m.text.slice(0, 160) })))}`);
   });
-  const developer = joined.has(DEVELOPER)
-    ? DEVELOPER
-    : [...joined].find((address) => address !== LEAD && address !== tester);
-  assert(developer, '应有实际负责开发的成员');
   console.error(`[real-expand] 成员已入群：developer=${developer} tester=${tester}`);
 
   const expected = [...new Set([LEAD, developer, tester].filter(Boolean))];

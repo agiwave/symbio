@@ -21,7 +21,7 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
         { id: 'send-b', name: 'chat_send', arguments: { text: '同一句回复' } },
       ],
     },
-    { id: 'rounds-done', afterTool: true, content: '（本轮结束）' },
+    { id: 'rounds-done', afterTool: true, content: '（已知悉重复发送被拒绝，本轮结束）' },
   ]).start();
   const port = nextPort();
   const hd = makeHomedir({
@@ -90,6 +90,15 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     assertEq(snapshot.messages.length, 2, '房间应只有用户消息与一条助手回复');
     assertEq(assistantMessages.length, 1, '同一成员重复的消息不得落成第二条');
     assertEq(assistantMessages[0].text, '同一句回复');
+
+    const requests = await llm.requests();
+    const assistantRequests = requests.filter((request) => String(
+      request.body.messages?.find((message) => message.role === 'system')?.content ?? '',
+    ).includes(`${ASSISTANT}（助手，你`));
+    const correction = assistantRequests.find((request) => request.body.messages?.at(-1)?.role === 'tool');
+    assert(correction, '同批发送一成功一失败后，必须再次请求模型处理失败结果');
+    const toolText = JSON.stringify(correction.body.messages.filter((message) => message.role === 'tool'));
+    assert(toolText.includes('重复'), `回灌的工具结果应包含重复错误：${toolText.slice(0, 800)}`);
 
     const rejection = [JSON.stringify(duplicate.body)];
 

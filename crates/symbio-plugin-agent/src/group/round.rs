@@ -560,6 +560,7 @@ pub async fn run_round(
                 // 点名或回执再开一轮。否则模型会在同一轮里把“等待对方回复”
                 // 理解成继续催办，真实模型上曾连续四次 @同一成员。
                 let mut end_turn = false;
+                let mut failed_end_turn_call = false;
                 for call in calls {
                     let call_id = call
                         .get("wire_id")
@@ -656,12 +657,18 @@ pub async fn run_round(
                         kind: EVENT_ARTIFACT_ADDED.into(),
                         payload: json!({ "tool": name, "tool_call_id": call_id, "text": text, "success": success }),
                     });
-                    if success && end_turn_tools.contains(name) {
-                        end_turn = true;
+                    if end_turn_tools.contains(name) {
+                        if success {
+                            end_turn = true;
+                        } else {
+                            // 同批可能一条成功、另一条因未入群/重复等原因失败。
+                            // 失败结果必须随下一次模型请求回灌，不能被成功的那条提前带走。
+                            failed_end_turn_call = true;
+                        }
                     }
                 }
                 writer.flush().await?;
-                if end_turn {
+                if end_turn && !failed_end_turn_call {
                     return Ok(String::new());
                 }
                 continue;
