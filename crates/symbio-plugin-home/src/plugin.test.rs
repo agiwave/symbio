@@ -1,4 +1,5 @@
 use super::*;
+use symbio_plugin_api::PLUGIN_ID_HOME;
 
 fn isolated_home() -> HomePlugin {
     HomePlugin {

@@ -4,10 +4,10 @@ use crate::loader::{
 };
 use crate::skill_tool::SkillExecuteTool;
 use crate::types::{Skill, SkillConfig};
+use crate::PLUGIN_ID_SKILL;
 use async_trait::async_trait;
 use std::path::Path;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_SKILL;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,

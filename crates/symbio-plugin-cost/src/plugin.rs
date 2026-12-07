@@ -8,9 +8,9 @@
 //! 永远空的工具面——两样都是「注册了但没人能到达」的形状（`E-012` 判过同一个病）。
 //! 所以 `route` 恒 `NotFound`、`traverse` 恒空数组，两者都不是占位符而是**答案**。
 
+use crate::PLUGIN_ID_COST;
 use async_trait::async_trait;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_COST;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };

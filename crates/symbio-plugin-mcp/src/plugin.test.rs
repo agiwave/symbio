@@ -4,6 +4,7 @@
 //! `plugin.rs` 只保留生产代码，测试全部放本文件。
 
 use super::*;
+use crate::PLUGIN_ID_MCP;
 use symbio_plugin_api::{payload_as, plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
 
 type Ctx = Arc<dyn PluginInvokeRequest>;

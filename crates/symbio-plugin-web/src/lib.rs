@@ -12,3 +12,6 @@ mod web_search;
 /// 探针端口（仅测试编译）：钉住「新增一个世界端口 = 0 个架构改动」（ / PTS-007）。
 #[cfg(test)]
 mod probe;
+
+/// 本插件的部署身份：目录名即实例名（E-001 守），字面量只此一处。
+pub(crate) const PLUGIN_ID_WEB: &str = "web";

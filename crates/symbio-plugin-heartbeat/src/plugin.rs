@@ -19,11 +19,11 @@
 
 use super::option::{heartbeat_field, ORDER_HEARTBEAT};
 use super::tool::HeartbeatTool;
+use crate::PLUGIN_ID_HEARTBEAT;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use symbio_plugin_api::PLUGIN_ID_HEARTBEAT;
 use symbio_plugin_api::{
     CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, CAPABILITY_VISITOR,

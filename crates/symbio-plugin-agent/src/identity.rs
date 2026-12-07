@@ -8,6 +8,7 @@
 //! 不解析，线上只传地址。
 
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 本请求的智能体 id（无会话作用域 / 地址段为空 ⇒ 空串）。
 ///
@@ -65,7 +66,7 @@ pub(crate) fn id_of(addr: &str) -> Option<&str> {
 pub(crate) fn agent_adr(name: &str) -> String {
     symbio_plugin_api::join_addr(
         symbio_plugin_api::VAP_SCHEME,
-        &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),
+        &format!("{}/{}", PLUGIN_ID_AGENT, name),
     )
 }
 

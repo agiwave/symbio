@@ -3,6 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use crate::PLUGIN_ID_MEMORY;
 use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::{

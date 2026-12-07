@@ -43,13 +43,14 @@
 //! 它的配置一起停下**，而不是把它留在树里只关掉行为。
 
 use serde_json::Value;
+use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
+use symbio_plugin_api::PLUGIN_ID_HOME;
 use symbio_plugin_api::{
     creator_create_object, creator_has, creator_ids, lock_read, lock_write, Plugin, PluginDir,
     PluginEntry, PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest,
     PluginStopReason, PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_PROVIDER, REQUIRED_PLUGINS,
 };
 use symbio_plugin_api::{ASSEMBLY_REQUIRED_PLUGINS, ASSEMBLY_UNDISABLABLE_PLUGINS};
-use symbio_plugin_api::{PLUGIN_ID_COMPOSITE, PLUGIN_ID_HOME};
 
 /// **系统级插件工厂**：它们的目录就是**系统根本身**，与业务插件**并列**而非包含其中。
 ///

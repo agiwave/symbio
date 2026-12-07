@@ -19,13 +19,13 @@
 use super::config::{config_definition, SettingConfig};
 use super::instructions;
 use super::segment;
+use crate::PLUGIN_ID_SETTING;
 use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_SETTING;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, respond, ActionRequest, CapabilityRow,
     Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,

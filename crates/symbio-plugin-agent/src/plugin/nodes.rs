@@ -415,6 +415,7 @@ use symbio_plugin_api::vdfs_list;
 /// 与会话内部其它集合同构：`<aid>/<集合段>/<项 id>`，身份就是末段。
 /// 名字住 `plugin-api` 的词汇面，`agent` / `heartbeat` / `telegram` 共用同一常量。
 pub(crate) use symbio_plugin_api::vocab::SEG_INBOX;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 // 工具结果存档路径段：字面量就写在这里。它是数据目录名（不含 `.` / `/`），
 // 不是挂载根名（S-010 不约束），也不另立 const——`tool` 写入端持有 `ARCHIVE_REL_DIR`
 // 那一份；两侧各写一份 const 会被 SV-001② 判成同值的两个家。

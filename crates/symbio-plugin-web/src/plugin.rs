@@ -9,6 +9,7 @@ use super::{
 // 审批闸门住在能力注册收口点（`sdk/collectors/approval.rs`）；本插件只交声明，
 // 不再有第二条路径去判闸——`http_request` 声明 `High` 而「风险只是宣传语」
 // 的第二个洞随 `route` 执行分支一起消失。
+use crate::PLUGIN_ID_WEB;
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::collectors::{ApprovalEffect, ApprovalSummary, FactsOf};
@@ -16,7 +17,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_WEB;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,

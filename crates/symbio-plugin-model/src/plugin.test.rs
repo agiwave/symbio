@@ -6,6 +6,7 @@
 use super::*;
 use crate::model_providers::ModelPricing;
 use crate::round::ModelUsage;
+use crate::PLUGIN_ID_MODEL;
 use symbio_plugin_api::{
     action_call, payload_as, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
     VdfsChange, VdfsChangeSink,

@@ -10,6 +10,7 @@
 //! - 无自有协议：`route` 恒 `NotFound`，`traverse` 只认一个路径。
 
 use super::*;
+use crate::PLUGIN_ID_PERSONA;
 use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::testkit::CapabilityFamily;

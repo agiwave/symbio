@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
+use crate::PLUGIN_ID_COMPACT;
 use async_trait::async_trait;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PLUGIN_ID_COMPACT,
+    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR,
 };
 
 use crate::debt::compact_debt_rows;

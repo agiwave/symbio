@@ -3,6 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use crate::PLUGIN_ID_SETTING;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::{capability_prompts, PluginInvokeRequestExt, Registry, VDFS_PARENT_ADDR};

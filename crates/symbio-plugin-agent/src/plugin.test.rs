@@ -11,6 +11,7 @@
 use super::*;
 // 未装配容器时没有 PLUGIN_DIR，配置文件落盘目标指个临时目录
 use crate::test_dir;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 会话存储根**只**来自构造时父插件经 `PLUGIN_DIR` 告知的插件目录——
 /// **不读全局 homedir**（那在子智能体里会指错作用域）。

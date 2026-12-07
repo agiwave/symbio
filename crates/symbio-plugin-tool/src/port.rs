@@ -43,6 +43,7 @@ use url::Url;
 use crate::breaker::{CircuitBreaker, GateDecision};
 use crate::declarations::EVENT_AUTHZ_DENIED;
 use crate::result_guard::{guard_result, DEFAULT_TOKEN_CAP};
+use crate::PLUGIN_ID_TOOL;
 use symbio_plugin_api::collectors::{approval_policy_of, PolicyBinding};
 use symbio_plugin_api::hooks::{fire_hook, HookEvent};
 use symbio_plugin_api::{
@@ -59,8 +60,8 @@ use symbio_plugin_api::{
     CapabilityRiskLevel, Entity, ExecAbortSignal, FactDraft, LatencyTier, Plugin, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload, PortErrorClass, PortExecContext,
     PortExecutor, PortInput, PortOutcome, PortProvider, VdfsCaller, Verb, ABORT_SIGNAL,
-    CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, PLUGIN_ID_TOOL, SANDBOX_ADR, TOOL_CALL_ID,
-    TOOL_NODE_ID, VDFS_CALLER, WORKDIR,
+    CAPABILITY_VISITOR, EVENT_REQUEST, EVENT_SINK, SANDBOX_ADR, TOOL_CALL_ID, TOOL_NODE_ID,
+    VDFS_CALLER, WORKDIR,
 };
 
 /// 存档作用域插件句柄：会话私有数据落 `AGENT_KEY`（根 = agent_dir）；

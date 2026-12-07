@@ -62,9 +62,10 @@ const PLUGIN_CRATE_PREFIX = "symbio-plugin-";
 // 9f49d454 只有用法没有定义，6 处字面量静默上盘——执行方是 facts.test.mjs）。
 // fromDir = 本文件的产物目录（`docs/ref`）。
 const refLink = createRefLink(ROOT, "docs/ref");
-// 插件工厂 id 的 owner 是装配方（`crates/symbio-platform/src/deploy/mod.rs`，由每个插件目录的
-// `PLUGIN.yml` 生成）——它们描述的是「哪个插件」，不是「哪个键」，也不属于内核机制
-// （见 `assembly.rs` 模块文档）。
+// 插件工厂 id 的 owner 是**插件自己**（`crates/symbio-plugin-<id>/src/lib.rs` 的
+// `pub(crate) const`）。这里读的装配清单只剩「跨 crate 必须认识」的那几个（地址根 /
+// 装配拓扑，见 `scripts/facts/assembly.mjs` 的 ROUTING_IDS）；其余 id 由
+// `analyzePlugin` 从各 crate 自己的常量表解析。
 const IDS_FILE = path.join(ROOT, "crates", "symbio-platform", "src", "deploy", "mod.rs");
 /**
  * 输出位置：**`docs/004-ref/` 下的一份编号参考文档**。
@@ -103,10 +104,16 @@ function parseIds(txt) {
 }
 
 /** 解析 `PluginMeta::new(X` / `CapabilityRow::mount(X` 的第一个实参 */
-function resolveArg(raw, ids) {
+function resolveArg(raw, ids, consts) {
   const t = raw.trim();
   if (t.startsWith('"')) return t.slice(1, t.lastIndexOf('"'));
-  if (/^PLUGIN_[A-Z_]+$/.test(t)) return ids.get(t) ?? `?${t}`;
+  // 部署身份已下沉到各自 crate：`PluginMeta::new(crate::PLUGIN_ID_X)` 或经
+  // `use crate::PLUGIN_ID_X;` 的裸名都从**本插件自己的**常量表解析。
+  // 落回 `ids` 只对仍留在架构面的那几个（地址根 / 装配拓扑）有意义。
+  const name = t.replace(/^crate::/, "");
+  if (/^PLUGIN_[A-Z_]+$/.test(name)) {
+    return consts?.get(name) ?? ids.get(name) ?? `?${name}`;
+  }
   return "（运行期动态）";
 }
 
@@ -164,7 +171,7 @@ function analyzePlugin(crateDirName, ids) {
   for (const t of contents) {
     if (!metaId) {
       const mm = t.match(/PluginMeta::new\(([^,\n]+)/);
-      if (mm) metaId = resolveArg(mm[1], ids);
+      if (mm) metaId = resolveArg(mm[1], ids, consts);
     }
     // 挂载点 = 「插件交得出 VDFS 视图」这一件事：route 里有 `vdfs.*` 动作分支。
     // 「地址 + 动作」协议下不再有专用查口；容器与前端链路走同一条动作协议，

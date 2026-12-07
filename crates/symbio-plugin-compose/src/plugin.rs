@@ -44,11 +44,11 @@
 //!
 //! 文本由 `agent` 落库，转写只有一个写入者（D-020）。本插件只返回字符串。
 
+use crate::PLUGIN_ID_COMPOSE;
 use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::compose_wording::{Request as ComposeRequest, Response as WordingReply};
 use symbio_plugin_api::Verdict;
-use symbio_plugin_api::PLUGIN_ID_COMPOSE;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,

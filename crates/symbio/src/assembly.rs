@@ -22,7 +22,7 @@
 //! | [`ASSEMBLY_REQUIRED_PLUGINS`] | `crates/symbio-plugin-composite`（`is_required`：卸载拒绝）——不可删除的最小底座 |
 //! | [`ASSEMBLY_OPTIONAL_PLUGINS`] | `crates/symbio-plugin-plugin_manager`（插件市场候选） |
 //! | [`ASSEMBLY_UNDISABLABLE_PLUGINS`] | `crates/symbio-plugin-composite`（执行停用前查）· `crates/symbio-plugin-plugin_manager`（界面置灰） |
-//! | [`PLUGIN_ID_*`](PLUGIN_ID_HOME) | 每个插件自己的工厂注册与 `PluginMeta`；跨插件只经对象注册表按名字查找 |
+//! | [`PLUGIN_ID_*`](PLUGIN_ID_HOME) | **只剩跨 crate 必须认识的几个**：地址入口段（`vdfs` / `agent`）与装配拓扑（`home` / `composite` / `local` / `plugin_manager` / `ui_prefs`）。其余插件 id 归各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
 //!
 //! 只被**一个**模块依赖的两条已按同判据下沉：系统树的核心清单并入 `crates/symbio-plugin-home` 的
 //! `SYSTEM_PLUGINS`（`ASSEMBLY_CORE_PLUGINS` 的纯别名，无第二份字面量），
@@ -30,10 +30,12 @@
 //!
 //! ## 与 `plugin::ids` 的分工（该域已整体并入本模块）
 //!
-//! - 本模块：**部署事实**——插件叫什么（`PLUGIN_ID_*`）、一棵树装哪些、哪些不能关；
+//! - 本模块：**部署事实**——一棵树装哪些、哪些不能关，以及「别人必须认识」的那几个 id；
 //! - `plugin` 域：**协议面**——`Plugin` trait、信封、`PluginDir`、清单键。
 //!   两者都以插件名为字面量，但一个是「这批插件怎么装」，一个是「插件对象长什么样」——
 //!   问题不同，owner 也不同。
+//! - 各插件自己：**自己的部署身份**（`pub(crate) const PLUGIN_ID_X`）。id 是插件的自述，
+//!   不是 core 的字典：把它整表放进架构面，等于让每个插件都能按名字认出任何兄弟插件。
 //!
 //! ## 清单是生成的（DE-023 ）
 //!
@@ -93,6 +95,11 @@
 //! 编译期，必须让调用点自证归属，故加 `PLUGIN_ID_` 前缀。插件自己的 `PLUGIN.yml` 与
 //! 目录名是运行期同一答案；本表是编译期的镜像，由 `plugin-entry-audit` 的 E-001 守着
 //! 三者一致。
+//!
+//! 名单外的 id **不在这里**：`crates/symbio-plugin-<id>/src/lib.rs` 自持一条
+//! `pub(crate) const`，值仍与目录名 / `PLUGIN.yml` 同一答案（E-001 从全局常量表校验）。
+//! 只有「读者位于依赖图下方、不能依赖插件 crate」的 id 才回到本表——地址入口段与
+//! 装配拓扑，逐个理由见 `scripts/facts/assembly.mjs` 的 `ROUTING_IDS`。
 //!
 //! - **LLM 工具名不在这里**：工具名是 `CapabilityMeta.name` 短名，属各插件自己的
 //!   实现细节（`agent_run` 由 owner 插件注册，`vdfs_*` 由

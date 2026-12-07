@@ -10,6 +10,7 @@
 //! - 挂载点与注入面**同时**交出（只给其一等于没有记忆）。
 
 use super::*;
+use crate::PLUGIN_ID_MEMORY;
 use std::path::Path;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::{capability_prompts, PluginInvokeRequestExt, Registry, VDFS_PARENT_ADDR};

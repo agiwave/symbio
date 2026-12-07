@@ -6,6 +6,7 @@ use super::*;
 use symbio_platform::kernel::vdfs::{VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING};
 // 目录树场景模块的区段常量（`SEG_SUB_AGENTS` / `SEG_WORKDIR`）
 use crate::workdir;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 身份写 `principal`夹具模仿的是**落库/投递面**的消息，`role` 只是读侧残留格。
 fn principal_for(role: cm::NodeRole) -> symbio_platform::kernel::chat::principal::Principal {

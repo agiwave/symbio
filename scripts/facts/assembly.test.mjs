@@ -39,7 +39,9 @@ function fixtureRepo(overrides = {}) {
 
 // 临时小仓库没有 REQUIRED_IDS 里的那些插件，注入空必装集避免校验误判；
 // 「真仓一致性」用例单独用真实写死的必装集（见文件末）。
-const render = (root, requiredIds = []) => assembly.render({ root, requiredIds })
+// 夹具仓库只有假插件，名单校验会因「vdfs 没有目录」判红（那是**真仓**的判据）：
+// `strictRouting: false` 只关掉这一条，真仓渲染（gen-facts）走默认 true。
+const render = (root, requiredIds = []) => assembly.render({ root, requiredIds, strictRouting: false })
 
 function withRepo(overrides, fn) {
   const root = fixtureRepo(overrides)
@@ -50,22 +52,37 @@ function withRepo(overrides, fn) {
   }
 }
 
-test('两个插件 ⇒ 两个 id 常量 + 按 order 排序的子树清单', () => {
+test('两个插件 ⇒ 按 order 排序的子树清单，且**不**产出 id 常量', () => {
   withRepo({}, (root) => {
     const out = render(root)
-    assert.match(out, /pub const PLUGIN_ID_ALPHA: &str = "alpha";/)
-    assert.match(out, /pub const PLUGIN_ID_BETA: &str = "beta";/)
+    // 部署身份归插件自持（`src/lib.rs` 的 `pub(crate) const`）：没有跨 crate 读者的
+    // 插件 id 不再进架构面，否则 core 又成了「全部插件名」的字典。
+    assert.doesNotMatch(out, /PLUGIN_ID_ALPHA/)
+    assert.doesNotMatch(out, /PLUGIN_ID_BETA/)
     const list = out.slice(out.indexOf('ASSEMBLY_SUB_AGENT_PLUGINS'))
     assert.ok(list.indexOf('"alpha"') < list.indexOf('"beta"'), '清单必须按 plugin_order 排序')
   })
 })
 
-test('plugin_assembly: none ⇒ 只出 id 常量，不进子树清单', () => {
+test('仍是地址根 / 装配拓扑的 id ⇒ 照旧生成常量', () => {
+  withRepo(
+    {
+      home: 'plugin_id: home\nplugin_assembly: none\n',
+      alpha: 'plugin_id: alpha\nplugin_assembly: sub_agent\nplugin_order: 10\n',
+    },
+    (root) => {
+      const out = render(root)
+      assert.match(out, /pub const PLUGIN_ID_HOME: &str = "home";/)
+      assert.doesNotMatch(out, /PLUGIN_ID_ALPHA/)
+    },
+  )
+})
+
+test('plugin_assembly: none ⇒ 不进子树清单', () => {
   withRepo(
     { beta: 'plugin_id: beta\nplugin_assembly: none\n' },
     (root) => {
       const out = render(root)
-      assert.match(out, /pub const PLUGIN_ID_BETA: &str = "beta";/)
       const list = out.slice(out.indexOf('ASSEMBLY_SUB_AGENT_PLUGINS'))
       assert.doesNotMatch(list.slice(0, list.indexOf('];')), /"beta"/)
     },

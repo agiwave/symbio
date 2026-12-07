@@ -8,10 +8,10 @@
 //! 给它一个 `route` 分支只会多一条永远 `NotFound` 的地址，所以 `route` 恒 `NotFound`——
 //! 那不是占位符而是**答案**（`E-012` 判过同一个病）。
 
+use crate::PLUGIN_ID_CONATION;
 use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::PortProvider;
-use symbio_plugin_api::PLUGIN_ID_CONATION;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,

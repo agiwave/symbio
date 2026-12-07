@@ -36,11 +36,11 @@ use super::config::MemoryConfig;
 use super::memory::{self, PLUGIN_TITLE, SEGMENT_NAME};
 use super::workspace;
 use crate::memory_file::MemoryFile;
+use crate::PLUGIN_ID_MEMORY;
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
 use symbio_plugin_api::VdfsAccess;
-use symbio_plugin_api::PLUGIN_ID_MEMORY;
 use symbio_plugin_api::{
     capability_announce_configurable, plugin_dir_from_ctx, CapabilityRow, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,

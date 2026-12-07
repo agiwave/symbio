@@ -20,10 +20,11 @@
 
 use serde_json::{json, Value};
 
+use crate::PLUGIN_ID_TOOL;
 use symbio_plugin_api::debt::{debt_row, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::EVENT_TOOL_REQUESTED;
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
-use symbio_plugin_api::{CapabilityRow, Entity, FactDraft, Verb, PLUGIN_ID_TOOL};
+use symbio_plugin_api::{CapabilityRow, Entity, FactDraft, Verb};
 
 use super::port::TOOL;
 

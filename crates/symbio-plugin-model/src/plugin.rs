@@ -11,10 +11,10 @@
 use super::bound_provider::BoundProvider;
 use super::model_providers::{ModelProviderConfig, ModelProvidersConfig};
 use super::protocols::resolve_protocol_id;
+use crate::PLUGIN_ID_MODEL;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_MODEL;
 use symbio_plugin_api::{
     capability_report_error, creator_create_object, plugin_dir_from_ctx, CapabilityRow, Plugin,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,

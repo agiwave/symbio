@@ -33,11 +33,24 @@
  * `PLUGIN_ID_` + 目录名大写；`plugin_manager` 这类带 `plugin_` 前缀的目录按既有
  * 标识符 `PLUGIN_ID_MANAGER` 收口（去掉重复的 `PLUGIN_`，否则读成 `PLUGIN_ID_PLUGIN_MANAGER`）。
  *
- * ## 为什么未用常量也留着
+ * ## 插件 id 不再整表上架构面（只留「别人必须认识它」的那几个）
  *
- * 插件 id 是**部署身份**：目录名、运行期 `PLUGIN.yml` 的 `plugin_provider`、前端路由
- * 前缀都取同一个字面量。某个 id 暂时没有代码引用不代表它可以删——删掉会让下一次
- * 「按名字查找插件」重新手写字符串。文件头按 R-003 承认这一点，口径写在生成器里。
+ * 部署身份归**插件自己**：每个插件在 `src/lib.rs` 里自持一条 `pub(crate) const
+ * PLUGIN_ID_X`（值 == 目录名，E-001 仍从全局常量表校验）。曾经每个 id 都生成到这里，
+ * 于是 core 成了「全部插件名的字典」，而门面 `pub use …deploy::*` 又把它整份转给
+ * 扩展层——任何插件都能按名字认出任何兄弟插件，这正是 VAP 想消掉的耦合。
+ *
+ * 现在只有两类 id 留在这里，因为它们有**跨 crate 的读者**，而读者在依赖图上位于
+ * 插件之下（不能反向依赖插件 crate，也不能等插件实例出现才知道段名）：
+ *
+ * - **地址入口段**（`vdfs` / `agent`）：ingress、runtime、CLI 在构造任何插件之前就要
+ *   判「这条 route 是不是资源寻址」「这个地址在不在会话域内」——那是地址语法本身，
+ *   不是某条路由的字面量（DE-061 §3 把入口段的取值 owner 定为部署身份）。
+ * - **装配拓扑**（`home` / `composite` / `local` / `plugin_manager` / `ui_prefs`）：
+ *   容器要认出「谁是根容器 / 谁是工具分发容器 / 谁有专属入口」，这是装配方的事实。
+ *
+ * 名单外的常量一律不生成。新增插件不需要在这里登记；只有「别人必须认识它」时，
+ * 才把它的 id 加进 [`ROUTING_IDS`] 并写清读者是谁。
  */
 // @gate test
 
@@ -49,7 +62,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const OUT_REL = "crates/symbio-platform/src/deploy/mod.rs";
 
 const WAIVER =
-  "// dead-code-allow R-003: 插件 id / 装配清单是部署契约面，未用常量仍须存在（owner: scripts/facts/assembly.mjs 生成，每个插件目录的 PLUGIN.yml 是唯一声明处）";
+  "// dead-code-allow R-003: 装配清单是部署契约面，未用常量仍须存在（owner: scripts/facts/assembly.mjs 生成，每个插件目录的 PLUGIN.yml 是唯一声明处）";
 
 /**
  * 系统必装集 —— **装配策略写死在此，不来自任何插件的 `PLUGIN.yml`**（）。
@@ -69,6 +82,23 @@ const REQUIRED_IDS = [
 function constName(id) {
   return `PLUGIN_ID_${id.toUpperCase().replace(/^PLUGIN_/, "")}`;
 }
+
+/**
+ * 仍然生成到本文件（架构面）的插件 id —— **只收「别人必须认识它」的那几个**。
+ *
+ * 判据：有跨 crate 读者，且读者位于依赖图**下方**（readers 不能依赖插件 crate）。
+ * 否则 id 归插件自持（`src/lib.rs` 的 `pub(crate) const`）。加条目必须写清读者，
+ * 否则它只是又一次「core 认识所有插件名」。
+ */
+const ROUTING_IDS = new Map([
+  ["vdfs", "资源寻址入口段：ingress / runtime / CLI 在插件实例出现之前就要认出 `vdfs/<地址>`"],
+  ["agent", "会话树挂载段：ingress 按它划外部 Model 的地址域（`<根>/agent/...`）"],
+  ["home", "装配根：`crates/symbio/src/init.rs` 用它建根插件"],
+  ["composite", "系统树容器：`home` 按它构造根容器"],
+  ["local", "工具分发容器：`composite` 按它识别工具子插件"],
+  ["plugin_manager", "插件管理入口：`composite` 不把它当普通子插件"],
+  ["ui_prefs", "界面偏好：`plugin_manager` 跳过它的重复条目（有专属入口）"],
+]);
 
 function readPlugins(root) {
   const plugins = [];
@@ -121,7 +151,7 @@ function readPlugins(root) {
   return plugins;
 }
 
-function renderAssembly(root, requiredIds = REQUIRED_IDS) {
+function renderAssembly(root, requiredIds = REQUIRED_IDS, strictRouting = true) {
   const plugins = readPlugins(root);
 
   const dupConst = new Map();
@@ -160,6 +190,15 @@ function renderAssembly(root, requiredIds = REQUIRED_IDS) {
     required.push(p);
   }
 
+  // 名单里的 id 必须真实存在：残留条目会让「别人必须认识它」这套说法变成空话
+  // （与 E-013 白名单里那条打不中的名字同一类错误）。
+  const known = new Set(plugins.map((p) => p.id));
+  for (const id of strictRouting ? ROUTING_IDS.keys() : []) {
+    if (!known.has(id)) {
+      throw new Error(`ROUTING_IDS 里的「${id}」没有对应插件目录——留条打不中的名字等于没有这条判据`);
+    }
+  }
+
   const lines = [];
   lines.push("// 编译期装配清单 —— **由 `scripts/facts/assembly.mjs` 生成，请勿手改**。");
   lines.push("//");
@@ -167,12 +206,17 @@ function renderAssembly(root, requiredIds = REQUIRED_IDS) {
   lines.push("// 本文件与 `assembly.rs` 都不需要人改；漂移由 `gen-facts --check` 判红。");
   lines.push(WAIVER);
   lines.push("");
-  lines.push("// ============ 插件工厂 id（部署身份） ============");
+  lines.push("// ============ 跨 crate 必须认识的插件 id（地址根 / 装配拓扑） ============");
+  lines.push("//");
+  lines.push("// 其余插件 id 归各自 crate 的 `pub(crate) const PLUGIN_ID_X` 自持：部署身份在");
+  lines.push("// 它自己的模块里，core 不持有「全部插件名」的字典（见生成器模块文档）。");
   lines.push("");
   for (const p of [...plugins].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (p.comment) lines.push(`/// ${p.comment}`);
+    const why = ROUTING_IDS.get(p.id);
+    if (!why) continue;
+    lines.push(`/// ${why}`);
     lines.push(
-      "// dead-code-allow R-001: 插件 id 是部署身份，未被引用不等于可删（同文件头 R-003）",
+      "// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量",
     );
     lines.push(`pub const ${p.constName}: &str = "${p.id}";`);
     lines.push("");
@@ -231,5 +275,6 @@ export default {
   out: OUT_REL,
   stamp: false,
   // `requiredIds` 仅供回归测试注入小仓库的必装集；真仓走写死的 REQUIRED_IDS。
-  render: ({ root, requiredIds }) => renderAssembly(root, requiredIds),
+  render: ({ root, requiredIds, strictRouting }) =>
+    renderAssembly(root, requiredIds, strictRouting),
 };

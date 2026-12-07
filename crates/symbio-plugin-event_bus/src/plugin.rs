@@ -44,11 +44,11 @@
 //! 灌入的事件帧，而 VDFS 变更的发布方传主体 = `None`（身份在地址里），缓冲永远
 //! 为空——路由成了恒返回空数组的空壳。
 
+use crate::PLUGIN_ID_EVENT_BUS;
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
 use symbio_plugin_api::SimpleResponse;
-use symbio_plugin_api::PLUGIN_ID_EVENT_BUS;
 use symbio_plugin_api::{
     event_bus_build_envelope, EventBusPublisher, EVENT_BUS_KIND_SYSTEM, EVENT_BUS_SINK,
 };

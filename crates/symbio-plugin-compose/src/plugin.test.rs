@@ -14,6 +14,7 @@ use symbio_plugin_api::PluginSimpleRequest;
 use symbio_plugin_api::{RunSnapshot, Verdict};
 
 use super::super::templates::{FALLBACK_ANSWERED, FALLBACK_ESCALATE};
+use crate::PLUGIN_ID_COMPOSE;
 use symbio_plugin_api::{
     REASON_ACK, REASON_EMPTY, REASON_GREETING, REASON_NEEDS_WORK, REASON_THANKS,
     REASON_UNCLASSIFIED,

@@ -52,11 +52,11 @@
 
 use std::sync::Arc;
 
+use crate::PLUGIN_ID_CLASSIFY;
 use async_trait::async_trait;
 use symbio_plugin_api::classify_decide::{Request as DecideRequest, Response as DecideOutcome};
 use symbio_plugin_api::classify_parse::Request as ParseVerdictRequest;
 use symbio_plugin_api::Verdict;
-use symbio_plugin_api::PLUGIN_ID_CLASSIFY;
 use symbio_plugin_api::REASON_UNCLASSIFIED;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,

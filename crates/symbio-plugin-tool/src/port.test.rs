@@ -11,6 +11,7 @@ use tokio::sync::RwLock;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::PLUGIN_ID_TOOL;
 use symbio_plugin_api::testkit::CapabilityFamily;
 use symbio_plugin_api::{
     port_result, CapabilityMeta, CapabilityRiskLevel, CapabilityRow, ExecAbortSignal, ExecEnv,

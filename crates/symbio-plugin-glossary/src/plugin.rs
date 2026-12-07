@@ -4,9 +4,9 @@
 //! 插件实例参与。**工具是实例提供的**：停用插件 ⇒ 实例不构造 ⇒ `traverse` 不注册
 //! ⇒ 工具从模型工具面消失。
 
+use crate::PLUGIN_ID_GLOSSARY;
 use async_trait::async_trait;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_GLOSSARY;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
     PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,

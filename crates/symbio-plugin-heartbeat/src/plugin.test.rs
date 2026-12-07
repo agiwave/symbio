@@ -8,6 +8,7 @@
 //! `crates/symbio-plugin-composite` 的守卫用例里（本文件不能 import 兄弟模块，E-009）。
 
 use super::*;
+use crate::PLUGIN_ID_HEARTBEAT;
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::capability_option_fields;
 use symbio_plugin_api::{family, Plugin, PluginSimpleRequest, PluginStopReason, Registry};

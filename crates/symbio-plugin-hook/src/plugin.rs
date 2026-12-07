@@ -8,13 +8,13 @@
 
 use super::executor::HookExecutor;
 use super::registry::{HookRegistration, HookRegistry};
+use crate::PLUGIN_ID_HOOK;
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::hook_fire::Request as HookFireRequest;
 use symbio_plugin_api::hooks::HookOutput;
 use symbio_plugin_api::ActionRequest;
 use symbio_plugin_api::SimpleResponse;
-use symbio_plugin_api::PLUGIN_ID_HOOK;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
     PluginMeta, PluginPayload, PluginStopReason,

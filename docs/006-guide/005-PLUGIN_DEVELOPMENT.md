@@ -41,7 +41,7 @@ rust-version = "1.91"
 
 [dependencies]
 # **只依赖门面**：`symbio-plugin-api` 已经转出语法（kernel）、ABI 形状（contract）与
-# 机制（sdk）三模块，装配常量也经它转出（平台 `deploy` 模块的 `PLUGIN_ID_*`）。直接写
+# 机制（sdk）三模块，装配清单也经它转出（平台 `deploy` 模块的 `ASSEMBLY_*`）。直接写
 # kernel / contract / sdk / deploy 四行会被 `plugin-surface-audit`（HS-001）判红——
 # 那不是风格问题，它决定「插件依赖几个架构模块」由边界决定还是由某段代码顺手写了哪个前缀决定。
 symbio-plugin-api = { path = "../symbio-plugin-api" }
@@ -64,15 +64,26 @@ plugin_assembly: sub_agent # 进标准插件树；或 none（不进）
 plugin_order: 300 # sub_agent 必填，整数，决定挂载顺序
 ```
 
-**加插件 = 建目录 + 写 `PLUGIN.yml` + 写代码。** 平台 `deploy` 模块的 `PLUGIN_ID_*` 与装配清单、
-`symbio` 的依赖行与 `pub use` 行都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；
-手改生成区会被 `gen-facts --check` 判红。
+**加插件 = 建目录 + 写 `PLUGIN.yml` + 写代码。** 装配清单、`symbio` 的依赖行与 `pub use` 行
+都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；手改生成区会被
+`gen-facts --check` 判红。
+
+**插件 id 自己持有。** 部署身份是插件的自述，不是 core 的字典：在 `src/lib.rs` 写一条
+`pub(crate) const PLUGIN_ID_MY_PLUGIN: &str = "my_plugin";`（值必须等于目录名，E-001 守）。
+平台 `deploy` 只留「别人必须认识」的那几个——地址入口段（`vdfs` / `agent`）与装配拓扑
+（`home` / `composite` / `local` / `plugin_manager` / `ui_prefs`）；你的插件不在其中时，
+门面里**没有**它的 `PLUGIN_ID_*`，别去那里找。
 
 ### 2. 实现 `Plugin`
 
 ```rust
 // crates/symbio-plugin-my_plugin/src/lib.rs
 pub mod plugin;
+
+/// 本插件的部署身份：目录名即实例名（E-001 守），字面量只此一处。
+///
+/// 插件 crate 的导出根不得有 `pub` 项（E-014），故为 `pub(crate)`。
+pub(crate) const PLUGIN_ID_MY_PLUGIN: &str = "my_plugin";
 ```
 
 ```rust
@@ -81,9 +92,10 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::{
     CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, PLUGIN_ID_MY_PLUGIN, CAPABILITY_VISITOR,
+    PluginInvokeResponse, PluginMeta, PluginPayload, CAPABILITY_VISITOR,
     TRAVERSE_AVAILABLE_TOOLS,
 };
+use crate::PLUGIN_ID_MY_PLUGIN;
 
 pub struct MyPlugin;
 

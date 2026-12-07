@@ -1,6 +1,7 @@
 use super::schemas::{telegram_send, telegram_status};
 use super::types::{TelegramConfig, TelegramMessage};
 use super::typing::TypingGuard;
+use crate::PLUGIN_ID_TELEGRAM;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -11,7 +12,6 @@ use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PluginInvokeRequestExt;
-use symbio_plugin_api::PLUGIN_ID_TELEGRAM;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
     PluginDir, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,

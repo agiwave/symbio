@@ -3,6 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use crate::PLUGIN_ID_SANDBOX;
 use symbio_plugin_api::collectors::ApprovalGrants;
 use symbio_plugin_api::{
     action_call, payload_as, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,

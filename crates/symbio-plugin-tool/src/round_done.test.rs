@@ -2,6 +2,7 @@
 //! 同一请求已落 ⇒ 不再欠。
 
 use super::*;
+use crate::PLUGIN_ID_TOOL;
 use symbio_plugin_api::debt::DriveRequest;
 
 fn request() -> DriveRequest {

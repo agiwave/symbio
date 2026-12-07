@@ -8,6 +8,7 @@
 use super::*;
 use crate::memory_file::fixture;
 use crate::memory_file::MemoryFile;
+use crate::PLUGIN_ID_MEMORY;
 use std::path::{Path, PathBuf};
 use symbio_plugin_api::VdfsAccess;
 

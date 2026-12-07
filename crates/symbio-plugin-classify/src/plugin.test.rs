@@ -18,6 +18,7 @@
 //! 走真实模型的路径（快速档分类请求）由 e2e 覆盖，见 `e2e/cases/t21-classify.mjs`。
 
 use super::*;
+use crate::PLUGIN_ID_CLASSIFY;
 use symbio_plugin_api::classify_decide::{
     Plan as DecisionPlan, Request as DecideRequest, Response as DecideOutcome,
 };

@@ -50,6 +50,7 @@ use symbio_platform::kernel::present::{
 };
 use symbio_platform::sdk::capability::capability_option_fields;
 use symbio_plugin_api::vdfs_delete;
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 会话自有选项的展示顺序（号段见模块文档）
 const ORDER_WORKDIR: i32 = 10;
@@ -133,7 +134,7 @@ fn agent_detail_actions() -> Vec<DetailAction> {
             id: "open-container".to_string(),
             label: "进入下一级".to_string(),
             style: "primary".to_string(),
-            payload: Some(json!({ "kind": symbio_plugin_api::PLUGIN_ID_AGENT })),
+            payload: Some(json!({ "kind": PLUGIN_ID_AGENT })),
             when: Some(DetailCondition {
                 key: "is_existing".to_string(),
                 equals: Some(json!(true)),

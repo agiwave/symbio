@@ -51,6 +51,7 @@ use super::memory::{self, MEMORY_FILE, PLUGIN_TITLE};
 use super::plugin::MemoryPlugin;
 use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORKSPACE_LABEL};
 use crate::memory_file::MemoryFile;
+use crate::PLUGIN_ID_MEMORY;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
@@ -63,7 +64,7 @@ use symbio_plugin_api::{
     respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
     ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
     PluginPayload, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, PLUGIN_FILE, PLUGIN_ID_MEMORY, VDFS_CALLER, VDFS_SINK,
+    VdfsItem, VdfsNode, PLUGIN_FILE, VDFS_CALLER, VDFS_SINK,
 };
 
 const LABEL: &str = PLUGIN_TITLE;

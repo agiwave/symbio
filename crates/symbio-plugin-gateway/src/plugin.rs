@@ -4,9 +4,9 @@
 //! worker，调用 `parent.route(ctx)` 等价于既有的 `root.route`：能转发前端会发起的全部路径
 //!（`agent/*`、`model/*`、`vdfs/*` …）。因此本插件**无需任何新全局注册表**。
 
+use crate::PLUGIN_ID_GATEWAY;
 use async_trait::async_trait;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::PLUGIN_ID_GATEWAY;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, Plugin, PluginConfigFile, PluginDir, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,

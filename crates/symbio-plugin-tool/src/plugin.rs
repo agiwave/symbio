@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
+use crate::PLUGIN_ID_TOOL;
 use async_trait::async_trait;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR, PLUGIN_ID_TOOL,
+    PluginMeta, PluginPayload, PortProvider, CAPABILITY_VISITOR,
 };
 
 use super::port::ToolPort;

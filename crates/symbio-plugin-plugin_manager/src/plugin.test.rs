@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use symbio_plugin_api::DetailDefinition;
 use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::PLUGIN_ID_MANAGER;
 
 // ==================== 容器替身 ====================
 

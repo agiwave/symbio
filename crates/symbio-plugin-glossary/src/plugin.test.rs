@@ -2,8 +2,8 @@
 
 use super::{GlossaryPlugin, GlossaryTool};
 use crate::behavior::GLOSSARY_RECORD;
+use crate::PLUGIN_ID_GLOSSARY;
 use symbio_plugin_api::CapabilityCategory;
-use symbio_plugin_api::PLUGIN_ID_GLOSSARY;
 
 #[test]
 fn the_plugin_identity_comes_from_the_manifest() {

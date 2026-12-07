@@ -3,6 +3,7 @@
 use super::*;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
+use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest, VdfsCaller, VdfsContent, PLUGIN_FILE, VDFS_CALLER,

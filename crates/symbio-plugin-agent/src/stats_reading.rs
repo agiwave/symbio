@@ -29,6 +29,7 @@ use symbio_platform::sdk::governance::VisScope;
 use symbio_plugin_api::reports::ReportCtx;
 
 use super::stats::{AgentStats, TierRow};
+use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 读侧出口的**读方身份声明**：见 [`crate::plugin::actions::viewer`]。
 pub(super) use crate::plugin::actions::viewer::Request as ViewerRequest;
@@ -167,7 +168,7 @@ fn insert_at_leaf(
             Some(child) => node = child,
             None => {
                 symbio_plugin_api::plugin_warn!(
-                    symbio_plugin_api::PLUGIN_ID_AGENT,
+                    PLUGIN_ID_AGENT,
                     "[stats] fleet 落点 `{leaf}` 的中间段 `{segment}` 已被更短的落点写成叶子格：本格放弃"
                 );
                 return;
@@ -225,7 +226,7 @@ fn fleet_of(
         }
         let aggregate = view.agg.ok_or_else(|| {
             symbio_plugin_api::plugin_warn!(
-                symbio_plugin_api::PLUGIN_ID_AGENT,
+                PLUGIN_ID_AGENT,
                 "[stats] 报表视图 `{name}` 没有 `agg`：`{slot}` 的实例级这一格读不出来"
             );
         });
@@ -264,7 +265,7 @@ pub(super) fn capability_views(snapshot: &[Event]) -> serde_json::Value {
         Err(errors) => {
             for why in errors {
                 symbio_plugin_api::plugin_warn!(
-                    symbio_plugin_api::PLUGIN_ID_AGENT,
+                    PLUGIN_ID_AGENT,
                     "[stats] 报表登记不合法（{why}）：能力视图列缺少报表来源"
                 );
             }

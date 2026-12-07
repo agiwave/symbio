@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use crate::PLUGIN_ID_SANDBOX;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use symbio_plugin_api::collectors::{
@@ -26,8 +27,8 @@ use symbio_plugin_api::{
 use symbio_plugin_api::{
     AdrNewType, CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload,
     SandboxFace, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, PLUGIN_ID_SANDBOX,
-    VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
+    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, VDFS_CALLER,
+    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 

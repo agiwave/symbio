@@ -4,6 +4,7 @@
 //! 簿记里，本插件的 `route` 只剩父容器转发与 `NotFound`。
 
 use super::*;
+use crate::PLUGIN_ID_WEB;
 use symbio_plugin_api::PluginSimpleRequest;
 
 /// 按工具名走 `route` 一律 `NotFound`，不执行工具。

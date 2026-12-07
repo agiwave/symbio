@@ -4,9 +4,9 @@
 //! 实例仍然要有：装配清单按插件目录挂载，停用插件 ⇒ 实例不构造 ⇒ 视图随 crate
 //! 一起从进程里消失。这里是那个挂载点本身。
 
+use crate::PLUGIN_ID_FORECAST;
 use async_trait::async_trait;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_FORECAST;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
 };

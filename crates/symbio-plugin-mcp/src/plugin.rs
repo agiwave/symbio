@@ -24,9 +24,9 @@
 //! 通过从磁盘加载/回写保持一致。
 
 pub use crate::schemas::mcp_config::{McpConfig, McpServerConfig};
+use crate::PLUGIN_ID_MCP;
 use async_trait::async_trait;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_MCP;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, CapabilityMeta, Plugin, PluginDir, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsCaller,

@@ -4,6 +4,7 @@
 
 use super::*;
 use symbio_plugin_api::PluginSimpleRequest;
+use symbio_plugin_api::PLUGIN_ID_LOCAL;
 
 /// 工具清单回归护栏。
 ///

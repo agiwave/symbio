@@ -39,7 +39,7 @@
 //! 于是本插件不再自己写「超限怎么办」「截断怎么算」——那些口径全项目只有一份。
 
 use crate::memory_file::{MemoryFile, MemoryNodeSpec, MemorySegmentSpec};
-use symbio_plugin_api::PLUGIN_ID_MEMORY;
+use crate::PLUGIN_ID_MEMORY;
 
 /// 记忆文件名 —— 三层统一 `MEMORY.md`（智能体 / 工作区 / 会话）。
 ///
