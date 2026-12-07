@@ -77,9 +77,18 @@ symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", order: 300, optional);
 //                                   也可以 , undisablable   界面底座，拒绝停用
 //                                   也可以 , required        必装，拒绝卸载
 
+// 装配角色：只有当**别人**要按角色找你时才声明（它是兄弟之间的接口，不是自封的头衔）
+symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", order: 300, roles: [Container]);
+
 // 宿主插件（目录即根，不参与容器扫描）
 symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", assembly: none);
 ```
+
+角色（`Root` / `Container` / `SystemProvider` / `ManagerEntry` / `PrefsOwner`）解决的是
+「装配方怎么在不认识你名字的前提下找到你」：`home` 问「谁是容器」，`plugin_manager` 问
+「谁提供界面偏好入口」。除 `SystemProvider` 外都是**单例**——两个插件声明同一个角色是
+装配期错误（`deploy::validate` 停住）。**普通插件不需要角色**：没有别人按角色找你，就
+别给自己封一个。
 
 **加插件 = 建目录 + 写 `PLUGIN.yml` + 写 `submit_plugin_decl!` + 写代码。** 装配清单、
 `symbio` 的依赖行与 `pub use` 行都由生成器从目录投影（门禁自动重生成），**两侧都不手改**；

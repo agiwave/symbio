@@ -97,6 +97,7 @@ export const BASELINE = {
   // 一处 release 缺产物的硬失败——全是构建期不变量（build.rs 失败即构建失败，改成
   // Result 只是把同一处失败挪到调用点，不减少健壮性面）。crates 的旧上限 83 是
   // 目录重排与多轮收口前的遗留松值，本次按实测收紧。
+  //
   panicSites: 56,
   appPanicSites: 7,
 }

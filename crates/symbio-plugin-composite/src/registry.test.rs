@@ -14,7 +14,6 @@ use super::*;
 
 use std::path::Path;
 use symbio_plugin_api::{PluginError, PluginPayload};
-use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_MANAGER};
 
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
@@ -60,7 +59,8 @@ async fn entries_cover_qualified_dirs_including_disabled_ones() {
     std::fs::create_dir_all(root.join("notes")).unwrap();
     std::fs::write(root.join("README.md"), "不是目录").unwrap();
 
-    let entries = registry_at(&root, vec![PLUGIN_ID_AGENT.to_string()]).entries();
+    // 夹具用裸字面量：本用例判「进程表只收合格目录」，与那个插件叫什么无关。
+    let entries = registry_at(&root, vec!["agent".to_string()]).entries();
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(
         names,
@@ -317,19 +317,19 @@ async fn installable_excludes_mounted_and_system_level() {
         PluginRegistry::with_instances(Arc::new(RwLock::new(instances)), root.clone(), Vec::new());
 
     let ids = reg.installable();
-    for system in SYSTEM_LEVEL_PROVIDERS {
+    for system in crate::registry::system_level_providers() {
         assert!(
             !ids.contains(system),
             "系统级工厂不可作为子插件装配：{system}"
         );
     }
     assert!(!ids.contains(&"local"), "已挂载的不在候选里");
+    // 这两条判的是**真实链接进来的工厂**（本 crate 的 dev-dependency 挂了宿主门面，
+    // 全部插件都注册了），所以名字只能写实：借常量的时代已经过去了——这些 id 现在归
+    // 各插件自持，容器没有理由认识它们。
+    assert!(ids.contains(&"agent"), "已注册未挂载的工厂应在候选里");
     assert!(
-        ids.contains(&PLUGIN_ID_AGENT),
-        "已注册未挂载的工厂应在候选里"
-    );
-    assert!(
-        ids.contains(&PLUGIN_ID_MANAGER),
+        ids.contains(&"plugin_manager"),
         "插件管理插件在注册表眼里也是普通工厂：它没被挂载时同样可添加"
     );
     assert!(

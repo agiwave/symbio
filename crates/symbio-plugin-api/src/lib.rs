@@ -78,7 +78,7 @@ pub use symbio_platform::sdk::submit_row;
 // （HS-002）。通配导出会让「插件能看见什么」重新变成不可审的隐式集合。
 //
 // **控制面不在此列**：控制面按影响类运行，可直接依赖平台；把它们压进门面只会逼出
-// 假豁免。装配面来自平台的 `deploy` 分支——`PLUGIN_ID_*`、五个投影函数与 `submit_plugin_decl!`。
+// 假豁免。装配面来自平台的 `deploy` 分支——两个地址段常量、清单与**角色**两组投影函数、`submit_plugin_decl!`。
 pub use symbio_platform::deploy::*;
 
 // ---- 语法导出：平台 kernel 的封闭语法 ----

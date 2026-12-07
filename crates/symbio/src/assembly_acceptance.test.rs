@@ -25,7 +25,7 @@ use symbio_plugin_api::{
 async fn every_assembled_package_can_be_constructed() {
     // 必须经本 crate 的门面触达一次，全部插件的链接行才会进最终链接；否则本二进制里
     // `inventory` 为空，判据退化成空跑。
-    let _ = crate::assembly::PLUGIN_ID_HOME;
+    let _ = crate::assembly::declared_plugins;
 
     let linked: Vec<&'static str> = creator_ids::<dyn Plugin>();
     for id in symbio_platform::deploy::sub_agent_plugins() {
@@ -79,7 +79,7 @@ async fn every_assembled_package_can_be_constructed() {
 /// 为什么判据是「精确相等」而不是「包含」：包含只能拦住偷偷删，拦不住偷偷加。
 #[tokio::test]
 async fn required_set_only_shrinks() {
-    let _ = crate::assembly::PLUGIN_ID_HOME;
+    let _ = crate::assembly::declared_plugins;
     let expected = [
         // 插件管理入口：删了就没有启停 / 删除任何插件的界面
         "plugin_manager",

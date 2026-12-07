@@ -22,11 +22,11 @@
 
 use super::homedir::{normalize_homedir, HomedirRegistry};
 use super::schemas::{home_get_homedir, home_get_workspace, home_reload, home_set_workspace};
+use crate::PLUGIN_ID_HOME;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, PLUGIN_DIR,
@@ -57,7 +57,7 @@ fn system_plugins() -> &'static [&'static str] {
 /// 那个 home 又去构造容器——自举环。系统级插件不参与扫描。
 fn home_dir() -> PluginDir {
     // home 是**唯一**知道 homedir 的插件：它的目录就是系统根。
-    PluginDir::at(HomedirRegistry::get(), crate::PLUGIN_ID_HOME)
+    PluginDir::at(HomedirRegistry::get(), PLUGIN_ID_HOME)
 }
 
 /// Home 自己的配置（`<homedir>/PLUGIN.yml`）
@@ -200,13 +200,13 @@ impl HomePlugin {
 
         if homedir_changed {
             let old_config = self.config.read().await.clone();
-            let old_dir = PluginDir::at(old_homedir.clone(), crate::PLUGIN_ID_HOME);
+            let old_dir = PluginDir::at(old_homedir.clone(), PLUGIN_ID_HOME);
             old_dir.save(&old_config).map_err(|e| {
                 PluginError::InternalError(format!("切换前持久化旧 config 失败: {e}"))
             })?;
         }
 
-        let dir = PluginDir::at(target_homedir.clone(), crate::PLUGIN_ID_HOME);
+        let dir = PluginDir::at(target_homedir.clone(), PLUGIN_ID_HOME);
         let mut new_config: HomeConfig = match dir.load::<HomeConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => HomeConfig::default(),
@@ -323,8 +323,13 @@ impl HomePlugin {
         &self,
         dir: &PluginDir,
     ) -> Result<Option<Arc<dyn Plugin>>, PluginError> {
-        use symbio_plugin_api::creator_has;
-        if !creator_has(PLUGIN_ID_COMPOSITE) {
+        // 问**角色**而不是名字：谁是容器是装配拓扑的事实，由那个插件自己报
+        // （`AssemblyRole::Container`）。本插件不认识任何兄弟插件的名字。
+        use symbio_plugin_api::{creator_has, role_plugin, AssemblyRole};
+        let Some(container) = role_plugin(AssemblyRole::Container) else {
+            return Ok(None);
+        };
+        if !creator_has(container) {
             return Ok(None);
         }
 
@@ -345,17 +350,16 @@ impl HomePlugin {
 
         // 告知容器它的目录（顶层时就是系统根），以及系统必备插件清单。
         // 容器只知道这个目录；它把它当自己的插件根去扫描——不关心它是不是 homedir。
-        sub_context.set(PLUGIN_DIR, PluginDir::at(dir.dir(), PLUGIN_ID_COMPOSITE));
+        sub_context.set(PLUGIN_DIR, PluginDir::at(dir.dir(), container));
         sub_context.set(
             REQUIRED_PLUGINS,
             system_plugins().iter().map(|s| (*s).to_string()).collect(),
         );
 
-        let worker =
-            symbio_plugin_api::creator_create_object::<dyn Plugin>("composite", sub_context)
-                .ok_or_else(|| {
-                    PluginError::InternalError("composite creator 已注册但构造失败".to_string())
-                })?;
+        let worker = symbio_plugin_api::creator_create_object::<dyn Plugin>(container, sub_context)
+            .ok_or_else(|| {
+                PluginError::InternalError(format!("{container} creator 已注册但构造失败"))
+            })?;
         Ok(Some(worker))
     }
 
@@ -442,7 +446,7 @@ impl Default for HomePlugin {
     }
 }
 
-symbio_plugin_api::submit_object_creator!(crate::PLUGIN_ID_HOME, HomePlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(PLUGIN_ID_HOME, HomePlugin::build, dyn Plugin);
 
 #[async_trait::async_trait]
 impl Plugin for HomePlugin {

@@ -2,9 +2,11 @@
 //!
 //! 本模块只有两件事，owner 不是同一个：
 //!
-//! - `PLUGIN_ID_*`（下方手写的 7 个）：读者在依赖图**下方**——ingress / runtime / 装配方
-//!   在构造任何插件之前就要认出「这条 route 是不是资源寻址」「谁是根容器」。其余插件 id
-//!   归各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持。
+//! - `PLUGIN_ID_*`（下方手写的 2 个）：读者在依赖图**下方**——ingress / runtime 在构造
+//!   任何插件之前就要认出「这条 route 是不是资源寻址」「这个地址段是不是会话挂载段」。
+//!   其余插件 id（含 `home` / `composite` / `plugin_manager` / `ui_prefs`）归各自
+//!   `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持；装配方要用到
+//!   兄弟插件时问**角色**（[`AssemblyRole`]），不问名字。
 //! - [`PluginDecl`]（装配声明）：**owner 是插件自己**。每个插件在自己的 crate 里
 //!   `submit_plugin_decl!` 一条，链接期进 `inventory`；本模块只做收集、排序、校验与投影。
 //!   这里没有「全部插件名 + 装配属性」的字典——加一个插件不需要动架构面。
@@ -32,7 +34,7 @@
 //! 排序与校验是**同一份判据**：`order` 不得重复、`optional` 与 `undisablable` 互斥、
 //! `required` 不得同时是 `optional`。三个消费方（`composite` 判可删 / 可停用、
 //! `plugin_manager` 渲染市场、`home` 建系统树）各 iter 一遍就等于把这三条判据抄三遍。
-//! 收集一次、进程内冻结，五张投影表都从这一次排序来。
+//! 收集一次、进程内冻结，各投影表都从这一次排序来。
 //!
 //! ## 与 `PLUGIN.yml` 的分工
 //!
@@ -66,6 +68,48 @@ pub enum Assembly {
     None,
 }
 
+/// 插件在装配拓扑里担任的**角色**：不是「它叫什么」，而是「它在这场装配里做什么」。
+///
+/// 兄弟插件之间只该问角色，不该问名字。`home` 要问的是「谁是容器」，不是「`composite`
+/// 在不在」；`plugin_manager` 要问的是「谁提供界面偏好入口」，不是「`ui_prefs` 叫什么」。
+/// 问了名字，就等于把「那个插件必须叫这个」写成一条没人维护的约定——改名时编译器不会
+/// 报错，只有运行期的空容器会被发现。
+///
+/// 角色是**插件的自述**（与装配序同一份声明、同一通路），因此装配方问角色时读到的仍是
+/// 链接事实：只链接了一个插件的单测看不到兄弟插件自称的角色，需要时由夹具自带声明。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AssemblyRole {
+    /// 装配根：组合根据它构造整棵树的入口插件。
+    Root,
+    /// 容器：父插件把自己的子容器挂到它。
+    Container,
+    /// 系统级插件：目录即系统根，不参与容器扫描、不进可安装清单。
+    ///
+    /// 唯一一个**可以是多个**的角色：系统根与它的容器是两个插件。
+    SystemProvider,
+    /// 插件管理入口：容器为它发布「新建一个插件实例」的类型。
+    ManagerEntry,
+    /// 界面偏好入口：插件管理跳过它的普通条目（它有专属入口）。
+    PrefsOwner,
+}
+
+impl AssemblyRole {
+    /// 全部角色，固定顺序（投影表的行序，`role_plugins` 线性查它）。
+    pub const ALL: [Self; 5] = [
+        Self::Root,
+        Self::Container,
+        Self::SystemProvider,
+        Self::ManagerEntry,
+        Self::PrefsOwner,
+    ];
+
+    /// 是否**至多一个**插件能担任。除 `SystemProvider` 外都是单例：两个根、两个容器、
+    /// 两个管理入口都意味着装配方不知道自己在装配哪一棵树，那是装配期错误。
+    pub const fn is_singleton(self) -> bool {
+        !matches!(self, Self::SystemProvider)
+    }
+}
+
 /// 插件对自己装配位的声明。由插件 crate 在 `lib.rs` 里经 [`submit_plugin_decl!`] 提交，
 /// 链接期进 `inventory`；读侧只经本模块的投影函数取，不直接 iter。
 ///
@@ -84,6 +128,8 @@ pub struct PluginDecl {
     pub undisablable: bool,
     /// 必装：拒绝卸载
     pub required: bool,
+    /// 装配拓扑里担任的角色（见 [`AssemblyRole`]）。空 = 不担任任何角色。
+    pub roles: &'static [AssemblyRole],
 }
 
 impl PluginDecl {
@@ -96,6 +142,7 @@ impl PluginDecl {
             optional: false,
             undisablable: false,
             required: false,
+            roles: &[],
         }
     }
 
@@ -108,7 +155,14 @@ impl PluginDecl {
             optional: false,
             undisablable: false,
             required: false,
+            roles: &[],
         }
+    }
+
+    /// 担任若干装配角色（`roles: [Root, SystemProvider]` 的展开目标）。
+    pub const fn with_roles(mut self, roles: &'static [AssemblyRole]) -> Self {
+        self.roles = roles;
+        self
     }
 
     /// 市场可选：不默认装配。
@@ -142,26 +196,48 @@ inventory::collect!(PluginDecl);
 /// symbio_plugin_api::submit_plugin_decl!(
 ///     id: "plugin_manager",
 ///     order: 10,
+///     roles: [ManagerEntry],
 ///     required,
 ///     undisablable,
 /// );
 ///
 /// // 宿主插件（目录即根）
-/// symbio_plugin_api::submit_plugin_decl!(id: "home", assembly: none);
+/// symbio_plugin_api::submit_plugin_decl!(id: "home", assembly: none, roles: [Root, SystemProvider]);
 /// ```
 ///
 /// 旗标是**方法名**而不是字符串：拼错 `requried` 是编译错误（没有那个方法），不是一条
-/// 静默的「属性没生效」。宏用 `$crate::deploy::…` 展开（卫生），调用方不需要认识
-/// `inventory` 与 `PluginDecl`。
+/// 静默的「属性没生效」。角色同理——`roles: [Contaner]` 是「没有这个变体」。宏用
+/// `$crate::deploy::…` 展开（卫生），调用方不需要认识 `inventory` 与 `PluginDecl`。
 #[macro_export]
 macro_rules! submit_plugin_decl {
-    // 子树插件：`order` 必填，其后是零到多个属性旗标（对应 `PluginDecl` 的 builder 方法）
+    // ── 子树插件 ──────────────────────────────────────────────────────────
+    // 四个臂而不是「可选组」：`$(roles: …)?` 与 `$flag:ident` 在 `, roles` 处产生
+    // 局部歧义（ident 也能匹配 `roles`），macro_rules 不会回溯。拆成互斥的臂即可。
+    (id: $id:expr, order: $order:expr, roles: [$($role:ident),+ $(,)?], $($flag:ident),+ $(,)?) => {
+        $crate::deploy::inventory::submit! {
+            $crate::deploy::PluginDecl::sub_agent($id, $order)
+                .with_roles(&[$($crate::deploy::AssemblyRole::$role),+])
+                $(.$flag())+
+        }
+    };
+    (id: $id:expr, order: $order:expr, roles: [$($role:ident),+ $(,)?]) => {
+        $crate::deploy::inventory::submit! {
+            $crate::deploy::PluginDecl::sub_agent($id, $order)
+                .with_roles(&[$($crate::deploy::AssemblyRole::$role),+])
+        }
+    };
     (id: $id:expr, order: $order:expr $(, $flag:ident)* $(,)?) => {
         $crate::deploy::inventory::submit! {
             $crate::deploy::PluginDecl::sub_agent($id, $order) $(.$flag())*
         }
     };
-    // 宿主插件
+    // ── 宿主插件（目录即根） ──────────────────────────────────────────────
+    (id: $id:expr, assembly: none, roles: [$($role:ident),+ $(,)?]) => {
+        $crate::deploy::inventory::submit! {
+            $crate::deploy::PluginDecl::host($id)
+                .with_roles(&[$($crate::deploy::AssemblyRole::$role),+])
+        }
+    };
     (id: $id:expr, assembly: none $(,)?) => {
         $crate::deploy::inventory::submit! {
             $crate::deploy::PluginDecl::host($id)
@@ -186,6 +262,8 @@ struct Tables {
     undisablable: Vec<&'static str>,
     /// 必装（拒绝卸载）
     required: Vec<&'static str>,
+    /// 按角色分组的插件 id，行序固定为 [`AssemblyRole::ALL`]
+    roles: Vec<(AssemblyRole, Vec<&'static str>)>,
 }
 
 fn build() -> Tables {
@@ -221,6 +299,17 @@ fn build() -> Tables {
         .map(|d| d.id)
         .collect();
     let required = decls.iter().filter(|d| d.required).map(|d| d.id).collect();
+    let roles = AssemblyRole::ALL
+        .iter()
+        .map(|&role| {
+            let ids = decls
+                .iter()
+                .filter(|d| d.roles.contains(&role))
+                .map(|d| d.id)
+                .collect();
+            (role, ids)
+        })
+        .collect();
 
     Tables {
         decls,
@@ -229,6 +318,7 @@ fn build() -> Tables {
         optional,
         undisablable,
         required,
+        roles,
     }
 }
 
@@ -269,6 +359,8 @@ fn merge_duplicates(collected: Vec<PluginDecl>) -> Vec<PluginDecl> {
 /// 为什么不报假红：子集装配只让集合变小，没有一条判据依赖「某个插件必须在场」。
 fn validate(decls: &[PluginDecl]) {
     let mut seen_order = std::collections::HashMap::new();
+    let mut seen_role: std::collections::HashMap<AssemblyRole, &'static str> =
+        std::collections::HashMap::new();
     for d in decls {
         assert!(
             !d.id.is_empty(),
@@ -310,6 +402,17 @@ fn validate(decls: &[PluginDecl]) {
             "插件 `{}` 同时声明了 optional 与 undisablable——可选插件不默认加载，不会是界面底座",
             d.id
         );
+        for role in d.roles {
+            if role.is_singleton() {
+                let prev = seen_role.insert(*role, d.id);
+                assert!(
+                    prev.is_none(),
+                    "角色 {role:?} 被 `{}` 与 `{}` 同时声明——装配方据此问「谁是它」，两个答案等于没有答案",
+                    prev.unwrap_or(""),
+                    d.id
+                );
+            }
+        }
     }
 }
 
@@ -363,6 +466,27 @@ pub fn required_plugins() -> &'static [&'static str] {
     &tables().required
 }
 
+/// 担任 `role` 的插件 id，按装配序。没链接到这样的插件时是空切片。
+///
+/// 这是**问角色**的唯一入口：装配方不该按名字找兄弟插件（见 [`AssemblyRole`]）。
+/// 空切片不是错误——子集装配（单测）里兄弟插件本来就不在。
+pub fn role_plugins(role: AssemblyRole) -> &'static [&'static str] {
+    tables()
+        .roles
+        .iter()
+        .find(|(r, _)| *r == role)
+        .map(|(_, ids)| ids.as_slice())
+        .unwrap_or(&[])
+}
+
+/// 担任**单例角色**的那个插件；没链接它时为 `None`。
+///
+/// 单例性由 [`validate`] 在装配期保证（两个根 = 装配期错误），所以这里不必在多个答案里
+/// 挑一个——`first()` 拿到的就是唯一那个。
+pub fn role_plugin(role: AssemblyRole) -> Option<&'static str> {
+    role_plugins(role).first().copied()
+}
+
 // ============ 跨 crate 必须认识的插件 id（地址根 / 装配拓扑） ============
 //
 // 判据：有跨 crate 读者，且读者位于依赖图**下方**（不能依赖插件 crate，也不能等插件实例
@@ -374,22 +498,6 @@ pub fn required_plugins() -> &'static [&'static str] {
 /// 会话树挂载段：ingress 按它划外部 Model 的地址域（`<根>/agent/...`）
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
 pub const PLUGIN_ID_AGENT: &str = "agent";
-
-/// 系统树容器：`home` 按它构造根容器
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_COMPOSITE: &str = "composite";
-
-/// 装配根：`crates/symbio/src/init.rs` 用它建根插件
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_HOME: &str = "home";
-
-/// 插件管理入口：`composite` 不把它当普通子插件
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_MANAGER: &str = "plugin_manager";
-
-/// 界面偏好：`plugin_manager` 跳过它的重复条目（有专属入口）
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_UI_PREFS: &str = "ui_prefs";
 
 /// 资源寻址入口段：ingress / runtime / CLI 在插件实例出现之前就要认出 `vdfs/<地址>`
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量

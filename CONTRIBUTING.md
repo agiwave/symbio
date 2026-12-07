@@ -318,6 +318,8 @@ mod tests;
  `src/lib.rs` 与 `src/plugin.rs`。根清单的 `members = ["crates/*", …]` 会自动收进，不用改 `Cargo.toml`。
 2. 在 `src/lib.rs` 写一条装配声明：`submit_plugin_decl!(id: "<name>", order: <整数>)`，
  按需追加 `optional` / `undisablable` / `required` 旗标（宿主插件写 `assembly: none`）。
+ 只有当**别人要按角色找你**时才加 `roles: [...]`（`Root` / `Container` / `SystemProvider` /
+ `ManagerEntry` / `PrefsOwner`）——角色是兄弟之间的接口，普通插件不需要。
  声明链接期进 `inventory`，`symbio-platform::deploy` 只做收集与投影——**装配方零改动**。
  `crates/symbio/Cargo.toml` 的依赖行与 `crates/symbio/src/lib.rs` 的 `pub use` 行来自目录投影
  （`scripts/facts/plugin-links-*.mjs`）。**生成区不手改**，门禁自动重生成。

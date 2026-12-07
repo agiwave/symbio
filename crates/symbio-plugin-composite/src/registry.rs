@@ -43,7 +43,6 @@
 //! 它的配置一起停下**，而不是把它留在树里只关掉行为。
 
 use serde_json::Value;
-use symbio_plugin_api::PLUGIN_ID_HOME;
 use symbio_plugin_api::{
     creator_create_object, creator_has, creator_ids, lock_read, lock_write, Plugin, PluginDir,
     PluginEntry, PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest,
@@ -59,10 +58,15 @@ use symbio_plugin_api::{required_plugins, undisablable_plugins};
 /// - 运行期：它们**不作为可安装插件**出现在插件注册表里——把 `home` 装成一个
 ///   子插件，系统里就会出现第二个根。
 ///
-/// 判据：只被本模块消费（`installable` 排除、`install` 拒绝），故 的
-/// 依赖方判据从装配方的 id 表下沉到**执行它的地方**——规则的 owner
-/// 与实现同处，不再隔着两层。
-const SYSTEM_LEVEL_PROVIDERS: &[&str] = &[PLUGIN_ID_HOME, crate::PLUGIN_ID_COMPOSITE];
+/// 判据：只被本模块消费（`installable` 排除、`install` 拒绝），故依赖方判据从装配方
+/// 下沉到**执行它的地方**——规则的 owner 与实现同处，不再隔着两层。
+///
+/// 集合**由插件自己报**（`AssemblyRole::SystemProvider`）：系统根与它的容器各自声明，
+/// 容器不必知道「谁是根」（那是兄弟插件的名字）。子集装配里可能一个都没有——那就没有
+/// 要排除的东西，判据空转而不是误判。
+pub(crate) fn system_level_providers() -> &'static [&'static str] {
+    symbio_plugin_api::role_plugins(symbio_plugin_api::AssemblyRole::SystemProvider)
+}
 use indexmap::IndexMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, Weak};
@@ -492,7 +496,7 @@ impl PluginRegistry {
         let mounted = lock_read(&self.instances);
         let mut ids: Vec<&'static str> = creator_ids::<dyn Plugin>()
             .into_iter()
-            .filter(|id| !SYSTEM_LEVEL_PROVIDERS.contains(id))
+            .filter(|id| !system_level_providers().contains(id))
             .filter(|id| !mounted.contains_key(*id))
             .collect();
         ids.sort_unstable();
@@ -560,7 +564,7 @@ impl PluginRegistry {
         if provider.is_empty() {
             return Err("未指定插件工厂".to_string());
         }
-        if SYSTEM_LEVEL_PROVIDERS.contains(&provider) {
+        if system_level_providers().contains(&provider) {
             return Err(format!("「{provider}」是系统级插件，不可作为子插件装配"));
         }
         if let Some(gap) = Self::provider_gap(provider) {

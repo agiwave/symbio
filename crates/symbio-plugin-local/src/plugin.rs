@@ -6,6 +6,7 @@ use super::{
     ask_user::AskUserTool, codebase_search::CodebaseSearchTool, content_search::ContentSearchTool,
     shell::ShellTool, todo_write::TodoWriteTool,
 };
+use crate::PLUGIN_ID_LOCAL;
 // 审批闸门的判定住在能力注册收口点（`register_tool` 写端口绑定时裹上的
 // `GatedExecutor`）；本插件只交声明，不再有第二条路径去判闸。
 use async_trait::async_trait;
@@ -160,7 +161,7 @@ impl LocalPlugin {
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         // 自己的目录由容器经 `PLUGIN_DIR` 告知；配置就存在那里的 PLUGIN.yml
-        let dir = plugin_dir_from_ctx(&*ctx, crate::PLUGIN_ID_LOCAL);
+        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_LOCAL);
         let config: LocalConfig = match dir.load::<LocalConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => LocalConfig::default(),
@@ -466,7 +467,7 @@ impl LocalPlugin {
     }
 }
 
-symbio_plugin_api::submit_object_creator!(crate::PLUGIN_ID_LOCAL, LocalPlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(PLUGIN_ID_LOCAL, LocalPlugin::build, dyn Plugin);
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

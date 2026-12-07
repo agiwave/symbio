@@ -67,7 +67,6 @@
 use super::composite::broadcast_collect;
 use super::registry::PluginRegistry;
 use std::sync::Arc;
-use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::{
     action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, respond_empty,
     ActionRequest, AdrNewType, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
@@ -378,7 +377,7 @@ impl CompositeVdfs {
             },
         );
         n.description = Some("系统资源；子节点为各插件子目录".to_string());
-        n.new_type = Some(Box::new(self.install_new_type()));
+        n.new_type = self.install_new_type().map(Box::new);
         n
     }
 
@@ -389,7 +388,12 @@ impl CompositeVdfs {
     /// 一处。插件管理插件**不再转发这张通用表单**：它的「添加插件」入口改为插件
     /// 市场页（候选由管理插件 的口径下发），这张声明只服务直接访问容器目录的
     /// 场景。
-    fn install_new_type(&self) -> AdrNewType {
+    fn install_new_type(&self) -> Option<AdrNewType> {
+        // 节点类型名取**管理入口的角色**：这棵目录下新建的东西归属谁，是那个插件自己
+        // 报的事实。没链接它就没有「新建一个插件实例」这条路——那正是「没有管理界面
+        // 这个功能」的形态，不是错误。
+        let manager =
+            symbio_plugin_api::role_plugin(symbio_plugin_api::AssemblyRole::ManagerEntry)?;
         let options: Vec<DetailOption> = self
             .registry
             .installable()
@@ -400,7 +404,7 @@ impl CompositeVdfs {
                 description: None,
             })
             .collect();
-        let mut t = AdrNewType::new(PLUGIN_ID_MANAGER, "插件");
+        let mut t = AdrNewType::new(manager, "插件");
         t.description = Some("从已注册的插件工厂里选一个装进本智能体".to_string());
         // 落成后是一个**定义驱动的表单**节点（与新建态同一张详情，见 `AdrNewType`）。
         t.node_ext = Some(VDFS_EXT_FORM.to_string());
@@ -414,7 +418,7 @@ impl CompositeVdfs {
             )],
         ))
         .ok();
-        t
+        Some(t)
     }
 
     /// 子目录节点（`<dir>`）——合成的目录节点。

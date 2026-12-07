@@ -20,7 +20,8 @@
 //! | [`required_plugins`] | `crates/symbio-plugin-composite`（`is_required`：卸载拒绝）——不可删除的最小底座 |
 //! | [`optional_plugins`] | `crates/symbio-plugin-plugin_manager`（插件市场候选） |
 //! | [`undisablable_plugins`] | `crates/symbio-plugin-composite`（执行停用前查）· `crates/symbio-plugin-plugin_manager`（界面置灰） |
-//! | [`PLUGIN_ID_*`](PLUGIN_ID_HOME) | **只剩跨 crate 必须认识的几个**：地址入口段（`vdfs` / `agent`）与装配拓扑（`home` / `composite` / `local` / `plugin_manager` / `ui_prefs`）。其余插件 id 归各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
+//! | [`role_plugins`] / [`role_plugin`] | 装配方按**角色**找兄弟插件（谁是根 / 容器 / 系统级 / 管理入口 / 界面偏好入口）——`home` · `composite` · `plugin_manager` · `crates/symbio` 的组合根 |
+//! | [`PLUGIN_ID_*`](PLUGIN_ID_AGENT) | **只剩地址语法段两个**（`agent` / `vdfs`）：ingress 与 runtime 在插件实例出现之前就要按它切 route 与地址域。其余插件 id 归各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
 //!
 //! ## 加一个插件要动哪里
 //!
@@ -96,8 +97,18 @@
 //!
 //! 名单外的 id **不在这里**：`crates/symbio-plugin-<id>/src/lib.rs` 自持一条
 //! `pub(crate) const`，值仍与目录名 / `PLUGIN.yml` 同一答案（E-001 从全局常量表校验）。
-//! 只有「读者位于依赖图下方、不能依赖插件 crate」的 id 才回到架构面——地址入口段与
-//! 装配拓扑，理由逐条写在 `symbio-platform/src/deploy/mod.rs` 的常量上。
+//!
+//! ## 兄弟插件之间问角色，不问名字
+//!
+//! 「谁是容器」「谁是根」「谁提供管理入口」是**装配拓扑**，不是身份：把这些名字写进
+//! 消费方的代码，等于让 `home` 认识 `composite`、让 `plugin_manager` 认识 `ui_prefs`，
+//! 而这层认识没有任何机制维护——改名时编译器不报错，只有运行期挂不出子容器才被发现。
+//! 故它们改为**插件自报角色**（`submit_plugin_decl!` 的 `roles: [...]`），消费方查
+//! [`role_plugin`] / [`role_plugins`]：问不到就没有这个功能，而不是挂在一句无人维护的
+//! 约定上。角色随声明一起是**链接事实**，子集装配里没有兄弟插件就没有那个角色。
+//!
+//! 只有「读者位于依赖图下方、且读的不是身份而是**地址语法**」的两个段留在架构面——
+//! `agent` / `vdfs`，理由逐条写在 `symbio-platform/src/deploy/mod.rs` 的常量上。
 //!
 //! - **LLM 工具名不在这里**：工具名是 `CapabilityMeta.name` 短名，属各插件自己的
 //!   实现细节（`agent_run` 由 owner 插件注册，`vdfs_*` 由

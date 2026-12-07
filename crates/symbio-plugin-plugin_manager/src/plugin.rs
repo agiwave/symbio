@@ -43,10 +43,10 @@
 //! 与当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useAdr` 的既有
 //! 收敛路径），按钮因此不会停在旧状态上。订阅走 [`vdfs_watch_changes`]（本插件是自管变更源）。
 
+use crate::PLUGIN_ID_MANAGER;
 use serde_json::Value;
 use std::sync::Arc;
 use symbio_plugin_api::undisablable_plugins;
-use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty,
     ActionRequest, AdrNewType, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller,
@@ -87,13 +87,14 @@ use symbio_plugin_api::{
 struct SectionSpec {
     id: &'static str,
     label: &'static str,
+    /// 相对**界面偏好插件根**的路径（挂载名由那个插件自报，这里不写死）。
     body: &'static str,
 }
 
 const UI_SECTIONS: [SectionSpec; 1] = [SectionSpec {
     id: "appearance",
     label: "界面",
-    body: "ui_prefs/PLUGIN.yml",
+    body: "PLUGIN.yml",
 }];
 
 /// 按 id 取分区声明
@@ -106,9 +107,18 @@ fn section_of(id: &str) -> Option<&'static SectionSpec> {
 /// ⚠️ **显式声明无状态**（[`VDFS_STATUS_NONE`]）：分区是静态的，没有「运行中 / 就绪」
 /// 可言。节点 `status` 缺省是 `active`，不清掉就会在列表里画一个绿点——那是个不存在
 /// 的信息（见 `docs/003-design/010-ADR前端页面规范.md` §4.2）。
-fn section_node(s: &SectionSpec) -> VdfsNode {
+/// 界面偏好入口的挂载名：由**那个插件自己报**（`AssemblyRole::PrefsOwner`）。
+///
+/// 本插件不认识兄弟插件的名字：清单里要跳过哪个普通条目、专属入口的节点归属谁，
+/// 问的都是「谁是界面偏好入口」。没链接它时整体没有这一面（清单不追加分区，路径
+/// 落到「未知路径」）——那正是「这个构建里没有界面偏好插件」的正确形态。
+fn prefs_owner() -> Option<&'static str> {
+    symbio_plugin_api::role_plugin(symbio_plugin_api::AssemblyRole::PrefsOwner)
+}
+
+fn section_node(s: &SectionSpec, owner: &str) -> VdfsNode {
     let mut n = VdfsNode::file(s.id, s.label, VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_UI_PREFS.to_string();
+    n.kind = owner.to_string();
     n.ext = Some(s.id.to_string());
     n.status = symbio_plugin_api::VDFS_STATUS_NONE.to_string();
     // 用户不会用内部的 `appearance` / 「界面」称呼这个面板，他们说的是「外观」「主题」
@@ -245,7 +255,7 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
     }
 
     let mut n = VdfsNode::file(entry.name.clone(), title, VdfsAccess::READ_WRITE);
-    n.kind = crate::PLUGIN_ID_MANAGER.to_string();
+    n.kind = PLUGIN_ID_MANAGER.to_string();
     n.ext = Some(VDFS_EXT_FORM.to_string());
     // 注册表身份已经过规范化；投影节点前再调用同一函数，避免其它合法构造
     // `PluginEntry` 的路径绕过收口。非法值不带该属性，由前端走类别兜底。
@@ -376,7 +386,7 @@ impl PluginManagerPlugin {
     }
 
     pub fn metadata() -> PluginMeta {
-        PluginMeta::new(crate::PLUGIN_ID_MANAGER, "插件管理")
+        PluginMeta::new(PLUGIN_ID_MANAGER, "插件管理")
             .with_description("本智能体的插件：启用 / 停用 / 添加 / 卸载，以及各插件的配置。")
             .with_version("0.1.0")
             .with_order(6)
@@ -513,9 +523,10 @@ impl PluginManagerPlugin {
         let mut out: Vec<VdfsItem> = Vec::with_capacity(entries.len() + UI_SECTIONS.len());
         let mut title_counts: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
+        let prefs = prefs_owner();
         for entry in &entries {
-            // ui_prefs 由下面的专属入口承载，不再列一条「界面偏好」造成重复。
-            if entry.name == PLUGIN_ID_UI_PREFS {
+            // 界面偏好由下面的专属入口承载，不再列一条「界面偏好」造成重复。
+            if Some(entry.name.as_str()) == prefs {
                 continue;
             }
             let config = configs.iter().find(|c| c.node.name == entry.name).cloned();
@@ -548,7 +559,13 @@ impl PluginManagerPlugin {
                 }
             }
         }
-        out.extend(UI_SECTIONS.iter().map(|s| VdfsItem::new(section_node(s))));
+        if let Some(owner) = prefs {
+            out.extend(
+                UI_SECTIONS
+                    .iter()
+                    .map(|s| VdfsItem::new(section_node(s, owner))),
+            );
+        }
         Ok(out)
     }
 
@@ -690,7 +707,7 @@ impl PluginManagerPlugin {
     /// 这是**既有机制**（`vdfs_notify_change` → 前端 `useAdr` 的防抖重拉 + 重读当前项），
     /// 不是为启停新开的一条通道：装配态变了本来就该让订阅方知道。
     fn announce(&self, name: &str) {
-        vdfs_notify_change(crate::PLUGIN_ID_MANAGER, name);
+        vdfs_notify_change(PLUGIN_ID_MANAGER, name);
     }
 }
 
@@ -719,7 +736,7 @@ impl Plugin for PluginManagerPlugin {
 }
 
 symbio_plugin_api::submit_object_creator!(
-    crate::PLUGIN_ID_MANAGER,
+    PLUGIN_ID_MANAGER,
     PluginManagerPlugin::build,
     dyn Plugin
 );
@@ -741,11 +758,11 @@ impl PluginManagerPlugin {
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
                     .unwrap_or_else(|| Arc::new(|_: symbio_plugin_api::VdfsChange| {}));
-                vdfs_watch_changes(crate::PLUGIN_ID_MANAGER, path, sink).await?;
+                vdfs_watch_changes(PLUGIN_ID_MANAGER, path, sink).await?;
                 return respond_empty();
             }
             Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(crate::PLUGIN_ID_MANAGER, path).await?;
+                vdfs_unwatch_changes(PLUGIN_ID_MANAGER, path).await?;
                 return respond_empty();
             }
             _ => {}
@@ -770,18 +787,20 @@ impl PluginManagerPlugin {
         let name = leaf(path)?;
 
         // 配置型插件的专属入口：归属 ui_prefs，读写转发到它的配置文档。
-        if let Some(s) = section_of(name) {
+        if let (Some(s), Some(owner)) = (section_of(name), prefs_owner()) {
             return match key.as_deref() {
-                Some(vdfs_stat::ACTION_KEY) => respond(&section_node(s)),
+                Some(vdfs_stat::ACTION_KEY) => respond(&section_node(s, owner)),
                 Some(vdfs_read::ACTION_KEY) => {
-                    self.forward(ctx, s.body, vdfs_read::ACTION_KEY).await
+                    let path = format!("{owner}/{}", s.body);
+                    self.forward(ctx, &path, vdfs_read::ACTION_KEY).await
                 }
                 Some(vdfs_write::Request::ACTION_KEY) => {
                     ensure_manager(ctx)?;
                     let req = ctx.payload::<vdfs_write::Request>()?;
+                    let path = format!("{owner}/{}", s.body);
                     self.forward(
                         ctx,
-                        s.body,
+                        &path,
                         vdfs_write::Request {
                             content: req.content,
                         },

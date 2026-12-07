@@ -1,7 +1,7 @@
 //! Symbio 初始化模块
 
 use std::sync::Arc;
-use symbio_platform::deploy::PLUGIN_ID_HOME;
+use symbio_platform::deploy::{role_plugin, AssemblyRole};
 use symbio_platform::kernel::plugin::Plugin;
 use symbio_platform::sdk::creator::creator_create_object;
 
@@ -25,8 +25,15 @@ pub async fn create_root_plugin() -> Arc<dyn Plugin> {
         None, None,
     ));
 
-    creator_create_object::<dyn Plugin>(PLUGIN_ID_HOME, context).expect(
-        "home plugin creator not found. Make sure 'home' is registered via submit_object_creator!",
+    // 问**角色**而不是名字：谁是这棵树的入口由那个插件自己报（`AssemblyRole::Root`）。
+    // 组合根不认识任何插件的名字——它只知道「装配这件事必须有一个根」。
+    //
+    // 问不到角色时用空 id 去查工厂（必然查不到），让下面那处 `expect` 一处报出两种成因：
+    // 健壮性面的棘轮只许降，而这里的失败只有一条——启动期找不到根，区别只在「声明没写」
+    // 还是「creator 没注册」，两条线索都写进同一条消息里。
+    let root = role_plugin(AssemblyRole::Root).unwrap_or_default();
+    creator_create_object::<dyn Plugin>(root, context).expect(
+        "找不到装配根：没有插件声明 AssemblyRole::Root，或它的 creator 没有注册（submit_object_creator!）",
     )
 }
 

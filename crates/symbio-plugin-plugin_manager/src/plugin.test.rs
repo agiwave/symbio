@@ -8,6 +8,7 @@
 //! 这样这些测试不依赖真的装配一个容器，也不依赖磁盘。
 
 use super::*;
+use crate::PLUGIN_ID_MANAGER;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -242,11 +243,7 @@ async fn read_model(
 async fn metadata_is_the_plugin_manager() {
     let p = plugin_without_registry();
     let meta = p.meta();
-    assert_eq!(
-        crate::PLUGIN_ID_MANAGER,
-        "plugin_manager",
-        "插件管理插件的挂载名"
-    );
+    assert_eq!(PLUGIN_ID_MANAGER, "plugin_manager", "插件管理插件的挂载名");
     assert_eq!(meta.name, "插件管理");
     assert!(
         meta.icon.as_deref().is_some_and(|s| s.contains("<path")),
@@ -324,7 +321,7 @@ async fn list_has_entries_then_ui_entry_without_duplicates() {
     let fake = Arc::new(FakeRegistry::new(vec![
         entry("alpha", "alpha_factory", false, true),
         entry("beta", "beta_factory", false, false),
-        entry(PLUGIN_ID_UI_PREFS, "ui_prefs_factory", false, true),
+        entry(TEST_PREFS_OWNER, "ui_prefs_factory", false, true),
     ]));
     let p = plugin_with(fake);
 
@@ -336,13 +333,13 @@ async fn list_has_entries_then_ui_entry_without_duplicates() {
         "市场不是 VDFS 节点，清单里不得出现"
     );
     assert!(
-        !names.contains(&PLUGIN_ID_UI_PREFS),
+        !names.contains(&TEST_PREFS_OWNER),
         "ui_prefs 的普通条目已被过滤，只留「界面」一项——不重复"
     );
     assert!(!names.contains(&"about"), "「关于」不是插件，已从清单移除");
 
     // 条目是定义驱动的表单文档，不是目录
-    assert_eq!(items[0].node.kind, crate::PLUGIN_ID_MANAGER);
+    assert_eq!(items[0].node.kind, PLUGIN_ID_MANAGER);
     assert_eq!(items[0].node.ext.as_deref(), Some(VDFS_EXT_FORM));
     assert!(!items[0].node.is_dir(), "条目是文档，不是目录");
 
@@ -682,19 +679,19 @@ async fn read_forwards_the_owners_config_text() {
 #[tokio::test]
 async fn undisablable_required_plugin_hides_both_destructive_actions() {
     let fake = Arc::new(FakeRegistry::new(vec![entry(
-        crate::PLUGIN_ID_MANAGER,
-        crate::PLUGIN_ID_MANAGER,
+        PLUGIN_ID_MANAGER,
+        PLUGIN_ID_MANAGER,
         true,
         true,
     )]));
     let p = plugin_with(fake);
 
-    let m = read_model(&p, &vctx(), crate::PLUGIN_ID_MANAGER).await;
+    let m = read_model(&p, &vctx(), PLUGIN_ID_MANAGER).await;
     assert_eq!(m[PLUGIN_KEY_REQUIRED], Value::Bool(true));
     assert_eq!(m[PLUGIN_KEY_CAN_DISABLE], Value::Bool(false));
 
     // 条件对这份模型求值：停用与卸载都不显示（`holds` 的判据见 `schemas/detail.rs`）
-    let d = definition_of(&stat(&p, &vctx(), crate::PLUGIN_ID_MANAGER).await);
+    let d = definition_of(&stat(&p, &vctx(), PLUGIN_ID_MANAGER).await);
     let disable = action_of(&d, plugin_registry::disable::ACTION_KEY)
         .when
         .clone()
@@ -790,7 +787,10 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
     let p = plugin_without_registry();
     let s = stat(&p, &vctx(), "appearance").await;
     assert!(!s.is_dir(), "入口是叶子文档");
-    assert_eq!(s.kind, PLUGIN_ID_UI_PREFS, "节点归属 ui_prefs");
+    assert_eq!(
+        s.kind, TEST_PREFS_OWNER,
+        "节点归属界面偏好入口（由它自报的角色给出）"
+    );
     assert_eq!(s.status, VDFS_STATUS_NONE, "静态入口没有「运行中」可言");
     assert_eq!(s.access, VdfsAccess::READ_WRITE, "有后端正文，可读写");
     assert_eq!(s.title, "界面");
@@ -811,12 +811,13 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
         .is_err());
 }
 
-/// 界面入口的读写转发到 ui_prefs 的配置文档
+/// 界面入口的读写转发到界面偏好插件的配置文档
 #[tokio::test]
 async fn appearance_read_write_forward_to_ui_prefs() {
-    let fake = Arc::new(
-        FakeRegistry::new(vec![]).with_config("ui_prefs/PLUGIN.yml", "{\"theme\":\"dark\"}"),
-    );
+    // 转发路径 = `<界面偏好入口的挂载名>/PLUGIN.yml`，挂载名由那条声明给出（夹具自带）。
+    let config_path = format!("{TEST_PREFS_OWNER}/PLUGIN.yml");
+    let fake =
+        Arc::new(FakeRegistry::new(vec![]).with_config(&config_path, "{\"theme\":\"dark\"}"));
     let p = plugin_with(fake.clone());
 
     let resp = vdfs(&p, &vctx(), "appearance", vdfs_read::ACTION_KEY)
@@ -841,10 +842,7 @@ async fn appearance_read_write_forward_to_ui_prefs() {
     .unwrap();
     let writes = fake.writes.lock().unwrap();
     assert_eq!(writes.len(), 1);
-    assert_eq!(
-        writes[0].0, "ui_prefs/PLUGIN.yml",
-        "写落在 ui_prefs 的配置文档"
-    );
+    assert_eq!(writes[0].0, config_path, "写落在界面偏好入口的配置文档");
     assert!(!writes[0].1.is_empty());
 }
 
@@ -888,7 +886,7 @@ async fn missing_container_view_reports_internal_but_sections_still_work() {
         "取不到容器视图是内部状态问题，不是「路径不对」"
     );
 
-    assert!(stat(&p, &vctx(), "appearance").await.kind == PLUGIN_ID_UI_PREFS);
+    assert!(stat(&p, &vctx(), "appearance").await.kind == TEST_PREFS_OWNER);
 }
 
 // ==================== 配置声明通道 ====================
@@ -1060,3 +1058,13 @@ symbio_plugin_api::submit_plugin_decl!(id: MARKET_MOUNTED, order: 9101, optional
 symbio_plugin_api::submit_plugin_decl!(id: MARKET_FREE, order: 9102, optional);
 symbio_plugin_api::submit_plugin_decl!(id: MARKET_STALE, order: 9103, optional);
 symbio_plugin_api::submit_plugin_decl!(id: MARKET_CORE, order: 9104);
+
+// ==================== 装配声明夹具 ====================
+//
+// 「界面偏好入口」是**链接事实**：本 crate 的测试二进制只链接自己，兄弟插件的声明不会
+// 进来。判「普通条目被专属入口取代」的用例因此自带一条声明——名字取测试专用值，不借
+// 真实插件的名字：借了，用例成立与否就取决于「那个兄弟 crate 恰好被链接」，是一条看不见
+// 的前提。装配序取大值，排在真实插件之后。
+const TEST_PREFS_OWNER: &str = "test_prefs_owner";
+
+symbio_plugin_api::submit_plugin_decl!(id: TEST_PREFS_OWNER, order: 9201, roles: [PrefsOwner]);
