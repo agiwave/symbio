@@ -26,6 +26,25 @@ fn sse_data_rejects_non_data_lines() {
     assert_eq!(sse_data("data"), None);
 }
 
+/// 连接测试的等待上限跟随 Provider 的 `timeout_secs`，并封顶 120s。
+///
+/// 固定 10s 会把本地模型的冷加载判成网络故障；不封顶则服务端会比前端
+/// 的动作超时更晚放弃，用户先看到前端超时。
+#[test]
+fn probe_timeout_follows_config_and_is_capped() {
+    let mut cfg = ModelProviderConfig {
+        timeout_secs: 300,
+        ..Default::default()
+    };
+    assert_eq!(probe_timeout(&cfg), std::time::Duration::from_secs(120));
+
+    cfg.timeout_secs = 45;
+    assert_eq!(probe_timeout(&cfg), std::time::Duration::from_secs(45));
+
+    cfg.timeout_secs = 0;
+    assert_eq!(probe_timeout(&cfg), std::time::Duration::ZERO);
+}
+
 #[test]
 fn registered_protocol_ids_resolve_to_themselves() {
     assert_eq!(

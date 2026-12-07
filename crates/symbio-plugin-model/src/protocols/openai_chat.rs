@@ -13,8 +13,8 @@ use super::profile::{self, first_str, OPENAI_CHAT_REASONING_KEYS};
 use super::sse::{SseLineParser, SsePartialLineExtractor};
 use super::ModelProtocolEvent;
 use super::{
-    description_for_llm, error_text, sse_data, wire_name_for_llm, ModelProtocol,
-    MODEL_PROTOCOL_OPENAI_CHAT,
+    description_for_llm, error_text, probe_timeout, sse_data, transport_error_text,
+    wire_name_for_llm, ModelProtocol, MODEL_PROTOCOL_OPENAI_CHAT,
 };
 use crate::http::get_http_client;
 use crate::round::{ModelFinishReason, ModelUsage};
@@ -181,10 +181,10 @@ impl ModelProtocol for OpenaiChatProtocol {
             .header("Authorization", format!("Bearer {api_key}"))
             .header("Content-Type", "application/json")
             .json(&request)
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(probe_timeout(cfg))
             .send()
             .await
-            .map_err(|e| PluginError::InternalError(format!("Network error: {e}")))?;
+            .map_err(|e| PluginError::InternalError(transport_error_text(&e)))?;
 
         if !response.status().is_success() {
             let status = response.status();

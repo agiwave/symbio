@@ -61,6 +61,16 @@ export interface AdrListOptions {
  */
 const READBACK_TIMEOUT_MS = 30_000
 
+/**
+ * 动作调用的等待预算：`callPlugin` 缺省的 30s 只够回读，不够动作。
+ *
+ * 动作会等外部世界：测试连接要等模型服务加载模型（本地推理端冷加载十几秒起步，
+ * 实测可达 15s 以上）、导入要解包、删除要递归。30s 截断的后果是回执还没到就报
+ * `[Timeout]`，把「服务端还在跑」显示成失败。服务端那边的探测上限比本值小
+ * （`model` 插件的 `probe_timeout` 封顶 120s），因此不会出现前端先放弃。
+ */
+const ACTION_TIMEOUT_MS = 180_000
+
 function callReadback<TOutput>(
   reason: ReadbackReason,
   action: string,
@@ -314,7 +324,7 @@ export async function runAction(
   return callPlugin<ActionOutcome>(
     adrRouteOf(path),
     payload === undefined ? {} : { payload },
-    undefined,
+    ACTION_TIMEOUT_MS,
     { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action } }
   )
 }

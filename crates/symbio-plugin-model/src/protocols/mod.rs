@@ -113,6 +113,42 @@ pub(crate) fn error_text(err: &Value) -> String {
     err.to_string()
 }
 
+/// 连接测试（`vdfs.test`）的等待上限：`min(timeout_secs, 120s)`。
+///
+/// ## 为什么不是固定的 10s
+///
+/// 固定 10s 会把「本地模型正在加载」误判成网络故障。LM Studio / Ollama / vLLM
+/// 上的冷模型首次推理动辄十几秒起步（实测同一端点同一份请求在 2.7s～15.6s 之间
+/// 波动），于是连接测试报「Network error」而模型其实完全可用。
+///
+/// ## 为什么是这两个数
+///
+/// 下限不设：`timeout_secs` 是用户对同一个端点声明的等待上限，探测没有理由比
+/// 正常对话更短。上限 120s 因为前端等待动作回执的预算更大但不无限（见
+/// `packages/ui/src/services/adr.ts` 的 `ACTION_TIMEOUT_MS`）：服务端比它更晚
+/// 才放弃时，用户只会先看到前端超时。端点根本不应答时由连接超时（10s）先报错。
+pub(crate) fn probe_timeout(cfg: &ModelProviderConfig) -> std::time::Duration {
+    const CAP: u64 = 120;
+    std::time::Duration::from_secs(cfg.timeout_secs.min(CAP))
+}
+
+/// 传输层错误文本：把 reqwest 的**错误链**摊开。
+///
+/// `reqwest::Error` 的 `Display` 只说「error sending request for url (…)」，真正
+/// 的原因（`operation timed out` / `connection refused` / DNS）在 `source()` 里。
+/// 只打第一层的后果是超时被读成「连不上服务器」——连接测试因此失去诊断价值。
+pub(crate) fn transport_error_text(err: &reqwest::Error) -> String {
+    use std::error::Error as _;
+    let mut text = format!("Network error: {err}");
+    let mut source = err.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 /// LLM 可见的工具描述：把 `CapabilityMeta.examples` 追加到 description 之后。
 ///
 /// ## 为什么在 model 而不在 core
