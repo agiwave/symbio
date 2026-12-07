@@ -22,7 +22,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, Plugin, PluginConfigFile, PluginDir, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
@@ -41,7 +40,7 @@ pub struct UiPrefsPlugin {
 impl UiPrefsPlugin {
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
-        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_UI_PREFS);
+        let dir = plugin_dir_from_ctx(&*ctx, crate::PLUGIN_ID_UI_PREFS);
         let config: UiPrefsConfig = match dir.load::<UiPrefsConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => UiPrefsConfig::default(),
@@ -61,7 +60,7 @@ impl UiPrefsPlugin {
     }
 
     pub fn metadata() -> PluginMeta {
-        PluginMeta::new(PLUGIN_ID_UI_PREFS, "界面偏好")
+        PluginMeta::new(crate::PLUGIN_ID_UI_PREFS, "界面偏好")
             .with_description("外观与提示音的后端权威数据；入口在插件管理的「外观」分区。")
             .with_version("0.1.0")
             .with_order(14)
@@ -78,7 +77,7 @@ impl Default for UiPrefsPlugin {
         Self::new(
             PluginDir::at(
                 std::env::temp_dir().join("symbio-test/ui_prefs"),
-                PLUGIN_ID_UI_PREFS,
+                crate::PLUGIN_ID_UI_PREFS,
             ),
             UiPrefsConfig::default(),
         )
@@ -171,7 +170,11 @@ impl UiPrefsPlugin {
     }
 }
 
-symbio_plugin_api::submit_object_creator!(PLUGIN_ID_UI_PREFS, UiPrefsPlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(
+    crate::PLUGIN_ID_UI_PREFS,
+    UiPrefsPlugin::build,
+    dyn Plugin
+);
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

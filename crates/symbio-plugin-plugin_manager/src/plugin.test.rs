@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use symbio_plugin_api::DetailDefinition;
 use symbio_plugin_api::PluginSimpleRequest;
-use symbio_plugin_api::PLUGIN_ID_MANAGER;
 
 // ==================== 容器替身 ====================
 
@@ -243,7 +242,11 @@ async fn read_model(
 async fn metadata_is_the_plugin_manager() {
     let p = plugin_without_registry();
     let meta = p.meta();
-    assert_eq!(PLUGIN_ID_MANAGER, "plugin_manager", "插件管理插件的挂载名");
+    assert_eq!(
+        crate::PLUGIN_ID_MANAGER,
+        "plugin_manager",
+        "插件管理插件的挂载名"
+    );
     assert_eq!(meta.name, "插件管理");
     assert!(
         meta.icon.as_deref().is_some_and(|s| s.contains("<path")),
@@ -339,7 +342,7 @@ async fn list_has_entries_then_ui_entry_without_duplicates() {
     assert!(!names.contains(&"about"), "「关于」不是插件，已从清单移除");
 
     // 条目是定义驱动的表单文档，不是目录
-    assert_eq!(items[0].node.kind, PLUGIN_ID_MANAGER);
+    assert_eq!(items[0].node.kind, crate::PLUGIN_ID_MANAGER);
     assert_eq!(items[0].node.ext.as_deref(), Some(VDFS_EXT_FORM));
     assert!(!items[0].node.is_dir(), "条目是文档，不是目录");
 
@@ -679,19 +682,19 @@ async fn read_forwards_the_owners_config_text() {
 #[tokio::test]
 async fn undisablable_required_plugin_hides_both_destructive_actions() {
     let fake = Arc::new(FakeRegistry::new(vec![entry(
-        PLUGIN_ID_MANAGER,
-        PLUGIN_ID_MANAGER,
+        crate::PLUGIN_ID_MANAGER,
+        crate::PLUGIN_ID_MANAGER,
         true,
         true,
     )]));
     let p = plugin_with(fake);
 
-    let m = read_model(&p, &vctx(), PLUGIN_ID_MANAGER).await;
+    let m = read_model(&p, &vctx(), crate::PLUGIN_ID_MANAGER).await;
     assert_eq!(m[PLUGIN_KEY_REQUIRED], Value::Bool(true));
     assert_eq!(m[PLUGIN_KEY_CAN_DISABLE], Value::Bool(false));
 
     // 条件对这份模型求值：停用与卸载都不显示（`holds` 的判据见 `schemas/detail.rs`）
-    let d = definition_of(&stat(&p, &vctx(), PLUGIN_ID_MANAGER).await);
+    let d = definition_of(&stat(&p, &vctx(), crate::PLUGIN_ID_MANAGER).await);
     let disable = action_of(&d, plugin_registry::disable::ACTION_KEY)
         .when
         .clone()

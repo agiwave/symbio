@@ -14,7 +14,7 @@ use super::*;
 
 use std::path::Path;
 use symbio_plugin_api::{PluginError, PluginPayload};
-use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_LOCAL, PLUGIN_ID_MANAGER};
+use symbio_plugin_api::{PLUGIN_ID_AGENT, PLUGIN_ID_MANAGER};
 
 /// 一次性临时插件根（目录名带进程号，避免并行测试互相踩）
 fn temp_root(tag: &str) -> PathBuf {
@@ -310,6 +310,8 @@ async fn installable_excludes_mounted_and_system_level() {
     let root = temp_root("installable");
     let mut instances: IndexMap<String, Arc<dyn Plugin>> = IndexMap::new();
     // 用 `composite` 自己当「已挂载」的实例：它一定已注册，且无需构造具体插件
+    // 夹具用**裸字面量**而不是某个插件的常量：本用例判的是「已挂载 ⇒ 不在候选里」
+    // 这条规则，与「那个插件叫什么」无关。借常量只会让本用例多一条看不见的前提。
     instances.insert("local".to_string(), Arc::new(NopPlugin));
     let reg =
         PluginRegistry::with_instances(Arc::new(RwLock::new(instances)), root.clone(), Vec::new());
@@ -321,7 +323,7 @@ async fn installable_excludes_mounted_and_system_level() {
             "系统级工厂不可作为子插件装配：{system}"
         );
     }
-    assert!(!ids.contains(&PLUGIN_ID_LOCAL), "已挂载的不在候选里");
+    assert!(!ids.contains(&"local"), "已挂载的不在候选里");
     assert!(
         ids.contains(&PLUGIN_ID_AGENT),
         "已注册未挂载的工厂应在候选里"

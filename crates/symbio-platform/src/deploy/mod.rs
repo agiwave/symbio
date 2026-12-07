@@ -383,10 +383,6 @@ pub const PLUGIN_ID_COMPOSITE: &str = "composite";
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
 pub const PLUGIN_ID_HOME: &str = "home";
 
-/// 工具分发容器：`composite` 按它识别工具子插件
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_LOCAL: &str = "local";
-
 /// 插件管理入口：`composite` 不把它当普通子插件
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
 pub const PLUGIN_ID_MANAGER: &str = "plugin_manager";

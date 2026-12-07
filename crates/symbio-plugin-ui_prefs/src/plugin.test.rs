@@ -3,7 +3,6 @@
 use super::*;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest, VdfsCaller, VdfsContent, PLUGIN_FILE, VDFS_CALLER,
@@ -12,7 +11,10 @@ use tempfile::TempDir;
 
 fn plugin(tmp: &TempDir, config: UiPrefsConfig) -> Arc<UiPrefsPlugin> {
     Arc::new(UiPrefsPlugin::new(
-        PluginDir::at(tmp.path().join(PLUGIN_ID_UI_PREFS), PLUGIN_ID_UI_PREFS),
+        PluginDir::at(
+            tmp.path().join(crate::PLUGIN_ID_UI_PREFS),
+            crate::PLUGIN_ID_UI_PREFS,
+        ),
         config,
     ))
 }
@@ -80,7 +82,7 @@ async fn write_updates_slot_and_persists() {
     assert_eq!(p.config.read().await.volume, 0.8);
     assert!(
         tmp.path()
-            .join(PLUGIN_ID_UI_PREFS)
+            .join(crate::PLUGIN_ID_UI_PREFS)
             .join(PLUGIN_FILE)
             .exists(),
         "配置必须落盘，重启后可重建权威值"
@@ -123,7 +125,7 @@ async fn config_mutation_requires_a_trusted_manager() {
         assert_eq!(p.config.read().await.theme, "light");
         assert!(!tmp
             .path()
-            .join(PLUGIN_ID_UI_PREFS)
+            .join(crate::PLUGIN_ID_UI_PREFS)
             .join(PLUGIN_FILE)
             .exists());
     }
@@ -149,7 +151,7 @@ async fn invalid_write_is_rejected() {
 #[test]
 fn metadata_is_hidden() {
     let m = UiPrefsPlugin::metadata();
-    assert_eq!(m.id, PLUGIN_ID_UI_PREFS);
+    assert_eq!(m.id, crate::PLUGIN_ID_UI_PREFS);
     assert!(m.hidden, "重复入口会让人不知道该点哪一个");
 }
 

@@ -46,7 +46,6 @@
 use serde_json::Value;
 use std::sync::Arc;
 use symbio_plugin_api::undisablable_plugins;
-use symbio_plugin_api::PLUGIN_ID_MANAGER;
 use symbio_plugin_api::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::{
     action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty,
@@ -246,7 +245,7 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
     }
 
     let mut n = VdfsNode::file(entry.name.clone(), title, VdfsAccess::READ_WRITE);
-    n.kind = PLUGIN_ID_MANAGER.to_string();
+    n.kind = crate::PLUGIN_ID_MANAGER.to_string();
     n.ext = Some(VDFS_EXT_FORM.to_string());
     // 注册表身份已经过规范化；投影节点前再调用同一函数，避免其它合法构造
     // `PluginEntry` 的路径绕过收口。非法值不带该属性，由前端走类别兜底。
@@ -377,7 +376,7 @@ impl PluginManagerPlugin {
     }
 
     pub fn metadata() -> PluginMeta {
-        PluginMeta::new(PLUGIN_ID_MANAGER, "插件管理")
+        PluginMeta::new(crate::PLUGIN_ID_MANAGER, "插件管理")
             .with_description("本智能体的插件：启用 / 停用 / 添加 / 卸载，以及各插件的配置。")
             .with_version("0.1.0")
             .with_order(6)
@@ -691,7 +690,7 @@ impl PluginManagerPlugin {
     /// 这是**既有机制**（`vdfs_notify_change` → 前端 `useAdr` 的防抖重拉 + 重读当前项），
     /// 不是为启停新开的一条通道：装配态变了本来就该让订阅方知道。
     fn announce(&self, name: &str) {
-        vdfs_notify_change(PLUGIN_ID_MANAGER, name);
+        vdfs_notify_change(crate::PLUGIN_ID_MANAGER, name);
     }
 }
 
@@ -720,7 +719,7 @@ impl Plugin for PluginManagerPlugin {
 }
 
 symbio_plugin_api::submit_object_creator!(
-    PLUGIN_ID_MANAGER,
+    crate::PLUGIN_ID_MANAGER,
     PluginManagerPlugin::build,
     dyn Plugin
 );
@@ -742,11 +741,11 @@ impl PluginManagerPlugin {
                 let sink: VdfsChangeSink = ctx
                     .get(VDFS_SINK)
                     .unwrap_or_else(|| Arc::new(|_: symbio_plugin_api::VdfsChange| {}));
-                vdfs_watch_changes(PLUGIN_ID_MANAGER, path, sink).await?;
+                vdfs_watch_changes(crate::PLUGIN_ID_MANAGER, path, sink).await?;
                 return respond_empty();
             }
             Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_MANAGER, path).await?;
+                vdfs_unwatch_changes(crate::PLUGIN_ID_MANAGER, path).await?;
                 return respond_empty();
             }
             _ => {}

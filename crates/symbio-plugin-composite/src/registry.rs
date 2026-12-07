@@ -43,7 +43,6 @@
 //! 它的配置一起停下**，而不是把它留在树里只关掉行为。
 
 use serde_json::Value;
-use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
 use symbio_plugin_api::PLUGIN_ID_HOME;
 use symbio_plugin_api::{
     creator_create_object, creator_has, creator_ids, lock_read, lock_write, Plugin, PluginDir,
@@ -63,7 +62,7 @@ use symbio_plugin_api::{required_plugins, undisablable_plugins};
 /// 判据：只被本模块消费（`installable` 排除、`install` 拒绝），故 的
 /// 依赖方判据从装配方的 id 表下沉到**执行它的地方**——规则的 owner
 /// 与实现同处，不再隔着两层。
-const SYSTEM_LEVEL_PROVIDERS: &[&str] = &[PLUGIN_ID_HOME, PLUGIN_ID_COMPOSITE];
+const SYSTEM_LEVEL_PROVIDERS: &[&str] = &[PLUGIN_ID_HOME, crate::PLUGIN_ID_COMPOSITE];
 use indexmap::IndexMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock, Weak};

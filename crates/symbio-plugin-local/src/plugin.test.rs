@@ -4,7 +4,6 @@
 
 use super::*;
 use symbio_plugin_api::PluginSimpleRequest;
-use symbio_plugin_api::PLUGIN_ID_LOCAL;
 
 /// 工具清单回归护栏。
 ///
@@ -14,7 +13,7 @@ use symbio_plugin_api::PLUGIN_ID_LOCAL;
 fn codebase_search_is_registered() {
     let dir = PluginDir::at(
         std::env::temp_dir().join("symbio-local-plugin-tool-list"),
-        PLUGIN_ID_LOCAL,
+        crate::PLUGIN_ID_LOCAL,
     );
     let plugin = LocalPlugin::new(None, LocalConfig::default(), dir);
     let names: Vec<String> = plugin
@@ -52,7 +51,7 @@ fn missing_config_fields_use_supervised_workspace_defaults() {
 async fn route_does_not_execute_tools_by_name() {
     let dir = PluginDir::at(
         std::env::temp_dir().join("symbio-local-plugin-route"),
-        PLUGIN_ID_LOCAL,
+        crate::PLUGIN_ID_LOCAL,
     );
     let plugin: Arc<dyn Plugin> = Arc::new(LocalPlugin::new(None, LocalConfig::default(), dir));
     let ctx: Arc<dyn PluginInvokeRequest> =

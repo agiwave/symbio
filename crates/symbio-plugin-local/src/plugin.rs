@@ -16,7 +16,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
-use symbio_plugin_api::PLUGIN_ID_LOCAL;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, CapabilityRiskLevel, Plugin,
     PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
@@ -161,7 +160,7 @@ impl LocalPlugin {
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         // 自己的目录由容器经 `PLUGIN_DIR` 告知；配置就存在那里的 PLUGIN.yml
-        let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_LOCAL);
+        let dir = plugin_dir_from_ctx(&*ctx, crate::PLUGIN_ID_LOCAL);
         let config: LocalConfig = match dir.load::<LocalConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => LocalConfig::default(),
@@ -467,7 +466,7 @@ impl LocalPlugin {
     }
 }
 
-symbio_plugin_api::submit_object_creator!(PLUGIN_ID_LOCAL, LocalPlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(crate::PLUGIN_ID_LOCAL, LocalPlugin::build, dyn Plugin);
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

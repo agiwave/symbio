@@ -27,7 +27,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
-use symbio_plugin_api::PLUGIN_ID_HOME;
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest, PLUGIN_DIR,
@@ -58,7 +57,7 @@ fn system_plugins() -> &'static [&'static str] {
 /// 那个 home 又去构造容器——自举环。系统级插件不参与扫描。
 fn home_dir() -> PluginDir {
     // home 是**唯一**知道 homedir 的插件：它的目录就是系统根。
-    PluginDir::at(HomedirRegistry::get(), PLUGIN_ID_HOME)
+    PluginDir::at(HomedirRegistry::get(), crate::PLUGIN_ID_HOME)
 }
 
 /// Home 自己的配置（`<homedir>/PLUGIN.yml`）
@@ -201,13 +200,13 @@ impl HomePlugin {
 
         if homedir_changed {
             let old_config = self.config.read().await.clone();
-            let old_dir = PluginDir::at(old_homedir.clone(), PLUGIN_ID_HOME);
+            let old_dir = PluginDir::at(old_homedir.clone(), crate::PLUGIN_ID_HOME);
             old_dir.save(&old_config).map_err(|e| {
                 PluginError::InternalError(format!("切换前持久化旧 config 失败: {e}"))
             })?;
         }
 
-        let dir = PluginDir::at(target_homedir.clone(), PLUGIN_ID_HOME);
+        let dir = PluginDir::at(target_homedir.clone(), crate::PLUGIN_ID_HOME);
         let mut new_config: HomeConfig = match dir.load::<HomeConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => HomeConfig::default(),
@@ -443,7 +442,7 @@ impl Default for HomePlugin {
     }
 }
 
-symbio_plugin_api::submit_object_creator!(PLUGIN_ID_HOME, HomePlugin::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(crate::PLUGIN_ID_HOME, HomePlugin::build, dyn Plugin);
 
 #[async_trait::async_trait]
 impl Plugin for HomePlugin {

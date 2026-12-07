@@ -33,7 +33,6 @@
 use super::registry::PluginRegistry;
 use super::vdfs::CompositeVdfs;
 use symbio_plugin_api::descend_addr;
-use symbio_plugin_api::PLUGIN_ID_COMPOSITE;
 use symbio_plugin_api::{
     lock_read, CapabilityRow, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason, CAPABILITY_VISITOR,
@@ -79,13 +78,13 @@ impl Composite {
     }
 
     pub fn metadata() -> PluginMeta {
-        PluginMeta::new(PLUGIN_ID_COMPOSITE, "通用插件容器")
+        PluginMeta::new(crate::PLUGIN_ID_COMPOSITE, "通用插件容器")
             .with_description("通用的插件容器，可以管理子插件实例，支持嵌套")
             .with_version("0.1.0")
     }
 }
 
-symbio_plugin_api::submit_object_creator!(PLUGIN_ID_COMPOSITE, Composite::build, dyn Plugin);
+symbio_plugin_api::submit_object_creator!(crate::PLUGIN_ID_COMPOSITE, Composite::build, dyn Plugin);
 
 /// 向子插件**广播**一次收集；只有**真失败**才留痕。
 ///
