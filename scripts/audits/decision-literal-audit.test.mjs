@@ -67,3 +67,12 @@ test('DL-001：临时目录不进入活跃文档扫描面', () => {
     assert.deepEqual(auditDecisionLiterals(root).violations, [])
   })
 })
+
+test('DL-001：vitest 覆盖率产物不进入活跃文档扫描面', () => {
+  withTempTree({
+    'scripts/audits/registered.mjs': registration,
+    'packages/ui/coverage/.tmp/coverage-0.json': `{"D-${900 + 6}":"夹具残留"}\n`,
+  }, (root) => {
+    assert.deepEqual(auditDecisionLiterals(root).violations, [])
+  })
+})

@@ -49,8 +49,8 @@
     }
   ],
   "total": {
-    "lines": 1120,
-    "why": "门面总行数跟随实测同步收紧，不留余量（动作契约按模块转出后，平铺的 DecideRequest / ComposeRequest / HookFireRequest / ProjectToolsRequest 转出退役，净减 2 行）"
+    "lines": 1119,
+    "why": "门面总行数跟随实测同步收紧，不留余量（VAP 词根改由 kernel 直接转出，sdk 别名退场，净减 1 行）"
   },
   "total_note": "门面总行数跟随实测同步收紧，不留余量。"
 }

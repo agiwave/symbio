@@ -79,6 +79,29 @@ fn workdir_mount_rejects_home_agent_and_credential_roots() {
 }
 
 #[test]
+fn workdir_accepts_credential_named_ancestor_outside_homedir() {
+    let root = tempfile::tempdir().expect("root");
+    let home = root.path().join("home");
+    let agent = home.join("agent/parent/child");
+    let work = root.path().join("AppData/project/work");
+    fs::create_dir_all(&agent).expect("agent");
+    fs::create_dir_all(&work).expect("work");
+    let home = fs::canonicalize(home).expect("home");
+    let agent = fs::canonicalize(agent).expect("agent");
+    let work = fs::canonicalize(work).expect("work");
+    fs::write(
+        agent.join("agent.json"),
+        serde_json::to_vec(&json!({"metadata": {"workdir": work.to_string_lossy()}}))
+            .expect("json"),
+    )
+    .expect("agent");
+    assert_eq!(
+        selected_workdir(&agent, &home).expect("valid workdir"),
+        Some(work)
+    );
+}
+
+#[test]
 fn workdir_rejects_nested_credentials_and_provider_trees() {
     let root = tempfile::tempdir().expect("root");
     let home = root.path().join("home");

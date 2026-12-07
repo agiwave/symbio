@@ -22,7 +22,8 @@ import { TMP_DIR_NAME } from '../repo-tmp.mjs'
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const rootArg = process.argv.find((a) => a.startsWith('--root='))
 const ROOT = rootArg ? path.resolve(rootArg.slice(7)) : path.resolve(scriptDir, '..', '..')
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', TMP_DIR_NAME, '.symbio', '.trae', TMP_DIR_NAME])
+// coverage/ 由 vitest 在与本审计并行的泳道里写删，扫描时文件可能已消失；它也不是源码语料。
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', TMP_DIR_NAME, '.symbio', '.trae', 'coverage'])
 const EXTS = ['.md', '.rs', '.mjs', '.js', '.ts', '.vue', '.json', '.yml', '.yaml', '.toml']
 
 export function auditDecisionLiterals(root) {

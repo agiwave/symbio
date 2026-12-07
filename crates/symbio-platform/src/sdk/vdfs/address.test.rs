@@ -3,6 +3,7 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
+use crate::kernel::vdfs::{strip_vap_scheme, VAP_SCHEME};
 
 /// 拼接规则：单级 / 多级 / 两边多余分隔符 / 无父可接
 #[test]
@@ -48,10 +49,7 @@ fn join_addr_carries_the_absolute_anchor() {
 #[test]
 fn vap_scheme_is_stripped_only_when_present() {
     assert_eq!(
-        strip_vap_scheme(&crate::sdk::vdfs::join_addr(
-            crate::sdk::vdfs::address::VAP_SCHEME,
-            "agent/assistant"
-        )),
+        strip_vap_scheme(&crate::sdk::vdfs::join_addr(VAP_SCHEME, "agent/assistant")),
         "agent/assistant"
     );
     assert_eq!(strip_vap_scheme("/VAP://agent"), "agent");

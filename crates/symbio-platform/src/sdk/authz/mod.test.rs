@@ -835,7 +835,7 @@ fn every_principal_constant_is_a_row_and_every_row_is_a_constant() {
 /// 生产侧不再有「解地址段」的入口（主体就是地址，写入端给什么就存什么）；这条只是
 /// 测试用来断言「登记的主体确实带可路由的归属段」。
 fn ns_of(addr: &str) -> Option<&str> {
-    let rest = crate::sdk::vdfs::address::strip_vap_scheme(addr);
+    let rest = crate::kernel::vdfs::strip_vap_scheme(addr);
     rest.split_once('/')
         .map(|(ns, _)| ns)
         .filter(|ns| !ns.is_empty())

@@ -148,7 +148,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
     // 测试数据：会话地址（部署身份段名取自 deploy 常量，不写字面量）。
     let agent_addr = |name: &str| {
         symbio_platform::sdk::vdfs::join_addr(
-            symbio_platform::sdk::address::VAP_SCHEME,
+            symbio_platform::kernel::vdfs::VAP_SCHEME,
             &format!("{}/{}", symbio_platform::deploy::PLUGIN_ID_AGENT, name),
         )
     };

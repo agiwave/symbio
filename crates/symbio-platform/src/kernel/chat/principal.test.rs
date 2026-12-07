@@ -183,7 +183,7 @@ fn every_declared_tool_namespace_round_trips() {
         let p = Principal::tool_principal(&format!("{ns}_do_thing"));
         assert_eq!(
             p.principal_adr,
-            format!("{}{ns}/do_thing", crate::sdk::vdfs::address::VAP_SCHEME),
+            format!("{}{ns}/do_thing", crate::kernel::vdfs::VAP_SCHEME),
             "登记过的命名空间必须合成 <ns>/<tool>"
         );
         assert_eq!(p.kind, PrincipalKind::Tool);

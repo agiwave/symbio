@@ -165,17 +165,14 @@ fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
     // 智能体地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
     // 「只有地址、无视图」的绑定。
     let addr = crate::sdk::vdfs::join_addr(
-        crate::sdk::address::VAP_SCHEME,
+        crate::kernel::vdfs::VAP_SCHEME,
         &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, session),
     );
     ctx.set(AGENT_KEY, AgentHome::new(addr, None));
     // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
     ctx.set(
         crate::sdk::keys::AGENT_PRINCIPAL,
-        crate::sdk::vdfs::join_addr(
-            crate::sdk::vdfs::address::VAP_SCHEME,
-            &format!("agent/{session}"),
-        ),
+        crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, &format!("agent/{session}")),
     );
 }
 
@@ -188,7 +185,7 @@ fn exec_ctx(c: Arc<dyn PluginInvokeRequest>) -> PortExecContext {
         emit: PortFactEmit::silent(),
         ctx: Some(c),
         subject: String::new(),
-        principal: crate::sdk::vdfs::join_addr(crate::sdk::address::VAP_SCHEME, "agent/s"),
+        principal: crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/s"),
         origin: None,
         scratch_dir: None,
         reader: None,
@@ -335,7 +332,7 @@ fn valid_grant_passes_once_and_replay_is_consumed() {
         "vdfs_delete",
         &args,
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         Some(PolicyBinding::new(
@@ -462,7 +459,7 @@ async fn expired_grant_cannot_pass() {
         "vdfs_delete",
         &args,
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         None,
@@ -535,7 +532,7 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
         "vdfs_delete",
         &args,
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         None,
@@ -555,7 +552,7 @@ fn sandbox_deny_and_intercept_are_honored_before_grant_consumption() {
             "vdfs_delete",
             &args,
             Some(&*crate::sdk::vdfs::join_addr(
-                crate::sdk::vdfs::address::VAP_SCHEME,
+                crate::kernel::vdfs::VAP_SCHEME,
                 "agent/agent-1"
             )),
             None,
@@ -729,7 +726,7 @@ async fn executor_executes_inner_with_a_valid_grant() {
         "vdfs_delete",
         &args,
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         None,
@@ -914,7 +911,7 @@ async fn executor_uses_published_policy_and_profile_binding() {
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         Some(PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3)),
@@ -976,7 +973,7 @@ async fn policy_deny_cannot_be_overridden_by_a_valid_grant() {
         "vdfs_delete",
         &json!({"path": "tmp/x"}),
         Some(
-            crate::sdk::vdfs::join_addr(crate::sdk::vdfs::address::VAP_SCHEME, "agent/agent-1")
+            crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, "agent/agent-1")
                 .to_string(),
         ),
         Some(PolicyBinding::new(crate::vap_addr!("sandbox/default"), 3)),

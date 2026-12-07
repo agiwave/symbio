@@ -616,9 +616,14 @@ fn selected_workdir(agent_dir: &Path, homedir: &Path) -> Result<Option<PathBuf>,
         || ["model", "mcp"]
             .iter()
             .any(|name| canonical.starts_with(homedir.join(name)))
+        // 凭证目录按 homedir 相对关系与 workdir 自身名字判定；绝对路径的祖先目录
+        // 可能合法地叫 AppData，按任意祖先组件名拒绝会误伤用户工作区。
+        || CREDENTIAL_ROOTS
+            .iter()
+            .any(|name| canonical.starts_with(homedir.join(name)))
         || canonical
-            .components()
-            .any(|component| is_credential_path_name(&component.as_os_str().to_string_lossy()))
+            .file_name()
+            .is_some_and(|name| is_credential_path_name(&name.to_string_lossy()))
     {
         return Err(invalid(
             "workdir 不得覆盖 homedir、会话树、模型/MCP 或凭证目录",

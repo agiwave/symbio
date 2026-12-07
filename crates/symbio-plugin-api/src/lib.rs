@@ -180,9 +180,8 @@ pub use symbio_platform::sdk::round::node_build;
 //  沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项。
 #[rustfmt::skip] //：锁定转出块排布，压缩陈旧注释抵消新增行（同  口径）
 pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
-pub use symbio_platform::sdk::address::{
-    absolute_addr, descend_addr, join_addr, strip_vap_scheme, AddrRootDecl, VAP_SCHEME,
-};
+pub use symbio_platform::kernel::vdfs::{strip_vap_scheme, VAP_SCHEME};
+pub use symbio_platform::sdk::address::{absolute_addr, descend_addr, join_addr, AddrRootDecl};
 pub use symbio_platform::sdk::vdfs::action::{
     action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty,
 };
