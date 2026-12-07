@@ -14,7 +14,7 @@ use symbio_plugin_api::{SymbioKey, VdfsCaller, PLUGIN_FILE, PLUGIN_PATH_KEY, VDF
 use tracing::{debug, error};
 
 use crate::root_factory::RootFactory;
-use crate::worker::{is_worker_agent_route, WorkerSupervisor};
+use crate::worker::{is_resource_addr_call, is_worker_agent_route, WorkerSupervisor};
 
 /// One runtime tree shared by embedded clients and the standalone Server.
 pub struct RuntimeHost {
@@ -110,21 +110,13 @@ impl InvokeDispatcher for RuntimeDispatcher {
             .unwrap_or_default();
         // 外部 Model 只走两条路：带地址段的资源调用，或 worker 会话路由。
         if caller == VdfsCaller::Model
-            && !is_resource_addr_route(path)
+            && !is_resource_addr_call(path)
             && !is_worker_agent_route(path)
         {
             return None;
         }
         Some(host.route_invoke(message, caller).await)
     }
-}
-
-/// 这条 route 是不是**带地址段**的资源调用：首段 == vdfs 插件的挂载名，且地址非空。
-///
-/// 入口段是部署身份，值只从 owner（`PLUGIN_ID_VDFS`）取，这里不写 `"vdfs"` 字面量。
-fn is_resource_addr_route(path: &str) -> bool {
-    path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS)
-        .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/'))
 }
 
 impl RuntimeHost {

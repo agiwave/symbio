@@ -87,7 +87,9 @@ export default defineCase(
       const modelRead = await cli.invokeModel(
         `vdfs/${rootAddr}/local/PLUGIN.yml`,
         {},
-        { action: 'vdfs.read' },
+        // 读面收紧后必须声明会话地址：给一个会话域，让这条断言真正落在「域外地址
+        // 被拒」上，而不是「没声明」。
+        { action: 'vdfs.read', agent_adr: agentAdr('unused-t118') },
       );
       const modelBody = modelRead.body;
       const modelMessage = JSON.stringify(modelBody);

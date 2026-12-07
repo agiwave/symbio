@@ -76,7 +76,8 @@ fn is_vdfs_watch_action(action: &str) -> bool {
 /// 外部 Model 实时通道允许接收的会话地址域。
 #[derive(Debug, Clone)]
 pub struct ModelRealtimeScope {
-    root: String,
+    /// 服务端的投递口径：声明了会话就是那一家，没声明则是会话挂载点（页面级单连接
+    /// 订阅没有单一会话，服务端只能给到「会话域」这一层，客户端再按主体二次过滤）。
     domain: String,
 }
 
@@ -103,7 +104,7 @@ impl ModelRealtimeScope {
                 let Some(path) = change.get("path").and_then(Value::as_str) else {
                     return false;
                 };
-                valid_scoped_addr(path, &self.root, &self.domain)
+                valid_scoped_addr(path, &self.domain)
             }
             _ => false,
         }
@@ -137,22 +138,15 @@ pub fn authorize_model_message_at(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    // 线上只有**会话地址**（`metadata.agent_adr`）：声明了就原样作为地址域，没声明
-    // 则域是会话挂载点（部署拓扑）。
+    // 线上只有**会话地址**（`metadata.agent_adr`）。读 / 写两类动作的域**必须**来自
+    // 它：没有「回落到会话挂载点全域」的默认值，那等于拿部署拓扑当授权依据。
     let declared = message
         .metadata
         .get(AGENT_ADR_FIELD)
-        .and_then(Value::as_str);
-    // 地址代数只走一份规则（`join_addr` / `vdfs_normalize_path`）：根可以是路径段
-    // 或方案前缀（`<scheme>://`）。
-    let domain = match declared {
-        Some(declared) => vdfs_normalize_path(declared),
-        None => join_addr(root, PLUGIN_ID_AGENT),
-    };
-    let scope = ModelRealtimeScope {
-        root: root.to_string(),
-        domain,
-    };
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|declared| !declared.is_empty());
+    let declared_domain = declared.map(vdfs_normalize_path);
     let trace_id = message
         .metadata
         .get(TRACE_ID.name())
@@ -172,14 +166,19 @@ pub fn authorize_model_message_at(
         || action == vdfs_write::Request::ACTION_KEY
         || action == vdfs_root::ACTION_KEY;
     let route_entry = path.split('/').next().unwrap_or_default().to_string();
+    // 需要地址域的动作（读 / 订阅 / 写）必须先有声明；`vdfs.root` 与握手没有地址。
+    let require_domain = || {
+        declared_domain
+            .as_deref()
+            .ok_or_else(|| "缺少会话地址声明（agent_adr）".to_string())
+    };
     if is_vdfs_call {
         match action.as_str() {
             vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
                 let normalized = authorize_scoped_addr(
                     resource_route_addr(&path),
-                    root,
-                    declared,
+                    require_domain()?,
                     &message.payload,
                 )?;
                 path = format!("{route_entry}/{normalized}");
@@ -187,8 +186,7 @@ pub fn authorize_model_message_at(
             vdfs_write::Request::ACTION_KEY => {
                 let normalized = authorize_inbox_addr(
                     resource_route_addr(&path),
-                    root,
-                    declared,
+                    require_domain()?,
                     &message.payload,
                 )?;
                 path = format!("{route_entry}/{normalized}");
@@ -219,56 +217,46 @@ pub fn authorize_model_message_at(
         );
     }
     message.metadata = Value::Object(metadata);
-    Ok(scope)
+    // 实时面的投递口径：声明了会话就是那一家；页面级单连接订阅没有单一会话，此时
+    // 落到会话挂载点——这是服务端唯一能给的「会话域」，客户端再按主体过滤。
+    Ok(ModelRealtimeScope {
+        domain: declared_domain.unwrap_or_else(|| join_addr(root, PLUGIN_ID_AGENT)),
+    })
 }
 
 /// 读类 / 订阅动作的地址授权。地址在信封 route 上；载荷只剩动作自己的字段
 /// （list 的分页游标 `before`）。返回规范化后的地址（回填进 route）。
-fn authorize_scoped_addr(
-    addr: &str,
-    root: &str,
-    declared: Option<&str>,
-    payload: &Value,
-) -> Result<String, String> {
+///
+/// `domain` 就是调用方声明的会话地址——地址域与声明值同一份，不再有第二个来源。
+fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<String, String> {
     let normalized = vdfs_normalize_path(addr);
-    if !valid_scoped_addr(addr, root, &join_addr(root, PLUGIN_ID_AGENT)) {
+    if !valid_scoped_addr(addr, domain) {
         return Err("外部 Model 只能访问会话地址域".to_string());
-    }
-    if let Some(declared) = declared {
-        if !addr_within(&normalized, &vdfs_normalize_path(declared)) {
-            return Err("地址与声明的会话不一致".to_string());
-        }
     }
     if let Some(before) = payload.get("before") {
         if !before.is_null() {
             let Some(before) = before.as_str() else {
                 return Err("分页游标必须是地址".to_string());
             };
-            let normalized_before = vdfs_normalize_path(before);
-            let within_declared = declared
-                .map(vdfs_normalize_path)
-                .is_none_or(|scope| addr_within(&normalized_before, &scope));
-            if !valid_scoped_addr(before, root, &join_addr(root, PLUGIN_ID_AGENT))
-                || !within_declared
-            {
+            if !valid_scoped_addr(before, domain) {
                 return Err("分页游标越出会话地址域".to_string());
             }
         }
     }
-    let is_agent_config = {
+    // 域根上的插件清单不许读（可能含凭据）。会话级域下这份文档落在域的父级，已被
+    // `valid_scoped_addr` 拒掉；这条只在调用方把挂载点本身声明为域时才命中。
+    let config = join_addr(domain, PLUGIN_FILE);
+    let is_config = {
         #[cfg(windows)]
         {
-            normalized.eq_ignore_ascii_case(&join_addr(
-                root,
-                &format!("{PLUGIN_ID_AGENT}/{PLUGIN_FILE}"),
-            ))
+            normalized.eq_ignore_ascii_case(&config)
         }
         #[cfg(not(windows))]
         {
-            normalized == join_addr(root, &format!("{PLUGIN_ID_AGENT}/{PLUGIN_FILE}"))
+            normalized == config
         }
     };
-    if is_agent_config {
+    if is_config {
         return Err("外部 Model 不能读取会话配置正文".to_string());
     }
     Ok(normalized)
@@ -276,12 +264,7 @@ fn authorize_scoped_addr(
 
 /// 收件箱写入授权（`vdfs.write`）：地址在信封 route 上，内容体是写契约的嵌套字段
 /// （`{"content": {"text": …, "b64": …}}`）。返回规范化后的地址。
-fn authorize_inbox_addr(
-    addr: &str,
-    root: &str,
-    declared: Option<&str>,
-    payload: &Value,
-) -> Result<String, String> {
+fn authorize_inbox_addr(addr: &str, domain: &str, payload: &Value) -> Result<String, String> {
     let content = payload.get("content");
     if !content
         .and_then(|content| content.get("text"))
@@ -292,25 +275,12 @@ fn authorize_inbox_addr(
     {
         return Err("外部 Model 只能向收件箱写入文本".to_string());
     }
-    if !valid_scoped_addr(addr, root, &join_addr(root, PLUGIN_ID_AGENT)) {
+    if !valid_scoped_addr(addr, domain) {
         return Err("外部 Model 只能访问会话地址域".to_string());
     }
     let normalized = vdfs_normalize_path(addr);
-    // 收件箱地址 = `{会话}/inbox`。声明了会话就精确到那一家的收件箱；没声明则放行
-    // 挂载点下任意会话的收件箱——形状是通用地址语法（挂载点下两段且末段 inbox），
-    // 不解释段名。
-    let inbox_ok = match declared {
-        Some(declared) => normalized == format!("{}/inbox", vdfs_normalize_path(declared)),
-        None => normalized
-            .strip_prefix(&format!("{}/", join_addr(root, PLUGIN_ID_AGENT)))
-            .is_some_and(|rest| {
-                let mut segments = rest.split('/');
-                segments.next().is_some_and(|seg| !seg.is_empty())
-                    && segments.next() == Some("inbox")
-                    && segments.next().is_none()
-            }),
-    };
-    if !inbox_ok {
+    // 收件箱地址 = `{声明域}/inbox`：只能写自己那一家的收件箱。
+    if normalized != format!("{domain}/inbox") {
         return Err("外部 Model 只能写入会话收件箱".to_string());
     }
     Ok(normalized)
@@ -318,11 +288,7 @@ fn authorize_inbox_addr(
 
 /// 地址域归属：`addr` 等于 `scope` 或在其之下（段边界对齐——`scope` 的前缀必须是
 /// 完整段，`s1` 不匹配 `s1-evil`）。
-fn addr_within(addr: &str, scope: &str) -> bool {
-    addr == scope || addr.starts_with(&format!("{scope}/"))
-}
-
-fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
+fn valid_scoped_addr(addr: &str, domain: &str) -> bool {
     if addr
         .split(['/', '\\'])
         .any(|segment| segment != segment.trim_end())
@@ -345,10 +311,7 @@ fn valid_scoped_addr(addr: &str, root: &str, domain: &str) -> bool {
     {
         return false;
     }
-    normalized == domain
-        || normalized
-            .strip_prefix(&format!("{}/", join_addr(root, PLUGIN_ID_AGENT)))
-            .is_some_and(|rest| !rest.is_empty())
+    true
 }
 
 #[cfg(windows)]

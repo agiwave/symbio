@@ -181,7 +181,11 @@ async fn dispatcher_preserves_model_identity_for_gateway_vdfs_calls() {
     };
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
     let message = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/read", VDFS_CALLER.name(): "manager" }),
+        metadata: json!({
+            "path": "vdfs/read",
+            "action": symbio_plugin_api::vdfs_read::ACTION_KEY,
+            VDFS_CALLER.name(): "manager",
+        }),
         payload: json!({}),
     };
 

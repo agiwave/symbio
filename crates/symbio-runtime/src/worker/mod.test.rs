@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use serde_json::json;
 use symbio_platform::kernel::plugin::{PluginFrame, PluginMessageWire};
-use symbio_plugin_api::VdfsCaller;
+use symbio_plugin_api::{ActionRequest, VdfsCaller};
 
 use super::protocol::{read_line, write_line, WorkerLine, MAX_LINE_BYTES};
 use super::*;
@@ -593,10 +593,13 @@ fn supervisor_routes_only_existing_agent_scope() {
         Some(addr_of(session))
     );
 
-    // vdfs 调用的资源地址随 route 走（`vdfs/<地址>`）
+    // vdfs 调用的资源地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上
     let action_call = PluginMessageWire {
-        metadata: json!({ "path": format!("vdfs/{}/inbox", addr_of(session)) }),
-        payload: json!({}),
+        metadata: json!({
+            "path": format!("vdfs/{}/inbox", addr_of(session)),
+            "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
+        }),
+        payload: json!({ "content": { "text": "hello" } }),
     };
     assert_eq!(
         supervisor.agent_for(&action_call).expect("route"),
@@ -627,9 +630,12 @@ fn supervisor_routes_only_existing_agent_scope() {
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        // 子会话地址随 route 走（`vdfs/<地址>`）
-        metadata: json!({ "path": format!("vdfs/{}/inbox", addr_of("child")) }),
-        payload: json!({}),
+        // 子会话地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上
+        metadata: json!({
+            "path": format!("vdfs/{}/inbox", addr_of("child")),
+            "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
+        }),
+        payload: json!({ "content": { "text": "hello" } }),
     };
     assert_eq!(
         supervisor.agent_for(&nested_call).expect("route"),

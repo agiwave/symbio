@@ -151,6 +151,8 @@ fn model_message(path: &str, action: &str, payload: Value) -> PluginMessageWire 
 
 fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWire, String> {
     let mut message = model_message(path, action, payload);
+    // 外部 Model 调用**必须**声明会话地址：收窄后的策略没有「挂载点全域」这个默认域。
+    message.metadata[AGENT_ADR_FIELD] = json!(declared_agent("s1"));
     authorize_model_message_at(&mut message, Some("@vfs"))?;
     Ok(message)
 }
@@ -167,7 +169,7 @@ fn model_allows_public_chat_routes() {
         "vdfs.unwatch",
     ] {
         assert!(
-            authorize("vdfs/@vfs/agent", action, json!({})).is_ok(),
+            authorize("vdfs/@vfs/agent/s1", action, json!({})).is_ok(),
             "{action}"
         );
     }

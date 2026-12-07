@@ -32,10 +32,18 @@ fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
     .expect("agent metadata");
 }
 
+/// 会话消息夹具：地址随 route 走，动作标识在 metadata 上。
+///
+/// 旧约定的「地址放载荷 `path` 字段」已淘汰，夹具不再提供那条兜底——被调用方要
+/// 显式说明这是哪一类动作。
 fn message(route: &str) -> PluginMessageWire {
     PluginMessageWire {
-        metadata: json!({ "path": route, "agent_adr": agent_addr_of("child") }),
-        payload: json!({ "path": "agent/child/inbox", "text": "hello" }),
+        metadata: json!({
+            "path": route,
+            "agent_adr": agent_addr_of("child"),
+            "action": vdfs_write::Request::ACTION_KEY,
+        }),
+        payload: json!({ "content": { "text": "hello" } }),
     }
 }
 
@@ -218,11 +226,12 @@ async fn subagent_rejects_control_routes_before_spawning() {
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
 
+    // 控制路由没有地址段：子会话启动必须先有一条资源地址。
     let error = start_subagent(
         &supervisor.inner,
         &parent,
         &agent_addr_of("child"),
-        message("sandbox/update"),
+        message("sandbox"),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
@@ -256,7 +265,9 @@ fn routing_rejects_unknown_agent_scope() {
         Some(agent_addr_of("child"))
     );
 
+    // agent 动作按**声明地址**归属：动作标识不属于地址面那一族，走声明分支。
     let mut unknown_action = message("agent/consume");
+    unknown_action.metadata["action"] = json!("agent.consume");
     unknown_action.metadata["agent_adr"] = json!(agent_addr_of("missing"));
     unknown_action.payload = json!({});
     assert!(supervisor.agent_for(&unknown_action).is_err());
@@ -448,30 +459,18 @@ fn nested_agent_addresses_route_to_the_leaf_worker() {
 
 #[test]
 fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
-    let path = agent_addr_of("s1");
-    let route = format!("vdfs/{path}");
-    // 数据操作入口
+    // 判据是动作标识，与 route 首段叫什么无关（路由表不归内核硬编码）。
     assert!(is_agent_delete(
-        &route,
-        &json!({ "action": vdfs_delete::Request::ACTION_KEY }),
-        &json!({})
+        &json!({ "action": vdfs_delete::Request::ACTION_KEY })
     ));
     // 会话动作（中止 / 重试）不是删除，仍进 worker
+    assert!(!is_agent_delete(&json!({ "action": "agent.abort" })));
     assert!(!is_agent_delete(
-        &route,
-        &json!({ "action": "agent.abort" }),
-        &json!({})
-    ));
-    assert!(!is_agent_delete(
-        &route,
-        &json!({ "action": "agent.retry_subtree" }),
-        &json!({})
+        &json!({ "action": "agent.retry_subtree" })
     ));
     // 非删除动作的其他路由不受影响
     assert!(!is_agent_delete(
-        &route,
-        &json!({ "action": vdfs_write::Request::ACTION_KEY }),
-        &json!({})
+        &json!({ "action": vdfs_write::Request::ACTION_KEY })
     ));
 }
 

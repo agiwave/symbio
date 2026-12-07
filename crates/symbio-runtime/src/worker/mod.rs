@@ -20,7 +20,7 @@ pub use inbox::{
 pub use process::{run_worker, WorkerBootstrap};
 // protocol lines are implementation details; tests import the module directly.
 pub use recovery::{RecoveryReport, WorkerReady, WorkerRecovery, WorkerStartup};
-pub(crate) use supervisor::{is_worker_agent_route, WorkerSupervisor};
+pub(crate) use supervisor::{is_resource_addr_call, is_worker_agent_route, WorkerSupervisor};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;

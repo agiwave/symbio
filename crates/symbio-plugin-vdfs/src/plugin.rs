@@ -30,8 +30,8 @@
 //! `vdfs/root` 拿到的**地址数据**，两边都不持有名字。
 
 use super::{actions, fs::normalize_addr, fs::VAP_ADDR_ROOT, tools, tools::ToolFs};
+use crate::PLUGIN_ID_VDFS;
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::PLUGIN_ID_VDFS;
 use symbio_plugin_api::{
     Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
     PluginMeta, PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,

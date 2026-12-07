@@ -75,25 +75,24 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_unwatch::ACTION_KEY,
 ];
 
-/// 这条 route 是不是资源寻址调用：首段 == vdfs 插件的挂载名（`PLUGIN_ID_VDFS`）。
+/// 这条调用是不是**资源寻址**：不是 agent 动作路由、不是控制面路由，且带地址段。
 ///
-/// 入口段是部署身份，值只从 owner 取；这里只留一行判定，不写 `"vdfs"` 字面量。
-fn is_resource_route(path: &str) -> bool {
-    path.split('/').next() == Some(symbio_plugin_api::PLUGIN_ID_VDFS)
+/// 判据是「路由的形状与归属」，不是「首段叫什么」——控制面插件的路由前缀在
+/// [`CONTROL_PREFIXES`] 里，agent 动作路由在 [`is_worker_agent_route`] 里，剩下的
+/// 带地址段调用就是落在资源树上的。内核因此不需要认识任何一个插件名。
+pub(crate) fn is_resource_addr_call(route: &str) -> bool {
+    !is_worker_agent_route(route)
+        && !CONTROL_PREFIXES
+            .iter()
+            .any(|prefix| route.starts_with(prefix))
+        && !resource_route_addr(route).is_empty()
 }
 
-/// 这条 route 是否**带地址段**（`<入口段>/<地址>`，地址非空）——授权面按「点名读一处」
-/// 收紧时用它，把「换一棵树再列根」挡在外面。
-fn is_resource_addr_route(path: &str) -> bool {
-    is_resource_route(path) && !resource_route_addr(path).is_empty()
-}
-
-/// `vdfs/<地址>` 里的**地址**（展示口径，与旧载荷 `path` 字段同形；根调用无地址段）。
-fn resource_route_addr(path: &str) -> &str {
-    match path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS) {
-        Some(rest) => rest.strip_prefix('/').unwrap_or(rest),
-        None => path,
-    }
+/// `route` 上的**地址**：只剥首段与一个分隔符（根调用无地址段 → 空串）。
+///
+/// 剥的是「首段这个位置」，不是某个名字：入口段叫什么由调用方的 route 决定。
+fn resource_route_addr(route: &str) -> &str {
+    route.split_once('/').map_or("", |(_, rest)| rest)
 }
 
 /// 信封 metadata 上的动作标识（[`PLUGIN_ACTION_KEY`] 标记桶的线上形态）。
@@ -101,16 +100,12 @@ fn action_of(metadata: &Value) -> Option<&str> {
     metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str)
 }
 
-/// 本次调用的**资源地址**：vdfs 调用的地址随 route 走；非 vdfs 路由保留旧约定，
-/// 从载荷的 `path` 字段兜底。
-fn message_target_addr(route: &str, payload: &Value) -> Option<String> {
-    if is_resource_route(route) {
-        return Some(resource_route_addr(route).to_string());
-    }
-    payload
-        .get("path")
-        .and_then(Value::as_str)
-        .map(str::to_string)
+/// 本次调用的**资源地址**：地址随 route 走（`<入口段>/<地址>`）。
+///
+/// 旧约定的「地址放载荷 `path` 字段」已淘汰：地址只有一个来源，就是 route。
+fn message_target_addr(route: &str) -> Option<String> {
+    let addr = resource_route_addr(route);
+    (!addr.is_empty()).then(|| addr.to_string())
 }
 
 const CONTROL_PREFIXES: &[&str] = &[
@@ -303,12 +298,12 @@ impl WorkerSupervisor {
         {
             return Ok(None);
         }
-        if is_resource_route(path)
-            && action_of(&message.metadata).is_some_and(|action| {
-                CONTROL_PLANE_VDFS_READS.contains(&action)
-                    || CONTROL_PLANE_AGENT_READ_ACTIONS.contains(&action)
-            })
-        {
+        // 只读动作永远留控制面：读方一旦派给 worker，就会让长驻读进程长期持有 WAL
+        // 写令牌，真正要写的进程反而拿到 `NotTheWriter`。判据是动作标识本身。
+        if action_of(&message.metadata).is_some_and(|action| {
+            CONTROL_PLANE_VDFS_READS.contains(&action)
+                || CONTROL_PLANE_AGENT_READ_ACTIONS.contains(&action)
+        }) {
             return Ok(None);
         }
         let Some(agent_addr) = agent_for_message(&self.inner, message)? else {
@@ -358,9 +353,9 @@ impl WorkerSupervisor {
         // 「删除会话」的唯一入口是 `vdfs.delete` 动作。必须先拆掉该会话的 worker 树、
         // 再走控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
-        let targeted_addr = message_target_addr(route, &message.payload);
+        let targeted_addr = message_target_addr(route);
         // 删除目标必须是**会话节点地址本身**（某目录的 agent_adr 精确命中）。
-        if !is_agent_delete(route, &message.metadata, &message.payload)
+        if !is_agent_delete(&message.metadata)
             || !targeted_addr
                 .as_deref()
                 .is_some_and(|addr| agent_addr_in_root(&self.agent_root(), addr))
@@ -569,32 +564,7 @@ fn agent_for_message(
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if is_resource_route(route) {
-        // 资源地址：目标 = route 上的地址。只有 agent 挂载子树内的地址才可能是
-        // 会话归属；其它挂载（model / plugin_manager / ...）是各自的资源子树，
-        // 一律控制面（worker 没有角色）。
-        let target = canonical_target(resource_route_addr(route));
-        let root = symbio_platform::sdk::vdfs::declared_addr_root()
-            .unwrap_or(symbio_plugin_api::VAP_SCHEME);
-        let agent_mount =
-            symbio_platform::sdk::vdfs::join_addr(root, symbio_plugin_api::PLUGIN_ID_AGENT);
-        if !addr_within(&target, &agent_mount) {
-            return Ok(None);
-        }
-        // 建会话写（create 且目录未定位到）放行。
-        let creating = action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
-            && message
-                .payload
-                .get("content")
-                .and_then(|content| content.get("create"))
-                .and_then(Value::as_bool)
-                == Some(true);
-        match find_agent_dir_by_addr(&agent_root, &target) {
-            Some((_, addr)) => Ok(Some(addr)),
-            None if creating => Ok(None),
-            None => Err(WorkerError::Invalid(format!("请求会话不存在: {target}"))),
-        }
-    } else if is_worker_agent_route(route) {
+    if is_worker_agent_route(route) {
         // agent 动作按**声明地址**归属——线上只传地址，无声明即错误需求。
         let declared = message
             .metadata
@@ -603,11 +573,37 @@ fn agent_for_message(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| WorkerError::Invalid("请求缺少会话归属".to_string()))?;
-        find_agent_dir_by_addr(&agent_root, &canonical_target(declared))
+        return find_agent_dir_by_addr(&agent_root, &canonical_target(declared))
             .map(|(_, addr)| Some(addr))
-            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {declared}")))
-    } else {
-        Ok(None)
+            .ok_or_else(|| WorkerError::Invalid(format!("请求会话不存在: {declared}")));
+    }
+    // 其余**带地址段**的调用是资源寻址：地址在 route 上。判据是「有没有地址段」，
+    // 不是「首段叫什么」——控制面路由在 `agent_for` 已按前缀与只读动作滤掉。
+    if resource_route_addr(route).is_empty() {
+        return Ok(None);
+    }
+    // 只有 agent 挂载子树内的地址才可能是会话归属；其它挂载（model /
+    // plugin_manager / ...）是各自的资源子树，一律控制面（worker 没有角色）。
+    let target = canonical_target(resource_route_addr(route));
+    let root =
+        symbio_platform::sdk::vdfs::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME);
+    let agent_mount =
+        symbio_platform::sdk::vdfs::join_addr(root, symbio_plugin_api::PLUGIN_ID_AGENT);
+    if !addr_within(&target, &agent_mount) {
+        return Ok(None);
+    }
+    // 建会话写（create 且目录未定位到）放行。
+    let creating = action_of(&message.metadata) == Some(vdfs_write::Request::ACTION_KEY)
+        && message
+            .payload
+            .get("content")
+            .and_then(|content| content.get("create"))
+            .and_then(Value::as_bool)
+            == Some(true);
+    match find_agent_dir_by_addr(&agent_root, &target) {
+        Some((_, addr)) => Ok(Some(addr)),
+        None if creating => Ok(None),
+        None => Err(WorkerError::Invalid(format!("请求会话不存在: {target}"))),
     }
 }
 
@@ -690,8 +686,8 @@ fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
 ///
 /// 生命周期处理必须先拆 worker 树，再走控制面删除；动作标识直接是删除本身，
 /// 不再从通用信封的载荷里猜。
-fn is_agent_delete(route: &str, metadata: &Value, _payload: &Value) -> bool {
-    is_resource_route(route) && action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
+fn is_agent_delete(metadata: &Value) -> bool {
+    action_of(metadata) == Some(vdfs_delete::Request::ACTION_KEY)
 }
 
 impl WorkerSupervisor {
@@ -881,10 +877,10 @@ async fn start_subagent(
         .and_then(Value::as_str)
         .unwrap_or_default();
     // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点）或 agent 自己的
-    // 启动类动作——route 首段 `vdfs` + metadata 动作标识。
+    // 启动类动作——地址在 route 上，动作标识在 metadata 上。
     let action = action_of(&message.metadata).unwrap_or_default();
-    if !(is_resource_addr_route(route)
-        && (action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent.")))
+    if resource_route_addr(route).is_empty()
+        || !(action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent."))
     {
         return Err("子会话启动只允许 vdfs.write 或 agent.* 动作".to_string());
     }
