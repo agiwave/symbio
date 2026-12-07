@@ -118,7 +118,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
     return response.body?.data;
   };
   const action = async (path, key, payload = {}) => dataOf(
-    await invoke(path ? `vdfs/${path}` : 'vdfs', payload, { action: key }), `${key} ${path}`,
+    await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
   const snapshot = (room) => action(room, 'chat.snapshot');
   const groupRequests = async () => {
@@ -138,7 +138,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
   };
 
   try {
-    await waitFor(async () => (await invoke('vdfs', {}, { action: 'vdfs.root' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.root' })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
     const root = trimAddr((await action('', 'vdfs.root')).path);

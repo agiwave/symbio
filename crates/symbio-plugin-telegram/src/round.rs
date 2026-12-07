@@ -58,7 +58,7 @@ use tokio::sync::mpsc;
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_root;
+
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
@@ -104,23 +104,13 @@ pub(super) async fn run_turn(
     text: &str,
 ) -> RoundOutcome {
     // ── ① 根地址 ──
-    // 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼
-    // （与 `cli` 的 `fetch_root_addr`、`agent_run` 的 `agent_vdfs_addr` 同款）。
-    let root = match route_json(&router, ctx, "", "", vdfs_root::ACTION_KEY).await {
-        Ok(v) => {
-            let p = v
-                .get("path")
-                .and_then(Value::as_str)
-                .map(|s| s.trim_end_matches('/').to_string())
-                .filter(|s| !s.is_empty());
-            match p {
-                Some(p) => p,
-                None => return RoundOutcome::Broken(format!("vdfs/root 未返回根地址：{v}")),
-            }
-        }
-        Err(e) => return RoundOutcome::Broken(e),
-    };
-    let agent_addr = format!("{root}/{PLUGIN_ID_AGENT}/{agent_name}");
+    // 根名是**静态声明**（`AddrRootDecl`，装配前登记），任何插件实例出现之前就能读，
+    // 不需要问谁、也不需要经过路由。之后一律从根往下拼完整地址。
+    let root = symbio_plugin_api::declared_addr_root()
+        .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+        .to_string();
+    let agent_addr =
+        symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID_AGENT}/{agent_name}"));
 
     // ── ② 建智能体 / 落运行选项 ──
     // 这一步**不可省**：收件箱的写入要求会话已存在（provider 的 `agent_of`），
@@ -407,7 +397,7 @@ async fn unwatch(
     addr: &str,
 ) {
     if let Err(e) = route_json(router, ctx, addr, agent_addr, vdfs_unwatch::ACTION_KEY).await {
-        symbio_plugin_api::plugin_warn!("telegram", "vdfs/unwatch 摘除失败（{}）: {}", addr, e);
+        symbio_plugin_api::plugin_warn!("telegram", "unwatch 摘除失败（{}）: {}", addr, e);
     }
 }
 
@@ -461,7 +451,7 @@ async fn route_json(
     symbio_providers::attach_agent_identity(c.as_ref(), agent_addr);
     c.set_payload(payload)
         .map_err(|e| format!("构造动作载荷失败: {e}"))?;
-    let route_path = format!("vdfs/{addr}");
+    let route_path = addr.to_string();
     let resp = router
         .clone()
         .route(route_path.clone(), c)

@@ -787,13 +787,13 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
     },
     /**
      * adr「地址 + 动作」信封调用——与前端 `adrRouteOf`、后端契约 ACTION_KEY 逐字对齐：
-     * 地址进 route 路径（`vdfs/<addr>`，空地址 = 裸 `vdfs`，即不给地址的 `vdfs.root`；
-     * vdfs 只是 adr 的一种视角，动作可以是任意 owner 的 ACTION_KEY），
-     * 动作标识进 `metadata.action`，body = 对应动作的契约字段（无字段动作发空对象）。
+     * **地址就是 route**（空地址 = 体系根，即不给地址的 `vdfs.root`；容器按地址首段
+     * 把动作交给属主，中间没有转发层），动作标识进 `metadata.action`，
+     * body = 对应动作的契约字段（无字段动作发空对象）。
      * 其余 metadata（`agent_adr` / `workdir`…）与 headers 透传给 {@link invoke}。
      */
     async actionInvoke(addr, action, body = {}, metadata = {}, headers = {}) {
-      return this.invoke(addr ? `vdfs/${addr}` : 'vdfs', body, { action, ...metadata }, headers);
+      return this.invoke(addr || '', body, { action, ...metadata }, headers);
     },
     stop() {
       try { child.stdin.end(); } catch { /* 已退出 */ }

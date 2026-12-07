@@ -669,17 +669,19 @@ impl PluginManagerPlugin {
     }
 
     /// 卸载：转发到容器的 `vdfs.delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」
-    /// 是同一件事（必需插件由容器拒绝）。
+    /// 是同一件事（必需插件由容器拒绝）。回执由容器给出（统一的删除回执），
+    /// 本层不另造形状——转发的回包**原样透传**，不在中间丢一次再补空。
     async fn uninstall(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         name: &str,
         recursive: bool,
     ) -> PluginInvokeResponse<PluginPayload> {
-        self.forward(ctx, name, vdfs_delete::Request { recursive })
+        let resp = self
+            .forward(ctx, name, vdfs_delete::Request { recursive })
             .await?;
         self.announce(name);
-        respond_empty()
+        Ok(resp)
     }
 
     /// 安装：转发到**容器根上的写**（根上的写就是安装，见

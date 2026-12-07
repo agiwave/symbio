@@ -1,5 +1,5 @@
 /**
- * vdfs 服务 —— 节点动作（`vdfs/<adr>` + action）单测（node 环境）
+ * adr 服务 —— 节点动作（地址即 route + action）单测（node 环境）
  *
  * S10 新增的统一动作口：「测试连接」这类能力由 provider 自持，前端只转发标识。
  * 本单测锁定两件容易静默漂移的事：
@@ -48,7 +48,7 @@ describe('runAction（adr + action）', () => {
 
     expect(r.ok).toBe(true)
     expect(r.message).toBe('校验通过')
-    expect(lastCall().route).toBe('vdfs/@vfs/model/openai-gpt4o')
+    expect(lastCall().route).toBe('@vfs/model/openai-gpt4o')
     expect(lastCall().action).toBe('test')
     expect(lastCall().body).toEqual({})
   })
@@ -57,7 +57,7 @@ describe('runAction（adr + action）', () => {
     vi.mocked(callPlugin).mockResolvedValueOnce({ action: 'test', ok: false, message: '失败' })
     await runAction(adrJoin(adrJoin('@vfs', 'mcp'), 'github'), 'test')
 
-    expect(lastCall().route).toBe('vdfs/@vfs/mcp/github')
+    expect(lastCall().route).toBe('@vfs/mcp/github')
     expect(lastCall().body).toEqual({})
   })
 

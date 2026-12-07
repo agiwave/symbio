@@ -27,6 +27,8 @@ grep = { workspace = true }
 zip = { workspace = true, features = ["deflate"] }
 base64 = { workspace = true }
 tempfile = { workspace = true }
+# 磁盘那一半的 `~` 展开（原住在 vdfs 插件，随 `disk` 一起迁入）。
+shellexpand = { workspace = true }
 # 日志宏在调用站点展开，故 tracing 是本 crate 的真实依赖。
 tracing = { workspace = true }
 

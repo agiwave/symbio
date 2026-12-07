@@ -499,10 +499,6 @@ pub fn role_plugin(role: AssemblyRole) -> Option<&'static str> {
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
 pub const PLUGIN_ID_AGENT: &str = "agent";
 
-/// 资源寻址入口段：ingress / runtime / CLI 在插件实例出现之前就要认出 `vdfs/<地址>`
-// dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
-pub const PLUGIN_ID_VDFS: &str = "vdfs";
-
 #[cfg(test)]
 #[path = "mod.test.rs"]
 mod tests;

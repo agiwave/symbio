@@ -62,6 +62,7 @@
 
 // 实现源码随所有者迁入本 crate 的私有模块；出口仍是原来的 `symbio_providers::`
 // 平铺面，模块路径只保留给需要深引的装配代码。
+pub mod disk;
 #[cfg(feature = "embedding")]
 pub mod embedding;
 pub mod orchestrator;
@@ -71,6 +72,7 @@ pub mod vdfs_service;
 pub(crate) use orchestrator::{plugin_rows, ring};
 
 // `embedding` 实例经 `submit_object_creator!` 注册，调用方只取「为什么不可用」。
+pub use disk::{join_target, protected_roots, PhysicalFs};
 #[cfg(feature = "embedding")]
 pub use embedding::unavailable_reason as embedding_unavailable_reason;
 pub use vdfs_service::{

@@ -14,6 +14,8 @@ dead_code = "warn"
 
 [dependencies]
 symbio-plugin-api = { path = "../symbio-plugin-api" }
+# 磁盘那一半：容器是地址空间的根节点，非子挂载地址落在这里（`providers::disk`）。
+symbio-providers = { path = "../symbio-providers" }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 async-trait = { workspace = true }

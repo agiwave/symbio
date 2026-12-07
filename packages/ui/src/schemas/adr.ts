@@ -60,14 +60,16 @@ export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 export const VDFS_ACT_ROOT = 'vdfs.root'
 
 /**
- * 地址调用的 route 路径：**adr 进路径**（空地址 = 裸入口段），动作进 metadata。
+ * 地址调用的 route 路径：**地址就是 route**，动作进 metadata。
  *
- * `vdfs` 只是地址空间的一个视角（协议入口段的插件目录名），不是第二套路由语法：
- * 任何 adr 都经这条路径 + `metadata.action` 分发到自己的 owner。名字取 `adrRouteOf`
- * 正是为了不再把「通用地址调用」误读成「vdfs 专属调用」。
+ * 整棵资源树归容器，地址本身就是分发键——方案根下的 `agent/s1` 由容器直接交给
+ * `agent` 节点，中间没有「转发层」。空地址 = 体系根（列顶层节点）。
+ *
+ * 名字保留 `adrRouteOf`：它是「地址 → 路由」的唯一口径点，将来路由形态再变，
+ * 改这一处即可。
  */
 export function adrRouteOf(addr: string): string {
-  return addr ? `vdfs/${addr}` : 'vdfs'
+  return addr
 }
 
 /**

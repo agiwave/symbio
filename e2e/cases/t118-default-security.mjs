@@ -85,7 +85,7 @@ export default defineCase(
       assertEq(local.block_high_risk_commands, false, '缺省高风险操作保留一次性审批机会');
 
       const modelRead = await cli.invokeModel(
-        `vdfs/${rootAddr}/local/PLUGIN.yml`,
+        `${rootAddr}/local/PLUGIN.yml`,
         {},
         // 读面收紧后必须声明会话地址：给一个会话域，让这条断言真正落在「域外地址
         // 被拒」上，而不是「没声明」。
@@ -100,17 +100,17 @@ export default defineCase(
         ['agent/stats', {}],
         ['hook/list', {}],
         ['local/cmd', { command: 'echo nope' }],
-        [`vdfs/${rootAddr}/agent/unused-t118`, {}, 'vdfs.delete'],
-        [`vdfs/${rootAddr}/local/not-inbox.txt`, { content: { text: 'nope' } }, 'vdfs.write'],
-        [`vdfs/${rootAddr}/agent/unused-t118/inbox`, { content: { b64: 'bm9wZQ==' } }, 'vdfs.write'],
-        [`vdfs/${rootAddr}/agent/../local/PLUGIN.yml`, {}, 'vdfs.read'],
+        [`${rootAddr}/agent/unused-t118`, {}, 'vdfs.delete'],
+        [`${rootAddr}/local/not-inbox.txt`, { content: { text: 'nope' } }, 'vdfs.write'],
+        [`${rootAddr}/agent/unused-t118/inbox`, { content: { b64: 'bm9wZQ==' } }, 'vdfs.write'],
+        [`${rootAddr}/agent/../local/PLUGIN.yml`, {}, 'vdfs.read'],
       ]) {
         const denied = await cli.invokeModel(path, payload, action ? { action } : {});
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
       }
-      assertEq((await cli.invokeModel('vdfs', {}, { action: 'vdfs.root' })).status, 200, '公开 Model 仍可获取地址根');
+      assertEq((await cli.invokeModel('', {}, { action: 'vdfs.root' })).status, 200, '公开 Model 仍可获取地址根');
       const spoofed = await cli.invokeModel(
-        `vdfs/${rootAddr}/agent/unused-t118`,
+        `${rootAddr}/agent/unused-t118`,
         {},
         { action: 'vdfs.read', source_principal: agentAdr('spoofed'), workdir: hd.homedir, agent_adr: agentAdr('other') },
       );

@@ -28,7 +28,7 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     action_call, clock_now_ms, join_addr, payload_as, plugin_warn, Plugin, PluginInvokeRequest,
-    VdfsContent, VdfsItem,
+    VdfsContent,
 };
 
 /// 单条工具结果 token 预算（默认 ≈ 32KB 文本），可由调用方按需覆盖。
@@ -139,7 +139,7 @@ async fn prune_archive_dir(
     else {
         return;
     };
-    let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
+    let Ok(items) = symbio_plugin_api::vdfs_list_items(resp) else {
         return;
     };
     let mut files: Vec<(i64, String)> = items

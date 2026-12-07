@@ -28,7 +28,7 @@ lists: [route-contracts=owner]
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
 | `home/set_workspace` | 前端（`services/home.ts`） | `home_set_workspace::Response` | 写操作；写入 home 自己的 `work.workdir` 与最近使用列表 |
 
-> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / `vdfs/<adr>` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
+> 运行期动态分发的地址（`local/<工具短名>` / `web/<工具短名>` / **资源地址本身** `vap://…` / 容器挂载名）没有可静态枚举的 `match` 分支，不在本表——各插件节有说明；动作闭集见 [RE-006 §2.2](006-当前事实表.md "RE-006-当前事实表")。
 
 ## 资源动作契约
 
@@ -55,8 +55,9 @@ lists: [route-contracts=owner]
 > `worker` 前缀可省略也可显式写出：`home/get_homedir` 与 `worker/home/get_homedir` 等价
 > （前者由 home 兜底转发给 worker）。
 >
-> **资源动作不走这条语法**：资源调用是 `vdfs/<adr>` + `metadata.action`——地址是完整
-> VAP 资源地址（`vap://agent/<名>`），动作标识不占路径段。配置就是资源树里的一个文档
+> **资源动作不走这条语法**：资源调用的 route 就是**地址本身**（`vap://agent/<名>/…`）+
+> `metadata.action`——地址直接是分发键（首段找子插件、剩余段是相对路径），动作标识不占
+> 路径段，也没有 `vdfs/` 这层入口前缀。配置就是资源树里的一个文档
 > （`<根>/<插件>/PLUGIN.yml`），不是路由；本文件的 `{plugin}/*` 只剩控制面静态路由。
 
 ### 配置管理（**没有配置路由**）

@@ -25,6 +25,7 @@ use symbio_plugin_api::{EVENT_BUS_KIND_SYSTEM, EVENT_BUS_KIND_VDFS};
 use crate::{HttpRequest, HttpResponse};
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
+
 use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
@@ -38,20 +39,29 @@ const IDEMPOTENCY_CAPACITY: usize = 4096;
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 200;
 const MAX_TRACE_ID_BYTES: usize = 200;
 
-/// 这条 route 会不会分发到 VDFS：首段 == VDFS 插件的挂载名。
+/// 这条 route 是不是**地址**：以方案根开头（含根自身与空串）。
 ///
-/// 只剩 `is_readonly_allowed` 一个读者——那条白名单是纯函数（拿不到装配表），且它的
-/// 语义是「放行」，必须 fail-closed 地确认 route 通向 VDFS，不能只看 action。这是
-/// 全仓最后一处「架构读插件名」，成因见 DE-061 的欠账记录。
-fn is_resource_route(path: &str) -> bool {
-    path.split('/').next() == Some(symbio_plugin_api::PLUGIN_ID_VDFS)
+/// 判据看的是地址语法，不是「首段叫什么」——任何节点都在同一棵树上，
+/// 服务端不需要认识某个具体节点的名字。空串 = 体系根（`vdfs.root` 的形态）。
+fn is_address_route(path: &str) -> bool {
+    if path.is_empty() {
+        return true;
+    }
+    let Some(root) = declared_addr_root() else {
+        return false;
+    };
+    vdfs_path_within(path, root)
 }
 
-/// `<入口段>/<地址>` 里的**地址**（只剥首段与一个分隔符，前导 `/` 与 `..` 留给校验拒绝）。
+/// 地址在根之下的**相对部分**（剥掉方案根与前导 `/`）。
 ///
-/// 剥的是「首段这个位置」，不是某个名字：入口段叫什么由调用方的 route 决定。
-fn resource_route_addr(path: &str) -> &str {
-    path.split_once('/').map_or("", |(_, rest)| rest)
+/// 判断「读到的是不是某插件的配置文件」时，盘符 / 尾点这类别名规则作用于
+/// 相对路径；完整地址的前两段是根，先剥掉再判。
+fn within_root(path: &str) -> &str {
+    match declared_addr_root().and_then(|root| path.strip_prefix(root)) {
+        Some(rest) => rest.trim_start_matches('/'),
+        None => path,
+    }
 }
 
 /// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
@@ -170,13 +180,12 @@ pub fn authorize_model_message_at(
     }
 
     // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
-    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。route 首段原样保留，回填时
-    // 拼回同一个首段——归一化只折叠地址，不改路线的宿主角。
+    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。地址就是 route，不需要
+    // 任何入口段前缀——容器按地址首段分发。
     let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str())
         || is_vdfs_watch_action(&action)
         || action == vdfs_write::Request::ACTION_KEY
         || action == vdfs_root::ACTION_KEY;
-    let route_entry = path.split('/').next().unwrap_or_default().to_string();
     // 读 / 写动作：地址域就是声明值（读一处、写一处，都在它之下）。
     let require_domain = || {
         declared_domain
@@ -188,22 +197,13 @@ pub fn authorize_model_message_at(
     let mut scopes: Vec<String> = Vec::new();
     if is_vdfs_call {
         match action.as_str() {
+            // 进入地址空间：不给地址，根由容器回答——没有域可校验。
             vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
-                let normalized = authorize_scoped_addr(
-                    resource_route_addr(&path),
-                    &require_domain()?,
-                    &message.payload,
-                )?;
-                path = format!("{route_entry}/{normalized}");
+                path = authorize_scoped_addr(&path, &require_domain()?, &message.payload)?;
             }
             vdfs_write::Request::ACTION_KEY => {
-                let normalized = authorize_inbox_addr(
-                    resource_route_addr(&path),
-                    &require_domain()?,
-                    &message.payload,
-                )?;
-                path = format!("{route_entry}/{normalized}");
+                path = authorize_inbox_addr(&path, &require_domain()?, &message.payload)?;
             }
             _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
         }
@@ -388,14 +388,14 @@ fn has_windows_path_alias(path: &str) -> bool {
 
 /// 只读模式放行的调用白名单。
 ///
-/// 只读是令牌泄露后的兜底，不是完整安全边界：只放行 VDFS 读操作（route 首段 `vdfs`，
-/// 动作见 [`MODEL_VDFS_READS`]），写操作与节点动作一律拒绝。
+/// 只读是令牌泄露后的兜底，不是完整安全边界：只放行**地址上的**读操作（route 是
+/// 完整地址，动作见 [`MODEL_VDFS_READS`]），写操作与节点动作一律拒绝。
 /// `vdfs.read` 落到任一插件配置文档时也要拒绝——配置可能含访问令牌等凭据。
 /// `event_bus/subscribe` 不在白名单内：它是覆盖全部在途内容的长连接广播，与「点名读一份」不同形。
 ///
 /// `metadata` 是调用信封的 metadata（动作标识在 `action` 键上，由本函数读取）。
 pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
-    if !is_resource_route(path) {
+    if !is_address_route(path) {
         return false;
     }
     let Some(action) = metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str) else {
@@ -404,7 +404,7 @@ pub fn is_readonly_allowed(path: &str, metadata: &Value) -> bool {
     if !MODEL_VDFS_READS.contains(&action) {
         return false;
     }
-    if action == vdfs_read::ACTION_KEY && reads_config_document(resource_route_addr(path)) {
+    if action == vdfs_read::ACTION_KEY && reads_config_document(within_root(path)) {
         return false;
     }
     true

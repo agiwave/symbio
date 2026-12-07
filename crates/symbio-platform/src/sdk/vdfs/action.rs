@@ -33,7 +33,7 @@ use crate::kernel::plugin::{
     IntoPayload, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload,
 };
-use crate::kernel::vdfs::{VdfsError, VdfsResult, VdfsValidationError};
+use crate::kernel::vdfs::{VdfsError, VdfsItem, VdfsResult, VdfsValidationError};
 
 /// 以「地址 + Action」发起一次子调用。
 ///
@@ -70,6 +70,31 @@ pub fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
 ///
 /// `Empty` 视为类型不匹配（调用方要了带形响应，对端答了空）——按域错误上报，
 /// 不静默成 `Default`。
+/// 取清单回包的**条目**——两种合法形状都接受。
+///
+/// - **入口信封**（`path` + `node` + `items`）：地址空间给的形状，容器统一回答
+///   （条目地址回填、机制动作注入、检索入口阈值都在那一层）；
+/// - **裸清单**（`Vec<VdfsItem>`）：属主直接应答自己那一层时给的形状。
+///
+/// 为什么容错：同一个动作在两个坐标系里被调用——按**地址**调用（过容器）拿到信封，
+/// 按**子树相对路径**调用自己的 provider 拿到裸清单。消费方要的是「有哪些条目」，
+/// 不该为了这一件事各写两份判别。本机制只认**形状**，不认识任何具体动作或能力。
+pub fn vdfs_list_items(p: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
+    // 先看形状再消费载荷（`get` 会取走它）：数组 = 裸清单，对象 = 入口信封。
+    match p.serialize() {
+        Ok(serde_json::Value::Array(_)) => payload_as::<Vec<VdfsItem>>(p),
+        Ok(serde_json::Value::Object(_)) => payload_as::<ListEnvelope>(p).map(|e| e.items),
+        _ => payload_as::<Vec<VdfsItem>>(p),
+    }
+}
+
+/// 入口信封的**形状**（只取本机制关心的字段；信封由容器的统一回答给出）。
+#[derive(serde::Deserialize, serde::Serialize, Clone)]
+struct ListEnvelope {
+    #[serde(default)]
+    items: Vec<VdfsItem>,
+}
+
 pub fn payload_as<T: DeserializeOwned + Serialize + Clone + Send + Sync + 'static>(
     p: PluginPayload,
 ) -> VdfsResult<T> {

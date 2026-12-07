@@ -515,17 +515,16 @@ async fn list_unknown_dir_is_not_found_with_hint() {
 }
 
 /// 路径穿越在访问层被拦截，根与 provider 永远拿到安全路径
-/// 非 vdfs 动作不归访问层解释：原样下发给地址的实现方。
+///
+/// 非 `vdfs.*` 的动作**不归访问层解释**，也不代发：地址即路由，容器按地址首段
+/// 把动作交给属主（旧行为是访问层替别人转发，现已删除）。
 #[tokio::test]
-async fn non_vdfs_action_is_forwarded_to_the_address_provider() {
+async fn non_vdfs_action_is_not_forwarded_by_the_access_layer() {
     let (fs, _) = fs_roots();
     let ctx = ctx_with("chat.send");
-    let resp = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap();
-    assert_eq!(
-        resp.get::<serde_json::Value>().unwrap()["ok"],
-        true,
-        "提供方应收到并回答 chat.send"
-    );
+    let err = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap_err();
+    assert!(matches!(err, PluginError::NotFound(_)));
+    assert!(err.to_string().contains("不转发动作"), "如实报出归属");
 }
 
 #[tokio::test]
@@ -813,7 +812,7 @@ async fn resolve_fs_carries_host_protected_roots_without_blocking_the_workspace(
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     ctx.set(WORKDIR, base.to_string_lossy().into_owned());
     ctx.set_raw(
-        super::HOST_VDFS_PROTECTED_ROOTS,
+        symbio_providers::disk::HOST_PROTECTED_ROOTS,
         Arc::new(vec![protected.to_string_lossy().into_owned()]),
     );
     ctx.set_payload(vdfs_read::ACTION_KEY).unwrap();

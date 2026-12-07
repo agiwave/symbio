@@ -1,4 +1,4 @@
-//! 物理文件层 —— VDFS 的「真实磁盘」那一半
+//! 物理文件层 —— 地址空间的「真实磁盘」那一半（本层：`symbio_providers`）
 //!
 //! ## 为什么在 vdfs 插件里
 //!
@@ -237,7 +237,7 @@ fn workdir(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<PathBuf> {
 /// `is_absolute()` 为假但有根，于是带着工作目录的盘符落到 `<盘符>:\docs`。
 /// 本层不自造第二条规则：**不要在 join 之前 `trim` 掉首部的 `/`**——那等于把绝对锚点
 /// 读成工作目录相对，凭空在 `{workdir}/docs` 造出一棵影子树。
-pub(crate) fn join_target(base: &Path, rel: &str) -> PathBuf {
+pub fn join_target(base: &Path, rel: &str) -> PathBuf {
     let p = Path::new(rel);
     if p.is_absolute() {
         p.to_path_buf()
@@ -583,6 +583,20 @@ async fn nearest_existing_ancestor(target: &Path) -> VdfsResult<PathBuf> {
 /// 被统一门面按地址分流调用；组合操作（edit / search / tree）在访问层组合，
 /// 不区分虚拟与物理。它**不参与 `vap://` 的目录合成**，`label` / `order` /
 /// 根节点的 `new_type` 这些「被合成进资源树时才有人读」的声明在这里没有意义。
+/// 宿主声明的受保护存储根（读 `ctx` 的原始槽位，不经类型化键）。
+///
+/// 谁进地址空间谁就要守这道闸：容器的磁盘那一半与工具链的 [`PhysicalFs`] 都从
+/// 这里取，避免「一个入口守、另一个入口不守」。
+pub fn protected_roots(ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<PathBuf> {
+    ctx.get_raw(HOST_PROTECTED_ROOTS)
+        .and_then(|value| value.downcast::<Vec<String>>().ok())
+        .map(|roots| roots.iter().map(PathBuf::from).collect())
+        .unwrap_or_default()
+}
+
+/// 宿主写入受保护根所用的原始槽位名（与装配侧同一串）。
+pub const HOST_PROTECTED_ROOTS: &str = "vdfs_protected_roots";
+
 pub struct PhysicalFs {
     policy: FsPolicy,
 }
@@ -1033,5 +1047,5 @@ impl PhysicalFs {
 }
 
 #[cfg(test)]
-#[path = "physical.test.rs"]
+#[path = "disk.test.rs"]
 mod tests;

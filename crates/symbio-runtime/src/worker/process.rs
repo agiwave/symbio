@@ -572,15 +572,10 @@ async fn worker_events(
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     symbio_providers::attach_agent_identity(ctx.as_ref(), agent_addr);
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);
-    // 订阅会话子树：动作是 key-only 标记，地址在 route 上（`vdfs/<地址>`）。
-    action_call(
-        root,
-        &format!("vdfs/{agent_addr}"),
-        vdfs_watch::ACTION_KEY,
-        &ctx,
-    )
-    .await
-    .map_err(|error| format!("订阅会话变更失败: {error}"))?;
+    // 订阅会话子树：动作是 key-only 标记，地址本身就是 route。
+    action_call(root, agent_addr, vdfs_watch::ACTION_KEY, &ctx)
+        .await
+        .map_err(|error| format!("订阅会话变更失败: {error}"))?;
 
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);

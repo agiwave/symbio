@@ -43,8 +43,8 @@ DEBUG trace_id=abc123 path=home/get_homedir Routing finished
 （`services/readback.ts` 的 `READBACK_REASON`），由前端**必填**给出：
 
 ```
-INFO trace_id=abc123 origin=missing-baseline path=vdfs/<地址> Start routing
-INFO trace_id=abc123 origin=vdfs-browser path=vdfs/<地址> Start routing
+INFO trace_id=abc123 origin=missing-baseline path=vap://agent/<地址> Start routing
+INFO trace_id=abc123 origin=vdfs-browser path=vap://agent/<地址> Start routing
 ```
 
 | `origin` | 含义 | 正常频次 |

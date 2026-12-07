@@ -58,11 +58,11 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     return response.body?.data;
   };
   const action = async (path, key, payload = {}) => dataOf(
-    await invoke(path ? `vdfs/${path}` : 'vdfs', payload, { action: key }), `${key} ${path}`,
+    await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
 
   try {
-    await waitFor(async () => (await invoke('vdfs', {}, { action: 'vdfs.root' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.root' })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
     const root = trimAddr((await action('', 'vdfs.root')).path);
@@ -79,7 +79,7 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
 
     // 成功 chat_send 后本轮即收口，不再有下一次模型请求；直接重放同一发送，
     // 验证调用方会收到显式校验错误（同批第二个工具调用也走同一规则）。
-    const duplicate = await invoke(`vdfs/${room}`, { text: '同一句回复', principal_adr: ASSISTANT }, { action: 'chat.send' });
+    const duplicate = await invoke(room, { text: '同一句回复', principal_adr: ASSISTANT }, { action: 'chat.send' });
     assertEq(duplicate.status, 400, `重复发送应被拒绝：${JSON.stringify(duplicate.body)}`);
     assert(JSON.stringify(duplicate.body).includes('重复'), '错误应明确说明重复');
 

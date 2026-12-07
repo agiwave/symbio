@@ -885,9 +885,12 @@ async fn start_subagent(
         return Err("子会话启动只允许 vdfs.write 或 agent.* 动作".to_string());
     }
     // 启动地址与消息声明都必须落在子会话地址域内——纯地址前缀比对。
-    let normalize = |addr: &str| symbio_platform::kernel::vdfs::vdfs_normalize_path(addr);
-    let child_scope = normalize(child_agent_addr);
-    if !addr_within(&normalize(resource_route_addr(route)), &child_scope) {
+    //
+    // route 上就是**地址本身**（入口段已废除，地址随 route 走），三方（route、
+    // 消息声明、子会话地址）可能有带根 / 不带根两种写法，比对前统一成规范形。
+    let canonical = |addr: &str| canonical_target(addr);
+    let child_scope = canonical(child_agent_addr);
+    if !addr_within(&canonical(route), &child_scope) {
         return Err("子会话启动地址的会话归属不一致".to_string());
     }
     let declared = message
@@ -895,7 +898,7 @@ async fn start_subagent(
         .get(symbio_platform::sdk::agent::AGENT_ADR_FIELD)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if declared.trim().is_empty() || normalize(declared) != child_scope {
+    if declared.trim().is_empty() || canonical(declared) != child_scope {
         return Err("子会话启动消息的会话归属不一致".to_string());
     }
 
@@ -952,7 +955,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
     );
     let message = PluginMessageWire {
         metadata: json!({
-            "path": format!("vdfs/{child_agent_addr}"),
+            "path": child_agent_addr,
             "action": "agent.abort",
             "agent_adr": child_agent_addr,
         }),

@@ -3,12 +3,12 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_root;
+
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
@@ -78,7 +78,6 @@ struct Membership {
 
 pub struct ProfilePlugin {
     dir: PluginDir,
-    router: Option<Weak<dyn Plugin>>,
     mutation: Mutex<()>,
 }
 
@@ -87,7 +86,6 @@ impl ProfilePlugin {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID);
         let plugin = Self {
             dir,
-            router: ctx.parent(),
             mutation: Mutex::new(()),
         };
         if let Err(error) = plugin.ensure_default_sync() {
@@ -144,22 +142,23 @@ impl ProfilePlugin {
 
     async fn participant(
         &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
+        _ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> Result<Participant, PluginError> {
         let profile = self.load().await.map_err(PluginError::InternalError)?;
-        let root = self.root_addr(ctx).await?;
+        let root = root_addr();
         Ok(Participant {
             principal: Principal {
                 principal_adr: symbio_plugin_api::PRINCIPAL_USER.to_string(),
                 title: profile.name,
-                avatar_ref: (!profile.avatar_ext.trim().is_empty())
-                    .then(|| format!("{root}/{PLUGIN_ID}/me/avatar")),
+                avatar_ref: (!profile.avatar_ext.trim().is_empty()).then(|| {
+                    symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID}/me/avatar"))
+                }),
             },
             source_plugin: PLUGIN_ID.to_string(),
             description: profile.bio,
             // 资料条目本身就是表单资源：`me` 即详情地址（`me/profile.json` 仍可读，
             // 但那是兼容形态，UI 打开父目录 + 选中 `me` 才落在表单上）。
-            detail_ref: format!("{root}/{PLUGIN_ID}/me"),
+            detail_ref: symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID}/me")),
             membership: Membership {
                 auto_join: true,
                 required: true,
@@ -214,30 +213,13 @@ impl ProfilePlugin {
         vdfs_notify_change(PLUGIN_ID, "me/avatar");
         Ok(())
     }
+}
 
-    async fn root_addr(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Result<String, PluginError> {
-        let router = self
-            .router
-            .as_ref()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| PluginError::InternalError("缺少父容器路由".into()))?;
-        let call = ctx.fork();
-        let _ = call.set_payload(vdfs_root::ACTION_KEY);
-        // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`）：route 路径取插件目录名常量，
-        // 改名会编译失败，不在调用点手写字符串。
-        let response = router
-            .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
-            .await?;
-        let value = response
-            .get::<vdfs_list::Response>()
-            .map_err(PluginError::InternalError)?;
-        // 归一化保留方案根（`<scheme>://` 的 `//` 不是尾斜杠），其余尾斜杠折掉。
-        let path = symbio_plugin_api::vdfs_normalize_path(&value.path);
-        if path.is_empty() {
-            return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
-        }
-        Ok(path)
-    }
+/// 体系根地址：静态声明的 `AddrRootDecl`，装配前即可读，不需要问任何插件。
+fn root_addr() -> String {
+    symbio_plugin_api::declared_addr_root()
+        .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+        .to_string()
 }
 
 impl ProfilePlugin {

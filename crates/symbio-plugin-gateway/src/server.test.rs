@@ -3,6 +3,10 @@
 use super::*;
 
 use serde_json::json;
+// 单测部署的根声明：只读白名单按「route 是不是地址」判，判据读的就是它
+// （生产由装配在启动前经 `AddrRootDecl` 静态声明）。
+// 根声明用协议常量，不写字面量（方案根归平台 kernel，见 S-010）
+symbio_plugin_api::inventory::submit! { symbio_plugin_api::AddrRootDecl(symbio_plugin_api::VAP_SCHEME) }
 use std::collections::HashMap;
 use std::time::Duration;
 use symbio_plugin_api::{
@@ -130,20 +134,20 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert!(router.calls.lock().await.is_empty());
     assert!(ingress
         .invoke(
-            message("vdfs/root", symbio_plugin_api::vdfs_root::ACTION_KEY),
+            message("", symbio_plugin_api::vdfs_root::ACTION_KEY),
             CancellationToken::new()
         )
         .await
         .is_ok());
     let calls = router.calls.lock().await;
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "vdfs/root");
+    assert_eq!(calls[0].0, "", "空 route = 体系根");
     assert_eq!(calls[0].1, Some(VdfsCaller::Model));
     drop(calls);
     assert!(ingress
         .invoke_trusted(
             message(
-                "vdfs/list",
+                &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent"),
                 symbio_plugin_api::vdfs_list::Request::ACTION_KEY
             ),
             CancellationToken::new()

@@ -1,33 +1,26 @@
-//! VDFS 插件 —— 虚拟文件系统的**访问层**（协议入口 + LLM 工具）
+//! VDFS 插件 —— **LLM 的地址工具包**
 //!
-//! ## 职责
+//! ## 职责只有一条
 //!
-//! 1. **HTTP/前端入口**：`vdfs/<资源地址>` + `metadata.action` → 解析虚拟根 → `actions::handle`
-//! 2. **工具供给**：`traverse` 中构造 `tools::ToolFs`（持有本次广播的能力管理器）
-//!    并注册 `vdfs_*` 工具（LLM 链路）
+//! `traverse` 中构造 `tools::ToolFs`（持有本次广播的能力管理器）并注册
+//! `vdfs_*` 工具：LLM 用它们读、写、列、搜、订阅地址树上的节点。
 //!
-//! 两条链路消费**同一批**注册的挂载 provider，因此不存在「前端支持而 LLM 不支持」
-//! 的资源；差异只在呈现——前端拿域响应原样渲染，工具在 `execute` 内封装。
+//! ## 它**不是**路由层
 //!
-//! 变更投递不经本插件：provider 的回调由访问层接到事件总线
-//! （`actions::event_bus_sink`），少一跳、少一个长驻任务。
+//! 整棵地址树归容器（`CompositeVdfs` + 实例表）：`vap://agent/s1` 由容器按地址
+//! 首段直接交给 `agent` 节点，**中间没有转发层**。本插件因此：
 //!
-//! 本插件**不含任何资源语义**，也**不持有拓扑**：不认识会话 / 模型 / 设置，
-//! 不认识挂载点，只认识「根 provider + 全路径」——虚拟根归组合容器所有。
+//! - 不参与 `route` 分发（没有 `vdfs/<地址>` 这条入口段）；
+//! - 不回答根（`vdfs.root` 是容器在体系根上的动作）；
+//! - 不替别的插件代发动作（旧行为 `Some(_) => fs.call` 已删除）。
 //!
-//! ## 但**根叫什么**归本插件
+//! 工具执行时也是一条直路：`ToolFs` → `capability_vdfs_root` → 容器 → 属主，
+//! 与本插件的 `route` 无关。
 //!
-//! 「拓扑归容器、命名归本插件」是一件事的两半：
+//! ## 根名是**协议常量**，不是插件名
 //!
-//! - **根之下有什么** = 容器的注册（根行 `CapabilityRow::mount_root` /
-//!   挂载行 `CapabilityRow::mount`，均经 `Registry::put`）；
-//! - **根挂在哪个地址上** = 本插件的挂载规则（[`VAP_ADDR_ROOT`]），经
-//!   [`symbio_plugin_api::AddrRootDecl`] **静态声明**——随二进制生效，早于任何插件实例构造，
-//!   容器转发请求时据此改写子上下文的当前父地址（`symbio_platform::sdk::vdfs::address`）。
-//!
-//! 因此「根改叫什么」只需改 [`VAP_ADDR_ROOT`] 一行：其它插件的绝对地址一律
-//! 从**上下文里的当前父地址 + 相对地址**拼出（容器在转发点改写），前端用
-//! `vdfs/root` 拿到的**地址数据**，两边都不持有名字。
+//! [`VAP_ADDR_ROOT`] = `VAP_SCHEME`（`vap://`），由平台层静态声明；本插件只是
+//! 最早的消费者之一。任何插件拼地址一律 `join_addr(根, 相对路径)`。
 
 use super::{actions, fs::normalize_addr, fs::VAP_ADDR_ROOT, tools, tools::ToolFs};
 use crate::PLUGIN_ID_VDFS;

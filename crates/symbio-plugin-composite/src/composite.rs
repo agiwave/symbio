@@ -138,9 +138,9 @@ impl Plugin for Composite {
         let path = symbio_plugin_api::strip_vap_scheme(&path);
 
         // 统一入口：带动作标识的调用交组合视图的动作表按标识分派（`path` 是地址参数）——
-        // 根地址面的资源动作（`vdfs.*`）与插件注册表动词（`plugin.list` /
-        // `plugin.enable` / `plugin.disable`，一动作一模块住在契约层）都在那里：
-        // 根语义、子挂载转发、单段卸载拦截见 `vdfs.rs::CompositeVdfs::handle`。
+        // 根语义、子挂载转发、单段卸载拦截、**磁盘兜底**（实例表未命中的地址落物理层）
+        // 都在 `vdfs.rs::CompositeVdfs`：磁盘那一半必须排在卸载拦截之后，停用插件的
+        // 单段删除才不会被当成物理路径。
         // 注册表动词若不经此入口，就会被下面的「转发给子插件」当成插件名，报未知路由。
         if ctx.payload_key().is_some() {
             return self.vdfs.handle(path, &ctx).await;

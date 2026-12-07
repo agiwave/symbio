@@ -56,7 +56,7 @@ impl PrincipalKind {
 /// 三个字段都是**协议字段**（进 wire）：`kind` 是族、`principal_adr` 是完整可路由地址、
 /// `title` 是显示名。序列化形态：
 /// ```json
-/// "principal": { "kind": "tool", "principal_adr": crate::vap_addr!("vdfs/write"), "title": "VDFS 写文件" }
+/// "principal": { "kind": "tool", "principal_adr": crate::vap_addr!("agent/main"), "title": "文件读取" }
 /// ```
 /// `title` 缺省不出现（`skip_serializing_if = "Option::is_none"`）；`kind` 与
 /// `principal_adr` 都在编译期保证有值（地址是非空 `String`，`kind` 是枚举）。

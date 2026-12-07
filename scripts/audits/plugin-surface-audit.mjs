@@ -250,7 +250,16 @@ export const WHITELIST_BASELINE = 0
 // 不是放宽，账本只许降，基线跟着实测走。
 // 112 → 110：VAP 方案词根的门面转出收口到 kernel 直转，`strip_vap_scheme` /
 // `VAP_SCHEME` 不再经 sdk 别名进 plugin-api。名字与消费方未变，换的是转出 owner。
-export const SDK_BASELINE = 110
+// 110 → 112（地址树归容器）：两条 sdk 转出，均过 §5.1 准入——
+// · `declared_addr_root`：「体系根地址」的静态声明读取口。地址即路由后，任何
+//   想在树内寻址的消费方都要问根，而根名是装配前登记的协议常量（`AddrRootDecl`），
+//   不该认识任何插件。消费方：agent / profile / telegram / runtime / http /
+//   composite / cli——同一事实七处取，不提能力名。
+// · `vdfs_list_items`：`vdfs.list` 回包的**双形状容错解析**（入口信封 / 裸清单）。
+//   容器在出口统一回信封、属主直答裸清单，消费方要的是「有哪些条目」，不该为
+//   这件事各写一份形状判别。消费方：agent / chat / local(×2) / skill / tool /
+//   heartbeat / vdfs(×2)，不提能力名。
+export const SDK_BASELINE = 112
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，

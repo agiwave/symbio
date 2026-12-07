@@ -80,7 +80,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     },
     /** VDFS「地址 + 动作」信封：地址进 route 路径（空 = 裸 `vdfs`），动作进 metadata.action */
     async actionInvoke(addr, action, body = {}, metadata = {}) {
-      return this.invoke(addr ? `vdfs/${addr}` : 'vdfs', body, { action, ...metadata });
+      return this.invoke(addr || '', body, { action, ...metadata });
     },
     stop() { child.kill(); },
   };

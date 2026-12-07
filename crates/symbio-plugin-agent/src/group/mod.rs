@@ -418,10 +418,9 @@ pub(crate) struct GroupRuntime {
 /// 它们由父 Agent 通过 `agent_run` 委托。
 pub(crate) async fn participants(
     plugin: &AgentPlugin,
-    ctx: &Arc<dyn PluginInvokeRequest>,
+    _ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> Result<Vec<Value>, PluginError> {
-    let router = plugin.group_router()?;
-    let root = root_addr(&router, ctx).await?;
+    let root = root_addr();
     let store = plugin.convergence.get_store().await?;
     let agents = store.list_agents_window(None, None).await?;
     let mut out = Vec::new();
@@ -441,7 +440,7 @@ pub(crate) async fn participants(
             },
             "source_plugin": PLUGIN_ID_AGENT,
             "description": agent.description,
-            "detail_ref": format!("{root}/{PLUGIN_ID_AGENT}/{}", agent.id),
+            "detail_ref": symbio_plugin_api::join_addr(&root, &format!("{PLUGIN_ID_AGENT}/{}", agent.id)),
             "membership": {
                 "auto_join": false,
                 "required": false,
@@ -455,11 +454,11 @@ pub(crate) async fn participants(
 /// 经父容器发起一次 vdfs 动作调用并把回包折成契约类型（群聊侧的统一调用形）。
 ///
 /// 房间、水位与进度文件都在**别的插件的目录**里，本插件没有直写权——跨插件
-/// 只走 route（与轮次 / 工具同一条路）。`addr` 是树内相对地址（[`root_addr`]
-/// 给出根，再拼房间路径），`payload` 是动作契约。
+/// 只走 route（与轮次 / 工具同一条路）。`addr` 是**资源地址**（[`root_addr`]
+/// 给出根，再拼房间路径），动作契约随 `payload` 走。
 ///
-/// 根地址是**绝对地址**（含根名），父容器不认识它——统一信封要求 route 路径为
-/// `vdfs/<资源地址>`，由 vdfs 访问层按根名分流到虚拟层。
+/// 地址本身就是分发键：容器按地址首段找属主插件，「地址 + 动作」是唯一的
+/// 跨插件调用形，没有中间层。
 pub(crate) async fn call_vdfs<T>(
     router: &Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -469,7 +468,7 @@ pub(crate) async fn call_vdfs<T>(
 where
     T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
 {
-    let resp = action_call(router, &format!("vdfs/{addr}"), payload, ctx)
+    let resp = action_call(router, addr, payload, ctx)
         .await
         .map_err(|e| format!("vdfs {addr} 调用失败：{e}"))?;
     payload_as::<T>(resp).map_err(|e| format!("vdfs {addr} 响应解析失败：{e}"))

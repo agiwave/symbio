@@ -104,12 +104,12 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     return response.body?.data;
   };
   const action = async (path, key, payload = {}) => dataOf(
-    await invoke(path ? `vdfs/${path}` : 'vdfs', payload, { action: key }), `${key} ${path}`,
+    await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
   const snapshot = (room) => action(room, 'chat.snapshot');
 
   try {
-    await waitFor(async () => (await invoke('vdfs', {}, { action: 'vdfs.root' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.root' })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
     const root = trimAddr((await action('', 'vdfs.root')).path);

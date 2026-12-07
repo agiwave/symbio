@@ -81,9 +81,9 @@ const NAME: &str = "agent_run";
 /// 子会话元数据键：父会话完整地址（agent 存储在本域内换算归档键）
 const KEY_PARENT_AGENT_ADR: &str = "parent_agent_adr";
 use crate::plugin::actions;
-use symbio_plugin_api::vdfs_list;
+
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_root;
+
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
@@ -514,7 +514,7 @@ impl AgentRunCapability {
         // 订阅的摘除不再手写配对调用：收件端（`bus_rx`）随本函数返回而 drop，
         // 投递端 `tx.closed()` 感知后由插件的清理任务反注册（错误路径同样覆盖）。
         let bus_rx = subscribe_bus_frames(&parent, &ctx).await?;
-        let agent_addr = agent_vdfs_addr(&parent, &ctx, &child_agent_id).await?;
+        let agent_addr = agent_vdfs_addr(&child_agent_id);
         vdfs_watch(&parent, &ctx, &agent_addr, true).await;
 
         // ── 发起这一轮：发消息 = 写收件箱；恢复 = 对目标消息做动作 ──
@@ -535,11 +535,11 @@ impl AgentRunCapability {
         let rel = format!("{PLUGIN_ID_AGENT}/{child_agent_id}");
         let started: Result<(), PluginError> = if let Some(executor) = subagent_executor {
             let message = if let Some(m) = &first_message {
-                // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷
+                // 信封 = route 路径（资源地址）+ 动作标记 + 契约载荷
                 // （写体嵌套在 `content` 里，与前端 / e2e 同一形状）。
                 let mut metadata = worker_request_metadata(
                     &ctx,
-                    &format!("vdfs/{agent_addr}/{SEG_INBOX}"),
+                    &format!("{agent_addr}/{SEG_INBOX}"),
                     &child_agent_id,
                     &effective_workdir,
                 );
@@ -554,7 +554,7 @@ impl AgentRunCapability {
             } else if let Some(r) = &resume_req {
                 let mut metadata = worker_request_metadata(
                     &ctx,
-                    &format!("vdfs/{agent_addr}/{SEG_MESSAGES}/{}", r.target_id),
+                    &format!("{agent_addr}/{SEG_MESSAGES}/{}", r.target_id),
                     &child_agent_id,
                     &effective_workdir,
                 );
@@ -1445,37 +1445,15 @@ async fn read_text(
     payload_as::<VdfsContent>(resp).ok()?.text
 }
 
-/// 子会话在 VDFS 上的**展示地址**（`<根>/agent/<aid>`）。
+/// 子智能体在地址树上的**完整地址**（`<根>/agent/<aid>`）。
 ///
-/// 两个段各有归属，都不许在这里写死：
-/// - **根名**归 vdfs 插件（仓级守卫 S-010 禁止它出现在别处），经 `vdfs/root`
-///   取回后当**运行期数据**持有（前端 `schemas/adrRoot` 同款做法）；
-/// - **挂载段**是容器的分发键——目录名 = 实例名，故取 `PLUGIN_ID_AGENT`。
-async fn agent_vdfs_addr(
-    parent: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_id: &str,
-) -> Result<String, PluginError> {
-    let c = ctx.fork();
-    c.set_payload(vdfs_root::ACTION_KEY)?;
-    let resp = parent
-        .clone()
-        .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), c)
-        .await
-        .map_err(|e| PluginError::InternalError(format!("vdfs/root 失败: {e}")))?;
-    let v: vdfs_list::Response = resp
-        .get::<vdfs_list::Response>()
-        .map_err(|e| PluginError::InternalError(format!("vdfs/root 载荷解析失败: {e}")))?;
-    if v.path.trim().is_empty() {
-        return Err(PluginError::InternalError(format!(
-            "vdfs/root 未返回根地址，无法订阅子会话变更: {}",
-            v.path
-        )));
-    }
-    Ok(symbio_plugin_api::join_addr(
-        &v.path,
+/// 根名是**静态声明**（`AddrRootDecl`，装配前就登记好了），不需要问任何插件；
+/// 挂载段是容器的分发键——目录名 = 实例名，故取 `PLUGIN_ID_AGENT`。
+fn agent_vdfs_addr(agent_id: &str) -> String {
+    symbio_plugin_api::join_addr(
+        symbio_plugin_api::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME),
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
-    ))
+    )
 }
 
 /// 登记 / 摘除一条 VDFS 订阅（与 `vdfs/watch` 的引用计数严格配对）。
@@ -1493,18 +1471,21 @@ async fn vdfs_watch(
     subscribe: bool,
 ) {
     let c = ctx.fork();
-    // 地址在 route 的 path 上（`vdfs/<addr>` = 访问层）；动作只写标记桶。
+    // 地址在 route 的 path 上；动作只写标记桶。
     let _ = c.set_payload(if subscribe {
         vdfs_watch::ACTION_KEY
     } else {
         vdfs_unwatch::ACTION_KEY
     });
-    let target = format!("vdfs/{addr}");
-    if let Err(e) = parent.clone().route(target, c).await {
+    if let Err(e) = parent.clone().route(addr.to_string(), c).await {
         symbio_plugin_api::plugin_warn!(
             "agent",
-            "agent_run: vdfs/{} 登记失败（{}）: {}",
-            if subscribe { "watch" } else { "unwatch" },
+            "agent_run: {} 登记失败（{}）: {}",
+            if subscribe {
+                vdfs_watch::ACTION_KEY
+            } else {
+                vdfs_unwatch::ACTION_KEY
+            },
             addr,
             e
         );

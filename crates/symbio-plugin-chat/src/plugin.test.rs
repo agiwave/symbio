@@ -3,7 +3,7 @@
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use symbio_plugin_api::{IntoPayload, PluginSimpleRequest};
+use symbio_plugin_api::{payload_as, IntoPayload, PluginSimpleRequest};
 use tokio::sync::Notify;
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);

@@ -8,6 +8,14 @@ use symbio as _;
 
 use super::*;
 
+/// `vdfs.list` 的回答是**入口信封**（path + node + items）：容器就是访问层，
+/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `items`。
+fn items_of(resp: PluginPayload) -> Vec<VdfsItem> {
+    payload_as::<vdfs_list::Response>(resp)
+        .expect("list 应答是入口信封")
+        .items
+}
+
 use indexmap::IndexMap;
 use std::sync::{Mutex, RwLock};
 use symbio_plugin_api::PluginSimpleRequest;
@@ -392,7 +400,7 @@ async fn resource_tree_membership_is_derived_from_providers() {
         .route("silent".to_string(), ctx)
         .await
         .expect("silent 那一格可寻址");
-    let items = payload_as::<Vec<VdfsItem>>(resp).expect("应答来自它自己的视图");
+    let items = items_of(resp);
     assert!(items.is_empty());
 }
 
@@ -574,7 +582,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
         })
         .await
         .expect("新建会话照常");
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         composite
             .clone()
             .route("agent".to_string(), {
@@ -584,8 +592,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
             })
             .await
             .expect("清单照常"),
-    )
-    .expect("vdfs/list 回清单");
+    );
     assert!(
         items.iter().any(|i| i.node.name == "guard-1"),
         "新建的会话在清单里"

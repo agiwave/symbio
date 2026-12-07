@@ -27,6 +27,14 @@ use symbio as _;
 
 use super::*;
 
+/// `vdfs.list` 的回答是**入口信封**（path + node + items）：容器就是访问层，
+/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `items`。
+fn items_of(resp: PluginPayload) -> Vec<VdfsItem> {
+    payload_as::<vdfs_list::Response>(resp)
+        .expect("list 应答是入口信封")
+        .items
+}
+
 use indexmap::IndexMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -303,12 +311,11 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
         },
     ]);
 
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(items.len(), 2);
     assert_eq!(
         items
@@ -318,9 +325,11 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
         vec!["beta", "alpha"],
         "目录名来自子插件自己的注册；顺序按 meta.order"
     );
-    // 本层**不填条目地址**（容器不知道自己被挂在哪里）——地址由访问层按
-    // 请求地址回填，见 `crates/symbio-plugin-vdfs/src/actions.rs::fill_paths`
-    assert!(items[0].path.is_empty(), "条目地址留给分发层");
+    // 容器**就是**访问层：条目地址按请求地址回填（`<请求地址>/<name>`）
+    assert!(
+        items[0].path.ends_with(&items[0].node.name) && !items[0].path.is_empty(),
+        "条目地址由容器按请求地址回填"
+    );
     assert_eq!(items[0].node.title, "乙");
     assert_eq!(items[0].node.kind, VDFS_KIND_DIR);
 
@@ -357,12 +366,11 @@ async fn mount_nodes_only_emit_normalized_meta_icons() {
     );
     let vdfs = container_map(map);
 
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     let safe = items.iter().find(|it| it.node.name == "safe").unwrap();
     assert_eq!(
         safe.node
@@ -396,12 +404,11 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
     ]);
 
     // 列表里只有未隐藏的那个
-    let root = payload_as::<Vec<VdfsItem>>(
+    let root = items_of(
         dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(
         root.iter()
             .map(|it| it.node.name.as_str())
@@ -410,7 +417,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
     );
 
     // 发现用（按 kind 认段名）带开关：隐藏节点回到清单里——导航看不见的，发现看得见
-    let named = payload_as::<Vec<VdfsItem>>(
+    let named = items_of(
         dispatch(
             &vdfs,
             "",
@@ -421,8 +428,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
         )
         .await
         .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(
         named
             .iter()
@@ -443,14 +449,16 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
     assert!(n.hidden, "stat 不该替消费者隐瞒属性");
 
     // 子树内容也照常可读
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "masked", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(items[0].node.name, "a.txt");
-    assert!(items[0].path.is_empty(), "条目地址留给分发层");
+    assert!(
+        items[0].path.ends_with("a.txt") && !items[0].path.is_empty(),
+        "条目地址由容器按请求地址回填"
+    );
 }
 
 /// 隐藏属性是机制级的：子插件交回来的 `list` 里标了 `hidden` 的条目同样不出现
@@ -490,12 +498,11 @@ async fn hidden_children_from_any_provider_are_filtered() {
     }
 
     let vdfs = container_of("mixed", Arc::new(MixedPlugin));
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "mixed", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(
         items
             .iter()
@@ -565,12 +572,11 @@ async fn distinct_mount_names_each_get_a_dir() {
     assert_eq!(dirs[1].0, "plugin_a");
     assert_eq!(dirs[1].1.meta().name, "甲");
 
-    let root = payload_as::<Vec<VdfsItem>>(
+    let root = items_of(
         dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(root.len(), 2);
 }
 
@@ -585,15 +591,17 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
         hidden: false,
     }]);
 
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "alpha", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].node.name, "a.txt", "provider 交回的是相对形态");
-    assert!(items[0].path.is_empty(), "条目地址留给分发层");
+    assert!(
+        items[0].path.ends_with("a.txt") && !items[0].path.is_empty(),
+        "相对名由容器补成完整地址"
+    );
 
     let c = payload_as::<VdfsContent>(
         dispatch(&vdfs, "alpha/a.txt", &ctx_with(vdfs_read::ACTION_KEY))
@@ -612,12 +620,11 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
 #[tokio::test]
 async fn empty_container_is_an_empty_vfs() {
     let vdfs = container(Vec::new());
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert!(items.is_empty());
     let n = payload_as::<VdfsNode>(
         dispatch(&vdfs, "", &ctx_with(vdfs_stat::ACTION_KEY))
@@ -1177,28 +1184,26 @@ impl Plugin for BlankPather {
 }
 
 #[tokio::test]
-async fn container_leaves_item_addresses_untouched() {
-    // ① 未填 → 容器也不填（留给访问层按请求地址回填）
+async fn container_fills_item_addresses_from_provider_or_request() {
+    // ① 未填 → 容器按请求地址回填（`<请求地址>/<name>`）
     let vdfs = container_of("outer", Arc::new(BlankPather));
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert!(
-        items.iter().all(|it| it.path.is_empty()),
-        "本层不填条目地址：交给访问层"
+        items.iter().all(|it| !it.path.is_empty()),
+        "容器按请求地址回填条目地址"
     );
 
     // ② 自己填过 → 原样透出（「地址推不出来」的条目，只有拥有者知道）
     let vdfs = container_of("outer", Arc::new(ExplicitPather));
-    let items = payload_as::<Vec<VdfsItem>>(
+    let items = items_of(
         dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(
         items.iter().map(|it| it.path.as_str()).collect::<Vec<_>>(),
         vec!["elsewhere/inner"],

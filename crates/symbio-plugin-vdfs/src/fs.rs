@@ -65,7 +65,7 @@ use symbio_plugin_api::vdfs_normalize_path;
 use symbio_plugin_api::vdfs_path_within;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
-    payload_as, respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
+    respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsError,
     VdfsItem, VdfsNode, VdfsResult, VDFS_PARENT_ADDR, VDFS_SINK,
 };
@@ -238,7 +238,7 @@ impl UnifiedFs {
         match action.as_str() {
             // list 结果的**条目地址**翻回展示口径（只翻已填的，见 `retag`）
             vdfs_list::Request::ACTION_KEY => {
-                let mut items = payload_as::<Vec<VdfsItem>>(
+                let mut items = symbio_plugin_api::vdfs_list_items(
                     root.route(addr.to_string(), root_ctx.clone()).await?,
                 )?;
                 self.retag(&mut items);

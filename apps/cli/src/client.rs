@@ -229,27 +229,16 @@ impl SymbioClient {
             metrics,
             options_dirty: false,
         };
-        client.root_addr = client.fetch_root_addr().await?;
+        client.root_addr = client.fetch_root_addr();
         client.ensure_agent().await?;
         Ok(client)
     }
 
-    /// 取 VDFS 根地址（`vdfs/root` 是唯一「不给地址」的入口）。
-    async fn fetch_root_addr(&self) -> Result<String, String> {
-        let resp = self
-            .route(
-                symbio_plugin_api::PLUGIN_ID_VDFS,
-                symbio_plugin_api::vdfs_root::ACTION_KEY,
-                json!({}),
-                None,
-                None,
-            )
-            .await?;
-        resp.get("path")
-            .and_then(Value::as_str)
-            .filter(|p| !p.is_empty())
-            .map(str::to_string)
-            .ok_or_else(|| format!("vdfs.root 未返回根地址：{resp}"))
+    /// 取地址根：静态声明（`AddrRootDecl`），装配前即可读，不需要问后端。
+    fn fetch_root_addr(&self) -> String {
+        symbio_plugin_api::declared_addr_root()
+            .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+            .to_string()
     }
 
     /// 路由一次调用。`payload` 走进程内强类型通道（零拷贝），
@@ -317,7 +306,7 @@ impl SymbioClient {
     async fn discover_agent_mount_adr(&self) -> Result<String, String> {
         let resp = self
             .route(
-                &format!("vdfs/{}", self.root_addr),
+                &self.root_addr,
                 symbio_plugin_api::vdfs_list::ACTION_KEY,
                 json!({}),
                 None,
@@ -365,7 +354,7 @@ impl SymbioClient {
         };
         let resp = self
             .route(
-                &format!("vdfs/{addr}"),
+                &addr,
                 symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
                 json!({
                     "content": {
@@ -477,7 +466,7 @@ impl SymbioClient {
 
         let resp = self
             .route(
-                &format!("vdfs/{}", self.agent_adr),
+                &self.agent_adr,
                 crate::protocol::AGENT_SEND,
                 json!({ "text": text }),
                 Some(&self.agent_adr),
@@ -681,11 +670,11 @@ impl SymbioClient {
         serde_json::from_value::<ChatNode>(change.data.clone()?).ok()
     }
 
-    /// 回读一个节点的当前视图（`vdfs.stat`：route = `vdfs/<地址>`，key-only 动作）。
+    /// 回读一个节点的当前视图（`vdfs.stat`：route = 地址，key-only 动作）。
     async fn stat_node(&self, addr: &str) -> Option<VdfsNode> {
         let resp = self
             .route(
-                &format!("vdfs/{addr}"),
+                addr,
                 symbio_plugin_api::vdfs_stat::ACTION_KEY,
                 json!({}),
                 None,
@@ -747,7 +736,7 @@ impl SymbioClient {
         // adr/action：地址就是路由，动作标识交给 owner 分派——CLI 不再写死插件路由。
         let resp = self
             .route(
-                &format!("vdfs/{}", self.agent_adr),
+                &self.agent_adr,
                 crate::protocol::AGENT_STATS,
                 json!({}),
                 Some(&self.agent_adr),

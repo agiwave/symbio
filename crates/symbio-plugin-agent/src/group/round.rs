@@ -336,15 +336,15 @@ impl VdfsSink {
         dir: String,
     ) -> Result<Self, String> {
         // 房间扩展目录归群聊插件：先建目录（key-only mkdir 动作），再按既有
-        // 条目续号。`dir` 是含根名的绝对地址 ⇒ route 路径要带 `vdfs/` 前门前缀。
+        // 条目续号。`dir` 是含根名的绝对地址，地址本身就是分发键。
         action_call(
             &router,
-            &format!("vdfs/{dir}"),
+            &dir,
             symbio_plugin_api::vdfs_mkdir::ACTION_KEY,
             &ctx,
         )
         .await
-        .map_err(|e| format!("vdfs/mkdir 调用失败：{e}"))?;
+        .map_err(|e| format!("mkdir 调用失败：{e}"))?;
         let next = next_work_index(&router, &ctx, &dir).await?;
         Ok(Self {
             router,

@@ -29,8 +29,8 @@ import { publishAdrChangedLocal, subscribeAdrChanged, adrChangeInScope } from '.
 /**
  * 已发生的 watch / unwatch 登记（按调用顺序）。
  *
- * 新信封下地址在 route 路径里（`vdfs/<addr>`），动作在 metadata.action——
- * 这里把两半拆回 `(op, path)` 供断言。
+ * 地址即路由：route 就是地址本身（没有入口段），动作在 metadata.action——
+ * 拆成 `(op, path)` 供断言。
  */
 function registrations(): Array<{ op: string; path: string }> {
   return vi
@@ -38,8 +38,7 @@ function registrations(): Array<{ op: string; path: string }> {
     .mock.calls.flatMap(([route, _body, _timeout, options]) => {
       const action = (options as { metadata?: { action?: string } } | undefined)?.metadata?.action
       if (action !== VDFS_ACT_WATCH && action !== VDFS_ACT_UNWATCH) return []
-      const addr = route === 'vdfs' ? '' : (route as string).slice('vdfs/'.length)
-      return [{ op: action as string, path: addr }]
+      return [{ op: action as string, path: route as string }]
     })
 }
 

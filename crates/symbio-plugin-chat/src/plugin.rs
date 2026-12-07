@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use symbio_plugin_api::{
-    action_call, payload_as, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty,
+    action_call, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty,
     vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, AdrNewType,
     DetailAction, DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
@@ -126,7 +126,7 @@ impl ChatPlugin {
         let response = action_call(&router, "", vdfs_list::Request::default(), host)
             .await
             .map_err(plugin_error_as_vdfs)?;
-        let items = payload_as::<Vec<VdfsItem>>(response)?;
+        let items = symbio_plugin_api::vdfs_list_items(response)?;
         Ok(items
             .into_iter()
             .map(|item| item.node.name)

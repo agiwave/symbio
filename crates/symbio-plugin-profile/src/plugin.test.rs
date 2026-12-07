@@ -32,10 +32,9 @@ impl Drop for TestDir {
     }
 }
 
-fn plugin_with(dir: &TestDir, router: Option<Weak<dyn Plugin>>) -> Arc<ProfilePlugin> {
+fn plugin_with(dir: &TestDir) -> Arc<ProfilePlugin> {
     let plugin = ProfilePlugin {
         dir: PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
-        router,
         mutation: Mutex::new(()),
     };
     plugin.ensure_default_sync().unwrap();
@@ -43,7 +42,7 @@ fn plugin_with(dir: &TestDir, router: Option<Weak<dyn Plugin>>) -> Arc<ProfilePl
 }
 
 fn plugin_in(dir: &TestDir) -> Arc<ProfilePlugin> {
-    plugin_with(dir, None)
+    plugin_with(dir)
 }
 
 fn vctx() -> Arc<dyn PluginInvokeRequest> {
@@ -102,45 +101,13 @@ async fn upload(
     .await
 }
 
-struct FakeRoot;
-
-#[async_trait]
-impl Plugin for FakeRoot {
-    fn meta(&self) -> PluginMeta {
-        PluginMeta::new("root", "测试根")
-    }
-
-    async fn route(
-        self: Arc<Self>,
-        path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        // `root_addr` 对容器根发的纯路由调用（`vdfs.root` 动作标识只写标记桶）；
-        // 响应必须能按 `vdfs_list::Response` 解（lib 只取 `path`，但形状要完整）
-        assert_eq!(path, "vdfs");
-        respond(&vdfs_list::Response {
-            path: "test://root/".into(),
-            node: VdfsNode::dir("", "测试根", VdfsAccess::LIST_TRAVERSE),
-            items: Vec::new(),
-        })
-    }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<Value>::new()))
-    }
-}
-
-fn participant_ctx() -> (Arc<dyn PluginInvokeRequest>, Arc<dyn Plugin>) {
-    let root: Arc<dyn Plugin> = Arc::new(FakeRoot);
-    let ctx = PluginSimpleRequest::new(Some(Arc::downgrade(&root)), None);
+fn participant_ctx() -> Arc<dyn PluginInvokeRequest> {
     // 参与方清单是动作调用：地址是本插件根，动词在动作标识上（不再是路径尾段）。
+    // 根地址是静态声明，不需要假根插件应答。
+    let ctx = PluginSimpleRequest::new(None, None);
     ctx.set_payload(symbio_plugin_api::participants_list::ACTION_KEY)
         .unwrap();
-    (Arc::new(ctx), root)
+    Arc::new(ctx)
 }
 
 #[tokio::test]
@@ -226,8 +193,8 @@ async fn profile_write_validates_and_normalizes_without_losing_old_value() {
 #[tokio::test]
 async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     let dir = TestDir::new();
-    let (ctx, root) = participant_ctx();
-    let plugin = plugin_with(&dir, Some(Arc::downgrade(&root)));
+    let ctx = participant_ctx();
+    let plugin = plugin_with(&dir);
     write_profile(
         &plugin,
         json!({ "name": "  开发者  ", "bio": "写测试", "avatar_ext": "" }),
@@ -251,7 +218,10 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
     assert_eq!(participant.source_plugin, "profile");
     assert_eq!(participant.description, "写测试");
     // 资料条目自己就是表单资源（`ext = form`），详情地址就是 `me`。
-    assert_eq!(participant.detail_ref, "test://root/profile/me");
+    assert_eq!(
+        participant.detail_ref,
+        symbio_plugin_api::join_addr(&root_addr(), &format!("{PLUGIN_ID}/me"))
+    );
     assert!(participant.membership.auto_join);
     assert!(participant.membership.required);
     assert!(!participant.membership.removable);
@@ -264,8 +234,8 @@ async fn participant_is_a_fixed_required_member_with_live_profile_data() {
 #[tokio::test]
 async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
     let dir = TestDir::new();
-    let (ctx, root) = participant_ctx();
-    let plugin = plugin_with(&dir, Some(Arc::downgrade(&root)));
+    let ctx = participant_ctx();
+    let plugin = plugin_with(&dir);
 
     let before: Vec<Participant> = plugin
         .clone()
@@ -296,7 +266,9 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         .unwrap();
     assert_eq!(
         after[0].principal.avatar_ref.as_deref(),
-        Some("test://root/profile/me/avatar")
+        Some(
+            symbio_plugin_api::join_addr(&root_addr(), &format!("{PLUGIN_ID}/me/avatar")).as_str()
+        )
     );
 }
 

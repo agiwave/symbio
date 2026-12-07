@@ -5,7 +5,7 @@ use std::sync::Arc;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
-    action_call, payload_as, Plugin, PluginError, PluginInvokeRequest, VdfsContent, VdfsItem,
+    action_call, payload_as, Plugin, PluginError, PluginInvokeRequest, VdfsContent,
 };
 use tokio::fs;
 use tracing::{debug, warn};
@@ -133,7 +133,7 @@ pub async fn load_skills_from_scope(
     let Ok(resp) = action_call(plugin, root, vdfs_list::Request::default(), ctx).await else {
         return Ok(Vec::new());
     };
-    let Ok(items) = payload_as::<Vec<VdfsItem>>(resp) else {
+    let Ok(items) = symbio_plugin_api::vdfs_list_items(resp) else {
         return Ok(Vec::new());
     };
     let mut skills = Vec::new();

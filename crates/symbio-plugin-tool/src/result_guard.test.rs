@@ -44,7 +44,7 @@ async fn list_count(provider: &Arc<dyn Plugin>) -> usize {
     )
     .await
     .unwrap();
-    payload_as::<Vec<VdfsItem>>(resp).unwrap().len()
+    symbio_plugin_api::vdfs_list_items(resp).unwrap().len()
 }
 
 async fn read_text(provider: &Arc<dyn Plugin>, rel: &str) -> String {
@@ -150,7 +150,7 @@ async fn prune_keeps_only_latest_files() {
     )
     .await
     .unwrap();
-    let items = payload_as::<Vec<VdfsItem>>(resp).unwrap();
+    let items = symbio_plugin_api::vdfs_list_items(resp).unwrap();
     let mut found = false;
     for item in items {
         let rel = format!("{ARCHIVE_REL_DIR}/{}", item.node.name);

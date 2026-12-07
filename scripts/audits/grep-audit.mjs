@@ -326,16 +326,20 @@ for (const [file, lines] of linesOf) {
 if (s009 === 0) ok('S-009 通过：事件 kind 一律取自 KIND_* 常量')
 console.log()
 
-// ── S-010: vdfs 挂载根名不得出现在 vdfs 插件之外 ───────────────────────
+// ── S-010: 方案根名只归平台协议常量 ─────────────────────────────────
 //
-// 根名是 vdfs 插件自己的挂载规则（`crates/symbio-plugin-vdfs/src/fs.rs::VAP_ADDR_ROOT`，
-// 全仓唯一的字面量）。历史上它曾以 `.vdfs` 的形态蔓延到全系统——前端路径代数、
-// 提示词地址、十几份文档——导致「改个挂载名」变成全仓手术。现机制已收口：
-// 后端插件经 `AddrRootDecl` 静态声明、父地址经上下文传递（`VDFS_PARENT_ADDR`）、
-// 前端启动期经 `vdfs.root` 拿根地址当运行期数据（`schemas/adrRoot`）。
-// 本规则把收口**钉死**：插件之外再出现根名字面量即违规。
+// 方案根（`vap://`）是**平台协议常量**（owner：`crates/symbio-platform/src/kernel/
+// vdfs/path.rs::VAP_SCHEME`，全仓唯一的字面量）。地址即路由后，消费方**代码**一律
+// 经常量取根（`VAP_SCHEME` / `declared_addr_root()`），装配在启动前经 `AddrRootDecl`
+// 声明；历史上根名曾以 `.vdfs` 的形态蔓延到全系统——前端路径代数、提示词地址、
+// 十几份文档——导致「改个挂载名」变成全仓手术。本规则把收口**钉死**：
+//   · **代码行**（`.rs` 非注释 / `.ts` / `.vue`）出现方案根字面量即违规——
+//     测试夹具的根声明也用常量（`AddrRootDecl(VAP_SCHEME)`），不写字面量；
+//   · **注释与文档**（`.rs` 的 `//` 行、`.md`）可以描述协议形态——方案根是公开
+//     协议，规范与设计文档不写形态就没法讲清寻址；
+//   · 旧挂载名 `.vdfs`（含变体 `.vdfsv2`）在**任何地方**都保持零容忍——它已退役。
 //
-// 判据（按 token 匹配，宁可误报到注释也不放过地址字面量）：
+// 判据（按 token 匹配）：
 //   · `.vdfs` 裸名 / `.vdfs/…`（地址） / 带版本后缀的变体（`.vdfsv2`、`.vdfs2`）；
 //   · 方案形态的根 `vap://`（与 `http://` / `file://` 同类）。
 //     **连字符后缀不判**（`.vdfs-card` 这类 CSS 类名是另一码事），
@@ -344,8 +348,9 @@ console.log()
 //       **不含**构建产物与运行期数据目录（`.symbio` 等，见 `S010_SKIP_DIRS`）——
 //       审计对象是源码树；运行期数据不在版本控制里，模型往里写什么与规则无关。
 // 豁免（写在规则里，逐条留痕）：
-//   · `crates/symbio-plugin-vdfs/src/**` —— 挂载根名的所有者；
-//   · `crates/symbio-platform/src/sdk/vdfs/address*` —— VAP 方案字面量的唯一实现处；
+//   · `crates/symbio-plugin-vdfs/src/**` —— vdfs 工具包，根名在它的文档里本来就该出现；
+//   · `crates/symbio-platform/src/kernel/vdfs/**` —— 方案字面量的唯一实现处；
+//   · `docs/003-design/**` —— 设计规范（VAP 形态的定义处）；
 //   · 本文件（审计脚本自己要描述这条规则）。
 // 逐行豁免：`grep-audit-allow S-010: 理由`（本行或紧邻上一行，理由不可为空）。
 console.log('--- S-010: vdfs 挂载根名归属检查 ---')
@@ -407,8 +412,9 @@ const s010Self = fileURLToPath(import.meta.url)
 const s010Files = walkS010(S010_ROOT).filter((f) => {
   if (path.resolve(f) === path.resolve(s010Self)) return false
   const rel = path.relative(S010_ROOT, f).split(path.sep).join('/')
-  if (rel.startsWith('crates/symbio-plugin-vdfs/')) return false // 所有者（含 README：根名在它的文档里本来就该出现）
-  if (rel === 'crates/symbio-platform/src/kernel/vdfs/path.rs') return false // 方案字面量的唯一实现处（协议语法归 kernel，sdk 的 address 从这里转出）
+  if (rel.startsWith('crates/symbio-plugin-vdfs/')) return false // vdfs 工具包（含 README：根名在它的文档里本来就该出现）
+  if (rel.startsWith('crates/symbio-platform/src/kernel/vdfs/')) return false // 方案字面量的唯一实现处（协议语法归 kernel）
+  if (rel.startsWith('docs/003-design/')) return false // 设计规范：VAP 形态的定义处
   if (rel === 'crates/symbio-platform/src/sdk/authz/mod.rs') return false // 系统主体地址常量的 owner（判定 / 建行 / 写 actor 同一串）
   if (rel === 'crates/symbio-platform/src/sdk/keys/mod.rs') return false // 主 / 用户 / 调度器三条主体地址常量
   if (rel.startsWith('docs/004-ref/')) return false // 事实表的生成投影（内容来自 PLUGIN.yml，不是源码字面量）
@@ -425,6 +431,7 @@ for (const file of s010Files) {
   } catch {
     continue
   }
+  const isMd = file.endsWith('.md')
   lines.forEach((l, i) => {
     if (!S010_TOKEN_RE.test(l)) {
       S010_TOKEN_RE.lastIndex = 0
@@ -432,9 +439,15 @@ for (const file of s010Files) {
     }
     S010_TOKEN_RE.lastIndex = 0
     if (WAIVER_S010_RE.test(l) || (i > 0 && WAIVER_S010_RE.test(lines[i - 1]))) return
+    const legacy = /(?<![A-Za-z0-9_.])\.vdfs/.test(l)
+    // 方案根（`vap://`）是公开协议：注释与设计文档描述形态是正当内容，放行；
+    // 旧挂载名 `.vdfs` 已退役，任何地方出现都判。
+    const isComment = l.trimStart().startsWith('//')
+    if (!legacy && (isMd || isComment)) return
     err(
-      `${disp(file)}:${i + 1}  出现 vdfs 挂载根名字面量；根名只归 vdfs 插件` +
-        `（crates/symbio-plugin-vdfs/src/fs.rs），消费方用运行期数据（后端 VDFS_PARENT_ADDR / 前端 adrRoot 锚点）`,
+      `${disp(file)}:${i + 1}  出现根名字面量；方案根只归平台协议常量` +
+        `（crates/symbio-platform/src/kernel/vdfs/path.rs::VAP_SCHEME），` +
+        `消费方代码用常量（VAP_SCHEME / declared_addr_root()），测试夹具的根声明同样不写字面量`,
     )
     s010++
   })

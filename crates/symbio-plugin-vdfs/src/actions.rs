@@ -49,7 +49,7 @@ use symbio_plugin_api::vdfs_edit;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_root;
+
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_tree;
@@ -57,9 +57,9 @@ use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, ActionRequest,
-    Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginPayload, SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
+    action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, vdfs_list_items,
+    ActionRequest, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload, SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{
     VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
@@ -69,13 +69,8 @@ use symbio_plugin_api::{
 // 变更事件的 `kind` 不自持：取自词表的家 `symbio_plugin_api::event_bus::EVENT_BUS_KIND_VDFS`
 // （前端 `subscribe({ kind: 'vdfs' })`，见 004-PROTOCOLS.md §事件总线频道）。
 
-const HOST_VDFS_PROTECTED_ROOTS: &str = "vdfs_protected_roots";
-
 pub(crate) fn protected_roots(ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<PathBuf> {
-    ctx.get_raw(HOST_VDFS_PROTECTED_ROOTS)
-        .and_then(|value| value.downcast::<Vec<String>>().ok())
-        .map(|roots| roots.iter().map(PathBuf::from).collect())
-        .unwrap_or_default()
+    symbio_providers::protected_roots(ctx)
 }
 
 // ==================== 统一文件系统 ====================
@@ -275,7 +270,6 @@ pub async fn handle(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     match ctx.payload_key().as_deref() {
-        Some(vdfs_root::ACTION_KEY) => root(fs, ctx).await,
         Some(vdfs_list::Request::ACTION_KEY) => list(fs, addr, ctx).await,
         Some(vdfs_tree::Request::ACTION_KEY) => tree(fs, addr, ctx).await,
         Some(vdfs_stat::ACTION_KEY) => stat(fs, addr, ctx).await,
@@ -287,27 +281,15 @@ pub async fn handle(
         Some(vdfs_search::Request::ACTION_KEY) => search(fs, addr, ctx).await,
         Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
         Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
-        // VAP：地址不只承载文件系统动作。非 `vdfs.*` 的动作原样交给地址所属
-        // 插件，由它决定支持与否（不支持时返回 NotImplemented / NotFound）。
-        // 访问层因此不再拥有全部动作名的所有权。
-        Some(_) => fs.call(addr, ctx).await,
+        // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
+        // 分发——访问层不替任何人代发（那会让它变成路由的中间层）。
+        Some(action) => Err(PluginError::NotFound(format!(
+            "VDFS 访问层不转发动作 {action}（地址 {addr}）：地址即路由，容器直接分发"
+        ))),
         None => Err(PluginError::NotFound(format!(
             "VDFS: 缺少动作标识（地址 {addr}）"
         ))),
     }
-}
-
-/// `vdfs.root` —— **进入地址空间**：列出虚拟根，调用方不给地址。
-///
-/// 地址由宿主填上**自己挂的那个名字**（[`VAP_ADDR_ROOT`]）——消费方因此不需要知道
-/// 它，拿回包里的 `path` 当运行期数据即可。除此之外与 list 完全同一条路径
-/// （同一个 [`list_at`]，同一套回填与展示口径）。
-async fn root(
-    fs: &UnifiedFs,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    // 请求载荷忽略：本动作的定义就是「不给地址」（给了也不看，免得出现两套入参）
-    list_at(fs, ctx, VAP_ADDR_ROOT.to_string(), None, None, false).await
 }
 
 /// 列表检索入口的**机制阀值**：条目数达到它才认为「这份清单值得检索」。
@@ -349,8 +331,7 @@ async fn list_at(
         before: before.clone(),
         with_hidden,
     });
-    let mut items =
-        payload_as::<Vec<VdfsItem>>(fs.call(&addr, &sub).await.map_err(plugin_error_as_vdfs)?)?;
+    let mut items = vdfs_list_items(fs.call(&addr, &sub).await.map_err(plugin_error_as_vdfs)?)?;
     fill_paths(&addr, &mut items);
     for it in items.iter_mut() {
         inject_actions(&mut it.node);
@@ -587,7 +568,7 @@ async fn list_children(
 ) -> VdfsResult<Vec<VdfsItem>> {
     let sub = ctx.fork();
     let _ = sub.set_payload(vdfs_list::Request::default());
-    payload_as::<Vec<VdfsItem>>(fs.call(dir, &sub).await.map_err(plugin_error_as_vdfs)?)
+    vdfs_list_items(fs.call(dir, &sub).await.map_err(plugin_error_as_vdfs)?)
 }
 
 /// 文件名 Glob 搜索 = 递归 `list` + 模式过滤的组合。

@@ -10,21 +10,21 @@ impl: done
 
 # VDFS 插件
 
-**文件系统本身**——对前端、对大模型的统一资源与数据访问层（Virtual Dynamic File System）。
-本插件不含任何资源语义、不持有拓扑：不认识会话/模型/设置，不认识挂载点，
-只认识「根 provider + 全路径」。虚拟根归组合容器所有（见 `../composite/README.md`）。
+**大模型的地址工具包**——把地址空间上的那组动作用 `vdfs_*` 工具交给模型。
+**它不是路由层**：地址就是路由，容器按地址首段把动作交给属主，中间没有转发层，
+因此全仓没有 `vdfs/<地址>` 这条入口段；它也不持有拓扑、不认识任何资源与挂载点。
 
 机制规范（权威、跨模块）在 [`docs/003-design/009-VDFS规范.md`](../../docs/003-design/009-VDFS规范.md "DE-009-VDFS规范")；
 本文件只写插件自身的落位。
 
-## 一棵树的两半
+## 一棵树的两半，各自归谁
 
-判别只有一条：**规范化后的地址是否以 `vap://` 打头**。除此之外没有任何分流规则。
+判别只有一条：**地址是否落在方案根之下**（`vap://…`）。但是判别与落地**都不在本插件**：
 
-| 层 | 地址形态 | 落点 |
+| 半 | 地址形态 | 落点（owner） |
 |----|----------|------|
-| 虚拟层 | `vap://` · `vap://<子目录>/…` | 容器注册的各 provider 组合视图 |
-| 物理层 | `README.md`（工作目录相对） · `/docs`（文件系统绝对：POSIX 根 / Windows 盘根） · `<盘符>:/tmp/a.txt`（绝对） | 磁盘真实文件（`physical.rs`） |
+| 虚拟半 | `vap://` · `vap://<子挂载>/…` | 组合容器（`crates/symbio-plugin-composite/src/vdfs.rs`）：按首段分发、回答根、统一回填条目地址 |
+| 物理半 | `README.md`（工作目录相对） · `/docs`（文件系统绝对：POSIX 根 / Windows 盘根） · `<盘符>:/tmp/a.txt`（绝对） | `symbio-providers::disk`（磁盘读写 + 路径守卫），容器与工具链**共用同一份实现** |
 
 `vap://` 下有多少子目录、叫什么，由容器与各 provider 的注册决定——新增一类资源
 不需要改动本插件任何一行。
@@ -46,9 +46,9 @@ impl: done
 
 | 文件 | 职责 |
 |------|------|
-| `fs.rs` | `UnifiedFs`——根字面量、虚拟 / 物理策略与地址翻译；词法归一化复用平台 kernel |
-| `actions.rs` | 动作层：取根 / 翻译操作 / 树遍历 / 事件投递 |
-| `physical.rs` | 物理文件层（磁盘读写 + 路径守卫） |
+| `fs.rs` | `UnifiedFs`——工具链路的门面：按「是否落在方案根之下」分流，虚拟半交容器、物理半交 `providers::disk` |
+| `actions.rs` | 动作实现：`list` / `tree` / `edit` / `search` 等组合与事件投递（本插件被直接寻址时才由 `route` 用到） |
+| `physical`（别名） | 物理文件层已迁出：实现住 `symbio-providers/src/disk.rs`，容器与工具链共用 |
 | `tools/fs.rs` | `ToolFs`：工具链路的权限闸、审计与统一 FS 调用 |
 | `response.rs` | tree / edit / search 的组合响应与截断提示 |
 | `plugin.rs` | 插件装配（`route` 分发 + `traverse` 注册工具） |

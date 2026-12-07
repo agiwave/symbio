@@ -6,7 +6,7 @@ use super::*;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_root;
 
-use symbio_plugin_api::{payload_as, PluginSimpleRequest};
+use symbio_plugin_api::PluginSimpleRequest;
 
 fn build_plugin() -> Arc<dyn Plugin> {
     VdfsPlugin::build(Arc::new(PluginSimpleRequest::new(None, None)))
@@ -45,17 +45,13 @@ async fn route_unknown_path_is_not_found() {
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 
-/// 无父插件（未挂载）时虚拟根照样可列出：资源集合由容器注册决定，
-/// 宿主自身不持有任何资源——「没有容器」与「资源为空」表现一致。
+/// 根不由本插件回答：`vdfs.root` 是容器在体系根上的动作（根归容器）。
 #[tokio::test]
-async fn list_vdfs_root_without_parent_is_empty() {
+async fn root_action_belongs_to_the_container_not_this_plugin() {
     let ctx = ctx_with_path();
-    // 进入地址空间：`vdfs` + `vdfs.root` 动作——不给地址，回包里的 `path` 即根地址
     ctx.set_payload(vdfs_root::ACTION_KEY).unwrap();
-    let resp = build_plugin().route(String::new(), ctx).await.unwrap();
-    let data = payload_as::<vdfs_list::Response>(resp).unwrap();
-    assert_eq!(data.path, VAP_ADDR_ROOT);
-    assert!(data.items.is_empty());
+    let err = build_plugin().route(String::new(), ctx).await.unwrap_err();
+    assert!(matches!(err, PluginError::NotFound(_)), "{err:?}");
 }
 
 /// 无容器时未知子目录仍报 NotFound：虚拟半降级语义——只有「自身目录」可列出 /

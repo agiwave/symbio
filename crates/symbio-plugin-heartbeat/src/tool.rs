@@ -235,8 +235,8 @@ async fn save(
         &descend_addr("", ""),
         symbio_plugin_api::strip_vap_scheme(agent),
     );
-    // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
-    let mut metadata = json!({ "path": format!("vdfs/{addr}") });
+    // 信封 = route 路径（资源地址）+ 动作标记 + 契约载荷（写体嵌套 `content`）。
+    let mut metadata = json!({ "path": &addr });
     metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
     let invoke = PluginMessageWire {
         metadata,

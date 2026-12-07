@@ -21,7 +21,7 @@ use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     action_call, missing_caller, payload_as, port_result, CapabilityMeta, CapabilityRiskLevel,
     ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, VdfsContent, VdfsItem,
+    PortExecutor, PortInput, PortOutcome, VdfsContent,
 };
 
 const MAX_RESULTS: usize = 1000;
@@ -45,7 +45,8 @@ fn collect_files<'a>(
         let resp = action_call(plugin, dir, vdfs_list::Request::default(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
-        let nodes = payload_as::<Vec<VdfsItem>>(resp).map_err(|e| format!("列举目录失败: {e}"))?;
+        let nodes =
+            symbio_plugin_api::vdfs_list_items(resp).map_err(|e| format!("列举目录失败: {e}"))?;
         let mut nodes: Vec<_> = nodes.into_iter().collect();
         nodes.sort_by(|a, b| a.node.name.cmp(&b.node.name));
         for node in nodes {

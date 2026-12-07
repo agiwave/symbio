@@ -105,8 +105,8 @@ export async function ensureAdrRoot(): Promise<void> {
   if (adrRootResolved()) return
   rootBootstrap ??= withFallback(
     async () => {
-      // `vdfs.root` 的定义就是「不给地址」：route 路径就是裸 `vdfs`，给了也不看
-      const resp = await callPlugin<AdrListResponse>('vdfs', {}, READBACK_TIMEOUT_MS, {
+      // `vdfs.root` 的定义就是「不给地址」：route 为空 = 体系根，回包 `path` 即根地址。
+      const resp = await callPlugin<AdrListResponse>('', {}, READBACK_TIMEOUT_MS, {
         metadata: { action: VDFS_ACT_ROOT },
       })
       if (resp?.path) {

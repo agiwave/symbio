@@ -16,10 +16,11 @@
 //! | 子目录 list 过滤 | 隐藏子节点不在清单里（`with_hidden` 的发现调用除外） |
 //! | watch 坐标系翻译 | 转发时把 sink 包一层「补挂载名」，子插件只见相对路径 |
 //!
-//! **本层不填条目地址**：地址是「某一份列表」的定位（`VdfsItem::path`），
-//! 按 `<父地址>/<name>` 推导即可，由访问层（`crates/symbio-plugin-vdfs/src/actions.rs::fill_paths`）
-//! 用**请求地址**统一回填。本层若自己填，就必须知道自己的挂载前缀——而它不知道
-//! （composite 可被另一个 composite 包含），填出来的会缺前缀。
+//! **条目地址按「请求地址」回填**（[`fill_paths`]）：地址是「某一份列表」的定位
+//! （`VdfsItem::path`），按 `<请求地址>/<name>` 推导即可，**不需要知道自己的挂载前缀**
+//! ——这正是 composite 可以被另一个 composite 包含还不出错的原因。列表的两种形状
+//! （裸清单 / 带 `path` 的信封）都在转发返回处统一补齐，机制动作（`read` / `delete`
+//! / `mkdir` / `open-container`）与检索阈值也在同一处注入，子插件不必各自重写。
 //!
 //! 子目录节点的**自述**（标题 / 描述 / 访问位 / 隐藏位）取自子插件的
 //! [`PluginMeta`]——元数据的唯一来源。`new_type`（根可新建类型）**要运行期探取**：
@@ -53,8 +54,8 @@
 //! 本视图由两条通道暴露给访问层：
 //! - **LLM 链路**：容器在 `traverse` 里经 `Registry::put` 的根行
 //!   （`CapabilityRow::mount_root`）登记**自己**（容器本身就是根插件）；
-//! - **系统 / 前端链路**：vdfs 插件经路由把 `vdfs/<资源地址>` 送进本容器的
-//!   `route`，带动作标识的调用整体转入本模块。
+//! - **系统 / 前端链路**：调用方把**地址本身**当 route（`path = "vap://agent/…"`，
+//!   没有 `vdfs/` 这类入口段），首段即子目录名，带动作标识的调用整体转入本模块。
 //!
 //! 两条通道最终落到**同一个 `route` 入口**；拓扑知识因此不落在访问层。
 //!
@@ -68,8 +69,8 @@ use super::composite::broadcast_collect;
 use super::registry::PluginRegistry;
 use std::sync::Arc;
 use symbio_plugin_api::{
-    action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, respond_empty,
-    ActionRequest, AdrNewType, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
+    action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, ActionRequest,
+    AdrNewType, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
     PluginSimpleRequest, Registry, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
     VdfsError, VdfsItem, VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON,
@@ -82,6 +83,7 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
@@ -112,6 +114,187 @@ fn child_path(dir: &str, rel: &str) -> String {
     }
 }
 
+/// 磁盘那一半：实例表未命中的地址落物理层，按工作目录 / 绝对路径解析。
+///
+/// 与虚拟半共用同一套动作契约，调用方不需要知道自己在树里还是盘上。相对地址的
+/// 解析基准是**请求自带**的（`WORKDIR` 由编排方 / 调用方注入）：没带基准，这个
+/// 地址在地址空间里就不存在——如实报 `NotFound`，让「无配置文档就折叠为投影
+/// 模型」这类调用方契约照常工作，而不是内部错误。
+async fn disk_half(
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    path: &str,
+) -> PluginInvokeResponse<PluginPayload> {
+    if ctx
+        .get(symbio_plugin_api::WORKDIR)
+        .unwrap_or_default()
+        .is_empty()
+    {
+        return Err(
+            VdfsError::not_found(format!("目录不存在且物理地址缺少工作目录基准：{path}")).into(),
+        );
+    }
+    let fs =
+        symbio_providers::PhysicalFs::with_protected_roots(symbio_providers::protected_roots(ctx));
+    fs.call(path, ctx).await
+}
+
+/// 变更的缺省出口：事件总线的 `vdfs` 频道。
+///
+/// 与前端 `subscribe({ kind: 'vdfs' })`、CLI 的单一订阅连接是同一条频道；本层接下
+/// 这一跳，是因为「地址即路由」之后没有一层专门的「订阅入口」插件可以挂 sink 了。
+fn bus_sink() -> VdfsChangeSink {
+    Arc::new(|change: VdfsChange| {
+        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+        symbio_plugin_api::EventBus::try_publish(
+            symbio_plugin_api::EVENT_BUS_KIND_VDFS,
+            None,
+            data,
+        );
+    })
+}
+
+// ==================== 访问层的统一回答 ====================
+//
+// 这些是**访问层的机制知识**，与「哪个插件提供资源」无关：条目地址回填、
+// 扩展名 / 标题兜底、目录自身节点兜底、机制内置动作（删除 / 打开）注入、
+// 检索入口阈值。树归容器，所以它们住这里——属主只回答裸清单，容器统一回答
+// 成前端可渲染的形状。
+
+/// 机制内置动作标识：删除（任何可写节点）——用**线上动作键**，前端只负责转发。
+const ACTION_DELETE: &str = vdfs_delete::Request::ACTION_KEY;
+/// 机制内置动作标识：进入节点内部（纯导航）
+const ACTION_OPEN_CONTAINER: &str = "open-container";
+/// 条目数达到它才认为「这份清单值得检索」（理由见旧访问层的同名常量）。
+const LIST_SEARCH_MIN_ITEMS: usize = 8;
+
+/// 地址空间根（方案常量）——本层不写根名的字面量，只经协议常量取。
+fn root_addr() -> String {
+    symbio_plugin_api::declared_addr_root()
+        .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+        .to_string()
+}
+
+/// 树内相对地址 → **展示口径**（`agent/x` → `vap://agent/x`）。
+///
+/// 容器在内部一律用树内相对地址算（首段才是子目录名），但在**出口**必须给展示
+/// 口径：条目地址、清单信封的 `path`、变更事件的路径，消费方（前端 / CLI / LLM）
+/// 看到的坐标系与请求时完全一致。根只有本层知道——它就是本节点自己的地址。
+fn display(rel: &str) -> String {
+    symbio_plugin_api::join_addr(&root_addr(), rel)
+}
+
+/// 条目在**本次列表**里的地址：实现方没填就按 `<父地址>/<name>` 推导。
+fn item_addr(base: &str, item: &VdfsItem) -> String {
+    if item.path.is_empty() {
+        symbio_plugin_api::join_addr(base, &item.node.name)
+    } else {
+        item.path.clone()
+    }
+}
+
+/// 兜底回填：条目地址补全，节点上的 `ext` / `title` 按 `name` 补。
+fn fill_paths(base: &str, items: &mut [VdfsItem]) {
+    for it in items.iter_mut() {
+        it.path = item_addr(base, it);
+        if it.node.ext.is_none() {
+            it.node.ext = symbio_plugin_api::vdfs_derive_ext(&it.node.name);
+        }
+        if it.node.title.is_empty() {
+            it.node.title = it.node.name.clone();
+        }
+    }
+}
+
+/// 目录自身节点的兜底（属主未应答 stat 时）。
+fn dir_self(addr: &str) -> VdfsNode {
+    // 两个根（工作目录根 / 体系根）都没有名字，都印成 `.`。
+    let name = if addr.is_empty() || addr == symbio_plugin_api::VAP_SCHEME {
+        "."
+    } else {
+        addr.rsplit('/').next().unwrap_or(addr)
+    };
+    VdfsNode::dir(
+        name.to_string(),
+        name.to_string(),
+        VdfsAccess::dir(true, true),
+    )
+}
+
+/// 动作区（`schema.actions`）里是否已声明 `id`。
+fn declares_action(schema: &serde_json::Value, id: &str) -> bool {
+    schema
+        .get("actions")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .any(|a| a.get("id").and_then(|v| v.as_str()) == Some(id))
+        })
+        .unwrap_or(false)
+}
+
+/// 为已声明的纯前端动作补执行侧（只补不覆盖）。
+fn inject_frontend_effects(schema: &mut serde_json::Value) {
+    if !declares_action(schema, ACTION_OPEN_CONTAINER) {
+        return;
+    }
+    let Some(obj) = schema.as_object_mut() else {
+        return;
+    };
+    let sidecar = obj
+        .entry("client_action_effects")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(map) = sidecar.as_object_mut() {
+        map.entry(ACTION_OPEN_CONTAINER)
+            .or_insert_with(|| serde_json::json!([{ "kind": "open" }]));
+    }
+}
+
+/// 给节点自述补上**机制内置**的动作与执行侧（只补不覆盖）。
+fn inject_actions(node: &mut VdfsNode) {
+    let writable = node.access.write && node.deletable;
+    if let Some(schema) = node.schema.as_mut() {
+        inject_frontend_effects(schema);
+        if writable && !declares_action(schema, ACTION_DELETE) {
+            if let Some(obj) = schema.as_object_mut() {
+                let actions = obj
+                    .entry("actions")
+                    .or_insert_with(|| serde_json::json!([]));
+                if !actions.is_array() {
+                    *actions = serde_json::json!([]);
+                }
+                if let Some(arr) = actions.as_array_mut() {
+                    arr.push(serde_json::json!({
+                        "id": ACTION_DELETE,
+                        "label": "删除",
+                        "style": "danger",
+                        "icon": "delete",
+                        "busy_label": "删除中…",
+                    }));
+                }
+            }
+        }
+    }
+    if let Some(schema) = node.new_type.as_mut().and_then(|t| t.schema.as_mut()) {
+        inject_frontend_effects(schema);
+    }
+}
+
+/// 把属主返回的裸清单包成**入口信封**，并做齐访问层的统一回答。
+fn list_response(base: &str, mut items: Vec<VdfsItem>, dir: VdfsNode) -> vdfs_list::Response {
+    fill_paths(base, &mut items);
+    for it in items.iter_mut() {
+        inject_actions(&mut it.node);
+    }
+    let mut node = dir;
+    inject_actions(&mut node);
+    node.search = Some(node.search.unwrap_or(items.len() >= LIST_SEARCH_MIN_ITEMS));
+    vdfs_list::Response {
+        path: base.to_string(),
+        node,
+        items,
+    }
+}
+
 impl CompositeVdfs {
     pub fn new(registry: Arc<PluginRegistry>) -> Self {
         Self { registry }
@@ -133,17 +316,30 @@ impl CompositeVdfs {
         // 旧版残留）照样出现在注册表条目里，用户点「卸载」会先被当成「目录不存在」
         // ——于是这个半成品永远删不掉。注册表自己既能处理未挂载的目录，也能给出
         // 「必需插件不可删」的准确理由，直接交给它。
+        //
+        // 磁盘那一半的地址（盘符 / 反斜杠 / 绝对锚点）不是插件名：它们没有正斜杠
+        // 分段只是**写法**使然（Windows 反斜杠），落物理层守卫给出工作区拒绝理由，
+        // 不能被当成「卸载一个叫 `C:\…` 的插件」。
         let name = path.trim_matches('/');
+        let looks_like_disk_path =
+            name.contains('\\') || name.contains(':') || path.starts_with('/');
         if ctx.payload_key().as_deref() == Some(vdfs_delete::Request::ACTION_KEY)
             && !name.is_empty()
             && !name.contains('/')
+            && !looks_like_disk_path
         {
             ensure_manager(ctx)?;
             self.registry
                 .uninstall(name)
                 .await
                 .map_err(VdfsError::invalid)?;
-            return respond_empty();
+            // 删除的统一回执（与物理删除同一条契约）：空载荷会被调用方读成
+            // 「没有回答」，成功也要如实回一句。
+            return respond(&Outcome {
+                ok: true,
+                message: "已卸载".to_string(),
+                data: None,
+            });
         }
 
         if path.is_empty() {
@@ -159,7 +355,10 @@ impl CompositeVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
             // 列子挂载目录：探测合成（`vdfs.stat` 应答即暴露）。
-            Some(vdfs_list::Request::ACTION_KEY) => {
+            //
+            // `vdfs.root` 与 `vdfs.list` 是**同一件事**：前者的定义就是「不给地址」，
+            // 对树根列一次；根归容器，所以由容器回答，不需要任何插件代答。
+            Some(a) if a == vdfs_list::Request::ACTION_KEY || a == vdfs_root::ACTION_KEY => {
                 let dirs = self.children_of(ctx).await?;
                 let mut items = Vec::with_capacity(dirs.len());
                 for (d, p) in &dirs {
@@ -176,16 +375,20 @@ impl CompositeVdfs {
                     .payload::<vdfs_list::Request>()
                     .map(|r| r.with_hidden)
                     .unwrap_or(false);
-                let out: Vec<VdfsItem> = items
+                let items: Vec<VdfsItem> = items
                     .into_iter()
                     .filter(|it| all || !it.node.hidden)
                     .collect();
-                respond(&out)
+                // 裸清单在这里包成入口信封：地址回填、目录节点、机制动作、检索入口
+                // 都是访问层的统一回答，属主只管交出自己那一层的内容。
+                respond(&list_response(&root_addr(), items, self.self_node(&dirs)))
             }
             // 自身节点：合成的目录节点（子节点 = 各子插件子目录，由 list 探测给出）。
             Some(vdfs_stat::ACTION_KEY) => {
                 let dirs = self.children_of(ctx).await?;
-                respond(&self.self_node(&dirs))
+                let mut node = self.self_node(&dirs);
+                inject_actions(&mut node);
+                respond(&node)
             }
             // 本目录上的写 = **安装**：与「新建一项资源」同形（往目录里加一个东西，
             // 名字由注册表生成并经 `vdfs_write::Response::name` 交回）。
@@ -236,11 +439,20 @@ impl CompositeVdfs {
 
         // 快照取完即释放锁——随后要走 `await`（子插件路由），持锁跨 await
         // 会让一次慢请求阻塞整个容器。
+        //
+        // 实例表未命中 ⇒ **磁盘那一半**：地址不在方案根之下、首段也不是已挂载
+        // 子目录，落物理层按工作目录 / 绝对路径解析。相对地址的解析基准由请求
+        // 自带（`WORKDIR` 由编排方 / 调用方注入）；没带基准，这个地址在地址空间
+        // 里就不存在——如实报 `NotFound`，让「无配置文档就折叠为投影模型」这类
+        // 调用方契约照常工作，而不是内部错误。注意磁盘兜底必须排在本函数与
+        // `handle` 的卸载拦截之后（调用顺序见 `composite.rs::route`）。
         let child = {
             let instances = lock_read(self.registry.instances());
             instances.get(name).cloned()
-        }
-        .ok_or_else(|| VdfsError::not_found(format!("目录不存在：{name}")))?;
+        };
+        let Some(child) = child else {
+            return disk_half(ctx, path).await;
+        };
 
         let sub = ctx.fork();
         sub.set(
@@ -251,35 +463,90 @@ impl CompositeVdfs {
         // watch 转发：子插件报出的相对路径在此补成树内全路径，再交给上层 sink。
         // 用 [`VdfsChange::map_paths`] 一次覆盖全部路径（含 `node` 载荷内的路径），
         // 不逐字段重建——新增字段时不会漏转发。
+        //
+        // **缺省出口 = 事件总线**：调用方的编码里没有一条「谁来发布」的入口段可以挂
+        // sink 了（地址即路由，容器直接是出口），所以没带 sink 的 watch 由本层接上
+        // 总线频道。属主侧「缺席即静默」的兜底因此仍然成立（真的没人订阅时才静默），
+        // 而不是「只要走了新路由就静默」。
         if ctx.payload_key().as_deref() == Some(symbio_plugin_api::vdfs_watch::ACTION_KEY) {
-            if let Some(sink) = ctx.get(VDFS_SINK) {
-                let dir = name.to_string();
-                let wrapped: VdfsChangeSink =
-                    Arc::new(move |c: VdfsChange| sink(c.map_paths(|p| child_path(&dir, p))));
-                sub.set(VDFS_SINK, wrapped);
+            let base: VdfsChangeSink = ctx.get(VDFS_SINK).unwrap_or_else(|| bus_sink());
+            let dir = name.to_string();
+            let wrapped: VdfsChangeSink =
+                Arc::new(move |c: VdfsChange| base(c.map_paths(|p| display(&child_path(&dir, p)))));
+            sub.set(VDFS_SINK, wrapped);
+        }
+
+        let resp = child.clone().route(rest.to_string(), sub).await?;
+        let key = ctx.payload_key();
+        let shape = resp.serialize().ok();
+
+        // 写 / 建目录回执：`adr` 是**出口口径**的事实（写入节点的完整地址），属主
+        // 作为树内 provider 只知道自己的相对位置、不知道根——由本层按展示口径回填
+        // （与旧访问层同一条规则：有 `name` 就 `<地址>/<name>`，没有就是地址本身）。
+        if matches!(
+            key.as_deref(),
+            Some(a) if a == vdfs_write::Request::ACTION_KEY || a == vdfs_mkdir::ACTION_KEY
+        ) {
+            if let Some(serde_json::Value::Object(_)) = shape {
+                let mut r = payload_as::<vdfs_write::Response>(resp)?;
+                if r.adr.as_deref().map(str::is_empty).unwrap_or(true) {
+                    r.adr = Some(match r.name.as_deref().filter(|name| !name.is_empty()) {
+                        Some(name) => display(&child_path(path, name)),
+                        None => display(path),
+                    });
+                }
+                return respond(&r);
             }
         }
 
-        let resp = child.route(rest.to_string(), sub).await?;
-
-        // 子挂载 list：隐藏属性是**机制级**的——任何子树里被标为 hidden 的子节点
-        // 都不出现，不因它来自哪个插件而异（`with_hidden` 那次调用除外）。
+        // 子挂载 list：属主只回答**裸清单**（`Vec<VdfsItem>`），容器在这里做齐访问层
+        // 的统一回答——隐藏过滤、地址回填、目录节点、机制动作、检索入口。
         //
-        // 过滤只作用于**裸清单**（`Vec<VdfsItem>`）：VDFS 入口插件回答的是入口信封
-        // （`vdfs_list::Response`：path + node + items），隐藏过滤已在访问层完成，本层
-        // 若把信封当清单解析就成了「map 当 sequence」。类型擦除下按形状分流——容器
-        // 仍然不认识任何具体资源，只认识「清单」这一种形状。
-        if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
-            if let Ok(serde_json::Value::Array(_)) = resp.serialize() {
-                let all = ctx
-                    .payload::<vdfs_list::Request>()
-                    .map(|r| r.with_hidden)
-                    .unwrap_or(false);
-                let mut items = payload_as::<Vec<VdfsItem>>(resp)?;
-                if !all {
-                    items.retain(|it| !it.node.hidden);
+        // 若属主直接给出了入口信封（`vdfs_list::Response`：path + node + items），
+        // 就不再包第二层，只补机制动作——类型擦除下按形状分流，容器仍然不认识
+        // 任何具体资源，只认识「清单」这一种形状。
+        if key.as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
+            match shape {
+                Some(serde_json::Value::Array(_)) => {
+                    let all = ctx
+                        .payload::<vdfs_list::Request>()
+                        .map(|r| r.with_hidden)
+                        .unwrap_or(false);
+                    let mut items = payload_as::<Vec<VdfsItem>>(resp)?;
+                    if !all {
+                        items.retain(|it| !it.node.hidden);
+                    }
+                    // 目录节点向属主探测（`Stat("")`）：挂载点自述里可能带「可新建
+                    // 类型」（如 agent 目录的「新建会话」）——那是属主的动态自述，
+                    // 本层合成不出，探测失败再落通用目录节点。
+                    let dir = match self.probe_child(ctx, name, &child).await {
+                        Some(n) => n,
+                        None => dir_self(path),
+                    };
+                    return respond(&list_response(&display(path), items, dir));
                 }
-                return respond(&items);
+                Some(serde_json::Value::Object(_)) => {
+                    let mut envelope = payload_as::<vdfs_list::Response>(resp)?;
+                    if envelope.path.is_empty() {
+                        envelope.path = display(path);
+                    }
+                    let base = envelope.path.clone();
+                    fill_paths(&base, &mut envelope.items);
+                    inject_actions(&mut envelope.node);
+                    for it in envelope.items.iter_mut() {
+                        inject_actions(&mut it.node);
+                    }
+                    return respond(&envelope);
+                }
+                _ => {}
+            }
+        }
+        // stat：节点自述照旧，只补机制内置动作（删除 / 打开）。
+        if key.as_deref() == Some(vdfs_stat::ACTION_KEY) {
+            if let Some(serde_json::Value::Object(_)) = shape {
+                let mut node = payload_as::<VdfsNode>(resp)?;
+                inject_actions(&mut node);
+                return respond(&node);
             }
         }
         Ok(resp)

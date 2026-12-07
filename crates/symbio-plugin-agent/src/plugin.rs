@@ -45,7 +45,7 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
-use symbio_plugin_api::{action_call, payload_as};
+use symbio_plugin_api::action_call;
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};
 
@@ -437,7 +437,7 @@ impl AgentPlugin {
             return Vec::new();
         };
         match action_call(&parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), ctx).await {
-            Ok(resp) => payload_as::<Vec<VdfsItem>>(resp)
+            Ok(resp) => symbio_plugin_api::vdfs_list_items(resp)
                 .map(|items| {
                     items
                         .into_iter()
@@ -781,28 +781,14 @@ impl Plugin for AgentPlugin {
     }
 }
 
-/// 宿主 VDFS 根地址（群聊/委托需要把相对地址拼成绝对地址）。
-pub(crate) async fn root_addr(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> Result<String, PluginError> {
-    let call = ctx.fork();
-    call.set_payload(vdfs_root::ACTION_KEY)?;
-    // 裸 `vdfs` = 进入地址空间（动作 `vdfs.root`，不带地址）：容器按首段
-    // 转给 vdfs 插件，根名由后端给出，调用方不持有它。
-    let response = router
-        .clone()
-        .route(symbio_plugin_api::PLUGIN_ID_VDFS.to_string(), call)
-        .await?;
-    let v = response
-        .get::<vdfs_list::Response>()
-        .map_err(PluginError::InternalError)?;
-    // 归一化保留方案根（`<scheme>://` 的 `//` 不是尾斜杠），其余尾斜杠折掉。
-    let path = symbio_plugin_api::vdfs_normalize_path(&v.path);
-    if path.is_empty() {
-        return Err(PluginError::InternalError("vdfs/root 未返回根地址".into()));
-    }
-    Ok(path)
+/// 体系根地址（群聊/委托需要把相对地址拼成绝对地址）。
+///
+/// 根名是**静态声明**（`AddrRootDecl`，由 vdfs 插件在装配前登记），任何插件实例
+/// 出现之前就能读到——不需要问谁，也不需要经过任何路由。
+pub(crate) fn root_addr() -> String {
+    symbio_plugin_api::declared_addr_root()
+        .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+        .to_string()
 }
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_AGENT, AgentPlugin::build, dyn Plugin);
@@ -1011,7 +997,6 @@ pub(crate) use self::words::{
 // 收件箱条目类型：`nodes` / `vdfs_inbox` / `inbox` 经 `use super::*;` 取用
 pub(crate) use super::active::InboxItem;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_root;
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

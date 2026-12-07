@@ -177,11 +177,11 @@ pub use symbio_platform::sdk::plugin::{
 pub use symbio_platform::sdk::projection::vocab::CommitmentVocab;
 pub const TASK_CAP: usize = 1;
 pub use symbio_platform::sdk::round::node_build;
-//  沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项。
-#[rustfmt::skip] //：锁定转出块排布，压缩陈旧注释抵消新增行（同  口径）
+#[rustfmt::skip] // 沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项；锁定单行排布（同  口径）
 pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
 pub use symbio_platform::kernel::vdfs::{strip_vap_scheme, VAP_SCHEME};
-pub use symbio_platform::sdk::address::{absolute_addr, descend_addr, join_addr, AddrRootDecl};
+#[rustfmt::skip] // 单行转出：加 declared_addr_root 不新增行（FA-001 口径）
+pub use symbio_platform::sdk::vdfs::{absolute_addr, declared_addr_root, descend_addr, join_addr, vdfs_list_items, AddrRootDecl};
 pub use symbio_platform::sdk::vdfs::action::{
     action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty,
 };

@@ -28,7 +28,7 @@ use std::time::Duration;
 use symbio_plugin_api::chat_node as cm;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    action_call, clock_now_ms, join_addr, payload_as, plugin_error_as_vdfs, ActionRequest, Plugin,
+    action_call, clock_now_ms, join_addr, plugin_error_as_vdfs, ActionRequest, Plugin,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest,
     VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult, EVENT_TRIGGER_KIND_SCHEDULED,
     EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
@@ -275,8 +275,8 @@ impl HeartbeatPlugin {
         // 构造期注入的容器句柄兜底（route + `vdfs.write` 契约）。
         // 完整地址来自 owner 随清单节点给出的 `agent_adr`，本插件不拿 `view.id` 拼 `<根>/agent/<id>`。
         let addr = join_addr(&view.agent_adr, SEG_INBOX);
-        // 信封 = route 路径 `vdfs/<地址>` + 动作标记 + 契约载荷（写体嵌套 `content`）。
-        let mut metadata = json!({ "path": format!("vdfs/{addr}") });
+        // 信封 = route 路径（资源地址）+ 动作标记 + 契约载荷（写体嵌套 `content`）。
+        let mut metadata = json!({ "path": &addr });
         metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
         let invoke = PluginMessageWire {
             metadata,
@@ -308,7 +308,9 @@ async fn list_agents(
     let resp = action_call(parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), req)
         .await
         .map_err(plugin_error_as_vdfs)?;
-    payload_as::<Vec<symbio_plugin_api::VdfsItem>>(resp)
+    // 容器在出口统一回答入口信封（条目地址回填、机制动作注入都在那一层），
+    // 本处按形状容错解析，不关心拿到的具体是哪种合法形状。
+    symbio_plugin_api::vdfs_list_items(resp)
 }
 
 #[cfg(test)]
