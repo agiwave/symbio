@@ -354,3 +354,35 @@ fn roster_carries_member_capabilities_and_multi_room_guidance() {
     assert!(system.contains("每个群聊的消息分成独立轮次送达"));
     assert!(delivery.contains("那些房间的消息会各自单独送达"));
 }
+
+#[test]
+fn pure_acknowledgments_are_recognized_but_real_reports_are_not() {
+    // 整条都是确认（含标点、语气、英文）——这些会在群里唤一轮却没有任何新信息。
+    for text in [
+        "收到",
+        "收到。",
+        "已收到，谢谢",
+        "好的！",
+        "明白了～",
+        "了解，感谢 👍",
+        "OK",
+        "ok, thanks",
+        "Thank you.",
+        "辛苦了",
+    ] {
+        assert!(super::is_pure_acknowledgment(text), "应判为纯回执：{text}");
+    }
+    // 带任何实际内容（哪怕只有半句）都不算回执：判定过宽会吞掉真正的通报。
+    for text in [
+        "收到，页面已写入 site/index.html",
+        "好的，我把栅格加回去了",
+        "已完成，路径 site/index.html",
+        "了解。验收项第 3 条还没做，我继续。",
+        "收到文案后我会重写页面",
+    ] {
+        assert!(
+            !super::is_pure_acknowledgment(text),
+            "不应判为纯回执：{text}"
+        );
+    }
+}

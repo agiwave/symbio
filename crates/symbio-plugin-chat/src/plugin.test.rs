@@ -538,6 +538,10 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
     .await;
     assert!(error.contains("非房间成员"), "{error}");
 
+    // 空点名不能当「没有点名」静默吃掉：那正好是一次没接上手的交接。
+    let error = send_error(&plugin, id, json!({ "text": "hi", "mentions": ["  "] })).await;
+    assert!(error.contains("空的主体地址"), "{error}");
+
     let first = action(&plugin, id, "send", json!({ "text": "第一条" })).await;
     let first_id = first["id"].as_str().unwrap().to_string();
     let sent = action(

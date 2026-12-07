@@ -351,7 +351,13 @@ impl ChatPlugin {
         let mut mentions: Vec<String> = Vec::new();
         for mention in request.mentions {
             let mention = mention.trim().to_string();
-            if mention.is_empty() || mentions.contains(&mention) {
+            // 空点名不是「没有点名」：调用方本意是交接，丢成空数组后这条消息
+            // 看起来就是一次普通发言，接力静默断掉且无人知情（真实模型把
+            // mention 填成空串，整条交接链停在那一句）。拒绝是显式的。
+            if mention.is_empty() {
+                return Err(VdfsError::invalid("mentions 不能包含空的主体地址"));
+            }
+            if mentions.contains(&mention) {
                 continue;
             }
             require_principal_adr(&mention)?;

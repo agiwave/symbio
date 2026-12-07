@@ -120,6 +120,16 @@ impl ChatSendTool {
         if text.is_empty() {
             return Err(PluginError::ValidationError("消息正文不能为空".to_string()));
         }
+        // 纯确认不落到房间里：回执已由框架投给派活人，再补一句「收到」只会把
+        // 对方唤醒新一轮（判据与理由见 [`super::is_pure_acknowledgment`]）。
+        // 这里返回「已跳过」而不是报错：报错会把模型留在同一轮里反复重试同一条
+        // 确认（实测一句「收到」被拒了四次），而本轮本来就该到此为止。
+        if super::is_pure_acknowledgment(&text) {
+            return Ok(json!({
+                "skipped": "acknowledgment",
+                "note": "只有确认、没有新信息，未发出：回执已由框架送给派活人，本轮到此结束。"
+            }));
+        }
         // 发送者只能来自本轮上下文：模型参数里没有 principal_adr。这里用聊天成员
         // （完整会话地址），不是授权 persona，也不是幂等 holder。
         let principal_adr = ctx.get(super::round::CHAT_MEMBER_ADR).unwrap_or_default();

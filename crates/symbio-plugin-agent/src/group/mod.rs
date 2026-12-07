@@ -323,6 +323,71 @@ fn handback_dispatcher(messages: &[RoomMessage], index: usize) -> Option<&str> {
     Some(dispatcher)
 }
 
+/// 「纯回执」判据：整条正文只有「收到 / 好的 / 明白 / 感谢」这类确认，没有新信息。
+///
+/// 回执已经由框架算（见 [`handback_dispatcher`]）：接手者把活做完正常说一句，
+/// 结果就会回到派活人那里。模型再补一句「收到，已确认」只会唤醒对方一轮，两个
+/// 成员就能用确认把房间刷满（真实场景：完成回报之后又互相回了三条「感谢」）。
+/// 这里只认「整条都是确认」——带任何实际内容（哪怕只有半句）都不算回执，
+/// 不因判定过宽而吞掉真正的通报。
+fn is_pure_acknowledgment(text: &str) -> bool {
+    // 长词在前：`好` 是 `好的` 的前缀，先剥短的会剩下 `的` 而被判成有内容。
+    const TOKENS: &[&str] = &[
+        "thank you",
+        "thankyou",
+        "已收到",
+        "收到了",
+        "明白了",
+        "了解了",
+        "知道了",
+        "没问题",
+        "got it",
+        "gotit",
+        "thanks",
+        "roger",
+        "noted",
+        "收到",
+        "好的",
+        "明白",
+        "了解",
+        "知道",
+        "谢谢",
+        "感谢",
+        "多谢",
+        "辛苦",
+        "可以",
+        "okay",
+        "sure",
+        "ok",
+        "行",
+        // 语气助词：剥掉确认词之后只剩它们，也仍然是「一句确认」。
+        "了",
+        "啦",
+        "呀",
+        "哦",
+        "哈",
+        "吧",
+    ];
+    // 标点、空白与表情不承载信息：先剔掉，只留字词与数字。
+    let mut rest: String = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase();
+    if rest.is_empty() || rest.chars().count() > 24 {
+        return false;
+    }
+    loop {
+        let Some(token) = TOKENS.iter().find(|token| rest.starts_with(**token)) else {
+            return rest.is_empty();
+        };
+        rest = rest[token.len()..].to_string();
+        if rest.is_empty() {
+            return true;
+        }
+    }
+}
+
 /// 把运行期间到达的消息写成模型能直接读的一段上下文。
 fn format_incoming(messages: &[(&RoomMessage, bool)], self_id: &str) -> String {
     let mut lines = vec![format!(
