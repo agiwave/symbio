@@ -2,6 +2,11 @@ use super::*;
 use symbio_platform::sdk::vdfs::declared_addr_root;
 use tokio::task::JoinSet;
 
+/// 已就绪的 `WorkerState` 就绪通道：这些用例不考启动窗口。
+fn ready_channel() -> watch::Sender<bool> {
+    watch::channel(true).0
+}
+
 /// 测试数据：会话地址（声明根 + agent 挂载段 + 名）。
 fn agent_addr_of(name: &str) -> String {
     let root = declared_addr_root().expect("declared root");
@@ -502,6 +507,7 @@ async fn deleting_a_agent_stops_its_worker_subtree_only() {
                 sender,
                 pending: Mutex::new(HashMap::new()),
                 resync_pending: AtomicBool::new(false),
+                ready: ready_channel(),
                 stop: CancellationToken::new(),
                 done,
             }),
@@ -587,6 +593,7 @@ async fn local_executor_events_are_not_relayed_to_other_local_executors() {
         sender: source_tx,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_channel(),
         stop: CancellationToken::new(),
         done: CancellationToken::new(),
     });
@@ -597,6 +604,7 @@ async fn local_executor_events_are_not_relayed_to_other_local_executors() {
         sender: local_tx,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_channel(),
         stop: CancellationToken::new(),
         done: CancellationToken::new(),
     });
@@ -607,6 +615,7 @@ async fn local_executor_events_are_not_relayed_to_other_local_executors() {
         sender: remote_tx,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_channel(),
         stop: CancellationToken::new(),
         done: CancellationToken::new(),
     });
@@ -656,6 +665,7 @@ async fn full_event_destination_does_not_block_relay_and_receives_one_resync() {
         sender,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_channel(),
         stop: CancellationToken::new(),
         done: CancellationToken::new(),
     });
@@ -712,6 +722,7 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
         sender,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_channel(),
         stop: CancellationToken::new(),
         done: CancellationToken::new(),
     });
@@ -762,4 +773,81 @@ async fn cancelled_dispatch_removes_pending_reply_and_durable_record() {
     .await
     .expect("cancelled dispatch cleanup");
     assert!(receiver.try_recv().is_ok(), "未发送的请求不得进入 worker");
+}
+
+/// 入队必须晚于 worker 就绪（= 启动快照已拍完）。
+///
+/// worker 在等 Ready 之前就发布到 `inner.workers`，并发派发能在那时拿到它。
+/// 若此刻就把请求写进 `pending`，启动快照会把它当成「启动前的残留」重放，
+/// 于是同一条请求被执行两次：先认领的赢，输的那次以
+/// `worker 读取 失败（…pending…）` 结束，回给用户的正是这次发送的响应。
+#[tokio::test]
+async fn dispatch_waits_for_worker_ready_before_touching_the_inbox() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let agent_dir = temp.path().join("agent");
+    write_agent(&agent_dir, "child", None);
+    let build = BuildId::parse(format!("{:064x}", 1)).expect("build");
+    let worker = EpochRegistry::new(agent_addr_of("child"), &agent_dir)
+        .expect("registry")
+        .allocate(build)
+        .expect("worker");
+    let (sender, mut receiver) = mpsc::channel(4);
+    let (ready, _) = watch::channel(false);
+    let state = Arc::new(WorkerState {
+        worker,
+        // 门只对进程内执行体（`local`）成立：子进程 worker 由 Ready 帧串行。
+        local: true,
+        sender,
+        pending: Mutex::new(HashMap::new()),
+        resync_pending: AtomicBool::new(false),
+        ready,
+        stop: CancellationToken::new(),
+        done: CancellationToken::new(),
+    });
+    let id = RequestId::parse("ready-gated-request").expect("id");
+    let request_id = id.clone();
+    let state_for_dispatch = Arc::clone(&state);
+    let dispatch = tokio::spawn(async move {
+        deliver(
+            &agent_addr_of("child"),
+            agent_dir,
+            &state_for_dispatch,
+            request_id,
+            message(&vdfs_write_route()),
+            VdfsCaller::Model,
+        )
+        .await
+    });
+
+    // 未就绪：请求不得落进 `pending`，也不得占用 reply 槽。
+    let inbox =
+        DurableInbox::new(agent_addr_of("child"), temp.path().join("agent")).expect("inbox");
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    assert!(inbox.recover().expect("recover").pending.is_empty());
+    assert!(state.pending.lock().await.is_empty());
+
+    // 就绪之后照常入队并投递。
+    let _ = state.ready.send(true);
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            if state.pending.lock().await.contains_key(&id) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("ready 后应完成入队");
+    assert_eq!(
+        inbox.recover().expect("recover").pending.len(),
+        1,
+        "就绪后请求必须落在 pending"
+    );
+    assert!(dispatch.await.expect("dispatch task").is_ok());
+    assert!(matches!(
+        receiver.try_recv(),
+        Ok(Outgoing::Request { id: sent, .. }) if sent == id
+    ));
 }

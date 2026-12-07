@@ -19,7 +19,7 @@ use symbio_plugin_api::{
 };
 use tokio::io::{split, AsyncRead, AsyncWrite, BufReader};
 use tokio::process::Child;
-use tokio::sync::{mpsc, oneshot, Mutex, RwLock as AsyncRwLock};
+use tokio::sync::{mpsc, oneshot, watch, Mutex, RwLock as AsyncRwLock};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
@@ -154,6 +154,10 @@ struct WorkerState {
     sender: mpsc::Sender<Outgoing>,
     pending: Mutex<HashMap<RequestId, oneshot::Sender<Result<Value, String>>>>,
     resync_pending: AtomicBool,
+    /// 启动是否完工（就绪 = 启动快照已经拍完）。
+    ///
+    /// 见 [`wait_ready`]：入队早于快照会让同一条请求既被重放、又被正常投递。
+    ready: watch::Sender<bool>,
     stop: CancellationToken,
     done: CancellationToken,
 }
@@ -163,6 +167,32 @@ impl WorkerState {
         let mut pending = self.pending.lock().await;
         for (_, reply) in pending.drain() {
             let _ = reply.send(Err(error.to_string()));
+        }
+    }
+}
+
+/// 等到 worker 完成启动（启动快照已拍完）。
+///
+/// **入队必须晚于启动快照**：快照里的 `pending` 会被当作「启动前的残留」重放。
+/// 而 worker 在等 Ready 之前就已经发布到 `inner.workers`，并发派发能在那一刻
+/// 拿到它、把请求写进 `pending`；快照随后把这些**正在正常投递**的请求也收进去，
+/// 于是同一条请求被重放和投递各执行一次——先认领的那次赢，输的那次以
+/// `worker 读取 失败（…pending…）: 系统找不到指定的文件` 结束，而这正是用户那次
+/// 发送的响应（新建会话的第一条消息就被判成失败）。
+/// 返回 `false` ⇒ worker 在就绪前已停止。
+async fn wait_ready(worker: &WorkerState) -> bool {
+    let mut ready = worker.ready.subscribe();
+    loop {
+        if *ready.borrow() {
+            return true;
+        }
+        tokio::select! {
+            _ = worker.stop.cancelled() => return false,
+            changed = ready.changed() => {
+                if changed.is_err() {
+                    return false;
+                }
+            }
         }
     }
 }
@@ -731,6 +761,11 @@ async fn deliver(
     message: PluginMessageWire,
     caller: VdfsCaller,
 ) -> Result<oneshot::Receiver<Result<Value, String>>, String> {
+    // 进程内执行体：先等启动快照，再入队（理由见 [`wait_ready`]）。子进程 worker
+    // 没有跨进程信号可用，保持原行为（宿主只在 Ready 之后才发帧）。
+    if worker.local && !wait_ready(worker).await {
+        return Err("worker 已停止".to_string());
+    }
     let inbox = DurableInbox::new(agent_addr, agent_dir).map_err(|error| error.to_string())?;
     inbox
         .enqueue(
@@ -1002,6 +1037,9 @@ async fn spawn_worker(
 
     //：host 落点是进程内执行体；只有 container 仍派生独立进程。
     // 两条路径共用 WorkerLine 帧协议、durable inbox、epoch 与 WAL 租约语义。
+    //
+    // 就绪信号要穿过 bootstrap 交给进程内执行体（见 [`wait_ready`]），故先建通道。
+    let (ready_tx, _) = watch::channel(false);
     let stdin: Box<dyn AsyncWrite + Unpin + Send>;
     let stdout: Box<dyn AsyncRead + Unpin + Send>;
     let mut executor = None;
@@ -1016,6 +1054,9 @@ async fn spawn_worker(
             worker: worker.clone(),
             homedir: homedir.clone(),
             agent_dir: agent_dir.clone(),
+            // 进程内执行体能在快照拍完时就放行（早于 `worker_ready` 恢复动作）；
+            // 子进程 worker 递不了这个信号，改在 Ready 帧上放行。
+            ready: Some(ready_tx.clone()),
         };
         let executor_worker = worker.clone();
         let root_factory = Arc::clone(&inner.root_factory);
@@ -1039,6 +1080,7 @@ async fn spawn_worker(
         sender,
         pending: Mutex::new(HashMap::new()),
         resync_pending: AtomicBool::new(false),
+        ready: ready_tx,
         stop: stop.clone(),
         done: CancellationToken::new(),
     });
@@ -1128,6 +1170,9 @@ async fn spawn_worker(
                 Some(pid) => info!(worker = %worker, pid, "worker 已就绪"),
                 None => info!(worker = %worker, "会话执行体已就绪（进程内）"),
             }
+            // 启动快照已在执行体里拍完（Ready 晚于它）：此刻起入队才是安全的。
+            // 子进程 worker 靠这一下；进程内执行体已在快照处先放行。
+            state.ready.send_replace(true);
             return Ok(state);
         }
         Ok(Ok(Err(error))) => error,

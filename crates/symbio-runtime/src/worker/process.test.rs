@@ -363,6 +363,7 @@ async fn host_executor_runs_the_worker_protocol_over_duplex_io() {
         worker: worker.clone(),
         homedir: homedir.clone(),
         agent_dir: agent_dir.clone(),
+        ready: None,
     };
 
     let (control, unit) = tokio::io::duplex(super::super::protocol::MAX_LINE_BYTES);

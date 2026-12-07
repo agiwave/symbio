@@ -132,7 +132,7 @@ enum CompletionOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct InboxRecord {
+pub(super) struct InboxRecord {
     version: u8,
     item: InboxItem,
     #[serde(default)]
@@ -390,7 +390,11 @@ impl DurableInbox {
                     )
                 };
                 for path in json_files(&dir)? {
-                    let record = read_record(&path)?;
+                    // 跨进程 / 跨线程的认领与完成会让某条刚列出的记录在读到之前
+                    // 就已换目录：快照少一条是正常的，不是损坏。
+                    let Some(record) = read_present_record(&path)? else {
+                        continue;
+                    };
                     self.validate_record(&record, &path, record.item.id(), state == COMPLETED)?;
                     match accept_seqs.entry(record.item.accept_seq) {
                         std::collections::btree_map::Entry::Vacant(entry) => {
@@ -539,11 +543,18 @@ impl DurableInbox {
         self.validate_record(record, path, request, true)
     }
 
+    /// 当前待认领条目（按目录快照读一遍）。
+    ///
+    /// 列目录与逐条读之间，任何一条都可能被认领 / 完成 / 取消移出 `pending`——
+    /// 那是**正常推进**，不是故障，见 [`read_present_record`]。
     fn pending(&self) -> Result<Vec<InboxItem>, WorkerError> {
-        json_files(&self.pending_dir())?
-            .iter()
-            .map(|path| Ok(read_record(path)?.item))
-            .collect()
+        let mut items = Vec::new();
+        for path in json_files(&self.pending_dir())? {
+            if let Some(record) = read_present_record(&path)? {
+                items.push(record.item);
+            }
+        }
+        Ok(items)
     }
 
     fn find_accepted(&self, id: &RequestId) -> Result<Option<InboxItem>, WorkerError> {
@@ -702,6 +713,21 @@ fn json_files(dir: &Path) -> Result<Vec<PathBuf>, WorkerError> {
     }
     paths.sort();
     Ok(paths)
+}
+
+/// 读一条记录；文件已在列目录之后被移走（认领 / 完成 / 取消）⇒ `Ok(None)`。
+///
+/// 目录快照（[`DurableInbox::pending`] / `recover`）是「列目录 → 逐条读」两步，
+/// 中间的窗口里记录完全可能换目录。把这种**正常推进**当故障的后果不是少读一条：
+/// 新建会话的第一条消息会以 `worker 读取 失败（…pending…）: 系统找不到指定的文件`
+/// 打成 400，用户看到「发送失败」，而这一轮其实已经跑起来了。
+/// 内容坏 / 版本不认识才是故障，仍照常上报。
+pub(super) fn read_present_record(path: &Path) -> Result<Option<InboxRecord>, WorkerError> {
+    match read_record(path) {
+        Ok(record) => Ok(Some(record)),
+        Err(error) if is_not_found(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn read_record(path: &Path) -> Result<InboxRecord, WorkerError> {

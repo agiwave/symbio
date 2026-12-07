@@ -19,7 +19,7 @@ use symbio_plugin_api::{
     VDFS_CALLER,
 };
 use tokio::io::{stdin, stdout, AsyncRead, AsyncWrite, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
@@ -41,6 +41,10 @@ pub struct WorkerBootstrap {
     pub worker: WorkerId,
     pub homedir: PathBuf,
     pub agent_dir: PathBuf,
+    /// 宿主内执行体的「启动快照已拍完」信号（进程内 worker 才有，见
+    /// [`supervisor::wait_ready`] 的理由）。子进程 worker 为 `None`：它跨进程
+    /// 递不了，宿主改在 Ready 帧上放行。
+    pub ready: Option<watch::Sender<bool>>,
 }
 
 struct WorkerRuntime {
@@ -55,6 +59,7 @@ struct WorkerRuntime {
 
 struct PluginRecovery {
     runtime: Arc<WorkerRuntime>,
+    ready: Option<watch::Sender<bool>>,
 }
 
 #[async_trait]
@@ -66,13 +71,26 @@ impl WorkerRecovery for PluginRecovery {
         symbio_providers::attach_agent_identity(ctx.as_ref(), &runtime.agent_addr);
         ctx.set(VDFS_CALLER, VdfsCaller::Manager);
         install_worker_ports(&ctx, Arc::clone(&runtime.launcher));
+        // **先拍快照，再跑 `worker_ready`**。顺序反了就会自相矛盾：`worker_ready`
+        // 处理的恢复动作本身会派发一轮请求（派发只做 `enqueue` + 帧投递），那条
+        // 请求此刻已落在 `pending` 里；等它跑完再快照，就会把**正在正常投递**的
+        // 请求一并当成「启动前的残留」交给下面的重放循环执行——同一条请求被重放
+        // 与投递各执行一次，先认领的那次赢，输的那次以
+        // `worker 读取 失败（…pending…）` 结束，而这恰好是用户那次发送的响应。
+        // 残留只可能来自**本次启动之前**，所以快照早于 `worker_ready` 是对的。
+        let snapshot = runtime.inbox.recover()?;
+        // 快照到手就放行入队：此后的 `worker_ready` 恢复动作要派发也安全了。
+        if let Some(ready) = &self.ready {
+            // `send_replace`：此刻可能还没有等待者（接收端全部 drop 时 `send` 不写值）。
+            ready.send_replace(true);
+        }
         runtime
             .root
             .clone()
             .route(ROUTE_AGENT_WORKER_READY.to_string(), ctx)
             .await
             .map_err(|error| WorkerError::Invalid(error.to_string()))?;
-        let snapshot = reconcile_interrupted(&runtime.inbox, worker, &runtime.inbox.recover()?)?;
+        let snapshot = reconcile_interrupted(&runtime.inbox, worker, &snapshot)?;
         Ok(RecoveryReport { snapshot })
     }
 }
@@ -326,6 +344,7 @@ where
         worker,
         homedir,
         agent_dir,
+        ready,
     } = bootstrap;
     std::env::set_var("SYMBIO_HOMEDIR", &homedir);
     std::fs::create_dir_all(&homedir)
@@ -365,6 +384,7 @@ where
     });
     let recovery: Arc<dyn WorkerRecovery> = Arc::new(PluginRecovery {
         runtime: Arc::clone(&runtime),
+        ready,
     });
     let ready = WorkerStartup::new(
         recovery,

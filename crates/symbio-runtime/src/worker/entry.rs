@@ -71,6 +71,8 @@ fn parse_worker<I: IntoIterator<Item = String>>(argv: I) -> Result<WorkerBootstr
         worker,
         homedir,
         agent_dir,
+        // 子进程 worker：宿主拿不到这里的信号，就绪由 Ready 帧表达。
+        ready: None,
     })
 }
 

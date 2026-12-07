@@ -410,6 +410,34 @@ fn recovery_finishes_an_interrupted_receipt_publication() {
     assert!(!source.exists());
 }
 
+/// 列目录之后、读之前被移走的记录是**正常推进**，不是故障。
+///
+/// 这个窗口真实存在：`recover()` 列表时消息还在 `pending`，读之前 worker 已把
+/// 它认领走了（`rename` 到 `claimed`）。硬失败会让新建会话的第一条消息以
+/// `worker 读取 失败（…pending…）` 收场——而这一轮其实已经跑起来了。
+#[test]
+fn vanished_pending_record_is_skipped_not_an_error() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let inbox = DurableInbox::new("agent-1", temp.path()).expect("inbox");
+    inbox
+        .enqueue(request("request-a", "first"))
+        .expect("enqueue");
+    let mut listing = temp.path().join("worker/inbox/pending/request-a.json");
+    // 模拟「列目录后、读之前被认领走」：快照里的路径已不存在。
+    std::fs::remove_file(&listing).expect("模拟认领移走");
+    assert!(inbox::read_present_record(&listing)
+        .expect("消失的 pending 不是故障")
+        .is_none());
+
+    // 内容坏仍算故障（不能连带把损坏记录静默吞掉）。
+    listing = temp.path().join("worker/inbox/pending/request-b.json");
+    std::fs::write(&listing, b"{not-json").expect("write corrupt record");
+    assert!(matches!(
+        inbox::read_present_record(&listing),
+        Err(WorkerError::Corrupt { .. })
+    ));
+}
+
 #[test]
 fn corrupt_pending_record_is_not_silently_dropped() {
     let temp = tempfile::tempdir().expect("tempdir");
