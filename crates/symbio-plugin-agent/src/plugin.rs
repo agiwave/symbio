@@ -28,6 +28,7 @@
 use super::chat_agent::PersistentChatAgent;
 pub use super::config::{AgentConfig, PresentationTree};
 use super::types::{is_packed, Agent, AgentSummary};
+use crate::PLUGIN_ID_AGENT;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -44,7 +45,6 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{action_call, payload_as};
 use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};

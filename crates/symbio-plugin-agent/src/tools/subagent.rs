@@ -50,6 +50,7 @@
 //! 始终由子会话存储元数据承载，无进程内状态。
 
 use super::behavior::{ASSIGN_WORK, DELEGATION_PROMISE};
+use crate::PLUGIN_ID_AGENT;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -59,7 +60,6 @@ use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction,
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
 use symbio_plugin_api::ActionRequest;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     action_call, event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
     plugin_error_as_vdfs, EVENT_BUS_KIND_VDFS,

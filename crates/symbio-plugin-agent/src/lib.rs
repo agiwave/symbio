@@ -38,13 +38,19 @@ mod store;
 pub(crate) mod types;
 mod workdir;
 
+/// 本插件的部署身份：目录名即实例名（E-001 守），字面量只此一处。
+pub(crate) const PLUGIN_ID_AGENT: &str = "agent";
+
 /// 测试用插件目录：配置文件（`PLUGIN.yml`）的落盘目标
 ///
 /// 单元测试不装配容器，因此没有 `PLUGIN_DIR`；指向临时目录即可——这些用例
 /// 要么只读、要么在校验阶段就被拦下，不会真的写盘。
 #[cfg(test)]
 pub(crate) fn test_dir() -> symbio_plugin_api::PluginDir {
-    symbio_plugin_api::PluginDir::at(std::env::temp_dir().join("symbio-test-agent"), "agent")
+    symbio_plugin_api::PluginDir::at(
+        std::env::temp_dir().join("symbio-test-agent"),
+        PLUGIN_ID_AGENT,
+    )
 }
 
 // 装配声明：装在第几位、能不能被停用 / 卸载、是不是市场可选。

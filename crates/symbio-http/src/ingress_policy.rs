@@ -38,20 +38,20 @@ const IDEMPOTENCY_CAPACITY: usize = 4096;
 const MAX_IDEMPOTENCY_KEY_BYTES: usize = 200;
 const MAX_TRACE_ID_BYTES: usize = 200;
 
-/// vdfs 调用的**地址段**（信封 route = `vdfs/<地址>`；根调用无地址段）。
-/// 这条 route 是不是资源寻址调用：首段 == vdfs 插件的挂载名（`PLUGIN_ID_VDFS`）。
+/// 这条 route 会不会分发到 VDFS：首段 == VDFS 插件的挂载名。
 ///
-/// 入口段是部署身份，值只从 owner 取；这里只留一行判定，不写 `"vdfs"` 字面量。
+/// 只剩 `is_readonly_allowed` 一个读者——那条白名单是纯函数（拿不到装配表），且它的
+/// 语义是「放行」，必须 fail-closed 地确认 route 通向 VDFS，不能只看 action。这是
+/// 全仓最后一处「架构读插件名」，成因见 DE-061 的欠账记录。
 fn is_resource_route(path: &str) -> bool {
     path.split('/').next() == Some(symbio_plugin_api::PLUGIN_ID_VDFS)
 }
 
-/// `<入口段>/<地址>` 里的**地址**（只剥入口段与一个分隔符，前导 `/` 与 `..` 留给校验拒绝）。
+/// `<入口段>/<地址>` 里的**地址**（只剥首段与一个分隔符，前导 `/` 与 `..` 留给校验拒绝）。
+///
+/// 剥的是「首段这个位置」，不是某个名字：入口段叫什么由调用方的 route 决定。
 fn resource_route_addr(path: &str) -> &str {
-    match path.strip_prefix(symbio_plugin_api::PLUGIN_ID_VDFS) {
-        Some(rest) => rest.strip_prefix('/').unwrap_or(rest),
-        None => path,
-    }
+    path.split_once('/').map_or("", |(_, rest)| rest)
 }
 
 /// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
@@ -164,9 +164,15 @@ pub fn authorize_model_message_at(
         return Err("trace_id 形状不合法".to_string());
     }
 
-    // vdfs 调用（route 首段 `vdfs`）按 metadata.action 分流：读动作与会话订阅按
-    // 地址域授权，写动作只放行收件箱文本写入。地址在信封 route 上，不在载荷里。
-    if is_resource_route(&path) {
+    // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
+    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。route 首段原样保留，回填时
+    // 拼回同一个首段——归一化只折叠地址，不改路线的宿主角。
+    let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str())
+        || is_vdfs_watch_action(&action)
+        || action == vdfs_write::Request::ACTION_KEY
+        || action == vdfs_root::ACTION_KEY;
+    let route_entry = path.split('/').next().unwrap_or_default().to_string();
+    if is_vdfs_call {
         match action.as_str() {
             vdfs_root::ACTION_KEY => {}
             a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
@@ -176,7 +182,7 @@ pub fn authorize_model_message_at(
                     declared,
                     &message.payload,
                 )?;
-                path = format!("vdfs/{normalized}");
+                path = format!("{route_entry}/{normalized}");
             }
             vdfs_write::Request::ACTION_KEY => {
                 let normalized = authorize_inbox_addr(
@@ -185,7 +191,7 @@ pub fn authorize_model_message_at(
                     declared,
                     &message.payload,
                 )?;
-                path = format!("vdfs/{normalized}");
+                path = format!("{route_entry}/{normalized}");
             }
             _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
         }

@@ -29,7 +29,7 @@ use symbio_platform::sdk::governance::VisScope;
 use symbio_plugin_api::reports::ReportCtx;
 
 use super::stats::{AgentStats, TierRow};
-use symbio_plugin_api::PLUGIN_ID_AGENT;
+use crate::PLUGIN_ID_AGENT;
 
 /// 读侧出口的**读方身份声明**：见 [`crate::plugin::actions::viewer`]。
 pub(super) use crate::plugin::actions::viewer::Request as ViewerRequest;

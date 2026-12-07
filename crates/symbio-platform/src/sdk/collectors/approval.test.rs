@@ -162,12 +162,11 @@ fn explicit_sandbox_selection_without_a_handle_fails_closed() {
 
 fn bind_call(ctx: &Arc<dyn PluginInvokeRequest>, call_id: &str, session: &str) {
     ctx.set(TOOL_CALL_ID, call_id.to_string());
-    // 智能体地址按部署身份拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
-    // 「只有地址、无视图」的绑定。
-    let addr = crate::sdk::vdfs::join_addr(
-        crate::kernel::vdfs::VAP_SCHEME,
-        &format!("{}/{}", crate::deploy::PLUGIN_ID_AGENT, session),
-    );
+    // 智能体地址按部署形态拼：sdk 的生产面不生产地址（`V-003`），测试里自己造一份
+    // 「只有地址、无视图」的绑定。段名由夹具自带，不借用生产常量——借用会制造
+    // 「那个 crate 恰好被链接」的隐形前提。
+    let addr =
+        crate::sdk::vdfs::join_addr(crate::kernel::vdfs::VAP_SCHEME, &format!("agent/{session}"));
     ctx.set(AGENT_KEY, AgentHome::with_work(addr, None, None));
     // 主体地址同一处给：绑定比较读的是主体格（`AGENT_PRINCIPAL`），不是地址段。
     ctx.set(

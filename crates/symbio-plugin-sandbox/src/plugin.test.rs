@@ -98,10 +98,11 @@ fn test_plugin() -> Arc<SandboxPlugin> {
 }
 
 fn test_plugin_in(dir: std::path::PathBuf) -> Arc<SandboxPlugin> {
+    // 旧落位的目录名是**历史字面量**（夹具自带，不借用那个插件当前的部署身份常量）。
     let legacy = dir
         .parent()
-        .map(|parent| parent.join(PLUGIN_ID_AGENT))
-        .unwrap_or_else(|| dir.join(PLUGIN_ID_AGENT));
+        .map(|parent| parent.join("agent"))
+        .unwrap_or_else(|| dir.join("agent"));
     let grants = Arc::new(GrantStore::load(&dir, &legacy));
     Arc::new(SandboxPlugin {
         dir: PluginDir::at(dir, PLUGIN_ID_SANDBOX),

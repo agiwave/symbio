@@ -7,8 +7,8 @@
 //! 谁也别替对方认地址；架构层（platform / runtime / http / providers）不拼装、
 //! 不解析，线上只传地址。
 
+use crate::PLUGIN_ID_AGENT;
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 本请求的智能体 id（无会话作用域 / 地址段为空 ⇒ 空串）。
 ///

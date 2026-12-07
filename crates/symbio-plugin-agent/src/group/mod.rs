@@ -15,7 +15,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginInvokeRequest};
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
 
-use symbio_plugin_api::PLUGIN_ID_AGENT;
+use crate::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{action_call, payload_as, PluginInvokeRequestExt};
 use tokio::sync::{mpsc, Mutex};
 

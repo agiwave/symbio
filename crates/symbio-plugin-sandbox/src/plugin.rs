@@ -27,8 +27,8 @@ use symbio_plugin_api::{
 use symbio_plugin_api::{
     AdrNewType, CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload,
     SandboxFace, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, PLUGIN_ID_AGENT, VDFS_CALLER,
-    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_NONE,
+    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
+    VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 
@@ -237,15 +237,18 @@ impl SandboxPlugin {
     /// 静态工厂（满足 `submit_object_creator!` 协议）。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SANDBOX);
-        // 旧位置 = 兄弟插件 `agent` 的目录。**这是全仓唯一按插件名推导别人物理落位的地方**，
-        // 判据上要写清为什么绕不开：一次性迁移必须读旧数据**原来所在的位置**，而那个位置
-        // 就是历史版本的布局，只有这次迁移知道。它的寿命等于「还有人从旧版升级」——
+        // 旧位置 = 历史版本里兄弟插件的目录名。**这是全仓唯一按插件名推导别人物理落位的
+        // 地方**，判据上要写清为什么绕不开：一次性迁移必须读旧数据**原来所在的位置**，而
+        // 那个位置就是历史版本的布局，只有这次迁移知道。它的寿命等于「还有人从旧版升级」——
         // 迁移窗口关闭时连同 `GrantStore::load_locked` 的 legacy 分支一起删，不要让它变成常驻。
+        //
+        // 迁移要读的是「当年那个名字」——那个插件以后改名，旧数据仍在旧名字下，
+        // 所以这里只能是字面量，不能取它的部署身份常量，也不能另立常量（那又是第二份家）。
         let legacy_agent_dir = dir
             .dir()
             .parent()
-            .map(|parent| parent.join(PLUGIN_ID_AGENT))
-            .unwrap_or_else(|| PathBuf::from(PLUGIN_ID_AGENT));
+            .map(|parent| parent.join("agent"))
+            .unwrap_or_else(|| PathBuf::from("agent"));
         let grants = Arc::new(GrantStore::load(dir.dir(), &legacy_agent_dir));
         Arc::new(SandboxPlugin {
             dir,

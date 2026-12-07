@@ -21,7 +21,7 @@
 //! | [`optional_plugins`] | `crates/symbio-plugin-plugin_manager`（插件市场候选） |
 //! | [`undisablable_plugins`] | `crates/symbio-plugin-composite`（执行停用前查）· `crates/symbio-plugin-plugin_manager`（界面置灰） |
 //! | [`role_plugins`] / [`role_plugin`] | 装配方按**角色**找兄弟插件（谁是根 / 容器 / 系统级 / 管理入口 / 界面偏好入口）——`home` · `composite` · `plugin_manager` · `crates/symbio` 的组合根 |
-//! | [`PLUGIN_ID_*`](PLUGIN_ID_AGENT) | **只剩地址语法段两个**（`agent` / `vdfs`）：ingress 与 runtime 在插件实例出现之前就要按它切 route 与地址域。其余插件 id 归各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
+//! | [`PLUGIN_ID_*`](PLUGIN_ID_AGENT) | **只剩地址语法段两个**（`agent` / `vdfs`）：读者**全在内核**（ingress 切 route 与地址域、runtime 分 worker 路由）——判断发生在任何插件实例出现之前，且内核不能反向依赖插件 crate。插件自身一律用 `pub(crate) const PLUGIN_ID_X` 自持，**不从门面取自己的名字** |
 //!
 //! ## 加一个插件要动哪里
 //!

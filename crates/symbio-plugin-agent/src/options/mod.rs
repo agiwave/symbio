@@ -41,6 +41,7 @@
 
 use super::capabilities::collect_options;
 use super::plugin::AgentPlugin;
+use crate::PLUGIN_ID_AGENT;
 use serde_json::json;
 use std::sync::Arc;
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
@@ -50,7 +51,6 @@ use symbio_platform::kernel::present::{
 };
 use symbio_platform::sdk::capability::capability_option_fields;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::PLUGIN_ID_AGENT;
 
 /// 会话自有选项的展示顺序（号段见模块文档）
 const ORDER_WORKDIR: i32 = 10;
