@@ -14,10 +14,10 @@
 
   ## 与 `ext = agent` 的分工
 
-  - `agent`（会话叶子）：聊天工作区，可发言；
+  - `agent`（智能体叶子）：聊天工作区，可发言；
   - `message`（列表项）：这条消息本身的视图，LLM 与前端读到的是同一份。
 
-  正文初值来自一次 `vdfs/read`，此后**随 `updated` + `delta` 就地增长**——这正是
+  正文初值来自一次 `vdfs.read`，此后**随 `updated` + `delta` 就地增长**——这正是
   「流式即文件追加」的可视化：消息是 `<根>/agent/<aid>/message` 这个文件夹里的一个
   **文件**，流式输出是它的内容在增长。
 
@@ -88,7 +88,7 @@ defineEmits<{
   (e: 'delete'): void
 }>()
 
-/** 正文（由 `useAdr` 的一次 `vdfs/read` 填充；本视图不做增量拼接） */
+/** 正文（由 `useAdr` 的一次 `vdfs.read` 填充；本视图不做增量拼接） */
 const body = computed(() => (typeof props.data === 'string' ? props.data : ''))
 
 /** 超过这个字数就折叠正文（只折叠呈现，不丢内容） */

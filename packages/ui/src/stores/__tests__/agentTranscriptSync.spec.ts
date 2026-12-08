@@ -250,7 +250,7 @@ describe('消息帧：语义全在 data 的字段上（信封没有操作枚举�
     await vi.advanceTimersByTimeAsync(0)
 
     expect(spy.calls).toEqual(['message:s1:m1:正文'])
-    // 两次回读都打消息节点（不打会话节点），且**理由**随请求给出
+    // 两次回读都打消息节点（不打智能体节点），且**理由**随请求给出
     // ——「为什么读」由此成为可断言的事实，而不是从时间戳反推
     expect(mocks.statAdr.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
     expect(mocks.readAdr.mock.calls[0]).toEqual([READBACK_REASON.MISSING_BASELINE, `${MSG}/m1`])
@@ -463,7 +463,7 @@ describe('职责边界：会话节点与别的集合归各自的消费端', () =
     dispatch!({ path: `${MOUNT}/s1/message` } as unknown as AdrChange)
     // 更深层级：集合项的形状恰是 `<aid>/<集合段>/<项 id>` 三段
     dispatch!({ path: `${MSG}/m1/深层`, data: { id: 'm1', delta: 'x' } } as unknown as AdrChange)
-    // 非消息集合段（记忆 / 子会话 / 工作目录…）：各有各的消费端
+    // 非消息集合段（记忆 / 子智能体 / 工作目录…）：各有各的消费端
     dispatch!({ path: `${MOUNT}/s1/记忆/note.md`, data: { id: 'note.md', content: 'x' } } as unknown as AdrChange)
     // 别的挂载
     dispatch!({ path: '/root/other/x', data: { id: 'x' } } as unknown as AdrChange)

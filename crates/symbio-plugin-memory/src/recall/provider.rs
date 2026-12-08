@@ -8,7 +8,7 @@
 //!
 //! 判定（哪些条目可见、哪些技能被摘掉）在宿主的轮首召回里已经做完：会话插件
 //! 把**收放之后**的切片交给 `retrieve_all`，再把读数落成一格 `agent.recall` 事实。
-//! provider 拿不到会话存储（纯函数，DE-025 ），所以它从 [`ContextRequest::facts`]
+//! provider 拿不到智能体存储（纯函数，DE-025 ），所以它从 [`ContextRequest::facts`]
 //! 按名字读那一格——读的是**已判过的值**，无权改判，也不需要看见 `Retrieval` 结构本身。
 //!
 //! [`ContextRequest::recall`] 仍优先：宿主若已把读数直接递进来，就用递进来的值。

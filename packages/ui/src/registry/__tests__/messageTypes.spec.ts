@@ -935,7 +935,7 @@ describe('messageTypeOf：wire 五值归一（读边界唯一折叠点）', () =
  * [] 判据 2：principal 前缀 → 图标/颜色/标签**一张独立表**。
  *
  * 主键是完整可路由地址的**命名空间**（`@vfs/<ns>/<name>`），`kind` 只是兜底——比 role 折叠更细
- * （同为 tool，`vdfs/write` 与 `web/fetch` 各有身份徽标）。钉四件事：
+ * （同为 tool，`vdfs.write` 与 `web/fetch` 各有身份徽标）。钉四件事：
  * 命名空间精确命中、未登记命名空间退回 kind、缺主体返回 undefined（不替它编徽标）、
  * 结构化 principal 原样进表。
  */

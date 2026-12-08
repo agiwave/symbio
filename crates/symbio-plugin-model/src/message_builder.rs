@@ -1,7 +1,7 @@
 //! ChatNode → `NativeMessage` 的请求视图构造
 //!
 //! 负责：
-//! - 把会话树拍平成协议所需的 native message（[`flatten_chat_messages`]）
+//! - 把智能体树拍平成协议所需的 native message（[`flatten_chat_messages`]）
 //! - 剔除标记（`meta.exclude_from_context`）与工具结果配对的读侧口径
 //!
 //! 本文件**不落库**：轮次产生的新消息由会话侧写入点落格，这里只读已有节点。

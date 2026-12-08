@@ -630,7 +630,7 @@ fn supervisor_routes_only_existing_agent_scope() {
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        // 子会话地址就是 route，动作标识在 metadata 上
+        // 子智能体地址就是 route，动作标识在 metadata 上
         metadata: json!({
             "path": symbio_plugin_api::join_addr(&addr_of("child"), "inbox"),
             "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,

@@ -8,7 +8,7 @@ import './_selfrun.mjs';
 //
 // 订阅是**两步**，缺一不可（见 `helpers.subscribeAgentRealtime` 的文档）：
 //   ① `event_bus/subscribe` → 总线广播口（收 `kind = "vdfs"` 的帧）；
-//   ② `vdfs/watch`          → 把 sink 登记进 provider 的变更表（**谁来 publish**）。
+//   ② `vdfs.watch`          → 把 sink 登记进 provider 的变更表（**谁来 publish**）。
 //
 // 变更信封**没有操作枚举**：形状恒为 `{ path, data? }`，语义全在 `data` 的字段上
 // （`delta` 追加 / `content` 替换 / `status = removed` 移除）。
@@ -19,7 +19,7 @@ import './_selfrun.mjs';
 // | 首帧全量 + 后续窄 delta | 增量不得落在没有基线的节点上 |
 // | 首帧 content + Σdelta == 完整正文 | 增量不丢不重 |
 // | 同一节点的 `seq` 是节点位置（非投递序号） | 顺序由单一订阅 FIFO 给出 |
-// | 全部变更 `path` 在会话作用域内 | 广播语义下消费端按地址归属 |
+// | 全部变更 `path` 在智能体作用域内 | 广播语义下消费端按地址归属 |
 // | 离开 working 的会话帧**到达晚于**全部消息帧 | 「不忙 ⇒ 本轮已终态」的唯一依据 |
 //
 // 相对 cases/：上两层即仓库根（ws 依赖来自 packages/ui 的 node_modules）
@@ -85,11 +85,11 @@ export default defineCase('T9 gateway WS 实时面：vdfs 变更帧序与增量�
     // ① 订阅实时面（**发消息之前**，不漏首帧）
     rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t9'), gatewayPort: GATEWAY_PORT });
 
-    // ② 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写
+    // ② 会话先建出来：收件箱是智能体内部的集合，会话不在就没有它可写
     //    （曾经的 `agent/chat/send` 会顺手 `get_or_create`，地址面要求显式创建）
     await createAgent(cli, 'e2e-t9', { workdir: hd.workdir });
 
-    // ③ 经 HTTP 边界发起对话：收件箱地址面 `vdfs/write(<会话地址>/inbox)`
+    // ③ 经 HTTP 边界发起对话：收件箱地址面 `vdfs.write(<智能体地址>/inbox)`
     //    （输入面双轨退役后唯一入口；`agent/chat/send` 已移除）
     //    `workdir` 仍是**调用级**字段：它是 `start_turn` 回退链的第一档
     //    （ctx > 会话 metadata > 报错），与「随消息携带的运行选项」不是一回事。

@@ -1,13 +1,13 @@
 import './_selfrun.mjs';
-// T13 会话选项（schema 化）——「定义 / 值 / 落库」三条通路的真实边界验证。
+// T13 智能体选项（schema 化）——「定义 / 值 / 落库」三条通路的真实边界验证。
 //
-// 会话选项在 2026-09-23 之前走一套**独立于其它资源**的节点协议
+// 智能体选项在 2026-09-23 之前走一套**独立于其它资源**的节点协议
 // （`options/list` + `OptionNode`），已整体下线。现在它就是**会话配置表单的字段**：
 //
 //   定义   <根>/agent/<id> → node.schema           （已落盘会话）
 //          <根>/agent      → new_type.schema       （新建草稿）
 //   当前值 <根>/agent/<id> → node 上的 metadata     （键 = 定义里的字段 key）
-//   落库   vdfs/write(<根>/agent/<id>, { metadata: … })
+//   落库   vdfs.write(<根>/agent/<id>, { metadata: … })
 //
 // ⚠️ 「值在节点上」的**层级**容易写错：后端 `VdfsNode.attributes` 是
 // `#[serde(flatten)]` 的，线上（以及前端 `services/agent.ts`）看到的是
@@ -23,7 +23,7 @@ import './_selfrun.mjs';
 // | 清单里每一项的 `schema` 与草稿**逐字节相同** | 一处真相、两处投递 |
 // | 字段 key 含会话自有项 + 沙箱安全项、且各有 `widget` | 定义真的被收集到（不是空壳） |
 //
-//  裁决 B：agent 自有的 mode/risk_level 已并入沙箱档案，会话选项栏改由
+//  裁决 B：agent 自有的 mode/risk_level 已并入沙箱档案，智能体选项栏改由
 // sandbox 插件贡献 `sandbox_adr`（唯一安全选项）。本用例装 sandbox 插件后验证该字段
 // 的完整「定义 / 值 / 落库」链路。
 // | `create: true` 时 metadata 随创建写入 | 草稿态的选择不丢 |
@@ -49,7 +49,7 @@ import {
 } from '../helpers.mjs';
 import { agentAdr, modelAdr, trimAddr } from '../helpers.mjs';
 
-/** 会话选项栏的安全项由沙箱插件贡献（ 裁决 B）：mode/risk_level 已并入沙箱档案，
+/** 智能体选项栏的安全项由沙箱插件贡献（ 裁决 B）：mode/risk_level 已并入沙箱档案，
  *  会话自有字段只剩 workdir，另两项由 agent / model 插件贡献，heartbeat 由心跳插件贡献。 */
 const OWN_FIELD_KEYS = ['workdir', 'sandbox_adr', 'heartbeat'];
 
@@ -79,9 +79,9 @@ export default defineCase(
     const GATEWAY_PORT = nextPort();
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
-      // heartbeat 贡献会话选项里的 heartbeat 字段；它是可选插件（不再默认装配），
+      // heartbeat 贡献智能体选项里的 heartbeat 字段；它是可选插件（不再默认装配），
       // 本用例要验证那条通路，故显式把它装上。
-      // sandbox 贡献会话选项里的 sandbox_adr（ 裁决 B：承接原 mode/risk_level 字段），
+      // sandbox 贡献智能体选项里的 sandbox_adr（ 裁决 B：承接原 mode/risk_level 字段），
       // 本用例要验证那条通路，故显式装上。
       pluginConfigs: { gateway: gatewayConfig(GATEWAY_PORT), heartbeat: {}, sandbox: {} },
     });
@@ -113,7 +113,7 @@ export default defineCase(
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
       const mount = `${trimAddr(rootPath)}/agent`;
 
-      /** 列会话清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
+      /** 列智能体清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
       const listMount = async (what) => dataOf(await cli.actionInvoke(mount, 'vdfs.list'), what);
 
       // ② 草稿定义：`new_type.schema`——新建会话前选项栏就要能完整渲染
@@ -145,7 +145,7 @@ export default defineCase(
           { content: { create: true, text: JSON.stringify({ metadata: DRAFT }) } }),
         'vdfs/write(create)',
       );
-      // 匿名写（打在会话挂载根上）→ 回执给出**完整 adr**；调用方原样保存，
+      // 匿名写（打在智能体挂载根上）→ 回执给出**完整 adr**；调用方原样保存，
       // 不拿 name 拼地址
       const agentPath = created.adr;
       assert(typeof agentPath === 'string' && agentPath.length > 0, '新建应回执完整会话地址');
@@ -173,7 +173,7 @@ export default defineCase(
       const meta = item.metadata ?? {};
       assertEq(meta.sandbox_adr, DRAFT.sandbox_adr, '草稿态选的沙箱地址应随 create 一次写入 metadata');
 
-      // ⑤ 选项落库：`vdfs/write(<会话地址>, { metadata })` —— 与前端选项栏同一条路径
+      // ⑤ 选项落库：`vdfs.write(<智能体地址>, { metadata })` —— 与前端选项栏同一条路径
       dataOf(
         await cli.actionInvoke(
           agentPath,

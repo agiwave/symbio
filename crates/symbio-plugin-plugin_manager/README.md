@@ -116,7 +116,7 @@ impl: done
 - 清单在 `UI_SECTIONS` 中登记（`id` / `label` / `body`），由 `impl VdfsProvider` 的 `list`
   产出；节点的 `kind` 是 `ui_prefs`——归属与数据权威都在那个插件，但入口仍挂在
   本插件清单里，用户操作路径不变。
-- `appearance` 有正文（`body = ui_prefs/PLUGIN.yml`）：`vdfs/read` / `vdfs/write` 转发到
+- `appearance` 有正文（`body = ui_prefs/PLUGIN.yml`）：`vdfs.read` / `vdfs.write` 转发到
   容器根下的这份配置文档，`access = rw`。`about` 没有用户数据，正文恒空（`access = r`），
   读写仍明确 `Forbidden`。
 - 前端按 `ext` 直接渲染专属面板（`registry/adrTypes.ts` 的 `appearance` / `about`

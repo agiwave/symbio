@@ -44,11 +44,11 @@ Telegram Bot 集成插件：长轮询收发与"继续会话"交互。
 `crates/symbio-plugin-telegram/src/round.rs`：
 
 ```text
-vdfs/root → 根地址（唯一的「不给地址」入口）
-vdfs/write <会话> → 建会话 / 落运行选项（一次写就是 upsert）
-订阅总线 + vdfs/watch → 开实时面（两步缺一不可，且先于入队以免丢首帧）
-vdfs/write <会话>/inbox → 用户消息入队
-收帧 …… 会话节点离开 working → 本轮结束的唯一判据 → 取最后一条已完成的助手正文
+vdfs.root → 根地址（唯一的「不给地址」入口）
+vdfs.write <会话> → 建会话 / 落运行选项（一次写就是 upsert）
+订阅总线 + vdfs.watch → 开实时面（两步缺一不可，且先于入队以免丢首帧）
+vdfs.write <会话>/inbox → 用户消息入队
+收帧 …… 智能体节点离开 working → 本轮结束的唯一判据 → 取最后一条已完成的助手正文
 ```
 
 `agent/chat/send` **不再被本插件使用**：那条路由的 `message` 分支只是入队的薄包装，
@@ -59,7 +59,7 @@ vdfs/write <会话>/inbox → 用户消息入队
 
 `bot_token` / `chat_id` / `api_base` / `poll_enabled` / `allowed_users` /
 `update_offset` 是**可寻址的配置文件**：`<根>/telegram/PLUGIN.yml`（`ext = form`，字段定义随节点
-`schema` 下发）。读写走 `vdfs/read` / `vdfs/write`，落盘就是本插件写自己目录里的
+`schema` 下发）。读写走 `vdfs.read` / `vdfs.write`，落盘就是本插件写自己目录里的
 那个文件（`PluginConfigFile::apply`）——不再有 `config/get` / `config/set` 路由，
 也不再经父插件转发。
 

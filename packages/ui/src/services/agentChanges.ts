@@ -9,7 +9,7 @@
  *
  * 后端已经把行排成呈现就绪的 `{path, address, op, label, changes}`：
  * 本文件原样透传，不解析工具参数、不把 `op` 翻译成文案、不拼地址。地址是
- * **相对会话容器**的（`workdir/<path>`），与会话地址拼合由调用方经地址代数完成。
+ * **相对会话容器**的（`workdir/<path>`），与智能体地址拼合由调用方经地址代数完成。
  */
 
 import { callAction } from './adr'
@@ -36,7 +36,7 @@ export interface ChangeRow {
 
 /** `agent.changes` 的响应（后端 `AgentChanges` 的镜像）。 */
 export interface AgentChanges {
-  /** 会话地址（`<方案>://agent/<名>`），后端 `AgentChanges.agent_adr` 的镜像。 */
+  /** 智能体地址（`<方案>://agent/<名>`），后端 `AgentChanges.agent_adr` 的镜像。 */
   agent_adr: string
   /** 事实源在不在；`false` = 这个会话还没跑过一轮。 */
   has_wal: boolean

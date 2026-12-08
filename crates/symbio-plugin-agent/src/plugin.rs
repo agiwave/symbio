@@ -15,11 +15,11 @@
 //!
 //! - [`nodes`]           VDFS 节点构造 / 路径模型 / 消息投影（纯函数，不持有 `self`）
 //! - [`vdfs_provider`]   `handle_actions` 的路由、订阅表与跨域共用读值
-//! - [`vdfs_catalog`]    目录域：根清单 / 会话条目 / 记忆 / 子会话 / 工作目录
+//! - [`vdfs_catalog`]    目录域：根清单 / 会话条目 / 记忆 / 子智能体 / 工作目录
 //! - [`vdfs_messages`]   转写域：`<id>/message[/mid]` 的读、改、截断、清空
 //! - [`vdfs_inbox`]      收件箱域：`<id>/inbox[/iid]`（运行中会话的在途事件）
 //!
-//! 会话地址面按**域**分文件（判据：那一段错了红的是哪一面）；「路径 → 域」的映射
+//! 智能体地址面按**域**分文件（判据：那一段错了红的是哪一面）；「路径 → 域」的映射
 //! 只在 `vdfs_provider::handle_actions` 一处。
 //!
 //! 本文件保留：插件结构体与构造、内部能力（`impl AgentPlugin`）、协议路由与
@@ -323,10 +323,10 @@ impl AgentPlugin {
     ///
     /// 无订阅者时直接返回；`path` 是 provider 子树内的相对路径（= 会话 id）。
     ///
-    /// ## 它承载会话叶子的**粗粒度**变更
+    /// ## 它承载智能体叶子的**粗粒度**变更
     ///
-    /// 会话叶子 `<id>` 上的变更分两半，出口不同但**通道相同**（都是本表、都是
-    /// `vdfs/watch`），差别只在粒度：
+    /// 智能体叶子 `<id>` 上的变更分两半，出口不同但**通道相同**（都是本表、都是
+    /// `vdfs.watch`），差别只在粒度：
     ///
     /// | 一半 | 出口 | 粒度 |
     /// |---|---|---|
@@ -372,7 +372,7 @@ impl AgentPlugin {
             .with_icon(
                 r#"<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>"#,
             )
-            // 会话是叶子文档：可列，不参与树遍历（会话内部的子结构另有容器语义）
+            // 会话是叶子文档：可列，不参与树遍历（智能体内部的子结构另有容器语义）
             .with_root_access(VdfsAccess::LIST)
     }
 
@@ -431,7 +431,7 @@ impl AgentPlugin {
     /// 经**本作用域容器**的 vdfs 视图列 `agent` 挂载点——智能体由 `agent` 插件经
     /// VDFS 回答（E-009 禁兄弟插件依赖，agent 不认识智能体存储）。容器缺席 /
     /// agent 插件缺席 / 列表失败一律返回空——委托仍可用（省略 `agent_id` 即纯对话
-    /// 子会话），只是没有显式候选。
+    /// 子智能体），只是没有显式候选。
     async fn agent_id_candidates(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<String> {
         let Some(parent) = self.get_parent() else {
             return Vec::new();
@@ -460,9 +460,9 @@ impl AgentPlugin {
     /// [`super::store::resolve_store`]）——插件这里只是门面，不是第二个初始化路径。
     /// 把一份上下文重挂到**指定会话**：会话数据根换成该会话目录，工作区沿用外层。
     ///
-    /// 子会话开轮（收件箱 / 消息写口）用它：`AGENT_KEY` 必须是**子会话自己的地址**，
+    /// 子智能体开轮（收件箱 / 消息写口）用它：`AGENT_KEY` 必须是**子智能体自己的地址**，
     /// 否则子插件的记忆 / 存档会落到外层会话目录里。工作区不随会话切换——它是用户
-    /// 选中的那一份，子会话共享。
+    /// 选中的那一份，子智能体共享。
     pub(crate) async fn scoped_home(
         &self,
         base: &Arc<dyn PluginInvokeRequest>,
@@ -576,7 +576,7 @@ impl AgentPlugin {
         self.get_store().await?.save_agent(agent).await
     }
 
-    /// 有界会话清单：`limit` 条、游标 `before` 之后（`vdfs.list` 契约载荷传入）
+    /// 有界智能体清单：`limit` 条、游标 `before` 之后（`vdfs.list` 契约载荷传入）
     pub(crate) async fn list_agents_window(
         &self,
         limit: Option<u32>,
@@ -624,7 +624,7 @@ impl Plugin for AgentPlugin {
             return self.handle_actions(path, &ctx).await;
         }
 
-        // 会话存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
+        // 智能体存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
         // 不再依赖 ctx.workdir；ctx.workdir 仅在 chat 路径和需要 Model 路由时使用。
         //
         // 每个分支都**自己返回**（`match` 的值不再被使用）：本表已经没有
@@ -633,8 +633,8 @@ impl Plugin for AgentPlugin {
         //
         // `chat/send` / `chat/abort` 已 退役：输入面双轨（inbox 地址
         // 写入 vs 两条全局路由）收为单轨，全部消费方改走地址面——
-        // 发消息 = `vdfs/write <会话地址>/inbox`，恢复 = `action(<消息地址>, <动作词>)`，
-        // 中止 = `action(<会话地址>, "abort")`。裁决。
+        // 发消息 = `vdfs.write <智能体地址>/inbox`，恢复 = `action(<消息地址>, <动作词>)`，
+        // 中止 = `action(<智能体地址>, "abort")`。裁决。
         match path {
             // 编排：把收件箱队首落成 `user.message` 事实（开轮），返回该事实的 seq。
             // 驱动不在本插件里——宿主看到这条事实后单次驱动本会话。
@@ -650,7 +650,7 @@ impl Plugin for AgentPlugin {
                 return Ok(PluginPayload::Empty);
             }
             // 本表只留「不是数据 CRUD」的路由：会话与消息的增删改查**全部**经 VDFS
-            // 地址完成（`vdfs/list|read|write|action|delete`）。在路由上再开一条数据面
+            // 地址完成（`vdfs.list|read|write|action|delete`）。在路由上再开一条数据面
             // 入口 = 同一能力的第二份实现，两条实现会各自漂移——判据与逐条退役记录见
             // 设计文档（`stream` 见
             // 设计文档；选项三条见
@@ -694,18 +694,18 @@ impl Plugin for AgentPlugin {
         if let Some(visitor) = ctx.get(symbio_plugin_api::CAPABILITY_VISITOR) {
             // ── agent_run（子智能体委托）：会话级原语，**无条件注册** ──
             //
-            // 新建会话与新建会话的子会话都是本插件域的事（子会话按
+            // 新建会话与新建会话的子智能体都是本插件域的事（子智能体按
             // `metadata.parent_agent_id` 归档、经收件箱地址面发起）；`agent_id`
             // 只是可选参数，智能体的目录与装配归 `agent` 插件——委托工具属会话域，
             // 因此住在本插件。未指定 `agent_id` 时默认沿用当前会话的智能体，两者
-            // 皆空则子会话以无智能体的纯对话模式运行。
+            // 皆空则子智能体以无智能体的纯对话模式运行。
             // enum 候选经**本作用域容器**的 VDFS 视图列 agent 挂载点
             // （[`Self::agent_id_candidates`]）；agent 插件缺席（最小装配 / 测试）
             // 时清单为空，工具照常注册。
             // 注册走 `register_tool` 唯一收口。`risk` 传 `None`——本工具
             // 没有参数级风险覆写，静态缺省档（`meta.effective_risk()`）就是它的风险回答。
             // 群聊轮次不提供 agent_run：房间成员之间的交接必须经 chat_send，
-            // 否则同一件工作会在房间和私有子会话里各跑一份，回执与水位都看不见。
+            // 否则同一件工作会在房间和私有子智能体里各跑一份，回执与水位都看不见。
             if ctx.get(super::group::round::CHAT_ROOM_ADR).is_none() {
                 let agent_run = crate::tools::subagent::AgentRunCapability::new(
                     ctx.get(symbio_plugin_api::WORKDIR),
@@ -961,7 +961,7 @@ fn unbounded_number(key: &str, label: &str, description: &str, default: Value) -
 //
 // 会话是 VDFS 的第二个原生 provider：
 //
-// - **根 = 会话清单**：`<根>/agent` 的目录内容即全部会话；根下可新建「会话」
+// - **根 = 智能体清单**：`<根>/agent` 的目录内容即全部会话；根下可新建「会话」
 //   （根节点自述里的 `new_type`），**新建语义完全由本 provider 自持**——id 由
 //   provider 生成、路径名作标题、经 `create` 写意图区分「新建」与「覆盖」；
 // - **节点 = 单个会话**：`ext = agent` → 前端聊天工作区渲染器（同一份详情实现

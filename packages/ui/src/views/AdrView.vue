@@ -5,7 +5,7 @@
   控件 `AdrWorkbench`（唯一实现）里：
 
   - **数据地址 → 浏览器地址**：`/vdfs` ↔ `<根>`（首页）；
-    `/vdfs/<dir…>` ↔ `<根>/<dir…>`（push 出来的地址页，如会话内部
+    `/vdfs/<dir…>` ↔ `<根>/<dir…>`（push 出来的地址页，如智能体内部
     `<根>/agent/<id>`）。两者是不同概念，本页只负责换算，数据加载
     由控件按绑定地址自取；
   - **首页**（绑 `<根>`）：左下角注入系统目录入口；
@@ -202,7 +202,7 @@ function goBack() {
 const reloadKey = ref(0)
 
 async function onHomedirReloaded() {
-  // 会话清单来自远端实例，切换后必须重拉
+  // 智能体清单来自远端实例，切换后必须重拉
   void useAgentsStore().refreshList()
   // 回首页（避免停留在某个「已失效」的地址页）
   if (route.path !== '/vdfs' && route.path !== '/') void router.push('/vdfs')

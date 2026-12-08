@@ -276,7 +276,7 @@ function parseArgs(argv) {
     const v = rest.join('=')
     if (k === 'homedir') out.homedir = v
     else if (k === 'agent-adr') {
-      // 对外只收完整会话地址；`<id>` 仅是 agent owner 的内部存储键。
+      // 对外只收完整智能体地址；`<id>` 仅是 agent owner 的内部存储键。
       const match = /^vap:\/\/agent\/([^/]+)$/.exec(v)
       if (!match) {
         console.error(red(`--agent-adr 必须是完整地址 vap://agent/<id>：${v}`))

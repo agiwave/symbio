@@ -52,7 +52,7 @@ export const HEAD_TRACE_ID = "trace_id";
  * ## 它解决什么
  *
  * `trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」。
- * 于是「一轮会话里出现多次 `vdfs/stat`，正常吗」这类问题**只能从时间戳反推**：
+ * 于是「一轮会话里出现多次 `vdfs.stat`，正常吗」这类问题**只能从时间戳反推**：
  * 同一个路由名有好几个调用方（实时面缺基线 / 资源信号分辨删除 / 清单刷新 /
  * 引导解析……），留痕里却一字不差。反推既慢又容易推错。
  *
@@ -302,7 +302,7 @@ class WsConnection extends Connection {
 
 export interface PluginOptions {
   workdir?: string;
-  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_adr`，后端按它展开会话作用域。 */
+  /** 会话主体地址（`<方案>://agent/<名>`）：进 `metadata.agent_adr`，后端按它展开智能体作用域。 */
   agent_adr?: string;
   metadata?: Record<string, unknown>;
   /**
@@ -332,7 +332,7 @@ function buildMetadata(request: SendRouteOptions): Record<string, string> {
     [HEAD_PATH]: request.path,
     [HEAD_TRACE_ID]: traceId,
   };
-  // 会话地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个会话——
+  // 智能体地址**只在给了才写**：线上没有裸 id，也不替调用方瞎绑一个会话——
   // 没有声明 = 宿主态，与「声明了非法值」同形（后端 adopt 按同一判据跳过）。
   if (request.agent_adr) {
     metadata[HEAD_AGENT_ADR] = request.agent_adr;

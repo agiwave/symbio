@@ -22,7 +22,7 @@ import './_selfrun.mjs';
 //
 // ## 红了也别去读侧补
 //
-// 断言直接读生产出口（`vdfs/read` 的会话叶子）。若卡缺失，修法在出生处（`calls[]`
+// 断言直接读生产出口（`vdfs.read` 的智能体叶子）。若卡缺失，修法在出生处（`calls[]`
 // 逐一出生），不是在这里去重 / 排序 / 补一张。
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';

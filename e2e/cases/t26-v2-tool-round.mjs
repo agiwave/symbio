@@ -12,7 +12,7 @@ import './_selfrun.mjs';
 // |---|---|
 // | 工具**真的执行**了 | mock-mcp 的 `--record`（进程外证据，不看后端自述） |
 // | 结果**真的回了模型** | mock-llm 的 `/_requests` 回读**第二次请求体** |
-// | 转写里 tool_call 与结果**成对** | 生产读出口 `vdfs/read` 会话叶子（与前端 `loadMessages` 同一出口） |
+// | 转写里 tool_call 与结果**成对** | 生产读出口 `vdfs.read` 智能体叶子（与前端 `loadMessages` 同一出口） |
 //
 // 单测（`turn_exec.test.rs::tool_round_lands_artifact_and_feeds_next_request`）用假 provider
 // 覆盖了同一形状，但它证不了"真实 provider + 真实 MCP 工具 + 真实落盘"这条链——
@@ -93,7 +93,7 @@ export default defineCase(
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
-        // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+        // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
         gateway: {
           inbound_enabled: true,
           inbound_protocol: 'http',

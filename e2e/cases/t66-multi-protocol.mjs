@@ -15,7 +15,7 @@ import './_selfrun.mjs';
 // - **mock 侧请求体**（按协议形状取 tools 面与工具结果）；
 // - **转写读出口**（`readAgentMessages` → 不变量 + tool_call 终态 + 正文完整）。
 //
-// 不读会话内部存储、不看协议实现细节——四协议下问的是同一件事：换协议后链路还通不通。
+// 不读智能体内部存储、不看协议实现细节——四协议下问的是同一件事：换协议后链路还通不通。
 //
 // ## 边界（本用例不做什么）
 //
@@ -124,7 +124,7 @@ export default defineCase('T66 多协议适配：同一用户链路在四协议�
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port, { api_protocol: proto.id }) }],
       pluginConfigs: {
-        // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+        // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
         gateway: {
           inbound_enabled: true,
           inbound_protocol: 'http',

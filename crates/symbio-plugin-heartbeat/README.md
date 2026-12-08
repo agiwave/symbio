@@ -18,13 +18,13 @@ Heartbeat 只回答“何时给空闲会话开一轮”。达到间隔后，它�
 
 ## 公开地址面
 
-插件无独立 `route`、无 VDFS 挂载点，只使用以下会话地址面：
+插件无独立 `route`、无 VDFS 挂载点，只使用以下智能体地址面：
 
 | 地址 | 用途 |
 |---|---|
-| `vdfs/list(agent)` | 读取状态、更新时间与 `metadata.heartbeat` |
-| `vdfs/write(agent/<id>/inbox)` | 写入 `meta.trigger` 触开一轮 |
-| `vdfs/write(agent/<id>)` | 替换 `metadata.heartbeat` |
+| `vdfs.list(agent)` | 读取状态、更新时间与 `metadata.heartbeat` |
+| `vdfs.write(agent/<id>/inbox)` | 写入 `meta.trigger` 触开一轮 |
+| `vdfs.write(agent/<id>)` | 替换 `metadata.heartbeat` |
 
 写收件箱优先使用运行时的 `dispatch_agent_invoke`；没有运行时时才使用构造期 provider 兜底。
 触发失败不推进调度锚点，下一个 tick 重试。

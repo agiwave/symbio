@@ -1,7 +1,7 @@
 /**
- * 会话清单项 —— **前端投影**（不是后端回包类型）
+ * 智能体清单项 —— **前端投影**（不是后端回包类型）
  *
- * 来源：`<根>/agent` 的 `vdfs/list` 节点，由 `services/agent.listAgents`
+ * 来源：`<根>/agent` 的 `vdfs.list` 节点，由 `services/agent.listAgents`
  * 逐项映射（清单是会话的唯一读入口，不存在与之并行的第二套清单协议）。
  */
 
@@ -31,9 +31,9 @@ export interface AgentListItem {
   /**
    * 会话的**选项定义**（后端产出的 `DetailDefinition`，`binding = "option"`）。
    *
-   * 定义与值同源于会话节点（`node.schema` / `node.attributes.metadata`），因此
-   * 与会话树解耦的面板（`ModelChatPanel`，只有 `agentAdr`）能从清单里零额外请求
-   * 拿到它——不必回读 `vdfs/stat`（那是热路径，定义不挂在那里）。
+   * 定义与值同源于智能体节点（`node.schema` / `node.attributes.metadata`），因此
+   * 与智能体树解耦的面板（`ModelChatPanel`，只有 `agentAdr`）能从清单里零额外请求
+   * 拿到它——不必回读 `vdfs.stat`（那是热路径，定义不挂在那里）。
    */
   schema?: unknown;
   /**

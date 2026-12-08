@@ -1,5 +1,5 @@
 <!--
-  ChatOptionBar — 会话选项栏的唯一渲染件（机制内置）
+  ChatOptionBar — 智能体选项栏的唯一渲染件（机制内置）
 
   会话输入区下方的一排紧凑按钮：渲染会话**配置表单**（`DetailDefinition`，
   `binding = "option"`）的字段，按 `DetailField.widget` 分派交互：
@@ -19,7 +19,7 @@
   定义与值的来源（三条通路，规范见 `crates/symbio-plugin-agent/src/docs/107-agent-options.md`）：
   - 定义：`<根>/agent/<id>` 的 `node.schema`（已落盘）/ `new_type.schema`（草稿）；
   - 值：节点 `attributes.metadata`（键 = 字段 key）；
-  - 落库：`vdfs/write(<根>/agent/<id>, {"metadata": {<key>: <值>}})`。
+  - 落库：`vdfs.write(<根>/agent/<id>, {"metadata": {<key>: <值>}})`。
 -->
 <template>
   <div class="chat-option-bar">
@@ -129,7 +129,7 @@
 
 <script setup lang="ts">
 /**
- * 会话选项栏（机制内置，唯一实现）
+ * 智能体选项栏（机制内置，唯一实现）
  *
  * 数据全部由调用方经 props 注入（定义 + 值 + 条件作用域），本组件**不出站**——
  * 出站只在 `useAgentOptionBar.save`（写会话 metadata）与 `services/nativePick`

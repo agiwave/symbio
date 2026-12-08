@@ -132,7 +132,7 @@ describe('AdrAgentDetail 动作装配', () => {
   }
 
   /**
-   * 会话节点**自带 `schema`**：动作由后端随定义声明
+   * 智能体节点**自带 `schema`**：动作由后端随定义声明
    * （`plugins/agent/options::agent_detail_actions`）。形状照抄后端——
    * 含 `when = is_existing`，草稿靠它被滤掉。
    */
@@ -154,7 +154,7 @@ describe('AdrAgentDetail 动作装配', () => {
    * **逐字节抄自实跑回包**的另一种形状：缺席的约束位被序列化成 `null`。
    *
    * 判据必须对两种形状同答——「动作因一个 `null` 而整条消失」正是实测到的
-   * 静默回归（会话详情的「进入下一级」），而前后端的序列化选择各自可能变，
+   * 静默回归（智能体详情的「进入下一级」），而前后端的序列化选择各自可能变，
    * 消费侧不能只对一种形状成立。
    */
   const AGENT_DEFINITION_WITH_NULLS = {

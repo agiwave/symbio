@@ -14,10 +14,10 @@ pub use crate::drive::Unless;
 /// 债行所在的 `multi` 族。加一个端口 = 由该插件往本族报到，不改族。
 pub const DEBT_FAMILY: CapabilityFamily = CapabilityFamily::multi("debt");
 
-/// 一次驱动的应用侧输入：会话地址、选定的 provider 与会话主体。
+/// 一次驱动的应用侧输入：智能体地址、选定的 provider 与会话主体。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveRequest {
-    /// 会话地址（`<方案>://agent/<名>`）：线上没有裸 id，出 agent 插件就是地址。
+    /// 智能体地址（`<方案>://agent/<名>`）：线上没有裸 id，出 agent 插件就是地址。
     pub agent_adr: String,
     /// 选定的模型配置地址（可为空；缺省由 model owner 解析）。
     pub model_adr: Option<String>,

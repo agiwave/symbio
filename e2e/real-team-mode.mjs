@@ -24,7 +24,7 @@
  * ## 场景与判定（全部读生产出口，不读内部状态）
  *
  * - **场景 A（树形委派团队）**：主会话（主体 `agent/main`）经 `agent_run` 委派
- *   `researcher` 智能体完成实际任务。判定：子会话落盘且归档在父会话 `agents/`
+ *   `researcher` 智能体完成实际任务。判定：子智能体落盘且归档在父会话 `agents/`
  *   子目录；事实源 `commitment.opened` + `commitment.released`（守约）；
  *   `agent/stats` 声誉列 `offered=1 / kept=1 / broken=0`；`invariants` 为空；
  *   工具结果带回 `[subagent_agent_adr]`。
@@ -32,12 +32,12 @@
  *   收一条带 `metadata.source_principal = 'vap://agent/main'` 的消息，对等体用真实模型
  *   跑一轮委托。判定：`artifact.added` 的作者 = 对等主体（产物收束）；
  *   事实源 `commitment.opened` + `commitment.released`；声誉列
- *   `offered=1 / kept=1 / broken=0 / score=1`；`invariants` 为空；子会话落盘。
+ *   `offered=1 / kept=1 / broken=0 / score=1`；`invariants` 为空；子智能体落盘。
  *
  * 「请求包不串主体」（t30 / t71 的探针判据）不在此重复：它需要 mock-llm 的
  * `/_requests` 回读，真实服务没有这个探测面——那半判据归 mock 用例，这里不偷。
  *
- * 真实模型一轮可达分钟级（含推理与嵌套子会话），等待上限放宽到 600s/场景。
+ * 真实模型一轮可达分钟级（含推理与嵌套子智能体），等待上限放宽到 600s/场景。
  * 失败时保留现场 homedir 并打印路径（WAL / 转写都在里面，可事后取证）。
  */
 import { spawn } from 'node:child_process';
@@ -111,7 +111,7 @@ async function waitRoundSettled(api, aid, principal, what) {
   );
 }
 
-/** 父会话 `agents/` 子目录下的子会话 id 列表（存储归档位置，磁盘判据）。 */
+/** 父会话 `agents/` 子目录下的子智能体 id 列表（存储归档位置，磁盘判据）。 */
 function childAgentDirs(homedir, aid) {
   const base = join(homedir, 'agent', aid, 'agents');
   try {
@@ -202,7 +202,7 @@ try {
   await api.waitGatewayReady(20_000, ' real-team');
 
   if (SCENARIO === 'a') {
-  // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子会话）────────────
+  // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子智能体）────────────
   console.error('[real] 场景 A：主会话经 agent_run 委派 researcher …');
   await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
   const sentA = await sendInbox(api, MAIN_SID, MAIN_Q);

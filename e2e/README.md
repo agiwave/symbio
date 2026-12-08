@@ -119,14 +119,14 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 | T4 | `t4-multi-turn` | 多轮会话：第二轮请求携带第一轮历史 |
 | T5 | `t5-llm-http-error` | LLM HTTP 500：失败收敛，存储中无停在 streaming/pending 的节点 |
 | T6 | `t6-mcp-tool-error` | MCP 工具 JSON-RPC 错误：错误结果回灌，会话照常收敛（auto 模式） |
-| T7 | `t7-abort-convergence` | 中止收敛：REPL 长驻 + gateway HTTP invoke 中止 → `vdfs/stat` 读 `outcome=aborted`，节点终态化 |
+| T7 | `t7-abort-convergence` | 中止收敛：REPL 长驻 + gateway HTTP invoke 中止 → `vdfs.stat` 读 `outcome=aborted`，节点终态化 |
 | T8 | `t8-compression` | 压缩水位触发：`max_context_tokens` 调小 → 摘要请求 → 快照落库 → 历史归并 |
-| T9 | `t9-ws-stream` | gateway WS 实时面（`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记）：变更非空（两步订阅缺一不可）、首帧全量 + 窄 `delta`、增量拼接 == 完整正文、同一节点 `seq` 逐帧相同、会话收尾帧到达晚于全部消息帧 |
+| T9 | `t9-ws-stream` | gateway WS 实时面（`event_bus` 的 `vdfs` 频道 + `vdfs.watch` 登记）：变更非空（两步订阅缺一不可）、首帧全量 + 窄 `delta`、增量拼接 == 完整正文、同一节点 `seq` 逐帧相同、会话收尾帧到达晚于全部消息帧 |
 | T10 | `t10-node-protocol` | 节点状态机全景：Turn/Reasoning/Text/ToolCall 三态协议（`delta` 必先有身份帧、终态收敛、无孤儿）；先后按**到达序**判（单一 FIFO） |
 | T11 | `t11-compression-node` | 压缩节点协议：`msg_type=compression` 消息节点、两态流（终态带结果正文）、位置契约（早于所属 Turn）、失败 `failure_kind`、重写 `removed` + 快照收敛 |
 | T12 | `t12-content-type` | LLM POST 必须带 `Content-Type: application/json`（`&[u8]` + `.body` 不会自动补） |
-| T13 | `t13-agent-options` | 会话选项 schema 化：定义挂 `new_type.schema` 与清单项 `schema`（逐字节相同）、值随节点 `metadata` 回读、`vdfs/write` 浅合并落库、`stat` 不带定义、重启后仍在 |
-| T14 | `t14-no-redundant-vdfs` | **会话期间零回读**：一轮会话的路由留痕里不得出现 `vdfs/stat` / `vdfs/read` / `vdfs/list`——变更必须自带载荷（节点视图 / 正文 / 目录清单） |
+| T13 | `t13-agent-options` | 智能体选项 schema 化：定义挂 `new_type.schema` 与清单项 `schema`（逐字节相同）、值随节点 `metadata` 回读、`vdfs.write` 浅合并落库、`stat` 不带定义、重启后仍在 |
+| T14 | `t14-no-redundant-vdfs` | **会话期间零回读**：一轮会话的路由留痕里不得出现 `vdfs.stat` / `vdfs.read` / `vdfs.list`——变更必须自带载荷（节点视图 / 正文 / 目录清单） |
 | T16 | `t16-live-order` | 实时顺序与存储一致：`seq` 是唯一权威顺序锚点，在途节点带 `InflightSeq::BASE` 高位序 |
 | T17 | `t17-plugin-assembly` | 装配全链路：homedir → 装配（清单落位、二进制落位）→ 工具 → 会话收尾 → 停止生效 |
 | T18 | `t18-compression-streaming` | 压缩的六条契约：流式身份帧（摘要逐帧改道到压缩节点、无旁路节点）、结构化 meta（失败节点不带 `after_tokens`）、transcript 转存、失败纪律（failed + `failure_kind=llm_error` + 历史原封不动）、熔断（连续 3 个失败压缩节点后跳过自动压缩）、`retry_compaction` 重试恢复（删除-重建 → 成功 → 水位回落后不再压缩）；故障注入用静态 500，恢复由 `MockLlm.setPlan` 在重试前明确触发 |
@@ -239,7 +239,7 @@ E2E_PROFILE=real node e2e/run-tests.mjs # 真实 provider 对照：等待沿用�
 
 **恢复（resume）的驱动入口**：CLI 把 `resume: None` 写死（`apps/cli/src/client.rs`），
 `runCli` / `startLongLivedCli.send` 都**不带** resume。要在 e2e 里驱动恢复（审批 / 回填答案），
-走**会话地址上的 owner 动作**，动作词取 `ResumeAction` 的线上词形：
+走**智能体地址上的 owner 动作**，动作词取 `ResumeAction` 的线上词形：
 
 ```js
 await cli.actionInvoke(
@@ -266,7 +266,7 @@ await cli.actionInvoke(
 
 | 入口 | 判什么 |
 |---|---|
-| `real-team-mode.mjs` | 树形委派与对等协作轮：立约/守约、声誉列、产物格、子会话落盘（每个场景一个子进程，各有一整份整例预算） |
+| `real-team-mode.mjs` | 树形委派与对等协作轮：立约/守约、声誉列、产物格、子智能体落盘（每个场景一个子进程，各有一整份整例预算） |
 | `real-group-team.mjs` | 群聊定向调度：用户只 @一人时其余成员不抢答；交接必须落结构化 `mentions`；被点名者回复一次；回执回到派活人后链路最终停住；双方水位覆盖末条 |
 | `real-group-project.mjs` | 主控型协作：人把网页开发任务交给主控；实际被点名的设计/开发角色进入预期集合；接手者发言；明确终态、水位覆盖末条与静默窗口同时满足才收束 |
 | `real-group-expand.mjs` | 自主扩群：主控通过 `chat_members` 邀请已有开发者并创建测试员；新成员入群后被点名、发言并到达明确终态；失败保留 homedir 与成员进度。模型是否稳定选工具只作真实场景证据，不替代 mock 契约测试 |

@@ -582,10 +582,10 @@ fn agent_state_flushes_pending_delta_first() {
     assert!(tr.pending.is_none(), "运行态帧冲刷掉待投递窗口");
 }
 
-/// 会话运行态与消息走**同一张订阅表**（实时面与历史面合流）。
+/// 智能体运行态与消息走**同一张订阅表**（实时面与历史面合流）。
 ///
-/// 挂载点是会话叶子 `<aid>` 本身（`data` = 全量节点视图，与 `stat` 同源），
-/// 与消息的 `<aid>/message` 目录在同一棵地址树上——消费端一张 `vdfs/watch`
+/// 挂载点是智能体叶子 `<aid>` 本身（`data` = 全量节点视图，与 `stat` 同源），
+/// 与消息的 `<aid>/message` 目录在同一棵地址树上——消费端一张 `vdfs.watch`
 /// 覆盖两者。
 #[test]
 fn agent_state_change_lands_on_the_agent_leaf() {

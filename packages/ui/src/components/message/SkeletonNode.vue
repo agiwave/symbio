@@ -130,7 +130,7 @@ const emit = defineEmits<{
   edit: [messageId: string]
 }>()
 
-/** 会话恢复入口（由面板提供）：supply / 子会话路由都走它 */
+/** 会话恢复入口（由面板提供）：supply / 子智能体路由都走它 */
 const resume = inject(RESUME_KEY)
 
 /**
@@ -219,7 +219,7 @@ function submitSupply() {
     targetId: props.node.id,
     action: RESUME_ACTION_SUPPLY,
     args: parsed,
-    // 子会话工具调用需路由回子会话（否则 resume 会打到父会话）
+    // 子智能体工具调用需路由回子智能体（否则 resume 会打到父会话）
     targetAgentAdr: messageResumeAgentAdr(props.node),
   })
   showSupplyForm.value = false

@@ -102,9 +102,9 @@ symbio_plugin_api::submit_plugin_decl!(id: "my_plugin", assembly: none);
 
 **插件 id 自己持有。** 部署身份是插件的自述，不是 core 的字典：在 `src/lib.rs` 写一条
 `pub(crate) const PLUGIN_ID_MY_PLUGIN: &str = "my_plugin";`（值必须等于目录名，E-001 守）。
-平台 `deploy` 只留「别人必须认识」的那几个——地址入口段（`vdfs` / `agent`）与装配拓扑
-（`home` / `composite` / `local` / `plugin_manager` / `ui_prefs`）；你的插件不在其中时，
-门面里**没有**它的 `PLUGIN_ID_*`，别去那里找。
+平台 `deploy` 只留「别人必须认识」的那一个——ingress 判加载点子树用的 `agent`；其余
+装配拓扑（`home` / `composite` / `plugin_manager` / `ui_prefs` 等）都问角色。你的插件
+不在其中时，门面里**没有**它的 `PLUGIN_ID_*`，别去那里找。
 
 ### 2. 实现 `Plugin`
 
@@ -331,7 +331,7 @@ async fn route(
 **上下文键**：
 - `PLUGIN_PAYLOAD_KEY` - 请求数据（`plugin_payload::<T>(&ctx)` 取）
 - `WORKDIR` - 工作区路径
-- `AGENT_KEY` - 会话作用域：会话地址 + 存储视图（`AgentHome`）
+- `AGENT_KEY` - 智能体作用域：智能体地址 + 存储视图（`AgentHome`）
 - `AGENT_PRINCIPAL` - 本轮主体地址（`<scheme>://<归属>/<名>`，缺省 `PRINCIPAL_MAIN`）。主体就是地址：读方原样用，不拼、不拆
 - `SANDBOX_ADR` - 本轮沙箱档案的完整地址，原样保存、透传和授权，不由消费方解析或拼接
 

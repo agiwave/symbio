@@ -15,8 +15,8 @@ import './_selfrun.mjs';
 // | 截断进了真源 | 重启后读回的历史里**没有**被截掉的那一轮 |
 // | 变更即时可见 | 截断回执带权威被删 id 列表，且含目标节点 |
 //
-// 判读全程只走用户可见的边界：`vdfs/write` / `vdfs/action`（变更入口，与前端同一
-// 路由）与 `vdfs/read`（读出口，与前端 `loadMessages` 同一出口）——不碰任何内部
+// 判读全程只走用户可见的边界：`vdfs.write` / 节点动作（变更入口，与前端同一
+// 路由）与 `vdfs.read`（读出口，与前端 `loadMessages` 同一出口）——不碰任何内部
 // 存储文件。
 //
 // ## 为什么不比 `seq` / `timestamp`
@@ -119,7 +119,7 @@ export default defineCase(
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
-        /** 读会话叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
+        /** 读智能体叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
          *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
         const readLeaf = async (c, addr, what) => {
           const resp = await c.actionInvoke(addr, 'vdfs.read');
@@ -143,7 +143,7 @@ export default defineCase(
         assert(q2Node?.id, '应能找到第二问的节点');
         assert(q1Node.id !== q2Node.id, '两条用户消息必须是两个节点');
 
-        // ── ① 编辑：`vdfs/write(<会话>/message/<mid>, { content })` ──────────
+        // ── ① 编辑：`vdfs.write(<会话>/message/<mid>, { content })` ──────────
         const editResp = await cli.actionInvoke(
           `${agentAddr}/message/${q1Node.id}`,
           'vdfs.write',
@@ -154,7 +154,7 @@ export default defineCase(
           `编辑应成功（${JSON.stringify(editResp.body)?.slice(0, 300)}）`,
         );
 
-        // ── ② 截断：`vdfs/action(<会话>/message/<mid>, truncate)` ────────────
+        // ── ② 截断：`agent.truncate(<智能体>/message/<mid>)` ────────────────
         const truncResp = await cli.actionInvoke(
           `${agentAddr}/message/${q2Node.id}`,
           'agent.truncate',

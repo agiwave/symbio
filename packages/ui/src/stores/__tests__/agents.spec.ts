@@ -4,7 +4,7 @@
  *
  * 覆盖两条**互不重叠**的约定：
  *
- * 1. **会话节点只认完整节点视图**：有载荷直接收敛；无载荷回读 `stat` 后同样
+ * 1. **智能体节点只认完整节点视图**：有载荷直接收敛；无载荷回读 `stat` 后同样
  *    收敛完整视图，`NotFound` 即时移除，并防抖重拉清单。
  * 2. **运行态统一走 `applyAgentState`**：状态 / 结局 / 错误 / 告警 / 提示音
  *    都在这里收敛；完整视图帧零回读、零整表重拉。
@@ -15,7 +15,7 @@ import { flushPromises } from '@vue/test-utils'
 import { statsOf, useReleasedSkeletonsStore } from '../skeletonLazy'
 
 /**
- * 会话清单的订阅由 `startAgentNodeSync(store)` 建立（store 自己不挂监听器）；
+ * 智能体清单的订阅由 `startAgentNodeSync(store)` 建立（store 自己不挂监听器）；
  * 此处捕获作用域与回调以便直接投递事件。
  */
 const captured = vi.hoisted(() => ({
@@ -121,7 +121,7 @@ import { VDFS_STATUS_WORKING } from '@/schemas/adr'
 import { READBACK_REASON } from '@/services/readback'
 
 /**
- * 协议夹具：会话挂载目录与两个集合段都是**运行期数据**（列目录认出来）。
+ * 协议夹具：智能体挂载目录与两个集合段都是**运行期数据**（列目录认出来）。
  * 单测不去列目录，直接注入——断言仍把地址钉成字面量。
  *
  * `vi.hoisted`：`vi.mock` 工厂先于 import 执行，直接引用顶层 const 会撞 TDZ。
@@ -651,10 +651,10 @@ describe('agents store — 历史快照与在途冲突收敛', () => {
 })
 
 /**
- * 会话节点状态收敛：**零回读**。
+ * 智能体节点状态收敛：**零回读**。
  *
  * 旧机制里有「终态丢失自愈」（对账回读）——那是对「变更通道不重放」的补丁层，
- * 已整体删除。现在唯一的数据链路是：会话节点状态由变更载荷就地收敛；
+ * 已整体删除。现在唯一的数据链路是：智能体节点状态由变更载荷就地收敛；
  * 消息终态由后端保证落库，本地陈旧副本在下次快照直载（切换会话 / 重开）时纠正。
  * 因此任何状态下都不回读——状态迁移是幂等的，后端权威节点视图会持续覆盖。
  */
@@ -722,7 +722,7 @@ describe('agents store — 存储号就地落定，不回读', () => {
     startAgentNodeSync(useAgentsStore())
   })
 
-  /** 把会话节点状态推成「不忙」 */
+  /** 把智能体节点状态推成「不忙」 */
   async function goIdle() {
     emit({ path: AID, data: agentNode({ name: AID, status: 'active' }) })
     await flushPromises()
@@ -967,7 +967,7 @@ describe('agents store — 清单刷新的权威收敛与竞态保护', () => {
 })
 
 /**
- * 会话运行态 —— 唯一来源是**会话节点的变更帧**
+ * 智能体运行态 —— 唯一来源是**智能体节点的变更帧**
  * （落地口 `applyAgentState`，全量节点视图 ⇒ 零回读）。
  *
  * 同一批变更还挂在 `agentNodeSync` 上做防抖重拉清单；两条收敛路径幂等且同源。
@@ -1224,18 +1224,18 @@ describe('agents store —「本会话放行」只抬阈值', () => {
 })
 
 /**
- * 选中**不在本空间清单里**的会话（子会话）——面板要的自述从哪来。
+ * 选中**不在本空间清单里**的会话（子智能体）——面板要的自述从哪来。
  *
- * 子会话住在父会话内部的清单目录下（`<挂载目录>/<父会话>/subagent/<子>`），
+ * 子智能体住在父智能体内部的清单目录下（`<挂载目录>/<父会话>/subagent/<子>`），
  * 后端清单只扫挂载目录的直接子目录，因此它**不会**出现在 `list` 里。可详情页
  * 选中它时，面板的 `activeWorkdir` / 标题 / 运行态全从「清单项」取：不登记那一份，
- * 面板就退化成「请先选工作目录」，转写明明读到了也不显示（用户报的「子会话窗口
+ * 面板就退化成「请先选工作目录」，转写明明读到了也不显示（用户报的「子智能体窗口
  * 打不开、没有内容」）。
  */
 describe('agents store — 选中不在清单里的会话（子会话）', () => {
   let store: ReturnType<typeof useAgentsStore>
 
-  /** 子会话节点：`ext = agent`，但住在父会话的 `subagent` 目录下 */
+  /** 子智能体节点：`ext = agent`，但住在父会话的 `subagent` 目录下 */
   function subAgentNode(over: Record<string, unknown> = {}) {
     return {
       path: `${SCHEME.mountDir}/p1/subagent/s2`,
@@ -1261,7 +1261,7 @@ describe('agents store — 选中不在清单里的会话（子会话）', () =>
   })
 
   it('按节点自述补上 activeWorkdir / 标题，且**不往清单里塞**一条外来会话', async () => {
-    // 地址就是渲染器给的完整会话地址（见 Agent.vue）
+    // 地址就是渲染器给的完整智能体地址（见 Agent.vue）
     await store.selectAgent(`${SCHEME.mountDir}/p1/subagent/s2`, subAgentNode())
     await flushPromises()
 

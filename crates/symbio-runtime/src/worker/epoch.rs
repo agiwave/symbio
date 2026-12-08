@@ -19,7 +19,7 @@ struct EpochRecord {
 }
 
 pub struct EpochRegistry {
-    /// 会话地址（运行时的会话键，epoch 记录用它标识归属）。
+    /// 智能体地址（运行时的会话键，epoch 记录用它标识归属）。
     agent_addr: String,
     agent_dir: PathBuf,
 }

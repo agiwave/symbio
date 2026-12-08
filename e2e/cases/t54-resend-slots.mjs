@@ -142,14 +142,14 @@ export default defineCase(
       // ① 订阅实时面（**发消息之前**，不漏首批节点帧）
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
-      // ② 会话先建出来（收件箱是会话内部的集合），再经 HTTP 边界发起对话：
+      // ② 会话先建出来（收件箱是智能体内部的集合），再经 HTTP 边界发起对话：
       //    收件箱地址面（会话目标挂在 metadata.agent_adr）
       await createAgent(cli, AID, { workdir: hd.workdir });
       const send = await sendInbox(cli, AID, '断流重发测试', { workdir: hd.workdir });
       assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);
 
       // ③ 等本轮收敛：**收束正文**在实时面上到达终态（断流 + 重发 + 工具轮都在这一轮里）。
-      //    判据取「可见的收束正文终态」而不是会话运行态字段——前者是本轮跑完的**用户可见**
+      //    判据取「可见的收束正文终态」而不是智能体运行态字段——前者是本轮跑完的**用户可见**
       //    证据（后者只是内部状态标记，且首次订阅会先收一帧空闲初始态，水位线不好摆）。
       await waitFor(
         () =>

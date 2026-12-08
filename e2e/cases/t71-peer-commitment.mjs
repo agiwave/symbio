@@ -23,7 +23,7 @@ import './_selfrun.mjs';
 // 主会话（`vap://agent/main`）正常聊一轮；对等会话（metadata 绑 `peer-b` ⇒ 主体
 // `vap://agent/peer-b`）经**地址面**收到一条带 `metadata.source_principal = 'vap://agent/main'`
 // 的收件箱消息。对等体的模型调 `agent_run` 委托一个**不存在**的智能体（工具失败
-// ⇒ 立约 + 违约，不需要真的派生子会话），结果回灌后模型给出汇总——发言闸拒它
+// ⇒ 立约 + 违约，不需要真的派生子智能体），结果回灌后模型给出汇总——发言闸拒它
 // （窄行无 `reply.*`），但产物格已落 ⇒ 轮以**产物**收束，轮末承诺族入格：
 // `from = agent/peer-b`（跑轮的主体）、`to = agent/main`（消息的来源主体）。
 import {
@@ -127,7 +127,7 @@ export default defineCase(
       // 主会话一轮：正常收束（发言主体照常给一句正文——对照组）
       { id: 'main', match: MAIN_Q, once: true, content: '主会话的回答。' },
       // 对等体第一发：真跑一次 `agent_run`，委托一个**不存在**的智能体
-      // ⇒ 工具失败 ⇒ 立约 + 违约 + 宣告（不需要真的派生子会话）
+      // ⇒ 工具失败 ⇒ 立约 + 违约 + 宣告（不需要真的派生子智能体）
       {
         id: 'peer-tool',
         match: PEER_Q,

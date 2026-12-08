@@ -185,7 +185,7 @@ fn nested_form_field_validates_against_sub_definition() {
 /// 这是「条件静默失效」的唯一根因面：渲染器按「键在不在」判约束，`null` 会被
 /// 当成一条约束,并且因 `Boolean(v) !== null` 恒真而**恒假**——动作不出现、字段
 /// 永不显隐、`disabled_when` 永不生效，全程无报错。单侧条件（只有 `equals` 或只有
-/// `truthy`）已实测踩过：会话详情的「进入下一级」(T13 的清单节点) 整条消失。
+/// `truthy`）已实测踩过：智能体详情的「进入下一级」(T13 的清单节点) 整条消失。
 #[test]
 fn absent_constraints_do_not_serialize_as_null() {
     // 只带 equals

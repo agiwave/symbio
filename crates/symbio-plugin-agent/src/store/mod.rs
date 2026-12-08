@@ -29,7 +29,7 @@
 //!
 //! ## 与 VDFS 的关系
 //!
-//! **对外**，会话只有 VDFS 一个入口（`<根>/agent` 的清单 / `消息` / `子会话` /
+//! **对外**，会话只有 VDFS 一个入口（`<根>/agent` 的清单 / `消息` / `子智能体` /
 //! `工作目录`，见 `plugin/vdfs_provider` 的动作分发）；本模块是那个视图下面
 //! 的真相源。**对内**，它刻意**不**改用
 //! `providers::vdfs_service` 的三种集中实现：`DirVdfs` 会把条目
@@ -43,7 +43,7 @@
 //!
 //! ## 磁盘布局
 //!
-//! 形状与它的两条理由（为什么元数据与消息分两个文件、子会话为什么嵌套存放）
+//! 形状与它的两条理由（为什么元数据与消息分两个文件、子智能体为什么嵌套存放）
 //! 写在 `layout` 的模块头——那个文件就是这段布局的实现，判据同表。
 
 use super::types::{Agent, AgentSummary, ChatNode};
@@ -72,7 +72,7 @@ pub(crate) use wal::EventWalStore;
 // 布局段的自由函数与两种落盘形状（`layout` 是本模块的孩子，`pub(super)` 到这里可见）。
 use layout::*;
 
-/// 父会话目录内存放子会话的固定子目录名——**唯一定义在 `paths`**（路径词汇
+/// 父会话目录内存放子智能体的固定子目录名——**唯一定义在 `paths`**（路径词汇
 /// 单点，部署级读侧的下探遍历按同一个名字走，见 `paths::agent_wals_deep`）。
 const SUB_AGENTS_DIR: &str = paths::SUB_AGENTS_SUBDIR;
 
@@ -86,7 +86,7 @@ pub(crate) const MESSAGES_FILE_NAME: &str = "messages.json";
 /// 会话主文件名（一个会话目录内的唯一真源）
 const AGENT_FILE: &str = "agent.json";
 
-/// 会话存储：磁盘是唯一驻留
+/// 智能体存储：磁盘是唯一驻留
 pub struct AgentStore {
     /// 落盘根
     base_dir: PathBuf,
@@ -101,12 +101,12 @@ pub struct AgentStore {
     /// 每会话的**入站来源主体**槽：开轮写方从收件箱条目的 `params` 发布，
     /// 事实源在 `append` 时取走并随驱动目标交给驱动（工具侧据此填 `EffectEnv.source`）。
     ///
-    /// 值为 `None` = 本条消息没有外部来源（本机用户发起）⇒ 工具侧回落会话身份。
+    /// 值为 `None` = 本条消息没有外部来源（本机用户发起）⇒ 工具侧回落智能体身份。
     source_principals: std::sync::Mutex<HashMap<String, Arc<std::sync::RwLock<Option<String>>>>>,
 }
 
 impl AgentStore {
-    /// 持久会话存储；`base_dir` 通常是
+    /// 持久智能体存储；`base_dir` 通常是
     /// `AgentPlugin::storage_dir`
     /// （= 本插件自己的目录），测试注入临时目录。
     pub fn new(base_dir: PathBuf) -> Self {
@@ -197,7 +197,7 @@ impl AgentStore {
             let messages = load_messages(&dir, &meta).await;
             return Ok(Some(meta.into_agent(messages)));
         }
-        // 顶层未命中：嵌套查找（子会话凭自身 id 直接寻址）
+        // 顶层未命中：嵌套查找（子智能体凭自身 id 直接寻址）
         if let Some(dir) = find_nested_dir(base, agent_id) {
             return Ok(read_agent_dir(&dir));
         }
@@ -237,7 +237,7 @@ impl AgentStore {
         atomic_write(&dir.join(AGENT_FILE), &AgentMetaFile::of(&summary)).await
     }
 
-    /// 删除指定会话（含所有关联存档与——顶层会话的——全部子会话）
+    /// 删除指定会话（含所有关联存档与——顶层会话的——全部子智能体）
     pub async fn delete_agent(&self, agent_id: &str) -> Result<(), PluginError> {
         let base = &self.base_dir;
 
@@ -252,7 +252,7 @@ impl AgentStore {
                 .remove(agent_id);
             return Ok(());
         }
-        // 顶层未命中：嵌套删除（子会话级联于父目录之外的单点删除）
+        // 顶层未命中：嵌套删除（子智能体级联于父目录之外的单点删除）
         if let Some(nested) = find_nested_dir(base, agent_id) {
             tokio::fs::remove_dir_all(&nested)
                 .await
@@ -268,7 +268,7 @@ impl AgentStore {
     // ==================== 清单 ====================
 
     /// 有界清单：最多 `limit` 条，从游标 `before`（某条会话 id）之后继续；
-    /// 两者都 `None` = 全量（按 `updated_at` 降序，只列**顶层**会话，子会话不在其中）。
+    /// 两者都 `None` = 全量（按 `updated_at` 降序，只列**顶层**会话，子智能体不在其中）。
     ///
     /// 返回值**不含消息**——类型上就带不走（见 `AgentSummary`）。这是清单
     /// 与消息量脱钩的关键：读一次清单的成本与「会话聊了多久」无关。
@@ -304,7 +304,7 @@ impl AgentStore {
         Ok(out)
     }
 
-    /// 子会话清单：`<根>/<safe(父)>/agents/*/agent.json`，`updated_at` 降序。
+    /// 子智能体清单：`<根>/<safe(父)>/agents/*/agent.json`，`updated_at` 降序。
     pub async fn list_sub_agents(&self, parent_id: &str) -> Result<Vec<AgentSummary>, PluginError> {
         let Some(nested) = self
             .agent_dir(parent_id)

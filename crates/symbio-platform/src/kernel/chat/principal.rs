@@ -128,7 +128,7 @@ impl Principal {
     /// - 已带 `/` 段的限定名（`local/todo_write`、`mcp/github/create_issue`）原样；
     /// - MCP 双下划线拼接名（`mcp__server__tool`）⇒ `mcp/server/tool`；
     /// - 首段是归属插件（vdfs / web / local / agent）⇒ `ns/其余`
-    ///   （`vdfs_write` → `vdfs/write`，与 `crate::sdk::authz` 登记的主体行逐一对齐）；
+    ///   （`vdfs_write` → `vdfs.write`，与 `crate::sdk::authz` 登记的主体行逐一对齐）；
     /// - 其余只名工具 ⇒ `legacy/<name>`——地址是合成的，族不变。
     pub fn tool_principal(name: &str) -> Principal {
         let name = name.trim();

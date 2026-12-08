@@ -30,7 +30,7 @@ export default defineCase('T1 文本流式：SSE 分片输出 + 转写落盘', a
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
     pluginConfigs: {
-      // 读转写要走生产读出口（gateway `invoke` → `vdfs/read`），入站口必须开着。
+      // 读转写要走生产读出口（gateway `invoke` → `vdfs.read`），入站口必须开着。
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',

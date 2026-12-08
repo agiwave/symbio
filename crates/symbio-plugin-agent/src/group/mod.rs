@@ -128,7 +128,7 @@ pub(crate) fn default_instructions() -> String {
         .to_string()
 }
 
-/// 聊天成员地址 = 会话地址。存储 id 到 VAP 的换算只住在 agent owner。
+/// 聊天成员地址 = 智能体地址。存储 id 到 VAP 的换算只住在 agent owner。
 pub(crate) fn member_adr(id: &str) -> String {
     crate::identity::agent_adr(id)
 }

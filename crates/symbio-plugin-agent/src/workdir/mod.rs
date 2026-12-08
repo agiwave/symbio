@@ -27,14 +27,14 @@ use super::types::Agent;
 /// 工作目录树节点的 kind（场景自定；机制层仅透传，不参与能力判定）
 pub const TREE_KIND: &str = "dir";
 
-/// 会话内部：子会话清单的 kind（`<aid>/subagent` 自身，不是它里面的树节点）。
+/// 智能体内部：子智能体清单的 kind（`<aid>/subagent` 自身，不是它里面的树节点）。
 ///
 /// 与 `KIND_MESSAGES` /
 /// `KIND_INBOX` 同一手法：
 /// `name` / `title` 是展示名，`kind` 是**协议词**。侧栏与卡片按它取图标，
 /// 因此不必把段名（`subagent`）写进任何消费方的判据里。
 pub const KIND_SUB_AGENTS: &str = "subagent";
-/// 会话内部：工作目录树的 kind（`<aid>/workdir` 自身）。
+/// 智能体内部：工作目录树的 kind（`<aid>/workdir` 自身）。
 ///
 /// 复用 [`TREE_KIND`]：工作目录里展开就是一棵树，消费者按同一个词发现它们，
 /// 「树根」与「树节点」是同一类资源在同一场景下的两种位置。
@@ -43,23 +43,23 @@ pub const KIND_WORKDIR: &str = TREE_KIND;
 /// 子类别的项级分发键（保持兼容；图标已改由节点 `plugin_icon` 自述）。
 const ATTR_CONFIG_TYPE: &str = "config_type";
 
-/// 子会话区段的图标图元（分叉的对话：本会话派出去的分支）。
+/// 子智能体区段的图标图元（分叉的对话：本会话派出去的分支）。
 const ICON_SUB_AGENTS: &str = r#"<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/><polyline points="15 12 18 15 15 18"/>"#;
 /// 工作目录树根节点 / 目录项的图标图元。
 const ICON_DIRECTORY: &str = r#"<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>"#;
 /// 工作目录树文件项的图标图元。
 const ICON_FILE: &str = r#"<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>"#;
 
-/// 会话内部：子会话清单的**路径段**（ASCII，进地址）
+/// 智能体内部：子智能体清单的**路径段**（ASCII，进地址）
 pub const SEG_SUB_AGENTS: &str = "subagent";
-/// 会话内部：子会话清单的**展示名**（`title`）。**只影响 UI**，不参与寻址。
+/// 智能体内部：子智能体清单的**展示名**（`title`）。**只影响 UI**，不参与寻址。
 pub const TITLE_SUB_AGENTS: &str = "子会话";
-/// 会话内部：工作目录树的**路径段**（ASCII，进地址）
+/// 智能体内部：工作目录树的**路径段**（ASCII，进地址）
 pub const SEG_WORKDIR: &str = "workdir";
-/// 会话内部：工作目录树的**展示名**（`title`）。**只影响 UI**，不参与寻址。
+/// 智能体内部：工作目录树的**展示名**（`title`）。**只影响 UI**，不参与寻址。
 pub const TITLE_WORKDIR: &str = "工作目录";
 
-/// 子会话清单目录节点（`list` 与 `stat` 共用同一份形状）。
+/// 子智能体清单目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// **路径段一律 ASCII，中文只出现在 `title` 上**：地址要能安全地进 URL、命令行、
 /// 日志与文件名，不受编码 / 输入法影响。段名与展示名的配对因此与段本身同处——
@@ -79,7 +79,7 @@ pub fn sub_agents_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
 ///
 /// 访问位用 `lwt`（list + write + traverse）里的 **`lt`**：工作目录是会话的工作区，
 /// 中栏以**目录树**呈现（而非扁平列表）。前端进入时只列当前层，目录首次展开时再按
-/// 该目录地址调用 `vdfs/list`；`t` 声明这棵目录值得按树浏览，不触发整棵子树预取。
+/// 该目录地址调用 `vdfs.list`；`t` 声明这棵目录值得按树浏览，不触发整棵子树预取。
 /// `w` 不给：目录的写由具体文件节点承载。
 pub fn workdir_dir_node() -> symbio_platform::kernel::vdfs::VdfsNode {
     let mut n = symbio_platform::kernel::vdfs::VdfsNode::dir(
@@ -200,12 +200,12 @@ pub async fn list_children(
 /// 文件 / 目录元数据 → 节点（列与 stat 共用同一份形状，两条链路不会分叉）。
 ///
 /// 目录带 `lt`：中栏把它呈现为可展开节点，首次展开时用同一目录地址回读
-/// `vdfs/list`，只取这一层的直接子项。缺 `t` 则不进入树形态；工作目录与物理盘目录
+/// `vdfs.list`，只取这一层的直接子项。缺 `t` 则不进入树形态；工作目录与物理盘目录
 /// 在这点必须对齐（见 `crates/symbio-plugin-vdfs/src/physical.rs` 的 `VdfsAccess::dir`）。
 ///
 /// 文件显式声明 `ext = "text"`：前端按 `ext` 选详情渲染器（显式 ext 优先于文件名
 /// 后缀推导），工作目录里的文件是 UTF-8 文本（`read_content` 用 `read_to_string`），
-/// 声明为 text 才会让前端发 `vdfs/read` 取正文——否则落到 fallback 渲染器，正文
+/// 声明为 text 才会让前端发 `vdfs.read` 取正文——否则落到 fallback 渲染器，正文
 /// 不读，用户看到的就是空文件。纯文本编辑器对各语言一视同仁，不按后缀分支。
 fn tree_node(name: &str, meta: &std::fs::Metadata) -> VdfsNode {
     let is_dir = meta.is_dir();
@@ -232,7 +232,7 @@ fn tree_node(name: &str, meta: &std::fs::Metadata) -> VdfsNode {
 
 /// 读取单个树节点的元数据（目录 → 只读；文件 → 可读写 + 字节数）。
 ///
-/// **不内联正文**：内容语义只在 `vdfs/read` 上（见 [`read_content`]），
+/// **不内联正文**：内容语义只在 `vdfs.read` 上（见 [`read_content`]），
 /// `stat` 只回答「这是个什么节点」。
 pub async fn read_node(workdir: &str, rel: &str) -> Result<VdfsNode, PluginError> {
     let (abs, rel_norm) = resolve_under(workdir, rel)?;
@@ -298,8 +298,8 @@ pub async fn delete_node(workdir: &str, rel: &str) -> Result<(), PluginError> {
 
 /// 工作目录监听管理器（场景级基础设施）。
 ///
-/// 监听生命周期与**前端树视图的挂载期**绑定（`vdfs/watch` /
-/// `vdfs/unwatch` 操作对）：每个 workdir 至多一个 [`FsWatcher`]，以
+/// 监听生命周期与**前端树视图的挂载期**绑定（`vdfs.watch` /
+/// `vdfs.unwatch` 操作对）：每个 workdir 至多一个 [`FsWatcher`]，以
 /// 关注它的容器（会话）引用计数维持——不同会话的工作目录各自监听，共享
 /// 工作目录的多个会话共享同一监听，最后一个订阅方释放后监听停止。
 /// 文件变化时把容器 id 翻译成 VDFS 路径，投进会话订阅者共用的那张变更表

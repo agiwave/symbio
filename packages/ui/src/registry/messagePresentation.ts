@@ -147,7 +147,7 @@ export function messageStatusLabel(status: string): string {
 // 3. 合成请求 / 工具返回是**上下文标记**而非形态（二者只出现在 `type = body` 上，
 //    由 `facetsOf` 保证），因此在查表前先行判定。
 
-/** 呈现面取值：字面量，或按 facets 现算（如骨架的图标分根级 / 子会话） */
+/** 呈现面取值：字面量，或按 facets 现算（如骨架的图标分根级 / 子智能体） */
 type Facet<T> = T | ((f: MessageFacets, agentName: string) => T)
 
 /**
@@ -211,7 +211,7 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
   // 工具名 / 图标由后端 title/icon 给出；容器自身正文（请求参数）由分派器提升为
   // 一条「请求」body 子节点（见 `messageRouting.requestViewOf`），与返回子节点同构。
   [NODE_KIND_SKELETON]: {
-    // 根级骨架用 AI，子会话过程段用 ↳
+    // 根级骨架用 AI，子智能体过程段用 ↳
     icon: (f) => (f.subAgent ? '↳' : 'AI'),
     title: (_f, agentName) => agentName,
     renderer: 'skeleton',
@@ -226,7 +226,7 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
       if (isStreamingStatus(f.status)) return '运行中'
       return ''
     },
-    // 容器**默认单行折叠**（对齐行业智能体会话流：过程是折叠的，结论是直排的）。
+    // 容器**默认单行折叠**（对齐行业智能体对话流：过程是折叠的，结论是直排的）。
     // 折叠态由头部承担全部信号：运行中 = 标签 + 已用秒数；收起态摘要 = 首个
     // 正文子节点或自身正文。跨类型例外（待审批 / 可恢复失败）由
     // `messageDefaultOpen` 先行处理；深层级收起由 `effectiveOpenOf` 兜底。
@@ -422,7 +422,7 @@ export function messagePreviewFollowsLiveEdge(f: MessageFacets): boolean {
 }
 
 /**
- * 折叠默认态（对齐行业智能体会话流）。
+ * 折叠默认态（对齐行业智能体对话流）。
  *
  * **折叠策略是纯前端机制，与后端无关**：后端不下发任何折叠字段，策略只住在
  * 这张表与下面这条纯函数里；用户手动点击后的覆盖态存于组件本地交互态。

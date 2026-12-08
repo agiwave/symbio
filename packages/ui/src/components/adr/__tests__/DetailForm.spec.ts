@@ -86,7 +86,7 @@ describe('DetailForm upload 绑定：list / map 序列化', () => {
       props: {
         definition,
         node: node({ name: 'srv' }),
-        // 取值来自 vdfs/read 的 JSON 解析结果（显式入参，不在节点上）
+        // 取值来自 vdfs.read 的 JSON 解析结果（显式入参，不在节点上）
         values: { args: ['a', 'b'], env: { A: '1' } },
         capabilities: { mutable: true },
       },
@@ -601,7 +601,7 @@ describe('DetailForm 资源只读与字段可访问性', () => {
 })
 
 describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填', () => {
-  // VDFS 走 option 绑定，`values` 来自 `vdfs/read`、在挂载后才异步返回。
+  // VDFS 走 option 绑定，`values` 来自 `vdfs.read`、在挂载后才异步返回。
   // 若 watch 的身份键不纳入「数据是否到位」，则「挂载（null）→ 数据到达（对象）」
   // 会被门闩判成同一身份而 early-return，预填永不执行
   // ⇒ 表现为：标题回落 title_fallback、字段全空。
@@ -648,7 +648,7 @@ describe('DetailForm option 绑定（VDFS）：异步 values 到达触发预填'
     expect((w.findAll('input[type="text"]')[0].element as HTMLInputElement).value).toBe('')
     expect(w.find('select').element.value).toBe('')
 
-    // 模拟 vdfs/read 异步返回
+    // 模拟 vdfs.read 异步返回
     await w.setProps({ values: { name: 'My GPT', provider: 'openai', model: 'gpt-4o' } })
 
     // 数据到位后：身份键翻转（…:0 → …:1），触发表单预填

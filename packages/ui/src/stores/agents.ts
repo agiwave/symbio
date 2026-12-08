@@ -10,13 +10,13 @@
  *
  * ## 状态来自节点，也来自**一条**通道
  *
- * 会话的运行态是**会话节点的属性**（`status` + `attributes.outcome` / `.error`），
+ * 会话的运行态是**智能体节点的属性**（`status` + `attributes.outcome` / `.error`），
  * 随 `<根>/agent/<aid>` 上的变更**带全量节点视图**下发（`data` = `AdrNode`，
  * 与 `stat` 同一构造点），消费端零回读就地落定。因此本 store 不订阅任何事件通道、
  * 也不需要「防乱序」缓冲——状态是幂等的全量视图，变更可丢、可重放。
  *
  * 会话域只有一条实时通道（`event_bus` 的 `vdfs` 频道）。订阅与收敛不在本文件：
- * 会话节点归 `stores/agentNodeSync.ts`、消息项归 `stores/agentTranscriptSync.ts`，
+ * 智能体节点归 `stores/agentNodeSync.ts`、消息项归 `stores/agentTranscriptSync.ts`，
  * 由应用外壳（`MainLayout`）显式启动；本 store 只提供状态与收敛动作，
  * 因此可被独立构造与测试。
  *
@@ -25,7 +25,7 @@
  * ## 关键状态
  *
  * - `list`           : AgentListItem[]（来自后端 list + 本地状态镜像合并）
- * - `agentSpace`   : 当前空间的**会话挂载目录**（根空间 `<根>/agent`；
+ * - `agentSpace`   : 当前空间的**智能体挂载目录**（根空间 `<根>/agent`；
  *                      子智能体空间 `<根>/subagent/<id>/agent`）——「会话住在哪个
  *                      空间」是地址的一部分，清单 / 新建 / 发送都按它寻址
  * - `activeAdr`      : 当前详细窗口会话的完整 VDFS 地址，也是本地状态字典键
@@ -137,19 +137,19 @@ export const useAgentsStore = defineStore('agents', () => {
 
   // ===== 空间维度（「会话住在哪个空间」是地址的一部分） =====
   //
-  // 会话挂载目录**不是唯一的一份**：根空间是 `<根>/agent`，子智能体空间是
+  // 智能体挂载目录**不是唯一的一份**：根空间是 `<根>/agent`，子智能体空间是
   // `<根>/subagent/<id>/agent`（一棵完整子树，内部有自己的 `agent` 挂载）。
   // 清单读哪个目录、新建写哪个目录、发送落在哪个 inbox，全都由它决定。
   //
   // 它**不是**「上次选中的会话的空间」那么简单——它同时是「我现在在哪个空间」，
   // 因此有两个写入方，语义一致：选中一项（`selectAgent`，从地址解析出来）与
-  // 进入一个会话挂载目录（`setAgentSpace`，由工作台按当前目录声明）。
-  /** 当前空间的会话挂载目录；空串 = 还没解析（一律回退默认挂载目录） */
+  // 进入一个智能体挂载目录（`setAgentSpace`，由工作台按当前目录声明）。
+  /** 当前空间的智能体挂载目录；空串 = 还没解析（一律回退默认挂载目录） */
   const agentSpace = ref<string>('')
   /**
    * **不在本空间清单里**的会话的节点自述（id → 清单项）。
    *
-   * 目前唯一的来源是子会话：它住在父会话内部的清单目录下
+   * 目前唯一的来源是子智能体：它住在父智能体内部的清单目录下
    * （`<挂载目录>/<父会话>/subagent/<子>`），后端的清单只扫挂载目录的直接子目录，
    * 因此它**永远不会**出现在 `list` 里。可详情页选中它时，面板要的 `workdir` /
    * 标题 / 运行态全在清单项上（`activeWorkdir` 等一律从 `activeListItem` 取）——
@@ -162,11 +162,11 @@ export const useAgentsStore = defineStore('agents', () => {
   const offListAgents = ref<Record<string, AgentListItem>>({})
 
   /**
-   * 声明「当前空间」= 这个会话挂载目录（幂等）。
+   * 声明「当前空间」= 这个智能体挂载目录（幂等）。
    *
    * 由工作台在**当前目录自身声明可新建 `ext = agent`** 时调用——判据与
    * `adrScheme.ensureAgentMountDir` 认出根挂载用的是同一个（「能新建会话的
-   * 目录就是会话挂载」），因此这里不需要任何段名字面量。
+   * 目录就是智能体挂载」），因此这里不需要任何段名字面量。
    *
    * 变化时清空清单并重拉：清单是**空间内**的事实，换了空间旧的就不该继续显示
    * （否则两个空间的会话会混在一张表里，而它们的 id 空间互不相干）。
@@ -548,7 +548,7 @@ export const useAgentsStore = defineStore('agents', () => {
     agentSeq.value = { ...agentSeq.value, [agentAdr]: lastSeq }
 
     // 只还原"等待审批"（它由转写派生，是**消息**节点的属性）。
-    // 「上一轮失败」不在此还原：它是**会话节点**的状态（`status == 'failed'`），
+    // 「上一轮失败」不在此还原：它是**智能体节点**的状态（`status == 'failed'`），
     // 由 `list` 快照 / 节点变更落定——从消息历史反推会造出第二份真相，
     // 且与节点状态可能不一致（历史里有失败骨架 ≠ 会话当前处于失败态）。
     // 缺省状态由通道给（`last_event_at` = 当前时刻）——历史里没有状态条目时，
@@ -584,7 +584,7 @@ export const useAgentsStore = defineStore('agents', () => {
   /**
    * 把一次 `agent.metadata` 补丁镜射到本地（后端浅合并语义）。
    *
-   * 供**会话选项栏**使用：选项选择统一经 `vdfs/write(<根>/agent/<id>,
+   * 供**智能体选项栏**使用：选项选择统一经 `vdfs.write(<根>/agent/<id>,
    * {"metadata": {…}})` 落库（后端 `Agent::merge_metadata_object` 是浅合并的
    * 唯一实现），
    * 本方法让前端无需等待资源变更事件往返即可收敛本地视图（`activeWorkdir`、
@@ -610,7 +610,7 @@ export const useAgentsStore = defineStore('agents', () => {
   }
 
   /**
-   * 会话 metadata 的**唯一写入实现**（后端 `vdfs/write` 浅合并 + 本地镜射）。
+   * 会话 metadata 的**唯一写入实现**（后端 `vdfs.write` 浅合并 + 本地镜射）。
    *
    * ## 为什么从选项栏下沉到这里
    *
@@ -655,7 +655,7 @@ export const useAgentsStore = defineStore('agents', () => {
    *
    * 本动作的用途是**减少打扰**；降阈值（更严格）是用户在选项栏里的显式选择，
    * 不该由一次批准顺手做掉。已经是该档或更宽时直接返回、**不写**——一次无意义
-   * 的 metadata 写会广播一次资源变更，让会话清单白重拉一遍。
+   * 的 metadata 写会广播一次资源变更，让智能体清单白重拉一遍。
    */
   async function raiseAgentRiskLevel(
     agentAdr: string,
@@ -671,7 +671,7 @@ export const useAgentsStore = defineStore('agents', () => {
   const activeListItem = computed(
     () =>
       list.value.find((s) => s.agent_adr === activeAdr.value) ||
-      // 不在本空间清单里的会话（子会话）：用选中时登记的节点自述顶上，
+      // 不在本空间清单里的会话（子智能体）：用选中时登记的节点自述顶上，
       // 否则 `activeWorkdir` / 标题 / 运行态全部退化成「未知」。
       offListAgents.value[activeAdr.value ?? ''] ||
       null
@@ -681,7 +681,7 @@ export const useAgentsStore = defineStore('agents', () => {
     if (!activeAdr.value) return '会话'
     // 标题按**同一判别顺序**取：缓存（新建 / 重命名时就地写过）→ 清单项的标题，
     // 清单项的标题由 `titleOf` 给（`metadata.title` 优先，回退节点名）。
-    // 回退节点名这一条是子会话要的：它不在清单里，节点自述的 `title` 就是它的名字。
+    // 回退节点名这一条是子智能体要的：它不在清单里，节点自述的 `title` 就是它的名字。
     const fromItem = activeListItem.value ? titleOf(activeListItem.value) : ''
     return titles.value[activeAdr.value] || fromItem || '新对话'
   })
@@ -693,8 +693,8 @@ export const useAgentsStore = defineStore('agents', () => {
    * 当前会话是否**在本空间清单里**。
    *
    * 面板据此区分两种「没有工作目录」：清单里的会话没有工作目录 ⇒ 该让它先挑一个
-   * 工作区（那是「在这里干活」的前提）；**不在清单里**的会话（子会话，它住在父
-   * 会话内部的清单目录下，后端清单永远不会列它）⇒ 它是一段**已经跑完的转写**，
+   * 工作区（那是「在这里干活」的前提）；**不在清单里**的会话（子智能体，它住在父
+   * 智能体内部的清单目录下，后端清单永远不会列它）⇒ 它是一段**已经跑完的转写**，
    * 没有工作区可挑——拿「请先选工作目录」挡住它，这段转写就永远看不到了。
    */
   const activeAgentListed = computed(() => {
@@ -779,12 +779,12 @@ export const useAgentsStore = defineStore('agents', () => {
   /**
    * 创建新会话。
    *
-   * @param metadata 草稿态（新建会话前）累积的 metadata 补丁——由会话选项栏的
+   * @param metadata 草稿态（新建会话前）累积的 metadata 补丁——由智能体选项栏的
    *   通用缓冲产出（workdir / principal_adr / model_adr / mode / risk_level / heartbeat…），
    *   与后端浅合并语义一致，故这里直接透传，前端不解释字段名。
    *   workdir 缺省时回退最近使用目录（`lastUsedWorkdir` → `getLastWorkdir`）。
    *
-   * 流程：**经 VDFS 在会话挂载根上写一次**（`create: true`，不给名字）→ 后端生成
+   * 流程：**经 VDFS 在智能体挂载根上写一次**（`create: true`，不给名字）→ 后端生成
    * id 并把 metadata 一并落库 → 本地乐观插入条目（与后端写同一份 metadata，
    * 保证挂载即水合）→ 发布前端 created 事件（后端事件随后幂等收敛）。
    *
@@ -792,7 +792,7 @@ export const useAgentsStore = defineStore('agents', () => {
    * 在子智能体空间里点「新建会话」必须建到**那个**空间去——否则会话一建出来
    * 就住错了地方，后面发送再对也没用。
    *
-   * 「新建」在机制上就是对**目录自身**的一次 `vdfs/write`（见后端
+   * 「新建」在机制上就是对**目录自身**的一次 `vdfs.write`（见后端
    * 写入动作的两种目标形态）：id 是 provider 的私有知识，前端不预先
    * 编造——它只需要知道「建在哪」（`<挂载目录>`），名字由后端给。
    */
@@ -851,7 +851,7 @@ export const useAgentsStore = defineStore('agents', () => {
 
     // 前端模式通知：以同构载荷即时告知其他页面（工作台清单等），不等后端事件往返；
     // 信封没有操作枚举——无载荷变更，其他页面按各自语义回读收敛；
-    // 后端事件（`vdfs/write` 落库后广播）随后到达，各订阅方幂等收敛
+    // 后端事件（`vdfs.write` 落库后广播）随后到达，各订阅方幂等收敛
     publishAdrChangedLocal({ path: agentAdr })
 
     return agentAdr
@@ -879,9 +879,9 @@ export const useAgentsStore = defineStore('agents', () => {
 
   /**
    * 选中一个会话。`agentAdr` 必须是节点给出的完整地址；不接受裸会话名，也不
-   * 从地址末段反推挂载空间。跨空间 / 子会话的读取与动作仍直接使用该地址。
+   * 从地址末段反推挂载空间。跨空间 / 子智能体的读取与动作仍直接使用该地址。
    *
-   * `node` = 那一项的节点自述（详情页手上就有）。**子会话必须传**：它不在挂载目录的
+   * `node` = 那一项的节点自述（详情页手上就有）。**子智能体必须传**：它不在挂载目录的
    * `list` 里，而 `activeWorkdir` / 标题 / 运行态都从清单项取。
    */
   async function selectAgent(agentAdr: string, node?: AdrItem | null) {
@@ -906,9 +906,9 @@ export const useAgentsStore = defineStore('agents', () => {
     // 兜底：该会话从未绑定 workdir（早期会话）时，若存在可用上下文（最近使用目录）
     // 则自动补绑定并持久化，避免"选择已有会话卡在引导选择工作区"。
     //
-    // ⚠️ 只对**清单里的会话**做：子会话（不在清单里）是父会话派出去的一段执行记录，
+    // ⚠️ 只对**清单里的会话**做：子智能体（不在清单里）是父会话派出去的一段执行记录，
     // 给它补绑一个「最近使用目录」既没有语义，也等于在用户没要求时改写它的 metadata
-    // （真事故：点开子会话却把它的 workdir 改成了上一次用过的工作区）。
+    // （真事故：点开子智能体却把它的 workdir 改成了上一次用过的工作区）。
     if (!activeAgentListed.value) return
     const fallback = lastUsedWorkdir.value ?? getLastWorkdir()
     if (fallback) {
@@ -1076,9 +1076,9 @@ export const useAgentsStore = defineStore('agents', () => {
    *
    * ## 读入口是 VDFS，不是专用协议
    *
-   * 转写是**列表**（`<根>/agent/<id>/message`），而会话叶子
+   * 转写是**列表**（`<根>/agent/<id>/message`），而智能体叶子
    * `<根>/agent/<id>` 的内容就是整份会话文档（含 `messages`）——因此
-   * **一次 `vdfs/read`** 就能拿到全部历史：既省掉一条专用协议，又让前端与
+   * **一次 `vdfs.read`** 就能拿到全部历史：既省掉一条专用协议，又让前端与
    * LLM 在**同一地址**上读同一份数据（`agent/get_messages` 自此不再是
    * 前端的读入口）。
    *
@@ -1319,7 +1319,7 @@ export const useAgentsStore = defineStore('agents', () => {
     }
   }
 
-  // ===== 会话节点的 VDFS 变更 → 侧栏清单同步 =====
+  // ===== 智能体节点的 VDFS 变更 → 侧栏清单同步 =====
   //
   // 订阅**不在本工厂里**：`stores/agentNodeSync.ts` 是那条接线，由应用外壳
   // （`MainLayout`）显式 `startAgentNodeSync(store)` 启动——本 store 只提供
@@ -1331,12 +1331,12 @@ export const useAgentsStore = defineStore('agents', () => {
   // 同一批变更另做防抖重拉清单，两条路径幂等且同源。
 
   /**
-   * 应用一帧**会话运行态**（带全量节点视图，幂等）：
+   * 应用一帧**智能体运行态**（带全量节点视图，幂等）：
    * 状态 / 结局 / 错误 / 告警 / 标题就地收敛。
    *
    * ## 零回读（本函数存在的理由）
    *
-   * 帧里带的是**全量节点视图**，所以这里**不需要**再发一次 `vdfs/stat`。
+   * 帧里带的是**全量节点视图**，所以这里**不需要**再发一次 `vdfs.stat`。
    * 一次状态迁移一次 IPC 恰恰是最不该省的那一步——状态迁移是最需要即时的路径。
    *
    * ## 为什么可以断言「这一帧到达时本轮转写已完整」
@@ -1391,7 +1391,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // state
     list,
     activeAdr,
-    // 当前空间的会话挂载目录；会话自身的完整地址保存在每个清单项中。
+    // 当前空间的智能体挂载目录；会话自身的完整地址保存在每个清单项中。
     agentSpace,
     titles,
     loading,
@@ -1454,7 +1454,7 @@ export const useAgentsStore = defineStore('agents', () => {
     // 也走它——同一处「按 id 摘掉一批」的语义，不为惰性重取再开一条写路径）
     removeMessages,
     removeFrom,
-    // 运行模式（auto / interactive）：写入统一走会话选项栏（metadata 补丁），
+    // 运行模式（auto / interactive）：写入统一走智能体选项栏（metadata 补丁），
     // store 只提供读取 + 本地镜射，避免第二条写入路径。
     getAgentMode,
     // 新建模式（无 id 详情）懒创建：建会话 + 排队首条消息（原子），以及取出
@@ -1466,10 +1466,10 @@ export const useAgentsStore = defineStore('agents', () => {
     // 执行风险等级（low / medium / high）：读取 + 「本会话放行」抬阈值
     getAgentRiskLevel,
     raiseAgentRiskLevel,
-    // 会话 metadata 补丁的**唯一写入实现**（后端 `vdfs/write` + 本地镜射；
+    // 会话 metadata 补丁的**唯一写入实现**（后端 `vdfs.write` + 本地镜射；
     // 选项栏与「本会话放行」都走它）
     patchAgentMetadata,
-    // 会话选项栏：metadata 浅合并的本地镜射（供 `patchAgentMetadata` 与
+    // 智能体选项栏：metadata 浅合并的本地镜射（供 `patchAgentMetadata` 与
     // 需要「只镜射不写」的少数调用方使用）
     applyAgentMetadataPatch
   }

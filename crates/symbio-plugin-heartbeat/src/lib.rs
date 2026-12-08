@@ -4,10 +4,10 @@
 //!
 //! 「会话空闲达到间隔之后，自动把一条提示词交进这个会话的收件箱」。本插件只回答
 //! 「**什么时候**该开一轮」：间隔、按会话 id 的确定性错峰、空闲基线、常驻扫描循环，
-//! 加上这一设置的两个入口（模型侧工具 + 会话选项栏那一行）。
+//! 加上这一设置的两个入口（模型侧工具 + 智能体选项栏那一行）。
 //!
 //! 「这次开轮是系统自己发起的」在事实源里的样子（触发 / 自检 / 欲 / 闸门四格）与
-//! 运行参数的推导**不在本插件**：那是会话存储所有者的写窗口纪律，住在
+//! 运行参数的推导**不在本插件**：那是智能体存储所有者的写窗口纪律，住在
 //! `crates/symbio-plugin-agent/src/transcript/autonomous.rs`，经收件箱写路径进入（归属裁决见
 //! ）。
 //!
@@ -26,9 +26,9 @@
 //!
 //! | 一句 | 地址 | 用途 |
 //! |---|---|---|
-//! | 读清单 | `vdfs/list(agent)` | 会话的 `status` / `updated_at` / `metadata`（含 `heartbeat` 子对象） |
-//! | 开一轮 | `vdfs/write(agent/<id>/inbox)` | 写体带 `meta.trigger` 声明，落格与入队由会话侧完成 |
-//! | 存设置 | `vdfs/write(agent/<id>)` | `metadata.heartbeat` 整块替换（浅合并按键） |
+//! | 读清单 | `vdfs.list(agent)` | 会话的 `status` / `updated_at` / `metadata`（含 `heartbeat` 子对象） |
+//! | 开一轮 | `vdfs.write(agent/<id>/inbox)` | 写体带 `meta.trigger` 声明，落格与入队由会话侧完成 |
+//! | 存设置 | `vdfs.write(agent/<id>)` | `metadata.heartbeat` 整块替换（浅合并按键） |
 //!
 //! 它不持有会话插件实例，不认识事实源，也不认识会话的运行时状态表（E-007 / E-009）。
 //!
@@ -40,7 +40,7 @@
 //! | [`scheduler`] | 扫描循环：tick、错峰、空闲基线、触发一次写入 |
 //! | [`setting`] | `Agent.metadata.heartbeat` 那块数据的形状（本片写、会话侧透传） |
 //! | [`tool`] | 模型侧设置入口（`heartbeat` 工具：set / get / cancel） |
-//! | [`option`] | 会话选项栏那一行的声明（字段 + 子表单定义） |
+//! | [`option`] | 智能体选项栏那一行的声明（字段 + 子表单定义） |
 
 mod option;
 mod plugin;

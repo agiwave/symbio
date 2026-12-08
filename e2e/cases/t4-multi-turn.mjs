@@ -53,7 +53,7 @@ export default defineCase('T4 多轮会话：第二轮请求携带第一轮历�
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
     pluginConfigs: {
-      // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+      // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',

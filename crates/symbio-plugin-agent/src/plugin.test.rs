@@ -13,7 +13,7 @@ use super::*;
 use crate::test_dir;
 use crate::PLUGIN_ID_AGENT;
 
-/// 会话存储根**只**来自构造时父插件经 `PLUGIN_DIR` 告知的插件目录——
+/// 智能体存储根**只**来自构造时父插件经 `PLUGIN_DIR` 告知的插件目录——
 /// **不读全局 homedir**（那在子智能体里会指错作用域）。
 #[test]
 fn test_agent_storage_dir_comes_from_plugin_dir() {
@@ -153,7 +153,7 @@ fn ctx_with(payload: serde_json::Value) -> Arc<dyn PluginInvokeRequest> {
 }
 
 /// `agent/clear` 路由已退役：删除会话的唯一入口是
-/// `vdfs/delete(<根>/agent/<id>)`。
+/// `vdfs.delete(<根>/agent/<id>)`。
 ///
 /// 为什么值得锁：退役一条路由**不会**让任何既有测试变红——调用方全改完了，剩下的
 /// 只是一个不再被解析的字符串。若哪天有人"顺手"把它加回来，同一件事就又有了两个
@@ -183,7 +183,7 @@ async fn agent_clear_route_is_retired() {
 
 /// 已退役的会话路由**不得被加回来**：2026-09-18 迁往 VDFS 的五条 + 2026-09-23 的
 /// `get_messages`（存在性校验改走进程内 VDFS 纯接口 `get_vfs_provider` + `stat`）
-/// 与 `update`（会话 metadata 写入收敛为 `vdfs/write`）。
+/// 与 `update`（会话 metadata 写入收敛为 `vdfs.write`）。
 ///
 /// 每条路径现在都有一个 VDFS 入口
 /// ——除了 `chat/clear_messages`：它的替代入口（`action(<aid>/message, "clear")`）

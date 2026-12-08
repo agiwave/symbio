@@ -179,10 +179,10 @@ describe('工具轮实时帧序列 → store 终态', () => {
       content: '{}',
     })
 
-    // 子会话顶层节点：`tool_executor` 把 parent 锚定到工具子骨架、role 归 tool 后转发
+    // 子智能体顶层节点：`tool_executor` 把 parent 锚定到工具子骨架、role 归 tool 后转发
     feed({ id: RESULT, principal: AS_TOOL, type: NODE_KIND_SKELETON, parent_id: TC, status: 'streaming' })
 
-    // 响应逐片到达（后端透传子会话的 `delta`，不是全量重发）
+    // 响应逐片到达（后端透传子智能体的 `delta`，不是全量重发）
     feed({ id: RESULT, delta: '分析中' })
     feed({ id: RESULT, delta: '……结论：' })
     feed({ id: RESULT, delta: '共 10 个文件。' })

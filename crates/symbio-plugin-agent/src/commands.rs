@@ -613,9 +613,9 @@ impl AgentPlugin {
 
     // ==================== 创建即登记 ====================
 
-    /// **绑定会话身份**：会话创建时登记，身份被 metadata 改写时换行。
+    /// **绑定智能体身份**：会话创建时登记，身份被 metadata 改写时换行。
     ///
-    /// 根会话声明会话面缺省行；委派子会话声明「父行 ∩ 自己的声明」——父主体的
+    /// 根会话声明会话面缺省行；委派子智能体声明「父行 ∩ 自己的声明」——父主体的
     /// 取值与运行期 `delegating_principal_in` 共用同一份实现（
     /// [`super::chat_agent::delegating_principal_in`]），两处不会分叉成
     /// 「登记挂 A、运行期判 B」。
@@ -712,7 +712,7 @@ impl AgentPlugin {
 
     /// 会话的**全部后代 id**——删除父会话时整棵子树一并消失，登记面按同一棵树回收。
     ///
-    /// 子会话按 `metadata.parent_agent_adr` 声明归属，存储可在父目录的 `agents/` 下嵌套；
+    /// 子智能体按 `metadata.parent_agent_adr` 声明归属，存储可在父目录的 `agents/` 下嵌套；
     /// 枚举失败只跳过该层（回收尽力而为，不影响删除本身）。
     async fn descendant_agent_ids(&self, agent_id: &str) -> Vec<String> {
         let Ok(store) = self.get_store().await else {
@@ -735,12 +735,12 @@ impl AgentPlugin {
         ids
     }
 
-    // ==================== 会话本体的删除（会话本体与子会话两条 Delete 分支共用） ====================
+    // ==================== 会话本体的删除（会话本体与子智能体两条 Delete 分支共用） ====================
 
     /// 删除会话的统一内部实现（abort 活跃任务 → 清活跃条目 → 存储删除）。
     ///
     /// 唯一入口是 vdfs 动作分发的两条 delete 分支（会话本体与 `sub_agent_at`
-    /// 的子会话），两者语义相同，共用这一份实现。
+    /// 的子智能体），两者语义相同，共用这一份实现。
     ///
     /// ## 为什么没有第二条删除路径
     ///
@@ -762,7 +762,7 @@ impl AgentPlugin {
         // 清理活跃条目
         self.active_mgr.agents.write().await.remove(agent_id);
 
-        // 子会话随父目录一起删除：登记面也按会话回收，所以在删除**前**
+        // 子智能体随父目录一起删除：登记面也按会话回收，所以在删除**前**
         // 先把后代 id 记下来——删完之后磁盘上不再有可枚举的来源。
         let descendants = self.descendant_agent_ids(agent_id).await;
 
@@ -776,7 +776,7 @@ impl AgentPlugin {
 
         // VDFS 实时链路（provider 侧变更广播 → watch 的 sink → 总线 kind="vdfs"）：
         // 前端据此把该会话从清单移除。agent/clear 与 VDFS 删除两条删除路径共用此处。
-        // 作用域按**路径前缀**分流（子会话落在 `<aid>/subagent/…` 之下），因此这里
+        // 作用域按**路径前缀**分流（子智能体落在 `<aid>/subagent/…` 之下），因此这里
         // 不再需要实体时代的 `parent_id` 载荷——也不必为发事件多读一次盘。
         self.notify_change(agent_id);
 

@@ -1,8 +1,8 @@
 //! model 插件自持的动作：保存 Provider 配置、设为默认。
 //!
 //! 这两个动词只作用于 model 自己的资源，不属于跨插件契约；连接测试是共享的
-//! `vdfs.test`，仍住平台契约层。每个动作独立拥有 `ACTION_KEY`，不再走
-//! 通用 `vdfs.action` 信封。
+//! `vdfs.test`，仍住平台契约层。每个动作独立拥有 `ACTION_KEY`，线上分发按标识
+//! 直接命中。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

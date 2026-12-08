@@ -97,7 +97,7 @@ export default defineCase(
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
         // 无此文件时网关回退默认配置（`inbound_enabled: false`）——收件箱要靠
-        // gateway 的 `vdfs/write` 边界写进去（与 T15/T28 同一约定）。
+        // gateway 的 `vdfs.write` 边界写进去（与 T15/T28 同一约定）。
         gateway: {
           inbound_enabled: true,
           inbound_protocol: 'http',
@@ -106,7 +106,7 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 事实写方挂在**收束落格**上；收件箱由 gateway 的 `vdfs/write` 边界写入。
+        // 事实写方挂在**收束落格**上；收件箱由 gateway 的 `vdfs.write` 边界写入。
         ...dialogFaceOff(),
       },
     });

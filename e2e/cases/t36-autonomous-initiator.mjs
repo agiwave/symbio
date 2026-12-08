@@ -48,7 +48,7 @@ import { join } from 'node:path';
 // 装心跳的正路是模型在会话里调 `heartbeat` 工具（`action=set`，agent 插件内聚的
 // 设置入口）——它与触发、调度走同一条生产机制。`interval_seconds` 取下限 10s
 // （调度器 15s 一 tick + 0–30s 抖动），触发轮以心跳提示词作为用户发言落进转写，
-// 于是「有没有过闸」在**转写读出口**上直接可读（`vdfs/read` 会话叶子，前端加载
+// 于是「有没有过闸」在**转写读出口**上直接可读（`vdfs.read` 智能体叶子，前端加载
 // 历史同一出口）。
 //
 // 长驻 CLI 用**中立会话 id**：REPL 启动时会把自己那个会话的 `updated_at` 推到 now，
@@ -181,7 +181,7 @@ export default defineCase(
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
-        // 读回走读出口（gateway `invoke` → `vdfs/read`），入站口必须开着
+        // 读回走读出口（gateway `invoke` → `vdfs.read`），入站口必须开着
         // （与 T28/T31 同一约定）。
         gateway: {
           inbound_enabled: true,
@@ -230,7 +230,7 @@ export default defineCase(
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
-    /** 会话节点：调度器看到的同一份 status / updated_at / metadata（公开 list 出口）。 */
+    /** 智能体节点：调度器看到的同一份 status / updated_at / metadata（公开 list 出口）。 */
     const agentNodeOf = async (aid) => {
       const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');

@@ -1,4 +1,4 @@
-//! 会话地址面的**收件箱域**：`<根>/agent/<id>/inbox`（运行中会话的在途事件）。
+//! 智能体地址面的**收件箱域**：`<根>/agent/<id>/inbox`（运行中会话的在途事件）。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
 //! **正在跑的这一轮看得见什么**——补充没进箱、中止没被接住、Expand 骨架读空。
@@ -163,7 +163,7 @@ impl AgentPlugin {
                 };
                 // **入队之后由本分支开轮**（同一插件内，不跨插件依赖）。
                 //
-                // 没有这一下，「入队」与「开轮」之间就没有人接：`agent_run` 起的子会话
+                // 没有这一下，「入队」与「开轮」之间就没有人接：`agent_run` 起的子智能体
                 // 只写这份 inbox、从不调 `agent/consume`，队列项会永远停在队首。
                 // 写入返回前必须把开轮做完——调用方拿到的回执对应的是「这一轮已经开」，
                 // 不是「这条消息被人签收了」。
@@ -174,9 +174,9 @@ impl AgentPlugin {
                 // 开轮单元的固定形状：`user.message` → `agent.config`（溯源指前者）。
                 {
                     // 事实源按**收件箱的会话 id** 取，不按调用方上下文取：
-                    // `agent_run` 写的是子会话的 inbox，而调用方上下文里的
-                    // `FACT_SOURCE` 是**外层**的。用上下文那一份会把子会话的
-                    // `user.message` / `agent.config` 落进外层 WAL——子会话
+                    // `agent_run` 写的是子智能体的 inbox，而调用方上下文里的
+                    // `FACT_SOURCE` 是**外层**的。用上下文那一份会把子智能体的
+                    // `user.message` / `agent.config` 落进外层 WAL——子智能体
                     // 永远没有事实、也就永远不会被写口踢起驱动。
                     let source = self
                         .fact_source_with_bindings(
@@ -186,7 +186,7 @@ impl AgentPlugin {
                         .await
                         .map_err(|e| VdfsError::Internal(format!("开轮取事实源失败: {e}")))?;
                     // 能力收集与开轮都按**这条消息的会话**算：fork 出独立上下文，
-                    // 把会话键与事实源重挂到子会话（子插件的能力可见域据此计算）。
+                    // 把会话键与事实源重挂到子智能体（子插件的能力可见域据此计算）。
                     let inbox_ctx = ctx.fork();
                     if let Some(home) = self.scoped_home(ctx, id).await {
                         inbox_ctx.set(symbio_plugin_api::AGENT_KEY, home);
@@ -198,7 +198,7 @@ impl AgentPlugin {
                         .map_err(|e| VdfsError::Internal(format!("开轮失败: {e}")))?;
                     // 收尾：等这轮驱动空闲后投影终答（见 `spawn_round_closer`）。
                     // 本分支的调用方可能是 CLI（自己会 `agent/project`，幂等），也可能
-                    // 是 `agent_run`（子会话没有投影方——缺席就永远停在 `working`）。
+                    // 是 `agent_run`（子智能体没有投影方——缺席就永远停在 `working`）。
                     if let Some(seq) = seq {
                         // 收尾任务沿用本轮开轮前的可信基底 ctx；能力收集写在独立
                         // round_ctx 上，下一轮不得继承本轮端口 / 权限 / 沙箱槽。
@@ -248,7 +248,7 @@ impl AgentPlugin {
                 ))),
             },
             // 收件箱的 `clear`：**只取消还没被消费的**。已出队的那条已经是会话里的
-            // 消息，中止它走 `action(<会话地址>, "abort")`（与删除条目同款分界）。
+            // 消息，中止它走 `action(<智能体地址>, "abort")`（与删除条目同款分界）。
             VdfsOp::Action { action, .. } if iid.is_none() && action == actions::CLEAR => {
                 self.agent_of(id).await?;
                 let ids = self.clear_inbox(id).await;

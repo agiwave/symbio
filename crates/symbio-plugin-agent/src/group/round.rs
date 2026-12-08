@@ -386,7 +386,7 @@ pub struct RoundInput {
     pub agent_id: String,
     /// 授权主体地址（会话 metadata.principal_adr，缺省主智能体）。
     pub principal_adr: String,
-    /// 聊天成员地址（会话地址），不等于授权 persona。
+    /// 聊天成员地址（智能体地址），不等于授权 persona。
     pub member_adr: String,
     /// 本轮起点序号（判「这一轮对应哪条触发消息」）
     pub round_seq: u64,
@@ -774,7 +774,7 @@ fn exec_ctx(
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是会话地址。
+    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是智能体地址。
     call.set(
         symbio_plugin_api::AGENT_PRINCIPAL,
         principal_adr.trim().to_string(),

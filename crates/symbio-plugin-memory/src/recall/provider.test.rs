@@ -51,7 +51,7 @@ fn renders_the_judged_reading() {
 /// 轮首那一格读数（`agent.recall` 事实）在场 ⇒ 渲染它。
 ///
 /// 会话插件在轮首把收放后的切片交给 `retrieve_all`，把读数落成事实；provider
-/// 拿不到会话存储，只能从 `req.facts` 按名字读这一格（本用例钉住这条通路）。
+/// 拿不到智能体存储，只能从 `req.facts` 按名字读这一格（本用例钉住这条通路）。
 #[test]
 fn renders_the_turn_opening_reading_from_facts() {
     let mut fact = symbio_plugin_api::Event::pending(

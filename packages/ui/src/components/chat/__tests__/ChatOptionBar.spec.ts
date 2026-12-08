@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * ChatOptionBar —— 会话选项栏（紧凑渲染形态）单测
+ * ChatOptionBar —— 智能体选项栏（紧凑渲染形态）单测
  *
  * 本组件是 `DetailDefinition` 的**第二种渲染形态**（纵向表单是第一种）。这里钉住
  * 的是「定义 → 交互 → 落库」这条链，按 `DetailField.widget` 分派：

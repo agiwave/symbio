@@ -13,11 +13,11 @@
 //! 同一条通道（「会话实时面只有一条」）：
 //!
 //! ```text
-//! vdfs/root                    → 根地址（唯一的「不给地址」入口）
-//! vdfs/write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
-//! 订阅总线 + vdfs/watch        → 开实时面（两步缺一不可，且**先于入队**以免丢首帧）
-//! vdfs/write <会话>/inbox      → 用户消息入队
-//! 收帧 …… 会话节点离开 working  → 本轮结束的唯一判据
+//! vdfs.root                    → 根地址（唯一的「不给地址」入口）
+//! vdfs.write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
+//! 订阅总线 + vdfs.watch        → 开实时面（两步缺一不可，且**先于入队**以免丢首帧）
+//! vdfs.write <会话>/inbox      → 用户消息入队
+//! 收帧 …… 智能体节点离开 working  → 本轮结束的唯一判据
 //! ```
 //!
 //! ## 运行选项为什么写成会话 metadata
@@ -25,7 +25,7 @@
 //! 收件箱入队走的是 `agent_chat::Request::default()`——**地址写入不承载运行选项**
 //! 因此「telegram 统一走 auto 模式」这条通道策略只能先落成**会话属性**，
 //! 而不是随每条消息携带。落法与 `cli` 的 `ensure_agent` 同款：一次带 `create`
-//! 意图的 `vdfs/write` 同时覆盖「新建会话」与「改元数据」两种情形。
+//! 意图的 `vdfs.write` 同时覆盖「新建会话」与「改元数据」两种情形。
 //!
 //! ## 为什么没有与另两个消费方共用一份
 //!
@@ -85,7 +85,7 @@ const CHANNEL_MODE: &str = "auto";
 pub(super) enum RoundOutcome {
     /// 本轮正常收尾。`text` 是最后一条**已完成**的助手正文（可能为空串）。
     Replied(String),
-    /// 本轮以错误结束：`error` 取自会话节点。
+    /// 本轮以错误结束：`error` 取自智能体节点。
     Failed(String),
     /// 地址面 / 实时面本身出错（会话没跑起来）。
     Broken(String),
@@ -202,8 +202,8 @@ pub(super) async fn run_turn(
             continue;
         };
 
-        // ① 会话运行态：**本轮结束的唯一判据**。一轮里根 Turn 会多次定格，只有
-        // 会话节点离开 `working` 才是整轮结束。无载荷 = 资源信号（标题 / metadata /
+        // ① 智能体运行态：**本轮结束的唯一判据**。一轮里根 Turn 会多次定格，只有
+        // 智能体节点离开 `working` 才是整轮结束。无载荷 = 资源信号（标题 / metadata /
         // 创建），不是运行态 ⇒ 丢弃（回读也只会得到同一个 `status`）。
         if change.path == agent_addr {
             let node = change
@@ -237,7 +237,7 @@ pub(super) async fn run_turn(
     outcome
 }
 
-/// 会话节点视图 → 本轮结局。
+/// 智能体节点视图 → 本轮结局。
 fn finish(node: &VdfsNode, acc: Accumulator) -> RoundOutcome {
     // 结局从节点属性读：`error` 非空即失败（与 `cli` 的 `turn_end_of` 同一判据）。
     if let Some(err) = node
@@ -386,7 +386,7 @@ async fn stat_node(
     .ok()
 }
 
-/// 登记 / 摘除一条 VDFS 订阅（与 `vdfs/watch` 的引用计数严格配对）。
+/// 登记 / 摘除一条 VDFS 订阅（与 `vdfs.watch` 的引用计数严格配对）。
 ///
 /// 失败只告警不中断：登记的收益是「能收到中间帧」，最坏结果是转播看不到过程——
 /// 为此把整轮判失败不成比例（与 `agent_run` 的 `vdfs_watch` 同一处置）。
@@ -431,7 +431,7 @@ async fn subscribe_bus_frames(
     }
 }
 
-/// 一次 vdfs 动作调用：fork 请求上下文、设 WORKDIR / 会话地址、把动作契约写进
+/// 一次 vdfs 动作调用：fork 请求上下文、设 WORKDIR / 智能体地址、把动作契约写进
 /// 载荷桶、随**资源地址**路由，取回 JSON 载荷。
 ///
 /// 「地址 + Action」协议下地址是 route 的 `path` 参数（容器按 `vdfs/` 前缀转进
@@ -447,7 +447,7 @@ async fn route_json(
 ) -> Result<Value, String> {
     let c = ctx.fork();
     c.set(WORKDIR, CHANNEL_WORKDIR.to_string());
-    // 身份是**完整地址**（调用方按运行期根拼好；取根调用传空 = 无会话身份）。
+    // 身份是**完整地址**（调用方按运行期根拼好；取根调用传空 = 无智能体身份）。
     symbio_providers::attach_agent_identity(c.as_ref(), agent_addr);
     c.set_payload(payload)
         .map_err(|e| format!("构造动作载荷失败: {e}"))?;

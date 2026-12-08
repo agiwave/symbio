@@ -39,7 +39,7 @@ pub struct Request {
     /// 为空时由 model owner 按自身缺省规则解析，调用方不把地址解成配置键。
     pub model_adr: Option<String>,
     /// 是否加载历史会话消息。
-    /// - `None` / `Some(true)`：从会话存储加载历史（默认行为）
+    /// - `None` / `Some(true)`：从智能体存储加载历史（默认行为）
     /// - `Some(false)`：仅使用本次 `single_message`，不携带任何历史会话信息
     ///   （用于心跳任务等"无上下文"场景）
     pub load_history: Option<bool>,

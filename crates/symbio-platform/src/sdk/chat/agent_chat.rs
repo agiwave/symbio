@@ -45,7 +45,7 @@ pub struct Request {
     /// 与接线前写死的常量逐字一致。
     ///
     /// 线上入口 = 请求 `metadata.source_principal`（网关 `build_ctx` 落 ctx）；
-    /// 收件箱入队口（`vdfs/write <会话>/inbox`）把它随条目寄存进 `params`，
+    /// 收件箱入队口（`vdfs.write <会话>/inbox`）把它随条目寄存进 `params`，
     /// 消费时经 `run_inbox_turn` 挂回执行 ctx。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_principal: Option<String>,
@@ -79,7 +79,7 @@ pub struct Request {
 /// | `Change.status` / `error` / `meta` / 身份字段 | `ChatNode` 的同名字段 |
 /// | `Remove { message_id }` | `status = removed`（一次状态迁移） |
 /// | `Reset` | 不存在——协议里没有「清空重读」的消息形态，删除逐条下发 |
-/// | `Warn { warning }` | 会话节点状态（`TranscriptWriter::warn`），不是消息帧 |
+/// | `Warn { warning }` | 智能体节点状态（`TranscriptWriter::warn`），不是消息帧 |
 ///
 /// 于是「消息变更」只剩一种形状：消费端不必再维护第二套解析与第二套合并规则，
 /// 「这条消息现在是什么样」与「这帧说了什么」也不再是两份需要对齐的数据。

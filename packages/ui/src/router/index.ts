@@ -40,7 +40,7 @@ function isPackagedEntryPath(path: string): boolean {
  * 盘上若残留旧版本的 `symbio.nav`，它已无人读取，不影响启动（不主动清理：
  * 那是用户存储，删别人的键比留着更糟）。
  *
- * 为什么落点要去解析挂载目录而不是写死 `/vdfs/agent`：会话挂载段的段名由
+ * 为什么落点要去解析挂载目录而不是写死 `/vdfs/agent`：智能体挂载段的段名由
  * 后端 provider 决定（前端零硬编码是全局约定），写死会在段名变更时静默跳到空目录。
  * 解析失败（根清单为空 / 列目录失败）退回 `/vdfs`——**降级不能阻断启动**，
  * 落在资源根仍可用，只是少了那一步「已经在新会话里了」的便利。
@@ -71,7 +71,7 @@ const router = createRouter({
         // （见 `coldStartPath`）——此处留空路径，由守卫 replace 过去。
         { path: '', component: AdrView, name: 'home' },
         // 首页 = `<根>` 目录本身；`/vdfs/<dir…>` = `<根>/<dir…>` 地址页
-        // （push 出来的，如会话内部）。两者都是同一个 AdrView：它把浏览器地址
+        // （push 出来的，如智能体内部）。两者都是同一个 AdrView：它把浏览器地址
         // 换算成**数据地址**（`<根>` / `<根>/<dir…>`）绑定给唯一的三栏控件
         // AdrWorkbench——数据地址与浏览器地址是两个概念，路由只做承载。
         // :dir 可选 = `<根>` 之下的相对路径（可多级，如 /vdfs/agent/<id>/workdir），

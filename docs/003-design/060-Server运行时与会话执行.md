@@ -28,7 +28,7 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
 - `WorkerSupervisor` 统一管理 `WorkerState`、`WorkerId`、durable inbox、epoch 与 broker 登记。
 - 会话读数动作（`agent.stats` / `agent.changes`，对 `<agent_adr>` 发起）与 VDFS read/list/stat/tree/search 留在控制面，避免长驻读进程占用 WAL 写令牌。
 - 控制面不直接执行会话工具；执行体不启动 heartbeat 或 gateway 入站。
-- `WorkerId = { agent_adr, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子会话流与 homedir reload。
+- `WorkerId = { agent_adr, epoch, build_id }`。epoch 同时 fencing 请求、事件、审批、子智能体流与 homedir reload。
 - 本地执行体与宿主共享事件总线，事件直接到达，不再次回灌；跨 worker 通道满时丢弃当前帧并补 resync，
   不注销订阅、不阻塞慢目标。
 - 宿主执行绑定随请求快照经 `AgentFactSource`、`DriveTarget`、`FactWorld` 显式传递，
@@ -43,16 +43,16 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
   不看全局 WAL head。
 - 首条未落则恢复原槽并 FIFO 回队；已落但装配失败则不重放，补失败终态并投影。
 - 同一锁内先登记中止信号再公开忙态；终态 VDFS 帧必须先于落闲与唤醒。
-- 派发前取消不中止既有子会话；派发后取消经受权 VDFS abort。停机使在途启动失败，
+- 派发前取消不中止既有子智能体；派发后取消经受权 VDFS abort。停机使在途启动失败，
   future 丢弃必须撤销 reply 槽和未认领 pending。
 - 恢复先等原轮收束并完成投影，再原子重接原轮根与中止信号。
 
-## 子会话与删除
+## 子智能体与删除
 
-- 子会话由 Supervisor 校验 epoch 与持久父子归属，经 `agent.subagent` 请求级端口和 durable inbox
+- 子智能体由 Supervisor 校验 epoch 与持久父子归属，经 `agent.subagent` 请求级端口和 durable inbox
   启动或复用；父执行体不持有子对象。
 - 删除会话先 `stop_agent_tree(agent_adr)`，再由控制面执行 VDFS 删除。worker 不能在 durable 请求中自删。父子归属只依据 agent owner 声明的 `parent_agent_adr`，runtime 原样比较地址，不通过目录包含关系推断。
-- 路由以显式 VDFS 资源路径为准；metadata 会话上下文不能覆盖路径叶节点，嵌套子会话按逻辑地址叶节点路由。
+- 路由以显式 VDFS 资源路径为准；metadata 会话上下文不能覆盖路径叶节点，嵌套子智能体按逻辑地址叶节点路由。
 - `answer/approve/reject` 落事实前重建可信来源主体、Agent 权限与 VDFS 上下文；失败不落任何答复或审批事实。
 
 ## 容器与出口
@@ -63,7 +63,7 @@ deps: [DE-002-架构总览, DE-005-协议规范, DE-058-沙箱机制]
   pids/cpu/memory 限制、`/tmp` tmpfs 与非 root 用户。
 - 挂载面只包含只读运行时投影、可写会话目录与显式工作目录。worker 保持原绝对路径投影，
   不挂会话、模型或 MCP 原配置、符号链接与宿主凭证。
-- 显式 workdir 不得覆盖 homedir、会话树或模型/MCP 目录，树内不得出现凭证文件。
+- 显式 workdir 不得覆盖 homedir、智能体树或模型/MCP 目录，树内不得出现凭证文件。
 - 模型与 MCP 凭据只经 broker/proxy；没有受控出口时禁用相关能力。
 - Supervisor 只接受启动投影登记的精确目标，剥离 worker 凭据头，以宿主可信配置覆盖，
   并过滤逐跳响应头与 Location。broker 禁用自动重定向，限制 connect/read/request 超时。

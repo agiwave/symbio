@@ -1575,7 +1575,7 @@ fn skill_compile_slots_are_absent_without_their_owner() {
 
 /// 转写列（**对话面读侧**）：
 /// 读的是**事实源**（`user.message` / `chat.assistant.final` / `chat.assistant.fallback` /
-/// `artifact.added` 四格）而不是会话存储里的消息副本。
+/// `artifact.added` 四格）而不是智能体存储里的消息副本。
 ///
 /// 判据 = 复算同源（口径只活在本插件 `transcript` 投影）+ 期望值钉死 + 反向
 /// （删一格 ⇒ 那一句从转写里消失）+ 读侧闸（非属主 ⇒ `{entries: []}`，四列形态）。

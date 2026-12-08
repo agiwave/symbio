@@ -176,7 +176,7 @@ struct LocatedRecord {
 }
 
 pub struct DurableInbox {
-    /// 会话地址（收件箱归属的存取键，与 worker / epoch 一致）。
+    /// 智能体地址（收件箱归属的存取键，与 worker / epoch 一致）。
     agent_addr: String,
     root: PathBuf,
     epochs: EpochRegistry,

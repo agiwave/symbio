@@ -309,7 +309,7 @@ pub struct PortFact {
 /// 通用执行体上下文的事实读面：**宿主实现、执行体使用**；环不调用、不解释。
 /// 不是具名世界接口——它只认「身份 / 端口 / 种类 / 载荷」四样通用形状。
 pub trait PortFactReader: Send + Sync + 'static {
-    /// 本会话的事实（读面在打开时就绑定了会话身份）。
+    /// 本会话的事实（读面在打开时就绑定了智能体身份）。
     fn facts(&self) -> Vec<PortFact>;
 
     /// 事件原样（含入库 `seq`）：行执行体按它构造 `RowRequest`。
@@ -340,7 +340,7 @@ pub struct PortExecContext {
     /// 本次执行所服务的**触发事实标识**（`request` 事实的幂等键）：
     /// 同一批派发里的不同调用各有各的标识，可由执行体用作产物的命名基准。
     pub subject: String,
-    /// 会话主体（**主体地址**，宿主原样交值）：执行体需要会话身份时读这一格，不读 `subject`。
+    /// 会话主体（**主体地址**，宿主原样交值）：执行体需要智能体身份时读这一格，不读 `subject`。
     pub principal: String,
     /// 产生方（归属序号）；`None` = 无归属。
     pub origin: Option<u64>,
@@ -348,7 +348,7 @@ pub struct PortExecContext {
     pub scratch_dir: Option<PathBuf>,
     /// 事实读面（宿主实现）：执行体按需读本可见域的事实；`None` = 无。
     pub reader: Option<Arc<dyn PortFactReader>>,
-    /// 入站来源主体：**宿主**从本轮 ctx 取好并解析完（缺席 ⇒ 会话身份），
+    /// 入站来源主体：**宿主**从本轮 ctx 取好并解析完（缺席 ⇒ 智能体身份），
     /// 环只原样转交。效果面拿它填 `EffectEnv.source`——承诺的 `to` 是数据，不是
     /// 让扩展插件自己去读某个 ctx 键。
     pub source: String,
@@ -383,7 +383,7 @@ pub struct PortExecHandles {
     pub sink: ExecEventSink,
     /// 会话主体（**主体地址**，宿主原样交值；空串 = 无）。
     pub principal: String,
-    /// 入站来源主体（宿主原样交值；空串 = 本机用户发起 ⇒ 效果面回落会话身份）。
+    /// 入站来源主体（宿主原样交值；空串 = 本机用户发起 ⇒ 效果面回落智能体身份）。
     pub source: String,
 }
 

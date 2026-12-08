@@ -70,10 +70,10 @@ fn agent_id_from_new_path_uses_the_address_as_identity() {
     assert_eq!(agent_id_from_new_path("   "), None);
 }
 
-/// 全会话事实源枚举（部署级读侧的遍历入口）：顶层 + **嵌套子会话**（任意深度），
+/// 全会话事实源枚举（部署级读侧的遍历入口）：顶层 + **嵌套子智能体**（任意深度），
 /// 非事实源子树（`tool_archives` 等）天然被过滤——判据是存在性，不是排除名单。
 ///
-/// 只扫一层的读方会整棵子树都看不见：淘汰闸的覆盖层 ⇒「换个**子会话**绕开淘汰」、
+/// 只扫一层的读方会整棵子树都看不见：淘汰闸的覆盖层 ⇒「换个**子智能体**绕开淘汰」、
 /// stats 实例聚合 ⇒ 文档说着「所有会话」而实现少数一层。本测试钉住范围这一半。
 #[test]
 fn agent_wals_deep_covers_nested_sub_agents() {
@@ -81,7 +81,7 @@ fn agent_wals_deep_covers_nested_sub_agents() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("建存储根");
 
-    // 布局：两个顶层会话，其中一个带子会话，子会话再带子会话（分形）；
+    // 布局：两个顶层会话，其中一个带子智能体，子智能体再带子智能体（分形）；
     // 另加 `tool_archives` 子目录（非事实源）。
     let mk = |rel: &str| {
         let dir = root.join(rel);

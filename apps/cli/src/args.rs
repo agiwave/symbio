@@ -34,7 +34,7 @@ pub struct ServeArgs {
 pub struct Args {
     /// 一次性消息（`-m` 或位置参数）。非空即进入非交互模式。
     pub message: Option<String>,
-    /// 复用 / 继续的完整会话地址；缺省时新建一个会话。
+    /// 复用 / 继续的完整智能体地址；缺省时新建一个会话。
     pub agent_adr: Option<String>,
     /// 模型配置完整地址；`None` 表示交由 model owner 解析有效默认配置。
     pub model_adr: Option<String>,
@@ -42,7 +42,7 @@ pub struct Args {
     pub mode: String,
     /// 会话工作目录（工具调用的上下文根）。
     pub workdir: PathBuf,
-    /// 系统目录（homedir）：插件配置与会话存储的根。
+    /// 系统目录（homedir）：插件配置与智能体存储的根。
     pub homedir: PathBuf,
     /// 可选发言主体的完整地址。
     pub principal_adr: Option<String>,

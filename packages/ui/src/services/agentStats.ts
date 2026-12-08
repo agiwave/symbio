@@ -34,7 +34,7 @@ export interface AgentStatsRequest {
  *  其余各列（tiers / cost / fleet …）不在本文件镜像：没有消费方就不写第二份
  *  形状（schema-audit 的「未被使用」判据盯的正是这个）。 */
 export interface AgentStats {
-  /** 会话地址（`<方案>://agent/<名>`），后端 `AgentStats.agent_adr` 的镜像。 */
+  /** 智能体地址（`<方案>://agent/<名>`），后端 `AgentStats.agent_adr` 的镜像。 */
   agent_adr: string
   has_wal: boolean
   panel: ReadingPanel

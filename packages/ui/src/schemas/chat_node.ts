@@ -461,7 +461,7 @@ export function replaceMessageText(
  * 会话消息（后端 `symbio_platform::kernel::chat::chat_node::ChatNode` 的镜像）。
  *
  * **本接口没有会话归属 / `prompt` 顶层字段**——它们曾在此声明，但后端
- * `ChatNode` 从不下发；子会话恢复地址只出现在 `meta.prompt.args.child_agent_adr`
+ * `ChatNode` 从不下发；子智能体恢复地址只出现在 `meta.prompt.args.child_agent_adr`
  * （见 `registry/messageFacts.messageResumeAgentAdr`）。
  * `prompt` 在后端是 `#[serde(skip_serializing)]`（内容在 `meta.prompt`）。
  * 留着它们只会让人以为能从顶层读到。字段与后端的对应由

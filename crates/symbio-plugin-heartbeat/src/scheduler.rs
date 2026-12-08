@@ -300,7 +300,7 @@ impl HeartbeatPlugin {
     }
 }
 
-/// 取会话挂载根的清单（本插件的**唯一**读通道）。
+/// 取智能体挂载根的清单（本插件的**唯一**读通道）。
 async fn list_agents(
     parent: &Arc<dyn Plugin>,
     req: &Arc<dyn PluginInvokeRequest>,

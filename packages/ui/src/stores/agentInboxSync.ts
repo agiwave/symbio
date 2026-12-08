@@ -19,7 +19,7 @@
  *
  * | 地址 | 归属 |
  * |---|---|
- * | `<挂载目录>/<aid>` | 会话节点自身（运行态 / 资源）→ `agentNodeSync` |
+ * | `<挂载目录>/<aid>` | 智能体节点自身（运行态 / 资源）→ `agentNodeSync` |
  * | `<挂载目录>/<aid>/<转写段>/<mid>` | 一条**已落库**消息 → `agentTranscriptSync` |
  * | `<挂载目录>/<aid>/<收件箱段>/<iid>` | 一条**待消费**消息 → **本模块** |
  *
@@ -50,7 +50,7 @@
  * 也没有「待发送」标记）。它不影响任何正确性——出队时照样收到 bare 变更、
  * 照样 `NotFound` 空操作移除；只是那一小段没有可视化。调用方（`ChatMainPanel`
  * 打开会话时）补一次 `refreshInbox` 即闭合，代价是每次打开会话多一次
- * `vdfs/list`。
+ * `vdfs.list`。
  */
 
 import { subscribeAdrChanged } from '@/services/eventBus'
@@ -83,7 +83,7 @@ export interface AgentInboxSink {
   /** 重同步 / 打开会话时整份重列（权威清单替换本地） */
   reloadInbox(agentAdr: string): void | Promise<void>
   /**
-   * 本端已知的全部会话地址（可选）。resync 时与 `seenAgents` 取并集：断线期间
+   * 本端已知的全部智能体地址（可选）。resync 时与 `seenAgents` 取并集：断线期间
    * 从未收到入队帧的会话不在 seenAgents 里，仅按后者重列会永久漏掉它的气泡。
    */
   allAgentAdrs?(): string[]
@@ -158,7 +158,7 @@ export function handleAdrChange(change: AdrChange): void {
   if (!inboxSeg) return
 
   // 地址形状（与转写消费端同一套判据）：
-  // - 一段 = 会话节点自身 → 归 `agentNodeSync`；
+  // - 一段 = 智能体节点自身 → 归 `agentNodeSync`；
   // - 两段 = 集合目录（`<aid>/<收件箱段>`）→ 后端不发这种变更（入队 / 出队 /
   //   取消 / 清空逐条落在条目自己的地址上），收到也不该由本模块解释；
   // - 三段且中段是收件箱段 ⇒ **本模块的条目**。
@@ -167,7 +167,7 @@ export function handleAdrChange(change: AdrChange): void {
   const aid = segs[0]
   const iid = segs[2]
   if (!aid || !iid) return
-  // 裸 id 只用于回读那条队列项；落地键与 resync 目标是完整会话地址。
+  // 裸 id 只用于回读那条队列项；落地键与 resync 目标是完整智能体地址。
   const agentAdr = `${mountDir.replace(/\/+$/, '')}/${aid}`
   S.seenAgents.add(agentAdr)
 
@@ -245,7 +245,7 @@ function subscribeMount(mountDir: string, sink: AgentInboxSink): () => void {
 }
 
 /**
- * 登记一个会话挂载目录（幂等）。
+ * 登记一个智能体挂载目录（幂等）。
  *
  * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野，其下收件箱的地址前缀与根那份**不同**。

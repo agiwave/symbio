@@ -121,7 +121,7 @@ export function useAgentLiveState() {
    *
    * ## 调用方
    *
-   * - `applyAgentState`（会话节点状态迁移）
+   * - `applyAgentState`（智能体节点状态迁移）
    * - `agentTranscriptSync`（由消息节点派生活动文字 / 审批角标）
    * - `useChatConnection.send` / `resume` 的乐观置位
    * - `setAgentStatus` 同步 list.status 时
@@ -142,7 +142,7 @@ export function useAgentLiveState() {
    * 设置/清除会话级错误状态。
    *
    * 两个来源，后者覆盖前者（服务端权威）：
-   * - **节点属性**：`applyAgentState` 取会话节点的 `attributes.error`
+   * - **节点属性**：`applyAgentState` 取智能体节点的 `attributes.error`
    *   （覆盖"错误发生在任何消息节点创建之前"的场景）；
    * - **本地乐观**：`useChatConnection` 在 send / resume 请求本身失败时落一条
    *   （此时后端可能还没产生任何节点）。

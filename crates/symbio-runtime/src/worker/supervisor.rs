@@ -51,7 +51,7 @@ const WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 
 /// 会话读数动作只读事实源，不碰 worker 的 WAL 写令牌；即使会话存在也留控制面。
 ///
-/// 它们已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的动作
+/// 它们已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的动作
 /// （`action(<agent_adr>, "agent.stats"|"agent.changes")`）——调用方只需持有 adr，
 /// 不必知道读数由哪个插件提供。动作标识与 agent 插件 `actions.rs` 逐字同构；
 /// runtime 不依赖 plugin-agent crate，故在此按字面量登记（变更须两处同步）。
@@ -70,7 +70,7 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_search::Request::ACTION_KEY,
     vdfs_root::ACTION_KEY,
     // watch / unwatch 是变更订阅的**登记**（读投影的观测面，地址可以是挂载点
-    // 这类非会话节点）：登记表住在 vdfs 插件，worker 没有任何角色。
+    // 这类非智能体节点）：登记表住在 vdfs 插件，worker 没有任何角色。
     vdfs_watch::ACTION_KEY,
     vdfs_unwatch::ACTION_KEY,
 ];
@@ -90,8 +90,8 @@ pub(crate) fn is_resource_addr_call(route: &str) -> bool {
 
 /// `route` 上的**地址**：地址即路由，route 本身就是事实坐标（空 route = 体系根）。
 ///
-/// 旧约定的「入口段 + 地址」（`vdfs/<地址>`）已随 vdfs 转发层一起退役；
-/// 任何剥首段的实现都会把方案形态的地址（`vap://agent/...`）错切成相对路径。
+/// 不能剥首段：方案形态的地址（`vap://agent/...`）一旦被当作「前缀 + 相对地址」
+/// 切开，`vap://` 就会退化成相对路径，地址身份随之丢失。
 fn resource_route_addr(route: &str) -> &str {
     route
 }
@@ -103,8 +103,7 @@ fn action_of(metadata: &Value) -> Option<&str> {
 
 /// 本次调用的**资源地址**：地址即 route（空 route = 体系根，没有资源地址）。
 ///
-/// 旧约定的「地址放载荷 `path` 字段」与「入口段 + 地址」都已淘汰：地址只有一个
-/// 来源，就是 route 本身。
+/// 地址只有一个来源，就是 route 本身；载荷里的 `path` 不参与地址推导。
 fn message_target_addr(route: &str) -> Option<String> {
     let addr = resource_route_addr(route);
     (!addr.is_empty()).then(|| addr.to_string())
@@ -356,7 +355,7 @@ impl WorkerSupervisor {
         // 再走控制面删除——否则动作会被送进 worker，而删除后 worker 的 epoch 已失效，
         // 回执会变成「会话尚未分配 worker epoch」（此时库里其实已经删掉了）。
         let targeted_addr = message_target_addr(route);
-        // 删除目标必须是**会话节点地址本身**（某目录的 agent_adr 精确命中）。
+        // 删除目标必须是**智能体节点地址本身**（某目录的 agent_adr 精确命中）。
         if !is_agent_delete(&message.metadata)
             || !targeted_addr
                 .as_deref()
@@ -546,7 +545,7 @@ async fn cancel_subagent(
     }
 }
 
-/// 消息的会话归属：返回**归一化会话地址**（最深命中的目录地址）。
+/// 消息的会话归属：返回**归一化智能体地址**（最深命中的目录地址）。
 ///
 /// 定位是纯地址前缀语义：会话目录的身份是 agent 插件写进 agent.json 的
 /// `agent_adr` 格，目标地址（route 资源地址 / 声明地址）落在哪个目录的地址域内、
@@ -617,7 +616,7 @@ fn addr_within(addr: &str, scope: &str) -> bool {
 /// 目标地址归一：VAP 树内相对形态（`agent/<名>/...`，无根）接到**当前声明的
 /// 地址空间根**上（生产根 = 方案前缀形态；路径段根形态的构建里接到该根），
 /// 与目录地址同域可比。这是地址代数的形态归一（vdfs 树内路径语义），
-/// 不是会话身份解析。
+/// 不是智能体身份解析。
 fn canonical_target(addr: &str) -> String {
     let addr = symbio_platform::kernel::vdfs::vdfs_normalize_path(addr);
     let has_scheme = addr
@@ -637,7 +636,7 @@ fn canonical_target(addr: &str) -> String {
     symbio_platform::sdk::vdfs::join_addr(root, addr.trim_start_matches('/'))
 }
 
-/// 按会话地址定位目录：读各目录 agent.json 的 `agent_adr` 格（agent 插件写入），
+/// 按智能体地址定位目录：读各目录 agent.json 的 `agent_adr` 格（agent 插件写入），
 /// 归一化后取**最深前缀命中**（子树地址下钻同语义）。返回 (目录, 目录地址)。
 fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, String)> {
     let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
@@ -864,7 +863,7 @@ async fn start_subagent(
 
     let (child_dir, _) = find_agent_dir_by_addr(&agent_root, child_agent_addr)
         .ok_or_else(|| format!("子会话 {child_agent_addr} 目录不存在"))?;
-    // 归属只认子会话自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
+    // 归属只认子智能体自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
     // 存储实现，runtime 不据此推断家庭关系。
     let declared_parent = agent_parent_adr_in_file(&child_dir)
         .ok_or_else(|| format!("子会话 {child_agent_addr} 缺少父会话地址"))?;
@@ -879,7 +878,7 @@ async fn start_subagent(
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    // 子会话启动只允许 vdfs 写面动作（`vdfs.write` 建会话节点）或 agent 自己的
+    // 子智能体启动只允许 vdfs 写面动作（`vdfs.write` 建智能体节点）或 agent 自己的
     // 启动类动作——地址在 route 上，动作标识在 metadata 上。
     let action = action_of(&message.metadata).unwrap_or_default();
     if resource_route_addr(route).is_empty()
@@ -887,10 +886,10 @@ async fn start_subagent(
     {
         return Err("子会话启动只允许 vdfs.write 或 agent.* 动作".to_string());
     }
-    // 启动地址与消息声明都必须落在子会话地址域内——纯地址前缀比对。
+    // 启动地址与消息声明都必须落在子智能体地址域内——纯地址前缀比对。
     //
-    // route 上就是**地址本身**（入口段已废除，地址随 route 走），三方（route、
-    // 消息声明、子会话地址）可能有带根 / 不带根两种写法，比对前统一成规范形。
+    // route 上就是**地址本身**（地址随 route 走），三方（route、
+    // 消息声明、子智能体地址）可能有带根 / 不带根两种写法，比对前统一成规范形。
     let canonical = |addr: &str| canonical_target(addr);
     let child_scope = canonical(child_agent_addr);
     if !addr_within(&canonical(route), &child_scope) {
@@ -984,7 +983,7 @@ async fn abort_started_subagent(inner: &SupervisorInner, child_agent_addr: &str)
     }
 }
 
-/// 目录的会话身份：agent 插件写进 agent.json 的 `agent_adr` 格（地址原样，不解析）。
+/// 目录的智能体身份：agent 插件写进 agent.json 的 `agent_adr` 格（地址原样，不解析）。
 fn agent_addr_in_file(dir: &Path) -> Option<String> {
     agent_meta_value(dir, "agent_adr")
 }

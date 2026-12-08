@@ -1,4 +1,4 @@
-//! 会话存储测试 —— 顶层平级 + 子会话嵌套路由 + 会话 CRUD / 迁移 / 事实源。
+//! 智能体存储测试 —— 顶层平级 + 子智能体嵌套路由 + 会话 CRUD / 迁移 / 事实源。
 //!
 //! 落盘是唯一驻留，因此不再有「不落盘型逐条同构」这一类断言。
 
@@ -32,7 +32,7 @@ async fn top_level_agents_stay_flat() {
 }
 
 /// `load_agent_checked` 是存在性判据：命中给 `Some`、未命中给 `None`（而不是空
-/// 会话），且**按 id 直取**——嵌套子会话同样命中，无需先列全量清单再 `find`
+/// 会话），且**按 id 直取**——嵌套子智能体同样命中，无需先列全量清单再 `find`
 #[tokio::test]
 async fn load_agent_checked_distinguishes_missing_from_empty() {
     let tmp = TempDir::new().unwrap();
@@ -40,7 +40,7 @@ async fn load_agent_checked_distinguishes_missing_from_empty() {
     save(&store, &agent_with("sess_parent", None)).await;
     save(&store, &agent_with("sess_child", Some("sess_parent"))).await;
 
-    // 命中：顶层与嵌套子会话都凭自身 id 直取
+    // 命中：顶层与嵌套子智能体都凭自身 id 直取
     for id in ["sess_parent", "sess_child"] {
         let got = store.load_agent_checked(id).await.unwrap();
         assert_eq!(got.map(|s| s.id), Some(id.to_string()), "{id} 应命中");
@@ -75,11 +75,11 @@ async fn sub_agent_routes_into_parent_dir() {
         .join("agent.json")
         .exists());
 
-    // 子会话不出现在顶层清单
+    // 子智能体不出现在顶层清单
     let listed = store.list_agents_window(None, None).await.unwrap();
     assert_eq!(listed.len(), 1);
 
-    // 子会话清单：仅父目录内的嵌套会话
+    // 子智能体清单：仅父目录内的嵌套会话
     let subs = store.list_sub_agents("sess_parent").await.unwrap();
     assert_eq!(subs.len(), 1);
     assert_eq!(subs[0].id, "sess_child");
@@ -89,7 +89,7 @@ async fn sub_agent_routes_into_parent_dir() {
         .unwrap()
         .is_empty());
 
-    // 子会话可凭自身 id 寻址（load / agent_dir / 删除）
+    // 子智能体可凭自身 id 寻址（load / agent_dir / 删除）
     let loaded = store.load_agent("sess_child").await.unwrap();
     assert_eq!(loaded.id, "sess_child");
     assert_eq!(
@@ -154,7 +154,7 @@ async fn nested_descendants_follow_the_actual_parent_and_cascade_on_delete() {
 }
 
 /// 召回只扫**平级**会话：
-/// 嵌套子会话（`<根>/<父>/agents/<子>/`）的事实源**不进**顶层召回快照。
+/// 嵌套子智能体（`<根>/<父>/agents/<子>/`）的事实源**不进**顶层召回快照。
 /// 这是召回读方（`recall_snapshots`）的范围裁决，不是漏扫——改范围先改裁决。
 #[test]
 fn recall_snapshots_scans_one_level_deliberately() {
@@ -842,7 +842,7 @@ async fn drain_parked_lands_parked_edits_through_the_opening_window() {
     );
 }
 
-/// 控制面读数口（`agent/stats` / `changes` / 会话清单运行态）只取事件快照，
+/// 控制面读数口（`agent/stats` / `changes` / 智能体清单运行态）只取事件快照，
 /// 不许 `open` 写句柄：那会抢在会话 worker 前面持有写者令牌，让开轮的
 /// `user.message` 当场收到 `NotTheWriter`。
 #[test]

@@ -1,11 +1,11 @@
-// T7 中止收敛：长驻 CLI（REPL）+ gateway HTTP 边界 action(会话地址, "abort") → 存储终态收敛。
+// T7 中止收敛：长驻 CLI（REPL）+ gateway HTTP 边界 action(智能体地址, "abort") → 存储终态收敛。
 import './_selfrun.mjs';
 //
 // 走真实双入口（REPL stdin 发送 + gateway `POST /api/v1/invoke` 中止），与
 // 浏览器前端同构。one-shot CLI 一轮即退、进程内 gateway 随之消失，因此必须长驻。
 // 钉的不变量：
 // - 中止后**不得有节点停在 streaming/pending**；
-// - 会话节点 attributes.outcome = "aborted"（经 vdfs/stat 真实边界读取）；
+// - 智能体节点 attributes.outcome = "aborted"（经 vdfs.stat 真实边界读取）；
 // - 中止落在**轮根**的 status=aborted 上（终态由骨架移交给轮根，中止轮
 //   不再为「看得见」造一条空正文节点），且不落失败节点、不落兜底
 //   （中止不是失败）。
@@ -65,12 +65,12 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     await waitFor(async () => (await llm.requests()).length >= 1, { what: '首轮 LLM 请求', timeoutMs: 20_000 });
 
     // ③ 中止：走 gateway HTTP 边界（agent_adr 经 metadata 透传进 ctx）
-    //    入口 = 节点动作 `action(<会话地址>, "abort")`（input-face 双轨退役后唯一路径）
+    //    入口 = 节点动作 `action(<智能体地址>, "abort")`（input-face 双轨退役后唯一路径）
     const ab = await abortAgent(cli, 'e2e-t7');
     assert(ab.status === 200, `abort 调用应成功（${ab.status}: ${JSON.stringify(ab.body)?.slice(0, 200)}）`);
     assert(ab.body?.data?.ok === true, `abort 应真的停下一轮（ok = false 说明会话没在跑）：${JSON.stringify(ab.body)?.slice(0, 200)}`);
 
-    // ④ 收敛判据：轮询**生产读出口**（vdfs/read）直到 aborted 节点落格。
+    // ④ 收敛判据：轮询**生产读出口**（vdfs.read）直到 aborted 节点落格。
     // 只等「无 streaming/pending」会在助手节点尚未落格时空转通过——用户节点没有
     // 在途状态，条件在发送后就恒真；中止节点出现才说明本轮真的收束了。
     await waitFor(
@@ -108,7 +108,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
     const streaming = msgs.filter((m) => m.status === 'streaming' || m.status === 'pending');
     assert(streaming.length === 0, '不得有节点停在 streaming/pending');
 
-    // ⑥ outcome=aborted 经 vdfs/stat 真实边界读取（会话节点 attributes）。
+    // ⑥ outcome=aborted 经 vdfs.stat 真实边界读取（智能体节点 attributes）。
     // 回执形状：PluginPayloadWire = { type: 'Data', data: <节点> }
     const root = await cli.actionInvoke('', 'vdfs.root');
     const rootPath = root.body?.data?.path;

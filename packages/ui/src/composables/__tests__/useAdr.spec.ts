@@ -7,7 +7,7 @@
  * 1. **影响判定**：变更路径落在当前目录自身 / **直接子项** / 祖先才重拉——收窄
  *    错了表现为「本页的东西变了却不更新」；放宽错了表现为「邻目录改一下，本页
  *    刷一次」，而「任意后代都算命中」更糟：会话转写逐帧变更在 `<aid>/message/<mid>`
- *    这一层，会让每一帧都挂一次防抖刷新，一次会话几十次白拉的 `vdfs/list`。
+ *    这一层，会让每一帧都挂一次防抖刷新，一次会话几十次白拉的 `vdfs.list`。
  * 2. **带正文的载荷就地落地、不重拉**：`delta` 追加、`content` 整条替换——两者
  *    都只改一个节点的**内容**，不改变任何节点的存在与顺序，列表也不内联正文。
  *    载荷自给自足（收口：`path` 恒为被变更节点自身的地址），落到通用重拉上
@@ -478,10 +478,10 @@ describe('useAdr 消费 VDFS 变更（信封没有操作枚举、非 delta 载�
   it('孙辈的变更**不**重拉当前目录（affects 只认自身 / 直接子项 / 祖先）', async () => {
     // 会话转写是在 `<aid>/message/<mid>` 这一层逐帧变更的，而浏览器常停在
     // `<根>/agent` 或 `<根>`——「任意后代都算命中」会让每一条消息帧都挂一次
-    // 防抖刷新，一次会话下来就是几十次白跑的 `vdfs/list`。
+    // 防抖刷新，一次会话下来就是几十次白跑的 `vdfs.list`。
     vi.useFakeTimers()
     try {
-      // 绑到会话清单目录，当前目录 = 它自身（mock 的 list 无子目录）
+      // 绑到智能体清单目录，当前目录 = 它自身（mock 的 list 无子目录）
       const { wrapper } = mountHost('@vfs/agent')
       await settle()
       const listCalls = mocks.listAdr.mock.calls.length
@@ -1249,7 +1249,7 @@ describe('useAdr 后续动作 select：请求地址与回执地址不同族', ()
   })
 
   it('地址落进 `id` 槽位时按地址定位（不得拿当前目录去拼一个地址）', async () => {
-    // 新建会话的回执给的是**完整地址**（`vdfs/write` 的 `adr`）。调用方把它塞进
+    // 新建会话的回执给的是**完整地址**（`vdfs.write` 的 `adr`）。调用方把它塞进
     // `id`（契约上是「相对当前目录的名字」）时，旧实现会拼出
     // `<cwd>/<完整地址>` 这种永远对不上的路径，于是新建完停在
     // 「已执行，但未能在列表中定位目标」——列表里明明已经有那一项。
@@ -1471,7 +1471,7 @@ describe('useAdr 挂载层左栏（类别清单）', () => {
     return { path: `${ROOT}/${name}`, name, title, kind: 'dir', status: '', access: 'l' }
   }
 
-  /** 会话节点形状照抄后端 `agent_node`：叶子（`rw`，没有 `l`） */
+  /** 智能体节点形状照抄后端 `agent_node`：叶子（`rw`，没有 `l`） */
   function agentNode(id: string, title: string): AdrNode {
     return {
       path: `${AGENT}/${id}`,
@@ -1509,7 +1509,7 @@ describe('useAdr 挂载层左栏（类别清单）', () => {
           items: [agentNode('s1', '第一段对话')],
         }
       }
-      // 会话内部（挂载之下）：仍按「左栏 = 该地址的子目录」走
+      // 智能体内部（挂载之下）：仍按「左栏 = 该地址的子目录」走
       return {
         path: dir,
         node: { path: dir, name: 's1', title: '第一段对话', kind: 'dir', status: '', access: 'lt' },
@@ -2166,7 +2166,7 @@ describe('useAdr 工作区树按需加载', () => {
  *
  * 「能不能新建 / 是不是会话空间 / 树形态」全都按目录自述判，而换目录时 `cwd`
  * 立刻变、旧自述立即清空，新自述要等 `refresh()` 回来。两者错位的那一拍若无人记录，
- * 消费方就会把上一栏的自述套到这一栏（真实事故：进入会话后点开 `message`，工作台拿会话节点的
+ * 消费方就会把上一栏的自述套到这一栏（真实事故：进入会话后点开 `message`，工作台拿智能体节点的
  * `new_type.ext = agent` 把 `<aid>/message` 声明成了「当前会话空间」）。
  *
  * 这里只钉住**登记**这一半：`cwdAddr` 必须等于本次 list 回执的 `path`，而不是

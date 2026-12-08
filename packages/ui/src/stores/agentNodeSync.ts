@@ -1,5 +1,5 @@
 /**
- * agentNodeSync — 会话节点的 VDFS 变更 → 会话清单收敛
+ * agentNodeSync — 智能体节点的 VDFS 变更 → 智能体清单收敛
  *
  * ## 它原先长在哪儿
  *
@@ -15,12 +15,12 @@
  *
  * ## 它负责什么，不负责什么
  *
- * 地址形状是 `<根>/agent/<aid>`——**恰一段**，即会话节点自身。它下面的东西
+ * 地址形状是 `<根>/agent/<aid>`——**恰一段**，即智能体节点自身。它下面的东西
  * （`<aid>/<集合段>/<项 id>`）一概不进本模块：订阅作用域 `directChildren = true`
- * 就把它们挡在门外了（会话是容器，其下是若干并列的集合：消息 / 子会话 / 记忆 /
+ * 就把它们挡在门外了（会话是容器，其下是若干并列的集合：消息 / 子智能体 / 记忆 /
  * 工作目录，后续还会有任务列表、请求队列——各自有各自的消费端）。
  *
- * | 会话节点上变的东西 | 收敛方式 |
+ * | 智能体节点上变的东西 | 收敛方式 |
  * |---|---|
  * | **运行态**（`working` / 终态 / 结局 / 警告 / 错误） | 随 `data` 的全量节点视图 → `applyAgentState` **零回读**就地落定 |
  * | **资源**（创建 / 删除 / 改名 / 标题 / metadata） | 无载荷 ⇒ 回读 `stat`，存在则落地完整视图，缺失则移除；另防抖重拉清单 |
@@ -32,12 +32,12 @@
  * **零 IPC**。资源信号是无载荷变更，回读 `stat` 取得同一构造点的完整视图：
  * 存在就落地，`NotFound` 就移除。每条路径独立代际，旧回包不能覆盖新视图帧。
  *
- * 会话节点归本模块，转写模块只认集合项；两者不在同一路径上重复回读。
+ * 智能体节点归本模块，转写模块只认集合项；两者不在同一路径上重复回读。
  *
  * ## 清单同步的双模式
  *
- * - **后端消息模式**（本订阅）：后端增删改会话节点 → `vdfs_notify_change`（唯一的
- *   `vdfs` 频道）→ 此处收敛（跨窗口一致的唯一事实源）。对会话节点而言变更只有
+ * - **后端消息模式**（本订阅）：后端增删改智能体节点 → `vdfs_notify_change`（唯一的
+ *   `vdfs` 频道）→ 此处收敛（跨窗口一致的唯一事实源）。对智能体节点而言变更只有
  *   `path` + 载荷两个有意义的字段，所以有视图就落定、没视图就回读 + 防抖重拉。
  * - **前端模式**（乐观更新）：store 的 `createAgent` / `deleteAgent` 已直接改
  *   本地 list，并经 `publishAdrChangedLocal` 以同构载荷即时通知其他页面，
@@ -57,15 +57,15 @@ export interface AgentNodeSink {
   refreshList(): void | Promise<void>
   /** 本地即时移除（回读 `NotFound` 的落地口） */
   removeAgentLocal(id: string): void
-  /** 会话节点状态迁移（运行态帧随 `data` 带全量节点视图，零回读） */
+  /** 智能体节点状态迁移（运行态帧随 `data` 带全量节点视图，零回读） */
   applyAgentState(id: string, node: AdrNode): void
 }
 
 /**
- * 已登记的会话挂载目录。
+ * 已登记的智能体挂载目录。
  *
  * **不只一份**：子智能体空间（`agent/<id>/…`）是一棵完整子树，内部有自己的
- * `agent` 挂载。只订根那一份会让子空间的会话节点变更**根本收不到**——
+ * `agent` 挂载。只订根那一份会让子空间的智能体节点变更**根本收不到**——
  * 它的地址是 `<根>/subagent/<id>/agent/<aid>`，匹配不上根挂载的前缀。
  * 「会话住在哪个空间」是地址的一部分，订阅因此按挂载目录逐份登记。
  */
@@ -89,7 +89,7 @@ function scheduleListRefresh(sink: AgentNodeSink): void {
 }
 
 /**
- * 登记一个会话挂载目录（幂等）。
+ * 登记一个智能体挂载目录（幂等）。
  *
  * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野。已登记的目录重复调用是空操作。
@@ -102,7 +102,7 @@ export async function registerAgentMount(mountDir: string): Promise<boolean> {
   return true
 }
 
-/** 停止会话节点同步（重复启动 / HMR / 测试时调用；无订阅则空操作） */
+/** 停止智能体节点同步（重复启动 / HMR / 测试时调用；无订阅则空操作） */
 export function stopAgentNodeSync(): void {
   _generation += 1
   for (const u of _unsubs) u()
@@ -127,7 +127,7 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
   return subscribeAdrChanged(
     { prefix: mountDir, directChildren: true },
     (change) => {
-      // 会话身份就是**完整地址**（store 的唯一键），不从末段提取裸 id。
+      // 智能体身份就是**完整地址**（store 的唯一键），不从末段提取裸 id。
       const agentAdr = change.path.replace(/\/+$/, '')
       if (!agentAdr) return
       // 信封没有操作枚举，语义按载荷形状分派：
@@ -155,14 +155,14 @@ function subscribeMount(mountDir: string, sink: AgentNodeSink): () => void {
         )
       scheduleListRefresh(sink)
     },
-    // 重同步：后端通道曾满 / 连接曾断开，本端可能漏了会话节点的资源变更（漏掉删除
+    // 重同步：后端通道曾满 / 连接曾断开，本端可能漏了智能体节点的资源变更（漏掉删除
     // 信号会让侧栏留下一个已经不存在的会话）。清单是幂等全量视图，整表重拉即权威收敛。
     () => scheduleListRefresh(sink),
   )
 }
 
 /**
- * 启动会话节点同步（先停旧订阅再挂新的 → 进程内天然单订阅）。
+ * 启动智能体节点同步（先停旧订阅再挂新的 → 进程内天然单订阅）。
  *
  * 与 `startTranscriptSync` 同构：重复启动不叠加监听器，而是替换。
  */

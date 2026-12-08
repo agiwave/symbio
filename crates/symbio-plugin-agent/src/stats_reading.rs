@@ -86,15 +86,15 @@ pub(super) fn commitments_reading(snapshot: &[Event]) -> serde_json::Value {
 /// ## 为什么在存储层遍历、在 owner 侧合并
 ///
 /// 「会话目录长什么样、哪些事实源打得开」是存储层的布局知识
-/// （`AgentStore::deep_snapshots`：全会话含嵌套子会话，单个坏源跳过并出声）；
+/// （`AgentStore::deep_snapshots`：全会话含嵌套子智能体，单个坏源跳过并出声）；
 /// 而「N 片怎么合成一片」是统计口径——后者必须单点，故由能力包的 `ViewDecl::agg` 交
 /// 本函数只做「逐片求值 + 把值交回去」，不碰路径、不开文件，
 /// 也不认识交回来的形状里有几个字段。
 ///
 /// ## 遍历的形状
 ///
-/// **全会话**：存储层的深遍覆盖顶层各一份 WAL 与嵌套子会话（分形委派整棵子树）。
-/// 子会话不是「别的实例」，文档上一行说着「**所有**会话」——只扫一层会让那句话说假话。
+/// **全会话**：存储层的深遍覆盖顶层各一份 WAL 与嵌套子智能体（分形委派整棵子树）。
+/// 子智能体不是「别的实例」，文档上一行说着「**所有**会话」——只扫一层会让那句话说假话。
 /// 打不开的快照已在存储层被跳过（出声一次）；本列只数交到手里的值。
 pub(super) fn fleet_reading(snapshots: &[Vec<Event>], ctx: &ReportCtx<'_>) -> serde_json::Value {
     let agents = snapshots.len();
@@ -725,7 +725,7 @@ pub(super) fn usage_section(
 /// 会话把消息节点**交给前端**那一刻的呈现装配：core 的形状派生（`title`/`icon`/`actions`）
 /// 之后补上本域的读数行。
 ///
-/// 三条交付出口（转写列表、会话叶子读、实时帧投递）都过这里，因此「消息上那几个数怎么说」
+/// 三条交付出口（转写列表、智能体叶子读、实时帧投递）都过这里，因此「消息上那几个数怎么说」
 /// 在整条链路上只有一处口径。存储与事件里的节点**永不含** `stats`——呈现不是事实，
 /// 改一次文案不需要迁移一份历史，而存量会话重新读到就带行（零迁移）。
 pub(crate) fn present_message(mut m: cm::ChatNode) -> cm::ChatNode {
@@ -863,7 +863,7 @@ pub(crate) fn notice_stats_of(m: &cm::ChatNode) -> Option<ReadingSection> {
     })
 }
 
-/// 会话级**上下文水位**读数（挂会话节点 `attributes.context_watermark`）。
+/// 会话级**上下文水位**读数（挂智能体节点 `attributes.context_watermark`）。
 ///
 /// 入参是 `AgentSummary::context` —— 最近一轮 Turn 骨架 `meta.context` 的原样投影
 /// （写方是模型执行体的收束轮：`crates/symbio-plugin-model/src/port.rs::context_watermark`

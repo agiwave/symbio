@@ -57,7 +57,7 @@ lists: [route-contracts=owner]
 >
 > **资源动作不走这条语法**：资源调用的 route 就是**地址本身**（`vap://agent/<名>/…`）+
 > `metadata.action`——地址直接是分发键（首段找子插件、剩余段是相对路径），动作标识不占
-> 路径段，也没有 `vdfs/` 这层入口前缀。配置就是资源树里的一个文档
+> 路径段。配置就是资源树里的一个文档
 > （`<根>/<插件>/PLUGIN.yml`），不是路由；本文件的 `{plugin}/*` 只剩控制面静态路由。
 
 ### 配置管理（**没有配置路由**）
@@ -84,9 +84,9 @@ lists: [route-contracts=owner]
 
 ## Agent 插件
 
-**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成会话地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentStats.ts` / `agentChanges.ts` 经 `callAction` 取用）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
+**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成智能体地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentStats.ts` / `agentChanges.ts` 经 `callAction` 取用）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
 
-> **会话级操作已并入 VDFS（专用路由不再存在）**：列会话清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
+> **会话级操作已并入 VDFS（专用路由不再存在）**：列智能体清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
 >
 > **一条用户消息只有一个入口**：往收件箱写一条（不再有「发消息」专用路由），因此子智能体空间这类**没有调用方**的会话也能被驱动——写它的收件箱即可。新增消息触发一整轮编排（在空间空闲时由空间自己消费）；而**改写与删除**是普通的 VDFS节点操作——判据是「触发不触发编排」，不是「碰不碰消息」。
 >
@@ -106,7 +106,7 @@ lists: [route-contracts=owner]
 2. 空间空闲时自行消费该条，由宿主执行体（`symbio-providers/src/orchestrator`）驱动该轮
 3. 下行：event_bus/subscribe + 对 `<根>/agent` 发 `vdfs.watch` 收 vdfs 频道
  帧类型:
- - 会话节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
+ - 智能体节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
  - 消息节点 <…>/message/<mid>：delta 追加 / content 替换 / status = removed
 ```
 

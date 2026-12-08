@@ -35,8 +35,8 @@ web 走 browser HTTP / 离线兜底。CLI 的 REPL 形态不走 Vue，直接进�
 - 上行：`PluginSimpleRequest` 装上下文 → `root.route(ctx)`（`Arc<dyn Plugin>` 进程内直连）
 - 下行：**两条连接，各归其域**——消息实时面订阅 **`agent/stream`**（消息帧：
  变更 `path` + 一条带流内单调 `seq` 的 `ChatNode`，按 `content` / `delta` / `status`
- 直接落地到终端视图）；会话运行态
- 订阅 **event_bus**（`kind = "vdfs"` 的变更帧，承载会话节点的 `status` / `outcome`）。
+ 直接落地到终端视图）；智能体运行态
+ 订阅 **event_bus**（`kind = "vdfs"` 的变更帧，承载智能体节点的 `status` / `outcome`）。
  两条都与「当前打开哪个会话」解耦 —— 订阅一次，之后切会话不必重建连接。
 
 ## 📚 文档

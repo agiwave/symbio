@@ -27,10 +27,10 @@ pub struct VdfsContent {
     pub size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mime: Option<String>,
-    /// **写意图**：允许创建缺失的节点（`vdfs/write` 的 `create` 位）。
+    /// **写意图**：允许创建缺失的节点（`vdfs.write` 的 `create` 位）。
     ///
     /// provider 据此区分「新建」与「覆盖」——规范 §5.3 的「新建」正是
-    /// 「对目标地址的一次 `vdfs/write`（`create: true`）」，创建语义（生成
+    /// 「对目标地址的一次 `vdfs.write`（`create: true`）」，创建语义（生成
     /// 标识、校验归属……）由 provider 自持。读取结果恒为 `false`。
     ///
     /// ⚠️ 它只回答「目标不存在时怎么办」，**不改变内容的处理方式**：内容一律取自

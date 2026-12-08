@@ -200,7 +200,7 @@ impl HeartbeatTool {
     }
 }
 
-/// 本请求的**智能体地址**（跨插件唯一的身份形态）；无会话作用域 ⇒ `None`。
+/// 本请求的**智能体地址**（跨插件唯一的身份形态）；无智能体作用域 ⇒ `None`。
 fn agent_adr(ctx: &dyn PluginInvokeRequest) -> Option<String> {
     symbio_plugin_api::agent_home_of(ctx).map(|home| home.addr().to_string())
 }

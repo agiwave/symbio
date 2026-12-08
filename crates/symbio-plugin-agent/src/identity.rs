@@ -1,16 +1,14 @@
-//! 会话身份取值：**地址 → id 的换算只住在 agent 域**。
+//! 智能体身份取值：**地址 → id 的换算只住在 agent 域**。
 //!
 //! 「地址的哪一段是 id」「id 允许什么形状」是 agent 插件自己的规则，架构层与其它
-//! 插件都不理解它（跨插件只传地址）。从前这段解析写在 `symbio-platform::sdk` 里
-//! （`agent_id_of` / `agent_id_in`），于是架构层成了「智能体语义」的第二个 owner：
-//! 段名换一次，架构层也得跟着改。现在**拼与解都收在这里**——拼与解同一个域，
-//! 谁也别替对方认地址；架构层（platform / runtime / http / providers）不拼装、
-//! 不解析，线上只传地址。
+//! 插件都不理解它（跨插件只传地址）。**拼与解都收在这里**——同一个域，谁也别替
+//! 对方认地址；架构层（platform / runtime / http / providers）不拼装、不解析，
+//! 线上只传地址。
 
 use crate::PLUGIN_ID_AGENT;
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
 
-/// 本请求的智能体 id（无会话作用域 / 地址段为空 ⇒ 空串）。
+/// 本请求的智能体 id（无智能体作用域 / 地址段为空 ⇒ 空串）。
 ///
 /// 只给**必须落 id 的域内面**用：事实源路径、审计字段、子智能体名。路径一律经
 /// `AgentHome::store` 的相对地址走，不拿这个 id 拼目录。
@@ -20,7 +18,7 @@ pub(crate) fn agent_id_of_ctx(ctx: &dyn PluginInvokeRequest) -> String {
         .to_string()
 }
 
-/// 本请求的会话地址，原样取自 AgentHome；缺省为空串。
+/// 本请求的智能体地址，原样取自 AgentHome；缺省为空串。
 pub(crate) fn agent_adr_of_ctx(ctx: &dyn PluginInvokeRequest) -> String {
     symbio_plugin_api::agent_home_of(ctx)
         .map(|home| home.addr().to_string())
@@ -70,7 +68,7 @@ pub(crate) fn agent_adr(name: &str) -> String {
     )
 }
 
-/// 是否是本插件的会话地址（只判 owner 自己的地址段，不解析 room_adr）。
+/// 是否是本插件的智能体地址（只判 owner 自己的地址段，不解析 room_adr）。
 pub(crate) fn is_agent_adr(addr: &str) -> bool {
     addr.strip_prefix(&agent_adr(""))
         .is_some_and(|id| !id.is_empty())

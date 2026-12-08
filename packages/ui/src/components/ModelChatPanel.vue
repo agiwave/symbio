@@ -142,7 +142,7 @@
     </div>
 
     <!-- 输入控制区域：水位 + 输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半）。
-         只读会话（访问位不含 `w`：归档备份 / 子会话记录）没有输入面——不可写就
+         只读会话（访问位不含 `w`：归档备份 / 子智能体记录）没有输入面——不可写就
          无处落笔。判据由后端访问位给出，这里只按机制呈现。 -->
     <div v-if="!isReadOnly" class="chat-controls">
       <ChatComposer
@@ -210,7 +210,7 @@ import BaseModal from './common/BaseModal.vue'
 import ConfirmDialog from './common/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 
-// Props（多会话缩略窗口架构下，ModelChatPanel 只接收会话身份）
+// Props（多会话缩略窗口架构下，ModelChatPanel 只接收智能体身份）
 const props = defineProps<{
   /**
    * 会话**完整 VDFS 地址**：store 键与所有资源动作的唯一落点，按原值使用。
@@ -220,7 +220,7 @@ const props = defineProps<{
   /**
    * 只读（节点访问位不含 `w`）：不渲染输入区。
    *
-   * 由会话详情按**节点访问位**传入（见 `Agent.vue` / `ChatMainPanel`）——
+   * 由智能体详情按**节点访问位**传入（见 `Agent.vue` / `ChatMainPanel`）——
    * 「能不能写」由后端用访问位回答，本面板不认识任何业务标记。
    */
   readOnly?: boolean
@@ -238,7 +238,7 @@ const composerRef = ref<{
   restoreImages: (images: ImageAttachment[]) => boolean
 } | null>(null)
 
-// 会话级纯 UI 状态（按会话地址记忆）：本面板是按地址**重挂载**的
+// 会话级纯 UI 状态（按智能体地址记忆）：本面板是按地址**重挂载**的
 // （`ChatMainPanel` 的 `:key`），切走再切回时组件是全新的——草稿与滚动位置
 // 因此不能存在组件里，否则「切一下再回来，刚才写的东西没了」。
 const uiState = useAgentUiStateStore()
@@ -353,8 +353,8 @@ const chat = useChatConnection({
 
 // 向下级组件（MessageNode 内联交互卡提问 / 失败工具骨架重试/补充）提供
 // 会话恢复接口（retry_subtree/retry/approve/reject/supply/answer 统一入口）。
-// target_id 使用后端声明的用户轮锚、工具骨架或其它稳定节点；子会话工具调用的
-// 恢复路由仍由 targetAgentAdr 指回子会话。会话参数由后端按 agent.metadata 解析。
+// target_id 使用后端声明的用户轮锚、工具骨架或其它稳定节点；子智能体工具调用的
+// 恢复路由仍由 targetAgentAdr 指回子智能体。会话参数由后端按 agent.metadata 解析。
 provide(RESUME_KEY, (payload: ResumePayload) => chat.resume(payload))
 
 // 骨架惰性重取面（[] 前端半）：折叠态变化 → 释放 / 重取子树。与 RESUME_KEY 同一条
@@ -428,9 +428,9 @@ const agentsStore = useAgentsStore()
 
 // 「本会话放行」：审批卡上的另一档（与「批准执行」并列）。它只做一件事——把
 // **本会话**的执行阈值抬到这次调用的风险档，与 `resume(approve)` 是两笔独立的
-// 事实（见 `ALLOW_FOR_AGENT_KEY` 的文档）。会话地址取自 props：本面板就是
+// 事实（见 `ALLOW_FOR_AGENT_KEY` 的文档）。智能体地址取自 props：本面板就是
 // 「一个会话的视图」，不让渲染器传地址——那会出现「两个来源」，而错的那一个
-// 恰好是子会话地址。
+// 恰好是子智能体地址。
 provide(ALLOW_FOR_AGENT_KEY, async (risk: AgentRiskLevel) => {
   await agentsStore.raiseAgentRiskLevel(props.agentAdr, risk)
 })
@@ -443,11 +443,11 @@ provide(ALLOW_FOREVER_KEY, async (sandboxAdr: string, tool: string, risk: AgentR
   await grantSandboxToolForever(props.agentAdr, sandboxAdr, tool, risk)
 })
 
-// --- 会话选项栏的三个入参（定义 / 值 / 条件作用域） ---
+// --- 智能体选项栏的三个入参（定义 / 值 / 条件作用域） ---
 //
-// 本面板与会话树**解耦**（只有 `agentAdr`），拿不到会话节点；而选项的**定义**
-// 随节点下发（`node.schema`）。两端在 store 的会话清单里相遇：清单来自
-// `<根>/agent` 的 `vdfs/list`，每项都带着自己的 `schema` 与 `metadata`
+// 本面板与智能体树**解耦**（只有 `agentAdr`），拿不到智能体节点；而选项的**定义**
+// 随节点下发（`node.schema`）。两端在 store 的智能体清单里相遇：清单来自
+// `<根>/agent` 的 `vdfs.list`，每项都带着自己的 `schema` 与 `metadata`
 // （见 `services/agent.listAgents`）。于是这里零额外请求就能拿全三样东西
 // —— 上下文水位同理（`context_watermark` 也是那一项的节点属性），共用 `optionItem`。
 const optionItem = computed(() => agentsStore.list.find((s) => s.agent_adr === props.agentAdr) ?? null)
@@ -468,9 +468,9 @@ const optionScope = computed<Record<string, unknown>>(() => ({
 }))
 
 /**
- * 只读：没有写能力（访问位不含 `w`，由会话详情传入）。
+ * 只读：没有写能力（访问位不含 `w`，由智能体详情传入）。
  *
- * 机制判据只有这一条：**节点不可写 ⇒ 没有输入面**。它同时覆盖归档备份、子会话
+ * 机制判据只有这一条：**节点不可写 ⇒ 没有输入面**。它同时覆盖归档备份、子智能体
  * 记录等一切只读会话——不需要前端认识 `packed` 之类的业务标记。
  */
 const isReadOnly = computed(() => props.readOnly === true)
@@ -478,7 +478,7 @@ const isReadOnly = computed(() => props.readOnly === true)
 // --- 计算属性 ---
   // 会话级错误条（"错误是状态、不是节点"的兜底展示）。
   //
-  // 两个来源：会话节点的 `attributes.error`（服务端权威）与 send / resume 的本地乐观
+  // 两个来源：智能体节点的 `attributes.error`（服务端权威）与 send / resume 的本地乐观
   // 错误。已有可恢复动作的失败节点时由节点承载；现代失败轮只有 body 节点，
   // 因此从同一份转写补出流内错误条，避免“有失败事实但没有重试入口”。
   //
@@ -528,7 +528,7 @@ const isReadOnly = computed(() => props.readOnly === true)
   /**
    * 末尾等待提示（判定在 `stores/agentLive.needsTypingRow`）。
    *
-   * 会话节点说「在跑」（含 send 后的乐观置位）而流里没有任何在途节点
+   * 智能体节点说「在跑」（含 send 后的乐观置位）而流里没有任何在途节点
    * ⇒ 骨架节点的变更还没到，此处补一条骨架。
    *
    * ## 它在**发出后那一瞬**是常态，不是兜底

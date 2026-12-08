@@ -1,5 +1,5 @@
 import './_selfrun.mjs';
-// T114 四协议草稿测试：同一条 `vdfs/action test` 入口逐项验证线格式适配，不落盘。
+// T114 四协议草稿测试：同一条 `vdfs.test` 入口逐项验证线格式适配，不落盘。
 import { createServer } from 'node:http';
 import {
   agentAdr, makeHomedir,

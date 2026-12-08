@@ -21,7 +21,7 @@
 //! | [`optional_plugins`] | `crates/symbio-plugin-plugin_manager`（插件市场候选） |
 //! | [`undisablable_plugins`] | `crates/symbio-plugin-composite`（执行停用前查）· `crates/symbio-plugin-plugin_manager`（界面置灰） |
 //! | [`role_plugins`] / [`role_plugin`] | 装配方按**角色**找兄弟插件（谁是根 / 容器 / 系统级 / 管理入口 / 界面偏好入口）——`home` · `composite` · `plugin_manager` · `crates/symbio` 的组合根 |
-//! | [`PLUGIN_ID_*`](PLUGIN_ID_AGENT) | **`deploy` 不再持有任何插件 id**。`vdfs` 已随「地址即路由」退场（访问层不再做转发中间层，`vdfs/` 前缀全仓归零）；`agent` 只剩一处：ingress 判「加载点子树」的内核判据（读者在依赖图下方，没法下沉）。其余插件 id 一律由各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
+//! | [`PLUGIN_ID_*`](PLUGIN_ID_AGENT) | `deploy` 只保留 `agent`：ingress 判「加载点子树」的内核判据（读者在依赖图下方，没法下沉）。其余插件 id 一律由各自 `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持 |
 //!
 //! ## 加一个插件要动哪里
 //!

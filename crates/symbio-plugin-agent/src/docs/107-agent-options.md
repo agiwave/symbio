@@ -1,16 +1,16 @@
 ---
 kind: design
 id: DE-107-agent-options
-title: 会话选项 = 会话配置表单
+title: 智能体选项 = 会话配置表单
 status: active
 created: 2026-09-23
 impl: done
 ---
 
-# 会话选项 = 会话配置表单
+# 智能体选项 = 会话配置表单
 
 状态：现行规范
-范围：会话页输入区下方的「选项栏」与会话详情页的可修改项（**同一批字段、两种渲染形态**）
+范围：会话页输入区下方的「选项栏」与智能体详情页的可修改项（**同一批字段、两种渲染形态**）
 关联：`docs/003-design/009-VDFS规范.md`（`node.schema` 详情方言）、
 `crates/symbio-platform/src/kernel/present/detail.rs`（`DetailDefinition` / `DetailField` 方言权威定义）、
 `crates/symbio-platform/src/sdk/capability/option.rs`（选项读协议 `capability_option_fields`；收集管线 `collect_options` 在 `crates/symbio-plugin-agent/src/capabilities.rs`）、
@@ -27,13 +27,13 @@ impl: done
 
 ## 1. 目标与不变量
 
-会话选项（工作目录 / 智能体 / Model / 运行模式 / 风险等级 / 心跳任务……）
+智能体选项（工作目录 / 智能体 / Model / 运行模式 / 风险等级 / 心跳任务……）
 **就是会话配置表单的字段**。同一份 `DetailDefinition` 有两个消费方：
 
 - **选项栏**（输入区下方）——紧凑渲染形态：一排按钮 + 一层候选菜单；
-- **会话详情页**（`DetailForm`）——纵向表单渲染形态。
+- **智能体详情页**（`DetailForm`）——纵向表单渲染形态。
 
-「新建会话」与「打开会话详情」进入的是**同一份定义**，不只是同一个渲染器。
+「新建会话」与「打开智能体详情」进入的是**同一份定义**，不只是同一个渲染器。
 
 新增一个选项时，只需：
 
@@ -49,7 +49,7 @@ impl: done
  `workdir` / `model_adr` 一类业务键即违规（测试用虚构字段名 `alpha` / `beta`
  反向钉住这条）。
 - **前端零业务枚举**：候选来自 `field.options`，前端只做 `value → label` 查表。
-- **单一写入路径**：落库只有 `vdfs/write`——「地址即作用域」，不再有选项专用端点。
+- **单一写入路径**：落库只有 `vdfs.write`——「地址即作用域」，不再有选项专用端点。
 - **选项不感知彼此**：插件之间不可见，跨插件的展示顺序用**号段约定**（§5.2）
  协调，不引入插件间直接依赖。
 
@@ -59,11 +59,11 @@ impl: done
 定义 <根>/agent/<id> → node.schema = DetailDefinition { binding: "option", … }
  <根>/agent → new_type.schema = 同一份
 当前值 <根>/agent/<id> → node.attributes.metadata （键 = 定义里的字段 key）
-落库 vdfs/write(<根>/agent/<id>, {"metadata": {<字段 key>: <值>}})
+落库 vdfs.write(<根>/agent/<id>, {"metadata": {<字段 key>: <值>}})
 ```
 
 > ⚠️ **「当前值」那一行的层级只对 Rust 侧成立**：`VdfsNode.attributes` 是
-> `#[serde(flatten)]` 的，线上（`vdfs/list` / `vdfs/stat` 的 JSON，以及前端
+> `#[serde(flatten)]` 的，线上（`vdfs.list` / `vdfs.stat` 的 JSON，以及前端
 > `services/agent.ts`）看到的是**摊平**后的节点——`metadata` / `message_count` /
 > `meta_tags` 都是节点的**顶层键**，没有 `attributes` 这一层。
 > 写 e2e / 前端断言时读 `node.metadata`，不要读 `node.attributes.metadata`
@@ -73,7 +73,7 @@ impl: done
 |---|---|---|
 | 定义 | `node.schema`（已落盘）/ `new_type.schema`（草稿） | 与模型 / 智能体 / SKILL 的新建表单同一套下发方式——列表项自带 `schema`，谁手上有那个节点谁就能渲染 |
 | 当前值 | `node.attributes.metadata` | 值本来就是会话状态；metadata 是它的既有归处 |
-| 落库 | `vdfs/write` | 会话的写通道早已统一到 VDFS；选项不该另开一条 |
+| 落库 | `vdfs.write` | 会话的写通道早已统一到 VDFS；选项不该另开一条 |
 
 **定义只挂两处载体，`stat` 不挂**：`list`（清单，逐项复用同一份）与
 根节点的 `new_type`（草稿）。`stat` 是热路径（每次变更通知都会重读），而定义要经
@@ -205,7 +205,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 - `fields`：把定义拍平成有序字段数组（`sections[].fields`）；
 - `save(key, value)`：**唯一**的落库入口——
  - 会话态：`updateAgent(id, { [key]: value })`
- （内部走 `vdfs/write(<根>/agent/<id>, {"metadata": …})`），随后把同一份补丁
+ （内部走 `vdfs.write(<根>/agent/<id>, {"metadata": …})`），随后把同一份补丁
  **镜射**进会话 store（`applyAgentMetadataPatch`）做即时回显；
  - 草稿态：缓冲进 `draftMetadata`，由新建流程在创建会话时一次写入。
 
@@ -263,7 +263,7 @@ agent ──collect_options(parent, ctx)──▶ parent.traverse(available_opti
 
 ## 8. 一致性要求
 
-- **禁止旁路**：状态写入只允许经 `vdfs/write(<根>/agent/<id>)`；不得在组件内
+- **禁止旁路**：状态写入只允许经 `vdfs.write(<根>/agent/<id>)`；不得在组件内
  硬编码选项、不得为单一选项新增协议端点、不得引入第二条选项通道。
 - **禁止业务字段外泄**：前端不得出现业务字段名（`workdir` / `model_adr` /
  `sandbox_adr` / `risk_level` / `mode` / `heartbeat`…）——这些只应出现在后端

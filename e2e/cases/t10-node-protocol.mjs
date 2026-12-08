@@ -3,7 +3,7 @@
 import './_selfrun.mjs';
 //
 // 与 T9 同在 gateway WS 边界上观察（实时面**只有一条**：`event_bus` 的 `vdfs`
-// 频道 + `vdfs/watch` 登记，见 `helpers.subscribeAgentRealtime`），但断言
+// 频道 + `vdfs.watch` 登记，见 `helpers.subscribeAgentRealtime`），但断言
 // 从「正文拼接」升级为「每个节点类型的状态机」。
 //
 // 变更信封：`{ path, data? }`（**没有操作枚举**），`data` 是一条 `ChatMessage`，
@@ -100,7 +100,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     // ① 订阅实时面（发消息之前，不漏首帧）
     rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr('e2e-t10'), gatewayPort: GATEWAY_PORT });
 
-    // ② 会话先建出来：收件箱是会话内部的集合，会话不在就没有它可写。
+    // ② 会话先建出来：收件箱是智能体内部的集合，会话不在就没有它可写。
     //    写入面**不承载**运行选项（ 决策 1）——`mode` 由会话 metadata 提供
     //    （此处恰为默认值 auto），不需要也不该随消息再带一次。
     await createAgent(cli, 'e2e-t10', { workdir: hd.workdir });
@@ -293,7 +293,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     assertEq(cb.final.data.status, 'completed', 'tool_call 终态应为 completed');
 
     // ⑩ 组合节点终态跟随子树。**Turn 不作为可见节点**（用户消息节点即轮，
-    //     Turn 骨架只补字段、不参与发布身份）。实测实时面里**没有**会话运行态帧
+    //     Turn 骨架只补字段、不参与发布身份）。实测实时面里**没有**智能体运行态帧
     //     （`agentChanges()` 为空：本用例的时间线没有任何 `path = 会话根` 的变更），
     //     因此「轮终态」落在**终答节点**上：最后一个到达的消息节点必须是 assistant 正文
     //     且已收在终态；各子节点终态到达序必须早于它。

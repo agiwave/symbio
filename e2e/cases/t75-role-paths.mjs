@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 //
 // | 格 | 单测钉在哪 | 这里钉什么 |
 // |---|---|---|
-// | 委派 ⇒ 子会话拿登记窄行 | `chat_loop/state.test.rs`（五字段真值） | 子会话真跑一轮，`ActorSpec` 的后果落在格子上 |
+// | 委派 ⇒ 子智能体拿登记窄行 | `chat_loop/state.test.rs`（五字段真值） | 子智能体真跑一轮，`ActorSpec` 的后果落在格子上 |
 // | 产物收束（作者 = 工人） | `turn_runner.test.rs`（收束闸分种类） | 真实轮次的 `artifact.added` actor = `vap://agent/worker`、转写无助手正文 |
 // | 收窄生效（vs 派生整套） | `authz.test.rs`（行窄于派生） | 未登记的 `worker` 会派生出助手正文；登记的**没有** |
 // | 任务表闸拒纯产出主体 | `tool_executor.test.rs`（闸的接线） | 拒因回灌进模型下一发请求 |
@@ -19,13 +19,13 @@ import './_selfrun.mjs';
 //
 // - **轮 1**（正对照）：`vap://agent/main` 调 `todo_write` ⇒ 照常执行（持 `define.work`），
 //   任务格作者 = `vap://agent/main`。缺了这一格，「闸恒拒」也能全绿。
-// - **轮 2**：`agent_run` 委派 `worker` ⇒ 子会话三发请求：真调 `vdfs_read`（产物格）、
+// - **轮 2**：`agent_run` 委派 `worker` ⇒ 子智能体三发请求：真调 `vdfs_read`（产物格）、
 //   调 `todo_write`（被拒）、收尾正文（发言闸拒 ⇒ 转写里没有助手正文，产物收束已足）。
 //
 // ## 为什么断言「没有助手正文」
 //
 // worker 行只持 `produce.artifact`——若哪天有人把它改回派生（未登记 `agent:<id>` ⇒
-// 主智能体整套含 `reply.*`），子会话转写会**多出一段**助手正文。那段正文就是
+// 主智能体整套含 `reply.*`），子智能体转写会**多出一段**助手正文。那段正文就是
 // 「工人以主控身份发言」的静默面，本用例把它钉成断言。
 import {
   modelAdr, agentAdr,
@@ -58,7 +58,7 @@ const Q1 = '登记任务';
 /** 轮 2 触发串：委派工人（`agent_run`）。 */
 const Q2 = '派工人干活';
 
-/** 委托出去的那句话（= `agent_run` 的 `prompt`，也是子会话的触发串）。 */
+/** 委托出去的那句话（= `agent_run` 的 `prompt`，也是子智能体的触发串）。 */
 const WORKER_PROMPT = '把 README 读一遍并汇报';
 
 /** 任务图（同 t31/t42 形状）。 */
@@ -113,14 +113,14 @@ export default defineCase(
         ],
       },
       { id: 'r2-final', match: Q2, afterTool: true, content: '已收到工人的成果。' },
-      // ── 工人子会话：第 1 发——真调一个工具（产物格的来源）─────────────────
+      // ── 工人子智能体：第 1 发——真调一个工具（产物格的来源）─────────────────
       {
         id: 'w1-read',
         match: WORKER_PROMPT,
         once: true,
         toolCalls: [{ id: 'call_w1', name: 'vdfs_read', arguments: { path: 'README.md' } }],
       },
-      // 工人子会话：第 2 发（工具结果轮）——调 `todo_write` ⇒ 被任务表闸拒
+      // 工人子智能体：第 2 发（工具结果轮）——调 `todo_write` ⇒ 被任务表闸拒
       {
         id: 'w2-todo',
         match: WORKER_PROMPT,
@@ -134,7 +134,7 @@ export default defineCase(
           },
         ],
       },
-      // 工人子会话：第 3 发（工具结果轮）——收尾正文（发言闸拒 ⇒ 不落 final 格）
+      // 工人子智能体：第 3 发（工具结果轮）——收尾正文（发言闸拒 ⇒ 不落 final 格）
       { id: 'w3-final', match: WORKER_PROMPT, afterTool: true, content: '工人活干完了。' },
     ]).start();
 
@@ -181,7 +181,7 @@ export default defineCase(
         '主智能体持 define.work ⇒ 任务格照常落（作者 = 会话主体）',
       );
 
-      // ── ② 轮 2：委派工人 ⇒ 子会话真跑一轮 ────────────────────────────────
+      // ── ② 轮 2：委派工人 ⇒ 子智能体真跑一轮 ────────────────────────────────
       const r2 = await runCli({ ...base, agentAdr: agentAdr(AID), message: `请${Q2}`, timeoutMs: 180_000 });
       assertEq(r2.code, 0, `轮 2 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
       assert(
@@ -189,11 +189,11 @@ export default defineCase(
         `轮 2 stdout 应为收尾正文（实际: ${JSON.stringify(r2.stdout)}）`,
       );
 
-      // 子会话地址：`agent_run` 的结果正文带回 `[subagent_agent_adr: <adr>]`
+      // 子智能体地址：`agent_run` 的结果正文带回 `[subagent_agent_adr: <adr>]`
       // （父会话 WAL 里的产物格载着那条结果——读方与生产同一条路）。
       //
-      // 子会话的目录是**嵌套**的：`<agent>/<父>/agents/<子>/`（子会话不住顶层，
-      // 见 `store` 模块头「子会话嵌套存储」）——这正是部署级读侧（淘汰闸覆盖层 /
+      // 子智能体的目录是**嵌套**的：`<agent>/<父>/agents/<子>/`（子智能体不住顶层，
+      // 见 `store` 模块头「子智能体嵌套存储」）——这正是部署级读侧（淘汰闸覆盖层 /
       // stats 实例聚合）必须下探一层的原因，本用例的路径按生产布局拼。
       const r2Events = walLines(mainWal);
       const delegateArtifact = r2Events.find(
@@ -213,7 +213,7 @@ export default defineCase(
         timeoutMs: 30_000,
       });
 
-      // ── ③ 子会话事实源逐格断言 ───────────────────────────────────────────
+      // ── ③ 子智能体事实源逐格断言 ───────────────────────────────────────────
       const childEvents = walLines(childWal);
       const kinds = childEvents.map((e) => e.kind);
 
@@ -255,7 +255,7 @@ export default defineCase(
         '拒因应点名两项资格能力（可审计）',
       );
 
-      // ── ⑤ 生产读出口：子会话不变量为空（C4 认产物收束）+ 父会话承诺了结 ──
+      // ── ⑤ 生产读出口：子智能体不变量为空（C4 认产物收束）+ 父会话承诺了结 ──
       const api = startLongLivedCli({
         ...base,
         agentAdr: agentAdr(AID),
@@ -277,7 +277,7 @@ export default defineCase(
         );
 
         // 声誉列（两个事实各断一面）：
-        // ① own 列的主体 = **目标会话自己的**主体（子会话 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
+        // ① own 列的主体 = **目标会话自己的**主体（子智能体 metadata.principal_adr=vap://agent/worker），不是请求方（长驻 CLI 绑主会话）的主体——跨会话查数
         //    时两者不同，接错就会把「别人看我的声誉」读成「别人的声誉」。
         // ② 工人这一轮的权威动作是**产物**不是承诺（todo_write 已被闸拒）⇒
         //    它没立任何约 ⇒ by_principal 为空是正确事实，不是读数缺失。
@@ -289,7 +289,7 @@ export default defineCase(
           `工人没立任何约 ⇒ by_principal 空（实际: ${JSON.stringify(rep)}）`,
         );
 
-        // 工人无发言权 ⇒ 子会话转写里没有对话面节点（surface=reply）。
+        // 工人无发言权 ⇒ 子智能体转写里没有对话面节点（surface=reply）。
         // 注意不能按「有没有助手正文」判：工人的收尾正文仍是工作线文本节点，
         // 被闸掉的只是它成为本会话**发言**的那一步。
         const childMsgs = await readAgentMessages(api, childSid);

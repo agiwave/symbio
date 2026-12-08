@@ -32,11 +32,11 @@ impl: done
 | [DE-113-heartbeat-mechanism](../../../symbio-plugin-heartbeat/src/docs/113-heartbeat-mechanism.md "DE-113-heartbeat-mechanism") | 现行设计 | 会话空闲心跳：调度语义、设置工具、CLI 守护模式、homedir 传导 |
 | [DE-106-perf](106-perf.md "DE-106-perf") | 现行设计 | 会话/转写的前端性能设计 + 存储拆分（元数据与消息分文件，清单慢的根因解药） |
 | [DE-109-vdfs-agent-messages](109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages") | 现行设计 | 会话消息的 VDFS 化：转写即列表、流式即追加；地址与节点形状、变更语义、不变量 |
-| [DE-107-agent-options](107-agent-options.md "DE-107-agent-options") | 现行规范 | 会话选项 = 会话配置表单：同一份 `DetailDefinition` 的两种渲染形态（选项栏 / 详情页），三条通路（`node.schema` / `attributes.metadata` / `vdfs/write`），收集走统一 `Registry`（选项行）|
+| [DE-107-agent-options](107-agent-options.md "DE-107-agent-options") | 现行规范 | 智能体选项 = 会话配置表单：同一份 `DetailDefinition` 的两种渲染形态（选项栏 / 详情页），三条通路（`node.schema` / `attributes.metadata` / `vdfs.write`），收集走统一 `Registry`（选项行）|
 
 > **主循环旧设计的去向**（原 DE-102「会话核心循环」已退场，实现随环收口删除）：债的挑选与偿还住
 > `crates/symbio-providers/src/orchestrator/ring/engine.rs`（驱动在 `crates/symbio-runtime/src/host/entry.rs`），一轮的装配与
-> 收尾住 `plugin/round.rs`，轮的身份是事实源打开时绑定的会话身份，节点状态见 [DE-105](105-node-state-streaming.md "DE-105-node-state-streaming")，
+> 收尾住 `plugin/round.rs`，轮的身份是事实源打开时绑定的智能体身份，节点状态见 [DE-105](105-node-state-streaming.md "DE-105-node-state-streaming")，
 > 模块拆分见 [DE-104](104-module-layout.md "DE-104-module-layout")。历史在 `git log`。
 
 ## 建议阅读路径

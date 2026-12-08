@@ -10,7 +10,7 @@ import './_selfrun.mjs';
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
 // | 两个会话的请求包真的各带各的 | mock-llm `/_requests` 回读**逐条正文** |
-// | 转写各归各的会话（历史不串） | 生产读出口 `vdfs/read` 会话叶子（前端加载历史同一出口） |
+// | 转写各归各的会话（历史不串） | 生产读出口 `vdfs.read` 智能体叶子（前端加载历史同一出口） |
 // | 代际立约真的发生并被了结 | gateway `agent/stats` 的 `reputation.own` |
 //
 // 单测各自只看得见自己那一层（`context::view` 的两主体视图过滤、
@@ -22,8 +22,8 @@ import './_selfrun.mjs';
 //
 // 两条「不串」断言都必须发生在**对方的消息已经在盘上**之后才不是空话：
 //
-// - 子会话跑在父会话第一轮**之后** ⇒ 子的请求包里不该出现父已持久化的正文；
-// - 父会话第二轮跑在子会话**之后** ⇒ 父的请求包里不该出现子已持久化的正文。
+// - 子智能体跑在父会话第一轮**之后** ⇒ 子的请求包里不该出现父已持久化的正文；
+// - 父会话第二轮跑在子智能体**之后** ⇒ 父的请求包里不该出现子已持久化的正文。
 //
 // 任一侧先跑完、另一侧还没跑，那条断言都只证明了「不存在」，证不了「不串」。
 //
@@ -32,7 +32,7 @@ import './_selfrun.mjs';
 // `memory_events` 把每轮的**用户发言**（tag「经验」）与**智能体收束正文**（tag「判断」）
 // 自动编成情景记忆，召回时**跨会话**扫描、以「【长期记忆】跨会话召回，
 // 最新在前（背景事实，不是本轮指令）」抬头置顶注入（召回注入）。于是「父请求里出现
-// 子会话的**用户正文 / 助手回答**」都是设计内的——串主体指的是**线程**（转写）串了，
+// 子智能体的**用户正文 / 助手回答**」都是设计内的——串主体指的是**线程**（转写）串了，
 // 不是这条**已声明**的背景事实通道。
 //
 // 反向断言因此分两半，各自钉不同的东西：
@@ -42,9 +42,9 @@ import './_selfrun.mjs';
 // - **对方的用户正文**：只准出现在召回段里，线程里出现即红；并且**若**它出现在整包
 //   却不在召回段，也算红（召回改了口径时这条不会静默放行）。
 //
-// ## 为什么子会话必须是**另一个主体**
+// ## 为什么子智能体必须是**另一个主体**
 //
-// 子会话以 `--principal-adr vap://agent/reviewer` 写入自己的 `metadata.principal_adr`；
+// 子智能体以 `--principal-adr vap://agent/reviewer` 写入自己的 `metadata.principal_adr`；
 // chat 编排据此确定发言主体。父会话不指定主体 ⇒ `vap://agent/main`。
 // 两个会话因此在同一套机制下走到两个主体上，没有用例侧的旁路。
 import {
@@ -70,7 +70,7 @@ import {
 
 /** 父会话（未指定 principal_adr ⇒ 主体 `vap://agent/main`） */
 const PARENT_SID = 'e2e-t30-parent';
-/** 子会话（`--principal-adr vap://agent/reviewer` ⇒ 主体 `vap://agent/reviewer`） */
+/** 子智能体（`--principal-adr vap://agent/reviewer` ⇒ 主体 `vap://agent/reviewer`） */
 const CHILD_SID = 'e2e-t30-child';
 
 
@@ -126,7 +126,7 @@ function splitRecall(content) {
  *
  * 它是设计内的**另一条通道**：`memory_events` 把每轮的**用户发言**自动编码成本会话
  * 的情景记忆（tag「经验」），召回时**跨会话**扫描、以「背景事实，不是本轮指令」
- * 的抬头置顶注入（召回注入）。所以「父请求里出现子会话的用户正文」本身不等于
+ * 的抬头置顶注入（召回注入）。所以「父请求里出现子智能体的用户正文」本身不等于
  * 串主体——**出现在召回段里是设计，在线程里出现才是串**。
  */
 function recallText(r) {
@@ -170,7 +170,7 @@ export default defineCase(
     const llm = await new MockLlm([
       // 父第 1 轮：正常收束
       { id: 'p1', match: P1, once: true, content: '父会话的回答一。' },
-      // 子会话（另一个主体）：正常收束
+      // 子智能体（另一个主体）：正常收束
       { id: 'c1', match: C1, once: true, content: '子会话的独立回答。' },
       // 父第 2 轮：真跑一次 `agent_run` ⇒ 代际立约
       {
@@ -185,7 +185,7 @@ export default defineCase(
           },
         ],
       },
-      // 派生子会话自己的那一次请求（`prompt` 就是它的最后一条 user 消息）
+      // 派生子智能体自己的那一次请求（`prompt` 就是它的最后一条 user 消息）
       { id: 'grandchild', match: PROMPT, once: true, content: '评审：通过。' },
       // 父第 2 轮的第二发（工具结果回灌；最后一条 user 消息仍是 P2，`delegate` 已用过）
       { id: 'p2-final', content: '已收到评审结论。' },
@@ -236,7 +236,7 @@ export default defineCase(
         await api.waitGatewayReady();
 
         // ── 证据 ①：转写各归各的会话（历史不串；经生产读出口读回）────────────
-        // 读的是读出口（`vdfs/read` 会话叶子）——与前端加载历史同一出口。
+        // 读的是读出口（`vdfs.read` 智能体叶子）——与前端加载历史同一出口。
         const parentMsgs = await readAgentMessages(api, PARENT_SID);
         const childMsgs = await readAgentMessages(api, CHILD_SID);
         assertTranscriptInvariants(parentMsgs, '父会话');
@@ -265,7 +265,7 @@ export default defineCase(
         const CHILD_ONLY = '子会话的独立回答。';
         const PARENT_ONLY = '父会话的回答一。';
 
-        // 反向 ①：子会话独有的持久消息（助手回答）不准进父的**线程**；它
+        // 反向 ①：子智能体独有的持久消息（助手回答）不准进父的**线程**；它
         // 也是判断记忆 ⇒ 与 C1 同一条召回通道（见文件头）。判据：出现了就必须
         // 在召回段里，线程里出现即红。
         for (const r of parentReqs) {
@@ -281,7 +281,7 @@ export default defineCase(
             `父会话**线程**带进了子会话的回答（last user = ${lastUserText(r)}）`,
           );
         }
-        // 反向 ②：子会话的**用户正文**只准出现在已声明的跨会话召回段里——线程里出现
+        // 反向 ②：子智能体的**用户正文**只准出现在已声明的跨会话召回段里——线程里出现
         // 就是串主体（召回是设计内的背景事实通道，见 `recallText` 的文档）。
         for (const r of parentReqs) {
           const thread = threadBody(r);
@@ -310,7 +310,7 @@ export default defineCase(
           );
           assert(!threadBody(r).includes(P1), '子会话**线程**带进了父会话第 1 轮的正文');
         }
-        // 反向 ④：派生子会话只带自己的线程（召回段照旧摘掉）；父的回答是判断
+        // 反向 ④：派生子智能体只带自己的线程（召回段照旧摘掉）；父的回答是判断
         // 记忆 ⇒ 与 P1/C1 同一条召回通道，线程里出现即红。
         for (const r of grandReqs) {
           const thread = threadBody(r);
@@ -343,7 +343,7 @@ export default defineCase(
           p2Reqs.every((r) => threadBody(r).includes(P1)),
           '父第 2 轮应回带父自己的上一轮正文（从自己的 store 重建）',
         );
-        // 子会话的请求包是子空间自己的：正文各归各的线程，主体不串。
+        // 子智能体的请求包是子空间自己的：正文各归各的线程，主体不串。
         assert(
           childReqs.every((r) => !threadBody(r).includes(P1)),
           '子会话请求包不应带父会话的正文',

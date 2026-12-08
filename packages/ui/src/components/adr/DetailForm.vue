@@ -9,9 +9,9 @@
   两个入参分工明确（VDFS 口径）：
   - `node`    —— 被编辑的**资源节点**（AdrNode）：提供 kind / name / title 与
                  场景扩展字段（flatten 到顶层），参与标题回落链与条件求值；
-  - `values`  —— **表单模型对象**：字段当前值。它来自 `vdfs/read` 的
+  - `values`  —— **表单模型对象**：字段当前值。它来自 `vdfs.read` 的
                  `AdrContent.text`（JSON 文本由数据层 parse）或选项节点的 `data`。
-                 节点自身不携带正文——正文只有 `vdfs/read` 这一条来源。
+                 节点自身不携带正文——正文只有 `vdfs.read` 这一条来源。
 
   绑定模式（definition.binding）：
   - upload  ：清单型资源。保存 emit `save`，首个参数含派生/回显的 id 与全部字段值；
@@ -447,7 +447,7 @@ const props = withDefaults(
     /** 被编辑的资源节点（null = 新建模式） */
     node: AdrNode | null
     /**
-     * 表单模型对象（字段名 → 当前值）：来自 `vdfs/read` 内容的 JSON parse，
+     * 表单模型对象（字段名 → 当前值）：来自 `vdfs.read` 内容的 JSON parse，
      * 或级联选项节点的 `data`。异步到位（挂载后才返回）时会触发一次预填。
      */
   values?: Record<string, unknown> | null
@@ -1064,7 +1064,7 @@ function initForm() {
 // 是否到位」。事件驱动的后台清单刷新会以新对象替换 node——身份未变时跳过重置，
 // 保住编辑现场；仅身份变化（切换节点 / 新建↔编辑）或数据首次到位才走完整重置+预填。
 // 「到位位」（`0`/`1`）必须纳入身份键：`values` 通常是**异步**到位的（VDFS 的
-// `vdfs/read` 在挂载后才返回），挂载瞬间为 null。若身份键恒为常量，则
+// `vdfs.read` 在挂载后才返回），挂载瞬间为 null。若身份键恒为常量，则
 // 「挂载（null）→ 数据到达（对象）」的翻转会被门闩判成同一身份而 early-return，
 // 导致预填永不执行（表现为：标题回落 fallback、字段全空）。
 let lastItemKey: string | null | undefined
@@ -1077,7 +1077,7 @@ watch(
     if (itemKey === lastItemKey) return // 同一节点的后台刷新 → 保留输入现场
     lastItemKey = itemKey
     initForm()
-    // 预填来源：`values`（vdfs/read 的解析结果 / 选项节点 data）；
+    // 预填来源：`values`（vdfs.read 的解析结果 / 选项节点 data）；
     // info 绑定的 static 字段在 values 缺省时取节点顶层的扩展字段
     const cfg =
       props.values ??

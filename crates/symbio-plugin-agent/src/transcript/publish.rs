@@ -109,7 +109,7 @@ fn attributed(m: cm::ChatNode, agent_principal: &str) -> cm::ChatNode {
     // （`from_adr` 只解释当前完整地址）。
     //
     // `role = tool` 的结果节点归**工具自己**（Tool 一族，地址由
-    // `meta.tool_name` 合成）——authz 登记的主体行（`vdfs/write`…）就是这批值。
+    // `meta.tool_name` 合成）——authz 登记的主体行（`vdfs.write`…）就是这批值。
     // 没有工具名的（协议级失败调用）退回本会话主体，与字段删除前的今天同格。
     let principal = match out.node_role() {
         Some(cm::NodeRole::User) => Some(Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER)),

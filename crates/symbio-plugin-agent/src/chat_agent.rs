@@ -77,7 +77,7 @@ impl PersistentChatAgent {
     }
 }
 
-/// 委派链上的**父主体**：子会话的 parent_agent_adr 指向父会话，
+/// 委派链上的**父主体**：子智能体的 parent_agent_adr 指向父会话，
 /// 父会话的 principal_adr 是授权主体地址。
 pub(super) async fn delegating_principal_in(
     store: &AgentStore,

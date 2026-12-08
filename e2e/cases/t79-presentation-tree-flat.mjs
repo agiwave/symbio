@@ -8,7 +8,7 @@ import './_selfrun.mjs';
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
-// | 脱父发生在**生产读出口**（不是只在内存里） | `readAgentMessages`（gateway `vdfs/read` 会话叶子 = 前端 `loadMessages` 同一出口） |
+// | 脱父发生在**生产读出口**（不是只在内存里） | `readAgentMessages`（gateway `vdfs.read` 智能体叶子 = 前端 `loadMessages` 同一出口） |
 // | `flat` 与 `grouped` 是**同一个会话数据**的两种呈现 | 本用例只翻 `PLUGIN.yml` 的一个键，其它逐字同 T26 |
 // | 工具结果**不受建树策略影响**（那是工具调用内部的骨架） | tool_call 之下仍挂 `role=tool` 结果 |
 //

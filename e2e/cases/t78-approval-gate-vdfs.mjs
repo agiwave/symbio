@@ -27,7 +27,7 @@ import './_selfrun.mjs';
 //
 // ## 为什么用 `--agent` 起步 + 独立读回 CLI
 //
-// 与 T27 同因：审批恢复的入口是节点动作（`vdfs/action(<aid>/message/<tc-id>, "approve")`），
+// 与 T27 同因：审批恢复的入口是节点动作（`agent.approve(<aid>/message/<tc-id>)`），
 // 它要经 gateway 边界；跑完首轮就要读转写、找 `target_id`、发动作、再读一次——
 // 全部经**同一条**读回句柄完成（前端就是这么做的）。
 //

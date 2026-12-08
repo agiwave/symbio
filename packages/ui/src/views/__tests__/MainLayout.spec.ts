@@ -8,7 +8,7 @@
  * - **必须 `preventDefault`**——不拦的话 ⌘/Ctrl+K 会同时把 webview 的地址栏搜索叫出来；
  * - **模态让路**：面板开着时，全局绑定一律不参与（否则一条 `Cmd+/` 会同时
  *   「关掉确认框」和「打开速查表」，用户看到的是焦点乱跳）；
- * - **`when` 不成立 ⇒ 不吞键**：会话挂载点没认出来时 `Cmd+N` 必须原样还给浏览器，
+ * - **`when` 不成立 ⇒ 不吞键**：智能体挂载点没认出来时 `Cmd+N` 必须原样还给浏览器，
  *   而不是变成一条什么都不做的死键；
  * - 新建会话的目标地址是**认出来的**（`ensureAgentMountDir`），不是写死的
  *   `/vdfs/agent`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
@@ -60,10 +60,10 @@ vi.mock('@/services/adr', () => ({
   listAdr: vi.fn(async (_reason: unknown, path?: string) => ({
     items: hoisted.listByPath[path ?? ''] ?? [],
   })),
-  // 会话空间登记前会 stat 一次节点自述，确认它真是会话挂载点。
+  // 会话空间登记前会 stat 一次节点自述，确认它真是智能体挂载点。
   statAdr: vi.fn(async () => ({ new_type: { ext: 'agent' } })),
 }))
-// 会话挂载点：Cmd+N 的前提。让它由用例决定认不认得出来。
+// 智能体挂载点：Cmd+N 的前提。让它由用例决定认不认得出来。
 vi.mock('@/services/adrScheme', () => ({
   ensureAgentMountDir: () =>
     hoisted.agentDir === null

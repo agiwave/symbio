@@ -88,7 +88,7 @@ pub(crate) struct TierRow {
 /// 会话级读数（四列同源）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AgentStats {
-    /// 会话地址（`<方案>://agent/<名>`）：读方拿它寻址，不拿裸 id。
+    /// 智能体地址（`<方案>://agent/<名>`）：读方拿它寻址，不拿裸 id。
     pub agent_adr: String,
     /// 事实源在不在。不在 = 这个会话还没跑过一轮，全零读数是**有据的零**，
     /// 不是错误（读方不该为了读而创建文件）。
@@ -154,7 +154,7 @@ pub(crate) struct AgentStats {
     ///
     /// 读的是**事实源本身**（`user.message` / `chat.assistant.final` /
     /// `chat.assistant.fallback` / `artifact.added` 四格——最后一格是工具结果），
-    /// 不是会话存储里的消息副本——同一份事实既喂模型（`Reasoner` 组 prompt 的输入）
+    /// 不是智能体存储里的消息副本——同一份事实既喂模型（`Reasoner` 组 prompt 的输入）
     /// 又能从这里读回 的「实测与判据同源」。
     ///
     /// 归**四列**那一族（同切片、同 as-of、`may_read = false ⇒ 空切片` ⇒
@@ -244,7 +244,7 @@ pub(crate) struct AgentStats {
 /// 再加一列**能力视图**：按各能力包公开的清单逐条经 `symbio_platform::sdk::plugin::views` 读，
 /// 本插件不写任何视图名（DE-025 ）。
 ///
-/// 纯读：不写文件、不改网格、不碰会话存储（消息 / 转写）。事实由存储层以**值**
+/// 纯读：不写文件、不改网格、不碰智能体存储（消息 / 转写）。事实由存储层以**值**
 /// 交回：`snapshot` 是本会话
 /// 完整史（含归档前缀），`deep_facts` 是部署级快照的**惰性取数**——只有读方有权
 /// 看时才调用（`may_read` 由本函数**单点**判定，见下）。

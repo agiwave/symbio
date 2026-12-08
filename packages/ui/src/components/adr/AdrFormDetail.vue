@@ -7,17 +7,17 @@
   ## 两个入参各归各位
 
   - **定义** = `node.schema`（provider 下发，VDFS 只透传）；
-  - **取值** = `data` —— 页面层 `vdfs/read` 拿到的 `AdrContent.text` 经 JSON
+  - **取值** = `data` —— 页面层 `vdfs.read` 拿到的 `AdrContent.text` 经 JSON
     parse 后的**表单模型对象**，显式传给渲染器的 `values` 入参。
     节点自身不携带正文，取值只有这一条来源。
 
   ## 通道适配
 
-  VDFS 的通道是 `vdfs/read` / `vdfs/write`。因此本组件把定义适配为
+  VDFS 的通道是 `vdfs.read` / `vdfs.write`。因此本组件把定义适配为
   `binding: 'option'` —— DetailForm 对它的语义恰好是「数据来自外部、保存
-  只交回纯字段值」：预填来自 `values`，保存 emit 纯字段值，由页面写回 `vdfs/write`。
+  只交回纯字段值」：预填来自 `values`，保存 emit 纯字段值，由页面写回 `vdfs.write`。
 
-  校验仍由 provider 自持（`vdfs/write` 失败带回字段级错误）。
+  校验仍由 provider 自持（`vdfs.write` 失败带回字段级错误）。
 
   ## 动作
 
@@ -117,7 +117,7 @@ const DRAFT_UNAVAILABLE_ACTIONS = new Set<string>([
 ])
 
 /**
- * 通道适配：数据一律由 VDFS 承载（`vdfs/read` 取值、`vdfs/write` 保存），
+ * 通道适配：数据一律由 VDFS 承载（`vdfs.read` 取值、`vdfs.write` 保存），
  * 故把定义归一为 `binding: 'option'`。不可写节点同时剥掉写相关的定义动作
  * （避免渲染出无效的「保存」按钮）。
  */
@@ -155,7 +155,7 @@ const testable = computed(() =>
   (definition.value.actions ?? []).some((a) => a.id === VDFS_ACTION_TEST)
 )
 
-/** 表单模型对象：页面层 `vdfs/read` 的文本按 JSON 解析后的字段值 */
+/** 表单模型对象：页面层 `vdfs.read` 的文本按 JSON 解析后的字段值 */
 const values = computed<Record<string, unknown> | null>(() =>
   props.data && typeof props.data === 'object' ? (props.data as Record<string, unknown>) : null
 )

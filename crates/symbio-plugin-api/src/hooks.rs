@@ -54,7 +54,7 @@ pub async fn fire_hook(
 
     let hook_ctx = ctx.fork();
     // 契约只带事件：钩子脚本看的是「发生了什么」，不是「谁在跑」——会话 id 是
-    // agent 域的内部概念，不往跨插件载荷里塞（要身份就传会话地址）。
+    // agent 域的内部概念，不往跨插件载荷里塞（要身份就传智能体地址）。
     let _ = hook_ctx.set_payload(HookFireRequest {
         event: event.clone(),
     });

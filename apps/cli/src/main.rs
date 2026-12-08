@@ -138,7 +138,7 @@ async fn main() -> ExitCode {
 /// 心跳守护模式：常驻宿主插件树里的 `heartbeat` 调度插件。
 ///
 /// 心跳机制完全在后端闭环：配置存 `Agent.metadata.heartbeat`，调度循环随插件树构建
-/// 启动（15s 经地址面读一次会话清单，判空闲后向收件箱写一轮）。本进程只需保持
+/// 启动（15s 经地址面读一次智能体清单，判空闲后向收件箱写一轮）。本进程只需保持
 /// 存活，调度器就会按各会话的空闲节奏自动触发心跳对话；消费无人值守轮次的
 /// 活动即可，Ctrl+C 退出。
 ///
@@ -148,7 +148,7 @@ async fn main() -> ExitCode {
 /// 会有哪些。`vdfs` 频道订阅是**全会话广播**（归属由信封的 `path` 给出），
 /// 一次订阅天然覆盖全部会话。
 ///
-/// 判据仍然是会话节点的运行态：`status` 离开 `working` 即为本轮结束，
+/// 判据仍然是智能体节点的运行态：`status` 离开 `working` 即为本轮结束，
 /// 结局从 `attributes` 读（`error` = 失败，`outcome == aborted` = 中止）。
 async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> ExitCode {
     if !args.quiet {
@@ -167,7 +167,7 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
         eprintln!();
     }
 
-    // 会话运行态走 `vdfs` 频道：落点 = 会话节点自身 `<根>/agent/<aid>`，
+    // 智能体运行态走 `vdfs` 频道：落点 = 智能体节点自身 `<根>/agent/<aid>`，
     // `data` = 全量节点视图（与 stat 同源构造）；缺失 ⇒ 回读 stat 分辨。
     // 归属从 `path` 剥出——订阅一次覆盖所有会话，切会话不必重连。
     // 守护模式要观察**全部**会话，故 `scope = None`（不按会话过滤）。
@@ -177,7 +177,7 @@ async fn run_heartbeat_daemon(client: &mut SymbioClient, args: &args::Args) -> E
     let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
     while let Some(frame) = client.next_frame().await {
-        // 守护模式只关心会话运行态；消息帧在此丢弃——但必须取走，
+        // 守护模式只关心智能体运行态；消息帧在此丢弃——但必须取走，
         // 否则会把订阅通道塞满（满了后端补 resync，代价是消费端整份重读）。
         let Frame::Change(change) = frame else {
             continue;

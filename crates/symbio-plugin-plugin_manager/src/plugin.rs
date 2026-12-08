@@ -420,7 +420,7 @@ impl PluginManagerPlugin {
         parent.clone().route(path.to_string(), sub).await
     }
 
-    /// 容器的注册表条目（经 `vdfs.action` 动词 `plugins`）——本插件**不自己扫目录**。
+    /// 容器的注册表条目（经 `plugin.list` 动作）——本插件**不自己扫目录**。
     async fn entries(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<PluginEntry>> {
         let parent = self
             .parent

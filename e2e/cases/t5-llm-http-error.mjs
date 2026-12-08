@@ -25,7 +25,7 @@ export default defineCase('T5 LLM HTTP 500：失败路径收敛，无「永远�
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
     pluginConfigs: {
-      // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+      // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',

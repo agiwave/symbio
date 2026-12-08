@@ -618,7 +618,7 @@ async fn executes_through_the_capability_table() {
 }
 
 /// 派发注入契约：执行体 ctx 里**两个身份都要有**——wire id（`call_id`，跨轮可复用）
-/// 与工具卡的转写节点地址（`node_id`）。锚少一格的表现：子会话转播挂不到工具卡
+/// 与工具卡的转写节点地址（`node_id`）。锚少一格的表现：子智能体转播挂不到工具卡
 /// 之下（孤儿升根）。
 #[tokio::test]
 async fn dispatch_puts_the_tool_card_node_id_into_the_executor_ctx() {

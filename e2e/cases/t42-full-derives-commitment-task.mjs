@@ -66,7 +66,7 @@ const TODOS = [
   { id: 't3', content: '写文档', status: 'pending', priority: 'low' },
 ];
 
-/** 委托出去的那句话（= `agent_run` 的 `prompt`，也是子会话的触发串）。 */
+/** 委托出去的那句话（= `agent_run` 的 `prompt`，也是子智能体的触发串）。 */
 const PROMPT = '请复查这段实现';
 
 export default defineCase(
@@ -92,7 +92,7 @@ export default defineCase(
           { id: 'call_2', name: 'agent_run', arguments: { agent_adr: agentAdr('reviewer'), prompt: PROMPT } },
         ],
       },
-      // 派生子会话自己的那一次请求（`prompt` 就是它的最后一条 user 消息）
+      // 派生子智能体自己的那一次请求（`prompt` 就是它的最后一条 user 消息）
       { id: 'r2-sub', match: PROMPT, once: true, content: '评审：通过。' },
       { id: 'r2-final', once: true, content: '已收到评审结论。' },
     ]).start();
@@ -189,7 +189,7 @@ export default defineCase(
         // 工具卡在转写里的地址 = 流式累积器分配的节点 id（会话内唯一）；provider
         // 的 wire id（`call_2`）只存在结果节点的 id 后缀与卡的过程记录里，**不是**
         // 节点的地址。锚错一格的表现：前端按 `parent_id` 建树找不到父节点 ⇒ 孤儿
-        // 升根，子会话内容全体跑到会话根上（用户看到的就是「不在工具卡下面」）。
+        // 升根，子智能体内容全体跑到会话根上（用户看到的就是「不在工具卡下面」）。
         // 转播桥的**实时帧**锚同源（`relay_anchor_of`，Rust 单测钉住选值优先级）。
         const card = msgs.find(
           (m) =>

@@ -255,7 +255,7 @@ console.log()
 //
 // 该词表**曾经**把「以错误结束」从 `error` 改名为 `failed`（理由见
 // `VDFS_STATUS_FAILED` 的文档：与消息层 `NodeStatus::Failed` 同词），而
-// `symbio_platform::sdk::schemas::options.rs`（**该文件已于 2026-09-23 随会话选项 schema 化
+// `symbio_platform::sdk::schemas::options.rs`（**该文件已于 2026-09-23 随智能体选项 schema 化
 // 删除**）里留了一枚 `OPTION_STATUS_ERROR = "error"` 的化石、`mcp` / `skill` /
 // `model` 三个插件各自手写 `"unknown"` / `"active"` / `"disabled"`——共 6 处。
 // 三处都**没有任何测试会因此变红**，故立此规则。

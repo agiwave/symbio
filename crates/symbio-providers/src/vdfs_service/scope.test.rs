@@ -145,7 +145,7 @@ async fn binary_files_roundtrip_as_base64() {
 #[tokio::test]
 async fn round_injection_keeps_the_existing_agent_scope() {
     use symbio_platform::sdk::agent::{AgentHome, AGENT_KEY};
-    // 测试数据：会话地址（段名由夹具自带，不借用生产常量——借用会制造「那个 crate
+    // 测试数据：智能体地址（段名由夹具自带，不借用生产常量——借用会制造「那个 crate
     // 恰好被链接」的隐形前提）。
     let agent_addr = |name: &str| {
         symbio_platform::sdk::vdfs::join_addr(

@@ -154,7 +154,7 @@ export default defineCase(
      * 落盘，于是「user + tool_call + tool + assistant ≥ 4」可能在 tool_call 还没收口时
      * 就被首响凑满——读到的是 `streaming`。判据直接取本轮要断言的后置条件：
      * **tool_call 节点已出现且 `status == completed`**，再叠加节点数兜底。
-     * 节点数经**生产读出口**轮询（`vdfs/read` 会话叶子，前端加载历史的同一条路）。
+     * 节点数经**生产读出口**轮询（`vdfs.read` 智能体叶子，前端加载历史的同一条路）。
     */
     const runTurn = async (cli, aid, text) => {
       const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;

@@ -20,7 +20,7 @@ use crate::kernel::vdfs::{VdfsItem, VdfsNode};
 pub struct Request {
     /// 有界列表：至多返回多少项（`None` = 全量，与加窗口之前完全一致）。
     ///
-    /// 单位是**provider 自己定的**：会话清单按「会话条目」计，转写按**根节点**计
+    /// 单位是**provider 自己定的**：智能体清单按「会话条目」计，转写按**根节点**计
     /// （一个 Turn 及其全部子孙算一个，因此实际返回条数可能多于 `limit`）。
     #[serde(default)]
     pub limit: Option<u32>,

@@ -83,7 +83,7 @@ fn make_archive(dir: &Path, name: &str) -> PathBuf {
 
 /// 审计 A3 契约：`replace_messages` 整体重写消息列表时**不删任何存档文件**。
 ///
-/// 存档的磁盘回收唯一归口 `tool` 插件 L0 守卫的滚动淘汰（会话作用域的
+/// 存档的磁盘回收唯一归口 `tool` 插件 L0 守卫的滚动淘汰（智能体作用域的
 /// `ARCHIVE_KEEP`，按 mtimeD-528）。写入路径历史上会删"失去引用"的孤儿存档，
 /// 代价是把不可信的消息 meta 变成删除动作的输入（需要额外的路径逃逸校验），
 /// 且与滚动保留职责重叠；本测试锁定"只改消息、不动文件"的新契约。
@@ -327,7 +327,7 @@ async fn prune_reports_nothing_when_it_removes_nothing() {
 /// 回归（审计 A3）：写入期裁剪**只删节点、不删文件**。
 ///
 /// 旧实现在淘汰旧轮消息时按 `meta.archive_path` 物理删除 L0 存档，既把不可信的
-/// 消息 meta 当删除依据，又与 `tool` 插件 L0 守卫的会话作用域滚动保留职责冲突
+/// 消息 meta 当删除依据，又与 `tool` 插件 L0 守卫的智能体作用域滚动保留职责冲突
 /// （被淘汰的"旧轮"消息往往持有最新存档，反而被误删）。文件回收统一归口守卫
 /// 自身的滚动淘汰，写入路径不删文件。
 #[tokio::test]
@@ -799,7 +799,7 @@ fn durable_layer_rejects_stream_delta() {
 // ==================== 序号分配（`max_seq` / `assign_seq`）====================
 //
 // 自 `crates/symbio-platform/src/kernel/chat/chat_node.rs` 的测试模块迁入：`seq` **字段**是跨栈
-// schema（留 core），而「怎么补号」是会话存储的实现策略（随 `assign_seq` 迁到这里）。
+// schema（留 core），而「怎么补号」是智能体存储的实现策略（随 `assign_seq` 迁到这里）。
 //
 // 前置条件（见 `assign_seq` 文档）：无号项只出现在**开头**或**末尾**。下面每条用例的
 // 输入都取自某个真实调用点的列表形态，不是随手构造的数组。
@@ -1127,15 +1127,15 @@ async fn apply_reports_a_failed_fact_write_and_writes_nothing() {
 
 // ── 作用域的第一个生产构造点 ──────────────────────────────────────
 //
-// `delegating_principal_in` 按会话元数据的**委派链**取值：子会话挂父主体，顶层会话恒
+// `delegating_principal_in` 按会话元数据的**委派链**取值：子智能体挂父主体，顶层会话恒
 // `None`（调用方据此落 `Scope::Root`）。本段钉的是「取值链读得出真值」——语义
 // （委派不放大权威）的判据在 `turn_runner.test.rs::scope_ceiling_tests`。
 //
 
-/// 顶层会话 ⇒ `None`；`agent_run` 登记形态的子会话 ⇒ `Some(父主体)`。
+/// 顶层会话 ⇒ `None`；`agent_run` 登记形态的子智能体 ⇒ `Some(父主体)`。
 ///
 /// 父会话的主体取 `metadata.agent_id` + `principal_of`（与写事件的主体同一个派生点），
-/// 故本用例同时钉住「子会话的作用域不是凭空一个字符串」——它跟着父会话的身份走。
+/// 故本用例同时钉住「子智能体的作用域不是凭空一个字符串」——它跟着父会话的身份走。
 #[tokio::test]
 async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
     let tmp = tempfile::tempdir().expect("临时目录创建失败");
@@ -1155,7 +1155,7 @@ async fn scope_follows_the_delegation_chain_and_defaults_to_root() {
         "没有归属声明的会话 = 顶层会话 ⇒ 根作用域"
     );
 
-    // 子会话：`agent_run` 的登记形态（`parent_agent_adr` 指回父会话；自身未选主体）
+    // 子智能体：`agent_run` 的登记形态（`parent_agent_adr` 指回父会话；自身未选主体）
     let mut child = Agent::new("child-sess");
     child.metadata["parent_agent_adr"] =
         serde_json::json!(crate::identity::agent_adr("parent-sess"));

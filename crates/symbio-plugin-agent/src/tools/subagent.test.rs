@@ -278,7 +278,7 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
     assert!(error.contains("不属于当前会话"), "{error}");
 }
 
-/// 仍在 `working` ⇒ `None`（继续等）。这一格判错会表现为「子会话没跑完就收尾」。
+/// 仍在 `working` ⇒ `None`（继续等）。这一格判错会表现为「子智能体没跑完就收尾」。
 #[test]
 fn working_agent_is_not_an_end() {
     assert_eq!(round_end_of(&agent_node(VDFS_STATUS_WORKING, None)), None);
@@ -305,7 +305,7 @@ fn failed_agent_carries_its_error() {
 
 // ── 帧构造：两种身份形状各一个入口 ──────────────────────────────────
 
-/// **存量形状**的帧：身份只写 `role` 那一格（子会话回读出来的节点正是这一形状，
+/// **存量形状**的帧：身份只写 `role` 那一格（子智能体回读出来的节点正是这一形状，
 /// `node_role()` 在主体缺席时按这一格兜底—— 之后主体才是先手）。
 ///
 /// 本文件的判据有一半读的就是这一格（过滤折角色、改写顺序），换成 `principal` 就测不到；
@@ -333,7 +333,7 @@ fn principal_frame(id: &str, kind: PrincipalKind, who: &str) -> ChatNode {
 
 /// 只认 `<前缀>/<项 id>`：集合目录本身、更深一层、别的集合段、别的会话一律不认。
 ///
-/// 这条判据错一格的代价不对称：多认 ⇒ 别人的节点（记忆 / 工作目录 / 子会话）被当消息
+/// 这条判据错一格的代价不对称：多认 ⇒ 别人的节点（记忆 / 工作目录 / 子智能体）被当消息
 /// 转播进父视图；少认 ⇒ 流式正文收不到。所以四个反例都要钉住。
 #[test]
 fn only_message_item_addresses_are_relayed() {
@@ -527,7 +527,7 @@ fn resume_action_ignores_model_approved_and_requires_collector_marker() {
 
 /// 有 `TOOL_NODE_ID` ⇒ 锚到工具卡的**真实节点 id**。锚错一格（锚到 wire id）的
 /// 表现：卡的 id 格是节点 id、wire id 只存在 `meta.tool_call_id`，前端按
-/// `parent_id` 建树时找不到父节点，子会话内容全体升根（孤儿升根）。
+/// `parent_id` 建树时找不到父节点，子智能体内容全体升根（孤儿升根）。
 #[test]
 fn relay_anchor_prefers_tool_node_id() {
     let mut meta = serde_json::Map::new();
@@ -621,9 +621,9 @@ fn relabel_writes_only_the_principal_and_folds_to_tool() {
     );
 }
 
-/// 已带**有效**父锚点的节点（子会话内部真实父子结构）**整格不动**；非助手节点只补锚点。
+/// 已带**有效**父锚点的节点（子智能体内部真实父子结构）**整格不动**；非助手节点只补锚点。
 ///
-/// 反例代价：改写子会话内部的层级会把子会话自己的结构拍平到工具调用之下；
+/// 反例代价：改写子智能体内部的层级会把子智能体自己的结构拍平到工具调用之下；
 /// 而给 `Tool` / `System` 节点盖 `agent_run` 主体等于伪造来源。
 #[test]
 fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
@@ -654,7 +654,7 @@ fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
 }
 
 /// 全量帧的真实形状：`stream.rs` 给正文 / 思考 / 工具卡盖的 `parent_id` 不是空，
-/// 而是指向子会话轮根（user 委托 prompt）。轮根被 `message_fate` 判 Withheld、
+/// 而是指向子智能体轮根（user 委托 prompt）。轮根被 `message_fate` 判 Withheld、
 /// 不进父视图 —— 若因「已有 parent_id」早退，父 id 在父会话里不存在，前端建树
 /// 判为孤儿、全部升到会话根（本轮修复的核心场景）。这类必须改锚到工具卡。
 #[test]

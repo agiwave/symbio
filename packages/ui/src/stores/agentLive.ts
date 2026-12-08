@@ -3,7 +3,7 @@
  *
  * ## 职责
  *
- * 「会话节点 / 清单快照 → 本地实时状态」的映射。与 `agentTranscript` 并列：
+ * 「智能体节点 / 清单快照 → 本地实时状态」的映射。与 `agentTranscript` 并列：
  * 前者管**消息**，本模块管**会话本身**（运行态 / 结局 / 清单条目 / 选项回填）。
  *
  * 这里放的都是**判定**，不是状态：store 持有 ref 并调用它们。
@@ -46,7 +46,7 @@ export interface AgentLiveStatus {
   /** 最后一条消息预览（assistant 的 text 内容） */
   last_preview?: string
   /**
-   * 上一轮的结局（会话节点 `attributes.outcome` 的本地镜像）。
+   * 上一轮的结局（智能体节点 `attributes.outcome` 的本地镜像）。
    *
    * 提示音据此选音色——它是**状态**（"上一轮怎么结束的"），不是事件：
    * 不需要靠"谁先到"来区分中止与失败。
@@ -67,7 +67,7 @@ import {
 } from '@/schemas/agent_meta'
 export type { AgentMode, AgentRiskLevel }
 
-/** 会话节点自述的运行态（`agentRuntimeOf` 的结果子集） */
+/** 智能体节点自述的运行态（`agentRuntimeOf` 的结果子集） */
 export interface AgentRuntime {
   status?: string
   outcome?: AgentOutcome
@@ -201,7 +201,7 @@ export function workdirOf(it: AgentListItem): string | undefined {
  * 相邻的两帧，首帧丢失只能靠整份重读补回来，中间那段空窗期没有任何东西可看。
  * 于是用户看到的就是：点了发送之后**什么都没有发生**，直到重读落地或第一个 token 到达。
  *
- * 「会话在跑」是**会话节点**的属性（`status === working`），与「骨架节点到没到」
+ * 「会话在跑」是**智能体节点**的属性（`status === working`），与「骨架节点到没到」
  * 是两件事。于是这里给出第二个来源：**会话在跑，而流里没有任何在途节点**。
  * 两个来源天然互斥——有在途节点时骨架的等待态必然已显示，于是同一时刻只会出现一条。
  * （它是**兜底**，不是主路径：主路径是骨架节点自己把等待态画出来。）
@@ -227,7 +227,7 @@ export function workdirOf(it: AgentListItem): string | undefined {
  * 纯函数（无响应式、无 store）：这条判定最容易写成「看谁先到」的竞态，
  * 抽出来才能逐条断言（见 `__tests__/agentLive.spec.ts`）。
  *
- * @param working  会话节点自述是否在处理中
+ * @param working  智能体节点自述是否在处理中
  * @param messages 该会话本地全部消息（含被渲染层过滤的空内容叶子）
  */
 export function needsTypingRow(

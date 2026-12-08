@@ -49,7 +49,7 @@ pub struct InboxItem {
     pub workdir: Option<String>,
 }
 
-/// 会话内部状态 (封装为单个锁定对象以保证原子性)
+/// 智能体内部状态 (封装为单个锁定对象以保证原子性)
 pub struct ActiveAgentStateInner {
     /// 工作态（进程局部量，[`WorkingState`]）。
     ///
@@ -80,7 +80,7 @@ pub struct ActiveAgentStateInner {
     ///
     /// 存在的意义：错误可能发生在**任何消息节点创建之前**（能力收集失败 /
     /// provider 解析失败 / transport 级失败），此时没有失败节点可承载它，
-    /// 只能挂在会话节点上——原先是前端一个平行状态（`agentErrors`），
+    /// 只能挂在智能体节点上——原先是前端一个平行状态（`agentErrors`），
     /// 现在它是节点的属性（`attributes.error`）。
     pub last_error: Option<String>,
     /// **收件箱**：待消费的用户请求队列（FIFO）。
@@ -146,7 +146,7 @@ pub struct ActiveAgentState {
     /// 这是消费循环里唯一写入的那个 Transcript（见 `transcript.rs`），不是第二份拷贝：
     ///
     /// - 实时面：每条变更（`created` / `updated` + `delta` / `deleted`）经
-    ///   `apply` 投到 VDFS 变更订阅表——一张表、一条 `vdfs/watch`；
+    ///   `apply` 投到 VDFS 变更订阅表——一张表、一条 `vdfs.watch`；
     /// - VDFS 转写列表：`<根>/agent/<id>/message` 把在途图叠加在落库转写之上。
     ///
     /// 之所以必须共享：**流式期间消息还没落库**（`persist_messages` 只在每轮结束时
@@ -325,7 +325,7 @@ fn runtime_of_state(inner: &ActiveAgentStateInner, facts: Option<&RuntimeFacts>)
 pub struct ActiveAgentManager {
     pub agents: Arc<RwLock<HashMap<String, Arc<ActiveAgentState>>>>,
     /// VDFS 变更表句柄：**每一份**新建的 `ActiveAgentState` 都把自己的
-    /// `Transcript` 接到这张表上。共享句柄而非各建一张——`vdfs/watch` 登记的是
+    /// `Transcript` 接到这张表上。共享句柄而非各建一张——`vdfs.watch` 登记的是
     /// 插件那一张（`AgentPlugin::change_subs`），别的表上没有订阅者。
     changes: VdfsChangeSubscriptions,
 }

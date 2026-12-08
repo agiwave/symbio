@@ -96,7 +96,7 @@ interface EventBusState {
   /**
    * 已向后端登记的路径 → 引用计数。
    *
-   * 后端 `vdfs/watch` 是按路径引用计数的（`AdrChangeSubscriptions`），前端必须
+   * 后端 `vdfs.watch` 是按路径引用计数的（`AdrChangeSubscriptions`），前端必须
    * 一一对应地登记与摘除，否则要么重复投递（叠字）、要么提前摘掉别人的订阅。
    */
   adrWatchCounts: Map<string, number>
@@ -221,7 +221,7 @@ export async function connectEventBus(): Promise<Connection> {
  * 决定 UI 对错。
  *
  * 那段机制存在的唯一理由，就是「事件是有顺序的」这个前提。会话显示现在不再
- * 消费任何事件：运行态是**会话节点的属性**，变更携带全量节点视图，因此幂等、
+ * 消费任何事件：运行态是**智能体节点的属性**，变更携带全量节点视图，因此幂等、
  * 可交换、丢一次也不影响正确性（见
  * `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §4）。
  * 前提没了，补丁也就不需要了。
@@ -263,16 +263,16 @@ export function subscribe(
 // ## 信封没有操作枚举：`{path, data?}`，语义全在 `data` 的字段上
 //
 // `path` **恒为被变更节点自身的地址**：会话是容器，其下是若干并列的集合（消息 /
-// 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），集合项的形状统一为
+// 子智能体 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），集合项的形状统一为
 // `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>` 这个节点，**身份
 // 就是地址末段**（与 `data.id` 同一事实，以地址为准）。`data` 是业务载荷：消息帧上
 // 是 `ChatNode`（`delta` 追加 / `content` 替换 / `status = removed` 移除）、
-// 会话节点上是 `AdrNode` 全量视图；缺失 = 无载荷，回读收敛（资源删除回读
+// 智能体节点上是 `AdrNode` 全量视图；缺失 = 无载荷，回读收敛（资源删除回读
 // `NotFound` 即删除）。这里曾有过 `created` / `updated` / `deleted` 操作枚举与
 // 一张「按变更频率分配载荷宽度」的表，全部**没有生产性生产者**（或与载荷语义
 // 重复），操作枚举整体退役——判据见 `schemas/adr.AdrChange`。
 //
-// 顺序敏感的实时面（会话运行态 / 消息正文）**也在这条通道上**：
+// 顺序敏感的实时面（智能体运行态 / 消息正文）**也在这条通道上**：
 // 顺序是**节点属性**（`ChatNode.seq` 决定显示顺序），不靠到达顺序——消费端
 // 的协调规则见 `stores/agentTranscriptSync.ts`。
 
@@ -298,8 +298,8 @@ export function adrChangeInScope(scope: AdrChangeScope, path: string): boolean {
   const prefix = normPrefix(scope.prefix)
   if (!prefix) return true
   if (scope.directChildren) {
-    // 只认「前缀 / 一段」；前缀自身不是自己的子项（会话清单目录的变更
-    // 不属于任何一个会话叶子，落进来会凭空造出一个 id）
+    // 只认「前缀 / 一段」；前缀自身不是自己的子项（智能体清单目录的变更
+    // 不属于任何一个智能体叶子，落进来会凭空造出一个 id）
     if (!path.startsWith(`${prefix}/`)) return false
     return !path.slice(prefix.length + 1).includes('/')
   }
@@ -314,7 +314,7 @@ export function adrChangeInScope(scope: AdrChangeScope, path: string): boolean {
  *
  * ## 向后端登记 watch（本函数不可省的一半）
  *
- * 后端只向**登记过路径**的订阅者投递变更（`vdfs/watch` → `AdrChangeSubscriptions`）。
+ * 后端只向**登记过路径**的订阅者投递变更（`vdfs.watch` → `AdrChangeSubscriptions`）。
  * 只 `subscribe` 总线而不登记，等于在一条没人开闸的频道上等事件——前端模式
  * （`publishAdrChangedLocal`）照常工作、单测照常通过，接上真实后端后**一条
  * 变更都收不到**。因此这里按作用域前缀登记，并在最后一个订阅者撤走时摘除。
@@ -367,7 +367,7 @@ export function subscribeAdrChanged(
 /**
  * 登记 / 摘除一条后端订阅（引用计数 + 串行链）。
  *
- * `+1` 表示新增一个消费者，`-1` 表示释放一个；计数归零才真正 `vdfs/unwatch`。
+ * `+1` 表示新增一个消费者，`-1` 表示释放一个；计数归零才真正 `vdfs.unwatch`。
  * 同一路径上的调用严格按发起顺序执行，避免 watch/unwatch 乱序导致的永久错位。
  */
 function setAdrWatch(path: string, delta: 1 | -1): void {

@@ -154,7 +154,7 @@ function waitDetail(seq, waited, polls, limit, what) {
 }
 
 // ---------- 观察点：WAL 里的新事实 ----------
-/** homedir 下的全部 `*.wal`（主会话 / 子会话 / 归档，最深 4 层）。 */
+/** homedir 下的全部 `*.wal`（主会话 / 子智能体 / 归档，最深 4 层）。 */
 function walFiles(dir, depth = 4, out = []) {
   let entries;
   try {
@@ -894,7 +894,7 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
     `vdfs/watch 应成功（${watched.status}: ${JSON.stringify(watched.body)?.slice(0, 200)}）`,
   );
 
-  /** 会话节点自身的变更（`path` = 作用域根） */
+  /** 智能体节点自身的变更（`path` = 作用域根） */
   const agentChanges = () => changes.filter((c) => c.path === scope);
   /** 消息节点变更 → `{ mid, data, arrival }`；`arrival` = 到达序号（**顺序的唯一来源**） */
   const messages = () =>
@@ -920,7 +920,7 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
     messages,
     framesOf,
     agentChanges,
-    /** 会话节点最后一次视图（离开 working 的那一帧就是本轮实时面的最后一帧） */
+    /** 智能体节点最后一次视图（离开 working 的那一帧就是本轮实时面的最后一帧） */
     agentNode() {
       const all = agentChanges();
       return all.length ? (all[all.length - 1].data ?? null) : null;
@@ -934,7 +934,7 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
 /**
  * 实时面「这一轮跑完」的判据（`sendAndSettle` 与起手 spawn 一轮的用例共用）。
  *
- * 会话节点的变更帧**不都带状态词**——轮首落骨架、消息增删等写点也会推会话节点帧，
+ * 智能体节点的变更帧**不都带状态词**——轮首落骨架、消息增删等写点也会推智能体节点帧，
  * 那些帧的 `data.status` 是 `undefined`。判据若只看「最后一帧不是 working」，一个
  * 无状态的中间帧就会冒充收尾（t87 在并发 6 下踩过：第三幕只看到 `working→?` 就返回，
  * 模型请求晚了一拍才落地）。所以先滤出**真正带状态词**的帧，再看「见过 working、
@@ -955,7 +955,7 @@ export function settledAfterWorking(sc) {
 /**
  * 经 REPL 发一轮消息，并在**会话实时面**上等这一轮真正跑完。
  *
- * 判据是「会话节点见过 working、且最后一次离开 working」（无状态词的中间帧不算
+ * 判据是「智能体节点见过 working、且最后一次离开 working」（无状态词的中间帧不算
  * 收尾，见 {@link settledAfterWorking}）：那一帧是本轮实时面的最后一帧（后端先清
  * 在途、再复位运行态，两者走同一条订阅 FIFO）。水位线 `mark` 不可省——否则订阅后
  * 首帧的空闲态会让条件在开跑前就成立（t16 踩过）。
@@ -969,7 +969,7 @@ export function settledAfterWorking(sc) {
  * 这是「边跑边等、等到了再断言」的统一入口：等的是**实时面**（用户如何看到就
  * 如何等），转写 / 读数断言随后走 `cli.actionInvoke`（`vdfs.read` 等生产动作）。
  * REPL 与一次性 CLI 走同一条收件箱地址面（`ask` 写 `<根>/agent/<aid>/inbox`，
- * 见 `apps/cli/src/client.rs`），因此会话节点的运行态帧对这条入口一样成立。
+ * 见 `apps/cli/src/client.rs`），因此智能体节点的运行态帧对这条入口一样成立。
  *
  * @param cli `startLongLivedCli` / `startRealtimeAgent` 给出的进程句柄
  * @param sub `subscribeAgentRealtime` 给出的实时面句柄
@@ -1051,7 +1051,7 @@ export async function startRealtimeAgent({
 }
 
 /**
- * 按**地址**读一个会话叶子的转写（`{ messages: [...] }`）。
+ * 按**地址**读一个智能体叶子的转写（`{ messages: [...] }`）。
  *
  * 叶子尚不存在（或正文为空）⇒ `null`：与「先跑一轮、再读」的用例前提配合，
  * `assertTranscriptInvariants` 拿到 `null` 会当场报缺。传给 `.some()` 之类的调用
@@ -1073,7 +1073,7 @@ export async function readTranscriptAt(cli, addr) {
  * `<根>/agent/<aid>` 读叶子——这条地址就是前端加载历史用的那一条。
  */
 export async function readAgentMessages(cli, aid) {
-  // 会话地址是对外唯一的会话标识；测试夹具与生产同一条规则。
+  // 智能体地址是对外唯一的会话标识；测试夹具与生产同一条规则。
   return readTranscriptAt(cli, agentAdr(aid));
 }
 
@@ -1104,7 +1104,7 @@ export async function agentAddr(cli, aid) {
  * 收件箱是会话**内部的集合**——会话不在，就没有它可写。曾经这条由
  * `agent/chat/send` 悄悄代劳（它 `get_or_create`），于是「先建后写」这件事在
  * 调用方看起来可有可无；走地址面后它显式化了：一次写路径一个事实，会话的存在
- * 由**会话节点的那一次写**负责，消息写入不附带建会话的语义（也不该由它带——
+ * 由**智能体节点的那一次写**负责，消息写入不附带建会话的语义（也不该由它带——
  * 那正是  清掉的「选项随消息走」的同一处乖违）。
  *
  * 与前端 `createAgent`、`register_subagent`、CLI `ensure_agent` 同一条形状：
@@ -1155,7 +1155,7 @@ export async function sendInbox(cli, aid, text, metadata = {}) {
 }
 
 /**
- * 经 HTTP 边界**中止一轮**（`action(<会话地址>, "abort")`）。
+ * 经 HTTP 边界**中止一轮**（`action(<智能体地址>, "abort")`）。
  *
  * 曾经的 `agent/chat/abort` 是它的 address-less 别名，且本就复用同一个
  * `abort_turn` 实现；双轨退役后只留节点动作这一条。
@@ -1185,7 +1185,7 @@ export async function abortAgent(cli, aid, metadata = {}) {
  * `args` / `reason` / `answer` 按动作词透传，`mode` / `risk_level` 是**调用级**
  * 运行选项（不同来源各带各的）。
  *
- * 入口是**会话地址**上的 owner 动作：目标消息由 `payload.message_id` 定位，
+ * 入口是**智能体地址**上的 owner 动作：目标消息由 `payload.message_id` 定位，
  * e2e 不拼消息地址（后端在 owner 内解释定位字段）。
  *
  * 回执的 `ok` 才是判据（http 层恒 200：会话忙碌时同样 200 + `ok: false`）。

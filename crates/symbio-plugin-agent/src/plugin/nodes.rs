@@ -26,7 +26,7 @@ use symbio_platform::kernel::vdfs::{
 
 /// 会话的**运行态**——非持久化，随进程与当前请求变化。
 ///
-/// 它是「会话节点状态」的唯一来源：节点 `status` 与 `attributes.outcome` /
+/// 它是「智能体节点状态」的唯一来源：节点 `status` 与 `attributes.outcome` /
 /// `attributes.error` 全部由它投影，因此「会话忙不忙 / 上一轮怎么结束的」
 /// 在任何消费端都只有一处判据（见 `../docs/105-node-state-streaming.md` §2.3）。
 ///
@@ -44,7 +44,7 @@ pub(crate) struct AgentRuntime {
 
 /// 上一轮结局的词表：正常结束 / 用户中止 / 以错误结束。
 ///
-/// 定义在会话自己的协议词表（`super::words`）——会话节点 `attributes.outcome`
+/// 定义在会话自己的协议词表（`super::words`）——智能体节点 `attributes.outcome`
 /// 是**跨前端**的线上契约，进程内消费者（CLI）也要按同一批字面量判读，
 /// 因此各取用方直接从词表导入，不另立一份。
 use super::words::OUTCOME_FAILED;
@@ -96,15 +96,15 @@ impl AgentRuntime {
     }
 }
 
-/// 会话节点：`ext = agent`（前端据此选聊天工作区渲染器）。
+/// 智能体节点：`ext = agent`（前端据此选聊天工作区渲染器）。
 ///
 /// 入参是 [`AgentSummary`] 而非 `Agent`——**清单路径根本不持有消息**，
 /// 于是「节点又去碰消息」在类型上就写不出来。标题 / 摘要 / 元信息标签都是
 /// 存储层保存时算好的**投影**（`AgentSummary::of`），呈现口径因此单点。
 ///
-/// 另在 `attributes` 上挂载会话清单所需字段（`message_count` / `metadata` /
+/// 另在 `attributes` 上挂载智能体清单所需字段（`message_count` / `metadata` /
 /// `meta_tags`，以及 `context_watermark` 那一格读数）——它们是**场景数据**，
-/// VDFS 只透传；会话清单由此可直接用 `vdfs/list` 一次取全。
+/// VDFS 只透传；智能体清单由此可直接用 `vdfs.list` 一次取全。
 ///
 /// ## 访问位 = 「能不能继续对话」的**唯一**表达式
 ///
@@ -118,9 +118,9 @@ pub(crate) fn agent_node(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
     agent_node_with_access(s, rt, !is_packed(&s.metadata))
 }
 
-/// **只读**会话节点（访问位 `r`）：子会话记录、历史打包会话。
+/// **只读**智能体节点（访问位 `r`）：子智能体记录、历史打包会话。
 ///
-/// 与 [`agent_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子会话
+/// 与 [`agent_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子智能体
 /// 是「父会话派出去的一段执行记录」、历史会话是「归档备份」——两者都不该
 /// 再被写入，因此都从这里出节点（判据在 access，不在任何场景字段上）。
 pub(crate) fn agent_node_readonly(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
@@ -180,7 +180,7 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
 // ==================== 有界列表（vdfs.list 契约载荷） ====================
 //
 // 「只取一页」不是会话专有需求——任何清单都会有这一天。所以它不是一个新接口，
-// 而是 `vdfs/list` 的**契约载荷**：谁传谁生效，不传就与从前逐字节一致
+// 而是 `vdfs.list` 的**契约载荷**：谁传谁生效，不传就与从前逐字节一致
 // （消费方与存储侧都不必为它改签名）。
 
 /// 有界窗口参数（`vdfs.list` 契约载荷）：清单按会话条目计、转写按根节点计。
@@ -347,16 +347,16 @@ fn cursor_id(before: &str) -> Option<&str> {
     }
 }
 
-// ==================== VDFS：会话内部寻址 ====================
+// ==================== VDFS：智能体内部寻址 ====================
 //
 // 会话在 VDFS 上**保持叶子**（`ext = agent`，点击进聊天详情，语义不变）；
-// 其内部结构（转写 / 子会话 / 工作目录树）作为**会话同名目录**挂在会话之下；
+// 其内部结构（转写 / 子智能体 / 工作目录树）作为**会话同名目录**挂在会话之下；
 // 会话记忆已 归 memory 插件，地址 `<根>/memory/AGENT.md`
 //
-//   <id>                  → 会话叶子（聊天详情）
+//   <id>                  → 智能体叶子（聊天详情）
 //   <id>/message[/<mid>]   → 转写列表 / 单条消息（**列表项**）
 //   <id>/inbox[/<iid>]     → 收件箱（待消费用户消息，写即入队）
-//   <id>/subagent[/<sub>]→ 子会话清单 / 单个子会话（查看 · 删除）
+//   <id>/subagent[/<sub>]→ 子智能体清单 / 单个子智能体（查看 · 删除）
 //   <id>/workdir[/<rel>]   → 工作目录树（文件可查看 / 编辑）
 //   <id>/tool_archives[/<f>]→ 工具结果超限存档（只读取回）
 //
@@ -364,12 +364,12 @@ fn cursor_id(before: &str) -> Option<&str> {
 // 命令行、日志与文件名，不受编码 / 输入法 / 大小写折叠的影响。标识由 `kind`
 // 承担（见 [`messages_dir_node`]），消费者按 `kind` 发现一段，不把段名写进模板。
 //
-// 场景实现复用 `workdir` 与子会话清单——VDFS 是这些能力的**唯一入口**，不再有
+// 场景实现复用 `workdir` 与子智能体清单——VDFS 是这些能力的**唯一入口**，不再有
 // 并行的「容器页」路由。
 
 // 转写路径段 [`SEG_MESSAGES`] 与节点逆投影 [`message_of_node`] 已上移到
 // `symbio_platform::kernel::chat::chat_node`——它们描述的是**跨插件契约**
-// （agent 的子会话转播桥也要用），不是本插件的私事。本模块继续按原名使用。
+// （agent 的子智能体转播桥也要用），不是本插件的私事。本模块继续按原名使用。
 use symbio_plugin_api::SEG_MESSAGES;
 
 /// 转写列表的**展示名**（`title`）。**只影响 UI**，不参与寻址。
@@ -407,13 +407,13 @@ pub(crate) fn message_dir_path(agent_id: &str) -> String {
 
 use crate::PLUGIN_ID_AGENT;
 use symbio_plugin_api::vdfs_list;
-/// 会话内部：**收件箱**的路径段（ASCII，进地址）。
+/// 智能体内部：**收件箱**的路径段（ASCII，进地址）。
 ///
 /// 收件箱是**待消费的用户消息队列**：往里写一条 = 入队，被消费（跑一轮）时消息
 /// 才落库进转写。因此它同时是「跨空间发消息」的入口——子智能体空间没有调用方
 /// 替它调 `chat/send`，它的会话由自己消费这个队列而自驱动。
 ///
-/// 与会话内部其它集合同构：`<aid>/<集合段>/<项 id>`，身份就是末段。
+/// 与智能体内部其它集合同构：`<aid>/<集合段>/<项 id>`，身份就是末段。
 /// 名字住 `plugin-api` 的词汇面，`agent` / `heartbeat` / `telegram` 共用同一常量。
 pub(crate) use symbio_plugin_api::vocab::SEG_INBOX;
 // 工具结果存档路径段：字面量就写在这里。它是数据目录名（不含 `.` / `/`），
@@ -615,16 +615,16 @@ pub(crate) fn inbox_item_node(item: &InboxItem) -> VdfsNode {
 /// 实时面与历史面因此共用这一个形状，消费端拿到的 `path` 就是它能直接 `read` /
 /// `stat` 的地址——不需要「拿载荷里的 id 反推地址」。
 ///
-/// 会话是**容器**，其下是若干并列的**集合**（消息 / 子会话 / 记忆 / 工作目录，
+/// 会话是**容器**，其下是若干并列的**集合**（消息 / 子智能体 / 记忆 / 工作目录，
 /// 后续还会有任务列表、请求队列……）：`<aid>/<集合段>/<项 id>` 是统一形状，
 /// 新增一类集合只需在 [`internal_dirs`] 里声明一个段，机制与消费端的判据都不变。
 pub(crate) fn message_path(agent_id: &str, mid: &str) -> String {
     format!("{agent_id}/{SEG_MESSAGES}/{mid}")
 }
 
-/// 会话挂载点内的路径解析结果
+/// 智能体挂载点内的路径解析结果
 pub(crate) enum VdfsAgentPath<'a> {
-    /// 挂载根 = 会话清单
+    /// 挂载根 = 智能体清单
     Root,
     /// `<id>`：单个会话（叶子）
     Agent(&'a str),
@@ -632,9 +632,9 @@ pub(crate) enum VdfsAgentPath<'a> {
     Messages { id: &'a str, mid: Option<&'a str> },
     /// `<id>/inbox[/<iid>]`：收件箱（待消费的用户消息）/ 单条待消费消息
     Inbox { id: &'a str, iid: Option<&'a str> },
-    /// `<id>/subagent`：子会话清单
+    /// `<id>/subagent`：子智能体清单
     SubAgents(&'a str),
-    /// `<id>/subagent/<sub>`：单个子会话
+    /// `<id>/subagent/<sub>`：单个子智能体
     SubAgent { id: &'a str, sub: &'a str },
     /// `<id>/workdir[/<rel>]`：工作目录树；`rel` 空 = 工作目录根
     Workdir { id: &'a str, rel: &'a str },
@@ -646,7 +646,7 @@ pub(crate) enum VdfsAgentPath<'a> {
     History { id: &'a str, rel: &'a str },
 }
 
-/// 解析会话挂载点内的相对路径（首段 = 会话 id，次段 = 内部区段）。
+/// 解析智能体挂载点内的相对路径（首段 = 会话 id，次段 = 内部区段）。
 pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
     let p = path.trim_matches('/');
     if p.is_empty() {
@@ -705,10 +705,10 @@ pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
     }
 }
 
-/// 会话内部的虚拟子目录（工作目录按会话是否声明 workdir 决定是否出现）。
+/// 智能体内部的虚拟子目录（工作目录按会话是否声明 workdir 决定是否出现）。
 ///
 /// 会话记忆已 归 `memory` 插件，地址是 `<根>/memory/AGENT.md`，
-/// 不再作为会话内部集合段出现在这里。
+/// 不再作为智能体内部集合段出现在这里。
 ///
 /// 每个目录节点各由**自己的段所属模块**构造（[`messages_dir_node`] /
 /// [`inbox_dir_node`] / `workdir::sub_agents_dir_node` / `workdir::workdir_dir_node`）：
@@ -763,7 +763,7 @@ fn message_label(m: &cm::ChatNode) -> String {
 /// 节点状态只有一套词汇表，不为场景再造一套。**映射**在这里是有害的：把
 /// `Completed` 与「未标注」都映射成 VDFS 的常规状态词 `active`，等于让消费端必须把
 /// `active` **猜回** `completed`——一次信息丢失加一次还原，任何一端改口径都会静默错。
-/// 原样透传后，会话节点的 `active`（空闲）与消息的 `completed`（已结束）不再撞名，
+/// 原样透传后，智能体节点的 `active`（空闲）与消息的 `completed`（已结束）不再撞名，
 /// 它们本来就是两件事。
 fn message_status(m: &cm::ChatNode) -> &'static str {
     match m.status.as_ref() {
@@ -799,7 +799,7 @@ pub(crate) fn message_node(m: &cm::ChatNode) -> VdfsNode {
         // `skip_serializing`），属性表不再补第二份。`message_of_node` 仍认这条
         // 老属性，服务的是尚未重写的存量节点。
         ("type", json!(m.msg_type)),
-        // 工具名等**结构字段**：进程内消费者（子会话转播 / CLI）靠它还原消息，
+        // 工具名等**结构字段**：进程内消费者（子智能体转播 / CLI）靠它还原消息，
         // 节点标题里虽也带工具名，但那是展示文案，不可当数据读。
         //
         // ⚠️ 键名必须是 `tool_name` 而不是 `name`：`VdfsNode` 结构体自身的
@@ -898,7 +898,7 @@ pub(crate) fn message_of<'a>(msgs: &'a [cm::ChatNode], mid: &str) -> VdfsResult<
 ///
 /// ## `live` 不是可选装饰
 ///
-/// 会话叶子（`<根>/agent/<id>`）与转写列表（`<id>/message`）是**同一份数据的两个
+/// 智能体叶子（`<根>/agent/<id>`）与转写列表（`<id>/message`）是**同一份数据的两个
 /// 地址**，必须给出**同一份消息集合**。转写列表经 [`super::vdfs_provider`] 的
 /// `transcript_of` 叠加了在途缓冲，因此叶子也必须叠加——否则「读叶子拿历史」与
 /// 「按变更拼实时」两条路径会在流式期间分叉：叶子少掉**正在跑的那一轮**。
@@ -938,7 +938,7 @@ pub(crate) fn agent_content(
     // 记号，令 live↔reload↔呈现三格锁步。`overlay_live`/`ordered` 只按 id 重排/
     // 整条替换、从不改写 `parent_id`，投影叠在其上仍正确。
     crate::config::flatten_whole_tree(&mut messages, mode);
-    // 呈现派生：会话叶子读是前端交互出口，交付前按形状算出 title/icon，
+    // 呈现派生：智能体叶子读是前端交互出口，交付前按形状算出 title/icon，
     // 并把压缩 / 记忆那几个数字排成读数行。
     let messages: Vec<cm::ChatNode> = messages.into_iter().map(present_message).collect();
     let payload = json!({

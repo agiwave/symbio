@@ -571,7 +571,7 @@ fn the_elimination_face_ignores_bindings() {
 
 /// **委派两侧都在册**：`from` 无行时先给 `from` 登记会话面缺省，再让子主体继承。
 ///
-/// `turn_runner::within_delegation_ceiling` 判**父主体**的行，父侧缺行会让子会话
+/// `turn_runner::within_delegation_ceiling` 判**父主体**的行，父侧缺行会让子智能体
 /// 因「父也不持该能力」而收束不了——所以委派上限两侧都要在册，缺一侧整条链断。
 #[test]
 fn delegated_binding_registers_both_sides() {

@@ -94,7 +94,7 @@ export default defineCase(
         `正常轮 stderr 不得有安全阀文案（尾部：${cli.out.stderr.slice(-300)}）`,
       );
 
-      // ③ 非 CLI 面：会话节点（VDFS `vdfs/stat`，浏览器前端读的就是它）仍是 completed。
+      // ③ 非 CLI 面：智能体节点（VDFS `vdfs.stat`，浏览器前端读的就是它）仍是 completed。
       const root = await cli.actionInvoke('', 'vdfs.root');
       const rootPath = root.body?.data?.path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应有根地址');

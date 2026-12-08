@@ -51,7 +51,7 @@ export const VDFS_ACT_DELETE = 'vdfs.delete'
 export const VDFS_ACT_WATCH = 'vdfs.watch'
 export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 /**
- * **进入地址空间**：列出虚拟根——**不给地址**（route 路径就是裸 `vdfs`）。
+ * **进入地址空间**：列出虚拟根——**不给地址**（route 为空，即体系根）。
  *
  * 根叫什么归后端 vdfs 插件，前端不该知道它：回包里的 `path` 即根地址，
  * 由 `services/adr.ensureAdrRoot` 在启动期取回并登记进锚点
@@ -369,7 +369,7 @@ export const VDFS_ACTION_EXPORT = 'vdfs.export'
 export const VDFS_ACTION_IMPORT = 'vdfs.import'
 /**
  * 已知动作标识：**发言**（后端 `actions::send::ACTION_KEY`）——向会话根发送一条
- * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是会话地址本身。
+ * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是智能体地址本身。
  */
 export const ADR_ACTION_SEND = 'agent.send'
 /**
@@ -409,13 +409,13 @@ export const ADR_ACTION_TRUNCATE = 'agent.truncate'
  * 好让**同一个区段的删除只有一种入口形态**。
  *
  * 前端当前只在**收件箱**（`<根>/agent/<id>/inbox`）上用它取消排队中的消息。
- * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs/delete`）在用户眼里
+ * 会话转写区段上的清空已下线：它与「删除会话」（`vdfs.delete`）在用户眼里
  * 是同一件事的两种做法，留着只会让人在两条重叠的路径之间犹豫。
  */
 export const ADR_ACTION_CLEAR = 'agent.clear'
 /**
  * 已知动作标识：**中止**（后端 `agent.abort`）——停止该节点正在进行的
- * 活动。会话节点（`<挂载目录>/<aid>`）上它表示「中止正在跑的那一轮」。
+ * 活动。智能体节点（`<挂载目录>/<aid>`）上它表示「中止正在跑的那一轮」。
  *
  * 与「截断 / 清空」不同，它不是集合操作，而是**对一个进行中活动的控制**；
  * 也**不**作用于排队中的条目（取消排队 = 删那条队列项）。两者作用在
@@ -471,7 +471,7 @@ export const VDFS_PLUGINS_FIELD = 'plugins'
 export const VDFS_PLUGIN_NAME_FIELD = 'name'
 
 export interface AdrListResponse {
-  /** **本列表自身**的地址——唯一必须保留的地址字段：`vdfs/root` 的调用方无从知道根叫什么 */
+  /** **本列表自身**的地址——唯一必须保留的地址字段：`vdfs.root` 的调用方无从知道根叫什么 */
   path: string
   /** 目录自身节点（纯自述；它的地址就是上面的 `path`） */
   node: AdrNode
@@ -480,7 +480,7 @@ export interface AdrListResponse {
 }
 
 /**
- * 树遍历回执（`vdfs/tree`）——**扁平**条目列表，层级由每条的 `path` 表达。
+ * 树遍历回执（`vdfs.tree`）——**扁平**条目列表，层级由每条的 `path` 表达。
  *
  * 截断三件套（`truncated` / `pending` / `message`）是后端刻意的自证设计：一次遍历
  * 没走完时**点名的目录**要交回调用方，否则消费者只能照名字猜子路径。前端把
@@ -501,7 +501,7 @@ export interface AdrTreeResponse {
 export interface AdrTreeNode {
   item: AdrItem
   children: AdrTreeNode[]
-  /** 目录直接子项是否已加载；缺省视为已加载（兼容 `vdfs/tree` 的预装树）。 */
+  /** 目录直接子项是否已加载；缺省视为已加载（兼容 `vdfs.tree` 的预装树）。 */
   loaded?: boolean
   /** 当前目录是否正在按需读取直接子项。 */
   loading?: boolean
@@ -510,7 +510,7 @@ export interface AdrTreeNode {
 }
 
 /**
- * 把 `vdfs/tree` 的**扁平**条目组装成树（层级由 `path` 表达，不是嵌套载荷）。
+ * 把 `vdfs.tree` 的**扁平**条目组装成树（层级由 `path` 表达，不是嵌套载荷）。
  *
  * `root` 是树的绑定地址（如工作目录根），回执里的条目路径都在它之下。判据只有
  * 一个：`adrParent(node.path)` 指向谁——落在另一个条目上就挂成它的子节点，
@@ -574,11 +574,11 @@ export const VDFS_BUS_RESYNC = 'resync'
  *  | `ChatNode`（含 `delta`） | 消息域（`Transcript::apply`） | **按字段落地，零回读**：`delta` 追加 / `content` 替换 / `status = removed` 移除 |
  *  | `ChatNode`（全量） | 同上（首帧发合并后的全量副本） | **零回读**就地替换该消息 |
  *  | `ChatNode`（只有状态） | 同上（`llm_state_frame` 剥掉了正文） | 本地已有 ⇒ 零回读迁移状态；身份未知 ⇒ 回读补基线 |
- *  | `AdrNode` | 会话运行态（`emit_agent_state`） | 就地收敛节点状态，零回读 |
+ *  | `AdrNode` | 智能体运行态（`emit_agent_state`） | 就地收敛节点状态，零回读 |
  *  | 缺失 | 全部资源信号（`vdfs_notify_change`） | 回读 / 重拉（幂等）；对资源删除，回读 `NotFound` 即删除 |
  *
  *  **path 的含义**：**恒为被变更节点自身的地址**。会话是**容器**，其下是若干**并列的
- *  集合**（消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
+ *  集合**（消息 / 子智能体 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
  *  集合项的地址形状统一为 `<aid>/<集合段>/<项 id>`——消息的落点是 `<aid>/message/<mid>`
  *  这个节点，**身份就是地址末段**（与 `data.id` 是同一个事实，以地址为准）。
  *  无载荷变更的 `path` 同样是节点自身地址。
@@ -610,7 +610,7 @@ export interface AdrChange {
  * 落地，不从帧的来路推断它是什么。
  *
  * 为什么值得单独成一个判据：视图是后端在**变更那一刻**从权威源构造的幂等副本
- * （与 `list` / `stat` 同一构造点），消费端据它**零回读**收敛。会话运行态尤其
+ * （与 `list` / `stat` 同一构造点），消费端据它**零回读**收敛。智能体运行态尤其
  * 只能这么读——`working` 是执行侧的进程局部量、不落事实，回读 `list` / `stat`
  * 只会读到「空闲」（见 DE-105 §3.3）。
  */
@@ -711,12 +711,9 @@ export function isAdrDir(node: { access?: string } | null | undefined): boolean 
  * 是否**系统资源地址**（根锚点打头）。
  *
  * 地址空间只有两个半边：根之下是各 provider 挂载的虚拟资源，其余是工作目录里的
- * 物理文件。这个划分**曾经是能力差异的来源**——物理半边由文件系统 provider 承载
- * `move`（改名），虚拟半边一律没有，于是「重命名」入口只对物理地址给出。
- *
- * 那个差异随 `vdfs/move` 整条下线消失了（移动不是核心原语：跨子树时它是
- * copy+delete，见后端 `AdrRequest` 的「没有 `Move`」一节）。本函数因此**不再
- * 参与任何能力判定**，只作为「这个地址是不是系统资源」的判据保留。
+ * 物理文件。移动不是核心原语（跨子树时它是 copy+delete，见后端 `AdrRequest` 的
+ * 「没有 `Move`」一节），两半不因此产生能力差异。本函数**不参与能力判定**，只作为
+ * 「这个地址是不是系统资源」的判据保留。
  */
 export function isAdrSystemAddr(path: string): boolean {
   // 根可以是路径段或方案前缀（`<scheme>://`）：判据统一在 `isUnderAdrRoot`。
@@ -757,7 +754,7 @@ export function isAdrUnder(path: string | null | undefined, dir: string): boolea
 //
 // 会话在 VDFS 上是「叶子 + 内部集合」：叶子地址由节点 `path` / 写入回执 `adr`
 // 给出，集合段名（转写 / 收件箱）由 provider 决定、按 `kind` 认出来
-// （`services/adrScheme`）。前端**不拼接、不解析**会话内部地址——一律原样
+// （`services/adrScheme`）。前端**不拼接、不解析**智能体内部地址——一律原样
 // 使用完整地址。
 
 /** 转写列表的场景类型（后端 `VDFS_KIND_MESSAGES`）。
@@ -771,12 +768,12 @@ export const VDFS_KIND_MESSAGES = 'messages'
  * 收件箱的场景类型（后端 `VDFS_KIND_INBOX`）。
  *
  * 与 [`VDFS_KIND_MESSAGES`] 同款：段名是展示名（随后端文案可变），`kind`
- * 才是对外承诺的标识。前端按它把收件箱从会话内部的若干并列集合里认出来。
+ * 才是对外承诺的标识。前端按它把收件箱从智能体内部的若干并列集合里认出来。
  */
 export const VDFS_KIND_INBOX = 'inbox'
 
 /**
- * 会话地址方案（**运行期数据**）。
+ * 智能体地址方案（**运行期数据**）。
  *
  * - `mountDir`    挂载目录地址（如 `<根>/agent`、`agent/<id>/agent`）
  * - `messagesSeg` 转写列表的段名（展示名，随后端下发）
@@ -794,9 +791,9 @@ export interface AdrAgentScheme {
   inboxSeg: string
 }
 
-// ==================== 会话运行态（会话节点的场景属性） ====================
+// ==================== 智能体运行态（智能体节点的场景属性） ====================
 //
-// 会话「忙不忙 / 上一轮怎么结束的」是**会话节点的属性**，不是事件：
+// 会话「忙不忙 / 上一轮怎么结束的」是**智能体节点的属性**，不是事件：
 //
 //   status             = 'working' | 'active' | 'failed'
 //   attributes.outcome = 'completed' | 'aborted' | 'failed'   （上一轮的结局）
@@ -825,7 +822,7 @@ export type AgentOutcome = 'completed' | 'aborted' | 'failed'
  */
 export type CompletionKind = AgentOutcome
 
-/** 会话运行态（会话节点的三个取值 + 三个场景属性） */
+/** 智能体运行态（智能体节点的三个取值 + 三个场景属性） */
 export interface AgentRuntime {
   /** 节点状态：`working` / `active` / `failed` */
   status: string
@@ -836,7 +833,7 @@ export interface AgentRuntime {
 }
 
 /**
- * 从节点视图读出会话运行态（纯函数：缺字段即缺省，**不做推断**）。
+ * 从节点视图读出智能体运行态（纯函数：缺字段即缺省，**不做推断**）。
  *
  * `error` 取节点自述的 `attributes.error`——它覆盖「状态发生在任何消息节点
  * 创建之前」这一类（能力收集失败 / provider 解析失败 / transport 级失败），

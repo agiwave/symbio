@@ -36,7 +36,7 @@ import './_selfrun.mjs';
 // `/api/v1/invoke`）发一条恢复请求。
 //
 // 入口形状：恢复走**节点动作**——
-// `vdfs/action(<aid>/message/<target_id>, "answer", { answer })`。好处是不动
+// `agent.answer(<aid>/message/<target_id>, { answer })`。好处是不动
 // 生产代码，且验的正是**前端恢复走的同一条路**（`vdfs_provider` 的 resume 臂 →
 // `start_turn` 直连）；落点是目标消息自身（恢复就该「落在当时那条消息上」，
 // 入队会让它排到新消息之后，候选早被改写）。
@@ -141,7 +141,7 @@ export default defineCase(
       });
       assertEq(first.code, 0, `第一轮 CLI 退出码（stderr: ${first.stderr.slice(0, 600)}）`);
 
-      // 读回 CLI：转写与恢复入口都经它（`vdfs/read` / `vdfs/action`，与前端同构）。
+      // 读回 CLI：转写与恢复入口都经它（`vdfs.read` / 节点动作，与前端同构）。
       const api = startLongLivedCli({
         homedir: hd.homedir,
         workdir: hd.workdir,

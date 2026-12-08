@@ -152,7 +152,7 @@ export default defineCase(
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
-    /** 等该会话的消息数达到 n（读出口判据：`vdfs/read` 会话叶子，与前端同一条路） */
+    /** 等该会话的消息数达到 n（读出口判据：`vdfs.read` 智能体叶子，与前端同一条路） */
     const waitMessages = (c, aid, n, what) =>
       waitFor(async () => ((await readAgentMessages(c, aid)) ?? []).length >= n, {
         what,

@@ -52,7 +52,7 @@ board.columns: [impl]
 
 - 文件名 = `NNN-主题.md`，**编号即身份**（稳定）；改名或改号会打断锚点与链接，故本规则用于新文档，既有编号不重排。
 - `00x`：系统级基础契约与机制（跨模块）。
-- `01x`–`02x`：系统级专题（Agent 目录、会话输入、HTTP、义务环、模块架构、前端等）。
+- `01x`–`02x`：系统级专题（Agent 目录、智能体输入、HTTP、义务环、模块架构、前端等）。
 - `03x`：能力阶梯——`030` 总览 + `031`–`043` 十三阶，与 `verify/scenario_ladder.rs` 同源。
 - `09x`：退场与历史——已退场文档保留原号（如 `014`），正文随退场删除，只留仍约束现行代码的规则与出处。
 - `1xx`：组件级设计，就近放在该组件目录内（如 `crates/symbio-plugin-agent/src/docs/101-…`）。
@@ -77,7 +77,7 @@ board.columns: [impl]
 | [系统地图](004-系统地图.md "DE-004-系统地图") | 运行期拓扑一图看完 |
 | [模块架构](018-模块架构.md "DE-018-模块架构") | 代码包怎么拆、依赖方向与模块不变量 |
 
-### 三、机制——协议、地址、插件、资源访问、会话输入、义务环
+### 三、机制——协议、地址、插件、资源访问、智能体输入、义务环
 
 | 文档 | 回答什么 |
 |---|---|
@@ -246,7 +246,7 @@ board.columns: [impl]
 | [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Agent / Loop 插件模块分工 | 与代码一致 |
 | [`DE-105-node-state-streaming`](../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |
 | [`DE-106-perf`](../../crates/symbio-plugin-agent/src/docs/106-perf.md) | 会话 / 转写的前端性能设计 | 与代码一致 |
-| [`DE-107-agent-options`](../../crates/symbio-plugin-agent/src/docs/107-agent-options.md) | 会话选项 = 会话配置表单 | 与代码一致 |
+| [`DE-107-agent-options`](../../crates/symbio-plugin-agent/src/docs/107-agent-options.md) | 智能体选项 = 会话配置表单 | 与代码一致 |
 | [`DE-108-turn-tool-mechanisms`](../../crates/symbio-plugin-agent/src/docs/108-turn-tool-mechanisms.md) | 工具失败回传与 Turn 终态机制 | 与代码一致 |
 | [`DE-109-vdfs-agent-messages`](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md) | 会话消息的 VDFS 化 —— 转写即列表，流式即追加 | 与代码一致 |
 | [`DE-110-FRONTEND`](../../packages/ui/docs/110-FRONTEND.md) | 前端架构 | 与代码一致 |

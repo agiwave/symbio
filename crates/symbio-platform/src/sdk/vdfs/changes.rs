@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 ///
 /// 广播源是整棵子树共用的（[`vdfs_notify_change`] 不按路径分流），而投递的终点是**一个
 /// 全局广播出口**（`crates/symbio-plugin-vdfs/src/actions.rs::event_bus_sink` → `EventBus::try_publish`
-/// 推给全部前端连接）。因此两条**重叠**的订阅（会话清单订 `<根>/agent`、转写订
+/// 推给全部前端连接）。因此两条**重叠**的订阅（智能体清单订 `<根>/agent`、转写订
 /// `<根>/agent/<id>/message`）若各投一次，同一条变更就会在总线上出现两次——
 /// 前端把它当两条变更各落地一次，流式正文当场叠字。
 ///

@@ -7,7 +7,7 @@ fn ready_channel() -> watch::Sender<bool> {
     watch::channel(true).0
 }
 
-/// 测试数据：会话地址（声明根 + agent 挂载段 + 名）。
+/// 测试数据：智能体地址（声明根 + agent 挂载段 + 名）。
 fn agent_addr_of(name: &str) -> String {
     let root = declared_addr_root().expect("declared root");
     symbio_plugin_api::join_addr(root, &format!("agent/{name}"))
@@ -47,7 +47,7 @@ fn message(route: &str) -> PluginMessageWire {
     }
 }
 
-/// 子会话启动用的写消息：地址即 route，动作标识在 metadata 上。
+/// 子智能体启动用的写消息：地址即 route，动作标识在 metadata 上。
 fn write_message(addr: &str) -> PluginMessageWire {
     PluginMessageWire {
         metadata: json!({
@@ -226,7 +226,7 @@ async fn subagent_rejects_control_routes_before_spawning() {
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
 
-    // 空 route = 体系根，没有资源地址：子会话启动必须先有一条会话地址。
+    // 空 route = 体系根，没有资源地址：子智能体启动必须先有一条智能体地址。
     let error = start_subagent(
         &supervisor.inner,
         &parent,
@@ -287,7 +287,7 @@ fn routing_requires_a_declared_session_address_domain() {
     )
     .expect("supervisor");
 
-    // 挂载点之外的形似地址（`other/agent/...`、`xagent/...`）不是会话地址：控制面。
+    // 挂载点之外的形似地址（`other/agent/...`、`xagent/...`）不是智能体地址：控制面。
     let root = declared_addr_root().expect("declared root");
     for path in ["other/agent/child/inbox", "xagent/child/inbox"] {
         let request = message(&symbio_plugin_api::join_addr(root, path));
@@ -418,7 +418,7 @@ fn agent_reads_never_route_to_worker() {
     )
     .expect("supervisor");
 
-    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的
+    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
     // 动作：资源路由 + action 标识，与 vdfs 读投影同口径留控制面。
     write_agent(&temp.path().join("agent/child"), "child", None);
     for action in [
@@ -457,7 +457,7 @@ fn nested_agent_addresses_route_to_the_leaf_worker() {
     )
     .expect("supervisor");
 
-    // 子会话目录嵌在父会话的 agents/ 下；目标地址取**最深命中**的目录。
+    // 子智能体目录嵌在父会话的 agents/ 下；目标地址取**最深命中**的目录。
     let nested = message(&symbio_plugin_api::join_addr(
         &agent_addr_of("child"),
         "inbox/item",
@@ -505,7 +505,7 @@ fn delete_guard_accepts_the_address_as_route() {
     // 用户看到「会话尚未分配 worker epoch」但数据已经没了。
     let targeted = message_target_addr(&addr).expect("resource address");
     assert!(agent_addr_in_root(&agent_root, &targeted));
-    // 会话的子路径不是删除目标（只认会话节点地址本身）。
+    // 会话的子路径不是删除目标（只认智能体节点地址本身）。
     let child_path = symbio_plugin_api::join_addr(&addr, "messages");
     assert!(!agent_addr_in_root(&agent_root, &child_path));
 }

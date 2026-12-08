@@ -131,7 +131,7 @@ impl ChatSendTool {
             }));
         }
         // 发送者只能来自本轮上下文：模型参数里没有 principal_adr。这里用聊天成员
-        // （完整会话地址），不是授权 persona，也不是幂等 holder。
+        // （完整智能体地址），不是授权 persona，也不是幂等 holder。
         let principal_adr = ctx.get(super::round::CHAT_MEMBER_ADR).unwrap_or_default();
         let principal_adr = principal_adr.trim().to_string();
         if principal_adr.is_empty() {

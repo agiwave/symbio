@@ -119,12 +119,11 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 `vdfs.export`。另有实现方自持的动作直接使用自己的 `ACTION_KEY`（如 `agent.stats`、
 `sandbox.grant`），落点仍是地址，不需要 VDFS 转译。
 
-**通用 `vdfs.action` 信封已退役**：没有 `{action, payload}` 二次信封，也没有
-`vdfs_action::Request/Response`。动作回包统一为 `action::Outcome { ok, message,
-data? }`；动作名是请求标识，不在回包中回显。
+动作没有通用二次信封：动作名是请求标识，载荷直接进对应动作契约桶；回包统一为
+`action::Outcome { ok, message, data? }`，不在回包中回显动作名。
 
-所有动作都是对统一文件系统的一次调用。裸 `vdfs` 上的 `vdfs.root`（与 `vdfs.list`
-同形）就是虚拟根清单；不存在独立挂载端点。**不提供 Move**：跨子树移动由外层
+所有动作都是对统一文件系统的一次调用。空 route（体系根）上的 `vdfs.root`（与
+`vdfs.list` 同形）就是虚拟根清单；不存在独立挂载端点。**不提供 Move**：跨子树移动由外层
 `copy + delete` 组合表达。
 
 ## 7. 插件配置
@@ -191,7 +190,7 @@ VdfsChange { path, data? }
 - 不把线路类型或宿主类型上浮动作契约；
 - 不让 owner 插件知道或假设挂载位置；
 - 不让门面或动作实现持有子目录拓扑（唯一持有者是容器）；
-- 不在虚拟地址前面加任何入口段（没有 `vdfs/<地址>` 这种形态）；
+- 调用时直接使用完整虚拟地址，不在前面添加任何入口段；
 - 不按 `kind` 判断能力，只按 `access`；
 - 不在没有生产者时增加变更词汇；
 - 不用无触发轮询替代变更机制。

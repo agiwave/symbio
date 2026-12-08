@@ -7,7 +7,7 @@ use serde_json::json;
 // 单测部署的根声明：`is_address_route` 判的就是它（生产由 vdfs 插件静态声明）。
 symbio_plugin_api::inventory::submit! { symbio_plugin_api::AddrRootDecl("@vfs") }
 
-/// 测试数据：路径根形态（`@vfs`，未链接 VDFS 的单测部署）下的会话地址声明。
+/// 测试数据：路径根形态（`@vfs`，未链接 VDFS 的单测部署）下的智能体地址声明。
 /// 生产部署的根是方案形态（`VAP_ADDR_ROOT = VAP_SCHEME`），声明值与 route 地址
 /// 同形态，比对逻辑同一条。
 fn declared_agent(name: &str) -> String {
@@ -166,7 +166,7 @@ fn model_message(path: &str, action: &str, payload: Value) -> PluginMessageWire 
 
 fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWire, String> {
     let mut message = model_message(path, action, payload);
-    // 外部 Model 调用**必须**声明会话地址：收窄后的策略没有「挂载点全域」这个默认域。
+    // 外部 Model 调用**必须**声明智能体地址：收窄后的策略没有「挂载点全域」这个默认域。
     message.metadata[AGENT_ADR_FIELD] = json!(declared_agent("s1"));
     authorize_model_message_at(&mut message, Some("@vfs"))?;
     Ok(message)

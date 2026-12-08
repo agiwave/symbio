@@ -886,7 +886,7 @@ fn the_trivial_agent_may_write_the_task_table() {
 ///
 /// 工人与对等体只持 `produce.artifact`（交付物是产物格），市场只持 `assign.work`
 /// （派活 ≠ 立活），守门者与抢占判定者只持 `judge.intent`。今天没有生产路径让这些
-/// 主体调任务表——此判据防的是**未来**：角色行落地后，一个绑 `worker` 的子会话被
+/// 主体调任务表——此判据防的是**未来**：角色行落地后，一个绑 `worker` 的子智能体被
 /// 诚实拒止，而不是静默以主智能体资格写下去。
 #[test]
 fn producer_only_principals_are_refused_the_task_table() {

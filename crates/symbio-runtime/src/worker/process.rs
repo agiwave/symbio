@@ -53,7 +53,7 @@ struct WorkerRuntime {
     worker: WorkerId,
     launcher: Arc<StdioLauncher>,
     homedir: PathBuf,
-    /// 本进程服务的会话地址（agent.json `agent_adr` 格读出，全程原样用）。
+    /// 本进程服务的智能体地址（agent.json `agent_adr` 格读出，全程原样用）。
     agent_addr: String,
 }
 
@@ -174,7 +174,7 @@ impl WorkerRuntime {
 
 #[derive(serde::Deserialize)]
 struct SubagentRequest {
-    /// 子会话**地址**（agent 插件经自己的 identity 拼装，宿主零转化）。
+    /// 子智能体**地址**（agent 插件经自己的 identity 拼装，宿主零转化）。
     child_agent_adr: String,
     message: PluginMessageWire,
 }

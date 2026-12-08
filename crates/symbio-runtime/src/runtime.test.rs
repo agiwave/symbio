@@ -113,7 +113,7 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     );
     assert!(calls.lock().unwrap().is_empty());
 
-    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的
+    // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成智能体地址上的
     // 动作（`<agent_adr>` + action）。它们是资源路由，dispatcher 继续处理，
     // 读侧可见性由 agent owner 的读侧闸裁决——不再由 dispatcher 按路径拦截。
     for action in ["agent.stats", "agent.changes"] {

@@ -21,7 +21,7 @@ use symbio_plugin_api::PluginSimpleRequest;
 /// 动作，并把收到的请求记下来。
 ///
 /// 它模拟的正是 `CompositeVdfs` 根上的契约（见 `composite/vdfs.rs`）：
-/// `vdfs.action(plugins)` 给注册表、`vdfs.action(enable|disable)` 作用在载荷里的
+/// `plugin.list` 给注册表、`plugin.enable` / `plugin.disable` 作用在载荷里的
 /// 插件名上、根上的 `vdfs.write` 是安装、`vdfs.delete(<插件名>)` 是卸载。
 struct FakeRegistry {
     entries: Vec<PluginEntry>,

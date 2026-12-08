@@ -11,7 +11,7 @@
 //!
 //! 装配层按**部署根**（`Home` / 子智能体的容器树 / 测试装配）构造实例：
 //! [`DriveBinding::bind`] 收根插件、交还该根的唯一实例。事实源在打开那一刻
-//! 就把这份句柄连同会话身份、工作目录一起绑在自己身上，[`DriveTarget`] 直接
+//! 就把这份句柄连同智能体身份、工作目录一起绑在自己身上，[`DriveTarget`] 直接
 //! 带着事实源句柄交回实现——写口**不再**用「进程级入口 + 按智能体 id 反查事实源」，
 //! 子空间会话因此不会落到主根的 store 上。
 //!
@@ -46,7 +46,7 @@ pub const EVENT_DRIVER_STALLED: &str = "driver.stalled";
 /// 事实源句柄由写口在打开时留下，踢的时候原样交回——实现不再按地址
 /// 去开面反查，子空间会话的事实源不会被解析成主根的 store。
 pub struct DriveTarget {
-    /// 本会话身份（驱动上下文里的 `AGENT_KEY` 地址段）。
+    /// 本智能体身份（驱动上下文里的 `AGENT_KEY` 地址段）。
     pub agent_adr: String,
     /// 会话 metadata 的工作目录：`append` 不携带运行选项，由写口在打开时取来。
     pub workdir: Option<String>,

@@ -1,5 +1,5 @@
 /**
- * adrScheme —— 会话地址方案的**运行期解析**
+ * adrScheme —— 智能体地址方案的**运行期解析**
  *
  * 这三项以前是前端写死的常量（`VDFS_AGENT_DIR` / `VDFS_SEG_MESSAGES`），
  * 现在改成按数据认出来。本单测锁住「按什么认」：
@@ -10,7 +10,7 @@
  * 之所以值得测：「认错」不报错，只会静默地把转写 / 发言写到错的地址上——
  * 那是灾难级且难查的失败。
  *
- * 另有一组锁**按挂载目录缓存**：会话挂载不止一份（根空间 / 各子智能体空间各
+ * 另有一组锁**按挂载目录缓存**：智能体挂载不止一份（根空间 / 各子智能体空间各
  * 一棵完整子树），「住在哪个空间」是地址的一部分，缓存成一份全局的就会把
  * 子空间的会话算到根空间头上。
  */
@@ -56,7 +56,7 @@ function node(over: Partial<AdrNode> & { name: string }): AdrNode {
   }
 }
 
-/** 根清单：会话挂载点靠 `new_type` 自述「可新建 agent」 */
+/** 根清单：智能体挂载点靠 `new_type` 自述「可新建 agent」 */
 function rootListing() {
   return [
     node({ name: 'model', new_type: { ext: 'model', title: '模型' } }),
@@ -64,12 +64,12 @@ function rootListing() {
   ]
 }
 
-/** 会话清单：一个会话叶子 */
+/** 智能体清单：一个智能体叶子 */
 function agentListing() {
   return [node({ name: 's1', kind: 'agent', ext: VDFS_EXT_AGENT })]
 }
 
-/** 会话内部：两个集合段都靠 `kind` 认，与 `subagent` / `workdir` 并列 */
+/** 智能体内部：两个集合段都靠 `kind` 认，与 `subagent` / `workdir` 并列 */
 function agentChildren() {
   return [
     node({ name: 'message', kind: VDFS_KIND_MESSAGES }),
@@ -211,7 +211,7 @@ describe('按挂载目录缓存：子智能体空间是另一份方案', () => {
 
   it('传挂载目录 = 解析那个空间那份；与默认那份互不覆盖', async () => {
     const SUB = '@vfs/subagent/reviewer/agent'
-    // 子空间的会话内部：段名与根空间**可以不同**（都是展示名）
+    // 子空间的智能体内部：段名与根空间**可以不同**（都是展示名）
     vdfs.listAdr
       .mockResolvedValueOnce({
         path: SUB,
@@ -286,7 +286,7 @@ describe('地址拼接：后端两种口径都不能拼重', () => {
       messagesSeg: 'message',
       inboxSeg: 'inbox',
     })
-    // 列会话内部用的是会话自己的全路径，不是把它再挂到挂载目录下
+    // 列智能体内部用的是会话自己的全路径，不是把它再挂到挂载目录下
     expect(vdfs.listAdr.mock.calls[2][1]).toBe('@vfs/agent/s1')
   })
 })
@@ -322,13 +322,13 @@ describe('adrAgentScheme：同步读（事件回调用）', () => {
 })
 
 /**
- * `isAgentMountDir` —— 判断「这个地址是不是会话挂载目录」。
+ * `isAgentMountDir` —— 判断「这个地址是不是智能体挂载目录」。
  *
- * 它存在的理由是一类**地址形态混淆**：会话节点自己的 `ext` 也是 `agent`
+ * 它存在的理由是一类**地址形态混淆**：智能体节点自己的 `ext` 也是 `agent`
  * （所以都归会话渲染器），但只有挂载目录的 `new_type.ext` 是 `agent`。
  * 把这个判据写错，前端就会拿 `<挂载目录>/<id>`（甚至 `<id>/subagent`）当空间，
  * 后续每次寻址都按 `<那个地址>/<id>/…` 拼，得到一串
- * 「会话内部不存在该路径」「没有 kind=messages 的子节点」。
+ * 「智能体内部不存在该路径」「没有 kind=messages 的子节点」。
  */
 describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子', () => {
   beforeEach(() => {
@@ -347,11 +347,11 @@ describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子'
   })
 
   it('会话节点（ext = agent 但不是目录）与子会话清单都不是挂载目录', async () => {
-    // 会话叶子：ext 撞了，但没有 new_type（new_type 是「这里能新建什么」的声明）
+    // 智能体叶子：ext 撞了，但没有 new_type（new_type 是「这里能新建什么」的声明）
     vdfs.statAdr.mockResolvedValueOnce(node({ name: 's1', kind: 'agent', ext: VDFS_EXT_AGENT }))
     await expect(isAgentMountDir('@vfs/agent')).resolves.toBe(false)
 
-    // 子会话清单：kind 自成一类，同样没有 new_type
+    // 子智能体清单：kind 自成一类，同样没有 new_type
     vdfs.statAdr.mockResolvedValueOnce(node({ name: 'subagent', kind: 'subagent' }))
     await expect(isAgentMountDir('@vfs/agent/s1/subagent')).resolves.toBe(false)
   })
@@ -373,10 +373,10 @@ describe('isAgentMountDir：按父目录自述分辨挂载目录与会话叶子'
 /**
  * `agentSpaceOf` —— 一个会话条目**属于哪个空间**。
  *
- * 这是「子会话打不开」的修复点：子会话的地址是
+ * 这是「子智能体打不开」的修复点：子智能体的地址是
  * `<挂载目录>/<父会话>/subagent/<子>`，比普通会话多嵌两段。若拿父目录当空间
  * （`parseAdrAgentAddr` 的机械切分就是这样），后续每一次寻址都按一个不存在的
- * 空间拼，得到「会话内部不存在该路径」「没有 kind=messages 的子节点」。
+ * 空间拼，得到「智能体内部不存在该路径」「没有 kind=messages 的子节点」。
  *
  * 判据必须只靠**节点自述**（`new_type` 只有挂载目录才有）——前端不认识
  * `subagent` 这个段名，也不该认识。
@@ -399,7 +399,7 @@ describe('agentSpaceOf：从条目向上认它所属的会话空间', () => {
   })
 
   it('子会话：越过 `subagent` 与父会话两层，落到挂载目录', async () => {
-    // 第一跳：子会话清单目录（没有 new_type ⇒ 不是空间）
+    // 第一跳：子智能体清单目录（没有 new_type ⇒ 不是空间）
     vdfs.statAdr.mockResolvedValueOnce(node({ name: 'subagent', kind: 'subagent' }))
     // 第二跳：父会话（ext = agent 但**没有** new_type，仍不是空间）
     vdfs.statAdr.mockResolvedValueOnce(

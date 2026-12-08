@@ -1,7 +1,7 @@
 //! 会话的**磁盘布局**：目录寻址 + 两种落盘形状 + 同步读件（实现段之三）。
 //!
 //! 分在这里的判据是「这一段错了谁会红」：本文件出错，红的是**目录与文件本身**——
-//! 会话读不出来、整份写坏（并发交错）、清单少一项、子会话寻不到址。
+//! 会话读不出来、整份写坏（并发交错）、清单少一项、子智能体寻不到址。
 //! 全是自由函数、不需要 `&self`：「哪一段依赖实例状态」因此在名字上一眼可辨
 //! （`AgentStore::agent_dir` 需要，`dir_for` 不需要）。
 //!
@@ -28,21 +28,21 @@
 //! `messages` 字段；投影缺失时用内联消息**就地补算**（[`AgentMetaFile::into_summary`]）
 //! ——缺了这条兜底，清单会静默退化成显示 id。
 //!
-//! ## 子会话嵌套存储（机制约定，见 ../../../../../docs/003-design/009-VDFS规范.md）
+//! ## 子智能体嵌套存储（机制约定，见 ../../../../../docs/003-design/009-VDFS规范.md）
 //!
-//! 会话可派生子会话：子会话不是顶层平级条目，而是存放在父会话目录内的
+//! 会话可派生子智能体：子智能体不是顶层平级条目，而是存放在父会话目录内的
 //! `agents/` 子目录——`<根>/<safe(父)>/agents/<safe(子)>/`。
 //!
 //! 归属声明与路由规则（调用方无感知）：
-//! - **归属声明**：`metadata.parent_agent_adr`（父会话地址）。save 时据此
+//! - **归属声明**：`metadata.parent_agent_adr`（父智能体地址）。save 时据此
 //!   路由到嵌套目录（无该元数据 = 顶层会话）；
 //! - **load / delete / agent_dir**：先查顶层，未命中则扫描各会话目录的
-//!   `agents/<id>/`（子会话可凭自身 id 直接寻址）；
-//! - **list_agents_window**：只列顶层（子会话不出现在顶层清单）；
-//!   子会话清单走 [`AgentStore::list_sub_agents`]；
-//! - **级联删除**：删除父会话 = `remove_dir_all(父目录)`，子会话随之删除。
+//!   `agents/<id>/`（子智能体可凭自身 id 直接寻址）；
+//! - **list_agents_window**：只列顶层（子智能体不出现在顶层清单）；
+//!   子智能体清单走 [`AgentStore::list_sub_agents`]；
+//! - **级联删除**：删除父会话 = `remove_dir_all(父目录)`，子智能体随之删除。
 //!
-//! 子会话 id 由系统生成，与顶层 id 同一格式约束。
+//! 子智能体 id 由系统生成，与顶层 id 同一格式约束。
 
 use super::*;
 use crate::declarations::{CHAT_VOCAB, MESSAGE_VOCAB};
@@ -60,7 +60,7 @@ pub(super) fn file_for(base: &Path, agent_id: &str) -> PathBuf {
     dir_for(base, agent_id).join(AGENT_FILE)
 }
 
-/// 子会话目录：`<base>/<safe(父)>/agents/<safe(子)>/`
+/// 子智能体目录：`<base>/<safe(父)>/agents/<safe(子)>/`
 pub(super) fn sub_dir_for(base: &Path, parent_id: &str, agent_id: &str) -> PathBuf {
     let parent = find_nested_dir(base, parent_id).unwrap_or_else(|| dir_for(base, parent_id));
     parent.join(SUB_AGENTS_DIR).join(paths::safe_id(agent_id))
@@ -101,7 +101,7 @@ pub(super) struct AgentMetaFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     messages: Option<Vec<ChatNode>>,
     /// 会话**地址**（`<方案>://agent/<名>`）：部署域（worker / supervisor）经它把
-    /// 目录定位与会话身份对上——架构层不解析地址，这里由本插件写一次、部署侧只读。
+    /// 目录定位与智能体身份对上——架构层不解析地址，这里由本插件写一次、部署侧只读。
     /// 存量文件没有 ⇒ 读侧补写（`read_agent_dir` 的就地迁移）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_adr: Option<String>,
@@ -411,7 +411,7 @@ pub(super) fn read_agent_dir(dir: &Path) -> Option<Agent> {
     Some(meta.into_agent(messages))
 }
 
-/// 嵌套查找：在任意深度父目录的 `agents/<safe_id>/` 中定位子会话。
+/// 嵌套查找：在任意深度父目录的 `agents/<safe_id>/` 中定位子智能体。
 /// 返回前核对元数据身份，避免安全段名碰撞把另一个会话当成目标。
 pub(super) fn find_nested_dir(base: &Path, agent_id: &str) -> Option<PathBuf> {
     fn walk(dir: &Path, agent_id: &str) -> Option<PathBuf> {
@@ -459,7 +459,7 @@ pub(super) fn agent_dirs_under(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// 递归收集所有会话目录（含嵌套子会话；迁移用——子会话也可能还是旧布局）
+/// 递归收集所有会话目录（含嵌套子智能体；迁移用——子智能体也可能还是旧布局）
 pub(super) fn agent_dirs_deep(base: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for child in agent_dirs_under(dir) {

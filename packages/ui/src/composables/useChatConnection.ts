@@ -57,7 +57,7 @@ export interface ResumePayload {
   reason?: string
   /** answer（ask_user）时的答案对象 */
   answer?: unknown
-  /** 恢复动作的完整目标地址；原样请求，不解析、反查或重拼。缺省用当前会话地址。 */
+  /** 恢复动作的完整目标地址；原样请求，不解析、反查或重拼。缺省用当前智能体地址。 */
   targetAgentAdr?: string
 }
 
@@ -71,9 +71,9 @@ export interface UseChatConnectionReturn {
   isConnected: ComputedRef<boolean>
   messageTree: ComputedRef<ChatNode[]>
   /** 发送一条消息。会话参数（智能体 / 模型 / 模式 / 风险等级）由后端按
-   *  `agent.metadata` 解析——选择动作统一经会话选项栏落库，故此处不透传。
+   *  `agent.metadata` 解析——选择动作统一经智能体选项栏落库，故此处不透传。
    *
-   * ⚠️ 它是**入队**：实现是向会话地址发一次 `agent.send` 动作，
+   * ⚠️ 它是**入队**：实现是向智能体地址发一次 `agent.send` 动作，
    *  由那个空间自己在空闲时取出才落库。因此调用返回 ≠ 消息已进流——它出现在
    *  消息列表里，是后端消费后发权威帧那一刻（前端不做乐观回显，见 `send` 实现）。
    *  等待期间的反馈是 working 状态（空白流 + working ⇒ 补一条等待骨架）。 */
@@ -96,7 +96,7 @@ export interface UseChatConnectionReturn {
 
 /**
  * 「切换分支」注入键 —— 分支切换器在 `NodeShell`（所有渲染器共用的外壳），
- * 而动作的落点住在 composable 闭包里（会话地址与 store 都在那儿）。
+ * 而动作的落点住在 composable 闭包里（智能体地址与 store 都在那儿）。
  *
  * 与 `RESUME_KEY` 同一条理由用注入而不用逐层 props：控件在树的任意深度，
  * 透传要把一个回调穿过若干与本控件无关的容器。
@@ -109,7 +109,7 @@ export const SWITCH_BRANCH_KEY: InjectionKey<(mid: string, to: string) => void> 
  * 不经 props 逐层透传：折叠开关在 `NodeShell`（所有渲染器共用的外壳），
  * 而「释放 / 重取」只有骨架渲染器需要，两者的相遇点在组件树深层。
  *
- * 三个方法都以 `mid` 为键、**不持会话地址**：会话地址由 composable 闭包持有
+ * 三个方法都以 `mid` 为键、**不持智能体地址**：智能体地址由 composable 闭包持有
  * （`options.agentAdr`）——组件树里再传一份就会出现「两个来源」
  * （与 `RESUME_KEY` 的 `targetAgentAdr` 只用于跨会话路由同一条理由）。
  */
@@ -139,7 +139,7 @@ export const SKELETON_LAZY_KEY: InjectionKey<SkeletonLazySurface> = Symbol('chat
  *
  * 「本会话」由提供方闭包持有（与 `SkeletonLazySurface` 不持会话 id 同一条理由）：
  * 渲染器在消息树的任意深度，再传一份会话 id 就出现「两个来源」，而其中一个会是
- * 子会话 id——那正好是「抬错了会话」的成因。
+ * 子智能体 id——那正好是「抬错了会话」的成因。
  *
  * ## 为什么叫「放行」而不是「设阈值」
  *
@@ -220,7 +220,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
 
   // ==================== 动作落点 ====================
   //
-  // 会话的输入全部表达为「对会话地址的一次动作」：
+  // 会话的输入全部表达为「对智能体地址的一次动作」：
   //
   //   send(msg)   → action(<A>, "agent.send")     入队，空间空闲时自己消费
   //   abort()     → action(<A>, "agent.abort")    中止正在跑的那一轮
@@ -461,7 +461,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   })
 
   /**
-   * 发言 = 向会话地址发一次 `agent.send` 动作。
+   * 发言 = 向智能体地址发一次 `agent.send` 动作。
    *
    * 返回**是否真的入队成功**：调用方（输入区）据此决定要不要恢复草稿——
    * 失败时此前已经把输入框清空了，用户看到的只有一条错误提示，想重发还得
@@ -483,7 +483,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     //
     // 立即置为 working（让 UI 立即反映 send 已经发出）；
     // 同时清空会话级错误：新一轮交互开始，上一次失败不再"最新"。
-    // 这是**乐观置位**，随后会被后端会话节点的权威状态覆盖（零回读）。
+    // 这是**乐观置位**，随后会被后端智能体节点的权威状态覆盖（零回读）。
     store.putStatus(agentAdr, { status: VDFS_STATUS_WORKING, activity: '处理中…', outcome: undefined })
     store.setAgentError(agentAdr, null)
     store.setAgentStatus(agentAdr, VDFS_STATUS_WORKING)
@@ -498,7 +498,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     }
 
     try {
-      // 落点就是会话地址本身；消息身份（含 `outgoing.id`）随载荷交给后端。
+      // 落点就是智能体地址本身；消息身份（含 `outgoing.id`）随载荷交给后端。
       //
       // ctx 带上会话自身的 workdir：后端把它作为 `start_turn` 回退链的第一档
       // （`vdfs_host_ctx(ctx).get(WORKDIR)`），会话还没绑过 workdir 时它是唯一的来源。
@@ -532,7 +532,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   }
 
   /**
-   * 停止：**两个动作**，都作用在会话地址上。
+   * 停止：**两个动作**，都作用在智能体地址上。
    *
    * 1. `action(<A>, "agent.abort")`——中止**正在跑的那一轮**（收敛在途骨架）；
    * 2. `action(<A>, "agent.clear")`——清掉**还没被消费**的排队消息。
@@ -612,7 +612,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   /**
    * 会话恢复（retry_subtree/retry_compaction/retry/approve/reject/supply/answer）。
    *
-   * 内部走**会话地址上的动作**：`action(<A>, "agent.<动作>")`，载荷携带
+   * 内部走**智能体地址上的动作**：`action(<A>, "agent.<动作>")`，载荷携带
    * `message_id` 指向恢复锚点——动作词就是 `ResumeAction` 的线上词形
    * （snake_case），**不另造一套**：它们是同一批语义，多一套就多一处漂移。
    *

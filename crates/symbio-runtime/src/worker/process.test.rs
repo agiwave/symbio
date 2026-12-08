@@ -36,7 +36,7 @@ fn test_launcher() -> (
 }
 
 fn subagent_request() -> SubagentRequest {
-    // 测试数据：子会话地址（地址的拼与解都归 agent 插件，测试外只传地址原样）。
+    // 测试数据：子智能体地址（地址的拼与解都归 agent 插件，测试外只传地址原样）。
     let child = symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/child");
     SubagentRequest {
         child_agent_adr: child.clone(),

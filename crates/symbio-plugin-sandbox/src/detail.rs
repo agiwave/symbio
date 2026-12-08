@@ -1,4 +1,4 @@
-//! 沙箱档案详情页定义 + 会话选项字段（definition-driven detail）。
+//! 沙箱档案详情页定义 + 智能体选项字段（definition-driven detail）。
 //!
 //! 表单与 `SandboxProfileConfig` 同构：name/description 是展示元数据，
 //! approval_mode/risk_threshold 承接原会话级 mode/risk_level（裁决 B），
@@ -10,7 +10,7 @@ use symbio_plugin_api::{
     DetailOption, DetailSection,
 };
 
-/// 会话选项字段：`sandbox_adr`（单选）。候选值是完整档案地址，前端只渲染 select。
+/// 智能体选项字段：`sandbox_adr`（单选）。候选值是完整档案地址，前端只渲染 select。
 ///
 /// 这是 mode / risk_level 消失后**唯一的会话安全选项**——用户选一个沙箱，
 /// 审批模式与风险阈值由该沙箱档案内部承载（裁决 B）。

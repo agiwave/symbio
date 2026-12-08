@@ -107,7 +107,7 @@ export default defineCase(
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       pluginConfigs: {
-        // 读回要走读出口（gateway `invoke` → `vdfs/read`），入站口必须开着
+        // 读回要走读出口（gateway `invoke` → `vdfs.read`），入站口必须开着
         // （与 T28/T31 同一约定）。
         gateway: {
           inbound_enabled: true,
@@ -153,7 +153,7 @@ export default defineCase(
       );
 
       // ── 证据 ③：两进程都退出后，经**生产读出口**读回历史——被拒的写没进去 ──
-      // 起一个长活 CLI（同 homedir 同会话）读会话叶子（`vdfs/read`，与前端加载
+      // 起一个长活 CLI（同 homedir 同会话）读智能体叶子（`vdfs.read`，与前端加载
       // 历史同一出口）：只有甲的问答在；乙的那句话一个字都不在。
       // 存储层不变量（seq 连续 / 事件号唯一）由 `wal.test.rs` 的单测系守住。
       const api = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });

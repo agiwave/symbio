@@ -110,7 +110,7 @@ struct ParkedChange {
 ///
 /// `transcripts` 这一段取自 [`paths::TRANSCRIPTS_SUBDIR`]——与会话 WAL 的归档段
 /// （`store::wal::archive_dir_of`）用同一个会话布局词汇，只定义一次；`pending`
-/// 是本模块自己的那一段。放在 `transcripts/` 之下还有一个实际好处：VDFS 会话树是
+/// 是本模块自己的那一段。放在 `transcripts/` 之下还有一个实际好处：VDFS 智能体树是
 /// **显式构造**的，这个子目录不会漏进前端的文件列表。
 ///
 /// 它落在**事实源旁边**而不是别处：寄存的目的地就是那条 WAL，路径由 WAL 句柄
@@ -567,7 +567,7 @@ fn actor_and_ts(payload: &Value) -> (String, i64) {
 /// 用**给定的**事实源实例落一条变更事实。
 ///
 /// [`append`]（就地落格）与 [`drain_parked`]（补落）共用这一份实现——一种变更
-/// 只有一个落格实现，寄存与否只是它外面的分支。`store` 由会话存储层按会话构造
+/// 只有一个落格实现，寄存与否只是它外面的分支。`store` 由智能体存储层按会话构造
 /// 一次（本模块不再自己拼路径 `open`。
 fn append_into(
     store: &EventWalStore,

@@ -88,7 +88,7 @@ fn message_node_carries_declared_recovery_actions() {
     );
 }
 
-/// 会话节点：`ext = agent`（前端据此选聊天工作区渲染器）、
+/// 智能体节点：`ext = agent`（前端据此选聊天工作区渲染器）、
 /// kind / 状态 / 更新时间 / 摘要与 `agent_node` 的单点形状同源
 #[test]
 fn agent_node_carries_renderer_ext_and_presentation() {
@@ -117,7 +117,7 @@ fn agent_node_carries_renderer_ext_and_presentation() {
     assert_eq!(busy.status, VDFS_STATUS_WORKING);
 }
 
-/// 会话运行态投影：**三个状态**（运行中 / 空闲 / 失败），不是「状态 + `last_failed` 布尔」。
+/// 智能体运行态投影：**三个状态**（运行中 / 空闲 / 失败），不是「状态 + `last_failed` 布尔」。
 ///
 /// 这条断言钉住三件事：
 /// 1. `failed` 是一个真实状态值（可重试性 = `status == 'failed'`，一处判定）；
@@ -153,7 +153,7 @@ fn agent_node_projects_runtime_state() {
     );
 }
 
-/// 会话节点的**上下文水位**属性：事实是骨架上的四个数，属性上是出口现排的读数。
+/// 智能体节点的**上下文水位**属性：事实是骨架上的四个数，属性上是出口现排的读数。
 ///
 /// 钉两条：
 /// 1. 存的是数据（`AgentSummary::context` = 最近一轮骨架的 `meta.context`），
@@ -219,7 +219,7 @@ fn agent_node_publishes_the_context_watermark_reading() {
     assert_eq!(empty.attributes.get("context_watermark"), None);
 }
 
-/// 会话内部寻址：`<id>` / `<id>/message[/<mid>]` /
+/// 智能体内部寻址：`<id>` / `<id>/message[/<mid>]` /
 /// `<id>/subagent[/<sub>]` / `<id>/workdir[/<rel>]`。
 /// 未知区段与越界层级一律 NotFound——不给半通不通的路径留口子。
 #[test]
@@ -246,7 +246,7 @@ fn vdfs_internal_path_parsing() {
             mid: Some("m1")
         }
     ));
-    // 收件箱：目录本身与列表项两级，与会话内部其它集合同构
+    // 收件箱：目录本身与列表项两级，与智能体内部其它集合同构
     assert!(matches!(
         parse_agent_path("abc/inbox").unwrap(),
         Inbox {
@@ -371,7 +371,7 @@ fn inbox_item_node_reuses_message_shape() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
 }
 
-/// 会话内部的虚拟子目录：转写列表、收件箱、子会话与历史打包会话恒在，
+/// 智能体内部的虚拟子目录：转写列表、收件箱、子智能体与历史打包会话恒在，
 /// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
@@ -655,8 +655,8 @@ fn message_path_round_trips_through_parser() {
 // 工作目录节点的形状由 `workdir::tree_node` 单点保证（见其单测）：
 // 目录 `l`、文件 `rw`——本文件不再另设一份转换逻辑，因此无需重复断言。
 
-/// 会话节点自带清单字段：`message_count` / `metadata` / `meta_tags`
-/// 挂在 flatten 的 attributes 上，使会话清单无需再走一次额外的列接口
+/// 智能体节点自带清单字段：`message_count` / `metadata` / `meta_tags`
+/// 挂在 flatten 的 attributes 上，使智能体清单无需再走一次额外的列接口
 #[test]
 fn vdfs_agent_node_carries_list_fields() {
     let mut s = Agent::new("abc");

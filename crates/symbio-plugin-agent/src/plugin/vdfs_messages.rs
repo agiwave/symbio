@@ -1,4 +1,4 @@
-//! 会话地址面的**转写域**：`<根>/agent/<id>/message[/mid]` 的读、改、截断、清空。
+//! 智能体地址面的**转写域**：`<根>/agent/<id>/message[/mid]` 的读、改、截断、清空。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
 //! **消息面**——转写列不出来 / 缺了在途的那条 / 编辑或截断之后变更帧没投出去 /
@@ -154,7 +154,7 @@ impl AgentPlugin {
                             .await
                             .map_err(plugin_error_as_vdfs)?;
                         // 回执带**权威**的被删 id 列表：消费方本地若因锚点缺失而删窄了，
-                        // 据它补齐（`vdfs/delete` 只回 `{path}`，带不回这个）。
+                        // 据它补齐（`vdfs.delete` 只回 `{path}`，带不回这个）。
                         let data = serde_json::to_value(&deleted_ids)
                             .map_err(|e| VdfsError::internal(format!("截断回执序列化失败：{e}")))?;
                         let message = if deleted_ids.is_empty() {

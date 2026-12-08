@@ -74,7 +74,7 @@ const userTexts = (msgs) => msgs.filter((m) => msgRoleOf(m) === 'user').map(text
 /**
  * 起一个长驻 CLI + 会话，并给出"往收件箱写一条"的入口。
  *
- * 会话必须先建出来：收件箱是**会话内部的集合**，会话不在就没有它可写
+ * 会话必须先建出来：收件箱是**智能体内部的集合**，会话不在就没有它可写
  * （与 T15 / T16 同一手法）。
  */
 async function openAgent(cli, { aid, workdir }) {

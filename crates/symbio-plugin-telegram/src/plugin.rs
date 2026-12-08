@@ -680,7 +680,7 @@ impl Plugin for TelegramPlugin {
             "get_updates" => self.invoke_get_updates().await?,
             // 绑定目标 chat id。
             "set_chat_id" => self.invoke_set_chat_id(ctx.clone()).await?,
-            // 启动后台监听（长轮询入队，走会话地址面）。
+            // 启动后台监听（长轮询入队，走智能体地址面）。
             "start_listener" => self.invoke_start_listener(ctx.clone()).await?,
             // 停止后台监听。
             "stop_listener" => self.invoke_stop_listener().await?,

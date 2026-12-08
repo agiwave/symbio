@@ -136,7 +136,7 @@ pub trait Ingress: Send + Sync + 'static {
 /// 运行时调用分发桥：让入站 transport 不必持有具体宿主即可走同一条 worker / 控制面路由。
 #[async_trait]
 pub trait InvokeDispatcher: Send + Sync {
-    /// 接管 worker 会话调用与 `vdfs/*`；返回 `None` 让 ingress 保留自己的控制面边界。
+    /// 接管 worker 的智能体调用与 `vdfs.*`；返回 `None` 让 ingress 保留自己的控制面边界。
     async fn invoke_agent(
         &self,
         _message: PluginMessageWire,

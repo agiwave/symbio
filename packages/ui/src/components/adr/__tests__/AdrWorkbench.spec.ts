@@ -235,7 +235,7 @@ function installStub(
     pinnedAtAddr,
     cwd,
     // 当前目录节点：`new_type.ext = agent` 时控件会声明「当前空间」
-    // （会话挂载目录）；只有已加载完成且为空的目录才自动开草稿。
+    // （智能体挂载目录）；只有已加载完成且为空的目录才自动开草稿。
     // 默认给 null（不可新建的目录），本文件多数用例测的是新建入口与动作转发。
     cwdNode: computed<AdrNode | null>(() => cwdNode.value),
     // 自述对应的地址（真实现里 `cwdAddr === cwd` 才说明自述已经跟上当前目录）
@@ -649,7 +649,7 @@ describe('AdrWorkbench 详情槽', () => {
  * 值得钉住，它很容易被"顺手"改回 `items.length > 0`——那等于前端又自己长出一条
  * 裁决，而且一个筛不出东西的搜索框会让用户以为"可以搜库"：筛选是**纯客户端
  * 投影**（只筛已加载条目，不发请求、不动分页游标），不是全库内容检索
- * （`vdfs/search` 的结果不保证落在当前目录里，混进中栏会破坏「点目录即钻入」
+ * （`vdfs.search` 的结果不保证落在当前目录里，混进中栏会破坏「点目录即钻入」
  * 的空间心智）。
  *
  * 同时钉住三种空态的区分：目录为空 / 筛掉了 / 加载失败——它们的下一步动作
@@ -791,7 +791,7 @@ describe('AdrWorkbench 列表筛选', () => {
  */
 describe('AdrWorkbench 空目录自动草稿与明确新建', () => {
   const AGENT_TYPE: AdrNewType = { ext: 'agent', title: '会话' }
-  /** 会话挂载目录节点：`new_type.ext = agent` ⇒ 控件据此认定「当前空间」 */
+  /** 智能体挂载目录节点：`new_type.ext = agent` ⇒ 控件据此认定「当前空间」 */
   const mountNode: AdrNode = {
     path: '@vfs/agent',
     name: 'agent',
@@ -1380,15 +1380,15 @@ describe('AdrWorkbench 键盘与动态反馈', () => {
 })
 
 /**
- * 「当前空间」声明 —— 只有**会话挂载目录**才能被声明成会话空间。
+ * 「当前空间」声明 —— 只有**智能体挂载目录**才能被声明成会话空间。
  *
  * 这条判据错了不会报错，只会把清单 / 新建 / 转写订阅 / 收件箱全部导到一个不是
  * 挂载目录的地址上，然后控制台刷出一串
- * 「会话内部不存在该路径」「没有 kind=messages 的子节点」「该路径不可写入」。
+ * 「智能体内部不存在该路径」「没有 kind=messages 的子节点」「该路径不可写入」。
  * 三个条件缺一不可，每条都对应一次真实事故：
  *
  * 1. `new_type.ext = agent` —— 判据与 `services/adrScheme` 认出根挂载同源；
- * 2. 必须是**目录**（访问位含 `l`）—— 会话节点自己的 ext 也是 `agent`，
+ * 2. 必须是**目录**（访问位含 `l`）—— 智能体节点自己的 ext 也是 `agent`，
  *    但它是叶子（`rw`），选中一个会话就把 `<挂载目录>/<id>` 当成了空间；
  * 3. 自述与当前目录**同源**（`cwdAddr === cwd`）—— 换目录时 `cwdNode` 一步滞后，
  *    进入会话后点开 `message` / `subagent`，它们的地址就被上一栏的自述
@@ -1416,7 +1416,7 @@ describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
   })
 
   it('★ 会话节点自身（ext 也是 agent，但它是叶子）不声明空间', () => {
-    // 会话叶子：`rw`（不可下钻），ext 与会话挂载目录撞名
+    // 智能体叶子：`rw`（不可下钻），ext 与智能体挂载目录撞名
     const agentLeaf: AdrNode = {
       path: '@vfs/agent/s1',
       name: 's1',
@@ -1439,7 +1439,7 @@ describe('AdrWorkbench 当前空间声明（会话挂载目录）', () => {
     bench()
     hoisted.agents.setAgentSpace.mockClear()
 
-    // 用户点开会话内部的 `message` 目录：地址立刻变了，而 `cwdNode` 还是上一栏的
+    // 用户点开智能体内部的 `message` 目录：地址立刻变了，而 `cwdNode` 还是上一栏的
     stubRefs!.cwd.value = '@vfs/agent/s1/message'
     // `cwdAddr` 仍停在 '@vfs/agent'，正是那一拍的状态
     return nextTick().then(() => {

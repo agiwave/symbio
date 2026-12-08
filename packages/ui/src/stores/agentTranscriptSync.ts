@@ -3,15 +3,15 @@
  *
  * ## 一条通道，地址即身份
  *
- * 会话域的实时面只有一条（`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记，
+ * 会话域的实时面只有一条（`event_bus` 的 `vdfs` 频道 + `vdfs.watch` 登记，
  * 由 `subscribeAdrChanged` 一次办妥）。**会话是容器，其下是若干并列的集合**
- * （消息 / 子会话 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
+ * （消息 / 子智能体 / 记忆 / 工作目录，后续还会有任务列表、请求队列……），因此
  * 地址形状统一为 `<aid>/<集合段>/<项 id>`，**身份就是地址末段**——路径与身份
  * 是同一个事实，消费端不必再从载荷里反推地址：
  *
  * | 地址 | 归属 |
  * |---|---|
- * | `<挂载目录>/<aid>` | 会话节点自身（运行态 / 资源）→ `stores/agentNodeSync` |
+ * | `<挂载目录>/<aid>` | 智能体节点自身（运行态 / 资源）→ `stores/agentNodeSync` |
  * | `<挂载目录>/<aid>/<集合段>/<项 id>` | 集合项；`<集合段>` 是消息段时归**本模块** |
  *
  * `<挂载目录>` **不止一份**：根空间是 `<根>/agent`，子智能体空间是
@@ -96,7 +96,7 @@ export interface TranscriptSyncSink {
   /** resync：按会话整份重读（权威快照替换本地转写） */
   reload(agentAdr: string): void | Promise<void>
   /**
-   * 本端已知的全部会话地址（可选）。resync 时与 `seenAgents` 取并集：
+   * 本端已知的全部智能体地址（可选）。resync 时与 `seenAgents` 取并集：
    * 断线期间从未收到过帧的会话不在 seenAgents 里，仅按后者重读会永久漏掉
    * 那段正文。生产由外壳传 agents store 的清单；缺省时退化为仅 seenAgents。
    */
@@ -221,7 +221,7 @@ function dropPending(agentAdr?: string): void {
   }
 }
 
-/** 入队一条增量帧，并在需要时启动合帧定时器（按完整会话地址归组） */
+/** 入队一条增量帧，并在需要时启动合帧定时器（按完整智能体地址归组） */
 function enqueueDelta(agentAdr: string, mid: string, delta: string): void {
   const q = S.pending.get(agentAdr)
   const frame: ChatNode = { id: mid, delta }
@@ -384,11 +384,11 @@ export function handleAdrChange(change: AdrChange): void {
 
   // 地址形状：`<mountDir>/<aid>/<集合段>/<项 id>`（恰三段）才是**集合项**。
   // 本模块只认**消息**这一类集合（`segs[1] === messagesSeg`）：
-  // - `<aid>`（一段）= 会话节点自身，归 `agentNodeSync`（它按 directChildren
+  // - `<aid>`（一段）= 智能体节点自身，归 `agentNodeSync`（它按 directChildren
   //   订阅，收到的正是这一段）；
   // - `<aid>/<集合段>`（两段）= 集合目录，列表的收敛走各自的列表刷新，不是逐项
   //   实时面的职责；
-  // - 其余集合段（子会话 / 记忆 / 工作目录，以及后续的任务列表、请求队列……）
+  // - 其余集合段（子智能体 / 记忆 / 工作目录，以及后续的任务列表、请求队列……）
   //   各有各的消费端——本模块不认识它们，也不该假装认识。
   const rel = path.slice(mountDir.length + 1)
   const segs = rel.split('/')
@@ -397,7 +397,7 @@ export function handleAdrChange(change: AdrChange): void {
   const mid = segs[2]
   if (!aid || !mid) return
   // 裸 id 只用于**拼 VDFS 读取地址**；store / sink / resync 的唯一键是完整地址，
-  // 取事件路径的前缀即可——不再由末段反查任何东西（子会话地址原样保留）。
+  // 取事件路径的前缀即可——不再由末段反查任何东西（子智能体地址原样保留）。
   const agentAdr = `${mountDir.replace(/\/+$/, '')}/${aid}`
 
   const payload = change.data as Partial<ChatNode> | null | undefined
@@ -462,14 +462,14 @@ export function handleAdrChange(change: AdrChange): void {
   //
   // **例外：骨架是组合节点，从来没有正文。** 后端两处都写死了这一点
   // （`emit_streaming_start`：「Turn 组合节点无正文」；`message_text`：Turn /
-  // ToolCall「组合节点，本身无正文」，`vdfs/read` 给它的是**整条消息的 JSON
+  // ToolCall「组合节点，本身无正文」，`vdfs.read` 给它的是**整条消息的 JSON
   // 视图**——而这一帧本身就是同一条消息的序列化，字段一个不少）。于是「回读
   // 补正文」在这类节点上**取不到任何新信息**：`stat` + `read` 两次 IPC 换来一份
   // 帧里已有的东西。
   //
   // 判据是**节点形态**，不是帧的形状——同一形状的状态帧落在正文叶上时，
   // 回读确实能补回本端漏掉的正文，那一次是必要的。这也正是每轮会话都会多出
-  // 一对 `vdfs/stat` + `vdfs/read` 的成因（骨架根节点的首帧就是「无正文」）。
+  // 一对 `vdfs.stat` + `vdfs.read` 的成因（骨架根节点的首帧就是「无正文」）。
   if (isSkeletonKind(nodeKindOf(msg.type))) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
     sink.applyTranscriptMessages(agentAdr, [msg])
@@ -480,14 +480,14 @@ export function handleAdrChange(change: AdrChange): void {
 }
 
 /**
- * 登记一个会话挂载目录（幂等）。
+ * 登记一个智能体挂载目录（幂等）。
  *
  * 进入子智能体空间、或选中该空间里的会话时调用——那棵子树的 `agent` 挂载
  * 到此才进入视野，其下的消息变更（地址前缀与根那份**不同**）才开始被路由。
  * 已登记的目录重复调用是空操作。
  *
  * 与 `agentNodeSync.registerAgentMount` 是**两个消费端各自的登记**（一个管
- * 会话节点、一个管转写），名字因此分开：同名的两个函数在接线处要靠别名区分，
+ * 智能体节点、一个管转写），名字因此分开：同名的两个函数在接线处要靠别名区分，
  * 而别名正是「谁登记了谁」这件事最容易读错的地方。
  *
  * 解析失败（该挂载下还没有任何会话 ⇒ 推导不出集合段）返回 `false`，调用方
@@ -523,7 +523,7 @@ function attachMount(mountDir: string, sink: TranscriptSyncSink): void {
 function subscribeMount(mountDir: string, sink: TranscriptSyncSink): () => void {
   const generation = S.generation
   return subscribeAdrChanged(
-    // 订阅范围 = 会话挂载目录的**整棵子树**（消息项在 `<aid>/<集合段>/<项 id>`，
+    // 订阅范围 = 智能体挂载目录的**整棵子树**（消息项在 `<aid>/<集合段>/<项 id>`，
     // 不在直接子节点上，故不能用 directChildren）。
     { prefix: mountDir },
     handleAdrChange,

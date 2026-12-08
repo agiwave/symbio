@@ -15,7 +15,7 @@
 //! ## 按根构造，不按入口构造
 //!
 //! [`HostDrive`] 的每个实例绑一份部署根（主根 / 子智能体容器树 / 测试装配）：
-//! 能力收集从这份根出发，会话地址只用来取上下文身份，**不再**反查
+//! 能力收集从这份根出发，智能体地址只用来取上下文身份，**不再**反查
 //! 进程级 store。实例由事实源在打开时持有，踢的时候连事实源一起交回。
 //!
 //! ## 幂等
@@ -65,7 +65,7 @@ use super::Host;
 /// 族取执行体与债表。
 pub struct FactWorld<'a> {
     pub facts: Arc<dyn FactSource>,
-    /// 本会话地址（`<方案>://agent/<名>`）。
+    /// 本智能体地址（`<方案>://agent/<名>`）。
     pub agent_adr: &'a str,
     /// 选定的模型配置地址（会话 metadata 的 `model_adr`）；`None` = model owner 缺省。
     pub model_adr: Option<&'a str>,
@@ -171,7 +171,7 @@ pub async fn drive_on_new_fact(
     ctx.set(MODE, world.mode.to_string());
     ctx.set(RISK_LEVEL, world.risk_level.to_string());
     // 入站来源主体：同址装配，工具侧 `EffectEnv.source` 只读它；
-    // 缺席 = 本机用户发起，执行体回落会话身份（不在这里补默认值就是「没声明」）。
+    // 缺席 = 本机用户发起，执行体回落智能体身份（不在这里补默认值就是「没声明」）。
     if let Some(source) = world.source_principal {
         ctx.set(SOURCE_PRINCIPAL, source.to_string());
     }

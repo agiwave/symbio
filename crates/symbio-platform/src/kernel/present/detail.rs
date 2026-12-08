@@ -8,7 +8,7 @@
 //! 与 VDFS 的接缝只有两处，且都由 provider 自己声明，不存在机制侧的猜测：
 //!
 //! - 节点 `ext = form` → 前端用通用渲染器打开本模块下发的定义；
-//! - 提交值的校验 → [`DetailDefinition::validate`]，错误载荷即 `vdfs/write`
+//! - 提交值的校验 → [`DetailDefinition::validate`]，错误载荷即 `vdfs.write`
 //!   的字段级失败载荷（[`VdfsValidationError`]）。
 //!
 //! 能力判定不在本模块：可写性来自 **VDFS 访问位**，可新建来自节点自述里的
@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 /// - 只有 `equals` 的条件：`equals: null` 先判不成立 ⇒ 整条恒假。
 ///
 /// 两种形态都**静默**：动作不出现、字段永不显隐、`disabled_when` 永不生效，
-/// 没有任何报错，只有「按钮莫名不见了」。这不是假设——会话详情的「进入下一级」
+/// 没有任何报错，只有「按钮莫名不见了」。这不是假设——智能体详情的「进入下一级」
 /// 曾因此整条消失（`when = is_existing`，附带 `truthy: null`），agent 草稿的
 /// 「导入整包」同样永不出现。守卫见本文件的
 /// `absent_constraints_do_not_serialize_as_null`。
@@ -80,7 +80,7 @@ pub struct DetailOption {
     pub label: String,
     /// 候选项说明（次要说明文字，如「中风险及以下自动执行；高风险需审批」）。
     ///
-    /// 纵向表单渲染器可忽略；紧凑渲染形态（如会话选项栏的候选菜单）据此给出
+    /// 纵向表单渲染器可忽略；紧凑渲染形态（如智能体选项栏的候选菜单）据此给出
     /// 每个候选项的一行解释——与 [`DetailField::description`] 同一分工，
     /// 只是作用在候选项而非字段上。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,7 +160,7 @@ pub struct DetailField {
     pub widget: String,
     /// 图标名（纯 UI 映射；缺省不显示图标）。
     ///
-    /// 纵向表单渲染器可忽略它；紧凑渲染形态（如会话选项栏）据此给每个字段一个标识。
+    /// 纵向表单渲染器可忽略它；紧凑渲染形态（如智能体选项栏）据此给每个字段一个标识。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// 条件显隐（不满足时整行不渲染；求值同徽标/动作条件）
@@ -189,7 +189,7 @@ pub struct DetailField {
     /// 候选项（`widget = "select" | "multi_select"` 时渲染为候选菜单）。
     ///
     /// 对**没有候选菜单**的 widget（`path` / `form`），它退化为一张**值→标签表**：
-    /// 紧凑渲染形态（会话选项栏）按它把当前值压成一句话（前端
+    /// 紧凑渲染形态（智能体选项栏）按它把当前值压成一句话（前端
     /// `schemas/adrForm.compactFieldText`）。例：`path` 字段给
     /// `{value: "", label: "未选择目录"}` 以表达「未设置」，`form` 字段给
     /// `{value: "true", label: "已开启"}` 以表达子对象的开关态。
@@ -211,7 +211,7 @@ pub struct DetailField {
     /// 与「另开一个 `form` 节点」的差别：子对象仍是**本表单模型的一个键**，
     /// 保存时随外层一次提交，不会产生第二个写入入口。
     ///
-    /// 紧凑渲染形态（会话选项栏）要在按钮上显示这个子对象的一句话摘要，取值规则：
+    /// 紧凑渲染形态（智能体选项栏）要在按钮上显示这个子对象的一句话摘要，取值规则：
     /// 按子定义的 `title_from` 链从子对象取一个**代表值** ⇒ 本字段 `options`
     /// 非空时按「值→标签」查表（`String(代表值)` 匹配，见 [`DetailOption`]）
     /// ⇒ 仍无则回落 [`DetailField::label`]。因此子定义应声明 `title_from`
@@ -447,7 +447,7 @@ impl DetailDefinition {
     /// 单分区表单骨架：`binding = option` + 一个「保存配置」动作。
     ///
     /// `binding = option` 是 **VDFS 宿主表单**的通用语义——「取值来自外部
-    /// （`vdfs/read`）、保存只交回纯字段值（`vdfs/write`）」；`upload` / `info`
+    /// （`vdfs.read`）、保存只交回纯字段值（`vdfs.write`）」；`upload` / `info`
     /// 是另两种宿主形态，不适用本骨架。
     pub fn form(title: impl Into<String>, fields: Vec<DetailField>) -> Self {
         Self {
@@ -493,7 +493,7 @@ impl DetailDefinition {
 // 复写字段规则——这是「定义驱动表单」成立的前提。
 //
 // 结果复用 VDFS 的字段级错误载荷 [`VdfsValidationError`]：定义本就是 VDFS 上
-// 的一种宿主方言（`ext = form`），而 `vdfs/write` 的失败载荷正是它的输出格式。
+// 的一种宿主方言（`ext = form`），而 `vdfs.write` 的失败载荷正是它的输出格式。
 
 /// 空值判定：`null` 与「全空白字符串」视为空；数字 / 布尔 / 容器不算空
 /// （`false` / `0` 是**有效值**，不能当成「没填」）。

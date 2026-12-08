@@ -38,7 +38,7 @@ export default defineCase('T2 工具回路（MCP stdio）：tool_calls → 执�
   const hd = makeHomedir({
     providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
     pluginConfigs: {
-      // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+      // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',

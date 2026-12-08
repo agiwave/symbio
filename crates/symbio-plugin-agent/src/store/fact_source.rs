@@ -1,7 +1,7 @@
 //! 会话的事实源实现与开面。
 //!
 //! 方向：**装配层经 [`FactSourceOpener`] 打开**，句柄与上下文键 `FACT_SOURCE`
-//! 共用同一份底层 `WalStore`；会话内部不再自己造事实源。这里只把 `WalStore`
+//! 共用同一份底层 `WalStore`；智能体内部不再自己造事实源。这里只把 `WalStore`
 //! 包成契约要求的五个方法——信封（`event_id` / `seq` / `ts` / `cost_ms`）由
 //! `WalStore::append` 在入库时填，写方只交草稿。
 
@@ -23,7 +23,7 @@ use crate::declarations::EVENT_AGENT_CONSOLIDATED;
 use crate::transcript::live::{self, LiveIndex};
 use crate::transcript::supplements::SupplementDrain;
 
-/// 会话存储目录（进程内首次登记；开面据此解析共享实例）。
+/// 智能体存储目录（进程内首次登记；开面据此解析共享实例）。
 static STORAGE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 /// 由会话插件构造时登记其存储目录。
@@ -37,7 +37,7 @@ pub(crate) struct AgentFactSource {
     /// 不再按智能体 id 走开面反查（反查会落到进程级主根的 store 上）。
     me: Weak<Self>,
     wal: Arc<WalStore>,
-    /// 会话身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
+    /// 智能体身份：驱动收口据此踢对应会话（事实源本身就是会话边界）。
     agent_id: String,
     /// 会话级插件数据目录：打开时由 `AgentStore` 按唯一布局解析，随驱动目标
     /// 交给宿主，再由宿主挂进本轮 ctx 的 `AGENT_KEY`。它不是事实源目录。
@@ -51,7 +51,7 @@ pub(crate) struct AgentFactSource {
     /// `append` 不再反查 metadata。
     params: AgentParams,
     /// 本轮入站来源主体：由开轮写方从收件箱条目的 `params` 发布，`append`
-    /// 时随驱动目标带进本轮 ctx。`None` = 本机用户发起（工具侧回落会话身份）。
+    /// 时随驱动目标带进本轮 ctx。`None` = 本机用户发起（工具侧回落智能体身份）。
     source_principal: Arc<RwLock<Option<String>>>,
     /// 在途 Turn 的中止信号：**不是本事实源的私有状态**——它只引用会话状态里的
     /// 同一个 `Arc`（唯一所有者是 `ActiveAgentState`）。每次踢驱动读当前值，
@@ -228,7 +228,7 @@ impl FactSource for AgentFactSource {
 
         // 事实写入的**唯一收口**：落账成功后踢一次本根绑定的驱动。
         //
-        // 驱动句柄、会话身份、工作目录、事实源都在打开时绑好；这里**不反查**
+        // 驱动句柄、智能体身份、工作目录、事实源都在打开时绑好；这里**不反查**
         // 任何进程级入口或 store。只读事实源（`drive == None`）落地即止。
         // 写口在异步环境里，future 交给当前运行时 spawn（装配层不持有运行时）。
         // 未装配（单测）或不在运行时里 ⇒ 不驱动，写入本身照常成功。
@@ -239,7 +239,7 @@ impl FactSource for AgentFactSource {
                 let facts: Arc<dyn FactSource> = this;
                 let target =
                     DriveTarget {
-                        // 会话地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
+                        // 智能体地址：id 是本插件的存储键，出插件就是地址（拼装归 providers）。
                         agent_adr: crate::identity::agent_adr(&self.agent_id),
                         workdir: self.workdir.clone(),
                         agent_dir: self

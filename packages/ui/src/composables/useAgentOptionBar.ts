@@ -1,13 +1,13 @@
 /**
- * 会话选项栏 —— 取值与落库（机制唯一实现）
+ * 智能体选项栏 —— 取值与落库（机制唯一实现）
  *
  * ## 定位
  *
- * 会话输入区下方的「选项行」由后端**随会话节点下发定义**（`node.schema`；
+ * 会话输入区下方的「选项行」由后端**随智能体节点下发定义**（`node.schema`；
  * 新建草稿态走 `<根>/agent` 的 `new_type.schema`）。本组合式函数实现**机制**：
  *
  * - 把定义里的字段拍平（`sections[].fields` → 一个有序数组）；
- * - 把一次字段选择落库 —— 会话态经 `vdfs/write(<根>/agent/<id>, {"metadata": …})`
+ * - 把一次字段选择落库 —— 会话态经 `vdfs.write(<根>/agent/<id>, {"metadata": …})`
  *   （后端 `Agent::merge_metadata_object` 是浅合并的唯一实现）；
  * - 草稿态（会话尚不存在）把补丁缓冲在 `draftMetadata`，由新建流程在创建会话时
  *   一次性写入——选择项与真实会话完全同构。
@@ -45,7 +45,7 @@ export interface UseAgentOptionBar {
 
 /**
  * @param agentAdr  当前会话 id 的取值函数；返回空 = 草稿态（新建会话前）
- * @param definition 当前定义（会话节点 `schema` / `new_type.schema`）
+ * @param definition 当前定义（智能体节点 `schema` / `new_type.schema`）
  */
 export function useAgentOptionBar(opts: {
   agentAdr: () => string | undefined
@@ -73,7 +73,7 @@ export function useAgentOptionBar(opts: {
     const aid = opts.agentAdr()!.trim()
     busy.value = true
     try {
-      // 写入（`vdfs/write` 浅合并）与本地镜射都在 store 的同一个动作里——
+      // 写入（`vdfs.write` 浅合并）与本地镜射都在 store 的同一个动作里——
       // 那里是会话 metadata 的**唯一写实现**，「本会话放行」抬阈值也走它。
       // 本函数只负责「字段值 / 草稿态 / 禁用态」这层语义。
       await store.patchAgentMetadata(aid, patch)

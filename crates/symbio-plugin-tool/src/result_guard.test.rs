@@ -4,7 +4,7 @@
 //! `result_guard.rs` 只保留生产代码，测试全部放本文件。
 //!
 //! 存档走 `AGENT_KEY`（根 = 会话目录）：这里用 `ScopeDirVdfs` 绑一个临时根
-//! 模拟会话作用域，既验证虚拟地址（提示词里印的那条），也验证它确实落到存储根下。
+//! 模拟智能体作用域，既验证虚拟地址（提示词里印的那条），也验证它确实落到存储根下。
 
 use super::*;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// 会话作用域存储：route + Action 信封下的存储 Plugin 句柄。
+/// 智能体作用域存储：route + Action 信封下的存储 Plugin 句柄。
 fn provider_in(dir: &Path) -> Arc<dyn Plugin> {
     Arc::new(ScopeDirVdfs::at(dir.to_path_buf()))
 }
@@ -163,7 +163,7 @@ async fn prune_keeps_only_latest_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 存档只落在存储根下（会话作用域），地址是相对地址而非物理路径。
+/// 存档只落在存储根下（智能体作用域），地址是相对地址而非物理路径。
 #[tokio::test]
 async fn archive_lives_under_the_agent_scope() {
     let dir = temp_dir("scope");
@@ -191,13 +191,13 @@ async fn archive_lives_under_the_agent_scope() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 有会话地址时，占位符印会话地址面虚拟地址，取回端与写入端同源。
+/// 有智能体地址时，占位符印智能体地址面虚拟地址，取回端与写入端同源。
 #[tokio::test]
 async fn retrieval_address_uses_agent_vaddr() {
     let dir = temp_dir("vaddr");
     let provider = provider_in(&dir);
     let ctx = vctx();
-    // 会话地址 = 运行期根名 + agent 挂载段 + 会话名（测试数据构造）。
+    // 智能体地址 = 运行期根名 + agent 挂载段 + 会话名（测试数据构造）。
     // 根名经 descend_addr 从 vdfs 插件的静态声明取（测试注入 `.test-vdfs-root`），不写字面量。
     let agent_addr = format!("{}/agent/sess-abc", symbio_plugin_api::descend_addr("", ""));
     let g = guard_result(
@@ -210,7 +210,7 @@ async fn retrieval_address_uses_agent_vaddr() {
     .await;
     assert!(g.truncated);
     let rel = g.archive_path.expect("有作用域时应产出存档地址");
-    // 占位符取回地址 = 会话地址 + 相对地址（纯地址代数 join）。
+    // 占位符取回地址 = 智能体地址 + 相对地址（纯地址代数 join）。
     let vaddr = retrieval_address(&rel, Some(&agent_addr));
     assert_eq!(vaddr, format!("{agent_addr}/{rel}"));
     assert!(

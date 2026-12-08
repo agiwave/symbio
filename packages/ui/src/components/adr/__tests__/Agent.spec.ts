@@ -2,13 +2,13 @@
 /**
  * Agent —— 选中会话时把**完整地址**原样交给 store
  *
- * 会话在前端的身份就是完整地址。子会话
+ * 会话在前端的身份就是完整地址。子智能体
  * （`<挂载目录>/<父会话>/subagent/<子>`）的 `ext` 也是 `agent`，地址比普通
  * 会话多嵌两段——它仍然是后端的一个独立会话，地址原样使用即可。前端不截取
  * 末段、不重新拼「空间 + id」，也不解析地址内部结构。
  *
  * 节点自述一并交给 store：面板要的 workdir / 标题 / 运行态都在清单项上，而
- * 子会话不在清单里。
+ * 子智能体不在清单里。
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'

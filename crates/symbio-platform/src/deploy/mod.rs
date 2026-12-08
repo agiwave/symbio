@@ -2,8 +2,8 @@
 //!
 //! 本模块只有两件事，owner 不是同一个：
 //!
-//! - `PLUGIN_ID_*`（下方手写的 2 个）：读者在依赖图**下方**——ingress / runtime 在构造
-//!   任何插件之前就要认出「这条 route 是不是资源寻址」「这个地址段是不是会话挂载段」。
+//! - `PLUGIN_ID_*`（下方手写的 1 个）：读者在依赖图**下方**——ingress / runtime 在构造
+//!   任何插件之前就要认出「这条 route 是不是资源寻址」「这个地址段是不是智能体挂载段」。
 //!   其余插件 id（含 `home` / `composite` / `plugin_manager` / `ui_prefs`）归各自
 //!   `crates/symbio-plugin-<id>/src/lib.rs` 的 `pub(crate) const` 自持；装配方要用到
 //!   兄弟插件时问**角色**（[`AssemblyRole`]），不问名字。
@@ -495,7 +495,7 @@ pub fn role_plugin(role: AssemblyRole) -> Option<&'static str> {
 // 插件，这正是 VAP 想消掉的耦合。加条目必须写清读者，否则它只是又一次「core 认识所有
 // 插件名」。
 
-/// 会话树挂载段：ingress 按它划外部 Model 的地址域（`<根>/agent/...`）
+/// 智能体树挂载段：ingress 按它划外部 Model 的地址域（`<根>/agent/...`）
 // dead-code-allow R-001: 读者在依赖图下方（ingress / runtime / 装配方），没有它就只能写裸字面量
 pub const PLUGIN_ID_AGENT: &str = "agent";
 

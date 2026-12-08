@@ -62,7 +62,7 @@ import {
   msgRoleOf,
 } from '../helpers.mjs';
 
-/** A / B 两个会话共用一个 homedir ⇒ 共用一个会话存储根，跨会话扫才扫得到。 */
+/** A / B 两个会话共用一个 homedir ⇒ 共用一个智能体存储根，跨会话扫才扫得到。 */
 const SID_A = 'e2e-t29-a';
 const SID_B = 'e2e-t29-b';
 

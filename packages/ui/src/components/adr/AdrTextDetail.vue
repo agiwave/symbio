@@ -1,8 +1,8 @@
 <!--
   AdrTextDetail — VDFS 文本类渲染器（ext ∈ text | json | md）
 
-  节点的内容经 `vdfs/read` 取回后由本组件承载编辑；保存 emit 纯文本，
-  由页面写回 `vdfs/write`。本组件不含任何资源语义，渲染器对所有挂载点通用。
+  节点的内容经 `vdfs.read` 取回后由本组件承载编辑；保存 emit 纯文本，
+  由页面写回 `vdfs.write`。本组件不含任何资源语义，渲染器对所有挂载点通用。
 
   动作区只有**本渲染器自有**的两项（保存 / 还原）；重命名、删除是机制级默认
   动作，由页面单点算好后经 `mechanism-actions` 注入，由 DetailShell 合并渲染

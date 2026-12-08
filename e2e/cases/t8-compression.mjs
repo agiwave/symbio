@@ -14,7 +14,7 @@ import './_selfrun.mjs';
 //   的整段对话线）；
 // - 结果由 `compact` 端口落 `agent.consolidated`，载荷 `messages` =
 //   `Notice`（`meta.style_tag = compression`，正文即摘要）+ 本轮终答；
-// - 生产读出口（`vdfs/read` 会话叶 = 前端 `loadMessages` 同一出口）从这份快照开始
+// - 生产读出口（`vdfs.read` 会话叶 = 前端 `loadMessages` 同一出口）从这份快照开始
 //   重建，被压掉的前缀不再出现。
 //
 // 本用例钉的不变量：
@@ -77,7 +77,7 @@ export default defineCase('T8 上下文压缩：水位触发 agent.consolidated�
     ],
     // context_messages: 0 = 上下文窗口不按轮次截断（压缩判定的原料是完整历史）
     pluginConfigs: {
-      // 转写经生产读出口读（gateway `invoke` → `vdfs/read`），入站口必须开着。
+      // 转写经生产读出口读（gateway `invoke` → `vdfs.read`），入站口必须开着。
       gateway: {
         inbound_enabled: true,
         inbound_protocol: 'http',

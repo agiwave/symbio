@@ -115,7 +115,7 @@ describe('mergeDetailActions：进入下一级恒在最右', () => {
   const openFromDef: DetailAction = { id: 'open-container', label: '进入下一级', style: 'secondary' }
 
   it('自有动作段里排在最前 → 被挪到行尾，忙/禁用标记跟着一起搬', () => {
-    // 真实形态：会话详情 = [进入下一级] + 机制注入的删除
+    // 真实形态：智能体详情 = [进入下一级] + 机制注入的删除
     const r = mergeDetailActions([open], [del('删除')], [true], [true])
 
     expect(r.actions.map((a) => a.id)).toEqual(['divider', 'delete', 'open-container'])
@@ -313,7 +313,7 @@ describe('evalDetailCondition（作用域由调用方给）', () => {
   /**
    * 线上形状的**真实样本**（取自已实跑的后端回包）：缺席的约束位被序列化成
    * `null`。把它当约束会让「只有 equals」或「只有 truthy」的条件恒假——
-   * 实测后果是会话详情的「进入下一级」整条消失（无报错、无日志）。
+   * 实测后果是智能体详情的「进入下一级」整条消失（无报错、无日志）。
    */
   it('缺席的约束位写成 null 时与缺席同义（服务端可能这么发）', () => {
     const wire = { key: 'is_existing', equals: true, not_equals: null, truthy: null }

@@ -6,7 +6,7 @@
  * `Principal::tool_principal` 里曾写死一段 `"vdfs" | "web" | "local" | "agent"`：
  * 加一个带工具插件的命名空间 = 改 `kernel` 的一处 `match` 分支，而**漏改不会报错**——
  * 那个插件的工具响应主体会静默落成 `legacy/<name>`，地址还在、族也对，只是它
- * 不再与授权表里那一行对齐（`vdfs/write` 那行从此没人引用得到）。
+ * 不再与授权表里那一行对齐（`vdfs.write` 那行从此没人引用得到）。
  *
  * 现在事实源是插件自己的 `PLUGIN.yml`：`tool_namespace:` 声明「我的工具主体
  * 住哪个命名空间」。加一个带工具的插件 = 在自己目录里写一行，`kernel` 零 diff。

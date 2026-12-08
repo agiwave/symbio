@@ -16,7 +16,7 @@ use symbio_platform::kernel::chat::chat_node::{
 ///
 /// 与 [`derive_agent_title`] 分工：标题回答「这是哪个智能体」，摘要回答「聊到哪了」。
 /// 列表一行因此读作「智能体名 → 最近的回答」，而不是把用户第一句话当标题。
-/// 供会话节点的 `description` 驱动列表「实时缩略」预览；**清单投影**的一部分
+/// 供智能体节点的 `description` 驱动列表「实时缩略」预览；**清单投影**的一部分
 /// （见 [`AgentSummary`]）。
 ///
 /// 只认**助手**消息：用户刚发的那句已经在标题里了。纯工具调用 / 推理消息没有
@@ -140,7 +140,7 @@ pub fn is_packed(metadata: &serde_json::Value) -> bool {
 /// 会话在清单与详情里的呈现一致；前端原样渲染，不含语义。
 /// 工作区的**短目录名**（`workdir` 末段；无 workdir = `None`）。
 ///
-/// 「工作区」在呈现层只有这一个名字：会话清单的标题、清单标签都从它来，
+/// 「工作区」在呈现层只有这一个名字：智能体清单的标题、清单标签都从它来，
 /// 判据因此单点（Windows / POSIX 分隔符都认，尾部分隔符不算一段）。
 pub fn workdir_basename(metadata: &serde_json::Value) -> Option<String> {
     let wd = metadata
@@ -191,7 +191,7 @@ pub fn agent_meta_tags(metadata: &serde_json::Value, message_count: usize) -> Ve
     tags
 }
 
-/// 会话清单项 —— **不含消息**。
+/// 智能体清单项 —— **不含消息**。
 ///
 /// ## 为什么需要它
 ///
@@ -287,7 +287,7 @@ impl Agent {
     /// 会话显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
     ///
     /// 用户自己起的名字永远优先。自动派生的名字取 `principal_adr` 的展示末段
-    /// （未绑定则用「智能体」）+ 会话存储键短码，见 [`derive_agent_title`]；列表（`vdfs/list`）
+    /// （未绑定则用「智能体」）+ 智能体存储键短码，见 [`derive_agent_title`]；列表（`vdfs.list`）
     /// 与详情共用同一规则，保证任何入口看到的名称一致。会话内容**不参与命名**——
     /// 那是「用户第一句话」而不是这个智能体的名字。
     pub fn display_title(&self) -> String {
@@ -340,7 +340,7 @@ impl Agent {
         }
     }
 
-    /// 父会话地址（`metadata.parent_agent_adr`；空/自引用视为无归属）。
+    /// 父智能体地址（`metadata.parent_agent_adr`；空/自引用视为无归属）。
     ///
     /// 这是跨模块的归属事实；存储层在 agent 域内把它换算成父记录键。
     pub fn parent_agent_adr(&self) -> Option<&str> {

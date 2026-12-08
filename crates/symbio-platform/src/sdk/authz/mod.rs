@@ -176,7 +176,7 @@ pub const PRINCIPAL_GATEKEEPER: &str = "vap://agent/gatekeeper";
 ///
 /// 与 [`PRINCIPAL_PEER`] 的两点不同，正是它必须**另立一行**的理由：对等体是**图侧**的
 /// 协作方（`scope: root`，与主智能体平级），工人是**树侧**的委派落点（`agent_run` 派生的
-/// 子会话，`scope: child`，受委派上限约束）；对等体经入站消息协作，工人经委派链驱动。
+/// 子智能体，`scope: child`，受委派上限约束）；对等体经入站消息协作，工人经委派链驱动。
 /// 窄的方向相同（只持产物能力）而角色不同——合并成一行会让「树侧委派」与「图侧协作」
 /// 共享同一个主体地址，而两者的驱动路径与上限判据都不同。
 pub const PRINCIPAL_WORKER: &str = "vap://agent/worker";
@@ -304,7 +304,7 @@ pub const CAP_ASSERT_VERIFICATION: &str = Capability::AssertVerification.name();
 ///   准入门槛判来者意图，与判定行同款独持（DE-043 §3）；
 /// - [`PRINCIPAL_WORKER`]（工人）**只持 `produce.artifact`**——树侧委派链上以产物收束的
 ///   子主体（worker 行）：与对等行窄的方向相同而角色不同（树侧委派 vs 图侧协作），
-///   故另立一行；它的驱动路径 = `agent_run` 委派（子会话绑 `worker` ⇒ 主体 `agent/worker`
+///   故另立一行；它的驱动路径 = `agent_run` 委派（子智能体绑 `worker` ⇒ 主体 `agent/worker`
 ///   ⇒ 工具结果落 `artifact.added`，作者是它自己）；
 /// - [`PRINCIPAL_PLANNER`]（规划者）**只持 `define.work`**——立任务是规划者的权威动作
 ///   （DE-033 §3）：与自主行同款独持（`AutonomousInitiator` 的先例），模式派生为
@@ -341,7 +341,7 @@ static MATRIX: OnceLock<EffectiveMatrix> = OnceLock::new();
 ///
 /// 与 [`ROWS`] 的分工：表是**部署事实**（常量、构造期定稿），这里是**运行期身份事实**
 /// ——哪个 agent 身份真的被哪个会话绑着。查询侧合流（[`EffectiveMatrix`]）：
-/// **登记过的绑定行就是有效行**，未登记才回退部署行；委派子会话登记的是
+/// **登记过的绑定行就是有效行**，未登记才回退部署行；委派子智能体登记的是
 /// 父行 ∩ 自己的声明行（[`bind_inheriting`]）。可见域**不**登记
 /// （[`EffectiveMatrix::can_see`] 只认部署表）：能力可以随绑定来，
 /// 「看见别人的 shared」只能来自部署登记。
@@ -378,7 +378,7 @@ fn write_bound() -> Option<std::sync::RwLockWriteGuard<'static, BoundRows>> {
     }
 }
 
-/// 清掉某个会话地址登记过的**全部**行（身份改写时先撤旧行，回收时整册删除）。
+/// 清掉某个智能体地址登记过的**全部**行（身份改写时先撤旧行，回收时整册删除）。
 fn clear_agent_rows(map: &mut BoundRows, addr: &str) {
     map.retain(|_, entries| {
         entries.retain(|binding| binding.holder != addr);
@@ -394,10 +394,10 @@ fn clear_agent_rows(map: &mut BoundRows, addr: &str) {
 /// 例如 `agent/verifier` / `agent/arbiter` 的 `assert.verification`
 /// （C15：主智能体不自验），父窄子宽的交集在这里不适用。
 ///
-/// 未部署的主体（`--agent <id>` 选定的会话身份）才登记缺省行——这是
+/// 未部署的主体（`--agent <id>` 选定的智能体身份）才登记缺省行——这是
 /// 「能力随绑定来」的入口。
 ///
-/// `addr` 是**登记者**：登记行随这个会话地址的创建而来、随它的删除而去
+/// `addr` 是**登记者**：登记行随这个智能体地址的创建而来、随它的删除而去
 /// （[`unbind_agent`]）。同一会话改写身份时旧行先被撤掉——否则旧身份会挂着
 /// 一条谁也不认领的登记，直到会话结束。
 pub fn bind_root(addr: &str, principal: &str) {
@@ -421,7 +421,7 @@ pub fn bind_root(addr: &str, principal: &str) {
 /// **委派绑定**：`Scope::Child(parent)` 按
 /// **父能力 ∩ 子主体的显式声明**登记——委派不放大权威。
 ///
-/// - `addr`：登记者（**会话地址**）——行随会话创建而来、随删除而去；
+/// - `addr`：登记者（**智能体地址**）——行随会话创建而来、随删除而去；
 /// - `principal`：会话主体（主体地址）；
 /// - `from`：父主体（`Scope::Child(parent)` 的 `parent`）。
 ///
@@ -432,7 +432,7 @@ pub fn bind_root(addr: &str, principal: &str) {
 ///    子只保留父也持有的能力，父宽子窄时子仍只有自己声明的那些——两个方向都不
 ///    放大权威；
 /// 2. **`from` 无行时先给 `from` 登记会话面缺省**——委派上限的两侧都要在册
-///    （`turn_runner::within_delegation_ceiling` 判父行），否则子会话因父主体查不到行
+///    （`turn_runner::within_delegation_ceiling` 判父行），否则子智能体因父主体查不到行
 ///    而收束不了；
 /// 3. **登记失败 = 不登记**（fail-closed 的方向）：锁中毒只告警跳过，
 ///    未登记的主体照旧每个谓词为假。
@@ -475,7 +475,7 @@ fn bind_inheriting_in(matrix: &EffectiveMatrix, addr: &str, principal: &str, fro
 
 /// **会话结束 ⇒ 登记行回收**：一次删掉该会话登记过的全部行。
 ///
-/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——**会话地址**因此是
+/// 与 [`bind_root`] / [`bind_inheriting`] 的登记者是同一个键——**智能体地址**因此是
 /// 绑定面的**生命周期单位**，进程级只增不减只属于「会话还活着」的那些行。
 pub fn unbind_agent(addr: &str) {
     if addr.is_empty() {
@@ -554,7 +554,7 @@ fn insert_binding(map: &mut BoundRows, holder: &str, principal: &str, grants: Ve
 ///
 /// - **能力面**（`grants_*` / `can_write*` / `can_reply` / `can_produce_artifact`）=
 ///   部署表，绑定登记存在时以**绑定行为有效行**（未登记才回退
-///   部署行）——根会话未部署时登记会话面缺省，委派子会话登记父行 ∩ 自己的声明行，
+///   部署行）——根会话未部署时登记会话面缺省，委派子智能体登记父行 ∩ 自己的声明行，
 ///   两者都没有 ⇒ 每个谓词为假 ⇒ **fail-closed**：少一行是一条**拒绝**，不是一次
 ///   静默超权；
 /// - **可见域面**（`sees_of` / `can_see`）只认**部署表**：「谁能看见谁的 shared」是
@@ -624,7 +624,7 @@ impl EffectiveMatrix {
     /// 合流后的有效能力集：**登记过的绑定行就是有效行**（含空行——空 = 什么都不许）；
     /// 未登记才读部署表。
     ///
-    /// 为什么不是「部署行 ∪ 绑定行」：委派子会话的绑定行是**父行 ∩ 自己的声明行**
+    /// 为什么不是「部署行 ∪ 绑定行」：委派子智能体的绑定行是**父行 ∩ 自己的声明行**
     /// （[`bind_inheriting`]），再与部署行取并集会把刚夹掉的能力加回来——
     /// 「委派不放大权威」当场失效。
     fn effective_grants(&self, principal: &str) -> Vec<Capability> {

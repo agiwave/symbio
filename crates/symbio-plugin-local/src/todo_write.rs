@@ -21,7 +21,7 @@ use tokio::sync::{OnceCell, RwLock};
 /// （E-009）。
 use symbio_plugin_api::vocab::BEHAVIOR_TASK_TABLE as TASK_TABLE;
 
-/// 会话级任务清单存储：会话地址 -> 任务数组
+/// 会话级任务清单存储：智能体地址 -> 任务数组
 static TODO_STORE: OnceCell<RwLock<HashMap<String, Vec<Value>>>> = OnceCell::const_new();
 
 async fn todo_store() -> &'static RwLock<HashMap<String, Vec<Value>>> {

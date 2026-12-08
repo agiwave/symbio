@@ -418,7 +418,7 @@ async fn vdfs_self_description_has_no_mount() {
     assert_eq!(t.ext, EXT_AGENT);
     assert_eq!(t.title, "智能体");
     // 草稿节点与落成后走**同一个渲染器**（`ext = agent`，不是通用表单），
-    // 故不声明 `node_ext`：新建会话直接进会话详情页
+    // 故不声明 `node_ext`：新建会话直接进智能体详情页
     assert!(t.node_ext.is_none());
 
     // 新建会话是**草稿态**：会话还不存在，没有节点可挂 `schema`，故定义挂在**类型**上
@@ -524,7 +524,7 @@ async fn vdfs_watch_forwards_agent_changes() {
 // 定义侧的测试（`config_definition` 与 `AgentConfig::default()` 同源）在
 // `plugin.test.rs`；这里只测**经 provider 访问**的行为。
 
-/// 配置文件是 `ext = form` 的可写文档，**但它不在会话清单里**。
+/// 配置文件是 `ext = form` 的可写文档，**但它不在智能体清单里**。
 ///
 /// 「清单 = 业务列表」：`<根>/agent` 下应当只有会话。配置文件进设置菜单走
 /// 的是 CONFIGURABLE_VISITOR 那条通道（`capability_announce_configurable`），不靠清单并列
@@ -578,7 +578,7 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
     assert!(vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, DEL).await.is_err());
 }
 
-/// 会话清单里的每一项都带**选项定义**（`schema`）——前端零额外请求即可渲染选项栏
+/// 智能体清单里的每一项都带**选项定义**（`schema`）——前端零额外请求即可渲染选项栏
 /// （旧形态要一次 `options/list`）。
 ///
 /// 定义与「是哪个会话」无关（值走 `attributes.metadata`），故清单里逐项挂的是
@@ -621,7 +621,7 @@ async fn agent_list_carries_the_option_definition() {
         "定义要能自述——它是 `node.schema` 上唯一的呈现契约"
     );
     // 本 fixture 未装配容器 ⇒ 收集不到贡献方 ⇒ 字段表为空；生产路径由容器广播出
-    // 工作目录 / Model / 心跳 / 沙箱；子智能体绑定不占会话选项。
+    // 工作目录 / Model / 心跳 / 沙箱；子智能体绑定不占智能体选项。
     assert_eq!(schema["sections"][0]["fields"], serde_json::json!([]));
 
     // 当前值走 `attributes.metadata`（新形态的值载体）：写一次 metadata，
@@ -664,7 +664,7 @@ async fn agent_list_carries_the_option_definition() {
 
 /// 具名新建：**就地创建**，地址末段即会话 id。
 ///
-/// 这是 CLI 的「客户端指定会话 id」得以走 `vdfs/write` 的全部依据
+/// 这是 CLI 的「客户端指定会话 id」得以走 `vdfs.write` 的全部依据
 /// （旧 `agent/update` 路由唯一的独有能力）。
 #[tokio::test]
 async fn named_create_uses_the_address_as_the_agent_id() {
@@ -880,7 +880,7 @@ async fn creating_a_agent_registers_its_principal_row_and_deleting_it_reclaims_i
     );
 }
 
-/// **身份改写换行**：`vdfs/write` 的 metadata 覆盖分支把 `agent_id`
+/// **身份改写换行**：`vdfs.write` 的 metadata 覆盖分支把 `agent_id`
 /// 换掉时，旧主体的登记随即撤回、新主体即时有行——不等下一轮装配点兜底。
 #[tokio::test]
 async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
@@ -924,7 +924,7 @@ async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
     p.delete_agent_internal(aid).await.unwrap();
 }
 
-/// **委派子会话在创建时登记父行继承**，且随父会话删除一并回收。
+/// **委派子智能体在创建时登记父行继承**，且随父会话删除一并回收。
 ///
 /// 父 = 已部署的 worker（无发言权、只持产物），子 = 未部署身份 ⇒ 子行 = 父行；
 /// 父删除会连子目录一起删掉，登记面必须按同一棵子树回收。
@@ -986,7 +986,7 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
 
 /// 覆盖分支：metadata 浅合并 + 显式 `title` 写进 `metadata.title`。
 ///
-/// 合并语义只有这一处（`agent/update` 路由已退役，`vdfs/write` 是唯一写入路径），
+/// 合并语义只有这一处（`agent/update` 路由已退役，`vdfs.write` 是唯一写入路径），
 /// 分歧在结构上写不出来，因此这里直接断言合并行为本身。
 #[tokio::test]
 async fn write_merges_metadata_shallowly() {
@@ -1396,7 +1396,7 @@ async fn new_agent_ids_are_distinct() {
 // 在用户眼里是同一件事的两种做法（都让这一屏变空），留着只会让人在两条重叠的
 // 路径之间犹豫，因此整体下线——转写区段上只剩 `truncate` 这一个集合动词。
 //
-// 消息域的实时面与历史面合流为同一条 `vdfs/watch`。断言面是
+// 消息域的实时面与历史面合流为同一条 `vdfs.watch`。断言面是
 // 「投递了几条变更、每条说了什么」（`watch_changes`）：截断一例钉住这正是当前
 // 机制要守的边界（删除**逐条**下发，消费端不必整份重读；什么都没删**一条都不发**）。
 //
@@ -2149,7 +2149,7 @@ async fn expand_skeleton_rejects_malformed_params() {
 /// 写入端（`tool` 的 L0 守卫）把超限全文写进 `AGENT_KEY` 根下的
 /// `tool_archives/<file>`——其根就是本会话的 `agent_dir`。占位符印出的取回地址
 /// 经组合 VDFS 剥前缀后按 `<aid>/tool_archives/<file>` 路由到这里。本测试模拟写入
-/// 落点，验证会话地址面能读到**同一份物理文件**（取回链路不落空）。
+/// 落点，验证智能体地址面能读到**同一份物理文件**（取回链路不落空）。
 #[tokio::test]
 async fn tool_archives_read_back_via_agent_address() {
     let (_dir, p) = fixture();
@@ -2172,7 +2172,7 @@ async fn tool_archives_read_back_via_agent_address() {
         .await
         .unwrap();
 
-    // 取回：会话地址面 <aid>/tool_archives/<file>（组合 VDFS 剥掉虚拟根 + agent 前缀后）
+    // 取回：智能体地址面 <aid>/tool_archives/<file>（组合 VDFS 剥掉虚拟根 + agent 前缀后）
     let addr = format!("{id}/tool_archives/{file}");
     let read = vdfs_dispatch(&p, &vctx(), &addr, READ)
         .await
@@ -2320,7 +2320,7 @@ async fn history_lists_same_workspace_packed_only() {
         .is_err());
 }
 
-/// 会话内部目录清单里出现 `history` 段（「进入下一级」能看到历史打包会话页）。
+/// 智能体内部目录清单里出现 `history` 段（「进入下一级」能看到历史打包会话页）。
 #[tokio::test]
 async fn agent_internal_dirs_include_history() {
     let (_dir, p) = fixture();
@@ -2411,7 +2411,7 @@ async fn root_list_lists_every_agent() {
 }
 
 /// 只读由**访问位**表达，不由任何业务字段表达：
-/// 活跃会话可写、归档备份 / 子会话只读——前端因此不需要认识 `packed`。
+/// 活跃会话可写、归档备份 / 子智能体只读——前端因此不需要认识 `packed`。
 #[tokio::test]
 async fn readonly_is_expressed_by_access_flags() {
     let (_dir, p) = fixture();
@@ -2447,12 +2447,12 @@ async fn readonly_is_expressed_by_access_flags() {
     assert!(!member.node.access.write, "历史成员必须是只读节点");
 }
 
-/// 子会话记录也是只读：它没有 `packed`，但同样不可继续对话。
+/// 子智能体记录也是只读：它没有 `packed`，但同样不可继续对话。
 #[tokio::test]
 async fn sub_agent_nodes_are_readonly() {
     let (_dir, p) = fixture();
     seed(&p, "parent", "/ws/a").await;
-    // 子会话是独立会话文件 + `parent_agent_id` 归属（与 workdir 无关）
+    // 子智能体是独立会话文件 + `parent_agent_id` 归属（与 workdir 无关）
     let mut sub = Agent::new("kid");
     sub.metadata =
         serde_json::json!({ "parent_agent_adr": symbio_platform::vap_addr!("agent/parent") });

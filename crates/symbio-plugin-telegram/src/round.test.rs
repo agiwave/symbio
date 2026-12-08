@@ -51,7 +51,7 @@ fn assistant(id: &str, status: NodeStatus, content: &str) -> ChatNode {
 
 #[test]
 fn agent_node_itself_is_not_a_message() {
-    // 会话节点自身归运行态，不归消息面——认错了会让「会话离开 working」被当成一条消息。
+    // 智能体节点自身归运行态，不归消息面——认错了会让「会话离开 working」被当成一条消息。
     let c = change(AGENT_ADDR, serde_json::json!({}));
     assert!(message_at(AGENT_ADDR, &c).is_none());
 }

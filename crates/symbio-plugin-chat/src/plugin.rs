@@ -1335,7 +1335,7 @@ fn room_definition() -> DetailDefinition {
 
 /// 房间条目节点：**工作区资源**（`ext = room`），点一下就是群聊界面。
 ///
-/// 与会话节点同一形态：标题 / 摘要 / 相对时间由节点投影，`schema` 只声明动作，
+/// 与智能体节点同一形态：标题 / 摘要 / 相对时间由节点投影，`schema` 只声明动作，
 /// 正文（消息与成员）由前端在详情页读一次房间地址（`read`）取全。
 fn room_node(file: &crate::model::RoomFile) -> VdfsNode {
     let room = &file.room;

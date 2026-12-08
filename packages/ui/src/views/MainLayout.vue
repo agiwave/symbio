@@ -29,7 +29,7 @@
     <Onboarding />
     <!-- 全局命令面板（Cmd/Ctrl+K）：显隐只由快捷键表决定，不放进任何 store
          ——面板是本壳的职责（本文件是唯一持有它的人），第二份真相无益 -->
-    <!-- 资源与类别命令由面板自己按 `vdfs/tree` 搜出来（补一张前端表就是第二份
+    <!-- 资源与类别命令由面板自己按 `vdfs.tree` 搜出来（补一张前端表就是第二份
          真相）；这里只注入**树里到不了**的壳级设置，见 `globalCommands`。 -->
     <CommandPalette :visible="paletteOpen" :commands="globalCommands" @close="paletteOpen = false" />
     <!-- 快捷键速查（Cmd+/）：内容直接读登记表，所以它永远不会和真实键位不一致 -->
@@ -99,7 +99,7 @@ const agentDir = ref('')
  * ## 为什么要两级找
  *
  * 树的判定是**逐层自述可遍历**（`t` 位）。配置门面（插件管理）不自述可遍历，
- * 所以它的分区——外观面板就是其中之一——在 `vdfs/tree` 里永远不出现。只查树时
+ * 所以它的分区——外观面板就是其中之一——在 `vdfs.tree` 里永远不出现。只查树时
  * `Ctrl+,` 一律报「没有找到外观设置面板」（实测），这不是面板没有，而是**找法
  * 漏了一层**。于是：先查树（一层就够，绝大多数类别都在），树里没有就退回
  * 「列一层」——对根下每个目录各发一次 list，仍按渲染器认领。两次都不认名字。
@@ -137,7 +137,7 @@ async function findAppearancePanel(): Promise<AdrItem | null> {
 /**
  * 命令面板里**由本壳提供**的命令。
  *
- * 资源与类别不在这里：它们是 `vdfs/tree` 的事实，面板自己搜得到，补一张前端表
+ * 资源与类别不在这里：它们是 `vdfs.tree` 的事实，面板自己搜得到，补一张前端表
  * 就是第二份真相。这里只有「树里到不了」的壳级设置——外表面板挂在配置门面下，
  * 门面不自述可遍历，所以给它一条显式命令，执行体就是 `openAppearance`（它自己
  * 负责找到目的地，本文件不写死任何挂载名）。
@@ -216,18 +216,18 @@ useHotkeys('main-layout', [
             agentDir.value = d
             go(d)
           })
-          .catch((e) => logger.info('MainLayout', 'Cmd+N 未启用：会话挂载点没认出来', e))
+          .catch((e) => logger.info('MainLayout', 'Cmd+N 未启用：智能体挂载点没认出来', e))
       }
     },
   },
 ])
 
 /**
- * 当前空间的会话挂载目录一变，就向三个实时消费端各登记一次。
+ * 当前空间的智能体挂载目录一变，就向三个实时消费端各登记一次。
  *
- * **为什么必须在这里**：会话挂载目录不止一份——子智能体空间
+ * **为什么必须在这里**：智能体挂载目录不止一份——子智能体空间
  * （`<根>/agent/<id>/…`）是一棵完整子树，内部有自己的 `agent` 挂载，其下
- * 消息 / 会话节点 / 收件箱的地址前缀与根那份**不同**。只订根那一份，子空间里
+ * 消息 / 智能体节点 / 收件箱的地址前缀与根那份**不同**。只订根那一份，子空间里
  * 跑起来的会话在界面上永远不动（后端跑得再对也看不见）。
  *
  * 登记是**幂等**的，且允许在订阅启动**之前**调用（三个模块都把它记进自己的
@@ -237,13 +237,13 @@ watch(
   () => [agents.agentSpace, agents.list.length] as const,
   async ([dir]) => {
     if (!dir) return
-    // 只有**会话挂载点**才能推导 `<aid>/<集合段>`。会话内部路径（`<aid>/agent`
+    // 只有**智能体挂载点**才能推导 `<aid>/<集合段>`。智能体内部路径（`<aid>/agent`
     // / `<aid>/workdir` 等）也曾从这里流进来，结果三个消费端各自去 list 它、各自
     // 报「下没有任何会话可供推导」。登记前按节点自述核一次，错的地址就地挡住。
     const node = await statAdr(READBACK_REASON.BOOTSTRAP, dir)
     if (disposed) return
     if (!isAgentExt(node?.new_type?.ext)) {
-      logger.warn('MainLayout', `会话空间 ${dir} 不是会话挂载点，跳过实时订阅登记`)
+      logger.warn('MainLayout', `会话空间 ${dir} 不是智能体挂载点，跳过实时订阅登记`)
       return
     }
     void registerAgentMount(dir)
@@ -256,10 +256,10 @@ watch(
 onMounted(async () => {
   // 启动**会话转写同步**（VDFS 变更 → 会话 store）
   //
-  // 实时面的全部内容只经一条通道（`event_bus` 的 `vdfs` 频道 + `vdfs/watch` 登记）。
-  // 会话是容器，其下是若干并列的集合（消息 / 子会话 / 记忆 / 工作目录，后续还有
+  // 实时面的全部内容只经一条通道（`event_bus` 的 `vdfs` 频道 + `vdfs.watch` 登记）。
+  // 会话是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录，后续还有
   // 任务列表、请求队列……），地址形状统一为 `<aid>/<集合段>/<项 id>`，**身份就是
-  // 地址末段**。两类地址各有归属：`<aid>` = 会话节点自身（运行态 / 资源，归
+  // 地址末段**。两类地址各有归属：`<aid>` = 智能体节点自身（运行态 / 资源，归
   // `agentNodeSync`）；`<aid>/message/<mid>` = 一条消息（归这里）。
   //
   // 消息帧的语义全在字段上，没有操作枚举——顺序是**节点属性**（`ChatNode.seq`），
@@ -284,9 +284,9 @@ onMounted(async () => {
     allAgentAdrs: () => agents.list.map((s) => s.agent_adr),
   })
 
-  // 会话清单的 VDFS 订阅同样由外壳接线（store 自己不挂监听器），
+  // 智能体清单的 VDFS 订阅同样由外壳接线（store 自己不挂监听器），
   // 于是 HMR / 测试不会叠监听器，订阅的启停也看得见。
-  // 现在是 async：订阅前缀（会话挂载目录）要按数据认出来，不是常量。
+  // 现在是 async：订阅前缀（智能体挂载目录）要按数据认出来，不是常量。
   await startAgentNodeSync(agents)
   if (disposed) return
 
@@ -335,7 +335,7 @@ onMounted(async () => {
     .then((dir) => {
       agentDir.value = dir
     })
-    .catch((e) => logger.info('MainLayout', 'Cmd+N 未启用：会话挂载点没认出来', e))
+    .catch((e) => logger.info('MainLayout', 'Cmd+N 未启用：智能体挂载点没认出来', e))
 })
 
 // 全局键监听：装在 setup 里、拆在 unmount，与上面那张表的注册期**同宽**

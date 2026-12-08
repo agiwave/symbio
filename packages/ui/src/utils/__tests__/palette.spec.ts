@@ -49,7 +49,7 @@ const SKILLS = node({ path: `${ROOT}/skill`, name: 'skill', title: '技能' })
 const S_ABC = node({ path: `${ROOT}/agent/abc`, name: 'abc', title: 'abc 报表' })
 const S_LOGIN = node({ path: `${ROOT}/agent/s1`, name: 's1', title: '登录问题', description: 'abc 组件的登录' })
 const M_GPT = node({ path: `${ROOT}/model/gpt`, name: 'gpt', title: 'GPT-4o', description: '模型网关' })
-/** 会话内部的一条消息：比条目更深一层，不该进全局面板 */
+/** 智能体内部的一条消息：比条目更深一层，不该进全局面板 */
 const MSG = node({ path: `${ROOT}/agent/abc/message/m1`, name: 'm1', title: 'm1 消息' })
 /** 外来地址（不在根之下）：一律不参与 */
 const FOREIGN = node({ path: `/etc/hosts`, name: 'hosts', title: 'hosts' })

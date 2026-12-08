@@ -39,7 +39,7 @@ pub(super) fn max_seq(messages: &[ChatNode]) -> i64 {
 /// 按切片顺序为消息补发 `seq`（**只补缺号**），返回分配后的新水位。
 ///
 /// 自 core 的 `chat_node` 迁入。`seq` **字段**是跨栈 schema
-/// （前端逐字段镜像，必须留 core，见该字段文档）；而「怎么补号」是会话存储的实现策略
+/// （前端逐字段镜像，必须留 core，见该字段文档）；而「怎么补号」是智能体存储的实现策略
 /// ——调用点只有本文件的 `replace_all` 一处，故与它的兄弟 `append_messages`
 /// （另一条分配路径）同处一文件，两条路径可以直接对照着读。
 ///
@@ -500,7 +500,7 @@ impl PersistentChatAgent {
         // 孤儿存档：`replace_all` 整体重写消息列表（L2 语义压缩 /
         // Streaming 清理），被丢弃消息引用的 L0 `tool_archives/` 存档随之失去引用。
         // 此处**只统计不删除**（审计 A3）：存档的磁盘生命周期归 `tool` 插件的
-        // L0 守卫（会话作用域的 `ARCHIVE_KEEP`）统一负责，写入路径不再
+        // L0 守卫（智能体作用域的 `ARCHIVE_KEEP`）统一负责，写入路径不再
         // 承担删文件职责——历史上这里需要在删除前做"拒绝 `..` + 限定 archives 根"
         // 的双重路径校验，正是因为把不可信输入变成了删除动作。
         if let Some(dir) = self.store.agent_dir(&self.agent_id) {
@@ -583,7 +583,7 @@ pub(super) fn ensure_durable_states(
 /// 存储与前端节点树可回看全部历史。
 ///
 /// **只删节点、不删文件**（审计 A3）：`meta.archive_path` 指向的 L0 存档由
-/// `tool` 插件的 L0 守卫按会话作用域的 `ARCHIVE_KEEP`（按修改时间）统一
+/// `tool` 插件的 L0 守卫按智能体作用域的 `ARCHIVE_KEEP`（按修改时间）统一
 /// 回收。写入路径此前把不可信的消息 meta 当删除依据（需额外做 `..` 与根目录
 /// 双重校验），且"淘汰旧轮"删掉的常是最新存档——职责错位，故收敛为纯节点裁剪。
 ///

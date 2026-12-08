@@ -28,8 +28,8 @@ pub(crate) const V2_WAL_FILE: &str = "v2-events.wal";
 /// 会话内固定子目录名：L3 压缩前完整历史 transcript 转存。
 pub const TRANSCRIPTS_SUBDIR: &str = "transcripts";
 
-/// 父会话目录内安放**子会话**的固定子目录名（机制约定，见
-/// `store` 模块头「子会话嵌套存储」）：
+/// 父会话目录内安放**子智能体**的固定子目录名（机制约定，见
+/// `store` 模块头「子智能体嵌套存储」）：
 /// `<根>/<safe(父)>/agents/<safe(子)>/`。
 ///
 /// 与另两个子目录常量同处一地：路径词汇只定义一次。此前它住在 `store` 里，
@@ -46,34 +46,34 @@ pub(crate) fn safe_id(agent_id: &str) -> String {
     symbio_providers::vdfs_safe_segment(agent_id)
 }
 
-/// 会话目录：`<会话存储根>/<safe_id>/`
+/// 会话目录：`<智能体存储根>/<safe_id>/`
 ///
-/// `root` = 会话存储根（本插件自己的目录）。
+/// `root` = 智能体存储根（本插件自己的目录）。
 pub(crate) fn agent_dir(root: &std::path::Path, agent_id: &str) -> std::path::PathBuf {
     root.join(safe_id(agent_id))
 }
 
-/// **全会话事实源**的路径枚举（含嵌套子会话，任意深度）——部署级读侧的遍历入口。
+/// **全会话事实源**的路径枚举（含嵌套子智能体，任意深度）——部署级读侧的遍历入口。
 ///
 /// ## 为什么需要它（三个读方同一个坑）
 ///
-/// 子会话不是顶层平级目录，而是住在父目录的 [`SUB_AGENTS_SUBDIR`] 里
+/// 子智能体不是顶层平级目录，而是住在父目录的 [`SUB_AGENTS_SUBDIR`] 里
 /// （`<根>/<safe(父)>/agents/<safe(子)>/`，可继续嵌套）。只扫一层
 /// （`<根>/<aid>/v2-events.wal`）的读方会**整棵子树都看不见**：
 ///
-/// - 淘汰闸的覆盖层（`tool_executor/elimination.rs`）：裁决落在子会话的 WAL 里
-///   ⇒ 「换个**子会话**就能绕开淘汰」——与它要消灭的「换个会话」同形；
+/// - 淘汰闸的覆盖层（`tool_executor/elimination.rs`）：裁决落在子智能体的 WAL 里
+///   ⇒ 「换个**子智能体**就能绕开淘汰」——与它要消灭的「换个会话」同形；
 /// - stats 的实例聚合（`stats.rs::fleet_reading`）：文档写着「**所有**会话」，
 ///   实现只数顶层 ⇒ 文档在说假话；
 /// - （记忆召回是第三个同形扫描，**已裁决为刻意一层**——范围跟着信息增量走：
-///   子会话事实经工具结果回流、shared 记忆与父会话重复、判断记忆本不出会话，
+///   子智能体事实经工具结果回流、shared 记忆与父会话重复、判断记忆本不出会话，
 ///   深遍的边际信息量 ≈ 0 且会把预算名额让给分形树。理由与判据见
 ///   `memory_events::recall_view` 的「扫描范围」节与
 ///   。）
 ///
 /// ## 为什么是深遍而不是「多层」
 ///
-/// 子会话可以再派生子会话（分形），「下探一层」修不了第二层。判据是
+/// 子智能体可以再派生子智能体（分形），「下探一层」修不了第二层。判据是
 /// **存在性**（有没有 WAL 文件）而不是目录名清单——`tool_archives` /
 /// `transcripts` 这些非事实源子树里没有 `v2-events.wal`，天然被过滤，
 /// 不需要为它们维护一份排除名单。
@@ -94,7 +94,7 @@ pub(crate) fn agent_wals_deep(root: &std::path::Path) -> Vec<std::path::PathBuf>
             if wal.is_file() {
                 out.push(wal);
             }
-            // 无论本层有没有 WAL 都继续下探：会话目录与子会话容器是两件事
+            // 无论本层有没有 WAL 都继续下探：会话目录与子智能体容器是两件事
             // （顶层目录带 WAL，它的 `agents/` 里还有带 WAL 的子目录）。
             walk(&path.join(SUB_AGENTS_SUBDIR), out);
         }

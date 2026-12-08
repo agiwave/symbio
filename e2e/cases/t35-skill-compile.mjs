@@ -49,7 +49,7 @@ import {
   readAgentMessages,
 } from '../helpers.mjs';
 
-/** A / B 两个会话共用一个 homedir ⇒ 共用一个会话存储根（B 用来验技能跨进程稳定）。 */
+/** A / B 两个会话共用一个 homedir ⇒ 共用一个智能体存储根（B 用来验技能跨进程稳定）。 */
 const SID_A = 'e2e-t35-a';
 const SID_B = 'e2e-t35-b';
 
@@ -248,7 +248,7 @@ export default defineCase(
         assertEq(one.uses, 2, '第 2 / 3 轮各用一次（编译那一轮还没有技能）');
         assertEq(one.fallbacks, 0, '置信度恒 1.0 ⇒ 不走回退');
 
-        // ── 请求级注入 ⇒ 会话存储里一个字都不该多（与 T29 同口径）────────────
+        // ── 请求级注入 ⇒ 智能体存储里一个字都不该多（与 T29 同口径）────────────
         const msgsA = await readAgentMessages(api, SID_A);
         assert(
           !msgsA.some((m) => textOf(m).includes(HEAD)),

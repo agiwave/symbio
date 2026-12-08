@@ -22,8 +22,8 @@ impl: done
 1. **做成插件完全可行，且是更优解**——设置页的配置 UI 是现成机制，前端真的不用动。
 2. **WebSocket 是对的**，它确实是本场景的最优传输。
  但有个必须写进设计的细节：**WebSocket 解决的是"通道"，不解决"信源"**——
- 往收件箱写消息（`vdfs/write <会话地址>/inbox`）是 fire-and-forget，AI 增量走的是
- VDFS 变更（`kind = "vdfs"`）。连上 WS 后**必须订阅总线 + 对会话地址登记 `vdfs/watch`**
+ 往收件箱写消息（`vdfs.write <智能体地址>/inbox`）是 fire-and-forget，AI 增量走的是
+ VDFS 变更（`kind = "vdfs"`）。连上 WS 后**必须订阅总线 + 对智能体地址登记 `vdfs.watch`**
  （两步缺一不可）才收得到流（前端也是这么做的）。详见 §5.3。
 3. 全部代码集中在**一个插件目录**（`crates/symbio-plugin-gateway/src/`），其余机制全部复用。
 
@@ -36,12 +36,12 @@ impl: done
 | 分形路由唯一入口 | `root.route(path, ctx)`；路径是 `route` 的参数（从请求 metadata 提取），其余入口参数是上下文键值对（`crates/symbio-platform/src/sdk/keys/`） | 服务只做"请求 → `PluginSimpleRequest`"翻译，业务零改动 |
 | 默认装配清单 | `crates/symbio-plugin-home/src/plugin.rs` 的 `SYSTEM_PLUGINS`，经 ctx 键 `REQUIRED_PLUGINS` 随构造传入 | 容器据此补目录 / 配置文件并实例化（容器**不内置**任何清单）；`gateway` 是可选插件，需先从插件市场安装、目录进入容器根后才被扫描挂载 |
 | 插件构造 | `Composite::build` **扫描自己的目录（系统根）**，逐目录 `creator_create_object`，并把插件自身目录经 `PLUGIN_DIR` 告知它 | 网关的开关就是它自己 `PLUGIN.yml` 里的 `inbound_enabled` |
-| 插件配置 | **没有第二条配置协议**：配置 = 插件目录里的 `PLUGIN.yml`（`<根>/gateway/PLUGIN.yml`），可信 Manager 经 `vdfs/read` / `vdfs/write` 读写 | Model 只能查看不含正文的节点元数据；网关只要把自己的 `PluginConfigFile` 声明出去即可被设置页使用 |
+| 插件配置 | **没有第二条配置协议**：配置 = 插件目录里的 `PLUGIN.yml`（`<根>/gateway/PLUGIN.yml`），可信 Manager 经 `vdfs.read` / `vdfs.write` 读写 | Model 只能查看不含正文的节点元数据；网关只要把自己的 `PluginConfigFile` 声明出去即可被设置页使用 |
 | 设置页清单 | `ConfigurableVisitor` 收集通道（`crates/symbio-platform/src/sdk/capability/configurable.rs`）：插件在 `traverse` 里 `capability_announce_configurable` 一次 | 网关的「开放接口」自动出现在设置页，**前端零改动** |
 | 设置页表单 | 由配置的**拥有者**产出 `DetailDefinition`（作为节点 `schema` 下发） | 网关表单由后端下发定义，前端表单渲染器自动渲染 |
 | 宿主级上下文注册表先例 | `HomedirRegistry`（`crates/symbio-plugin-home/src/homedir.rs`） | 全局弱引用登记表的同款风格（见 §4.1 的 `parent` 转发） |
 | 连接管理 | 网关 WS 循环 + `RuntimeHost` | 网关在 WS 循环内自持连接生命周期，与 CLI serve 共用同一条路径 |
-| 事件总线 | `EventBus` + `event_bus/subscribe` + `vdfs/watch` | 直接复用（AI 流的信源 = VDFS 变更，见 §5.3） |
+| 事件总线 | `EventBus` + `event_bus/subscribe` + `vdfs.watch` | 直接复用（AI 流的信源 = VDFS 变更，见 §5.3） |
 
 > 依托点**不是** `config/get` / `config/set` 协议、`SETTING_SECTIONS` 分区表或
 > `load_path` / `save_path`——这三样都不存在（配置已回到插件目录）。本设计的结论是
@@ -91,23 +91,23 @@ crates/symbio-plugin-gateway/src/
 **Runtime 分派不是外部授权白名单**。未获传输层信任的 `Model` 入站在到达 Runtime 或
 `parent.route` 之前，先由共享入站策略执行默认拒绝：
 
-- 只允许 `vdfs/root`、`event_bus/subscribe`，以及会话地址域内的
-  `vdfs/list|tree|stat|read|search|watch|unwatch`；
-- `vdfs/write` 只允许纯文本写入 `<根>/agent/<id>/inbox`，不接受二进制；
+- 只允许 `vdfs.root`、`event_bus/subscribe`，以及智能体地址域内的
+  `vdfs.list|tree|stat|read|search|watch|unwatch`；
+- `vdfs.write` 只允许纯文本写入 `<根>/agent/<id>/inbox`，不接受二进制；
 - 其余路由一律拒绝，包括 `agent/*` 内部编排、`hook/*`、`telegram/*`、`home/*`、
   `sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit`；
-- 会话地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
+- 智能体地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
   NTFS 备用数据流；`message/<虚拟节点 ID>` 的末段允许 `round:` / `opening:` / `report:` 等
   节点身份冒号，它不是物理文件名。根名由运行期声明提供，入口不写字面量；
-- Model metadata 只保留 `path`、`trace_id` 与可选 `agent_adr`（值是会话地址），并固定记来源为
+- Model metadata 只保留 `path`、`trace_id` 与可选 `agent_adr`（值是智能体地址），并固定记来源为
   `person/gateway`。`workdir`、`source_principal`、运行模式、provider、风险、沙箱与审批
   等字段全部剥离，不能借收件箱或 worker 上下文伪造执行参数；
-- Model 的 `event_bus/subscribe` 与 SSE 通道只转发会话地址域内的 VDFS 变更；系统握手与
+- Model 的 `event_bus/subscribe` 与 SSE 通道只转发智能体地址域内的 VDFS 变更；系统握手与
   resync 标记保留。总线本身没有按连接过滤，入口过滤因此不可省略，否则其他 Manager
   客户端 watch 的会话正文会广播给外部 Model。
 
 带同源证据的本地请求与持有效令牌的请求获得 `Manager` 身份，由 RuntimeHost 按管理调用
-路由到 root；这是远程完整应用控制的授权边界。普通 Model 的会话地址限制是**公开聊天的
+路由到 root；这是远程完整应用控制的授权边界。普通 Model 的智能体地址限制是**公开聊天的
 最小数据面，不是用户级 ACL**：未配置令牌时服务仅允许回环绑定，远程接入必须使用令牌，
 因此当前没有“免令牌远程多用户”承诺。只读模式与 Model 白名单同时生效，白名单只收窄，
 不会因开启只读而放开管理或写入路由。
@@ -117,7 +117,7 @@ crates/symbio-plugin-gateway/src/
 | 时机 | 行为 |
 |---|---|
 | `build(ctx)` | 读 config；`inbound_enabled` 且 `inbound_protocol = http` → `spawn` server（保存 `JoinHandle` + `CancellationToken`）；`native` 或关闭则不监听 |
-| 配置写入 | `vdfs/write` `<根>/gateway/PLUGIN.yml` → `PluginConfigFile::apply` 落盘 → 本插件在自己的 `write` 返回后 **stop 旧 server + start 新 server**（端口/开关变更必须重启监听，不能像普通配置那样只改内存） |
+| 配置写入 | `vdfs.write` `<根>/gateway/PLUGIN.yml` → `PluginConfigFile::apply` 落盘 → 本插件在自己的 `write` 返回后 **stop 旧 server + start 新 server**（端口/开关变更必须重启监听，不能像普通配置那样只改内存） |
 | `home/reload` | 插件实例被重建（worker composite 清空重建），旧实例 `Drop` → cancel token → 端口释放；新实例按新配置启动 |
 | `Drop` | `CancellationToken::cancel` + `abort` task |
 | 客户端断开 | 连接读写半关闭 → 结束该会话的 pump 任务（**不** abort 后端任务，AI 继续跑完并持久化） |
@@ -143,7 +143,7 @@ crates/symbio-plugin-gateway/src/
 
 ```http
 POST /api/v1/invoke
-{ "metadata": { "path": "vdfs/read", "agent_adr": "<方案>://agent/s_xxx", "trace_id": "..." },
+{ "metadata": { "path": "vdfs.read", "agent_adr": "<方案>://agent/s_xxx", "trace_id": "..." },
  "payload": { "path": "<根>/agent/s_xxx" } }
 ```
 
@@ -208,27 +208,27 @@ Authorization: Bearer <token>
 原管理面）→ `build_ctx`（`metadata` 逐键注入上下文，并强制写入传输层确认的 `VdfsCaller`）
 → 宿主分发桥（仅 worker 会话调用与 `vdfs/*`）→ 未接管时 `parent.route(path, ctx)` → 按
 `PluginPayload` 三态分派。Model 返回会话通道时，入口在通道外包一层
-会话地址过滤；Manager 通道保持完整管理面。
+智能体地址过滤；Manager 通道保持完整管理面。
 
-### 5.3 ⚠️ AI 流式输出：WebSocket 之后还必须**再开一条** `vdfs/watch`
+### 5.3 ⚠️ AI 流式输出：WebSocket 之后还必须**再开一条** `vdfs.watch`
 
 **这是本设计最容易被误解的一点，务必注意。**
 
-- 往收件箱写消息（`vdfs/write <根>/agent/<id>/inbox`）是 **fire-and-forget**：
+- 往收件箱写消息（`vdfs.write <根>/agent/<id>/inbox`）是 **fire-and-forget**：
  后台任务受理后**立即返回**，**不会**返回一个可以读流的 Agent 通道。
  （该写入面上不存在同义的 `agent/chat/send` 路由与 `handle_chat_send_oneoff`，
  见 [DE-012-智能体输入与地址](../../../../docs/003-design/012-智能体输入与地址.md "DE-012-智能体输入与地址")。）
-- AI 的增量**不在**那条写入连接上。会话实时面——消息转写**与会话运行态**——
+- AI 的增量**不在**那条写入连接上。会话实时面——消息转写**与智能体运行态**——
  是 **VDFS 变更**（`kind = "vdfs"`），落在会话子树 `<根>/agent/<id>` 上
  （`<根>` 是对外展示根，运行期取回，不写字面量——见 `docs/004-ref/003-ROUTES.md`）。
 
 **因此第三方必须再建一条 WS 连接，两步缺一不可**：
 
 1. `event_bus/subscribe` —— 开**通道**（载荷空，按 `kind` 在客户端过滤）；
-2. `vdfs/watch` —— 开**闸**：登记决定哪些路径的变更会发布；总线仍广播给所有订阅者，
+2. `vdfs.watch` —— 开**闸**：登记决定哪些路径的变更会发布；总线仍广播给所有订阅者，
    外部 Model 的会话域过滤由入口完成。
 
-外部 Model 按 §4.1 使用同一条公开聊天契约，但 watch 地址必须落在会话地址域内；若在
+外部 Model 按 §4.1 使用同一条公开聊天契约，但 watch 地址必须落在智能体地址域内；若在
 订阅与 watch 的 metadata 都声明同一个 `agent_adr`，实时帧进一步收窄到该会话。未声明时
 只保证不越过整个会话域，不能把它当作不同会话之间的授权隔离。Manager 客户端的 watch
 与订阅不受这层公开聊天限制。
@@ -236,7 +236,7 @@ Authorization: Bearer <token>
 ```jsonc
 // 第二条连接：订阅总线 + 登记会话子树（发消息那条用完即走，不是同一条）
 → { "metadata": { "path": "event_bus/subscribe" }, "payload": {} }
-→ { "metadata": { "path": "vdfs/watch" }, "payload": { "path": "<根>/agent/<id>" } }
+→ { "metadata": { "path": "vdfs.watch" }, "payload": { "path": "<根>/agent/<id>" } }
 // 此后该连接逐帧下发 PluginFrame::Data：
 ← { "Data": { "type": "bus_event", "data": { "kind": "vdfs", "principal": null,
  "data": { "path": "<根>/agent/<id>/message/m1", "data": { "id": "m1", "content": "第一" } } } } }
@@ -247,27 +247,27 @@ Authorization: Bearer <token>
 ```
 
 - **信封没有操作枚举**：形状 `{path, data?}`。**`path` 恒为被变更节点自身的
- 地址**——会话是容器，其下是若干并列的集合（消息 / 子会话 / 记忆 / 工作目录……），
+ 地址**——会话是容器，其下是若干并列的集合（消息 / 子智能体 / 记忆 / 工作目录……），
  集合项的形状统一为 `<aid>/<集合段>/<项 id>`，消息帧的落点就是 `<aid>/message/<mid>`
  这个节点，**身份在地址末段**（与 `data.id` 同一事实）。`data` 就是那条 `ChatNode`：
  `delta` ⇒ **尾部追加**（零回读）、`content` ⇒ 整条替换、`status = removed` ⇒ 就地
- 移除；运行态帧落在会话节点 `<aid>` 上，`data` 是全量节点视图，就地落定。
-- **无载荷变更** ⇒ 回读 / 重拉（`vdfs/read` 拿到的是**已含增量**的正文）；
+ 移除；运行态帧落在智能体节点 `<aid>` 上，`data` 是全量节点视图，就地落定。
+- **无载荷变更** ⇒ 回读 / 重拉（`vdfs.read` 拿到的是**已含增量**的正文）；
  资源删除回读 `stat` 得 `NotFound` 即删除。
 - **不要按到达顺序拼**：每条变更都带 `path`，节点**自带位置**（`ChatNode.seq`）。
  两个并行工具的变更会**混着到**、后生成的**先到**，按 `path` 分派、按 `seq` 排序即可。
 - **丢了怎么办**：`event_bus` 通道满时**不摘除订阅**，会补送一条 resync 指令
  （`data.data.type == "resync"`）——收到就按自己的作用域**整份重读**（幂等，安全）。
 
-> 换个说法：**WebSocket 把"通道"问题解决了，但"信源"是 `vdfs/watch` 上的会话子树。**
-> 设计里必须显式包含「另开一条连接 + `vdfs/watch` 登记」这两步，否则实现的人会以为
+> 换个说法：**WebSocket 把"通道"问题解决了，但"信源"是 `vdfs.watch` 上的会话子树。**
+> 设计里必须显式包含「另开一条连接 + `vdfs.watch` 登记」这两步，否则实现的人会以为
 > 连上 WS 发个 `chat/send` 就能收到流——收不到。
 
-> **为什么实时面是 `vdfs/watch`，不是另立一条流式协议**：订阅写进代码很容易，
+> **为什么实时面是 `vdfs.watch`，不是另立一条流式协议**：订阅写进代码很容易，
 > 但代价是把**数据的属性**当成**传输的属性**——顺序是**节点属性**（`ChatNode.seq`），
 > 「追加」不是新的事件取值而是 `updated` 上的 `delta` 字段（[DE-005-协议规范](../../../../docs/003-design/005-协议规范.md "DE-005-协议规范")）。
 > 一旦另立 `agent/stream` 这类订阅面，同一份顺序语义就要在传输层再实现一次，
-> 而第二个信源（运行态）还得再立一条。实时面因此只有 `vdfs/watch` 一条。
+> 而第二个信源（运行态）还得再立一条。实时面因此只有 `vdfs.watch` 一条。
 
 ### 5.4 运维端点
 
@@ -291,7 +291,7 @@ data: {"type":"bus_event","data":{"kind":"system","principal":null,"data":{"even
 - 每条 `data:` 承载**总线信封原样**（`{type:"bus_event", data:{kind, principal, data}}`），
   `kind` 由消费方自行分派；WS 客户端看到的是同一份东西，只是外层多包一层
   `{"Data": …}`。不写 `event:` 具名事件——那会让 `EventSource.onmessage` 收不到。
-- **要收到会话流仍需 `vdfs/watch`**（见 §5.3）：总线只是广播口，本端点不登记 watch、
+- **要收到会话流仍需 `vdfs.watch`**（见 §5.3）：总线只是广播口，本端点不登记 watch、
   也不按 `kind` 过滤。
 - 鉴权与 HTTP 同一规则（`Authorization`，**不接受查询串令牌**）。浏览器 `EventSource`
   不能自定义头，因此浏览器仍走 WS 子协议携带令牌；SSE 面向 `curl -N` / SDK 调试。
@@ -328,12 +328,12 @@ data: {"type":"bus_event","data":{"kind":"system","principal":null,"data":{"even
   `OPTIONS` 不先于来源校验放行，避免任意网页借回环免鉴权接口发起调用。
 - **只读模式**（`inbound_readonly`）：仅放行 `is_readonly_allowed` 白名单
  （清单见 [配置参考](../../../../docs/004-ref/001-CONFIGURATION.md "RE-001-CONFIGURATION")），其余 403/拒绝；
- `gateway/*` 一律拒绝，`GET /api/v1/events` 也拒绝（长连接广播），且 `vdfs/read`
+ `gateway/*` 一律拒绝，`GET /api/v1/events` 也拒绝（长连接广播），且 `vdfs.read`
  只要落在任何插件的 `PLUGIN.yml` 或 `plugin_manager/<插件名>` 配置别名上就拒绝
  （配置含 `inbound_token` 等凭据）。判断先经共享 VDFS 词法归一化，逐段空白、重复分隔符、反斜杠与
  尾随 `/.` 不构成绕过；Windows 的尾点 / 尾空格路径段与 NTFS 备用数据流别名（如
  `PLUGIN.yml::$DATA`）在任何 I/O 前失败关闭，不能依赖 `canonicalize` 识别，因为它会隐藏流名。
- 根名仍由 `vdfs/root` 运行期提供，入站策略不硬编码。模型条目的凭据由 provider 在通用 `read`
+ 根名仍由 `vdfs.root` 运行期提供，入站策略不硬编码。模型条目的凭据由 provider 在通用 `read`
  出口投影，插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。
  生产调用经 RuntimeHost 分发桥接管 worker 会话调用与 `vdfs/*`，统一注入宿主上下文；
 共享传输只把已通过令牌鉴权、或带明确同源证据的本地请求标为可信并赋予 `Manager`，
@@ -343,7 +343,7 @@ Runtime 的转发条件不是授权白名单。只有没有运行时的独立 in
 - **外部 Model 调用面**（§4.1）：只放行地址根、事件订阅、会话域 VDFS 读/监听与收件箱文本写入；
  路由、地址与 metadata 在 Runtime / worker 之前校验和清洗，实时帧只在外部 Model 通道上按会话域过滤。
  这是外部客户端的公开聊天协议，不改变宿主内部 worker / 子智能体的 Model 语义。
-- 危险操作分级（`local/cmd`（Windows）/ `local/sh` 类、`vdfs/write|delete` 归为
+- 危险操作分级（`local/cmd`（Windows）/ `local/sh` 类、`vdfs.write|delete` 归为
  `danger`）：**预留**，现行只有只读白名单与外部 Model 白名单两层。home 的分支不在任何分级里——
  外部 `Model` 入站拒绝（§4.1），可信 Manager 仍须经过网关只读白名单。
 - 审计：`trace_id` 随 `metadata` 透传进上下文，invoke 记入 tracing。
@@ -376,16 +376,16 @@ Runtime 的转发条件不是授权白名单。只有没有运行时的独立 in
 curl -H "Authorization: Bearer $T" http://127.0.0.1:9231/api/v1/health
 
 # 3) 连 WebSocket：令牌走 Authorization 头（浏览器改走子协议，见 §5.2），
-# 订阅总线，再对会话地址登记 watch（两步缺一不可，见 §5.3）
+# 订阅总线，再对智能体地址登记 watch（两步缺一不可，见 §5.3）
 wscat -c "ws://127.0.0.1:9231/api/v1/ws" -H "Authorization: Bearer $T"
 > {"metadata":{"path":"event_bus/subscribe"},"payload":{}}
-> {"metadata":{"path":"vdfs/watch"},"payload":{"path":"<根>/agent/s_xxx"}}
+> {"metadata":{"path":"vdfs.watch"},"payload":{"path":"<根>/agent/s_xxx"}}
 
 # 4) 另开一条连接发消息（fire-and-forget；收件箱地址面，`agent_adr` 由地址给出）。
 # 需要重试语义时带 Idempotency-Key：同一把键的第二次投递回 409（见 §5.1.1）。
 curl -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuidgen)" \
  -X POST http://127.0.0.1:9231/api/v1/invoke \
- -d '{"metadata":{"path":"vdfs/write","agent_adr":"<方案>://agent/s_xxx"},"payload":{"path":"<根>/agent/s_xxx/inbox","text":"你好"}}'
+ -d '{"metadata":{"path":"vdfs.write","agent_adr":"<方案>://agent/s_xxx"},"payload":{"path":"<根>/agent/s_xxx/inbox","text":"你好"}}'
 # → {"type":"Data","data":{...}}（受理即回；正文走第 3 步那条连接的变更帧）
 
 # 5) 回到订阅那条 wscat 窗口：应持续收到 kind=vdfs 的 bus_event 变更帧

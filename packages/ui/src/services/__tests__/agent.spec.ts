@@ -1,7 +1,7 @@
 /**
- * agent 服务 —— 会话清单映射 + 全部写入落点单测（node 环境）
+ * agent 服务 —— 智能体清单映射 + 全部写入落点单测（node 环境）
  *
- * `listAgents()` 走 `vdfs/list`：读 `<根>/agent` 的目录内容。
+ * `listAgents()` 走 `vdfs.list`：读 `<根>/agent` 的目录内容。
  * 本单测锁定「AdrNode → AgentListItem」的映射口径：
  * 会话侧栏的标题 / 工作目录 / 运行中状态全部依赖它，一旦后端字段名或前端取值
  * 方式漂移，表现为**静默退化**（侧栏拿不到 workdir、停止按钮失效），很难肉眼发现。
@@ -13,9 +13,9 @@
  *
  * | 操作 | 落点 |
  * |---|---|
- * | 删除会话 | `vdfs/delete(<根>/agent/<id>)` |
- * | 改 metadata / 标题 | `vdfs/write(<根>/agent/<id>)` |
- * | 改写某条消息 | `vdfs/write(…/message/<mid>)` |
+ * | 删除会话 | `vdfs.delete(<根>/agent/<id>)` |
+ * | 改 metadata / 标题 | `vdfs.write(<根>/agent/<id>)` |
+ * | 改写某条消息 | `vdfs.write(…/message/<mid>)` |
  * | 删该条及其后 | `action(…/message/<mid>, "agent.truncate")` |
  *
  * 「清空历史」（`chat/clear_messages` → `action(…/message, "agent.clear")`）
@@ -211,7 +211,7 @@ describe('deleteAgent（会话级删除 → vdfs/delete）', () => {
 
     await deleteAgent(`${SCHEME.mountDir}/abc`)
 
-    // 地址必须带会话 id：少了 id 就是删整个会话挂载根（灾难级）
+    // 地址必须带会话 id：少了 id 就是删整个智能体挂载根（灾难级）
     expect(vi.mocked(deleteAdr)).toHaveBeenCalledWith('@vfs/agent/abc')
   })
 

@@ -96,7 +96,7 @@ import MessageChildren from './message/MessageChildren.vue'
 
 const props = defineProps<{
   node: ChatNode
-  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子会话流层级 */
+  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
   depth?: number
   /** 是否作为子节点被渲染：参与 `facets` 推导（工具返回 / 正文直排）的结构事实 */
   hasParent?: boolean

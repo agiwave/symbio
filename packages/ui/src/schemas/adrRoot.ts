@@ -6,7 +6,7 @@
  * 根名是后端 vdfs 插件的挂载规则（`plugins/vdfs/fs.rs::VDFS_ADDR_ROOT`，
  * 全后端唯一的字面量），前端**不该写死它**：后端改名（如 `<根>` → `<根>v3`）
  * 前端必须零改动照常工作。于是根地址与挂载目录、转写段名一样，是**启动期从
- * 后端取回的数据**（`vdfs/root` 操作，见 `services/adr.ensureAdrRoot`）。
+ * 后端取回的数据**（`vdfs.root` 操作，见 `services/adr.ensureAdrRoot`）。
  *
  * ## 为什么是一个模块级变量而不是响应式 ref
  *

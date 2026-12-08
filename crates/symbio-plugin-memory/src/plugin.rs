@@ -166,7 +166,7 @@ impl MemoryPlugin {
 
     /// 依生效配置构造**智能体记忆**门面（两道闸门在此注入，调用点不必各自判断）。
     ///
-    /// 作用域来自 `ctx[AGENT_KEY]`（会话作用域缺失 / 无目录 = 无此层），
+    /// 作用域来自 `ctx[AGENT_KEY]`（智能体作用域缺失 / 无目录 = 无此层），
     /// 不再由插件目录反推物理路径，也不再单独持有「会话目录」键。
     pub(crate) async fn store(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> MemoryFile {
         let cfg = self.config.read().await;

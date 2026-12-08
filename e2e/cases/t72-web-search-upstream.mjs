@@ -26,7 +26,7 @@ import './_selfrun.mjs';
 //
 // ## 第二轮怎么切 provider：改配置文档，不重启进程
 //
-// `vdfs/write` 打到 `<根>/web/PLUGIN.yml` 会走 `PluginConfigMount` 的 apply：
+// `vdfs.write` 打到 `<根>/web/PLUGIN.yml` 会走 `PluginConfigMount` 的 apply：
 // 校验 → **进内存槽** → 落盘（`plugin/dir.rs` 的 Write 臂）。`WebSearchTool` 持有
 // 的正是这个槽的 `RwLock` ⇒ 把 `tavily_api_key` 清空后，同一进程内下一次搜索
 // 就该落到 DDG 回退——这同时钉住「配置文档是活的」这一机制事实。
@@ -127,7 +127,7 @@ export default defineCase(
       // ── ① Tavily 路径：基址被替换，载荷（query / api_key）真的到了靶子 ──
       await runTurn(cli, rt, inboxAddr, '第一轮查一下');
 
-      // ── ② 配置热切：vdfs/write 清空 tavily key ⇒ 同进程内下一轮落 DDG 回退 ──
+      // ── ② 配置热切：vdfs.write 清空 tavily key ⇒ 同进程内下一轮落 DDG 回退 ──
       //
       // 写法是**读原文件 → 只改目标行 → 写回**，不是整文件重写：`PLUGIN.yml` 既有
       // 配置键也有装配期投影的身份键（`plugin_provider` / `plugin_name`…，t17 ①），
@@ -135,7 +135,7 @@ export default defineCase(
       const cfgAddr = `${root}/web/PLUGIN.yml`;
       const cur = (await cli.actionInvoke(cfgAddr, 'vdfs.read')).body?.data?.text ?? '';
       assert(cur.includes('tavily_api_key'), `原 PLUGIN.yml 应含 tavily_api_key（实际: ${cur.slice(0, 300)}）`);
-      // `vdfs/read` 对 `ext=form` 回 **pretty JSON**（YAML 只是落盘形态，见
+      // `vdfs.read` 对 `ext=form` 回 **pretty JSON**（YAML 只是落盘形态，见
       // `PluginConfigFile::read`）⇒ 按改一行 = 前端表单保存的同款语义，只动
       // `tavily_api_key` 一个键（JSON.parse 后改值再序列化，身份键原样保留）。
       const cfgObj = JSON.parse(cur);

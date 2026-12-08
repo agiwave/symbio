@@ -1,7 +1,7 @@
 //! 网关配置：仅保留「入站」（本应用对外提供服务的 HTTP/WebSocket 网关）。
 //!
 //! 字段刻意**扁平化**（`inbound_*`），以直接契合配置文档的 flat key 绑定：
-//! 一次 `vdfs/write` 整体替换，无需嵌套路径解析。
+//! 一次 `vdfs.write` 整体替换，无需嵌套路径解析。
 //!
 //! **出站（前端连向何处）不由本插件持有**：连接目标由前端「系统目录」切换器
 //! 统一管理（localStorage 为权威），经 `initGatewayTransport` 决定 native / http 出站。

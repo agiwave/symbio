@@ -232,7 +232,7 @@ fn lock_path(wal: &Path) -> PathBuf {
 /// 只定义一次；`wal-archive` 这一段是本模块自己的布局，读侧（`range`）与写侧
 /// （`archive_before`）共用同一个拼法。
 ///
-/// 放在 `transcripts/` 之下而不是与会话文件同级：VDFS 会话树是**显式构造**的
+/// 放在 `transcripts/` 之下而不是与会话文件同级：VDFS 智能体树是**显式构造**的
 /// （不走 `read_dir`），故这个子目录不会漏进前端的文件列表。
 fn archive_dir_of(wal_dir: &Path) -> PathBuf {
     wal_dir.join(paths::TRANSCRIPTS_SUBDIR).join("wal-archive")

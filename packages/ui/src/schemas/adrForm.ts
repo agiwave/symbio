@@ -8,7 +8,7 @@
  * 渲染它的是 `components/adr/DetailForm.vue`。
  *
  * 表单的**取值输入**与定义分开：定义说「有哪些字段」，字段当前值来自
- * `vdfs/read` 返回的 `AdrContent.text`（JSON 文本，前端 parse 成对象后
+ * `vdfs.read` 返回的 `AdrContent.text`（JSON 文本，前端 parse 成对象后
  * 作为显式入参交给渲染器）。节点上**没有** config / extra 这类携带正文的字段。
  */
 
@@ -133,7 +133,7 @@ export interface DetailField {
   /**
    * widget = 'form'：本字段值是结构化子对象，由这份子定义描述其字段。
    *
-   * 紧凑渲染形态（会话选项栏）显示摘要的取值规则由 `compactFieldText` 实现：
+   * 紧凑渲染形态（智能体选项栏）显示摘要的取值规则由 `compactFieldText` 实现：
    * 按子定义的 `title_from` 链取一个代表值 ⇒ 本字段 `options` 非空时按
    * 「值→标签」查表（`String(代表值)` 匹配）⇒ 仍无则回落 `label`。
    */
@@ -319,7 +319,7 @@ export function looseDetailEqual(a: unknown, b: unknown): boolean {
  *
  * 生产侧已修（`detail.rs` 的缺席不序列化 + 同文件守卫测试）；消费侧在这里
  * **同样**不把 `null` 当约束：契约说「可选」就该按「可选」读，而不是要求每个
- * 生产者都记得一件事——这是一次真回归（会话详情「进入下一级」整条不见）换来的
+ * 生产者都记得一件事——这是一次真回归（智能体详情「进入下一级」整条不见）换来的
  * 判据，`vdfs-form.spec.ts` 有对应用例。
  */
 export function evalDetailCondition(

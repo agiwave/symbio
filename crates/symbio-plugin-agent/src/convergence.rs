@@ -1,7 +1,7 @@
 //! 广播出口：把「状态收敛 + 变更投递」集中到一处。
 //!
 //! 只有一个出口，只做**投递**，不含业务判定：
-//! [`Convergence::emit_agent_state`]：**会话运行态的唯一出口**——写运行态 → 发一条
+//! [`Convergence::emit_agent_state`]：**智能体运行态的唯一出口**——写运行态 → 发一条
 //! VDFS 变更（`<aid>` 上 `data` = 全量节点视图，与 `stat` 同源构造 → 消费端零回读）。
 //!
 //! 它住在 [`Convergence`]（收敛手柄）上而不是 `AgentPlugin` 上：调用方要的是收敛能力，
@@ -18,7 +18,7 @@
 //!
 //! 会话域原先还往事件总线发一整套 `StreamEvent` 帧（`Status` / `Error` / `Abort`
 //! / 消息 `Update`），供**进程内**消费者（子智能体转播、CLI）使用。那两个消费者
-//! 现已改订阅 VDFS 变更（`vdfs/watch` + `kind = "vdfs"`），端口随之关闭：
+//! 现已改订阅 VDFS 变更（`vdfs.watch` + `kind = "vdfs"`），端口随之关闭：
 //! 后端只发 VDFS 一条频道，`event_bus` 退化为「VDFS 变更的传输层」。
 //! 漏掉这条的人会重新长出一条与 VDFS 并行的第二真相——那正是本次要废除的东西。
 //!
@@ -44,7 +44,7 @@ use symbio_plugin_api::events::{
 };
 use symbio_plugin_api::FactDraft;
 
-/// 会话运行态的一次变化。
+/// 智能体运行态的一次变化。
 ///
 /// 用枚举而不是 `(status: &str, error: Option<String>)` 两个参数：后者允许
 /// "`busy` 还带着上次的错误"这种非法组合存在，而它的表现是**静默的**——
@@ -111,7 +111,7 @@ impl Convergence {
         )))
     }
 
-    /// 会话运行态变化的**唯一出口**。
+    /// 智能体运行态变化的**唯一出口**。
     ///
     /// 两件事，顺序写死：
     /// 1. **写运行态**——`list` / `stat` 的数据源（与本函数因此同源）；
@@ -133,7 +133,7 @@ impl Convergence {
     /// 两者都投到 agent provider 的那张 `VdfsChangeSubscriptions`（消息投
     /// `<aid>/message/<mid>`、运行态投 `<aid>`）。到达顺序**没有**机制保证，也
     /// **不需要**：`ChatNode.seq` 决定显示顺序（节点属性），而「本轮是否结束」
-    /// 由会话节点自己的 `status` 决定——消费端回读即得，不依赖谁先到。
+    /// 由智能体节点自己的 `status` 决定——消费端回读即得，不依赖谁先到。
     ///
     /// 调用时机：本轮**最后一条**消息帧之后（收尾 / 中止的落点由动作层决定，
     /// 本函数只负责写运行态并投递）。
@@ -156,7 +156,7 @@ impl Convergence {
         state.finish_turn(outcome, error.clone()).await;
     }
 
-    /// 运行态变更挂在会话叶子 `<aid>` 上，`data` = 全量节点视图。
+    /// 运行态变更挂在智能体叶子 `<aid>` 上，`data` = 全量节点视图。
     /// 会话已被删时退化为无载荷变更，消费端回读 `stat` 得到 `NotFound`。
     async fn emit_agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) {
         let node = match self.get_store().await {

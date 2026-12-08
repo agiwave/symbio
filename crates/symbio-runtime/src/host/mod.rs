@@ -133,7 +133,7 @@ impl Host {
             .set(symbio_platform::kernel::exec::EVENT_SINK, sink.clone());
         // 入站来源主体：宿主从本轮 ctx 取好——`metadata.source_principal` 由
         // 网关落 ctx、收件箱写口随会话轮装配挂回来。缺席 = 本机用户发起，效果面
-        // 回落会话身份；这一格的解析是宿主的事，不往下推给扩展插件。
+        // 回落智能体身份；这一格的解析是宿主的事，不往下推给扩展插件。
         let source = gathered
             .ctx
             .get(symbio_platform::sdk::keys::SOURCE_PRINCIPAL)
@@ -144,7 +144,7 @@ impl Host {
             // 出口由装配层按**本部署根**交来（会话插件给真实转写句柄，
             // 内部请求显式静默）；宿主不再写死静默。
             sink,
-            // 会话身份就是主体地址：执行体读这一格时不解段、不拼接。
+            // 智能体身份就是主体地址：执行体读这一格时不解段、不拼接。
             principal: principal.clone(),
             source,
         };
@@ -191,7 +191,7 @@ impl Host {
     ) -> Result<Gathered, String> {
         let manager: Arc<dyn Registry> = symbio_platform::sdk::collectors::new_registry();
         let ctx = base.fork();
-        // 入站 base 可能只有 metadata 里的会话地址（没有宿主注入的会话作用域）：
+        // 入站 base 可能只有 metadata 里的智能体地址（没有宿主注入的智能体作用域）：
         // 这里补一个「只有地址、无存储视图」的身份，存储仍由下面的 attach 注入。
         if ctx.get(symbio_plugin_api::AGENT_KEY).is_none() && !agent_adr.trim().is_empty() {
             symbio_providers::attach_agent_identity(ctx.as_ref(), agent_adr);
@@ -199,7 +199,7 @@ impl Host {
         let workdir = base.get(WORKDIR).unwrap_or_default();
         ctx.set(WORKDIR, workdir.clone());
         // 作用域存储：gather 收集链与 drive 驱动链同址注入，插件在 traverse 里读到的
-        // 存储面与执行期一致。会话作用域从 base **原样继承**（它已带地址与视图），
+        // 存储面与执行期一致。智能体作用域从 base **原样继承**（它已带地址与视图），
         // 不在这里按 id 重建——否则子空间会在收集期丢掉自己的子树地址。
         symbio_providers::attach_scope_providers(
             ctx.as_ref(),
@@ -209,7 +209,7 @@ impl Host {
             ctx.set(MODEL_ADR, model_adr.to_string());
         }
         ctx.set(CAPABILITY_VISITOR, manager.clone());
-        // base 可能带请求级执行绑定（例如 worker 的子会话启动口）；本次装配在同一
+        // base 可能带请求级执行绑定（例如 worker 的子智能体启动口）；本次装配在同一
         // 请求容器内追加插件端口，执行期不能丢掉宿主绑定。
         let bindings = Arc::new(
             base.get(PORT_BINDINGS)

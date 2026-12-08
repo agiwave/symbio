@@ -52,8 +52,8 @@ INFO trace_id=abc123 origin=vdfs-browser path=vap://agent/<地址> Start routing
 | `bootstrap` | 引导：解析根锚点 / 挂载点 / 转写段 | 启动期各一次，之后走缓存 |
 | `missing-baseline` | 实时面缺基线：状态帧到达，本端没有该节点 | 偶发（首帧丢失 / 订阅晚于节点出现） |
 | `identity-unknown` | 实时面身份未知：窄增量帧到达，本端没有该节点 | 偶发 |
-| `resource-signal` | 无载荷的会话节点变更（自动命名 / metadata / 删除） | 每次自动命名一次 |
-| `list-refresh` | 会话清单整表重拉 | 打开界面 / 资源变更后的防抖收敛 |
+| `resource-signal` | 无载荷的智能体节点变更（自动命名 / metadata / 删除） | 每次自动命名一次 |
+| `list-refresh` | 智能体清单整表重拉 | 打开界面 / 资源变更后的防抖收敛 |
 | `vdfs-browser` | VDFS 浏览器的导航 / 分页 / 选中 / 手动刷新 | 用户动作；浏览器停在被写入的目录时随变更收敛 |
 | `transcript-load` | 打开会话时读整份转写 | 每次打开会话一次 |
 

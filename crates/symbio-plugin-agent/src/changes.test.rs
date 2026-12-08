@@ -40,7 +40,7 @@ fn rows_are_presentation_ready() {
     );
     assert!(got.has_wal && got.readable);
     assert_eq!(got.rows.len(), 2);
-    // 最近改过的在前；地址相对会话容器，拼上会话地址即可读。
+    // 最近改过的在前；地址相对会话容器，拼上智能体地址即可读。
     assert_eq!(got.rows[0].path, "docs/a.md");
     assert_eq!(got.rows[0].address, "workdir/docs/a.md");
     assert_eq!(got.rows[0].op, "write");

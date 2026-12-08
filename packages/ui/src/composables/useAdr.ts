@@ -1,7 +1,7 @@
 /**
  * useAdr —— 三栏工作台的唯一数据逻辑（绑定一个资源地址）
  *
- * 不含任何资源类型知识：目录内容来自 `vdfs/list`、详情渲染器由节点的 `ext`
+ * 不含任何资源类型知识：目录内容来自 `vdfs.list`、详情渲染器由节点的 `ext`
  * 决定（`registry/adrTypes`）。新增一种资源 = 后端在自己的 route 上应答动作，
  * 本文件零改动。
  *
@@ -267,7 +267,7 @@ export function useAdr(opts: UseAdrOptions) {
    * 换目录时 `cwd` 立刻变、`cwdNode` 要等 `refresh()` 回来才换，中间那一拍两者
    * 是错位的。任何「按目录自述决定行为」的消费方都必须拿这一对**同源**判断，
    * 否则会把这一个目录的自述（如「这里能新建会话」）套到**另一个**目录上
-   * （真实事故：进入会话后左栏切到 `message`，工作台仍拿着会话节点的
+   * （真实事故：进入会话后左栏切到 `message`，工作台仍拿着智能体节点的
    * `new_type.ext = agent`，把 `<aid>/message` 声明成了「当前会话空间」，
    * 于是清单、转写、收件箱全都按一个不是挂载目录的地址去寻址）。
    */
@@ -332,7 +332,7 @@ export function useAdr(opts: UseAdrOptions) {
     const current = findTreeNode(treeNodes.value, path)
     if (!current || !isAdrDir(current.item) || current.loading) return
     if (!force && current.loaded === true) return
-    // `vdfs/tree` 预装节点的 loaded 缺省视为已加载；懒加载节点显式为 false。
+    // `vdfs.tree` 预装节点的 loaded 缺省视为已加载；懒加载节点显式为 false。
     if (!force && current.loaded !== false) return
 
     const token = (treeRequestTokens.get(path) ?? 0) + 1
@@ -725,10 +725,10 @@ export function useAdr(opts: UseAdrOptions) {
   //
   // 只筛**已加载**的条目，不发请求。
   //
-  // 为什么不接 `vdfs/search`：那是**全库**搜索（后端 ripgrep 式内容检索），
+  // 为什么不接 `vdfs.search`：那是**全库**搜索（后端 ripgrep 式内容检索），
   // 与「在当前目录这一页里找那一项」是两件事。前者结果不保证在当前目录里，
   // 混进中栏会让「点目录即钻入」的空间心智立刻失效。全库搜索属于命令面板
-  // （`vdfs/search` 另有用武之地），不是列表筛选。
+  // （`vdfs.search` 另有用武之地），不是列表筛选。
   //
   // 于是与分页**不冲突**：筛选是纯投影，`items` 与游标一律不动。代价是
   // 「只筛已加载的那些」（未加载的更早页里可能有命中）——这一点必须对用户
@@ -796,7 +796,7 @@ export function useAdr(opts: UseAdrOptions) {
 
   /** 文本类渲染器（text / json / markdown）的内容副本 */
   const nodeText = ref('')
-  /** form 渲染器的数据（`vdfs/read` 文本按 JSON 解析） */
+  /** form 渲染器的数据（`vdfs.read` 文本按 JSON 解析） */
   const formData = ref<Record<string, unknown> | null>(null)
   const loadingDetail = ref(false)
   /**
@@ -858,7 +858,7 @@ export function useAdr(opts: UseAdrOptions) {
    * `delta` 有 ⇒ 尾部追加。命中即拼接，且**不触发刷新**——载荷存在就是为了
    * 让消费端零回读：它只说「尾部多了这些字」，列表项的结构与预览首行都不受
    * 尾部追加影响，为它重拉整目录是纯粹的浪费（流式正文逐帧到达，那会变成
-   * O(n²) 的 `vdfs/list` 流量）。
+   * O(n²) 的 `vdfs.list` 流量）。
    */
   function applyAppend(change: AdrChange): boolean {
     // 载荷在 `data` 上——消息帧是 `{id, delta}` 窄载荷；无载荷或载荷里
@@ -1000,8 +1000,8 @@ export function useAdr(opts: UseAdrOptions) {
   // ==================== 写入 / 删除 / 新建 ====================
   //
   // 详情动作的**存在与否**不在这里算：按钮由节点自述（`schema.actions`）决定，
-  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs/list`（以及带 schema 的
-  // `vdfs/stat`）时补进节点自述——单例资源（`deletable = false`，如个人资料）
+  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs.list`（以及带 schema 的
+  // `vdfs.stat`）时补进节点自述——单例资源（`deletable = false`，如个人资料）
   // 不补，前端因此不会摆出一个必然失败的入口；
   // 定义被多处投递的 provider（会话）把「删除」
   // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `actions::inject_actions`）。
@@ -1030,7 +1030,7 @@ export function useAdr(opts: UseAdrOptions) {
    *
    * **草稿（新建态）的写入目标 = 当前目录自身**：使用方没有给名字，名字由
    * provider 生成（`id 归 provider`）——这正是「新建」在机制上的形态，与
-   * 「保存一项已有资源」是同一个动作（同一条 `vdfs/write`），差别只有
+   * 「保存一项已有资源」是同一个动作（同一条 `vdfs.write`），差别只有
    * 目标地址与 `create` 意图（目录自身没有可覆盖的目标，必须带 create）。
    *
    * 写完落到回执指出的那一项上——新建的落点是刚建出来的条目，而不是那张已经
@@ -1382,7 +1382,7 @@ export function useAdr(opts: UseAdrOptions) {
   // **带正文的变更是唯一的例外**：`delta` 就地拼接、`content` 就地替换，两者都
   // **不重拉**（见 `applyAppend` / `applyReplace`）。它们不改变任何节点的存在与
   // 顺序，也不改变列表项（列表不内联正文）——让它们走下面的通用分支，等于给流式
-  // 每一帧都挂一次防抖刷新（一次会话下来就是几十次白跑的 `vdfs/list`），正好抵消
+  // 每一帧都挂一次防抖刷新（一次会话下来就是几十次白跑的 `vdfs.list`），正好抵消
   // 载荷存在的意义。
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
   function scheduleRefresh(delay = 400) {
@@ -1471,7 +1471,7 @@ export function useAdr(opts: UseAdrOptions) {
       return
     }
 
-    // ③ 全量节点视图（会话运行态 / 结局 / 标题 / 计数）：按地址**就地收敛**，零回读。
+    // ③ 全量节点视图（智能体运行态 / 结局 / 标题 / 计数）：按地址**就地收敛**，零回读。
     //    这里不能退化成「重拉当前目录」：清单由控制面读**持久事实**作答，而
     //    `working` 是执行侧的进程局部量、不落事实（DE-105 §3.3）——重拉只会把
     //    「运行中」读回「空闲」，于是列表状态要等到本轮收尾写了事实才动一次。
@@ -1492,7 +1492,7 @@ export function useAdr(opts: UseAdrOptions) {
   }
 
   // 订阅范围 = **绑定地址**（含整棵子树）。三件事由 `subscribeAdrChanged` 一次办妥：
-  // 后端 `vdfs/watch` 登记（引用计数 + 串行链，最后一个订阅者撤走才摘除）、
+  // 后端 `vdfs.watch` 登记（引用计数 + 串行链，最后一个订阅者撤走才摘除）、
   // 总线 `vdfs` 频道、以及**前端本地通道**（`publishAdrChangedLocal`——会话 store
   // 的乐观写靠它通知其它页面；从前用裸 `subscribe` 收不到这条通道）。
   //

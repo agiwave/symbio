@@ -1,4 +1,4 @@
-//! 会话地址面的**路由、订阅与共享读值**。
+//! 智能体地址面的**路由、订阅与共享读值**。
 //!
 //! 职责：
 //! - [`AgentPlugin::handle_actions`] 是唯一入口（`route` 在 `payload_key()` 以 `vdfs.`
@@ -254,7 +254,7 @@ impl AgentPlugin {
         // 跨插件动作：作用在插件根（成员发现、房间事件通知），没有地址域语义，
         // 但和资源动作同走这张表——动作标识是唯一的动词来源，不另开入口。
         match ctx.payload_key().as_deref() {
-            // 只读读数：作用在会话地址上（身份从 ctx 的 AGENT_KEY 取），不解析地址域。
+            // 只读读数：作用在智能体地址上（身份从 ctx 的 AGENT_KEY 取），不解析地址域。
             // 它们从 path 路由搬进 adr/action——调用方只需持有会话 adr，不必知道
             // 「stats/changes」由哪个插件处理（地址即路由，见 DE-012 / DE-005）。
             Some(actions::stats::ACTION_KEY) => return self.handle_stats(ctx.clone()).await,
@@ -401,7 +401,7 @@ impl AgentPlugin {
         let agent = self.agent_of(id).await?;
         let live = self.live_messages_of(id).await;
         let mut messages = ordered(overlay_live(agent.messages, live));
-        // 呈现投影：转写列表与会话叶子是同一份数据的两个地址，必须给
+        // 呈现投影：转写列表与智能体叶子是同一份数据的两个地址，必须给
         // 同一棵树——`agent_content` 用同一个 `flatten_whole_tree`、同一个档位，
         // 这里跟着投一次，否则流式期间两条路径分叉（`grouped` 档下即时返回、零改动）。
         let mode = self.config.read().await.presentation_tree();
@@ -433,7 +433,7 @@ impl AgentPlugin {
             .ok_or_else(|| VdfsError::not_found(format!("会话不存在：{id}")))
     }
 
-    /// 会话清单 → VDFS 节点（携带实时运行态）
+    /// 智能体清单 → VDFS 节点（携带实时运行态）
     ///
     /// 逐项取名册的运行态（不再整段持名册读锁跨过存储读取）：每一项的合并规则
     /// 由 `ActiveAgentManager::runtime_of` 单点承担。
@@ -447,7 +447,7 @@ impl AgentPlugin {
         self.nodes_of_agents_with(agents, schema, agent_node).await
     }
 
-    /// **只读**会话清单（子会话记录 / 历史打包会话）：所有项访问位都是 `r`。
+    /// **只读**智能体清单（子智能体记录 / 历史打包会话）：所有项访问位都是 `r`。
     ///
     /// 与 [`Self::nodes_of_agents`] 同一份装配，差的是节点构造——只读集合里的
     /// 东西不该再被写入，于是连「可写」这个形态都不出现。
@@ -482,7 +482,7 @@ impl AgentPlugin {
     /// 事实投影只是 `Option`（无 WAL 的 v1 会话没有），名册的合并规则
     /// 决定「缓存优先、无缓存读投影」（见 `ActiveAgentManager::runtime_of`）。
     pub(crate) async fn runtime_of(&self, id: &str) -> AgentRuntime {
-        // 运行态只读：用只读快照，绝不 `open` 写句柄——会话清单常在开轮之前被前端
+        // 运行态只读：用只读快照，绝不 `open` 写句柄——智能体清单常在开轮之前被前端
         // 拉取，若这里抢到写者令牌，随后 worker 落 user.message 会收到 NotTheWriter。
         let facts = match self.get_store().await {
             Ok(store) => store
@@ -519,7 +519,7 @@ impl AgentPlugin {
             .ok_or_else(|| VdfsError::not_found(format!("会话 {id} 没有工作目录")))
     }
 
-    /// 取子会话（**归属校验**：必须确实挂在 `id` 之下，避免跨会话越权访问）
+    /// 取子智能体（**归属校验**：必须确实挂在 `id` 之下，避免跨会话越权访问）
     pub(super) async fn sub_agent_of(
         &self,
         id: &str,

@@ -234,9 +234,9 @@ fn flatten_whole_tree_grouped_is_noop() {
     assert_eq!(marked_scope_root(&tree[1]), None);
 }
 
-/// flat 折叠**不拆子会话**：转播桥把子会话顶层节点无条件挂到父工具卡下，那个
+/// flat 折叠**不拆子智能体**：转播桥把子智能体顶层节点无条件挂到父工具卡下，那个
 /// 转发来的 `Skeleton{run}` 仍 `is_run()`，但它的父是一张工具卡——必须跳过，否则
-/// 子会话的孙节点会被错误升到会话根、拆散嵌套树。
+/// 子智能体的孙节点会被错误升到会话根、拆散嵌套树。
 #[test]
 fn flatten_whole_tree_skips_run_skeleton_nested_in_tool_card() {
     let subrun = ChatNode {
@@ -256,7 +256,7 @@ fn flatten_whole_tree_skips_run_skeleton_nested_in_tool_card() {
     // 顶层本轮骨架的直接子节点（工具卡）照常升根。
     assert_eq!(tree[1].parent_id, None, "工具卡升根");
     assert_eq!(marked_scope_root(&tree[1]), Some("run-1"));
-    // 子会话的 run 骨架仍挂在工具卡下（未被当作折叠根）。
+    // 子智能体的 run 骨架仍挂在工具卡下（未被当作折叠根）。
     assert_eq!(
         tree[2].parent_id.as_deref(),
         Some("tool-1"),

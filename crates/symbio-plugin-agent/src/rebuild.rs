@@ -11,7 +11,7 @@
 //! | 出口 | 形态 | 消费者 |
 //! |---|---|---|
 //! | `transcript()` | 扁平三角色（`role` / `text` / `tool`） | 组 prompt（模型只要对话内容） |
-//! | 本模块 | `ChatNode` 节点树（`id` / `parent_id` / `type` / `status` / `seq`） | 前端列表、轮次窗口、会话叶子 |
+//! | 本模块 | `ChatNode` 节点树（`id` / `parent_id` / `type` / `status` / `seq`） | 前端列表、轮次窗口、智能体叶子 |
 //!
 //! 两个出口**都不加工内容**——它们只是同一批事实的两种投影。任何「为了好看」的
 //! 增删都会让模型或前端看到网格里没有的东西（`prompt_fidelity` 报的就是这个）。
@@ -361,7 +361,7 @@ pub fn rebuild(events: &[Event], c: &ChatVocab, m: &MessageVocab) -> Vec<ChatNod
     }
 
     // 分支标注：重试留下的几支折成成员根节点上的 `meta.branch`。
-    // 在这里做而不是在读口做，是因为**两个读出口必须是同一棵树**（转写列表与会话叶子
+    // 在这里做而不是在读口做，是因为**两个读出口必须是同一棵树**（转写列表与智能体叶子
     // 是同一份数据的两个地址）——标注属节点形状，随重建出格一次就够；
     // 「哪一支当前读」因此对重建的两个消费者同口径，不需要谁记得再调一次。
     crate::projections::branch::stamp_branches(&mut out, events, c);

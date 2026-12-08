@@ -1,7 +1,7 @@
-//! 会话地址面的**目录域**：根清单、单个会话条目、记忆、子会话、工作目录。
+//! 智能体地址面的**目录域**：根清单、单个会话条目、记忆、子智能体、工作目录。
 //!
 //! 从 `vdfs_provider` 分出来的判据是「这一段错了谁会红」：本文件出错，红的是
-//! **目录与清单那几面**（前端列不出会话、子会话下不去、工作目录读不到、
+//! **目录与清单那几面**（前端列不出会话、子智能体下不去、工作目录读不到、
 //! 记忆格空了），而不是转写内容，也不是路由本身。域内怎么读写由这里自己决定，
 //! 「路径 → 域」的映射只在 `vdfs_provider` 那一处。
 //!
@@ -19,7 +19,7 @@ use symbio_plugin_api::plugin_error_as_vdfs;
 
 use symbio_plugin_api::vdfs_write;
 
-/// 会话根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是会话地址。
+/// 会话根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是智能体地址。
 fn is_message_targeted_action(action: &str) -> bool {
     matches!(
         action,
@@ -70,7 +70,7 @@ fn take_message_target(
 }
 
 impl AgentPlugin {
-    /// 挂载根：会话清单 / 根节点 / 新建（名字由 provider 生成）。
+    /// 挂载根：智能体清单 / 根节点 / 新建（名字由 provider 生成）。
     pub(super) async fn root_at(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -81,7 +81,7 @@ impl AgentPlugin {
             VdfsOp::List => {
                 let (limit, before) = window_params(ctx);
                 // 清单里**只有会话**——配置文件是文档，它进设置菜单走的是
-                // CONFIGURABLE_VISITOR 那条通道，不该在会话清单里再出现一次
+                // CONFIGURABLE_VISITOR 那条通道，不该在智能体清单里再出现一次
                 // （否则列表底部会多一个「设置」项）。
                 //
                 // **本清单即工作区清单**：只列活跃会话，同一工作区只留最近一条
@@ -121,7 +121,7 @@ impl AgentPlugin {
                 // 另一个方法——。
                 //
                 // ⚠️ 代价要认：`agent_schema()` 会做一次全项目广播（options 收集，
-                // 含 agent 目录扫描），因此**列 / stat 会话挂载根**比 stat 某个会话贵。
+                // 含 agent 目录扫描），因此**列 / stat 智能体挂载根**比 stat 某个会话贵。
                 // 这与从前相同（容器合成根节点时就要取这份自述），只是取法统一了。
                 Ok(VdfsReply::Stat(
                     VdfsNode::dir("", "智能体", VdfsAccess::LIST).with_new_type(Some(
@@ -151,7 +151,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**会话内部**视图。
+    /// 会话本体（`<id>`）：清单里是**叶子**，被当目录访问时是**智能体内部**视图。
     pub(super) async fn agent_at(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -161,7 +161,7 @@ impl AgentPlugin {
     ) -> VdfsResult<VdfsReply> {
         match req {
             VdfsOp::List => {
-                // 会话内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
+                // 智能体内部：三个虚拟子目录（会话存在性校验由 `agent_of` 承担）
                 let agent = self.agent_of(id).await?;
                 Ok(VdfsReply::list(internal_dirs(
                     super::super::workdir::workdir_of(&agent).is_some(),
@@ -176,7 +176,7 @@ impl AgentPlugin {
                 // 在下一次变更时立刻改回空闲。
                 // 只有访问位按**目录视图**回答（只给 `l`）：stat 的结果被分发层
                 // 当作「当前目录节点」，其访问位决定是否给出新建入口；
-                // 会话内部不支持新建 / 建目录。
+                // 智能体内部不支持新建 / 建目录。
                 // 只有访问位按**目录视图**回答：stat 的结果被分发层当作「当前目录
                 // 节点」，它需要 `l` 才能列出内部结构、给出新建入口。读写位照实
                 // 保留——它是「这个会话还能不能继续对话」的唯一表达（前端据此决定
@@ -305,7 +305,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 子会话清单目录（`<id>/sub`）。
+    /// 子智能体清单目录（`<id>/sub`）。
     pub(super) async fn sub_agents_at(
         &self,
         path: &str,
@@ -320,7 +320,7 @@ impl AgentPlugin {
                     .list_sub_agents(id)
                     .await
                     .map_err(plugin_error_as_vdfs)?;
-                // 子会话是**只读记录**：它不在会话清单里，也不能继续对话。
+                // 子智能体是**只读记录**：它不在智能体清单里，也不能继续对话。
                 // 只读由节点访问位表达（`r`），前端据此不给输入面——与归档备份
                 // 同一条机制，不靠任何场景字段。
                 let schema = self.agent_schema().await;
@@ -340,7 +340,7 @@ impl AgentPlugin {
         }
     }
 
-    /// 子会话本体（`<id>/sub/<sub>`）：独立会话，有自己的 id 与活跃状态。
+    /// 子智能体本体（`<id>/sub/<sub>`）：独立会话，有自己的 id 与活跃状态。
     pub(super) async fn sub_agent_at(
         &self,
         path: &str,
@@ -361,7 +361,7 @@ impl AgentPlugin {
             }
             VdfsOp::Read => {
                 let agent = self.sub_agent_of(id, sub).await?;
-                // 子会话是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
+                // 子智能体是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
                 // 自己的在途缓冲，而不是父会话的——父会话的在途消息不属于它。
                 let live = self.live_messages_of(&agent.id).await;
                 let mode = self.config.read().await.presentation_tree();
@@ -377,7 +377,7 @@ impl AgentPlugin {
             }
             VdfsOp::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
             VdfsOp::Delete => {
-                // 子会话：先 abort 活跃任务再删（`delete_agent_internal` 同语义）
+                // 子智能体：先 abort 活跃任务再删（`delete_agent_internal` 同语义）
                 self.sub_agent_of(id, sub).await?;
                 self.delete_agent_internal(sub)
                     .await
@@ -445,7 +445,7 @@ impl AgentPlugin {
                     .archived_member_of(id, rel, &archived, &anchor.id)
                     .await?;
                 // 归档会话叠加**它自己**的在途缓冲（正常为空——守卫保证了打包时
-                // 没有在途轮次），与其他会话叶子的读法同构。
+                // 没有在途轮次），与其他智能体叶子的读法同构。
                 let live = self.live_messages_of(&member.id).await;
                 let mode = self.config.read().await.presentation_tree();
                 let events = self
@@ -599,7 +599,7 @@ impl AgentPlugin {
     /// ## 为什么读段住在本插件
     ///
     /// 写入端（`symbio-plugin-tool`）把全文写进 `AGENT_KEY` 根下的
-    /// `tool_archives/<file>`，占位符印出的取回地址是会话地址面上的
+    /// `tool_archives/<file>`，占位符印出的取回地址是智能体地址面上的
     /// `<根>/agent/<aid>/tool_archives/<file>`（根名由 vdfs 插件静态声明、经运行期
     /// 数据取得）。组合 VDFS 剥掉虚拟前缀后按 `<aid>/tool_archives/<file>` 路由到
     /// 这里——本方法必须读到**与写入端同一份物理文件**，否则占位符取回会落空。

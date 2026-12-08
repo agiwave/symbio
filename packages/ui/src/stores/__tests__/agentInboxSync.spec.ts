@@ -79,7 +79,7 @@ const ADR = (aid: string, mount = MOUNT) => `${mount}/${aid}`
 /** 记录落地动作的假 sink。
  *
  * 对外断言把地址缩回裸 id，让「气泡语义」的用例只管文案与时序；`rawAid` 留原始
- * 地址，专门钉住「落地键必须是完整会话地址」。
+ * 地址，专门钉住「落地键必须是完整智能体地址」。
  */
 function spySink(knownIds?: string[]) {
   const applied: Array<{ aid: string; id: string; label: string }> = []
@@ -272,7 +272,7 @@ describe('职责边界：地址形状不对不归本模块', () => {
     const spy = spySink()
     await startAgentInboxSync(spy.sink)
 
-    // 会话节点自身：归 agentNodeSync
+    // 智能体节点自身：归 agentNodeSync
     dispatch!({ path: `${MOUNT}/s1`, data: { status: 'active' } } as unknown as AdrChange)
     // 集合目录：后端不发这种变更，本模块也不该解释
     dispatch!({ path: `${MOUNT}/s1/${SEG}`, data: { description: '待消费 · x' } } as unknown as AdrChange)

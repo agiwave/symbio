@@ -73,8 +73,8 @@ fn archive_plugin(exec: &PortExecContext) -> Option<Arc<dyn Plugin>> {
         .and_then(|h| h.store().or_else(|| h.work_store()))
 }
 
-/// 占位符取回地址用的会话地址：ctx 里的主体格就是**地址**，原样取用——
-/// 取回地址 = 会话地址 + 存档相对路径（纯地址代数），本插件不解析地址。
+/// 占位符取回地址用的智能体地址：ctx 里的主体格就是**地址**，原样取用——
+/// 取回地址 = 智能体地址 + 存档相对路径（纯地址代数），本插件不解析地址。
 fn archive_agent_addr(exec: &PortExecContext) -> Option<&str> {
     let addr = exec.principal.trim();
     (!addr.is_empty()).then_some(addr)
@@ -838,7 +838,7 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
         .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
     // 承诺对象 = **这条消息的来源主体**（`to` 是数据，不是写死的常量）。
     // 宿主已在句柄束里解析好（`PortExecHandles.source`）；空 = 本机用户发起，
-    // 回落会话身份（旧口径的唯一保留处，不是第二套默认）。
+    // 回落智能体身份（旧口径的唯一保留处，不是第二套默认）。
     let source = if exec.source.trim().is_empty() {
         // 回落会话主体：格里的就是**主体地址**，原样用。
         exec.principal.clone()
@@ -1479,9 +1479,9 @@ struct ExecWindow {
 
 /// 执行窗口按**会话**分格（DE-048 ）。
 ///
-/// 不分格会在委派时死锁：父会话的 `agent_run` 持写侧窗口、等子会话跑完，而子会话的
-/// 工具调用又来抢同一把锁。子会话有独立的智能体地址（`AGENT_KEY`），格子因此天然不互相等待；
-/// 同会话内部的写侧独占则保持不变。
+/// 不分格会在委派时死锁：父会话的 `agent_run` 持写侧窗口、等子智能体跑完，而子智能体的
+/// 工具调用又来抢同一把锁。子智能体有独立的智能体地址（`AGENT_KEY`），格子因此天然不互相等待；
+/// 同智能体内部的写侧独占则保持不变。
 static WINDOWS: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, Arc<ExecWindow>>>,
 > = std::sync::OnceLock::new();
@@ -2398,7 +2398,7 @@ impl ToolPort {
         let tool_ctx = ctx.fork();
         tool_ctx.set(VDFS_CALLER, VdfsCaller::Model);
         tool_ctx.set(WORKDIR, workdir);
-        // 会话作用域随 fork 继承（`AGENT_KEY` 带着地址与存储视图），这里不再重设。
+        // 智能体作用域随 fork 继承（`AGENT_KEY` 带着地址与存储视图），这里不再重设。
         tool_ctx.set(TOOL_CALL_ID, tool_call_id.clone());
         // 工具卡在转写里的节点地址（挂靠锚）。与 wire id 分键：许多 OpenAI 兼容
         // 网关跨轮复用 `call_0` 这类短 wire id，转写树的挂靠必须指向卡的真实

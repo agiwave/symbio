@@ -15,7 +15,7 @@ use symbio_plugin_api::{
     ActionRequest, PluginFrame, PluginMessageWire, SymbioKey, PLUGIN_ACTION_KEY, PLUGIN_FILE,
     PLUGIN_PATH_KEY,
 };
-// 线上只有**会话地址**（`metadata.agent_adr`，来自 `sdk::agent` 的信封词汇）：本
+// 线上只有**智能体地址**（`metadata.agent_adr`，来自 `sdk::agent` 的信封词汇）：本
 // crate 不解析地址——域收窄与归属判断是纯地址前缀语义（声明值原样作为域根，域外
 // 地址一律拒绝；声明值不是合法地址时它匹配不到任何真实地址，效果等同全拒）。
 // 「什么算合法会话」由地址的主人（agent 插件）与装配侧定义。
@@ -152,15 +152,15 @@ pub fn authorize_model_message_at(
         .unwrap_or("")
         .trim_start_matches('/')
         .to_string();
-    // 动作标识是调用信封的一部分（`vdfs/<地址>` + `action` + 契约字段）。
+    // 动作标识是调用信封的一部分（地址 + `action` + 契约字段）。
     let action = message
         .metadata
         .get(PLUGIN_ACTION_KEY)
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    // 线上只有**会话地址**（`metadata.agent_adr`）。读 / 写两类动作的域**必须**来自
-    // 它：没有「回落到会话挂载点全域」的默认值，那等于拿部署拓扑当授权依据。
+    // 线上只有**智能体地址**（`metadata.agent_adr`）。读 / 写两类动作的域**必须**来自
+    // 它：没有「回落到智能体挂载点全域」的默认值，那等于拿部署拓扑当授权依据。
     let declared = message
         .metadata
         .get(AGENT_ADR_FIELD)
@@ -180,8 +180,8 @@ pub fn authorize_model_message_at(
     }
 
     // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
-    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。地址就是 route，不需要
-    // 任何入口段前缀——容器按地址首段分发。
+    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。地址就是 route——容器
+    // 按地址首段分发。
     let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str())
         || is_vdfs_watch_action(&action)
         || action == vdfs_write::Request::ACTION_KEY
@@ -278,7 +278,7 @@ fn realtime_scopes(metadata: &Value) -> Vec<String> {
 /// 读类 / 订阅动作的地址授权。地址在信封 route 上；载荷只剩动作自己的字段
 /// （list 的分页游标 `before`）。返回规范化后的地址（回填进 route）。
 ///
-/// `domain` 就是调用方声明的会话地址——地址域与声明值同一份，不再有第二个来源。
+/// `domain` 就是调用方声明的智能体地址——地址域与声明值同一份，不再有第二个来源。
 fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<String, String> {
     let normalized = vdfs_normalize_path(addr);
     if !valid_scoped_addr(addr, domain) {

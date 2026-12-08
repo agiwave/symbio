@@ -121,12 +121,12 @@ export function isAgentNode(node: AdrNode): boolean {
   return isAgentExt(adrExtOf(node))
 }
 
-/** 会话内部的转写段（按 `kind` 认，不按展示段名）。 */
+/** 智能体内部的转写段（按 `kind` 认，不按展示段名）。 */
 export function isMessagesSeg(node: { kind?: string }): boolean {
   return node.kind === VDFS_KIND_MESSAGES
 }
 
-/** 会话内部的收件箱段（同上）。 */
+/** 智能体内部的收件箱段（同上）。 */
 export function isInboxSeg(node: { kind?: string }): boolean {
   return node.kind === VDFS_KIND_INBOX
 }
@@ -134,7 +134,7 @@ export function isInboxSeg(node: { kind?: string }): boolean {
 /**
  * 该渲染器需要**读一次节点正文**才谈得上呈现。
  *
- * = 文本缓冲类 ∪ `form` ∪ `appearance`：表单字段值同样取自正文（`vdfs/read` 的
+ * = 文本缓冲类 ∪ `form` ∪ `appearance`：表单字段值同样取自正文（`vdfs.read` 的
  * `text`，前端 parse 成对象后作为显式入参交给渲染器）；外观面板的偏好值来自
  * `ui_prefs` 的配置文档（一份 JSON 正文），同样必须先读。
  * 其余（`dir` / `agent` / `room` / `market` / `fallback`）各有自己的数据来源——

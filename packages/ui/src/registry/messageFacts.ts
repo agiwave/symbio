@@ -181,7 +181,7 @@ function num(value: unknown, field: string): number {
  * 消息节点的显示名（骨架容器用）。
  *
  * 当前生产者没有把智能体显示名写进 `meta`；完整 `principal_adr` 是路由地址，
- * 不能拿来冒充名称，因此只按是否子会话取稳定兜底名。
+ * 不能拿来冒充名称，因此只按是否子智能体取稳定兜底名。
  */
 export function agentNameOf(
   _node: Pick<ChatNode, 'meta'>,
@@ -194,7 +194,7 @@ export function agentNameOf(
 //
 // 「这条发言是谁说的」的可视化——与「这条是什么形态」（`TYPE_PRESENTATION`）正交：
 // 前者按**可路由地址的命名空间**（`<ns>/<name>`）分派，后者按
-// 形态分派。命名空间比 `kind` 更细（`vdfs/write` 与 `web/fetch` 同为 tool，但图标
+// 形态分派。命名空间比 `kind` 更细（`vdfs.write` 与 `web/fetch` 同为 tool，但图标
 // / 标签不同），所以主键是命名空间、`kind` 只是兜底——「kind 不参与主键」。
 //
 // 形状：`icon` / `tone`（色调 CSS 钩子，具体配色由视图层样式表映射）/ `label`
@@ -302,7 +302,7 @@ export interface MessageFacets {
   actions?: ResumeAction[]
   /** principal 身份呈现（[] 独立表：命名空间优先、kind 兜底，无主体 → `undefined`） */
   principal?: PrincipalPresentation
-  /** 子会话骨架（`role = tool` 的骨架）：某工具「过程」段 */
+  /** 子智能体骨架（`role = tool` 的骨架）：某工具「过程」段 */
   subAgent: boolean
   /** `interaction` 的子类（`meta.prompt.kind`） */
   promptKind?: MessagePromptKind
@@ -354,12 +354,12 @@ export function facetsOf(node: ChatNode, hasParent = false): MessageFacets {
     actions: node.actions,
     // principal 身份呈现（[] 独立表；组件据此画徽标，缺主体则不画）
     principal: principalPresentationOf(node.principal),
-    // 子会话过程段 = `role=tool` 的骨架：与根级骨架同构（都走容器递归），但无组级操作
+    // 子智能体过程段 = `role=tool` 的骨架：与根级骨架同构（都走容器递归），但无组级操作
     subAgent: type === NODE_KIND_SKELETON && role === CHAT_ROLE_TOOL,
     promptKind: promptKindOf(node),
     // 合成「请求」子节点：渲染期把骨架自身 content 提升为独立子节点时打的标
     toolRequest: messageIsToolRequest(node),
-    // 工具返回必须限定「有渲染父」：子会话过程段内部的文本子节点 role 也是 tool，
+    // 工具返回必须限定「有渲染父」：子智能体过程段内部的文本子节点 role 也是 tool，
     // 只有「tool 角色 + body 形态 + 挂在某个容器下」才是一次工具调用的返回体
     toolResult: role === CHAT_ROLE_TOOL && type === NODE_KIND_BODY && hasParent,
     hasWaitingChild: (node.children || []).some(
@@ -444,7 +444,7 @@ export function messageStartedAt(node: Pick<ChatNode, 'meta'>): number | null {
   return typeof raw === 'number' && raw > 0 ? raw : null
 }
 
-/** 子会话工具等待用户动作时，续跑参数中原样回传的完整会话地址。 */
+/** 子智能体工具等待用户动作时，续跑参数中原样回传的完整智能体地址。 */
 export function messageResumeAgentAdr(node: Pick<ChatNode, 'meta'>): string | undefined {
   const meta = node.meta
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return undefined

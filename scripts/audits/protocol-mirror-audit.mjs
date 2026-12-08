@@ -367,7 +367,7 @@ const LOCAL_ONLY = []
 /**
  * 前端**不得再出现**的常量。
  *
- * 会话地址段已改为运行期发现（`services/adrScheme.ts`）：挂载段按「挂载点声明
+ * 智能体地址段已改为运行期发现（`services/adrScheme.ts`）：挂载段按「挂载点声明
  * 可新建 `ext = agent`」认出来，转写段按 `kind = VDFS_KIND_MESSAGES` 认出来。
  * 前端持有它们就是第二份真相——这两条防止它们悄悄回来。
  */

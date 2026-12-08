@@ -5,7 +5,7 @@ import './_selfrun.mjs';
 // 插件目录与 `PLUGIN.yml` 都不是夹具预置的，而是这一次跑起来才由容器装配出来的。
 //
 // 读法（用户如何看到就如何读）：工具回路经**会话实时面**起一轮（`cli.send` +
-// `helpers.sendAndSettle`），转写经**生产读出口**（`vdfs/read`，与前端加载历史同一
+// `helpers.sendAndSettle`），转写经**生产读出口**（`vdfs.read`，与前端加载历史同一
 // 出口）；插件 manifest / 工作目录文件是用户可见资产，照读。
 import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';

@@ -130,7 +130,7 @@ const props = defineProps<{
   node: ChatNode
   /** 呈现判定入参（由分派器算好传入，避免同一节点被算两遍） */
   facets: MessageFacets
-  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子会话流层级 */
+  /** 嵌套深度：0 = 主会话根级；>0 = 工具 / 子 agent 内部的子智能体流层级 */
   depth?: number
 }>()
 
@@ -171,7 +171,7 @@ const canRetry = computed(() => canRetryTool(props.facets))
 //
 // 数据来源只有后端盖的标注（`meta.branch`，读取集中在 `registry/messageFacts`），
 // 本组件不认识「重试」「分支」这些业务词该在什么状态下出现——后端没盖就是没有。
-// 动作经注入打到 composable：切换器在所有渲染器共用的外壳里，而会话地址与 store
+// 动作经注入打到 composable：切换器在所有渲染器共用的外壳里，而智能体地址与 store
 // 都在那里（与 `RESUME_KEY` 同一条理由）。
 const switchBranch = inject(SWITCH_BRANCH_KEY, null)
 const branch = computed(() => messageBranchOf(props.node))

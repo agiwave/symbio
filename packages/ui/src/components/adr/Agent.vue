@@ -1,17 +1,17 @@
 <!--
-  Agent — 会话详情（VDFS 下由 `ext = agent` 选中，AdrAgentDetail 薄适配）
+  Agent — 智能体详情（VDFS 下由 `ext = agent` 选中，AdrAgentDetail 薄适配）
 
   会话在后端就是一组动作提供的节点：清单来自 `<根>/agent` 的
-  `vdfs/list`（节点自带 message_count / metadata / meta_tags），正文是会话叶子的
-  内容（`<根>/agent/<id>` 的 `vdfs/read`）。本组件只承载会话的"详情差异化"：
+  `vdfs.list`（节点自带 message_count / metadata / meta_tags），正文是智能体叶子的
+  内容（`<根>/agent/<id>` 的 `vdfs.read`）。本组件只承载会话的"详情差异化"：
 
   - node 有 id（选中态）：聊天工作区 = ChatMainPanel（工作目录的层级浏览不在
     详情页——经动作「进入下一级」进入会话同名目录
-    `<id>/workdir[/<rel>]`，与子会话并列，见 docs/003-design/009-VDFS规范.md）；
+    `<id>/workdir[/<rel>]`，与子智能体并列，见 docs/003-design/009-VDFS规范.md）；
   - node 无 id（机制「新建」态 = **草稿节点**，见 `useAdr.startNew`）：新建会话
     引导——输入区与现有会话完全一致（`ChatComposer` 草稿态：目录/模型/模式/
-    风险等级/心跳均可选，由会话选项栏（后端随节点下发定义）渲染，暂存于机制内部的 metadata 缓冲，
-    发送首条消息时经 `createAgentWithFirstMessage` **一次 `vdfs/write`** 创建并
+    风险等级/心跳均可选，由智能体选项栏（后端随节点下发定义）渲染，暂存于机制内部的 metadata 缓冲，
+    发送首条消息时经 `createAgentWithFirstMessage` **一次 `vdfs.write`** 创建并
     落库——id 由后端生成）。
 
   选中同步：机制选中（:key 重挂载）是唯一真相，watch node.path（**地址**，
@@ -116,7 +116,7 @@ const hasId = computed(() => !isAdrDraft(props.node))
 /**
  * 会话是否**只读**——由节点访问位回答（`access` 不含 `w`），不看任何业务字段。
  *
- * 后端把「还能不能继续对话」表达为访问位：活跃会话 `rw`、归档备份与子会话 `r`
+ * 后端把「还能不能继续对话」表达为访问位：活跃会话 `rw`、归档备份与子智能体 `r`
  * （见 `agent_node` / `agent_node_readonly`）。前端因此不需要认识 `packed`
  * 这类场景标记——「只读 ⇒ 不给输入面」是机制规则，对任何资源都成立。
  */
@@ -126,8 +126,8 @@ const isReadOnlyNode = computed(() => !adrAccessOf(props.node).write)
  * 草稿态的选项定义 = 新建类型自带的 `schema`。
  *
  * 它是「点新建与选中一项进入同一详情页」这条约定在新形态下的落点：草稿节点由
- * `useAdr.draftNodeOf` 按 `new_type.schema` 构造，与会话节点上的 `schema`
- * **逐字节相同**（同一个构造函数产出），因此草稿选项栏与真实会话选项栏渲染的是
+ * `useAdr.draftNodeOf` 按 `new_type.schema` 构造，与智能体节点上的 `schema`
+ * **逐字节相同**（同一个构造函数产出），因此草稿选项栏与真实智能体选项栏渲染的是
  * 同一份定义，只差「值还没有」。
  */
 const draftDefinition = computed<DetailDefinition | null>(
@@ -176,18 +176,18 @@ function onAction(action: DetailAction) {
 
 // 机制选中是唯一真相：渲染器挂载/切换（:key 重挂载触发 watch）即选中该会话
 //
-// 传的是**地址**（`node.path`，即 `<挂载目录>/<id>` 或更深的子会话地址）而不是
+// 传的是**地址**（`node.path`，即 `<挂载目录>/<id>` 或更深的子智能体地址）而不是
 // 名字：会话在前端的身份就是完整地址。地址原样作为 store 键与资源动作的落点，
 // 不提取末段、不重新拼接。
 //
-// 顺带要把节点自述一起交给 store：子会话不在挂载目录的 `list` 里，而
+// 顺带要把节点自述一起交给 store：子智能体不在挂载目录的 `list` 里，而
 // `activeWorkdir` / 标题 / 运行态都从清单项取，缺了它面板会退化成「请先选工作目录」。
 watch(
   () => props.node?.path,
   (addr) => {
     if (!addr) return
     const node = props.node
-    // 节点 path 就是完整会话 ADR（包括嵌套子会话），原样作为 store 键和资源地址。
+    // 节点 path 就是完整会话 ADR（包括嵌套子智能体），原样作为 store 键和资源地址。
     void store.selectAgent(addr, node)
   },
   { immediate: true }
@@ -198,7 +198,7 @@ watch(
  *
  * 机制约定（资源生命周期联动）：
  * - 新建态不创建任何节点、清单不更新；
- * - 发送首条消息才真正建会话（草稿选项行的 metadata 补丁由会话选项栏通用
+ * - 发送首条消息才真正建会话（草稿选项行的 metadata 补丁由智能体选项栏通用
  *   缓冲产出；workdir 缺省回退最近使用目录由 store 兜底），同时把首条消息排进
  *   邮箱——**建会话与排队是一个原子操作**（`createAgentWithFirstMessage`），
  *   否则「队列项的 id === 新建出来的 id」这条不变式就得由调用方用局部变量维持；
@@ -221,7 +221,7 @@ async function onSendFirst() {
   draftText.value = ''
   draftImages.value = []
   try {
-    // 懒创建：此刻才真正建会话——一次 `vdfs/write`（写会话挂载根，无名字，
+    // 懒创建：此刻才真正建会话——一次 `vdfs.write`（写智能体挂载根，无名字，
     // id 由后端生成）；草稿选择（机制通用 metadata 补丁）随创建一并落库，
     // 保证选中切换后选项栏回显与草稿一致。
     const id = await store.createAgentWithFirstMessage(

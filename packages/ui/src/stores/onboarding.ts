@@ -12,8 +12,8 @@
  * | 步 | 判据 |
  * |---|---|
  * | 系统目录 | `services/systemLocation` 的 `locationError` 为空 |
- * | 配一个模型 | `<根>/model` 里有启用中的条目（`vdfs/list`） |
- * | 发第一条消息 | 会话清单的持久投影 `has_first_exchange` 为真 |
+ * | 配一个模型 | `<根>/model` 里有启用中的条目（`vdfs.list`） |
+ * | 发第一条消息 | 智能体清单的持久投影 `has_first_exchange` 为真 |
  *
  * 因此它**不会**给已经配好的用户弹一张「请去配置」的空话卡片：`maybeOpen()` 只在
  * 第②步未就绪时自动打开。判据全来自后端数据，新增一类资源不需要改这里。

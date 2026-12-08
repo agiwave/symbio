@@ -4,8 +4,8 @@
 //! 本模块在结果交回环**之前**按 token 预算裁剪：
 //!
 //! 1. 估算 token 数 ≤ 预算 → 原样返回；
-//! 2. 否则：把全文存档到**会话作用域**（`AGENT_KEY` 下的 [`ARCHIVE_REL_DIR`]，
-//!    取回走会话地址面 `<根>/agent/<aid>/tool_archives/…`——根名由 vdfs 插件静态
+//! 2. 否则：把全文存档到**智能体作用域**（`AGENT_KEY` 下的 [`ARCHIVE_REL_DIR`]，
+//!    取回走智能体地址面 `<根>/agent/<aid>/tool_archives/…`——根名由 vdfs 插件静态
 //!    声明、经运行期数据取得，不在此写字面量），并对正文做 **head/tail 摘要**
 //!    （保留前 60% + 后 40% 预算，尾部通常是结论/错误，更关键），中间插入占位说明。
 //!
@@ -40,12 +40,12 @@ pub const ARCHIVE_KEEP: usize = 20;
 /// 存档目录在 `AGENT_KEY` 下的相对地址。
 ///
 /// 相对地址是 provider 的寻址键；印给模型的取回地址由 [`retrieval_address`] 在此
-/// 基础上补会话地址面前缀，两者指向同一物理文件。
+/// 基础上补智能体地址面前缀，两者指向同一物理文件。
 pub const ARCHIVE_REL_DIR: &str = "tool_archives";
 
 /// 由存档相对地址算出印给模型的取回地址。
 ///
-/// 有会话 id **且**地址空间已装配（vdfs 插件声明了根名）⇒ 给会话地址面的虚拟
+/// 有会话 id **且**地址空间已装配（vdfs 插件声明了根名）⇒ 给智能体地址面的虚拟
 /// 地址（相对物理路径不泄露、不因机器 / 目录迁移失效）；无会话（宿主态，存档降级
 /// 落在工作区）或根名未声明（诊断性降级）⇒ 退回相对地址，`vdfs_read` 按 workdir
 /// 解析即可取回。两种形态都落在 [`archive_full_text`] 实际写入的那份文件上。
@@ -53,7 +53,7 @@ pub const ARCHIVE_REL_DIR: &str = "tool_archives";
 /// 根名不在此写字面量：经 [`descend_addr`] 从 vdfs 插件的运行期静态声明取得
 /// （S-010）。`descend_addr("", "")` 为空 ⇔ 根名未声明（构建里没有 vdfs 插件）。
 fn retrieval_address(rel: &str, agent_addr: Option<&str>) -> String {
-    // 取回地址 = 会话地址 + 相对路径（纯地址代数）：主体格里的地址就是会话地址面，
+    // 取回地址 = 智能体地址 + 相对路径（纯地址代数）：主体格里的地址就是智能体地址面，
     // 存档相对路径直接 join 上去；无会话（宿主态）退回相对地址。
     match agent_addr.filter(|s| !s.trim().is_empty()) {
         Some(addr) => join_addr(addr.trim(), rel),
@@ -64,7 +64,7 @@ fn retrieval_address(rel: &str, agent_addr: Option<&str>) -> String {
 /// 取回指引文案（三层压缩占位符共用同一格式；随驱动器走，因为写占位符的是这里）。
 ///
 /// 与 `agent/paths.rs` 的取回协议同义——它描述的是**用户可见的取回入口**，
-/// 不是会话存储布局；跟着写文案的一侧住，避免环为了一个字符串去认识会话。
+/// 不是智能体存储布局；跟着写文案的一侧住，避免环为了一个字符串去认识会话。
 pub const RETRIEVAL_HINT: &str = "（取回：vdfs_read 该路径，按 offset/limit 分段读取）";
 
 /// 守卫结果
@@ -163,9 +163,9 @@ fn omit_placeholder_prefix(omit: usize) -> String {
 
 /// 守卫工具结果：超过预算则存档 + head/tail 摘要，否则原样返回。
 ///
-/// `plugin`：会话作用域插件句柄（调用方从 `ctx[AGENT_KEY]` 取，缺席降级
+/// `plugin`：智能体作用域插件句柄（调用方从 `ctx[AGENT_KEY]` 取，缺席降级
 /// `ctx[work_store]`）；`ctx` 是本次执行的调用上下文（vdfs 子调用从它 fork，
-/// 两者都缺席才表示没有可写作用域）。`agent_addr`：仅用于生成占位符里的会话地址面
+/// 两者都缺席才表示没有可写作用域）。`agent_addr`：仅用于生成占位符里的智能体地址面
 /// 取回地址。插件缺席 → 不存档，占位符如实说明。
 pub async fn guard_result(
     text: &str,
@@ -188,7 +188,7 @@ pub async fn guard_result(
     let archive_path = archive_full_text(text, n, plugin, ctx).await;
 
     let omit = n.saturating_sub(budget_tokens);
-    // 统一取回协议：占位符印会话地址面虚拟地址（与写入根同源）。
+    // 统一取回协议：占位符印智能体地址面虚拟地址（与写入根同源）。
     let archive_hint = match &archive_path {
         Some(p) => format!(
             "完整输出已存档至: {}{RETRIEVAL_HINT}",

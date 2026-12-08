@@ -42,7 +42,7 @@ use symbio_plugin_api::reports::{ReportCtx, ReportDecl};
 use symbio_plugin_api::ring::{Decl, Pattern};
 use symbio_plugin_api::{Entity, Event, EventDecl, FactDecl, PluginDeclarations, Verb, ViewDecl};
 
-/// 「欲」的表达。跨插件共享：**写方是会话**（自主触发的落格是会话存储所有者的写窗口），
+/// 「欲」的表达。跨插件共享：**写方是会话**（自主触发的落格是智能体存储所有者的写窗口），
 /// 所以名字经 `PLUGIN.yml` 的 `shared_events:` 投影进 `symbio_plugin_api::events`，
 /// 写方按生成物命名，不引本 crate（E-009）。
 pub(crate) use symbio_plugin_api::events::EVENT_CONATION_EXPRESSED;

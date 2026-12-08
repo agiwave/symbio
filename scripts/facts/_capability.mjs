@@ -286,7 +286,7 @@ export function vdfsOpDocs(root) {
       const decl = line.match(/\bACTION_KEY\s*:\s*&(?:'static\s+)?str\s*=\s*"([^"]+)"/)
       if (decl) {
         if (block && block.length && !out.has(decl[1])) {
-          // 定义首行有时以动作名自名开头（`vdfs/root — 进入地址空间…`），
+          // 定义首行有时以动作名自名开头（`vdfs.root — 进入地址空间…`），
           // 表里已经有动作列了，去掉自名免得读成叠句
           const text = block[0].replace(new RegExp(`^${decl[1]}\\s*[—–-]\\s*`), '')
           out.set(decl[1], text)

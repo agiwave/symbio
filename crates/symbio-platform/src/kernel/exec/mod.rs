@@ -16,7 +16,7 @@
 //!
 //! - [`ExecEventSink`]（出）：生产者只做两件事——`emit(ChatNode)`（消息图变更，
 //!   帧**就是一条消息**：`delta` 追加 / `content` 整条替换 / `status` 状态迁移）
-//!   与 `warn(Option<String>)`（会话级告警，落在会话节点状态，不是消息帧）。
+//!   与 `warn(Option<String>)`（会话级告警，落在智能体节点状态，不是消息帧）。
 //!   去哪由实现决定：进程内直连**转写唯一写入点**（零 serde），内部请求走
 //!   [`ExecEventSink::Null`]。
 //! - [`ExecAbortSignal`]（入）：把历史上三条并存的中止感知路径（显式 Abort 帧 /
@@ -31,7 +31,7 @@
 //! - 转写仍然只有**一个写入点**（[`ExecTranscriptWriter::apply`] 的实现体是
 //!   `Transcript::apply`），事件只是换了条路抵达它；
 //! - 告警仍是**会话级状态**（VDFS watch 域），走出口的 [`ExecEventSink::warn`]
-//!   通道分派到会话节点、不进转写——消息帧与会话状态两个域不混流；
+//!   通道分派到智能体节点、不进转写——消息帧与会话状态两个域不混流；
 //! - 中止只有一个置位入口 [`ExecAbortSignal::abort`]，读侧只有 [`ExecAbortSignal::is_aborted`]
 //!   与 [`ExecAbortSignal::cancelled`]——不再有第二条「标志位之外的中止来源」。
 
@@ -55,7 +55,7 @@ pub trait ExecTranscriptWriter: Send + Sync + 'static {
 
     /// 会话级告警（可恢复）：`Some(text)` 设置 / `None` 清除。
     ///
-    /// 告警是**会话节点状态**（VDFS watch 域），不是消息流上的帧——它与消息
+    /// 告警是**智能体节点状态**（VDFS watch 域），不是消息流上的帧——它与消息
     /// 分属两个域，所以不在 [`ExecTranscriptWriter::apply`] 的载荷里。默认实现忽略：
     /// 不感知会话状态的出口（测试 / 转播桥）没有可落的去处。
     async fn warn(&self, _warning: Option<String>) {}
@@ -194,7 +194,7 @@ impl ExecEventSink {
         }
     }
 
-    /// 会话级告警：**不是** `emit(…)` —— 告警是会话节点状态，
+    /// 会话级告警：**不是** `emit(…)` —— 告警是智能体节点状态，
     /// 与消息分属两个域。生产实现（`TranscriptSink`）路由到
     /// `emit_agent_state(Warning)`；静默出口忽略。
     pub async fn warn(&self, warning: Option<String>) {

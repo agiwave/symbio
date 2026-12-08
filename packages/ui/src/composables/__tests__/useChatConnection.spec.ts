@@ -11,11 +11,11 @@
  *    parent 不可见的悬挂节点升为根（不丢消息）。
  * 2. **乐观置位**：send 立刻置 working 并清会话级错误——这是「零回读」的前提，
  *    随后由后端节点状态覆盖。
- * 2b. **不做乐观回显**：发言是对**会话地址**发一次 `agent.send`，落库发生在
+ * 2b. **不做乐观回显**：发言是对**智能体地址**发一次 `agent.send`，落库发生在
  *    "被消费那一刻"。前端抢先生成节点会让"已发出"与"已处理"在界面上无法区分，
  *    因此 "消息出现在流里"只能由后端的权威帧说了算。
  * 2c. **输入面只有完整地址，没有内部地址拼接**（本文件的核心约定）：三个动作
- *    都落在会话地址 `<A>` 本身；恢复 / 展开 / 切换用载荷里的 `message_id` 指向
+ *    都落在智能体地址 `<A>` 本身；恢复 / 展开 / 切换用载荷里的 `message_id` 指向
  *    目标消息。「住在哪个空间」由地址承载——这正是子智能体空间里发消息不再跑到
  *    父智能体的原因（路由是 address-less 的，恒落在根实例上）。
  * 3. **失败收敛**：send 失败置 failed；仅当**没有在途消息**承载错误时才落会话级
@@ -298,7 +298,7 @@ describe('send — 会话地址上的 agent.send + 乐观置位', () => {
     await expect(c.send(msg({ id: 'u1', content: '你好' }))).resolves.toBe(true)
     expect(hoisted.sends).toHaveLength(1)
     const a = hoisted.sends[0]
-    // 落点就是会话地址本身；消息身份（含 outgoing.id）随请求体交给后端
+    // 落点就是智能体地址本身；消息身份（含 outgoing.id）随请求体交给后端
     expect(a.agentAdr).toBe(ADDR)
     expect(a.message).toMatchObject({ id: 'u1', content: '你好' })
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档

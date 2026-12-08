@@ -13,7 +13,7 @@ import './_selfrun.mjs';
 //
 // `port.tool` 的行由 agent 在能力收集后按「表里有工具行」装（零工具 ⇒ 不装行 ⇒
 // 环在调用点响亮失败）。但**能对话的装配不可能零工具**：对话输入本身走
-// `vdfs/write` 收件箱，vdfs 是不可停用的底座，而它无条件贡献 9 个 `vdfs_*` 工具——
+// `vdfs.write` 收件箱，vdfs 是不可停用的底座，而它无条件贡献 9 个 `vdfs_*` 工具——
 // 停了它就没有任何入口能再发起一轮。于是 e2e 里可达的「缺失」形态是**调用的工具
 // 缺失**：线上名解析失败不猜、按原名交给路由拿诚实的 NotFound（端口合同 B1 的收口
 // 分支）。「零工具 ⇒ 端口行缺席」的响亮失败由单测钉——loop 的
@@ -21,7 +21,7 @@ import './_selfrun.mjs';
 // 「表里有工具但不装端口行」的装配，e2e 构造不出来。
 //
 // 读法（用户如何看到就如何读）：工具面与「模型看到错误」走 mock 的请求留痕
-// （`llm.requests()`），转写经生产读出口（`vdfs/read`）；停用走插件目录
+// （`llm.requests()`），转写经生产读出口（`vdfs.read`）；停用走插件目录
 // `PLUGIN.yml` 的 `plugin_enabled: false`（与 t17 / t90 同一条装配位）。
 import {
   modelAdr, agentAdr,
@@ -189,7 +189,7 @@ export default defineCase(
       assertTranscriptInvariants(msgs, 'T99');
 
       // 落事实 ①：父 ToolCall 节点终态——completed（失败属信息性，不暂停会话）。
-      // 持久化视图（`vdfs/read`）里父节点不带合并的 success/failure_kind：
+      // 持久化视图（`vdfs.read`）里父节点不带合并的 success/failure_kind：
       // 执行器广播的父终态快照带合并 meta，但落库镜像按 `into_messages` 重建
       // 原始节点（迁移前后逐字同形，t6 同族先例）；「父终态快照带合并 meta」
       // 由 loop 单测钉（`tool_executor.test.rs` 的终态断言）。

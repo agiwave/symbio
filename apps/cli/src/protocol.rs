@@ -9,12 +9,12 @@
 //!
 //! `AGENT_CREATE_EXT` 是 agent owner 在挂载点 `new_type.ext` 上声明的**资源类型词**，
 //! 不是地址段，也不用于拼地址。CLI 用它从虚拟根清单里发现可创建会话的挂载目录；
-//! 实际创建地址与新会话地址都来自服务端回执。
+//! 实际创建地址与新智能体地址都来自服务端回执。
 
 use serde_json::Value;
 use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeStatus};
 
-/// 会话挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
+/// 智能体挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
 pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 
 /// 会话发送动作。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
@@ -23,7 +23,7 @@ pub(crate) const AGENT_SEND: &str = "agent.send";
 /// 会话读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
 pub(crate) const AGENT_STATS: &str = "agent.stats";
 
-/// 会话运行态中「本轮被中止」的 `outcome` 取值。
+/// 智能体运行态中「本轮被中止」的 `outcome` 取值。
 pub(crate) const OUTCOME_ABORTED: &str = "aborted";
 
 /// 无人值守运行模式（会话 metadata 的 `mode` 取值）。

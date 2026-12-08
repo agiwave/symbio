@@ -33,7 +33,7 @@ use tokio::sync::RwLock;
 
 /// 停机时等扫描循环退出的上限：超时才 `abort`。
 ///
-/// 循环体最长的不可取消段是一次 `vdfs/list` + 一次 `write(inbox)`，量级远小于此；
+/// 循环体最长的不可取消段是一次 `vdfs.list` + 一次 `write(inbox)`，量级远小于此；
 /// 这个上限是给**卡死的下游**兜底的，不是给正常节奏留的。
 const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -208,7 +208,7 @@ impl Plugin for HeartbeatPlugin {
     }
 
     /// 能力收集：贡献两行——`heartbeat` 工具（模型侧设置入口）与 `heartbeat` 选项行
-    /// （会话选项栏那一格）。
+    /// （智能体选项栏那一格）。
     ///
     /// 命中哪条广播就注册哪一行，两次广播各走各自的收集器（工具族
     /// [`CAPABILITY_VISITOR`] / 选项族 [`OPTION_VISITOR`]），与会话的其他贡献方

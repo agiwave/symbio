@@ -302,7 +302,7 @@ describe('节点状态词：VDFS 侧是 chat_node 的别名', () => {
 })
 
 /**
- * `agentRuntimeOf`：会话节点 → 运行态。
+ * `agentRuntimeOf`：智能体节点 → 运行态。
  *
  * 后端把运行态当作**节点属性**下发（`AgentStateChange` 写 `attributes.outcome`
  * / `error`），前端必须**逐个读出来**。漏读一个的代价不是"少显示一条"，

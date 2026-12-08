@@ -72,7 +72,7 @@ work:
 容器使用 `network none`、只读根文件系统、非 root 用户、全 capability 丢弃、
 `no-new-privileges`、Docker 默认 seccomp 与上述资源上限。 homedir 只挂载脱敏运行时投影；
 实际会话目录和会话明确选择的 workdir 分别按原绝对路径挂载。workdir 不得覆盖 homedir、
-会话树、模型/MCP 目录，且其目录树内不得出现凭证文件或目录（如 `.env`、私钥与证书）。容器 UID/GID 取会话所有者，会话与
+智能体树、模型/MCP 目录，且其目录树内不得出现凭证文件或目录（如 `.env`、私钥与证书）。容器 UID/GID 取会话所有者，会话与
 workdir 必须由当前非 root 用户所有并可写；rootless Docker 的 UID 映射与该契约不同，直接失败。
 Docker 检查和容器清理均有 15 秒上限，清理失败会留下明确告警，不假装容器已删除。模型与
 HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没有受控出口的
@@ -89,7 +89,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 |------|------|----------|
 | **插件配置** | `<homedir>/<插件>/PLUGIN.yml`（系统级插件在 `<homedir>/PLUGIN.yml`） | 配置的**拥有者**自己读写（`PluginConfigFile`）；地址 `<根>/<插件>/PLUGIN.yml`，**没有第二条配置协议** |
 | 插件资源（model / mcp / skill 等） | `<homedir>/<类别>/<id>/<主文件>` | 类别段名 = 插件名（如 `model/<id>/provider.json`、`mcp/<id>/server.json`、`skill/<id>/SKILL.md`）；由 `crates/symbio-providers/src/vdfs_service/` 的集中实现读写，**不可配置、无第二种后端** |
-| 会话与其消息 | 会话自己的 store（`AgentStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：会话恒为磁盘 `<根>/<id>/{agent.json, messages.json}`；临时会话（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `agent/store/mod.rs` 顶部「它不是什么」|
+| 智能体与其消息 | 智能体自己的 store（`AgentStore`），不走插件资源的 `<类别>/<id>/<主文件>` 布局 | 是**单一具体类型**：智能体恒为磁盘 `<根>/<id>/{agent.json, messages.json}`；临时会话（无事实源的进程内驻留）已退场，不得以构造器回来。`store_kind` / sqlite / memory 后端选型**已删除**，边界说明见 `agent/store/mod.rs` 顶部「它不是什么」|
 | Agent 目录 | agent 目录（工作区级 + 全局级双层，`AgentDirStore` 自管） | 工作区切换，不经 `vdfs_service` |
 | 应用级状态 | `<homedir>/PLUGIN.yml` | homedir 由前端「系统目录」切换（`home/reload`） |
 
@@ -112,8 +112,8 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | 插件 | 配置地址 | 主要键 |
 |---|---|---|
 | `home` | `<根>/PLUGIN.yml` | `work.workdir` / `work.recent_workspaces` |
-| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `approval_grants`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。会话存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
-| `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（会话作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
+| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `approval_grants`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
+| `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（智能体作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `setting` | `<根>/setting/PLUGIN.yml` | `agents_file_name`（两级指令文件名，默认 `AGENTS.md`；工作区级存在即覆盖智能体级） / `display_name` / `description` / `reply_language` / `verbosity`（字段全表见 `setting/config.rs::SettingConfig`） |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
 | `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |

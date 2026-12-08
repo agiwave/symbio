@@ -1,6 +1,6 @@
-//! 会话作用域：**地址即身份**（`AGENT_KEY`）。
+//! 智能体作用域：**地址即身份**（`AGENT_KEY`）。
 //!
-//! 这里只回答一件事——「这一轮跑在哪个会话地址上，那个地址下有哪些可寻址面」。
+//! 这里只回答一件事——「这一轮跑在哪个智能体地址上，那个地址下有哪些可寻址面」。
 //! 值类型 [`AgentHome`] 收三格：地址 + 会话数据视图 + 工作区视图。地址是跨插件
 //! 唯一的身份表达，视图是该地址上的相对根；插件因此不必取「id」「目录」
 //! 「provider」，也不会各自拼物理路径。
@@ -22,10 +22,10 @@ use crate::kernel::keys::SymbioKey;
 use std::sync::Arc;
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 会话作用域：地址即身份（AGENT_KEY）
+// 智能体作用域：地址即身份（AGENT_KEY）
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// 会话作用域的上下文值：**VAP 地址** + 该地址下的两个存储视图。
+/// 智能体作用域的上下文值：**VAP 地址** + 该地址下的两个存储视图。
 ///
 /// 「哪个会话」「它的数据在哪」「工作区在哪」描述的是同一件事：这个会话在地址
 /// 空间里的位置。本类型把它们收成一份——地址是身份，视图是它在该地址上的可寻址
@@ -84,7 +84,7 @@ impl AgentHome {
 /// setting / tool）拼相对地址时只认这一个常量，不各自写 `"work"`。
 pub const AGENT_WORK_SEGMENT: &str = "work";
 
-/// 会话作用域 Key —— **键与值同住**（值是 [`AgentHome`]，本域类型）。
+/// 智能体作用域 Key —— **键与值同住**（值是 [`AgentHome`]，本域类型）。
 ///
 /// 进程内专用：值里带存储视图（trait object），没有进程外形态。线上表达（URI）
 /// 由 [`AgentHome::addr`] 给出，跨进程链路由 route 的地址参数承载。
@@ -107,7 +107,7 @@ pub const AGENT_KEY: AgentKeyKey = AgentKeyKey;
 /// 线上字段名：客户端在请求 `metadata` 里用它声明「这次请求属于哪个会话」——
 /// 值是**完整地址**（`<方案>://agent/<名>`）。
 ///
-/// 这是**信封字段**，不是插件的会话身份——插件一律读 [`AGENT_KEY`]。外部协议保留
+/// 这是**信封字段**，不是插件的智能体身份——插件一律读 [`AGENT_KEY`]。外部协议保留
 /// 它，因为客户端只可能报一个地址，报不了「地址 + 视图」。
 pub const AGENT_ADR_FIELD: &str = "agent_adr";
 
@@ -135,7 +135,7 @@ impl SymbioKey for AgentAdrKey {
 /// 智能体地址键的唯一实例。
 pub const AGENT_ADR: AgentAdrKey = AgentAdrKey;
 
-/// 读会话作用域（无会话 ⇒ `None`）。
+/// 读智能体作用域（无会话 ⇒ `None`）。
 pub fn agent_home_of(ctx: &dyn crate::kernel::plugin::PluginInvokeRequest) -> Option<AgentHome> {
     use crate::kernel::plugin::PluginInvokeRequestExt;
     ctx.get(AGENT_KEY)

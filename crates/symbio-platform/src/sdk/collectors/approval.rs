@@ -256,7 +256,7 @@ fn approval_gate_inner(
     // profile version/expiry 全部由 SDK 原子校验；顶层 args.approved 在绑定比较中被忽略。
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
     // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
-    // 不从会话地址解段——那段怎么排是 agent 域的内部规则。
+    // 不从智能体地址解段——那段怎么排是 agent 域的内部规则。
     let principal = principal_in(ctx.as_ref());
     // 未显式选择档案时沿用“不启用档案策略”的既有路径：没有地址就没有档案绑定，
     // 不伪造 `legacy`。显式档案的裁决一定携带 owner 生产的 `sandbox_adr`。
@@ -326,7 +326,7 @@ fn approval_policy_gate(
 
     let call_id = ctx.get(TOOL_CALL_ID).unwrap_or_default();
     // 智能体身份以**主体地址**进绑定比较：会话即智能体，主体就是这次调用「算谁的」。
-    // 不从会话地址解段——那段怎么排是 agent 域的内部规则。
+    // 不从智能体地址解段——那段怎么排是 agent 域的内部规则。
     let principal = principal_in(ctx.as_ref());
     let current_binding = policy.binding();
     let binding = evaluation

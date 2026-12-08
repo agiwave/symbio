@@ -402,7 +402,7 @@ fn build_ctx(message: &PluginMessageWire, caller: VdfsCaller) -> Arc<dyn PluginI
         message.payload.clone(),
         message.metadata.as_object(),
     ));
-    // 入站身份：客户端报**会话地址**（`metadata.agent_adr`），宿主按它展开会话作用域。
+    // 入站身份：客户端报**智能体地址**（`metadata.agent_adr`），宿主按它展开智能体作用域。
     symbio_providers::adopt_inbound_agent(context.as_ref());
     context.set(VDFS_CALLER, caller);
     context
