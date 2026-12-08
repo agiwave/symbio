@@ -49,7 +49,7 @@ fn manifest_roundtrip_preserves_fields() {
     assert_eq!(cfg["allowed_tools"][0], "read_file");
     assert_eq!(cfg["disable_model_invocation"], true);
     assert_eq!(cfg["body"], "Read the PDF at ${input}.");
-    // 生成的 SKILL.md 能被 loader 同规则解析（frontmatter 闭合）
+    // 生成的 SKILL.md 能被同模块的 parse_skill_md 解析（frontmatter 闭合）
     assert!(md.starts_with("---\nname: pdf-extract\n"));
     assert!(md.contains("\n---\n"));
 }

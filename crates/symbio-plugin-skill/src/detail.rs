@@ -1,7 +1,7 @@
 //! Skill 详情页定义（definition-driven detail）
 //!
 //! Skill 条目的持久化形态是 `<目录名>/SKILL.md`（YAML frontmatter + Markdown
-//! body，解析权威在 `super::super::loader::parse_skill_file`）。本模块提供：
+//! body，解析在本模块的 [`parse_skill_md`]）。本模块提供：
 //! - 表单定义：frontmatter 字段 + body 的完整表单（upload 绑定）；
 //! - 双向映射：表单 manifest → SKILL.md（`validate_manifest`，plugin.rs），
 //!   SKILL.md → 表单预填（本模块的 [`skill_md_to_config`]，经 `vdfs.read` 下发）。
@@ -81,7 +81,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                         ..field(
                             "argument_hint",
                             "参数提示",
-                            "Skill 需要参数时的占位提示；留空 = 无参调用",
+                            "Skill 正文里占位符的说明（供读取者理解需要哪些输入）；留空 = 无占位符",
                             "text",
                         )
                     },
@@ -99,7 +99,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                         ..field(
                             "model",
                             "指定模型",
-                            "执行此 Skill 时使用的模型；留空 = 跟随会话",
+                            "Skill 正文建议使用的模型（元数据，供读取者参考）；留空 = 不限定",
                             "text",
                         )
                     },
@@ -108,7 +108,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                         ..field(
                             "disable_model_invocation",
                             "禁止模型自主调用",
-                            "开启后仅能由用户显式触发",
+                            "标记为仅用户显式触发（元数据）；开启后模型不应自主选用本技能",
                             "toggle",
                         )
                     },
@@ -121,7 +121,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
                     required: true,
                     rows: Some(14),
                     full_width: true,
-                    placeholder: Some("Skill 指令正文（Markdown），${var} 会被调用参数替换".into()),
+                    placeholder: Some("Skill 指令正文（Markdown），可含 ${var} 占位符".into()),
                     ..field(
                         "body",
                         "内容（Markdown）",
@@ -196,7 +196,6 @@ pub fn skill_detail_definition() -> DetailDefinition {
 }
 
 /// 解析 SKILL.md →（frontmatter YAML、body）；无 frontmatter 时返回 None。
-/// 分隔规则与 loader 的 `parse_skill_file` 保持一致。
 pub fn parse_skill_md(content: &str) -> Option<(serde_yaml_ng::Value, String)> {
     let content = content.replace("\r\n", "\n");
     let rest = content.strip_prefix("---\n")?;
@@ -208,7 +207,7 @@ pub fn parse_skill_md(content: &str) -> Option<(serde_yaml_ng::Value, String)> {
 
 /// 表单 manifest → SKILL.md 全文（`validate_manifest` 用）。
 ///
-/// 约束（与 loader 一致，保存时即给出明确错误）：
+/// 约束（保存时即给出明确错误）：
 /// - BUG-SR6：目录名必须 == frontmatter `name`（`id` 为权威）；
 /// - BUG-SR7：description 至少 10 字符；
 /// - name / description 必填。

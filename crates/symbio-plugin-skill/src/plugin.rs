@@ -1,28 +1,13 @@
-use super::skill_response::assemble_response;
-use crate::loader::{
-    cap_skills, load_skills_from_dirs_with_budget, load_skills_from_scope, merge_skills, LoadBudget,
-};
-use crate::skill_tool::SkillExecuteTool;
-use crate::types::{Skill, SkillConfig};
+use crate::types::SkillConfig;
 use crate::PLUGIN_ID_SKILL;
 use async_trait::async_trait;
-use std::path::Path;
 use std::sync::Arc;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
     PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, TRAVERSE_AVAILABLE_TOOLS,
+    PluginPayload,
 };
 use tokio::sync::RwLock;
-
-/// 把路径表达成 `root` 下的 VDFS 相对地址（统一 `/` 分隔）。
-/// 不在 root 下 → `None`，调用方据此走物理回退（绝对路径配置 / exe 兜底）。
-fn relative_to(root: &Path, path: &Path) -> Option<String> {
-    path.strip_prefix(root)
-        .ok()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .filter(|s| !s.is_empty())
-}
 
 pub struct SkillPlugin {
     config: Arc<RwLock<SkillConfig>>,
@@ -33,31 +18,15 @@ pub struct SkillPlugin {
 }
 
 impl SkillPlugin {
-    /// 把 skill_dirs 里的 `{HOMEDIR}` 占位符解析为**本作用域的系统根**
-    ///
-    /// ⚠️ 作用域根**由父插件经 `PLUGIN_DIR` 告知的目录推出**（本插件目录的上一级），
-    /// **不能**读全局 `HomedirRegistry`：子 Agent 里 skill 的挂载点是
-    /// `<agent dir>/skill`，读全局会指向系统级 `<homedir>/skills`——那是**父/系统**的
-    /// 技能目录，与 `load_skills_for_tool` 的「子树自包含」直接相抵。
-    fn resolve_skill_dirs_template(dirs: &mut [String], scope_root: &Path) {
-        let skills_dir = scope_root.join("skills").to_string_lossy().to_string();
-        for d in dirs.iter_mut() {
-            if d.contains("{HOMEDIR}/skills") {
-                *d = d.replace("{HOMEDIR}/skills", &skills_dir);
-            }
-        }
-    }
-
     /// 静态工厂：从 PluginInvokeRequest 构造 Plugin 实例
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
-        // 自己的目录由父插件经 `PLUGIN_DIR` 告知——先取它，再用它推作用域根。
+        // 自己的目录由父插件经 `PLUGIN_DIR` 告知。
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SKILL);
 
         // 配置真源是**本插件自己的目录**：`<根>/skill/PLUGIN.yml`。
         // 未发布产品、无存量配置需兼容（SP-003 §6），不再回退读请求注入的
-        // `ctx.config()`：缺席即用出厂值。默认值只有 `SkillConfig::default()` 一份，
-        // 不再在装配处复制一份路径表——那两份此前就漂过一次（少一条作用域级目录）。
-        let mut config: SkillConfig = match dir.load::<SkillConfig>() {
+        // `ctx.config()`：缺席即用出厂值。默认值只有 `SkillConfig::default()` 一份。
+        let config: SkillConfig = match dir.load::<SkillConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => SkillConfig::default(),
             Err(e) => {
@@ -65,15 +34,6 @@ impl SkillPlugin {
                 SkillConfig::default()
             }
         };
-
-        // 作用域根 = 本插件目录的上一级（`<root>/skill` → `<root>`）。
-        // 与 `PluginDir` 同源：都由父插件告知，不由本插件查全局。
-        let scope_root = dir
-            .dir()
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| dir.dir().to_path_buf());
-        Self::resolve_skill_dirs_template(&mut config.skill_dirs, &scope_root);
 
         Arc::new(SkillPlugin::new(config, dir)) as Arc<dyn Plugin>
     }
@@ -88,106 +48,13 @@ impl SkillPlugin {
 
     pub fn metadata() -> PluginMeta {
         PluginMeta::new("skill", "技能")
-            .with_description("Skill 技能包（每项一份 SKILL.md），是可复用能力片段的唯一来源。")
+            .with_description("Skill 技能包（每项一份 SKILL.md），智能体经 vdfs_read 读取的可复用能力片段。")
             .with_version("0.2.0")
             .with_order(4)
             .with_icon(r#"<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>"#)
         // 「根下可新建类型」由挂载点自持（根节点自述里的 `VdfsNode::new_type`，
         // 见下方 `handle_actions` 的 stat 分支）——它是挂载点的动态自述，容器
         // 合成根节点时发一次 `Stat` 现场取，不进这份同步纯数据
-    }
-
-    /// 为 LLM 工具（traverse / execute）加载技能
-    ///
-    /// 保留 exe-path fallback：当 workdir 下找不到任何 skill 时，
-    /// 尝试从可执行文件所在目录向上推算项目根目录，兼顾开发阶段使用场景。
-    async fn load_skills_for_tool(
-        &self,
-        workdir: Option<String>,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> Result<Vec<Skill>, PluginError> {
-        let config = self.config.read().await;
-        let budget = LoadBudget {
-            max_skills: config.max_skills,
-            max_body_chars: config.max_body_chars,
-        };
-        let work_path = workdir.as_ref().map(Path::new);
-        let scope_root = self.dir.dir().parent().map(Path::to_path_buf);
-        let agent_vdfs = symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.store());
-        let workspace_vdfs =
-            symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store());
-
-        // **本插件自己的目录**是第一来源（其后才是配置里的 `skill_dirs`）。
-        // 于是子 Agent 的 skill 实例自包含——技能就放在 `<agent dir>/skill/` 下，
-        // 不需要任何全局配置，复制整个目录即复制这个 Agent 的全部技能。
-        let mut dirs: Vec<String> = Vec::with_capacity(config.skill_dirs.len() + 1);
-        dirs.push(self.dir.dir().to_string_lossy().to_string());
-        dirs.extend(config.skill_dirs.iter().cloned());
-
-        let mut merged: Vec<Skill> = Vec::new();
-        let mut physical_dirs: Vec<String> = Vec::new();
-        for d in dirs {
-            let p = Path::new(&d);
-            //：能表达成作用域相对地址的目录一律走作用域插件——插件不再直读文件。
-            // 作用域根与本插件目录同源（`<root>/skill` 的上一级），先试 agent 再试 workspace。
-            if let (Some(root), Some(plugin)) = (&scope_root, &agent_vdfs) {
-                if let Some(rel) = relative_to(root, p) {
-                    merge_skills(
-                        &mut merged,
-                        load_skills_from_scope(plugin, ctx, &rel, budget).await?,
-                    );
-                    continue;
-                }
-            }
-            if let (Some(w), Some(plugin)) = (work_path, &workspace_vdfs) {
-                if let Some(rel) = relative_to(w, p) {
-                    merge_skills(
-                        &mut merged,
-                        load_skills_from_scope(plugin, ctx, &rel, budget).await?,
-                    );
-                    continue;
-                }
-            }
-            // 绝对路径配置 / 没有作用域：物理回退（装配与开发期例外）
-            physical_dirs.push(d);
-        }
-        if !physical_dirs.is_empty() {
-            let fallback_root = work_path.unwrap_or_else(|| Path::new("."));
-            merge_skills(
-                &mut merged,
-                load_skills_from_dirs_with_budget(&physical_dirs, fallback_root, budget).await?,
-            );
-        }
-        let mut skills = cap_skills(merged, budget);
-
-        // 如果从工作目录没有加载到技能，尝试从项目根目录加载（开发期例外）
-        if skills.is_empty() {
-            let project_root = if let Ok(exe_path) = std::env::current_exe() {
-                exe_path
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .to_path_buf()
-            } else {
-                Path::new(".").to_path_buf()
-            };
-            let global_skills =
-                load_skills_from_dirs_with_budget(&config.skill_dirs, &project_root, budget)
-                    .await?;
-            skills.extend(global_skills);
-        }
-        Ok(skills)
-    }
-
-    async fn list_skills(
-        &self,
-        workdir: Option<String>,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> Result<Vec<Skill>, PluginError> {
-        self.load_skills_for_tool(workdir, ctx).await
     }
 }
 
@@ -225,20 +92,6 @@ const LABEL: &str = "技能";
 
 /// 技能主文件（Markdown，**必须按纯文本落盘**）
 const MANIFEST: &str = "SKILL.md";
-
-/// `skill/execute` 的调用契约（`skill.execute`）：按名称执行一个技能。
-///
-/// `ACTION_KEY` 既是 ctx 载荷桶名，也是调用信封 metadata 上的动作标识——
-/// 读写双方都从本类型拿，不写第二份字面量。
-#[derive(serde::Deserialize, Clone)]
-struct ExecuteRequest {
-    name: String,
-    args: Option<String>,
-}
-
-impl ActionRequest for ExecuteRequest {
-    const ACTION_KEY: &'static str = "skill.execute";
-}
 
 impl SkillPlugin {
     /// 本插件的磁盘底座（根 = 自己的目录）
@@ -353,25 +206,6 @@ impl SkillPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            // 按名称执行一个技能：从 `skill/execute` 路由搬成技能地址上的动作
-            // `action(<skill_adr>, "skill.execute")`。调用方经 `<根>/skill` 发现技能
-            // 地址后，对地址发动作，不再写死插件路由。
-            Some(ExecuteRequest::ACTION_KEY) => {
-                let req: ExecuteRequest = ctx.payload()?;
-                let skills = self
-                    .list_skills(ctx.get(symbio_plugin_api::WORKDIR), ctx)
-                    .await?;
-                let skill = skills
-                    .into_iter()
-                    .find(|s| s.name == req.name)
-                    .ok_or_else(|| {
-                        PluginError::NotFound(format!("Skill not found: {}", req.name))
-                    })?;
-                Ok(PluginPayload::new(&assemble_response(
-                    &skill,
-                    req.args.as_deref(),
-                )?))
-            }
             Some(vdfs_list::Request::ACTION_KEY) => {
                 if !path.is_empty() {
                     return Err(VdfsError::not_found(format!(
@@ -560,42 +394,22 @@ impl Plugin for SkillPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
 
-        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数），
-        // 否则按 URI 走本插件的路径表；两种入口不分「资源动作」与「控制动作」。
+        // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）。
+        // 技能内容不设私有路由——已安装技能经 `<根>/skill` 寻址（一个技能 =
+        // 一个目录，主文件 `SKILL.md`），读它走 `vdfs.read`，不再有按名执行的入口。
         if ctx.payload_key().is_some() {
             return self.handle_actions(path, &ctx).await;
-        }
-
-        // 名称路由：按技能短名返回定义正文。执行动作已搬成地址上的
-        // `skill.execute`（见 handle_actions），不再有 `skill/execute` 专用路由。
-        let skills = self
-            .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
-            .await?;
-        if let Some(skill) = skills.into_iter().find(|s| s.name == path) {
-            // 名称路由没有 args 入口 ⇒ 声明了 `argument_hint` 的技能在这里
-            // 与 `skill.execute` 一样返回校验错误，而不是把未替换的模板直接交出去。
-            return Ok(PluginPayload::new(&assemble_response(&skill, None)?));
         }
         Err(PluginError::NotFound(format!("路径不存在: {path}")))
     }
 
     async fn traverse(
         self: Arc<Self>,
-        path: String,
+        _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        if path == TRAVERSE_AVAILABLE_TOOLS {
-            let skills = self
-                .list_skills(ctx.get(symbio_plugin_api::WORKDIR), &ctx)
-                .await?;
-
-            if !skills.is_empty() && ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_some() {
-                let tool = SkillExecuteTool::new(skills);
-                let meta = tool.meta();
-                symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool))
-                    .await;
-            }
-        }
+        // 技能不再注册为模型工具（执行能力已移除）：技能经 `<根>/skill` 寻址，
+        // 模型用 `vdfs_read` 读 `SKILL.md` 原文。本插件只剩两条配置面贡献。
         // 本轮配置快照贡献：编译开关的真源在本插件的 PLUGIN.yml，
         // 由本插件交值；宿主只按 owner 合并，不认识键名。
         let compile_enabled = self.config.read().await.skill_compile_enabled;
@@ -617,7 +431,7 @@ fn config_definition() -> DetailDefinition {
         vec![DetailField::toggle(
             "skill_compile_enabled",
             "启用技能编译",
-            "关掉后不编译新技能（已编译的仍可执行）；卸载本插件同样让这一格\
+            "关掉后不编译新技能（已编译的技能仍可经 vdfs_read 读取）；卸载本插件同样让这一格\
              缺席，读方按出厂值收敛",
             d.skill_compile_enabled,
         )],

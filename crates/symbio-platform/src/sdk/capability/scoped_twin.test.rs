@@ -53,8 +53,8 @@ async fn collects_declared_pairs_without_parsing_names() {
     registry
         .put(CapabilityRow::new(
             SCOPE_TWIN,
-            "twin:agent_x_read_skill",
-            ("agent_x_read_skill".to_string(), "read_skill".to_string()),
+            "twin:agent_x_demo_tool",
+            ("agent_x_demo_tool".to_string(), "demo_tool".to_string()),
             false,
         ))
         .await;
@@ -69,7 +69,7 @@ async fn collects_declared_pairs_without_parsing_names() {
 
     let pairs = capability_scope_twins(&registry).await;
     assert_eq!(pairs.len(), 2);
-    assert!(pairs.contains(&("agent_x_read_skill".to_string(), "read_skill".to_string())));
+    assert!(pairs.contains(&("agent_x_demo_tool".to_string(), "demo_tool".to_string())));
     assert!(pairs.contains(&("agent_y_agent_run".to_string(), "agent_run".to_string())));
 }
 

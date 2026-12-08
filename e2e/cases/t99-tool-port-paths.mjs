@@ -52,11 +52,11 @@ const MSG_FORCED = '强制调用（T99 缺失线）';
 const REPLY_PLAIN = '纯对话照常（T99）';
 const REPLY_AFTER = '工具缺失已如实回报，本轮收尾（T99）';
 
-/** 停用后应从工具面消失的代表工具（local / web / skill 各取代表）。 */
+/** 停用后应从工具面消失的代表工具（local / web 各取代表）。
+ *  skill 不再有工具面贡献（执行能力已移除），停用与否都不影响工具面。 */
 const GONE_TOOLS = [
   'web_search', 'web_fetch', 'http_request', // web
   'content_search', 'todo_write', 'ask_user', // local
-  'read_skill', // skill
 ];
 
 /** 停用后**应仍在**工具面的会话级原语：agent_run 由 agent 注册，
@@ -92,6 +92,7 @@ export default defineCase(
         ...dialogFaceOff(),
         // 不装：用户面的工具贡献插件全部停用（mcp 未配 server、无可观测工具，照停
         // 保持装配形状与裁决清单一致）。vdfs 是底座，不停——理由见文件头。
+        // skill 停用与否已不影响工具面（执行能力移除，无工具贡献），照停只为形状一致。
         local: { plugin_enabled: false },
         web: { plugin_enabled: false },
         mcp: { plugin_enabled: false },

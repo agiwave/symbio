@@ -25,7 +25,7 @@ fn safe_names_pass_through_unchanged() {
         "http_request",
         "heartbeat",
         "agent_run",
-        "agent_com_acme_code-reviewer_read_skill",
+        "agent_com_acme_code-reviewer_demo_tool",
     ] {
         assert_eq!(capability_to_wire(name), name, "{name} 不该被改写");
     }
@@ -75,7 +75,7 @@ fn real_name_shapes_have_stable_wire_forms() {
         ("vdfs_read", "vdfs_read"),
         ("shell", "shell"),
         ("mcp.filesystem.read_file", "mcp__filesystem__read_file"),
-        ("agent_reviewer_read_skill", "agent_reviewer_read_skill"),
+        ("agent_reviewer_demo_tool", "agent_reviewer_demo_tool"),
     ] {
         assert_eq!(capability_to_wire(canonical), wire, "{canonical} 投影漂移");
     }

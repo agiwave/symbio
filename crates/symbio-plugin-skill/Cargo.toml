@@ -24,9 +24,7 @@ serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 async-trait = { workspace = true }
-dirs = { workspace = true }
-shellexpand = { workspace = true }
-regex = { workspace = true }
+# `plugin_warn!` 宏展开到 `tracing`（build() 读配置失败时告警），故保留。
 tracing = { workspace = true }
 # 优化 2：替换已停止维护的 serde_yaml（serde_yml 也不维护且有漏洞，改用其维护中的 fork）
 serde_yaml_ng = { workspace = true }

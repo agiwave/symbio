@@ -4881,12 +4881,9 @@ name = "symbio-plugin-skill"
 version = "0.1.14"
 dependencies = [
  "async-trait",
- "dirs 6.0.0",
- "regex",
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "shellexpand",
  "symbio-plugin-api",
  "symbio-providers",
  "tempfile",

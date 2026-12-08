@@ -397,11 +397,10 @@ export function assertNoToolResultsInFirstTurn(reqs, label) {
  * 拦的失效：
  * - 出厂工具漂移（加/删一个内置工具而没人知道——模型能力面静默变化）；
  * - 内部面泄漏（路由 / 插件管理 / 通道类名字混进工具面）；
- * - 条件工具不守条件（read_skill 在无技能时在场 = 空 enum 的工具；
- *   MCP 工具在未连接时在场 = 幽灵工具）。
+ * - 条件工具不守条件（MCP 工具在未连接时在场 = 幽灵工具）。
  *
  * @param req 一条请求
- * @param opts.extra 额外应在场的 wire 名（MCP 桥接 / read_skill 等条件工具）
+ * @param opts.extra 额外应在场的 wire 名（MCP 桥接等条件工具）
  * @param opts.absent 必须不在场的 wire 名（默认一张内部面黑名单）
  * @param opts.exact 严格集合相等（默认 true）；false 时只判「expected ⊆ 实际 ∧ absent ∩ 实际 = ∅」
  */

@@ -7,14 +7,15 @@ import './_selfrun.mjs';
 // 只是模型不再有那个选择）；多一个 = 内部面泄漏或幽灵工具（未连接的 MCP、
 // 空 enum 的条件工具）。响应侧对两者都没有形态——判据只能从请求体取。
 //
-// 四种形态逐条判（一个 homedir 一种形态，各自独立可红）：
+// 三种形态逐条判（一个 homedir 一种形态，各自独立可红）：
 // ① 出厂面：默认 homedir ⇒ 与 `FACTORY_TOOLS` 逐项相等，并与
 //    `docs/004-ref/006-当前事实表.md` §2 对账（`FACTORY_TOOLS` 常量是运行时事实的
 //    唯一副本；那次文档修复——ToolSpec 表模式补抽取——正是这个对账发现的）；
-// ② 条件工具：落一个技能 ⇒ `read_skill` 进场（无技能时它**不在**场——
-//    空 enum 的工具给了模型也选不出东西）；
-// ③ MCP 桥接：连一个 mock server ⇒ `mcp__<server>__<tool>` 进场；
-// ④ 内部面黑名单：路由 / 插件管理 / 通道类名字永远不得进场。
+// ② MCP 桥接：连一个 mock server ⇒ `mcp__<server>__<tool>` 进场；
+// ③ 内部面黑名单：路由 / 插件管理 / 通道类名字永远不得进场。
+//
+// 技能不再是条件工具：执行能力已移除，技能经 `<根>/skill` 寻址、用 `vdfs_read`
+// 读 `SKILL.md` 原文——落不落技能，工具面都是出厂集（`read_skill` 已退场）。
 //
 // 另判子智能体挂载形态（LC-005b）：绑 agent 后根工具一个不少，且每个根工具
 // 都有 `agent_<id>_<工具>` 对偶——子空间能力经前缀寻址（t30 主体不串包的
@@ -54,7 +55,7 @@ function makeSkill(homedir, id) {
 }
 
 export default defineCase(
-  'T59 工具面契约：出厂集 + 条件工具 + MCP 桥接 + 内部面黑名单 + agent 去重（LC-005）',
+  'T59 工具面契约：出厂集 + 技能不进面 + MCP 桥接 + 内部面黑名单 + agent 去重（LC-005）',
   async () => {
     const llm = await new MockLlm([{ id: 'rest', content: '收到。' }]).start();
 
@@ -84,7 +85,9 @@ export default defineCase(
         cleanupHomedir(hd1);
       }
 
-      // ── ② 条件工具：有技能 ⇒ read_skill 进场 ────────────────────────────
+      // ── ② 技能不再进工具面：落了技能，工具面仍是出厂集 ──────────────────
+      // 执行能力移除后技能只经 vdfs_read 读取，不再是条件工具。这一格钉住
+      // 「落技能 ⇒ 工具面不变」——若 read_skill 悄悄回流，这里会红。
       await llm.reset();
       const hd2 = makeHomedir({
         providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
@@ -102,7 +105,7 @@ export default defineCase(
         assertEq(r2.code, 0, `技能面 CLI 退出码（stderr: ${r2.stderr.slice(0, 600)}）`);
         const reqs = await llm.requests();
         assertEq(reqs.length, 1, '技能面应恰好一次请求');
-        assertToolSurface(reqs[reqs.length - 1], { extra: ['read_skill'] }, 'T59② 技能条件工具');
+        assertToolSurface(reqs[reqs.length - 1], {}, 'T59② 落技能工具面不变');
       } finally {
         cleanupHomedir(hd2);
       }

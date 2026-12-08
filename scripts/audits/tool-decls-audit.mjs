@@ -72,7 +72,6 @@ const DEFAULT_BASELINE = [
   'glossary_define',
   'heartbeat',
   'http_request',
-  'read_skill',
   'todo_write',
   'vdfs_delete',
   'vdfs_edit',

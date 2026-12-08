@@ -174,9 +174,9 @@ lists: [route-contracts=owner]
 
 ## Skill 插件
 
-> 唯一的执行入口是**资源动作** `skill.execute`（载荷 `{name, args?}`，契约由本插件模块文档记载）：调用方是**运行期工具执行链**——模型经 `traverse` 把技能当工具发现，宿主对技能地址发起动作。技能寻址与执行同源：技能本身就是 `<根>/skill/<name>` 下的可寻址资源，按名匹配只是载荷形态，不是第二种路由。
+> 技能**不设执行入口**：没有 `skill.execute` 动作、没有按名路由、也不再注册模型工具。已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻），智能体用 `vdfs_read` 读 `SKILL.md` 原文。技能包的写入、删除、导入与导出只接受可信 Manager；普通读取与列举不随之收紧。
 
-> 本插件**不设配置文档**。技能清单与内容不设私有路由：已安装技能经 `<根>/skill` 寻址（一个技能 = 一个目录，主文件 `SKILL.md`，条目内部可下钻）。技能包的写入、删除、导入与导出只接受可信 Manager；普通读取、列举与执行不随之收紧。
+> 本插件**不设配置文档**（设置页那格只有技能编译开关）。配置真源见 `crates/symbio-plugin-skill/src/types.rs`。
 
 ### Skill 结构
 
@@ -264,7 +264,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 **只登记「路径 → 现在去哪」，不写过程叙述**（变更史与迁移审计只在 `git log`）：
 
-> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `gateway/status` · `loop/<aid>`（`run_turn` → 宿主执行体，无独立路由） · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ `action(<skill 挂载面>, "skill.execute")`）
+> `{plugin}/config/get` · `{plugin}/config/set` · `{plugin}/config/schema` · `{plugin}/entities/*` · `model/chat` · `model/status` · `model/chat_sync` · `agent/list` · `get` · `upload` · `delete` · `preview` · `export` · `agent/append` · `agent/open` · `agent/update` · `agent/clear` · `agent/chat/send` · `agent/chat/abort` · `agent/chat/update_message` · `agent/chat/delete_message` · `agent/chat/clear_messages` · `agent/get_messages` · `agent/options/list` · `agent/stream` · `agent/heartbeat/trigger` · `agent/grant` · `hook/trigger` · `hooks/*` · `event_bus/publish` · `gateway/status` · `loop/<aid>`（`run_turn` → 宿主执行体，无独立路由） · `agent/stats`（→ `action(<agent_adr>, "agent.stats")`）· `agent/changes`（→ `action(<agent_adr>, "agent.changes")`）· `sandbox/grant`（→ `action(<sandbox_adr>, "sandbox.grant")`）· `sandbox/grants`（→ `action(<sandbox_adr>, "sandbox.grants")`）· `sandbox/revoke`（→ `action(<sandbox_adr>, "sandbox.revoke")`）· `skill/execute`（→ 已移除：技能无执行入口，读它走 `vdfs.read(<skill 挂载面>/<名>/SKILL.md)`）
 
 ---
 
