@@ -20,8 +20,8 @@ use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_STATUS_ACTIVE,
-    VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
+    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_EXT_READING,
+    VDFS_STATUS_ACTIVE, VDFS_STATUS_FAILED, VDFS_STATUS_WORKING,
 };
 
 /// 会话的**运行态**——非持久化，随进程与当前请求变化。
@@ -463,6 +463,60 @@ pub(crate) fn history_dir_node() -> VdfsNode {
     VdfsNode::dir(SEG_HISTORY, TITLE_HISTORY, VdfsAccess::LIST)
 }
 
+// ==================== 智能体自身的两面：定义 / 状态 ====================
+//
+// 会话在工作区里是「聊天」，但用户也要看它**是什么**、跑得**怎么样**。两面都做成
+// 会话同名目录下的普通 VDFS 叶子，而不是给聊天页再加业务面板：
+//
+// - `<aid>/definition`：`ext = form`，名称由通用详情表单改，前端不认识「重命名」；
+// - `<aid>/status`：`ext = reading`，只读读数面板，上下文水位与用量都在这里。
+//
+// 两面与消息 / 收件箱并列，新增集合不必改导航机制（见 `internal_dirs`）。
+
+/// 定义页（改名）的路径段与展示名。
+pub(crate) const SEG_DEFINITION: &str = "definition";
+pub(crate) const TITLE_DEFINITION: &str = "基本信息";
+
+/// 状态页的路径段与展示名。
+pub(crate) const SEG_STATUS: &str = "status";
+pub(crate) const TITLE_STATUS: &str = "状态";
+
+/// 定义页节点：表单渲染器 + 后端声明的字段（`schema`）。
+///
+/// 只有 `title` 一个字段——名称就是这个会话的身份展示；其余选项仍走输入区
+/// 的选项栏（它们本来就是运行配置，不是身份）。
+pub(crate) fn definition_node() -> VdfsNode {
+    let schema = serde_json::json!({
+        "binding": "form",
+        "title_fallback": TITLE_DEFINITION,
+        "sections": [{
+            "title": null,
+            "collapsed": false,
+            "fields": [{
+                "key": "title",
+                "label": "名称",
+                "description": "这个智能体在列表与会话头显示的名字",
+                "required": true,
+                "widget": "text"
+            }]
+        }],
+        "actions": [{
+            "id": "save",
+            "label": "保存配置",
+            "style": "primary",
+            "busy_label": "保存中…"
+        }]
+    });
+    VdfsNode::file(SEG_DEFINITION, TITLE_DEFINITION, VdfsAccess::file(true))
+        .with_ext(VDFS_EXT_FORM)
+        .with_schema(schema)
+}
+
+/// 状态页节点：只读读数面板。面板正文由 `vdfs.read` 现算，前端只排版。
+pub(crate) fn status_node() -> VdfsNode {
+    VdfsNode::file(SEG_STATUS, TITLE_STATUS, VdfsAccess::file(false)).with_ext(VDFS_EXT_READING)
+}
+
 /// 工具结果存档目录节点（`list` 与 `stat` 共用同一份形状）。
 ///
 /// 它是**内部机制**（超限工具结果的全文存档，供模型按需取回），不是用户要浏览的
@@ -644,6 +698,10 @@ pub(crate) enum VdfsAgentPath<'a> {
     /// `<id>/history[/<packed>]`：历史打包会话（只读集合）；
     /// `rel` 空 = 集合目录本身，非空 = 其中一个打包会话（凭自身 id 寻址）
     History { id: &'a str, rel: &'a str },
+    /// `<id>/definition`：智能体定义页（通用表单，改名在这里）
+    Definition(&'a str),
+    /// `<id>/status`：智能体状态页（只读读数）
+    Status(&'a str),
 }
 
 /// 解析智能体挂载点内的相对路径（首段 = 会话 id，次段 = 内部区段）。
@@ -701,6 +759,8 @@ pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
             id,
             rel: sub.unwrap_or(""),
         }),
+        SEG_DEFINITION if sub.is_none() => Ok(VdfsAgentPath::Definition(id)),
+        SEG_STATUS if sub.is_none() => Ok(VdfsAgentPath::Status(id)),
         _ => Err(not_found()),
     }
 }
@@ -718,6 +778,8 @@ pub(crate) fn internal_dirs(has_workdir: bool) -> Vec<VdfsNode> {
     let mut out = vec![
         messages_dir_node(),
         inbox_dir_node(),
+        definition_node(),
+        status_node(),
         super::super::workdir::sub_agents_dir_node(),
         history_dir_node(),
     ];

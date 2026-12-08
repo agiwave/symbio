@@ -141,7 +141,7 @@
       </section>
     </div>
 
-    <!-- 输入控制区域：水位 + 输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半）。
+    <!-- 输入控制区域：输入框 + 选项行由 ChatComposer 唯一装配（不再在此各拼一半）。
          只读会话（访问位不含 `w`：归档备份 / 子智能体记录）没有输入面——不可写就
          无处落笔。判据由后端访问位给出，这里只按机制呈现。 -->
     <div v-if="!isReadOnly" class="chat-controls">
@@ -154,7 +154,6 @@
         :definition="optionDefinition"
         :values="optionValues"
         :scope="optionScope"
-        :meter="optionItem?.context_watermark"
         @submit="handleSendOrAbort"
       />
     </div>

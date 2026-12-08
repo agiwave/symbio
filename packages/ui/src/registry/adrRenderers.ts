@@ -18,6 +18,7 @@ import AdrAgentDetail from '@/components/adr/AdrAgentDetail.vue'
 import AdrRoomDetail from '@/components/adr/AdrRoomDetail.vue'
 import AdrMessageDetail from '@/components/adr/AdrMessageDetail.vue'
 import AdrStreamDetail from '@/components/adr/AdrStreamDetail.vue'
+import AdrReadingDetail from '@/components/adr/AdrReadingDetail.vue'
 import Appearance from '@/components/settings/Appearance.vue'
 import MarketPanel from '@/components/adr/MarketPanel.vue'
 import { registerAdrRenderer } from './adrTypes'
@@ -33,6 +34,8 @@ registerAdrRenderer('stream', markRaw(AdrStreamDetail))
 registerAdrRenderer('markdown', markRaw(AdrTextDetail))
 registerAdrRenderer('json', markRaw(AdrTextDetail))
 registerAdrRenderer('text', markRaw(AdrTextDetail))
+// 只读读数面板（状态页）：正文即后端排好的 ReadingPanel 方言
+registerAdrRenderer('reading', markRaw(AdrReadingDetail))
 // 配置型插件 ui_prefs 的专属面板（节点以语义类型名 appearance 为 ext 声明）；
 // 「关于」不是插件，已从插件列表移除（无独立渲染器）。
 registerAdrRenderer('appearance', markRaw(Appearance))

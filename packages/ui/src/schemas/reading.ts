@@ -67,6 +67,27 @@ export interface ReadingPanel {
   sections?: ReadingSection[]
 }
 
+/**
+ * 把节点正文（JSON 文本）或已解析对象收成一份面板。
+ *
+ * 与 `readingSectionOf` 同一条纪律：只认结构，不认业务词；形状不对就返回
+ * `undefined`，让调用方显示「读不到」而不是画一份假面板。
+ */
+export function readingPanelOf(raw: unknown): ReadingPanel | undefined {
+  let value: unknown = raw
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value)
+    } catch {
+      return undefined
+    }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const panel = value as Partial<ReadingPanel>
+  if (typeof panel.title !== 'string' || !Array.isArray(panel.sections)) return undefined
+  return panel as ReadingPanel
+}
+
 /** 分区里的行总数（含嵌套）；空面板 = 0。 */
 export function panelRowCount(panel: ReadingPanel): number {
   return (panel.sections ?? []).reduce((n, s) => n + s.rows.length, 0)

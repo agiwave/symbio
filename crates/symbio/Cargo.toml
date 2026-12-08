@@ -39,7 +39,6 @@ symbio-plugin-local = { path = "../symbio-plugin-local" }
 symbio-plugin-mcp = { path = "../symbio-plugin-mcp" }
 symbio-plugin-memory = { path = "../symbio-plugin-memory" }
 symbio-plugin-model = { path = "../symbio-plugin-model" }
-symbio-plugin-persona = { path = "../symbio-plugin-persona" }
 symbio-plugin-plugin_manager = { path = "../symbio-plugin-plugin_manager" }
 symbio-plugin-profile = { path = "../symbio-plugin-profile" }
 symbio-plugin-reputation = { path = "../symbio-plugin-reputation" }

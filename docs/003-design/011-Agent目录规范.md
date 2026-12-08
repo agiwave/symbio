@@ -37,7 +37,9 @@ impl: done
 |---|---|
 | `<根>/agent` | 智能体清单（每项一张卡片：标题 / 最新动态 / 运行态 / 轮数标签） |
 | `<根>/agent/<id>` | 智能体工作区（对话流 + 输入面）；配置退到右上角动作 |
-| `<根>/agent/<id>/agent.json` | 定义表单（读 / 写同一份 `agent.json`） |
+| `<根>/agent/<id>/definition` | 定义页（`ext = form`，通用表单改名称；写入落在会话自身） |
+| `<根>/agent/<id>/status` | 状态页（`ext = reading`，只读读数面板：上下文水位 / 用量） |
+| `<根>/agent/<id>/agent.json` | 定义正文（实现与备份边界，不是用户浏览的页面） |
 | `<根>/agent/<id>/conversation/...` | 只读对话节点；写入口只有 `send` 动作 |
 
 智能体条目本身声明 `ext = agent`：它不是一个可展开的资源目录，而是「点开就跟它

@@ -341,6 +341,11 @@ const ALIASES = [
     what: '智能体对话工作区（节点流 + 输入面）的呈现扩展名',
   },
   {
+    ts: 'VDFS_EXT_READING',
+    rust: { file: 'crates/symbio-platform/src/kernel/vdfs/words.rs', name: 'VDFS_EXT_READING' },
+    what: '只读读数面板（ReadingPanel 方言）的呈现扩展名',
+  },
+  {
     ts: 'VDFS_EXT_MODEL',
     rust: { file: 'crates/symbio-plugin-model/src/lib.rs', name: 'PLUGIN_ID_MODEL' },
     what: '「模型」类别的挂载点自述（首启引导据此认出「模型配在哪」）',

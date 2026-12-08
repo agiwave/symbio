@@ -57,6 +57,9 @@ const ACTION_ICONS: Record<string, string> = {
     '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   'set-default':
     '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  // 两个纯导航动作：去定义页 / 去状态页。图标只是 UI 资产，不解释业务。
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
+  status: '<path d="M4 19V10M10 19V5M16 19v-7M22 19H2"/>',
   // 语义是「往下钻一层」，与左上角返回键（左向 chevron）是一对逆操作。
   'open-container':
     '<circle cx="12" cy="12" r="9"/><polyline points="10.5 8.5 14 12 10.5 15.5"/>',

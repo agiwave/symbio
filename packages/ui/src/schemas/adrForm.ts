@@ -193,7 +193,8 @@ export interface DetailBadge {
  * - `clear-selection`：清空选中（如删除后）；
  * - `open`：打开一个地址页（容器寻址）；**缺省地址 = 当前选中节点自己的地址**
  *   （纯导航动作由声明表达，不需要后端往返）；
- * - `reveal`：打开某地址的父目录并选中它（文件详情在右栏）；
+ * - `reveal`：打开某地址的父目录并选中它（文件详情在右栏）；`id` 同 `open`，
+ *   是相对当前选中节点的子段名，声明保持静态；
  * - `download`：下载动作产出的文件。
  *
  * 顺序即执行顺序——「先刷新列表，再按新 id 选中」依赖这一点。
@@ -203,8 +204,8 @@ export type AdrActionEffect =
   | { kind: 'refresh-detail' }
   | { kind: 'select'; id?: string; address?: string }
   | { kind: 'clear-selection' }
-  | { kind: 'open'; address?: string }
-  | { kind: 'reveal'; address: string }
+  | { kind: 'open'; address?: string; id?: string }
+  | { kind: 'reveal'; address?: string; id?: string }
   | { kind: 'download'; filename: string; b64: string }
 
 /** 读取动作结果里的后续动作清单（未声明 / 形状非法 ⇒ 空数组）。 */

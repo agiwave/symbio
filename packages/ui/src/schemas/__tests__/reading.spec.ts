@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { panelHasWarn, panelRowCount, readingSectionOf, type ReadingPanel } from '../reading'
+import {
+  panelHasWarn,
+  panelRowCount,
+  readingPanelOf,
+  readingSectionOf,
+  type ReadingPanel,
+} from '../reading'
 
 /**
  * reading 方言的判据。
@@ -79,5 +85,20 @@ describe('readingSectionOf：任意来源的一格读数在边界收成可用形
     expect(readingSectionOf('一个字符串')).toBeUndefined()
     expect(readingSectionOf({ bar: { level: 0.5 } })).toBeUndefined()
     expect(readingSectionOf({ rows: '不是数组', bar: { level: 0.5 } })).toBeUndefined()
+  })
+})
+
+describe('readingPanelOf：状态页正文收口', () => {
+  it('节点正文（JSON 文本）与对象都收成同一份面板', () => {
+    const panel = { title: '会话读数', sections: [{ title: '上下文', rows: [row()] }] }
+    expect(readingPanelOf(JSON.stringify(panel))).toEqual(panel)
+    expect(readingPanelOf(panel)).toEqual(panel)
+  })
+
+  it('正文坏掉 / 形状不对 ⇒ undefined，让渲染器显示「读数不可用」', () => {
+    expect(readingPanelOf('{bad')).toBeUndefined()
+    expect(readingPanelOf([])).toBeUndefined()
+    expect(readingPanelOf({ sections: [] })).toBeUndefined()
+    expect(readingPanelOf({ title: 't', sections: {} })).toBeUndefined()
   })
 })

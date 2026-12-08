@@ -386,21 +386,37 @@ impl AgentPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let aid = require_sid(&ctx, "agent.stats")?;
+        // 载荷 = **读方身份声明**（可选）：不带 `principal` = 本机默认，与读侧闸
+        // 引入之前逐字一致；带了却读不出身份（类型不对）⇒ 声明了却判不了 ⇒ 拒绝
+        // 读数，不悄悄降级成「未声明」（fail-closed）。载荷整体缺席同理拒绝。
+        let viewer: Option<String> = viewer_of(&ctx, "agent.stats")?;
+        let fallback = crate::identity::principal_addr_in(ctx.as_ref())
+            .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string());
+        let stats = self.stats_of(&aid, viewer.as_deref(), &fallback).await?;
+        Ok(PluginPayload::new(&stats))
+    }
+
+    /// 一次会话读数的**唯一取数口**：`agent.stats` 路由与会话状态页共用。
+    ///
+    /// 状态页不另算口径——它只是把同一份读数排成面板（再加一节上下文水位），
+    /// 否则「标题栏那格」与「状态页那格」会在改口径时静默分叉。
+    pub(crate) async fn stats_of(
+        &self,
+        aid: &str,
+        viewer: Option<&str>,
+        fallback_principal: &str,
+    ) -> Result<AgentStats, PluginError> {
         let store = self.get_store().await?;
         // 本会话快照立即取（读侧闸要它算可见域）；部署级扫描推迟到闸判之后——
         // `read` 只在 `may_read` 时调用 `deep_facts`（不给看就不扫）。
         // 读侧不取写者令牌：写句柄只属于会话 worker，抢先 open 会让开轮写 user.message
         // 时收到 NotTheWriter（与 read_events 同一条纪律）。
         let snapshot = store
-            .read_events_opt(&aid)
+            .read_events_opt(aid)
             .map_err(PluginError::InternalError)?;
-        // 载荷 = **读方身份声明**（可选）：不带 `principal` = 本机默认，与读侧闸
-        // 引入之前逐字一致；带了却读不出身份（类型不对）⇒ 声明了却判不了 ⇒ 拒绝
-        // 读数，不悄悄降级成「未声明」（fail-closed）。载荷整体缺席同理拒绝。
-        let viewer: Option<String> = viewer_of(&ctx, "agent.stats")?;
         // 会话主体 = 目标会话自己的 principal_adr，不是请求方的。
-        // 未选择主体时回落请求方取值点；两处的值都已经是完整地址，原样使用。
-        let agent_principal = match self.get_or_create_agent(&aid).await.ok().and_then(|s| {
+        // 未选择主体时回落到调用方给的取值点；两处的值都已经是完整地址，原样使用。
+        let agent_principal = match self.get_or_create_agent(aid).await.ok().and_then(|s| {
             s.metadata
                 .get("principal_adr")
                 .and_then(|v| v.as_str())
@@ -408,20 +424,18 @@ impl AgentPlugin {
                 .filter(|adr| !adr.trim().is_empty())
         }) {
             Some(principal) => principal,
-            None => crate::identity::principal_addr_in(ctx.as_ref())
-                .unwrap_or_else(|| symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
+            None => fallback_principal.to_string(),
         };
         // 能力方贡献的配置键（技能编译开关归 `skill`、就绪集容量归 `task`）
         // 都由 owner 自己读—— 起开关按报表列交值， 起容量在 owner 的
         // 求值口从事实切片读，本处不再替任何能力搬运配置。
-        let stats = read(
-            &aid,
+        read(
+            aid,
             snapshot,
             || store.deep_snapshots(),
-            viewer.as_deref(),
+            viewer,
             &agent_principal,
-        )?;
-        Ok(PluginPayload::new(&stats))
+        )
     }
 }
 

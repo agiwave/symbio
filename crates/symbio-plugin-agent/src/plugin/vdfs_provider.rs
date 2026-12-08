@@ -298,6 +298,8 @@ impl AgentPlugin {
                 self.tool_archives_at(path, id, rel, req).await
             }
             VdfsAgentPath::History { id, rel } => self.history_at(path, id, rel, req).await,
+            VdfsAgentPath::Definition(id) => self.definition_at(ctx, path, id, req).await,
+            VdfsAgentPath::Status(id) => self.status_at(path, id, req).await,
         }?;
         respond_vdfs(resp)
     }
@@ -471,6 +473,7 @@ impl AgentPlugin {
             let rt = self.runtime_of(&s.id).await;
             let mut n = build(s, &rt);
             // 选项定义：清单一次取全（前端零额外请求，见设计文档 §7）
+            // ——与 `new_type.schema` 逐字节相同，不在单项上写运行期 sidecar。
             n.schema = schema.clone();
             out.push(n);
         }
@@ -504,7 +507,27 @@ impl AgentPlugin {
     /// 前端按「无定义」处理——选项栏为空，会话本身照常可用。
     pub(crate) async fn agent_schema(&self) -> Option<Value> {
         match serde_json::to_value(self.build_option_definition().await) {
-            Ok(v) => Some(v),
+            Ok(mut v) => {
+                // 「编辑 / 状态」是纯导航，落点用**相对当前会话的子段名**说明：
+                // 静态声明因此可以逐字节复用到每一项与草稿，前端按地址代数拼，
+                // 不认识 definition / status 这些场景词。文件详情页沿用 VDFS 的
+                // 「父目录 + 选中项」机制，所以用 reveal 而不是给文件另开地址页。
+                if let Some(map) = v.as_object_mut().and_then(|o| {
+                    o.entry("client_action_effects")
+                        .or_insert_with(|| json!({}))
+                        .as_object_mut()
+                }) {
+                    map.insert(
+                        "edit".to_string(),
+                        json!([{ "kind": "reveal", "id": super::nodes::SEG_DEFINITION }]),
+                    );
+                    map.insert(
+                        "status".to_string(),
+                        json!([{ "kind": "reveal", "id": super::nodes::SEG_STATUS }]),
+                    );
+                }
+                Some(v)
+            }
             Err(e) => {
                 symbio_plugin_api::plugin_warn!("agent", "选项定义序列化失败（选项栏将为空）: {e}");
                 None

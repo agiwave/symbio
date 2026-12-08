@@ -1162,14 +1162,28 @@ export function useAdr(opts: UseAdrOptions) {
         case 'open':
           // 地址缺省 = 当前选中节点自己的地址：纯导航动作只说「打开这一项」，
           // 不必在声明里重复地址（声明是静态的，地址是运行时的）。
+          // 带 `id` 时按地址代数打开它的**直接子项**：声明仍是静态的相对段名，
+          // 前端只做拼地址这一件机制事，不认识那个段是什么业务。
           if (effect.address) opts.onOpen?.(effect.address)
-          else if (selectedNode.value) opts.onOpen?.(selectedNode.value.path)
+          else if (
+            effect.id &&
+            selectedNode.value &&
+            !isAdrDraft(selectedNode.value)
+          ) {
+            opts.onOpen?.(adrJoin(selectedNode.value.path, effect.id))
+          } else if (selectedNode.value) opts.onOpen?.(selectedNode.value.path)
           break
-        case 'reveal':
-          if (effect.address) {
-            opts.onOpen?.(adrParent(effect.address), adrBase(effect.address))
-          }
+        case 'reveal': {
+          // 与 `open` 同一条相对地址规则：静态声明只给子段名，运行时按当前
+          // 选中节点拼完整地址；再拆成「父目录 + 末段名」交给宿主，文件详情
+          // 因此落在三栏右栏，而不是给文件另开一个会被当成目录的地址页。
+          const address = effect.address
+            ?? (effect.id && selectedNode.value && !isAdrDraft(selectedNode.value)
+              ? adrJoin(selectedNode.value.path, effect.id)
+              : undefined)
+          if (address) opts.onOpen?.(adrParent(address), adrBase(address))
           break
+        }
         case 'download':
           downloadBlob(effect.filename, base64ToBytes(effect.b64))
           break

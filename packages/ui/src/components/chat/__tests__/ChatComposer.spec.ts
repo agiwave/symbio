@@ -65,51 +65,13 @@ describe('ChatComposer：装配', () => {
     expect(optionBar(w).exists()).toBe(true)
   })
 
-  // 水位条排在输入框**上方**：它说的是「这一轮开头有多满」，读它的时机是
-  // 「我要不要发这一句」，所以必须在提交手势之前出现在视野里。
-  // 装配传的是方言（`ReadingSection`），不是「水位」这个业务形状——见 prop 的说明。
-  it('读数在输入框之上（有数才出现）', () => {
-    const meter = {
-      rows: [{ label: '已用', value: '45k / 128k' }],
-      bar: { level: 0.35, marks: [0.7] },
-    }
-    const w = mount(ChatComposer, { props: { meter } })
-    expect(w.find('.reading-meter').exists()).toBe(true)
-    const nodes = w.element.querySelectorAll('.reading-meter, textarea')
-    expect(nodes[0].className).toContain('reading-meter')
-
-    // 草稿态（会话还没落盘）没有读数可比 ⇒ 不出现，而不是出现一条空条
-    expect(mount(ChatComposer).find('.reading-meter').exists()).toBe(false)
-  })
-
-  it('切会话后接受只有裁剪行的读数，并随缺数整条收起', async () => {
-    const w = mount(ChatComposer, {
-      props: {
-        meter: {
-          rows: [{ label: '已用', value: '45k / 128k' }],
-          bar: { level: 0.35, marks: [0.7] },
-        },
-      },
-    })
-    await w.setProps({
-      meter: {
-        rows: [
-          {
-            label: '上下文裁剪',
-            value: '保留 1 段 · 裁剪 2 段',
-            hint: '本轮段预算 1k；已裁剪：长期记忆（800）、术语表（200）',
-          },
-        ],
-      },
-    })
-
-    expect(w.text()).toContain('上下文裁剪')
-    expect(w.text()).not.toContain('45k / 128k')
-    expect(w.find('.meter-track').exists()).toBe(false)
-    expect(w.find('.meter-row').attributes('title')).toContain('长期记忆（800）')
-
-    await w.setProps({ meter: undefined })
+  // 读数不再分散在输入区：上下文水位与用量都在会话的状态页（通用读数渲染器）。
+  // 这里钉的是「输入区只剩输入框 + 选项行」，避免又有人把一格读数挂回来。
+  it('输入区不渲染读数条（水位归状态页）', () => {
+    const w = mount(ChatComposer)
     expect(w.find('.reading-meter').exists()).toBe(false)
+    const nodes = w.element.querySelectorAll('textarea, [data-agent]')
+    expect(nodes[0].tagName.toLowerCase()).toBe('textarea')
   })
 })
 

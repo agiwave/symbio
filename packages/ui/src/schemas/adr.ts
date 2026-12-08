@@ -168,6 +168,8 @@ export const VDFS_EXT_TEXT = 'text'
 export const VDFS_EXT_JSON = 'json'
 export const VDFS_EXT_MARKDOWN = 'md'
 export const VDFS_EXT_DIR = 'dir'
+/** 只读读数面板（`ReadingPanel` 方言）：状态页用它，前端只排版不认数字口径 */
+export const VDFS_EXT_READING = 'reading'
 
 /** 变更事件的总线 kind（后端 host::VDFS_EVENT_KIND） */
 export const VDFS_EVENT_KIND = 'vdfs'

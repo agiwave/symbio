@@ -9,8 +9,7 @@
  * 2. **点行不导航**：渲染器把「相对地址」拼成完整地址后上抛 `open-node`，怎么打开
  *    由页面层决定（三栏父目录 + 选中项）。渲染器里出现 router 就是把导航权搬进了
  *    详情层，正是本判据要防的事。
- * 3. **两个抽屉同一个位置**：读数与变更不能同时滑出（会互相盖住，而界面看起来
- *    仍然正常）。
+ * 3. **工作区只留一个抽屉**：读数已移到会话状态页，聊天工作区只有变更抽屉。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -26,7 +25,6 @@ interface FakeStore {
 }
 
 const hoisted = vi.hoisted(() => ({
-  readAgentStats: vi.fn(),
   readAgentChanges: vi.fn(),
 }))
 
@@ -45,7 +43,6 @@ vi.mock('@/stores/agents', async () => {
   return { useAgentsStore: () => store }
 })
 
-vi.mock('@/services/agentStats', () => ({ readAgentStats: hoisted.readAgentStats }))
 vi.mock('@/services/agentChanges', () => ({ readAgentChanges: hoisted.readAgentChanges }))
 vi.mock('../ModelChatPanel.vue', () => ({
   default: { name: 'ModelChatPanel', template: '<div class="fake-chat" />' },
@@ -75,14 +72,6 @@ function ledger(rows: ChangeRow[] = [row()], agentAdr = '@vfs/agent/s1') {
   return { agent_adr: agentAdr, has_wal: true, readable: true, rows }
 }
 
-function stats() {
-  return {
-    agent_adr: '@vfs/agent/s1',
-    has_wal: true,
-    panel: { title: '会话读数', sections: [] },
-  }
-}
-
 const mounted: VueWrapper[] = []
 
 function mountPanel(): VueWrapper {
@@ -98,8 +87,6 @@ async function openChanges(w: VueWrapper) {
 }
 
 beforeEach(() => {
-  hoisted.readAgentStats.mockReset()
-  hoisted.readAgentStats.mockResolvedValue(stats())
   hoisted.readAgentChanges.mockReset()
   hoisted.readAgentChanges.mockResolvedValue(ledger())
   store.activeAdr = '@vfs/agent/s1'
@@ -154,18 +141,13 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(text, '旧会话的行不能留在新会话的抽屉里').not.toContain('docs/a.md')
   })
 
-  it('两个抽屉同一个位置：打开读数 ⇒ 变更收起（不会两层叠着）', async () => {
+  it('工作区只有一个变更抽屉；读数已移到会话状态页，不再叠第二层', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
+    expect(w.findAll('.reading-drawer')).toHaveLength(1)
     expect(w.find('.drawer-title').text()).toBe('变更')
-
-    await w.find('button[title="读数"]').trigger('click')
-    await flushPromises()
-
-    const drawers = w.findAll('.reading-drawer')
-    expect(drawers).toHaveLength(1)
-    expect(drawers[0].find('.drawer-title').text()).toBe('读数')
+    expect(w.find('button[title="读数"]').exists()).toBe(false)
   })
 
   it('一轮跑完（working → 不 working）重读；开始跑的时候不读', async () => {

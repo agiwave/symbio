@@ -1,7 +1,6 @@
 /**
  * AgentChanges 服务 —— 只读动作 `agent.changes` 的受控包装
  *
- * 与 `agentStats.ts` 同族：读的是该会话的事实源（v2-events.wal），不碰 VDFS
  * 节点，因此不并进纯 VDFS 门面 `agent.ts`。两条只读出口各占一个文件，是因为
  * 它们回答的是两个问题（花了多少 vs 改过哪些），响应形状也不同。
  *
@@ -46,7 +45,7 @@ export interface AgentChanges {
   rows: ChangeRow[]
 }
 
-/** 读一个会话的变更清单。与 `readAgentStats` 同一族口径（回读类调用）。 */
+/** 读一个会话的变更清单（回读类调用）。 */
 export async function readAgentChanges(
   agentAdr: string,
   principal?: string,

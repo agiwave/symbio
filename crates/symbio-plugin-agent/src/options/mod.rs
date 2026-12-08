@@ -120,16 +120,45 @@ impl AgentPlugin {
 ///   历史打包会话 / 工作目录树）在 VDFS 上是「会话同名目录」，由页面层
 ///   `browseInto(节点路径)` 进入。它是**纯导航**、与访问位无关，位置由前端机制
 ///   固定在动作区最右端（`mergeDetailActions`）。
+/// - **编辑 / 状态**：会话自身的定义页与状态页，都由 `client_action_effects` 声明
+///   为相对子段名的 `reveal`；前端按现有详情页机制打开「父目录 + 选中项」，不
+///   为文件另造地址页，也不认识这两个业务名字。
 /// - **删除**（`vdfs.delete`）：机制内置动作（任何可写节点都能删）。这里**自己声明**
 ///   而不交给访问层补：本定义同时挂在清单条目与 `new_type.schema` 两处，要求逐字节
 ///   相同（一处真相、两处投递）；访问层只补「单实例 schema」，补在这里会只落在
 ///   投递的一半上。只读实例（归档备份）由渲染器按访问位滤掉写类动作。
 ///
-/// 三条都 `when = is_existing`：草稿（新建态）没有同名目录可进入、也没有可打包的
+/// 四条都 `when = is_existing`：草稿（新建态）没有同名目录可进入、也没有可打包的
 /// 历史。这条判据与 agent 的「导入整包」（`is_existing == false`）用的是同一个
 /// 机制键，前端只有一份求值实现。
 fn agent_detail_actions() -> Vec<DetailAction> {
     vec![
+        // 「编辑」= 在会话目录里选中自己的定义页（通用表单改名称），不再是
+        // 会话头上的内联重命名。相对子段名由 provider 声明为 reveal effect。
+        DetailAction {
+            id: "edit".to_string(),
+            label: "编辑".to_string(),
+            style: "icon".to_string(),
+            when: Some(DetailCondition {
+                key: "is_existing".to_string(),
+                equals: Some(json!(true)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        // 「状态」= 进入会话自己的状态页；上下文水位与用量都在那里，工作区
+        // 不再各处摆读数。
+        DetailAction {
+            id: "status".to_string(),
+            label: "状态".to_string(),
+            style: "icon".to_string(),
+            when: Some(DetailCondition {
+                key: "is_existing".to_string(),
+                equals: Some(json!(true)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
         DetailAction {
             id: "open-container".to_string(),
             label: "进入下一级".to_string(),

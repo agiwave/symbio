@@ -84,7 +84,7 @@ lists: [route-contracts=owner]
 
 ## Agent 插件
 
-**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成智能体地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentStats.ts` / `agentChanges.ts` 经 `callAction` 取用）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
+**本插件无对外只读静态路由**：`agent/stats` 与 `agent/changes` 已搬成智能体地址上的动作 `action(<agent_adr>, "agent.stats" | "agent.changes")`（契约见 `crates/symbio-plugin-agent/src/plugin/actions.rs`，前端 `services/agentChanges.ts` 经 `callAction` 取用；读数由状态页节点直接读出）——调用方只需持有完整 `agent_adr`，不必知道读数由哪个插件提供。**会话编排同样没有私有路由**：发言、恢复、中止全部落在会话自己的地址上。
 
 > **会话级操作已并入 VDFS（专用路由不再存在）**：列智能体清单 · 读整份转写 · 新建会话（id 由后端生成）· 新建 / 打开**具名**会话（id 由调用方给）· 删除会话 · 改 metadata / 标题 ·改写某条消息 · 删该条及其后 · 列待消费的用户消息（收件箱） · **发一条用户消息 / 取消一条排队中的消息** ·清空待消费队列 · **中止进行中的一轮** · **恢复（审批 / 回填答案 / 重试）**——地址清单与各自职责见 [RE-006 §2.3](006-当前事实表.md "RE-006-当前事实表") 与 [DE-109](../../crates/symbio-plugin-agent/src/docs/109-vdfs-agent-messages.md "DE-109-vdfs-agent-messages")。
 >

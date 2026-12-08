@@ -70,6 +70,97 @@ fn take_message_target(
 }
 
 impl AgentPlugin {
+    /// 会话的**定义页**（`<id>/definition`）：通用表单改名称。
+    ///
+    /// 前端不认识「重命名」：字段由节点 `schema` 声明，值由 `vdfs.read` 给出，
+    /// 保存就是一次普通 `vdfs.write`；本方法把它翻译成会话自身的 `title` 写入。
+    /// 写口仍由 `agent_upsert` 守（只有管理界面能改），这里不另开后门。
+    pub(super) async fn definition_at(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+        id: &str,
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
+        match req {
+            VdfsOp::Stat => {
+                self.agent_of(id).await?;
+                Ok(VdfsReply::Stat(super::nodes::definition_node()))
+            }
+            VdfsOp::Read => {
+                let agent = self.agent_of(id).await?;
+                let title = AgentSummary::of(&agent).title;
+                Ok(VdfsReply::Read(VdfsContent::text(
+                    serde_json::json!({ "title": title }).to_string(),
+                )))
+            }
+            VdfsOp::Write { content } => {
+                let raw = content.text.as_deref().unwrap_or("").trim();
+                let value: Value = serde_json::from_str(raw)
+                    .map_err(|e| VdfsError::invalid(format!("基本信息写入需要 JSON：{e}")))?;
+                let title = value
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .ok_or_else(|| VdfsError::invalid("名称不能为空".to_string()))?
+                    .to_string();
+                let forwarded =
+                    VdfsContent::text(serde_json::json!({ "title": title }).to_string());
+                self.agent_upsert(ctx, id, &forwarded).await
+            }
+            VdfsOp::Delete => Err(VdfsError::Forbidden("基本信息不可删除".to_string())),
+            _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),
+        }
+    }
+
+    /// 会话的**状态页**（`<id>/status`）：上下文水位与用量都从同一份读数出。
+    ///
+    /// 面板由后端现算成 `ReadingPanel` 方言，前端只排版；会话头上那格用量
+    /// 因此可以从工作区撤下来，不再有两个渲染点。
+    pub(super) async fn status_at(
+        &self,
+        path: &str,
+        id: &str,
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
+        match req {
+            VdfsOp::Stat => {
+                self.agent_of(id).await?;
+                Ok(VdfsReply::Stat(super::nodes::status_node()))
+            }
+            VdfsOp::Read => {
+                // 存在性由 `agent_of` 回答（含嵌套子智能体）：嵌套项不在顶层清单里，
+                // 但状态页照样能读。上下文水位是清单投影，取的是 agent.json 里算好的
+                // 那一份，不从裸 `Agent`（它的 messages 不随元数据落盘）重算。
+                self.agent_of(id).await?;
+                let summary = self
+                    .list_agents_window(None, None)
+                    .await
+                    .ok()
+                    .and_then(|all| all.into_iter().find(|s| s.id == id));
+                let stats = self
+                    .stats_of(id, None, symbio_plugin_api::PRINCIPAL_MAIN)
+                    .await
+                    .map_err(plugin_error_as_vdfs)?;
+                let mut panel = stats.panel;
+                // 上下文水位是清单属性同一份投影（nodes.rs 也用它）：没有记录过
+                // 就不出行，与那边的「整条属性不出现」同一口径。
+                if let Some(wm) = summary.as_ref().and_then(|s| s.context.as_ref()) {
+                    if let Some(section) = crate::stats_reading::context_reading_of(wm) {
+                        panel.sections.insert(0, section);
+                    }
+                }
+                Ok(VdfsReply::Read(VdfsContent::text(
+                    serde_json::to_string(&panel)
+                        .map_err(|e| VdfsError::internal(format!("状态面板序列化失败：{e}")))?,
+                )))
+            }
+            VdfsOp::Delete => Err(VdfsError::Forbidden("状态不可删除".to_string())),
+            _ => Err(VdfsError::invalid(format!("该路径不可操作：{path}"))),
+        }
+    }
+
     /// 挂载根：智能体清单 / 根节点 / 新建（名字由 provider 生成）。
     pub(super) async fn root_at(
         &self,

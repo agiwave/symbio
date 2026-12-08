@@ -15,6 +15,7 @@ import {
   VDFS_EXT_JSON,
   VDFS_EXT_MARKDOWN,
   VDFS_EXT_MESSAGE,
+  VDFS_EXT_READING,
   VDFS_EXT_ROOM,
   VDFS_EXT_TEXT,
   VDFS_KIND_INBOX,
@@ -48,6 +49,7 @@ export type AdrRenderer =
   | 'markdown'
   | 'json'
   | 'text'
+  | 'reading'
   | 'appearance'
   | 'market'
   | 'fallback'
@@ -69,6 +71,7 @@ const TEXTUAL_RENDERERS: ReadonlySet<AdrRenderer> = new Set([
   'markdown',
   'json',
   'message',
+  'reading',
 ])
 
 /** 该渲染器把节点正文当**文本缓冲**看待（原样呈现，不 parse） */
@@ -169,6 +172,7 @@ const EXT_RENDERERS: Record<string, AdrRenderer> = {
   // 角色 / 类型 / 状态 / 错误，正文取节点内容——与「正文在内容、结构在 attributes」
   // 的分工一一对应。正文是文本缓冲，由 `useAdr` 的一次 `read` 填充。
   [VDFS_EXT_MESSAGE]: 'message',
+  [VDFS_EXT_READING]: 'reading',
   stream: 'stream',
   [VDFS_EXT_MARKDOWN]: 'markdown',
   [VDFS_EXT_JSON]: 'json',

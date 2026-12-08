@@ -58,6 +58,8 @@ pub const VDFS_EXT_MARKDOWN: &str = "md";
 /// 文件树（目录节点的默认呈现）
 #[allow(dead_code)] // dead-code-allow R-002: vdfs 词表常量（消费方=protocol-mirror A 组 + 前端 schemas/adr.ts（Rust 侧无调用点））
 pub const VDFS_EXT_DIR: &str = "dir";
+/// 只读读数面板（正文即 `ReadingPanel` 方言，状态页用它）
+pub const VDFS_EXT_READING: &str = "reading";
 /// 整包（zip）——**导入**用扩展名：内容是一整个资源目录的压缩包
 pub const VDFS_EXT_ZIP: &str = "zip";
 

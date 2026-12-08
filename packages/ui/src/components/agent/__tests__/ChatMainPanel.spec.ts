@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/stores/agents', () => ({ useAgentsStore: () => mocks.store }))
-vi.mock('@/services/agentStats', () => ({ readAgentStats: vi.fn(async () => null) }))
 vi.mock('@/services/agentChanges', () => ({ readAgentChanges: vi.fn(async () => null) }))
 
 import ChatMainPanel from '../ChatMainPanel.vue'

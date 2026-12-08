@@ -2474,3 +2474,111 @@ async fn sub_agent_nodes_are_readonly() {
     assert_eq!(listed.len(), 1);
     assert!(!listed[0].node.access.write, "子会话清单项同样只读");
 }
+
+// ==================== 会话自身的定义页 / 状态页 ====================
+
+/// 定义页是普通 `form` 叶子：字段由 schema 声明，读回当前名称，写回就是改名。
+/// 前端只走通用表单机制，不认识这条业务路径。
+#[tokio::test]
+async fn agent_definition_is_a_generic_form_that_renames() {
+    let (_dir, p) = fixture();
+    seed(&p, "s1", "/ws/a").await;
+
+    let node = vdfs_dispatch(&p, &vctx(), "s1/definition", STAT)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    assert_eq!(node.ext.as_deref(), Some("form"));
+    let schema = node.schema.unwrap();
+    assert_eq!(schema["sections"][0]["fields"][0]["key"], "title");
+    // 保存动作也必须由节点自述：通用表单没有内置按钮，缺了它就只能改不能落盘。
+    assert_eq!(schema["actions"][0]["id"], "save");
+
+    let read = vdfs_dispatch(&p, &vctx(), "s1/definition", READ)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
+    assert_eq!(values["title"], "s1-title");
+
+    let content = VdfsContent::text(serde_json::json!({ "title": "新名字" }).to_string());
+    vdfs_dispatch(&p, &vctx(), "s1/definition", Req::Write { content })
+        .await
+        .unwrap();
+
+    let read = vdfs_dispatch(&p, &vctx(), "s1/definition", READ)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
+    assert_eq!(values["title"], "新名字", "改名必须落到会话自己的标题");
+
+    let agent = p.agent_of("s1").await.unwrap();
+    assert_eq!(crate::types::AgentSummary::of(&agent).title, "新名字");
+
+    // 空名字不落盘：`required` 的字段规则由 provider 在写口守住。
+    let bad = VdfsContent::text(serde_json::json!({ "title": "  " }).to_string());
+    assert!(
+        vdfs_dispatch(&p, &vctx(), "s1/definition", Req::Write { content: bad })
+            .await
+            .is_err()
+    );
+}
+
+/// 状态页是只读 `reading` 叶子：正文就是 `ReadingPanel` 方言，含上下文一节。
+#[tokio::test]
+async fn agent_status_is_a_readonly_reading_panel() {
+    let (_dir, p) = fixture();
+    let mut agent = seed(&p, "s1", "/ws/a").await;
+    // 水位是转写终答上的 `meta.context` 投影（types::latest_context_watermark）。
+    agent.messages.push(cm::ChatNode {
+        id: "m-wm".to_string(),
+        msg_type: Some(cm::NodeKind::Body),
+        content: Some(cm::MessageContent::Text("已回答".to_string())),
+        meta: Some(serde_json::json!({
+            "context": {
+                "request_tokens": 1200,
+                "limit_tokens": 8000,
+                "content_tokens": 900
+            }
+        })),
+        ..Default::default()
+    });
+    p.save_agent(&agent).await.unwrap();
+
+    let node = vdfs_dispatch(&p, &vctx(), "s1/status", STAT)
+        .await
+        .unwrap()
+        .into_stat()
+        .unwrap();
+    assert_eq!(node.ext.as_deref(), Some("reading"));
+    assert!(!node.access.write, "状态是只读事实，不给写口");
+
+    let read = vdfs_dispatch(&p, &vctx(), "s1/status", READ)
+        .await
+        .unwrap()
+        .into_read()
+        .unwrap();
+    let panel: symbio_platform::kernel::present::ReadingPanel =
+        serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
+    assert!(
+        panel
+            .sections
+            .iter()
+            .any(|s| s.rows.iter().any(|r| r.label == "已用")),
+        "上下文水位必须是面板里的一节：{panel:?}"
+    );
+    assert!(vdfs_dispatch(
+        &p,
+        &vctx(),
+        "s1/status",
+        Req::Write {
+            content: VdfsContent::text("{}".to_string())
+        }
+    )
+    .await
+    .is_err());
+}

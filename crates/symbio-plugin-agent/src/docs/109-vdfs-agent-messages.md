@@ -90,9 +90,14 @@ impl: done
 <根>/agent/<aid>/inbox/<iid> 单条待消费消息（ext = message，kind = inbox）
 <根>/agent/<aid>/subagent[/<sub>] 子智能体清单 / 单个子智能体
 <根>/agent/<aid>/workdir[/<rel>] 工作目录树
+<根>/agent/<aid>/history[/<packed>] 历史打包会话（只读集合）
+<根>/agent/<aid>/definition 定义页（ext = form；通用表单改名称）
+<根>/agent/<aid>/status 状态页（ext = reading；只读读数面板）
 ```
 
 `消息` 是会话**本体**（转写），因此排在内置子目录的第一位。
+`profile` / `status` 不是集合，而是会话自身的两面：它们让工作区保持只做对话——
+改名走通用表单，读数走通用面板，前端都不认识这些词的业务含义。
 
 集合项的地址形状统一为 `<aid>/<集合段>/<项 id>`——身份就是末段。会话是**容器**，
 其下是若干**并列的集合**（消息 / 收件箱 / 子智能体 / 记忆 / 工作目录），

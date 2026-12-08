@@ -283,6 +283,17 @@ fn vdfs_internal_path_parsing() {
             rel: "src/lib.rs"
         }
     ));
+    // 定义页 / 状态页：会话自己的两个叶子，不带子路径。
+    assert!(matches!(
+        parse_agent_path("abc/definition").unwrap(),
+        Definition("abc")
+    ));
+    assert!(matches!(
+        parse_agent_path("abc/status").unwrap(),
+        Status("abc")
+    ));
+    assert!(parse_agent_path("abc/definition/deeper").is_err());
+    assert!(parse_agent_path("abc/status/deeper").is_err());
     // 未知区段、列表项越界层级 → NotFound
     assert!(parse_agent_path("abc/nope").is_err());
     assert!(parse_agent_path("abc/message/m1/deeper").is_err());
@@ -371,12 +382,12 @@ fn inbox_item_node_reuses_message_shape() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
 }
 
-/// 智能体内部的虚拟子目录：转写列表、收件箱、子智能体与历史打包会话恒在，
-/// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
+/// 智能体内部的虚拟子目录：转写列表、收件箱、定义 / 状态页、子智能体与历史
+/// 打包会话恒在，工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
     let without = internal_dirs(false);
-    assert_eq!(without.len(), 4);
+    assert_eq!(without.len(), 6);
     assert_eq!(without[0].name, SEG_MESSAGES, "转写列表恒在（会话的本体）");
     assert_eq!(
         without[0].name, "message",
@@ -399,31 +410,41 @@ fn vdfs_internal_dirs_conditional() {
         without[0].hidden && without[1].hidden,
         "转写 / 收件箱不进导航（hidden 只影响清单）"
     );
-    assert!(!without[2].hidden, "子会话仍是导航里的资源，不得跟着隐藏");
-    assert_eq!(without[2].name, workdir::SEG_SUB_AGENTS);
+    // 定义页与状态页是「进入下一级」后可见的两个叶子：一个通用表单、一个
+    // 通用读数面板。前端按 ext 选渲染器，不按场景名分支。
+    assert_eq!(without[2].name, SEG_DEFINITION);
+    assert_eq!(without[2].ext.as_deref(), Some("form"));
+    assert_eq!(without[3].name, SEG_STATUS);
+    assert_eq!(without[3].ext.as_deref(), Some("reading"));
+    assert!(!without[2].hidden && !without[3].hidden, "两面都进导航");
+    assert!(!without[4].hidden, "子会话仍是导航里的资源，不得跟着隐藏");
+    assert_eq!(without[4].name, workdir::SEG_SUB_AGENTS);
     assert_eq!(
-        without[2].kind,
+        without[4].kind,
         workdir::KIND_SUB_AGENTS,
         "子会话区段的 kind 是稳定协议词，不随段名变化"
     );
     // 历史打包会话是「进入下一级」之后的资源，同样进导航（不 hidden）。
-    assert_eq!(without[3].name, SEG_HISTORY, "归档备份的会话集合");
-    assert_eq!(without[3].title, TITLE_HISTORY, "展示名才是中文");
+    assert_eq!(without[5].name, SEG_HISTORY, "归档备份的会话集合");
+    assert_eq!(without[5].title, TITLE_HISTORY, "展示名才是中文");
     assert!(
-        without.iter().all(|n| n.is_dir() && !n.access.write),
-        "四个区段都是只读目录"
+        without
+            .iter()
+            .filter(|n| n.is_dir())
+            .all(|n| !n.access.write),
+        "所有集合目录都是只读目录"
     );
 
     let with = internal_dirs(true);
-    assert_eq!(with.len(), 5);
-    assert_eq!(with[4].name, workdir::SEG_WORKDIR);
+    assert_eq!(with.len(), 7);
+    assert_eq!(with[6].name, workdir::SEG_WORKDIR);
     assert_eq!(
-        with[4].kind,
+        with[6].kind,
         workdir::KIND_WORKDIR,
         "工作目录区段的 kind 与目录树节点同词（同一类资源的两种位置）"
     );
     assert!(
-        with[4].is_dir() && !with[4].access.write,
+        with[6].is_dir() && !with[6].access.write,
         "工作目录是只读目录（不提供新建）"
     );
     assert!(!with[4].hidden, "工作目录要出现在导航里");

@@ -59,7 +59,7 @@ vi.mock('@/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
 }))
 
-import { useAdr } from '../useAdr'
+import { useAdr, type UseAdrOptions } from '../useAdr'
 import {
   VDFS_EXT_MESSAGE,
   VDFS_ACTION_TEST,
@@ -111,12 +111,16 @@ function listReturns(items: AdrNode[]) {
  * `addr` 传 `Ref` 是为了**换地址**的用例：换绑定地址（切侧边栏 / push 新地址页）
  * 是同一份数据逻辑内部的迁徙，不是重新挂载，必须能原地改它才测得出来。
  */
-function mountHost(addr: string | Ref<string>, select?: Ref<string | null>) {
+function mountHost(
+  addr: string | Ref<string>,
+  select?: Ref<string | null>,
+  opts: Pick<UseAdrOptions, 'onOpen'> = {},
+) {
   let api!: ReturnType<typeof useAdr>
   const addrRef = typeof addr === 'string' ? ref(addr) : addr
   const Host = defineComponent({
     setup() {
-      api = useAdr({ addr: addrRef, select })
+      api = useAdr({ addr: addrRef, select, ...opts })
       return () => null
     },
   })
@@ -1282,6 +1286,42 @@ describe('useAdr 后续动作 select：请求地址与回执地址不同族', ()
     await settle()
 
     expect(api.selectedNode.value?.path).toBe(created.path)
+    wrapper.unmount()
+  })
+})
+
+describe('useAdr 后续动作 reveal：文件详情落在父目录 + 选中项', () => {
+  it('相对 `id` 按当前选中节点拼地址，再拆成父目录与选中项交给宿主', async () => {
+    const agent: AdrItem = {
+      path: '@vfs/agent/s1',
+      name: 's1',
+      title: '助手',
+      kind: 'agent',
+      status: 'active',
+      access: 'rw',
+      ext: 'agent',
+    }
+    mocks.listAdr.mockResolvedValue({
+      path: '@vfs/agent',
+      node: {
+        path: '@vfs/agent',
+        name: 'agent',
+        title: '智能体',
+        kind: 'dir',
+        status: 'active',
+        access: 'l',
+      },
+      items: [agent],
+    })
+    const onOpen = vi.fn()
+    const { api, wrapper } = mountHost('@vfs/agent', undefined, { onOpen })
+    await settle()
+    await api.select(agent)
+
+    await api.applyEffects([{ kind: 'reveal', id: 'definition' }])
+
+    // 文件没有独立地址页：宿主拿到的是会话目录 + `?select=definition`。
+    expect(onOpen).toHaveBeenCalledWith('@vfs/agent/s1', 'definition')
     wrapper.unmount()
   })
 })

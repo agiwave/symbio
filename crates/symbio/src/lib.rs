@@ -55,7 +55,6 @@ use symbio_plugin_local as _;
 use symbio_plugin_mcp as _;
 use symbio_plugin_memory as _;
 use symbio_plugin_model as _;
-use symbio_plugin_persona as _;
 use symbio_plugin_plugin_manager as _;
 use symbio_plugin_profile as _;
 use symbio_plugin_reputation as _;
