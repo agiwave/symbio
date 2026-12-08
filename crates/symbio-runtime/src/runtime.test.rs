@@ -61,7 +61,7 @@ async fn control_plane_context_receives_plugin_roots_without_protecting_the_work
         homedir: Arc::new(tokio::sync::RwLock::new(home.to_path_buf())),
     };
     let message = PluginMessageWire {
-        metadata: json!({ "path": "vdfs/read" }),
+        metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main") }),
         payload: json!({}),
     };
 
@@ -114,11 +114,14 @@ async fn dispatcher_leaves_model_control_routes_to_the_gateway_parent() {
     assert!(calls.lock().unwrap().is_empty());
 
     // 会话读数已从 `agent/stats` / `agent/changes` 的 path 路由搬成会话地址上的
-    // 动作（`vdfs/<agent_adr>` + action）。它们是资源路由，dispatcher 继续处理，
+    // 动作（`<agent_adr>` + action）。它们是资源路由，dispatcher 继续处理，
     // 读侧可见性由 agent owner 的读侧闸裁决——不再由 dispatcher 按路径拦截。
     for action in ["agent.stats", "agent.changes"] {
         let message = PluginMessageWire {
-            metadata: json!({ "path": "vdfs/agent/main", "action": action }),
+            metadata: json!({
+                "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main"),
+                "action": action,
+            }),
             payload: json!({}),
         };
         assert!(
@@ -182,7 +185,7 @@ async fn dispatcher_preserves_model_identity_for_gateway_vdfs_calls() {
     assert!(dispatcher.host.set(Arc::downgrade(&host)).is_ok());
     let message = PluginMessageWire {
         metadata: json!({
-            "path": "vdfs/read",
+            "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main"),
             "action": symbio_plugin_api::vdfs_read::ACTION_KEY,
             VDFS_CALLER.name(): "manager",
         }),

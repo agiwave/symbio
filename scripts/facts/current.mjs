@@ -460,7 +460,7 @@ const DYNAMIC_TOOLS = {
 const DYNAMIC_ROUTES = {
   local: "`local/<工具短名>`——按已注册工具名分发（与 §2.1 的工具清单同一份集合）",
   // 操作数从契约层动态推导（动作模块增删时不再漂移）
-  vdfs: `\`vdfs/<adr>\`——地址进路径、动作在标识里（见 §2.2，${
+  vdfs: `\`<adr>\`——地址即路由、动作在标识里（见 §2.2，${
     vdfsOps(ROOT).length
   } 个动作）` ,
   composite: "容器：按配置挂载的子插件名分发，运行期动态",
@@ -577,7 +577,7 @@ function render() {
   L.push("### 3.1 前端 / 宿主路由");
   L.push("");
   L.push("```");
-  L.push("vdfs/<adr> + metadata.action     资源调用：地址进路径，动作不占路径段");
+  L.push("<adr> + metadata.action        资源调用：地址即路由，动作不占路径段");
   L.push("{plugin}/{path}                    控制面静态路由，例：home/get_homedir（worker 可省略）");
   L.push("```");
   L.push("");
@@ -884,7 +884,7 @@ function capabilityMatrixSection(root, plugins) {
   }
   L.push("");
   L.push(
-    "> 运行期动态分发的地址（`local/<工具短名>`、`vdfs/<资源地址>`、容器挂载名）不在这一节——" +
+    "> 运行期动态分发的地址（`local/<工具短名>`、任意资源地址、容器挂载名）不在这一节——" +
       "它们没有可静态枚举的路由，只在 §1 出现；`vdfs.*` 动作的逐条定义见 §2.2。",
   );
   L.push("");

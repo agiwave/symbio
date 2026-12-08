@@ -17,8 +17,8 @@ use symbio_plugin_api::{
     port_result, CapabilityMeta, CapabilityRiskLevel, CapabilityRow, ExecAbortSignal, ExecEnv,
     ExecEventSink, Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta,
     PluginPayload, PluginSimpleRequest, PortBindings, PortErrorClass, PortExecContext,
-    PortExecutor, PortInput, PortOutcome, Registry, CAPABILITY_VISITOR, PORT_BINDINGS, RISK_LEVEL,
-    TOOL_CALL_ID, TOOL_NODE_ID,
+    PortExecutor, PortInput, PortOutcome, Registry, AGENT_PRINCIPAL, CAPABILITY_VISITOR,
+    PORT_BINDINGS, RISK_LEVEL, TOOL_CALL_ID, TOOL_NODE_ID,
 };
 
 // ==================== 记账 fail-closed：造格型的账没落就不许报成功 ====================
@@ -2205,10 +2205,13 @@ async fn ctx_with_probes(
 ) -> Arc<dyn PluginInvokeRequest> {
     let req = PluginSimpleRequest::new(Some(Weak::clone(&Arc::downgrade(parent))), None);
     // 执行窗口按会话分格：每个用例用自己的会话 id，避免并行跑的单测共用一格。
-    symbio_providers::attach_agent_identity(
-        &req,
-        &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}")),
-    );
+    // 分格键是**主体格**（`AGENT_PRINCIPAL`），不是地址格（`AGENT_ADR`）：生产里由
+    // 宿主在开轮 / 驱动时写主体，夹具漏写会让所有用例共用空键——并行测试里另一条
+    // 写调用排队后，公平的 RwLock 会把后到的只读调用挡在屏障外，看起来像「串行执行」。
+    let agent_addr =
+        symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("agent/{agent}"));
+    symbio_providers::attach_agent_identity(&req, &agent_addr);
+    req.set(AGENT_PRINCIPAL, agent_addr);
     let registry: Arc<dyn Registry> = Arc::new(FakeRegistry::new());
     req.set(CAPABILITY_VISITOR, registry);
     req.set(PORT_BINDINGS, Arc::new(PortBindings::default()));

@@ -126,7 +126,7 @@ async fn invoke_and_events_routes_reach_runtime() {
                     .into_iter()
                     .collect(),
                 body: serde_json::to_vec(&json!({
-                    "metadata": { "path": "vdfs/root" },
+                    "metadata": { "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main") },
                     "payload": {},
                 }))
                 .expect("request"),
@@ -174,7 +174,7 @@ async fn invoke_rejects_non_json_content_type() {
                     .into_iter()
                     .collect(),
                 body: serde_json::to_vec(&json!({
-                    "metadata": { "path": "vdfs/root" },
+                    "metadata": { "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main") },
                     "payload": {},
                 }))
                 .expect("request"),
@@ -196,7 +196,8 @@ async fn invoke_rejects_replayed_idempotency_key() {
         Arc::new(RuntimeHost::from_root(Arc::new(NoopHost))),
         std::fs::canonicalize(temp.path()).expect("canonical tempdir"),
     );
-    let request = |key: &str| HttpRequest {
+    let request = |key: &str| {
+        HttpRequest {
         method: "POST".to_string(),
         path: "/api/v1/invoke".to_string(),
         headers: [
@@ -206,11 +207,12 @@ async fn invoke_rejects_replayed_idempotency_key() {
         .into_iter()
         .collect(),
         body: serde_json::to_vec(&json!({
-            "metadata": { "path": "vdfs/root" },
+            "metadata": { "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/main") },
             "payload": {},
         }))
         .expect("request"),
         trusted_transport: true,
+    }
     };
 
     let reply = ingress

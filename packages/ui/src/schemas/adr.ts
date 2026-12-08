@@ -35,7 +35,7 @@ export * from './adrForm'
 //
 // ## 「地址 + 动作」（与后端 contract 层的 ACTION_KEY 逐字对齐）
 //
-// 资源调用 = **route 路径**（`vdfs/<adr>`，无地址 = `vdfs`）+ **动作**
+// 资源调用 = **route 路径**（地址即 route，空地址 = 体系根）+ **动作**
 // （metadata.action，取下面这些键）+ **载荷**（body = 对应契约字段，无参数动作
 // 发空对象）。VDFS 只是文件系统动作族的名字，不是第二套地址或信封。
 /** 列目录（`vdfs.list`；载荷 {limit?, before?, with_hidden?}） */

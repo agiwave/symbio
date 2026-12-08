@@ -13,9 +13,9 @@ fn agent_addr_of(name: &str) -> String {
     symbio_plugin_api::join_addr(root, &format!("agent/{name}"))
 }
 
-/// 写收件箱的 route（`vdfs/<地址>`，动作标识在 metadata）。
+/// 写收件箱的 route：地址即路由（动作标识在 metadata）。
 fn vdfs_write_route() -> String {
-    format!("vdfs/{}", agent_addr_of("child"))
+    agent_addr_of("child")
 }
 
 fn write_agent(dir: &Path, id: &str, parent: Option<&str>) {
@@ -47,11 +47,11 @@ fn message(route: &str) -> PluginMessageWire {
     }
 }
 
-/// 子会话启动用的写消息：地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上。
+/// 子会话启动用的写消息：地址即 route，动作标识在 metadata 上。
 fn write_message(addr: &str) -> PluginMessageWire {
     PluginMessageWire {
         metadata: json!({
-            "path": format!("vdfs/{addr}"),
+            "path": addr,
             "agent_adr": addr,
             "action": vdfs_write::Request::ACTION_KEY,
         }),
@@ -226,12 +226,12 @@ async fn subagent_rejects_control_routes_before_spawning() {
         .allocate(supervisor.inner.build_id.clone())
         .expect("epoch");
 
-    // 控制路由没有地址段：子会话启动必须先有一条资源地址。
+    // 空 route = 体系根，没有资源地址：子会话启动必须先有一条会话地址。
     let error = start_subagent(
         &supervisor.inner,
         &parent,
         &agent_addr_of("child"),
-        message("sandbox"),
+        message(""),
         VdfsCaller::Model,
         &CancellationToken::new(),
         &AtomicBool::new(false),
@@ -252,11 +252,15 @@ fn routing_rejects_unknown_agent_scope() {
     )
     .expect("supervisor");
 
-    // 资源地址随 route 走（`vdfs/<地址>`），会话归属以显式地址为准。
-    let unknown = message("vdfs/agent/missing/inbox");
+    // 地址即 route，会话归属以 route 地址为准。
+    let missing_route = symbio_plugin_api::join_addr(&agent_addr_of("missing"), "inbox");
+    let unknown = message(&missing_route);
     assert!(supervisor.agent_for(&unknown).is_err());
 
-    let mut mismatch = message("vdfs/agent/child/inbox");
+    let mut mismatch = message(&symbio_plugin_api::join_addr(
+        &agent_addr_of("child"),
+        "inbox",
+    ));
     mismatch.metadata["agent_adr"] = json!(agent_addr_of("parent"));
     assert_eq!(
         supervisor
@@ -283,13 +287,17 @@ fn routing_requires_a_declared_session_address_domain() {
     )
     .expect("supervisor");
 
-    // 挂载点之外的形似路径（`other/agent/...`、`xagent/...`）不是会话地址：控制面。
+    // 挂载点之外的形似地址（`other/agent/...`、`xagent/...`）不是会话地址：控制面。
+    let root = declared_addr_root().expect("declared root");
     for path in ["other/agent/child/inbox", "xagent/child/inbox"] {
-        let request = message(&format!("vdfs/{path}"));
+        let request = message(&symbio_plugin_api::join_addr(root, path));
         assert_eq!(supervisor.agent_for(&request).expect("control route"), None);
     }
     // agent 挂载子树内、但没落到任何会话目录的地址 ⇒ 请求会话不存在。
-    let missing = message("vdfs/agent/missing/inbox");
+    let missing = message(&symbio_plugin_api::join_addr(
+        &agent_addr_of("missing"),
+        "inbox",
+    ));
     let error = supervisor
         .agent_for(&missing)
         .expect_err("outside every session address domain");
@@ -312,7 +320,7 @@ fn temporary_context_never_routes_reads_to_worker() {
         vdfs_read::ACTION_KEY,
     ] {
         let addr = symbio_plugin_api::join_addr(&agent_addr_of("child"), "messages");
-        let mut read = message(&format!("vdfs/{addr}"));
+        let mut read = message(&addr);
         read.metadata["agent_adr"] = json!(agent_addr_of("child"));
         read.metadata["action"] = json!(action);
         read.payload = json!({});
@@ -370,9 +378,11 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     )
     .expect("supervisor");
 
+    let root = declared_addr_root().expect("declared root");
+    let agent_mount = symbio_plugin_api::join_addr(root, "agent");
     for (route, action) in [
-        ("vdfs", vdfs_root::ACTION_KEY),
-        ("vdfs/agent", vdfs_list::Request::ACTION_KEY),
+        ("", vdfs_root::ACTION_KEY),
+        (agent_mount.as_str(), vdfs_list::Request::ACTION_KEY),
     ] {
         let mut global = message(route);
         global.metadata["agent_adr"] = json!(agent_addr_of("child"));
@@ -381,7 +391,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
         assert_eq!(supervisor.agent_for(&global).expect("global route"), None);
     }
 
-    let mut create = message(&format!("vdfs/{}", agent_addr_of("new-agent")));
+    let mut create = message(&agent_addr_of("new-agent"));
     create.metadata["action"] = json!(vdfs_write::Request::ACTION_KEY);
     create
         .metadata
@@ -392,7 +402,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     assert_eq!(supervisor.agent_for(&create).expect("create route"), None);
 
     let parent_addr = agent_addr_of("parent");
-    create.metadata["path"] = json!(format!("vdfs/{parent_addr}"));
+    create.metadata["path"] = json!(parent_addr);
     assert_eq!(
         supervisor.agent_for(&create).expect("existing upsert"),
         Some(agent_addr_of("parent"))
@@ -418,7 +428,10 @@ fn agent_reads_never_route_to_worker() {
         "agent.stats",
         "agent.changes",
     ] {
-        let mut msg = message("vdfs/agent/child/inbox");
+        let mut msg = message(&symbio_plugin_api::join_addr(
+            &agent_addr_of("child"),
+            "inbox",
+        ));
         msg.metadata["action"] = json!(action);
         msg.payload = json!({});
         assert_eq!(
@@ -445,12 +458,18 @@ fn nested_agent_addresses_route_to_the_leaf_worker() {
     .expect("supervisor");
 
     // 子会话目录嵌在父会话的 agents/ 下；目标地址取**最深命中**的目录。
-    let nested = message(&format!("vdfs/{}/inbox/item", agent_addr_of("child")));
+    let nested = message(&symbio_plugin_api::join_addr(
+        &agent_addr_of("child"),
+        "inbox/item",
+    ));
     assert_eq!(
         supervisor.agent_for(&nested).expect("nested"),
         Some(agent_addr_of("child"))
     );
-    let shallow = message(&format!("vdfs/{}/inbox", agent_addr_of("parent")));
+    let shallow = message(&symbio_plugin_api::join_addr(
+        &agent_addr_of("parent"),
+        "inbox",
+    ));
     assert_eq!(
         supervisor.agent_for(&shallow).expect("shallow"),
         Some(agent_addr_of("parent"))
@@ -472,6 +491,23 @@ fn delete_by_action_uses_the_same_lifecycle_as_vdfs_delete() {
     assert!(!is_agent_delete(
         &json!({ "action": vdfs_write::Request::ACTION_KEY })
     ));
+}
+
+#[test]
+fn delete_guard_accepts_the_address_as_route() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    write_agent(&temp.path().join("agent/child"), "child", None);
+    let agent_root = temp.path().join("agent");
+    let addr = agent_addr_of("child");
+
+    // 生产路由就是完整地址本身（方案形态）。删除守门必须先归一到声明根；
+    // 漏掉这一步，删除会被送进 worker：worker 删掉自己的 epoch 后回执失败，
+    // 用户看到「会话尚未分配 worker epoch」但数据已经没了。
+    let targeted = message_target_addr(&addr).expect("resource address");
+    assert!(agent_addr_in_root(&agent_root, &targeted));
+    // 会话的子路径不是删除目标（只认会话节点地址本身）。
+    let child_path = symbio_plugin_api::join_addr(&addr, "messages");
+    assert!(!agent_addr_in_root(&agent_root, &child_path));
 }
 
 #[tokio::test]

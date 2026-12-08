@@ -54,7 +54,7 @@ fn worker_request_frame_preserves_trusted_caller() {
         id: RequestId::parse("caller-frame").expect("id"),
         worker: worker(1, 1),
         message: PluginMessageWire {
-            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write") }),
+            metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-1") }),
             payload: json!({}),
         },
         caller: VdfsCaller::Model,
@@ -593,10 +593,10 @@ fn supervisor_routes_only_existing_agent_scope() {
         Some(addr_of(session))
     );
 
-    // vdfs 调用的资源地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上
+    // vdfs 调用的资源地址就是 route，动作标识在 metadata 上
     let action_call = PluginMessageWire {
         metadata: json!({
-            "path": format!("vdfs/{}/inbox", addr_of(session)),
+            "path": symbio_plugin_api::join_addr(&addr_of(session), "inbox"),
             "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
@@ -630,9 +630,9 @@ fn supervisor_routes_only_existing_agent_scope() {
     )
     .expect("nested metadata");
     let nested_call = PluginMessageWire {
-        // 子会话地址随 route 走（`vdfs/<地址>`），动作标识在 metadata 上
+        // 子会话地址就是 route，动作标识在 metadata 上
         metadata: json!({
-            "path": format!("vdfs/{}/inbox", addr_of("child")),
+            "path": symbio_plugin_api::join_addr(&addr_of("child"), "inbox"),
             "action": symbio_plugin_api::vdfs_write::Request::ACTION_KEY,
         }),
         payload: json!({ "content": { "text": "hello" } }),
@@ -713,7 +713,7 @@ async fn subagent_and_event_lines_round_trip_over_stdio() {
                 "agent/agent-2",
             ),
             message: PluginMessageWire {
-                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "vdfs/write"), "agent_adr": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2") }),
+                metadata: json!({ "path": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2"), "agent_adr": symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent/agent-2") }),
                 payload: json!({ "text": "hello" }),
             },
             caller: VdfsCaller::Model,

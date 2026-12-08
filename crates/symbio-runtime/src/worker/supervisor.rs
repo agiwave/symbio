@@ -60,8 +60,8 @@ const CONTROL_PLANE_AGENT_READ_ACTIONS: &[&str] = &["agent.stats", "agent.change
 /// 只读 VDFS 投影永远留控制面：读方一旦派给 worker，就会让长驻读进程长期持有
 /// WAL 写令牌，真正要写的进程反而拿到 `NotTheWriter`。
 ///
-/// 新调用信封里 VDFS 调用一律是 route 首段 `vdfs` + metadata 上的动作标识
-/// （`vdfs/<地址>` + `action`），所以这里收的是**动作标识**而不是 route 名。
+/// 新调用信封里 VDFS 调用是资源地址 route + metadata 上的动作标识
+/// （`<地址>` + `action`），所以这里收的是**动作标识**而不是 route 名。
 const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
@@ -75,11 +75,11 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_unwatch::ACTION_KEY,
 ];
 
-/// 这条调用是不是**资源寻址**：不是 agent 动作路由、不是控制面路由，且带地址段。
+/// 这条调用是不是**资源寻址**：不是 agent 动作路由、不是控制面路由，且 route 非空。
 ///
 /// 判据是「路由的形状与归属」，不是「首段叫什么」——控制面插件的路由前缀在
 /// [`CONTROL_PREFIXES`] 里，agent 动作路由在 [`is_worker_agent_route`] 里，剩下的
-/// 带地址段调用就是落在资源树上的。内核因此不需要认识任何一个插件名。
+/// 非空 route 本身就是资源地址。内核因此不需要认识任何一个插件名。
 pub(crate) fn is_resource_addr_call(route: &str) -> bool {
     !is_worker_agent_route(route)
         && !CONTROL_PREFIXES
@@ -88,11 +88,12 @@ pub(crate) fn is_resource_addr_call(route: &str) -> bool {
         && !resource_route_addr(route).is_empty()
 }
 
-/// `route` 上的**地址**：只剥首段与一个分隔符（根调用无地址段 → 空串）。
+/// `route` 上的**地址**：地址即路由，route 本身就是事实坐标（空 route = 体系根）。
 ///
-/// 剥的是「首段这个位置」，不是某个名字：入口段叫什么由调用方的 route 决定。
+/// 旧约定的「入口段 + 地址」（`vdfs/<地址>`）已随 vdfs 转发层一起退役；
+/// 任何剥首段的实现都会把方案形态的地址（`vap://agent/...`）错切成相对路径。
 fn resource_route_addr(route: &str) -> &str {
-    route.split_once('/').map_or("", |(_, rest)| rest)
+    route
 }
 
 /// 信封 metadata 上的动作标识（[`PLUGIN_ACTION_KEY`] 标记桶的线上形态）。
@@ -100,9 +101,10 @@ fn action_of(metadata: &Value) -> Option<&str> {
     metadata.get(PLUGIN_ACTION_KEY).and_then(Value::as_str)
 }
 
-/// 本次调用的**资源地址**：地址随 route 走（`<入口段>/<地址>`）。
+/// 本次调用的**资源地址**：地址即 route（空 route = 体系根，没有资源地址）。
 ///
-/// 旧约定的「地址放载荷 `path` 字段」已淘汰：地址只有一个来源，就是 route。
+/// 旧约定的「地址放载荷 `path` 字段」与「入口段 + 地址」都已淘汰：地址只有一个
+/// 来源，就是 route 本身。
 fn message_target_addr(route: &str) -> Option<String> {
     let addr = resource_route_addr(route);
     (!addr.is_empty()).then(|| addr.to_string())
@@ -676,7 +678,8 @@ fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, S
 
 /// 删除请求的守门：目标地址必须是**某会话目录的地址本身**（精确命中）。
 fn agent_addr_in_root(agent_root: &Path, target: &str) -> bool {
-    let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
+    // 目标先归一到地址空间（相对路径接上声明根），再与目录地址逐字比较。
+    let target = canonical_target(target);
     find_agent_dir_by_addr(agent_root, &target).is_some_and(|(_, addr)| {
         symbio_platform::kernel::vdfs::vdfs_normalize_path(&addr) == target
     })
