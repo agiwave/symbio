@@ -69,7 +69,7 @@ use symbio_plugin_api::{
 };
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginEntry, PluginError, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, CONFIGURABLE_VISITOR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE,
+    PluginMeta, PluginPayload, Registry, CONFIGURABLE_VISITOR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE,
     PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED,
     PLUGIN_KEY_VERSION,
 };
@@ -463,18 +463,60 @@ impl PluginManagerPlugin {
     /// 各插件自己交出来的配置声明（`CONFIGURABLE_VISITOR` 通道，容器广播时收集）。
     ///
     /// 条目自带**真实地址**与呈现定义，本插件只按插件名对上号——「这份配置长什么样」
-    /// 只有拥有者说得出来（见 `symbio_plugin_api::capability::configurable`）。收集器缺失时（例如容器
-    /// 没参与本次请求）静默为空：没有它条目照样列得出，只是少一份表单定义。
-    async fn config_entries(ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsItem> {
+    /// 只有拥有者说得出来（见 `symbio_plugin_api::capability::configurable`）。
+    /// ctx 上已挂收集器就直接读；没挂就向容器补一次广播再读（见
+    /// [`Self::config_scan_ctx`]）。容器不可达时静默为空：没有声明条目照样列得出，
+    /// 只是少一份表单定义。
+    async fn config_entries(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsItem> {
+        let ctx = match ctx.get(CONFIGURABLE_VISITOR) {
+            Some(_) => Arc::clone(ctx),
+            None => match self.config_scan_ctx(ctx).await {
+                Some(scanned) => scanned,
+                None => return Vec::new(),
+            },
+        };
         let Some(visitor) = ctx.get(CONFIGURABLE_VISITOR) else {
             return Vec::new();
         };
         symbio_plugin_api::capability_configurables(&*visitor).await
     }
 
+    /// 向容器补一次配置广播，并挂上收集器：返回挂好表的上下文（供读表）。
+    ///
+    /// 条目详情（`vdfs.stat`）与清单（`vdfs.list`）走的是注册表动词，不是资源树
+    /// 根 list——容器的配置广播只挂在容器根的 `vdfs.stat` / `vdfs.list` 动作上
+    /// （`children_of`），这两条路径拿不到 `CONFIGURABLE_VISITOR`。缺它就由本插件
+    /// 补一条：fork 上下文、挂上收集器、清父地址，带根上的 `vdfs.stat` 动作标记
+    /// 转发容器根——根动作表的 stat 分支走 `children_of`，逐子插件广播
+    /// `traverse`，声明写回本插件挂的那张表。不硬编码任何插件——「谁有配置」
+    /// 由广播回答。
+    ///
+    /// **动作标记必须带上**：容器根的纯路由（`route` 空路径、无动作标记）只会得到
+    /// NotFound，广播挂在根动作上。父地址清掉——广播与地址无关。回包不需要：
+    /// 广播是副作用，本插件只读表。
+    async fn config_scan_ctx(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> Option<Arc<dyn PluginInvokeRequest>> {
+        let parent = self.parent.as_ref()?;
+        let visitor: Arc<dyn Registry> = symbio_plugin_api::collectors::new_registry();
+        let sub = ctx.fork();
+        sub.set(CONFIGURABLE_VISITOR, visitor.clone());
+        sub.set(VDFS_PARENT_ADDR, String::new());
+        sub.set_payload(vdfs_stat::ACTION_KEY).ok()?;
+        // 广播失败不挡条目渲染（声明通道是增益）：但失败要留痕，不能静默。
+        if let Err(e) = parent.clone().route(String::new(), Arc::clone(&sub)).await {
+            symbio_plugin_api::plugin_warn!(
+                PLUGIN_ID_MANAGER,
+                "配置声明广播失败：{e}（条目将回落到只读概览）"
+            );
+        }
+        Some(sub)
+    }
+
     /// 某插件的配置声明（按条目名对号）
-    async fn config_of(ctx: &Arc<dyn PluginInvokeRequest>, name: &str) -> Option<VdfsItem> {
-        Self::config_entries(ctx)
+    async fn config_of(&self, ctx: &Arc<dyn PluginInvokeRequest>, name: &str) -> Option<VdfsItem> {
+        self.config_entries(ctx)
             .await
             .into_iter()
             .find(|c| c.node.name == name)
@@ -519,7 +561,7 @@ impl PluginManagerPlugin {
     /// 「一项 = 一个插件」，不重复。
     async fn list_items(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<VdfsItem>> {
         let entries = self.entries(ctx).await?;
-        let configs = Self::config_entries(ctx).await;
+        let configs = self.config_entries(ctx).await;
         let mut out: Vec<VdfsItem> = Vec::with_capacity(entries.len() + UI_SECTIONS.len());
         let mut title_counts: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
@@ -816,7 +858,7 @@ impl PluginManagerPlugin {
         match key.as_deref() {
             Some(vdfs_stat::ACTION_KEY) => {
                 let entry = self.entry_of(ctx, name).await?;
-                let config = Self::config_of(ctx, name).await;
+                let config = self.config_of(ctx, name).await;
                 respond(&entry_node(&entry, config))
             }
             Some(vdfs_read::ACTION_KEY) => {

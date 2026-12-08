@@ -37,6 +37,9 @@ struct FakeRegistry {
     configs: HashMap<String, String>,
     /// 安装时回包的名字（= 容器生成的插件名）
     install_name: String,
+    /// 替身容器「广播」的配置声明（插件名）：收到根上的 `vdfs.stat` 且 ctx 挂了
+    /// 收集器时，把这些声明写进那张表——与真实容器 `children_of` 的广播同形。
+    declared: Vec<String>,
 }
 
 impl FakeRegistry {
@@ -49,11 +52,18 @@ impl FakeRegistry {
             writes_create: Mutex::new(Vec::new()),
             configs: HashMap::new(),
             install_name: "telegram".to_string(),
+            declared: Vec::new(),
         }
     }
 
     fn with_config(mut self, path: &str, text: &str) -> Self {
         self.configs.insert(path.to_string(), text.to_string());
+        self
+    }
+
+    /// 替身容器声明「这些插件有配置文档」，并在收到广播时写回收集表
+    fn with_declarations(mut self, names: &[&str]) -> Self {
+        self.declared = names.iter().map(|n| n.to_string()).collect();
         self
     }
 }
@@ -117,6 +127,23 @@ impl Plugin for FakeRegistry {
                 respond_empty()
             }
             Some(vdfs_stat::ACTION_KEY) => {
+                // 替身容器的「广播」：ctx 挂了收集器就把声明写回那张表——
+                // 与真实容器根 stat 分支的 `children_of` 广播同形（插件名对号）。
+                if let Some(visitor) = ctx.get(CONFIGURABLE_VISITOR) {
+                    for name in &self.declared {
+                        use symbio_plugin_api::testkit::capability_entry_of;
+                        use symbio_plugin_api::{CapabilityRow, PluginConfigFile, PluginDir};
+                        visitor
+                            .put(CapabilityRow::configurable(capability_entry_of(
+                                &PluginConfigFile::new(
+                                    PluginDir::at(std::env::temp_dir(), name),
+                                    format!("{name} 的配置"),
+                                    DetailDefinition::form("配置", Vec::new()),
+                                ),
+                            )))
+                            .await;
+                    }
+                }
                 // 容器根只提供注册表条目与安装动词；「添加插件」的页面（new_type）
                 // 由 plugin_manager 自己声明，不再转发容器的通用安装表单
                 respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST))
@@ -565,6 +592,32 @@ async fn declared_config_defines_the_entry_form() {
     // 拥有者声明的动作照旧在（`save`），装配动作追加在其后
     assert_eq!(d.actions[0].id, "save");
     assert_eq!(d.actions.len(), 4, "保存 + 启用 / 停用 / 卸载");
+}
+
+/// ctx 没挂收集器时，条目详情向容器**补一次广播**再取声明（回归：详情页只显示只读概览）
+///
+/// 条目详情走 `vdfs.stat`（注册表动词），不是资源树根 list——容器的配置广播只挂在
+/// 根动作上。本插件因此自己在缺收集器时挂一张表、带根上的 `vdfs.stat` 标记转发容器，
+/// 声明写回那张表后条目就能拿到拥有者的配置定义，而不是只读概览。
+#[tokio::test]
+async fn entry_detail_scans_container_for_declarations_when_ctx_lacks_visitor() {
+    let fake = Arc::new(
+        FakeRegistry::new(vec![entry("web", "web_factory", false, true)])
+            .with_declarations(&["web"]),
+    );
+    let p = plugin_with(fake);
+
+    // 普通 ctx（没有 CONFIGURABLE_VISITOR）——正是前端详情页的真实形态
+    let node = stat(&p, &vctx(), "web").await;
+    assert_eq!(
+        node.title, "web 的配置",
+        "标题取自广播回来的配置声明，而不是只读概览"
+    );
+    let d = definition_of(&node);
+    assert_eq!(
+        d.binding, "option",
+        "条目应沿用拥有者的定义，而非合成的概览"
+    );
 }
 
 /// 配置声明缺失时条目照样列得出——声明通道是增益，缺了只是少一份表单定义

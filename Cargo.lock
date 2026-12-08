@@ -4824,6 +4824,7 @@ dependencies = [
  "symbio-plugin-api",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

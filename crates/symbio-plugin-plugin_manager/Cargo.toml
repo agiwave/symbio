@@ -17,6 +17,9 @@ symbio-plugin-api = { path = "../symbio-plugin-api" }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 async-trait = { workspace = true }
+# 展开，宏体里的 `tracing::warn!` 等按调用方作用域解析 ⇒ 这是本 crate 的真实依赖，不是
+# core 的（那几个宏没有用 `$crate` 重导出 tracing）。源码里搜不到 `tracing::` 不代表不需要它。
+tracing = { workspace = true }
 
 [dev-dependencies]
 symbio-plugin-api = { path = "../symbio-plugin-api", features = ["test-fixtures"] }
