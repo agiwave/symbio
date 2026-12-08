@@ -1302,7 +1302,9 @@ fn wire_messages(messages: &[PromptMessage]) -> Vec<ChatNode> {
                 let root_id = llm_short_id();
                 let root = ChatNode {
                     id: root_id.clone(),
-                    role: Some(NodeRole::Assistant),
+                    principal: Some(symbio_plugin_api::principal::Principal::from_adr(
+                        symbio_plugin_api::PRINCIPAL_MAIN,
+                    )),
                     msg_type: Some(NodeKind::Skeleton),
                     content: Some(MessageContent::Text(m.text.clone())),
                     ..Default::default()
@@ -1314,7 +1316,9 @@ fn wire_messages(messages: &[PromptMessage]) -> Vec<ChatNode> {
                         ChatNode {
                             id: llm_short_id(),
                             parent_id: Some(root_id.clone()),
-                            role: Some(NodeRole::Assistant),
+                            principal: Some(symbio_plugin_api::principal::Principal::from_adr(
+                                symbio_plugin_api::PRINCIPAL_MAIN,
+                            )),
                             msg_type: Some(NodeKind::Skeleton),
                             // 参数走 content（展平时从这里 re-parse）。
                             content: Some(MessageContent::Text(c.arguments.to_string())),
@@ -1346,7 +1350,9 @@ fn wire_messages(messages: &[PromptMessage]) -> Vec<ChatNode> {
                             .iter()
                             .find(|n| n.tool_call_id == r.tool_call_id)
                             .map(|n| n.id.clone()),
-                        role: Some(NodeRole::Tool),
+                        principal: Some(symbio_plugin_api::principal::Principal::tool_principal(
+                            "",
+                        )),
                         msg_type: Some(NodeKind::Body),
                         content: Some(MessageContent::Text(r.text.clone())),
                         tool_call_id: r.tool_call_id.clone(),
@@ -1371,7 +1377,9 @@ fn wire_messages(messages: &[PromptMessage]) -> Vec<ChatNode> {
                 if !already_nested && !declared_here {
                     wire.push(ChatNode {
                         id: llm_short_id(),
-                        role: Some(NodeRole::Assistant),
+                        principal: Some(symbio_plugin_api::principal::Principal::from_adr(
+                            symbio_plugin_api::PRINCIPAL_MAIN,
+                        )),
                         content: Some(MessageContent::Text(format!(
                             "（此前调用工具 {} 的结果）{}",
                             m.tool.as_deref().unwrap_or("<unnamed>"),
@@ -1384,12 +1392,22 @@ fn wire_messages(messages: &[PromptMessage]) -> Vec<ChatNode> {
             _ => {
                 wire.push(ChatNode {
                     id: llm_short_id(),
-                    role: Some(match m.role.as_str() {
-                        "assistant" => NodeRole::Assistant,
-                        "tool" => NodeRole::Tool,
-                        "system" => NodeRole::System,
-                        // 未知角色不默认成 user：那会把「不知道」伪装成「用户说的」。
-                        _ => NodeRole::User,
+                    principal: Some(match m.role.as_str() {
+                        "assistant" => symbio_plugin_api::principal::Principal::from_adr(
+                            symbio_plugin_api::PRINCIPAL_MAIN,
+                        ),
+                        "tool" => symbio_plugin_api::principal::Principal::tool_principal(
+                            m.tool.as_deref().unwrap_or(""),
+                        ),
+                        "system" => symbio_plugin_api::principal::Principal::from_adr(
+                            symbio_plugin_api::join_addr(
+                                symbio_plugin_api::VAP_SCHEME,
+                                "system/local",
+                            ),
+                        ),
+                        _ => symbio_plugin_api::principal::Principal::from_adr(
+                            symbio_plugin_api::PRINCIPAL_USER,
+                        ),
                     }),
                     content: Some(MessageContent::Text(m.text.clone())),
                     tool_call_id: m.tool_call_id.clone(),

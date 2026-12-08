@@ -902,12 +902,9 @@ describe('messageTypeOf：wire 五值归一（读边界唯一折叠点）', () =
     expect(messageTypeOf({ type: NODE_KIND_TYPING })).toBe(NODE_KIND_TYPING)
   })
 
-  it('旧业务词一次性折叠到五值——reasoning/compression→notice，tool_call→skeleton', () => {
-    expect(messageTypeOf({ type: 'reasoning' as NodeKind })).toBe(NODE_KIND_NOTICE)
-    expect(messageTypeOf({ type: 'compression' as NodeKind })).toBe(NODE_KIND_NOTICE)
-    expect(messageTypeOf({ type: 'tool_call' as NodeKind })).toBe(NODE_KIND_SKELETON)
-    expect(messageTypeOf({ type: 'text' as NodeKind })).toBe(NODE_KIND_BODY)
-    expect(messageTypeOf({ type: 'user_prompt' as NodeKind })).toBe(NODE_KIND_INTERACTION)
+  it('未登记取值 → 正文（不再折叠历史业务词）', () => {
+    expect(messageTypeOf({ type: 'reasoning' as NodeKind })).toBe(NODE_KIND_BODY)
+    expect(messageTypeOf({ type: 'tool_call' as NodeKind })).toBe(NODE_KIND_BODY)
   })
 
   it('缺省 / 未知取值 → 正文（未标形态的帧按正文处理）', () => {
@@ -921,11 +918,11 @@ describe('messageTypeOf：wire 五值归一（读边界唯一折叠点）', () =
     }
   })
 
-  it('折叠结果可直接进渲染分派', () => {
-    expect(messageRendererKey(facets({ type: messageTypeOf({ type: 'tool_call' as NodeKind }) }))).toBe(
+  it('渲染分派', () => {
+    expect(messageRendererKey(facets({ type: messageTypeOf({ type: NODE_KIND_SKELETON }) }))).toBe(
       'skeleton',
     )
-    expect(messageRendererKey(facets({ type: messageTypeOf({ type: 'reasoning' as NodeKind }) }))).toBe(
+    expect(messageRendererKey(facets({ type: messageTypeOf({ type: NODE_KIND_NOTICE }) }))).toBe(
       'notice',
     )
   })

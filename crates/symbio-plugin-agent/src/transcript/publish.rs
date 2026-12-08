@@ -104,22 +104,9 @@ fn attributed(m: cm::ChatNode, agent_principal: &str) -> cm::ChatNode {
     }
     use symbio_platform::kernel::chat::principal::Principal;
     let mut out = m;
-    // 归属判据与字符串主体一致，这里只把它折成 `Principal` 结构体：
-    // `person` 命名空间 ⇒ Person 一族，`agent` 命名空间 ⇒ Agent 一族
-    // （`from_adr` 只解释当前完整地址）。
-    //
-    // `role = tool` 的结果节点归**工具自己**（Tool 一族，地址由
-    // `meta.tool_name` 合成）——authz 登记的主体行（`vdfs.write`…）就是这批值。
-    // 没有工具名的（协议级失败调用）退回本会话主体，与字段删除前的今天同格。
-    let principal = match out.node_role() {
-        Some(cm::NodeRole::User) => Some(Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER)),
-        Some(cm::NodeRole::Tool) => match out.tool_name() {
-            Some(name) => Some(Principal::tool_principal(name)),
-            None => Principal::try_from_adr(agent_principal),
-        },
-        _ => Principal::try_from_adr(agent_principal),
-    };
-    out.principal = principal;
+    // 未标身份的节点回落到本会话主体（人的话与工具结果在构造期已写入 principal，
+    // 走不到这里）。
+    out.principal = Principal::try_from_adr(agent_principal);
     out
 }
 

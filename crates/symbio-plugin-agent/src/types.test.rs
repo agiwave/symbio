@@ -83,14 +83,6 @@ fn assistant_msg(text: &str) -> ChatNode {
     }
 }
 
-fn legacy_text_pair() -> [ChatNode; 2] {
-    serde_json::from_value(json!([
-        { "id": "legacy-user", "role": "user", "content": "旧问题" },
-        { "id": "legacy-assistant", "role": "assistant", "content": "旧回答" },
-    ]))
-    .expect("合法 rootless legacy 文本应可反序列化")
-}
-
 #[test]
 fn summary_takes_last_assistant_reply() {
     // 摘要 = 最新一条**助手**回复（标题给用户最后说的话，摘要给助手最后的回答）
@@ -245,66 +237,6 @@ fn first_exchange_requires_a_successful_text_reply_in_the_same_round() {
     reply.content = Some(cm::MessageContent::Text("第一答".into()));
     reply.status = Some(cm::NodeStatus::Failed);
     assert!(!has_first_exchange(&[user, reply]));
-}
-
-#[test]
-fn first_exchange_accepts_adjacent_rootless_legacy_text() {
-    use symbio_platform::kernel::chat::chat_node as cm;
-
-    let legacy = legacy_text_pair();
-    assert!(has_first_exchange(&legacy));
-
-    let mut separated = legacy.to_vec();
-    separated.insert(1, ChatNode::default());
-    assert!(!has_first_exchange(&separated), "兼容只认相邻文本");
-
-    let mut modern_rootless = legacy;
-    modern_rootless[1].msg_type = Some(cm::NodeKind::Body);
-    modern_rootless[1].status = Some(cm::NodeStatus::Completed);
-    assert!(
-        !has_first_exchange(&modern_rootless),
-        "现代有类型回复仍必须挂到同一用户根下"
-    );
-}
-
-#[test]
-fn first_exchange_legacy_compatibility_still_rejects_non_conversation_nodes() {
-    use symbio_platform::kernel::chat::chat_node as cm;
-
-    let legacy = legacy_text_pair();
-    let mut reply = legacy[1].clone();
-    reply.msg_type = Some(cm::NodeKind::Notice);
-    reply.meta = Some(json!({ "style_tag": cm::CHAT_STYLE_TAG_REASONING }));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut reply = legacy[1].clone();
-    reply.meta = Some(json!({ "style_tag": cm::CHAT_STYLE_TAG_REASONING }));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut reply = legacy[1].clone();
-    reply.msg_type = Some(cm::NodeKind::Skeleton);
-    reply.meta = Some(json!({ "style_tag": cm::CHAT_STYLE_TAG_TOOL }));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut reply = legacy[1].clone();
-    reply.meta = Some(json!({ "style_tag": cm::CHAT_STYLE_TAG_TOOL }));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut reply = legacy[1].clone();
-    reply.meta = Some(json!({ "exclude_from_context": true }));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut reply = legacy[1].clone();
-    reply.status = Some(cm::NodeStatus::Failed);
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
-
-    let mut user = legacy[0].clone();
-    user.meta = Some(json!({ "compacted": true }));
-    assert!(!has_first_exchange(&[user, legacy[1].clone()]));
-
-    let mut reply = legacy[1].clone();
-    reply.content = Some(cm::MessageContent::Text("  ".into()));
-    assert!(!has_first_exchange(&[legacy[0].clone(), reply]));
 }
 
 #[test]

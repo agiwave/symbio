@@ -99,14 +99,10 @@ const shownBody = computed(() =>
   bodyTooLong.value && !expanded.value ? body.value.slice(0, BODY_COLLAPSE_LIMIT) + '…' : body.value,
 )
 
-/**
- * 身份：`attributes.principal` 是唯一的 wire 来源；存量节点还带旧的
- * `attributes.role`，由这里在读边界兜底（判据仍走契约层的 `roleOfPrincipal`）。
- */
+/** 身份：`attributes.principal` 是唯一的 wire 来源。 */
 const roleKey = computed(() => {
   const fromPrincipal = roleOfPrincipal(props.node.principal as Principal | undefined)
-  if (fromPrincipal) return fromPrincipal
-  return typeof props.node.role === 'string' ? props.node.role : 'unknown'
+  return fromPrincipal ?? 'unknown'
 })
 
 // 文案一律查 `registry/messageTypes`——那是消息词表的**唯一来源**。

@@ -121,16 +121,14 @@ fn constraint_field_is_a_generic_rule_table() {
         );
         assert!(!c.label.contains("shell"), "列标签不得含业务词");
     }
-    // 旧 json 字段与 `_json` 字符串字段都必须彻底消失。
+    // json 字段与 `_json` 字符串字段都必须彻底消失。
     let all_keys: Vec<&str> = d
         .sections
         .iter()
         .flat_map(|s| s.fields.iter())
         .map(|f| f.key.as_str())
         .collect();
-    assert!(!all_keys.contains(&"allowed_facts"));
     assert!(!all_keys.contains(&"blocked_tools"));
-    assert!(!all_keys.contains(&"allowed_facts_json"));
     assert!(!all_keys.contains(&"blocked_tools_json"));
 }
 

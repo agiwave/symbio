@@ -2,7 +2,7 @@
 //!
 //! 表单与 `SandboxProfileConfig` 同构：name/description 是展示元数据，
 //! approval_mode/risk_threshold 承接原会话级 mode/risk_level（裁决 B），
-//! allowed_facts/blocked_tools 是沙箱内部开关。前端只按 widget 通用渲染，
+//! rules/blocked_tools 是沙箱内部开关。前端只按 widget 通用渲染，
 //! **不理解任何沙箱概念**——与 mcp / model 的详情走同一条通道。
 
 use symbio_plugin_api::{
