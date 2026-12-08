@@ -47,55 +47,27 @@ pub fn message_of_node(node: &crate::kernel::vdfs::VdfsNode, text: String) -> Op
     ) -> Option<T> {
         serde_json::from_value(m.get(k).cloned()?).ok()
     }
-    // `attributes.type` 按**词**读再走 [`legacy_shape_to_style_tag`] 折叠，而不是
-    // serde 直进 `NodeKind`：存量数据里存的是当时的 wire 词（旧六值已不在枚举里，
-    // serde 会静默失败成 `None`）。折叠产出的 style_tag 只在 meta **还没有**该键时
-    // 注入——新写方带着完整形态进来时不覆盖。
-    let (msg_type, legacy_tag) = attr::<String>(&node.attributes, "type")
-        .as_deref()
-        .and_then(legacy_shape_to_style_tag)
-        .map(|(kind, tag)| (Some(kind), tag))
-        .unwrap_or((None, None));
+    // `attributes.type` 是当前 wire 词，serde 直接进 `NodeKind`。
+    let msg_type: Option<NodeKind> = attr(&node.attributes, "type");
     let mut meta = node
         .attributes
         .get("meta")
         .cloned()
         .filter(|v| !v.is_null());
     // 存量属性里的旧结构键**非覆盖**折进 meta（与 style_tag 同一条纪律：新写方
-    // 带着完整 meta 进来时不覆盖）。：顶层 `name` 退役后，属性
+    // 带着完整 meta 进来时不覆盖）。顶层 `name` 退役后，属性
     // `tool_name` 的唯一归宿是 `meta.tool_name`。
-    for (key, value) in [
-        ("style_tag", legacy_tag.map(Value::from)),
-        (
-            "tool_name",
-            attr::<String>(&node.attributes, "tool_name").map(Value::from),
-        ),
-    ] {
-        let Some(v) = value else { continue };
-        if meta
-            .as_ref()
-            .and_then(|m| m.get(key))
-            .and_then(Value::as_str)
-            .is_some()
-        {
-            continue;
-        }
+    if let Some(tool_name) = attr::<String>(&node.attributes, "tool_name") {
         let slot = meta.get_or_insert_with(|| Value::Object(serde_json::Map::new()));
         if let Some(obj) = slot.as_object_mut() {
-            obj.insert(key.to_string(), v);
+            if obj.get("tool_name").and_then(Value::as_str).is_none() {
+                obj.insert("tool_name".to_string(), Value::from(tool_name));
+            }
         }
     }
-    let role: Option<NodeRole> = attr(&node.attributes, "role");
-    // 存量 `role` 属性在**逆投影**时折成主体：新写方的属性表只有
-    // `principal`，这一折只服务尚未重写的存量节点；折完仍回填 `role` 读法，
-    // 让 `node_role()` 的「主体在先」与旧属性读法两边一致。
-    let principal = attr::<Principal>(&node.attributes, "principal").or_else(|| {
-        role.clone()
-            .map(|r| legacy_principal(r, attr::<String>(&node.attributes, "tool_name").as_deref()))
-    });
+    let principal = attr::<Principal>(&node.attributes, "principal");
     Some(ChatNode {
         id: node.name.clone(),
-        role,
         msg_type,
         parent_id: attr(&node.attributes, "parent_id"),
         tool_call_id: attr(&node.attributes, "tool_call_id"),
@@ -111,22 +83,6 @@ pub fn message_of_node(node: &crate::kernel::vdfs::VdfsNode, text: String) -> Op
     })
 }
 
-/// 存量 `role` 属性 → 主体的**一次性别名**。
-///
-/// 判据与落库点 `attributed` 同一份：人归 `person/local`，工具归工具名合成的
-/// 真实地址，其余（助手 / 系统说明）归本机主智能体。只在
-/// [`message_of_node`] 的逆投影里用作「属性表没有 `principal`」时的回填，
-/// 新写方不走这条。
-fn legacy_principal(role: NodeRole, tool_name: Option<&str>) -> Principal {
-    match role {
-        NodeRole::User => Principal::from_adr(crate::sdk::keys::PRINCIPAL_USER),
-        NodeRole::Tool => match tool_name {
-            Some(name) => Principal::tool_principal(name),
-            None => Principal::from_adr(crate::sdk::keys::PRINCIPAL_MAIN),
-        },
-        _ => Principal::from_adr(crate::sdk::keys::PRINCIPAL_MAIN),
-    }
-}
 /// 呈现派生的**宿主扩展**：形状谓词住内核，`title` / `icon` / `actions` 的翻译是宿主业务知识，
 /// 故以扩展 trait 留在这里。调用点需 `use` 本 trait（与内建方法同形）。
 pub trait ChatNodePresentationExt {

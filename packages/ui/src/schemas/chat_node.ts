@@ -164,30 +164,11 @@ export const NODE_KINDS = [
 /** wire 闭集：`ChatNode.type` 的取值域（后端来源与前端内部表示同一个五值） */
 export type NodeKind = (typeof NODE_KINDS)[number]
 
-/**
- * 历史业务词 → wire 五值的一次性折叠（读边界唯一实现）。
- *
- * 后端旧转写可能把形态写成业务词（`tool_call` / `text` / `reasoning` / `compression` /
- * `user_prompt`）；新协议一律发五值。本函数在**读取那一刻**把旧词归到五值，此后前端
- * 内部只有五值——业务词不再进入任何判定。`reasoning` 与 `compression` 都归 `notice`
- * （同格），已是五值 / 未知取值原样返回（交给渲染兜底，不判红）。
- *
- * `turn` 旧业务词已随 /B7 退场（未发布产品、无存量需兼容），不再折叠。
- */
-const LEGACY_TYPE_TO_NODE_KIND: Record<string, NodeKind> = {
-  text: NODE_KIND_BODY,
-  reasoning: NODE_KIND_NOTICE,
-  compression: NODE_KIND_NOTICE,
-  tool_call: NODE_KIND_SKELETON,
-  sub_agent: NODE_KIND_SKELETON,
-  user_prompt: NODE_KIND_INTERACTION,
-}
-
 /** 把任意来源的 `type` 归一成 wire 五值（缺省 `body`：未标形态的帧按正文处理）。 */
 export function nodeKindOf(rawType?: string | null): NodeKind {
   if (!rawType) return NODE_KIND_BODY
   if ((NODE_KINDS as readonly string[]).includes(rawType)) return rawType as NodeKind
-  return LEGACY_TYPE_TO_NODE_KIND[rawType] ?? NODE_KIND_BODY
+  return NODE_KIND_BODY
 }
 
 // ==================== 消息状态 ====================

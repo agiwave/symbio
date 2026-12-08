@@ -10,7 +10,7 @@
 //!
 //! | 驻留方式 | 构造 | 条目住在 |
 //!|---|---|---|
-//! | 持久会话 | [`AgentStore::new`]（根 = `<本插件目录>`） | 磁盘 `<根>/<id>/{agent.json, messages.json}` |
+//! | 持久会话 | [`AgentStore::new`]（根 = `<本插件目录>`） | 磁盘 `<根>/<id>/{agent.json, v2-events.wal}` |
 //!
 //! ## 事件事实源（子模块 `wal`）
 //!
@@ -76,14 +76,7 @@ use layout::*;
 /// 单点，部署级读侧的下探遍历按同一个名字走，见 `paths::agent_wals_deep`）。
 const SUB_AGENTS_DIR: &str = paths::SUB_AGENTS_SUBDIR;
 
-/// 消息文件名 —— **与元数据分开存放**（见模块头「元数据与消息分文件」）。
-/// 清单只读 `agent.json`，**不读**本文件；只有真的要取转写时才读。
-///
-/// `pub(crate)`：`load_messages` / 迁移路径按同一常量寻址 legacy 缓存，
-/// 「文件名只有一份口径」不得各自硬编码字符串。
-pub(crate) const MESSAGES_FILE_NAME: &str = "messages.json";
-
-/// 会话主文件名（一个会话目录内的唯一真源）
+/// 会话主文件名（元数据 + 清单投影）
 const AGENT_FILE: &str = "agent.json";
 
 /// 智能体存储：磁盘是唯一驻留
@@ -194,7 +187,7 @@ impl AgentStore {
                 }
             };
             let dir = dir_for(base, agent_id);
-            let messages = load_messages(&dir, &meta).await;
+            let messages = load_messages(&dir);
             return Ok(Some(meta.into_agent(messages)));
         }
         // 顶层未命中：嵌套查找（子智能体凭自身 id 直接寻址）
@@ -225,9 +218,8 @@ impl AgentStore {
             .await
             .map_err(|e| PluginError::InternalError(format!("创建会话目录失败: {e}")))?;
 
-        // 元数据落盘（**消息正文不再由 store 写**）：`v2-events.wal` 是
-        // 会话消息的唯一事实源（由事实路径 `chat_agent/write.rs` 入格），`messages.json`
-        // 停写——它是 v1 遗留会话的唯一记录，只在「WAL 不在」时作回落读法被读。
+        // 元数据落盘（**消息正文不归 store 写**）：`v2-events.wal` 是会话消息的
+        // 唯一事实源（由事实路径 `chat_agent/write.rs` 入格）。
         //
         // 只写 `agent.json`（标题 / 条数 / 摘要 / 标签等清单投影）：列一次清单的
         // 成本与会话聊了多久无关。原子写（tmp + rename）：直接 fs::write 在多个并发
@@ -334,26 +326,6 @@ impl AgentStore {
             .map_err(|e| PluginError::InternalError(e.to_string()))
     }
 
-    /// 一次性迁移：把**旧布局**（消息内联在 `agent.json`）拆成两个文件，
-    /// 并顺带补写缺失的清单投影。
-    ///
-    /// 幂等：新布局且投影齐全的目录直接跳过（`get_store` 每次构造只跑一次）。
-    /// 为什么要补投影：投影字段是后来加的 `#[serde(default)]`，存量文件里没有，
-    /// 少了它清单会静默退化成显示 id（见 docs/019-perf.md §11.3）。
-    pub(crate) async fn migrate_split_messages(&self) -> Result<(), PluginError> {
-        let base = &self.base_dir;
-        if !base.exists() {
-            return Ok(());
-        }
-        for dir in agent_dirs_deep(base) {
-            if let Err(e) = split_inline_messages(&dir).await {
-                // 单个会话迁移失败不该拖垮整个会话插件——读路径有兜底（内联消息）
-                symbio_plugin_api::plugin_warn!("agent", "迁移会话目录失败 {:?}: {}", dir, e);
-            }
-        }
-        Ok(())
-    }
-
     // ==================== 目录寻址 ====================
 
     /// 该会话的本地目录（压缩存档、transcript 转存的落点）；目录不存在 ⇒ `None`。
@@ -371,10 +343,7 @@ impl AgentStore {
 ///
 /// `slot` 是共享的 `OnceCell`，`dir` 是本插件目录（存储根）。住在插件上的
 /// `AgentPlugin::get_store` 与住在收敛手柄上的那份（`orchestrator::Convergence`）
-/// 都必须走这里：初始化只有一条路，迁移只跑一次，两个持有者不会各建一个 store。
-///
-/// 一次性迁移（旧布局 → 元数据 / 消息两个文件）在首次建时跑；读路径本来就有兜底，
-/// 迁移失败不影响可用性，因此只告警不上抛。
+/// 都必须走这里：初始化只有一条路，两个持有者不会各建一个 store。
 pub(crate) async fn resolve_store(
     slot: &tokio::sync::OnceCell<Arc<AgentStore>>,
     dir: &Path,
@@ -398,7 +367,6 @@ pub(crate) async fn resolve_store(
 /// 因此目录 → 实例的映射放在进程级，两个取用方拿到同一个 `Arc`。
 struct SharedEntry {
     store: Arc<AgentStore>,
-    migrated: tokio::sync::OnceCell<()>,
 }
 
 fn shared_entries() -> &'static std::sync::Mutex<HashMap<PathBuf, Arc<SharedEntry>>> {
@@ -414,23 +382,12 @@ fn shared_entry(dir: &Path) -> Arc<SharedEntry> {
     Arc::clone(entries.entry(dir.to_path_buf()).or_insert_with(|| {
         Arc::new(SharedEntry {
             store: Arc::new(AgentStore::new(dir.to_path_buf())),
-            migrated: tokio::sync::OnceCell::new(),
         })
     }))
 }
 
 async fn ready_shared_store(dir: &Path) -> Arc<AgentStore> {
-    let entry = shared_entry(dir);
-    let store = Arc::clone(&entry.store);
-    entry
-        .migrated
-        .get_or_init(|| async move {
-            if let Err(e) = store.migrate_split_messages().await {
-                symbio_plugin_api::plugin_warn!("agent", "会话存储迁移失败（读路径有兜底）: {}", e);
-            }
-        })
-        .await;
-    Arc::clone(&entry.store)
+    Arc::clone(&shared_entry(dir).store)
 }
 
 #[cfg(test)]

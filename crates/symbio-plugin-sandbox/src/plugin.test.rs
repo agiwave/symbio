@@ -238,7 +238,7 @@ async fn write_accepts_structured_json_fields() {
         "name": "custom",
         "approval_mode": "interactive",
         "risk_threshold": "medium",
-        // allowed_facts / blocked_tools 留空（前端省略）⇒ 空 HashMap
+        // blocked_tools 留空（前端省略）⇒ 空 HashMap
     })
     .to_string();
     let resp = vdfs(
@@ -257,7 +257,7 @@ async fn write_accepts_structured_json_fields() {
     plugin.reload().await;
     let reg = plugin.registry.read().unwrap();
     let cfg = reg.archives().get(&id).expect("新档案必须落在注册表");
-    assert!(cfg.allowed_facts.is_empty(), "留空 = 不限制（空白名单）");
+    assert!(cfg.rules.is_empty(), "留空 = 不限制（空规则表）");
     assert!(cfg.blocked_tools.is_empty(), "留空 = 不拦截（空黑名单）");
 }
 
@@ -269,7 +269,6 @@ async fn write_roundtrips_structured_json_fields() {
         "name": "structured",
         "approval_mode": "interactive",
         "risk_threshold": "medium",
-        "allowed_facts": { "shell_command": ["git status", "ls"] },
         "blocked_tools": { "dangerous_tool": { "blocked": true } },
     })
     .to_string();
@@ -297,19 +296,12 @@ async fn write_roundtrips_structured_json_fields() {
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
     assert_eq!(
-        value.get("allowed_facts").unwrap(),
-        &serde_json::json!({
-            "shell_command": ["git status", "ls"]
-        })
-    );
-    assert_eq!(
         value.get("blocked_tools").unwrap(),
         &serde_json::json!({
             "dangerous_tool": { "blocked": true }
         })
     );
     // 不再下发 `_json` 字符串字段。
-    assert!(value.get("allowed_facts_json").is_none());
     assert!(value.get("blocked_tools_json").is_none());
 }
 

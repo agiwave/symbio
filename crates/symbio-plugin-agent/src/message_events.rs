@@ -541,13 +541,7 @@ fn actor_and_ts(payload: &Value) -> (String, i64) {
                 .ok()
         })
         .map(|p| p.principal_adr);
-    let actor = principal.unwrap_or_else(|| {
-        match msg.get("role").and_then(Value::as_str) {
-            Some("user") => PRINCIPAL_USER.to_string(),
-            // assistant / tool / system —— 都是本会话主体的产出
-            _ => PRINCIPAL_MAIN.to_string(),
-        }
-    });
+    let actor = principal.unwrap_or_else(|| PRINCIPAL_MAIN.to_string());
     // `ts`：消息自带的时刻是**事实**，优先用它；没有则退到「这条变更是何时落下的」
     // ——那是此刻，也是事实。
     //

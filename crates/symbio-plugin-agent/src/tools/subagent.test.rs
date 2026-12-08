@@ -305,19 +305,20 @@ fn failed_agent_carries_its_error() {
 
 // ── 帧构造：两种身份形状各一个入口 ──────────────────────────────────
 
-/// **存量形状**的帧：身份只写 `role` 那一格（子智能体回读出来的节点正是这一形状，
-/// `node_role()` 在主体缺席时按这一格兜底—— 之后主体才是先手）。
-///
-/// 本文件的判据有一半读的就是这一格（过滤折角色、改写顺序），换成 `principal` 就测不到；
-/// 所以把它集中成**一个**构造点，S-014 的那笔债也只长这一格。
-fn legacy_frame(id: &str, role: NodeRole) -> ChatNode {
-    let mut node = ChatNode {
-        id: id.into(),
-        ..Default::default()
+/// 测试夹具：按角色构造一帧，身份走 `principal`（兼容壳已删）。
+fn role_frame(id: &str, role: NodeRole) -> ChatNode {
+    use symbio_platform::kernel::chat::principal::Principal;
+    let principal = match role {
+        NodeRole::User => Some(Principal::from_adr(symbio_plugin_api::PRINCIPAL_USER)),
+        NodeRole::Assistant => Some(Principal::from_adr(symbio_plugin_api::PRINCIPAL_MAIN)),
+        // Tool / System：保持无主体，测「非助手不伪造主体」路径。
+        _ => None,
     };
-    // grep-audit-allow S-014: 判据对象就是存量 role 格（node_role() 的这条读法），全文件集中在这一处写
-    node.role = Some(role);
-    node
+    ChatNode {
+        id: id.into(),
+        principal,
+        ..Default::default()
+    }
 }
 
 /// **新形状**的帧：`role` 格为空，族只由 `principal.kind` 承载（`node_role()` 折出来）。
@@ -461,7 +462,7 @@ fn ordinary_frames_do_not_bubble() {
 /// 删除被折成不透传 ⇒ 父视图里那条节点永远删不掉。
 #[test]
 fn removal_and_user_frames_take_their_own_paths() {
-    let mut deleted = legacy_frame("m-1", NodeRole::User);
+    let mut deleted = role_frame("m-1", NodeRole::User);
     deleted.status = Some(NodeStatus::Removed);
     assert!(
         matches!(message_fate(&deleted), MessageFate::Removal),
@@ -469,7 +470,7 @@ fn removal_and_user_frames_take_their_own_paths() {
     );
     assert!(
         matches!(
-            message_fate(&legacy_frame("m-2", NodeRole::User)),
+            message_fate(&role_frame("m-2", NodeRole::User)),
             MessageFate::Withheld
         ),
         "委托 prompt 不透传"
@@ -477,7 +478,7 @@ fn removal_and_user_frames_take_their_own_paths() {
     for role in [NodeRole::Assistant, NodeRole::Tool, NodeRole::System] {
         assert!(
             matches!(
-                message_fate(&legacy_frame("m-3", role.clone())),
+                message_fate(&role_frame("m-3", role.clone())),
                 MessageFate::Relay
             ),
             "{role:?} 的节点要转播进父视图"
@@ -555,7 +556,7 @@ fn relay_anchor_falls_back_to_wire_id() {
 /// 顶层助手正文 = 本工具的响应：锚到 ToolCall 之下、族改成 `Tool`、主体跟着改。
 #[test]
 fn relabel_anchors_top_level_assistant_as_tool_response() {
-    let mut node = legacy_frame("m-1", NodeRole::Assistant);
+    let mut node = role_frame("m-1", NodeRole::Assistant);
     node.principal = Some(Principal::new(
         PrincipalKind::Agent,
         symbio_platform::vap_addr!("agent/sub-agent"),
@@ -606,11 +607,6 @@ fn relabel_writes_only_the_principal_and_folds_to_tool() {
     );
     relabel_for_parent(&mut folded, "call-9", &HashSet::new());
     assert_eq!(
-        folded.legacy_role(),
-        None,
-        "改写不碰残留格——补第二份才有「顺序写反就永远补不上」那个坑"
-    );
-    assert_eq!(
         folded.node_role(),
         Some(NodeRole::Tool),
         "折叠以主体为先：改完主体就当场是 Tool，与写入顺序无关"
@@ -627,7 +623,7 @@ fn relabel_writes_only_the_principal_and_folds_to_tool() {
 /// 而给 `Tool` / `System` 节点盖 `agent_run` 主体等于伪造来源。
 #[test]
 fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
-    let mut nested = legacy_frame("m-3", NodeRole::Assistant);
+    let mut nested = role_frame("m-3", NodeRole::Assistant);
     nested.parent_id = Some("m-2".into());
     // m-2 会被一并转播（不在 withheld 集合）⇒ 内部层级原样保留。
     relabel_for_parent(&mut nested, "call-9", &HashSet::new());
@@ -636,20 +632,14 @@ fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
         Some("m-2"),
         "嵌套结构原样带过来"
     );
-    assert_eq!(
-        nested.legacy_role(),
-        Some(NodeRole::Assistant),
-        "不改写子会话内部的层级"
-    );
 
-    let mut tool = legacy_frame("m-4", NodeRole::Tool);
+    let mut tool = role_frame("m-4", NodeRole::Tool);
     relabel_for_parent(&mut tool, "call-9", &HashSet::new());
     assert_eq!(
         tool.parent_id.as_deref(),
         Some("call-9"),
         "工具响应也要挂到本调用之下"
     );
-    assert_eq!(tool.legacy_role(), Some(NodeRole::Tool));
     assert!(tool.principal.is_none(), "不是助手正文就不伪造主体");
 }
 
@@ -659,7 +649,7 @@ fn relabel_leaves_nested_and_non_assistant_nodes_alone() {
 /// 判为孤儿、全部升到会话根（本轮修复的核心场景）。这类必须改锚到工具卡。
 #[test]
 fn relabel_reanchors_children_of_withheld_round_root() {
-    let mut child = legacy_frame("m-5", NodeRole::Assistant);
+    let mut child = role_frame("m-5", NodeRole::Assistant);
     child.parent_id = Some("round-root-user".into());
     child.content = Some(MessageContent::Text("看完了项目架构".into()));
     let withheld = HashSet::from(["round-root-user".to_string()]);

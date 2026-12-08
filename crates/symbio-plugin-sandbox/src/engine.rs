@@ -27,10 +27,7 @@
 //!   多条事实取最高档，不得调低工具自报风险；风险档留空 = 继承工具自己的判定；
 //! - **某 kind 有规则但全未命中 ⇒ 拒绝**（fail-closed，沿用旧白名单语义）；
 //!   要表达「只禁这几条、其余放行」，显式加一条 `glob / * / allow` 兜底规则；
-//! - **该 kind 完全没有规则 ⇒ 放行且不覆盖风险**（缺席即不设限，旧档案平滑升级）。
-//!
-//! 旧档案的 `allowed_facts`（kind → 白名单值）在载入时**迁移**成 exact/allow 规则，
-//! 不需要用户手工改文件。
+//! - **该 kind 完全没有规则 ⇒ 放行且不覆盖风险**（缺席即不设限）。
 //!
 //! ## 配置真相：本插件的 VDFS 存储
 //!
@@ -246,9 +243,6 @@ pub(crate) struct SandboxProfileConfig {
     /// 统一规则表（首个命中生效）。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) rules: Vec<SandboxRule>,
-    /// 旧档兼容：`kind → 允许值清单`，载入时迁移成 exact/allow 规则。
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    pub(crate) allowed_facts: HashMap<String, Vec<String>>,
     /// 工具名 → 拦截载荷（不透明 JSON）；只对显式配置的工具名生效。
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     pub(crate) blocked_tools: HashMap<String, Value>,
@@ -277,38 +271,13 @@ impl SandboxProfileConfig {
         self.risk_threshold.as_deref().unwrap_or("medium")
     }
 
-    /// 旧档规则迁移 + 新规则，保持稳定顺序并附带可定位的字段路径。
+    /// 规则 + 可定位的字段路径。
     fn rules_with_fields(&self) -> Vec<(SandboxRule, String)> {
-        let mut rules: Vec<_> = self
-            .rules
+        self.rules
             .iter()
             .cloned()
             .enumerate()
             .map(|(i, rule)| (rule, format!("rules.{i}")))
-            .collect();
-        let mut legacy: Vec<_> = self.allowed_facts.iter().collect();
-        legacy.sort_by(|a, b| a.0.cmp(b.0));
-        for (kind, values) in legacy {
-            for (i, value) in values.iter().enumerate() {
-                rules.push((
-                    SandboxRule {
-                        kind: kind.clone(),
-                        mode: RuleMatch::Exact,
-                        value: value.clone(),
-                        action: RuleAction::Allow,
-                        risk: RuleRisk::Inherit,
-                    },
-                    format!("allowed_facts.{kind}.{i}"),
-                ));
-            }
-        }
-        rules
-    }
-
-    fn migrated_rules(&self) -> Vec<SandboxRule> {
-        self.rules_with_fields()
-            .into_iter()
-            .map(|(rule, _)| rule)
             .collect()
     }
 
@@ -350,25 +319,6 @@ impl SandboxProfileConfig {
                 });
             }
         }
-        let mut legacy: Vec<_> = self.allowed_facts.iter().collect();
-        legacy.sort_by(|a, b| a.0.cmp(b.0));
-        for (kind, values) in legacy {
-            if kind.trim().is_empty() {
-                errors.push(SandboxValidationError {
-                    field: "allowed_facts".into(),
-                    message: "旧版规则对象不能为空".into(),
-                });
-            }
-            for (i, value) in values.iter().enumerate() {
-                if value.trim().is_empty() {
-                    errors.push(SandboxValidationError {
-                        field: format!("allowed_facts.{kind}.{i}"),
-                        message: "旧版规则值不能为空".into(),
-                    });
-                }
-            }
-        }
-
         // 首个命中生效，因此同一匹配身份（kind/match/value）出现两次时，
         // 后一条永远不可达；动作和风险不同也不能救回它。
         let mut seen = HashSet::new();
@@ -405,17 +355,6 @@ impl SandboxProfileConfig {
     }
 }
 
-/// 兼容旧 PLUGIN.yml 的集中配置形状（`{sandboxes, active}`）。
-/// 新真相是 VDFS 档案，本结构只作过渡读取与测试夹具。
-/// `#[cfg(test)]`：生产路径一律走 VDFS 档案（`try_from_profiles`），本形状只服务测试。
-#[cfg(test)]
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct SandboxConfig {
-    pub(crate) sandboxes: HashMap<String, SandboxProfileConfig>,
-    pub(crate) active: Option<String>,
-}
-
 /// 一条事实的裁决。
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Verdict {
@@ -440,10 +379,9 @@ struct SandboxProfile {
 
 impl SandboxProfile {
     fn from_config(cfg: SandboxProfileConfig) -> Self {
-        let rules = cfg.migrated_rules();
         let approval_scopes = cfg.approval_scopes();
         Self {
-            rules,
+            rules: cfg.rules,
             blocked_tools: cfg.blocked_tools,
             approval_mode: cfg.approval_mode,
             risk_threshold: cfg.risk_threshold,
@@ -599,12 +537,6 @@ impl SandboxRegistry {
             reload_error: None,
             initialized: true,
         })
-    }
-
-    /// 兼容旧集中配置（过渡读取 / 测试夹具），同样执行严格校验。
-    #[cfg(test)]
-    pub fn from_config(config: SandboxConfig) -> Result<Self, Vec<SandboxValidationError>> {
-        Self::try_from_profiles(config.sandboxes.into_iter().collect())
     }
 
     /// 按 id 取档案；缺席由调用方按「显式选中即拒绝」处理。

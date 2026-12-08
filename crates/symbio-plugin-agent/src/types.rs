@@ -72,13 +72,6 @@ pub(crate) fn has_first_exchange(messages: &[ChatNode]) -> bool {
                     && reply.status == Some(NodeStatus::Completed)
                     && is_nonempty_assistant_text(reply)
             })
-    }) || messages.windows(2).any(|pair| {
-        let user = &pair[0];
-        let reply = &pair[1];
-        is_rootless_legacy_text(user)
-            && is_rootless_legacy_text(reply)
-            && is_real_user(user)
-            && is_nonempty_assistant_text(reply)
     })
 }
 
@@ -117,10 +110,6 @@ fn is_internal_or_compacted(node: &ChatNode) -> bool {
                 .and_then(serde_json::Value::as_bool)
                 == Some(true)
     })
-}
-
-fn is_rootless_legacy_text(node: &ChatNode) -> bool {
-    node.parent_id.is_none() && node.msg_type.is_none() && node.status.is_none()
 }
 
 /// 会话是否已打包归档（`metadata.packed == true`）。

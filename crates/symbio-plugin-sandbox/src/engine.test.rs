@@ -301,33 +301,6 @@ fn intercept_only_blocks_explicitly_configured_tools() {
 }
 
 #[test]
-fn legacy_allowed_facts_migrate_to_exact_allow_rules() {
-    let config: SandboxConfig = serde_json::from_value(serde_json::json!({
-        "sandboxes": {
-            "strict": {
-                "name": "严格",
-                "allowed_facts": { "shell_command": ["git status", "ls"] },
-                "blocked_tools": { "dangerous_tool": { "blocked": true } }
-            }
-        },
-        "active": "strict"
-    }))
-    .unwrap();
-    let engine = Engine::new(
-        Arc::new(std::sync::RwLock::new(
-            SandboxRegistry::from_config(config).unwrap(),
-        )),
-        Some("strict".to_string()),
-    );
-    assert!(engine.permits(&[SandboxFact::new("shell_command", "git status")]));
-    assert!(engine.permits(&[SandboxFact::new("shell_command", "ls")]));
-    assert!(!engine.permits(&[SandboxFact::new("shell_command", "rm -rf /")]));
-    assert!(engine
-        .intercept("dangerous_tool", &serde_json::json!({}))
-        .is_some());
-}
-
-#[test]
 fn rules_roundtrip_in_archive_config() {
     let cfg: SandboxProfileConfig = serde_json::from_value(serde_json::json!({
         "name": "规则档",

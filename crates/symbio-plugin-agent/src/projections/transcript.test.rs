@@ -211,7 +211,16 @@ fn snapshot(tag: &str, msgs: Vec<serde_json::Value>) -> Event {
 
 /// 快照列表里的一条消息（`ty = None` 即不写 `type`，与折进的补充同形）。
 fn msg(id: &str, role: &str, ty: Option<&str>, text: &str) -> serde_json::Value {
-    let mut v = serde_json::json!({ "id": id, "role": role, "content": text });
+    let (kind, adr) = match role {
+        "user" => ("person", symbio_plugin_api::PRINCIPAL_USER.to_string()),
+        "assistant" => ("agent", symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
+        "tool" => (
+            "tool",
+            symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "legacy/unknown"),
+        ),
+        _ => ("agent", symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
+    };
+    let mut v = serde_json::json!({ "id": id, "principal": { "kind": kind, "principal_adr": adr }, "content": text });
     if let Some(t) = ty {
         v["type"] = serde_json::json!(t);
     }

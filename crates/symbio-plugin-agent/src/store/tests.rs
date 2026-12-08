@@ -323,8 +323,8 @@ fn agent_with_messages(id: &str, updated_at: i64) -> Agent {
     s
 }
 
-/// 保存只写元数据：消息正文不归 store 写（——`v2-events.wal` 是唯一
-/// 事实源，正文由事实路径入格；`messages.json` 停写，v1 遗留文件不再有写方）
+/// 保存只写元数据：消息正文不归 store 写（`v2-events.wal` 是唯一事实源，
+/// 正文由事实路径入格）。
 #[tokio::test]
 async fn save_writes_metadata_only() {
     let tmp = TempDir::new().unwrap();
@@ -333,10 +333,6 @@ async fn save_writes_metadata_only() {
 
     let dir = dir_for(tmp.path(), "sess_split");
     assert!(dir.join(AGENT_FILE).is_file());
-    assert!(
-        !dir.join(MESSAGES_FILE_NAME).exists(),
-        "save 不得再写 messages.json——正文的事实都在 WAL 里"
-    );
 
     let meta_text = std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap();
     assert!(
@@ -349,11 +345,10 @@ async fn save_writes_metadata_only() {
     assert!(loaded.messages.is_empty());
 }
 
-///  真源判据：有 WAL 时 `messages.json` **缺失 / 写坏**都不影响读出完整
-/// 历史——读侧不依赖缓存文件，且**不读**那份坏缓存（坏缓存必须被无视，而不是
-/// 「恰好没坏所以没暴露」）。这是 t43 存储手术判断的 Rust 归属。
+/// 真源判据：历史只从 WAL 重建，读侧不依赖任何缓存文件。
+/// 这是 t43 存储手术判断的 Rust 归属。
 #[tokio::test]
-async fn wal_is_the_source_messages_json_is_ignored() {
+async fn wal_is_the_source_of_transcript() {
     let tmp = TempDir::new().unwrap();
     let store = AgentStore::new(tmp.path().to_path_buf());
 
@@ -367,74 +362,11 @@ async fn wal_is_the_source_messages_json_is_ignored() {
         wal.append(user_event("e2", "n2", "第二问", 2)).unwrap();
     }
     save(&store, &agent_with("sess_truth", None)).await;
-    assert!(
-        !dir.join(MESSAGES_FILE_NAME).exists(),
-        "save 不得写缓存文件"
-    );
 
-    // ① 缓存缺席 ⇒ 历史从 WAL 完整重建
     let loaded = store.load_agent("sess_truth").await.unwrap();
     assert_eq!(loaded.messages.len(), 2, "WAL 重建应给出两条消息");
     assert_eq!(loaded.messages[0].id, "n1");
     assert_eq!(loaded.messages[1].id, "n2");
-
-    // ② 缓存写坏 ⇒ 仍读 WAL（真源优先的甄别判据：坏缓存被无视）
-    std::fs::write(
-        dir.join(MESSAGES_FILE_NAME),
-        r#"{"messages":[{"id":"evil","role":"user","content":"毒"}]}"#,
-    )
-    .unwrap();
-    let loaded = store.load_agent("sess_truth").await.unwrap();
-    assert_eq!(loaded.messages.len(), 2, "坏缓存不得改变历史");
-    assert!(
-        loaded.messages.iter().all(|m| m.id != "evil"),
-        "坏缓存的内容不得被读进来"
-    );
-}
-
-///  回落判据：WAL 不在时回落 `messages.json`——v1 遗留会话的事实从未
-/// 入格，那个文件是它们历史的唯一记录，回落读法必须还在
-#[tokio::test]
-async fn legacy_messages_json_reads_back_when_no_wal() {
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-
-    let dir = dir_for(tmp.path(), "sess_v1");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join(AGENT_FILE),
-        r#"{"id":"sess_v1","created_at":1,"updated_at":2,"metadata":{}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join(MESSAGES_FILE_NAME),
-        r#"{"messages":[{"id":"m1","role":"user","content":"遗留的话"},{"id":"m2","role":"assistant","content":"收到"}]}"#,
-    )
-    .unwrap();
-
-    let loaded = store.load_agent("sess_v1").await.unwrap();
-    assert_eq!(loaded.messages.len(), 2, "v1 遗留会话的历史必须仍读得回来");
-}
-
-/// 清单只读元数据：**消息文件坏了也不影响列清单**（这是拆分的核心收益）
-#[tokio::test]
-async fn list_agents_does_not_touch_messages() {
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-    save(&store, &agent_with_messages("sess_ok", 1000)).await;
-
-    // 把消息文件写成垃圾：清单仍然列得出来
-    std::fs::write(
-        dir_for(tmp.path(), "sess_ok").join(MESSAGES_FILE_NAME),
-        "{ not json",
-    )
-    .unwrap();
-
-    let listed = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, "sess_ok");
-    // 投影还在（保存时算好的），因此清单不受影响
-    assert_eq!(listed[0].message_count, 2);
 }
 
 /// 保存时算好投影：标题 / 条数 / 摘要 / 标签都不必读消息就能拿到
@@ -454,162 +386,6 @@ async fn save_persists_the_list_projection() {
     assert_eq!(p.message_count, 2);
     assert_eq!(p.summary.as_deref(), Some("好的，我先看一下目录。"));
     assert_eq!(p.meta_tags, vec!["demo".to_string(), "2 条".to_string()]);
-    assert!(
-        p.has_first_exchange,
-        "相邻的 rootless user → assistant 文本构成一轮完整对话"
-    );
-}
-
-#[tokio::test]
-async fn missing_first_exchange_projection_is_rebuilt_from_wal() {
-    use symbio_platform::kernel::event::{Entity, Event, Verb};
-    use symbio_platform::kernel::store::Store as _;
-    use symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL;
-
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-    let dir = dir_for(tmp.path(), "sess_wal");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join(AGENT_FILE),
-        r#"{"id":"sess_wal","title":"真实对话","created_at":1,"updated_at":2,"metadata":{},"message_count":2,"summary":"旧摘要","meta_tags":[],"context":null}"#,
-    )
-    .unwrap();
-    {
-        let wal = EventWalStore::open(dir.join(crate::paths::V2_WAL_FILE)).unwrap();
-        wal.append(user_event("e1", "u1", "你好", 1)).unwrap();
-        wal.append(
-            Event::pending(
-                "e2",
-                EVENT_CHAT_ASSISTANT_FINAL,
-                Entity::Scope,
-                Verb::Closed,
-                symbio_plugin_api::PRINCIPAL_MAIN,
-            )
-            .with_ts(2_000)
-            .with_produced_by(1)
-            .with_payload(json!({
-                "text": "你好，我在。",
-                "root_id": "u1",
-                "text_id": "u1-text",
-                "status": "completed",
-            })),
-        )
-        .unwrap();
-    }
-
-    let listed = store.list_agents_window(None, None).await.unwrap();
-    assert!(
-        listed[0].has_first_exchange,
-        "缺字段必须回放 WAL，不能当成 false"
-    );
-
-    store.migrate_split_messages().await.unwrap();
-    let persisted: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap()).unwrap();
-    assert_eq!(persisted["has_first_exchange"], json!(true));
-}
-
-#[tokio::test]
-async fn projection_only_migration_without_readable_messages_preserves_old_meta() {
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-    let dir = dir_for(tmp.path(), "sess_unreadable");
-    std::fs::create_dir_all(&dir).unwrap();
-    // WAL 路径不可读；messages.json 已存在但内容损坏；agent.json 也没有内联消息。
-    std::fs::create_dir_all(dir.join(crate::paths::V2_WAL_FILE)).unwrap();
-    std::fs::write(dir.join(MESSAGES_FILE_NAME), "{ not json").unwrap();
-    let original = r#"{"id":"sess_unreadable","title":"旧投影","created_at":1,"updated_at":2,"metadata":{"workdir":"/tmp/legacy","custom":"keep"},"message_count":2,"summary":"旧摘要","meta_tags":["legacy","2 条"],"context":{"request_tokens":64}}"#;
-    std::fs::write(dir.join(AGENT_FILE), original).unwrap();
-
-    store.migrate_split_messages().await.unwrap();
-
-    // 旧投影字段逐项保留，只补一个地址格（就地迁移，幂等）。
-    let migrated = format!(
-        r#"{{"id":"sess_unreadable","title":"旧投影","created_at":1,"updated_at":2,"metadata":{{"custom":"keep","workdir":"/tmp/legacy"}},"message_count":2,"summary":"旧摘要","meta_tags":["legacy","2 条"],"context":{{"request_tokens":64}},"has_first_exchange":null,"agent_adr":"{}"}}"#,
-        crate::identity::agent_adr("sess_unreadable")
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap(),
-        migrated,
-        "没有消息来源时必须保留旧投影，不能拿空消息重算"
-    );
-    let persisted: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap()).unwrap();
-    assert_eq!(
-        persisted["metadata"],
-        json!({ "workdir": "/tmp/legacy", "custom": "keep" })
-    );
-    assert_eq!(persisted["message_count"], json!(2));
-    assert_eq!(persisted["summary"], json!("旧摘要"));
-    assert_eq!(
-        persisted["agent_adr"],
-        json!(crate::identity::agent_adr("sess_unreadable"))
-    );
-}
-
-/// **存量文件**（消息内联、没有投影字段）照样可读，且清单给的是友好名，
-/// 不是 id —— 这条专门钉住「列表退化成一串短 guid」那次回归。
-#[tokio::test]
-async fn legacy_inline_agent_keeps_a_friendly_title() {
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-
-    // 手写一个旧布局文件：消息内联，**没有** title / message_count / summary / meta_tags
-    let dir = dir_for(tmp.path(), "sess_legacy");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join(AGENT_FILE),
-        r#"{"id":"sess_legacy","messages":[{"id":"m1","role":"user","content":"老会话的标题"},{"id":"m2","role":"assistant","content":"收到"}],"created_at":1,"updated_at":2,"metadata":{}}"#,
-    )
-    .unwrap();
-
-    let listed = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(
-        listed[0].title, "智能体 · sess_l",
-        "投影缺失时仍要就地补算；现在补出的是智能体式名字，不是一串裸 id"
-    );
-    assert_ne!(listed[0].title, listed[0].id);
-    assert_eq!(listed[0].message_count, 2);
-    assert!(
-        listed[0].has_first_exchange,
-        "rootless legacy user → assistant 文本应判为已完成首轮对话"
-    );
-
-    // 消息也读得回来（旧布局没有 messages.json）
-    let loaded = store.load_agent("sess_legacy").await.unwrap();
-    assert_eq!(loaded.messages.len(), 2);
-}
-
-/// 迁移：旧布局 → 两文件，并补写投影；**幂等**（第二次跑不再改动）
-#[tokio::test]
-async fn migrate_splits_legacy_and_is_idempotent() {
-    let tmp = TempDir::new().unwrap();
-    let store = AgentStore::new(tmp.path().to_path_buf());
-
-    let dir = dir_for(tmp.path(), "sess_mig");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join(AGENT_FILE),
-        r#"{"id":"sess_mig","messages":[{"id":"m1","role":"user","content":"迁移前的话"}],"created_at":1,"updated_at":2,"metadata":{}}"#,
-    )
-    .unwrap();
-
-    store.migrate_split_messages().await.unwrap();
-    assert!(dir.join(MESSAGES_FILE_NAME).is_file(), "消息应被拆出去");
-
-    // 迁移后清单仍有友好名（智能体式，不是裸 id），且元数据里不再内联消息
-    let listed = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(listed[0].title, "智能体 · sess_m");
-    let meta_text = std::fs::read_to_string(dir.join(AGENT_FILE)).unwrap();
-    assert!(!meta_text.contains("\"messages\""));
-
-    // 幂等：再跑一次不报错、内容不变
-    store.migrate_split_messages().await.unwrap();
-    let again = store.list_agents_window(None, None).await.unwrap();
-    assert_eq!(again[0].title, "智能体 · sess_m");
-    assert_eq!(again[0].message_count, 1);
 }
 
 /// 有界清单：`limit` 条 + `before` 游标（按 `updated_at` 降序之后往前翻）
@@ -680,15 +456,12 @@ async fn hostile_ids_cannot_escape_the_storage_root() {
 /// 于是 rename 出来的可能是别人写的内容（rename 只保证不写坏，不保证写对人）。
 #[test]
 fn atomic_tmp_paths_are_unique_per_call() {
-    let target = std::path::PathBuf::from("somewhere").join("messages.json");
+    let target = std::path::PathBuf::from("somewhere").join("agent.json");
     let a = tmp_path_for(&target);
     let b = tmp_path_for(&target);
     assert_ne!(a, b, "两次调用必须给出不同 tmp 名");
     let name = a.file_name().unwrap().to_string_lossy().to_string();
-    assert!(
-        name.starts_with("messages.json."),
-        "应保留目标名前缀：{name}"
-    );
+    assert!(name.starts_with("agent.json."), "应保留目标名前缀：{name}");
     assert!(name.ends_with(".tmp"), "{name}");
     assert_eq!(
         a.parent(),

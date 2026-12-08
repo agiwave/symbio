@@ -130,25 +130,18 @@ impl MessageMutations {
 
 /// `message.edited` 的载荷 → `(节点 id, 读法)`。
 fn parse_edited(e: &Event) -> Option<(String, EditedEntry)> {
-    let m: ChatNode = serde_json::from_value(e.payload.get("message")?.clone()).ok()?;
+    let raw = e.payload.get("message")?.clone();
+    let m: ChatNode = serde_json::from_value(raw.clone()).ok()?;
     if m.id.is_empty() {
         return None;
     }
-    let role = m.node_role().map(role_word);
+    // 角色只在载荷显式携带时认（旧写方）；新写方不带 `role`。
+    let role = raw
+        .get("role")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
     let text = m.content.as_ref().map(MessageContent::to_text);
     Some((m.id, EditedEntry { role, text }))
-}
-
-/// 角色 → 线格式词形（与 `NodeRole` 的 `serde(rename_all = "snake_case")` 逐字
-/// 相等；`transcript` 的条目角色与 `PromptMessage::role` 用的是同一批词）。
-fn role_word(r: NodeRole) -> String {
-    match r {
-        NodeRole::User => "user",
-        NodeRole::Assistant => "assistant",
-        NodeRole::Tool => "tool",
-        NodeRole::System => "system",
-    }
-    .to_string()
 }
 
 /// **最近一次压缩快照**：`(快照事件下标, 快照节点列表, keep_from)`。

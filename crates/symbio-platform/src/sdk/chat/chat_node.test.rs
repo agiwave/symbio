@@ -69,41 +69,6 @@ fn resume_action_wire_words_are_snake_case() {
 
 // ==================== 目标形状与 style_tag ====================
 
-/// 六词旧 wire 词 + 五词新 wire 词都能被 [`legacy_shape_to_style_tag`] 折成
-/// 目标五值 + 对应 style_tag。这张映射表是 [`message_of_node`] 读边界折叠存量
-/// VDFS 属性的**判据基线**：旧六值已删出 `NodeKind`，旧词只活在这条读侧路径里。
-#[test]
-fn legacy_wire_words_fold_to_shape_and_style_tag() {
-    for (word, shape, tag) in [
-        ("text", NodeKind::Body, None),
-        (
-            "reasoning",
-            NodeKind::Notice,
-            Some(CHAT_STYLE_TAG_REASONING),
-        ),
-        ("tool_call", NodeKind::Skeleton, Some(CHAT_STYLE_TAG_TOOL)),
-        ("user_prompt", NodeKind::Interaction, None),
-        (
-            "compression",
-            NodeKind::Notice,
-            Some(CHAT_STYLE_TAG_COMPRESSION),
-        ),
-        // 新词——原样，无 tag 注入
-        ("body", NodeKind::Body, None),
-        ("skeleton", NodeKind::Skeleton, None),
-        ("notice", NodeKind::Notice, None),
-        ("interaction", NodeKind::Interaction, None),
-        ("typing", NodeKind::Typing, None),
-    ] {
-        let (got_shape, got_tag) =
-            legacy_shape_to_style_tag(word).unwrap_or_else(|| panic!("{word} 未登记进映射"));
-        assert_eq!(got_shape, shape, "{word} 折错形状");
-        assert_eq!(got_tag, tag, "{word} 折错 style_tag");
-    }
-    // 未登记词 ⇒ None（不假装知道）。
-    assert!(legacy_shape_to_style_tag("nonsense").is_none());
-}
-
 /// 谓词按「目标变体 + `meta.style_tag`」判，且**互斥**——`is_reasoning` 与
 /// `is_text` 不能同真；Skeleton 的变体判别全靠 tag，漏 tag 不会被静默归队。
 #[test]
@@ -182,48 +147,8 @@ fn vdfs_with_attrs(name: &str, attrs: serde_json::Value) -> crate::kernel::vdfs:
     }
 }
 
-/// 旧词的历史数据（VDFS `attributes.type`）经 `message_of_node` 折成新形态 +
-/// 注入 `style_tag`——谓词在折叠结果上必须命中，且既有 meta 键不丢。
-#[test]
-fn message_of_node_folds_legacy_words() {
-    let m = message_of_node(
-        &vdfs_with_attrs("a", serde_json::json!({"type": "tool_call"})),
-        String::new(),
-    )
-    .unwrap();
-    assert!(m.is_tool_call(), "旧词 tool_call 必须折成 tool 骨架");
-
-    let m = message_of_node(
-        &vdfs_with_attrs(
-            "b",
-            serde_json::json!({"type": "compression", "meta": {"tokens_before": 100}}),
-        ),
-        String::new(),
-    )
-    .unwrap();
-    assert!(m.is_compression());
-    assert_eq!(
-        m.style_tag(),
-        Some(CHAT_STYLE_TAG_COMPRESSION),
-        "旧词 compression 折出 Notice 后必须带 tag"
-    );
-    assert_eq!(
-        m.meta.as_ref().unwrap().get("tokens_before").unwrap(),
-        &serde_json::json!(100),
-        "注入 style_tag 不得挤掉既有 meta 键"
-    );
-
-    // meta 为 null（`message_node` 的「没有 meta」写法）时注入要造出对象
-    let m = message_of_node(
-        &vdfs_with_attrs("c", serde_json::json!({"type": "reasoning", "meta": null})),
-        "思考".to_string(),
-    )
-    .unwrap();
-    assert!(m.is_reasoning());
-}
-
-/// 新词的读侧：serde 词经 `legacy_shape_to_style_tag` 原样通过；meta 里已有的
-/// `style_tag` 不被旧折叠覆盖；未登记词与缺词都是 `msg_type = None`。
+/// 新词的读侧：serde 直进 `NodeKind`；meta 里已有的 `style_tag` 不被覆盖；
+/// 未登记词与缺词都是 `msg_type = None`。
 #[test]
 fn message_of_node_keeps_target_words_and_existing_tags() {
     let m = message_of_node(
@@ -265,7 +190,7 @@ fn message_of_node_folds_attr_tool_name_into_meta() {
     let m = message_of_node(
         &vdfs_with_attrs(
             "h",
-            serde_json::json!({"type": "tool_call", "tool_name": "vdfs_list"}),
+            serde_json::json!({"type": "skeleton", "tool_name": "vdfs_list", "meta": {"style_tag": "tool"}}),
         ),
         String::new(),
     )
@@ -278,79 +203,15 @@ fn message_of_node_folds_attr_tool_name_into_meta() {
         &vdfs_with_attrs(
             "i",
             serde_json::json!({
-                "type": "tool_call",
-                "tool_name": "old",
-                "meta": {"tool_name": "new"}
+                "type": "skeleton",
+                "meta": {"style_tag": "tool", "tool_name": "new"},
+                "tool_name": "old"
             }),
         ),
         String::new(),
     )
     .unwrap();
     assert_eq!(m.tool_name(), Some("new"));
-}
-
-/// 存量 `role` 属性在逆投影时**折成主体**：属性表没有 `principal` 的节点
-/// 读到后同样只有一份身份，显式 `principal` 优先。
-#[test]
-fn message_of_node_folds_legacy_role_into_principal() {
-    use crate::kernel::chat::principal::PrincipalKind;
-
-    let m = message_of_node(
-        &vdfs_with_attrs("j", serde_json::json!({"role": "user"})),
-        String::new(),
-    )
-    .unwrap();
-    assert_eq!(
-        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
-        Some(crate::sdk::authz::PRINCIPAL_USER),
-        "人说的话归 person/local"
-    );
-
-    let m = message_of_node(
-        &vdfs_with_attrs(
-            "k",
-            serde_json::json!({"role": "tool", "tool_name": "vdfs_write"}),
-        ),
-        String::new(),
-    )
-    .unwrap();
-    assert_eq!(
-        m.principal.as_ref().map(|p| p.kind),
-        Some(PrincipalKind::Tool)
-    );
-    assert_eq!(
-        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
-        Some(crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE),
-        "工具结果归工具自己（地址由工具名合成）"
-    );
-
-    let m = message_of_node(
-        &vdfs_with_attrs("l", serde_json::json!({"role": "assistant"})),
-        String::new(),
-    )
-    .unwrap();
-    assert_eq!(
-        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
-        Some(crate::sdk::authz::PRINCIPAL_MAIN),
-        "其余归本机主智能体"
-    );
-
-    let m = message_of_node(
-        &vdfs_with_attrs(
-            "m",
-            serde_json::json!({
-                "role": "user",
-                "principal": {"kind": "agent", "principal_adr": crate::vap_addr!("agent/sub-1")}
-            }),
-        ),
-        String::new(),
-    )
-    .unwrap();
-    assert_eq!(
-        m.principal.as_ref().map(|p| p.principal_adr.as_str()),
-        Some(crate::vap_addr!("agent/sub-1")),
-        "属性表带显式主体时原样认下"
-    );
 }
 
 /// 呈现派生：title/icon 从**形状**现算，且只在前后端交互面调用。
@@ -505,55 +366,37 @@ fn derived_actions_from_shape_status_meta() {
     assert!(has(&ask_q, ResumeAction::Answer));
 }
 
-/// 折叠以**主体为先**：两格都在且说不同的话时，主体是权威。
-///
-/// 这条判据的意义不在「取哪一个」，而在**只有一个来源**：反过来让残留格优先，
-/// 每一处身份改写都得写两格、还得记住顺序——`attributed` 之后两格各说一套的
-/// 「半改」状态没有任何东西会变红（可见域按主体判、分派按 `role` 判）。
+/// 主体身份决定 `node_role`；缺主体 ⇒ `None`。
 #[test]
-fn the_principal_wins_when_both_identity_cells_disagree() {
-    // 夹具走**wire 形态**（两格都在的节点只能是反序列化出来的：构造侧现在只写一份），
-    // 顺带证明判据作用在真实入参形状上，而不只是内存里手搭的结构体。
-    let node: ChatNode = serde_json::from_value(serde_json::json!({
-        "id": "m-1",
-        "role": "assistant",
-        "principal": { "kind": "tool", "principal_adr": crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE },
-    }))
-    .expect("带两格的历史节点必须还能读进来");
-    assert_eq!(
-        node.node_role(),
-        Some(NodeRole::Tool),
-        "主体说 Tool，就是 Tool"
-    );
-    assert_eq!(
-        node.legacy_role(),
-        Some(NodeRole::Assistant),
-        "残留格原样留着，只是不作判据"
-    );
-}
-
-/// 主体缺席时残留格兜底：构造期节点（还没标地址）与历史数据都靠这一条。
-///
-/// 两者皆无 ⇒ `None`——缺省语义（当助手）留在调用侧，不在折叠里替调用方做主。
-#[test]
-fn the_legacy_cell_still_carries_the_kind_when_no_principal_exists() {
-    for (role, expect) in [
-        (NodeRole::User, NodeRole::User),
-        (NodeRole::Assistant, NodeRole::Assistant),
-        (NodeRole::Tool, NodeRole::Tool),
-        (NodeRole::System, NodeRole::System),
+fn node_role_follows_principal_only() {
+    use crate::kernel::chat::principal::PrincipalKind;
+    for (kind, expect) in [
+        (PrincipalKind::Person, NodeRole::User),
+        (PrincipalKind::Agent, NodeRole::Assistant),
+        (PrincipalKind::Tool, NodeRole::Tool),
+        (PrincipalKind::System, NodeRole::System),
     ] {
         let node = ChatNode {
-            id: "m-2".into(),
-            // grep-audit-allow S-014: 本用例的判据就是「主体缺席时残留格兜底」，必须真的摆出那一格
-            role: Some(role),
+            id: "m".into(),
+            principal: Some(match kind {
+                PrincipalKind::System => crate::kernel::chat::principal::Principal::new(
+                    PrincipalKind::System,
+                    crate::sdk::authz::PRINCIPAL_MAIN,
+                ),
+                _ => crate::kernel::chat::principal::Principal::from_adr(match kind {
+                    PrincipalKind::Person => crate::sdk::authz::PRINCIPAL_USER,
+                    PrincipalKind::Agent => crate::sdk::authz::PRINCIPAL_MAIN,
+                    PrincipalKind::Tool => crate::sdk::authz::PRINCIPAL_TOOL_VDFS_WRITE,
+                    PrincipalKind::System => unreachable!(),
+                }),
+            }),
             ..Default::default()
         };
         assert_eq!(node.node_role(), Some(expect));
     }
     let bare = ChatNode {
-        id: "m-3".into(),
+        id: "m".into(),
         ..Default::default()
     };
-    assert_eq!(bare.node_role(), None, "两格皆无 ⇒ None，不在这里补缺省");
+    assert_eq!(bare.node_role(), None);
 }

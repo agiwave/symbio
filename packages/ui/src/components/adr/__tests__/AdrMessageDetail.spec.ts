@@ -46,21 +46,10 @@ describe('AdrMessageDetail（转写列表项的只读视图）', () => {
     const plain = mount(AdrMessageDetail, { props: { node: messageNode(), data: 'x' } })
     expect(plain.find('.type').exists()).toBe(false)
 
-    // 旧业务词 `tool_call` 经 `nodeKindOf` 折叠到 `skeleton`，视图按折叠后的形态显示中文标签
     const tool = mount(AdrMessageDetail, {
-      props: { node: messageNode({ type: 'tool_call' }), data: '' },
+      props: { node: messageNode({ type: 'skeleton' }), data: '' },
     })
     expect(tool.find('.type').text()).toBe('组合')
-  })
-
-  it('存量节点没有 principal 时，旧的 `attributes.role` 仍是读边界兜底', () => {
-    const legacy = mount(AdrMessageDetail, {
-      props: {
-        node: messageNode({ principal: undefined, role: 'user' }),
-        data: '旧消息',
-      },
-    })
-    expect(legacy.find('.role').text()).toBe('用户')
   })
 
   it('失败消息把错误原因显示出来（错误是状态，也是这条消息的终态）', () => {
@@ -76,7 +65,7 @@ describe('AdrMessageDetail（转写列表项的只读视图）', () => {
 
   it('组合节点无正文时给出说明而不是空白', () => {
     const w = mount(AdrMessageDetail, {
-      props: { node: messageNode({ type: 'tool_call' }), data: '' },
+      props: { node: messageNode({ type: 'skeleton' }), data: '' },
     })
     expect(w.find('.msg-body').exists()).toBe(false)
     expect(w.find('.msg-empty').exists()).toBe(true)

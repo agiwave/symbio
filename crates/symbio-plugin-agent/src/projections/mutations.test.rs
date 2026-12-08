@@ -167,7 +167,15 @@ use symbio_platform::sdk::test_fixtures::EVENT_AGENT_CONSOLIDATED;
 fn snapshot(tag: &str, msgs: &[(&str, &str, &str)]) -> Event {
     let messages: Vec<serde_json::Value> = msgs
         .iter()
-        .map(|(id, role, text)| serde_json::json!({ "id": id, "role": role, "type": "body", "content": text }))
+        .map(|(id, role, text)| {
+            let (kind, adr) = match *role {
+                "user" => ("person", symbio_plugin_api::PRINCIPAL_USER.to_string()),
+                "assistant" => ("agent", symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
+                "tool" => ("tool", symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "legacy/unknown")),
+                _ => ("agent", symbio_plugin_api::PRINCIPAL_MAIN.to_string()),
+            };
+            serde_json::json!({ "id": id, "principal": { "kind": kind, "principal_adr": adr }, "type": "body", "content": text })
+        })
         .collect();
     Event::pending(
         format!("snap-{tag}"),

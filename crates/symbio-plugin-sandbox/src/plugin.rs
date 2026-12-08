@@ -736,7 +736,7 @@ impl SandboxPlugin {
                     .archives()
                     .get(&id)
                     .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
-                // 表单的 json 字段直接消费结构化值（allowed_facts / blocked_tools 已在
+                // 表单的 json 字段直接消费结构化值（blocked_tools / rules 已在
                 // cfg 里）；不再注入 `_json` 字符串——那层转换是表单机制没有 json
                 // widget 时的历史绕法，现已由通用 widget 承担。
                 let value = serde_json::to_value(cfg)
@@ -777,9 +777,9 @@ impl SandboxPlugin {
                 }
                 let mut value: serde_json::Value = serde_json::from_str(text)
                     .map_err(|e| VdfsError::invalid(format!("沙箱档案不是合法 JSON：{e}")))?;
-                // json widget 提交的是结构化值（allowed_facts / blocked_tools 已是对象），
-                // serde 直接反序列化即可；留空的 json 字段被前端省略 ⇒ `#[serde(default)]`
-                // 的空 HashMap 生效（留空 = 不限制）。旧的 `_json` 字符串转换已随机制增强删除。
+                // json widget 提交的是结构化值（blocked_tools 已是对象），serde 直接
+                // 反序列化即可；留空的 json 字段被前端省略 ⇒ `#[serde(default)]` 的
+                // 空 HashMap 生效（留空 = 不拦截）。
                 if let Some(obj) = value.as_object_mut() {
                     obj.insert("builtin".into(), serde_json::json!(false));
                 }

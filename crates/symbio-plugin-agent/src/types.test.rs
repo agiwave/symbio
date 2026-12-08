@@ -248,26 +248,6 @@ fn first_exchange_requires_a_successful_text_reply_in_the_same_round() {
 }
 
 #[test]
-fn first_exchange_accepts_adjacent_rootless_legacy_text() {
-    use symbio_platform::kernel::chat::chat_node as cm;
-
-    let legacy = legacy_text_pair();
-    assert!(has_first_exchange(&legacy));
-
-    let mut separated = legacy.to_vec();
-    separated.insert(1, ChatNode::default());
-    assert!(!has_first_exchange(&separated), "兼容只认相邻文本");
-
-    let mut modern_rootless = legacy;
-    modern_rootless[1].msg_type = Some(cm::NodeKind::Body);
-    modern_rootless[1].status = Some(cm::NodeStatus::Completed);
-    assert!(
-        !has_first_exchange(&modern_rootless),
-        "现代有类型回复仍必须挂到同一用户根下"
-    );
-}
-
-#[test]
 fn first_exchange_legacy_compatibility_still_rejects_non_conversation_nodes() {
     use symbio_platform::kernel::chat::chat_node as cm;
 

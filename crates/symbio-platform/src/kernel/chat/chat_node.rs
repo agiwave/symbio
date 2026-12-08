@@ -31,11 +31,8 @@ pub enum NodeRole {
 /// `is_text` / `is_compression` / `is_interaction`）判节点，而不是按变体名 match——
 /// 变体名 + tag 两维合起来才是业务语义（这二维只活在后端）。
 ///
-/// 旧六词（`text` / `reasoning` / `turn` / `tool_call` / `user_prompt` / `compression`）
-/// **不在本枚举**：它们只存在于存量 VDFS 属性里，经 [`legacy_shape_to_style_tag`]
-/// 在 `message_of_node`（宿主的读边界）一次性折叠成新形态 + `style_tag` 注入。
-///
-/// 决策依据：。
+/// 反序列化即本枚举的词表（`body` / `notice` / `skeleton` / `interaction` / `typing`）；
+/// 未登记的词不会被折叠成某个形状，而是读成 `None`。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 #[derive(Default)]
@@ -55,35 +52,6 @@ pub enum NodeKind {
     Interaction,
     /// 进行中的占位（前端合成）
     Typing,
-}
-
-/// **旧 wire 词 → 目标形状 + style_tag**。
-///
-/// 消费点是 `message_of_node`：VDFS `attributes.type` 存的是**当时的 wire 词**——历史数据里
-/// 有 `"text"` / `"reasoning"` / `"turn"` / `"tool_call"` / `"user_prompt"` / `"compression"`
-/// 六种旧值；本函数把它们折成新形态并**返回**应写入 `meta.style_tag` 的值（`None` = 不写）。
-/// 新词（`"body"` / `"notice"` / `"skeleton"` / `"interaction"` / `"typing"`）也认。
-///
-/// 旧六值已从 `NodeKind` 删除，但存量数据的旧词**永久**需要本函数折叠——
-/// 删的是枚举变体，不是已落盘的 wire 词。
-pub fn legacy_shape_to_style_tag(word: &str) -> Option<(NodeKind, Option<&'static str>)> {
-    Some(match word {
-        // 新词——原样，无 style_tag 需要注入。
-        "body" => (NodeKind::Body, None),
-        "notice" => (NodeKind::Notice, None),
-        "skeleton" => (NodeKind::Skeleton, None),
-        "interaction" => (NodeKind::Interaction, None),
-        "typing" => (NodeKind::Typing, None),
-        // 旧词——折成新形态 + 对应 style_tag。
-        "text" => (NodeKind::Body, None),
-        //：reasoning 归 `Notice`（折叠叶），与 compression 同格——
-        // 前端渲染二者完全一样，style_tag 只是后端业务注记。
-        "reasoning" => (NodeKind::Notice, Some(CHAT_STYLE_TAG_REASONING)),
-        "tool_call" => (NodeKind::Skeleton, Some(CHAT_STYLE_TAG_TOOL)),
-        "user_prompt" => (NodeKind::Interaction, None),
-        "compression" => (NodeKind::Notice, Some(CHAT_STYLE_TAG_COMPRESSION)),
-        _ => return None,
-    })
 }
 
 /// **style_tag 词表**——同一 shape 下的**后端业务注记**。
@@ -249,27 +217,6 @@ pub struct ChatNode {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
-
-    /// **存量反序列化落点**——
-    /// 不是身份的第二份表达：身份的唯一权威是 [`Self::principal`]，读侧折叠
-    /// [`Self::node_role`] 也以主体为先，这一格只在**主体缺席**时兜底。
-    ///
-    /// 生产写方一律写 [`Self::principal`]：构造函数拿得到主体，落库点 `attributed`
-    /// 再给未标身份的节点补上。这一格今天的读者只剩两类——
-    /// - **存量**：历史 `messages.json` / 旧客户端帧里带 `"role"` 的节点，反序列化后就落在这里；
-    /// - **读边界**：补丁 / 帧合并 / CLI 快照把外来形状折进本地快照的那几处
-    ///   （逐点有 `grep-audit-allow S-014` 注明）。
-    ///
-    /// **wire 上不再出现**：`skip_serializing` 而不是 `skip_serializing_if`——所有会
-    /// 发到前端的构造点都已写主体，族不再需要在线上单独走一格；前端折叠按
-    /// `principal.kind` 判，缺身份时缺省即助手。
-    ///
-    /// 为什么不是私有字段：`ChatNode { .., ..Default::default() }` 的**函数式更新
-    /// 语法要求每个字段可见**（E0451），私有化会把全仓数百个不碰的构造点一起炸掉
-    /// ——机制的爆炸半径大于收益。写侧新增直写由 `scripts/audits/grep-audit.mjs`
-    /// （S-014）棘轮钉住（只许降）。
-    #[serde(skip_serializing)]
-    pub role: Option<NodeRole>,
 
     /// **这条发言是谁说的**（跨栈身份字段）：主体地址（`{kind, id, title?}`）。
     ///
@@ -523,37 +470,18 @@ impl ChatNode {
         self
     }
 
-    /// 归属折叠判据：**唯一读入口**（落点）。
+    /// 归属判据：**唯一读入口**。身份的唯一权威是 [`Self::principal`] 的 `kind`。
     ///
-    /// 优先级是「**主体在先、存量格兜底**」：`principal.kind` 是身份的权威，
-    /// `role` 只在主体缺席时才有话事权（历史数据、读边界折进来的外来形状）。
-    /// 反过来（存量格优先）会把权威字段降成「优先级字段」，代价是每一处**改写**
-    /// 都得写两格、还得记住顺序——`attributed` 之后两格各说一套的半改状态没有任何
-    /// 东西会变红，可见域按主体判（读侧闸 `content_visible`）、分派按 `role` 判，同一节点两个身份。
-    ///
-    /// 主体缺席时不再有 kind 兜底以外的来源：两者皆无 ⇒ `None`（未标身份的写方，
-    /// 缺省语义留在调用侧，由各视图自行折叠成「助手」）。
+    /// 主体缺席 ⇒ `None`（未标身份的写方，缺省语义留在调用侧，由各视图
+    /// 自行折叠成「助手」）。
     pub fn node_role(&self) -> Option<NodeRole> {
         use crate::kernel::chat::principal::PrincipalKind;
-        if let Some(kind) = self.principal.as_ref().map(|p| p.kind) {
-            return Some(match kind {
-                PrincipalKind::Person => NodeRole::User,
-                PrincipalKind::Agent => NodeRole::Assistant,
-                PrincipalKind::Tool => NodeRole::Tool,
-                PrincipalKind::System => NodeRole::System,
-            });
-        }
-        self.role.clone()
-    }
-
-    /// 存量只读格的读法（仅 `attributed` 与 attrs 逆投影这类**读边界**用；
-    /// 一般分派一律走 [`Self::node_role`]）。
-    ///
-    /// 与 [`Self::node_role`] 的区别是它**不看主体**：主体在场时这一格可能是空
-    /// （构造期给它的是「还没标身份」，折叠读的却是主体）。所以它只回答
-    /// 「这一格上写了什么」，不回答「这个节点是谁」。
-    pub fn legacy_role(&self) -> Option<NodeRole> {
-        self.role.clone()
+        Some(match self.principal.as_ref()?.kind {
+            PrincipalKind::Person => NodeRole::User,
+            PrincipalKind::Agent => NodeRole::Assistant,
+            PrincipalKind::Tool => NodeRole::Tool,
+            PrincipalKind::System => NodeRole::System,
+        })
     }
 
     /// 读 `meta.style_tag`（wire 层的呈现变体词）。

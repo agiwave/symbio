@@ -392,9 +392,9 @@ impl AgentPlugin {
     ///
     /// ## 落库那份已由存储层交给真源
     ///
-    /// [`Self::agent_of`] 走 `load_agent`，而存储层的 `load_messages` **已是
-    /// WAL 重建优先**、`messages.json` 只作 v1 遗留兜底（见 `store::load_messages`）。
-    /// 因此这里取 `agent.messages` 拿到的就是真源那一份——本函数不再自己判断
+    /// [`Self::agent_of`] 走 `load_agent`，而存储层的 `load_messages` **只读
+    /// `v2-events.wal`**（见 `store::load_messages`）。因此这里取 `agent.messages`
+    /// 拿到的就是真源那一份——本函数不再自己判断
     /// 「缓存在不在、要不要重建」：那是**存储层的职责**，在插件层再判一次就是同一条
     /// 规矩的第二份口径。
     pub(super) async fn transcript_of(&self, id: &str) -> VdfsResult<Vec<cm::ChatNode>> {

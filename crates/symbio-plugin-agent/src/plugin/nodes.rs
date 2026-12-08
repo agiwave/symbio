@@ -533,7 +533,7 @@ pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode>
     let mut message: cm::ChatNode = serde_json::from_value(value).map_err(|e| {
         VdfsError::invalid(format!("收件箱条目需要合法 JSON（ChatNode 字段子集）：{e}"))
     })?;
-    if message.principal.is_none() && message.legacy_role().is_none() {
+    if message.principal.is_none() {
         message.principal = Some(
             symbio_platform::kernel::chat::principal::Principal::from_adr(
                 symbio_plugin_api::PRINCIPAL_USER,
