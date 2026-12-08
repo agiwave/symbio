@@ -831,6 +831,25 @@ fn config_definition() -> DetailDefinition {
                     d.resource_tree_enabled,
                 )],
             },
+            DetailSection {
+                title: Some("默认提示词".into()),
+                collapsed: true,
+                fields: vec![DetailField {
+                    // 没有 textarea 构造器（见 `DetailField` 的构造器一览）：
+                    // 取 `text` 骨架后改 widget 与排版。默认值是空串——「没有兜底」
+                    // 本身就是出厂状态（见 `AgentConfig::default_system_prompt`）。
+                    widget: "textarea".into(),
+                    rows: Some(6),
+                    full_width: true,
+                    default: Some(json!(d.default_system_prompt)),
+                    ..DetailField::text(
+                        "default_system_prompt",
+                        "默认系统提示词",
+                        "所有未开「覆盖默认系统提示词」的智能体的兜底人格；\
+                         智能体在定义页开覆盖后用自己的那份，两者都空 = 不注入",
+                    )
+                }],
+            },
         ],
         ..DetailDefinition::form("会话", vec![])
     }

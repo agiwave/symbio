@@ -147,6 +147,23 @@ fn missing_presentation_tree_key_falls_back_to_default() {
     assert_eq!(c.presentation_tree(), PresentationTree::Grouped);
 }
 
+/// 默认系统提示词出厂**空**（无兜底人格）：没开覆盖的智能体在缺省时不注入任何
+/// persona 段，与引入本格之前逐字一致。写一句话进去，它才成为兜底。
+#[test]
+fn default_system_prompt_is_empty_by_default() {
+    let c = AgentConfig::default();
+    assert_eq!(c.default_system_prompt, "");
+    assert_eq!(default_default_system_prompt(), "");
+}
+
+/// 存量 `PLUGIN.yml` 没有本键时按缺省补齐（`#[serde(default = ...)]` 的意义）。
+#[test]
+fn missing_default_system_prompt_key_falls_back_to_empty() {
+    let c: AgentConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
+    assert_eq!(c.default_system_prompt, default_default_system_prompt());
+    assert!(c.default_system_prompt.is_empty());
+}
+
 // ── 建树策略 flat 折叠（原 message_build.test.rs）──────────────
 
 fn node(id: &str, parent: Option<&str>) -> ChatNode {

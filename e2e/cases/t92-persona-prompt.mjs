@@ -9,7 +9,7 @@ import './_selfrun.mjs';
 // **A 可插件**时，它长在一个独立插件里。多智能体是常态之后那条路不成立：一个插件
 // 只能持有一份人格，于是「每个智能体一个语气」被迫变成「每个智能体一个插件」。
 // 现在人格的唯一 owner 是**智能体定义里的 `system_prompt`**（`metadata.system_prompt`，
-// 由定义页 `<id>/definition` 改）。本用例把这条判定变成可执行的三件事：
+// 由定义页 `<id>/definition` 改）。本用例把这条判定变成可执行的四件事：
 //
 // | 要证的事 | 唯一能看见它的地方 |
 // |---|---|
@@ -17,6 +17,7 @@ import './_selfrun.mjs';
 // | **一致性** | 措辞那条**静默**请求的 system 里也有同一段，且排在指令段之前 |
 // | **各归各** | 两个智能体各写一段 ⇒ 各自那条请求只读到自己的那一段 |
 // | 清空后消失 | 换一个没写系统提示词的智能体 ⇒ 两处都没有它，而这一轮照常落库 |
+// | **回落默认** | 插件配了默认提示词、智能体显式关覆盖 ⇒ 读到的是插件默认那一段 |
 //
 // 「一致性」是本条的要害：两条输出面各自拼自己的系统提示词
 // （`loop` 的 `resolve_system_prompt` 与 `compose` 的 `build_system_prompt`），
@@ -52,6 +53,8 @@ import { systemTextOf, envelopeOf, isSilentAuxRequest } from '../llm-contract.mj
 /** 系统提示词正文：一个不可能偶然出现在别处的标记，判据因此不必依赖上下文。 */
 const PROMPT_A = 'T92-A：你说话简短，不寒暄，先给结论。';
 const PROMPT_B = 'T92-B：你说话啰嗦，先讲背景再给结论。';
+/** 插件级默认系统提示词（`default_system_prompt`）：没开覆盖的智能体的兜底人格。 */
+const PROMPT_DEFAULT = 'T92-默认：你是这个项目的默认助手，先给结论再解释。';
 /** 系统提示词段的标题（开轮装配的排版）——用它判「这一段来自智能体定义」 */
 const SEGMENT_TITLE = '【系统提示词】';
 
@@ -69,8 +72,13 @@ const TURNS_ON = `${U_WORK}\n${U_DIRECT}\n`;
  *
  * 与 `makeAgentDir` 同一形状，但**系统提示词是显式参数**：本用例要判「写得进 /
  * 清得掉」两态，把它做成 `null` 比传空串更贴近「定义里根本没这个键」。
+ *
+ * `override` 是「覆盖默认系统提示词」开关的三态表达（`undefined` = 键缺席 /
+ * `true` = 开 / `false` = 关）：缺席 = 存量形态（用智能体自己的提示词），
+ * 关 = 显式回落插件级默认。回落判据必须显式写 `false`，因为「键缺席」走的是
+ * 向后兼容分支（用智能体自己的提示词），不会回落默认。
  */
-function writeAgent(homedir, id, systemPrompt) {
+function writeAgent(homedir, id, systemPrompt, override) {
   const dir = join(homedir, 'agent', id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(
@@ -87,6 +95,7 @@ function writeAgent(homedir, id, systemPrompt) {
           enabled: true,
           auto_reply: true,
           ...(systemPrompt == null ? {} : { system_prompt: systemPrompt }),
+          ...(override == null ? {} : { system_prompt_override: override }),
         },
       },
       null,
@@ -205,6 +214,45 @@ export default defineCase(
       // 「照常运行」的可执行形式：系统提示词仍在（不是被删空），且这一轮真的跑完了
       assert(offSys.trim().length > 0, '没有系统提示词不该让系统提示词变空');
       assertEq(offReqs.filter((q) => !isSilentAuxRequest(q) && envelopeOf(q).hasTools).length, 1, '清空后主线轮次照常发生');
+
+      // ── E 回落默认：插件配了默认提示词，智能体显式关覆盖 ⇒ 读到默认那一段 ──
+      // 回落判据是**显式关覆盖**（`system_prompt_override: false`）：定义里没写
+      // `system_prompt`，但开关明确落回插件级默认。注意「键缺席」走的是向后兼容
+      // 分支（用智能体自己的提示词，此处为空 ⇒ 不注入），**不会**回落默认，因此
+      // 这里必须显式传 `false`。插件配置是 homedir 级的（`<homedir>/agent/PLUGIN.yml`），
+      // 因此另建一个带默认提示词配置的 homedir，不污染上面的 D 段。
+      const hd2 = makeHomedir({
+        providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
+        pluginConfigs: {
+          agent: { progress_enabled: false, default_system_prompt: PROMPT_DEFAULT },
+        },
+      });
+      writeAgent(hd2.homedir, 'e2e-t92-fallback', null, false);
+      await llm.reset();
+
+      const fb = await runCli({
+        homedir: hd2.homedir,
+        workdir: hd2.workdir,
+        modelAdr: modelAdr(PROVIDER_ID),
+        agentAdr: agentAdr('e2e-t92-fallback'),
+        stdinText: `${U_WORK}\n`,
+      });
+      assertEq(fb.code, 0, `回落场景的 CLI 退出码（stderr: ${fb.stderr.slice(0, 600)}）`);
+
+      const fbReqs = await llm.requests();
+      const fbMain = mainRequests(fbReqs);
+      assertEq(fbMain.length, 1, `回落场景应有 1 条主线请求（实际 ${fbMain.length}）`);
+      const fbSys = systemTextOf(fbMain[0]);
+      assert(fbSys.includes(SEGMENT_TITLE), `回落场景应有【系统提示词】段（实际前 300 字：${fbSys.slice(0, 300)}）`);
+      assert(
+        fbSys.includes(PROMPT_DEFAULT),
+        `没开覆盖的智能体应回落到插件默认提示词（实际前 300 字：${fbSys.slice(0, 300)}）`,
+      );
+      assert(
+        !fbSys.includes(PROMPT_A) && !fbSys.includes(PROMPT_B),
+        '回落场景不该读到其它智能体的提示词',
+      );
+      cleanupHomedir(hd2);
     } finally {
       llm.stop();
       cleanupHomedir(hd);

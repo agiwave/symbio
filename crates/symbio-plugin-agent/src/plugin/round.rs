@@ -532,17 +532,67 @@ impl AgentPlugin {
             // 系统提示词**不随模型走**：它住在智能体配置里（`metadata.system_prompt`，
             // 由定义页 `<id>/definition` 改）。开轮时把它作为一段注册进能力表，
             // 与人格 / 记忆等段一起拼进系统提示词。留空 = 不注册（不占上下文）。
+            //
+            // ## 回落：`system_prompt_override` 三态决定取哪一份
+            //
+            // 智能体插件自己有一份默认系统提示词（`<根>/agent/PLUGIN.yml` 的
+            // `default_system_prompt`），它是「关了覆盖」的智能体的兜底人格。
+            // 取哪一份由智能体的 `system_prompt_override`（定义页的开关）决定：
+            //
+            // - 键**缺席**（存量智能体 / 直接写 metadata 的入口）⇒ 用智能体自己的
+            //   `metadata.system_prompt`（向后兼容：开关引入之前，写了就用）；
+            // - 键为**真**（开了覆盖）⇒ 用智能体自己的 `metadata.system_prompt`；
+            // - 键为**假**（关了覆盖）⇒ 回落插件级默认（空 = 无兜底，不注入）。
+            //
+            // 生效的那份为空 ⇒ 不注入（与引入默认提示词之前逐字一致）。
             let mut prompt_segments: Vec<(String, String)> = Vec::new();
-            let agent_prompt = self.agent_of(agent_id).await.ok().and_then(|agent| {
-                agent
-                    .metadata
-                    .get("system_prompt")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-            });
-            if let Some(prompt) = agent_prompt {
+            let cfg = self.config.read().await;
+            // `system_prompt_override` 三态（键在不在 / 真 / 假）：
+            // - 键**缺席**（存量智能体、直接写 metadata 的入口）⇒ 用智能体自己的
+            //   `system_prompt`（向后兼容：本开关引入之前，写了就用）；
+            // - 键为**真**（定义页开了覆盖）⇒ 用智能体自己的 `system_prompt`；
+            // - 键为**假**（定义页关了覆盖）⇒ 回落插件级默认 `default_system_prompt`。
+            let (override_flag, has_override_key, own_prompt, default_prompt) =
+                match self.agent_of(agent_id).await.ok() {
+                    Some(agent) => {
+                        let has_key = agent.metadata.get("system_prompt_override").is_some();
+                        let flag = agent
+                            .metadata
+                            .get("system_prompt_override")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let own = agent
+                            .metadata
+                            .get("system_prompt")
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        (
+                            flag,
+                            has_key,
+                            own,
+                            cfg.default_system_prompt.trim().to_string(),
+                        )
+                    }
+                    // 会话取不到（极端情况）：按「没开覆盖」处理，落插件级默认。
+                    None => (
+                        false,
+                        false,
+                        None,
+                        cfg.default_system_prompt.trim().to_string(),
+                    ),
+                };
+            drop(cfg);
+            let effective_prompt = match (override_flag, has_override_key) {
+                // 没写过开关键 ⇒ 用智能体自己的提示词（向后兼容）
+                (_, false) => own_prompt,
+                // 开了覆盖 ⇒ 用智能体自己的提示词
+                (true, true) => own_prompt,
+                // 关了覆盖 ⇒ 回落插件级默认
+                (false, true) => (!default_prompt.is_empty()).then_some(default_prompt),
+            };
+            if let Some(prompt) = effective_prompt {
                 prompt_segments.push((
                     "agent-persona".to_string(),
                     format!("【系统提示词】{prompt}"),

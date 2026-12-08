@@ -74,8 +74,21 @@ impl AgentPlugin {
     ///
     /// 前端不认识「重命名」：字段由节点 `schema` 声明，值由 `vdfs.read` 给出，
     /// 保存就是一次普通 `vdfs.write`；本方法把它翻译成会话自身的 `title` /
-    /// `system_prompt` 写入。写口仍由 `agent_upsert` 守（只有管理界面能改），
-    /// 这里不另开后门。
+    /// `system_prompt` / `system_prompt_override` 写入。写口仍由 `agent_upsert` 守
+    /// （只有管理界面能改），这里不另开后门。
+    ///
+    /// ## 写侧纪律：键缺席 = 不动那一格
+    ///
+    /// 前端 `detailForm/save.ts` 的 `buildValues` **不把隐藏字段放进提交载荷**：
+    /// 「覆盖默认系统提示词」关掉时，`system_prompt` 那一格整行不渲染、也不参与
+    /// 保存，提交的 JSON 里**没有**这个键。若这里按「键缺席 = 空串」写，关一次
+    /// 开关就会抹掉用户写过的提示词。因此：
+    ///
+    /// - `system_prompt_override`：布尔 ⇒ 忠实写入（开关的显式状态）；缺席 ⇒ 不动；
+    /// - `system_prompt`：字符串 ⇒ 忠实写入（含空串 = 显式清空）；**缺席 ⇒ 不动**。
+    ///
+    /// 转发载荷里只放**实际出现的键**，让 `agent_upsert` 的字段白名单按「键在不在」
+    /// 判定（它认 `contains_key`，不会把缺席当空值）。
     pub(super) async fn definition_at(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -96,9 +109,21 @@ impl AgentPlugin {
                     .get("system_prompt")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                // 覆盖开关缺省 `false`（表单两态）：没写过这一格的存量会话按「关」
+                // 渲染。注意**装配读侧是三态**（键缺席 ≠ 显式关，见 `plugin/round.rs`）——
+                // 这里只是把布尔投影成表单值，不改装配语义。
+                let system_prompt_override = agent
+                    .metadata
+                    .get("system_prompt_override")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 Ok(VdfsReply::Read(VdfsContent::text(
-                    serde_json::json!({ "title": title, "system_prompt": system_prompt })
-                        .to_string(),
+                    serde_json::json!({
+                        "title": title,
+                        "system_prompt": system_prompt,
+                        "system_prompt_override": system_prompt_override,
+                    })
+                    .to_string(),
                 )))
             }
             VdfsOp::Write { content } => {
@@ -112,17 +137,21 @@ impl AgentPlugin {
                     .filter(|t| !t.is_empty())
                     .ok_or_else(|| VdfsError::invalid("名称不能为空".to_string()))?
                     .to_string();
-                // 系统提示词：留空 = 清空（写空串）。它是「这个智能体的人设」，
-                // 与名称同一张表单，一次保存两件事。
-                let system_prompt = value
-                    .get("system_prompt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let forwarded = VdfsContent::text(
-                    serde_json::json!({ "title": title, "system_prompt": system_prompt })
-                        .to_string(),
-                );
+                // 名称是必填格：缺席即拒收（前端 `required` 的字段规则由 provider 在写口守住）。
+                let mut forwarded = serde_json::Map::new();
+                forwarded.insert("title".to_string(), Value::String(title));
+                // 系统提示词与覆盖开关：**键缺席 = 不动那一格**（见方法文档）。
+                // 关覆盖时前端不提交 `system_prompt`，这里就不会把它抹成空串。
+                if let Some(prompt) = value.get("system_prompt").and_then(Value::as_str) {
+                    forwarded.insert(
+                        "system_prompt".to_string(),
+                        Value::String(prompt.to_string()),
+                    );
+                }
+                if let Some(flag) = value.get("system_prompt_override").and_then(Value::as_bool) {
+                    forwarded.insert("system_prompt_override".to_string(), Value::Bool(flag));
+                }
+                let forwarded = VdfsContent::text(Value::Object(forwarded).to_string());
                 self.agent_upsert(ctx, id, &forwarded).await
             }
             VdfsOp::Delete => Err(VdfsError::Forbidden("基本信息不可删除".to_string())),
