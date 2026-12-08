@@ -1208,17 +1208,9 @@ impl Plugin for ModelPlugin {
                 symbio_plugin_api::port::register_ports(&ctx, assist.as_ref()).await;
             }
 
-            // 人格在**注册期**就已选定（上面按 `MODEL_ADR` 解析出生效配置），
-            // 因此这里只注册一个条目。历史上曾同时注册 `provider_id` 与 `"default"`
-            // 两个键——值完全相同，而消费侧早已不再按 key 挑选，属于纯粹冗余
-            // （见 `capability/prompt.rs` 的模块文档）。
-            if let Some(sp) = active.as_ref().and_then(|p| p.system_prompt.as_ref()) {
-                tool_visitor
-                    // 段名是覆盖键，**不得与挂载名同键**（4d 后同一张表：跨族同名会顶掉
-                    // 本插件的挂载行 `model`）。
-                    .put(CapabilityRow::prompt("model-persona", sp.clone()))
-                    .await;
-            }
+            // 提示词段不再由本插件注册：`system_prompt` 已从 `ModelProviderConfig`
+            // 移除——系统提示词不随模型走，改由智能体配置持有（见 agent 插件的
+            // 开轮装配与 `detail.rs` 定义页）。
 
             // 债表（`debt` 族，既有能力收集机制）：模型欠哪一轮由本插件自报，
             // 宿主收集、环只读。生效者缺席不影响申报——缺席在调用点响亮失败。

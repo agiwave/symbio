@@ -13,7 +13,7 @@ import './_selfrun.mjs';
 // ① 分类请求：system 是分流器提示词、无工具面、末条 user 是本轮原话、
 //    消息带对话线投影（第二轮的分类请求看得见第一轮历史）；
 // ② 措辞请求：system 带生成指令段且**指令段排在注册段之后**（`wording.rs`
-//    的顺序纪律：指令放后面才压得住人格段的措辞习惯）、无工具面；
+//    的顺序纪律：指令放后面才压得住注册段的措辞习惯）、无工具面；
 // ③ 主线轮次：恒带工具面（与辅助请求可判别——这是上面两条判据的识别基础）。
 //
 // ## 请求怎么认
@@ -21,6 +21,8 @@ import './_selfrun.mjs';
 // 按**结构特征**认，不按顺序认：分类 = system 含分流器标记；措辞 = system 含
 // 指令标记；主线 = 带工具面。顺序会随对话面调优变，结构特征不会——认错了
 // 对象，后面全判错。
+import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   agentAdr, modelAdr, MockLlm,
   makeHomedir,
@@ -43,9 +45,30 @@ import {
   envelopeOf,
 } from '../llm-contract.mjs';
 
-const PERSONA = '你是测试人格小Q，回答务必温和。';
+/** 系统提示词正文：措辞请求里那条注册段的填充物（与 t92 同源）。 */
+const SYSTEM_PROMPT = '你是测试人格小Q，回答务必温和。';
 const U_WORK = '帮我把 README 读一下';
 const U_DIRECT = '我们刚才聊了什么';
+
+/** 写一个智能体定义，带上系统提示词（`metadata.system_prompt`）。 */
+function writeAgentWithPrompt(homedir, id, systemPrompt) {
+  const dir = join(homedir, 'agent', id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'agent.json'),
+    JSON.stringify(
+      {
+        id,
+        messages: [],
+        created_at: 0,
+        updated_at: 0,
+        metadata: { title: id, description: `${id} 的测试定义`, enabled: true, auto_reply: true, system_prompt: systemPrompt },
+      },
+      null,
+      2,
+    ),
+  );
+}
 
 /** 分类请求的识别标记（classify `decide.rs::SYSTEM_PROMPT` 首句） */
 const CLASSIFY_MARK = '你是一个意图分流器';
@@ -66,7 +89,10 @@ export default defineCase(
     ]).start();
 
     const hd = makeHomedir({
-      providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port, { system_prompt: PERSONA }) }],
+      // provider 不带系统提示词（模型配置已不再持有该字段）：措辞请求里那条注册段
+      // 来自**智能体定义**里的系统提示词，与 t92 同源。本用例验的是**请求形状**，
+      // 人格只是那条注册段的填充物，由谁提供不影响形状判据。
+      providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       // 对话面**显式全开**：本用例验的就是它们，不能依赖默认值（默认值翻转
       // 不该悄悄改变本用例验的是什么）。
       pluginConfigs: {
@@ -75,6 +101,7 @@ export default defineCase(
         agent: { progress_enabled: true },
       },
     });
+    writeAgentWithPrompt(hd.homedir, 'e2e-t61', SYSTEM_PROMPT);
 
     try {
       const r = await runCli({
@@ -113,12 +140,12 @@ export default defineCase(
       assertComposeRequestShape(compose[0], { utterance: U_DIRECT }, 'T61③ 措辞请求');
       assertToolChoiceSync(compose[0], 'T61③ 措辞请求');
       const csys = systemTextOf(compose[0]);
-      const personaAt = csys.indexOf(PERSONA);
+      const promptAt = csys.indexOf(SYSTEM_PROMPT);
       const instrAt = csys.indexOf(COMPOSE_MARK);
-      assert(personaAt >= 0, `措辞请求的 system 应带注册段（人格「${PERSONA}」）`);
+      assert(promptAt >= 0, `措辞请求的 system 应带注册段（系统提示词「${SYSTEM_PROMPT}」）`);
       assert(
-        personaAt < instrAt,
-        '指令段必须排在注册段之后（置前被人格段盖住 = 「这一句该怎么写」输给「我是谁」）',
+        promptAt < instrAt,
+        '指令段必须排在注册段之后（置前被注册段盖住 = 「这一句该怎么写」输给「我是谁」）',
       );
       // 措辞请求的消息 = 对话线投影（末条是本轮原话，前面是历史）
       const composeUsers = (compose[0].body.messages ?? []).filter((m) => m.role === 'user');

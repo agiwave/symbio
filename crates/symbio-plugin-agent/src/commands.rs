@@ -163,13 +163,14 @@ impl AgentPlugin {
             }));
         }
 
-        // 覆盖：只接受 metadata / title 两类字段（其余字段无写入语义，明确拒绝，
-        // 不静默丢弃使用方的意图）
+        // 覆盖：只接受 metadata / title / system_prompt 三类字段（其余字段无写入
+        // 语义，明确拒绝，不静默丢弃使用方的意图）
         let has_title = obj.contains_key("title");
         let has_meta = obj.contains_key("metadata");
-        if !has_title && !has_meta {
+        let has_prompt = obj.contains_key("system_prompt");
+        if !has_title && !has_meta && !has_prompt {
             return Err(VdfsError::invalid(
-                "会话写入支持 metadata / title 字段；消息请走聊天协议",
+                "会话写入支持 metadata / title / system_prompt 字段；消息请走聊天协议",
             ));
         }
         let id = named.ok_or_else(|| {

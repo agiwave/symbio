@@ -73,7 +73,6 @@ export const IDENTITIES = [
   'subagent',
   'gateway',
   'heartbeat',
-  'persona',
   'forecast',
   'setting',
   'conation',

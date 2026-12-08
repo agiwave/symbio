@@ -528,8 +528,42 @@ impl AgentPlugin {
             //
             // 能力视图只在本轮**装配**（系统提示词 / 工具表 / 分类开关）里读；收尾面
             // 只投影终答，不再补写它——`agent.answer` 行在驱动内落格。
-            let system_prompt = symbio_plugin_api::capability_prompts(&*manager)
-                .await
+            //
+            // 系统提示词**不随模型走**：它住在智能体配置里（`metadata.system_prompt`，
+            // 由定义页 `<id>/definition` 改）。开轮时把它作为一段注册进能力表，
+            // 与人格 / 记忆等段一起拼进系统提示词。留空 = 不注册（不占上下文）。
+            let mut prompt_segments: Vec<(String, String)> = Vec::new();
+            let agent_prompt = self.agent_of(agent_id).await.ok().and_then(|agent| {
+                agent
+                    .metadata
+                    .get("system_prompt")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+            if let Some(prompt) = agent_prompt {
+                prompt_segments.push((
+                    "agent-persona".to_string(),
+                    format!("【系统提示词】{prompt}"),
+                ));
+            }
+            // 系统内部资源树（`resource_tree_enabled`）：开轮时把根下两层资源摊进
+            // 提示词，智能体据此用 vdfs_* 寻址。**排在能力段之前**——资源树是
+            // 「我是谁、我有什么」，能力段是「我能干什么」，后者压前者的措辞习惯。
+            // 取不到根 / 列不出 ⇒ 空串 ⇒ 不注入（降级，见 `resource_tree` 模块文档）。
+            if self.config.read().await.resource_tree_enabled {
+                let tree = super::resource_tree::list_resource_tree(&manager, ctx).await;
+                let rendered = super::resource_tree::render_resource_tree(
+                    &super::resource_tree::root_addr(),
+                    &tree,
+                );
+                if !rendered.trim().is_empty() {
+                    prompt_segments.push(("agent-resource-tree".to_string(), rendered));
+                }
+            }
+            prompt_segments.extend(symbio_plugin_api::capability_prompts(&*manager).await);
+            let system_prompt = prompt_segments
                 .into_iter()
                 .map(|(_, prompt)| prompt)
                 .filter(|prompt| !prompt.trim().is_empty())

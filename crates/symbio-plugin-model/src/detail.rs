@@ -557,17 +557,6 @@ pub fn model_detail_definition() -> DetailDefinition {
                             "form",
                         )
                     },
-                    DetailField {
-                        rows: Some(3),
-                        full_width: true,
-                        placeholder: Some("可选：默认 system prompt".into()),
-                        ..field(
-                            "system_prompt",
-                            "系统提示词",
-                            "应用于此 Provider 的全局系统提示词",
-                            "textarea",
-                        )
-                    },
                 ],
             },
         ],

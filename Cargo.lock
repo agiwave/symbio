@@ -4405,7 +4405,6 @@ dependencies = [
  "symbio-plugin-mcp",
  "symbio-plugin-memory",
  "symbio-plugin-model",
- "symbio-plugin-persona",
  "symbio-plugin-plugin_manager",
  "symbio-plugin-profile",
  "symbio-plugin-reputation",
@@ -4814,19 +4813,6 @@ dependencies = [
  "url",
  "uuid",
  "zip",
-]
-
-[[package]]
-name = "symbio-plugin-persona"
-version = "0.1.14"
-dependencies = [
- "async-trait",
- "serde",
- "serde_json",
- "symbio-plugin-api",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]

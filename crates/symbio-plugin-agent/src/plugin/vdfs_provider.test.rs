@@ -2477,8 +2477,8 @@ async fn sub_agent_nodes_are_readonly() {
 
 // ==================== 会话自身的定义页 / 状态页 ====================
 
-/// 定义页是普通 `form` 叶子：字段由 schema 声明，读回当前名称，写回就是改名。
-/// 前端只走通用表单机制，不认识这条业务路径。
+/// 定义页是普通 `form` 叶子：字段由 schema 声明，读回当前名称与系统提示词，
+/// 写回就是改名 / 改提示词。前端只走通用表单机制，不认识这条业务路径。
 #[tokio::test]
 async fn agent_definition_is_a_generic_form_that_renames() {
     let (_dir, p) = fixture();
@@ -2492,6 +2492,8 @@ async fn agent_definition_is_a_generic_form_that_renames() {
     assert_eq!(node.ext.as_deref(), Some("form"));
     let schema = node.schema.unwrap();
     assert_eq!(schema["sections"][0]["fields"][0]["key"], "title");
+    // 系统提示词也在同一张表单里（不随模型走，住智能体配置）
+    assert_eq!(schema["sections"][0]["fields"][1]["key"], "system_prompt");
     // 保存动作也必须由节点自述：通用表单没有内置按钮，缺了它就只能改不能落盘。
     assert_eq!(schema["actions"][0]["id"], "save");
 
@@ -2502,8 +2504,11 @@ async fn agent_definition_is_a_generic_form_that_renames() {
         .unwrap();
     let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
     assert_eq!(values["title"], "s1-title");
+    assert_eq!(values["system_prompt"], "", "未配置时系统提示词读回空串");
 
-    let content = VdfsContent::text(serde_json::json!({ "title": "新名字" }).to_string());
+    let content = VdfsContent::text(
+        serde_json::json!({ "title": "新名字", "system_prompt": "你是助手小Q。" }).to_string(),
+    );
     vdfs_dispatch(&p, &vctx(), "s1/definition", Req::Write { content })
         .await
         .unwrap();
@@ -2515,9 +2520,17 @@ async fn agent_definition_is_a_generic_form_that_renames() {
         .unwrap();
     let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
     assert_eq!(values["title"], "新名字", "改名必须落到会话自己的标题");
+    assert_eq!(
+        values["system_prompt"], "你是助手小Q。",
+        "提示词必须落到会话自己的 metadata"
+    );
 
     let agent = p.agent_of("s1").await.unwrap();
     assert_eq!(crate::types::AgentSummary::of(&agent).title, "新名字");
+    assert_eq!(
+        agent.metadata.get("system_prompt").and_then(Value::as_str),
+        Some("你是助手小Q。")
+    );
 
     // 空名字不落盘：`required` 的字段规则由 provider 在写口守住。
     let bad = VdfsContent::text(serde_json::json!({ "title": "  " }).to_string());

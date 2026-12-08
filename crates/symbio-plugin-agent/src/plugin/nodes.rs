@@ -483,8 +483,9 @@ pub(crate) const TITLE_STATUS: &str = "状态";
 
 /// 定义页节点：表单渲染器 + 后端声明的字段（`schema`）。
 ///
-/// 只有 `title` 一个字段——名称就是这个会话的身份展示；其余选项仍走输入区
-/// 的选项栏（它们本来就是运行配置，不是身份）。
+/// 两个字段：`title`（名称，会话的身份展示）与 `system_prompt`（系统提示词，
+/// 这个智能体的人设与任务指令）。系统提示词**不随模型走**——它住在智能体配置里，
+/// 开轮时装配进系统提示词。其余运行选项仍走输入区的选项栏。
 pub(crate) fn definition_node() -> VdfsNode {
     let schema = serde_json::json!({
         "binding": "form",
@@ -492,13 +493,23 @@ pub(crate) fn definition_node() -> VdfsNode {
         "sections": [{
             "title": null,
             "collapsed": false,
-            "fields": [{
-                "key": "title",
-                "label": "名称",
-                "description": "这个智能体在列表与会话头显示的名字",
-                "required": true,
-                "widget": "text"
-            }]
+            "fields": [
+                {
+                    "key": "title",
+                    "label": "名称",
+                    "description": "这个智能体在列表与会话头显示的名字",
+                    "required": true,
+                    "widget": "text"
+                },
+                {
+                    "key": "system_prompt",
+                    "label": "系统提示词",
+                    "description": "这个智能体的人设与任务指令；开轮时装配进系统提示词，留空 = 不注入",
+                    "widget": "textarea",
+                    "rows": 6,
+                    "full_width": true
+                }
+            ]
         }],
         "actions": [{
             "id": "save",

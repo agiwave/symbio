@@ -112,7 +112,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | 插件 | 配置地址 | 主要键 |
 |---|---|---|
 | `home` | `<根>/PLUGIN.yml` | `work.workdir` / `work.recent_workspaces` |
-| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
+| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `resource_tree_enabled`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
 | `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（智能体作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `setting` | `<根>/setting/PLUGIN.yml` | `agents_file_name`（两级指令文件名，默认 `AGENTS.md`；工作区级存在即覆盖智能体级） / `display_name` / `description` / `reply_language` / `verbosity`（字段全表见 `setting/config.rs::SettingConfig`） |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
@@ -179,8 +179,27 @@ default_provider_id: openai_main
 | `rate_limit_ms` | Int | ❌ | 两次模型请求的最小间隔（毫秒）；不足则等待到可发送时刻再调用，0 = 不限制 |
 | `enabled` | Bool | ❌ | 是否可被选为活动 Provider（缺省 `true`） |
 
-其余字段（`system_prompt` / `max_context_tokens` / `reserved_tokens` / `timeout_secs` /
+其余字段（`max_context_tokens` / `reserved_tokens` / `timeout_secs` /
 `store` / `reasoning`）全表见 `model/model_providers.rs::ModelProviderConfig`。
+系统提示词**不在模型配置里**——它由智能体配置持有（见 agent 插件）。
+
+### Agent 插件（智能体）
+
+智能体的配置分两处，**不在同一个文件**：
+
+| 位置 | 装什么 | 谁改 |
+|------|--------|------|
+| `<根>/agent/PLUGIN.yml` | 会话基底的旋钮（消息数 / 上下文 / 汇报 / 建树 / 资源树可见） | 前端设置页 |
+| `<根>/agent/<id>/agent.json` 的 `metadata` | **每个智能体自己**的 `title` 与 `system_prompt` | 定义页 `<根>/agent/<id>/definition` |
+
+系统提示词是**智能体自己的**：一个智能体一段，开轮时作为一段注册进系统提示词
+（`agent/config.rs::AgentConfig` 里**没有**这个键——它不属于会话基底，属于个体）。
+`metadata.system_prompt` 留空 = 不注入（不是注入空串）。
+
+`resource_tree_enabled`（缺省 `false`）控制开轮时是否把 `vap://` 下挂的**系统资源树**
+（两层：根下各目录 + 各目录里的条目）合并进系统提示词，智能体据此用
+`vdfs_list` / `vdfs_read` / `vdfs_write` 寻址系统资源，不必依赖专门的工具。
+取不到根 / 列不出 ⇒ 不注入（降级，开轮不因一段可选提示词而失败）。
 
 ### MCP 插件
 

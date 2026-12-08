@@ -33,7 +33,7 @@ pub struct ConationPlugin {
 impl ConationPlugin {
     /// 工厂方法（满足 `submit_object_creator!` 协议）。
     ///
-    /// 与 persona / classify 同款：从**自己的目录**读自己的配置，读不到用出厂值。
+    /// 与会话 / 对话面各插件同款：从**自己的目录**读自己的配置，读不到用出厂值。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_CONATION);
         let config: ConationConfig = match dir.load::<ConationConfig>() {

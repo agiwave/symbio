@@ -174,7 +174,6 @@ pub struct ModelProviderConfig {
     pub temperature: f64,
     #[serde(default, deserialize_with = "de_opt_u32")]
     pub max_tokens: Option<u32>,
-    pub system_prompt: Option<String>,
     #[serde(default = "default_max_context_tokens")]
     pub max_context_tokens: u32,
     #[serde(default = "default_reserved_tokens")]
@@ -235,7 +234,6 @@ impl Default for ModelProviderConfig {
             model: String::new(),
             temperature: default_temperature(),
             max_tokens: None,
-            system_prompt: None,
             max_context_tokens: default_max_context_tokens(),
             reserved_tokens: default_reserved_tokens(),
             timeout_secs: default_timeout_secs(),

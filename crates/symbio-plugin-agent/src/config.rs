@@ -216,10 +216,33 @@ pub struct AgentConfig {
     /// 改造在 149-ii 接线。
     #[serde(default = "default_presentation_tree")]
     pub presentation_tree: String,
+    /// 系统资源树是否对智能体可见（**出厂默认：`false`**）。
+    ///
+    /// ## 它控制什么
+    ///
+    /// 开轮装配系统提示词时，是否把 `vap://` 下挂的系统资源树（两层：根下各目录
+    /// 以及各目录里的条目）作为一段合并进去。智能体据此用 `vdfs_list` / `vdfs_read`
+    /// 甚至 `vdfs_write` 读取和修改系统资源，而不必依赖某个专门的工具。
+    ///
+    /// - `true`：系统提示词里多一段「系统内部资源树」；
+    /// - `false`：**不注入**，与引入本开关之前逐字一致。
+    ///
+    /// ## 为什么出厂关
+    ///
+    /// 资源树把「系统里有什么」摊进每一轮的上下文，是**认知负担**也是**写入口**：
+    /// 默认关掉，需要时再开。打开后智能体获得对系统资源的寻址能力，这是有意为之
+    /// 的能力，不是缺省行为。
+    #[serde(default = "default_resource_tree_enabled")]
+    pub resource_tree_enabled: bool,
 }
 
 pub fn default_presentation_tree() -> String {
     PresentationTree::Grouped.as_str().to_string()
+}
+
+/// 系统资源树可见性出厂默认：**关闭**。见 [`AgentConfig::resource_tree_enabled`]。
+pub fn default_resource_tree_enabled() -> bool {
+    false
 }
 
 pub fn default_max_messages() -> usize {
@@ -303,6 +326,7 @@ impl Default for AgentConfig {
             progress_lease_ms: default_progress_lease_ms(),
             progress_max_attempts: default_progress_max_attempts(),
             presentation_tree: default_presentation_tree(),
+            resource_tree_enabled: default_resource_tree_enabled(),
         }
     }
 }

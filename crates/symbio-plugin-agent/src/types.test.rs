@@ -189,6 +189,25 @@ fn merge_metadata_empty_object_is_a_noop() {
     assert_eq!(s.metadata, json!({ "workdir": "/a", "title": "旧" }));
 }
 
+#[test]
+fn merge_metadata_writes_system_prompt_verbatim() {
+    let mut s = Agent::new("s1");
+    s.metadata = json!({ "title": "旧名字" });
+
+    // 系统提示词与名称同一张表单：字符串 ⇒ 忠实写入 `metadata.system_prompt`
+    s.merge_metadata_object(&json!({ "system_prompt": "你是助手小Q。" }));
+    assert_eq!(s.metadata["system_prompt"], json!("你是助手小Q。"));
+
+    // 空串 = 显式清空（与 title 同一条纪律：本方法不做空串判定）
+    s.merge_metadata_object(&json!({ "system_prompt": "" }));
+    assert_eq!(s.metadata["system_prompt"], json!(""));
+
+    // 非字符串（如 null）不写 —— 类型不对就不该污染 metadata
+    let mut s2 = Agent::new("s2");
+    s2.merge_metadata_object(&json!({ "system_prompt": null }));
+    assert!(s2.metadata.get("system_prompt").is_none());
+}
+
 /// 写方（模型执行体）把 `context` 交在终答载荷上后，重建出来的 Turn 骨架能让
 /// 读侧读到水位——这是「链在」的那一节；读方本身只是投影。
 #[test]

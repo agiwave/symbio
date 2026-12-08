@@ -817,6 +817,20 @@ fn config_definition() -> DetailDefinition {
                     ),
                 ],
             },
+            DetailSection {
+                title: Some("系统资源".into()),
+                collapsed: true,
+                fields: vec![DetailField::toggle(
+                    "resource_tree_enabled",
+                    "系统资源树可见",
+                    // 方案根名不写字面量：这里是**用户读的说明文案**，指向的是
+                    // 「地址空间根」这个概念，不是某个具体前缀。根名由平台协议常量给
+                    // （`VAP_SCHEME` / `declared_addr_root()`），改挂载名不必改这句文案。
+                    "开轮时把地址空间根下挂的系统资源树（两层：各目录 + 目录里的条目）合并进系统提示词，\
+                     智能体据此用 vdfs_list / vdfs_read / vdfs_write 读取和修改系统资源；关闭后不注入",
+                    d.resource_tree_enabled,
+                )],
+            },
         ],
         ..DetailDefinition::form("会话", vec![])
     }
@@ -848,6 +862,7 @@ fn unbounded_number(key: &str, label: &str, description: &str, default: Value) -
 
 pub(crate) mod actions;
 mod nodes;
+mod resource_tree;
 mod round;
 mod vdfs_catalog;
 mod vdfs_inbox;
