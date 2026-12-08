@@ -29,7 +29,7 @@ impl: done
 
 1. **两个真实页面**：`packages/ui/src/views/MainLayout.vue`（全局壳：路由出口 + Toast + 引导浮层）
  与 `packages/ui/src/views/AdrView.vue`（唯一的资源地址页，宿主是唯一的三栏控件
- `packages/ui/src/components/adr/AdrWorkbench.vue`）。其余路径全部是资源地址页，没有直达路由。
+ `packages/ui/src/components/adr/AdrWorkbench.vue`）。其余路径全部由 `AdrView` 承接为资源地址页（打包入口 `index.html` 由守卫静默回首页），没有直达路由。
 2. **用户看到的一切都是节点**：列表项、详情、消息、压缩记录在后端都是节点
  （`AdrNode` / `ChatNode`），前端按节点的 `ext` / `type`（wire `NodeKind` 五值）
  **分派渲染器**（`packages/ui/src/registry/adrRenderers.ts` / `packages/ui/src/registry/messageRenderers.ts`）。
@@ -43,9 +43,9 @@ impl: done
 
 | 位置 | 是什么 | 用户动作 | 结果 |
 |---|---|---|---|
-| 首页（`/`，绑 `<根>`） | 资源根：左侧图标栏 = 挂载点（类别） | 点类别 | 中栏换成该类内容（**不换页面**） |
+| 首页（`/`，绑 `<根>`） | 资源根：左侧图标栏 = 挂载点（类别） | 点类别 | **push 该类别地址页**（`/<挂载名>`），左栏换成类别清单 |
 | 地址页（`/<dir…>`） | 钻入某一层后的页面（如智能体内部） | 点中栏目录 / 详情里的「进入下一级」 | **push 新地址页**，由同一个 `AdrView` 承接 |
-| 左上角（非首页） | 返回键 | 点 | 回 **push 来源页**（浏览器历史 back）；深链直开无来源时回首页 |
+| 左上角（深地址且有来源） | 返回键 | 点 | 回 **push 来源页**（浏览器历史 back）；深链直开无来源时回首页 |
 | 左下角（全页面） | 数据位置入口（本机 / 远端） | 点 → 切换目标 | 重挂三栏控件、重拉智能体清单、回首页 |
 
 - 页面**不出现面包屑**、**不出现「新建目录」按钮**——路径即导航，新建 = 新建一种资源类型。

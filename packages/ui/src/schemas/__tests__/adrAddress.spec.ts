@@ -28,7 +28,7 @@ import {
 } from '../adrAddress'
 import { setAdrRoot, resetAdrRoot } from '../adrRoot'
 
-// 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
+// 合成根：与根名无关（见 schemas/__tests__/adr.spec.ts 的说明）
 const ROOT = '@vfs'
 setAdrRoot(ROOT)
 

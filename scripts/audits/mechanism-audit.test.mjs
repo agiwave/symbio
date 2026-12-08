@@ -231,7 +231,7 @@ test('M-007 不误报：数值型 VDFS_* 常量（如分页大小）不是地址
 test('M-007 不误报：浏览器路由常量（值以 / 开头）不是 vdfs 地址知识', () => {
   const r = audit({
     ...CLEAN,
-    'schemas/Browser.ts': `export const VDFS_HOME_PATH = '/vdfs'
+    'schemas/Browser.ts': `export const ADR_HOME_PATH = '/'
 `,
   })
   assert.equal(r.status, 0, r.stdout)

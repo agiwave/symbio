@@ -22,7 +22,7 @@ import { callPlugin } from '@/services/plugin'
 import { VDFS_ACT_UNWATCH, VDFS_ACT_WATCH, type AdrChange } from '@/schemas/adr'
 import { setAdrRoot } from '@/schemas/adrRoot'
 
-// 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
+// 合成根：与根名无关（见 schemas/__tests__/adr.spec.ts 的说明）
 setAdrRoot('@vfs')
 import { publishAdrChangedLocal, subscribeAdrChanged, adrChangeInScope } from '../eventBus'
 

@@ -60,7 +60,7 @@ export function adrBrowserPathOf(addr: string): string {
   if (!root || !isUnderAdrRoot(a)) return ADR_HOME_PATH
   const rel = adrRootRel(a) ?? ''
   if (!rel) return ADR_HOME_PATH
-  // 首页是 `/`：拼相对路径时不能得到 `/<rel>`。
+  // 首页是 `/`：拼相对路径时不能得到 `//<rel>` 这样的双斜杠。
   const base = ADR_HOME_PATH.endsWith('/') ? ADR_HOME_PATH.slice(0, -1) : ADR_HOME_PATH
   return `${base}/${rel}`
 }

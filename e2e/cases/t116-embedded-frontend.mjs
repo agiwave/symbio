@@ -76,7 +76,7 @@ export default defineCase(
       assert(jsText.length > 1000, '内嵌 JS 资源不应为空壳');
       // 群聊不是独立路由：它是三栏工作台里的一个工作区（`ext = room`）。这里验的是
       // 「包里有真实应用代码」——路由表在，群聊工作区也在（不是只验证 SPA 空壳）。
-      assert(jsText.includes(':dir'), '内嵌包应包含 VDFS 工作台路由，不能只验证 SPA 空壳');
+      assert(jsText.includes(':dir(.*)*'), '内嵌包应包含地址页路由 `:dir(.*)*`，不能只验证 SPA 空壳');
       assert(jsText.includes('还没有消息，先打个招呼吧'), '内嵌包应包含群聊工作区（它是工作台页面，不是独立路由）');
 
       // SPA 回退：前端路由未命中时仍返回 index，而不是 JSON 404

@@ -42,7 +42,7 @@ import { setAdrRoot } from '@/schemas/adrRoot'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '../readback'
 
-// 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
+// 合成根：与根名无关（见 schemas/__tests__/adr.spec.ts 的说明）
 setAdrRoot('@vfs')
 
 function node(over: Partial<AdrNode> & { name: string }): AdrNode {

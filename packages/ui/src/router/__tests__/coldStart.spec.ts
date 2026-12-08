@@ -10,8 +10,9 @@
  * 2. 挂载点解析失败 ⇒ 降级 `/`（**不阻断启动**）；
  * 3. **不还原旧的位置记忆**——「回上次地址」整条已下线（见下）。
  *
- * 另一条同样静默的约定：守卫只在**首页**介入（深链 `/...` 原样放行），
- * 且用 `replace` 落点（否则返回键会在 `/` 上死循环）。
+ * 另一条同样静默的约定：守卫只在**首次导航且落点为首页**时介入（深链 `/...`
+ * 原样放行），且用 `replace` 落点（否则返回键会在 `/` 上死循环）；启动完成后
+ * `/` 是真正的首页，用户回首页必须停在根，不能再触发一次落点。
  *
  * ## 「回上次地址」已下线（2026-09-28）
  *
@@ -23,8 +24,7 @@
  *    ——那正是上次停留的地方，还原成功了，只是用户要的不是这个。
  *
  * 判「该不该回上次」需要一个稳定的**中性位置**概念，而 VAP 地址是分形的
- * （子空间与根空间挂载名完全同名，实测 `/agent/<id>` 与 `/agent/<id>` 结构相同），
- * 纯地址形状分不出两者。
+ * （子空间与根空间的挂载名完全同名），纯地址形状分不出两者。
  *
  * ⚠️ 因此下面**必须**有一条用例断言「盘上残留旧记忆也不还原」：老用户升级后
  * localStorage 里仍有 `symbio.nav`，那是本文件唯一能证明功能真关掉了的地方。
@@ -155,31 +155,42 @@ describe('冷启动落点', () => {
     expect(hoisted.ensureAgentMountDir).not.toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
-  it('落点用 replace ⇒ `/` 不进历史（避免返回键回到 `/` 再被重定向）', async () => {
+  /**
+   * 冷启动只在**首次导航**发生。启动完成后 `/` 是真正的首页，不是「再来一次
+   * 冷启动」的触发器——否则用户点「回首页 / 去资源根配置」永远停在智能体目录，
+   * 绑 `<根>` 的首页（以及它左栏的类别清单）成了不可达页面。
+   */
+  it('冷启动后显式回首页 ⇒ 停在 `/`，不再被落点改写', async () => {
     const router = await freshRouter()
-    await router.push('/model')
     await router.push('/')
     await router.isReady()
-
     expect(router.currentRoute.value.path).toBe('/agent')
 
-    // 断言「历史栈里没有 `/`」而不是 `router.back()` 的实际回退——happy-dom
-    // 的 history 不实现真实 back 语义（回退不触发导航），测下去只会测到环境。
-    // 判据直接取 vue-router 自己记的历史状态：`/` 若被 replace 掉就不会出现。
-    const entries = router.getRoutes()
-    expect(entries.some((r) => r.path === '/')).toBe(true)
-    const stack = (router.options.history as unknown as { state?: { back?: string | null } }).state
-    // `back` 指向上一页；它不该是 `/`（否则说明 `/` 留在了历史里）
-    expect(stack?.back ?? '').not.toBe('/')
+    await router.push('/')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/')
+    // 第二次没有重新解析落点：冷启动窗口已经关闭。
+    expect(hoisted.ensureAgentMountDir).toHaveBeenCalledTimes(1)
+  }, ROUTER_RELOAD_TIMEOUT)
+
+  it('首次从深链进入后回首页 ⇒ 也停在 `/`（深链不开启冷启动窗口）', async () => {
+    const router = await freshRouter()
+    await router.push('/model')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/model')
+
+    await router.push('/')
+    await router.isReady()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(hoisted.ensureAgentMountDir).not.toHaveBeenCalled()
   }, ROUTER_RELOAD_TIMEOUT)
 
   /**
    * 返回键显示的**前提**：冷启动落点是 `replace` 进去的，`history.state.back` 为空
    * ——没有来源页可返，左上角不该显示返回键（`shouldShowBack` 的第二条件）。
    *
-   * 上面那条只证明了 `/` 不留在历史里，却没证明 `back` 真的为空：那条先把
-   * `/model` 压进历史再 push `/`，`back` 会指向 `/model`，测不出
-   * **真正冷启动**（栈里只有初始项）时的值。这里显式清空历史再走落点，钉住现场。
+   * 用「栈里只有初始项」的真正冷启动来钉：若落点改成 push，`back` 会变成 `/`，
+   * 用户按返回键就会在 `/` 与落点之间来回，观感是「返回键无效」。
    */
   it('真正冷启动：落点用 replace 且无上一页 ⇒ history.state.back 为空', async () => {
     window.history.replaceState(null, '', '/')

@@ -66,7 +66,7 @@ import {
 } from '@/schemas/adr'
 import { setAdrRoot } from '@/schemas/adrRoot'
 
-// 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
+// 合成根：与根名无关（见 schemas/__tests__/adr.spec.ts 的说明）
 setAdrRoot('@vfs')
 import {
   deleteMessage,

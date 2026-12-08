@@ -100,13 +100,24 @@ const router = createRouter({
  * `replace: true` 是刻意的：首页不该留在历史里——否则用户按返回键会回到首页，
  * 又被守卫重定向一次，形成「返回键无效」的死循环观感。
  *
- * 只在**首页**介入，其余地址（含深链、刷新当前页）一律放行：那些是用户明确
- * 所在的位置，不该被"冷启动落点"改写。
+ * 只在**首次导航**且落点是首页时介入：其余地址（深链、刷新当前页）是用户
+ * 明确所在的位置，不该被落点改写；启动完成后 `/` 就是真正的首页，用户从
+ * 任何页面点“回首页”都应停在根，而不是再次被送去智能体目录。
  */
+let coldStartPending = true
+
 router.beforeEach(async (to) => {
-  // 打包入口不是资源地址：静默回首页，交给冷启动落点，不弹「地址不存在」。
+  // 打包入口不是资源地址：静默回首页，交给冷启动落点，不让它被当成资源路径。
   if (isPackagedEntryPath(to.path)) return { path: ADR_HOME_PATH, replace: true }
-  if (to.name !== 'home' && to.path !== ADR_HOME_PATH) return true
+  if (!coldStartPending) return true
+  // 首次导航落在深链上：那是用户明确打开的地址，放行并结束冷启动窗口，
+  // 否则之后的“回首页”会被误当成又一次冷启动。
+  if (to.name !== 'home' && to.path !== ADR_HOME_PATH) {
+    coldStartPending = false
+    return true
+  }
+  // 先关闭窗口再 await：解析期间若又发生导航，不该启动第二次冷启动。
+  coldStartPending = false
   const target = await coldStartPath()
   // 解析失败时落点就是 `/` 本身：再返回一次 `{ path: '/' }` 会自我重定向。
   if (target === to.path) return true
