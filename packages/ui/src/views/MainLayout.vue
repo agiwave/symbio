@@ -81,7 +81,7 @@ const paletteOpen = ref(false)
 const sheetOpen = ref(false)
 
 /**
- * 会话类别目录（**认出来的**，不是写死的 `/vdfs/agent`）。
+ * 会话类别目录（**认出来的**，不是写死的 `/agent`）。
  *
  * 段名由后端 provider 决定；`ensureAgentMountDir` 是「某个类别挂在哪」的唯一实现。
  * 冷启动早期留空；Cmd+N 此时在 run 里现解析并吞键，不会把组合键还给浏览器。

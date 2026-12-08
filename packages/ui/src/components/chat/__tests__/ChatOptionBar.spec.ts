@@ -436,7 +436,7 @@ describe('ChatOptionBar：空候选的去向', () => {
     const { createRouter, createMemoryHistory } = await import('vue-router')
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/vdfs', component: { template: '<div/>' } }],
+      routes: [{ path: '/', component: { template: '<div/>' } }],
     })
     await router.push('/')
     await router.isReady()
@@ -449,7 +449,7 @@ describe('ChatOptionBar：空候选的去向', () => {
     await w.find('.hint-action').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.path).toBe('/vdfs')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 })
 

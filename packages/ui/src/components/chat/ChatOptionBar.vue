@@ -191,11 +191,11 @@ const router = inject(routerKey, null)
  * 候选为空的去向：跳资源管理首页（VDFS 根）。
  *
  * 不深链到某个具体目录——字段定义里没有「候选来自哪个挂载点」这条信息，前端
- * 硬编码「模型字段 → /vdfs/model」会随后端新增资源类型而悄悄失效（而失效形态
+ * 硬编码「模型字段 → /model」会随后端新增资源类型而悄悄失效（而失效形态
  * 是"点了跳到空目录"，最难被发现）。指到根是永远成立的那一档。
  */
 function goConfigure() {
-  if (router) void router.push('/vdfs')
+  if (router) void router.push('/')
 }
 
 /**

@@ -7,9 +7,9 @@ describe('requestNewResource', () => {
     const handler = vi.fn()
     window.addEventListener(NEW_RESOURCE_EVENT, handler)
     try {
-      requestNewResource('/vdfs/agent')
+      requestNewResource('/agent')
       expect(handler).toHaveBeenCalledOnce()
-      expect((handler.mock.calls[0][0] as CustomEvent<string>).detail).toBe('/vdfs/agent')
+      expect((handler.mock.calls[0][0] as CustomEvent<string>).detail).toBe('/agent')
     } finally {
       window.removeEventListener(NEW_RESOURCE_EVENT, handler)
     }

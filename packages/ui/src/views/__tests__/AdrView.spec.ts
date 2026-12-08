@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, reactive } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
   route: {
     params: { dir: 'model' },
     query: {} as Record<string, string>,
-    fullPath: '/vdfs/model',
-    path: '/vdfs/model',
+    fullPath: '/model',
+    path: '/model',
     hash: '',
   },
   leaveGuard: vi.fn(),
@@ -18,7 +18,6 @@ const hoisted = vi.hoisted(() => ({
   replace: vi.fn(),
   back: vi.fn(),
   refreshList: vi.fn(),
-  showToast: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -46,15 +45,7 @@ vi.mock('@/stores/agents', () => ({
   useAgentsStore: () => ({ refreshList: hoisted.refreshList }),
 }))
 
-vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ showToast: hoisted.showToast }),
-}))
-
-import AdrView, {
-  UNKNOWN_ROUTE_FLAG,
-  UNKNOWN_ROUTE_MESSAGE,
-  UNKNOWN_ROUTE_QUERY,
-} from '../AdrView.vue'
+import AdrView from '../AdrView.vue'
 import { setAdrRoot } from '@/schemas/adrRoot'
 
 setAdrRoot('@vfs')
@@ -62,12 +53,12 @@ setAdrRoot('@vfs')
 let wrapper: VueWrapper | null = null
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/vdfs/model')
+  window.history.replaceState({}, '', '/model')
   hoisted.route = reactive({
     params: { dir: 'model' },
     query: {},
-    fullPath: '/vdfs/model',
-    path: '/vdfs/model',
+    fullPath: '/model',
+    path: '/model',
     hash: '',
   })
   hoisted.leaveGuard.mockReset()
@@ -78,73 +69,12 @@ beforeEach(() => {
   hoisted.replace.mockReset()
   hoisted.back.mockReset()
   hoisted.refreshList.mockReset()
-  hoisted.showToast.mockReset()
   wrapper = mount(AdrView)
 })
 
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
-})
-
-describe('未知地址一次性提示', () => {
-  it('正常首页无提示，也不做标记清理', () => {
-    wrapper!.unmount()
-    Object.assign(hoisted.route, {
-      params: { dir: '' },
-      query: {},
-      fullPath: '/',
-      path: '/',
-      hash: '',
-    })
-    wrapper = mount(AdrView)
-    expect(hoisted.showToast).not.toHaveBeenCalled()
-    expect(hoisted.replace).not.toHaveBeenCalled()
-  })
-
-  it('正常深链无提示', () => {
-    wrapper!.unmount()
-    Object.assign(hoisted.route, {
-      params: { dir: 'agent/abc' },
-      query: {},
-      fullPath: '/vdfs/agent/abc',
-      path: '/vdfs/agent/abc',
-      hash: '',
-    })
-    wrapper = mount(AdrView)
-    expect(hoisted.showToast).not.toHaveBeenCalled()
-    expect(hoisted.replace).not.toHaveBeenCalled()
-  })
-
-  it('未知地址提示一次，保留其它 query/hash 并 replace 清理标记', async () => {
-    hoisted.replace.mockImplementation(
-      async (target: { path: string; query: Record<string, string>; hash?: string }) => {
-        hoisted.route.path = target.path
-        hoisted.route.query = target.query
-        if (target.hash) hoisted.route.hash = target.hash
-      },
-    )
-    hoisted.route.query = { [UNKNOWN_ROUTE_QUERY]: UNKNOWN_ROUTE_FLAG, select: 'abc' }
-    hoisted.route.hash = '#detail'
-    await wrapper!.vm.$nextTick()
-    await flushPromises()
-
-    expect(hoisted.showToast).toHaveBeenCalledTimes(1)
-    expect(hoisted.showToast).toHaveBeenCalledWith('info', UNKNOWN_ROUTE_MESSAGE)
-    expect(hoisted.replace).toHaveBeenCalledWith({
-      path: '/vdfs/model',
-      query: { select: 'abc' },
-      hash: '#detail',
-    })
-    expect(hoisted.route.query[UNKNOWN_ROUTE_QUERY]).toBeUndefined()
-
-    // 模拟清理后的 URL 刷新：重新挂载也不再提示。
-    wrapper!.unmount()
-    wrapper = mount(AdrView)
-    await flushPromises()
-    expect(hoisted.showToast).toHaveBeenCalledTimes(1)
-    expect(hoisted.replace).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('AdrView 未保存保护', () => {
@@ -161,19 +91,10 @@ describe('AdrView 未保存保护', () => {
     expect(hoisted.workbenchConfirm).toHaveBeenCalledTimes(1)
   })
 
-  it('同一 /vdfs/:dir 组件内 Back/Forward 也调用工作台确认', async () => {
+  it('同一 /:dir 组件内 Back/Forward 也调用工作台确认', async () => {
     hoisted.workbenchConfirm.mockResolvedValue(false)
 
-    await expect(hoisted.updateGuard({ path: '/vdfs/agent', query: {} })).resolves.toBe(false)
+    await expect(hoisted.updateGuard()).resolves.toBe(false)
     expect(hoisted.workbenchConfirm).toHaveBeenCalledTimes(1)
-  })
-
-  it('清理未知地址标记不打断未保存草稿', async () => {
-    hoisted.route.query = { [UNKNOWN_ROUTE_QUERY]: UNKNOWN_ROUTE_FLAG }
-    await wrapper!.vm.$nextTick()
-    hoisted.workbenchConfirm.mockResolvedValue(false)
-
-    expect(hoisted.updateGuard({ path: '/vdfs/model', query: {} })).toBe(true)
-    expect(hoisted.workbenchConfirm).not.toHaveBeenCalled()
   })
 })

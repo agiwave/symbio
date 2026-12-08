@@ -5,7 +5,7 @@
  * 组件本身只是呈现，但有一条**静默失效**的风险值得钉住：两个动作按钮的导航目标。
  *
  * - 目标地址必须是**认出来的**类别目录（`store.modelDir` / `store.agentDir`），
- *   而不是写死 `/vdfs/model` —— 段名由后端 provider 决定，写死会在段名变更时
+ *   而不是写死 `/model` —— 段名由后端 provider 决定，写死会在段名变更时
  *   静默跳到一个空目录；
  * - 类别**认不出**时必须退回资源根，绝不把用户丢到一个不存在的地址上；
  * - 只有第 3 步（发第一条消息）之后才算「引导读完」——去配模型的路上还不是。
@@ -72,7 +72,7 @@ describe('Onboarding 导航目标', () => {
     await w.find('button.ob-btn:not(.primary):not(.ghost)').trigger('click')
 
     expect(hoisted.push, '地址必须由数据认出来（写死段名会在改名时静默跳空目录）').toHaveBeenCalledWith(
-      '/vdfs/model',
+      '/model',
     )
     expect(close).toHaveBeenCalled()
     expect(dismiss, '还没走到第 3 步，不能算读完').not.toHaveBeenCalled()
@@ -88,7 +88,7 @@ describe('Onboarding 导航目标', () => {
     expect(go, '第 3 步必须有可执行入口').toBeTruthy()
     await go!.trigger('click')
 
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent')
+    expect(hoisted.push).toHaveBeenCalledWith('/agent')
     expect(dismiss).toHaveBeenCalled()
   })
 
@@ -98,7 +98,7 @@ describe('Onboarding 导航目标', () => {
 
     await w.find('button.ob-btn:not(.primary):not(.ghost)').trigger('click')
 
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs')
+    expect(hoisted.push).toHaveBeenCalledWith('/')
     expect(close).toHaveBeenCalled()
   })
 })

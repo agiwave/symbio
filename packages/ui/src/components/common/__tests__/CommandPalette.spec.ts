@@ -5,7 +5,7 @@
  * 分组与排序的判据在 `utils/__tests__/palette.spec.ts`，这里只钉组件这一层的四件事：
  * - **取的时机**：每次打开取一次（不缓存刚建好的那一项），关着时一次都不取；
  * - **键盘**：↑↓ 移动高亮并回环，Enter 前往高亮那一条并收面板；
- * - **地址口径**：推出去的是**浏览器地址**（`/vdfs/<rel>`），不是数据地址（`<根>/<rel>`）
+ * - **地址口径**：推出去的是**浏览器地址**（`/<rel>`），不是数据地址（`<根>/<rel>`）
  *   —— 直接把 `@vfs/agent/abc` 塞进 URL 会开出一个谁也不认识的空页面；
  * - **截断要说出来**：后端说没取完，界面就不能把「没有匹配」演成「不存在」。
  */
@@ -140,7 +140,7 @@ describe('呈现与导航', () => {
 
     await w.findAll('.pa-row')[1].trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/plugin_manager')
+    expect(hoisted.push).toHaveBeenCalledWith('/plugin_manager')
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 
@@ -150,7 +150,7 @@ describe('呈现与导航', () => {
     const add = w.findAll('.pa-row').find((r) => r.find('.pa-title').text() === '添加插件')!
     await add.trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/plugin_manager')
+    expect(hoisted.push).toHaveBeenCalledWith('/plugin_manager')
     expect(hoisted.requestNewResource).toHaveBeenCalledWith('@vfs/plugin_manager')
   })
 
@@ -160,13 +160,13 @@ describe('呈现与导航', () => {
       title: '群聊',
       hint: '打开群聊',
       // 落点仍是浏览器地址（工作台自己按地址读数据），面板不认识 `path` 的含义
-      path: '/vdfs/chat',
+      path: '/chat',
     }
     const w = arrange(undefined, { commands: [rooms] })
     await flushPromises()
     await w.get('.pa-row').trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/chat')
+    expect(hoisted.push).toHaveBeenCalledWith('/chat')
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 
@@ -178,7 +178,7 @@ describe('呈现与导航', () => {
     await w.find('.pa-row').trigger('click')
     await flushPromises()
     expect(hoisted.push).toHaveBeenCalledWith({
-      path: '/vdfs/plugin_manager',
+      path: '/plugin_manager',
       query: { select: 'appearance' },
     })
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
@@ -215,8 +215,8 @@ describe('呈现与导航', () => {
     await w.find('input').trigger('keydown.enter')
     await flushPromises()
 
-    expect(hoisted.push, 'URL 里必须是 /vdfs/<rel>，把 @vfs/… 拼进去会开一张空白页').toHaveBeenCalledWith(
-      '/vdfs/model',
+    expect(hoisted.push, 'URL 里必须是 /<rel>，把 @vfs/… 拼进去会开一张空白页').toHaveBeenCalledWith(
+      '/model',
     )
     expect(hoisted.requestNewResource).toHaveBeenCalledWith('@vfs/model')
     expect(w.emitted('close')).toBeTruthy()
@@ -241,7 +241,7 @@ describe('呈现与导航', () => {
     expect(w.findAll('.pa-title').map((r) => r.text())).toEqual(['abc 报表'])
     await w.find('.pa-row').trigger('click')
     await flushPromises()
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent/abc')
+    expect(hoisted.push).toHaveBeenCalledWith('/agent/abc')
     expect(hoisted.requestNewResource).not.toHaveBeenCalled()
   })
 

@@ -4,15 +4,15 @@
   本文件只做**两个地址概念之间的映射与装配**，三栏渲染与数据全部在三栏
   控件 `AdrWorkbench`（唯一实现）里：
 
-  - **数据地址 → 浏览器地址**：`/vdfs` ↔ `<根>`（首页）；
-    `/vdfs/<dir…>` ↔ `<根>/<dir…>`（push 出来的地址页，如智能体内部
+  - **数据地址 → 浏览器地址**：`/` ↔ `<根>`（首页）；
+    `/<dir…>` ↔ `<根>/<dir…>`（push 出来的地址页，如智能体内部
     `<根>/agent/<id>`）。两者是不同概念，本页只负责换算，数据加载
     由控件按绑定地址自取；
   - **首页**（绑 `<根>`）：左下角注入系统目录入口；
   - **有 push 来源的子地址页**（用户钻进的页面，地址深过一级类别）：左上角
     注入返回键——**回到 push 来源页**（浏览器历史 back），不是父目录。冷启动
-    落点（会话目录，守卫 `replace` 进去、无来源）、深链直开、以及**左栏切类别**
-    得到的一级页（`/vdfs/<挂载名>`）都不显示——那都是平级落点，不是「进入子页」。
+    落点（智能体目录，守卫 `replace` 进去、无来源）、深链直开、以及**左栏切类别**
+    得到的一级页（`/<挂载名>`）都不显示——那都是平级落点，不是「进入子页」。
 
   控件对绑定的是 `<根>` 还是 `<根>/agent/<id>` 毫无感知：左栏 = 绑定地址
   的子目录导航，点左栏项中栏切换内容，点列表项右栏出详情——首页与内部
@@ -76,69 +76,29 @@
   </AdrWorkbench>
 </template>
 
-<script lang="ts">
-/** 未知地址的一次性提示契约：路由只负责带标记，本页消费后清理。 */
-export const UNKNOWN_ROUTE_QUERY = 'routeNotFound'
-export const UNKNOWN_ROUTE_FLAG = '1'
-export const UNKNOWN_ROUTE_MESSAGE = '这个地址不存在，已带你回到可用页面'
-</script>
-
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import AdrWorkbench from '@/components/adr/AdrWorkbench.vue'
 import HomedirEntry from '@/components/common/HomedirEntry.vue'
 import { useAgentsStore } from '@/stores/agents'
-import { useToast } from '@/composables/useToast'
 import { adrAddrOf, adrBrowserPathOf, shouldShowBack } from '@/schemas/adrAddress'
 
 const route = useRoute()
 const router = useRouter()
 const workbenchRef = ref<InstanceType<typeof AdrWorkbench> | null>(null)
 const emit = defineEmits<{ (e: 'open-command-palette'): void }>()
-const { showToast } = useToast()
 
 onBeforeRouteLeave(() => workbenchRef.value?.confirmRouteLeave() ?? true)
-// `/vdfs/:dir` 的目录切换复用同一路由组件，Back/Forward 触发的是 update 而非 leave。
-onBeforeRouteUpdate((to) => {
-  // 清理未知地址标记只改 query、不换页面，不能拿它去打断工作台里的未保存草稿。
-  if (
-    route.query[UNKNOWN_ROUTE_QUERY] === UNKNOWN_ROUTE_FLAG &&
-    to.path === route.path &&
-    to.query[UNKNOWN_ROUTE_QUERY] == null
-  ) {
-    return true
-  }
-  return workbenchRef.value?.confirmRouteLeave() ?? true
-})
-
-/**
- * 未知地址提示是一次性的：先展示，再原地 replace 掉标记。正常首页、打包入口与
- * 深链都没有标记；刷新时 URL 已清理，也不会再次提示。watch 同时覆盖初次落点
- * 与同一路由组件内的兜底跳转。
- */
-watch(
-  () => route.query[UNKNOWN_ROUTE_QUERY],
-  (marker) => {
-    if (marker !== UNKNOWN_ROUTE_FLAG) return
-    showToast('info', UNKNOWN_ROUTE_MESSAGE)
-    const query = { ...route.query }
-    delete query[UNKNOWN_ROUTE_QUERY]
-    void router.replace({
-      path: route.path,
-      query,
-      ...(route.hash ? { hash: route.hash } : {}),
-    })
-  },
-  { immediate: true },
-)
+// `/:dir` 的目录切换复用同一路由组件，Back/Forward 触发的是 update 而非 leave。
+onBeforeRouteUpdate(() => workbenchRef.value?.confirmRouteLeave() ?? true)
 
 // ==================== 数据地址 ↔ 浏览器地址 ====================
 //
 // 换算规则在 `schemas/adrAddress`（唯一来源）：路由宿主不该持有第二份，
 // 且那里才测得动（本文件依赖 vue-router / store / 子组件）。
 
-/** 绑定给控件的数据地址：`/vdfs` → `<根>`；`/vdfs/<dir…>` → `<根>/<dir…>` */
+/** 绑定给控件的数据地址：`/` → `<根>`；`/<dir…>` → `<根>/<dir…>` */
 const addr = computed(() => adrAddrOf(route.params.dir as string | string[] | undefined))
 
 /**
@@ -171,12 +131,12 @@ function onOpen(target: string, select?: string) {
 /**
  * 返回键只在「真的从别处钻进子页」时显示（两个条件同时成立）。
  *
- * 冷启动落点是会话目录——地址形状上是深页，但那是守卫 `replace` 进去的，
+ * 冷启动落点是智能体目录——地址形状上是深页，但那是守卫 `replace` 进去的，
  * 没有来源页可返，并不是用户「进入子页面」；此时左上角必须空着。
  * `history.state.back` 非空才是 push 进来的证据。
  *
  * 另一个条件是**地址深过一级类别页**：左栏切类别（会话 → 模型）走的是 push，
- * 天然有来源，但那是平级切换，不是钻入；`/vdfs/<挂载名>` 一律不显示返回键。
+ * 天然有来源，但那是平级切换，不是钻入；`/<挂载名>` 一律不显示返回键。
  * 判据本体在 `schemas/adrAddress.shouldShowBack`，这里只喂路由与历史状态。
  *
  * `history.state` 不是 Vue 响应式源，靠 `route.fullPath` 的变化触发重算：
@@ -193,7 +153,7 @@ const showBack = computed(() =>
  */
 function goBack() {
   if (window.history.state?.back != null) router.back()
-  else void router.push('/vdfs')
+  else void router.push('/')
 }
 
 // ==================== 系统目录切换（左下角入口的联动） ====================
@@ -205,7 +165,7 @@ async function onHomedirReloaded() {
   // 智能体清单来自远端实例，切换后必须重拉
   void useAgentsStore().refreshList()
   // 回首页（避免停留在某个「已失效」的地址页）
-  if (route.path !== '/vdfs' && route.path !== '/') void router.push('/vdfs')
+  if (route.path !== '/') void router.push('/')
   reloadKey.value++
 }
 </script>

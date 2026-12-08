@@ -33,7 +33,7 @@ try {
 
 // 挂载前引导 VDFS 根锚点（`vdfs.root`，见 schemas/adrRoot）：路由换算
 // （schemas/adrAddress）读它，必须先于首次导航就绪——顶层 await 消除
-// 「深链接直达 /vdfs/… 时锚点未就绪」的窗口。失败不阻断启动（降级为
+// 「深链接直达 /… 时锚点未就绪」的窗口。失败不阻断启动（降级为
 // 无虚拟半，services/adr 里已记日志）。
 await ensureAdrRoot()
 

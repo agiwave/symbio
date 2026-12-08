@@ -11,7 +11,7 @@
  * - **`when` 不成立 ⇒ 不吞键**：智能体挂载点没认出来时 `Cmd+N` 必须原样还给浏览器，
  *   而不是变成一条什么都不做的死键；
  * - 新建会话的目标地址是**认出来的**（`ensureAgentMountDir`），不是写死的
- *   `/vdfs/agent`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
+ *   `/agent`——段名由后端 provider 决定，写死会在改名时静默跳空目录。
  *
  * ⚠️ 每个用例都必须 `unmount`：登记表是模块级单例，上一用例留下的绑定会
  * 在本用例里先命中（注册序即优先级），于是「第一条命中」永远属于上一个组件实例。
@@ -279,7 +279,7 @@ describe('全局键（外壳这张表）', () => {
     // 默认夹具是真实形状：树只到类别层（配置门面不自述可遍历），面板在它自己的
     // list 里。只查树会报「没有找到外观设置面板」——这正是用户报的那条。
     expect(hoisted.push).toHaveBeenCalledWith({
-      path: '/vdfs/plugin_manager',
+      path: '/plugin_manager',
       query: { select: 'appearance' },
     })
   })
@@ -292,7 +292,7 @@ describe('全局键（外壳这张表）', () => {
     await flushPromises()
 
     expect(hoisted.push).toHaveBeenCalledWith({
-      path: '/vdfs/plugin_manager',
+      path: '/plugin_manager',
       query: { select: 'appearance' },
     })
     expect(vi.mocked(listAdr)).not.toHaveBeenCalled()
@@ -300,7 +300,7 @@ describe('全局键（外壳这张表）', () => {
 
   it('命令面板只收「壳级命令」：无地址、无挂载名，目的地由执行体自己找', async () => {
     const w = await bench()
-    // 树能搜到的资源与类别，外壳一律不注入——补一张「群聊 → /vdfs/chat」的表就是
+    // 树能搜到的资源与类别，外壳一律不注入——补一张「群聊 → /chat」的表就是
     // 前端再抄一份挂载名清单。只有树里到不了的壳级设置（外表面板挂在配置门面下）
     // 才由外壳提供，且它们**不带地址**：目的地由执行体按渲染器认领。
     const commands = w.findComponent(CommandPalette).props('commands') as PaletteEntry[]
@@ -313,7 +313,7 @@ describe('全局键（外壳这张表）', () => {
     const w = await bench()
 
     await press(w, { key: 'n', ctrlKey: true })
-    expect(hoisted.push).toHaveBeenCalledWith('/vdfs/agent')
+    expect(hoisted.push).toHaveBeenCalledWith('/agent')
   })
 
   it('★ 会话挂载点认不出 ⇒ 键仍归应用（不把 Ctrl+N 还给浏览器弹新窗口），但不导航', async () => {

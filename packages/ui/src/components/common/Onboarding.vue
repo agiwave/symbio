@@ -9,7 +9,7 @@
 
   ## 为什么它不含任何类型知识
   三步的**就绪状态**全部来自数据（`stores/onboarding`），地址也全部是**认出来的**
-  （`findMountDirByNewTypeExt`，而不是写死 `/vdfs/model`）：段名由后端 provider 决定，
+  （`findMountDirByNewTypeExt`，而不是写死 `/model`）：段名由后端 provider 决定，
   写死会在段名变更时静默跳到一个空目录。文案里的「模型」是**产品词**，不是地址。
 
   数据位置一栏刻意**不给切换按钮**：切换器是左下角那个常驻入口（`HomedirEntry`），
@@ -88,7 +88,7 @@ import { useRouter } from 'vue-router'
 import BaseModal from './BaseModal.vue'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { currentLocation, formatLocation, locationError } from '@/services/systemLocation'
-import { VDFS_HOME_PATH, adrBrowserPathOf } from '@/schemas/adrAddress'
+import { ADR_HOME_PATH, adrBrowserPathOf } from '@/schemas/adrAddress'
 
 const store = useOnboardingStore()
 const router = useRouter()
@@ -107,7 +107,7 @@ const systemText = computed(() =>
  * 用户在那里能看到全部类别，而不是被引导丢到一个不存在的地址上）。
  */
 function openDir(dir: string | null) {
-  void router.push(dir ? adrBrowserPathOf(dir) : VDFS_HOME_PATH)
+  void router.push(dir ? adrBrowserPathOf(dir) : ADR_HOME_PATH)
 }
 
 /** 去配模型：关掉面板但**不记为已读**——挂上监听，配好模型后自动带回第③步 */
