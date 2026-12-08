@@ -14,7 +14,7 @@ vi.mock('@/services/plugin', () => ({ callPlugin: vi.fn(), connectPlugin: vi.fn(
 vi.mock('@/utils/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }))
 
 import { callPlugin } from '@/services/plugin'
-import { adrJoin } from '@/schemas/adr'
+import { VDFS_ACT_DELETE, adrJoin } from '@/schemas/adr'
 import { setAdrRoot } from '@/schemas/adrRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/vdfs.spec.ts 的说明）
@@ -67,6 +67,14 @@ describe('runAction（adr + action）', () => {
 
     expect(lastCall().action).toBe('test')
     expect(lastCall().body).toEqual({ payload: { verbose: true } })
+  })
+
+  it('无回执载荷的动作（vdfs.delete）成功回 Data(null) → 归一为 ok:true', async () => {
+    // 删除契约没有 Outcome；把空值读成失败会让「删除成功」也弹「执行失败」。
+    vi.mocked(callPlugin).mockResolvedValueOnce(null)
+    const r = await runAction(adrJoin(adrJoin('@vfs', 'agent'), 's1'), VDFS_ACT_DELETE)
+
+    expect(r).toEqual({ ok: true, message: '' })
   })
 })
 

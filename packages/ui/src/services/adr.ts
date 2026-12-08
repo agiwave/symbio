@@ -312,6 +312,10 @@ export async function deleteAdr(path: string, recursive = false): Promise<void> 
  * `action` 是动作标识（契约层 `ACTION_KEY` 或 provider 自持）：本层只做地址传递，
  * **不解释语义**，也不认识任何具体动作——按钮由详情定义声明、结果由 provider 回答。
  *
+ * 无回执载荷的动作（如 `vdfs.delete`）成功时后端回 `Data(null)`：传输成功就已经
+ * 是成功，缺省 `ok` 不能读成失败——空值归一为 `{ ok: true }`，调用方才有统一的
+ * `ActionOutcome` 可判。真正的失败仍由传输层 `Error` 帧抛出。
+ *
  * `ctx` 是调用上下文，与 [`writeAdr`] 同款（少数动作需要它，如会话恢复需要
  * 把 `mode` / `risk_level` 之外的运行上下文带给编排）。
  */
@@ -321,12 +325,13 @@ export async function runAction(
   payload?: unknown,
   ctx?: PluginOptions
 ): Promise<ActionOutcome> {
-  return callPlugin<ActionOutcome>(
+  const result = await callPlugin<ActionOutcome | null | undefined>(
     adrRouteOf(path),
     payload === undefined ? {} : { payload },
     ACTION_TIMEOUT_MS,
     { ...ctx, metadata: { ...(ctx?.metadata ?? {}), action } }
   )
+  return result ?? { ok: true, message: '' }
 }
 
 /**
