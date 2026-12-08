@@ -1,13 +1,6 @@
 {
   "note": "架构树（kernel / sdk / plugin-api）零生产调用基线（AD-001…004）。只许降：接线或删除后必须同批移除条目（AD-002），否则基线留出的余量会被下一次新增正好填进来。首版存量 2026-11-09（73 条）：其中 23 条标 `待裁`，是 `60cedd50` / `16ad2f4d` 删旧编排时丢掉最后调用点的判据；其余是该类型自带的公开构造/查询口（契约实现）。`evidence` 为决策号或契约文档路径（AD-003 校验可打开）。",
-  "baseline-allow": [
-    "symbols@declares|crates/symbio-platform/src/kernel/capability/mod.rs→(none) 该判据已由群聊轮次接线（plugin-agent/group/round.rs），不再是零调用符号",
-    "symbols@is_agent|crates/symbio-platform/src/kernel/chat/principal.rs→(none) 会话身份收成一个地址后该判据退役，入口已删除",
-    "symbols@with_binary|crates/symbio-platform/src/kernel/vdfs/node.rs→(none) 零调用 VDFS 节点构造器随节点 API 收口退役",
-    "symbols@with_children|crates/symbio-platform/src/kernel/vdfs/node.rs→(none) 零调用 VDFS 节点构造器随节点 API 收口退役",
-    "symbols@with_search|crates/symbio-platform/src/kernel/vdfs/node.rs→(none) 零调用 VDFS 节点构造器随节点 API 收口退役",
-    "symbols@with_size|crates/symbio-platform/src/kernel/vdfs/node.rs→(none) 零调用 VDFS 节点构造器随节点 API 收口退役"
-  ],
+  "baseline-allow": [],
   "symbols": [
     {
       "symbol": "with_risk",
