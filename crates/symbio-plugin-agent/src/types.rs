@@ -62,7 +62,6 @@ pub fn derive_agent_summary(messages: &[ChatNode]) -> Option<String> {
 ///
 /// 用户附件也算发言；内部触发、压缩快照、纯工具/推理和失败回复不算。
 /// 现代回复必须挂在同一用户节点的子树下，不能把别轮的成功回复借给失败轮；
-/// 旧布局没有 parent/type/status，只能认**相邻**的 rootless user → assistant 文本。
 pub(crate) fn has_first_exchange(messages: &[ChatNode]) -> bool {
     messages.iter().any(|user| {
         is_real_user(user)
