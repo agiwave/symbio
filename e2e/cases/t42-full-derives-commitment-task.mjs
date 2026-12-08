@@ -89,7 +89,7 @@ export default defineCase(
         once: true,
         content: '我来委托。',
         toolCalls: [
-          { id: 'call_2', name: 'agent_run', arguments: { agent_adr: agentAdr('reviewer'), prompt: PROMPT } },
+          { id: 'call_2', name: 'agent_run', arguments: { persona_id: 'reviewer', prompt: PROMPT } },
         ],
       },
       // 派生子智能体自己的那一次请求（`prompt` 就是它的最后一条 user 消息）

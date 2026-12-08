@@ -638,10 +638,21 @@ fn canonical_target(addr: &str) -> String {
 
 /// 按智能体地址定位目录：读各目录 agent.json 的 `agent_adr` 格（agent 插件写入），
 /// 归一化后取**最深前缀命中**（子树地址下钻同语义）。返回 (目录, 目录地址)。
+///
+/// 没声明 `agent_adr` 的目录按**目录名**寻址：内置智能体（如 `assistant`）只有
+/// agent.json 而没有地址格，但清单和通讯录都按 `vap://agent/<目录名>` 列出它。
+/// 「地址即身份」要求列出来的地址真能投递——这里不认，通讯录就成了死链。
 fn find_agent_dir_by_addr(agent_root: &Path, target: &str) -> Option<(PathBuf, String)> {
     let target = symbio_platform::kernel::vdfs::vdfs_normalize_path(target);
     fn walk(dir: &Path, target: &str, best: &mut Option<(PathBuf, String)>) {
-        if let Some(addr) = agent_addr_in_file(dir) {
+        let addr = agent_addr_in_file(dir).or_else(|| {
+            let name = dir.file_name()?.to_str()?;
+            Some(symbio_plugin_api::join_addr(
+                symbio_plugin_api::declared_addr_root()?,
+                &format!("agent/{name}"),
+            ))
+        });
+        if let Some(addr) = addr {
             let normalized = symbio_platform::kernel::vdfs::vdfs_normalize_path(&addr);
             if addr_within(target, &normalized) {
                 let better = best
@@ -863,15 +874,21 @@ async fn start_subagent(
 
     let (child_dir, _) = find_agent_dir_by_addr(&agent_root, child_agent_addr)
         .ok_or_else(|| format!("子会话 {child_agent_addr} 目录不存在"))?;
-    // 归属只认子智能体自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
+    // 归属只认目标自己声明的 parent_agent_adr；物理目录布局是 agent 插件的
     // 存储实现，runtime 不据此推断家庭关系。
-    let declared_parent = agent_parent_adr_in_file(&child_dir)
-        .ok_or_else(|| format!("子会话 {child_agent_addr} 缺少父会话地址"))?;
-    if declared_parent != parent.agent_addr() {
-        return Err(format!(
-            "子会话 {child_agent_addr} 不属于父会话 {}",
-            parent.agent_addr()
-        ));
+    //
+    // **两种合法目标**（协作模型见 DE-062）：
+    // - 声明了父会话 ⇒ 必须是本 worker 的子智能体（子只归父）；
+    // - 没有父声明 ⇒ 平级智能体，谁都可以向它投递（地址即身份，知道地址就是被授权）。
+    // 本端口保证的是「目标有 worker 并收到这条消息」，不是「目标归我」——
+    // 归属判据在调用侧（`agent_run` 按 metadata 判），这里只挡住跨父注入。
+    if let Some(declared_parent) = agent_parent_adr_in_file(&child_dir) {
+        if declared_parent != parent.agent_addr() {
+            return Err(format!(
+                "子会话 {child_agent_addr} 不属于父会话 {}",
+                parent.agent_addr()
+            ));
+        }
     }
     let route = message
         .metadata

@@ -570,9 +570,21 @@ impl Plugin for AgentPlugin {
             // 群聊轮次不提供 agent_run：房间成员之间的交接必须经 chat_send，
             // 否则同一件工作会在房间和私有子智能体里各跑一份，回执与水位都看不见。
             if ctx.get(super::group::round::CHAT_ROOM_ADR).is_none() {
+                // 通讯录随工具描述走（见 `tools::roster`）：模型在看到工具的那一刻
+                // 就知道有哪些地址可用。清单读不出来就整段不出现——投递仍可用。
+                let roster = match self.get_store().await {
+                    Ok(store) => {
+                        let me = crate::identity::agent_id_of_ctx(ctx.as_ref());
+                        crate::tools::roster::render(
+                            &crate::tools::roster::entries(&store, &me).await,
+                        )
+                    }
+                    Err(_) => String::new(),
+                };
                 let agent_run = crate::tools::subagent::AgentRunCapability::new(
                     ctx.get(symbio_plugin_api::WORKDIR),
                     self.agent_id_candidates(&ctx).await,
+                    roster,
                     self.parent.clone(),
                 );
                 let agent_run_router = self.parent.clone();

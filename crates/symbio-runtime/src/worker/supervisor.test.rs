@@ -95,6 +95,45 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
     assert!(error.contains("不属于父会话"));
 }
 
+/// 平级智能体（没有 `parent_agent_adr`）可以接收投递：归属那一关放行。
+///
+/// 判据取的是**下一关**的拒绝文案——本用例故意给空 route，于是它必然停在
+/// 「只允许 vdfs.write 或 agent.* 动作」。若归属校验仍然拦平级，错误会变成
+/// 「缺少父会话地址」，这条断言就红了：用后一关的拒绝证明前一关已过。
+#[tokio::test]
+async fn subagent_accepts_a_peer_agent_without_declared_parent() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(&agents.join("peer"), "peer", None);
+    let supervisor = WorkerSupervisor::new(
+        temp.path().to_path_buf(),
+        crate::root_factory::tests::test_root_factory(),
+    )
+    .expect("supervisor");
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
+        .expect("registry")
+        .allocate(supervisor.inner.build_id.clone())
+        .expect("epoch");
+
+    let error = start_subagent(
+        &supervisor.inner,
+        &parent,
+        &agent_addr_of("peer"),
+        message(""),
+        VdfsCaller::Model,
+        &CancellationToken::new(),
+        &AtomicBool::new(false),
+    )
+    .await
+    .expect_err("empty route is still rejected");
+    assert!(
+        error.contains("只允许 vdfs.write 或 agent.* 动作"),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn shutdown_rejects_new_requests_and_subagent_starts() {
     let temp = tempfile::tempdir().expect("tempdir");
@@ -885,4 +924,22 @@ async fn dispatch_waits_for_worker_ready_before_touching_the_inbox() {
         receiver.try_recv(),
         Ok(Outgoing::Request { id: sent, .. }) if sent == id
     ));
+}
+
+/// 内置智能体（如 `assistant`）没有 `agent_adr` 格，但顶层清单按目录名列它。
+/// 通讯录给出的地址必须真能定位到目录，否则「地址即身份」成了死链。
+#[test]
+fn an_agent_directory_without_a_declared_address_is_found_by_its_name() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(temp.path().join("assistant")).expect("agent dir");
+    std::fs::write(
+        temp.path().join("assistant/agent.json"),
+        json!({ "id": "assistant", "metadata": { "title": "助手" } }).to_string(),
+    )
+    .expect("agent metadata");
+
+    let (dir, addr) = find_agent_dir_by_addr(temp.path(), &agent_addr_of("assistant"))
+        .expect("按目录名也要能找到");
+    assert_eq!(dir, temp.path().join("assistant"));
+    assert_eq!(addr, agent_addr_of("assistant"));
 }

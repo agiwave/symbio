@@ -3,7 +3,7 @@
 //! ## 归属：会话级原语，住 agent 插件
 //!
 //! 新建会话与新建会话的子智能体是同一件事的两层（子智能体的存储归档、收件箱输入面、
-//! `parent_agent_adr` 语义全在本插件），委托因此是**会话域**的能力；`agent_adr` 只是
+//! `parent_agent_adr` 语义全在本插件），委托因此是**会话域**的能力；`persona_id` 只是
 //! 一个可选参数，核心机制（子智能体的发起 / 转播 / 恢复）与 agent 的目录、装配无关
 //! ——`agent` 插件只管「有哪些智能体、怎么与它们对话」，不承担会话。工具由本插件
 //! 在 `traverse(available_tools)` 里无条件注册（见 `super::super::plugin`）。
@@ -23,7 +23,7 @@
 //!
 //! ## 执行流程（三种调用形态）
 //!
-//! 首次调用（args: `agent_adr?` / `prompt` / `working_dir?` / `child_agent_adr?`）：
+//! 首次调用（args: `persona_id?` / `prompt` / `working_dir?`；续谈改用 `child_agent_adr?`）：
 //! 1. 校验目标 agent 目录存在、`working_dir` 合法；
 //! 2. `vdfs.write <智能体地址>` 落子智能体元数据（`parent_agent_adr` → 存储归档父会话
 //!    子目录、不进用户会话列表；`mode` / `risk_level` / `model_adr` / `sandbox_adr`
@@ -94,13 +94,16 @@ use symbio_plugin_api::vdfs_write;
 /// 拼错表现为「消息进不去队列」，不会静默错乱。
 use symbio_plugin_api::vocab::{PORT_AGENT_SUBAGENT, SEG_INBOX};
 
-/// agent_run 能力：把任务委托给指定 agent 目录（子智能体）。
+/// agent_run 能力：把任务委托给一个地址（子智能体或平级智能体）。
 pub struct AgentRunCapability {
     /// 子智能体默认 workdir（构造时解析：父 ctx > 无）
     workdir: Option<String>,
     /// `agent_id` 的 enum 候选（可用智能体目录 id；构造时由插件实例经容器 VDFS
     /// 视图列 agent 挂载点得到——本能力不认识 agent 目录的存储）
     agent_ids: Vec<String>,
+    /// 通讯录（`tools::roster` 渲染好的一段）：随工具描述走，模型看到工具就知道
+    /// 能找谁。空串 = 整段不出现。
+    roster: String,
     /// 插件间路由入口（composite 容器弱引用，构造时由插件实例捕获）
     router: Option<std::sync::Weak<dyn Plugin>>,
 }
@@ -125,11 +128,19 @@ impl AgentRunCapability {
     pub fn new(
         workdir: Option<String>,
         agent_ids: Vec<String>,
+        roster: String,
         router: Option<std::sync::Weak<dyn Plugin>>,
     ) -> Arc<Self> {
+        // 出线口径统一成裸 id：agent 插件给的是完整地址，而 persona_id 这个参数面
+        // 只收 id。归一化收在构造处，enum 不会混入另一种形状的值。
+        let agent_ids = agent_ids
+            .into_iter()
+            .filter_map(|adr| crate::identity::id_of(&adr).map(str::to_string))
+            .collect();
         Arc::new(Self {
             workdir,
             agent_ids,
+            roster,
             router,
         })
     }
@@ -146,12 +157,12 @@ impl AgentRunCapability {
         ctx: &Arc<dyn PluginInvokeRequest>,
         router: Option<&std::sync::Weak<dyn Plugin>>,
     ) -> Result<Vec<SandboxFact>, String> {
-        let requested_agent = args
-            .get("agent_adr")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
+        let requested_agent = parse_persona_id(
+            args.get("persona_id")
+                .and_then(Value::as_str)
+                .filter(|value| !value.trim().is_empty()),
+        )
+        .map_err(|error| error.to_string())?;
         let child_agent_adr = args
             .get("child_agent_adr")
             .and_then(Value::as_str)
@@ -212,6 +223,27 @@ impl AgentRunCapability {
         Ok(facts)
     }
 
+    /// 工具描述：**关系规则 + 通讯录**在同一处。
+    ///
+    /// 「能找谁」与「怎么找」必须一起出现：分成两处（一个工具列名单、一个工具投递）
+    /// 时模型会先投递再发现地址不对，多一次往返就是一次失败机会。
+    fn description(&self) -> String {
+        let mut text = "向一个智能体投递任务，等它这一轮结束，把它本轮的答复作为结果返回。\n\
+             ## 两种形态（看你要的是「地址」还是「人格」）\n\
+             - 跟通讯录里的智能体对话：`child_agent_adr` 填**通讯录给出的完整地址**\
+             + `prompt` ⇒ 它延续自己的上下文作答；平级与子智能体都适用。\n\
+             - 新建私有子智能体：`persona_id` 填**裸 id**（从 enum 中选，不带地址前缀）\
+             + `prompt` ⇒ 新开一个归你所有的子会话；只有你能调用，随本会话归档，不能入群。\n\
+             地址不能填进 `persona_id`，id 也不能填进 `child_agent_adr`；填错会直接报错。\n\
+             对方正在处理一轮时直接失败，稍后再调；子智能体不能再创建子智能体。\n"
+            .to_string();
+        if !self.roster.is_empty() {
+            text.push_str("## 通讯录\n");
+            text.push_str(&self.roster);
+        }
+        text
+    }
+
     pub fn meta(&self) -> symbio_plugin_api::CapabilityMeta {
         symbio_plugin_api::CapabilityMeta {
             name: NAME.to_string(),
@@ -219,47 +251,38 @@ impl AgentRunCapability {
             // 且是跨主体立约型工具（承诺记账对象）。执行器读这两个名字判，不认工具名——
             // 作用域投影只换名字、原样透传集合（改名包装器不重判风险的同一条纪律）。
             behaviors: &[ASSIGN_WORK, DELEGATION_PROMISE],
-            description: "将任务委托给一个独立的子智能体：在其独立对话中执行任务，\
-                 完成后返回其最终答复；子智能体拥有自己的提示词与工具集。\n\n\
-                 ## 智能体选择\n\n\
-                 `agent_adr` 从 enum 中选：省略时默认使用当前对话正在使用的智能体\
-                 （当它落在 enum 里时）；\
-                 否则子智能体以无智能体的纯对话模式运行。\n\n\
-                 ## 工作目录\n\n\
-                 可选参数 `working_dir` 指定子智能体的工作目录：绝对路径、支持 `~` 展开、\
-                 禁止包含 `..`；省略时沿用当前会话的工作目录。"
-                .to_string(),
+            description: self.description(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "agent_adr": {
+                    "persona_id": {
                         "type": "string",
-                        "description": "可选。要执行的智能体完整地址（从 enum 中选）；\
-                                省略则默认使用当前会话正在使用的智能体",
+                        "description": "可选。新建子会话时沿用谁的人格：**裸 id**（从 enum 中选，\
+                                不要带地址前缀）；省略则用当前会话的人格。\
+                                要跟已存在的智能体对话请用 child_agent_adr 填完整地址",
                         "enum": self.agent_ids.clone()
                     },
                     "prompt": {
                         "type": "string",
-                        "description": "给智能体的清晰详细的提示或任务描述"
+                        "description": "交给它的任务或消息"
                     },
                     "working_dir": {
                         "type": "string",
-                        "description": "可选。子智能体的工作目录（绝对路径），省略则继承当前会话的工作目录。\
-                                支持 `~` 展开（如 `~/work/proj`），禁止包含 `..`。\
-                                示例：`/tmp/proj`、`C:\\Users\\alice\\projects\\myproj`"
+                        "description": "可选。子会话的工作目录（绝对路径，支持 `~`，禁止 `..`）；\
+                                省略则继承当前会话的工作目录"
                     },
                     "child_agent_adr": {
                         "type": "string",
-                        "description": "可选。继续之前的委托对话：传入上次工具结果末尾的 \
-                                [subagent_agent_adr]，本次 prompt 将作为该对话的下一轮，\
-                                保留全部上下文；省略则新开一个子会话。"
+                        "description": "可选。已存在的智能体完整地址（通讯录里的）：本次 prompt \
+                                作为它的下一轮，保留它的上下文；平级与子智能体都适用。\
+                                省略则新建子会话"
                     }
                 },
                 "required": ["prompt"]
             }),
             category: Some(symbio_plugin_api::CapabilityCategory::Chat),
             examples: Some(vec![
-                "agent_adr='<本会话可用的 agent 地址>', prompt='分析这个项目的架构'".to_string(),
+                "child_agent_adr='<通讯录里的地址>', prompt='这个项目的入口在哪？'".to_string(),
             ]),
             ..Default::default()
         }
@@ -323,10 +346,11 @@ impl AgentRunCapability {
     ) -> Result<Value, PluginError> {
         #[derive(serde::Deserialize, Clone)]
         struct RunRequest {
-            /// 可选：目标智能体完整地址。省略 → 默认用当前会话的主体地址；
-            /// 两者皆空 → 子智能体以无智能体的纯对话模式运行。
+            /// 可选：新建子会话时沿用谁的人格（**裸 id**，不是地址）。
+            /// 省略 → 默认用当前会话的人格；两者皆空 → 纯对话模式。
+            /// 要跟已存在的智能体说话请给 child_agent_adr。
             #[serde(default)]
-            agent_adr: Option<String>,
+            persona_id: Option<String>,
             /// 首次调用必填；恢复调用（审批后续跑）可缺省
             #[serde(default)]
             prompt: String,
@@ -366,13 +390,34 @@ impl AgentRunCapability {
                 )
             })?;
 
+        // ── 调用方的自身视图：关系判据（我是不是别人的子）+ 来源行的标题 ──
+        //
+        // 一次 stat 同时回答两个问题；失败时按「无归属、无标题」降级——关系判据
+        // 的另一半（目标那一侧）仍会在下面各自校验，不靠这一格兜底。
+        let me_id = crate::identity::id_of(&parent_agent_adr).unwrap_or_default();
+        let me_node = agent_view(&parent, &ctx, me_id).await;
+        let me_title = me_node
+            .as_ref()
+            .map(|node| node.title.clone())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| parent_agent_adr.clone());
+        let me_parent = me_node.as_ref().and_then(parent_of);
+
         // ── 解析目标智能体：显式参数 > 当前会话绑定的智能体 > None（纯对话子智能体）──
         //
         // ⚠️ **默认值必须在本作用域可解释**（与 `forward_to_sub_agent`
         // 清空 `AGENT_KEY` 是同一条规则：跨作用域不继承「选中」）。
         // 本能力读的 agent 挂载点经**本作用域容器**的 VDFS 视图。默认值先过一遍
         // 本作用域的挂载点：不在我的清单里 ⇒ 我这一层没有默认（跨作用域不继承「选中」）。
-        // **显式** `agent_adr` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
+        // **显式** `persona_id` 不受此限 —— 那是调用方的指令，仍在下面照旧校验。
+        //
+        // ## 人格用 id，投递用地址：两种值不同形
+        //
+        // `persona_id` 是**人格 id**（裸 id），`child_agent_adr` 是**会话地址**
+        // （完整 `vap://agent/...`）。同形才最容易填错：浏览器端实测，把通讯录里的
+        // `vap://agent/assistant` 抄进旧的 `agent_adr`（人格）会**静默新建**一个同人格
+        // UUID 会话，再把它的答复当成 assistant 的答复——错了却毫无痕迹。
+        // 把人格收成裸 id 后，地址填进来会当场报错并被引导到 `child_agent_adr`。
         let current_principal = crate::identity::principal_addr_in(ctx.as_ref());
         let current_agent = match current_principal.as_deref() {
             Some(adr) => match crate::identity::id_of(adr) {
@@ -381,12 +426,8 @@ impl AgentRunCapability {
             },
             None => None,
         };
-        let agent_adr: Option<String> = req
-            .agent_adr
-            .clone()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .or(current_agent);
+        let explicit_agent_adr = parse_persona_id(req.persona_id.as_deref())?;
+        let agent_adr = explicit_agent_adr.clone().or(current_agent);
         let agent_id = agent_adr
             .as_deref()
             .and_then(crate::identity::id_of)
@@ -401,19 +442,21 @@ impl AgentRunCapability {
         if let Some(aid) = &agent_id {
             if !agent_exists(&parent, &ctx, aid).await {
                 return Err(PluginError::NotFound(format!(
-                    "目标智能体 '{aid}' 不存在，无法委托任务。请检查 agent_adr 是否正确。"
+                    "目标智能体 '{aid}' 不存在，无法委托任务。请检查 persona_id 是否正确。"
                 )));
             }
         }
 
         // ── 子智能体 id + 续跑请求 + 首条消息（三者按调用形态确定）──
-        // 三种调用形态：审批恢复（agent_id + target_id）/ 续会话（仅
-        // agent_id，LLM 携带上次结果的子智能体 id 继续对话）/ 新建（都省略）。
+        // 三种调用形态：审批恢复（地址 + target_id）/ 续会话（child_agent_adr）/
+        // 新建（只给 persona_id，或什么都不给）。判据只看**投递地址给没给**：
+        // 给了地址就是跟那个会话说话，没给才是新建一个归我的私有会话。
         let requested_child_id = req
             .child_agent_adr
             .as_deref()
             .and_then(crate::identity::id_of)
-            .map(str::to_string);
+            .map(str::to_string)
+            .filter(|aid| !aid.is_empty());
         let (child_agent_id, resume_req, first_message): (
             String,
             Option<ResumeRequest>,
@@ -423,7 +466,7 @@ impl AgentRunCapability {
                 let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
                 ensure_continuation_agent(
-                    req.agent_adr.as_deref(),
+                    explicit_agent_adr.as_deref(),
                     stored.principal_adr.as_deref(),
                 )?;
                 // 恢复调用：动作只认 collectors 发布的 ctx 可信标记，不读模型参数。
@@ -441,17 +484,31 @@ impl AgentRunCapability {
                 )
             }
             (Some(aid), None) if !aid.is_empty() => {
-                // 续会话：prompt 作为该子智能体的下一轮用户消息，上下文自然延续。
+                // 续会话：prompt 作为该智能体的下一轮用户消息，上下文自然延续。
+                // 目标是平级还是我的子，由 `validate_subagent_exists` 按归属判；
+                // 但**忙闲必须先判**——否则返回的是它当前那一轮的答案。
                 let stored = validate_subagent_exists(parent.clone(), &ctx, aid).await?;
+                if let Some(node) = agent_view(&parent, &ctx, aid).await {
+                    ensure_idle(&node, "目标智能体")?;
+                }
                 ensure_continuation_workdir(req.working_dir.as_deref(), stored.workdir.as_deref())?;
                 ensure_continuation_agent(
-                    req.agent_adr.as_deref(),
+                    explicit_agent_adr.as_deref(),
                     stored.principal_adr.as_deref(),
                 )?;
-                (aid.to_string(), None, Some(req.prompt.clone()))
+                (
+                    aid.to_string(),
+                    None,
+                    Some(call_delivery(&me_title, &parent_agent_adr, &req.prompt)),
+                )
             }
             _ => {
                 // 首次调用：创建子智能体并落元数据。
+                //
+                // **层级封在一层**：子智能体不再获得"创建"这一支。委托的返回值只有
+                // 一份，A→B→C 时 B 既是被委托者又是委托者，结果与责任都要二次翻译；
+                // 而并行收益在一层内已经拿到。要跟别的智能体说话，它仍可续谈（上面
+                // 那一支），只是不能再造新的私有会话。
                 // `parent_agent_adr` 是跨模块归属事实，agent 存储在本域内换算归档；
                 // `principal_adr` / `workdir` 供 chat 编排与详情展示。
                 // `sandbox_adr` / `model_adr` 也随之落成会话属性——它们定义
@@ -459,6 +516,12 @@ impl AgentRunCapability {
                 // （地址写入不承载运行选项，归属是会话 metadata）。
                 // 安全语义由沙箱承接（裁决 B）：子智能体继承父会话的沙箱选择，
                 // 不再分别记 mode / risk_level。
+                if let Some(parent_adr) = &me_parent {
+                    return Err(PluginError::Forbidden(format!(
+                        "子智能体不能再创建子智能体（当前会话归属于 {parent_adr}）。\
+                         直接用自己的工具把这件事做完；需要别的角色时向通讯录里的地址投递。"
+                    )));
+                }
                 let aid = uuid::Uuid::new_v4().to_string();
                 if let Err(e) = register_subagent(
                     parent.clone(),
@@ -783,6 +846,65 @@ async fn agent_exists(
         .is_ok()
 }
 
+/// 一个智能体的节点视图（标题 / 运行态 / metadata）——本工具判断关系与忙闲的唯一读数。
+///
+/// 走地址面 `stat` 而不是存储：`agent` 目录与运行态的 owner 是 provider，
+/// 本工具只消费它的回答（E-009 禁兄弟依赖；`agent_exists` 同理）。
+async fn agent_view(
+    parent: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    agent_id: &str,
+) -> Option<VdfsNode> {
+    let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
+    let resp = action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
+        .await
+        .ok()?;
+    payload_as::<VdfsNode>(resp).ok()
+}
+
+/// 节点上的 `metadata.parent_agent_adr`（空 / 自引用按无归属处理，与 `Agent` 同判）。
+fn parent_of(node: &VdfsNode) -> Option<String> {
+    node.attributes
+        .get("metadata")
+        .and_then(|meta| meta.get(KEY_PARENT_AGENT_ADR))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|parent| !parent.is_empty() && *parent != crate::identity::agent_adr(&node.name))
+        .map(str::to_string)
+}
+
+/// 目标正在跑一轮 ⇒ 拒绝投递。
+///
+/// 为什么不排队：本工具是**同步调用**，它的返回值取自「目标这一轮的终答」。
+/// 目标已经在跑一轮时写进去，排队的那条消息会等它当前这轮结束才被消费，而本工具
+/// 等的也是「离开 working」——两者会撞在同一刻，返回的却是**别人那一轮**的答案。
+/// 与其返回一个错答案，不如明说「它在忙」。
+fn ensure_idle(node: &VdfsNode, label: &str) -> Result<(), PluginError> {
+    if node.status == VDFS_STATUS_WORKING {
+        return Err(PluginError::ValidationError(format!(
+            "{label}正在处理一轮任务，现在投递会拿到它上一轮的结果。等它空闲再调用。"
+        )));
+    }
+    Ok(())
+}
+
+/// 投递给**已存在的**智能体时的来源行。
+///
+/// 智能体之间的投递不进"消息"语义（它是同步调用），但收件方看到的就是一条用户消息
+/// ——不写清"谁在问、答复去哪"，它会以为这是人发的，于是把结果留在自己的转写里，
+/// 调用方永远等不到。这一行是**回复路由**的唯一交代处（群聊那一侧的对应物是
+/// `chat_send` 的房间上下文）。
+///
+/// **只加在续谈上**：新建的子会话没有历史，这条 prompt 就是它全部的背景，多一行
+/// 来源只会把任务正文挤下去（「委托的 prompt 原样送达」是一条既有不变量）；
+/// 歧义只存在于**已经有历史**的会话——那里才需要回答"这条是谁发的"。
+fn call_delivery(from_title: &str, from_adr: &str, body: &str) -> String {
+    format!(
+        "来自智能体「{from_title}」（{from_adr}）的一次调用：你的本轮答复会作为结果返回给它，\
+         不需要回信。\n\n{body}"
+    )
+}
+
 fn ensure_continuation_workdir(
     provided: Option<&str>,
     stored: Option<&str>,
@@ -814,10 +936,29 @@ fn ensure_continuation_agent(
     };
     if stored != Some(provided) {
         return Err(PluginError::Forbidden(format!(
-            "续会话不能更改 agent_adr；目标子会话使用的智能体与声明不一致（{provided}）"
+            "续会话不能更改 persona_id；目标会话使用的智能体与声明不一致（{provided}）"
         )));
     }
     Ok(())
+}
+
+/// `persona_id` 只收**裸 id**，转成地址供内部使用。
+///
+/// 与 `child_agent_adr` 不同形的理由：两者曾共用 `vap://agent/...` 形状，模型把
+/// 通讯录地址抄进人格位后，工具静默新建了一个 UUID 子会话，返回的却是另一个
+/// 智能体的答复。现在地址填进人格位会当场报出该去哪个字段——错误在参数面止住，
+/// 不进入「创建一个错会话再等下一轮纠正」的路径。
+fn parse_persona_id(provided: Option<&str>) -> Result<Option<String>, PluginError> {
+    let Some(trimmed) = provided.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    if trimmed.contains("://") || trimmed.contains('/') || trimmed.contains('\\') {
+        return Err(PluginError::ValidationError(format!(
+            "persona_id 只能是人格 id（如 `researcher`），不是地址。\
+             要跟一个完整地址对话，请用 child_agent_adr（实际收到：{trimmed}）"
+        )));
+    }
+    Ok(Some(crate::identity::agent_adr(trimmed)))
 }
 
 /// 校验 working_dir：绝对路径、拒绝 `..` 段、支持 `~` 展开。
@@ -843,11 +984,11 @@ fn validate_working_dir(provided: &str) -> Result<String, PluginError> {
     Ok(expanded.to_string_lossy().to_string())
 }
 
-/// 续会话存在性轻校验：该会话必须在**本作用域**的智能体存储里、且有消息记录。
+/// 该地址上的智能体节点在不在：在 ⇒ `Some(节点)`，不在 ⇒ `None`。
 ///
-/// `PersistentChatAgent` 是惰性句柄（`agent/open` 永远成功），无法直接探测
-/// 文件存在性；该校验防止 LLM 拼错 agent_id 时 `get_or_create_agent`
-/// 静默创建出一个顶层孤儿会话。
+/// 这是本工具**唯一**的分支判据（见 [`super::super::tools::subagent`] 模块头
+/// 「地址在不在」）：投递、新建、续谈、层级封口全都由它一个答案决定，不另设
+/// 注册表或状态位。
 ///
 /// ## 探针为什么走 VDFS 纯接口（而不是一条专用协议）
 ///
@@ -858,6 +999,38 @@ fn validate_working_dir(provided: &str) -> Result<String, PluginError> {
 /// **实例名**列为子目录，而 `route` 分发用的是同一个键，因此 `agent/<aid>`
 /// 命中的正是本工具要写入收件箱的那个会话插件实例——子智能体分形子树里
 /// 同样成立。线路形状（`vdfs/*` 的信封）不进本文件，也不新增插件间依赖。
+///
+/// `NotFound` 折成 `None` 而不是错误：对调用方而言「没有」是一个正常答案，
+/// 它据此走新建。其余错误（路由不通、载荷畸形）照旧上抛——那是故障，不是答案。
+async fn probe_agent_node(
+    parent: &Arc<dyn Plugin>,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+    agent_id: &str,
+) -> Result<Option<VdfsNode>, PluginError> {
+    let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
+    match action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
+        Ok(resp) => Ok(payload_as::<VdfsNode>(resp).ok()),
+        Err(e) => {
+            let err = plugin_error_as_vdfs(e);
+            if matches!(err, VdfsError::NotFound(_)) {
+                Ok(None)
+            } else {
+                Err(err.into())
+            }
+        }
+    }
+}
+
+/// 续会话存在性轻校验：该会话必须在**本作用域**的智能体存储里。
+///
+/// `PersistentChatAgent` 是惰性句柄（`agent/open` 永远成功），无法直接探测
+/// 文件存在性；该校验防止 LLM 拼错 agent_id 时 `get_or_create_agent`
+/// 静默创建出一个顶层孤儿会话。
+///
+/// ## 判据只有「在不在」，没有第三种状态
+///
+/// 判据只有「在不在」：拼错 id 时 stat 返回 `NotFound`，存在但还没说过话的会话
+/// 照样可投递——那正是刚建好的智能体，投递给它就是给它第一轮。
 async fn validate_subagent_exists(
     parent: Arc<dyn Plugin>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -869,34 +1042,10 @@ async fn validate_subagent_exists(
             "续会话需要当前会话上下文（AGENT_KEY）".to_string(),
         ));
     }
-    let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    let node = match action_call(&parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
-        Ok(resp) => match payload_as::<VdfsNode>(resp) {
-            Ok(node)
-                if node
-                    .attributes
-                    .get("message_count")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                    > 0 =>
-            {
-                Some(node)
-            }
-            _ => None,
-        },
-        Err(e) => {
-            let err = plugin_error_as_vdfs(e);
-            if matches!(err, VdfsError::NotFound(_)) {
-                None
-            } else {
-                return Err(err.into());
-            }
-        }
-    };
-    let Some(node) = node else {
+    let Some(node) = probe_agent_node(&parent, ctx, agent_id).await? else {
         return Err(PluginError::NotFound(format!(
-            "子会话 '{agent_id}' 不存在或无消息记录，无法继续该对话。\
-             请省略 child_agent_adr 参数以新开一个委托会话。"
+            "智能体 '{agent_id}' 不存在（地址不在通讯录里）。\
+             要新建一个会话请省略地址参数。"
         )));
     };
     let metadata = node
@@ -909,10 +1058,14 @@ async fn validate_subagent_exists(
     let owner = metadata
         .get(KEY_PARENT_AGENT_ADR)
         .and_then(Value::as_str)
+        .map(str::trim)
         .unwrap_or_default();
-    if owner != current_agent_adr {
+    // 归属判据：**我的子**（owner = 我）或**平级**（owner 为空）可续谈；
+    // 别人的子智能体不行——它是父会话的私有执行记录，不是公共资源。
+    // 「平级可被任何人调用」与「子只归父」是同一条判据的两半，写在一处才不会分叉。
+    if !owner.is_empty() && owner != current_agent_adr {
         return Err(PluginError::Forbidden(format!(
-            "子会话 '{agent_id}' 不属于当前会话，无法注入或读取其上下文"
+            "智能体 '{agent_id}' 是 {owner} 的子智能体，不能由当前会话注入或读取其上下文"
         )));
     }
     Ok(SubagentMetadata {
@@ -1301,7 +1454,7 @@ fn pending_bubble_of(
         prompt: json!({
             "tool_name": NAME,
             "args": {
-                "agent_adr": agent_id.map(crate::identity::agent_adr),
+                "persona_id": agent_id.map(|value| crate::identity::id_of(value).unwrap_or(value)),
                 "child_agent_adr": crate::identity::agent_adr(child_agent_id),
                 "target_id": message.id,
             }

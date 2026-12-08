@@ -40,18 +40,27 @@ Agent 是会话持久化、事实源、地址面、装配与生命周期中心�
 
 ### 委托执行
 
-`agent_run` 是当前公开委托入口，支持三种形态：
+`agent_run` 是当前公开的**投递入口**（协作模型见 [DE-062](../../docs/003-design/062-多智能体协作.md "DE-062-多智能体协作")），支持四种形态：
 
 | 形态 | 主要参数 | 行为 |
 |---|---|---|
-| 新建 | `agent_adr?`、`prompt`、`working_dir?` | 创建子智能体并入队；`agent_adr` 选择主体 |
-| 续会话 | 已有 `child_agent_adr`、新 `prompt` | 作为目标子智能体下一轮追加 |
-| 恢复 | 审批载荷中的 `agent_adr` / `child_agent_adr` 或 `target_id` | 走普通工具恢复机制 |
+| 新建 | `persona_id?`（裸 id）、`prompt`、`working_dir?` | 创建子智能体并入队；`persona_id` 选择人格 |
+| 续谈 | 已有 `child_agent_adr`（完整地址）、新 `prompt` | 作为目标智能体下一轮追加（平级与自己的子都适用） |
+| 恢复 | 审批载荷中的 `persona_id` / `child_agent_adr` 或 `target_id` | 走普通工具恢复机制 |
 
+- **关系由归属决定**：目标是自己的子智能体（`metadata.parent_agent_adr` = 我）或平级（无归属）
+  才可续谈；别人的子智能体一律 `Forbidden`。
+- **人格用 id，投递用地址**：`persona_id` 只收裸 id，完整地址填进来会直接报错并指向
+  `child_agent_adr`——避免静默新建另一个子会话却报成目标智能体的答复。
+- **层级只有一层**：子智能体不再能新建子智能体（新建形态对它 fail-closed）。
+- **忙则拒绝**：目标正在跑一轮时直接失败——本工具返回的是"目标这一轮的终答"，排队会拿错答案。
+- **来源行**：续谈进收件箱的那条消息自带"谁在调用、答复去哪"（新建子会话不带——它没有历史，
+  prompt 就是全部背景），收件方不会把结果留在自己那儿。
 - 候选来自作用域 VDFS，执行期重新校验目标与 epoch。
 - 子智能体经 `agent.subagent` 请求级端口和 durable inbox 启动或复用。
 - 过程经 `ExecEventSink` 转播，工具不返回事件通道；结果末尾附 `[subagent_agent_adr: <完整智能体地址>]`。
 - 审批使用 collectors 写入的可信标记，不认模型伪造的 `args.approved`。
+- 通讯录（`tools::roster`）随工具描述走：平级来自顶层清单、子来自我的子目录，空名单整段不出现。
 
 ### 工具结果读取
 

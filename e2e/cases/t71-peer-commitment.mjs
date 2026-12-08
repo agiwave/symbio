@@ -136,7 +136,7 @@ export default defineCase(
           {
             id: 'call_1',
             name: 'agent_run',
-            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把这件事办了' },
+            arguments: { persona_id: 'ghost-agent', prompt: '把这件事办了' },
           },
         ],
       },

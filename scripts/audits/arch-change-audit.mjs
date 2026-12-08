@@ -95,6 +95,14 @@ const TRAILER_RE = /^\s*Core-Change[:：]\s*(.+)$/m
  */
 const BASELINE = [
   {
+    sha: '0babf9ae',
+    beforeGuard: false,
+    why:
+      '与 092f2ad7e 同源同补丁的本地分支提交：内核侧只删除 principal 之外的历史兼容' +
+      '（纯收窄，不扩公开面），完整理由已由合入的另一侧提交以 `Core-Change: DE-038` 记下；' +
+      '0babf9ae 已被合并提交 6a88367d3 收下，按「不追改已核对历史」处理，故在此补齐理由。',
+  },
+  {
     sha: 'b4c9157d',
     beforeGuard: false,
     why:

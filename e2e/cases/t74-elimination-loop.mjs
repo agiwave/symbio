@@ -82,7 +82,7 @@ export default defineCase(
           {
             id: 'call_a1',
             name: 'agent_run',
-            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把第一件事办了' },
+            arguments: { persona_id: 'ghost-agent', prompt: '把第一件事办了' },
           },
         ],
       },
@@ -96,7 +96,7 @@ export default defineCase(
           {
             id: 'call_a2',
             name: 'agent_run',
-            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '再委托一次' },
+            arguments: { persona_id: 'ghost-agent', prompt: '再委托一次' },
           },
         ],
       },
@@ -110,7 +110,7 @@ export default defineCase(
           {
             id: 'call_b',
             name: 'agent_run',
-            arguments: { agent_adr: agentAdr('ghost-agent'), prompt: '把另一件事办了' },
+            arguments: { persona_id: 'ghost-agent', prompt: '把另一件事办了' },
           },
         ],
       },

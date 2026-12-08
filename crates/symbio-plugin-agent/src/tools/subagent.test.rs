@@ -27,6 +27,63 @@ fn agent_node(status: &str, error: Option<&str>) -> VdfsNode {
     n
 }
 
+/// 投递来源行：谁在调用、答复去哪，必须与正文一起出现在**同一条消息**里。
+///
+/// 少了它，收件方会把这次调用当成人的发言，把结果留在自己的转写里——调用方
+/// 等一个永远不来的返回值。
+#[test]
+fn a_call_carries_its_sender_and_reply_route() {
+    let adr = symbio_platform::vap_addr!("agent/researcher");
+    let text = call_delivery("研究员", adr, "入口在哪？");
+    assert_eq!(
+        text,
+        format!(
+            "来自智能体「研究员」（{adr}）的一次调用：你的本轮答复会作为结果返回给它，\
+             不需要回信。\n\n入口在哪？"
+        )
+    );
+    assert!(text.ends_with("入口在哪？"), "正文原样保留在来源行之后");
+}
+
+/// 忙的目标不接新投递：本工具返回的是「目标这一轮的终答」，排队会拿到别人那一轮的答案。
+#[test]
+fn a_working_target_is_refused_instead_of_queued() {
+    let error = ensure_idle(&agent_node(VDFS_STATUS_WORKING, None), "目标智能体")
+        .expect_err("正在处理一轮的目标不能接新投递");
+    assert!(error.to_string().contains("正在处理一轮"), "{error}");
+
+    ensure_idle(&agent_node(VDFS_STATUS_ACTIVE, None), "目标智能体").expect("空闲目标可以投递");
+    ensure_idle(&agent_node(VDFS_STATUS_FAILED, None), "目标智能体")
+        .expect("上一轮失败 ≠ 正在处理：可以再派一次");
+}
+
+/// 归属判据读 `metadata.parent_agent_adr`；空串与自引用都按「无归属」处理。
+#[test]
+fn ownership_is_read_from_metadata_and_self_reference_is_not_a_parent() {
+    let mut node = agent_node(VDFS_STATUS_ACTIVE, None);
+    node.name = "child-1".to_string();
+    assert_eq!(parent_of(&node), None, "没有归属格 ⇒ 平级");
+
+    node.attributes.insert(
+        "metadata".to_string(),
+        json!({ "parent_agent_adr": crate::identity::agent_adr("parent-1") }),
+    );
+    assert_eq!(
+        parent_of(&node).as_deref(),
+        Some(crate::identity::agent_adr("parent-1").as_str())
+    );
+
+    node.attributes.insert(
+        "metadata".to_string(),
+        json!({ "parent_agent_adr": crate::identity::agent_adr("child-1") }),
+    );
+    assert_eq!(parent_of(&node), None, "自引用不是父会话");
+
+    node.attributes
+        .insert("metadata".to_string(), json!({ "parent_agent_adr": " " }));
+    assert_eq!(parent_of(&node), None, "空归属不是父会话");
+}
+
 #[tokio::test]
 async fn agent_run_facts_include_target_agent_and_effective_workdir() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
@@ -38,7 +95,7 @@ async fn agent_run_facts_include_target_agent_and_effective_workdir() {
 
     let facts = AgentRunCapability::intent_facts(
         &json!({
-            "agent_adr": crate::identity::agent_adr("child-agent"),
+            "persona_id": "child-agent",
             "working_dir": "/workspace\\child",
             "prompt": "读取 /etc/passwd",
         }),
@@ -238,7 +295,7 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
     let error = AgentRunCapability::intent_facts(
         &json!({
             "child_agent_adr": crate::identity::agent_adr("child-1"),
-            "agent_adr": crate::identity::agent_adr("allowed-agent")
+            "persona_id": "allowed-agent"
         }),
         &ctx,
         Some(&Arc::downgrade(&parent)),
@@ -246,7 +303,7 @@ async fn continuation_rejects_an_explicit_agent_that_differs_from_storage() {
     .await
     .unwrap_err();
 
-    assert!(error.contains("不能更改 agent_adr"), "{error}");
+    assert!(error.contains("不能更改 persona_id"), "{error}");
 }
 
 #[tokio::test]
@@ -275,7 +332,68 @@ async fn continuation_rejects_a_agent_owned_by_another_parent() {
     .await
     .unwrap_err();
 
-    assert!(error.contains("不属于当前会话"), "{error}");
+    assert!(error.contains("的子智能体，不能由当前会话"), "{error}");
+}
+
+/// 平级（无 `parent_agent_adr`）可续谈：它是独立会话，谁都能向它投递。
+///
+/// 与上一条用例是同一条判据的两半——只测「拒绝」会让「谁都不能谈」也全绿。
+#[tokio::test]
+async fn continuation_accepts_a_peer_agent_without_owner() {
+    let mut node = VdfsNode::dir("peer-1", "研究员", VdfsAccess::READ);
+    node.attributes.insert("message_count".into(), json!(3));
+    node.attributes.insert(
+        "metadata".into(),
+        json!({ "workdir": "/workspace/peer", "principal_adr": crate::identity::agent_adr("peer-1") }),
+    );
+    let fixture = Arc::new(StoredWorkdirFixture {
+        node,
+        seen_path: std::sync::Mutex::new(None),
+    });
+    let parent: Arc<dyn Plugin> = Arc::new(StoredWorkdirParent {
+        fixture: Arc::clone(&fixture),
+    });
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    symbio_providers::attach_agent_identity(ctx.as_ref(), &crate::identity::agent_adr("parent-1"));
+
+    let stored = validate_subagent_exists(parent.clone(), &ctx, "peer-1")
+        .await
+        .expect("平级智能体应可续谈");
+    assert_eq!(stored.workdir.as_deref(), Some("/workspace/peer"));
+    assert_eq!(
+        stored.principal_adr.as_deref(),
+        Some(crate::identity::agent_adr("peer-1").as_str())
+    );
+}
+
+/// 存在但**还没说过话**的智能体同样可投递：投给它就是给它第一轮。
+///
+/// 空历史的地址照样可投递：通讯录里列出来的地址不该一调就报
+/// 「不存在或无消息记录」，模型只能改走「新建子会话」——同一个角色于是在系统里
+/// 长出第二个地址。判据只该问「地址在不在」。
+#[tokio::test]
+async fn an_existing_agent_with_no_history_is_still_deliverable() {
+    let mut node = VdfsNode::dir("fresh-1", "新同事", VdfsAccess::READ);
+    node.attributes.insert("message_count".into(), json!(0));
+    node.attributes.insert(
+        "metadata".into(),
+        json!({ "description": "刚建好，还没聊过" }),
+    );
+    let fixture = Arc::new(StoredWorkdirFixture {
+        node,
+        seen_path: std::sync::Mutex::new(None),
+    });
+    let parent: Arc<dyn Plugin> = Arc::new(StoredWorkdirParent {
+        fixture: Arc::clone(&fixture),
+    });
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    symbio_providers::attach_agent_identity(ctx.as_ref(), &crate::identity::agent_adr("parent-1"));
+
+    let stored = validate_subagent_exists(parent, &ctx, "fresh-1")
+        .await
+        .expect("零消息的已存在智能体应可投递");
+    assert_eq!(stored.workdir, None);
+    assert_eq!(stored.principal_adr, None);
 }
 
 /// 仍在 `working` ⇒ `None`（继续等）。这一格判错会表现为「子智能体没跑完就收尾」。
@@ -394,12 +512,9 @@ fn waiting_interaction_bubbles_as_a_resume_payload() {
         symbio_plugin_api::failure_kind::NEEDS_INTERACTION,
         "子会话给的 kind 原样带上（前端按它分审批 UI 与提问 UI）"
     );
-    // 续跑参数是**本工具**的：agent_adr / child_agent_adr / target_id。
+    // 续跑参数是**本工具**的：persona_id / child_agent_adr / target_id。
     assert_eq!(prompt["tool_name"], json!("agent_run"));
-    assert_eq!(
-        prompt["args"]["agent_adr"],
-        json!(crate::identity::agent_adr("researcher"))
-    );
+    assert_eq!(prompt["args"]["persona_id"], json!("researcher"));
     assert_eq!(
         prompt["args"]["child_agent_adr"],
         json!(crate::identity::agent_adr("child-1"))
@@ -447,9 +562,9 @@ fn ordinary_frames_do_not_bubble() {
         symbio_plugin_api::failure_kind::NEEDS_APPROVAL
     );
     assert_eq!(
-        prompt["args"]["agent_adr"],
+        prompt["args"]["persona_id"],
         Value::Null,
-        "委托时可无 agent_adr"
+        "委托时可无 persona_id"
     );
     assert_eq!(text, "", "没有累积正文就是空串，不是 null");
 }
@@ -664,4 +779,29 @@ fn relabel_reanchors_children_of_withheld_round_root() {
         Some(NodeRole::Tool),
         "助手正文仍是本工具的响应，族归 Tool"
     );
+}
+
+/// 通讯录地址填进人格位必须**当场报错**，不能退回去新建一个 UUID 子会话：
+/// 那会把「另一个智能体的答复」伪装成目标智能体的答复，且过程无痕。
+#[tokio::test]
+async fn a_full_address_in_persona_id_is_rejected_with_a_pointer_to_child_agent_adr() {
+    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
+    symbio_providers::attach_agent_identity(
+        ctx.as_ref(),
+        &crate::identity::agent_adr("current-agent"),
+    );
+
+    let error = AgentRunCapability::intent_facts(
+        &json!({
+            "persona_id": crate::identity::agent_adr("assistant"),
+            "prompt": "你负责什么？",
+        }),
+        &ctx,
+        None,
+    )
+    .await
+    .unwrap_err();
+
+    assert!(error.contains("persona_id 只能是人格 id"), "{error}");
+    assert!(error.contains("child_agent_adr"), "{error}");
 }

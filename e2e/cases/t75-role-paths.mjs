@@ -108,7 +108,7 @@ export default defineCase(
           {
             id: 'call_2',
             name: 'agent_run',
-            arguments: { agent_adr: agentAdr('worker'), prompt: WORKER_PROMPT },
+            arguments: { persona_id: 'worker', prompt: WORKER_PROMPT },
           },
         ],
       },
