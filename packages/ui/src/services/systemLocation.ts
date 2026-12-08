@@ -5,12 +5,11 @@
  * 桌面端由启动器拉起本机 `symbio-cli serve --browser`，浏览器同源 HTTP 访问本机
  * 后端；web 端可选择连接另一个 Server；两者都不存在 Tauri IPC 这条分支。
  *
- * `local` / `remote` 只是连接目标的 UI 兼容写法：
+ * `local` / `remote` 是连接目标的持久化取值：
  * - local：同源 Server（桌面端就是本机 CLI serve，homedir 位于该 Server）；
  * - remote：另一台 Server 的 HTTP/WS 地址，Bearer token 只放 Authorization 请求头。
  *
  * 远端不可达只记录 `locationError`，绝不回退任何不存在的原生通道。
- * `forceNative` 只是控制面兼容提示，不改变已选择的 Server 地址。
  * homedir 是 Symbio 配置根，workdir 是会话工作区，两者不互换。
  */
 
@@ -28,7 +27,7 @@ export interface FrontendConnectionModel {
   target: ConnectionTarget
 }
 
-/** 系统目录类型（保留 local / remote 作为持久化与 UI 兼容层）。 */
+/** 系统目录类型（持久化取值：本机目录 / 远端服务）。 */
 export type SystemLocationKind = 'local' | 'remote'
 
 /** 系统目录描述。localPath 始终是目标后端的 homedir，不是会话 workdir。 */
@@ -41,16 +40,6 @@ export interface SystemLocation {
   remoteUrl?: string
   /** remote：访问密钥（Bearer Token），不得拼进 WS URL。 */
   remoteKey?: string
-}
-
-/**
- * 是否运行在浏览器中。所有交付物都是普通浏览器环境，故此值恒为 true。
- *
- * 保留这个函数是为了让调用方（HomedirEntry / HomedirSwitcher / 测试）不必知道
- * 「原生形态已被移除」这件事；它不再是能力探测，只是一条环境事实。
- */
-export function isBrowserEnvironment(): boolean {
-  return true
 }
 
 const STORAGE_KEY = 'symbio.systemLocation'

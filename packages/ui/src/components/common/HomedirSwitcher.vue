@@ -4,7 +4,7 @@
   这是全 App 唯一能改「数据放在哪儿 / 连到哪儿」的入口。对用户的表述统一为
   「数据位置」，不再暴露 homedir / bootstrap / Server 等实现术语。
 
-  两类目标（internal 仍沿用 local / remote 兼容层）：
+  两类目标（持久化为 local / remote）：
   - local：本机数据目录（Web 交付物里就是当前服务的数据目录）
   - remote：另一台服务的 HTTP/WS 地址，密钥只走 Authorization 请求头
 

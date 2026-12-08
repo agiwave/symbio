@@ -13,20 +13,20 @@
 //!
 //! ```text
 //! 顶层会话：`<根>/<safe_id>/agent.json`     ← 元数据 + 清单投影（小）
-//!           `<根>/<safe_id>/messages.json`    ← 消息（大）
+//!           `<根>/<safe_id>/v2-events.wal`    ← 消息事实源
 //! 消息压缩存档：`<根>/<safe_id>/messages/msg_*.txt`
+//! v1 遗留：`<根>/<safe_id>/messages.json` 或 `agent.json` 内联 `messages`
 //! ```
 //!
 //! ## 为什么元数据与消息要分两个文件
 //!
-//! 清单只读 `agent.json`，其大小与会话聊了多久**无关**；`messages.json` 只有真的
-//! 要取转写时才读。代价是清单字段（标题 / 条数 / 摘要 / 标签）不能现算，必须在 `save`
+//! 清单只读 `agent.json`，其大小与会话聊了多久**无关**；消息正文只在真要取转写时
+//! 从 WAL 重建。代价是清单字段（标题 / 条数 / 摘要 / 标签）不能现算，必须在 `save`
 //! 时算好落盘——它们是**投影**（[`super::types::AgentSummary`]），可重算，不是第二份
 //! 真相。性能取舍见 `../docs/106-perf.md`。
 //!
-//! 旧布局（消息内联在 `agent.json`）仍**可读**：`messages.json` 缺失时回落到内联
-//! `messages` 字段；投影缺失时用内联消息**就地补算**（[`AgentMetaFile::into_summary`]）
-//! ——缺了这条兜底，清单会静默退化成显示 id。
+//! v1 遗留布局仍**可读**：无 WAL 时回落 `messages.json` 或内联 `messages`；投影缺失时
+//! 就地补算（[`AgentMetaFile::into_summary`]）——缺了这条兜底，清单会静默退化成显示 id。
 //!
 //! ## 子智能体嵌套存储（机制约定，见 ../../../../../docs/003-design/009-VDFS规范.md）
 //!
@@ -472,7 +472,7 @@ pub(super) fn agent_dirs_deep(base: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// 把一个旧布局目录（消息内联）拆成两个文件，并补写缺失的投影。幂等。
+/// 把 v1 内联布局拆出 `messages.json`，并补写缺失的投影。仅遗留迁移，幂等。
 ///
 /// ## 迁移边界
 ///

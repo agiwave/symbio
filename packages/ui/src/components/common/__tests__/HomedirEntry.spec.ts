@@ -22,7 +22,6 @@ import { mount } from '@vue/test-utils'
 const hoisted = vi.hoisted(() => ({
   getHomedirInfo: vi.fn(() => Promise.resolve({ homedir: '/home/x/.symbio' })),
   loadSystemLocation: vi.fn(() => ({ kind: 'local' as const, localPath: '/ persisted' })),
-  browser: false,
 }))
 
 vi.mock('@/services/home', () => ({ getHomedirInfo: hoisted.getHomedirInfo }))
@@ -34,7 +33,6 @@ vi.mock('@/services/systemLocation', async (importOriginal) => {
   return {
     ...actual,
     loadSystemLocation: hoisted.loadSystemLocation,
-    isBrowserEnvironment: () => hoisted.browser,
   }
 })
 // 切换对话框是另一个 300 行的组件（另有其用例），这里只要能触发 reloaded
@@ -63,7 +61,6 @@ beforeEach(() => {
   hoisted.getHomedirInfo.mockClear()
   hoisted.getHomedirInfo.mockResolvedValue({ homedir: '/home/x/.symbio' })
   hoisted.loadSystemLocation.mockClear()
-  hoisted.browser = false
   currentLocation.value = { kind: 'local', localPath: '' }
   locationError.value = null
   clearToasts()
@@ -78,9 +75,8 @@ describe('HomedirEntry — 显示', () => {
     expect(w.find('.nav-btn').attributes('title')).toContain('/home/x/.symbio')
   })
 
-  it('browser local 不声称回退本地，错误只提示检查', () => {
-    hoisted.browser = true
-    currentLocation.value = { kind: 'local', localPath: '/server/home/x' }
+  it('local 不声称回退本地，错误只提示检查', () => {
+      currentLocation.value = { kind: 'local', localPath: '/server/home/x' }
     locationError.value = '远端不可达'
     const w = mount(HomedirEntry)
     const title = w.find('.nav-btn').attributes('title')

@@ -76,18 +76,13 @@ describe('home 服务：home/* 两条路由', () => {
     await expect(getHomedirInfo()).resolves.toEqual({ homedir: '', bootstrap_path: '' })
   })
 
-  it('switchHomedir 打 home/reload 且带 homedir；forceNative 经第四参透传', async () => {
+  it('switchHomedir 打 home/reload 且带 homedir', async () => {
     const reloaded = { homedir: '/new/home', workdir: '/w', status: 'ok' }
     callPluginMock.mockResolvedValueOnce(reloaded)
 
-    await switchHomedir('/new/home', { forceNative: true })
+    await switchHomedir('/new/home')
 
-    expect(callPluginMock).toHaveBeenCalledWith(
-      'home/reload',
-      { homedir: '/new/home' },
-      undefined,
-      { forceNative: true },
-    )
+    expect(callPluginMock).toHaveBeenCalledWith('home/reload', { homedir: '/new/home' })
   })
 
   it('switchHomedir：失败直抛——不得吞成可被调用方误判为成功的 null', async () => {
@@ -107,7 +102,7 @@ describe('home 服务：启动回放', () => {
     await restoreHomedirAtStartup()
 
     expect(callPluginMock).toHaveBeenCalledTimes(2)
-    expect(callPluginMock).toHaveBeenLastCalledWith('home/reload', { homedir: 'C:\\repo\\.symbio' }, undefined, undefined)
+    expect(callPluginMock).toHaveBeenLastCalledWith('home/reload', { homedir: 'C:\\repo\\.symbio' })
   })
 
   it('本地目标已生效 ⇒ 不再 reload，避免启动期重建插件树', async () => {
@@ -119,7 +114,7 @@ describe('home 服务：启动回放', () => {
     expect(callPluginMock).toHaveBeenCalledTimes(1)
   })
 
-  it('远端目标不回放本机 homedir（browser / embedded 都不回退 native）', async () => {
+  it('远端目标不回放本机 homedir', async () => {
     loadSystemLocationMock.mockReturnValue({ kind: 'remote', remoteUrl: 'http://host:9231' })
 
     await restoreHomedirAtStartup()

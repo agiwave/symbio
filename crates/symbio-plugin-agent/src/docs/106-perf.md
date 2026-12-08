@@ -138,7 +138,7 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | 0 | 前端止血（H2 / H4 / H6 / H7 / H8 / H10），**零协议改动** | ✅ |
-| 1 | 存储拆分：`agent.json`（元数据+投影）/ `messages.json`（消息），清单只读前者（§11） | ✅ |
+| 1 | 存储拆分：`agent.json`（元数据+投影）/ `v2-events.wal`（消息），清单只读前者（§11） | ✅ |
 | 2 | 有界 `list`：后端 `limit`+`before`；**中栏前端**（首屏一页 + 滚到底续页） | ✅ |
 | 2.5 | 转写树化（复合节点成目录） | 推迟 |
 | 3 | 删除归一 | 推迟 |
@@ -195,15 +195,16 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 `agent.json` 里。于是列一次清单 = 读 + 解析**所有会话的全部历史**；
 有界窗口只减少「读几个文件」，**不减少每个文件的大小**，治不了这个。
 
-### 11.2 方案：一个目录两个文件
+### 11.2 方案：元数据与消息分离
 
 ```text
 <根>/<safe_id>/agent.json ← 元数据 + 清单投影（小，与聊多久无关）
-<根>/<safe_id>/messages.json ← 消息（大，只有打开会话才读）
+<根>/<safe_id>/v2-events.wal ← 消息事实源
+<根>/<safe_id>/messages.json ← v1 遗留缓存（停写，只在无 WAL 时回退）
 ```
 
-- `save` 写两个文件（各原子写：tmp + rename），**先消息、后元数据**（先数据后索引）；
-- `load` 读两个文件；
+- `save` 只写 `agent.json` 与投影；消息正文经事实路径写 WAL；
+- `load` 优先从 WAL 重建，无 WAL 才回退 `messages.json` / 内联消息；
 - `list` **只读 `agent.json`** —— 这是全部收益的来源。
 
 ### 11.3 关键：清单投影必须落盘（**以及必须兜底**）
@@ -229,12 +230,11 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 2. **迁移时补算**：`split_inline_messages` 搬消息的同时把投影写进元数据，
  而不是只清空内联副本。
 
-### 11.4 兼容与迁移
+### 11.4 v1 遗留与迁移
 
-- **读兼容**：`messages.json` 缺失 → 回落 `agent.json` 里的内联 `messages`；
-- **写即迁移**：任何会话被保存一次就自动拆开；
-- **一次性迁移 / 修复** `migrate_split_messages`：幂等，两个方向
- （旧布局 → 拆；已拆但投影为空 → 用消息文件重算）。
+- **读回退**：无 WAL 时读 `messages.json`，再回退 `agent.json` 内联 `messages`；
+- **一次性迁移** `migrate_split_messages`：把 v1 内联消息拆到 `messages.json` 并补投影，幂等；
+- 新会话不再写 `messages.json`，也不为无内联消息的目录补空文件。
 
 ⚠️ **数据不可逆**：会话数据目录不在版本控制里（`.gitignore` 第 5 行 `.symbio/`）。
 **改磁盘格式前必须先备份**，并同时准备反向迁移。
@@ -243,7 +243,7 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 
 | 文件 | 改动 |
 |---|---|
-| `store/mod.rs` | 两个文件形状 + 读写 + 投影 + 兜底 + 迁移 |
+| `store/mod.rs` | WAL 主读 + 元数据读写 + 投影 + v1 回退 + 迁移 |
 | `types.rs` | `AgentSummary`；`derive_agent_summary` / `agent_meta_tags` 移入 |
 | `plugin.rs` | `agent_node` / `nodes_of_agents` 改收 `&AgentSummary` |
 | 全量 `list_agents` | 生产路径上唯一的清单读者是 VDFS 的**有界**窗口（`list_agents_window`）；无界那份只剩存储层用例与迁移在读。**外来读者不读 store**：心跳调度读的是地址面 `vdfs.list(agent)`，它住独立的心跳调度插件（落点见 [心跳插件自述](../../../symbio-plugin-heartbeat/README.md "crates/symbio-plugin-heartbeat/README")） |

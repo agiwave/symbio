@@ -10,7 +10,6 @@
 //!
 //! 策略与配置全在本 crate 内部（[`crate::engine`] / [`crate::detail`]），不进架构层。
 
-use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use crate::PLUGIN_ID_SANDBOX;
@@ -237,19 +236,7 @@ impl SandboxPlugin {
     /// 静态工厂（满足 `submit_object_creator!` 协议）。
     pub fn build(ctx: Arc<dyn PluginInvokeRequest>) -> Arc<dyn Plugin> {
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_SANDBOX);
-        // 旧位置 = 历史版本里兄弟插件的目录名。**这是全仓唯一按插件名推导别人物理落位的
-        // 地方**，判据上要写清为什么绕不开：一次性迁移必须读旧数据**原来所在的位置**，而
-        // 那个位置就是历史版本的布局，只有这次迁移知道。它的寿命等于「还有人从旧版升级」——
-        // 迁移窗口关闭时连同 `GrantStore::load_locked` 的 legacy 分支一起删，不要让它变成常驻。
-        //
-        // 迁移要读的是「当年那个名字」——那个插件以后改名，旧数据仍在旧名字下，
-        // 所以这里只能是字面量，不能取它的部署身份常量，也不能另立常量（那又是第二份家）。
-        let legacy_agent_dir = dir
-            .dir()
-            .parent()
-            .map(|parent| parent.join("agent"))
-            .unwrap_or_else(|| PathBuf::from("agent"));
-        let grants = Arc::new(GrantStore::load(dir.dir(), &legacy_agent_dir));
+        let grants = Arc::new(GrantStore::load(dir.dir()));
         Arc::new(SandboxPlugin {
             dir,
             registry: Arc::new(RwLock::new(SandboxRegistry::default())),

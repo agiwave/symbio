@@ -88,11 +88,11 @@ async function liveAgent(homedir, workdir, agent, mode, gatewayPort) {
 }
 
 export default defineCase(
-  'T78 审批闸门：永久授权迁移后跨重启消费，strict 隔离且 High 删除/auto 拒绝仍不可绕过',
+  'T78 审批闸门：default 永久授权跨重启消费，strict 隔离且 High 删除/auto 拒绝仍不可绕过',
   async () => {
     const llm = await new MockLlm([
-      // C 幕：未选沙箱 ⇒ default(interactive/medium)。旧 agent 配置里的永久授权
-      // 必须先迁入 sandbox owner，才能让这两笔 Medium 写入免审批。
+      // C 幕：未选沙箱 ⇒ default(interactive/medium)。sandbox owner 的 default
+      // 永久授权让这两笔 Medium 写入免审批。
       {
         id: 'granted-write',
         match: '用永久授权写入首次标记',
@@ -183,14 +183,17 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 获批的旧配置入口：启动时由 sandbox owner backup-first 迁入 default 档案。
-        ...dialogFaceOff({ agent: { approval_grants: { vdfs_write: 'medium' } } }),
+        ...dialogFaceOff(),
         sandbox: {},
       },
     });
-    const legacyManifest = join(hd.homedir, 'agent', 'PLUGIN.yml');
-    const legacyBackup = `${legacyManifest}.approval-grants.bak`;
+    // 永久授权由 sandbox owner 文件承载；预置 default 档案的 Medium 写入授权。
     const grantFile = join(hd.homedir, 'sandbox', 'approval-grants.json');
+    mkdirSync(join(hd.homedir, 'sandbox'), { recursive: true });
+    writeFileSync(
+      grantFile,
+      JSON.stringify({ version: 1, profiles: { default: { vdfs_write: 'medium' } } }),
+    );
     // 预置两份待删文件（A/B 幕各一）；两幕走两个独立会话、同一 workdir——**每次跑之前重铺**。
     // `vdfs_delete` 的 `path` 是 vdfs 根相对路径（与 T10 `vdfs_write` 同一条根），
     // 落盘位置即 `<workdir>/<path>`；`tmp/` 段需要先建目录。
@@ -267,27 +270,17 @@ export default defineCase(
 
     let api = null;
     try {
-      // ── C 幕：旧 agent 永久授权迁移 → default 自动消费 → 跨重启再消费 ──────
+      // ── C 幕：default 档案永久授权自动消费 → 跨重启再消费 ──────
       // 会话偏好刻意压到 low：否则 Medium <= Medium 会走 threshold，无法证明免问确实
       // 来自永久授权。CLI 每次启动会补写自己的 Medium 偏好，所以重启后要再次压低。
       let live = await liveAgent(hd.homedir, hd.workdir, SID_GRANTED, 'auto', GATEWAY_PORT);
       api = live.cli;
 
-      assert(existsSync(grantFile), `启动后必须生成 sandbox owner 的授权文件：${grantFile}`);
-      assert(
-        existsSync(legacyBackup) &&
-          readFileSync(legacyBackup, 'utf8').includes('approval_grants'),
-        '迁移必须先备份旧 agent PLUGIN.yml，且备份保留授权内容（backup-first 的安全证据）',
-      );
-      const legacyBackupText = readFileSync(legacyBackup, 'utf8');
-      assert(
-        !readFileSync(legacyManifest, 'utf8').includes('approval_grants'),
-        '迁移成功后旧 agent 配置不得继续持有 approval_grants',
-      );
+      assert(existsSync(grantFile), `启动后必须保留 sandbox owner 的授权文件：${grantFile}`);
       assertEq(
         JSON.stringify(JSON.parse(readFileSync(grantFile, 'utf8'))),
         JSON.stringify({ version: 1, profiles: { default: { vdfs_write: 'medium' } } }),
-        '旧授权只能迁入 default 档案，不得提前写入 strict',
+        '授权只应写入 default 档案，不得提前写入 strict',
       );
 
       await createAgent(api, SID_GRANTED, { workdir: hd.workdir, mode: 'auto', risk_level: 'low' });
@@ -314,9 +307,9 @@ export default defineCase(
       assert(existsSync(restartedPath), 'CLI 停止/重启后永久授权必须仍能放行真实写入');
       assertEq(readFileSync(restartedPath, 'utf8'), WRITE_TEXT, '重启后写入内容必须到达磁盘');
       assertEq(
-        readFileSync(legacyBackup, 'utf8'),
-        legacyBackupText,
-        '重启消费不得覆盖或丢失旧配置备份',
+        JSON.stringify(JSON.parse(readFileSync(grantFile, 'utf8'))),
+        JSON.stringify({ version: 1, profiles: { default: { vdfs_write: 'medium' } } }),
+        '重启消费不得改写授权文件',
       );
 
       live.sub.close();

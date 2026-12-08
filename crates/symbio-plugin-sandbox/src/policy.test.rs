@@ -44,7 +44,7 @@ impl Fixture {
         let registry = Arc::new(std::sync::RwLock::new(
             SandboxRegistry::try_from_profiles(profiles).expect("valid profiles"),
         ));
-        let grants = Arc::new(GrantStore::load(&root.join("sandbox"), &root.join("agent")));
+        let grants = Arc::new(GrantStore::load(&root.join("sandbox")));
         let policy = Policy::create(
             registry.clone(),
             grants.clone(),

@@ -129,129 +129,6 @@ impl AgentPlugin {
         }
     }
 
-    /// 一次性迁移：旧 `agent/` 目录并入 `agent/`，旧 `agent.json` 定义并入 Agent 记录。
-    ///
-    /// 旧世界里「会话」与「智能体定义」是两份数据；新世界只有 Agent。迁移把
-    /// 会话目录整体搬到 `agent/` 下，并把 `agent.json` 的名称 / 指令 / 开关写进
-    /// 同一目录的 `agent.json` 元数据。幂等：已有记录不覆盖。
-    async fn migrate_legacy_layout(&self) {
-        let dir = self.config_file.dir().dir().to_path_buf();
-        if let Some(parent) = dir.parent() {
-            let legacy = parent.join("agent");
-            if legacy.is_dir() && legacy != dir {
-                if let Ok(entries) = std::fs::read_dir(&legacy) {
-                    for entry in entries.flatten() {
-                        let source = entry.path();
-                        if !source.is_dir() {
-                            continue;
-                        }
-                        let target = dir.join(entry.file_name());
-                        if !target.exists() {
-                            if let Err(error) = std::fs::rename(&source, &target) {
-                                symbio_plugin_api::plugin_warn!(
-                                    "agent",
-                                    "迁移旧会话目录 {:?} 失败：{error}",
-                                    source
-                                );
-                            }
-                            continue;
-                        }
-                        // 目标目录已存在（旧 agent 定义）：把会话文件合并进去。
-                        if let Ok(files) = std::fs::read_dir(&source) {
-                            for file in files.flatten() {
-                                let to = target.join(file.file_name());
-                                if !to.exists() {
-                                    let _ = std::fs::rename(file.path(), to);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let Ok(store) = self.convergence.get_store().await else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let definition = path.join("agent.json");
-            if !definition.is_file() {
-                continue;
-            }
-            let id = entry.file_name().to_string_lossy().into_owned();
-            if matches!(store.load_agent_checked(&id).await, Ok(Some(_))) {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&definition) else {
-                continue;
-            };
-            let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
-            let mut agent = super::types::Agent::new(&id);
-            let Some(meta) = agent.metadata.as_object_mut() else {
-                continue;
-            };
-            if let Some(title) = value.get("name").and_then(Value::as_str) {
-                meta.insert("title".into(), json!(title));
-            }
-            for key in ["description", "instructions"] {
-                if let Some(text) = value.get(key).and_then(Value::as_str) {
-                    meta.insert(key.into(), json!(text));
-                }
-            }
-            for key in ["enabled", "auto_reply"] {
-                if let Some(flag) = value.get(key).and_then(Value::as_bool) {
-                    meta.insert(key.into(), json!(flag));
-                }
-            }
-            if let Err(error) = store.save_agent(&agent).await {
-                symbio_plugin_api::plugin_warn!("agent", "迁移智能体定义 {id} 失败：{error}");
-            }
-        }
-    }
-
-    /// 同步搬目录：旧 `agent/` 下的会话目录并入本插件目录。
-    fn migrate_legacy_dirs_sync(&self) {
-        let dir = self.config_file.dir().dir().to_path_buf();
-        let Some(parent) = dir.parent() else {
-            return;
-        };
-        let legacy = parent.join("agent");
-        if !legacy.is_dir() || legacy == dir {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(&legacy) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let source = entry.path();
-            if !source.is_dir() {
-                continue;
-            }
-            let target = dir.join(entry.file_name());
-            if !target.exists() {
-                let _ = std::fs::rename(&source, &target);
-                continue;
-            }
-            let Ok(files) = std::fs::read_dir(&source) else {
-                continue;
-            };
-            for file in files.flatten() {
-                let to = target.join(file.file_name());
-                if !to.exists() {
-                    let _ = std::fs::rename(file.path(), to);
-                }
-            }
-        }
-    }
-
     /// 同步版：装配期先保证默认 Agent 的 `agent.json` 已落盘。
     fn ensure_default_agent_sync(&self) {
         let dir = self.config_file.dir().dir().to_path_buf();
@@ -381,18 +258,7 @@ impl AgentPlugin {
         // 自己的目录由容器经 `PLUGIN_DIR` 告知；配置就存在那里的 PLUGIN.yml
         // （反序列化使用 #[serde(default)]，自动忽略 storage_dir 等已废弃字段）
         let dir = plugin_dir_from_ctx(&*ctx, PLUGIN_ID_AGENT);
-        // 迁移期兼容：旧 `agent/PLUGIN.yml` 作为新插件配置的初始值。
-        // 只补缺，不覆盖新文件。
         let _ = std::fs::create_dir_all(dir.dir());
-        let config_path = dir.dir().join(PLUGIN_FILE);
-        if !config_path.exists() {
-            if let Some(parent) = dir.dir().parent() {
-                let legacy = parent.join("agent").join(PLUGIN_FILE);
-                if legacy.is_file() {
-                    let _ = std::fs::copy(legacy, &config_path);
-                }
-            }
-        }
         let config: AgentConfig = match dir.load::<AgentConfig>() {
             Ok(Some(c)) => c,
             Ok(None) => AgentConfig::default(),
@@ -405,16 +271,13 @@ impl AgentPlugin {
         let parent = ctx.parent();
 
         let plugin = Arc::new(AgentPlugin::new(parent, config, dir));
-        // 同步搬旧 `agent/` 目录并种一个默认 Agent：左栏/群聊成员表在第一次
-        // 请求时就应可读，不能等后台迁移任务跑完。
-        plugin.migrate_legacy_dirs_sync();
+        // 种一个默认 Agent：左栏/群聊成员表在第一次请求时就应可读。
         plugin.ensure_default_agent_sync();
         // 收尾任务要 self 的 `'static` 句柄（见字段说明），装配期登记一次。
         let _ = plugin.self_ref.set(Arc::downgrade(&plugin));
         let recovery = plugin.clone();
         let recovery_ctx = ctx.clone();
         tokio::spawn(async move {
-            recovery.migrate_legacy_layout().await;
             recovery.ensure_default_agent().await;
             recovery.recover_group_rooms(&recovery_ctx).await;
         });
@@ -624,8 +487,8 @@ impl Plugin for AgentPlugin {
             return self.handle_actions(path, &ctx).await;
         }
 
-        // 智能体存储已迁移到 <本插件目录>/ 全局目录，agent/* 系列接口
-        // 不再依赖 ctx.workdir；ctx.workdir 仅在 chat 路径和需要 Model 路由时使用。
+        // 智能体存储已收归 <本插件目录>，agent/* 系列接口不再依赖 ctx.workdir；
+        // ctx.workdir 仅在 chat 路径和需要 Model 路由时使用。
         //
         // 每个分支都**自己返回**（`match` 的值不再被使用）：本表已经没有
         // 「算出一份 Data 载荷再统一包信封」的路径了——会话与消息的数据面

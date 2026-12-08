@@ -37,8 +37,7 @@ use crate::protocol::{is_progress_surface, meta_of, waiting_card, WaitingCard, M
 
 /// 本终端认识的**呈现面**——由 [`ChatNode`] 谓词折出来，而不是直接读 `msg_type` 变体名。
 ///
-/// 为什么要这一层：`NodeKind` 正处于双形态共存档期（旧六值 ↔ 新形态 + `meta.style_tag`），
-/// 变体名会随写方迁移而删；谓词两形态都认，折一次就与协议形状解耦了。
+/// 为什么要这一层：谓词是后端对节点语义的唯一判据，折一次就与具体 wire 变体名解耦。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
     /// 正文（`msg_type` 缺省也按正文处理——早期增量还没带类型）

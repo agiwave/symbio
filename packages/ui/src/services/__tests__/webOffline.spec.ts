@@ -47,7 +47,6 @@ vi.mock('../plugin', async (importOriginal) => {
   }
 })
 
-import { isBrowserEnvironment } from '../systemLocation'
 import { getConnectionModel, reloadGatewayTransport } from '../plugin'
 import { getHomedirInfo, restoreHomedirAtStartup, switchHomedir } from '../home'
 import { adrJoin } from '@/schemas/adr'
@@ -63,9 +62,7 @@ beforeEach(() => {
 })
 
 describe('web 交付物：无后端启动链', () => {
-  it('无后端：判定为 browser，出站选 HTTP，启动前两步不中断', async () => {
-    expect(isBrowserEnvironment()).toBe(true)
-
+  it('无后端：出站选 HTTP，启动前两步不中断', async () => {
     // main.ts 启动链的前两步：定出站、引导 VDFS 根。后端全挂时都必须 resolve。
     await expect(reloadGatewayTransport()).resolves.toBeUndefined()
     await expect(ensureAdrRoot()).resolves.toBeUndefined()

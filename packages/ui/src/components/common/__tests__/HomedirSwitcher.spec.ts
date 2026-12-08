@@ -12,7 +12,7 @@
  * 3. **失败不关对话框**：切换失败要把错误留在框里（关了就只剩一个 toast，用户
  *    来不及读），同时 `busy` 期间**关不掉**（防止切换途中把对话框收了）。
  * 4. **先切出站再重载**：本地切换先保存 local 目标并重载传输，再调用
- *    `switchHomedir(path)`；不能拿 `forceNative` 提示越过已选 Server HTTP。
+ *    `switchHomedir(path)`；切换只走已选 Server 的 HTTP，不存在旁路。
  * 5. **key 的归属**：地址里的 `?token=` 与密钥输入框是同一个东西的两个入口，
  *    输入框优先。
  */
@@ -29,7 +29,6 @@ const hoisted = vi.hoisted(() => ({
   reloadGatewayTransport: vi.fn(() => Promise.resolve()),
   loadSystemLocation: vi.fn(() => ({ kind: 'local' as const, localPath: '/saved' })),
   saveSystemLocation: vi.fn(),
-  browser: false,
   pickPath: vi.fn(async (
     _kind?: string,
     _options?: { initialPath?: string; onBrowserPick?: (request: { kind: string; initialPath?: string }) => void },
@@ -59,7 +58,6 @@ vi.mock('@/services/systemLocation', async (importOriginal) => {
     ...actual,
     loadSystemLocation: hoisted.loadSystemLocation,
     saveSystemLocation: hoisted.saveSystemLocation,
-    isBrowserEnvironment: () => hoisted.browser,
   }
 })
 
@@ -99,7 +97,6 @@ beforeEach(() => {
   hoisted.reloadGatewayTransport.mockClear()
   hoisted.reloadGatewayTransport.mockResolvedValue(undefined)
   hoisted.saveSystemLocation.mockClear()
-  hoisted.browser = false
   hoisted.pickPath.mockReset()
   hoisted.pickPath.mockResolvedValue('/ picked/dir')
   currentLocation.value = { kind: 'local', localPath: '' }
@@ -248,9 +245,8 @@ describe('HomedirSwitcher — 二次确认与执行', () => {
       .toBeGreaterThan(hoisted.reloadGatewayTransport.mock.invocationCallOrder[0])
   })
 
-  it('browser local 先切到同源 Server，再经 HTTP home/reload（不 force native）', async () => {
-    hoisted.browser = true
-    const w = await openSwitcher({ localPath: '/srv/new/home' })
+  it('local 先切到同源 Server，再经 HTTP home/reload', async () => {
+      const w = await openSwitcher({ localPath: '/srv/new/home' })
     expect(w.text()).not.toContain('当前 Server')
     expect(w.text()).not.toContain('homedir')
 
@@ -321,9 +317,8 @@ describe('HomedirSwitcher — 失败与忙态', () => {
     expect(w.emitted('update:open')).toBeUndefined()
   })
 
-  it('browser local 重载失败：恢复原连接目标与传输，不报告成功', async () => {
-    hoisted.browser = true
-    hoisted.switchHomedir.mockRejectedValueOnce(new Error('Server reload 失败'))
+  it('local 重载失败：恢复原连接目标与传输，不报告成功', async () => {
+      hoisted.switchHomedir.mockRejectedValueOnce(new Error('Server reload 失败'))
     const w = await openSwitcher({ localPath: '/srv/old' }, true)
     await w.find('#sysdir-input').setValue('/srv/new')
     await w.find('.btn-primary').trigger('click')
@@ -367,9 +362,8 @@ describe('HomedirSwitcher — 失败与忙态', () => {
 })
 
 describe('HomedirSwitcher — 浏览目标目录', () => {
-  it('browser Browse 打开 Server 目录组件，选择后填入 homedir', async () => {
-    hoisted.browser = true
-    hoisted.pickPath.mockImplementationOnce(async (kind, options) => {
+  it('Browse 打开 Server 目录组件，选择后填入 homedir', async () => {
+      hoisted.pickPath.mockImplementationOnce(async (kind, options) => {
       options?.onBrowserPick?.({ kind: kind ?? 'directory' })
       return null
     })

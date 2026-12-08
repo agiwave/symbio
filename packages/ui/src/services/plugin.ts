@@ -310,11 +310,6 @@ export interface PluginOptions {
    * `Start routing` 留痕打出。缺省不写这个键——**不给来源时信封形状与从前逐字节一致**。
    */
   origin?: string;
-  /**
-   * 控制面兼容提示：保留给旧调用方，三端统一 HTTP 后不改变已选择的 Server 地址。
-   * @deprecated 传输恒为 HTTP/WS，该选项已无效果。
-   */
-  forceNative?: boolean;
 }
 
 interface SendRouteOptions extends PluginOptions {

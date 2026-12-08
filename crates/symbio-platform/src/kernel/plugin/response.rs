@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Generic success response - 保持向后兼容
+/// 通用成功响应：空字符串载荷（沿用既有 wire 形状）
 pub type SuccessResponse = String;
 
 /// 通用成功响应（带状态和消息）

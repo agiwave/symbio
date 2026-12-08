@@ -30,8 +30,7 @@ impl Drop for TempDir {
 fn grants_persist_raise_only_and_revoke_per_profile() {
     let root = TempDir::new("roundtrip");
     let sandbox = root.0.join("sandbox");
-    let agent = root.0.join("agent");
-    let store = GrantStore::load(&sandbox, &agent);
+    let store = GrantStore::load(&sandbox);
     store
         .grant("default", "shell", CapabilityRiskLevel::High)
         .unwrap();
@@ -42,7 +41,7 @@ fn grants_persist_raise_only_and_revoke_per_profile() {
         .grant("strict", "vdfs_read", CapabilityRiskLevel::Low)
         .unwrap();
 
-    let reloaded = GrantStore::load(&sandbox, &agent);
+    let reloaded = GrantStore::load(&sandbox);
     assert_eq!(
         reloaded.list("default").ceiling("shell"),
         Some(CapabilityRiskLevel::High)
@@ -53,52 +52,7 @@ fn grants_persist_raise_only_and_revoke_per_profile() {
         Some(CapabilityRiskLevel::Low)
     );
     assert!(reloaded.revoke("default", "shell").unwrap().is_empty());
-    assert!(GrantStore::load(&sandbox, &agent)
-        .list("default")
-        .is_empty());
-}
-
-#[test]
-fn legacy_grants_migrate_to_default_with_backup_and_clean_manifest() {
-    let root = TempDir::new("migrate");
-    let sandbox = root.0.join("sandbox");
-    let agent = root.0.join("agent");
-    std::fs::create_dir_all(&agent).unwrap();
-    let manifest = agent.join("PLUGIN.yml");
-    let original = "name: agent\napproval_grants:\n  shell: high\n";
-    std::fs::write(&manifest, original).unwrap();
-
-    let store = GrantStore::load(&sandbox, &agent);
-    store.ensure_ready().unwrap();
-    assert_eq!(
-        store.list("default").ceiling("shell"),
-        Some(CapabilityRiskLevel::High)
-    );
-    assert!(store.list("strict").is_empty());
-    assert_eq!(
-        std::fs::read_to_string(agent.join("PLUGIN.yml.approval-grants.bak")).unwrap(),
-        original
-    );
-    let cleaned = std::fs::read_to_string(&manifest).unwrap();
-    assert!(!cleaned.contains("approval_grants"));
-    assert!(cleaned.contains("name: agent"));
-    assert!(sandbox.join("approval-grants.json").is_file());
-}
-
-#[test]
-fn empty_legacy_grants_are_removed_without_backup() {
-    let root = TempDir::new("empty");
-    let agent = root.0.join("agent");
-    std::fs::create_dir_all(&agent).unwrap();
-    let manifest = agent.join("PLUGIN.yml");
-    std::fs::write(&manifest, "approval_grants: {}\n").unwrap();
-    let store = GrantStore::load(&root.0.join("sandbox"), &agent);
-    store.ensure_ready().unwrap();
-    assert!(store.list("default").is_empty());
-    assert!(!std::fs::read_to_string(&manifest)
-        .unwrap()
-        .contains("approval_grants"));
-    assert!(!agent.join("PLUGIN.yml.approval-grants.bak").exists());
+    assert!(GrantStore::load(&sandbox).list("default").is_empty());
 }
 
 #[test]
@@ -108,7 +62,7 @@ fn corrupt_or_unsupported_grant_storage_fails_closed() {
         let sandbox = root.0.join("sandbox");
         std::fs::create_dir_all(&sandbox).unwrap();
         std::fs::write(sandbox.join("approval-grants.json"), content).unwrap();
-        let store = GrantStore::load(&sandbox, &root.0.join("agent"));
+        let store = GrantStore::load(&sandbox);
         assert!(store.ensure_ready().is_err());
         assert!(store.list("default").is_empty());
         assert!(store
@@ -118,30 +72,10 @@ fn corrupt_or_unsupported_grant_storage_fails_closed() {
 }
 
 #[test]
-fn existing_legacy_backup_is_never_overwritten() {
-    let root = TempDir::new("backup");
-    let agent = root.0.join("agent");
-    std::fs::create_dir_all(&agent).unwrap();
-    std::fs::write(
-        agent.join("PLUGIN.yml"),
-        "approval_grants:\n  shell: high\n",
-    )
-    .unwrap();
-    std::fs::write(agent.join("PLUGIN.yml.approval-grants.bak"), "keep").unwrap();
-    let store = GrantStore::load(&root.0.join("sandbox"), &agent);
-    assert!(store.ensure_ready().is_err());
-    assert_eq!(
-        std::fs::read_to_string(agent.join("PLUGIN.yml.approval-grants.bak")).unwrap(),
-        "keep"
-    );
-    assert!(!root.0.join("sandbox/approval-grants.json").exists());
-}
-
-#[test]
 fn wire_file_contains_only_profile_scoped_plain_maps() {
     let root = TempDir::new("wire");
     let sandbox = root.0.join("sandbox");
-    let store = GrantStore::load(&sandbox, &root.0.join("agent"));
+    let store = GrantStore::load(&sandbox);
     store
         .grant("default", "shell", CapabilityRiskLevel::Medium)
         .unwrap();

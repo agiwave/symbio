@@ -157,10 +157,10 @@ describe('WS 持久会话', () => {
 })
 
 describe('传输模型与错误口径', () => {
-  it('local 默认同源 Server；forceNative 兼容提示不改变出站', async () => {
+  it('local 默认同源 Server，出站恒为 HTTP', async () => {
     expect(getConnectionModel()).toEqual({ environment: 'browser', target: 'server' })
     await expect(callPlugin('vdfs/stat')).resolves.toBeNull()
-    await expect(callPlugin('home/reload', {}, 0, { forceNative: true })).resolves.toBeNull()
+    await expect(callPlugin('home/reload', {})).resolves.toBeNull()
     expect(getOutboundConfig()).toEqual({ protocol: 'http', endpoint: 'http://localhost:1420', token: '' })
     expect(S.fetchCalls.map((c) => c.url)).toEqual([
       'http://localhost:1420/api/v1/invoke',
@@ -173,7 +173,7 @@ describe('传输模型与错误口径', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     await reloadGatewayTransport()
 
-    await expect(callPlugin('vdfs/stat', {}, 0, { forceNative: true })).rejects.toThrow('offline')
+    await expect(callPlugin('vdfs/stat')).rejects.toThrow('offline')
     expect(setLocationError).toHaveBeenCalledWith(expect.stringContaining('保留 Server HTTP 连接'))
     expect(getConnectionModel()).toEqual({ environment: 'browser', target: 'server' })
     expect(getOutboundConfig()).toEqual({ protocol: 'http', endpoint: 'http://remote.test', token: 'k' })
