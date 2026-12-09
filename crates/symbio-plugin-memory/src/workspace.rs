@@ -10,7 +10,7 @@
 //! ```
 //!
 //! 三层记忆物理名统一 `MEMORY.md`（会话 / 工作区 / 智能体），机制一致、可预测。
-//! 它与工作区的**指令文件 `AGENTS.md` 语义隔离**：后者归 `setting` 插件读取注入
+//! 它与工作区的**指令文件 `AGENTS.md` 语义隔离**：后者归 `agent` 插件读取注入
 //! （稳定指令），本文件归 memory（动态记忆）。两者各由不同所有者经作用域 provider
 //! 读写，物理隔离。
 //!
@@ -49,7 +49,7 @@ use crate::memory_file::{MemoryFile, MemoryNodeSpec, MemorySegmentSpec};
 
 /// 工作区记忆的**物理**文件名 —— `{workdir}/MEMORY.md`（三层统一）。
 ///
-/// 与指令文件 `AGENTS.md` 语义隔离：后者归 `setting`（稳定指令，两级覆盖）。
+/// 与指令文件 `AGENTS.md` 语义隔离：后者归 `agent`（稳定指令，两级覆盖）。
 /// 挂载里的名字见 [`MOUNT_FILE`]（两者刻意不同）。
 pub const WORK_MEMORY_FILE: &str = "MEMORY.md";
 

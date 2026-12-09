@@ -249,6 +249,8 @@ impl SandboxPlugin {
         PluginMeta::new(PLUGIN_ID_SANDBOX, LABEL)
             .with_description("安全运行环境：沙箱档案的 VDFS 管理 + 横切沙箱句柄发布")
             .with_version("0.2.0")
+            // 导航排序：agent(1) > model(2) > chat(3) > skill(4) > mcp(5) > sandbox(6)，其余缺省。
+            .with_order(6)
             .with_icon(
                 r#"<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/>"#,
             )

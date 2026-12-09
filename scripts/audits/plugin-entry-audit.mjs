@@ -357,7 +357,7 @@ function discoverPlugins() {
       // 分派形态：静态 `match` 分支 / 运行期规则 / 恒 `Err`
       //
       // 「恒 `Err`」的判据是**既没有分支、也没有运行期分发**——`agent` / `mcp` /
-      // `model` / `setting` 是这一类（`route` 直接返回 `NotFound` 并指路 VDFS）。
+      // `model` 是这一类（`route` 直接返回 `NotFound` 并指路 VDFS）。
       // `composite` / `local` / `web` / `vdfs` 有分支为零但按运行期集合分发，不是死路由。
       kind: arms.length
         ? 'static'

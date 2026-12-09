@@ -612,6 +612,15 @@ impl AgentPlugin {
                     prompt_segments.push(("agent-resource-tree".to_string(), rendered));
                 }
             }
+            // 两级指令（AGENTS.md，工作区级覆盖智能体级，至多一条）：原属 setting
+            // 插件，随唯一的消费方（本插件的开轮装配）迁入（见 `instructions` 模块文档）。
+            // 两级都没有 ⇒ `None` ⇒ 不注入（缺省不改任何一轮的提示词）。
+            if let Some(seg) = super::instructions::resolve(ctx).await {
+                prompt_segments.push((
+                    "agent-instructions".to_string(),
+                    super::instructions::render(&seg),
+                ));
+            }
             prompt_segments.extend(symbio_plugin_api::capability_prompts(&*manager).await);
             let system_prompt = prompt_segments
                 .into_iter()

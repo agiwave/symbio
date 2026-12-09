@@ -1,4 +1,6 @@
-//! 两级指令文件（AGENTS.md）的**读取与覆盖注入** —— setting 的第二条注入腿。
+//! 两级指令文件（AGENTS.md）的**读取与覆盖注入** —— 开轮装配时并入系统提示词的一段。
+//!
+//! 原属 setting 插件；setting 删除后随唯一的消费方（本插件的开轮装配）迁入。
 //!
 //! ## 与记忆（`memory` 的 `MEMORY.md`）语义隔离
 //!
@@ -11,7 +13,7 @@
 //! | 文件 | `{workdir}/AGENTS.md`、`{agentdir}/AGENTS.md` | 三层统一 `MEMORY.md` |
 //! | 层级 | 2 级：工作区 + 智能体 | 3 层：会话 + 工作区 + 智能体 |
 //! | 组合 | **覆盖**：有工作区则不读智能体级 | **叠加**：三层各自注入、各可开关 |
-//! | 归属 | setting | memory |
+//! | 归属 | agent | memory |
 //!
 //! ## 覆盖语义（用户拍板：仅指令覆盖，记忆仍叠加）
 //!
@@ -24,27 +26,26 @@
 //!
 //! ## 只读：内容不在配置里
 //!
-//! 本模块经作用域插件句柄（`ctx[work_store]` / `ctx[AGENT_KEY]`）以 vdfs 动作
-//! 契约**现读**文件正文，不提供写接口、不落地投影字段。文件名由 [`super::config`] 配，
-//! 默认 `AGENTS.md`。稳定指令归用户在其文件里维护，setting 只负责"读出来、给模型看"。
+//! 本模块经作用域插件句柄（`agent_home_of(ctx)` 的 work_store / store）以 vdfs
+//! 动作契约**现读**文件正文，不提供写接口、不落地投影字段。文件名固定为
+//! [`INSTRUCTION_FILE_NAME`]（行业通行约定，不再可配置——原 setting 的
+//! `agents_file_name` 配置项随插件删除）。
 
 use std::sync::Arc;
+use symbio_platform::kernel::plugin::PluginInvokeRequest;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::{action_call, payload_as, Plugin, PluginInvokeRequest, VdfsContent};
+use symbio_plugin_api::{action_call, payload_as, Plugin, VdfsContent};
 
-/// 【工作区指令】段名（收集器覆盖键）与标题
-pub const WORKSPACE_SEGMENT_NAME: &str = "workspace-instructions";
-pub const WORKSPACE_SEGMENT_TITLE: &str = "工作区指令";
+/// 两级指令文件的名字（工作区级 / 智能体级同名）。
+pub const INSTRUCTION_FILE_NAME: &str = "AGENTS.md";
 
-/// 【本智能体指令】段名（收集器覆盖键）与标题
-pub const AGENT_SEGMENT_NAME: &str = "agent-instructions";
-pub const AGENT_SEGMENT_TITLE: &str = "本智能体指令";
+/// 指令段标题（渲染为 `【{title}】`）。
+pub const INSTRUCTION_SEGMENT_TITLE: &str = "指令";
 
 /// 读取一条指令文件的正文（文件不存在 / 无作用域 / 空 → `None`）。
 ///
 /// 经作用域插件的相对地址读取：根已由宿主绑到工作区 / 智能体目录，这里只给
-/// 纯文件名（由配置给出，已校验无路径分隔符）。"还没写过"是正常状态——
-/// 读不到就当作这一层不存在，不往收集期错误桶里塞东西。
+/// 纯文件名。"还没写过"是正常状态——读不到就当作这一层不存在。
 async fn read_instructions(
     plugin: Option<Arc<dyn Plugin>>,
     ctx: &Arc<dyn PluginInvokeRequest>,
@@ -65,8 +66,6 @@ async fn read_instructions(
 
 /// 一条要注入的指令段（已按覆盖语义选定唯一一条）。
 pub struct InstructionSegment {
-    /// 收集器覆盖键
-    pub name: &'static str,
     /// 片段标题（渲染为 `【{title}】`）
     pub title: &'static str,
     /// 正文
@@ -77,21 +76,17 @@ pub struct InstructionSegment {
 ///
 /// 工作区级优先且覆盖智能体级：工作区级有内容就直接返回它，连智能体级都不读。
 /// 两级都没有 → `None`。
-pub async fn resolve(
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    file_name: &str,
-) -> Option<InstructionSegment> {
+pub async fn resolve(ctx: &Arc<dyn PluginInvokeRequest>) -> Option<InstructionSegment> {
     // 工作区级：就近优先。有内容即覆盖，不再看智能体级。
     let ws = read_instructions(
         symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.work_store()),
         ctx,
-        file_name,
+        INSTRUCTION_FILE_NAME,
     )
     .await;
     if let Some(body) = ws {
         return Some(InstructionSegment {
-            name: WORKSPACE_SEGMENT_NAME,
-            title: WORKSPACE_SEGMENT_TITLE,
+            title: INSTRUCTION_SEGMENT_TITLE,
             body,
         });
     }
@@ -100,12 +95,11 @@ pub async fn resolve(
     let agent = read_instructions(
         symbio_plugin_api::agent_home_of(ctx.as_ref()).and_then(|h| h.store()),
         ctx,
-        file_name,
+        INSTRUCTION_FILE_NAME,
     )
     .await;
     agent.map(|body| InstructionSegment {
-        name: AGENT_SEGMENT_NAME,
-        title: AGENT_SEGMENT_TITLE,
+        title: INSTRUCTION_SEGMENT_TITLE,
         body,
     })
 }

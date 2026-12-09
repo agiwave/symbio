@@ -81,7 +81,7 @@ impl AgentHome {
 /// 智能体地址里工作区的段名：`<scheme>://agent/<id>/work/**` 解析到工作区根。
 ///
 /// 工作区不再是独立的上下文键——它就是智能体地址下的这一段。读者（memory /
-/// setting / tool）拼相对地址时只认这一个常量，不各自写 `"work"`。
+/// agent / tool）拼相对地址时只认这一个常量，不各自写 `"work"`。
 pub const AGENT_WORK_SEGMENT: &str = "work";
 
 /// 智能体作用域 Key —— **键与值同住**（值是 [`AgentHome`]，本域类型）。

@@ -428,7 +428,7 @@ async fn config_write_leaves_memory_and_disk_in_agreement() {
 }
 
 /// 配置文档**只存开关与闸门**，不含记忆正文：正文只在各自的 MEMORY.md 里。
-/// （稳定指令 AGENTS.md 归 setting，动态记忆与配置彻底分离。）
+/// （稳定指令 AGENTS.md 归 agent，动态记忆与配置彻底分离。）
 #[tokio::test]
 async fn config_document_never_carries_memory_body() {
     let tmp = TempDir::new().unwrap();

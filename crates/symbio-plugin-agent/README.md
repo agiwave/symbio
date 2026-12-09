@@ -125,8 +125,9 @@ Agent 是会话持久化、事实源、地址面、装配与生命周期中心�
 
 ## 配置与文档入口
 
-- 公开设置与插件声明：`PLUGIN.yml`、`src/setting.rs`。
+- 公开设置与插件声明：`PLUGIN.yml`、`src/config.rs`。
 - 轮首装配与收件箱：`src/plugin/round.rs`。
+- 两级指令注入（AGENTS.md，工作区级覆盖智能体级）：`src/plugin/instructions.rs`。
 - 持久化与裁剪：`src/chat_agent/write.rs`。
 - 委托工具：`src/tools/subagent.rs`。
 - 专题说明见 [Agent 文档入口](src/docs/README.md "crates/symbio-plugin-agent/src/docs/README")。

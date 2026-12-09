@@ -104,6 +104,8 @@ impl ChatPlugin {
         PluginMeta::new("chat", "群聊")
             .with_description("通用群聊：房间、成员、消息与参与方接入")
             .with_version("0.1.0")
+            // 导航排序：agent(1) > model(2) > chat(3) > skill(4) > mcp(5) > sandbox(6)，其余缺省。
+            .with_order(3)
             // 双人气泡：与单人会话的单气泡区分，左栏第一眼就能认出这是群聊。
             .with_icon(ICON_CHAT)
             // 与**会话**同一形态：只列不钻（`lw`，没有 `t`）。房间是叶子，它的内部

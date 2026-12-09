@@ -59,7 +59,6 @@ use symbio_plugin_plugin_manager as _;
 use symbio_plugin_profile as _;
 use symbio_plugin_reputation as _;
 use symbio_plugin_sandbox as _;
-use symbio_plugin_setting as _;
 use symbio_plugin_skill as _;
 use symbio_plugin_slo as _;
 use symbio_plugin_task as _;

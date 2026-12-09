@@ -227,7 +227,7 @@ export const WHITELIST_BASELINE = 0
 // （值 `AgentHome` = 智能体地址 + 双视图），净 **−3**：新增 `AgentHome` / `AGENT_KEY` /
 // `agent_home_of` / `agent_id_in` 四条，退掉旧的 id / 目录 / 两个视图四条门面转出。
 // 地址即身份——插件不再分别取「id」「目录」「provider」；消费方跨 agent / memory /
-// setting / skill / tool / local / heartbeat / telegram 八个插件，远超 §5.1 两条准入。
+// skill / tool / local / heartbeat / telegram 七个插件，远超 §5.1 两条准入。
 // 113 → 117（``）：`SandboxDecision` 让 sandbox 发布方与 tool 执行闸门交换同一次
 // 快照裁决；`ApprovalGrant` 让 tool 审批恢复与 collectors 执行闸门交换一次性凭据；
 // `VdfsCaller` / `VDFS_CALLER` 让宿主管理入口与模型执行链交换进程内可信主体。

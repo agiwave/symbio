@@ -57,6 +57,7 @@ impl VdfsPlugin {
         PluginMeta::new("vdfs", "虚拟文件系统")
             .with_description("统一资源与数据访问层（Virtual Dynamic File System）")
             .with_version("0.1.0")
+            .with_hidden(true)
     }
 
     async fn get_parent(&self) -> Option<Arc<dyn Plugin>> {

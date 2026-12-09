@@ -880,6 +880,7 @@ fn unbounded_number(key: &str, label: &str, description: &str, default: Value) -
 // 读写删都转发既有会话能力（AgentStore + 会话 metadata 合并），不新造协议。
 
 pub(crate) mod actions;
+mod instructions;
 mod nodes;
 mod resource_tree;
 mod round;

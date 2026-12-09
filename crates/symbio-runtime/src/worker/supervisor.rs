@@ -115,7 +115,6 @@ const CONTROL_PREFIXES: &[&str] = &[
     "gateway/",
     "plugin_manager/",
     "sandbox/",
-    "setting/",
     "ui_prefs/",
     "telegram/",
     "model/",

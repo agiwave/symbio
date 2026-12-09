@@ -74,7 +74,6 @@ export const IDENTITIES = [
   'gateway',
   'heartbeat',
   'forecast',
-  'setting',
   'conation',
   'slo',
   'cost',
