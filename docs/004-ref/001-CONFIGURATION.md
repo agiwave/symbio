@@ -296,7 +296,7 @@ inbound_max_connections: 64
 
 > 出站配置（前端连向何处）不在这里——连接目标由前端"系统目录"切换器统一管理（localStorage 为权威），经 `initGatewayTransport` 决定同源 / 远端 HTTP 出站。
 >
-> 只读白名单是独立第二层限制：精确放行 `vdfs.list`、`vdfs.stat`、`vdfs.read`、`vdfs.search` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条路由不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
+> 只读白名单是独立第二层限制：精确放行 `vdfs.list`、`vdfs.stat`、`vdfs.read` 动作；`vdfs.watch` / `vdfs.unwatch`、SSE 与所有写操作拒绝。**白名单与可达面必须一致**：home 的四条路由不被只读白名单放行；可信 Manager 在非只读模式下可经网关访问，外部 Model 则由公开聊天白名单拒绝。设计定位是**兜底而非完整安全边界**：即便令牌泄露到可信内网，也只能读取而无法触发写操作与命令执行。
 >
 > **外部 Model 公开聊天面**始终生效，与只读模式叠加：允许空地址 `vdfs.list`、`event_bus/subscribe`，以及**声明域内**（`metadata.agent_adr`，无默认值）的 `vdfs.list|stat|read|search|watch|unwatch` 与只读动作 `agent.stats|agent.changes`；写面只有 `message.post`，且地址必须落在声明的域内（`vdfs.write` 一律拒——收件箱写口已关闭，见 [DE-063-消息投递](../003-design/063-消息投递.md "DE-063-消息投递")）。`agent/*`、`hook/*`、`telegram/*`、`home/*`、`sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit` 及一切实现方自持动作均拒绝。地址先做共享 VDFS 词法归一化，拒绝父穿越、绝对路径、Windows 尾点/尾空格和 NTFS 备用数据流（`message/<虚拟节点 ID>` 的身份冒号除外）。**`agent_adr` 是可见范围的唯一来源**：读 / 写 / 订阅三类动作都必须声明，未声明即拒——不存在任何「默认域」，那等于拿部署拓扑当授权依据。**实时订阅按地址投递**：订阅地址是通用地址语法（`<根>/agent` 是智能体列表、`<根>/model` 是模型列表），随 WS 首帧 `metadata.scope`（字符串或数组）或 SSE 的 `?agent_adr=` 声明，缺省取声明的 `agent_adr`；每个订阅地址都必须落在可见范围内。Model metadata 只保留 `path`、`action`、`trace_id`、校验后的 `agent_adr` 与 `scope`，来源主体固定为 `person/gateway`，其余客户端字段全部剥离。这是地址范围隔离，不是用户级 ACL。
 >

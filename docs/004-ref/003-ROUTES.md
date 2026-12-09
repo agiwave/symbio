@@ -150,7 +150,7 @@ lists: [route-contracts=owner]
 
 > **路由按工具名动态分发**：`local/<工具短名>`，与 LLM 工具是**同一份集合**（`route` 里 `tool_impls.iter.find(|t| t.name == path)`）——成员清单与风险等级见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")（工具面），本文不列第二遍。`shell` 族工具名按操作系统取（Windows = `cmd`），静态抽取只见占位名。
 
-> **文件编辑类原生工具已迁入 VDFS 物理层**，由 `vdfs` 插件以`vdfs_read` / `vdfs_write` / `vdfs_edit` / `vdfs_search` 等统一暴露，本插件不再提供。`ask_user` 产 `user_prompt` 节点等用户回答（与工具审批同一套回填机制）；自动模式下不产节点、返回 `tool_unavailable` 让模型自行继续。
+> **文件编辑类原生工具已迁入 VDFS 物理层**，由 `vdfs` 插件以`vdfs_read` / `vdfs_write` / `vdfs_edit` 等统一暴露，本插件不再提供。`ask_user` 产 `user_prompt` 节点等用户回答（与工具审批同一套回填机制）；自动模式下不产节点、返回 `tool_unavailable` 让模型自行继续。
 
 ### Shell 命令策略
 

@@ -27,7 +27,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::message_post;
-use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
@@ -67,7 +66,6 @@ const MODEL_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
     vdfs_list::Request::ACTION_KEY,
-    vdfs_search::Request::ACTION_KEY,
     // 会话读数动作（原 `agent/stats` / `agent/changes` path 路由）：纯读，与 vdfs
     // 读动作同口径；标识与 agent 插件 actions.rs 逐字同构（本 crate 不依赖该插件）。
     "agent.stats",

@@ -318,7 +318,9 @@ export const SDK_BASELINE = 112
 // 55 → 53（判决路由载荷下沉）：`classify/decide` 与 `classify/parse` 的两份载荷只有
 // `classify` 一个消费方（请求由它自己的债表备出、由它自己的路由解析），按 DE-023
 // 规则 B 归该插件的 `wire` 模块；跨插件共享的 `Verdict` 仍留在 `dialog`。
-export const CONTRACT_BASELINE = 53
+// 53 → 52（vdfs.search 退役）：搜索是递归 list + Glob 过滤的组合，归调用层；
+// 访问层只留原子动作，契约面少一条名字。
+export const CONTRACT_BASELINE = 52
 
 /**
  * 语法导出基线：**只许不涨**（）。

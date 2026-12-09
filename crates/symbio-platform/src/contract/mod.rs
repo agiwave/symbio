@@ -32,7 +32,6 @@ pub mod vdfs_import;
 pub mod vdfs_list;
 pub mod vdfs_mkdir;
 pub mod vdfs_read;
-pub mod vdfs_search;
 pub mod vdfs_stat;
 pub mod vdfs_test;
 pub mod vdfs_unwatch;

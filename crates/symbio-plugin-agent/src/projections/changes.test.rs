@@ -88,14 +88,6 @@ fn only_successful_annotated_writes_are_changes() {
             true,
             "{}",
         ),
-        artifact(
-            "a-3",
-            "vdfs_search",
-            None,
-            serde_json::json!({"path": "a.txt"}),
-            true,
-            "{}",
-        ),
     ];
     assert_eq!(fold(&events), vec![("a.txt".into(), FileOp::Write, 1)]);
 }

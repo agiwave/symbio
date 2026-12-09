@@ -21,11 +21,6 @@ fn readonly_allowlist() {
 
     assert!(is_readonly_allowed("", &act("vdfs.list")));
     assert!(is_readonly_allowed(&join_addr("@vfs", "agent/abc"), &read));
-    assert!(is_readonly_allowed(
-        &join_addr("@vfs", "model"),
-        &act("vdfs.search")
-    ));
-
     assert!(!is_readonly_allowed("home/get_homedir", &read));
     assert!(!is_readonly_allowed("home/get_workspace", &read));
     assert!(!is_readonly_allowed("", &act("vdfs.write")));
@@ -177,7 +172,6 @@ fn model_allows_public_chat_routes() {
         "vdfs.list",
         "vdfs.stat",
         "vdfs.read",
-        "vdfs.search",
         "vdfs.watch",
         "vdfs.unwatch",
     ] {
