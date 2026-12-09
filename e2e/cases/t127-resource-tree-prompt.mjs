@@ -79,9 +79,6 @@ export default defineCase(
 
     const hd = makeHomedir({
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
-      pluginConfigs: {
-        agent: { progress_enabled: false },
-      },
     });
 
     try {

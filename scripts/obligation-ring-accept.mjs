@@ -410,17 +410,9 @@ function logicalRounds(events) {
   return out
 }
 
-/** 会话配置里与 J7 守卫有关的两个开关（缺省视为开：出厂默认就是开）。 */
+/** 会话配置里已无 J7 守卫开关（compose/classify 已移除）。 */
 function agentFlags(events) {
-  let classifyEnabled = true
-  let composeEnabled = true
-  for (const e of events) {
-    if (e.kind !== 'agent.config') continue
-    const p = e.payload ?? {}
-    if (typeof p.classify_enabled === 'boolean') classifyEnabled = p.classify_enabled
-    if (typeof p.compose_enabled === 'boolean') composeEnabled = p.compose_enabled
-  }
-  return { classifyEnabled, composeEnabled }
+  return {}
 }
 
 /**

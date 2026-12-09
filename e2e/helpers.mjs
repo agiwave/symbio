@@ -449,9 +449,7 @@ export class MockHttp {
  * 用法：`pluginConfigs: { ...dialogFaceOff() }`；要在某个插件上再加键，传第二层：
  * `dialogFaceOff({ agent: { context_messages: 0 } })`。
  */
-export const DIALOG_FACE_OFF = Object.freeze({
-  agent: Object.freeze({ progress_enabled: false }),
-});
+export const DIALOG_FACE_OFF = Object.freeze({});
 
 /**
  * 把 `DIALOG_FACE_OFF` 展开成 `pluginConfigs` 片段（按插件深合并 `extra`）。

@@ -615,16 +615,6 @@ impl Plugin for AgentPlugin {
             // 三层文件记忆（智能体 / 工作区 / 会话）归 memory 插件：
             // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_KEY`，
             // 不认识记忆文件，也不再注册 `agent-memory` 段。
-            // 终答的运行时债表（`agent.answer`）：`classify.answered` 一经落格就欠
-            // 一笔终答，执行体问 compose/wording 或读 assist 回执，由本插件落格。
-            // 本行在 `plugin_row` 端口认领 ⇒ 模型行按端口等它，不再读 `compose_enabled`。
-            visitor
-                .put(symbio_plugin_api::debt::debt_row(
-                    crate::answer::AGENT_ANSWER,
-                    Arc::new(crate::answer::AnswerDebts)
-                        as Arc<dyn symbio_plugin_api::debt::DebtSource>,
-                ))
-                .await;
             // 终止写方（`agent.terminated`）：宿主在驱动前后把同一份只读
             // 投影交给它；谓词「终答 ∧ 无未还债」成立就落一条收束事实。
             for row in crate::termination::rows() {
@@ -663,10 +653,9 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_AGENT, AgentPlugin::build, d
 ///
 /// ## 能力开关不在这张表里
 ///
-/// `classify_enabled` / `compose_enabled` / `conation_enabled` /
-/// `skill_compile_enabled` / `readyset_cap` 的真源与表单项都随能力包走了，
+/// `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 的真源与表单项都随能力包走了，
 /// 由各自插件的 `config_definition()` 产出。本表只覆盖**仍归会话基底**的格子：
-/// 消息与记忆闸门、开场白、中途汇报、建树策略、工具授权。两个判据因此各判各的
+/// 消息与记忆闸门、建树策略、工具授权。两个判据因此各判各的
 /// 字段集——本表判 `AgentConfig`，能力包判它们自己的 `*Config`。
 ///
 /// ## 默认值单一真源

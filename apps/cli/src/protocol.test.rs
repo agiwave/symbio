@@ -19,7 +19,7 @@ fn interaction(status: NodeStatus, meta: Value) -> ChatNode {
 
 #[test]
 fn opening_node_is_progress() {
-    // 写侧形状：`chat_loop/compose.rs` 的开场白节点（重建侧 `opening_node` 同形）
+    // 写侧形状：开场白节点（重建侧 `opening_node` 同形）
     let meta = json!({"surface": "reply", "reason": "unclassified", "exclude_from_context": true});
     assert!(is_progress_surface(Some(&meta)));
 }

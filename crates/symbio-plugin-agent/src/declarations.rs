@@ -28,9 +28,9 @@ pub(crate) const EVENT_MESSAGE_EDITED: &str = "message.edited";
 
 /// 对话面里**只有本插件读写**的三条（首响 / 进度 / 过程报告）。
 ///
-/// 写方与读方都在本插件（`opening` / `progress` / `runtime`），没有第二个插件在生产
-/// 代码里引用它们 ⇒ 名字随 owner 走，不进 `PLUGIN.yml` 的共享表、不出现在清单生成物里
-/// （CS-007）。端到端折叠（`symbio-sdk` 的投影）只吃传入的词汇表，不 import 这些名字。
+/// 生产侧已无写方（首响 / 进度 / 过程汇报机制已移除）；这些事件声明保留是为了
+/// 存量 WAL 重放时不丢节点。名字随 owner 走，不进 `PLUGIN.yml` 的共享表、不出现在
+/// 清单生成物里（CS-007）。
 pub(crate) const EVENT_CHAT_ASSISTANT_OPENING: &str = "chat.assistant.opening";
 pub(crate) const EVENT_CHAT_ASSISTANT_PROGRESS: &str = "chat.assistant.progress";
 pub(crate) const EVENT_CHAT_ASSISTANT_REPORTED: &str = "chat.assistant.reported";
@@ -67,7 +67,7 @@ pub(crate) const AGENT_CLOSE_SCOPE: &str = "agent.close-scope";
 /// （`OrphanFact`），不参与派发。实际写方是宿主侧簿记写方（`termination.rs`）。
 ///
 /// 首响（`chat.assistant.opening`）没有同形的归宿行：它的 `FactDecl` 一并退场了
-/// 理由见下面 `FACTS` 的注释——格位由 `EventDecl` 声明，形状只在
+/// （生产侧已无写方，仅保留存量 WAL 重放路径）——格位由 `EventDecl` 声明，形状只在
 /// 「视图 / 行按字段读」时才需要 `FactDecl` 那一份；首响两样都没有。
 pub(crate) const AGENT_TERMINATED_SEAT: &str = "agent.terminated-seat";
 
@@ -178,7 +178,7 @@ pub(crate) const ROWS: &[Decl] = &[
         unless: &[],
     },
     // 首响格**没有**归宿行：它不再登记 `FactDecl`，`OrphanFact` 也就无从
-    // 提起。首响的债由 `OpeningDebts` 在运行时按开关申报（见 `opening.rs`），
+    // 提起。首响族已移除生产写方，仅保留存量 WAL 重放路径。
     // 与这张静态表无关。
     // 终止格的归宿（`owes` 被 `until` 覆盖 ⇒ 开不出账）：写方是宿主侧簿记写方，不在债表里；
     // 这里只负责让装载期查得到「谁看护这条事实」。
