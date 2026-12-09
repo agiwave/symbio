@@ -37,15 +37,13 @@ use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
-use url::Url;
+use serde_json::json;
 
 use crate::breaker::{CircuitBreaker, GateDecision};
 use crate::declarations::EVENT_AUTHZ_DENIED;
 use crate::result_guard::{guard_result, DEFAULT_TOKEN_CAP};
 use crate::PLUGIN_ID_TOOL;
 use symbio_plugin_api::collectors::{approval_policy_of, PolicyBinding};
-use symbio_plugin_api::hooks::{fire_hook, HookEvent};
 use symbio_plugin_api::{
     chat_node::{ChatNode, NodeStatus, CHAT_STYLE_TAG_TOOL},
     effects::annotations,
@@ -1360,27 +1358,6 @@ async fn refuse_protocol(
     )
 }
 
-/// 工具生命周期钩子（Pre/PostToolUse）由**执行体**触发：环不按事件名调钩子，
-/// 只搬工具名与参数（DE-048 ）。
-async fn fire_post_hook(
-    parent: &Arc<dyn Plugin>,
-    tool_name: &str,
-    tool_input: &serde_json::Value,
-    tool_output: serde_json::Value,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) {
-    let _ = fire_hook(
-        &Some(parent.clone()),
-        HookEvent::PostToolUse {
-            tool_name: tool_name.to_string(),
-            tool_input: tool_input.clone(),
-            tool_output,
-        },
-        ctx.clone(),
-    )
-    .await;
-}
-
 /// 沙箱拦截载荷 → 面向调用方的可读文本（不解释业务语义，只做通用取值）。
 fn sandbox_block_text(payload: &serde_json::Value) -> String {
     payload
@@ -2084,49 +2061,8 @@ impl ToolPort {
         }
 
         // 上下文在旧端口单测里可能缺席；授权 / 闸门的拒绝事实不该因缺上下文而丢失，
-        // 所以先把上下文解析成 Option，钩子只在有上下文时触发；走到能力调用前再
-        // 按原口径响亮失败。
+        // 走到能力调用前再按原口径响亮失败。
         let request = exec.ctx.clone();
-        let hook_parent = request
-            .as_ref()
-            .and_then(|ctx| ctx.parent())
-            .and_then(|w| w.upgrade());
-        if let (Some(ctx), Some(parent)) = (request.as_ref(), hook_parent.as_ref()) {
-            plugin_info!(
-                "tool",
-                "[Tool] 请求发起: {} args={}",
-                tool_name,
-                args_summary(&args, 200)
-            );
-            // 工具生命周期钩子的入方向：由执行体触发，环不按事件名调钩子（DE-048 ）。
-            let pre = fire_hook(
-                &Some(parent.clone()),
-                HookEvent::PreToolUse {
-                    tool_name: tool_name.clone(),
-                    tool_input: args.clone(),
-                },
-                ctx.clone(),
-            )
-            .await;
-            if !pre.should_proceed {
-                let reason = pre
-                    .block_reason
-                    .unwrap_or_else(|| "Blocked by pre hook".to_string());
-                let text = format!("Blocked: {reason}");
-                let why = format!("被 PreToolUse 钩子拦下：{reason}");
-                return finish_with(
-                    text,
-                    false,
-                    None,
-                    archive_vdfs.as_ref(),
-                    exec.ctx.as_ref(),
-                    agent_addr,
-                    Some("blocked"),
-                    &why,
-                )
-                .await;
-            }
-        }
 
         // 授权只走上面那条 gate 入口（单一判定点）：执行这一笔时不再重判。
         // 通用端口调用可能不带协议读数；名字仍为空时按协议失败拒绝。
@@ -2160,16 +2096,6 @@ impl ToolPort {
                 GateDecision::Refuse => {
                     // 验收 1：拒绝**零事件**——只回结果，不落事实。
                     let text = "Refused: 未持外部执行能力（produce.artifact），本次调用未执行";
-                    if let (Some(ctx), Some(parent)) = (request.as_ref(), hook_parent.as_ref()) {
-                        fire_post_hook(
-                            parent,
-                            &tool_name,
-                            &args,
-                            serde_json::json!({ "error": text }),
-                            ctx,
-                        )
-                        .await;
-                    }
                     return refused(text, failure_kind::PERMISSION_DENIED);
                 }
                 GateDecision::Break { reason } => {
@@ -2180,16 +2106,6 @@ impl ToolPort {
                         ])
                         .await;
                     let text = format!("Refused: 外部执行闸门熔断（{reason}），本次调用未执行");
-                    if let (Some(ctx), Some(parent)) = (request.as_ref(), hook_parent.as_ref()) {
-                        fire_post_hook(
-                            parent,
-                            &tool_name,
-                            &args,
-                            serde_json::json!({ "error": text }),
-                            ctx,
-                        )
-                        .await;
-                    }
                     return refused(&text, failure_kind::TOOL_UNAVAILABLE);
                 }
             }
@@ -2205,20 +2121,6 @@ impl ToolPort {
                 agent_addr,
             )
             .await;
-        };
-        let parent = match hook_parent {
-            Some(p) => p,
-            None => {
-                return finish(
-                    "Error: No parent plugin".to_string(),
-                    false,
-                    None,
-                    archive_vdfs.as_ref(),
-                    exec.ctx.as_ref(),
-                    agent_addr,
-                )
-                .await
-            }
         };
 
         // 入方向：模型给的**线上名** → 能力名。
@@ -2275,14 +2177,6 @@ impl ToolPort {
                 if let Some(verdict) = blocked {
                     let text = sandbox_block_text(&verdict);
                     let why = format!("被沙箱拦下：{text}");
-                    fire_post_hook(
-                        &parent,
-                        &tool_name,
-                        &args,
-                        serde_json::json!({ "error": text }),
-                        &ctx,
-                    )
-                    .await;
                     return finish_with(
                         format!("Blocked: {text}"),
                         false,
@@ -2337,14 +2231,6 @@ impl ToolPort {
                 },
             ) {
                 let text = format!("Refused: {}", judged.reason);
-                fire_post_hook(
-                    &parent,
-                    &tool_name,
-                    &args,
-                    serde_json::json!({ "error": text }),
-                    &ctx,
-                )
-                .await;
                 return refused(&text, judged.kind);
             }
         }
@@ -2504,14 +2390,6 @@ impl ToolPort {
                         tool_call_id
                     );
                     let text = format!("Error: 工具 {} 被用户中止，未返回结果", tool_name);
-                    fire_post_hook(
-                        &parent,
-                        &tool_name,
-                        &args,
-                        serde_json::json!({ "error": text }),
-                        &ctx,
-                    )
-                    .await;
                     return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), agent_addr).await;
                 }
                 _ = tokio::time::sleep(std::time::Duration::from_secs(TOOL_EXEC_IDLE_TIMEOUT_SECS)) => {
@@ -2531,14 +2409,6 @@ impl ToolPort {
                         "Error: 工具 {} 已 {} 秒无任何进展，已强制中断（疑似挂死）",
                         tool_name, TOOL_EXEC_IDLE_TIMEOUT_SECS
                     );
-                    fire_post_hook(
-                        &parent,
-                        &tool_name,
-                        &args,
-                        serde_json::json!({ "error": text }),
-                        &ctx,
-                    )
-                    .await;
                     return finish(text, false, None, archive_vdfs.as_ref(), exec.ctx.as_ref(), agent_addr).await;
                 }
             }
@@ -2551,14 +2421,6 @@ impl ToolPort {
                         Ok(d) => d,
                         Err(_) => {
                             let text = "Error: Failed to deserialize payload".to_string();
-                            fire_post_hook(
-                                &parent,
-                                &tool_name,
-                                &args,
-                                serde_json::json!({ "error": text }),
-                                &ctx,
-                            )
-                            .await;
                             return finish(
                                 text,
                                 false,
@@ -2612,14 +2474,6 @@ impl ToolPort {
                             .and_then(|v| v.as_str())
                             .unwrap_or("-")
                     );
-                    fire_post_hook(
-                        &parent,
-                        &tool_name,
-                        &args,
-                        serde_json::json!({ "content": res.clone() }),
-                        &ctx,
-                    )
-                    .await;
                     finish(
                         res,
                         true,
@@ -2632,14 +2486,6 @@ impl ToolPort {
                 }
                 _ => {
                     let text = "Error: Unexpected payload type".to_string();
-                    fire_post_hook(
-                        &parent,
-                        &tool_name,
-                        &args,
-                        serde_json::json!({ "error": text }),
-                        &ctx,
-                    )
-                    .await;
                     finish(
                         text,
                         false,
@@ -2661,14 +2507,6 @@ impl ToolPort {
                     )
                 );
                 let text = format!("Error: {e}");
-                fire_post_hook(
-                    &parent,
-                    &tool_name,
-                    &args,
-                    serde_json::json!({ "error": text }),
-                    &ctx,
-                )
-                .await;
                 finish(
                     text,
                     false,
@@ -2717,100 +2555,6 @@ fn resolve(wire: &str, aliases: &std::collections::BTreeMap<String, String>) -> 
         return None;
     }
     Some(first.0.clone())
-}
-
-/// 参数摘要：仅保留诊断白名单字段，其余值只记录形状；截断落在字符边界上。
-fn args_summary(args: &serde_json::Value, max_bytes: usize) -> String {
-    let s = log_args(args).to_string();
-    if s.len() <= max_bytes {
-        s
-    } else {
-        let mut end = max_bytes;
-        while end > 0 && !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}…(len={})", &s[..end], args.to_string().len())
-    }
-}
-
-fn log_args(args: &Value) -> Value {
-    let Some(fields) = args.as_object() else {
-        return log_redacted_shape(args);
-    };
-    let mut summary = Map::new();
-    for (key, value) in fields {
-        let normalized = key.to_ascii_lowercase();
-        let projected = if is_safe_log_key(&normalized) {
-            log_safe_value(&normalized, value)
-        } else {
-            log_redacted_shape(value)
-        };
-        summary.insert(key.clone(), projected);
-    }
-    Value::Object(summary)
-}
-
-fn is_safe_log_key(key: &str) -> bool {
-    matches!(
-        key.to_ascii_lowercase().as_str(),
-        "path"
-            | "paths"
-            | "workdir"
-            | "cwd"
-            | "agent_adr"
-            | "tool_call_id"
-            | "timeout"
-            | "timeout_secs"
-            | "limit"
-            | "offset"
-            | "depth"
-            | "recursive"
-            | "method"
-            | "operation"
-            | "enabled"
-            | "dry_run"
-            | "url"
-            | "base_url"
-    )
-}
-
-fn log_safe_value(key: &str, value: &Value) -> Value {
-    match value {
-        Value::String(text) if matches!(key, "url" | "base_url") => log_url(text),
-        Value::Array(items) if key == "paths" => Value::Array(items.iter().map(log_path).collect()),
-        Value::String(_) | Value::Number(_) | Value::Bool(_) => value.clone(),
-        _ => log_redacted_shape(value),
-    }
-}
-
-fn log_path(value: &Value) -> Value {
-    match value {
-        Value::String(path) => Value::String(path.clone()),
-        _ => log_redacted_shape(value),
-    }
-}
-
-fn log_url(raw: &str) -> Value {
-    match Url::parse(raw) {
-        Ok(mut url) => {
-            if url.set_username("").is_err() || url.set_password(None).is_err() {
-                return log_redacted_shape(&Value::String(raw.to_string()));
-            }
-            url.set_query(None);
-            url.set_fragment(None);
-            Value::String(url.to_string())
-        }
-        Err(_) => log_redacted_shape(&Value::String(raw.to_string())),
-    }
-}
-
-fn log_redacted_shape(value: &Value) -> Value {
-    match value {
-        Value::String(text) => json!({ "redacted": "string", "bytes": text.len() }),
-        Value::Array(items) => json!({ "redacted": "array", "len": items.len() }),
-        Value::Object(fields) => json!({ "redacted": "object", "keys": fields.len() }),
-        _ => json!({ "redacted": true }),
-    }
 }
 
 /// 工具结果里「给模型看的正文」字段名（[`extract_result`] 的第 1 条判据）。

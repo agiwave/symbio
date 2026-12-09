@@ -95,7 +95,7 @@ crates/symbio-plugin-gateway/src/
   `vdfs.list|tree|stat|read|search|watch|unwatch`；
 - 写面只有 `message.post`，且地址必须落在声明的域内（`metadata.agent_adr`，无默认值）；
   `vdfs.write` 一律拒绝——收件箱写口已关闭，它不再是一条投递路径（DE-063 §5）；
-- 其余路由一律拒绝，包括 `agent/*` 内部编排、`hook/*`、`telegram/*`、`home/*`、
+- 其余路由一律拒绝，包括 `agent/*` 内部编排、`telegram/*`、`home/*`、
   `sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit`；
 - 智能体地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
   NTFS 备用数据流；`message/<虚拟节点 ID>` 的末段允许 `round:` / `opening:` / `report:` 等

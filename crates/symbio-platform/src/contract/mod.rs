@@ -16,8 +16,6 @@ pub mod chat_notify;
 pub mod compose_wording;
 pub mod dialog;
 pub mod event_bus;
-pub mod hook;
-pub mod hook_fire;
 pub mod llm;
 pub mod merge_kernel;
 pub mod message_post;

@@ -64,11 +64,6 @@ pub const ROUTE_HOME_GET_HOMEDIR: &str = "home/get_homedir";
 /// home/reload — 热重载：切换 homedir（可选）并重建全部子插件。
 pub const ROUTE_HOME_RELOAD: &str = "home/reload";
 
-// ============ hook ============
-
-/// hook/fire — 触发一次命名 hook（生命周期点调用，插件之间的通用挂钩）。
-pub const ROUTE_HOOK_FIRE: &str = "hook/fire";
-
 // ============ model ============
 
 /// model/project_tools — 本轮工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。

@@ -212,9 +212,6 @@ export const INTERNAL_ROUTES = [
   "classify/parse", // agent 编排层 → classify 应答解析
   "compose/wording", // agent 编排层 → compose 措辞（Rust 调用方常量）
   "model/project_tools", // agent 编排层 → model 工具名投影（Rust 调用方常量）
-  "hook/fire", // 工具执行器 → hook 挂钩（Rust 调用方常量）
-  "hook/list", // hook 注册表枚举
-  "hook/register", // hook 注册表登记
   // telegram 通道：前端零使用、外部 Model 被入口白名单拒绝，调用方只有 CLI 运维
   // 与 e2e；通道自身的收发走 Telegram API 与 agent 地址面（round.rs），不经这些
   // 路由被其它插件消费——运维动词不进对外常量表。

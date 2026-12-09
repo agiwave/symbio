@@ -322,7 +322,7 @@ export const SDK_BASELINE = 112
 // 访问层只留原子动作，契约面少一条名字。
 // 52 → 51（vdfs.edit 退役）：精确替换是 read → write 的组合，归调用层；
 // 访问层只留原子动作。
-export const CONTRACT_BASELINE = 51
+export const CONTRACT_BASELINE = 50
 
 /**
  * 语法导出基线：**只许不涨**（）。

@@ -114,7 +114,6 @@ const CONTROL_PREFIXES: &[&str] = &[
     "model/",
     "classify/",
     "compose/",
-    "hook/",
     "skill/",
     "heartbeat/",
 ];

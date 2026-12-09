@@ -34,7 +34,6 @@ symbio-plugin-gateway = { path = "../symbio-plugin-gateway" }
 symbio-plugin-glossary = { path = "../symbio-plugin-glossary" }
 symbio-plugin-heartbeat = { path = "../symbio-plugin-heartbeat" }
 symbio-plugin-home = { path = "../symbio-plugin-home" }
-symbio-plugin-hook = { path = "../symbio-plugin-hook" }
 symbio-plugin-local = { path = "../symbio-plugin-local" }
 symbio-plugin-mcp = { path = "../symbio-plugin-mcp" }
 symbio-plugin-memory = { path = "../symbio-plugin-memory" }

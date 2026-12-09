@@ -98,7 +98,6 @@ export default defineCase(
 
       for (const [path, payload, action] of [
         ['agent/stats', {}],
-        ['hook/list', {}],
         ['local/cmd', { command: 'echo nope' }],
         [`${rootAddr}/agent/unused-t118`, {}, 'vdfs.delete'],
         [`${rootAddr}/local/not-inbox.txt`, { content: { text: 'nope' } }, 'vdfs.write'],

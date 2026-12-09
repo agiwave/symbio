@@ -160,7 +160,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
 async fn model_policy_runs_before_routing_and_manager_keeps_management_access() {
     let router = RecordingRouter::new();
     let ingress = GatewayIngress::new(router.clone(), false);
-    for path in ["hook/list", "agent/stats", "local/cmd"] {
+    for path in ["local/cmd", "agent/stats", "local/cmd"] {
         assert!(ingress
             .invoke(
                 PluginMessageWire {
@@ -186,14 +186,14 @@ async fn model_policy_runs_before_routing_and_manager_keeps_management_access() 
     ingress
         .invoke_trusted(
             PluginMessageWire {
-                metadata: json!({ "path": "hook/list" }),
+                metadata: json!({ "path": "local/cmd" }),
                 payload: json!({}),
             },
             CancellationToken::new(),
         )
         .await
         .expect("manager route");
-    assert_eq!(router.calls.lock().await[0].0, "hook/list");
+    assert_eq!(router.calls.lock().await[0].0, "local/cmd");
 }
 
 #[tokio::test]

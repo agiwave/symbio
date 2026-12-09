@@ -447,8 +447,6 @@ export const INTERNAL_NAMES = Object.freeze([
   'gateway_status',
   'telegram',
   'telegram_send',
-  'hook',
-  'hook_fire',
   'event_bus',
   'event_bus_ping',
   'vdfs_root',

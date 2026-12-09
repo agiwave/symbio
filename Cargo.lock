@@ -4400,7 +4400,6 @@ dependencies = [
  "symbio-plugin-glossary",
  "symbio-plugin-heartbeat",
  "symbio-plugin-home",
- "symbio-plugin-hook",
  "symbio-plugin-local",
  "symbio-plugin-mcp",
  "symbio-plugin-memory",
@@ -4705,23 +4704,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "symbio-plugin-hook"
-version = "0.1.14"
-dependencies = [
- "async-trait",
- "reqwest 0.13.5",
- "serde",
- "serde_json",
- "symbio-plugin-api",
- "tempfile",
- "time",
- "tokio",
- "tracing",
- "url",
- "uuid",
 ]
 
 [[package]]
