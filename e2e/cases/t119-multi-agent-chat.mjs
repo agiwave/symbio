@@ -162,10 +162,13 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
     assert(JSON.stringify(requests[1].body).includes('独立智能体读取'), '工具结果应进入模型事实');
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
-    const progress = snapshot.members.find((item) => item.principal.principal_adr === assistantAdr).progress;
-    assert(progress?.detail_ref?.endsWith('/work.stream'), '成员进展应指向群聊扩展工作流');
-    assert(!progress.detail_ref.includes('/agent/'), '工作流不得依赖旧会话地址');
-    const streamItems = dataOf(await cli.actionInvoke(progress.detail_ref, 'vdfs.list'), '读取工作消息流');
+    const workRef = dataOf(await cli.actionInvoke(roomPath, 'chat.work_ref', {
+      principal_adr: assistantAdr,
+    }), '读取成员工作流');
+    const detailRef = workRef.detail_ref;
+    assert(detailRef?.endsWith('/work.stream'), '成员工作流应指向群聊扩展数据');
+    assert(!detailRef.includes('/agent/'), '工作流不得依赖旧会话地址');
+    const streamItems = dataOf(await cli.actionInvoke(detailRef, 'vdfs.list'), '读取工作消息流');
     assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
     const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === assistantAdr), '工具请求应归智能体主体');
@@ -198,7 +201,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       '模型最后一段正文不得被当成发言',
     );
     const secondRound = dataOf(
-      await cli.actionInvoke(progress.detail_ref, 'vdfs.list'),
+      await cli.actionInvoke(detailRef, 'vdfs.list'),
       '读取第二轮工作消息流',
     ).items.filter((entry) => entry.ext === 'message');
     assert(
@@ -219,7 +222,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
     await cli.actionInvoke(roomPath, 'vdfs.delete', { recursive: true });
     assert((await cli.actionInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');
-    assert((await cli.actionInvoke(progress.detail_ref, 'vdfs.stat')).status !== 200, '工作消息流随房间删除');
+    assert((await cli.actionInvoke(detailRef, 'vdfs.stat')).status !== 200, '工作消息流随房间删除');
   } finally {
     cli.stop();
     llm.stop();

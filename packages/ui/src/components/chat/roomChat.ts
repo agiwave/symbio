@@ -28,13 +28,6 @@ export interface ChatParticipant {
   membership: ChatMembership
 }
 
-export interface ChatMemberProgress {
-  status: string
-  text?: string
-  updated_at: ChatTimestamp
-  detail_ref?: string | null
-}
-
 export interface ChatMember {
   principal: ChatPrincipal
   source_plugin: string
@@ -43,7 +36,6 @@ export interface ChatMember {
   auto_join: boolean
   required: boolean
   removable: boolean
-  progress?: ChatMemberProgress | null
 }
 
 export interface ChatMessage {
@@ -178,17 +170,6 @@ function participant(value: unknown): ChatParticipant {
   }
 }
 
-function progress(value: unknown): ChatMemberProgress | null | undefined {
-  if (value == null) return value as null | undefined
-  const raw = record(value, 'member.progress')
-  return {
-    status: text(raw.status, 'member.progress.status'),
-    text: optionalText(raw.text, 'member.progress.text'),
-    updated_at: timestamp(raw.updated_at, 'member.progress.updated_at'),
-    detail_ref: optionalText(raw.detail_ref, 'member.progress.detail_ref'),
-  }
-}
-
 function member(value: unknown): ChatMember {
   const raw = record(value, 'member')
   return {
@@ -199,7 +180,6 @@ function member(value: unknown): ChatMember {
     auto_join: bool(raw.auto_join, 'member.auto_join'),
     required: bool(raw.required, 'member.required'),
     removable: bool(raw.removable, 'member.removable'),
-    progress: progress(raw.progress),
   }
 }
 

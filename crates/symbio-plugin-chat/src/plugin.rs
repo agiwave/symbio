@@ -62,17 +62,9 @@ pub struct ChatPlugin {
     router: Option<Weak<dyn Plugin>>,
     /// 按房间串行的写锁。
     ///
-    /// 原先是一把全局锁：任一成员的写（流式展示帧、进度）都会阻塞其它成员和其它
-    /// 房间。房间只是共享环境、成员各自驱动，写路径只需要对**同一房间**串行。
+    /// 原先是一把全局锁：任一成员的写都会阻塞其它成员和其它房间。房间只是共享
+    /// 环境、成员各自驱动，写路径只需要对**同一房间**串行。
     rooms: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    deleted: Mutex<HashSet<String>>,
-}
-
-/// 房间事件通知的两种动作；动作键由契约层给出，这里的枚举只做内部分支。
-#[derive(Clone, Copy)]
-enum RoomEvent {
-    Notify,
-    Deleted,
 }
 
 impl ChatPlugin {
@@ -87,7 +79,6 @@ impl ChatPlugin {
             store,
             router,
             rooms: Mutex::new(HashMap::new()),
-            deleted: Mutex::new(HashSet::new()),
         }
     }
 
@@ -471,12 +462,7 @@ impl ChatPlugin {
         Ok(message)
     }
 
-    async fn notify_sources(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        room_id: &str,
-        event: RoomEvent,
-    ) {
+    async fn notify_sources(&self, ctx: &Arc<dyn PluginInvokeRequest>, room_id: &str) {
         let Ok(file) = self.store.load_room(room_id).await else {
             return;
         };
@@ -491,13 +477,7 @@ impl ChatPlugin {
         sources.sort();
         sources.dedup();
         for source in sources {
-            Self::spawn_notification(
-                router.clone(),
-                ctx.clone(),
-                source,
-                &file.room.room_adr,
-                event,
-            );
+            Self::spawn_notification(router.clone(), ctx.clone(), source, &file.room.room_adr);
         }
     }
 
@@ -506,35 +486,19 @@ impl ChatPlugin {
         host: Arc<dyn PluginInvokeRequest>,
         source: String,
         room_adr: &str,
-        event: RoomEvent,
     ) {
         let room_adr = room_adr.to_string();
         tokio::spawn(async move {
             let call = host.fork();
-            let action = match event {
-                RoomEvent::Notify => {
-                    call.set_raw(
-                        symbio_plugin_api::chat_notify::ACTION_KEY,
-                        Arc::new(json!({ "room_adr": room_adr })),
-                    );
-                    call.set_raw(
-                        symbio_plugin_api::PLUGIN_ACTION_KEY,
-                        Arc::new(symbio_plugin_api::chat_notify::ACTION_KEY.to_string()),
-                    );
-                    symbio_plugin_api::chat_notify::ACTION_KEY
-                }
-                RoomEvent::Deleted => {
-                    call.set_raw(
-                        symbio_plugin_api::chat_room_deleted::ACTION_KEY,
-                        Arc::new(json!({ "room_adr": room_adr })),
-                    );
-                    call.set_raw(
-                        symbio_plugin_api::PLUGIN_ACTION_KEY,
-                        Arc::new(symbio_plugin_api::chat_room_deleted::ACTION_KEY.to_string()),
-                    );
-                    symbio_plugin_api::chat_room_deleted::ACTION_KEY
-                }
-            };
+            call.set_raw(
+                symbio_plugin_api::chat_notify::ACTION_KEY,
+                Arc::new(json!({ "room_adr": room_adr })),
+            );
+            call.set_raw(
+                symbio_plugin_api::PLUGIN_ACTION_KEY,
+                Arc::new(symbio_plugin_api::chat_notify::ACTION_KEY.to_string()),
+            );
+            let action = symbio_plugin_api::chat_notify::ACTION_KEY;
             match tokio::time::timeout(NOTIFY_TIMEOUT, router.route(source.clone(), call)).await {
                 Ok(Ok(_)) => {}
                 Ok(Err(PluginError::NotFound(_))) => {}
@@ -547,10 +511,7 @@ impl ChatPlugin {
     }
 
     async fn ensure_room_live(&self, room_id: &str) -> VdfsResult<()> {
-        if !safe_segment(room_id)
-            || self.deleted.lock().await.contains(room_id)
-            || !self.store.root().join(room_id).join(ROOT_FILE).is_file()
-        {
+        if !safe_segment(room_id) || !self.store.root().join(room_id).join(ROOT_FILE).is_file() {
             return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")));
         }
         Ok(())
@@ -565,20 +526,6 @@ impl ChatPlugin {
         key: &str,
     ) -> PluginInvokeResponse<PluginPayload> {
         match key {
-            actions::ROOMS => {
-                if !path.is_empty() {
-                    return Err(VdfsError::invalid("房间清单只能落在群聊根地址").into());
-                }
-                let rooms = self
-                    .store
-                    .list_rooms()
-                    .await
-                    .map_err(VdfsError::internal)?
-                    .into_iter()
-                    .map(|file| file.room)
-                    .collect::<Vec<_>>();
-                Ok(PluginPayload::new(&rooms))
-            }
             actions::CREATE => {
                 if !path.is_empty() {
                     return Err(VdfsError::invalid("创建群聊只能落在群聊根地址").into());
@@ -646,7 +593,7 @@ impl ChatPlugin {
                 }
                 let request: actions::PostRequest = ctx.payload()?;
                 let message = self.send_message(ctx, room_id, request).await?;
-                self.notify_sources(ctx, room_id, RoomEvent::Notify).await;
+                self.notify_sources(ctx, room_id).await;
                 Ok(PluginPayload::new(&actions::PostResponse {
                     seq: Some(message.seq),
                     id: message.id,
@@ -672,15 +619,6 @@ impl ChatPlugin {
                 };
                 self.set_member(ctx, room_id, &principal_adr, key == actions::JOIN)
                     .await?;
-                respond_empty()
-            }
-            actions::PROGRESS => {
-                let room_id = room_of(path);
-                if !safe_segment(room_id) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
-                }
-                let request: actions::ProgressRequest = ctx.payload()?;
-                self.write_progress(room_id, request).await?;
                 respond_empty()
             }
             other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
@@ -756,42 +694,6 @@ impl ChatPlugin {
         }
         self.store
             .save_room(&file)
-            .await
-            .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, room_id);
-        Ok(())
-    }
-
-    /// 写成员进度（`chat.progress`）。
-    async fn write_progress(
-        &self,
-        room_id: &str,
-        request: actions::ProgressRequest,
-    ) -> VdfsResult<()> {
-        require_principal_adr(&request.principal_adr)?;
-        let file = self
-            .store
-            .load_room(room_id)
-            .await
-            .map_err(VdfsError::not_found)?;
-        if !file
-            .members
-            .iter()
-            .any(|member| member.principal.principal_adr == request.principal_adr)
-        {
-            return Err(forbidden("该成员不在房间中"));
-        }
-        if request.status.chars().count() > 40 || request.text.len() > 4096 {
-            return Err(VdfsError::invalid("进度状态或文本超长"));
-        }
-        let progress = Progress {
-            status: request.status,
-            text: request.text,
-            updated_at: now_ms(),
-            detail_ref: request.detail_ref,
-        };
-        self.store
-            .write_progress(room_id, &request.principal_adr, &progress)
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
@@ -1131,8 +1033,6 @@ impl ChatPlugin {
                 if path.contains('/') {
                     let room_id = path.split('/').next().unwrap_or_default();
                     self.ensure_room_live(room_id).await?;
-                } else if self.deleted.lock().await.contains(path) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{path}")).into());
                 }
                 let response = self.write(ctx, path, &req.content).await?;
                 respond(&response)
@@ -1147,38 +1047,12 @@ impl ChatPlugin {
                 }
                 let lock = self.room_lock(path).await;
                 let _guard = lock.lock().await;
-                self.deleted.lock().await.insert(path.to_string());
-                let result = self.store.delete_room(path).await;
-                if result.is_err() {
-                    self.deleted.lock().await.remove(path);
-                }
-                let members = result.map_err(VdfsError::not_found)?;
+                self.store
+                    .delete_room(path)
+                    .await
+                    .map_err(VdfsError::not_found)?;
                 drop(_guard);
                 vdfs_notify_change(PLUGIN_ID, path);
-                let sources: HashSet<String> = match self.source_names(ctx).await {
-                    Ok(sources) => sources.into_iter().collect(),
-                    Err(error) => {
-                        symbio_plugin_api::plugin_warn!(
-                            PLUGIN_ID,
-                            "删除群聊 {path} 时无法枚举来源，回退通知当前成员：{error}"
-                        );
-                        members
-                            .into_iter()
-                            .map(|member| member.source_plugin)
-                            .collect()
-                    }
-                };
-                if let Some(router) = self.router.as_ref().and_then(Weak::upgrade) {
-                    for source in sources {
-                        Self::spawn_notification(
-                            router.clone(),
-                            ctx.clone(),
-                            source,
-                            &room_adr(path),
-                            RoomEvent::Deleted,
-                        );
-                    }
-                }
                 respond_empty()
             }
             Some(vdfs_mkdir::ACTION_KEY) => {
@@ -1205,8 +1079,7 @@ impl ChatPlugin {
                 respond_empty()
             }
             Some(
-                key @ (actions::ROOMS
-                | actions::SNAPSHOT
+                key @ (actions::SNAPSHOT
                 | actions::WATERMARK_READ
                 | actions::WATERMARK_WRITE
                 | actions::WORK_REF
@@ -1214,8 +1087,7 @@ impl ChatPlugin {
                 | actions::MESSAGE_POST
                 | actions::UPDATE
                 | actions::JOIN
-                | actions::LEAVE
-                | actions::PROGRESS),
+                | actions::LEAVE),
             ) => {
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;
@@ -1418,10 +1290,6 @@ fn member_node(member: &Member) -> VdfsNode {
         .insert("source_plugin".into(), json!(member.source_plugin));
     node.attributes
         .insert("detail_ref".into(), json!(member.detail_ref));
-    if let Some(progress) = &member.progress {
-        node.status = progress.status.clone();
-        node.description = Some(progress.text.clone());
-    }
     node
 }
 

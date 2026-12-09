@@ -194,24 +194,11 @@ try {
   console.error('[real-group] 已发出「只 @研究员」的消息，等真实模型跑交接链 …');
 
   // ── 研究员的结构化交接 ─────────────────────────────────────────────────────
-  // 失败快路：被点名的成员**跑完一轮却没有交接**（进度离开 working）时立即判红，
-  // 不把 20 分钟花在等一条永远不会来的消息上。
-  let researcherRan = false;
   const handoff = await waitUntil('研究员给出结构化交接', async () => {
     const snap = await snapshot();
-    const message = snap.messages.find(
+    return snap.messages.find(
       (m) => m.principal.principal_adr === RESEARCHER && (m.mentions?.length ?? 0) > 0,
-    );
-    if (message) return message;
-    const status = snap.members.find((m) => m.principal.principal_adr === RESEARCHER)?.progress?.status;
-    if (status === 'working') researcherRan = true;
-    else if (researcherRan) {
-      throw new Error(
-        `研究员这一轮已结束（进度=${status ?? '无'}）但没有带结构化 mentions 的交接发言；` +
-          `房间现状：${JSON.stringify(snap.messages.map((m) => ({ seq: m.seq, from: m.principal.principal_adr, text: m.text.slice(0, 40) })))}`,
-      );
-    }
-    return false;
+    ) ?? false;
   });
   assertEq(handoff.mentions, [WRITER], '交接必须用结构化 mentions 点名写手');
   assert(handoff.text.trim().length > 0, '交接消息不应为空');
@@ -224,28 +211,20 @@ try {
   assertEq(beforeHandoff.length, 0, '没被点名的写手在交接前不应发言');
 
   // ── 写手被唤醒并回复 ───────────────────────────────────────────────────────
-  let writerRan = false;
   const reply = await waitUntil('写手在交接之后回复', async () => {
     const snap = await snapshot();
-    const message = snap.messages.find(
+    return snap.messages.find(
       (m) => m.principal.principal_adr === WRITER && m.seq > handoff.seq,
-    );
-    if (message) return message;
-    const status = snap.members.find((m) => m.principal.principal_adr === WRITER)?.progress?.status;
-    if (status === 'working') writerRan = true;
-    else if (writerRan) {
-      throw new Error(`写手被点名后跑完了一轮（进度=${status ?? '无'}）却没有回复房间`);
-    }
-    return false;
+    ) ?? false;
   });
   assert(reply.text.trim().length > 0, '写手回复不应为空');
   console.error(`[real-group] 写手回复 seq=${reply.seq}：${reply.text.slice(0, 80)}`);
 
-  // ── 收束：双方明确终态且水位覆盖末条后再静置一个窗口 ────────────────────────
+  // ── 收束：双方水位覆盖末条后再静置一个窗口 ──────────────────────────────────
   const observed = new Map();
   const watermarks = {};
   let quietSeq = -1;
-  const quiet = await waitUntil('两名成员明确终态且水位覆盖末条', async () => {
+  const quiet = await waitUntil('两名成员水位覆盖末条', async () => {
     const snap = await snapshot();
     const lastSeq = snap.messages.at(-1)?.seq ?? 0;
     for (const principal of [RESEARCHER, WRITER]) {

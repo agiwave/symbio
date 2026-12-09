@@ -291,39 +291,6 @@ fn running_round_receives_new_messages_as_appendable_context() {
 }
 
 #[test]
-fn roster_shows_who_is_busy_or_failed() {
-    let user = message("m1", 1, USER, "用户", "谁来接手");
-    let mut snapshot = snapshot(vec![user]);
-    snapshot.members = vec![
-        member(USER, "用户"),
-        serde_json::json!({
-            "principal": { "principal_adr": ASSISTANT, "title": "助手" },
-            "description": "负责代码审查",
-            "progress": { "status": "working", "text": "正在处理", "updated_at": 1 }
-        }),
-        serde_json::json!({
-            "principal": { "principal_adr": WRITER, "title": "写手" },
-            "description": "负责撰写文档",
-            "progress": { "status": "error", "text": "模型请求失败", "updated_at": 2 }
-        }),
-        member(OTHER, "另一个智能体"),
-    ];
-
-    let system = build_prompt(&agent("你是助手"), "room-1", &snapshot, 0);
-
-    // 调度方能在派活前看见谁正忙、谁上一轮失败。
-    assert!(system.contains(symbio_platform::vap_addr!(
-        "agent/assistant（助手，你：负责代码审查）· 正在处理"
-    )));
-    assert!(system.contains(symbio_platform::vap_addr!(
-        "agent/writer（写手，智能体：负责撰写文档）· 上一轮失败"
-    )));
-    // 没有进度条目的成员不补一个「空闲」后缀：缺状态不是「空闲」的同义词。
-    assert!(system.contains(&format!("- {OTHER}（另一个智能体，智能体）\n")));
-    assert!(system.contains("「正在处理」表示它这一轮还没结束"));
-}
-
-#[test]
 fn roster_carries_member_capabilities_and_multi_room_guidance() {
     let user = message("m1", 1, USER, "用户", "谁来接手");
     let mut snapshot = snapshot(vec![user]);

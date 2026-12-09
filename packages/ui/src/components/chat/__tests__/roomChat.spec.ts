@@ -30,12 +30,6 @@ const wire = {
     auto_join: false,
     required: false,
     removable: true,
-    progress: {
-      status: 'working',
-      text: '处理中',
-      updated_at: 1700000001,
-      detail_ref: '@vfs/progress/local',
-    },
   }],
   messages: [
     { id: 'm2', seq: 2, principal: participant.principal, text: '第二条', created_at: 1700000002000 },
@@ -54,7 +48,7 @@ describe('群聊工作区载荷解析', () => {
   it('一次读全：房间 / 成员 / 消息 / 候选都在同一份载荷里', () => {
     const parsed = parseRoomWorkspace(JSON.stringify(wire))
     expect(parsed.room).toMatchObject({ room_adr: '@vfs/chat/r1', title: '房间一' })
-    expect(parsed.members[0].progress).toMatchObject({ status: 'working', text: '处理中' })
+    expect(parsed.members[0].description).toBe('描述')
     expect(parsed.participants.map((p) => p.principal.principal_adr)).toEqual([
       PERSON_LOCAL,
       AGENT_GUEST,

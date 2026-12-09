@@ -1,6 +1,6 @@
 use super::model::{
-    member_key, now_ms, ImageUpload, Member, Message, MessageImage, PrincipalRef, Progress, Room,
-    RoomFile, RoomSnapshot,
+    member_key, now_ms, ImageUpload, Member, Message, MessageImage, PrincipalRef, Room, RoomFile,
+    RoomSnapshot,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{de::DeserializeOwned, Serialize};
@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 /// 附件目录名（房间目录下）。地址 `attachments/<消息 id>-<序号>.<ext>` 的第一段。
 /// 段名是跨插件共享词汇（智能体对话同一段）。
 pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
-
-/// 超过这个时长仍停在 `working` 的进度视为上一轮已中断（仅读投影，见 `snapshot`）。
-pub(crate) const STALE_WORKING_MS: i64 = 10 * 60 * 1000;
 
 /// chat owner 的地址投影；仅在本插件内部使用。
 pub(crate) fn room_adr(key: &str) -> String {
@@ -263,62 +260,12 @@ impl Store {
     }
 
     pub async fn snapshot(&self, id: &str) -> Result<RoomSnapshot, String> {
-        let mut file = self.load_room(id).await?;
-        let now = now_ms();
-        for member in &mut file.members {
-            member.progress = self
-                .load_progress(id, &member.principal.principal_adr)
-                .await?;
-            // 进程重启或轮次被杀后，盘上的 working 不会有人来收尾。这里只做读投影：
-            // 超时未更新的 working 展示为「上一轮已中断」，不改盘，下一次真实进度覆盖即可。
-            if let Some(progress) = member.progress.as_mut() {
-                if progress.status == "working"
-                    && now.saturating_sub(progress.updated_at) > STALE_WORKING_MS
-                {
-                    progress.status = "idle".into();
-                    progress.text = "上一轮已中断".into();
-                }
-            }
-        }
+        let file = self.load_room(id).await?;
         Ok(RoomSnapshot {
             room: file.room,
             members: file.members,
             messages: self.list_messages(id).await?,
         })
-    }
-
-    pub async fn write_progress(
-        &self,
-        room_id: &str,
-        principal_adr: &str,
-        progress: &Progress,
-    ) -> Result<(), String> {
-        self.write_json(
-            &self
-                .room_dir(room_id)
-                .join("participant_data")
-                .join(member_key(principal_adr))
-                .join("progress.json"),
-            progress,
-        )
-        .await
-    }
-
-    pub async fn load_progress(
-        &self,
-        room_id: &str,
-        principal_adr: &str,
-    ) -> Result<Option<Progress>, String> {
-        let path = self
-            .room_dir(room_id)
-            .join("participant_data")
-            .join(member_key(principal_adr))
-            .join("progress.json");
-        if path.exists() {
-            Ok(Some(self.read_json(&path).await?))
-        } else {
-            Ok(None)
-        }
     }
 
     fn participant_dir(&self, room_key: &str, principal_adr: &str) -> PathBuf {

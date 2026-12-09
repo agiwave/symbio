@@ -8,7 +8,7 @@ use super::plugin::{root_addr, AgentPlugin};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -16,8 +16,10 @@ use symbio_platform::kernel::plugin::{IntoPayload, Plugin, PluginError, PluginIn
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatus};
 
 use crate::PLUGIN_ID_AGENT;
-use symbio_plugin_api::{action_call, payload_as, PluginInvokeRequestExt};
-use tokio::sync::{mpsc, Mutex};
+use symbio_plugin_api::{
+    action_call, payload_as, vdfs_list, vdfs_list_items, PluginInvokeRequestExt,
+};
+use tokio::sync::Mutex;
 
 pub(crate) mod chat_protocol;
 pub(crate) mod members;
@@ -260,16 +262,6 @@ fn agent_dispatches_since_human(messages: &[RoomMessage]) -> usize {
 /// 结构化点名是调度边界：点名了谁就由谁处理，其他成员不抢答。智能体之间没有
 /// 点名的发言不会广播，但会**回到派活人**（见 [`handback_dispatcher`]）；人或其他
 /// 非 agent 参与方的无点名消息仍按 `auto_reply` 决定是否作为广播处理。
-/// 这一轮是否由一次点名派活发起（点名落在本次未读区间里）。
-fn was_dispatched(agent: &GroupAgent, snapshot: &RoomSnapshot, unseen_from: u64) -> bool {
-    let self_id = member_adr(&agent.id);
-    snapshot.messages.iter().any(|message| {
-        message.seq > unseen_from
-            && message.principal.principal_adr != self_id
-            && message.mentions.iter().any(|adr| adr == &self_id)
-    })
-}
-
 /// 一次「派活」：智能体点名叫了人（回执与人的消息都不是派活）。
 fn is_agent_dispatch(message: &RoomMessage) -> bool {
     crate::identity::is_agent_adr(&message.principal.principal_adr) && !message.mentions.is_empty()
@@ -403,13 +395,11 @@ fn format_incoming(messages: &[(&RoomMessage, bool)], self_id: &str) -> String {
     lines.join("\n")
 }
 
-/// 群聊运行的进程内状态：水位、在跑的任务、已删除房间的墓碑。
+/// 群聊运行的进程内状态：水位与在跑的任务。
 #[derive(Default)]
 pub(crate) struct GroupRuntime {
     states: Mutex<HashMap<(String, String), RoomAgentState>>,
     tasks: Mutex<HashMap<(String, String), tokio::task::JoinHandle<()>>>,
-    deleted: Mutex<HashSet<String>>,
-    lifecycle: Mutex<()>,
 }
 
 /// 本插件在群聊里的成员清单（`participants/list`）。
@@ -504,9 +494,6 @@ impl AgentPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_adr: &str,
     ) -> Result<(), String> {
-        if self.group.deleted.lock().await.contains(room_adr) {
-            return Ok(());
-        }
         let router = self.group_router().map_err(|error| error.to_string())?;
         let snapshot = read_room(&router, ctx, room_adr).await?;
         let latest = snapshot
@@ -527,7 +514,6 @@ impl AgentPlugin {
             .await
             .map_err(|error| error.to_string())?;
         let mut starts = Vec::new();
-        let mut live = HashSet::new();
         for summary in agents
             .into_iter()
             .filter(|s| !crate::types::is_packed(&s.metadata))
@@ -548,13 +534,10 @@ impl AgentPlugin {
             }) {
                 continue;
             }
-            live.insert(member_adr.clone());
             let persisted = self
                 .read_watermark(&router, ctx, room_adr, &member_adr)
                 .await;
             let key = (room_adr.to_string(), member_adr.clone());
-            // 被 agent 点名、但因接力封顶而没有派发的那条消息（用于写可见说明）。
-            let mut blocked_mention = None;
             let advance_without_round = {
                 let mut states = self.group.states.lock().await;
                 let state = states.entry(key.clone()).or_insert(RoomAgentState {
@@ -585,18 +568,6 @@ impl AgentPlugin {
                     starts.push((key, agent, snapshot.clone(), unseen_from));
                     continue;
                 }
-                if chain_closed {
-                    blocked_mention = snapshot
-                        .messages
-                        .iter()
-                        .find(|message| {
-                            message.seq > unseen_from
-                                && message.principal.principal_adr != member_adr
-                                && is_agent_dispatch(message)
-                                && message.mentions.iter().any(|adr| adr == &member_adr)
-                        })
-                        .map(|message| message.seq);
-                }
                 // 没有该成员要处理的新消息：这些房间发言仍已「看过」。水位必须落盘，
                 // 否则进程恢复或下一次通知会把同一条旧消息重新判成未读。
                 latest > unseen_from
@@ -623,86 +594,8 @@ impl AgentPlugin {
                     );
                 }
             }
-            // 接力封顶吃掉一条点名时必须可见：否则用户只看到两条 agent 客气地
-            // 互相回不完，而不知道是哪一步断了。
-            if written.is_ok() {
-                if let Some(seq) = blocked_mention {
-                    let detail = work_ref(&router, ctx, room_adr, &member_adr)
-                        .await
-                        .unwrap_or_default();
-                    self.report_progress(
-                        ctx,
-                        room_adr,
-                        &member_adr,
-                        "error",
-                        &format!(
-                            "智能体之间的派活已达上限（同一条消息后 {MAX_AGENT_DISPATCHES} 次），seq={seq} 的点名没有派发；请人接手或再发一条消息。"
-                        ),
-                        &detail,
-                    )
-                    .await;
-                }
-            }
-        }
-        // 被 @ 但已经没有在线会话的智能体成员（会话被删除 / 打包 / 进程重启后未恢复）：
-        // 消息永远送不到，用户得不到任何反馈。这里为该成员写一条一次性可见说明。
-        for member in &snapshot.members {
-            let Some(id) = member
-                .get("principal")
-                .and_then(|value| value.get("principal_adr"))
-                .and_then(Value::as_str)
-            else {
-                continue;
-            };
-            if !crate::identity::is_agent_adr(id) || live.contains(id) {
-                continue;
-            }
-            let persisted = self.read_watermark(&router, ctx, room_adr, id).await;
-            let key = (room_adr.to_string(), id.to_string());
-            let mentioned = {
-                let mut states = self.group.states.lock().await;
-                let state = states.entry(key).or_insert(RoomAgentState {
-                    watermark: persisted,
-                    running: false,
-                });
-                state.watermark = state.watermark.max(persisted);
-                let mentioned = snapshot.messages.iter().any(|message| {
-                    message.seq > state.watermark
-                        && message.principal.principal_adr != id
-                        && message
-                            .mentions
-                            .iter()
-                            .any(|mention| mention.as_str() == id)
-                });
-                if mentioned {
-                    state.watermark = state.watermark.max(latest);
-                }
-                mentioned
-            };
-            if !mentioned {
-                continue;
-            }
-            let detail = work_ref(&router, ctx, room_adr, id)
-                .await
-                .unwrap_or_default();
-            self.report_progress(
-                ctx,
-                room_adr,
-                id,
-                "error",
-                "该成员当前不可用（会话已失效），请在群聊成员中重新添加",
-                &detail,
-            )
-            .await;
         }
         for (key, agent, snapshot, unseen_from) in starts {
-            let _guard = self.group.lifecycle.lock().await;
-            if self.group.deleted.lock().await.contains(room_adr) {
-                if let Some(state) = self.group.states.lock().await.get_mut(&key) {
-                    state.running = false;
-                }
-                continue;
-            }
             self.group
                 .tasks
                 .lock()
@@ -795,17 +688,7 @@ impl AgentPlugin {
         let router = self.group_router().map_err(|e| e.to_string())?;
         let member_adr = member_adr(&agent.id);
         let detail_ref = work_ref(&router, ctx, room_adr, &member_adr).await?;
-        self.report_progress(
-            ctx,
-            room_adr,
-            &member_adr,
-            "working",
-            "正在读取群聊",
-            &detail_ref,
-        )
-        .await;
         let prompt = build_prompt(agent, room_adr, snapshot, unseen_from);
-        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
         let round_seq = snapshot
             .messages
             .last()
@@ -846,112 +729,8 @@ impl AgentPlugin {
             room_adr: Some(room_adr.to_string()),
             incoming: Some(inbox.clone()),
         };
-        let round = round::run_round(router.clone(), ctx, input, sink, progress_tx);
-        // 进展上报**必须**与轮次落在不同任务上。
-        //
-        // 轮次的展示帧要经 VDFS 写进房间，而群聊插件的写入口全程持着一把全局
-        // `mutation` 锁（写目录 / 写进度共享它）。若在同一个任务里用 `select!`
-        // 同时等「轮次完成」和「进度上报」，就会出现：轮次在持锁的 `await` 上让出，
-        // 同一个任务的进度分支去抢同一把锁——自己等自己，永不唤醒。表现是模型流
-        // 已停止但节点不落库、UI 永久「正在处理」，且群聊的所有写操作一起冻住。
-        // 拆成两个任务后，锁只会在持有者交出控制权后被另一方拿到。
-        let drain = {
-            let plugin = self.clone();
-            let ctx = ctx.clone();
-            let room_adr = room_adr.to_string();
-            let member_adr = member_adr.clone();
-            let detail_ref = detail_ref.clone();
-            tokio::spawn(async move {
-                while let Some(update) = progress_rx.recv().await {
-                    // 轮次内部的进展状态是节点状态（`streaming` / `completed` / …），
-                    // 成员进度只认 working / idle / error。不归一化的话，调度方看到的
-                    // 永远是空的——「正在处理」只在 `working` 上显示，而轮次几乎全部
-                    // 时间在报 `streaming`。
-                    let (status, text) = match update.status.as_str() {
-                        "failed" | "aborted" => ("error", update.text.clone()),
-                        _ => ("working", "正在处理".to_string()),
-                    };
-                    plugin
-                        .report_progress(&ctx, &room_adr, &member_adr, status, &text, &detail_ref)
-                        .await;
-                }
-            })
-        };
-        let outcome = round.await;
-        // 轮次结束即关闭进度通道；等队列排空，保证「已回复 / 失败」写在最后。
-        if let Err(error) = drain.await {
-            symbio_plugin_api::plugin_warn!("agent", "群聊进度上报任务异常结束：{error}");
-        }
-        match outcome {
-            Ok(_) => {
-                let replied = room_last_seq(&router, ctx, room_adr)
-                    .await
-                    .is_some_and(|seq| seq > snapshot.room.last_seq);
-                if replied {
-                    self.report_progress(ctx, room_adr, &member_adr, "idle", "已回复", &detail_ref)
-                        .await;
-                } else if was_dispatched(agent, snapshot, unseen_from) {
-                    // 被点了名却没交东西：调度方看不见「它跑完了但什么也没说」才是最糟的
-                    // ——真实模型上出现过程序员只发了内部思考、没调用 chat_send 就结轮，
-                    // 主控只能一直等。写成一条可见的失败，调度方可以再派一次或换人。
-                    self.report_progress(
-                        ctx,
-                        room_adr,
-                        &member_adr,
-                        "error",
-                        "被点名后没有在房间里说任何话就结束了本轮（没有调用 chat_send）；可以再派一次或换人。",
-                        &detail_ref,
-                    )
-                    .await;
-                } else {
-                    self.report_progress(
-                        ctx,
-                        room_adr,
-                        &member_adr,
-                        "idle",
-                        "本轮结束",
-                        &detail_ref,
-                    )
-                    .await;
-                }
-            }
-            Err(error) => {
-                self.report_progress(ctx, room_adr, &member_adr, "error", &error, &detail_ref)
-                    .await;
-                return Err(error);
-            }
-        }
+        round::run_round(router.clone(), ctx, input, sink).await?;
         Ok(inbox.cursor().await)
-    }
-
-    async fn report_progress(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        room_adr: &str,
-        member_adr: &str,
-        status: &str,
-        text: &str,
-        detail_ref: &str,
-    ) {
-        let Ok(router) = self.group_router() else {
-            return;
-        };
-        if let Err(error) = chat_protocol::call(
-            &router,
-            room_adr,
-            chat_protocol::PROGRESS,
-            json!({
-                "principal_adr": member_adr,
-                "status": status,
-                "text": text.chars().take(4000).collect::<String>(),
-                "detail_ref": detail_ref,
-            }),
-            ctx,
-        )
-        .await
-        {
-            symbio_plugin_api::plugin_warn!("agent", "更新成员进展失败：{error}");
-        }
     }
 
     async fn read_watermark(
@@ -997,60 +776,29 @@ impl AgentPlugin {
             .map_err(|error| error.to_string())
     }
 
-    pub(crate) async fn cancel_group_room(&self, room_adr: &str) -> usize {
-        let tasks = {
-            let _guard = self.group.lifecycle.lock().await;
-            self.group.deleted.lock().await.insert(room_adr.to_string());
-            let mut tasks = self.group.tasks.lock().await;
-            let keys = tasks
-                .keys()
-                .filter(|(room, _)| room == room_adr)
-                .cloned()
-                .collect::<Vec<_>>();
-            keys.into_iter()
-                .filter_map(|key| tasks.remove(&key))
-                .collect::<Vec<_>>()
-        };
-        let count = tasks.len();
-        for task in tasks {
-            task.abort();
-            match task.await {
-                Ok(()) => {}
-                Err(error) if error.is_cancelled() => {}
-                Err(error) => symbio_plugin_api::plugin_warn!(
-                    "agent",
-                    "等待群聊 {room_adr} 任务退出失败：{error}"
-                ),
-            }
-        }
-        count
-    }
-
-    pub(crate) async fn delete_group_room_work(&self, room_adr: &str) {
-        self.cancel_group_room(room_adr).await;
-        self.group
-            .states
-            .lock()
-            .await
-            .retain(|(room, _), _| room != room_adr);
-    }
-
     /// 装配后的恢复：把已有房间里还没接上的成员重新排一轮。
+    ///
+    /// 房间清单没有专用动作：群聊根地址上的标准 `vdfs.list` 就是唯一来源。
     pub(crate) async fn recover_group_rooms(self: &Arc<Self>, ctx: &Arc<dyn PluginInvokeRequest>) {
         let Ok(router) = self.group_router() else {
             return;
         };
-        let Ok(rooms) = chat_protocol::call(&router, "chat", chat_protocol::ROOMS, json!({}), ctx)
-            .await
-            .and_then(|response| payload_as::<Vec<Value>>(response).map_err(Into::into))
+        let Ok(response) = action_call(&router, "chat", vdfs_list::Request::default(), ctx).await
         else {
             return;
         };
-        for room in rooms {
-            let Some(room_adr) = room.get("room_adr").and_then(Value::as_str) else {
-                continue;
+        let Ok(items) = vdfs_list_items(response) else {
+            return;
+        };
+        for item in items {
+            let room_adr = if item.path.is_empty() {
+                symbio_plugin_api::join_addr(
+                    symbio_plugin_api::VAP_SCHEME,
+                    &format!("chat/{}", item.node.name),
+                )
+            } else {
+                item.path
             };
-            let room_adr = room_adr.to_string();
             let plugin = self.clone();
             let ctx = ctx.clone();
             tokio::spawn(async move {
@@ -1141,19 +889,7 @@ fn build_prompt(
             .filter(|value| !value.is_empty())
             .map(|value| format!("：{}", value.chars().take(200).collect::<String>()))
             .unwrap_or_default();
-        // 成员进度是「它现在能不能马上接活」的唯一来源：调度方在派活前要能看见
-        // 谁正忙（新消息会插进它当前轮次，不丢），谁上一轮失败了（可以再派一次）。
-        // 人没有进度条目 —— 缺 `progress` 就是不显示状态，不是「空闲」的同义词。
-        let state = match member
-            .get("progress")
-            .and_then(|value| value.get("status"))
-            .and_then(Value::as_str)
-        {
-            Some("working") => "· 正在处理",
-            Some("error") => "· 上一轮失败",
-            _ => "",
-        };
-        roster.push(format!("- {id}（{title}{tag}{description}）{state}"));
+        roster.push(format!("- {id}（{title}{tag}{description}）"));
     }
     let roster = if roster.is_empty() {
         "（成员列表为空）".to_string()
@@ -1174,10 +910,6 @@ fn build_prompt(
          多人房间里，没有点名你的消息可能是在对别人说话，按需要决定是否发言。\
          点名是调度边界：只点了别的智能体的消息不会送给你；智能体之间没有点名的发言也不会触发新一轮。
 \
-         成员后面的「正在处理」表示它这一轮还没结束：此时点名它不会丢消息，消息会插进它当前轮次；
-\
-         「上一轮失败」表示它的上一轮出错过，可以再派一次；没有状态后缀的成员现在可以直接接活。
-\
          多个智能体在场时先看消息点名了谁：点名了别的智能体就让它接，不要替它回答；
 \
                   需要别人协助或交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址，不要只在正文写 @名字；任务完成后简短说明结果；\
@@ -1185,7 +917,7 @@ fn build_prompt(
          派活人收到回执后直接进入下一步或收尾；活全部完成、没有新任务时给一句总结就结束本轮，不要再点名——\
          不要发「收到」「已确认」「请确认完成」这类没有新内容的话，也不要要求对方回执确认：\
          真实模型上两个成员就是这样把「确认已交付」来回刷到十几条。\
-         智能体之间的派活有上限（同一条消息之后最多 8 次），超过后点名不再派发（只给被点名者写一条说明）；\
+         智能体之间的派活有上限（同一条消息之后最多 8 次），超过后点名不再派发；\
          连续发言也有上限（同一条消息之后最多 16 条），到顶后 chat_send 会被拒绝。\
          如果人把一件多步任务交给你负责（例如“你来安排”“你盯着完成”），把自己当负责人：先拆成几步，\
          按顺序一次派一件事给最合适的成员，收到回执再派下一步；卡住或需要决策时告诉人，不要自己重复同一件事。\
@@ -1291,17 +1023,6 @@ async fn read_room(
         .await
         .map_err(|e| format!("读取群聊快照失败：{e}"))?;
     payload_as::<RoomSnapshot>(response).map_err(|e| format!("解析群聊快照失败：{e}"))
-}
-
-async fn room_last_seq(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    room_adr: &str,
-) -> Option<u64> {
-    read_room(router, ctx, room_adr)
-        .await
-        .ok()
-        .map(|snapshot| snapshot.room.last_seq)
 }
 
 #[cfg(test)]

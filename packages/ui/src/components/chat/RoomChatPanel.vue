@@ -239,21 +239,6 @@
               >@</button>
             </template>
           </ChatInputArea>
-          <!-- 成员进展（思考 / 失败）贴在这，而不是只在抽屉里：用户发完话
-               最想知道的是「有没有人在处理」。 -->
-          <div v-if="activeMembers.length" class="member-activity" aria-live="polite">
-            <span
-              v-for="member in activeMembers"
-              :key="member.principal.principal_adr"
-              class="activity-item"
-              :class="{ 'is-error': member.progress?.status === 'error' }"
-            >
-              {{ principalName(member) }}
-              {{ member.progress?.status === 'error'
-                ? `处理失败：${activityText(member) || '未知错误'}`
-                : (activityText(member) || '正在处理') }}
-            </span>
-          </div>
         </div>
         <p v-else class="composer-readonly">这个群聊当前只读：可以看消息，不能发言。</p>
       </template>
@@ -282,10 +267,6 @@
               <div class="member-copy">
                 <strong>{{ principalName(member) }}</strong>
                 <span v-if="member.description" class="member-sub">{{ member.description }}</span>
-                <span v-if="member.progress" class="member-progress">
-                  <span class="member-status">{{ member.progress.status }}</span>
-                  <span v-if="member.progress.text" class="member-progress-text">{{ activityText(member) }}</span>
-                </span>
               </div>
               <!-- 「能不能退出」只读后端的 `removable`（必留成员已归并进去），
                    不再拿 `required` 自己否决一次。 -->
@@ -440,21 +421,6 @@ const mentionedMembers = computed(() =>
     .filter((member): member is ChatMember => Boolean(member)),
 )
 
-/**
- * 正在处理 / 失败的成员。
- *
- * `idle` 一般是「本轮已结束」：发过言时消息本身就是反馈，不必再占一行；
- * 但「本轮结束」= 模型选择不说话，界面上什么都没有，用户会以为没收到——
- * 这一种要留在活动条里。
- */
-const activeMembers = computed(() =>
-  members.value.filter((member) => {
-    const progress = member.progress
-    if (!progress?.status) return false
-    return progress.status !== 'idle' || progress.text === '本轮结束'
-  }),
-)
-
 function startQuote(message: ChatMessage): void {
   quoteTarget.value = message
 }
@@ -463,13 +429,6 @@ function toggleMention(adr: string): void {
   mentionedAdrs.value = mentionedAdrs.value.includes(adr)
     ? mentionedAdrs.value.filter((item) => item !== adr)
     : [...mentionedAdrs.value, adr]
-}
-
-/// 活动条只放一行短状态：模型进展正文可能很长（甚至是一段推理），
-/// 原样铺开会把聊天区变成日志窗。
-function activityText(member: ChatMember): string {
-  const text = (member.progress?.text ?? '').replace(/\s+/g, ' ').trim()
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text
 }
 
 function scrollToMessage(id?: string): void {
@@ -1262,25 +1221,6 @@ function isoTime(value: ChatTimestamp): string | undefined {
   font-size: var(--font-size-xs);
 }
 
-.member-activity {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  margin-top: 0.35rem;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.activity-item {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.activity-item.is-error {
-  color: var(--danger-fg);
-}
-
 .composer-readonly {
   flex-shrink: 0;
   margin: 0;
@@ -1463,27 +1403,10 @@ function isoTime(value: ChatTimestamp): string | undefined {
   white-space: nowrap;
 }
 
-.member-sub,
-.member-progress {
+.member-sub {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
-}
-
-.member-progress {
-  display: flex;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.member-progress-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.member-status {
-  color: var(--accent);
 }
 
 .join-heading {

@@ -84,7 +84,7 @@ try {
     return joined.has(DEVELOPER) && tester;
   }).catch(async (error) => {
     const snap = await snapshot();
-    throw new Error(`${error.message}；进度=${JSON.stringify(describeMembers(snap))}；最近消息=${JSON.stringify(snap.messages.slice(-4).map((m) => ({ seq: m.seq, from: m.principal.principal_adr, text: m.text.slice(0, 160) })))}`);
+    throw new Error(`${error.message}；成员=${JSON.stringify(describeMembers(snap))}；最近消息=${JSON.stringify(snap.messages.slice(-4).map((m) => ({ seq: m.seq, from: m.principal.principal_adr, text: m.text.slice(0, 160) })))}`);
   });
   console.error(`[real-expand] 成员已入群：developer=${developer} tester=${tester}`);
 
@@ -110,7 +110,7 @@ try {
     return Date.now() - stableSince >= QUIET_MS ? snap : false;
   }).catch(async (error) => {
     const snap = await snapshot();
-    throw new Error(`${error.message}；阻塞=${JSON.stringify(lastIssues)}；进度=${JSON.stringify(describeMembers(snap))}`);
+    throw new Error(`${error.message}；阻塞=${JSON.stringify(lastIssues)}；成员=${JSON.stringify(describeMembers(snap))}`);
   });
 
   assert(settled.messages.some((m) => m.principal.principal_adr === developer), '开发者应发言');

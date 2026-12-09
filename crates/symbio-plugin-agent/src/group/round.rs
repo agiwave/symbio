@@ -21,7 +21,6 @@ use symbio_plugin_api::{
     PluginInvokeRequestExt, PortExecContext, PortInput, SymbioKey, CAPABILITY_VISITOR,
     PORT_BINDINGS, WORKDIR,
 };
-use tokio::sync::mpsc;
 
 /// 轮次运行期间不断到达、应当**插入当前轮次**的消息来源。
 ///
@@ -82,14 +81,6 @@ const STAMP_ROLE: &str = "role";
 const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 const MAX_MODEL_ROUNDS: u32 = 32;
 const WRITE_INTERVAL: Duration = Duration::from_millis(250);
-/// 非终态进度上报的最小间隔（见 `WorkWriter::progress_at`）。
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(750);
-
-#[derive(Debug, Clone)]
-pub struct ProgressUpdate {
-    pub status: String,
-    pub text: String,
-}
 
 #[derive(Default)]
 struct Facts(Mutex<Vec<PortFact>>);
@@ -109,14 +100,9 @@ impl PortFactReader for Facts {
 struct WorkWriter {
     sink: Arc<dyn NodeSink>,
     principal: String,
-    progress: mpsc::UnboundedSender<ProgressUpdate>,
     nodes: Mutex<HashMap<String, ChatNode>>,
     indices: Mutex<HashMap<String, usize>>,
     written: Mutex<HashMap<String, Instant>>,
-    /// 上一次进度上报时刻。流式增量逐块到达，若每块都上报，一条长回复会产出
-    /// 数千次「读房间 + 写进度」，把群聊插件的全局写锁排满、UI 长时间停在
-    /// 「正在处理」。进度只需让人看出还在动，按固定间隔合并即可。
-    progress_at: Mutex<Option<Instant>>,
 }
 
 /// 工作消息的**落点**：一轮执行产生的节点写到哪儿。
@@ -138,19 +124,13 @@ pub trait NodeSink: Send + Sync {
 }
 
 impl WorkWriter {
-    fn new(
-        sink: Arc<dyn NodeSink>,
-        principal: String,
-        progress: mpsc::UnboundedSender<ProgressUpdate>,
-    ) -> Self {
+    fn new(sink: Arc<dyn NodeSink>, principal: String) -> Self {
         Self {
             sink,
             principal,
-            progress,
             nodes: Mutex::new(HashMap::new()),
             indices: Mutex::new(HashMap::new()),
             written: Mutex::new(HashMap::new()),
-            progress_at: Mutex::new(None),
         }
     }
 
@@ -229,15 +209,6 @@ impl WorkWriter {
         }
         Ok(())
     }
-
-    fn progress_due(&self) -> bool {
-        let mut at = self.progress_at.lock().unwrap_or_else(|e| e.into_inner());
-        let due = at.is_none_or(|at| at.elapsed() >= PROGRESS_INTERVAL);
-        if due {
-            *at = Some(Instant::now());
-        }
-        due
-    }
 }
 
 #[async_trait]
@@ -292,32 +263,7 @@ impl ExecTranscriptWriter for WorkWriter {
                 symbio_plugin_api::plugin_warn!("agent", "写入工作消息失败：{error}");
             }
         }
-        if let Some(text) = message_description(&message) {
-            let status = message
-                .status
-                .map(|status| status.as_str().to_string())
-                .unwrap_or_else(|| "working".into());
-            // 终态必发（完成 / 失败要被看见）；过程态按间隔合并，避免每个流式
-            // 增量都触发一次跨插件写。
-            if terminal || self.progress_due() {
-                let _ = self.progress.send(ProgressUpdate { status, text });
-            }
-        }
     }
-}
-
-fn message_description(node: &ChatNode) -> Option<String> {
-    let text = node
-        .meta
-        .as_ref()
-        .and_then(|meta| meta.get("description"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            let text = node.content.as_ref()?.to_text();
-            (!text.trim().is_empty()).then(|| text.chars().take(400).collect())
-        })?;
-    Some(text)
 }
 
 /// 群聊工作消息的落点：房间的扩展目录，经 VDFS 写（那是**别的插件**的目录，
@@ -407,7 +353,6 @@ pub async fn run_round(
     ctx: &Arc<dyn PluginInvokeRequest>,
     input: RoundInput,
     sink: Arc<dyn NodeSink>,
-    progress: mpsc::UnboundedSender<ProgressUpdate>,
 ) -> Result<String, String> {
     let RoundInput {
         scope,
@@ -475,7 +420,7 @@ pub async fn run_round(
         .collect();
     let holder = format!("agent:{scope}:{agent_id}:{round_seq}");
     let _authority = PortExecContext::bind_authority(&holder, principal_adr);
-    let writer = Arc::new(WorkWriter::new(sink, member_adr.into(), progress.clone()));
+    let writer = Arc::new(WorkWriter::new(sink, member_adr.into()));
     // 起点节点由调用方给：对话里它是「用户刚发的那条」，群聊里它是提示词快照。
     // 执行体不该自己造这条——它对「这一轮为什么跑」没有答案。
     if let Some(seed) = seed {

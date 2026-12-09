@@ -209,7 +209,7 @@ try {
   let stableSince = null;
   let stableSeq = -1;
   let lastIssues = [];
-  let lastProgress = [];
+  let lastMembers = [];
   const settled = await waitUntil('房间收束（参与者明确终态、水位覆盖末条且静置无增长）', async () => {
     const snap = await snapshot();
     refreshExpected(snap.messages);
@@ -219,7 +219,7 @@ try {
       if (response.status === 200) watermarks[address] = response.body.data.last_seq;
     }
     lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);
-    lastProgress = describeMembers(snap);
+    lastMembers = describeMembers(snap);
     if (lastIssues.length > 0 || lastSeq !== stableSeq) {
       stableSince = Date.now();
       stableSeq = lastSeq;
@@ -230,7 +230,7 @@ try {
   }).catch(async (error) => {
     const snap = await snapshot();
     throw new Error(
-      `${error.message}；阻塞=${JSON.stringify(lastIssues)}；进度=${JSON.stringify(lastProgress)}；` +
+      `${error.message}；阻塞=${JSON.stringify(lastIssues)}；成员=${JSON.stringify(lastMembers)}；` +
       `水位=${JSON.stringify(watermarks)}；房间现状：${summary(snap)}`,
     );
   });

@@ -63,7 +63,6 @@ const workspace = {
       auto_join: true,
       required: true,
       removable: false,
-      progress: null,
     },
     {
       principal: other,
@@ -73,7 +72,6 @@ const workspace = {
       auto_join: false,
       required: false,
       removable: true,
-      progress: { status: 'working', text: '正在思考', updated_at: 1700000002, detail_ref: '' },
     },
   ],
   // 载荷顺序 = 后端口径（`seq` 升序）；面板不重排，所以夹具必须按真实形状给

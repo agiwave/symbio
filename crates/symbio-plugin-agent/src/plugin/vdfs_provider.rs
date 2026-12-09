@@ -274,13 +274,6 @@ impl AgentPlugin {
                 tokio::spawn(async move { plugin.schedule_group(&ctx, &room_adr).await });
                 return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
             }
-            Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) => {
-                let notice: symbio_plugin_api::chat_room_deleted::Request = ctx.payload()?;
-                let plugin = self.clone();
-                let room_adr = notice.room_adr;
-                tokio::spawn(async move { plugin.delete_group_room_work(&room_adr).await });
-                return Ok(PluginPayload::new(&serde_json::json!({ "ok": true })));
-            }
             _ => {}
         }
         let req = action_request(ctx)?;

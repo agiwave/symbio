@@ -1,4 +1,4 @@
-//! `plugin.rs` 与 `store.rs` 的单元测试：房间生命周期、消息序号、进度与路径边界。
+//! `plugin.rs` 与 `store.rs` 的单元测试：房间生命周期、消息序号与路径边界。
 
 use super::*;
 use std::path::PathBuf;
@@ -43,7 +43,6 @@ const PERSON_LOCAL: &str = symbio_platform::vap_addr!("person/local");
 const AGENT_GUEST: &str = symbio_platform::vap_addr!("agent/guest");
 const AGENT_AUTO: &str = symbio_platform::vap_addr!("agent/auto");
 const AGENT_OPTIONAL: &str = symbio_platform::vap_addr!("agent/optional");
-const AGENT_FORMER: &str = symbio_platform::vap_addr!("agent/former");
 const AGENT_PEER: &str = symbio_platform::vap_addr!("agent/peer");
 const AGENT_OUTSIDER: &str = symbio_platform::vap_addr!("agent/outsider");
 
@@ -135,14 +134,6 @@ async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Val
         )
         .await
         .unwrap(),
-        actions::PROGRESS | "progress" => vdfs(
-            plugin,
-            &vctx(),
-            path,
-            serde_json::from_value::<actions::ProgressRequest>(payload).unwrap(),
-        )
-        .await
-        .unwrap(),
         other => panic!("未知测试动作：{other}"),
     };
     payload_as::<Value>(result).unwrap_or(Value::Null)
@@ -193,46 +184,6 @@ impl Plugin for FakeRouter {
                 "profile" => Ok(PluginPayload::new(&self.participants)),
                 _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
             };
-        }
-        Ok(PluginPayload::new(&json!({ "ok": true })))
-    }
-
-    async fn traverse(
-        self: Arc<Self>,
-        _path: String,
-        _ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        Ok(PluginPayload::new(&Vec::<Value>::new()))
-    }
-}
-
-struct FormerSourceRouter {
-    deleted: std::sync::Mutex<Vec<String>>,
-}
-
-#[async_trait]
-impl Plugin for FormerSourceRouter {
-    fn meta(&self) -> PluginMeta {
-        PluginMeta::new("container", "删除通知测试")
-    }
-
-    async fn route(
-        self: Arc<Self>,
-        path: String,
-        ctx: Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
-            return respond(&vec![VdfsItem::new(VdfsNode::dir(
-                "former-source",
-                "已离开来源",
-                VdfsAccess::LIST_TRAVERSE,
-            ))]);
-        }
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
-            return respond(&Vec::<ParticipantDescriptor>::new());
-        }
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::chat_room_deleted::ACTION_KEY) {
-            self.deleted.lock().unwrap().push(path);
         }
         Ok(PluginPayload::new(&json!({ "ok": true })))
     }
@@ -352,51 +303,6 @@ async fn extension_write_reports_creation_and_overwrite() {
         .unwrap();
         assert_eq!(stored.text.as_deref(), Some(content));
     }
-}
-
-#[tokio::test]
-async fn deleting_room_notifies_sources_that_are_no_longer_members() {
-    let dir = TestDir::new();
-    let router = Arc::new(FormerSourceRouter {
-        deleted: std::sync::Mutex::new(Vec::new()),
-    });
-    let plugin = Arc::new(ChatPlugin::new(
-        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
-        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
-    ));
-    seed_room(
-        &plugin,
-        "room",
-        vec![
-            Member::from(participant(PERSON_LOCAL, true, true)),
-            Member::from(participant(AGENT_FORMER, false, false)),
-        ],
-    )
-    .await;
-    let mut file = plugin.store.load_room("room").await.unwrap();
-    file.members
-        .retain(|member| member.principal.principal_adr != AGENT_FORMER);
-    plugin.store.save_room(&file).await.unwrap();
-
-    vdfs(
-        &plugin,
-        &vctx(),
-        "room",
-        vdfs_delete::Request { recursive: true },
-    )
-    .await
-    .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while router.deleted.lock().unwrap().is_empty() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("已离开的来源仍应收到删房通知");
-    assert_eq!(
-        router.deleted.lock().unwrap().as_slice(),
-        &["former-source".to_string()]
-    );
 }
 
 #[tokio::test]
@@ -870,75 +776,6 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
 }
 
 #[tokio::test]
-async fn progress_round_trips_and_rejects_non_members() {
-    let dir = TestDir::new();
-    let plugin = plugin_in(&dir);
-    seed_room(
-        &plugin,
-        "room",
-        vec![Member::from(participant(PERSON_LOCAL, true, true))],
-    )
-    .await;
-
-    action(
-        &plugin,
-        "room",
-        "progress",
-        json!({
-            "principal_adr": PERSON_LOCAL,
-            "status": "working",
-            "text": "正在整理",
-            "detail_ref": "profile/me/profile.json"
-        }),
-    )
-    .await;
-    let snapshot = plugin.store.snapshot("room").await.unwrap();
-    let progress = snapshot.members[0].progress.as_ref().unwrap();
-    assert_eq!(progress.status, "working");
-    assert_eq!(progress.text, "正在整理");
-    assert_eq!(progress.detail_ref, "profile/me/profile.json");
-    assert!(progress.updated_at > 0);
-
-    action(
-        &plugin,
-        "room",
-        "progress",
-        json!({ "principal_adr": PERSON_LOCAL, "status": "idle", "text": "完成" }),
-    )
-    .await;
-    let updated = plugin
-        .store
-        .load_progress("room", PERSON_LOCAL)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(updated.status, "idle");
-    assert_eq!(updated.text, "完成");
-    assert!(updated.detail_ref.is_empty());
-
-    let error = vdfs(
-        &plugin,
-        &vctx(),
-        "room",
-        actions::ProgressRequest {
-            principal_adr: AGENT_OUTSIDER.into(),
-            status: "idle".into(),
-            text: String::new(),
-            detail_ref: String::new(),
-        },
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(error, PluginError::Forbidden(_)));
-    assert!(plugin
-        .store
-        .load_progress("room", AGENT_OUTSIDER)
-        .await
-        .unwrap()
-        .is_none());
-}
-
-#[tokio::test]
 async fn watermark_only_moves_forward() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
@@ -971,61 +808,6 @@ async fn watermark_only_moves_forward() {
 }
 
 #[tokio::test]
-async fn stale_working_progress_projects_as_interrupted() {
-    let dir = TestDir::new();
-    let plugin = plugin_in(&dir);
-    seed_room(
-        &plugin,
-        "room",
-        vec![Member::from(participant(PERSON_LOCAL, true, true))],
-    )
-    .await;
-    let stale = now_ms() - crate::store::STALE_WORKING_MS - 1;
-    plugin
-        .store
-        .write_progress(
-            "room",
-            PERSON_LOCAL,
-            &Progress {
-                status: "working".into(),
-                text: "正在处理".into(),
-                updated_at: stale,
-                detail_ref: "work.stream".into(),
-            },
-        )
-        .await
-        .unwrap();
-
-    // 读投影：超时的 working 展示为已中断。
-    let snapshot = plugin.store.snapshot("room").await.unwrap();
-    let progress = snapshot.members[0].progress.as_ref().unwrap();
-    assert_eq!(progress.status, "idle");
-    assert_eq!(progress.text, "上一轮已中断");
-    // 盘上仍是原值：投影不改状态，等真实进度覆盖。
-    let raw = plugin
-        .store
-        .load_progress("room", PERSON_LOCAL)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(raw.status, "working");
-
-    // 新写入的 working 不受影响。
-    action(
-        &plugin,
-        "room",
-        "progress",
-        json!({ "principal_adr": PERSON_LOCAL, "status": "working", "text": "新一轮" }),
-    )
-    .await;
-    let snapshot = plugin.store.snapshot("room").await.unwrap();
-    assert_eq!(
-        snapshot.members[0].progress.as_ref().unwrap().status,
-        "working"
-    );
-}
-
-#[tokio::test]
 async fn room_locks_are_scoped_per_room() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
@@ -1042,7 +824,7 @@ async fn room_locks_are_scoped_per_room() {
 }
 
 #[tokio::test]
-async fn delete_room_removes_messages_progress_and_listing() {
+async fn delete_room_removes_messages_and_listing() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
     seed_room(
@@ -1052,13 +834,6 @@ async fn delete_room_removes_messages_progress_and_listing() {
     )
     .await;
     action(&plugin, "room", "send", json!({ "text": "保留到删除前" })).await;
-    action(
-        &plugin,
-        "room",
-        "progress",
-        json!({ "principal_adr": PERSON_LOCAL, "status": "done" }),
-    )
-    .await;
 
     let error = vdfs(
         &plugin,
@@ -1115,7 +890,7 @@ async fn delete_room_removes_messages_progress_and_listing() {
         &plugin,
         &vctx(),
         &format!(
-            "room/participant_data/{}/progress.json",
+            "room/participant_data/{}/state.json",
             member_key(PERSON_LOCAL)
         ),
         vdfs_write::Request {

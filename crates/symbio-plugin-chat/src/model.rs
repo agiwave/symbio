@@ -47,8 +47,6 @@ pub struct Member {
     pub required: bool,
     #[serde(default)]
     pub removable: bool,
-    #[serde(default)]
-    pub progress: Option<Progress>,
 }
 
 impl From<ParticipantDescriptor> for Member {
@@ -66,19 +64,8 @@ impl From<ParticipantDescriptor> for Member {
             // ——同一条规则的第二份实现，两边一旦漂移，界面就会给出一个点了必然
             // 失败的按钮。
             removable: value.membership.removable && !value.membership.required,
-            progress: None,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Progress {
-    pub status: String,
-    #[serde(default)]
-    pub text: String,
-    pub updated_at: i64,
-    #[serde(default)]
-    pub detail_ref: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
