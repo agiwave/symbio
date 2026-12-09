@@ -100,11 +100,11 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
 
   try {
     await waitFor(async () => {
-      const response = await cli.actionInvoke('', 'vdfs.root');
+      const response = await cli.actionInvoke('', 'vdfs.list');
       return response.status === 200 && typeof response.body?.data?.path === 'string';
     }, { what: `无 agent serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
     const root = trimAddr(
-      dataOf(await cli.actionInvoke('', 'vdfs.root'), '读取 VDFS 根').path,
+      dataOf(await cli.actionInvoke('', 'vdfs.list'), '读取 VDFS 根').path,
     );
     const rootItems = dataOf(await cli.actionInvoke(root, 'vdfs.list'), '读取根挂载').items;
     assert(rootItems.some((item) => trimAddr(item.path).endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
@@ -164,10 +164,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
     assert(JSON.stringify(requests[1].body).includes('独立智能体读取'), '工具结果应进入模型事实');
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
-    const workRef = dataOf(await cli.actionInvoke(roomPath, 'chat.work_ref', {
-      principal_adr: assistantAdr,
-    }), '读取成员工作流');
-    const detailRef = workRef.detail_ref;
+    const assistantMember = snapshot.members.find(
+      (member) => member.principal.principal_adr === assistantAdr,
+    );
+    const detailRef = assistantMember?.work_ref;
     assert(detailRef?.endsWith('/work.stream'), '成员工作流应指向群聊扩展数据');
     assert(!detailRef.includes('/agent/'), '工作流不得依赖旧会话地址');
     const streamItems = dataOf(await cli.actionInvoke(detailRef, 'vdfs.list'), '读取工作消息流');

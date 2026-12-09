@@ -134,7 +134,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert!(router.calls.lock().await.is_empty());
     assert!(ingress
         .invoke(
-            message("", symbio_plugin_api::vdfs_root::ACTION_KEY),
+            message("", symbio_plugin_api::vdfs_list::Request::ACTION_KEY),
             CancellationToken::new()
         )
         .await

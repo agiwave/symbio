@@ -61,7 +61,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
       const mount = `${root}/model`;
       const before = (dataOf(await cli.actionInvoke(mount, 'vdfs.list'), 'list before').items ?? [])
         .map((item) => item.path)

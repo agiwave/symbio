@@ -157,7 +157,7 @@ export default defineCase(
      * 节点数经**生产读出口**轮询（`vdfs.read` 智能体叶子，前端加载历史的同一条路）。
     */
     const runTurn = async (cli, aid, text) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const base = root;
       const agentAddr = `${base}/agent/${aid}`;

@@ -52,7 +52,7 @@ export default defineCase(
       let rootResp = null;
       let stableRootReads = 0;
       await waitFor(async () => {
-        rootResp = await cli.actionInvoke('', 'vdfs.root');
+        rootResp = await cli.actionInvoke('', 'vdfs.list');
         stableRootReads = rootResp.status === 200 ? stableRootReads + 1 : 0;
         return stableRootReads >= 2;
       }, { what: 'vdfs/root 连续两次稳定可读', timeoutMs: 20_000 });

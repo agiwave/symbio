@@ -140,10 +140,10 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
   };
 
   try {
-    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.root' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.list' })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
-    const root = trimAddr((await action('', 'vdfs.root')).path);
+    const root = trimAddr((await action('', 'vdfs.list')).path);
     const created = await action(`${root}/chat`, 'vdfs.write', {
       content: {
         text: JSON.stringify({ title: '落地页项目', members: [LEAD, DESIGNER, DEVELOPER] }),

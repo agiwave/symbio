@@ -43,7 +43,7 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
       assert(resp.body?.data != null, '网关应返回 Data 载荷');
       return resp.body.data;
     };
-    const root = dataOf(await cli.actionInvoke('', 'vdfs.root')).path;
+    const root = dataOf(await cli.actionInvoke('', 'vdfs.list')).path;
     const mount = `${root}/model`;
     const before = dataOf(await cli.actionInvoke(mount, 'vdfs.list'));
 

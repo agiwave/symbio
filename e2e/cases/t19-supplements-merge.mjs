@@ -78,7 +78,7 @@ const userTexts = (msgs) => msgs.filter((m) => msgRoleOf(m) === 'user').map(text
  * （与 T15 / T16 同一手法）。
  */
 async function openAgent(cli, { aid, workdir }) {
-  const rootResp = await cli.actionInvoke('', 'vdfs.root');
+  const rootResp = await cli.actionInvoke('', 'vdfs.list');
   const root = rootResp.body?.data?.path;
   assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
 

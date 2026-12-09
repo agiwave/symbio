@@ -226,7 +226,7 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 > 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。本插件没有宿主进程内的前端消费面。
 >
-> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（`vdfs.root` 动作、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.root|list|tree|stat|read|search` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
+> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（空地址 `vdfs.list`、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.list|tree|stat|read|search` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
 ---
 

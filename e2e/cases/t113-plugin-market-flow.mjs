@@ -51,7 +51,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
       const market = `${root}/plugin_manager`;
       const entry = `${market}/${PLUGIN}`;
 

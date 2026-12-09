@@ -83,7 +83,6 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
@@ -356,9 +355,9 @@ impl CompositeVdfs {
         match ctx.payload_key().as_deref() {
             // 列子挂载目录：探测合成（`vdfs.stat` 应答即暴露）。
             //
-            // `vdfs.root` 与 `vdfs.list` 是**同一件事**：前者的定义就是「不给地址」，
-            // 对树根列一次；根归容器，所以由容器回答，不需要任何插件代答。
-            Some(a) if a == vdfs_list::Request::ACTION_KEY || a == vdfs_root::ACTION_KEY => {
+            // 空地址上的 `vdfs.list` 就是虚拟根清单：根归容器，所以由容器回答，
+            // 不需要任何插件代答。
+            Some(vdfs_list::Request::ACTION_KEY) => {
                 let dirs = self.children_of(ctx).await?;
                 let mut items = Vec::with_capacity(dirs.len());
                 for (d, p) in &dirs {

@@ -26,7 +26,7 @@ impl Plugin for TestRoot {
         // vdfs 动作按**标记**分派（地址随 route 走，route 不再承载动作名）：
         // root 回根地址；watch 等无形动作按空载荷应答。
         match ctx.payload_key().as_deref() {
-            Some(symbio_plugin_api::vdfs_root::ACTION_KEY) => {
+            Some(symbio_plugin_api::vdfs_list::ACTION_KEY) => {
                 Ok(PluginPayload::new(&json!({ "path": ".test-vdfs-root" })))
             }
             Some(symbio_plugin_api::vdfs_watch::ACTION_KEY) => Ok(PluginPayload::Empty),

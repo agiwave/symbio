@@ -115,15 +115,15 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 
 原子动作：`vdfs.stat`、`vdfs.list`、`vdfs.read`、`vdfs.write`、`vdfs.mkdir`、
 `vdfs.delete`、`vdfs.watch`、`vdfs.unwatch`。组合动作：`vdfs.tree`、`vdfs.edit`、
-`vdfs.search`、`vdfs.root`。资源自检与整包搬运：`vdfs.test`、`vdfs.import`、
+`vdfs.search`。资源自检与整包搬运：`vdfs.test`、`vdfs.import`、
 `vdfs.export`。另有实现方自持的动作直接使用自己的 `ACTION_KEY`（如 `agent.stats`、
 `sandbox.grant`），落点仍是地址，不需要 VDFS 转译。
 
 动作没有通用二次信封：动作名是请求标识，载荷直接进对应动作契约桶；回包统一为
 `action::Outcome { ok, message, data? }`，不在回包中回显动作名。
 
-所有动作都是对统一文件系统的一次调用。空 route（体系根）上的 `vdfs.root`（与
-`vdfs.list` 同形）就是虚拟根清单；不存在独立挂载端点。**不提供 Move**：跨子树移动由外层
+所有动作都是对统一文件系统的一次调用。空 route（体系根）上的 `vdfs.list` 就是
+虚拟根清单；不存在独立挂载端点。**不提供 Move**：跨子树移动由外层
 `copy + delete` 组合表达。
 
 ## 7. 插件配置

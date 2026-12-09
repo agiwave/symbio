@@ -110,7 +110,7 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T99');
 
       // ── 会话与发言口（收件箱地址面，与前端同一条入口）──────────────────
-      const rootResp = await cli.actionInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.list');
       const root = rootResp.body?.data?.path;
       assert(
         typeof root === 'string' && root.length > 0,

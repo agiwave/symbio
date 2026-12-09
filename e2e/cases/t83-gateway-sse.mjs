@@ -68,7 +68,7 @@ export default defineCase(
     try {
       await cli.waitGatewayReady(20_000, 't83');
 
-      const rootResp = await cli.actionInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.list');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const mount = vdfsAddr(root, 'agent');

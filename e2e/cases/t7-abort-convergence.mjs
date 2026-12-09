@@ -110,7 +110,7 @@ export default defineCase('T7 中止收敛：运行中 action(会话地址, abor
 
     // ⑥ outcome=aborted 经 vdfs.stat 真实边界读取（智能体节点 attributes）。
     // 回执形状：PluginPayloadWire = { type: 'Data', data: <节点> }
-    const root = await cli.actionInvoke('', 'vdfs.root');
+    const root = await cli.actionInvoke('', 'vdfs.list');
     const rootPath = root.body?.data?.path;
     assert(typeof rootPath === 'string' && rootPath.length > 0, `vdfs/root 应返回根地址（${JSON.stringify(root.body)?.slice(0, 200)}）`);
     const stat = await cli.actionInvoke(`${trimAddr(rootPath)}/agent/e2e-t7`, 'vdfs.stat');

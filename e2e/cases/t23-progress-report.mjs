@@ -197,7 +197,7 @@ export default defineCase(
 
     /** 建会话 + 投一条消息（**唯一输入入口**：写收件箱） */
     const send = async ({ cli, hd, aid }) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
 
@@ -222,7 +222,7 @@ export default defineCase(
      * 轮末（`status !== 'working'`）才是稳定形态，末轮正文是它的最后一条消息。
      */
     const waitDone = async ({ cli, aid }) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentPath = `${root}/agent/${aid}`;
       await waitFor(

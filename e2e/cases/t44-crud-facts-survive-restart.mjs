@@ -115,7 +115,7 @@ export default defineCase(
       try {
         await cli.waitGatewayReady();
 
-        const rootPath = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+        const rootPath = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
@@ -201,7 +201,7 @@ export default defineCase(
         });
         try {
           await cli2.waitGatewayReady(20_000, 'CLI #2');
-          const rootPath2 = (await cli2.actionInvoke('', 'vdfs.root')).body?.data?.path;
+          const rootPath2 = (await cli2.actionInvoke('', 'vdfs.list')).body?.data?.path;
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
           const addr2 = `${trimAddr(rootPath2)}/agent/${AID}`;
 

@@ -162,11 +162,6 @@ const ALIASES = [
   // —— 「地址 + 动作」信封（2026-12）：动作键的单一真相在 contract，
   // 前端按 `VDFS_ACT_*` 镜像。动作键是 route path 之外的另一半，改名同样要两边一起改。
   {
-    ts: 'VDFS_ACT_ROOT',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_root.rs', name: 'ACTION_KEY' },
-    what: '进入地址空间：列出虚拟根（不给地址）',
-  },
-  {
     ts: 'VDFS_ACT_LIST',
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_list.rs', name: 'ACTION_KEY' },
     what: '列目录',

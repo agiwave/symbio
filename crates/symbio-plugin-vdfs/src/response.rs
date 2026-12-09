@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 use symbio_plugin_api::VdfsItem;
 
-// `vdfs.list` 与 `vdfs.root` 的响应形状定义在 `symbio_plugin_api::vdfs`（`vdfs_list::Response`）：
+// `vdfs.list` 的响应形状定义在 `symbio_plugin_api::vdfs`（`vdfs_list::Response`）：
 // 它有两个 Rust 侧消费方（本插件构造、`agent` 读 `path`），按 E-009 后者不能
 // `use symbio_plugin_vdfs` 该类型属于领域而不是某个插件——访问层直接从门面取用。
 

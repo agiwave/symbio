@@ -263,7 +263,18 @@ impl Store {
         let file = self.load_room(id).await?;
         Ok(RoomSnapshot {
             room: file.room,
-            members: file.members,
+            members: file
+                .members
+                .into_iter()
+                .map(|mut member| {
+                    member.work_ref = format!(
+                        "{}/participant_data/{}/work.stream",
+                        room_adr(id),
+                        member_key(&member.principal.principal_adr)
+                    );
+                    member
+                })
+                .collect(),
             messages: self.list_messages(id).await?,
         })
     }

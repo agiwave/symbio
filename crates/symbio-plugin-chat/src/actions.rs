@@ -1,8 +1,8 @@
 //! 群聊资源动作：chat 插件自有的动作词汇与载荷形状。
 //!
 //! 只在本插件内消费的动作（join / leave）定义在这里；它们作用在群聊地址上，
-//! 不进 `symbio-platform/contract`。跨插件动作（post / work_ref / watermark）按
-//! DE-061「一动作一契约模块」住在契约层，这里只 `pub use` 重导出供本插件内部使用，
+//! 不进 `symbio-platform/contract`。跨插件动作（post / watermark）按 DE-061
+//! 「一动作一契约模块」住在契约层，这里只 `pub use` 重导出供本插件内部使用，
 //! 不与契约层各写一份。
 
 use serde::{Deserialize, Serialize};
@@ -22,10 +22,6 @@ pub use symbio_plugin_api::chat_watermark_read::{
 /// 房间地址上的水位写入。
 pub use symbio_plugin_api::chat_watermark_write::{
     Request as WatermarkWriteRequest, ACTION_KEY as WATERMARK_WRITE,
-};
-/// 房间地址上的参与方工作流信息。
-pub use symbio_plugin_api::chat_work_ref::{
-    Request as WorkRefRequest, Response as WorkRefResponse, ACTION_KEY as WORK_REF,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

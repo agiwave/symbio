@@ -144,7 +144,7 @@ export default defineCase(
       // 先订阅实时面，再投消息——否则会漏掉开头的帧（订阅是登记 sink，不回放）
       realtime = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: port });
 
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
 

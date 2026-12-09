@@ -110,7 +110,7 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 't72');
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
-      const rootResp = await cli.actionInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.list');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;

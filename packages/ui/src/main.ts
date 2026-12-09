@@ -23,7 +23,7 @@ app.use(router)
 useAppearanceStore().apply()
 
 // 先定出站（embedded native / browser 同源 Server / remote HTTP），再把已持久化的
-// 本地 homedir 下发给目标后端；否则首次 vdfs.root 与数据列表仍按后端默认目录装配。
+// 本地 homedir 下发给目标后端；否则首次 vdfs.list 与数据列表仍按后端默认目录装配。
 await initGatewayTransport()
 try {
   await restoreHomedirAtStartup()
@@ -31,7 +31,7 @@ try {
   setLocationError(`启动恢复系统目录失败：${err instanceof Error ? err.message : String(err)}`)
 }
 
-// 挂载前引导 VDFS 根锚点（`vdfs.root`，见 schemas/adrRoot）：路由换算
+// 挂载前引导 VDFS 根锚点（空地址 `vdfs.list`，见 schemas/adrRoot）：路由换算
 // （schemas/adrAddress）读它，必须先于首次导航就绪——顶层 await 消除
 // 「深链接直达 /… 时锚点未就绪」的窗口。失败不阻断启动（降级为
 // 无虚拟半，services/adr 里已记日志）。

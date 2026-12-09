@@ -98,7 +98,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
       const mount = `${root}/mcp`;
       const listed = dataOf(await cli.actionInvoke(mount, 'vdfs.list'), 'mcp list');
       const names = (listed.items ?? []).map((item) => item.path?.split('/').pop());

@@ -467,7 +467,7 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     let root = declared_addr_root().expect("declared root");
     let agent_mount = symbio_plugin_api::join_addr(root, "agent");
     for (route, action) in [
-        ("", vdfs_root::ACTION_KEY),
+        ("", vdfs_list::Request::ACTION_KEY),
         (agent_mount.as_str(), vdfs_list::Request::ACTION_KEY),
     ] {
         let mut global = message(route);

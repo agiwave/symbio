@@ -199,7 +199,7 @@ export default defineCase(
       const cli = startLongLivedCli({ ...base, agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
       try {
         await cli.waitGatewayReady();
-        const rootPath = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+        const rootPath = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 

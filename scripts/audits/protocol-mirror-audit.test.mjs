@@ -154,7 +154,7 @@ const CHAT_TS_SRC = [
  * 故由 `protocol-mirror-audit.mjs` 的 `ALIASES` 显式登记、指向本文件。
  */
 const CONTRACT_MOD_RS_SRC = [
-  'pub const ACTION_KEY: &str = "vdfs.root";',
+  'pub const ACTION_KEY: &str = "vdfs.list";',
 ].join('\n')
 
 /** 后端 vdfs 词表（A 组的另一常量源；词表常量住在 `vdfs/words.rs`） */
@@ -188,7 +188,7 @@ const VDFS_TYPES_RS = {
 /** 前端 vdfs.ts：只放后端有对应协议词 / 字段的——多放一个就命中「未登记」检查 */
 const VDFS_TS_SRC = [
   "export const VDFS_LIST = 'vdfs/list'",
-  "export const VDFS_ACT_ROOT = 'vdfs.root'",
+  "export const VDFS_ACT_LIST = 'vdfs.list'",
   "export const VDFS_EVENT_KIND = 'vdfs'",
   "export const VDFS_KIND_MESSAGES = 'messages'",
   "export const VDFS_EXT_AGENT = 'agent'",
@@ -467,7 +467,7 @@ const HOME_TS_SRC = [
 const BASE = {
   'crates/symbio-platform/src/kernel/vdfs/words.rs': VDFS_WORDS_RS_SRC,
   ...VDFS_TYPES_RS,
-  'crates/symbio-platform/src/contract/vdfs_root.rs': CONTRACT_MOD_RS_SRC,
+  'crates/symbio-platform/src/contract/vdfs_list.rs': CONTRACT_MOD_RS_SRC,
   // 通用 `vdfs.action` 信封已退役：动作词表按一动作一模块住在 contract 各模块，
   // 不再有一个集中的 vdfs_action.rs 常量源（VDFS_LIST 词回归 words.rs）。
   // E 组：这条跨栈导航头指向真实存在的 `packages/ui/src/schemas/adr.ts`
@@ -578,12 +578,12 @@ test('后端改了会话 ext、前端没跟 → 变红', () => {
 test('后端改了别名目标（`ACTION_KEY`）→ 变红，且报出别名关系', () => {
   // 别名目标住在契约层的动作模块里：前端 `VDFS_ACT_*` 镜像后端的 `ACTION_KEY`（名字不同，登记在 ALIASES）。
   const r = mirror({
-    'crates/symbio-platform/src/contract/vdfs_root.rs': [
-      'pub const ACTION_KEY: &str = "vdfs.rooted";',
+    'crates/symbio-platform/src/contract/vdfs_list.rs': [
+      'pub const ACTION_KEY: &str = "vdfs.listed";',
     ].join('\n'),
   })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /VDFS_ACT_ROOT/)
+  assert.match(r.stdout, /VDFS_ACT_LIST/)
   assert.match(r.stdout, /ACTION_KEY/)
 })
 

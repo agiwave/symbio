@@ -41,6 +41,9 @@ pub struct Member {
     pub description: String,
     #[serde(default)]
     pub detail_ref: String,
+    /// 该成员在本房间的工作流地址；只在快照投影里填充，不落 `room.json`。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub work_ref: String,
     #[serde(default)]
     pub auto_join: bool,
     #[serde(default)]
@@ -56,6 +59,7 @@ impl From<ParticipantDescriptor> for Member {
             source_plugin: value.source_plugin,
             description: value.description,
             detail_ref: value.detail_ref,
+            work_ref: String::new(),
             auto_join: value.membership.auto_join,
             required: value.membership.required,
             // 「能不能移出」在这里就是**唯一结论**：必留成员（房间创建者这类）一并

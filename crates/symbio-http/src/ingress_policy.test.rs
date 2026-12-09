@@ -20,7 +20,6 @@ fn readonly_allowlist() {
     let read = act("vdfs.read");
 
     assert!(is_readonly_allowed("", &act("vdfs.list")));
-    assert!(is_readonly_allowed("", &act("vdfs.root")));
     assert!(is_readonly_allowed(&join_addr("@vfs", "agent/abc"), &read));
     assert!(is_readonly_allowed(
         &join_addr("@vfs", "model"),
@@ -188,7 +187,7 @@ fn model_allows_public_chat_routes() {
             "{action}"
         );
     }
-    assert!(authorize("", "vdfs.root", json!({})).is_ok());
+    assert!(authorize("", "vdfs.list", json!({})).is_ok());
     assert!(authorize("event_bus/subscribe", "", json!({})).is_ok());
     // 外部 Model 的唯一写面是投递：地址在自己声明的域内。
     assert!(authorize("@vfs/agent/s1", "message.post", json!({ "text": "hello" })).is_ok());

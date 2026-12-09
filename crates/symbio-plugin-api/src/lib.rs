@@ -129,9 +129,9 @@ pub use symbio_platform::kernel::vdfs::{
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
     action, chat_join, chat_notify,
-    chat_watermark_read, chat_watermark_write, chat_work_ref, classify_decide, classify_parse, compose_wording,
+    chat_watermark_read, chat_watermark_write, classify_decide, classify_parse, compose_wording,
     hook_fire, message_post, model_project_tools, participants_list, plugin_registry,
-    vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read, vdfs_root,
+    vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
     vdfs_search, vdfs_stat, vdfs_test, vdfs_tree, vdfs_unwatch, vdfs_watch, vdfs_write,
 };
 pub use symbio_platform::kernel::{

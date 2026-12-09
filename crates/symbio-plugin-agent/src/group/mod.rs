@@ -687,7 +687,7 @@ impl AgentPlugin {
     ) -> Result<u64, String> {
         let router = self.group_router().map_err(|e| e.to_string())?;
         let member_adr = member_adr(&agent.id);
-        let detail_ref = work_ref(&router, ctx, room_adr, &member_adr).await?;
+        let detail_ref = member_work_ref(snapshot, &member_adr)?;
         let prompt = build_prompt(agent, room_adr, snapshot, unseen_from);
         let round_seq = snapshot
             .messages
@@ -818,27 +818,25 @@ pub(crate) async fn agent_speech_budget_left(
     Ok(MAX_AGENT_SPEECH_PER_TURN.saturating_sub(agent_speech_since_human(&snapshot.messages)))
 }
 
-async fn work_ref(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    room_adr: &str,
-    principal_adr: &str,
-) -> Result<String, String> {
-    let response = chat_protocol::call(
-        router,
-        room_adr,
-        chat_protocol::WORK_REF,
-        json!({ "principal_adr": principal_adr }),
-        ctx,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
-    let value = payload_as::<Value>(response).map_err(|error| error.to_string())?;
-    value
-        .get("detail_ref")
+/// 从房间快照的成员投影里取本成员的工作流地址。
+///
+/// 工作流地址是成员在房间里的属性，不再单开 `chat.work_ref` 动作；快照已经
+/// 一次读回成员清单，这里只做一次查找。
+fn member_work_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Result<String, String> {
+    snapshot
+        .members
+        .iter()
+        .find(|member| {
+            member
+                .get("principal")
+                .and_then(|principal| principal.get("principal_adr"))
+                .and_then(Value::as_str)
+                == Some(principal_adr)
+        })
+        .and_then(|member| member.get("work_ref"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| "chat.work_ref 未返回 detail_ref".to_string())
+        .ok_or_else(|| "房间快照缺少成员工作流地址".to_string())
 }
 
 /// 群聊背景：成员、规则和更早的历史，放在系统提示里。

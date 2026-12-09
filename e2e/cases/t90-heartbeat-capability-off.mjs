@@ -119,7 +119,7 @@ async function bootSide(label, { heartbeatEnabled }) {
   });
 
   const root = async () => {
-    const resp = await cli.actionInvoke('', 'vdfs.root');
+    const resp = await cli.actionInvoke('', 'vdfs.list');
     const path = resp.body?.data?.path;
     assert(typeof path === 'string' && path.length > 0, 'vdfs/root 应返回根地址');
     return trimAddr(path);

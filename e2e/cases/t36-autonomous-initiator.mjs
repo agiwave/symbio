@@ -214,7 +214,7 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（唯一输入入口：与 T16/T20 同一手法） */
     const send = async (aid, text) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
       // 每个会话各占一个工作区：清单即工作区清单（一个工作区只列一个活跃会话），
@@ -232,7 +232,7 @@ export default defineCase(
 
     /** 智能体节点：调度器看到的同一份 status / updated_at / metadata（公开 list 出口）。 */
     const agentNodeOf = async (aid) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const listed = await cli.actionInvoke(`${root}/agent`, 'vdfs.list');
       assertEq(listed.status, 200, `列会话清单（${JSON.stringify(listed.body)?.slice(0, 300)}）`);

@@ -4,7 +4,6 @@
 
 use super::*;
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_root;
 
 use symbio_plugin_api::PluginSimpleRequest;
 
@@ -45,13 +44,13 @@ async fn route_unknown_path_is_not_found() {
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 
-/// 根不由本插件回答：`vdfs.root` 是容器在体系根上的动作（根归容器）。
+/// 根不由本插件回答：空地址上的 `vdfs.list` 是容器在体系根上的动作（根归容器）。
+/// 没有容器时本插件不会给出根清单——报错即可，具体错误由物理半的上下文决定。
 #[tokio::test]
-async fn root_action_belongs_to_the_container_not_this_plugin() {
+async fn root_list_belongs_to_the_container_not_this_plugin() {
     let ctx = ctx_with_path();
-    ctx.set_payload(vdfs_root::ACTION_KEY).unwrap();
-    let err = build_plugin().route(String::new(), ctx).await.unwrap_err();
-    assert!(matches!(err, PluginError::NotFound(_)), "{err:?}");
+    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    assert!(build_plugin().route(String::new(), ctx).await.is_err());
 }
 
 /// 无容器时未知子目录仍报 NotFound：虚拟半降级语义——只有「自身目录」可列出 /

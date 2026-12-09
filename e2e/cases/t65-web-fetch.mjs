@@ -118,7 +118,7 @@ export default defineCase(
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
       // 会话先建出来（收件箱是智能体内部的集合），并把风险档提到 `high`。
-      const rootResp = await cli.actionInvoke('', 'vdfs.root');
+      const rootResp = await cli.actionInvoke('', 'vdfs.list');
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;

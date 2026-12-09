@@ -53,7 +53,7 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
       const rootAddr = root;
 
       const readInside = dataOf(await physical(inside, 'vdfs.read'), '读取工作区内文件');
@@ -108,7 +108,7 @@ export default defineCase(
         const denied = await cli.invokeModel(path, payload, action ? { action } : {});
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
       }
-      assertEq((await cli.invokeModel('', {}, { action: 'vdfs.root' })).status, 200, '公开 Model 仍可获取地址根');
+      assertEq((await cli.invokeModel('', {}, { action: 'vdfs.list' })).status, 200, '公开 Model 仍可获取地址根');
       const spoofed = await cli.invokeModel(
         `${rootAddr}/agent/unused-t118`,
         {},

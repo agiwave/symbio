@@ -16,7 +16,6 @@ import {
   VDFS_ACT_DELETE,
   VDFS_ACT_LIST,
   VDFS_ACT_READ,
-  VDFS_ACT_ROOT,
   VDFS_ACT_STAT,
   VDFS_ACT_TREE,
   VDFS_ACT_UNWATCH,
@@ -84,7 +83,7 @@ function callReadback<TOutput>(
 }
 
 /**
- * **引导根锚点**（幂等）：调一次 `vdfs.root`，把回包里的根地址登记进
+ * **引导根锚点**（幂等）：对空地址调一次 `vdfs.list`，把回包里的根地址登记进
  * `schemas/adrRoot`。这是前端与「根叫什么」的唯一接触点——之后所有模块
  * 都从锚点读，后端改挂载名前端零改动。
  *
@@ -105,19 +104,19 @@ export async function ensureAdrRoot(): Promise<void> {
   if (adrRootResolved()) return
   rootBootstrap ??= withFallback(
     async () => {
-      // `vdfs.root` 的定义就是「不给地址」：route 为空 = 体系根，回包 `path` 即根地址。
+      // 空地址上的 `vdfs.list` 就是根清单：route 为空 = 体系根，回包 `path` 即根地址。
       const resp = await callPlugin<AdrListResponse>('', {}, READBACK_TIMEOUT_MS, {
-        metadata: { action: VDFS_ACT_ROOT },
+        metadata: { action: VDFS_ACT_LIST },
       })
       if (resp?.path) {
         setAdrRoot(resp.path)
         logger.info('vdfs-service', 'root anchored:', resp.path)
       } else {
-        logger.error('vdfs-service', 'vdfs.root 未返回根地址，虚拟半不可用')
+        logger.error('vdfs-service', 'vdfs.list 未返回根地址，虚拟半不可用')
       }
     },
     () => {},
-    { tag: 'vdfs-service', what: 'vdfs.root failed，虚拟半不可用' }
+    { tag: 'vdfs-service', what: 'vdfs.list failed，虚拟半不可用' }
   ).finally(() => {
     rootBootstrap = null
   })

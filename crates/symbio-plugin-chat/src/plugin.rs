@@ -545,27 +545,6 @@ impl ChatPlugin {
                     .map_err(VdfsError::internal)?;
                 Ok(PluginPayload::new(&serde_json::json!({})))
             }
-            actions::WORK_REF => {
-                let room_key = room_of(path);
-                let request: actions::WorkRefRequest = ctx.payload()?;
-                if !self
-                    .store
-                    .load_room(room_key)
-                    .await
-                    .map_err(VdfsError::not_found)?
-                    .members
-                    .iter()
-                    .any(|member| member.principal.principal_adr == request.principal_adr)
-                {
-                    return Err(forbidden("该成员不在房间中").into());
-                }
-                let detail_ref = format!(
-                    "{}/participant_data/{}/work.stream",
-                    room_adr(room_key),
-                    member_key(&request.principal_adr)
-                );
-                Ok(PluginPayload::new(&actions::WorkRefResponse { detail_ref }))
-            }
             actions::MESSAGE_POST => {
                 let room_id = room_of(path);
                 if !safe_segment(room_id) {
@@ -712,7 +691,7 @@ impl ChatPlugin {
                 Ok(file
                     .members
                     .into_iter()
-                    .map(|member| VdfsItem::new(member_node(&member)))
+                    .map(|member| VdfsItem::new(member_node(&member, room_id)))
                     .collect())
             }
             ["participant_data", rest @ ..] => list_files(
@@ -1032,7 +1011,6 @@ impl ChatPlugin {
             Some(
                 key @ (actions::WATERMARK_READ
                 | actions::WATERMARK_WRITE
-                | actions::WORK_REF
                 | actions::MESSAGE_POST
                 | actions::JOIN
                 | actions::LEAVE),
@@ -1219,7 +1197,7 @@ fn message_node(message: &Message) -> VdfsNode {
     node
 }
 
-fn member_node(member: &Member) -> VdfsNode {
+fn member_node(member: &Member, room_id: &str) -> VdfsNode {
     let mut node = VdfsNode::file(
         member_key(&member.principal.principal_adr),
         member
@@ -1238,6 +1216,14 @@ fn member_node(member: &Member) -> VdfsNode {
         .insert("source_plugin".into(), json!(member.source_plugin));
     node.attributes
         .insert("detail_ref".into(), json!(member.detail_ref));
+    node.attributes.insert(
+        "work_ref".into(),
+        json!(format!(
+            "{}/participant_data/{}/work.stream",
+            room_adr(room_id),
+            member_key(&member.principal.principal_adr)
+        )),
+    );
     node
 }
 

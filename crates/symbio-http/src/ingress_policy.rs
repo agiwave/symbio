@@ -27,7 +27,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::message_post;
-use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_tree;
@@ -42,7 +41,7 @@ const MAX_TRACE_ID_BYTES: usize = 200;
 /// 这条 route 是不是**地址**：以方案根开头（含根自身与空串）。
 ///
 /// 判据看的是地址语法，不是「首段叫什么」——任何节点都在同一棵树上，
-/// 服务端不需要认识某个具体节点的名字。空串 = 体系根（`vdfs.root` 的形态）。
+/// 服务端不需要认识某个具体节点的名字。空串 = 体系根（空地址 `vdfs.list` 的形态）。
 fn is_address_route(path: &str) -> bool {
     if path.is_empty() {
         return true;
@@ -64,11 +63,10 @@ fn within_root(path: &str) -> &str {
     }
 }
 
-/// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search / root）。
+/// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search）。
 const MODEL_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
-    vdfs_root::ACTION_KEY,
     vdfs_list::Request::ACTION_KEY,
     vdfs_tree::Request::ACTION_KEY,
     vdfs_search::Request::ACTION_KEY,
@@ -182,9 +180,7 @@ pub fn authorize_model_message_at(
     // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
     // `ACTION_KEY`）走地址域校验，投递走投递闸，其余只放行系统握手。地址就是
     // route——容器按地址首段分发。
-    let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str())
-        || is_vdfs_watch_action(&action)
-        || action == vdfs_root::ACTION_KEY;
+    let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str()) || is_vdfs_watch_action(&action);
     // 投递（`message.post`）：外部 Model 的唯一写面。收件箱 `vdfs.write` 已关闭
     // （DE-063 §5），`vdfs.write` 因此不在放行集里——它不再是一条投递路径。
     let is_post = action == message_post::ACTION_KEY;
@@ -200,12 +196,10 @@ pub fn authorize_model_message_at(
     if is_post {
         path = authorize_post_addr(&path, &require_domain()?)?;
     } else if is_vdfs_call {
-        match action.as_str() {
-            // 进入地址空间：不给地址，根由容器回答——没有域可校验。
-            vdfs_root::ACTION_KEY => {}
-            _ => {
-                path = authorize_scoped_addr(&path, &require_domain()?, &message.payload)?;
-            }
+        // 进入地址空间：空地址上的 `vdfs.list` 就是根清单，没有域可校验；
+        // 其余读 / 订阅仍必须落在声明的域内。
+        if !(path.is_empty() && action == vdfs_list::Request::ACTION_KEY) {
+            path = authorize_scoped_addr(&path, &require_domain()?, &message.payload)?;
         }
     } else if path == ROUTE_EVENT_BUS_SUBSCRIBE {
         // 实时面：订阅地址必须落在声明范围内，没有范围就没有订阅（fail-closed）。

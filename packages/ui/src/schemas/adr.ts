@@ -51,15 +51,6 @@ export const VDFS_ACT_DELETE = 'vdfs.delete'
 export const VDFS_ACT_WATCH = 'vdfs.watch'
 export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 /**
- * **进入地址空间**：列出虚拟根——**不给地址**（route 为空，即体系根）。
- *
- * 根叫什么归后端 vdfs 插件，前端不该知道它：回包里的 `path` 即根地址，
- * 由 `services/adr.ensureAdrRoot` 在启动期取回并登记进锚点
- * （`schemas/adrRoot`），此后一律当**运行期数据**从它往下拼。
- */
-export const VDFS_ACT_ROOT = 'vdfs.root'
-
-/**
  * 地址调用的 route 路径：**地址就是 route**，动作进 metadata。
  *
  * 整棵资源树归容器，地址本身就是分发键——方案根下的 `agent/s1` 由容器直接交给
@@ -472,7 +463,7 @@ export const VDFS_PLUGINS_FIELD = 'plugins'
 export const VDFS_PLUGIN_NAME_FIELD = 'name'
 
 export interface AdrListResponse {
-  /** **本列表自身**的地址——唯一必须保留的地址字段：`vdfs.root` 的调用方无从知道根叫什么 */
+  /** **本列表自身**的地址——唯一必须保留的地址字段：空地址 `vdfs.list` 的调用方无从知道根叫什么 */
   path: string
   /** 目录自身节点（纯自述；它的地址就是上面的 `path`） */
   node: AdrNode

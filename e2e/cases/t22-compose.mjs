@@ -187,7 +187,7 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
     const send = async (c, aid, text, workdir) => {
-      const root = (await c.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await c.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
 

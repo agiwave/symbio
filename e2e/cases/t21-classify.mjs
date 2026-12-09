@@ -138,7 +138,7 @@ export default defineCase(
 
     /** 建会话并把一条消息写进收件箱（**唯一输入入口**） */
     const send = async (aid, text) => {
-      const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
+      const root = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${aid}`;
 
@@ -312,7 +312,7 @@ export default defineCase(
       await cliOff.waitGatewayReady(20_000, 'D 线进程（另一个 homedir）');
       try {
         const offBase = await reqCount();
-        const root = (await cliOff.actionInvoke('', 'vdfs.root')).body?.data?.path;
+        const root = (await cliOff.actionInvoke('', 'vdfs.list')).body?.data?.path;
         const agentAddr = `${root}/agent/${AIDS.off}`;
         await cliOff.actionInvoke(
           agentAddr,
@@ -362,7 +362,7 @@ export default defineCase(
         assert(gone.status >= 400, `停用后 classify/decide 应不可达（实得 ${gone.status}）`);
 
         const unmBase = await reqCount();
-        const root = (await cli2.actionInvoke('', 'vdfs.root')).body?.data?.path;
+        const root = (await cli2.actionInvoke('', 'vdfs.list')).body?.data?.path;
         const agentAddr = `${root}/agent/${AIDS.unmounted}`;
         await cli2.actionInvoke(
           agentAddr,

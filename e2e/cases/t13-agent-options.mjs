@@ -109,7 +109,7 @@ export default defineCase(
       await cli.waitGatewayReady();
 
       // ① 进入地址空间：根地址是**运行期数据**（根叫什么归 vdfs 插件，使用方不写死）
-      const rootPath = dataOf(await cli.actionInvoke('', 'vdfs.root'), 'vdfs/root').path;
+      const rootPath = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
       const mount = `${trimAddr(rootPath)}/agent`;
 

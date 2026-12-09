@@ -95,7 +95,7 @@ export default defineCase(
       );
 
       // ③ 非 CLI 面：智能体节点（VDFS `vdfs.stat`，浏览器前端读的就是它）仍是 completed。
-      const root = await cli.actionInvoke('', 'vdfs.root');
+      const root = await cli.actionInvoke('', 'vdfs.list');
       const rootPath = root.body?.data?.path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应有根地址');
       const url = `${trimAddr(rootPath)}/agent/${AID}`;
