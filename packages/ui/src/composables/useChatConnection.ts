@@ -1,6 +1,6 @@
 import { shallowRef, ref, computed, type ComputedRef, type InjectionKey } from 'vue'
 import { runAction } from '@/services/adr'
-import { sendAgentMessage } from '@/services/agent'
+import { messagePostOf, postToAgent } from '@/services/agent'
 import { messageTextOf, type ChatNode, type ResumeAction } from '@/schemas/chat_node'
 import { logger } from '@/utils/logger'
 import { useToast } from '@/composables/useToast'
@@ -498,11 +498,13 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
     }
 
     try {
-      // 落点就是智能体地址本身；消息身份（含 `outgoing.id`）随载荷交给后端。
+      // 落点就是智能体地址本身；消息身份（含 `outgoing.id`）随请求体交给后端。
+      // 节点 → 请求体的换算住在服务层（`messagePostOf`）：界面层只持有 `ChatNode`，
+      // 线上形状由契约决定。
       //
       // ctx 带上会话自身的 workdir：后端把它作为 `start_turn` 回退链的第一档
       // （`vdfs_host_ctx(ctx).get(WORKDIR)`），会话还没绑过 workdir 时它是唯一的来源。
-      await sendAgentMessage(agentAdr, outgoing, {
+      await postToAgent(agentAdr, messagePostOf(outgoing), {
         workdir: store.getAgentWorkdir(agentAdr) ?? '',
         agent_adr: agentAdr,
       })

@@ -116,6 +116,9 @@ const VDFS_TS = 'packages/ui/src/schemas/adr.ts'
 
 const CHAT_NODE_RS = 'crates/symbio-platform/src/kernel/chat/chat_node.rs'
 const CHAT_NODE_TS = 'packages/ui/src/schemas/chat_node.ts'
+// 投递信封（`message.post`）：跨容器动作，前端持有一份手写副本（常量 + 请求体 + 回执）。
+const MESSAGE_POST_RS = 'crates/symbio-platform/src/contract/message_post.rs'
+const MESSAGE_POST_TS = 'packages/ui/src/schemas/message_post.ts'
 const DETAIL_RS = 'crates/symbio-platform/src/kernel/present/detail.rs'
 const FORM_TS = 'packages/ui/src/schemas/adrForm.ts'
 const RISK_LEVEL_RS = 'crates/symbio-platform/src/kernel/capability/mod.rs'
@@ -141,7 +144,7 @@ const RUST_CONST_FILES = [
 ]
 
 /** 前端常量源 */
-const TS_CONST_FILES = [VDFS_TS]
+const TS_CONST_FILES = [VDFS_TS, MESSAGE_POST_TS]
 
 /**
  * 名字不同、但确实是同一份协议词的镜像对。
@@ -225,8 +228,8 @@ const ALIASES = [
     what: '节点动作：导入整包',
   },
   {
-    ts: 'ADR_ACTION_SEND',
-    rust: { file: 'crates/symbio-platform/src/contract/message_post.rs', name: 'ACTION_KEY' },
+    ts: 'MESSAGE_POST',
+    rust: { file: MESSAGE_POST_RS, name: 'ACTION_KEY' },
     what: '投递动作：把一条消息交给一个容器（房间 / 会话）',
   },
   {
@@ -504,6 +507,11 @@ const ENUM_SETS = [
  *    会红"。
  */
 const STRUCT_SETS = [
+  {
+    what: '投递信封（`message.post` 的请求体：一个信封，两个容器按地址解释字段）',
+    rust: { file: MESSAGE_POST_RS, struct: 'Request' },
+    ts: { file: MESSAGE_POST_TS, interface: 'MessagePostRequest' },
+  },
   {
     what: '线路层消息容器（HTTP/WS 与进程内直连共用同一份线上格式）',
     rust: { file: TRANSPORT_RS, struct: 'PluginMessageWire' },
@@ -1198,10 +1206,13 @@ for (const f of TS_CONST_FILES) {
 
 let mirrorCount = 0
 for (const [name, ts] of tsAll) {
-  if (!name.startsWith('VDFS_') && !name.startsWith('ADR_ACTION_')) continue
+  const alias = ALIASES.find((a) => a.ts === name)
+  // 命名空间前缀是**默认**的镜像范围，ALIASES 是显式登记。一个刻意不叫
+  // `VDFS_*` / `ADR_ACTION_*` 的协议词（`MESSAGE_POST`）必须靠登记进入守卫：
+  // 只按前缀过滤的话，给它改个名字就静默脱离了看守——那正好是改名最危险的时刻。
+  if (!alias && !name.startsWith('VDFS_') && !name.startsWith('ADR_ACTION_')) continue
   if (LOCAL_ONLY.some((l) => l.name === name)) continue
 
-  const alias = ALIASES.find((a) => a.ts === name)
   let rustVal = null
   let rustWhere = ''
 

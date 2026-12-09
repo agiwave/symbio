@@ -6,6 +6,8 @@
 //! 地址决定容器，容器决定字段含义：`mentions` / `quote` 只在房间地址上有意义，
 //! 出现在智能体地址上是调用方搞错了容器，必须报错而不是丢弃——见
 //! [DE-063](../../../../docs/003-design/063-消息投递.md "DE-063-消息投递") §3。
+//!
+//! Corresponding Frontend: packages/ui/src/schemas/message_post.ts
 
 use serde::{Deserialize, Serialize};
 

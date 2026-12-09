@@ -10,7 +10,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 const hoisted = vi.hoisted(() => ({
   readAdr: vi.fn(),
-  sendMessage: vi.fn(),
+  postToRoom: vi.fn(),
   joinRoom: vi.fn(),
   leaveRoom: vi.fn(),
   updateRoom: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock('@/services/adr', () => ({
   readAdr: hoisted.readAdr,
 }))
 vi.mock('@/services/chatActions', () => ({
-  sendMessage: hoisted.sendMessage,
+  postToRoom: hoisted.postToRoom,
   joinRoom: hoisted.joinRoom,
   leaveRoom: hoisted.leaveRoom,
   updateRoom: hoisted.updateRoom,
@@ -121,7 +121,7 @@ beforeEach(() => {
       ? { text: JSON.stringify(workspace), binary: false, size: 1 }
       : null,
   )
-  for (const fn of [hoisted.sendMessage, hoisted.joinRoom, hoisted.leaveRoom, hoisted.updateRoom]) {
+  for (const fn of [hoisted.postToRoom, hoisted.joinRoom, hoisted.leaveRoom, hoisted.updateRoom]) {
     fn.mockReset()
     fn.mockResolvedValue(undefined)
   }
@@ -255,7 +255,7 @@ describe('RoomChatPanel 发送', () => {
     await w.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '大家好',
       images: [],
     })
@@ -272,7 +272,7 @@ describe('RoomChatPanel 发送', () => {
     await w.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '请看一下',
       images: [],
       mentions: [AGENT_ASSISTANT],
@@ -292,7 +292,7 @@ describe('RoomChatPanel 发送', () => {
     await w.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '收到',
       images: [],
       quote: 'm2',
@@ -313,7 +313,7 @@ describe('RoomChatPanel 发送', () => {
     await flushPromises()
     w.findComponent(ChatInputArea).vm.$emit('submit')
     await flushPromises()
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '',
       images: [{ mime: 'image/png', b64: 'QUJD', name: '猫.png' }],
       quote: 'm2',
@@ -332,7 +332,7 @@ describe('RoomChatPanel 发送', () => {
     await w.get('textarea').trigger('keydown', { key: 'Enter' })
     await flushPromises()
 
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '看这张',
       images: [{ mime: 'image/png', b64: 'QUJD', name: '猫.png' }],
     })
@@ -347,7 +347,7 @@ describe('RoomChatPanel 发送', () => {
     // 直接走提交（输入区在 Enter 时 emit submit）
     w.findComponent(ChatInputArea).vm.$emit('submit')
     await flushPromises()
-    expect(hoisted.sendMessage).toHaveBeenCalledWith('@vfs/chat/r1', {
+    expect(hoisted.postToRoom).toHaveBeenCalledWith('@vfs/chat/r1', {
       text: '',
       images: [{ mime: 'image/png', b64: 'QUJD', name: '猫.png' }],
     })
@@ -391,7 +391,7 @@ describe('RoomChatPanel 发送', () => {
   })
 
   it('发送失败保留草稿：不能让用户重打一遍', async () => {
-    hoisted.sendMessage.mockRejectedValue(new Error('你不是房间成员'))
+    hoisted.postToRoom.mockRejectedValue(new Error('你不是房间成员'))
     const w = await bench()
     await w.get('textarea').setValue('这条发不出去')
     await w.get('textarea').trigger('keydown', { key: 'Enter' })
@@ -477,6 +477,6 @@ describe('RoomChatPanel 重命名', () => {
     await input.setValue('房间一')
     await input.trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(hoisted.sendMessage).not.toHaveBeenCalled()
+    expect(hoisted.postToRoom).not.toHaveBeenCalled()
   })
 })

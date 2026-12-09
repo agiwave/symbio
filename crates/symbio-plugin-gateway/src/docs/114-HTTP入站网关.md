@@ -22,7 +22,7 @@ impl: done
 1. **做成插件完全可行，且是更优解**——设置页的配置 UI 是现成机制，前端真的不用动。
 2. **WebSocket 是对的**，它确实是本场景的最优传输。
  但有个必须写进设计的细节：**WebSocket 解决的是"通道"，不解决"信源"**——
- 往收件箱写消息（`vdfs.write <智能体地址>/inbox`）是 fire-and-forget，AI 增量走的是
+ 投递消息（`action(智能体地址, "message.post")`）是 fire-and-forget，AI 增量走的是
  VDFS 变更（`kind = "vdfs"`）。连上 WS 后**必须订阅总线 + 对智能体地址登记 `vdfs.watch`**
  （两步缺一不可）才收得到流（前端也是这么做的）。详见 §5.3。
 3. 全部代码集中在**一个插件目录**（`crates/symbio-plugin-gateway/src/`），其余机制全部复用。
@@ -93,7 +93,8 @@ crates/symbio-plugin-gateway/src/
 
 - 只允许 `vdfs.root`、`event_bus/subscribe`，以及智能体地址域内的
   `vdfs.list|tree|stat|read|search|watch|unwatch`；
-- `vdfs.write` 只允许纯文本写入 `<根>/agent/<id>/inbox`，不接受二进制；
+- 写面只有 `message.post`，且地址必须落在声明的域内（`metadata.agent_adr`，无默认值）；
+  `vdfs.write` 一律拒绝——收件箱写口已关闭，它不再是一条投递路径（DE-063 §5）；
 - 其余路由一律拒绝，包括 `agent/*` 内部编排、`hook/*`、`telegram/*`、`home/*`、
   `sandbox/*`、`plugin_manager/*`、`local/*` 与 `vdfs.delete|mkdir|edit`；
 - 智能体地址先经共享 VDFS 词法归一化，拒绝 `..`、绝对/盘符路径、Windows 尾点/尾空格与
@@ -214,10 +215,10 @@ Authorization: Bearer <token>
 
 **这是本设计最容易被误解的一点，务必注意。**
 
-- 往收件箱写消息（`vdfs.write <根>/agent/<id>/inbox`）是 **fire-and-forget**：
+- 投递消息（`action(<根>/agent/<id>, "message.post")`）是 **fire-and-forget**：
  后台任务受理后**立即返回**，**不会**返回一个可以读流的 Agent 通道。
- （该写入面上不存在同义的 `agent/chat/send` 路由与 `handle_chat_send_oneoff`，
- 见 [DE-012-智能体输入与地址](../../../../docs/003-design/012-智能体输入与地址.md "DE-012-智能体输入与地址")。）
+ （收件箱的 `vdfs.write` 已关闭：投递只有 `message.post` 一条路，
+ 见 [DE-063-消息投递](../../../../docs/003-design/063-消息投递.md "DE-063-消息投递")。）
 - AI 的增量**不在**那条写入连接上。会话实时面——消息转写**与智能体运行态**——
  是 **VDFS 变更**（`kind = "vdfs"`），落在会话子树 `<根>/agent/<id>` 上
  （`<根>` 是对外展示根，运行期取回，不写字面量——见 `docs/004-ref/003-ROUTES.md`）。
@@ -261,7 +262,7 @@ Authorization: Bearer <token>
 
 > 换个说法：**WebSocket 把"通道"问题解决了，但"信源"是 `vdfs.watch` 上的会话子树。**
 > 设计里必须显式包含「另开一条连接 + `vdfs.watch` 登记」这两步，否则实现的人会以为
-> 连上 WS 发个 `chat/send` 就能收到流——收不到。
+> 连上 WS 发个 `message.post` 就能收到流——收不到。
 
 > **为什么实时面是 `vdfs.watch`，不是另立一条流式协议**：订阅写进代码很容易，
 > 但代价是把**数据的属性**当成**传输的属性**——顺序是**节点属性**（`ChatNode.seq`），
@@ -381,12 +382,12 @@ wscat -c "ws://127.0.0.1:9231/api/v1/ws" -H "Authorization: Bearer $T"
 > {"metadata":{"path":"event_bus/subscribe"},"payload":{}}
 > {"metadata":{"path":"vdfs.watch"},"payload":{"path":"<根>/agent/s_xxx"}}
 
-# 4) 另开一条连接发消息（fire-and-forget；收件箱地址面，`agent_adr` 由地址给出）。
+# 4) 另开一条连接发消息（fire-and-forget；地址就是容器，动作在 metadata.action）。
 # 需要重试语义时带 Idempotency-Key：同一把键的第二次投递回 409（见 §5.1.1）。
 curl -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuidgen)" \
  -X POST http://127.0.0.1:9231/api/v1/invoke \
- -d '{"metadata":{"path":"vdfs.write","agent_adr":"<方案>://agent/s_xxx"},"payload":{"path":"<根>/agent/s_xxx/inbox","text":"你好"}}'
-# → {"type":"Data","data":{...}}（受理即回；正文走第 3 步那条连接的变更帧）
+ -d '{"metadata":{"path":"<根>/agent/s_xxx","action":"message.post","agent_adr":"vap://agent/s_xxx"},"payload":{"text":"你好"}}'
+# → {"type":"Data","data":{"id":"…"}}（受理即回；正文走第 3 步那条连接的变更帧）
 
 # 5) 回到订阅那条 wscat 窗口：应持续收到 kind=vdfs 的 bus_event 变更帧
 ```
@@ -402,7 +403,7 @@ curl -H "Authorization: Bearer $T" -H "Idempotency-Key: $(uuidgen)" \
 | 端口占用 / 重启端口未释放 | 中 | `CancellationToken` + `abort` + 启动失败信息回写到设置页 |
 | ~~HTTPS 与"无 C 编译"冲突~~ **已消解** | 低 | 依赖不再是阻碍（TLS 已走平台原生栈）；现状仍默认回环 HTTP，TLS 交外部反代 |
 | 第三方以为连上 WS 就有 AI 流 | 中 | §5.3 显式设计 + SDK 内置"连接即自动订阅"默认行为 |
-| `chat/send` 无 `is_working` 守卫，多客户端并发互踩 | 低 | 文档声明需自行串行；预留方向：会话租约 |
+| `message.post` 无 `is_working` 守卫，多客户端并发投递互踩 | 低 | 文档声明需自行串行；预留方向：会话租约 |
 | 路由无注册表 → 文档漂移 | 低 | 预留方向：manifest 机制（§7） |
 | **请求重放 / 网络层重试导致同一次写入被处理两次** | **高** | `Idempotency-Key`（§5.1.1，拒绝重放）；边界：键表在进程内，跨重启不保证——需要时先补持久化裁决 |
 | **并发连接洪峰打穿进程（无上限）** | **高** | `inbound_max_connections` + `Semaphore` 背压（§6）；上限是运行时参数，不是新增机制键 |

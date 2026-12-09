@@ -84,7 +84,7 @@ export interface AgentMetadata {
   title?: string;
   /** 所选智能体主体地址（agent owner 生产的完整 VDFS 地址；不是智能体地址） */
   principal_adr?: string;
-  /** 选定的模型配置地址（model owner 生产的完整 VDFS 地址，随 chat_send 传输并持久化） */
+  /** 选定的模型配置地址（model owner 生产的完整 VDFS 地址，随 message.post 传输并持久化） */
   model_adr?: string;
   /** 选定的沙箱档案地址（sandbox owner 生产的完整 VDFS 地址；不拆分末段显示） */
   sandbox_adr?: string;

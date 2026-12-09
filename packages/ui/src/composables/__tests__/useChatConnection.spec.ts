@@ -59,11 +59,11 @@ const hoisted = vi.hoisted(() => {
     writes: [] as Array<{ path: string; text: string; opts?: unknown }>,
     /** runAction 的调用记录 */
     actions: [] as Array<{ path: string; action: string; payload?: unknown; ctx?: unknown }>,
-    /** sendAgentMessage 的调用记录（发言走自己的请求体形状，不套 payload 层） */
-    sends: [] as Array<{ agentAdr: string; message: ChatNode; ctx?: unknown }>,
+    /** postToAgent 的调用记录（发言走契约的请求体形状，不套节点） */
+    sends: [] as Array<{ agentAdr: string; request: unknown; ctx?: unknown }>,
     writeAdr: vi.fn(),
     runAction: vi.fn(),
-    sendAgentMessage: vi.fn(),
+    postToAgent: vi.fn(),
     showToast: vi.fn(),
     store: {} as Record<string, unknown>,
     /** useReleasedSkeletonsStore 的桩：本文件只关心 expandSkeleton 会摘除释放标记 */
@@ -77,7 +77,12 @@ vi.mock('@/services/adr', () => ({
   writeAdr: hoisted.writeAdr,
   runAction: hoisted.runAction,
 }))
-vi.mock('@/services/agent', () => ({ sendAgentMessage: hoisted.sendAgentMessage }))
+// 只替掉发请求那一跳：`messagePostOf` 保持真实实现——本文件的断言要的是
+// **线上形状**（平字段），不是界面节点。
+vi.mock('@/services/agent', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/agent')>()
+  return { ...actual, postToAgent: hoisted.postToAgent }
+})
 vi.mock('@/stores/agents', () => ({ useAgentsStore: () => hoisted.store }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => ({ showToast: hoisted.showToast }) }))
 // 纯函数（subtreeOf / statsOf / forgetAgent）保持真实实现——断言要的就是
@@ -122,7 +127,7 @@ beforeEach(() => {
   hoisted.sends.length = 0
   hoisted.writeAdr.mockReset()
   hoisted.runAction.mockReset()
-  hoisted.sendAgentMessage.mockReset()
+  hoisted.postToAgent.mockReset()
   hoisted.showToast.mockReset()
   hoisted.logger.warn.mockReset()
   hoisted.logger.error.mockReset()
@@ -136,9 +141,10 @@ beforeEach(() => {
       return { action, ok: true, message: 'ok' }
     },
   )
-  hoisted.sendAgentMessage.mockImplementation(
-    async (agentAdr: string, message: ChatNode, ctx?: unknown) => {
-      hoisted.sends.push({ agentAdr, message, ctx })
+  hoisted.postToAgent.mockImplementation(
+    async (agentAdr: string, request: unknown, ctx?: unknown) => {
+      hoisted.sends.push({ agentAdr, request, ctx })
+      return { id: "x" }
     },
   )
   hoisted.store = makeStore()
@@ -298,9 +304,9 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
     await expect(c.send(msg({ id: 'u1', content: '你好' }))).resolves.toBe(true)
     expect(hoisted.sends).toHaveLength(1)
     const a = hoisted.sends[0]
-    // 落点就是智能体地址本身；消息身份（含 outgoing.id）随请求体交给后端
+    // 落点就是智能体地址本身；线上是契约的平字段（节点不上线）
     expect(a.agentAdr).toBe(ADDR)
-    expect(a.message).toMatchObject({ id: 'u1', content: '你好' })
+    expect(a.request).toEqual({ id: 'u1', text: '你好' })
     // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
     expect(a.ctx).toEqual({ workdir: '/work', agent_adr: ADDR })
     // 不再写任何内部地址
@@ -341,7 +347,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
   })
 
   it('失败 → 置 failed；无在途消息时落会话级错误', async () => {
-    hoisted.sendAgentMessage.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.postToAgent.mockRejectedValueOnce(new Error('IPC 断了'))
     const onSendComplete = vi.fn()
     const c = conn({ onSendComplete })
     await expect(c.send(msg({ id: 'u1' }))).resolves.toBe(false)
@@ -354,7 +360,7 @@ describe('send — 会话地址上的 message.post + 乐观置位', () => {
   })
 
   it('失败但有在途消息 → 不落会话级错误（避免根级节点与会话级重复报错）', async () => {
-    hoisted.sendAgentMessage.mockRejectedValueOnce(new Error('IPC 断了'))
+    hoisted.postToAgent.mockRejectedValueOnce(new Error('IPC 断了'))
     hoisted.store = makeStore({
       getAgentMessages: vi.fn(() => [msg({ id: 'streaming', status: NODE_STATUS_STREAMING })]),
     })

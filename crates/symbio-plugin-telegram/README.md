@@ -47,13 +47,12 @@ Telegram Bot 集成插件：长轮询收发与"继续会话"交互。
 vdfs.root → 根地址（唯一的「不给地址」入口）
 vdfs.write <会话> → 建会话 / 落运行选项（一次写就是 upsert）
 订阅总线 + vdfs.watch → 开实时面（两步缺一不可，且先于入队以免丢首帧）
-vdfs.write <会话>/inbox → 用户消息入队
+action(<会话>, "message.post") → 用户消息入队
 收帧 …… 智能体节点离开 working → 本轮结束的唯一判据 → 取最后一条已完成的助手正文
 ```
 
-`agent/chat/send` **不再被本插件使用**：那条路由的 `message` 分支只是入队的薄包装，
-回包恒为 `{"status":"accepted"}`，按 `agent_chat::Response` 解析必然失败——这正是
-「用户永远收到『无响应』」这条回归缺陷的成因（见 `turn.rs` 的模块文档）。
+收件箱的 `vdfs.write` 已关闭（DE-063 §5）：投递只有 `message.post` 一条路，
+本插件不再拼内部收件箱地址。
 
 ## 配置
 

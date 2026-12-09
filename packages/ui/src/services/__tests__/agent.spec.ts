@@ -73,7 +73,8 @@ import {
   deleteMessage,
   deleteAgent,
   listAgents,
-  sendAgentMessage,
+  messagePostOf,
+  postToAgent,
   updateMessage,
   updateAgent,
   type AgentMessage,
@@ -329,39 +330,51 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
 })
 
 
-describe('sendAgentMessage（发言 → message.post 的平字段）', () => {
-  it('只发正文与对账 id：身份与时间戳不上线', async () => {
-    await sendAgentMessage('@vfs/agent/abc', { id: 'm1', content: '你好' })
-
-    const [path, payload, , options] = vi.mocked(callPlugin).mock.lastCall!
-    expect(path).toBe('@vfs/agent/abc')
-    expect(payload).toEqual({ text: '你好', id: 'm1' })
-    expect(options).toMatchObject({ metadata: { action: 'message.post' } })
+describe('messagePostOf（本地节点 → 契约请求体）', () => {
+  it('只取正文与对账 id：身份与时间戳不上线', () => {
+    expect(messagePostOf({ id: 'm1', content: '你好' })).toEqual({ text: '你好', id: 'm1' })
   })
 
-  it('data URL 图片拆成上传字节，文字与图同一条消息', async () => {
-    await sendAgentMessage('@vfs/agent/abc', {
-      id: 'm2',
-      content: [
-        { type: 'text', text: '看图' },
-        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
-      ],
-    })
-
-    const [, payload] = vi.mocked(callPlugin).mock.lastCall!
-    expect(payload).toEqual({
+  it('data URL 图片拆成上传字节，文字与图同一条消息', () => {
+    expect(
+      messagePostOf({
+        id: 'm2',
+        content: [
+          { type: 'text', text: '看图' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+        ],
+      }),
+    ).toEqual({
       text: '看图',
       id: 'm2',
       images: [{ mime: 'image/png', b64: 'iVBORw0KGgo=' }],
     })
   })
 
-  it('远程图片地址显式失败，不静默丢图', async () => {
-    await expect(
-      sendAgentMessage('@vfs/agent/abc', {
+  it('远程图片地址显式失败，不静默丢图', () => {
+    expect(() =>
+      messagePostOf({
         id: 'm3',
         content: [{ type: 'image_url', image_url: { url: 'https://example.com/a.png' } }],
       }),
-    ).rejects.toThrow('远程图片地址无法投递')
+    ).toThrow('远程图片地址无法投递')
+  })
+})
+
+describe('postToAgent（会话地址上的 message.post）', () => {
+  it('动作落在完整会话地址，载荷是契约的平字段', async () => {
+    vi.mocked(callPlugin).mockResolvedValueOnce({ id: 'm1' })
+    const receipt = await postToAgent('@vfs/agent/abc', { text: '你好', id: 'm1' }, {
+      workdir: '/work',
+      agent_adr: '@vfs/agent/abc',
+    })
+
+    const [path, payload, , options] = vi.mocked(callPlugin).mock.lastCall!
+    expect(path).toBe('@vfs/agent/abc')
+    expect(payload).toEqual({ text: '你好', id: 'm1' })
+    // workdir 走调用上下文：后端把它作为 start_turn 回退链的第一档
+    expect(options).toMatchObject({ workdir: '/work', metadata: { action: 'message.post' } })
+    // 回执是契约的 `{id, seq?}`：会话没有顺序锚，`seq` 恒缺
+    expect(receipt).toEqual({ id: 'm1' })
   })
 })

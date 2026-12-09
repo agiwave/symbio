@@ -355,6 +355,10 @@ export function actionFileOf(data: unknown): AdrActionFile | null {
 
 // 前缀约定：`vdfs.*` 用 `VDFS_ACTION_*`；插件自有动作（`agent.*` / `sandbox.*` /
 // `plugin.*`）用 `ADR_ACTION_*`。两者都是「地址 + 动作」的标识，不是两套协议。
+//
+// 投递（`message.post`）**不在这里**：它是跨容器动作（房间 / 会话两种实现），
+// 常量与信封住 `schemas/message_post`，与后端 `contract/message_post.rs` 一对一。
+// 这里不保留别名——一个动作两个名字，读的人就要靠对照表才知道它们是一件事。
 
 /** 已知动作标识：连接测试（后端 `vdfs.test`） */
 export const VDFS_ACTION_TEST = 'vdfs.test'
@@ -369,12 +373,6 @@ export const VDFS_ACTION_EXPORT = 'vdfs.export'
  * 两个方向都是形状判定，故新增同类动作无需改前端。
  */
 export const VDFS_ACTION_IMPORT = 'vdfs.import'
-/**
- * 已知动作标识：**发言**（后端 `message_post::ACTION_KEY`）——把一条消息交给一个
- * 容器。落点是智能体地址时是私聊（`{ text, images, id }`，作者由宿主注入）；
- * 落点是房间地址时是群内发言（同名字段 + `mentions` / `quote`）。
- */
-export const ADR_ACTION_SEND = 'message.post'
 /**
  * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该会话事实源的
  * 四列（时延 / 兜底 / 成本 / 断点）。从 path 路由 `agent/stats` 搬来：调用方只需

@@ -40,11 +40,15 @@ import { deleteAdr, listAdr, readAdr, runAction, writeAdr } from './adr'
 import { READBACK_REASON } from './readback'
 import { ensureAgentMountDir } from './adrScheme'
 import {
-  ADR_ACTION_SEND,
   ADR_ACTION_TRUNCATE,
   adrRouteOf,
   type AdrItem,
 } from '@/schemas/adr'
+import {
+  MESSAGE_POST,
+  type AgentPostRequest,
+  type MessagePostResponse,
+} from '@/schemas/message_post'
 import { isAgentNode } from '@/registry/adrTypes'
 import { agentRuntimeOf } from '@/schemas/adr'
 import {
@@ -260,22 +264,24 @@ export async function updateAgent(
 }
 
 /**
- * 发送动作的请求体：`message.post` 的**平字段**（与 Rust
- * `symbio_platform::contract::message_post::Request` 对齐）。
+ * 本地消息节点 → `message.post` 的**请求体**（`AgentPostRequest`）。
  *
  * 界面层仍然构造 `ChatNode`（本地预览、失败重试、去重都要它），但**线上不再发
  * 整节点**：身份（`principal`）与时间戳由宿主生成，客户端只交正文、上传字节与
  * 自己的对账 id。整节点上线会让"谁发的"变成可伪造字段，也会让后端按可信度猜
  * 解析档——那是同一件事的第二种线格式。
+ *
+ * 形状由契约决定，不由界面决定：`AgentPostRequest` 是 `MessagePostRequest` 的
+ * 窄化，房间字段在这里写不出来。
  */
-function postPayloadOf(message: AgentMessage): Record<string, unknown> {
-  const payload: Record<string, unknown> = { text: '', id: message.id }
+export function messagePostOf(message: AgentMessage): AgentPostRequest {
+  const request: AgentPostRequest = { text: '', id: message.id }
   const content = message.content
   if (typeof content === 'string') {
-    payload.text = content
-    return payload
+    request.text = content
+    return request
   }
-  if (!Array.isArray(content)) return payload
+  if (!Array.isArray(content)) return request
 
   const images: Array<{ mime: string; b64: string }> = []
   for (const part of content) {
@@ -289,9 +295,9 @@ function postPayloadOf(message: AgentMessage): Record<string, unknown> {
   }
   // 正文的取法只有一份（`messageTextOf`）：它连 provider 的 `input_text` /
   // `output_text` 变体一起认，本函数不再自己挑分片。
-  payload.text = messageTextOf(content)
-  if (images.length > 0) payload.images = images
-  return payload
+  request.text = messageTextOf(content)
+  if (images.length > 0) request.images = images
+  return request
 }
 
 /** `data:<mime>;base64,<bytes>` → `{ mime, b64 }`；其它形态返回 `null`。 */
@@ -301,16 +307,22 @@ function dataUrlBytesOf(url: string): { mime: string; b64: string } | null {
   return { mime: match[1], b64: match[2] }
 }
 
-/** 发言：把一条消息交给会话地址（`message.post`，作者由宿主注入）。 */
-export async function sendAgentMessage(
+/**
+ * 私聊：把一条消息交给**智能体**地址（`message.post`，作者由宿主注入）。
+ *
+ * 与房间侧 `postToRoom` 是同一个动作的两种容器，回执同形（`{id, seq?}`），
+ * 只是这里 `seq` 恒缺——收件箱没有顺序锚。请求体的类型不让填 `mentions` /
+ * `quote`：那是容器搞错了，后端会报错，这里先让它在编译期不可表达。
+ */
+export async function postToAgent(
   agentAdr: string,
-  message: AgentMessage,
+  request: AgentPostRequest,
   ctx?: { workdir?: string; agent_adr?: string },
-): Promise<void> {
-  await callPlugin(adrRouteOf(agentAdr), postPayloadOf(message), undefined, {
+): Promise<MessagePostResponse> {
+  return callPlugin<MessagePostResponse>(adrRouteOf(agentAdr), request, undefined, {
     workdir: ctx?.workdir,
     agent_adr: ctx?.agent_adr ?? agentAdr,
-    metadata: { action: ADR_ACTION_SEND },
+    metadata: { action: MESSAGE_POST },
   })
 }
 

@@ -467,7 +467,7 @@ impl SymbioClient {
         let resp = self
             .route(
                 &self.agent_adr,
-                crate::protocol::AGENT_SEND,
+                crate::protocol::MESSAGE_POST,
                 json!({ "text": text }),
                 Some(&self.agent_adr),
                 Some(&self.agent_adr),

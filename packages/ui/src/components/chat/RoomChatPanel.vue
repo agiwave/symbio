@@ -343,7 +343,7 @@ import { useToast } from '@/composables/useToast'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
 import { READBACK_REASON } from '@/services/readback'
 import { readAdr } from '@/services/adr'
-import { joinRoom, leaveRoom, sendMessage, updateRoom } from '@/services/chatActions'
+import { joinRoom, leaveRoom, postToRoom, updateRoom } from '@/services/chatActions'
 import { subscribeAdrChanged } from '@/services/eventBus'
 import { formatDateTime } from '@/utils/time'
 import { isImeComposing } from '@/utils/keyboard'
@@ -648,7 +648,8 @@ async function send(): Promise<void> {
   if ((!text && images.length === 0) || sending.value || props.readOnly) return
   sending.value = true
   try {
-    await sendMessage(roomPath.value, {
+    // 请求体的形状由契约决定（`RoomPostRequest`：没有 `id`，消息 id 由 `seq` 分配）。
+    await postToRoom(roomPath.value, {
       text,
       images: images.map((image) => ({
         mime: image.mimeType,

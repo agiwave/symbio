@@ -45,6 +45,8 @@ const AGENT_META_TS = 'packages/ui/src/schemas/agent_meta.ts'
 const READING_RS = 'crates/symbio-platform/src/kernel/present/reading.rs'
 const READING_TS = 'packages/ui/src/schemas/reading.ts'
 const TRANSPORT_RS = 'crates/symbio-platform/src/kernel/plugin/transport.rs'
+const MESSAGE_POST_RS = 'crates/symbio-platform/src/contract/message_post.rs'
+const MESSAGE_POST_TS = 'packages/ui/src/schemas/message_post.ts'
 const PLUGIN_TS = 'packages/ui/src/services/plugin.ts'
 
 /** 后端结构体（最小形态）：`pub struct X { pub a: String, }` */
@@ -485,6 +487,17 @@ const BASE = {
   [HOME_TS]: HOME_TS_SRC,
   [META_READER_TS]: META_READER_TS_SRC,
   'packages/ui/src/services/agent.ts': 'export const x = 1\n',
+  // D 组 + E 组：投递信封（跨容器动作，前端一份手写副本）
+  [MESSAGE_POST_RS]: [
+    '// Corresponding Frontend: packages/ui/src/schemas/message_post.ts',
+    'pub const ACTION_KEY: &str = "message.post";',
+    rsStruct('Request', 'text', 'images'),
+  ].join('\n'),
+  [MESSAGE_POST_TS]: [
+    '// Corresponding Backend: crates/symbio-platform/src/contract/message_post.rs',
+    "export const MESSAGE_POST = 'message.post'",
+    tsIface('MessagePostRequest', 'text', 'images'),
+  ].join('\n'),
   // D 组：线路层信封（后端唯一真源 ↔ 前端手写副本）
   [TRANSPORT_RS]: rsStruct('PluginMessageWire', 'metadata', 'payload'),
   [PLUGIN_TS]: tsIface('PluginMessage', 'metadata', 'payload'),
@@ -520,7 +533,7 @@ test('全部一致 → 退出码 0', () => {
   assert.equal(r.status, 0, r.stdout)
   assert.match(
     r.stdout,
-    /A 组 \d+ 条常量镜像 \+ B 组 \d+ 项缺席检查 \+ C 组 7 张闭集词表 \+ D 组 31 对结构体字段 \+ E 组 6 条跨栈导航头 \+ G 组 ChatNode 顶层字段消费守卫 \+ H 组 1 个 meta 键读点/,
+    /A 组 \d+ 条常量镜像 \+ B 组 \d+ 项缺席检查 \+ C 组 7 张闭集词表 \+ D 组 32 对结构体字段 \+ E 组 8 条跨栈导航头 \+ G 组 ChatNode 顶层字段消费守卫 \+ H 组 1 个 meta 键读点/,
   )
 })
 
@@ -756,6 +769,27 @@ const VDFS_NODE_RS = 'crates/symbio-platform/src/kernel/vdfs/node.rs'
 auditCase('线路层信封的容器字段改名、前端没跟 → 变红（信封不再只有指针守着）', () => mirror({
     [TRANSPORT_RS]: rsStruct('PluginMessageWire', 'headers', 'payload'),
   }), 1, [/前端持有后端不存在的字段：metadata/])
+
+/**
+ * 投递信封的常量**不叫** `ADR_ACTION_*`（它叫 `MESSAGE_POST`），只能靠 `ALIASES`
+ * 登记进入 A 组。这条断言证明登记确实生效：若前缀过滤仍把它跳过，改值不会有人报。
+ */
+auditCase('投递动作常量登记为别名后仍逐字比对（改值 → 变红）', () => mirror({
+    [MESSAGE_POST_TS]: [
+      '// Corresponding Backend: crates/symbio-platform/src/contract/message_post.rs',
+      "export const MESSAGE_POST = 'message.send'",
+      tsIface('MessagePostRequest', 'text', 'images'),
+    ].join('\n'),
+  }), 1, [/MESSAGE_POST —— 取值不一致/])
+
+/** 投递信封的字段漂移：前端改一个字段名，后端 `deny_unknown_fields` 会在运行期报错——这里先报。 */
+auditCase('投递请求体的字段改名、后端没跟 → 变红', () => mirror({
+    [MESSAGE_POST_TS]: [
+      '// Corresponding Backend: crates/symbio-platform/src/contract/message_post.rs',
+      "export const MESSAGE_POST = 'message.post'",
+      tsIface('MessagePostRequest', 'text', 'pics'),
+    ].join('\n'),
+  }), 1, [/前端持有后端不存在的字段：pics/])
 
 test('读数行字段改名、前端没跟 → 变红（T-202 守卫真的在看）', () => {
   const r = mirror({
@@ -997,6 +1031,14 @@ auditCase('没有任何跨栈导航头 → 不红（没写不违规，写了假�
       '',
     ),
     [HOME_TS]: HOME_TS_SRC.replace('// Corresponding Backend: crates/symbio-plugin-home/src/schemas.rs\n', ''),
+    [MESSAGE_POST_RS]: [
+      'pub const ACTION_KEY: &str = "message.post";',
+      rsStruct('Request', 'text', 'images'),
+    ].join('\n'),
+    [MESSAGE_POST_TS]: [
+      "export const MESSAGE_POST = 'message.post'",
+      tsIface('MessagePostRequest', 'text', 'images'),
+    ].join('\n'),
   }), 0, [/E 组 0 条跨栈导航头/])
 
 // ==================== G 组：ChatNode 顶层字段消费守卫 ====================

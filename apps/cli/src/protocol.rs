@@ -17,8 +17,11 @@ use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeSta
 /// 智能体挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
 pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 
-/// 会话发送动作（`message.post`）。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
-pub(crate) const AGENT_SEND: &str = "message.post";
+/// 会话投递动作（`message.post`）。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
+///
+/// **值来自契约层**，CLI 不抄动作名：抄一份就多一个「后端改了名、CLI 静默发旧词」
+/// 的窗口，而那条窗口只在运行期表现为「消息发不进去」。
+pub(crate) use symbio_platform::contract::message_post::ACTION_KEY as MESSAGE_POST;
 
 /// 会话读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
 pub(crate) const AGENT_STATS: &str = "agent.stats";
