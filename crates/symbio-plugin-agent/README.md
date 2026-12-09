@@ -85,7 +85,6 @@ Agent 是会话持久化、事实源、地址面、装配与生命周期中心�
 | `prune_tool_history` | true | 删除分水岭前的 Tool/ToolCall/Reasoning 及子节点 |
 | `supplements_enabled` | true | 是否把收件箱补充条合并为一条 User 消息 |
 | `supplements_max_per_drain` | 20 | 每次抽干最多合并的条目数 |
-| `opening_enabled` | false | 是否生成开轮提示 |
 | `presentation_tree` | `grouped` | 展示树投影形态 |
 
 会话只保存 `sandbox_adr` 选择与 `risk_level` 自动放行偏好；最终有效阈值、审批范围与永久授权

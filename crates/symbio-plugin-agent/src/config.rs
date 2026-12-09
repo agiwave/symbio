@@ -132,29 +132,6 @@ pub struct AgentConfig {
     /// 打爆。上界是**护栏**，不是策略：它只决定"这一批最多几条"，不决定合并与否。
     #[serde(default = "default_supplements_max_per_drain")]
     pub supplements_max_per_drain: usize,
-    /// 对话面开场白（`Escalate` 首响）总开关（**出厂默认：`false`**）。
-    ///
-    /// ## 它控制什么
-    ///
-    /// 判决为 `Escalate`（要派活）时，是否在干活前先写一句根级对话面开场白
-    /// （"我先看一下" / "好，我来处理"，见 `compose/templates.rs`）。
-    ///
-    /// - `true`：本轮干活前说一句开场白（与引入本开关之前逐字一致）；
-    /// - `false`：**不写开场白**，本轮照旧进工具循环。
-    ///
-    /// ## 为什么出厂关
-    ///
-    /// 那句开场白的历史职责是「点发送后立刻给用户一个动静」，而机制化前端已用
-    /// Typing 占位 + 节点自身运行态覆盖了这个需求；留着它只会与执行过程信息抢视线。
-    /// 真实答复（`Answered`）不走本开关，因此关掉它不会让任何**答复**消失。
-    ///
-    /// ## 为什么它是独立的一格
-    ///
-    /// 它与 `compose_enabled` 不合并：后者关掉会连真实答复一起没了（`Answered` 降级
-    /// 进工具循环），而本开关只削掉派活前的那句旁白。判据见 `ChatOrchestrator` 的
-    /// 两级独立开关说明。
-    #[serde(default = "default_opening_enabled")]
-    pub opening_enabled: bool,
     /// 建树策略（`grouped` / `flat`，出厂默认 `grouped` = 今天行为；见 [`PresentationTree`]）。
     ///
     /// 后端组树时决定本轮节点的 `parent_id` 挂哪，前端只按 `parent_id` 插树、
@@ -208,14 +185,6 @@ pub fn default_supplements_enabled() -> bool {
 pub fn default_supplements_max_per_drain() -> usize {
     20
 }
-/// 对话面开场白（`Escalate` 首响）总开关（**出厂默认：`false`**）。
-///
-/// 关掉后本轮**照旧干活**，只是不写那句开场白（"我先看一下" / "好，我来处理"）——
-/// 它曾是「点发送后立刻有个动静」的唯一手段，而机制化前端的 Typing 占位已接管这个
-/// 职责，那句模板旁白于是与执行过程信息重复。真实答复（`Answered`）不受本开关影响。
-pub fn default_opening_enabled() -> bool {
-    false
-}
 
 impl AgentConfig {
     /// 生效的建树策略：认不出的写法按出厂默认 [`PresentationTree::Grouped`] 处理。
@@ -239,7 +208,6 @@ impl Default for AgentConfig {
             prune_tool_history: default_prune_tool_history(),
             supplements_enabled: default_supplements_enabled(),
             supplements_max_per_drain: default_supplements_max_per_drain(),
-            opening_enabled: default_opening_enabled(),
             presentation_tree: default_presentation_tree(),
             resource_tree_enabled: default_resource_tree_enabled(),
         }

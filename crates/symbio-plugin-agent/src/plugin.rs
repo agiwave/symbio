@@ -615,15 +615,6 @@ impl Plugin for AgentPlugin {
             // 三层文件记忆（智能体 / 工作区 / 会话）归 memory 插件：
             // 谁能读写它，谁负责注入它。本插件只解析并递出 `AGENT_KEY`，
             // 不认识记忆文件，也不再注册 `agent-memory` 段。
-            // 首响的运行时债表（`agent.opening`）：装载期只挂「这一族归谁申报」，
-            // 每轮 `rows()` 现算是否欠首响（开关读当轮 `agent.config`）。
-            visitor
-                .put(symbio_plugin_api::debt::debt_row(
-                    "agent",
-                    Arc::new(crate::opening::OpeningDebts)
-                        as Arc<dyn symbio_plugin_api::debt::DebtSource>,
-                ))
-                .await;
             // 终答的运行时债表（`agent.answer`）：`classify.answered` 一经落格就欠
             // 一笔终答，执行体问 compose/wording 或读 assist 回执，由本插件落格。
             // 本行在 `plugin_row` 端口认领 ⇒ 模型行按端口等它，不再读 `compose_enabled`。
@@ -738,12 +729,6 @@ fn config_definition() -> DetailDefinition {
                 title: Some("对话面机制".into()),
                 collapsed: true,
                 fields: vec![
-                    DetailField::toggle(
-                        "opening_enabled",
-                        "对话面开场白",
-                        "「派活」时在轮首先说一句开场白（如「我先看一下」）；关闭后本轮照旧干活、只是不说这句（真实答复不受影响）",
-                        d.opening_enabled,
-                    ),
                     DetailField::toggle(
                         "supplements_enabled",
                         "补充整合",

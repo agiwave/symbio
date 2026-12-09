@@ -10,7 +10,7 @@
 //! `conation_enabled` /
 //! `skill_compile_enabled` / `task_cap` 的出厂值 迁到各自能力插件，
 //! 由那里的 `config.test.rs` 钉住（`classify` / `compose` / `conation` / `skill` /
-//! `task` 各一条）。本文件只钉**仍归会话基底**的那几格：开场白、
+//! `task` 各一条）。本文件只钉**仍归会话基底**的那几格：
 //! 建树策略——它们的实现体还在本插件里，翻默认值仍会改变用户可见行为。
 //! 记忆闸门已 归 `memory` 插件，由那里的 `config.test.rs` 钉住。
 
@@ -22,24 +22,6 @@ fn marked_scope_root(node: &ChatNode) -> Option<&str> {
         .as_ref()
         .and_then(|meta| meta.get("scope_root"))
         .and_then(serde_json::Value::as_str)
-}
-
-/// 出厂**关闭**对话面开场白（`Escalate` 首响）。
-///
-/// 这一职责，那句模板旁白（"我先看一下" / "好，我来处理"）与执行过程信息重复。
-/// 关掉后本轮照旧进工具循环干活，只是不说这句；真实答复（`Answered`）不受影响——
-#[test]
-fn opening_remark_is_off_by_default() {
-    let c = AgentConfig::default();
-    assert!(!c.opening_enabled);
-    assert!(!default_opening_enabled());
-}
-
-/// 存量 `PLUGIN.yml` 没有这个键时按缺省补齐（`#[serde(default)]` 的意义）
-#[test]
-fn missing_opening_key_falls_back_to_default() {
-    let c: AgentConfig = serde_json::from_str(r#"{"max_messages": 42}"#).unwrap();
-    assert_eq!(c.opening_enabled, AgentConfig::default().opening_enabled);
 }
 
 /// 建树策略出厂 = `grouped`（保持今天行为）：`flat` 才改组树，故默认档必须与

@@ -639,7 +639,7 @@ impl AgentPlugin {
             };
             // 当轮配置快照 = 会话基底格 + 能力包在开轮 traverse 里各自贡献的格。
             //
-            // 两半的分工就是「谁的真源谁写」：`opening_*` / `progress_*` 的真源在本插件
+            // 两半的分工就是「谁的真源谁写」：真源在本插件
             // （实现体也仍在本插件，归属裁决见 DE-055 ），
             // 故**在这里直接投影**——不绕一次广播，也就不依赖本插件 `traverse` 与这次
             // 写格的先后。能力开关的真源在能力包，本插件不认识它们的键名，只按 owner
@@ -663,10 +663,6 @@ impl AgentPlugin {
                     .map(|e| json!({ "plugin": e.plugin, "message": e.message }))
                     .collect::<Vec<_>>()),
             );
-            {
-                let cfg = self.config.read().await;
-                config_payload.insert("opening_enabled".to_string(), json!(cfg.opening_enabled));
-            }
             config_payload.extend(
                 symbio_platform::sdk::capability::capability_config_snapshot(&*manager).await,
             );

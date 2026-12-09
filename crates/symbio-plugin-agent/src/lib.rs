@@ -13,7 +13,6 @@ mod declarations;
 pub(crate) mod group;
 mod identity;
 pub(crate) mod message_events;
-mod opening;
 mod options;
 // 会话口径的纯折叠（原 core 的 checkpoint / fallback / slo / span / changes，
 // DE-025 ）：读方只在本插件，判定跟着调用方走。
