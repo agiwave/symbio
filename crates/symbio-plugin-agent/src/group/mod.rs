@@ -17,7 +17,7 @@ use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatu
 
 use crate::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    action_call, payload_as, vdfs_list, vdfs_list_items, PluginInvokeRequestExt,
+    action_call, payload_as, vdfs_list, vdfs_list_items, PluginInvokeRequestExt, VdfsContent,
 };
 use tokio::sync::Mutex;
 
@@ -1019,10 +1019,21 @@ async fn read_room(
     ctx: &Arc<dyn PluginInvokeRequest>,
     room_adr: &str,
 ) -> Result<RoomSnapshot, String> {
-    let response = chat_protocol::call(router, room_adr, chat_protocol::SNAPSHOT, json!({}), ctx)
-        .await
-        .map_err(|e| format!("读取群聊快照失败：{e}"))?;
-    payload_as::<RoomSnapshot>(response).map_err(|e| format!("解析群聊快照失败：{e}"))
+    // 房间地址本身就是资源读面：读它得到工作区投影（快照 + 可邀请候选），
+    // 解析时只取快照字段，候选是界面的事。
+    let response = chat_protocol::call(
+        router,
+        room_adr,
+        symbio_plugin_api::vdfs_read::ACTION_KEY,
+        json!({}),
+        ctx,
+    )
+    .await
+    .map_err(|e| format!("读取群聊快照失败：{e}"))?;
+    let content =
+        payload_as::<VdfsContent>(response).map_err(|e| format!("读取群聊快照失败：{e}"))?;
+    let text = content.text.unwrap_or_default();
+    serde_json::from_str(&text).map_err(|e| format!("解析群聊快照失败：{e}"))
 }
 
 #[cfg(test)]

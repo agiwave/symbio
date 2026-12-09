@@ -120,7 +120,9 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
   const action = async (path, key, payload = {}) => dataOf(
     await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
-  const snapshot = (room) => action(room, 'chat.snapshot');
+  const snapshot = async (room) => JSON.parse(
+    (await action(room, 'vdfs.read')).text,
+  );
   const groupRequests = async () => {
     const requests = await llm.requests();
     return requests
@@ -142,10 +144,12 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
     const root = trimAddr((await action('', 'vdfs.root')).path);
-    const created = await action(`${root}/chat`, 'chat.create', {
-      title: '落地页项目', members: [LEAD, DESIGNER, DEVELOPER],
+    const created = await action(`${root}/chat`, 'vdfs.write', {
+      content: {
+        text: JSON.stringify({ title: '落地页项目', members: [LEAD, DESIGNER, DEVELOPER] }),
+      },
     });
-    const room = trimAddr(created.room_adr);
+    const room = trimAddr(created.adr);
     await action(room, 'message.post', { text: ASK, mentions: [LEAD] });
 
     let current;

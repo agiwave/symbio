@@ -133,18 +133,20 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');
 
-    const created = await action(`${root}/chat`, 'chat.create', { title: '协同验证', members: [assistantAdr] });
-    const roomAdr = created.room_adr;
-    assert(roomAdr, '创建动作应给出完整 room_adr');
+    const created = await action(`${root}/chat`, 'vdfs.write', {
+      content: { text: JSON.stringify({ title: '协同验证', members: [assistantAdr] }) },
+    });
+    const roomAdr = created.adr;
+    assert(roomAdr, '创建动作应给出完整 adr');
     const roomPath = trimAddr(roomAdr);
-    const initial = dataOf(await cli.actionInvoke(roomPath, 'chat.snapshot'), '读取新房间');
+    const initial = await readJson(roomPath, '读取新房间');
     assertEq(initial.members.map((item) => item.principal.principal_adr).sort(), [assistantAdr, meAdr]);
 
     await action(roomPath, 'message.post', { text: '大家好，请回复一句。' });
     let snapshot;
     try {
       await waitFor(async () => {
-        snapshot = dataOf(await cli.actionInvoke(roomPath, 'chat.snapshot'), '等待智能体回复');
+        snapshot = await readJson(roomPath, '等待智能体回复');
         return snapshot.messages.some((message) => message.principal.principal_adr === assistantAdr);
       }, { what: '默认智能体读取群聊并回复', timeoutMs: 30_000 });
     } catch (error) {
@@ -193,7 +195,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const firstRoundMessages = workMessages.map((message) => ({ path: message.path, id: message.id }));
     await action(roomPath, 'message.post', { text: '再补充一句。' });
     await waitFor(async () => {
-      snapshot = dataOf(await cli.actionInvoke(roomPath, 'chat.snapshot'), '等待智能体第二次回复');
+      snapshot = await readJson(roomPath, '等待智能体第二次回复');
       return snapshot.messages.filter((message) => message.principal.principal_adr === assistantAdr).length >= 2;
     }, { what: '同一房间可触发第二轮回复', timeoutMs: 30_000 });
     assert(

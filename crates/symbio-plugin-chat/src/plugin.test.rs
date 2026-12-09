@@ -94,11 +94,13 @@ async fn vdfs(
 
 async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Value) -> Value {
     let result = match action {
-        actions::CREATE | "create" => vdfs(
+        "create" | "update" => vdfs(
             plugin,
             &vctx(),
             path,
-            serde_json::from_value::<actions::CreateRequest>(payload).unwrap(),
+            vdfs_write::Request {
+                content: VdfsContent::text(payload.to_string()),
+            },
         )
         .await
         .unwrap(),
@@ -107,14 +109,6 @@ async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Val
             &vctx(),
             path,
             serde_json::from_value::<actions::PostRequest>(payload).unwrap(),
-        )
-        .await
-        .unwrap(),
-        actions::UPDATE | "update" => vdfs(
-            plugin,
-            &vctx(),
-            path,
-            serde_json::from_value::<actions::UpdateRequest>(payload).unwrap(),
         )
         .await
         .unwrap(),
@@ -319,7 +313,7 @@ async fn direct_create_accepts_an_empty_payload_and_generates_a_title() {
     ));
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let room_adr = result["room_adr"].as_str().unwrap();
+    let room_adr = result["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 1");
@@ -355,7 +349,7 @@ async fn auto_title_uses_max_existing_number_not_room_count() {
     .await;
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let room_adr = result["room_adr"].as_str().unwrap();
+    let room_adr = result["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 4");
@@ -390,7 +384,7 @@ async fn auto_title_ignores_user_named_rooms() {
     .await;
 
     let result = action(&plugin, "", "create", json!({})).await;
-    let room_adr = result["room_adr"].as_str().unwrap();
+    let room_adr = result["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
     let file = plugin.store.load_room(id).await.unwrap();
     assert_eq!(file.room.title, "群聊 1");
@@ -430,7 +424,7 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     let created = action(&plugin, "", "create", json!({})).await;
-    let room_adr = created["room_adr"].as_str().unwrap();
+    let room_adr = created["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
 
     let error = send_error(&plugin, id, json!({ "text": "hi", "quote": "missing" })).await;
@@ -488,7 +482,7 @@ async fn send_rejects_recent_duplicates_from_the_same_member() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     let created = action(&plugin, "", "create", json!({})).await;
-    let room_adr = created["room_adr"].as_str().unwrap();
+    let room_adr = created["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
 
     let first = action(&plugin, id, "send", json!({ "text": "同一句" })).await;
@@ -533,7 +527,7 @@ async fn send_strips_a_members_mention_of_itself() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     let created = action(&plugin, "", "create", json!({})).await;
-    let room_adr = created["room_adr"].as_str().unwrap();
+    let room_adr = created["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
 
     // 自己点名自己没有意义，还会把它伪装成一次派活（真实模型上见过接手者这么干）。
@@ -590,7 +584,7 @@ async fn join_starts_at_the_current_seq_and_rejoin_rebuilds_the_boundary() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     let created = action(&plugin, "", "create", json!({})).await;
-    let room_adr = created["room_adr"].as_str().unwrap();
+    let room_adr = created["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
     action(&plugin, id, "send", json!({ "text": "旧消息一" })).await;
     action(&plugin, id, "send", json!({ "text": "旧消息二" })).await;
@@ -651,7 +645,7 @@ async fn create_room_selects_auto_join_and_requested_members() {
         json!({ "title": "  项目讨论  ", "members": [AGENT_OPTIONAL] }),
     )
     .await;
-    let room_adr = result["room_adr"].as_str().unwrap();
+    let room_adr = result["adr"].as_str().unwrap();
     let id = room_adr.rsplit('/').next().unwrap();
     assert!(result["created"].as_bool().unwrap());
     let file = plugin.store.load_room(id).await.unwrap();
@@ -1417,9 +1411,9 @@ async fn room_address_write_updates_title_and_members() {
         2
     );
 
-    // 重命名是房间唯一的「改自己」动作（工作区头部就地改名走它）。
+    // 重命名走房间地址上的标准写面（工作区头部就地改名走它）。
     let data = action(&plugin, "room", "update", json!({ "title": "再改一次" })).await;
-    assert_eq!(data["title"], "再改一次");
+    assert!(data["adr"].as_str().unwrap().ends_with("/room"));
     assert_eq!(
         plugin.store.load_room("room").await.unwrap().room.title,
         "再改一次"

@@ -56,15 +56,15 @@ try {
     enabled: true, auto_reply: true, workdir: hd.workdir,
   });
   const root = 'vap://';
-  const created = await api.actionInvoke(`${root}/chat`, 'chat.create', {
-    title: '真实自主扩群', members: [LEAD],
+  const created = await api.actionInvoke(`${root}/chat`, 'vdfs.write', {
+    content: { text: JSON.stringify({ title: '真实自主扩群', members: [LEAD] }) },
   }, { workdir: hd.workdir });
   assertEq(created.status, 200, JSON.stringify(created.body).slice(0, 500));
-  const room = created.body.data.room_adr;
+  const room = created.body.data.adr;
   const snapshot = async () => {
-    const response = await api.actionInvoke(room, 'chat.snapshot');
+    const response = await api.actionInvoke(room, 'vdfs.read');
     assertEq(response.status, 200, JSON.stringify(response.body).slice(0, 300));
-    return response.body.data;
+    return JSON.parse(response.body.data.text);
   };
   const sent = await api.actionInvoke(room, 'message.post', { text: ASK, mentions: [LEAD] }, { workdir: hd.workdir });
   assertEq(sent.status, 200, JSON.stringify(sent.body).slice(0, 300));

@@ -6,10 +6,12 @@
  * 对应契约的请求体。这里不提供通用 `vdfs.action` 信封——每个动作独立。
  *
  * 投递（`message.post`）不在这里定义：它是跨容器动作，常量与信封住
- * `schemas/message_post`，与智能体侧共用同一份。
+ * `schemas/message_post`，与智能体侧共用同一份。改名走标准 `vdfs.write`，
+ * 不再为房间单开 `chat.update`。
  */
 
 import { callPlugin } from './plugin'
+import { writeAdr } from './adr'
 import { adrRouteOf } from '../schemas/adr'
 import {
   MESSAGE_POST,
@@ -17,17 +19,11 @@ import {
   type RoomPostRequest,
 } from '../schemas/message_post'
 
-/** 房间地址上的 `chat.update` */
-export const CHAT_ACT_UPDATE = 'chat.update'
 /** 房间地址上的 `chat.join` */
 export const CHAT_ACT_JOIN = 'chat.join'
 /** 房间地址上的 `chat.leave` */
 export const CHAT_ACT_LEAVE = 'chat.leave'
 
-
-export interface ChatUpdateResponse {
-  title: string
-}
 
 async function callChat<T>(
   path: string,
@@ -51,8 +47,8 @@ export function postToRoom(roomAdr: string, request: RoomPostRequest): Promise<M
   return callChat(roomAdr, MESSAGE_POST, request)
 }
 
-export function updateRoom(path: string, title: string): Promise<ChatUpdateResponse> {
-  return callChat(path, CHAT_ACT_UPDATE, { title })
+export async function updateRoom(path: string, title: string): Promise<void> {
+  await writeAdr(path, JSON.stringify({ title }))
 }
 
 export function joinRoom(path: string, principalAdr: string): Promise<void> {

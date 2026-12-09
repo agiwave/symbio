@@ -14,7 +14,6 @@ pub mod action;
 pub mod chat;
 pub mod chat_join;
 pub mod chat_notify;
-pub mod chat_snapshot;
 pub mod chat_watermark_read;
 pub mod chat_watermark_write;
 pub mod chat_work_ref;

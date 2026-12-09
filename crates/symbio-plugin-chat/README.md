@@ -14,7 +14,7 @@ impl: done
 ## 资源与动作
 
 - `<根>/chat/room.json`：房间及动态参与方清单。
-- `<根>/chat/<房间>/room.json`：房间、成员与消息快照。
+- `<根>/chat/<房间>/room.json`：房间资源（标题、成员、末序号）；`vdfs.read` 时投影为含消息的快照。
 - `<根>/chat/<房间>/attachments/`：消息里的图片（只读目录）。
 - `create`、`send`、`join`、`leave`、`update`：房间动作；房间清单走标准 `vdfs.list`。
 - 房间的快照、水位与 `work_ref` 动作均以完整 `room_adr` 标识房间；调用方不解析房间地址或拼接内部路径。

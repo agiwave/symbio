@@ -88,12 +88,6 @@ async function waitUntil(what, probe, timeoutMs = BUDGET_MS) {
   }
 }
 
-function absoluteAddress(root, adr) {
-  if (adr.includes('://')) return adr;
-  const rel = adr.replace(/^\/+/, '');
-  if (root.endsWith('//')) return `${root}${rel}`;
-  return `${root.replace(/\/+$/, '')}/${rel}`;
-}
 
 const cfg = loadRealProvider({ envPrefix: 'SYMBIO_PROJECT' });
 await requireServer(cfg);
@@ -160,18 +154,18 @@ try {
   const root = await vdfsRoot(api);
   const created = await api.actionInvoke(
     `${root}/chat`,
-    'chat.create',
-    { title: ROOM_TITLE, members: [LEAD, DESIGNER, DEVELOPER] },
+    'vdfs.write',
+    { content: { text: JSON.stringify({ title: ROOM_TITLE, members: [LEAD, DESIGNER, DEVELOPER] }) } },
     { workdir: hd.workdir },
   );
   assertEq(created.status, 200, `建群应受理（${JSON.stringify(created.body)?.slice(0, 200)}）`);
-  const room = absoluteAddress(root, created.body.data.room_adr);
+  const room = created.body.data.adr;
   console.error(`[real-project] 房间 ${room}`);
 
   const snapshot = async () => {
-    const r = await api.actionInvoke(room, 'chat.snapshot');
-    assertEq(r.status, 200, `chat.snapshot 应受理（${JSON.stringify(r.body)?.slice(0, 200)}）`);
-    return r.body.data;
+    const r = await api.actionInvoke(room, 'vdfs.read');
+    assertEq(r.status, 200, `读取房间快照应受理（${JSON.stringify(r.body)?.slice(0, 200)}）`);
+    return JSON.parse(r.body.data.text);
   };
   const summary = (snap) =>
     JSON.stringify(

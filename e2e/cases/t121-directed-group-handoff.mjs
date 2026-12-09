@@ -76,7 +76,9 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
   const action = async (path, key, payload = {}) => dataOf(
     await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
-  const snapshot = (room) => action(room, 'chat.snapshot');
+  const snapshot = async (room) => JSON.parse(
+    (await action(room, 'vdfs.read')).text,
+  );
   let requests = [];
   const groupRequests = async () => {
     requests = await llm.requests();
@@ -99,10 +101,10 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
     const root = trimAddr((await action('', 'vdfs.root')).path);
-    const created = await action(`${root}/chat`, 'chat.create', {
-      title: '定向交接', members: [RESEARCHER, WRITER],
+    const created = await action(`${root}/chat`, 'vdfs.write', {
+      content: { text: JSON.stringify({ title: '定向交接', members: [RESEARCHER, WRITER] }) },
     });
-    const room = trimAddr(created.room_adr);
+    const room = trimAddr(created.adr);
     await action(room, 'message.post', {
       text: '只请研究员调查，写手先不要回答。',
       mentions: [RESEARCHER],

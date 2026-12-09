@@ -7,7 +7,7 @@
 /**
  * 返回阻塞原因数组；空数组表示可以开始/继续计算静默窗口。
  *
- * @param {object} snapshot chat.snapshot
+ * @param {object} snapshot 房间快照（`vdfs.read <room>` 的工作区投影）
  * @param {Map<string, {ran:boolean, terminal:boolean}>} states 跨轮观察状态
  * @param {string[]} expected 本轮预期参与的 agent 地址
  * @param {Record<string, number>} watermarks 各成员已读到的水位

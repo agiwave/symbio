@@ -291,7 +291,7 @@ impl ChatPlugin {
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
         Ok(vdfs_write::Response {
-            adr: None,
+            adr: Some(room_adr(room_id)),
             name: None,
             created: false,
         })
@@ -526,26 +526,6 @@ impl ChatPlugin {
         key: &str,
     ) -> PluginInvokeResponse<PluginPayload> {
         match key {
-            actions::CREATE => {
-                if !path.is_empty() {
-                    return Err(VdfsError::invalid("创建群聊只能落在群聊根地址").into());
-                }
-                let request: actions::CreateRequest = ctx.payload()?;
-                let file = self.create_room(ctx, request).await?;
-                Ok(PluginPayload::new(&actions::CreateResponse {
-                    room_adr: file.room.room_adr,
-                    created: true,
-                }))
-            }
-            actions::SNAPSHOT => {
-                let room_key = room_of(path);
-                let snapshot = self
-                    .store
-                    .snapshot(room_key)
-                    .await
-                    .map_err(VdfsError::not_found)?;
-                Ok(PluginPayload::new(&snapshot))
-            }
             actions::WATERMARK_READ => {
                 let room_key = room_of(path);
                 let request: actions::WatermarkReadRequest = ctx.payload()?;
@@ -599,15 +579,6 @@ impl ChatPlugin {
                     id: message.id,
                 }))
             }
-            actions::UPDATE => {
-                let room_id = room_of(path);
-                if !safe_segment(room_id) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
-                }
-                let request: actions::UpdateRequest = ctx.payload()?;
-                let title = self.update_title(room_id, &request.title).await?;
-                Ok(PluginPayload::new(&actions::UpdateResponse { title }))
-            }
             actions::JOIN | actions::LEAVE => {
                 let room_id = room_of(path);
                 if !safe_segment(room_id) {
@@ -623,26 +594,6 @@ impl ChatPlugin {
             }
             other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
         }
-    }
-
-    /// 改房间标题（`chat.update`）：只改标题，不动成员；成员编辑仍走写面。
-    async fn update_title(&self, room_id: &str, title: &str) -> VdfsResult<String> {
-        let title = title.trim().to_string();
-        if title.is_empty() || title.chars().count() > 80 {
-            return Err(VdfsError::invalid("群聊标题必须为 1 到 80 个字符"));
-        }
-        let mut file = self
-            .store
-            .load_room(room_id)
-            .await
-            .map_err(VdfsError::not_found)?;
-        file.room.title = title.clone();
-        self.store
-            .save_room(&file)
-            .await
-            .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, room_id);
-        Ok(title)
     }
 
     /// 加入 / 退出房间（`chat.join` / `chat.leave`）。
@@ -880,7 +831,7 @@ impl ChatPlugin {
         match rest.as_slice() {
             // 房间地址 = **工作区载荷**：消息、成员、可邀请候选一次读全（见
             // `RoomWorkspace`）。前端 `room` 渲染器据此铺一页界面，与单人会话
-            // 面板同一个形态；原始快照仍在 `room.json`（同一份数据，另一处形状）。
+            // 面板同一个形态；房间资源仍在 `room.json`（读取时投影为含消息的快照）。
             [] => {
                 let snapshot = self
                     .store
@@ -970,7 +921,7 @@ impl ChatPlugin {
                     .map_err(|e| VdfsError::invalid(format!("创建群聊参数错误：{e}")))?;
             let file = self.create_room(ctx, request).await?;
             return Ok(vdfs_write::Response {
-                adr: None,
+                adr: Some(file.room.room_adr.clone()),
                 name: Some(file.storage_key),
                 created: true,
             });
@@ -987,7 +938,7 @@ impl ChatPlugin {
         let rest: Vec<&str> = segments.collect();
         match rest.as_slice() {
             [ROOT_FILE] => {
-                // 兼容既有调用：只提交 title 的老客户端仍写 room.json。
+                // 兼容既有调用：只提交 title 的老客户端仍写房间资源 room.json。
                 let request: actions::CreateRequest =
                     serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
                         .map_err(|e| VdfsError::invalid(format!("群聊快照格式错误：{e}")))?;
@@ -1079,13 +1030,10 @@ impl ChatPlugin {
                 respond_empty()
             }
             Some(
-                key @ (actions::SNAPSHOT
-                | actions::WATERMARK_READ
+                key @ (actions::WATERMARK_READ
                 | actions::WATERMARK_WRITE
                 | actions::WORK_REF
-                | actions::CREATE
                 | actions::MESSAGE_POST
-                | actions::UPDATE
                 | actions::JOIN
                 | actions::LEAVE),
             ) => {
