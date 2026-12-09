@@ -1,7 +1,8 @@
 //! Classify 插件模块（对话面：判决）
 //!
 //! 本模块是**私有**的：插件之间互不可见（见 `crate::plugins` 的架构原则），
-//! 跨插件调用一律经容器 `route` + `symbio_plugin_api::{classify_decide, classify_parse, Verdict}` 的共享契约。
+//! 跨插件调用一律经容器 `route`；跨插件共享的只有判决枚举 `Verdict`（契约层），
+//! 本插件两条路由的载荷形状是自己的（[`wire`]）。
 //!
 //! ## 域内分工
 //!
@@ -14,6 +15,7 @@
 //! | [`decl`] | 事件名 / 事实形状 / 事实归宿行（装载期声明） |
 //! | [`debt`] | 债表：这一轮欠不欠一次判决（挂载后生效，带运行期开关） |
 //! | [`row`] | 行执行体：规则命中 ⇒ 一条判决事实（0 次模型往返） |
+//! | [`wire`] | 两条路由的载荷形状（`classify/decide` / `classify/parse`） |
 //!
 //! 理由码词表**不在本插件里**：它是 `Verdict` 的 `reason` 取值，而消费方在
 //! `compose`，故住在内核的 `dialog` 模块（`crates/symbio-platform/src/kernel/dialog/`，判据见那里的模块文档）。
@@ -28,6 +30,7 @@ mod decl;
 mod plugin;
 mod row;
 mod rules;
+mod wire;
 
 /// 本插件的部署身份：目录名即实例名（E-001 守），字面量只此一处。
 pub(crate) const PLUGIN_ID_CLASSIFY: &str = "classify";

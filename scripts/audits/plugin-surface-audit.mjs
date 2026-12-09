@@ -315,7 +315,10 @@ export const SDK_BASELINE = 112
 // 契约面不动、转出名字 −1（附件段下沉）：`SEG_ATTACHMENTS` 只有一个生产消费方
 // （`chat` 的 `store`；智能体对话的图片内联在消息载荷里，不落目录），按
 // 「唯一生产消费方的实现跟随消费方」归 chat 自己，门面只留 `chat` 模块的其余三条。
-export const CONTRACT_BASELINE = 55
+// 55 → 53（判决路由载荷下沉）：`classify/decide` 与 `classify/parse` 的两份载荷只有
+// `classify` 一个消费方（请求由它自己的债表备出、由它自己的路由解析），按 DE-023
+// 规则 B 归该插件的 `wire` 模块；跨插件共享的 `Verdict` 仍留在 `dialog`。
+export const CONTRACT_BASELINE = 53
 
 /**
  * 语法导出基线：**只许不涨**（）。

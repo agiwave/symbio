@@ -13,8 +13,6 @@
 pub mod action;
 pub mod chat;
 pub mod chat_notify;
-pub mod classify_decide;
-pub mod classify_parse;
 pub mod compose_wording;
 pub mod dialog;
 pub mod event_bus;

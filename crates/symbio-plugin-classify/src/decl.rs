@@ -29,7 +29,11 @@ pub(crate) const CLASSIFY_ANSWERED: &str = "classify.answered";
 pub(crate) const CLASSIFY_ESCALATE: &str = "classify.escalate";
 
 /// 行名：规则可判 ⇒ 直接落一条判决事实（`by = plugin_row`，W2c-1a 的唯一产线）。
+/// 同时是 `classify/decide` 载荷的类型身份（见 `wire`）。
 pub(crate) const CLASSIFY_DECIDE: &str = "classify.decide";
+
+/// 路由名：把分类器的自由文本解析成判决（`classify/parse` 的类型身份）。
+pub(crate) const CLASSIFY_PARSE: &str = "classify.parse";
 
 /// owner —— 与目录名同形（`crates/symbio-plugin-classify`）。
 pub(crate) const OWNER: &str = "crates/symbio-plugin-classify";

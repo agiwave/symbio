@@ -18,7 +18,7 @@ pub struct Request {
     pub principal: String,
     /// 上游判决结果 —— 措辞**执行**判决，不重新判决。
     pub verdict: Verdict,
-    /// **对话线**投影（与 [`crate::contract::classify_decide::Request::context`] 同一份
+    /// **对话线**投影（与 `classify/decide` 请求里的 `context` 字段同一份
     /// 规则、同一个函数）。
     #[serde(default)]
     pub context: Vec<ChatNode>,

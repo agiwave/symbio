@@ -7,8 +7,9 @@
 //! 插件之间不得互相 import，`plugin-entry-audit` 的 E-009 在守）。本模块只放纯形状：
 //! 一个闭集枚举、一个事实快照和九个理由码常量，零运行时状态。
 //!
-//! 动作请求 / 回包各归各的动作模块：[`crate::contract::classify_decide`]、
-//! [`crate::contract::classify_parse`]、[`crate::contract::compose_wording`]。
+//! 动作请求 / 回包各归各的动作模块：措辞往返在 [`crate::contract::compose_wording`]；
+//! `classify` 的两条路由（`classify/decide` / `classify/parse`）只有一个消费方，
+//! 载荷形状归该插件自己，不进共享层。
 //!
 //! ## 一条判据：判决是**枚举**，措辞是**文本**
 //!
