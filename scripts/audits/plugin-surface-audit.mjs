@@ -302,7 +302,7 @@ export const SDK_BASELINE = 112
 // 57 → 58（一动作一模块收口续）：`chat_room` / `dialog` / `hook` / `model_tools` 里的
 // 跨插件动作拆成独立模块（chat_rooms / chat_snapshot / chat_work_ref /
 // chat_watermark_read / chat_watermark_write / classify_decide / classify_parse /
-// compose_wording / hook_fire / model_project_tools），`chat_room` 与 `model_tools` 退役；
+// hook_fire / model_project_tools），`chat_room` 与 `model_tools` 退役；
 // 类型集合与消费方未变，只是把已有动作各自归位。
 // 58 → 59（chat.join 跨插件邀请）：agent 的 chat_members 与 chat owner 共用加入动作，
 // 请求只含 principal_adr；按 DE-061 §2 一动作一契约，不把该形状留在调用方私有模块。

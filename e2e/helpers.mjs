@@ -451,8 +451,6 @@ export class MockHttp {
  */
 export const DIALOG_FACE_OFF = Object.freeze({
   agent: Object.freeze({ progress_enabled: false }),
-  classify: Object.freeze({ classify_enabled: false }),
-  compose: Object.freeze({ compose_enabled: false }),
 });
 
 /**

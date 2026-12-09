@@ -55,14 +55,6 @@ pub const EVENT_CHAT_ASSISTANT_FALLBACK: &str = "chat.assistant.fallback";
 /// chat.assistant.final — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Closed)`
 pub const EVENT_CHAT_ASSISTANT_FINAL: &str = "chat.assistant.final";
 
-// ============ classify ============
-
-/// classify.answered — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Verdict, Asserted)`
-pub const EVENT_CLASSIFY_ANSWERED: &str = "classify.answered";
-
-/// classify.escalate — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Verdict, Asserted)`
-pub const EVENT_CLASSIFY_ESCALATE: &str = "classify.escalate";
-
 // ============ commitment ============
 
 /// commitment.broken — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Commitment, Closed)`
@@ -153,8 +145,6 @@ pub const SHARED_EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_AUTHZ_GRANTED, (Entity::Scope, Verb::Asserted)), // authz.granted ← tool
     EventDecl::new(EVENT_CHAT_ASSISTANT_FALLBACK, (Entity::Scope, Verb::Closed)), // chat.assistant.fallback ← agent
     EventDecl::host_with_roles(EVENT_CHAT_ASSISTANT_FINAL, (Entity::Scope, Verb::Closed), &[FactRole::FinalizesScope]), // chat.assistant.final ← agent
-    EventDecl::new(EVENT_CLASSIFY_ANSWERED, (Entity::Verdict, Verb::Asserted)), // classify.answered ← classify
-    EventDecl::new(EVENT_CLASSIFY_ESCALATE, (Entity::Verdict, Verb::Asserted)), // classify.escalate ← classify
     EventDecl::new(EVENT_COMMITMENT_BROKEN, (Entity::Commitment, Verb::Closed)), // commitment.broken ← agent
     EventDecl::new(EVENT_COMMITMENT_OPENED, (Entity::Commitment, Verb::Opened)), // commitment.opened ← agent
     EventDecl::new(EVENT_COMMITMENT_RELEASED, (Entity::Commitment, Verb::Closed)), // commitment.released ← agent

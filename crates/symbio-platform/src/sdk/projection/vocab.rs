@@ -84,18 +84,6 @@ impl ChatVocab {
         kind == self.final_reply || kind == self.fallback
     }
 
-    /// 这一条事实是**助手说过的一句话**吗（汇报 / 开场白 / 定稿 / 兜底 / 进展）。
-    ///
-    /// 静默时钟的起点候选之一：用户看得见的任何一次动静。五个名字同属「助手说话了」
-    /// 这一档语义，按名字点收会漏掉新加的那一种，故收成一个判据。
-    pub fn is_spoken(&self, kind: &str) -> bool {
-        kind == self.reported
-            || kind == self.opening
-            || kind == self.final_reply
-            || kind == self.fallback
-            || kind == self.progress
-    }
-
     /// 这一条事实是不是「本轮发言被写侧闸拒」的停格。
     ///
     /// 判据是**格位 + 载荷键**，不是事件名：拒因事实的名字已按写方私有化，

@@ -83,10 +83,6 @@ pub use symbio_platform::deploy::*;
 // ---- 语法导出：平台 kernel 的封闭语法 ----
 // 这一分支是内核本来就有的共享类型（事件 / 视图 / 声明容器 / 能力元数据），按来源计件；
 // 是否进入门面仍要求有真实扩展消费方。
-pub use symbio_platform::contract::dialog::{
-    RunSnapshot, Verdict, REASON_ACK, REASON_CLARIFY, REASON_EMPTY, REASON_FROM_CONTEXT,
-    REASON_GREETING, REASON_NEEDS_WORK, REASON_REFUSE, REASON_THANKS, REASON_UNCLASSIFIED,
-};
 pub use symbio_platform::kernel::capability::{
     family, CapabilityCategory, CapabilityMeta, CapabilityRiskLevel, CapabilityRow, Registry,
 };
@@ -127,7 +123,7 @@ pub use symbio_platform::kernel::vdfs::{
 // 门面按模块转出，插件只认 `symbio_plugin_api::{action}::…` 这一种写法。
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    action, chat_notify, compose_wording,
+    action, chat_notify,
     message_post, model_project_tools, participants_list, plugin_registry,
     vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
     vdfs_stat, vdfs_test, vdfs_unwatch, vdfs_watch, vdfs_write,

@@ -4388,9 +4388,7 @@ dependencies = [
  "symbio-plugin-agent",
  "symbio-plugin-api",
  "symbio-plugin-chat",
- "symbio-plugin-classify",
  "symbio-plugin-compact",
- "symbio-plugin-compose",
  "symbio-plugin-composite",
  "symbio-plugin-conation",
  "symbio-plugin-cost",
@@ -4541,20 +4539,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "symbio-plugin-classify"
-version = "0.1.14"
-dependencies = [
- "async-trait",
- "serde",
- "serde_json",
- "symbio-platform",
- "symbio-plugin-api",
- "tempfile",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "symbio-plugin-compact"
 version = "0.1.14"
 dependencies = [
@@ -4563,19 +4547,6 @@ dependencies = [
  "symbio-platform",
  "symbio-plugin-api",
  "tokio",
-]
-
-[[package]]
-name = "symbio-plugin-compose"
-version = "0.1.14"
-dependencies = [
- "async-trait",
- "serde",
- "serde_json",
- "symbio-plugin-api",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]

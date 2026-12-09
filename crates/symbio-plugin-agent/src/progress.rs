@@ -42,22 +42,18 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::projections::facts::ReportDraft;
 use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
 use symbio_plugin_api::events::{
     EVENT_AGENT_CONFIG, EVENT_CHAT_ASSISTANT_FINAL, EVENT_TOOL_REQUESTED, EVENT_USER_MESSAGE,
 };
 use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
-use symbio_plugin_api::{
-    Entity, ExecEventSink, FactDraft, PluginInvokeRequest, RunSnapshot, Verb, Verdict,
-};
+use symbio_plugin_api::PluginInvokeRequest;
 
 use crate::config::{
     default_progress_enabled, default_progress_interval_ms, default_progress_lease_ms,
     default_progress_max_attempts, default_progress_max_per_turn, default_progress_min_rounds,
 };
-use crate::declarations::{CHAT_VOCAB, EVENT_CHAT_ASSISTANT_REPORTED, OWNER};
-use crate::wording::compose_wording;
+use crate::declarations::{EVENT_CHAT_ASSISTANT_REPORTED, OWNER};
 
 /// 汇报行的行名 / 债名前缀。
 pub(crate) const AGENT_PROGRESS: &str = "agent.progress";
@@ -97,77 +93,12 @@ impl RowHandler for ProgressRow {
 }
 
 /// 取措辞 → 落汇报事实；取不到就**不落**（绝不自己编一句）。
-async fn progress_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeRequest>>) -> RowStep {
-    let Some(boundary) = req.key_of("boundary") else {
-        return RowStep::Facts(Vec::new());
-    };
-    let rounds = req
-        .key_of("rounds")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(0);
-    let interval_ms = req
-        .key_of("interval_ms")
-        .and_then(|v| v.parse::<i64>().ok())
-        .unwrap_or(0);
-    // 静默起点：对话线上用户看得见的上一次动静（用户发言 / 助手说话）。
-    // `req.facts` 只含本轮切片，所以这条读数天然是「本轮之内」的。
-    let quiet_ms = req
-        .facts
-        .iter()
-        .filter(|e| e.kind == EVENT_USER_MESSAGE || CHAT_VOCAB.is_spoken(&e.kind))
-        .map(|e| e.ts)
-        .max()
-        .map(|ts| (req.now_ms - ts).max(0))
-        .unwrap_or(0);
-    if quiet_ms < interval_ms {
-        return RowStep::Facts(Vec::new());
-    }
-    let Some(ctx) = ctx else {
-        return RowStep::Facts(Vec::new());
-    };
-    let verdict = Verdict::Report;
-    let snapshot = RunSnapshot {
-        tool_rounds: rounds,
-        quiet_ms,
-    };
-    let Some(reply) = compose_wording(&ctx, req.facts, verdict, snapshot).await else {
-        return RowStep::Facts(Vec::new());
-    };
-    let text = reply.text;
-    if text.trim().is_empty() {
-        return RowStep::Facts(Vec::new());
-    }
-    // 实时下发：汇报是说给**正在等**的用户听的，不能等轮末的统一投影。节点形状只
-    // 出自 SDK 的唯一构造器（[`ReportDraft::to_message`]），本行只递参数；`id` 与
-    // 落格载荷同值，轮末重建会按同一 id 覆盖权威副本，实时面因此不多出第二张卡。
-    let Some(principal) =
-        symbio_platform::kernel::chat::principal::Principal::try_from_adr(req.principal)
-    else {
-        return RowStep::Facts(Vec::new());
-    };
-    let mut node = ReportDraft {
-        text: text.clone(),
-        tool_rounds: rounds,
-        quiet_ms,
-    }
-    .to_message(&principal);
-    node.id = format!("report:{boundary}");
-    ExecEventSink::of(ctx.as_ref()).emit(node).await;
-    RowStep::Facts(vec![FactDraft {
-        // 节点身份与事件身份分开：键是本事实的幂等身份（`unless` 按它判），
-        // `id` 是投影读的节点 id。
-        key: format!("{EVENT_CHAT_ASSISTANT_REPORTED}:{boundary}"),
-        kind: EVENT_CHAT_ASSISTANT_REPORTED.to_string(),
-        entity: Entity::Scope,
-        verb: Verb::Asserted,
-        payload: json!({
-            "id": format!("report:{boundary}"),
-            "text": text,
-            "tool_rounds": rounds,
-            "quiet_ms": quiet_ms,
-        }),
-        produced_by: Some(req.user_seq),
-    }])
+async fn progress_step(
+    _req: &RowRequest<'_>,
+    _ctx: Option<Arc<dyn PluginInvokeRequest>>,
+) -> RowStep {
+    // compose 插件已移除：汇报不再产出话术。
+    RowStep::Facts(Vec::new())
 }
 
 /// 汇报的**运行时债表**（无状态：每轮从事实视图现算）。

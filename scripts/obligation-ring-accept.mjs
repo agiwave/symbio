@@ -191,10 +191,9 @@ const DECLARED = new Set(DECLARED_PORTS.map((p) => p.port))
  */
 const MODEL_PORTS = new Set(['model', 'model.assist'])
 
-/** 分类行的名字：`classify.decide:<root_id>`（`crates/symbio-plugin-classify/src/`）。 */
+/** 分类行的名字：`classify.decide:<root_id>`。 */
 const CLASSIFY_ROW = 'classify.decide'
 /** 措辞产线的用途名，落在 `model.assist` 的 `request.payload.via`（`compose/src/debt.rs:102`）。 */
-const COMPOSE_VIA = 'compose/wording'
 /** 摘要行的名字：`compact-summarize:<指纹>`（`crates/symbio-plugin-compact/src/debt.rs:79`）。 */
 const SUMMARIZE_ROW = 'compact-summarize'
 /** 压缩产物事实名；`event_id` 形如 `agent.consolidated:<指纹>`。 */
@@ -209,7 +208,7 @@ const CLASSIFY_ANSWERED = 'classify.answered'
  * 规则表只有问候 / 致谢 / 确认 / 空输入四档，全部落 `Answered`；模型四词
  * （`direct` / `clarify` / `refuse` / `work`）映射为 `from_context` / `clarify` /
  * `refuse` / `needs_work`，解析失败落 `unclassified`。所以下面这集合里的理由码
- * 出现一次 = 分类产线**真的打过一次模型**（`crates/symbio-plugin-classify/src/decide.rs:62-100`）。
+ * 出现一次 = 分类产线**真的打过一次模型**（已移除）。
  * 反过来，规则四档不在集合里——它们 0 次调用、0 组三格，双向都平。
  */
 const MODEL_VERDICT_REASONS = new Set([
@@ -253,19 +252,6 @@ const MODEL_PATHS = [
     rounds: (r) => r.port === 'model.assist' && r.id.startsWith(`${CLASSIFY_ROW}:`),
     guard: () => true,
     why: '轮首判决的那一次分类调用',
-  },
-  {
-    via: 'compose/wording',
-    // 观测：`Answered{from_context}` 是**唯一**要组织措辞的判决
-    // （`Verdict::needs_wording_generation` 是这条规则的唯一实现，两侧共用）。
-    observed: (e) =>
-      e.kind === CLASSIFY_ANSWERED && e.payload?.reason === 'from_context' ? 1 : 0,
-    // 三格：`request.payload.via` 是这条产线自报的用途名（旧本体里它在三格载荷上，
-    // 现在仍在 `request` 载荷上——这是 compose 唯一保留、也是唯一需要的自报位）。
-    rounds: (r) => r.port === 'model.assist' && r.request?.payload?.via === COMPOSE_VIA,
-    // 措辞产线被关掉时，`from_context` 仍会落，但没有三格可要——不是缺口。
-    guard: (cfg) => cfg.composeEnabled !== false,
-    why: '短路轮的答话组织：编排层发起的那一次模型往返',
   },
 ]
 

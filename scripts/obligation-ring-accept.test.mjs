@@ -331,33 +331,11 @@ test('J7 分类路径：两组三格只有一次判决观察 ⇒ 红（记了账
   assert.match(out(r), /J7 classify\/decide: 入账三格 2 组 > 观测 1 次/)
 })
 
-test('J7 措辞路径：from_context 判决没有对应的 compose 往返 ⇒ 红', () => {
-  const facts = base()
-  let seq = 6
-  seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
-  verdict(facts, seq, 'u1', 'classify.answered', 'from_context')
-  const r = accept({ live: lines(...facts) })
-  assert.equal(r.status, 1, out(r))
-  assert.match(out(r), /J7 compose\/wording: 观测 1 次、入账三格 0 组/)
-})
-
 test('J7 分类路径的正向：一笔判决 + 一笔往返 ⇒ 通过', () => {
   const facts = base()
   let seq = 6
   seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
   verdict(facts, seq, 'u1', 'classify.escalate', 'needs_work')
-  const r = accept({ live: lines(...facts) })
-  assert.equal(r.status, 0, out(r))
-  assert.match(out(r), /全项通过/)
-})
-
-test('J7 的 compose 守卫：措辞产线关掉时 from_context 不要求三格（不是缺口）', () => {
-  const facts = base()
-  const cfg = facts.find((e) => e.kind === 'agent.config')
-  cfg.payload.compose_enabled = false
-  let seq = 6
-  seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
-  verdict(facts, seq, 'u1', 'classify.answered', 'from_context')
   const r = accept({ live: lines(...facts) })
   assert.equal(r.status, 0, out(r))
   assert.match(out(r), /全项通过/)

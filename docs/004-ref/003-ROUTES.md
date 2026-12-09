@@ -119,13 +119,11 @@ lists: [route-contracts=owner]
 
 ## Classify 插件（对话面：判决）
 
-「这一轮该直接回答、还是派给工具循环」——只输出**枚举**，不产出面向用户的文本。路由面与契约是本插件的**内部实现细节**，不在全局文档描述——全部机制（含卸载降级语义与产线）见[本插件的 README](../../crates/symbio-plugin-classify/README.md "crates/symbio-plugin-classify/README")。
 
 ---
 
 ## Compose 插件（对话面：措辞）
 
-「首响 / 答话 / 汇报」的措辞——只输出**文本**，不做判决。路由面与契约是本插件的**内部实现细节**，不在全局文档描述——全部机制（含卸载降级语义、产线与调用方开关）见[本插件的 README](../../crates/symbio-plugin-compose/README.md "crates/symbio-plugin-compose/README")。
 
 ---
 

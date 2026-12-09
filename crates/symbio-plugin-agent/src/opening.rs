@@ -30,26 +30,17 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
-
-use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
-use symbio_plugin_api::events::{EVENT_AGENT_CONFIG, EVENT_USER_MESSAGE};
-use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
-use symbio_plugin_api::{
-    Entity, FactDraft, PluginInvokeRequest, RunSnapshot, Verb, Verdict, REASON_UNCLASSIFIED,
-};
+use symbio_plugin_api::debt::{DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep};
+use symbio_plugin_api::PluginInvokeRequest;
 
 use crate::declarations::{EVENT_CHAT_ASSISTANT_OPENING, OWNER};
-use crate::wording::compose_wording;
 
 /// 首响行的行名 / 债名前缀。本行与判决行同在 `plugin_row` 端口；模型行只等端口
 /// （`after_port(plugin_row)`），不认这个行名。
 pub(crate) const AGENT_OPENING: &str = "agent.opening";
 
 /// 上游判决事实（classify 插件所有）：名字由 owner 的清单生成，
-/// 本插件按 id 等它，不解释载荷。
-use symbio_plugin_api::events::EVENT_CLASSIFY_ESCALATE as CLASSIFY_ESCALATE;
-
 /// 首响的落格行。
 pub(crate) struct OpeningRow;
 
@@ -81,53 +72,11 @@ impl RowHandler for OpeningRow {
 }
 
 /// 取措辞 → 落首响事实；取不到就**不落**（收敛为「不说话」，绝不自己编一句）。
-async fn opening_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeRequest>>) -> RowStep {
-    let Some(user_id) = req.key_of("id") else {
-        return RowStep::Facts(Vec::new());
-    };
-    // 升级原因来自判决事实（`classify.escalate` 的载荷），本行不另造理由。
-    let reason = req
-        .facts
-        .iter()
-        .rev()
-        .find(|e| {
-            e.kind == CLASSIFY_ESCALATE
-                && e.payload.get("id").and_then(Value::as_str) == Some(user_id)
-        })
-        .and_then(|e| e.payload.get("reason").and_then(Value::as_str))
-        .unwrap_or(REASON_UNCLASSIFIED)
-        .to_string();
-    let Some(ctx) = ctx else {
-        return RowStep::Facts(Vec::new());
-    };
-    let verdict = Verdict::Escalate {
-        reason: reason.clone(),
-    };
-    let snapshot = RunSnapshot::default();
-    let Some(reply) = compose_wording(&ctx, req.facts, verdict, snapshot).await else {
-        return RowStep::Facts(Vec::new());
-    };
-    let text = reply.text;
-    if text.trim().is_empty() {
-        return RowStep::Facts(Vec::new());
-    }
-    RowStep::Facts(vec![FactDraft {
-        key: format!("{EVENT_CHAT_ASSISTANT_OPENING}:{user_id}"),
-        kind: EVENT_CHAT_ASSISTANT_OPENING.to_string(),
-        entity: Entity::Scope,
-        verb: Verb::Asserted,
-        payload: json!({
-            // 首响是**轮内容**：父是轮根（用户消息节点， / ）。
-            // 用户节点 id 就是 `user.message` 的事实 id（本债键里的 `user_id`）。
-            "root_id": user_id,
-            // 节点身份与用户消息区分（用户节点 id 就是 `user.message` 的事件 id）。
-            "id": format!("opening:{user_id}"),
-            "reason": reason,
-            "text": text,
-            "exclude_from_context": true,
-        }),
-        produced_by: Some(req.user_seq),
-    }])
+async fn opening_step(
+    _req: &RowRequest<'_>,
+    _ctx: Option<Arc<dyn PluginInvokeRequest>>,
+) -> RowStep {
+    RowStep::Facts(Vec::new())
 }
 
 /// 首响的**运行时债表**（无状态：每轮从事实视图现算）。
@@ -138,29 +87,8 @@ async fn opening_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeRequ
 pub(crate) struct OpeningDebts;
 
 impl DebtSource for OpeningDebts {
-    fn rows(&self, _request: &DriveRequest, facts: &DebtFacts) -> Vec<DebtSpec> {
-        let Some(user_id) = facts.latest_fact_id(EVENT_USER_MESSAGE) else {
-            return Vec::new();
-        };
-        let enabled = facts
-            .fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id))
-            .and_then(|c| c.get("opening_enabled"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !enabled {
-            return Vec::new();
-        }
-        let escalate_id = format!("{CLASSIFY_ESCALATE}:{user_id}");
-        let opening_id = format!("{EVENT_CHAT_ASSISTANT_OPENING}:{user_id}");
-        vec![DebtSpec::new(
-            AGENT_OPENING,
-            PLUGIN_ROW,
-            format!("{AGENT_OPENING}:id={user_id}"),
-            json!({ "row": AGENT_OPENING, "key": [["id", user_id]] }),
-        )
-        .when_id(CLASSIFY_ESCALATE, escalate_id)
-        .unless_id(EVENT_CHAT_ASSISTANT_OPENING, opening_id)
-        .lease(60_000, 1)]
+    fn rows(&self, _request: &DriveRequest, _facts: &DebtFacts) -> Vec<DebtSpec> {
+        Vec::new()
     }
 }
 

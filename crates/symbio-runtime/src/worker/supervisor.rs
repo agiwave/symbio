@@ -113,7 +113,6 @@ const CONTROL_PREFIXES: &[&str] = &[
     "telegram/",
     "model/",
     "classify/",
-    "compose/",
     "skill/",
     "heartbeat/",
 ];

@@ -48,23 +48,6 @@ fn closure_covers_both_names_on_the_closed_cell() {
     assert!(!CHAT.is_closure("chat.assistant.whatever"));
 }
 
-#[test]
-fn spoken_covers_the_five_ways_the_assistant_says_something() {
-    for kind in [
-        CHAT.reported,
-        CHAT.opening,
-        CHAT.final_reply,
-        CHAT.fallback,
-        CHAT.progress,
-    ] {
-        assert!(CHAT.is_spoken(kind), "{kind} 是助手说的一句话");
-    }
-    // 用户说的话、被拒都不是「助手说话了」。
-    for kind in [CHAT.user_message, "model.speech.denied"] {
-        assert!(!CHAT.is_spoken(kind), "{kind} 不是助手说的话");
-    }
-}
-
 /// 三张表的字段两两不同名：同一条名字占两个字段的表现是**某个折叠静默错位**，
 /// 而它不会有任何运行期信号。表都是 `Copy` 的纯值，这里逐字段读出来比一遍。
 #[test]

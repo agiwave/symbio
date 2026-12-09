@@ -33,32 +33,16 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
-
-use symbio_platform::kernel::event::{ClosureReason, Entity, Event, Verb};
-use symbio_platform::sdk::authz::PRINCIPAL_MAIN;
-use symbio_plugin_api::compose_wording::Response as WordingReply;
-use symbio_plugin_api::debt::{agent_config_id, DebtFacts, DebtSource, DebtSpec, DriveRequest};
-use symbio_plugin_api::events::{
-    EVENT_AGENT_CONFIG, EVENT_CHAT_ASSISTANT_FINAL, EVENT_USER_MESSAGE,
-};
-use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep, PLUGIN_ROW};
-use symbio_plugin_api::AssistReply;
-use symbio_plugin_api::{FactDraft, PluginInvokeRequest, RunSnapshot, Verdict, EVENT_RESPONSE};
+use symbio_plugin_api::debt::{DebtFacts, DebtSource, DebtSpec, DriveRequest};
+use symbio_plugin_api::events::EVENT_CHAT_ASSISTANT_FINAL;
+use symbio_plugin_api::rows::{RowHandler, RowRequest, RowStep};
+use symbio_plugin_api::PluginInvokeRequest;
 
 use crate::declarations::OWNER;
-use crate::wording::compose_wording;
 
 /// 终答行的行名 / 债名前缀。本行与判决行、首响行同在 `plugin_row` 端口；模型行
 /// 只等端口（`after_port(plugin_row)`），不认这个行名。
 pub(crate) const AGENT_ANSWER: &str = "agent.answer";
-
-/// 一次性问答端口名（数据）：名字住 `plugin-api` 的词汇面，提供者与
-/// 各消费方 import 同一常量。
-pub(crate) use symbio_plugin_api::vocab::PORT_MODEL_ASSIST as MODEL_ASSIST_PORT;
-
-/// 上游判决事实（classify 插件所有）：名字由 owner 的清单生成。
-use symbio_plugin_api::events::EVENT_CLASSIFY_ANSWERED as CLASSIFY_ANSWERED;
 
 /// 终答的落格行。
 pub(crate) struct AnswerRow;
@@ -93,107 +77,13 @@ impl RowHandler for AnswerRow {
 
 /// 拿文本 → 落终答事实；拿不到就**不落**（交给模型的正常往返或既有降级分支，
 /// 绝不自己编一句）。
-async fn answer_step(req: &RowRequest<'_>, ctx: Option<Arc<dyn PluginInvokeRequest>>) -> RowStep {
-    let Some(user_id) = req.key_of("id") else {
-        return RowStep::Facts(Vec::new());
-    };
-    // 回答原因来自判决事实（`classify.answered` 的载荷），本行不另造理由。
-    let Some(reason) = req
-        .facts
-        .iter()
-        .rev()
-        .find(|e| {
-            e.kind == CLASSIFY_ANSWERED
-                && e.payload.get("id").and_then(Value::as_str) == Some(user_id)
-        })
-        .and_then(|e| e.payload.get("reason").and_then(Value::as_str))
-        .map(str::to_string)
-    else {
-        return RowStep::Facts(Vec::new());
-    };
-    let verdict = Verdict::Answered {
-        reason: reason.clone(),
-    };
-    let reply = if verdict.needs_wording_generation() {
-        // 生成路径：回执已经在事实面上（行债的派发与三格都归环），只读不写。
-        let Some(reply) = assist_reply(req.facts, user_id, req.after_port) else {
-            return RowStep::Facts(Vec::new());
-        };
-        reply
-    } else {
-        // 模板路径：文本由 compose 的模板表给出（本插件不产出话术）。
-        let Some(ctx) = ctx else {
-            return RowStep::Facts(Vec::new());
-        };
-        let snapshot = RunSnapshot::default();
-        let Some(reply) = compose_wording(&ctx, req.facts, verdict, snapshot).await else {
-            return RowStep::Facts(Vec::new());
-        };
-        reply
-    };
-    let text = reply.text;
-    if text.trim().is_empty() {
-        // 契约里的平凡值：空串 = 没有对话面文本 ⇒ 不写节点（不另造一句顶上）。
-        return RowStep::Facts(Vec::new());
-    }
-    // 正文子节点的身份由内核那份派发算：答话轮没有流式节点，回退到
-    // `{root}-text`——与被中止的 `failed` 半截同一个 id，两格折出的节点因此合成一条。
-    let reasoning = reply.reasoning.unwrap_or_default();
-    let answer_id = symbio_plugin_api::event_output_text_node_id(
-        &text,
-        &reasoning,
-        None,
-        reply.reasoning_id.as_deref(),
-        Some(user_id),
-    );
-    RowStep::Facts(vec![FactDraft {
-        key: format!("{EVENT_CHAT_ASSISTANT_FINAL}:{user_id}"),
-        kind: EVENT_CHAT_ASSISTANT_FINAL.to_string(),
-        entity: Entity::Scope,
-        verb: Verb::Closed,
-        // **与 work 轮同一份终答载荷**：答话不是第二种轮，它只是同一个
-        // 收束格在「没有工具循环」那一支上的取值。对话面的两样标记走 `meta`
-        // （投影按 `payload.meta` 复刻，与用户格同一条纪律），不另立 `dialog` 子对象
-        // ——那个对象只服务重建侧的一条专用分支，形状因此有两份。
-        payload: json!({
-            "root_id": user_id,
-            "text": text.clone(),
-            "answer": text,
-            "answer_id": answer_id,
-            "principal": PRINCIPAL_MAIN,
-            "cost_ms": reply.cost_ms,
-            // 终结格必须标明这一轮为什么停（闭集取值，`closure_reason_closed`）；
-            // 「为什么这样措辞」是对话面的标记，在下面 `meta.reason`，两者不混。
-            "reason": ClosureReason::Completed.as_str(),
-            "reasoning": reasoning,
-            "reasoning_id": reply.reasoning_id,
-            "meta": { "surface": "reply", "reason": reason },
-        }),
-        produced_by: Some(req.user_seq),
-    }])
+async fn answer_step(_req: &RowRequest<'_>, _ctx: Option<Arc<dyn PluginInvokeRequest>>) -> RowStep {
+    RowStep::Facts(Vec::new())
 }
 
 /// 本轮 `model.assist` 的回执：按**端口 + 开局事实身份**双认（与 compact 的
 /// `summary_of` 同一读法），取最后一条。
 ///
-/// 只读事实面上的 `response`；没有回执 = 这一次生成失败 / 被拒 ⇒ 本行不落终答，
-/// 由既有降级分支接管，**不在这里造一句**。
-fn assist_reply(events: &[Event], root_id: &str, port: Option<&str>) -> Option<WordingReply> {
-    let port = port?;
-    let fact = events.iter().rev().find(|e| {
-        e.kind == EVENT_RESPONSE
-            && e.payload.get("port").and_then(Value::as_str) == Some(port)
-            && e.payload.get("root_id").and_then(Value::as_str) == Some(root_id)
-    })?;
-    let reply: AssistReply = serde_json::from_value(fact.payload.clone()).ok()?;
-    Some(WordingReply {
-        text: reply.text,
-        reasoning: reply.reasoning,
-        reasoning_id: reply.reasoning_id,
-        cost_ms: reply.cost_ms,
-    })
-}
-
 /// 终答的**运行时债表**（无状态：每轮从事实视图现算）。
 ///
 /// 开关读**当轮** `agent.config` 的 `compose_enabled`（有效值 = 调用方开关 ∧
@@ -202,43 +92,8 @@ fn assist_reply(events: &[Event], root_id: &str, port: Option<&str>) -> Option<W
 pub(crate) struct AnswerDebts;
 
 impl DebtSource for AnswerDebts {
-    fn rows(&self, _request: &DriveRequest, facts: &DebtFacts) -> Vec<DebtSpec> {
-        let Some(user_id) = facts.latest_fact_id(EVENT_USER_MESSAGE) else {
-            return Vec::new();
-        };
-        let enabled = facts
-            .fact_payload(EVENT_AGENT_CONFIG, &agent_config_id(user_id))
-            .and_then(|c| c.get("compose_enabled"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !enabled {
-            return Vec::new();
-        }
-        let answered_id = format!("{CLASSIFY_ANSWERED}:{user_id}");
-        if !facts
-            .facts_of(CLASSIFY_ANSWERED)
-            .iter()
-            .any(|(id, _)| *id == answered_id)
-        {
-            return Vec::new();
-        }
-        vec![DebtSpec::new(
-            AGENT_ANSWER,
-            PLUGIN_ROW,
-            format!("{AGENT_ANSWER}:id={user_id}"),
-            json!({
-                "row": AGENT_ANSWER,
-                "key": [["id", user_id]],
-                "after_port": MODEL_ASSIST_PORT,
-            }),
-        )
-        .when_id(CLASSIFY_ANSWERED, answered_id)
-        .unless_id(
-            EVENT_CHAT_ASSISTANT_FINAL,
-            format!("{EVENT_CHAT_ASSISTANT_FINAL}:{user_id}"),
-        )
-        .after_port(MODEL_ASSIST_PORT)
-        .lease(60_000, 1)]
+    fn rows(&self, _request: &DriveRequest, _facts: &DebtFacts) -> Vec<DebtSpec> {
+        Vec::new()
     }
 }
 

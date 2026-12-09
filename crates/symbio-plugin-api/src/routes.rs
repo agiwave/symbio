@@ -46,11 +46,6 @@
 /// agent/worker_ready — worker 启动闸门：恢复持久化委派链的身份行，再打开事实源写句柄。
 pub const ROUTE_AGENT_WORKER_READY: &str = "agent/worker_ready";
 
-// ============ compose ============
-
-/// compose/wording — 按上游判决组织一段面向用户的文本。
-pub const ROUTE_COMPOSE_WORDING: &str = "compose/wording";
-
 // ============ event_bus ============
 
 /// event_bus/subscribe — 建立进程内帧订阅连接（前端实时面与 CLI 都走它收会话帧）。

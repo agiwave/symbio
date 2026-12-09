@@ -13,8 +13,6 @@
 pub mod action;
 pub mod chat;
 pub mod chat_notify;
-pub mod compose_wording;
-pub mod dialog;
 pub mod event_bus;
 pub mod llm;
 pub mod merge_kernel;
