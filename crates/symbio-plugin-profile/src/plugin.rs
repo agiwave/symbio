@@ -1,7 +1,6 @@
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
@@ -25,18 +24,6 @@ use tokio::sync::Mutex;
 const PLUGIN_ID: &str = "profile";
 const PROFILE_FILE: &str = "profile.json";
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
-/// 动作：上传当前用户头像（只作用于 `me/avatar`）。
-const ACTION_AVATAR_UPLOAD: &str = "profile.avatar_upload";
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct AvatarUploadRequest {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    payload: Option<Value>,
-}
-
-impl ActionRequest for AvatarUploadRequest {
-    const ACTION_KEY: &'static str = ACTION_AVATAR_UPLOAD;
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Profile {
@@ -167,15 +154,7 @@ impl ProfilePlugin {
         })
     }
 
-    async fn upload_avatar(&self, payload: &Value) -> VdfsResult<()> {
-        let b64 = payload
-            .get("b64")
-            .and_then(Value::as_str)
-            .ok_or_else(|| VdfsError::invalid("头像缺少 b64 内容"))?;
-        let mime = payload
-            .get("mime")
-            .and_then(Value::as_str)
-            .unwrap_or("image/png");
+    async fn upload_avatar(&self, b64: &str, mime: &str) -> VdfsResult<()> {
         let bytes = BASE64
             .decode(b64)
             .map_err(|e| VdfsError::invalid(format!("头像 base64 非法：{e}")))?;
@@ -249,7 +228,8 @@ impl ProfilePlugin {
                                 .with_ext("form"),
                         ),
                         VdfsItem::new(
-                            VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image"),
+                            VdfsNode::file("avatar", "头像", VdfsAccess::READ_WRITE)
+                                .with_ext("image"),
                         ),
                     ],
                     _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
@@ -268,7 +248,7 @@ impl ProfilePlugin {
                         node
                     }
                     "me/avatar" => {
-                        VdfsNode::file("avatar", "头像", VdfsAccess::READ).with_ext("image")
+                        VdfsNode::file("avatar", "头像", VdfsAccess::READ_WRITE).with_ext("image")
                     }
                     _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
                 };
@@ -313,8 +293,24 @@ impl ProfilePlugin {
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
                 let _guard = self.mutation.lock().await;
+                // 头像是二进制资源：内容就是这次写入的 b64 + mime（标准 `vdfs.write`）。
+                if path == "me/avatar" {
+                    let b64 = req
+                        .content
+                        .b64
+                        .as_deref()
+                        .ok_or_else(|| VdfsError::invalid("头像缺少 b64 内容"))?;
+                    let mime = req.content.mime.as_deref().unwrap_or("image/png");
+                    self.upload_avatar(b64, mime).await?;
+                    drop(_guard);
+                    return respond(&vdfs_write::Response {
+                        adr: None,
+                        name: None,
+                        created: false,
+                    });
+                }
                 if path != "me" && path != "me/profile.json" {
-                    return Err(forbidden("头像必须通过 upload 动作更新").into());
+                    return Err(forbidden("资料目录由系统管理").into());
                 }
                 let mut profile: Profile = serde_json::from_slice(
                     req.content.text.as_deref().unwrap_or_default().as_bytes(),
@@ -348,22 +344,6 @@ impl ProfilePlugin {
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
             Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
             Some(vdfs_mkdir::ACTION_KEY) => Err(forbidden("资料目录由系统管理").into()),
-            Some(AvatarUploadRequest::ACTION_KEY) => {
-                let req: AvatarUploadRequest = ctx.payload()?;
-                if path != "me/avatar" {
-                    return Err(
-                        VdfsError::not_found(format!("动作只对头像地址可用：{path}")).into(),
-                    );
-                }
-                let _guard = self.mutation.lock().await;
-                self.upload_avatar(req.payload.as_ref().unwrap_or(&json!({})))
-                    .await?;
-                respond(&symbio_plugin_api::action::Outcome {
-                    ok: true,
-                    message: "头像已更新".into(),
-                    data: None,
-                })
-            }
             Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：订阅登记照记，变更无处投递（无编排方的 watch）
                 let sink: VdfsChangeSink = ctx
@@ -394,9 +374,9 @@ impl Plugin for ProfilePlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.strip_prefix('/').unwrap_or(&path);
         // 统一入口：带动作标识的调用交动作表按标识分派（`path` 是地址参数）——
-        // 本插件地址面的动作（`vdfs.*`）与私有动作（`profile.avatar_upload`）、
-        // 以及跨插件动作（`participants.list`）都在同一张表里；未知动作在那里
-        // 报 `NotImplemented`，不在这里用路径前缀猜。
+        // 本插件地址面的动作（`vdfs.*`，含头像的标准写）与跨插件动作
+        // （`participants.list`）都在同一张表里；未知动作在那里报 `Unknown`,
+        // 不在这里用路径前缀猜。
         if ctx.payload_key().is_some() {
             return self.handle_actions(path, &ctx).await;
         }

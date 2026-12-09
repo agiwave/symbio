@@ -14,7 +14,7 @@ impl: done
 ## 资源与参与方
 
 - `<根>/profile/me/profile.json`：名称与介绍。
-- `<根>/profile/me/avatar`：头像；经 `upload` 动作更新，接受 base64 与 MIME，最大 2 MiB，仅允许 PNG、JPEG、GIF、WebP。
+- `<根>/profile/me/avatar`：头像；就是一张二进制资源，标准 `vdfs.write`（`b64` + `mime`）即可覆盖，最大 2 MiB，仅允许 PNG、JPEG、GIF、WebP（按内容魔数校验）。
 - `participants/list`：`me` 设置 `auto_join=true`、`required=true`、`removable=false`，因此自动加入每个房间且不可移除。
 
 资料更新不会把请求中的身份写进协议；固定成员身份由插件持有。

@@ -1,6 +1,7 @@
 //! `plugin.rs` 的单元测试：默认资料、表单校验、固定成员与头像上传边界。
 
 use super::*;
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use symbio_plugin_api::{
     action_call, payload_as, IntoPayload, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
@@ -90,12 +91,13 @@ async fn upload(
     mime: &str,
     bytes: &[u8],
 ) -> PluginInvokeResponse<PluginPayload> {
+    // 头像是二进制资源：一次标准写（b64 + mime）。
     vdfs(
         plugin,
         &vctx(),
         "me/avatar",
-        AvatarUploadRequest {
-            payload: Some(json!({ "mime": mime, "b64": BASE64.encode(bytes) })),
+        vdfs_write::Request {
+            content: VdfsContent::binary(BASE64.encode(bytes), bytes.len() as u64).with_mime(mime),
         },
     )
     .await
@@ -251,8 +253,8 @@ async fn participant_reports_avatar_ref_only_after_an_avatar_exists() {
         &plugin,
         &vctx(),
         "me/avatar",
-        AvatarUploadRequest {
-            payload: Some(json!({ "b64": b64, "mime": "image/png" })),
+        vdfs_write::Request {
+            content: VdfsContent::binary(b64.clone(), b64.len() as u64).with_mime("image/png"),
         },
     )
     .await
@@ -319,6 +321,7 @@ async fn avatar_upload_checks_mime_magic_and_round_trips_supported_formats() {
         }
     }
 
+    // 头像只接受二进制载负：纯文本写入报校验错误，而不是默默变成头像。
     let error = vdfs(
         &plugin,
         &vctx(),
@@ -329,7 +332,7 @@ async fn avatar_upload_checks_mime_magic_and_round_trips_supported_formats() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(error, PluginError::Forbidden(_)));
+    assert!(matches!(error, PluginError::ValidationError(_)));
 }
 
 #[tokio::test]
@@ -357,8 +360,8 @@ async fn avatar_upload_rejects_invalid_content_without_changing_current_avatar()
         &plugin,
         &vctx(),
         "me/avatar",
-        AvatarUploadRequest {
-            payload: Some(json!({ "mime": "image/png", "b64": "%%%" })),
+        vdfs_write::Request {
+            content: VdfsContent::binary("%%%", 3).with_mime("image/png"),
         },
     )
     .await
