@@ -109,6 +109,13 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
   const snapshot = async (room) => JSON.parse(
     (await action(room, 'vdfs.read')).text,
   );
+  /** 成员的读游标是状态资源：地址由快照给出，按地址读一份 JSON。 */
+  const stateOf = async (room, principalAdr) => {
+    const member = (await snapshot(room)).members
+      .find((item) => item.principal.principal_adr === principalAdr);
+    assert(member?.state_ref, `${principalAdr} 应有状态资源地址`);
+    return JSON.parse((await action(member.state_ref, 'vdfs.read')).text);
+  };
 
   try {
     await waitFor(async () => (await invoke('', {}, { action: 'vdfs.list' })).status === 200, {
@@ -173,7 +180,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     assertEq(texts.filter((message) => message.text === '测试员检查页面。').length, 1);
 
     const lastSeq = current.messages.at(-1).seq;
-    const testerWm = await action(room, 'chat.watermark.read', { principal_adr: tester });
+    const testerWm = await stateOf(room, tester);
     assert(testerWm.last_seq >= lastSeq, `tester 水位应覆盖末条：${JSON.stringify(testerWm)}`);
 
     const requests = await llm.requests();
@@ -186,12 +193,12 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     const testerInput = testerStarts[0]?.body.messages?.filter((m) => m.role === 'user').at(-1)?.content ?? '';
     assert(!String(testerInput).includes(SETUP), '新成员不得回放加入前的组建需求');
 
-    const before = await action(room, 'chat.watermark.read', { principal_adr: DEVELOPER });
+    const before = await stateOf(room, DEVELOPER);
     // 重复邀请 = 再向成员集合写一次同一主体：水位不得被拉低或重置。
     await action(`${room}/members`, 'vdfs.write', {
       content: { text: JSON.stringify({ principal_adr: DEVELOPER }) },
     });
-    const after = await action(room, 'chat.watermark.read', { principal_adr: DEVELOPER });
+    const after = await stateOf(room, DEVELOPER);
     assert(after.last_seq >= before.last_seq, '重复邀请不得拉低或重置水位');
   } catch (error) {
     const requests = await llm.requests().catch(() => []);

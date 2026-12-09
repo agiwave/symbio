@@ -308,7 +308,9 @@ export const SDK_BASELINE = 112
 // 请求只含 principal_adr；按 DE-061 §2 一动作一契约，不把该形状留在调用方私有模块。
 // 59 → 58（成员关系回归标准动作）：加入 = 向 `<房间>/members` 写主体地址，退出 = 删除
 // 成员地址，`chat_join` 契约模块随专用动作一并退役；调用方改发 `vdfs_write` / `vdfs_delete`。
-export const CONTRACT_BASELINE = 58
+// 58 → 56（读游标回归标准资源）：`chat.watermark.read` / `chat.watermark.write` 退役，
+// 水位就是成员状态资源（`participant_data/<键>/agent-state.json`）的一次标准读写。
+export const CONTRACT_BASELINE = 56
 
 /**
  * 语法导出基线：**只许不涨**（）。

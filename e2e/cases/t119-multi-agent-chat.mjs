@@ -177,12 +177,15 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === 'vap://vdfs/read'), '工具响应应归工具主体');
     const sendFacts = workMessages.filter((message) => message.tool_call_id === 'chat-send-call');
     assert(sendFacts.length >= 2, `chat_send 的调用与结果应进入工作流事实（实际 ${sendFacts.length} 条）`);
+    // 读游标是成员状态资源：地址由快照给出，按地址读一份 JSON。
+    const assistantState = snapshot.members.find(
+      (member) => member.principal.principal_adr === assistantAdr,
+    )?.state_ref;
+    assert(assistantState, '成员快照应给出状态资源地址');
     let watermark;
     try {
       await waitFor(async () => {
-        watermark = dataOf(await cli.actionInvoke(roomPath, 'chat.watermark.read', {
-          principal_adr: assistantAdr,
-        }), '等待回复水位').last_seq;
+        watermark = (await readJson(assistantState, '等待回复水位')).last_seq;
         return watermark >= snapshot.messages[0].seq;
       }, { what: '智能体回复后持久化水位', timeoutMs: 10_000 });
     } catch (error) {

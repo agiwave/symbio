@@ -123,6 +123,13 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
   const snapshot = async (room) => JSON.parse(
     (await action(room, 'vdfs.read')).text,
   );
+  /** 成员的读游标是状态资源：地址由快照给出，按地址读一份 JSON。 */
+  const stateOf = async (room, principalAdr) => {
+    const member = (await snapshot(room)).members
+      .find((item) => item.principal.principal_adr === principalAdr);
+    assert(member?.state_ref, `${principalAdr} 应有状态资源地址`);
+    return JSON.parse((await action(member.state_ref, 'vdfs.read')).text);
+  };
   const groupRequests = async () => {
     const requests = await llm.requests();
     return requests
@@ -203,7 +210,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
 
     const lastSeq = settled.messages.at(-1).seq;
     for (const [name, principal] of [['lead', LEAD], ['designer', DESIGNER], ['developer', DEVELOPER]]) {
-      const wm = await action(room, 'chat.watermark.read', { principal_adr: principal });
+      const wm = await stateOf(room, principal);
       assert(wm.last_seq >= lastSeq, `${name} 水位应覆盖最后一条消息`);
     }
   } catch (error) {

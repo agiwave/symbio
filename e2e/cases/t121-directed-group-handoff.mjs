@@ -79,6 +79,13 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
   const snapshot = async (room) => JSON.parse(
     (await action(room, 'vdfs.read')).text,
   );
+  /** 成员的读游标是状态资源：地址由快照给出，按地址读一份 JSON。 */
+  const stateOf = async (room, principalAdr) => {
+    const member = (await snapshot(room)).members
+      .find((item) => item.principal.principal_adr === principalAdr);
+    assert(member?.state_ref, `${principalAdr} 应有状态资源地址`);
+    return JSON.parse((await action(member.state_ref, 'vdfs.read')).text);
+  };
   let requests = [];
   const groupRequests = async () => {
     requests = await llm.requests();
@@ -126,8 +133,8 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
 
     // 等两轮收尾和轮末水位写完，再核对没有额外唤醒。
     await waitFor(async () => {
-      const watermarks = await Promise.all([RESEARCHER, WRITER].map(async (principal_adr) => (
-        await action(room, 'chat.watermark.read', { principal_adr })
+      const watermarks = await Promise.all([RESEARCHER, WRITER].map(async (principal) => (
+        await stateOf(room, principal)
       ).last_seq));
       return watermarks.every((seq) => seq >= reply.seq);
     }, { what: '双方水位覆盖交接链最后一条消息', timeoutMs: 10_000 });
@@ -158,8 +165,8 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
     assert(handback[0].lastUser.includes('（派活回执）'), '回执必须在投递里标出来源');
 
     const watermarks = {};
-    for (const [name, principal_adr] of [['researcher', RESEARCHER], ['writer', WRITER]]) {
-      watermarks[name] = (await action(room, 'chat.watermark.read', { principal_adr })).last_seq;
+    for (const [name, principal] of [['researcher', RESEARCHER], ['writer', WRITER]]) {
+      watermarks[name] = (await stateOf(room, principal)).last_seq;
       assert(watermarks[name] >= reply.seq, `${name} 水位应覆盖最后房间序号`);
     }
     // 回执只叫醒派活人一次，之后不再有新消息：房间仍恰好三条。

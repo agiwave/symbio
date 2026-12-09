@@ -50,12 +50,33 @@ pub struct Member {
     /// 该成员在本房间的工作流地址；只在快照投影里填充，不落 `room.json`。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub work_ref: String,
+    /// 该成员在房间里的**读游标**资源地址（`participant_data/<键>/agent-state.json`）。
+    ///
+    /// 只前进：标准写入取新旧较大值。同样只在快照投影里填充，不落 `room.json`。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub state_ref: String,
     #[serde(default)]
     pub auto_join: bool,
     #[serde(default)]
     pub required: bool,
     #[serde(default)]
     pub removable: bool,
+}
+
+impl Member {
+    /// 成员资源的地址投影：成员地址、工作流地址、读游标地址。
+    ///
+    /// 三格都由 owner 生成，只在读取投影里填充（不落 `room.json`）：片名的存储键
+    /// 是内部形状，调用方只应原样持有结果。快照、成员资源读与节点属性共用这一处。
+    pub fn project(&mut self, room_adr: &str) {
+        let key = member_key(&self.principal.principal_adr);
+        self.adr = format!("{room_adr}/members/{key}");
+        self.work_ref = format!("{room_adr}/participant_data/{key}/work.stream");
+        self.state_ref = format!(
+            "{room_adr}/participant_data/{key}/{}",
+            crate::store::STATE_FILE
+        );
+    }
 }
 
 impl From<ParticipantDescriptor> for Member {
@@ -67,6 +88,7 @@ impl From<ParticipantDescriptor> for Member {
             detail_ref: value.detail_ref,
             adr: String::new(),
             work_ref: String::new(),
+            state_ref: String::new(),
             auto_join: value.membership.auto_join,
             required: value.membership.required,
             // 「能不能移出」在这里就是**唯一结论**：必留成员（房间创建者这类）一并

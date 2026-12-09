@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 /// 段名是跨插件共享词汇（智能体对话同一段）。
 pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
 
+/// 参与方状态文件（`participant_data/<键>/agent-state.json`）：读游标，内容 `{last_seq}`。
+///
+/// 它是**只前进**的资源：地址可读可写，写入由本插件取新旧较大值。
+pub(crate) const STATE_FILE: &str = "agent-state.json";
+
 /// chat owner 的地址投影；仅在本插件内部使用。
 pub(crate) fn room_adr(key: &str) -> String {
     symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("chat/{key}"))
@@ -267,10 +272,7 @@ impl Store {
                 .members
                 .into_iter()
                 .map(|mut member| {
-                    let key = member_key(&member.principal.principal_adr);
-                    member.adr = format!("{}/members/{key}", room_adr(id));
-                    member.work_ref =
-                        format!("{}/participant_data/{key}/work.stream", room_adr(id));
+                    member.project(&room_adr(id));
                     member
                 })
                 .collect(),
@@ -286,7 +288,7 @@ impl Store {
 
     fn watermark_path(&self, room_key: &str, principal_adr: &str) -> PathBuf {
         self.participant_dir(room_key, principal_adr)
-            .join("agent-state.json")
+            .join(STATE_FILE)
     }
 
     pub async fn read_watermark(&self, room_key: &str, principal_adr: &str) -> Result<u64, String> {

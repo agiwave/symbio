@@ -98,8 +98,14 @@ try {
     const snap = await snapshot();
     const lastSeq = snap.messages.at(-1)?.seq ?? 0;
     for (const address of expected) {
-      const response = await api.actionInvoke(room, 'chat.watermark.read', { principal_adr: address });
-      if (response.status === 200) watermarks[address] = response.body.data.last_seq;
+      // 读游标是成员状态资源：地址由快照给出。
+      const member = snap.members.find((item) => item.principal.principal_adr === address);
+      const response = member?.state_ref
+        ? await api.actionInvoke(member.state_ref, 'vdfs.read')
+        : null;
+      if (response?.status === 200) {
+        watermarks[address] = JSON.parse(response.body.data.text).last_seq;
+      }
     }
     lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);
     if (lastIssues.length || lastSeq !== stableSeq) {

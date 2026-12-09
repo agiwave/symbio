@@ -1,10 +1,9 @@
 //! 群聊动作的**调用方言**：本插件只保留要发出的那几个动作。
 //!
-//! 跨插件动作（post / watermark）的标识与请求 / 回包形状按 DE-061 住在契约层，
-//! 这里从门面重导出；chat 私有的动作（watermark 之外的房间写面）不在此列，也不由本插件发出。
+//! 跨插件动作（`message.post`）的标识与请求 / 回包形状按 DE-061 住在契约层，
+//! 这里从门面重导出。房间成员、读游标这类资源不再有专用动作，本插件按地址直接
+//! 发标准 `vdfs.read` / `vdfs.write`。
 
-pub use symbio_plugin_api::chat_watermark_read::ACTION_KEY as WATERMARK_READ;
-pub use symbio_plugin_api::chat_watermark_write::ACTION_KEY as WATERMARK_WRITE;
 pub use symbio_plugin_api::message_post::{Response as PostResponse, ACTION_KEY as MESSAGE_POST};
 
 /// 以「地址 + 插件自有动作」发起子调用。

@@ -209,8 +209,14 @@ try {
     refreshExpected(snap.messages);
     const lastSeq = snap.messages.at(-1)?.seq ?? 0;
     for (const address of expected) {
-      const response = await api.actionInvoke(room, 'chat.watermark.read', { principal_adr: address });
-      if (response.status === 200) watermarks[address] = response.body.data.last_seq;
+      // 读游标是成员状态资源：地址由快照给出。
+      const member = snap.members.find((item) => item.principal.principal_adr === address);
+      const response = member?.state_ref
+        ? await api.actionInvoke(member.state_ref, 'vdfs.read')
+        : null;
+      if (response?.status === 200) {
+        watermarks[address] = JSON.parse(response.body.data.text).last_seq;
+      }
     }
     lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);
     lastMembers = describeMembers(snap);
@@ -266,9 +272,12 @@ try {
 
   const lastSeq = messages.at(-1).seq;
   for (const [name, principal] of [['lead', LEAD], ['designer', DESIGNER], ['developer', DEVELOPER]]) {
-    const wm = await api.actionInvoke(room, 'chat.watermark.read', { principal_adr: principal });
+    const stateRef = settled.members
+      .find((item) => item.principal.principal_adr === principal)?.state_ref;
+    const wm = stateRef ? await api.actionInvoke(stateRef, 'vdfs.read') : { status: 0 };
     assertEq(wm.status, 200, `${name} 水位应可读`);
-    assert(wm.body.data.last_seq >= lastSeq, `${name} 水位应覆盖末条（${wm.body.data.last_seq} < ${lastSeq}）`);
+    const cursor = JSON.parse(wm.body.data.text).last_seq;
+    assert(cursor >= lastSeq, `${name} 水位应覆盖末条（${cursor} < ${lastSeq}）`);
   }
   for (const aid of ['lead', 'designer', 'developer']) {
     const stats = await api.actionInvoke(agentAdr(aid), 'agent.stats', {}, { agent_adr: agentAdr(aid) });

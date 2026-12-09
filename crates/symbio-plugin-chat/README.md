@@ -17,7 +17,7 @@ impl: done
 - `<根>/chat/<房间>/room.json`：房间资源（标题、成员、末序号）；`vdfs.read` 时投影为含消息的快照。
 - `<根>/chat/<房间>/attachments/`：消息里的图片（只读目录）。
 - `create`、`send`、`join`、`leave`、`update`：房间动作；房间清单走标准 `vdfs.list`。
-- 房间的快照、水位与成员工作流地址均以完整 `room_adr` 标识房间；工作流地址作为成员属性随快照返回，调用方不解析房间地址或拼接内部路径。
+- 房间的快照、水位与成员工作流地址均以完整 `room_adr` 标识房间；工作流地址与状态地址都作为成员属性（`work_ref` / `state_ref`）随快照返回，调用方不解析房间地址或拼接内部路径。
 - `send` 的载荷包含 `text`、`principal_adr`（发送者）、`quote`（被引用消息的记录 `id`）与
   `mentions`（被 @ 的成员主体地址）。群聊插件只提供这条**与发言者类型无关**的接口：
   智能体、Telegram 等通道各自适配，插件不为某一种发言者提供工具。
@@ -32,6 +32,8 @@ impl: done
   都遵守这一语义，加入与发送在同一房间锁内串行。
 - **成员是集合项**：加入 = 向 `<房间>/members` 写入 `principal_adr`（回执给出成员资源地址），
   退出 = 删除该成员地址；两者都是标准 `vdfs.write` / `vdfs.delete`，不再有专用动作。
+- **读游标是资源**：`participant_data/<键>/agent-state.json` 可读可写，内容只有 `{last_seq}`；
+  写入由 owner 取新旧较大值，所以「只前进」不靠调用方自觉。
 - 删除完整房间节点（标准 `vdfs.delete`）会递归移除消息、附件和 `participant_data` 扩展数据。
 
 消息按单调 `seq` 排序。消息可以带正文、图片或两者（`send` 的 `images` 是一次上行，落盘后变成 `attachments/<消息 id>-<序号>.<ext>`，消息里只留地址 / MIME / 大小的引用）——房间是目录，图片就是目录里的文件，于是「读一份工作区」的体积不随图片数量增长。扩展数据位于房间 owner 管理的 `participant_data/` 内，调用方从房间快照的成员属性 `work_ref` 取得详情地址，不自行从主体地址推导目录。以 `.stream` 结尾的目录投影为只读**文件节点**（`ext=stream`）——目录优先于扩展名，只有文件形态才能进入三栏右栏按 `ext` 分发；其内部 `.message` 文件投影为 `ext=message`，结构进入节点 attributes，`content` 文本通过 `read` 返回。chat 不解释这些消息的角色或业务，只提供与房间同生命周期的通用存储。

@@ -683,6 +683,16 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
     let member: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(member["principal"]["principal_adr"], AGENT_GUEST);
     assert_eq!(member["adr"], member_adr);
+    // 资源读与快照是同一份投影：三个地址一起给，调用方不拼任何内部路径。
+    assert!(member["work_ref"]
+        .as_str()
+        .unwrap()
+        .ends_with("/work.stream"));
+    assert!(member["state_ref"].as_str().unwrap().ends_with(&format!(
+        "/{}/{}",
+        key,
+        crate::store::STATE_FILE
+    )));
 
     // 重复加入不重复落成员。
     let again = payload_as::<vdfs_write::Response>(
@@ -726,6 +736,88 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
     .expect_err("固定成员不可移除")
     .to_string();
     assert!(error.contains("不可移除"), "{error}");
+}
+
+#[tokio::test]
+async fn state_resource_is_readable_writable_and_only_moves_forward() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant(PERSON_LOCAL, true, true)],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
+    )
+    .await;
+    let key = member_key(PERSON_LOCAL);
+    let state_path = format!("room/participant_data/{key}/{}", crate::store::STATE_FILE);
+
+    // 游标就是一份普通 JSON 资源：地址可读可写，缺文件即「还没读过」。
+    vdfs(
+        &plugin,
+        &vctx(),
+        &state_path,
+        vdfs_write::Request {
+            content: VdfsContent::text(json!({ "last_seq": 5 }).to_string()),
+        },
+    )
+    .await
+    .unwrap();
+    let content = payload_as::<VdfsContent>(
+        vdfs(&plugin, &vctx(), &state_path, vdfs_read::ACTION_KEY)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(value["last_seq"], 5);
+
+    // 回退写入不生效：地址可写，但游标只能前进。
+    vdfs(
+        &plugin,
+        &vctx(),
+        &state_path,
+        vdfs_write::Request {
+            content: VdfsContent::text(json!({ "last_seq": 2 }).to_string()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        plugin
+            .store
+            .read_watermark("room", PERSON_LOCAL)
+            .await
+            .unwrap(),
+        5
+    );
+
+    // 快照成员直接给出状态地址，调用方不自己拼目录。
+    let snapshot = plugin.store.snapshot("room").await.unwrap();
+    assert!(snapshot.members[0].state_ref.ends_with(&state_path));
+
+    // 非成员的键没有状态：地址属于成员，不是任意路径。
+    let error = vdfs(
+        &plugin,
+        &vctx(),
+        &format!(
+            "room/participant_data/{}/{}",
+            member_key(AGENT_GUEST),
+            crate::store::STATE_FILE
+        ),
+        vdfs_write::Request {
+            content: VdfsContent::text(json!({ "last_seq": 1 }).to_string()),
+        },
+    )
+    .await
+    .expect_err("非成员没有状态资源")
+    .to_string();
+    assert!(error.contains("成员不存在"), "{error}");
 }
 
 #[tokio::test]

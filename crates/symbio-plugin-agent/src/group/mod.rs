@@ -534,9 +534,10 @@ impl AgentPlugin {
             }) {
                 continue;
             }
-            let persisted = self
-                .read_watermark(&router, ctx, room_adr, &member_adr)
-                .await;
+            let persisted = match member_state_ref(&snapshot, &member_adr) {
+                Some(state_ref) => self.read_watermark(&router, ctx, &state_ref).await,
+                None => 0,
+            };
             let key = (room_adr.to_string(), member_adr.clone());
             let advance_without_round = {
                 let mut states = self.group.states.lock().await;
@@ -575,9 +576,10 @@ impl AgentPlugin {
             if !advance_without_round {
                 continue;
             }
-            let written = self
-                .write_watermark(&router, ctx, room_adr, &member_adr, latest)
-                .await;
+            let written = match member_state_ref(&snapshot, &member_adr) {
+                Some(state_ref) => self.write_watermark(&router, ctx, &state_ref, latest).await,
+                None => Err("房间快照缺少成员状态地址".to_string()),
+            };
             match &written {
                 Ok(()) => {
                     let mut states = self.group.states.lock().await;
@@ -650,10 +652,14 @@ impl AgentPlugin {
         let mut succeeded = result.is_ok();
         if succeeded {
             if let Ok(router) = self.group_router() {
-                if let Err(error) = self
-                    .write_watermark(&router, &ctx, &room_adr, &member_adr(&agent.id), final_seq)
-                    .await
-                {
+                let written = match member_state_ref(&snapshot, &member_adr(&agent.id)) {
+                    Some(state_ref) => {
+                        self.write_watermark(&router, &ctx, &state_ref, final_seq)
+                            .await
+                    }
+                    None => Err("房间快照缺少成员状态地址".to_string()),
+                };
+                if let Err(error) = written {
                     symbio_plugin_api::plugin_warn!("agent", "写入群聊水位失败：{error}");
                     succeeded = false;
                 }
@@ -733,47 +739,50 @@ impl AgentPlugin {
         Ok(inbox.cursor().await)
     }
 
+    /// 读成员在房间里的游标：状态就是一份普通 JSON 资源，缺文件即「还没读过」。
     async fn read_watermark(
         &self,
         router: &Arc<dyn Plugin>,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        room_adr: &str,
-        principal_adr: &str,
+        state_ref: &str,
     ) -> u64 {
         chat_protocol::call(
             router,
-            room_adr,
-            chat_protocol::WATERMARK_READ,
-            json!({ "principal_adr": principal_adr }),
+            state_ref,
+            symbio_plugin_api::vdfs_read::ACTION_KEY,
+            json!({}),
             ctx,
         )
         .await
         .ok()
-        .and_then(|response| payload_as::<Value>(response).ok())
+        .and_then(|response| payload_as::<VdfsContent>(response).ok())
+        .and_then(|content| content.text)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.get("last_seq").and_then(Value::as_u64))
         .unwrap_or_default()
     }
 
+    /// 写成员游标：只前进由 chat 在写入端取新旧较大值保证。
     async fn write_watermark(
         &self,
         router: &Arc<dyn Plugin>,
         ctx: &Arc<dyn PluginInvokeRequest>,
-        room_adr: &str,
-        principal_adr: &str,
+        state_ref: &str,
         last_seq: u64,
     ) -> Result<(), String> {
-        let response = chat_protocol::call(
+        let body = serde_json::to_string(&json!({ "last_seq": last_seq }))
+            .map_err(|error| error.to_string())?;
+        action_call(
             router,
-            room_adr,
-            chat_protocol::WATERMARK_WRITE,
-            json!({ "principal_adr": principal_adr, "last_seq": last_seq }),
+            state_ref,
+            symbio_plugin_api::vdfs_write::Request {
+                content: VdfsContent::text(body),
+            },
             ctx,
         )
         .await
-        .map_err(|error| error.to_string())?;
-        payload_as::<Value>(response)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+        .map(|_| ())
+        .map_err(|error| error.to_string())
     }
 
     /// 装配后的恢复：把已有房间里还没接上的成员重新排一轮。
@@ -823,6 +832,16 @@ pub(crate) async fn agent_speech_budget_left(
 /// 工作流地址是成员在房间里的属性，不再单开 `chat.work_ref` 动作；快照已经
 /// 一次读回成员清单，这里只做一次查找。
 fn member_work_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Result<String, String> {
+    member_field(snapshot, principal_adr, "work_ref")
+        .ok_or_else(|| "房间快照缺少成员工作流地址".to_string())
+}
+
+/// 从房间快照的成员投影里取本成员的读游标地址（`state_ref`）。
+fn member_state_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Option<String> {
+    member_field(snapshot, principal_adr, "state_ref")
+}
+
+fn member_field(snapshot: &RoomSnapshot, principal_adr: &str, field: &str) -> Option<String> {
     snapshot
         .members
         .iter()
@@ -833,10 +852,9 @@ fn member_work_ref(snapshot: &RoomSnapshot, principal_adr: &str) -> Result<Strin
                 .and_then(Value::as_str)
                 == Some(principal_adr)
         })
-        .and_then(|member| member.get("work_ref"))
+        .and_then(|member| member.get(field))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| "房间快照缺少成员工作流地址".to_string())
 }
 
 /// 群聊背景：成员、规则和更早的历史，放在系统提示里。

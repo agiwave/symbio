@@ -517,51 +517,6 @@ impl ChatPlugin {
         Ok(())
     }
 
-    /// 房间资源上的具体动作。动作键由契约模块给出，地址只决定作用对象：
-    /// 根地址 = 房间集合，房间 id = 某一间房。
-    async fn action(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-        key: &str,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        match key {
-            actions::WATERMARK_READ => {
-                let room_key = room_of(path);
-                let request: actions::WatermarkReadRequest = ctx.payload()?;
-                let last_seq = self
-                    .store
-                    .read_watermark(room_key, &request.principal_adr)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                Ok(PluginPayload::new(&actions::WatermarkResponse { last_seq }))
-            }
-            actions::WATERMARK_WRITE => {
-                let room_key = room_of(path);
-                let request: actions::WatermarkWriteRequest = ctx.payload()?;
-                self.store
-                    .write_watermark(room_key, &request.principal_adr, request.last_seq)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                Ok(PluginPayload::new(&serde_json::json!({})))
-            }
-            actions::MESSAGE_POST => {
-                let room_id = room_of(path);
-                if !safe_segment(room_id) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
-                }
-                let request: actions::PostRequest = ctx.payload()?;
-                let message = self.send_message(ctx, room_id, request).await?;
-                self.notify_sources(ctx, room_id).await;
-                Ok(PluginPayload::new(&actions::PostResponse {
-                    seq: Some(message.seq),
-                    id: message.id,
-                }))
-            }
-            other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
-        }
-    }
-
     /// 加入 / 退出房间：成员集合的写入与删除都落在这里。
     ///
     /// 返回成员关系是否真的变了（重复加入、删除不存在的成员都是 `false`）。
@@ -900,7 +855,7 @@ impl ChatPlugin {
                     .into_iter()
                     .find(|member| member_key(&member.principal.principal_adr) == *key)
                     .ok_or_else(|| VdfsError::not_found("成员不存在"))?;
-                member.adr = format!("{}/members/{key}", room_adr(room_id));
+                member.project(&room_adr(room_id));
                 Ok(VdfsContent::text(
                     serde_json::to_string_pretty(&member)
                         .map_err(|e| VdfsError::internal(e.to_string()))?,
@@ -987,6 +942,27 @@ impl ChatPlugin {
                     )),
                     name: None,
                     created,
+                })
+            }
+            // 参与方读游标是**只前进**的资源：地址可写，写入取新旧较大值。
+            ["participant_data", key, crate::store::STATE_FILE] => {
+                let request: actions::StateRequest =
+                    serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
+                        .map_err(|e| VdfsError::invalid(format!("参与方状态格式错误：{e}")))?;
+                let principal_adr = self.member_principal(room_id, key).await?;
+                self.store
+                    .write_watermark(room_id, &principal_adr, request.last_seq)
+                    .await
+                    .map_err(VdfsError::internal)?;
+                vdfs_notify_change(PLUGIN_ID, path);
+                Ok(vdfs_write::Response {
+                    adr: Some(format!(
+                        "{}/participant_data/{key}/{}",
+                        room_adr(room_id),
+                        crate::store::STATE_FILE
+                    )),
+                    name: None,
+                    created: false,
                 })
             }
             ["participant_data", rest @ ..] => {
@@ -1088,14 +1064,22 @@ impl ChatPlugin {
                 vdfs_notify_change(PLUGIN_ID, path);
                 respond_empty()
             }
-            Some(
-                key @ (actions::WATERMARK_READ | actions::WATERMARK_WRITE | actions::MESSAGE_POST),
-            ) => {
-                let lock = self.room_lock(room_of(path)).await;
+            Some(actions::MESSAGE_POST) => {
+                let room_id = room_of(path);
+                if !safe_segment(room_id) {
+                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
+                }
+                let lock = self.room_lock(room_id).await;
                 let _guard = lock.lock().await;
-                let response = self.action(ctx, path, key).await;
+                let request: actions::PostRequest = ctx.payload()?;
+                let message = self.send_message(ctx, room_id, request).await?;
+                self.notify_sources(ctx, room_id).await;
+                let response = actions::PostResponse {
+                    seq: Some(message.seq),
+                    id: message.id,
+                };
                 drop(_guard);
-                response
+                respond(&response)
             }
             Some(vdfs_watch::ACTION_KEY) => {
                 // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
@@ -1274,6 +1258,8 @@ fn message_node(message: &Message) -> VdfsNode {
 }
 
 fn member_node(member: &Member, room_id: &str) -> VdfsNode {
+    let mut projected = member.clone();
+    projected.project(&room_adr(room_id));
     let mut node = VdfsNode::file(
         member_key(&member.principal.principal_adr),
         member
@@ -1292,14 +1278,10 @@ fn member_node(member: &Member, room_id: &str) -> VdfsNode {
         .insert("source_plugin".into(), json!(member.source_plugin));
     node.attributes
         .insert("detail_ref".into(), json!(member.detail_ref));
-    node.attributes.insert(
-        "work_ref".into(),
-        json!(format!(
-            "{}/participant_data/{}/work.stream",
-            room_adr(room_id),
-            member_key(&member.principal.principal_adr)
-        )),
-    );
+    node.attributes
+        .insert("work_ref".into(), json!(projected.work_ref));
+    node.attributes
+        .insert("state_ref".into(), json!(projected.state_ref));
     node
 }
 

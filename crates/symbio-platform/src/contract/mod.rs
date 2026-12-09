@@ -13,8 +13,6 @@
 pub mod action;
 pub mod chat;
 pub mod chat_notify;
-pub mod chat_watermark_read;
-pub mod chat_watermark_write;
 pub mod classify_decide;
 pub mod classify_parse;
 pub mod compose_wording;

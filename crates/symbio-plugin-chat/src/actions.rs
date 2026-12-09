@@ -1,20 +1,12 @@
 //! 群聊资源动作：chat 插件自有的动作词汇与载荷形状。
 //!
-//! 成员关系不在这里：加入 = 向 `<房间>/members` 写入，退出 = 删除成员地址，
-//! 都是标准 VDFS 动作。跨插件动作（post / watermark）按 DE-061「一动作一契约
-//! 模块」住在契约层，这里只 `pub use` 重导出供本插件内部使用，不与契约层各写
-//! 一份。
+//! 成员关系与读游标都不在这里：加入 = 向 `<房间>/members` 写入、退出 = 删除成员
+//! 地址、水位 = 读写 `participant_data/<键>/agent-state.json`，全是标准 VDFS
+//! 动作。跨插件动作（`message.post`）按 DE-061「一动作一契约模块」住在契约层，
+//! 这里只 `pub use` 重导出供本插件内部使用，不与契约层各写一份。
 
 use serde::{Deserialize, Serialize};
 
-/// 房间地址上的水位读取。
-pub use symbio_plugin_api::chat_watermark_read::{
-    Request as WatermarkReadRequest, Response as WatermarkResponse, ACTION_KEY as WATERMARK_READ,
-};
-/// 房间地址上的水位写入。
-pub use symbio_plugin_api::chat_watermark_write::{
-    Request as WatermarkWriteRequest, ACTION_KEY as WATERMARK_WRITE,
-};
 /// 房间地址上的发言动作（跨插件契约：agent 也按同一形状发送）。
 pub use symbio_plugin_api::message_post::{
     ImageUpload, Request as PostRequest, Response as PostResponse, ACTION_KEY as MESSAGE_POST,
@@ -35,4 +27,13 @@ pub struct CreateRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MemberRequest {
     pub principal_adr: String,
+}
+
+/// 参与方状态资源（`participant_data/<键>/agent-state.json`）的写入体。
+///
+/// 地址说明「谁读到哪」，体只给目标位置；写入由 owner 取新旧较大值（只前进）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StateRequest {
+    #[serde(default)]
+    pub last_seq: u64,
 }
