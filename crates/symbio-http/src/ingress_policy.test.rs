@@ -198,7 +198,6 @@ fn model_denies_internal_and_management_routes() {
     for path in [
         "agent/stats",
         "agent/worker/ready",
-        "hook/list",
         "telegram/status",
         "home/get_homedir",
         "sandbox/grants",

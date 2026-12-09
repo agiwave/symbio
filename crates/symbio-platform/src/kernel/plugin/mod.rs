@@ -162,7 +162,7 @@ impl PluginMeta {
 /// 字符串 `"action"`」那种形态。
 pub const PLUGIN_ACTION_KEY: &str = "action";
 
-/// 路径路由的**通用请求体桶**（非资源协议：`classify/decide` / `hook/fire` …）。
+/// 路径路由的**通用请求体桶**（非资源协议：`classify/decide` …）。
 ///
 /// 「地址 + 动作」信封用动作桶（见 [`ActionRequest::ACTION_KEY`]）；而这些按 `path`
 /// 分派的既有路由没有动作标识，HTTP body 只能落一个与路径无关的桶——route 实现仍用

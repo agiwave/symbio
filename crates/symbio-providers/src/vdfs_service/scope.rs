@@ -14,7 +14,7 @@
 //!
 //! ## 受控的物理根
 //!
-//! [`ScopeDirVdfs::physical_root`] 仅供宿主 / 执行层（`shell` / `hook` 的 cwd）
+//! [`ScopeDirVdfs::physical_root`] 仅供宿主 / 执行层（`shell` 的 cwd）
 //! 使用，**不对扩展插件暴露**——插件拿到的是 `Arc<dyn Plugin>`，没有这个方法。
 //! 这样「进程执行环境」能拿到真实目录，而「插件存数据」只走抽象接口。
 

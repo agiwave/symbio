@@ -540,7 +540,7 @@ test('提取正确性：`*.test.rs` 里的假 route 不参与分支提取', () =
     // 不过滤掉它，agent 会被误判成「恒 NotFound、零路由分支」。
     'crates/symbio-plugin-loop/src/chat_loop/state.test.rs': `impl Plugin for FakePlugin {
     async fn route(self: Arc<Self>, path: String, ctx: Arc<dyn PluginInvokeRequest>) -> PluginInvokeResponse<PluginPayload> {
-        if path != "hook/fire" {
+        if path != "fake/route" {
             return Err(PluginError::NotFound(path));
         }
         Ok(PluginPayload::new(&1))

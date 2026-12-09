@@ -121,7 +121,7 @@ pub(crate) const EVENTS: &[EventDecl] = &[
     // ── 对话面词汇（自 `loop` 的临时词汇表移交）──
     //
     // 写方全在本插件（`runtime` / `close_turn` / `opening` / `progress`），读方是各
-    // 消费插件（classify / compact / compose / cost / hook / model / tool …）的折叠与
+    // 消费插件（classify / compact / compose / cost / model / tool …）的折叠与
     // 投影；名字经本插件 `PLUGIN.yml` 的 `shared_events` 投影成生成常量。
     EventDecl::new("chat.assistant.fallback", (Entity::Scope, Verb::Closed)),
     // 终答：`FinalizesScope` 是「这一轮已经答完」的唯一判据（`is_turn_final`）。

@@ -367,7 +367,7 @@ fn management_actions() -> Vec<DetailAction> {
 pub struct PluginManagerPlugin {
     /// 所在容器。
     ///
-    /// 装配期经 `ctx.parent()` 取一次——子插件回到容器是既有通道（`hook` / `local`
+    /// 装配期经 `ctx.parent()` 取一次——子插件回到容器是既有通道（`local`
     /// 取父引用同款）；注册表动词经容器的 route + vdfs 动作分发转发。取不到时
     /// （未装配 / 单测）为 `None`，注册表类操作如实报错，条目合成与分区仍照常可用。
     parent: Option<Arc<dyn Plugin>>,
