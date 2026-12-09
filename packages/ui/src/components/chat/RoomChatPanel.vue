@@ -655,7 +655,7 @@ async function confirmLeave(): Promise<void> {
   if (!member || memberBusy.value) return
   memberBusy.value = member.principal.principal_adr
   try {
-    await leaveRoom(roomPath.value, member.principal.principal_adr)
+    await leaveRoom(member.adr)
     pendingLeave.value = null
     await load()
   } catch (error) {

@@ -306,7 +306,9 @@ export const SDK_BASELINE = 112
 // 类型集合与消费方未变，只是把已有动作各自归位。
 // 58 → 59（chat.join 跨插件邀请）：agent 的 chat_members 与 chat owner 共用加入动作，
 // 请求只含 principal_adr；按 DE-061 §2 一动作一契约，不把该形状留在调用方私有模块。
-export const CONTRACT_BASELINE = 59
+// 59 → 58（成员关系回归标准动作）：加入 = 向 `<房间>/members` 写主体地址，退出 = 删除
+// 成员地址，`chat_join` 契约模块随专用动作一并退役；调用方改发 `vdfs_write` / `vdfs_delete`。
+export const CONTRACT_BASELINE = 58
 
 /**
  * 语法导出基线：**只许不涨**（）。

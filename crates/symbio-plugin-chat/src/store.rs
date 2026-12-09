@@ -267,11 +267,10 @@ impl Store {
                 .members
                 .into_iter()
                 .map(|mut member| {
-                    member.work_ref = format!(
-                        "{}/participant_data/{}/work.stream",
-                        room_adr(id),
-                        member_key(&member.principal.principal_adr)
-                    );
+                    let key = member_key(&member.principal.principal_adr);
+                    member.adr = format!("{}/members/{key}", room_adr(id));
+                    member.work_ref =
+                        format!("{}/participant_data/{key}/work.stream", room_adr(id));
                     member
                 })
                 .collect(),

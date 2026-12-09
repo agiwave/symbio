@@ -29,6 +29,13 @@ export interface ChatParticipant {
 }
 
 export interface ChatMember {
+  /**
+   * 成员资源地址（`<房间>/members/<键>`）。
+   *
+   * 成员是房间的集合项：退出 = 删除这个地址。地址由后端投影，前端不自己拼——
+   * 主体地址里有 `/`，拼出来的路径段不成立。
+   */
+  adr: string
   principal: ChatPrincipal
   source_plugin: string
   description?: string
@@ -174,6 +181,7 @@ function member(value: unknown): ChatMember {
   const raw = record(value, 'member')
   return {
     principal: principal(raw.principal),
+    adr: requiredAdr(raw.adr, 'member.adr'),
     source_plugin: text(raw.source_plugin, 'member.source_plugin'),
     description: optionalText(raw.description, 'member.description'),
     detail_ref: optionalText(raw.detail_ref, 'member.detail_ref'),

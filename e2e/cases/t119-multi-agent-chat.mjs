@@ -217,10 +217,12 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     );
     assert(secondRound.length > firstRoundMessages.length, '第二轮应追加新的工作消息文件');
 
-    const removed = await cli.actionInvoke(
-      roomPath,
-      'chat.leave',
-      { principal_adr: meAdr });
+    // 退出 = 删除成员资源地址（成员地址由快照给出，调用方不自己拼）。
+    const meMember = snapshot.members.find(
+      (member) => member.principal.principal_adr === meAdr,
+    );
+    assert(meMember?.adr, '成员快照应给出成员资源地址');
+    const removed = await cli.actionInvoke(meMember.adr, 'vdfs.delete', { recursive: false });
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
     await cli.actionInvoke(roomPath, 'vdfs.delete', { recursive: true });
     assert((await cli.actionInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');

@@ -112,22 +112,28 @@ async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Val
         )
         .await
         .unwrap(),
-        actions::JOIN | "join" => vdfs(
+        // 加入 = 向成员集合写入主体地址；退出 = 删除成员地址（都是标准 VDFS 动作）。
+        "join" => vdfs(
             plugin,
             &vctx(),
-            path,
-            serde_json::from_value::<actions::JoinRequest>(payload).unwrap(),
+            &format!("{path}/members"),
+            vdfs_write::Request {
+                content: VdfsContent::text(payload.to_string()),
+            },
         )
         .await
         .unwrap(),
-        actions::LEAVE | "leave" => vdfs(
-            plugin,
-            &vctx(),
-            path,
-            serde_json::from_value::<actions::LeaveRequest>(payload).unwrap(),
-        )
-        .await
-        .unwrap(),
+        "leave" => {
+            let principal_adr = payload["principal_adr"].as_str().unwrap();
+            vdfs(
+                plugin,
+                &vctx(),
+                &format!("{path}/members/{}", member_key(principal_adr)),
+                vdfs_delete::Request { recursive: false },
+            )
+            .await
+            .unwrap()
+        }
         other => panic!("未知测试动作：{other}"),
     };
     payload_as::<Value>(result).unwrap_or(Value::Null)
@@ -621,6 +627,105 @@ async fn join_starts_at_the_current_seq_and_rejoin_rebuilds_the_boundary() {
         plugin.store.read_watermark(id, AGENT_GUEST).await.unwrap(),
         4
     );
+}
+
+#[tokio::test]
+async fn members_are_resources_added_by_collection_write_and_removed_by_address() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![
+            participant(PERSON_LOCAL, true, true),
+            participant(AGENT_GUEST, false, false),
+        ],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
+    )
+    .await;
+
+    // 加入 = 向成员集合写入主体地址；回执给出成员资源地址（调用方不自己拼）。
+    let added = payload_as::<vdfs_write::Response>(
+        vdfs(
+            &plugin,
+            &vctx(),
+            "room/members",
+            vdfs_write::Request {
+                content: VdfsContent::text(json!({ "principal_adr": AGENT_GUEST }).to_string()),
+            },
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let member_adr = added.adr.expect("加入应给出成员地址");
+    assert!(added.created);
+    let key = member_key(AGENT_GUEST);
+    assert!(member_adr.ends_with(&format!("/members/{key}")));
+
+    // 成员是资源：按地址读到的就是成员本身。
+    let content = payload_as::<VdfsContent>(
+        vdfs(
+            &plugin,
+            &vctx(),
+            &format!("room/members/{key}"),
+            vdfs_read::ACTION_KEY,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let member: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    assert_eq!(member["principal"]["principal_adr"], AGENT_GUEST);
+    assert_eq!(member["adr"], member_adr);
+
+    // 重复加入不重复落成员。
+    let again = payload_as::<vdfs_write::Response>(
+        vdfs(
+            &plugin,
+            &vctx(),
+            "room/members",
+            vdfs_write::Request {
+                content: VdfsContent::text(json!({ "principal_adr": AGENT_GUEST }).to_string()),
+            },
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(!again.created);
+
+    // 退出 = 删除成员地址。
+    vdfs(
+        &plugin,
+        &vctx(),
+        &format!("room/members/{key}"),
+        vdfs_delete::Request { recursive: false },
+    )
+    .await
+    .unwrap();
+    let file = plugin.store.load_room("room").await.unwrap();
+    assert!(!file
+        .members
+        .iter()
+        .any(|member| member.principal.principal_adr == AGENT_GUEST));
+
+    // 不可移除的成员（房间创建者）删除被拒。
+    let error = vdfs(
+        &plugin,
+        &vctx(),
+        &format!("room/members/{}", member_key(PERSON_LOCAL)),
+        vdfs_delete::Request { recursive: false },
+    )
+    .await
+    .expect_err("固定成员不可移除")
+    .to_string();
+    assert!(error.contains("不可移除"), "{error}");
 }
 
 #[tokio::test]
@@ -1351,7 +1456,7 @@ async fn room_address_write_updates_title_and_members() {
         0
     );
 
-    // 与 chat.join 相同：写面新增成员从当前末条开始，不回放加入前的广播；
+    // 与成员集合写入相同：写面新增成员从当前末条开始，不回放加入前的广播；
     // 重复保存成员关系不能把已推进的水位拉回末条。
     action(&plugin, "room", "send", json!({ "text": "加入后的消息" })).await;
     plugin

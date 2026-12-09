@@ -1,7 +1,7 @@
 //! `chat_members`：群聊成员发现、邀请与受控创建。
 //!
 //! 这是 agent 在群聊轮次里扩编的唯一入口。候选来自房间工作区已经发现的参与方，
-//! 邀请走既有 `chat.join`；新会话走本插件的具名创建路径，ID 由宿主生成，
+//! 邀请是向房间成员集合的一次标准写入；新会话走本插件的具名创建路径，ID 由宿主生成，
 //! 不接受路径、主体、模型或权限字段。
 
 use super::round::CHAT_ROOM_ADR;
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 use symbio_plugin_api::{
-    missing_caller, payload_as, port_result, CapabilityCategory, CapabilityMeta,
+    action_call, missing_caller, payload_as, port_result, CapabilityCategory, CapabilityMeta,
     CapabilityRiskLevel, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext,
     PortExecutor, PortInput, PortOutcome, VdfsCaller, VdfsContent, VDFS_CALLER, WORKDIR,
 };
@@ -390,14 +390,15 @@ async fn invite(
     room_adr: &str,
     principal_adr: &str,
 ) -> Result<(), PluginError> {
-    super::chat_protocol::call(
+    // 成员是房间的集合项：邀请 = 向成员集合写入主体地址（标准 VDFS 写）。
+    let body = serde_json::to_string(&json!({ "principal_adr": principal_adr }))
+        .map_err(|error| PluginError::InternalError(error.to_string()))?;
+    action_call(
         router,
-        room_adr,
-        symbio_plugin_api::chat_join::ACTION_KEY,
-        serde_json::to_value(symbio_plugin_api::chat_join::Request {
-            principal_adr: principal_adr.to_string(),
-        })
-        .map_err(|error| PluginError::InternalError(error.to_string()))?,
+        &format!("{room_adr}/members"),
+        symbio_plugin_api::vdfs_write::Request {
+            content: VdfsContent::text(body),
+        },
         ctx,
     )
     .await?;

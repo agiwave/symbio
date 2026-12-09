@@ -41,6 +41,12 @@ pub struct Member {
     pub description: String,
     #[serde(default)]
     pub detail_ref: String,
+    /// 成员资源地址（`<房间>/members/<键>`）；只在快照投影里填充，不落 `room.json`。
+    ///
+    /// 成员是房间里的**集合项**：加入 = 向成员集合写入，退出 = 删除这个地址。
+    /// 地址由 owner 投影，调用方只原样持有——主体地址里有 `/`，不能直接当路径段。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub adr: String,
     /// 该成员在本房间的工作流地址；只在快照投影里填充，不落 `room.json`。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub work_ref: String,
@@ -59,6 +65,7 @@ impl From<ParticipantDescriptor> for Member {
             source_plugin: value.source_plugin,
             description: value.description,
             detail_ref: value.detail_ref,
+            adr: String::new(),
             work_ref: String::new(),
             auto_join: value.membership.auto_join,
             required: value.membership.required,

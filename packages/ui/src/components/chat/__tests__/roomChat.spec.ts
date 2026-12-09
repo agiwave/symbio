@@ -27,6 +27,7 @@ const wire = {
   self_principal_adr: PERSON_LOCAL,
   members: [{
     ...participant,
+    adr: '@vfs/chat/r1/members/guest',
     auto_join: false,
     required: false,
     removable: true,

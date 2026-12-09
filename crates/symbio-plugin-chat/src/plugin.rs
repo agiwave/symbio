@@ -558,64 +558,58 @@ impl ChatPlugin {
                     id: message.id,
                 }))
             }
-            actions::JOIN | actions::LEAVE => {
-                let room_id = room_of(path);
-                if !safe_segment(room_id) {
-                    return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
-                }
-                let principal_adr = match key {
-                    actions::JOIN => ctx.payload::<actions::JoinRequest>()?.principal_adr,
-                    _ => ctx.payload::<actions::LeaveRequest>()?.principal_adr,
-                };
-                self.set_member(ctx, room_id, &principal_adr, key == actions::JOIN)
-                    .await?;
-                respond_empty()
-            }
             other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
         }
     }
 
-    /// 加入 / 退出房间（`chat.join` / `chat.leave`）。
+    /// 加入 / 退出房间：成员集合的写入与删除都落在这里。
+    ///
+    /// 返回成员关系是否真的变了（重复加入、删除不存在的成员都是 `false`）。
     async fn set_member(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
         principal_adr: &str,
         join: bool,
-    ) -> VdfsResult<()> {
+    ) -> VdfsResult<bool> {
         require_principal_adr(principal_adr)?;
-        // handle_actions 已在 chat.join / message.post 共用的房间锁内调用本方法，
+        // handle_actions 已在成员写 / 消息发送共用的房间锁内调用本方法，
         // 因此成员关系、初始水位和消息序号相对彼此原子推进。
         let mut file = self
             .store
             .load_room(room_id)
             .await
             .map_err(VdfsError::not_found)?;
-        let participants = self.discover(ctx).await?;
-        let participant = participants
-            .into_iter()
-            .find(|participant| participant.principal.principal_adr == principal_adr)
-            .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
         if join {
-            if !file
+            if file
                 .members
                 .iter()
                 .any(|member| member.principal.principal_adr == principal_adr)
             {
-                // 入群前的历史不是给新成员的任务：首次加入（以及退出后重新加入）
-                // 从当前末条开始投递。join 与 send 共用房间锁，因此这里读到的
-                // last_seq 与水位写入之间不会插进另一条消息。重复加入不重置。
-                self.store
-                    .write_watermark(room_id, principal_adr, file.room.last_seq)
-                    .await
-                    .map_err(VdfsError::internal)?;
-                file.members.push(Member::from(participant));
+                return Ok(false);
             }
-        } else if let Some(member) = file
-            .members
-            .iter()
-            .find(|member| member.principal.principal_adr == principal_adr)
-        {
+            let participant = self
+                .discover(ctx)
+                .await?
+                .into_iter()
+                .find(|participant| participant.principal.principal_adr == principal_adr)
+                .ok_or_else(|| VdfsError::not_found("参与方不存在"))?;
+            // 入群前的历史不是给新成员的任务：首次加入（以及退出后重新加入）
+            // 从当前末条开始投递。加入与发送共用房间锁，因此这里读到的
+            // last_seq 与水位写入之间不会插进另一条消息。
+            self.store
+                .write_watermark(room_id, principal_adr, file.room.last_seq)
+                .await
+                .map_err(VdfsError::internal)?;
+            file.members.push(Member::from(participant));
+        } else {
+            let Some(member) = file
+                .members
+                .iter()
+                .find(|member| member.principal.principal_adr == principal_adr)
+            else {
+                return Ok(false);
+            };
             if !member.removable {
                 return Err(forbidden("该成员不可移除"));
             }
@@ -627,7 +621,21 @@ impl ChatPlugin {
             .await
             .map_err(VdfsError::internal)?;
         vdfs_notify_change(PLUGIN_ID, room_id);
-        Ok(())
+        Ok(true)
+    }
+
+    /// 成员地址末段 → 主体地址（成员键由 owner 生成，调用方只持有地址）。
+    async fn member_principal(&self, room_id: &str, key: &str) -> VdfsResult<String> {
+        let file = self
+            .store
+            .load_room(room_id)
+            .await
+            .map_err(VdfsError::not_found)?;
+        file.members
+            .into_iter()
+            .find(|member| member_key(&member.principal.principal_adr) == key)
+            .map(|member| member.principal.principal_adr)
+            .ok_or_else(|| VdfsError::not_found("成员不存在"))
     }
 
     async fn list(
@@ -660,7 +668,12 @@ impl ChatPlugin {
                     VdfsNode::dir("messages", "消息", VdfsAccess::LIST_TRAVERSE)
                         .with_icon(ICON_MESSAGES),
                 ),
-                VdfsItem::new(VdfsNode::dir("members", "成员", VdfsAccess::LIST)),
+                // 成员是**可写集合**：向集合写入主体地址即加入，按成员地址删除即退出。
+                VdfsItem::new(VdfsNode::dir(
+                    "members",
+                    "成员",
+                    VdfsAccess::dir(true, false),
+                )),
                 VdfsItem::new(VdfsNode::dir(
                     "participant_data",
                     "参与方扩展数据",
@@ -752,7 +765,24 @@ impl ChatPlugin {
             }
             ["messages"] => Ok(VdfsNode::dir("messages", "消息", VdfsAccess::LIST_TRAVERSE)
                 .with_icon(ICON_MESSAGES)),
-            ["members"] => Ok(VdfsNode::dir("members", "成员", VdfsAccess::LIST)),
+            ["members"] => Ok(VdfsNode::dir(
+                "members",
+                "成员",
+                VdfsAccess::dir(true, false),
+            )),
+            ["members", key] => {
+                let file = self
+                    .store
+                    .load_room(room_id)
+                    .await
+                    .map_err(VdfsError::not_found)?;
+                let member = file
+                    .members
+                    .into_iter()
+                    .find(|member| member_key(&member.principal.principal_adr) == *key)
+                    .ok_or_else(|| VdfsError::not_found("成员不存在"))?;
+                Ok(member_node(&member, room_id))
+            }
             ["participant_data", rest @ ..] => {
                 stat_file(
                     &self.store.root().join(room_id).join("participant_data"),
@@ -858,6 +888,25 @@ impl ChatPlugin {
                 )
                 .with_mime("application/json"))
             }
+            // 成员是资源：按成员地址读到的就是成员本身（与 `members` 清单同一份投影）。
+            ["members", key] => {
+                let file = self
+                    .store
+                    .load_room(room_id)
+                    .await
+                    .map_err(VdfsError::not_found)?;
+                let mut member = file
+                    .members
+                    .into_iter()
+                    .find(|member| member_key(&member.principal.principal_adr) == *key)
+                    .ok_or_else(|| VdfsError::not_found("成员不存在"))?;
+                member.adr = format!("{}/members/{key}", room_adr(room_id));
+                Ok(VdfsContent::text(
+                    serde_json::to_string_pretty(&member)
+                        .map_err(|e| VdfsError::internal(e.to_string()))?,
+                )
+                .with_mime("application/json"))
+            }
             ["participant_data", rest @ ..] => {
                 read_file(
                     &self.store.root().join(room_id).join("participant_data"),
@@ -923,6 +972,23 @@ impl ChatPlugin {
                         .map_err(|e| VdfsError::invalid(format!("群聊快照格式错误：{e}")))?;
                 self.update_room(ctx, room_id, request).await
             }
+            // 成员是集合项：向集合写入主体地址即加入，回执给出成员资源地址。
+            ["members"] => {
+                let request: actions::MemberRequest =
+                    serde_json::from_slice(content.text.as_deref().unwrap_or_default().as_bytes())
+                        .map_err(|e| VdfsError::invalid(format!("成员参数错误：{e}")))?;
+                let principal_adr = request.principal_adr.trim().to_string();
+                let created = self.set_member(ctx, room_id, &principal_adr, true).await?;
+                Ok(vdfs_write::Response {
+                    adr: Some(format!(
+                        "{}/members/{}",
+                        room_adr(room_id),
+                        member_key(&principal_adr)
+                    )),
+                    name: None,
+                    created,
+                })
+            }
             ["participant_data", rest @ ..] => {
                 let created = write_file(
                     &self.store.root().join(room_id).join("participant_data"),
@@ -937,7 +1003,9 @@ impl ChatPlugin {
                     created,
                 })
             }
-            _ => Err(forbidden("消息与成员由群聊动作维护")),
+            _ => Err(forbidden(
+                "房间内只有成员集合可写：消息由 message.post 追加",
+            )),
         }
     }
 
@@ -969,6 +1037,18 @@ impl ChatPlugin {
             }
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 let req: vdfs_delete::Request = ctx.payload().unwrap_or_default();
+                let mut segments = path.split('/');
+                let room_id = segments.next().unwrap_or_default();
+                let rest: Vec<&str> = segments.collect();
+                if let ["members", key] = rest.as_slice() {
+                    // 成员是集合项：按成员地址删除即退出房间（成员是叶子，不读递归位）。
+                    let lock = self.room_lock(room_id).await;
+                    let _guard = lock.lock().await;
+                    self.ensure_room_live(room_id).await?;
+                    let principal_adr = self.member_principal(room_id, key).await?;
+                    self.set_member(ctx, room_id, &principal_adr, false).await?;
+                    return respond_empty();
+                }
                 if !req.recursive {
                     return Err(VdfsError::invalid("删除群聊必须递归删除").into());
                 }
@@ -1009,11 +1089,7 @@ impl ChatPlugin {
                 respond_empty()
             }
             Some(
-                key @ (actions::WATERMARK_READ
-                | actions::WATERMARK_WRITE
-                | actions::MESSAGE_POST
-                | actions::JOIN
-                | actions::LEAVE),
+                key @ (actions::WATERMARK_READ | actions::WATERMARK_WRITE | actions::MESSAGE_POST),
             ) => {
                 let lock = self.room_lock(room_of(path)).await;
                 let _guard = lock.lock().await;

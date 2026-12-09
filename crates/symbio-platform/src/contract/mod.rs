@@ -12,7 +12,6 @@
 //! 直接依赖。门面白名单只许收窄，每条出口必须有真实消费方。
 pub mod action;
 pub mod chat;
-pub mod chat_join;
 pub mod chat_notify;
 pub mod chat_watermark_read;
 pub mod chat_watermark_write;

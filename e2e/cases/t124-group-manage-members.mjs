@@ -187,7 +187,10 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
     assert(!String(testerInput).includes(SETUP), '新成员不得回放加入前的组建需求');
 
     const before = await action(room, 'chat.watermark.read', { principal_adr: DEVELOPER });
-    await action(room, 'chat.join', { principal_adr: DEVELOPER });
+    // 重复邀请 = 再向成员集合写一次同一主体：水位不得被拉低或重置。
+    await action(`${room}/members`, 'vdfs.write', {
+      content: { text: JSON.stringify({ principal_adr: DEVELOPER }) },
+    });
     const after = await action(room, 'chat.watermark.read', { principal_adr: DEVELOPER });
     assert(after.last_seq >= before.last_seq, '重复邀请不得拉低或重置水位');
   } catch (error) {

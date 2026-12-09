@@ -56,6 +56,7 @@ const workspace = {
   self_principal_adr: PERSON_LOCAL,
   members: [
     {
+      adr: '@vfs/chat/r1/members/me',
       principal: author,
       source_plugin: 'profile',
       description: '我',
@@ -65,6 +66,7 @@ const workspace = {
       removable: false,
     },
     {
+      adr: '@vfs/chat/r1/members/assistant',
       principal: other,
       source_plugin: 'agent',
       description: '默认协同智能体',
@@ -430,7 +432,7 @@ describe('RoomChatPanel 成员', () => {
     expect(confirm.text()).toBe('退出')
     await confirm.trigger('click')
     await flushPromises()
-    expect(hoisted.leaveRoom).toHaveBeenCalledWith('@vfs/chat/r1', AGENT_ASSISTANT)
+    expect(hoisted.leaveRoom).toHaveBeenCalledWith('@vfs/chat/r1/members/assistant')
   })
 })
 
