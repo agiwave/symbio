@@ -66,7 +66,7 @@ const ev = (seq, kind, eventId, payload = {}, producedBy = undefined) => ({
 
 const AID = 'ring-test'
 
-/** 一轮最小合规往返：输入格 → 配置 → 三格 → 收束格（J1…J7 全绿的形状）。 */
+/** 一轮最小合规往返：输入格 → 配置 → 三格 → 收束格（J1…J9 全绿的形状）。 */
 const base = () => [
   ev(0, 'user.message', 'u1', { id: 'u1', text: '第一轮' }),
   ev(1, 'agent.config', 'agent-config:u1', { classify_enabled: true, compose_enabled: true }),
@@ -83,12 +83,6 @@ function round(facts, seq, port, id, { attempt = 1, request = {}, terminal = 're
   facts.push(ev(seq + 1, 'request', ring(port, id, attempt, 'request'), request))
   facts.push(ev(seq + 2, terminal, ring(port, id, attempt, terminal), { port }))
   return seq + 3
-}
-
-/** 一条判决事实（模型产出的理由码：from_context / clarify / refuse / needs_work / unclassified）。 */
-function verdict(facts, seq, root, kind, reason) {
-  facts.push(ev(seq, kind, `${kind}:${root}`, { id: root, reason }))
-  return seq + 1
 }
 
 /**
@@ -320,26 +314,8 @@ test('可重试失败：retry 落在**下一笔的键**上，被重试掉的一�
 })
 
 // ── J7 双向 ────────────────────────────────────────────────────────────────
-test('J7 分类路径：两组三格只有一次判决观察 ⇒ 红（记了账没人发起）', () => {
-  const facts = base()
-  let seq = 6
-  seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
-  seq = round(facts, seq, 'model.assist', 'classify.decide:u2') // 第二笔无判决的往返
-  verdict(facts, seq, 'u1', 'classify.escalate', 'needs_work')
-  const r = accept({ live: lines(...facts) })
-  assert.equal(r.status, 1, out(r))
-  assert.match(out(r), /J7 classify\/decide: 入账三格 2 组 > 观测 1 次/)
-})
-
-test('J7 分类路径的正向：一笔判决 + 一笔往返 ⇒ 通过', () => {
-  const facts = base()
-  let seq = 6
-  seq = round(facts, seq, 'model.assist', 'classify.decide:u1')
-  verdict(facts, seq, 'u1', 'classify.escalate', 'needs_work')
-  const r = accept({ live: lines(...facts) })
-  assert.equal(r.status, 0, out(r))
-  assert.match(out(r), /全项通过/)
-})
+// J7 的 `classify/decide` 路径随分类/措辞产线移除（`MODEL_PATHS` 空表）——
+// 判据保留，新产线入环时按 `MODEL_PATHS` 的形状补路径与用例。
 
 // ── J9 压缩产物 ⇔ 摘要往返 ─────────────────────────────────────────────────
 

@@ -416,37 +416,18 @@ export class MockHttp {
 // ---------- 临时 homedir 夹具 ----------
 
 /**
- * 「对话面整体关闭」的 agent 配置片段。
+ * 「对话面整体关闭」的 agent 配置片段——**空片段**。
  *
  * ## 为什么需要它
  *
- * 对话面（`classify` 判决 + `compose` 措辞）**出厂默认开启**——这是产品行为：问候 / 致谢
- * 这类输入不该付任何 LLM 往返，而"这一轮该不该干活"也不该由 worker 每轮自己猜。
- * 但它会改变**每一轮**的请求数（多一次静默分类）与落库节点（多一条根级对话面文本）。
+ * 对话面（`classify` 判决 + `compose` 措辞 + `progress` 汇报）已整体移除：
+ * 判决与措辞不再产任何 LLM 往返，也没有根级对话面文本落库。因此这个片段
+ * 不再需要关任何开关——它保留是因为用例仍以 `dialogFaceOff()` 表达「本用例
+ * 与对话面无关」这个**意图**，注入点不随开关的归属变化而改。
  *
- * 因此主题**不是**对话面的用例必须把它钉死：那些用例验的是流式 / 压缩 / MCP / 装配 /
- * 补充整合等**正交**机制，它们的断言多按"精确请求数"与"精确节点形态"写。不钉的话，
- * 一次对话面调优就会让一批无关用例变红——而那种红没有任何诊断价值。
+ * ## 用法
  *
- * ## 为什么三个键都要给
- *
- * `compose_enabled = false` 已经足够：没有措辞就产不出任何对话面文本——判决判出来的
- * 两个变体与中途汇报都要经它。另外两个键是**冗余但有意**：它们让"本用例与对话面
- * 无关"这句话在夹具里**自明**，而不是依赖"当前恰好是谁在把门"。判决那一侧
- * （`classify_enabled`）与汇报那一侧（`progress_enabled`）各自也是一道闸，其中任一道
- * 被绕过、被重排，或阈值默认值被调小，本片段都不必重审。
- *
- * ## 对话面自己的用例怎么写
- *
- * `t21-classify` / `t22-compose` / `t23-progress-report` **显式**写出各自相关键的取值
- * （含 `true`）——它们验的正是这个功能，不能依赖默认值（默认值翻转不该悄悄改变
- * 它们验的是什么）。
- */
-/**
- * 三个开关的**关闭值**，按 owner 插件分组（配置真源在能力包自己的
- * `PLUGIN.yml`，会话不再代管 `classify_enabled` / `compose_enabled`）。
- *
- * 用法：`pluginConfigs: { ...dialogFaceOff() }`；要在某个插件上再加键，传第二层：
+ * `pluginConfigs: { ...dialogFaceOff() }`；要在某个插件上再加键，传第二层：
  * `dialogFaceOff({ agent: { context_messages: 0 } })`。
  */
 export const DIALOG_FACE_OFF = Object.freeze({});
@@ -454,8 +435,8 @@ export const DIALOG_FACE_OFF = Object.freeze({});
 /**
  * 把 `DIALOG_FACE_OFF` 展开成 `pluginConfigs` 片段（按插件深合并 `extra`）。
  *
- * 加这一层而不是让用例自己拼三个 `PLUGIN.yml`：开关归属变了（从 agent 挪到
- * 能力包），用例该改的是**注入点**，不是「对话面关掉」这个意图。
+ * 加这一层而不是让用例自己拼 `PLUGIN.yml`：用例该改的是**注入点**，不是「对话面关掉」
+ * 这个意图。
  */
 export function dialogFaceOff(extra = {}) {
   const plugins = new Set([...Object.keys(DIALOG_FACE_OFF), ...Object.keys(extra)]);

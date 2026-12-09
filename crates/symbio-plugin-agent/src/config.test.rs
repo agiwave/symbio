@@ -9,8 +9,7 @@
 //!
 //! `conation_enabled` /
 //! `skill_compile_enabled` / `task_cap` 的出厂值 迁到各自能力插件，
-//! 由那里的 `config.test.rs` 钉住（`classify` / `compose` / `conation` / `skill` /
-//! `task` 各一条）。本文件只钉**仍归会话基底**的那几格：
+//! 由那里的 `config.test.rs` 钉住（`conation` / `skill` / `task` 各一条）。本文件只钉**仍归会话基底**的那几格：
 //! 建树策略——它们的实现体还在本插件里，翻默认值仍会改变用户可见行为。
 //! 记忆闸门已 归 `memory` 插件，由那里的 `config.test.rs` 钉住。
 

@@ -547,7 +547,7 @@ async fn entry_carries_only_normalized_self_declared_icon_svg() {
         icon: Some(r#"<path onclick="alert(1)"/>"#.to_string()),
         ..entry("unsafe", "unsafe_factory", false, true)
     };
-    let without_icon = entry("hook", "hook_factory", false, true);
+    let without_icon = entry("plain", "plain_factory", false, true);
     let fake = Arc::new(FakeRegistry::new(vec![
         with_icon,
         unsafe_icon,
@@ -563,7 +563,7 @@ async fn entry_carries_only_normalized_self_declared_icon_svg() {
     );
     let unsafe_node = stat(&p, &vctx(), "unsafe").await;
     assert!(!unsafe_node.attributes.contains_key("plugin_icon"));
-    let plain = stat(&p, &vctx(), "hook").await;
+    let plain = stat(&p, &vctx(), "plain").await;
     assert!(
         plain.attributes.get("plugin_icon").is_none(),
         "未声明图标的插件不带该属性，前端走类别兜底"

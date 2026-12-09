@@ -15,8 +15,7 @@
 //! `PORT_TOOL` / `SEG_INBOX` 是**多义拼写**：`"tool"` 同时是消息角色、`"inbox"`
 //! 同时是消息种类。字面量扫描会把不同概念判成重复，因此它们只由「同名 const 在
 //! 两个 crate」那一半守；消费方仍应 import，不要写字面量。
-/// 一次性问答端口：`model` 声明，`classify` / `compact` / `compose` / `notes` /
-/// `agent` 调用。
+/// 一次性问答端口：`model` 声明，`compact` / `notes` / `agent` 调用。
 pub const PORT_MODEL_ASSIST: &str = "model.assist";
 /// 工具端口：`tool` 声明，`model` 在债表里等它。
 pub const PORT_TOOL: &str = "tool";

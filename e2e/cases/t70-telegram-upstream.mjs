@@ -1,17 +1,18 @@
 import './_selfrun.mjs';
-// T70 telegram 上游路由判据：`send` / `get_updates` / `start_listener` 经 `api_base` 打本地靶子。
+// T70 telegram 路由判据：三条上游路由（`send` / `get_updates` / `start_listener`）经
+// `api_base` 打本地靶子；三条本地路由（`status` / `set_chat_id` / `stop_listener`）
+// 一并钉住（含重启后游标与绑定从 `PLUGIN.yml` 恢复）。
 //
 // ## 这一条补的是哪一格
 //
-// RE-005「通道与自动化面」行的 `telegram` 格：t69 已入三条**纯本地**路由
-// （`status` / `set_chat_id` / `stop_listener`），另三条都打 `api_url()`，而它曾把
+// RE-005「通道与自动化面」行的 `telegram` 格：三条上游路由都打 `api_url()`，而它曾把
 // `https://api.telegram.org/bot<token>` **写死** ⇒ 无靶子可打。
 // 给 `TelegramConfig` 加了 `api_base`（缺省即官方端点，对现有部署零行为变化），
-// 本用例把它指向 `MockHttp`，三条上游路由各钉一条判据。
+// 本用例把它指向 `MockHttp`，三条上游路由各钉一条判据，三条本地路由顺带钉住。
 //
 // ## 判据为什么取「靶子收到什么」+「回包被消化」
 //
-// 三条路由的回包都薄（`sent` 计数 / `updates` 数组 / `success`），只断回包的话
+// 三条上游路由的回包都薄（`sent` 计数 / `updates` 数组 / `success`），只断回包的话
 // 「根本没出网」也照样绿。真正能红的证据两条腿：
 //
 // 1. **靶子留痕**：请求真的发到了 `{api_base}/bot<token>/<op>`（路径含 token、
@@ -47,7 +48,7 @@ const CHAT_ID = 't114-chat';
 const TEXT = 't114 上游正文';
 
 export default defineCase(
-  'T70 telegram 上游路由：send / get_updates / start_listener 经 api_base 打本地靶子',
+  'T70 telegram 路由：上游三条经 api_base 打本地靶子，本地三条一并钉住',
   async () => {
     const mock = await new MockHttp({ marker: 'T114TG', slowMs: 0 }).start();
     const GATEWAY_PORT = nextPort();

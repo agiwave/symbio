@@ -79,7 +79,7 @@ fn pending_events_are_skipped_by_seq_check() {
 fn asserted_with_provenance_passes() {
     let events = stored(vec![pending(
         "v0",
-        "classify.verdict",
+        "verdict.asserted",
         Entity::Verdict,
         Verb::Asserted,
         0,
@@ -90,7 +90,7 @@ fn asserted_with_provenance_passes() {
 
 #[test]
 fn asserted_without_provenance_is_detected() {
-    let no_source = pending("v0", "classify.verdict", Entity::Verdict, Verb::Asserted, 0);
+    let no_source = pending("v0", "verdict.asserted", Entity::Verdict, Verb::Asserted, 0);
     // 显式去掉溯源（pending 默认带 0，这里造一条真正的裸断言）。
     let no_source = Event {
         produced_by: None,
@@ -162,7 +162,7 @@ fn reply_with_provenance_passes() {
 fn at_seq(seq: u64, id: &str, produced_by: Option<u64>) -> Event {
     let mut e = Event::pending(
         id,
-        "classify.verdict",
+        "verdict.asserted",
         Entity::Verdict,
         Verb::Asserted,
         "main",
@@ -249,7 +249,7 @@ fn pending_events_are_skipped_by_dangling_check() {
     // 未入库事件还没有 seq，溯源边尚无意义（与 `seq_monotonic` 同口径）。
     let pending_only = vec![Event::pending(
         "p0",
-        "classify.verdict",
+        "verdict.asserted",
         Entity::Verdict,
         Verb::Asserted,
         "main",
@@ -449,7 +449,7 @@ fn check_all_on_clean_sequence_is_empty() {
         pending("u0", "user.message", Entity::Scope, Verb::Opened, 0),
         // 收束类**必须有**溯源（I2）：指向开轮那条。
         pending("f0", "chat.assistant.final", Entity::Scope, Verb::Closed, 0).with_produced_by(0),
-        pending("v0", "classify.verdict", Entity::Verdict, Verb::Asserted, 0).with_produced_by(0),
+        pending("v0", "verdict.asserted", Entity::Verdict, Verb::Asserted, 0).with_produced_by(0),
     ]);
     assert!(check_all(EVENTS, &events).is_empty(), "合规序列七查全绿");
 }
@@ -482,7 +482,7 @@ fn fault_missing_provenance_is_caught_by_check_all() {
     // 无溯源的断言经 check_all 合跑也必须红。
     let bare = Event {
         produced_by: None,
-        ..pending("v0", "classify.verdict", Entity::Verdict, Verb::Asserted, 0)
+        ..pending("v0", "verdict.asserted", Entity::Verdict, Verb::Asserted, 0)
     };
     let events = stored(vec![bare]);
     assert!(

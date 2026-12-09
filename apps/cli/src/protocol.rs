@@ -50,10 +50,10 @@ pub(crate) fn meta_of(node: &ChatNode) -> Option<&Value> {
     node.meta.as_ref()
 }
 
-/// 节点是不是**对话面汇报节点**（开场白 / 进度播报）——它给用户看，不进模型对话内容。
+/// 节点是不是**对话面汇报节点**（开场白 / 进度播报的存量节点）——它给用户看，不进模型对话内容。
 ///
 /// 判据取 `meta.exclude_from_context` 而不是 `meta.surface`：答话节点同样带
-/// `surface = "reply"`（见 `chat_loop/compose.rs`），两者只有这个标记不同。
+/// `surface = "reply"`，两者只有这个标记不同。
 pub(crate) fn is_progress_surface(meta: Option<&Value>) -> bool {
     meta.and_then(|v| v.get(META_EXCLUDE_FROM_CONTEXT))
         .and_then(Value::as_bool)

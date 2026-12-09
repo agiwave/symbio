@@ -143,7 +143,7 @@ pub fn seq_monotonic(events: &[Event]) -> Vec<Violation> {
 /// C3 / N5（I2）：**声明类**事件必须带溯源。
 ///
 /// 「声明」= 宣称某件事为真或已发生，三类（[DE-016 §2 I2](../../../../../docs/003-design/016-工程落地与验证.md "DE-016-工程落地与验证")）：
-/// - **断言类**（`verb == Asserted`）：`task.verified` / `artifact.added` / `classify.verdict`…
+/// - **断言类**（`verb == Asserted`）：`task.verified` / `artifact.added` / `verdict.asserted`…
 /// - **收束类**（`turn × closed` 的 `chat.assistant.final` / `chat.assistant.fallback`）：
 ///   宣称"已经答复"（[DE-031 §5](../../../../../docs/003-design/031-最小闭环.md "DE-031-最小闭环")）；
 /// - **记忆类**（`entity == memory`）：宣称"学到了什么"（[DE-036](../../../../../docs/003-design/036-长期记忆与语义检索.md "DE-036-长期记忆与语义检索")

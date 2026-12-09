@@ -35,9 +35,9 @@ import './_selfrun.mjs';
 //
 // ## 为什么把对话面钉死（`DIALOG_FACE_OFF`）
 //
-// 对话面（`classify` 判决 / `compose` 措辞）出厂默认开启，会给每一轮多加一次静默
-// 请求。本用例的断言按**精确请求数**（2 次）写，且验的是工具链路——与对话面正交，
-// 故按 `DIALOG_FACE_OFF` 的约定把它钉死。
+// 对话面（判决 / 措辞）机制已移除，`DIALOG_FACE_OFF` 现为空片段——保留调用是为了
+// 「本用例与对话面正交」这个意图在夹具里自明。本用例的断言按**精确请求数**（2 次）
+// 写，且验的是工具链路——与对话面正交，故按约定把它钉死。
 import { join } from 'node:path';
 import {
   agentAdr, modelAdr, E2E_ROOT,

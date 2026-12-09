@@ -109,10 +109,9 @@ export default defineCase(
         // ④ 停用：装配位写盘后，该插件**不再被构造** ⇒ 它提供的工具从清单里消失。
         //    工具名不硬编码（各 OS 的 shell 工具名不同），按「首轮有、次轮没有」的差集判。
         //
-        //    取的是**带工具的那一次请求**，不是 `requests[0]`：对话面出厂开启，而它的
-        //    判决请求（`classify/decide`）是**无工具**的内部请求——它排在 worker 之前。
-        //    本用例的主题是装配（不能预置 `agent/PLUGIN.yml` 去关掉对话面，那会破坏
-        //    「插件树全部由这次运行装配出来」的前提），因此按"有没有 tools"挑。
+        //    取的是**带工具的那一次请求**，不是 `requests[0]`：对话面机制已移除，
+        //    但保留按"有没有 tools"挑的写法——不依赖「第一个请求必是主线」这个假设，
+        //    未来新增无工具的内部请求也不会破坏本用例。
         const workerTools = (reqs) =>
           (reqs.find((r) => (r.body.tools ?? []).length > 0)?.body.tools ?? []).map(
             (t) => t.function?.name,

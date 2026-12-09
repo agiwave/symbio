@@ -114,7 +114,7 @@ fn is_stop(e: &Event) -> bool {
 /// 需要溯源的事件种类（断言类）
 fn needs_provenance(kind: &str) -> bool {
     kind.starts_with("task.verified")
-        || kind.starts_with("classify.")
+        || kind.starts_with("verdict.asserted")
         || kind.starts_with("artifact.")
         || kind.starts_with("commitment.")
         // `task.asserted` 是断言类：谁断言的、基于什么是它成立的前提。
@@ -192,7 +192,7 @@ fn healthy_log() -> Vec<Event> {
     // 那是自指边，`produced_by_coverage` 只查非空所以一直是绿的。
     vec![
         ev(0, "user.message", 1, None, 0, None),
-        ev(1, "classify.verdict", 1, Some(0), 40, None),
+        ev(1, "verdict.asserted", 1, Some(0), 40, None),
         ev(2, "task.created", 1, Some(0), 300, None),
         ev(3, "artifact.added", 1, Some(0), 900, None),
         ev(4, "task.verified", 1, Some(0), 200, None),

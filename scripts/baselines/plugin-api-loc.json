@@ -49,8 +49,8 @@
     }
   ],
   "total": {
-    "lines": 985,
-    "why": "门面总行数跟随实测同步收紧，不留余量（chat 水位两个动作模块退役，转出块少一行）"
+    "lines": 984,
+    "why": "门面总行数跟随实测同步收紧，不留余量（vocab.rs 的 PORT_MODEL_ASSIST 注释随 classify/compose 移除收拢一行）"
   },
   "total_note": "门面总行数跟随实测同步收紧，不留余量。"
 }

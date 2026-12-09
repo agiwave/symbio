@@ -112,7 +112,6 @@ const CONTROL_PREFIXES: &[&str] = &[
     "ui_prefs/",
     "telegram/",
     "model/",
-    "classify/",
     "skill/",
     "heartbeat/",
 ];

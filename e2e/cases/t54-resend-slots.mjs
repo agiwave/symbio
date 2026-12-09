@@ -121,10 +121,9 @@ export default defineCase(
           inbound_token: '',
           inbound_readonly: false,
         },
-        // 断言按**主线装配**的请求轮廓写（末条 user 消息即场景匹配锚）。对话面默认开启，
-        // 每轮多插静默请求（classify / compose）——它们的末条 user 消息**同样**是那句
-        // 「断流重发测试」，会把本用例编好的场景抢走（实测：断流落在对话面的静默请求上，
-        // 主线工具轮根本没发生）。故钉死（理由见 `DIALOG_FACE_OFF`）。
+        // 断言按**主线装配**的请求轮廓写（末条 user 消息即场景匹配锚）。对话面机制
+        // 已移除（判决 / 措辞），`dialogFaceOff()` 现为空片段——保留调用是为了
+        // 「本用例与对话面正交」的意图自明（理由见 `DIALOG_FACE_OFF`）。
         ...dialogFaceOff(),
       },
     });

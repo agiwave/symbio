@@ -18,7 +18,7 @@ use symbio_platform::kernel::event::Event;
 /// `msg_type`，节点落了库却不成形状。两份真源不可能，因为内容由同一个草稿生成。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportDraft {
-    /// 汇报正文（compose 的模板产线，零 LLM 往返）。
+    /// 汇报正文（模板产线，零 LLM 往返）。
     pub text: String,
     /// 说这句话时已完成了几轮工具调用。
     pub tool_rounds: usize,

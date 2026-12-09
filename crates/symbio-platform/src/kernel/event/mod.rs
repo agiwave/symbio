@@ -245,7 +245,7 @@ pub type Timestamp = i64;
 /// ## 为什么落 `turn × asserted`
 /// 它是一条**关于这一轮的断言**（「这一轮欠一次 `port` 调用」），不是状态迁移：
 /// `turn × opened` 是轮次的**开始**（一个 turn 只能有一次），`turn × closed` 是轮次的
-/// **结束**（收束格），`turn × progressed` 是**用户看得见**的动静（`chat.assistant.progress`）。
+/// **结束**（收束格），`turn × progressed` 是**用户看得见**的动静（如 `agent.settled` 的收束进展）。
 /// 协议事实是**机器对机器**的账：不进对话面、不产节点、不进请求包。
 ///
 /// ## 载荷

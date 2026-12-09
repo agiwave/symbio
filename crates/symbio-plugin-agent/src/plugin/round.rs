@@ -134,7 +134,7 @@ use super::actions::project::Request as ProjectRequest;
 
 /// 经 route 问模型插件要一次投影；取不到 ⇒ `Err`，由调用方落「本轮无工具」。
 ///
-/// 跨插件只走 route（与 `compose/wording` 同一形态）：子上下文是同一份 ctx 的
+/// 跨插件只走 route（与措辞产线同一形态）：子上下文是同一份 ctx 的
 /// fork；父句柄取**本插件的挂载父**（`get_parent`，与能力收集同一条路），不依赖
 /// 调用方 ctx 上有没有父指针——驱动重建的 ctx 不保证带它。请求载荷是共享契约
 /// [`ProjectToolsRequest`]（`model.project_tools`），两侧从同一类型拿桶名。

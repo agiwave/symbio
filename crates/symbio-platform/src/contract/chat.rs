@@ -2,8 +2,8 @@
 //!
 //! ## 为什么在契约层
 //!
-//! `AssistRequest` / `AssistReply` 是 `model.assist` 端口的**行载荷**：提问方有四个
-//! （`agent` / `classify` / `compose` / `compact`），执行体在 `model`，读回方在
+//! `AssistRequest` / `AssistReply` 是 `model.assist` 端口的**行载荷**：提问方有
+//! （`agent` / `compact`），执行体在 `model`，读回方在
 //! `agent` 与 `compact`。载荷的键名进线格式，形状必须有唯一 owner——各写一份 `json!`
 //! 而无人钉住字段，改名就等于静默漂移。纯 serde 形状 ∧ 零状态零 IO ∧ 内核不读 ⇒
 //! 规则 B（[DE-023](../../../../docs/003-design/023-内核边界与扩展局部性.md "DE-023-内核边界与扩展局部性")）全过，住契约层。

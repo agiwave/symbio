@@ -4,7 +4,7 @@
 //!
 //! | 方向 | 形状 | 读者 | 住哪 |
 //! |---|---|---|---|
-//! | **请求** | `PromptMessage` / `PromptToolCall` | `classify` 造、`tool` 分发、`model` 消费（三个插件） | 本层 |
+//! | **请求** | `PromptMessage` / `PromptToolCall` | `tool` 分发、`model` 消费（两个插件） | 本层 |
 //! | **产物** | `RoundOutput` / `RoundToolCallInfo` / `ModelFinishReason` / `ModelUsage` / `ModelSpend` | 只有 `model` | `crates/symbio-plugin-model/src/round.rs` |
 //!
 //! 判据是  的**依赖方数量**，不是「够不够底层」。产物那五个类型在

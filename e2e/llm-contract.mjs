@@ -534,69 +534,13 @@ export function assertNoEnvLeak(req, { homedir, workdir, port } = {}, label) {
 // ---------- LC-007 辅助请求形状 ----------
 
 /**
- * 判「这是不是一次静默辅助请求」：**不带工具面**的是辅助请求（分类 / 措辞 /
- * 压缩都经 `round_trip(_, _, &[], …)` 发），带工具面的是主线轮次。
+ * 判「这是不是一次静默辅助请求」：**不带工具面**的是辅助请求（压缩等仍经
+ * `round_trip(_, _, &[], …)` 发），带工具面的是主线轮次。
  *
- * 这不是「无工具 = 辅助」的巧合判断，而是三条辅助路径的共同实现形态
- * （classify `decide.rs` / compose `wording.rs` / 压缩 `pipeline.rs` 全部传空工具），
- * 主线轮次恒带出厂工具面。二者在请求面上可判别，才有本文件的辅助形状判据。
+ * 这不是「无工具 = 辅助」的巧合判断，而是辅助路径的共同实现形态（压缩等全部
+ * 传空工具），主线轮次恒带出厂工具面。二者在请求面上可判别，才有本文件的辅助
+ * 形状判据。
  */
 export function isSilentAuxRequest(req) {
   return !envelopeOf(req).hasTools;
-}
-
-/**
- * LC-007 分类请求形状：system 是分流器提示词、无工具面、末条 user 是用户原话。
- *
- * 拦的失效：对话面调优把分类请求改成带工具 / 换提示词 / 多带历史——
- * 「这一轮走哪条路」的判定输入被静默改变（t21 判判决后果，本函数判请求形态）。
- */
-export function assertClassifyRequestShape(req, { systemMarker = '你是一个意图分流器', utterance }, label) {
-  if (!isSilentAuxRequest(req)) {
-    throw new Error(`${label}: 分类请求不得带工具面（实际 ${toolNamesOf(req).length} 个工具）`);
-  }
-  const sys = systemTextOf(req);
-  if (!sys.includes(systemMarker)) {
-    throw new Error(`${label}: 分类请求的 system 应为分流器提示词（实际前 120 字符: ${sys.slice(0, 120)}）`);
-  }
-  if (utterance) assertLastUserIs(req, utterance, `${label}（分类请求）`);
-}
-
-/**
- * LC-007b 措辞请求形状：system 带生成指令段（且指令段在注册段之后）、无工具面。
- *
- * 拦的失效：指令段被注册段盖住（`wording.rs` 的顺序纪律：指令放后面才压得住
- * 人格段的措辞习惯）、生成路径开始带工具（「不要调用任何工具」是指令内容，
- * 带上工具面就是让模型能违令）。
- */
-export function assertComposeRequestShape(req, { systemMarker = '你是这个助手本人', utterance }, label) {
-  if (!isSilentAuxRequest(req)) {
-    throw new Error(`${label}: 措辞请求不得带工具面（实际 ${toolNamesOf(req).length} 个工具）`);
-  }
-  const sys = systemTextOf(req);
-  if (!sys.includes(systemMarker)) {
-    throw new Error(`${label}: 措辞请求的 system 应含生成指令段（实际前 120 字符: ${sys.slice(0, 120)}）`);
-  }
-  if (utterance) assertLastUserIs(req, utterance, `${label}（措辞请求）`);
-}
-
-/**
- * LC-007c 压缩（摘要）请求形状：system 是压缩提示词、无工具面、
- * user 消息带摘要指令标记。
- *
- * 拦的失效：摘要请求带上工具面（模型在压缩时调用工具 = 副作用发生在
- * 「只读历史」的请求里）、压缩提示词被换掉（快照结构随契约变）。
- */
-export function assertCompressionRequestShape(req, { userMarker = 'Distill the conversation above' }, label) {
-  if (!isSilentAuxRequest(req)) {
-    throw new Error(`${label}: 压缩请求不得带工具面（实际 ${toolNamesOf(req).length} 个工具）`);
-  }
-  const sys = systemTextOf(req);
-  if (!sys.includes('state_snapshot')) {
-    throw new Error(`${label}: 压缩请求的 system 应为压缩提示词（含 state_snapshot 协议；实际前 120 字符: ${sys.slice(0, 120)}）`);
-  }
-  const hasMarker = dialogOf(req).some((m) => m.role === 'user' && textOf(m).includes(userMarker));
-  if (!hasMarker) {
-    throw new Error(`${label}: 压缩请求的 user 消息应含摘要指令标记「${userMarker}」`);
-  }
 }

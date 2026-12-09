@@ -48,7 +48,7 @@
  * | J4 | 收束格（`chat.assistant.final` \| `chat.assistant.fallback`）的 `reason` 非空 | DE-050 §3.2 结局必须有名 |
  * | J5 | 每个事件的 `produced_by` 指向一条**已存在且更早**的 seq（含归档段） | DE-001 I2 溯源不悬空 |
  * | J6 | 孤名 = 0：协议事实必须带 `ring:` 身份（形状判据，判红）。端口准入改读**实测端口集**；静态 `DECLARED_PORTS` 降级为漂移对照（「新端口」/「声明未出现」都只提示、不判红） |  ①（装载期硬拒的实测对账） |
- * | J7 | 模型往返的**观测 ⇔ 三格**双向对账，逐条路径（见 `MODEL_PATHS`）：有观测没三格 ⇒ 一条绕开债环的调用；有三格没观测 ⇒ 记了账没人发起 | DE-001 I2 全量口径 |
+ * | J7 | 模型往返的**观测 ⇔ 三格**双向对账，逐条路径（见 `MODEL_PATHS`）：有观测没三格 ⇒ 一条绕开债环的调用；有三格没观测 ⇒ 记了账没人发起。分类/措辞产线移除后路径表为空，本项暂无可判对象（判据保留，新产线入环时补路径） | DE-001 I2 全量口径 |
  * | J8 | 给了 `--cli-log` 时：`[LLM] 请求发起` 行数 == `sent`（模型端口、剔除挂起补条）数。`--strict` 下没给日志即判红 | SP-033 TC-1「没有别的调度代码」 |
  * | J9 | 压缩产物 ⇔ 摘要往返：每一条 `agent.consolidated` 都必须指名到一笔**已收束**的 `compact-summarize` 往返（`model.assist` 端口，`id` 尾缀 = 产物指纹） | DE-053  的**产物侧** |
  *
@@ -69,9 +69,9 @@
  *    HTTP 调用都必须有 `sent`）+ J9 的产物配对。
  *
  * ③ **J7/J8 的豁免表退场（`MODEL_PATHS[].exemption` + J8 的 `exempted` 项）**。
- *    豁免表是「某条模型路径还没入环」时的临时桥，条目必须带任务号与期限。现行架构里
- *    分类与措辞两条产线**都已入环**（各自有 `model.assist` 的三格），没有可豁免的对象；
- *    留一张空表等于留一个「以后往里加一条就绿」的口子。所以 J8 的等式收敛成
+ *    豁免表是「某条模型路径还没入环」时的临时桥，条目必须带任务号与期限。分类与措辞
+ *    两条产线**已整体移除**（连同 `compose` / `classify` 插件与判决/措辞事实），没有可
+ *    豁免的对象；留一张空表等于留一个「以后往里加一条就绿」的口子。所以 J8 的等式收敛成
  *    `HTTP == sent(模型端口)`——这不是放宽：原来的豁免项本身就是**已知债**，现在债没了。
  *    「有一条静默的模型调用」仍由 J8 的差额判红。
  *
@@ -191,33 +191,10 @@ const DECLARED = new Set(DECLARED_PORTS.map((p) => p.port))
  */
 const MODEL_PORTS = new Set(['model', 'model.assist'])
 
-/** 分类行的名字：`classify.decide:<root_id>`。 */
-const CLASSIFY_ROW = 'classify.decide'
-/** 措辞产线的用途名，落在 `model.assist` 的 `request.payload.via`（`compose/src/debt.rs:102`）。 */
 /** 摘要行的名字：`compact-summarize:<指纹>`（`crates/symbio-plugin-compact/src/debt.rs:79`）。 */
 const SUMMARIZE_ROW = 'compact-summarize'
 /** 压缩产物事实名；`event_id` 形如 `agent.consolidated:<指纹>`。 */
 const CONSOLIDATED = 'agent.consolidated'
-/** 判决事实（模型 / 规则两条路径共用这两个种类，靠 `reason` 分来源）。 */
-const CLASSIFY_ESCALATE = 'classify.escalate'
-const CLASSIFY_ANSWERED = 'classify.answered'
-
-/**
- * **只有模型能产出的理由码**（J7 的观测口径）。
- *
- * 规则表只有问候 / 致谢 / 确认 / 空输入四档，全部落 `Answered`；模型四词
- * （`direct` / `clarify` / `refuse` / `work`）映射为 `from_context` / `clarify` /
- * `refuse` / `needs_work`，解析失败落 `unclassified`。所以下面这集合里的理由码
- * 出现一次 = 分类产线**真的打过一次模型**（已移除）。
- * 反过来，规则四档不在集合里——它们 0 次调用、0 组三格，双向都平。
- */
-const MODEL_VERDICT_REASONS = new Set([
-  'from_context',
-  'clarify',
-  'refuse',
-  'needs_work',
-  'unclassified',
-])
 
 /** 收束格：两种都算（`chat.assistant.fallback` 由 `close` 执行体独占写）。 */
 const CLOSING = ['chat.assistant.final', 'chat.assistant.fallback']
@@ -234,26 +211,11 @@ const CLOSING = ['chat.assistant.final', 'chat.assistant.fallback']
  * `rounds` 是这条路径的「三格组」判据：读**逻辑笔**（`port + id`，忽略 `attempt`），
  * 因为一次失败重试会换尝试号，但观测侧仍只有一次判决。
  *
- * `guard` 非空 = 这条路径只在配置允许时才判：`compose` 关掉时 `from_context` 照样
- * 会落（分类不知道下游裁掉了措辞产线），此时强求三格是**假红**。
+ * 空表 = 暂无可判对象：分类 / 措辞产线（`classify.decide` 判决与 `compose/wording`
+ * 措辞）已整体移除，它们的判决事实与 `model.assist` 往返都不再出现。判据本身保留，
+ * 新产线入环时补一条路径即可。
  */
-const MODEL_PATHS = [
-  {
-    via: 'classify/decide',
-    // 观测：经模型产出的判决事实（规则四档不在集合里，见 `MODEL_VERDICT_REASONS`）。
-    observed: (e) => {
-      if (e.kind === CLASSIFY_ESCALATE) return 1
-      if (e.kind === CLASSIFY_ANSWERED) {
-        const reason = e.payload?.reason
-        return typeof reason === 'string' && MODEL_VERDICT_REASONS.has(reason) ? 1 : 0
-      }
-      return 0
-    },
-    rounds: (r) => r.port === 'model.assist' && r.id.startsWith(`${CLASSIFY_ROW}:`),
-    guard: () => true,
-    why: '轮首判决的那一次分类调用',
-  },
-]
+const MODEL_PATHS = []
 
 function parseArgs(argv) {
   const out = { homedir: null, agents: [], cliLog: null, strict: false }
@@ -410,36 +372,6 @@ function logicalRounds(events) {
   return out
 }
 
-/** 会话配置里已无 J7 守卫开关（compose/classify 已移除）。 */
-function agentFlags(events) {
-  return {}
-}
-
-/**
- * 双向对账（J7 的判据本体，逐条路径）。
- *
- * `observations` / `groups` 都按**逻辑笔**计：同一笔的重试不制造第二个观测，也不
- * 制造第二组三格。
- */
-function comparePath(p, observations, groups, note) {
-  if (observations > groups) {
-    note(`J7 ${p.via}: 观测 ${observations} 次、入账三格 ${groups} 组——有 ${observations - groups} 次模型往返没进债环`)
-  }
-  if (groups > observations) {
-    note(`J7 ${p.via}: 入账三格 ${groups} 组 > 观测 ${observations} 次——记了账却没人发起这条路径`)
-  }
-}
-
-/** J7（WAL 口径）：逐条判能在事实层观测的路径。 */
-function judgePaths(events, logical, cfg, note) {
-  for (const p of MODEL_PATHS) {
-    if (!p.guard(cfg)) continue
-    const groups = logical.filter((r) => p.rounds(r)).length
-    const observations = events.reduce((n, e) => n + (p.observed(e) || 0), 0)
-    comparePath(p, observations, groups, note)
-  }
-}
-
 function judgeAgent(homedir, aid) {
   const wal = path.join(homedir, 'agent', aid, 'v2-events.wal')
   if (!fs.existsSync(wal)) return { fatal: `读不到 WAL: ${wal}` }
@@ -448,7 +380,6 @@ function judgeAgent(homedir, aid) {
 
   const rounds = groupRounds(events)
   const logical = logicalRounds(events)
-  const cfg = agentFlags(events)
   const problems = []
   const note = (m) => problems.push(m)
 
@@ -572,10 +503,8 @@ function judgeAgent(homedir, aid) {
   if (absent.length > 0) {
     drift.push(`静态漂移对照表：${absent.length} 个声明端口本次未出现（${absent.join(' / ')}）——仅对照，非失效`)
   }
-  // J7 观测 ⇔ 三格（逐条路径；退场的 compress 路径见文件头）
-  judgePaths(events, logical, cfg, note)
 
-  return { events, rounds, logical, cfg, aid, problems, drift }
+  return { events, rounds, logical, aid, problems, drift }
 }
 
 /** 数真实模型 HTTP 调用：`[LLM] 请求发起 <endpoint> (model=..., msgs=..., ...)` 一次调用一行。 */
