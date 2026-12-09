@@ -207,7 +207,7 @@ fn model_denies_internal_and_management_routes() {
     ] {
         assert!(authorize(path, "", json!({})).is_err(), "{path}");
     }
-    for action in ["vdfs.delete", "vdfs.mkdir", "vdfs.edit"] {
+    for action in ["vdfs.delete", "vdfs.mkdir"] {
         assert!(
             authorize("@vfs/agent", action, json!({})).is_err(),
             "{action}"

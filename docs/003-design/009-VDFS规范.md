@@ -114,10 +114,12 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 模块名是动作的资源域后缀，`ACTION_KEY` 是线上标识。
 
 原子动作：`vdfs.stat`、`vdfs.list`、`vdfs.read`、`vdfs.write`、`vdfs.mkdir`、
-`vdfs.delete`、`vdfs.watch`、`vdfs.unwatch`。组合动作：`vdfs.edit`；
-**树形展开与文件名搜索都不是动作**——前者等于「列一层、对可遍历子目录再列一层」、
-后者等于「递归 `vdfs.list` + 文件名 Glob 过滤」，均由调用方组合（`t` 位已在
-`vdfs.list` 的子节点上声明，见 §3）。资源自检与整包搬运：`vdfs.test`、`vdfs.import`、
+`vdfs.delete`、`vdfs.watch`、`vdfs.unwatch`。
+**树形展开、文件名搜索与精确替换都不是动作**——三者分别等于「递归 list」、
+「递归 list + Glob 过滤」与「read → 精确替换 → write」，均由调用层组合
+（`t` 位已在 `vdfs.list` 的子节点上声明，见 §3）。
+
+资源自检与整包搬运：`vdfs.test`、`vdfs.import`、
 `vdfs.export`。另有实现方自持的动作直接使用自己的 `ACTION_KEY`（如 `agent.stats`、
 `sandbox.grant`），落点仍是地址，不需要 VDFS 转译。
 

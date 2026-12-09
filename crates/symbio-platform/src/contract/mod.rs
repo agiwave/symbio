@@ -26,7 +26,6 @@ pub mod participants_list;
 pub mod plugin_registry;
 pub mod text;
 pub mod vdfs_delete;
-pub mod vdfs_edit;
 pub mod vdfs_export;
 pub mod vdfs_import;
 pub mod vdfs_list;

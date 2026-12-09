@@ -130,7 +130,7 @@ pub use symbio_platform::kernel::vdfs::{
 pub use symbio_platform::contract::{
     action, chat_notify, compose_wording,
     hook_fire, message_post, model_project_tools, participants_list, plugin_registry,
-    vdfs_delete, vdfs_edit, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
+    vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
     vdfs_stat, vdfs_test, vdfs_unwatch, vdfs_watch, vdfs_write,
 };
 pub use symbio_platform::kernel::{

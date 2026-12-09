@@ -320,7 +320,9 @@ export const SDK_BASELINE = 112
 // 规则 B 归该插件的 `wire` 模块；跨插件共享的 `Verdict` 仍留在 `dialog`。
 // 53 → 52（vdfs.search 退役）：搜索是递归 list + Glob 过滤的组合，归调用层；
 // 访问层只留原子动作，契约面少一条名字。
-export const CONTRACT_BASELINE = 52
+// 52 → 51（vdfs.edit 退役）：精确替换是 read → write 的组合，归调用层；
+// 访问层只留原子动作。
+export const CONTRACT_BASELINE = 51
 
 /**
  * 语法导出基线：**只许不涨**（）。

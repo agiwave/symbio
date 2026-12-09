@@ -45,7 +45,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_edit;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
@@ -274,7 +273,6 @@ pub async fn handle(
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
         Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
         Some(vdfs_mkdir::ACTION_KEY) => mkdir(fs, addr, ctx).await,
-        Some(vdfs_edit::Request::ACTION_KEY) => edit(fs, addr, ctx).await,
         Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
         Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
         // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
@@ -641,17 +639,6 @@ pub(crate) async fn search_via(
     }
     results.sort();
     Ok(VdfsSearchResult { results, truncated })
-}
-
-async fn edit(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    let req: vdfs_edit::Request = ctx.payload().unwrap_or_default();
-    let addr = normalize_addr(addr)?;
-    let r = edit_via(fs, ctx, &addr, &req.old_string, &req.new_string).await?;
-    respond(&r)
 }
 
 async fn watch(
