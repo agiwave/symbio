@@ -138,8 +138,8 @@ pub use symbio_platform::kernel::{
 };
 // 一次往返的**产物**五个名字不转出（ 退回 model 插件）：跨侧共享的是事实键名。
 pub use symbio_platform::contract::llm::{PromptMessage, PromptToolCall};
-#[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写·附件地址段，纯形状 + 字面量，agent / compact / model / agent 共享
-pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_ATTACHMENTS, SEG_MESSAGES};
+#[rustfmt::skip] //：锁定转出块排布；一次性问答载荷与转写地址段，纯形状 + 字面量，agent / compact / model / telegram 共享
+pub use symbio_platform::contract::chat::{AssistReply, AssistRequest, SEG_MESSAGES};
 pub use symbio_platform::contract::merge_kernel::truncate_chars;
 pub use symbio_platform::contract::text::{text_floor_char_boundary, text_truncate_bytes};
 // ---- SDK 面：平台 SDK 的宿主机制 ----

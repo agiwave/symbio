@@ -7,8 +7,11 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::path::{Path, PathBuf};
 
 /// 附件目录名（房间目录下）。地址 `attachments/<消息 id>-<序号>.<ext>` 的第一段。
-/// 段名是跨插件共享词汇（智能体对话同一段）。
-pub use symbio_plugin_api::SEG_ATTACHMENTS as ATTACHMENTS_DIR;
+///
+/// **只有本插件生产这个目录**：智能体对话把图片内联在消息载荷的 `images` 里，不落
+/// 目录。按「唯一生产消费方的实现跟随消费方」（DE-024），段名归这里，不进契约层的
+/// 跨插件词汇面。
+pub(crate) const ATTACHMENTS_DIR: &str = "attachments";
 
 /// 参与方状态文件（`participant_data/<键>/agent-state.json`）：读游标，内容 `{last_seq}`。
 ///

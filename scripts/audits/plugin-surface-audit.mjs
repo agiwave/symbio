@@ -312,6 +312,9 @@ export const SDK_BASELINE = 112
 // 水位就是成员状态资源（`participant_data/<键>/agent-state.json`）的一次标准读写。
 // 56 → 55（树形展开归调用层）：`vdfs.tree` 不是原子动作——它等于逐层 `vdfs.list`，
 // 由调用方组合；`vdfs_tree` 契约模块随之退役，门面不再有该出口。
+// 契约面不动、转出名字 −1（附件段下沉）：`SEG_ATTACHMENTS` 只有一个生产消费方
+// （`chat` 的 `store`；智能体对话的图片内联在消息载荷里，不落目录），按
+// 「唯一生产消费方的实现跟随消费方」归 chat 自己，门面只留 `chat` 模块的其余三条。
 export const CONTRACT_BASELINE = 55
 
 /**

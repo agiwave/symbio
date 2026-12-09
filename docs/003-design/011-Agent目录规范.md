@@ -17,12 +17,16 @@ impl: done
 **一个智能体一个目录；目录名就是它的身份。**
 
 ```
-<根>/agent/<id>/
-├── agent.json       定义正文（名称 / 介绍 / 指令 / 启用 / 自动回复）
-├── state.json       对话状态（水位 / 运行态 / 最新动态）
-├── conversation/    一条对话：一个节点一个 `NNNNNNNN.message`
-└── attachments/     对话里的图片（随消息消息体只带引用）
+<根>/agent/<safe(id)>/
+├── agent.json        定义正文（名称 / 介绍 / 指令 / 启用 / 自动回复）与清单投影
+├── v2-events.wal     消息事实源（一轮执行的事件账；转写由它重建）
+├── messages/         消息压缩存档（`msg_*.txt`）
+├── transcripts/      L3 压缩前完整历史转存
+└── agents/           子智能体（各自一套同样的布局，可再嵌套）
 ```
+
+这是**磁盘**形状（实现与备份的边界），不是界面上逐层浏览的那棵树：用户看到的是
+VDFS 投影（§2），两者不是同一份清单。
 
 - `<id>` 由 `agent` 插件在新建时派生（名称 slug + 时间尾数），一经落盘不改；
   `agent.json` 里的 `id` 由 provider 按目录名回填，不接受调用方另写一份。
@@ -39,8 +43,11 @@ impl: done
 | `<根>/agent/<id>` | 智能体工作区（对话流 + 输入面）；配置退到右上角动作 |
 | `<根>/agent/<id>/definition` | 定义页（`ext = form`，通用表单改名称；写入落在会话自身） |
 | `<根>/agent/<id>/status` | 状态页（`ext = reading`，只读读数面板：上下文水位 / 用量） |
-| `<根>/agent/<id>/agent.json` | 定义正文（实现与备份边界，不是用户浏览的页面） |
-| `<根>/agent/<id>/conversation/...` | 只读对话节点；写入口只有 `send` 动作 |
+| `<根>/agent/<id>/message/<mid>` | 只读转写条目（`ext = message`，正文进内容、结构进 `attributes`）；写入口只有 `send` 动作 |
+| `<根>/agent/<id>/inbox` | 收件箱——待消费的用户消息队列；投递只走 `message.post`，`vdfs.write` 到此已关闭 |
+| `<根>/agent/<id>/subagent/<sub>` | 子智能体（可再嵌套，凭自身 id 直接寻址） |
+| `<根>/agent/<id>/history[/<packed>]` | 历史打包会话（只读集合，写入与删除一律拒绝） |
+| `<根>/agent/<id>/workdir/<rel>` | 工作目录（有工作区时才出现） |
 
 智能体条目本身声明 `ext = agent`：它不是一个可展开的资源目录，而是「点开就跟它
 说话」的工作区。磁盘上的目录结构因此是实现与备份的边界，不要求用户在界面上按

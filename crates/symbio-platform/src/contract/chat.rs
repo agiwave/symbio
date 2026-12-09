@@ -2,11 +2,11 @@
 //!
 //! ## 为什么在契约层
 //!
-//! 只在端口之间传递的**词汇形状**，不是机制、也不是会话历史。消费方是三个互不相认的
-//! 扩展层插件——提问方（`agent` / `compact` 经 `model.assist` 行发起）、执行体
-//! （`model` 的 assist 实现）、读回方——≥2 个扩展消费方 ∧ 纯 serde 形状 ∧ 零状态零 IO
-//! ∧ 内核不读 ⇒ 规则 B（[DE-023](../../../../docs/003-design/023-内核边界与扩展局部性.md "DE-023-内核边界与扩展局部性")
-//! 的 ）全过，住契约层。
+//! `AssistRequest` / `AssistReply` 是 `model.assist` 端口的**行载荷**：提问方有四个
+//! （`agent` / `classify` / `compose` / `compact`），执行体在 `model`，读回方在
+//! `agent` 与 `compact`。载荷的键名进线格式，形状必须有唯一 owner——各写一份 `json!`
+//! 而无人钉住字段，改名就等于静默漂移。纯 serde 形状 ∧ 零状态零 IO ∧ 内核不读 ⇒
+//! 规则 B（[DE-023](../../../../docs/003-design/023-内核边界与扩展局部性.md "DE-023-内核边界与扩展局部性")）全过，住契约层。
 //!
 //! **这里没有动作**：`AssistRequest` 是 `model.assist` 端口的行载荷，不是地址上的
 //! 动作；端口的名字与派发归 `symbio_plugin_api::port`。
@@ -14,12 +14,17 @@
 //! ## 与「对话轮」的区分是判据而非命名偏好
 //!
 //! 对话轮（`Request` / `round_trip` 的 `ChatNode` 历史）参与会话、可带工具、留历史；
-//! 一次性问答只发一轮、不带工具、不留历史
+//! 一次性问答只发一轮、不带工具、不留历史。
 //!
-//! `SEG_MESSAGES` 同批搬入：它是转写地址的路径段字面量（ASCII，进地址），读面
-//! （agent 转播桥）与写面（agent）两个插件各用一份拼写就会漂移。同族的
-//! `message_of_node` **留在服务层**：它读 keys 域的 `PRINCIPAL_*`（宿主地址知识，
-//! keys 域按规划判服务层），与  的原判同方向。
+//! `SEG_MESSAGES` 同批搬入：它是转写地址的路径段字面量（ASCII，进地址），写面
+//! （`agent` 落盘与广播）与读面（`agent` 转播桥、`telegram` 拼地址）分属两个插件，
+//! 各拼一份就会漂移。同族的 `message_of_node` **留在服务层**：它读 keys 域的
+//! `PRINCIPAL_*`（宿主地址知识），与 SEG_MESSAGES 的原判同方向。
+//!
+//! 附件段（`attachments`）**不在这里**：今天只有 `symbio-plugin-chat` 一个生产消费方
+//! ——智能体对话把图片内联在消息载荷的 `images` 里，不落目录——按「唯一生产消费方的
+//! 实现跟随消费方」（[DE-024](../../../../docs/003-design/024-能力横向扩充的通路.md "DE-024-能力横向扩充的通路")）
+//! 归 chat 的 `store`，段名不占跨插件词汇面。
 
 /// 一次性问答的请求（`model.assist` 的行载荷）。
 ///
@@ -65,16 +70,8 @@ pub struct AssistReply {
 /// **实时面不在这个目录上**：一条消息的流式 = 它**自己那个地址**
 /// （`<id>/message/<mid>`）上的 `delta` 增量，目录只承载列表。把实时面挂在目录上
 /// 会让 `path` 的含义随帧类型漂移，且无法推广到第二类集合——理由见
-///  追记。
+/// `009-VDFS规范` 的追记。
 pub const SEG_MESSAGES: &str = "message";
-
-/// 消息**附件目录**的路径段（ASCII，进地址）。
-///
-/// 两个扩展消费方各有一份对话面：群聊房间把图片落成
-/// `<房间>/attachments/<消息 id>-<序号>.<ext>`，智能体对话落成
-/// `<对话>/attachments/<序号>-<序>.<ext>`——同一段名住在两个插件里就会漂移
-/// （`shared-name-audit` 的 SV-001），住契约层与 [`SEG_MESSAGES`] 同一条判据。
-pub const SEG_ATTACHMENTS: &str = "attachments";
 
 #[cfg(test)]
 #[path = "chat.test.rs"]
