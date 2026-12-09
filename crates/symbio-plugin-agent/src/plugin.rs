@@ -494,10 +494,10 @@ impl Plugin for AgentPlugin {
         // 「算出一份 Data 载荷再统一包信封」的路径了——会话与消息的数据面
         // 全在 VDFS 上，这里只剩编排 / 控制。
         //
-        // `chat/send` / `chat/abort` 已 退役：输入面双轨（inbox 地址
-        // 写入 vs 两条全局路由）收为单轨，全部消费方改走地址面——
-        // 发消息 = `vdfs.write <智能体地址>/inbox`，恢复 = `action(<消息地址>, <动作词>)`，
-        // 中止 = `action(<智能体地址>, "abort")`。裁决。
+        // `chat/send` / `chat/abort` 已退役：输入面双轨（inbox 地址写入 vs 两条
+        // 全局路由）收为单轨，全部消费方改走地址面——
+        // 发消息 = `message.post(<智能体地址>)`，恢复 = `action(<消息地址>, <动作词>)`，
+        // 中止 = `action(<智能体地址>, "agent.abort")`。收件箱的 `vdfs.write` 已关闭。
         match path {
             // 编排：把收件箱队首落成 `user.message` 事实（开轮），返回该事实的 seq。
             // 驱动不在本插件里——宿主看到这条事实后单次驱动本会话。

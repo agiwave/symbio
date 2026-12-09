@@ -15,14 +15,14 @@
 //! ```text
 //! vdfs.root                    → 根地址（唯一的「不给地址」入口）
 //! vdfs.write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
-//! 订阅总线 + vdfs.watch        → 开实时面（两步缺一不可，且**先于入队**以免丢首帧）
-//! vdfs.write <会话>/inbox      → 用户消息入队
+//! 订阅总线 + vdfs.watch        → 开实时面（两步缺一不可，且**先于投递**以免丢首帧）
+//! message.post <会话>          → 用户消息入队
 //! 收帧 …… 智能体节点离开 working  → 本轮结束的唯一判据
 //! ```
 //!
 //! ## 运行选项为什么写成会话 metadata
 //!
-//! 收件箱入队走的是 `agent_chat::Request::default()`——**地址写入不承载运行选项**
+//! 投递走的是 `agent_chat::Request::default()`——**投递不承载运行选项**
 //! 因此「telegram 统一走 auto 模式」这条通道策略只能先落成**会话属性**，
 //! 而不是随每条消息携带。落法与 `cli` 的 `ensure_agent` 同款：一次带 `create`
 //! 意图的 `vdfs.write` 同时覆盖「新建会话」与「改元数据」两种情形。

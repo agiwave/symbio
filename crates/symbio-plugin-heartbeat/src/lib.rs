@@ -27,7 +27,7 @@
 //! | 一句 | 地址 | 用途 |
 //! |---|---|---|
 //! | 读清单 | `vdfs.list(agent)` | 会话的 `status` / `updated_at` / `metadata`（含 `heartbeat` 子对象） |
-//! | 开一轮 | `vdfs.write(agent/<id>/inbox)` | 写体带 `meta.trigger` 声明，落格与入队由会话侧完成 |
+//! | 开一轮 | `message.post(agent/<id>)` | 触发声明放信封 metadata 的 `trigger` 键，落格与入队由会话侧完成 |
 //! | 存设置 | `vdfs.write(agent/<id>)` | `metadata.heartbeat` 整块替换（浅合并按键） |
 //!
 //! 它不持有会话插件实例，不认识事实源，也不认识会话的运行时状态表（E-007 / E-009）。

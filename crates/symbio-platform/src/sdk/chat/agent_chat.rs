@@ -45,7 +45,7 @@ pub struct Request {
     /// 与接线前写死的常量逐字一致。
     ///
     /// 线上入口 = 请求 `metadata.source_principal`（网关 `build_ctx` 落 ctx）；
-    /// 收件箱入队口（`vdfs.write <会话>/inbox`）把它随条目寄存进 `params`，
+    /// 投递入口（`message.post`）把它随条目寄存进 `params`，
     /// 消费时经 `run_inbox_turn` 挂回执行 ctx。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_principal: Option<String>,
