@@ -355,7 +355,7 @@ fn cursor_id(before: &str) -> Option<&str> {
 //
 //   <id>                  → 智能体叶子（聊天详情）
 //   <id>/message[/<mid>]   → 转写列表 / 单条消息（**列表项**）
-//   <id>/inbox[/<iid>]     → 收件箱（待消费用户消息，写即入队）
+//   <id>/inbox[/<iid>]     → 收件箱（待消费用户消息，`message.post` 的落点）
 //   <id>/subagent[/<sub>]→ 子智能体清单 / 单个子智能体（查看 · 删除）
 //   <id>/workdir[/<rel>]   → 工作目录树（文件可查看 / 编辑）
 //   <id>/tool_archives[/<f>]→ 工具结果超限存档（只读取回）
@@ -409,12 +409,13 @@ use crate::PLUGIN_ID_AGENT;
 use symbio_plugin_api::vdfs_list;
 /// 智能体内部：**收件箱**的路径段（ASCII，进地址）。
 ///
-/// 收件箱是**待消费的用户消息队列**：往里写一条 = 入队，被消费（跑一轮）时消息
-/// 才落库进转写。因此它同时是「跨空间发消息」的入口——子智能体空间没有调用方
-/// 替它调 `chat/send`，它的会话由自己消费这个队列而自驱动。
+/// 收件箱是**待消费的用户消息队列**：`message.post` 投进来一条 = 入队，被消费
+/// （跑一轮）时才落库进转写。因此它同时是「跨空间发消息」的落点——子智能体空间
+/// 没有调用方替它发言，它的会话由自己消费这个队列而自驱动。
 ///
 /// 与智能体内部其它集合同构：`<aid>/<集合段>/<项 id>`，身份就是末段。
-/// 名字住 `plugin-api` 的词汇面，`agent` / `heartbeat` / `telegram` 共用同一常量。
+/// 名字住 `plugin-api` 的词汇面（地址段的单一住处），但**写者只有 agent 自己**：
+/// 投递一律走 `message.post`，`vdfs.write` 到这个地址已关闭（DE-063 §5）。
 pub(crate) use symbio_plugin_api::vocab::SEG_INBOX;
 // 工具结果存档路径段：字面量就写在这里。它是数据目录名（不含 `.` / `/`），
 // 不是挂载根名（S-010 不约束），也不另立 const——`tool` 写入端持有 `ARCHIVE_REL_DIR`
@@ -548,78 +549,7 @@ pub(crate) fn tool_archives_dir_node() -> VdfsNode {
     node
 }
 
-/// 收件箱写入的**正文** → 一条待消费的用户消息。
-///
-/// 普通调用只拥有正文：纯文本原样成为消息文本；JSON 对象仅接受 `content` 字段。
-/// 身份、角色、类型、状态与 meta 都由宿主生成，写体声明即拒绝，避免调用方伪装消息来源
-/// 或自主触发。以 `{` 起头即声明自己是 JSON 对象，解析失败不降级成纯文本。
-pub(crate) fn parse_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
-    let body = raw.trim();
-    if !body.starts_with('{') {
-        return Ok(inbox_user_message(cm::MessageContent::Text(
-            raw.to_string(),
-        )));
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct InboxBody {
-        content: cm::MessageContent,
-    }
-    let input: InboxBody = serde_json::from_str(body).map_err(|e| {
-        VdfsError::invalid(format!(
-            "收件箱普通写入只接受 content 字段，身份与触发声明由宿主生成：{e}"
-        ))
-    })?;
-    Ok(inbox_user_message(input.content))
-}
-
-fn inbox_user_message(content: cm::MessageContent) -> cm::ChatNode {
-    cm::ChatNode {
-        principal: Some(
-            symbio_platform::kernel::chat::principal::Principal::from_adr(
-                symbio_plugin_api::PRINCIPAL_USER,
-            ),
-        ),
-        msg_type: Some(cm::NodeKind::Body),
-        content: Some(content),
-        status: Some(cm::NodeStatus::Completed),
-        timestamp: Some(symbio_plugin_api::clock_now_ms()),
-        ..Default::default()
-    }
-}
-
-/// 可信编排的完整消息写体：保留心跳等调度器显式声明的身份与触发 meta。
-pub(crate) fn parse_trusted_inbox_message(raw: &str) -> VdfsResult<cm::ChatNode> {
-    let body = raw.trim();
-    if !body.starts_with('{') {
-        return parse_inbox_message(raw);
-    }
-    let mut value: Value = serde_json::from_str(body).map_err(|e| {
-        VdfsError::invalid(format!("收件箱条目需要合法 JSON（ChatNode 字段子集）：{e}"))
-    })?;
-    let Some(obj) = value.as_object_mut() else {
-        return Err(VdfsError::invalid(
-            "收件箱条目需要 JSON 对象（ChatNode 字段子集）",
-        ));
-    };
-    obj.entry("id".to_string())
-        .or_insert_with(|| Value::String(String::new()));
-    let mut message: cm::ChatNode = serde_json::from_value(value).map_err(|e| {
-        VdfsError::invalid(format!("收件箱条目需要合法 JSON（ChatNode 字段子集）：{e}"))
-    })?;
-    if message.principal.is_none() {
-        message.principal = Some(
-            symbio_platform::kernel::chat::principal::Principal::from_adr(
-                symbio_plugin_api::PRINCIPAL_USER,
-            ),
-        );
-    }
-    message.msg_type.get_or_insert(cm::NodeKind::Body);
-    message.status = Some(cm::NodeStatus::Completed);
-    Ok(message)
-}
-
-/// 收件箱写体里的**触发声明**（`meta.trigger`）：给出 ⇒ 这次写入在说「这不是一个人发的
+/// 收件箱写体里的**触发声明**（`meta.trigger`）：给出 ⇒ 这次投递在说「这不是一个人发的
 /// 消息，是一次自主触发」，返回该次触发已空闲的毫秒数。
 ///
 /// ## 为什么识别在这里，而落格在那里

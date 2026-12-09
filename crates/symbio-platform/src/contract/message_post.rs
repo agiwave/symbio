@@ -28,6 +28,10 @@ pub struct ImageUpload {
 ///
 /// `deny_unknown_fields` 是**身份防线**：旧载荷带的 `principal_adr` 会当场报错，
 /// 而不是被忽略后回落到本机用户——后者会让身份悄悄变成用户，且全程没有信号。
+///
+/// **控制面声明不进这个信封**：`workdir` / 来源主体 / 触发声明都是 ctx 键
+/// （`metadata`），由宿主入口展开。放进载荷等于给运行参数开第二条来源，
+/// 且模型能填的字段里就多了一个「这一轮是自主触发的」。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {

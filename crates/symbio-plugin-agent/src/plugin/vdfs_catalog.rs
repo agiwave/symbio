@@ -24,11 +24,11 @@ use symbio_plugin_api::vdfs_write;
 #[path = "vdfs_catalog.test.rs"]
 mod tests;
 
-/// 请求正文 → 收件箱写体里的 `content`（`MessageContent`）。
+/// 请求正文 → 收件箱消息的 `content`（`MessageContent`）。
 ///
 /// 图片按**上传字节**进来，落成 `data:` URL 的 `ContentPart`——与前端会话面板
-/// 今天在节点里塞的形状一致，因此解析侧一行不改（`parse_inbox_message` 只认
-/// `content` 字段，身份与 id 由宿主生成）。
+/// 今天在节点里塞的形状一致，因此渲染侧一行不改（消息本体由
+/// `vdfs_inbox::inbox_message` 铸：id、身份、状态都不在这里）。
 pub(super) fn inbox_content(
     request: &symbio_plugin_api::message_post::Request,
 ) -> cm::MessageContent {
@@ -406,35 +406,22 @@ impl AgentPlugin {
                         "智能体地址不接受 author_adr：私聊作者由宿主按入口注入",
                     ));
                 }
+                // 触发声明是**控制面**声明：它住信封 metadata（`trigger`），不在载荷里。
+                // 模型能填它就等于能自己给自己派活，而事实链会把那记成「定时触发」——
+                // "谁发起"成了可伪造字段（DE-063 §3.1）。
+                let trigger = super::vdfs_inbox::trigger_of(ctx.as_ref());
+                if trigger.is_some() && !super::vdfs_inbox::is_control_plane(ctx.as_ref()) {
+                    return Err(VdfsError::Forbidden(
+                        "自主触发声明只归调度面：模型不能声明一次触发".to_string(),
+                    ));
+                }
                 if request.text.trim().is_empty() && request.images.is_empty() {
                     return Err(VdfsError::invalid("消息要么有正文，要么有图片"));
                 }
-                let content = inbox_content(&request);
-                let mut write =
-                    VdfsContent::text(serde_json::json!({ "content": content }).to_string());
-                write.create = true;
-                let reply = self
-                    .inbox_at(
-                        ctx,
-                        path,
-                        id,
-                        request.id.as_deref(),
-                        VdfsOp::Write { content: write },
-                    )
-                    .await?;
-                // 回执的 `name` 是条目自己的 id（写具名条目时回执不带 name，调用方
-                // 给的 id 就是身份）。两条都收口到同一个 `Response.id`。
-                let item_id = match reply {
-                    VdfsReply::Write(write) => write
-                        .name
-                        .or_else(|| request.id.clone())
-                        .unwrap_or_default(),
-                    _ => String::new(),
-                };
-                Ok(VdfsReply::Post(symbio_plugin_api::message_post::Response {
-                    id: item_id,
-                    seq: None,
-                }))
+                Ok(VdfsReply::Post(
+                    self.post_inbox(ctx, path, id, request.id.as_deref(), &request, trigger)
+                        .await?,
+                ))
             }
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。

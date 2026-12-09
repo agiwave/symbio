@@ -25,13 +25,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
-use symbio_plugin_api::chat_node as cm;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    action_call, clock_now_ms, join_addr, plugin_error_as_vdfs, ActionRequest, Plugin,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest,
-    VdfsCaller, VdfsContent, VdfsError, VdfsNode, VdfsResult, EVENT_TRIGGER_KIND_SCHEDULED,
-    EVENT_TRIGGER_META_KEY, VDFS_CALLER, VDFS_STATUS_WORKING,
+    action_call, clock_now_ms, plugin_error_as_vdfs, Plugin, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginMessageWire, PluginSimpleRequest, VdfsCaller, VdfsError,
+    VdfsNode, VdfsResult, EVENT_TRIGGER_KIND_SCHEDULED, EVENT_TRIGGER_META_KEY, VDFS_CALLER,
+    VDFS_STATUS_WORKING,
 };
 
 /// 扫描间隔（秒）
@@ -42,12 +41,6 @@ const MAX_PER_TICK: usize = 2;
 const JITTER_SECS: u64 = 30;
 
 use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_write;
-/// 收件箱段名（地址契约 `<会话>/inbox` 的一段）。
-///
-/// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处。
-/// 拼错的表现为「消息进不去队列」，不会静默错乱。
-use symbio_plugin_api::vocab::SEG_INBOX;
 
 /// 按智能体 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
 ///
@@ -141,39 +134,34 @@ pub(crate) fn due(view: &AgentView, anchor: Option<i64>, now: i64) -> Option<i64
     (idle >= interval_ms).then_some(idle)
 }
 
-/// 心跳这一轮要发出去的用户消息：提示词 + 两片 `meta`。
+/// 心跳这一轮要投出去的消息：只声明正文与对账键。
 ///
-/// - `meta.heartbeat = true`：给**前端**区分展示用（这条是自动发的）；
-/// - `meta.trigger = {kind, idle_ms}`：给**会话写路径**就地消费的触发声明
-///   （标记落法）。它由写路径在入队前
-///   折叠成事实源里的四格，**不要求活到转写**——两片各归各的消费者，不合成一个。
+/// 消息本体（身份、角色、状态、`meta`）由**收件箱**铸——心跳不拼节点，否则同一类
+/// 消息在两处各有一套"谁是作者"的答案。触发声明另走信封 metadata
+/// （[`trigger_declaration`]），因为它不是"消息内容"。
 ///
-/// 消息 id 带触发时刻的毫秒（`hb_<智能体>_<毫秒>`），同一智能体的两次心跳消息因此天然不同 id。
-/// 「这次触发**是不是自主的**」由事实源里那四格说话，不靠消息上的这个布尔值。
-pub(crate) fn trigger_message(agent_id: &str, hb: &HeartbeatConfig, idle_ms: i64) -> cm::ChatNode {
-    let now = clock_now_ms();
-    cm::ChatNode {
-        id: format!("hb_{agent_id}_{now}"),
-        // 心跳以「人」的身份入会话：它触发的是同一轮对话（provider 侧必须是 user
-        // 请求），不是会话主体的自说自话。主体地址沿用 `person/local`——这是
-        // 落库点 `attributed` 对 user 形的既有归属，换新地址只会让同一类消息
-        // 在存量与新写之间分成两个主体。
-        principal: Some(symbio_plugin_api::principal::Principal::from_adr(
-            symbio_plugin_api::PRINCIPAL_USER,
-        )),
-        msg_type: Some(cm::NodeKind::Body),
-        content: Some(cm::MessageContent::Text(hb.prompt.clone())),
-        status: Some(cm::NodeStatus::Completed),
-        timestamp: Some(now),
-        meta: Some(json!({
-            "heartbeat": true,
-            EVENT_TRIGGER_META_KEY: {
-                "kind": EVENT_TRIGGER_KIND_SCHEDULED,
-                "idle_ms": idle_ms,
-            }
-        })),
+/// 消息 id 带触发时刻的毫秒（`hb_<智能体>_<毫秒>`）：同一智能体的两次心跳消息因此
+/// 天然不同 id（收件箱条目名 = 幂等键）。
+pub(crate) fn trigger_request(
+    agent_id: &str,
+    hb: &HeartbeatConfig,
+) -> symbio_plugin_api::message_post::Request {
+    symbio_plugin_api::message_post::Request {
+        text: hb.prompt.clone(),
+        id: Some(format!("hb_{agent_id}_{}", clock_now_ms())),
         ..Default::default()
     }
+}
+
+/// 这次触发在事实源里的样子：`{ kind, idle_ms }`。
+///
+/// 它落成消息的 `meta.trigger`（落库后可见），也决定"开轮前先落四格事实"。
+/// 产出方只声明**是不是自主触发、空了多久**；认哪些 `kind` 由 core 的登记表说话。
+pub(crate) fn trigger_declaration(idle_ms: i64) -> Value {
+    json!({
+        "kind": EVENT_TRIGGER_KIND_SCHEDULED,
+        "idle_ms": idle_ms,
+    })
 }
 
 impl HeartbeatPlugin {
@@ -258,7 +246,7 @@ impl HeartbeatPlugin {
         }
     }
 
-    /// 开一轮 = 向 `<agent_adr>/inbox` 写一次（写路径负责落格与入队，#4）。
+    /// 开一轮 = 向**智能体地址**投递一条 `message.post`（地址决定容器：入队 + 开轮）。
     async fn fire_once(
         &self,
         parent: &Arc<dyn Plugin>,
@@ -267,35 +255,40 @@ impl HeartbeatPlugin {
         idle_ms: i64,
     ) -> VdfsResult<()> {
         let hb = HeartbeatConfig::from_metadata(&view.metadata);
-        let message = trigger_message(&view.id, &hb, idle_ms);
-        let body =
-            serde_json::to_string(&message).map_err(|e| VdfsError::Internal(e.to_string()))?;
+        let request = trigger_request(&view.id, &hb);
+        let trigger = trigger_declaration(idle_ms);
         // 心跳只是控制面调度器：智能体写路径归 worker，直接写本进程的 VDFS 会在 worker
         // 持令牌时拿到 NotTheWriter。先走同一条会话分发桥；没有运行时（单测）仍用
-        // 构造期注入的容器句柄兜底（route + `vdfs.write` 契约）。
+        // 构造期注入的容器句柄兜底（route + 契约）。
         // 完整地址来自 owner 随清单节点给出的 `agent_adr`，本插件不拿 `view.id` 拼 `<根>/agent/<id>`。
-        let addr = join_addr(&view.agent_adr, SEG_INBOX);
-        // 信封 = route 路径（资源地址）+ 动作标记 + 契约载荷（写体嵌套 `content`）。
-        let mut metadata = json!({ "path": &addr });
-        metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] = json!(vdfs_write::Request::ACTION_KEY);
+        //
+        // 触发声明走**信封 metadata**（`EVENT_TRIGGER_META_KEY`），不进载荷：它是控制面
+        // 声明，与 `workdir` / 来源主体同口径（DE-063 §3.1）。
+        let mut metadata = json!({ "path": &view.agent_adr });
+        metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
+            json!(symbio_plugin_api::message_post::ACTION_KEY);
+        metadata[EVENT_TRIGGER_META_KEY] = trigger.clone();
         let invoke = PluginMessageWire {
             metadata,
-            payload: json!({ "content": { "text": body } }),
+            payload: serde_json::to_value(&request)
+                .map_err(|e| VdfsError::Internal(e.to_string()))?,
         };
         if let Some(result) = symbio_http::dispatch_agent_invoke(invoke, VdfsCaller::Manager).await
         {
             return result.map(|_| ()).map_err(VdfsError::Internal);
         }
-        action_call(
-            parent,
-            &addr,
-            vdfs_write::Request {
-                content: VdfsContent::text(body),
-            },
-            req,
-        )
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+        // 兜底路径不用 `action_call`：它 fork 后只写载荷，而这条调用还要在同一个子上下文上
+        // 挂触发声明——先 fork、再挂键、再写载荷，顺序与 `action_call` 一致，只是多一步。
+        let sub = req.fork();
+        // 触发声明以 `Value` 落在同名键上（与线上 metadata 的非字符串值同形，
+        // 收件箱侧按 `Arc<Value>` 取回）。
+        sub.set_raw(EVENT_TRIGGER_META_KEY, Arc::new(trigger));
+        sub.set_payload(request).map_err(plugin_error_as_vdfs)?;
+        parent
+            .clone()
+            .route(view.agent_adr.clone(), sub)
+            .await
+            .map_err(plugin_error_as_vdfs)?;
         Ok(())
     }
 }

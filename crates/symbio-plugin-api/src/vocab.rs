@@ -30,7 +30,7 @@ pub const BEHAVIOR_TASK_TABLE: &str = "task_table";
 /// 子智能体启动端口：`agent` 调用，宿主为每个 worker 请求装配执行体。
 pub const PORT_AGENT_SUBAGENT: &str = "agent.subagent";
 
-/// 会话收件箱路径段：`agent` / `heartbeat` / `telegram` / `agent` 共用。
+/// 会话收件箱路径段：`agent` 自持的落点（投递走 `message.post`，这个段不是写面）。
 pub const SEG_INBOX: &str = "inbox";
 
 /// 详情表单能力位条件键；`mcp` 与 `model` 的详情动作共用。

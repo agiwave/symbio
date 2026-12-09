@@ -1156,8 +1156,42 @@ async fn message_post_rejects_room_fields_and_caller_identity() {
     assert!(p.inbox_items("s1").await.is_empty());
 }
 
+/// 触发声明是**控制面**声明（信封 metadata 的 `trigger`）：模型即便带可信写标记也
+/// 不能声明「这一轮是定时触发的」。能声明它就等于能自己给自己派活，而事实链会把
+/// 那记成一次自主触发。
 #[tokio::test]
-async fn model_cannot_forge_inbox_identity_or_trigger() {
+async fn message_post_trigger_is_control_plane_only() {
+    let (_dir, p) = fixture();
+    p.save_agent(&Agent::new("s1")).await.unwrap();
+    let req: Ctx = Arc::new(PluginSimpleRequest::from_parts(
+        serde_json::json!({}),
+        Some(&serde_json::Map::from_iter([(
+            symbio_platform::kernel::event::EVENT_TRIGGER_META_KEY.to_string(),
+            serde_json::json!({ "kind": "scheduled", "idle_ms": 1 }),
+        )])),
+    ));
+    req.set(VDFS_CALLER, VdfsCaller::Model);
+    req.set(TRUSTED_VDFS_WRITE, ());
+
+    let err = vdfs_dispatch(
+        &p,
+        &req,
+        "s1",
+        Req::Action {
+            action: symbio_plugin_api::message_post::ACTION_KEY.to_string(),
+            payload: Some(serde_json::json!({ "text": "自己给自己派活" })),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, VdfsError::Forbidden(_)), "{err:?}");
+    assert!(p.inbox_items("s1").await.is_empty(), "被拒投递不得入队");
+}
+
+/// 收件箱写面已关闭（DE-063 §5）：伪造的身份 / 触发连解析都到不了——
+/// 投递只有 `message.post` 一条路，身份由宿主铸。
+#[tokio::test]
+async fn inbox_write_is_closed_so_forged_bodies_never_reach_the_queue() {
     let (_dir, p) = fixture();
     vdfs_dispatch(
         &p,
@@ -1204,7 +1238,10 @@ async fn model_cannot_forge_inbox_identity_or_trigger() {
         )
         .await
         .unwrap_err();
-        assert!(matches!(err, VdfsError::Invalid(_)), "{body}: {err:?}");
+        assert!(
+            matches!(err, VdfsError::Forbidden(_)),
+            "{body}: 写面关闭后应当直接拒绝，而不是逐个字段判：{err:?}"
+        );
     }
     assert!(p.inbox_items("s1").await.is_empty(), "被拒写入不得入队");
     assert!(p.agent_of("s1").await.unwrap().messages.is_empty());

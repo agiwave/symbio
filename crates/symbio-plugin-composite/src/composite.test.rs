@@ -599,15 +599,16 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
     );
     composite
         .clone()
-        .route("agent/guard-1/inbox".to_string(), {
+        .route("agent/guard-1".to_string(), {
             let sub = ctx.fork();
-            let _ = sub.set_payload(vdfs_write::Request {
-                content: VdfsContent::text("停用心跳之后这条照发"),
+            let _ = sub.set_payload(symbio_plugin_api::message_post::Request {
+                text: "停用心跳之后这条照发".to_string(),
+                ..Default::default()
             });
             sub
         })
         .await
-        .expect("收件箱写路径照常（它不认识心跳在不在装配里）");
+        .expect("投递照常（它不认识心跳在不在装配里）");
 
     // 收尾：整树停机（会话的收件箱消费者是常驻任务）
     Plugin::stop(composite.clone(), PluginStopReason::Shutdown)

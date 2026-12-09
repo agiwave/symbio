@@ -160,49 +160,58 @@ fn agent_view_tolerates_a_node_without_metadata() {
     assert_eq!(AgentView::of(&node).metadata, json!({}));
 }
 
-/// 触发消息带**两片** `meta`，各有其消费者：`heartbeat` 给前端（这条是自动发的），
-/// `trigger` 给会话写路径（就地折叠成事实源里那四格）。
+/// 触发请求只声明正文与对账键；触发声明是**另一处**（信封 metadata）。
+///
+/// 消息本体（身份、角色、状态、`meta`）由收件箱铸——心跳不拼节点，否则同一类消息
+/// 在两处各有一套"谁是作者"的答案。
 #[test]
-fn trigger_message_carries_both_meta_slices() {
+fn trigger_request_declares_text_and_an_id_only() {
     let hb = HeartbeatConfig {
         enabled: true,
         interval_seconds: 120,
         prompt: "检查待办".to_string(),
         include_history: false,
     };
-    let m = trigger_message("s-7", &hb, 4_321);
+    let request = trigger_request("s-7", &hb);
 
-    assert_eq!(m.node_role(), Some(cm::NodeRole::User));
-    assert_eq!(
-        m.content.as_ref().map(|c| c.to_text()),
-        Some("检查待办".to_string())
-    );
-    let id = m.id.clone();
+    assert_eq!(request.text, "检查待办");
+    let id = request.id.clone().unwrap_or_default();
     assert!(
         id.starts_with("hb_s-7_"),
         "id 带触发时刻，两次心跳不同 id: {id}"
     );
+    assert!(request.images.is_empty(), "心跳不带图片");
+    assert!(
+        request.mentions.is_empty() && request.quote.is_none(),
+        "智能体地址上没有房间字段"
+    );
+    assert!(
+        request.author_adr.is_none(),
+        "作者由宿主注入，心跳不自报身份"
+    );
+}
 
-    let meta = m.meta.clone().unwrap_or_else(|| json!({}));
-    assert_eq!(meta["heartbeat"], json!(true));
-    assert_eq!(meta[EVENT_TRIGGER_META_KEY]["kind"], json!("scheduled"));
+/// 触发声明：产出方只说「是不是自主触发、空了多久」，认哪些 `kind` 由 core 登记表说话。
+#[test]
+fn trigger_declaration_carries_the_schedule() {
+    let trigger = trigger_declaration(4_321);
     assert_eq!(
-        meta[EVENT_TRIGGER_META_KEY]["kind"].as_str(),
+        trigger["kind"].as_str(),
         Some(EVENT_TRIGGER_KIND_SCHEDULED),
         "写死的字面量必须与 core 的词汇同源"
     );
-    assert_eq!(meta[EVENT_TRIGGER_META_KEY]["idle_ms"], json!(4_321));
+    assert_eq!(trigger["idle_ms"], json!(4_321));
 }
 
-/// 消息可被 `serde_json` 序列化：写路径那一跳传的是 JSON 文本，序列化失败等于不触发。
+/// 请求可被 `serde_json` 序列化：分发桥那一跳传的是 JSON 载荷，序列化失败等于不触发。
 #[test]
-fn trigger_message_serializes_for_the_inbox_write() {
+fn trigger_request_serializes_for_the_dispatch_bridge() {
     let hb = HeartbeatConfig {
         enabled: true,
         interval_seconds: 60,
         prompt: "巡检".to_string(),
         include_history: true,
     };
-    let body = serde_json::to_string(&trigger_message("s-1", &hb, 10));
-    assert!(body.is_ok(), "心跳消息必须能进收件箱写体");
+    let body = serde_json::to_value(trigger_request("s-1", &hb));
+    assert!(body.is_ok(), "心跳请求必须能进分发桥的载荷");
 }

@@ -190,12 +190,15 @@ fn model_allows_public_chat_routes() {
     }
     assert!(authorize("", "vdfs.root", json!({})).is_ok());
     assert!(authorize("event_bus/subscribe", "", json!({})).is_ok());
+    // 外部 Model 的唯一写面是投递：地址在自己声明的域内。
+    assert!(authorize("@vfs/agent/s1", "message.post", json!({ "text": "hello" })).is_ok());
+    // 收件箱 `vdfs.write` 已关闭（DE-063 §5）：它不再是一条投递路径。
     assert!(authorize(
         "@vfs/agent/s1/inbox",
         "vdfs.write",
         json!({ "content": { "text": "hello" } })
     )
-    .is_ok());
+    .is_err());
 }
 
 #[test]
@@ -294,28 +297,39 @@ fn model_checks_agent_and_pagination_confinement() {
     .is_err());
 }
 
+/// 写面只剩投递：`vdfs.write` 一律拒绝（收件箱写口已关闭），`message.post` 只许
+/// 打到自己声明的域内——域外地址与别名逃逸照旧拒。
 #[test]
-fn model_inbox_write_is_text_only_and_exact() {
-    for (addr, payload) in [
+fn model_write_face_is_post_only() {
+    for (addr, action, payload) in [
         (
             "@vfs/agent/s1/inbox",
-            json!({ "content": { "b64": "aGVsbG8=" } }),
+            "vdfs.write",
+            json!({ "content": { "text": "x" } }),
         ),
         (
-            "@vfs/agent/s1/inbox",
-            json!({ "content": { "text": "x", "b64": "eA==" } }),
+            "@vfs/agent/s1",
+            "vdfs.write",
+            json!({ "content": { "text": "x" } }),
         ),
         (
             "@vfs/agent/s1/message",
+            "vdfs.write",
             json!({ "content": { "text": "x" } }),
         ),
+        // 投递只能落在自己的域里：别的会话、域外挂载点都拒。
+        ("@vfs/agent/s2", "message.post", json!({ "text": "x" })),
+        ("@vfs/gateway", "message.post", json!({ "text": "x" })),
         (
-            "@vfs/agent/s1/inbox/extra",
-            json!({ "content": { "text": "x" } }),
+            "@vfs/agent/s1/inbox/../other",
+            "message.post",
+            json!({ "text": "x" }),
         ),
-        ("@vfs/agent/s1/inbox", json!({ "content": { "text": 4 } })),
     ] {
-        assert!(authorize(addr, "vdfs.write", payload).is_err());
+        assert!(
+            authorize(addr, action, payload).is_err(),
+            "{addr} 必须拒绝（{action}）"
+        );
     }
 }
 

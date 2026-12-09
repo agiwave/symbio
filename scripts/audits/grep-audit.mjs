@@ -23,8 +23,8 @@
  *   - S-016:        停机原因只有一个形状（`terminated.reason` / 停机格的 `why` 不许回来）
  *   - S-017:        恢复路径不许再有旁路（`resume.rs` 与 `resume_anchor` 零出现）——
  *                   唤醒 / 续写只能从事实进环
- *   - S-018:        收件箱写入只归控制面：投递走 `message.post`，`<A>/inbox` 的
- *                   写面只留 agent 自身与心跳触发（白名单外零出现）
+ *   - S-018:        收件箱写面只归实现本体：投递走 `message.post`，`<A>/inbox`
+ *                   的 `vdfs.write` 已关闭（白名单外零出现）
  *
  * 用法：
  *   node scripts/audits/grep-audit.mjs            # 审计 crates/（全部插件与 core）
@@ -825,16 +825,15 @@ runLineRule({
 //
 // 「把一条消息交给一个容器」只有一个协议：`message.post`。收件箱地址
 // （`<智能体地址>/inbox`）是**内部机制**——它承载的是"入队 + 开轮"，不是对外的
-// 投递入口；写体还是"裸文件"，同一件事因此有第二种线格式（纯文本 / `{content}` /
-// 整节点 JSON），并且允许可信调用方自带 `principal` 与 `meta`（身份有两个来源）。
+// 投递入口。写面已关闭：`vdfs.write` 到收件箱直接 `Forbidden`（DE-063 §5）。
 //
-// 允许保留的两类写者，都是控制面而非投递：
-//   · `symbio-plugin-agent`：agent 自身重开轮（retry / resume）与收件箱的实现本体；
-//   · `symbio-plugin-heartbeat`：自主触发（写体带 `meta.trigger`，先落触发事实）；
-//   · `symbio-plugin-api`：地址段的**词汇 owner**（`SEG_INBOX` 的定义处）。
+// 只允许保留一类写者：收件箱的实现本体（`symbio-plugin-agent`，`message.post`
+// 的落点，以及 `SEG_INBOX` 的节点构造）与地址段的**词汇 owner**
+// （`symbio-plugin-api` 的 `vocab.rs`）。心跳此前是第二个写者，现已改走
+// `message.post`——控制面与投递面不再各有一条写路径。
 //
 // 判据：白名单之外的生产代码出现 `SEG_INBOX` 或 `"/inbox"` 字面量即违规。测试文件
-// 不判——那里断言的是写面自身的拒绝行为（如二进制 / 伪造身份被拒）。
+// 不判——那里断言的是写面自身的拒绝行为（如 vdfs.write 被拒 / 伪造身份被拒）。
 const W018 = (l, i, lines) => {
   const marker = 'grep-audit-allow S-018:'
   const at = l.indexOf(marker)
@@ -846,13 +845,12 @@ const W018 = (l, i, lines) => {
 }
 
 runLineRule({
-  title: '--- S-018: 收件箱写入只归控制面（投递走 message.post）---',
+  title: '--- S-018: 收件箱写面只归实现本体（投递走 message.post）---',
   roots: ['crates', 'apps/cli/src', 'apps/desktop/src'],
   skipFile: (file) => {
     const rel = file.split(path.sep).join('/')
     if (rel.endsWith('.test.rs')) return true
     if (rel.includes('symbio-plugin-agent/src/')) return true
-    if (rel.includes('symbio-plugin-heartbeat/src/')) return true
     if (rel.endsWith('symbio-plugin-api/src/vocab.rs')) return true
     return false
   },
@@ -870,11 +868,11 @@ runLineRule({
     if (n > 0) {
       err(
         `S-018 违例：白名单外出现收件箱地址写入（${n} 处）——` +
-          '投递走 `message.post`（房间 / 会话两种地址），`<A>/inbox` 只留 agent 自身' +
-          '重开轮与心跳触发。命中：' + list.join('、'),
+          '投递走 `message.post`（房间 / 会话两种地址），`<A>/inbox` 的写面已关闭，' +
+          '只留 agent 自己的实现本体。命中：' + list.join('、'),
       )
     } else {
-      ok('S-018 通过：收件箱写入只在控制面（agent / heartbeat / 词汇 owner）')
+      ok('S-018 通过：收件箱写入只在实现本体（agent / 词汇 owner）')
     }
   },
 })

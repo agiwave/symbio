@@ -28,9 +28,9 @@
 //! 2. `vdfs.write <智能体地址>` 落子智能体元数据（`parent_agent_adr` → 存储归档父会话
 //!    子目录、不进用户会话列表；`mode` / `risk_level` / `model_adr` / `sandbox_adr`
 //!    随本条原样继承）；
-//! 3. `vdfs.write <智能体地址>/inbox` 发起本轮（输入面双轨已退役：`agent/chat/send`
-//!    不再存在，而子智能体不是本进程持有的会话实例，跨作用域写者只能走地址面；
-//!    该写入**受理即返回**，本轮在后台推进）；
+//! 3. `message.post <智能体地址>` 发起本轮（输入面双轨已退役：`agent/chat/send`
+//!    不再存在；投递只有这一个动作，地址决定容器。该投递**受理即返回**，本轮在
+//!    后台推进）；
 //! 4. 订阅子智能体的实时面（**一条**：`event_bus` + `vdfs.watch <智能体地址>`——
 //!    消息流式与智能体运行态都在上面），把子智能体过程经出口转播到
 //!    父视图（节点锚定到本工具调用之下）；
@@ -579,12 +579,12 @@ impl AgentRunCapability {
         let agent_addr = agent_vdfs_addr(&child_agent_id);
         vdfs_watch(&parent, &ctx, &agent_addr, true).await;
 
-        // ── 发起这一轮：发消息 = 写收件箱；恢复 = 对目标消息做动作 ──
+        // ── 发起这一轮：发消息 = `message.post`；恢复 = 对目标消息做动作 ──
         //
-        // `agent/chat/send` 已随输入面双轨退役。进程内入队
-        // 从此只剩**会话自己**那两条内部路径（收件箱写路径与它调的自主开轮）；一切跨作用域
-        // 的写者——本工具建的子智能体、CLI、telegram、心跳调度插件——都写地址面，
-        // 因为它们都不持有（也不该持有）那个 `AgentPlugin` 实例。
+        // `agent/chat/send` 已随输入面双轨退役，收件箱的 `vdfs.write` 也随后关闭
+        // （DE-063 §5）：一切跨作用域的写者——本工具建的子智能体、CLI、telegram、
+        // 心跳调度插件——都投递 `message.post`，因为它们都不持有（也不该持有）那个
+        // `AgentPlugin` 实例。
         //
         // 地址走**本作用域容器**的组合 vdfs 视图（`action_call`：fork + 动作契约 +
         // route，先例在 `validate_subagent_exists`）：容器把子插件按**实例名**列为

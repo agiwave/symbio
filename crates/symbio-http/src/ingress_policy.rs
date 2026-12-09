@@ -26,13 +26,13 @@ use crate::{HttpRequest, HttpResponse};
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 
+use symbio_plugin_api::message_post;
 use symbio_plugin_api::vdfs_root;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_tree;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
-use symbio_plugin_api::vdfs_write;
 
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(600);
 const IDEMPOTENCY_CAPACITY: usize = 4096;
@@ -180,12 +180,14 @@ pub fn authorize_model_message_at(
     }
 
     // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
-    // `ACTION_KEY`）走地址域校验，其余只放行系统握手。地址就是 route——容器
-    // 按地址首段分发。
+    // `ACTION_KEY`）走地址域校验，投递走投递闸，其余只放行系统握手。地址就是
+    // route——容器按地址首段分发。
     let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str())
         || is_vdfs_watch_action(&action)
-        || action == vdfs_write::Request::ACTION_KEY
         || action == vdfs_root::ACTION_KEY;
+    // 投递（`message.post`）：外部 Model 的唯一写面。收件箱 `vdfs.write` 已关闭
+    // （DE-063 §5），`vdfs.write` 因此不在放行集里——它不再是一条投递路径。
+    let is_post = action == message_post::ACTION_KEY;
     // 读 / 写动作：地址域就是声明值（读一处、写一处，都在它之下）。
     let require_domain = || {
         declared_domain
@@ -195,17 +197,15 @@ pub fn authorize_model_message_at(
     // 实时订阅的订阅地址：调用方给（`scope`，字符串或数组），缺省取声明值。
     // 地址是通用语法——`<根>/agent` 就是「智能体列表」，服务端不解释段名。
     let mut scopes: Vec<String> = Vec::new();
-    if is_vdfs_call {
+    if is_post {
+        path = authorize_post_addr(&path, &require_domain()?)?;
+    } else if is_vdfs_call {
         match action.as_str() {
             // 进入地址空间：不给地址，根由容器回答——没有域可校验。
             vdfs_root::ACTION_KEY => {}
-            a if MODEL_VDFS_READS.contains(&a) || is_vdfs_watch_action(a) => {
+            _ => {
                 path = authorize_scoped_addr(&path, &require_domain()?, &message.payload)?;
             }
-            vdfs_write::Request::ACTION_KEY => {
-                path = authorize_inbox_addr(&path, &require_domain()?, &message.payload)?;
-            }
-            _ => return Err(format!("外部 Model 不允许调用: {path} ({action})")),
         }
     } else if path == ROUTE_EVENT_BUS_SUBSCRIBE {
         // 实时面：订阅地址必须落在声明范围内，没有范围就没有订阅（fail-closed）。
@@ -313,29 +313,16 @@ fn authorize_scoped_addr(addr: &str, domain: &str, payload: &Value) -> Result<St
     Ok(normalized)
 }
 
-/// 收件箱写入授权（`vdfs.write`）：地址在信封 route 上，内容体是写契约的嵌套字段
-/// （`{"content": {"text": …, "b64": …}}`）。返回规范化后的地址。
-fn authorize_inbox_addr(addr: &str, domain: &str, payload: &Value) -> Result<String, String> {
-    let content = payload.get("content");
-    if !content
-        .and_then(|content| content.get("text"))
-        .is_some_and(Value::is_string)
-        || content
-            .and_then(|content| content.get("b64"))
-            .is_some_and(|value| !value.is_null())
-    {
-        return Err("外部 Model 只能向收件箱写入文本".to_string());
-    }
+/// 投递（`message.post`）的地址授权：地址在信封 route 上，只能是声明域内的一处。
+///
+/// 载荷形状**不在这里判**：契约（`message_post::Request`）与容器各自校验字段
+/// （房间拒 `id`、智能体拒 `mentions` / `quote` / `author_adr`），这条闸只回答
+/// 「这个地址在不在你的域里」。两边都判会让同一份规则有两个说法。
+fn authorize_post_addr(addr: &str, domain: &str) -> Result<String, String> {
     if !valid_scoped_addr(addr, domain) {
-        return Err("外部 Model 只能访问会话地址域".to_string());
+        return Err("外部 Model 只能向自己的会话投递".to_string());
     }
-    let normalized = vdfs_normalize_path(addr);
-    // 收件箱地址 = `{声明域}/inbox`：只能写自己那一家的收件箱。
-    if normalized != format!("{domain}/inbox") {
-        // grep-audit-allow S-018: 这是不可信 Model 入口的**授权闸**（只许写自己那家的收件箱、只许文本），不是投递实现；收口要先给 Model 开 `message.post`，属能力决策（见 DE-063 §5.1）
-        return Err("外部 Model 只能写入会话收件箱".to_string());
-    }
-    Ok(normalized)
+    Ok(vdfs_normalize_path(addr))
 }
 
 /// 地址域归属：`addr` 等于 `scope` 或在其之下（段边界对齐——`scope` 的前缀必须是

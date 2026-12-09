@@ -876,9 +876,9 @@ mod words;
 pub(crate) use self::nodes::{
     agent_content, agent_node, agent_node_readonly, history_dir_node, inbox_dir_node,
     inbox_item_node, inbox_item_path, internal_dirs, message_node, message_of, message_path,
-    message_text, messages_dir_node, ordered, overlay_live, parse_agent_path, parse_inbox_message,
-    parse_trusted_inbox_message, subtree_nodes, tool_archives_dir_node, transcript_window,
-    trigger_declaration, window_params, AgentRuntime, VdfsAgentPath,
+    message_text, messages_dir_node, ordered, overlay_live, parse_agent_path, subtree_nodes,
+    tool_archives_dir_node, transcript_window, trigger_declaration, window_params, AgentRuntime,
+    VdfsAgentPath,
 };
 pub(crate) use self::words::{
     EXT_AGENT, EXT_MESSAGE, KIND_INBOX, KIND_MESSAGES, OUTCOME_ABORTED, OUTCOME_COMPLETED,
