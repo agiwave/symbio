@@ -11,6 +11,7 @@
 use super::actions;
 use super::vdfs_provider::{VdfsOp, VdfsReply};
 use super::*;
+use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::{
     AdrNewType, VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult,
 };
@@ -18,6 +19,38 @@ use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::plugin_error_as_vdfs;
 
 use symbio_plugin_api::vdfs_write;
+
+#[cfg(test)]
+#[path = "vdfs_catalog.test.rs"]
+mod tests;
+
+/// 请求正文 → 收件箱写体里的 `content`（`MessageContent`）。
+///
+/// 图片按**上传字节**进来，落成 `data:` URL 的 `ContentPart`——与前端会话面板
+/// 今天在节点里塞的形状一致，因此解析侧一行不改（`parse_inbox_message` 只认
+/// `content` 字段，身份与 id 由宿主生成）。
+pub(super) fn inbox_content(
+    request: &symbio_plugin_api::message_post::Request,
+) -> cm::MessageContent {
+    if request.images.is_empty() {
+        return cm::MessageContent::Text(request.text.clone());
+    }
+    let mut parts: Vec<cm::ContentPart> = Vec::new();
+    if !request.text.is_empty() {
+        parts.push(cm::ContentPart::Text {
+            text: request.text.clone(),
+        });
+    }
+    for image in &request.images {
+        parts.push(cm::ContentPart::ImageUrl {
+            image_url: cm::ImageUrl {
+                url: format!("data:{};base64,{}", image.mime, image.b64),
+                detail: None,
+            },
+        });
+    }
+    cm::MessageContent::Parts(parts)
+}
 
 /// 会话根可转发到内部消息域的动作闭集。消息 id 是消息主键，不是智能体地址。
 fn is_message_targeted_action(action: &str) -> bool {
@@ -351,24 +384,61 @@ impl AgentPlugin {
                 Ok(VdfsReply::Unit)
             }
             req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
+            // 投递（`message.post`）：与房间同一个信封，落点是**收件箱**。
+            //
+            // 容器专属字段在这里显式拒绝：智能体地址上的消息是私聊，`mentions` /
+            // `quote` 是房间字段，`author_adr` 是宿主按入口注入的——模型或第三方
+            // 自报身份会把"谁发的"变成可伪造字段（DE-063 §3.2）。
+            VdfsOp::Action { action, payload }
+                if action == symbio_plugin_api::message_post::ACTION_KEY =>
+            {
+                let request: symbio_plugin_api::message_post::Request = serde_json::from_value(
+                    payload.ok_or_else(|| VdfsError::invalid("message.post 缺少请求正文"))?,
+                )
+                .map_err(|error| VdfsError::invalid(format!("message.post 请求无效：{error}")))?;
+                if !request.mentions.is_empty() || request.quote.is_some() {
+                    return Err(VdfsError::invalid(
+                        "智能体地址不接受 mentions / quote：在群里点名请打到房间地址",
+                    ));
+                }
+                if request.author_adr.is_some() {
+                    return Err(VdfsError::invalid(
+                        "智能体地址不接受 author_adr：私聊作者由宿主按入口注入",
+                    ));
+                }
+                if request.text.trim().is_empty() && request.images.is_empty() {
+                    return Err(VdfsError::invalid("消息要么有正文，要么有图片"));
+                }
+                let content = inbox_content(&request);
+                let mut write =
+                    VdfsContent::text(serde_json::json!({ "content": content }).to_string());
+                write.create = true;
+                let reply = self
+                    .inbox_at(
+                        ctx,
+                        path,
+                        id,
+                        request.id.as_deref(),
+                        VdfsOp::Write { content: write },
+                    )
+                    .await?;
+                // 回执的 `name` 是条目自己的 id（写具名条目时回执不带 name，调用方
+                // 给的 id 就是身份）。两条都收口到同一个 `Response.id`。
+                let item_id = match reply {
+                    VdfsReply::Write(write) => write
+                        .name
+                        .or_else(|| request.id.clone())
+                        .unwrap_or_default(),
+                    _ => String::new(),
+                };
+                Ok(VdfsReply::Post(symbio_plugin_api::message_post::Response {
+                    id: item_id,
+                    seq: None,
+                }))
+            }
             // 中止（`DE-047` 驱动级信号）：**只置位、不取走**。取走之后本轮后续派发
             // （如工具行）读到的是新造的死信号——「用户按下中止、工具照常跑」。
             // 注销只在 `finish_turn` 的同一临界区做一次。
-            VdfsOp::Action { action, payload } if action == actions::send::ACTION_KEY => {
-                let request: actions::send::Request = serde_json::from_value(
-                    payload.ok_or_else(|| VdfsError::invalid("agent.send 缺少请求正文"))?,
-                )
-                .map_err(|error| VdfsError::invalid(format!("agent.send 请求无效：{error}")))?;
-                let mut content = VdfsContent::text(request.text);
-                content.create = true;
-                self.inbox_at(ctx, path, id, None, VdfsOp::Write { content })
-                    .await?;
-                Ok(VdfsReply::Action(Outcome {
-                    ok: true,
-                    message: "消息已入队".to_string(),
-                    data: None,
-                }))
-            }
             VdfsOp::Action { action, payload } if action == actions::ABORT => {
                 self.agent_of(id).await?;
                 let state = self.active_mgr.get_or_create(id).await;

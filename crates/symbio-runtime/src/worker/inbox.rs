@@ -195,7 +195,7 @@ impl DurableInbox {
         let inbox = Self {
             epochs: EpochRegistry::new(&agent_addr, &agent_dir)?,
             agent_addr,
-            root: agent_dir.join("worker").join("inbox"),
+            root: agent_dir.join("worker").join("inbox"), // grep-audit-allow S-018: worker 的磁盘投递队列（`<agent_dir>/worker/inbox`），与 VDFS 收件箱地址段同名不同物，不经地址面
         };
         inbox.ensure_dirs()?;
         Ok(inbox)

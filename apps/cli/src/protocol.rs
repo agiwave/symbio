@@ -17,8 +17,8 @@ use symbio_platform::kernel::chat::chat_node::{ChatNode, MessageContent, NodeSta
 /// 智能体挂载点声明的新建资源类型词（`VdfsNewType.ext`）。
 pub(crate) const AGENT_CREATE_EXT: &str = "agent";
 
-/// 会话发送动作。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
-pub(crate) const AGENT_SEND: &str = "agent.send";
+/// 会话发送动作（`message.post`）。调用地址是完整 `agent_adr`，不是 inbox 内部路径。
+pub(crate) const AGENT_SEND: &str = "message.post";
 
 /// 会话读数动作（原 `agent/stats` 路由）：地址 + 动作，调用方只持有 adr。
 pub(crate) const AGENT_STATS: &str = "agent.stats";

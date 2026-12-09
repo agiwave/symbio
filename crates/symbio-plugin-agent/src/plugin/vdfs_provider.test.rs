@@ -340,6 +340,12 @@ async fn vdfs_dispatch(
                     actions::REJECT => sub.set_payload(actions::reject::Request { payload }),
                     actions::RETRY => sub.set_payload(actions::retry::Request { payload }),
                     actions::SUPPLY => sub.set_payload(actions::supply::Request { payload }),
+                    symbio_plugin_api::message_post::ACTION_KEY => {
+                        let request: symbio_plugin_api::message_post::Request =
+                            serde_json::from_value(payload.unwrap_or_default())
+                                .map_err(|error| PluginError::ValidationError(error.to_string()))?;
+                        sub.set_payload(request)
+                    }
                     // 未知动作也要如实写进标记桶：让请求走到分发层的 NotImplemented，
                     // 而不是在测试辅助里提前挡成 NotFound（那会掩盖分发层的真实行为）。
                     other => sub.set_payload(other),
@@ -1090,6 +1096,64 @@ async fn model_cannot_create_or_mutate_agent_policy_metadata() {
         p.agent_of("s2").await,
         Err(VdfsError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn message_post_enqueues_text_and_returns_the_item_id() {
+    let (_dir, p) = fixture();
+    p.save_agent(&Agent::new("s1")).await.unwrap();
+
+    let resp = vdfs_dispatch(
+        &p,
+        &vctx(),
+        "s1",
+        Req::Action {
+            action: symbio_plugin_api::message_post::ACTION_KEY.to_string(),
+            payload: Some(serde_json::json!({ "text": "你好", "id": "client-1" })),
+        },
+    )
+    .await
+    .unwrap();
+    let body = payload_as::<symbio_plugin_api::message_post::Response>(resp.0).unwrap();
+    assert_eq!(body.id, "client-1");
+    assert!(body.seq.is_none());
+
+    // 入队后立刻开轮：那条消息已经出队并落进转写（回执的 id 与消息 id 同一个）。
+    let agent = p.agent_of("s1").await.unwrap();
+    let message = agent
+        .messages
+        .iter()
+        .find(|m| m.id == "client-1")
+        .expect("投递的消息应当落进转写");
+    assert_eq!(message.content.as_ref().unwrap().to_text(), "你好");
+}
+
+#[tokio::test]
+async fn message_post_rejects_room_fields_and_caller_identity() {
+    let (_dir, p) = fixture();
+    p.save_agent(&Agent::new("s1")).await.unwrap();
+    let member = symbio_platform::vap_addr!("agent/other");
+
+    for payload in [
+        serde_json::json!({ "text": "x", "mentions": [member] }),
+        serde_json::json!({ "text": "x", "quote": "m1" }),
+        serde_json::json!({ "text": "x", "author_adr": member }),
+        serde_json::json!({ "text": "   " }),
+    ] {
+        let err = vdfs_dispatch(
+            &p,
+            &vctx(),
+            "s1",
+            Req::Action {
+                action: symbio_plugin_api::message_post::ACTION_KEY.to_string(),
+                payload: Some(payload.clone()),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, VdfsError::Invalid(_)), "{payload}: {err:?}");
+    }
+    assert!(p.inbox_items("s1").await.is_empty());
 }
 
 #[tokio::test]

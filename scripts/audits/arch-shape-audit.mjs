@@ -1076,6 +1076,14 @@ const ruleLine = (ok, rule, desc) =>
 // 以及带括号的参数（`any(...)`）——夹具模块常以 feature 门控出现，只认字面 `cfg(test)`
 // 会把 `symbio-sdk` 的 `test_fixtures` 读成生产代码，于是夹具里那份**事件名清单**
 // 被判成「折叠抄拼写」。夹具交自己的字面量是合法的（ /  的证据形态）。
+//
+// ## `ACTION_KEY` 的定义不算折叠
+//
+// 判据认的是「把名字读回代码」的用法（`match e.kind.as_str() { "…" => … }`）。而
+// `pub const ACTION_KEY: &str = "message.post"` 是**声明**：动作名的 owner 就是契约模块
+// （DE-061「一动作一契约模块」）。两者不区分，动作名一旦与 `Entity` 变体同首段
+// （`message`）就被判红，唯一出路是改名——那是让守卫决定词汇。故按行识别
+// `const ACTION_KEY: &str =`，命中即豁免并计数（不静默：豁免条数打在结论里）。
 const CFG_TEST_DECL_RE = /#\[cfg\(((?:[^()]|\([^()]*\))*)\)\]\s*(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;/g
 
 /** 被 `#[cfg(test)] mod x;` 声明的模块文件（按 Rust 的两种落点解析）。 */
@@ -1119,11 +1127,29 @@ function entityNameSet(abs) {
 const entityNames = entityNameSet(vocabPaths.kernelEvents)
 const testOnlyFiles = cfgTestModuleFiles(scanDirs)
 const eventNameHits = []
+/**
+ * `ACTION_KEY` 常量的**定义处**不是折叠点。
+ *
+ * 动作名（`message.post`）的 owner 就是契约模块（DE-061「一动作一契约模块」）：那个
+ * `pub const ACTION_KEY: &str = "…"` 是**声明**，不是「按名字分支」。判据要挡的是
+ * `match e.kind.as_str() { "chat.assistant.final" => … }` 这类把名字读回代码的折叠。
+ * 不区分两者，动作名一旦与 `Entity` 变体同首段（`message`）就被判红，于是只能靠改名
+ * 绕开——那是让守卫决定词汇，而不是反过来。
+ */
+const ACTION_KEY_DECL_RE = /\bconst\s+ACTION_KEY\s*:\s*&/
+let actionKeyDecls = 0
 if (entityNames) {
   const litRe = new RegExp(`"((?:${[...entityNames].join('|')})\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*)"`, 'g')
   for (const f of coreTexts) {
     if (testOnlyFiles.has(f.rel)) continue
     for (const m of f.text.matchAll(litRe)) {
+      const start = f.text.lastIndexOf('\n', m.index) + 1
+      const end = f.text.indexOf('\n', m.index)
+      const lineText = f.text.slice(start, end < 0 ? undefined : end)
+      if (ACTION_KEY_DECL_RE.test(lineText)) {
+        actionKeyDecls++
+        continue
+      }
       const line = f.text.slice(0, m.index).split('\n').length
       eventNameHits.push({ rel: f.rel, line, name: m[1] })
     }
@@ -1134,6 +1160,13 @@ if (entityNames) {
       `\`${hit.rel}:${hit.line}\` 出现了事件名字面量 \`"${hit.name}"\` —— ` +
         'core 的折叠按**构造期词汇面**认名字（`ChatVocab` / `MessageVocab` / `CommitmentVocab`），' +
         '不抄拼写：写死一个字面量等于把「加一条事件要改架构」那条边接回来（DE-024  / ）',
+    )
+  }
+  if (actionKeyDecls > 0) {
+    console.log(
+      dim(
+        `       CS-008 豁免 ${actionKeyDecls} 处 \`ACTION_KEY\` 常量定义（动作名的 owner 就是契约模块，不是折叠点）`,
+      ),
     )
   }
 }

@@ -148,7 +148,7 @@ export default defineCase(
         { content: { create: true, text: JSON.stringify({ metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' } }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(agentAddr, 'message.post', { text });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 
@@ -318,7 +318,7 @@ export default defineCase(
           agentAddr,
           'vdfs.write',
           { content: { create: true, text: JSON.stringify({ metadata: { workdir: hdOff.workdir, mode: 'auto', risk_level: 'medium' } }) } });
-        await cliOff.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
+        await cliOff.actionInvoke(agentAddr, 'message.post', { text: '谢谢' });
         // 关掉判决 ⇒ 「谢谢」照旧进工具循环 ⇒ 必然有一次 LLM 请求
         await waitFor(async () => (await reqCount()) - offBase >= 1, {
           what: 'D 线（判决关闭）出现 LLM 请求',
@@ -368,7 +368,7 @@ export default defineCase(
           agentAddr,
           'vdfs.write',
           { content: { create: true, text: JSON.stringify({ metadata: { workdir: hdUn.workdir, mode: 'auto', risk_level: 'medium' } }) } });
-        await cli2.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: '谢谢' } });
+        await cli2.actionInvoke(agentAddr, 'message.post', { text: '谢谢' });
         await waitFor(async () => (await reqCount()) - unmBase >= 1, {
           what: 'E 线（卸载判决插件）出现 LLM 请求',
           timeoutMs: 40_000,

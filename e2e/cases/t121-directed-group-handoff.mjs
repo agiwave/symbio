@@ -103,7 +103,7 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
       title: '定向交接', members: [RESEARCHER, WRITER],
     });
     const room = trimAddr(created.room_adr);
-    await action(room, 'chat.send', {
+    await action(room, 'message.post', {
       text: '只请研究员调查，写手先不要回答。',
       mentions: [RESEARCHER],
     });

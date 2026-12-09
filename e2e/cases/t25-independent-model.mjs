@@ -169,7 +169,7 @@ export default defineCase(
         }) } });
       assertEq(created.status, 200, `创建会话 ${aid}（${JSON.stringify(created.body)?.slice(0, 300)}）`);
 
-      const w = await cli.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(agentAddr, 'message.post', { text });
       assertEq(w.status, 200, `写收件箱 ${aid}（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     };
 

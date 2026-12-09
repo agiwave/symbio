@@ -37,7 +37,7 @@ import {
   runCli,
   startLongLivedCli,
   createAgent,
-  sendInbox,
+  postMessage,
   readAgentMessages,
   waitFor,
   readFileSyncSafe,
@@ -185,7 +185,7 @@ export default defineCase(
           mode: 'auto',
           risk_level: 'medium',
         });
-        const sent = await sendInbox(api, PEER_SID, PEER_Q, {
+        const sent = await postMessage(api, PEER_SID, PEER_Q, {
           source_principal: 'vap://agent/main',
         });
         assertEq(

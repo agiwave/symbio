@@ -83,7 +83,6 @@ async function openAgent(cli, { aid, workdir }) {
   assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
 
   const agentAddr = `${root}/agent/${aid}`;
-  const inboxAddr = `${agentAddr}/inbox`;
   const created = await cli.actionInvoke(
     agentAddr,
     'vdfs.write',
@@ -94,14 +93,14 @@ async function openAgent(cli, { aid, workdir }) {
 
   /** 写一条补充进收件箱，返回它的**条目名**（= 消息 id：地址末段即身份） */
   const write = async (text) => {
-    const r = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text } });
+    const r = await cli.actionInvoke(agentAddr, 'message.post', { text });
     assertEq(r.status, 200, `写收件箱（${JSON.stringify(r.body)?.slice(0, 300)}）`);
-    const iid = r.body?.data?.name;
+    const iid = r.body?.data?.id;
     assert(typeof iid === 'string' && iid.length > 0, `回执应给出条目名（实际 ${JSON.stringify(iid)}）`);
     return iid;
   };
 
-  return { agentAddr, inboxAddr, write };
+  return { agentAddr, write };
 }
 
 export default defineCase(

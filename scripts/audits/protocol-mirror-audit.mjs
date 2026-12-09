@@ -226,8 +226,8 @@ const ALIASES = [
   },
   {
     ts: 'ADR_ACTION_SEND',
-    rust: { file: 'crates/symbio-plugin-agent/src/plugin/actions.rs', name: 'send' },
-    what: '会话动作：向会话地址发送一条用户消息',
+    rust: { file: 'crates/symbio-platform/src/contract/message_post.rs', name: 'ACTION_KEY' },
+    what: '投递动作：把一条消息交给一个容器（房间 / 会话）',
   },
   {
     ts: 'ADR_ACTION_STATS',

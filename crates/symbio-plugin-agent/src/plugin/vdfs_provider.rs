@@ -71,6 +71,7 @@ pub(crate) enum VdfsReply {
     Stat(VdfsNode),
     Read(VdfsContent),
     Write(vdfs_write::Response),
+    Post(symbio_plugin_api::message_post::Response),
     Action(Outcome),
     Unit,
 }
@@ -101,14 +102,14 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
         // 会话域的删除一律单条 / 空目录，递归语义由 delete 契约自带、域内不读
         Some(vdfs_delete::Request::ACTION_KEY) => Ok(VdfsOp::Delete),
         Some(vdfs_mkdir::ACTION_KEY) => Ok(VdfsOp::Mkdir),
-        Some(actions::send::ACTION_KEY) => {
+        Some(symbio_plugin_api::message_post::ACTION_KEY) => {
             let request = ctx
-                .payload::<actions::send::Request>()
+                .payload::<symbio_plugin_api::message_post::Request>()
                 .map_err(plugin_error_as_vdfs)?;
             Ok(VdfsOp::Action {
-                action: actions::send::ACTION_KEY.to_string(),
+                action: symbio_plugin_api::message_post::ACTION_KEY.to_string(),
                 payload: Some(serde_json::to_value(request).map_err(|error| {
-                    VdfsError::internal(format!("序列化 agent.send 请求失败：{error}"))
+                    VdfsError::internal(format!("序列化 message.post 请求失败：{error}"))
                 })?),
             })
         }
@@ -232,6 +233,7 @@ pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayloa
         VdfsReply::Stat(node) => respond(&node),
         VdfsReply::Read(content) => respond(&content),
         VdfsReply::Write(w) => respond(&w),
+        VdfsReply::Post(p) => respond(&p),
         VdfsReply::Action(a) => respond(&a),
         VdfsReply::Unit => respond_empty(),
     }

@@ -98,7 +98,7 @@ async fn subagent_rejects_a_child_owned_by_another_parent() {
 /// 平级智能体（没有 `parent_agent_adr`）可以接收投递：归属那一关放行。
 ///
 /// 判据取的是**下一关**的拒绝文案——本用例故意给空 route，于是它必然停在
-/// 「只允许 vdfs.write 或 agent.* 动作」。若归属校验仍然拦平级，错误会变成
+/// 「只允许 vdfs.write / message.post 或 agent.* 动作」。若归属校验仍然拦平级，错误会变成
 /// 「缺少父会话地址」，这条断言就红了：用后一关的拒绝证明前一关已过。
 #[tokio::test]
 async fn subagent_accepts_a_peer_agent_without_declared_parent() {
@@ -129,8 +129,55 @@ async fn subagent_accepts_a_peer_agent_without_declared_parent() {
     .await
     .expect_err("empty route is still rejected");
     assert!(
-        error.contains("只允许 vdfs.write 或 agent.* 动作"),
+        error.contains("只允许 vdfs.write / message.post 或 agent.* 动作"),
         "{error}"
+    );
+}
+
+/// 投递动作也是合法的子会话启动动作（`agent_run` 的投递走 `message.post`）。
+///
+/// 判据取的是**下一关**的拒绝文案：本用例给 `message.post` + 合法地址，于是闸放行后
+/// 停在归属校验（声明地址与目标不一致）——若动作闸仍然只认 `vdfs.write`，错误会是
+/// 「只允许 vdfs.write / message.post 或 agent.* 动作」。
+#[tokio::test]
+async fn subagent_start_accepts_message_post() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let agents = temp.path().join("agent");
+    let parent_dir = agents.join("parent");
+    write_agent(&parent_dir, "parent", None);
+    write_agent(&agents.join("peer"), "peer", None);
+    let supervisor = WorkerSupervisor::new(
+        temp.path().to_path_buf(),
+        crate::root_factory::tests::test_root_factory(),
+    )
+    .expect("supervisor");
+    let parent = EpochRegistry::new(agent_addr_of("parent"), parent_dir)
+        .expect("registry")
+        .allocate(supervisor.inner.build_id.clone())
+        .expect("epoch");
+
+    let post = PluginMessageWire {
+        metadata: json!({
+            "path": agent_addr_of("peer"),
+            "agent_adr": agent_addr_of("other"),
+            "action": symbio_plugin_api::message_post::Request::ACTION_KEY,
+        }),
+        payload: json!({ "text": "hello" }),
+    };
+    let error = start_subagent(
+        &supervisor.inner,
+        &parent,
+        &agent_addr_of("peer"),
+        post,
+        VdfsCaller::Model,
+        &CancellationToken::new(),
+        &AtomicBool::new(false),
+    )
+    .await
+    .expect_err("declared address must match the target");
+    assert!(
+        !error.contains("只允许 vdfs.write"),
+        "message.post 应通过动作闸：{error}"
     );
 }
 
@@ -277,7 +324,7 @@ async fn subagent_rejects_control_routes_before_spawning() {
     )
     .await
     .expect_err("must reject control routes");
-    assert!(error.contains("只允许 vdfs.write 或 agent.* 动作"));
+    assert!(error.contains("只允许 vdfs.write / message.post 或 agent.* 动作"));
 }
 
 #[test]

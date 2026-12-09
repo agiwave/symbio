@@ -59,7 +59,6 @@ use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction, ResumeRequest};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
-use symbio_plugin_api::ActionRequest;
 use symbio_plugin_api::{
     action_call, event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
     plugin_error_as_vdfs, EVENT_BUS_KIND_VDFS,
@@ -92,7 +91,7 @@ use symbio_plugin_api::vdfs_write;
 ///
 /// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处，
 /// 拼错表现为「消息进不去队列」，不会静默错乱。
-use symbio_plugin_api::vocab::{PORT_AGENT_SUBAGENT, SEG_INBOX};
+use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 
 /// agent_run 能力：把任务委托给一个地址（子智能体或平级智能体）。
 pub struct AgentRunCapability {
@@ -600,19 +599,13 @@ impl AgentRunCapability {
             let message = if let Some(m) = &first_message {
                 // 信封 = route 路径（资源地址）+ 动作标记 + 契约载荷
                 // （写体嵌套在 `content` 里，与前端 / e2e 同一形状）。
-                let mut metadata = worker_request_metadata(
-                    &ctx,
-                    &format!("{agent_addr}/{SEG_INBOX}"),
-                    &child_agent_id,
-                    &effective_workdir,
-                );
+                let mut metadata =
+                    worker_request_metadata(&ctx, &agent_addr, &child_agent_id, &effective_workdir);
                 metadata[symbio_plugin_api::PLUGIN_ACTION_KEY] =
-                    json!(vdfs_write::Request::ACTION_KEY);
+                    json!(symbio_plugin_api::message_post::ACTION_KEY);
                 PluginMessageWire {
                     metadata,
-                    payload: json!({
-                        "content": { "text": m.clone() },
-                    }),
+                    payload: json!({ "text": m.clone() }),
                 }
             } else if let Some(r) = &resume_req {
                 let mut metadata = worker_request_metadata(
@@ -684,9 +677,10 @@ impl AgentRunCapability {
         } else if let Some(message) = first_message {
             action_call(
                 &parent,
-                &format!("{rel}/{SEG_INBOX}"),
-                vdfs_write::Request {
-                    content: VdfsContent::text(message),
+                &rel,
+                symbio_plugin_api::message_post::Request {
+                    text: message,
+                    ..Default::default()
                 },
                 &ctx,
             )

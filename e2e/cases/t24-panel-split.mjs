@@ -155,7 +155,7 @@ export default defineCase(
           metadata: { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' },
         }) } });
       assertEq(created.status, 200, `创建会话（${JSON.stringify(created.body)?.slice(0, 300)}）`);
-      const w = await cli.actionInvoke(`${agentAddr}/inbox`, 'vdfs.write', { content: { text: ASK } });
+      const w = await cli.actionInvoke(agentAddr, 'message.post', { text: ASK });
       assertEq(w.status, 200, `写收件箱（${JSON.stringify(w.body)?.slice(0, 300)}）`);
 
       await waitFor(

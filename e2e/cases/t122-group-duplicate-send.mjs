@@ -70,16 +70,16 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
       title: '重复发言', members: [ASSISTANT],
     });
     const room = trimAddr(created.room_adr);
-    await action(room, 'chat.send', { text: '请回复一次。', mentions: [ASSISTANT] });
+    await action(room, 'message.post', { text: '请回复一次。', mentions: [ASSISTANT] });
 
     await waitFor(async () => {
       const snapshot = await action(room, 'chat.snapshot');
       return snapshot.messages.length >= 2;
     }, { what: '助手回复落入房间', timeoutMs: 10_000 });
 
-    // 成功 chat_send 后本轮即收口，不再有下一次模型请求；直接重放同一发送，
+    // 成功发言后本轮即收口，不再有下一次模型请求；直接重放同一发送，
     // 验证调用方会收到显式校验错误（同批第二个工具调用也走同一规则）。
-    const duplicate = await invoke(room, { text: '同一句回复', principal_adr: ASSISTANT }, { action: 'chat.send' });
+    const duplicate = await invoke(room, { text: '同一句回复', author_adr: ASSISTANT }, { action: 'message.post' });
     assertEq(duplicate.status, 400, `重复发送应被拒绝：${JSON.stringify(duplicate.body)}`);
     assert(JSON.stringify(duplicate.body).includes('重复'), '错误应明确说明重复');
 

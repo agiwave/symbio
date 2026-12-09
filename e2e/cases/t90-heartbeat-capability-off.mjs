@@ -153,7 +153,7 @@ async function bootSide(label, { heartbeatEnabled }) {
       return addr;
     },
     async say(addr, text) {
-      const w = await cli.actionInvoke(`${addr}/inbox`, 'vdfs.write', { content: { text } });
+      const w = await cli.actionInvoke(addr, 'message.post', { text });
       assertEq(w.status, 200, `写收件箱（${JSON.stringify(w.body)?.slice(0, 300)}）`);
     },
     /** 转写里的 user 发言正文（读出口 = 前端加载历史同一出口）。 */

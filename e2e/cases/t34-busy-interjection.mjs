@@ -123,7 +123,7 @@ export default defineCase(
       await cli.waitGatewayReady();
       const root = (await cli.actionInvoke('', 'vdfs.root')).body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
-      const inboxAddr = `${root}/agent/${AID}/inbox`;
+      const agentAddr = `${root}/agent/${AID}`;
 
       // ── 第 1 轮：登记一个在跑任务（就绪集 = 用户可见的任务在场）──────────
       cli.send(`请${DECLARE}`);
@@ -145,7 +145,7 @@ export default defineCase(
         timeoutMs: 30_000,
       });
 
-      const interjected = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text: INTERJECT } });
+      const interjected = await cli.actionInvoke(agentAddr, 'message.post', { text: INTERJECT });
       assertEq(
         interjected.status,
         200,

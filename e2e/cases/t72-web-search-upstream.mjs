@@ -114,7 +114,6 @@ export default defineCase(
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
-      const inboxAddr = `${agentAddr}/inbox`;
       const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
@@ -125,7 +124,7 @@ export default defineCase(
         (await mock.requests()).filter((r) => r.path === path);
 
       // ── ① Tavily 路径：基址被替换，载荷（query / api_key）真的到了靶子 ──
-      await runTurn(cli, rt, inboxAddr, '第一轮查一下');
+      await runTurn(cli, rt, agentAddr, '第一轮查一下');
 
       // ── ② 配置热切：vdfs.write 清空 tavily key ⇒ 同进程内下一轮落 DDG 回退 ──
       //
@@ -146,7 +145,7 @@ export default defineCase(
         { content: { text: JSON.stringify(cfgObj, null, 2) } });
       assertEq(w.status, 200, `写 PLUGIN.yml 应 200（实得 ${JSON.stringify(w)}）`);
 
-      await runTurn(cli, rt, inboxAddr, '第二轮查一下');
+      await runTurn(cli, rt, agentAddr, '第二轮查一下');
 
       // ── 证据①：四次请求 = 两轮用户消息 + 两次工具结果回灌 ──
       const reqs = await llm.requests();
@@ -202,9 +201,9 @@ export default defineCase(
 );
 
 /** 往收件箱发一句，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。 */
-async function runTurn(cli, rt, inboxAddr, text) {
+async function runTurn(cli, rt, agentAddr, text) {
   const mark = rt.agentChanges().length;
-  const w = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text } });
+  const w = await cli.actionInvoke(agentAddr, 'message.post', { text });
   assertEq(w.status, 200, `写收件箱「${text}」：${JSON.stringify(w.body)?.slice(0, 300)}`);
   await waitFor(
     () => {

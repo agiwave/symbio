@@ -310,8 +310,15 @@ impl ChatPlugin {
         &self,
         _ctx: &Arc<dyn PluginInvokeRequest>,
         room_id: &str,
-        request: actions::SendRequest,
+        request: actions::PostRequest,
     ) -> VdfsResult<Message> {
+        if request.id.is_some() {
+            // 房间消息的身份由 `seq` 分配：客户端 id 在房间里没有落点。静默忽略
+            // 会让调用方以为"按 id 幂等"，所以这里显式拒绝（DE-063 §3.2）。
+            return Err(VdfsError::invalid(
+                "房间消息不接受调用方 id：消息 id 由房间按顺序分配",
+            ));
+        }
         let text = request.text.trim().to_string();
         if text.len() > MAX_TEXT_BYTES {
             return Err(VdfsError::invalid("消息正文不能超过 65536 字节"));
@@ -399,10 +406,10 @@ impl ChatPlugin {
                 return Err(VdfsError::invalid(format!("引用的目标消息不存在：{quote}")));
             }
         }
-        if let Some(adr) = request.principal_adr.as_deref() {
+        if let Some(adr) = request.author_adr.as_deref() {
             require_principal_adr(adr)?;
         }
-        let principal_adr = request.principal_adr.unwrap_or_else(|| {
+        let principal_adr = request.author_adr.unwrap_or_else(|| {
             file.members
                 .iter()
                 .find(|member| member.required)
@@ -632,16 +639,16 @@ impl ChatPlugin {
                 );
                 Ok(PluginPayload::new(&actions::WorkRefResponse { detail_ref }))
             }
-            actions::SEND => {
+            actions::MESSAGE_POST => {
                 let room_id = room_of(path);
                 if !safe_segment(room_id) {
                     return Err(VdfsError::not_found(format!("群聊不存在：{room_id}")).into());
                 }
-                let request: actions::SendRequest = ctx.payload()?;
+                let request: actions::PostRequest = ctx.payload()?;
                 let message = self.send_message(ctx, room_id, request).await?;
                 self.notify_sources(ctx, room_id, RoomEvent::Notify).await;
-                Ok(PluginPayload::new(&actions::SendResponse {
-                    seq: message.seq,
+                Ok(PluginPayload::new(&actions::PostResponse {
+                    seq: Some(message.seq),
                     id: message.id,
                 }))
             }
@@ -709,7 +716,7 @@ impl ChatPlugin {
         join: bool,
     ) -> VdfsResult<()> {
         require_principal_adr(principal_adr)?;
-        // handle_actions 已在 chat.join / chat.send 共用的房间锁内调用本方法，
+        // handle_actions 已在 chat.join / message.post 共用的房间锁内调用本方法，
         // 因此成员关系、初始水位和消息序号相对彼此原子推进。
         let mut file = self
             .store
@@ -1204,7 +1211,7 @@ impl ChatPlugin {
                 | actions::WATERMARK_WRITE
                 | actions::WORK_REF
                 | actions::CREATE
-                | actions::SEND
+                | actions::MESSAGE_POST
                 | actions::UPDATE
                 | actions::JOIN
                 | actions::LEAVE

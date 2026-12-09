@@ -31,7 +31,7 @@
  * ## 发言是对智能体地址的 owner 动作
  *
  * 发言不是写入，也不是前端编排的一轮（模型调用 → 工具执行 → 流式落库全在
- * 会话 owner 内）：前端只向**完整智能体地址**发一次 `agent.send`，收件箱与轮次
+ * 会话 owner 内）：前端只向**完整智能体地址**发一次 `message.post`，收件箱与轮次
  * 由那个空间自己解释。前端不拼收件箱地址。见 `composables/useChatConnection`。
  */
 
@@ -47,7 +47,11 @@ import {
 } from '@/schemas/adr'
 import { isAgentNode } from '@/registry/adrTypes'
 import { agentRuntimeOf } from '@/schemas/adr'
-import { ChatNode as AgentMessage } from '../schemas/chat_node'
+import {
+  ChatNode as AgentMessage,
+  CONTENT_PART_IMAGE_URL,
+  messageTextOf,
+} from '../schemas/chat_node'
 import { readingSectionOf } from '../schemas/reading'
 import * as AgentList from '../schemas/agent_list'
 import type { AgentMetadata } from '../schemas/agent_meta'
@@ -255,13 +259,55 @@ export async function updateAgent(
   )
 }
 
-/** 发送动作的顶层请求体（与 Rust `actions::send::Request { text }` 对齐）。 */
+/**
+ * 发送动作的请求体：`message.post` 的**平字段**（与 Rust
+ * `symbio_platform::contract::message_post::Request` 对齐）。
+ *
+ * 界面层仍然构造 `ChatNode`（本地预览、失败重试、去重都要它），但**线上不再发
+ * 整节点**：身份（`principal`）与时间戳由宿主生成，客户端只交正文、上传字节与
+ * 自己的对账 id。整节点上线会让"谁发的"变成可伪造字段，也会让后端按可信度猜
+ * 解析档——那是同一件事的第二种线格式。
+ */
+function postPayloadOf(message: AgentMessage): Record<string, unknown> {
+  const payload: Record<string, unknown> = { text: '', id: message.id }
+  const content = message.content
+  if (typeof content === 'string') {
+    payload.text = content
+    return payload
+  }
+  if (!Array.isArray(content)) return payload
+
+  const images: Array<{ mime: string; b64: string }> = []
+  for (const part of content) {
+    if (part.type !== CONTENT_PART_IMAGE_URL) continue
+    const bytes = dataUrlBytesOf(part.image_url.url)
+    if (!bytes) {
+      // 显式失败：静默丢图会让"发了截图"变成"只发了文字"，而界面上看不出区别。
+      throw new Error('私聊只接受上传的图片字节：远程图片地址无法投递')
+    }
+    images.push(bytes)
+  }
+  // 正文的取法只有一份（`messageTextOf`）：它连 provider 的 `input_text` /
+  // `output_text` 变体一起认，本函数不再自己挑分片。
+  payload.text = messageTextOf(content)
+  if (images.length > 0) payload.images = images
+  return payload
+}
+
+/** `data:<mime>;base64,<bytes>` → `{ mime, b64 }`；其它形态返回 `null`。 */
+function dataUrlBytesOf(url: string): { mime: string; b64: string } | null {
+  const match = /^data:([^;,]+);base64,([\s\S]*)$/.exec(url)
+  if (!match) return null
+  return { mime: match[1], b64: match[2] }
+}
+
+/** 发言：把一条消息交给会话地址（`message.post`，作者由宿主注入）。 */
 export async function sendAgentMessage(
   agentAdr: string,
   message: AgentMessage,
   ctx?: { workdir?: string; agent_adr?: string },
 ): Promise<void> {
-  await callPlugin(adrRouteOf(agentAdr), { text: JSON.stringify(message) }, undefined, {
+  await callPlugin(adrRouteOf(agentAdr), postPayloadOf(message), undefined, {
     workdir: ctx?.workdir,
     agent_adr: ctx?.agent_adr ?? agentAdr,
     metadata: { action: ADR_ACTION_SEND },

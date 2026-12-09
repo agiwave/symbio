@@ -36,7 +36,7 @@ import {
   PROVIDER_ID,
   readAgentMessages,
   createAgent,
-  sendInbox,
+  postMessage,
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
@@ -124,7 +124,7 @@ export default defineCase('T11 压缩的现行形态：agent.consolidated 落格
     // ② 串行发 4 轮：每轮等「本轮终答到达终态」，避免并发发送把上一轮打成 aborted
     for (const [i, text] of ['第一轮问题', '第二轮问题', '第三轮问题', '第四轮问题'].entries()) {
       const before = doneTurns();
-      const send = await sendInbox(cli, 'e2e-t11', text, { workdir: hd.workdir });
+      const send = await postMessage(cli, 'e2e-t11', text, { workdir: hd.workdir });
       assert(send.status === 200, `第 ${i + 1} 轮写收件箱应受理（${send.status}）`);
       await waitFor(() => doneTurns() > before, { what: `第 ${i + 1} 轮终答终态`, timeoutMs: 60_000 });
     }

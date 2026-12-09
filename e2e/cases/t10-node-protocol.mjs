@@ -42,7 +42,7 @@ import {
   PROVIDER_ID,
   readAgentMessages,
   createAgent,
-  sendInbox,
+  postMessage,
   assertTranscriptInvariants,
   msgTypeOf,
   msgRoleOf,
@@ -106,7 +106,7 @@ export default defineCase('T10 节点协议全景：Reason/Text/ToolCall 三态�
     await createAgent(cli, 'e2e-t10', { workdir: hd.workdir });
 
     // ③ 发起对话：收件箱地址面（`agent/chat/send` 已随双轨退役）
-    const send = await sendInbox(cli, 'e2e-t10', '全景', { workdir: hd.workdir });
+    const send = await postMessage(cli, 'e2e-t10', '全景', { workdir: hd.workdir });
     assert(send.status === 200, `写收件箱应受理（${send.status}）`);
 
     // ③ 等实时面**静默收敛**：没有任何节点停在非终态，且连续 `QUIET_MS` 没有新变更。

@@ -102,7 +102,7 @@ lists: [route-contracts=owner]
 ### 聊天流程
 
 ```
-1. 对 `<根>/agent/<id>/inbox` 发 `vdfs.write`（纯文本）→ 入队（受理即返回）
+1. 对 `<根>/agent/<id>` 发 `message.post`（`{text}`）→ 入队（受理即返回，回执 `{id}`）
 2. 空间空闲时自行消费该条，由宿主执行体（`symbio-providers/src/orchestrator`）驱动该轮
 3. 下行：event_bus/subscribe + 对 `<根>/agent` 发 `vdfs.watch` 收 vdfs 频道
  帧类型:

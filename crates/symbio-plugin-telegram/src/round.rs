@@ -63,11 +63,6 @@ use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
-/// 收件箱段名（地址契约 `<会话>/inbox` 的一段）。
-///
-/// 名字住 `plugin-api` 的词汇面：跨插件共用的地址段只有一个住处。
-/// 拼错表现为「消息进不去队列」，不会静默错乱。
-use symbio_plugin_api::vocab::SEG_INBOX;
 
 /// telegram 通道的会话工作目录。接入的是无人值守通道，进程的工作目录就是它的
 /// 会话根——与旧实现 `sub_ctx.set(WORKDIR, ".")` 逐字一致。
@@ -157,15 +152,16 @@ pub(super) async fn run_turn(
     };
 
     // ── ④ 入队 ──
-    // 正文直接是用户消息文本（`parse_inbox_message` 的判别式：不以 `{` 起头即整段
-    // 正文），因此不构造 `ChatNode`——身份与缺省由 provider 一侧补齐。
+    // 投递走 `message.post`：通道发消息与前端 / CLI 是同一条协议，正文是纯文本
+    // （节点身份与作者由宿主补齐），不再拼 `<A>/inbox` 地址直写。
     let queued = route_json(
         &router,
         ctx,
-        &format!("{agent_addr}/{SEG_INBOX}"),
         &agent_addr,
-        vdfs_write::Request {
-            content: VdfsContent::text(text),
+        &agent_addr,
+        symbio_plugin_api::message_post::Request {
+            text: text.to_string(),
+            ..Default::default()
         },
     )
     .await;

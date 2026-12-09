@@ -146,7 +146,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       title: '落地页项目', members: [LEAD, DESIGNER, DEVELOPER],
     });
     const room = trimAddr(created.room_adr);
-    await action(room, 'chat.send', { text: ASK, mentions: [LEAD] });
+    await action(room, 'message.post', { text: ASK, mentions: [LEAD] });
 
     let current;
     await waitFor(async () => {

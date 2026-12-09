@@ -117,7 +117,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
       title: '自主扩群', members: [LEAD],
     });
     const room = trimAddr(created.room_adr);
-    await action(room, 'chat.send', { text: SETUP, mentions: [LEAD] });
+    await action(room, 'message.post', { text: SETUP, mentions: [LEAD] });
 
     let current;
     await waitFor(async () => {
@@ -154,7 +154,7 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
       : scenario);
     await llm.setPlan(nextScenarios, llm.plan.fallback ?? null);
 
-    await action(room, 'chat.send', { text: DELIVERY, mentions: [LEAD] });
+    await action(room, 'message.post', { text: DELIVERY, mentions: [LEAD] });
     await waitFor(async () => {
       current = await snapshot(room);
       return current.messages.some((message) => message.text === '团队已完成开发与测试。');

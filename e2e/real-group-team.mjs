@@ -186,7 +186,7 @@ try {
 
   const sent = await api.actionInvoke(
     room,
-    'chat.send',
+    'message.post',
     { text: USER_Q, mentions: [RESEARCHER] },
     { workdir: hd.workdir },
   );

@@ -122,7 +122,6 @@ export default defineCase(
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
-      const inboxAddr = `${agentAddr}/inbox`;
       const created = await cli.actionInvoke(
         agentAddr,
         'vdfs.write',
@@ -133,7 +132,7 @@ export default defineCase(
 
       // 发一轮，等这一轮真正跑完（水位线不可省：首帧空闲态会让条件在开跑前成立）。
       const mark = rt.agentChanges().length;
-      const w = await cli.actionInvoke(inboxAddr, 'vdfs.write', { content: { text: '取一下那个页面' } });
+      const w = await cli.actionInvoke(agentAddr, 'message.post', { text: '取一下那个页面' });
       assertEq(w.status, 200, `写收件箱：${JSON.stringify(w.body)?.slice(0, 300)}`);
       await waitFor(
         () => {

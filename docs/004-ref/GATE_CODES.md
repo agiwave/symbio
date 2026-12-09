@@ -58,7 +58,7 @@ lists: [gate-codes=owner]
 | **RB** | 运行时组合边界 | `scripts/audits/runtime-boundary-audit.mjs` | RB-001 | `RB-002` |
 | **RF** | 文档引用（编号 → 地址由机制生成） | `scripts/gens/gen-doc-refs.mjs` | RF-001–004 | `RF-005` |
 | **RG** | 登记条目校验（registry 单文档的字段 / 状态 / 依赖 / 判据指认 / 分解） | `scripts/registry-lib.mjs` | RG-001–027、RG-029–033 | `RG-034` |
-| **S** | 源码 grep 形态 | `scripts/audits/grep-audit.mjs` | S-002、S-008–010、S-012–017 | `S-018` |
+| **S** | 源码 grep 形态 | `scripts/audits/grep-audit.mjs` | S-002、S-008–010、S-012–018 | `S-019` |
 | **SC** | 插件层特判（工具名 / 供应商差异） | `scripts/audits/plugin-special-case-audit.mjs` | SC-001–006 | `SC-007` |
 | **SD** | 会话死码台账（B 类能力待接入） | `scripts/audits/agent-dead-code-audit.mjs` | SD-001–002 | `SD-003` |
 | **SPC** | 规范执行方覆盖 | `scripts/audits/spec-coverage-audit.mjs` | SPC-001–003 | `SPC-004` |
@@ -293,6 +293,7 @@ lists: [gate-codes=owner]
 | **S-015** | `scripts/audits/grep-audit.mjs` |
 | **S-016** | `scripts/audits/grep-audit.mjs` |
 | **S-017** | `scripts/audits/grep-audit.mjs` |
+| **S-018** | `scripts/audits/grep-audit.mjs` |
 | **SC-001** | `scripts/audits/plugin-special-case-audit.mjs` |
 | **SC-002** | `scripts/audits/plugin-special-case-audit.mjs` |
 | **SC-003** | `scripts/audits/plugin-special-case-audit.mjs` |

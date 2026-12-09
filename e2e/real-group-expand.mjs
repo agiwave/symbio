@@ -66,7 +66,7 @@ try {
     assertEq(response.status, 200, JSON.stringify(response.body).slice(0, 300));
     return response.body.data;
   };
-  const sent = await api.actionInvoke(room, 'chat.send', { text: ASK, mentions: [LEAD] }, { workdir: hd.workdir });
+  const sent = await api.actionInvoke(room, 'message.post', { text: ASK, mentions: [LEAD] }, { workdir: hd.workdir });
   assertEq(sent.status, 200, JSON.stringify(sent.body).slice(0, 300));
   console.error(`[real-expand] ${room}；等待主控邀请/创建成员并完成任务 …`);
 

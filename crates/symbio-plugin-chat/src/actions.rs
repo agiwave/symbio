@@ -1,7 +1,7 @@
 //! 群聊资源动作：chat 插件自有的动作词汇与载荷形状。
 //!
 //! 只在本插件内消费的动作（create / update / join / leave）定义在这里；它们作用在
-//! 群聊地址上，不进 `symbio-platform/contract`。跨插件动作（send / progress /
+//! 群聊地址上，不进 `symbio-platform/contract`。跨插件动作（post / progress /
 //! rooms / snapshot / work_ref / watermark）按 DE-061「一动作一契约模块」住在契约层，
 //! 这里只 `pub use` 重导出供本插件内部使用，不与契约层各写一份。
 
@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 /// 房间集合根地址上的创建动作。
 pub const CREATE: &str = "chat.create";
 /// 房间地址上的发言动作（跨插件契约：agent 也按同一形状发送）。
-pub use symbio_plugin_api::chat_send::{
-    ImageUpload, Request as SendRequest, Response as SendResponse, ACTION_KEY as SEND,
+pub use symbio_plugin_api::message_post::{
+    ImageUpload, Request as PostRequest, Response as PostResponse, ACTION_KEY as MESSAGE_POST,
 };
 /// 房间地址上的改名动作。
 pub const UPDATE: &str = "chat.update";

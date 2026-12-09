@@ -332,6 +332,7 @@ fn authorize_inbox_addr(addr: &str, domain: &str, payload: &Value) -> Result<Str
     let normalized = vdfs_normalize_path(addr);
     // 收件箱地址 = `{声明域}/inbox`：只能写自己那一家的收件箱。
     if normalized != format!("{domain}/inbox") {
+        // grep-audit-allow S-018: 这是不可信 Model 入口的**授权闸**（只许写自己那家的收件箱、只许文本），不是投递实现；收口要先给 Model 开 `message.post`，属能力决策（见 DE-063 §5.1）
         return Err("外部 Model 只能写入会话收件箱".to_string());
     }
     Ok(normalized)

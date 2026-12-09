@@ -523,6 +523,27 @@ test('CS-008：首段不在 `Entity` 闭集里的点分串 ⇒ 不红（闸靠�
   assert.equal(r.status, 0, r.stderr + r.stdout)
 })
 
+test('CS-008：契约模块的 `ACTION_KEY` 常量定义 ⇒ 不红（声明不是折叠点）', () => {
+  // 动作名的 owner 就是契约模块（DE-061）。`message` 恰好是 `Entity` 变体，
+  // 若按字面量一刀切，`message.post` 只能靠改名才能过闸。
+  const src = 'pub const ACTION_KEY: &str = "message.post";\n'
+  const r = audit(core(ONE, { ...vocabWithEntity(['Turn', 'Message']), [CORE_BETA]: src }), {
+    baseline: '1:1:0',
+    vocab: '1:0',
+  })
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.match(r.stdout, /CS-008 豁免 1 处/)
+})
+
+test('CS-008：同一个动作名出现在 match 分支里 ⇒ 仍然红（豁免只认声明行）', () => {
+  const src = 'pub fn is_post(a: &str) -> bool {\n    a == "message.post"\n}\n'
+  const r = audit(core(ONE, { ...vocabWithEntity(['Turn', 'Message']), [CORE_BETA]: src }), {
+    baseline: '1:1:0',
+    vocab: '1:0',
+  })
+  expectAudit(r, 1, [onStderr(/CS-008/), onStderr(/message\.post/)])
+})
+
 // ==================== CS-006 内核业务事件名的消费方分布 ====================
 
 const ALPHA_CRATE = 'crates/symbio-plugin-alpha/src/lib.rs'

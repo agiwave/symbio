@@ -8,6 +8,7 @@
 use super::*;
 use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeRole, NodeStatus};
 use symbio_plugin_api::testkit::EVENT_BUS_RESYNC_MARKER_TYPE;
+use symbio_plugin_api::vocab::SEG_INBOX;
 use symbio_plugin_api::EVENT_BUS_KIND_SYSTEM;
 
 const AID: &str = "chat-1";

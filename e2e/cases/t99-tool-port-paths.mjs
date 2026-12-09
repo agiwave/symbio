@@ -132,7 +132,7 @@ export default defineCase(
 
       // 发言走会话 owner 动作；e2e 不拼内部收件箱地址。
       const say = async (text) => {
-        const w = await cli.actionInvoke(addr, 'agent.send', { text }, { action: 'agent.send', agent_adr: addr });
+        const w = await cli.actionInvoke(addr, 'message.post', { text }, { action: 'message.post', agent_adr: addr });
         assertEq(w.status, 200, `发送消息「${text}」（${JSON.stringify(w.body)?.slice(0, 300)}）`);
       };
       const transcript = async () => (await readTranscriptAt(cli, addr)) ?? [];

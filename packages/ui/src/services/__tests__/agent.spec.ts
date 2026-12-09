@@ -55,6 +55,7 @@ vi.mock('@/services/adrScheme', () => ({
   adrAgentScheme: vi.fn(() => SCHEME),
 }))
 
+import { callPlugin } from '@/services/plugin'
 import { deleteAdr, listAdr, runAction, writeAdr } from '@/services/adr'
 // 回读理由是**词表**（独立模块，未被替身），断言按它取值——替身里不抄第二份
 import { READBACK_REASON } from '../readback'
@@ -72,6 +73,7 @@ import {
   deleteMessage,
   deleteAgent,
   listAgents,
+  sendAgentMessage,
   updateMessage,
   updateAgent,
   type AgentMessage,
@@ -323,5 +325,43 @@ describe('deleteMessage（删该条及其后 → action("truncate")）', () => {
     })
 
     await expect(deleteMessage('@vfs/agent/abc', 'gone')).resolves.toEqual({ deleted_ids: [] })
+  })
+})
+
+
+describe('sendAgentMessage（发言 → message.post 的平字段）', () => {
+  it('只发正文与对账 id：身份与时间戳不上线', async () => {
+    await sendAgentMessage('@vfs/agent/abc', { id: 'm1', content: '你好' })
+
+    const [path, payload, , options] = vi.mocked(callPlugin).mock.lastCall!
+    expect(path).toBe('@vfs/agent/abc')
+    expect(payload).toEqual({ text: '你好', id: 'm1' })
+    expect(options).toMatchObject({ metadata: { action: 'message.post' } })
+  })
+
+  it('data URL 图片拆成上传字节，文字与图同一条消息', async () => {
+    await sendAgentMessage('@vfs/agent/abc', {
+      id: 'm2',
+      content: [
+        { type: 'text', text: '看图' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    })
+
+    const [, payload] = vi.mocked(callPlugin).mock.lastCall!
+    expect(payload).toEqual({
+      text: '看图',
+      id: 'm2',
+      images: [{ mime: 'image/png', b64: 'iVBORw0KGgo=' }],
+    })
+  })
+
+  it('远程图片地址显式失败，不静默丢图', async () => {
+    await expect(
+      sendAgentMessage('@vfs/agent/abc', {
+        id: 'm3',
+        content: [{ type: 'image_url', image_url: { url: 'https://example.com/a.png' } }],
+      }),
+    ).rejects.toThrow('远程图片地址无法投递')
   })
 })

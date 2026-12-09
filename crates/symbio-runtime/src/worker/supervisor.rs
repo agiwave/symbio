@@ -894,13 +894,16 @@ async fn start_subagent(
         .get(PLUGIN_PATH_KEY)
         .and_then(Value::as_str)
         .unwrap_or_default();
-    // 子智能体启动只允许 vdfs 写面动作（`vdfs.write` 建智能体节点）或 agent 自己的
-    // 启动类动作——地址在 route 上，动作标识在 metadata 上。
+    // 子智能体启动只允许两类动作：vdfs 写面动作（`vdfs.write` 建智能体节点）与
+    // 投递动作（`message.post`，DE-063——`agent_run` 的投递走它），或 agent 自己的
+    // 启动类动作。地址在 route 上，动作标识在 metadata 上。
     let action = action_of(&message.metadata).unwrap_or_default();
     if resource_route_addr(route).is_empty()
-        || !(action == vdfs_write::Request::ACTION_KEY || action.starts_with("agent."))
+        || !(action == vdfs_write::Request::ACTION_KEY
+            || action == symbio_plugin_api::message_post::Request::ACTION_KEY
+            || action.starts_with("agent."))
     {
-        return Err("子会话启动只允许 vdfs.write 或 agent.* 动作".to_string());
+        return Err("子会话启动只允许 vdfs.write / message.post 或 agent.* 动作".to_string());
     }
     // 启动地址与消息声明都必须落在子智能体地址域内——纯地址前缀比对。
     //

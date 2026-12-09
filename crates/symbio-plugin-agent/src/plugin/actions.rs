@@ -34,22 +34,6 @@ macro_rules! agent_action {
     };
 }
 
-/// 动作：向该智能体发送一条用户消息。落点由智能体地址给出，`text` 是消息正文。
-pub mod send {
-    use super::*;
-
-    pub const ACTION_KEY: &str = "agent.send";
-
-    #[derive(Debug, Clone, Serialize, Deserialize)]
-    pub struct Request {
-        pub text: String,
-    }
-
-    impl ActionRequest for Request {
-        const ACTION_KEY: &'static str = ACTION_KEY;
-    }
-}
-
 agent_action!(abort, "agent.abort", "动作：中止该智能体正在进行的活动。");
 
 /// 动作：把一条开轮事实对应的终答折成消息节点并收束本轮。

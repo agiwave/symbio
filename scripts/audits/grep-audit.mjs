@@ -23,6 +23,8 @@
  *   - S-016:        停机原因只有一个形状（`terminated.reason` / 停机格的 `why` 不许回来）
  *   - S-017:        恢复路径不许再有旁路（`resume.rs` 与 `resume_anchor` 零出现）——
  *                   唤醒 / 续写只能从事实进环
+ *   - S-018:        收件箱写入只归控制面：投递走 `message.post`，`<A>/inbox` 的
+ *                   写面只留 agent 自身与心跳触发（白名单外零出现）
  *
  * 用法：
  *   node scripts/audits/grep-audit.mjs            # 审计 crates/（全部插件与 core）
@@ -40,7 +42,7 @@
 
 // 判据码命名空间（登记表 docs/004-ref/GATE_CODES.md 由这些行生成，判据见 gate-codes-audit.mjs）
 // @ns S 源码 grep 形态
-// @codes S-002 S-008 S-009 S-010 S-012 S-013 S-014 S-015 S-016 S-017
+// @codes S-002 S-008 S-009 S-010 S-012 S-013 S-014 S-015 S-016 S-017 S-018
 // @gate guard
 
 import fs from 'node:fs'
@@ -814,6 +816,65 @@ runLineRule({
           ? 'S-017 通过：恢复路径零旁路（`resume.rs` 已退役、`resume_anchor` 零出现）'
           : 'S-017 跳过：当前树不是真实仓库（临时 fixture）',
       )
+    }
+  },
+})
+
+
+// ── S-018: 收件箱写入只归控制面 ────────────────────────────────────────────
+//
+// 「把一条消息交给一个容器」只有一个协议：`message.post`。收件箱地址
+// （`<智能体地址>/inbox`）是**内部机制**——它承载的是"入队 + 开轮"，不是对外的
+// 投递入口；写体还是"裸文件"，同一件事因此有第二种线格式（纯文本 / `{content}` /
+// 整节点 JSON），并且允许可信调用方自带 `principal` 与 `meta`（身份有两个来源）。
+//
+// 允许保留的两类写者，都是控制面而非投递：
+//   · `symbio-plugin-agent`：agent 自身重开轮（retry / resume）与收件箱的实现本体；
+//   · `symbio-plugin-heartbeat`：自主触发（写体带 `meta.trigger`，先落触发事实）；
+//   · `symbio-plugin-api`：地址段的**词汇 owner**（`SEG_INBOX` 的定义处）。
+//
+// 判据：白名单之外的生产代码出现 `SEG_INBOX` 或 `"/inbox"` 字面量即违规。测试文件
+// 不判——那里断言的是写面自身的拒绝行为（如二进制 / 伪造身份被拒）。
+const W018 = (l, i, lines) => {
+  const marker = 'grep-audit-allow S-018:'
+  const at = l.indexOf(marker)
+  if (at >= 0 && [...l.slice(at + marker.length)].some((c) => /[0-9A-Za-z]/.test(c) || c.codePointAt(0) > 127)) return true
+  if (i === 0) return false
+  const prev = lines[i - 1]
+  const prevAt = prev.indexOf(marker)
+  return prevAt >= 0 && [...prev.slice(prevAt + marker.length)].some((c) => /[0-9A-Za-z]/.test(c) || c.codePointAt(0) > 127)
+}
+
+runLineRule({
+  title: '--- S-018: 收件箱写入只归控制面（投递走 message.post）---',
+  roots: ['crates', 'apps/cli/src', 'apps/desktop/src'],
+  skipFile: (file) => {
+    const rel = file.split(path.sep).join('/')
+    if (rel.endsWith('.test.rs')) return true
+    if (rel.includes('symbio-plugin-agent/src/')) return true
+    if (rel.includes('symbio-plugin-heartbeat/src/')) return true
+    if (rel.endsWith('symbio-plugin-api/src/vocab.rs')) return true
+    return false
+  },
+  hit: (l, i, file, lines, per, ctx) => {
+    if (isCommentStart(l)) return
+    if (W018(l, i, lines)) return
+    if (!/SEG_INBOX|["'`]\/?inbox["'`]/.test(l)) return
+    ctx.n = (ctx.n ?? 0) + 1
+    if (!ctx.list) ctx.list = []
+    ctx.list.push(`${disp(file)}:${i + 1}`)
+  },
+  done: (ctx) => {
+    const n = ctx.n ?? 0
+    const list = ctx.list ?? []
+    if (n > 0) {
+      err(
+        `S-018 违例：白名单外出现收件箱地址写入（${n} 处）——` +
+          '投递走 `message.post`（房间 / 会话两种地址），`<A>/inbox` 只留 agent 自身' +
+          '重开轮与心跳触发。命中：' + list.join('、'),
+      )
+    } else {
+      ok('S-018 通过：收件箱写入只在控制面（agent / heartbeat / 词汇 owner）')
     }
   },
 })

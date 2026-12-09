@@ -140,7 +140,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const initial = dataOf(await cli.actionInvoke(roomPath, 'chat.snapshot'), '读取新房间');
     assertEq(initial.members.map((item) => item.principal.principal_adr).sort(), [assistantAdr, meAdr]);
 
-    await action(roomPath, 'chat.send', { text: '大家好，请回复一句。' });
+    await action(roomPath, 'message.post', { text: '大家好，请回复一句。' });
     let snapshot;
     try {
       await waitFor(async () => {
@@ -188,7 +188,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(requests.some((request) => JSON.stringify(request.body).includes('协同验证')), '智能体提示词应包含房间历史');
 
     const firstRoundMessages = workMessages.map((message) => ({ path: message.path, id: message.id }));
-    await action(roomPath, 'chat.send', { text: '再补充一句。' });
+    await action(roomPath, 'message.post', { text: '再补充一句。' });
     await waitFor(async () => {
       snapshot = dataOf(await cli.actionInvoke(roomPath, 'chat.snapshot'), '等待智能体第二次回复');
       return snapshot.messages.filter((message) => message.principal.principal_adr === assistantAdr).length >= 2;

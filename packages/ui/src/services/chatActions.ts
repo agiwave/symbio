@@ -9,8 +9,8 @@
 import { callPlugin } from './plugin'
 import { adrRouteOf } from '../schemas/adr'
 
-/** 房间地址上的 `chat.send` */
-export const CHAT_ACT_SEND = 'chat.send'
+/** 房间地址上的 `message.post`（房间容器） */
+export const CHAT_ACT_SEND = 'message.post'
 /** 房间地址上的 `chat.update` */
 export const CHAT_ACT_UPDATE = 'chat.update'
 /** 房间地址上的 `chat.join` */

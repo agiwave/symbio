@@ -73,7 +73,7 @@ export interface UseChatConnectionReturn {
   /** 发送一条消息。会话参数（智能体 / 模型 / 模式 / 风险等级）由后端按
    *  `agent.metadata` 解析——选择动作统一经智能体选项栏落库，故此处不透传。
    *
-   * ⚠️ 它是**入队**：实现是向智能体地址发一次 `agent.send` 动作，
+   * ⚠️ 它是**入队**：实现是向智能体地址发一次 `message.post` 动作，
    *  由那个空间自己在空闲时取出才落库。因此调用返回 ≠ 消息已进流——它出现在
    *  消息列表里，是后端消费后发权威帧那一刻（前端不做乐观回显，见 `send` 实现）。
    *  等待期间的反馈是 working 状态（空白流 + working ⇒ 补一条等待骨架）。 */
@@ -222,7 +222,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   //
   // 会话的输入全部表达为「对智能体地址的一次动作」：
   //
-  //   send(msg)   → action(<A>, "agent.send")     入队，空间空闲时自己消费
+  //   send(msg)   → action(<A>, "message.post")     入队，空间空闲时自己消费
   //   abort()     → action(<A>, "agent.abort")    中止正在跑的那一轮
   //                 + action(<A>, "agent.clear")  并清掉还没被消费的排队
   //   resume(p)   → action(<A>, "agent.<动作>")    载荷携带目标消息 id
@@ -461,7 +461,7 @@ export function useChatConnection(options: UseChatConnectionOptions): UseChatCon
   })
 
   /**
-   * 发言 = 向智能体地址发一次 `agent.send` 动作。
+   * 发言 = 向智能体地址发一次 `message.post` 动作。
    *
    * 返回**是否真的入队成功**：调用方（输入区）据此决定要不要恢复草稿——
    * 失败时此前已经把输入框清空了，用户看到的只有一条错误提示，想重发还得

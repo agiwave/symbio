@@ -269,7 +269,7 @@ async fn vap_uri_is_resolved_to_the_child_plugin() {
     let composite = composite_of(vec![("probe", Arc::clone(&probe) as Arc<dyn Plugin>)]);
 
     let ctx = host();
-    ctx.set_payload("chat.send").unwrap();
+    ctx.set_payload("message.post").unwrap();
     composite
         .route(format!("{}probe/x", symbio_plugin_api::VAP_SCHEME), ctx)
         .await

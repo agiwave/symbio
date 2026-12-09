@@ -810,8 +810,8 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
  * 会话集合在 VDFS 根下的**顶层段名**（后端 `crates/symbio-plugin-agent` 的 `AGENT_SEG`）。
  *
  * 与 `SEG_MESSAGES` 同一理由自持：地址是跨端契约，写错表现为「读了个不存在的
- * 地址」而不是编译错误，而 e2e 的断言恰恰要靠地址形状判定行为（收件箱写入
- * 落在 `<根>/<AGENT_SEG>/<aid>/inbox`）。
+ * 地址」而不是编译错误，而 e2e 的断言恰恰要靠地址形状判定行为（发言落在
+ * `<根>/<AGENT_SEG>/<aid>` 这个智能体地址上）。
  */
 export const AGENT_SEG = 'agent';
 
@@ -968,7 +968,7 @@ export function settledAfterWorking(sc) {
  *
  * 这是「边跑边等、等到了再断言」的统一入口：等的是**实时面**（用户如何看到就
  * 如何等），转写 / 读数断言随后走 `cli.actionInvoke`（`vdfs.read` 等生产动作）。
- * REPL 与一次性 CLI 走同一条收件箱地址面（`ask` 写 `<根>/agent/<aid>/inbox`，
+ * REPL 与一次性 CLI 走同一条投递协议（`ask` 发 `message.post` @ `<根>/agent/<aid>`，
  * 见 `apps/cli/src/client.rs`），因此智能体节点的运行态帧对这条入口一样成立。
  *
  * @param cli `startLongLivedCli` / `startRealtimeAgent` 给出的进程句柄
@@ -1129,27 +1129,23 @@ export async function createAgent(cli, aid, metadata = {}) {
 }
 
 /**
- * 经 HTTP 边界**发一条用户消息**（收件箱地址面——输入面双轨退役后唯一入口）。
+ * 经 HTTP 边界**发一条用户消息**（`message.post` @ 智能体地址）。
  *
- * `agent/chat/send` 已移除：那条路由的 `message` 分支
- * 只是入队的薄包装、回包恒为 `accepted`，而「接收消息」与「跑一轮」本来就在两处。
- * 现在发消息 = 对地址 `<根>/agent/<aid>/inbox` 的一次 `vdfs.write`（正文进 `content.text`）——
- * 与 T15 写**子智能体空间**收件箱同一条地址语义，机制统一、没有顶层专用分支。
- *
- * 正文写**纯文本**：`parse_inbox_message` 的判别式是「不以 `{` 开头」⇒ 整段就是
- * 消息正文，身份与缺省（`role = user` / `type = text` / `status = completed`）由
- * provider 一侧补齐。
+ * 发消息只有一个协议：把一条消息交给一个容器。落点是智能体地址 ⇒ 私聊（收件箱
+ * + 开轮由那个空间自己解释），落点是房间地址 ⇒ 群内发言（另一个用例面）。
+ * 收件箱地址（`<aid>/inbox`）是内部机制，e2e 不再拼它——只有 `t118` 的反向
+ * 安全用例仍写一次，用来证明那条路径拒绝二进制。
  *
  * @param metadata 透传进 ctx 的调用级字段（`agent_adr` / `workdir`）
- * @returns 原始回执（`{ status, body }`）；`body.data.name` 是生成的条目名
+ * @returns 原始回执（`{ status, body }`）；`body.data.id` 是条目 id
  */
-export async function sendInbox(cli, aid, text, metadata = {}) {
-  const addr = `${await agentAddr(cli, aid)}/inbox`;
+export async function postMessage(cli, aid, text, metadata = {}) {
+  const addr = await agentAddr(cli, aid);
   const resp = await cli.actionInvoke(
     addr,
-    'vdfs.write',
-    { content: { text } },
-    { action: 'vdfs.write', agent_adr: agentAdr(aid), ...metadata },
+    'message.post',
+    { text },
+    { action: 'message.post', agent_adr: agentAdr(aid), ...metadata },
   );
   return resp;
 }

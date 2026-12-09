@@ -370,10 +370,11 @@ export const VDFS_ACTION_EXPORT = 'vdfs.export'
  */
 export const VDFS_ACTION_IMPORT = 'vdfs.import'
 /**
- * 已知动作标识：**发言**（后端 `actions::send::ACTION_KEY`）——向会话根发送一条
- * 用户消息，载荷 `{ text }` 是那条消息的 JSON。落点就是智能体地址本身。
+ * 已知动作标识：**发言**（后端 `message_post::ACTION_KEY`）——把一条消息交给一个
+ * 容器。落点是智能体地址时是私聊（`{ text, images, id }`，作者由宿主注入）；
+ * 落点是房间地址时是群内发言（同名字段 + `mentions` / `quote`）。
  */
-export const ADR_ACTION_SEND = 'agent.send'
+export const ADR_ACTION_SEND = 'message.post'
 /**
  * 已知动作标识：**读数**（后端 `actions::stats::ACTION_KEY`）——读该会话事实源的
  * 四列（时延 / 兜底 / 成本 / 断点）。从 path 路由 `agent/stats` 搬来：调用方只需

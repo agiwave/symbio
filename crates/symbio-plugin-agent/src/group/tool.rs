@@ -182,10 +182,10 @@ impl ChatSendTool {
         let response = super::chat_protocol::call(
             &router,
             &room_adr,
-            super::chat_protocol::SEND,
+            super::chat_protocol::MESSAGE_POST,
             json!({
                 "text": text,
-                "principal_adr": principal_adr,
+                "author_adr": principal_adr,
                 "images": [],
                 "quote": quote,
                 "mentions": mentions,
@@ -193,7 +193,7 @@ impl ChatSendTool {
             &ctx,
         )
         .await?;
-        let reply = payload_as::<super::chat_protocol::SendResponse>(response)
+        let reply = payload_as::<super::chat_protocol::PostResponse>(response)
             .map_err(|error| PluginError::InternalError(error.to_string()))?;
         Ok(json!({ "seq": reply.seq, "id": reply.id }))
     }

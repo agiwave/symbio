@@ -363,6 +363,8 @@ export interface ImageUrl {
   detail?: string;
 }
 
+export const CONTENT_PART_IMAGE_URL = 'image_url'
+
 export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: ImageUrl };

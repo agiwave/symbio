@@ -147,11 +147,11 @@ impl Plugin for Rec {
                     Err(VdfsError::Forbidden(format!("不允许删除 {path}")).into())
                 }
             }
-            Some("chat.send") => {
+            Some(symbio_plugin_api::message_post::ACTION_KEY) => {
                 self.note(&format!("action:{path}"));
                 respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
-                    message: format!("{path} 收到 chat.send"),
+                    message: format!("{path} 收到 message.post"),
                     data: None,
                 })
             }
@@ -293,7 +293,7 @@ impl Plugin for TestRoot {
                 Arc::clone(p).route(rel, ctx).await
             }
             // 非 vdfs 动作（VAP）原样交给地址所属实现——访问层不拥有全部动作名。
-            Some("chat.send") => respond(&json!({ "ok": true })),
+            Some(symbio_plugin_api::message_post::ACTION_KEY) => respond(&json!({ "ok": true })),
             Some(vdfs_watch::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             Some(vdfs_unwatch::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             _ => Err(VdfsError::NotImplemented.into()),
@@ -521,7 +521,7 @@ async fn list_unknown_dir_is_not_found_with_hint() {
 #[tokio::test]
 async fn non_vdfs_action_is_not_forwarded_by_the_access_layer() {
     let (fs, _) = fs_roots();
-    let ctx = ctx_with("chat.send");
+    let ctx = ctx_with(symbio_plugin_api::message_post::ACTION_KEY);
     let err = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
     assert!(err.to_string().contains("不转发动作"), "如实报出归属");

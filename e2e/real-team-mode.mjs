@@ -52,7 +52,7 @@ import {
   nextPort,
   startLongLivedCli,
   createAgent,
-  sendInbox,
+  postMessage,
   readAgentMessages,
   waitFor,
   readFileSyncSafe,
@@ -205,7 +205,7 @@ try {
   // ── 场景 A：树形委派团队（主会话 → agent_run → researcher 子智能体）────────────
   console.error('[real] 场景 A：主会话经 agent_run 委派 researcher …');
   await createAgent(api, MAIN_SID, { workdir: hd.workdir, mode: 'auto', risk_level: 'medium' });
-  const sentA = await sendInbox(api, MAIN_SID, MAIN_Q);
+  const sentA = await postMessage(api, MAIN_SID, MAIN_Q);
   assertEq(sentA.status, 200, `主会话收件箱写入应受理（${JSON.stringify(sentA.body)?.slice(0, 200)}）`);
   await waitRoundSettled(api, MAIN_SID, agentAdr('main'), '场景 A 主会话委托轮收尾');
 
@@ -243,7 +243,7 @@ try {
     mode: 'auto',
     risk_level: 'medium',
   });
-  const sentB = await sendInbox(api, PEER_SID, PEER_Q, { source_principal: agentAdr('main') });
+  const sentB = await postMessage(api, PEER_SID, PEER_Q, { source_principal: agentAdr('main') });
   assertEq(sentB.status, 200, `对等收件箱写入应受理（${JSON.stringify(sentB.body)?.slice(0, 200)}）`);
   await waitRoundSettled(api, PEER_SID, agentAdr('peer-b'), '场景 B 对等轮收尾');
 

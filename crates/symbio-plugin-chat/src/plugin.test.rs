@@ -103,11 +103,11 @@ async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Val
         )
         .await
         .unwrap(),
-        actions::SEND | "send" => vdfs(
+        actions::MESSAGE_POST | "send" => vdfs(
             plugin,
             &vctx(),
             path,
-            serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
+            serde_json::from_value::<actions::PostRequest>(payload).unwrap(),
         )
         .await
         .unwrap(),
@@ -153,7 +153,7 @@ async fn send_error(plugin: &Arc<ChatPlugin>, path: &str, payload: Value) -> Str
         plugin,
         &vctx(),
         path,
-        serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
+        serde_json::from_value::<actions::PostRequest>(payload).unwrap(),
     )
     .await
     .expect_err("发送应被拒绝")
@@ -550,7 +550,7 @@ async fn send_validates_reply_target_and_mentions_against_the_room() {
         "send",
         json!({
             "text": "回复你",
-            "principal_adr": AGENT_AUTO,
+            "author_adr": AGENT_AUTO,
             "quote": first_id,
             "mentions": [PERSON_LOCAL]
         }),
@@ -598,7 +598,7 @@ async fn send_rejects_recent_duplicates_from_the_same_member() {
         &plugin,
         id,
         "send",
-        json!({ "text": "同一句", "principal_adr": AGENT_AUTO }),
+        json!({ "text": "同一句", "author_adr": AGENT_AUTO }),
     )
     .await;
     assert_eq!(other["seq"], 2);
@@ -635,7 +635,7 @@ async fn send_strips_a_members_mention_of_itself() {
         &plugin,
         id,
         "send",
-        json!({ "text": "结果如下", "principal_adr": AGENT_AUTO, "mentions": [AGENT_AUTO] }),
+        json!({ "text": "结果如下", "author_adr": AGENT_AUTO, "mentions": [AGENT_AUTO] }),
     )
     .await;
     let message = plugin
@@ -654,7 +654,7 @@ async fn send_strips_a_members_mention_of_itself() {
         "send",
         json!({
             "text": "请看结果",
-            "principal_adr": AGENT_AUTO,
+            "author_adr": AGENT_AUTO,
             "mentions": [AGENT_AUTO, PERSON_LOCAL]
         }),
     )
@@ -832,7 +832,7 @@ async fn messages_use_monotonic_seq_even_when_room_metadata_regresses() {
         &plugin,
         "room",
         "send",
-        json!({ "text": "  第一条  ", "principal_adr": AGENT_GUEST }),
+        json!({ "text": "  第一条  ", "author_adr": AGENT_GUEST }),
     )
     .await;
     assert_eq!(first["seq"], 1);
@@ -1473,7 +1473,7 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
         &plugin,
         "room",
         "send",
-        json!({ "text": "第一条", "principal_adr": PERSON_LOCAL }),
+        json!({ "text": "第一条", "author_adr": PERSON_LOCAL }),
     )
     .await;
 
@@ -1730,6 +1730,34 @@ async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_re
 }
 
 #[tokio::test]
+async fn room_post_rejects_a_caller_supplied_id() {
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
+    )
+    .await;
+
+    // 房间消息的身份由 `seq` 分配：客户端 id 没有落点，静默忽略会让人以为
+    // "按 id 幂等"，所以显式拒绝（DE-063 §3.2）。
+    let err = vdfs(
+        &plugin,
+        &vctx(),
+        "/room",
+        serde_json::from_value::<actions::PostRequest>(json!({
+            "text": "带 id 的消息",
+            "id": "client-minted",
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PluginError::ValidationError(_)));
+}
+
+#[tokio::test]
 async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
@@ -1752,7 +1780,7 @@ async fn text_only_messages_keep_their_shape_and_image_limits_are_enforced() {
                 plugin,
                 &vctx(),
                 "/room",
-                serde_json::from_value::<actions::SendRequest>(payload).unwrap(),
+                serde_json::from_value::<actions::PostRequest>(payload).unwrap(),
             )
             .await
             .unwrap_err()

@@ -51,7 +51,7 @@ import {
   PROVIDER_ID,
   readAgentMessages,
   createAgent,
-  sendInbox,
+  postMessage,
   assertTranscriptInvariants,
   textOf,
   msgTypeOf,
@@ -145,7 +145,7 @@ export default defineCase(
       // ② 会话先建出来（收件箱是智能体内部的集合），再经 HTTP 边界发起对话：
       //    收件箱地址面（会话目标挂在 metadata.agent_adr）
       await createAgent(cli, AID, { workdir: hd.workdir });
-      const send = await sendInbox(cli, AID, '断流重发测试', { workdir: hd.workdir });
+      const send = await postMessage(cli, AID, '断流重发测试', { workdir: hd.workdir });
       assert(send.status === 200, `写收件箱应受理（${send.status}: ${JSON.stringify(send.body)?.slice(0, 150)}）`);
 
       // ③ 等本轮收敛：**收束正文**在实时面上到达终态（断流 + 重发 + 工具轮都在这一轮里）。
