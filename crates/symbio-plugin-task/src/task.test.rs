@@ -837,8 +837,8 @@ fn event_ids_stay_unique_across_two_calls_in_one_turn() {
 // ==================== 写侧判断（DE-033 §3 / DE-025 ） ====================
 //
 // 判据住在**本插件的 `TaskTable::before`**：工具声明 `task_table`，宿主把批首读好的
-// 主体交进来，本实现只答「这个主体能不能写」。名字与主体的匹配在 `ToolDecls`
-// （`decls.test.rs`），这里只钉资格本身。
+// 主体交进来，本实现只答「这个主体能不能写」。名字与主体的匹配在工具执行体的声明表
+// （`symbio-plugin-tool` 的 `declared_of`），这里只钉资格本身。
 
 fn judgement<'a>(args: &'a serde_json::Value, principal: &'a str) -> BeforeRequest<'a> {
     BeforeRequest {

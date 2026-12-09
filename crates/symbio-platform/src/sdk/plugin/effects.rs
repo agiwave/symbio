@@ -80,7 +80,7 @@ pub struct EffectInput {
     pub why: String,
     /// 本工具声明的行为名（`CapabilityMeta.behaviors` 的原样切片）。
     ///
-    /// 收集期由 `ToolDecls` 从注册表元数据抄进来：写口据此决定跑哪些行为，
+    /// 收集期由工具执行体从注册表元数据抄进来：写口据此决定跑哪些行为，
     /// 不必再回读注册表（那一读在批首已经发生过一次）。
     pub declared: &'static [&'static str],
 }

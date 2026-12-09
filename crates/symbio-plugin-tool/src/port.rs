@@ -868,8 +868,8 @@ async fn land_effects(exec: &PortExecContext, input: &EffectInput) -> EffectsLan
     }
 }
 
-/// 本工具声明的行为名：与环侧 `ToolDecls::behaviors_of` 同一匹配口径
-/// （注册表键先等值、再取线上名的末段投影）。表只作查找，返回值拷贝切片本体。
+/// 本工具声明的行为名：与声明闸同一匹配口径（注册表键先等值、
+/// 再取线上名的末段投影）。表只作查找，返回值拷贝切片本体。
 fn declared_of(table: &[(String, &'static [&'static str])], wire: &str) -> &'static [&'static str] {
     let wire = wire.trim();
     if let Some((_, declared)) = table.iter().find(|(name, _)| name == wire) {

@@ -99,7 +99,7 @@ fn declared_tool_produces_draft_with_anchor() {
 /// 收集面是已提交实现的并集：没有第二张名单可漂移。
 ///
 /// 这是 J3 的入口面：未知行为**静默不生效**是坏形态，所以实现必须自报名字与造格
-/// 声明，而工具侧的声明由 `ToolDecls` 校验（见 loop 的 `decls.test.rs`）。
+/// 声明，而工具侧的声明由 `symbio-plugin-tool` 的行为声明表校验。
 #[test]
 fn known_names_are_the_collected_handlers() {
     let names = crate::sdk::plugin::behaviors::known();
