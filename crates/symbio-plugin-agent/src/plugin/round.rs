@@ -529,73 +529,20 @@ impl AgentPlugin {
             // 能力视图只在本轮**装配**（系统提示词 / 工具表 / 分类开关）里读；收尾面
             // 只投影终答，不再补写它——`agent.answer` 行在驱动内落格。
             //
-            // 系统提示词**不随模型走**：它住在智能体配置里（`metadata.system_prompt`，
-            // 由定义页 `<id>/definition` 改）。开轮时把它作为一段注册进能力表，
-            // 与人格 / 记忆等段一起拼进系统提示词。留空 = 不注册（不占上下文）。
+            // ## 人格只有一段：三级 AGENTS.md 回落
             //
-            // ## 回落：`system_prompt_override` 三态决定取哪一份
-            //
-            // 智能体插件自己有一份默认系统提示词（`<根>/agent/PLUGIN.yml` 的
-            // `default_system_prompt`），它是「关了覆盖」的智能体的兜底人格。
-            // 取哪一份由智能体的 `system_prompt_override`（定义页的开关）决定：
-            //
-            // - 键**缺席**（存量智能体 / 直接写 metadata 的入口）⇒ 用智能体自己的
-            //   `metadata.system_prompt`（向后兼容：开关引入之前，写了就用）；
-            // - 键为**真**（开了覆盖）⇒ 用智能体自己的 `metadata.system_prompt`；
-            // - 键为**假**（关了覆盖）⇒ 回落插件级默认（空 = 无兜底，不注入）。
-            //
-            // 生效的那份为空 ⇒ 不注入（与引入默认提示词之前逐字一致）。
+            // 系统提示词不再有三份来源（插件级配置字段 / 智能体 metadata 字段 /
+            // 指令文件）——那三者设计重复。现在人格的**唯一**出口是 [`super::instructions`]：
+            // 按 **工作区 > 智能体 > 插件** 回落读一份 `AGENTS.md`（工作区 = `{workdir}`、
+            // 智能体 = `{agentdir}`、插件 = 本插件目录），至多注入一段。三级都没有 ⇒
+            // 不注入（缺省不改任何一轮的提示词）。智能体级那份由定义页 textarea 写入
+            // （`<id>/definition`，见 `vdfs_catalog::definition_at`）。
             let mut prompt_segments: Vec<(String, String)> = Vec::new();
-            let cfg = self.config.read().await;
-            // `system_prompt_override` 三态（键在不在 / 真 / 假）：
-            // - 键**缺席**（存量智能体、直接写 metadata 的入口）⇒ 用智能体自己的
-            //   `system_prompt`（向后兼容：本开关引入之前，写了就用）；
-            // - 键为**真**（定义页开了覆盖）⇒ 用智能体自己的 `system_prompt`；
-            // - 键为**假**（定义页关了覆盖）⇒ 回落插件级默认 `default_system_prompt`。
-            let (override_flag, has_override_key, own_prompt, default_prompt) =
-                match self.agent_of(agent_id).await.ok() {
-                    Some(agent) => {
-                        let has_key = agent.metadata.get("system_prompt_override").is_some();
-                        let flag = agent
-                            .metadata
-                            .get("system_prompt_override")
-                            .and_then(Value::as_bool)
-                            .unwrap_or(false);
-                        let own = agent
-                            .metadata
-                            .get("system_prompt")
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_string);
-                        (
-                            flag,
-                            has_key,
-                            own,
-                            cfg.default_system_prompt.trim().to_string(),
-                        )
-                    }
-                    // 会话取不到（极端情况）：按「没开覆盖」处理，落插件级默认。
-                    None => (
-                        false,
-                        false,
-                        None,
-                        cfg.default_system_prompt.trim().to_string(),
-                    ),
-                };
-            drop(cfg);
-            let effective_prompt = match (override_flag, has_override_key) {
-                // 没写过开关键 ⇒ 用智能体自己的提示词（向后兼容）
-                (_, false) => own_prompt,
-                // 开了覆盖 ⇒ 用智能体自己的提示词
-                (true, true) => own_prompt,
-                // 关了覆盖 ⇒ 回落插件级默认
-                (false, true) => (!default_prompt.is_empty()).then_some(default_prompt),
-            };
-            if let Some(prompt) = effective_prompt {
+            if let Some(seg) = super::instructions::resolve(ctx, self.config_file.dir().dir()).await
+            {
                 prompt_segments.push((
                     "agent-persona".to_string(),
-                    format!("【系统提示词】{prompt}"),
+                    super::instructions::render(&seg),
                 ));
             }
             // 系统内部资源树（`resource_tree_enabled`）：开轮时把根下两层资源摊进
@@ -611,15 +558,6 @@ impl AgentPlugin {
                 if !rendered.trim().is_empty() {
                     prompt_segments.push(("agent-resource-tree".to_string(), rendered));
                 }
-            }
-            // 两级指令（AGENTS.md，工作区级覆盖智能体级，至多一条）：原属 setting
-            // 插件，随唯一的消费方（本插件的开轮装配）迁入（见 `instructions` 模块文档）。
-            // 两级都没有 ⇒ `None` ⇒ 不注入（缺省不改任何一轮的提示词）。
-            if let Some(seg) = super::instructions::resolve(ctx).await {
-                prompt_segments.push((
-                    "agent-instructions".to_string(),
-                    super::instructions::render(&seg),
-                ));
             }
             prompt_segments.extend(symbio_plugin_api::capability_prompts(&*manager).await);
             let system_prompt = prompt_segments

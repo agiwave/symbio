@@ -234,34 +234,6 @@ pub struct AgentConfig {
     /// 的能力，不是缺省行为。
     #[serde(default = "default_resource_tree_enabled")]
     pub resource_tree_enabled: bool,
-    /// 默认系统提示词（**插件级兜底**，出厂默认：空 = 无兜底）。
-    ///
-    /// ## 它与智能体自己的系统提示词是什么关系
-    ///
-    /// 每个智能体在定义页（`<id>/definition`）都可以写自己的系统提示词，那里还有一格
-    /// 「覆盖默认系统提示词」开关：
-    ///
-    /// - 开关**开**（`system_prompt_override: true`）⇒ 用智能体自己写的那份
-    ///   （定义页里那一格就是它的编辑处）；
-    /// - 开关**显式关**（`system_prompt_override: false`）⇒ 回落到**本格**；
-    /// - 开关**缺席**（存量定义里根本没这一键）⇒ 向后兼容分支：用智能体自己的
-    ///   提示词，**不**回落本格（否则所有没写过开关的存量定义都会突然换人格）。
-    ///
-    /// 两者都空 ⇒ 不注入（与引入本格之前逐字一致）。装配点见
-    /// `plugin/round.rs` 的 `open_reserved_round`。
-    ///
-    /// ## 为什么它是「配置项」而不是代码常量
-    ///
-    /// 默认提示词是**部署期的产品决定**（这个项目的智能体默认该是什么人），不是代码
-    /// 行为。把它放在配置里，用户换部署不必改代码；`classify` 那种「内置常量 + 配置
-    /// 覆盖」的形态适合策略固定的能力插件，而这里的要求是「插件本身可配置默认提示词」。
-    ///
-    /// ## 为什么出厂空
-    ///
-    /// 空 = 没有兜底人格。智能体没写自己的提示词时就不注入任何 persona 段——与引入
-    /// 本格之前逐字一致。写一句话进去，它就成了所有「没开覆盖」的智能体的兜底。
-    #[serde(default = "default_default_system_prompt")]
-    pub default_system_prompt: String,
 }
 
 pub fn default_presentation_tree() -> String {
@@ -271,11 +243,6 @@ pub fn default_presentation_tree() -> String {
 /// 系统资源树可见性出厂默认：**关闭**。见 [`AgentConfig::resource_tree_enabled`]。
 pub fn default_resource_tree_enabled() -> bool {
     false
-}
-
-/// 默认系统提示词出厂默认：**空**（无兜底人格）。见 [`AgentConfig::default_system_prompt`]。
-pub fn default_default_system_prompt() -> String {
-    String::new()
 }
 
 pub fn default_max_messages() -> usize {
@@ -360,7 +327,6 @@ impl Default for AgentConfig {
             progress_max_attempts: default_progress_max_attempts(),
             presentation_tree: default_presentation_tree(),
             resource_tree_enabled: default_resource_tree_enabled(),
-            default_system_prompt: default_default_system_prompt(),
         }
     }
 }

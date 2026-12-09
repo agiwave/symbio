@@ -2480,8 +2480,8 @@ async fn sub_agent_nodes_are_readonly() {
 /// 定义页是普通 `form` 叶子：字段由 schema 声明，读回当前名称与系统提示词，
 /// 写回就是改名 / 改提示词。前端只走通用表单机制，不认识这条业务路径。
 ///
-/// 三个字段：`title` / `system_prompt_override`（覆盖开关，缺省 false）/
-/// `system_prompt`（挂 `visible_when`：开关开时才渲染、才参与保存）。
+/// 两个字段：`title`（名称）/ `system_prompt`（textarea）。系统提示词**写向智能体
+/// 目录的 `AGENTS.md`**，不是 metadata——开轮时按工作区 > 智能体 > 插件回落注入。
 #[tokio::test]
 async fn agent_definition_is_a_generic_form_that_renames() {
     let (_dir, p) = fixture();
@@ -2495,21 +2495,14 @@ async fn agent_definition_is_a_generic_form_that_renames() {
     assert_eq!(node.ext.as_deref(), Some("form"));
     let schema = node.schema.unwrap();
     assert_eq!(schema["sections"][0]["fields"][0]["key"], "title");
-    // 「覆盖默认系统提示词」开关：缺省 false（回落插件级默认）
-    assert_eq!(
-        schema["sections"][0]["fields"][1]["key"],
-        "system_prompt_override"
-    );
-    assert_eq!(schema["sections"][0]["fields"][1]["widget"], "toggle");
-    assert_eq!(
-        schema["sections"][0]["fields"][1]["default"],
-        serde_json::json!(false)
-    );
-    // 系统提示词也在同一张表单里（不随模型走，住智能体配置），但只在开关开时显示
-    assert_eq!(schema["sections"][0]["fields"][2]["key"], "system_prompt");
-    assert_eq!(
-        schema["sections"][0]["fields"][2]["visible_when"]["key"], "system_prompt_override",
-        "提示词那一格必须挂在覆盖开关上"
+    // 系统提示词是常驻 textarea（不再有「覆盖默认」开关与 visible_when）
+    assert_eq!(schema["sections"][0]["fields"][1]["key"], "system_prompt");
+    assert_eq!(schema["sections"][0]["fields"][1]["widget"], "textarea");
+    assert!(
+        schema["sections"][0]["fields"][1]
+            .get("visible_when")
+            .is_none(),
+        "提示词那一格不再挂在覆盖开关上"
     );
     // 保存动作也必须由节点自述：通用表单没有内置按钮，缺了它就只能改不能落盘。
     assert_eq!(schema["actions"][0]["id"], "save");
@@ -2522,16 +2515,11 @@ async fn agent_definition_is_a_generic_form_that_renames() {
     let values: serde_json::Value = serde_json::from_str(read.text.as_deref().unwrap()).unwrap();
     assert_eq!(values["title"], "s1-title");
     assert_eq!(values["system_prompt"], "", "未配置时系统提示词读回空串");
-    assert_eq!(
-        values["system_prompt_override"], false,
-        "没写过覆盖开关时缺省 false（回落插件级默认）"
-    );
 
-    // 开覆盖 + 写提示词：两件事一次保存。
+    // 改名 + 写提示词：两件事一次保存。
     let content = VdfsContent::text(
         serde_json::json!({
             "title": "新名字",
-            "system_prompt_override": true,
             "system_prompt": "你是助手小Q。"
         })
         .to_string(),
@@ -2549,26 +2537,19 @@ async fn agent_definition_is_a_generic_form_that_renames() {
     assert_eq!(values["title"], "新名字", "改名必须落到会话自己的标题");
     assert_eq!(
         values["system_prompt"], "你是助手小Q。",
-        "提示词必须落到会话自己的 metadata"
-    );
-    assert_eq!(
-        values["system_prompt_override"], true,
-        "覆盖开关必须落到会话自己的 metadata"
+        "提示词必须落回智能体目录的 AGENTS.md"
     );
 
     let agent = p.agent_of("s1").await.unwrap();
     assert_eq!(crate::types::AgentSummary::of(&agent).title, "新名字");
-    assert_eq!(
-        agent.metadata.get("system_prompt").and_then(Value::as_str),
-        Some("你是助手小Q。")
+    assert!(
+        agent.metadata.get("system_prompt").is_none(),
+        "系统提示词不再进 metadata"
     );
-    assert_eq!(
-        agent
-            .metadata
-            .get("system_prompt_override")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
+    // 提示词的真落点是 AGENTS.md 文件
+    let store = p.get_store().await.unwrap();
+    let file = store.agent_dir("s1").unwrap().join("AGENTS.md");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "你是助手小Q。");
 
     // 空名字不落盘：`required` 的字段规则由 provider 在写口守住。
     let bad = VdfsContent::text(serde_json::json!({ "title": "  " }).to_string());
@@ -2579,50 +2560,36 @@ async fn agent_definition_is_a_generic_form_that_renames() {
     );
 }
 
-/// **关掉覆盖不抹除已写的提示词**：前端隐藏字段不参与保存（`save.ts` 的
-/// `buildValues` 跳过 `visible_when` 不成立的字段），因此关开关时提交的 JSON
-/// **不含** `system_prompt` 键。写侧必须按「键缺席 = 不动那一格」处理——
-/// 否则关一次开关就会把用户写过的提示词清空。
+/// **键缺席 = 不动那份文件**：提交里不含 `system_prompt` 键时，写侧只改名称，
+/// 不碰已写的 `AGENTS.md`（否则一次只改名的保存就会清空用户的人格）。
 #[tokio::test]
-async fn turning_off_override_keeps_the_written_prompt() {
+async fn writing_without_prompt_key_keeps_the_file() {
     let (_dir, p) = fixture();
     seed(&p, "s1", "/ws/a").await;
 
-    // 先开覆盖并写提示词
+    // 先写提示词
     let content = VdfsContent::text(
-        serde_json::json!({
-            "title": "s1-title",
-            "system_prompt_override": true,
-            "system_prompt": "你是助手小Q。"
-        })
-        .to_string(),
+        serde_json::json!({ "title": "s1-title", "system_prompt": "你是助手小Q。" }).to_string(),
     );
     vdfs_dispatch(&p, &vctx(), "s1/definition", Req::Write { content })
         .await
         .unwrap();
 
-    // 再关覆盖：提交里**没有** `system_prompt` 键（模拟前端隐藏字段不入载荷）
-    let content = VdfsContent::text(
-        serde_json::json!({ "title": "s1-title", "system_prompt_override": false }).to_string(),
-    );
+    // 再只改名：提交里**没有** `system_prompt` 键
+    let content = VdfsContent::text(serde_json::json!({ "title": "新名字" }).to_string());
     vdfs_dispatch(&p, &vctx(), "s1/definition", Req::Write { content })
         .await
         .unwrap();
 
+    let store = p.get_store().await.unwrap();
+    let file = store.agent_dir("s1").unwrap().join("AGENTS.md");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "你是助手小Q。",
+        "键缺席 = 不动那份文件：只改名不得抹掉已写的提示词"
+    );
     let agent = p.agent_of("s1").await.unwrap();
-    assert_eq!(
-        agent
-            .metadata
-            .get("system_prompt_override")
-            .and_then(Value::as_bool),
-        Some(false),
-        "覆盖开关必须落回 false"
-    );
-    assert_eq!(
-        agent.metadata.get("system_prompt").and_then(Value::as_str),
-        Some("你是助手小Q。"),
-        "键缺席 = 不动那一格：关覆盖不得抹掉已写的提示词"
-    );
+    assert_eq!(crate::types::AgentSummary::of(&agent).title, "新名字");
 }
 
 /// 状态页是只读 `reading` 叶子：正文就是 `ReadingPanel` 方言，含上下文一节。

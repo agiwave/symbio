@@ -50,7 +50,7 @@ const SYSTEM_PROMPT = '你是测试人格小Q，回答务必温和。';
 const U_WORK = '帮我把 README 读一下';
 const U_DIRECT = '我们刚才聊了什么';
 
-/** 写一个智能体定义，带上系统提示词（`metadata.system_prompt`）。 */
+/** 写一个智能体定义，人格落在智能体目录的 `AGENTS.md`（开轮按三级回落注入）。 */
 function writeAgentWithPrompt(homedir, id, systemPrompt) {
   const dir = join(homedir, 'agent', id);
   mkdirSync(dir, { recursive: true });
@@ -62,12 +62,13 @@ function writeAgentWithPrompt(homedir, id, systemPrompt) {
         messages: [],
         created_at: 0,
         updated_at: 0,
-        metadata: { title: id, description: `${id} 的测试定义`, enabled: true, auto_reply: true, system_prompt: systemPrompt },
+        metadata: { title: id, description: `${id} 的测试定义`, enabled: true, auto_reply: true },
       },
       null,
       2,
     ),
   );
+  writeFileSync(join(dir, 'AGENTS.md'), systemPrompt);
 }
 
 /** 分类请求的识别标记（classify `decide.rs::SYSTEM_PROMPT` 首句） */
@@ -90,8 +91,8 @@ export default defineCase(
 
     const hd = makeHomedir({
       // provider 不带系统提示词（模型配置已不再持有该字段）：措辞请求里那条注册段
-      // 来自**智能体定义**里的系统提示词，与 t92 同源。本用例验的是**请求形状**，
-      // 人格只是那条注册段的填充物，由谁提供不影响形状判据。
+      // 来自智能体目录的 `AGENTS.md`（开轮三级回落注入），与 t92 同源。本用例验的是
+      // **请求形状**，人格只是那条注册段的填充物，由谁提供不影响形状判据。
       providers: [{ id: PROVIDER_ID, config: providerConfig(llm.port) }],
       // 对话面**显式全开**：本用例验的就是它们，不能依赖默认值（默认值翻转
       // 不该悄悄改变本用例验的是什么）。

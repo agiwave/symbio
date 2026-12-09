@@ -112,7 +112,7 @@ HTTP MCP 仅经 worker 内回环 shim 和宿主 broker 出口；stdio MCP 及没
 | 插件 | 配置地址 | 主要键 |
 |---|---|---|
 | `home` | `<根>/PLUGIN.yml` | `work.workdir` / `work.recent_workspaces` |
-| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `resource_tree_enabled` / `default_system_prompt`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
+| `agent` | `<根>/agent/PLUGIN.yml` | `max_messages` / `context_messages` / `prune_tool_history` / `memory_max_bytes` / `memory_inject_max_bytes` / `opening_enabled` / `progress_enabled` / `progress_interval_ms` / `progress_min_rounds` / `progress_max_per_turn` / `progress_lease_ms` / `progress_max_attempts` / `supplements_enabled` / `supplements_max_per_drain` / `presentation_tree` / `resource_tree_enabled`；字段全表见 `agent/config.rs::AgentConfig`，覆盖性由单测 `config_definition_covers_every_agent_config_field` 守着（少一个字段 = 后端存在、产品里开不了）。**能力开关不在这里**：`classify_enabled` / `compose_enabled` / `conation_enabled` / `skill_compile_enabled` / `readyset_cap` 归各自能力包，本行不再列它们。**系统提示词不在这里**——它是智能体目录的 `AGENTS.md`（见下）。智能体存储**无选型项**——已收为单一具体类型；上下文压缩的入口与配置都不在会话侧（`symbio-plugin-compact` 两行债） |
 | `memory` | `<根>/memory/PLUGIN.yml` | `agent_enabled` / `memory_max_bytes` / `memory_inject_max_bytes`（智能体作用域）+ `workspace_enabled` / `workspace_max_bytes` / `workspace_inject_max_bytes`（工作区作用域）+ `agent_enabled` / `agent_max_bytes` / `agent_inject_max_bytes`（智能体作用域）；字段全表见 `memory/config.rs::MemoryConfig` |
 | `web` | `<根>/web/PLUGIN.yml` | `web_timeout` / `tavily_api_key` / `serper_api_key` / `search_api_base`（**空 = 各供应商官方端点**）/ `http_allowed_domains`（**空列表按缺省 `*` 处理**；字段全表见 `web/web_config.rs::WebConfig`）。曾登记的 `web_enabled` 是**无读者的死键**（③改判不做：开关语义由 `plugin_enabled` 承担），已从注册面移除 |
 | `local` | `<根>/local/PLUGIN.yml` | `shell_timeout`（默认 60 秒）/ `autonomy`（readonly\|supervised\|full，默认 supervised）/ `workspace_only`（默认 true）/ `allowed_commands`（**空 = 不限制命令种类，但审批仍生效**）/ `forbidden_paths` / `allowed_roots` / `max_actions_per_hour`（**0 = 不限流**）/ `require_approval_for_medium_risk`（默认 true）/ `block_high_risk_commands`（默认 false）（字段全表见 `local/local_config.rs::LocalConfig`） |
@@ -180,7 +180,7 @@ default_provider_id: openai_main
 
 其余字段（`max_context_tokens` / `reserved_tokens` / `timeout_secs` /
 `store` / `reasoning`）全表见 `model/model_providers.rs::ModelProviderConfig`。
-系统提示词**不在模型配置里**——它由智能体配置持有（见 agent 插件）。
+系统提示词**不在模型配置里**——它是智能体目录的 `AGENTS.md`（见 agent 插件）。
 
 ### Agent 插件（智能体）
 
@@ -188,25 +188,26 @@ default_provider_id: openai_main
 
 | 位置 | 装什么 | 谁改 |
 |------|--------|------|
-| `<根>/agent/PLUGIN.yml` | 会话基底的旋钮（消息数 / 上下文 / 汇报 / 建树 / 资源树可见 / **默认系统提示词**） | 前端设置页 |
-| `<根>/agent/<id>/agent.json` 的 `metadata` | **每个智能体自己**的 `title`、`system_prompt` 与 `system_prompt_override` | 定义页 `<根>/agent/<id>/definition` |
+| `<根>/agent/PLUGIN.yml` | 会话基底的旋钮（消息数 / 上下文 / 汇报 / 建树 / 资源树可见） | 前端设置页 |
+| `<根>/agent/<id>/agent.json` 的 `metadata` | **每个智能体自己**的 `title` | 定义页 `<根>/agent/<id>/definition` |
 
-系统提示词是**智能体自己的**：一个智能体一段，开轮时作为一段注册进系统提示词。
-但插件本身也有一份**默认系统提示词**（`default_system_prompt`，缺省空 = 无兜底），
-它是显式关覆盖的智能体的兜底人格。两者由智能体级的开关 `system_prompt_override`
-裁决，开轮装配点见 `plugin/round.rs`。该开关在 metadata 里是**三态**：
+**系统提示词是一个文件、三级回落**，不再有「插件级配置字段 + 智能体 metadata 字段 +
+覆盖开关」那三份重复来源。人格的唯一出口是 `agent` 插件的 `plugin/instructions.rs`：
+按 **工作区 > 智能体 > 插件** 回落读一份 `AGENTS.md`，**至多注入一段**：
 
-- 开关**开**（`true`）⇒ 用智能体自己的 `metadata.system_prompt`（可写任意内容，含空串 = 显式不注入）；
-- 开关**显式关**（`false`）⇒ 回落插件级 `default_system_prompt`（空 = 无兜底，不注入）；
-- 开关**缺席**（存量定义里根本没这一键）⇒ 向后兼容分支：用智能体自己的提示词，**不**回落默认（否则所有没写过开关的存量定义都会突然换人格）。
+| 级 | 文件位置 | 角色 |
+|---|---|---|
+| 工作区 | `{workdir}/AGENTS.md` | 最贴近上下文，优先覆盖 |
+| 智能体 | `{agentdir}/AGENTS.md` | 这个智能体的人设（定义页 textarea 写它） |
+| 插件 | `{插件目录}/AGENTS.md` | 部署期兜底默认人格 |
 
-两者都空 ⇒ 不注入（与引入默认提示词之前逐字一致）。开关之所以是**开关**而不是
-「留空即用默认」：留空与「用默认」在表单上是同一个值，用户无法表达「这个智能体
-不要任何 persona」；开关把两种意图分开。表单里「关」会显式写入 `false`，与
-「从没写过」是两件事——装配读侧因此必须区分键的缺席与显式假。
+就近优先（行业惯例，AGENTS.md / CLAUDE.md 同款）：工作区级有内容就不读智能体级，
+智能体级有内容就不读插件级；三级都没有 ⇒ 不注入（缺省不改任何一轮的提示词）。
+开轮装配点见 `plugin/round.rs`。
 
-定义页的「系统提示词」那一格挂 `visible_when`（开关开时才渲染），且**不参与保存**
-——因此写侧按「键缺席 = 不动那一格」处理，关一次开关不会抹掉已写的提示词。
+定义页的「系统提示词」那一格（textarea）**写向智能体目录的 `AGENTS.md`**，不是
+metadata；「名称」那一格写 metadata。写侧按「键缺席 = 不动那份文件」处理——只改名
+的保存不会抹掉已写的人格（见 `plugin/vdfs_catalog.rs` 的 `definition_at`）。
 
 `resource_tree_enabled`（缺省 `false`）控制开轮时是否把 `vap://` 下挂的**系统资源树**
 （两层：根下各目录 + 各目录里的条目）合并进系统提示词，智能体据此用

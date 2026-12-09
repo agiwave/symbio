@@ -483,29 +483,18 @@ pub(crate) const TITLE_STATUS: &str = "状态";
 
 /// 定义页节点：表单渲染器 + 后端声明的字段（`schema`）。
 ///
-/// 三个字段：`title`（名称，会话的身份展示）、`system_prompt_override`（是否覆盖
-/// 默认系统提示词）与 `system_prompt`（系统提示词，这个智能体的人设与任务指令）。
-/// 系统提示词**不随模型走**——它住在智能体配置里，开轮时装配进系统提示词。其余
-/// 运行选项仍走输入区的选项栏。
+/// 两个字段：`title`（名称，会话的身份展示）与 `system_prompt`（系统提示词，这个
+/// 智能体的人设与任务指令）。其余运行选项仍走输入区的选项栏。
 ///
-/// ## 为什么「覆盖」是开关而不是「留空即用默认」
+/// ## 系统提示词写向 AGENTS.md，不是 metadata
 ///
-/// 智能体插件自己有一份默认系统提示词（`<根>/agent/PLUGIN.yml` 的
-/// `default_system_prompt`）。若按「留空即用默认」，用户**无法表达**「这个智能体
-/// 不要任何 persona」——留空与「用默认」在表单上是同一个值。开关把两种意图分开：
-/// 显式关（`false`）⇒ 回落插件级默认；开（`true`）⇒ 用本格（可写任意内容，包括
-/// 空串 = 显式不注入）。
+/// `system_prompt` 这一格是智能体级人格的编辑处，**落点是智能体目录的 `AGENTS.md`**
+/// （`{agentdir}/AGENTS.md`），不是会话 metadata。开轮时 [`super::instructions`] 按
+/// **工作区 > 智能体 > 插件** 回落读这份文件注入——三级一个文件、至多一段，不再有
+/// 「覆盖默认」开关与插件级配置字段那两份重复来源（见 `plugin/instructions.rs`）。
 ///
-/// ## 三态：键缺席 ≠ 显式关
-///
-/// `system_prompt_override` 在 metadata 里是**三态**：键缺席（存量定义没写过这一格）
-/// 走向后兼容分支——用智能体自己的 `system_prompt`，**不**回落插件默认；显式 `false`
-/// 才回落默认。因此表单的「关」会写入 `false`，与「从没写过」是两件事（判据见
-/// `plugin/round.rs`）。
-///
-/// `system_prompt` 那一格挂 `visible_when`：开关关时整行不渲染，且**不参与保存**
-/// （前端 `detailForm/save.ts` 的 `buildValues` 跳过隐藏字段）——因此写口必须按
-/// 「键缺席 = 不动那一格」处理，否则关一次开关就会抹掉用户写过的提示词。
+/// 写口纪律见 `vdfs_catalog::definition_at`：`title` 走 metadata，`system_prompt`
+/// 走文件；键缺席 = 不动那一格。
 pub(crate) fn definition_node() -> VdfsNode {
     let schema = serde_json::json!({
         "binding": "form",
@@ -522,20 +511,12 @@ pub(crate) fn definition_node() -> VdfsNode {
                     "widget": "text"
                 },
                 {
-                    "key": "system_prompt_override",
-                    "label": "覆盖默认系统提示词",
-                    "description": "开：用下面这一格写的系统提示词；关：回落到智能体插件配置里的默认系统提示词",
-                    "widget": "toggle",
-                    "default": false
-                },
-                {
                     "key": "system_prompt",
                     "label": "系统提示词",
-                    "description": "这个智能体的人设与任务指令；开轮时装配进系统提示词",
+                    "description": "这个智能体的人设与任务指令；写入智能体目录的 AGENTS.md，开轮时装配进系统提示词",
                     "widget": "textarea",
                     "rows": 6,
-                    "full_width": true,
-                    "visible_when": { "key": "system_prompt_override", "equals": true }
+                    "full_width": true
                 }
             ]
         }],

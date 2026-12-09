@@ -289,16 +289,14 @@ impl Agent {
 
     /// 把使用方给的 JSON 对象浅合并进 `metadata`。
     ///
-    /// 只认四个字段（其余字段的取舍由调用方决定）：
+    /// 只认两个字段（其余字段的取舍由调用方决定）：
     /// - `metadata`：对象 ⇒ 逐键浅合并（未提到的键保持不变）；**不是对象**（或
     ///   `self.metadata` 不是对象）⇒ 整体替换。这条兜底与旧实现逐字一致；
     /// - `title`：字符串 ⇒ 写进 `metadata.title`。**不做空串判定**——空标题是
-    ///   "显式清空标题"还是"忽略"由使用方自己决定，本方法只负责忠实写入；
-    /// - `system_prompt`：字符串 ⇒ 写进 `metadata.system_prompt`。同样**不做空串
-    ///   判定**——空串就是「显式清空系统提示词」，本方法只负责忠实写入；
-    /// - `system_prompt_override`：布尔 ⇒ 写进 `metadata.system_prompt_override`。
-    ///   定义页「覆盖默认系统提示词」开关的落点：`true` = 用智能体自己的提示词，
-    ///   `false` / 缺席 = 回落插件级默认（`AgentConfig::default_system_prompt`）。
+    ///   "显式清空标题"还是"忽略"由使用方自己决定，本方法只负责忠实写入。
+    ///
+    /// 系统提示词**不在这里**：它住智能体目录的 `AGENTS.md`，由定义页写口直接落
+    /// 文件（见 `plugin/vdfs_catalog.rs` 与 `plugin/instructions.rs`），不再进 metadata。
     ///
     /// ## 为什么它是一个方法，而不是就地写几行
     ///
@@ -328,25 +326,6 @@ impl Agent {
                 obj.insert(
                     "title".to_string(),
                     serde_json::Value::String(title.to_string()),
-                );
-            }
-        }
-        if let Some(prompt) = incoming.get("system_prompt").and_then(|v| v.as_str()) {
-            if let Some(obj) = self.metadata.as_object_mut() {
-                obj.insert(
-                    "system_prompt".to_string(),
-                    serde_json::Value::String(prompt.to_string()),
-                );
-            }
-        }
-        if let Some(override_flag) = incoming
-            .get("system_prompt_override")
-            .and_then(|v| v.as_bool())
-        {
-            if let Some(obj) = self.metadata.as_object_mut() {
-                obj.insert(
-                    "system_prompt_override".to_string(),
-                    serde_json::Value::Bool(override_flag),
                 );
             }
         }
