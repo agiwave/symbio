@@ -155,58 +155,6 @@ pub struct AgentConfig {
     /// 两级独立开关说明。
     #[serde(default = "default_opening_enabled")]
     pub opening_enabled: bool,
-    /// 中途汇报总开关（**J2 平凡值：`false`**）。
-    ///
-    /// ## 它控制什么
-    ///
-    /// 长任务进行中，助手是否在**轮边界**主动说一句进度（`Verdict::Report` ⇒
-    /// `compose` 从运行现状组织一句话 ⇒ 一条根级对话面节点）。判定与执行见
-    /// `progress.rs`。
-    ///
-    /// - `true`：静默超过 [`Self::progress_interval_ms`] 时，汇报一次（每轮至多
-    ///   [`Self::progress_max_per_turn`] 次）；
-    /// - `false`：**不判定**，一次都不汇报——与引入汇报之前逐字一致。
-    ///
-    /// ## 为什么出厂默认为 `false`
-    ///
-    /// 机制化前端已经按节点自身呈现「在跑什么 / 跑了多久」（工具子骨架的运行态 +
-    /// 已运行秒数）与「还没出声」（Typing 占位），轮边界那句"已完成 N 轮"与执行过程
-    /// 信息重复、反而干扰视线。它的历史职责（让用户区分"在干活"与"卡死了"）已由
-    /// 前端承担。代价被三个上界钉住（间隔 / 最少轮次 / 每轮次数），要恢复打断式
-    /// 汇报把本开关打开即可——判定与措辞的代码路径都在。
-    ///
-    /// ## 为什么它在 agent 的配置面
-    ///
-    /// 「什么时候该打断用户」是**编排**的判断（它要读会话状态：静默时长、轮次、
-    /// 已汇报次数），不是措辞插件的策略——`compose` 只负责把给它的现状说成人话。
-    #[serde(default = "default_progress_enabled")]
-    pub progress_enabled: bool,
-    /// 汇报的**静默阈值**（毫秒）：距对话线上最近一次动静（用户发言 / 助手说话）
-    /// 超过它，才认为"用户等太久了，该说一句"。
-    ///
-    /// 它同时是措辞里那句"已经 N 分钟了"的来源——**同一个数**，不另算一份。
-    #[serde(default = "default_progress_interval_ms")]
-    pub progress_interval_ms: u64,
-    /// **每轮**汇报次数上限（护栏）：`0` ⇒ 一次都不汇报（与 `progress_enabled`
-    /// 同效，但语义不同——前者是"这个特性关掉"，后者是"上界为零"）。
-    ///
-    /// 上界的理由与 `supplements_max_per_drain` 同一条：判定是"该不该说"，
-    /// 上界是"最多说几次"。没有它，一个长时间运行的任务会按间隔反复刷屏。
-    #[serde(default = "default_progress_max_per_turn")]
-    pub progress_max_per_turn: u32,
-    /// 汇报的**最少轮次**：本轮至少走完这么多轮工具，才值得说一句。
-    ///
-    /// 与 [`Self::progress_interval_ms`] / [`Self::progress_max_per_turn`] 同属
-    /// 「什么时候该打断」的三个上界（第一个轮边界就够格 ⇒ `1`）。
-    #[serde(default = "default_progress_min_rounds")]
-    pub progress_min_rounds: u32,
-    /// 汇报债行的**派发租约**（毫秒）。这是策略，不是机制常数：`agent.progress`
-    /// 行把它原样交给 `DebtSpec`，本文件是它的唯一 owner。
-    #[serde(default = "default_progress_lease_ms")]
-    pub progress_lease_ms: u64,
-    /// 汇报债行的**最多尝试次数**（含首次）。默认 1：一句旁白重复说比漏说更糟。
-    #[serde(default = "default_progress_max_attempts")]
-    pub progress_max_attempts: u32,
     /// 建树策略（`grouped` / `flat`，出厂默认 `grouped` = 今天行为；见 [`PresentationTree`]）。
     ///
     /// 后端组树时决定本轮节点的 `parent_id` 挂哪，前端只按 `parent_id` 插树、
@@ -260,13 +208,6 @@ pub fn default_supplements_enabled() -> bool {
 pub fn default_supplements_max_per_drain() -> usize {
     20
 }
-pub fn default_progress_enabled() -> bool {
-    // 出厂**关闭**：机制化前端已按节点自身呈现「在跑什么 / 跑了多久」（工具子骨架的
-    // 运行态 + 已运行秒数）与「还没出声」（Typing 占位），轮边界那句"已完成 N 轮"
-    // 与执行过程信息重复、反而干扰。要恢复打断式汇报，把本开关打开即可（代码路径与
-    // 判定都在）。
-    false
-}
 /// 对话面开场白（`Escalate` 首响）总开关（**出厂默认：`false`**）。
 ///
 /// 关掉后本轮**照旧干活**，只是不写那句开场白（"我先看一下" / "好，我来处理"）——
@@ -274,26 +215,6 @@ pub fn default_progress_enabled() -> bool {
 /// 职责，那句模板旁白于是与执行过程信息重复。真实答复（`Answered`）不受本开关影响。
 pub fn default_opening_enabled() -> bool {
     false
-}
-pub fn default_progress_interval_ms() -> u64 {
-    // 60s：短于它的任务本来就快，用户不需要被打断；长于它的才值得说一句。
-    60_000
-}
-pub fn default_progress_max_per_turn() -> u32 {
-    // 5 次：一个 10 分钟的任务最多被打断 5 次，间隔已由 `progress_interval_ms` 保证。
-    5
-}
-pub fn default_progress_min_rounds() -> u32 {
-    // 1 轮：避免刚开工就汇报；走完第一轮工具才值得说一句。
-    1
-}
-pub fn default_progress_lease_ms() -> u64 {
-    // 60s：与其它行债同一个量级；汇报本身是零往返的填表，派发不会久拖。
-    60_000
-}
-pub fn default_progress_max_attempts() -> u32 {
-    // 1：汇报不重试，失败即跳过——重复说一句比漏说更糟。
-    1
 }
 
 impl AgentConfig {
@@ -319,12 +240,6 @@ impl Default for AgentConfig {
             supplements_enabled: default_supplements_enabled(),
             supplements_max_per_drain: default_supplements_max_per_drain(),
             opening_enabled: default_opening_enabled(),
-            progress_enabled: default_progress_enabled(),
-            progress_interval_ms: default_progress_interval_ms(),
-            progress_max_per_turn: default_progress_max_per_turn(),
-            progress_min_rounds: default_progress_min_rounds(),
-            progress_lease_ms: default_progress_lease_ms(),
-            progress_max_attempts: default_progress_max_attempts(),
             presentation_tree: default_presentation_tree(),
             resource_tree_enabled: default_resource_tree_enabled(),
         }

@@ -634,16 +634,6 @@ impl Plugin for AgentPlugin {
                         as Arc<dyn symbio_plugin_api::debt::DebtSource>,
                 ))
                 .await;
-            // 轮边界汇报的运行时债表（`agent.progress`）：一「轮边界」一笔债，
-            // 边界身份由 `tool.calls.done` 的事实 id 派生；开关与上界读当轮的
-            // `agent.config`。措辞仍归 compose，转写仍归本插件（D-020）。
-            visitor
-                .put(symbio_plugin_api::debt::debt_row(
-                    crate::progress::AGENT_PROGRESS,
-                    Arc::new(crate::progress::ProgressDebts)
-                        as Arc<dyn symbio_plugin_api::debt::DebtSource>,
-                ))
-                .await;
             // 终止写方（`agent.terminated`）：宿主在驱动前后把同一份只读
             // 投影交给它；谓词「终答 ∧ 无未还债」成立就落一条收束事实。
             for row in crate::termination::rows() {
@@ -753,42 +743,6 @@ fn config_definition() -> DetailDefinition {
                         "对话面开场白",
                         "「派活」时在轮首先说一句开场白（如「我先看一下」）；关闭后本轮照旧干活、只是不说这句（真实答复不受影响）",
                         d.opening_enabled,
-                    ),
-                    DetailField::toggle(
-                        "progress_enabled",
-                        "中途汇报",
-                        "长任务在轮边界主动说一句进度；关闭后一次都不判定、不汇报",
-                        d.progress_enabled,
-                    ),
-                    unbounded_number(
-                        "progress_interval_ms",
-                        "汇报静默阈值（毫秒）",
-                        "距最近一次对话动静超过它才汇报；同时是措辞里「已经 N 分钟了」的来源",
-                        json!(d.progress_interval_ms),
-                    ),
-                    unbounded_number(
-                        "progress_max_per_turn",
-                        "每轮汇报上限",
-                        "每轮最多汇报几次（0 = 一次都不汇报；与「关掉汇报」同效但语义不同）",
-                        json!(d.progress_max_per_turn),
-                    ),
-                    unbounded_number(
-                        "progress_min_rounds",
-                        "汇报起始轮次",
-                        "本轮走完这么多轮工具调用后才允许汇报（0 = 第一个轮边界即可汇报）",
-                        json!(d.progress_min_rounds),
-                    ),
-                    unbounded_number(
-                        "progress_lease_ms",
-                        "汇报租约（毫秒）",
-                        "同一轮边界最多占用多久；超时未落由环按这条租约裁决（策略数，债行只读不写）",
-                        json!(d.progress_lease_ms),
-                    ),
-                    unbounded_number(
-                        "progress_max_attempts",
-                        "汇报尝试上限",
-                        "同一边界至多重派几次（租约的第二半；1 = 不重试）",
-                        json!(d.progress_max_attempts),
                     ),
                     DetailField::toggle(
                         "supplements_enabled",

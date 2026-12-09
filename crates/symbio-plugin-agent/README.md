@@ -86,12 +86,6 @@ Agent 是会话持久化、事实源、地址面、装配与生命周期中心�
 | `supplements_enabled` | true | 是否把收件箱补充条合并为一条 User 消息 |
 | `supplements_max_per_drain` | 20 | 每次抽干最多合并的条目数 |
 | `opening_enabled` | false | 是否生成开轮提示 |
-| `progress_enabled` | false | 是否启用进度汇报 |
-| `progress_interval_ms` | 60000 | 最小汇报间隔 |
-| `progress_max_per_turn` | 5 | 每轮汇报上限 |
-| `progress_min_rounds` | 1 | 开始汇报前的最小轮数 |
-| `progress_lease_ms` | 60000 | 汇报租约时长 |
-| `progress_max_attempts` | 1 | 单轮最大汇报尝试 |
 | `presentation_tree` | `grouped` | 展示树投影形态 |
 
 会话只保存 `sandbox_adr` 选择与 `risk_level` 自动放行偏好；最终有效阈值、审批范围与永久授权

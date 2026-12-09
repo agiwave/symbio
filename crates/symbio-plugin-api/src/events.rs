@@ -114,9 +114,6 @@ pub const EVENT_TASK_OPENED: &str = "task.opened";
 /// tool.call.requested — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
 pub const EVENT_TOOL_CALL_REQUESTED: &str = "tool.call.requested";
 
-/// tool.calls.done — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
-pub const EVENT_TOOL_CALLS_DONE: &str = "tool.calls.done";
-
 /// tool.requested — owner 是声明该事件的插件（见其 PLUGIN.yml），格位 `(Scope, Asserted)`
 pub const EVENT_TOOL_REQUESTED: &str = "tool.requested";
 
@@ -160,7 +157,6 @@ pub const SHARED_EVENTS: &[EventDecl] = &[
     EventDecl::new(EVENT_TASK_HELD, (Entity::Task, Verb::Held)), // task.held ← task
     EventDecl::new(EVENT_TASK_OPENED, (Entity::Task, Verb::Opened)), // task.opened ← task
     EventDecl::host(EVENT_TOOL_CALL_REQUESTED, (Entity::Scope, Verb::Asserted)), // tool.call.requested ← model
-    EventDecl::new(EVENT_TOOL_CALLS_DONE, (Entity::Scope, Verb::Asserted)), // tool.calls.done ← tool
     EventDecl::host(EVENT_TOOL_REQUESTED, (Entity::Scope, Verb::Asserted)), // tool.requested ← model
     EventDecl::new(EVENT_USER_ANSWER, (Entity::Scope, Verb::Asserted)), // user.answer ← agent
     EventDecl::host_with_roles(EVENT_USER_MESSAGE, (Entity::Scope, Verb::Opened), &[FactRole::DeclaresBudget]), // user.message ← agent

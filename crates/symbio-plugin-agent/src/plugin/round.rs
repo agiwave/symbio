@@ -666,27 +666,6 @@ impl AgentPlugin {
             {
                 let cfg = self.config.read().await;
                 config_payload.insert("opening_enabled".to_string(), json!(cfg.opening_enabled));
-                config_payload.insert("progress_enabled".to_string(), json!(cfg.progress_enabled));
-                config_payload.insert(
-                    "progress_interval_ms".to_string(),
-                    json!(cfg.progress_interval_ms),
-                );
-                config_payload.insert(
-                    "progress_max_per_turn".to_string(),
-                    json!(cfg.progress_max_per_turn),
-                );
-                config_payload.insert(
-                    "progress_min_rounds".to_string(),
-                    json!(cfg.progress_min_rounds),
-                );
-                config_payload.insert(
-                    "progress_lease_ms".to_string(),
-                    json!(cfg.progress_lease_ms),
-                );
-                config_payload.insert(
-                    "progress_max_attempts".to_string(),
-                    json!(cfg.progress_max_attempts),
-                );
             }
             config_payload.extend(
                 symbio_platform::sdk::capability::capability_config_snapshot(&*manager).await,
