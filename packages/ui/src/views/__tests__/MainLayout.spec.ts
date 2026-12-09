@@ -56,7 +56,7 @@ vi.mock('@/services/adr', () => ({
   // 默认夹具是**真实形状**：树只到类别这一层（`plugin_manager` 自述 `access: 'l'`，
   // 不遍历），外观面板只出现在它自己的 `list` 里。外壳必须按渲染器认领，且要能
   // 退回「列一层」才找得到——把面板塞进树的夹具会让 `Ctrl+,` 测试假绿。
-  treeAdr: vi.fn(async () => ({ nodes: hoisted.treeNodes, truncated: false })),
+  walkAdr: vi.fn(async () => ({ nodes: hoisted.treeNodes, truncated: false })),
   listAdr: vi.fn(async (_reason: unknown, path?: string) => ({
     items: hoisted.listByPath[path ?? ''] ?? [],
   })),

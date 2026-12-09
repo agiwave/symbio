@@ -17,17 +17,19 @@ import {
   VDFS_ACT_LIST,
   VDFS_ACT_READ,
   VDFS_ACT_STAT,
-  VDFS_ACT_TREE,
   VDFS_ACT_UNWATCH,
   VDFS_ACT_WATCH,
   VDFS_ACT_WRITE,
+  adrAccessOf,
   adrRouteOf,
+  isAdrDir,
   type ActionOutcome,
   type AdrContent,
   type AdrListResponse,
   type AdrNode,
   type AdrTreeResponse,
   type AdrWriteResponse,
+  type AdrItem,
 } from '../schemas/adr'
 import { setAdrRoot, adrRoot, adrRootResolved } from '../schemas/adrRoot'
 import { logger } from '@/utils/logger'
@@ -171,39 +173,57 @@ export async function listAdr(
 }
 
 /**
- * 树状遍历（**一次请求拿一整棵子树的扁平条目**）。
+ * 子树遍历（**调用层组合**：一层层 `vdfs.list` 走下来）。
  *
- * 命令面板用它而不是 `vdfs.search`：后者的匹配对象只有**文件**（`actions::search_via`
- * 显式跳过目录节点），而资源条目（会话 / 模型 / 智能体……）在这个地址空间里就是
- * 目录——用文件搜索去找它们必然一无所获。`tree` 交回的正是「地址 + 自述」，
- * 层级由每条的 `path` 表达，前端不需要认识任何拓扑。
+ * 遍历不是原子动作——它等于「列一层、对可遍历的子目录再列一层」，所以由调用方
+ * 组合：同一条 `vdfs.list` 既铺左栏的懒加载，也能一次走出一份扁平清单，后端不必
+ * 再答一遍「整棵树长什么样」。`t` 位决定能不能往下走（与左栏树同一个判据）。
  *
- * `depth` / `limit` 只在给了字段时才发出（与 `listAdr` 的窗口参数同一条理由：
- * 多写一个 `undefined` 键会改变请求体形状）。缺省由后端定（深度 3 / 500 个节点），
- * 被截断时 `truncated` + `pending` 会说出来，调用方**不要**把「没返回」读成「不存在」。
+ * 命令面板用它而不是 `vdfs.search`：后者的匹配对象只有**文件**，而资源条目
+ * （会话 / 模型 / 智能体……）在这个地址空间里就是目录——用文件搜索去找它们必然
+ * 一无所获。层级由每条的 `path` 表达，前端不需要认识任何拓扑。
+ *
+ * `depth` / `limit` 在这里收口：走到第 `depth` 层或凑满 `limit` 个节点就停；截断时
+ * `truncated` 说出来——**不要**把「没返回」读成「不存在」。
+ * 读失败仍吞成空清单（服务层口径不变），`onFallback` 可把「读不到」与「真没有」分开。
  */
-export async function treeAdr(
+export async function walkAdr(
   reason: ReadbackReason,
   path?: string,
   opts?: { depth?: number; limit?: number },
   /** 失败观测器：读失败仍吞成空清单，但可据此把「读不到」上报给 UI（区别于「真没有」）。 */
   onFallback?: (err: unknown) => void
 ): Promise<AdrTreeResponse> {
-  const addr = await listAddrOf(path)
-  if (!addr) {
-    logger.warn('vdfs-service', `treeAdr 缺地址且根锚点未就绪，返回空树（${reason}）`)
+  const root = await listAddrOf(path)
+  if (!root) {
+    logger.warn('vdfs-service', `walkAdr 缺地址且根锚点未就绪，返回空清单（${reason}）`)
     return { nodes: [], truncated: false }
   }
-  const payload: Record<string, unknown> = {}
-  if (opts?.depth !== undefined) payload.depth = opts.depth
-  if (opts?.limit !== undefined) payload.limit = opts.limit
-  const empty = (): AdrTreeResponse => ({ nodes: [], truncated: false })
-  return withFallback(
-    async () => (await callReadback<AdrTreeResponse>(reason, VDFS_ACT_TREE, addr, payload)) ?? empty(),
-    empty,
-    { tag: 'vdfs-service', what: `treeAdr(${addr}) failed` },
-    onFallback
-  )
+  const depth = opts?.depth ?? 3
+  const limit = opts?.limit ?? 500
+  const nodes: AdrItem[] = []
+  let truncated = false
+  // frontier 装的是**下一轮要展开的目录**；第一轮 = 根自身。
+  let frontier: string[] = [root]
+  for (let level = 0; level < depth && frontier.length && !truncated; level += 1) {
+    const next: string[] = []
+    for (const dir of frontier) {
+      const page = await listAdr(reason, dir, undefined, onFallback)
+      for (const item of page.items) {
+        if (nodes.length >= limit) {
+          truncated = true
+          break
+        }
+        nodes.push(item)
+        if (isAdrDir(item) && adrAccessOf(item).traverse) next.push(item.path)
+      }
+      if (truncated) break
+    }
+    frontier = next
+  }
+  // 还留着没展开的目录 ⇒ 清单不完整
+  if (frontier.length) truncated = true
+  return { nodes, truncated }
 }
 
 /** 读元数据；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */

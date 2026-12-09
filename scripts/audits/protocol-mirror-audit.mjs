@@ -167,11 +167,6 @@ const ALIASES = [
     what: '列目录',
   },
   {
-    ts: 'VDFS_ACT_TREE',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_tree.rs', name: 'ACTION_KEY' },
-    what: '树状遍历',
-  },
-  {
     ts: 'VDFS_ACT_STAT',
     rust: { file: 'crates/symbio-platform/src/contract/vdfs_stat.rs', name: 'ACTION_KEY' },
     what: '读元数据',

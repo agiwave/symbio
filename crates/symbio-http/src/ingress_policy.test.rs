@@ -175,7 +175,6 @@ fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWi
 fn model_allows_public_chat_routes() {
     for action in [
         "vdfs.list",
-        "vdfs.tree",
         "vdfs.stat",
         "vdfs.read",
         "vdfs.search",

@@ -15,12 +15,12 @@ import type { AdrItem } from '@/schemas/adr'
 
 const hoisted = vi.hoisted(() => ({
   push: vi.fn(),
-  treeAdr: vi.fn(),
+  walkAdr: vi.fn(),
   requestNewResource: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: hoisted.push }) }))
-vi.mock('@/services/adr', () => ({ treeAdr: hoisted.treeAdr }))
+vi.mock('@/services/adr', () => ({ walkAdr: hoisted.walkAdr }))
 vi.mock('@/utils/newResource', () => ({ requestNewResource: hoisted.requestNewResource }))
 
 import CommandPalette from '../CommandPalette.vue'
@@ -70,22 +70,22 @@ function arrange(
   resp: { nodes: AdrItem[]; truncated?: boolean } = { nodes: ITEMS },
   props: { commands?: PaletteEntry[] } = {},
 ) {
-  hoisted.treeAdr.mockResolvedValue({ nodes: resp.nodes, truncated: resp.truncated ?? false })
+  hoisted.walkAdr.mockResolvedValue({ nodes: resp.nodes, truncated: resp.truncated ?? false })
   return mount(CommandPalette, { props: { visible: true, ...props } })
 }
 
 beforeEach(() => {
   hoisted.push.mockClear()
-  hoisted.treeAdr.mockReset()
+  hoisted.walkAdr.mockReset()
   hoisted.requestNewResource.mockClear()
 })
 
 describe('取清单的时机', () => {
-  it('★ 打开取一次：`vdfs/tree` 带面板这个理由与两层深度', async () => {
+  it('★ 打开取一次：`walkAdr` 带面板这个理由与两层深度', async () => {
     arrange()
     await flushPromises()
-    expect(hoisted.treeAdr).toHaveBeenCalledTimes(1)
-    expect(hoisted.treeAdr).toHaveBeenCalledWith(
+    expect(hoisted.walkAdr).toHaveBeenCalledTimes(1)
+    expect(hoisted.walkAdr).toHaveBeenCalledWith(
       READBACK_REASON.PALETTE_SEARCH,
       '@vfs',
       { depth: 2 },
@@ -94,10 +94,10 @@ describe('取清单的时机', () => {
   })
 
   it('关着的时候一次都不取（面板不替用户做后台轮询）', async () => {
-    hoisted.treeAdr.mockResolvedValue({ nodes: [], truncated: false })
+    hoisted.walkAdr.mockResolvedValue({ nodes: [], truncated: false })
     mount(CommandPalette, { props: { visible: false } })
     await flushPromises()
-    expect(hoisted.treeAdr).not.toHaveBeenCalled()
+    expect(hoisted.walkAdr).not.toHaveBeenCalled()
   })
 
   it('重新打开 ⇒ 再取一次（刚建好的那一项必须能被看见）', async () => {
@@ -106,7 +106,7 @@ describe('取清单的时机', () => {
     await w.setProps({ visible: false })
     await w.setProps({ visible: true })
     await flushPromises()
-    expect(hoisted.treeAdr).toHaveBeenCalledTimes(2)
+    expect(hoisted.walkAdr).toHaveBeenCalledTimes(2)
   })
 
   it('后端取不到 ⇒ 服务层降级成空清单，面板照常可关（不抛一张坏面板）', async () => {

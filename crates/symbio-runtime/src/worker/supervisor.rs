@@ -40,7 +40,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_tree;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
@@ -65,7 +64,6 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
     vdfs_list::Request::ACTION_KEY,
-    vdfs_tree::Request::ACTION_KEY,
     vdfs_search::Request::ACTION_KEY,
     // watch / unwatch 是变更订阅的**登记**（读投影的观测面，地址可以是挂载点
     // 这类非智能体节点）：登记表住在 vdfs 插件，worker 没有任何角色。

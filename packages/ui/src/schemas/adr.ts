@@ -40,8 +40,6 @@ export * from './adrForm'
 // 发空对象）。VDFS 只是文件系统动作族的名字，不是第二套地址或信封。
 /** 列目录（`vdfs.list`；载荷 {limit?, before?, with_hidden?}） */
 export const VDFS_ACT_LIST = 'vdfs.list'
-/** 树状遍历（递归；节点的 `t` 位控制可遍历性；载荷 {depth?, limit?}） */
-export const VDFS_ACT_TREE = 'vdfs.tree'
 export const VDFS_ACT_STAT = 'vdfs.stat'
 export const VDFS_ACT_READ = 'vdfs.read'
 /** 写内容（载荷 {content: {text | b64, create?}}，与后端 AdrWriteRequest 对齐） */
@@ -472,7 +470,8 @@ export interface AdrListResponse {
 }
 
 /**
- * 树遍历回执（`vdfs.tree`）——**扁平**条目列表，层级由每条的 `path` 表达。
+ * 子树遍历回执（`walkAdr` 逐层 `vdfs.list` 的产物）——**扁平**条目列表，层级由
+ * 每条的 `path` 表达。
  *
  * 截断三件套（`truncated` / `pending` / `message`）是后端刻意的自证设计：一次遍历
  * 没走完时**点名的目录**要交回调用方，否则消费者只能照名字猜子路径。前端把
@@ -493,7 +492,7 @@ export interface AdrTreeResponse {
 export interface AdrTreeNode {
   item: AdrItem
   children: AdrTreeNode[]
-  /** 目录直接子项是否已加载；缺省视为已加载（兼容 `vdfs.tree` 的预装树）。 */
+  /** 目录直接子项是否已加载；缺省视为已加载（兼容预装树）。 */
   loaded?: boolean
   /** 当前目录是否正在按需读取直接子项。 */
   loading?: boolean
@@ -502,7 +501,7 @@ export interface AdrTreeNode {
 }
 
 /**
- * 把 `vdfs.tree` 的**扁平**条目组装成树（层级由 `path` 表达，不是嵌套载荷）。
+ * 把扁平条目（子树遍历的产物）组装成树（层级由 `path` 表达，不是嵌套载荷）。
  *
  * `root` 是树的绑定地址（如工作目录根），回执里的条目路径都在它之下。判据只有
  * 一个：`adrParent(node.path)` 指向谁——落在另一个条目上就挂成它的子节点，

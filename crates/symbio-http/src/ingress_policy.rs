@@ -29,7 +29,6 @@ use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::message_post;
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_tree;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 
@@ -63,12 +62,11 @@ fn within_root(path: &str) -> &str {
     }
 }
 
-/// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / tree / search）。
+/// 外部 Model 允许点名执行的 **vdfs 读动作**（stat / read / list / search）。
 const MODEL_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
     vdfs_list::Request::ACTION_KEY,
-    vdfs_tree::Request::ACTION_KEY,
     vdfs_search::Request::ACTION_KEY,
     // 会话读数动作（原 `agent/stats` / `agent/changes` path 路由）：纯读，与 vdfs
     // 读动作同口径；标识与 agent 插件 actions.rs 逐字同构（本 crate 不依赖该插件）。

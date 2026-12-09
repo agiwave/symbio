@@ -1,5 +1,5 @@
 /**
- * 回读的**理由**（闭集）——四个回读动词（`listAdr` / `treeAdr` / `statAdr` / `readAdr`）的
+ * 回读的**理由**（闭集）——四个回读动词（`listAdr` / `walkAdr` / `statAdr` / `readAdr`）的
  * 必填首参，随请求进 `metadata.origin`，由后端的 `Start routing` 留痕打出。
  *
  * ## 为什么要有它
@@ -41,7 +41,7 @@ export const READBACK_REASON = {
   LIST_REFRESH: 'list-refresh',
   /** **用户动作**：VDFS 浏览器的导航 / 分页 / 选中 / 手动刷新 */
   VDFS_BROWSER: 'vdfs-browser',
-  /** **命令面板**：面板打开时取一次全库候选（`vdfs.tree`），筛词在本地做、不再发请求 */
+  /** **命令面板**：面板打开时走一次子树（`walkAdr`），筛词在本地做、不再发请求 */
   PALETTE_SEARCH: 'palette-search',
   /** **跳转落点**：按「哪一项是某个面板」在树里找目标（如 Cmd+, 打开外观面板） */
   JUMP_TARGET: 'jump-target',

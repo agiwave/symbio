@@ -29,7 +29,7 @@
     <Onboarding />
     <!-- 全局命令面板（Cmd/Ctrl+K）：显隐只由快捷键表决定，不放进任何 store
          ——面板是本壳的职责（本文件是唯一持有它的人），第二份真相无益 -->
-    <!-- 资源与类别命令由面板自己按 `vdfs.tree` 搜出来（补一张前端表就是第二份
+    <!-- 资源与类别命令由面板自己走子树搜出来（补一张前端表就是第二份
          真相）；这里只注入**树里到不了**的壳级设置，见 `globalCommands`。 -->
     <CommandPalette :visible="paletteOpen" :commands="globalCommands" @close="paletteOpen = false" />
     <!-- 快捷键速查（Cmd+/）：内容直接读登记表，所以它永远不会和真实键位不一致 -->
@@ -46,7 +46,7 @@ import { startAgentInboxSync, stopAgentInboxSync, registerInboxMount } from '@/s
 import { setChimeSettingsSource } from '@/services/completionChime'
 import { getWorkspacePath } from '@/services/home'
 import { ensureAgentMountDir } from '@/services/adrScheme'
-import { statAdr, treeAdr, listAdr } from '@/services/adr'
+import { statAdr, walkAdr, listAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
 import { isAgentExt, resolveAdrRenderer } from '@/registry/adrTypes'
 import { dispatchHotkeys, useHotkeys } from '@/composables/useHotkeys'
@@ -99,7 +99,7 @@ const agentDir = ref('')
  * ## 为什么要两级找
  *
  * 树的判定是**逐层自述可遍历**（`t` 位）。配置门面（插件管理）不自述可遍历，
- * 所以它的分区——外观面板就是其中之一——在 `vdfs.tree` 里永远不出现。只查树时
+ * 所以它的分区——外观面板就是其中之一——在子树里永远不出现。只查树时
  * `Ctrl+,` 一律报「没有找到外观设置面板」（实测），这不是面板没有，而是**找法
  * 漏了一层**。于是：先查树（一层就够，绝大多数类别都在），树里没有就退回
  * 「列一层」——对根下每个目录各发一次 list，仍按渲染器认领。两次都不认名字。
@@ -121,7 +121,7 @@ async function openAppearance(): Promise<void> {
 /** 找外观面板的节点（渲染器认领；树优先，落空退回逐类目一层） */
 async function findAppearancePanel(): Promise<AdrItem | null> {
   const root = adrRoot()
-  const { nodes } = await treeAdr(READBACK_REASON.JUMP_TARGET, root, { depth: 2 })
+  const { nodes } = await walkAdr(READBACK_REASON.JUMP_TARGET, root, { depth: 2 })
   const tree = nodes ?? []
   const inTree = tree.find((node) => resolveAdrRenderer(node) === 'appearance')
   if (inTree) return inTree
@@ -137,7 +137,7 @@ async function findAppearancePanel(): Promise<AdrItem | null> {
 /**
  * 命令面板里**由本壳提供**的命令。
  *
- * 资源与类别不在这里：它们是 `vdfs.tree` 的事实，面板自己搜得到，补一张前端表
+ * 资源与类别不在这里：它们是子树的事实，面板自己走得到，补一张前端表
  * 就是第二份真相。这里只有「树里到不了」的壳级设置——外表面板挂在配置门面下，
  * 门面不自述可遍历，所以给它一条显式命令，执行体就是 `openAppearance`（它自己
  * 负责找到目的地，本文件不写死任何挂载名）。

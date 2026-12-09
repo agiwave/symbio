@@ -332,7 +332,7 @@ export function useAdr(opts: UseAdrOptions) {
     const current = findTreeNode(treeNodes.value, path)
     if (!current || !isAdrDir(current.item) || current.loading) return
     if (!force && current.loaded === true) return
-    // `vdfs.tree` 预装节点的 loaded 缺省视为已加载；懒加载节点显式为 false。
+    // 预装节点的 loaded 缺省视为已加载；懒加载节点显式为 false。
     if (!force && current.loaded !== false) return
 
     const token = (treeRequestTokens.get(path) ?? 0) + 1

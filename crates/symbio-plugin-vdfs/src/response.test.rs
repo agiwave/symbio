@@ -1,53 +1,11 @@
-//! `response.rs` 的单元测试：组合响应与截断提示。
+//! `response.rs` 的单元测试：组合响应形状。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 //!
 //! 请求形状（`vdfs.*` 动作契约）归契约层并有各自的测试；本文件只剩**响应**形状
-//! （tree / edit / search 三个访问层组合操作的回包），用例随实现收敛到这里。
+//! （edit / search 两个访问层组合操作的回包），用例随实现收敛到这里。
 
 use super::*;
-
-/// 截断回执的文案口径只有一处（`finish`）：不截断时静默，截断时自带续查指引
-#[test]
-fn finish_is_quiet_when_complete_and_guided_when_truncated() {
-    let done = VdfsTreeResponse::finish(vec![], false, vec![], 500, "vap://docs");
-    assert!(!done.truncated);
-    assert!(done.pending.is_empty());
-    assert!(
-        done.message.is_empty(),
-        "未截断不得输出任何提示，避免模型误读"
-    );
-
-    let truncated = VdfsTreeResponse::finish(
-        vec![],
-        true,
-        vec!["vap://docs/adr".to_string()],
-        500,
-        "vap://docs",
-    );
-    assert!(truncated.truncated);
-    // pending 语义：因配额耗尽没展开的目录原样回传——续查地址由生产者给，不靠消费者猜
-    assert_eq!(truncated.pending, vec!["vap://docs/adr".to_string()]);
-    assert!(truncated.message.contains("树已截断"));
-    assert!(truncated.message.contains("500"));
-    assert!(
-        truncated.message.contains("pending"),
-        "文案要点名 pending 字段"
-    );
-    assert!(
-        truncated.message.contains("vdfs_list"),
-        "续查统一推荐逐目录列取"
-    );
-    assert!(truncated.message.contains("不要"), "显式禁止按输出猜子路径");
-    // 截断态下 message / pending 必须序列化出来（skip_serializing_if 只作用于空值）
-    let v = serde_json::to_value(&truncated).unwrap();
-    assert_eq!(
-        v["pending"],
-        serde_json::json!(["vap://docs/adr"]),
-        "pending 不回传，模型只能猜——这是那次零产出会话的根因"
-    );
-    assert!(v.get("message").is_some());
-}
 
 /// `vdfs.edit` 回包：`replaced` 是唯一结果位，`message` 只在需要解释时才上线
 #[test]

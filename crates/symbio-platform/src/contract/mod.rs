@@ -37,7 +37,6 @@ pub mod vdfs_read;
 pub mod vdfs_search;
 pub mod vdfs_stat;
 pub mod vdfs_test;
-pub mod vdfs_tree;
 pub mod vdfs_unwatch;
 pub mod vdfs_watch;
 pub mod vdfs_write;

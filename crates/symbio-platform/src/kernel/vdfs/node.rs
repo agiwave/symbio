@@ -427,7 +427,7 @@ pub fn vdfs_derive_ext(name: &str) -> Option<String> {
 
 /// 列表条目 = **地址 + 节点**。
 ///
-/// 这是列表响应里元素的形状（`vdfs.list` / `vdfs.tree`），
+/// 这是列表响应里元素的形状（`vdfs.list`），
 /// 也是「地址为什么不在 [`VdfsNode`] 里」的答案：地址属于**这一次列举**，不属于
 /// 节点——同一个节点可以在不同列表里以不同地址出现（见 [`VdfsNode`] 的文档）。
 ///

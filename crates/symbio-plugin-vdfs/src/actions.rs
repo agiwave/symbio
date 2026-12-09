@@ -40,7 +40,7 @@
 //! 物理层与它无关，照常可用。
 
 pub use super::fs::{normalize_addr, UnifiedFs, VAP_ADDR_ROOT};
-use super::response::{VdfsEditResponse, VdfsSearchResult, VdfsTreeResponse};
+use super::response::{VdfsEditResponse, VdfsSearchResult};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,7 +52,6 @@ use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_search;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_tree;
 use symbio_plugin_api::vdfs_unwatch;
 use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
@@ -271,7 +270,6 @@ pub async fn handle(
 ) -> PluginInvokeResponse<PluginPayload> {
     match ctx.payload_key().as_deref() {
         Some(vdfs_list::Request::ACTION_KEY) => list(fs, addr, ctx).await,
-        Some(vdfs_tree::Request::ACTION_KEY) => tree(fs, addr, ctx).await,
         Some(vdfs_stat::ACTION_KEY) => stat(fs, addr, ctx).await,
         Some(vdfs_read::ACTION_KEY) => read(fs, addr, ctx).await,
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
@@ -684,83 +682,6 @@ async fn watch(
         fs.call(addr, &sub).await?;
     }
     respond(&SuccessResponse::default())
-}
-
-/// 树状遍历：访问层统一实现（递归 list 子调用）。
-///
-/// 实现方只需应答 list，并在目录节点的 `access` 上声明 `t` 位即可被遍历；
-/// 机制不含任何场景语义。这里**不需要认识目录拓扑**——地址本身就是递归的地址。
-/// 深度与数量上限防爆炸，超限时 `truncated = true`。
-async fn tree(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    let req: vdfs_tree::Request = ctx.payload().unwrap_or_default();
-    let addr = normalize_addr(addr)?;
-    let depth_limit = req.depth.unwrap_or(3); // 0 = 不限
-    let count_limit = req.limit.unwrap_or(500).max(1) as usize;
-
-    let mut out: Vec<VdfsItem> = Vec::new();
-    let mut pending: Vec<String> = Vec::new();
-    let mut truncated = false;
-
-    // 队列元素 = (目录地址, 深度)
-    let mut queue: VecDeque<(String, u32)> = VecDeque::new();
-    queue.push_back((addr.clone(), 0));
-
-    while let Some((dir, depth)) = queue.pop_front() {
-        // 单分支失败降级：不让一棵子树拖垮整个遍历
-        let mut children = match list_children(fs, ctx, &dir).await {
-            Ok(c) => c,
-            Err(e) => {
-                symbio_plugin_api::plugin_warn!("vdfs", "tree: 列出 {dir} 失败，已跳过: {e}");
-                continue;
-            }
-        };
-        fill_paths(&dir, &mut children);
-        for child in children.iter_mut() {
-            inject_actions(&mut child.node);
-        }
-
-        let mut listed_all = true;
-        for child in children {
-            if out.len() >= count_limit {
-                truncated = true;
-                listed_all = false;
-                break;
-            }
-            let descend =
-                child.node.access.traverse && (depth_limit == 0 || depth + 1 < depth_limit);
-            let path = child.path.clone();
-            out.push(child);
-            if descend {
-                queue.push_back((path, depth + 1));
-            }
-        }
-        // 这一层没列完 ⇒ 它是续查入口，要回给调用方而不是被静默吞掉
-        if !listed_all {
-            pending.push(dir.clone());
-        }
-        if truncated {
-            break;
-        }
-    }
-
-    // 配额耗尽时队列里剩下的目录**一次都没展开过**，子条目全缺，比「列了一半」更需要点名
-    if truncated {
-        pending.extend(queue.into_iter().map(|(addr, _)| addr));
-    }
-
-    // 截断提示由 `VdfsTreeResponse::finish` 统一给出；LLM 工具面已移除树工具，
-    // 续查只推荐逐目录 `vdfs_list`，避免模型重新触发递归展开。
-    respond(&VdfsTreeResponse::finish(
-        out,
-        truncated,
-        pending,
-        count_limit,
-        &addr,
-    ))
 }
 
 #[cfg(test)]

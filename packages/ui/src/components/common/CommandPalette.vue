@@ -14,8 +14,8 @@
      空间心智。两条入口各有各的话，这里不越界。
   2. **结果按类别分组，组序 = 左栏序**。类别名取自节点 `title`（「会话」「模型」），
      本文件不出现任何类别字面量。
-  3. **一次 `vdfs.tree`，筛词在本地**。打字不发请求 ⇒ 面板不会把后端的读放大
-     乘上按键次数；被截断时 `truncated` 会说出来，不把「没返回」演成「不存在」。
+  3. **打开时走一次子树（`walkAdr` 逐层 `vdfs.list`），筛词在本地**。打字不发请求 ⇒
+     面板不会把后端的读放大乘上按键次数；被截断时 `truncated` 会说出来，不把「没返回」演成「不存在」。
 
   「新建 X」与「浏览 X 那一类」是**同一个目的地、两种动作**：前者到站后显式
   发新建请求（已选中某项时也能铺草稿），后者只导航。候选用 `action` 区分，
@@ -91,7 +91,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isImeComposing } from '@/utils/keyboard'
 import BaseModal from './BaseModal.vue'
-import { treeAdr } from '@/services/adr'
+import { walkAdr } from '@/services/adr'
 import { READBACK_REASON } from '@/services/readback'
 import { adrRoot } from '@/schemas/adrRoot'
 import { adrBrowserPathOf } from '@/schemas/adrAddress'
@@ -151,10 +151,10 @@ const activeOptionId = computed(() => optionIdOf(activeKey.value))
 async function load() {
   loading.value = true
   loadError.value = ''
-  // treeAdr 吞错返空清单（服务层口径不变），借观测器把「读不到」与「真没有」
+  // walkAdr 吞错返空清单（服务层口径不变），借观测器把「读不到」与「真没有」
   // 分开——否则后端挂了会被显示成「没有可新建的类别」，用户无从分辨。
   let err: unknown
-  const resp = await treeAdr(
+  const resp = await walkAdr(
     READBACK_REASON.PALETTE_SEARCH,
     adrRoot(),
     { depth: DEPTH },
@@ -171,7 +171,7 @@ async function load() {
 // 每次打开：清空上一次的词、重取一次清单（焦点由 BaseModal 自动落到输入框）。
 //
 // 重取而不是缓存：面板回答的是「现在有什么」，一份跨页面的缓存会把用户刚建好的
-// 那一项挡在外面；而代价只是一次 `vdfs.tree`，不是每敲一个字一次。
+// 那一项挡在外面；而代价只是打开时走一次子树，不是每敲一个字一次。
 //
 // `immediate` 不能省：宿主用条件渲染决定显隐时（与其它弹窗同形），挂载这一拍
 // `visible` **已经是 true**、没有"变化"可触发 watch ⇒ 面板开着一份空清单。

@@ -310,7 +310,9 @@ export const SDK_BASELINE = 112
 // 成员地址，`chat_join` 契约模块随专用动作一并退役；调用方改发 `vdfs_write` / `vdfs_delete`。
 // 58 → 56（读游标回归标准资源）：`chat.watermark.read` / `chat.watermark.write` 退役，
 // 水位就是成员状态资源（`participant_data/<键>/agent-state.json`）的一次标准读写。
-export const CONTRACT_BASELINE = 56
+// 56 → 55（树形展开归调用层）：`vdfs.tree` 不是原子动作——它等于逐层 `vdfs.list`，
+// 由调用方组合；`vdfs_tree` 契约模块随之退役，门面不再有该出口。
+export const CONTRACT_BASELINE = 55
 
 /**
  * 语法导出基线：**只许不涨**（）。

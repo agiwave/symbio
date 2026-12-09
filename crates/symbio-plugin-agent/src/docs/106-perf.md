@@ -91,7 +91,7 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 - **窗口父闭合是 provider 的责任**：`limit` 只是「根节点条数」的目标，
  provider 必须把这一段的子孙一并带上。
 
-这条与既有先例一致：`vdfs.tree` 早就有 `depth` + `limit`。
+这条与既有先例一致：分页窗口的 `limit` 与工具面的分页参数同一形状。
 
 ### 4.3 前端
 
