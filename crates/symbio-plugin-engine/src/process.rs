@@ -23,10 +23,13 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(350);
 const READY_POLL_INTERVAL: Duration = Duration::from_millis(200);
 const READY_POLL_ROUNDS: usize = 15;
 
-/// 一次状态查询的回执。字段名即跨插件协议（`engine/<id>/status`）。
+/// 引擎内部运行态。跨插件面只映射其中的模型加载事实（见 `LoadStatus`）。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct EngineStatus {
+    /// 引擎进程存在（托管的子进程还活着，或外部端口可达）。
     pub running: bool,
+    /// 端口已接受连接：模型真正可服务。进程刚拉起、还在加载权重时为 false。
+    pub ready: bool,
     /// 是否由本插件托管（外部启动的引擎为 false，只能探测不能停止）
     pub managed: bool,
     pub endpoint: String,
@@ -64,6 +67,8 @@ impl EngineRuntime {
         model_name: Option<&str>,
     ) -> Result<EngineStatus, String> {
         cfg.validate_for_start(model_path)?;
+        // 已托管在跑时也要报告端口是否真正就绪，而不是把「进程活着」当成可服务。
+        let already_ready = probe(cfg).await;
 
         {
             let mut table = self.managed.lock().await;
@@ -73,10 +78,15 @@ impl EngineRuntime {
                         return Ok(status_json(
                             cfg,
                             true,
+                            already_ready,
                             true,
                             Some(entry.model_path.clone()),
                             entry.model_name.clone(),
-                            "引擎已在运行",
+                            if already_ready {
+                                "引擎已在运行"
+                            } else {
+                                "引擎进程运行中，端口尚未就绪"
+                            },
                         ));
                     }
                     _ => {
@@ -146,6 +156,7 @@ impl EngineRuntime {
         Ok(status_json(
             cfg,
             true,
+            reachable,
             true,
             Some(model_path.to_string()),
             model_name_owned,
@@ -162,9 +173,11 @@ impl EngineRuntime {
         let mut table = self.managed.lock().await;
         let Some(mut entry) = table.remove(&cfg.id) else {
             drop(table);
+            let reachable = probe(cfg).await;
             return Ok(status_json(
                 cfg,
-                probe(cfg).await,
+                reachable,
+                reachable,
                 false,
                 None,
                 None,
@@ -173,7 +186,15 @@ impl EngineRuntime {
         };
         let _ = entry.child.start_kill();
         match tokio::time::timeout(Duration::from_secs(5), entry.child.wait()).await {
-            Ok(Ok(_)) => Ok(status_json(cfg, false, false, None, None, "引擎已停止")),
+            Ok(Ok(_)) => Ok(status_json(
+                cfg,
+                false,
+                false,
+                false,
+                None,
+                None,
+                "引擎已停止",
+            )),
             Ok(Err(e)) => Err(format!("等待引擎退出失败：{e}")),
             Err(_) => Err("引擎未在 5 秒内退出（进程可能卡在磁盘或 GPU 调用）".to_string()),
         }
@@ -194,16 +215,22 @@ impl EngineRuntime {
         };
         drop(table);
         let managed = model.is_some();
-        let reachable = if managed { true } else { probe(cfg).await };
+        // 托管只说明进程还在；是否可服务只看端口。加载大模型期间二者会分叉。
+        let reachable = probe(cfg).await;
         let (model_path, model_name) = model.unwrap_or((String::new(), None));
         status_json(
             cfg,
+            managed || reachable,
             reachable,
             managed,
             managed.then_some(model_path),
             model_name,
             if managed {
-                "引擎进程运行中"
+                if reachable {
+                    "引擎进程运行中"
+                } else {
+                    "引擎进程运行中，端口尚未就绪"
+                }
             } else if reachable {
                 "端口可达（由外部进程提供）"
             } else {
@@ -229,6 +256,7 @@ impl EngineRuntime {
 fn status_json(
     cfg: &EngineConfig,
     running: bool,
+    ready: bool,
     managed: bool,
     model_path: Option<String>,
     model_name: Option<String>,
@@ -236,6 +264,7 @@ fn status_json(
 ) -> EngineStatus {
     EngineStatus {
         running,
+        ready,
         managed,
         endpoint: cfg.endpoint(),
         model_path,

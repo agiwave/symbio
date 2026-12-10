@@ -1283,3 +1283,20 @@ async fn delete_model_file_refuses_paths_outside_the_plugin_dir() {
     assert!(!outcome.ok, "插件目录外的文件必须拒绝删除");
     assert!(outside.exists(), "拒绝后文件仍在");
 }
+
+/// 加载中的模型不能被当成可服务：调用方只看 `loaded` / `phase`。
+#[test]
+fn loading_phase_is_not_treated_as_serving() {
+    let status: symbio_plugin_api::engine_control::LoadStatus = serde_json::from_value(json!({
+        "phase": "loading",
+        "loaded": false,
+        "endpoint": "http://127.0.0.1:8090/v1",
+        "message": "引擎进程运行中，端口尚未就绪"
+    }))
+    .expect("回执可解析");
+    assert!(!status.loaded);
+    assert_eq!(
+        status.phase,
+        symbio_plugin_api::engine_control::LoadPhase::Loading
+    );
+}

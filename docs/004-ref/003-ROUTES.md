@@ -131,7 +131,7 @@ lists: [route-contracts=owner]
 
 **无对外路由**：模型往返由环按端口名 `model` 取到本插件注册的 `PortProvider`，执行体在插件内部完成一次往返；配置读写全在 VDFS 上（`<根>/model/<id>` 与 `<根>/model/PLUGIN.yml`）。Provider 的写入、删除与节点动作只接受可信 Manager；通用 `read` 将 `api_key` 置空并移除 `api_base` 的 userinfo、查询串与 fragment，提交未变化的脱敏端点时保留原端点凭据。路由面是本插件的**内部实现细节**，不在全局文档描述——机制见[本插件的 README](../../crates/symbio-plugin-model/README.md "crates/symbio-plugin-model/README")。
 
-**`engine` 无对外路由**：资源面在 `<根>/engine/<id>`，详情页只有引擎定义与只读状态。跨插件只读协议 `engine/<id>/status` 返回运行状态与端点，`engine.start` / `engine.stop` 动作由 `model` 在用户「加载 / 卸载模型」时调用（请求形状见 `symbio_plugin_api::engine_control`）；两者都不面向用户。
+**`engine` 无对外路由**：资源面在 `<根>/engine/<id>`，详情页只有引擎定义与只读状态（引擎运行态属于本插件内部）。跨插件面只有 `engine.start` / `engine.stop` / `engine.load_status` 动作，由 `model` 在用户「加载 / 卸载模型」时调用并读取模型阶段（请求与回执形状见 `symbio_plugin_api::engine_control`）；不面向用户。
 
 ### 支持的协议
 

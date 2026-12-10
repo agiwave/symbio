@@ -84,7 +84,7 @@ async fn write_then_list_and_stat_round_trips_engine_definition() {
 }
 
 #[tokio::test]
-async fn status_route_is_read_only_and_returns_json_shape() {
+async fn load_status_action_reports_only_model_lifecycle() {
     let (plugin, _tmp) = temp_plugin();
     let ctx = manager_ctx();
     call(
@@ -98,15 +98,18 @@ async fn status_route_is_read_only_and_returns_json_shape() {
     .await
     .expect("写入");
 
-    let route_ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    let plugin: Arc<dyn Plugin> = Arc::new(plugin);
-    let resp = plugin
-        .route("e1/status".into(), route_ctx)
+    let resp = call(&plugin, "e1", engine_control::load_status::Request {}, &ctx)
         .await
-        .expect("状态路由");
-    let status = payload_as::<EngineStatus>(resp).expect("状态回执");
-    assert!(!status.running);
+        .expect("模型状态动作");
+    let status = payload_as::<engine_control::LoadStatus>(resp).expect("加载状态回执");
+    assert!(!status.loaded);
+    assert_eq!(status.phase, engine_control::LoadPhase::Idle);
     assert_eq!(status.endpoint, "http://127.0.0.1:1/v1");
+
+    // 跨插件面不泄露引擎内部运行态（托管 / 子进程 / 端口探测细节）。
+    let json = serde_json::to_value(&status).expect("序列化");
+    assert!(json.get("running").is_none());
+    assert!(json.get("managed").is_none());
 }
 
 #[tokio::test]

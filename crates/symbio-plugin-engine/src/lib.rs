@@ -8,9 +8,8 @@
 //! 同构——一条记录 = 一个引擎定义。运行期状态（子进程句柄、启动时间）只在
 //! 进程内，不落盘：重启后「引擎是否在跑」只能由进程/端口事实回答。
 //!
-//! 跨插件协议（`model` 侧消费）：
-//! `engine/<id>/status` 返回 `{ running, managed, endpoint, model, message }`。
-//! 这条地址不进 `plugin_routes`：`<id>` 是运行期段，无法生成静态常量。
+//! 跨插件协议（`model` 侧消费）：`engine.start` / `engine.stop` / `engine.load_status`，
+//! 只回答模型是否已加载、处于哪个阶段与端点；引擎内部运行态不出插件。
 
 mod config;
 mod detail;

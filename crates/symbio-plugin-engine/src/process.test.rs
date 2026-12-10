@@ -20,6 +20,7 @@ async fn status_reports_not_running_and_still_offers_endpoint() {
     let runtime = EngineRuntime::new();
     let status = runtime.status(&unused_port_config()).await;
     assert!(!status.running);
+    assert!(!status.ready);
     assert!(!status.managed);
     assert_eq!(status.endpoint, "http://127.0.0.1:1/v1");
 }
@@ -28,6 +29,7 @@ async fn status_reports_not_running_and_still_offers_endpoint() {
 async fn stop_without_managed_child_is_a_no_op_with_reason() {
     let runtime = EngineRuntime::new();
     let status = runtime.stop(&unused_port_config()).await.expect("不报错");
+    assert!(!status.ready);
     assert!(!status.managed);
     assert!(status.message.contains("不是由本插件启动"));
 }
