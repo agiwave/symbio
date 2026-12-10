@@ -1872,6 +1872,45 @@ describe('useAdr 返回选中记忆（进入下一级 → 返回）', () => {
 
     wrapper.unmount()
   })
+
+  /**
+   * 打开会话自己的详情页再返回：地址是 `<会话>/?select=<子项>`，选中项已经是
+   * **新目录**本身（`<会话>`），而右栏随后换成了子项（definition）。返回上一层时
+   * 清理“已不在本页”的选中项**不能**把这一层记住的会话一起删掉——那正是用户
+   * 看到的「从编辑/状态返回后右边变回‘从左侧选择一项’」。
+   */
+  it('从会话自己的详情页返回 ⇒ 仍恢复原会话（清理失效选中不牵连本层记忆）', async () => {
+    const definitionItem: AdrItem = {
+      path: `${agentItem.path}/definition`,
+      name: 'definition',
+      title: 'definition',
+      kind: 'file',
+      status: 'active',
+      access: 'rw',
+      ext: 'form',
+    }
+    serves({ [AGENT_DIR]: [agentItem], [agentItem.path]: [definitionItem], [INNER]: [] })
+    const selectRef = ref<string | null>(null)
+    const { api, wrapper, addrRef } = mountHost(ref(AGENT_DIR), selectRef)
+    await settle()
+    await api.select(agentItem)
+
+    // 进入会话自己的详情页：地址是会话本身 + 选中子项
+    addrRef.value = agentItem.path
+    selectRef.value = 'definition'
+    await settle()
+    await settle()
+    expect(api.selectedNode.value?.path, '详情页里右栏是子项').toBe(definitionItem.path)
+
+    // 返回：子项不属于上一层目录，但它清理失败不能把会话的记忆一并忘掉
+    addrRef.value = AGENT_DIR
+    selectRef.value = null
+    await settle()
+    await settle()
+    expect(api.selectedNode.value?.path, '返回 ⇒ 原会话必须重新选中').toBe(agentItem.path)
+
+    wrapper.unmount()
+  })
 })
 
 /**

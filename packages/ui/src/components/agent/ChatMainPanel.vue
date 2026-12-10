@@ -17,35 +17,35 @@
         </span>
       </div>
       <div class="header-right">
-        <!-- 变更抽屉开关：本会话改过哪些文件（只读投影的出口）。点行打开的是
-             **当前**文件——经既有 VDFS 树，不新建专属页面、不画 diff。 -->
-        <button
-          class="header-btn"
-          :class="{ 'is-active': changesOpen }"
-          :aria-expanded="changesOpen"
-          title="变更"
-          aria-label="变更"
-          :disabled="!hasActive"
-          @click="changesOpen = !changesOpen"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="8" y1="13" x2="16" y2="13" />
-            <line x1="8" y1="17" x2="13" y2="17" />
-          </svg>
-        </button>
-        <!-- 动作区 = 会话自有动作（编辑 / 状态 / 进入下一级）+ 机制动作（删除），
-             去重合并由机制唯一实现（schemas/adrForm.mergeDetailActions）。
-             **排在最后**：写在本区末位，机制再把「进入下一级」归到行尾
-             （`mergeDetailActions`），于是导航类动作落在整个头部的最右端，
-             与本页的其它动作用左边框分隔开。
+        <!-- 本页动作区 = 「变更」+ 会话自有动作（编辑 / 状态 / 进入下一级）+
+             机制动作（删除）。三者**同排、同尺寸、同间距**——它们都是「作用于
+             本页」的图标按钮，不该按数据来源分出两种视觉语言。
 
-             ⚠️ 分隔线挂在这一层 `<div>` 上，不能把 class 传给 `AdrActions`：
-             它是多根片段，外部 class 无处合并（Vue 会报 `Extraneous non-props
-             attributes` 并把它丢掉，分隔线与左内边距就都没了）。 -->
-        <div v-if="merged.actions.length" class="header-actions">
+             变更抽屉开关：本会话改过哪些文件（只读投影的出口）。点行打开的是
+             **当前**文件——经既有 VDFS 树，不新建专属页面、不画 diff。
+
+             ⚠️ 动作按钮直接排在 `.header-actions` 里，不能把 class 传给
+             `AdrActions`：它是多根片段，外部 class 无处合并（Vue 会报
+             `Extraneous non-props attributes` 并把它丢掉）。 -->
+        <div v-if="hasActive" class="header-actions">
+          <button
+            class="header-btn"
+            :class="{ 'is-active': changesOpen }"
+            :aria-expanded="changesOpen"
+            title="变更"
+            aria-label="变更"
+            :disabled="!hasActive"
+            @click="changesOpen = !changesOpen"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="8" y1="13" x2="16" y2="13" />
+              <line x1="8" y1="17" x2="13" y2="17" />
+            </svg>
+          </button>
           <AdrActions
+            v-if="merged.actions.length"
             :actions="merged.actions"
             :busy="merged.busy"
             @run="(a) => emit('action', a)"
@@ -109,26 +109,34 @@
       </template>
     </div>
 
-    <!-- 变更抽屉：行由后端排好（路径 / 动作词 / 轮号 / 次数），本文件只做开关、
-         代次守卫与错误上浮；点行把「智能体地址 + 后端给的相对地址」拼成目标地址
-         交给页面层（渲染器不导航，见 AdrWorkbench 的 open-node 约定）。 -->
-    <aside v-if="changesOpen && hasActive" class="reading-drawer">
-      <header class="drawer-head">
-        <span class="drawer-title">变更</span>
-        <div class="drawer-actions">
-          <button class="drawer-btn" :disabled="changesLoading" title="重新读取" @click="loadChanges">
-            {{ changesLoading ? '读取中…' : '刷新' }}
+    <!-- 变更 = 与「编辑 / 状态」同一种**弹出页面**：整页盖在当前页之上，底层页面
+         （含选中项与会话现场）保持挂载，返回即原处。行由后端排好（路径 / 动作词 /
+         轮号 / 次数），本文件只做开关、代次守卫与错误上浮；点行把「智能体地址 +
+         后端给的相对地址」拼成目标地址交给页面层（渲染器不导航）。 -->
+    <Teleport to="body">
+      <div v-if="changesOpen && hasActive" class="changes-popup" role="dialog" aria-modal="true">
+        <header class="changes-bar">
+          <button class="changes-back" title="返回" aria-label="返回" @click="changesOpen = false">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+            <span class="changes-bar-label">返回</span>
           </button>
-          <button class="drawer-btn" title="关闭" @click="changesOpen = false">✕</button>
-        </div>
-      </header>
+          <span class="changes-title">变更</span>
+          <div class="changes-actions">
+            <button class="drawer-btn" :disabled="changesLoading" title="重新读取" @click="loadChanges">
+              {{ changesLoading ? '读取中…' : '刷新' }}
+            </button>
+          </div>
+        </header>
 
-      <div class="drawer-body">
-        <p v-if="changesError" class="drawer-error">{{ changesError }}</p>
-        <p v-else-if="changesLoading && !changes" class="drawer-loading">正在读取变更…</p>
-        <AgentChangesList v-else-if="changes" :changes="changes" @open="openChange" />
+        <div class="changes-body">
+          <p v-if="changesError" class="drawer-error">{{ changesError }}</p>
+          <p v-else-if="changesLoading && !changes" class="drawer-loading">正在读取变更…</p>
+          <AgentChangesList v-else-if="changes" :changes="changes" @open="openChange" />
+        </div>
       </div>
-    </aside>
+    </Teleport>
   </div>
 </template>
 
@@ -436,75 +444,105 @@ function openChange(row: ChangeRow) {
   row-gap: 0.25rem;
 }
 
-/* 动作区（进入下一级 / 删除）与前面「作用于本页」的小图标按钮之间画一道分隔：
-   它们是本页唯一的**导航**出口，语义与重命名不同，不该读成同一排工具。
+/* 本页动作区：变更 + 后端声明的动作同排。
 
    这一层是**盒子**（`AdrActions` 是多根片段，按钮直接排在里面），因此要自带
-   flex 行布局——否则按钮会按 inline 排，间距与前面那排对不齐。 */
+   flex 行布局——否则按钮会按 inline 排，间距对不齐。 */
 .header-actions {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  margin-left: 0.5rem;
-  padding-left: 0.5rem;
-  border-left: 1px solid var(--border-default);
 }
 
+/* 与 `AdrActions` 的 `.ea-btn` **逐项同构**：同宽高、同内边距、同圆角、同悬停。
+   两者的数据来源不同（一个是本页本地开关，一个由后端声明），但用户看到的是
+   同一排动作，视觉上没有理由不一致。改这里时同步 `AdrActions` 的同款数值。 */
 .header-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
+  min-width: 2rem;
   height: 2rem;
+  padding: 0 0.35rem;
   border: none;
   background: transparent;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all 0.15s;
+  transition: background var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
 }
 
-.header-btn:hover {
+.header-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-/* ── 读数抽屉（P4）───────────────────────────────────────────────────────
-   绝对定位于右、宽度固定、带左边界：它盖在对话区之上而不是把它挤窄——
-   对话是这个面板的主体，读数是「按一下看一眼」的旁支。 */
-.reading-drawer {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(360px, 42vw);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-panel);
-  border-left: 1px solid var(--border-default);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
-  z-index: 5;
+.header-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-.drawer-head {
+/* ── 变更弹出页 ────────────────────────────────────────────────────────
+   与「编辑 / 状态」的专注详情同构：固定铺满、顶部一条返回栏，底层页面保持
+   挂载——返回只是收起弹层，选中项与聊天现场都不会丢。 */
+.changes-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-page);
+}
+
+.changes-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0.5rem 0.75rem;
+  gap: 0.5rem;
+  min-height: var(--workbench-bar-height);
+  padding: 0 0.5rem;
   border-bottom: 1px solid var(--border-default);
+  background: var(--surface-panel);
   flex-shrink: 0;
 }
 
-.drawer-title {
-  font-size: 0.8rem;
-  font-weight: 600;
+/* 返回键与专注详情页的顶部条同款（同一套视觉语言）。 */
+.changes-back {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: calc(var(--workbench-bar-height) - 0.5rem);
+  padding: 0 0.4rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.changes-back:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.changes-back svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.changes-bar-label {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
 }
 
-.drawer-actions {
+.changes-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.changes-actions {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 
 .drawer-btn {
@@ -522,7 +560,7 @@ function openChange(row: ChangeRow) {
   color: var(--text-primary);
 }
 
-/* 抽屉开着 ⇒ 按钮呈按下态。颜色用 text-primary（与 hover 同一支），
+/* 弹层开着 ⇒ 按钮呈按下态。颜色用 text-primary（与 hover 同一支），
    靠底色区分「开着」与「悬停」——不再引入新令牌。 */
 .header-btn.is-active {
   color: var(--text-primary);
@@ -534,11 +572,15 @@ function openChange(row: ChangeRow) {
   cursor: default;
 }
 
-.drawer-body {
+.changes-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0.75rem;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
 }
 
 .drawer-loading,

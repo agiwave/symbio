@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, reactive } from 'vue'
 
 const hoisted = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const hoisted = vi.hoisted(() => ({
   replace: vi.fn(),
   back: vi.fn(),
   refreshList: vi.fn(),
+  openArgs: ['@vfs/agent/s1', 'definition', true] as [string, string?, boolean?],
 }))
 
 vi.mock('vue-router', () => ({
@@ -30,9 +31,18 @@ vi.mock('vue-router', () => ({
 vi.mock('@/components/adr/AdrWorkbench.vue', () => ({
   default: defineComponent({
     name: 'AdrWorkbench',
-    setup(_props, { expose, slots }) {
+    setup(_props, { expose, slots, emit }) {
       expose({ confirmRouteLeave: hoisted.workbenchConfirm })
-      return () => h('div', [slots['rail-header']?.()])
+      return () =>
+        h('div', { class: 'workbench-stub' }, [
+          slots['rail-header']?.(),
+          slots['detail-bar']?.(),
+          h(
+            'button',
+            { class: 'emit-open', onClick: () => emit('open', ...hoisted.openArgs) },
+            'open',
+          ),
+        ])
     },
   }),
 }))
@@ -69,6 +79,8 @@ beforeEach(() => {
   hoisted.replace.mockReset()
   hoisted.back.mockReset()
   hoisted.refreshList.mockReset()
+  hoisted.openArgs = ['@vfs/agent/s1', 'definition', true]
+  document.querySelector('.detail-popup')?.remove()
   wrapper = mount(AdrView)
 })
 
@@ -96,5 +108,43 @@ describe('AdrView 未保存保护', () => {
 
     await expect(hoisted.updateGuard()).resolves.toBe(false)
     expect(hoisted.workbenchConfirm).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('AdrView 专注详情弹层（detail effect）', () => {
+  it('★ detail 打开弹层而不改路由：底层页面不卸载，关闭即回原页', async () => {
+    await wrapper!.find('.workbench-stub .emit-open').trigger('click')
+    await flushPromises()
+
+    expect(hoisted.push, 'detail 不该写路由：那会把原页面顶掉、返回时丢选中').not.toHaveBeenCalled()
+    const popup = document.querySelector('.detail-popup')
+    expect(popup, 'detail effect 必须以弹出页呈现').not.toBeNull()
+
+    ;(popup!.querySelector('.detail-back') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(document.querySelector('.detail-popup'), '关闭弹层后回到原页面').toBeNull()
+    expect(hoisted.workbenchConfirm, '关闭前先过未保存闸').toHaveBeenCalled()
+  })
+
+  it('未保存闸拒绝时弹层保持打开', async () => {
+    hoisted.workbenchConfirm.mockResolvedValue(false)
+    await wrapper!.find('.workbench-stub .emit-open').trigger('click')
+    await flushPromises()
+
+    ;(document.querySelector('.detail-popup .detail-back') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(document.querySelector('.detail-popup')).not.toBeNull()
+  })
+
+  it('非 detail 的 open 仍 push 地址页', async () => {
+    hoisted.openArgs = ['@vfs/agent/s1', undefined, false]
+
+    await wrapper!.find('.workbench-stub .emit-open').trigger('click')
+    await flushPromises()
+
+    expect(document.querySelector('.detail-popup')).toBeNull()
+    expect(hoisted.push).toHaveBeenCalledWith({ path: '/agent/s1', query: {} })
   })
 })

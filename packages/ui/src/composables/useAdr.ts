@@ -482,7 +482,13 @@ export function useAdr(opts: UseAdrOptions) {
       const sel = selectedNode.value
       if (sel && !isAdrDraft(sel) && !hasMore.value && !isVisibleInCwd(sel.path)) {
         // 确实不在当前视图里 = 被删 / 被移走，连同记忆一起忘掉，别在下次返回时复活。
-        clearSelection(true)
+        //
+        // ⚠️ 只忘掉**同一个节点**的记忆：右栏里挂着的可能是上一层页面里的选中项
+        // （如从 `/agent` 打开了 `/agent/<id>?select=definition`，selectedNode 是
+        // definition 而本层记忆里仍是 `<id>`）。此时删记忆会把「返回后恢复 `<id>`」
+        // 一起清掉，返回时右栏只剩占位符。
+        const memo = selectedNodeMemo.get(cwd.value)
+        clearSelection(memo?.path === sel.path)
       }
     } catch (err) {
       if (listGuard.revision() !== token || requestedCwd !== cwd.value) return
@@ -622,6 +628,9 @@ export function useAdr(opts: UseAdrOptions) {
    *
    * 只在没有路由深链、且右栏当前为空时才动手：用户还没选 / 已经选了别的 / 正被
    * `?select=` 定位，都不该被记忆抢回去。目标必须仍存在于当前视图，否则忘掉它。
+   *
+   * 记忆里的项被判失效（不在视图里）时由 `refresh()` 清理；清理只针对**同一个
+   * 节点**，不能牵连本层记住的其它项（见那里的说明）。
    */
   async function restoreMemoSelection() {
     if (selectName.value || selectedNode.value) return

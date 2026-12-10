@@ -75,7 +75,9 @@ function ledger(rows: ChangeRow[] = [row()], agentAdr = '@vfs/agent/s1') {
 const mounted: VueWrapper[] = []
 
 function mountPanel(): VueWrapper {
-  const w = mount(ChatMainPanel)
+  // 变更弹层 Teleport 到 body；测试里就地把 Teleport 还原成普通子节点，
+  // 好让断言仍从面板自身出发（不跨到 document.body）。
+  const w = mount(ChatMainPanel, { global: { stubs: { Teleport: true } } })
   mounted.push(w)
   return w
 }
@@ -108,7 +110,7 @@ describe('ChatMainPanel：变更抽屉', () => {
     await openChanges(w)
 
     expect(hoisted.readAgentChanges).toHaveBeenCalledWith('@vfs/agent/s1')
-    expect(w.find('.reading-drawer .drawer-title').text()).toBe('变更')
+    expect(w.find('.changes-popup .changes-title').text()).toBe('变更')
     expect(w.find('.change-row').text()).toContain('docs/a.md')
     expect(w.find('.change-row').text()).toContain('写入')
   })
@@ -125,7 +127,7 @@ describe('ChatMainPanel：变更抽屉', () => {
     ])
   })
 
-  it('切会话且抽屉开着 ⇒ 旧行作废，为新会话重读', async () => {
+  it('切会话且弹层开着 ⇒ 旧行作废，为新会话重读', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
@@ -138,15 +140,15 @@ describe('ChatMainPanel：变更抽屉', () => {
     expect(hoisted.readAgentChanges).toHaveBeenLastCalledWith('@vfs/agent/s2')
     const text = w.find('.changes-list').text()
     expect(text).toContain('src/b.rs')
-    expect(text, '旧会话的行不能留在新会话的抽屉里').not.toContain('docs/a.md')
+    expect(text, '旧会话的行不能留在新会话的弹层里').not.toContain('docs/a.md')
   })
 
-  it('工作区只有一个变更抽屉；读数已移到会话状态页，不再叠第二层', async () => {
+  it('变更是一种弹出页；读数已移到会话状态页，不再叠第二层', async () => {
     const w = mountPanel()
     await flushPromises()
     await openChanges(w)
-    expect(w.findAll('.reading-drawer')).toHaveLength(1)
-    expect(w.find('.drawer-title').text()).toBe('变更')
+    expect(w.findAll('.changes-popup')).toHaveLength(1)
+    expect(w.find('.changes-title').text()).toBe('变更')
     expect(w.find('button[title="读数"]').exists()).toBe(false)
   })
 

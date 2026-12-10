@@ -85,6 +85,31 @@
       </button>
     </template>
   </AdrWorkbench>
+
+  <!-- 专注详情（「编辑 / 状态」等 detail effect）以**弹出页面**呈现：底层页面原样
+       留在下面，关闭即回到原处——不 push 路由，所以原页面的选中态、列表与聊天
+       现场都不会丢。内容仍由同一个工作台按「父目录 + 选中项」自取，前端不认识
+       任何业务名。 -->
+  <Teleport to="body">
+    <div v-if="detailPopup" class="detail-popup" role="dialog" aria-modal="true">
+      <AdrWorkbench
+        ref="popupRef"
+        :addr="detailPopup.addr"
+        :select="detailPopup.select"
+        detail-only
+        @open="onPopupOpen"
+      >
+        <template #detail-bar>
+          <button class="detail-back" title="返回" aria-label="返回" @click="closeDetailPopup">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+            <span class="detail-bar-label">返回</span>
+          </button>
+        </template>
+      </AdrWorkbench>
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -98,6 +123,16 @@ import { adrAddrOf, adrBrowserPathOf, shouldShowBack } from '@/schemas/adrAddres
 const route = useRoute()
 const router = useRouter()
 const workbenchRef = ref<InstanceType<typeof AdrWorkbench> | null>(null)
+
+/**
+ * 弹出式专注详情（后端 effect 的 `detail` 声明）。
+ *
+ * 地址形态与地址页相同（父目录 + `?select=`），但不写浏览器地址：底层页面保持
+ * 挂载，所以关闭弹层后选中态、列表位置与正在进行的会话都不受影响。这正是
+ * 「进入子页再返回」丢选中的反面——返回只是收起弹层。
+ */
+const detailPopup = ref<{ addr: string; select: string | null } | null>(null)
+const popupRef = ref<InstanceType<typeof AdrWorkbench> | null>(null)
 const emit = defineEmits<{ (e: 'open-command-palette'): void }>()
 
 onBeforeRouteLeave(() => workbenchRef.value?.confirmRouteLeave() ?? true)
@@ -127,12 +162,10 @@ const focus = computed(() => {
 /**
  * 专注详情页（`?detail=1`）：只铺一项的详情，不展开三栏浏览器。
  *
- * 与普通地址页共用同一条地址与数据通道（父目录 + `?select=`），差别只在
- * 呈现形态；由后端 effect 的 `detail` 声明，前端不认识任何业务名。
+ * 保留深链形态（后端 effect 声明的 `detail` 现在走弹层，不写 URL）；旧地址仍能
+ * 直接打开——同一个工作台按 `detail-only` 渲染，不另建第二套页面。
  */
 const detailOnly = computed(() => route.query.detail === '1')
-
-
 
 /**
  * 控件请求打开某地址：push 对应的浏览器地址（新地址页，同一个 AdrView +
@@ -142,12 +175,29 @@ const detailOnly = computed(() => route.query.detail === '1')
  * 路径与选中项都相同则不 push（避免同一地点在历史里叠两条）。
  */
 function onOpen(target: string, select?: string, detail?: boolean) {
+  if (detail) {
+    detailPopup.value = { addr: target, select: select ?? null }
+    return
+  }
   const path = adrBrowserPathOf(target)
   const query: Record<string, string> = {}
   if (select) query.select = select
-  if (detail) query.detail = '1'
-  if (path === route.path && (select ?? null) === focus.value && detailOnly.value === Boolean(detail)) return
+  if (path === route.path && (select ?? null) === focus.value) return
   void router.push({ path, query })
+}
+
+/** 弹层里再打开一个地址：先收起弹层，再走正常地址页（深链仍是一个新页面）。 */
+function onPopupOpen(target: string, select?: string, detail?: boolean) {
+  detailPopup.value = null
+  onOpen(target, select, detail)
+}
+
+/**
+ * 关闭弹层 = 返回原页面。配置表单改到一半时先过工作台的未保存闸，避免静默丢弃。
+ */
+async function closeDetailPopup() {
+  const allowed = (await popupRef.value?.confirmRouteLeave()) ?? true
+  if (allowed) detailPopup.value = null
 }
 
 // ==================== 返回键（有 push 来源的子页，左上角） ====================
@@ -250,6 +300,19 @@ async function onHomedirReloaded() {
 .rail-back svg {
   width: 1.25rem;
   height: 1.25rem;
+}
+
+/* 弹出式专注详情：整页盖在当前页面之上，底层页面保持挂载。 */
+.detail-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-page);
+}
+.detail-popup :deep(.workbench) {
+  height: 100%;
 }
 
 /* 专注详情页顶部条：返回键在左，当前项名字只做定位提示。 */
