@@ -515,6 +515,107 @@ fn agent_state_frame_does_not_touch_the_message_graph() {
     );
 }
 
+// ── 流式进度帧────────────────────────────────────────
+//
+// 投递经 `EventBus::try_publish` 直投总线，本测试进程没有声明 event_bus 插件 ⇒
+// 静默。因此进度帧**是否被触发**用「载荷工厂被调用了几次」来观测——工厂是
+// `maybe_emit_progress` 决定出帧后才会调的唯一外部钩子，它被调即代表一帧已发出。
+
+/// 绑定进度帧的载荷工厂 + 工作态查询，返回一个「工厂被调次数」的计数器。
+///
+/// 工作态恒 `true`（忙）：进度帧的闸只在此为开，用例才能聚焦在节流本身。
+fn bind_progress_tracked(tr: &mut Transcript) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let view_calls = std::sync::Arc::clone(&calls);
+    tr.bind_progress_view(std::sync::Arc::new(move || {
+        view_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        None
+    }));
+    tr.bind_working_query(std::sync::Arc::new(|| true));
+    calls
+}
+
+/// **节流**：同一会话在 `PROGRESS_MIN_INTERVAL_MS` 内的多次消息帧只发一帧进度。
+///
+/// 这是流式进度帧的核心判据——没有它，流式每一帧都会给侧栏投一次「在动」，
+/// 几百帧的回复就是几百次白投。节流后整个流式窗口至多几帧。
+#[test]
+fn progress_frames_are_throttled_within_the_interval() {
+    let mut tr = transcript();
+    let calls = bind_progress_tracked(&mut tr);
+
+    // 首帧消息 ⇒ 立即发一帧进度（此刻距上次发出无穷久，必过闸）
+    tr.apply(delta_msg("a", "你"));
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "首帧消息应触发一帧进度"
+    );
+
+    // 紧接着的增量帧都在窗口内 ⇒ 不再触发
+    for _ in 0..5 {
+        tr.apply(delta_msg("a", "好"));
+    }
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "窗口内的增量帧不得再触发进度帧"
+    );
+
+    // 窗口过期后（`maybe_emit_progress` 按真实时钟判，这里直接再调一次冲刷）
+    // ——用一条非纯增量帧顶出窗口并触发
+    std::thread::sleep(std::time::Duration::from_millis(
+        PROGRESS_MIN_INTERVAL_MS + 10,
+    ));
+    tr.apply(delta_msg("a", "！"));
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "窗口过期后的帧应再触发一帧进度"
+    );
+}
+
+/// **工作态是闸**：会话空闲时消息帧不再触发进度帧。
+///
+/// 空闲意味着本轮已收束，终态帧已把结局交代清楚，再投「在动」只会与终态打架。
+#[test]
+fn idle_working_state_suppresses_progress_frames() {
+    let mut tr = transcript();
+    let calls = bind_progress_tracked(&mut tr);
+    // 把工作态改成空闲
+    tr.bind_working_query(std::sync::Arc::new(|| false));
+
+    tr.apply(delta_msg("a", "你"));
+    tr.apply(text_msg("a", NodeStatus::Completed, "你好"));
+
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "空闲时不得发进度帧（终态帧已交代结局）"
+    );
+}
+
+/// **未绑定工厂**（独立构造的转写，如单测夹具）⇒ 进度帧整体不触发。
+///
+/// 这是「宁可漏投独立转写、不可误投生产转写」的保守面：没绑工厂就不知道
+/// 视图从哪折，发无载荷帧只会让消费端白回读一次。
+#[test]
+fn unbound_transcript_never_emits_progress() {
+    let mut tr = transcript();
+    // 不绑定任何工厂 / 查询
+    let before = tr.frame_no;
+
+    tr.apply(delta_msg("a", "你"));
+    tr.apply(text_msg("a", NodeStatus::Completed, "你好"));
+
+    // 帧号只涨消息帧（2 帧），没有额外的运行态帧
+    assert_eq!(
+        tr.frame_no,
+        before + 2,
+        "未绑定工厂时不得发进度帧（只发两条消息帧）"
+    );
+}
+
 /// 在途号与存储号是**两个互不相交的号段**，判据是纯号段比较。
 ///
 /// 它是存储边界的守卫（`chat_agent` 的两条写入路径用它摘号），所以边界值本身

@@ -197,6 +197,24 @@ impl AgentStore {
         Ok(None)
     }
 
+    /// **同步**只读地取会话的清单投影（摘要）；不存在 / 读不出 ⇒ `None`。
+    ///
+    /// 与 [`Self::load_agent_checked`] 的差别只在**同步**：它只读 `agent.json`
+    /// （元数据 + 清单投影，与消息量无关的小文件），不读消息、不跨异步运行时。
+    /// 唯一消费方是**流式进度帧**的视图工厂（`Convergence::progress_view_factory`）
+    /// ——那个工厂在持着转写 `Mutex` 的同步上下文里被调用，任何 await 都可能
+    /// 与其他持锁路径互等。进度帧只需要「节点此刻长什么样」，消息正文由消息
+    /// 集合承载，这里不碰。
+    ///
+    /// 读失败（文件损坏 / 权限）按「取不到」处理（`None`）：进度帧是尽力投递，
+    /// 视图缺席时消费端回读 `stat` 收敛（见 `transcript.rs` 的 `emit_agent_state`）。
+    pub fn summary_sync(&self, agent_id: &str) -> Option<AgentSummary> {
+        let path = file_for(&self.base_dir, agent_id);
+        let content = std::fs::read_to_string(&path).ok()?;
+        let meta = parse_meta_content(&content)?;
+        Some(meta.into_summary())
+    }
+
     // ==================== 写 / 删 ====================
 
     /// 持久化保存会话（整份覆盖）

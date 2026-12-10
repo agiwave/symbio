@@ -126,7 +126,10 @@ impl AgentMetaFile {
     }
 
     /// 清单投影：`save` 时算好，清单只读它、不碰消息。
-    fn into_summary(self) -> AgentSummary {
+    ///
+    /// `pub(super)`：除清单分发外，**流式进度帧**的视图工厂也要它
+    /// （`AgentStore::summary_sync` 同步读 `agent.json` 后折摘要，见 `store/mod.rs`）。
+    pub(super) fn into_summary(self) -> AgentSummary {
         let id = self.id.clone();
         let title = if self.title.trim().is_empty() {
             self.metadata

@@ -409,6 +409,44 @@ impl ActiveAgentManager {
         runtime_of_state(&inner, facts)
     }
 
+    /// **同步**只读地取单个会话的运行态（无 `facts` 投影）。
+    ///
+    /// 与 [`Self::runtime_of`] 同一判据，但**不 await**——供流式进度帧的视图
+    /// 工厂（`Convergence::progress_view_factory`）在持着转写 `Mutex` 的同步
+    /// 上下文里调用。两处保守口径与 `runtime_of` 一致：
+    /// - 名册里没有 / 锁被写者持有 ⇒ 按**忙**回答（宁可多报运行中，不可把
+    ///   在跑的会话报成空闲）；
+    /// - 有活跃状态 ⇒ 工作态压过一切，结局以缓存为准。
+    ///
+    /// 唯一差别是**不带事实投影**：进度帧只关心「此刻在不在动」，不需要重启
+    /// 后由事实补上的上次终态；真要用那份终态的是 `list` / `stat`（走异步的
+    /// `runtime_of`）。
+    pub(crate) fn runtime_snapshot(&self, id: &str) -> AgentRuntime {
+        // 名册锁被占（写者持有）⇒ `Err`，与「本实例没见过这个会话」同一处置：
+        // 保守按忙。运行态写入都是瞬时操作，读不到就说明此刻正在变更。
+        let Ok(active) = self.agents.try_read() else {
+            return AgentRuntime::working();
+        };
+        let Some(st) = active.get(id) else {
+            // 本实例没见过这个会话：它可能正在另一棵插件树里跑。进程级在跑标记
+            // 是唯一的跨实例事实——没有它，读侧会把在跑的会话报成空闲。
+            if self.share_live_working
+                && LIVE_WORKING
+                    .read()
+                    .map(|live| live.contains(id))
+                    .unwrap_or(false)
+            {
+                return AgentRuntime::working();
+            }
+            // 连进程级标记都没有：保守按忙（进度帧多发一帧无妨，漏发才会让侧栏停摆）。
+            return AgentRuntime::working();
+        };
+        let Ok(inner) = st.inner.try_read() else {
+            return AgentRuntime::working();
+        };
+        runtime_of_state(&inner, None)
+    }
+
     // ==================== 转写发布（消息变更的唯一出口）====================
     //
     // 一切消息级变更（前端 CRUD 动作 / 用户消息定稿 / 失败与中止的终态收敛）

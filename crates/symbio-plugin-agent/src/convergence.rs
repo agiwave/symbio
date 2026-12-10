@@ -36,6 +36,7 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::event::{Entity, Event, Verb};
 use symbio_platform::kernel::plugin::PluginError;
+use symbio_platform::kernel::vdfs::VdfsNode;
 use symbio_platform::sdk::authz::PRINCIPAL_MAIN;
 use symbio_platform::sdk::plugin::fact_source::FactSource;
 use symbio_plugin_api::events::{
@@ -146,6 +147,10 @@ impl Convergence {
         // 「运行态的写路径」：写点散回调用方就会重新长出双写面。
         let AgentStateChange::Finished { outcome, error } = change else {
             state.begin_turn().await;
+            // 开轮即把**流式进度**的投递接上：此后这一轮的每条消息帧都会顺带
+            // 检查「该不该再发一次『这个会话在动』」（见 `Transcript::maybe_emit_progress`）。
+            // 绑定是幂等的，重复开轮只是换同一份工厂。
+            self.bind_progress(state).await;
             let rt = self.active.runtime_of(&state.agent_id, None).await;
             self.emit_agent_view(state, &rt).await;
             return;
@@ -159,14 +164,86 @@ impl Convergence {
     /// 运行态变更挂在智能体叶子 `<aid>` 上，`data` = 全量节点视图。
     /// 会话已被删时退化为无载荷变更，消费端回读 `stat` 得到 `NotFound`。
     async fn emit_agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) {
-        let node = match self.get_store().await {
+        let node = self.agent_view(state, rt).await;
+        state.transcript.lock().await.emit_agent_state(node);
+    }
+
+    /// 把一个会话转写接上**流式进度**的投递（幂等）。
+    ///
+    /// 开轮时调用（见 [`Self::emit_agent_state`] 的 `Working` 分支）：此后这一轮
+    /// 的每条消息帧都会顺带检查「该不该再发一次『这个会话在动』」。绑定的是两份
+    /// **同步只读**的闭包——载荷工厂（折全量节点视图）与工作态查询（投递闸），
+    /// 它们都不跨异步运行时，因此可以在持着转写 `Mutex` 的上下文里被调用。
+    ///
+    /// 重复绑定只是换同一份工厂（工厂是无状态闭包，捕获的是 `Convergence` 与
+    /// `agent_id`），因此开轮 / 重开轮都经这里，不必各自记得"先解绑"。
+    async fn bind_progress(&self, state: &Arc<ActiveAgentState>) {
+        let view = self.progress_view_factory(state.agent_id.clone());
+        let working = self.working_query(state.agent_id.clone());
+        let mut tr = state.transcript.lock().await;
+        tr.bind_progress_view(view);
+        tr.bind_working_query(working);
+    }
+
+    /// 折一份**此刻**的全量节点视图（与 `stat` 同一构造点 `agent_node`）。
+    ///
+    /// 会话已被删 / 存储取不到 ⇒ `None`（消费端回读 `NotFound` 即收敛）。
+    async fn agent_view(&self, state: &ActiveAgentState, rt: &AgentRuntime) -> Option<VdfsNode> {
+        let summary = match self.get_store().await {
             Ok(store) => match store.load_agent_checked(&state.agent_id).await {
-                Ok(Some(agent)) => Some(agent_node(&AgentSummary::of(&agent), rt)),
+                Ok(Some(agent)) => Some(AgentSummary::of(&agent)),
                 _ => None,
             },
             Err(_) => None,
         };
-        state.transcript.lock().await.emit_agent_state(node);
+        summary.map(|s| agent_node(&s, rt))
+    }
+
+    /// **流式进度帧**的载荷工厂（绑定到会话的转写上，见
+    /// [`Transcript::bind_progress_view`]）。
+    ///
+    /// 与开轮 / 收轮的运行态帧**同形**（`<根>/agent/<aid>` 上 `data` = 全量
+    /// 节点视图），因此消费端零回读、幂等落地——不新增任何线上契约。
+    ///
+    /// ## 为什么是**同步只读**
+    ///
+    /// 工厂在持着转写 `Mutex` 的同步上下文里被调用（`Transcript::maybe_emit_progress`），
+    /// 任何 await 都可能与其他持锁路径互等。因此：
+    /// - 运行态走名册的 `runtime_snapshot`（`try_read`，取不到即按忙回答）；
+    /// - 视图走 store 的 `summary_sync`（同步读 `agent.json`，与消息量无关）。
+    ///
+    /// 视图取不到（会话已删 / 存储不可用）⇒ `None` ⇒ 退化为无载荷变更，
+    /// 与资源信号同一条收敛规则。
+    pub(crate) fn progress_view_factory(
+        &self,
+        agent_id: String,
+    ) -> Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync> {
+        let convergence = self.clone();
+        Arc::new(move || {
+            let rt = convergence.active.runtime_snapshot(&agent_id);
+            let store = convergence.store_blocking();
+            let summary = store.and_then(|store| store.summary_sync(&agent_id));
+            summary.map(|s| agent_node(&s, &rt))
+        })
+    }
+
+    /// **工作态查询**（绑定到会话的转写上，见 [`Transcript::bind_working_query`]）：
+    /// 进度帧的投递闸。同步只读（名册 `try_read`），不跨异步运行时。
+    ///
+    /// 空闲 ⇒ 不发进度帧：本轮已收束，终态帧已把结局交代清楚。
+    /// 取不到（名册里没有 / 锁被写者持有）⇒ 按忙回答——宁可多投一帧，不可漏投。
+    pub(crate) fn working_query(&self, agent_id: String) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        let convergence = self.clone();
+        Arc::new(move || convergence.active.runtime_snapshot(&agent_id).working)
+    }
+
+    /// 进度帧工厂用的**同步**存储句柄：`OnceCell` 已就绪时取它，否则 `None`。
+    ///
+    /// 不用 `blocking_lock().now_or_later()` 之外的任何 await 路径——工厂的
+    /// 调用上下文是同步的（见 [`Self::progress_view_factory`]）。`OnceCell`
+    /// 未就绪（会话还没被打开过）时返回 `None`，进度帧退化为无载荷信号。
+    fn store_blocking(&self) -> Option<Arc<super::store::AgentStore>> {
+        self.store.get().cloned()
     }
 
     pub(crate) async fn finish_agent_state(

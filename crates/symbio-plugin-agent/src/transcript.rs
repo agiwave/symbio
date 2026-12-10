@@ -44,9 +44,10 @@
 use super::plugin::{message_path, root_addr};
 use indexmap::IndexMap;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::kernel::vdfs::VdfsChange;
+use symbio_platform::kernel::vdfs::{VdfsChange, VdfsNode};
 use symbio_platform::sdk::event_bus::EventBus;
 use symbio_plugin_api::{join_addr, EVENT_BUS_KIND_VDFS};
 use {
@@ -73,7 +74,7 @@ pub(crate) mod publish;
 // 域内共享面：状态机（`impl Transcript`）与本域测试经 `super::*` 取用。
 use self::deliver::{
     frame_log_of, render_frame_line, DeltaLogCoalescer, FrameLog, FrameLogLevel, PendingDelta,
-    DELIVER_WINDOW_MS,
+    DELIVER_WINDOW_MS, PROGRESS_MIN_INTERVAL_MS,
 };
 
 /// **在途号段**：转写侧给「还没落库的消息」发的位置序号（四套序号的归一表见本域
@@ -168,6 +169,21 @@ pub struct Transcript {
     /// 轮占位登记：父节点 id → 临时骨架 id。占位是「这一轮还在飞」的**流通道
     /// 信号**，不进历史；同一父下出现第一个真实子帧时撤掉（见 [`Self::apply`]）。
     placeholders: HashMap<String, String>,
+    /// **流式进度**的投递节流：上一次「智能体在动」信号发出的时刻。
+    ///
+    /// `None` = 本会话还没有发出过进度帧。它只影响**投递频率**，不影响任何
+    /// 状态——收轮的终态帧不经它（见 [`Self::emit_agent_state`]），因此
+    /// 「对话结束后一次性更新」的那一帧永远照发。
+    progress_last: Option<Instant>,
+    /// 进度帧的**载荷工厂**：`Some` = 本转写绑了会话（每次调用折一份此刻的
+    /// 全量节点视图）；`None` = 未绑定（独立构造的转写，如单测夹具），
+    /// 此时进度帧退化为无载荷信号。由 [`Self::bind_progress_view`] 注入。
+    progress_view: Option<Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync>>,
+    /// **工作态查询**：本会话此刻是否在途忙。由收敛手柄在装配时注入
+    /// （[`Self::bind_working_query`]）——进度帧的投递以它为闸：空闲时
+    /// 不再发（收轮的终态帧已把状态交代清楚）。未注入（独立构造的转写）
+    /// 恒按「忙」处理，进度帧照发——宁可多投一帧，不可漏投。
+    working: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Transcript {
@@ -181,7 +197,32 @@ impl Transcript {
             pending: None,
             delta_log: DeltaLogCoalescer::default(),
             placeholders: HashMap::new(),
+            progress_last: None,
+            progress_view: None,
+            working: None,
         }
+    }
+
+    /// 绑定**流式进度帧**的载荷工厂（会话装配时调用一次）。
+    ///
+    /// 进度帧与开轮 / 收轮的运行态帧同形（`<根>/agent/<aid>` 上 `data` = 全量
+    /// 节点视图），因此消费端零回读、幂等落地——本方法只负责让转写在投递
+    /// 时**折得出视图**，不新增任何线上契约。工厂由收敛手柄闭包捕获
+    /// （`Convergence::progress_view_factory`），调用时现折、不缓存。
+    ///
+    /// 工厂是**同步只读**的（名册 `try_read` + 同步读元数据文件），不跨
+    /// 异步运行时——它在持着转写 `Mutex` 的上下文里被调用，任何 await 都
+    /// 可能与其他持锁路径互等（见 `convergence.rs` 的同名工厂）。
+    pub fn bind_progress_view(&mut self, factory: Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync>) {
+        self.progress_view = Some(factory);
+    }
+
+    /// 绑定**工作态查询**（会话装配时调用一次）：进度帧的投递闸。
+    ///
+    /// 查询是**同步只读**的（名册 `try_read`，见 `Convergence::working_query`）。
+    /// 未注入时恒按「忙」处理（见字段文档）。
+    pub fn bind_working_query(&mut self, query: Arc<dyn Fn() -> bool + Send + Sync>) {
+        self.working = Some(query);
     }
 
     /// 唯一入口：更新内存图 → 分配 seq → 一行核心日志 → 发布。
@@ -487,6 +528,10 @@ impl Transcript {
         let Some(delta) = delta else {
             self.flush_pending();
             self.publish(message);
+            // 流式进度：非纯增量帧（状态迁移 / 首帧全量 / 删除）也顺带检查
+            // 进度——它们与纯增量一样是「这个会话在动」的信号，节流在
+            // `maybe_emit_progress` 内部。
+            self.maybe_emit_progress();
             return;
         };
 
@@ -499,6 +544,9 @@ impl Transcript {
             .and_then(|p| p.frame.delta.as_mut())
         {
             buf.push_str(&delta);
+            // 流式正文的主干道：每个增量帧都是「这个会话在动」的信号。
+            // 节流在 `maybe_emit_progress` 内部——窗口内的重复投递被折掉。
+            self.maybe_emit_progress();
             return;
         }
         self.flush_pending();
@@ -507,6 +555,55 @@ impl Transcript {
             frame: message,
             started: Instant::now(),
         });
+        self.maybe_emit_progress();
+    }
+
+    /// 流式期间的**进度投递**：消息帧到达时顺带检查「该不该再发一次
+    /// 『这个会话在动』」。
+    ///
+    /// ## 为什么需要它
+    ///
+    /// 智能体叶子的运行态帧此前只在**开轮**与**收轮**两个时刻发；流式期间
+    /// 叶子上没有任何变更，侧栏的智能体清单因此只能在对话结束后一次性更新。
+    /// 本方法让流式期间的消息帧（正文增长 / 状态迁移）顺带驱动一次进度投递：
+    /// 同一会话在 [`PROGRESS_MIN_INTERVAL_MS`] 内的重复投递被折掉，跨阈值
+    /// 才真正出帧。
+    ///
+    /// ## 它不碰的东西
+    ///
+    /// - **不写运行态**：进度帧只投递、不改 `is_working` / `last_outcome`
+    ///   （那些是收敛手柄的写路径，见 `active.rs`）；
+    /// - **不碰消息图**：它只在 `deliver` 之后被调，图早已合并完毕；
+    /// - **不等终态**：收轮的终态帧不经节流（[`Self::emit_agent_state`]），
+    ///   因此「对话结束」那一帧永远照发，进度帧只是把中间的窗口照亮。
+    ///
+    /// ## 视图缺席时的退化
+    ///
+    /// 工厂未绑定（独立构造的转写）或视图取不到（会话已删）⇒ 发**无载荷**
+    /// 变更：消费端回读 `stat` 得 `NotFound` 即收敛，与资源信号同一条规则。
+    ///
+    /// ## 工作态是闸，不是信号
+    ///
+    /// 已绑定工作态查询且回答**空闲** ⇒ 不发：空闲意味着本轮已收束，终态帧
+    /// 已经把结局交代清楚，再投一帧「在动」只会与终态打架。未绑定（独立
+    /// 构造的转写）恒按忙处理——宁可多投一帧，不可漏投。
+    pub(crate) fn maybe_emit_progress(&mut self) {
+        let Some(view) = &self.progress_view else {
+            return;
+        };
+        if self.working.as_ref().is_some_and(|query| !query()) {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .progress_last
+            .is_some_and(|t| now.duration_since(t).as_millis() < PROGRESS_MIN_INTERVAL_MS as u128)
+        {
+            return;
+        }
+        self.progress_last = Some(now);
+        let node = view();
+        self.emit_agent_state(node);
     }
 
     /// 冲刷待投递的增量窗口（`emit_agent_state` 与非纯增量帧都经它，
