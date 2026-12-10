@@ -42,6 +42,7 @@ use symbio_plugin_compact as _;
 use symbio_plugin_composite as _;
 use symbio_plugin_conation as _;
 use symbio_plugin_cost as _;
+use symbio_plugin_engine as _;
 use symbio_plugin_event_bus as _;
 use symbio_plugin_forecast as _;
 use symbio_plugin_gateway as _;

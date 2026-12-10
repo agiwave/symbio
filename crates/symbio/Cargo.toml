@@ -26,6 +26,7 @@ symbio-plugin-compact = { path = "../symbio-plugin-compact" }
 symbio-plugin-composite = { path = "../symbio-plugin-composite" }
 symbio-plugin-conation = { path = "../symbio-plugin-conation" }
 symbio-plugin-cost = { path = "../symbio-plugin-cost" }
+symbio-plugin-engine = { path = "../symbio-plugin-engine" }
 symbio-plugin-event_bus = { path = "../symbio-plugin-event_bus" }
 symbio-plugin-forecast = { path = "../symbio-plugin-forecast" }
 symbio-plugin-gateway = { path = "../symbio-plugin-gateway" }

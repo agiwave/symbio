@@ -9,6 +9,7 @@
 //!   保存 / 设为默认 / 删除）
 //! - id·name 派生回落链（前端 slug 去重，后端 `validate_manifest` 兜底）
 
+use crate::model_providers::{MODEL_KIND_LOCAL, MODEL_KIND_REMOTE};
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_test::ACTION_KEY as VDFS_ACTION_TEST;
 use symbio_plugin_api::vocab::COND_CAP_TEST_CONNECTION;
@@ -398,6 +399,24 @@ fn pricing_definition() -> DetailDefinition {
     }
 }
 
+/// 「仅远程服务可见」的字段条件（隐藏不等于不保存已填值）。
+fn remote_only() -> DetailCondition {
+    DetailCondition {
+        key: "kind".into(),
+        not_equals: Some(serde_json::json!(MODEL_KIND_LOCAL)),
+        ..Default::default()
+    }
+}
+
+/// 「仅本地模型可见」的动作条件。
+fn local_only() -> DetailCondition {
+    DetailCondition {
+        key: "kind".into(),
+        equals: Some(serde_json::json!(MODEL_KIND_LOCAL)),
+        ..Default::default()
+    }
+}
+
 /// 新建 Provider 的默认配置字段（VDFS `write { create }` 用）。
 ///
 /// 取**预设首项**——与新建表单「选中第一个预设」的预填**同源**，因此前端新建
@@ -434,6 +453,19 @@ pub fn model_detail_definition() -> DetailDefinition {
                 collapsed: false,
                 fields: vec![
                     DetailField {
+                        options: vec![
+                            opt(MODEL_KIND_REMOTE, "远程服务"),
+                            opt(MODEL_KIND_LOCAL, "本地模型"),
+                        ],
+                        default: Some(serde_json::json!(MODEL_KIND_REMOTE)),
+                        ..field(
+                            "kind",
+                            "模型来源",
+                            "远程 = API 直连；本地 = 由本插件下载模型文件，并驱动 engine 加载",
+                            "select",
+                        )
+                    },
+                    DetailField {
                         placeholder: Some("例如：OpenAI GPT-4o".into()),
                         ..field(
                             "name",
@@ -444,6 +476,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                     },
                     DetailField {
                         options: provider_options,
+                        visible_when: Some(remote_only()),
                         ..field(
                             "provider",
                             "提供商",
@@ -459,6 +492,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                     },
                     DetailField {
                         required: true,
+                        visible_when: Some(remote_only()),
                         placeholder: Some("https://api.openai.com/v1".into()),
                         ..field(
                             "api_base",
@@ -468,6 +502,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         )
                     },
                     DetailField {
+                        visible_when: Some(remote_only()),
                         placeholder: Some("输入 API Key".into()),
                         ..field(
                             "api_key",
@@ -483,6 +518,39 @@ pub fn model_detail_definition() -> DetailDefinition {
                             "启用",
                             "禁用后该 Provider 在 Model 对话选项中不可选",
                             "toggle",
+                        )
+                    },
+                ],
+            },
+            DetailSection {
+                title: Some("本地模型".into()),
+                collapsed: false,
+                fields: vec![
+                    DetailField {
+                        placeholder: Some("选择 engine 插件中的条目地址".into()),
+                        ..field(
+                            "engine_adr",
+                            "推理引擎",
+                            "本地模型使用的 engine 条目地址；加载 / 卸载与端点解析都经它",
+                            "text",
+                        )
+                    },
+                    DetailField {
+                        placeholder: Some("https://…/model.gguf".into()),
+                        ..field(
+                            "local_model_url",
+                            "模型下载地址",
+                            "可选：填好后点「下载模型」；也可以直接把已有文件路径填到下一项",
+                            "text",
+                        )
+                    },
+                    DetailField {
+                        placeholder: Some("~/.symbio/model/<id>/model.gguf".into()),
+                        ..field(
+                            "local_model_path",
+                            "模型文件路径",
+                            "下载后自动填写；也允许指向已有 GGUF 文件",
+                            "text",
                         )
                     },
                 ],
@@ -612,6 +680,52 @@ pub fn model_detail_definition() -> DetailDefinition {
                 label: "保存".into(),
                 style: "primary".into(),
                 busy_label: Some("保存中…".into()),
+                ..Default::default()
+            },
+            DetailAction {
+                id: "model.download".into(),
+                label: "下载模型".into(),
+                style: "secondary".into(),
+                when: Some(local_only()),
+                busy_label: Some("下载中…".into()),
+                ..Default::default()
+            },
+            DetailAction {
+                id: "model.load".into(),
+                label: "加载模型".into(),
+                style: "primary".into(),
+                when: Some(local_only()),
+                disabled_when: Some(DetailCondition {
+                    key: "loaded".into(),
+                    equals: Some(serde_json::json!(true)),
+                    ..Default::default()
+                }),
+                busy_label: Some("加载中…".into()),
+                ..Default::default()
+            },
+            DetailAction {
+                id: "model.unload".into(),
+                label: "卸载模型".into(),
+                style: "secondary".into(),
+                when: Some(DetailCondition {
+                    all: vec![
+                        local_only(),
+                        DetailCondition {
+                            key: "loaded".into(),
+                            equals: Some(serde_json::json!(true)),
+                            ..Default::default()
+                        },
+                    ],
+                    ..Default::default()
+                }),
+                busy_label: Some("卸载中…".into()),
+                ..Default::default()
+            },
+            DetailAction {
+                id: "model.delete_file".into(),
+                label: "删除模型文件".into(),
+                style: "icon".into(),
+                when: Some(local_only()),
                 ..Default::default()
             },
             DetailAction {

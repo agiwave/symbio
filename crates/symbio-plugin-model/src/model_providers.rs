@@ -26,6 +26,14 @@ fn default_provider_name() -> String {
     "Default".to_string()
 }
 
+/// 远程 API 或本地引擎（模型文件由本插件管理）。
+pub const MODEL_KIND_REMOTE: &str = "remote";
+pub const MODEL_KIND_LOCAL: &str = "local_model";
+
+fn default_model_kind() -> String {
+    MODEL_KIND_REMOTE.to_string()
+}
+
 /// 推理配置（serde 形态冻结，保持用户配置兼容）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReasoningConfig {
@@ -165,8 +173,26 @@ pub struct ModelProviderConfig {
     #[serde(default = "default_provider_name")]
     pub name: String,
 
+    /// 模型来源：`remote`（远程 API）| `local`（本地模型文件 + 引擎）
+    #[serde(default = "default_model_kind")]
+    pub kind: String,
+    /// 本地模型使用的引擎地址（`vap://engine/<id>`）；由 model 在加载/解析端点时消费
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_adr: Option<String>,
+    /// 本地模型的下载源（可选）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model_url: Option<String>,
+    /// 本地模型文件路径（下载后自动填写；也允许用户指向已有文件）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model_path: Option<String>,
+    /// 本地模型文件字节数（下载后回填，只作呈现）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model_size: Option<u64>,
+
     /// 供应商标识 (openMODEL, anthropic, lmstudio, ollama 等)
     pub provider: String,
+    /// 远程端点；本地模型留空，由引擎状态在运行期解析。
+    #[serde(default)]
     pub api_base: String,
     pub api_key: Option<String>,
     pub model: String,
@@ -228,6 +254,11 @@ impl Default for ModelProviderConfig {
         Self {
             id: "default".to_string(),
             name: default_provider_name(),
+            kind: default_model_kind(),
+            engine_adr: None,
+            local_model_url: None,
+            local_model_path: None,
+            local_model_size: None,
             provider: String::new(),
             api_base: String::new(),
             api_key: None,
@@ -254,6 +285,13 @@ pub struct ModelProvidersConfig {
     pub providers: HashMap<String, ModelProviderConfig>,
     /// 当前默认 Provider ID
     pub default_provider_id: Option<String>,
+}
+
+impl ModelProviderConfig {
+    /// 本地模型条目：文件与引擎地址由本插件与 engine 组合解析。
+    pub fn is_local(&self) -> bool {
+        self.kind == MODEL_KIND_LOCAL
+    }
 }
 
 impl ModelProvidersConfig {

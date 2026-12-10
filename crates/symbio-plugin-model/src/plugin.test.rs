@@ -363,7 +363,7 @@ async fn default_fallback_is_stable_across_disable_delete_recreate_and_restart()
     )
     .await
     .unwrap();
-    let nodes = plugin.mirrored_nodes().await;
+    let nodes = plugin.mirrored_nodes(&manager_ctx()).await;
     for node in nodes {
         let expected = node.name == "a-provider";
         assert_eq!(node.attributes["is_default"], json!(expected));
@@ -869,7 +869,7 @@ async fn set_default_updates_mirrored_nodes() {
     .await
     .unwrap();
 
-    for node in plugin.mirrored_nodes().await {
+    for node in plugin.mirrored_nodes(&manager_ctx()).await {
         assert_eq!(
             node.attributes["is_default"],
             json!(node.name == "b-default")
@@ -1193,4 +1193,93 @@ fn zero_price_is_a_measured_zero_not_a_missing_entry() {
         })
         .expect("明确免费也要记账");
     assert_eq!(spend.amount_nano, 0);
+}
+
+/// 本地模型条目：保存不要求引擎已在运行，节点带 kind/loaded 供详情页动作判定。
+#[tokio::test]
+async fn local_provider_saves_without_a_live_engine_and_marks_loaded_false() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = ModelPlugin::new(
+        ModelProvidersConfig::default(),
+        PluginDir::at(tmp.path().join("model"), "model"),
+    );
+    let ctx = manager_ctx();
+    let resp = vdfs(
+        &plugin,
+        &ctx,
+        "local-1",
+        crate::actions::save::Request {
+            payload: Some(json!({
+                "fields": {
+                    "provider": "local",
+                    "name": "本地 Qwen",
+                    "kind": "local_model",
+                    "engine_adr": format!("{}://engine/e1", symbio_plugin_api::VAP_SCHEME),
+                    "model": "qwen-local",
+                    "local_model_path": "C:/models/qwen.gguf"
+                }
+            })),
+        },
+    )
+    .await
+    .expect("保存本地模型定义");
+    assert!(
+        payload_as::<symbio_plugin_api::action::Outcome>(resp)
+            .expect("回执")
+            .ok
+    );
+
+    let provider = plugin.config_on_disk("local-1").await.expect("读回");
+    assert!(provider.is_local());
+    assert_eq!(
+        provider.engine_adr.as_deref(),
+        Some(format!("{}://engine/e1", symbio_plugin_api::VAP_SCHEME).as_str())
+    );
+
+    let nodes = plugin.mirrored_nodes(&ctx).await;
+    let node = nodes.iter().find(|n| n.name == "local-1").expect("节点");
+    assert_eq!(node.attributes["kind"], json!("local_model"));
+    assert_eq!(node.attributes["loaded"], json!(false));
+}
+
+/// 「删除模型文件」不能删除用户指向的插件目录外文件（那只可能是用户的已有文件）。
+#[tokio::test]
+async fn delete_model_file_refuses_paths_outside_the_plugin_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let outside = tmp.path().join("keep.gguf");
+    std::fs::write(&outside, b"model").unwrap();
+    let plugin = ModelPlugin::new(
+        ModelProvidersConfig::default(),
+        PluginDir::at(tmp.path().join("model"), "model"),
+    );
+    let ctx = manager_ctx();
+    vdfs(
+        &plugin,
+        &ctx,
+        "local-1",
+        crate::actions::save::Request {
+            payload: Some(json!({
+                "fields": {
+                    "provider": "local",
+                    "kind": "local_model",
+                    "model": "qwen-local",
+                    "local_model_path": outside.to_string_lossy()
+                }
+            })),
+        },
+    )
+    .await
+    .expect("保存");
+
+    let resp = vdfs(
+        &plugin,
+        &ctx,
+        "local-1",
+        crate::actions::delete_file::ACTION_KEY,
+    )
+    .await
+    .expect("删除动作回执");
+    let outcome = payload_as::<symbio_plugin_api::action::Outcome>(resp).expect("回执");
+    assert!(!outcome.ok, "插件目录外的文件必须拒绝删除");
+    assert!(outside.exists(), "拒绝后文件仍在");
 }

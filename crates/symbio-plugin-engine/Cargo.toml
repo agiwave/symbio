@@ -1,0 +1,28 @@
+[package]
+name = "symbio-plugin-engine"
+version.workspace = true
+description = "Symbio plugin: local inference engine"
+authors = ["Symbio Team"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.91"
+
+[lints.rust]
+unused_imports = "warn"
+unused_variables = "warn"
+dead_code = "warn"
+
+[dependencies]
+symbio-plugin-api = { path = "../symbio-plugin-api" }
+symbio-providers = { path = "../symbio-providers" }
+# `rc` feature：`PluginFrame::Data` 的载荷是 `Arc<Value>`（与其余插件同一条理由）。
+serde = { workspace = true, features = ["derive", "rc"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+async-trait = { workspace = true }
+time = { workspace = true, features = ["formatting"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

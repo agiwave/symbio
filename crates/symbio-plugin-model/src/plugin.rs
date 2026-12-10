@@ -14,11 +14,12 @@ use super::protocols::resolve_protocol_id;
 use crate::PLUGIN_ID_MODEL;
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use symbio_plugin_api::{
-    capability_report_error, creator_create_object, plugin_dir_from_ctx, CapabilityRow, Plugin,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginMeta, PluginPayload, PluginSimpleRequest, VdfsCaller, VDFS_CALLER,
+    capability_report_error, creator_create_object, engine_control, payload_as,
+    plugin_dir_from_ctx, CapabilityRow, Plugin, PluginDir, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest,
+    VdfsCaller, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailField, DetailOption};
 use symbio_providers::{MemoryVdfs, SingleFileVdfs};
@@ -84,6 +85,9 @@ pub struct ModelPlugin {
     /// 规范 §13.4：model 的列表来自内存。镜像与注册表**同一处更新**
     /// （`publish_uploaded`），因此不存在第二个写入者。
     entries: MemoryVdfs,
+    /// 挂载父容器：本地模型要按 `engine_adr` 向 engine 查询状态并驱动启停。
+    /// 跨插件只走路由，模型不依赖 engine 的 crate。
+    parent: Option<Weak<dyn Plugin>>,
 }
 
 impl ModelPlugin {
@@ -106,7 +110,9 @@ impl ModelPlugin {
             }
         };
 
-        let plugin = Arc::new(Self::new(providers_config, dir));
+        let mut plugin = Self::new(providers_config, dir);
+        plugin.parent = ctx.parent();
+        let plugin = Arc::new(plugin);
 
         // 启动后异步触发：从存储加载 Provider 明细
         let plugin_weak = Arc::downgrade(&plugin);
@@ -184,6 +190,7 @@ impl ModelPlugin {
             providers: Arc::new(RwLock::new(providers)),
             dir,
             entries,
+            parent: None,
         }
     }
 
@@ -430,6 +437,21 @@ fn detail_definition() -> Value {
 ///
 /// 标题取 `name`、副标题取 `model`、状态取 `enabled`——这三样是 model 的呈现
 /// 差异，`vdfs_service` 不知道也不该知道。
+/// 本地模型条目额外下发的属性（详情页的动作条件读它们）。
+fn with_local_attributes(mut node: VdfsNode, p: &ModelProviderConfig) -> VdfsNode {
+    node = node
+        .with_attribute("kind", json!(p.kind))
+        .with_attribute(
+            "local_model_path",
+            json!(p.local_model_path.clone().unwrap_or_default()),
+        )
+        .with_attribute("loaded", json!(false));
+    if let Some(size) = p.local_model_size {
+        node = node.with_attribute("local_model_size", json!(size));
+    }
+    node
+}
+
 fn node_of(p: &ModelProviderConfig, updated_at: Option<i64>) -> VdfsNode {
     let mut n = VdfsNode::file(&p.id, p.name.clone(), VdfsAccess::READ_WRITE);
     n.kind = PLUGIN_ID_MODEL.to_string();
@@ -461,6 +483,10 @@ fn with_id(manifest: &Value, id: &str) -> Value {
 }
 
 fn redacted_api_base(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        // 本地模型的 api_base 由引擎状态在运行期解析，定义里允许为空。
+        return String::new();
+    }
     let Ok(mut url) = reqwest::Url::parse(raw) else {
         return "[invalid endpoint]".to_string();
     };
@@ -539,20 +565,153 @@ fn config_of(id: &str, text: &str) -> Option<ModelProviderConfig> {
     Some(p)
 }
 
+/// 引擎状态路由的回执形状（只取本插件用得到的字段）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct EngineStatusView {
+    pub running: bool,
+    pub endpoint: String,
+    #[serde(default)]
+    pub model_path: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub message: String,
+}
+
 impl ModelPlugin {
+    /// 按地址向 engine 查一次运行状态。
+    ///
+    /// 跨插件只走 route：`engine/<id>/status` 是纯只读 JSON 协议，不存在编译依赖。
+    async fn engine_status(
+        &self,
+        engine_adr: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> Result<EngineStatusView, String> {
+        let parent = self
+            .parent
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| "缺少父容器路由，无法访问 engine".to_string())?;
+        let rel = symbio_plugin_api::strip_vap_scheme(engine_adr.trim());
+        if rel.trim_matches('/').is_empty() {
+            return Err("本地模型未配置引擎地址".to_string());
+        }
+        let resp = parent
+            .route(format!("{rel}/status"), ctx.fork())
+            .await
+            .map_err(|e| format!("查询引擎状态失败：{e}"))?;
+        symbio_plugin_api::payload_as::<EngineStatusView>(resp)
+            .map_err(|e| format!("引擎状态回执无法解析：{e}"))
+    }
+
+    /// 本轮实际使用的 provider：本地条目把 `api_base` 换成引擎端点，
+    /// 并确认引擎当前加载的正是这个模型文件。
+    async fn resolved_for_round(
+        &self,
+        provider: &ModelProviderConfig,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> Result<ModelProviderConfig, String> {
+        if !provider.is_local() {
+            return Ok(provider.clone());
+        }
+        let adr = provider
+            .engine_adr
+            .as_deref()
+            .ok_or_else(|| "本地模型未配置引擎地址（engine_adr）".to_string())?;
+        let status = self.engine_status(adr, ctx).await?;
+        if !status.running {
+            return Err(format!("引擎未加载：{}", status.message));
+        }
+        if let (Some(expected), Some(actual)) = (
+            provider.local_model_path.as_deref(),
+            status.model_path.as_deref(),
+        ) {
+            if !expected.trim().is_empty() && expected != actual {
+                return Err(format!("引擎当前加载的是另一个模型：{actual}"));
+            }
+        }
+        let mut resolved = provider.clone();
+        resolved.api_base = status.endpoint;
+        if resolved.model.trim().is_empty() {
+            if let Some(model) = status.model {
+                resolved.model = model;
+            }
+        }
+        Ok(resolved)
+    }
+
+    /// 本地模型是否已经由引擎加载（端点可达且模型路径一致）。
+    async fn loaded_state(
+        &self,
+        provider: &ModelProviderConfig,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+    ) -> bool {
+        if !provider.is_local() {
+            return false;
+        }
+        let Some(adr) = provider.engine_adr.as_deref() else {
+            return false;
+        };
+        match self.engine_status(adr, ctx).await {
+            Ok(status) if status.running => match (
+                provider.local_model_path.as_deref(),
+                status.model_path.as_deref(),
+            ) {
+                (Some(expected), Some(actual)) if !expected.trim().is_empty() => expected == actual,
+                _ => true,
+            },
+            _ => false,
+        }
+    }
+
+    /// 本地模型下载的默认落点：与 `provider.json` 同目录，条目删除即一并删除。
+    fn default_model_file(&self, id: &str) -> std::path::PathBuf {
+        self.dir.dir().join(id).join("model.gguf")
+    }
+
+    /// 直接持久化一份已规范化的 provider（内部动作使用，不走连接校验）。
+    async fn persist_provider(
+        &self,
+        id: &str,
+        provider: &ModelProviderConfig,
+    ) -> Result<(), PluginError> {
+        let text = serde_json::to_string_pretty(provider)
+            .map_err(|e| PluginError::InternalError(e.to_string()))?;
+        self.store()
+            .write_text(id, &text)
+            .await
+            .map_err(|e| PluginError::InternalError(e.to_string()))?;
+        self.publish_uploaded(id, provider, &text).await;
+        Ok(())
+    }
+
     /// 内存镜像里的全部配置（列表的唯一来源）
     ///
     /// 解析失败的条目**列不出来**而不是列成空壳：宁可少一项，也不给前端一个
     /// 点开就是坏详情的入口。
-    async fn mirrored_nodes(&self) -> Vec<VdfsNode> {
+    async fn mirrored_nodes(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsNode> {
         let mut out = Vec::new();
-        let providers = self.providers.read().await;
-        let default_id = providers.resolve(None).map(|provider| provider.id.clone());
+        let default_id = {
+            let providers = self.providers.read().await;
+            providers.resolve(None).map(|provider| provider.id.clone())
+        };
         for id in self.entries.ids() {
             let text = self.entries.get(&id).unwrap_or_default();
             if let Some(p) = config_of(&id, &text) {
+                let mut node = node_of(&p, self.entries.updated_at(&id));
+                node = with_local_attributes(node, &p);
+                if p.is_local() {
+                    let loaded = self.loaded_state(&p, ctx).await;
+                    node = node.with_attribute("loaded", json!(loaded));
+                    if let Ok(status) = self
+                        .engine_status(p.engine_adr.as_deref().unwrap_or_default(), ctx)
+                        .await
+                    {
+                        node = node.with_attribute("engine_endpoint", json!(status.endpoint));
+                    }
+                }
                 out.push(with_default(
-                    node_of(&p, self.entries.updated_at(&id)),
+                    node,
                     default_id.as_deref() == Some(id.as_str()),
                 ));
             }
@@ -590,7 +749,9 @@ impl ModelPlugin {
             .get("skip_validation")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        if !skip_validation {
+        // 本地模型的连接目标是引擎端点，引擎是否加载由「加载模型」动作显式回答；
+        // 保存定义时不应该要求引擎已经在跑。
+        if !skip_validation && !provider.is_local() {
             if let Some(err) = Self::validate_provider(&provider).await {
                 plugin_error!("model", format!("Provider 配置验证未通过: {}", err));
                 return Err(PluginError::ValidationError(format!(
@@ -732,6 +893,7 @@ impl ModelPlugin {
         id: &str,
         previous: Option<String>,
         draft: Option<Value>,
+        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> Result<(bool, String, Option<Value>), PluginError> {
         let mut manifest = match (previous, draft) {
             (Some(raw), Some(draft)) => merge_manifest(id, Some(&raw), &draft)?,
@@ -754,6 +916,10 @@ impl ModelPlugin {
         };
         let provider = serde_json::from_value::<ModelProviderConfig>(normalized)
             .map_err(|e| PluginError::ParseError(format!("规范化结果回读失败: {e}")))?;
+        let provider = match self.resolved_for_round(&provider, ctx).await {
+            Ok(provider) => provider,
+            Err(message) => return Ok((false, message, None)),
+        };
         let started = std::time::Instant::now();
         Ok(match Self::validate_provider(&provider).await {
             None => {
@@ -805,6 +971,10 @@ impl ModelPlugin {
                 | Some(vdfs_delete::Request::ACTION_KEY)
                 | Some(crate::actions::save::ACTION_KEY)
                 | Some(crate::actions::set_default::ACTION_KEY)
+                | Some(crate::actions::download::ACTION_KEY)
+                | Some(crate::actions::delete_file::ACTION_KEY)
+                | Some(crate::actions::load::ACTION_KEY)
+                | Some(crate::actions::unload::ACTION_KEY)
                 | Some(vdfs_test::Request::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
@@ -818,7 +988,7 @@ impl ModelPlugin {
                     .into());
                 }
                 // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
-                respond(&self.mirrored_nodes().await)
+                respond(&self.mirrored_nodes(ctx).await)
             }
             Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
@@ -846,11 +1016,17 @@ impl ModelPlugin {
                     config_of(&id, entry.raw.as_deref().unwrap_or_default()).ok_or_else(|| {
                         VdfsError::internal(format!("Provider「{id}」的清单不是合法配置"))
                     })?;
-                let providers = self.providers.read().await;
-                let is_default = providers
-                    .resolve(None)
-                    .is_some_and(|provider| provider.id == id);
-                respond(&with_default(node_of(&p, entry.updated_at), is_default))
+                let is_default = {
+                    let providers = self.providers.read().await;
+                    providers
+                        .resolve(None)
+                        .is_some_and(|provider| provider.id == id)
+                };
+                let mut node = with_local_attributes(node_of(&p, entry.updated_at), &p);
+                if p.is_local() {
+                    node = node.with_attribute("loaded", json!(self.loaded_state(&p, ctx).await));
+                }
+                respond(&with_default(node, is_default))
             }
             Some(vdfs_read::ACTION_KEY) => {
                 if path.is_empty() {
@@ -958,7 +1134,7 @@ impl ModelPlugin {
                         Some(self.store().read_text(&id).await?)
                     };
                     let (ok, detail, data) = self
-                        .test_of(&id, previous, payload)
+                        .test_of(&id, previous, payload, ctx)
                         .await
                         .map_err(plugin_error_as_vdfs)?;
                     respond(&symbio_plugin_api::action::Outcome {
@@ -967,6 +1143,204 @@ impl ModelPlugin {
                         data,
                     })
                 }
+            }
+            Some(crate::actions::load::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「加载模型」只对本地模型条目可用").into());
+                }
+                let id = Self::id_of(path);
+                let provider = self.config_on_disk(&id).await?;
+                if !provider.is_local() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "该条目不是本地模型".into(),
+                        data: None,
+                    });
+                }
+                let (url, file) = (
+                    provider.engine_adr.clone().unwrap_or_default(),
+                    provider.local_model_path.clone().unwrap_or_default(),
+                );
+                if url.trim().is_empty() || file.trim().is_empty() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "加载前需要填写引擎地址并下载模型文件".into(),
+                        data: None,
+                    });
+                }
+                let expanded =
+                    symbio_plugin_api::plugin_expand_tilde_path(std::path::Path::new(file.trim()));
+                if !expanded.is_file() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: format!("模型文件不存在：{}", expanded.display()),
+                        data: None,
+                    });
+                }
+                let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) else {
+                    return Err(VdfsError::internal("缺少父容器路由，无法驱动 engine").into());
+                };
+                let rel = symbio_plugin_api::strip_vap_scheme(url.trim());
+                let model_name =
+                    (!provider.model.trim().is_empty()).then(|| provider.model.trim().to_string());
+                let req = engine_control::start::Request {
+                    model_path: expanded.to_string_lossy().into_owned(),
+                    model_name,
+                };
+                match symbio_plugin_api::action_call(&parent, rel, req, ctx).await {
+                    Ok(resp) => respond(&payload_as::<symbio_plugin_api::action::Outcome>(resp)?),
+                    Err(error) => respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: format!("加载模型失败：{error}"),
+                        data: None,
+                    }),
+                }
+            }
+            Some(crate::actions::unload::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「卸载模型」只对本地模型条目可用").into());
+                }
+                let id = Self::id_of(path);
+                let provider = self.config_on_disk(&id).await?;
+                let adr = provider.engine_adr.clone().unwrap_or_default();
+                if !provider.is_local() || adr.trim().is_empty() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "该条目没有绑定推理引擎".into(),
+                        data: None,
+                    });
+                }
+                let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) else {
+                    return Err(VdfsError::internal("缺少父容器路由，无法驱动 engine").into());
+                };
+                let rel = symbio_plugin_api::strip_vap_scheme(adr.trim());
+                match symbio_plugin_api::action_call(
+                    &parent,
+                    rel,
+                    engine_control::stop::Request {},
+                    ctx,
+                )
+                .await
+                {
+                    Ok(resp) => respond(&payload_as::<symbio_plugin_api::action::Outcome>(resp)?),
+                    Err(error) => respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: format!("卸载模型失败：{error}"),
+                        data: None,
+                    }),
+                }
+            }
+            Some(crate::actions::download::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「下载模型」只对本地模型条目可用").into());
+                }
+                let req = ctx.payload::<crate::actions::download::Request>()?;
+                let override_url = req
+                    .payload
+                    .as_ref()
+                    .and_then(|value| value.get("url"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let id = Self::id_of(path);
+                let mut provider = self.config_on_disk(&id).await?;
+                if !provider.is_local() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "只有本地模型条目支持下载".into(),
+                        data: None,
+                    });
+                }
+                let url = override_url
+                    .or_else(|| provider.local_model_url.clone())
+                    .unwrap_or_default();
+                if url.trim().is_empty() {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "请先填写模型下载地址".into(),
+                        data: None,
+                    });
+                }
+                let target = provider
+                    .local_model_path
+                    .as_deref()
+                    .map(|value| {
+                        symbio_plugin_api::plugin_expand_tilde_path(std::path::Path::new(
+                            value.trim(),
+                        ))
+                    })
+                    .filter(|value| !value.as_os_str().is_empty())
+                    .unwrap_or_else(|| self.default_model_file(&id));
+                match download_to(url.trim(), &target).await {
+                    Ok(size) => {
+                        provider.local_model_path = Some(target.to_string_lossy().into_owned());
+                        provider.local_model_size = Some(size);
+                        if let Err(error) = self.persist_provider(&id, &provider).await {
+                            return Err(VdfsError::internal(error.to_string()).into());
+                        }
+                        respond(&symbio_plugin_api::action::Outcome {
+                            ok: true,
+                            message: format!("模型已下载：{}（{} 字节）", target.display(), size),
+                            data: Some(json!({
+                                "local_model_path": target.to_string_lossy(),
+                                "local_model_size": size
+                            })),
+                        })
+                    }
+                    Err(error) => respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: error,
+                        data: None,
+                    }),
+                }
+            }
+            Some(crate::actions::delete_file::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「删除模型文件」只对本地模型条目可用").into());
+                }
+                let id = Self::id_of(path);
+                let mut provider = self.config_on_disk(&id).await?;
+                let Some(file) = provider.local_model_path.clone() else {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: "该条目没有模型文件".into(),
+                        data: None,
+                    });
+                };
+                let expanded =
+                    symbio_plugin_api::plugin_expand_tilde_path(std::path::Path::new(file.trim()));
+                // 只删本插件目录内的文件：用户指向的已有文件不属于本插件，删了就没有第二份。
+                let root = std::fs::canonicalize(self.dir.dir())
+                    .unwrap_or_else(|_| self.dir.dir().to_path_buf());
+                let target = std::fs::canonicalize(&expanded).unwrap_or(expanded.clone());
+                if !target.starts_with(&root) {
+                    return respond(&symbio_plugin_api::action::Outcome {
+                        ok: false,
+                        message: format!(
+                            "只能删除本插件目录内的模型文件；请手动删除 {}",
+                            expanded.display()
+                        ),
+                        data: None,
+                    });
+                }
+                match tokio::fs::remove_file(&target).await {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return respond(&symbio_plugin_api::action::Outcome {
+                            ok: false,
+                            message: format!("删除模型文件失败：{error}"),
+                            data: None,
+                        })
+                    }
+                }
+                provider.local_model_path = None;
+                provider.local_model_size = None;
+                self.persist_provider(&id, &provider).await?;
+                respond(&symbio_plugin_api::action::Outcome {
+                    ok: true,
+                    message: "模型文件已删除".into(),
+                    data: None,
+                })
             }
             Some(crate::actions::set_default::ACTION_KEY) => {
                 if path.is_empty() {
@@ -1032,6 +1406,56 @@ use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
+
+/// 流式下载到目标文件。下载失败会删掉半成品，避免下一次误把它当成完整模型。
+async fn download_to(url: &str, target: &std::path::Path) -> Result<u64, String> {
+    use futures::StreamExt as _;
+    use tokio::io::AsyncWriteExt as _;
+
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("创建模型目录失败：{e}"))?;
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .build()
+        .map_err(|e| format!("创建下载客户端失败：{e}"))?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("下载请求失败：{e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("下载失败：HTTP {}", response.status()));
+    }
+
+    let mut file = tokio::fs::File::create(target)
+        .await
+        .map_err(|e| format!("创建模型文件失败：{e}"))?;
+    let mut stream = response.bytes_stream();
+    let mut total = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                drop(file);
+                let _ = tokio::fs::remove_file(target).await;
+                return Err(format!("下载中断：{error}"));
+            }
+        };
+        if let Err(error) = file.write_all(&chunk).await {
+            drop(file);
+            let _ = tokio::fs::remove_file(target).await;
+            return Err(format!("写入模型文件失败：{error}"));
+        }
+        total += chunk.len() as u64;
+    }
+    file.flush()
+        .await
+        .map_err(|e| format!("刷新模型文件失败：{e}"))?;
+    Ok(total)
+}
 
 #[async_trait]
 impl Plugin for ModelPlugin {
@@ -1109,6 +1533,19 @@ impl Plugin for ModelPlugin {
             let mut available: Vec<Arc<dyn crate::provider::ModelProvider>> = Vec::new();
             let mut active_in_catalog = false;
             for p in providers.providers.values().filter(|p| p.enabled) {
+                // 本地条目：先向 engine 确认已加载并拿到端点；未加载就是不可用，
+                // 不把本机端口猜成一个 api_base。
+                let resolved = match self.resolved_for_round(p, &ctx).await {
+                    Ok(resolved) => resolved,
+                    Err(message) => {
+                        plugin_warn!("model", "traverse: provider '{}' 不可用：{message}", p.id);
+                        if active.as_ref().is_some_and(|a| a.id == p.id) {
+                            capability_report_error(&ctx, PLUGIN_ID_MODEL, message).await;
+                        }
+                        continue;
+                    }
+                };
+                let p = &resolved;
                 let Some(protocol_id) = resolve_protocol_id(&p.api_protocol) else {
                     // 写错的协议**不替换成 openai_chat**：那会让一条 anthropic 配置
                     // 在本进程里发 OpenAI 请求体，故障推迟到运行期且指不到这里。
@@ -1131,7 +1568,7 @@ impl Plugin for ModelPlugin {
                 ) {
                     Some(protocol) => {
                         active_in_catalog |= active.as_ref().is_some_and(|a| a.id == p.id);
-                        available.push(Arc::new(BoundProvider::new(p.clone(), protocol)));
+                        available.push(Arc::new(BoundProvider::new(resolved.clone(), protocol)));
                     }
                     None => {
                         // 软故障（不进致命错误桶），消费侧报"未找到可用的 Model Provider"

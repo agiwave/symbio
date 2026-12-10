@@ -3983,6 +3983,7 @@ dependencies = [
  "symbio-plugin-composite",
  "symbio-plugin-conation",
  "symbio-plugin-cost",
+ "symbio-plugin-engine",
  "symbio-plugin-event_bus",
  "symbio-plugin-forecast",
  "symbio-plugin-gateway",
@@ -4179,6 +4180,21 @@ dependencies = [
  "async-trait",
  "serde_json",
  "symbio-plugin-api",
+]
+
+[[package]]
+name = "symbio-plugin-engine"
+version = "0.1.14"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "symbio-plugin-api",
+ "symbio-providers",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

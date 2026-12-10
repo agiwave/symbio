@@ -31,6 +31,16 @@ macro_rules! model_action {
     };
 }
 
+/// 无载荷动作：地址已经给出落点，调用方不传 Request 类型。
+macro_rules! model_simple_action {
+    ($module:ident, $key:literal) => {
+        pub mod $module {
+            /// 动作标识（也是 ctx 载荷桶键）。
+            pub const ACTION_KEY: &str = $key;
+        }
+    };
+}
+
 model_action!(save, "save");
 
 /// 动作：把某个 Provider 设为默认（无载荷，落点由地址给出）。
@@ -38,3 +48,12 @@ pub mod set_default {
     /// 动作标识（也是 ctx 载荷桶键）。
     pub const ACTION_KEY: &str = "model.set_default";
 }
+
+// 动作：下载本地模型文件（载荷可覆盖 `local_model_url`）。
+model_action!(download, "model.download");
+// 动作：删除本插件目录内的本地模型文件，并清空文件字段。
+model_simple_action!(delete_file, "model.delete_file");
+// 动作：加载本地模型（由 model 驱动 engine 启动）。
+model_simple_action!(load, "model.load");
+// 动作：卸载本地模型（由 model 驱动 engine 停止）。
+model_simple_action!(unload, "model.unload");
