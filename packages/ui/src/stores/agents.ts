@@ -127,6 +127,13 @@ export const useAgentsStore = defineStore('agents', () => {
   const inboxLiveRevisions = new Map<string, number>()
   const inboxLoadSequences = new Map<string, number>()
   const inboxRemovedIds = new Map<string, Set<string>>()
+  /**
+   * 乐观 working：消息已发出、但权威状态帧尚未确认「本轮真的开了」的会话。
+   *
+   * 它存在的唯一理由是整表刷新的旧快照会把这类会话推回空闲（服务端在入队与
+   * 开轮之间自述 active）。权威**终态**帧一到才销账——运行态的结束只认那一帧。
+   */
+  const optimisticWorking = new Set<string>()
   function touchAgentState(agentAdr: string): void {
     agentStateRevisions.set(agentAdr, (agentStateRevisions.get(agentAdr) ?? 0) + 1)
   }
@@ -727,6 +734,7 @@ export const useAgentsStore = defineStore('agents', () => {
         [...deletedAgentIds].filter((id) => !deletedAtStart.has(id)),
       )
       const visibleItems = items.filter((it) => !deletedDuringRequest.has(it.agent_adr))
+      const liveStatuses = agentStatuses.value
       const changedIds = new Set(
         [...new Set([
           ...revisionsAtStart.keys(),
@@ -735,6 +743,11 @@ export const useAgentsStore = defineStore('agents', () => {
           ...list.value.map((it) => it.agent_adr),
         ])].filter((id) => agentStateRevisions.get(id) !== revisionsAtStart.get(id)),
       )
+      // 乐观 working（已发出、权威帧尚未来）不能被整表快照推翻：快照可能停在
+      // 「消息已入队、本轮还没开」（服务端自述 active），拿它覆盖会把界面提前
+      // 推成完成态并误响提示音。revision 保护只覆盖「刷新期间变化」，发送在
+      // 刷新开始前置上的 working 会漏掉，故这里显式再保一道（见 setAgentStatus）。
+      for (const id of optimisticWorking) changedIds.add(id)
       const incomingIds = new Set(visibleItems.map((it) => it.agent_adr))
       const locallyAdded = list.value.filter((it) => changedIds.has(it.agent_adr) && !incomingIds.has(it.agent_adr))
       if (!agentSpace.value) agentSpace.value = dir
@@ -746,7 +759,6 @@ export const useAgentsStore = defineStore('agents', () => {
       }
       backfillAgentMaps(visibleItems)
 
-      const liveStatuses = agentStatuses.value
       list.value = [...locallyAdded, ...mergeListWithLive(visibleItems, liveStatuses, changedIds)]
       for (const item of list.value) {
         if (locallyAdded.includes(item)) continue
@@ -761,7 +773,7 @@ export const useAgentsStore = defineStore('agents', () => {
                 error: getAgentError(item.agent_adr) ?? undefined,
               }
             : {}),
-        }, false)
+        }, false, 'refresh')
       }
       for (const id of deletedAtStart) {
         if (!incomingIds.has(id)) deletedAgentIds.delete(id)
@@ -1054,6 +1066,9 @@ export const useAgentsStore = defineStore('agents', () => {
    * `isWorkingStatus()` 派生，这里只负责把状态值落到两处镜像上。 */
   function setAgentStatus(agentAdr: string, status?: string) {
     touchAgentState(agentAdr)
+    // 发送路径用它乐观置 working；其余状态（含请求失败的 failed）都销账。
+    if (isWorkingStatus(status)) optimisticWorking.add(agentAdr)
+    else optimisticWorking.delete(agentAdr)
     const idx = list.value.findIndex(s => s.agent_adr === agentAdr)
     if (idx >= 0) {
       list.value[idx] = { ...list.value[idx], status }
@@ -1356,9 +1371,14 @@ export const useAgentsStore = defineStore('agents', () => {
     agentAdr: string,
     node: AdrNode | (AgentListItem & { title?: string }),
     touchState = true,
+    source: 'frame' | 'refresh' = 'frame',
   ): void {
     if (touchState) touchAgentState(agentAdr)
     const rt = agentRuntimeOf(node)
+    // 只有权威**终态**帧才销账：working 帧只证明「本轮开了」，此刻服务端节点
+    // 自身也可能还没把状态写全（清单快照仍是 active）。提前销账会让随后那次
+    // 刷新拿旧快照把界面推回空闲并误响提示音。整表刷新只是采样，无权销账。
+    if (source !== 'refresh' && !isWorkingStatus(rt.status)) optimisticWorking.delete(agentAdr)
     const prev = agentStatuses.value[agentAdr]
     const wasWorking = isWorkingStatus(prev?.status)
     const nowWorking = isWorkingStatus(rt.status)

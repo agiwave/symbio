@@ -897,6 +897,17 @@ describe('agents store — 清单刷新的权威收敛与竞态保护', () => {
     expect(chime.playCompletionChime).toHaveBeenCalledWith(outcome, AID)
   })
 
+  it('已入队未开轮的 active 清单快照不推翻本地乐观 working（也不误响提示音）', async () => {
+    store.setAgentStatus(AID, 'working')
+    agentApi.listAgents.mockResolvedValue([serverItem('active')] as never)
+
+    await store.refreshList()
+
+    expect(store.list[0].status).toBe('working')
+    expect(store.getAgentStatus(AID).status).toBe('working')
+    expect(chime.playCompletionChime).not.toHaveBeenCalled()
+  })
+
   it('清单读取期间新建会话不会被旧快照丢掉', async () => {
     let resolve!: (items: never[]) => void
     agentApi.listAgents.mockImplementation(() => new Promise<never[]>((done) => { resolve = done }))

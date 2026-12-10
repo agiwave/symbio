@@ -97,7 +97,7 @@ impl AgentPlugin {
         // 事实源开面按这个目录解析进程内唯一的 `AgentStore`（装配层 open 用）。
         super::store::remember_storage_dir(&store_dir);
         let store: Arc<tokio::sync::OnceCell<Arc<AgentStore>>> = Arc::new(OnceCell::new());
-        let active_mgr = Arc::new(super::active::ActiveAgentManager::new());
+        let active_mgr = Arc::new(super::active::ActiveAgentManager::for_server());
         let config = Arc::new(RwLock::new(config));
         let convergence = Convergence::new(store, store_dir, config.clone(), active_mgr.clone());
         Self {

@@ -1,6 +1,6 @@
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, LazyLock, RwLock as StdRwLock};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::exec::ExecAbortSignal;
 use symbio_platform::sdk::chat::agent_chat;
@@ -154,6 +154,8 @@ pub struct ActiveAgentState {
     /// 落库后不摘节点：读出口 `overlay_live` 按 id 合并存储副本与在途副本，
     /// 同一条消息只出一条（权威号保留存储那一侧）。
     pub transcript: Arc<Mutex<super::transcript::Transcript>>,
+    /// 是否把「在跑」登记到进程级标记（Server 装配才开，测试默认关）。
+    pub(crate) share_live_working: bool,
     /// 「本轮收尾」唤醒：
     /// 工作态**由忙变闲**时通知一次。
     ///
@@ -190,6 +192,7 @@ impl ActiveAgentState {
             }),
             transcript: Arc::new(Mutex::new(super::transcript::Transcript::new(agent_id))),
             round_done: Arc::new(Notify::new()),
+            share_live_working: false,
         }
     }
 
@@ -231,6 +234,13 @@ impl ActiveAgentState {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ExecAbortSignal::new());
         inner.try_begin();
+        // 所有开轮路径（begin_turn / begin_when_idle / 收件箱出队）都经这里，
+        // 一次登记就够，不必在每个调用点各写一遍。
+        if self.share_live_working {
+            if let Ok(mut live) = LIVE_WORKING.write() {
+                live.insert(self.agent_id.clone());
+            }
+        }
         true
     }
 
@@ -266,6 +276,11 @@ impl ActiveAgentState {
             inner.last_error = error;
             became_idle
         };
+        if became_idle && self.share_live_working {
+            if let Ok(mut live) = LIVE_WORKING.write() {
+                live.remove(&self.agent_id);
+            }
+        }
         self.wake_if_idle(became_idle);
     }
 
@@ -315,15 +330,36 @@ fn runtime_of_state(inner: &ActiveAgentStateInner, facts: Option<&RuntimeFacts>)
     }
 }
 
+/// **跨插件实例可见的「正在运行」标记**。
+///
+/// Server 模式下每条 `invoke` 都可能装配一棵新的插件树：开轮写在 A 实例、读侧
+/// `stat` / `list` 落在 B 实例，B 的活跃名册是空的。只把「这一刻在跑」这一条
+/// 事实提升到进程级（与事件总线同一条边界），收件箱 / 转写 / 结局仍归各自实例——
+/// 不把整张名册共享出去，免得跨会话串状态。
+static LIVE_WORKING: LazyLock<StdRwLock<HashSet<String>>> =
+    LazyLock::new(|| StdRwLock::new(HashSet::new()));
+
 /// 活跃会话管理器
 pub struct ActiveAgentManager {
     pub agents: Arc<RwLock<HashMap<String, Arc<ActiveAgentState>>>>,
+    /// Server 装配才开：跨插件实例共享「在跑」标记。测试默认关，避免用例串状态。
+    share_live_working: bool,
 }
 
 impl ActiveAgentManager {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self {
             agents: Arc::new(RwLock::new(HashMap::new())),
+            share_live_working: false,
+        }
+    }
+
+    /// 生产装配（每条 invoke 可能换一棵插件树）用的构造。
+    pub fn for_server() -> Self {
+        Self {
+            agents: Arc::new(RwLock::new(HashMap::new())),
+            share_live_working: true,
         }
     }
 
@@ -332,7 +368,9 @@ impl ActiveAgentManager {
         if let Some(state) = agents.get(agent_id) {
             return state.clone();
         }
-        let state = Arc::new(ActiveAgentState::with_agent_id(agent_id.to_string()));
+        let mut state = ActiveAgentState::with_agent_id(agent_id.to_string());
+        state.share_live_working = self.share_live_working;
+        let state = Arc::new(state);
         agents.insert(agent_id.to_string(), state.clone());
         state
     }
@@ -349,6 +387,16 @@ impl ActiveAgentManager {
     pub(crate) async fn runtime_of(&self, id: &str, facts: Option<&RuntimeFacts>) -> AgentRuntime {
         let active = self.agents.read().await;
         let Some(st) = active.get(id) else {
+            // 本实例没见过这个会话：它可能正在另一棵插件树里跑。进程级在跑标记
+            // 是唯一的跨实例事实——没有它，读侧会把在跑的会话报成空闲。
+            if self.share_live_working
+                && LIVE_WORKING
+                    .read()
+                    .map(|live| live.contains(id))
+                    .unwrap_or(false)
+            {
+                return AgentRuntime::working();
+            }
             return runtime_from_facts(facts);
         };
         // `try_read` 失败（正被写者持有）时按"运行中"回答：运行态的写入都是

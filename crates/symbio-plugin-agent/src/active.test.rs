@@ -52,6 +52,20 @@ async fn memory_outcome_beats_the_fact_projection() {
     assert_eq!(rt.error, None, "中止不带错误文案");
 }
 
+/// 在跑标记跨插件实例可见：Server 模式每条 invoke 都可能装配一棵新插件树，
+/// 开轮写在 A、读侧 `stat` / `list` 落在 B，B 必须看见同一份 working。
+#[tokio::test]
+async fn working_is_visible_from_another_manager_instance() {
+    const ID: &str = "cross-instance-probe";
+    let writer = ActiveAgentManager::for_server();
+    let reader = ActiveAgentManager::for_server();
+    let state = writer.get_or_create(ID).await;
+    state.begin_turn().await;
+    assert!(reader.runtime_of(ID, None).await.working);
+    state.finish_turn(OUTCOME_COMPLETED, None).await;
+    reader.agents.write().await.remove(ID);
+}
+
 /// 本进程没有收过轮（重启 / 从未跑到终态）⇒ 事实就是唯一来源。
 #[tokio::test]
 async fn facts_answer_when_memory_has_no_outcome() {
