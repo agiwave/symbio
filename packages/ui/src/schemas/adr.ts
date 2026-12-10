@@ -45,9 +45,6 @@ export const VDFS_ACT_READ = 'vdfs.read'
 /** 写内容（载荷 {content: {text | b64, create?}}，与后端 AdrWriteRequest 对齐） */
 export const VDFS_ACT_WRITE = 'vdfs.write'
 export const VDFS_ACT_DELETE = 'vdfs.delete'
-/** 订阅子树变更（无载荷） */
-export const VDFS_ACT_WATCH = 'vdfs.watch'
-export const VDFS_ACT_UNWATCH = 'vdfs.unwatch'
 /**
  * 地址调用的 route 路径：**地址就是 route**，动作进 metadata。
  *

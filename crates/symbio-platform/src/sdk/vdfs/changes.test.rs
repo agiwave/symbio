@@ -1,105 +1,42 @@
-//! `changes.rs` 的单元测试：订阅计数、最长匹配与变更投递。
+//! `changes.rs` 的单元测试：直投总线的发布语义。
 //!
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
+//!
+//! 本 crate 的测试进程里**没有声明 event_bus 投递实现**（`PUBLISHER` 为 `None`），
+//! 所以这些用例钉的是**形状契约**（`VdfsChange::bare` / `with_data` 的序列化）与
+//! **静默语义**（无声明时发布不炸、不残留状态），不测投递——投递的行为钉子住在
+//! `symbio-plugin-event_bus` 的 `bus.test.rs`。
 
 use super::*;
+use crate::kernel::vdfs::VdfsChange;
 
-/// 同一路径重复订阅：计数累加，取消一次仍在（其余订阅者不受影响）
-#[tokio::test]
-async fn repeated_watch_on_same_path_is_counted() {
-    let subs = VdfsChangeSubscriptions::default();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    for _ in 0..2 {
-        let s = seen.clone();
-        subs.watch(
-            "a",
-            Arc::new(move |c: VdfsChange| s.lock().unwrap().push(c.path)),
-        );
-    }
-    subs.notify(&VdfsChange::bare("a"));
+/// `VdfsChange::bare` 的序列化就是总线上的载荷形状：`{path}`，无 `data` 字段。
+#[test]
+fn bare_change_serializes_to_path_only() {
+    let change = VdfsChange::bare("agent/a/message/m1");
+    let value = serde_json::to_value(&change).expect("应可序列化");
+    assert_eq!(value["path"], "agent/a/message/m1");
     assert!(
-        subs.has_subscribers(),
-        "同一路径重复订阅：计数累加，取消一次仍在"
-    );
-
-    subs.unwatch("a");
-    subs.notify(&VdfsChange::bare("a"));
-    assert_eq!(
-        seen.lock().unwrap().as_slice(),
-        &["a".to_string(), "a".to_string()],
-        "两位订阅者各收一次；取消一位后不再投递"
-    );
-
-    subs.unwatch("a");
-    assert!(!subs.has_subscribers());
-}
-
-/// **一条变更恰好出总线一次**：智能体清单订根、转写订其子树，一条消息变更
-/// 只会被投递一次（**不论落到哪一位订阅者**）⇒ 前端不会收到重复帧而叠字。
-///
-/// 断言的是**总次数**而不是「谁收到了」：投递器行为相同，选哪一个是确定性的
-/// 实现细节，不是契约。把契约写成「窄的那条收到」会让下一个人以为
-/// 订阅路径的**具体程度**有语义——它没有。
-#[tokio::test]
-async fn overlapping_subscriptions_deliver_once() {
-    let subs = VdfsChangeSubscriptions::default();
-    let broad = Arc::new(Mutex::new(Vec::new()));
-    let narrow = Arc::new(Mutex::new(Vec::new()));
-    {
-        let b = broad.clone();
-        subs.watch(
-            "",
-            Arc::new(move |c: VdfsChange| b.lock().unwrap().push(c.path)),
-        );
-        let n = narrow.clone();
-        subs.watch(
-            "abc/message",
-            Arc::new(move |c: VdfsChange| n.lock().unwrap().push(c.path)),
-        );
-    }
-    subs.notify(&VdfsChange::bare("abc/message/m1"));
-    subs.notify(&VdfsChange::bare("xyz"));
-
-    let hits: Vec<String> = broad
-        .lock()
-        .unwrap()
-        .iter()
-        .chain(narrow.lock().unwrap().iter())
-        .cloned()
-        .collect();
-    assert_eq!(
-        hits.iter().filter(|p| *p == "abc/message/m1").count(),
-        1,
-        "两条订阅都相关，但这条变更只能投递一次"
-    );
-    assert_eq!(
-        hits.iter().filter(|p| *p == "xyz").count(),
-        1,
-        "只与根订阅相关，也必须恰好一次"
+        value.get("data").is_none(),
+        "无载荷变更不得带 data 字段：{:#?}",
+        value
     );
 }
 
-/// 无相关订阅者时 `notify` 不投递（连通配的窄订阅也不该收到远亲变更）
-#[tokio::test]
-async fn unrelated_subscription_gets_nothing() {
-    let subs = VdfsChangeSubscriptions::default();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    {
-        let s = seen.clone();
-        subs.watch(
-            "abc/message",
-            Arc::new(move |c: VdfsChange| s.lock().unwrap().push(c.path)),
-        );
-    }
-    // `xyz` 与 `abc/message` 既不同支也不是祖先：不相关
-    subs.notify(&VdfsChange::bare("xyz"));
-    assert!(seen.lock().unwrap().is_empty());
+/// `VdfsChange::with_data` 把业务载荷挂进 `data`（消息帧 / 节点视图走这条）。
+#[test]
+fn change_with_data_carries_payload() {
+    let change = VdfsChange::with_data("agent/a/message/m1", serde_json::json!({ "n": 1 }));
+    let value = serde_json::to_value(&change).expect("应可序列化");
+    assert_eq!(value["path"], "agent/a/message/m1");
+    assert_eq!(value["data"]["n"], 1);
 }
 
-/// 无订阅者时 `notify` 直接返回（不遍历、不投递）
+/// 无声明时（测试进程没装 event_bus 插件）发布静默：不炸、不残留状态。
 #[tokio::test]
-async fn notify_without_subscribers_is_noop() {
-    let subs = VdfsChangeSubscriptions::default();
-    subs.notify(&VdfsChange::bare("a"));
-    assert!(!subs.has_subscribers());
+async fn notify_without_publisher_is_silent() {
+    vdfs_notify_change("vdfs", "agent/a/message/m1");
+    // 发布入口只认声明的端口；本 crate 不声明，调用恒静默（无 panic、无残留）
+    crate::sdk::event_bus::EventBus::try_publish("vdfs", None, serde_json::json!({ "path": "x" }));
+    vdfs_notify_change("vdfs", "a");
 }

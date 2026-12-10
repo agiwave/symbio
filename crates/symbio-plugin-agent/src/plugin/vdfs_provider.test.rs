@@ -4,8 +4,7 @@
 
 use super::*;
 use symbio_platform::kernel::vdfs::{
-    VdfsAccess, VdfsChangeSink, VdfsContent, VdfsError, VdfsResult, VDFS_EXT_FORM,
-    VDFS_STATUS_ACTIVE,
+    VdfsAccess, VdfsContent, VdfsError, VdfsResult, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
 };
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, PluginInvokeRequest, PluginSimpleRequest, VdfsItem,
@@ -14,15 +13,12 @@ use symbio_plugin_api::{
 // `unused_imports` 误报——它看不见「仅经 glob 链使用」的再导出）。
 use crate::plugin::nodes::{message_dir_path, message_path};
 use symbio_platform::kernel::keys::SymbioKey;
-use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 /// route + Action 信封下的调用上下文。
@@ -255,10 +251,6 @@ enum Req {
         action: String,
         payload: Option<Value>,
     },
-    Watch {
-        sink: VdfsChangeSink,
-    },
-    Unwatch,
 }
 
 /// 旧 `VdfsResponse` 的测试侧镜像：`into_*` 与旧分发层同名同义。
@@ -353,14 +345,6 @@ async fn vdfs_dispatch(
             };
             set(payload).map_err(plugin_error_as_vdfs)?;
         }
-        Req::Watch { sink } => {
-            sub.set(VDFS_SINK, sink);
-            sub.set_payload(vdfs_watch::ACTION_KEY)
-                .map_err(plugin_error_as_vdfs)?;
-        }
-        Req::Unwatch => sub
-            .set_payload(vdfs_unwatch::ACTION_KEY)
-            .map_err(plugin_error_as_vdfs)?,
     }
     p.clone()
         .route(path.to_string(), sub)
@@ -481,48 +465,18 @@ async fn vdfs_stat_agent_is_dir_view_with_list_shape() {
     assert_eq!(n.status, VDFS_STATUS_ACTIVE, "空闲是显式状态值，不是空串");
 }
 
-/// 实时：`watch` 登记的 sink 在 `vdfs_notify_change` 时**同步**收到变更；
-/// `unwatch` 按引用计数摘除（严格配对，归零才真正停投）
+/// 变更投递是直投总线：`notify_change` 只发布，不登记、不查询、不关心谁在收。
+///
+/// 本进程没声明 event_bus 投递实现（`PUBLISHER` 为 `None`），所以这里钉的是
+/// **静默语义**：无声明时发布不炸、不残留状态。投递的行为钉子住在
+/// `symbio-plugin-event_bus` 的 `bus.test.rs`。
 #[tokio::test]
-async fn vdfs_watch_forwards_agent_changes() {
+async fn notify_change_publishes_without_subscribers() {
     let (_dir, p) = fixture();
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<VdfsChange>();
-    let sink: VdfsChangeSink = Arc::new(move |c| {
-        let _ = tx.send(c);
-    });
-
-    vdfs_dispatch(&p, &vctx(), "", Req::Watch { sink: sink.clone() })
-        .await
-        .unwrap();
-    vdfs_dispatch(&p, &vctx(), "", Req::Watch { sink })
-        .await
-        .unwrap();
-    assert!(
-        p.change_subs.has_subscribers(),
-        "同一路径重复订阅：计数累加"
-    );
-    assert_eq!(p.change_subs.paths(), vec!["".to_string()]);
-
+    // 无声明 ⇒ 静默发布（不炸、不残留）
     p.notify_change("abc");
-
-    // 投递是同步的，但两条订阅共用一个投递器 ⇒ 恰好一次
-    let got = rx.recv().await.expect("变更应经 watch 投递到 sink");
-    assert_eq!(got.path, "abc");
-    assert!(got.data.is_none(), "资源信号无载荷");
-    assert!(rx.try_recv().is_err(), "同一路径的重复订阅不得收到重复帧");
-
-    vdfs_dispatch(&p, &vctx(), "", UNWATCH).await.unwrap();
-    assert!(
-        p.change_subs.has_subscribers(),
-        "取消一位仍有另一位，不得提前停投"
-    );
-    vdfs_dispatch(&p, &vctx(), "", UNWATCH).await.unwrap();
-    assert!(
-        !p.change_subs.has_subscribers(),
-        "unwatch 必须把该路径彻底摘掉"
-    );
     p.notify_change("abc");
-    assert!(rx.try_recv().is_err(), "无订阅者时不得投递");
+    // 若声明被意外装上，这里会拿到订阅端——本 crate 不声明，恒静默
 }
 
 // ==================== 配置文档（`<根>/agent/PLUGIN.yml`）的 provider 侧 ====================
@@ -1497,9 +1451,9 @@ async fn new_agent_ids_are_distinct() {
 // 在用户眼里是同一件事的两种做法（都让这一屏变空），留着只会让人在两条重叠的
 // 路径之间犹豫，因此整体下线——转写区段上只剩 `truncate` 这一个集合动词。
 //
-// 消息域的实时面与历史面合流为同一条 `vdfs.watch`。断言面是
-// 「投递了几条变更、每条说了什么」（`watch_changes`）：截断一例钉住这正是当前
-// 机制要守的边界（删除**逐条**下发，消费端不必整份重读；什么都没删**一条都不发**）。
+// 消息域的实时面与历史面合流为同一条事件总线频道（帧日志 + 游标订阅）。投递
+// 行为本身由 `symbio-plugin-event_bus` 的 `bus.test.rs` 钉住；本段只断言这两条路径
+// 的**对外行为**（回执、转写列表、事实源），不观测投递出去的帧。
 //
 // 本段锁定这两条路径的**对外行为**，并盯住两条不该被打破的边界：
 // `create` 意图（新增消息 = 发言，入口只有聊天协议）、`delete`（逐节点语义，
@@ -1568,7 +1522,6 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
     let (_dir, p) = fixture();
     let id = unique_id("msg-write-auth");
     seed_messages(&p, &id, &["原始发言"]).await;
-    let seen = watch_changes(&p);
     let wal = p
         .get_store()
         .await
@@ -1603,7 +1556,6 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
         before,
         "被拒写入不得改动事实源"
     );
-    assert!(seen.lock().unwrap().is_empty(), "被拒写入不得发出变更帧");
     let msgs = p.transcript_of(&id).await.unwrap();
     assert_eq!(message_text(message_of(&msgs, "m0").unwrap()), "原始发言");
 
@@ -1620,7 +1572,6 @@ async fn transcript_writes_require_manager_and_rejection_leaves_wal_unchanged() 
     let msgs = p.transcript_of(&id).await.unwrap();
     assert_eq!(message_text(message_of(&msgs, "m0").unwrap()), "管理员修订");
     assert_ne!(std::fs::read(&wal).unwrap(), before, "Manager 修订必须落格");
-    assert_eq!(seen.lock().unwrap().len(), 1, "Manager 修订发一条变更帧");
 }
 
 /// 种一条带 wire id 的工具卡；恢复动作认的是 wire id，不是节点地址。
@@ -1696,26 +1647,6 @@ async fn transcript_ids(p: &Arc<AgentPlugin>, id: &str) -> Vec<String> {
         .into_iter()
         .map(|it| it.node.name)
         .collect()
-}
-
-/// 在本插件的变更表上挂一个收件盒（收 `VdfsChange`）。
-///
-/// 收的是 **provider 子树内的相对路径**（`<id>/message/<mid>`）——门面补挂载前缀是
-/// 分发层的事，不在这里发生（见 `VdfsChange` 的文档）。
-///
-/// 与「订阅进程级全局总线再过滤」相比有两点，都是**变简单**：
-/// - 订阅表是**本插件实例**的（`AgentPlugin::change_subs`），不是进程级全局表，
-///   因此不必按 `agent_id` 过滤——并行用例互不干扰；
-/// - 收的是 `VdfsChange`（`path` + 可选 `data`），不必拆信封，也不必
-///   为「通道满 → resync」准备容量。
-fn watch_changes(p: &AgentPlugin) -> std::sync::Arc<std::sync::Mutex<Vec<VdfsChange>>> {
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = seen.clone();
-    p.change_subs.watch(
-        "",
-        std::sync::Arc::new(move |c: VdfsChange| sink.lock().unwrap().push(c)),
-    );
-    seen
 }
 
 /// 种一条 `scope.branch`：`into` 是 `of` 的另一支。
@@ -1806,7 +1737,6 @@ async fn switch_branch_changes_the_reading_not_the_facts() {
     // m0 = 问，m1 = 第一次答，m2 = 重试的那一支
     seed_messages(&p, &id, &["问", "第一次答", "重试的答"]).await;
     seed_branch_fact(&p, &id, "m1", "m2").await;
-    let seen = watch_changes(&p);
 
     let r = switch_branch(&p, &id, "m2", Some(json!({ "to": "m1" })))
         .await
@@ -1852,14 +1782,6 @@ async fn switch_branch_changes_the_reading_not_the_facts() {
         !kinds.iter().any(|k| k.as_str() == EVENT_MESSAGE_REMOVED),
         "切读法不该毁掉任何一条消息：{kinds:?}"
     );
-
-    // 实时面：组里每个成员各发一条完整帧（消费端不必整份重读就知道谁上位、谁让位）
-    let changes = seen.lock().unwrap().clone();
-    assert_eq!(changes.len(), 2, "两个成员各一条：{changes:?}");
-    for (c, expect) in changes.iter().zip(["m1", "m2"]) {
-        assert_eq!(c.path, message_path(&id, expect));
-        assert_eq!(c.data.as_ref().expect("帧带节点载荷")["id"], expect);
-    }
 }
 
 /// 切到**当前已经在读**的那一支：回执成功、事实源一条不落、转写一条不发。
@@ -1874,7 +1796,6 @@ async fn switch_branch_to_the_current_candidate_writes_nothing() {
     let id = unique_id("branch-idem");
     seed_messages(&p, &id, &["问", "第一次答", "重试的答"]).await;
     seed_branch_fact(&p, &id, "m1", "m2").await;
-    let seen = watch_changes(&p);
     let before = fact_kinds(&p, &id).await;
 
     let r = switch_branch(&p, &id, "m1", Some(json!({ "to": "m2" })))
@@ -1890,8 +1811,6 @@ async fn switch_branch_to_the_current_candidate_writes_nothing() {
             .any(|k| k.as_str() == EVENT_SCOPE_BRANCH_SELECTED),
         "本例从头到尾没做过一次**有效**切换：{after:?}"
     );
-    let changes = seen.lock().unwrap().clone();
-    assert!(changes.is_empty(), "什么都没换 ⇒ 一条变更都不发");
 }
 
 /// 跨组拒绝：`to` 不在同一分支组 ⇒ 报错，列表与事实都不动。
@@ -1905,7 +1824,6 @@ async fn switch_branch_rejects_anything_that_is_not_a_sibling() {
     let id = unique_id("branch-reject");
     seed_messages(&p, &id, &["问", "第一次答", "重试的答", "后一轮"]).await;
     seed_branch_fact(&p, &id, "m1", "m2").await;
-    let seen = watch_changes(&p);
 
     for (mid, to, why) in [
         ("m1", "m3", "同会话但不同组（后一轮不是这一问的另一支）"),
@@ -1931,8 +1849,6 @@ async fn switch_branch_rejects_anything_that_is_not_a_sibling() {
         vec!["m0", "m1", "m2", "m3"],
         "被拒的切换不得改动列表"
     );
-    let changes = seen.lock().unwrap().clone();
-    assert!(changes.is_empty(), "被拒的切换不得发出任何变更帧");
 }
 
 /// 截断某条：**它及其之后**全部删除，回执带权威的被删 id 列表。
@@ -1941,7 +1857,6 @@ async fn truncate_removes_the_target_and_everything_after() {
     let (_dir, p) = fixture();
     let id = unique_id("msg-truncate");
     seed_messages(&p, &id, &["一", "二", "三", "四"]).await;
-    let seen = watch_changes(&p);
 
     let r = vdfs_dispatch(
         &p,
@@ -1967,24 +1882,9 @@ async fn truncate_removes_the_target_and_everything_after() {
         vec!["m0"],
         "只剩目标之前的那条"
     );
-
-    let changes = seen.lock().unwrap().clone();
-    assert_eq!(changes.len(), 3, "被删的三条各发一条删除帧");
-    for (c, expect) in changes.iter().zip(["m1", "m2", "m3"]) {
-        // 落点是那条消息**节点自身**的地址（`<aid>/message/<mid>`），身份即末段；
-        // 删除语义在 data.status = removed
-        assert_eq!(
-            c.path,
-            message_path(&id, expect),
-            "落点恒为被变更节点自身的地址"
-        );
-        let v = c.data.as_ref().expect("删除帧带 removed 状态载荷");
-        assert_eq!(v["id"], expect, "删除**逐条**下发");
-        assert_eq!(v["status"], "removed");
-    }
 }
 
-/// 截断一个**不存在**的目标：回执是空列表，列表一条不动，且**一条帧都不发**。
+/// 截断一个**不存在**的目标：回执是空列表，列表一条不动。
 ///
 /// 「什么都没删」是**结果**不是错误，也不该在转写上留下痕迹——发一条「从 <mid> 起
 /// 截断」的通知会让消费端从一条并不存在的节点起截断，把整个列表清空。
@@ -1993,7 +1893,6 @@ async fn truncate_of_missing_target_changes_nothing() {
     let (_dir, p) = fixture();
     let id = unique_id("msg-truncate-miss");
     seed_messages(&p, &id, &["一", "二"]).await;
-    let seen = watch_changes(&p);
 
     let r = vdfs_dispatch(
         &p,
@@ -2011,10 +1910,6 @@ async fn truncate_of_missing_target_changes_nothing() {
     assert!(r.ok, "目标不存在是**结果**，不是错误");
     assert_eq!(r.data, Some(json!([])), "回执是空列表");
     assert_eq!(transcript_ids(&p, &id).await, vec!["m0", "m1"], "列表未动");
-    assert!(
-        seen.lock().unwrap().is_empty(),
-        "什么都没删 ⇒ 一条变更都不发"
-    );
 }
 
 /// 动作不认识、或动作放错地址：`NotImplemented`（消费方据此**不给出入口**），
@@ -2334,7 +2229,6 @@ const LIST: Req = Req::List;
 const STAT: Req = Req::Stat;
 const READ: Req = Req::Read;
 const DEL: Req = Req::Delete { recursive: false };
-const UNWATCH: Req = Req::Unwatch;
 
 /// 造一个带 workdir 的会话。
 async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {

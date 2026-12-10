@@ -8,10 +8,11 @@
 //!   在途消息此前没有号（只能靠 `timestamp` 兜底，同毫秒即并列），现在**创建时**就分配
 //!   （见 [`InflightSeq`]）。它是**节点属性**，不是投递属性——消费端按它排序，
 //!   与变更的到达顺序无关。
-//! - **变更投递**：每个变更投给 `kind = "vdfs"` 的订阅表（[`VdfsChangeSubscriptions`]），
-//!   落点是**那条消息节点自身的地址** `<id>/message/<mid>`，载荷就是这条 `ChatNode`
-//!   （正文增长 = `delta`、整条替换 = `content`、删除 = `status = removed`）。
+//! - **变更投递**：每个变更直接投给事件总线（`EventBus::try_publish`），落点是
+//!   **那条消息节点自身的完整展示地址** `<根>/agent/<id>/message/<mid>`，载荷就是
+//!   这条 `ChatNode`（正文增长 = `delta`、整条替换 = `content`、删除 = `status = removed`）。
 //!   **语义全在字段上，没有操作枚举**——这与 `ChatNode` 帧自己的设计同源。
+//!   订阅方（前端 / CLI）按作用域前缀过滤，服务端不维护路径订阅表。
 //! - **核心日志**：分**骨架**与**细节**两级（见 [`FrameLogLevel`]）。骨架 = 节点
 //!   出现 / 终态 / 等待用户 / 删除，进 `INFO`——"什么出现了、什么时候结束"一眼看完；
 //!   细节 = `Update` 帧与纯增量的折行统计，进 `DEBUG`（`--verbose` 或
@@ -28,11 +29,11 @@
 //!
 //! ## 与 VDFS 的边界
 //!
-//! 消息的**实时面**与**历史面**是**同一条** `vdfs.watch`：变更的落点是**那条消息
-//! 节点自身的地址** `<id>/message/<mid>`（与 `list` / `read` 的节点地址逐字同源），
-//! 业务载荷 `data` 就是那条 `ChatNode`——`delta` 有 ⇒ 尾部追加（零回读）、
-//! `content` 有 ⇒ 整条替换、`status = removed` ⇒ 就地移除。
-//! 智能体节点自身的状态（working / outcome / error）也是 VDFS 变更（`<id>`，
+//! 消息的**实时面**与**历史面**是**同一条**事件总线频道：变更的落点是**那条消息
+//! 节点自身的完整展示地址** `<根>/agent/<id>/message/<mid>`（与 `list` / `read` 的
+//! 节点地址逐字同源），业务载荷 `data` 就是那条 `ChatNode`——`delta` 有 ⇒ 尾部追加
+//! （零回读）、`content` 有 ⇒ 整条替换、`status = removed` ⇒ 就地移除。
+//! 智能体节点自身的状态（working / outcome / error）也是 VDFS 变更（`<根>/agent/<id>`，
 //! `data` = 全量节点视图），与侧栏智能体清单共用同一份订阅。
 //!
 //! 地址形状统一为 `<aid>/<集合段>/<项 id>`：会话是**容器**，其下是若干并列的
@@ -40,14 +41,14 @@
 //! 因此「哪一类集合」由**地址段**回答，机制不认识任何一类集合——新增一类集合
 //! 不需要在信封上加概念。
 
-use super::plugin::message_path;
+use super::plugin::{message_path, root_addr};
 use indexmap::IndexMap;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::VdfsChange;
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
+use symbio_platform::sdk::event_bus::EventBus;
+use symbio_plugin_api::{join_addr, EVENT_BUS_KIND_VDFS};
 use {
     symbio_plugin_api::plugin_debug, symbio_plugin_api::plugin_error,
     symbio_plugin_api::plugin_info,
@@ -160,9 +161,6 @@ pub struct Transcript {
     /// （位置序号对同一节点的每一帧都是同一个值，用它就失去这个信息）。
     frame_no: u64,
     nodes: IndexMap<String, cm::ChatNode>,
-    /// 变更投递表——**必须是 agent provider 的那一份**（不是全局 `hub_of`）：
-    /// `vdfs.watch` 登记的是那张表，投到别处等于没人收到。
-    changes: Arc<VdfsChangeSubscriptions>,
     /// 待投递的**纯增量窗口**（见 [`Self::deliver`]）。
     pending: Option<PendingDelta>,
     /// 日志合并器（**只影响日志**，不参与序号与投递）。
@@ -173,18 +171,13 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    /// 构造一份会话转写。
-    ///
-    /// `changes` 必须是 **agent provider 自持的那一张表**（插件的
-    /// `change_subs`）：`vdfs.watch` 登记的就是它，投到全局 `hub_of(kind)` 上等于
-    /// 没人收到——那张表上没有本 provider 的订阅者。
-    pub fn new(agent_id: String, changes: Arc<VdfsChangeSubscriptions>) -> Self {
+    /// 构造一份会话转写。变更直接投给事件总线，不再需要订阅表句柄。
+    pub fn new(agent_id: String) -> Self {
         Self {
             agent_id,
             next_seq: InflightSeq::first(),
             frame_no: 0,
             nodes: IndexMap::new(),
-            changes,
             pending: None,
             delta_log: DeltaLogCoalescer::default(),
             placeholders: HashMap::new(),
@@ -525,25 +518,31 @@ impl Transcript {
         self.publish(p.frame);
     }
 
-    /// 变更投递的**唯一出口**（`changes.notify` 只在这里被调用）。
+    /// 变更投递的**唯一出口**（`EventBus::try_publish` 只在这里被调用）。
     ///
     /// 呈现（`title`/`icon` 与读数行 `stats`）在这里从节点**形状 + 已有数字**现算
     /// 图里存的、事件里的
     /// 节点都不含呈现——它是「agent 把数据交给前端那一刻」才填的交互面元素，不属于
     /// 后端业务/存储事实。窄增量帧无 `msg_type`，派生判据全不命中即原样透传（幂等无副作用）。
+    ///
+    /// 路径为**完整展示地址** `<根>/agent/<id>/message/<mid>`，订阅方按作用域前缀
+    /// （如 `<根>/agent`）过滤，服务端不维护路径订阅表。
     fn publish(&self, message: cm::ChatNode) {
         let message = super::stats_reading::present_message(message);
-        self.changes.notify(&VdfsChange::with_data(
-            message_path(&self.agent_id, &message.id),
-            &message,
-        ));
+        let display_path = join_addr(
+            &join_addr(&root_addr(), "agent"),
+            &message_path(&self.agent_id, &message.id),
+        );
+        let change = VdfsChange::with_data(&display_path, &message);
+        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+        EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
     }
 
-    /// 发布一次**智能体运行态**变更：`<aid>` 上 `data = VdfsNode`（全量节点视图）。
+    /// 发布一次**智能体运行态**变更：`<根>/agent/<aid>` 上 `data = VdfsNode`（全量节点视图）。
     ///
-    /// 与消息走**同一张订阅表**：智能体节点就是 `<aid>`（它既是清单里的文件又是
-    /// 容器目录，变更落点是它自身）。这与  的结论一致——实时面与历史面
-    /// 是同一条 `vdfs.watch`。
+    /// 与消息走**同一条事件总线频道**：智能体节点就是 `<根>/agent/<aid>`（它既是清单里的
+    /// 文件又是容器目录，变更落点是它自身）。这与旧机制的结论一致——实时面与历史面
+    /// 是同一条频道。
     ///
     /// ## `data` 为什么带**全量节点视图**
     ///
@@ -580,11 +579,13 @@ impl Transcript {
         }
         // 视图在手 ⇒ `data = VdfsNode`（消费端零回读）；视图缺席（会话已删）⇒
         // 无载荷变更，消费端回读 `stat` 得 `NotFound` 即自然收敛。
+        let display_path = join_addr(&join_addr(&root_addr(), "agent"), &self.agent_id);
         let change = match node {
-            Some(n) => VdfsChange::with_data(&self.agent_id, &n),
-            None => VdfsChange::bare(&self.agent_id),
+            Some(n) => VdfsChange::with_data(&display_path, &n),
+            None => VdfsChange::bare(&display_path),
         };
-        self.changes.notify(&change);
+        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+        EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
     }
 }
 

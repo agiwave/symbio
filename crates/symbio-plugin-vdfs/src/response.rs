@@ -16,7 +16,7 @@
 //!
 //! 原子动作的响应形状（stat → `VdfsNode`、list → `Vec<VdfsItem>`、read →
 //! `VdfsContent`、write → `vdfs_write::Response`、action → 动作自己的回包（`action::Outcome`）、
-//! delete / mkdir / watch / unwatch → 空载荷）由各实现方经
+//! delete / mkdir → 空载荷）由各实现方经
 //! `symbio_plugin_api::respond` 装配，本文件不再复制。
 
 use serde::{Deserialize, Serialize};

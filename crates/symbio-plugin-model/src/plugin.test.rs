@@ -9,7 +9,6 @@ use crate::round::ModelUsage;
 use crate::PLUGIN_ID_MODEL;
 use symbio_plugin_api::{
     action_call, payload_as, IntoPayload, PluginInvokeRequest, PluginInvokeResponse, PluginPayload,
-    VdfsChange, VdfsChangeSink,
 };
 
 fn caller_ctx(caller: Option<symbio_plugin_api::VdfsCaller>) -> Arc<dyn PluginInvokeRequest> {
@@ -837,9 +836,13 @@ async fn set_default_persists_before_publishing_and_rejects_disabled() {
     );
 }
 
-/// 默认标记属于节点状态，切换默认必须同时广播新旧两个节点。
+/// 默认标记属于节点状态：切换默认后镜像节点属性必须反映新默认。
+///
+/// 变更广播是直投总线（`vdfs_notify_change`），provider 不持订阅表；
+/// 投递行为由 `symbio-plugin-event_bus` 的 `bus.test.rs` 钉住，
+/// 本用例只钉状态语义（默认切换后镜像属性正确）。
 #[tokio::test]
-async fn set_default_announces_both_changed_default_markers() {
+async fn set_default_updates_mirrored_nodes() {
     let tmp = tempfile::tempdir().unwrap();
     let plugin = ModelPlugin::new(
         ModelProvidersConfig::default(),
@@ -856,19 +859,7 @@ async fn set_default_announces_both_changed_default_markers() {
     }
     load_storage(&plugin).await;
 
-    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let ctx = manager_ctx();
-    for id in ["a-default", "b-default"] {
-        let sink: VdfsChangeSink = {
-            let seen = seen.clone();
-            Arc::new(move |change: VdfsChange| seen.lock().unwrap().push(change.path))
-        };
-        ctx.set(symbio_plugin_api::VDFS_SINK, sink);
-        vdfs(&plugin, &ctx, id, vdfs_watch::ACTION_KEY)
-            .await
-            .unwrap();
-    }
-
     vdfs(
         &plugin,
         &ctx,
@@ -878,29 +869,11 @@ async fn set_default_announces_both_changed_default_markers() {
     .await
     .unwrap();
 
-    for _ in 0..50 {
-        let ready = {
-            let seen = seen.lock().unwrap();
-            seen.contains(&"a-default".to_string()) && seen.contains(&"b-default".to_string())
-        };
-        if ready {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    let paths = seen.lock().unwrap().clone();
-    assert!(paths.contains(&"a-default".to_string()));
-    assert!(paths.contains(&"b-default".to_string()));
     for node in plugin.mirrored_nodes().await {
         assert_eq!(
             node.attributes["is_default"],
             json!(node.name == "b-default")
         );
-    }
-    for id in ["a-default", "b-default"] {
-        vdfs(&plugin, &ctx, id, vdfs_unwatch::ACTION_KEY)
-            .await
-            .unwrap();
     }
 }
 

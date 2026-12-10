@@ -216,8 +216,7 @@ fn change_constructors_are_mount_free() {
     let c = VdfsChange::bare("sub/x.md");
     assert_eq!(c.path, "sub/x.md");
     assert!(c.data.is_none(), "bare = 无载荷");
-    // 补挂载前缀由使用方做，事件本身不知道自己挂在哪
-    assert_eq!(c.map_paths(|p| format!("agent/{p}")).path, "agent/sub/x.md");
+    // 完整地址由发布方在发布时给出，事件本身不知道自己挂在哪
     // with_data：载荷是生产者按自己的词汇序列化的业务数据
     let d = VdfsChange::with_data(
         "sub/x.md",
@@ -257,22 +256,6 @@ fn change_envelope_has_no_operation_enum_and_data_is_opt_in() {
         serde_json::to_value(VdfsChange::with_data("a", serde_json::json!({"id": "m1"}))).unwrap();
     assert_eq!(keys(&with), ["data", "path"]);
     assert_eq!(with["data"]["id"], "m1");
-}
-
-/// `map_paths` 是路径翻译的**唯一入口**——使用方补前缀不必逐字段重建。
-#[test]
-fn map_paths_is_the_single_translation_point() {
-    let c = VdfsChange::bare("abc/message/m1").map_paths(|p| format!("agent/{p}"));
-    assert_eq!(c.path, "agent/abc/message/m1");
-    assert!(c.data.is_none());
-    // `data` 是**载荷**不是路径，翻译必须原样带过——逐字段重建会把它丢掉
-    let d = VdfsChange::with_data(
-        "abc/message/m1",
-        serde_json::json!({ "id": "m1", "delta": "片段" }),
-    )
-    .map_paths(|p| format!("agent/{p}"));
-    assert_eq!(d.path, "agent/abc/message/m1");
-    assert_eq!(d.data.as_ref().unwrap()["delta"], "片段");
 }
 
 /// `..` 判定按**路径段**，与分隔符无关。

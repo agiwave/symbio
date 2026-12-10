@@ -24,7 +24,7 @@ impl: done
 
 1. **做成插件**：接口服务是插件树里的一个普通节点，不做成宿主内的旁路；配置复用插件目录的 `PLUGIN.yml` 与可配置收集通道，前端零改动。
 2. **同构转发**：入站请求翻译成 `PluginMessageWire` 后经 `parent.route` 进入插件树，载荷与 `route_v2` 一字不差——不引入第二套调用协议。
-3. **通道与信源分离**：WebSocket 解决「通道」，AI 增量信源是 `vdfs.watch` 动作上的会话子树；连上 WS 后必须再开一条连接订阅总线 + 发 `vdfs.watch` 动作登记，两步缺一不可（详见[专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关") §5.3）。
+3. **通道与信源分离**：WebSocket 解决「通道」，AI 增量信源是订阅作用域里的会话子树；连上 WS 后必须再开一条连接按会话地址订阅总线（订阅即投递，作用域随连接声明）（详见[专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关") §5.3）。
 4. **受控暴露**：默认关闭、回环绑定、令牌只走 `Authorization` 头或 WS 子协议（不走查询串）、只读模式与连接上限——安全取舍详见[专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关") §6。
 
 > 上述四条是**机制约束**，不随实现插件的增删或改名改变。任何入站插件都要满足它们；

@@ -14,9 +14,8 @@ use symbio_platform::sdk::event_bus::EventBus;
 use symbio_plugin_api::routes::{ROUTE_AGENT_WORKER_READY, ROUTE_EVENT_BUS_SUBSCRIBE};
 use symbio_plugin_api::vocab::PORT_AGENT_SUBAGENT;
 use symbio_plugin_api::{
-    action_call, port_result, PortBindings, PortErrorClass, PortExecContext, PortExecutor,
-    PortInput, PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PLUGIN_PATH_KEY, PORT_BINDINGS,
-    VDFS_CALLER,
+    port_result, PortBindings, PortErrorClass, PortExecContext, PortExecutor, PortInput,
+    PortOutcome, VdfsCaller, EVENT_BUS_KIND_SYSTEM, PLUGIN_PATH_KEY, PORT_BINDINGS, VDFS_CALLER,
 };
 use tokio::io::{stdin, stdout, AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -33,7 +32,6 @@ use super::{
     DurableInbox, ReconciliationOutcome, RecoveryReport, RecoverySnapshot, RequestId, WorkerError,
     WorkerId, WorkerRecovery, WorkerStartup,
 };
-use symbio_plugin_api::vdfs_watch;
 type SubagentReplies = Arc<StdMutex<HashMap<RequestId, oneshot::Sender<Result<(), String>>>>>;
 
 #[derive(Debug, Clone)]
@@ -403,7 +401,7 @@ where
             }
         }
     });
-    let event_rx = worker_events(&root, &agent_addr, &homedir).await?;
+    let event_rx = worker_events(&root, &homedir).await?;
     let broker = if std::env::var_os("SYMBIO_BROKER_TOKEN").is_some() {
         let token = std::env::var("SYMBIO_BROKER_TOKEN").map_err(|e| e.to_string())?;
         if token.len() < 32 || token.chars().any(char::is_whitespace) {
@@ -563,20 +561,8 @@ where
 
 async fn worker_events(
     root: &Arc<dyn Plugin>,
-    agent_addr: &str,
     homedir: &Path,
 ) -> Result<mpsc::Receiver<PluginFrame>, String> {
-    // 订阅地址就是本会话的地址（agent.json `agent_adr` 格，启动时读出）——
-    // 无需任何换算，agent_adr 即存取地址。
-    let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
-    symbio_providers::attach_agent_identity(ctx.as_ref(), agent_addr);
-    ctx.set(VDFS_CALLER, VdfsCaller::Manager);
-    // 订阅会话子树：动作是 key-only 标记，地址本身就是 route。
-    action_call(root, agent_addr, vdfs_watch::ACTION_KEY, &ctx)
-        .await
-        .map_err(|error| format!("订阅会话变更失败: {error}"))?;
-
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
     crate::runtime::attach_vdfs_protected_roots(ctx.as_ref(), homedir);
     ctx.set(VDFS_CALLER, VdfsCaller::Manager);

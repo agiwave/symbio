@@ -4598,6 +4598,7 @@ dependencies = [
  "dashmap",
  "ignore",
  "serde_json",
+ "symbio-platform",
  "symbio-plugin-api",
  "tempfile",
  "tokio",

@@ -1,199 +1,239 @@
-//! 事件总线的**投递实现**（ 随订阅声明化从 `symbio-sdk/src/event_bus` 随迁）。
+//! 事件总线的**投递实现**：帧日志 + 游标订阅。
 //!
-//! 本插件是「总线」身份的本体：订阅登记表、扇出投递、慢消费者处置与 resync 补送
-//! 都住这里——它们与内核语法、sdk 的其它机制没有共享面；住在 sdk 只会让每个插件
-//! 引用一张它不该认识的全局表。sdk 一侧只留线上契约（信封 / `kind` 词表 / 解包对）
-//! 与发布端口（`EventBusPublisher` + `submit_event_bus_sink!`），本模块在 crate 根
-//! 一行声明进来（`plugin.rs` 末尾）。
+//! 本插件是「总线」身份的本体：帧日志（追加 / 环形缓冲 / 分配 `seq`）、连接订阅
+//! （游标 + 作用域前缀）、扇出投递与重同步兜底都住这里。机制与协议的权威表述见
+//! `docs/003-design/064-事件总线帧日志与游标订阅.md`。
 //!
-//! 判据：把一次「函数调用」（`event_bus_register_subscriber` 的特权后门）
-//! 改成一次「声明」（发布端口）+ 一条协议路径（`event_bus/subscribe` 路由）——
-//! 前端、CLI、网关、子智能体转播桥走**同一条**订阅路径，服务分支随迁移净减。
+//! sdk 一侧只留线上契约（信封 / `kind` 词表 / 解包对）与发布端口
+//! （`EventBusPublisher`），本模块在 crate 根经 `submit_object_creator!` 声明进
+//! sdk 端口——发布方只认端口，不认表。
 
 use dashmap::DashMap;
 use serde_json::{json, Value};
-use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex};
 use symbio_plugin_api::event_bus_build_envelope;
 use symbio_plugin_api::PluginFrame;
 use symbio_plugin_api::{EventBusPublisher, EVENT_BUS_RESYNC_MARKER_TYPE};
 use tokio::sync::mpsc;
-use {symbio_plugin_api::plugin_info, symbio_plugin_api::plugin_warn};
 
-/// resync 标记重试次数 × 间隔（20 × 100ms = 2s）——与已退役的转写流（`agent/stream`
-///，2026-09-23  一起删）同量级。
-const RESYNC_RETRY: usize = 20;
-const RESYNC_RETRY_INTERVAL: Duration = Duration::from_millis(100);
-
-/// 同一订阅者的「消费过慢」告警限流窗口。
+/// 帧日志的环形缓冲容量：超出后最旧帧被丢弃（游标过期 ⇒ 重同步兜底）。
 ///
-/// 慢消费者会**持续**满通道，每次投递都告警会把日志刷爆；而这条告警的价值在于
-/// 「有这件事」，不在于「发生了多少次」。5s 一次足以定位。
-const SLOW_WARN_THROTTLE: Duration = Duration::from_secs(5);
+/// 容量取「一条会话一轮完整回复」的量级：流式正文逐帧增量 + 运行态变更，
+/// 2048 帧足以覆盖一轮高频回复而不触发重读。
+const LOG_CAPACITY: usize = 2048;
 
-/// 事件 Bus 订阅者容器（本插件私有——订阅表归插件本体）。
-///
-/// Key 是 `connection_id`（每个前端连接一个），Value 是它的发送端。
-pub(crate) static SUBSCRIBERS: LazyLock<DashMap<String, mpsc::Sender<PluginFrame>>> =
-    LazyLock::new(DashMap::new);
-
-/// 「消费过慢」告警的上次告警时刻（限流用；订阅注销时一并清理）。
-static SLOW_WARNED_AT: LazyLock<DashMap<String, Instant>> = LazyLock::new(DashMap::new);
-
-/// 正在补送 resync 标记的订阅者集合（防止慢消费者反复触发补送任务）。
-static RESYNC_INFLIGHT: LazyLock<DashMap<String, ()>> = LazyLock::new(DashMap::new);
-
-/// 注册一个订阅者发送端（`subscribe` 路由建立连接时调用）。
-pub(crate) fn register_subscriber(connection_id: String, tx: mpsc::Sender<PluginFrame>) {
-    SUBSCRIBERS.insert(connection_id, tx);
+/// 一条已入日志的帧（带单调 `seq`）。
+#[derive(Clone)]
+struct LogFrame {
+    seq: u64,
+    frame: PluginFrame,
 }
 
-/// 反注册订阅者（连接清理时调用；`Drop` 配对由调用方的清理任务持有）。
+/// 帧日志：单调 `seq` + 环形缓冲。
+///
+/// 发布端追加帧并分配 `seq`；订阅端按游标取帧。缓冲溢出即「最旧帧被丢弃」，
+/// 落后太多的游标因此过期——这不是错误，是重同步兜底的触发条件。
+struct FrameLog {
+    /// 环形缓冲（按 `seq` 升序）
+    frames: Vec<LogFrame>,
+    /// 下一个待分配的 `seq`（从 1 起）
+    next_seq: u64,
+}
+
+impl FrameLog {
+    fn new() -> Self {
+        Self {
+            frames: Vec::new(),
+            next_seq: 1,
+        }
+    }
+
+    /// 追加一帧，返回它的 `seq`。缓冲满时丢弃最旧帧。
+    fn append(&mut self, frame: PluginFrame) -> u64 {
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.frames.push(LogFrame { seq, frame });
+        if self.frames.len() > LOG_CAPACITY {
+            let overflow = self.frames.len() - LOG_CAPACITY;
+            self.frames.drain(0..overflow);
+        }
+        seq
+    }
+
+    /// 缓冲里最旧帧的 `seq`（空缓冲返回 0 表示「无帧」）。
+    fn oldest_seq(&self) -> u64 {
+        self.frames.first().map(|f| f.seq).unwrap_or(0)
+    }
+
+    /// 取游标之后的全部帧（`cursor` 为 0 表示从头取）。
+    fn frames_after(&self, cursor: u64) -> Vec<LogFrame> {
+        self.frames
+            .iter()
+            .filter(|f| f.seq > cursor)
+            .cloned()
+            .collect()
+    }
+}
+
+/// 一条订阅连接：游标 + 作用域前缀 + 发送端。
+struct Subscriber {
+    tx: mpsc::Sender<PluginFrame>,
+    /// 已投递到的 `seq`（新连接 = 注册时的日志末尾）
+    cursor: u64,
+    /// 作用域前缀列表（空 = 不限定，收全部业务帧）
+    scopes: Vec<String>,
+}
+
+impl Subscriber {
+    /// 帧路径是否落在任一作用域内（前缀匹配；空前缀 = 命中）。
+    fn matches(&self, path: &str) -> bool {
+        if self.scopes.is_empty() {
+            return true;
+        }
+        self.scopes.iter().any(|scope| {
+            let scope = scope.trim_end_matches('/');
+            scope.is_empty() || path == scope || path.starts_with(&format!("{scope}/"))
+        })
+    }
+}
+
+/// 进程级状态：帧日志 + 订阅表。
+struct BusState {
+    log: Mutex<FrameLog>,
+    subscribers: DashMap<String, Arc<Mutex<Subscriber>>>,
+}
+
+static STATE: LazyLock<Arc<BusState>> = LazyLock::new(|| {
+    Arc::new(BusState {
+        log: Mutex::new(FrameLog::new()),
+        subscribers: DashMap::new(),
+    })
+});
+
+// panic-allow crates/symbio-plugin-event_bus/src/bus.rs::register_subscriber: 进程级帧日志的不变量：锁只在本文件短临界区内持有，中毒即状态已损坏，继续运行只会错投帧。
+/// 注册一条订阅连接（`subscribe` 路由建立连接时调用）。
+///
+/// `scopes` 是作用域前缀列表；空列表 = 不限定（收全部业务帧）。
+/// 游标起于注册时的日志末尾：新连接只收此后的帧。
+pub(crate) fn register_subscriber(
+    connection_id: String,
+    tx: mpsc::Sender<PluginFrame>,
+    scopes: Vec<String>,
+) {
+    // 新连接从日志末尾起读：历史帧是「过去的通知」，按它做出现在的判断会
+    // 把已经结束的旧状态当成当前结果（子智能体桥的结束判据就踩过这个坑）。
+    // 先放开日志锁再写订阅表——发布路径持订阅表读锁期间会取日志锁，
+    // 两处倒置会死锁。
+    let cursor = STATE.log.lock().unwrap().next_seq.saturating_sub(1);
+    STATE.subscribers.insert(
+        connection_id,
+        Arc::new(Mutex::new(Subscriber { tx, cursor, scopes })),
+    );
+}
+
+/// 反注册订阅者（连接清理时调用）。
 pub(crate) fn unregister_subscriber(connection_id: &str) {
-    SUBSCRIBERS.remove(connection_id);
-    SLOW_WARNED_AT.remove(connection_id);
-    RESYNC_INFLIGHT.remove(connection_id);
+    STATE.subscribers.remove(connection_id);
 }
 
-/// 发布端口的实现——[`EventBusPublisher`] 的唯一实现者，`plugin.rs` 在 crate 根
-/// 经 `submit_object_creator!` 按 [`symbio_plugin_api::EVENT_BUS_SINK`] 声明进 sdk 端口。
+/// 当前订阅数（`ping` 路由用）。
+pub(crate) fn subscriber_count() -> usize {
+    STATE.subscribers.len()
+}
+
+/// 发布端口的实现——[`EventBusPublisher`] 的唯一实现者。
 ///
-/// 无状态（登记表是进程级静态），构造廉价，满足 creator 的隐含契约。
+/// 无状态（进程级静态），构造廉价，满足 creator 的隐含契约。
 pub struct BusPublisher;
 
 impl EventBusPublisher for BusPublisher {
-    /// 投递一帧给全部已订阅连接（信封形状由 sdk 的 [`event_bus_build_envelope`] 定义）。
-    ///
-    /// ## 慢消费者的处置：丢帧，但**绝不摘除订阅**
-    ///
-    /// 通道满（`TrySendError::Full`）与对端已断开（`TrySendError::Closed`）是**两件
-    /// 不同的事**，处置也必须不同：
-    ///
-    /// | 情形 | 处置 | 依据 |
-    /// |---|---|---|
-    /// | `Closed` | 摘除订阅 | 消费者走了，留着只泄漏 |
-    /// | `Full` | **保留订阅** + 限流告警 + 补送 resync 标记 | 丢一帧可由「下一次变更 / 快照重读」自愈；摘除是**永久失联** |
-    ///
-    /// 这条区分是必须的，因为本频道的载荷（VDFS 变更）是**幂等全量节点视图**：
-    /// 丢一帧的代价只是「少一次状态更新」，而摘除订阅的代价是「此后一条都收不到，
-    /// 且前端拿不到任何信号」——HTTP/WS 连接仍然活着，不会触发 `disconnected`，
-    /// 前端因此**永远不知道自己在收空气**。两者严重性不对称，故不能一并处理。
-    ///
-    /// （历史上这里把 `Full` 与 `Closed` 合并成一句 `is_err()` 并静默摘除，
-    /// 且不写日志。已退役的转写流当初正是作为这条缺陷的机制级纠正而写的；
-    /// 本次把同一条纠正补到本频道。）
+    /// 投递一帧：入帧日志（分配 `seq`），再按游标扇出给全部订阅连接。
     fn publish(&self, kind: &str, principal: Option<&str>, data: Value) {
-        // 载荷按**所有权**搬进信封（零拷贝），整个信封只分配两个小 Map：
-        // 出帧路径上因此**没有任何整树遍历**，见 `event_bus_build_envelope`。
         let frame = PluginFrame::data(event_bus_build_envelope(kind, principal, data));
-
         self.publish_frame(frame);
     }
 
     fn publish_frame(&self, frame: PluginFrame) {
-        let Some(kind) = frame
+        let kind = match frame
             .value()
             .and_then(|value| value.get("data"))
             .and_then(|bus| bus.get("kind"))
             .and_then(Value::as_str)
-        else {
-            return;
+        {
+            Some(k) => k.to_string(),
+            None => return,
         };
-        let kind = kind.to_string();
         publish_frame(frame, &kind);
     }
 }
 
-/// 投递一条已经成形的总线帧（跨进程事件回灌用；信封形状仍只有 `build_envelope` 一个 owner）。
+/// 帧的 VDFS 路径（`system` 等频道无 path）。
+fn frame_path(frame: &PluginFrame) -> Option<String> {
+    frame
+        .value()
+        .and_then(|v| v.get("data"))
+        .and_then(|bus| bus.get("data"))
+        .and_then(|d| d.get("path"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+// panic-allow crates/symbio-plugin-event_bus/src/bus.rs::publish_frame: 同一进程序列的不变量：日志与订阅锁只在本文件短临界区内取用且无固定倒置，中毒即帧序已损坏，继续运行只会静默错投。
+/// 投递一条已经成形的总线帧（跨进程事件回灌用）。
+///
+/// 先入帧日志（分配 `seq`），再对每条连接从其游标起取帧、按作用域过滤后投递。
 pub(crate) fn publish_frame(frame: PluginFrame, kind: &str) {
-    // 先收集再处理（DashMap 迭代期不删除）。
+    // 1. 入帧日志，拿到 seq
+    let seq = STATE.log.lock().unwrap().append(frame.clone());
+
+    // 2. 对每条连接扇出（先收集再处理，DashMap 迭代期不删除）
     let mut gone: Vec<String> = Vec::new();
-    let mut full: Vec<(String, mpsc::Sender<PluginFrame>)> = Vec::new();
-    for entry in SUBSCRIBERS.iter() {
-        let (id, tx) = (entry.key(), entry.value());
-        if tx.is_closed() {
+    for entry in STATE.subscribers.iter() {
+        let (id, sub_arc) = (entry.key(), entry.value());
+        let mut sub = sub_arc.lock().unwrap();
+        if sub.tx.is_closed() {
             gone.push(id.clone());
-        } else if let Err(mpsc::error::TrySendError::Full(_)) = tx.try_send(frame.clone()) {
-            full.push((id.clone(), tx.clone()));
+            continue;
+        }
+
+        // 游标过期检查：缓冲里已无该游标之后的帧 ⇒ 重同步兜底
+        let oldest = STATE.log.lock().unwrap().oldest_seq();
+        if sub.cursor > 0 && oldest > 0 && sub.cursor < oldest.saturating_sub(1) {
+            let marker = resync_marker(kind);
+            let _ = sub.tx.try_send(marker);
+            sub.cursor = seq;
+            continue;
+        }
+
+        // 从游标起取帧，按作用域过滤后投递（只投 seq <= 当前 seq）
+        let frames = STATE.log.lock().unwrap().frames_after(sub.cursor);
+        for f in frames {
+            if f.seq > seq {
+                break;
+            }
+            // 每条帧按自己的路径过滤：补帧时不能拿当前帧的路径套历史帧。
+            // system 频道（无 path）恒投递。
+            let deliver = frame_path(&f.frame)
+                .map(|path| sub.matches(&path))
+                .unwrap_or(true);
+            if deliver && sub.tx.try_send(f.frame).is_err() {
+                break;
+            }
+            sub.cursor = f.seq;
         }
     }
     for id in gone {
         unregister_subscriber(&id);
     }
-    for (id, tx) in full {
-        warn_slow_once(&id);
-        schedule_resync(kind, id, tx);
-    }
 }
 
-/// 构造 resync 标记帧（`kind` 与触发它的频道一致）。
-///
-/// 一律走 [`event_bus_build_envelope`]：它声明自己是信封形状的唯一构建入口，
-/// 而这里曾是第二份手搓的 `json!`——判别入口一旦与构建分家，改名就只在运行期
-/// 表现为「消费端收不到指令」，没有编译错误。
+/// 构造重同步指令帧（`kind` 与触发它的频道一致）。
 fn resync_marker(kind: &str) -> PluginFrame {
     PluginFrame::data(event_bus_build_envelope(
         kind,
         None,
         json!({ "type": EVENT_BUS_RESYNC_MARKER_TYPE }),
     ))
-}
-
-/// 「消费过慢」告警（按订阅者限流）。
-fn warn_slow_once(id: &str) {
-    let now = Instant::now();
-    let should_warn = match SLOW_WARNED_AT.get(id) {
-        Some(last) => now.duration_since(*last) >= SLOW_WARN_THROTTLE,
-        None => true,
-    };
-    if should_warn {
-        SLOW_WARNED_AT.insert(id.to_string(), now);
-        plugin_warn!(
-            "event_bus",
-            "[Bus] 订阅者 {id} 消费过慢（通道满）：本帧已丢弃，但**订阅保留**并补送 resync 标记——消费端重读作用域后自愈"
-        );
-    }
-}
-
-/// 补送 resync 标记（fire-and-forget，同一订阅者同时只跑一个补送任务）。
-///
-/// **无论补送成功与否都不摘除订阅**——这是与已退役的转写流的有意差异：
-/// 它有**流内帧序号**（`NodeEvent.seq`），摘除后消费端能靠跳号自愈；本频道没有
-/// 序号（顺序是节点属性），摘除即永久失联。
-/// 因此这里宁可让一个卡死的订阅者留在表里（每次变更限流告警一次，可观测），
-/// 也不做那个不可逆的动作。
-fn schedule_resync(kind: &str, id: String, tx: mpsc::Sender<PluginFrame>) {
-    if RESYNC_INFLIGHT.contains_key(&id) {
-        return;
-    }
-    // 同步上下文（如单测）没有运行时：不 spawn，靠「下一次变更 / 快照重读」自愈。
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
-    RESYNC_INFLIGHT.insert(id.clone(), ());
-    let kind = kind.to_string();
-    handle.spawn(async move {
-        let marker = resync_marker(&kind);
-        // 跨进程中继也是订阅者；只补发目标通道会让其它 worker 永远等不到重读信号。
-        publish_frame(marker.clone(), &kind);
-        for attempt in 0..RESYNC_RETRY {
-            match tx.try_send(marker.clone()) {
-                Ok(()) => {
-                    plugin_info!(
-                        "event_bus",
-                        "[Bus] 订阅者 {id} resync 标记已送达（第 {} 次尝试）：消费端将重读作用域",
-                        attempt + 1
-                    );
-                    break;
-                }
-                Err(mpsc::error::TrySendError::Full(_)) if attempt + 1 < RESYNC_RETRY => {
-                    tokio::time::sleep(RESYNC_RETRY_INTERVAL).await;
-                }
-                Err(_) => break,
-            }
-        }
-        RESYNC_INFLIGHT.remove(&id);
-    });
 }
 
 #[cfg(test)]

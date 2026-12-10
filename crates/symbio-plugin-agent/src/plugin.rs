@@ -14,7 +14,7 @@
 //! ## 子模块分工（拆文件不拆行为）
 //!
 //! - [`nodes`]           VDFS 节点构造 / 路径模型 / 消息投影（纯函数，不持有 `self`）
-//! - [`vdfs_provider`]   `handle_actions` 的路由、订阅表与跨域共用读值
+//! - [`vdfs_provider`]   `handle_actions` 的路由与跨域共用读值
 //! - [`vdfs_catalog`]    目录域：根清单 / 会话条目 / 记忆 / 子智能体 / 工作目录
 //! - [`vdfs_messages`]   转写域：`<id>/message[/mid]` 的读、改、截断、清空
 //! - [`vdfs_inbox`]      收件箱域：`<id>/inbox[/iid]`（运行中会话的在途事件）
@@ -41,12 +41,11 @@ use symbio_platform::kernel::plugin::{
 use symbio_platform::kernel::present::{
     DetailDefinition, DetailField, DetailOption, DetailSection,
 };
-use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsChange, VdfsItem};
+use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use symbio_plugin_api::action_call;
-use symbio_plugin_api::{plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
+use symbio_plugin_api::{join_addr, plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};
 
 /// Agent 插件
@@ -70,15 +69,6 @@ pub struct AgentPlugin {
     pub(crate) workdir_watches: super::workdir::WorkdirWatchManager,
     /// 群聊参与：每个 Agent 会话是可邀请成员，房间有新消息时为成员开轮。
     pub(crate) group: super::group::GroupRuntime,
-    /// VDFS 实时：变更订阅表（引用计数 + 恰好一次投递）。
-    ///
-    /// 变更源是**本插件**：会话的任何写入 / 删除都经这张表同步投给
-    /// 当前订阅者，`watch` 动作只往表里登记——变更因此无需
-    /// 轮询即可到达 VDFS 事件总线，且**重叠订阅不会重复投递**（见该类型的文档）。
-    ///
-    /// 用 `Arc` 而非内联值：工作目录监听器（后台任务）也要投递进同一批订阅者，
-    /// 需要共享所有权。
-    pub(crate) change_subs: Arc<VdfsChangeSubscriptions>,
     /// 本部署根的驱动实例（按根构造一次；父插件即根）。
     ///
     /// 懒建：构造时父句柄可能还是弱引用，等第一次开轮再 upgrade；之后整份插件
@@ -98,21 +88,16 @@ use super::store::AgentStore;
 impl AgentPlugin {
     /// 主构造函数（Factory 机制使用）
     pub fn new(parent: Option<Weak<dyn Plugin>>, config: AgentConfig, dir: PluginDir) -> Self {
-        // 变更订阅表：provider 自持一份，工作目录监听器共享同一份（见下方注入）
-        let change_subs = Arc::new(VdfsChangeSubscriptions::default());
-        // 目录树场景同时服务 VDFS：文件变化经**同一张订阅表**转发给 `<根>`
-        // 订阅方，VDFS 侧不必另开一套监听（实时链路在机制层合流）。
+        // 目录树场景同时服务 VDFS：文件变化经**事件总线**转发给 `<根>` 订阅方，
+        // VDFS 侧不必另开一套监听（实时链路在机制层合流）。
         let workdir_watches = super::workdir::WorkdirWatchManager::default();
-        workdir_watches.set_vdfs_subs(change_subs.clone());
         let config_file = PluginConfigFile::new(dir, "智能体", config_definition());
         // 存储根 = 本插件目录（`storage_dir` 的唯一来源，见 [`Self::storage_dir`]）
         let store_dir = config_file.dir().dir().to_path_buf();
         // 事实源开面按这个目录解析进程内唯一的 `AgentStore`（装配层 open 用）。
         super::store::remember_storage_dir(&store_dir);
         let store: Arc<tokio::sync::OnceCell<Arc<AgentStore>>> = Arc::new(OnceCell::new());
-        let active_mgr = Arc::new(super::active::ActiveAgentManager::new(
-            change_subs.as_ref().clone(),
-        ));
+        let active_mgr = Arc::new(super::active::ActiveAgentManager::new());
         let config = Arc::new(RwLock::new(config));
         let convergence = Convergence::new(store, store_dir, config.clone(), active_mgr.clone());
         Self {
@@ -123,7 +108,6 @@ impl AgentPlugin {
             active_mgr,
             workdir_watches,
             group: super::group::GroupRuntime::default(),
-            change_subs,
             drive: OnceLock::new(),
             self_ref: OnceLock::new(),
         }
@@ -198,12 +182,12 @@ impl AgentPlugin {
 
     /// 广播一次会话变更（VDFS 实时链路的数据源）。
     ///
-    /// 无订阅者时直接返回；`path` 是 provider 子树内的相对路径（= 会话 id）。
+    /// 无订阅者时直接返回；`id` 是会话 id，路径拼成完整展示地址 `<根>/agent/<id>`。
     ///
     /// ## 它承载智能体叶子的**粗粒度**变更
     ///
-    /// 智能体叶子 `<id>` 上的变更分两半，出口不同但**通道相同**（都是本表、都是
-    /// `vdfs.watch`），差别只在粒度：
+    /// 智能体叶子 `<id>` 上的变更分两半，出口不同但**通道相同**（都是事件总线），
+    /// 差别只在粒度：
     ///
     /// | 一半 | 出口 | 粒度 |
     /// |---|---|---|
@@ -223,7 +207,11 @@ impl AgentPlugin {
     /// 「无载荷」本身（CLI 侧原有一段"无载荷就回读 `stat` 分辨"的代码，实测
     /// 那笔请求永远改变不了结论，已删——见 `apps/cli/src/client.rs` 的说明）。
     pub(crate) fn notify_change(&self, id: &str) {
-        self.change_subs.notify(&VdfsChange::bare(id));
+        let display_path = join_addr(&join_addr(&root_addr(), "agent"), id);
+        symbio_platform::sdk::vdfs::changes::vdfs_notify_change(
+            symbio_plugin_api::EVENT_BUS_KIND_VDFS,
+            &display_path,
+        );
     }
 
     // ==================== 转写发布（消息变更的唯一出口）====================
@@ -401,7 +389,6 @@ impl AgentPlugin {
         let abort_signal = Arc::clone(&state.abort_signal);
         let supplements = super::transcript::supplements::SupplementDrain::new(
             Arc::clone(&self.config),
-            Arc::clone(&self.change_subs),
             state,
             Arc::clone(&store),
         );

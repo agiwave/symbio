@@ -180,11 +180,11 @@ impl Default for McpPlugin {
 // 本模块只剩 **mcp 特有的三件事**：详情定义随节点下发、transport 必填项校验、
 // 写后把 server 回灌进内存 config 与 manager 缓存。
 
-use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
+use symbio_plugin_api::plugin_error_as_vdfs;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_export, vdfs_import, vdfs_test, ActionRequest, AdrNewType,
-    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
-    VDFS_EXT_FORM, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_UNKNOWN,
+    VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VDFS_EXT_FORM,
+    VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_UNKNOWN,
 };
 
 use symbio_plugin_api::vdfs_delete;
@@ -192,8 +192,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "MCP";
@@ -583,18 +581,6 @@ impl McpPlugin {
                     message: format!("已打包「{}」", pack.filename),
                     data: Some(data),
                 })
-            }
-            // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
-            Some(vdfs_watch::ACTION_KEY) => {
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}));
-                vdfs_watch_changes(PLUGIN_ID_MCP, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_MCP, path).await?;
-                respond_empty()
             }
             // 叶子资源不提供 mkdir；其余（未知动作）按未找到拒绝
             Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),

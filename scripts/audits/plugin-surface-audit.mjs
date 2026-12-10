@@ -259,7 +259,10 @@ export const WHITELIST_BASELINE = 0
 //   容器在出口统一回信封、属主直答裸清单，消费方要的是「有哪些条目」，不该为
 //   这件事各写一份形状判别。消费方：agent / chat / local(×2) / skill / tool /
 //   heartbeat / vdfs(×2)，不提能力名。
-export const SDK_BASELINE = 112
+// 112 → 109（帧日志 + 游标订阅收口）：撤掉零生产消费方的门面转出 `EventBus`
+// （生产方走平台发布端口），同批退掉旧 watch 门面 `vdfs_watch_changes` /
+// `vdfs_unwatch_changes`（旧路径订阅表整体删除）。账本只许降，基线随实测收平。
+export const SDK_BASELINE = 109
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，

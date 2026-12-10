@@ -15,7 +15,7 @@
 //! ```text
 //! vdfs.list（空地址）          → 根地址
 //! vdfs.write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
-//! 订阅总线 + vdfs.watch        → 开实时面（两步缺一不可，且**先于投递**以免丢首帧）
+//! 订阅总线（作用域 = 会话父目录）  → 开实时面（订阅即投递，且**先于投递**以免丢首帧）
 //! message.post <会话>          → 用户消息入队
 //! 收帧 …… 智能体节点离开 working  → 本轮结束的唯一判据
 //! ```
@@ -60,8 +60,6 @@ const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 /// telegram 通道的会话工作目录。接入的是无人值守通道，进程的工作目录就是它的
@@ -133,22 +131,9 @@ pub(super) async fn run_turn(
     // 撤销（登记表归插件本体，后门不再存在；路由同进程照样建 `PluginChannel`）。
     // 收件端 `bus_rx` 随本函数返回而 drop，投递端 `tx.closed()` 感知后由插件的
     // 清理任务反注册——错误路径同样覆盖，无需手写配对调用。
-    let opened = match subscribe_bus_frames(&router, ctx).await {
-        Err(e) => Err(e),
-        Ok(rx) => route_json(
-            &router,
-            ctx,
-            &agent_addr,
-            &agent_addr,
-            vdfs_watch::ACTION_KEY,
-        )
-        .await
-        .map(|_| rx),
-    };
-    let mut bus_rx = match opened {
-        Ok(rx) => rx,
-        // 订阅失败与开闸失败同一条出口；订阅摘除随收件端 drop 走插件清理
+    let mut bus_rx = match subscribe_bus_frames(&router, ctx).await {
         Err(e) => return RoundOutcome::Broken(e),
+        Ok(rx) => rx,
     };
 
     // ── ④ 入队 ──
@@ -166,7 +151,6 @@ pub(super) async fn run_turn(
     )
     .await;
     if let Err(e) = queued {
-        unwatch(&router, ctx, &agent_addr, &agent_addr).await;
         return RoundOutcome::Broken(e);
     }
 
@@ -228,8 +212,7 @@ pub(super) async fn run_turn(
         }
     };
 
-    // ── ⑥ 摘除 vdfs 闸门（总线订阅随收件端 drop 由插件清理任务反注册）──
-    unwatch(&router, ctx, &agent_addr, &agent_addr).await;
+    // ── ⑥ 总线订阅随收件端 drop 由插件清理任务反注册 ──
     outcome
 }
 
@@ -382,21 +365,6 @@ async fn stat_node(
     .ok()
 }
 
-/// 登记 / 摘除一条 VDFS 订阅（与 `vdfs.watch` 的引用计数严格配对）。
-///
-/// 失败只告警不中断：登记的收益是「能收到中间帧」，最坏结果是转播看不到过程——
-/// 为此把整轮判失败不成比例（与 `agent_run` 的 `vdfs_watch` 同一处置）。
-async fn unwatch(
-    router: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    agent_addr: &str,
-    addr: &str,
-) {
-    if let Err(e) = route_json(router, ctx, addr, agent_addr, vdfs_unwatch::ACTION_KEY).await {
-        symbio_plugin_api::plugin_warn!("telegram", "unwatch 摘除失败（{}）: {}", addr, e);
-    }
-}
-
 /// 帧是否是一条**背压重同步标记**。
 ///
 /// 判别本身住在 core（`event_bus_resync_of`）：它读的是线上字面量，且与产帧方同层——
@@ -454,7 +422,7 @@ async fn route_json(
         .await
         .map_err(|e| format!("{route_path} 调用失败: {e}"))?;
     let v: Value = match resp {
-        // 无形动作（watch / unwatch）的成功回执：按「成功无产物」处理
+        // 无形动作的成功回执：按「成功无产物」处理
         PluginPayload::Empty => Value::Null,
         other => other
             .get::<Value>()

@@ -72,9 +72,9 @@ use symbio_plugin_api::{
     action::Outcome, descend_addr, lock_read, payload_as, plugin_registry, respond, ActionRequest,
     AdrNewType, DetailDefinition, DetailField, DetailOption, Plugin, PluginDir,
     PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
-    PluginSimpleRequest, Registry, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent,
-    VdfsError, VdfsItem, VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON,
-    TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK,
+    PluginSimpleRequest, Registry, VdfsAccess, VdfsCaller, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult, CONFIGURABLE_VISITOR, NODE_KEY_ICON, TRAVERSE_AVAILABLE_TOOLS,
+    VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR,
 };
 
 use symbio_plugin_api::collectors::new_registry;
@@ -135,21 +135,6 @@ async fn disk_half(
     let fs =
         symbio_providers::PhysicalFs::with_protected_roots(symbio_providers::protected_roots(ctx));
     fs.call(path, ctx).await
-}
-
-/// 变更的缺省出口：事件总线的 `vdfs` 频道。
-///
-/// 与前端 `subscribe({ kind: 'vdfs' })`、CLI 的单一订阅连接是同一条频道；本层接下
-/// 这一跳，是因为「地址即路由」之后没有一层专门的「订阅入口」插件可以挂 sink 了。
-fn bus_sink() -> VdfsChangeSink {
-    Arc::new(|change: VdfsChange| {
-        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
-        symbio_plugin_api::EventBus::try_publish(
-            symbio_plugin_api::EVENT_BUS_KIND_VDFS,
-            None,
-            data,
-        );
-    })
 }
 
 // ==================== 访问层的统一回答 ====================
@@ -458,22 +443,6 @@ impl CompositeVdfs {
             VDFS_PARENT_ADDR,
             descend_addr(&ctx.get(VDFS_PARENT_ADDR).unwrap_or_default(), name),
         );
-
-        // watch 转发：子插件报出的相对路径在此补成树内全路径，再交给上层 sink。
-        // 用 [`VdfsChange::map_paths`] 一次覆盖全部路径（含 `node` 载荷内的路径），
-        // 不逐字段重建——新增字段时不会漏转发。
-        //
-        // **缺省出口 = 事件总线**：调用方的编码里没有一条「谁来发布」的入口段可以挂
-        // sink 了（地址即路由，容器直接是出口），所以没带 sink 的 watch 由本层接上
-        // 总线频道。属主侧「缺席即静默」的兜底因此仍然成立（真的没人订阅时才静默），
-        // 而不是「只要走了新路由就静默」。
-        if ctx.payload_key().as_deref() == Some(symbio_plugin_api::vdfs_watch::ACTION_KEY) {
-            let base: VdfsChangeSink = ctx.get(VDFS_SINK).unwrap_or_else(|| bus_sink());
-            let dir = name.to_string();
-            let wrapped: VdfsChangeSink =
-                Arc::new(move |c: VdfsChange| base(c.map_paths(|p| display(&child_path(&dir, p)))));
-            sub.set(VDFS_SINK, wrapped);
-        }
 
         let resp = child.clone().route(rest.to_string(), sub).await?;
         let key = ctx.payload_key();

@@ -114,7 +114,7 @@ VDFS 不是独立协议，也不是另一套地址。它是**任何 VAP 地址�
 模块名是动作的资源域后缀，`ACTION_KEY` 是线上标识。
 
 原子动作：`vdfs.stat`、`vdfs.list`、`vdfs.read`、`vdfs.write`、`vdfs.mkdir`、
-`vdfs.delete`、`vdfs.watch`、`vdfs.unwatch`。
+`vdfs.delete`。
 **树形展开、文件名搜索与精确替换都不是动作**——三者分别等于「递归 list」、
 「递归 list + Glob 过滤」与「read → 精确替换 → write」，均由调用层组合
 （`t` 位已在 `vdfs.list` 的子节点上声明，见 §3）。
@@ -171,8 +171,10 @@ JSON，由渲染器解释。前端只维护扩展名到渲染器等纯 UI 映射
 
 ## 10. 实时变更
 
-实现方的 `vdfs.watch` 路径与变更路径都使用自身子树坐标，空串表示自身根。容器只补
-挂载名。`vdfs.watch` / `vdfs.unwatch` 必须配对；无实时能力的实现方视为 no-op。
+变更的投递是**事件总线**的事，不是 VDFS 动作：写 / 删成功后发布一条 `{path, data?}`，
+订阅方按**连接级作用域前缀**收帧。机制见
+[DE-064-事件总线帧日志与游标订阅](064-事件总线帧日志与游标订阅.md "DE-064-事件总线帧日志与游标订阅")。
+`path` 用自身子树坐标，空串表示自身根。
 
 ```text
 VdfsChange { path, data? }

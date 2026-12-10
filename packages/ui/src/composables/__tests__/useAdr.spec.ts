@@ -51,8 +51,8 @@ vi.mock('@/services/adr', () => ({
   base64ToBytes: vi.fn(),
   downloadBlob: vi.fn(),
 }))
-// 订阅入口整体替身：`subscribeAdrChanged` 已把「总线频道 + 后端 watch 登记 +
-// 本地通道」三件事收在一处（它自己由 services/__tests__/eventBusWatch.spec.ts 覆盖），
+// 订阅入口整体替身：`subscribeAdrChanged` 已把「作用域登记 + 本地通道」收在一处
+// （它自己由 services/__tests__/eventBusReconnect.spec.ts 覆盖），
 // 本用例只关心「收到变更后怎么处理」，因此直接拿到裸 AdrChange 回调。
 vi.mock('@/services/eventBus', () => ({ subscribeAdrChanged: mocks.subscribeAdrChanged }))
 vi.mock('@/utils/logger', () => ({

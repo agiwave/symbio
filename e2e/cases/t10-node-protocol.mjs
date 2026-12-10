@@ -2,8 +2,8 @@
 // 「开始 → 流增量 → 结束」三态在**实时面**上是否成立。
 import './_selfrun.mjs';
 //
-// 与 T9 同在 gateway WS 边界上观察（实时面**只有一条**：`event_bus` 的 `vdfs`
-// 频道 + `vdfs.watch` 登记，见 `helpers.subscribeAgentRealtime`），但断言
+// 与 T9 同在 gateway WS 边界上观察（实时面**只有一条**：`event_bus` 的 `vdfs` 帧，
+// 订阅即投递，见 `helpers.subscribeAgentRealtime`），但断言
 // 从「正文拼接」升级为「每个节点类型的状态机」。
 //
 // 变更信封：`{ path, data? }`（**没有操作枚举**），`data` 是一条 `ChatMessage`，

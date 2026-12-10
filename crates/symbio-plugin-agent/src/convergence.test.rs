@@ -10,11 +10,8 @@ use crate::config::AgentConfig;
 use crate::plugin::{AgentPlugin, OUTCOME_ABORTED};
 use crate::plugin::{OUTCOME_COMPLETED, OUTCOME_FAILED};
 use crate::types::Agent;
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex as StdMutex};
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
+use std::sync::Arc;
 use symbio_plugin_api::PluginDir;
-use tokio::sync::{oneshot, Notify};
 use tokio::task::JoinSet;
 /// 造一条已入库的事件（只给 `waits_for_user` 用：kind / payload / seq）。
 fn at(seq: u64, kind: &str, payload: serde_json::Value) -> Event {
@@ -102,10 +99,7 @@ async fn aborted_and_completed_outcomes_are_distinct() {
         .save_agent(&Agent::new(aid))
         .await
         .unwrap();
-    let state = Arc::new(ActiveAgentState::with_agent_id(
-        aid.into(),
-        VdfsChangeSubscriptions::default(),
-    ));
+    let state = Arc::new(ActiveAgentState::with_agent_id(aid.into()));
 
     p.convergence
         .emit_agent_state(
@@ -138,8 +132,14 @@ async fn aborted_and_completed_outcomes_are_distinct() {
     );
 }
 
+/// 终态收束与「下一轮等待」的顺序：`finish_turn` 落闲后，`begin_when_idle`
+/// 才能占轮——终态先落、下一轮后开，后一轮的 Working 不可能越过它。
+///
+/// 旧机制下这里靠「阻塞 sink」钉住「终态帧投递完成前不得释放轮次」；投递现在是
+/// 直投总线（本测试进程无声明 ⇒ 静默），帧投递不再是可观测的阻塞点，因此本例
+/// 只钉**轮次顺序**这一条不依赖投递的判据。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn finished_frame_precedes_any_reserved_round() {
+async fn finished_state_precedes_any_reserved_round() {
     let (_dir, p) = fixture();
     let aid = "s-order";
     p.get_store()
@@ -148,8 +148,7 @@ async fn finished_frame_precedes_any_reserved_round() {
         .save_agent(&Agent::new(aid))
         .await
         .unwrap();
-    let changes = VdfsChangeSubscriptions::default();
-    let state = Arc::new(ActiveAgentState::with_agent_id(aid.into(), changes.clone()));
+    let state = Arc::new(ActiveAgentState::with_agent_id(aid.into()));
     p.convergence
         .active
         .agents
@@ -157,27 +156,6 @@ async fn finished_frame_precedes_any_reserved_round() {
         .await
         .insert(aid.into(), Arc::clone(&state));
     state.begin_turn().await;
-    let observed = Arc::new(StdMutex::new(Vec::new()));
-    let sink_observed = Arc::clone(&observed);
-    let entered = Arc::new(Notify::new());
-    let sink_entered = Arc::clone(&entered);
-    let release = Arc::new(Notify::new());
-    let sink_release = Arc::clone(&release);
-    let blocker = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let sink_block = Arc::clone(&blocker);
-    changes.watch(
-        aid,
-        Arc::new(move |change| {
-            sink_observed
-                .lock()
-                .expect("observed")
-                .push(change.data.expect("node"));
-            sink_entered.notify_one();
-            if sink_block.swap(false, Ordering::SeqCst) {
-                futures::executor::block_on(sink_release.notified());
-            }
-        }),
-    );
 
     let mut tasks = JoinSet::new();
     let finish_state = Arc::clone(&state);
@@ -194,30 +172,14 @@ async fn finished_frame_precedes_any_reserved_round() {
             .await;
         "finished"
     });
-    tokio::time::timeout(std::time::Duration::from_secs(1), entered.notified())
-        .await
-        .expect("finish must reach the blocking VDFS sink");
-    assert_eq!(observed.lock().expect("observed").len(), 1);
-    assert!(
-        state.inner.read().await.is_working(),
-        "终态帧投递完成前不得释放轮次"
-    );
 
-    let (next_tx, next_rx) = oneshot::channel();
+    // 终态收束后 `is_working` 落闲 ⇒ `begin_when_idle` 才能占下一轮
     let next_state = Arc::clone(&state);
     tasks.spawn(async move {
         next_state.begin_when_idle().await;
-        let _ = next_tx.send(());
         "next"
     });
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(20), next_rx)
-            .await
-            .is_err(),
-        "下一轮必须等待终态投递"
-    );
 
-    release.notify_one();
     let mut labels = Vec::new();
     while let Some(result) =
         tokio::time::timeout(std::time::Duration::from_secs(1), tasks.join_next())
@@ -227,6 +189,12 @@ async fn finished_frame_precedes_any_reserved_round() {
         labels.push(result.expect("transition task"));
     }
     assert_eq!(labels, ["finished", "next"]);
+    assert!(
+        state.inner.read().await.is_working(),
+        "终态先落闲，下一轮才占得着轮次——占不到就永久卡住"
+    );
+    // 下一轮占轮会按契约清掉上一轮结局——该清理由下一轮负责，不在此处断言
+    // （「不同结局不坍缩」由 `aborted_and_completed_outcomes_are_distinct` 钉住）。
 
     let convergence = p.convergence.clone();
     let working_state = Arc::clone(&state);
@@ -245,10 +213,4 @@ async fn finished_frame_precedes_any_reserved_round() {
     }
     assert_eq!(labels, ["finished", "next", "working"]);
     state.finish_turn(OUTCOME_COMPLETED, None).await;
-    let frames = observed.lock().expect("observed");
-    let statuses: Vec<_> = frames
-        .iter()
-        .map(|frame| frame["status"].as_str().expect("status"))
-        .collect();
-    assert_eq!(statuses, ["failed", "working"]);
 }

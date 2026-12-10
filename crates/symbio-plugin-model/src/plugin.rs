@@ -412,11 +412,10 @@ impl Default for ModelPlugin {
 // 分工与旧写法一致：`list` 读内存镜像，`stat` / `read` / `delete` / `action`
 // 读磁盘（真相源），避免镜像与磁盘在校验路径上出现分歧。
 
-use symbio_plugin_api::{plugin_error_as_vdfs, vdfs_unwatch_changes, vdfs_watch_changes};
+use symbio_plugin_api::plugin_error_as_vdfs;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_test, ActionRequest, AdrNewType, VdfsAccess, VdfsChange,
-    VdfsChangeSink, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_SINK,
-    VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
+    respond, respond_empty, vdfs_test, ActionRequest, AdrNewType, VdfsAccess, VdfsContent,
+    VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
 };
 
 const LABEL: &str = "模型";
@@ -1002,18 +1001,6 @@ impl ModelPlugin {
                     data: None,
                 })
             }
-            // 订阅出口在 ctx 的 sink 桶上；缺席（如单测直调）也完成登记，变更静默丢弃
-            Some(vdfs_watch::ACTION_KEY) => {
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}));
-                vdfs_watch_changes(PLUGIN_ID_MODEL, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_MODEL, path).await?;
-                respond_empty()
-            }
             // 工具名的协议投影：哪些能见、各自叫什么、谁因碰撞退出。入参即
             // [`ProjectToolsRequest`]（`names` 清单与元素类型由契约类型把关）。纯计算：
             // 不读事实、不落事实——协议字符集只在本插件换算，会话只转发结果。
@@ -1044,8 +1031,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 #[async_trait]

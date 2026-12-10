@@ -39,8 +39,6 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -63,10 +61,6 @@ const CONTROL_PLANE_VDFS_READS: &[&str] = &[
     vdfs_stat::ACTION_KEY,
     vdfs_read::ACTION_KEY,
     vdfs_list::Request::ACTION_KEY,
-    // watch / unwatch 是变更订阅的**登记**（读投影的观测面，地址可以是挂载点
-    // 这类非智能体节点）：登记表住在 vdfs 插件，worker 没有任何角色。
-    vdfs_watch::ACTION_KEY,
-    vdfs_unwatch::ACTION_KEY,
 ];
 
 /// 这条调用是不是**资源寻址**：不是 agent 动作路由、不是控制面路由，且 route 非空。

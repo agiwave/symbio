@@ -50,18 +50,13 @@ use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, vdfs_list_items,
     ActionRequest, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginPayload, SuccessResponse, CAPABILITY_VISITOR, EVENT_BUS_KIND_VDFS,
+    PluginInvokeResponse, PluginPayload, CAPABILITY_VISITOR,
 };
-use symbio_plugin_api::{
-    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
-    VDFS_SINK,
-};
+use symbio_plugin_api::{VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult};
 
 // 变更事件的 `kind` 不自持：取自词表的家 `symbio_plugin_api::event_bus::EVENT_BUS_KIND_VDFS`
 // （前端 `subscribe({ kind: 'vdfs' })`，见 004-PROTOCOLS.md §事件总线频道）。
@@ -87,19 +82,6 @@ pub async fn resolve_fs(
         None => None,
     };
     UnifiedFs::with_protected_roots(root.or_else(|| parent.cloned()), protected_roots)
-}
-
-// ==================== 变更投递 ====================
-
-/// 构造变更投递器：接到全局事件总线，下发前端（`kind = EVENT_BUS_KIND_VDFS`）。
-///
-/// 信封与实现方侧形状重合（本层只补 `map_paths` 挂载名），**原样**投上总线——
-/// 不再有一个「换信封」的翻译层。
-fn event_bus_sink() -> VdfsChangeSink {
-    Arc::new(move |change: VdfsChange| {
-        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
-        symbio_plugin_api::EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
-    })
 }
 
 // ==================== 地址回填（兜底） ====================
@@ -273,8 +255,6 @@ pub async fn handle(
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
         Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
         Some(vdfs_mkdir::ACTION_KEY) => mkdir(fs, addr, ctx).await,
-        Some(vdfs_watch::ACTION_KEY) => watch(fs, addr, ctx, true).await,
-        Some(vdfs_unwatch::ACTION_KEY) => watch(fs, addr, ctx, false).await,
         // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
         // 分发——访问层不替任何人代发（那会让它变成路由的中间层）。
         Some(action) => Err(PluginError::NotFound(format!(
@@ -639,23 +619,6 @@ pub(crate) async fn search_via(
     }
     results.sort();
     Ok(VdfsSearchResult { results, truncated })
-}
-
-async fn watch(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    subscribe: bool,
-) -> PluginInvokeResponse<PluginPayload> {
-    let sub = ctx.fork();
-    if subscribe {
-        // 订阅出口 = 事件总线：实现方报出的变更（门面已翻展示口径）原样上线。
-        sub.set(VDFS_SINK, event_bus_sink());
-        fs.call(addr, &sub).await?;
-    } else {
-        fs.call(addr, &sub).await?;
-    }
-    respond(&SuccessResponse::default())
 }
 
 #[cfg(test)]

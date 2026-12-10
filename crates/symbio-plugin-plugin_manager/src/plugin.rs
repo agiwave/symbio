@@ -41,28 +41,26 @@
 //!
 //! `act` / `install` / `uninstall` 成功后各广播一次变更（[`vdfs_notify_change`]）：条目集合
 //! 与当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useAdr` 的既有
-//! 收敛路径），按钮因此不会停在旧状态上。订阅走 [`vdfs_watch_changes`]（本插件是自管变更源）。
+//! 收敛路径），按钮因此不会停在旧状态上。变更直投事件总线（本插件是自管变更源）。
 
 use crate::PLUGIN_ID_MANAGER;
 use serde_json::Value;
 use std::sync::Arc;
 use symbio_plugin_api::undisablable_plugins;
+use symbio_plugin_api::vdfs_notify_change;
 use symbio_plugin_api::{
-    action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, respond_empty,
-    ActionRequest, AdrNewType, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller,
-    VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY,
-    VDFS_CALLER, VDFS_EXT_FORM, VDFS_PARENT_ADDR, VDFS_SINK, VDFS_STATUS_NONE,
+    action_call, payload_as, plugin_error_as_vdfs, plugin_registry, respond, ActionRequest,
+    AdrNewType, IntoPayload, PluginInvokeRequest, VdfsAccess, VdfsCaller, VdfsContent, VdfsError,
+    VdfsItem, VdfsNode, VdfsResult, PLUGIN_PAYLOAD_KEY, VDFS_CALLER, VDFS_EXT_FORM,
+    VDFS_PARENT_ADDR, VDFS_STATUS_NONE,
 };
 use symbio_plugin_api::{creator_has, optional_plugins};
-use symbio_plugin_api::{vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes};
 
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
@@ -796,21 +794,6 @@ impl PluginManagerPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let key = ctx.payload_key();
-        // 订阅与路径无关（本目录的变更源就是自己，见 `announce`），故在拆段之前统一处理。
-        match key.as_deref() {
-            Some(vdfs_watch::ACTION_KEY) => {
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: symbio_plugin_api::VdfsChange| {}));
-                vdfs_watch_changes(PLUGIN_ID_MANAGER, path, sink).await?;
-                return respond_empty();
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_MANAGER, path).await?;
-                return respond_empty();
-            }
-            _ => {}
-        }
 
         // 自身根：可列 / 可 stat / 可写（= 安装一个插件），其余拒绝
         if path.trim_matches('/').is_empty() {

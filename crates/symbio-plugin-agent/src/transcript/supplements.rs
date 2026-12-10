@@ -39,7 +39,6 @@
 use super::super::active::{ActiveAgentState, InboxItem};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 
 /// 合并标记的三个键名（唯一真源在共享词汇表；重建侧与 loop 侧也读它们）。
 pub use crate::projections::facts::{META_SUPPLEMENT, META_SUPPLEMENT_COUNT, META_SUPPLEMENT_IDS};
@@ -143,7 +142,6 @@ fn merge_content(items: &[InboxItem]) -> cm::MessageContent {
 /// （写路径那一刻落格会插在 `tool_calls` 与结果之间，违反协议顺序）。
 pub(crate) struct SupplementDrain {
     config: Arc<tokio::sync::RwLock<super::super::config::AgentConfig>>,
-    change_subs: Arc<VdfsChangeSubscriptions>,
     state: Arc<ActiveAgentState>,
     /// 消息列表的唯一写入口 `apply` 需要它（落格不能只写事实，见 [`Self::land_merged_sync`]）。
     store: Arc<crate::store::AgentStore>,
@@ -152,13 +150,11 @@ pub(crate) struct SupplementDrain {
 impl SupplementDrain {
     pub(crate) fn new(
         config: Arc<tokio::sync::RwLock<super::super::config::AgentConfig>>,
-        change_subs: Arc<VdfsChangeSubscriptions>,
         state: Arc<ActiveAgentState>,
         store: Arc<crate::store::AgentStore>,
     ) -> Self {
         Self {
             config,
-            change_subs,
             state,
             store,
         }
@@ -172,11 +168,7 @@ impl SupplementDrain {
     /// ⚠️ **调用方负责 `block_in_place`**：委托的入口内部用 `blocking_read`，
     /// 单线程 runtime 的 async 上下文里直接调会 panic。
     fn take_merged_node_sync(&self) -> Option<cm::ChatNode> {
-        let batch = super::inbox::take_busy_supplement_batch_sync(
-            &self.config,
-            &self.change_subs,
-            &self.state,
-        );
+        let batch = super::inbox::take_busy_supplement_batch_sync(&self.config, &self.state);
         merge_supplements(&batch)
     }
 

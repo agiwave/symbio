@@ -29,8 +29,6 @@ pub mod vdfs_mkdir;
 pub mod vdfs_read;
 pub mod vdfs_stat;
 pub mod vdfs_test;
-pub mod vdfs_unwatch;
-pub mod vdfs_watch;
 pub mod vdfs_write;
 
 // ==================== 一动作一模块 ====================
@@ -45,7 +43,7 @@ pub mod vdfs_write;
 // `symbio_plugin_api::vdfs_list::Request` / `vdfs_list::ACTION_KEY`，
 // 不再从门面吃平铺出来的 `vdfs_list::Request` 一类私有前缀名。
 //
-// 「只有地址没有参数」的动作（stat / read / mkdir / root / watch / unwatch）**不定义
+// 「只有地址没有参数」的动作（stat / read / mkdir / root）**不定义
 // 请求结构体**——为它们造一个空结构体等于给「没有负载」这件事起两个名字（类型名 +
 // 动作标识）。它们的模块只剩 `ACTION_KEY`：调用方 `ctx.set_payload(vdfs_stat::ACTION_KEY)`
 // 只写标记桶（见 `kernel::plugin::IntoPayload` 的标识形态），route 侧按标记分发。

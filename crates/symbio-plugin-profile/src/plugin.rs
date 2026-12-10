@@ -9,15 +9,12 @@ use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes,
-    vdfs_watch_changes, ActionRequest, DetailDefinition, DetailField, Plugin, PluginDir,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem,
-    VdfsNode, VdfsResult, VDFS_SINK,
+    plugin_dir_from_ctx, respond, vdfs_notify_change, ActionRequest, DetailDefinition, DetailField,
+    Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult,
 };
 use tokio::sync::Mutex;
 
@@ -344,18 +341,6 @@ impl ProfilePlugin {
             // 「我的」是单例（`profile_node().undeletable()`）：删除恒被拒绝
             Some(vdfs_delete::Request::ACTION_KEY) => Err(forbidden("个人资料不可删除").into()),
             Some(vdfs_mkdir::ACTION_KEY) => Err(forbidden("资料目录由系统管理").into()),
-            Some(vdfs_watch::ACTION_KEY) => {
-                // sink 缺席即静默：订阅登记照记，变更无处投递（无编排方的 watch）
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
-                vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID, path).await?;
-                respond_empty()
-            }
             _ => Err(VdfsError::not_found(format!("未知动作：{path}")).into()),
         }
     }

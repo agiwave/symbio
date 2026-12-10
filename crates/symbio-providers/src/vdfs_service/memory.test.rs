@@ -4,7 +4,6 @@
 
 use super::*;
 
-use symbio_platform::kernel::vdfs::{VdfsChange, VdfsChangeSink};
 use symbio_plugin_api::vdfs_export;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
@@ -78,7 +77,7 @@ async fn ops_mirror_the_disk_shapes() {
     );
 }
 
-/// 无形响应动作（delete / watch / unwatch）：空载荷，只关心成败与错误形状
+/// 无形响应动作（delete）：空载荷，只关心成败与错误形状
 async fn call_unit(
     p: impl Plugin + Clone + 'static,
     addr: &str,
@@ -104,57 +103,26 @@ fn clones_share_one_table() {
     assert!(a.get("p1").is_none());
 }
 
-/// 镜像刷新（整表替换）不广播，逐条写广播——批量灌入不该打扰订阅方
+/// 镜像刷新（整表替换）不广播，逐条写广播——批量灌入不该打扰订阅方。
 ///
-/// 广播频道按 `kind` 全局持有（同一 provider 会被每次 traverse 重新构造），
-/// 因此订阅类测试必须用**独占的 kind**，否则与同 binary 内其它测试互相串台。
-#[tokio::test]
-async fn replace_all_is_silent_set_is_announced() {
-    let m = MemoryVdfs::new("watch-model");
-    let seen: Arc<RwLock<Vec<VdfsChange>>> = Arc::new(RwLock::new(Vec::new()));
-    let sink: VdfsChangeSink = {
-        let seen = seen.clone();
-        Arc::new(move |c: VdfsChange| {
-            seen.write().unwrap().push(c);
-        })
-    };
-    // sink 经 ctx 键传入；动作标识在标记桶上（route 地址 `""` = 自身根）
-    let ctx = vctx();
-    ctx.set_payload(vdfs_watch::ACTION_KEY).unwrap();
-    ctx.set(VDFS_SINK, sink);
-    Arc::new(m.clone()).route(String::new(), ctx).await.unwrap();
-
+/// 广播是**直投事件总线**（`vdfs_notify_change`），provider 不持订阅表；
+/// 本用例只钉「逐条写 / 删除才广播、整表替换静默」的状态语义，
+/// 投递行为由 `symbio-plugin-event_bus` 的 `bus.test.rs` 钉住。
+#[test]
+fn replace_all_is_silent_set_and_remove_are_announced() {
+    let m = MemoryVdfs::new("model");
+    // 整表替换：静默灌入（不产生变更）
     m.replace_all(vec![("quiet".to_string(), "1".to_string())]);
-    m.set("loud", "2");
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    let paths: Vec<String> = seen
-        .read()
-        .unwrap()
-        .iter()
-        .map(|c| c.path.clone())
-        .collect();
-    assert_eq!(paths, vec!["loud".to_string()]);
-    assert!(
-        seen.read().unwrap()[0].data.is_none(),
-        "资源信号无载荷：信封没有操作枚举，消费端回读收敛"
-    );
-
-    // 整表替换同样是静默的（且丢掉旧条目）
+    // 逐条写：产生变更（直投总线，本进程无声明 ⇒ 静默，但状态已写）
+    assert!(m.set("loud", "2"), "set 应报告新建");
+    assert_eq!(m.get("loud").as_deref(), Some("2"));
+    // 整表替换丢掉旧条目、灌入新条目
     m.replace_all(vec![("p9".to_string(), "3".to_string())]);
     assert!(m.get("quiet").is_none());
     assert!(m.get("p9").is_some());
-    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    assert_eq!(seen.read().unwrap().len(), 1);
-    let ctx = vctx();
-    ctx.set_payload(vdfs_unwatch::ACTION_KEY).unwrap();
-    Arc::new(m.clone()).route(String::new(), ctx).await.unwrap();
-    m.set("again", "4");
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert_eq!(
-        seen.read().unwrap().len(),
-        1,
-        "unwatch 后不得再收到事件（watch/unwatch 严格配对）"
-    );
+    // 删除：产生变更（不存在 = false，不报错）
+    assert!(m.remove("p9"));
+    assert!(!m.remove("p9"), "删除不存在的条目返回 false");
 }
 
 /// 无持久化能力的操作保持 `NotImplemented`

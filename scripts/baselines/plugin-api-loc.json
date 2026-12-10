@@ -49,8 +49,8 @@
     }
   ],
   "total": {
-    "lines": 984,
-    "why": "门面总行数跟随实测同步收紧，不留余量（vocab.rs 的 PORT_MODEL_ASSIST 注释随 classify/compose 移除收拢一行）"
+    "lines": 982,
+    "why": "门面总行数跟随实测同步收紧，不留余量（旧 VDFS 投递与 watch 门面随方案 C 退场，lib.rs 收拢两行）"
   },
   "total_note": "门面总行数跟随实测同步收紧，不留余量。"
 }

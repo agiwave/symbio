@@ -21,7 +21,7 @@ pub use words::{
 };
 // ---- 纯接口：域类型 ----
 pub use access::VdfsAccess;
-pub use change::{VdfsChange, VdfsChangeSink, VDFS_SINK};
+pub use change::VdfsChange;
 pub use content::VdfsContent;
 pub use error::{VdfsError, VdfsFieldError, VdfsResult, VdfsValidationError};
 pub use node::{vdfs_derive_ext, AdrNewType, VdfsItem, VdfsNode, NODE_KEY_ICON};

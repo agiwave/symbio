@@ -19,21 +19,17 @@ use std::sync::{Arc, RwLock};
 use symbio_platform::kernel::plugin::error::{lock_read, lock_write};
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsError, VdfsResult};
 use symbio_platform::sdk::clock::clock_now_ms;
-use symbio_platform::sdk::vdfs::changes::{
-    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-};
+use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
     PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent, VdfsItem,
-    VdfsNode, VDFS_SINK,
+    VdfsNode,
 };
 use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 
@@ -253,17 +249,6 @@ impl Plugin for MemoryVdfs {
             | Some(vdfs_export::Request::ACTION_KEY)
             | Some(vdfs_import::Request::ACTION_KEY)
             | Some(vdfs_test::Request::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
-            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默。
-            Some(vdfs_watch::ACTION_KEY) => {
-                if let Some(sink) = ctx.get(VDFS_SINK) {
-                    vdfs_watch_changes(&self.kind, addr, sink).await.ok();
-                }
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(&self.kind, addr).await.ok();
-                respond_empty()
-            }
             other => Err(PluginError::NotFound(format!(
                 "内存型存储不支持的动作：{other:?}（地址 `{addr}`）"
             ))),

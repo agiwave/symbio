@@ -66,8 +66,8 @@ use symbio_plugin_api::vdfs_path_within;
 use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::{
     respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VDFS_PARENT_ADDR, VDFS_SINK,
+    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VDFS_PARENT_ADDR,
 };
 
 /// 虚拟根目录的字面名字：系统资源统一在此目录之下。
@@ -244,18 +244,7 @@ impl UnifiedFs {
                 self.retag(&mut items);
                 respond(&items)
             }
-            // watch：事件路径补成展示地址——订阅者看到的坐标系与请求时一致。
-            // `map_paths` 一次覆盖全部路径（含载荷内的），不逐字段重建。
-            // sink 经 ctx 键下传（组合容器转发时还会再包一层补挂载名）。
-            symbio_plugin_api::vdfs_watch::ACTION_KEY => {
-                if let Some(sink) = ctx.get(VDFS_SINK) {
-                    let wrapped: VdfsChangeSink =
-                        Arc::new(move |c: VdfsChange| sink(c.map_paths(to_display)));
-                    root_ctx.set(VDFS_SINK, wrapped);
-                }
-                root.route(addr.to_string(), root_ctx).await
-            }
-            // 其余动作（stat / read / write / delete / mkdir / action / unwatch）
+            // 其余动作（stat / read / write / delete / mkdir / action）
             // 原样递给根插件：动作与载荷都在 ctx 上，地址也是完整 VAP 地址。
             _ => root.route(addr.to_string(), root_ctx).await,
         }

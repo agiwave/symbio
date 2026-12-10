@@ -271,45 +271,29 @@ async fn concurrent_front_takers_reserve_only_one_turn() {
     assert_eq!(p.inbox_items("s1").await.len(), 1);
 }
 
-/// 订阅**本插件实例**的变更流，收集被通知的地址。
-///
-/// 抽成函数有两个理由，都不是为了好看：
-/// - 与 `plugin/vdfs_provider.test.rs::watch_changes` 同形——同一份手法只留一处定义；
-/// - 订阅表是本插件实例的（`AgentPlugin::change_subs`），不是进程级全局总线，
-///   因此并行用例互不干扰，也不必按 `agent_id` 过滤。
-fn watch_inbox_paths(p: &AgentPlugin) -> Arc<std::sync::Mutex<Vec<String>>> {
-    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink = seen.clone();
-    p.change_subs.watch(
-        "",
-        Arc::new(move |c: symbio_platform::kernel::vdfs::VdfsChange| {
-            sink.lock().unwrap().push(c.path)
-        }),
-    );
-    seen
-}
-
 /// 抽干与删除变更**成对**：每取走一条都要在**它自己的地址**上通知一次。
 ///
 /// 分开写就会出现两种静默不一致：抽了没通知（前端以为条目还在）、
-/// 通知了没抽（条目凭空消失）。
+/// 通知了没抽（条目凭空消失）。通知经 `EventBus::try_publish` 直投总线，本测试
+/// 进程无声明 ⇒ 静默；这里只钉**抽干**这一侧的判据（取走的条目从队列移除），
+/// 通知行为本身由 `symbio-plugin-event_bus` 的 `bus.test.rs` 钉住。
 #[tokio::test]
-async fn drain_notifies_every_taken_item_at_its_own_address() {
+async fn drain_removes_every_taken_item() {
     let p = plugin();
     let ids = enqueue_n(&p, 3).await;
-    let seen = watch_inbox_paths(&p);
 
     let state = p.active_mgr.get_or_create("s1").await;
     let batch = p.take_inbox_batch_when_idle(&state).await;
     assert_eq!(batch.len(), 3);
-
-    let paths = seen.lock().unwrap().clone();
-    for id in &ids {
-        assert!(
-            paths.iter().any(|p| p.ends_with(&format!("inbox/{id}"))),
-            "条目 {id} 被取走时必须通知它自己的地址，实得 {paths:?}"
-        );
-    }
+    assert_eq!(
+        batch.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+        ids.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        "取走的就是队列里的那几条"
+    );
+    assert!(
+        p.inbox_items("s1").await.is_empty(),
+        "抽干后队列必须清空（抽了没通知 / 通知了没抽都不允许）"
+    );
 }
 
 /// 上界配成 0 时下界兜到 1：不能"一趟取零条"把队列永久卡死。

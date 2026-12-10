@@ -26,7 +26,7 @@ use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
 use symbio_plugin_api::{
     respond_empty, AdrNewType, CapabilityRow, IntoPayload, PluginError, PluginMeta,
-    PluginSimpleRequest, Registry, VdfsValidationError, WORKDIR,
+    PluginSimpleRequest, Registry, VdfsChange, VdfsValidationError, WORKDIR,
 };
 
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
@@ -154,14 +154,6 @@ impl Plugin for Rec {
                     message: format!("{path} 收到 message.post"),
                     data: None,
                 })
-            }
-            Some(vdfs_watch::ACTION_KEY) => {
-                self.note(&path);
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                self.note(&path);
-                respond_empty()
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -294,8 +286,6 @@ impl Plugin for TestRoot {
             }
             // 非 vdfs 动作（VAP）原样交给地址所属实现——访问层不拥有全部动作名。
             Some(symbio_plugin_api::message_post::ACTION_KEY) => respond(&json!({ "ok": true })),
-            Some(vdfs_watch::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
-            Some(vdfs_unwatch::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -652,16 +642,6 @@ async fn unimplemented_ops_surface_as_not_implemented() {
     let err = dispatch(&fs, "vap://bare/x", &ctx).await.unwrap_err();
     let err = plugin_error_as_vdfs(err);
     assert!(matches!(err, VdfsError::NotImplemented), "实际：{err:?}");
-}
-
-#[tokio::test]
-async fn watch_unwatch_forward_relative_path() {
-    let (fs, rec) = fs_roots();
-    let watch = ctx_with(vdfs_watch::ACTION_KEY);
-    assert!(dispatch(&fs, "vap://mem/sub", &watch).await.is_ok());
-    let unwatch = ctx_with(vdfs_unwatch::ACTION_KEY);
-    assert!(dispatch(&fs, "vap://mem/sub", &unwatch).await.is_ok());
-    assert_eq!(rec.seen(), vec!["sub", "sub"], "provider 收到相对路径");
 }
 
 /// 物理半经统一分发读写磁盘：WORKDIR 由 ctx 键透传到物理层

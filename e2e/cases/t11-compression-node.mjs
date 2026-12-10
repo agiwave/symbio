@@ -7,7 +7,7 @@ import './_selfrun.mjs';
 //
 // - **压缩是一次落格，不是一个实时节点**：`compact` 端口写 `agent.consolidated`，
 //   载荷 `messages` 首节点是 `notice` + `meta.style_tag = compression`（正文 = 摘要），
-//   其后是本轮终答；实时面（`event_bus` 的 `vdfs` 频道 + `vdfs.watch`）不出现
+//   其后是本轮终答；实时面（`event_bus` 的 `vdfs` 帧）不出现
 //   `compression` 帧。
 // - **：Turn 不是独立可见节点**：一轮的可见锚是用户消息节点，收束看它的终答
 //   （assistant 正文到达终态）。

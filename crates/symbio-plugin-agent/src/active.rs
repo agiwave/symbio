@@ -4,7 +4,6 @@ use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::exec::ExecAbortSignal;
 use symbio_platform::sdk::chat::agent_chat;
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use tokio::sync::{Mutex, Notify, RwLock};
 
 use super::plugin::AgentRuntime;
@@ -146,7 +145,7 @@ pub struct ActiveAgentState {
     /// 这是消费循环里唯一写入的那个 Transcript（见 `transcript.rs`），不是第二份拷贝：
     ///
     /// - 实时面：每条变更（`created` / `updated` + `delta` / `deleted`）经
-    ///   `apply` 投到 VDFS 变更订阅表——一张表、一条 `vdfs.watch`；
+    ///   `apply` 投到事件总线（`EventBus::try_publish`）——一张表、一条订阅连接；
     /// - VDFS 转写列表：`<根>/agent/<id>/message` 把在途图叠加在落库转写之上。
     ///
     /// 之所以必须共享：**流式期间消息还没落库**（`persist_messages` 只在每轮结束时
@@ -166,20 +165,18 @@ pub struct ActiveAgentState {
 
 impl Default for ActiveAgentState {
     fn default() -> Self {
-        Self::new(VdfsChangeSubscriptions::default())
+        Self::new()
     }
 }
 
 impl ActiveAgentState {
-    /// `changes` 是**本 provider 自持的那张 VDFS 变更表**——转写的实时面投给它。
-    /// 不收它、让 `Transcript` 自己去取全局表，会投到没有订阅者的那张表上
-    /// （见 `Transcript::new` 的说明）。
-    pub fn new(changes: VdfsChangeSubscriptions) -> Self {
-        Self::with_agent_id(String::new(), changes)
+    /// 不带 agent_id 的构造函数。
+    pub fn new() -> Self {
+        Self::with_agent_id(String::new())
     }
 
     /// 带 agent_id 的构造函数
-    pub fn with_agent_id(agent_id: String, changes: VdfsChangeSubscriptions) -> Self {
+    pub fn with_agent_id(agent_id: String) -> Self {
         Self {
             agent_id: agent_id.clone(),
             abort_signal: Arc::new(std::sync::RwLock::new(None)),
@@ -191,10 +188,7 @@ impl ActiveAgentState {
                 last_error: None,
                 inbox: VecDeque::new(),
             }),
-            transcript: Arc::new(Mutex::new(super::transcript::Transcript::new(
-                agent_id,
-                Arc::new(changes),
-            ))),
+            transcript: Arc::new(Mutex::new(super::transcript::Transcript::new(agent_id))),
             round_done: Arc::new(Notify::new()),
         }
     }
@@ -324,17 +318,12 @@ fn runtime_of_state(inner: &ActiveAgentStateInner, facts: Option<&RuntimeFacts>)
 /// 活跃会话管理器
 pub struct ActiveAgentManager {
     pub agents: Arc<RwLock<HashMap<String, Arc<ActiveAgentState>>>>,
-    /// VDFS 变更表句柄：**每一份**新建的 `ActiveAgentState` 都把自己的
-    /// `Transcript` 接到这张表上。共享句柄而非各建一张——`vdfs.watch` 登记的是
-    /// 插件那一张（`AgentPlugin::change_subs`），别的表上没有订阅者。
-    changes: VdfsChangeSubscriptions,
 }
 
 impl ActiveAgentManager {
-    pub fn new(changes: VdfsChangeSubscriptions) -> Self {
+    pub fn new() -> Self {
         Self {
             agents: Arc::new(RwLock::new(HashMap::new())),
-            changes,
         }
     }
 
@@ -343,10 +332,7 @@ impl ActiveAgentManager {
         if let Some(state) = agents.get(agent_id) {
             return state.clone();
         }
-        let state = Arc::new(ActiveAgentState::with_agent_id(
-            agent_id.to_string(),
-            self.changes.clone(),
-        ));
+        let state = Arc::new(ActiveAgentState::with_agent_id(agent_id.to_string()));
         agents.insert(agent_id.to_string(), state.clone());
         state
     }

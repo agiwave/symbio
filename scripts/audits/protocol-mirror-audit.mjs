@@ -188,16 +188,6 @@ const ALIASES = [
   },
   // 通用 `vdfs.action` 信封已退役：节点动作各自拥有动作键与契约载荷，
   // 前端按动作逐条镜像（见下面 VDFS_ACTION_TEST / EXPORT / ... 各条）。
-  {
-    ts: 'VDFS_ACT_WATCH',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_watch.rs', name: 'ACTION_KEY' },
-    what: '订阅某地址的变更',
-  },
-  {
-    ts: 'VDFS_ACT_UNWATCH',
-    rust: { file: 'crates/symbio-platform/src/contract/vdfs_unwatch.rs', name: 'ACTION_KEY' },
-    what: '取消订阅某地址的变更',
-  },
 
   // —— 节点动作键（通用 `vdfs.action` 信封已退役，每动作独立持有 ACTION_KEY）。
   // 前端仍按 `VDFS_ACTION_*` 镜像；真源按动作归属分处 contract 各动作模块与

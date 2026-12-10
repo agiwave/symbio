@@ -3,9 +3,9 @@
 //! 用于把多个插件（agent、explorer 等）的事件统一汇聚，
 //! 由前端建立一个连接即可订阅所有事件。
 //!
-//! 归属规则：`EventBus` 全局门面位于 `symbio_plugin_api::event_bus`（跨插件共享设施），
-//! 各插件统一 `use symbio_plugin_api::EventBus` 访问，
-//! 不得直接引用本模块（保持"插件互不可见"的分层原则）。
+//! 归属规则：发布入口位于 `symbio_platform::sdk::event_bus::EventBus`（平台发布端口），
+//! 扩展层插件不得直接引用本模块（保持"插件互不可见"的分层原则）；
+//! 消息与运行态的生产方按发布端口投递，不认识这张订阅表。
 
 mod bus;
 mod plugin;

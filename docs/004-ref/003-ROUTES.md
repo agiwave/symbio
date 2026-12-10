@@ -22,7 +22,7 @@ lists: [route-contracts=owner]
 
 | 地址 | 调用方 | 返回类型 | 备注 |
 |---|---|---|---|
-| `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；CLI 侧须与 `vdfs.watch` 动作配对（曾漏后者） |
+| `event_bus/subscribe` | 前端实时面 / CLI | 帧订阅连接 | 收 `kind = "vdfs"` 频道；作用域随连接声明（载荷 `scopes`），订阅即投递 |
 | `home/get_homedir` | 前端（`services/home.ts`） | `home_get_homedir::Response` | 只读；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/get_workspace` | 前端（`services/home.ts`） | `home_get_workspace::Response` | 只读；读 home 自己的 `work.workdir` 配置段；可信 Manager 经 gateway 可达，外部 Model 在入口拒绝 |
 | `home/reload` | 前端（`services/home.ts`） | `home_reload::Response` | 写操作；切换 homedir（可选）并重建全部子插件 |
@@ -104,7 +104,7 @@ lists: [route-contracts=owner]
 ```
 1. 对 `<根>/agent/<id>` 发 `message.post`（`{text}`）→ 入队（受理即返回，回执 `{id}`）
 2. 空间空闲时自行消费该条，由宿主执行体（`symbio-providers/src/orchestrator`）驱动该轮
-3. 下行：event_bus/subscribe + 对 `<根>/agent` 发 `vdfs.watch` 收 vdfs 频道
+3. 下行：event_bus/subscribe（作用域 = `<根>/agent`）收 vdfs 频道
  帧类型:
  - 智能体节点 <…>/agent/<id>：全量节点视图（status 离开 working = 本轮结束）
  - 消息节点 <…>/message/<mid>：delta 追加 / content 替换 / status = removed
@@ -214,7 +214,7 @@ mcp_servers:
 
 ## 入站网关端点
 
-HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关")），外部客户端与 route_v2 同构接入插件树。四类端点：`POST /api/v1/invoke`（对齐 `route_v2`）、`WS /api/v1/ws`（首帧即请求体，此后双向 `PluginFrame`）、`GET /api/v1/events`（SSE，`event_bus/subscribe` 的只读包装，信封原样、仍需另发 `vdfs.watch` 动作）、`GET /api/v1/health`。
+HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关")），外部客户端与 route_v2 同构接入插件树。四类端点：`POST /api/v1/invoke`（对齐 `route_v2`）、`WS /api/v1/ws`（首帧即请求体，此后双向 `PluginFrame`）、`GET /api/v1/events`（SSE，`event_bus/subscribe` 的只读包装，信封原样、订阅地址随 `?agent_adr=` 声明）、`GET /api/v1/health`。
 
 令牌只走 `Authorization: Bearer`；浏览器 WS 经 `Sec-WebSocket-Protocol: symbio.v1, bearer.<token>` 携带（握手只回选 `symbio.v1`）。查询串令牌不被接受。`POST /api/v1/invoke` 可带 `Idempotency-Key`：分派前登记，TTL 内重复回 409，失败释放（语义见 [入站网关专题设计](../../crates/symbio-plugin-gateway/src/docs/114-HTTP入站网关.md "DE-114-HTTP入站网关") §5.1.1）；SSE 在只读模式下拒绝（§5.5）。
 

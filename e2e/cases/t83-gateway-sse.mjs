@@ -9,15 +9,16 @@ import './_selfrun.mjs';
 //
 // 1. 首条事件是 `event_bus` 的 `connected` 信封（订阅真的建立了）；
 // 2. 订阅期间 `event_bus/ping` 的订阅者数 +1（端点的清理责任因此有对照基线）；
-// 3. 登记 `vdfs.watch` 后创建会话，SSE 流上收到 `kind = "vdfs"` 且 `path` 落在
-//    该会话子树内（信封原样过，可以当会话实时面用）；
+// 3. 订阅建立后创建会话，SSE 流上收到 `kind = "vdfs"` 且 `path` 落在该会话子树内
+//    （信封原样过，可以当会话实时面用）；
 // 4. 客户端断开后订阅者数回到基线（**不留下幽灵订阅**——这一条是本轮顺带修的缺口，
 //    没有它，调试连接每断一次就漏一个订阅者）。
 //
-// ## 边界：SSE 不登记 watch、不过滤 kind
+// ## 边界：订阅即投递，不过滤 kind
 //
-// 与 WS 完全同构：总线只负责广播，**收不收得到会话流取决于 `vdfs.watch`**。
-// 因此本用例自己登记 watch——端点不替调用方做这件事，也不按 `kind` 过滤。
+// 与 WS 完全同构：`?agent_adr=` 既是可见范围声明，也是投递过滤口径。总线按
+// 作用域前缀投帧，**收不收得到会话流只取决于订阅地址**。因此本用例不需要任何
+// 前置登记动作，也不按 `kind` 过滤。
 import {
   agentAdr, MockLlm,
   makeHomedir,
@@ -160,10 +161,7 @@ export default defineCase(
         'SSE 订阅期间订阅者数应比基线多一',
       );
 
-      // ── ③ 登记 watch 后创建会话：SSE 上应收到该子树的 vdfs 变更 ──
-      const watched = await cli.actionInvoke(mount, 'vdfs.watch');
-      assertEq(watched.status, 200, `vdfs/watch 应成功（${watched.status}）`);
-
+      // ── ③ 创建会话：SSE 上应收到该子树的 vdfs 变更（订阅即投递，无需登记） ──
       const created = await cli.actionInvoke(
         mount,
         'vdfs.write',

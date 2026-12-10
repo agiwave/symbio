@@ -9,12 +9,12 @@
 //!   （分文件的判据是「那一段错了谁会红」，各自的模块头写着它红的那一面）；
 //! - 线上动作（`payload_key()` + 契约载荷桶）与域内操作枚举 [`VdfsOp`] 的翻译、
 //!   以及域响应到线上载荷的装配，都收在本文件——契约形状不进域文件；
-//! - 本文件另带**跨域共用的读值**（`transcript_of` / `runtime_of` / `nodes_of_agents` …）
-//!   与订阅表（`watch` / `unwatch`）：它们服务的是「同一个值在几个域里长一样」，
-//!   红的是**几面同时**，因此留在路由这一处，不跟着域分散；
+//! - 本文件另带**跨域共用的读值**（`transcript_of` / `runtime_of` / `nodes_of_agents` …）：
+//!   它们服务的是「同一个值在几个域里长一样」，红的是**几面同时**，因此留在路由
+//!   这一处，不跟着域分散；
 //! - 写侧：**本文件不实现任何写语义**——各域方法把 `Write` / `Delete` / `Action` 翻译成
 //!   对 `commands` 的调用（消息改写 / 截断 / 清空、会话新建 /
-//!   覆盖 / 删除），再把变更投进这里的订阅表。写语义归 `commands`，调用身份与资源域的
+//!   覆盖 / 删除），再把变更直投事件总线。写语义归 `commands`，调用身份与资源域的
 //!   权限边界由各域入口收窄。
 
 use super::actions;
@@ -22,19 +22,16 @@ use super::*;
 use crate::stats_reading::present_message;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::plugin::ActionRequest;
-use symbio_platform::kernel::vdfs::{VdfsChangeSink, VdfsError, VdfsNode, VdfsResult};
+use symbio_platform::kernel::vdfs::{VdfsError, VdfsNode, VdfsResult};
 use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     plugin_error_as_vdfs, respond, respond_empty, VdfsCaller, VdfsContent, VdfsItem, VDFS_CALLER,
-    VDFS_SINK,
 };
 
 /// 域内操作枚举（线上动作的域内落点）。
@@ -56,16 +53,12 @@ pub(crate) enum VdfsOp {
         action: String,
         payload: Option<Value>,
     },
-    Watch {
-        sink: VdfsChangeSink,
-    },
-    Unwatch,
 }
 
 /// 域响应（**线上形状的唯一装配点**收在 [`respond_vdfs`]）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
 /// write → `vdfs_write::Response`、action → `action::Outcome`、
-/// delete / mkdir / watch / unwatch → 空载荷。
+/// delete / mkdir → 空载荷。
 pub(crate) enum VdfsReply {
     List(Vec<VdfsItem>),
     Stat(VdfsNode),
@@ -211,14 +204,6 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
                 .map_err(plugin_error_as_vdfs)?
                 .payload,
         }),
-        Some(vdfs_watch::ACTION_KEY) => Ok(VdfsOp::Watch {
-            // 缺席即静默：没有编排方的 watch 收到请求后无处投递，但订阅本身成立
-            // （机制口径）；传空 sink 也把登记做完。
-            sink: ctx
-                .get(VDFS_SINK)
-                .unwrap_or_else(|| Arc::new(|_: symbio_platform::kernel::vdfs::VdfsChange| {})),
-        }),
-        Some(vdfs_unwatch::ACTION_KEY) => Ok(VdfsOp::Unwatch),
         _ => Err(VdfsError::NotImplemented),
     }
 }
@@ -226,7 +211,7 @@ fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
 /// 域响应 → 线上载荷（**响应形状的唯一装配点**）：
 /// stat → `VdfsNode`、list → `Vec<VdfsItem>`、read → `VdfsContent`、
 /// write → `vdfs_write::Response`、action → `action::Outcome`、
-/// delete / mkdir / watch / unwatch → 空载荷。
+/// delete / mkdir → 空载荷。
 pub(super) fn respond_vdfs(resp: VdfsReply) -> PluginInvokeResponse<PluginPayload> {
     match resp {
         VdfsReply::List(items) => respond(&items),
@@ -327,57 +312,6 @@ impl AgentPlugin {
 }
 
 impl AgentPlugin {
-    /// 订阅：把 sink 登记进本插件的变更订阅表（`unwatch` 时按引用计数摘除）。
-    ///
-    /// provider 是**变更源的持有者**，因此这里不需要轮询——写入 / 删除路径
-    /// 直接投递（见 [`AgentPlugin::notify_change`]）。投递在机制层收敛为
-    /// **恰好一次**：重叠订阅（清单订根 + 转写订子树）不会把同一条变更投两遍。
-    ///
-    /// ## 路径不在这里收敛（容易看错，特此写明）
-    ///
-    /// 表里的路径与投递出的路径都是 **provider 根口径**（与 `list` / `stat`
-    /// 同一坐标系：`<id>`、`<id>/message/<mid>`），本方法**原样登记**、不做任何
-    /// 前缀处理。
-    ///
-    /// 看起来「应该」把它收敛成相对被订阅 `path` 的路径，但那样反而会错：
-    /// 容器的 `watch` 包装器（`CompositeVdfs`）只补**挂载名**（首段），
-    /// 不是补被订阅的整条路径——它把 `(dir, rel)` 拆开，`rel` 传给了 provider，
-    /// 回填时只加 `dir`。因此 provider 报出的路径必须仍是 provider 根口径，
-    /// 容器补上挂载名后才是树内全路径：
-    ///
-    /// ```text
-    /// watch("agent/abc/message") → dir = "agent", rel = "abc/message"
-    /// provider 报 "abc/message/m1" → 容器补成 "agent/abc/message/m1"  ✓
-    /// 若这里先剥成 "m1"        → 容器补成 "agent/m1"          ✗
-    /// ```
-    ///
-    /// 代价是订阅者会收到兄弟子树的变更（订阅一个会话会看到别的会话的事件）；
-    /// 消费者按路径前缀自行过滤即可，正确性不受影响。
-    pub(super) async fn watch_at_path(&self, path: &str, sink: VdfsChangeSink) -> VdfsResult<()> {
-        self.change_subs.watch(path, sink);
-        Ok(())
-    }
-
-    /// 取消订阅：与 [`Self::watch_at_path`] 严格配对——引用计数归零才真正摘掉。
-    pub(super) async fn unwatch_at_path(&self, path: &str) -> VdfsResult<()> {
-        self.change_subs.unwatch(path);
-        Ok(())
-    }
-
-    pub(super) async fn dispatch_watch(&self, path: &str, req: VdfsOp) -> VdfsResult<VdfsReply> {
-        match req {
-            VdfsOp::Watch { sink } => {
-                self.watch_at_path(path, sink).await?;
-                Ok(VdfsReply::Unit)
-            }
-            VdfsOp::Unwatch => {
-                self.unwatch_at_path(path).await?;
-                Ok(VdfsReply::Unit)
-            }
-            _ => Err(VdfsError::NotImplemented),
-        }
-    }
-
     /// 会话转写（**含在途消息**）——`<根>/agent/<id>/message` 的唯一数据源。
     ///
     /// 落库转写 ∪ 本轮在途缓冲。之所以要并上后者：流式期间消息**还没落库**

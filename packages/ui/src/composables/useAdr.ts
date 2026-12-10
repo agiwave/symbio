@@ -1505,18 +1505,18 @@ export function useAdr(opts: UseAdrOptions) {
     }
   }
 
-  // 订阅范围 = **绑定地址**（含整棵子树）。三件事由 `subscribeAdrChanged` 一次办妥：
-  // 后端 `vdfs.watch` 登记（引用计数 + 串行链，最后一个订阅者撤走才摘除）、
-  // 总线 `vdfs` 频道、以及**前端本地通道**（`publishAdrChangedLocal`——会话 store
-  // 的乐观写靠它通知其它页面；从前用裸 `subscribe` 收不到这条通道）。
+  // 订阅范围 = **绑定地址**（含整棵子树）。两件事由 `subscribeAdrChanged` 一次办妥：
+  // 作用域登记（前缀随建连声明给后端，后端按前缀投帧）、以及**前端本地通道**
+  // （`publishAdrChangedLocal`——会话 store 的乐观写靠它通知其它页面；从前用裸
+  // `subscribe` 收不到这条通道）。
   //
   // 订「绑定地址」而不是「当前目录」：左栏子目录的增删要能刷新导航，而那类变更
   // 落在 `addr` 上、不在 `cwd` 子树里；`cwd` 只是 `addr` 的子目录，本就在其子树内，
   // 后端按前缀投递子树变更，因此订 `addr` 覆盖得住。代价是邻目录的变更也会送到
   // handler，由 `affects` 收窄。
   //
-  // 「虚拟根不在任何 provider 身上、不该登记 watch」这条知识归 `subscribeAdrChanged`
-  // 所有（它内部跳过根），本层不再复述。
+  // 「虚拟根不是一个作用域前缀」这条知识归 `subscribeAdrChanged` 所有
+  // （空前缀 = 不限定，不登记），本层不再复述。
   let releaseChanges: (() => void) | null = null
 
   // 绑定地址变化 = 换了一个数据地址：换订阅 + 整体重载（左栏、选中、当前目录）。

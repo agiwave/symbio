@@ -24,5 +24,7 @@ ignore = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# 单测钉住 sdk 发布端口经 creator 装到本插件的投递实现——测试面允许直达平台发布入口。
+symbio-platform = { path = "../symbio-platform" }
 # 测试用：tokio 时间控制（start_paused / advance）
 tokio = { workspace = true, features = ["test-util"] }

@@ -1,15 +1,15 @@
 //! 事件总线的**发布端口** —— 投递由实现声明。
 //!
-//!  之后本域**只留投递机制面**：发布入口 [`EventBus`]、端口 trait
-//! [`EventBusPublisher`] 与装配 id [`EVENT_BUS_SINK`]。线上契约（信封构建、解包、
-//! 频道词表）已迁入 `symbio-contract::event_bus`——它们是插件间共享、内核不读的
-//! 纯形状，按  规则 B 归契约层；本域的三个符号有状态（creator 装配），按
-//! 规则 C 留服务层。
+//! 本域**只留投递机制面**：发布入口 [`EventBus`]、端口 trait [`EventBusPublisher`]
+//! 与装配 id [`EVENT_BUS_SINK`]。线上契约（信封构建、解包、频道词表）住契约层
+//! `symbio_platform::contract::event_bus`——它们是插件间共享、内核不读的纯形状。
 //!
-//! 投递实现（订阅登记表、扇出、慢消费者处置、resync 补送）住 event_bus 插件
+//! 投递实现（帧日志、游标订阅、扇出、重同步兜底）住 event_bus 插件
 //! （`crates/symbio-plugin-event_bus/src/bus.rs`）——它们是该插件作为「总线」的全部机制，
 //! 与内核语法、sdk 的其它机制没有共享面；住在 sdk 只会让每个插件引用一张它不该认识的
 //! 全局表。发布方（[`EventBus::try_publish`]）只认端口，不认表。
+//!
+//! 机制与协议的权威表述见 `docs/003-design/064-事件总线帧日志与游标订阅.md`。
 //!
 //! 名字叫「总线」而它不承担路由，是有意的取舍而不是待补的债：`event_bus` 是插件身份，
 //! `bus_event` 是**跨栈线上名**（前端、cli、telegram、子智能体转播桥四方都在解它），

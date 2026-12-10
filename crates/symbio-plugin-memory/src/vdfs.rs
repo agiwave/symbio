@@ -57,14 +57,11 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-    ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
-    PluginPayload, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, PLUGIN_FILE, VDFS_CALLER, VDFS_SINK,
+    respond, vdfs_notify_change, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsCaller, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, PLUGIN_FILE, VDFS_CALLER,
 };
 
 const LABEL: &str = PLUGIN_TITLE;
@@ -206,18 +203,6 @@ impl MemoryPlugin {
                      如需清空，请向 `{MEMORY_FILE}` / `{WORKSPACE_FILE}` 写入空内容。"
                 ))
                 .into())
-            }
-            Some(vdfs_watch::ACTION_KEY) => {
-                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
-                vdfs_watch_changes(PLUGIN_ID_MEMORY, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_MEMORY, path).await?;
-                respond_empty()
             }
             // mkdir / action 等动作对本挂载点无意义（与旧 dispatch 的兜底分支一致）
             _ => Err(VdfsError::NotImplemented.into()),

@@ -28,8 +28,6 @@ use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::message_post;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 
 const IDEMPOTENCY_TTL: Duration = Duration::from_secs(600);
 const IDEMPOTENCY_CAPACITY: usize = 4096;
@@ -71,11 +69,6 @@ const MODEL_VDFS_READS: &[&str] = &[
     "agent.stats",
     "agent.changes",
 ];
-
-/// 会话子树的变更订阅动作（与读动作同一授权口径）。
-fn is_vdfs_watch_action(action: &str) -> bool {
-    action == vdfs_watch::ACTION_KEY || action == vdfs_unwatch::ACTION_KEY
-}
 
 /// 实时订阅的**订阅地址**字段（`metadata.scope`）：「这条连接关心哪些地址」。
 ///
@@ -176,7 +169,7 @@ pub fn authorize_model_message_at(
     // 动作标识决定这条调用走哪条校验：VDFS 动作族（成员是 VDFS 插件自己导出的
     // `ACTION_KEY`）走地址域校验，投递走投递闸，其余只放行系统握手。地址就是
     // route——容器按地址首段分发。
-    let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str()) || is_vdfs_watch_action(&action);
+    let is_vdfs_call = MODEL_VDFS_READS.contains(&action.as_str());
     // 投递（`message.post`）：外部 Model 的唯一写面。收件箱 `vdfs.write` 已关闭
     // （DE-063 §5），`vdfs.write` 因此不在放行集里——它不再是一条投递路径。
     let is_post = action == message_post::ACTION_KEY;

@@ -17,8 +17,6 @@ import {
   VDFS_ACT_LIST,
   VDFS_ACT_READ,
   VDFS_ACT_STAT,
-  VDFS_ACT_UNWATCH,
-  VDFS_ACT_WATCH,
   VDFS_ACT_WRITE,
   adrAccessOf,
   adrRouteOf,
@@ -316,8 +314,7 @@ export function downloadBlob(filename: string, data: BlobPart, mime = 'applicati
 /**
  * 删除节点（目录需 recursive）。
  *
- * **无回执载荷**：删哪儿是调用方自己说的，回执里没有信息量（与 watch / unwatch
- * 同形：成功即成功）。
+ * **无回执载荷**：删哪儿是调用方自己说的，回执里没有信息量（成功即成功）。
  */
 export async function deleteAdr(path: string, recursive = false): Promise<void> {
   await callPlugin(adrRouteOf(path), { recursive }, undefined, {
@@ -371,26 +368,6 @@ export async function callAction<T = unknown>(
   return callPlugin<T>(adrRouteOf(addr), body, undefined, {
     ...ctx,
     metadata: { ...(ctx?.metadata ?? {}), action },
-  })
-}
-
-/**
- * 订阅 / 取消订阅指定子树的数据变更（生命周期与视图严格绑定）。
- * 两个函数均吞错：无实时能力的 provider 由后端默认 no-op。
- */
-export async function watchAdr(path: string): Promise<void> {
-  await withFallback(() => callPlugin(adrRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_WATCH } }), () => {}, {
-    tag: 'vdfs-service',
-    what: `watchAdr(${path}) failed`,
-    level: 'debug',
-  })
-}
-
-export async function unwatchAdr(path: string): Promise<void> {
-  await withFallback(() => callPlugin(adrRouteOf(path), {}, undefined, { metadata: { action: VDFS_ACT_UNWATCH } }), () => {}, {
-    tag: 'vdfs-service',
-    what: `unwatchAdr(${path}) failed`,
-    level: 'debug',
   })
 }
 

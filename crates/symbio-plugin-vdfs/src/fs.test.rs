@@ -7,18 +7,17 @@ use super::*;
 use async_trait::async_trait;
 use std::path::Path;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, respond_empty, ActionRequest, IntoPayload,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsContent,
-    VDFS_PARENT_ADDR, WORKDIR,
+    payload_as, plugin_error_as_vdfs, ActionRequest, IntoPayload, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginMeta, PluginSimpleRequest, VdfsContent, VDFS_PARENT_ADDR,
+    WORKDIR,
 };
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
 type Resp = PluginInvokeResponse<PluginPayload>;
 
-/// key-only 动作（stat / read / watch / …）的门面调用：动作标识写进标记桶
+/// key-only 动作（stat / read / …）的门面调用：动作标识写进标记桶
 async fn call_key<T>(fs: &UnifiedFs, addr: &str, action: &'static str) -> VdfsResult<T>
 where
     T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
@@ -88,13 +87,6 @@ impl Plugin for V {
                 name: None,
                 created: true,
             }),
-            Some(vdfs_watch::ACTION_KEY) => {
-                if let Some(sink) = ctx.get(VDFS_SINK) {
-                    sink(VdfsChange::bare("agent/abc"));
-                    sink(VdfsChange::bare("agent/old"));
-                }
-                respond_empty()
-            }
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -349,48 +341,6 @@ async fn write_response_is_passed_through_untouched() {
 // 在结构上不可能发生**——契约请求的载荷里不再有任何地址字段，一次调用只有
 // 一个地址（route 的 `path` 参数），而它必然落在唯一的半边里。这比「运行时判
 // 一段前缀再拒绝」是更强的保证：守卫从代码里消失，因为要守的形态没了。故不再有用例。
-
-/// 事件路径同样回到展示口径：订阅者看到的坐标系与请求时一致
-#[tokio::test]
-async fn watch_retags_change_paths() {
-    struct W;
-    #[async_trait]
-    impl Plugin for W {
-        fn meta(&self) -> PluginMeta {
-            PluginMeta::new("w", "w")
-        }
-
-        async fn route(self: Arc<Self>, _path: String, ctx: Ctx) -> Resp {
-            if ctx.payload_key().as_deref() == Some(vdfs_watch::ACTION_KEY) {
-                if let Some(sink) = ctx.get(VDFS_SINK) {
-                    sink(VdfsChange::bare("agent/abc"));
-                    sink(VdfsChange::bare("agent/old"));
-                }
-            }
-            respond_empty()
-        }
-    }
-    let f = fs_with_virtual(Arc::new(W) as Arc<dyn Plugin>);
-    // 捕获到的变更路径（挂载名补全后的展示口径）
-    type Captured = Arc<std::sync::Mutex<Vec<String>>>;
-    let got: Captured = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let out = got.clone();
-    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(vdfs_watch::ACTION_KEY).unwrap();
-    ctx.set(
-        VDFS_SINK,
-        Arc::new(move |c: VdfsChange| {
-            out.lock().unwrap().push(c.path); // grep-audit-allow S-002: temporary guard drops at this semicolon; await is outside the callback
-        }) as VdfsChangeSink,
-    );
-    f.call("vap://agent", &ctx).await.unwrap();
-
-    let events = got.lock().unwrap().clone();
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0], "vap://agent/abc".to_string());
-    // 兄弟子树的变更同样补上挂载前缀——坐标系始终只有一个
-    assert_eq!(events[1], "vap://agent/old".to_string());
-}
 
 /// 未知操作地址（穿越）在分流阶段就失败，不会两半都试一遍
 #[tokio::test]

@@ -5,7 +5,6 @@
 use super::*;
 
 use std::path::Path;
-use symbio_platform::kernel::vdfs::VdfsChangeSink;
 use symbio_plugin_api::{
     payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest,
@@ -31,7 +30,7 @@ where
     payload_as(resp)
 }
 
-/// 无形响应动作（delete / mkdir / watch / unwatch）：空载荷，只关心成败与错误形状
+/// 无形响应动作（delete / mkdir）：空载荷，只关心成败与错误形状
 async fn call_unit(p: Arc<dyn Plugin>, addr: &str, payload: impl IntoPayload) -> VdfsResult<()> {
     let ctx = vctx();
     ctx.set_payload(payload).unwrap();
@@ -241,37 +240,37 @@ async fn presentation_ext_is_not_part_of_the_address() {
     assert_eq!(node.name, "demo");
 }
 
-/// 广播频道按 `kind` 全局持有（同一 provider 会被每次 traverse 重新构造），
-/// 因此订阅类测试必须用**独占的 kind**，否则与同 binary 内其它测试互相串台。
+/// 写 / 删成功后直投总线（`vdfs_notify_change`）：provider 不持订阅表，
+/// 投递行为由 `symbio-plugin-event_bus` 的 `bus.test.rs` 钉住；
+/// 本用例只钉「写删都产生变更、删除不存在条目不炸」的状态语义。
 #[tokio::test]
-async fn watch_and_unwatch_are_paired() {
+async fn write_and_delete_announce_changes() {
     let tmp = tempfile::tempdir().unwrap();
-    let s: Arc<dyn Plugin> = Arc::new(DirVdfs::at(tmp.path(), "watch-skill", "SKILL.md"));
-    let store = DirVdfs::at(tmp.path(), "watch-skill", "SKILL.md");
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink: VdfsChangeSink = {
-        let seen = seen.clone();
-        Arc::new(move |c: symbio_platform::kernel::vdfs::VdfsChange| {
-            seen.lock().unwrap().push(c.path);
-        })
-    };
-    // sink 经 ctx 键传入（容器转发时改写坐标系）；动作标识在标记桶上
-    let ctx = vctx();
-    ctx.set_payload(vdfs_watch::ACTION_KEY).unwrap();
-    ctx.set(VDFS_SINK, sink);
-    s.clone().route(String::new(), ctx).await.unwrap();
+    let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
 
+    // 写：成功后直投一条变更（本进程无声明 ⇒ 静默，但状态已写）
     store.write_text("demo", "# x").await.unwrap();
-    // 广播是同步投递；给本轮调度一点时间
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert_eq!(seen.lock().unwrap().as_slice(), ["demo"]);
+    assert!(store.exists("demo"), "写后条目必须存在");
+    assert_eq!(store.read_text("demo").await.unwrap(), "# x");
 
-    let ctx = vctx();
-    ctx.set_payload(vdfs_unwatch::ACTION_KEY).unwrap();
-    s.route(String::new(), ctx).await.unwrap();
-    store.write_text("demo", "# y").await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert_eq!(seen.lock().unwrap().len(), 1, "unwatch 后不得再收到事件");
+    // 删：成功后直投一条变更
+    call_unit(
+        Arc::new(store.clone()),
+        "demo",
+        vdfs_delete::Request { recursive: true },
+    )
+    .await
+    .unwrap();
+    assert!(!store.exists("demo"), "删后条目必须消失");
+
+    // 删不存在的条目：直投不发生（remove 返回 false，不广播）
+    call_unit(
+        Arc::new(store.clone()),
+        "demo",
+        vdfs_delete::Request { recursive: true },
+    )
+    .await
+    .unwrap_err();
 }
 
 #[tokio::test]

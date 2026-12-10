@@ -2,45 +2,46 @@
  * 统一事件总线 - 前端服务层
  *
  * 与后端 `core/event_bus` 插件通讯，建立单一长连接，
- * 接收后端推送的 `bus_event` 帧（已带 `kind` / `principal`）。
+ * 接收后端推送的 `bus_event` 帧（`kind` + 载荷）。
  *
  * 设计：
  * - **单连接**：app 启动时只调用一次 `connectEventBus()`
  * - **类型安全**：`BusEvent.kind` 是字面量联合，可直接分发
- * - **订阅式**：`subscribe({ kind, principal }, handler)` 注册回调
+ * - **订阅式**：`subscribe({ kind }, handler)` 注册回调
+ * - **游标订阅**：连接建立即订阅，作用域随连接声明；后端按前缀投帧
  * - **自动重连**：连接断开时按指数退避重连
- * - **不假设顺序**：状态由节点承载（幂等全量视图），因此本模块**没有**
- *   「回放缓冲 / 快照补帧」那类补丁——见 `subscribe` 的说明。
+ *
+ * 机制与协议的权威表述见
+ * `../../../../docs/003-design/064-事件总线帧日志与游标订阅.md`。
  */
 
 import { connectPlugin, type Connection, type ConnectEvent } from './plugin'
-import { watchAdr, unwatchAdr } from './adr'
 import { logger } from '@/utils/logger'
 import { markConnected, markReconnecting, resetConnectionStatus } from './connectionStatus'
 import { VDFS_BUS_RESYNC, VDFS_EVENT_KIND, type AdrChange } from '@/schemas/adr'
-import { adrRoot } from '@/schemas/adrRoot'
 import { ROUTE_EVENT_BUS_SUBSCRIBE } from '@/constants/routes.gen'
 
 /**
  * 从后端 `event_bus` 收到的统一事件结构
+ *
+ * 信封只有两层：外层 `type`，内层 `kind` + 业务载荷。业务身份一律在载荷自己的
+ * 地址里（VDFS 变更的 `path`），信封不带主体字段——投递过滤是**连接级作用域**
+ * 的事，不是逐帧字段的事。
  */
 export interface BusEvent {
   type: 'bus_event'
   data: {
     // 闭集：'vdfs'（资源变更，业务身份在载荷的地址里）| 'system'（总线自身握手）
     kind: string
-    principal: string | null // 关联主体（会话地址）；null = 不限定/无主体
     data: unknown             // 原始业务数据（消费者按 kind 窄化类型）
   }
 }
 
 /**
- * 订阅过滤器：kind 必须匹配；principal 精确匹配（null 表示不限定）
+ * 订阅过滤器：kind 必须匹配
  */
 export interface BusSubscriptionFilter {
   kind: string
-  /** null/undefined 表示不限定具体主体地址 */
-  principal?: string | null
 }
 
 /**
@@ -71,18 +72,18 @@ interface EventBusState {
   /** 前端模式：页面间本地通知注册表（资源变更，与后端事件同构） */
   localAdrHandlers: Set<(change: AdrChange) => void>
   /**
-   * 后端明示「你可能漏了变更」时（通道曾满），或**本端重连成功**后要执行的重读动作。
+   * 本端已登记的**订阅作用域前缀**（建连时随 `scopes` 一起声明给后端）。
    *
-   * 为什么需要它：本频道**没有序号**，丢帧本身不可检测。已知的丢帧有两处，都由
-   * 本集合兜底：
+   * 后端按前缀投帧，因此这里只增不减地记着「本端关心哪些地址」——撤走最后一个
+   * 订阅者时前缀移除，下一次建连不再声明它。作用域是**连接属性**，不是逐帧过滤：
+   * 前端本地仍做一次 `adrChangeInScope` 双重过滤（幂等，防后端配置漂移）。
+   */
+  scopes: Set<string>
+  /**
+   * 后端明示「你可能漏了变更」时（游标过期 / 缓冲溢出）要执行的重读动作。
    *
-   * - **通道满**：后端丢帧但保留订阅，并补送一条 resync 指令
-   *   （`VDFS_BUS_RESYNC`）——这是消费端唯一能知道「我刚才漏了东西」的信道指令；
-   * - **连接断开期间**：后端 `try_publish` 见 `is_closed` 会摘除订阅，帧被静默
-   *   丢弃，且**不补 resync**（订阅已经不在表里，没人知道该通知谁）。因此重连
-   *   成功那一刻必须由**本端**补一次重读——否则断开期间的变更永久丢失，而且
-   *   丢在中段的增量会破坏「本地正文恒为真值前缀」这个前提，守卫不会纠正它，
-   *   只会一直错到用户切走再切回。
+   * 为什么需要它：重同步指令是**兜底**，不是丢帧的常态处置。两个触发点都在后端
+   * （游标落后超过缓冲容量、缓冲已滚过该游标），含义都是「按自己的作用域幂等重读」。
    *
    * 登记了本动作的作用域会整份重读，未登记者靠下一次变更或用户导航自愈
    * （幂等全量视图下这是安全的，只是慢一点）。
@@ -93,22 +94,6 @@ interface EventBusState {
    * 首次连接时各作用域还没有「本地视图可能落后」这回事，白重读一次只是浪费。
    */
   everConnected: boolean
-  /**
-   * 已向后端登记的路径 → 引用计数。
-   *
-   * 后端 `vdfs.watch` 是按路径引用计数的（`AdrChangeSubscriptions`），前端必须
-   * 一一对应地登记与摘除，否则要么重复投递（叠字）、要么提前摘掉别人的订阅。
-   */
-  adrWatchCounts: Map<string, number>
-  /**
-   * 每个路径的在途 watch / unwatch 链。
-   *
-   * 登记与摘除都是异步调用，**乱序到达即永久错位**：快速切换会话时，
-   * `unwatch(A)` 若晚于 `watch(A)` 发出并先到后端，计数就被清零，随后
-   * `watch(A)` 又建一条——此后该路径的订阅再也摘不掉（幽灵订阅）。
-   * 链上每一环等前一环结束，保证后端的计数变化严格按本端的发起顺序应用。
-   */
-  adrWatchChain: Map<string, Promise<void>>
 }
 
 const _G = globalThis as typeof globalThis & { __symEventBusState?: EventBusState }
@@ -120,13 +105,13 @@ const S: EventBusState = _G.__symEventBusState ?? (_G.__symEventBusState = {
   reconnectTimer: null,
   reconnectDelay: 1000,
   localAdrHandlers: new Set(),
+  scopes: new Set(),
   resyncHandlers: new Set(),
   everConnected: false,
-  adrWatchCounts: new Map(),
-  adrWatchChain: new Map()
 })
 // HMR：模块重载后复用旧 state 对象，后加的字段可能不存在——补齐而不是让它变成 undefined
 S.everConnected ??= false
+S.scopes ??= new Set()
 const _maxReconnectDelay = 30000
 
 /**
@@ -142,9 +127,8 @@ export function _resetEventBusForTest(): void {
   S.everConnected = false
   S.subscribers.clear()
   S.localAdrHandlers.clear()
+  S.scopes.clear()
   S.resyncHandlers.clear()
-  S.adrWatchCounts.clear()
-  S.adrWatchChain.clear()
   resetConnectionStatus()
 }
 
@@ -171,7 +155,9 @@ export async function connectEventBus(): Promise<Connection> {
         logger.warn('[event-bus]', 'Close stale connection failed:', e)
       }
     }
-    const conn = await connectPlugin(ROUTE_EVENT_BUS_SUBSCRIBE, {}, handleConnectionEvent, {})
+    // 作用域随连接声明：后端按前缀投帧（游标订阅，见 DE-064 §3.2）。
+    // 一个前缀都没有 = 不限定（收全部业务帧）——CLI / telegram 等消费方就是这个形态。
+    const conn = await connectPlugin(ROUTE_EVENT_BUS_SUBSCRIBE, { scopes: [...S.scopes] }, handleConnectionEvent, {})
     // 重连判定必须在赋值之前取：`handleConnectionEvent` 在断开时已把
     // `S.connection` 置空，事后看是分不出「首连」与「重连」的。
     const isReconnect = S.everConnected
@@ -182,9 +168,9 @@ export async function connectEventBus(): Promise<Connection> {
     markConnected()
     logger.info('[event-bus]', 'Event bus connected', conn.connectionId)
 
-    // 重连成功 ⇒ 断开期间的变更已经丢光了（后端见 `is_closed` 摘掉了订阅，
-    // 帧被静默丢弃且不补 resync——订阅不在表里，没人知道该通知谁）。这里由本端
-    // 补一次重读。**只对重连做**：首连时各作用域还没有「本地视图可能落后」这回事。
+    // 重连成功 ⇒ 断开期间的变更可能已丢（后端游标过期时会补 resync，但那条指令
+    // 走的是**新连接**，本端未必赶得上处理）。这里由本端补一次重读兜底。
+    // **只对重连做**：首连时各作用域还没有「本地视图可能落后」这回事。
     if (isReconnect) {
       fireResync('重连成功')
     }
@@ -210,21 +196,13 @@ export async function connectEventBus(): Promise<Connection> {
  * 订阅事件总线
  *
  * - `filter.kind` 必填（如 `VDFS_EVENT_KIND`）
- * - `filter.principal` 可选（完整主体地址；null/undefined 接收所有该 kind 的事件）
  * - 首次订阅时会自动触发总线连接；连接是全局单例
  *
- * ## 这里**没有**回放缓冲
+ * ## 投递过滤在**连接**上，不在这里
  *
- * 曾经有一段「切换会话防乱序」的机制：订阅具体 `principal` 时先拉
- * `event_bus/pending/snapshot`，在快照派发完之前把实时事件缓存起来，再按
- * 「先快照 → 后实时」的顺序派发——因为 `Status` / `Abort` 这类事件的**顺序**
- * 决定 UI 对错。
- *
- * 那段机制存在的唯一理由，就是「事件是有顺序的」这个前提。会话显示现在不再
- * 消费任何事件：运行态是**智能体节点的属性**，变更携带全量节点视图，因此幂等、
- * 可交换、丢一次也不影响正确性（见
- * `../../../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md` §4）。
- * 前提没了，补丁也就不需要了。
+ * 本函数只登记「本端关心哪个 kind」。地址维度的过滤是**连接级作用域**的事：
+ * 建连时随 `scopes` 声明给后端，后端按前缀投帧。因此这里不做路径判定——
+ * 需要按地址分流消费者走 [`subscribeAdrChanged`]（它同时登记作用域与本地通道）。
  *
  * @returns 取消订阅函数
  */
@@ -234,10 +212,7 @@ export function subscribe(
 ): () => void {
   const sub: BusSubscription = {
     id: S.nextSubId++,
-    filter: {
-      kind: filter.kind,
-      principal: filter.principal ?? null
-    },
+    filter: { kind: filter.kind },
     handler
   }
   S.subscribers.add(sub)
@@ -309,18 +284,19 @@ export function adrChangeInScope(scope: AdrChangeScope, path: string): boolean {
 /**
  * 订阅一类资源的变更（后端总线 + 前端本地通道共用同一作用域判定）。
  *
- * 本函数只做「频道 + 前缀」两件事，**不解释变更语义**——哪些变更重拉、
+ * 本函数只做「作用域登记 + 前缀分流」两件事，**不解释变更语义**——哪些变更重拉、
  * 哪些变更就地应用，归消费者。
  *
- * ## 向后端登记 watch（本函数不可省的一半）
+ * ## 作用域是连接属性，随建连声明
  *
- * 后端只向**登记过路径**的订阅者投递变更（`vdfs.watch` → `AdrChangeSubscriptions`）。
- * 只 `subscribe` 总线而不登记，等于在一条没人开闸的频道上等事件——前端模式
- * （`publishAdrChangedLocal`）照常工作、单测照常通过，接上真实后端后**一条
- * 变更都收不到**。因此这里按作用域前缀登记，并在最后一个订阅者撤走时摘除。
+ * 后端事件总线按**连接级作用域前缀**过滤投递（帧日志 + 游标订阅，见
+ * `docs/003-design/064-事件总线帧日志与游标订阅.md`）。本函数把前缀登记进
+ * [`S.scopes`]，下一次建连随 `scopes` 一起声明给后端；连接已建立时，新前缀在
+ * 下一次重连生效——在此之前本端 `adrChangeInScope` 的双重过滤保证语义不变
+ * （幂等，只是后端会多投一些帧）。
  *
- * 登记是异步的且**不能等**：订阅必须在同步语义下立即生效（否则订阅发生在
- * await 之前、期间的变更全部丢失），所以放进顺序链里 fire-and-forget。
+ * 作用域前缀为空 = 不限定（收全部业务帧）——CLI / telegram 等消费方靠单连接
+ * 收全部帧，因此空作用域是合法且常见的形态。
  *
  * @returns 取消订阅函数
  */
@@ -340,18 +316,14 @@ export function subscribeAdrChanged(
   // 后端「你漏了变更」指令的落地：由调用方决定怎么重读自己的作用域
   if (onResync) S.resyncHandlers.add(onResync)
 
+  // 连接级作用域：登记前缀，建连时随 `scopes` 声明给后端
+  const prefix = normPrefix(scope.prefix)
+  if (prefix) S.scopes.add(prefix)
+
   // 后端消息通道：订阅事件总线的 vdfs 频道
   const unsub = subscribe({ kind: VDFS_EVENT_KIND }, (busEvent) => {
     dispatch(busEvent.data?.data as AdrChange)
   })
-
-  // 向后端登记作用域前缀（同一前缀的多个订阅者共享一次登记）。
-  // `<根>` 根本身不在任何 provider 身上、无实时能力，登记它会换来后端报错——
-  // 订根的人只能靠各自拉取，这里与文件浏览器的处理保持一致。
-  const watchPath = normPrefix(scope.prefix)
-  if (watchPath && watchPath !== adrRoot()) {
-    setAdrWatch(watchPath, 1)
-  }
 
   let released = false
   return () => {
@@ -360,38 +332,8 @@ export function subscribeAdrChanged(
     unsub()
     S.localAdrHandlers.delete(dispatch)
     if (onResync) S.resyncHandlers.delete(onResync)
-    if (watchPath && watchPath !== adrRoot()) setAdrWatch(watchPath, -1)
+    if (prefix) S.scopes.delete(prefix)
   }
-}
-
-/**
- * 登记 / 摘除一条后端订阅（引用计数 + 串行链）。
- *
- * `+1` 表示新增一个消费者，`-1` 表示释放一个；计数归零才真正 `vdfs.unwatch`。
- * 同一路径上的调用严格按发起顺序执行，避免 watch/unwatch 乱序导致的永久错位。
- */
-function setAdrWatch(path: string, delta: 1 | -1): void {
-  const prev = S.adrWatchChain.get(path) ?? Promise.resolve()
-  const next = prev.then(async () => {
-    const cur = S.adrWatchCounts.get(path) ?? 0
-    const after = cur + delta
-    if (after <= 0) {
-      if (cur > 0) await unwatchAdr(path)
-      S.adrWatchCounts.delete(path)
-      return
-    }
-    // watchAdr / unwatchAdr 自身吞错（无实时能力的 provider 由后端 no-op），
-    // 因此这里不区分成败：计数照常推进，链路永不断。
-    if (cur === 0) await watchAdr(path)
-    S.adrWatchCounts.set(path, after)
-  })
-  // 兜底：链上任何意外都不得阻断后续环节（否则该路径的登记会永久卡死）
-  S.adrWatchChain.set(
-    path,
-    next.catch((err: unknown) => {
-      logger.warn('[event-bus]', `VDFS watch 登记异常 path=${path} delta=${delta}`, err)
-    })
-  )
 }
 
 // ===== 前端模式：页面间本地通知（与后端事件同构） =====
@@ -419,8 +361,8 @@ export function publishAdrChangedLocal(change: AdrChange): void {
 /**
  * 触发全部已登记作用域的重读。
  *
- * `reason` 只进日志：它是两个触发点（后端指令 / 本端重连）在下游的同一条动作，
- * 但**发现者不同**——写到日志里，排查时才知道「这一轮重读是谁要求的」。
+ * `reason` 只进日志：它是几个触发点（后端游标过期指令 / 本端重连）在下游的同一条
+ * 动作，但**发现者不同**——写到日志里，排查时才知道「这一轮重读是谁要求的」。
  */
 function fireResync(reason: string): void {
   if (S.resyncHandlers.size === 0) return
@@ -453,7 +395,7 @@ function handleConnectionEvent(event: ConnectEvent): void {
     const busEvent = event as unknown as BusEvent
     if (!busEvent.data || typeof busEvent.data !== 'object') return
 
-    const { kind, principal } = busEvent.data
+    const { kind } = busEvent.data
     if (!kind) return
 
     // 重同步指令先于订阅者派发处理掉。
@@ -463,14 +405,12 @@ function handleConnectionEvent(event: ConnectEvent): void {
     // 但裸 `subscribe` 的消费者不会。因此在这里一次性截断，语义边界才清晰。
     const payload = busEvent.data.data as { type?: string } | null | undefined
     if (payload?.type === VDFS_BUS_RESYNC) {
-      fireResync('后端通道曾满')
+      fireResync('后端游标过期')
       return
     }
 
     for (const sub of S.subscribers) {
       if (sub.filter.kind !== kind) continue
-      // principal 过滤：null 接收所有；否则精确匹配（值是主体地址）
-      if (sub.filter.principal != null && sub.filter.principal !== principal) continue
       try {
         sub.handler(busEvent)
       } catch (e) {

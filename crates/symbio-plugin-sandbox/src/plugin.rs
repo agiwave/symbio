@@ -19,15 +19,13 @@ use symbio_plugin_api::collectors::{
     approval_policy_init_slot, approval_policy_publish, APPROVAL_GRANTS,
 };
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, respond, respond_empty, sandbox_publish, vdfs_unwatch_changes,
-    vdfs_watch_changes, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse,
+    plugin_dir_from_ctx, respond, respond_empty, sandbox_publish, ActionRequest,
+    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
 };
 use symbio_plugin_api::{
     AdrNewType, CapabilityRiskLevel, Plugin, PluginDir, PluginError, PluginMeta, PluginPayload,
-    SandboxFace, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
-    VDFS_STATUS_NONE,
+    SandboxFace, VdfsAccess, VdfsCaller, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
+    VdfsValidationError, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_NONE,
 };
 use symbio_providers::{vdfs_id_of, vdfs_safe_segment, SingleFileVdfs};
 
@@ -40,8 +38,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "沙箱";
@@ -843,18 +839,6 @@ impl SandboxPlugin {
                 })
             }
             Some(vdfs_mkdir::ACTION_KEY) => Err(VdfsError::NotImplemented.into()),
-            Some(vdfs_watch::ACTION_KEY) => {
-                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
-                vdfs_watch_changes(PLUGIN_ID_SANDBOX, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_SANDBOX, path).await?;
-                respond_empty()
-            }
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }

@@ -15,8 +15,6 @@ use crate::contract::vdfs_mkdir;
 use crate::contract::vdfs_read;
 use crate::contract::vdfs_stat;
 use crate::contract::vdfs_test;
-use crate::contract::vdfs_unwatch;
-use crate::contract::vdfs_watch;
 use crate::contract::vdfs_write;
 use crate::kernel::plugin::ActionRequest;
 
@@ -36,8 +34,6 @@ fn action_key_set_is_the_operation_surface() {
         vdfs_test::Request::ACTION_KEY,
         vdfs_import::Request::ACTION_KEY,
         vdfs_export::Request::ACTION_KEY,
-        vdfs_watch::ACTION_KEY,
-        vdfs_unwatch::ACTION_KEY,
     ];
     assert_eq!(
         keys,
@@ -51,8 +47,6 @@ fn action_key_set_is_the_operation_surface() {
             "vdfs.test",
             "vdfs.import",
             "vdfs.export",
-            "vdfs.watch",
-            "vdfs.unwatch",
         ],
         "操作面变化必须是有意的（无 move：移动由外层组合，不在本层）"
     );

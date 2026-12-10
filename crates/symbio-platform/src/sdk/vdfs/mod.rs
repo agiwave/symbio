@@ -48,7 +48,5 @@ pub use action::{action_call, payload_as, plugin_error_as_vdfs, respond, vdfs_li
 pub use address::{absolute_addr, declared_addr_root, descend_addr, join_addr, AddrRootDecl};
 // 路径守卫（`..` 段判定 / 前缀段比较）已随纯接口住内核，经上面的 glob 取用
 
-// ---- 变更订阅与广播 ----
-pub use changes::{
-    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, VdfsChangeSubscriptions,
-};
+// ---- 变更广播（直投事件总线，无路径订阅表） ----
+pub use changes::vdfs_notify_change;

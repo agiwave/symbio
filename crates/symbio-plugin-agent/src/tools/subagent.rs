@@ -31,8 +31,8 @@
 //! 3. `message.post <智能体地址>` 发起本轮（输入面双轨已退役：`agent/chat/send`
 //!    不再存在；投递只有这一个动作，地址决定容器。该投递**受理即返回**，本轮在
 //!    后台推进）；
-//! 4. 订阅子智能体的实时面（**一条**：`event_bus` + `vdfs.watch <智能体地址>`——
-//!    消息流式与智能体运行态都在上面），把子智能体过程经出口转播到
+//! 4. 订阅子智能体的实时面（**一条**：`event_bus` 的 `vdfs` 频道，作用域为
+//!    子智能体地址——消息流式与智能体运行态都在上面），把子智能体过程经出口转播到
 //!    父视图（节点锚定到本工具调用之下）；
 //! 5. 子智能体完成（idle 无待审批）→ 工具结果 = 最终文本（末尾附
 //!    `[subagent_agent_id]`，供 LLM 后续续会话）；等待审批 → 工具以待审批
@@ -84,8 +84,6 @@ use crate::plugin::actions;
 use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 /// 收件箱段名（地址契约 `<aid>/inbox` 的一段）。
 ///
@@ -562,9 +560,8 @@ impl AgentRunCapability {
         // ── 订阅子智能体的实时面（先于发起本轮，避免丢首帧）──
         //
         // 与 CLI / 前端**同一条路径**（转播桥走 `event_bus/subscribe` 路由，
-        // 不再经登记表的特权后门）+ `vdfs.watch <智能体地址>` 开闸，**两步缺一不可**
-        // （只订阅 = 永不响的频道；只 watch = 没有收件人）。会话域的实时面**只有
-        // 这一条**：
+        // 作用域取子智能体地址；订阅即投递，没有第二个开闸动作）。会话域的实时面
+        // **只有这一条**：
         //
         // - 消息流式 = `<aid>/message/<mid>` 的 `updated` + `delta`；
         // - 智能体运行态 = `<aid>` 的 `updated`——**本轮结束的唯一判据**（一轮里根
@@ -577,7 +574,6 @@ impl AgentRunCapability {
         // 投递端 `tx.closed()` 感知后由插件的清理任务反注册（错误路径同样覆盖）。
         let bus_rx = subscribe_bus_frames(&parent, &ctx).await?;
         let agent_addr = agent_vdfs_addr(&child_agent_id);
-        vdfs_watch(&parent, &ctx, &agent_addr, true).await;
 
         // ── 发起这一轮：发消息 = `message.post`；恢复 = 对目标消息做动作 ──
         //
@@ -743,12 +739,8 @@ impl AgentRunCapability {
                 "agent_run 未确定本轮输入（message 与 resume 皆空）".to_string(),
             ))
         };
-        if let Err(e) = started {
-            // 委托失败：摘除 vdfs 闸门（订阅随收件端 drop 由插件清理任务反注册），
-            // 错误直接作为工具结果回传
-            vdfs_watch(&parent, &ctx, &agent_addr, false).await;
-            return Err(e);
-        }
+        // 委托失败：订阅随收件端 drop 由插件清理任务反注册，错误直接作为工具结果回传
+        started?;
 
         // ── 转播子智能体过程 → 父视图（执行期出口）──
         //
@@ -764,8 +756,8 @@ impl AgentRunCapability {
         let relay = tokio::spawn(relay_bridge(
             RelayBridge {
                 bus_rx,
-                router: parent.clone(),
                 invoke_ctx: ctx.clone(),
+                router: parent.clone(),
                 agent_addr,
                 rel_base: format!("{PLUGIN_ID_AGENT}/{child_agent_id}"),
                 child_agent_id,
@@ -1144,7 +1136,7 @@ struct RelayBridge {
     bus_rx: tokio::sync::mpsc::Receiver<PluginFrame>,
     /// 回读用的请求上下文（stat / read 经容器 vdfs 视图发起）
     invoke_ctx: Arc<dyn PluginInvokeRequest>,
-    /// 摘除 vdfs 闸门要用（`vdfs.unwatch`；订阅摘除随收件端 drop 走插件清理）
+    /// 回读用的路由入口（stat / read 经容器 vdfs 视图发起）
     router: Arc<dyn Plugin>,
     /// 子智能体的**展示地址**（`<根>/agent/<aid>`）——判定变更归属
     agent_addr: String,
@@ -1396,8 +1388,7 @@ async fn relay_bridge(b: RelayBridge, sink: ExecEventSink, abort: ExecAbortSigna
         }
     }
 
-    // 摘除 vdfs 闸门；总线订阅随本函数返回（收件端 drop）由插件清理任务反注册
-    vdfs_watch(&router, &invoke_ctx, &agent_addr, false).await;
+    // 总线订阅随本函数返回（收件端 drop）由插件清理任务反注册
 
     // ── 结局判定：错误 > 待审批 > 文本（与收口前逐字一致）──
     if let Some(err) = relay_error {
@@ -1601,42 +1592,6 @@ fn agent_vdfs_addr(agent_id: &str) -> String {
         symbio_plugin_api::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME),
         &format!("{PLUGIN_ID_AGENT}/{agent_id}"),
     )
-}
-
-/// 登记 / 摘除一条 VDFS 订阅（与 `vdfs.watch` 的引用计数严格配对）。
-///
-/// 失败只告警不中断：登记的收益是「能收到中间帧」，而失败的最坏结果是转播
-/// 看不到过程（最终文本仍由收尾帧给出）——为此把整个委托判失败不成比例。
-///
-/// 订阅**只需一个地址**（智能体叶子）：`VdfsChangeSubscriptions::notify` 的「相关」判定
-/// 是同一子树（自身 / 祖先 / 后代），因此 `<aid>` 的订阅天然覆盖
-/// `<aid>/message/<mid>`——一条 `vdfs.watch` 同时收运行态与消息。
-async fn vdfs_watch(
-    parent: &Arc<dyn Plugin>,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    addr: &str,
-    subscribe: bool,
-) {
-    let c = ctx.fork();
-    // 地址在 route 的 path 上；动作只写标记桶。
-    let _ = c.set_payload(if subscribe {
-        vdfs_watch::ACTION_KEY
-    } else {
-        vdfs_unwatch::ACTION_KEY
-    });
-    if let Err(e) = parent.clone().route(addr.to_string(), c).await {
-        symbio_plugin_api::plugin_warn!(
-            "agent",
-            "agent_run: {} 登记失败（{}）: {}",
-            if subscribe {
-                vdfs_watch::ACTION_KEY
-            } else {
-                vdfs_unwatch::ACTION_KEY
-            },
-            addr,
-            e
-        );
-    }
 }
 
 /// 经协议路径建立事件总线订阅，交回**收件端**。

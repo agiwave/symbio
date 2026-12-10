@@ -109,7 +109,8 @@ impl: done
 
 `act` / `install` / `uninstall` 成功后各广播一次变更（`vdfs_notify_change`）：条目集合与
 当前选中项的**动作集**都变了，订阅方据此重拉并重读当前项（前端 `useAdr` 的既有收敛
-路径），按钮因此不会停在旧状态上。订阅走 `vdfs_watch_changes`（本插件是自管变更源）。
+路径），按钮因此不会停在旧状态上。本插件是自管变更源：变更由本插件直接发布
+（`vdfs_notify_change`），不经任何登记表。
 
 ## 界面分区（`appearance` / `about`，归属 `ui_prefs`）
 

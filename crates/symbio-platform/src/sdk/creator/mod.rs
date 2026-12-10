@@ -20,8 +20,9 @@
 //! `dyn EmbeddingService`）。「插件」只是它的**第一个**客户，不是它的定义。
 //!
 //! **唯一的插件耦合是构造入参**：`Arc<dyn PluginInvokeRequest>` 是「上下文」的角色
-//! （`ctx` 键、`payload`、`fork`），只是类型名带 `plugin`。故本域依赖 `plugin` 域
-//! （单向，`plugin` 不反向依赖本域）。
+//! （`ctx` 键、`payload`、`fork`），只是类型名带 `plugin`。本域只从内核取这个类型，
+//! 并以 [`CreatorContext`] 作为宏在消费方展开时的公开路径——不绕去 `plugin` 域。
+//! 于是本域与 `plugin` 之间没有跨域边，装配链 `event_bus → creator` 不再闭合回环。
 //!
 //! ## 机制只做「按 id 装配」，不做「处理数据」
 //!
@@ -52,8 +53,14 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-/// 通用构造函数签名：输入 `PluginInvokeRequest`，输出装箱的 `Any` 对象
-pub type ObjectConstructor = fn(Arc<dyn PluginInvokeRequest>) -> Box<dyn Any + Send + Sync>;
+/// 构造入参的上下文类型——「按 id 装出对象」这一机制自己的口径。
+///
+/// `submit_object_creator!` 在消费方 crate 展开，必须用本域的公开路径；
+/// 走 `plugin` 域会让 `event_bus → creator → plugin → vdfs → event_bus` 闭成环。
+pub type CreatorContext = Arc<dyn PluginInvokeRequest>;
+
+/// 通用构造函数签名：输入上下文，输出装箱的 `Any` 对象
+pub type ObjectConstructor = fn(CreatorContext) -> Box<dyn Any + Send + Sync>;
 
 /// 注册表中的条目：构造函数 + 期望的 TypeId
 struct Entry {
@@ -195,7 +202,7 @@ macro_rules! submit_object_creator {
         $crate::sdk::inventory::submit! {
             $crate::sdk::creator::Submit {
                 id: $id,
-                ctor: (|ctx: std::sync::Arc<dyn $crate::sdk::plugin::PluginInvokeRequest>| -> Box<dyn std::any::Any + Send + Sync> {
+                ctor: (|ctx: $crate::sdk::creator::CreatorContext| -> Box<dyn std::any::Any + Send + Sync> {
                     let result: std::sync::Arc<$target> = $constructor(ctx);
                     Box::new(result) as Box<dyn std::any::Any + Send + Sync>
                 }) as $crate::sdk::creator::ObjectConstructor,

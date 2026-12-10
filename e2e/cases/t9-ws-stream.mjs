@@ -4,18 +4,18 @@ import './_selfrun.mjs';
 // `WS /api/v1/ws` 是浏览器前端「会话实时面」的真实等价物：首帧发
 // `PluginMessageWire`（与 invoke 同线格式），此后这条连接只承载该频道的帧。
 //
-// ## 实时面**只有一条通道**（/ ）
+// ## 实时面**只有一条通道**（`event_bus` 的 `vdfs` 帧）
 //
-// 订阅是**两步**，缺一不可（见 `helpers.subscribeAgentRealtime` 的文档）：
-//   ① `event_bus/subscribe` → 总线广播口（收 `kind = "vdfs"` 的帧）；
-//   ② `vdfs.watch`          → 把 sink 登记进 provider 的变更表（**谁来 publish**）。
+// 订阅是**一步**（见 `helpers.subscribeAgentRealtime` 的文档）：
+// `event_bus/subscribe` 建立游标订阅，`scopes` 就是投递过滤器，此后该地址子树下的
+// 每次变更都投到这条连接上——**没有第二个登记动作**。
 //
 // 变更信封**没有操作枚举**：形状恒为 `{ path, data? }`，语义全在 `data` 的字段上
 // （`delta` 追加 / `content` 替换 / `status = removed` 移除）。
 //
 // | 断言 | 意图 |
 // |---|---|
-// | 变更非空 | 「两步订阅」任缺一步 ⇒ 零变更（不报错、不断连，最像"模型没产出"） |
+// | 变更非空 | 订阅地址接错 ⇒ 零变更（不报错、不断连，最像"模型没产出"） |
 // | 首帧全量 + 后续窄 delta | 增量不得落在没有基线的节点上 |
 // | 首帧 content + Σdelta == 完整正文 | 增量不丢不重 |
 // | 同一节点的 `seq` 是节点位置（非投递序号） | 顺序由单一订阅 FIFO 给出 |

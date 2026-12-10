@@ -15,6 +15,11 @@ use std::sync::Mutex;
 use symbio_plugin_api::DetailDefinition;
 use symbio_plugin_api::PluginSimpleRequest;
 
+/// 无形响应动作（delete）的回包装配：空载荷。
+fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
+    Ok(PluginPayload::Empty)
+}
+
 // ==================== 容器替身 ====================
 
 /// 容器的替身：一个实现「route + Action」契约的容器根。只答本插件会问的那几个

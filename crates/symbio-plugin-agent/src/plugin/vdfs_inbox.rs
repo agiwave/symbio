@@ -129,7 +129,6 @@ impl AgentPlugin {
                     data: Some(json!(ids)),
                 }))
             }
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }

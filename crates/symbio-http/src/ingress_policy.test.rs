@@ -168,13 +168,7 @@ fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWi
 
 #[test]
 fn model_allows_public_chat_routes() {
-    for action in [
-        "vdfs.list",
-        "vdfs.stat",
-        "vdfs.read",
-        "vdfs.watch",
-        "vdfs.unwatch",
-    ] {
+    for action in ["vdfs.list", "vdfs.stat", "vdfs.read"] {
         assert!(
             authorize("@vfs/agent/s1", action, json!({})).is_ok(),
             "{action}"

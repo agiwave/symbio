@@ -30,13 +30,11 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    respond, respond_empty, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, Plugin,
-    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
-    PluginPayload, VdfsContent, VdfsError, VdfsItem, VdfsNode, VDFS_SINK,
+    respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsContent,
+    VdfsError, VdfsItem, VdfsNode,
 };
 use symbio_plugin_api::{vdfs_export, vdfs_import, vdfs_test};
 
@@ -384,18 +382,6 @@ impl Plugin for ScopeDirVdfs {
             }
             Some(vdfs_mkdir::ACTION_KEY) => {
                 self.mkdir_node(addr).await?;
-                respond_empty()
-            }
-            // sink 经 ctx 传入（容器转发时改写坐标系）；缺席即静默——
-            // 没有编排方的 watch 订阅照记，只是无处投递。
-            Some(vdfs_watch::ACTION_KEY) => {
-                if let Some(sink) = ctx.get(VDFS_SINK) {
-                    let _ = vdfs_watch_changes(&self.kind, addr, sink).await; // grep-audit-allow S-002-bonus: sink 投递是编排方的关注点，订阅失败只影响本次 watch
-                }
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(&self.kind, addr).await.ok();
                 respond_empty()
             }
             // 节点动作是 owner 插件的自持动词，作用域存储没有

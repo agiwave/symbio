@@ -110,10 +110,10 @@ pub use symbio_platform::kernel::present::{
 };
 pub use symbio_platform::kernel::vdfs::{
     vdfs_derive_ext, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
-    vdfs_resolve_path, AdrNewType, VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError,
-    VdfsItem, VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM,
-    VDFS_EXT_ZIP, VDFS_SINK, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED,
-    VDFS_STATUS_NONE, VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
+    vdfs_resolve_path, AdrNewType, VdfsAccess, VdfsChange, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult, VdfsValidationError, NODE_KEY_ICON, VDFS_EXT_FORM, VDFS_EXT_ZIP,
+    VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED, VDFS_STATUS_FAILED, VDFS_STATUS_NONE,
+    VDFS_STATUS_UNKNOWN, VDFS_STATUS_WORKING,
 };
 // ---- 契约层：Action 契约（一动作一模块）----
 //
@@ -126,7 +126,7 @@ pub use symbio_platform::contract::{
     action, chat_notify,
     message_post, model_project_tools, participants_list, plugin_registry,
     vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_mkdir, vdfs_read,
-    vdfs_stat, vdfs_test, vdfs_unwatch, vdfs_watch, vdfs_write,
+    vdfs_stat, vdfs_test, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,
@@ -155,7 +155,7 @@ pub use symbio_platform::sdk::chat::chat_node::message_of_node;
 pub use symbio_platform::sdk::clock::clock_now_ms;
 pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, creator_ids};
 pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
-pub use symbio_platform::sdk::event_bus::{EventBus, EventBusPublisher, EVENT_BUS_SINK};
+pub use symbio_platform::sdk::event_bus::{EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
     VdfsCaller, AGENT_PRINCIPAL, MODE, MODEL_ADR, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER,
     PRINCIPAL_USER, REQUIRED_PLUGINS, RISK_LEVEL, SANDBOX_ADR, TOOL_CALL_ID, TOOL_NODE_ID,
@@ -179,9 +179,7 @@ pub use symbio_platform::sdk::vdfs::{absolute_addr, declared_addr_root, descend_
 pub use symbio_platform::sdk::vdfs::action::{
     action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty,
 };
-pub use symbio_platform::sdk::vdfs::changes::{
-    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes,
-};
+pub use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 pub use symbio_platform::sdk::{
     collectors, plugin_debug, plugin_error, plugin_info, plugin_warn, submit_object_creator,
 };

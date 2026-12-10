@@ -19,7 +19,8 @@ use std::sync::Arc;
 use symbio_platform::kernel::plugin::PluginError;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsNode};
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
+use symbio_platform::sdk::event_bus::EventBus;
+use symbio_plugin_api::{join_addr, EVENT_BUS_KIND_VDFS};
 
 use self::fs_watcher::FsWatcher;
 use super::types::Agent;
@@ -298,18 +299,17 @@ pub async fn delete_node(workdir: &str, rel: &str) -> Result<(), PluginError> {
 
 /// 工作目录监听管理器（场景级基础设施）。
 ///
-/// 监听生命周期与**前端树视图的挂载期**绑定（`vdfs.watch` /
-/// `vdfs.unwatch` 操作对）：每个 workdir 至多一个 [`FsWatcher`]，以
-/// 关注它的容器（会话）引用计数维持——不同会话的工作目录各自监听，共享
-/// 工作目录的多个会话共享同一监听，最后一个订阅方释放后监听停止。
-/// 文件变化时把容器 id 翻译成 VDFS 路径，投进会话订阅者共用的那张变更表
-/// （[`VdfsChangeSubscriptions::notify`]），驱动前端树视图与详情编辑器按 §3.3
+/// 监听生命周期与**前端树视图的挂载期**绑定：每个 workdir 至多一个
+/// [`FsWatcher`]，以关注它的容器（会话）引用计数维持——不同会话的工作目录各自
+/// 监听，共享工作目录的多个会话共享同一监听，最后一个订阅方释放后监听停止。
+/// 文件变化时把容器 id 翻译成 VDFS 路径，直投事件总线
+/// （`EventBus::try_publish`），驱动前端树视图与详情编辑器按 §3.3
 /// 防抖重载。机制层只约定「这个地址变了」语义，不感知文件细节。
 ///
-/// **释放采用世代守卫的延迟释放**：unwatch 经网络在途，可能在快速
-/// 「离开→返回」后晚于新一轮 watch 到达；直接释放会误杀刚重建的订阅
+/// **释放采用世代守卫的延迟释放**：释放经网络在途，可能在快速
+/// 「离开→返回」后晚于新一轮挂载到达；直接释放会误杀刚重建的监听
 /// （树失去实时更新）。释放任务延迟一个宽限期执行，且仅当 (workdir,
-/// container) 的世代号未变（期间无重新订阅）才真正释放。
+/// container) 的世代号未变（期间无重新挂载）才真正释放。
 #[derive(Default)]
 pub struct WorkdirWatchManager {
     /// workdir → 持活的监听器（保持句柄以维持监听）
@@ -323,13 +323,6 @@ pub struct WorkdirWatchManager {
     containers: Arc<DashMap<String, Vec<(String, u64)>>>,
     /// (workdir, container) → 当前世代号（每次 ensure 递增）
     generations: Arc<DashMap<String, u64>>,
-    /// VDFS 变更订阅表（可选，由 VDFS provider 构造期注入）。
-    ///
-    /// 同一份目录树场景只服务 VDFS 机制：文件变化时把容器 id 翻译成 VDFS 路径
-    /// 再投递进**会话订阅者共用的那张表**（[`VdfsChangeSubscriptions::notify`]），
-    /// 使 `<根>` 页面不必另开一套监听。投递在表内收敛为恰好一次，
-    /// 与前端订阅了几条路径无关。
-    vdfs_subs: std::sync::Mutex<Option<Arc<VdfsChangeSubscriptions>>>,
 }
 
 /// (workdir, container) 的世代守卫键
@@ -338,17 +331,6 @@ fn watch_key(workdir: &str, container: &str) -> String {
 }
 
 impl WorkdirWatchManager {
-    /// 注入 VDFS 变更订阅表（VDFS provider 构造期调用一次）。
-    ///
-    /// 未注入时（provider 尚未构造）目录树变化无处可投——VDFS 是工作目录
-    /// 变化的**唯一**实时出口，不再有第二条频道；注入后按容器翻译成
-    /// [`VdfsChange`] 投进去，`<根>` 页面即可实时刷新。
-    pub fn set_vdfs_subs(&self, subs: Arc<VdfsChangeSubscriptions>) {
-        if let Ok(mut slot) = self.vdfs_subs.lock() {
-            *slot = Some(subs);
-        }
-    }
-
     /// 确保该 workdir 的监听已启动（幂等；container 记入关注清单并递增世代）
     pub fn ensure_watch(&self, workdir: &str, container: &str) {
         let key = watch_key(workdir, container);
@@ -370,7 +352,6 @@ impl WorkdirWatchManager {
 
         let coalesce = Arc::new(std::sync::Mutex::new(CoalesceState::default()));
         let containers = self.containers.clone();
-        let vdfs = self.vdfs_subs.lock().ok().and_then(|s| s.clone());
         let wd = workdir.to_string();
         let watcher = Arc::new(FsWatcher::new_with_callback(move |abs_path| {
             let rel = Path::new(&abs_path)
@@ -404,7 +385,6 @@ impl WorkdirWatchManager {
 
             let st = coalesce.clone();
             let t_containers = containers.clone();
-            let t_vdfs = vdfs.clone();
             let t_wd = wd.clone();
             let t_rel = rel.clone();
             tokio::spawn(async move {
@@ -417,9 +397,9 @@ impl WorkdirWatchManager {
                 if !dirty {
                     return; // 窗口内无后续变化，且首个事件已由调度方发布
                 }
-                publish_vdfs_change(&t_vdfs, &t_containers, &t_wd, &t_rel);
+                publish_vdfs_change(&t_containers, &t_wd, &t_rel);
             });
-            publish_vdfs_change(&vdfs, &containers, &wd, &rel);
+            publish_vdfs_change(&containers, &wd, &rel);
         }));
 
         let w = watcher.clone();
@@ -437,6 +417,9 @@ impl WorkdirWatchManager {
     /// 世代守卫 + 宽限延迟：仅当宽限期内该 (workdir, container) 没有发生
     /// 重新订阅（世代号不变）才真正移除；最后一个订阅方移除后监听停止
     /// （drop 释放 OS 句柄）。迟到的 unwatch 因世代号已推进而被安全忽略。
+    ///
+    /// 生产路径已不再调用（新机制下监听生命周期由连接管理）；保留给测试。
+    #[cfg(test)]
     pub fn release_watch(&self, workdir: &str, container: &str) {
         let key = watch_key(workdir, container);
         let Some(generation) = self.generations.get(&key).map(|g| *g) else {
@@ -503,6 +486,7 @@ impl WorkdirWatchManager {
 }
 
 /// 释放宽限期：覆盖「卸载的 unwatch 在途 + 返回页面的重新 watch」窗口
+#[cfg(test)]
 const RELEASE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// 事件合并状态（每个 workdir 一份；回调线程与合并任务共享）
@@ -531,31 +515,33 @@ const VOLATILE_DIRS: &[&str] = &[
     ".cache",
 ];
 
-/// 把目录树事件翻译为 VDFS 变更并投递进订阅表（每个关注该 workdir 的容器一条）。
+/// 把目录树事件翻译为 VDFS 变更并直投事件总线（每个关注该 workdir 的容器一条）。
 ///
 /// 路径是 VDFS 口径：`<容器 id>/workdir[/<相对路径>]`——与 VDFS provider
 /// 的路径解析严格同一套（见 `AgentPlugin` 的 `parse_agent_path`）。
 ///
-/// 为什么要按容器逐条枚举：多个会话可以共享同一个工作目录，订阅表按路径前缀
+/// 为什么要按容器逐条枚举：多个会话可以共享同一个工作目录，订阅方按路径前缀
 /// 匹配，只有把每条路径带上各自的容器 id，对应会话的那条订阅才会命中。
-/// 未注入订阅表时静默跳过。
-fn publish_vdfs_change(
-    subs: &Option<Arc<VdfsChangeSubscriptions>>,
-    containers: &DashMap<String, Vec<(String, u64)>>,
-    workdir: &str,
-    rel: &str,
-) {
-    let Some(subs) = subs else {
-        return;
-    };
+fn publish_vdfs_change(containers: &DashMap<String, Vec<(String, u64)>>, workdir: &str, rel: &str) {
     if let Some(list) = containers.get(workdir) {
+        let root = symbio_plugin_api::declared_addr_root()
+            .unwrap_or(symbio_plugin_api::VAP_SCHEME)
+            .to_string();
         for (container, _) in list.iter() {
             let path = if rel.is_empty() {
-                format!("{container}/{SEG_WORKDIR}")
+                join_addr(
+                    &join_addr(&root, "agent"),
+                    &format!("{container}/{SEG_WORKDIR}"),
+                )
             } else {
-                format!("{container}/{SEG_WORKDIR}/{rel}")
+                join_addr(
+                    &join_addr(&root, "agent"),
+                    &format!("{container}/{SEG_WORKDIR}/{rel}"),
+                )
             };
-            subs.notify(&VdfsChange::bare(path));
+            let change = VdfsChange::bare(&path);
+            let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+            EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
         }
     }
 }

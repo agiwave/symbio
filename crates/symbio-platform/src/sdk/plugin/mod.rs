@@ -18,8 +18,8 @@
 // 契约词汇由本域子模块直接从 `crate::kernel::plugin` 取；本域**不再**整模块转出内核的
 // 公开面——那会让 `crate::sdk::plugin::<内核符号>` 成为第二条合法路径（DE-018 的 ）。
 
-// 例外：`submit_object_creator!` 的宏体写 `$crate::sdk::plugin::PluginInvokeRequest`，
-// 展开在消费方 crate——这一条必须是公开路径。
+// 上下文类型也在 `sdk::creator` 以 `CreatorContext` 重导出：`submit_object_creator!`
+// 展开在消费方 crate，走 creator 自己的公开路径，不给本域留一条跨域回边。
 pub use crate::kernel::plugin::PluginInvokeRequest;
 
 mod dir;

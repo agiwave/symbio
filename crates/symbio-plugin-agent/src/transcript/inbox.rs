@@ -37,12 +37,13 @@
 //! 什么时候写无关。
 
 use super::super::active::{ActiveAgentState, InboxItem};
-use super::super::plugin::{inbox_item_node, inbox_item_path, AgentConfig, AgentPlugin};
+use super::super::plugin::{inbox_item_node, inbox_item_path, root_addr, AgentConfig, AgentPlugin};
 use std::sync::Arc;
 use symbio_platform::kernel::chat::chat_node as cm;
 use symbio_platform::kernel::vdfs::VdfsChange;
 use symbio_platform::sdk::chat::agent_chat;
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
+use symbio_platform::sdk::event_bus::EventBus;
+use symbio_plugin_api::{join_addr, EVENT_BUS_KIND_VDFS};
 
 /// 抽干上界：一次取几条。
 ///
@@ -61,9 +62,16 @@ fn drain_limit(cfg: &AgentConfig) -> usize {
 
 /// 抽干之后逐条发删除变更——**抽干与通知成对**：分开写就会出现「抽了没通知」
 /// （前端以为条目还在）或「通知了没抽」（条目凭空消失）两种静默不一致。
-fn announce_drained(change_subs: &VdfsChangeSubscriptions, agent_id: &str, batch: &[InboxItem]) {
+fn announce_drained(agent_id: &str, batch: &[InboxItem]) {
+    let root = super::super::plugin::root_addr();
     for item in batch {
-        change_subs.notify(&VdfsChange::bare(inbox_item_path(agent_id, &item.id)));
+        let display_path = join_addr(
+            &join_addr(&root, "agent"),
+            &inbox_item_path(agent_id, &item.id),
+        );
+        let change = VdfsChange::bare(&display_path);
+        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+        EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
     }
 }
 
@@ -81,7 +89,6 @@ fn announce_drained(change_subs: &VdfsChangeSubscriptions, agent_id: &str, batch
 /// `blocking_read` 会 panic。
 pub(crate) fn take_busy_supplement_batch_sync(
     config: &tokio::sync::RwLock<AgentConfig>,
-    change_subs: &VdfsChangeSubscriptions,
     state: &Arc<ActiveAgentState>,
 ) -> Vec<InboxItem> {
     let limit = {
@@ -102,7 +109,7 @@ pub(crate) fn take_busy_supplement_batch_sync(
         inner.inbox.drain(..n).collect()
     };
 
-    announce_drained(change_subs, &state.agent_id, &batch);
+    announce_drained(&state.agent_id, &batch);
     batch
 }
 
@@ -150,10 +157,11 @@ impl AgentPlugin {
 
         let state = self.active_mgr.get_or_create(agent_id).await;
         state.inner.write().await.inbox.push_back(item.clone());
-        self.change_subs.notify(&VdfsChange::with_data(
-            inbox_item_path(agent_id, &id),
-            inbox_item_node(&item),
-        ));
+        let root = root_addr();
+        let display_path = join_addr(&join_addr(&root, "agent"), &inbox_item_path(agent_id, &id));
+        let change = VdfsChange::with_data(&display_path, inbox_item_node(&item));
+        let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+        EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
         item
     }
 
@@ -173,8 +181,12 @@ impl AgentPlugin {
             }
         };
         if removed {
-            self.change_subs
-                .notify(&VdfsChange::bare(inbox_item_path(agent_id, iid)));
+            let root = root_addr();
+            let display_path =
+                join_addr(&join_addr(&root, "agent"), &inbox_item_path(agent_id, iid));
+            let change = VdfsChange::bare(&display_path);
+            let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+            EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
         }
         removed
     }
@@ -190,8 +202,12 @@ impl AgentPlugin {
             inner.inbox.drain(..).map(|i| i.id).collect()
         };
         for id in &ids {
-            self.change_subs
-                .notify(&VdfsChange::bare(inbox_item_path(agent_id, id)));
+            let root = root_addr();
+            let display_path =
+                join_addr(&join_addr(&root, "agent"), &inbox_item_path(agent_id, id));
+            let change = VdfsChange::bare(&display_path);
+            let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+            EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
         }
         ids
     }
@@ -232,7 +248,7 @@ impl AgentPlugin {
             inner.inbox.drain(..n).collect()
         };
 
-        announce_drained(&self.change_subs, &state.agent_id, &batch);
+        announce_drained(&state.agent_id, &batch);
         batch
     }
 
@@ -249,10 +265,14 @@ impl AgentPlugin {
             }
         }
         for item in items {
-            self.change_subs.notify(&VdfsChange::with_data(
-                inbox_item_path(&state.agent_id, &item.id),
-                inbox_item_node(item),
-            ));
+            let root = root_addr();
+            let display_path = join_addr(
+                &join_addr(&root, "agent"),
+                &inbox_item_path(&state.agent_id, &item.id),
+            );
+            let change = VdfsChange::with_data(&display_path, inbox_item_node(item));
+            let data = serde_json::to_value(&change).unwrap_or(serde_json::Value::Null);
+            EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data);
         }
     }
 
@@ -277,11 +297,7 @@ impl AgentPlugin {
             inner.inbox.pop_front()
         };
         if let Some(item) = &item {
-            announce_drained(
-                &self.change_subs,
-                &state.agent_id,
-                std::slice::from_ref(item),
-            );
+            announce_drained(&state.agent_id, std::slice::from_ref(item));
         }
         item
     }

@@ -69,14 +69,10 @@ impl SkillPlugin {
 // 本模块只剩 **skill 特有的两件事**——SKILL.md 的摘要解析（frontmatter →
 // 标题/摘要/config）与写前的表单校验。
 
+use symbio_plugin_api::{plugin_error_as_vdfs, respond, respond_empty, ActionRequest};
 use symbio_plugin_api::{
-    plugin_error_as_vdfs, respond, respond_empty, vdfs_unwatch_changes, vdfs_watch_changes,
-    ActionRequest,
-};
-use symbio_plugin_api::{
-    vdfs_export, vdfs_import, AdrNewType, VdfsAccess, VdfsCaller, VdfsChange, VdfsChangeSink,
-    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_SINK,
-    VDFS_STATUS_ACTIVE,
+    vdfs_export, vdfs_import, AdrNewType, VdfsAccess, VdfsCaller, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult, VDFS_CALLER, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
 };
 use symbio_providers::DirVdfs;
 
@@ -84,8 +80,6 @@ use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "技能";
@@ -362,18 +356,6 @@ impl SkillPlugin {
                     message: format!("已打包「{}」", pack.filename),
                     data: Some(data),
                 })
-            }
-            Some(vdfs_watch::ACTION_KEY) => {
-                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
-                vdfs_watch_changes(PLUGIN_ID_SKILL, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID_SKILL, path).await?;
-                respond_empty()
             }
             // mkdir 等动作对本挂载点无意义（与旧 dispatch 的兜底分支一致）
             _ => Err(VdfsError::NotImplemented.into()),

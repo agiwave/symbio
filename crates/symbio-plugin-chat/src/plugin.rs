@@ -8,11 +8,10 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 use symbio_plugin_api::{
     action_call, plugin_dir_from_ctx, plugin_error_as_vdfs, respond, respond_empty,
-    vdfs_notify_change, vdfs_unwatch_changes, vdfs_watch_changes, ActionRequest, AdrNewType,
-    DetailAction, DetailCondition, DetailDefinition, Plugin, PluginDir, PluginError,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
-    VdfsAccess, VdfsChange, VdfsChangeSink, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
-    VDFS_SINK,
+    vdfs_notify_change, ActionRequest, AdrNewType, DetailAction, DetailCondition, DetailDefinition,
+    Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsContent, VdfsError, VdfsItem,
+    VdfsNode, VdfsResult,
 };
 
 use crate::actions;
@@ -21,8 +20,6 @@ use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_mkdir;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_stat;
-use symbio_plugin_api::vdfs_unwatch;
-use symbio_plugin_api::vdfs_watch;
 use symbio_plugin_api::vdfs_write;
 use tokio::sync::Mutex;
 
@@ -1080,18 +1077,6 @@ impl ChatPlugin {
                 };
                 drop(_guard);
                 respond(&response)
-            }
-            Some(vdfs_watch::ACTION_KEY) => {
-                // sink 缺席即静默：没有编排方时订阅照记（空壳 sink，投递无出口）
-                let sink: VdfsChangeSink = ctx
-                    .get(VDFS_SINK)
-                    .unwrap_or_else(|| Arc::new(|_: VdfsChange| {}) as VdfsChangeSink);
-                vdfs_watch_changes(PLUGIN_ID, path, sink).await?;
-                respond_empty()
-            }
-            Some(vdfs_unwatch::ACTION_KEY) => {
-                vdfs_unwatch_changes(PLUGIN_ID, path).await?;
-                respond_empty()
             }
             other => Err(PluginError::NotFound(format!("[chat] 未知动作：{other:?}"))),
         }

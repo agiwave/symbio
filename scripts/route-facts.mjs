@@ -27,7 +27,7 @@
  *
  * `vdfs.<动作>` 是第三种形态：路由 path 只承载**资源地址**，操作在线上 `metadata.action`
  * 里，动作词表就是契约层 `crates/symbio-platform/src/contract` 各动作模块的 `ACTION_KEY`
- * （`vdfsOps`）。判「一条动作能不能被分发」时必须把它算进来，否则 `vdfs.watch` 这类
+ * （`vdfsOps`）。判「一条动作能不能被分发」时必须把它算进来，否则 `vdfs.delete` 这类
  * **真实存在**的动作会被读成幽灵——这正是 E-012 要抓的反面。
  */
 // @gate lib

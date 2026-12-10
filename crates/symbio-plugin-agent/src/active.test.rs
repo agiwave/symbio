@@ -8,7 +8,6 @@ use super::{runtime_of_state, ActiveAgentManager, ActiveAgentState};
 use crate::plugin::{OUTCOME_ABORTED, OUTCOME_COMPLETED, OUTCOME_FAILED};
 use crate::runtime::{RuntimeFacts, RuntimeOutcome};
 use std::sync::Arc;
-use symbio_platform::sdk::vdfs::changes::VdfsChangeSubscriptions;
 use tokio::sync::Barrier;
 use tokio::task::JoinSet;
 
@@ -30,7 +29,7 @@ fn failed(why: &str) -> RuntimeFacts {
 /// 工作态压过已定稿的事实：还在跑的时候不得同时显示"处理中"与"上次失败"。
 #[tokio::test]
 async fn working_masks_both_memory_and_facts() {
-    let st = ActiveAgentState::with_agent_id("s".into(), VdfsChangeSubscriptions::default());
+    let st = ActiveAgentState::with_agent_id("s".into());
     st.begin_turn().await;
     let facts = failed("上一轮的失败");
     let rt = runtime_of_state(&*st.inner.read().await, Some(&facts));
@@ -44,7 +43,7 @@ async fn working_masks_both_memory_and_facts() {
 /// 而不是事实里上一轮的 `failed`。
 #[tokio::test]
 async fn memory_outcome_beats_the_fact_projection() {
-    let st = ActiveAgentState::with_agent_id("s".into(), VdfsChangeSubscriptions::default());
+    let st = ActiveAgentState::with_agent_id("s".into());
     st.finish_turn(OUTCOME_ABORTED, None).await;
     let facts = failed("上一轮的失败");
     let rt = runtime_of_state(&*st.inner.read().await, Some(&facts));
@@ -56,7 +55,7 @@ async fn memory_outcome_beats_the_fact_projection() {
 /// 本进程没有收过轮（重启 / 从未跑到终态）⇒ 事实就是唯一来源。
 #[tokio::test]
 async fn facts_answer_when_memory_has_no_outcome() {
-    let mgr = ActiveAgentManager::new(VdfsChangeSubscriptions::default());
+    let mgr = ActiveAgentManager::new();
     let facts = failed("重启前的失败");
     let rt = mgr.runtime_of("s", Some(&facts)).await;
     assert!(!rt.working);
@@ -67,7 +66,7 @@ async fn facts_answer_when_memory_has_no_outcome() {
 /// 事实也没有结局（空史 / 只开了轮）⇒ 空闲。
 #[tokio::test]
 async fn neither_memory_nor_facts_means_idle() {
-    let mgr = ActiveAgentManager::new(VdfsChangeSubscriptions::default());
+    let mgr = ActiveAgentManager::new();
     assert!(mgr.runtime_of("s", None).await.outcome.is_none());
     let empty = facts(None);
     let rt = mgr.runtime_of("s", Some(&empty)).await;
@@ -78,7 +77,7 @@ async fn neither_memory_nor_facts_means_idle() {
 /// 开轮清空上一轮的结局：新一轮开始后它作废。
 #[tokio::test]
 async fn begin_turn_clears_the_previous_round() {
-    let st = ActiveAgentState::with_agent_id("s".into(), VdfsChangeSubscriptions::default());
+    let st = ActiveAgentState::with_agent_id("s".into());
     st.finish_turn(OUTCOME_FAILED, Some("上一轮失败".into()))
         .await;
     st.begin_turn().await;
@@ -98,7 +97,7 @@ async fn begin_turn_clears_the_previous_round() {
 /// 收轮必须叫醒等待方（收件箱消费者据此取下一条）。
 #[tokio::test]
 async fn finish_turn_wakes_the_waiter() {
-    let st = ActiveAgentState::with_agent_id("s".into(), VdfsChangeSubscriptions::default());
+    let st = ActiveAgentState::with_agent_id("s".into());
     st.begin_turn().await;
 
     let waiter = st.round_done.notified();
@@ -111,10 +110,7 @@ async fn finish_turn_wakes_the_waiter() {
 
 #[tokio::test]
 async fn concurrent_reservation_and_abort_share_one_critical_section() {
-    let st = Arc::new(ActiveAgentState::with_agent_id(
-        "s".into(),
-        VdfsChangeSubscriptions::default(),
-    ));
+    let st = Arc::new(ActiveAgentState::with_agent_id("s".into()));
     st.begin_turn().await;
     let barrier = Arc::new(Barrier::new(32));
     let mut tasks = JoinSet::new();

@@ -311,7 +311,6 @@ impl AgentPlugin {
                 self.agent_upsert(ctx, path, &content).await
             }
             VdfsOp::Delete => Err(VdfsError::Forbidden("会话挂载根不可删除".to_string())),
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -383,7 +382,6 @@ impl AgentPlugin {
                     .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Unit)
             }
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             // 投递（`message.post`）：与房间同一个信封，落点是**收件箱**。
             //
             // 容器专属字段在这里显式拒绝：智能体地址上的消息是私聊，`mentions` /
@@ -524,7 +522,6 @@ impl AgentPlugin {
             VdfsOp::Read => Err(VdfsError::invalid(format!("该路径不可读取内容：{path}"))),
             VdfsOp::Write { .. } => Err(VdfsError::invalid(format!("该路径不可写入：{path}"))),
             VdfsOp::Delete => Err(VdfsError::Forbidden(format!("该路径不可删除：{path}"))),
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -573,7 +570,6 @@ impl AgentPlugin {
                     .map_err(plugin_error_as_vdfs)?;
                 Ok(VdfsReply::Unit)
             }
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -653,7 +649,6 @@ impl AgentPlugin {
             VdfsOp::Delete => Err(VdfsError::Forbidden(format!(
                 "历史会话是只读备份，不可删除：{path}"
             ))),
-            req @ (VdfsOp::Watch { .. } | VdfsOp::Unwatch) => self.dispatch_watch(path, req).await,
             _ => Err(VdfsError::NotImplemented),
         }
     }
@@ -759,23 +754,6 @@ impl AgentPlugin {
                 super::super::workdir::delete_node(&workdir, rel)
                     .await
                     .map_err(plugin_error_as_vdfs)?;
-                Ok(VdfsReply::Unit)
-            }
-            VdfsOp::Watch { sink } => {
-                // 工作目录子树：接入文件系统监听（文件变化经**同一张订阅表**到达本
-                // sink，见 `AgentPlugin::new` 注入的 `set_vdfs_subs`）
-                if let Ok(workdir) = self.workdir_of(id).await {
-                    self.workdir_watches.ensure_watch(&workdir, id);
-                }
-                self.change_subs.watch(path, sink);
-                Ok(VdfsReply::Unit)
-            }
-            VdfsOp::Unwatch => {
-                // 与 `watch` 严格配对：引用计数归零才真正摘掉
-                if let Ok(workdir) = self.workdir_of(id).await {
-                    self.workdir_watches.release_watch(&workdir, id);
-                }
-                self.change_subs.unwatch(path);
                 Ok(VdfsReply::Unit)
             }
             _ => Err(VdfsError::NotImplemented),

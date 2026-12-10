@@ -796,22 +796,21 @@ export const AGENT_SEG = 'agent';
 export const SEG_MESSAGES = 'message';
 
 /**
- * 在 gateway WS 边界上订阅**会话实时面**——与浏览器前端逐字同构的两步：
+ * 在 gateway WS 边界上订阅**会话实时面**——与浏览器前端同构的**一步**：
  *
- * 1. `event_bus/subscribe`（WS 首帧）→ 拿到总线广播口，收 `kind = "vdfs"` 的帧；
- * 2. `vdfs.watch`（HTTP）→ 把 sink 登记进 provider 的变更表（**谁来 publish**）。
+ * `event_bus/subscribe`（WS 首帧，载荷带 `scopes`）→ 建立游标订阅，此后该地址
+ * 子树下的每次 VDFS 变更都以 `kind = "vdfs"` 帧投递到这条连接上。
  *
- * ## 为什么两步缺一不可（这里踩过，且症状极具误导性）
+ * ## 订阅即投递（没有第二个登记动作）
  *
- * 事件总线只是**广播口**：`EventBus::try_publish(KIND_VDFS, …)` 只投给已注册的
- * 订阅者，而"有没有变更要投"取决于 provider 的 `VdfsChangeSubscriptions` —— sink 由
- * `vdfs.watch` 登记。**只 subscribe 不 watch，一条变更都收不到**：不报错、不断连、
- * 帧数为零，看起来就像"模型没有产出内容"。判据：订阅后跑一轮对话，若一条
- * `vdfs` 帧都没有，就是这里少了一半。
+ * 变更源与投递端在总线上是同一个东西：provider 的写点经 `EVENT_BUS_SINK` 发布，
+ * 总线按订阅者的作用域前缀过滤后投给连接。**没有「谁来 publish」这一步**——
+ * 旧机制的 `vdfs.watch` 登记（路径订阅表 + 投递端口 + 连接扇出）已整体删除。
+ * 判据：订阅后跑一轮对话，若一条 `vdfs` 帧都没有，问题只在订阅地址或作用域。
  *
- * 与 CLI（`apps/cli/src/client.rs`）同款：watch 的是**父目录** `<根>/agent`，不是
- * `<根>/agent/<aid>`——订阅一次覆盖全部会话，切会话不必重连；且会话尚不存在时
- * 父目录一定在（`<根>/agent/<aid>` 可能还没被创建）。归属由客户端按作用域过滤。
+ * 作用域用**父目录** `<根>/agent` 而非 `<根>/agent/<aid>`：订阅一次覆盖全部会话，
+ * 切会话不必重连；且会话尚不存在时父目录一定在（`<根>/agent/<aid>` 可能还没被创建）。
+ * 归属由客户端按前缀过滤。
  *
  * @returns 实时面句柄（`changes` 按**到达顺序**，`close()` 收连接）
  */
@@ -824,12 +823,12 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
     `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
   );
   // 与后端同一条拼接规则：方案根后不另加斜杠，事件路径才会逐字相等。
-  const watchPath = vdfsAddr(root, AGENT_SEG);
-  /** 本次观测的作用域（订阅的父目录的**子集**） */
+  const scopeRoot = vdfsAddr(root, AGENT_SEG);
+  /** 本次观测的作用域（订阅父目录的**子集**） */
   const scope = agentAdr;
 
-  // ② 总线广播口：首帧就是订阅请求，**地址随帧声明**——订阅哪个地址就投递哪个地址
-  //    之下的变更（`agent_adr` 是可见范围，也是本条连接的订阅地址）。
+  // ② 游标订阅：首帧就是订阅请求，`scopes` 是**投递过滤器**（前缀匹配），
+  //    `agent_adr` 是外部 Model 的可见范围声明。
   const ws = new WebSocket(`ws://127.0.0.1:${gatewayPort}/api/v1/ws`);
   await new Promise((res, rej) => {
     ws.once('open', res);
@@ -838,7 +837,7 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   ws.send(
     JSON.stringify({
       metadata: { path: 'event_bus/subscribe', agent_adr: scope },
-      payload: {},
+      payload: { scopes: [scopeRoot] },
     }),
   );
 
@@ -864,13 +863,6 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
     }
   });
 
-  // ③ 登记 sink（缺这一步 = 零变更，见上面文档）
-  const watched = await cli.actionInvoke(watchPath, 'vdfs.watch');
-  assert(
-    watched.status === 200,
-    `vdfs/watch 应成功（${watched.status}: ${JSON.stringify(watched.body)?.slice(0, 200)}）`,
-  );
-
   /** 智能体节点自身的变更（`path` = 作用域根） */
   const agentChanges = () => changes.filter((c) => c.path === scope);
   /** 消息节点变更 → `{ mid, data, arrival }`；`arrival` = 到达序号（**顺序的唯一来源**） */
@@ -891,7 +883,6 @@ export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
 
   return {
     scope,
-    watchPath,
     changes,
     outOfScope,
     messages,
@@ -1001,8 +992,8 @@ export async function startReadbackCli({
  *
  * 这是 e2e 读转写的**正道**（用户如何看到就如何读）：等消息 / 读历史都经这条
  * 句柄——`sub.messages()` 是前端实时面所见，`cli.actionInvoke(addr, 'vdfs.read')` 是前端
- * 加载历史的同一出口。会话尚不存在也能订阅（`vdfs.watch` 挂的是父目录
- * `<根>/agent`，归属按作用域过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，会话
+ * 加载历史的同一出口。会话尚不存在也能订阅（作用域挂的是父目录
+ * `<根>/agent`，归属按前缀过滤）；CLI 以 `--agent-adr <完整 agent_adr>` 启动，会话
  * 由首条消息 / `vdfs.write` 建立。
  *
  * @returns `{ cli, sub }`；收尾 `sub.close()` + `cli.stop()`（子进程退出仍由用例的
