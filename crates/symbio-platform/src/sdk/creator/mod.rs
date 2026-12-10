@@ -42,7 +42,7 @@
 //! | 情形 | 写法 | 范本 |
 //! |---|---|---|
 //! | 无状态（unit struct） | 直接 `Arc::new(Self)` | `crates/symbio-plugin-model/src/protocols/*.rs` 的 `build` |
-//! | **构造昂贵**（建会话 / 载模型 / 开连接） | 实现**自己** `LazyLock` 单例，构造只 `Arc::clone` | `providers/embedding/local.rs` 的 `build_local` |
+//! | **构造昂贵**（建会话 / 载模型 / 开连接） | 实现**自己** `LazyLock` 单例，构造只 `Arc::clone` | 历史 `providers/embedding/local.rs` 的 `build_local`（该域已删除） |
 //! | 每个挂载点必须独立（持目录 / 配置 / 状态） | 就让它每次新建——**这是 `dyn Plugin` 的语义** | `crates/symbio-plugin-composite/src/registry.rs::mount_child` |
 //!
 //! **机制层不代管缓存**：`dyn Plugin` 的「每挂载点一实例」语义要求同一 id 在
@@ -174,8 +174,7 @@ pub fn creator_has(id: &str) -> bool {
 /// 工厂建出它的插件目录」。本函数是那份候选清单的唯一来源。
 ///
 /// ⚠️ 按 `T` 过滤是必须的：注册表里同时住着插件工厂（`dyn Plugin`）、模型协议
-/// （`dyn ModelProtocol`）、嵌入服务（`dyn EmbeddingService`）……不滤型就会把
-/// 「OpenAI 协议」也列成可安装的插件。
+/// （`dyn ModelProtocol`）等类型族……不滤型就会把「OpenAI 协议」也列成可安装的插件。
 pub fn creator_ids<T>() -> Vec<&'static str>
 where
     T: ?Sized + Any + Send + Sync + 'static,

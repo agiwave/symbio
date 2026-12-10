@@ -154,7 +154,6 @@ pub use symbio_platform::sdk::capability::{
 pub use symbio_platform::sdk::chat::chat_node::message_of_node;
 pub use symbio_platform::sdk::clock::clock_now_ms;
 pub use symbio_platform::sdk::creator::{creator_create_object, creator_has, creator_ids};
-pub use symbio_platform::sdk::embedding::{EmbeddingService, EMBEDDING_LOCAL};
 pub use symbio_platform::sdk::event_bus::{EventBusPublisher, EVENT_BUS_SINK};
 pub use symbio_platform::sdk::keys::{
     VdfsCaller, AGENT_PRINCIPAL, MODE, MODEL_ADR, PRINCIPAL_MAIN, PRINCIPAL_SCHEDULER,

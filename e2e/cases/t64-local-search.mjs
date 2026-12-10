@@ -1,12 +1,14 @@
 import './_selfrun.mjs';
-// T64 本地检索组：`content_search`（真实 ripgrep 库）与 `codebase_search`（本地嵌入语义检索）。
+// T64 本地检索组：`content_search`（真实 ripgrep 库）。
 //
 // ## 这条用例补的是什么
 //
-// RE-005 的「本地检索组」行三格全空（面审计发现）：两个工具**已实现、
-// 已注册进 LLM 可见面**，却一条 e2e 都没有。此前它们只有 Rust 侧单测，而单测
-// 跑在**进程内直接构造工具**的路径上——「工具经能力注册表进模型请求 → 模型发
-// tool_calls → 编排层执行 → 结果回灌」这条**用户真的会走的链路**没人走过。
+// RE-005 的「本地检索组」行曾三格全空（面审计发现）：工具**已实现、已注册进
+// LLM 可见面**，却一条 e2e 都没有。此前只有 Rust 侧单测，而单测跑在**进程内
+// 直接构造工具**的路径上——「工具经能力注册表进模型请求 → 模型发 tool_calls →
+// 编排层执行 → 结果回灌」这条**用户真的会走的链路**没人走过。
+//
+// （`codebase_search` 的语义检索分支已随本地嵌入服务一起下线，本用例不再覆盖它。）
 //
 // ## 判据怎么取（为什么这样取）
 //
@@ -19,15 +21,6 @@ import './_selfrun.mjs';
 // `standard_filters(true)` + `hidden(true)`）。这两条把「后端是库内 ripgrep、
 // 不是某个外部 `grep`」变成可判的读数——换成外部可执行文件而不带这些开关，
 // 断言当场红。
-//
-// `codebase_search` 的判据取**契约**而非某个具体排名：`mode` 只有两个合法值
-// （`semantic` / `keyword_fallback`，见 `codebase_search.rs::execute_inner`），
-// 且两者各自带一组自洽的读数（semantic ⇒ 有索引统计且 score > 0；fallback ⇒
-// score 恒 0 且无索引统计）。为什么不断言「必须是 semantic」：嵌入服务能否起
-// 取决于 `ort` 运行时，而那不是本用例的被测对象——把判据钉在「报出来的模式与
-// 结果形状自洽」上，两种环境下都**判得动**，而**报错模式**（说 semantic 却给
-// fallback 形状）照样红。工作区只有两个源文件、`limit` 默认 8 ≥ 块数，所以两种
-// 模式下标记所在的那一块都必然进结果集。
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
@@ -56,10 +49,10 @@ function marker(prefix) {
 }
 
 const CONTENT_MARKER = marker('MKCONTENT');
-const CODEBASE_MARKER = marker('MKCODEBASE');
+const NOTES_MARKER = marker('MKNOTES');
 
 export default defineCase(
-  'T64 本地检索组：content_search 真读磁盘并守 ignore 语义 · codebase_search 模式与结果自洽',
+  'T64 本地检索组：content_search 真读磁盘并守 ignore 语义',
   async () => {
     const llm = await new MockLlm([
       // ⚠️ 启动器必须带唯一 `match`（夹具陷阱 10：无 match 的场景「先声明先被消费」，
@@ -71,21 +64,7 @@ export default defineCase(
           { id: 'call_cs', name: 'content_search', arguments: { pattern: CONTENT_MARKER } },
         ],
       },
-      // 工具结果轮才匹配（`afterTool`）。
-      //
-      // ⚠️ **必须带 `once`**（夹具陷阱 14）：`afterTool` 只是「工具结果轮的优先池」，
-      // 池里**不限名额**的那一条会吃掉**每一个**工具结果轮——包括它自己那一次的结果轮
-      // ⇒ 无限工具循环。症状是 CLI 撞满 120s 超时（不是断言红），日志里刷成百上千行
-      // `⚙ 调用工具: codebase_search`。
-      {
-        id: 'call-codebase',
-        afterTool: true,
-        once: true,
-        toolCalls: [
-          { id: 'call_cb', name: 'codebase_search', arguments: { query: CODEBASE_MARKER } },
-        ],
-      },
-      { id: 'final', afterTool: true, content: '两轮检索都跑完了。' },
+      { id: 'final', afterTool: true, content: '检索跑完了。' },
     ]).start();
 
     const GATEWAY_PORT = nextPort();
@@ -119,7 +98,7 @@ export default defineCase(
     );
     writeFileSync(
       join(hd.workdir, 'docs', 'notes.md'),
-      `# 说明\n\n这条语义检索的标记是 ${CODEBASE_MARKER}，它描述「解析命令行参数的函数」。\n`,
+      `# 说明\n\n这条说明的标记是 ${NOTES_MARKER}，它描述「解析命令行参数的函数」。\n`,
     );
     writeFileSync(join(hd.workdir, '.gitignore'), 'ignored/\n');
     writeFileSync(join(hd.workdir, 'ignored', 'secret.txt'), `ignored ${CONTENT_MARKER}\n`);
@@ -136,20 +115,22 @@ export default defineCase(
       });
       assertEq(r.code, 0, `CLI 退出码（stderr: ${r.stderr.slice(0, 400)}）`);
       assert(
-        r.stdout.includes('两轮检索都跑完了'),
+        r.stdout.includes('检索跑完了'),
         `stdout 应为收尾正文（实际: ${JSON.stringify(r.stdout)}）`,
       );
 
-      // ── 证据①：两次请求的工具面里有这两个工具（「已实现且经 e2e 验证」的最小前提）
+      // ── 证据①：请求的工具面里有这个工具（「已实现且经 e2e 验证」的最小前提）
       const reqs = await llm.requests();
-      assertEq(reqs.length, 3, `应三次请求（用户轮 + 两次工具结果轮），实际 ${reqs.length}`);
+      assertEq(reqs.length, 2, `应两次请求（用户轮 + 工具结果轮），实际 ${reqs.length}`);
       const wireNames = (reqs[0].body.tools ?? []).map((t) => t.function?.name);
-      for (const name of ['content_search', 'codebase_search']) {
-        assert(
-          wireNames.includes(name),
-          `${name} 应注册进模型可见工具面（实际: ${wireNames.join(',')}）`,
-        );
-      }
+      assert(
+        wireNames.includes('content_search'),
+        `content_search 应注册进模型可见工具面（实际: ${wireNames.join(',')}）`,
+      );
+      assert(
+        !wireNames.includes('codebase_search'),
+        'codebase_search 已下线，不应再出现在模型可见工具面',
+      );
 
       // ── 证据②：content_search 结果回灌，内容来自磁盘且守 ignore / 隐藏语义
       //
@@ -174,53 +155,11 @@ export default defineCase(
         `隐藏文件不该进结果（实际: ${contentResult.slice(0, 600)}）`,
       );
       assert(
-        !contentResult.includes(CODEBASE_MARKER),
+        !contentResult.includes(NOTES_MARKER),
         'content_search 按字面模式检索，不该命中另一处标记（两处内容不同）',
       );
 
-      // ── 证据③：codebase_search 结果回灌 + 模式/形状自洽
-      //
-      // 回灌口径：`codebase_search` 的返回体没有 `content` / `output` / `success`，
-      // 落到 `extract_result` 的末档 `data.to_string()` ⇒ 模型看到的是**整段 JSON**。
-      const codebaseResult = toolResultText(reqs[2]);
-      assert(
-        codebaseResult.includes(CODEBASE_MARKER),
-        `codebase_search 结果应含磁盘上的随机标记（实际: ${codebaseResult.slice(0, 600)}）`,
-      );
-      const cb = parseJsonBlock(codebaseResult);
-      assert(cb, `codebase_search 结果应是一段 JSON（实际: ${codebaseResult.slice(0, 600)}）`);
-      assert(
-        cb.mode === 'semantic' || cb.mode === 'keyword_fallback',
-        `codebase_search 的 mode 只能是 semantic / keyword_fallback（实际: ${cb.mode}）`,
-      );
-      assertEq(
-        cb.count,
-        (cb.results ?? []).length,
-        'count 必须等于 results 的长度（自报读数与实际结果不一致就是假的读数）',
-      );
-      assert(
-        (cb.results ?? []).length >= 1,
-        `工作区里的标记应至少命中一条（实际: ${JSON.stringify(cb).slice(0, 600)}）`,
-      );
-      assert(
-        (cb.results ?? []).some((x) => String(x.snippet ?? '').includes(CODEBASE_MARKER)),
-        `命中里应有携带该标记的那一块（实际: ${JSON.stringify(cb.results ?? []).slice(0, 400)}）`,
-      );
-      if (cb.mode === 'semantic') {
-        assert(cb.index, 'semantic 模式必须带索引统计（index），否则「语义」二字无从核对');
-        assert(
-          (cb.results ?? []).every((x) => typeof x.score === 'number' && x.score > 0),
-          `semantic 结果的 score 应大于 0（实际: ${JSON.stringify(cb.results ?? []).slice(0, 400)}）`,
-        );
-      } else {
-        assertEq(cb.index, null, 'keyword_fallback 不带索引统计');
-        assert(
-          (cb.results ?? []).every((x) => x.score === 0),
-          'keyword_fallback 的 score 恒 0（关键词命中没有相似度可言）',
-        );
-      }
-
-      // ── 证据④：转写落格，两个 tool_call 都终态化（经生产读出口）
+      // ── 证据③：转写落格，tool_call 终态化（经生产读出口）
       api = await startReadbackCli({
         homedir: hd.homedir,
         workdir: hd.workdir,
@@ -231,15 +170,9 @@ export default defineCase(
       const msgs = await readAgentMessages(api, 'e2e-t64');
       assertTranscriptInvariants(msgs, 'T64');
       const calls = msgs.filter((m) => msgTypeOf(m) === 'tool_call');
-      assertEq(calls.length, 2, '应有两次工具调用节点');
-      assertEq(
-        calls.map((c) => c.meta?.tool_name).join(','),
-        'content_search,codebase_search',
-        '工具名与顺序应保持',
-      );
-      for (const c of calls) {
-        assertEq(c.status, 'completed', `tool_call(${c.meta?.tool_name}) 终态应为 completed`);
-      }
+      assertEq(calls.length, 1, '应有一次工具调用节点');
+      assertEq(calls[0].meta?.tool_name, 'content_search', '工具名应保持');
+      assertEq(calls[0].status, 'completed', 'tool_call 终态应为 completed');
     } finally {
       api?.stop();
       llm.stop();
@@ -257,8 +190,7 @@ export default defineCase(
  *
  * ⚠️ **取最后一条，不是第一条**：第二轮请求的历史里已经带着上一轮的工具结果
  * （`[…, assistant, tool, assistant, tool]`），取 `find` 会拿到**上一轮**的结果，
- * 断言于是对着错误的读数判——症状是「codebase_search 的结果里是 content_search 的
- * 正文」，而工具其实跑得好好的。
+ * 断言于是对着错误的读数判。
  *
  * 判据取**结果正文**这一层（与 t2 同源）：它才是「结果真的回灌给模型了」这件事
  * 本身，`role=tool` 只是承载方式。
@@ -270,16 +202,4 @@ function toolResultText(req) {
   // 拿不到就返回空串，让上面的断言以「不含标记」的形式红出来——**不得静默兜底**成
   // 「从 user 轮里捞」，那会把「结果没回灌」这个真问题掩盖掉。
   return '';
-}
-
-/** 从工具结果正文里抠出 JSON 块（结果正文是整段 JSON，或多行文本包着它）。 */
-function parseJsonBlock(text) {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
-  }
 }

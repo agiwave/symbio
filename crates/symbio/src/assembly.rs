@@ -113,8 +113,6 @@
 //! - **model 协议 id 不在这里**：协议 id 是插件内部实现细节，定义在
 //!   `crates/symbio-plugin-model/src/protocols/mod.rs`；core 既不暴露 `MODEL_PROTOCOL_*` 常量，
 //!   也不定义 `ModelProtocol` trait。
-//! - **嵌入服务 id 不在这里**：它描述的是嵌入服务而非插件，归 `embedding` 域
-//!   （`embedding::ids`）。
 //! - **路由地址不在这里**：`<插件目录名>/<子路径>` 是调用路径而非对象身份，
 //!   见 `crate::routes`。
 

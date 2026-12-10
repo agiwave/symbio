@@ -31,7 +31,6 @@ ignore = "0.4.33"
 indexmap = "2.14.1"
 inventory = "0.3.24"
 notify = "8.2.0"
-ort = "2.0.0-rc.13"
 quick-xml = "0.42"
 regex = "1.13.1"
 # TLS 后端 = 平台原生栈：默认特性会拉进 rustls + aws-lc-sys（~69 MB C 源码 + cmake），
@@ -50,8 +49,6 @@ tauri-plugin-dialog = "2.0"
 tempfile = "3.27.0"
 thiserror = "2.0.20"
 time = "0.3.55"
-# 默认特性硬编码 `tokenizers/onig`（onig_sys ⇒ 真正的 C 编译链）；本仓只用纯 Rust 的 fancy-regex。
-tokenizers = { version = "0.22.2", default-features = false }
 tokio = "1.53.1"
 tokio-util = "0.7.19"
 tracing = "0.1.44"

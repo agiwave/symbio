@@ -19,7 +19,6 @@
  * | HS-001 | 非控制面插件的源码（注释外）出现 `symbio_platform::` | 从门面取那个符号；门面里没有 ⇒ 说明它还不该给插件看，先论证再加白名单 |
  * | HS-002 | 门面白名单条数超过基线（只许降） | 加一条要配一条决策理由，并同步上调基线 |
  * | HS-003 | 门面白名单里有符号在**扩展层插件代码里零引用** | 删掉它——白名单的每一条都要报得出消费方（与 C-003 同一把尺子）；报不出的就是空转条目 |
- * | HS-004 | 插件胶水层 `symbio-providers` 把**嵌入运行时**设成默认开启（`default = ["embedding"]` 或依赖不是 `optional`） | 那一条 `default = []` 是有意的：`ort` / `tokenizers` 带来 55 个传递依赖（168 → 113），而插件侧只有 `local` 一个消费者。要开就在宿主与需要它的插件那里显式开（） |
  * | HS-005 | 门面 manifest **或任一活跃 crate 的源码 / manifest** 里出现旧 core 名（两种拼写） | 旧 core 已整棵并入平台（）；门面对宿主侧只依赖 `symbio-platform` 一条（ 五层规划），活跃区不再把已删名写成引用。要一条控制面符号，先论证它属于扩展面还是该换成宿主调用口（） |
  * | HS-006 | 语法导出条数 > 基线，或模块级转发条数 > 基线 | 两格都「只许不涨」：语法导出不计债但计件；模块转发一行换 N 条，要显式（） |
  *
@@ -48,7 +47,7 @@
 
 // 判据码命名空间（登记表 docs/004-ref/GATE_CODES.md 由这些行生成，判据见 gate-codes-audit.mjs）
 // @ns HS 扩展层插件宿主面
-// @codes HS-001 HS-002 HS-003 HS-004 HS-005 HS-006
+// @codes HS-001 HS-002 HS-003 HS-005 HS-006
 // @gate guard
 
 import fs from 'node:fs'
@@ -421,41 +420,6 @@ const CONTRACT_ARM = 'symbio_contract'
 
 /** 门面白名单所在的文件与块的起止标记。 */
 export const FACADE = 'crates/symbio-plugin-api/src/lib.rs'
-/**
- * `symbio-providers` 的**重依赖**：嵌入推理的原生运行时 `ort`（连同 `tokenizers`）。
- * 它默认必须关（）：判据只看 manifest——重依赖是 `optional = true`，
- * 且 `[features] default` 不含 `embedding`。
- */
-export const HEAVY_ARM = {
-  manifest: 'crates/symbio-providers/Cargo.toml',
-  dep: 'ort',
-  feature: 'embedding',
-}
-
-/** 返回 `symbio-providers` manifest 里重依赖的违规项（文件不存在 ⇒ 无此风险，返回空）。 */
-export function heavyArmViolations(toml) {
-  const errors = []
-  const depLine = toml.split(/\r?\n/).find((l) => new RegExp(`^${HEAVY_ARM.dep}\\s*=`).test(l.trim()))
-  if (!depLine || !/optional\s*=\s*true/.test(depLine)) {
-    errors.push(
-      `${HEAVY_ARM.manifest}  里 \`${HEAVY_ARM.dep}\` 不是 \`optional = true\`——` +
-        `嵌入运行时必须可选（HS-004，）：插件不该为一个胶水符号链接整套 ONNX 运行时`,
-    )
-  }
-  const idx = toml.indexOf('[features]')
-  const rest = idx >= 0 ? toml.slice(idx + '[features]'.length) : ''
-  const next = rest.search(/^\[/m)
-  const fb = next >= 0 ? rest.slice(0, next) : rest
-  const dm = /^\s*default\s*=\s*\[([^\]]*)\]/m.exec(fb)
-  if (dm && dm[1].split(',').some((s) => s.trim().replace(/["']/g, '') === HEAVY_ARM.feature)) {
-    errors.push(
-      `${HEAVY_ARM.manifest}  的 \`[features] default\` 含 \`${HEAVY_ARM.feature}\`——` +
-        'HS-004 / ：默认关，宿主与需要它的插件各自显式开；默认开等于把这条裁决作废',
-    )
-  }
-  return errors
-}
-
 /**
  * 门面里按来源 crate 分区的三条 `pub use` 语句形态。
  *
@@ -953,14 +917,9 @@ export function run(root) {
     }
   }
 
-  // HS-004：插件胶水层的重依赖默认必须是关的。文件不存在 ⇒ 这个仓没有那层胶水，无此风险。
-  const heavyP = path.join(root, HEAVY_ARM.manifest)
-  const heavy = fs.existsSync(heavyP) ? heavyArmViolations(fs.readFileSync(heavyP, 'utf8')) : []
-  errors.push(...heavy)
-
   if (errors.length) {
     for (const e of errors) console.log(`${red('[ERROR]')} ${e}`)
-    console.log(`\n扩展层宿主面：${errors.length} 处违规（HS-001 / HS-002 / HS-004 / HS-005）`)
+    console.log(`\n扩展层宿主面：${errors.length} 处违规（HS-001 / HS-002 / HS-005）`)
     return 1
   }
 
@@ -991,7 +950,7 @@ export function run(root) {
         `+ SDK 服务分支 ${ns} 条（基线 ${SDK_BASELINE}， 起同进棘轮；规则 D 长期只降）` +
         `· 语法导出 ${gram.length} 条（基线 ${GRAMMAR_BASELINE}，不计债但计件）` +
         `· 模块级转发 ${moduleEntries.length} 条（基线 ${MODULE_REEXPORT_BASELINE}）` +
-        `· HS-003 每条都有扩展层消费方（0 空转）· HS-004 胶水层重依赖默认关闭（${HEAVY_ARM.feature}）` +
+        `· HS-003 每条都有扩展层消费方（0 空转）` +
         `· HS-005 活跃区无旧 core 名（扫 ${allRs.length} 个源码 / ${allManifests.length} 个 manifest）`,
     ),
   )

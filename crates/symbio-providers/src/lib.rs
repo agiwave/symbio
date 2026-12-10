@@ -1,12 +1,9 @@
 //! 通用服务实现层
 //!
-//! 各可插拔服务的**具体实现**在这里。抽象（trait）在 `crate::symbio_platform::sdk::embedding::EmbeddingService`
-//! 与 `crate::symbio_platform::kernel::vdfs`。
+//! 各可插拔服务的**具体实现**在这里。契约类型在 `crate::symbio_platform::kernel::vdfs`。
 //!
 //! ## 子模块
 //!
-//! - `embedding`：`crate::symbio_platform::sdk::embedding::EmbeddingService` 的实现
-//!   （经工厂 `creator_create_object::<dyn EmbeddingService>(...)` 取用）
 //! - `vdfs_service`：**直接实现 `Plugin`（route + vdfs 动作契约）的集中实现**
 //!   （单文件 / 目录 / 内存 + 作用域目录）
 //!
@@ -25,8 +22,8 @@
 //!
 //! ## 两种接线方式，各自说清理由
 //!
-//! - **可替换的宿主服务**走工厂：trait 在 core、实现在本层、业务模块只 `use` trait，
-//!   例如 `embedding`。这类服务的价值正是「换实现不改调用方」。
+//! - **可替换的宿主服务**走工厂：trait 在 core、实现在本层、业务模块只 `use` trait。
+//!   （历史上只有 `embedding` 属于这一类；该域已整体删除，本层目前没有工厂型服务。）
 //! - **不存在第二种实现的机制底座**直接组合具体类型：`vdfs_service` 的三个实现
 //!   本身就是 `Plugin`（route 分发在 core 已定，不会换）；业务模块在编译期就知道
 //!   自己要用哪种拓扑，再套一层 `dyn` 工厂只是把一次构造调用换成一次字符串查表。
@@ -63,18 +60,13 @@
 // 实现源码随所有者迁入本 crate 的私有模块；出口仍是原来的 `symbio_providers::`
 // 平铺面，模块路径只保留给需要深引的装配代码。
 pub mod disk;
-#[cfg(feature = "embedding")]
-pub mod embedding;
 pub mod orchestrator;
 pub mod vdfs_service;
 
 // 迁移后的环实现仍以 `crate::ring` / `crate::plugin_rows` 自指，保持引擎指纹不变。
 pub(crate) use orchestrator::{plugin_rows, ring};
 
-// `embedding` 实例经 `submit_object_creator!` 注册，调用方只取「为什么不可用」。
 pub use disk::{join_target, protected_roots, PhysicalFs};
-#[cfg(feature = "embedding")]
-pub use embedding::unavailable_reason as embedding_unavailable_reason;
 pub use vdfs_service::{
     adopt_inbound_agent, agent_home_from_addr, agent_home_root, agent_home_with_work_addr,
     attach_agent_identity, attach_round_providers, attach_scope_providers, auto_id as vdfs_auto_id,

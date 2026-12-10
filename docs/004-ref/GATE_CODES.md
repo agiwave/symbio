@@ -39,7 +39,7 @@ lists: [gate-codes=owner]
 | **FB** | 事实轨边界 | `scripts/audits/facts-boundary-audit.mjs` | FB-001–004 | `FB-005` |
 | **GC** | 判据码命名空间本身 | `scripts/audits/gate-codes-audit.mjs` | GC-001–006 | `GC-007` |
 | **GW** | 门禁接线（脚本自声明与门禁执行的对账） | `scripts/audits/gate-wiring-audit.mjs` | GW-001–009 | `GW-010` |
-| **HS** | 扩展层插件宿主面 | `scripts/audits/plugin-surface-audit.mjs` | HS-001–006 | `HS-007` |
+| **HS** | 扩展层插件宿主面 | `scripts/audits/plugin-surface-audit.mjs` | HS-001–003、HS-005–006 | `HS-007` |
 | **IM** | 内部请求模型调用（档位闸门的覆盖范围） | `scripts/audits/internal-model-audit.mjs` | IM-001–004 | `IM-005` |
 | **INJ** | 异常注入矩阵 | `scripts/audits/injection-matrix-audit.mjs` | INJ-001–003 | `INJ-004` |
 | **KB** | 前端分支（形态 / 资源类型） | `scripts/audits/kind-branch-audit.mjs` | KB-001–002 | `KB-003` |
@@ -183,7 +183,6 @@ lists: [gate-codes=owner]
 | **HS-001** | `scripts/audits/plugin-surface-audit.mjs` |
 | **HS-002** | `scripts/audits/plugin-surface-audit.mjs` |
 | **HS-003** | `scripts/audits/plugin-surface-audit.mjs` |
-| **HS-004** | `scripts/audits/plugin-surface-audit.mjs` |
 | **HS-005** | `scripts/audits/plugin-surface-audit.mjs` |
 | **HS-006** | `scripts/audits/plugin-surface-audit.mjs` |
 | **IM-001** | `scripts/audits/internal-model-audit.mjs` |

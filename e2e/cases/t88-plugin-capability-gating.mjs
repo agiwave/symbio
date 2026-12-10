@@ -30,8 +30,8 @@ import {
   PROVIDER_ID,
 } from '../helpers.mjs';
 
-/** `local` 插件的四个工具名（其余插件的工具同名概率为零，足以当装配位的读数）。 */
-const LOCAL_TOOLS = ['content_search', 'codebase_search', 'ask_user', 'todo_write'];
+/** `local` 插件的三个工具名（其余插件的工具同名概率为零，足以当装配位的读数）。 */
+const LOCAL_TOOLS = ['content_search', 'ask_user', 'todo_write'];
 
 /**
  * 跑一轮会话，取**首次模型请求**里的工具名。

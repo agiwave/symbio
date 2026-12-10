@@ -21,7 +21,7 @@ use std::sync::{Arc, LazyLock};
 
 use crate::kernel::plugin::PluginFrame;
 
-// 投递实现的装配 id —— 与 `EMBEDDING_LOCAL` 同一条纪律：id 常量只有一个住处。
+// 投递实现的装配 id —— 与其它 `submit_object_creator!` 的 id 同一条纪律：常量只有一个住处。
 //  后与契约层解耦：本常量是 creator 装配键（机制面），不是线上词表，故留本层。
 pub const EVENT_BUS_SINK: &str = "event_bus_sink";
 
@@ -33,8 +33,8 @@ pub const EVENT_BUS_SINK: &str = "event_bus_sink";
 /// 按本域 id 声明进来。sdk 因此不持有订阅者登记表：订阅登记表是插件自己的机制。
 ///
 /// 走 creator而不是新立收集类型：本机制的本分就是「按 id 装出对象」，
-/// 当前已服务 `dyn Plugin` / `dyn ModelProtocol` / `dyn EmbeddingService` 三个类型族，
-/// 这里是第四个——不为一个端口发明第二条装配路径。
+/// 当前已服务 `dyn Plugin` / `dyn ModelProtocol` 两个类型族，这里是第三个——
+/// 不为一个端口发明第二条装配路径。
 pub trait EventBusPublisher: Send + Sync {
     /// 投递一帧。`kind` / `principal` / `data` 与信封三层一一对应
     /// （信封形状见 `crate::contract::event_bus::event_bus_build_envelope`）；

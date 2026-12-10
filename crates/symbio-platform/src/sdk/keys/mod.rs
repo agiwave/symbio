@@ -41,8 +41,7 @@
 //!
 //! 本域**只收上下文键**。跨进程 / 跨文件的字面量按「它描述什么」归各自的域——
 //! 插件 id 归装配方（`crates/symbio-platform/src/deploy/mod.rs`），路由地址归 `crate::sdk::routes`，
-//! 遍历端点归 `plugin::traverse`，
-//! 嵌入服务 id 归 `embedding::ids`，信封载荷键归 `plugin`。判据。
+//! 遍历端点归 `plugin::traverse`，信封载荷键归 `plugin`。判据。
 
 // 机制 trait 是内核词汇：本模块只借来定义键类型（`impl SymbioKey`），**不转出**
 // ——内核符号只保留 `crate::kernel::keys::SymbioKey` 一条路径（DE-018 的 ）。

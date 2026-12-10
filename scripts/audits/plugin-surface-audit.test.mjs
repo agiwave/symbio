@@ -6,7 +6,6 @@
  *   ⑤ 门面白名单条数超过基线 → exit 1 —— 只许降（HS-002）；
  *   ⑥ 范围读不出（缺 `crates/`）→ exit 2；
  *   ⑦ 门面里有一条扩展层零引用的符号 → exit 1 —— 白名单不许有空转条目（HS-003）；
- *   ⑧ 胶水层的嵌入运行时被设为默认 → exit 1，⑨ 不是 `optional` → exit 1 —— 重依赖默认必须关（HS-004，）；
  *   ⑩ 门面自己的 manifest 依赖旧 core 的 crate 名 → exit 1 —— 机制条目归零之后把回头路堵死（HS-005，）；
  *   ⑪ 门面模块级转发条数超过基线 → exit 1 —— 一行换 N 条也得在账上有数（HS-006，）；
  *   ⑫ 机制条目块回到门面 → exit 1 —— 判据按**来源分区**读，不靠一条会失灵的块锚点（）；
@@ -73,19 +72,6 @@ function fixture(plugins) {
   }
   return root
 }
-
-/** 胶水层 `symbio-providers` 的最小 manifest：用来判 HS-004（重依赖默认必须关）。 */
-const PROVIDERS_OK = `[package]
-name = "symbio-providers"
-
-[dependencies]
-ort = { workspace = true, optional = true }
-tokenizers = { workspace = true, optional = true }
-
-[features]
-default = []
-embedding = ["dep:ort", "dep:tokenizers"]
-`
 
 function runOn(root) {
   return spawnSync(process.execPath, [script, `--root=${root}`], { encoding: 'utf8' })
@@ -271,48 +257,6 @@ test('⑧ 范围读不出 ⇒ exit 2', () => {
     const r = runOn(root)
     assert.equal(r.status, 2, r.stdout + r.stderr)
   }, { prefix: 'plugin-surface-empty-' })
-})
-
-test('⑩ 胶水层把嵌入运行时设为默认 ⇒ 红（HS-004）', () => {
-  const root = fixture({
-    'symbio-plugin-fix': {},
-    'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
-    'symbio-providers': { manifest: PROVIDERS_OK.replace('default = []', 'default = ["embedding"]') },
-  })
-  try {
-    const r = runOn(root)
-    expectAudit(r, 1, [/HS-004/, /embedding/])
-  } finally {
-    rmTree(root)
-  }
-})
-
-test('⑪ 嵌入运行时不是 optional ⇒ 红（HS-004）', () => {
-  const root = fixture({
-    'symbio-plugin-fix': {},
-    'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
-    'symbio-providers': { manifest: PROVIDERS_OK.replace(', optional = true', '') },
-  })
-  try {
-    const r = runOn(root)
-    expectAudit(r, 1, [/HS-004/, /optional/])
-  } finally {
-    rmTree(root)
-  }
-})
-
-test('⑫ 嵌入运行时默认关闭 ⇒ 绿（HS-004 的正例）', () => {
-  const root = fixture({
-    'symbio-plugin-fix': {},
-    'symbio-plugin-api': { rs: 'pub use symbio_platform::sdk::{Event, Plugin};\n' },
-    'symbio-providers': { manifest: PROVIDERS_OK },
-  })
-  try {
-    const r = runOn(root)
-    expectAudit(r, 0, [/HS-004/])
-  } finally {
-    rmTree(root)
-  }
 })
 
 test('⑬ 门面 manifest 依赖旧 core 的 crate 名 ⇒ 红（HS-005，）', () => {

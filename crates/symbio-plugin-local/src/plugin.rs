@@ -3,8 +3,8 @@
 pub use super::local_config::LocalConfig;
 use super::policy::{AutonomyLevel, SecurityPolicy};
 use super::{
-    ask_user::AskUserTool, codebase_search::CodebaseSearchTool, content_search::ContentSearchTool,
-    shell::ShellTool, todo_write::TodoWriteTool,
+    ask_user::AskUserTool, content_search::ContentSearchTool, shell::ShellTool,
+    todo_write::TodoWriteTool,
 };
 use crate::PLUGIN_ID_LOCAL;
 // 审批闸门的判定住在能力注册收口点（`register_tool` 写端口绑定时裹上的
@@ -188,7 +188,6 @@ impl LocalPlugin {
         // 收口点 `DefaultToolVisitor::put` 统一加壳（见 `sdk/collectors/approval.rs`），
         // 理由见各自结构体文档。
         let todo_write = Arc::new(TodoWriteTool);
-        let codebase_search = Arc::new(CodebaseSearchTool);
         // 询问用户：不接触文件系统，故不持 SecurityPolicy；产出 user_prompt 节点
         // 等用户回答（与下面的 confirm 审批共用同一套节点 / 回填机制）。
         let ask_user = Arc::new(AskUserTool);
@@ -270,13 +269,6 @@ impl LocalPlugin {
                 facts: None,
                 approval: None,
                 executor: todo_write,
-            },
-            ToolEntry {
-                meta: codebase_search.meta(),
-                risk: None,
-                facts: Some(search_facts),
-                approval: None,
-                executor: codebase_search,
             },
             ToolEntry {
                 meta: ask_user.meta(),

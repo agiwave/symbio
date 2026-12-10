@@ -328,7 +328,7 @@ impl PluginRegistry {
     ///
     /// - **未注册**：本构建没有这个 id——编译期就不存在，通常是旧构建留下的目录；
     /// - **产物不是插件**：id 在工厂表里，但它申报的是别的 trait（同一张表还住着
-    ///   `dyn ModelProtocol` 与 `dyn EmbeddingService`，见 `symbio_plugin_api::creator` 的模块文档）。
+    ///   `dyn ModelProtocol`，见 `symbio_plugin_api::creator` 的模块文档）。
     ///
     /// 第三类（构造里 panic）只能在调用点捕获，见 [`Self::mount_child`]。
     ///

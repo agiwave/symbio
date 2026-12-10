@@ -18,7 +18,7 @@ fn safe_names_pass_through_unchanged() {
         "shell",
         "ask_user",
         "todo_write",
-        "codebase_search",
+        "content_search",
         "content_search",
         "web_search",
         "web_fetch",

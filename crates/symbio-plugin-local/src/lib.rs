@@ -3,7 +3,6 @@
 //! 提供文件操作、Shell 命令等本地相关工具
 
 mod ask_user;
-mod codebase_search;
 mod content_search;
 mod local_config;
 mod plugin;

@@ -132,7 +132,6 @@ export function lastUserOf(req) {
 export const FACTORY_TOOLS = Object.freeze([
   'agent_run',
   'ask_user',
-  'codebase_search',
   'content_search',
   'todo_write',
   'vdfs_list',

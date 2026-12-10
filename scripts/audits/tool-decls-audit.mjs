@@ -67,7 +67,6 @@ const DEFAULT_BASELINE = [
   'ask_user',
   'chat_members',
   'chat_send',
-  'codebase_search',
   'content_search',
   'glossary_define',
   'heartbeat',
