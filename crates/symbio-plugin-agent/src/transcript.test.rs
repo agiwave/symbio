@@ -527,7 +527,7 @@ fn agent_state_frame_does_not_touch_the_message_graph() {
 fn bind_progress_tracked(tr: &mut Transcript) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let view_calls = std::sync::Arc::clone(&calls);
-    tr.bind_progress_view(std::sync::Arc::new(move || {
+    tr.bind_progress_view(std::sync::Arc::new(move |_preview| {
         view_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         None
     }));
@@ -613,6 +613,116 @@ fn unbound_transcript_never_emits_progress() {
         tr.frame_no,
         before + 2,
         "未绑定工厂时不得发进度帧（只发两条消息帧）"
+    );
+}
+
+/// 一帧**助手**增量（带 `principal`）：流式正文帧在网络上只带 `delta` + `id`，
+/// 助手身份由**首帧**（全量）建立并留在图里。这里直接带身份，省掉首帧铺垫——
+/// `latest_preview` 只认助手节点（`node_role` 由 `principal.kind` 折出）。
+fn assistant_delta_msg(id: &str, delta: &str) -> cm::ChatNode {
+    cm::ChatNode {
+        id: id.to_string(),
+        principal: Some(principal_for(NodeRole::Assistant)),
+        delta: Some(delta.to_string()),
+        ..Default::default()
+    }
+}
+
+/// **最新流文本**：`latest_preview` 从内存图折出「最新一条助手回复的首行」，
+/// 与持久摘要同一折叠——列表第二行在流式期间显示的就是它。
+///
+/// 三个判据：① 增量流式中的正文能被折出（内存图是最新的，不必等落库）；
+/// ② 只认助手正文（用户消息 / 工具卡不参与）；③ 无正文 ⇒ `None`（工厂据此
+/// 保留持久摘要，不凭空清空第二行）。
+#[test]
+fn latest_preview_folds_latest_assistant_text_from_the_graph() {
+    let mut tr = transcript();
+
+    // ① 增量流式：delta 逐帧追加进内存图，latest_preview 折出当前正文
+    tr.apply(assistant_delta_msg("a", "所有权"));
+    tr.apply(assistant_delta_msg("a", "、借用与"));
+    tr.apply(assistant_delta_msg("a", "生命周期"));
+    assert_eq!(
+        tr.latest_preview().as_deref(),
+        Some("所有权、借用与生命周期"),
+        "流式中的正文应被折出（内存图是最新的）"
+    );
+
+    // ② 只认助手正文：用户消息不参与（node_role 不是 Assistant）
+    let mut tr2 = transcript();
+    tr2.apply(cm::ChatNode {
+        id: "u1".into(),
+        principal: Some(principal_for(NodeRole::User)),
+        msg_type: Some(NodeKind::Body),
+        status: Some(NodeStatus::Completed),
+        content: Some(MessageContent::Text("用户的问题".into())),
+        ..Default::default()
+    });
+    assert_eq!(
+        tr2.latest_preview(),
+        None,
+        "用户消息不得被折进预览（只认助手正文）"
+    );
+
+    // ③ 无正文 ⇒ None
+    let tr3 = transcript();
+    assert_eq!(tr3.latest_preview(), None, "空图应折出 None");
+}
+
+/// **真实线上帧序列**下也能折出最新流文本（回归护栏）。
+///
+/// 与上面的用例不同，这里**不手工给增量帧补 `principal`**——因为线上就是那样的：
+/// 流式增量帧由 `llm_emit_delta`（`symbio-plugin-model/src/stream.rs`）发出，
+/// 载荷只有 `{id, delta}`；助手正文的身份要等这条消息**落库**时由
+/// `publish::attributed` 补齐、随权威回包进图。也就是说**流式期间图里的这条
+/// 节点还没有身份**，`node_role()` 是 `None`。
+///
+/// 若 `latest_preview` 的「只认助手」过滤器把无身份节点一并挡掉，列表第二行在
+/// 流式期间就永远停在上一轮的持久摘要上——那正是本用例钉住的回归。
+#[test]
+fn latest_preview_folds_stream_text_even_before_the_identity_frame_lands() {
+    let mut tr = transcript();
+
+    // 线上顺序：先有身份（用户消息落库回包带 principal），再是**无身份**的增量帧。
+    tr.apply(cm::ChatNode {
+        id: "u1".into(),
+        principal: Some(principal_for(NodeRole::User)),
+        msg_type: Some(NodeKind::Body),
+        status: Some(NodeStatus::Completed),
+        content: Some(MessageContent::Text("讲讲所有权".into())),
+        ..Default::default()
+    });
+    // 助手正文的窄增量帧：只有 id + delta，没有 principal、没有 msg_type。
+    tr.apply(delta_msg("a1", "所有权"));
+    tr.apply(delta_msg("a1", "、借用与"));
+    tr.apply(delta_msg("a1", "生命周期"));
+
+    assert_eq!(
+        tr.latest_preview().as_deref(),
+        Some("所有权、借用与生命周期"),
+        "无身份的在途助手正文也必须被折出——否则列表第二行在流式期间不动"
+    );
+}
+
+/// **进度帧工厂收到最新流文本**：工厂的入参就是 `latest_preview` 的折出结果，
+/// 生产工厂据此覆盖视图 `description`（列表第二行的实时来源）。
+#[test]
+fn progress_factory_receives_the_latest_stream_text() {
+    let mut tr = transcript();
+    let received = std::sync::Arc::new(std::sync::Mutex::new(None::<Option<String>>));
+    let sink = std::sync::Arc::clone(&received);
+    tr.bind_progress_view(std::sync::Arc::new(move |preview| {
+        *sink.lock().unwrap() = Some(preview);
+        None
+    }));
+    tr.bind_working_query(std::sync::Arc::new(|| true));
+
+    tr.apply(assistant_delta_msg("a", "流式正文"));
+
+    assert_eq!(
+        received.lock().unwrap().as_ref(),
+        Some(&Some("流式正文".to_string())),
+        "工厂应收到内存图折出的最新流文本"
     );
 }
 

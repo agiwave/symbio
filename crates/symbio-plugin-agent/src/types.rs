@@ -19,16 +19,44 @@ use symbio_platform::kernel::chat::chat_node::{
 /// 供智能体节点的 `description` 驱动列表「实时缩略」预览；**清单投影**的一部分
 /// （见 [`AgentSummary`]）。
 ///
+/// 折叠口径见 [`latest_assistant_preview`]（含流式期间「无身份按助手折叠」那条）。
+pub fn derive_agent_summary(messages: &[ChatNode]) -> Option<String> {
+    latest_assistant_preview(messages.iter())
+}
+
+/// **最新一条助手回复的首行**（压缩空白、限长 60 字符）——[`derive_agent_summary`]
+/// 的折叠实现，单独成函数供**流式进度帧**复用（见 `Transcript::latest_preview`）。
+///
+/// 提取成独立函数是为了让「持久摘要」与「流式预览」走**同一份折叠**：列表第二行
+/// 在流式期间显示的就是它，收束后落盘的 `summary` 也是它——两处口径必然一致，
+/// 不会出现「流式期间一个样、收束后另一个样」的跳变。
+///
 /// 只认**助手**消息：用户刚发的那句已经在标题里了。纯工具调用 / 推理消息没有
 /// 正文（`to_text()` 为空），`find` 会继续往前找最近一条**有文本**的回复。
-pub fn derive_agent_summary(messages: &[ChatNode]) -> Option<String> {
+///
+/// ## 「无身份」按助手折叠，不是丢弃
+///
+/// 流式期间图里的助手正文**还没有身份**：增量帧由 `llm_emit_delta`
+/// （`symbio-plugin-model/src/stream.rs`）发出，载荷只有 `{id, delta}`；首帧快照
+/// 也不带主体（同一文件：「身份不在这里：模型只产出正文，主体由落库点
+/// `attributed` / 重建面按会话主体补」）。身份的补齐点在**落库回包**，而落库发生在
+/// 一轮收束之后——照 `node_role()` 严格过滤，流式期间就一条都折不出来，列表第二行
+/// 会整轮停在上一轮的摘要上。
+///
+/// 因此这里的判据是「**排除已标明不是助手的**」，与前端流式折叠的缺省口径同源
+/// （`stream.rs` 那句「流式帧无 `role`，前端折叠缺省即助手」）。用户发言、工具结果、
+/// 系统说明都有明确身份，仍被排除；在途的助手正文因此能被折出。
+pub fn latest_assistant_preview<'a>(
+    messages: impl DoubleEndedIterator<Item = &'a ChatNode>,
+) -> Option<String> {
     const SUMMARY_MAX_CHARS: usize = 60;
     let text = messages
-        .iter()
         .rev()
         .filter(|m| {
-            matches!(m.node_role(), Some(NodeRole::Assistant))
-                && (m.msg_type.is_none() || m.is_text())
+            !matches!(
+                m.node_role(),
+                Some(NodeRole::User | NodeRole::Tool | NodeRole::System)
+            ) && (m.msg_type.is_none() || m.is_text())
                 && !matches!(m.status, Some(NodeStatus::Failed | NodeStatus::Aborted))
                 && m.error.is_none()
                 && !m

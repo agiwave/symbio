@@ -42,6 +42,7 @@
 //! 不需要在信封上加概念。
 
 use super::plugin::{message_path, root_addr};
+use super::types::latest_assistant_preview;
 use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -147,6 +148,14 @@ impl InflightSeq {
     }
 }
 
+/// 流式进度帧的**载荷工厂**：入参是转写侧折出的最新流文本（`Some` 覆盖视图
+/// `description`，`None` 保留持久摘要），返回此刻的全量节点视图（取不到 ⇒
+/// `None` ⇒ 无载荷变更，回读收敛）。同步只读（见 [`Transcript::bind_progress_view`]）。
+///
+/// `pub(crate)`：收敛手柄的 `progress_view_factory` 要按同一形状产出它
+/// （两边各写一遍 `dyn Fn` 全名会随签名改动漂移）。
+pub(crate) type ProgressViewFactory = Arc<dyn Fn(Option<String>) -> Option<VdfsNode> + Send + Sync>;
+
 /// 会话转写：内存图（在途视图）+ 位置序号分配 + 变更投递。
 ///
 /// 挂在 [`crate::active::ActiveAgentState`] 上（每会话一个），
@@ -178,7 +187,12 @@ pub struct Transcript {
     /// 进度帧的**载荷工厂**：`Some` = 本转写绑了会话（每次调用折一份此刻的
     /// 全量节点视图）；`None` = 未绑定（独立构造的转写，如单测夹具），
     /// 此时进度帧退化为无载荷信号。由 [`Self::bind_progress_view`] 注入。
-    progress_view: Option<Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync>>,
+    ///
+    /// 工厂入参是 [`Self::latest_preview`] 折出的**最新流文本**（`Option<String>`）：
+    /// 列表是缩小版窗口，第二行应显示**最新流信息**——`Some` 时覆盖视图的
+    /// `description`（与持久摘要同一折叠，见 `types::latest_assistant_preview`），
+    /// `None`（流式尚无正文）时保留持久摘要。
+    progress_view: Option<ProgressViewFactory>,
     /// **工作态查询**：本会话此刻是否在途忙。由收敛手柄在装配时注入
     /// （[`Self::bind_working_query`]）——进度帧的投递以它为闸：空闲时
     /// 不再发（收轮的终态帧已把状态交代清楚）。未注入（独立构造的转写）
@@ -213,8 +227,22 @@ impl Transcript {
     /// 工厂是**同步只读**的（名册 `try_read` + 同步读元数据文件），不跨
     /// 异步运行时——它在持着转写 `Mutex` 的上下文里被调用，任何 await 都
     /// 可能与其他持锁路径互等（见 `convergence.rs` 的同名工厂）。
-    pub fn bind_progress_view(&mut self, factory: Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync>) {
+    ///
+    /// 工厂入参是 [`Self::latest_preview`] 折出的**最新流文本**：列表是缩小版
+    /// 窗口，第二行显示最新流信息（`Some` 覆盖视图 `description`，`None` 保留
+    /// 持久摘要）。折叠在转写侧完成（它持有内存图），工厂只负责落地。
+    pub fn bind_progress_view(&mut self, factory: ProgressViewFactory) {
         self.progress_view = Some(factory);
+    }
+
+    /// **最新流文本**：从内存图折出「最新一条助手回复的首行」（与持久摘要
+    /// [`super::types::derive_agent_summary`] 同一折叠）。
+    ///
+    /// 列表是缩小版窗口，第二行应显示**最新流信息**——流式期间内存图里的
+    /// 正文是最新的，而持久摘要要等落库才更新。`None` = 流式尚无正文
+    /// （工厂据此保留持久摘要，不凭空清空第二行）。
+    pub(crate) fn latest_preview(&self) -> Option<String> {
+        latest_assistant_preview(self.nodes.values().rev())
     }
 
     /// 绑定**工作态查询**（会话装配时调用一次）：进度帧的投递闸。
@@ -602,7 +630,8 @@ impl Transcript {
             return;
         }
         self.progress_last = Some(now);
-        let node = view();
+        // 最新流文本在转写侧折（它持有内存图），随工厂落地覆盖视图 description。
+        let node = view(self.latest_preview());
         self.emit_agent_state(node);
     }
 

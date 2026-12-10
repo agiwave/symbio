@@ -214,16 +214,26 @@ impl Convergence {
     ///
     /// 视图取不到（会话已删 / 存储不可用）⇒ `None` ⇒ 退化为无载荷变更，
     /// 与资源信号同一条收敛规则。
+    ///
+    /// ## 最新流文本：列表第二行的实时来源
+    ///
+    /// 入参 `preview` 是转写侧从**内存图**折出的最新流文本（与持久摘要同一折叠，
+    /// 见 `Transcript::latest_preview`）。列表是缩小版窗口，第二行应显示**最新流
+    /// 信息**：`Some` 时覆盖视图的 `description`，`None`（流式尚无正文）时保留
+    /// 持久摘要——不凭空清空第二行。
     pub(crate) fn progress_view_factory(
         &self,
         agent_id: String,
-    ) -> Arc<dyn Fn() -> Option<VdfsNode> + Send + Sync> {
+    ) -> super::transcript::ProgressViewFactory {
         let convergence = self.clone();
-        Arc::new(move || {
+        Arc::new(move |preview| {
             let rt = convergence.active.runtime_snapshot(&agent_id);
             let store = convergence.store_blocking();
-            let summary = store.and_then(|store| store.summary_sync(&agent_id));
-            summary.map(|s| agent_node(&s, &rt))
+            let mut summary = store.and_then(|store| store.summary_sync(&agent_id))?;
+            if let Some(text) = preview {
+                summary.summary = Some(text);
+            }
+            Some(agent_node(&summary, &rt))
         })
     }
 
