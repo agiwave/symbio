@@ -14,6 +14,7 @@ import {
   agentAddr,
   waitFor,
   settledAfterWorking,
+  waitRealtimeQuiet,
   assert,
   assertEq,
   defineCase,
@@ -82,6 +83,9 @@ export default defineCase('T101 失败轮恢复：动作经读出口下发，修
     );
     assert(updated.status === 200, `修改用户轮锚应受理（${JSON.stringify(updated.body)}）`);
 
+    // 水位线之前先等实时面静止：上一轮的尾巴还在投递队列里时取水位线，
+    // 那条收尾帧会落在水位线之后冒充当轮收尾（见 helpers 的 `waitRealtimeQuiet`）。
+    await waitRealtimeQuiet(sub);
     const retryMark = sub.agentChanges().length;
     const retry = await resumeAgent(cli, AID, failedRoot.id, 'retry_subtree', {}, { agent_adr: agentAdr(AID) });
     assert(

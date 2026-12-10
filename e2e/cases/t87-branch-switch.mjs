@@ -46,6 +46,7 @@ import {
   resumeAgent,
   waitFor,
   settledAfterWorking,
+  waitRealtimeQuiet,
   assert,
   assertEq,
   defineCase,
@@ -168,7 +169,9 @@ export default defineCase(
 
       // ── 重试：落点在**那一支的轮锚（用户消息节点）自身**，载荷没有新内容 ───────
       // 水位线要在受理**之前**取：重试是 spawn 执行，它的「在跑」帧可能在 `resumeAgent`
-      // 返回前就到（见下方等它跑完的那段）。
+      // 返回前就到（见下方等它跑完的那段）。取之前先等实时面静止：上一轮的尾巴可能
+      // 还在投递队列里，落在水位线之后就会冒充当轮收尾（见 helpers 的 `waitRealtimeQuiet`）。
+      await waitRealtimeQuiet(sub);
       const retryMark = sub.agentChanges().length;
       const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_adr: agentAdr(AID) });
       assert(

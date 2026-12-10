@@ -921,6 +921,49 @@ export function settledAfterWorking(sc) {
 }
 
 /**
+ * 实时面静止的静默窗（毫秒）。
+ *
+ * 取 250 的参照是后端的进度帧节流（`PROGRESS_MIN_INTERVAL_MS = 200`，
+ * `crates/symbio-plugin-agent/src/transcript/deliver.rs`）：流式期间相邻两帧至少隔
+ * 200ms，静默窗不小于它，才不会把「两个帧之间的空隙」读成「不响了」。它不承担
+ * 「证明没有轮在跑」——那件事由调用方自己等（见 {@link sendAndSettle}），本条只负责
+ * 把**已在投递队列里的尾巴**放干净。
+ */
+const REALTIME_QUIET_MS = 250;
+
+/**
+ * 等实时面**静止**：连续 {@link REALTIME_QUIET_MS} 没有新帧才算到了。
+ *
+ * 为什么必须等：实时面（事件总线订阅）是**投递**，权威运行态是**读**（`vdfs.stat`）。
+ * 两者不同步——读口说「已空闲」的那一刻，上一轮的收尾帧可能还在投递队列里。此时
+ * 发下一句并取水位线，那条**上一轮的**收尾帧就落在水位线之后，被
+ * {@link settledAfterWorking} 当成本轮的收尾 ⇒ 函数在模型还没被叫到时就返回
+ * （t47 并发 6 下 5/6 复现：断言跑在长轮刚开局处，`artifact.added` 只数到早读那一次；
+ *  t87 的另一半同源：重试轮还在跑就发了下一幕）。
+ *
+ * 静默窗同时覆盖「消息已发出、还没开轮」的窗口：开轮帧是水位线之后的第一帧，不会
+ * 与上一轮的尾巴混在一起。
+ *
+ * @param sub `subscribeAgentRealtime` 给出的实时面句柄
+ */
+export async function waitRealtimeQuiet(sub, { quietMs = REALTIME_QUIET_MS, timeoutMs = 15_000 } = {}) {
+  let seen = sub.agentChanges().length;
+  let quietSince = Date.now();
+  await waitFor(
+    () => {
+      const now = sub.agentChanges().length;
+      if (now !== seen) {
+        seen = now;
+        quietSince = Date.now();
+        return false;
+      }
+      return Date.now() - quietSince >= quietMs;
+    },
+    { what: '实时面静止（上一轮的尾巴投递完）', timeoutMs },
+  );
+}
+
+/**
  * 经 REPL 发一轮消息，并在**会话实时面**上等这一轮真正跑完。
  *
  * 判据是「智能体节点见过 working、且最后一次离开 working」（无状态词的中间帧不算
@@ -928,22 +971,24 @@ export function settledAfterWorking(sc) {
  * 在途、再复位运行态，两者走同一条订阅 FIFO）。水位线 `mark` 不可省——否则订阅后
  * 首帧的空闲态会让条件在开跑前就成立（t16 踩过）。
  *
- * **调用前必须没有别的轮还在跑**：判据认的是「水位线之后的那一帧收尾」，而实时面
- * 不带轮的身份——上一轮若在此刻仍未结束，它的收尾帧会被当成本轮的收尾，函数在
- * 模型还没被叫到时就返回（t87 在并发 6 下踩过：重试轮还在跑就发了下一幕，第三幕
- * 实得 2 个请求）。起手就 spawn 一轮的用例（`resumeAgent`）要先按实时面把那一轮
- * 等干净，再进本函数。
+ * **水位线必须在实时面静止之后取**（{@link waitRealtimeQuiet}）：判据认的是
+ * 「水位线之后的那一帧收尾」，而实时面不带轮的身份——只等权威读口离开 working 是
+ * 不够的（投递落后于读口），上一轮的收尾帧会落在水位线之后冒充当轮收尾。
  *
  * 这是「边跑边等、等到了再断言」的统一入口：等的是**实时面**（用户如何看到就
  * 如何等），转写 / 读数断言随后走 `cli.actionInvoke`（`vdfs.read` 等生产动作）。
  * REPL 与一次性 CLI 走同一条投递协议（`ask` 发 `message.post` @ `<根>/agent/<aid>`，
  * 见 `apps/cli/src/client.rs`），因此智能体节点的运行态帧对这条入口一样成立。
  *
+ * 前置仍是「调用前没有别的轮在跑」（起手 spawn 的用例先按实时面/读口等干净）：
+ * 静默窗只放掉上一轮的尾巴，识别不了一轮**正跑得起劲但恰好没在出帧**的情形。
+ *
  * @param cli `startLongLivedCli` / `startRealtimeAgent` 给出的进程句柄
  * @param sub `subscribeAgentRealtime` 给出的实时面句柄
  * @param message 本轮用户发言（写进 REPL stdin）
  */
 export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = {}) {
+  await waitRealtimeQuiet(sub, { timeoutMs: Math.min(timeoutMs, 15_000) });
   const mark = sub.agentChanges().length;
   cli.send(message);
   await waitFor(

@@ -14,6 +14,7 @@ import {
   resumeAgent,
   waitFor,
   settledAfterWorking,
+  waitRealtimeQuiet,
   assert,
   assertEq,
   defineCase,
@@ -91,6 +92,9 @@ export default defineCase(
       assertEq(users.length, 1, '首轮只产生一个用户消息锚');
       const rootA = users[0].id;
 
+      // 水位线之前先等实时面静止：上一轮的尾巴还在投递队列里时取水位线，
+      // 那条收尾帧会落在水位线之后冒充当轮收尾（见 helpers 的 `waitRealtimeQuiet`）。
+      await waitRealtimeQuiet(sub);
       const retryMark = sub.agentChanges().length;
       const retry = await resumeAgent(cli, AID, rootA, 'retry_subtree', {}, { agent_adr: agentAdr(AID) });
       assert(
