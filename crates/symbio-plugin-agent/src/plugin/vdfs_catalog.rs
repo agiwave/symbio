@@ -536,7 +536,7 @@ impl AgentPlugin {
     ) -> VdfsResult<VdfsReply> {
         match req {
             VdfsOp::List => Err(VdfsError::not_found(format!(
-                "子会话是叶子节点，没有子项：{path}"
+                "子智能体是叶子节点，没有子项：{path}"
             ))),
             VdfsOp::Stat => {
                 let agent = self.sub_agent_of(id, sub).await?;
@@ -548,7 +548,7 @@ impl AgentPlugin {
             VdfsOp::Read => {
                 let agent = self.sub_agent_of(id, sub).await?;
                 // 子智能体是**独立会话**（有自己的 id 与活跃状态），因此叠加的是它
-                // 自己的在途缓冲，而不是父会话的——父会话的在途消息不属于它。
+                // 自己的在途缓冲，而不是父智能体的——父智能体的在途消息不属于它。
                 let live = self.live_messages_of(&agent.id).await;
                 let mode = self.config.read().await.presentation_tree();
                 let events = self
@@ -572,123 +572,6 @@ impl AgentPlugin {
             }
             _ => Err(VdfsError::NotImplemented),
         }
-    }
-
-    /// 历史打包会话（`<id>/history[/<packed>]`）：归档备份的**只读集合**。
-    ///
-    /// 成员判据只有两条，且都从数据推导：
-    /// `metadata.packed == true` + 与锚会话**同一工作区**（`workdir` 相等；两者都
-    /// 无 `workdir` = 同属默认工作区）。锚会话自己不算成员——它就是「当前」。
-    ///
-    /// 只读 = 写 / 删除一律拒绝：备份不是可以再编辑、可以顺手删掉的东西；要清理
-    /// 备份，用会话本体的删除（那是有确认对话框的显式动作）。
-    pub(super) async fn history_at(
-        &self,
-        path: &str,
-        id: &str,
-        rel: &str,
-        req: VdfsOp,
-    ) -> VdfsResult<VdfsReply> {
-        // 锚会话存在性校验：锚不存在时把历史读成「空目录」会误导「这里没归档」
-        let anchor = self.agent_of(id).await?;
-        let anchor_workdir = super::super::types::workspace_key(&anchor.metadata);
-        // 成员 = 该工作区里**不在活跃清单**中的会话（归档备份 + 被顶替的旧会话）。
-        // 判据与主清单同源（`types::archived_workspace_agents`）：主清单看不见的
-        // 才需要在这里能看见，否则旧会话会变成任何入口都到不了的孤儿。锚会话自己
-        // 也不算成员——它就是「当前」。
-        let archived = self.archived_agents_of(anchor_workdir.as_deref()).await?;
-        match req {
-            VdfsOp::List => {
-                if !rel.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "历史会话是列表项，没有更深层级：{path}"
-                    )));
-                }
-                let members: Vec<_> = archived.into_iter().filter(|s| s.id != anchor.id).collect();
-                // 只读集合不挂选项定义：成员都是归档会话，没有可写的选项栏
-                Ok(VdfsReply::list(
-                    self.nodes_of_readonly_agents(&members, &None).await,
-                ))
-            }
-            VdfsOp::Stat => {
-                if rel.is_empty() {
-                    return Ok(VdfsReply::Stat(super::history_dir_node()));
-                }
-                let member = self
-                    .archived_member_of(id, rel, &archived, &anchor.id)
-                    .await?;
-                Ok(VdfsReply::Stat(agent_node_readonly(
-                    &super::super::types::AgentSummary::of(&member),
-                    &self.runtime_of(rel).await,
-                )))
-            }
-            VdfsOp::Read => {
-                if rel.is_empty() {
-                    return Err(VdfsError::invalid(format!("该路径不可读取内容：{path}")));
-                }
-                let member = self
-                    .archived_member_of(id, rel, &archived, &anchor.id)
-                    .await?;
-                // 归档会话叠加**它自己**的在途缓冲（正常为空——守卫保证了打包时
-                // 没有在途轮次），与其他智能体叶子的读法同构。
-                let live = self.live_messages_of(&member.id).await;
-                let mode = self.config.read().await.presentation_tree();
-                let events = self
-                    .get_store()
-                    .await
-                    .map_err(plugin_error_as_vdfs)?
-                    .read_events(&member.id)
-                    .map_err(VdfsError::internal)?;
-                Ok(VdfsReply::Read(agent_content(
-                    &member, live, &events, rel, mode,
-                )?))
-            }
-            VdfsOp::Write { .. } => Err(VdfsError::Forbidden(format!(
-                "历史会话是只读备份，不可写入：{path}"
-            ))),
-            VdfsOp::Delete => Err(VdfsError::Forbidden(format!(
-                "历史会话是只读备份，不可删除：{path}"
-            ))),
-            _ => Err(VdfsError::NotImplemented),
-        }
-    }
-
-    /// 某工作区的非活跃会话（**历史集合的成员全集**，不含锚会话的排除）。
-    ///
-    /// 判据只来自 `types::archived_workspace_agents`：与主清单同源、互补——
-    /// 「主清单看不见的」就是「历史里看得见的」，不另立第二套归档口径。
-    async fn archived_agents_of(
-        &self,
-        workdir: Option<&str>,
-    ) -> VdfsResult<Vec<super::super::types::AgentSummary>> {
-        let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
-        let all = store
-            .list_agents_window(None, None)
-            .await
-            .map_err(plugin_error_as_vdfs)?;
-        Ok(super::super::types::archived_workspace_agents(
-            &all, workdir,
-        ))
-    }
-
-    /// 取历史集合里的一名成员（**归属校验**：必须在该集合里，且不是锚会话自己）。
-    ///
-    /// 与 `sub_agent_of` 同一职责：跨会话越权访问（拿别的会话 id 塞进
-    /// `<id>/history/<member>`）在这里拦下，而不是把校验散给每个请求分支。
-    async fn archived_member_of(
-        &self,
-        id: &str,
-        member: &str,
-        archived: &[super::super::types::AgentSummary],
-        anchor_id: &str,
-    ) -> VdfsResult<super::super::types::Agent> {
-        if member == anchor_id || !archived.iter().any(|s| s.id == member) {
-            return Err(VdfsError::not_found(format!(
-                "会话 {id} 的历史里不存在打包会话 {member}"
-            )));
-        }
-        let store = self.get_store().await.map_err(plugin_error_as_vdfs)?;
-        store.load_agent(member).await.map_err(plugin_error_as_vdfs)
     }
 
     /// 会话工作目录（`<id>/workdir[/rel]`）：目录树与文件读写。

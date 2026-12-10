@@ -54,7 +54,7 @@ const ICON_FILE: &str = r#"<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 
 /// 智能体内部：子智能体清单的**路径段**（ASCII，进地址）
 pub const SEG_SUB_AGENTS: &str = "subagent";
 /// 智能体内部：子智能体清单的**展示名**（`title`）。**只影响 UI**，不参与寻址。
-pub const TITLE_SUB_AGENTS: &str = "子会话";
+pub const TITLE_SUB_AGENTS: &str = "子智能体";
 /// 智能体内部：工作目录树的**路径段**（ASCII，进地址）
 pub const SEG_WORKDIR: &str = "workdir";
 /// 智能体内部：工作目录树的**展示名**（`title`）。**只影响 UI**，不参与寻址。

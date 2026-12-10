@@ -1321,7 +1321,7 @@ describe('useAdr 后续动作 reveal：文件详情落在父目录 + 选中项',
     await api.applyEffects([{ kind: 'reveal', id: 'definition' }])
 
     // 文件没有独立地址页：宿主拿到的是会话目录 + `?select=definition`。
-    expect(onOpen).toHaveBeenCalledWith('@vfs/agent/s1', 'definition')
+    expect(onOpen).toHaveBeenCalledWith('@vfs/agent/s1', 'definition', false)
     wrapper.unmount()
   })
 })

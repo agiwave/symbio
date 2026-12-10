@@ -118,11 +118,11 @@ pub(crate) fn agent_node(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
     agent_node_with_access(s, rt, !is_packed(&s.metadata))
 }
 
-/// **只读**智能体节点（访问位 `r`）：子智能体记录、历史打包会话。
+/// **只读**智能体节点（访问位 `r`）：子智能体记录。
 ///
 /// 与 [`agent_node`] 同一份构造：只读不是另一种节点，只是没有写能力。子智能体
-/// 是「父会话派出去的一段执行记录」、历史会话是「归档备份」——两者都不该
-/// 再被写入，因此都从这里出节点（判据在 access，不在任何场景字段上）。
+/// 是「父会话派出去的一段执行记录」，不该再被写入，因此从这里出节点（判据在
+/// access，不在任何场景字段上）。
 pub(crate) fn agent_node_readonly(s: &AgentSummary, rt: &AgentRuntime) -> VdfsNode {
     agent_node_with_access(s, rt, false)
 }
@@ -446,24 +446,6 @@ pub(crate) fn inbox_item_path(agent_id: &str, iid: &str) -> String {
 /// 工具结果存档目录的**展示名**（`title`）。只影响 UI，不参与寻址。
 pub(crate) const TITLE_TOOL_ARCHIVES: &str = "工具存档";
 
-/// 历史打包会话目录的路径段与展示名（同 `messages` / `inbox` 的配对约定）。
-///
-/// 旧会话带着 `metadata.packed = true` 归档。它们**仍然按会话寻址**
-/// （凭自己的 id 直取），但不再属于
-/// 任何工作区的活跃会话；这里给它们一个**只读的集合入口**：同工作区的全部
-/// packed 会话，按更新时间倒序。没有输入面——写入 / 删除一律拒绝（备份不是
-/// 可以再编辑的东西）。
-pub(crate) const SEG_HISTORY: &str = "history";
-pub(crate) const TITLE_HISTORY: &str = "历史会话";
-
-/// 历史打包会话目录节点（`list` 与 `stat` 共用同一份形状）。
-///
-/// **进导航**（不 `hidden`）：它是「进入下一级」之后用户能看到的一段资源，
-/// 与转写 / 收件箱那些内部机制段不同。访问位只有 `l`（只读集合）。
-pub(crate) fn history_dir_node() -> VdfsNode {
-    VdfsNode::dir(SEG_HISTORY, TITLE_HISTORY, VdfsAccess::LIST)
-}
-
 // ==================== 智能体自身的两面：定义 / 状态 ====================
 //
 // 会话在工作区里是「聊天」，但用户也要看它**是什么**、跑得**怎么样**。两面都做成
@@ -645,9 +627,6 @@ pub(crate) enum VdfsAgentPath<'a> {
     /// `<id>/tool_archives[/<file>]`工具结果存档（只读取回）；
     /// `rel` 空 = 存档目录根
     ToolArchives { id: &'a str, rel: &'a str },
-    /// `<id>/history[/<packed>]`：历史打包会话（只读集合）；
-    /// `rel` 空 = 集合目录本身，非空 = 其中一个打包会话（凭自身 id 寻址）
-    History { id: &'a str, rel: &'a str },
     /// `<id>/definition`：智能体定义页（通用表单，改名在这里）
     Definition(&'a str),
     /// `<id>/status`：智能体状态页（只读读数）
@@ -694,7 +673,7 @@ pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
                 Ok(VdfsAgentPath::SubAgent { id, sub })
             }
             Some(_) => Err(VdfsError::not_found(format!(
-                "子会话是叶子节点，没有更深层级：{path}"
+                "子智能体是叶子节点，没有更深层级：{path}"
             ))),
         },
         super::super::workdir::SEG_WORKDIR => Ok(VdfsAgentPath::Workdir {
@@ -702,10 +681,6 @@ pub(crate) fn parse_agent_path(path: &str) -> VdfsResult<VdfsAgentPath<'_>> {
             rel: sub.unwrap_or(""),
         }),
         "tool_archives" => Ok(VdfsAgentPath::ToolArchives {
-            id,
-            rel: sub.unwrap_or(""),
-        }),
-        SEG_HISTORY => Ok(VdfsAgentPath::History {
             id,
             rel: sub.unwrap_or(""),
         }),
@@ -730,12 +705,14 @@ pub(crate) fn internal_dirs(has_workdir: bool) -> Vec<VdfsNode> {
         inbox_dir_node(),
         definition_node(),
         status_node(),
-        super::super::workdir::sub_agents_dir_node(),
-        history_dir_node(),
     ];
+    // 工作目录排在任何集合之前：它是「进入下一级」之后最常看的一块，
+    // 且声明了 `t`（中栏按树呈现）——放第一位，用户进来直接看到目录树，
+    // 而不是先落在一个空集合上。
     if has_workdir {
         out.push(super::super::workdir::workdir_dir_node());
     }
+    out.push(super::super::workdir::sub_agents_dir_node());
     out
 }
 

@@ -141,8 +141,8 @@ fn is_internal_or_compacted(node: &ChatNode) -> bool {
 
 /// 会话是否已打包归档（`metadata.packed == true`）。
 ///
-/// packed 是「备份」的机制级声明：历史集合的成员判定、详情页的只读呈现，都从
-/// 这一个字段推导——不另立第二份「是不是备份」的口径。
+/// packed 是「备份」的机制级声明：清单过滤与详情页的只读呈现都从这一个字段
+/// 推导——不另立第二份「是不是备份」的口径。
 pub fn is_packed(metadata: &serde_json::Value) -> bool {
     metadata
         .get("packed")
@@ -170,29 +170,6 @@ pub fn workdir_basename(metadata: &serde_json::Value) -> Option<String> {
         .next()
         .unwrap_or(wd);
     (!base.is_empty()).then(|| base.to_string())
-}
-
-/// 会话归属的**工作区键**：`workdir` 原值；没有 workdir = 默认工作区。
-///
-/// 历史页按它筛选已归档的旧 Agent；工作区不再限制活跃数量。
-pub fn workspace_key(metadata: &serde_json::Value) -> Option<String> {
-    metadata
-        .get("workdir")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-}
-
-/// 某工作区的**归档备份**：`history` 的成员。
-///
-/// 主清单不再按工作区折叠，历史只收集已打包（`packed`）的旧 Agent；
-/// 活跃 Agent 不在这里重复出现。
-pub fn archived_workspace_agents(all: &[AgentSummary], workdir: Option<&str>) -> Vec<AgentSummary> {
-    all.iter()
-        .filter(|s| is_packed(&s.metadata) && workspace_key(&s.metadata).as_deref() == workdir)
-        .cloned()
-        .collect()
 }
 
 pub fn agent_meta_tags(metadata: &serde_json::Value, message_count: usize) -> Vec<String> {

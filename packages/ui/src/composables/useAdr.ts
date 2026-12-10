@@ -140,9 +140,10 @@ export interface UseAdrOptions {
    * 打开一个**地址页**（动作效果 `open` / `reveal` 的落点）。
    *
    * 控件不持有浏览器路由：效果只说「去这个地址」，呈现方式（push 新页）由宿主决定。
-   * `select` 非空时表示「打开该目录页并选中这一项」（文件没有独立地址页）。
+   * `select` 非空时表示「打开该目录页并选中这一项」。`detail` 为真时宿主应
+   * 以**专注详情页**呈现（只铺表单 / 读数，不展开三栏资源浏览器）。
    */
-  onOpen?: (address: string, select?: string) => void
+  onOpen?: (address: string, select?: string, detail?: boolean) => void
 }
 
 export function useAdr(opts: UseAdrOptions) {
@@ -1181,7 +1182,7 @@ export function useAdr(opts: UseAdrOptions) {
             ?? (effect.id && selectedNode.value && !isAdrDraft(selectedNode.value)
               ? adrJoin(selectedNode.value.path, effect.id)
               : undefined)
-          if (address) opts.onOpen?.(adrParent(address), adrBase(address))
+          if (address) opts.onOpen?.(adrParent(address), adrBase(address), effect.detail === true)
           break
         }
         case 'download':

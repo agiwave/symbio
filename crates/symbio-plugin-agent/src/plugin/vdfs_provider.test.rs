@@ -884,7 +884,7 @@ async fn rewriting_the_agent_identity_replaces_the_agent_binding() {
     p.delete_agent_internal(aid).await.unwrap();
 }
 
-/// **委派子智能体在创建时登记父行继承**，且随父会话删除一并回收。
+/// **委派子智能体在创建时登记父行继承**，且随父智能体删除一并回收。
 ///
 /// 父 = 已部署的 worker（无发言权、只持产物），子 = 未部署身份 ⇒ 子行 = 父行；
 /// 父删除会连子目录一起删掉，登记面必须按同一棵子树回收。
@@ -940,7 +940,7 @@ async fn a_delegated_child_is_registered_at_creation_and_reclaimed_with_its_pare
         symbio_plugin_api::production_matrix()
             .grants_of(&child_principal)
             .is_empty(),
-        "父会话删除（子会话一并删除）⇒ 子登记随子树回收"
+        "父智能体删除（子智能体一并删除）⇒ 子登记随子树回收"
     );
 }
 
@@ -1266,7 +1266,7 @@ async fn trusted_internal_authority_only_creates_a_named_agent() {
         "child",
         Req::Write {
             content: VdfsContent::text(format!(
-                r#"{{"metadata":{{"parent_agent_adr":"{}","title":"子会话"}}}}"#,
+                r#"{{"metadata":{{"parent_agent_adr":"{}","title":"子智能体"}}}}"#,
                 symbio_platform::vap_addr!("agent/parent")
             ))
             .with_create(),
@@ -2245,95 +2245,6 @@ async fn seed(p: &AgentPlugin, id: &str, workdir: &str) -> Agent {
     s
 }
 
-/// 历史打包会话集合：只列**同工作区**的 packed 会话，且不含锚会话自己；
-/// 只读（写 / 删一律拒绝）。
-#[tokio::test]
-async fn history_lists_same_workspace_packed_only() {
-    let (_dir, p) = fixture();
-    seed(&p, "live", "/ws/a").await;
-    let mut archived = seed(&p, "archived", "/ws/a").await;
-    archived.metadata["packed"] = serde_json::json!(true);
-    p.save_agent(&archived).await.unwrap();
-    // 别的工区的归档与「无 workdir」的归档都不属于 /ws/a 的历史
-    let mut other = seed(&p, "other", "/ws/b").await;
-    other.metadata["packed"] = serde_json::json!(true);
-    p.save_agent(&other).await.unwrap();
-    let mut default_ws = Agent::new("default-ws");
-    default_ws.metadata = serde_json::json!({ "packed": true });
-    p.save_agent(&default_ws).await.unwrap();
-
-    let listed: Vec<String> = vdfs_dispatch(&p, &vctx(), "live/history", LIST)
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
-        .into_iter()
-        .map(|n| n.node.name)
-        .collect();
-    assert_eq!(listed, vec!["archived".to_string()]);
-
-    // 目录节点自述：展示名「历史会话」、只读集合
-    let dir = vdfs_dispatch(&p, &vctx(), "live/history", STAT)
-        .await
-        .unwrap()
-        .into_stat()
-        .unwrap();
-    assert_eq!(dir.title, "历史会话");
-
-    // 成员可读（凭自身地址）
-    let detail = vdfs_dispatch(&p, &vctx(), "live/history/archived", STAT)
-        .await
-        .unwrap()
-        .into_stat()
-        .unwrap();
-    assert_eq!(detail.name, "archived");
-
-    // 非成员（不在本工作区 / 不是 packed）不得通过历史地址访问
-    assert!(vdfs_dispatch(&p, &vctx(), "live/history/other", STAT)
-        .await
-        .is_err());
-    assert!(vdfs_dispatch(&p, &vctx(), "live/history/live", STAT)
-        .await
-        .is_err());
-
-    // 只读：写 / 删一律拒绝
-    assert!(vdfs_dispatch(
-        &p,
-        &vctx(),
-        "live/history/archived",
-        Req::Write {
-            content: VdfsContent {
-                text: Some("{\"metadata\":{\"x\":1}}".into()),
-                ..Default::default()
-            }
-        }
-    )
-    .await
-    .is_err());
-    assert!(vdfs_dispatch(&p, &vctx(), "live/history/archived", DEL)
-        .await
-        .is_err());
-}
-
-/// 智能体内部目录清单里出现 `history` 段（「进入下一级」能看到历史打包会话页）。
-#[tokio::test]
-async fn agent_internal_dirs_include_history() {
-    let (_dir, p) = fixture();
-    seed(&p, "s1", "/ws/a").await;
-    let names: Vec<String> = vdfs_dispatch(&p, &vctx(), "s1", LIST)
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
-        .into_iter()
-        .map(|n| n.node.name)
-        .collect();
-    assert!(
-        names.iter().any(|n| n == "history"),
-        "历史打包会话段必须出现在内部目录：{names:?}"
-    );
-}
-
 /// 主清单是 Agent 清单：标题是 Agent 名，不按工作区折叠。
 #[tokio::test]
 async fn root_list_titles_are_agent_names() {
@@ -2393,16 +2304,6 @@ async fn root_list_lists_every_agent() {
     assert!(names.contains(&"older".to_string()), "{names:?}");
     assert!(!names.contains(&"arch".to_string()), "{names:?}");
     assert!(names.contains(&"other".to_string()), "{names:?}");
-
-    let hist: Vec<String> = vdfs_dispatch(&p, &vctx(), "newer/history", LIST)
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
-        .into_iter()
-        .map(|n| n.node.name)
-        .collect();
-    assert!(hist.contains(&"arch".to_string()), "{hist:?}");
 }
 
 /// 只读由**访问位**表达，不由任何业务字段表达：
@@ -2430,16 +2331,6 @@ async fn readonly_is_expressed_by_access_flags() {
         .into_stat()
         .unwrap();
     assert_eq!(arch.access, VdfsAccess::parse("rl"));
-    // 历史集合里的成员同样是只读节点（清单里就看得出「不能写」）
-    let member = vdfs_dispatch(&p, &vctx(), "live/history", LIST)
-        .await
-        .unwrap()
-        .into_list()
-        .unwrap()
-        .into_iter()
-        .find(|n| n.node.name == "arch")
-        .expect("归档会话应出现在历史集合里");
-    assert!(!member.node.access.write, "历史成员必须是只读节点");
 }
 
 /// 子智能体记录也是只读：它没有 `packed`，但同样不可继续对话。
@@ -2458,8 +2349,8 @@ async fn sub_agent_nodes_are_readonly() {
         .unwrap()
         .into_stat()
         .unwrap();
-    assert!(!node.access.write, "子会话不可写");
-    assert!(node.access.read, "子会话可读");
+    assert!(!node.access.write, "子智能体不可写");
+    assert!(node.access.read, "子智能体可读");
 
     let listed = vdfs_dispatch(&p, &vctx(), "parent/subagent", LIST)
         .await
@@ -2467,7 +2358,7 @@ async fn sub_agent_nodes_are_readonly() {
         .into_list()
         .unwrap();
     assert_eq!(listed.len(), 1);
-    assert!(!listed[0].node.access.write, "子会话清单项同样只读");
+    assert!(!listed[0].node.access.write, "子智能体清单项同样只读");
 }
 
 // ==================== 会话自身的定义页 / 状态页 ====================

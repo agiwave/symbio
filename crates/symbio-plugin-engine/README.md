@@ -35,17 +35,20 @@ impl: done
 
 ## 跨插件协议
 
-- `engine/<id>/status`（只读路由）返回运行状态：
-
-```json
-{ "running": true, "managed": true, "endpoint": "http://127.0.0.1:8090/v1", "model_path": "…/model.gguf", "model": "qwen-local", "message": "引擎进程运行中" }
-```
+跨插件面只回答**模型加载生命周期**：是否已加载、处于哪个阶段、端点是什么。
+引擎是否托管进程、子进程句柄、端口探测细节都属于本插件的内部运行态，不出插件。
 
 - `engine.start`（动作）接收 `{ model_path, model_name? }`，由 `model` 调用；
-  `engine.stop` 无载荷。两条动作的请求类型住平台契约层
-  （`symbio_plugin_api::engine_control`），调用方与实现共用同一份形状。
+  `engine.stop` 无载荷。回执的 `data` 是 `LoadStatus`。
+- `engine.load_status`（动作）无载荷，直接返回 `LoadStatus`：
 
-`<id>` 是运行期段，因此状态地址不进 `plugin_routes`（无法生成静态常量）。
+```json
+{ "phase": "ready", "loaded": true, "endpoint": "http://127.0.0.1:8090/v1", "model_path": "…/model.gguf", "model": "qwen-local", "message": "引擎进程运行中" }
+```
+
+`phase` ∈ `idle` | `loading` | `ready` | `failed`；`loading` 表示进程已拉起但仍在加载
+权重 / 等待端口，此期间端点可能无法连接。请求与回执类型住平台契约层
+（`symbio_plugin_api::engine_control`），调用方与实现共用同一份形状。
 
 ## 边界
 

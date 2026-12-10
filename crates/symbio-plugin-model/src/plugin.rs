@@ -565,28 +565,15 @@ fn config_of(id: &str, text: &str) -> Option<ModelProviderConfig> {
     Some(p)
 }
 
-/// 引擎状态路由的回执形状（只取本插件用得到的字段）。
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct EngineStatusView {
-    pub running: bool,
-    pub endpoint: String,
-    #[serde(default)]
-    pub model_path: Option<String>,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub message: String,
-}
-
 impl ModelPlugin {
-    /// 按地址向 engine 查一次运行状态。
+    /// 按地址向 engine 查一次**模型加载**状态。
     ///
-    /// 跨插件只走 route：`engine/<id>/status` 是纯只读 JSON 协议，不存在编译依赖。
-    async fn engine_status(
+    /// 跨插件只走动作：`engine.load_status` 回答模型是否已加载，不暴露引擎内部运行态。
+    async fn load_status(
         &self,
         engine_adr: &str,
         ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> Result<EngineStatusView, String> {
+    ) -> Result<engine_control::LoadStatus, String> {
         let parent = self
             .parent
             .as_ref()
@@ -596,12 +583,16 @@ impl ModelPlugin {
         if rel.trim_matches('/').is_empty() {
             return Err("本地模型未配置引擎地址".to_string());
         }
-        let resp = parent
-            .route(format!("{rel}/status"), ctx.fork())
-            .await
-            .map_err(|e| format!("查询引擎状态失败：{e}"))?;
-        symbio_plugin_api::payload_as::<EngineStatusView>(resp)
-            .map_err(|e| format!("引擎状态回执无法解析：{e}"))
+        let resp = symbio_plugin_api::action_call(
+            &parent,
+            rel,
+            engine_control::load_status::Request {},
+            ctx,
+        )
+        .await
+        .map_err(|e| format!("查询模型加载状态失败：{e}"))?;
+        payload_as::<engine_control::LoadStatus>(resp)
+            .map_err(|e| format!("模型加载状态回执无法解析：{e}"))
     }
 
     /// 本轮实际使用的 provider：本地条目把 `api_base` 换成引擎端点，
@@ -618,9 +609,9 @@ impl ModelPlugin {
             .engine_adr
             .as_deref()
             .ok_or_else(|| "本地模型未配置引擎地址（engine_adr）".to_string())?;
-        let status = self.engine_status(adr, ctx).await?;
-        if !status.running {
-            return Err(format!("引擎未加载：{}", status.message));
+        let status = self.load_status(adr, ctx).await?;
+        if !status.loaded {
+            return Err(format!("模型尚未就绪：{}", status.message));
         }
         if let (Some(expected), Some(actual)) = (
             provider.local_model_path.as_deref(),
@@ -652,8 +643,8 @@ impl ModelPlugin {
         let Some(adr) = provider.engine_adr.as_deref() else {
             return false;
         };
-        match self.engine_status(adr, ctx).await {
-            Ok(status) if status.running => match (
+        match self.load_status(adr, ctx).await {
+            Ok(status) if status.loaded => match (
                 provider.local_model_path.as_deref(),
                 status.model_path.as_deref(),
             ) {
@@ -704,10 +695,16 @@ impl ModelPlugin {
                     let loaded = self.loaded_state(&p, ctx).await;
                     node = node.with_attribute("loaded", json!(loaded));
                     if let Ok(status) = self
-                        .engine_status(p.engine_adr.as_deref().unwrap_or_default(), ctx)
+                        .load_status(p.engine_adr.as_deref().unwrap_or_default(), ctx)
                         .await
                     {
-                        node = node.with_attribute("engine_endpoint", json!(status.endpoint));
+                        node = node
+                            .with_attribute("engine_endpoint", json!(status.endpoint))
+                            .with_attribute(
+                                "load_phase",
+                                serde_json::to_value(status.phase).unwrap_or(Value::Null),
+                            )
+                            .with_attribute("load_message", json!(status.message));
                     }
                 }
                 out.push(with_default(

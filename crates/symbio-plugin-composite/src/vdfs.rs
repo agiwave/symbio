@@ -444,7 +444,7 @@ impl CompositeVdfs {
             descend_addr(&ctx.get(VDFS_PARENT_ADDR).unwrap_or_default(), name),
         );
 
-        let resp = child.clone().route(rest.to_string(), sub).await?;
+        let resp = child.clone().route(rest.to_string(), sub.clone()).await?;
         let key = ctx.payload_key();
         let shape = resp.serialize().ok();
 
@@ -484,10 +484,16 @@ impl CompositeVdfs {
                     if !all {
                         items.retain(|it| !it.node.hidden);
                     }
-                    // 目录节点向属主探测（`Stat("")`）：挂载点自述里可能带「可新建
-                    // 类型」（如 agent 目录的「新建会话」）——那是属主的动态自述，
-                    // 本层合成不出，探测失败再落通用目录节点。
-                    let dir = match self.probe_child(ctx, name, &child).await {
+                    // 目录节点向属主探测：**必须探测当前地址**，不是挂载点。
+                    //
+                    // 深层目录（如 `agent/<id>/workdir`）的自述带着自己的访问位
+                    // （`lt` = 该目录按树呈现），探测成挂载点会让前端把树当成扁平
+                    // 列表；自述里的标题 / 状态同样会错成挂载目录的。
+                    //
+                    // 挂载点自身（`rest` 为空）例外：它的自述里可能带「可新建
+                    // 类型」（如 agent 目录的「新建会话」），那是属主的动态自述，
+                    // 本层合成不出。
+                    let dir = match self.probe_dir(ctx, &sub, rest, name, &child).await {
                         Some(n) => n,
                         None => dir_self(path),
                     };
@@ -689,6 +695,28 @@ impl CompositeVdfs {
         // 子目录节点：它的隐藏属性来自子插件的根声明
         n.hidden = meta.hidden;
         n
+    }
+
+    /// 探测**当前列出的目录**自身的自述。
+    ///
+    /// `rest` 为空 = 挂载点自身（走 [`Self::probe_child`]，保留 `new_type`）；
+    /// 非空 = 子插件内部的深层目录，按 `rest` 路由一次 `stat`。`sub` 已带好
+    /// 本层的父地址，因此深层地址不必再拼一次。
+    async fn probe_dir(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        sub: &Arc<dyn PluginInvokeRequest>,
+        rest: &str,
+        name: &str,
+        p: &Arc<dyn Plugin>,
+    ) -> Option<VdfsNode> {
+        if rest.is_empty() {
+            return self.probe_child(ctx, name, p).await;
+        }
+        let stat_ctx = sub.fork();
+        let _ = stat_ctx.set_payload(vdfs_stat::ACTION_KEY);
+        let resp = p.clone().route(rest.to_string(), stat_ctx).await.ok()?;
+        payload_as::<VdfsNode>(resp).ok()
     }
 
     /// 探测子挂载点（一次 `vdfs.stat`）：应答即暴露，并取回它的 `new_type`。

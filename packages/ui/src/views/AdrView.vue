@@ -38,6 +38,7 @@
     :key="reloadKey"
     :addr="addr"
     :select="focus"
+    :detail-only="detailOnly"
     @open="onOpen"
   >
     <template #rail-header>
@@ -72,6 +73,16 @@
     <!-- 左下角：系统目录切换（首页与地址页通用入口） -->
     <template #rail-footer>
       <HomedirEntry @reloaded="onHomedirReloaded" />
+    </template>
+
+    <!-- 专注详情页（后端 effect 声明）：顶部只留返回键，不展开资源浏览器。 -->
+    <template #detail-bar>
+      <button class="detail-back" title="返回" aria-label="返回" @click="goBack">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+        <span class="detail-bar-label">返回</span>
+      </button>
     </template>
   </AdrWorkbench>
 </template>
@@ -114,16 +125,29 @@ const focus = computed(() => {
 })
 
 /**
+ * 专注详情页（`?detail=1`）：只铺一项的详情，不展开三栏浏览器。
+ *
+ * 与普通地址页共用同一条地址与数据通道（父目录 + `?select=`），差别只在
+ * 呈现形态；由后端 effect 的 `detail` 声明，前端不认识任何业务名。
+ */
+const detailOnly = computed(() => route.query.detail === '1')
+
+
+
+/**
  * 控件请求打开某地址：push 对应的浏览器地址（新地址页，同一个 AdrView +
  * 同一个控件承接；返回键回 push 来源页）。
  *
  * 带 `select` 时（打开文件）也把选中项写进 URL——刷新/返回后仍是同一个视图；
  * 路径与选中项都相同则不 push（避免同一地点在历史里叠两条）。
  */
-function onOpen(target: string, select?: string) {
+function onOpen(target: string, select?: string, detail?: boolean) {
   const path = adrBrowserPathOf(target)
-  if (path === route.path && (select ?? null) === focus.value) return
-  void router.push({ path, query: select ? { select } : {} })
+  const query: Record<string, string> = {}
+  if (select) query.select = select
+  if (detail) query.detail = '1'
+  if (path === route.path && (select ?? null) === focus.value && detailOnly.value === Boolean(detail)) return
+  void router.push({ path, query })
 }
 
 // ==================== 返回键（有 push 来源的子页，左上角） ====================
@@ -226,5 +250,32 @@ async function onHomedirReloaded() {
 .rail-back svg {
   width: 1.25rem;
   height: 1.25rem;
+}
+
+/* 专注详情页顶部条：返回键在左，当前项名字只做定位提示。 */
+.detail-back {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: calc(var(--workbench-bar-height) - 0.5rem);
+  padding: 0 0.4rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.detail-back:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.detail-back svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.detail-bar-label {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
 }
 </style>

@@ -205,7 +205,7 @@ export type AdrActionEffect =
   | { kind: 'select'; id?: string; address?: string }
   | { kind: 'clear-selection' }
   | { kind: 'open'; address?: string; id?: string }
-  | { kind: 'reveal'; address?: string; id?: string }
+  | { kind: 'reveal'; address?: string; id?: string; detail?: boolean }
   | { kind: 'download'; filename: string; b64: string }
 
 /** 读取动作结果里的后续动作清单（未声明 / 形状非法 ⇒ 空数组）。 */

@@ -23,9 +23,9 @@
   **列表为空且右栏正铺着新建详情**时中栏整栏收起（判据见 `showList`）。
 -->
 <template>
-  <div class="workbench">
+  <div class="workbench" :class="{ 'is-detail-only': detailOnly }">
     <!-- 第一栏：侧边栏 -->
-    <nav v-if="railItems" class="side-nav">
+    <nav v-if="railItems && !detailOnly" class="side-nav">
       <slot name="rail-header" />
 
       <div v-overlay-scrollbar class="nav-items">
@@ -67,7 +67,7 @@
          留着它只是把详情挤窄。判据取"真的没有可选项且有详情可看"——见
          `showList`。空态（`empty` 插槽）与加载骨架**不收起**：前者是内容
          （「此目录为空 / 没有匹配」必须说出来），后者是过渡，收起都会闪。 -->
-    <aside v-if="showList" class="workbench-list" :style="{ width: `${listWidth}px` }">
+    <aside v-if="showList && !detailOnly" class="workbench-list" :style="{ width: `${listWidth}px` }">
       <header class="panel-header">
         <h3 class="panel-title" :title="title || undefined">{{ title }}</h3>
         <div class="header-actions">
@@ -88,8 +88,13 @@
       </div>
     </aside>
 
+    <!-- 专注详情页的顶部条（仅 `detailOnly`）：宿主注入返回键等导航件。 -->
+    <div v-if="detailOnly" class="detail-only-bar">
+      <slot name="detail-bar" />
+    </div>
+
     <!-- 第三栏：详情 -->
-    <section class="workbench-detail" :class="{ 'no-list': !showList }">
+    <section class="workbench-detail" :class="{ 'no-list': detailOnly || !showList }">
       <slot name="detail" />
     </section>
   </div>
@@ -160,6 +165,14 @@ const props = withDefaults(
     hasDraft?: boolean
     /** 当前目录可新建（空态文案与收栏判据共用） */
     canCreate?: boolean
+    /**
+     * 专注详情形态：只铺右栏（并可带一条由宿主注入的顶部条），
+     * 侧栏与中栏整体不渲染。
+     *
+     * 这是纯呈现开关：地址与数据仍走同一条详情通道，由宿主根据后端声明的
+     * 机制位决定，不承载任何资源类型知识。
+     */
+    detailOnly?: boolean
   }>(),
   {
     railItems: undefined,
@@ -170,6 +183,7 @@ const props = withDefaults(
     hasDetail: false,
     hasDraft: false,
     canCreate: false,
+    detailOnly: false,
   }
 )
 
@@ -208,6 +222,22 @@ defineEmits<{
   min-height: 0;
   overflow: hidden;
   background: var(--surface-page);
+}
+
+/* 专注详情：单列（顶部条 + 详情）。 */
+.workbench.is-detail-only {
+  flex-direction: column;
+}
+
+.detail-only-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: var(--workbench-bar-height);
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--surface-panel);
+  flex-shrink: 0;
 }
 
 /* ============== 第一栏：侧边栏 ============== */
@@ -271,6 +301,16 @@ defineEmits<{
   .workbench-detail {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  /* 专注详情是单列，不受窄屏两行网格影响 */
+  .workbench.is-detail-only {
+    display: flex;
+    flex-direction: column;
+  }
+  .workbench.is-detail-only .workbench-detail {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 

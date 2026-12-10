@@ -1,4 +1,4 @@
-//! Engine 插件入口：引擎定义的 VDFS 资源面 + 内部启停协议 + 状态路由。
+//! Engine 插件入口：引擎定义的 VDFS 资源面 + 模型加载 / 卸载协议。
 //!
 //! **用户不直接启停引擎**：详情页只有定义字段与只读状态刷新。进程由 `model`
 //! 在用户「加载 / 卸载模型」时，经 `engine.start` / `engine.stop` 动作驱动。
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use serde_json::{json, Value};
-use symbio_plugin_api::engine_control;
+use symbio_plugin_api::engine_control::{self, LoadPhase, LoadStatus};
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, respond_empty, vdfs_delete, vdfs_list, vdfs_mkdir, vdfs_read,
     vdfs_stat, vdfs_write, ActionRequest, AdrNewType, Plugin, PluginDir, PluginError,
@@ -61,6 +61,7 @@ fn node_of(cfg: &EngineConfig, status: &EngineStatus) -> VdfsNode {
     });
     node = node
         .with_attribute("running", json!(status.running))
+        .with_attribute("ready", json!(status.ready))
         .with_attribute("managed", json!(status.managed))
         .with_attribute("endpoint", json!(status.endpoint))
         .with_attribute("enabled", json!(cfg.enabled));
@@ -142,17 +143,48 @@ impl EnginePlugin {
         out
     }
 
-    /// 动作回执：成功/失败都带状态数据，调用方据此刷新徽标。
+    /// 动作回执：成功/失败都带数据，调用方据此刷新徽标。
     fn outcome(
         ok: bool,
         message: String,
-        status: EngineStatus,
+        data: impl serde::Serialize,
     ) -> PluginInvokeResponse<PluginPayload> {
         respond(&symbio_plugin_api::action::Outcome {
             ok,
             message,
-            data: Some(serde_json::to_value(status).unwrap_or(Value::Null)),
+            data: Some(serde_json::to_value(data).unwrap_or(Value::Null)),
         })
+    }
+
+    /// 引擎内部运行态 → 跨插件面只保留模型加载事实。
+    fn load_status_of(status: &EngineStatus) -> LoadStatus {
+        let phase = if status.ready {
+            LoadPhase::Ready
+        } else if status.running {
+            LoadPhase::Loading
+        } else {
+            LoadPhase::Idle
+        };
+        LoadStatus {
+            phase,
+            loaded: status.ready,
+            endpoint: status.endpoint.clone(),
+            model_path: status.model_path.clone(),
+            model: status.model.clone(),
+            message: status.message.clone(),
+        }
+    }
+
+    /// 失败回执也要带端点与请求的模型，调用方才能把错误落回具体条目。
+    fn failed_load_status(cfg: &EngineConfig, model_path: &str, message: &str) -> LoadStatus {
+        LoadStatus {
+            phase: LoadPhase::Failed,
+            loaded: false,
+            endpoint: cfg.endpoint(),
+            model_path: Some(model_path.to_string()),
+            model: None,
+            message: message.to_string(),
+        }
     }
 
     async fn handle_actions(
@@ -270,10 +302,13 @@ impl EnginePlugin {
                     .start(&cfg, &req.model_path, req.model_name.as_deref())
                     .await
                 {
-                    Ok(status) => Self::outcome(true, status.message.clone(), status),
+                    Ok(status) => {
+                        let load = Self::load_status_of(&status);
+                        Self::outcome(true, load.message.clone(), load)
+                    }
                     Err(message) => {
-                        let status = self.runtime.status(&cfg).await;
-                        Self::outcome(false, message, status)
+                        let load = Self::failed_load_status(&cfg, &req.model_path, &message);
+                        Self::outcome(false, message, load)
                     }
                 }
             }
@@ -284,12 +319,27 @@ impl EnginePlugin {
                 let id = Self::id_of(path);
                 let cfg = self.config_on_disk(&id).await?;
                 match self.runtime.stop(&cfg).await {
-                    Ok(status) => Self::outcome(true, status.message.clone(), status),
+                    Ok(status) => {
+                        let load = Self::load_status_of(&status);
+                        Self::outcome(true, load.message.clone(), load)
+                    }
                     Err(message) => {
-                        let status = self.runtime.status(&cfg).await;
-                        Self::outcome(false, message, status)
+                        let load = LoadStatus {
+                            phase: LoadPhase::Failed,
+                            message: message.clone(),
+                            ..Self::load_status_of(&self.runtime.status(&cfg).await)
+                        };
+                        Self::outcome(false, message, load)
                     }
                 }
+            }
+            Some(engine_control::load_status::ACTION_KEY) => {
+                if path.is_empty() {
+                    return Err(VdfsError::invalid("「模型状态」只对引擎条目可用").into());
+                }
+                let id = Self::id_of(path);
+                let cfg = self.config_on_disk(&id).await?;
+                respond(&Self::load_status_of(&self.runtime.status(&cfg).await))
             }
             Some(status::ACTION_KEY) => {
                 if path.is_empty() {
@@ -323,12 +373,8 @@ impl Plugin for EnginePlugin {
             return self.handle_actions(&path, &ctx).await;
         }
         let path = path.strip_prefix('/').unwrap_or(&path);
-        // 跨插件只读协议：`<id>/status`。调用方（model）只需 JSON 形状，
-        // 不走动作信封；启停则走 `engine.start` / `engine.stop` 动作。
-        if let Some(id) = path.strip_suffix("/status").filter(|id| !id.is_empty()) {
-            let cfg = self.config_on_disk(&Self::id_of(id)).await?;
-            return respond(&self.runtime.status(&cfg).await);
-        }
+        // 跨插件面只有动作（`engine.start` / `engine.stop` / `engine.load_status`）；
+        // 引擎运行态是本插件内部事实，不再开只读路由。
         Err(PluginError::NotFound(format!(
             "{PLUGIN_ID_ENGINE} 无此路由：{path}"
         )))

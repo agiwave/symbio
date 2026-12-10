@@ -331,12 +331,12 @@ fn inbox_item_node_reuses_message_shape() {
     assert_eq!(n.updated_at, Some(1_700_000_000_000));
 }
 
-/// 智能体内部的虚拟子目录：转写列表、收件箱、定义 / 状态页、子智能体与历史
-/// 打包会话恒在，工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
+/// 智能体内部的虚拟子目录：转写列表、收件箱、定义 / 状态页、子智能体恒在，
+/// 工作目录按会话是否声明 workdir 出现；记忆已迁到 memory 插件。
 #[test]
 fn vdfs_internal_dirs_conditional() {
     let without = internal_dirs(false);
-    assert_eq!(without.len(), 6);
+    assert_eq!(without.len(), 5);
     assert_eq!(without[0].name, SEG_MESSAGES, "转写列表恒在（会话的本体）");
     assert_eq!(
         without[0].name, "message",
@@ -366,16 +366,14 @@ fn vdfs_internal_dirs_conditional() {
     assert_eq!(without[3].name, SEG_STATUS);
     assert_eq!(without[3].ext.as_deref(), Some("reading"));
     assert!(!without[2].hidden && !without[3].hidden, "两面都进导航");
-    assert!(!without[4].hidden, "子会话仍是导航里的资源，不得跟着隐藏");
+    assert!(!without[4].hidden, "子智能体仍是导航里的资源，不得跟着隐藏");
     assert_eq!(without[4].name, workdir::SEG_SUB_AGENTS);
+    assert_eq!(without[4].title, "子智能体", "展示名才是中文");
     assert_eq!(
         without[4].kind,
         workdir::KIND_SUB_AGENTS,
-        "子会话区段的 kind 是稳定协议词，不随段名变化"
+        "子智能体区段的 kind 是稳定协议词，不随段名变化"
     );
-    // 历史打包会话是「进入下一级」之后的资源，同样进导航（不 hidden）。
-    assert_eq!(without[5].name, SEG_HISTORY, "归档备份的会话集合");
-    assert_eq!(without[5].title, TITLE_HISTORY, "展示名才是中文");
     assert!(
         without
             .iter()
@@ -385,17 +383,20 @@ fn vdfs_internal_dirs_conditional() {
     );
 
     let with = internal_dirs(true);
-    assert_eq!(with.len(), 7);
-    assert_eq!(with[6].name, workdir::SEG_WORKDIR);
+    assert_eq!(with.len(), 6);
+    // 工作目录排在集合之前：进入下一级默认落在目录树，而不是空集合。
+    assert_eq!(with[4].name, workdir::SEG_WORKDIR);
+    assert_eq!(with[5].name, workdir::SEG_SUB_AGENTS);
     assert_eq!(
-        with[6].kind,
+        with[4].kind,
         workdir::KIND_WORKDIR,
         "工作目录区段的 kind 与目录树节点同词（同一类资源的两种位置）"
     );
     assert!(
-        with[6].is_dir() && !with[6].access.write,
+        with[4].is_dir() && !with[4].access.write,
         "工作目录是只读目录（不提供新建）"
     );
+    assert!(with[4].access.traverse, "工作目录按树呈现");
     assert!(!with[4].hidden, "工作目录要出现在导航里");
 }
 

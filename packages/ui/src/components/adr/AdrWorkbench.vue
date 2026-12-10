@@ -25,10 +25,12 @@
     :has-draft="isDraftSelected"
     :can-create="canCreate"
     :loading="loading"
+    :detail-only="detailOnly"
     @rail-select="onRailSelect"
   >
     <template #rail-header><slot name="rail-header" /></template>
     <template #rail-footer><slot name="rail-footer" /></template>
+    <template #detail-bar><slot name="detail-bar" /></template>
 
     <template #header-actions>
       <!-- 新建（节点声明了可接受的新建类型时可见；类型由后端下发，前端不硬编码）。
@@ -361,6 +363,13 @@ const props = defineProps<{
    * 名字的含义，选中后仍走同一条详情通道（渲染器按 ext 决定）。
    */
   select?: string | null
+  /**
+   * 专注详情形态：只铺右栏。
+   *
+   * 形态由后端 effect 声明（`detail`），本控件只按这个机制位决定铺几栏；
+   * 三栏控件与数据逻辑不变，也不认识任何业务名。
+   */
+  detailOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -371,7 +380,7 @@ const emit = defineEmits<{
    * 地址页（三栏的右栏才是详情），于是给「父目录 + `select`」，宿主据此 push
    * 一个「父目录地址页 + 选中项」。
    */
-  (e: 'open', addr: string, select?: string): void
+  (e: 'open', addr: string, select?: string, detail?: boolean): void
 }>()
 
 const {
@@ -432,8 +441,8 @@ const {
 } = useAdr({
   addr: computed(() => props.addr),
   select: computed(() => props.select ?? null),
-  onOpen: (address: string, select?: string) => {
-    guardLeave(() => emit('open', address, select))
+  onOpen: (address: string, select?: string, detail?: boolean) => {
+    guardLeave(() => emit('open', address, select, detail))
   },
 })
 

@@ -46,8 +46,7 @@ VDFS 投影（§2），两者不是同一份清单。
 | `<根>/agent/<id>/message/<mid>` | 只读转写条目（`ext = message`，正文进内容、结构进 `attributes`）；写入口只有 `send` 动作 |
 | `<根>/agent/<id>/inbox` | 收件箱——待消费的用户消息队列；投递只走 `message.post`，`vdfs.write` 到此已关闭 |
 | `<根>/agent/<id>/subagent/<sub>` | 子智能体（可再嵌套，凭自身 id 直接寻址） |
-| `<根>/agent/<id>/history[/<packed>]` | 历史打包会话（只读集合，写入与删除一律拒绝） |
-| `<根>/agent/<id>/workdir/<rel>` | 工作目录（有工作区时才出现） |
+| `<根>/agent/<id>/workdir/<rel>` | 工作目录（有工作区时才出现；目录页按树呈现） |
 
 智能体条目本身声明 `ext = agent`：它不是一个可展开的资源目录，而是「点开就跟它
 说话」的工作区。磁盘上的目录结构因此是实现与备份的边界，不要求用户在界面上按

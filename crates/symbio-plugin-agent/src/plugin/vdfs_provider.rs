@@ -277,7 +277,6 @@ impl AgentPlugin {
             VdfsAgentPath::ToolArchives { id, rel } => {
                 self.tool_archives_at(path, id, rel, req).await
             }
-            VdfsAgentPath::History { id, rel } => self.history_at(path, id, rel, req).await,
             VdfsAgentPath::Definition(id) => self.definition_at(ctx, path, id, req).await,
             VdfsAgentPath::Status(id) => self.status_at(path, id, req).await,
         }?;
@@ -439,8 +438,12 @@ impl AgentPlugin {
             Ok(mut v) => {
                 // 「编辑 / 状态」是纯导航，落点用**相对当前会话的子段名**说明：
                 // 静态声明因此可以逐字节复用到每一项与草稿，前端按地址代数拼，
-                // 不认识 definition / status 这些场景词。文件详情页沿用 VDFS 的
-                // 「父目录 + 选中项」机制，所以用 reveal 而不是给文件另开地址页。
+                // 不认识 definition / status 这些场景词。
+                //
+                // `detail: true` 让前端把这次打开当作**专注详情页**：只铺表单 /
+                // 读数面板与返回键，不再展开三栏资源浏览器。编辑与状态是「改一项 /
+                // 看一项」，不是「进入下一级浏览目录」——两者的地址寻址相同，呈现
+                // 形态不同，由 effect 声明，前端不按业务名特判。
                 if let Some(map) = v.as_object_mut().and_then(|o| {
                     o.entry("client_action_effects")
                         .or_insert_with(|| json!({}))
@@ -448,11 +451,11 @@ impl AgentPlugin {
                 }) {
                     map.insert(
                         "edit".to_string(),
-                        json!([{ "kind": "reveal", "id": super::nodes::SEG_DEFINITION }]),
+                        json!([{ "kind": "reveal", "id": super::nodes::SEG_DEFINITION, "detail": true }]),
                     );
                     map.insert(
                         "status".to_string(),
-                        json!([{ "kind": "reveal", "id": super::nodes::SEG_STATUS }]),
+                        json!([{ "kind": "reveal", "id": super::nodes::SEG_STATUS, "detail": true }]),
                     );
                 }
                 Some(v)
@@ -484,7 +487,7 @@ impl AgentPlugin {
             Ok(agent)
         } else {
             Err(VdfsError::not_found(format!(
-                "会话 {id} 下不存在子会话 {sub}"
+                "会话 {id} 下不存在子智能体 {sub}"
             )))
         }
     }
