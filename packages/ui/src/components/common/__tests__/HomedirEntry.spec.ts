@@ -92,15 +92,17 @@ describe('HomedirEntry — 显示', () => {
     expect(w.find('.nav-btn').attributes('title')).toContain('远端')
   })
 
-  it('标签 + 图标入口：aria-label / title / 可见短名一致', async () => {
+  it('纯图标入口：aria-label / title 承载位置，按钮内不画文字', async () => {
     currentLocation.value = { kind: 'local', localPath: '/home/x/.symbio' }
     const w = mount(HomedirEntry)
     await new Promise((r) => setTimeout(r, 0))
-    expect(w.find('.nav-btn').attributes('aria-label')).toContain('本机数据位置')
-    expect(w.find('.nav-btn').attributes('aria-label')).toContain('/home/x/.symbio')
-    expect(w.find('.nav-btn svg').exists()).toBe(true)
-    expect(w.find('.nav-btn .nav-label').exists()).toBe(true)
-    expect(w.find('.nav-btn .nav-label').text()).toBe('.symbio')
+    const btn = w.find('.nav-btn')
+    expect(btn.attributes('aria-label')).toContain('本机数据位置')
+    expect(btn.attributes('aria-label')).toContain('/home/x/.symbio')
+    expect(btn.find('svg').exists()).toBe(true)
+    // 侧栏是正方形图标列：这里一旦画出文字就会被截断、也破坏一列节奏。
+    expect(btn.find('.nav-label').exists()).toBe(false)
+    expect(btn.text()).toBe('')
   })
 })
 

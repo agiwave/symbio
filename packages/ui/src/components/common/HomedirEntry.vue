@@ -6,6 +6,11 @@
   清单、回到首页）。谁嵌入谁拥有——不再依赖应用外壳。
 
   对用户只说「数据位置」，不暴露 homedir / Server 等实现术语。
+
+  **纯图标按钮**，与侧栏其余按钮同款（全局 `.nav-btn`：正方形 + 居中图标）：
+  侧栏是一列 56px 的图标按钮，这里画文字既画不下（正方形里必然截断）又破坏
+  这一列的节奏。当前数据位置由 `title` / `aria-label` 承载；连接异常时右上角
+  一枚红点（`.nav-dot`）——错误态必须可见，不能只靠悬停。
 -->
 <template>
   <div class="nav-footer">
@@ -16,11 +21,13 @@
       :aria-label="locationTitle"
       @click="open = true"
     >
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <!-- 纯图标，与侧栏其余按钮同款（`.nav-btn svg` 统一给尺寸）。
+           当前数据位置由 title / aria-label 承载，不再画成文字——侧栏是
+           56px 宽的正方形图标列，文字既画不下也破坏这一列的节奏。 -->
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
         <circle cx="17" cy="13" r="2" />
       </svg>
-      <span class="nav-label" :title="locationLabel">{{ locationLabel }}</span>
       <span v-if="locationError" class="nav-dot" />
     </button>
   </div>
@@ -73,15 +80,6 @@ watch(locationError, (msg) => {
   if (msg) showToast('error', msg)
 })
 
-/** 短标签：本机显示文件夹末段，远端显示主机地址；不再叠加「本地/远端」前缀 */
-const locationLabel = computed(() => {
-  const loc = currentLocation.value
-  const raw = formatLocation(loc)
-  if (loc.kind === 'remote') return raw
-  const parts = raw.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean)
-  return parts[parts.length - 1] || raw
-})
-
 const locationTitle = computed(() => {
   const loc = currentLocation.value
   const kind = loc.kind === 'remote' ? '远端服务' : '本机数据位置'
@@ -117,26 +115,10 @@ async function onReloaded() {
   border-top: 1px solid var(--border-default);
 }
 
-.nav-btn {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: 100%;
-  min-width: 0;
-}
-
+/* 按钮本体走全局 `.nav-btn`（正方形纯图标，与侧栏其余按钮同款），
+   这里只补两件局部事：错误色与错误圆点的定位。 */
 .nav-btn--error {
   color: var(--danger-fg, #e5484d);
-}
-
-.nav-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
 }
 
 .nav-dot {
