@@ -13,6 +13,7 @@
 pub mod action;
 pub mod chat;
 pub mod chat_notify;
+pub mod engine_control;
 pub mod event_bus;
 pub mod llm;
 pub mod merge_kernel;
