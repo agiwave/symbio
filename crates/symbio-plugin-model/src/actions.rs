@@ -53,7 +53,3 @@ pub mod set_default {
 model_action!(download, "model.download");
 // 动作：删除本插件目录内的本地模型文件，并清空文件字段。
 model_simple_action!(delete_file, "model.delete_file");
-// 动作：加载本地模型（由 model 驱动 engine 启动）。
-model_simple_action!(load, "model.load");
-// 动作：卸载本地模型（由 model 驱动 engine 停止）。
-model_simple_action!(unload, "model.unload");

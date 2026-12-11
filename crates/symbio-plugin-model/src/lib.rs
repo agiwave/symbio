@@ -12,7 +12,9 @@
 //! - `provider``ModelProvider`——一次往返的执行契约（**本插件私有**）
 //! - `round`:           一次往返的产物与判决（`RoundOutput` / `ModelFinishReason` /
 //!   `ModelUsage` / `ModelSpend`，**本插件私有**）
-//! - `bound_provider`:  `BoundProvider`——绑定配置与协议实现，是上面那条契约的唯一实现
+//! - `bound_provider`:  `BoundProvider`——绑定配置与协议实现（`http` 型）
+//! - `stdio_provider`:  `StdioProvider`——`stdio` 型 CLI 服务的进程内直调
+//!   （DE-065：拍平 prompt → 拉 CLI → stdout 合成帧进同一条解析管道）
 //! - `port``ModelPort`——`port.model` 的世界提供者：解析与
 //!   适配器构造收在本插件，环只按端口名取
 //! - `http`:            HTTP 重试机器（客户端单例 + 带中止的 POST，五态 `PostResult`）
@@ -44,6 +46,7 @@ mod port;
 mod protocols;
 mod provider;
 mod round;
+mod stdio_provider;
 mod stream;
 mod tool_accumulator;
 mod tool_projection;

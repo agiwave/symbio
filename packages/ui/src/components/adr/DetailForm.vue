@@ -503,7 +503,7 @@ const isUpload = computed(() => props.definition.binding === 'upload')
 const isInfo = computed(() => props.definition.binding === 'info')
 
 // ==================== 条件求值 ====================
-/** 求值键：表单字段 / is_existing / is_default / cap.<name> */
+/** 求值键：表单字段 / is_existing / is_default / cap.<name> / 节点自述扩展字段 */
 function valueOf(key: string): unknown {
   if (key === 'is_existing') return isExisting.value
   if (key === 'is_default') return isDefault.value
@@ -511,10 +511,15 @@ function valueOf(key: string): unknown {
     const name = key.slice(4)
     return props.capabilities[name]
   }
-  return form[key]
+  const v = form[key]
+  if (v !== undefined) return v
+  // 节点自述扩展字段（线上 flatten 到顶层）是**运行时状态**的唯一来源：
+  // engine 的 `running`、external_agent 的 `bound` 等徽标条件都靠它求值，
+  // 少了这一级回退，运行时徽标永远不亮（字段模型里不会有这些键）。
+  return (props.node as Record<string, unknown> | null | undefined)?.[key]
 }
 
-/** 条件求值：作用域 = 本表单的字段模型（+ 机制键 `is_existing` / `is_default` / `cap.*`） */
+/** 条件求值：作用域 = 本表单的字段模型（+ 机制键 `is_existing` / `is_default` / `cap.*` + 节点扩展字段） */
 function evalCond(c: DetailCondition | null | undefined): boolean {
   return evalDetailCondition(c, valueOf)
 }

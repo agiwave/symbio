@@ -26,7 +26,15 @@ pub(crate) const OWNER: &str = "crates/symbio-plugin-model";
 /// 与 `reason`；会话投影按格位 + `key = chat.assistant.final` 认它。
 pub(crate) const EVENT_MODEL_SPEECH_DENIED: &str = "model.speech.denied";
 
-/// 本插件导出的世界事实（跨插件消费的那几条 + 私有语音键拒因）。
+/// CLI 侧会话续谈映射：**本插件私有**（DE-065 §3.1）。
+///
+/// 载荷 `{provider_id, session_id}`：`stdio` 型执行体每轮成功后落一条，下一轮
+/// 读回最近一条同 provider 的事实续谈；`session_id` 置空 = 失效标记，下轮开新
+/// 会话。幂等键含本轮 `root_id`，重放被吸收。写方与唯一读者都是本插件，
+/// 不进 `PLUGIN.yml` 的 `shared_events`。
+pub(crate) const EVENT_MODEL_CLI_SESSION: &str = "model.cli_session";
+
+/// 本插件导出的世界事实（跨插件消费的那几条 + 两条私有事实）。
 pub(crate) const EVENTS: &[EventDecl] = &[
     EventDecl::host("tool.requested", (Entity::Scope, Verb::Asserted)),
     EventDecl::host("tool.call.requested", (Entity::Scope, Verb::Asserted)),
@@ -35,6 +43,7 @@ pub(crate) const EVENTS: &[EventDecl] = &[
         (Entity::Scope, Verb::Asserted),
         &[FactRole::StopsScope],
     ),
+    EventDecl::new(EVENT_MODEL_CLI_SESSION, (Entity::Scope, Verb::Asserted)),
 ];
 
 symbio_plugin_api::submit_declarations!(OWNER, submitted_declarations);

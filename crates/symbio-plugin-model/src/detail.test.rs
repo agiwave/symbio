@@ -8,14 +8,17 @@ use super::*;
 fn definition_covers_model_form_surface() {
     let def = model_detail_definition();
     assert_eq!(def.binding, "upload");
-    // 基本分区 7 字段（含模型来源）+ 本地模型 3 字段 + 高级折叠分区 6 字段
+    // 基本分区 7 字段（含模型来源）+ CLI 服务 4 字段 + 本地模型（预留）2 字段
+    // + 高级折叠分区 6 字段
     assert_eq!(def.sections[0].fields.len(), 7);
-    assert_eq!(def.sections[1].title.as_deref(), Some("本地模型"));
-    assert_eq!(def.sections[1].fields.len(), 3);
-    assert_eq!(def.sections[2].title.as_deref(), Some("高级设置"));
-    assert!(def.sections[2].collapsed);
+    assert_eq!(def.sections[1].title.as_deref(), Some("CLI 服务"));
+    assert_eq!(def.sections[1].fields.len(), 4);
+    assert_eq!(def.sections[2].title.as_deref(), Some("本地模型（预留）"));
+    assert_eq!(def.sections[2].fields.len(), 2);
+    assert_eq!(def.sections[3].title.as_deref(), Some("高级设置"));
+    assert!(def.sections[3].collapsed);
     // 高级设置包含最大上下文（max_context_tokens，默认 256k）
-    let ctx_field = def.sections[2]
+    let ctx_field = def.sections[3]
         .fields
         .iter()
         .find(|f| f.key == "max_context_tokens")
@@ -42,9 +45,10 @@ fn definition_covers_model_form_surface() {
             && ids.contains(&symbio_plugin_api::vdfs_delete::ACTION_KEY)
             && ids.contains(&"model.set_default")
     );
-    // 本地模型生命周期只暴露给用户「下载 / 加载 / 卸载」，没有引擎启停。
+    // 本地模型（预留）只暴露「下载 / 删除文件」，没有引擎启停与加载动作。
     assert!(ids.contains(&"model.download"));
-    assert!(ids.contains(&"model.load"));
-    assert!(ids.contains(&"model.unload"));
+    assert!(ids.contains(&"model.delete_file"));
+    assert!(!ids.contains(&"model.load"));
+    assert!(!ids.contains(&"model.unload"));
     assert!(!ids.iter().any(|id| id.starts_with("engine.")));
 }

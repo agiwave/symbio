@@ -192,6 +192,8 @@ impl PortExecutor for AssistExecutor {
         let provider = self.provider_for(request.model_adr.as_deref());
         match provider
             // 一次性问答无工具表、不构对话轮 ⇒ 别名表为空（装配期快照缺席）。
+            // 运行期环境同样取默认：问答不续谈、不落会话事实（DE-065 §3.1 的
+            // 读者只有对话轮执行体）。
             // internal-model-allow IM-001: 问答端口是静默的一次性往返（无工具、无会话历史、不参与档位闸门）；走 `for_turn` 会把问答伪装成对话轮。
             .round_trip(
                 &request.system,
@@ -199,6 +201,7 @@ impl PortExecutor for AssistExecutor {
                 &[],
                 &BTreeMap::<String, String>::new(),
                 &root_id,
+                &crate::provider::RoundRuntime::default(),
                 &env,
             )
             .await

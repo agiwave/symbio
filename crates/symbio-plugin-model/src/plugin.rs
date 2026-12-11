@@ -3,23 +3,23 @@
 //! 负责：
 //! - 多 Model Provider 注册表（`ModelProvidersConfig`，运行期内存视图）
 //! - Provider 注册：traverse 时按上下文解析出唯一生效 Provider
-//!   （`ctx[MODEL_ADR]` > 默认 > 首个启用），绑定配置与协议实现为
-//!   `BoundProvider`（本插件 `ModelProvider` 契约的唯一实现）注册进
-//!   CAPABILITY_VISITOR。本插件只做无状态 LLM 网关：chat 编排与限流属于
-//!   agent 插件
+//!   （`ctx[MODEL_ADR]` > 默认 > 首个启用），按 kind 绑定实现体——
+//!   `http` ⇒ `BoundProvider`（配置 + 协议钩子）、`stdio` ⇒ `StdioProvider`
+//!   （CLI 进程内直调，DE-065）——注册进 CAPABILITY_VISITOR。本插件只做
+//!   无状态 LLM 网关：chat 编排与限流属于 agent 插件
 
 use super::bound_provider::BoundProvider;
 use super::model_providers::{ModelProviderConfig, ModelProvidersConfig};
 use super::protocols::resolve_protocol_id;
+use super::stdio_provider::{probe_executable, StdioProvider};
 use crate::PLUGIN_ID_MODEL;
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use symbio_plugin_api::{
-    capability_report_error, creator_create_object, engine_control, payload_as,
-    plugin_dir_from_ctx, CapabilityRow, Plugin, PluginDir, PluginError, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, PluginSimpleRequest,
-    VdfsCaller, VDFS_CALLER,
+    capability_report_error, creator_create_object, plugin_dir_from_ctx, CapabilityRow, Plugin,
+    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginMeta, PluginPayload, PluginSimpleRequest, VdfsCaller, VDFS_CALLER,
 };
 use symbio_plugin_api::{DetailField, DetailOption};
 use symbio_providers::{MemoryVdfs, SingleFileVdfs};
@@ -85,9 +85,6 @@ pub struct ModelPlugin {
     /// 规范 §13.4：model 的列表来自内存。镜像与注册表**同一处更新**
     /// （`publish_uploaded`），因此不存在第二个写入者。
     entries: MemoryVdfs,
-    /// 挂载父容器：本地模型要按 `engine_adr` 向 engine 查询状态并驱动启停。
-    /// 跨插件只走路由，模型不依赖 engine 的 crate。
-    parent: Option<Weak<dyn Plugin>>,
 }
 
 impl ModelPlugin {
@@ -110,9 +107,7 @@ impl ModelPlugin {
             }
         };
 
-        let mut plugin = Self::new(providers_config, dir);
-        plugin.parent = ctx.parent();
-        let plugin = Arc::new(plugin);
+        let plugin = Arc::new(Self::new(providers_config, dir));
 
         // 启动后异步触发：从存储加载 Provider 明细
         let plugin_weak = Arc::downgrade(&plugin);
@@ -190,7 +185,6 @@ impl ModelPlugin {
             providers: Arc::new(RwLock::new(providers)),
             dir,
             entries,
-            parent: None,
         }
     }
 
@@ -243,11 +237,20 @@ impl ModelPlugin {
         Self::validate_config(provider).await
     }
 
-    /// 验证配置是否可用
+    /// 验证配置是否可用（按 kind 分派探针）。
     ///
-    /// 直调 `ModelProtocol::ping`（最小代价请求探测 endpoint / key / model
-    /// 可用性），`Ok(())` → 配置可用；`Err(e)` → 携带失败原因。
+    /// - `stdio`：可执行文件探针（家族合法 + 文件存在；DE-065 §4.4——不做完整
+    ///   CLI 调用，真实失败在第一轮调用时响亮呈现）；
+    /// - `local`：**预留**——引擎托管未实现，没有可探测的连接目标；
+    /// - 其余（`http`，含旧值 `remote`）：直调 `ModelProtocol::ping`（最小代价
+    ///   请求探测 endpoint / key / model 可用性）。
     async fn validate_config(config: &ModelProviderConfig) -> Option<String> {
+        if config.is_stdio() {
+            return probe_executable(config).err();
+        }
+        if config.is_local() {
+            return None;
+        }
         let Some(protocol_id) = resolve_protocol_id(&config.api_protocol) else {
             // 保存前就报：写错的 api_protocol 不得落盘成一条「看起来能用」的配置。
             return Some(unsupported_protocol_message(&config.api_protocol));
@@ -359,7 +362,12 @@ fn provider_field(
                 },
                 description: Some(format!(
                     "{} · {}",
-                    p.provider,
+                    // `stdio` 条目的头部信息是 CLI 家族（`provider` 供应商字段可空）。
+                    if p.provider.is_empty() {
+                        p.cli_family.as_str()
+                    } else {
+                        p.provider.as_str()
+                    },
                     if p.model.is_empty() {
                         "未设置模型"
                     } else {
@@ -437,15 +445,12 @@ fn detail_definition() -> Value {
 ///
 /// 标题取 `name`、副标题取 `model`、状态取 `enabled`——这三样是 model 的呈现
 /// 差异，`vdfs_service` 不知道也不该知道。
-/// 本地模型条目额外下发的属性（详情页的动作条件读它们）。
+/// 条目分类属性（详情页的字段 / 动作可见条件读它们）。
 fn with_local_attributes(mut node: VdfsNode, p: &ModelProviderConfig) -> VdfsNode {
-    node = node
-        .with_attribute("kind", json!(p.kind))
-        .with_attribute(
-            "local_model_path",
-            json!(p.local_model_path.clone().unwrap_or_default()),
-        )
-        .with_attribute("loaded", json!(false));
+    node = node.with_attribute("kind", json!(p.kind)).with_attribute(
+        "local_model_path",
+        json!(p.local_model_path.clone().unwrap_or_default()),
+    );
     if let Some(size) = p.local_model_size {
         node = node.with_attribute("local_model_size", json!(size));
     }
@@ -566,95 +571,6 @@ fn config_of(id: &str, text: &str) -> Option<ModelProviderConfig> {
 }
 
 impl ModelPlugin {
-    /// 按地址向 engine 查一次**模型加载**状态。
-    ///
-    /// 跨插件只走动作：`engine.load_status` 回答模型是否已加载，不暴露引擎内部运行态。
-    async fn load_status(
-        &self,
-        engine_adr: &str,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> Result<engine_control::LoadStatus, String> {
-        let parent = self
-            .parent
-            .as_ref()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| "缺少父容器路由，无法访问 engine".to_string())?;
-        let rel = symbio_plugin_api::strip_vap_scheme(engine_adr.trim());
-        if rel.trim_matches('/').is_empty() {
-            return Err("本地模型未配置引擎地址".to_string());
-        }
-        let resp = symbio_plugin_api::action_call(
-            &parent,
-            rel,
-            engine_control::load_status::Request {},
-            ctx,
-        )
-        .await
-        .map_err(|e| format!("查询模型加载状态失败：{e}"))?;
-        payload_as::<engine_control::LoadStatus>(resp)
-            .map_err(|e| format!("模型加载状态回执无法解析：{e}"))
-    }
-
-    /// 本轮实际使用的 provider：本地条目把 `api_base` 换成引擎端点，
-    /// 并确认引擎当前加载的正是这个模型文件。
-    async fn resolved_for_round(
-        &self,
-        provider: &ModelProviderConfig,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> Result<ModelProviderConfig, String> {
-        if !provider.is_local() {
-            return Ok(provider.clone());
-        }
-        let adr = provider
-            .engine_adr
-            .as_deref()
-            .ok_or_else(|| "本地模型未配置引擎地址（engine_adr）".to_string())?;
-        let status = self.load_status(adr, ctx).await?;
-        if !status.loaded {
-            return Err(format!("模型尚未就绪：{}", status.message));
-        }
-        if let (Some(expected), Some(actual)) = (
-            provider.local_model_path.as_deref(),
-            status.model_path.as_deref(),
-        ) {
-            if !expected.trim().is_empty() && expected != actual {
-                return Err(format!("引擎当前加载的是另一个模型：{actual}"));
-            }
-        }
-        let mut resolved = provider.clone();
-        resolved.api_base = status.endpoint;
-        if resolved.model.trim().is_empty() {
-            if let Some(model) = status.model {
-                resolved.model = model;
-            }
-        }
-        Ok(resolved)
-    }
-
-    /// 本地模型是否已经由引擎加载（端点可达且模型路径一致）。
-    async fn loaded_state(
-        &self,
-        provider: &ModelProviderConfig,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> bool {
-        if !provider.is_local() {
-            return false;
-        }
-        let Some(adr) = provider.engine_adr.as_deref() else {
-            return false;
-        };
-        match self.load_status(adr, ctx).await {
-            Ok(status) if status.loaded => match (
-                provider.local_model_path.as_deref(),
-                status.model_path.as_deref(),
-            ) {
-                (Some(expected), Some(actual)) if !expected.trim().is_empty() => expected == actual,
-                _ => true,
-            },
-            _ => false,
-        }
-    }
-
     /// 本地模型下载的默认落点：与 `provider.json` 同目录，条目删除即一并删除。
     fn default_model_file(&self, id: &str) -> std::path::PathBuf {
         self.dir.dir().join(id).join("model.gguf")
@@ -680,7 +596,7 @@ impl ModelPlugin {
     ///
     /// 解析失败的条目**列不出来**而不是列成空壳：宁可少一项，也不给前端一个
     /// 点开就是坏详情的入口。
-    async fn mirrored_nodes(&self, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsNode> {
+    async fn mirrored_nodes(&self) -> Vec<VdfsNode> {
         let mut out = Vec::new();
         let default_id = {
             let providers = self.providers.read().await;
@@ -691,22 +607,6 @@ impl ModelPlugin {
             if let Some(p) = config_of(&id, &text) {
                 let mut node = node_of(&p, self.entries.updated_at(&id));
                 node = with_local_attributes(node, &p);
-                if p.is_local() {
-                    let loaded = self.loaded_state(&p, ctx).await;
-                    node = node.with_attribute("loaded", json!(loaded));
-                    if let Ok(status) = self
-                        .load_status(p.engine_adr.as_deref().unwrap_or_default(), ctx)
-                        .await
-                    {
-                        node = node
-                            .with_attribute("engine_endpoint", json!(status.endpoint))
-                            .with_attribute(
-                                "load_phase",
-                                serde_json::to_value(status.phase).unwrap_or(Value::Null),
-                            )
-                            .with_attribute("load_message", json!(status.message));
-                    }
-                }
                 out.push(with_default(
                     node,
                     default_id.as_deref() == Some(id.as_str()),
@@ -734,20 +634,21 @@ impl ModelPlugin {
         if provider.name.is_empty() {
             provider.name = id.to_string();
         }
-        if provider.provider.is_empty() {
+        // `stdio` 条目以 CLI 可执行文件为目标、`local` 是预留定义（引擎托管未实现），
+        // 两者的 `provider` 字段（供应商标识）都可空；http 型必须有供应商标识。
+        if provider.provider.is_empty() && !provider.is_stdio() && !provider.is_local() {
             return Err(PluginError::ValidationError(
                 "Provider 的 provider 字段不能为空".to_string(),
             ));
         }
         Self::normalize_pricing(&mut provider)?;
 
-        // 保存前必须校验连接（manifest 携带 skip_validation=true 时跳过）
+        // 保存前必须校验连接（manifest 携带 skip_validation=true 时跳过）；
+        // `stdio` 的连接校验是探针（可执行文件可解析），`local` 预留、无连接目标。
         let skip_validation = manifest
             .get("skip_validation")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        // 本地模型的连接目标是引擎端点，引擎是否加载由「加载模型」动作显式回答；
-        // 保存定义时不应该要求引擎已经在跑。
         if !skip_validation && !provider.is_local() {
             if let Some(err) = Self::validate_provider(&provider).await {
                 plugin_error!("model", format!("Provider 配置验证未通过: {}", err));
@@ -885,12 +786,14 @@ impl ModelPlugin {
     }
 
     /// 连接测试：草稿按补丁合并，只验证不落盘。
+    ///
+    /// 探针按 kind 分派（见 [`Self::validate_config`]）：`http` 打最小请求，
+    /// `stdio` 只核可执行文件可解析（DE-065 §4.4），`local` 预留不探测。
     async fn test_of(
         &self,
         id: &str,
         previous: Option<String>,
         draft: Option<Value>,
-        ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> Result<(bool, String, Option<Value>), PluginError> {
         let mut manifest = match (previous, draft) {
             (Some(raw), Some(draft)) => merge_manifest(id, Some(&raw), &draft)?,
@@ -913,20 +816,19 @@ impl ModelPlugin {
         };
         let provider = serde_json::from_value::<ModelProviderConfig>(normalized)
             .map_err(|e| PluginError::ParseError(format!("规范化结果回读失败: {e}")))?;
-        let provider = match self.resolved_for_round(&provider, ctx).await {
-            Ok(provider) => provider,
-            Err(message) => return Ok((false, message, None)),
-        };
         let started = std::time::Instant::now();
         Ok(match Self::validate_provider(&provider).await {
             None => {
                 let elapsed_ms = started.elapsed().as_millis();
+                // 回执的目标描述按 kind 取：CLI 服务没有协议与端点可言。
+                let target = if provider.is_stdio() {
+                    format!("{} · {}", provider.cli_family, provider.executable)
+                } else {
+                    format!("{} · {}", provider.model, provider.api_protocol)
+                };
                 (
                     true,
-                    format!(
-                        "连接测试通过：{} · {} · {elapsed_ms} ms",
-                        provider.model, provider.api_protocol
-                    ),
+                    format!("连接测试通过：{target} · {elapsed_ms} ms"),
                     Some(json!({
                         "model": provider.model,
                         "api_protocol": provider.api_protocol,
@@ -970,8 +872,6 @@ impl ModelPlugin {
                 | Some(crate::actions::set_default::ACTION_KEY)
                 | Some(crate::actions::download::ACTION_KEY)
                 | Some(crate::actions::delete_file::ACTION_KEY)
-                | Some(crate::actions::load::ACTION_KEY)
-                | Some(crate::actions::unload::ACTION_KEY)
                 | Some(vdfs_test::Request::ACTION_KEY)
         ) {
             ensure_manager(ctx)?;
@@ -985,7 +885,7 @@ impl ModelPlugin {
                     .into());
                 }
                 // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
-                respond(&self.mirrored_nodes(ctx).await)
+                respond(&self.mirrored_nodes().await)
             }
             Some(vdfs_stat::ACTION_KEY) => {
                 if path.is_empty() {
@@ -1019,10 +919,7 @@ impl ModelPlugin {
                         .resolve(None)
                         .is_some_and(|provider| provider.id == id)
                 };
-                let mut node = with_local_attributes(node_of(&p, entry.updated_at), &p);
-                if p.is_local() {
-                    node = node.with_attribute("loaded", json!(self.loaded_state(&p, ctx).await));
-                }
+                let node = with_local_attributes(node_of(&p, entry.updated_at), &p);
                 respond(&with_default(node, is_default))
             }
             Some(vdfs_read::ACTION_KEY) => {
@@ -1131,7 +1028,7 @@ impl ModelPlugin {
                         Some(self.store().read_text(&id).await?)
                     };
                     let (ok, detail, data) = self
-                        .test_of(&id, previous, payload, ctx)
+                        .test_of(&id, previous, payload)
                         .await
                         .map_err(plugin_error_as_vdfs)?;
                     respond(&symbio_plugin_api::action::Outcome {
@@ -1139,92 +1036,6 @@ impl ModelPlugin {
                         message: detail,
                         data,
                     })
-                }
-            }
-            Some(crate::actions::load::ACTION_KEY) => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("「加载模型」只对本地模型条目可用").into());
-                }
-                let id = Self::id_of(path);
-                let provider = self.config_on_disk(&id).await?;
-                if !provider.is_local() {
-                    return respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: "该条目不是本地模型".into(),
-                        data: None,
-                    });
-                }
-                let (url, file) = (
-                    provider.engine_adr.clone().unwrap_or_default(),
-                    provider.local_model_path.clone().unwrap_or_default(),
-                );
-                if url.trim().is_empty() || file.trim().is_empty() {
-                    return respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: "加载前需要填写引擎地址并下载模型文件".into(),
-                        data: None,
-                    });
-                }
-                let expanded =
-                    symbio_plugin_api::plugin_expand_tilde_path(std::path::Path::new(file.trim()));
-                if !expanded.is_file() {
-                    return respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: format!("模型文件不存在：{}", expanded.display()),
-                        data: None,
-                    });
-                }
-                let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) else {
-                    return Err(VdfsError::internal("缺少父容器路由，无法驱动 engine").into());
-                };
-                let rel = symbio_plugin_api::strip_vap_scheme(url.trim());
-                let model_name =
-                    (!provider.model.trim().is_empty()).then(|| provider.model.trim().to_string());
-                let req = engine_control::start::Request {
-                    model_path: expanded.to_string_lossy().into_owned(),
-                    model_name,
-                };
-                match symbio_plugin_api::action_call(&parent, rel, req, ctx).await {
-                    Ok(resp) => respond(&payload_as::<symbio_plugin_api::action::Outcome>(resp)?),
-                    Err(error) => respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: format!("加载模型失败：{error}"),
-                        data: None,
-                    }),
-                }
-            }
-            Some(crate::actions::unload::ACTION_KEY) => {
-                if path.is_empty() {
-                    return Err(VdfsError::invalid("「卸载模型」只对本地模型条目可用").into());
-                }
-                let id = Self::id_of(path);
-                let provider = self.config_on_disk(&id).await?;
-                let adr = provider.engine_adr.clone().unwrap_or_default();
-                if !provider.is_local() || adr.trim().is_empty() {
-                    return respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: "该条目没有绑定推理引擎".into(),
-                        data: None,
-                    });
-                }
-                let Some(parent) = self.parent.as_ref().and_then(Weak::upgrade) else {
-                    return Err(VdfsError::internal("缺少父容器路由，无法驱动 engine").into());
-                };
-                let rel = symbio_plugin_api::strip_vap_scheme(adr.trim());
-                match symbio_plugin_api::action_call(
-                    &parent,
-                    rel,
-                    engine_control::stop::Request {},
-                    ctx,
-                )
-                .await
-                {
-                    Ok(resp) => respond(&payload_as::<symbio_plugin_api::action::Outcome>(resp)?),
-                    Err(error) => respond(&symbio_plugin_api::action::Outcome {
-                        ok: false,
-                        message: format!("卸载模型失败：{error}"),
-                        data: None,
-                    }),
                 }
             }
             Some(crate::actions::download::ACTION_KEY) => {
@@ -1530,19 +1341,59 @@ impl Plugin for ModelPlugin {
             let mut available: Vec<Arc<dyn crate::provider::ModelProvider>> = Vec::new();
             let mut active_in_catalog = false;
             for p in providers.providers.values().filter(|p| p.enabled) {
-                // 本地条目：先向 engine 确认已加载并拿到端点；未加载就是不可用，
-                // 不把本机端口猜成一个 api_base。
-                let resolved = match self.resolved_for_round(p, &ctx).await {
-                    Ok(resolved) => resolved,
-                    Err(message) => {
-                        plugin_warn!("model", "traverse: provider '{}' 不可用：{message}", p.id);
-                        if active.as_ref().is_some_and(|a| a.id == p.id) {
-                            capability_report_error(&ctx, PLUGIN_ID_MODEL, message).await;
+                let is_active = active.as_ref().is_some_and(|a| a.id == p.id);
+                // `local`：**预留**——引擎托管未实现（DE-065 §7），模型文件字段只是
+                // 资源面占位。生效者是它 ⇒ 报进能力错误桶，不猜一个别的模型。
+                if p.is_local() {
+                    let message = "本地模型预留：引擎托管未实现".to_string();
+                    plugin_warn!(
+                        "model",
+                        "traverse: provider '{}' {message}，该条目不进目录",
+                        p.id
+                    );
+                    if is_active {
+                        capability_report_error(&ctx, PLUGIN_ID_MODEL, message).await;
+                    }
+                    continue;
+                }
+                // `stdio`：进程内直调（DE-065）。探针只核可执行文件可解析；
+                // 真实失败（登录态、进程崩溃）在第一轮调用时响亮呈现。
+                if p.is_stdio() {
+                    if let Err(message) = probe_executable(p) {
+                        plugin_warn!(
+                            "model",
+                            "traverse: provider '{}' {message}，该条目不进目录",
+                            p.id
+                        );
+                        if is_active {
+                            capability_report_error(
+                                &ctx,
+                                PLUGIN_ID_MODEL,
+                                format!("CLI 服务不可用：{message}"),
+                            )
+                            .await;
                         }
                         continue;
                     }
-                };
-                let p = &resolved;
+                    active_in_catalog |= is_active;
+                    available.push(Arc::new(StdioProvider::new(p.clone())));
+                    continue;
+                }
+                // `http`（含旧值 `remote`）：协议工厂 + `BoundProvider`。
+                if !p.is_http() {
+                    // kind 是封闭集合（http / stdio / local + 两个旧值）；手写配置
+                    // 里的陌生值不默默当 http——那会把拼写错误拖到运行期。
+                    let message = format!("未识别的模型来源「{}」", p.kind);
+                    plugin_warn!(
+                        "model",
+                        "traverse: provider '{}' {message}，该条目不进目录",
+                        p.id
+                    );
+                    if is_active {
+                        capability_report_error(&ctx, PLUGIN_ID_MODEL, message).await;
+                    }
+                    continue;
+                }
                 let Some(protocol_id) = resolve_protocol_id(&p.api_protocol) else {
                     // 写错的协议**不替换成 openai_chat**：那会让一条 anthropic 配置
                     // 在本进程里发 OpenAI 请求体，故障推迟到运行期且指不到这里。
@@ -1554,7 +1405,7 @@ impl Plugin for ModelPlugin {
                         unsupported_protocol_message(&p.api_protocol)
                     );
                     plugin_warn!("model", "traverse: {message}");
-                    if active.as_ref().is_some_and(|a| a.id == p.id) {
+                    if is_active {
                         capability_report_error(&ctx, PLUGIN_ID_MODEL, message).await;
                     }
                     continue;
@@ -1564,8 +1415,8 @@ impl Plugin for ModelPlugin {
                     ctx.clone(),
                 ) {
                     Some(protocol) => {
-                        active_in_catalog |= active.as_ref().is_some_and(|a| a.id == p.id);
-                        available.push(Arc::new(BoundProvider::new(resolved.clone(), protocol)));
+                        active_in_catalog |= is_active;
+                        available.push(Arc::new(BoundProvider::new(p.clone(), protocol)));
                     }
                     None => {
                         // 软故障（不进致命错误桶），消费侧报"未找到可用的 Model Provider"

@@ -14,15 +14,18 @@ impl: done
 Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明、流式返回结果。
 它不执行工具、不维护会话历史，也不驱动义务环。
 
-它同时是所有可用模型的唯一登记处：
+它同时是所有可用模型的唯一登记处。模型服务有三种类型（命名对齐 MCP 传输层惯例，
+裁决见 DE-065）：
 
-- **远程服务**：`provider.json` 的 `kind = remote`，直接连 API。
-- **本地模型**：`kind = local`，模型文件由本插件下载到
-  `<根>/model/<id>/model.gguf` 或指向已有文件；`engine_adr` 指向推理引擎。
-  用户只做「下载模型 / 加载模型 / 卸载模型」，引擎进程的启停由本插件经
-  `engine.start` / `engine.stop` 驱动，不直接暴露给用户。
-- 本地 provider 的 `api_base` 不在定义里写死：注册本轮 provider 与连接测试时
-  向引擎的 `engine.load_status` 动作取端点与阶段，并核对引擎当前加载的正是该模型文件。
+- **远程服务**：`kind = http`（宽读兼容旧值 `remote`），直接连 API。
+- **CLI 服务**：`kind = stdio`，拉起本地 CLI 进程（qoder / codebuddy / generic 家族），
+  stdout 流即应答增量；CLI 专属字段为 `cli_family` / `executable` / `extra_args` /
+  `permission_mode`。工作目录取自会话事实（`agent.config` 的 `workdir`），不在
+  provider 配置里；CLI 侧会话续谈按智能体会话隔离，落在会话事实流的
+  `model.cli_session` 私有事实里。
+- **本地模型**：`kind = local`（宽读兼容旧值 `local_model`），**预留**——引擎托管
+  未实现（原 `engine` 插件与 `engine_control` 契约已退役），只保留模型文件字段与
+  表单入口。
 
 插件提供两个端口：
 
@@ -37,7 +40,8 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 未知协议在注册或调用时明确失败，不静默回退为另一协议。
 
 - provider 配置与 CRUD 位于 `<根>/model`；provider 明细是资源，默认 provider 在 `PLUGIN.yml`。
-- `ModelProvider` 是插件私有执行契约，`BoundProvider` 是其唯一实现，不向其它插件公开为第二套模型协议。
+- `ModelProvider` 是插件私有执行契约，实现体两个：`BoundProvider`（http 型，HTTP + SSE）与
+  `StdioProvider`（stdio 型，CLI 进程）；不向其它插件公开为第二套模型协议。
 - 会话生效配置按“`model_adr` 选择 > 默认配置 > 首个启用配置”解析；公共请求、会话 metadata 和选项值只传完整 `model_adr`，解析只发生在 model owner 内。
 - `PLUGIN.yml/default_provider_id` 是 owner 内部的显式默认条目键，不跨插件；失效时不停改磁盘指针，而是由启用项
   按 id 排序计算有效默认。因此停用、删除或重建同一 id 后，运行期与重启后的有效默认一致。
@@ -81,13 +85,19 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 - 插件不保存跨轮工具别名；别名只属于当前轮快照。
 - 审批与工具执行归 tool 端口；模型输出的 `approved` 等参数不构成授权。
 
-## 本地模型
+## CLI 服务（stdio）
 
-- 新下载默认落在插件自己的条目目录，删除 Provider 时一并消失；用户指向的
-  外部文件不会被「删除模型文件」动作删除（动作会拒绝并给出路径）。
-- 引擎未加载、端口尚未就绪、文件缺失、引擎加载了另一个模型都是显式失败，不猜端点；
-  「已加载」只看引擎回执的 `loaded`；`phase = loading` 时明确报未就绪。
-- 保存本地 provider 不要求引擎已在运行；只有「加载模型」动作要求文件存在。
+- 进程内直调：`round_trip` 把会话消息拍平成 prompt（工具表不透传），按家族旗标拉起
+  CLI，stdout 逐行灌进与 http 型**同一条** SSE 解析管道（`parse_sse_stream` +
+  `openai_chat` 解析器），终答事实、流式帧、中止语义同源。
+- prompt 走位置参数，超过 8000 字符或落在 `.cmd` / `.bat` 垫片上时改走 stdin。
+- 每请求超时（`timeout_secs`）即 kill 进程树；客户端断连即 kill；插件停止即清全部子进程。
+- 连接校验只核 `executable` 可解析（含 Windows 垫片查找），不做完整 CLI 调用。
+
+## 本地模型（预留）
+
+- `kind = local` 只是资源面占位：模型文件字段（`local_model_url` / `local_model_path`）
+  与表单入口保留，引擎托管、下载、加载 / 卸载动作均已移除（DE-065 §7）。
 
 ## 测试入口
 

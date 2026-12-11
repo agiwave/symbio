@@ -31,7 +31,7 @@ use symbio_plugin_api::{
     EVENT_RESPONSE,
 };
 
-use crate::provider::ModelProvider;
+use crate::provider::{ModelProvider, RoundRuntime};
 use crate::round::{ModelFinishReason, RoundOutput, RoundToolCallInfo};
 
 /// 本插件服务的端口名（提供者自己定义；契约层不认识它）。
@@ -149,24 +149,27 @@ fn append_payload_nodes(messages: &mut Vec<PromptMessage>, payload: &serde_json:
     }
 }
 
-/// 一次往返的输入视图：**全从事实读**（写方是谁不问）。
-///
-/// - system prompt / tools：最近一条 `agent.config` 事实的同名字段（无则空）；
-/// - messages：`user.message`、本端口已落的 `response`、工具产物 `artifact.added`、
-///   以及轮内追加的 `message.added`（含 `elision` 的省略形态）。
-///
-/// 返回值第四格是本轮**第几次**模型请求（0 = 首幕）：`message.added` 与省略区间
-/// 都需要它之外的历史，而发言级上下文段只在首幕取一次。
-fn round_input(
-    facts: &[PortFact],
-    events: &[symbio_plugin_api::Event],
-) -> (
+/// [`round_input`] 的返回视图：system_prompt / tools / messages / 轮次序号 /
+/// 别名表 / workdir（六格各有主，命名只为签名可读）。
+type RoundInputView = (
     String,
     Vec<CapabilityMeta>,
     Vec<PromptMessage>,
     u32,
     BTreeMap<String, String>,
-) {
+    Option<String>,
+);
+
+/// 一次往返的输入视图：**全从事实读**（写方是谁不问）。
+///
+/// - system prompt / tools / workdir：最近一条 `agent.config` 事实的同名字段
+///   （无则空）；workdir 属于会话不属于模型（DE-065 §3），缺席 ⇒ `None`；
+/// - messages：`user.message`、本端口已落的 `response`、工具产物 `artifact.added`、
+///   以及轮内追加的 `message.added`（含 `elision` 的省略形态）。
+///
+/// 返回值第四格是本轮**第几次**模型请求（0 = 首幕）：`message.added` 与省略区间
+/// 都需要它之外的历史，而发言级上下文段只在首幕取一次。
+fn round_input(facts: &[PortFact], events: &[symbio_plugin_api::Event]) -> RoundInputView {
     let config = facts
         .iter()
         .rev()
@@ -176,6 +179,12 @@ fn round_input(
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_string();
+    let workdir = config
+        .and_then(|fact| fact.payload.get("workdir"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .map(str::to_string);
     let tools = config
         .and_then(|fact| fact.payload.get("tools"))
         .and_then(|value| serde_json::from_value::<Vec<CapabilityMeta>>(value.clone()).ok())
@@ -404,7 +413,7 @@ fn round_input(
             _ => {}
         }
     }
-    (system_prompt, tools, messages, round, tool_aliases)
+    (system_prompt, tools, messages, round, tool_aliases, workdir)
 }
 
 /// 这条应答事实的文本节点身份是否**首次出现**。
@@ -568,13 +577,26 @@ impl PortExecutor for ModelExecutor {
             .as_ref()
             .map(|reader| reader.facts())
             .unwrap_or_default();
-        let (system_prompt, tools, messages, round, tool_aliases) = round_input(&facts, &events);
+        let (system_prompt, tools, messages, round, tool_aliases, workdir) =
+            round_input(&facts, &events);
         let provider = request
             .model_adr
             .as_deref()
             .and_then(crate::plugin::config_id_of)
             .and_then(|id| self.catalog.iter().find(|p| p.provider_id() == id))
             .unwrap_or(&self.active);
+        // 运行期环境（DE-065 §3）：CLI 会话续谈只在 provider 持有会话时读回——
+        // 最近一条同 provider 的 `model.cli_session` 事实；空 / 缺席 = 失效标记
+        // ⇒ `None`（下轮开新会话）。`http` 型两者都不消费，装配无副作用。
+        let cli_session = if provider.cli_session_enabled() {
+            latest_cli_session(&facts, provider.provider_id())
+        } else {
+            None
+        };
+        let runtime = RoundRuntime {
+            cli_session,
+            workdir,
+        };
         // 请求构造归执行体（ 裁决一 /  裁决二）：环交进的是**值**
         // （`PromptMessage`），线格式在这里收口。
         // 段注入：发言级段与请求级段都拼在**历史之前**、`role: system`。
@@ -626,6 +648,8 @@ impl PortExecutor for ModelExecutor {
         let mut world_kind = EVENT_FAILED;
         // 工具轮：**一次一轮一条** `tool.requested`（载荷 = 本轮调用清单）。
         let mut requested: Option<serde_json::Value> = None;
+        // 本轮 CLI 侧会话 id（仅 `stdio` 型填写）：轮末据此落 `model.cli_session`。
+        let mut cli_session_out: Option<String> = None;
         let outcome = match tokio::select! {
             biased;
             // 中止（`DE-047` 驱动级信号）：置位即放弃这次往返——drop 掉 future
@@ -634,9 +658,10 @@ impl PortExecutor for ModelExecutor {
             _ = exec.abort.cancelled() => Err(PluginError::Aborted),
             result = provider
                 // internal-model-allow IM-001/gate: 端口执行体转发欠债行给的工具集（ 裁决一）。
-                .round_trip(&system_prompt, &wire, &tools, &tool_aliases, &request.root_id, &env) => result,
+                .round_trip(&system_prompt, &wire, &tools, &tool_aliases, &request.root_id, &runtime, &env) => result,
         } {
             Ok(output) => {
+                cli_session_out = output.cli_session.clone();
                 // 校准回灌：provider 报了实测**输入**用量，就把「实测 / 未校准
                 // 估算」交给进程内的 `CalibratedTokenizer`。断在这里校准永远停在初值 1.0，
                 // 未校准启发式对 CJK 的高估（实测约 31%）无人修正，压缩预检会把本可成功的
@@ -908,8 +933,66 @@ impl PortExecutor for ModelExecutor {
                 exec.emit.emit(markers).await;
             }
         }
+        // CLI 会话事实（DE-065 §3.1）：`stdio` 型 provider 生效时每轮恰落一条——
+        // 成功 ⇒ 本轮会话 id（下轮 `-r` 续谈）；失败 / 中止 ⇒ 失效标记（空
+        // `session_id`，下轮开新会话）。两类键不同，同轮成功 + 失效可共存，
+        // 读者按 seq 取最新一条。幂等键含 `root_id`：重放被事实源吸收。
+        if provider.cli_session_enabled() {
+            let provider_id = provider.provider_id();
+            let (key, session_id) = match cli_session_out
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+            {
+                Some(id) => (
+                    format!("cli-session-{}-{}", request.root_id, provider_id),
+                    id.to_string(),
+                ),
+                None => (
+                    format!("cli-session-invalid-{}-{}", request.root_id, provider_id),
+                    String::new(),
+                ),
+            };
+            emit_outcome(
+                &exec.emit,
+                key,
+                crate::vocab::EVENT_MODEL_CLI_SESSION,
+                Verb::Asserted,
+                serde_json::json!({
+                    "provider_id": provider_id,
+                    "session_id": session_id,
+                }),
+            )
+            .await;
+        }
         outcome
     }
+}
+
+/// 读回同 provider 的最近一条 CLI 会话 id（DE-065 §3.1）。
+///
+/// `session_id` 空 / 缺席 = 失效标记（CLI 报错退出时落的），折成 `None`——
+/// 下轮自然开新会话。找不到事实同样是 `None`（首轮）。
+fn latest_cli_session(facts: &[PortFact], provider_id: &str) -> Option<String> {
+    facts
+        .iter()
+        .rev()
+        .find(|fact| {
+            fact.kind == crate::vocab::EVENT_MODEL_CLI_SESSION
+                && fact
+                    .payload
+                    .get("provider_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(provider_id)
+        })
+        .and_then(|fact| {
+            fact.payload
+                .get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        })
+        .map(str::to_string)
 }
 
 /// 执行体落协议事实的统一出口：键与信封由这里构造，只交载荷。

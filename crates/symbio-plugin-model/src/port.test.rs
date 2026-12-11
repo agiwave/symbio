@@ -47,6 +47,7 @@ impl ModelProvider for FakeModel {
         _tools: &[CapabilityMeta],
         _aliases: &BTreeMap<String, String>,
         _root_id: &str,
+        _runtime: &RoundRuntime,
         _env: &ExecEnv,
     ) -> Result<RoundOutput, PluginError> {
         match self.outcome {
@@ -505,6 +506,7 @@ impl ModelProvider for RecordingModel {
         tools: &[CapabilityMeta],
         _aliases: &BTreeMap<String, String>,
         _root_id: &str,
+        _runtime: &RoundRuntime,
         _env: &ExecEnv,
     ) -> Result<RoundOutput, PluginError> {
         *self.seen.lock().unwrap() = Some((system_prompt.to_string(), messages.len(), tools.len()));

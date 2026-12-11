@@ -363,7 +363,7 @@ async fn default_fallback_is_stable_across_disable_delete_recreate_and_restart()
     )
     .await
     .unwrap();
-    let nodes = plugin.mirrored_nodes(&manager_ctx()).await;
+    let nodes = plugin.mirrored_nodes().await;
     for node in nodes {
         let expected = node.name == "a-provider";
         assert_eq!(node.attributes["is_default"], json!(expected));
@@ -869,7 +869,7 @@ async fn set_default_updates_mirrored_nodes() {
     .await
     .unwrap();
 
-    for node in plugin.mirrored_nodes(&manager_ctx()).await {
+    for node in plugin.mirrored_nodes().await {
         assert_eq!(
             node.attributes["is_default"],
             json!(node.name == "b-default")
@@ -1195,9 +1195,10 @@ fn zero_price_is_a_measured_zero_not_a_missing_entry() {
     assert_eq!(spend.amount_nano, 0);
 }
 
-/// 本地模型条目：保存不要求引擎已在运行，节点带 kind/loaded 供详情页动作判定。
+/// 本地模型条目（预留）：保存不要求任何连接目标（引擎托管未实现），
+/// 节点带 kind 供详情页动作判定；不再有 `loaded` 属性。
 #[tokio::test]
-async fn local_provider_saves_without_a_live_engine_and_marks_loaded_false() {
+async fn local_provider_saves_as_reserved_definition() {
     let tmp = tempfile::tempdir().unwrap();
     let plugin = ModelPlugin::new(
         ModelProvidersConfig::default(),
@@ -1214,7 +1215,6 @@ async fn local_provider_saves_without_a_live_engine_and_marks_loaded_false() {
                     "provider": "local",
                     "name": "本地 Qwen",
                     "kind": "local_model",
-                    "engine_adr": format!("{}://engine/e1", symbio_plugin_api::VAP_SCHEME),
                     "model": "qwen-local",
                     "local_model_path": "C:/models/qwen.gguf"
                 }
@@ -1230,16 +1230,71 @@ async fn local_provider_saves_without_a_live_engine_and_marks_loaded_false() {
     );
 
     let provider = plugin.config_on_disk("local-1").await.expect("读回");
+    // 旧值 `local_model` 宽读等价于 `local`（预留判型）。
     assert!(provider.is_local());
-    assert_eq!(
-        provider.engine_adr.as_deref(),
-        Some(format!("{}://engine/e1", symbio_plugin_api::VAP_SCHEME).as_str())
-    );
 
-    let nodes = plugin.mirrored_nodes(&ctx).await;
+    let nodes = plugin.mirrored_nodes().await;
     let node = nodes.iter().find(|n| n.name == "local-1").expect("节点");
     assert_eq!(node.attributes["kind"], json!("local_model"));
-    assert_eq!(node.attributes["loaded"], json!(false));
+    assert!(node.attributes.get("loaded").is_none());
+}
+
+/// `stdio` / `local` 条目缺 `provider` 键也能保存：表单对这两型隐藏供应商标识，
+/// 后端必须把缺键读成空串（serde default）且校验放行（空 provider 只对 http 型报错）。
+#[tokio::test]
+async fn stdio_and_local_entries_save_without_provider_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let plugin = ModelPlugin::new(
+        ModelProvidersConfig::default(),
+        PluginDir::at(tmp.path().join("model"), "model"),
+    );
+    let ctx = manager_ctx();
+    let resp = vdfs(
+        &plugin,
+        &ctx,
+        "stdio-1",
+        crate::actions::save::Request {
+            payload: Some(json!({
+                "fields": {
+                    "kind": "stdio",
+                    "cli_family": "generic",
+                    "model": "fake-cli"
+                },
+                "skip_validation": true
+            })),
+        },
+    )
+    .await
+    .expect("保存 stdio 条目");
+    assert!(
+        payload_as::<symbio_plugin_api::action::Outcome>(resp)
+            .expect("回执")
+            .ok
+    );
+    let stdio = plugin.config_on_disk("stdio-1").await.expect("读回");
+    assert!(stdio.provider.is_empty());
+    assert!(stdio.is_stdio());
+
+    let resp = vdfs(
+        &plugin,
+        &ctx,
+        "local-1",
+        crate::actions::save::Request {
+            payload: Some(json!({
+                "fields": { "kind": "local", "model": "qwen-local" }
+            })),
+        },
+    )
+    .await
+    .expect("保存 local 条目");
+    assert!(
+        payload_as::<symbio_plugin_api::action::Outcome>(resp)
+            .expect("回执")
+            .ok
+    );
+    let local = plugin.config_on_disk("local-1").await.expect("读回");
+    assert!(local.provider.is_empty());
+    assert!(local.is_local());
 }
 
 /// 「删除模型文件」不能删除用户指向的插件目录外文件（那只可能是用户的已有文件）。
@@ -1282,21 +1337,4 @@ async fn delete_model_file_refuses_paths_outside_the_plugin_dir() {
     let outcome = payload_as::<symbio_plugin_api::action::Outcome>(resp).expect("回执");
     assert!(!outcome.ok, "插件目录外的文件必须拒绝删除");
     assert!(outside.exists(), "拒绝后文件仍在");
-}
-
-/// 加载中的模型不能被当成可服务：调用方只看 `loaded` / `phase`。
-#[test]
-fn loading_phase_is_not_treated_as_serving() {
-    let status: symbio_plugin_api::engine_control::LoadStatus = serde_json::from_value(json!({
-        "phase": "loading",
-        "loaded": false,
-        "endpoint": "http://127.0.0.1:8090/v1",
-        "message": "引擎进程运行中，端口尚未就绪"
-    }))
-    .expect("回执可解析");
-    assert!(!status.loaded);
-    assert_eq!(
-        status.phase,
-        symbio_plugin_api::engine_control::LoadPhase::Loading
-    );
 }

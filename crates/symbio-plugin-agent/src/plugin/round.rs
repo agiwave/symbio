@@ -656,6 +656,15 @@ impl AgentPlugin {
             // 兜底表达：空表原因 / 收集错误明细（均为既有 config 载荷的字段，
             // 不是新事件类型）。非空表时前者为 null，后者为空数组。
             config_payload.insert("tools_empty_reason".to_string(), json!(tools_empty_reason));
+            // 工作目录属于会话而不属于模型配置（DE-065 §3.1）：CLI 型 provider 拿它
+            // 当子进程 cwd。请求级优先，缺席回落运行环境的 WORKDIR。
+            config_payload.insert(
+                "workdir".to_string(),
+                json!(item
+                    .workdir
+                    .clone()
+                    .or_else(|| ctx.get(symbio_plugin_api::WORKDIR))),
+            );
             config_payload.insert(
                 "capability_errors".to_string(),
                 json!(capability_errors

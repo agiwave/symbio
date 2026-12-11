@@ -247,6 +247,7 @@ board.columns: [impl]
 | [`DE-062-多智能体协作`](062-多智能体协作.md) | 多智能体协作 | 与代码一致 |
 | [`DE-063-消息投递`](063-消息投递.md) | 消息投递 | 与代码一致 |
 | [`DE-064-事件总线帧日志与游标订阅`](064-事件总线帧日志与游标订阅.md) | 事件总线帧日志与游标订阅 | 与代码一致 |
+| [`DE-065-外部CLI智能体`](065-外部CLI智能体.md) | 外部 CLI 智能体接入 | 部分落地 |
 | [`DE-101-context-compression-design`](../../crates/symbio-plugin-agent/src/docs/101-context-compression-design.md) | 会话上下文压缩设计 | 与代码一致 |
 | [`DE-104-module-layout`](../../crates/symbio-plugin-agent/src/docs/104-module-layout.md) | Agent / Loop 插件模块分工 | 与代码一致 |
 | [`DE-105-node-state-streaming`](../../crates/symbio-plugin-agent/src/docs/105-node-state-streaming.md) | 节点状态流（Node-State Streaming）—— 实时面即节点状态 | 与代码一致 |
@@ -270,7 +271,6 @@ board.columns: [impl]
 | [`crates/symbio-plugin-composite/README`](../../crates/symbio-plugin-composite/README.md) | Composite 插件 | 与代码一致 |
 | [`crates/symbio-plugin-conation/README`](../../crates/symbio-plugin-conation/README.md) | 目标自生成能力包 | 与代码一致 |
 | [`crates/symbio-plugin-cost/README`](../../crates/symbio-plugin-cost/README.md) | 成本能力包（成本台账折叠） | 与代码一致 |
-| [`crates/symbio-plugin-engine/README`](../../crates/symbio-plugin-engine/README.md) | Engine 插件 | 与代码一致 |
 | [`crates/symbio-plugin-event_bus/README`](../../crates/symbio-plugin-event_bus/README.md) | Event Bus 插件 | 与代码一致 |
 | [`crates/symbio-plugin-forecast/README`](../../crates/symbio-plugin-forecast/README.md) | 未来预测能力包（forecast） | 与代码一致 |
 | [`crates/symbio-plugin-gateway/README`](../../crates/symbio-plugin-gateway/README.md) | Gateway 插件 | 与代码一致 |

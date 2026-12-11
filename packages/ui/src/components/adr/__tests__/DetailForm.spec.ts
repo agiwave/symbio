@@ -192,6 +192,49 @@ describe('DetailForm visible_when：字段条件显隐', () => {
   })
 })
 
+describe('DetailForm 徽标条件：节点扩展字段回退', () => {
+  /**
+   * 运行时状态（engine `running` / external_agent `bound`）只存在于节点自述的
+   * 扩展字段（后端 flatten 到顶层），表单模型里不会有这些键——徽标条件必须
+   * 能取到它们，否则运行时徽标永远不亮。
+   */
+  const badgeDef = () =>
+    def({
+      binding: 'option',
+      sections: [{ fields: [{ key: 'enabled', label: '启用', widget: 'toggle', default: true }] }],
+      badges: [
+        { when: { key: 'bound', equals: true }, label: '服务中', style: 'accent' },
+        { when: { key: 'enabled', equals: false }, label: '已停用', style: 'disabled' },
+      ],
+    })
+
+  it('徽标条件从节点顶层扩展字段取值；字段模型里的同名键仍以字段为准', () => {
+    const w = mount(DetailForm, {
+      props: {
+        definition: badgeDef(),
+        node: node({ name: 'ea-1', bound: true, enabled: true }),
+        values: { enabled: true },
+        capabilities: { mutable: true },
+      },
+    })
+    expect(w.text()).toContain('服务中')
+    expect(w.text()).not.toContain('已停用')
+  })
+
+  it('扩展字段缺席 ⇒ 徽标不亮（不得把 undefined 当成立）', () => {
+    const w = mount(DetailForm, {
+      props: {
+        definition: badgeDef(),
+        node: node({ name: 'ea-2' }),
+        values: { enabled: false },
+        capabilities: { mutable: true },
+      },
+    })
+    expect(w.text()).not.toContain('服务中')
+    expect(w.text()).toContain('已停用')
+  })
+})
+
 describe('DetailForm info 绑定：只读概览 + open-container', () => {
   const infoDef = () =>
     def({

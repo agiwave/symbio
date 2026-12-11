@@ -111,6 +111,8 @@ impl ModelProvider for BoundProvider {
         tools: &[CapabilityMeta],
         aliases: &BTreeMap<String, String>,
         root_id: &str,
+        // `http` 型不读运行期环境：无 CLI 会话可续，工作目录是子进程概念。
+        _runtime: &super::provider::RoundRuntime,
         env: &ExecEnv,
     ) -> Result<RoundOutput, PluginError> {
         // 执行期环境（出口 + 中止）由调用方一次给全，协议层只管自己的流。

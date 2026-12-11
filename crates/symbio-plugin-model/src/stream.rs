@@ -257,6 +257,10 @@ impl LineProgress {
 ///
 /// 返回 [`StreamFailure`] 而非 [`String`]：调用方需要区分「瞬时（值得原样重发）」
 /// 与「非瞬时（重试只是白等）」，措辞也已在此收敛（不回显原始网关 JSON）。
+///
+/// 本函数是 [`parse_sse_chunks`] 的薄包装：HTTP 响应经 `bytes_stream()` 进来。
+/// `stdio` 型 provider 把子进程 stdout 合成成同形状的帧流，直接走泛型版
+/// （DE-065 §4.3：两条传输共用同一条解析管道）。
 pub async fn parse_sse_stream(
     response: reqwest::Response,
     root_id: &str,
@@ -266,7 +270,38 @@ pub async fn parse_sse_stream(
     reuse_node_ids: &[String],
     out: &mut RoundOutput,
 ) -> Result<(), StreamFailure> {
-    let mut stream = response.bytes_stream();
+    parse_sse_chunks(
+        response.bytes_stream(),
+        root_id,
+        sink,
+        abort,
+        parser,
+        reuse_node_ids,
+        out,
+    )
+    .await
+}
+
+/// SSE 流循环本体：对**任意字节块流**按 `\n` 切行、按前缀截断去重、把协议事件
+/// 分发给 `RoundOutput` 并经 `sink` 实时下发子节点。
+///
+/// 泛型轴只有「块从哪来」：`http` 型是 reqwest 的 `Bytes` 流，`stdio` 型是
+/// 子进程 stdout 逐行合成的帧（`Vec<u8>`）——两者都不需要拷贝或转换类型，
+/// `AsRef<[u8]>` 即够。错误类型只用于日志措辞（`Display`）。
+pub async fn parse_sse_chunks<S, C, E>(
+    mut stream: S,
+    root_id: &str,
+    sink: &ExecEventSink,
+    abort: &ExecAbortSignal,
+    parser: &dyn SseLineParser,
+    reuse_node_ids: &[String],
+    out: &mut RoundOutput,
+) -> Result<(), StreamFailure>
+where
+    S: futures::Stream<Item = Result<C, E>> + Unpin,
+    C: AsRef<[u8]>,
+    E: std::fmt::Display,
+{
     let mut buffer = Vec::<u8>::new();
     // 工具调用的分片累积器**只在本插件内活着**：它是流式状态机（过程），
     // 收口后才把结果（`Vec<RoundToolCallInfo>`）写进 `out.tool_calls` 交出去。
@@ -348,7 +383,7 @@ pub async fn parse_sse_stream(
             );
         }
         chunk_count += 1;
-        total_bytes += chunk.as_ref().map(|c| c.len()).unwrap_or(0) as u64;
+        total_bytes += chunk.as_ref().ok().map(|c| c.as_ref().len()).unwrap_or(0) as u64;
 
         if abort.is_aborted() {
             plugin_info!(
@@ -385,7 +420,7 @@ pub async fn parse_sse_stream(
                 break;
             }
         };
-        buffer.extend_from_slice(&chunk);
+        buffer.extend_from_slice(chunk.as_ref());
 
         // ① 先把**完整的行**全部消化掉（一块里可能不止一行）
         while let Some(p) = buffer.iter().position(|&b| b == b'\n') {

@@ -26,12 +26,18 @@ fn default_provider_name() -> String {
     "Default".to_string()
 }
 
-/// 远程 API 或本地引擎（模型文件由本插件管理）。
-pub const MODEL_KIND_REMOTE: &str = "remote";
-pub const MODEL_KIND_LOCAL: &str = "local_model";
+/// 模型来源类型（命名对齐 MCP 传输层惯例，裁决见 DE-065）。
+pub const MODEL_KIND_HTTP: &str = "http";
+pub const MODEL_KIND_STDIO: &str = "stdio";
+// `"local"` 不在这里立常量家：同一拼写已有 `PLUGIN_ID_LOCAL`（symbio-plugin-local），
+// SV-001 判一个拼写只许一个 const 家——kind 判型处内联字面量。
+
+/// 旧值宽读：不迁移、不改写磁盘，只在判型时与新值等价（验收断言 5）。
+const LEGACY_KIND_REMOTE: &str = "remote";
+const LEGACY_KIND_LOCAL_MODEL: &str = "local_model";
 
 fn default_model_kind() -> String {
-    MODEL_KIND_REMOTE.to_string()
+    MODEL_KIND_HTTP.to_string()
 }
 
 /// 推理配置（serde 形态冻结，保持用户配置兼容）
@@ -173,12 +179,11 @@ pub struct ModelProviderConfig {
     #[serde(default = "default_provider_name")]
     pub name: String,
 
-    /// 模型来源：`remote`（远程 API）| `local`（本地模型文件 + 引擎）
+    /// 模型来源：`http`（远程 API）| `stdio`（拉起本地 CLI 进程）|
+    /// `local`（本地推理引擎，**预留**——引擎托管未实现，字段先立好）。
+    /// 旧值 `remote` / `local_model` 宽读兼容，不迁移。
     #[serde(default = "default_model_kind")]
     pub kind: String,
-    /// 本地模型使用的引擎地址（`vap://engine/<id>`）；由 model 在加载/解析端点时消费
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine_adr: Option<String>,
     /// 本地模型的下载源（可选）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_model_url: Option<String>,
@@ -189,7 +194,24 @@ pub struct ModelProviderConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_model_size: Option<u64>,
 
-    /// 供应商标识 (openMODEL, anthropic, lmstudio, ollama 等)
+    /// CLI 家族（`stdio` 型）：`qoder` / `codebuddy` / `generic`。
+    /// 家族决定旗标映射；`generic` 是「可执行文件 + 附加参数原样执行」。
+    #[serde(default = "default_cli_family")]
+    pub cli_family: String,
+    /// CLI 可执行文件（支持 `~` 展开；Windows 上的 npm 垫片 `.cmd` / `.bat` 自动查找）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub executable: String,
+    /// 透传给 CLI 的附加参数（空格分隔，原样追加）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub extra_args: String,
+    /// CLI 权限模式。取值集合因家族而异（两家 CLI 各自一套），按文本存、
+    /// 按配置原样下发；缺省 `auto`。
+    #[serde(default = "default_permission_mode")]
+    pub permission_mode: String,
+
+    /// 供应商标识 (openMODEL, anthropic, lmstudio, ollama 等)。
+    /// 缺键 = 空串：stdio / local 条目不填提供商，判型与校验各自处理空值。
+    #[serde(default)]
     pub provider: String,
     /// 远程端点；本地模型留空，由引擎状态在运行期解析。
     #[serde(default)]
@@ -248,6 +270,12 @@ fn default_api_protocol() -> String {
 fn default_store() -> bool {
     false
 }
+fn default_cli_family() -> String {
+    "qoder".to_string()
+}
+fn default_permission_mode() -> String {
+    "auto".to_string()
+}
 
 impl Default for ModelProviderConfig {
     fn default() -> Self {
@@ -255,10 +283,13 @@ impl Default for ModelProviderConfig {
             id: "default".to_string(),
             name: default_provider_name(),
             kind: default_model_kind(),
-            engine_adr: None,
             local_model_url: None,
             local_model_path: None,
             local_model_size: None,
+            cli_family: default_cli_family(),
+            executable: String::new(),
+            extra_args: String::new(),
+            permission_mode: default_permission_mode(),
             provider: String::new(),
             api_base: String::new(),
             api_key: None,
@@ -288,9 +319,17 @@ pub struct ModelProvidersConfig {
 }
 
 impl ModelProviderConfig {
-    /// 本地模型条目：文件与引擎地址由本插件与 engine 组合解析。
+    /// 远程 HTTP 服务条目（旧值 `remote` 宽读等价）。
+    pub fn is_http(&self) -> bool {
+        matches!(self.kind.as_str(), MODEL_KIND_HTTP | LEGACY_KIND_REMOTE)
+    }
+    /// CLI 服务条目：拉起本地 CLI 进程，stdout 流即应答增量。
+    pub fn is_stdio(&self) -> bool {
+        self.kind == MODEL_KIND_STDIO
+    }
+    /// 本地模型条目（旧值 `local_model` 宽读等价）：**预留**，引擎托管未实现。
     pub fn is_local(&self) -> bool {
-        self.kind == MODEL_KIND_LOCAL
+        matches!(self.kind.as_str(), "local" | LEGACY_KIND_LOCAL_MODEL)
     }
 }
 

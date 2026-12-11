@@ -9,7 +9,8 @@
 //!   保存 / 设为默认 / 删除）
 //! - id·name 派生回落链（前端 slug 去重，后端 `validate_manifest` 兜底）
 
-use crate::model_providers::{MODEL_KIND_LOCAL, MODEL_KIND_REMOTE};
+use crate::model_providers::{MODEL_KIND_HTTP, MODEL_KIND_STDIO};
+use crate::stdio_provider::{CLI_FAMILY_CODEBUDDY, CLI_FAMILY_GENERIC, CLI_FAMILY_QODER};
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_test::ACTION_KEY as VDFS_ACTION_TEST;
 use symbio_plugin_api::vocab::COND_CAP_TEST_CONNECTION;
@@ -400,19 +401,52 @@ fn pricing_definition() -> DetailDefinition {
 }
 
 /// 「仅远程服务可见」的字段条件（隐藏不等于不保存已填值）。
-fn remote_only() -> DetailCondition {
+///
+/// 条件组合器只有 AND ⇒ 用「非 stdio 且非 local」表达 http 的补集；
+/// 旧值 `remote` 天然通过（宽读兼容，不迁移）。
+fn http_only() -> DetailCondition {
     DetailCondition {
-        key: "kind".into(),
-        not_equals: Some(serde_json::json!(MODEL_KIND_LOCAL)),
+        all: vec![
+            DetailCondition {
+                key: "kind".into(),
+                not_equals: Some(serde_json::json!(MODEL_KIND_STDIO)),
+                ..Default::default()
+            },
+            DetailCondition {
+                key: "kind".into(),
+                // `"local"` 内联：拼写的 const 家在 local 插件（SV-001），见 model_providers。
+                not_equals: Some(serde_json::json!("local")),
+                ..Default::default()
+            },
+        ],
         ..Default::default()
     }
 }
 
-/// 「仅本地模型可见」的动作条件。
-fn local_only() -> DetailCondition {
+/// 「仅 CLI 服务可见」的字段条件。
+fn stdio_only() -> DetailCondition {
     DetailCondition {
         key: "kind".into(),
-        equals: Some(serde_json::json!(MODEL_KIND_LOCAL)),
+        equals: Some(serde_json::json!(MODEL_KIND_STDIO)),
+        ..Default::default()
+    }
+}
+
+/// 「仅本地模型可见」的动作条件（含旧值 `local_model`）。
+fn local_only() -> DetailCondition {
+    DetailCondition {
+        all: vec![
+            DetailCondition {
+                key: "kind".into(),
+                not_equals: Some(serde_json::json!(MODEL_KIND_STDIO)),
+                ..Default::default()
+            },
+            DetailCondition {
+                key: "kind".into(),
+                not_equals: Some(serde_json::json!(MODEL_KIND_HTTP)),
+                ..Default::default()
+            },
+        ],
         ..Default::default()
     }
 }
@@ -454,14 +488,16 @@ pub fn model_detail_definition() -> DetailDefinition {
                 fields: vec![
                     DetailField {
                         options: vec![
-                            opt(MODEL_KIND_REMOTE, "远程服务"),
-                            opt(MODEL_KIND_LOCAL, "本地模型"),
+                            opt(MODEL_KIND_HTTP, "远程服务"),
+                            opt(MODEL_KIND_STDIO, "CLI 服务"),
+                            opt("local", "本地模型（预留）"),
                         ],
-                        default: Some(serde_json::json!(MODEL_KIND_REMOTE)),
+                        default: Some(serde_json::json!(MODEL_KIND_HTTP)),
                         ..field(
                             "kind",
                             "模型来源",
-                            "远程 = API 直连；本地 = 由本插件下载模型文件，并驱动 engine 加载",
+                            "远程 = API 直连；CLI = 拉起本地 CLI 进程，stdout 流即应答；\
+                             本地 = 预留（引擎托管未实现）",
                             "select",
                         )
                     },
@@ -476,7 +512,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                     },
                     DetailField {
                         options: provider_options,
-                        visible_when: Some(remote_only()),
+                        visible_when: Some(http_only()),
                         ..field(
                             "provider",
                             "提供商",
@@ -492,7 +528,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                     },
                     DetailField {
                         required: true,
-                        visible_when: Some(remote_only()),
+                        visible_when: Some(http_only()),
                         placeholder: Some("https://api.openai.com/v1".into()),
                         ..field(
                             "api_base",
@@ -502,7 +538,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         )
                     },
                     DetailField {
-                        visible_when: Some(remote_only()),
+                        visible_when: Some(http_only()),
                         placeholder: Some("输入 API Key".into()),
                         ..field(
                             "api_key",
@@ -523,18 +559,61 @@ pub fn model_detail_definition() -> DetailDefinition {
                 ],
             },
             DetailSection {
-                title: Some("本地模型".into()),
+                title: Some("CLI 服务".into()),
                 collapsed: false,
                 fields: vec![
                     DetailField {
-                        placeholder: Some("选择 engine 插件中的条目地址".into()),
+                        options: vec![
+                            opt(CLI_FAMILY_QODER, "Qoder CLI"),
+                            opt(CLI_FAMILY_CODEBUDDY, "CodeBuddy CLI"),
+                            opt(CLI_FAMILY_GENERIC, "通用（不附加旗标）"),
+                        ],
+                        default: Some(serde_json::json!(CLI_FAMILY_QODER)),
+                        visible_when: Some(stdio_only()),
                         ..field(
-                            "engine_adr",
-                            "推理引擎",
-                            "本地模型使用的 engine 条目地址；加载 / 卸载与端点解析都经它",
+                            "cli_family",
+                            "CLI 家族",
+                            "决定拉起命令的旗标形状；generic 只透传提示词与附加参数",
+                            "select",
+                        )
+                    },
+                    DetailField {
+                        placeholder: Some("qoder / qoderclicn / C:\\…\\qoder.cmd".into()),
+                        visible_when: Some(stdio_only()),
+                        ..field(
+                            "executable",
+                            "CLI 可执行文件",
+                            "支持 `~` 展开；Windows 上无扩展名自动查找 `.cmd` / `.bat` / `.exe` 垫片",
                             "text",
                         )
                     },
+                    DetailField {
+                        placeholder: Some("--verbose".into()),
+                        visible_when: Some(stdio_only()),
+                        ..field(
+                            "extra_args",
+                            "附加参数",
+                            "空格分隔，原样追加到 CLI 命令",
+                            "text",
+                        )
+                    },
+                    DetailField {
+                        placeholder: Some("auto".into()),
+                        default: Some(serde_json::json!("auto")),
+                        visible_when: Some(stdio_only()),
+                        ..field(
+                            "permission_mode",
+                            "权限模式",
+                            "按配置原样下发；取值集合因 CLI 家族而异",
+                            "text",
+                        )
+                    },
+                ],
+            },
+            DetailSection {
+                title: Some("本地模型（预留）".into()),
+                collapsed: false,
+                fields: vec![
                     DetailField {
                         placeholder: Some("https://…/model.gguf".into()),
                         ..field(
@@ -688,37 +767,6 @@ pub fn model_detail_definition() -> DetailDefinition {
                 style: "secondary".into(),
                 when: Some(local_only()),
                 busy_label: Some("下载中…".into()),
-                ..Default::default()
-            },
-            DetailAction {
-                id: "model.load".into(),
-                label: "加载模型".into(),
-                style: "primary".into(),
-                when: Some(local_only()),
-                disabled_when: Some(DetailCondition {
-                    key: "loaded".into(),
-                    equals: Some(serde_json::json!(true)),
-                    ..Default::default()
-                }),
-                busy_label: Some("加载中…".into()),
-                ..Default::default()
-            },
-            DetailAction {
-                id: "model.unload".into(),
-                label: "卸载模型".into(),
-                style: "secondary".into(),
-                when: Some(DetailCondition {
-                    all: vec![
-                        local_only(),
-                        DetailCondition {
-                            key: "loaded".into(),
-                            equals: Some(serde_json::json!(true)),
-                            ..Default::default()
-                        },
-                    ],
-                    ..Default::default()
-                }),
-                busy_label: Some("卸载中…".into()),
                 ..Default::default()
             },
             DetailAction {
