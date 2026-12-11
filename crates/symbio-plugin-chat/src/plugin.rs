@@ -1175,6 +1175,7 @@ fn room_definition() -> DetailDefinition {
         id: "open-container".to_string(),
         label: "进入下一级".to_string(),
         style: "primary".to_string(),
+        icon: Some("📂".to_string()),
         when: Some(DetailCondition {
             key: "is_existing".to_string(),
             equals: Some(Value::Bool(true)),

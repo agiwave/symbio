@@ -147,7 +147,7 @@ export function messageStatusLabel(status: string): string {
 // 3. 合成请求 / 工具返回是**上下文标记**而非形态（二者只出现在 `type = body` 上，
 //    由 `facetsOf` 保证），因此在查表前先行判定。
 
-/** 呈现面取值：字面量，或按 facets 现算（如骨架的图标分根级 / 子智能体） */
+/** 呈现面取值：字面量，或按 facets 现算（如骨架的标题是智能体名） */
 type Facet<T> = T | ((f: MessageFacets, agentName: string) => T)
 
 /**
@@ -211,8 +211,9 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
   // 工具名 / 图标由后端 title/icon 给出；容器自身正文（请求参数）由分派器提升为
   // 一条「请求」body 子节点（见 `messageRouting.requestViewOf`），与返回子节点同构。
   [NODE_KIND_SKELETON]: {
-    // 根级骨架用 AI，子智能体过程段用 ↳
-    icon: (f) => (f.subAgent ? '↳' : 'AI'),
+    // 子智能体过程段与根级同图：层级由缩进表达，不再为一个「进入下一层」的箭头
+    // 维护分叉（emoji 里也没有那个箭头）。
+    icon: '🤖',
     title: (_f, agentName) => agentName,
     renderer: 'skeleton',
     thinkingWhenRunning: true,
@@ -243,7 +244,7 @@ const TYPE_PRESENTATION: Record<NodeKind, TypePresentation> = {
 
   // 进行中占位（[] 前端合成）：折叠单行、只挂「生成中」信号，无正文。
   [NODE_KIND_TYPING]: {
-    icon: '⋯',
+    icon: '⏳',
     title: '生成中',
     renderer: 'fallback',
     ownRunningSignal: true,
@@ -278,18 +279,25 @@ function facetValue<T>(v: Facet<T>, f: MessageFacets, agentName = ''): T {
 // ==================== 头部呈现（图标 / 标题 / 标签 / 修饰类） ====================
 
 /**
- * 头部图标。
+ * 头部图标 —— 返回**图标字符串**（四形态见 `icons/`），由 `<Icon>` 解析。
  *
  * [] 呈现数据优先：后端填了 `node.icon` 就直接用（前端不再从业务类型现推）。
- * 缺省才落 legacy 优先级链：用户消息 > 合成请求 > 工具返回 > 类型表。
- * 请求 / 返回只出现在 `type = text` 上（`facetsOf` 保证），故在查表前判定。
+ * 缺省才落这条优先级链：用户消息 > 合成请求 > 工具返回 > 类型表。
+ * 请求 / 返回只出现在 `type = body` 上（`facetsOf` 保证），故在查表前判定。
+ *
+ * 链上的取值都是**形态 / 协议角色**的通用标记（emoji），不是业务图标：业务差异
+ * （思考 vs 压缩、整轮 vs 工具）由后端 `icon` 覆盖，前端没有它们的字典。
+ *
+ * 例外只有两个前端**必须**自己认的标记：合成「请求」行（`meta.__toolRequest`）与
+ * 历史记忆（`meta.compacted`）——它们没有可自报图标的节点（前者是渲染期提升的视图，
+ * 后者的标记本来就由前端解释来选渲染器与标题），因此图标与渲染器同一处给。
  */
 export function messageIcon(f: MessageFacets): string {
   if (f.icon) return f.icon
   if (f.compacted) return '🧠'
   if (f.role === CHAT_ROLE_USER) return '👤'
   if (f.toolRequest) return '📤'
-  if (f.toolResult) return '↩'
+  if (f.toolResult) return '📥'
   return facetValue(presentationOf(f.type).icon, f)
 }
 

@@ -7,7 +7,7 @@
  *
  * 钉住的三条约定：
  *
- * 1. **未登记图标的侧栏项兜底必须是文件夹、不能是文件**——侧栏项一律是目录
+ * 1. **没带图标的侧栏项兜底必须是文件夹、不能是文件**——侧栏项一律是目录
  *    （`@vfs` 的挂载点），用文件图标是语义错配。断言写死 path 的 `d`，
  *    挡住它被改回文件图标。
  * 2. **图标不写死尺寸**：兜底 svg 不带 `width` / `height`，尺寸交给容器 CSS
@@ -21,17 +21,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, markRaw } from 'vue'
 import Workbench, { type WorkbenchRailItem } from '../Workbench.vue'
 
-// markRaw：组件对象经 props 传入会被响应式包装，Vue 会告警（不必要的开销）。
-// 生产侧图标来自 registry（已是 markRaw / 普通组件），这里对齐同一前提。
-const ICON_STUB = markRaw(
-  defineComponent({
-    name: 'IconStub',
-    render: () => h('svg', { class: 'icon-stub' }),
-  })
-)
+/** 后端自报的图标就是一段 SVG 图元串（不是图标名） */
+const RAIL_ICON = '<path d="M1 1L2 2"/>'
 
 function rail(over: Partial<WorkbenchRailItem> = {}): WorkbenchRailItem {
   return { key: 'k', label: '类别', ...over }
@@ -53,16 +46,17 @@ describe('Workbench — 侧边栏形态', () => {
     expect(w.findAll('.nav-btn')).toHaveLength(2)
   })
 
-  it('有登记图标时用它，不再画兜底 svg', () => {
+  it('后端给了图标串就用它，不再画兜底图元', () => {
     const w = mount(Workbench, {
-      props: { railItems: [rail({ icon: ICON_STUB })] },
+      props: { railItems: [rail({ icon: RAIL_ICON })] },
     })
-    expect(w.find('.nav-btn .icon-stub').exists()).toBe(true)
-    // 兜底 svg 无 class，故按「是否只有一个 svg」判定它没被额外渲染
+    const svg = w.find('.nav-btn svg')
+    expect(svg.find('path').attributes('d')).toBe('M1 1L2 2')
+    // 兜底与自报不会同时出现：一格只有一个 svg
     expect(w.findAll('.nav-btn svg')).toHaveLength(1)
   })
 
-  it('无登记图标时兜底是**文件夹**图标，且不是文件图标', () => {
+  it('没带图标时兜底是**文件夹**图元，且不是文件图元', () => {
     const w = mount(Workbench, { props: { railItems: [rail()] } })
     const svg = w.find('.nav-btn svg')
     const d = svg.find('path').attributes('d') ?? ''

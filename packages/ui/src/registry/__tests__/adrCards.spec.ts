@@ -2,7 +2,7 @@
 /**
  * VDFS 列表卡片呈现注册表 — 纯 UI 映射单测
  *
- * 图标那几条走 happy-dom：`iconFromSvg` 需要 `DOMParser` 做白名单剪枝，
+ * 图标那几条走 happy-dom：`normalizeSvg`（`icons/spec`）需要 `DOMParser` 做白名单剪枝，
  * node 环境下它按「未声明」处理——那样测出来的绿是环境的绿，不是实现的绿。
  *
  * 这五条映射原先内联在 `AdrWorkbench.vue` 里，各自带一段「不许这么改」的注释：

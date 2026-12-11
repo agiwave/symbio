@@ -62,7 +62,7 @@ pub(crate) fn sandbox_option_field(
         label: "沙箱".to_string(),
         description: Some(description),
         widget: "select".to_string(),
-        icon: Some("sandbox".to_string()),
+        icon: Some("📦".to_string()),
         default: Some(serde_json::json!(crate::plugin::sandbox_adr(
             active.filter(|id| !id.is_empty()).unwrap_or("default")
         ))),

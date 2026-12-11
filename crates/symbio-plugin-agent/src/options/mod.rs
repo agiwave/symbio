@@ -139,6 +139,7 @@ fn agent_detail_actions() -> Vec<DetailAction> {
             id: "edit".to_string(),
             label: "编辑".to_string(),
             style: "icon".to_string(),
+            icon: Some("✏️".to_string()),
             when: Some(DetailCondition {
                 key: "is_existing".to_string(),
                 equals: Some(json!(true)),
@@ -152,6 +153,7 @@ fn agent_detail_actions() -> Vec<DetailAction> {
             id: "status".to_string(),
             label: "状态".to_string(),
             style: "icon".to_string(),
+            icon: Some("📊".to_string()),
             when: Some(DetailCondition {
                 key: "is_existing".to_string(),
                 equals: Some(json!(true)),
@@ -163,6 +165,7 @@ fn agent_detail_actions() -> Vec<DetailAction> {
             id: "open-container".to_string(),
             label: "进入下一级".to_string(),
             style: "primary".to_string(),
+            icon: Some("📂".to_string()),
             payload: Some(json!({ "kind": PLUGIN_ID_AGENT })),
             when: Some(DetailCondition {
                 key: "is_existing".to_string(),
@@ -235,7 +238,7 @@ fn workdir_field() -> DetailField {
                 .to_string(),
         ),
         widget: "path".to_string(),
-        icon: Some("folder".to_string()),
+        icon: Some("📁".to_string()),
         pick: Some(DETAIL_PICK_DIRECTORY.to_string()),
         options: vec![option("", "未选择目录", "")],
         disabled_when: Some(DetailCondition {

@@ -385,7 +385,7 @@ fn provider_field(
         label: "Model".to_string(),
         description: Some("选择本次会话使用的模型配置".to_string()),
         widget: "select".to_string(),
-        icon: Some("model".to_string()),
+        icon: Some("🧠".to_string()),
         default: effective.map(config_adr).map(|adr| json!(adr)),
         options,
         ..Default::default()

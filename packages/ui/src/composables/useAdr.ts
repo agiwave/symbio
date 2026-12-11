@@ -86,7 +86,7 @@ import {
   resolveAdrRenderer,
   type AdrRenderer,
 } from '@/registry/adrTypes'
-import { iconForNode } from '@/registry/adrIcons'
+import { iconValueOf } from '@/icons'
 import { useToast } from '@/composables/useToast'
 import { useGenerationGuard } from '@/composables/useGenerationGuard'
 import {
@@ -226,7 +226,8 @@ export function useAdr(opts: UseAdrOptions) {
   /**
    * 左栏导航 = `addr` 的子目录，高亮 = 选中项。
    *
-   * 图标从**节点自述**读：`plugin_icon` 是后端声明的 SVG 图元内容。前端不持有
+   * 图标从**节点自述**读：`plugin_icon` 是后端声明的图标字符串（SVG 片段 /
+   * `vap` 地址），这里只校验、不解析，图形交给 `<Icon>`。前端不持有
    * 挂载名 → 图标字典；过去那种字典会让新增挂载点静默退化成整排同款文件夹。
    */
   const navItems = computed<WorkbenchRailItem[]>(() => {
@@ -238,7 +239,7 @@ export function useAdr(opts: UseAdrOptions) {
       .map((n) => ({
         key: n.name,
         label: n.title || n.name,
-        icon: iconForNode(n) ?? null,
+        icon: iconValueOf(n.plugin_icon) ?? null,
         active: n.name === activeName,
       }))
   })

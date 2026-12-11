@@ -93,6 +93,7 @@ pub fn engine_detail_definition() -> DetailDefinition {
             id: "engine.status".into(),
             label: "刷新状态".into(),
             style: "icon".into(),
+            icon: Some("🔄".into()),
             ..Default::default()
         },
         DetailAction {
