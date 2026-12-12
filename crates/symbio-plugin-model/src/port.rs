@@ -579,12 +579,24 @@ impl PortExecutor for ModelExecutor {
             .unwrap_or_default();
         let (system_prompt, tools, messages, round, tool_aliases, workdir) =
             round_input(&facts, &events);
-        let provider = request
-            .model_adr
-            .as_deref()
+        // 显式选过模型却查不到（被删除 / 停用 / 地址非法）⇒ 回落生效者，但**必须出声**：
+        // 静默换模型会让用户以为还在用 A，实际应答的是 B（实测踩过：会话指向已删除的
+        // provider，界面仍显示旧地址，回答却来自默认模型）。
+        let requested = request.model_adr.as_deref().filter(|adr| !adr.is_empty());
+        let provider = requested
             .and_then(crate::plugin::config_id_of)
             .and_then(|id| self.catalog.iter().find(|p| p.provider_id() == id))
-            .unwrap_or(&self.active);
+            .unwrap_or_else(|| {
+                if let Some(adr) = requested {
+                    symbio_plugin_api::plugin_warn!(
+                        "model",
+                        "模型地址 {adr} 未命中可用 Provider（已删除 / 已停用或地址非法），\
+                         本轮回落到生效者 {}",
+                        self.active.provider_id()
+                    );
+                }
+                &self.active
+            });
         // 运行期环境（DE-066 §3）：CLI 会话续谈只在 provider 持有会话时读回——
         // 最近一条同 provider 的 `model.cli_session` 事实；空 / 缺席 = 失效标记
         // ⇒ `None`（下轮开新会话）。`http` 型两者都不消费，装配无副作用。

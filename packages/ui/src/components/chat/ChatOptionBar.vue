@@ -30,6 +30,7 @@
       class="option-btn"
       :class="{
         'is-disabled': isDisabled(f) || busy,
+        'is-stale': isStale(f),
         open: openKey === f.key,
         'is-busy': busy && busyKey === f.key,
       }"
@@ -49,6 +50,10 @@
       <span v-if="busy && busyKey === f.key" class="opt-spinner" aria-hidden="true" />
       <Icon v-else class="opt-icon" :value="f.icon ?? DEFAULT_FIELD_ICON" />
       <span class="opt-text">{{ compactFieldText(f, rawValue(f)) }}</span>
+      <!-- 选中的值已不在候选里（条目被删除 / 停用）：必须标出来。
+           后端对失效地址会回落生效者，但回落是运行期的事——界面上看不出来，
+           用户就会以为还在用原来那一项。 -->
+      <span v-if="isStale(f)" class="opt-stale">已失效</span>
       <span v-if="opensMenu(f)" class="opt-arrow" :class="{ open: openKey === f.key }">▾</span>
     </button>
 
@@ -284,10 +289,24 @@ function isSelected(f: DetailField, value: string): boolean {
   return String(value) === String(effectiveValue(f) ?? '')
 }
 
+/**
+ * 值已失效：候选字段显式选过一项，而该项不在当前候选清单里
+ * （条目被删除 / 停用 / 清单未含它）。缺省值不算——用户没选过就没有失效一说。
+ */
+function isStale(f: DetailField): boolean {
+  if (f.widget !== 'select') return false
+  const val = rawValue(f)
+  if (val == null || val === '') return false
+  const options = f.options ?? []
+  if (!options.length) return false
+  return !options.some((o) => String(o.value) === String(val))
+}
+
 function tooltip(f: DetailField): string {
   const parts = [f.label]
   const val = compactFieldText(f, rawValue(f))
   if (val && val !== f.label) parts.push(`当前：${val}`)
+  if (isStale(f)) parts.push('所选条目已不在候选中（可能被删除或停用），请重新选择')
   if (f.description) parts.push(f.description)
   return parts.join('\n')
 }
@@ -300,7 +319,7 @@ function tooltip(f: DetailField): string {
  */
 function fieldAriaLabel(f: DetailField): string {
   const val = compactFieldText(f, rawValue(f)) || '未设置'
-  return `${f.label}：${val}`
+  return isStale(f) ? `${f.label}：${val}（已失效）` : `${f.label}：${val}`
 }
 
 function restoreMenuTriggerFocus() {
@@ -621,6 +640,25 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 16rem;
+}
+
+/* 值已失效：整格转警示色 + 文字后缀，一眼能看出「这一项不作数了」 */
+.option-btn.is-stale {
+  color: var(--warning-fg);
+}
+
+.option-btn.is-stale:hover:not(.is-disabled) {
+  color: var(--warning-fg);
+}
+
+.opt-stale {
+  flex-shrink: 0;
+  padding: 0 0.3rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm, 0.25rem);
+  font-size: 0.625rem;
+  line-height: 1.1;
+  opacity: 0.9;
 }
 
 .opt-arrow {

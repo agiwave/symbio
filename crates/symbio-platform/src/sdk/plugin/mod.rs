@@ -38,8 +38,8 @@ pub mod views;
 // 域内子模块私有，公开面在此显式重导出
 pub use dir::{
     plugin_dir_from_ctx, plugin_expand_tilde_path, PluginConfigFile, PluginDir, PluginEntry,
-    PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME,
-    PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
+    PLUGIN_DIR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE, PLUGIN_KEY_ENABLED, PLUGIN_KEY_MOUNT_ERROR,
+    PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
 };
 // 锁辅助函数不在这里转出：扩展层经门面从 `crate::kernel::plugin::error` 取，
 // 本 crate 内没有消费方（DE-018 的：内核符号不留第二条路径）。

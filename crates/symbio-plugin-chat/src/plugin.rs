@@ -162,7 +162,11 @@ impl ChatPlugin {
                         "解析 {source} 参与方清单失败：{error}"
                     ),
                 },
-                Err(PluginError::NotFound(_)) => {}
+                // `participants.list` 是**可选动作**：NotFound / NotImplemented 都是
+                // 「这里没有这个动词」的诚实回答，静默跳过。此前只跳 NotFound，
+                // 未实现该动作的来源（skill / sandbox / plugin_manager）每次读群聊
+                // 都刷一条「收集参与方失败」WARN——把「没实现」报成了「收集失败」。
+                Err(PluginError::NotFound(_) | PluginError::NotImplemented) => {}
                 Err(error) => {
                     symbio_plugin_api::plugin_warn!("chat", "收集 {source} 参与方失败：{error}")
                 }

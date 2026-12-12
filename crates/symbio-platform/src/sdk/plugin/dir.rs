@@ -217,6 +217,12 @@ pub const PLUGIN_RESERVED_KEYS: &[&str] = &[
 pub const PLUGIN_KEY_REQUIRED: &str = "plugin_required";
 /// 投影键：是否允许停用（= 不在装配声明自报的 `undisablable` 集合里）
 pub const PLUGIN_KEY_CAN_DISABLE: &str = "plugin_can_disable";
+/// 投影键：装配失败原因（`PluginEntry::mount_error`，`None` 投影为空串）
+///
+/// 与其它投影键同一家族：它是**注册表对装配结果的事实陈述**，不是插件自己的配置。
+/// 详情页据此显示「为什么装配失败」——此前原因只出现在列表卡片描述与日志里，
+/// 用户点开条目看不到（实测踩过：hook 装配失败，详情页一片正常）。
+pub const PLUGIN_KEY_MOUNT_ERROR: &str = "plugin_mount_error";
 
 /// 插件自身目录 Key（[`PluginDir`]）—— **键与值同住**（ 根因一）
 ///

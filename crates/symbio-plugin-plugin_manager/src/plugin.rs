@@ -68,8 +68,8 @@ use symbio_plugin_api::{
 use symbio_plugin_api::{
     Plugin, PluginDir, PluginEntry, PluginError, PluginInvokeRequestExt, PluginInvokeResponse,
     PluginMeta, PluginPayload, Registry, CONFIGURABLE_VISITOR, PLUGIN_FILE, PLUGIN_KEY_CAN_DISABLE,
-    PLUGIN_KEY_ENABLED, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER, PLUGIN_KEY_REQUIRED,
-    PLUGIN_KEY_VERSION,
+    PLUGIN_KEY_ENABLED, PLUGIN_KEY_MOUNT_ERROR, PLUGIN_KEY_NAME, PLUGIN_KEY_PROVIDER,
+    PLUGIN_KEY_REQUIRED, PLUGIN_KEY_VERSION,
 };
 
 /// 配置型插件的专属入口（固定清单）：节点挂在本插件清单里，**归属与数据权威**归
@@ -295,7 +295,11 @@ fn entry_node(entry: &PluginEntry, config: Option<VdfsItem>) -> VdfsNode {
 /// 无配置文档的插件的条目定义：一张只读概览。
 ///
 /// `binding = info` 表示**没有可保存的东西**（它不是资源）——条目上的动作是装配动作，
-/// 与保存无关。三个 `static` 字段的值来自 `read` 注入的投影键。
+/// 与保存无关。`static` 字段的值来自 `read` 注入的投影键。
+///
+/// 装配失败时追加一个「装配失败原因」字段（排在最前——它是此刻最该被看见的信息）：
+/// 此前原因只出现在列表卡片描述与日志里，用户点开条目看到的是一张与成功插件
+/// 无异的概览（实测踩过：hook 装配失败，详情页没有任何提示）。
 fn overview_definition(entry: &PluginEntry) -> DetailDefinition {
     let static_field = |key: &str, label: &str| DetailField {
         key: key.to_string(),
@@ -303,6 +307,14 @@ fn overview_definition(entry: &PluginEntry) -> DetailDefinition {
         widget: "static".to_string(),
         ..Default::default()
     };
+    let mut fields = vec![
+        static_field(PLUGIN_KEY_NAME, "插件名"),
+        static_field(PLUGIN_KEY_PROVIDER, "插件工厂"),
+        static_field(PLUGIN_KEY_VERSION, "版本"),
+    ];
+    if entry.mount_error.is_some() {
+        fields.insert(0, static_field(PLUGIN_KEY_MOUNT_ERROR, "装配失败原因"));
+    }
     DetailDefinition {
         binding: "info".to_string(),
         title_fallback: Some(entry.name.clone()),
@@ -310,11 +322,7 @@ fn overview_definition(entry: &PluginEntry) -> DetailDefinition {
             title: None,
             collapsed: false,
             visible_when: None,
-            fields: vec![
-                static_field(PLUGIN_KEY_NAME, "插件名"),
-                static_field(PLUGIN_KEY_PROVIDER, "插件工厂"),
-                static_field(PLUGIN_KEY_VERSION, "版本"),
-            ],
+            fields,
         }],
         ..Default::default()
     }
@@ -654,6 +662,10 @@ impl PluginManagerPlugin {
             PLUGIN_KEY_VERSION.to_string(),
             Value::String(entry.version.clone().unwrap_or_default()),
         );
+        obj.insert(
+            PLUGIN_KEY_MOUNT_ERROR.to_string(),
+            Value::String(entry.mount_error.clone().unwrap_or_default()),
+        );
 
         let text = serde_json::to_string_pretty(&model)
             .map_err(|e| VdfsError::internal(format!("插件配置序列化失败：{e}")))?;
@@ -806,9 +818,11 @@ impl PluginManagerPlugin {
                     let req = ctx.payload::<vdfs_write::Request>()?;
                     self.install(ctx, req.content).await
                 }
-                _ => {
-                    Err(VdfsError::invalid("插件管理根不是可操作节点，请给出 <插件名> 路径").into())
-                }
+                // 未实现的动作标识 = 「这里没有这个动词」，按惯例回 NotImplemented
+                // （与 skill 的根兜底同款）。跨插件的可选动作（如 chat 的
+                // `participants.list` 发现）据此静默跳过——此前这里回验证失败，
+                // chat 把「没实现」当故障刷 WARN。
+                _ => Err(VdfsError::NotImplemented.into()),
             };
         }
 

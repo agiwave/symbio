@@ -708,6 +708,44 @@ async fn read_injects_projection_keys() {
     assert_eq!(m[PLUGIN_KEY_REQUIRED], Value::Bool(false));
     assert_eq!(m[PLUGIN_KEY_CAN_DISABLE], Value::Bool(true));
     assert_eq!(m[PLUGIN_KEY_VERSION], Value::String("1.0.0".to_string()));
+    assert_eq!(
+        m[PLUGIN_KEY_MOUNT_ERROR],
+        Value::String(String::new()),
+        "没失败过的条目投影为空串"
+    );
+}
+
+/// 装配失败的条目：原因随投影键进模型，概览里多出排在最前的「装配失败原因」字段。
+///
+/// 此前原因只在列表卡片描述与日志里——用户点开条目看到的是一张与成功插件无异的
+/// 概览，「为什么装不上」在详情页无处可寻。
+#[tokio::test]
+async fn failed_entry_shows_the_reason_in_the_overview() {
+    let fake = Arc::new(FakeRegistry::new(vec![failed_entry(
+        "gamma",
+        "本构建没有工厂 gone_factory（未注册）",
+    )]));
+    let p = plugin_with(fake);
+
+    let m = read_model(&p, &vctx(), "gamma").await;
+    assert_eq!(
+        m[PLUGIN_KEY_MOUNT_ERROR],
+        Value::String("本构建没有工厂 gone_factory（未注册）".to_string())
+    );
+
+    let d = definition_of(&stat(&p, &vctx(), "gamma").await);
+    let fields: Vec<(&str, &str)> = d
+        .sections
+        .iter()
+        .flat_map(|s| s.fields.iter())
+        .map(|f| (f.key.as_str(), f.label.as_str()))
+        .collect();
+    assert_eq!(
+        fields.first().map(|(k, l)| (*k, *l)),
+        Some((PLUGIN_KEY_MOUNT_ERROR, "装配失败原因")),
+        "失败原因排在概览最前"
+    );
+    assert_eq!(fields.len(), 4, "三个概览字段 + 失败原因");
 }
 
 /// 配置正文照常转发：条目不是第二种东西，它就是那份配置在管理页里的入口

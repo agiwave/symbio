@@ -18,7 +18,6 @@ import {
   VDFS_ACT_READ,
   VDFS_ACT_STAT,
   VDFS_ACT_WRITE,
-  adrAccessOf,
   adrRouteOf,
   isAdrDir,
   type ActionOutcome,
@@ -173,9 +172,12 @@ export async function listAdr(
 /**
  * 子树遍历（**调用层组合**：一层层 `vdfs.list` 走下来）。
  *
- * 遍历不是原子动作——它等于「列一层、对可遍历的子目录再列一层」，所以由调用方
+ * 遍历不是原子动作——它等于「列一层、对可列的子目录再列一层」，所以由调用方
  * 组合：同一条 `vdfs.list` 既铺左栏的懒加载，也能一次走出一份扁平清单，后端不必
- * 再答一遍「整棵树长什么样」。`t` 位决定能不能往下走（与左栏树同一个判据）。
+ * 再答一遍「整棵树长什么样」。往下走的判据是 **`l` 位（可列）**：`list` 能列出
+ * 子项就能继续走；`t` 位是「左栏渲染成树」的自述，与能不能列无关——拿 `t` 当闸门
+ * 会让绝大多数只带 `l` 的类别原地止步，子层条目（命令面板要搜的资源）永远取不到
+ * （实测踩过：面板搜索只剩命令、资源一条不中）。
  *
  * 命令面板用它而不是 `vdfs.search`：后者的匹配对象只有**文件**，而资源条目
  * （会话 / 模型 / 智能体……）在这个地址空间里就是目录——用文件搜索去找它们必然
@@ -213,7 +215,7 @@ export async function walkAdr(
           break
         }
         nodes.push(item)
-        if (isAdrDir(item) && adrAccessOf(item).traverse) next.push(item.path)
+        if (isAdrDir(item)) next.push(item.path)
       }
       if (truncated) break
     }

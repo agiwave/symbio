@@ -174,6 +174,11 @@ impl Plugin for FakeRouter {
                     "故障来源",
                     VdfsAccess::LIST_TRAVERSE,
                 )),
+                VdfsItem::new(VdfsNode::dir(
+                    "silent",
+                    "未实现来源",
+                    VdfsAccess::LIST_TRAVERSE,
+                )),
                 VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
             ]);
         }
@@ -181,6 +186,8 @@ impl Plugin for FakeRouter {
         if ctx.payload_key().as_deref() == Some(symbio_plugin_api::participants_list::ACTION_KEY) {
             return match path.as_str() {
                 "broken" => Err(PluginError::InternalError("发现故障".into())),
+                // 可选动作没实现：诚实的「这里没有这个动词」，发现应静默跳过
+                "silent" => Err(PluginError::NotImplemented),
                 "profile" => Ok(PluginPayload::new(&self.participants)),
                 _ => Ok(PluginPayload::new(&json!({ "ok": true }))),
             };
@@ -1491,6 +1498,40 @@ async fn room_read_survives_a_broken_participant_source() {
     let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(value["room"]["title"], "测试房间");
     assert!(value["participants"].as_array().is_some(), "降级为空候选");
+}
+
+/// 未实现 `participants.list` 的来源（NotImplemented）静默跳过：发现不因此整条
+/// 失败，其它来源的参与方照常给出——「没实现」不是「收集故障」。
+#[tokio::test]
+async fn discovery_skips_sources_that_dont_implement_the_action() {
+    let dir = TestDir::new();
+    let router = Arc::new(FakeRouter {
+        participants: vec![participant(PERSON_LOCAL, true, true)],
+    });
+    let plugin = Arc::new(ChatPlugin::new(
+        PluginDir::at(dir.0.join(PLUGIN_ID), PLUGIN_ID),
+        Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
+    ));
+    seed_room(&plugin, "room", Vec::new()).await;
+
+    let content = payload_as::<VdfsContent>(
+        vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let value: Value = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
+    let candidates: Vec<&str> = value["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["principal"]["principal_adr"].as_str())
+        .collect();
+    assert_eq!(
+        candidates,
+        [PERSON_LOCAL],
+        "silent（NotImplemented）与 broken（故障）被跳过，profile 的参与方照常"
+    );
 }
 
 #[tokio::test]

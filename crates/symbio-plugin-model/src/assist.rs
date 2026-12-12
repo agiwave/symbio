@@ -89,15 +89,24 @@ impl AssistExecutor {
     /// 命中 ⇒ 用那个条目；缺席 / 空串 / 地址非法 / 查不到 ⇒ 回落会话选定的 `active`。
     /// 「查不到」也算回落而不是失败：一个失效偏好不该让内部问答整条消失。
     fn provider_for(&self, preferred: Option<&str>) -> Arc<dyn ModelProvider> {
-        preferred
-            .and_then(crate::plugin::config_id_of)
-            .and_then(|id| {
-                self.available
-                    .iter()
-                    .find(|provider| provider.provider_id() == id)
-                    .cloned()
-            })
-            .unwrap_or_else(|| self.active.clone())
+        let adr = preferred.filter(|a| !a.is_empty());
+        let hit = adr.and_then(crate::plugin::config_id_of).and_then(|id| {
+            self.available
+                .iter()
+                .find(|provider| provider.provider_id() == id)
+                .cloned()
+        });
+        if hit.is_none() {
+            if let Some(adr) = adr {
+                // 与主端口同一纪律：显式偏好失效时回落可以，静默不行。
+                symbio_plugin_api::plugin_warn!(
+                    "model",
+                    "assist: 模型地址 {adr} 未命中可用 Provider，回落到会话生效者 {}",
+                    self.active.provider_id()
+                );
+            }
+        }
+        hit.unwrap_or_else(|| self.active.clone())
     }
 }
 

@@ -36,6 +36,7 @@ const hoisted = vi.hoisted(() => {
     refresh: vi.fn(),
     retryDetail: vi.fn(),
     markSaved: vi.fn(),
+    clearSelection: vi.fn(),
   }
   /** 每次 `startNew()` 实际开出的**类型**——断言的是"开了哪一类"，不只是"开了几次" */
   const newTypes: (string | null)[] = []
@@ -779,6 +780,54 @@ describe('AdrWorkbench 列表筛选', () => {
     await w.find('.vdfs-filter-input').setValue('beta')
     await w.find('.filter-clear').trigger('click')
     expect(w.findAll('.vdfs-card')).toHaveLength(3)
+  })
+})
+
+/**
+ * 草稿态的退路：全屏新建表单（中栏被收栏收起后）必须有显式的「取消」，
+ * 否则想放弃只能切去别的目录再切回来（切回来自动草稿又铺一张）。
+ */
+describe('AdrWorkbench 草稿取消出口', () => {
+  const DRAFT: AdrNode = {
+    path: '',
+    name: '',
+    title: '',
+    kind: 'dir',
+    status: 'unknown',
+    access: 'rw',
+    ext: 'skill',
+  }
+
+  it('草稿态 ⇒ 详情里有「取消新建」，点击清空选中（过闸后落 clearSelection）', async () => {
+    installStub({ newType: SKILL, selected: DRAFT })
+    const w = bench()
+
+    const cancel = w.find('button.draft-cancel')
+    expect(cancel.exists()).toBe(true)
+    await cancel.trigger('click')
+    expect(hoisted.fns.clearSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存 / 动作在途时取消不可点（不能在途丢草稿）', async () => {
+    installStub({ newType: SKILL, selected: DRAFT })
+    const w = bench()
+    stubRefs!.saving.value = true
+    await nextTick()
+
+    const cancel = w.find<HTMLButtonElement>('button.draft-cancel')
+    expect(cancel.element.disabled).toBe(true)
+  })
+
+  it('非草稿态（选中已有条目）⇒ 没有取消出口', () => {
+    installStub({ newType: SKILL, selected: makeNode('alpha') })
+    const w = bench()
+    expect(w.find('button.draft-cancel').exists()).toBe(false)
+  })
+
+  it('没有选中任何项（空详情）⇒ 也没有取消出口（`isAdrDraft(null)` 为真，但没有草稿可取消）', () => {
+    installStub({ newType: SKILL })
+    const w = bench()
+    expect(w.find('button.draft-cancel').exists()).toBe(false)
   })
 })
 

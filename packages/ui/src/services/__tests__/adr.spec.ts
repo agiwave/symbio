@@ -19,7 +19,15 @@ import { setAdrRoot } from '@/schemas/adrRoot'
 
 // 合成根：与根名无关（见 schemas/__tests__/adr.spec.ts 的说明）
 setAdrRoot('@vfs')
-import { arrayBufferToBase64, base64ToBytes, listAdr, readAdr, runAction, statAdr } from '../adr'
+import {
+  arrayBufferToBase64,
+  base64ToBytes,
+  listAdr,
+  readAdr,
+  runAction,
+  statAdr,
+  walkAdr,
+} from '../adr'
 import { READBACK_REASON } from '../readback'
 import { adrChangeInScope } from '../eventBus'
 import { logger } from '@/utils/logger'
@@ -183,5 +191,54 @@ describe('listAdr / statAdr / readAdr 的失败口径', () => {
     mocked.mockRejectedValueOnce(new Error('boom'))
     await expect(readAdr(READBACK_REASON.VDFS_BROWSER, '/p')).resolves.toBeNull()
     expect(logError).toHaveBeenCalled()
+  })
+})
+
+/**
+ * `walkAdr` 的**下钻判据**：`l` 位（可列），不是 `t` 位（树模式自述）。
+ *
+ * 资源条目的类别目录绝大多数只带 `l`（`t` 是左栏画树的自述）；拿 `t` 当闸门
+ * 会让类别原地止步、子层条目永远取不到——命令面板因此只剩命令、资源一条不中
+ * （实测踩过）。这一组把判据钉在 `l` 上。
+ */
+describe('walkAdr（子树遍历按 `l` 位下钻）', () => {
+  const mocked = vi.mocked(callPlugin)
+
+  const dirItem = (path: string, access: string) => ({
+    path,
+    name: path.slice(path.lastIndexOf('/') + 1),
+    access,
+  })
+
+  it('只带 `l` 的类别目录照样下钻，子层条目进清单', async () => {
+    mocked.mockReset()
+    mocked.mockImplementation(async (route: unknown) => {
+      const addr = route as string
+      if (addr === '@vfs') {
+        // 类别目录：可列（l）、**不可树**（无 t）——旧闸门在这里止步
+        return { path: addr, node: { name: addr, access: 'l' }, items: [dirItem('@vfs/agent', 'l')] }
+      }
+      if (addr === '@vfs/agent') {
+        return { path: addr, node: { name: addr, access: 'l' }, items: [dirItem('@vfs/agent/s1', 'rw')] }
+      }
+      return { path: addr, node: { name: addr, access: 'rw' }, items: [] }
+    })
+
+    const resp = await walkAdr(READBACK_REASON.PALETTE_SEARCH, '@vfs', { depth: 2 })
+    expect(resp.nodes.map((n) => n.path)).toEqual(['@vfs/agent', '@vfs/agent/s1'])
+    expect(resp.truncated).toBe(false)
+  })
+
+  it('depth 用尽后仍留着目录 ⇒ truncated 说出「清单不完整」', async () => {
+    mocked.mockReset()
+    mocked.mockResolvedValue({
+      path: '@vfs',
+      node: { name: '@vfs', access: 'l' },
+      items: [dirItem('@vfs/agent', 'l')],
+    })
+
+    const resp = await walkAdr(READBACK_REASON.PALETTE_SEARCH, '@vfs', { depth: 1 })
+    expect(resp.nodes.map((n) => n.path)).toEqual(['@vfs/agent'])
+    expect(resp.truncated).toBe(true)
   })
 })

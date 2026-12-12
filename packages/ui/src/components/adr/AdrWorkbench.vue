@@ -196,6 +196,18 @@
     </template>
 
     <template #detail>
+      <!-- 草稿态的退路：全屏新建表单（中栏被收栏收起后）必须有一个显式的
+           「取消」，否则想放弃只能切去别的目录再切回来。 -->
+      <div v-if="isDraftSelected" class="draft-bar">
+        <button
+          class="draft-cancel"
+          type="button"
+          :disabled="saving || actionBusy"
+          @click="cancelDraft"
+        >
+          ← 取消新建
+        </button>
+      </div>
       <div
         v-if="testResult && !loadingDetail && !detailLoadError"
         class="vdfs-action-result is-success"
@@ -435,6 +447,7 @@ const {
   applyEffects,
   actionBusyId,
   startNew,
+  clearSelection,
   creatableType,
   canCreate,
   draftSeq,
@@ -594,6 +607,18 @@ function cancelLeave() {
 function startNewFromButton() {
   if (loading.value || saving.value || actionBusy.value) return
   guardLeave(() => startNew())
+}
+
+/**
+ * 取消草稿：回到本目录的空态 / 列表。
+ *
+ * 没有它，全屏的新建表单是条死路——中栏被收栏判据收起后，用户想放弃只能
+ * 切去别的目录再切回来（而切回来自动草稿又铺一张）。取消不算「离开地址」，
+ * 但仍过未保存闸：草稿里填了一半的内容与切走同样会被丢弃。
+ */
+function cancelDraft() {
+  if (saving.value || actionBusy.value) return
+  guardLeave(() => clearSelection())
 }
 
 /**
@@ -879,12 +904,18 @@ const hasDetail = computed(() => {
 
 /**
  * 右栏那张详情是不是**新建草稿**——收栏判据的最后一环（见
- * `common/Workbench.vue` 的 `showList`）。
+ * `common/Workbench.vue` 的 `showList`），也是「取消新建」出口的显隐判据。
  *
  * 判据取 `isAdrDraft`（**没有 path**），与资源类型无关：模型 / 技能 / 会话的
  * 草稿都该让中栏，而那些类型各有自己的 `ext`，按类型判必然漏。
+ *
+ * **必须真有选中的节点**：`isAdrDraft(null)` 为真（没有 path），若不限定
+ * 「选中了一项」，空详情（「从左侧选择一项」）也会被当成草稿——取消按钮
+ * 会挂在根本没有草稿的页面上。
  */
-const isDraftSelected = computed(() => isAdrDraft(selectedNode.value))
+const isDraftSelected = computed(
+  () => Boolean(selectedNode.value) && isAdrDraft(selectedNode.value),
+)
 
 /** 当前渲染器组件（未登记 → null，视图回退占位） */
 const rendererComp = computed(() => {
@@ -1266,6 +1297,31 @@ defineExpose({ confirmRouteLeave })
 .more-hint {
   font-size: 0.8125rem;
   color: var(--text-muted);
+}
+
+/* 草稿态的「取消新建」条（全屏新建表单的退路，见模板） */
+.draft-bar {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-start;
+  padding: 0.5rem 1rem 0;
+}
+.draft-cancel {
+  min-height: 2rem;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.draft-cancel:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.draft-cancel:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* 空态里的失败说明（列表加载失败 ≠ 目录为空，见模板） */

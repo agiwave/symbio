@@ -594,6 +594,37 @@ describe('ChatOptionBar：菜单焦点恢复与触发键', () => {
   })
 })
 
+describe('ChatOptionBar：失效值（所选条目已不在候选中）', () => {
+  // 后端对失效偏好是**回落**（用生效者应答），界面必须标出「已失效」——
+  // 静默换模型会让用户以为还在用 A，实际应答的是 B（实测踩过）。
+  it('select 当前值不在候选里 ⇒ 按钮带 is-stale 与「已失效」标记', () => {
+    const w = mountBar({ values: { beta: 'deleted-model' } })
+    expect(btn(w, 1).classes()).toContain('is-stale')
+    expect(btn(w, 1).find('.opt-stale').exists()).toBe(true)
+  })
+
+  it('值在候选里（或缺省生效）⇒ 不算失效', () => {
+    const hit = mountBar({ values: { beta: 'c' } })
+    expect(btn(hit, 1).classes()).not.toContain('is-stale')
+    expect(btn(hit, 1).find('.opt-stale').exists()).toBe(false)
+
+    const fallback = mountBar()
+    expect(btn(fallback, 1).classes()).not.toContain('is-stale')
+  })
+
+  it('候选为空 ⇒ 不判失效（那是「暂无可选项」引导的事，不是失效）', () => {
+    const w = mountBar({
+      values: { beta: 'anything' },
+      definition: (() => {
+        const def = definition()
+        def.sections[0].fields[1].options = []
+        return def
+      })(),
+    })
+    expect(btn(w, 1).classes()).not.toContain('is-stale')
+  })
+})
+
 describe('ChatOptionBar：菜单视口夹取', () => {
   it('靠近视口边缘时限制宽度与高度，并在 resize 后上下翻转', async () => {
     let triggerTop = 20
