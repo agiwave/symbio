@@ -46,7 +46,9 @@ export interface DetailCondition {
   /**
    * 求值键：表单字段名，或特殊键 is_existing / is_default / cap.<name>；
    * 表单模型取不到的键回退到**节点顶层扩展字段**（运行时状态如 engine
-   * `running`、external_agent `bound` 的唯一来源，后端 flatten 下发）。
+   * `running`、external_agent `bound` 的唯一来源，后端 flatten 下发），
+   * 再回退到**正文模型**（read 结果里 provider 注入、未声明成字段的投影键，
+   * 如插件管理的装配位 `plugin_enabled`）。
    *
    * 可缺席：`all` 组合条件自己不带键（后端 `DetailCondition.key` 是
    * `#[serde(default)]` 的 `String`，组合条件下缺省为空串且从不被读取）。

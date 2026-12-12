@@ -8,6 +8,7 @@
  * - info 绑定只读概览（static 取值来自节点顶层的扩展字段、options 值→标签）
  * - open-container 机制导航动作
  * - 表单取值 = 显式 `values` 入参（VDFS 的 read 内容），节点自身不携带正文
+ * - 动作条件回退到正文模型投影键（插件管理的装配动作显隐）
  */
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
@@ -305,6 +306,73 @@ describe('DetailForm 徽标条件：节点扩展字段回退', () => {
     })
     expect(w.text()).not.toContain('服务中')
     expect(w.text()).toContain('已停用')
+  })
+})
+
+describe('DetailForm 动作条件：正文模型投影键回退', () => {
+  /**
+   * 插件管理的装配动作（启用 / 停用 / 卸载）**恒在定义里**，显隐全靠 read 正文
+   * 注入的投影键（`plugin_enabled` / `plugin_required` / `plugin_can_disable`）。
+   * 这些键既没声明成字段、也不在节点上——条件求值必须回退到 `values`，
+   * 否则整组按钮静默消失（真实回归：插件管理页找不到任何启停入口）。
+   */
+  const pluginDef = () =>
+    def({
+      binding: 'option',
+      sections: [{ fields: [{ key: 'max_messages', label: '最大消息数', widget: 'number' }] }],
+      actions: [
+        { id: 'plugin.enable', label: '启用', style: 'primary', when: { key: 'plugin_enabled', equals: false } },
+        {
+          id: 'plugin.disable',
+          label: '停用',
+          style: 'secondary',
+          when: {
+            all: [
+              { key: 'plugin_enabled', equals: true },
+              { key: 'plugin_can_disable', equals: true },
+            ],
+          },
+        },
+        { id: 'vdfs.delete', label: '卸载', style: 'danger', when: { key: 'plugin_required', equals: false } },
+      ],
+    })
+
+  function mountWithValues(values: Record<string, unknown>) {
+    return mount(DetailForm, {
+      props: {
+        definition: pluginDef(),
+        node: node({ name: 'agent' }),
+        values,
+        capabilities: { mutable: true },
+      },
+    })
+  }
+
+  it('已启用可停用且非必需 ⇒ 停用 + 卸载出现，启用不出现', () => {
+    const w = mountWithValues({ plugin_enabled: true, plugin_required: false, plugin_can_disable: true })
+    expect(w.find('button[title="停用"]').exists()).toBe(true)
+    expect(w.find('button[title="卸载"]').exists()).toBe(true)
+    expect(w.find('button[title="启用"]').exists()).toBe(false)
+  })
+
+  it('已停用 ⇒ 启用出现，停用 / 卸载照旧按各自条件', () => {
+    const w = mountWithValues({ plugin_enabled: false, plugin_required: false, plugin_can_disable: true })
+    expect(w.find('button[title="启用"]').exists()).toBe(true)
+    expect(w.find('button[title="停用"]').exists()).toBe(false)
+    expect(w.find('button[title="卸载"]').exists()).toBe(true)
+  })
+
+  it('必需插件 ⇒ 卸载不出现（可以停用，但不可删除）', () => {
+    const w = mountWithValues({ plugin_enabled: true, plugin_required: true, plugin_can_disable: true })
+    expect(w.find('button[title="停用"]').exists()).toBe(true)
+    expect(w.find('button[title="卸载"]').exists()).toBe(false)
+  })
+
+  it('投影键缺席 ⇒ 带条件的动作不出现（不得把 undefined 当成立）', () => {
+    const w = mountWithValues({})
+    expect(w.find('button[title="启用"]').exists()).toBe(false)
+    expect(w.find('button[title="停用"]').exists()).toBe(false)
+    expect(w.find('button[title="卸载"]').exists()).toBe(false)
   })
 })
 

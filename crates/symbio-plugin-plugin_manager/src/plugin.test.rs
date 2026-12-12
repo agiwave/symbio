@@ -22,6 +22,10 @@ fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
 
 // ==================== 容器替身 ====================
 
+/// 启停转发回执：`(动作, 通用体桶, 动作桶)`——动作桶是读方 `payload::<T>()`
+/// 的**首选**来源，两桶必须都带插件名（缺一个就是「停用报缺插件名」的回归）。
+type ActRecord = (String, Option<Value>, Option<Value>);
+
 /// 容器的替身：一个实现「route + Action」契约的容器根。只答本插件会问的那几个
 /// 动作，并把收到的请求记下来。
 ///
@@ -30,10 +34,7 @@ fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
 /// 插件名上、根上的 `vdfs.write` 是安装、`vdfs.delete(<插件名>)` 是卸载。
 struct FakeRegistry {
     entries: Vec<PluginEntry>,
-    /// 收到的启停动作：`(action, payload)`
-    /// 启停转发回执：`(动作, 通用体桶, 动作桶)`——动作桶是读方 `payload::<T>()`
-    /// 的**首选**来源，两桶必须都带插件名（缺一个就是「停用报缺插件名」的回归）。
-    acts: Mutex<Vec<(String, Option<Value>, Option<Value>)>>,
+    acts: Mutex<Vec<ActRecord>>,
     /// 收到的卸载路径
     deletes: Mutex<Vec<String>>,
     /// 收到的安装写：`(path, 文本)`

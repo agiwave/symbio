@@ -504,7 +504,7 @@ const isUpload = computed(() => props.definition.binding === 'upload')
 const isInfo = computed(() => props.definition.binding === 'info')
 
 // ==================== 条件求值 ====================
-/** 求值键：表单字段 / is_existing / is_default / cap.<name> / 节点自述扩展字段 */
+/** 求值键：表单字段 / is_existing / is_default / cap.<name> / 节点自述扩展字段 / 正文模型 */
 function valueOf(key: string): unknown {
   if (key === 'is_existing') return isExisting.value
   if (key === 'is_default') return isDefault.value
@@ -517,10 +517,16 @@ function valueOf(key: string): unknown {
   // 节点自述扩展字段（线上 flatten 到顶层）是**运行时状态**的唯一来源：
   // engine 的 `running`、external_agent 的 `bound` 等徽标条件都靠它求值，
   // 少了这一级回退，运行时徽标永远不亮（字段模型里不会有这些键）。
-  return (props.node as Record<string, unknown> | null | undefined)?.[key]
+  const nv = (props.node as Record<string, unknown> | null | undefined)?.[key]
+  if (nv !== undefined) return nv
+  // 正文模型兜底：provider 在 read 结果里注入、但**没有声明成字段**的投影键
+  // （插件管理的装配位 `plugin_enabled` / `plugin_required` / `plugin_can_disable`）。
+  // 后端契约是「动作条件对重读回来的模型求值」（plugin_manager 模块文档），
+  // 少了这一级，装配动作的条件永远取不到键、整组按钮静默消失。
+  return props.values?.[key]
 }
 
-/** 条件求值：作用域 = 本表单的字段模型（+ 机制键 `is_existing` / `is_default` / `cap.*` + 节点扩展字段） */
+/** 条件求值：作用域 = 本表单的字段模型（+ 机制键 `is_existing` / `is_default` / `cap.*` + 节点扩展字段 + 正文模型） */
 function evalCond(c: DetailCondition | null | undefined): boolean {
   return evalDetailCondition(c, valueOf)
 }

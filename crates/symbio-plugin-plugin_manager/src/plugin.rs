@@ -45,6 +45,7 @@
 
 use crate::PLUGIN_ID_MANAGER;
 use serde_json::Value;
+use std::any::Any;
 use std::sync::Arc;
 use symbio_plugin_api::undisablable_plugins;
 use symbio_plugin_api::vdfs_notify_change;
@@ -715,7 +716,12 @@ impl PluginManagerPlugin {
         let sub = ctx.fork();
         sub.set(VDFS_PARENT_ADDR, String::new());
         sub.set_payload(action)?;
-        sub.set_raw(PLUGIN_PAYLOAD_KEY, Arc::new(Value::Object(fields)));
+        let body: Arc<dyn Any + Send + Sync> = Arc::new(Value::Object(fields));
+        // **动作桶也要覆盖**：入站动作的请求体按 `from_parts` 落在动作标识桶里
+        // （空对象也是一个值），而读方 `payload::<T>()` 优先读动作桶——只写通用体桶
+        // 的话容器读到的仍是入站那份空载荷（实测回归：点「停用」报「载荷里给出插件名」）。
+        sub.set_raw(action, Arc::clone(&body));
+        sub.set_raw(PLUGIN_PAYLOAD_KEY, body);
         let resp = parent.clone().route(String::new(), sub).await?;
         self.announce(name);
         Ok(resp)
