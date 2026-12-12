@@ -96,12 +96,15 @@ impl GroupAgent {
             id: summary.id.clone(),
             principal_adr,
             name: summary.title.clone(),
+            // 只认 metadata.description：这个字段流进成员/候选清单并写进房间
+            // 成员条目，界面把它渲染成成员副标题。`summary.summary` 是「聊到哪
+            // 了」的预览（最新回复首行，归智能体列表用），混进来会让候选列表
+            // 显示成员说过的话，还把别的会话的片段泄漏进群聊。
             description: meta
                 .get("description")
                 .and_then(Value::as_str)
                 .filter(|value| !value.trim().is_empty())
                 .map(str::to_string)
-                .or_else(|| summary.summary.clone())
                 .unwrap_or_default(),
             instructions: meta
                 .get("instructions")
