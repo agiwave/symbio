@@ -97,6 +97,7 @@ fn heartbeat_definition() -> DetailDefinition {
         sections: vec![DetailSection {
             title: None,
             collapsed: false,
+            visible_when: None,
             fields: vec![
                 DetailField {
                     key: "enabled".to_string(),

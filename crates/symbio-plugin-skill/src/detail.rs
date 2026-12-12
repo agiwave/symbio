@@ -37,6 +37,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     DetailField {
                         required: true,
@@ -65,6 +66,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("触发与调用".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![
                     DetailField {
                         rows: Some(3),
@@ -117,6 +119,7 @@ pub fn skill_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields: vec![DetailField {
                     required: true,
                     rows: Some(14),

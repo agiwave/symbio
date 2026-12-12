@@ -85,6 +85,7 @@ fn config_definition() -> DetailDefinition {
     def.sections.push(DetailSection {
         title: Some("高级：限额与路径".into()),
         collapsed: true,
+        visible_when: None,
         fields: vec![
             DetailField::number(
                 "shell_timeout",

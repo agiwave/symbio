@@ -309,6 +309,7 @@ fn overview_definition(entry: &PluginEntry) -> DetailDefinition {
         sections: vec![DetailSection {
             title: None,
             collapsed: false,
+            visible_when: None,
             fields: vec![
                 static_field(PLUGIN_KEY_NAME, "插件名"),
                 static_field(PLUGIN_KEY_PROVIDER, "插件工厂"),

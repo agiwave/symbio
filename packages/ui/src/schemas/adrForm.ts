@@ -151,6 +151,8 @@ export interface DetailField {
 export interface DetailSection {
   title?: string
   collapsed?: boolean
+  /** 条件显隐：不满足时整个分区（标题 + 字段）不渲染、不参与必填与保存 */
+  visible_when?: DetailCondition
   fields: DetailField[]
 }
 

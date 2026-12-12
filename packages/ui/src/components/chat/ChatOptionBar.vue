@@ -254,7 +254,15 @@ const menuRef: Ref<HTMLElement | null> = ref(null)
 /** 正在保存的字段 key：忙态只标这一格（见模板注释） */
 const busyKey = ref<string | null>(null)
 
-const visibleFields = computed(() => fields.value.filter((f) => isVisible(f)))
+/** 隐藏分区（分区级 `visible_when` 不成立）里的字段整组不进选项栏，与 DetailForm 同构 */
+const visibleFields = computed(() => {
+  const shown = new Set<DetailField>()
+  for (const sec of props.definition?.sections ?? []) {
+    if (sec.visible_when && !evalDetailCondition(sec.visible_when, scopeOf)) continue
+    for (const f of sec.fields ?? []) shown.add(f)
+  }
+  return fields.value.filter((f) => shown.has(f) && isVisible(f))
+})
 const openField = computed(() => fields.value.find((f) => f.key === openKey.value) ?? null)
 const menuOptions = computed<DetailOption[]>(() => openField.value?.options ?? [])
 

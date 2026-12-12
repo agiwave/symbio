@@ -31,6 +31,7 @@ fn definition() -> DetailDefinition {
         sections: vec![DetailSection {
             title: None,
             collapsed: false,
+            visible_when: None,
             fields: vec![port],
         }],
         ..Default::default()

@@ -172,9 +172,29 @@ fn probe_rejects_unknown_family_and_empty_executable() {
     let mut cfg = mk_cfg("nope");
     cfg.executable = "x".into();
     assert!(probe_executable(&cfg).is_err());
+    // generic 没有可猜的命令名：留空必须如实报错，而不是探一个碰运气的名字
     let mut cfg = mk_cfg(CLI_FAMILY_GENERIC);
     cfg.executable = "  ".into();
-    assert!(probe_executable(&cfg).is_err());
+    let err = probe_executable(&cfg).unwrap_err();
+    assert!(
+        err.contains("完整路径"),
+        "generic 留空应提示显式填写：{err}"
+    );
+}
+
+/// 家族默认候选表（executable 留空时的探测顺序）。只测纯映射——
+/// 真实探测结果依赖 PATH 上装没装 CLI，不在单测里断言。
+#[test]
+fn default_executable_candidates_cover_known_families() {
+    assert_eq!(
+        default_executable_candidates(CLI_FAMILY_QODER),
+        ["qoder", "qoderclicn"]
+    );
+    assert_eq!(
+        default_executable_candidates(CLI_FAMILY_CODEBUDDY),
+        ["codebuddy"]
+    );
+    assert!(default_executable_candidates(CLI_FAMILY_GENERIC).is_empty());
 }
 
 #[test]

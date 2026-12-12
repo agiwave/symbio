@@ -201,6 +201,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     DetailField {
                         default: Some(serde_json::json!(
@@ -237,6 +238,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("安全策略".into()),
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     DetailField {
                         // 已有 default（interactive），无需再标必填——否则表单显示
@@ -291,6 +293,7 @@ pub(crate) fn sandbox_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("能力约束规则（可选）".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![rule_table_field()],
             },
         ],

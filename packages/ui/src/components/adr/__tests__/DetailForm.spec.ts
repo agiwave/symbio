@@ -4,6 +4,7 @@
  * 覆盖机制升级新增的渲染语义：
  * - list / map 结构化控件的编辑态↔保存态序列化约定
  * - visible_when 字段条件显隐（隐藏字段不参与保存）
+ * - 分区级 visible_when 条件显隐（隐藏分区的必填预检与保存载荷同样跳过）
  * - info 绑定只读概览（static 取值来自节点顶层的扩展字段、options 值→标签）
  * - open-container 机制导航动作
  * - 表单取值 = 显式 `values` 入参（VDFS 的 read 内容），节点自身不携带正文
@@ -189,6 +190,78 @@ describe('DetailForm visible_when：字段条件显隐', () => {
     expect(payload.type).toBe('http')
     expect(payload.url).toBe('https://example.com')
     expect(payload.command).toBeUndefined()
+  })
+})
+
+describe('DetailForm 分区级 visible_when：条件分区显隐', () => {
+  const kindDef = () =>
+    def({
+      sections: [
+        {
+          fields: [
+            {
+              key: 'kind',
+              label: '来源',
+              widget: 'select',
+              options: [
+                { value: 'http', label: '远程' },
+                { value: 'stdio', label: 'CLI' },
+              ],
+            },
+            { key: 'model', label: '模型', widget: 'text', required: true, visible_when: { key: 'kind', not_equals: 'stdio' } },
+          ],
+        },
+        {
+          title: 'CLI 服务',
+          visible_when: { key: 'kind', equals: 'stdio' },
+          fields: [{ key: 'executable', label: '可执行文件', widget: 'text' }],
+        },
+        {
+          title: '本地模型',
+          visible_when: { key: 'kind', equals: 'local' },
+          fields: [{ key: 'model_path', label: '模型路径', widget: 'text' }],
+        },
+      ],
+      actions: [{ id: 'save', label: '保存', style: 'primary' }],
+    })
+
+  it('隐藏分区的标题与字段整组不渲染；切换后按需出现', async () => {
+    const w = mount(DetailForm, {
+      props: { definition: kindDef(), node: null, capabilities: { mutable: true } },
+    })
+    expect(w.text()).not.toContain('CLI 服务')
+    expect(w.text()).not.toContain('本地模型')
+
+    await w.find('select').setValue('stdio')
+    expect(w.text()).toContain('CLI 服务')
+    expect(w.text()).toContain('可执行文件')
+    expect(w.text()).not.toContain('本地模型')
+  })
+
+  it('隐藏分区里的必填字段不拦保存，也不进载荷（隐藏 ≠ 不保存已填值指编辑态回填）', async () => {
+    const w = mount(DetailForm, {
+      props: { definition: kindDef(), node: null, capabilities: { mutable: true } },
+    })
+    // stdio 形态：模型必填被字段条件豁免，CLI 分区整组出现
+    await w.find('select').setValue('stdio')
+    await w.find('input[type="text"]').setValue('qoder')
+    await w.find('button[title="保存"]').trigger('click')
+
+    const payload = savedFields(w)
+    expect(payload.kind).toBe('stdio')
+    expect(payload.executable).toBe('qoder')
+    expect(payload.model).toBeUndefined()
+    expect(payload.model_path).toBeUndefined()
+  })
+
+  it('可见分区的必填字段照常预检（隐藏分区豁免不扩散到可见分区）', async () => {
+    const w = mount(DetailForm, {
+      props: { definition: kindDef(), node: null, capabilities: { mutable: true } },
+    })
+    await w.find('button[title="保存"]').trigger('click')
+    // http 形态（缺省）：model 必填且可见 ⇒ 拦下并高亮，不发出 save
+    expect(savedFields(w)).toEqual({})
+    expect(w.text()).toContain('请填写必填项')
   })
 })
 

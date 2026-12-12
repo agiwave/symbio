@@ -222,7 +222,10 @@ fn build_argv(
 
 /// 可执行文件解析：Windows 上 CreateProcess 只自动补 `.exe`，npm 风格的
 /// `.cmd` 垫片（codebuddy 等）会报 program not found。无扩展名的名字按
-/// PATH 逐目录找 `.cmd` / `.bat` 垫片；找不到就原样交给探针报如实错误。
+/// PATH 逐目录找 `.cmd` / `.bat` / `.exe`；找不到就原样交给探针报如实错误。
+///
+/// **必须扫到绝对路径**：裸名字（自动探测的候选就是裸名字）相对进程 cwd 判
+/// `is_file()` 永远为假——探针的存在性检查只有拿到 PATH 解析出的绝对路径才成立。
 #[cfg(windows)]
 fn resolve_executable(exec: &Path) -> PathBuf {
     if exec.extension().is_some() {
@@ -233,7 +236,7 @@ fn resolve_executable(exec: &Path) -> PathBuf {
     };
     if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
-            for ext in ["cmd", "bat"] {
+            for ext in ["cmd", "bat", "exe"] {
                 let cand = dir.join(format!("{name}.{ext}"));
                 if cand.is_file() {
                     return cand;
@@ -244,13 +247,45 @@ fn resolve_executable(exec: &Path) -> PathBuf {
     exec.to_path_buf()
 }
 
-/// 非 Windows 无需垫片解析：PATH 上的可执行文件由 exec 直接解析。
+/// 非 Windows：裸命令名按 PATH 解析成绝对路径（exec 在 spawn 时同样按 PATH
+/// 解析，探针的存在性检查必须用同一口径，否则自动探测永远探不到）。
 #[cfg(not(windows))]
 fn resolve_executable(exec: &Path) -> PathBuf {
+    if exec.extension().is_some()
+        || exec
+            .parent()
+            .map(|p| !p.as_os_str().is_empty())
+            .unwrap_or(false)
+    {
+        return exec.to_path_buf();
+    }
+    let Some(name) = exec.file_name().and_then(|n| n.to_str()) else {
+        return exec.to_path_buf();
+    };
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let cand = dir.join(name);
+            if cand.is_file() {
+                return cand;
+            }
+        }
+    }
     exec.to_path_buf()
 }
 
-/// 可执行文件探针：家族合法 + 配置非空 + `~` 展开 + 垫片解析 + 存在性。
+/// executable 留空时的家族默认候选（按序探测）。
+///
+/// `generic` 的语义就是「可执行文件 + 附加参数原样执行」——没有可猜的命令名，
+/// 必须显式配置；两家已知 CLI 的 npm 垫片名是稳定事实，探测失败时如实报错。
+fn default_executable_candidates(family: &str) -> &'static [&'static str] {
+    match family {
+        CLI_FAMILY_QODER => &["qoder", "qoderclicn"],
+        CLI_FAMILY_CODEBUDDY => &["codebuddy"],
+        _ => &[],
+    }
+}
+
+/// 可执行文件探针：家族合法 + （配置非空或家族有默认候选）+ `~` 展开 + 垫片解析 + 存在性。
 ///
 /// 保存（`validate_config`）与装配（traverse）共用这一句；真实失败（登录态、
 /// 进程崩溃）在第一轮调用时响亮呈现，探针只回答「拉得起来吗」。
@@ -265,28 +300,47 @@ pub(crate) fn probe_executable(cfg: &ModelProviderConfig) -> Result<PathBuf, Str
         ));
     }
     let raw = cfg.executable.trim();
-    if raw.is_empty() {
-        return Err("未配置 CLI 可执行文件（executable）".to_string());
-    }
-    let exec = symbio_plugin_api::plugin_expand_tilde_path(Path::new(raw));
-    let resolved = resolve_executable(&exec);
-    if resolved.is_file() {
-        return Ok(resolved);
-    }
-    #[cfg(windows)]
-    {
-        // CreateProcess 会自动补 `.exe`，`is_file()` 不知道这一点——无扩展名再试一次。
-        let mut os = resolved.as_os_str().to_os_string();
-        os.push(".exe");
-        let exe = PathBuf::from(os);
-        if exe.is_file() {
-            return Ok(exe);
+    let candidates: Vec<String> = if raw.is_empty() {
+        let defaults = default_executable_candidates(family);
+        if defaults.is_empty() {
+            return Err(format!(
+                "未配置 CLI 可执行文件（executable）：{family} 家族没有默认候选，须显式填写完整路径"
+            ));
         }
+        defaults.iter().map(|s| s.to_string()).collect()
+    } else {
+        vec![raw.to_string()]
+    };
+    let mut last = PathBuf::new();
+    for cand in &candidates {
+        let exec = symbio_plugin_api::plugin_expand_tilde_path(Path::new(cand));
+        let resolved = resolve_executable(&exec);
+        if resolved.is_file() {
+            return Ok(resolved);
+        }
+        #[cfg(windows)]
+        {
+            // CreateProcess 会自动补 `.exe`，`is_file()` 不知道这一点——无扩展名再试一次。
+            let mut os = resolved.as_os_str().to_os_string();
+            os.push(".exe");
+            let exe = PathBuf::from(os);
+            if exe.is_file() {
+                return Ok(exe);
+            }
+        }
+        last = resolved;
     }
-    Err(format!(
-        "CLI 可执行文件不存在：{}（executable 须指向已安装的文件）",
-        resolved.display()
-    ))
+    Err(if raw.is_empty() {
+        format!(
+            "未在 PATH 探测到 CLI 可执行文件：{} 都不存在；可在表单填写完整路径",
+            candidates.join(" / ")
+        )
+    } else {
+        format!(
+            "CLI 可执行文件不存在：{}（executable 须指向已安装的文件）",
+            last.display()
+        )
+    })
 }
 
 // ── 合成帧：子进程 stdout → OpenAI Chat 形状的 SSE data 行 ──────────────
@@ -414,16 +468,6 @@ impl ModelProvider for StdioProvider {
             Some(id) if !id.is_empty() => SessionPlan::Resume(id.to_string()),
             _ => SessionPlan::New(uuid::Uuid::new_v4().to_string()),
         };
-        plugin_info!(
-            "model",
-            "[LLM] CLI 请求发起 (provider={}, family={}, exec={}, root={}, resume={}, session={})",
-            self.cfg.id,
-            self.cfg.cli_family,
-            self.cfg.executable,
-            root_id,
-            plan.is_resume(),
-            plan.session_id()
-        );
         let executable = match probe_executable(&self.cfg) {
             Ok(path) => path,
             Err(message) => {
@@ -431,6 +475,17 @@ impl ModelProvider for StdioProvider {
                 return Err(PluginError::InternalError(message));
             }
         };
+        // exec 打**解析后**的路径：留空自动探测时配置里是空的，日志要能看出探到了谁。
+        plugin_info!(
+            "model",
+            "[LLM] CLI 请求发起 (provider={}, family={}, exec={}, root={}, resume={}, session={})",
+            self.cfg.id,
+            self.cfg.cli_family,
+            executable.display(),
+            root_id,
+            plan.is_resume(),
+            plan.session_id()
+        );
         // Windows 批处理垫片（.cmd/.bat）的参数要过 cmd.exe：多行 prompt 会直接报
         // "batch file arguments are invalid"（npm 装的 codebuddy 实测）。这类垫片
         // 一律走 stdin——两家 CLI 都支持无位置参数时从 stdin 读 prompt。

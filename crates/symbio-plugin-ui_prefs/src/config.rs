@@ -116,6 +116,7 @@ pub fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("外观".to_string()),
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     select_field("theme", "主题", &THEME_OPTIONS),
                     select_field("font_size", "字体大小", &FONT_SIZE_OPTIONS),
@@ -124,6 +125,7 @@ pub fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("提示音".to_string()),
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     toggle_field("sound_enabled", "会话结束提示音"),
                     toggle_field("sound_completed", "正常结束"),

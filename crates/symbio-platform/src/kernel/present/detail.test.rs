@@ -20,6 +20,7 @@ fn def_of(fields: Vec<DetailField>) -> DetailDefinition {
         sections: vec![DetailSection {
             title: None,
             collapsed: false,
+            visible_when: None,
             fields,
         }],
         ..Default::default()
@@ -245,4 +246,49 @@ fn disabled_field_is_still_validated() {
         def.validate(&json!({ "locked": true })).unwrap_err().fields[0].field,
         "port"
     );
+}
+
+/// 分区级显隐与字段级同构：隐藏分区里的必填字段整组豁免，条件成立后回归校验。
+/// 「整组参数只对某形态有意义」在分区上声明一次，validate 不得再拦。
+#[test]
+fn hidden_section_fields_are_exempt() {
+    let mut must = field("port", "number");
+    must.required = true;
+    let def = DetailDefinition {
+        sections: vec![DetailSection {
+            title: None,
+            collapsed: false,
+            visible_when: Some(DetailCondition {
+                key: "enabled".into(),
+                equals: Some(json!(true)),
+                ..Default::default()
+            }),
+            fields: vec![must],
+        }],
+        ..Default::default()
+    };
+
+    assert!(def.validate(&json!({ "enabled": false })).is_ok());
+    assert_eq!(
+        def.validate(&json!({ "enabled": true }))
+            .unwrap_err()
+            .fields[0]
+            .field,
+        "port"
+    );
+}
+
+/// 分区缺省不带条件时不序列化为 `null`（与 [`DetailField`] 同一条 wire 纪律：
+/// 约束位缺席不得冒充「条件成立/不成立」）。
+#[test]
+fn section_visible_when_omitted_when_absent() {
+    let plain = def_of(vec![field("host", "text")]);
+    let v = serde_json::to_value(&plain.sections[0]).unwrap();
+    assert!(
+        v.get("visible_when").is_none(),
+        "无条件分区不得带 visible_when: {v}"
+    );
+
+    let back: DetailSection = serde_json::from_value(v).unwrap();
+    assert_eq!(back, plain.sections[0]);
 }

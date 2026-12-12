@@ -217,6 +217,9 @@ pub struct ModelProviderConfig {
     #[serde(default)]
     pub api_base: String,
     pub api_key: Option<String>,
+    /// 目标模型名。`stdio` 条目留空（CLI 家族自己决定模型）：表单隐藏该字段后
+    /// 保存不提交此键，缺键 = 空串；http 型的必填由表单与 `validate_manifest` 把关。
+    #[serde(default)]
     pub model: String,
     #[serde(default = "default_temperature")]
     pub temperature: f64,

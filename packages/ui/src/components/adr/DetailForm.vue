@@ -57,7 +57,7 @@
       <p v-if="requiredError" class="form-required-error" role="alert">{{ requiredError }}</p>
       <template v-for="(sec, si) in definition.sections" :key="si">
         <button
-          v-if="sec.title"
+          v-if="sec.title && sectionVisible(sec)"
           type="button"
           class="advanced-toggle"
           :aria-expanded="!collapsed[si]"
@@ -66,7 +66,7 @@
           <span class="chevron" :class="{ open: !collapsed[si] }">▸</span>
           {{ sec.title }}
         </button>
-        <div v-show="!collapsed[si]" class="setting-group" :class="{ 'advanced-group': sec.title }">
+        <div v-if="sectionVisible(sec)" v-show="!collapsed[si]" class="setting-group" :class="{ 'advanced-group': sec.title }">
           <template v-for="f in sec.fields" :key="f.key">
             <div v-if="fieldVisible(f)" class="setting-item" :class="{ column: widgetIsFullWidth(f), 'field-invalid': fieldHasError(f) }">
             <div class="setting-info">
@@ -436,6 +436,7 @@ import type {
   DetailCondition,
   DetailDefinition,
   DetailField,
+  DetailSection,
   AdrFieldError,
   AdrNode,
 } from '@/schemas/adr'
@@ -527,6 +528,11 @@ function evalCond(c: DetailCondition | null | undefined): boolean {
 /** 字段条件显隐（visible_when 不满足时整行不渲染） */
 function fieldVisible(f: DetailField): boolean {
   return evalCond(f.visible_when)
+}
+
+/** 分区条件显隐（不满足时标题与字段整组不渲染；求值同字段级） */
+function sectionVisible(sec: DetailSection): boolean {
+  return evalCond(sec.visible_when)
 }
 
 /**
@@ -746,6 +752,7 @@ const requiredFieldKeys = ref(new Set<string>())
 const requiredError = computed(() => {
   const labels: string[] = []
   for (const sec of props.definition.sections) {
+    if (!sectionVisible(sec)) continue
     for (const f of sec.fields) {
       if (requiredFieldKeys.value.has(f.key)) labels.push(f.label)
     }
@@ -760,6 +767,7 @@ function requiredValueMissing(v: unknown): boolean {
 
 function clearResolvedRequiredErrors(): void {
   for (const sec of props.definition.sections) {
+    if (!sectionVisible(sec)) continue
     for (const f of sec.fields) {
       if (
         requiredFieldKeys.value.has(f.key) &&
@@ -816,6 +824,7 @@ function fieldErrorText(f: DetailField): string {
 function missingRequiredFields(): DetailField[] {
   const missing: DetailField[] = []
   for (const sec of props.definition.sections) {
+    if (!sectionVisible(sec)) continue
     for (const f of sec.fields) {
       if (!f.required || !fieldVisible(f) || fieldDisabled(f)) continue
       if (specOf(f).tag === 'static') continue
@@ -926,6 +935,7 @@ function runAction(a: DetailAction) {
       requiredFieldKeys.value.clear()
       // json 字段语法预检：解析失败时聚焦到该字段，避免把非法文本提交给后端
       for (const sec of props.definition.sections) {
+        if (!sectionVisible(sec)) continue
         for (const f of sec.fields) {
           const err = jsonFieldError(f)
           if (!err || !fieldVisible(f)) continue
@@ -975,6 +985,7 @@ function saveCtx(): SaveContext {
     definition: props.definition,
     form,
     isVisible: fieldVisible,
+    isSectionVisible: sectionVisible,
     isUpload: isUpload.value,
     node: props.node,
     existingIds: props.existingIds,

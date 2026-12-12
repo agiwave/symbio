@@ -7,6 +7,8 @@
 //! - API Key 密码显隐、启用开关、高级设置折叠分区
 //! - 条件徽标（默认 / 已停用）与动作（校验连接 / 跳过校验保存 /
 //!   保存 / 设为默认 / 删除）
+//! - 分区级条件显隐：CLI 服务 / 本地模型两分区各随形态出现；模型名与采样、
+//!   协议、计价等远程参数对 CLI 形态隐藏（CLI 家族自己决定模型与采样）
 //! - id·name 派生回落链（前端 slug 去重，后端 `validate_manifest` 兜底）
 
 use crate::model_providers::{MODEL_KIND_HTTP, MODEL_KIND_STDIO};
@@ -362,6 +364,7 @@ fn pricing_definition() -> DetailDefinition {
         sections: vec![DetailSection {
             title: None,
             collapsed: false,
+            visible_when: None,
             fields: vec![
                 DetailField {
                     min: Some(0.0),
@@ -432,7 +435,17 @@ fn stdio_only() -> DetailCondition {
     }
 }
 
-/// 「仅本地模型可见」的动作条件（含旧值 `local_model`）。
+/// 「除 CLI 服务外可见」：模型名与采样 / 协议参数只对远程和本地形态有意义——
+/// CLI 家族自己决定模型与采样，透传这些参数没有语义。旧值天然通过（宽读兼容）。
+fn not_stdio() -> DetailCondition {
+    DetailCondition {
+        key: "kind".into(),
+        not_equals: Some(serde_json::json!(MODEL_KIND_STDIO)),
+        ..Default::default()
+    }
+}
+
+/// 「仅本地模型可见」（含旧值 `local_model`）。
 fn local_only() -> DetailCondition {
     DetailCondition {
         all: vec![
@@ -485,6 +498,7 @@ pub fn model_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     DetailField {
                         options: vec![
@@ -506,7 +520,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         ..field(
                             "name",
                             "名称",
-                            "未填写时自动使用模型名称（ID 自动生成，无需填写）",
+                            "未填写时自动使用模型名称（CLI 服务条目按 ID 生成），无需填写",
                             "text",
                         )
                     },
@@ -523,6 +537,9 @@ pub fn model_detail_definition() -> DetailDefinition {
                     DetailField {
                         required: true,
                         suggestions_from_preset: true,
+                        // CLI 服务由 CLI 家族自己决定模型：隐藏后保存也不提交该键
+                        // （`ModelProviderConfig.model` 有 serde default，缺键 = 空串）
+                        visible_when: Some(not_stdio()),
                         placeholder: Some("gpt-4o / claude-3-5-sonnet-latest / ...".into()),
                         ..field("model", "模型", "选择或输入目标模型名", "datalist")
                     },
@@ -561,6 +578,8 @@ pub fn model_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("CLI 服务".into()),
                 collapsed: false,
+                // 分区级显隐：四个字段同进同退，条件在分区上声明一次即可
+                visible_when: Some(stdio_only()),
                 fields: vec![
                     DetailField {
                         options: vec![
@@ -569,7 +588,6 @@ pub fn model_detail_definition() -> DetailDefinition {
                             opt(CLI_FAMILY_GENERIC, "通用（不附加旗标）"),
                         ],
                         default: Some(serde_json::json!(CLI_FAMILY_QODER)),
-                        visible_when: Some(stdio_only()),
                         ..field(
                             "cli_family",
                             "CLI 家族",
@@ -578,18 +596,17 @@ pub fn model_detail_definition() -> DetailDefinition {
                         )
                     },
                     DetailField {
-                        placeholder: Some("qoder / qoderclicn / C:\\…\\qoder.cmd".into()),
-                        visible_when: Some(stdio_only()),
+                        placeholder: Some("留空 = 按家族自动探测".into()),
                         ..field(
                             "executable",
                             "CLI 可执行文件",
-                            "支持 `~` 展开；Windows 上无扩展名自动查找 `.cmd` / `.bat` / `.exe` 垫片",
+                            "留空时按家族在 PATH 自动探测（qoder 依次试 qoder / qoderclicn）；\
+                             也支持 `~` 展开与完整路径，Windows 无扩展名自动找 `.cmd` / `.bat` / `.exe` 垫片",
                             "text",
                         )
                     },
                     DetailField {
                         placeholder: Some("--verbose".into()),
-                        visible_when: Some(stdio_only()),
                         ..field(
                             "extra_args",
                             "附加参数",
@@ -600,7 +617,6 @@ pub fn model_detail_definition() -> DetailDefinition {
                     DetailField {
                         placeholder: Some("auto".into()),
                         default: Some(serde_json::json!("auto")),
-                        visible_when: Some(stdio_only()),
                         ..field(
                             "permission_mode",
                             "权限模式",
@@ -613,6 +629,7 @@ pub fn model_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("本地模型（预留）".into()),
                 collapsed: false,
+                visible_when: Some(local_only()),
                 fields: vec![
                     DetailField {
                         placeholder: Some("https://…/model.gguf".into()),
@@ -637,9 +654,14 @@ pub fn model_detail_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("高级设置".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![
+                    // 采样 / 协议 / 计价 / 限流只对远程与本地形态有意义（CLI 家族
+                    // 自己决定模型与采样）；`max_context_tokens` 例外——stdio 的
+                    // 上下文预算直接读它，所有形态都显示。
                     DetailField {
                         options_from_preset: true,
+                        visible_when: Some(not_stdio()),
                         ..field(
                             "api_protocol",
                             "API 协议",
@@ -652,6 +674,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         max: Some(2.0),
                         step: Some(0.1),
                         default: Some(serde_json::json!(0.7)),
+                        visible_when: Some(not_stdio()),
                         ..field(
                             "temperature",
                             "Temperature",
@@ -663,6 +686,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                         min: Some(100.0),
                         max: Some(128000.0),
                         placeholder: Some("不限制".into()),
+                        visible_when: Some(not_stdio()),
                         ..field(
                             "max_tokens",
                             "Max Tokens",
@@ -688,6 +712,9 @@ pub fn model_detail_definition() -> DetailDefinition {
                         step: Some(100.0),
                         placeholder: Some("0".into()),
                         default: Some(serde_json::json!(0)),
+                        // RateGate 只在 http 的 BoundProvider 上执行；stdio 条目
+                        // 由 CLI 进程自身节奏决定，限流参数没有执行方。
+                        visible_when: Some(not_stdio()),
                         ..field(
                             "rate_limit_ms",
                             "请求频率限制（毫秒）",
@@ -697,6 +724,8 @@ pub fn model_detail_definition() -> DetailDefinition {
                     },
                     DetailField {
                         form: Some(Box::new(pricing_definition())),
+                        // stdio 的用量来自 CLI 自报，计价折算在 CLI 形态无意义
+                        visible_when: Some(not_stdio()),
                         ..field(
                             "pricing",
                             "计价（可选）",

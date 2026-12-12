@@ -232,6 +232,12 @@ pub struct DetailSection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub collapsed: bool,
+    /// 显隐条件：**成立才显示本分区**（缺省 = 显示），求值与字段级
+    /// [`DetailField::visible_when`] 完全同源。不成立时标题与字段都不渲染，
+    /// [`DetailDefinition::validate`] 也整分区跳过——「整组参数只对某形态
+    /// 有意义」由分区级一句话表达，不必逐字段重复声明同一条件。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_when: Option<DetailCondition>,
     pub fields: Vec<DetailField>,
 }
 
@@ -456,6 +462,7 @@ impl DetailDefinition {
             sections: vec![DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields,
             }],
             actions: vec![DetailAction {
@@ -637,8 +644,9 @@ impl DetailField {
 impl DetailDefinition {
     /// 按定义逐字段校验提交值；有错则返回**字段级**错误（供前端逐字段高亮）。
     ///
-    /// 与前端渲染保持一致的两条豁免：`static` 只读字段不参与校验；
-    /// `visible_when` 不成立的隐藏字段不参与校验（没显示的字段不该拦提交）。
+    /// 与前端渲染保持一致的豁免：`static` 只读字段不参与校验；
+    /// `visible_when` 不成立的隐藏字段（或隐藏分区内的全部字段）不参与校验
+    /// ——没显示的字段不该拦提交。
     pub fn validate(&self, value: &serde_json::Value) -> Result<(), VdfsValidationError> {
         let Some(obj) = value.as_object() else {
             return Err(VdfsValidationError::new("提交内容必须是 JSON 对象"));
@@ -646,6 +654,12 @@ impl DetailDefinition {
         let mut err = VdfsValidationError::new("校验未通过");
 
         for section in &self.sections {
+            // 隐藏分区整组跳过校验（与前端「不渲染」保持一致；同字段级豁免）
+            if let Some(cond) = &section.visible_when {
+                if !cond.holds(value) {
+                    continue;
+                }
+            }
             for f in &section.fields {
                 // 只读展示字段不参与校验
                 if f.widget == "static" {

@@ -52,3 +52,72 @@ fn definition_covers_model_form_surface() {
     assert!(!ids.contains(&"model.unload"));
     assert!(!ids.iter().any(|id| id.starts_with("engine.")));
 }
+
+/// 分区级显隐：CLI 服务 / 本地模型两分区各随形态出现；字段级条件不再重复声明。
+#[test]
+fn sections_carry_form_visibility_conditions() {
+    let def = model_detail_definition();
+    let cli = &def.sections[1];
+    assert_eq!(cli.visible_when, Some(stdio_only()));
+    // 分区级条件成立后，字段不再逐个重复同一条件
+    assert!(cli.fields.iter().all(|f| f.visible_when.is_none()));
+
+    let local = &def.sections[2];
+    assert_eq!(local.visible_when, Some(local_only()));
+    assert!(local.fields.iter().all(|f| f.visible_when.is_none()));
+
+    // 远程专属分区（基本 / 高级）本身无条件——形态差异落在字段级
+    assert!(def.sections[0].visible_when.is_none());
+    assert!(def.sections[3].visible_when.is_none());
+}
+
+/// CLI 形态隐藏「对 CLI 无意义」的字段：模型名、采样 / 协议 / 计价 / 限流；
+/// `max_context_tokens` 例外（stdio 的上下文预算直接读它）。
+#[test]
+fn stdio_irrelevant_fields_are_hidden() {
+    let def = model_detail_definition();
+    let by_key = |k: &str| {
+        def.sections
+            .iter()
+            .flat_map(|s| s.fields.iter())
+            .find(|f| f.key == k)
+            .unwrap_or_else(|| panic!("field {k} should exist"))
+            .clone()
+    };
+    let hidden = |f: &DetailField| f.visible_when.as_ref() == Some(&not_stdio());
+    for key in [
+        "model",
+        "api_protocol",
+        "temperature",
+        "max_tokens",
+        "rate_limit_ms",
+        "pricing",
+    ] {
+        assert!(hidden(&by_key(key)), "{key} should be hidden for stdio");
+    }
+    assert!(by_key("max_context_tokens").visible_when.is_none());
+    // 必填的 model 在 CLI 形态不渲染 ⇒ 后端 validate 的分区 / 字段豁免必须同构，
+    // 否则 stdio 新建会被「必填项缺失」拦死（见 platform detail validate）。
+    assert!(by_key("model").required);
+}
+
+/// 隐藏 ≠ 丢弃：`DetailDefinition::validate` 对不可见分区 / 字段整组豁免。
+#[test]
+fn validate_skips_fields_in_hidden_sections_and_conditions() {
+    let def = model_detail_definition();
+    // CLI 形态：不提交 model（隐藏字段），保存不应被必填拦截
+    let stdio_value = serde_json::json!({
+        "kind": "stdio", "name": "qcli", "cli_family": "qoder",
+        "executable": "qoder", "enabled": true,
+    });
+    assert!(def.validate(&stdio_value).is_ok());
+    // 远程形态：model 是必填，缺失要拦
+    let http_value = serde_json::json!({
+        "kind": "http", "name": "h", "provider": "openai", "enabled": true,
+    });
+    let err = def.validate(&http_value).unwrap_err();
+    assert!(err
+        .fields
+        .iter()
+        .any(|f| f.field == "model" && f.message == "必填项缺失"));
+}

@@ -10,7 +10,7 @@
  * 「哪些字段参与保存 / id 怎么去重 / name 怎么补」。
  */
 
-import type { DetailDefinition, DetailField, AdrNode } from '@/schemas/adr'
+import type { DetailDefinition, DetailField, DetailSection, AdrNode } from '@/schemas/adr'
 import { widgetFromEdit, widgetIsReadonly, widgetOmitsWhenEmpty } from '@/registry/formWidgets'
 
 /** 保存载荷派生所需的全部输入（组件一侧的当前值快照）。 */
@@ -19,6 +19,8 @@ export interface SaveContext {
   form: Record<string, unknown>
   /** `visible_when` 求值（住在组件里）；隐藏字段不参与保存 */
   isVisible: (f: DetailField) => boolean
+  /** 分区 `visible_when` 求值（同 `isVisible`，作用域一致）；隐藏分区整组不参与保存 */
+  isSectionVisible: (sec: DetailSection) => boolean
   isUpload: boolean
   node: AdrNode | null
   existingIds: string[]
@@ -53,12 +55,14 @@ export function generateId(base: string, existingIds: string[]): string {
 /**
  * 字段序列化（机制唯一实现）：list → string[]、map → 对象；static 只读。
  *
- * `visible_when` 不满足的字段不参与保存（如 mcp 的 stdio/http 互斥字段），
+ * `visible_when` 不满足的字段（或隐藏分区里的全部字段）不参与保存
+ * （如 mcp 的 stdio/http 互斥字段、model 的 CLI 型隐藏高级参数），
  * 也不参与本地必填与 JSON 语法预检。
  */
 function buildValues(ctx: SaveContext): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const sec of ctx.definition.sections) {
+    if (!ctx.isSectionVisible(sec)) continue
     for (const f of sec.fields) {
       if (widgetIsReadonly(f.widget)) continue
       if (!ctx.isVisible(f)) continue

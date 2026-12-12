@@ -106,6 +106,7 @@ impl AgentPlugin {
             sections: vec![DetailSection {
                 title: None,
                 collapsed: false,
+                visible_when: None,
                 fields: capability_option_fields(&*visitor).await,
             }],
             actions: agent_detail_actions(),

@@ -20,7 +20,9 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
 - **远程服务**：`kind = http`（宽读兼容旧值 `remote`），直接连 API。
 - **CLI 服务**：`kind = stdio`，拉起本地 CLI 进程（qoder / codebuddy / generic 家族），
   stdout 流即应答增量；CLI 专属字段为 `cli_family` / `executable` / `extra_args` /
-  `permission_mode`。工作目录取自会话事实（`agent.config` 的 `workdir`），不在
+  `permission_mode`。`executable` 可留空——探针按家族默认候选在 PATH 自动探测
+  （generic 家族必须显式填写）；模型名与采样 / 协议 / 计价等远程参数对 CLI 无意义，
+  表单按形态隐藏且不提交。工作目录取自会话事实（`agent.config` 的 `workdir`），不在
   provider 配置里；CLI 侧会话续谈按智能体会话隔离，落在会话事实流的
   `model.cli_session` 私有事实里。
 - **本地模型**：`kind = local`（宽读兼容旧值 `local_model`），**预留**——引擎托管
@@ -92,7 +94,8 @@ Model 是无状态单轮 LLM 网关：接收调用、传递消息与工具声明
   `openai_chat` 解析器），终答事实、流式帧、中止语义同源。
 - prompt 走位置参数，超过 8000 字符或落在 `.cmd` / `.bat` 垫片上时改走 stdin。
 - 每请求超时（`timeout_secs`）即 kill 进程树；客户端断连即 kill；插件停止即清全部子进程。
-- 连接校验只核 `executable` 可解析（含 Windows 垫片查找），不做完整 CLI 调用。
+- 连接校验只核 `executable` 可解析（留空按家族候选探测；含 Windows 垫片查找），
+  不做完整 CLI 调用。
 
 ## 本地模型（预留）
 

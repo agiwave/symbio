@@ -76,6 +76,7 @@ fn config_definition() -> DetailDefinition {
     def.sections.push(DetailSection {
         title: Some("高级：容量上限".into()),
         collapsed: true,
+        visible_when: None,
         fields: vec![
             DetailField::number(
                 "workspace_max_bytes",

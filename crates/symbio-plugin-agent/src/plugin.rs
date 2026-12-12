@@ -673,6 +673,7 @@ fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("基础".into()),
                 collapsed: false,
+                visible_when: None,
                 fields: vec![
                     unbounded_number(
                         "max_messages",
@@ -691,6 +692,7 @@ fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("上下文与工具".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![
                     DetailField::toggle(
                         "prune_tool_history",
@@ -704,6 +706,7 @@ fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("对话面机制".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![
                     DetailField::toggle(
                         "supplements_enabled",
@@ -735,6 +738,7 @@ fn config_definition() -> DetailDefinition {
             DetailSection {
                 title: Some("系统资源".into()),
                 collapsed: true,
+                visible_when: None,
                 fields: vec![DetailField::toggle(
                     "resource_tree_enabled",
                     "系统资源树可见",
