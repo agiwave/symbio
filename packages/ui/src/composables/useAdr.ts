@@ -1098,12 +1098,17 @@ export function useAdr(opts: UseAdrOptions) {
     fieldErrors.value = []
     try {
       const resp = await writeAdr(draft ? draftTarget : node.path, text, draft ? { create: true } : undefined)
-      showToast('success', draft ? '已新建' : `已保存「${node.title || node.name}」`)
       // 写入可能改变节点元数据（大小/状态）→ 就地重载
       await refresh()
       if (!draft) {
-        await select(node)
+        // 保存提示报**保存后**的名字：改了名称字段再保存时，手里的旧快照还是
+        // 旧名字，照它报会和刚刷新的列表对不上（refresh 失败时 items 为空，
+        // 回落旧快照——聊胜于无的降级）。
+        const updated = items.value.find((n) => n.path === node.path) ?? node
+        showToast('success', `已保存「${updated.title || updated.name}」`)
+        await select(updated)
       } else {
+        showToast('success', '已新建')
         // 新建：选中 provider 建出来的那一项（判据与「直接新建」同一处实现）
         const created = createdItemOf(resp)
         if (created) {

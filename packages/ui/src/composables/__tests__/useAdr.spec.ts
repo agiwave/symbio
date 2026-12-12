@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   runAction: vi.fn(),
   deleteAdr: vi.fn(),
   arrayBufferToBase64: vi.fn(),
+  showToast: vi.fn(),
 }))
 
 vi.mock('@/services/adr', () => ({
@@ -57,6 +58,11 @@ vi.mock('@/services/adr', () => ({
 vi.mock('@/services/eventBus', () => ({ subscribeAdrChanged: mocks.subscribeAdrChanged }))
 vi.mock('@/utils/logger', () => ({
   logger: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
+}))
+// Toast 是模块级单例（真实实现会跨用例积累浮层）；这里替成 spy，
+// 保存/新建的成功提示文案由用例直接断言。
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ showToast: mocks.showToast }),
 }))
 
 import { useAdr, type UseAdrOptions } from '../useAdr'
@@ -944,6 +950,29 @@ describe('useAdr 详情读取失败与保存失败是两条分支', () => {
     expect(api.formData.value).toEqual(values)
     expect(api.detailLoadError.value).toBe('')
     expect(api.detailError.value).toContain('动作失败')
+    wrapper.unmount()
+  })
+
+  it('保存成功提示报保存后的名字：改名保存后提示与刷新出的列表一致', async () => {
+    // 实测踩到：沙箱档案改名称字段保存，toast 报「已保存「旧名」」而列表已是新名
+    // ——提示取自写入前的旧快照。必须取自刷新后的清单（找不到才回落旧快照）。
+    const item = modelItem('rename-me')
+    mocks.listAdr
+      .mockResolvedValueOnce({ path: MODEL_DIR, node: dirNode(), items: [item] })
+      .mockResolvedValue({
+        path: MODEL_DIR,
+        node: dirNode(),
+        items: [{ ...item, title: '走查副本' }],
+      })
+    mocks.readAdr.mockResolvedValue({ text: JSON.stringify({ name: '旧名称' }) })
+    const { api, wrapper } = mountHost(MODEL_DIR)
+    await settle()
+    await api.select(item)
+
+    mocks.writeAdr.mockResolvedValue({ path: item.path, adr: item.path })
+    await expect(api.saveFields({ name: '走查副本' })).resolves.toBe(true)
+
+    expect(mocks.showToast).toHaveBeenCalledWith('success', '已保存「走查副本」')
     wrapper.unmount()
   })
 })
