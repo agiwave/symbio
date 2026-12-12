@@ -13,6 +13,7 @@
 //!   `SingleFileVdfs` 灌入，写盘成功后回灌
 //!   ——列表读走内存，落盘走另一型。
 
+use super::entry;
 use async_trait::async_trait;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
@@ -97,7 +98,7 @@ impl MemoryVdfs {
                 },
             )
         };
-        vdfs_notify_change(&self.kind, id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, id));
         created
     }
 
@@ -121,7 +122,7 @@ impl MemoryVdfs {
     pub fn remove(&self, id: &str) -> bool {
         let removed = lock_write(&self.entries).remove(id).is_some();
         if removed {
-            vdfs_notify_change(&self.kind, id);
+            vdfs_notify_change(&entry::entry_adr(&self.kind, id));
         }
         removed
     }

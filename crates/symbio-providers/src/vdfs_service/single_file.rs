@@ -283,7 +283,7 @@ impl SingleFileVdfs {
                 Err(e) => return Err(e),
             }
             publish().await;
-            vdfs_notify_change(&kind, &id);
+            vdfs_notify_change(&entry::entry_adr(&kind, &id));
             Ok(())
         });
         task.await
@@ -389,7 +389,7 @@ impl SingleFileVdfs {
     fn announce(&self, id: &str, _created: bool) {
         // 信封没有操作枚举：「新建还是更新」不单独成字段——
         // 消费端回读即得当前状态，不需要为它保留一个分派键。
-        vdfs_notify_change(&self.kind, id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, id));
     }
 }
 

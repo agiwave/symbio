@@ -208,10 +208,7 @@ impl AgentPlugin {
     /// 那笔请求永远改变不了结论，已删——见 `apps/cli/src/client.rs` 的说明）。
     pub(crate) fn notify_change(&self, id: &str) {
         let display_path = join_addr(&join_addr(&root_addr(), "agent"), id);
-        symbio_platform::sdk::vdfs::changes::vdfs_notify_change(
-            symbio_plugin_api::EVENT_BUS_KIND_VDFS,
-            &display_path,
-        );
+        symbio_platform::sdk::vdfs::changes::vdfs_notify_change(&display_path);
     }
 
     // ==================== 转写发布（消息变更的唯一出口）====================

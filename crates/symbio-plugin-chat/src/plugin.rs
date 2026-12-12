@@ -220,7 +220,7 @@ impl ChatPlugin {
             .create_room(id, title, created_by_principal_adr, members)
             .await
             .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, &file.storage_key);
+        vdfs_notify_change(&room_adr(&file.storage_key));
         Ok(file)
     }
 
@@ -290,7 +290,7 @@ impl ChatPlugin {
             .save_room(&file)
             .await
             .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, room_id);
+        vdfs_notify_change(&room_adr(room_id));
         Ok(vdfs_write::Response {
             adr: Some(room_adr(room_id)),
             name: None,
@@ -456,10 +456,11 @@ impl ChatPlugin {
             )
             .await
             .map_err(VdfsError::internal)?;
-        vdfs_notify_change(
-            PLUGIN_ID,
-            &format!("{room_id}/messages/{}.json", message.id),
-        );
+        vdfs_notify_change(&format!(
+            "{}/messages/{}.json",
+            room_adr(room_id),
+            message.id
+        ));
         Ok(message)
     }
 
@@ -576,7 +577,7 @@ impl ChatPlugin {
             .save_room(&file)
             .await
             .map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, room_id);
+        vdfs_notify_change(&room_adr(room_id));
         Ok(true)
     }
 
@@ -955,7 +956,7 @@ impl ChatPlugin {
                     .write_watermark(room_id, &principal_adr, request.last_seq)
                     .await
                     .map_err(VdfsError::internal)?;
-                vdfs_notify_change(PLUGIN_ID, path);
+                vdfs_notify_change(&room_path_adr(path));
                 Ok(vdfs_write::Response {
                     adr: Some(format!(
                         "{}/participant_data/{key}/{}",
@@ -973,7 +974,7 @@ impl ChatPlugin {
                     content,
                 )
                 .await?;
-                vdfs_notify_change(PLUGIN_ID, path);
+                vdfs_notify_change(&room_path_adr(path));
                 Ok(vdfs_write::Response {
                     adr: None,
                     name: None,
@@ -1039,7 +1040,7 @@ impl ChatPlugin {
                     .await
                     .map_err(VdfsError::not_found)?;
                 drop(_guard);
-                vdfs_notify_change(PLUGIN_ID, path);
+                vdfs_notify_change(&room_path_adr(path));
                 respond_empty()
             }
             Some(vdfs_mkdir::ACTION_KEY) => {
@@ -1062,7 +1063,7 @@ impl ChatPlugin {
                 tokio::fs::create_dir_all(target.join(relative))
                     .await
                     .map_err(|e| VdfsError::internal(format!("创建扩展目录失败：{e}")))?;
-                vdfs_notify_change(PLUGIN_ID, path);
+                vdfs_notify_change(&room_path_adr(path));
                 respond_empty()
             }
             Some(actions::MESSAGE_POST) => {
@@ -1129,6 +1130,13 @@ fn room_of(path: &str) -> &str {
 /// owner 内部存储键到完整资源地址的唯一投影；调用方只原样持有结果。
 fn room_adr(key: &str) -> String {
     crate::store::room_adr(key)
+}
+
+/// 写入 / 删除分派路径（相对 chat 根、首段为房间 id）到完整资源地址的投影。
+/// 变更帧的路径必须是**完整展示地址**：消费端按作用域前缀匹配（DE-064），
+/// 相对路径谁也匹配不上，实时刷新会静默失效。
+fn room_path_adr(path: &str) -> String {
+    symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, &format!("chat/{path}"))
 }
 
 /// 自动标题的下一个序号。

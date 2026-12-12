@@ -831,7 +831,14 @@ impl PluginConfigFile {
 
     /// 广播「配置已更新」（前端据此刷新）
     pub fn announce(&self) {
-        vdfs_notify_change(self.dir.name(), PLUGIN_FILE);
+        // 变更帧路径必须是完整展示地址（消费端按作用域前缀匹配，DE-064）：
+        // 裸 `PLUGIN.yml` 谁也匹配不上，订阅方永远收不到「配置变了」。
+        let root =
+            crate::sdk::vdfs::declared_addr_root().unwrap_or(crate::kernel::vdfs::VAP_SCHEME);
+        vdfs_notify_change(&crate::sdk::vdfs::join_addr(
+            root,
+            &format!("{}/{}", self.dir.name(), PLUGIN_FILE),
+        ));
     }
 }
 

@@ -80,6 +80,13 @@ interface EventBusState {
    */
   scopes: Set<string>
   /**
+   * 当前连接**实际声明过**的作用域集合（建连时 `scopes` 载荷的快照）。
+   *
+   * 与 `S.scopes` 的差集 = 「连接期间新增的前缀」：作用域是连接属性（DE-064 §2），
+   * 后端按建连时声明的前缀投帧，未声明的前缀帧会被直接过滤——不重连就永远收不到。
+   */
+  declaredScopes: Set<string>
+  /**
    * 后端明示「你可能漏了变更」时（游标过期 / 缓冲溢出）要执行的重读动作。
    *
    * 为什么需要它：重同步指令是**兜底**，不是丢帧的常态处置。两个触发点都在后端
@@ -106,12 +113,14 @@ const S: EventBusState = _G.__symEventBusState ?? (_G.__symEventBusState = {
   reconnectDelay: 1000,
   localAdrHandlers: new Set(),
   scopes: new Set(),
+  declaredScopes: new Set(),
   resyncHandlers: new Set(),
   everConnected: false,
 })
 // HMR：模块重载后复用旧 state 对象，后加的字段可能不存在——补齐而不是让它变成 undefined
 S.everConnected ??= false
 S.scopes ??= new Set()
+S.declaredScopes ??= new Set()
 const _maxReconnectDelay = 30000
 
 /**
@@ -122,12 +131,17 @@ const _maxReconnectDelay = 30000
  * `everConnected = true`，把首连误判成重连。
  */
 export function _resetEventBusForTest(): void {
+  if (scopeReconnectTimer) {
+    clearTimeout(scopeReconnectTimer)
+    scopeReconnectTimer = null
+  }
   S.connection = null
   S.connectionPromise = null
   S.everConnected = false
   S.subscribers.clear()
   S.localAdrHandlers.clear()
   S.scopes.clear()
+  S.declaredScopes.clear()
   S.resyncHandlers.clear()
   resetConnectionStatus()
 }
@@ -157,11 +171,15 @@ export async function connectEventBus(): Promise<Connection> {
     }
     // 作用域随连接声明：后端按前缀投帧（游标订阅，见 DE-064 §3.2）。
     // 一个前缀都没有 = 不限定（收全部业务帧）——CLI / telegram 等消费方就是这个形态。
-    const conn = await connectPlugin(ROUTE_EVENT_BUS_SUBSCRIBE, { scopes: [...S.scopes] }, handleConnectionEvent, {})
+    // 快照一份作为「本连接实际声明了什么」：握手期间新增的前缀不在载荷里，
+    // 靠 `scheduleScopeReconnect` 的事后比对补一次重连。
+    const scopesSnapshot = [...S.scopes]
+    const conn = await connectPlugin(ROUTE_EVENT_BUS_SUBSCRIBE, { scopes: scopesSnapshot }, handleConnectionEvent, {})
     // 重连判定必须在赋值之前取：`handleConnectionEvent` 在断开时已把
     // `S.connection` 置空，事后看是分不出「首连」与「重连」的。
     const isReconnect = S.everConnected
     S.connection = conn
+    S.declaredScopes = new Set(scopesSnapshot)
     S.everConnected = true
     S.reconnectDelay = 1000
     // 状态由**真实连接事件**给（`DE-020` 的判据要点）：首连与重连都算「通了」。
@@ -189,6 +207,56 @@ export async function connectEventBus(): Promise<Connection> {
     markReconnecting()
     scheduleReconnect()
     throw e
+  }
+}
+
+/** 「连接期间新增前缀 ⇒ 防抖重连」的合并计时器（连续导航只重连一次） */
+let scopeReconnectTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 登记了本连接未声明过的前缀时，防抖重建连接让新前缀生效。
+ *
+ * 作用域是**连接属性**（DE-064 §2）：后端在注册订阅时固定前缀集合，连接期间新增的
+ * 前缀不会被投递——不重连，这类订阅就静默失效（群聊房间「回复不落屏、必须手动
+ * 刷新」就是这么来的）。重连后的新连接声明全部前缀，重连成功路径的 `fireResync`
+ * 让各消费方幂等重读，状态收敛；期间丢的帧由重读兜底（§3.4 的既定语义）。
+ *
+ * 未连接 / 正在建连时不排队：下一次 `connectEventBus` 自然会带上全部前缀。
+ */
+function scheduleScopeReconnect(prefix: string): void {
+  const busy = S.connectionPromise !== null || (S.connection?.isConnected ?? false)
+  if (!busy || S.declaredScopes.has(prefix) || scopeReconnectTimer) return
+  scopeReconnectTimer = setTimeout(() => {
+    scopeReconnectTimer = null
+    void reconnectForScopes()
+  }, 150)
+}
+
+async function reconnectForScopes(): Promise<void> {
+  // 防抖窗口内前缀可能又被撤走（导航离开即退订）——没有未声明前缀就无需重连
+  const needsReconnect = () => [...S.scopes].some((p) => !S.declaredScopes.has(p))
+  if (!needsReconnect()) return
+  // 建连握手仍在进行：先等它落定——前缀若在快照之后登记，新连接不会带它，仍需重连
+  if (S.connectionPromise) {
+    try {
+      await S.connectionPromise
+    } catch {
+      /* 连接失败由 connectEventBus 的 scheduleReconnect 接管 */
+    }
+    if (!needsReconnect()) return
+  }
+  if (!S.connection) return
+  const stale = S.connection
+  S.connection = null
+  try {
+    await stale.close()
+  } catch (e) {
+    logger.warn('[event-bus]', 'Close stale connection failed:', e)
+  }
+  try {
+    await connectEventBus()
+  } catch (e) {
+    logger.error('[event-bus]', 'Scope-change reconnect failed:', e)
   }
 }
 
@@ -291,9 +359,10 @@ export function adrChangeInScope(scope: AdrChangeScope, path: string): boolean {
  *
  * 后端事件总线按**连接级作用域前缀**过滤投递（帧日志 + 游标订阅，见
  * `docs/003-design/064-事件总线帧日志与游标订阅.md`）。本函数把前缀登记进
- * [`S.scopes`]，下一次建连随 `scopes` 一起声明给后端；连接已建立时，新前缀在
- * 下一次重连生效——在此之前本端 `adrChangeInScope` 的双重过滤保证语义不变
- * （幂等，只是后端会多投一些帧）。
+ * [`S.scopes`]，建连时随 `scopes` 一起声明给后端；作用域在建连时固定，
+ * **连接期间新增的前缀后端不会投递**——因此登记时发现存在未声明的前缀会防抖
+ * 重连（新连接声明全部前缀，重连成功后各消费方幂等重读收敛）。不重连，导航后
+ * 才登记的订阅（如群聊房间）就会静默失效：页面开着却永远收不到帧。
  *
  * 作用域前缀为空 = 不限定（收全部业务帧）——CLI / telegram 等消费方靠单连接
  * 收全部帧，因此空作用域是合法且常见的形态。
@@ -318,7 +387,10 @@ export function subscribeAdrChanged(
 
   // 连接级作用域：登记前缀，建连时随 `scopes` 声明给后端
   const prefix = normPrefix(scope.prefix)
-  if (prefix) S.scopes.add(prefix)
+  if (prefix) {
+    S.scopes.add(prefix)
+    scheduleScopeReconnect(prefix)
+  }
 
   // 后端消息通道：订阅事件总线的 vdfs 频道
   const unsub = subscribe({ kind: VDFS_EVENT_KIND }, (busEvent) => {

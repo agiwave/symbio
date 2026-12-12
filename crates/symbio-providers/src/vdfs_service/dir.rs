@@ -160,7 +160,7 @@ impl DirVdfs {
             }
             Err(e) => return Err(e),
         }
-        vdfs_notify_change(&self.kind, id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, id));
         Ok(())
     }
 
@@ -325,14 +325,14 @@ impl DirVdfs {
         let _guard = entry::mutation_guard(&self.base).await;
         let path = self.checked_inner(id, rel).await?;
         entry::remove_tree_no_follow(&path).await?;
-        vdfs_notify_change(&self.kind, id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, id));
         Ok(())
     }
 
     fn announce(&self, id: &str, _created: bool) {
         // 信封没有操作枚举：「新建还是更新」不再单独成字段——
         // 消费端回读即得当前状态，不需要为它保留一个分派键。
-        vdfs_notify_change(&self.kind, id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, id));
     }
 }
 
@@ -446,7 +446,7 @@ impl DirVdfs {
                 }
             }
             entry::remove_entry_locked(&self.base, &id).await?;
-            vdfs_notify_change(&self.kind, &id);
+            vdfs_notify_change(&entry::entry_adr(&self.kind, &id));
             return Ok(());
         }
         self.remove_inner(&id, rel).await
@@ -472,7 +472,7 @@ impl DirVdfs {
         if !meta.is_dir() {
             return Err(VdfsError::Forbidden("目录在创建过程中被替换".to_string()));
         }
-        vdfs_notify_change(&self.kind, &id);
+        vdfs_notify_change(&entry::entry_adr(&self.kind, &id));
         Ok(())
     }
 }

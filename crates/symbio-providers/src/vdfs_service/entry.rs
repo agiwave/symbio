@@ -27,6 +27,16 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 type MutationLock = Arc<Mutex<()>>;
 
+/// 条目 id → **完整展示地址**（`<根>/<kind>/<id>`）。
+///
+/// 变更帧的 `path` 必须是完整展示地址：消费端按作用域前缀匹配（DE-064），
+/// 裸 id 谁也匹配不上，实时刷新会静默失效。`kind` = 挂载段名（= 插件名），
+/// 与磁盘布局「一个插件 = 系统根下的一个目录」同一条约定。
+pub(crate) fn entry_adr(kind: &str, id: &str) -> String {
+    let root = symbio_plugin_api::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME);
+    symbio_plugin_api::join_addr(root, &format!("{kind}/{id}"))
+}
+
 /// 进程内按规范类别根共享的变更锁。
 ///
 /// 锁放在自由函数层而非 `SingleFileVdfs` 字段里：插件经常临时重建 store，克隆也不

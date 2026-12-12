@@ -747,7 +747,7 @@ impl ModelPlugin {
                     publish_plugin
                         .publish_uploaded(&publish_id, &provider, &text)
                         .await;
-                    symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &publish_id);
+                    symbio_plugin_api::vdfs_notify_change(&config_adr(&publish_id));
                 },
             )
             .await?;
@@ -1174,9 +1174,9 @@ impl ModelPlugin {
                 providers.default_provider_id = Some(id.clone());
                 drop(providers);
                 if let Some(previous) = previous_default.filter(|previous| *previous != id) {
-                    symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &previous);
+                    symbio_plugin_api::vdfs_notify_change(&config_adr(&previous));
                 }
-                symbio_plugin_api::vdfs_notify_change(PLUGIN_ID_MODEL, &id);
+                symbio_plugin_api::vdfs_notify_change(&config_adr(&id));
                 respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: format!("已将「{}」设为默认 Provider", provider.name),

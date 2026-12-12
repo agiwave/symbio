@@ -186,7 +186,7 @@ impl ProfilePlugin {
         .map_err(|e| VdfsError::internal(format!("保存头像失败：{e}")))?;
         profile.avatar_ext = ext.to_string();
         self.save(&profile).await.map_err(VdfsError::internal)?;
-        vdfs_notify_change(PLUGIN_ID, "me/avatar");
+        vdfs_notify_change(&me_adr("avatar"));
         Ok(())
     }
 }
@@ -196,6 +196,11 @@ fn root_addr() -> String {
     symbio_plugin_api::declared_addr_root()
         .unwrap_or(symbio_plugin_api::VAP_SCHEME)
         .to_string()
+}
+
+/// `me` 下资源的完整展示地址（变更帧路径必须完整，裸相对地址谁也匹配不上）。
+fn me_adr(rel: &str) -> String {
+    symbio_plugin_api::join_addr(&root_addr(), &format!("{PLUGIN_ID}/me/{rel}"))
 }
 
 impl ProfilePlugin {
@@ -331,7 +336,7 @@ impl ProfilePlugin {
                 profile.avatar_ext = current.avatar_ext;
                 self.save(&profile).await.map_err(VdfsError::internal)?;
                 drop(_guard);
-                vdfs_notify_change(PLUGIN_ID, "me/profile.json");
+                vdfs_notify_change(&me_adr("profile.json"));
                 respond(&vdfs_write::Response {
                     adr: None,
                     name: None,

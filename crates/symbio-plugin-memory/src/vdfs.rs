@@ -51,7 +51,6 @@ use super::memory::{self, MEMORY_FILE, PLUGIN_TITLE};
 use super::plugin::MemoryPlugin;
 use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORKSPACE_LABEL};
 use crate::memory_file::MemoryFile;
-use crate::PLUGIN_ID_MEMORY;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
 use symbio_plugin_api::vdfs_list;
@@ -65,6 +64,13 @@ use symbio_plugin_api::{
 };
 
 const LABEL: &str = PLUGIN_TITLE;
+
+/// 挂载点内资源的完整展示地址：变更帧按作用域前缀匹配（DE-064），
+/// 裸文件名谁也匹配不上，实时刷新会静默失效。
+fn mount_adr(rel: &str) -> String {
+    let root = symbio_plugin_api::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME);
+    symbio_plugin_api::join_addr(root, &format!("{}/{}", crate::PLUGIN_ID_MEMORY, rel))
+}
 
 /// 智能体记忆 → 节点（`list` 与 `stat` 共用同一份形状，两条链路不会分叉）
 async fn agent_memory_node(store: &MemoryFile) -> VdfsNode {
@@ -151,7 +157,7 @@ impl MemoryPlugin {
                         let existed = agent.exists().await;
                         // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
                         agent.write(text).await.map_err(VdfsError::invalid)?;
-                        vdfs_notify_change(PLUGIN_ID_MEMORY, MEMORY_FILE);
+                        vdfs_notify_change(&mount_adr(MEMORY_FILE));
                         respond(&vdfs_write::Response {
                             adr: None,
                             name: None,
@@ -169,7 +175,7 @@ impl MemoryPlugin {
                         let existed = ws.exists().await;
                         // 容量闸门在共享实现里（`MemoryFile::write`）——本插件不重复实现
                         ws.write(text).await.map_err(VdfsError::invalid)?;
-                        vdfs_notify_change(PLUGIN_ID_MEMORY, WORKSPACE_FILE);
+                        vdfs_notify_change(&mount_adr(WORKSPACE_FILE));
                         respond(&vdfs_write::Response {
                             adr: None,
                             name: None,

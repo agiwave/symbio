@@ -762,7 +762,13 @@ impl PluginManagerPlugin {
     /// 这是**既有机制**（`vdfs_notify_change` → 前端 `useAdr` 的防抖重拉 + 重读当前项），
     /// 不是为启停新开的一条通道：装配态变了本来就该让订阅方知道。
     fn announce(&self, name: &str) {
-        vdfs_notify_change(PLUGIN_ID_MANAGER, name);
+        // 变更帧路径必须是完整展示地址（消费端按作用域前缀匹配，DE-064）：
+        // 裸条目名谁也匹配不上，订阅方永远收不到「装配态变了」。
+        let root = symbio_plugin_api::declared_addr_root().unwrap_or(symbio_plugin_api::VAP_SCHEME);
+        vdfs_notify_change(&symbio_plugin_api::join_addr(
+            root,
+            &format!("{PLUGIN_ID_MANAGER}/{name}"),
+        ));
     }
 }
 

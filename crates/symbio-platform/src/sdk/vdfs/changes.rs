@@ -13,14 +13,24 @@ use serde_json::Value;
 /// 由集中式存储实现（`crate::kernel::capability::providers::vdfs_service` 的三种拓扑）
 /// 与目录自管型 provider（agent 目录）在写 / 删成功后调用。
 ///
+/// 频道恒为 `EVENT_BUS_KIND_VDFS`（VDFS 是唯一资源频道，消费端按它解包，见
+/// `contract::event_bus::event_bus_vdfs_change_of`）。**签名刻意不收 kind 参数**：
+/// 它曾是旧订阅表的分表键，重构后被透传成总线频道，导致 chat / memory 等调用方
+/// 把插件 ID 当频道发布——帧投进了没人消费的频道，前端静默丢弃。参数留在签名里
+/// 这类错误就会复发。
+///
 /// **它只发无载荷变更**（`VdfsChange::bare`）——绝大多数资源信号长这样。带业务
 /// 载荷的变更（消息帧 / 节点视图）由**生产者**直接经发布端口投递：
 /// `EventBus::try_publish(EVENT_BUS_KIND_VDFS, None, data)`，见
 /// `agent::transcript::Transcript::publish`。
-pub fn vdfs_notify_change(kind: &str, path: &str) {
+pub fn vdfs_notify_change(path: &str) {
     let change = VdfsChange::bare(path);
     let data = serde_json::to_value(&change).unwrap_or(Value::Null);
-    crate::sdk::event_bus::EventBus::try_publish(kind, None, data);
+    crate::sdk::event_bus::EventBus::try_publish(
+        crate::contract::event_bus::EVENT_BUS_KIND_VDFS,
+        None,
+        data,
+    );
 }
 
 #[cfg(test)]

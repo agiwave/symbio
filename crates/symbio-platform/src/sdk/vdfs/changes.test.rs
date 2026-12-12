@@ -35,8 +35,8 @@ fn change_with_data_carries_payload() {
 /// 无声明时（测试进程没装 event_bus 插件）发布静默：不炸、不残留状态。
 #[tokio::test]
 async fn notify_without_publisher_is_silent() {
-    vdfs_notify_change("vdfs", "agent/a/message/m1");
+    vdfs_notify_change("agent/a/message/m1");
     // 发布入口只认声明的端口；本 crate 不声明，调用恒静默（无 panic、无残留）
     crate::sdk::event_bus::EventBus::try_publish("vdfs", None, serde_json::json!({ "path": "x" }));
-    vdfs_notify_change("vdfs", "a");
+    vdfs_notify_change("a");
 }
