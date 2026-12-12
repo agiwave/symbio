@@ -1033,20 +1033,12 @@ async fn delete_room_removes_messages_and_listing() {
     .await;
     action(&plugin, "room", "send", json!({ "text": "保留到删除前" })).await;
 
-    let error = vdfs(
-        &plugin,
-        &vctx(),
-        "room",
-        vdfs_delete::Request { recursive: false },
-    )
-    .await
-    .unwrap_err();
-    assert!(matches!(error, PluginError::ValidationError(_)));
+    // 守卫按路径判定、与递归位无关：子树与根占位都不给删（默认 Request 同样被拒）。
     let error = vdfs(
         &plugin,
         &vctx(),
         "room/messages",
-        vdfs_delete::Request { recursive: true },
+        vdfs_delete::Request::default(),
     )
     .await
     .unwrap_err();
@@ -1063,14 +1055,10 @@ async fn delete_room_removes_messages_and_listing() {
         assert!(matches!(error, PluginError::Forbidden(_)));
     }
 
-    vdfs(
-        &plugin,
-        &vctx(),
-        "room",
-        vdfs_delete::Request { recursive: true },
-    )
-    .await
-    .unwrap();
+    // 标准动作通道注入的删除不带载荷（默认 Request）：整房删除不得再要求递归位。
+    vdfs(&plugin, &vctx(), "room", vdfs_delete::Request::default())
+        .await
+        .unwrap();
     assert!(!plugin.store.root().join("room").exists());
     assert!(payload_as::<Vec<VdfsItem>>(
         vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())

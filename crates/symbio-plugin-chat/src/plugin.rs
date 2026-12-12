@@ -1033,7 +1033,6 @@ impl ChatPlugin {
                 respond(&response)
             }
             Some(vdfs_delete::Request::ACTION_KEY) => {
-                let req: vdfs_delete::Request = ctx.payload().unwrap_or_default();
                 let mut segments = path.split('/');
                 let room_id = segments.next().unwrap_or_default();
                 let rest: Vec<&str> = segments.collect();
@@ -1046,9 +1045,9 @@ impl ChatPlugin {
                     self.set_member(ctx, room_id, &principal_adr, false).await?;
                     return respond_empty();
                 }
-                if !req.recursive {
-                    return Err(VdfsError::invalid("删除群聊必须递归删除").into());
-                }
+                // 房间在访问层是文件形态节点，标准动作通道注入的删除不带载荷
+                // （默认 Request，recursive=false）；而删除本就只支持整房，
+                // 递归位不改变语义，不设闸——否则 UI 的「删除」按钮必然失败。
                 if path.is_empty() || path == ROOT_FILE || !safe_segment(path) {
                     return Err(forbidden("只能删除完整群聊房间").into());
                 }
