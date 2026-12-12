@@ -1063,7 +1063,13 @@ interface PendingAction {
 const pendingAction = shallowRef<PendingAction | null>(null)
 const pendingActionMessage = computed(() => {
   const pending = pendingAction.value
-  return pending ? `确定执行「${pending.label}」？此操作无法撤销。` : ''
+  if (!pending) return ''
+  // 危险动作的确认必须点名目标：同名资源成排时（如一批「智能体 · xxx」会话），
+  // 只说「确定执行删除」用户无从核对要删的是哪一个。目标取点击时冻结的节点。
+  const target = pending.node.title.trim()
+  return target
+    ? `确定对「${target}」执行「${pending.label}」？此操作无法撤销。`
+    : `确定执行「${pending.label}」？此操作无法撤销。`
 })
 
 function confirmAction() {

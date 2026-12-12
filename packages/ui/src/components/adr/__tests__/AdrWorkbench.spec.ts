@@ -581,11 +581,14 @@ describe('AdrWorkbench 详情槽', () => {
 
     renderer.vm.$emit('action', action.id, action.payload)
     await nextTick()
-    expect(w.text()).toContain('确定执行「卸载」')
+    // 确认文案点名冻结目标的标题：同名资源成排时用户要能核对删的是哪一个
+    expect(w.text()).toContain('确定对「旧标题」执行「卸载」')
 
     stubRefs!.selectedNode.value = makeNode('s2')
     await nextTick()
-    expect(w.text()).toContain('确定执行「卸载」')
+    // 选中项变了，确认框仍指着点击时那一项（标题不跟着新选中漂走）
+    expect(w.text()).toContain('确定对「旧标题」执行「卸载」')
+    expect(w.text()).not.toContain('「s2」')
 
     const dialog = w.findAllComponents(ConfirmDialog)[0]
     dialog.vm.$emit('confirm')
