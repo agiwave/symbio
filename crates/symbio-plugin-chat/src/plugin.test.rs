@@ -1298,6 +1298,66 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
 }
 
 #[tokio::test]
+async fn listed_message_nodes_are_readable_and_carry_renderer_wire() {
+    // 回归：房间树下的消息项在 `list` 里声明 READ，`read` 却没有对应分支——
+    // 钻取点开必报「该路径不是可读文件」。身份 wire 同时由渲染器钉住：
+    // `principal.kind` 决定角色小标（chat 的 PrincipalRef 没有 kind，要从地址
+    // 回填），`status` 必须是消息状态词（缺省 `active` 不在词表里，机制词会
+    // 被原样摆给用户看）。
+    let dir = TestDir::new();
+    let plugin = plugin_in(&dir);
+    seed_room(
+        &plugin,
+        "room",
+        vec![Member::from(participant(PERSON_LOCAL, true, true))],
+    )
+    .await;
+    action(&plugin, "room", "send", json!({ "text": "第一条" })).await;
+
+    let listed = payload_as::<Vec<VdfsItem>>(
+        vdfs(
+            &plugin,
+            &vctx(),
+            "room/messages",
+            vdfs_list::Request::default(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(listed.len(), 1);
+    let node = &listed[0].node;
+    assert!(node.access.read, "声明可读的节点必须真的读得到");
+    assert_eq!(node.status, "completed");
+    assert_eq!(node.attributes["principal"]["kind"], "person");
+    assert_eq!(node.attributes["seq"], 1);
+
+    let content = payload_as::<VdfsContent>(
+        vdfs(
+            &plugin,
+            &vctx(),
+            &format!("room/messages/{}", node.name),
+            vdfs_read::ACTION_KEY,
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(content.text.as_deref(), Some("第一条"));
+
+    // 不存在的消息报「不存在」，不是「不是可读文件」——错误文案要指对修法
+    let err = vdfs(
+        &plugin,
+        &vctx(),
+        "room/messages/00000000000000000099.json",
+        vdfs_read::ACTION_KEY,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PluginError::NotFound(_)));
+}
+
+#[tokio::test]
 async fn root_stat_never_discovers_participants() {
     // 回归：根自述会在**容器合成根清单**时被取（`composite::dir_node_full` 对每个
     // 子 provider 发一次 `Stat(\"\")`），而「发现参与方」要先列父容器根——那会转回

@@ -884,6 +884,25 @@ impl ChatPlugin {
                 )
                 .await
             }
+            // 单条消息：正文交回**发言原文**（与智能体转写的 read 同一口径——
+            // `message` 渲染器把 `data` 当纯文本正文），身份与序号由 `message_node`
+            // 的 attributes 承载。`list` 已把这些节点声明为 READ，read 就必须给得出，
+            // 否则钻取点开必报「该路径不是可读文件」。
+            ["messages", file] => {
+                let seq = file
+                    .trim_end_matches(".json")
+                    .parse::<u64>()
+                    .map_err(|_| VdfsError::not_found(format!("路径不存在：{path}")))?;
+                let message = self
+                    .store
+                    .list_messages(room_id)
+                    .await
+                    .map_err(VdfsError::internal)?
+                    .into_iter()
+                    .find(|message| message.seq == seq)
+                    .ok_or_else(|| VdfsError::not_found("消息不存在"))?;
+                Ok(VdfsContent::text(message.text))
+            }
             _ => Err(VdfsError::invalid("该路径不是可读文件")),
         }
     }
@@ -1244,15 +1263,30 @@ fn message_node(message: &Message) -> VdfsNode {
             .unwrap_or_else(|| message.principal.principal_adr.clone()),
         VdfsAccess::READ,
     )
-    .with_ext("message");
+    .with_ext("message")
+    // 发言落库即事实：状态直接给终态词。缺省 `active` 不在消息状态词表里，
+    // 渲染器会把机制词原样摆给用户看（`message` 渲染器的状态小标恒显）。
+    .with_status(symbio_plugin_api::chat_node::NodeStatus::Completed.as_str());
     node.description = Some(message.text.chars().take(120).collect());
     node.updated_at = Some(message.created_at);
     node.attributes.insert("seq".into(), json!(message.seq));
-    node.attributes.insert(
-        "principal".into(),
-        serde_json::to_value(&message.principal).unwrap_or(Value::Null),
-    );
+    node.attributes
+        .insert("principal".into(), principal_wire(&message.principal));
     node
+}
+
+/// 消息身份 wire：chat 自己的 `PrincipalRef` 没有 `kind`，而前端的角色小标
+/// （用户 / 助手 / 工具）只认 `principal.kind`——从地址回填族属，补齐成与
+/// 智能体转写同一形状。地址解析失败（存量旧数据）时退回原样序列化。
+fn principal_wire(principal: &PrincipalRef) -> Value {
+    let mut value = serde_json::to_value(principal).unwrap_or(Value::Null);
+    if let (Some(object), Some(derived)) = (
+        value.as_object_mut(),
+        symbio_plugin_api::principal::Principal::try_from_adr(&principal.principal_adr),
+    ) {
+        object.insert("kind".into(), json!(derived.kind.as_str()));
+    }
+    value
 }
 
 fn member_node(member: &Member, room_id: &str) -> VdfsNode {

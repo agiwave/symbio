@@ -1,6 +1,8 @@
 {
   "note": "架构树（kernel / sdk / plugin-api）零生产调用基线（AD-001…004）。只许降：接线或删除后必须同批移除条目（AD-002），否则基线留出的余量会被下一次新增正好填进来。首版存量 2026-11-09（73 条）：其中 23 条标 `待裁`，是 `60cedd50` / `16ad2f4d` 删旧编排时丢掉最后调用点的判据；其余是该类型自带的公开构造/查询口（契约实现）。`evidence` 为决策号或契约文档路径（AD-003 校验可打开）。",
-  "baseline-allow": [],
+  "baseline-allow": [
+    "symbols@with_status|crates/symbio-platform/src/kernel/vdfs/node.rs→(none) 群聊消息节点接线链式构造口：发言落库即事实，status 直接给终态词 completed"
+  ],
   "symbols": [
     {
       "symbol": "with_risk",
@@ -84,12 +86,6 @@
       "symbol": "with_kind",
       "path": "crates/symbio-platform/src/kernel/vdfs/node.rs",
       "why": "契约实现：类型自带的公开构造/查询口，由实现方与插件按需调用；本仓生产面当前未直调",
-      "evidence": "docs/003-design/009-VDFS规范.md"
-    },
-    {
-      "symbol": "with_status",
-      "path": "crates/symbio-platform/src/kernel/vdfs/node.rs",
-      "why": "构造口：VDFS 节点 `status` 格的链式写法。生产调用点一律直接写字段（`n.status = …`，见 mcp / model / agent 的节点投影），本仓未走链式（）",
       "evidence": "docs/003-design/009-VDFS规范.md"
     },
     {
