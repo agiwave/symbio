@@ -29,6 +29,7 @@ fn message(id: &str, seq: u64, principal: &str, title: &str, text: &str) -> Room
         text: text.into(),
         quote: None,
         mentions: Vec::new(),
+        images: Vec::new(),
     }
 }
 
@@ -91,6 +92,39 @@ fn delivery_marks_messages_that_mention_this_member() {
     let delivery = build_delivery(&agent, "room-1", &snapshot, 0);
 
     assert!(delivery.contains(&format!("[m1] 用户（{USER}）（点名了你）：@你好 看一下")));
+}
+
+#[test]
+fn image_messages_are_delivered_with_a_marker_instead_of_empty_text() {
+    // 只发图不发文：投递行必须带上图片标记，不能是一条空正文（模型会读成「没有消息」）。
+    let mut only_image = message("m1", 1, USER, "用户", "");
+    only_image.images = vec![RoomImage {
+        path: "attachments/m1-0.png".into(),
+        mime: "image/png".into(),
+    }];
+    let mut with_text = message("m2", 2, USER, "用户", "看看这张图");
+    with_text.images = vec![
+        RoomImage {
+            path: "attachments/m2-0.png".into(),
+            mime: "image/png".into(),
+        },
+        RoomImage {
+            path: "attachments/m2-1.png".into(),
+            mime: "image/jpeg".into(),
+        },
+    ];
+    let snapshot = snapshot(vec![only_image, with_text]);
+    let agent = agent("你是助手");
+
+    let delivery = build_delivery(&agent, "room-1", &snapshot, 0);
+
+    assert!(delivery.contains(&format!("[m1] 用户（{USER}）：[附图×1]")));
+    assert!(delivery.contains(&format!("[m2] 用户（{USER}）：看看这张图 [附图×2]")));
+    // 图片字节不在投递里：标记只给数量，不能泄漏成路径或 base64。
+    assert!(!delivery.contains("attachments/"));
+    assert!(!delivery.contains("image/png"));
+    // 投递说明要告诉模型看不到图片内容，避免编造描述。
+    assert!(delivery.contains("你当前看不到图片内容"));
 }
 
 #[test]

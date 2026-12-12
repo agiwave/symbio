@@ -51,6 +51,16 @@ pub struct RoomMessage {
     pub quote: Option<String>,
     #[serde(default)]
     pub mentions: Vec<String>,
+    /// 消息附带的图片（chat 侧 `images`；字节在房间目录 `attachments/` 下）。
+    #[serde(default)]
+    pub images: Vec<RoomImage>,
+}
+
+/// 消息里的一张图片引用（wire 形状与 chat 侧 `MessageImage` 一致）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomImage {
+    pub path: String,
+    pub mime: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -995,7 +1005,8 @@ fn build_delivery(
     format!(
         "你收到群聊「{title}」（房间 id：{room_adr}）发给你的消息：\n{delivered}\n\n\
          请处理这些消息。需要回复时，调用 chat_send 工具发送到这个群聊：可以一次发送多条，\
-         也可以用 quote 引用某条消息（用消息行方括号里的 id），用 mentions 点名成员（用括号里的主体 id）。
+         也可以用 quote 引用某条消息（用消息行方括号里的 id），用 mentions 点名成员（用括号里的主体 id）。\
+         带 [附图×N] 标记的消息是成员发的图片；你当前看不到图片内容，如实说明即可，不要编造图片描述。
 \
          如果你同时还在其它群聊，那些房间的消息会各自单独送达，不在本条里；本轮回复只发到本房间。\
          需要另一个智能体接手时，用 chat_send 的 mentions 点名它的完整主体地址；没有点名的智能体消息不会唤醒它。\
@@ -1009,7 +1020,17 @@ fn build_delivery(
 }
 
 fn message_line(message: &RoomMessage, self_id: &str, handback: bool) -> String {
-    let text: String = message.text.chars().take(4000).collect();
+    let mut text: String = message.text.chars().take(4000).collect();
+    // 只发图不发文的消息若按原文投递就是一条空行——模型会读成「本轮没有消息」。
+    // 图片字节不在本链路里（见 docs/109 的 binary 通道），投递只给数量标记。
+    if !message.images.is_empty() {
+        let note = format!("附图×{}", message.images.len());
+        text = if text.trim().is_empty() {
+            format!("[{note}]")
+        } else {
+            format!("{text} [{note}]")
+        };
+    }
     let mut marks = Vec::new();
     if let Some(quote) = &message.quote {
         marks.push(format!("引用 {quote}"));
