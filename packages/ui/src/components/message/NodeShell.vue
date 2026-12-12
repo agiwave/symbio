@@ -36,7 +36,7 @@
         @keydown.enter.prevent="toggle"
         @keydown.space.prevent="toggle"
       >
-      <span class="node-icon">{{ icon }}</span>
+      <Icon class="node-icon" :value="icon" />
       <span class="node-title">{{ title }}</span>
       <span v-if="isHeartbeat" class="node-heartbeat" title="系统心跳任务自动发送">♥ 心跳</span>
       <!-- 收起态展示单行摘要（深层级 / 子步骤默认收起时，让用户无需展开即知内容）。
@@ -103,6 +103,7 @@
 <script setup lang="ts">
 import { computed, inject, onScopeDispose, ref, watch } from 'vue'
 import { type ChatNode } from '@/schemas/chat_node'
+import Icon from '@/components/common/Icon.vue'
 import { useMessageContent } from '@/composables/useMessageContent'
 import { useRunningClock } from '@/composables/useRunningClock'
 import { SWITCH_BRANCH_KEY } from '@/composables/useChatConnection'
@@ -362,13 +363,13 @@ const headAriaLabel = computed(() => {
   order: 2;
 }
 .node-icon {
+  /* 图标是 `<svg>`（三种形态由 `<Icon>` 解析）：内边距让图形落在 chip 中间，
+     视觉重量与原先 0.62rem 字号的字符相当。 */
   width: 1.125rem;
   height: 1.125rem;
+  padding: 0.1875rem;
+  box-sizing: border-box;
   border-radius: 0.375rem;
-  font-size: 0.62rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
   background: var(--color-chip-bg);
   color: var(--color-chip-fg);

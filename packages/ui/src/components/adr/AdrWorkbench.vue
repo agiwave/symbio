@@ -287,7 +287,7 @@
     :message="pendingActionMessage"
     confirm-text="确认执行"
     danger
-    icon="⚠"
+    icon="warning"
     icon-kind="danger"
     @confirm="confirmAction"
     @cancel="cancelAction"
@@ -302,7 +302,7 @@
     confirm-text="放弃并离开"
     cancel-text="继续编辑"
     danger
-    icon="⚠"
+    icon="warning"
     icon-kind="danger"
     @confirm="confirmLeave"
     @cancel="cancelLeave"

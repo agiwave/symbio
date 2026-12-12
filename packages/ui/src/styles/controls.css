@@ -93,11 +93,14 @@
   color: var(--accent);
 }
 
-/* 侧栏图标尺寸：图标组件自身**不**写死尺寸（见 `registry/adrIcons.svgIcon`），
-   由容器统一给——同一排出现的图标必须一样大，否则就是「随手凑的图」的观感。 */
-.nav-btn svg {
+/* 侧栏图标尺寸：图标组件自身**不**写死尺寸（见 `components/common/Icon.vue`），
+   由容器统一给——同一排出现的图标必须一样大，否则就是「随手凑的图」的观感。
+   两种形态各来一条：`<svg>` 与 emoji（图标字符串可能是 emoji，见 DE-065）。 */
+.nav-btn svg,
+.nav-btn .icon-emoji {
   width: 1.125rem;
   height: 1.125rem;
+  font-size: 1rem;
   flex-shrink: 0;
 }
 /* 计数角标（nav-btn 右上角） */

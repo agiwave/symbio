@@ -38,7 +38,7 @@ use async_trait::async_trait;
 use symbio_plugin_api::chat_node::ChatNode;
 use symbio_plugin_api::{CapabilityMeta, ExecEnv, PluginError};
 
-/// 单次往返的运行期环境（执行体装配，实现体按需消费；DE-065 §3）。
+/// 单次往返的运行期环境（执行体装配，实现体按需消费；DE-066 §3）。
 ///
 /// 两项都来自**会话事实**而不是 provider 配置：CLI 侧会话续谈按智能体会话隔离
 /// （`model.cli_session` 事实），工作目录属于会话（`agent.config` 的 `workdir` 键）。

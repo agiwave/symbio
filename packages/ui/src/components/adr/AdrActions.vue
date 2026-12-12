@@ -2,9 +2,14 @@
   AdrActions — 节点动作按钮统一渲染件（机制内置，唯一实现）
 
   机制约定（§2.3 统一动作区）：动作 = 图标优先（图标按钮 + tooltip 显示
-  动作名 / 进行中文案），无图标映射的动作回落为文字按钮；同一行内图标与
+  动作名 / 进行中文案），**动作没带图标**时回落为文字按钮；同一行内图标与
   文字按钮共用同一套骨架样式，保持与自定义详情页动作区（如聊天头部
   .header-btn）同构的简洁形态。
+
+  图标从哪来：`DetailAction.icon` 是**图标字符串**（SVG 片段 / `vap` 地址 /
+  emoji / 通用图元标识），本组件只把它交给 `<Icon>`，不判断形态、不拼 SVG。
+  动作**没带** `icon` 就退回文字按钮——组件里没有任何「动作 id → 图」的字典，
+  那正是本机制要消灭的第二处真相。
 
   消费方（全部在详情页内部渲染，页面不得另加外框）：
   - DetailForm（定义驱动）；
@@ -18,8 +23,8 @@
 
   `open-container`（进入节点同名目录）是**导航**，不是对资源的操作：访问层在
   `schema.client_action_effects` 里把它标成纯前端动作（`open`），前端直接打开
-  地址页，不产生后端往返。这里只负责视觉上把它与操作按钮分开（图标换成「进入」形，
-  见 registry/adrIcons 的 ACTION_ICONS）——所有渲染器共用，无需各自处理。
+  地址页，不产生后端往返。这里只负责视觉上把它与操作按钮分开（`is-next-level`
+  拉开间距）；「进入」那个图标由后端在动作定义里给——所有渲染器共用，无需各自处理。
 -->
 <template>
   <template v-for="(a, i) in actions" :key="a.id + ':' + i">
@@ -37,18 +42,7 @@
       <!-- 图标按钮：tooltip = 动作名（进行中显示 busy_label）。
            主要 / 危险动作再补一个文字标签（见 showLabel）——图标猜不出「保存」
            还是「还原」，而这两个是全页最常用、误点代价最大的两个。 -->
-      <svg
-        v-if="iconOf(a)"
-        viewBox="0 0 24 24"
-        width="15"
-        height="15"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        v-html="iconOf(a)"
-      />
+      <Icon v-if="iconOf(a)" class="ea-icon" :value="iconOf(a)" />
       <span v-if="showLabel(a)" class="ea-label">{{ label(a, i) }}</span>
       <template v-if="!iconOf(a)">{{ label(a, i) }}</template>
     </button>
@@ -58,7 +52,8 @@
 <script setup lang="ts">
 import type { DetailAction } from '@/schemas/adr'
 import { DETAIL_ACTION_OPEN_CONTAINER } from '@/schemas/adr'
-import { getActionIcon } from '@/registry/adrIcons'
+import Icon from '@/components/common/Icon.vue'
+import { iconValueOf } from '@/icons'
 
 const props = defineProps<{
   /** 动作清单（调用方完成条件求值 / 排序 / 注入合并） */
@@ -90,10 +85,6 @@ function isNextLevel(a: DetailAction): boolean {
   return a.id === DETAIL_ACTION_OPEN_CONTAINER
 }
 
-function iconOf(a: DetailAction): string | undefined {
-  return getActionIcon(a)
-}
-
 /**
  * 是否在图标之外再显示文字。
  *
@@ -101,6 +92,18 @@ function iconOf(a: DetailAction): string | undefined {
  * 会把详情头部撑满），但「保存 / 删除」这类高频且不可猜测的动作，图标不足以
  * 让人在点之前确认。其余动作保持纯图标 + tooltip。
  */
+/**
+ * 这个动作的图标串。
+ *
+ * **只**取动作自报的 `icon`。动作 id 是契约键（`save` / `delete` /
+ * `open-container` …），它不描述图形；过去这里在 id 上查一次「名字 → 图」的
+ * 兼容层，结果是新增动作只要忘了声明图标，用户就会看到一排同款图形。现在缺图标
+ * 就是文字按钮（见文件头的机制约定），缺口会自己显形。
+ */
+function iconOf(a: DetailAction): string | undefined {
+  return iconValueOf(a.icon)
+}
+
 function showLabel(a: DetailAction): boolean {
   return Boolean(iconOf(a)) && (a.style === 'primary' || a.style === 'danger')
 }
@@ -155,8 +158,20 @@ function isDisabled(i: number): boolean {
 .ea-btn.primary:hover:not(:disabled) { background: var(--accent-subtle-bg); color: var(--accent); }
 .ea-btn.danger { color: var(--text-secondary); }
 .ea-btn.danger:hover:not(:disabled) { background: var(--danger-bg); color: var(--danger-fg); }
-/* 文字回落按钮（无图标映射） */
+/* 文字回落按钮（动作没带图标） */
 .ea-btn.is-text { padding: 0 0.55rem; }
+
+/*
+ * 图标格子：宽高用 CSS 定而不是 `<svg width>` 属性——同一个位置也可能是一枚
+ * emoji（图标字符串的 emoji 形态），属性对 `<span>` 无效，两形态的格子就会不一样大。
+ */
+.ea-icon {
+  width: 15px;
+  height: 15px;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
 
 /* 图标 + 文字（主要 / 危险动作） */
 .ea-label { font-size: 0.75rem; line-height: 1; }

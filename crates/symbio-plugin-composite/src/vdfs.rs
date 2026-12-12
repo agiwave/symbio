@@ -251,7 +251,7 @@ fn inject_actions(node: &mut VdfsNode) {
                         "id": ACTION_DELETE,
                         "label": "删除",
                         "style": "danger",
-                        "icon": "delete",
+                        "icon": "🗑",
                         "busy_label": "删除中…",
                     }));
                 }

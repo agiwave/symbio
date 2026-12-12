@@ -163,7 +163,7 @@ pub struct RoundOutput {
     /// adapter 边界折好。`None` = 没有价格配置或没有实测用量——**两种都不写零账**
     /// （「没定价」与「明确免费」由 `Some(amount_nano: 0)` 分辨）。
     pub spend: Option<ModelSpend>,
-    /// 本轮 CLI 侧会话 id（仅 `stdio` 型实现填写，DE-065 §3.1）：执行体据此
+    /// 本轮 CLI 侧会话 id（仅 `stdio` 型实现填写，DE-066 §3.1）：执行体据此
     /// 落 `model.cli_session` 事实供下轮续谈。`None` = 无会话可续（`http` 型恒空）。
     pub cli_session: Option<String>,
 }

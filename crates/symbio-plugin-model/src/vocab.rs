@@ -26,7 +26,7 @@ pub(crate) const OWNER: &str = "crates/symbio-plugin-model";
 /// 与 `reason`；会话投影按格位 + `key = chat.assistant.final` 认它。
 pub(crate) const EVENT_MODEL_SPEECH_DENIED: &str = "model.speech.denied";
 
-/// CLI 侧会话续谈映射：**本插件私有**（DE-065 §3.1）。
+/// CLI 侧会话续谈映射：**本插件私有**（DE-066 §3.1）。
 ///
 /// 载荷 `{provider_id, session_id}`：`stdio` 型执行体每轮成功后落一条，下一轮
 /// 读回最近一条同 provider 的事实续谈；`session_id` 置空 = 失效标记，下轮开新

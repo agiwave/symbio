@@ -47,6 +47,8 @@ export const READBACK_REASON = {
   JUMP_TARGET: 'jump-target',
   /** **整份转写重读**：打开会话时取历史（与实时面无关） */
   TRANSCRIPT_LOAD: 'transcript-load',
+  /** **图标资产**：`vap` 形态的图标读一次 SVG 文件（按地址缓存，见 `icons/assets`） */
+  ICON_ASSET: 'icon-asset',
 } as const
 
 export type ReadbackReason = (typeof READBACK_REASON)[keyof typeof READBACK_REASON]

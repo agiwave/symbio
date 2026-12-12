@@ -41,6 +41,7 @@ import {
   type NodeKind,
 } from '@/schemas/chat_node'
 import { setAdrRoot } from '@/schemas/adrRoot'
+import { iconValueOf } from '@/icons'
 import {
   DEEP_COLLAPSE_LEVEL,
   MESSAGE_ROLE_LABELS,
@@ -164,16 +165,29 @@ describe('messageIcon：判定顺序（数据优先，退多数形态表）', ()
   it('折叠叶 / 容器 / 交互各取自己格的缺省图标', () => {
     expect(messageIcon(facets({ type: NODE_KIND_NOTICE }))).toBe('💭')
     expect(messageIcon(facets({ type: NODE_KIND_INTERACTION }))).toBe('❓')
+    expect(messageIcon(facets({ type: NODE_KIND_SKELETON }))).toBe('🤖')
+    expect(messageIcon(facets({ type: NODE_KIND_TYPING }))).toBe('⏳')
   })
 
-  it('容器按是否子会话区分：子会话用 ↳，根级用 AI', () => {
-    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subAgent: false }))).toBe('AI')
-    expect(messageIcon(facets({ type: NODE_KIND_SKELETON, subAgent: true }))).toBe('↳')
-  })
-
-  it('工具返回用 ↩，其余叶子内容用 💬', () => {
-    expect(messageIcon(facets({ role: CHAT_ROLE_TOOL, toolResult: true }))).toBe('↩')
+  it('工具返回用收件箱，其余叶子内容用气泡', () => {
+    expect(messageIcon(facets({ role: CHAT_ROLE_TOOL, toolResult: true }))).toBe('📥')
     expect(messageIcon(facets({}))).toBe('💬')
+  })
+
+  it('取值都是 `<Icon>` 认得的图标串（emoji 形态），不是前端自造的名字', () => {
+    // 判据：表里任何一个取值都必须能被解析——否则那一格永远不会画出来。
+    for (const f of [
+      facets({}),
+      facets({ type: NODE_KIND_NOTICE }),
+      facets({ type: NODE_KIND_SKELETON }),
+      facets({ type: NODE_KIND_INTERACTION }),
+      facets({ type: NODE_KIND_TYPING }),
+      facets({ role: CHAT_ROLE_USER }),
+      facets({ type: NODE_KIND_BODY, toolRequest: true }),
+      facets({ role: CHAT_ROLE_TOOL, toolResult: true }),
+    ]) {
+      expect(iconValueOf(messageIcon(f)), messageIcon(f)).toBeTruthy()
+    }
   })
 })
 

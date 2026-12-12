@@ -64,7 +64,7 @@ pub(crate) fn heartbeat_field() -> DetailField {
         label: "心跳任务".to_string(),
         description: Some("会话空闲时自动触发一次对话（定时任务）".to_string()),
         widget: "form".to_string(),
-        icon: Some("heartbeat".to_string()),
+        icon: Some("⏰".to_string()),
         options: vec![option("true", "已开启", ""), option("false", "未开启", "")],
         default: Some(heartbeat_defaults()),
         form: Some(Box::new(heartbeat_definition())),

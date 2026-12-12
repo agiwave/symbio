@@ -1,4 +1,4 @@
-//! `StdioProvider` —— `kind = stdio` 模型 provider 的进程内直调（DE-065）。
+//! `StdioProvider` —— `kind = stdio` 模型 provider 的进程内直调（DE-066）。
 //!
 //! 翻译契约：会话消息拍平成 prompt → 按家族旗标拉起 CLI → stdout 逐行即增量 →
 //! 合成 OpenAI Chat 形状的 SSE 帧 → 经与 `http` 型**同一条** [`parse_sse_chunks`]
@@ -8,13 +8,13 @@
 //! - **拍平**（[`flatten_request`]）：CLI 的输入词汇只有一段 prompt。`system`
 //!   单独留下（qoder 有 `--system-prompt` 旗标），其余按 `User: / Assistant: /
 //!   Tool: ` 行标注；请求里的 `tools` **不透传**（CLI 的内部工具属于 CLI 自己的
-//!   世界，DE-065 §6）。
+//!   世界，DE-066 §6）。
 //! - **流式**（[`round_trip`]）：spawn → 逐行合成帧 → 退出码落账。纪律与 MCP
 //!   stdio 同族：`kill_on_drop(true)`、超时即杀、中止即杀、Windows 不弹控制台窗口。
 //!
 //! 会话续谈**不落文件**：执行体从 `model.cli_session` 事实读回上一轮会话 id
 //! （经 [`RoundRuntime::cli_session`] 传入），成功轮把本轮会话 id 写回
-//! [`RoundOutput::cli_session`] 由执行体落事实（DE-065 §3.1）。工作目录同属
+//! [`RoundOutput::cli_session`] 由执行体落事实（DE-066 §3.1）。工作目录同属
 //! 会话事实（`agent.config` 的 `workdir`），不在 provider 配置里。
 
 use std::collections::BTreeMap;
@@ -37,7 +37,7 @@ use crate::provider::{ModelProvider, RoundRuntime};
 use crate::round::RoundOutput;
 use crate::stream::parse_sse_chunks;
 
-/// CLI 家族：Qoder（`qoderclicn`）。旗标见 DE-065 §4.2。
+/// CLI 家族：Qoder（`qoderclicn`）。旗标见 DE-066 §4.2。
 pub(crate) const CLI_FAMILY_QODER: &str = "qoder";
 /// CLI 家族：CodeBuddy。无系统提示词旗标（并入 prompt）。
 pub(crate) const CLI_FAMILY_CODEBUDDY: &str = "codebuddy";
@@ -101,7 +101,7 @@ fn role_label(role: &str) -> &str {
     }
 }
 
-/// OpenAI Chat 请求体 → 拍平结果。`tools` 不透传（DE-065 §6）。
+/// OpenAI Chat 请求体 → 拍平结果。`tools` 不透传（DE-066 §6）。
 fn flatten_request(body: &Value) -> Flattened {
     let messages = body
         .get("messages")
@@ -355,7 +355,7 @@ enum RunRender {
     ConsumerGone,
 }
 
-/// `kind = stdio` 的模型 provider 实现体（DE-065）。
+/// `kind = stdio` 的模型 provider 实现体（DE-066）。
 ///
 /// 与 [`crate::bound_provider::BoundProvider`] 并列的第二个实现体：`ModelProvider`
 /// 是本插件私有契约，加实现不动任何跨插件协议面。协议侧直接构造

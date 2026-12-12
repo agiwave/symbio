@@ -45,7 +45,7 @@
       :message="pendingDeleteMessage"
       :confirm-text="pendingDelete && pendingDelete.count > 1 ? '删除这些消息' : '删除'"
       danger
-      icon="🗑"
+      icon="trash"
       icon-kind="danger"
       @confirm="confirmDelete"
       @cancel="pendingDelete = null"

@@ -260,7 +260,7 @@ impl LineProgress {
 ///
 /// 本函数是 [`parse_sse_chunks`] 的薄包装：HTTP 响应经 `bytes_stream()` 进来。
 /// `stdio` 型 provider 把子进程 stdout 合成成同形状的帧流，直接走泛型版
-/// （DE-065 §4.3：两条传输共用同一条解析管道）。
+/// （DE-066 §4.3：两条传输共用同一条解析管道）。
 pub async fn parse_sse_stream(
     response: reqwest::Response,
     root_id: &str,

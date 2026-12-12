@@ -41,7 +41,7 @@
           <path d="M6 4 L10 8 L6 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
-      <component :is="icon" v-if="icon" class="tree-icon" />
+      <Icon v-if="icon" :value="icon" class="tree-icon" />
       <span class="tree-title" :title="node.item.title || node.item.name">
         {{ node.item.title || node.item.name }}
       </span>
@@ -80,6 +80,7 @@ import {
   cardBadgeOf,
   cardIconOf,
 } from '@/registry/adrCards'
+import Icon from '@/components/common/Icon.vue'
 import { adrAccessOf, type AdrItem, type AdrTreeNode } from '@/schemas/adr'
 
 const props = withDefaults(

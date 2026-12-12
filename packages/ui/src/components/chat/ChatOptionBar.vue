@@ -47,7 +47,7 @@
            「点了没反应」。忙态必须看得见，且只标在那一格上——全部一起转圈就看不出
            是哪次写入在途。 -->
       <span v-if="busy && busyKey === f.key" class="opt-spinner" aria-hidden="true" />
-      <span v-else class="opt-icon">{{ fieldIcon(f.icon) }}</span>
+      <Icon v-else class="opt-icon" :value="f.icon ?? DEFAULT_FIELD_ICON" />
       <span class="opt-text">{{ compactFieldText(f, rawValue(f)) }}</span>
       <span v-if="opensMenu(f)" class="opt-arrow" :class="{ open: openKey === f.key }">▾</span>
     </button>
@@ -94,7 +94,7 @@
             :title="o.description || o.label"
             @click.stop="choose(openField, o.value)"
           >
-            <span class="mi-icon">{{ fieldIcon() }}</span>
+            <Icon class="mi-icon" :value="DEFAULT_FIELD_ICON" />
             <span class="mi-text">
               <span class="mi-label">{{ o.label }}</span>
               <span v-if="o.description" class="mi-desc">{{ o.description }}</span>
@@ -140,7 +140,7 @@ import { routerKey } from 'vue-router'
 import OptionFormDialog from './OptionFormDialog.vue'
 import DirectoryPicker from '@/components/common/DirectoryPicker.vue'
 import { useAgentOptionBar } from '@/composables/useAgentOptionBar'
-import { fieldIcon } from '@/registry/adrIcons'
+import Icon from '@/components/common/Icon.vue'
 import { pickPath } from '@/services/nativePick'
 import { getWorkspacePath } from '@/services/home'
 import { useToast } from '@/composables/useToast'
@@ -152,6 +152,14 @@ import {
   type DetailOption,
   type DetailPick,
 } from '@/schemas/adr'
+
+/**
+ * 字段没带图标时的兜底（通用齿轮）。
+ *
+ * 业务图标一律随字段从后端下发（`DetailField.icon` 是图标字符串，不是图标名）；
+ * 前端只保留这一个**与业务无关**的兜底，避免某一格忽然空一块。
+ */
+const DEFAULT_FIELD_ICON = 'gear'
 
 const props = withDefaults(
   defineProps<{
@@ -571,8 +579,9 @@ onBeforeUnmount(() => {
 }
 
 .opt-icon {
-  font-size: 0.875rem;
-  line-height: 1;
+  /* 图标是 `<svg>`：尺寸由容器定（`Icon` 不写死），字号不再参与 */
+  width: 0.875rem;
+  height: 0.875rem;
   flex-shrink: 0;
 }
 
@@ -698,7 +707,8 @@ onBeforeUnmount(() => {
 }
 
 .mi-icon {
-  font-size: 1.125rem;
+  width: 1.125rem;
+  height: 1.125rem;
   flex-shrink: 0;
 }
 

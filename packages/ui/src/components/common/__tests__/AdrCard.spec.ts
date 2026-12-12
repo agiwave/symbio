@@ -22,15 +22,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, markRaw, nextTick } from 'vue'
+import { nextTick } from 'vue'
 import AdrCard from '../AdrCard.vue'
 
-const ICON_STUB = markRaw(
-  defineComponent({
-    name: 'CardIconStub',
-    render: () => h('svg', { class: 'icon-stub' }),
-  })
-)
+/** 后端自报的图标是图标字符串（SVG 片段），卡片只负责转交 */
+const ICON = '<path d="M1 1L2 2"/>'
 
 function mountCard(props: Record<string, unknown> = {}, slots: Record<string, string> = {}) {
   return mount(AdrCard, { props: { title: '一张卡', ...props }, slots })
@@ -99,8 +95,10 @@ describe('AdrCard — 状态点与图标', () => {
 
   it('图标是可选的：给了才渲染，且带 .card-icon（尺寸归 CSS）', () => {
     expect(mountCard().find('.card-icon').exists()).toBe(false)
-    const w = mountCard({ icon: ICON_STUB })
-    expect(w.find('.card-icon.icon-stub').exists()).toBe(true)
+    const w = mountCard({ icon: ICON })
+    const svg = w.find('.card-icon')
+    expect(svg.element.tagName.toLowerCase()).toBe('svg')
+    expect(svg.find('path').attributes('d')).toBe('M1 1L2 2')
   })
 })
 

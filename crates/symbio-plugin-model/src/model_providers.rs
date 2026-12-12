@@ -26,7 +26,7 @@ fn default_provider_name() -> String {
     "Default".to_string()
 }
 
-/// 模型来源类型（命名对齐 MCP 传输层惯例，裁决见 DE-065）。
+/// 模型来源类型（命名对齐 MCP 传输层惯例，裁决见 DE-066）。
 pub const MODEL_KIND_HTTP: &str = "http";
 pub const MODEL_KIND_STDIO: &str = "stdio";
 // `"local"` 不在这里立常量家：同一拼写已有 `PLUGIN_ID_LOCAL`（symbio-plugin-local），

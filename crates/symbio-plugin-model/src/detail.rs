@@ -749,8 +749,8 @@ pub fn model_detail_definition() -> DetailDefinition {
                 id: "save".into(),
                 label: "跳过校验保存".into(),
                 style: "secondary".into(),
-                // 同为 save 的第二形态：显式指定图标区分（其余动作按 id 默认图标）
-                icon: Some("save-skip".into()),
+                // 同为 save 的第二形态：显式指定图标区分
+                icon: Some("💾".into()),
                 payload: Some(serde_json::json!({ "skip_validation": true })),
                 ..Default::default()
             },
@@ -773,6 +773,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 id: "model.delete_file".into(),
                 label: "删除模型文件".into(),
                 style: "icon".into(),
+                icon: Some("🗑".into()),
                 when: Some(local_only()),
                 ..Default::default()
             },
@@ -787,7 +788,7 @@ pub fn model_detail_definition() -> DetailDefinition {
                 label: "设为默认 Provider".into(),
                 style: "icon".into(),
                 // 动作 id 是契约键（非机制语义 id），图标需显式给出。
-                icon: Some("set-default".into()),
+                icon: Some("⭐".into()),
                 when: Some(DetailCondition {
                     all: vec![
                         DetailCondition {

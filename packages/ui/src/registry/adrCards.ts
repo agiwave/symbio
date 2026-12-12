@@ -7,11 +7,12 @@
  * 注释钉不住回归——它们既不在能直接测的地方，也随组件一起膨胀。搬到这里之后：
  * 规则与规则的实现在同一处，且可单测（见 `registry/__tests__/adrCards.spec.ts`）。
  *
- * ## 分层（与 registry/adrTypes.ts / adrIcons.ts 同一套）
+ * ## 分层（与 registry/adrTypes.ts 同一套）
  *
  * - **数据/能力**（存在、访问位、顺序、类型清单）一律来自后端，**不在本模块**；
  * - **机制映射**（`ext` → 渲染器）在 `adrTypes.ts`，**不在本模块**；
- * - **图标映射**（kind / kind:ext → 图标组件）在 `adrIcons.ts`，本模块只**查**它；
+ * - **图标**不是映射：节点自报的 `plugin_icon` 是**图标字符串**，本模块只做
+ *   「这是不是一个图标」的校验（`icons.iconValueOf`），图形怎么解析归 `icons/`；
  * - 本模块只做最后一跳：**节点 → 卡片上那几个可见元素取什么值**。
  *
  * ## 三条不许回退的约定
@@ -27,10 +28,9 @@
  * 规范：../../../../docs/003-design/010-ADR前端页面规范.md · ../../../../docs/003-design/009-VDFS规范.md
  */
 
-import type { Component } from 'vue'
 import { isAdrDir, type AdrNode } from '@/schemas/adr'
 import { formatDateTime, relativeTime } from '@/utils/time'
-import { iconForNode } from '@/registry/adrIcons'
+import { iconValueOf } from '@/icons'
 
 /** 卡片状态点取值（与 `AdrCard` 的 `status` prop 同域） */
 export type CardStatus = 'active' | 'working' | 'disabled' | 'warning' | 'error' | 'muted'
@@ -116,14 +116,14 @@ export function cardTagsOf(n: AdrNode, now = Date.now()): CardTag[] {
 }
 
 /**
- * 图标：把节点交给 `iconForNode`（取图标这件事的唯一实现，回退链见其文档）。
+ * 图标：读节点自报的 `plugin_icon`，只校验不解析。
  *
- * 本函数只是**卡片这一侧的壳**：以前它自己写了一遍「项级 → kind → 名字」，
- * 侧栏另写了一遍（且只有一级），于是同一种资源在两处显示成不同的图标。
- * 现在两处调的是同一个函数，不再有「哪一处才是对的」这个问题。
+ * 返回的是**图标字符串**（SVG 片段 / `vap` 地址），交给 `<Icon>` 去画。
+ * 卡片与左栏取同一个来源、同一个校验，因此同一种资源在两处不会长出不同的图
+ * ——过去两处各写一遍「项级 → kind → 名字」，漏改一处就退化成整排同款文件夹。
  *
- * 查不到时返回 `undefined`——由 `AdrCard` 决定此时不画图标。
+ * 非法 / 未声明 → `undefined`，由 `AdrCard` 决定此时不画图标。
  */
-export function cardIconOf(n: AdrNode): Component | undefined {
-  return iconForNode(n)
+export function cardIconOf(n: AdrNode): string | undefined {
+  return iconValueOf(n.plugin_icon)
 }

@@ -163,7 +163,7 @@ type RoundInputView = (
 /// 一次往返的输入视图：**全从事实读**（写方是谁不问）。
 ///
 /// - system prompt / tools / workdir：最近一条 `agent.config` 事实的同名字段
-///   （无则空）；workdir 属于会话不属于模型（DE-065 §3），缺席 ⇒ `None`；
+///   （无则空）；workdir 属于会话不属于模型（DE-066 §3），缺席 ⇒ `None`；
 /// - messages：`user.message`、本端口已落的 `response`、工具产物 `artifact.added`、
 ///   以及轮内追加的 `message.added`（含 `elision` 的省略形态）。
 ///
@@ -585,7 +585,7 @@ impl PortExecutor for ModelExecutor {
             .and_then(crate::plugin::config_id_of)
             .and_then(|id| self.catalog.iter().find(|p| p.provider_id() == id))
             .unwrap_or(&self.active);
-        // 运行期环境（DE-065 §3）：CLI 会话续谈只在 provider 持有会话时读回——
+        // 运行期环境（DE-066 §3）：CLI 会话续谈只在 provider 持有会话时读回——
         // 最近一条同 provider 的 `model.cli_session` 事实；空 / 缺席 = 失效标记
         // ⇒ `None`（下轮开新会话）。`http` 型两者都不消费，装配无副作用。
         let cli_session = if provider.cli_session_enabled() {
@@ -933,7 +933,7 @@ impl PortExecutor for ModelExecutor {
                 exec.emit.emit(markers).await;
             }
         }
-        // CLI 会话事实（DE-065 §3.1）：`stdio` 型 provider 生效时每轮恰落一条——
+        // CLI 会话事实（DE-066 §3.1）：`stdio` 型 provider 生效时每轮恰落一条——
         // 成功 ⇒ 本轮会话 id（下轮 `-r` 续谈）；失败 / 中止 ⇒ 失效标记（空
         // `session_id`，下轮开新会话）。两类键不同，同轮成功 + 失效可共存，
         // 读者按 seq 取最新一条。幂等键含 `root_id`：重放被事实源吸收。
@@ -969,7 +969,7 @@ impl PortExecutor for ModelExecutor {
     }
 }
 
-/// 读回同 provider 的最近一条 CLI 会话 id（DE-065 §3.1）。
+/// 读回同 provider 的最近一条 CLI 会话 id（DE-066 §3.1）。
 ///
 /// `session_id` 空 / 缺席 = 失效标记（CLI 报错退出时落的），折成 `None`——
 /// 下轮自然开新会话。找不到事实同样是 `None`（首轮）。

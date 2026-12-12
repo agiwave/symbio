@@ -22,7 +22,9 @@
     @close="onCancel"
   >
     <header v-if="title" class="confirm-header">
-      <span v-if="icon" class="confirm-icon" :class="iconClass">{{ icon }}</span>
+      <span v-if="icon" class="confirm-icon" :class="iconClass">
+        <Icon :value="icon" :stroke-width="2" />
+      </span>
       <h3 :id="titleId" class="confirm-title">{{ title }}</h3>
     </header>
     <div :id="messageId" class="confirm-message">
@@ -52,6 +54,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import BaseModal from './BaseModal.vue'
+import Icon from './Icon.vue'
 
 interface Props {
   /** 是否可见 */
@@ -66,7 +69,7 @@ interface Props {
   cancelText?: string
   /** 是否为危险操作（变红按钮） */
   danger?: boolean
-  /** 图标 emoji 或字符 */
+  /** 图标字符串（内置标识如 `warning` / `trash`，或 SVG 片段；见 `icons/`） */
   icon?: string
   /** 图标变体（info / warning / danger） */
   iconKind?: 'info' | 'warning' | 'danger'
@@ -133,9 +136,10 @@ function onConfirm() {
 }
 
 .confirm-icon {
-  font-size: 1.4rem;
   width: 2rem;
   height: 2rem;
+  padding: 0.5rem;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -146,6 +150,13 @@ function onConfirm() {
 .confirm-icon.kind-info { background: var(--info-bg); }
 .confirm-icon.kind-warning { background: var(--warning-bg); }
 .confirm-icon.kind-danger { background: var(--danger-bg); }
+/* 图标本体：`Icon` 不写死尺寸（根元素即 `<svg>`），这里给圆形徽标内那 1rem 的格子。 */
+.confirm-icon :deep(svg),
+.confirm-icon :deep(.icon-emoji) {
+  width: 1rem;
+  height: 1rem;
+  font-size: 1rem;
+}
 
 .confirm-title {
   margin: 0;

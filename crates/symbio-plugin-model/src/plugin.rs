@@ -5,7 +5,7 @@
 //! - Provider 注册：traverse 时按上下文解析出唯一生效 Provider
 //!   （`ctx[MODEL_ADR]` > 默认 > 首个启用），按 kind 绑定实现体——
 //!   `http` ⇒ `BoundProvider`（配置 + 协议钩子）、`stdio` ⇒ `StdioProvider`
-//!   （CLI 进程内直调，DE-065）——注册进 CAPABILITY_VISITOR。本插件只做
+//!   （CLI 进程内直调，DE-066）——注册进 CAPABILITY_VISITOR。本插件只做
 //!   无状态 LLM 网关：chat 编排与限流属于 agent 插件
 
 use super::bound_provider::BoundProvider;
@@ -239,7 +239,7 @@ impl ModelPlugin {
 
     /// 验证配置是否可用（按 kind 分派探针）。
     ///
-    /// - `stdio`：可执行文件探针（家族合法 + 文件存在；DE-065 §4.4——不做完整
+    /// - `stdio`：可执行文件探针（家族合法 + 文件存在；DE-066 §4.4——不做完整
     ///   CLI 调用，真实失败在第一轮调用时响亮呈现）；
     /// - `local`：**预留**——引擎托管未实现，没有可探测的连接目标；
     /// - 其余（`http`，含旧值 `remote`）：直调 `ModelProtocol::ping`（最小代价
@@ -393,7 +393,7 @@ fn provider_field(
         label: "Model".to_string(),
         description: Some("选择本次会话使用的模型配置".to_string()),
         widget: "select".to_string(),
-        icon: Some("model".to_string()),
+        icon: Some("🧠".to_string()),
         default: effective.map(config_adr).map(|adr| json!(adr)),
         options,
         ..Default::default()
@@ -788,7 +788,7 @@ impl ModelPlugin {
     /// 连接测试：草稿按补丁合并，只验证不落盘。
     ///
     /// 探针按 kind 分派（见 [`Self::validate_config`]）：`http` 打最小请求，
-    /// `stdio` 只核可执行文件可解析（DE-065 §4.4），`local` 预留不探测。
+    /// `stdio` 只核可执行文件可解析（DE-066 §4.4），`local` 预留不探测。
     async fn test_of(
         &self,
         id: &str,
@@ -1342,7 +1342,7 @@ impl Plugin for ModelPlugin {
             let mut active_in_catalog = false;
             for p in providers.providers.values().filter(|p| p.enabled) {
                 let is_active = active.as_ref().is_some_and(|a| a.id == p.id);
-                // `local`：**预留**——引擎托管未实现（DE-065 §7），模型文件字段只是
+                // `local`：**预留**——引擎托管未实现（DE-066 §7），模型文件字段只是
                 // 资源面占位。生效者是它 ⇒ 报进能力错误桶，不猜一个别的模型。
                 if p.is_local() {
                     let message = "本地模型预留：引擎托管未实现".to_string();
@@ -1356,7 +1356,7 @@ impl Plugin for ModelPlugin {
                     }
                     continue;
                 }
-                // `stdio`：进程内直调（DE-065）。探针只核可执行文件可解析；
+                // `stdio`：进程内直调（DE-066）。探针只核可执行文件可解析；
                 // 真实失败（登录态、进程崩溃）在第一轮调用时响亮呈现。
                 if p.is_stdio() {
                     if let Err(message) = probe_executable(p) {

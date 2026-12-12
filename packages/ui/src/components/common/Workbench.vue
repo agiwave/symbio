@@ -40,21 +40,10 @@
           :title="it.label"
           @click="$emit('rail-select', it.key)"
         >
-          <component :is="it.icon" v-if="it.icon" />
-          <!-- 未登记图标的**目录**兜底：必须是文件夹，不能是文件——
-               侧栏项一律是目录（`<根>` 的挂载点），用文件图标是语义错配。
-               尺寸同样交给 CSS（`.nav-btn svg`）。 -->
-          <svg
-            v-else
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-          </svg>
+          <!-- 类别图标：后端节点自报的图标字符串（SVG 片段 / `vap` 地址）。
+               未声明时兜底为**文件夹**图元——侧栏项一律是目录（`<根>` 的挂载点），
+               用文件图标是语义错配。尺寸交给 CSS（`.nav-btn svg`）。 -->
+          <Icon :value="it.icon ?? 'folder'" :stroke-width="1.75" />
           <span v-if="it.count" class="nav-count">{{ it.count }}</span>
         </button>
       </div>
@@ -101,10 +90,10 @@
 </template>
 
 <script setup lang="ts">
-import type { Component } from 'vue'
 import { computed } from 'vue'
 import { vOverlayScrollbar } from '@/directives/overlayScrollbar'
 import AdrCardSkeleton from './AdrCardSkeleton.vue'
+import Icon from './Icon.vue'
 
 /**
  * 骨架卡的数量与宽度变化。
@@ -127,8 +116,8 @@ export interface WorkbenchRailItem {
   /** 类别键（provider kind / 容器子类别 kind / VDFS 挂载名） */
   key: string
   label: string
-  /** 类别图标（后端节点自报的 plugin_icon 解析结果；缺省由调用方兜底） */
-  icon?: Component | null
+  /** 类别图标（后端节点自报的 `plugin_icon` 图标字符串；缺省兜底为文件夹） */
+  icon?: string | null
   /** 计数角标（0/undefined 不显示） */
   count?: number
   active?: boolean

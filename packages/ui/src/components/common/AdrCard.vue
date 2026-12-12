@@ -27,7 +27,7 @@
       <div v-if="showStatus" class="status-area">
         <span :class="['status-dot', statusClass]" :title="statusTitle" />
       </div>
-      <component v-if="icon" :is="icon" class="card-icon" />
+      <Icon v-if="icon" :value="icon" class="card-icon" />
       <div class="title-row">
         <span class="title-text" :title="title">{{ title }}</span>
         <span v-if="badge" class="activity-text" :class="badgeClass">{{ badge }}</span>
@@ -50,7 +50,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, type Component } from 'vue'
+import { computed } from 'vue'
+import Icon from './Icon.vue'
 
 interface Tag {
   label: string
@@ -68,8 +69,8 @@ interface AdrCardProps {
   isActive?: boolean
   disabled?: boolean
   tags?: Tag[]
-  /** 类型图标组件（registry/adrIcons 的纯 UI 映射，如设置分区图标） */
-  icon?: Component
+  /** 类型图标字符串（后端自报的 `plugin_icon`；解析与兜底见 `icons/`） */
+  icon?: string
   /** 是否显示状态点（由节点 status 决定；无状态的类型由调用方关闭） */
   showStatus?: boolean
   /** 长列表按 roving tabindex：只有当前浏览项进入 Tab 顺序 */
@@ -207,7 +208,7 @@ function activate() {
 
 /* 类型图标 */
 .card-icon {
-  /* 列表内图标 16px：图标组件不写死尺寸（见 `registry/adrIcons.svgIcon`），
+  /* 列表内图标 16px：`Icon` 不写死尺寸（根元素即 `<svg>`，class 直接命中），
      由本容器定，与侧栏的 20px 各自成立而互不影响。 */
   width: 1rem;
   height: 1rem;
