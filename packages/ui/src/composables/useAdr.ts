@@ -1039,10 +1039,15 @@ export function useAdr(opts: UseAdrOptions) {
   /**
    * 写入选中节点内容（form 传字段值对象，文本渲染器传文本）。
    *
-   * **草稿（新建态）的写入目标 = 当前目录自身**：使用方没有给名字，名字由
-   * provider 生成（`id 归 provider`）——这正是「新建」在机制上的形态，与
-   * 「保存一项已有资源」是同一个动作（同一条 `vdfs.write`），差别只有
-   * 目标地址与 `create` 意图（目录自身没有可覆盖的目标，必须带 create）。
+   * 草稿（新建态）的写入目标按**表单是否已给出 id** 分两种形态，都是同一条
+   * `vdfs.write`，差别只有目标地址与 `create` 意图（新建的目标没有可覆盖的
+   * 旧内容，必须带 create）：
+   * - manifest 里带 id（form 定义声明了 `id_from`，`buildSave` 已派生 slug）
+   *   → **具名写** `<目录>/<id>`。写契约：「具名节点缺省就地创建——配置型
+   *   资源的地址就是它的身份」，skill/model/mcp 皆如此；provider 拿地址末段
+   *   当条目 id，用户填的名字由此成为身份本身。
+   * - 没有 id → **匿名写目录自身**：名字是 provider 的私有知识，保存时由
+   *   后端生成，经回执 `name`/`adr` 交回。
    *
    * 写完落到回执指出的那一项上——新建的落点是刚建出来的条目，而不是那张已经
    * 失效的草稿。落点判据见 `createdItemOf`（两条新建路径共用，不许各写一份）。
@@ -1069,11 +1074,30 @@ export function useAdr(opts: UseAdrOptions) {
     if (!node) return false
     const draft = isAdrDraft(node)
     const text = typeof payload === 'string' ? payload : JSON.stringify(payload)
+    // 草稿且表单已给出 id（upload 绑定的 manifest 必含 id，`buildSave` 按
+    // `id_from` 派生 slug）→ 具名写 `<目录>/<id>`：写契约「具名节点缺省就地
+    // 创建——配置型资源的地址就是它的身份」。没有 id 才匿名写目录自身，
+    // 名字留给 provider 生成。id 含 `/` 等非法形状时回退匿名，不拼进地址。
+    const manifestId =
+      draft && payload && typeof payload === 'object' && typeof payload.id === 'string'
+        ? payload.id.trim()
+        : ''
+    const namedTarget =
+      manifestId && !manifestId.includes('/') && manifestId !== '.' && manifestId !== '..'
+        ? adrJoin(cwd.value, manifestId)
+        : ''
+    // 新建的具名目标撞上已有条目 ⇒ 明示而不是静默覆盖：草稿的语义是「新建」，
+    // 就地创建契约下同名写入会直接改写既有资源。换个名字或从列表选中它编辑。
+    if (namedTarget && items.value.some((n) => n.path === namedTarget)) {
+      showToast('error', `已存在同名条目「${manifestId}」——请换个名称，或从列表中选择它进行编辑`)
+      return false
+    }
+    const draftTarget = namedTarget || cwd.value
     saving.value = true
     detailError.value = ''
     fieldErrors.value = []
     try {
-      const resp = await writeAdr(draft ? cwd.value : node.path, text, draft ? { create: true } : undefined)
+      const resp = await writeAdr(draft ? draftTarget : node.path, text, draft ? { create: true } : undefined)
       showToast('success', draft ? '已新建' : `已保存「${node.title || node.name}」`)
       // 写入可能改变节点元数据（大小/状态）→ 就地重载
       await refresh()
@@ -1101,7 +1125,7 @@ export function useAdr(opts: UseAdrOptions) {
     }
   }
 
-  /** form 渲染器保存入口（DetailForm option 绑定语义：纯字段值） */
+  /** form 渲染器保存入口（upload 绑定的载荷含派生 id，option 绑定为纯字段值） */
   async function saveFields(values: Record<string, unknown>): Promise<boolean> {
     return write(values)
   }
@@ -1297,8 +1321,9 @@ export function useAdr(opts: UseAdrOptions) {
   // 「按目录名回退」的特判。
   //
   // **新建 = 选中一张草稿节点**，与「选中一项」走同一条详情通道：同一个
-  // `ext` → 同一个渲染器 → 同一个保存入口。名字不由前端先问：它是 provider
-  // 的私有知识，保存时由后端生成（写目录自身，见 `write`）。
+  // `ext` → 同一个渲染器 → 同一个保存入口。名字不单独问：声明了 `id_from`
+  // 的表单在保存时派生 slug 具名写（地址就是身份，见 `write`）；没声明的
+  // 匿名写目录自身，名字由 provider 生成。
   //
   // 「导入整包」不在这里：它是**详情页上的一条动作**（由定义声明、经
   // `DetailAction.pack` 表明载荷是一个本地文件），由 `runPackAction` 执行。

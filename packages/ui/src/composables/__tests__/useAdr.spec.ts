@@ -688,7 +688,7 @@ describe('useAdr 新建 = 选中一张草稿节点（与「选中一项」同一
     wrapper.unmount()
   })
 
-  it('草稿保存：写到**目录自身**并带 create 意图（名字由后端生成）', async () => {
+  it('草稿保存（载荷无 id）：匿名写到**目录自身**并带 create 意图（名字由后端生成）', async () => {
     mocks.listAdr.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [] })
     const { api, wrapper } = mountHost(MODEL_DIR)
     await settle()
@@ -706,6 +706,70 @@ describe('useAdr 新建 = 选中一张草稿节点（与「选中一项」同一
     expect(path, '草稿的目标是它所在的那个目录（使用方不说叫什么）').toBe(MODEL_DIR)
     expect(opts).toEqual({ create: true })
     expect(JSON.parse(text), '填好的字段必须原样送出').toEqual({ name: '我的模型' })
+
+    wrapper.unmount()
+  })
+
+  it('草稿保存（载荷带 id）：**具名写** `<目录>/<id>`（地址就是身份，就地创建）', async () => {
+    // skill 这一族的表单声明 `id_from`，`buildSave` 派生 slug 放进 manifest ——
+    // 写契约：「具名节点缺省就地创建——配置型资源的地址就是它的身份」。
+    // 匿名写会让后端生成随机 id，用户填的名字永远对不上（BUG-SR6 死循环）。
+    mocks.listAdr.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [] })
+    const { api, wrapper } = mountHost(MODEL_DIR)
+    await settle()
+    api.startNew()
+    await settle()
+
+    mocks.writeAdr.mockResolvedValue({ path: `${MODEL_DIR}/pdf-extract`, adr: `${MODEL_DIR}/pdf-extract`, created: true })
+    await api.saveFields({ id: 'pdf-extract', name: 'pdf-extract', description: '从 PDF 提取文本' })
+
+    const [path, text, opts] = mocks.writeAdr.mock.calls[0] as [
+      string,
+      string,
+      { create: boolean },
+    ]
+    expect(path, '具名写的目标 = 目录 + id（provider 按地址末段认 id）').toBe(`${MODEL_DIR}/pdf-extract`)
+    expect(opts).toEqual({ create: true })
+    expect(JSON.parse(text)).toEqual({ id: 'pdf-extract', name: 'pdf-extract', description: '从 PDF 提取文本' })
+
+    wrapper.unmount()
+  })
+
+  it('新建的具名目标撞上已有条目：拒绝并明示，不静默覆盖', async () => {
+    // 就地创建契约下同名写入会直接改写既有资源——草稿的语义是「新建」。
+    const clash = {
+      path: `${MODEL_DIR}/pdf-extract`,
+      name: 'pdf-extract',
+      title: 'pdf-extract',
+      kind: 'skill',
+      status: 'active',
+      access: 'rw',
+      ext: 'form',
+    }
+    mocks.listAdr.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [clash] })
+    const { api, wrapper } = mountHost(MODEL_DIR)
+    await settle()
+    api.startNew()
+    await settle()
+
+    await api.saveFields({ id: 'pdf-extract', name: 'pdf-extract' })
+    expect(mocks.writeAdr, '不得发出写请求').not.toHaveBeenCalled()
+
+    wrapper.unmount()
+  })
+
+  it('草稿保存（id 含非法形状）：回退匿名写，不把 `/` 拼进地址', async () => {
+    mocks.listAdr.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [] })
+    const { api, wrapper } = mountHost(MODEL_DIR)
+    await settle()
+    api.startNew()
+    await settle()
+
+    mocks.writeAdr.mockResolvedValue({ path: `${MODEL_DIR}/model-a1b2c3d4`, created: true })
+    await api.saveFields({ id: 'a/b', name: 'x' })
+
+    const [path] = mocks.writeAdr.mock.calls[0] as [string, string, { create: boolean }]
+    expect(path).toBe(MODEL_DIR)
 
     wrapper.unmount()
   })

@@ -13,9 +13,11 @@
 
   ## 通道适配
 
-  VDFS 的通道是 `vdfs.read` / `vdfs.write`。因此本组件把定义适配为
-  `binding: 'option'` —— DetailForm 对它的语义恰好是「数据来自外部、保存
-  只交回纯字段值」：预填来自 `values`，保存 emit 纯字段值，由页面写回 `vdfs.write`。
+  VDFS 的通道是 `vdfs.read` / `vdfs.write`：预填来自 `values`，保存交回字段值
+  由页面写回 `vdfs.write`。**binding 原样保留后端声明**（漏声明才兜底 `option`）：
+  `upload` 是清单型资源的自述——DetailForm 据此在保存载荷里带上按 `id_from`
+  派生的 id，草稿新建因此能具名写入（「配置型资源的地址就是它的身份」）。
+  曾把它一律归一成 `option`，等于丢弃后端声明，新建保存永远匿名、名字对不上。
 
   校验仍由 provider 自持（`vdfs.write` 失败带回字段级错误）。
 
@@ -117,9 +119,10 @@ const DRAFT_UNAVAILABLE_ACTIONS = new Set<string>([
 ])
 
 /**
- * 通道适配：数据一律由 VDFS 承载（`vdfs.read` 取值、`vdfs.write` 保存），
- * 故把定义归一为 `binding: 'option'`。不可写节点同时剥掉写相关的定义动作
- * （避免渲染出无效的「保存」按钮）。
+ * 通道适配：数据一律由 VDFS 承载（`vdfs.read` 取值、`vdfs.write` 保存）。
+ * **binding 保留后端声明**（漏声明才兜底 `option`）：`upload` 是自述「保存交回
+ * id + 完整字段值」，DetailForm 据此派生 id——草稿新建因此具名写入，名字即身份。
+ * 不可写节点同时剥掉写相关的定义动作（避免渲染出无效的「保存」按钮）。
  */
 const definition = computed<DetailDefinition>(() => {
   const raw = (props.node.schema ?? {}) as DetailDefinition
@@ -130,7 +133,7 @@ const definition = computed<DetailDefinition>(() => {
     // 遍历它渲染字段，缺了会 TypeError 白屏。这是机制兜底，不替代 provider
     // 正确下发 schema（见 sandbox 插件 archive_node 的修复）。
     sections: raw.sections ?? [],
-    binding: 'option',
+    binding: raw.binding || 'option',
     // 只读节点原先整表剥掉动作（避免渲染出无效的「保存」/「删除」），但
     // **不依赖原条目写权限**的动作必须保留：「浏览内部」是纯导航，
     // 「测试连接」是只读自检，「导出」是只读打包，「复制」新建另一份档案。

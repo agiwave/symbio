@@ -1,7 +1,8 @@
 /**
  * AdrFormDetail — VDFS `form` 渲染器的**传参基线**（happy-dom）
  *
- * 本渲染器只做一件事：把详情定义适配成 DetailForm 的 `binding: 'option'` 通道。
+ * 本渲染器只做一件事：把节点自述的详情定义直通给 DetailForm（binding 保留后端
+ * 声明，漏声明兜底 `option`；取值经 `values` 显式下传）。
  * 动作按钮来自**节点自述**（`node.schema.actions`，后端声明），没有「机制动作
  * 注入」这第二来源；渲染器只把 DetailForm 的 `action(id, payload)` 原样上抛，
  * 执行方式（写回 / 后端动作 / 纯前端效果）归页面层。
@@ -39,6 +40,17 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
     expect(form.props('values')).toEqual({ base_url: 'https://api' })
     // 节点原样下传（同一份条目，不再映射成另一种摘要形状）
     expect(form.props('node')).toEqual(node)
+  })
+
+  it('binding 透传后端声明（upload 保持 upload；漏声明兜底 option）', () => {
+    // 归一成 option 会丢弃「保存交回 id + 完整字段值」的自述，草稿新建
+    // 因此拿不到派生 id、只能匿名写（BUG-SR6 死循环的通道层根因）。
+    const w = mount(AdrFormDetail, { props: { node: formNode({}), data: null } })
+    expect(w.findComponent(DetailForm).props('definition').binding).toBe('upload')
+    const bare = formNode({})
+    bare.schema = { sections: [] } as unknown as DetailDefinition
+    const w2 = mount(AdrFormDetail, { props: { node: bare, data: null } })
+    expect(w2.findComponent(DetailForm).props('definition').binding).toBe('option')
   })
 
   it('provider 漏挂 schema 时兜底空 sections——DetailForm 不再白屏', () => {
@@ -182,6 +194,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
 
   it('草稿保留测试连接，并上交当前字段而非已保存值', async () => {
     const node = formNode({
+      id_from: ['model'],
       sections: [{ fields: [{ key: 'model', label: '模型', widget: 'text' }] }],
       actions: [
         { id: 'vdfs.test', label: '测试连接', style: 'secondary' },
@@ -189,6 +202,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
       ],
     })
     node.path = ''
+    node.name = ''
     const w = mount(AdrFormDetail, { props: { node, data: null } })
     await w.find<HTMLInputElement>('input[aria-label="模型"]').setValue('draft-model')
     const button = w.find<HTMLButtonElement>('button[title="测试连接"]')
@@ -196,7 +210,8 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
 
     await button.trigger('click')
 
-    expect(w.emitted('action')).toEqual([['vdfs.test', { model: 'draft-model' }]])
+    // upload 绑定的测试动作同样交回派生 id（与保存同一份 buildSave）
+    expect(w.emitted('action')).toEqual([['vdfs.test', { id: 'draft-model', model: 'draft-model' }]])
     expect(w.emitted('save')).toBeUndefined()
   })
 
