@@ -416,20 +416,20 @@ describe('RoomChatPanel 成员', () => {
     expect(hoisted.joinRoom).toHaveBeenCalledWith('@vfs/chat/r1', AGENT_REVIEWER)
   })
 
-  it('可移除成员才有「退出」，且需二次确认', async () => {
+  it('可移除成员才有「移出」，且需二次确认', async () => {
     const w = await bench()
     await w.get('.header-btn').trigger('click')
-    const leave = w.findAll('.drawer-btn').filter((btn) => btn.text() === '退出')
-    // 固定成员（我）不给退出入口：后端恒拒绝，摆出来只是死路
+    const leave = w.findAll('.drawer-btn').filter((btn) => btn.text() === '移出')
+    // 固定成员（我）不给移出入口：后端恒拒绝，摆出来只是死路
     expect(leave).toHaveLength(1)
 
     await leave[0].trigger('click')
     await flushPromises()
-    // 二次确认走 ConfirmDialog：确认键文案是「退出」，不是默认的「确认」
+    // 二次确认走 ConfirmDialog：确认键文案是「移出」，不是默认的「确认」
     const dialog = w.get('.confirm-dialog')
-    expect(dialog.text()).toContain('退出群聊')
+    expect(dialog.text()).toContain('移出成员')
     const confirm = dialog.get('.confirm-btn.primary')
-    expect(confirm.text()).toBe('退出')
+    expect(confirm.text()).toBe('移出')
     await confirm.trigger('click')
     await flushPromises()
     expect(hoisted.leaveRoom).toHaveBeenCalledWith('@vfs/chat/r1/members/assistant')
@@ -447,14 +447,14 @@ describe('RoomChatPanel 动作与只读', () => {
     expect(w.emitted('action')?.[0]).toEqual(['open-container', { kind: 'room' }])
   })
 
-  it('只读房间：不给输入面，也不给加入 / 退出入口', async () => {
+  it('只读房间：不给输入面，也不给加入 / 移出入口', async () => {
     const w = await bench({ readOnly: true })
     expect(w.find('textarea').exists()).toBe(false)
     expect(w.get('.composer-readonly').text()).toContain('只读')
 
     await w.get('.header-btn').trigger('click')
     expect(w.findAll('.drawer-btn').some((btn) => btn.text() === '加入')).toBe(false)
-    expect(w.findAll('.drawer-btn').some((btn) => btn.text() === '退出')).toBe(false)
+    expect(w.findAll('.drawer-btn').some((btn) => btn.text() === '移出')).toBe(false)
   })
 })
 

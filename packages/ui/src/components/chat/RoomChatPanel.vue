@@ -24,7 +24,7 @@
   订阅同一地址前缀的变更并防抖重读：别人（别的成员、别的进程）发来的消息不必刷新
   页面就会出现。
 
-  发送 / 加入 / 退出 / 改名**不走动作区**：它们是这个渲染器自己的数据操作，与
+  发送 / 加入 / 移出 / 改名**不走动作区**：它们是这个渲染器自己的数据操作，与
   会话面板自己发消息同一分工。动作区只放节点自述的动作（进入下一级 / 删除），
   由页面层机制执行——`emit('action', id, payload)` 之后发生什么，本组件不认识。
 -->
@@ -268,14 +268,14 @@
                 <strong>{{ principalName(member) }}</strong>
                 <span v-if="member.description" class="member-sub">{{ member.description }}</span>
               </div>
-              <!-- 「能不能退出」只读后端的 `removable`（必留成员已归并进去），
+              <!-- 「能不能移出」只读后端的 `removable`（必留成员已归并进去），
                    不再拿 `required` 自己否决一次。 -->
               <button
                 v-if="member.removable && !readOnly"
                 class="drawer-btn danger"
                 :disabled="memberBusy === member.principal.principal_adr"
                 @click="askLeave(member)"
-              >退出</button>
+              >移出</button>
             </div>
           </div>
 
@@ -303,9 +303,9 @@
 
     <ConfirmDialog
       :visible="!!pendingLeave"
-      title="退出群聊"
-      :message="pendingLeave ? `确定让 ${principalName(pendingLeave)} 退出这个房间吗？` : ''"
-      confirm-text="退出"
+      title="移出成员"
+      :message="pendingLeave ? `确定将 ${principalName(pendingLeave)} 移出这个房间吗？` : ''"
+      confirm-text="移出"
       danger
       :loading="!!memberBusy"
       @confirm="confirmLeave"
