@@ -31,7 +31,9 @@ fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
 struct FakeRegistry {
     entries: Vec<PluginEntry>,
     /// 收到的启停动作：`(action, payload)`
-    acts: Mutex<Vec<(String, Option<Value>)>>,
+    /// 启停转发回执：`(动作, 通用体桶, 动作桶)`——动作桶是读方 `payload::<T>()`
+    /// 的**首选**来源，两桶必须都带插件名（缺一个就是「停用报缺插件名」的回归）。
+    acts: Mutex<Vec<(String, Option<Value>, Option<Value>)>>,
     /// 收到的卸载路径
     deletes: Mutex<Vec<String>>,
     /// 收到的安装写：`(path, 文本)`
@@ -96,14 +98,16 @@ impl Plugin for FakeRegistry {
                 action @ (plugin_registry::enable::ACTION_KEY
                 | plugin_registry::disable::ACTION_KEY),
             ) => {
-                let payload = ctx
-                    .get_raw(PLUGIN_PAYLOAD_KEY)
-                    .and_then(|value| value.downcast::<Value>().ok())
-                    .map(|value| (*value).clone());
-                self.acts
-                    .lock()
-                    .unwrap()
-                    .push((action.to_string(), payload));
+                let bucket = |key: &str| {
+                    ctx.get_raw(key)
+                        .and_then(|value| value.downcast::<Value>().ok())
+                        .map(|value| (*value).clone())
+                };
+                self.acts.lock().unwrap().push((
+                    action.to_string(),
+                    bucket(PLUGIN_PAYLOAD_KEY),
+                    bucket(action),
+                ));
                 respond(&symbio_plugin_api::action::Outcome {
                     ok: true,
                     message: "ok".to_string(),
@@ -797,7 +801,11 @@ async fn undisablable_required_plugin_hides_both_destructive_actions() {
     assert!(!delete.holds(&m), "必需插件不可删除");
 }
 
-/// 停用：插件名进**载荷**（注册表是根上的视图，停用的插件在资源树里没有位置）
+/// 停用：插件名进**载荷**（注册表是根上的视图，停用的插件在资源树里没有位置）。
+///
+/// 载荷要进**两个桶**：入站动作的请求体按 `from_parts` 落在动作标识桶（空对象也
+/// 是一个值），读方 `payload::<T>()` 优先读它——只写通用体桶时容器读到的仍是
+/// 那份空载荷，表现为点「停用」报「请在载荷里给出插件名」（实测回归）。
 #[tokio::test]
 async fn disable_forwards_the_plugin_name_in_the_payload() {
     let fake = Arc::new(FakeRegistry::new(vec![entry(
@@ -808,22 +816,27 @@ async fn disable_forwards_the_plugin_name_in_the_payload() {
     )]));
     let p = plugin_with(Arc::clone(&fake));
 
-    vdfs(
-        &p,
-        &caller_ctx(Some(VdfsCaller::Manager)),
-        "beta",
+    let ctx = caller_ctx(Some(VdfsCaller::Manager));
+    // 线上形状：动作为 plugin.disable 时，入站请求体 {} 落在动作桶里
+    ctx.set_raw(
         plugin_registry::disable::ACTION_KEY,
-    )
-    .await
-    .unwrap();
+        Arc::new(serde_json::json!({})),
+    );
+
+    vdfs(&p, &ctx, "beta", plugin_registry::disable::ACTION_KEY)
+        .await
+        .unwrap();
 
     let acts = fake.acts.lock().unwrap();
     assert_eq!(acts.len(), 1);
     assert_eq!(acts[0].0, plugin_registry::disable::ACTION_KEY);
-    assert_eq!(
-        acts[0].1.as_ref().unwrap()[plugin_registry::NAME_FIELD],
-        Value::String("beta".to_string())
-    );
+    for bucket in [&acts[0].1, &acts[0].2] {
+        assert_eq!(
+            bucket.as_ref().expect("两个桶都应带载荷")[plugin_registry::NAME_FIELD],
+            Value::String("beta".to_string()),
+            "动作桶必须被覆盖成带插件名的载荷（读方首选它）"
+        );
+    }
 }
 
 /// 卸载：转发容器的 `vdfs.delete(<插件名>)`——「删掉这个目录」与「卸载这个插件」是一件事

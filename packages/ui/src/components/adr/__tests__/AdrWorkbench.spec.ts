@@ -1103,7 +1103,8 @@ describe('AdrWorkbench 列表为空时收起中栏（喂给容器的三个事实
  * 空态即引导：可新建的空目录必须给一个**可执行**的出口。
  *
  * 中栏会有可见空态的主要场合是「刚把最后一项删掉 / 清空了选中」——此时自动草稿
- * 已经开过一次（`autoDraftDone`），不会再开，用户看到的就只有那句「此目录为空」。
+ * 已经开过一次（`autoDraftDone`），不会再开，用户看到的就只有空态那句话
+ * （可新建目录说类型名，如「还没有会话」；不可新建的目录才说「此目录为空」）。
  * 从前它只提示「点击右上角「新建」添加」，等于把用户推去找一个图标。
  *
  * ⚠️ 文案里的类型名必须来自**类型自述的 `title`**（后端下发），不是前端按类型
@@ -1117,6 +1118,9 @@ describe('AdrWorkbench 空态即引导', () => {
     const cta = w.find('.empty-action.primary')
     expect(cta.exists(), '空目录不能只给说明、不给出口').toBe(true)
     expect(cta.text(), '类型名取自类型自述（后端下发）').toBe('新建第一个会话')
+    // 空态那句与 CTA 同源：目录浏览口径（「暂无子目录」）和类型口径（「新建第一个会话」）
+    // 各说各话时，空态读起来像两个页面。
+    expect(w.find('.empty-state p').text(), '空态说明也说类型').toBe('还没有会话')
 
     const before = hoisted.fns.startNew.mock.calls.length
     await cta.trigger('click')

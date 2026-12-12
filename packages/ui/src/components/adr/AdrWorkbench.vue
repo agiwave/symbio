@@ -181,7 +181,7 @@
            正是最需要一眼看出的时刻）。文案里的类型名来自**类型自己的 title**
            （后端下发），因此新增一类资源这里零改动——不存在任何类型清单。 -->
       <template v-else>
-        <p>{{ selectedName ? '此目录为空' : '暂无子目录' }}</p>
+        <p>{{ emptyListText }}</p>
         <button
           v-if="canCreate"
           class="empty-action primary"
@@ -495,6 +495,17 @@ watch(
   },
   { immediate: true },
 )
+
+/**
+ * 空态那句话：目录自述了可新建类型时与下方 CTA **同源**（类型自己的 title）——
+ * 「暂无子目录」是目录浏览口径，打开「技能」页的用户在找技能，不是在找子目录；
+ * 一句话和按钮各说各话会让空态读起来像两个页面。不可新建的目录保持原口径。
+ */
+const emptyListText = computed(() => {
+  const title = creatableType.value?.title
+  if (title) return `还没有${title}`
+  return selectedName.value ? '此目录为空' : '暂无子目录'
+})
 
 // ==================== 空目录自动备好一张草稿 ====================
 //
