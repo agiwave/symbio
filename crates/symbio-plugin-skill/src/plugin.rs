@@ -157,7 +157,7 @@ fn node_of(id: &str, raw: Option<&str>) -> VdfsNode {
 
 /// 表单 manifest → SKILL.md 全文（写盘前的校验/规范化）。
 ///
-/// 强制 BUG-SR6（名称 == 目录 id）与 BUG-SR7（description ≥ 10 字符），
+/// 强制「名称 == 目录 id」与「description ≥ 10 字符」，
 /// 错误在保存时即给出（而非下次加载时）。zip 上传路径不经过本函数。
 ///
 /// 返回**纯文本**而不是 JSON 值：SKILL.md 是 Markdown，必须原样落盘——包成

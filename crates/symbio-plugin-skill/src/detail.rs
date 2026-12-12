@@ -8,7 +8,7 @@
 //!
 //! 表单字段键与 frontmatter 键一致（`allowed_tools`/`disable_model_invocation`
 //! 保存时映射为行业键 `allowedTools`/`disable-model-invocation`）。
-//! BUG-SR6 硬约束（目录名 == frontmatter name）由 `manifest_to_skill_md` 强制。
+//! 硬约束（目录名 == frontmatter name，`id` 为权威）由 `manifest_to_skill_md` 强制。
 
 use symbio_plugin_api::{
     vdfs_delete, DetailAction, DetailCondition, DetailDefinition, DetailField, DetailSection,
@@ -211,8 +211,8 @@ pub fn parse_skill_md(content: &str) -> Option<(serde_yaml_ng::Value, String)> {
 /// 表单 manifest → SKILL.md 全文（`validate_manifest` 用）。
 ///
 /// 约束（保存时即给出明确错误）：
-/// - BUG-SR6：目录名必须 == frontmatter `name`（`id` 为权威）；
-/// - BUG-SR7：description 至少 10 字符；
+/// - 目录名必须 == frontmatter `name`（`id` 为权威）；
+/// - description 至少 10 字符；
 /// - name / description 必填。
 pub fn manifest_to_skill_md(
     id: &str,
@@ -235,13 +235,13 @@ pub fn manifest_to_skill_md(
     }
     if name != id {
         return Err(PluginError::ValidationError(format!(
-            "BUG-SR6: Skill 名称 '{name}' 必须与目录名（ID）'{id}' 一致"
+            "Skill 名称「{name}」必须与目录名一致——请把名称改为「{id}」"
         )));
     }
     let description = get_str("description").unwrap_or_default();
     if description.chars().count() < 10 {
         return Err(PluginError::ValidationError(
-            "BUG-SR7: description 至少需要 10 字符（说明 Skill 的用途与使用时机）".to_string(),
+            "description 至少需要 10 字符（说明 Skill 的用途与使用时机）".to_string(),
         ));
     }
 

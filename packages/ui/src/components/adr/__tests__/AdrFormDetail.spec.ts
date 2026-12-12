@@ -44,7 +44,7 @@ describe('AdrFormDetail 传参基线（通道适配 + 直通）', () => {
 
   it('binding 透传后端声明（upload 保持 upload；漏声明兜底 option）', () => {
     // 归一成 option 会丢弃「保存交回 id + 完整字段值」的自述，草稿新建
-    // 因此拿不到派生 id、只能匿名写（BUG-SR6 死循环的通道层根因）。
+    // 因此拿不到派生 id、只能匿名写（「名称 == 目录名」校验死循环的通道层根因）。
     const w = mount(AdrFormDetail, { props: { node: formNode({}), data: null } })
     expect(w.findComponent(DetailForm).props('definition').binding).toBe('upload')
     const bare = formNode({})

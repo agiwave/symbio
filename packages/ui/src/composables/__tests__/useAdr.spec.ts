@@ -713,7 +713,7 @@ describe('useAdr 新建 = 选中一张草稿节点（与「选中一项」同一
   it('草稿保存（载荷带 id）：**具名写** `<目录>/<id>`（地址就是身份，就地创建）', async () => {
     // skill 这一族的表单声明 `id_from`，`buildSave` 派生 slug 放进 manifest ——
     // 写契约：「具名节点缺省就地创建——配置型资源的地址就是它的身份」。
-    // 匿名写会让后端生成随机 id，用户填的名字永远对不上（BUG-SR6 死循环）。
+    // 匿名写会让后端生成随机 id，用户填的名字永远对不上「名称 == 目录名」校验。
     mocks.listAdr.mockResolvedValue({ path: MODEL_DIR, node: dirNode(), items: [] })
     const { api, wrapper } = mountHost(MODEL_DIR)
     await settle()

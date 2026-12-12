@@ -156,7 +156,7 @@ fn validate_manifest_produces_parsable_markdown() {
         "name": "demo",
         "description": "一个用于演示的技能描述",
     });
-    let md = validate_manifest("demo", &manifest).expect("BUG-SR6 / SR7 均应满足");
+    let md = validate_manifest("demo", &manifest).expect("名称/描述校验均应满足");
     assert!(
         md.starts_with("---\n"),
         "SKILL.md 必须以 frontmatter 起始标记开头（不是引号），实际开头：{:?}",
