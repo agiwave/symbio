@@ -42,7 +42,7 @@ impl ChatMembersTool {
             description: "查看当前群聊成员和可邀请的智能体，或邀请已有智能体入群。\
                 需要新角色时用 create_and_invite：提供 title（名称）、description（一句话职责）、\
                 instructions（角色与工作要求），宿主会创建新智能体并加入当前房间，返回的 \
-                agent_adr 可直接用于 chat_send.mentions。\
+                agent_adr 可直接用于 post_message.mentions。\
                 先 list 查看完整地址；invite 只接受 list 中可加入的智能体地址。\
                 新成员从加入后的消息开始接收，不会回放加入前的讨论。"
                 .to_string(),
@@ -60,7 +60,7 @@ impl ChatMembersTool {
                     },
                     "title": { "type": "string", "description": "create_and_invite 必填：新智能体名称" },
                     "description": { "type": "string", "description": "create_and_invite 必填：新智能体的一句话职责" },
-                    "instructions": { "type": "string", "description": "create_and_invite 必填：新智能体的角色指令与工作要求，应包含具体任务边界与完成后用 chat_send 汇报" }
+                    "instructions": { "type": "string", "description": "create_and_invite 必填：新智能体的角色指令与工作要求，应包含具体任务边界与完成后用 post_message 汇报" }
                 },
                 "required": ["action"]
             }),
@@ -205,7 +205,7 @@ impl ChatMembersTool {
                             "invited": true,
                             "agent_adr": existing,
                             "title": title,
-                            "next": "不要再创建同职责角色；直接用 chat_send 的 mentions 点名这个地址。",
+                            "next": "不要再创建同职责角色；直接用 post_message 的 mentions 点名这个地址。",
                         })),
                         Err(error) => Ok(json!({
                             "created": false,

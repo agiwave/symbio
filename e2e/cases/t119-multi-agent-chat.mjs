@@ -30,7 +30,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       id: 'chat-send', afterTool: true, once: true, toolCalls: [
         {
           id: 'chat-send-call',
-          name: 'chat_send',
+          name: 'post_message',
           arguments: { text: '你好，我是协同助手。', quote: '00000000000000000001', mentions: [meAdr] },
         },
       ],
@@ -39,10 +39,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     {
       // 群消息作为用户输入投递，第二轮的用户消息里带着「再补充一句」。
       id: 'chat-send-round2', match: '再补充一句', afterTool: true, times: 1, toolCalls: [
-        { id: 'chat-send-call-2', name: 'chat_send', arguments: { text: '第二轮回复' } },
+        { id: 'chat-send-call-2', name: 'post_message', arguments: { text: '第二轮回复' } },
       ],
     },
-    // 群里已经通过 chat_send 发过言了；这段正文不应再被发到房间（模型不能把
+    // 群里已经通过 post_message 发过言了；这段正文不应再被发到房间（模型不能把
     // 最后一段文本当成第二次发言）。非空是为了避开上游空流的重试判据。
     { id: 'chat-done', afterTool: true, content: '（本轮结束）' },
   ]).start();
@@ -157,9 +157,9 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(reply.principal.principal_adr, assistantAdr, '发言者应是调用工具的那个智能体');
     assertEq(reply.quote, '00000000000000000001', '引用目标消息 id 应落库');
     assertEq(reply.mentions, [meAdr], '@ 名单应落库');
-    assert(requests.length === 2, `成功 chat_send 后本轮应收口，不再请求模型（实际 ${requests.length} 次）`);
+    assert(requests.length === 2, `成功 post_message 后本轮应收口，不再请求模型（实际 ${requests.length} 次）`);
     const toolSurface = JSON.stringify(requests[0].body);
-    assert(toolSurface.includes('chat_send'), '群聊轮的工具面应包含 chat_send');
+    assert(toolSurface.includes('post_message'), '群聊轮的工具面应包含 post_message');
     assert(toolSurface.includes('quote') && toolSurface.includes('mentions'), '工具应声明引用目标与提及参数');
     assert(JSON.stringify(requests[1].body).includes('独立智能体读取'), '工具结果应进入模型事实');
     assert(snapshot.messages[0].seq < reply.seq, '消息序号应单调递增');
@@ -175,7 +175,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === assistantAdr), '工具请求应归智能体主体');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === 'vap://vdfs/read'), '工具响应应归工具主体');
     const sendFacts = workMessages.filter((message) => message.tool_call_id === 'chat-send-call');
-    assert(sendFacts.length >= 2, `chat_send 的调用与结果应进入工作流事实（实际 ${sendFacts.length} 条）`);
+    assert(sendFacts.length >= 2, `post_message 的调用与结果应进入工作流事实（实际 ${sendFacts.length} 条）`);
     // 读游标是成员状态资源：地址由快照给出，按地址读一份 JSON。
     const assistantState = snapshot.members.find(
       (member) => member.principal.principal_adr === assistantAdr,

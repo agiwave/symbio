@@ -33,7 +33,7 @@ pub trait IncomingMessages: Send + Sync {
     async fn next(&self) -> Option<String>;
 }
 
-/// 群聊轮的完整房间地址：只在本插件内部从轮次上下文传给 `chat_send` 工具。
+/// 群聊轮的完整房间地址：只在本插件内部从轮次上下文传给 `post_message` 工具。
 pub(crate) struct ChatRoomAdrKey;
 
 impl SymbioKey for ChatRoomAdrKey {
@@ -374,6 +374,10 @@ pub async fn run_round(
     }
     if let Some(room_adr) = &chat_room_adr {
         ctx.set(CHAT_ROOM_ADR, room_adr.clone());
+        // 本轮成员地址是**轮次级**事实（与 `CHAT_ROOM_ADR` 同档）：工具收集发生在
+        // 每次模型调用之前，那时还没有逐次派发的执行 ctx，而「我在哪些群」的派生
+        // 清单需要它来过滤成员。
+        ctx.set(CHAT_MEMBER_ADR, member_adr.to_string());
     }
     if ctx
         .get(WORKDIR)
@@ -459,13 +463,7 @@ pub async fn run_round(
                         idempotency_key: format!("agent:{scope}:{agent_id}:{round_seq}:{step}"),
                         sink: ExecEventSink::direct(writer.clone()),
                         emit: PortFactEmit::silent(),
-                        ctx: Some(exec_ctx(
-                            ctx,
-                            &router,
-                            principal_adr,
-                            member_adr,
-                            &agent_adr,
-                        )),
+                        ctx: Some(exec_ctx(ctx, &router, principal_adr, &agent_adr)),
                         subject: format!("{scope}:{round_seq}"),
                         principal: principal_adr.to_string(),
                         origin: None,
@@ -538,7 +536,7 @@ pub async fn run_round(
                             ))
                             .await;
                     }
-                    let tool_ctx = exec_ctx(ctx, &router, principal_adr, member_adr, &agent_adr);
+                    let tool_ctx = exec_ctx(ctx, &router, principal_adr, &agent_adr);
                     tool_ctx.set(symbio_plugin_api::TOOL_CALL_ID, call_id.clone());
                     let outcome = tool
                         .execute(
@@ -714,17 +712,16 @@ fn exec_ctx(
     ctx: &Arc<dyn PluginInvokeRequest>,
     router: &Arc<dyn Plugin>,
     principal_adr: &str,
-    member_adr: &str,
     agent_adr: &str,
 ) -> Arc<dyn PluginInvokeRequest> {
     let call = ctx.fork();
     call.set_parent(Some(Arc::downgrade(router)));
-    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是智能体地址。
+    // 授权主体与聊天成员是两个事实：前者来自会话 metadata，后者是智能体地址
+    // （成员地址在轮次 ctx 上，fork 继承，这里不重复写）。
     call.set(
         symbio_plugin_api::AGENT_PRINCIPAL,
         principal_adr.trim().to_string(),
     );
-    call.set(CHAT_MEMBER_ADR, member_adr.to_string());
     symbio_providers::attach_agent_identity(call.as_ref(), agent_adr);
     call
 }

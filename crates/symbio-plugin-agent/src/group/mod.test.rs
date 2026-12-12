@@ -72,7 +72,7 @@ fn group_message_is_delivered_as_the_user_input() {
     // 本轮收到的消息作为用户输入投递，不重复出现在系统提示里。
     assert!(delivery.contains("你收到群聊「私聊」（房间 id：room-1）发给你的消息"));
     assert!(delivery.contains(&format!("[m1] 用户（{USER}）：在吗")));
-    assert!(delivery.contains("调用 chat_send 工具"));
+    assert!(delivery.contains("调用 post_message 工具"));
     assert!(!system.contains(&format!("[m1] 用户（{USER}）：在吗")));
     // 不存在隐式的「唤醒/触发」说明。
     assert!(!delivery.contains("本轮触发"));
@@ -321,7 +321,7 @@ fn running_round_receives_new_messages_as_appendable_context() {
     assert!(text.contains("又来了 2 条新消息"));
     assert!(text.contains(&format!("[m4] 用户（{USER}）（点名了你）：顺便看下这个")));
     assert!(text.contains(&format!("[m5] 另一个智能体（{OTHER}）：我也补充一句")));
-    assert!(text.contains("继续调用 chat_send"));
+    assert!(text.contains("继续调用 post_message"));
 }
 
 #[test]
@@ -350,7 +350,7 @@ fn roster_carries_member_capabilities_and_multi_room_guidance() {
     )));
     // 多智能体协作判据：先看点名，再决定是否接手。
     assert!(system.contains("点名了别的智能体就让它接"));
-    assert!(system.contains("交接工作时，必须在 chat_send 的 mentions 中填写对方的完整主体地址"));
+    assert!(system.contains("交接工作时，必须在 post_message 的 mentions 中填写对方的完整主体地址"));
     // 多群聊语义：消息按房间独立送达到这一轮。
     assert!(system.contains("每个群聊的消息分成独立轮次送达"));
     assert!(delivery.contains("那些房间的消息会各自单独送达"));

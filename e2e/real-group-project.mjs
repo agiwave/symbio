@@ -67,7 +67,7 @@ const ROOM_TITLE = '真实主控协作';
 
 const USER_Q =
   '帮我做一个产品落地页。你来安排：先让设计师给出页面结构与文案，再让开发者写出 index.html 和 style.css。' +
-  '每一步都用 chat_send 的 mentions 点名接下来干活的人，全部完成后给我一句总结。';
+  '每一步都用 post_message 的 mentions 点名接下来干活的人，全部完成后给我一句总结。';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -123,7 +123,7 @@ try {
     title: '主控',
     description: '负责拆解任务、按顺序派活、验收并汇报',
     instructions:
-      '你是这个项目的负责人。人把需求交给你时，先想清楚要几步，再按顺序用 chat_send 的 ' +
+      '你是这个项目的负责人。人把需求交给你时，先想清楚要几步，再按顺序用 post_message 的 ' +
       'mentions 点名合适的人：设计交给 vap://agent/designer，实现交给 vap://agent/developer。' +
       '每次只派一件事；收到回执后验收，再派下一步；全部完成后给人一句总结，不要再点名。',
     enabled: true,
@@ -134,7 +134,7 @@ try {
     title: '设计师',
     description: '负责页面结构、文案与视觉方向',
     instructions:
-      '你是设计师，负责页面结构与文案。只做被点名派给你的活，做完用 chat_send 直接说结论' +
+      '你是设计师，负责页面结构与文案。只做被点名派给你的活，做完用 post_message 直接说结论' +
       '（一句话到几句话），不需要点名任何人。',
     enabled: true,
     auto_reply: true,
@@ -145,7 +145,7 @@ try {
     description: '负责按设计稿写出页面文件',
     instructions:
       '你是开发者，负责按设计稿写出 index.html 与 style.css。只管被点名派给你的活；' +
-      '写完后用 chat_send 简单汇报做了什么，不需要点名任何人。',
+      '写完后用 post_message 简单汇报做了什么，不需要点名任何人。',
     enabled: true,
     auto_reply: true,
     workdir: hd.workdir,

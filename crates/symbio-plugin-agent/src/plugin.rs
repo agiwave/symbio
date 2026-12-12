@@ -512,17 +512,36 @@ impl Plugin for AgentPlugin {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 群聊发言工具只在群聊轮出现：单人 Agent 对话没有房间可发。
-        // `CHAT_ROOM_ADR` 由群聊轮写入本轮上下文，是「当前在群聊里」的唯一判据。
-        if ctx.get(super::group::round::CHAT_ROOM_ADR).is_some()
-            && ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_some()
-        {
-            let tool = super::group::tool::ChatSendTool::new(Arc::downgrade(&self));
+        if ctx.get(symbio_plugin_api::CAPABILITY_VISITOR).is_some() {
+            // ── post_message（投递）：成员能力，**无条件注册** ──
+            //
+            // 发言能力与「当前在哪一轮」无关（[DE-067-智能体成员模型](../../../docs/003-design/067-智能体成员模型.md) §1）：心跳轮
+            // 与对话轮里的智能体同样能往群里说话、也能私聊另一个智能体，所以注册
+            // 条件里不再出现轮次上下文。准入一条不减——成员资格、点名 ⊆ 成员、
+            // 引用存在、发言预算全归房间（[DE-063-消息投递](../../../docs/003-design/063-消息投递.md) §2）。
+            //
+            // 「我在哪些群」是派生视图，随工具描述走（[`super::group::rooms`]）；
+            // 清单读不出来就整段不出现，投递照常可用。
+            let self_id = ctx
+                .get(super::group::round::CHAT_MEMBER_ADR)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| crate::identity::agent_adr_of_ctx(ctx.as_ref()));
+            let rooms = match self.group_router() {
+                Ok(router) => super::group::rooms::collect(&router, &ctx, &self_id)
+                    .await
+                    .render(),
+                Err(_) => String::new(),
+            };
+            let tool = super::group::tool::PostMessageTool::new(Arc::downgrade(&self), rooms);
             let meta = tool.meta();
             symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool)).await;
-            let members = super::group::members::ChatMembersTool::new(Arc::downgrade(&self));
-            let meta = members.meta();
-            symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(members)).await;
+            // 成员管理是**房间里的**操作：没有当前房间就没有对象，只在群聊轮出现。
+            if ctx.get(super::group::round::CHAT_ROOM_ADR).is_some() {
+                let members = super::group::members::ChatMembersTool::new(Arc::downgrade(&self));
+                let meta = members.meta();
+                symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(members))
+                    .await;
+            }
         }
         // 选项收集：会话作为选项宿主贡献「自有选项」（工作目录 / 风险等级 /
         // 运行模式）。与其它插件同构——命中 available_options 时才注册，
@@ -551,7 +570,7 @@ impl Plugin for AgentPlugin {
             // 时清单为空，工具照常注册。
             // 注册走 `register_tool` 唯一收口。`risk` 传 `None`——本工具
             // 没有参数级风险覆写，静态缺省档（`meta.effective_risk()`）就是它的风险回答。
-            // 群聊轮次不提供 agent_run：房间成员之间的交接必须经 chat_send，
+            // 群聊轮次不提供 agent_run：房间成员之间的交接必须经 post_message，
             // 否则同一件工作会在房间和私有子智能体里各跑一份，回执与水位都看不见。
             if ctx.get(super::group::round::CHAT_ROOM_ADR).is_none() {
                 // 通讯录随工具描述走（见 `tools::roster`）：模型在看到工具的那一刻

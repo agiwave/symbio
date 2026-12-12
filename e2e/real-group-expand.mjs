@@ -52,7 +52,7 @@ try {
   });
   await createAgent(api, 'developer', {
     title: '开发者', description: '负责实现最小网页',
-    instructions: '你是开发者。完成被点名的实现后用 chat_send 汇报结果，不需要点名任何人。',
+    instructions: '你是开发者。完成被点名的实现后用 post_message 汇报结果，不需要点名任何人。',
     enabled: true, auto_reply: true, workdir: hd.workdir,
   });
   const root = 'vap://';

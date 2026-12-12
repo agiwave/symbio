@@ -258,8 +258,12 @@ async fn send_does_not_wait_for_source_notifications() {
     )
     .await;
 
+    // 预算不是判据：通知路由在 `release` 之前**永远阻塞**，所以「发送等不等它」只有
+    // 超时这一种读法，等了的后果是无界挂起而不是慢一点。给足预算是为了让这条判据
+    // 在 debug 构建与并行门禁的负载下不靠墙钟抖动判红——200ms 时它就红过一次，
+    // 而那时的发送路径与昨天逐字相同。
     tokio::time::timeout(
-        std::time::Duration::from_millis(200),
+        std::time::Duration::from_secs(5),
         action(&plugin, "room", "send", json!({ "text": "hello" })),
     )
     .await

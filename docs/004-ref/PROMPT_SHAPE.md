@@ -5,15 +5,15 @@
 > 口径与「什么进基线、什么只作观测」见本脚本文件头，
 > 提取实现在 `scripts/audits/prompt-shape-audit.mjs`。
 
-场景 `full-主线装配-工具轮-对话面关闭` · 重生成于 2026-12-10 · 请求数 3
+场景 `full-主线装配-工具轮-对话面关闭` · 重生成于 2026-12-12 · 请求数 3
 
 ## 判据列（逐字段比，PS-001）
 
 | 请求 | 消息数 | 消息序列（role + 结构载体） | system 小节标签序列 | 工具数 |
 |---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 18 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 18 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 18 |
+| req0 | 2 | system → user | 【工作区记忆】  | 19 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 19 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 19 |
 
 ## 规模观测（**不进判据**：同一列里既有装配代码的字，也有负载的字）
 
@@ -22,9 +22,9 @@
 
 | 请求 | 消息数 | 消息序列 | system 小节标签 | 工具数 | 正文字节 | 工具 schema 字节 | 请求体总字节 |
 |---|---|---|---|---|---|---|---|
-| req0 | 2 | system → user | 【工作区记忆】  | 18 | 1191 | 13212 | 14641 |
-| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 18 | 1247 | 13212 | 14933 |
-| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 18 | 1681 | 13212 | 15434 |
+| req0 | 2 | system → user | 【工作区记忆】  | 19 | 1191 | 15003 | 16433 |
+| req1 | 4 | system → user → assistant[calls=1] → tool[id] | 【工作区记忆】    | 19 | 1247 | 15003 | 16725 |
+| req2 | 6 | system → user → assistant[calls=1] → tool[id] → assistant → user | 【工作区记忆】【长期记忆】      | 19 | 1681 | 15003 | 17226 |
 
 ## 基线（判据本体）
 
@@ -66,8 +66,9 @@
         []
       ],
       "tools": {
-        "count": 18,
+        "count": 19,
         "names": [
+          "post_message",
           "agent_run",
           "<shell>",
           "content_search",
@@ -87,7 +88,7 @@
           "web_search",
           "http_request"
         ],
-        "schema_bytes": 13212
+        "schema_bytes": 15003
       }
     },
     {
@@ -137,8 +138,9 @@
         []
       ],
       "tools": {
-        "count": 18,
+        "count": 19,
         "names": [
+          "post_message",
           "agent_run",
           "<shell>",
           "content_search",
@@ -158,7 +160,7 @@
           "web_search",
           "http_request"
         ],
-        "schema_bytes": 13212
+        "schema_bytes": 15003
       }
     },
     {
@@ -226,8 +228,9 @@
         []
       ],
       "tools": {
-        "count": 18,
+        "count": 19,
         "names": [
+          "post_message",
           "agent_run",
           "<shell>",
           "content_search",
@@ -247,7 +250,7 @@
           "web_search",
           "http_request"
         ],
-        "schema_bytes": 13212
+        "schema_bytes": 15003
       }
     }
   ]

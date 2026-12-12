@@ -22,7 +22,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       once: true,
       toolCalls: [{
         id: 'lead-to-designer',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: {
           text: '设计师先出页面结构和视觉稿，一句话说明。',
           mentions: [DESIGNER],
@@ -37,7 +37,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       // 接手者不点名任何人：结果仍然回到主控（框架算的回执）。
       toolCalls: [{
         id: 'designer-done',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: { text: '设计稿：顶部标题、中间三栏特性、底部行动按钮。' },
       }],
     },
@@ -48,7 +48,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       once: true,
       toolCalls: [{
         id: 'lead-to-developer',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: {
           text: '开发者按设计稿实现 index.html 与样式。',
           mentions: [DEVELOPER],
@@ -62,7 +62,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       once: true,
       toolCalls: [{
         id: 'developer-done',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: { text: '已生成 index.html 与 style.css，三栏布局。' },
       }],
     },
@@ -74,7 +74,7 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
       // 收尾不再点名：链路到此为止。
       toolCalls: [{
         id: 'lead-final',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: { text: '完成：设计稿与页面文件都已收到回执，落地页就绪。' },
       }],
     },

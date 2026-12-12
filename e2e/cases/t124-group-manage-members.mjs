@@ -37,37 +37,37 @@ export default defineCase('T124 群聊成员发现、邀请与创建', async () 
           action: 'create_and_invite',
           title: '测试员',
           description: '负责验证页面并报告问题',
-          instructions: '你是测试员。只做被点名的验证工作，完成后用 chat_send 汇报，不点名任何人。',
+          instructions: '你是测试员。只做被点名的验证工作，完成后用 post_message 汇报，不点名任何人。',
         },
       }],
     },
     { id: 'setup-done', matchSystem: 'agent/lead（主控，你', once: true, afterTool: true,
-      toolCalls: [{ id: 'setup-summary', name: 'chat_send', arguments: { text: '团队已组建。' } }] },
+      toolCalls: [{ id: 'setup-summary', name: 'post_message', arguments: { text: '团队已组建。' } }] },
     {
       id: 'lead-dispatch-developer', matchSystem: 'agent/lead（主控，你', match: DELIVERY, once: true,
       toolCalls: [{
-        id: 'dispatch-dev', name: 'chat_send',
+        id: 'dispatch-dev', name: 'post_message',
         arguments: { text: '开发者准备页面文件。', mentions: [DEVELOPER] },
       }],
     },
     {
       id: 'developer-report', matchSystem: 'agent/developer（开发者，你',
       match: '开发者准备页面文件', once: true,
-      toolCalls: [{ id: 'dev-done', name: 'chat_send', arguments: { text: '页面文件已完成。' } }],
+      toolCalls: [{ id: 'dev-done', name: 'post_message', arguments: { text: '页面文件已完成。' } }],
     },
     {
       id: 'lead-dispatch-tester', matchSystem: 'agent/lead（主控，你',
       match: '页面文件已完成', once: true,
       // 第二阶段前通过 setPlan 注入真实 tester 地址。
-      toolCalls: [{ id: 'dispatch-test', name: 'chat_send', arguments: { text: '测试员检查页面。', mentions: ['__TESTER__'] } }],
+      toolCalls: [{ id: 'dispatch-test', name: 'post_message', arguments: { text: '测试员检查页面。', mentions: ['__TESTER__'] } }],
     },
     {
       id: 'tester-report', matchSystem: '测试员', match: '测试员检查页面', once: true,
-      toolCalls: [{ id: 'test-done', name: 'chat_send', arguments: { text: '测试通过，没有发现问题。' } }],
+      toolCalls: [{ id: 'test-done', name: 'post_message', arguments: { text: '测试通过，没有发现问题。' } }],
     },
     {
       id: 'lead-summary', matchSystem: 'agent/lead（主控，你', match: '测试通过', once: true,
-      toolCalls: [{ id: 'lead-done', name: 'chat_send', arguments: { text: '团队已完成开发与测试。' } }],
+      toolCalls: [{ id: 'lead-done', name: 'post_message', arguments: { text: '团队已完成开发与测试。' } }],
     },
     { id: 'rounds-done', afterTool: true, content: '（本轮结束）' },
   ]).start();

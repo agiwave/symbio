@@ -133,6 +133,7 @@ export const FACTORY_TOOLS = Object.freeze([
   'agent_run',
   'ask_user',
   'content_search',
+  'post_message',
   'todo_write',
   'vdfs_list',
   'vdfs_stat',
@@ -450,7 +451,7 @@ export const INTERNAL_NAMES = Object.freeze([
   'event_bus_ping',
   'vdfs_root',
   'route',
-  'agent_chat_send',
+  'agent_post_message',
 ]);
 
 /**

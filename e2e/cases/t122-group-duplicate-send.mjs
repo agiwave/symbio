@@ -17,8 +17,8 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
       once: true,
       // 同一批工具调用模拟模型复读：第一条成功，第二条被去重拒绝并随结果落盘。
       toolCalls: [
-        { id: 'send-a', name: 'chat_send', arguments: { text: '同一句回复' } },
-        { id: 'send-b', name: 'chat_send', arguments: { text: '同一句回复' } },
+        { id: 'send-a', name: 'post_message', arguments: { text: '同一句回复' } },
+        { id: 'send-b', name: 'post_message', arguments: { text: '同一句回复' } },
       ],
     },
     { id: 'rounds-done', afterTool: true, content: '（已知悉重复发送被拒绝，本轮结束）' },

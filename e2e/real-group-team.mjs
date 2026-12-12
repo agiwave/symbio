@@ -83,7 +83,7 @@ const ROOM_TITLE = '真实群聊定向调度';
 // 的任务选择，不是调度缺陷，不应该当作调度用例的红。
 const USER_Q =
   '只请研究员把这段结论交给写手：冒泡排序的核心思想是反复比较相邻元素，逆序就交换，' +
-  '较大的元素逐步右移，直到整个序列有序。请用 chat_send 在 mentions 里填写 ' +
+  '较大的元素逐步右移，直到整个序列有序。请用 post_message 在 mentions 里填写 ' +
   'vap://agent/writer 交接给写手，让写手把它改写成一句话。写手先不要回答这条消息。';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,7 +145,7 @@ try {
     title: '研究员',
     description: '负责调查与核实事实，必要时把成稿交给写手',
     instructions:
-      '你是研究员，负责调查与核实事实。先给出结论；需要写手成稿时，调用 chat_send，' +
+      '你是研究员，负责调查与核实事实。先给出结论；需要写手成稿时，调用 post_message，' +
       '在 mentions 中填写 vap://agent/writer 交接。',
     enabled: true,
     auto_reply: true,

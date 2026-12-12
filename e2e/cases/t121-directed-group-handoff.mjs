@@ -18,7 +18,7 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
       once: true,
       toolCalls: [{
         id: 'researcher-to-writer',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: {
           text: '请写手根据调查结果完成文稿。',
           mentions: [WRITER],
@@ -32,7 +32,7 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
       once: true,
       toolCalls: [{
         id: 'writer-final',
-        name: 'chat_send',
+        name: 'post_message',
         arguments: { text: '文稿已完成。' },
       }],
     },
@@ -145,7 +145,7 @@ export default defineCase('T121 群聊定向调度：显式 @阻止抢答，智�
         && String(m.content).includes('你正在参与群聊')));
     for (const request of rawGroupRequests) {
       const tools = (request.body.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
-      assert(tools.includes('chat_send'), `群聊工具面必须有 chat_send（实际 ${tools.join(',')}）`);
+      assert(tools.includes('post_message'), `群聊工具面必须有 post_message（实际 ${tools.join(',')}）`);
       assert(!tools.includes('agent_run'), `群聊工具面不得有 agent_run（实际 ${tools.join(',')}）`);
     }
     const researcherTurns = allGroup.filter((request) => request.system.includes(`${RESEARCHER}（研究员，你`));
