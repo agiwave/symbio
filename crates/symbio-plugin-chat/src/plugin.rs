@@ -424,14 +424,22 @@ impl ChatPlugin {
         // 紧邻的复读最常见；真实模型上还见过隔着几条消息把同一段派活再发一遍
         // （接手者插了几句话，紧邻判定就失效了）。拒绝是显式的：调用方（模型 /
         // 通道 / 界面）会拿到一条错误，而不是一条悄悄没写进去的成功回执。
-        if existing
-            .iter()
-            .filter(|message| message.principal.principal_adr == member.principal.principal_adr)
-            .rev()
-            .take(DEDUPE_RECENT_SELF_MESSAGES)
-            .any(|message| {
-                message.text == text && message.quote == quote && message.mentions == mentions
-            })
+        //
+        // 带图消息不参与查重：图片字节不在载荷里（落在房间 attachments/ 下），
+        // 载荷层无从确认「同一张图」。纯图消息正文是空串，旧判据会把第二张
+        // 不同的图误判成第一条的复读拒发——宁可放过真重复，不可错杀。
+        if request.images.is_empty()
+            && existing
+                .iter()
+                .filter(|message| message.principal.principal_adr == member.principal.principal_adr)
+                .rev()
+                .take(DEDUPE_RECENT_SELF_MESSAGES)
+                .any(|message| {
+                    message.text == text
+                        && message.quote == quote
+                        && message.mentions == mentions
+                        && message.images.is_empty()
+                })
         {
             return Err(VdfsError::invalid(
                 "与你在这个房间里最近发过的消息重复，未重复发送",

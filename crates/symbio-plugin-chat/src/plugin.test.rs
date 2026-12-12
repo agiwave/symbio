@@ -524,6 +524,46 @@ async fn send_rejects_recent_duplicates_from_the_same_member() {
     // 换了内容的发言正常放行。
     let next = action(&plugin, id, "send", json!({ "text": "换一句" })).await;
     assert_eq!(next["seq"], 3);
+
+    // 连续两张图不是重复：图片字节不在载荷里，无从确认「同一张图」；
+    // 纯图消息正文同为空串，旧判据会把第二张误判成第一条的复读。
+    let img1 = action(
+        &plugin,
+        id,
+        "send",
+        json!({
+            "text": "",
+            "images": [{ "mime": "image/png", "b64": PNG_B64, "name": "甲.png" }],
+        }),
+    )
+    .await;
+    assert_eq!(img1["seq"], 4);
+    let img2 = action(
+        &plugin,
+        id,
+        "send",
+        json!({
+            "text": "",
+            "images": [{ "mime": "image/png", "b64": PNG_B64, "name": "乙.png" }],
+        }),
+    )
+    .await;
+    assert_eq!(img2["seq"], 5);
+
+    // 同文但一边带图一边不带：内容不同，不算重复。
+    let cap = action(
+        &plugin,
+        id,
+        "send",
+        json!({
+            "text": "看图",
+            "images": [{ "mime": "image/png", "b64": PNG_B64, "name": "丙.png" }],
+        }),
+    )
+    .await;
+    assert_eq!(cap["seq"], 6);
+    let plain = action(&plugin, id, "send", json!({ "text": "看图" })).await;
+    assert_eq!(plain["seq"], 7);
 }
 
 #[tokio::test]
