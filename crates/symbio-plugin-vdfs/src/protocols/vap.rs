@@ -35,7 +35,7 @@ impl VapProtocol {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let Some(root) = self.root.clone() else {
-            return empty_virtual(&ctx.payload_key().unwrap_or_default(), rel);
+            return empty_virtual(rel, ctx).await;
         };
 
         let root_ctx = root_ctx(ctx);

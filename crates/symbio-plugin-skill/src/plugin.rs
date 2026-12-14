@@ -221,37 +221,37 @@ impl SkillPlugin {
                             .with_node_ext(VDFS_EXT_FORM)
                             .with_schema(detail_definition()),
                     ));
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Children, caps) {
-                        let items = self
-                            .store()
-                            .entries()
-                            .await?
-                            .iter()
-                            .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
-                            .collect();
-                        out.children = Some(vdfs_read::Children::of(items));
-                    }
+                    let out = vdfs_read::Response::at(path, node)
+                        .with_children(&req, || async {
+                            Ok::<_, VdfsError>(
+                                self.store()
+                                    .entries()
+                                    .await?
+                                    .iter()
+                                    .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                        .await?;
                     return respond(&out);
                 }
                 // 详情读的是**表单能填的形状**（config JSON），不是 Markdown 原文——
                 // 原文由 `read(<id>/SKILL.md)` 这一真实地址给出（目录型天然支持）。
                 let e = self.store().entry(&id_of(path)).await?;
                 let node = node_of(&e.id, e.raw.as_deref());
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    let text = self.store().read_text(&id_of(path)).await?;
-                    let value = super::detail::skill_md_to_config(&text).unwrap_or_else(|| {
-                        serde_json::json!({ "name": id_of(path), "description": "", "content": text })
-                    });
-                    let body = serde_json::to_string_pretty(&value)
-                        .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
-                    out.body = Some(vdfs_read::Body::of(
-                        VdfsContent::text(body).with_mime("application/json"),
-                    ));
-                }
+                let out = vdfs_read::Response::at(path, node)
+                    .with_body(&req, || async {
+                        let text = self.store().read_text(&id_of(path)).await?;
+                        let value = super::detail::skill_md_to_config(&text).unwrap_or_else(|| {
+                            serde_json::json!({ "name": id_of(path), "description": "", "content": text })
+                        });
+                        let body = serde_json::to_string_pretty(&value)
+                            .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
+                        Ok::<_, VdfsError>(
+                            VdfsContent::text(body).with_mime("application/json"),
+                        )
+                    })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

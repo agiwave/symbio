@@ -7,18 +7,12 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::PluginInvokeRequestExt;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
-    PluginDir, PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
-    PluginStopReason,
+    plugin_dir_from_ctx, CapabilityMeta, Plugin, PluginConfigFile, PluginDir, PluginError,
+    PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload, PluginStopReason,
 };
 use symbio_plugin_api::{DetailDefinition, DetailField, SuccessResponse};
-use symbio_plugin_api::{
-    VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsNode, VdfsResult, PLUGIN_FILE, VDFS_CALLER,
-};
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
@@ -666,7 +660,10 @@ impl Plugin for TelegramPlugin {
         // 否则按 URI 走下面的控制路径表。控制动词（`send` / `set_chat_id` / …）是
         // URI 动词，按 URI 寻址时不带动作标识，不由动作表承接。
         if ctx.payload_key().is_some() {
-            return self.handle_actions(&path, &ctx).await;
+            return self
+                .config_file
+                .handle_actions(path.trim_matches('/'), &ctx, &self.config, || async {})
+                .await;
         }
 
         let path = path.strip_prefix('/').unwrap_or(&path);
@@ -732,74 +729,7 @@ impl TelegramPlugin {
 
 // ==================== VDFS：配置文档（`<根>/telegram/PLUGIN.yml`） ====================
 //
-// 本插件只有配置、没有资源树，因此挂载根的内容恒为「一个配置文件」。
-// 节点形状、定义校验、落盘都在 [`PluginConfigFile`] 里，这里只做寻址分流。
-// 四模块动作由「route + Action 契约」分发（`payload_key()` 认动作）按这份骨架实现。
-
-/// 纯配置挂载点的读 / 写闸门：正文只对管理界面开放（机制骨架同款）。
-fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
-    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-        return Err(VdfsError::Forbidden(
-            "只有管理界面可以访问插件配置正文".into(),
-        ));
-    }
-    Ok(())
-}
-
-impl TelegramPlugin {
-    /// 动作分发：按动作标识（`ctx.payload_key()`）分派，`path` 是地址参数。
-    async fn handle_actions(
-        &self,
-        path: &str,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        let path = path.trim_matches('/');
-        let file = &self.config_file;
-        let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
-        match ctx.payload_key().as_deref() {
-            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-            // 挂载根下恒为「一个配置文件」：根给「自述 + 子项」，配置文件给「自述 + 正文」。
-            Some(vdfs_read::Request::ACTION_KEY) => {
-                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
-                if path.is_empty() {
-                    // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
-                    let node = VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST);
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Children, caps) {
-                        out.children =
-                            Some(vdfs_read::Children::of(vec![VdfsItem::new(file.node())]));
-                    }
-                    return respond(&out);
-                }
-                if path != PLUGIN_FILE {
-                    return Err(not_found());
-                }
-                let node = file.node();
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    ensure_config_manager(ctx)?;
-                    out.body = Some(vdfs_read::Body::of(file.read(&self.config).await?));
-                }
-                respond(&out)
-            }
-            Some(vdfs_write::Request::ACTION_KEY) => {
-                if path == PLUGIN_FILE {
-                    ensure_config_manager(ctx)?;
-                    let req: vdfs_write::Request = ctx.payload().unwrap_or_default();
-                    let resp = file.apply(&self.config, &req.content).await?;
-                    return respond(&resp);
-                }
-                Err(not_found())
-            }
-            _ => Err(not_found()),
-        }
-    }
-}
-
-/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
-const MOUNT_TITLE: &str = "Telegram";
+// 本插件只有配置、没有资源树；挂载点读写统一走 `PluginConfigFile::handle_actions`。
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

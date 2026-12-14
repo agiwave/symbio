@@ -456,21 +456,19 @@ impl SingleFileVdfs {
         req: &vdfs_read::Request,
     ) -> VdfsResult<vdfs_read::Response> {
         let node = self.stat_node(path).await?;
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(path, node);
-        if req.wants(vdfs_read::Face::Children, caps) {
-            let items: Vec<symbio_plugin_api::VdfsItem> = self
-                .list_nodes(path)
-                .await?
-                .into_iter()
-                .map(|e| symbio_plugin_api::VdfsItem::new(self.node_of(&e)))
-                .collect();
-            out.children = Some(vdfs_read::Children::of(items));
-        }
-        if req.wants(vdfs_read::Face::Body, caps) {
-            out.body = Some(vdfs_read::Body::of(self.read_content(path).await?));
-        }
-        Ok(out)
+        vdfs_read::Response::at(path, node)
+            .with_children(req, || async {
+                let items: Vec<symbio_plugin_api::VdfsItem> = self
+                    .list_nodes(path)
+                    .await?
+                    .into_iter()
+                    .map(|e| symbio_plugin_api::VdfsItem::new(self.node_of(&e)))
+                    .collect();
+                Ok(items)
+            })
+            .await?
+            .with_body(req, || async { self.read_content(path).await })
+            .await
     }
 
     async fn delete_node(&self, path: &str) -> VdfsResult<()> {

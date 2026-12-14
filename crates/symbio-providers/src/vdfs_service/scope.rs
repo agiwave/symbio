@@ -329,15 +329,11 @@ impl ScopeDirVdfs {
         req: &vdfs_read::Request,
     ) -> VdfsResult<vdfs_read::Response> {
         let node = self.stat_node(path).await?;
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(path, node);
-        if req.wants(vdfs_read::Face::Children, caps) {
-            out.children = Some(vdfs_read::Children::of(self.list_items(path).await?));
-        }
-        if req.wants(vdfs_read::Face::Body, caps) {
-            out.body = Some(vdfs_read::Body::of(self.read_content(path).await?));
-        }
-        Ok(out)
+        vdfs_read::Response::at(path, node)
+            .with_children(req, || async { self.list_items(path).await })
+            .await?
+            .with_body(req, || async { self.read_content(path).await })
+            .await
     }
 
     async fn delete_node(&self, path: &str) -> VdfsResult<()> {

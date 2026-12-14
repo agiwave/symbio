@@ -898,18 +898,18 @@ impl ModelPlugin {
                             .with_node_ext(VDFS_EXT_FORM)
                             .with_schema(detail_definition()),
                     ));
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Children, caps) {
-                        // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
-                        let items = self
-                            .mirrored_nodes()
-                            .await
-                            .into_iter()
-                            .map(VdfsItem::new)
-                            .collect();
-                        out.children = Some(vdfs_read::Children::of(items));
-                    }
+                    let out = vdfs_read::Response::at(path, node)
+                        .with_children(&req, || async {
+                            // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
+                            Ok::<_, VdfsError>(
+                                self.mirrored_nodes()
+                                    .await
+                                    .into_iter()
+                                    .map(VdfsItem::new)
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
+                        .await?;
                     return respond(&out);
                 }
                 let id = Self::id_of(path);
@@ -928,24 +928,25 @@ impl ModelPlugin {
                     with_local_attributes(node_of(&p, entry.updated_at), &p),
                     is_default,
                 );
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    // 通用读出口不暴露凭据；密码控件只是呈现，不能作为安全边界。
-                    let text = self.store().read_text(&id).await?;
-                    let mut value: Value = serde_json::from_str(&text).map_err(|e| {
-                        VdfsError::internal(format!("Provider「{id}」的清单不是合法 JSON：{e}"))
-                    })?;
-                    value.as_object_mut().ok_or_else(|| {
-                        VdfsError::internal(format!("Provider「{id}」的清单必须是对象"))
-                    })?;
-                    redact_manifest(&mut value)?;
-                    let projected = serde_json::to_string_pretty(&value)
-                        .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
-                    out.body = Some(vdfs_read::Body::of(
-                        VdfsContent::text(projected).with_mime("application/json"),
-                    ));
-                }
+                let out = vdfs_read::Response::at(path, node)
+                    .with_body(&req, || async {
+                        // 通用读出口不暴露凭据；密码控件只是呈现，不能作为安全边界。
+                        let text = self.store().read_text(&id).await?;
+                        let mut value: Value = serde_json::from_str(&text).map_err(|e| {
+                            VdfsError::internal(format!("Provider「{id}」的清单不是合法 JSON：{e}"))
+                        })?;
+                        value.as_object_mut().ok_or_else(|| {
+                            VdfsError::internal(format!("Provider「{id}」的清单必须是对象"))
+                        })?;
+                        redact_manifest(&mut value)?;
+                        let projected = serde_json::to_string_pretty(&value).map_err(|e| {
+                            VdfsError::internal(format!("Provider 读取投影失败：{e}"))
+                        })?;
+                        Ok::<_, VdfsError>(
+                            VdfsContent::text(projected).with_mime("application/json"),
+                        )
+                    })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

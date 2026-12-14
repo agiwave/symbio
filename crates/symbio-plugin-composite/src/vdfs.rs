@@ -278,20 +278,20 @@ impl CompositeVdfs {
                 let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
                 let dirs = self.children_of(ctx).await?;
                 let node = self.self_node(&dirs);
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(String::new(), node);
-                if req.wants(vdfs_read::Face::Children, caps) {
-                    let mut items = Vec::with_capacity(dirs.len());
-                    for (d, p) in &dirs {
-                        if let Some(node) = self.probe_child(ctx, d, p).await {
-                            items.push(VdfsItem {
-                                path: String::new(),
-                                node,
-                            });
+                let out = vdfs_read::Response::at(String::new(), node)
+                    .with_children(&req, || async {
+                        let mut items = Vec::with_capacity(dirs.len());
+                        for (d, p) in &dirs {
+                            if let Some(node) = self.probe_child(ctx, d, p).await {
+                                items.push(VdfsItem {
+                                    path: String::new(),
+                                    node,
+                                });
+                            }
                         }
-                    }
-                    out.children = Some(vdfs_read::Children::of(items));
-                }
+                        Ok::<_, VdfsError>(items)
+                    })
+                    .await?;
                 // 隐藏属性在 `finish_envelope` 里生效：`hidden` 的子目录不出现在
                 // 清单里，但仍留在实例表中——目录本身照旧存在，按路径照常可寻址
                 // （见 `forward`）。

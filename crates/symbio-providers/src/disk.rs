@@ -799,24 +799,22 @@ impl PhysicalFs {
     ) -> VdfsResult<vdfs_read::Response> {
         let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
         let node = self.do_stat(ctx, path).await?;
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(path, node);
-        if req.wants(vdfs_read::Face::Children, caps) {
-            out.children = Some(vdfs_read::Children::of(
-                self.do_list(ctx, path)
-                    .await?
-                    .into_iter()
-                    .map(|node| VdfsItem {
-                        path: String::new(),
-                        node,
-                    })
-                    .collect(),
-            ));
-        }
-        if req.wants(vdfs_read::Face::Body, caps) {
-            out.body = Some(vdfs_read::Body::of(self.do_read(ctx, path).await?));
-        }
-        Ok(out)
+        vdfs_read::Response::at(path, node)
+            .with_children(&req, || async {
+                Ok::<_, VdfsError>(
+                    self.do_list(ctx, path)
+                        .await?
+                        .into_iter()
+                        .map(|node| VdfsItem {
+                            path: String::new(),
+                            node,
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await?
+            .with_body(&req, || async { self.do_read(ctx, path).await })
+            .await
     }
 
     async fn do_stat(

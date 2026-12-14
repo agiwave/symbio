@@ -697,43 +697,43 @@ impl SandboxPlugin {
                             .with_node_ext(VDFS_EXT_FORM)
                             .with_schema(detail_definition()),
                     ));
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Children, caps) {
-                        let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
-                        let mut nodes: Vec<VdfsNode> = reg
-                            .archives()
-                            .iter()
-                            .map(|(id, cfg)| Self::archive_node(id, cfg))
-                            .collect();
-                        nodes.sort_by(|a, b| a.name.cmp(&b.name));
-                        out.children = Some(vdfs_read::Children::of(
-                            nodes.into_iter().map(VdfsItem::new).collect(),
-                        ));
-                    }
+                    let out = vdfs_read::Response::at(path, node)
+                        .with_children(&req, || async {
+                            let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
+                            let mut nodes: Vec<VdfsNode> = reg
+                                .archives()
+                                .iter()
+                                .map(|(id, cfg)| Self::archive_node(id, cfg))
+                                .collect();
+                            nodes.sort_by(|a, b| a.name.cmp(&b.name));
+                            Ok::<_, VdfsError>(
+                                nodes.into_iter().map(VdfsItem::new).collect::<Vec<_>>(),
+                            )
+                        })
+                        .await?;
                     return respond(&out);
                 }
                 let id = Self::id_of(path);
-                let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
-                let cfg = reg
-                    .archives()
-                    .get(&id)
-                    .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
-                let node = Self::archive_node(&id, cfg);
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    // 表单的 json 字段直接消费结构化值（blocked_tools / rules 已在
-                    // cfg 里）；不再注入 `_json` 字符串——那层转换是表单机制没有 json
-                    // widget 时的历史绕法，现已由通用 widget 承担。
-                    let value = serde_json::to_value(cfg)
-                        .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
-                    let text = serde_json::to_string_pretty(&value)
-                        .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
-                    out.body = Some(vdfs_read::Body::of(
-                        VdfsContent::text(text).with_mime("application/json"),
-                    ));
-                }
+                let (node, cfg) = {
+                    let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
+                    let cfg = reg
+                        .archives()
+                        .get(&id)
+                        .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
+                    (Self::archive_node(&id, cfg), cfg.clone())
+                };
+                let out = vdfs_read::Response::at(path, node)
+                    .with_body(&req, || async {
+                        // 表单的 json 字段直接消费结构化值（blocked_tools / rules 已在
+                        // cfg 里）；不再注入 `_json` 字符串——那层转换是表单机制没有 json
+                        // widget 时的历史绕法，现已由通用 widget 承担。
+                        let value = serde_json::to_value(&cfg)
+                            .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
+                        let text = serde_json::to_string_pretty(&value)
+                            .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
+                        Ok::<_, VdfsError>(VdfsContent::text(text).with_mime("application/json"))
+                    })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

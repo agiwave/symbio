@@ -211,7 +211,10 @@ impl Plugin for StoredWorkdirParent {
         // 续智能体判据只走 stat（vdfs.read 动作标记）；其余一律 NotFound
         if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
             *self.fixture.seen_path.lock().unwrap() = Some(path.clone());
-            return symbio_plugin_api::respond(&self.fixture.node.clone());
+            return symbio_plugin_api::respond(&vdfs_read::Response::at(
+                path,
+                self.fixture.node.clone(),
+            ));
         }
         Err(PluginError::NotFound("stored-workdir-test".into()))
     }

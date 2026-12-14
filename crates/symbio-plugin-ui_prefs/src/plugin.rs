@@ -19,12 +19,9 @@ use super::config::{config_definition, UiPrefsConfig};
 use crate::PLUGIN_ID_UI_PREFS;
 use async_trait::async_trait;
 use std::sync::Arc;
-use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, respond, ActionRequest, Plugin, PluginConfigFile, PluginDir, PluginError,
-    PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
-    VdfsAccess, VdfsCaller, VdfsError, VdfsItem, VdfsNode, PLUGIN_FILE, VDFS_CALLER,
+    plugin_dir_from_ctx, Plugin, PluginConfigFile, PluginDir, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload,
 };
 use tokio::sync::RwLock;
 
@@ -96,7 +93,10 @@ impl Plugin for UiPrefsPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         if ctx.payload_key().is_some() {
-            return self.handle_actions(&path, &ctx).await;
+            return self
+                .config_file
+                .handle_actions(&path, &ctx, &self.config, || async {})
+                .await;
         }
         Err(PluginError::NotFound(format!(
             "ui_prefs 无自有协议路由 `{path}`；界面偏好一律经 VDFS 访问（{}）",
@@ -106,63 +106,8 @@ impl Plugin for UiPrefsPlugin {
 }
 
 // ==================== VDFS：`<根>/ui_prefs/PLUGIN.yml` ====================
-
-/// 挂载点根节点的标题（handle_actions 的自答分支与配置文件标签共用这一份）。
-const MOUNT_TITLE: &str = "界面偏好";
-
-/// 配置正文只对管理界面开放（读 / 写正文前检查；元数据不受限）。
-fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> Result<(), VdfsError> {
-    if ctx.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-        return Err(VdfsError::Forbidden(
-            "只有管理界面可以访问插件配置正文".into(),
-        ));
-    }
-    Ok(())
-}
-
-impl UiPrefsPlugin {
-    /// vdfs 动作分发：route 按 `vdfs.` 前缀 payload key 转入，各分支与配置挂载点语义一致。
-    async fn handle_actions(
-        &self,
-        path: &str,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-    ) -> PluginInvokeResponse<PluginPayload> {
-        let file = &self.config_file;
-        let not_found = || VdfsError::not_found(format!("未知路径：{path}"));
-        match ctx.payload_key().as_deref() {
-            // 挂载根下恒为「一个配置文件」：根给「自述 + 子项」，配置文件给「自述 + 正文」。
-            Some(vdfs_read::Request::ACTION_KEY) => {
-                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
-                let node = match path {
-                    // 自身根：**名字留空**——存储侧不知道自己的挂载名，由使用方回填
-                    "" => VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST),
-                    PLUGIN_FILE => file.node(),
-                    _ => return Err(not_found().into()),
-                };
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Children, caps) {
-                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(file.node())]));
-                }
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    ensure_config_manager(ctx)?;
-                    out.body = Some(vdfs_read::Body::of(file.read(&self.config).await?));
-                }
-                respond(&out)
-            }
-            Some(vdfs_write::Request::ACTION_KEY) => {
-                if path == PLUGIN_FILE {
-                    ensure_config_manager(ctx)?;
-                    let req: vdfs_write::Request = ctx.payload()?;
-                    let resp = file.apply(&self.config, &req.content).await?;
-                    return respond(&resp);
-                }
-                Err(not_found().into())
-            }
-            _ => Err(not_found().into()),
-        }
-    }
-}
+//
+// 挂载点读写统一走 `PluginConfigFile::handle_actions`。
 
 symbio_plugin_api::submit_object_creator!(PLUGIN_ID_UI_PREFS, UiPrefsPlugin::build, dyn Plugin);
 

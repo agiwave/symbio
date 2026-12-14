@@ -116,17 +116,20 @@ pub(crate) fn retag(items: &mut [VdfsItem]) {
 
 /// 无根时的虚拟层降级：**空目录**而不是报错——「系统没有资源」与「资源为空」
 /// 表现一致，前端与 LLM 都不必特判。读回包照常给自述与（空的）子项面。
-pub(crate) fn empty_virtual(action: &str, rel: &str) -> PluginInvokeResponse<PluginPayload> {
-    if action != vdfs_read::ACTION_KEY || !rel.is_empty() {
+pub(crate) async fn empty_virtual(
+    rel: &str,
+    ctx: &Arc<dyn PluginInvokeRequest>,
+) -> PluginInvokeResponse<PluginPayload> {
+    if ctx.payload_key().as_deref() != Some(vdfs_read::ACTION_KEY) || !rel.is_empty() {
         return Err(VdfsError::not_found(rel).into());
     }
-    let req: vdfs_read::Request = Default::default();
+    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
     let node = VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE);
-    let caps = node.access;
-    let mut out = vdfs_read::Response::at(rel, node);
-    if req.wants(vdfs_read::Face::Children, caps) {
-        out.children = Some(vdfs_read::Children::of(Vec::new()));
-    }
+    let out = vdfs_read::Response::at(rel, node)
+        .with_children(&req, || async {
+            Ok::<_, VdfsError>(Vec::<VdfsItem>::new())
+        })
+        .await?;
     respond(&out)
 }
 

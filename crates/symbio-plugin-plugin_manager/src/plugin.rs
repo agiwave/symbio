@@ -839,11 +839,9 @@ impl PluginManagerPlugin {
                 Some(vdfs_read::Request::ACTION_KEY) => {
                     let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
                     let node = self.root_node(ctx).await;
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Children, caps) {
-                        out.children = Some(vdfs_read::Children::of(self.list_items(ctx).await?));
-                    }
+                    let out = vdfs_read::Response::at(path, node)
+                        .with_children(&req, || async { self.list_items(ctx).await })
+                        .await?;
                     respond(&out)
                 }
                 Some(vdfs_write::Request::ACTION_KEY) => {
@@ -867,24 +865,27 @@ impl PluginManagerPlugin {
                 Some(vdfs_read::Request::ACTION_KEY) => {
                     let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
                     let node = section_node(s, owner);
-                    let caps = node.access;
-                    let mut out = vdfs_read::Response::at(path, node);
-                    if req.wants(vdfs_read::Face::Body, caps) {
-                        // 只把 `body` 面转下去：归属方给的面名与这里的一致，回包仍是
-                        // 同一个 `vdfs_read::Response`，取它的 `body` 槽即可。
-                        let target = format!("{owner}/{}", s.body);
-                        let resp = self
-                            .forward(
-                                ctx,
-                                &target,
-                                vdfs_read::Request {
-                                    parts: Some(vec![vdfs_read::Face::Body]),
-                                    ..Default::default()
-                                },
-                            )
-                            .await?;
-                        out.body = payload_as::<vdfs_read::Response>(resp)?.body;
-                    }
+                    let out = vdfs_read::Response::at(path, node)
+                        .with_body(&req, || async {
+                            // 只把 `body` 面转下去：归属方给的面名与这里的一致，回包仍是
+                            // 同一个 `vdfs_read::Response`，取它的 `body` 槽即可。
+                            let target = format!("{owner}/{}", s.body);
+                            let resp = self
+                                .forward(
+                                    ctx,
+                                    &target,
+                                    vdfs_read::Request {
+                                        parts: Some(vec![vdfs_read::Face::Body]),
+                                        ..Default::default()
+                                    },
+                                )
+                                .await
+                                .map_err(plugin_error_as_vdfs)?;
+                            payload_as::<vdfs_read::Response>(resp)?
+                                .body
+                                .ok_or_else(|| VdfsError::not_found("上游未返回配置正文"))
+                        })
+                        .await?;
                     respond(&out)
                 }
                 Some(vdfs_write::Request::ACTION_KEY) => {
@@ -910,11 +911,9 @@ impl PluginManagerPlugin {
                 let entry = self.entry_of(ctx, name).await?;
                 let config = self.config_of(ctx, name).await;
                 let node = entry_node(&entry, config);
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    out.body = Some(vdfs_read::Body::of(self.read_entry(ctx, &entry).await?));
-                }
+                let out = vdfs_read::Response::at(path, node)
+                    .with_body(&req, || async { self.read_entry(ctx, &entry).await })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

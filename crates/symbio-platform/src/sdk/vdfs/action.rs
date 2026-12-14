@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::contract::vdfs_read;
+use crate::contract::vdfs_read as read_contract;
 use crate::kernel::plugin::{
     IntoPayload, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload,
@@ -76,83 +76,6 @@ pub fn respond_empty() -> PluginInvokeResponse<PluginPayload> {
 ///
 /// `Empty` 视为类型不匹配（调用方要了带形响应，对端答了空）——按域错误上报，
 /// 不静默成 `Default`。
-/// 取清单回包的**条目**——两种合法形状都接受。
-///
-/// - **入口信封**（`path` + `node` + `items`）：地址空间给的形状，容器统一回答
-///   （条目地址回填、机制动作注入、检索入口阈值都在那一层）；
-/// - **裸清单**（`Vec<VdfsItem>`）：属主直接应答自己那一层时给的形状。
-///
-/// 为什么容错：同一个动作在两个坐标系里被调用——按**地址**调用（过容器）拿到信封，
-/// 按**子树相对路径**调用自己的 provider 拿到裸清单。消费方要的是「有哪些条目」，
-/// 不该为了这一件事各写两份判别。本机制只认**形状**，不认识任何具体动作或能力。
-pub fn vdfs_list_items(p: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
-    // 先看形状再消费载荷（`get` 会取走它）：数组 = 裸清单，对象 = 入口信封。
-    match p.serialize() {
-        Ok(serde_json::Value::Array(_)) => payload_as::<Vec<VdfsItem>>(p),
-        // 读回包是 `{path, node, children:{items}}`；裸清单是容器转发时还没包装的形态。
-        Ok(serde_json::Value::Object(_)) => {
-            payload_as::<ListEnvelope>(p).map(|e| match e.children {
-                Some(c) => c.items,
-                None => e.items,
-            })
-        }
-        _ => payload_as::<Vec<VdfsItem>>(p),
-    }
-}
-
-/// 入口信封的**形状**（只取本机制关心的字段；信封由容器的统一回答给出）。
-#[derive(serde::Deserialize, serde::Serialize, Clone)]
-struct ListEnvelope {
-    /// 裸清单（容器转发、尚未包装成读回包时）
-    #[serde(default)]
-    items: Vec<VdfsItem>,
-    /// 读回包的子项面
-    #[serde(default)]
-    children: Option<ListChildren>,
-}
-
-#[derive(serde::Deserialize, serde::Serialize, Clone)]
-struct ListChildren {
-    #[serde(default)]
-    items: Vec<VdfsItem>,
-}
-
-/// 取读回包的**自述**——两种合法形状都接受。
-///
-/// - **读回包**（`{path, node, ...}`）：地址空间给的形状；
-/// - **裸节点**（`VdfsNode`）：属主直接应答「我是什么」时给的形状。
-///
-/// 容错的理由与 [`vdfs_list_items`] 同一条：同一个动作在「按地址过容器」与
-/// 「按子树相对路径直接问 provider」两个坐标系里被调用，消费方要的只是自述，
-/// 不该为这一件事写两份判别。
-pub fn vdfs_node_of(p: PluginPayload) -> VdfsResult<VdfsNode> {
-    match p.serialize() {
-        Ok(serde_json::Value::Object(_)) if is_read_envelope(&p) => {
-            payload_as::<vdfs_read::Response>(p).map(|r| r.node)
-        }
-        _ => payload_as::<VdfsNode>(p),
-    }
-}
-
-/// 取读回包的**正文**——两种合法形状都接受（读回包的 `body.content` / 裸 `VdfsContent`）。
-pub fn vdfs_body_of(p: PluginPayload) -> VdfsResult<VdfsContent> {
-    if is_read_envelope(&p) {
-        return payload_as::<vdfs_read::Response>(p)?
-            .body
-            .map(|b| b.content)
-            .ok_or_else(|| VdfsError::not_found("该地址没有正文面"));
-    }
-    payload_as::<VdfsContent>(p)
-}
-
-/// 读回包有 `node` 键；裸节点 / 裸正文都没有。类型擦除下按**形状**分流。
-fn is_read_envelope(p: &PluginPayload) -> bool {
-    p.serialize()
-        .ok()
-        .and_then(|v| v.as_object().map(|o| o.contains_key("node")))
-        .unwrap_or(false)
-}
-
 pub fn payload_as<T: DeserializeOwned + Serialize + Clone + Send + Sync + 'static>(
     p: PluginPayload,
 ) -> VdfsResult<T> {
@@ -164,6 +87,30 @@ pub fn payload_as<T: DeserializeOwned + Serialize + Clone + Send + Sync + 'stati
             .get::<T>()
             .map_err(|e| VdfsError::Internal(format!("响应载荷解析失败：{e}"))),
     }
+}
+
+/// 取读回包的**子项面**；没有子项面（例如叶子只回答了自述）按空清单处理。
+///
+/// 所有 provider 都按 `vdfs.read` 契约回答 [`vdfs_read::Response`]；这里只做一件事：
+/// 取 `children.items`，不再按「信封 / 裸清单」两种历史形状分流。
+pub fn vdfs_list_items(p: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
+    Ok(payload_as::<read_contract::Response>(p)?
+        .children
+        .map(|c| c.items)
+        .unwrap_or_default())
+}
+
+/// 取读回包的**自述**。
+pub fn vdfs_node_of(p: PluginPayload) -> VdfsResult<VdfsNode> {
+    payload_as::<read_contract::Response>(p).map(|r| r.node)
+}
+
+/// 取读回包的**正文**。
+pub fn vdfs_body_of(p: PluginPayload) -> VdfsResult<VdfsContent> {
+    payload_as::<read_contract::Response>(p)?
+        .body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::not_found("该地址没有正文面"))
 }
 
 /// 把 [`PluginError`] 翻回域错误（调用方侧用的反向映射；实现侧 `?` 走内核的

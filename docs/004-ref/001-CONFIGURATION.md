@@ -321,7 +321,7 @@ inbound_max_connections: 64
 
 | 配置 | 热加载方式 |
 |------|-----------|
-| 插件配置（`PLUGIN.yml`） | 一次 `vdfs.write` 动作 → `PluginConfigFile::apply` = **校验 → 原子落自己的文件 → 发布内存 → 广播**；落盘失败时内存与事件均不变。订阅方（前端 / LLM）随事件收敛；需要副作用的插件（如网关重建监听）在自己的 `write` 返回后执行 |
+| 插件配置（`PLUGIN.yml`） | 一次 `vdfs.write` 动作 → `PluginConfigFile::apply` = **校验 → 原子落自己的文件 → 发布内存 → 广播**；落盘失败时内存与事件均不变。纯配置挂载点的读 / 写分发与 Manager 正文权限闸统一走 `PluginConfigFile::handle_actions`，需要副作用的插件（如网关重建监听）只在写后回调里执行 |
 | 插件集合 | 容器**不缓存**子插件清单——每次现取（`children_of`），因此新增 / 移除插件目录即时可见 |
 | 资源条目 | 走 VDFS 的 `watch` / `unwatch` 事件，前端按路径防抖刷新（**禁止轮询**） |
 

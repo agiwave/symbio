@@ -85,17 +85,24 @@
 //! 不向上推任何东西——「写完之后还要做什么」（重启监听 / 重建缓存）留在插件
 //! 自己的 `write` 里。
 
-use crate::contract::vdfs_write;
+use crate::contract::{vdfs_read as read_contract, vdfs_write as write_contract};
 use crate::kernel::keys::SymbioKey;
+use crate::kernel::plugin::{
+    ActionRequest, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse,
+    PluginPayload,
+};
 use crate::kernel::present::DetailDefinition;
 use crate::kernel::vdfs::{
-    VdfsAccess, VdfsContent, VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM,
+    VdfsAccess, VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VDFS_EXT_FORM,
 };
-use crate::sdk::vdfs::vdfs_notify_change;
+use crate::sdk::keys::{VdfsCaller, VDFS_CALLER};
+use crate::sdk::vdfs::{respond, vdfs_notify_change};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tokio::sync::RwLock;
 
 /// 插件配置文件名（插件目录下）
@@ -794,7 +801,7 @@ impl PluginConfigFile {
         &self,
         slot: &RwLock<C>,
         content: &VdfsContent,
-    ) -> VdfsResult<vdfs_write::Response>
+    ) -> VdfsResult<write_contract::Response>
     where
         C: Serialize + DeserializeOwned,
     {
@@ -808,7 +815,7 @@ impl PluginConfigFile {
         *slot = next;
         drop(slot);
         self.announce();
-        Ok(vdfs_write::Response {
+        Ok(write_contract::Response {
             adr: None, // 内部具名写不经过 VDFS 路由，无需向调用方回传生成段。
             name: None,
             created: false,
@@ -829,6 +836,63 @@ impl PluginConfigFile {
         Ok(value)
     }
 
+    /// 纯配置挂载点的动作分发：根给「自述 + 一个配置文件」，文件给「自述 + 正文」，
+    /// 写走 [`Self::apply`]，写后副作用由 `after_write` 提供。
+    ///
+    /// 读正文与写正文都只对 `VdfsCaller::Manager` 开放（元数据不受限）；其余路径与动作
+    /// 一律 `NotFound`。地址归一化（如去首尾斜杠）仍由调用方按自身路由约定处理。
+    pub async fn handle_actions<C, F, Fut>(
+        &self,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        slot: &RwLock<C>,
+        after_write: F,
+    ) -> PluginInvokeResponse<PluginPayload>
+    where
+        C: Serialize + DeserializeOwned,
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = ()>,
+    {
+        let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
+        match ctx.payload_key().as_deref() {
+            Some(read_contract::Request::ACTION_KEY) => {
+                let req: read_contract::Request = ctx.payload().unwrap_or_default();
+                let out = match path {
+                    "" => {
+                        let node = VdfsNode::dir("", self.label(), VdfsAccess::LIST);
+                        read_contract::Response::at(path, node)
+                            .with_children(&req, || async {
+                                Ok::<_, VdfsError>(vec![VdfsItem::new(self.node())])
+                            })
+                            .await?
+                    }
+                    PLUGIN_FILE => {
+                        let node = self.node();
+                        read_contract::Response::at(path, node)
+                            .with_body(&req, || async {
+                                ensure_config_manager(ctx)?;
+                                self.read(slot).await
+                            })
+                            .await?
+                    }
+                    _ => return Err(not_found()),
+                };
+                respond(&out)
+            }
+            Some(write_contract::Request::ACTION_KEY) => {
+                if path != PLUGIN_FILE {
+                    return Err(not_found());
+                }
+                ensure_config_manager(ctx)?;
+                let req: write_contract::Request = ctx.payload().unwrap_or_default();
+                let resp = self.apply(slot, &req.content).await?;
+                after_write().await;
+                respond(&resp)
+            }
+            _ => Err(not_found()),
+        }
+    }
+
     /// 广播「配置已更新」（前端据此刷新）
     pub fn announce(&self) {
         // 变更帧路径必须是完整展示地址（消费端按作用域前缀匹配，DE-064）：
@@ -845,9 +909,19 @@ impl PluginConfigFile {
 // ==================== 纯配置挂载点 ====================
 //
 // 旧机制（`PluginConfigMount` trait + `config_mount_dispatch` + `impl_config_mount_vdfs!`
-// 宏）已随「route + Action 契约」下线：owner 插件在各自的 `route`（`vdfs.` 前缀
-// payload key 分派进 `handle_actions`）里按契约自答四模块（list / stat / read / write），
-// 管理界面守卫用本插件自己的 `VDFS_CALLER` 检查。共享的只有 [`PluginConfigFile`]。
+// 宏）已随「route + Action 契约」下线；纯配置型挂载点统一经
+// [`PluginConfigFile::handle_actions`] 自答读 / 写，副作用插件只提供写后回调。
+
+/// 配置正文只对管理界面开放（元数据读取不受限）。
+fn ensure_config_manager(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<()> {
+    if ctx.get(VDFS_CALLER) == Some(VdfsCaller::Manager) {
+        Ok(())
+    } else {
+        Err(VdfsError::Forbidden(
+            "只有管理界面可以访问插件配置正文".into(),
+        ))
+    }
+}
 
 /// 值 → 内容（pretty JSON，`mime = application/json`）
 fn encode(value: &Value) -> VdfsResult<VdfsContent> {

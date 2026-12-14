@@ -228,17 +228,17 @@ impl MemoryVdfs {
     ///
     /// 三个旧动作（stat / list / read）的分支合成这一个：provider 只交出自己的
     /// 能力位，`wants` 的规则住在契约里，十几家不会各写一遍。
-    fn inspect(&self, path: &str, req: &vdfs_read::Request) -> VdfsResult<vdfs_read::Response> {
+    async fn inspect(
+        &self,
+        path: &str,
+        req: &vdfs_read::Request,
+    ) -> VdfsResult<vdfs_read::Response> {
         let node = self.stat_node(path)?;
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(path, node);
-        if req.wants(vdfs_read::Face::Children, caps) {
-            out.children = Some(vdfs_read::Children::of(self.list_nodes(path)?));
-        }
-        if req.wants(vdfs_read::Face::Body, caps) {
-            out.body = Some(vdfs_read::Body::of(self.read_content(path)?));
-        }
-        Ok(out)
+        vdfs_read::Response::at(path, node)
+            .with_children(req, || async { self.list_nodes(path) })
+            .await?
+            .with_body(req, || async { self.read_content(path) })
+            .await
     }
 
     fn delete_node(&self, path: &str) -> VdfsResult<()> {
@@ -269,7 +269,7 @@ impl Plugin for MemoryVdfs {
         match ctx.payload_key().as_deref() {
             Some(vdfs_read::Request::ACTION_KEY) => {
                 let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
-                respond(&self.inspect(addr, &req)?)
+                respond(&self.inspect(addr, &req).await?)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;

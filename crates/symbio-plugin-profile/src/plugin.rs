@@ -8,10 +8,10 @@ use symbio_plugin_api::vdfs_read;
 
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    plugin_dir_from_ctx, respond, vdfs_notify_change, ActionRequest, DetailDefinition, DetailField,
-    Plugin, PluginDir, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess, VdfsContent, VdfsError, VdfsItem,
-    VdfsNode, VdfsResult,
+    plugin_dir_from_ctx, plugin_error_as_vdfs, respond, vdfs_notify_change, ActionRequest,
+    DetailDefinition, DetailField, Plugin, PluginDir, PluginError, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta, PluginPayload, VdfsAccess,
+    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult,
 };
 use tokio::sync::Mutex;
 
@@ -210,57 +210,63 @@ impl ProfilePlugin {
                     }
                     _ => return Err(VdfsError::not_found(format!("路径不存在：{path}")).into()),
                 };
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Children, caps) {
-                    // 只有根和参与方集合是导航结构：「我的」= 一张资料表，条目本身
-                    // 是表单资源，点一下就能改，不必先进入目录再点 `profile.json`。
-                    //
-                    // `me` 是**文件**节点（表单），访问位里没有 `l`，所以它不给子项面
-                    // ——它的旧子地址（`me/profile.json` / `me/avatar`）是兼容别名，
-                    // 按地址仍可达，但不作为导航结构出现。
-                    let children = if path == symbio_plugin_api::participant::SEG {
-                        vec![VdfsItem::new(self.participant(ctx).await?.node())]
-                    } else {
-                        vec![VdfsItem::new(profile_node())]
-                    };
-                    out.children = Some(vdfs_read::Children::of(children));
-                }
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    out.body = Some(vdfs_read::Body::of(match path {
-                        "me" | "me/profile.json" => {
-                            let profile = self.load().await.map_err(VdfsError::internal)?;
-                            VdfsContent::text(
-                                serde_json::to_string_pretty(&profile)
-                                    .map_err(|e| VdfsError::internal(e.to_string()))?,
-                            )
-                            .with_mime("application/json")
-                        }
-                        "me/avatar" => {
-                            let profile = self.load().await.map_err(VdfsError::internal)?;
-                            if profile.avatar_ext.is_empty() {
-                                return Err(VdfsError::not_found("尚未设置头像").into());
+                let out = vdfs_read::Response::at(path, node)
+                    .with_children(&req, || async {
+                        // 只有根和参与方集合是导航结构：「我的」= 一张资料表，条目本身
+                        // 是表单资源，点一下就能改，不必先进入目录再点 `profile.json`。
+                        //
+                        // `me` 是**文件**节点（表单），访问位里没有 `l`，所以它不给子项面
+                        // ——它的旧子地址（`me/profile.json` / `me/avatar`）是兼容别名，
+                        // 按地址仍可达，但不作为导航结构出现。
+                        Ok::<_, VdfsError>(if path == symbio_plugin_api::participant::SEG {
+                            vec![VdfsItem::new(
+                                self.participant(ctx)
+                                    .await
+                                    .map_err(plugin_error_as_vdfs)?
+                                    .node(),
+                            )]
+                        } else {
+                            vec![VdfsItem::new(profile_node())]
+                        })
+                    })
+                    .await?
+                    .with_body(&req, || async {
+                        let content = match path {
+                            "me" | "me/profile.json" => {
+                                let profile = self.load().await.map_err(VdfsError::internal)?;
+                                VdfsContent::text(
+                                    serde_json::to_string_pretty(&profile)
+                                        .map_err(|e| VdfsError::internal(e.to_string()))?,
+                                )
+                                .with_mime("application/json")
                             }
-                            let bytes = tokio::fs::read(
-                                self.dir
-                                    .dir()
-                                    .join("me")
-                                    .join(format!("avatar.{}", profile.avatar_ext)),
-                            )
-                            .await
-                            .map_err(|e| VdfsError::internal(format!("读取头像失败：{e}")))?;
-                            let mime = match profile.avatar_ext.as_str() {
-                                "jpg" => "image/jpeg",
-                                "gif" => "image/gif",
-                                "webp" => "image/webp",
-                                _ => "image/png",
-                            };
-                            let len = bytes.len() as u64;
-                            VdfsContent::binary(BASE64.encode(bytes), len).with_mime(mime)
-                        }
-                        _ => return Err(VdfsError::invalid("该路径不是可读文件").into()),
-                    }));
-                }
+                            "me/avatar" => {
+                                let profile = self.load().await.map_err(VdfsError::internal)?;
+                                if profile.avatar_ext.is_empty() {
+                                    return Err(VdfsError::not_found("尚未设置头像"));
+                                }
+                                let bytes = tokio::fs::read(
+                                    self.dir
+                                        .dir()
+                                        .join("me")
+                                        .join(format!("avatar.{}", profile.avatar_ext)),
+                                )
+                                .await
+                                .map_err(|e| VdfsError::internal(format!("读取头像失败：{e}")))?;
+                                let mime = match profile.avatar_ext.as_str() {
+                                    "jpg" => "image/jpeg",
+                                    "gif" => "image/gif",
+                                    "webp" => "image/webp",
+                                    _ => "image/png",
+                                };
+                                let len = bytes.len() as u64;
+                                VdfsContent::binary(BASE64.encode(bytes), len).with_mime(mime)
+                            }
+                            _ => return Err(VdfsError::invalid("该路径不是可读文件")),
+                        };
+                        Ok(content)
+                    })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

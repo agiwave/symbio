@@ -4,7 +4,7 @@ use super::*;
 use crate::PLUGIN_ID_UI_PREFS;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
+    plugin_error_as_vdfs, vdfs_read, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest, VdfsCaller, VdfsContent, PLUGIN_FILE, VDFS_CALLER,
 };
 use tempfile::TempDir;

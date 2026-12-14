@@ -12,7 +12,7 @@ use crate::kernel::plugin::{
     PluginPayload, PluginSimpleRequest,
 };
 use crate::kernel::present::DetailField;
-use crate::kernel::vdfs::VdfsContent;
+use crate::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsNode};
 use crate::sdk::capability::{
     capability_configurables, capability_option_fields, capability_prompts, capability_vdfs_root,
 };
@@ -311,7 +311,12 @@ impl Plugin for StubMount {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
-            return respond(&VdfsContent::text(self.0));
+            let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+            let node = VdfsNode::file("stub", self.0, VdfsAccess::READ);
+            let out = vdfs_read::Response::at("", node)
+                .with_body(&req, || async { Ok(VdfsContent::text(self.0)) })
+                .await?;
+            return respond(&out);
         }
         Err(crate::kernel::vdfs::VdfsError::NotImplemented.into())
     }

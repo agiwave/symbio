@@ -209,23 +209,29 @@ impl Plugin for FakeRouter {
     ) -> PluginInvokeResponse<PluginPayload> {
         // 参与方是来源插件的只读子集合：一次标准 `vdfs.read`（子项面）。
         if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
+            let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
             if let Some(source) = path.strip_suffix("/participants") {
                 let source = source.trim_start_matches(symbio_plugin_api::VAP_SCHEME);
                 return match source {
                     "broken" => Err(PluginError::InternalError("发现故障".into())),
                     // 没这个子集合：NotFound / NotImplemented 都是「没有候选」，静默跳过
                     "silent" => Err(PluginError::NotImplemented),
-                    _ => respond(
-                        &self
+                    _ => {
+                        let items = self
                             .participants
                             .iter()
                             .map(participant_node)
-                            .collect::<Vec<_>>(),
-                    ),
+                            .collect::<Vec<_>>();
+                        let node = VdfsNode::dir(source, source, VdfsAccess::LIST_TRAVERSE);
+                        let out = vdfs_read::Response::at(path.clone(), node)
+                            .with_children(&req, || async { Ok::<_, VdfsError>(items) })
+                            .await?;
+                        respond(&out)
+                    }
                 };
             }
             // 容器根的读（`source_names` 经 `action_call` 发起）：回答资源清单
-            return respond(&vec![
+            let roots = vec![
                 VdfsItem::new(VdfsNode::dir(
                     "broken",
                     "故障来源",
@@ -237,7 +243,12 @@ impl Plugin for FakeRouter {
                     VdfsAccess::LIST_TRAVERSE,
                 )),
                 VdfsItem::new(VdfsNode::dir("profile", "我的", VdfsAccess::LIST_TRAVERSE)),
-            ]);
+            ];
+            let node = VdfsNode::dir("", "测试容器", VdfsAccess::LIST_TRAVERSE);
+            let out = vdfs_read::Response::at(path, node)
+                .with_children(&req, || async { Ok::<_, VdfsError>(roots) })
+                .await?;
+            return respond(&out);
         }
         Ok(PluginPayload::new(&json!({ "ok": true })))
     }

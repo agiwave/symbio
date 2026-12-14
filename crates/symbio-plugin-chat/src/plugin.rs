@@ -1108,14 +1108,11 @@ impl ChatPlugin {
             Some(vdfs_read::Request::ACTION_KEY) => {
                 let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 let node = self.stat(ctx, path).await?;
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Children, caps) {
-                    out.children = Some(vdfs_read::Children::of(self.list(ctx, path).await?));
-                }
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    out.body = Some(vdfs_read::Body::of(self.read(ctx, path).await?));
-                }
+                let out = vdfs_read::Response::at(path, node)
+                    .with_children(&req, || async { self.list(ctx, path).await })
+                    .await?
+                    .with_body(&req, || async { self.read(ctx, path).await })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {

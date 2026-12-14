@@ -25,9 +25,10 @@
 //! 却不知道该翻页还是该认命。所以各住各的槽（[`Children`] / [`Body`]）。
 
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 
 use crate::kernel::plugin::ActionRequest;
-use crate::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsItem, VdfsNode};
+use crate::kernel::vdfs::{VdfsAccess, VdfsContent, VdfsItem, VdfsNode, VdfsResult};
 
 /// 一次读能给的三样东西。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -158,6 +159,35 @@ impl Response {
             body: None,
         }
     }
+
+    /// 按请求补齐 `children` 面：访问位与 `parts` 的裁决只住在 [`Request::wants`]。
+    ///
+    /// 来源闭包**惰性执行**：不要这一面时不读列表、也不付 IO。provider 只交出来源
+    /// （子项或带分页信息的 [`Children`]），不再各自重复「判 wants——填槽」的骨架。
+    pub async fn with_children<F, Fut, T>(mut self, req: &Request, source: F) -> VdfsResult<Self>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = VdfsResult<T>>,
+        T: Into<Children>,
+    {
+        if req.wants(Face::Children, self.node.access) {
+            self.children = Some(source().await?.into());
+        }
+        Ok(self)
+    }
+
+    /// 按请求补齐 `body` 面。惰性规则与 [`Self::with_children`] 相同。
+    pub async fn with_body<F, Fut, T>(mut self, req: &Request, source: F) -> VdfsResult<Self>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = VdfsResult<T>>,
+        T: Into<Body>,
+    {
+        if req.wants(Face::Body, self.node.access) {
+            self.body = Some(source().await?.into());
+        }
+        Ok(self)
+    }
 }
 
 /// `children` 面：直接子项 + **它自己的**回执。
@@ -182,6 +212,12 @@ impl Children {
             truncated: false,
             next: None,
         }
+    }
+}
+
+impl From<Vec<VdfsItem>> for Children {
+    fn from(items: Vec<VdfsItem>) -> Self {
+        Self::of(items)
     }
 }
 
@@ -210,5 +246,11 @@ impl Body {
             content,
             ..Default::default()
         }
+    }
+}
+
+impl From<VdfsContent> for Body {
+    fn from(content: VdfsContent) -> Self {
+        Self::of(content)
     }
 }

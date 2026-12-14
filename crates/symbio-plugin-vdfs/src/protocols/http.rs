@@ -14,8 +14,9 @@
 
 use std::sync::Arc;
 use symbio_plugin_api::{
-    respond, sandbox_of, vdfs_read, PluginInvokeRequest, PluginInvokeRequestExt,
-    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsContent, VdfsError, VdfsNode,
+    plugin_error_as_vdfs, respond, sandbox_of, vdfs_read, PluginInvokeRequest,
+    PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsContent,
+    VdfsError, VdfsNode,
 };
 
 /// 超时与响应上限与 web 插件的默认档对齐。
@@ -63,39 +64,39 @@ impl HttpProtocol {
         }
         let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
         let node = url_node(url);
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(url, node);
-        if !req.wants(vdfs_read::Face::Body, caps) {
-            // 只要自述（`parts = ["node"]`）：不发网络请求。
-            return respond(&out);
-        }
+        let out = vdfs_read::Response::at(url, node)
+            .with_body(&req, || async {
+                // 只要自述（`parts = ["node"]`）时闭包不被调用，不发网络请求。
+                let sandbox = sandbox_of(ctx.as_ref());
+                let (status, content_type, body, truncated) =
+                    symbio_providers::net::fetch_url_text(
+                        url,
+                        TIMEOUT,
+                        Some("Symbio/0.1.0"),
+                        sandbox.as_deref(),
+                        "vdfs_read",
+                        MAX_RESPONSE,
+                    )
+                    .await
+                    .map_err(plugin_error_as_vdfs)?;
 
-        let sandbox = sandbox_of(ctx.as_ref());
-        let (status, content_type, body, truncated) = symbio_providers::net::fetch_url_text(
-            url,
-            TIMEOUT,
-            Some("Symbio/0.1.0"),
-            sandbox.as_deref(),
-            "vdfs_read",
-            MAX_RESPONSE,
-        )
-        .await?;
-
-        // 网络回执住在 `body` 面自己的三格里（status / content_type / truncated）：
-        // 它们是**这次读**的属性，不是节点的属性，因此不与 `VdfsContent` 平铺。
-        let size = body.len() as u64;
-        out.body = Some(vdfs_read::Body {
-            content: VdfsContent {
-                text: Some(body),
-                size,
-                binary: false,
-                mime: Some(content_type.clone()),
-                ..Default::default()
-            },
-            status: Some(status),
-            content_type: Some(content_type),
-            truncated: Some(truncated),
-        });
+                // 网络回执住在 `body` 面自己的三格里（status / content_type / truncated）：
+                // 它们是**这次读**的属性，不是节点的属性，因此不与 `VdfsContent` 平铺。
+                let size = body.len() as u64;
+                Ok::<_, VdfsError>(vdfs_read::Body {
+                    content: VdfsContent {
+                        text: Some(body),
+                        size,
+                        binary: false,
+                        mime: Some(content_type.clone()),
+                        ..Default::default()
+                    },
+                    status: Some(status),
+                    content_type: Some(content_type),
+                    truncated: Some(truncated),
+                })
+            })
+            .await?;
         respond(&out)
     }
 }

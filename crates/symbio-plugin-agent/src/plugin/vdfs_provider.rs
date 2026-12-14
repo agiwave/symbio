@@ -279,19 +279,21 @@ impl AgentPlugin {
             VdfsReply::Stat(node) => node,
             _ => return Err(VdfsError::internal("Stat 未回节点自述")),
         };
-        let caps = node.access;
-        let mut out = vdfs_read::Response::at(path, node);
-        if req.wants(vdfs_read::Face::Children, caps) {
-            if let VdfsReply::List(items) = self.dispatch(path, ctx, VdfsOp::List).await? {
-                out.children = Some(vdfs_read::Children::of(items));
-            }
-        }
-        if req.wants(vdfs_read::Face::Body, caps) {
-            if let VdfsReply::Read(content) = self.dispatch(path, ctx, VdfsOp::Read).await? {
-                out.body = Some(vdfs_read::Body::of(content));
-            }
-        }
-        Ok(out)
+        vdfs_read::Response::at(path, node)
+            .with_children(req, || async {
+                match self.dispatch(path, ctx, VdfsOp::List).await? {
+                    VdfsReply::List(items) => Ok(items),
+                    _ => Err(VdfsError::internal("List 未回子项")),
+                }
+            })
+            .await?
+            .with_body(req, || async {
+                match self.dispatch(path, ctx, VdfsOp::Read).await? {
+                    VdfsReply::Read(content) => Ok(content),
+                    _ => Err(VdfsError::internal("Read 未回正文")),
+                }
+            })
+            .await
     }
 
     /// 按地址域把**内部动词**交给对应的域实现。

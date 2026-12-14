@@ -302,7 +302,9 @@ plugin_author: me # 作者
 
 > 配置读写走门面的 `PluginDir` + `PluginConfigFile`（实现住在平台 `sdk` 模块的 `plugin::dir`）：插件持有自己的
 > `PluginConfigFile`，读 / 写**自己**的 `PLUGIN.yml`（`PluginConfigFile::apply` = 校验 → 落内存 →
-> 落自己的文件 → 广播）。对外地址自动是 `<根>/my_plugin/PLUGIN.yml`，无需写任何路由。
+> 落自己的文件 → 广播）。纯配置挂载点的 `route` 动作直接委托 `PluginConfigFile::handle_actions`
+> （根列配置文档、文档读写、Manager 正文权限闸与广播由它统一负责；需要写后副作用的插件只传回调）。
+> 对外地址自动是 `<根>/my_plugin/PLUGIN.yml`，无需写任何路由。
 > 要出现在设置页，只需在 `traverse` 里 `capability_announce_configurable(&ctx, &self.config_file)`——
 > 设置页列的就是各插件自己交出来的配置文档。
 

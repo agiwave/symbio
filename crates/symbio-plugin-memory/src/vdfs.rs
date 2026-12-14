@@ -114,31 +114,33 @@ impl MemoryPlugin {
                     PLUGIN_FILE => self.config_file().node(),
                     other => return Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
                 };
-                let caps = node.access;
-                let mut out = vdfs_read::Response::at(path, node);
-                if req.wants(vdfs_read::Face::Children, caps) {
-                    // 智能体记忆恒在（装配作用域）；另两腿有作用域才列
-                    let mut items = vec![VdfsItem::new(agent_memory_node(&agent).await)];
-                    if ws.has_scope() {
-                        items.push(VdfsItem::new(workspace_memory_node(&ws).await));
-                    }
-                    out.children = Some(vdfs_read::Children::of(items));
-                }
-                if req.wants(vdfs_read::Face::Body, caps) {
-                    out.body = Some(vdfs_read::Body::of(match path {
-                        MEMORY_FILE => {
-                            VdfsContent::text(agent.read().await.map_err(VdfsError::internal)?)
+                let out = vdfs_read::Response::at(path, node)
+                    .with_children(&req, || async {
+                        // 智能体记忆恒在（装配作用域）；另两腿有作用域才列
+                        let mut items = vec![VdfsItem::new(agent_memory_node(&agent).await)];
+                        if ws.has_scope() {
+                            items.push(VdfsItem::new(workspace_memory_node(&ws).await));
                         }
-                        WORKSPACE_FILE => {
-                            VdfsContent::text(ws.read().await.map_err(VdfsError::internal)?)
-                        }
-                        // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
-                        PLUGIN_FILE => self.config_file().read(self.config_slot()).await?,
-                        other => {
-                            return Err(VdfsError::not_found(format!("未知路径：{other}")).into())
-                        }
-                    }));
-                }
+                        Ok::<_, VdfsError>(items)
+                    })
+                    .await?
+                    .with_body(&req, || async {
+                        let content = match path {
+                            MEMORY_FILE => {
+                                VdfsContent::text(agent.read().await.map_err(VdfsError::internal)?)
+                            }
+                            WORKSPACE_FILE => {
+                                VdfsContent::text(ws.read().await.map_err(VdfsError::internal)?)
+                            }
+                            // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
+                            PLUGIN_FILE => self.config_file().read(self.config_slot()).await?,
+                            other => {
+                                return Err(VdfsError::not_found(format!("未知路径：{other}")))
+                            }
+                        };
+                        Ok(content)
+                    })
+                    .await?;
                 respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
