@@ -24,7 +24,7 @@
 use std::sync::Arc;
 use symbio_plugin_api::text::{default_tokenizer, split_head_tail, HeadTailSplit, Tokenizer};
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     action_call, clock_now_ms, join_addr, payload_as, plugin_warn, Plugin, PluginInvokeRequest,
@@ -135,7 +135,13 @@ async fn prune_archive_dir(
     ctx: &Arc<dyn PluginInvokeRequest>,
     keep: usize,
 ) {
-    let Ok(resp) = action_call(plugin, ARCHIVE_REL_DIR, vdfs_list::Request::default(), ctx).await
+    let Ok(resp) = action_call(
+        plugin,
+        ARCHIVE_REL_DIR,
+        vdfs_read::Request::children_only(),
+        ctx,
+    )
+    .await
     else {
         return;
     };

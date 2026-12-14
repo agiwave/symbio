@@ -26,9 +26,7 @@ use symbio_platform::kernel::vdfs::{
     vdfs_has_parent_segment, VdfsAccess, VdfsResult, VdfsValidationError,
 };
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
@@ -321,6 +319,27 @@ impl ScopeDirVdfs {
     }
 
     /// 删除 `path` 节点 + 变更广播
+    /// 三面一次给齐：自述恒有，另两面按访问位（`l` 给 children、`r` 给 body）。
+    ///
+    /// 三个旧动作（stat / list / read）的分支合成这一个：provider 只交出自己的
+    /// 能力位，`wants` 的规则住在契约里，十几家不会各写一遍。
+    async fn inspect(
+        &self,
+        path: &str,
+        req: &vdfs_read::Request,
+    ) -> VdfsResult<vdfs_read::Response> {
+        let node = self.stat_node(path).await?;
+        let caps = node.access;
+        let mut out = vdfs_read::Response::at(path, node);
+        if req.wants(vdfs_read::Face::Children, caps) {
+            out.children = Some(vdfs_read::Children::of(self.list_items(path).await?));
+        }
+        if req.wants(vdfs_read::Face::Body, caps) {
+            out.body = Some(vdfs_read::Body::of(self.read_content(path).await?));
+        }
+        Ok(out)
+    }
+
     async fn delete_node(&self, path: &str, recursive: bool) -> VdfsResult<()> {
         let target = self.resolve(path)?;
         let resolved = self.guard_read(&target, path).await?;
@@ -376,9 +395,10 @@ impl Plugin for ScopeDirVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = path.as_str();
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list_items(addr).await?),
-            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat_node(addr).await?),
-            Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr).await?),
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                respond(&self.inspect(addr, &req).await?)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content).await?)
@@ -443,16 +463,21 @@ impl Plugin for AgentHomeVdfs {
             return work.clone().route(rest.to_string(), ctx).await;
         }
         // 根列表：把 `work` 作为一条合成目录条目暴露出来（可达性与 stat 一致）。
+        //
+        // 合读之后这一格不再单独应答 `list`：读回包里**只有在 `children` 面被要时**
+        // 才补这条合成项（`parts=[node]` 的调用拿不到 `children`，也就无需合成）。
         if rel.is_empty() && self.work.is_some() {
-            if let Some(vdfs_list::Request::ACTION_KEY) = ctx.payload_key().as_deref() {
+            if let Some(vdfs_read::Request::ACTION_KEY) = ctx.payload_key().as_deref() {
                 let resp = self.home.clone().route(String::new(), ctx).await?;
-                let mut items: Vec<VdfsItem> = symbio_plugin_api::payload_as(resp)?;
-                items.push(VdfsItem::new(VdfsNode::dir(
-                    WORK_SEGMENT,
-                    "工作区",
-                    VdfsAccess::LIST_TRAVERSE,
-                )));
-                return respond(&items);
+                let mut out: vdfs_read::Response = symbio_plugin_api::payload_as(resp)?;
+                if let Some(children) = out.children.as_mut() {
+                    children.items.push(VdfsItem::new(VdfsNode::dir(
+                        WORK_SEGMENT,
+                        "工作区",
+                        VdfsAccess::LIST_TRAVERSE,
+                    )));
+                }
+                return respond(&out);
             }
         }
         self.home.clone().route(path, ctx).await

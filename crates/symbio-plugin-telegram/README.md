@@ -44,7 +44,7 @@ Telegram Bot 集成插件：长轮询收发与"继续会话"交互。
 `crates/symbio-plugin-telegram/src/round.rs`：
 
 ```text
-vdfs.list（空地址）→ 根地址
+vdfs.read（空地址）→ 根地址
 vdfs.write <会话> → 建会话 / 落运行选项（一次写就是 upsert）
 订阅总线（作用域 = 会话父目录）→ 开实时面（订阅即投递，且先于入队以免丢首帧）
 action(<会话>, "message.post") → 用户消息入队

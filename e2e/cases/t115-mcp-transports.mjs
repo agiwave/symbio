@@ -98,10 +98,10 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] }), 'vdfs/root').path;
       const mount = `${root}/mcp`;
-      const listed = dataOf(await cli.actionInvoke(mount, 'vdfs.list'), 'mcp list');
-      const names = (listed.items ?? []).map((item) => item.path?.split('/').pop());
+      const listed = dataOf(await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }), 'mcp list');
+      const names = (listed.children?.items ?? []).map((item) => item.path?.split('/').pop());
       assert(names.includes(STDIO) && names.includes(HTTP), `两个 server 都应可见（实际: ${names}）`);
 
       for (const [name, expected] of [

@@ -63,7 +63,7 @@ impl: done
 ```
 
 > ⚠️ **「当前值」那一行的层级只对 Rust 侧成立**：`VdfsNode.attributes` 是
-> `#[serde(flatten)]` 的，线上（`vdfs.list` / `vdfs.stat` 的 JSON，以及前端
+> `#[serde(flatten)]` 的，线上（`vdfs.read` 回包的 JSON，以及前端
 > `services/agent.ts`）看到的是**摊平**后的节点——`metadata` / `message_count` /
 > `meta_tags` 都是节点的**顶层键**，没有 `attributes` 这一层。
 > 写 e2e / 前端断言时读 `node.metadata`，不要读 `node.attributes.metadata`

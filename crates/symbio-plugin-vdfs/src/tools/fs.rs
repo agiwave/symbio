@@ -24,14 +24,12 @@
 //!
 use crate::actions::{edit_via, protected_roots, search_via};
 use crate::fs::UnifiedFs;
-use crate::protocols::ReadOutcome;
 use crate::response::{VdfsEditResponse, VdfsSearchResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_list, vdfs_read, vdfs_stat, vdfs_write,
-    IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent, VdfsItem,
-    VdfsNode, VdfsResult, WORKDIR,
+    payload_as, plugin_error_as_vdfs, vdfs_delete, vdfs_read, vdfs_write, IntoPayload,
+    PluginInvokeRequest, PluginInvokeRequestExt, Registry, VdfsContent, VdfsResult, WORKDIR,
 };
 
 /// 把路径归一成可做前缀比较的键（大小写、分隔符、Windows `\\?\` 前缀）。
@@ -139,36 +137,17 @@ impl ToolFs {
         Ok(())
     }
 
-    /// 列出目录的直接子节点（**条目** = 地址 + 节点）
-    pub async fn list(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-    ) -> VdfsResult<Vec<VdfsItem>> {
-        self.call(ctx, path, vdfs_list::Request::default(), None)
-            .await
-    }
-
-    /// 读取节点元数据
-    pub async fn stat(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        path: &str,
-    ) -> VdfsResult<VdfsNode> {
-        self.call(ctx, path, vdfs_stat::ACTION_KEY, None).await
-    }
-
-    /// 读取内容（`r` 位）。
+    /// 一次读齐三面（自述 / 子项 / 正文）——LLM 侧唯一的读入口。
     ///
-    /// 协议层可能附加网络读取回执（`status` / `content_type` / `truncated`）；
-    /// 本地与虚拟分支没有这些格，读工具看到的仍是普通 `VdfsContent` 形状。
-    pub async fn read(
+    /// 它不区分「读元数据」「列目录」「读正文」：那三件事是同一个地址的三个面，
+    /// 由契约的 `wants` 按访问位决定填哪几面。
+    pub async fn inspect(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
         path: &str,
-    ) -> VdfsResult<ReadOutcome> {
-        let content: VdfsContent = self.call(ctx, path, vdfs_read::ACTION_KEY, None).await?;
-        Ok(ReadOutcome::local(content))
+        req: &vdfs_read::Request,
+    ) -> VdfsResult<vdfs_read::Response> {
+        self.call(ctx, path, req.clone(), None).await
     }
 
     /// 写入内容（`w` 位）

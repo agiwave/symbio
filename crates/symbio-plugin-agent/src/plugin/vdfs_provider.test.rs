@@ -16,9 +16,7 @@ use symbio_platform::kernel::keys::SymbioKey;
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 /// route + Action 信封下的调用上下文。
@@ -253,7 +251,11 @@ enum Req {
     },
 }
 
-/// 旧 `VdfsResponse` 的测试侧镜像：`into_*` 与旧分发层同名同义。
+/// 读回包的测试侧解包：三个 `into_*` 说的是**要看哪一面**，不是三个线上动作。
+///
+/// 线上读只有一个动作（`vdfs.read`），`Req::List/Stat/Read` 只是本测试表达
+/// 「这一例关心子项 / 自述 / 正文」的写法，落到线上一律是同一个动作 + 不同的
+/// `parts` 收窄——顺带把 `parts` 的收窄语义钉住。
 struct Resp(PluginPayload);
 
 impl std::fmt::Debug for Resp {
@@ -264,15 +266,21 @@ impl std::fmt::Debug for Resp {
 
 impl Resp {
     fn into_stat(self) -> VdfsResult<VdfsNode> {
-        payload_as(self.0)
+        payload_as::<vdfs_read::Response>(self.0).map(|r| r.node)
     }
 
     fn into_list(self) -> VdfsResult<Vec<VdfsItem>> {
-        payload_as(self.0)
+        payload_as::<vdfs_read::Response>(self.0)?
+            .children
+            .map(|children| children.items)
+            .ok_or_else(|| VdfsError::internal("读回包里没有子项面"))
     }
 
     fn into_read(self) -> VdfsResult<VdfsContent> {
-        payload_as(self.0)
+        payload_as::<vdfs_read::Response>(self.0)?
+            .body
+            .map(|body| body.content)
+            .ok_or_else(|| VdfsError::internal("读回包里没有正文面"))
     }
 
     fn into_write(self) -> VdfsResult<vdfs_write::Response> {
@@ -295,13 +303,13 @@ async fn vdfs_dispatch(
     let sub = ctx.fork();
     match req {
         Req::List => sub
-            .set_payload(vdfs_list::Request::default())
+            .set_payload(vdfs_read::Request::children_only())
             .map_err(plugin_error_as_vdfs)?,
         Req::Stat => sub
-            .set_payload(vdfs_stat::ACTION_KEY)
+            .set_payload(vdfs_read::Request::node_only())
             .map_err(plugin_error_as_vdfs)?,
         Req::Read => sub
-            .set_payload(vdfs_read::ACTION_KEY)
+            .set_payload(vdfs_read::Request::body_only())
             .map_err(plugin_error_as_vdfs)?,
         Req::Write { content } => sub
             .set_payload(vdfs_write::Request { content })
@@ -533,8 +541,12 @@ async fn config_document_is_reachable_but_not_a_agent_list_item() {
     let cfg: AgentConfig = serde_json::from_str(content.text.as_deref().unwrap()).unwrap();
     assert_eq!(cfg.max_messages, AgentConfig::default().max_messages);
 
-    // 文档没有子项，也不可删除
-    assert!(vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, LIST).await.is_err());
+    // 文档没有子项，也不可删除。要点子项面**不是报错**：读一次照样给自述，
+    // 只是没有 `children` 这一面（`parts` 只能收窄，机制不发明节点给不出的面）。
+    let doc = vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, LIST)
+        .await
+        .expect("读文档本身不是错误");
+    assert!(doc.into_list().is_err(), "文档没有子项面");
     assert!(vdfs_dispatch(&p, &vctx(), PLUGIN_FILE, DEL).await.is_err());
 }
 

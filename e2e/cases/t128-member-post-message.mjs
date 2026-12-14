@@ -107,7 +107,7 @@ export default defineCase(
         return response.body?.data;
       };
       const readJson = async (path, what) =>
-        JSON.parse(dataOf(await cli.actionInvoke(path, 'vdfs.read'), what).text);
+        JSON.parse(dataOf(await cli.actionInvoke(path, 'vdfs.read', { parts: ['body'] }), what).body?.content?.text);
       /** 建会话：`vdfs.write` + `create`，与 t90 同一条创建路径。 */
       const createSession = async (aid) => {
         const addr = `${await vdfsRoot(cli)}/agent/${aid}`;

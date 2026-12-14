@@ -11,8 +11,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
 use symbio_platform::sdk::keys::TRUSTED_VDFS_WRITE;
+use symbio_plugin_api::vdfs_body_of;
 use symbio_plugin_api::{
-    action_call, missing_caller, payload_as, port_result, CapabilityCategory, CapabilityMeta,
+    action_call, missing_caller, port_result, CapabilityCategory, CapabilityMeta,
     CapabilityRiskLevel, PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PortExecContext,
     PortExecutor, PortInput, PortOutcome, VdfsCaller, VdfsContent, VDFS_CALLER, WORKDIR,
 };
@@ -377,7 +378,7 @@ async fn read_workspace(
         ctx,
     )
     .await?;
-    let content = payload_as::<VdfsContent>(response)
+    let content = vdfs_body_of(response)
         .map_err(|error| PluginError::InternalError(format!("读取房间成员失败：{error}")))?;
     let text = content.text.unwrap_or_default();
     serde_json::from_str(&text)

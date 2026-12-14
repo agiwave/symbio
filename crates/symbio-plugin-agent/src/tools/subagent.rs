@@ -59,8 +59,10 @@ use symbio_platform::sdk::keys::{SOURCE_PRINCIPAL, TRUSTED_VDFS_WRITE};
 use symbio_plugin_api::chat_node::{ChatNode, NodeRole, NodeStatus, ResumeAction, ResumeRequest};
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::routes::ROUTE_EVENT_BUS_SUBSCRIBE;
+use symbio_plugin_api::vdfs_body_of;
+use symbio_plugin_api::vdfs_node_of;
 use symbio_plugin_api::{
-    action_call, event_bus_resync_of, event_bus_vdfs_change_of, missing_caller, payload_as,
+    action_call, event_bus_resync_of, event_bus_vdfs_change_of, missing_caller,
     plugin_error_as_vdfs, EVENT_BUS_KIND_VDFS,
 };
 use symbio_plugin_api::{message_of_node, SEG_MESSAGES};
@@ -83,7 +85,6 @@ use crate::plugin::actions;
 
 use symbio_plugin_api::vdfs_read;
 
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 /// 收件箱段名（地址契约 `<aid>/inbox` 的一段）。
 ///
@@ -827,7 +828,7 @@ async fn agent_exists(
     agent_id: &str,
 ) -> bool {
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
+    action_call(parent, &addr, vdfs_read::Request::node_only(), ctx)
         .await
         .is_ok()
 }
@@ -842,10 +843,10 @@ async fn agent_view(
     agent_id: &str,
 ) -> Option<VdfsNode> {
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    let resp = action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx)
+    let resp = action_call(parent, &addr, vdfs_read::Request::node_only(), ctx)
         .await
         .ok()?;
-    payload_as::<VdfsNode>(resp).ok()
+    vdfs_node_of(resp).ok()
 }
 
 /// 节点上的 `metadata.parent_agent_adr`（空 / 自引用按无归属处理，与 `Agent` 同判）。
@@ -994,8 +995,8 @@ async fn probe_agent_node(
     agent_id: &str,
 ) -> Result<Option<VdfsNode>, PluginError> {
     let addr = format!("{PLUGIN_ID_AGENT}/{agent_id}");
-    match action_call(parent, &addr, vdfs_stat::ACTION_KEY, ctx).await {
-        Ok(resp) => Ok(payload_as::<VdfsNode>(resp).ok()),
+    match action_call(parent, &addr, vdfs_read::Request::node_only(), ctx).await {
+        Ok(resp) => Ok(vdfs_node_of(resp).ok()),
         Err(e) => {
             let err = plugin_error_as_vdfs(e);
             if matches!(err, VdfsError::NotFound(_)) {
@@ -1565,10 +1566,10 @@ async fn stat_node(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<VdfsNode> {
-    let resp = action_call(router, rel, vdfs_stat::ACTION_KEY, ctx)
+    let resp = action_call(router, rel, vdfs_read::Request::node_only(), ctx)
         .await
         .ok()?;
-    payload_as::<VdfsNode>(resp).ok()
+    vdfs_node_of(resp).ok()
 }
 
 /// 回读一个节点的**正文**。读不到（已删 / 无视图）返回 `None`。
@@ -1577,10 +1578,10 @@ async fn read_text(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Option<String> {
-    let resp = action_call(router, rel, vdfs_read::ACTION_KEY, ctx)
+    let resp = action_call(router, rel, vdfs_read::Request::body_only(), ctx)
         .await
         .ok()?;
-    payload_as::<VdfsContent>(resp).ok()?.text
+    vdfs_body_of(resp).ok()?.text
 }
 
 /// 子智能体在地址树上的**完整地址**（`<根>/agent/<aid>`）。

@@ -232,13 +232,13 @@ HTTP/WebSocket 入站网关（实现锚点见[入站网关专题设计](../../cr
 
 > 配置就是 `<根>/gateway/PLUGIN.yml`（扁平键 `inbound_*`）；写入走 `vdfs.write` 动作 →`PluginConfigFile::apply` 落盘后，本插件在自己的 `write` 里做副作用（**内部 stop + start 重建监听**）。本插件没有宿主进程内的前端消费面。
 >
-> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（空地址 `vdfs.list`、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.list|tree|stat|read|search` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
+> 安全：有效令牌或同源证据赋予 Manager；其余请求为外部 Model，只允许公开聊天面（空地址 `vdfs.read`、事件订阅、会话域 VDFS 读/监听动作和收件箱文本写入），并在分发前清洗 metadata。非回环地址需 `inbound_token` 鉴权（回环地址免鉴权）；`inbound_readonly` 开启后仅放行只读白名单（`vdfs.read` 动作；`gateway/*` 显式排除，且 `vdfs.read` 只要落在任何插件的 `PLUGIN.yml` 上就拒绝——配置可能含凭据），详见 [RE-001-CONFIGURATION](001-CONFIGURATION.md "RE-001-CONFIGURATION")。
 
 ---
 
 ## Plugin_manager 插件（插件管理）
 
-**本插件无自有路由**。清单与取值分别由 `<根>/plugin_manager` 上的 `vdfs.list` / `vdfs.read` 动作承担。
+**本插件无自有路由**。清单与取值都由 `<根>/plugin_manager` 上的 `vdfs.read` 动作承担。
 
 它是本智能体**插件集合**的门面：清单 = **各插件交出来的配置条目 + 自有分区**（`appearance` / `about`）。前者由各插件在 `traverse` 里经 `capability_announce_configurable` 声明，容器用共享收集器收下并写回请求 ctx（见 [DE-010](../003-design/010-ADR前端页面规范.md "DE-010-ADR前端页面规范") §2 分层与落点）——因此**新增一个可配置插件不需要在本插件登记任何东西**；自有分区的数据在前端 store，`read` / `write` 对它们恒 `Forbidden`。
 

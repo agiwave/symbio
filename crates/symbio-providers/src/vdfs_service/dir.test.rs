@@ -30,6 +30,37 @@ where
     payload_as(resp)
 }
 
+/// 只要子项面（`parts` 收窄成 children）
+async fn children_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<Vec<VdfsItem>> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    Ok(out.children.map(|c| c.items).unwrap_or_default())
+}
+
+/// 只要自述面（`parts` 收窄成 node）
+async fn node_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<VdfsNode> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Node]),
+        ..Default::default()
+    };
+    Ok(call::<vdfs_read::Response>(p, addr, req).await?.node)
+}
+
+/// 只要正文面（`parts` 收窄成 body）
+async fn body_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<VdfsContent> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    out.body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
+}
+
 /// 无形响应动作（delete / mkdir）：空载荷，只关心成败与错误形状
 async fn call_unit(p: Arc<dyn Plugin>, addr: &str, payload: impl IntoPayload) -> VdfsResult<()> {
     let ctx = vctx();
@@ -83,20 +114,14 @@ async fn entry_is_a_drillable_directory() {
     )
     .await
     .unwrap();
-    let c = call::<VdfsContent>(s.clone(), "demo/scripts/run.sh", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(s.clone(), "demo/scripts/run.sh").await.unwrap();
     assert_eq!(c.as_text(), Some("echo hi"));
-    let items = call::<Vec<VdfsItem>>(s.clone(), "demo", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let items = children_of(s.clone(), "demo").await.unwrap();
     let names: Vec<&str> = items.iter().map(|it| it.node.name.as_str()).collect();
     assert_eq!(names, vec!["scripts", "SKILL.md"], "目录在前、按名升序");
 
     // 根清单把条目呈现为**目录**（可下钻），不是叶子文件
-    let root = call::<Vec<VdfsItem>>(s.clone(), "", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let root = children_of(s.clone(), "").await.unwrap();
     assert_eq!(root.len(), 1);
     assert!(root[0].node.is_dir());
     assert_eq!(root[0].node.name, "demo");
@@ -109,9 +134,7 @@ async fn non_ascii_text_degrades_to_binary_channel() {
     let store = DirVdfs::at(tmp.path(), "skill", "SKILL.md");
     std::fs::create_dir_all(store.entry_dir("demo")).unwrap();
     std::fs::write(store.inner_path("demo", "img.bin"), [0u8, 159, 1, 2]).unwrap();
-    let c = call::<VdfsContent>(Arc::new(store), "demo/img.bin", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(Arc::new(store), "demo/img.bin").await.unwrap();
     assert!(c.binary, "非 UTF-8 内容必须走二进制通道，而不是报错");
 }
 
@@ -238,13 +261,9 @@ async fn presentation_ext_is_not_part_of_the_address() {
     )
     .await
     .unwrap();
-    let c = call::<VdfsContent>(s.clone(), "demo", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(s.clone(), "demo").await.unwrap();
     assert_eq!(c.as_text(), Some("# a"));
-    let node = call::<VdfsNode>(s, "demo.skill", vdfs_stat::ACTION_KEY)
-        .await
-        .unwrap();
+    let node = node_of(s, "demo.skill").await.unwrap();
     assert_eq!(node.name, "demo");
 }
 
@@ -337,15 +356,11 @@ async fn inner_operations_reject_preexisting_directory_links() {
     }
 
     let results: Vec<VdfsResult<()>> = vec![
-        call::<VdfsContent>(s.clone(), "demo/link/secret.txt", vdfs_read::ACTION_KEY)
+        body_of(s.clone(), "demo/link/secret.txt")
             .await
             .map(|_: VdfsContent| ()),
-        call::<Vec<VdfsItem>>(s.clone(), "demo/link", vdfs_list::Request::default())
-            .await
-            .map(|_| ()),
-        call::<VdfsNode>(s.clone(), "demo/link", vdfs_stat::ACTION_KEY)
-            .await
-            .map(|_| ()),
+        children_of(s.clone(), "demo/link").await.map(|_| ()),
+        node_of(s.clone(), "demo/link").await.map(|_| ()),
         call::<vdfs_write::Response>(
             s.clone(),
             "demo/link/new.txt",
@@ -445,9 +460,7 @@ async fn inner_rel_rejects_separator_smuggling() {
         r"demo/..\vdfs-sentinel",
     ] {
         for r in [
-            call::<VdfsContent>(s.clone(), bad, vdfs_read::ACTION_KEY)
-                .await
-                .map(|_: VdfsContent| ()),
+            body_of(s.clone(), bad).await.map(|_: VdfsContent| ()),
             call::<vdfs_write::Response>(
                 s.clone(),
                 bad,

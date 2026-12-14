@@ -31,8 +31,9 @@
 use std::path::Path;
 use std::sync::Arc;
 use symbio_platform::kernel::plugin::PluginInvokeRequest;
+use symbio_plugin_api::vdfs_body_of;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::{action_call, payload_as, Plugin, VdfsContent};
+use symbio_plugin_api::{action_call, Plugin};
 
 /// 三级指令文件的名字（工作区 / 智能体 / 插件目录同名）。
 pub const INSTRUCTION_FILE_NAME: &str = "AGENTS.md";
@@ -74,7 +75,7 @@ async fn read_scope(
     let resp = action_call(&plugin, INSTRUCTION_FILE_NAME, vdfs_read::ACTION_KEY, ctx)
         .await
         .ok()?;
-    let content = payload_as::<VdfsContent>(resp).ok()?;
+    let content = vdfs_body_of(resp).ok()?;
     let text = content.text.unwrap_or_default().trim().to_string();
     if text.is_empty() {
         None

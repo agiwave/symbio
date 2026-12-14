@@ -33,7 +33,7 @@ use tokio::sync::RwLock;
 
 /// 停机时等扫描循环退出的上限：超时才 `abort`。
 ///
-/// 循环体最长的不可取消段是一次 `vdfs.list` + 一次 `write(inbox)`，量级远小于此；
+/// 循环体最长的不可取消段是一次 `vdfs.read` + 一次 `write(inbox)`，量级远小于此；
 /// 这个上限是给**卡死的下游**兜底的，不是给正常节奏留的。
 const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 

@@ -105,7 +105,7 @@ impl AgentRuntime {
 ///
 /// 另在 `attributes` 上挂载智能体清单所需字段（`message_count` / `metadata` /
 /// `meta_tags`，以及 `context_watermark` 那一格读数）——它们是**场景数据**，
-/// VDFS 只透传；智能体清单由此可直接用 `vdfs.list` 一次取全。
+/// VDFS 只透传；智能体清单由此可直接用 `vdfs.read` 一次取全。
 ///
 /// ## 访问位 = 「能不能继续对话」的**唯一**表达式
 ///
@@ -178,19 +178,19 @@ fn agent_node_with_access(s: &AgentSummary, rt: &AgentRuntime, writable: bool) -
     n
 }
 
-// ==================== 有界列表（vdfs.list 契约载荷） ====================
+// ==================== 有界列表（vdfs.read 的 children 面窗口） ====================
 //
 // 「只取一页」不是会话专有需求——任何清单都会有这一天。所以它不是一个新接口，
-// 而是 `vdfs.list` 的**契约载荷**：谁传谁生效，不传就与从前逐字节一致
+// 而是 `vdfs.read` 的**契约载荷**：谁传谁生效，不传就与从前逐字节一致
 // （消费方与存储侧都不必为它改签名）。
 
-/// 有界窗口参数（`vdfs.list` 契约载荷）：清单按会话条目计、转写按根节点计。
+/// 有界窗口参数（`vdfs.read` 契约载荷）：清单按会话条目计、转写按根节点计。
 /// `limit`（条数，名义值）与 `before`（游标 = 上一页最后一个条目的地址）。
 ///
-/// 载荷桶缺席（未带 `vdfs_list::Request` 的调用）按全量处理——与访问层转发的
+/// 载荷桶缺席（未带 `vdfs_read::Request` 的调用）按全量处理——与访问层转发的
 /// `unwrap_or_default` 语义一致。
 pub(crate) fn window_params(ctx: &Arc<dyn PluginInvokeRequest>) -> (Option<u32>, Option<String>) {
-    let req: vdfs_list::Request = ctx.payload().unwrap_or_default();
+    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
     (req.limit, req.before.filter(|cursor| !cursor.is_empty()))
 }
 
@@ -483,7 +483,6 @@ pub(crate) fn message_dir_path(agent_id: &str) -> String {
 }
 
 use crate::PLUGIN_ID_AGENT;
-use symbio_plugin_api::vdfs_list;
 /// 智能体内部：**收件箱**的路径段（ASCII，进地址）。
 ///
 /// 收件箱是**待消费的用户消息队列**：`message.post` 投进来一条 = 入队，被消费

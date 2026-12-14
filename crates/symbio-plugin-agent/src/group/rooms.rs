@@ -8,9 +8,8 @@
 //! 投递仍然可用，地址也能从上一轮结果里拿到。
 
 use std::sync::Arc;
-use symbio_plugin_api::{
-    action_call, join_addr, vdfs_list, vdfs_list_items, PluginInvokeRequest, VAP_SCHEME,
-};
+use symbio_plugin_api::vdfs_read;
+use symbio_plugin_api::{action_call, join_addr, vdfs_list_items, PluginInvokeRequest, VAP_SCHEME};
 
 use super::chat_protocol;
 
@@ -62,7 +61,7 @@ pub(crate) async fn collect(
     if self_id.is_empty() {
         return out;
     }
-    let root = action_call(router, "chat", vdfs_list::Request::default(), ctx).await;
+    let root = action_call(router, "chat", vdfs_read::Request::children_only(), ctx).await;
     let items = match root {
         Ok(response) => vdfs_list_items(response).unwrap_or_default(),
         Err(_) => return out,
@@ -102,8 +101,8 @@ async fn member_titles(
     let response = chat_protocol::call(
         router,
         &join_addr(room_adr, "members"),
-        vdfs_list::ACTION_KEY,
-        serde_json::json!({}),
+        vdfs_read::ACTION_KEY,
+        serde_json::json!({ "parts": ["children"] }),
         ctx,
     )
     .await

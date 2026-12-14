@@ -93,37 +93,45 @@ impl Plugin for Rec {
         // 替身按树内相对路径作答：VAP 方案前缀由容器消费，不是子树自己的事。
         let path = symbio_plugin_api::strip_vap_scheme(&path).to_string();
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
+            // 读一次给齐三面：替身按 `wants` 填，访问层装进同一个回包并做收尾。
+            Some(vdfs_read::ACTION_KEY) => {
                 self.note(&path);
-                let nodes: Vec<VdfsNode> = match path.as_str() {
-                    "" => vec![
-                        // 可写 + 带 schema：访问层据此补机制动作（见删除注入用例）
-                        VdfsNode::file("a.txt", "A", VdfsAccess::READ_WRITE)
-                            .with_schema(json!({ "binding": "option" })),
-                        VdfsNode::dir("sub", "子目录", VdfsAccess::LIST_TRAVERSE),
-                    ],
-                    "sub" => vec![VdfsNode::file("b.md", "B", VdfsAccess::READ)],
-                    _ => return Err(VdfsError::not_found(format!("无此目录：{path}")).into()),
-                };
-                respond(&nodes.into_iter().map(VdfsItem::new).collect::<Vec<_>>())
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 let node = match path.as_str() {
                     "a.txt" => VdfsNode::file("a.txt", "A", VdfsAccess::READ_WRITE)
                         .with_schema(json!({ "binding": "option" })),
                     "sub" => VdfsNode::dir("sub", "子目录", VdfsAccess::LIST_TRAVERSE),
                     "sub/b.md" => VdfsNode::file("b.md", "B", VdfsAccess::READ),
+                    // 名字留空：provider 不知道自己的类别名，由访问层按地址回填。
+                    "" => VdfsNode::dir("", "内存子树", VdfsAccess::LIST_TRAVERSE),
                     _ => return Err(VdfsError::not_found(path.clone()).into()),
                 };
-                respond(&node)
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                self.note(&path);
-                match path.as_str() {
-                    "a.txt" => respond(&VdfsContent::text("hello")),
-                    "sub/b.md" => respond(&VdfsContent::text("# b")),
-                    _ => Err(VdfsError::Forbidden("目录不可读".into()).into()),
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    let nodes: Vec<VdfsNode> = match path.as_str() {
+                        "" => vec![
+                            // 可写 + 带 schema：访问层据此补机制动作（见删除注入用例）
+                            VdfsNode::file("a.txt", "A", VdfsAccess::READ_WRITE)
+                                .with_schema(json!({ "binding": "option" })),
+                            VdfsNode::dir("sub", "子目录", VdfsAccess::LIST_TRAVERSE),
+                        ],
+                        "sub" => vec![VdfsNode::file("b.md", "B", VdfsAccess::READ)],
+                        _ => return Err(VdfsError::not_found(format!("无此目录：{path}")).into()),
+                    };
+                    out.children = Some(vdfs_read::Children::of(
+                        nodes.into_iter().map(VdfsItem::new).collect(),
+                    ));
                 }
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let content = match path.as_str() {
+                        "a.txt" => VdfsContent::text("hello"),
+                        "sub/b.md" => VdfsContent::text("# b"),
+                        _ => return Err(VdfsError::Forbidden("目录不可读".into()).into()),
+                    };
+                    out.body = Some(vdfs_read::Body::of(content));
+                }
+                respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload().unwrap_or_default();
@@ -227,47 +235,38 @@ impl Plugin for TestRoot {
         // 生产容器消费 VAP 方案前缀；替身同构。
         let path = symbio_plugin_api::strip_vap_scheme(&path).to_string();
         // 根目录：可列 / 可 stat，其余拒绝
-        let Some((d, _rel)) = split_dir(&path) else {
+        let Some((_d, _rel)) = split_dir(&path) else {
             return match ctx.payload_key().as_deref() {
-                Some(vdfs_list::Request::ACTION_KEY) => respond(
-                    &self
-                        .dirs
-                        .iter()
-                        .map(|(n, _p)| {
-                            VdfsItem::new(VdfsNode::dir(*n, "内存子树", VdfsAccess::LIST_TRAVERSE))
-                        })
-                        .collect::<Vec<VdfsItem>>(),
-                ),
-                Some(vdfs_stat::ACTION_KEY) => {
-                    respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE))
+                Some(vdfs_read::ACTION_KEY) => {
+                    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                    let node = VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(String::new(), node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        out.children = Some(vdfs_read::Children::of(
+                            self.dirs
+                                .iter()
+                                .map(|(n, _p)| {
+                                    VdfsItem::new(VdfsNode::dir(
+                                        *n,
+                                        "内存子树",
+                                        VdfsAccess::LIST_TRAVERSE,
+                                    ))
+                                })
+                                .collect::<Vec<VdfsItem>>(),
+                        ));
+                    }
+                    respond(&out)
                 }
                 _ => Err(VdfsError::invalid("根目录不是可操作节点").into()),
             };
         };
         let (p, rel) = self.resolve(&path)?;
         match ctx.payload_key().as_deref() {
-            // 与生产容器同构：**不填条目地址**（它不知道自己挂在哪），
-            // 地址由访问层按请求地址回填（`actions::fill_paths`）
-            Some(vdfs_list::Request::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
-            Some(vdfs_stat::ACTION_KEY) => {
-                if rel.is_empty() {
-                    return respond(&VdfsNode::dir(
-                        d.to_string(),
-                        "内存子树",
-                        VdfsAccess::LIST_TRAVERSE,
-                    ));
-                }
-                Arc::clone(p).route(rel, ctx).await
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                if rel.is_empty() {
-                    return Err(VdfsError::Forbidden(
-                        "目录不是可读文件；请读取其子节点".to_string(),
-                    )
-                    .into());
-                }
-                Arc::clone(p).route(rel, ctx).await
-            }
+            // 与生产容器同构：**不填条目地址**（它不知道自己挂在哪），地址由访问层
+            // 按请求地址回填（`actions::fill_paths`）。挂载点自身也原样转发——替身的
+            // 属主对 `""` 有自己的自述与子项，本层不替它合成。
+            Some(vdfs_read::ACTION_KEY) => Arc::clone(p).route(rel, ctx).await,
             // 与生产容器同构：`rel` 为空 = 写在**挂载点目录自身**上（「新建」的
             // 机制形态），原样转发。回执里的名字也不加工——地址由调用方用
             // 自己的请求地址拼（`vdfs_write::Response::name`）。
@@ -318,22 +317,31 @@ async fn missing_action_is_rejected() {
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 
+/// 读回包的**子项面**（这些用例都要了 `children`）。
+fn items_of(data: &vdfs_read::Response) -> &[VdfsItem] {
+    &data
+        .children
+        .as_ref()
+        .expect("这些用例要了 children 面")
+        .items
+}
+
 /// 类别根列表：门面把内部口径回填成 `vap://...` 展示地址 + `ext` 推导
 #[tokio::test]
 async fn list_category_root_fills_paths_and_ext() {
     let (fs, rec) = fs_roots();
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let resp = dispatch(&fs, "vap://mem", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_list::Response>().unwrap();
+    let data = resp.get::<vdfs_read::Response>().unwrap();
     assert_eq!(rec.seen(), vec![""], "provider 收到的是相对路径 \"\"");
     assert_eq!(data.path, "vap://mem");
     assert_eq!(data.node.name, "mem", "目录自身节点 = 类别根");
-    assert_eq!(data.items.len(), 2);
-    assert_eq!(data.items[0].path, "vap://mem/a.txt");
-    assert_eq!(data.items[0].node.ext.as_deref(), Some("txt"));
-    assert_eq!(data.items[1].path, "vap://mem/sub");
-    assert!(data.items[1].node.is_dir());
-    assert!(data.items[1].node.ext.is_none());
+    assert_eq!(items_of(&data).len(), 2);
+    assert_eq!(items_of(&data)[0].path, "vap://mem/a.txt");
+    assert_eq!(items_of(&data)[0].node.ext.as_deref(), Some("txt"));
+    assert_eq!(items_of(&data)[1].path, "vap://mem/sub");
+    assert!(items_of(&data)[1].node.is_dir());
+    assert!(items_of(&data)[1].node.ext.is_none());
 }
 
 /// 可写节点**带 schema** 时自述动作里必有「删除」：它由访问层按访问位注入一次，
@@ -342,23 +350,29 @@ async fn list_category_root_fills_paths_and_ext() {
 #[tokio::test]
 async fn list_injects_delete_action_for_writable_nodes_only() {
     let (fs, _) = fs_roots();
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let resp = dispatch(&fs, "vap://mem", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_list::Response>().unwrap();
+    let data = resp.get::<vdfs_read::Response>().unwrap();
 
     // a.txt = READ_WRITE + 带 schema（注入）；sub = LIST_TRAVERSE + 无 schema（不注入）
-    assert!(has_action(&data.items[0].node, vdfs_delete::ACTION_KEY));
-    assert!(!has_action(&data.items[1].node, vdfs_delete::ACTION_KEY));
+    assert!(has_action(
+        &items_of(&data)[0].node,
+        vdfs_delete::ACTION_KEY
+    ));
+    assert!(!has_action(
+        &items_of(&data)[1].node,
+        vdfs_delete::ACTION_KEY
+    ));
     assert!(
-        data.items[1].node.schema.is_none(),
+        items_of(&data)[1].node.schema.is_none(),
         "访问层不得凭空造 schema"
     );
 
-    let ctx = ctx_with(vdfs_stat::ACTION_KEY);
+    let ctx = ctx_with(vdfs_read::Request::node_only());
     let resp = dispatch(&fs, "vap://mem/sub/b.md", &ctx).await.unwrap();
-    let node = resp.get::<VdfsNode>().unwrap();
+    let node = resp.get::<vdfs_read::Response>().unwrap().node;
     assert!(!has_action(&node, vdfs_delete::ACTION_KEY));
-    assert!(node.schema.is_none(), "stat 不带定义，访问层也不得补");
+    assert!(node.schema.is_none(), "读自述不带定义，访问层也不得补");
 }
 
 /// 单例资源（`undeletable`）即使可写、即使带 schema，也**不补**删除动作：
@@ -447,13 +461,16 @@ async fn list_payload_with_hidden_reaches_provider_params() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse<PluginPayload> {
             match ctx.payload_key().as_deref() {
-                Some(vdfs_list::Request::ACTION_KEY) => {
-                    let req: vdfs_list::Request = ctx.payload().unwrap_or_default();
+                Some(vdfs_read::ACTION_KEY) => {
+                    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                     self.0.lock().unwrap().push(req.with_hidden);
-                    respond(&Vec::<VdfsItem>::new())
-                }
-                Some(vdfs_stat::ACTION_KEY) => {
-                    respond(&VdfsNode::dir("mem", "mem", VdfsAccess::LIST))
+                    let node = VdfsNode::dir("mem", "mem", VdfsAccess::LIST);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(String::new(), node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        out.children = Some(vdfs_read::Children::of(Vec::new()));
+                    }
+                    respond(&out)
                 }
                 _ => respond_empty(),
             }
@@ -467,10 +484,10 @@ async fn list_payload_with_hidden_reaches_provider_params() {
     );
 
     // 导航：缺省不带开关
-    let nav = ctx_with(vdfs_list::Request::default());
+    let nav = ctx_with(vdfs_read::Request::children_only());
     dispatch(&fs, "vap://mem", &nav).await.unwrap();
     // 发现：显式要隐藏节点
-    let discovering = ctx_with(vdfs_list::Request {
+    let discovering = ctx_with(vdfs_read::Request {
         with_hidden: true,
         ..Default::default()
     });
@@ -483,23 +500,23 @@ async fn list_payload_with_hidden_reaches_provider_params() {
 #[tokio::test]
 async fn deep_virtual_paths_pass_through_relative() {
     let (fs, rec) = fs_roots();
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let resp = dispatch(&fs, "vap://mem/sub", &ctx).await.unwrap();
-    let data = resp.get::<vdfs_list::Response>().unwrap();
+    let data = resp.get::<vdfs_read::Response>().unwrap();
     assert_eq!(
         rec.seen(),
         vec!["sub"],
         "门面把 vap://mem/sub 拆成相对路径 sub"
     );
-    assert_eq!(data.items[0].node.name, "b.md");
-    assert_eq!(data.items[0].path, "vap://mem/sub/b.md");
+    assert_eq!(items_of(&data)[0].node.name, "b.md");
+    assert_eq!(items_of(&data)[0].path, "vap://mem/sub/b.md");
     assert_eq!(data.node.name, "sub");
 }
 
 #[tokio::test]
 async fn list_unknown_dir_is_not_found_with_hint() {
     let (fs, _) = fs_roots();
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let err = dispatch(&fs, "vap://nope", &ctx).await.unwrap_err();
     assert!(matches!(err, PluginError::NotFound(_)));
     assert!(err.to_string().contains("mem"), "提示现有子目录");
@@ -521,7 +538,7 @@ async fn non_vdfs_action_is_not_forwarded_by_the_access_layer() {
 #[tokio::test]
 async fn traversal_path_rejected() {
     let (fs, _) = fs_roots();
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let err = dispatch(&fs, "vap://mem/../../etc", &ctx)
         .await
         .unwrap_err();
@@ -532,28 +549,35 @@ async fn traversal_path_rejected() {
 async fn stat_read_and_backfill() {
     let (fs, _) = fs_roots();
 
-    let ctx = ctx_with(vdfs_read::ACTION_KEY);
+    let ctx = ctx_with(vdfs_read::Request::body_only());
     let resp = dispatch(&fs, "vap://mem/a.txt", &ctx).await.unwrap();
-    let c = resp.get::<VdfsContent>().unwrap();
+    let c = resp
+        .get::<vdfs_read::Response>()
+        .unwrap()
+        .body
+        .expect("要了 body 面")
+        .content;
     assert_eq!(c.text.as_deref(), Some("hello"));
     // 内容**不带地址**：地址在请求里已经有了，回显没有信息量
 
-    let ctx = ctx_with(vdfs_stat::ACTION_KEY);
+    let ctx = ctx_with(vdfs_read::Request::node_only());
     let n = dispatch(&fs, "vap://mem/sub/b.md", &ctx)
         .await
         .unwrap()
-        .get::<VdfsNode>()
-        .unwrap();
+        .get::<vdfs_read::Response>()
+        .unwrap()
+        .node;
     assert_eq!(n.effective_ext().as_deref(), Some("md"));
     assert_eq!(n.access.flags(), "r");
 
     // 类别根节点由组合视图合成（provider 不知道自己的类别名）
-    let ctx = ctx_with(vdfs_stat::ACTION_KEY);
+    let ctx = ctx_with(vdfs_read::Request::node_only());
     let n = dispatch(&fs, "vap://mem", &ctx)
         .await
         .unwrap()
-        .get::<VdfsNode>()
-        .unwrap();
+        .get::<vdfs_read::Response>()
+        .unwrap()
+        .node;
     assert_eq!(n.kind, VDFS_KIND_DIR);
     assert_eq!(n.name, "mem");
     assert_eq!(n.title, "内存子树");
@@ -614,12 +638,22 @@ async fn delete_mkdir_and_dir_root_guards() {
     ));
 }
 
+/// 目录根读一次给自述与子项，但**没有正文面**——目录没有可读的字节。
+///
+/// 合读前这是 `Forbidden`（`read` 是独立动作，遇到目录就报错）；合读后「不给
+/// 正文」是如实回答，不是失败——报错会把自述一起收走，等于罚调用方再问一次。
 #[tokio::test]
-async fn dir_root_is_not_readable() {
+async fn dir_root_has_no_body_face() {
     let (fs, _) = fs_roots();
     let ctx = ctx_with(vdfs_read::ACTION_KEY);
-    let err = dispatch(&fs, "vap://mem", &ctx).await.unwrap_err();
-    assert!(matches!(err, PluginError::Forbidden(_)));
+    let r = dispatch(&fs, "vap://mem", &ctx)
+        .await
+        .expect("读目录不是错误")
+        .get::<vdfs_read::Response>()
+        .unwrap();
+    assert!(r.node.is_dir());
+    assert!(r.children.is_some(), "目录给子项面");
+    assert!(r.body.is_none(), "目录没有正文面");
 }
 
 // 三条 `move` 用例（同类别转发 / 跨子目录拒绝 / 跨半拒绝）已随移动整条下线删除。
@@ -641,7 +675,7 @@ async fn unimplemented_ops_surface_as_not_implemented() {
         })),
         Arc::new(PhysicalFs::new()),
     );
-    let ctx = ctx_with(vdfs_stat::ACTION_KEY);
+    let ctx = ctx_with(vdfs_read::ACTION_KEY);
     let err = dispatch(&fs, "vap://bare/x", &ctx).await.unwrap_err();
     let err = plugin_error_as_vdfs(err);
     assert!(matches!(err, VdfsError::NotImplemented), "实际：{err:?}");
@@ -676,12 +710,15 @@ async fn physical_half_reads_and_writes_disk() {
     assert!(dir.join("hello.txt").exists());
 
     let rctx = ctx_in(&dir);
-    rctx.set_payload(vdfs_read::ACTION_KEY).unwrap();
+    rctx.set_payload(vdfs_read::Request::body_only()).unwrap();
     let c = dispatch(&fs, "hello.txt", &rctx)
         .await
         .unwrap()
-        .get::<VdfsContent>()
-        .unwrap();
+        .get::<vdfs_read::Response>()
+        .unwrap()
+        .body
+        .expect("要了 body 面")
+        .content;
     assert_eq!(c.text.as_deref(), Some("hi"));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -703,23 +740,27 @@ fn change_event_passes_display_paths_through() {
 async fn resolve_fs_degrades_to_empty_vfs() {
     let fs = resolve_fs(None, &ctx_empty()).await;
 
-    let data = dispatch(&fs, "vap://", &ctx_with(vdfs_list::Request::default()))
-        .await
-        .unwrap()
-        .get::<vdfs_list::Response>()
-        .unwrap();
+    let data = dispatch(
+        &fs,
+        "vap://",
+        &ctx_with(vdfs_read::Request::children_only()),
+    )
+    .await
+    .unwrap()
+    .get::<vdfs_read::Response>()
+    .unwrap();
     assert_eq!(data.path, "vap://");
-    assert!(data.items.is_empty(), "虚拟层降级为空目录而非报错");
+    assert!(items_of(&data).is_empty(), "虚拟层降级为空目录而非报错");
 
     // 具体虚拟地址一律 NotFound
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     assert!(matches!(
         dispatch(&fs, "vap://mem", &ctx).await,
         Err(PluginError::NotFound(_))
     ));
 
     // 物理半不受降级影响（缺 WORKDIR 是接线错误，不是 NotFound）
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     assert!(matches!(
         dispatch(&fs, "", &ctx).await,
         Err(PluginError::InternalError(_))
@@ -769,13 +810,17 @@ async fn resolve_fs_prefers_visitor_slot() {
     ctx.set(CAPABILITY_VISITOR, visitor);
 
     let fs = resolve_fs(None, &ctx).await;
-    let data = dispatch(&fs, "vap://mem", &ctx_with(vdfs_list::Request::default()))
-        .await
-        .unwrap()
-        .get::<vdfs_list::Response>()
-        .unwrap();
+    let data = dispatch(
+        &fs,
+        "vap://mem",
+        &ctx_with(vdfs_read::Request::children_only()),
+    )
+    .await
+    .unwrap()
+    .get::<vdfs_read::Response>()
+    .unwrap();
     assert_eq!(data.node.name, "mem");
-    assert_eq!(data.items.len(), 2);
+    assert_eq!(items_of(&data).len(), 2);
 }
 
 /// 无能力管理器 → 父插件本身就是虚拟层根（前端链路）
@@ -785,12 +830,16 @@ async fn resolve_fs_uses_parent_plugin_as_root() {
     let parent: Arc<dyn Plugin> = root_with(&rec);
     let fs = resolve_fs(Some(&parent), &ctx_empty()).await;
 
-    let items = dispatch(&fs, "vap://", &ctx_with(vdfs_list::Request::default()))
-        .await
-        .unwrap()
-        .get::<vdfs_list::Response>()
-        .unwrap()
-        .items;
+    let data = dispatch(
+        &fs,
+        "vap://",
+        &ctx_with(vdfs_read::Request::children_only()),
+    )
+    .await
+    .unwrap()
+    .get::<vdfs_read::Response>()
+    .unwrap();
+    let items = items_of(&data);
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].node.name, "mem");
     assert_eq!(items[0].path, "vap://mem");

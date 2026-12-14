@@ -281,7 +281,7 @@ export default defineCase(
       // 智能体节点地址：既用来判「上一轮真的离开了 working」，也用来读失败轮的结局。
       // 上一轮还在 working 时发下一句，会被并进上一轮（t87 的并发教训）；并发门禁下
       // 这个窗口会被放大，所以每轮开口前先等它离开 working，而不是只等转写里出现正文。
-      const root = await cli.actionInvoke('', 'vdfs.list');
+      const root = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
       const rootPath = root.body?.data?.path;
       assert(
         typeof rootPath === 'string' && rootPath.length > 0,
@@ -289,7 +289,7 @@ export default defineCase(
       );
       const agentPath = `${trimAddr(rootPath)}/agent/${AID}`;
       const readAgentNode = async () =>
-        (await cli.actionInvoke(agentPath, 'vdfs.stat')).body?.data;
+        (await cli.actionInvoke(agentPath, 'vdfs.read', { parts: ['node'] })).body?.data?.node;
       const waitOutsideWorking = () =>
         waitFor(
           async () => {

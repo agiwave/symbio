@@ -25,6 +25,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
     action_call, clock_now_ms, plugin_error_as_vdfs, Plugin, PluginInvokeRequest,
@@ -39,8 +40,6 @@ const TICK_SECS: u64 = 15;
 const MAX_PER_TICK: usize = 2;
 /// 心跳间隔的确定性抖动上限（秒）：按会话 id 哈希错峰，避免同间隔会话同时触发
 const JITTER_SECS: u64 = 30;
-
-use symbio_plugin_api::vdfs_list;
 
 /// 按智能体 id 派生的确定性抖动（0..`JITTER_SECS` 秒），用于错峰触发。
 ///
@@ -298,9 +297,14 @@ async fn list_agents(
     parent: &Arc<dyn Plugin>,
     req: &Arc<dyn PluginInvokeRequest>,
 ) -> VdfsResult<Vec<symbio_plugin_api::VdfsItem>> {
-    let resp = action_call(parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), req)
-        .await
-        .map_err(plugin_error_as_vdfs)?;
+    let resp = action_call(
+        parent,
+        PLUGIN_ID_AGENT,
+        vdfs_read::Request::children_only(),
+        req,
+    )
+    .await
+    .map_err(plugin_error_as_vdfs)?;
     // 容器在出口统一回答入口信封（条目地址回填、机制动作注入都在那一层），
     // 本处按形状容错解析，不关心拿到的具体是哪种合法形状。
     symbio_plugin_api::vdfs_list_items(resp)

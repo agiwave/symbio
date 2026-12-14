@@ -24,13 +24,13 @@ use super::setting::HeartbeatConfig;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use symbio_plugin_api::vdfs_stat;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    action_call, descend_addr, join_addr, missing_caller, payload_as, plugin_error_as_vdfs,
-    port_result, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
+    action_call, descend_addr, join_addr, missing_caller, plugin_error_as_vdfs, port_result,
+    vdfs_node_of, ActionRequest, CapabilityMeta, ExecEnv, Plugin, PluginError, PluginInvokeRequest,
     PluginMessageWire, PortExecContext, PortExecutor, PortInput, PortOutcome, SandboxFact,
-    VdfsCaller, VdfsContent, VdfsNode,
+    VdfsCaller, VdfsContent,
 };
 
 /// 心跳间隔下限（秒）：调度器扫描周期 15s + 抖动 0-30s，低于 10s 的间隔
@@ -213,9 +213,8 @@ async fn read_metadata(
 ) -> Result<Value, PluginError> {
     // vdfs 入口收**相对地址**：剥方案前缀是通用代数（`strip_vap_scheme`），不涉段语义。
     let rel = symbio_plugin_api::strip_vap_scheme(agent);
-    let resp = action_call(parent, rel, vdfs_stat::ACTION_KEY, ctx).await?;
-    let node =
-        payload_as::<VdfsNode>(resp).map_err(|e| PluginError::InternalError(e.to_string()))?;
+    let resp = action_call(parent, rel, vdfs_read::Request::node_only(), ctx).await?;
+    let node = vdfs_node_of(resp).map_err(|e| PluginError::InternalError(e.to_string()))?;
     Ok(node
         .attributes
         .get("metadata")

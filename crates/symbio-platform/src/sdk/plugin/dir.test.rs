@@ -4,15 +4,14 @@
 
 use super::*;
 
-use crate::contract::vdfs_list;
 use crate::contract::vdfs_read;
-use crate::contract::vdfs_stat;
 use crate::contract::vdfs_write;
 use crate::kernel::plugin::{
     ActionRequest, IntoPayload, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginMeta, PluginPayload,
 };
 use crate::kernel::present::{DetailField, DetailSection};
+use crate::kernel::vdfs::VdfsItem;
 use crate::sdk::keys::{VdfsCaller, VDFS_CALLER};
 use crate::sdk::vdfs::action::{payload_as, respond};
 use serde_json::json;
@@ -545,13 +544,30 @@ async fn config_mount_dispatch(
     let sub = ctx.fork();
     sub.set_payload(payload).unwrap();
     match sub.payload_key().as_deref() {
-        Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![mount.file.node()]),
-        Some(vdfs_stat::ACTION_KEY) => respond(&mount.file.node()),
+        // 读一次给齐三面：根给自述 + 子项，配置文件给自述 + 正文。
         Some(vdfs_read::ACTION_KEY) => {
-            if sub.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
-                return Err(VdfsError::Forbidden("配置正文仅管理面可读".into()).into());
+            let req: vdfs_read::Request = sub.payload().unwrap_or_default();
+            if path.is_empty() {
+                let node = VdfsNode::dir("", "配置", VdfsAccess::LIST);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        mount.file.node(),
+                    )]));
+                }
+                return respond(&out);
             }
-            respond(&mount.file.read(&mount.config).await?)
+            let node = mount.file.node();
+            let caps = node.access;
+            let mut out = vdfs_read::Response::at(path, node);
+            if req.wants(vdfs_read::Face::Body, caps) {
+                if sub.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
+                    return Err(VdfsError::Forbidden("配置正文仅管理面可读".into()).into());
+                }
+                out.body = Some(vdfs_read::Body::of(mount.file.read(&mount.config).await?));
+            }
+            respond(&out)
         }
         Some(vdfs_write::Request::ACTION_KEY) => {
             if sub.get(VDFS_CALLER) != Some(VdfsCaller::Manager) {
@@ -571,15 +587,18 @@ async fn config_body_requires_manager_but_metadata_stays_visible() {
 
     for caller in [None, Some(VdfsCaller::Model)] {
         let ctx = config_ctx(caller);
-        let listed = payload_as::<Vec<VdfsNode>>(
-            config_mount_dispatch(&mount, &ctx, "", vdfs_list::Request::default())
+        let listed = payload_as::<vdfs_read::Response>(
+            config_mount_dispatch(&mount, &ctx, "", vdfs_read::Request::children_only())
                 .await
                 .unwrap(),
         )
-        .unwrap();
-        assert_eq!(listed[0].name, PLUGIN_FILE);
+        .unwrap()
+        .children
+        .expect("根要给子项面")
+        .items;
+        assert_eq!(listed[0].node.name, PLUGIN_FILE);
         assert!(
-            config_mount_dispatch(&mount, &ctx, "", vdfs_stat::ACTION_KEY)
+            config_mount_dispatch(&mount, &ctx, "", vdfs_read::ACTION_KEY)
                 .await
                 .is_ok()
         );
@@ -602,12 +621,15 @@ async fn config_body_requires_manager_but_metadata_stays_visible() {
     );
 
     let manager = config_ctx(Some(VdfsCaller::Manager));
-    let content = payload_as::<VdfsContent>(
+    let content = payload_as::<vdfs_read::Response>(
         config_mount_dispatch(&mount, &manager, PLUGIN_FILE, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .body
+    .expect("管理面读配置要给正文面")
+    .content;
     assert!(content.text.unwrap().contains("secret"));
     let written = payload_as::<vdfs_write::Response>(
         config_mount_dispatch(

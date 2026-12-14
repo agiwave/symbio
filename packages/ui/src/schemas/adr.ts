@@ -38,9 +38,20 @@ export * from './adrForm'
 // 资源调用 = **route 路径**（地址即 route，空地址 = 体系根）+ **动作**
 // （metadata.action，取下面这些键）+ **载荷**（body = 对应契约字段，无参数动作
 // 发空对象）。VDFS 只是文件系统动作族的名字，不是第二套地址或信封。
-/** 列目录（`vdfs.list`；载荷 {limit?, before?, with_hidden?}） */
-export const VDFS_ACT_LIST = 'vdfs.list'
-export const VDFS_ACT_STAT = 'vdfs.stat'
+/**
+ * 读一个地址（`vdfs.read`）——**读只有一个动作**。
+ *
+ * 以前是三个（`list` / `stat` / `read`）：调用方拿到地址时并不知道它是「像文档一样
+ * 有正文」还是「像目录一样有子项」，只能先猜一次、错了再换一个——那是每读一个陌生
+ * 地址平均两次往返的来源。合并后一次调用给齐三面：
+ *
+ * - `node`：节点自述（恒有）；
+ * - `children`：子项（节点可列 `l` 时）；
+ * - `body`：正文（节点可读 `r` 时）。
+ *
+ * 载荷 `{parts?: ('node'|'children'|'body')[], limit?, before?, with_hidden?}`：
+ * `parts` **只能收窄，不能发明**——点名一个节点给不出的面不报错，那一面就是不给。
+ */
 export const VDFS_ACT_READ = 'vdfs.read'
 /** 写内容（载荷 {content: {text | b64, create?}}，与后端 AdrWriteRequest 对齐） */
 export const VDFS_ACT_WRITE = 'vdfs.write'
@@ -457,17 +468,51 @@ export const VDFS_PLUGINS_FIELD = 'plugins'
  */
 export const VDFS_PLUGIN_NAME_FIELD = 'name'
 
+/**
+ * 读回包（`vdfs.read` 的线上形状）：三面装在一个信封里，按访问位给。
+ *
+ * 它是**协议形状**，不是页面模型——页面要的是「这一层有哪些条目」或「这一份正文」，
+ * 由服务层摊平成 [`AdrListResponse`] / [`AdrContent`]（见 `services/adr.ts`）。
+ */
+export interface AdrReadResponse {
+  /** 请求地址（回显） */
+  path: string
+  /** 节点自述：恒有 */
+  node: AdrNode
+  /** 子项面：节点可列（`l` 位）时才有 */
+  children?: {
+    items: AdrItem[]
+    /** 被窗口截断（还有下一页） */
+    truncated?: boolean
+    /** 下一页游标 */
+    next?: string
+  }
+  /** 正文面：节点可读（`r` 位）时才有 */
+  body?: {
+    content: AdrContent
+    /** 网络回执的 HTTP 状态（本地 / 虚拟资源没有） */
+    status?: number
+    content_type?: string
+    /** 响应体被上限截断 */
+    truncated?: boolean
+  }
+}
+
 export interface AdrListResponse {
-  /** **本列表自身**的地址——唯一必须保留的地址字段：空地址 `vdfs.list` 的调用方无从知道根叫什么 */
+  /** **本列表自身**的地址——唯一必须保留的地址字段：空地址读一次的调用方无从知道根叫什么 */
   path: string
   /** 目录自身节点（纯自述；它的地址就是上面的 `path`） */
   node: AdrNode
   /** 条目（地址 + 节点） */
   items: AdrItem[]
+  /** 被窗口截断（还有下一页）——两个 `truncated` 的并集，对调用方是同一句话：还有更多 */
+  truncated?: boolean
+  /** 下一页游标（有才给） */
+  next?: string
 }
 
 /**
- * 子树遍历回执（`walkAdr` 逐层 `vdfs.list` 的产物）——**扁平**条目列表，层级由
+ * 子树遍历回执（`walkAdr` 逐层读的产物）——**扁平**条目列表，层级由
  * 每条的 `path` 表达。
  *
  * 截断三件套（`truncated` / `pending` / `message`）是后端刻意的自证设计：一次遍历

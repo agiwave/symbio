@@ -469,7 +469,7 @@ export function handleAdrChange(change: AdrChange): void {
   //
   // 判据是**节点形态**，不是帧的形状——同一形状的状态帧落在正文叶上时，
   // 回读确实能补回本端漏掉的正文，那一次是必要的。这也正是每轮会话都会多出
-  // 一对 `vdfs.stat` + `vdfs.read` 的成因（骨架根节点的首帧就是「无正文」）。
+  // 一对 `vdfs.read` + `vdfs.read` 的成因（骨架根节点的首帧就是「无正文」）。
   if (isSkeletonKind(nodeKindOf(msg.type))) {
     S.deltaGen.set(addr, deltaGenOf(addr) + 1)
     sink.applyTranscriptMessages(agentAdr, [msg])

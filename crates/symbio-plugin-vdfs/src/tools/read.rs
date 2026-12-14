@@ -25,13 +25,12 @@
 //! [`crate::protocols`]，由协议层决定读本地文件、虚拟资源还是 http/https URL。
 
 use super::{list, tool, ToolFs};
-use crate::protocols::ReadOutcome;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use symbio_plugin_api::{
-    missing_caller, port_result, CapabilityMeta, CapabilityRiskLevel, ExecEnv, PluginError,
-    PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome,
+    missing_caller, port_result, vdfs_read, CapabilityMeta, CapabilityRiskLevel, ExecEnv,
+    PluginError, PluginInvokeRequest, PortExecContext, PortExecutor, PortInput, PortOutcome,
 };
 
 /// 可选的三个面。顺序即回包里的呈现顺序。
@@ -140,51 +139,31 @@ impl ReadTool {
         let path = super::path_of(&args);
         let parts = parts_of(&args)?;
 
-        // 一次自述决定这个地址能做什么——正是模型过去要自己猜的那一步。
-        // 它也顺带完成了存在性与访问位校验：不存在 ⇒ 这里就报 NotFound。
-        let node = self.fs.stat(&ctx, &path).await?;
-
-        let explicit = |face: &str| -> bool {
-            parts
+        // **一次调用**把三面拿齐。存在性与访问位校验也在这一个往返里完成：
+        // 不存在 ⇒ 这里就报 NotFound；不可读 ⇒ provider 在 `wants` 为真时报错。
+        //
+        // 工具层不传 `limit`：那个参数在本工具里是**正文行数**，而契约的 `limit`
+        // 是子项窗口。子项截断由 `list::children_of` 的 `MAX_ENTRIES` 统一做。
+        let req = vdfs_read::Request {
+            parts: parts
                 .as_ref()
-                .is_some_and(|list| list.iter().any(|p| p == face))
+                .map(|list| list.iter().map(|n| face_of(n)).collect()),
+            ..Default::default()
         };
-        // 缺省按**访问位**分面，而不是按名字猜：`l` 位 → children，`r` 位 → body。
-        // 这让「看看这里有什么」与「读这段内容」两种最常见意图都不必写参数。
-        // 两个位都没有（盲写收件箱那类）时只给 node——自述会说清它只收不发。
-        let want_node = parts.is_none() || explicit("node");
-        let want_children = if parts.is_some() {
-            explicit("children")
-        } else {
-            node.access.list
-        };
-        let want_body = if parts.is_some() {
-            explicit("body")
-        } else {
-            !node.access.list && node.access.read
-        };
+        let resp = self.fs.inspect(&ctx, &path, &req).await?;
 
-        // 显式点名了一个这个节点给不出的面：明说原因与下一步，不静默返回空。
-        // 静默空值会让模型以为「这里什么都没有」，而真相是「你问错了面」。
-        if want_children && !node.access.list {
-            return Err(PluginError::ValidationError(format!(
-                "'{path}' 没有 children 面（不是目录）。它可能有 body：去掉 parts 再读一次，或读它的父目录。"
-            )));
-        }
-        if want_body && !node.access.read {
-            return Err(PluginError::ValidationError(format!(
-                "'{path}' 没有 body 面（不可读）。它可能有 children：去掉 parts 再读一次，或读它的某个子项。"
-            )));
-        }
+        let want_node = parts
+            .as_ref()
+            .map(|list| list.iter().any(|n| n == "node"))
+            .unwrap_or(true);
 
-        let mut out = json!({ "path": path });
+        let mut out = json!({ "path": resp.path });
         if want_node {
-            out["node"] = serde_json::to_value(&node)?;
+            out["node"] = serde_json::to_value(&resp.node)?;
         }
 
         let mut message = String::new();
-        if want_children {
-            let items = self.fs.list(&ctx, &path).await?;
+        if let Some(ch) = resp.children {
             // 工作目录根印成 `.`：`/` 是文件系统的绝对锚点，把空地址印成 `/`
             // 会让模型下一次照着它去列磁盘根。
             let shown = if path.is_empty() { "." } else { path.as_str() };
@@ -198,14 +177,15 @@ impl ReadTool {
                         .collect()
                 })
                 .unwrap_or_default();
-            let (entries, truncated, receipt) = list::children_of(items, &ignore_globs, shown);
+            let (entries, truncated, receipt) = list::children_of(ch.items, &ignore_globs, shown);
             out["children"] = json!(entries);
-            out["truncated"] = json!(truncated);
+            // 两种截断取并集：窗口截断（provider 说还有下一页）与条目上限截断
+            // （这一层不把几千条塞进上下文）。对模型是同一句话：还有更多。
+            out["truncated"] = json!(truncated || ch.truncated);
             message = receipt;
         }
-        if want_body {
-            let outcome: ReadOutcome = self.fs.read(&ctx, &path).await?;
-            out["body"] = body_of(&outcome, &args);
+        if let Some(body) = resp.body {
+            out["body"] = body_of(&body, &args);
         }
         if !message.is_empty() {
             out["message"] = json!(message);
@@ -214,21 +194,33 @@ impl ReadTool {
     }
 }
 
+/// 面名 → 契约枚举（`parts_of` 已校验过，这里不会落空）。
+fn face_of(name: &str) -> vdfs_read::Face {
+    match name {
+        "children" => vdfs_read::Face::Children,
+        "body" => vdfs_read::Face::Body,
+        _ => vdfs_read::Face::Node,
+    }
+}
+
 /// 正文面：二进制原样透传（多模态链路消费），文本排成带行号的分页。
 ///
 /// `ReadOutcome` 的网络回执（`status` / `content_type` / `truncated`）展平进本面——
 /// 它们是**这次读**的属性，不是节点的属性，因此不提到顶层去。
-fn body_of(outcome: &ReadOutcome, args: &Value) -> Value {
-    let content = &outcome.content;
+fn body_of(body: &vdfs_read::Body, args: &Value) -> Value {
+    let content = &body.content;
     if content.binary {
-        let mut body = serde_json::to_value(content).unwrap_or_else(|_| json!({}));
-        if let Some(status) = outcome.status {
-            body["status"] = json!(status);
+        let mut out = serde_json::to_value(content).unwrap_or_else(|_| json!({}));
+        if let Some(status) = body.status {
+            out["status"] = json!(status);
         }
-        if let Some(content_type) = &outcome.content_type {
-            body["content_type"] = json!(content_type);
+        if let Some(content_type) = &body.content_type {
+            out["content_type"] = json!(content_type);
         }
-        return body;
+        if let Some(truncated) = body.truncated {
+            out["truncated"] = json!(truncated);
+        }
+        return out;
     }
     let Some(text) = content.text.as_deref() else {
         return serde_json::to_value(content).unwrap_or_else(|_| json!({}));
@@ -260,20 +252,20 @@ fn body_of(outcome: &ReadOutcome, args: &Value) -> Value {
         format!("\n[共 {total} 行]")
     };
 
-    let mut body = json!({
+    let mut out = json!({
         "content": format!("{numbered}{summary}"),
         "total_lines": total,
     });
-    if let Some(status) = outcome.status {
-        body["status"] = json!(status);
+    if let Some(status) = body.status {
+        out["status"] = json!(status);
     }
-    if let Some(content_type) = &outcome.content_type {
-        body["content_type"] = json!(content_type);
+    if let Some(content_type) = &body.content_type {
+        out["content_type"] = json!(content_type);
     }
-    if let Some(truncated) = outcome.truncated {
-        body["truncated"] = json!(truncated);
+    if let Some(truncated) = body.truncated {
+        out["truncated"] = json!(truncated);
     }
-    body
+    out
 }
 
 #[cfg(test)]

@@ -62,9 +62,9 @@ try {
   assertEq(created.status, 200, JSON.stringify(created.body).slice(0, 500));
   const room = created.body.data.adr;
   const snapshot = async () => {
-    const response = await api.actionInvoke(room, 'vdfs.read');
+    const response = await api.actionInvoke(room, 'vdfs.read', { parts: ['body'] });
     assertEq(response.status, 200, JSON.stringify(response.body).slice(0, 300));
-    return JSON.parse(response.body.data.text);
+    return JSON.parse(response.body.data.body?.content?.text);
   };
   const sent = await api.actionInvoke(room, 'message.post', { text: ASK, mentions: [LEAD] }, { workdir: hd.workdir });
   assertEq(sent.status, 200, JSON.stringify(sent.body).slice(0, 300));
@@ -101,10 +101,10 @@ try {
       // 读游标是成员状态资源：地址由快照给出。
       const member = snap.members.find((item) => item.principal.principal_adr === address);
       const response = member?.state_ref
-        ? await api.actionInvoke(member.state_ref, 'vdfs.read')
+        ? await api.actionInvoke(member.state_ref, 'vdfs.read', { parts: ['body'] })
         : null;
       if (response?.status === 200) {
-        watermarks[address] = JSON.parse(response.body.data.text).last_seq;
+        watermarks[address] = JSON.parse(response.body.data.body?.content?.text).last_seq;
       }
     }
     lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);

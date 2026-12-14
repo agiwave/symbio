@@ -109,12 +109,14 @@ export default defineCase(
       await cli.waitGatewayReady();
 
       // ① 进入地址空间：根地址是**运行期数据**（根叫什么归 vdfs 插件，使用方不写死）
-      const rootPath = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
+      const rootPath = dataOf(await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] }), 'vdfs/root').path;
       assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
       const mount = `${trimAddr(rootPath)}/agent`;
 
-      /** 列智能体清单（定义与值都在 `items` 上；新建类型在 `node` 上） */
-      const listMount = async (what) => dataOf(await cli.actionInvoke(mount, 'vdfs.list'), what);
+      /** 列智能体清单（定义与值都在 `children.items` 上；新建类型在 `node` 上） */
+      const listMount = async (what) => dataOf(
+        await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }), what,
+      );
 
       // ② 草稿定义：`new_type.schema`——新建会话前选项栏就要能完整渲染
       const draftList = await listMount('vdfs/list(<根>/agent)');
@@ -153,10 +155,11 @@ export default defineCase(
       assert(agentPath !== mount, `会话地址应由 provider 生成（实得 ${agentPath}）`);
 
       const findItem = (list, what) => {
-        const item = (list.items ?? []).find((n) => n.path === agentPath);
+        const items = list.children?.items ?? [];
+        const item = items.find((n) => n.path === agentPath);
         assert(
           item,
-          `${what} 的清单里应有会话 ${agentPath}（实际 ${JSON.stringify((list.items ?? []).map((n) => n.path))}）`,
+          `${what} 的清单里应有会话 ${agentPath}（实际 ${JSON.stringify(items.map((n) => n.path))}）`,
         );
         return item;
       };
@@ -186,7 +189,7 @@ export default defineCase(
       assertEq(wm.sandbox_adr, 'vap://sandbox/unattended', '写入的沙箱地址应回读得到');
 
       // ⑥ `stat` 不带定义（热路径设计），但带 `metadata`（值随节点）
-      const stat = dataOf(await cli.actionInvoke(agentPath, 'vdfs.stat'), 'vdfs/stat');
+      const stat = dataOf(await cli.actionInvoke(agentPath, 'vdfs.read', { parts: ['node'] }), 'vdfs/stat').node;
       assert(
         stat.schema == null,
         '`stat` 不应携带选项定义（定义只挂 list 与 new_type 两处；stat 是热路径，不跑全项目收集）',

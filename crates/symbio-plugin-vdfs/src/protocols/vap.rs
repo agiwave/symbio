@@ -10,8 +10,8 @@
 use super::{empty_virtual, retag, root_ctx};
 use std::sync::Arc;
 use symbio_plugin_api::{
-    respond, vdfs_list, vdfs_list_items, ActionRequest, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload,
+    payload_as, respond, vdfs_read, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload,
 };
 
 /// 虚拟半的落地：完整 `vap://` 地址原样交给容器根。
@@ -39,11 +39,16 @@ impl VapProtocol {
         };
 
         let root_ctx = root_ctx(ctx);
-        if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
-            let mut items = vdfs_list_items(root.route(addr.to_string(), root_ctx).await?)?;
-            retag(&mut items);
-            return respond(&items);
+        let resp = root.route(addr.to_string(), root_ctx).await?;
+        // 虚拟层的地址口径与磁盘层不同：子项地址要按 `vap://` 的展示形式重标一次。
+        // 读回包是唯一形态，重标只作用于 `children` 面。
+        if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
+            let mut r = payload_as::<vdfs_read::Response>(resp)?;
+            if let Some(children) = r.children.as_mut() {
+                retag(&mut children.items);
+            }
+            return respond(&r);
         }
-        root.route(addr.to_string(), root_ctx).await
+        Ok(resp)
     }
 }

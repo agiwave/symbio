@@ -43,9 +43,11 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
       assert(resp.body?.data != null, '网关应返回 Data 载荷');
       return resp.body.data;
     };
-    const root = dataOf(await cli.actionInvoke('', 'vdfs.list')).path;
+    // 子项面：读只有一个动作，清单住在 `children` 槽里（`[]` = 没这一面）。
+    const itemsOf = (resp) => dataOf(resp).children?.items ?? [];
+    const root = dataOf(await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] })).path;
     const mount = `${root}/model`;
-    const before = dataOf(await cli.actionInvoke(mount, 'vdfs.list'));
+    const before = itemsOf(await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }));
 
     const result = dataOf(await cli.actionInvoke(
       mount,
@@ -59,10 +61,10 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
     assertEq(result.data?.api_protocol, 'openai_chat', '结构化回执应含协议');
     assert(Number.isInteger(result.data?.elapsed_ms) && result.data.elapsed_ms >= 0, '结构化回执应含非负耗时');
 
-    const after = dataOf(await cli.actionInvoke(mount, 'vdfs.list'));
+    const after = itemsOf(await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }));
     assertEq(
-      (after.items ?? []).map((item) => item.path),
-      (before.items ?? []).map((item) => item.path),
+      after.map((item) => item.path),
+      before.map((item) => item.path),
       '测试草稿不得新建或改变 Provider 条目',
     );
 
@@ -73,10 +75,10 @@ export default defineCase('T112 模型草稿测试：真实连接回执含模型
     assertEq(failed.ok, false, '无效协议应给出失败回执');
     assert(failed.message.includes('not-a-protocol'), '失败回执应保留原因');
     assertEq(failed.data, undefined, '失败回执不应伪装成测试成功数据');
-    const afterFailure = dataOf(await cli.actionInvoke(mount, 'vdfs.list'));
+    const afterFailure = itemsOf(await cli.actionInvoke(mount, 'vdfs.read', { parts: ['children'] }));
     assertEq(
-      (afterFailure.items ?? []).map((item) => item.path),
-      (before.items ?? []).map((item) => item.path),
+      afterFailure.map((item) => item.path),
+      before.map((item) => item.path),
       '失败测试同样不得落盘',
     );
   } finally {

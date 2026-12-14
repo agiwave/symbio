@@ -35,6 +35,42 @@ where
     payload_as(resp)
 }
 
+/// 三面合读：一次调用拿到自述 / 子项 / 正文
+async fn inspect(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<vdfs_read::Response> {
+    call(p, addr, vdfs_read::Request::default()).await
+}
+
+/// 只要子项面（`parts` 收窄成 children）
+async fn children_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<Vec<VdfsItem>> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    Ok(out.children.map(|c| c.items).unwrap_or_default())
+}
+
+/// 只要自述面（`parts` 收窄成 node）
+async fn node_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<VdfsNode> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Node]),
+        ..Default::default()
+    };
+    Ok(call::<vdfs_read::Response>(p, addr, req).await?.node)
+}
+
+/// 只要正文面（`parts` 收窄成 body）
+async fn body_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<VdfsContent> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    out.body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
+}
+
 /// 无形响应动作（delete）：空载荷，只关心成败与错误形状
 async fn call_unit(
     p: impl Plugin + Clone + 'static,
@@ -63,15 +99,24 @@ async fn writes_then_reads_the_main_file_only() {
     assert!(s.write_text("p1", "{\"id\":\"p1\"}").await.unwrap());
     assert_eq!(s.read_text("p1").await.unwrap(), "{\"id\":\"p1\"}");
 
-    // 条目内部不进地址空间：主文件之外的文件列不出来
+    // 条目内部不进地址空间：主文件之外的文件列不出来。
+    //
+    // 合读之后这条不再靠「列举报错」守住，而是**结构上不可能**：`p1` 是叶子，
+    // 访问位里没有 `l`，[`vdfs_read::Request::wants`] 直接不给 `children` 面
+    // （`parts` 只能收窄、不能发明）。断言因此比原来更强——不是「问了会错」，
+    // 是「连问的通道都不存在」。
     std::fs::create_dir_all(s.entry_dir("p1").join("secret")).unwrap();
     std::fs::write(s.entry_dir("p1").join("secret/note.txt"), b"x").unwrap();
-    let err = call::<Vec<VdfsItem>>(s.clone(), "p1", vdfs_list::Request::default())
-        .await
-        .unwrap_err();
+    let out = inspect(s.clone(), "p1").await.unwrap();
     assert!(
-        matches!(err, VdfsError::NotFound(_)),
-        "单文件型不得暴露条目内部：{err:?}"
+        out.children.is_none(),
+        "单文件型不得暴露条目内部：{:?}",
+        out.children
+    );
+    assert!(
+        !out.node.access.list,
+        "叶子的访问位不该带 l：{:?}",
+        out.node.access
     );
     assert_eq!(s.entries().await.unwrap().len(), 1);
 }
@@ -100,20 +145,14 @@ async fn default_provider_ops_work_without_any_differential() {
     .await
     .unwrap();
     // 呈现扩展名不是地址的一部分
-    let c = call::<VdfsContent>(s.clone(), "p1", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(s.clone(), "p1").await.unwrap();
     assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
-    let node = call::<VdfsNode>(s.clone(), "p1.model", vdfs_stat::ACTION_KEY)
-        .await
-        .unwrap();
+    let node = node_of(s.clone(), "p1.model").await.unwrap();
     assert_eq!(node.name, "p1");
     assert_eq!(node.ext.as_deref(), Some("json"));
     assert_eq!(node.access, VdfsAccess::READ_WRITE);
 
-    let listed = call::<Vec<VdfsItem>>(s.clone(), "", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let listed = children_of(s.clone(), "").await.unwrap();
     assert_eq!(
         listed
             .iter()

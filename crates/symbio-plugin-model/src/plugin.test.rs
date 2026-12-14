@@ -159,8 +159,8 @@ fn config_of_falls_back_to_the_path_segment() {
 async fn list_comes_from_the_memory_mirror() {
     let plugin = ModelPlugin::default();
     let ctx = caller_ctx(None);
-    assert!(payload_as::<Vec<VdfsNode>>(
-        vdfs(&plugin, &ctx, "", vdfs_list::Request::default())
+    assert!(symbio_plugin_api::vdfs_list_items(
+        vdfs(&plugin, &ctx, "", vdfs_read::Request::children_only())
             .await
             .unwrap()
     )
@@ -172,19 +172,29 @@ async fn list_comes_from_the_memory_mirror() {
         .set("openai-1", serde_json::to_string(&sample()).unwrap());
     // 坏条目降级：列不出来，而不是列一个空壳
     plugin.entries.set("broken", "}}}");
-    let nodes = payload_as::<Vec<VdfsNode>>(
-        vdfs(&plugin, &ctx, "", vdfs_list::Request::default())
+    let nodes: Vec<VdfsNode> = symbio_plugin_api::vdfs_list_items(
+        vdfs(&plugin, &ctx, "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .into_iter()
+    .map(|it| it.node)
+    .collect();
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes[0].name, "openai-1");
     assert_eq!(nodes[0].title, "我的 OpenAI");
+    // 叶子资源没有子项；而且这个条目只在内存镜像里（没落物理文件），按地址读
+    // 是 NotFound——两条都不是「读出空清单」。
     assert!(
-        vdfs(&plugin, &ctx, "openai-1", vdfs_list::Request::default())
-            .await
-            .is_err(),
+        vdfs(
+            &plugin,
+            &ctx,
+            "openai-1",
+            vdfs_read::Request::children_only()
+        )
+        .await
+        .is_err(),
         "叶子资源无子项"
     );
 }
@@ -200,13 +210,13 @@ async fn list_comes_from_the_memory_mirror() {
 #[tokio::test]
 async fn new_type_declares_the_landing_detail() {
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
-    // 走 key-only `vdfs.stat`，与更深层节点同一条通道（`VdfsNode::new_type`）。
-    let root = payload_as::<VdfsNode>(
+    // 走 key-only `vdfs.read`，与更深层节点同一条通道（`VdfsNode::new_type`）。
+    let root = symbio_plugin_api::vdfs_node_of(
         vdfs(
             &ModelPlugin::default(),
             &manager_ctx(),
             "",
-            vdfs_stat::ACTION_KEY,
+            vdfs_read::ACTION_KEY,
         )
         .await
         .unwrap(),
@@ -896,7 +906,7 @@ async fn read_redacts_api_key_without_touching_storage() {
         .await
         .unwrap();
 
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs(
             &plugin,
             &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Model)),
@@ -933,7 +943,7 @@ async fn saving_projected_endpoint_preserves_credentials_until_the_url_changes()
         .await
         .unwrap();
 
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs(
             &plugin,
             &caller_ctx(Some(symbio_plugin_api::VdfsCaller::Model)),

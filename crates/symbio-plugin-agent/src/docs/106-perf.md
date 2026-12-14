@@ -30,7 +30,7 @@ impl: done
 | H10 | 每 token 强制同步布局（读 `scrollHeight`） | 布局抖动 |
 | H11 | 整份 `fetchTranscript` | 打开即读全部历史 |
 
-**后端侧**：`vdfs.list <根>/agent` 只读结构、不解析**含全部消息的** `agent.json`——否则清单
+**后端侧**：`vdfs.read <根>/agent`（只取 `children` 面）只读结构、不解析**含全部消息的** `agent.json`——否则清单
 成本 = O(所有会话的全部历史)（见 §11）。
 
 ---
@@ -46,8 +46,8 @@ impl: done
 
 ## 3. 目标一：智能体清单有界（默认最新 100）
 
-- `vdfs.list` 可选带 `limit` / `before`（`vdfs_list::Request` 契约载荷）；存储侧不认则降级全量。
-- **不新增专用端点**：走既有 vdfs.list 动作的契约载荷（可选字段，谁传谁生效），
+- `vdfs.read` 可选带 `limit` / `before`（`vdfs_list::Request` 契约载荷）；存储侧不认则降级全量。
+- **不新增专用端点**：走既有 vdfs.read 动作的契约载荷（可选字段，谁传谁生效），
  不改存储实现的 route 形状，其余 provider 零改动。
 - 「100」是**名义值**（对智能体清单＝会话条数；对转写＝根节点数，见 §4）。
 - ⚠️ 封顶会让更早的条目在侧栏不可见，因此必须与「加载更老」（`before` 游标）配套。
@@ -83,7 +83,7 @@ impl: done
 ### 4.2 协议
 
 ```text
-vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
+vdfs.read { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 ```
 
 - `before` = **已持有的最老列表项的地址**（游标是地址，不是页码）；返回它**之前**的一页。
@@ -246,7 +246,7 @@ vdfs.list { path: "<id>/message", limit: 30, before: "<id>/message/<mid>" }
 | `store/mod.rs` | WAL 主读 + 元数据读写 + 投影 + v1 回退 + 迁移 |
 | `types.rs` | `AgentSummary`；`derive_agent_summary` / `agent_meta_tags` 移入 |
 | `plugin.rs` | `agent_node` / `nodes_of_agents` 改收 `&AgentSummary` |
-| 全量 `list_agents` | 生产路径上唯一的清单读者是 VDFS 的**有界**窗口（`list_agents_window`）；无界那份只剩存储层用例与迁移在读。**外来读者不读 store**：心跳调度读的是地址面 `vdfs.list(agent)`，它住独立的心跳调度插件（落点见 [心跳插件自述](../../../symbio-plugin-heartbeat/README.md "crates/symbio-plugin-heartbeat/README")） |
+| 全量 `list_agents` | 生产路径上唯一的清单读者是 VDFS 的**有界**窗口（`list_agents_window`）；无界那份只剩存储层用例与迁移在读。**外来读者不读 store**：心跳调度读的是地址面 `vdfs.read(agent)`，它住独立的心跳调度插件（落点见 [心跳插件自述](../../../symbio-plugin-heartbeat/README.md "crates/symbio-plugin-heartbeat/README")） |
 
 **不动**：内存中 `Agent.messages` 语义、VDFS 对外地址、前端协议。
 拆的是**磁盘布局**，不是契约。

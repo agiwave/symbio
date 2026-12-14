@@ -182,7 +182,7 @@ pub const PLUGIN_PAYLOAD_KEY: &str = "payload";
 /// 在编译期定位桶名；转发方（容器 / 作用域代理）不读负载，只经
 /// [`PluginInvokeRequestExt::payload_key`] 读标记——两边不需要互相认识对方的类型。
 pub trait ActionRequest: Clone + Send + Sync + 'static {
-    /// 本动作的标识与 ctx 载荷桶键（如 `"vdfs.list"`）。
+    /// 本动作的标识与 ctx 载荷桶键（如 `"vdfs.read"`）。
     const ACTION_KEY: &'static str;
 }
 
@@ -197,7 +197,7 @@ mod into_payload_sealed {
 ///   存进 `T::ACTION_KEY` 桶——完整的「标识 + 负载」一次写入；
 /// - **标识形态**（`&str` / `String`）：只写标记桶，不写载荷——key-only 动作
 ///   （stat / read / mkdir 这类「只有地址没有参数」的操作）不必为它们造空结构体，
-///   调用方 `set_payload(vdfs_stat::ACTION_KEY)` 一行即可，route 侧按标记分发。
+///   调用方 `set_payload(vdfs_read::ACTION_KEY)` 一行即可，route 侧按标记分发。
 ///
 /// 密封是刻意的：`serde_json::Value` 等无键形状**不得**混进来——那会让「这次调用
 /// 是哪个动作」重新变成读侧的猜测。

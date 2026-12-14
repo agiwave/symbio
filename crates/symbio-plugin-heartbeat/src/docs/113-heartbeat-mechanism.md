@@ -15,7 +15,7 @@ impl: done
 
 心跳 = 会话空闲超过阈值后，自动以「心跳提示词」注入一轮用户消息，驱动 agent 无人工介入地执行周期任务。由四部分组成：
 
-1. **调度器**（`crates/symbio-plugin-heartbeat/src/scheduler.rs`）：每 15s 经地址面读一次智能体清单（`vdfs.list(agent)`），对「已启用 + 空闲满阈值」的会话向智能体地址投递一条 `message.post`（`trigger` 字段带触发声明）。
+1. **调度器**（`crates/symbio-plugin-heartbeat/src/scheduler.rs`）：每 15s 经地址面读一次智能体清单（`vdfs.read(agent)`），对「已启用 + 空闲满阈值」的会话向智能体地址投递一条 `message.post`（`trigger` 字段带触发声明）。
 2. **设置工具**（`crates/symbio-plugin-heartbeat/src/tool.rs`）：agent 在对话中可调用 `heartbeat` 工具对本会话 set/get/cancel，读写走 `stat` / `write(agent/<id>)`。
 3. **选项行**（`crates/symbio-plugin-heartbeat/src/option.rs`）：智能体选项栏那一格的声明，保存走前端已在用的 `option` 绑定写通道。
 4. **CLI 守护模式**（`symbio-cli --heartbeat`）：无人值守驻留进程，专司渲染心跳会话的工作/空闲状态——**触发本身不在 CLI 里**，它就是这个插件的那条常驻循环。

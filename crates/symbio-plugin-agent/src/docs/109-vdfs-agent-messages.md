@@ -24,7 +24,7 @@ impl: done
 
 | 数据 | 读入口 | 实时入口 |
 |---|---|---|
-| 智能体清单 | `vdfs.list(<根>/agent)` | `kind = "vdfs"` 变更 |
+| 智能体清单 | `vdfs.read(<根>/agent, parts=[children])` | `kind = "vdfs"` 变更 |
 | 会话消息（转写） | `vdfs.read(<根>/agent/<aid>)`，一次拿整份历史 | `kind = "vdfs"` 变更 |
 | 智能体运行态 | `<根>/agent/<aid>` 的节点视图 | `kind = "vdfs"` 变更 |
 
@@ -33,7 +33,7 @@ impl: done
 
 会话域因此只剩**一条投递动作**：`message.post`（发言 / 编排，地址决定容器），
 控制面另有 `agent.abort`。用户消息只有这一个入口——收件箱的 `vdfs.write` 已关闭（DE-063 §5）。
-「会话在不在」这类问题走**一次 vdfs 动作**：对 `<根>/agent/<aid>` 发 `vdfs.stat`，
+「会话在不在」这类问题走**一次 vdfs 动作**：对 `<根>/agent/<aid>` 发 `vdfs.read`，
 判回包节点里的 `attributes.message_count`——既不占一条专用路由，
 也不必为回答「在不在」读回整份历史。实时面只有 `kind = "vdfs"` 一条频道。
 

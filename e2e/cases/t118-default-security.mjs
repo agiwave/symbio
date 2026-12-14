@@ -53,18 +53,19 @@ export default defineCase(
 
     try {
       await cli.waitGatewayReady();
-      const root = dataOf(await cli.actionInvoke('', 'vdfs.list'), 'vdfs/root').path;
+      const root = dataOf(await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] }), 'vdfs/root').path;
       const rootAddr = root;
 
-      const readInside = dataOf(await physical(inside, 'vdfs.read'), '读取工作区内文件');
-      assertEq(readInside.text, 'inside\n', '工作区内绝对地址仍可读');
+      const readInside = dataOf(await physical(inside, 'vdfs.read', { parts: ['body'] }), '读取工作区内文件');
+      assertEq(readInside.body?.content?.text, 'inside\n', '工作区内绝对地址仍可读');
       await physical('relative.txt', 'vdfs.write', { content: { text: 'relative\n' } });
       assertEq(readFileSync(join(hd.workdir, 'relative.txt'), 'utf8'), 'relative\n');
 
       for (const [addr, action, body] of [
+        // 读只有一个动作：三面各试一次，覆盖面与合并前的三个动作等价。
         [outside, 'vdfs.read'],
-        [outside, 'vdfs.list'],
-        [outside, 'vdfs.stat'],
+        [outside, 'vdfs.read', { parts: ['children'] }],
+        [outside, 'vdfs.read', { parts: ['node'] }],
         [outside, 'vdfs.write', { content: { text: 'changed\n' } }],
         [outside, 'vdfs.delete', { recursive: false }],
         [join(hd.homedir, 'outside-dir'), 'vdfs.write', { content: { attrs: { kind: 'dir' } } }],
@@ -78,7 +79,7 @@ export default defineCase(
         await cli.actionInvoke(`${rootAddr}/local/PLUGIN.yml`, 'vdfs.read'),
         '管理端读取本地工具配置',
       );
-      const local = JSON.parse(config.text);
+      const local = JSON.parse(config.body?.content?.text);
       assertEq(local.autonomy, 'supervised', '缺省自主级别必须是监督模式');
       assertEq(local.workspace_only, true, '缺省必须限制工作区');
       assertEq(local.require_approval_for_medium_risk, true, '缺省中风险操作必须审批');
@@ -107,7 +108,7 @@ export default defineCase(
         const denied = await cli.invokeModel(path, payload, action ? { action } : {});
         assertEq(denied.status, 400, `${path} 对外部 Model 应被拒绝`);
       }
-      assertEq((await cli.invokeModel('', {}, { action: 'vdfs.list' })).status, 200, '公开 Model 仍可获取地址根');
+      assertEq((await cli.invokeModel('', {}, { action: 'vdfs.read' })).status, 200, '公开 Model 仍可获取地址根');
       const spoofed = await cli.invokeModel(
         `${rootAddr}/agent/unused-t118`,
         {},

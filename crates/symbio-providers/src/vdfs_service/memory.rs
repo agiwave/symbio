@@ -22,9 +22,7 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsError, VdfsResult};
 use symbio_platform::sdk::clock::clock_now_ms;
 use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, ActionRequest, Plugin, PluginError, PluginInvokeRequest,
@@ -212,6 +210,23 @@ impl MemoryVdfs {
     }
 
     /// 删除 `path` 节点 + 变更广播
+    /// 三面一次给齐：自述恒有，另两面按访问位（`l` 给 children、`r` 给 body）。
+    ///
+    /// 三个旧动作（stat / list / read）的分支合成这一个：provider 只交出自己的
+    /// 能力位，`wants` 的规则住在契约里，十几家不会各写一遍。
+    fn inspect(&self, path: &str, req: &vdfs_read::Request) -> VdfsResult<vdfs_read::Response> {
+        let node = self.stat_node(path)?;
+        let caps = node.access;
+        let mut out = vdfs_read::Response::at(path, node);
+        if req.wants(vdfs_read::Face::Children, caps) {
+            out.children = Some(vdfs_read::Children::of(self.list_nodes(path)?));
+        }
+        if req.wants(vdfs_read::Face::Body, caps) {
+            out.body = Some(vdfs_read::Body::of(self.read_content(path)?));
+        }
+        Ok(out)
+    }
+
     fn delete_node(&self, path: &str) -> VdfsResult<()> {
         if path.is_empty() {
             return Err(VdfsError::Forbidden("不可删除挂载根".to_string()));
@@ -238,9 +253,10 @@ impl Plugin for MemoryVdfs {
     ) -> PluginInvokeResponse<PluginPayload> {
         let addr = path.as_str();
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list_nodes(addr)?),
-            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat_node(addr)?),
-            Some(vdfs_read::ACTION_KEY) => respond(&self.read_content(addr)?),
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                respond(&self.inspect(addr, &req)?)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
                 respond(&self.write_content(addr, &req.content)?)

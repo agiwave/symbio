@@ -110,7 +110,7 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 't72');
       rt = await subscribeAgentRealtime(cli, { agentAdr: agentAdr(AID), gatewayPort: GATEWAY_PORT });
 
-      const rootResp = await cli.actionInvoke('', 'vdfs.list');
+      const rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
       const root = rootResp.body?.data?.path;
       assert(typeof root === 'string' && root.length > 0, 'vdfs/root 应返回根地址');
       const agentAddr = `${root}/agent/${AID}`;
@@ -132,7 +132,7 @@ export default defineCase(
       // 配置键也有装配期投影的身份键（`plugin_provider` / `plugin_name`…，t17 ①），
       // 整文件重写会把身份键洗掉 ⇒ manifest 校验 400。改一行 = 前端表单保存的同款语义。
       const cfgAddr = `${root}/web/PLUGIN.yml`;
-      const cur = (await cli.actionInvoke(cfgAddr, 'vdfs.read')).body?.data?.text ?? '';
+      const cur = (await cli.actionInvoke(cfgAddr, 'vdfs.read', { parts: ['body'] })).body?.data?.body?.content?.text ?? '';
       assert(cur.includes('tavily_api_key'), `原 PLUGIN.yml 应含 tavily_api_key（实际: ${cur.slice(0, 300)}）`);
       // `vdfs.read` 对 `ext=form` 回 **pretty JSON**（YAML 只是落盘形态，见
       // `PluginConfigFile::read`）⇒ 按改一行 = 前端表单保存的同款语义，只动

@@ -45,6 +45,7 @@ use symbio_platform::kernel::vdfs::{VdfsAccess, VdfsItem};
 use symbio_platform::sdk::chat::agent_chat;
 use symbio_platform::sdk::plugin::fact_source::{FactSource, FACT_SOURCE};
 use symbio_plugin_api::action_call;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{join_addr, plugin_dir_from_ctx, PluginConfigFile, PluginDir, PLUGIN_FILE};
 use tokio::sync::{OnceCell, RwLock};
 
@@ -284,7 +285,14 @@ impl AgentPlugin {
         let Some(parent) = self.get_parent() else {
             return Vec::new();
         };
-        match action_call(&parent, PLUGIN_ID_AGENT, vdfs_list::Request::default(), ctx).await {
+        match action_call(
+            &parent,
+            PLUGIN_ID_AGENT,
+            vdfs_read::Request::children_only(),
+            ctx,
+        )
+        .await
+        {
             Ok(resp) => symbio_plugin_api::vdfs_list_items(resp)
                 .map(|items| {
                     items
@@ -423,7 +431,7 @@ impl AgentPlugin {
         self.get_store().await?.save_agent(agent).await
     }
 
-    /// 有界智能体清单：`limit` 条、游标 `before` 之后（`vdfs.list` 契约载荷传入）
+    /// 有界智能体清单：`limit` 条、游标 `before` 之后（`vdfs.read` 契约载荷传入）
     pub(crate) async fn list_agents_window(
         &self,
         limit: Option<u32>,
@@ -497,7 +505,7 @@ impl Plugin for AgentPlugin {
                 return Ok(PluginPayload::Empty);
             }
             // 本表只留「不是数据 CRUD」的路由：会话与消息的增删改查**全部**经 VDFS
-            // 地址完成（`vdfs.list|read|write|action|delete`）。在路由上再开一条数据面
+            // 地址完成（`vdfs.read|write|action|delete`）。在路由上再开一条数据面
             // 入口 = 同一能力的第二份实现，两条实现会各自漂移——判据与逐条退役记录见
             // 设计文档（`stream` 见
             // 设计文档；选项三条见
@@ -822,7 +830,6 @@ pub(crate) use self::words::{
 
 // 收件箱条目类型：`nodes` / `vdfs_inbox` / `inbox` 经 `use super::*;` 取用
 pub(crate) use super::active::InboxItem;
-use symbio_plugin_api::vdfs_list;
 
 #[cfg(test)]
 #[path = "plugin.test.rs"]

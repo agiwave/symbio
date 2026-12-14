@@ -68,6 +68,47 @@ async fn call_raw(
     p.clone().route(addr.to_string(), sub).await
 }
 
+/// 读回包的三个取面助手：读只有一个动作，回包是信封（`node` + 可选 `children` /
+/// `body`）。测试关心「哪一面」，信封形状由共享助手收口。
+async fn node_of(
+    p: &Arc<MemoryPlugin>,
+    ctx: &Ctx,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> VdfsResult<VdfsNode> {
+    symbio_plugin_api::vdfs_node_of(
+        call_raw(p, ctx, addr, payload)
+            .await
+            .map_err(plugin_error_as_vdfs)?,
+    )
+}
+
+async fn items_of(
+    p: &Arc<MemoryPlugin>,
+    ctx: &Ctx,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> VdfsResult<Vec<VdfsItem>> {
+    symbio_plugin_api::vdfs_list_items(
+        call_raw(p, ctx, addr, payload)
+            .await
+            .map_err(plugin_error_as_vdfs)?,
+    )
+}
+
+async fn body_of(
+    p: &Arc<MemoryPlugin>,
+    ctx: &Ctx,
+    addr: &str,
+    payload: impl IntoPayload,
+) -> VdfsResult<VdfsContent> {
+    symbio_plugin_api::vdfs_body_of(
+        call_raw(p, ctx, addr, payload)
+            .await
+            .map_err(plugin_error_as_vdfs)?,
+    )
+}
+
 /// 以「route + Action」信封发起一次 vdfs 动作调用：动作/载荷一次写进 ctx，
 /// 域错误从 PluginError 翻回。
 async fn call<T>(
@@ -95,7 +136,7 @@ where
 async fn root_node_leaves_its_name_to_the_caller() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let root = call::<VdfsNode>(&p, &vctx(None, Some(tmp.path())), "", vdfs_stat::ACTION_KEY)
+    let root = node_of(&p, &vctx(None, Some(tmp.path())), "", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(root.name, "", "provider 不知道自己被挂在哪里");
@@ -112,11 +153,11 @@ async fn root_lists_both_memory_files() {
     let ws = TempDir::new().unwrap();
 
     // 没选工作区：只有智能体记忆
-    let nodes = call::<Vec<VdfsItem>>(
+    let nodes = items_of(
         &p,
         &vctx(None, Some(tmp.path())),
         "",
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
     )
     .await
     .unwrap();
@@ -125,11 +166,11 @@ async fn root_lists_both_memory_files() {
     assert_eq!(nodes[0].node.kind, PLUGIN_ID_MEMORY);
 
     // 选了工作区：两份都在
-    let nodes = call::<Vec<VdfsItem>>(
+    let nodes = items_of(
         &p,
         &vctx(Some(ws.path().to_string_lossy().as_ref()), Some(tmp.path())),
         "",
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
     )
     .await
     .unwrap();
@@ -154,15 +195,15 @@ async fn root_lists_both_memory_files() {
 async fn workspace_without_workdir_is_absent() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let stat = call::<VdfsNode>(
+    let stat = node_of(
         &p,
         &vctx(None, Some(tmp.path())),
         workspace::MOUNT_FILE,
-        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
     )
     .await;
     assert!(stat.is_err(), "没有工作区 → stat 如实 NotFound");
-    let read = call::<VdfsContent>(
+    let read = body_of(
         &p,
         &vctx(None, Some(tmp.path())),
         workspace::MOUNT_FILE,
@@ -172,20 +213,21 @@ async fn workspace_without_workdir_is_absent() {
     assert!(read.is_err(), "没有工作区 → read 无从谈起");
 }
 
-/// 根下没有子目录
+/// 根下没有子目录：`sub` 这个地址不存在，读它就是 NotFound（不是空清单）
 #[tokio::test]
 async fn no_subdirectories_under_the_root() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let err = call::<Vec<VdfsItem>>(
+    let err = items_of(
         &p,
         &vctx(None, Some(tmp.path())),
         "sub",
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
     )
     .await
     .unwrap_err();
-    assert!(format!("{err:?}").contains("没有子目录"), "{err:?}");
+    // 合读后自述先跑：未知地址在自述那一步就 NotFound，不会再走到「列子项」。
+    assert!(format!("{err:?}").contains("未知路径：sub"), "{err:?}");
 }
 
 #[tokio::test]
@@ -195,7 +237,7 @@ async fn memory_file_is_readable_and_writable() {
     let ctx = vctx(None, Some(tmp.path()));
 
     // 还没写过 → 空串（不是错误）
-    let text = call::<VdfsContent>(&p, &ctx, MEMORY_FILE, vdfs_read::ACTION_KEY)
+    let text = body_of(&p, &ctx, MEMORY_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap()
         .text
@@ -253,7 +295,7 @@ async fn workspace_file_roundtrips_to_the_physical_memory_file() {
     .unwrap();
     assert!(!again.created, "覆盖写入不是创建");
 
-    let content = call::<VdfsContent>(&p, &c, workspace::MOUNT_FILE, vdfs_read::ACTION_KEY)
+    let content = body_of(&p, &c, workspace::MOUNT_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     assert_eq!(content.text.as_deref(), Some("偏好中文 + 简洁"));
@@ -361,11 +403,11 @@ async fn memory_cannot_be_deleted() {
 async fn config_document_is_reachable_by_its_real_name() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let node = call::<VdfsNode>(
+    let node = node_of(
         &p,
         &vctx(None, Some(tmp.path())),
         PLUGIN_FILE,
-        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
     )
     .await
     .unwrap();
@@ -448,7 +490,7 @@ async fn config_document_never_carries_memory_body() {
     .unwrap();
 
     // 读配置文档：不含任何正文字段，只有闸门
-    let content = call::<VdfsContent>(&p, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY)
+    let content = body_of(&p, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
     let model: serde_json::Value =
@@ -557,7 +599,7 @@ async fn only_config_mutation_requires_a_manager() {
 async fn unknown_path_is_not_found() {
     let tmp = TempDir::new().unwrap();
     let p = plugin_in(tmp.path());
-    let err = call::<VdfsContent>(
+    let err = body_of(
         &p,
         &vctx(None, Some(tmp.path())),
         "nope.md",

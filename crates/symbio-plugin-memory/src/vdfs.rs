@@ -53,9 +53,7 @@ use super::workspace::{self, MOUNT_FILE as WORKSPACE_FILE, SEGMENT_TITLE as WORK
 use crate::memory_file::MemoryFile;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, vdfs_notify_change, ActionRequest, PluginInvokeRequest, PluginInvokeRequestExt,
@@ -96,52 +94,53 @@ impl MemoryPlugin {
         let agent = self.store(ctx).await;
         let ws = self.workspace_store_of(ctx).await;
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                if !path.is_empty() {
-                    return Err(
-                        VdfsError::not_found(format!("{LABEL}根下没有子目录：{path}")).into(),
-                    );
-                }
-                // 智能体记忆恒在（装配作用域）；另两腿有作用域才列
-                let mut items = vec![VdfsItem::new(agent_memory_node(&agent).await)];
-                if ws.has_scope() {
-                    items.push(VdfsItem::new(workspace_memory_node(&ws).await));
-                }
-                respond(&items)
-            }
-            Some(vdfs_stat::ACTION_KEY) => match path {
-                // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填
-                "" => respond(&VdfsNode::dir("", LABEL, VdfsAccess::LIST_TRAVERSE)),
-                MEMORY_FILE => respond(&agent_memory_node(&agent).await),
-                WORKSPACE_FILE => {
-                    if !ws.has_scope() {
-                        return Err(VdfsError::not_found(format!(
-                            "{WORKSPACE_LABEL}不可用：当前没有工作区"
-                        ))
-                        .into());
+            // 读一次给齐三面：根给「自述 + 子项」，文件给「自述 + 正文」。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = match path {
+                    // 自身根：**名字留空**——provider 不知道自己的挂载名，由使用方回填
+                    "" => VdfsNode::dir("", LABEL, VdfsAccess::LIST_TRAVERSE),
+                    MEMORY_FILE => agent_memory_node(&agent).await,
+                    WORKSPACE_FILE => {
+                        if !ws.has_scope() {
+                            return Err(VdfsError::not_found(format!(
+                                "{WORKSPACE_LABEL}不可用：当前没有工作区"
+                            ))
+                            .into());
+                        }
+                        workspace_memory_node(&ws).await
                     }
-                    respond(&workspace_memory_node(&ws).await)
+                    // 配置文档按真实文件名可达（列表里不并列，见模块文档）
+                    PLUGIN_FILE => self.config_file().node(),
+                    other => return Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
+                };
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    // 智能体记忆恒在（装配作用域）；另两腿有作用域才列
+                    let mut items = vec![VdfsItem::new(agent_memory_node(&agent).await)];
+                    if ws.has_scope() {
+                        items.push(VdfsItem::new(workspace_memory_node(&ws).await));
+                    }
+                    out.children = Some(vdfs_read::Children::of(items));
                 }
-                // 配置文档按真实文件名可达（列表里不并列，见模块文档）
-                PLUGIN_FILE => respond(&self.config_file().node()),
-                other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
-            },
-            Some(vdfs_read::ACTION_KEY) => match path {
-                MEMORY_FILE => {
-                    let text = agent.read().await.map_err(VdfsError::internal)?;
-                    respond(&VdfsContent::text(text))
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    out.body = Some(vdfs_read::Body::of(match path {
+                        MEMORY_FILE => {
+                            VdfsContent::text(agent.read().await.map_err(VdfsError::internal)?)
+                        }
+                        WORKSPACE_FILE => {
+                            VdfsContent::text(ws.read().await.map_err(VdfsError::internal)?)
+                        }
+                        // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
+                        PLUGIN_FILE => self.config_file().read(self.config_slot()).await?,
+                        other => {
+                            return Err(VdfsError::not_found(format!("未知路径：{other}")).into())
+                        }
+                    }));
                 }
-                WORKSPACE_FILE => {
-                    let text = ws.read().await.map_err(VdfsError::internal)?;
-                    respond(&VdfsContent::text(text))
-                }
-                // 配置文档（设置页只存三层开关与闸门；记忆正文经各自的 MEMORY.md 读写）
-                PLUGIN_FILE => {
-                    let content = self.config_file().read(self.config_slot()).await?;
-                    respond(&content)
-                }
-                other => Err(VdfsError::not_found(format!("未知路径：{other}")).into()),
-            },
+                respond(&out)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
                 let content = &req.content;

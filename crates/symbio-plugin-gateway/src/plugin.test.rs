@@ -3,15 +3,13 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, IntoPayload, Plugin, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, PluginSimpleRequest, VdfsCaller,
-    VdfsContent, VdfsError, PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
+    plugin_error_as_vdfs, IntoPayload, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload, PluginSimpleRequest, VdfsCaller, VdfsContent, VdfsError,
+    PLUGIN_FILE, VDFS_CALLER, VDFS_EXT_FORM,
 };
 
 #[test]
@@ -74,8 +72,8 @@ fn tdir() -> PluginDir {
 #[tokio::test]
 async fn config_document_is_the_only_child_of_the_root() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
-    let items = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
+    let items = symbio_plugin_api::vdfs_list_items(
+        vdfs(&plugin, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
@@ -101,7 +99,7 @@ async fn config_document_reads_current_config() {
         ..GatewayConfig::default()
     };
     let plugin = Arc::new(GatewayPlugin::new(None, cfg, tdir()));
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs(&plugin, &manager_vctx(), PLUGIN_FILE, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -165,7 +163,7 @@ async fn unknown_path_is_not_found() {
     let plugin = Arc::new(GatewayPlugin::new(None, GatewayConfig::default(), tdir()));
     assert!(call(plugin.clone(), "bogus").await.is_err());
     // 配置文档之外无其它节点
-    assert!(vdfs(&plugin, &vctx(), "bogus", vdfs_stat::ACTION_KEY)
+    assert!(vdfs(&plugin, &vctx(), "bogus", vdfs_read::ACTION_KEY)
         .await
         .is_err());
 }

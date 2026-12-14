@@ -45,10 +45,8 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     action::Outcome, payload_as, plugin_error_as_vdfs, respond, vdfs_derive_ext, vdfs_list_items,
@@ -128,14 +126,18 @@ fn fill_paths(base: &str, items: &mut [VdfsItem]) {
 }
 
 /// 目录自身节点的兜底（实现方未应答 stat 时）
-fn dir_self(addr: &str) -> VdfsNode {
-    // 两个根（工作目录根 / 虚拟根）都没有名字，都印成 `.`——根名是方案前缀，
-    // 末段切出来是空串，不能拿它当名字。
-    let name = if addr.is_empty() || addr == VAP_ADDR_ROOT {
+/// 地址末段作为节点名（两个根都没有名字，都印成 `.`——根名是方案前缀，末段
+/// 切出来是空串，不能拿它当名字）。
+fn name_from_addr(addr: &str) -> String {
+    if addr.is_empty() || addr == VAP_ADDR_ROOT {
         ".".to_string()
     } else {
         addr.rsplit('/').next().unwrap_or(addr).to_string()
-    };
+    }
+}
+
+fn dir_self(addr: &str) -> VdfsNode {
+    let name = name_from_addr(addr);
     VdfsNode::dir(name.clone(), name, VdfsAccess::dir(true, true))
 }
 
@@ -248,9 +250,7 @@ pub async fn handle(
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
     match ctx.payload_key().as_deref() {
-        Some(vdfs_list::Request::ACTION_KEY) => list(fs, addr, ctx).await,
-        Some(vdfs_stat::ACTION_KEY) => stat(fs, addr, ctx).await,
-        Some(vdfs_read::ACTION_KEY) => read(fs, addr, ctx).await,
+        Some(vdfs_read::Request::ACTION_KEY) => read(fs, addr, ctx).await,
         Some(vdfs_write::Request::ACTION_KEY) => write(fs, addr, ctx).await,
         Some(vdfs_delete::Request::ACTION_KEY) => delete(fs, addr, ctx).await,
         // 本层只实现**资源动作**。其它动作属于地址上的属主插件，由容器按地址
@@ -275,97 +275,66 @@ pub async fn handle(
 /// 实现方若不同意，用自己的声明覆盖（[`VdfsNode::search`]）。
 const LIST_SEARCH_MIN_ITEMS: usize = 8;
 
-async fn list(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    let req: vdfs_list::Request = ctx.payload().unwrap_or_default();
-    let addr = normalize_addr(addr)?;
-    let before = req.before.filter(|b| !b.is_empty());
-    list_at(fs, ctx, addr, req.limit, before, req.with_hidden).await
-}
-
-/// 列表的公共体 —— `list` 与 `root` 只差「地址从哪来」。
-async fn list_at(
-    fs: &UnifiedFs,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-    addr: String,
-    limit: Option<u32>,
-    before: Option<String>,
-    with_hidden: bool,
-) -> PluginInvokeResponse<PluginPayload> {
-    // 有界列表 / 发现开关：装进子调用的载荷桶——实现方（含组合容器的转发逻辑）
-    // 从同一个契约类型上读它们，行为与「调用方直接带了这份载荷」完全一致。
-    let sub = ctx.fork();
-    let _ = sub.set_payload(vdfs_list::Request {
-        limit,
-        before: before.clone(),
-        with_hidden,
-    });
-    let mut items = vdfs_list_items(fs.call(&addr, &sub).await.map_err(plugin_error_as_vdfs)?)?;
-    fill_paths(&addr, &mut items);
-    for it in items.iter_mut() {
-        inject_actions(&mut it.node);
-    }
-
-    // 目录自身节点：实现方未应答 stat 时按目录形态兜底
-    let stat_sub = ctx.fork();
-    let _ = stat_sub.set_payload(vdfs_stat::ACTION_KEY);
-    let mut node = match fs.call(&addr, &stat_sub).await {
-        Ok(payload) => match payload_as::<VdfsNode>(payload) {
-            Ok(mut n) => {
-                if n.title.is_empty() {
-                    n.title = n.name.clone();
-                }
-                if n.ext.is_none() {
-                    n.ext = vdfs_derive_ext(&n.name);
-                }
-                n
-            }
-            Err(_) => dir_self(&addr),
-        },
-        Err(_) => dir_self(&addr),
-    };
-
-    // 检索入口：**服务端统一回答**（使用方只看这一位，不各自设阈值）。
-    //
-    // 只有三行，但它解决的问题是「每个使用方自己判『够不够多』」——那条判断
-    // 天然会分叉（网页端用 20 条、桌面端用 5 条、CLI 干脆不做），而这里的
-    // 判据是全局一份。实现方若有更强的依据，用自己的声明覆盖（`Some`）。
-    node.search = Some(node.search.unwrap_or(items.len() >= LIST_SEARCH_MIN_ITEMS));
-    inject_actions(&mut node);
-
-    respond(&vdfs_list::Response {
-        path: addr,
-        node,
-        items,
-    })
-}
-
-async fn stat(
-    fs: &UnifiedFs,
-    addr: &str,
-    ctx: &Arc<dyn PluginInvokeRequest>,
-) -> PluginInvokeResponse<PluginPayload> {
-    let mut n = payload_as::<VdfsNode>(fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?)?;
-    if n.title.is_empty() {
-        n.title = n.name.clone();
-    }
-    if n.ext.is_none() {
-        n.ext = vdfs_derive_ext(&n.name);
-    }
-    inject_actions(&mut n);
-    respond(&n)
-}
-
+/// `vdfs.read` —— **一次调用给齐三面**（自述 / 子项 / 正文）。
+///
+/// 三个旧动作（`list` / `stat` / `read`）在这里合成一个：实现方按契约的
+/// `wants` 规则决定填哪几面，访问层只做三件它独有的收尾（见 [`finish_read`]）。
+///
+/// 实现方按契约的 `wants` 规则决定填哪几面，访问层只做三件它独有的收尾
+/// （见 [`finish_read`]）。回包形状是**唯一**的：`vdfs_read::Response`。
 async fn read(
     fs: &UnifiedFs,
     addr: &str,
     ctx: &Arc<dyn PluginInvokeRequest>,
 ) -> PluginInvokeResponse<PluginPayload> {
-    let c = payload_as::<VdfsContent>(fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?)?;
-    respond(&c)
+    let addr = normalize_addr(addr)?;
+    let mut r = payload_as::<vdfs_read::Response>(
+        fs.call(&addr, ctx).await.map_err(plugin_error_as_vdfs)?,
+    )?;
+    finish_read(&addr, &mut r);
+    respond(&r)
+}
+
+/// 收尾：自述兜底、地址回填、机制动作注入、检索入口。
+///
+/// 这四件事**只在这里做一份**——实现方不知道自己的挂载点，也不该各自决定
+/// 「多少条目才给搜索框」。
+fn finish_read(addr: &str, r: &mut vdfs_read::Response) {
+    // 自述兜底分两种，别混成一种：
+    //
+    // - 实现方**根本没答自述**（空节点：无 kind、无访问位）——按目录形态补一个。
+    //   这不是「猜」：能列出子项的东西就是一个目录。
+    // - 实现方答了自述，只是**名字留空**——它不知道自己被挂在哪（挂载名由使用方
+    //   决定）。只按地址末段回填 `name`，**不换节点**：标题、访问位、定义都是
+    //   属主的话，换掉就等于拿机制的口径盖掉实现方的回答。
+    if r.node.name.is_empty() {
+        if r.node.kind.is_empty() && r.node.access == VdfsAccess::NONE {
+            r.node = dir_self(addr);
+        } else {
+            r.node.name = name_from_addr(addr);
+        }
+    }
+    if r.path.is_empty() {
+        r.path = addr.to_string();
+    }
+    if r.node.title.is_empty() {
+        r.node.title = r.node.name.clone();
+    }
+    if r.node.ext.is_none() {
+        r.node.ext = vdfs_derive_ext(&r.node.name);
+    }
+    if let Some(ch) = r.children.as_mut() {
+        fill_paths(addr, &mut ch.items);
+        for it in ch.items.iter_mut() {
+            inject_actions(&mut it.node);
+        }
+        r.node.search = Some(
+            r.node
+                .search
+                .unwrap_or(ch.items.len() >= LIST_SEARCH_MIN_ITEMS),
+        );
+    }
+    inject_actions(&mut r.node);
 }
 
 async fn write(
@@ -457,13 +426,17 @@ pub(crate) async fn edit_via(
     }
 
     let read_sub = ctx.fork();
-    let _ = read_sub.set_payload(vdfs_read::ACTION_KEY);
-    let raw = payload_as::<VdfsContent>(
+    // 只要正文那一面：编辑不需要自述，更不需要子项。
+    let _ = read_sub.set_payload(vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    });
+    let raw = payload_as::<vdfs_read::Response>(
         fs.call(rel, &read_sub)
             .await
             .map_err(plugin_error_as_vdfs)?,
     )?;
-    let Some(raw_content) = raw.text else {
+    let Some(raw_content) = raw.body.and_then(|b| b.content.text) else {
         return Err(VdfsError::invalid("仅支持编辑文本内容（二进制不可编辑）"));
     };
 
@@ -531,7 +504,10 @@ async fn list_children(
     dir: &str,
 ) -> VdfsResult<Vec<VdfsItem>> {
     let sub = ctx.fork();
-    let _ = sub.set_payload(vdfs_list::Request::default());
+    let _ = sub.set_payload(vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    });
     vdfs_list_items(fs.call(dir, &sub).await.map_err(plugin_error_as_vdfs)?)
 }
 

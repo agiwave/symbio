@@ -280,7 +280,7 @@ impl Agent {
     /// 会话显示名：metadata.title 优先；否则派生一个**智能体式**的名字。
     ///
     /// 用户自己起的名字永远优先。自动派生的名字取 `principal_adr` 的展示末段
-    /// （未绑定则用「智能体」）+ 智能体存储键短码，见 [`derive_agent_title`]；列表（`vdfs.list`）
+    /// （未绑定则用「智能体」）+ 智能体存储键短码，见 [`derive_agent_title`]；列表（`vdfs.read`）
     /// 与详情共用同一规则，保证任何入口看到的名称一致。会话内容**不参与命名**——
     /// 那是「用户第一句话」而不是这个智能体的名字。
     pub fn display_title(&self) -> String {

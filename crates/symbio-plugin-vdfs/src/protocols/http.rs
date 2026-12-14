@@ -4,17 +4,17 @@
 //! 裁决和响应截断全部委托给共享层 `symbio_providers::net`，与 `web_search`
 //! 共用同一套判据。本文件只把结果翻译成 VDFS 的读载荷形状。
 //!
-//! ## 为什么也答 `stat`
+//! ## 三面里只有两面
 //!
-//! 模型侧只有一个读工具（`vdfs_read`），它先取节点自述、再按访问位决定给哪一面。
-//! 若 http 只答 `read`，那条链路会在第一步就断（「不支持 vdfs.stat」），而模型根本
-//! 没有第二个工具可换。所以这里必须答 `stat`：**一个 URL 就是一个只读叶节点**，
-//! 自述由地址本身推导（末段即名字），不发网络请求——存在与否要等真正去取才知道。
+//! **一个 URL 就是一个只读叶节点**：自述由地址本身推导（末段即名字），不发网络
+//! 请求——存在与否要等真正去取才知道；正文要真去 GET。子项面没有（`l` 位缺），
+//! 合读的 `wants` 因此不会来问。
+//!
+//! 自述面**必须答**：读回包里的 `node` 是必填项，没有它就凑不出一个读回包。
 
-use super::ReadOutcome;
 use std::sync::Arc;
 use symbio_plugin_api::{
-    respond, sandbox_of, vdfs_read, vdfs_stat, PluginInvokeRequest, PluginInvokeRequestExt,
+    respond, sandbox_of, vdfs_read, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsContent, VdfsError, VdfsNode,
 };
 
@@ -55,14 +55,19 @@ impl HttpProtocol {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         let action = ctx.payload_key().unwrap_or_default();
-        if action == vdfs_stat::ACTION_KEY {
-            return respond(&url_node(url));
-        }
         if action != vdfs_read::ACTION_KEY {
             return Err(VdfsError::invalid(format!(
-                "http/https 地址只支持读取（vdfs.read / vdfs.stat），不支持 {action}"
+                "http/https 地址只支持读取（vdfs.read），不支持 {action}"
             ))
             .into());
+        }
+        let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+        let node = url_node(url);
+        let caps = node.access;
+        let mut out = vdfs_read::Response::at(url, node);
+        if !req.wants(vdfs_read::Face::Body, caps) {
+            // 只要自述（`parts = ["node"]`）：不发网络请求。
+            return respond(&out);
         }
 
         let sandbox = sandbox_of(ctx.as_ref());
@@ -76,22 +81,22 @@ impl HttpProtocol {
         )
         .await?;
 
-        // 元数据不塞进正文：读工具按 `ReadOutcome` 展平回灌，模型能看到
-        // status / content_type / truncated，本地分支则一个附加字段都不多。
+        // 网络回执住在 `body` 面自己的三格里（status / content_type / truncated）：
+        // 它们是**这次读**的属性，不是节点的属性，因此不与 `VdfsContent` 平铺。
         let size = body.len() as u64;
-        let content = VdfsContent {
-            text: Some(body),
-            size,
-            binary: false,
-            mime: Some(content_type.clone()),
-            ..Default::default()
-        };
-        respond(&ReadOutcome {
-            content,
+        out.body = Some(vdfs_read::Body {
+            content: VdfsContent {
+                text: Some(body),
+                size,
+                binary: false,
+                mime: Some(content_type.clone()),
+                ..Default::default()
+            },
             status: Some(status),
             content_type: Some(content_type),
             truncated: Some(truncated),
-        })
+        });
+        respond(&out)
     }
 }
 

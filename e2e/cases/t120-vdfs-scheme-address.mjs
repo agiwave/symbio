@@ -52,7 +52,7 @@ export default defineCase(
       let rootResp = null;
       let stableRootReads = 0;
       await waitFor(async () => {
-        rootResp = await cli.actionInvoke('', 'vdfs.list');
+        rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
         stableRootReads = rootResp.status === 200 ? stableRootReads + 1 : 0;
         return stableRootReads >= 2;
       }, { what: 'vdfs/root 连续两次稳定可读', timeoutMs: 20_000 });
@@ -61,22 +61,22 @@ export default defineCase(
       assertEq(root, 'vap://', '方案根应保留 `://`，不折成路径分隔符');
 
       // 方案名大小写与根后的多余斜杠必须归一化到同一虚拟根。
-      const upperRoot = await cli.actionInvoke('VAP:///', 'vdfs.list');
+      const upperRoot = await cli.actionInvoke('VAP:///', 'vdfs.read', { parts: ['node'] });
       assertEq(upperRoot.status, 200, `大写方案根应可访问（${JSON.stringify(upperRoot.body)}）`);
       assertEq(upperRoot.body?.data?.path, root, '大写方案根回包应使用归一化根名');
 
-      const upperAgent = await cli.actionInvoke(`VAP:///agent/${AID}`, 'vdfs.stat');
+      const upperAgent = await cli.actionInvoke(`VAP:///agent/${AID}`, 'vdfs.read', { parts: ['node'] });
       assertEq(upperAgent.status, 200, `大写方案地址应命中同一会话（${JSON.stringify(upperAgent.body)}）`);
-      assertEq(upperAgent.body?.data?.name, AID, '虚拟地址归一化后应命中正确会话');
+      assertEq(upperAgent.body?.data?.node?.name, AID, '虚拟地址归一化后应命中正确会话');
 
 
       // 反斜杠是路径分隔符；物理文件仍落工作目录，不被方案根截获。
-      const physical = await cli.actionInvoke('notes\\t120.txt', 'vdfs.read', {}, { workdir: hd.workdir });
+      const physical = await cli.actionInvoke('notes\\t120.txt', 'vdfs.read', { parts: ['body'] }, { workdir: hd.workdir });
       assertEq(physical.status, 200, `物理文件应可读（${JSON.stringify(physical.body)}）`);
-      assertEq(physical.body?.data?.text, PHYSICAL_TEXT, '物理文件内容应逐字返回');
+      assertEq(physical.body?.data?.body?.content?.text, PHYSICAL_TEXT, '物理文件内容应逐字返回');
 
       // 非法方案名不获得方案锚点，必须走物理路径而不是虚拟根。
-      const invalidScheme = await cli.actionInvoke('1://agent', 'vdfs.stat');
+      const invalidScheme = await cli.actionInvoke('1://agent', 'vdfs.read', { parts: ['node'] });
       assert(invalidScheme.status !== 200, '非法方案名不得被当作虚拟根');
     } finally {
       cli.stop();

@@ -62,10 +62,10 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
   );
 
   try {
-    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.list' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.read', parts: ['node'] })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
-    const root = trimAddr((await action('', 'vdfs.list')).path);
+    const root = trimAddr((await action('', 'vdfs.read', { parts: ['node'] })).path);
     const created = await action(`${root}/chat`, 'vdfs.write', {
       content: { text: JSON.stringify({ title: '重复发言', members: [ASSISTANT] }) },
     });
@@ -73,7 +73,7 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     await action(room, 'message.post', { text: '请回复一次。', mentions: [ASSISTANT] });
 
     await waitFor(async () => {
-      const snapshot = JSON.parse((await action(room, 'vdfs.read')).text);
+      const snapshot = JSON.parse((await action(room, 'vdfs.read', { parts: ['body'] })).body?.content?.text);
       return snapshot.messages.length >= 2;
     }, { what: '助手回复落入房间', timeoutMs: 10_000 });
 
@@ -83,7 +83,7 @@ export default defineCase('T122 群聊重复发言：同一成员重复的消息
     assertEq(duplicate.status, 400, `重复发送应被拒绝：${JSON.stringify(duplicate.body)}`);
     assert(JSON.stringify(duplicate.body).includes('重复'), '错误应明确说明重复');
 
-    const snapshot = JSON.parse((await action(room, 'vdfs.read')).text);
+    const snapshot = JSON.parse((await action(room, 'vdfs.read', { parts: ['body'] })).body?.content?.text);
     const assistantMessages = snapshot.messages.filter(
       (message) => message.principal.principal_adr === ASSISTANT,
     );

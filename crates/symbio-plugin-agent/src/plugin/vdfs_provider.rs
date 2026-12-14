@@ -25,9 +25,7 @@ use symbio_platform::kernel::plugin::ActionRequest;
 use symbio_platform::kernel::vdfs::{VdfsError, VdfsNode, VdfsResult};
 use symbio_plugin_api::action::Outcome;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     plugin_error_as_vdfs, respond, respond_empty, VdfsCaller, VdfsContent, VdfsItem, VDFS_CALLER,
@@ -40,8 +38,11 @@ use symbio_plugin_api::{
 /// list / delete 按缺省处理（全量 / 非递归，与访问层转发语义一致）；write / action
 /// 的载荷就是操作语义本身，缺席 ⇒ 拒绝。
 pub(crate) enum VdfsOp {
+    /// 内部动词：子项面（只由 [`AgentPlugin::inspect`] 按 `wants` 发起）
     List,
+    /// 内部动词：自述面（恒发，读回包必须有 `node`）
     Stat,
+    /// 内部动词：正文面（只由 [`AgentPlugin::inspect`] 按 `wants` 发起）
     Read,
     Write {
         content: VdfsContent,
@@ -81,9 +82,6 @@ impl VdfsReply {
 /// 线上动作（`payload_key()` + 载荷桶）→ 域内操作枚举。
 fn action_request(ctx: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<VdfsOp> {
     match ctx.payload_key().as_deref() {
-        Some(vdfs_list::Request::ACTION_KEY) => Ok(VdfsOp::List),
-        Some(vdfs_stat::ACTION_KEY) => Ok(VdfsOp::Stat),
-        Some(vdfs_read::ACTION_KEY) => Ok(VdfsOp::Read),
         Some(vdfs_write::Request::ACTION_KEY) => Ok(VdfsOp::Write {
             content: ctx
                 .payload::<vdfs_write::Request>()
@@ -258,12 +256,64 @@ impl AgentPlugin {
             }
             _ => {}
         }
+        // 读只有一个线上动作：三面由 `parts` 与节点访问位决定，域实现仍只认
+        // `Stat` / `List` / `Read` 三个内部动词（见 [`Self::inspect`]）。
+        if ctx.payload_key().as_deref() == Some(vdfs_read::Request::ACTION_KEY) {
+            let read: vdfs_read::Request = ctx.payload().unwrap_or_default();
+            return respond(&self.inspect(path, ctx, &read).await?);
+        }
         let req = action_request(ctx)?;
+        respond_vdfs(self.dispatch(path, ctx, req).await?)
+    }
+
+    /// 读一次给齐三面。
+    ///
+    /// 域内仍按 [`VdfsOp::Stat`] / [`VdfsOp::List`] / [`VdfsOp::Read`] 三个**内部
+    /// 动词**实现——它们各有自己的路径解析与错误语义（消息树、转写窗口、工作区
+    /// 下钻），合成一个大 match 只会把三份语义搅在一起。合的是**线上动作**：
+    /// 由调用方的 `parts` 与节点的访问位决定要哪几面，装配成同一个回包。
+    ///
+    /// `node` 面恒取（读回包必须有自述），另两面按 `wants` 才走一次域派发。
+    async fn inspect(
+        self: &Arc<Self>,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        req: &vdfs_read::Request,
+    ) -> VdfsResult<vdfs_read::Response> {
+        let node = match self.dispatch(path, ctx, VdfsOp::Stat).await? {
+            VdfsReply::Stat(node) => node,
+            _ => return Err(VdfsError::internal("Stat 未回节点自述")),
+        };
+        let caps = node.access;
+        let mut out = vdfs_read::Response::at(path, node);
+        if req.wants(vdfs_read::Face::Children, caps) {
+            if let VdfsReply::List(items) = self.dispatch(path, ctx, VdfsOp::List).await? {
+                out.children = Some(vdfs_read::Children::of(items));
+            }
+        }
+        if req.wants(vdfs_read::Face::Body, caps) {
+            if let VdfsReply::Read(content) = self.dispatch(path, ctx, VdfsOp::Read).await? {
+                out.body = Some(vdfs_read::Body::of(content));
+            }
+        }
+        Ok(out)
+    }
+
+    /// 按地址域把**内部动词**交给对应的域实现。
+    ///
+    /// 只做定位与分派，不含线上动作标识——合读要对同一个地址连发两三次不同动词，
+    /// 分派表因此独立成一处。
+    async fn dispatch(
+        self: &Arc<Self>,
+        path: &str,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        req: VdfsOp,
+    ) -> VdfsResult<VdfsReply> {
         // 配置文件优先：`PLUGIN.yml` 是文档，不是会话
         if path == PLUGIN_FILE {
-            return respond_vdfs(self.plugin_file_at(ctx, path, req).await?);
+            return self.plugin_file_at(ctx, path, req).await;
         }
-        let resp = match parse_agent_path(path)? {
+        match parse_agent_path(path)? {
             VdfsAgentPath::Root => self.root_at(ctx, path, req).await,
             VdfsAgentPath::Agent(id) => self.agent_at(ctx, path, id, req).await,
             VdfsAgentPath::Messages { id, mid } => self.messages_at(ctx, path, id, mid, req).await,
@@ -276,8 +326,7 @@ impl AgentPlugin {
             }
             VdfsAgentPath::Definition(id) => self.definition_at(ctx, path, id, req).await,
             VdfsAgentPath::Status(id) => self.status_at(path, id, req).await,
-        }?;
-        respond_vdfs(resp)
+        }
     }
 
     /// `PLUGIN.yml`（配置文档）：文档不是会话——先判路径再分流操作。

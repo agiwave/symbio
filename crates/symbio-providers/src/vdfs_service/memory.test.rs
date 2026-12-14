@@ -38,9 +38,7 @@ where
 async fn ops_mirror_the_disk_shapes() {
     let m = MemoryVdfs::new("model");
 
-    let items = call::<Vec<VdfsItem>>(m.clone(), "", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let items = children_of(m.clone(), "").await.unwrap();
     assert!(items.is_empty(), "空表也是合法的清单");
     let r = call::<vdfs_write::Response>(
         m.clone(),
@@ -57,13 +55,9 @@ async fn ops_mirror_the_disk_shapes() {
         r.name.is_none(),
         "名字是调用方给的，provider 没有新名字可交回"
     );
-    let c = call::<VdfsContent>(m.clone(), "p1", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(m.clone(), "p1").await.unwrap();
     assert_eq!(c.as_text(), Some("{\"id\":\"p1\"}"));
-    let n = call::<VdfsNode>(m.clone(), "p1.model", vdfs_stat::ACTION_KEY)
-        .await
-        .unwrap();
+    let n = node_of(m.clone(), "p1.model").await.unwrap();
     assert_eq!(n.name, "p1");
     call_unit(m.clone(), "p1", vdfs_delete::Request { recursive: false })
         .await
@@ -75,6 +69,37 @@ async fn ops_mirror_the_disk_shapes() {
         matches!(err, VdfsError::NotFound(_)),
         "删除不存在的条目必须报 NotFound：{err:?}"
     );
+}
+
+/// 只要子项面（`parts` 收窄成 children）
+async fn children_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<Vec<VdfsItem>> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    Ok(out.children.map(|c| c.items).unwrap_or_default())
+}
+
+/// 只要自述面（`parts` 收窄成 node）
+async fn node_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<VdfsNode> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Node]),
+        ..Default::default()
+    };
+    Ok(call::<vdfs_read::Response>(p, addr, req).await?.node)
+}
+
+/// 只要正文面（`parts` 收窄成 body）
+async fn body_of(p: impl Plugin + Clone + 'static, addr: &str) -> VdfsResult<VdfsContent> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    out.body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
 }
 
 /// 无形响应动作（delete）：空载荷，只关心成败与错误形状

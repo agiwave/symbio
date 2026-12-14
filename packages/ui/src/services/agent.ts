@@ -9,7 +9,7 @@
  *
  * | 操作 | 入口 |
  * |---|---|
- * | 列智能体清单 | `vdfs.list(<根>/agent)` |
+ * | 列智能体清单 | `vdfs.read(<根>/agent)`（子项面） |
  * | 读整份转写 | `vdfs.read(<完整 agent_adr>)` |
  * | 新建会话 | `vdfs.write(<挂载目录>, { create: true })`，使用回执 `adr` |
  * | 删除会话 | `vdfs.delete(<完整 agent_adr>)` |
@@ -72,7 +72,7 @@ export type { AgentMetadata } from '../schemas/agent_meta'
  * `meta_tags`，VDFS 只透传场景字段），故这里把节点直接映射为
  * `AgentListItem`，以便既有 `agents` store / 对话组件保持兼容。
  *
- * `vdfs.list` 是智能体清单的**唯一**读入口：不存在与之并行的第二套清单协议。
+ * `vdfs.read` 是智能体清单的**唯一**读入口：不存在与之并行的第二套清单协议。
  *
  * 这里按 `ext` 过滤——**只认智能体节点**，不按名字特判（文件名可改，语义不变）。
  * 后端已经不再把插件配置文件（`PLUGIN.yml`，`ext = form`）并列进智能体清单

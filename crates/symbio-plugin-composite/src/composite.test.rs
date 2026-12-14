@@ -8,16 +8,19 @@ use symbio as _;
 
 use super::*;
 
-/// `vdfs.list` 的回答是**入口信封**（path + node + items）：容器就是访问层，
-/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `items`。
+/// 读回包是**入口信封**（path + node + children）：容器就是访问层，
+/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `children.items`。
 fn items_of(resp: PluginPayload) -> Vec<VdfsItem> {
-    payload_as::<vdfs_list::Response>(resp)
-        .expect("list 应答是入口信封")
+    payload_as::<vdfs_read::Response>(resp)
+        .expect("读应答是读回包")
+        .children
+        .expect("这次读要了 children 面")
         .items
 }
 
 use indexmap::IndexMap;
 use std::sync::{Mutex, RwLock};
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::PluginSimpleRequest;
 
 ///  在本作用域是泛型别名，测试里的 trait impl 需要具体化
@@ -340,7 +343,7 @@ async fn top_level_container_falls_back_to_declared_root() {
 // ==================== 挂载行由容器派生 ====================
 //
 // 「谁能提供 VDFS 资源」只有一个答案：子插件在自己的 route 上**应答 vdfs 动作**
-// （容器对每个子插件在 `""` 上发一次 `vdfs.stat` 探测，应答即暴露）。容器的组合
+// （容器对每个子插件在 `""` 上发一次 `vdfs.read` 探测，应答即暴露）。容器的组合
 // 视图按这一个判据决定哪些子插件在资源树里占一格——插件自己不必 `put` 任何东西，
 // 漏接一处不再可能静默。行表那份复述已经删掉（见 `capability/mount.rs` 的模块
 // 文档），所以下面钉的是**视图本身**，不再经行表中转。
@@ -359,12 +362,18 @@ impl Plugin for SilentView {
         _path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
-        // 应答 vdfs 动作即暴露：stat 探测回一个目录节点，list 回空清单
+        // 应答 vdfs 动作即暴露：读回一个目录自述 + 空清单
         match ctx.payload_key().as_deref() {
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("silent", "静默视图", VdfsAccess::LIST))
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = VdfsNode::dir("silent", "静默视图", VdfsAccess::LIST);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(Vec::new()));
+                }
+                respond(&out)
             }
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
             _ => Ok(PluginPayload::new(&Vec::<serde_json::Value>::new())),
         }
     }
@@ -394,7 +403,8 @@ async fn resource_tree_membership_is_derived_from_providers() {
 
     // 那一格背后正是子插件自己：往目录上发一次 List 就落到它身上
     let ctx = host();
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
     let resp = composite
         .clone()
         .route("silent".to_string(), ctx)
@@ -416,8 +426,8 @@ use std::path::{Path, PathBuf};
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::capability_option_fields;
 use symbio_plugin_api::{
-    family, payload_as, plugin_error_as_vdfs, respond, ActionRequest, PluginStopReason, Registry,
-    VdfsAccess, VdfsCaller, VdfsContent, VdfsItem, VdfsNode, OPTION_VISITOR, PLUGIN_FILE,
+    family, payload_as, plugin_error_as_vdfs, respond, PluginStopReason, Registry, VdfsAccess,
+    VdfsCaller, VdfsContent, VdfsItem, VdfsNode, OPTION_VISITOR, PLUGIN_FILE,
     TRAVERSE_AVAILABLE_OPTIONS, TRAVERSE_AVAILABLE_TOOLS, VDFS_CALLER, WORKDIR,
 };
 
@@ -473,7 +483,7 @@ async fn tool_names(composite: &Arc<Composite>) -> Vec<String> {
 
 /// 资源树的成员名（= 应答 vdfs 动作的已挂载子插件）。
 ///
-/// 判据与 `CompositeVdfs::probe_child` 同源：对 `""` 上的 `vdfs.stat` 探测应答即算
+/// 判据与 `CompositeVdfs::probe_child` 同源：对 `""` 上的 `vdfs.read` 探测应答即算
 /// 一格（回包还得是 `VdfsNode` 形状）。这里不去根列表取——根列表会按 `hidden`
 /// 过滤，而判据要的是「装没装出这一格」，与「界面上显不显示」是两件事（`loop`
 /// 就是隐藏的）。真插件（如 agent）的应答走物理层，探测 ctx 必须带 `WORKDIR`。
@@ -483,9 +493,10 @@ async fn mount_names(composite: &Arc<Composite>) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (name, child) in composite.registry.snapshot() {
         let sub = ctx.fork();
-        let _ = sub.set_payload(vdfs_stat::ACTION_KEY);
+        let _ = sub.set_payload(vdfs_read::Request::node_only());
         if let Ok(resp) = child.clone().route(String::new(), sub).await {
-            if payload_as::<VdfsNode>(resp).is_ok() {
+            // 判据是**读回包**（`node` 恒在）：裸 JSON 应答解析不出信封 ⇒ 不占一格。
+            if payload_as::<vdfs_read::Response>(resp).is_ok() {
                 names.push(name);
             }
         }
@@ -587,7 +598,7 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
             .clone()
             .route("agent".to_string(), {
                 let sub = ctx.fork();
-                let _ = sub.set_payload(vdfs_list::Request::default());
+                let _ = sub.set_payload(vdfs_read::Request::children_only());
                 sub
             })
             .await
@@ -618,8 +629,6 @@ async fn disabling_a_slice_removes_its_rows_and_keeps_the_rest() {
 }
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::VdfsError;
 

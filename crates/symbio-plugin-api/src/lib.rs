@@ -117,15 +117,14 @@ pub use symbio_platform::kernel::vdfs::{
 };
 // ---- 契约层：Action 契约（一动作一模块）----
 //
-// 动作契约**不再平铺成类型名**：`vdfs.list` 的请求 / 回包 / 标识分别是
-// `vdfs_list::Request` / `vdfs_list::Response` / `vdfs_list::ACTION_KEY`，模块名就是
-// 动作的资源域后缀。无参动作（`vdfs.stat` 等）的模块只有 `ACTION_KEY`。
+// 动作契约**不再平铺成类型名**：`vdfs.read` 的请求 / 回包 / 标识分别是
+// `vdfs_read::Request` / `vdfs_read::Response` / `vdfs_read::ACTION_KEY`，模块名就是
+// 动作的资源域后缀。读只有一个动作（三面由 `parts` 收窄），故无 `vdfs_list` / `vdfs_stat`。
 // 门面按模块转出，插件只认 `symbio_plugin_api::{action}::…` 这一种写法。
 #[rustfmt::skip] //：锁定转出块排布，动作模块按语义分组
 pub use symbio_platform::contract::{
-    action, chat_notify, message_post, model_project_tools, participants_list,
-    plugin_registry, vdfs_delete, vdfs_export, vdfs_import, vdfs_list, vdfs_read, vdfs_stat,
-    vdfs_test, vdfs_write,
+    action, chat_notify, message_post, model_project_tools, participants_list, plugin_registry,
+    vdfs_delete, vdfs_export, vdfs_import, vdfs_read, vdfs_test, vdfs_write,
 };
 pub use symbio_platform::kernel::{
     ActorSpec, Entity, Event, EventDecl, FactRole, LatencyTier, Pattern, Scope, Verb,
@@ -172,11 +171,10 @@ pub use symbio_platform::sdk::round::node_build;
 #[rustfmt::skip] // 沙箱横切句柄：发布方与消费方共用机制形状与 ctx 键，不含工具名、策略或配置项；锁定单行排布（同  口径）
 pub use symbio_platform::sdk::sandbox::{sandbox_init_slot, sandbox_of, sandbox_publish, SandboxDecision, SandboxFace, SandboxFact, SANDBOX};
 pub use symbio_platform::kernel::vdfs::{strip_vap_scheme, VAP_SCHEME};
-#[rustfmt::skip] // 单行转出：加 declared_addr_root 不新增行（FA-001 口径）
-pub use symbio_platform::sdk::vdfs::{absolute_addr, declared_addr_root, descend_addr, join_addr, vdfs_list_items, AddrRootDecl};
-pub use symbio_platform::sdk::vdfs::action::{
-    action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty,
-};
+#[rustfmt::skip] // 单行转出：加名字不新增行（FA-001 口径）
+pub use symbio_platform::sdk::vdfs::{absolute_addr, declared_addr_root, descend_addr, join_addr, vdfs_body_of, vdfs_list_items, vdfs_node_of, AddrRootDecl};
+#[rustfmt::skip] // 同上
+pub use symbio_platform::sdk::vdfs::action::{action_call, payload_as, plugin_error_as_vdfs, respond, respond_empty};
 pub use symbio_platform::sdk::vdfs::changes::vdfs_notify_change;
 pub use symbio_platform::sdk::{
     collectors, plugin_debug, plugin_error, plugin_info, plugin_warn, submit_object_creator,

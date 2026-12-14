@@ -24,6 +24,37 @@ where
     payload_as(resp)
 }
 
+/// 只要子项面（`parts` 收窄成 children）
+async fn children_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<Vec<VdfsItem>> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    Ok(out.children.map(|c| c.items).unwrap_or_default())
+}
+
+/// 只要自述面（`parts` 收窄成 node）
+async fn node_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<VdfsNode> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Node]),
+        ..Default::default()
+    };
+    Ok(call::<vdfs_read::Response>(p, addr, req).await?.node)
+}
+
+/// 只要正文面（`parts` 收窄成 body）
+async fn body_of(p: Arc<dyn Plugin>, addr: &str) -> VdfsResult<VdfsContent> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call::<vdfs_read::Response>(p, addr, req).await?;
+    out.body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
+}
+
 #[tokio::test]
 async fn scoped_read_write_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
@@ -40,9 +71,7 @@ async fn scoped_read_write_roundtrip() {
     .unwrap();
     assert!(r.created);
 
-    let content = call::<VdfsContent>(provider.clone(), "MEMORY.md", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let content = body_of(provider.clone(), "MEMORY.md").await.unwrap();
     assert_eq!(content.text.as_deref(), Some("hello scope"));
 
     // 真实文件落在根下，没有外层目录泄漏
@@ -57,10 +86,10 @@ async fn parent_segment_and_absolute_path_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let bad = call::<VdfsContent>(provider.clone(), "../escape.md", vdfs_read::ACTION_KEY).await;
+    let bad = body_of(provider.clone(), "../escape.md").await;
     assert!(bad.is_err(), "父段地址必须被拒绝");
 
-    let bad = call::<VdfsContent>(provider, "/etc/passwd", vdfs_read::ACTION_KEY).await;
+    let bad = body_of(provider, "/etc/passwd").await;
     assert!(bad.is_err(), "绝对路径必须被拒绝");
 }
 
@@ -71,16 +100,12 @@ async fn list_and_stat_see_only_scope_entries() {
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let items = call::<Vec<VdfsItem>>(provider.clone(), "", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let items = children_of(provider.clone(), "").await.unwrap();
     let names: Vec<_> = items.iter().map(|n| n.node.name.as_str()).collect();
     assert!(names.contains(&"AGENTS.md"));
     assert!(names.contains(&"sub"));
 
-    let node = call::<VdfsNode>(provider.clone(), "AGENTS.md", vdfs_stat::ACTION_KEY)
-        .await
-        .unwrap();
+    let node = node_of(provider.clone(), "AGENTS.md").await.unwrap();
     assert_eq!(node.name, "AGENTS.md");
     assert_eq!(node.size, Some("agent memory".len() as u64));
 }
@@ -98,14 +123,10 @@ async fn stat_and_list_carry_the_modified_time() {
     std::fs::write(dir.path().join("AGENTS.md"), "mtime").unwrap();
     let provider: Arc<dyn Plugin> = Arc::new(ScopeDirVdfs::at(dir.path().to_path_buf()));
 
-    let stat = call::<VdfsNode>(provider.clone(), "AGENTS.md", vdfs_stat::ACTION_KEY)
-        .await
-        .unwrap();
+    let stat = node_of(provider.clone(), "AGENTS.md").await.unwrap();
     assert!(stat.updated_at.is_some(), "Stat 必须带 mtime，供按时间淘汰");
 
-    let list = call::<Vec<VdfsItem>>(provider, "", vdfs_list::Request::default())
-        .await
-        .unwrap();
+    let list = children_of(provider, "").await.unwrap();
     assert!(
         list.iter().any(|n| n.node.updated_at.is_some()),
         "List 也要带 mtime"
@@ -129,9 +150,7 @@ async fn binary_files_roundtrip_as_base64() {
     .await
     .unwrap();
 
-    let content = call::<VdfsContent>(provider, "cache/index.bin", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let content = body_of(provider, "cache/index.bin").await.unwrap();
     assert_eq!(
         content.b64.as_deref(),
         Some(encoded.as_str()),
@@ -179,9 +198,7 @@ async fn round_injection_keeps_the_existing_agent_scope() {
     let kept = ctx.get(AGENT_KEY).unwrap();
     assert!(kept.addr().ends_with("/child"), "{}", kept.addr());
     let store = kept.store().unwrap();
-    let read = call::<VdfsContent>(store, "AGENTS.md", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let read = body_of(store, "AGENTS.md").await.unwrap();
     assert_eq!(read.text.as_deref(), Some("评审子智能体"));
 
     // 工作区按本次开轮参数补上（地址树里的 `work/` 段与 `work` 视图同源）

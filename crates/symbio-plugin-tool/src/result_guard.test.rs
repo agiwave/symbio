@@ -9,7 +9,7 @@
 use super::*;
 use std::path::{Path, PathBuf};
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::{payload_as, PluginInvokeRequest, PluginSimpleRequest};
+use symbio_plugin_api::{PluginInvokeRequest, PluginSimpleRequest};
 use symbio_providers::ScopeDirVdfs;
 
 // 本 crate 的测试二进制不链接 vdfs 插件，取回地址的根名判据需要一条静态声明才测得到。
@@ -39,7 +39,7 @@ async fn list_count(provider: &Arc<dyn Plugin>) -> usize {
     let resp = action_call(
         provider,
         ARCHIVE_REL_DIR,
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
         &ctx,
     )
     .await
@@ -52,7 +52,7 @@ async fn read_text(provider: &Arc<dyn Plugin>, rel: &str) -> String {
     let resp = action_call(provider, rel, vdfs_read::ACTION_KEY, &ctx)
         .await
         .unwrap();
-    payload_as::<VdfsContent>(resp)
+    symbio_plugin_api::vdfs_body_of(resp)
         .unwrap()
         .text
         .unwrap_or_default()
@@ -145,7 +145,7 @@ async fn prune_keeps_only_latest_files() {
     let resp = action_call(
         &provider,
         ARCHIVE_REL_DIR,
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
         &ctx,
     )
     .await

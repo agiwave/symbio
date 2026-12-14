@@ -36,9 +36,7 @@ use super::{
 };
 use crate::root_factory::RootFactory;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 const WORKER_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -57,11 +55,10 @@ const CONTROL_PLANE_AGENT_READ_ACTIONS: &[&str] = &["agent.stats", "agent.change
 ///
 /// 新调用信封里 VDFS 调用是资源地址 route + metadata 上的动作标识
 /// （`<地址>` + `action`），所以这里收的是**动作标识**而不是 route 名。
-const CONTROL_PLANE_VDFS_READS: &[&str] = &[
-    vdfs_stat::ACTION_KEY,
-    vdfs_read::ACTION_KEY,
-    vdfs_list::Request::ACTION_KEY,
-];
+///
+/// 读只有一个动作：`stat` / `list` / `read` 合成了 `vdfs.read`，三面由 `parts` 收窄，
+/// 因此这里只需登记一个标识——要哪一面不影响「是不是只读投影」。
+const CONTROL_PLANE_VDFS_READS: &[&str] = &[vdfs_read::ACTION_KEY];
 
 /// 这条调用是不是**资源寻址**：不是 agent 动作路由、不是控制面路由，且 route 非空。
 ///

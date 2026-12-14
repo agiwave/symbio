@@ -24,28 +24,30 @@ pub mod text;
 pub mod vdfs_delete;
 pub mod vdfs_export;
 pub mod vdfs_import;
-pub mod vdfs_list;
 pub mod vdfs_read;
-pub mod vdfs_stat;
 pub mod vdfs_test;
 pub mod vdfs_write;
 
 // ==================== 一动作一模块 ====================
 //
-// 每个动作一个模块，模块名就是动作的资源域后缀（`vdfs_list` → `vdfs.list`），
+// 每个动作一个模块，模块名就是动作的资源域后缀（`vdfs_read` → `vdfs.read`），
 // 模块内的名字是**固定三件套**：
 //
 // - `Request` / `Response`：载荷与回包的纯形状（无载荷 / 无独立回包的动作不造类型）；
 // - `ACTION_KEY`：动作标识字符串，也是 ctx 载荷桶键。
 //
 // 类型名与标识一个 owner，不会漂移；调用方写
-// `symbio_plugin_api::vdfs_list::Request` / `vdfs_list::ACTION_KEY`，
-// 不再从门面吃平铺出来的 `vdfs_list::Request` 一类私有前缀名。
+// `symbio_plugin_api::vdfs_read::Request` / `vdfs_read::ACTION_KEY`，
+// 不再从门面吃平铺出来的 `vdfs_read::Request` 一类私有前缀名。
 //
-// 「只有地址没有参数」的动作（stat / read / root）**不定义
-// 请求结构体**——为它们造一个空结构体等于给「没有负载」这件事起两个名字（类型名 +
-// 动作标识）。它们的模块只剩 `ACTION_KEY`：调用方 `ctx.set_payload(vdfs_stat::ACTION_KEY)`
+// 「只有地址没有参数」的动作（如 `plugin.list`）**不定义请求结构体**——为它们造
+// 一个空结构体等于给「没有负载」这件事起两个名字（类型名 + 动作标识）。它们的模块
+// 只剩 `ACTION_KEY`：调用方 `ctx.set_payload(plugin_registry::list::ACTION_KEY)`
 // 只写标记桶（见 `kernel::plugin::IntoPayload` 的标识形态），route 侧按标记分发。
+//
+// **读只有一个动作**：`vdfs.read` 的 `parts` 决定要哪几面，`vdfs_list` / `vdfs_stat`
+// 已退场——两个动作各自成模块的理由是「各有各的载荷」，而它们没有载荷，只有
+// 「要哪一面」这一件事。
 //
 // **建目录不是一个动作**：它是 `vdfs.write` 的一种载荷（`attrs.kind = "dir"`）。
 // 同一能力不留第二个入口——`mkdir` 退场后，写目录与写文件走同一条校验、同一份

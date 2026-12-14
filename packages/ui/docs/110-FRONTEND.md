@@ -18,7 +18,7 @@ impl: done
 ## 分层的边界：薄的是决策层，不是适配层
 
 「薄前端」在本仓指**业务决策与事实源都不在这一层**：标题、图标、可用动作、统计量由后端随
-`vdfs.list` / `vdfs.stat` 下发，前端只按 `NodeKind` 登记表渲染。它**不**指「TS 只做渲染」——传输选择
+`vdfs.read` 下发，前端只按 `NodeKind` 登记表渲染。它**不**指「TS 只做渲染」——传输选择
 （http / ws / gateway）、帧合并、重连与重同步、协议归一、地址口径换算都在
 `packages/ui/src/services/` 与 `packages/ui/src/composables/`；这些文件的规模**不在此复述**，唯一权威是
 [当前事实表 §5.1](../../../docs/004-ref/006-当前事实表.md "RE-006-当前事实表")（`packages/ui/src` 实现与测试分列），

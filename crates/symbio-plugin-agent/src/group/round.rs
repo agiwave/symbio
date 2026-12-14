@@ -12,7 +12,7 @@ use symbio_plugin_api::events::{
 };
 use symbio_plugin_api::port::PortFactEmit;
 use symbio_plugin_api::port::{PortFact, PortFactReader};
-use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::vocab::PORT_MODEL;
 use symbio_plugin_api::EVENT_RESPONSE;
@@ -735,17 +735,19 @@ async fn next_work_index(
     ctx: &Arc<dyn PluginInvokeRequest>,
     path: &str,
 ) -> Result<usize, String> {
-    // 走的是**入口信封**（`vdfs.list` 在访问层回答 `vdfs_list::Response`），
+    // 走的是**读回包**（`vdfs.read` 在访问层回答 `vdfs_read::Response`），
     // 不是裸清单——地址是含根名的绝对地址，必然经过 vdfs 前门。
-    let listed = super::call_vdfs::<symbio_plugin_api::vdfs_list::Response>(
+    let listed = super::call_vdfs::<symbio_plugin_api::vdfs_read::Response>(
         router,
         ctx,
         path,
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
     )
     .await?;
     Ok(listed
-        .items
+        .children
+        .map(|c| c.items)
+        .unwrap_or_default()
         .iter()
         .filter_map(|item| item.node.name.strip_suffix(".message"))
         .filter_map(|index| index.parse::<usize>().ok())

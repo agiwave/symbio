@@ -14,10 +14,13 @@
 //!
 //! ## 与 key-only 动作的关系
 //!
-//! 无参数动作（stat / read / mkdir / root）不定义 Request
-//! 结构体：调用方传**动作标识字符串**（`set_payload(vdfs_stat::ACTION_KEY)`，见
-//! [`IntoPayload`] 的标识形态）即可，载荷桶为空——「只有一个常量 ActionKey」
-//! 的调用与带负载的调用走完全相同的通道。
+//! 无参数动作（如 `plugin.list`）不定义 Request 结构体：调用方传**动作标识
+//! 字符串**（`set_payload(plugin_registry::list::ACTION_KEY)`，见 [`IntoPayload`]
+//! 的标识形态）即可，载荷桶为空——「只有一个常量 ActionKey」的调用与带负载的
+//! 调用走完全相同的通道。
+//!
+//! 读族**不是**无参数动作：`vdfs.read` 的 `parts` 决定了要哪几面，
+//! [`vdfs_read::Request::node_only`] 等三个构造器是它的常见用法。
 //!
 //! ## 错误约定
 //!
@@ -29,11 +32,14 @@ use std::sync::Arc;
 
 use serde::{de::DeserializeOwned, Serialize};
 
+use crate::contract::vdfs_read;
 use crate::kernel::plugin::{
     IntoPayload, Plugin, PluginError, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginInvokeResponse, PluginPayload,
 };
-use crate::kernel::vdfs::{VdfsError, VdfsItem, VdfsResult, VdfsValidationError};
+use crate::kernel::vdfs::{
+    VdfsContent, VdfsError, VdfsItem, VdfsNode, VdfsResult, VdfsValidationError,
+};
 
 /// 以「地址 + Action」发起一次子调用。
 ///
@@ -83,7 +89,13 @@ pub fn vdfs_list_items(p: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
     // 先看形状再消费载荷（`get` 会取走它）：数组 = 裸清单，对象 = 入口信封。
     match p.serialize() {
         Ok(serde_json::Value::Array(_)) => payload_as::<Vec<VdfsItem>>(p),
-        Ok(serde_json::Value::Object(_)) => payload_as::<ListEnvelope>(p).map(|e| e.items),
+        // 读回包是 `{path, node, children:{items}}`；裸清单是容器转发时还没包装的形态。
+        Ok(serde_json::Value::Object(_)) => {
+            payload_as::<ListEnvelope>(p).map(|e| match e.children {
+                Some(c) => c.items,
+                None => e.items,
+            })
+        }
         _ => payload_as::<Vec<VdfsItem>>(p),
     }
 }
@@ -91,8 +103,54 @@ pub fn vdfs_list_items(p: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
 /// 入口信封的**形状**（只取本机制关心的字段；信封由容器的统一回答给出）。
 #[derive(serde::Deserialize, serde::Serialize, Clone)]
 struct ListEnvelope {
+    /// 裸清单（容器转发、尚未包装成读回包时）
     #[serde(default)]
     items: Vec<VdfsItem>,
+    /// 读回包的子项面
+    #[serde(default)]
+    children: Option<ListChildren>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize, Clone)]
+struct ListChildren {
+    #[serde(default)]
+    items: Vec<VdfsItem>,
+}
+
+/// 取读回包的**自述**——两种合法形状都接受。
+///
+/// - **读回包**（`{path, node, ...}`）：地址空间给的形状；
+/// - **裸节点**（`VdfsNode`）：属主直接应答「我是什么」时给的形状。
+///
+/// 容错的理由与 [`vdfs_list_items`] 同一条：同一个动作在「按地址过容器」与
+/// 「按子树相对路径直接问 provider」两个坐标系里被调用，消费方要的只是自述，
+/// 不该为这一件事写两份判别。
+pub fn vdfs_node_of(p: PluginPayload) -> VdfsResult<VdfsNode> {
+    match p.serialize() {
+        Ok(serde_json::Value::Object(_)) if is_read_envelope(&p) => {
+            payload_as::<vdfs_read::Response>(p).map(|r| r.node)
+        }
+        _ => payload_as::<VdfsNode>(p),
+    }
+}
+
+/// 取读回包的**正文**——两种合法形状都接受（读回包的 `body.content` / 裸 `VdfsContent`）。
+pub fn vdfs_body_of(p: PluginPayload) -> VdfsResult<VdfsContent> {
+    if is_read_envelope(&p) {
+        return payload_as::<vdfs_read::Response>(p)?
+            .body
+            .map(|b| b.content)
+            .ok_or_else(|| VdfsError::not_found("该地址没有正文面"));
+    }
+    payload_as::<VdfsContent>(p)
+}
+
+/// 读回包有 `node` 键；裸节点 / 裸正文都没有。类型擦除下按**形状**分流。
+fn is_read_envelope(p: &PluginPayload) -> bool {
+    p.serialize()
+        .ok()
+        .and_then(|v| v.as_object().map(|o| o.contains_key("node")))
+        .unwrap_or(false)
 }
 
 pub fn payload_as<T: DeserializeOwned + Serialize + Clone + Send + Sync + 'static>(

@@ -88,7 +88,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     assertEq(response.status, 200, `${what}：${JSON.stringify(response.body).slice(0, 400)}`);
     return response.body?.data;
   };
-  const readJson = async (path, what) => JSON.parse(dataOf(await cli.actionInvoke(path, 'vdfs.read'), what).text);
+  // 正文面住在 `body.content` 里：读只有一个动作，正文不再平铺在回包顶层。
+  const readJson = async (path, what) => JSON.parse(dataOf(await cli.actionInvoke(path, 'vdfs.read', { parts: ['body'] }), what).body?.content?.text);
   const action = async (path, key, payload = {}) => dataOf(
     await cli.actionInvoke(path, key, payload),
     `${key} ${path}`,
@@ -96,13 +97,13 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
 
   try {
     await waitFor(async () => {
-      const response = await cli.actionInvoke('', 'vdfs.list');
+      const response = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
       return response.status === 200 && typeof response.body?.data?.path === 'string';
     }, { what: `无 agent serve 就绪；stderr: ${out.stderr.slice(-1200)}`, timeoutMs: 20_000 });
     const root = trimAddr(
-      dataOf(await cli.actionInvoke('', 'vdfs.list'), '读取 VDFS 根').path,
+      dataOf(await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] }), '读取 VDFS 根').path,
     );
-    const rootItems = dataOf(await cli.actionInvoke(root, 'vdfs.list'), '读取根挂载').items;
+    const rootItems = dataOf(await cli.actionInvoke(root, 'vdfs.read', { parts: ['children'] }), '读取根挂载').children?.items ?? [];
     assert(rootItems.some((item) => trimAddr(item.path).endsWith('/sandbox')), `沙箱应挂载：${JSON.stringify(rootItems)}`);
     const assistantDefinition = await readJson(`${root}/agent/assistant`, '读取默认智能体');
     assertEq(assistantDefinition.id, 'assistant');
@@ -128,7 +129,7 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       content: { b64: png, mime: 'image/png' },
     });
     assertEq(upload.created, false, '头像写入是在既有资源上覆盖');
-    const avatar = dataOf(await cli.actionInvoke(`${root}/profile/me/avatar`, 'vdfs.read'), '读取头像');
+    const avatar = dataOf(await cli.actionInvoke(`${root}/profile/me/avatar`, 'vdfs.read', { parts: ['body'] }), '读取头像').body?.content;
     assertEq(avatar.mime, 'image/png');
     assert(avatar.b64.length > 0, '头像应返回 base64');
 
@@ -169,9 +170,9 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const detailRef = assistantMember?.work_ref;
     assert(detailRef?.endsWith('/work.stream'), '成员工作流应指向群聊扩展数据');
     assert(!detailRef.includes('/agent/'), '工作流不得依赖旧会话地址');
-    const streamItems = dataOf(await cli.actionInvoke(detailRef, 'vdfs.list'), '读取工作消息流');
-    assert(streamItems.items.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
-    const workMessages = streamItems.items.filter((entry) => entry.ext === 'message');
+    const streamItems = dataOf(await cli.actionInvoke(detailRef, 'vdfs.read', { parts: ['children'] }), '读取工作消息流').children?.items ?? [];
+    assert(streamItems.some((item) => item.ext === 'message'), '工作流应暴露消息节点');
+    const workMessages = streamItems.filter((entry) => entry.ext === 'message');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === assistantAdr), '工具请求应归智能体主体');
     assert(workMessages.some((message) => message.tool_call_id === 'chat-read' && message.principal?.principal_adr === 'vap://vdfs/read'), '工具响应应归工具主体');
     const sendFacts = workMessages.filter((message) => message.tool_call_id === 'chat-send-call');
@@ -204,10 +205,10 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
       !snapshot.messages.some((message) => message.principal.principal_adr === assistantAdr && message.text === '（本轮结束）'),
       '模型最后一段正文不得被当成发言',
     );
-    const secondRound = dataOf(
-      await cli.actionInvoke(detailRef, 'vdfs.list'),
+    const secondRound = (dataOf(
+      await cli.actionInvoke(detailRef, 'vdfs.read', { parts: ['children'] }),
       '读取第二轮工作消息流',
-    ).items.filter((entry) => entry.ext === 'message');
+    ).children?.items ?? []).filter((entry) => entry.ext === 'message');
     assert(
       firstRoundMessages.every(({ path, id }) =>
         secondRound.some((entry) => entry.path === path && entry.id === id)),
@@ -227,8 +228,8 @@ export default defineCase('T119 多智能体群聊：资料、动态成员、默
     const removed = await cli.actionInvoke(meMember.adr, 'vdfs.delete', { recursive: false });
     assert(removed.body?.error?.includes('不可移除'), '当前用户不可移除');
     await cli.actionInvoke(roomPath, 'vdfs.delete', { recursive: true });
-    assert((await cli.actionInvoke(roomPath, 'vdfs.stat')).status !== 200, '房间删除后不可读');
-    assert((await cli.actionInvoke(detailRef, 'vdfs.stat')).status !== 200, '工作消息流随房间删除');
+    assert((await cli.actionInvoke(roomPath, 'vdfs.read', { parts: ['node'] })).status !== 200, '房间删除后不可读');
+    assert((await cli.actionInvoke(detailRef, 'vdfs.read', { parts: ['node'] })).status !== 200, '工作消息流随房间删除');
   } finally {
     cli.stop();
     llm.stop();

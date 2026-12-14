@@ -2,7 +2,7 @@
   Agent — 智能体详情（VDFS 下由 `ext = agent` 选中，AdrAgentDetail 薄适配）
 
   会话在后端就是一组动作提供的节点：清单来自 `<根>/agent` 的
-  `vdfs.list`（节点自带 message_count / metadata / meta_tags），正文是智能体叶子的
+  `vdfs.read`（节点自带 message_count / metadata / meta_tags），正文是智能体叶子的
   内容（`<根>/agent/<id>` 的 `vdfs.read`）。本组件只承载会话的"详情差异化"：
 
   - node 有 id（选中态）：聊天工作区 = ChatMainPanel（工作目录的层级浏览不在

@@ -35,11 +35,11 @@ DEBUG trace_id=abc123 path=home/get_homedir Routing finished
 ```
 
 **`trace_id` 只回答「哪几次请求属于同一条链」，不回答「谁发的、为什么发」**——
-而同一个地址上常有多个动作。例如一轮会话里对同一地址做两次 `vdfs.stat`：一次是
+而同一个地址上常有多个动作。例如一轮会话里对同一地址做两次 `vdfs.read`：一次是
 「实时面缺基线补读」，一次是「无载荷资源信号分辨删除」，留痕里一字不差，
 只能从时间戳反推。
 
-因此回读类动作（`vdfs.list` / `vdfs.stat` / `vdfs.read`）还带一个**来源**，取值是闭集
+因此回读类动作（`vdfs.read`）还带一个**来源**，取值是闭集
 （`services/readback.ts` 的 `READBACK_REASON`），由前端**必填**给出：
 
 ```
@@ -58,7 +58,7 @@ INFO trace_id=abc123 origin=vdfs-browser path=vap://agent/<地址> Start routing
 | `transcript-load` | 打开会话时读整份转写 | 每次打开会话一次 |
 
 缺省打 `-`：**没给来源就说明调用方不是回读类动词**，这也是一条信息。判定口径
-是「一轮里同一个 `origin` 出现几次」而不是「出现了几次 `vdfs.stat`」——前者才
+是「一轮里同一个 `origin` 出现几次」而不是「出现了几次 `vdfs.read`」——前者才
 对得上设计意图。
 
 ### 先确认「这份产物由哪份源码产出」，再去读代码

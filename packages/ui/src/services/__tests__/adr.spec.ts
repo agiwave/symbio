@@ -167,11 +167,20 @@ describe('listAdr / statAdr / readAdr 的失败口径', () => {
     expect(r.path).toBe(adrJoin('@vfs', 'agent'))
   })
 
-  it('listAdr 成功 → 原样返回（不掺兜底）', async () => {
+  it('listAdr 成功 → 摊平读回包的 children 面（不掺兜底）', async () => {
     mocked.mockReset()
-    const ok = { path: '/p', node: { path: '/p' }, items: [{ path: '/p/a' }] }
-    mocked.mockResolvedValueOnce(ok)
-    await expect(listAdr(READBACK_REASON.VDFS_BROWSER, '/p')).resolves.toBe(ok)
+    // 线上是读回包：三面装在一个信封里，条目在 `children.items`。
+    mocked.mockResolvedValueOnce({
+      path: '/p',
+      node: { path: '/p' },
+      children: { items: [{ path: '/p/a' }] },
+    })
+    const r = await listAdr(READBACK_REASON.VDFS_BROWSER, '/p')
+    expect(r.path).toBe('/p')
+    expect(r.items).toEqual([{ path: '/p/a' }])
+    // 只取子项面：探目录不该顺手要正文
+    expect(lastCall().body).toEqual({ parts: ['children'] })
+    expect(lastCall().action).toBe('vdfs.read')
   })
 
   it('statAdr 失败 → null，且降为 **debug**（节点不存在是预期内的失败）', async () => {
@@ -216,12 +225,20 @@ describe('walkAdr（子树遍历按 `l` 位下钻）', () => {
       const addr = route as string
       if (addr === '@vfs') {
         // 类别目录：可列（l）、**不可树**（无 t）——旧闸门在这里止步
-        return { path: addr, node: { name: addr, access: 'l' }, items: [dirItem('@vfs/agent', 'l')] }
+        return {
+          path: addr,
+          node: { name: addr, access: 'l' },
+          children: { items: [dirItem('@vfs/agent', 'l')] },
+        }
       }
       if (addr === '@vfs/agent') {
-        return { path: addr, node: { name: addr, access: 'l' }, items: [dirItem('@vfs/agent/s1', 'rw')] }
+        return {
+          path: addr,
+          node: { name: addr, access: 'l' },
+          children: { items: [dirItem('@vfs/agent/s1', 'rw')] },
+        }
       }
-      return { path: addr, node: { name: addr, access: 'rw' }, items: [] }
+      return { path: addr, node: { name: addr, access: 'rw' }, children: { items: [] } }
     })
 
     const resp = await walkAdr(READBACK_REASON.PALETTE_SEARCH, '@vfs', { depth: 2 })
@@ -234,7 +251,7 @@ describe('walkAdr（子树遍历按 `l` 位下钻）', () => {
     mocked.mockResolvedValue({
       path: '@vfs',
       node: { name: '@vfs', access: 'l' },
-      items: [dirItem('@vfs/agent', 'l')],
+      children: { items: [dirItem('@vfs/agent', 'l')] },
     })
 
     const resp = await walkAdr(READBACK_REASON.PALETTE_SEARCH, '@vfs', { depth: 1 })

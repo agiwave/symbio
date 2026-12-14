@@ -13,7 +13,7 @@
 //! 同一条通道（「会话实时面只有一条」）：
 //!
 //! ```text
-//! vdfs.list（空地址）          → 根地址
+//! vdfs.read（空地址）          → 根地址
 //! vdfs.write <会话>            → 建会话 / 落运行选项（一次写就是 upsert）
 //! 订阅总线（作用域 = 会话父目录）  → 开实时面（订阅即投递，且**先于投递**以免丢首帧）
 //! message.post <会话>          → 用户消息入队
@@ -59,7 +59,6 @@ const ROUND_TIMEOUT: Duration = Duration::from_secs(900);
 
 use symbio_plugin_api::vdfs_read;
 
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 /// telegram 通道的会话工作目录。接入的是无人值守通道，进程的工作目录就是它的
@@ -336,15 +335,27 @@ async fn readback(
     rel: &str,
 ) -> Option<ChatNode> {
     let node: VdfsNode = serde_json::from_value(
-        route_json(router, ctx, rel, agent_addr, vdfs_stat::ACTION_KEY)
-            .await
-            .ok()?,
+        route_json(
+            router,
+            ctx,
+            rel,
+            agent_addr,
+            vdfs_read::Request::node_only(),
+        )
+        .await
+        .ok()?,
     )
     .ok()?;
     let content: VdfsContent = serde_json::from_value(
-        route_json(router, ctx, rel, agent_addr, vdfs_read::ACTION_KEY)
-            .await
-            .ok()?,
+        route_json(
+            router,
+            ctx,
+            rel,
+            agent_addr,
+            vdfs_read::Request::body_only(),
+        )
+        .await
+        .ok()?,
     )
     .ok()?;
     message_of_node(&node, content.text?)
@@ -358,9 +369,15 @@ async fn stat_node(
     addr: &str,
 ) -> Option<VdfsNode> {
     serde_json::from_value(
-        route_json(router, ctx, addr, agent_addr, vdfs_stat::ACTION_KEY)
-            .await
-            .ok()?,
+        route_json(
+            router,
+            ctx,
+            addr,
+            agent_addr,
+            vdfs_read::Request::node_only(),
+        )
+        .await
+        .ok()?,
     )
     .ok()
 }

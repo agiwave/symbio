@@ -16,7 +16,7 @@ impl: done
 - `<根>/chat/room.json`：房间及动态参与方清单。
 - `<根>/chat/<房间>/room.json`：房间资源（标题、成员、末序号）；`vdfs.read` 时投影为含消息的快照。
 - `<根>/chat/<房间>/attachments/`：消息里的图片（只读目录）。
-- `create`、`send`、`join`、`leave`、`update`：房间动作；房间清单走标准 `vdfs.list`。
+- `create`、`send`、`join`、`leave`、`update`：房间动作；房间清单走标准 `vdfs.read`。
 - 房间的快照、水位与成员工作流地址均以完整 `room_adr` 标识房间；工作流地址与状态地址都作为成员属性（`work_ref` / `state_ref`）随快照返回，调用方不解析房间地址或拼接内部路径。
 - `send` 的载荷包含 `text`、`principal_adr`（发送者）、`quote`（被引用消息的记录 `id`）与
   `mentions`（被 @ 的成员主体地址）。群聊插件只提供这条**与发言者类型无关**的接口：

@@ -91,8 +91,8 @@ crates/symbio-plugin-gateway/src/
 **Runtime 分派不是外部授权白名单**。未获传输层信任的 `Model` 入站在到达 Runtime 或
 `parent.route` 之前，先由共享入站策略执行默认拒绝：
 
-- 只允许空地址 `vdfs.list`、`event_bus/subscribe`，以及智能体地址域内的
-  `vdfs.list|tree|stat|read|search`；
+- 只允许空地址 `vdfs.read`、`event_bus/subscribe`，以及智能体地址域内的
+  `vdfs.read`；
 - 写面只有 `message.post`，且地址必须落在声明的域内（`metadata.agent_adr`，无默认值）；
   `vdfs.write` 一律拒绝——收件箱写口已关闭，它不再是一条投递路径（DE-063 §5）；
 - 其余路由一律拒绝，包括 `agent/*` 内部编排、`telegram/*`、`home/*`、
@@ -332,7 +332,7 @@ data: {"type":"bus_event","data":{"kind":"system","data":{"event":"connected","c
  （配置含 `inbound_token` 等凭据）。判断先经共享 VDFS 词法归一化，逐段空白、重复分隔符、反斜杠与
  尾随 `/.` 不构成绕过；Windows 的尾点 / 尾空格路径段与 NTFS 备用数据流别名（如
  `PLUGIN.yml::$DATA`）在任何 I/O 前失败关闭，不能依赖 `canonicalize` 识别，因为它会隐藏流名。
- 根名仍由空地址 `vdfs.list` 运行期提供，入站策略不硬编码。模型条目的凭据由 provider 在通用 `read`
+ 根名仍由空地址 `vdfs.read` 运行期提供，入站策略不硬编码。模型条目的凭据由 provider 在通用 `read`
  出口投影，插件配置目录与运行期数据目录另由宿主注入物理层保护，绝对路径直读不能绕过该投影。
  生产调用经 RuntimeHost 分发桥接管 worker 会话调用与 `vdfs/*`，统一注入宿主上下文；
 共享传输只把已通过令牌鉴权、或带明确同源证据的本地请求标为可信并赋予 `Manager`，

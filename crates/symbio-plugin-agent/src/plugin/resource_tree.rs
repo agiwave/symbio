@@ -29,7 +29,7 @@
 //!
 //! 根插件取自能力表的挂载族（[`capability_vdfs_root`]），**不是**本插件认识的某个
 //! 具体插件；根名由 [`declared_addr_root`] 静态声明给出，本文件不持有根名字面量。
-//! 目录与条目都按地址发起 `vdfs.list` 子调用取——与智能体自己用的动作完全同一组。
+//! 目录与条目都按地址发起 `vdfs.read` 子调用取——与智能体自己用的动作完全同一组。
 //!
 //! ## 降级
 //!
@@ -41,9 +41,9 @@ use std::sync::Arc;
 use symbio_platform::kernel::capability::Registry;
 use symbio_platform::kernel::plugin::{Plugin, PluginError, PluginInvokeRequest};
 use symbio_platform::kernel::vdfs::{VdfsItem, VdfsNode, VDFS_KIND_DIR};
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
-    action_call, capability_vdfs_root, declared_addr_root, join_addr, vdfs_list, vdfs_list_items,
-    VAP_SCHEME,
+    action_call, capability_vdfs_root, declared_addr_root, join_addr, vdfs_list_items, VAP_SCHEME,
 };
 
 /// 段标题（提示词里那一段的第一行）。
@@ -160,7 +160,7 @@ async fn list_dir(
     ctx: &Arc<dyn PluginInvokeRequest>,
     addr: &str,
 ) -> Result<Vec<VdfsItem>, PluginError> {
-    let resp = action_call(root, addr, vdfs_list::Request::default(), ctx).await?;
+    let resp = action_call(root, addr, vdfs_read::Request::children_only(), ctx).await?;
     vdfs_list_items(resp).map_err(|e| PluginError::InternalError(e.to_string()))
 }
 

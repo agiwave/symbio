@@ -8,7 +8,6 @@ use crate::memory_file::MemoryFile;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, ActionRequest, Plugin, PluginInvokeRequest, PluginInvokeRequestExt,
@@ -72,34 +71,40 @@ impl Plugin for FileProvider {
     ) -> PluginInvokeResponse<PluginPayload> {
         let full = self.path(&path);
         match ctx.payload_key().as_deref() {
-            Some(vdfs_read::ACTION_KEY) => match std::fs::read_to_string(&full) {
-                Ok(text) => respond(&VdfsContent::text(text)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    Err(VdfsError::not_found("记忆文件不存在").into())
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = match std::fs::metadata(&full) {
+                    Ok(meta) => {
+                        let name = full
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("MEMORY.md")
+                            .to_string();
+                        let mut node = VdfsNode::file(name, "", VdfsAccess::READ_WRITE);
+                        node.size = Some(meta.len());
+                        node.updated_at = meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs() as i64);
+                        node
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        return Err(VdfsError::not_found("记忆文件不存在").into())
+                    }
+                    Err(e) => {
+                        return Err(VdfsError::internal(format!("读取元数据失败：{e}")).into())
+                    }
+                };
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let text = std::fs::read_to_string(&full)
+                        .map_err(|e| VdfsError::internal(format!("读取失败：{e}")))?;
+                    out.body = Some(vdfs_read::Body::of(VdfsContent::text(text)));
                 }
-                Err(e) => Err(VdfsError::internal(format!("读取失败：{e}")).into()),
-            },
-            Some(vdfs_stat::ACTION_KEY) => match std::fs::metadata(&full) {
-                Ok(meta) => {
-                    let name = full
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("MEMORY.md")
-                        .to_string();
-                    let mut node = VdfsNode::file(name, "", VdfsAccess::READ_WRITE);
-                    node.size = Some(meta.len());
-                    node.updated_at = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs() as i64);
-                    respond(&node)
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    Err(VdfsError::not_found("记忆文件不存在").into())
-                }
-                Err(e) => Err(VdfsError::internal(format!("读取元数据失败：{e}")).into()),
-            },
+                respond(&out)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;
                 if let Some(parent) = full.parent() {

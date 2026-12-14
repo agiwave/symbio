@@ -14,9 +14,7 @@
 import { callPlugin, type PluginOptions } from './plugin'
 import {
   VDFS_ACT_DELETE,
-  VDFS_ACT_LIST,
   VDFS_ACT_READ,
-  VDFS_ACT_STAT,
   VDFS_ACT_WRITE,
   adrRouteOf,
   isAdrDir,
@@ -24,6 +22,7 @@ import {
   type AdrContent,
   type AdrListResponse,
   type AdrNode,
+  type AdrReadResponse,
   type AdrTreeResponse,
   type AdrWriteResponse,
   type AdrItem,
@@ -82,7 +81,7 @@ function callReadback<TOutput>(
 }
 
 /**
- * **引导根锚点**（幂等）：对空地址调一次 `vdfs.list`，把回包里的根地址登记进
+ * **引导根锚点**（幂等）：对空地址读一次，把回包里的根地址登记进
  * `schemas/adrRoot`。这是前端与「根叫什么」的唯一接触点——之后所有模块
  * 都从锚点读，后端改挂载名前端零改动。
  *
@@ -103,19 +102,19 @@ export async function ensureAdrRoot(): Promise<void> {
   if (adrRootResolved()) return
   rootBootstrap ??= withFallback(
     async () => {
-      // 空地址上的 `vdfs.list` 就是根清单：route 为空 = 体系根，回包 `path` 即根地址。
-      const resp = await callPlugin<AdrListResponse>('', {}, READBACK_TIMEOUT_MS, {
-        metadata: { action: VDFS_ACT_LIST },
+      // 空地址读一次就是根自述 + 根清单：route 为空 = 体系根，回包 `path` 即根地址。
+      const resp = await callPlugin<AdrReadResponse>('', {}, READBACK_TIMEOUT_MS, {
+        metadata: { action: VDFS_ACT_READ },
       })
       if (resp?.path) {
         setAdrRoot(resp.path)
         logger.info('vdfs-service', 'root anchored:', resp.path)
       } else {
-        logger.error('vdfs-service', 'vdfs.list 未返回根地址，虚拟半不可用')
+        logger.error('vdfs-service', '空地址读未返回根地址，虚拟半不可用')
       }
     },
     () => {},
-    { tag: 'vdfs-service', what: 'vdfs.list failed，虚拟半不可用' }
+    { tag: 'vdfs-service', what: 'root bootstrap failed，虚拟半不可用' }
   ).finally(() => {
     rootBootstrap = null
   })
@@ -139,6 +138,9 @@ async function listAddrOf(path: string | undefined): Promise<string> {
  * 列目录。`path` 缺省 = 虚拟根目录（左栏导航的来源）。
  * 失败返回空目录（含最小节点），不抛错——列表页永远可渲染。
  *
+ * **线上只有读一个动作**：这里读一次、只取 `children` 面（`parts` 收窄），再把
+ * 信封摊平成页面模型（`items`）——页面模型不需要知道「三面」这层组织。
+ *
  * `opts` 只在给了字段时才发出对应键：**不传参数时请求形状与从前一致**
  * （多一个 `limit: undefined` 也会被序列化成键，改变请求体形状）。
  */
@@ -155,14 +157,25 @@ export async function listAdr(
     logger.warn('vdfs-service', `listAdr 缺地址且根锚点未就绪，返回空列表（${reason}）`)
     return { path: '', node: emptyNode(''), items: [] }
   }
-  const payload: Record<string, unknown> = {}
+  const payload: Record<string, unknown> = { parts: ['children'] }
   if (opts?.limit !== undefined) payload.limit = opts.limit
   if (opts?.before) payload.before = opts.before
   if (opts?.withHidden) payload.with_hidden = true
   // 空目录要带上 `path`，故兜底是 thunk（惰性）而非常量
   const empty = (): AdrListResponse => ({ path: addr, node: emptyNode(addr), items: [] })
   return withFallback(
-    async () => (await callReadback<AdrListResponse>(reason, VDFS_ACT_LIST, addr, payload)) ?? empty(),
+    async () => {
+      const resp = await callReadback<AdrReadResponse>(reason, VDFS_ACT_READ, addr, payload)
+      if (!resp) return empty()
+      const children = resp.children
+      return {
+        path: resp.path || addr,
+        node: resp.node ?? emptyNode(addr),
+        items: children?.items ?? [],
+        truncated: children?.truncated,
+        next: children?.next,
+      }
+    },
     empty,
     { tag: 'vdfs-service', what: `listAdr(${addr}) failed` },
     onFallback
@@ -170,10 +183,10 @@ export async function listAdr(
 }
 
 /**
- * 子树遍历（**调用层组合**：一层层 `vdfs.list` 走下来）。
+ * 子树遍历（**调用层组合**：一层层读下去）。
  *
  * 遍历不是原子动作——它等于「列一层、对可列的子目录再列一层」，所以由调用方
- * 组合：同一条 `vdfs.list` 既铺左栏的懒加载，也能一次走出一份扁平清单，后端不必
+ * 组合：同一条读动作既铺左栏的懒加载，也能一次走出一份扁平清单，后端不必
  * 再答一遍「整棵树长什么样」。往下走的判据是 **`l` 位（可列）**：`list` 能列出
  * 子项就能继续走；`t` 位是「左栏渲染成树」的自述，与能不能列无关——拿 `t` 当闸门
  * 会让绝大多数只带 `l` 的类别原地止步，子层条目（命令面板要搜的资源）永远取不到
@@ -226,24 +239,39 @@ export async function walkAdr(
   return { nodes, truncated }
 }
 
-/** 读元数据；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */
+/** 读元数据（只要 `node` 面）；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */
 export function statAdr(reason: ReadbackReason, path: string): Promise<AdrNode | null> {
-  // 节点不存在是**预期内**的失败（stat 的常规用法就是先探一下），故降为 debug
-  return withFallback(() => callReadback<AdrNode>(reason, VDFS_ACT_STAT, path, {}), () => null, {
-    tag: 'vdfs-service',
-    what: `statAdr(${path}) failed`,
-    level: 'debug',
-  })
+  // 节点不存在是**预期内**的失败（探一下有没有就是 stat 的常规用法），故降为 debug。
+  // `parts` 收窄到 `node`：探一个地址不该顺手把整个目录列一遍。
+  return withFallback(
+    async () => {
+      const resp = await callReadback<AdrReadResponse>(reason, VDFS_ACT_READ, path, {
+        parts: ['node'],
+      })
+      return resp?.node ?? null
+    },
+    () => null,
+    {
+      tag: 'vdfs-service',
+      what: `statAdr(${path}) failed`,
+      level: 'debug',
+    }
+  )
 }
 
-/** 读内容；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */
+/** 读内容（只要 `body` 面）；失败返回 null。`reason` 见 [`READBACK_REASON`]（必填，进路由留痕）。 */
 export function readAdr(
   reason: ReadbackReason,
   path: string,
   onFallback?: (err: unknown) => void
 ): Promise<AdrContent | null> {
   return withFallback(
-    () => callReadback<AdrContent>(reason, VDFS_ACT_READ, path, {}),
+    async () => {
+      const resp = await callReadback<AdrReadResponse>(reason, VDFS_ACT_READ, path, {
+        parts: ['body'],
+      })
+      return resp?.body?.content ?? null
+    },
     () => null,
     { tag: 'vdfs-service', what: `readAdr(${path}) failed` },
     onFallback

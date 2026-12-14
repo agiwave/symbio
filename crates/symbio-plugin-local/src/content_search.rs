@@ -16,10 +16,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
-    action_call, missing_caller, payload_as, port_result, CapabilityMeta, CapabilityRiskLevel,
+    action_call, missing_caller, port_result, vdfs_body_of, CapabilityMeta, CapabilityRiskLevel,
     ExecEnv, Plugin, PluginError, PluginInvokeRequest, PluginInvokeResponse, PortExecContext,
     PortExecutor, PortInput, PortOutcome, VdfsContent,
 };
@@ -30,7 +29,7 @@ const MAX_OUTPUT_BYTES: usize = 1_048_576;
 /// 递归列举作用域内的文件，返回相对地址（名字序、深度优先）。
 ///
 /// 替代原来的 `WalkBuilder`：插件不直接读盘，而是经 `work_store` 的
-/// `vdfs.list` 逐层展开（`ScopeDirVdfs` 只接受相对地址并做逃逸守卫）。复刻了
+/// `vdfs.read` 逐层展开（`ScopeDirVdfs` 只接受相对地址并做逃逸守卫）。复刻了
 /// `standard_filters(true)` 的两个关键语义——隐藏文件（`.` 开头）与
 /// `.gitignore`（每层可叠加，子目录优先）。排序固定为名字序，与原来的
 /// `sort_by_file_name` 一致，保证 `offset` / `head_limit` 窗口跨平台稳定。
@@ -42,7 +41,7 @@ fn collect_files<'a>(
     out: &'a mut Vec<String>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
     Box::pin(async move {
-        let resp = action_call(plugin, dir, vdfs_list::Request::default(), ctx)
+        let resp = action_call(plugin, dir, vdfs_read::Request::children_only(), ctx)
             .await
             .map_err(|e| format!("列举目录失败: {e}"))?;
         let nodes =
@@ -95,10 +94,10 @@ async fn load_ignore(
     } else {
         format!("{dir}/.gitignore")
     };
-    let resp = action_call(plugin, &path, vdfs_read::ACTION_KEY, ctx)
+    let resp = action_call(plugin, &path, vdfs_read::Request::body_only(), ctx)
         .await
         .ok()?;
-    let content = payload_as::<VdfsContent>(resp).ok()?;
+    let content = vdfs_body_of(resp).ok()?;
     let text = content.text?;
     let mut builder = GitignoreBuilder::new("");
     for line in text.lines() {
@@ -356,13 +355,14 @@ impl ContentSearchTool {
             };
 
             // 经作用域插件读取正文；二进制以 b64 返回，解码后同样可搜。
-            let content = match action_call(plugin, &rel, vdfs_read::ACTION_KEY, ctx).await {
-                Ok(resp) => match payload_as::<VdfsContent>(resp) {
-                    Ok(c) => c,
+            let content =
+                match action_call(plugin, &rel, vdfs_read::Request::body_only(), ctx).await {
+                    Ok(resp) => match vdfs_body_of(resp) {
+                        Ok(c) => c,
+                        Err(_) => continue,
+                    },
                     Err(_) => continue,
-                },
-                Err(_) => continue,
-            };
+                };
             let Some(content) = content_bytes(content) else {
                 continue;
             };

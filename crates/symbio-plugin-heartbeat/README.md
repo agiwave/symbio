@@ -22,7 +22,7 @@ Heartbeat 只回答“何时给空闲会话开一轮”。达到间隔后，它�
 
 | 地址 | 用途 |
 |---|---|
-| `vdfs.list(agent)` | 读取状态、更新时间与 `metadata.heartbeat` |
+| `vdfs.read(agent)` | 读取状态、更新时间与 `metadata.heartbeat` |
 | `action(agent/<id>, "message.post")` | 投递提示词，信封 metadata 的 `trigger` 触开一轮 |
 | `vdfs.write(agent/<id>)` | 替换 `metadata.heartbeat` |
 

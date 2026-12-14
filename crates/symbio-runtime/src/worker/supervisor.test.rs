@@ -401,8 +401,8 @@ fn temporary_context_never_routes_reads_to_worker() {
     .expect("supervisor");
 
     for action in [
-        vdfs_list::Request::ACTION_KEY,
-        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
         vdfs_read::ACTION_KEY,
     ] {
         let addr = symbio_plugin_api::join_addr(&agent_addr_of("child"), "messages");
@@ -467,8 +467,8 @@ fn routing_keeps_global_vdfs_calls_on_the_control_plane() {
     let root = declared_addr_root().expect("declared root");
     let agent_mount = symbio_plugin_api::join_addr(root, "agent");
     for (route, action) in [
-        ("", vdfs_list::Request::ACTION_KEY),
-        (agent_mount.as_str(), vdfs_list::Request::ACTION_KEY),
+        ("", vdfs_read::ACTION_KEY),
+        (agent_mount.as_str(), vdfs_read::ACTION_KEY),
     ] {
         let mut global = message(route);
         global.metadata["agent_adr"] = json!(agent_addr_of("child"));
@@ -509,8 +509,8 @@ fn agent_reads_never_route_to_worker() {
     write_agent(&temp.path().join("agent/child"), "child", None);
     for action in [
         vdfs_read::ACTION_KEY,
-        vdfs_list::Request::ACTION_KEY,
-        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
         "agent.stats",
         "agent.changes",
     ] {

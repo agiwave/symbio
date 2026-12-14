@@ -1,7 +1,7 @@
 /**
  * agent 服务 —— 智能体清单映射 + 全部写入落点单测（node 环境）
  *
- * `listAgents()` 走 `vdfs.list`：读 `<根>/agent` 的目录内容。
+ * `listAgents()` 走 `vdfs.read`：读 `<根>/agent` 的目录内容。
  * 本单测锁定「AdrNode → AgentListItem」的映射口径：
  * 会话侧栏的标题 / 工作目录 / 运行中状态全部依赖它，一旦后端字段名或前端取值
  * 方式漂移，表现为**静默退化**（侧栏拿不到 workdir、停止按钮失效），很难肉眼发现。

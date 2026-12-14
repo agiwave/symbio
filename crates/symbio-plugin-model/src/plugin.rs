@@ -430,7 +430,8 @@ impl Default for ModelPlugin {
 use symbio_plugin_api::plugin_error_as_vdfs;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_test, ActionRequest, AdrNewType, VdfsAccess, VdfsContent,
-    VdfsError, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE, VDFS_STATUS_DISABLED,
+    VdfsError, VdfsItem, VdfsNode, VdfsResult, VDFS_EXT_FORM, VDFS_STATUS_ACTIVE,
+    VDFS_STATUS_DISABLED,
 };
 
 const LABEL: &str = "模型";
@@ -877,17 +878,9 @@ impl ModelPlugin {
             ensure_manager(ctx)?;
         }
         match key.as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "{LABEL}是叶子资源，没有子项：{path}"
-                    ))
-                    .into());
-                }
-                // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
-                respond(&self.mirrored_nodes().await)
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
+            // 读一次给齐三面：根给「自述 + 子项」，Provider 给「自述 + 正文」。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -896,16 +889,27 @@ impl ModelPlugin {
                     // 扩展名**（`id_of` 按它剥地址后缀），落成后的节点 `ext = form`
                     // ——两者不同，故显式声明 `node_ext` 与详情定义：使用方据此在
                     // 「还没创建」时就能渲染出与落成后同一张表单（草稿详情页）。
-                    return respond(
-                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            AdrNewType::new(PLUGIN_ID_MODEL, LABEL)
-                                .with_description(format!(
-                                    "新建{LABEL}（在详情页里填好，保存时一次写入）"
-                                ))
-                                .with_node_ext(VDFS_EXT_FORM)
-                                .with_schema(detail_definition()),
-                        )),
-                    );
+                    let node = VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                        AdrNewType::new(PLUGIN_ID_MODEL, LABEL)
+                            .with_description(format!(
+                                "新建{LABEL}（在详情页里填好，保存时一次写入）"
+                            ))
+                            .with_node_ext(VDFS_EXT_FORM)
+                            .with_schema(detail_definition()),
+                    ));
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(path, node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        // 清单来自内存镜像（启动时自磁盘灌入，写 / 删后同步）
+                        let items = self
+                            .mirrored_nodes()
+                            .await
+                            .into_iter()
+                            .map(VdfsItem::new)
+                            .collect();
+                        out.children = Some(vdfs_read::Children::of(items));
+                    }
+                    return respond(&out);
                 }
                 let id = Self::id_of(path);
                 let entry = self.store().entry(&id).await?;
@@ -919,33 +923,29 @@ impl ModelPlugin {
                         .resolve(None)
                         .is_some_and(|provider| provider.id == id)
                 };
-                let node = with_local_attributes(node_of(&p, entry.updated_at), &p);
-                respond(&with_default(node, is_default))
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                if path.is_empty() {
-                    return Err(
-                        VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
-                    );
+                let node = with_default(
+                    with_local_attributes(node_of(&p, entry.updated_at), &p),
+                    is_default,
+                );
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    // 通用读出口不暴露凭据；密码控件只是呈现，不能作为安全边界。
+                    let text = self.store().read_text(&id).await?;
+                    let mut value: Value = serde_json::from_str(&text).map_err(|e| {
+                        VdfsError::internal(format!("Provider「{id}」的清单不是合法 JSON：{e}"))
+                    })?;
+                    value.as_object_mut().ok_or_else(|| {
+                        VdfsError::internal(format!("Provider「{id}」的清单必须是对象"))
+                    })?;
+                    redact_manifest(&mut value)?;
+                    let projected = serde_json::to_string_pretty(&value)
+                        .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
+                    out.body = Some(vdfs_read::Body::of(
+                        VdfsContent::text(projected).with_mime("application/json"),
+                    ));
                 }
-                // 通用读出口不暴露凭据；密码控件只是呈现，不能作为安全边界。
-                let text = self.store().read_text(&Self::id_of(path)).await?;
-                let mut value: Value = serde_json::from_str(&text).map_err(|e| {
-                    VdfsError::internal(format!(
-                        "Provider「{}」的清单不是合法 JSON：{e}",
-                        Self::id_of(path)
-                    ))
-                })?;
-                value.as_object_mut().ok_or_else(|| {
-                    VdfsError::internal(format!(
-                        "Provider「{}」的清单必须是对象",
-                        Self::id_of(path)
-                    ))
-                })?;
-                redact_manifest(&mut value)?;
-                let projected = serde_json::to_string_pretty(&value)
-                    .map_err(|e| VdfsError::internal(format!("Provider 读取投影失败：{e}")))?;
-                respond(&VdfsContent::text(projected).with_mime("application/json"))
+                respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;
@@ -1210,9 +1210,7 @@ symbio_plugin_api::submit_object_creator!(PLUGIN_ID_MODEL, ModelPlugin::build, d
 use symbio_plugin_api::model_project_tools::Request as ProjectToolsRequest;
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 /// 流式下载到目标文件。下载失败会删掉半成品，避免下一次误把它当成完整模型。

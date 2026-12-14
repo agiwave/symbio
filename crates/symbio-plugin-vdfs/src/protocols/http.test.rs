@@ -24,17 +24,17 @@ async fn non_read_actions_are_rejected_instead_of_falling_back_to_disk() {
 /// `stat` 必须答：模型侧只有一个读工具，它先取自述再按访问位取面。
 ///
 /// 不答 `stat` 的后果是那条链路在第一步就断，而模型没有第二个工具可换——
-/// 报错说「不支持 vdfs.stat」时它只会再试一次同一个工具。
+/// 报错说「不支持 vdfs.read」时它只会再试一次同一个工具。
 #[tokio::test]
 async fn stat_answers_with_a_readonly_leaf_node_without_touching_the_network() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(symbio_plugin_api::vdfs_stat::ACTION_KEY)
+    ctx.set_payload(symbio_plugin_api::vdfs_read::ACTION_KEY)
         .unwrap();
     let resp = HttpProtocol::new()
         .call("https://example.com/docs/page.html?a=1#frag", &ctx)
         .await
         .expect("stat 不该发请求，也不该失败");
-    let node: symbio_plugin_api::VdfsNode = symbio_plugin_api::payload_as(resp).unwrap();
+    let node = symbio_plugin_api::vdfs_node_of(resp).unwrap();
     assert_eq!(
         node.name, "page.html",
         "名字取地址末段（去掉 query / fragment）"
@@ -47,12 +47,12 @@ async fn stat_answers_with_a_readonly_leaf_node_without_touching_the_network() {
 #[tokio::test]
 async fn a_bare_host_url_names_itself_by_the_host() {
     let ctx: Arc<dyn PluginInvokeRequest> = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(symbio_plugin_api::vdfs_stat::ACTION_KEY)
+    ctx.set_payload(symbio_plugin_api::vdfs_read::ACTION_KEY)
         .unwrap();
     let resp = HttpProtocol::new()
         .call("https://example.com/", &ctx)
         .await
         .unwrap();
-    let node: symbio_plugin_api::VdfsNode = symbio_plugin_api::payload_as(resp).unwrap();
+    let node = symbio_plugin_api::vdfs_node_of(resp).unwrap();
     assert_eq!(node.name, "example.com");
 }

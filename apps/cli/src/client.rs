@@ -307,16 +307,17 @@ impl SymbioClient {
         let resp = self
             .route(
                 &self.root_addr,
-                symbio_plugin_api::vdfs_list::ACTION_KEY,
-                json!({}),
+                symbio_plugin_api::vdfs_read::ACTION_KEY,
+                json!({ "parts": ["children"] }),
                 None,
                 Some(&self.root_addr),
             )
             .await?;
         let items = resp
-            .get("items")
+            .get("children")
+            .and_then(|c| c.get("items"))
             .and_then(Value::as_array)
-            .ok_or_else(|| format!("vdfs.list 未返回 items：{resp}"))?;
+            .ok_or_else(|| format!("vdfs.read 未返回 children.items：{resp}"))?;
         items
             .iter()
             .find(|item| {
@@ -670,19 +671,19 @@ impl SymbioClient {
         serde_json::from_value::<ChatNode>(change.data.clone()?).ok()
     }
 
-    /// 回读一个节点的当前视图（`vdfs.stat`：route = 地址，key-only 动作）。
+    /// 回读一个节点的当前视图（`vdfs.read` 只要 `node` 面：route = 地址）。
     async fn stat_node(&self, addr: &str) -> Option<VdfsNode> {
         let resp = self
             .route(
                 addr,
-                symbio_plugin_api::vdfs_stat::ACTION_KEY,
-                json!({}),
+                symbio_plugin_api::vdfs_read::ACTION_KEY,
+                json!({ "parts": ["node"] }),
                 None,
                 Some(addr),
             )
             .await
             .ok()?;
-        serde_json::from_value::<VdfsNode>(resp).ok()
+        serde_json::from_value::<VdfsNode>(resp.get("node")?.clone()).ok()
     }
 
     /// 读取下一条下行帧（心跳守护模式用）。

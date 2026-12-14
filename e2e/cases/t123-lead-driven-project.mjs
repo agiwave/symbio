@@ -121,14 +121,14 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
     await invoke(path || '', payload, { action: key }), `${key} ${path}`,
   );
   const snapshot = async (room) => JSON.parse(
-    (await action(room, 'vdfs.read')).text,
+    (await action(room, 'vdfs.read', { parts: ['body'] })).body?.content?.text,
   );
   /** 成员的读游标是状态资源：地址由快照给出，按地址读一份 JSON。 */
   const stateOf = async (room, principalAdr) => {
     const member = (await snapshot(room)).members
       .find((item) => item.principal.principal_adr === principalAdr);
     assert(member?.state_ref, `${principalAdr} 应有状态资源地址`);
-    return JSON.parse((await action(member.state_ref, 'vdfs.read')).text);
+    return JSON.parse((await action(member.state_ref, 'vdfs.read', { parts: ['body'] })).body?.content?.text);
   };
   const groupRequests = async () => {
     const requests = await llm.requests();
@@ -147,10 +147,10 @@ export default defineCase('T123 主控型协作：派活→回执→下一步→
   };
 
   try {
-    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.list' })).status === 200, {
+    await waitFor(async () => (await invoke('', {}, { action: 'vdfs.read', parts: ['node'] })).status === 200, {
       what: `serve 就绪；stderr: ${stderr.join('').slice(-1200)}`, timeoutMs: 20_000,
     });
-    const root = trimAddr((await action('', 'vdfs.list')).path);
+    const root = trimAddr((await action('', 'vdfs.read', { parts: ['node'] })).path);
     const created = await action(`${root}/chat`, 'vdfs.write', {
       content: {
         text: JSON.stringify({ title: '落地页项目', members: [LEAD, DESIGNER, DEVELOPER] }),

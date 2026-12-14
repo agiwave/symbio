@@ -7,7 +7,6 @@ use crate::protocols::AddressKind;
 
 use async_trait::async_trait;
 use std::path::Path;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
@@ -20,16 +19,6 @@ type Ctx = Arc<dyn PluginInvokeRequest>;
 type Resp = PluginInvokeResponse<PluginPayload>;
 
 /// key-only 动作（stat / read / …）的门面调用：动作标识写进标记桶
-async fn call_key<T>(fs: &UnifiedFs, addr: &str, action: &'static str) -> VdfsResult<T>
-where
-    T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
-{
-    let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(action).unwrap();
-    let resp = fs.call(addr, &ctx).await.map_err(plugin_error_as_vdfs)?;
-    payload_as(resp)
-}
-
 /// 带负载动作（vdfs_list::Request / vdfs_write::Request 等）的门面调用：
 /// 动作标识与载荷一次写进 ctx，动作名从契约类型上拿（`ActionRequest::ACTION_KEY`）
 async fn call_req<T, P>(fs: &UnifiedFs, addr: &str, payload: P) -> VdfsResult<T>
@@ -78,12 +67,26 @@ impl Plugin for V {
             .unwrap()
             .push(ctx.get(VDFS_PARENT_ADDR).unwrap_or_default());
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                let n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
-                // 替身按**树内口径**给出条目地址——门面负责翻回展示口径
-                respond(&vec![VdfsItem::new(n).with_path("agent")])
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                // 替身对任何地址都同时给子项与正文（万能桩）：访问位照这个事实声明，
+                // 否则 `wants` 会把某一面收走。
+                let mut n = VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true));
+                n.access.read = true;
+                let caps = n.access;
+                let mut out = vdfs_read::Response::at(String::new(), n);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    // 替身按**树内口径**给出条目地址——门面负责翻回展示口径
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::dir("agent", "会话", VdfsAccess::dir(true, true)),
+                    )
+                    .with_path("agent")]));
+                }
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    out.body = Some(vdfs_read::Body::of(VdfsContent::text("v")));
+                }
+                respond(&out)
             }
-            Some(vdfs_read::ACTION_KEY) => respond(&VdfsContent::text("v")),
             Some(vdfs_write::Request::ACTION_KEY) => respond(&vdfs_write::Response {
                 adr: None,
                 name: None,
@@ -210,10 +213,14 @@ async fn virtual_address_is_translated_both_ways() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
 
-    let items =
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&f, "vap://", vdfs_list::Request::default())
-            .await
-            .unwrap();
+    let out = call_req::<vdfs_read::Response, vdfs_read::Request>(
+        &f,
+        "vap://",
+        vdfs_read::Request::children_only(),
+    )
+    .await
+    .unwrap();
+    let items = out.children.expect("要了 children 面").items;
     assert_eq!(v.seen(), vec!["vap://"], "根地址以完整 VAP 地址交给容器");
     assert_eq!(items[0].path, "vap://agent", "结果回到展示口径");
 }
@@ -222,9 +229,16 @@ async fn virtual_address_is_translated_both_ways() {
 async fn deep_virtual_address_keeps_dir_prefix() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
-    let c = call_key::<VdfsContent>(&f, "vap://agent/abc", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = call_req::<vdfs_read::Response, vdfs_read::Request>(
+        &f,
+        "vap://agent/abc",
+        vdfs_read::Request::body_only(),
+    )
+    .await
+    .unwrap()
+    .body
+    .expect("要了 body 面")
+    .content;
     assert_eq!(v.seen(), vec!["vap://agent/abc"]);
     // 内容不带地址（内容总是「请求的那个节点」的内容），这里只验证请求侧口径
     assert_eq!(c.text.as_deref(), Some("v"));
@@ -246,8 +260,9 @@ async fn bare_address_goes_to_physical_untouched() {
     let f = fs_with_virtual(v.clone());
 
     let ctx = physical_ctx(tmp.path());
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
-    let items = payload_as::<Vec<VdfsItem>>(
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
+    let items = symbio_plugin_api::vdfs_list_items(
         f.call("src", &ctx)
             .await
             .map_err(plugin_error_as_vdfs)
@@ -261,7 +276,8 @@ async fn bare_address_goes_to_physical_untouched() {
     let v2 = V::new();
     let f2 = fs_with_virtual(v2.clone());
     let ctx = physical_ctx(tmp.path());
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
     f2.call("", &ctx).await.unwrap();
     assert!(v2.seen().is_empty());
 
@@ -365,7 +381,8 @@ async fn route_reports_traversal_before_touching_either_half() {
     let v = V::new();
     let f = fs_with_virtual(v.clone());
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
     let err = f
         .call("a/../../b", &ctx)
         .await

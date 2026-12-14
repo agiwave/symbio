@@ -16,7 +16,7 @@ use crate::kernel::vdfs::VdfsContent;
 use crate::sdk::capability::{
     capability_configurables, capability_option_fields, capability_prompts, capability_vdfs_root,
 };
-use crate::sdk::vdfs::action::{payload_as, respond};
+use crate::sdk::vdfs::action::{respond, vdfs_body_of};
 
 // ==================== 模型族（DE-025 §3：一行一个目录项，生效位在行上） ====================
 //
@@ -334,7 +334,7 @@ async fn mount_label(plugin: Arc<dyn Plugin>) -> String {
         .route(String::new(), sub)
         .await
         .expect("桩的 Read 必须成功");
-    payload_as::<VdfsContent>(payload)
+    vdfs_body_of(payload)
         .expect("桩的 Read 必须带正文")
         .text
         .expect("桩的 Read 必须带正文")

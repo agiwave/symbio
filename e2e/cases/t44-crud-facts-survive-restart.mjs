@@ -115,16 +115,16 @@ export default defineCase(
       try {
         await cli.waitGatewayReady();
 
-        const rootPath = (await cli.actionInvoke('', 'vdfs.list')).body?.data?.path;
+        const rootPath = (await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] })).body?.data?.path;
         assert(typeof rootPath === 'string' && rootPath.length > 0, 'vdfs/root 应返回根地址');
         const agentAddr = `${trimAddr(rootPath)}/agent/${AID}`;
 
         /** 读智能体叶子，解出 `{ id, messages, … }`（与前端 `loadMessages` 同一出口）。
          *  参数带进程与地址：重启判据要对**第二个进程**读同一个会话。 */
         const readLeaf = async (c, addr, what) => {
-          const resp = await c.actionInvoke(addr, 'vdfs.read');
+          const resp = await c.actionInvoke(addr, 'vdfs.read', { parts: ['body'] });
           assertEq(resp.status, 200, `${what} 应成功（${JSON.stringify(resp.body)?.slice(0, 300)}）`);
-          const text = resp.body?.data?.text;
+          const text = resp.body?.data?.body?.content?.text;
           assert(
             typeof text === 'string' && text.length > 0,
             `${what} 应带回文本正文（${JSON.stringify(resp.body)?.slice(0, 300)}）`,
@@ -201,7 +201,7 @@ export default defineCase(
         });
         try {
           await cli2.waitGatewayReady(20_000, 'CLI #2');
-          const rootPath2 = (await cli2.actionInvoke('', 'vdfs.list')).body?.data?.path;
+          const rootPath2 = (await cli2.actionInvoke('', 'vdfs.read', { parts: ['node'] })).body?.data?.path;
           assert(typeof rootPath2 === 'string' && rootPath2.length > 0, '重启后 vdfs/root 应仍返回根地址');
           const addr2 = `${trimAddr(rootPath2)}/agent/${AID}`;
 

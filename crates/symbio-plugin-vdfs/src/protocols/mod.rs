@@ -3,7 +3,7 @@
 //! 本模块把「地址是什么协议、该交给谁」从工具和前端链路里收成一张路由表：
 //!
 //! ```text
-//! vdfs_read / vdfs.list / …
+//! vdfs_read / vdfs_write / …
 //!        │
 //!        ▼
 //!   UnifiedFs（规范化 + 唯一分流）
@@ -21,12 +21,11 @@
 //! 实现方和一个 Router 臂；工具层与前端链路不动。这是本层存在的唯一理由。
 
 use super::fs::{normalize_addr, to_display, VAP_ADDR_ROOT};
-use std::ops::Deref;
 use std::sync::Arc;
 use symbio_plugin_api::{
-    respond, vdfs_list, vdfs_path_within, vdfs_stat, ActionRequest, PluginInvokeRequest,
-    PluginInvokeRequestExt, PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsContent,
-    VdfsError, VdfsItem, VdfsNode, VDFS_PARENT_ADDR,
+    respond, vdfs_path_within, vdfs_read, PluginInvokeRequest, PluginInvokeRequestExt,
+    PluginInvokeResponse, PluginPayload, VdfsAccess, VdfsError, VdfsItem, VdfsNode,
+    VDFS_PARENT_ADDR,
 };
 
 pub mod http;
@@ -74,43 +73,6 @@ impl AddressKind {
     }
 }
 
-/// 网络读取的附加回执：与 `VdfsContent` 展平在同一份载荷上。
-///
-/// 不往 core 的 `VdfsContent` 加字段——那是跨模块公共数据面，只许收窄。
-/// HTTP 实现回 `status` / `content_type` / `truncated`，本地与虚拟分支为
-/// `None` 并在序列化时消失，因而两条老链路的载荷一个字节不变。
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ReadOutcome {
-    #[serde(flatten)]
-    pub content: VdfsContent,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub content_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub truncated: Option<bool>,
-}
-
-impl ReadOutcome {
-    pub fn local(content: VdfsContent) -> Self {
-        Self {
-            content,
-            status: None,
-            content_type: None,
-            truncated: None,
-        }
-    }
-}
-
-/// 让 `read` 工具与既有测试继续按 `VdfsContent` 读字段。
-impl Deref for ReadOutcome {
-    type Target = VdfsContent;
-
-    fn deref(&self) -> &Self::Target {
-        &self.content
-    }
-}
-
 /// 协议路由表：持有三个实现，按 [`AddressKind`] 分发。
 pub struct Router {
     http: http::HttpProtocol,
@@ -152,14 +114,20 @@ pub(crate) fn retag(items: &mut [VdfsItem]) {
     }
 }
 
+/// 无根时的虚拟层降级：**空目录**而不是报错——「系统没有资源」与「资源为空」
+/// 表现一致，前端与 LLM 都不必特判。读回包照常给自述与（空的）子项面。
 pub(crate) fn empty_virtual(action: &str, rel: &str) -> PluginInvokeResponse<PluginPayload> {
-    match action {
-        vdfs_list::Request::ACTION_KEY if rel.is_empty() => respond(&Vec::<VdfsItem>::new()),
-        vdfs_stat::ACTION_KEY if rel.is_empty() => {
-            respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE))
-        }
-        _ => Err(VdfsError::not_found(rel).into()),
+    if action != vdfs_read::ACTION_KEY || !rel.is_empty() {
+        return Err(VdfsError::not_found(rel).into());
     }
+    let req: vdfs_read::Request = Default::default();
+    let node = VdfsNode::dir("", "系统", VdfsAccess::LIST_TRAVERSE);
+    let caps = node.access;
+    let mut out = vdfs_read::Response::at(rel, node);
+    if req.wants(vdfs_read::Face::Children, caps) {
+        out.children = Some(vdfs_read::Children::of(Vec::new()));
+    }
+    respond(&out)
 }
 
 /// 虚拟调用要把父地址重置为方案根：调用 ctx 可能来自 `vap://agent/<id>` 的工具轮次，

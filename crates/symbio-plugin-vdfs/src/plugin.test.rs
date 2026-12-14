@@ -3,8 +3,8 @@
 //! 与实现**同级**分文件（约定：`X.rs` + `X.test.rs`）。
 
 use super::*;
-use symbio_plugin_api::vdfs_list;
 
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::PluginSimpleRequest;
 
 fn build_plugin() -> Arc<dyn Plugin> {
@@ -44,12 +44,13 @@ async fn route_unknown_path_is_not_found() {
     assert!(matches!(err, PluginError::NotFound(_)));
 }
 
-/// 根不由本插件回答：空地址上的 `vdfs.list` 是容器在体系根上的动作（根归容器）。
+/// 根不由本插件回答：空地址上的 `vdfs.read` 是容器在体系根上的动作（根归容器）。
 /// 没有容器时本插件不会给出根清单——报错即可，具体错误由物理半的上下文决定。
 #[tokio::test]
 async fn root_list_belongs_to_the_container_not_this_plugin() {
     let ctx = ctx_with_path();
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
     assert!(build_plugin().route(String::new(), ctx).await.is_err());
 }
 
@@ -59,7 +60,8 @@ async fn root_list_belongs_to_the_container_not_this_plugin() {
 #[tokio::test]
 async fn list_unknown_dir_is_not_found_even_without_a_container() {
     let ctx = ctx_with_path();
-    ctx.set_payload(vdfs_list::Request::default()).unwrap();
+    ctx.set_payload(vdfs_read::Request::children_only())
+        .unwrap();
     let err = build_plugin()
         .route("vap://nope".to_string(), ctx)
         .await

@@ -8,7 +8,7 @@
 //! 住 ctx 的 `payload_key()`，载荷住对应契约桶，地址是 `route` 的 `path` 参数。
 //! 测试替身因此改实现 `Plugin::route`，按 `payload_key()` 分发并以 `respond` /
 //! `respond_empty` 回答；`Plugin::get_vfs_provider` 已删除——「这个子插件有没有
-//! VDFS 视图」改由容器发一次 `vdfs.stat` 探测（应答即暴露，见 `probe_child`）。
+//! VDFS 视图」改由容器发一次 `vdfs.read` 探测（应答即暴露，见 `probe_child`）。
 //!
 //! 所有断言改走 [`CompositeVdfs::handle`]（`Composite::route` 在 `payload_key`
 //! 以 `vdfs.` 起头时转入的同一入口）。三条用例按新机制调整了断言口径，结论不变：
@@ -27,12 +27,29 @@ use symbio as _;
 
 use super::*;
 
-/// `vdfs.list` 的回答是**入口信封**（path + node + items）：容器就是访问层，
-/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `items`。
+/// 读回包是**入口信封**（path + node + children）：容器就是访问层，
+/// 地址回填与机制动作都在这里完成。测试只关心条目，故取 `children.items`。
 fn items_of(resp: PluginPayload) -> Vec<VdfsItem> {
-    payload_as::<vdfs_list::Response>(resp)
-        .expect("list 应答是入口信封")
+    payload_as::<vdfs_read::Response>(resp)
+        .expect("读应答是读回包")
+        .children
+        .expect("这次读要了 children 面")
         .items
+}
+
+/// 同一次读的另外两面：自述恒在 `node`，正文在 `body`。
+fn node_of(resp: PluginPayload) -> VdfsNode {
+    payload_as::<vdfs_read::Response>(resp)
+        .expect("读应答是读回包")
+        .node
+}
+
+fn body_of(resp: PluginPayload) -> VdfsContent {
+    payload_as::<vdfs_read::Response>(resp)
+        .expect("读应答是读回包")
+        .body
+        .expect("这次读要了 body 面")
+        .content
 }
 
 use indexmap::IndexMap;
@@ -40,7 +57,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use symbio_plugin_api::collectors::DefaultToolVisitor;
 use symbio_plugin_api::testkit::VDFS_KIND_DIR;
-use symbio_plugin_api::vdfs_list;
+use symbio_plugin_api::vdfs_read;
 use symbio_plugin_api::{
     plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt, PluginPayload,
     PluginSimpleRequest, CAPABILITY_VISITOR,
@@ -50,7 +67,7 @@ type PluginInvokeResponse = symbio_plugin_api::PluginInvokeResponse<PluginPayloa
 
 /// 造一个带动作（与可选负载）的调用方上下文。
 ///
-/// 契约形态的 `set_payload` 会一并写入动作标记——所以 `vdfs.list` 的隐藏开关
+/// 契约形态的 `set_payload` 会一并写入动作标记——所以 `vdfs.read` 的隐藏开关
 /// 直接写进 `vdfs_list::Request.with_hidden`，不再有 `VDFS_PARAM_WITH_HIDDEN` 那种
 /// 调用级参数袋。
 fn ctx_with(payload: impl IntoPayload) -> Arc<dyn PluginInvokeRequest> {
@@ -87,7 +104,7 @@ async fn dispatch(
 /// 只暴露一个 `a.txt` 的叶子插件。
 ///
 /// 目录名 / 顺序 / 隐藏由**假插件的 meta** 决定；这里的 `route` 只回答自己
-/// 子树内的 vdfs 动作——`vdfs.stat` 是容器探测「你是否暴露」的唯一判据。
+/// 子树内的 vdfs 动作——`vdfs.read` 是容器探测「你是否暴露」的唯一判据。
 struct LeafPlugin;
 
 #[async_trait::async_trait]
@@ -102,20 +119,27 @@ impl Plugin for LeafPlugin {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("", "leaf", VdfsAccess::LIST_TRAVERSE))
-            }
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
-                "a.txt",
-                "A",
-                VdfsAccess::READ,
-            ))]),
+            // 读一次给齐三面：根是目录（只给 children），叶子给正文。
             Some(vdfs_read::ACTION_KEY) => {
-                if path.is_empty() {
-                    Err(VdfsError::Forbidden("目录不是可读文件".into()).into())
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = if path.is_empty() {
+                    VdfsNode::dir("", "leaf", VdfsAccess::LIST_TRAVERSE)
                 } else {
-                    respond(&VdfsContent::text(format!("leaf:{path}")))
+                    VdfsNode::file("a.txt", "A", VdfsAccess::READ)
+                };
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::file("a.txt", "A", VdfsAccess::READ),
+                    )]));
                 }
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    out.body = Some(vdfs_read::Body::of(VdfsContent::text(format!(
+                        "leaf:{path}"
+                    ))));
+                }
+                respond(&out)
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -145,23 +169,30 @@ impl Plugin for FakeChild {
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
             // 容器经 `probe_child` 发这一条来判断「是否有 VDFS 视图」，并取回 new_type。
-            Some(vdfs_stat::ACTION_KEY) => {
-                let mut n = VdfsNode::dir(self.dir, self.label, VdfsAccess::LIST_TRAVERSE);
-                n.hidden = self.hidden;
-                respond(&n)
-            }
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::file(
-                "a.txt",
-                "A",
-                VdfsAccess::READ,
-            ))]),
+            // 读一次给齐三面：目录根只给 `children`（没有 `r` 位，正文面自然不给），
+            // 叶子给自述 + 正文。
             Some(vdfs_read::ACTION_KEY) => {
-                // 目录自身不可读（与统一文件系统的守卫同口径）。
-                if path.is_empty() {
-                    Err(VdfsError::Forbidden("目录不是可读文件".into()).into())
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = if path.is_empty() {
+                    let mut n = VdfsNode::dir(self.dir, self.label, VdfsAccess::LIST_TRAVERSE);
+                    n.hidden = self.hidden;
+                    n
                 } else {
-                    respond(&VdfsContent::text(format!("leaf:{path}")))
+                    VdfsNode::file("a.txt", "A", VdfsAccess::READ)
+                };
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::file("a.txt", "A", VdfsAccess::READ),
+                    )]));
                 }
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    out.body = Some(vdfs_read::Body::of(VdfsContent::text(format!(
+                        "leaf:{path}"
+                    ))));
+                }
+                respond(&out)
             }
             // 「目录已存在」是 child 自己的判定——容器不替子插件判类型。
             // 建目录是 `vdfs.write` 的一种载荷（`kind=dir`），不是独立动作。
@@ -321,7 +352,7 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     ]);
 
     let items = items_of(
-        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
             .await
             .unwrap(),
     );
@@ -342,12 +373,11 @@ async fn self_listing_shows_child_dirs_by_registered_name() {
     assert_eq!(items[0].node.title, "乙");
     assert_eq!(items[0].node.kind, VDFS_KIND_DIR);
 
-    let root_node = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "", &ctx_with(vdfs_stat::ACTION_KEY))
+    let root_node = node_of(
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     // 节点是纯自述：它不带地址，容器也不知道自己的挂载名
     assert!(root_node.name.is_empty(), "挂载名由使用方在注册时选定");
     assert!(root_node.is_dir());
@@ -376,7 +406,7 @@ async fn mount_nodes_only_emit_normalized_meta_icons() {
     let vdfs = container_map(map);
 
     let items = items_of(
-        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
             .await
             .unwrap(),
     );
@@ -414,7 +444,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
 
     // 列表里只有未隐藏的那个
     let root = items_of(
-        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
             .await
             .unwrap(),
     );
@@ -430,7 +460,7 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
         dispatch(
             &vdfs,
             "",
-            &ctx_with(vdfs_list::Request {
+            &ctx_with(vdfs_read::Request {
                 with_hidden: true,
                 ..Default::default()
             }),
@@ -447,21 +477,24 @@ async fn hidden_dirs_are_filtered_from_listing_but_still_reachable() {
     );
 
     // 但按路径 stat 照常命中，且**如实报告**隐藏属性
-    let n = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "masked", &ctx_with(vdfs_stat::ACTION_KEY))
+    let n = node_of(
+        dispatch(&vdfs, "masked", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(n.name, "masked");
     assert_eq!(n.title, "看不见");
     assert!(n.hidden, "stat 不该替消费者隐瞒属性");
 
     // 子树内容也照常可读
     let items = items_of(
-        dispatch(&vdfs, "masked", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+        dispatch(
+            &vdfs,
+            "masked",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     );
     assert_eq!(items[0].node.name, "a.txt");
     assert!(
@@ -490,16 +523,20 @@ async fn hidden_children_from_any_provider_are_filtered() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(vdfs_list::Request::ACTION_KEY) => {
-                    let mut masked = VdfsNode::file("secret.txt", "内部", VdfsAccess::READ);
-                    masked.hidden = true;
-                    respond(&vec![
-                        VdfsItem::new(VdfsNode::file("a.txt", "A", VdfsAccess::READ)),
-                        VdfsItem::new(masked),
-                    ])
-                }
-                Some(vdfs_stat::ACTION_KEY) => {
-                    respond(&VdfsNode::dir("mixed", "mixed", VdfsAccess::LIST_TRAVERSE))
+                Some(vdfs_read::ACTION_KEY) => {
+                    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                    let node = VdfsNode::dir("mixed", "mixed", VdfsAccess::LIST_TRAVERSE);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(String::new(), node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        let mut masked = VdfsNode::file("secret.txt", "内部", VdfsAccess::READ);
+                        masked.hidden = true;
+                        out.children = Some(vdfs_read::Children::of(vec![
+                            VdfsItem::new(VdfsNode::file("a.txt", "A", VdfsAccess::READ)),
+                            VdfsItem::new(masked),
+                        ]));
+                    }
+                    respond(&out)
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
             }
@@ -508,9 +545,13 @@ async fn hidden_children_from_any_provider_are_filtered() {
 
     let vdfs = container_of("mixed", Arc::new(MixedPlugin));
     let items = items_of(
-        dispatch(&vdfs, "mixed", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+        dispatch(
+            &vdfs,
+            "mixed",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     );
     assert_eq!(
         items
@@ -582,7 +623,7 @@ async fn distinct_mount_names_each_get_a_dir() {
     assert_eq!(dirs[1].1.meta().name, "甲");
 
     let root = items_of(
-        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
             .await
             .unwrap(),
     );
@@ -601,9 +642,13 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
     }]);
 
     let items = items_of(
-        dispatch(&vdfs, "alpha", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+        dispatch(
+            &vdfs,
+            "alpha",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     );
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].node.name, "a.txt", "provider 交回的是相对形态");
@@ -612,12 +657,11 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
         "相对名由容器补成完整地址"
     );
 
-    let c = payload_as::<VdfsContent>(
+    let c = body_of(
         dispatch(&vdfs, "alpha/a.txt", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert_eq!(
         c.text.as_deref(),
         Some("leaf:a.txt"),
@@ -630,17 +674,16 @@ async fn delegates_relative_path_and_leaves_address_to_the_host() {
 async fn empty_container_is_an_empty_vfs() {
     let vdfs = container(Vec::new());
     let items = items_of(
-        dispatch(&vdfs, "", &ctx_with(vdfs_list::Request::default()))
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::Request::children_only()))
             .await
             .unwrap(),
     );
     assert!(items.is_empty());
-    let n = payload_as::<VdfsNode>(
-        dispatch(&vdfs, "", &ctx_with(vdfs_stat::ACTION_KEY))
+    let n = node_of(
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     assert!(n.name.is_empty(), "容器不知道自己的挂载名");
 }
 
@@ -662,15 +705,16 @@ async fn guards_self_and_child_dir_roots() {
         hidden: false,
     }]);
 
-    assert!(matches!(
-        plugin_error_as_vdfs(
-            dispatch(&vdfs, "alpha", &ctx_with(vdfs_read::ACTION_KEY))
-                .await
-                .map(|_| ())
-                .unwrap_err()
-        ),
-        VdfsError::Forbidden(_)
-    ));
+    // 「目录自身不可读」在合读后**不再是报错**：读一次照样给自述与子项，只是没有
+    // 正文面——目录没有可读的字节，这一面就是不给（`parts` 只能收窄，不发明）。
+    let dir_root = payload_as::<vdfs_read::Response>(
+        dispatch(&vdfs, "alpha", &ctx_with(vdfs_read::ACTION_KEY))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(dir_root.body.is_none(), "目录根没有正文面");
+    assert!(dir_root.node.is_dir());
     assert!(
         plugin_error_as_vdfs(
             dispatch(
@@ -702,16 +746,16 @@ async fn guards_self_and_child_dir_roots() {
         ),
         VdfsError::Invalid(_)
     ));
-    // 自身目录也不可操作
-    assert!(matches!(
-        plugin_error_as_vdfs(
-            dispatch(&vdfs, "", &ctx_with(vdfs_read::ACTION_KEY))
-                .await
-                .map(|_| ())
-                .unwrap_err()
-        ),
-        VdfsError::Forbidden(_)
-    ));
+    // 自身目录：读一次给自述与子项（左栏就靠它），但没有正文面——容器根是目录。
+    let own = payload_as::<vdfs_read::Response>(
+        dispatch(&vdfs, "", &ctx_with(vdfs_read::ACTION_KEY))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(own.node.is_dir(), "容器根是目录");
+    assert!(own.children.is_some(), "自身目录可列");
+    assert!(own.body.is_none(), "容器根没有正文面");
 }
 
 // ==================== 子目录根的删除 = 卸载 ====================
@@ -934,7 +978,7 @@ async fn dir_root_write_is_forwarded_verbatim() {
                         created: true,
                     })
                 }
-                Some(vdfs_stat::ACTION_KEY) => {
+                Some(vdfs_read::ACTION_KEY) => {
                     respond(&VdfsNode::dir("rw", "rw", VdfsAccess::LIST_TRAVERSE))
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
@@ -984,9 +1028,15 @@ async fn read_content_carries_no_address() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(vdfs_read::ACTION_KEY) => respond(&VdfsContent::text("{}")),
-                Some(vdfs_stat::ACTION_KEY) => {
-                    respond(&VdfsNode::dir("echo", "echo", VdfsAccess::LIST_TRAVERSE))
+                Some(vdfs_read::ACTION_KEY) => {
+                    let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                    let node = VdfsNode::file("item.json", "item.json", VdfsAccess::READ);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(String::new(), node);
+                    if req.wants(vdfs_read::Face::Body, caps) {
+                        out.body = Some(vdfs_read::Body::of(VdfsContent::text("{}")));
+                    }
+                    respond(&out)
                 }
                 _ => Err(VdfsError::NotImplemented.into()),
             }
@@ -994,7 +1044,7 @@ async fn read_content_carries_no_address() {
     }
 
     let vdfs = container_of("echo", Arc::new(EchoContentPlugin));
-    let c = payload_as::<VdfsContent>(
+    let c = symbio_plugin_api::vdfs_body_of(
         dispatch(&vdfs, "echo/item.json", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
@@ -1022,10 +1072,14 @@ async fn rejects_unknown_dir() {
     ]);
 
     let err = plugin_error_as_vdfs(
-        dispatch(&vdfs, "nope", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .map(|_| ())
-            .unwrap_err(),
+        dispatch(
+            &vdfs,
+            "nope",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .map(|_| ())
+        .unwrap_err(),
     );
     assert!(matches!(err, VdfsError::NotFound(_)));
     // 旧实现会在这里顺带列出已有目录；现在的 `forward` 只点名未知的那一个。
@@ -1082,14 +1136,18 @@ impl Plugin for EchoPlugin {
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
             Some(vdfs_read::ACTION_KEY) => {
-                let parent = ctx.get(VDFS_PARENT_ADDR).unwrap_or_default();
-                respond(&VdfsContent::text(format!(
-                    "{}:{parent}/{path}",
-                    self.label
-                )))
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("echo", "echo", VdfsAccess::LIST_TRAVERSE))
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = VdfsNode::file("echo", "echo", VdfsAccess::READ);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let parent = ctx.get(VDFS_PARENT_ADDR).unwrap_or_default();
+                    out.body = Some(vdfs_read::Body::of(VdfsContent::text(format!(
+                        "{}:{parent}/{path}",
+                        self.label
+                    ))));
+                }
+                respond(&out)
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -1118,12 +1176,11 @@ async fn sub_provider_served_via_route() {
     assert_eq!(dirs[0].1.meta().name, "agent");
 
     // 经组合视图读子插件：父地址续接、相对路径透传
-    let c = payload_as::<VdfsContent>(
+    let c = body_of(
         dispatch(&vdfs, "agent/x/f.md", &ctx_with(vdfs_read::ACTION_KEY))
             .await
             .unwrap(),
-    )
-    .unwrap();
+    );
     let text = c.text.as_deref().unwrap();
     assert!(text.starts_with("outer:"), "挂载名命中: {text}");
     assert!(
@@ -1156,14 +1213,18 @@ impl Plugin for ExplicitPather {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
-                "inner",
-                "内层",
-                VdfsAccess::LIST,
-            ))
-            .with_path("elsewhere/inner")]),
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE))
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::dir("inner", "内层", VdfsAccess::LIST),
+                    )
+                    .with_path("elsewhere/inner")]));
+                }
+                respond(&out)
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -1185,13 +1246,17 @@ impl Plugin for BlankPather {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&vec![VdfsItem::new(VdfsNode::dir(
-                "inner",
-                "内层",
-                VdfsAccess::LIST,
-            ))]),
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE))
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = VdfsNode::dir("outer", "outer", VdfsAccess::LIST_TRAVERSE);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::dir("inner", "内层", VdfsAccess::LIST),
+                    )]));
+                }
+                respond(&out)
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -1203,9 +1268,13 @@ async fn container_fills_item_addresses_from_provider_or_request() {
     // ① 未填 → 容器按请求地址回填（`<请求地址>/<name>`）
     let vdfs = container_of("outer", Arc::new(BlankPather));
     let items = items_of(
-        dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+        dispatch(
+            &vdfs,
+            "outer",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     );
     assert!(
         items.iter().all(|it| !it.path.is_empty()),
@@ -1215,9 +1284,13 @@ async fn container_fills_item_addresses_from_provider_or_request() {
     // ② 自己填过 → 原样透出（「地址推不出来」的条目，只有拥有者知道）
     let vdfs = container_of("outer", Arc::new(ExplicitPather));
     let items = items_of(
-        dispatch(&vdfs, "outer", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+        dispatch(
+            &vdfs,
+            "outer",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     );
     assert_eq!(
         items.iter().map(|it| it.path.as_str()).collect::<Vec<_>>(),
@@ -1226,7 +1299,7 @@ async fn container_fills_item_addresses_from_provider_or_request() {
     );
 }
 
-/// 子插件回答**入口信封**（`vdfs_list::Response`）时，容器原样透传。
+/// 子插件回答**入口信封**（`vdfs_read::Response`）时，容器原样透传。
 ///
 /// 回归 `vdfs.rs::forward` 的形状分流：信封是对象（`path` + `node` + `items`），
 /// 隐藏过滤由入口插件自己完成；容器若把信封当裸清单解析，就成了「map 当
@@ -1247,33 +1320,42 @@ async fn child_list_envelope_is_forwarded_verbatim() {
             ctx: Arc<dyn PluginInvokeRequest>,
         ) -> PluginInvokeResponse {
             match ctx.payload_key().as_deref() {
-                Some(vdfs_list::Request::ACTION_KEY) => respond(&vdfs_list::Response {
+                Some(vdfs_read::ACTION_KEY) => respond(&vdfs_read::Response {
                     path: "env/sub".to_string(),
                     node: VdfsNode::dir("sub", "子目录", VdfsAccess::LIST),
-                    items: vec![VdfsItem::new(VdfsNode::file("b.md", "B", VdfsAccess::READ))
-                        .with_path("env/sub/b.md")],
+                    children: Some(vdfs_read::Children::of(vec![VdfsItem::new(
+                        VdfsNode::file("b.md", "B", VdfsAccess::READ),
+                    )
+                    .with_path("env/sub/b.md")])),
+                    body: None,
                 }),
-                Some(vdfs_stat::ACTION_KEY) => {
-                    respond(&VdfsNode::dir("env", "env", VdfsAccess::LIST_TRAVERSE))
-                }
                 _ => Err(VdfsError::NotImplemented.into()),
             }
         }
     }
 
     let vdfs = container_of("env", Arc::new(EnvelopePlugin));
-    let data = payload_as::<vdfs_list::Response>(
-        dispatch(&vdfs, "env/sub", &ctx_with(vdfs_list::Request::default()))
-            .await
-            .unwrap(),
+    let data = payload_as::<vdfs_read::Response>(
+        dispatch(
+            &vdfs,
+            "env/sub",
+            &ctx_with(vdfs_read::Request::children_only()),
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
-    assert_eq!(data.path, "env/sub", "入口地址原样透传");
-    assert_eq!(data.node.name, "sub");
-    assert_eq!(data.items.len(), 1);
-    assert_eq!(data.items[0].node.name, "b.md");
     assert_eq!(
-        data.items[0].path, "env/sub/b.md",
+        data.path,
+        display("env/sub"),
+        "入口地址按请求地址回填：子插件不知道自己被挂在哪"
+    );
+    assert_eq!(data.node.name, "sub");
+    let items = data.children.expect("要了 children 面").items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].node.name, "b.md");
+    assert_eq!(
+        items[0].path, "env/sub/b.md",
         "已有地址原样保留，容器不重写"
     );
 }
@@ -1295,10 +1377,16 @@ impl Plugin for ProbeChild {
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_stat::ACTION_KEY) => {
-                respond(&VdfsNode::dir("probe", "探针", VdfsAccess::LIST_TRAVERSE))
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = VdfsNode::dir("probe", "探针", VdfsAccess::LIST_TRAVERSE);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(Vec::new()));
+                }
+                respond(&out)
             }
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&Vec::<VdfsItem>::new()),
             _ => Err(VdfsError::NotImplemented.into()),
         }
     }
@@ -1333,7 +1421,7 @@ async fn config_broadcast_carries_no_capability_visitor() {
 
     // 配置广播发生在 `children_of`（根 list 才会走到它）；能力收集器挂在
     // 宿主请求上，容器必须用干净子上下文发广播。
-    let ctx = ctx_with(vdfs_list::Request::default());
+    let ctx = ctx_with(vdfs_read::Request::children_only());
     let capabilities: Arc<dyn Registry> = Arc::new(DefaultToolVisitor::new());
     ctx.set(CAPABILITY_VISITOR, capabilities);
 

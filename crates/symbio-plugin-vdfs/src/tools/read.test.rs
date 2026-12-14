@@ -135,38 +135,42 @@ async fn parts_narrow_the_answer_to_the_named_faces() {
     assert!(data.get("message").is_none(), "没收窄之外的面就不该有回执");
 }
 
-/// 显式要一个给不出的面：**报错并给下一步**，不能静默返回空数组。
+/// 点一个节点给不出的面：**不报错**，那一面就是不给。
+///
+/// 这是 `parts` 的核心语义——**只能收窄，不能发明**。报错会把 `node` 一起收走，
+/// 等于罚调用方再问一次；不报错时它仍拿到自述与访问位，一次往返就答完「这地址
+/// 是什么形状」。
 #[tokio::test]
-async fn asking_a_directory_for_its_body_names_the_next_step() {
+async fn asking_a_directory_for_its_body_just_omits_the_face() {
     let dir = fixture();
-    let err = read(
-        json!({ "path": "sub", "parts": ["body"] }),
+    let data = read(
+        json!({ "path": "sub", "parts": ["node", "body"] }),
         &dir.path().to_string_lossy(),
     )
     .await
-    .expect_err("目录没有正文");
-    let text = err.to_string();
-    assert!(text.contains("'sub'"), "要点名调用方交来的地址：{text}");
-    assert!(
-        text.contains("去掉 parts"),
-        "要给出可执行的下一步，而不是一个形状像地址的诊断串：{text}"
+    .expect("读目录不是错误");
+    assert!(data.get("body").is_none(), "目录没有正文面");
+    assert_eq!(
+        data["node"]["name"],
+        json!("sub"),
+        "自述照给：一次往返就能判断这地址是什么形状"
     );
-    assert!(text.contains("children"), "要指向真正能用的那一面：{text}");
+    assert!(data.get("children").is_none(), "没点 children 就不给");
 }
 
-/// 反过来：文件没有 `children` 面。
+/// 反过来：文件没有 `children` 面，同样不报错。
 #[tokio::test]
-async fn asking_a_file_for_children_names_the_next_step() {
+async fn asking_a_file_for_children_just_omits_the_face() {
     let dir = fixture();
-    let err = read(
-        json!({ "path": "note.txt", "parts": ["children"] }),
+    let data = read(
+        json!({ "path": "note.txt", "parts": ["node", "children"] }),
         &dir.path().to_string_lossy(),
     )
     .await
-    .expect_err("文件没有子项");
-    let text = err.to_string();
-    assert!(text.contains("'note.txt'"), "{text}");
-    assert!(text.contains("body"), "要指向真正能用的那一面：{text}");
+    .expect("读文件不是错误");
+    assert!(data.get("children").is_none(), "文件没有子项面");
+    assert_eq!(data["node"]["name"], json!("note.txt"));
+    assert!(data.get("body").is_none(), "没点 body 就不给");
 }
 
 /// 未知面名 / 空数组 / 非字符串：全部报错（静默忽略会让模型再试一次）。

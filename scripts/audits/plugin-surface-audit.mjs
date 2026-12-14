@@ -264,7 +264,13 @@ export const WHITELIST_BASELINE = 0
 // 109 → 108：节点契约落进 `kernel::vdfs`（`ContractFace` / `NodeContract` 转出到
 // 门面给插件用），同批把只经 `ContractFace::reference` 内部构造的 `SchemaRef`
 // 从门面撤回——它是实现细节，不该有第二个名字。账本只许降，基线随实测收平。
-export const SDK_BASELINE = 108
+// 108 → 110（vdfs-read 合读）：`vdfs_node_of` / `vdfs_body_of` 是**读回包的取面
+// 助手**——同一个读动作在「按地址过容器」与「按子树相对路径直接问 provider」两个
+// 坐标系里被调用，回包有两种合法形状（读回包 / 裸单面），消费方要的只是「自述」或
+// 「正文」。让每个插件各写一份形状判别，就是让 14 家 provider 各自解释同一个信封。
+// 准入：不提能力名（纯形状解析）∧ 消费方 ≥2 条能力（chat / memory / agent /
+// heartbeat / local / tool / plugin_manager）。转的是**解析口径**，不是新增可写路径。
+export const SDK_BASELINE = 110
 
 /**
  * 契约层基线：**只许降**（``）。`symbio-contract` 是插件 ABI 的纯形状层，

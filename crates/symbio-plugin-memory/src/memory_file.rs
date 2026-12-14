@@ -90,12 +90,13 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use symbio_plugin_api::vdfs_body_of;
+use symbio_plugin_api::vdfs_node_of;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    action_call, payload_as, text_floor_char_boundary, Plugin, PluginError, PluginInvokeRequest,
-    VdfsAccess, VdfsContent, VdfsNode,
+    action_call, text_floor_char_boundary, Plugin, PluginError, PluginInvokeRequest, VdfsAccess,
+    VdfsContent, VdfsNode,
 };
 
 /// 注入用正文的产物 —— 「按预算截断」这一步的全部信息。
@@ -264,8 +265,8 @@ impl MemoryFile {
         let Some(MemoryBackend { plugin, ctx, rel }) = self.backend.as_ref() else {
             return Err("当前作用域没有记忆文件".to_string());
         };
-        match action_call(plugin, rel, vdfs_read::ACTION_KEY, ctx).await {
-            Ok(resp) => match payload_as::<VdfsContent>(resp) {
+        match action_call(plugin, rel, vdfs_read::Request::body_only(), ctx).await {
+            Ok(resp) => match vdfs_body_of(resp) {
                 Ok(content) => Ok(content.text.unwrap_or_default()),
                 Err(e) => Err(format!("读取记忆失败：{e}")),
             },
@@ -358,10 +359,10 @@ async fn stat_vdfs(
     ctx: &Arc<dyn PluginInvokeRequest>,
     rel: &str,
 ) -> Result<VdfsNode, String> {
-    let resp = action_call(plugin, rel, vdfs_stat::ACTION_KEY, ctx)
+    let resp = action_call(plugin, rel, vdfs_read::Request::node_only(), ctx)
         .await
         .map_err(|e| format!("读取记忆元数据失败：{e}"))?;
-    payload_as::<VdfsNode>(resp).map_err(|e| format!("读取记忆元数据失败：{e}"))
+    vdfs_node_of(resp).map_err(|e| format!("读取记忆元数据失败：{e}"))
 }
 
 /// 渲染「一行头信息 + 正文」的记忆片段。

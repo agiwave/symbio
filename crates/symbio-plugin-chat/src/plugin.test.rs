@@ -92,6 +92,20 @@ async fn vdfs(
     action_call(&plugin, path, payload, ctx).await
 }
 
+/// 读回包的三个取面助手：读只有一个动作，回包是一个信封（`node` + 可选
+/// `children` / `body`）。测试关心的是「哪一面」，不是信封形状，故在本地收口。
+fn items_of(payload: PluginPayload) -> VdfsResult<Vec<VdfsItem>> {
+    symbio_plugin_api::vdfs_list_items(payload)
+}
+
+fn node_of(payload: PluginPayload) -> VdfsResult<VdfsNode> {
+    symbio_plugin_api::vdfs_node_of(payload)
+}
+
+fn body_of(payload: PluginPayload) -> VdfsResult<VdfsContent> {
+    symbio_plugin_api::vdfs_body_of(payload)
+}
+
 async fn action(plugin: &Arc<ChatPlugin>, path: &str, action: &str, payload: Value) -> Value {
     let result = match action {
         "create" | "update" => vdfs(
@@ -166,8 +180,8 @@ impl Plugin for FakeRouter {
         path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
-        // 容器根的 vdfs.list（`source_names` 经 `action_call` 发起）：回答资源清单
-        if ctx.payload_key().as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
+        // 容器根的读（`source_names` 经 `action_call` 发起）：回答资源清单
+        if ctx.payload_key().as_deref() == Some(vdfs_read::ACTION_KEY) {
             return respond(&vec![
                 VdfsItem::new(VdfsNode::dir(
                     "broken",
@@ -306,7 +320,7 @@ async fn extension_write_reports_creation_and_overwrite() {
         )
         .unwrap();
         assert_eq!(response.created, created);
-        let stored = payload_as::<VdfsContent>(
+        let stored = body_of(
             vdfs(&plugin, &vctx(), &path, vdfs_read::ACTION_KEY)
                 .await
                 .unwrap(),
@@ -720,7 +734,7 @@ async fn members_are_resources_added_by_collection_write_and_removed_by_address(
     assert!(member_adr.ends_with(&format!("/members/{key}")));
 
     // 成员是资源：按地址读到的就是成员本身。
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(
             &plugin,
             &vctx(),
@@ -819,7 +833,7 @@ async fn state_resource_is_readable_writable_and_only_moves_forward() {
     )
     .await
     .unwrap();
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(&plugin, &vctx(), &state_path, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -912,8 +926,8 @@ async fn create_room_selects_auto_join_and_requested_members() {
     assert!(file.members[0].required && !file.members[0].removable);
     assert!(!file.members[1].required && file.members[1].removable);
 
-    let listed = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
+    let listed = items_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
@@ -1104,8 +1118,8 @@ async fn delete_room_removes_messages_and_listing() {
         .await
         .unwrap();
     assert!(!plugin.store.root().join("room").exists());
-    assert!(payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
+    assert!(items_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap()
     )
@@ -1209,7 +1223,7 @@ async fn unsafe_paths_are_rejected_without_escaping_the_plugin_root() {
         );
     }
     for path in ["room/participant_data/../outside.txt"] {
-        let error = vdfs(&plugin, &vctx(), path, vdfs_stat::ACTION_KEY)
+        let error = vdfs(&plugin, &vctx(), path, vdfs_read::ACTION_KEY)
             .await
             .unwrap_err();
         assert!(
@@ -1320,9 +1334,18 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
     assert_eq!(items[0].attributes["tool_call_id"], "call-1");
     let stream = stat_file(&root, &["work.stream"]).await.unwrap();
     assert_eq!(stream.ext.as_deref(), Some("stream"));
+    assert_eq!(
+        stream.kind, "file",
+        "工作流必须以文件形态进入右栏（`ext` 分派）"
+    );
     assert!(
-        !stream.access.list,
-        "工作流必须以文件形态进入右栏，而不是被当作目录钻入"
+        stream.access.list,
+        "工作流的条目要能被列出：`AdrStreamDetail` 拿这条地址走 `list`，\
+         访问位不声明就等于把子项面收走，右栏永远空着"
+    );
+    assert!(
+        !stream.access.read,
+        "工作流自身没有正文（盘上是一个目录），声明 `r` 会让不带 `parts` 的读去取正文并失败"
     );
     let parent = list_files(&root, &[]).await.unwrap();
     assert_eq!(
@@ -1330,7 +1353,7 @@ async fn extension_streams_and_messages_use_generic_vdfs_projection() {
             .iter()
             .find(|node| node.name == "work.stream")
             .map(|node| (node.kind.as_str(), node.access.list)),
-        Some(("file", false))
+        Some(("file", true))
     );
     let content = read_file(&root, &["work.stream", "00000001.message"])
         .await
@@ -1355,12 +1378,12 @@ async fn listed_message_nodes_are_readable_and_carry_renderer_wire() {
     .await;
     action(&plugin, "room", "send", json!({ "text": "第一条" })).await;
 
-    let listed = payload_as::<Vec<VdfsItem>>(
+    let listed = items_of(
         vdfs(
             &plugin,
             &vctx(),
             "room/messages",
-            vdfs_list::Request::default(),
+            vdfs_read::Request::children_only(),
         )
         .await
         .unwrap(),
@@ -1373,7 +1396,7 @@ async fn listed_message_nodes_are_readable_and_carry_renderer_wire() {
     assert_eq!(node.attributes["principal"]["kind"], "person");
     assert_eq!(node.attributes["seq"], 1);
 
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(
             &plugin,
             &vctx(),
@@ -1407,8 +1430,8 @@ async fn root_stat_never_discovers_participants() {
     // `Err(内部错误)`，而不是悄悄把合成路径拖进递归。
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
-    let node = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "", vdfs_stat::ACTION_KEY)
+    let node = node_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -1441,8 +1464,8 @@ async fn creating_without_a_title_generates_one_and_new_rooms_are_plain_resource
 
     action(&plugin, "", "create", json!({ "title": "" })).await;
 
-    let rooms = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
+    let rooms = items_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
@@ -1466,8 +1489,8 @@ async fn the_room_is_a_workspace_resource_without_a_save_action() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
 
-    let root = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "", vdfs_stat::ACTION_KEY)
+    let root = node_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -1488,8 +1511,8 @@ async fn the_room_is_a_workspace_resource_without_a_save_action() {
         vec![Member::from(participant(PERSON_LOCAL, true, true))],
     )
     .await;
-    let node = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "room", vdfs_stat::ACTION_KEY)
+    let node = node_of(
+        vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -1551,7 +1574,7 @@ async fn room_read_returns_the_whole_workspace_in_one_round_trip() {
     )
     .await;
 
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -1590,7 +1613,7 @@ async fn room_read_survives_a_broken_participant_source() {
         Some(Arc::downgrade(&router) as Weak<dyn Plugin>),
     ));
     seed_room(&plugin, "room", Vec::new()).await;
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -1615,7 +1638,7 @@ async fn discovery_skips_sources_that_dont_implement_the_action() {
     ));
     seed_room(&plugin, "room", Vec::new()).await;
 
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -1763,7 +1786,7 @@ async fn room_address_write_updates_title_and_members() {
 const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 async fn read_workspace(plugin: &Arc<ChatPlugin>, room: &str) -> Value {
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(plugin, &vctx(), room, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -1807,7 +1830,7 @@ async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_re
     assert!(image["size"].as_u64().unwrap() > 0);
 
     // 按引用读回来的是同一份字节：二进制通道原样交回，不猜类型
-    let content = payload_as::<VdfsContent>(
+    let content = body_of(
         vdfs(
             &plugin,
             &vctx(),
@@ -1822,12 +1845,12 @@ async fn sending_images_stores_bytes_as_room_files_and_the_message_keeps_only_re
     assert_eq!(content.b64.as_deref(), Some(PNG_B64));
 
     // 图片目录列得出来（房间是目录，藏在里面的文件不该是黑洞），但不可写
-    let listed = payload_as::<Vec<VdfsItem>>(
+    let listed = items_of(
         vdfs(
             &plugin,
             &vctx(),
             &format!("room/{}", crate::store::ATTACHMENTS_DIR),
-            vdfs_list::Request::default(),
+            vdfs_read::Request::children_only(),
         )
         .await
         .unwrap(),
@@ -1947,8 +1970,8 @@ fn required_members_are_never_reported_as_removable() {
 async fn the_room_list_is_a_flat_list_not_a_tree() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
-    let node = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "", vdfs_stat::ACTION_KEY)
+    let node = node_of(
+        vdfs(&plugin, &vctx(), "", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -1978,8 +2001,8 @@ async fn room_cards_carry_member_count_last_activity_and_the_viewers_identity() 
 
     action(&plugin, "room", "send", json!({ "text": "开会了" })).await;
 
-    let node = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "room", vdfs_stat::ACTION_KEY)
+    let node = node_of(
+        vdfs(&plugin, &vctx(), "room", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )

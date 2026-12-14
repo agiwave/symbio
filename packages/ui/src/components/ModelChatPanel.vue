@@ -446,7 +446,7 @@ provide(ALLOW_FOREVER_KEY, async (sandboxAdr: string, tool: string, risk: AgentR
 //
 // 本面板与智能体树**解耦**（只有 `agentAdr`），拿不到智能体节点；而选项的**定义**
 // 随节点下发（`node.schema`）。两端在 store 的智能体清单里相遇：清单来自
-// `<根>/agent` 的 `vdfs.list`，每项都带着自己的 `schema` 与 `metadata`
+// `<根>/agent` 的 `vdfs.read`，每项都带着自己的 `schema` 与 `metadata`
 // （见 `services/agent.listAgents`）。于是这里零额外请求就能拿全三样东西
 // —— 上下文水位同理（`context_watermark` 也是那一项的节点属性），共用 `optionItem`。
 const optionItem = computed(() => agentsStore.list.find((s) => s.agent_adr === props.agentAdr) ?? null)

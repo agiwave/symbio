@@ -50,7 +50,7 @@
  * 也没有「待发送」标记）。它不影响任何正确性——出队时照样收到 bare 变更、
  * 照样 `NotFound` 空操作移除；只是那一小段没有可视化。调用方（`ChatMainPanel`
  * 打开会话时）补一次 `refreshInbox` 即闭合，代价是每次打开会话多一次
- * `vdfs.list`。
+ * `vdfs.read`。
  */
 
 import { subscribeAdrChanged } from '@/services/eventBus'

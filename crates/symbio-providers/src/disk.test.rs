@@ -18,16 +18,6 @@ fn ctx_in(dir: &Path) -> Ctx {
     ctx
 }
 
-/// key-only 动作（read / stat / mkdir）：动作标识写标记桶
-async fn call_key<T>(fs: &PhysicalFs, ctx: &Ctx, addr: &str, action: &'static str) -> VdfsResult<T>
-where
-    T: serde::de::DeserializeOwned + serde::Serialize + Clone + Send + Sync + 'static,
-{
-    ctx.set_payload(action).unwrap();
-    let resp = fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
-    payload_as(resp)
-}
-
 /// 带负载动作（write / delete / list）：动作标识 + 载荷一次写入
 async fn call_req<T, P>(fs: &PhysicalFs, ctx: &Ctx, addr: &str, payload: P) -> VdfsResult<T>
 where
@@ -37,6 +27,39 @@ where
     ctx.set_payload(payload).unwrap();
     let resp = fs.call(addr, ctx).await.map_err(plugin_error_as_vdfs)?;
     payload_as(resp)
+}
+
+/// 只要子项面（`parts` 收窄成 children）
+async fn children_of(fs: &PhysicalFs, ctx: &Ctx, addr: &str) -> VdfsResult<Vec<VdfsItem>> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Children]),
+        ..Default::default()
+    };
+    let out = call_req::<vdfs_read::Response, _>(fs, ctx, addr, req).await?;
+    Ok(out.children.map(|c| c.items).unwrap_or_default())
+}
+
+/// 只要自述面（`parts` 收窄成 node）
+async fn node_of(fs: &PhysicalFs, ctx: &Ctx, addr: &str) -> VdfsResult<VdfsNode> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Node]),
+        ..Default::default()
+    };
+    Ok(call_req::<vdfs_read::Response, _>(fs, ctx, addr, req)
+        .await?
+        .node)
+}
+
+/// 只要正文面（`parts` 收窄成 body）
+async fn body_of(fs: &PhysicalFs, ctx: &Ctx, addr: &str) -> VdfsResult<VdfsContent> {
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call_req::<vdfs_read::Response, _>(fs, ctx, addr, req).await?;
+    out.body
+        .map(|b| b.content)
+        .ok_or_else(|| VdfsError::internal("回包里没有 body 面"))
 }
 
 /// 带负载动作的空回包形态（delete 的成功路径）
@@ -120,18 +143,10 @@ async fn writes_then_reads_back_relative_address() {
     )
     .await
     .unwrap();
-    let c = call_key::<VdfsContent>(&fs, &ctx, "a.txt", vdfs_read::ACTION_KEY)
-        .await
-        .unwrap();
+    let c = body_of(&fs, &ctx, "a.txt").await.unwrap();
     assert_eq!(c.text.as_deref(), Some("hello"));
     // `docs` 与 `/docs` 是两个位置：首部 `/` 是绝对锚点，落点不在工作目录里
-    let anchored = call_key::<VdfsContent>(
-        &fs,
-        &ctx,
-        "/symbio-anchor-probe-a7c1.txt",
-        vdfs_read::ACTION_KEY,
-    )
-    .await;
+    let anchored = body_of(&fs, &ctx, "/symbio-anchor-probe-a7c1.txt").await;
     assert!(
         matches!(anchored, Err(VdfsError::Forbidden(_))),
         "默认工作区策略应拒绝锚点地址，而不是命中工作区里的 a.txt：{anchored:?}"
@@ -314,7 +329,7 @@ async fn windows_ads_aliases_are_rejected_before_canonicalization() {
     let ctx = ctx_in(&base);
     for addr in ["PLUGIN.yml:secret", "PLUGIN.yml::$DATA"] {
         assert!(matches!(
-            call_key::<VdfsContent>(&fs, &ctx, addr, vdfs_read::ACTION_KEY).await,
+            body_of(&fs, &ctx, addr).await,
             Err(VdfsError::Forbidden(_))
         ));
     }
@@ -335,30 +350,15 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
     let ctx = ctx_in(&base);
 
     let results: Vec<VdfsResult<()>> = vec![
-        call_key::<VdfsContent>(
-            &fs,
-            &ctx,
-            "plugins/model/p1/provider.json",
-            vdfs_read::ACTION_KEY,
-        )
-        .await
-        .map(|_: VdfsContent| ()),
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
-            &fs,
-            &ctx,
-            "plugins/model/p1/provider.json",
-            vdfs_list::Request::default(),
-        )
-        .await
-        .map(|_| ()),
-        call_key::<VdfsNode>(
-            &fs,
-            &ctx,
-            "plugins/model/p1/provider.json",
-            vdfs_stat::ACTION_KEY,
-        )
-        .await
-        .map(|_: VdfsNode| ()),
+        body_of(&fs, &ctx, "plugins/model/p1/provider.json")
+            .await
+            .map(|_: VdfsContent| ()),
+        children_of(&fs, &ctx, "plugins/model/p1/provider.json")
+            .await
+            .map(|_| ()),
+        node_of(&fs, &ctx, "plugins/model/p1/provider.json")
+            .await
+            .map(|_: VdfsNode| ()),
         call_req::<vdfs_write::Response, vdfs_write::Request>(
             &fs,
             &ctx,
@@ -385,23 +385,16 @@ async fn protected_plugin_storage_rejects_direct_physical_access() {
         );
     }
     assert!(matches!(
-        call_key::<VdfsContent>(
-            &fs,
-            &ctx,
-            "plugins/model/p1/new.json",
-            vdfs_read::ACTION_KEY
-        )
-        .await,
+        body_of(&fs, &ctx, "plugins/model/p1/new.json").await,
         Err(VdfsError::Forbidden(_))
     ));
     assert_eq!(
         std::fs::read_to_string(&manifest).unwrap(),
         r#"{"api_key":"secret"}"#
     );
-    let content =
-        call_key::<VdfsContent>(&fs, &ctx, "plugins-other/readme.txt", vdfs_read::ACTION_KEY)
-            .await
-            .unwrap();
+    let content = body_of(&fs, &ctx, "plugins-other/readme.txt")
+        .await
+        .unwrap();
     assert_eq!(content.text.as_deref(), Some("keep"));
 }
 
@@ -506,12 +499,11 @@ async fn linked_base_or_base_ancestor_is_rejected_before_every_operation() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_key::<VdfsContent>(&fs, &ctx, "keep.txt", vdfs_read::ACTION_KEY).await,
+        body_of(&fs, &ctx, "keep.txt").await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
-            .await,
+        children_of(&fs, &ctx, "").await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
@@ -562,17 +554,11 @@ async fn reads_reject_links_even_when_the_target_is_inside_the_workspace() {
     let ctx = ctx_in(&base);
 
     assert!(matches!(
-        call_key::<VdfsContent>(&fs, &ctx, "link/secret.txt", vdfs_read::ACTION_KEY).await,
+        body_of(&fs, &ctx, "link/secret.txt").await,
         Err(VdfsError::Forbidden(_))
     ));
     assert!(matches!(
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
-            &fs,
-            &ctx,
-            "link",
-            vdfs_list::Request::default()
-        )
-        .await,
+        children_of(&fs, &ctx, "link").await,
         Err(VdfsError::Forbidden(_))
     ));
 }
@@ -752,10 +738,7 @@ async fn concurrent_reads_and_writes_never_observe_partial_content() {
         let expected = payloads.clone();
         tasks.push(tokio::spawn(async move {
             for _ in 0..32 {
-                let content =
-                    call_key::<VdfsContent>(&fs, &ctx, "shared.txt", vdfs_read::ACTION_KEY)
-                        .await
-                        .unwrap();
+                let content = body_of(&fs, &ctx, "shared.txt").await.unwrap();
                 assert!(expected.contains(&content.text.unwrap()));
             }
         }));
@@ -836,10 +819,7 @@ async fn list_puts_dirs_first_then_sorts_by_name() {
     std::fs::write(base.join("beta.txt"), "b").unwrap();
     std::fs::write(base.join("alpha.txt"), "a").unwrap();
 
-    let items =
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
-            .await
-            .unwrap();
+    let items = children_of(&fs, &ctx, "").await.unwrap();
     let names: Vec<&str> = items.iter().map(|it| it.node.name.as_str()).collect();
     assert_eq!(names, vec!["zeta", "alpha.txt", "beta.txt"]);
     assert!(items[0].node.is_dir());
@@ -848,16 +828,23 @@ async fn list_puts_dirs_first_then_sorts_by_name() {
 }
 
 #[tokio::test]
-async fn directory_is_not_readable_as_content() {
+async fn directory_has_no_body_face() {
     let base = temp("dirread");
     let fs = PhysicalFs::new();
     let ctx = ctx_in(&base);
     std::fs::create_dir_all(base.join("sub")).unwrap();
 
-    let err = call_key::<VdfsContent>(&fs, &ctx, "sub", vdfs_read::ACTION_KEY)
+    // 目录的访问位里没有 `r`，所以合读**不给** `body` 面——这不是报错，是如实回答
+    // 「这里没有正文」。`parts` 点名 `body` 也只能收窄，不能凭空造出这一面。
+    let req = vdfs_read::Request {
+        parts: Some(vec![vdfs_read::Face::Body]),
+        ..Default::default()
+    };
+    let out = call_req::<vdfs_read::Response, _>(&fs, &ctx, "sub", req)
         .await
-        .unwrap_err();
-    assert!(matches!(err, VdfsError::Forbidden(_)));
+        .unwrap();
+    assert!(out.body.is_none(), "目录不该有正文面");
+    assert!(out.node.is_dir());
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -889,10 +876,7 @@ async fn delete_dir_requires_recursive() {
 async fn missing_workdir_param_is_internal_error() {
     let fs = PhysicalFs::new();
     let ctx: Ctx = Arc::new(PluginSimpleRequest::new(None, None));
-    let err =
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(&fs, &ctx, "", vdfs_list::Request::default())
-            .await
-            .unwrap_err();
+    let err = children_of(&fs, &ctx, "").await.unwrap_err();
     assert!(
         matches!(err, VdfsError::Internal(_)),
         "接线错误不是用户错误"
@@ -946,18 +930,11 @@ async fn default_fs_rejects_outside_reads_and_mutations() {
     let outside_addr = outside.to_string_lossy().into_owned();
 
     let results: Vec<VdfsResult<()>> = vec![
-        call_key::<VdfsContent>(&fs, &ctx, &outside_addr, vdfs_read::ACTION_KEY)
+        body_of(&fs, &ctx, &outside_addr)
             .await
             .map(|_: VdfsContent| ()),
-        call_req::<Vec<VdfsItem>, vdfs_list::Request>(
-            &fs,
-            &ctx,
-            &outside_addr,
-            vdfs_list::Request::default(),
-        )
-        .await
-        .map(|_| ()),
-        call_key::<VdfsNode>(&fs, &ctx, &outside_addr, vdfs_stat::ACTION_KEY)
+        children_of(&fs, &ctx, &outside_addr).await.map(|_| ()),
+        node_of(&fs, &ctx, &outside_addr)
             .await
             .map(|_: VdfsNode| ()),
         call_req::<vdfs_write::Response, vdfs_write::Request>(

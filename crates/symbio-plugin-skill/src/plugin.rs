@@ -77,9 +77,7 @@ use symbio_plugin_api::{
 use symbio_providers::DirVdfs;
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "技能";
@@ -200,23 +198,9 @@ impl SkillPlugin {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "{LABEL}是叶子资源，没有子项：{path}"
-                    ))
-                    .into());
-                }
-                let items: Vec<VdfsItem> = self
-                    .store()
-                    .entries()
-                    .await?
-                    .iter()
-                    .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
-                    .collect();
-                respond(&items)
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
+            // 读一次给齐三面：根给「自述 + 子项」，条目给「自述 + 正文」。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -230,35 +214,46 @@ impl SkillPlugin {
                     //
                     // `ext = skill` 是**呈现扩展名**（`id_of` 按它剥地址后缀），落成后
                     // 的节点 `ext = form`——两者不同，故显式声明 `node_ext` 与详情定义。
-                    return respond(
-                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            AdrNewType::new(PLUGIN_ID_SKILL, LABEL)
-                                .with_description(format!(
-                                    "新建{LABEL}（在详情页里填好，保存时一次写入）"
-                                ))
-                                .with_node_ext(VDFS_EXT_FORM)
-                                .with_schema(detail_definition()),
-                        )),
-                    );
+                    let node = VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                        AdrNewType::new(PLUGIN_ID_SKILL, LABEL)
+                            .with_description(format!(
+                                "新建{LABEL}（在详情页里填好，保存时一次写入）"
+                            ))
+                            .with_node_ext(VDFS_EXT_FORM)
+                            .with_schema(detail_definition()),
+                    ));
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(path, node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        let items = self
+                            .store()
+                            .entries()
+                            .await?
+                            .iter()
+                            .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
+                            .collect();
+                        out.children = Some(vdfs_read::Children::of(items));
+                    }
+                    return respond(&out);
                 }
+                // 详情读的是**表单能填的形状**（config JSON），不是 Markdown 原文——
+                // 原文由 `read(<id>/SKILL.md)` 这一真实地址给出（目录型天然支持）。
                 let e = self.store().entry(&id_of(path)).await?;
-                respond(&node_of(&e.id, e.raw.as_deref()))
-            }
-            // 详情读的是**表单能填的形状**（config JSON），不是 Markdown 原文——
-            // 原文由 `read(<id>/SKILL.md)` 这一真实地址给出（目录型天然支持）。
-            Some(vdfs_read::ACTION_KEY) => {
-                if path.is_empty() {
-                    return Err(
-                        VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
-                    );
+                let node = node_of(&e.id, e.raw.as_deref());
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let text = self.store().read_text(&id_of(path)).await?;
+                    let value = super::detail::skill_md_to_config(&text).unwrap_or_else(|| {
+                        serde_json::json!({ "name": id_of(path), "description": "", "content": text })
+                    });
+                    let body = serde_json::to_string_pretty(&value)
+                        .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
+                    out.body = Some(vdfs_read::Body::of(
+                        VdfsContent::text(body).with_mime("application/json"),
+                    ));
                 }
-                let text = self.store().read_text(&id_of(path)).await?;
-                let value = super::detail::skill_md_to_config(&text).unwrap_or_else(|| {
-                    serde_json::json!({ "name": id_of(path), "description": "", "content": text })
-                });
-                let body = serde_json::to_string_pretty(&value)
-                    .map_err(|e| VdfsError::internal(format!("配置序列化失败：{e}")))?;
-                respond(&VdfsContent::text(body).with_mime("application/json"))
+                respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_manager(ctx)?;

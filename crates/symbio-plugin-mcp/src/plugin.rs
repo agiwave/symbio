@@ -188,9 +188,7 @@ use symbio_plugin_api::{
 };
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "MCP";
@@ -361,23 +359,12 @@ impl McpPlugin {
             ensure_manager(ctx)?;
         }
         match key.as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                if !path.is_empty() {
-                    return Err(VdfsError::not_found(format!(
-                        "{LABEL}是叶子资源，没有子项：{path}"
-                    ))
-                    .into());
-                }
-                let items = self
-                    .store()
-                    .entries()
-                    .await?
-                    .iter()
-                    .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
-                    .collect::<Vec<VdfsItem>>();
-                respond(&items)
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
+            // 读一次给齐三面：根给「自述 + 子项」，条目给「自述 + 正文」。
+            //
+            // 详情读的是**表单能填的形状**（server.json），条目内部文件走
+            // `read(<id>/<rel>)` 这一真实地址（目录型天然支持）。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 if path.is_empty() {
                     // 自身根：名字留空——provider 不知道自己的挂载名，由使用方回填。
                     //
@@ -391,55 +378,63 @@ impl McpPlugin {
                     //
                     // `ext = mcp` 是**呈现扩展名**（`id_of` 按它剥地址后缀），落成后的
                     // 节点 `ext = form`——两者不同，故显式声明 `node_ext` 与详情定义。
-                    return respond(
-                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            AdrNewType::new(PLUGIN_ID_MCP, LABEL)
-                                .with_description(
-                                    "新建 MCP Server（在详情页里填好，保存时一次写入）",
-                                )
-                                .with_node_ext(VDFS_EXT_FORM)
-                                .with_schema(detail_definition()),
-                        )),
-                    );
+                    let node = VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                        AdrNewType::new(PLUGIN_ID_MCP, LABEL)
+                            .with_description("新建 MCP Server（在详情页里填好，保存时一次写入）")
+                            .with_node_ext(VDFS_EXT_FORM)
+                            .with_schema(detail_definition()),
+                    ));
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(path, node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        let items = self
+                            .store()
+                            .entries()
+                            .await?
+                            .iter()
+                            .map(|e| VdfsItem::new(node_of(&e.id, e.raw.as_deref())))
+                            .collect();
+                        out.children = Some(vdfs_read::Children::of(items));
+                    }
+                    return respond(&out);
                 }
                 let e = self.store().entry(&id_of(path)).await?;
-                respond(&node_of(&e.id, e.raw.as_deref()))
-            }
-            // 详情读的是**表单能填的形状**（server.json），条目内部文件走
-            // `read(<id>/<rel>)` 这一真实地址（目录型天然支持）。
-            Some(vdfs_read::ACTION_KEY) => {
-                if path.is_empty() {
-                    return Err(
-                        VdfsError::invalid(format!("该路径是目录，不可读取内容：{path}")).into(),
-                    );
-                }
-                let id = id_of(path);
-                let text = self.store().read_text(&id).await?;
-                // 详情读的是表单形状：name 只用于生成条目目录 id、不写入 server.json，
-                // 故在读时注入 name=id，供通用渲染器 title_from=name 显示真实标题。
-                // 不注入则 title_from 取不到值 → 回退「新建 MCP Server」。
-                // 落盘形状不变：validate_manifest 用 serde 解析 McpServerConfig，多余键被忽略。
-                let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-                    VdfsError::internal(format!("MCP Server「{id}」配置不是合法 JSON: {e}"))
-                })?;
-                let obj = value.as_object_mut().ok_or_else(|| {
-                    VdfsError::internal(format!("MCP Server「{id}」配置不是 JSON 对象"))
-                })?;
-                obj.insert("name".into(), serde_json::json!(id));
-                obj.insert("env".into(), serde_json::Value::Null);
-                obj.insert("headers".into(), serde_json::Value::Null);
-                if let Some(url) = obj.get("url") {
-                    if !url.is_null() {
-                        let raw = url.as_str().ok_or_else(|| {
-                            VdfsError::internal(format!("MCP Server「{id}」URL 不是字符串"))
+                let node = node_of(&e.id, e.raw.as_deref());
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let id = id_of(path);
+                    let text = self.store().read_text(&id).await?;
+                    // 详情读的是表单形状：name 只用于生成条目目录 id、不写入 server.json，
+                    // 故在读时注入 name=id，供通用渲染器 title_from=name 显示真实标题。
+                    // 不注入则 title_from 取不到值 → 回退「新建 MCP Server」。
+                    // 落盘形状不变：validate_manifest 用 serde 解析 McpServerConfig，多余键被忽略。
+                    let mut value: serde_json::Value =
+                        serde_json::from_str(&text).map_err(|e| {
+                            VdfsError::internal(format!("MCP Server「{id}」配置不是合法 JSON: {e}"))
                         })?;
-                        let redacted = redacted_server_url(raw)?;
-                        obj.insert("url".into(), serde_json::Value::String(redacted));
+                    let obj = value.as_object_mut().ok_or_else(|| {
+                        VdfsError::internal(format!("MCP Server「{id}」配置不是 JSON 对象"))
+                    })?;
+                    obj.insert("name".into(), serde_json::json!(id));
+                    obj.insert("env".into(), serde_json::Value::Null);
+                    obj.insert("headers".into(), serde_json::Value::Null);
+                    if let Some(url) = obj.get("url") {
+                        if !url.is_null() {
+                            let raw = url.as_str().ok_or_else(|| {
+                                VdfsError::internal(format!("MCP Server「{id}」URL 不是字符串"))
+                            })?;
+                            let redacted = redacted_server_url(raw)?;
+                            obj.insert("url".into(), serde_json::Value::String(redacted));
+                        }
                     }
+                    let text = serde_json::to_string_pretty(&value)
+                        .map_err(|e| VdfsError::internal(format!("序列化 MCP 详情失败：{e}")))?;
+                    out.body = Some(vdfs_read::Body::of(
+                        VdfsContent::text(text).with_mime("application/json"),
+                    ));
                 }
-                let text = serde_json::to_string_pretty(&value)
-                    .map_err(|e| VdfsError::internal(format!("序列化 MCP 详情失败：{e}")))?;
-                respond(&VdfsContent::text(text).with_mime("application/json"))
+                respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;

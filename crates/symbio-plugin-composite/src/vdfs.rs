@@ -3,9 +3,9 @@
 //! ## 职责
 //!
 //! 容器把子插件聚合为一棵目录树：**子插件只要在自己的 `route` 上应答资源动作
-//! （`vdfs.stat` / `vdfs.list` / `vdfs.read` …，即带动作标识的调用），就以实例表里
+//! （`vdfs.read` / `vdfs.write` / `vdfs.delete` …，即带动作标识的调用），就以实例表里
 //! 的挂载名（约定 = 插件名）成为本目录下的一个子目录**。判定「暴露与否」不靠接口
-//! 查询——对本容器 route 一次 `vdfs.stat` 探测，应答即暴露（`NotFound` 即不在资源
+//! 查询——对本容器 route 一次 `vdfs.read` 探测，应答即暴露（`NotFound` 即不在资源
 //! 树里），容器因此不需要认识任何具体资源。
 //!
 //! | 职责 | 说明 |
@@ -24,13 +24,13 @@
 //!
 //! 子目录节点的**自述**（标题 / 描述 / 访问位 / 隐藏位）取自子插件的
 //! [`PluginMeta`]——元数据的唯一来源。`new_type`（根可新建类型）**要运行期探取**：
-//! 探测本身就是对子挂载点的一次 `vdfs.stat`。
+//! 探测本身就是对子挂载点的一次 `vdfs.read`。
 //!
 //! ## 资源树与插件注册表：两个视图，刻意不共用 list
 //!
 //! 容器的根同时是两样东西，而它们**答的不是同一个问题**：
 //!
-//! - **资源树**（`vdfs.list`）：`<根>` 下有哪些**可用**资源域。只有「已挂载**且**
+//! - **资源树**（`vdfs.read`）：`<根>` 下有哪些**可用**资源域。只有「已挂载**且**
 //!   应答 vdfs 动作」的子插件在里面——`telegram` 没有 VDFS 视图，它不该在资源树里
 //!   占一格；
 //! - **插件注册表**（`plugin.list`）：这个智能体由**哪些插件**组成。它要的
@@ -80,9 +80,7 @@ use symbio_plugin_api::{
 use symbio_plugin_api::collectors::new_registry;
 
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 /// 容器的 VDFS（包含子目录列表的组合视图，见模块文档）
@@ -188,21 +186,6 @@ fn fill_paths(base: &str, items: &mut [VdfsItem]) {
     }
 }
 
-/// 目录自身节点的兜底（属主未应答 stat 时）。
-fn dir_self(addr: &str) -> VdfsNode {
-    // 两个根（工作目录根 / 体系根）都没有名字，都印成 `.`。
-    let name = if addr.is_empty() || addr == symbio_plugin_api::VAP_SCHEME {
-        "."
-    } else {
-        addr.rsplit('/').next().unwrap_or(addr)
-    };
-    VdfsNode::dir(
-        name.to_string(),
-        name.to_string(),
-        VdfsAccess::dir(true, true),
-    )
-}
-
 /// 动作区（`schema.actions`）里是否已声明 `id`。
 fn declares_action(schema: &serde_json::Value, id: &str) -> bool {
     schema
@@ -262,20 +245,36 @@ fn inject_actions(node: &mut VdfsNode) {
     }
 }
 
-/// 把属主返回的裸清单包成**入口信封**，并做齐访问层的统一回答。
-fn list_response(base: &str, mut items: Vec<VdfsItem>, dir: VdfsNode) -> vdfs_list::Response {
-    fill_paths(base, &mut items);
-    for it in items.iter_mut() {
-        inject_actions(&mut it.node);
+/// 入口信封的统一回答：地址回填、隐藏过滤、机制动作、检索入口。
+///
+/// 属主只管交出自己那一层的内容（`node` / `children` / `body`），这些**跨资源
+/// 统一的口径**由访问层一处做齐。地址一律按展示口径重写：属主是树内 provider，
+/// 只知道自己的相对位置、不知道根。
+///
+/// 隐藏过滤只作用于 `children` 面——`hidden` 的条目不出现在清单里，但地址照旧
+/// 可寻址（导航视图与发现视图的差别只在这一面，见 `with_hidden`）。
+fn finish_envelope(
+    mut r: vdfs_read::Response,
+    base: &str,
+    with_hidden: bool,
+) -> vdfs_read::Response {
+    r.path = base.to_string();
+    inject_actions(&mut r.node);
+    if let Some(children) = r.children.as_mut() {
+        if !with_hidden {
+            children.items.retain(|it| !it.node.hidden);
+        }
+        fill_paths(base, &mut children.items);
+        for it in children.items.iter_mut() {
+            inject_actions(&mut it.node);
+        }
+        r.node.search = Some(
+            r.node
+                .search
+                .unwrap_or(children.items.len() >= LIST_SEARCH_MIN_ITEMS),
+        );
     }
-    let mut node = dir;
-    inject_actions(&mut node);
-    node.search = Some(node.search.unwrap_or(items.len() >= LIST_SEARCH_MIN_ITEMS));
-    vdfs_list::Response {
-        path: base.to_string(),
-        node,
-        items,
-    }
+    r
 }
 
 impl CompositeVdfs {
@@ -337,41 +336,32 @@ impl CompositeVdfs {
         ctx: &Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
         match ctx.payload_key().as_deref() {
-            // 列子挂载目录：探测合成（`vdfs.stat` 应答即暴露）。
+            // 本目录自身：读一次给齐三面（根只有 `node` + `children`）。
             //
-            // 空地址上的 `vdfs.list` 就是虚拟根清单：根归容器，所以由容器回答，
-            // 不需要任何插件代答。
-            Some(vdfs_list::Request::ACTION_KEY) => {
+            // 空地址上的读就是虚拟根：根归容器，所以由容器回答，不需要任何插件
+            // 代答。子挂载目录靠**探测合成**（子插件应答 `node` 面即暴露）。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
                 let dirs = self.children_of(ctx).await?;
-                let mut items = Vec::with_capacity(dirs.len());
-                for (d, p) in &dirs {
-                    if let Some(node) = self.probe_child(ctx, d, p).await {
-                        items.push(VdfsItem {
-                            path: String::new(),
-                            node,
-                        });
+                let node = self.self_node(&dirs);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(String::new(), node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    let mut items = Vec::with_capacity(dirs.len());
+                    for (d, p) in &dirs {
+                        if let Some(node) = self.probe_child(ctx, d, p).await {
+                            items.push(VdfsItem {
+                                path: String::new(),
+                                node,
+                            });
+                        }
                     }
+                    out.children = Some(vdfs_read::Children::of(items));
                 }
-                // 隐藏属性在这里生效：`hidden` 的子目录不出现在清单里，但仍留在
-                // 实例表中——目录本身照旧存在，按路径照常可寻址（见 `forward`）。
-                let all = ctx
-                    .payload::<vdfs_list::Request>()
-                    .map(|r| r.with_hidden)
-                    .unwrap_or(false);
-                let items: Vec<VdfsItem> = items
-                    .into_iter()
-                    .filter(|it| all || !it.node.hidden)
-                    .collect();
-                // 裸清单在这里包成入口信封：地址回填、目录节点、机制动作、检索入口
-                // 都是访问层的统一回答，属主只管交出自己那一层的内容。
-                respond(&list_response(&root_addr(), items, self.self_node(&dirs)))
-            }
-            // 自身节点：合成的目录节点（子节点 = 各子插件子目录，由 list 探测给出）。
-            Some(vdfs_stat::ACTION_KEY) => {
-                let dirs = self.children_of(ctx).await?;
-                let mut node = self.self_node(&dirs);
-                inject_actions(&mut node);
-                respond(&node)
+                // 隐藏属性在 `finish_envelope` 里生效：`hidden` 的子目录不出现在
+                // 清单里，但仍留在实例表中——目录本身照旧存在，按路径照常可寻址
+                // （见 `forward`）。
+                respond(&finish_envelope(out, &root_addr(), req.with_hidden))
             }
             // 本目录上的写 = **安装**：与「新建一项资源」同形（往目录里加一个东西，
             // 名字由注册表生成并经 `vdfs_write::Response::name` 交回）。
@@ -393,9 +383,6 @@ impl CompositeVdfs {
                 ensure_manager(ctx)?;
                 let req = ctx.payload::<plugin_registry::disable::Request>()?;
                 self.set_plugin_enabled(&req.name, false).await
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                Err(VdfsError::Forbidden("目录不是可读文件；请读取其子节点".to_string()).into())
             }
             _ => Err(VdfsError::invalid("目录不是可操作节点，请给出 <子目录>/... 路径").into()),
         }
@@ -460,60 +447,20 @@ impl CompositeVdfs {
             }
         }
 
-        // 子挂载 list：属主只回答**裸清单**（`Vec<VdfsItem>`），容器在这里做齐访问层
-        // 的统一回答——隐藏过滤、地址回填、目录节点、机制动作、检索入口。
+        // 子挂载的读：属主给出 `vdfs_read::Response`（`node` 恒有，另两面按访问位），
+        // 容器在这里做齐访问层的统一回答——地址回填、隐藏过滤、机制动作、检索入口。
         //
-        // 若属主直接给出了入口信封（`vdfs_list::Response`：path + node + items），
-        // 就不再包第二层，只补机制动作——类型擦除下按形状分流，容器仍然不认识
-        // 任何具体资源，只认识「清单」这一种形状。
-        if key.as_deref() == Some(vdfs_list::Request::ACTION_KEY) {
-            match shape {
-                Some(serde_json::Value::Array(_)) => {
-                    let all = ctx
-                        .payload::<vdfs_list::Request>()
-                        .map(|r| r.with_hidden)
-                        .unwrap_or(false);
-                    let mut items = payload_as::<Vec<VdfsItem>>(resp)?;
-                    if !all {
-                        items.retain(|it| !it.node.hidden);
-                    }
-                    // 目录节点向属主探测：**必须探测当前地址**，不是挂载点。
-                    //
-                    // 深层目录（如 `agent/<id>/workdir`）的自述带着自己的访问位
-                    // （`lt` = 该目录按树呈现），探测成挂载点会让前端把树当成扁平
-                    // 列表；自述里的标题 / 状态同样会错成挂载目录的。
-                    //
-                    // 挂载点自身（`rest` 为空）例外：它的自述里可能带「可新建
-                    // 类型」（如 agent 目录的「新建会话」），那是属主的动态自述，
-                    // 本层合成不出。
-                    let dir = match self.probe_dir(ctx, &sub, rest, name, &child).await {
-                        Some(n) => n,
-                        None => dir_self(path),
-                    };
-                    return respond(&list_response(&display(path), items, dir));
-                }
-                Some(serde_json::Value::Object(_)) => {
-                    let mut envelope = payload_as::<vdfs_list::Response>(resp)?;
-                    if envelope.path.is_empty() {
-                        envelope.path = display(path);
-                    }
-                    let base = envelope.path.clone();
-                    fill_paths(&base, &mut envelope.items);
-                    inject_actions(&mut envelope.node);
-                    for it in envelope.items.iter_mut() {
-                        inject_actions(&mut it.node);
-                    }
-                    return respond(&envelope);
-                }
-                _ => {}
-            }
-        }
-        // stat：节点自述照旧，只补机制内置动作（删除 / 打开）。
-        if key.as_deref() == Some(vdfs_stat::ACTION_KEY) {
-            if let Some(serde_json::Value::Object(_)) = shape {
-                let mut node = payload_as::<VdfsNode>(resp)?;
-                inject_actions(&mut node);
-                return respond(&node);
+        // 类型擦除下按**形状**分流：读回包有 `node` 键，单面响应（裸 `VdfsContent` /
+        // 裸清单）没有。非信封形态原样透出，交给访问层的降级路径。
+        if key.as_deref() == Some(vdfs_read::Request::ACTION_KEY) {
+            let is_envelope = shape.as_ref().is_some_and(|v| v.get("node").is_some());
+            if is_envelope {
+                let r = payload_as::<vdfs_read::Response>(resp)?;
+                let with_hidden = ctx
+                    .payload::<vdfs_read::Request>()
+                    .map(|r| r.with_hidden)
+                    .unwrap_or(false);
+                return respond(&finish_envelope(r, &display(path), with_hidden));
             }
         }
         Ok(resp)
@@ -530,7 +477,7 @@ impl CompositeVdfs {
     /// 用 `IndexMap`，键就是目录名——VDFS 侧不做重复检查，只留一条调试断言，防止
     /// `snapshot()` 将来被换成非键唯一的表。
     ///
-    /// 排序仍然必要：`order` 决定 `vdfs.list` 的节点序，也决定能力收集的广播序。
+    /// 排序仍然必要：`order` 决定 `vdfs.read` 的节点序，也决定能力收集的广播序。
     ///
     /// ## 两条收集通道，各管各的
     ///
@@ -690,31 +637,9 @@ impl CompositeVdfs {
         n
     }
 
-    /// 探测**当前列出的目录**自身的自述。
+    /// 探测子挂载点（一次读，只要 `node` 面）：应答即暴露，并取回它的 `new_type`。
     ///
-    /// `rest` 为空 = 挂载点自身（走 [`Self::probe_child`]，保留 `new_type`）；
-    /// 非空 = 子插件内部的深层目录，按 `rest` 路由一次 `stat`。`sub` 已带好
-    /// 本层的父地址，因此深层地址不必再拼一次。
-    async fn probe_dir(
-        &self,
-        ctx: &Arc<dyn PluginInvokeRequest>,
-        sub: &Arc<dyn PluginInvokeRequest>,
-        rest: &str,
-        name: &str,
-        p: &Arc<dyn Plugin>,
-    ) -> Option<VdfsNode> {
-        if rest.is_empty() {
-            return self.probe_child(ctx, name, p).await;
-        }
-        let stat_ctx = sub.fork();
-        let _ = stat_ctx.set_payload(vdfs_stat::ACTION_KEY);
-        let resp = p.clone().route(rest.to_string(), stat_ctx).await.ok()?;
-        payload_as::<VdfsNode>(resp).ok()
-    }
-
-    /// 探测子挂载点（一次 `vdfs.stat`）：应答即暴露，并取回它的 `new_type`。
-    ///
-    /// 取法与「更深层的节点在自己的 list 结果里带 [`VdfsNode::new_type`]」是**同一条
+    /// 取法与「更深层的节点在自己的读回包里带 [`VdfsNode::new_type`]」是**同一条
     /// 通道**，使用方不必先知道某个节点是不是目录，才能问它「你能新建什么」。
     ///
     /// 失败（含回包形状不符）按「不暴露」处理——与「没有 VDFS 视图」同一种答案，
@@ -731,9 +656,9 @@ impl CompositeVdfs {
             VDFS_PARENT_ADDR,
             descend_addr(&ctx.get(VDFS_PARENT_ADDR).unwrap_or_default(), dir),
         );
-        let _ = sub.set_payload(vdfs_stat::ACTION_KEY);
+        let _ = sub.set_payload(vdfs_read::Request::node_only());
         let resp = p.clone().route(String::new(), sub).await.ok()?;
-        let node = payload_as::<VdfsNode>(resp).ok()?;
+        let node = payload_as::<vdfs_read::Response>(resp).ok()?.node;
         n.new_type = node.new_type;
         Some(n)
     }

@@ -45,7 +45,7 @@ struct FakeRegistry {
     configs: HashMap<String, String>,
     /// 安装时回包的名字（= 容器生成的插件名）
     install_name: String,
-    /// 替身容器「广播」的配置声明（插件名）：收到根上的 `vdfs.stat` 且 ctx 挂了
+    /// 替身容器「广播」的配置声明（插件名）：收到根上的 `vdfs.read` 且 ctx 挂了
     /// 收集器时，把这些声明写进那张表——与真实容器 `children_of` 的广播同形。
     declared: Vec<String>,
 }
@@ -115,10 +115,50 @@ impl Plugin for FakeRegistry {
                     data: None,
                 })
             }
-            Some(vdfs_read::ACTION_KEY) => match self.configs.get(&path).cloned() {
-                Some(text) => respond(&VdfsContent::text(text).with_mime("application/json")),
-                None => Err(VdfsError::not_found(format!("没有这份配置：{path}")).into()),
-            },
+            Some(vdfs_read::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                // 根（空地址）：替身容器的「广播」——ctx 挂了收集器就把声明写回那张表，
+                // 与真实容器根读分支的 `children_of` 广播同形（插件名对号）。
+                //
+                // 容器根只提供注册表条目与安装动词；「添加插件」的页面（new_type）
+                // 由 plugin_manager 自己声明，不再转发容器的通用安装表单。
+                if path.is_empty() {
+                    if let Some(visitor) = ctx.get(CONFIGURABLE_VISITOR) {
+                        for name in &self.declared {
+                            use symbio_plugin_api::testkit::capability_entry_of;
+                            use symbio_plugin_api::{CapabilityRow, PluginConfigFile, PluginDir};
+                            visitor
+                                .put(CapabilityRow::configurable(capability_entry_of(
+                                    &PluginConfigFile::new(
+                                        PluginDir::at(std::env::temp_dir(), name),
+                                        format!("{name} 的配置"),
+                                        DetailDefinition::form("配置", Vec::new()),
+                                    ),
+                                )))
+                                .await;
+                        }
+                    }
+                    let node = VdfsNode::dir("", "系统", VdfsAccess::LIST);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(String::new(), node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        out.children = Some(vdfs_read::Children::of(Vec::new()));
+                    }
+                    return respond(&out);
+                }
+                let node = VdfsNode::file(path.clone(), path.clone(), VdfsAccess::READ);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path.clone(), node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    let Some(text) = self.configs.get(&path).cloned() else {
+                        return Err(VdfsError::not_found(format!("没有这份配置：{path}")).into());
+                    };
+                    out.body = Some(vdfs_read::Body::of(
+                        VdfsContent::text(text).with_mime("application/json"),
+                    ));
+                }
+                respond(&out)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req = ctx.payload::<vdfs_write::Request>()?;
                 self.writes.lock().unwrap().push((
@@ -135,28 +175,6 @@ impl Plugin for FakeRegistry {
             Some(vdfs_delete::Request::ACTION_KEY) => {
                 self.deletes.lock().unwrap().push(path);
                 respond_empty()
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
-                // 替身容器的「广播」：ctx 挂了收集器就把声明写回那张表——
-                // 与真实容器根 stat 分支的 `children_of` 广播同形（插件名对号）。
-                if let Some(visitor) = ctx.get(CONFIGURABLE_VISITOR) {
-                    for name in &self.declared {
-                        use symbio_plugin_api::testkit::capability_entry_of;
-                        use symbio_plugin_api::{CapabilityRow, PluginConfigFile, PluginDir};
-                        visitor
-                            .put(CapabilityRow::configurable(capability_entry_of(
-                                &PluginConfigFile::new(
-                                    PluginDir::at(std::env::temp_dir(), name),
-                                    format!("{name} 的配置"),
-                                    DetailDefinition::form("配置", Vec::new()),
-                                ),
-                            )))
-                            .await;
-                    }
-                }
-                // 容器根只提供注册表条目与安装动词；「添加插件」的页面（new_type）
-                // 由 plugin_manager 自己声明，不再转发容器的通用安装表单
-                respond(&VdfsNode::dir("", "系统", VdfsAccess::LIST))
             }
             _ => Err(VdfsError::NotImplemented.into()),
         }
@@ -225,10 +243,10 @@ async fn vdfs(
 }
 
 async fn list(p: &Arc<PluginManagerPlugin>, ctx: &Arc<dyn PluginInvokeRequest>) -> Vec<VdfsItem> {
-    let resp = vdfs(p, ctx, "", vdfs_list::Request::default())
+    let resp = vdfs(p, ctx, "", vdfs_read::Request::children_only())
         .await
         .unwrap();
-    payload_as::<Vec<VdfsItem>>(resp).unwrap()
+    symbio_plugin_api::vdfs_list_items(resp).unwrap()
 }
 
 async fn stat(
@@ -236,8 +254,11 @@ async fn stat(
     ctx: &Arc<dyn PluginInvokeRequest>,
     path: &str,
 ) -> VdfsNode {
-    let resp = vdfs(p, ctx, path, vdfs_stat::ACTION_KEY).await.unwrap();
-    payload_as::<VdfsNode>(resp).unwrap()
+    // 只要自述：`parts` 收窄到 `node` 面——不该为了拿一个自述去碰注册表。
+    let resp = vdfs(p, ctx, path, vdfs_read::Request::node_only())
+        .await
+        .unwrap();
+    symbio_plugin_api::vdfs_node_of(resp).unwrap()
 }
 
 /// 条目节点带的定义（`entry_node` 恒写入 `schema`）
@@ -269,7 +290,7 @@ async fn read_model(
     name: &str,
 ) -> Value {
     let resp = vdfs(p, ctx, name, vdfs_read::ACTION_KEY).await.unwrap();
-    let content = payload_as::<VdfsContent>(resp).unwrap();
+    let content = symbio_plugin_api::vdfs_body_of(resp).unwrap();
     serde_json::from_str(content.as_text().unwrap_or_default()).expect("条目正文应是 JSON")
 }
 
@@ -606,8 +627,8 @@ async fn declared_config_defines_the_entry_form() {
 
 /// ctx 没挂收集器时，条目详情向容器**补一次广播**再取声明（回归：详情页只显示只读概览）
 ///
-/// 条目详情走 `vdfs.stat`（注册表动词），不是资源树根 list——容器的配置广播只挂在
-/// 根动作上。本插件因此自己在缺收集器时挂一张表、带根上的 `vdfs.stat` 标记转发容器，
+/// 条目详情走 `vdfs.read`（注册表动词），不是资源树根 list——容器的配置广播只挂在
+/// 根动作上。本插件因此自己在缺收集器时挂一张表、带根上的 `vdfs.read` 标记转发容器，
 /// 声明写回那张表后条目就能拿到拥有者的配置定义，而不是只读概览。
 #[tokio::test]
 async fn entry_detail_scans_container_for_declarations_when_ctx_lacks_visitor() {
@@ -908,15 +929,23 @@ async fn ui_entry_is_leaf_belonging_to_ui_prefs() {
     for kw in ["外观", "主题", "字体", "提示音"] {
         assert!(desc.contains(kw), "自述要带用户会搜的词「{kw}」：{desc}");
     }
-    assert!(
-        vdfs(&p, &vctx(), "appearance", vdfs_list::Request::default())
-            .await
-            .is_err()
-    );
+    // 叶子没有子项面：读一次照样给自述，只是不给 `children`（不是报错）。
+    let leaf = symbio_plugin_api::vdfs_list_items(
+        vdfs(
+            &p,
+            &vctx(),
+            "appearance",
+            vdfs_read::Request::children_only(),
+        )
+        .await
+        .expect("读叶子不是错误"),
+    )
+    .unwrap();
+    assert!(leaf.is_empty(), "入口是叶子，没有子项");
 
     // 「关于」已移出插件列表：直接寻址不再命中专属入口（无容器时如实报错，
     // 而不是像旧版那样返回一张静态「关于」节点）。
-    assert!(vdfs(&p, &vctx(), "about", vdfs_stat::ACTION_KEY)
+    assert!(vdfs(&p, &vctx(), "about", vdfs_read::ACTION_KEY)
         .await
         .is_err());
 }
@@ -933,7 +962,7 @@ async fn appearance_read_write_forward_to_ui_prefs() {
     let resp = vdfs(&p, &vctx(), "appearance", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
-    let text = payload_as::<VdfsContent>(resp)
+    let text = symbio_plugin_api::vdfs_body_of(resp)
         .unwrap()
         .as_text()
         .unwrap_or_default()
@@ -967,7 +996,7 @@ async fn unknown_entry_is_not_found() {
     )]));
     let p = plugin_with(fake);
 
-    let err = vdfs(&p, &vctx(), "nope", vdfs_stat::ACTION_KEY)
+    let err = vdfs(&p, &vctx(), "nope", vdfs_read::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(
@@ -975,7 +1004,7 @@ async fn unknown_entry_is_not_found() {
         "未知条目报 NotFound"
     );
     // 多段路径在本子树里没有对应的东西：如实报未知，而不是硬拆首段
-    let err = vdfs(&p, &vctx(), "alpha/inner", vdfs_stat::ACTION_KEY)
+    let err = vdfs(&p, &vctx(), "alpha/inner", vdfs_read::ACTION_KEY)
         .await
         .unwrap_err();
     assert!(matches!(plugin_error_as_vdfs(err), VdfsError::NotFound(_)));
@@ -988,7 +1017,7 @@ async fn unknown_entry_is_not_found() {
 async fn missing_container_view_reports_internal_but_sections_still_work() {
     let p = plugin_without_registry();
 
-    let err = vdfs(&p, &vctx(), "", vdfs_list::Request::default())
+    let err = vdfs(&p, &vctx(), "", vdfs_read::Request::children_only())
         .await
         .unwrap_err();
     assert!(

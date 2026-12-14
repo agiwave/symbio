@@ -292,7 +292,7 @@ async fn write_roundtrips_structured_json_fields() {
     )
     .await
     .expect("读回档案");
-    let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
+    let content = symbio_plugin_api::vdfs_body_of(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
     assert_eq!(
@@ -339,7 +339,7 @@ async fn write_roundtrips_rule_table() {
     )
     .await
     .expect("读回档案");
-    let content = payload_as::<VdfsContent>(read).expect("期望 Read 响应");
+    let content = symbio_plugin_api::vdfs_body_of(read).expect("期望 Read 响应");
     let value: serde_json::Value = serde_json::from_str(content.text.as_deref().unwrap_or(""))
         .expect("read 内容应是合法 JSON");
     let rules = value

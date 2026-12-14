@@ -134,7 +134,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
     assert!(router.calls.lock().await.is_empty());
     assert!(ingress
         .invoke(
-            message("", symbio_plugin_api::vdfs_list::Request::ACTION_KEY),
+            message("", symbio_plugin_api::vdfs_read::ACTION_KEY),
             CancellationToken::new()
         )
         .await
@@ -148,7 +148,7 @@ async fn invoke_enforces_readonly_and_marks_model_caller() {
         .invoke_trusted(
             message(
                 &symbio_plugin_api::join_addr(symbio_plugin_api::VAP_SCHEME, "agent"),
-                symbio_plugin_api::vdfs_list::Request::ACTION_KEY
+                symbio_plugin_api::vdfs_read::ACTION_KEY
             ),
             CancellationToken::new()
         )

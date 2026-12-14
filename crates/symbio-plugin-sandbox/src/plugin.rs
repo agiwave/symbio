@@ -34,9 +34,7 @@ use crate::engine::{Engine, SandboxProfileConfig, SandboxRegistry, SandboxValida
 use crate::grants::GrantStore;
 use crate::policy::Policy;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 
 const LABEL: &str = "沙箱";
@@ -690,30 +688,31 @@ impl SandboxPlugin {
             Some(GrantRequest::ACTION_KEY) => self.grant(ctx.as_ref()),
             Some(GrantsRequest::ACTION_KEY) => self.list_grants(ctx.as_ref()),
             Some(RevokeRequest::ACTION_KEY) => self.revoke_grant(ctx.as_ref()),
-            Some(vdfs_list::Request::ACTION_KEY) => {
-                if !path.trim_matches('/').is_empty() {
-                    return Err(VdfsError::not_found(format!("{LABEL}是叶子资源：{path}")).into());
-                }
-                let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
-                let mut nodes: Vec<VdfsNode> = reg
-                    .archives()
-                    .iter()
-                    .map(|(id, cfg)| Self::archive_node(id, cfg))
-                    .collect();
-                nodes.sort_by(|a, b| a.name.cmp(&b.name));
-                let items: Vec<VdfsItem> = nodes.into_iter().map(VdfsItem::new).collect();
-                respond(&items)
-            }
-            Some(vdfs_stat::ACTION_KEY) => {
+            // 读一次给齐三面：根给「自述 + 子项」，档案给「自述 + 正文」。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 if path.trim_matches('/').is_empty() {
-                    return respond(
-                        &VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
-                            AdrNewType::new(PLUGIN_ID_SANDBOX, LABEL)
-                                .with_description("新建沙箱档案（内置档只读，可复制后修改）")
-                                .with_node_ext(VDFS_EXT_FORM)
-                                .with_schema(detail_definition()),
-                        )),
-                    );
+                    let node = VdfsNode::dir("", LABEL, VdfsAccess::LIST).with_new_type(Some(
+                        AdrNewType::new(PLUGIN_ID_SANDBOX, LABEL)
+                            .with_description("新建沙箱档案（内置档只读，可复制后修改）")
+                            .with_node_ext(VDFS_EXT_FORM)
+                            .with_schema(detail_definition()),
+                    ));
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(path, node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
+                        let mut nodes: Vec<VdfsNode> = reg
+                            .archives()
+                            .iter()
+                            .map(|(id, cfg)| Self::archive_node(id, cfg))
+                            .collect();
+                        nodes.sort_by(|a, b| a.name.cmp(&b.name));
+                        out.children = Some(vdfs_read::Children::of(
+                            nodes.into_iter().map(VdfsItem::new).collect(),
+                        ));
+                    }
+                    return respond(&out);
                 }
                 let id = Self::id_of(path);
                 let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
@@ -721,26 +720,22 @@ impl SandboxPlugin {
                     .archives()
                     .get(&id)
                     .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
-                respond(&Self::archive_node(&id, cfg))
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                if path.trim_matches('/').is_empty() {
-                    return Err(VdfsError::invalid(format!("该路径是目录：{path}")).into());
+                let node = Self::archive_node(&id, cfg);
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    // 表单的 json 字段直接消费结构化值（blocked_tools / rules 已在
+                    // cfg 里）；不再注入 `_json` 字符串——那层转换是表单机制没有 json
+                    // widget 时的历史绕法，现已由通用 widget 承担。
+                    let value = serde_json::to_value(cfg)
+                        .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
+                    let text = serde_json::to_string_pretty(&value)
+                        .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
+                    out.body = Some(vdfs_read::Body::of(
+                        VdfsContent::text(text).with_mime("application/json"),
+                    ));
                 }
-                let id = Self::id_of(path);
-                let reg = self.registry.read().unwrap_or_else(|p| p.into_inner());
-                let cfg = reg
-                    .archives()
-                    .get(&id)
-                    .ok_or_else(|| VdfsError::not_found(format!("未找到{LABEL}档案：{id}")))?;
-                // 表单的 json 字段直接消费结构化值（blocked_tools / rules 已在
-                // cfg 里）；不再注入 `_json` 字符串——那层转换是表单机制没有 json
-                // widget 时的历史绕法，现已由通用 widget 承担。
-                let value = serde_json::to_value(cfg)
-                    .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
-                let text = serde_json::to_string_pretty(&value)
-                    .map_err(|e| VdfsError::internal(format!("序列化沙箱详情失败：{e}")))?;
-                respond(&VdfsContent::text(text).with_mime("application/json"))
+                respond(&out)
             }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 ensure_management_context(ctx)?;

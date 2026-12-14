@@ -7,9 +7,7 @@ use async_trait::async_trait;
 use std::sync::{Arc, Weak};
 use symbio_plugin_api::collectors::ApprovalSummary;
 use symbio_plugin_api::collectors::FactsOf;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, respond, ActionRequest, CapabilityMeta, Plugin, PluginConfigFile,
@@ -259,32 +257,31 @@ impl WebPlugin {
         let slot = &self.config;
         let not_found = || PluginError::NotFound(format!("未知路径：{path}"));
         match ctx.payload_key().as_deref() {
-            // 挂载根下恒为「一个配置文件」：空路径列它，非空路径无子项
-            Some(vdfs_list::Request::ACTION_KEY) => {
+            // 挂载根下恒为「一个配置文件」：根给「自述 + 子项」，配置文件给「自述 + 正文」。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
                 if path.is_empty() {
-                    return respond(&vec![VdfsItem::new(file.node())]);
+                    // 自身根：名字留空——存储侧不知道自己的挂载名，由使用方回填
+                    let node = VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST);
+                    let caps = node.access;
+                    let mut out = vdfs_read::Response::at(path, node);
+                    if req.wants(vdfs_read::Face::Children, caps) {
+                        out.children =
+                            Some(vdfs_read::Children::of(vec![VdfsItem::new(file.node())]));
+                    }
+                    return respond(&out);
                 }
-                Err(
-                    VdfsError::not_found(format!("{MOUNT_TITLE}是配置挂载点，没有子项：{path}"))
-                        .into(),
-                )
-            }
-            // 自身根：名字留空——存储侧不知道自己的挂载名，由使用方回填
-            Some(vdfs_stat::ACTION_KEY) => {
-                if path.is_empty() {
-                    return respond(&VdfsNode::dir("", MOUNT_TITLE, VdfsAccess::LIST));
+                if path != PLUGIN_FILE {
+                    return Err(not_found());
                 }
-                if path == PLUGIN_FILE {
-                    return respond(&file.node());
-                }
-                Err(not_found())
-            }
-            Some(vdfs_read::ACTION_KEY) => {
-                if path == PLUGIN_FILE {
+                let node = file.node();
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Body, caps) {
                     ensure_manager(ctx)?;
-                    return respond(&file.read(slot).await?);
+                    out.body = Some(vdfs_read::Body::of(file.read(slot).await?));
                 }
-                Err(not_found())
+                respond(&out)
             }
             // 写 = 配置的唯一写入路径：校验 → 原子落盘 → 发布内存 → 广播
             Some(vdfs_write::Request::ACTION_KEY) => {

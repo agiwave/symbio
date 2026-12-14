@@ -111,14 +111,14 @@ export default defineCase(
       await cli.waitGatewayReady(20_000, 'T99');
 
       // ── 会话与发言口（收件箱地址面，与前端同一条入口）──────────────────
-      const rootResp = await cli.actionInvoke('', 'vdfs.list');
+      const rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
       const root = rootResp.body?.data?.path;
       assert(
         typeof root === 'string' && root.length > 0,
         `vdfs/root 应返回根地址（${JSON.stringify(rootResp.body)?.slice(0, 200)}）`,
       );
-      const listed = await cli.actionInvoke(root, 'vdfs.list');
-      const mount = (listed.body?.data?.items ?? []).find((item) => item.new_type?.ext === 'agent')?.path;
+      const listed = await cli.actionInvoke(root, 'vdfs.read', { parts: ['children'] });
+      const mount = (listed.body?.data?.children?.items ?? []).find((item) => item.new_type?.ext === 'agent')?.path;
       assert(typeof mount === 'string' && mount.length > 0, '根清单应声明可新建会话的挂载目录');
       const created = await cli.actionInvoke(
         mount,

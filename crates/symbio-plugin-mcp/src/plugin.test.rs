@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::PLUGIN_ID_MCP;
-use symbio_plugin_api::{payload_as, plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
+use symbio_plugin_api::{plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
 
@@ -53,7 +53,7 @@ async fn read_config(plugin: &Arc<McpPlugin>, id: &str) -> serde_json::Value {
     let resp = vdfs(plugin, &caller_ctx(None), id, vdfs_read::ACTION_KEY)
         .await
         .unwrap();
-    let content = payload_as::<VdfsContent>(resp).unwrap();
+    let content = symbio_plugin_api::vdfs_body_of(resp).unwrap();
     serde_json::from_str(content.as_text().unwrap()).unwrap()
 }
 
@@ -82,11 +82,11 @@ async fn new_type_declares_the_landing_detail() {
         &Arc::new(McpPlugin::default()),
         &caller_ctx(None),
         "",
-        vdfs_stat::ACTION_KEY,
+        vdfs_read::ACTION_KEY,
     )
     .await
     .unwrap();
-    let root = payload_as::<VdfsNode>(resp).expect("根节点自述");
+    let root = symbio_plugin_api::vdfs_node_of(resp).expect("根节点自述");
     let t = root.new_type.expect("根下可新建 MCP Server");
     assert_eq!(t.ext, PLUGIN_ID_MCP, "呈现扩展名是 MCP 自己的，不是包的");
     assert_eq!(
@@ -289,15 +289,15 @@ async fn list_and_stat_never_expose_url_userinfo() {
         &plugin,
         &caller_ctx(None),
         "",
-        vdfs_list::Request::default(),
+        vdfs_read::Request::children_only(),
     )
     .await
     .unwrap();
-    let list = payload_as::<Vec<VdfsItem>>(resp).unwrap();
-    let resp = vdfs(&plugin, &caller_ctx(None), "", vdfs_stat::ACTION_KEY)
+    let list = symbio_plugin_api::vdfs_list_items(resp).unwrap();
+    let resp = vdfs(&plugin, &caller_ctx(None), "", vdfs_read::ACTION_KEY)
         .await
         .unwrap();
-    let stat = payload_as::<VdfsNode>(resp).unwrap();
+    let stat = symbio_plugin_api::vdfs_node_of(resp).unwrap();
     for projected in [
         serde_json::to_string(&list).unwrap(),
         serde_json::to_string(&stat).unwrap(),

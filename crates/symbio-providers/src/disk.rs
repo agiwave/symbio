@@ -32,9 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
     respond, respond_empty, vdfs_has_parent_segment, vdfs_normalize_path, vdfs_path_within,
@@ -635,7 +633,7 @@ impl PhysicalFs {
     /// 文案里（`目录不可读：<工作目录>\docs`），而大模型把这条诊断当成了地址本身——
     /// 实测会话 cli1a175d2ff0：`vdfs_read {"path":"docs"}` 报「目录不可读」后，下一次
     /// 调用就是 `vdfs_read {"path":"<那条真实路径>"}`，同一错误再吃一次，连撞三轮才换成
-    /// `vdfs_list`。**能被复制的错误文案必须是可执行的下一步**，不是一个看起来像地址的
+    /// 列举。**能被复制的错误文案必须是可执行的下一步**，不是一个看起来像地址的
     /// 字符串（物理位置只作上下文放在末尾，并标明它是工作目录）。
     async fn guard_read(&self, base: &Path, target: &Path, addr: &str) -> VdfsResult<PathBuf> {
         validate_base(base).await?;
@@ -730,19 +728,7 @@ impl PhysicalFs {
         let _io_guard = io_lock().lock().await;
         let action = ctx.payload_key().unwrap_or_default();
         match action.as_str() {
-            vdfs_list::Request::ACTION_KEY => respond(
-                &self
-                    .do_list(ctx, addr)
-                    .await?
-                    .into_iter()
-                    .map(|node| VdfsItem {
-                        path: String::new(),
-                        node,
-                    })
-                    .collect::<Vec<_>>(),
-            ),
-            vdfs_stat::ACTION_KEY => respond(&self.do_stat(ctx, addr).await?),
-            vdfs_read::ACTION_KEY => respond(&self.do_read(ctx, addr).await?),
+            vdfs_read::Request::ACTION_KEY => respond(&self.do_inspect(ctx, addr).await?),
             vdfs_write::Request::ACTION_KEY => {
                 let req = ctx.payload::<vdfs_write::Request>().unwrap_or_default();
                 respond(&self.do_write(ctx, addr, &req.content).await?)
@@ -803,6 +789,37 @@ impl PhysicalFs {
         Ok(nodes)
     }
 
+    /// 读一次给齐三面（`node` / `children` / `body`），各面按 [`vdfs_read::Request::wants`] 决定。
+    ///
+    /// 顺序固定为「先 stat、再按需 list / read」：`stat` 拿到访问位，另两面才有依据；
+    /// 没被要的面**不做事**（`do_read` 会真读盘，目录上还会报错——不该为了一次列举去踩它）。
+    async fn do_inspect(
+        &self,
+        ctx: &Arc<dyn PluginInvokeRequest>,
+        path: &str,
+    ) -> VdfsResult<vdfs_read::Response> {
+        let req = ctx.payload::<vdfs_read::Request>().unwrap_or_default();
+        let node = self.do_stat(ctx, path).await?;
+        let caps = node.access;
+        let mut out = vdfs_read::Response::at(path, node);
+        if req.wants(vdfs_read::Face::Children, caps) {
+            out.children = Some(vdfs_read::Children::of(
+                self.do_list(ctx, path)
+                    .await?
+                    .into_iter()
+                    .map(|node| VdfsItem {
+                        path: String::new(),
+                        node,
+                    })
+                    .collect(),
+            ));
+        }
+        if req.wants(vdfs_read::Face::Body, caps) {
+            out.body = Some(vdfs_read::Body::of(self.do_read(ctx, path).await?));
+        }
+        Ok(out)
+    }
+
     async fn do_stat(
         &self,
         ctx: &Arc<dyn PluginInvokeRequest>,
@@ -849,11 +866,12 @@ impl PhysicalFs {
             .await
             .map_err(|e| VdfsError::not_found(format!("无法读取文件元数据：{e}")))?;
         if meta.is_dir() {
-            // 文案里给出**可直接复制的下一次调用**，而不是只说「请用 vdfs_list」：
-            // 实测同一句提示被连撞三次（模型每次改的是**地址写法**，不是**工具**），
-            // 因为提示没有告诉它「地址不用改」。
+            // 文案里给出**可直接复制的下一次调用**，而不是只说「目录不能读」：
+            // 实测同一句提示被连撞三次（模型每次改的是**地址写法**，不是**请求**），
+            // 因为提示没有告诉它「地址不用改」。合并成 `vdfs.read` 之后，唯一要改的
+            // 是 `parts`——不点名就按访问位给齐，目录自然只给 `children`。
             return Err(VdfsError::Forbidden(format!(
-                "'{path}' 是目录，没有正文可读。改调 vdfs_list 列举它的子项，地址原样可用：{{\"path\":\"{path}\"}}"
+                "'{path}' 是目录，没有正文。去掉 parts 里的 body 再读一次，地址原样可用：{{\"path\":\"{path}\"}}"
             )));
         }
         if meta.len() > MAX_FILE_SIZE {

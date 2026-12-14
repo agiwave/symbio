@@ -16,9 +16,7 @@ use symbio_plugin_api::{
 
 use crate::actions;
 use symbio_plugin_api::vdfs_delete;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_read;
-use symbio_plugin_api::vdfs_stat;
 use symbio_plugin_api::vdfs_write;
 use tokio::sync::Mutex;
 
@@ -104,7 +102,7 @@ impl ChatPlugin {
 
     /// 父容器根的资源清单：其它插件作为参与方来源的候选（挂载目录名）。
     ///
-    /// 走「地址 + Action」通道对**容器根**发一次 `vdfs.list`（`""` = 容器根自身），
+    /// 走「地址 + Action」通道对**容器根**发一次 `vdfs.read`（`""` = 容器根自身），
     /// 条目地址由访问层回填，这里只认节点名。
     async fn source_names(&self, host: &Arc<dyn PluginInvokeRequest>) -> VdfsResult<Vec<String>> {
         let router = self
@@ -112,7 +110,7 @@ impl ChatPlugin {
             .as_ref()
             .and_then(Weak::upgrade)
             .ok_or_else(|| VdfsError::internal("群聊缺少父容器路由"))?;
-        let response = action_call(&router, "", vdfs_list::Request::default(), host)
+        let response = action_call(&router, "", vdfs_read::Request::children_only(), host)
             .await
             .map_err(plugin_error_as_vdfs)?;
         let items = symbio_plugin_api::vdfs_list_items(response)?;
@@ -754,6 +752,28 @@ impl ChatPlugin {
                 )
                 .await
             }
+            // 图片目录住在房间里的真实文件系统上，与 `participant_data` 同形；差别
+            // 只在访问位：**只读**（图片只能随消息一起发，不能单独往房间里塞字节）。
+            //
+            // 这一臂是合读逼出来的：以前 `read` 是独立动作、自己认 `attachments`
+            // 前缀，`stat` 认不认都无所谓；合读后自述先跑，少这一臂就等于图片
+            // 读不出来（自述 NotFound 会把整个读回包一起带走）。
+            [crate::store::ATTACHMENTS_DIR] => Ok(VdfsNode::dir(
+                crate::store::ATTACHMENTS_DIR,
+                "图片",
+                VdfsAccess::LIST_TRAVERSE,
+            )),
+            [crate::store::ATTACHMENTS_DIR, rest @ ..] => {
+                stat_attachment(
+                    &self
+                        .store
+                        .root()
+                        .join(room_id)
+                        .join(crate::store::ATTACHMENTS_DIR),
+                    rest,
+                )
+                .await
+            }
             _ => {
                 if rest.first() == Some(&"messages") && rest.len() == 2 {
                     let seq = rest[1]
@@ -1055,9 +1075,20 @@ impl ChatPlugin {
     ) -> PluginInvokeResponse<PluginPayload> {
         let path = path.trim_matches('/');
         match ctx.payload_key().as_deref() {
-            Some(vdfs_list::Request::ACTION_KEY) => respond(&self.list(ctx, path).await?),
-            Some(vdfs_stat::ACTION_KEY) => respond(&self.stat(ctx, path).await?),
-            Some(vdfs_read::ACTION_KEY) => respond(&self.read(ctx, path).await?),
+            // 读一次给齐三面：`node` 恒取，另两面按访问位。
+            Some(vdfs_read::Request::ACTION_KEY) => {
+                let req: vdfs_read::Request = ctx.payload().unwrap_or_default();
+                let node = self.stat(ctx, path).await?;
+                let caps = node.access;
+                let mut out = vdfs_read::Response::at(path, node);
+                if req.wants(vdfs_read::Face::Children, caps) {
+                    out.children = Some(vdfs_read::Children::of(self.list(ctx, path).await?));
+                }
+                if req.wants(vdfs_read::Face::Body, caps) {
+                    out.body = Some(vdfs_read::Body::of(self.read(ctx, path).await?));
+                }
+                respond(&out)
+            }
             Some(vdfs_write::Request::ACTION_KEY) => {
                 let req: vdfs_write::Request = ctx.payload()?;
                 let lock = self.room_lock(room_of(path)).await;
@@ -1390,8 +1421,35 @@ async fn stat_file(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
 
 /// 工作流以**文件**形态呈现：目录优先于扩展名，只有文件才能进右栏按 `ext`
 /// 分发。其内部 `.message` 列表由 `stream` 渲染器自行 `list` 读取。
+///
+/// 访问位是 `l` 而不是 `r`——这两件事在合读之后**不再能靠上下文猜**：
+/// - `l`：它下面确实有可列的条目（`AdrStreamDetail` 就是拿这条地址 `list` 的），
+///   不声明则子项面被访问位收走，右栏永远空着；
+/// - `r`：它自身没有正文（盘上是一个目录），声明了等于让一次不带 `parts` 的读
+///   把「取正文」也算进来，于是失败在读取而不是在展示。
 fn stream_file_node(name: &str) -> VdfsNode {
-    VdfsNode::file(name, name, VdfsAccess::READ).with_ext("stream")
+    VdfsNode::file(name, name, VdfsAccess::LIST).with_ext("stream")
+}
+
+/// 附件目录里的一个文件：与 [`stat_file`] 同形，但访问位是**只读**。
+///
+/// 图片只能随消息一起发，所以这里既不给写位、也不给扩展文件那套可写节点——
+/// 访问位就是这条规则的唯一表达（前端据此不给编辑入口，机制据此不给正文写面）。
+async fn stat_attachment(root: &Path, rest: &[&str]) -> VdfsResult<VdfsNode> {
+    for segment in rest {
+        if !safe_segment(segment) {
+            return Err(VdfsError::invalid("附件路径非法"));
+        }
+    }
+    let path = root.join(rest.join("/"));
+    let metadata = tokio::fs::metadata(&path)
+        .await
+        .map_err(|e| VdfsError::not_found(format!("附件不存在：{e}")))?;
+    let name = rest.last().copied().unwrap_or_default();
+    if metadata.is_dir() {
+        return Ok(VdfsNode::dir(name, name, VdfsAccess::LIST_TRAVERSE));
+    }
+    Ok(VdfsNode::file(name, name, VdfsAccess::READ))
 }
 
 async fn extension_file_node(name: &str, path: &Path) -> VdfsNode {

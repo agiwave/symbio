@@ -10,9 +10,7 @@
 use crate::contract::vdfs_delete;
 use crate::contract::vdfs_export;
 use crate::contract::vdfs_import;
-use crate::contract::vdfs_list;
 use crate::contract::vdfs_read;
-use crate::contract::vdfs_stat;
 use crate::contract::vdfs_test;
 use crate::contract::vdfs_write;
 use crate::kernel::plugin::ActionRequest;
@@ -24,8 +22,6 @@ use crate::kernel::plugin::ActionRequest;
 #[test]
 fn action_key_set_is_the_operation_surface() {
     let keys = [
-        vdfs_list::Request::ACTION_KEY,
-        vdfs_stat::ACTION_KEY,
         vdfs_read::ACTION_KEY,
         vdfs_write::Request::ACTION_KEY,
         vdfs_delete::Request::ACTION_KEY,
@@ -36,8 +32,9 @@ fn action_key_set_is_the_operation_surface() {
     assert_eq!(
         keys,
         [
-            "vdfs.list",
-            "vdfs.stat",
+            // 读只有一个动作：`node` / `children` / `body` 三面由 `parts` 收窄。
+            // 合并前的 `vdfs.list` / `vdfs.stat` 已退场——让模型先猜「这地址是文档
+            // 还是目录」正是每读一个陌生地址两次往返的来源。
             "vdfs.read",
             "vdfs.write",
             "vdfs.delete",

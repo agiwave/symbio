@@ -2,10 +2,9 @@
 
 use super::*;
 use crate::PLUGIN_ID_UI_PREFS;
-use symbio_plugin_api::vdfs_list;
 use symbio_plugin_api::vdfs_write;
 use symbio_plugin_api::{
-    payload_as, plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
+    plugin_error_as_vdfs, IntoPayload, PluginInvokeRequest, PluginInvokeRequestExt,
     PluginSimpleRequest, VdfsCaller, VdfsContent, PLUGIN_FILE, VDFS_CALLER,
 };
 use tempfile::TempDir;
@@ -45,8 +44,8 @@ async fn mount_serves_the_config_document() {
     let tmp = TempDir::new().unwrap();
     let p = plugin(&tmp, UiPrefsConfig::default());
 
-    let nodes = payload_as::<Vec<VdfsItem>>(
-        vdfs(&p, &vctx(), "", vdfs_list::Request::default())
+    let nodes = symbio_plugin_api::vdfs_list_items(
+        vdfs(&p, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
@@ -86,7 +85,7 @@ async fn write_updates_slot_and_persists() {
         "配置必须落盘，重启后可重建权威值"
     );
 
-    let text = payload_as::<VdfsContent>(
+    let text = symbio_plugin_api::vdfs_body_of(
         vdfs(&p, &ctx, PLUGIN_FILE, vdfs_read::ACTION_KEY)
             .await
             .unwrap(),

@@ -1,7 +1,7 @@
 /**
  * useAdr —— 三栏工作台的唯一数据逻辑（绑定一个资源地址）
  *
- * 不含任何资源类型知识：目录内容来自 `vdfs.list`、详情渲染器由节点的 `ext`
+ * 不含任何资源类型知识：目录内容来自 `vdfs.read`、详情渲染器由节点的 `ext`
  * 决定（`registry/adrTypes`）。新增一种资源 = 后端在自己的 route 上应答动作，
  * 本文件零改动。
  *
@@ -869,7 +869,7 @@ export function useAdr(opts: UseAdrOptions) {
    * `delta` 有 ⇒ 尾部追加。命中即拼接，且**不触发刷新**——载荷存在就是为了
    * 让消费端零回读：它只说「尾部多了这些字」，列表项的结构与预览首行都不受
    * 尾部追加影响，为它重拉整目录是纯粹的浪费（流式正文逐帧到达，那会变成
-   * O(n²) 的 `vdfs.list` 流量）。
+   * O(n²) 的 `vdfs.read` 流量）。
    */
   function applyAppend(change: AdrChange): boolean {
     // 载荷在 `data` 上——消息帧是 `{id, delta}` 窄载荷；无载荷或载荷里
@@ -1011,8 +1011,8 @@ export function useAdr(opts: UseAdrOptions) {
   // ==================== 写入 / 删除 / 新建 ====================
   //
   // 详情动作的**存在与否**不在这里算：按钮由节点自述（`schema.actions`）决定，
-  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs.list`（以及带 schema 的
-  // `vdfs.stat`）时补进节点自述——单例资源（`deletable = false`，如个人资料）
+  // 「可写 ⇒ 可删除」这条机制规则由访问层在 `vdfs.read` 的两个面（子项面与自述面）
+  // 上补进节点自述——单例资源（`deletable = false`，如个人资料）
   // 不补，前端因此不会摆出一个必然失败的入口；
   // 定义被多处投递的 provider（会话）把「删除」
   // 写在同一份定义里（见 `symbio-plugin-vdfs` 的 `actions::inject_actions`）。
@@ -1437,7 +1437,7 @@ export function useAdr(opts: UseAdrOptions) {
   // **带正文的变更是唯一的例外**：`delta` 就地拼接、`content` 就地替换，两者都
   // **不重拉**（见 `applyAppend` / `applyReplace`）。它们不改变任何节点的存在与
   // 顺序，也不改变列表项（列表不内联正文）——让它们走下面的通用分支，等于给流式
-  // 每一帧都挂一次防抖刷新（一次会话下来就是几十次白跑的 `vdfs.list`），正好抵消
+  // 每一帧都挂一次防抖刷新（一次会话下来就是几十次白跑的 `vdfs.read`），正好抵消
   // 载荷存在的意义。
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
   function scheduleRefresh(delay = 400) {

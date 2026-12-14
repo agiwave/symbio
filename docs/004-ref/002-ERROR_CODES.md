@@ -165,7 +165,7 @@ INFO trace_id=abc123 path=home/get_homedir Start routing
 DEBUG trace_id=abc123 path=home/get_homedir Routing finished
 ```
 
-回读类动作（`vdfs.list` / `vdfs.stat` / `vdfs.read`）另有 `origin`——`trace_id` 串链，
+回读类动作（`vdfs.read`）另有 `origin`——`trace_id` 串链，
 `origin` 说明**谁、为什么**（闭集，对照表见
 [故障排查指南](../006-guide/007-TROUBLESHOOTING.md "GU-007-TROUBLESHOOTING") 的「追踪请求链」）。
 

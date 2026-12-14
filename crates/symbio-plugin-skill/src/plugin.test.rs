@@ -6,7 +6,7 @@
 use super::*;
 use crate::PLUGIN_ID_SKILL;
 use std::sync::Arc;
-use symbio_plugin_api::{payload_as, plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
+use symbio_plugin_api::{plugin_error_as_vdfs, IntoPayload, PluginSimpleRequest};
 
 type Ctx = Arc<dyn PluginInvokeRequest>;
 
@@ -83,7 +83,7 @@ async fn package_mutations_require_a_trusted_manager() {
             );
         }
         // 清单不受影响：无 caller 也能列
-        vdfs(&plugin, &ctx, "", vdfs_list::Request::default())
+        vdfs(&plugin, &ctx, "", vdfs_read::Request::children_only())
             .await
             .unwrap();
     }
@@ -201,14 +201,14 @@ async fn store_roundtrip_through_the_dir_impl() {
         "demo"
     );
     assert_eq!(s.read_text("demo").await.unwrap(), md);
-    let items = payload_as::<Vec<VdfsItem>>(
-        vdfs_dir(&s, &ctx, "", vdfs_list::Request::default())
+    let items = symbio_plugin_api::vdfs_list_items(
+        vdfs_dir(&s, &ctx, "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
     .unwrap();
     assert!(items[0].node.is_dir(), "条目内部可下钻");
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs_dir(&s, &ctx, "demo/SKILL.md", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -251,8 +251,8 @@ async fn new_type_declares_the_landing_detail() {
     ));
     // 「根下可新建类型」挂在**根节点自己的自述**上（不在同步的 `PluginMeta` 上）：
     // 走 stat 根地址，与更深层节点同一条通道（`VdfsNode::new_type`）。
-    let root = payload_as::<VdfsNode>(
-        vdfs(&plugin, &caller_ctx(None), "", vdfs_stat::ACTION_KEY)
+    let root = symbio_plugin_api::vdfs_node_of(
+        vdfs(&plugin, &caller_ctx(None), "", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )

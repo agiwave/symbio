@@ -19,7 +19,11 @@ fn readonly_allowlist() {
     let act = |action: &str| json!({ "action": action });
     let read = act("vdfs.read");
 
-    assert!(is_readonly_allowed("", &act("vdfs.list")));
+    // 读只有一个动作：空地址上的读就是体系根自述。
+    assert!(is_readonly_allowed("", &read));
+    // 合并前的两个读动作已从线上退场，残留标识不是一条可放行的路。
+    assert!(!is_readonly_allowed("", &act("vdfs.list")));
+    assert!(!is_readonly_allowed("", &act("vdfs.stat")));
     assert!(is_readonly_allowed(&join_addr("@vfs", "agent/abc"), &read));
     assert!(!is_readonly_allowed("home/get_homedir", &read));
     assert!(!is_readonly_allowed("home/get_workspace", &read));
@@ -37,7 +41,13 @@ fn readonly_allowlist() {
         &join_addr("@vfs", "web/PLUGIN.yml"),
         &read
     ));
-    assert!(is_readonly_allowed(
+    // 配置文档一律拒：以前 `vdfs.stat` 能只取自述、不取正文，所以有例外；合读后
+    // 自述与正文是同一个动作的两面，没有「只给自述」的读，例外随之消失。
+    assert!(!is_readonly_allowed(
+        &join_addr("@vfs", "web/PLUGIN.yml"),
+        &read
+    ));
+    assert!(!is_readonly_allowed(
         &join_addr("@vfs", "web/PLUGIN.yml"),
         &act("vdfs.stat")
     ));
@@ -168,13 +178,17 @@ fn authorize(path: &str, action: &str, payload: Value) -> Result<PluginMessageWi
 
 #[test]
 fn model_allows_public_chat_routes() {
-    for action in ["vdfs.list", "vdfs.stat", "vdfs.read"] {
+    assert!(authorize("@vfs/agent/s1", vdfs_read::ACTION_KEY, json!({})).is_ok());
+    // 合并前的两个读动作已不是可调用的路（白名单只认一个读标识）。
+    for action in ["vdfs.list", "vdfs.stat"] {
         assert!(
-            authorize("@vfs/agent/s1", action, json!({})).is_ok(),
+            authorize("@vfs/agent/s1", action, json!({})).is_err(),
             "{action}"
         );
     }
-    assert!(authorize("", "vdfs.list", json!({})).is_ok());
+    // 空地址上的读 = 体系根自述，没有域可校验。
+    assert!(authorize("", vdfs_read::ACTION_KEY, json!({})).is_ok());
+    assert!(authorize("", "vdfs.list", json!({})).is_err());
     assert!(authorize("event_bus/subscribe", "", json!({})).is_ok());
     // 外部 Model 的唯一写面是投递：地址在自己声明的域内。
     assert!(authorize("@vfs/agent/s1", "message.post", json!({ "text": "hello" })).is_ok());
@@ -267,16 +281,17 @@ fn model_checks_agent_and_pagination_confinement() {
     mismatched.metadata["agent_adr"] = json!(declared_agent("s2"));
     assert!(authorize_model_message_at(&mut mismatched, Some("@vfs")).is_err());
 
+    // 分页游标（`before`）是 `children` 面的窗口参数，仍随读动作一起校验。
     let mut paged = model_message(
         "@vfs/agent/s1",
-        "vdfs.list",
+        vdfs_read::ACTION_KEY,
         json!({ "before": "@vfs/agent/s1/old" }),
     );
     paged.metadata["agent_adr"] = json!(declared_agent("s1"));
     assert!(authorize_model_message_at(&mut paged, Some("@vfs")).is_ok());
     assert!(authorize(
         "@vfs/agent",
-        "vdfs.list",
+        vdfs_read::ACTION_KEY,
         json!({ "before": "@vfs/gateway/PLUGIN.yml" })
     )
     .is_err());

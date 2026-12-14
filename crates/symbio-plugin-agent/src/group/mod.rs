@@ -17,7 +17,8 @@ use symbio_plugin_api::chat_node::{ChatNode, MessageContent, NodeKind, NodeStatu
 
 use crate::PLUGIN_ID_AGENT;
 use symbio_plugin_api::{
-    action_call, payload_as, vdfs_list, vdfs_list_items, PluginInvokeRequestExt, VdfsContent,
+    action_call, payload_as, vdfs_body_of, vdfs_list_items, vdfs_read, PluginInvokeRequestExt,
+    VdfsContent,
 };
 use tokio::sync::Mutex;
 
@@ -765,12 +766,12 @@ impl AgentPlugin {
             router,
             state_ref,
             symbio_plugin_api::vdfs_read::ACTION_KEY,
-            json!({}),
+            json!({ "parts": ["body"] }),
             ctx,
         )
         .await
         .ok()
-        .and_then(|response| payload_as::<VdfsContent>(response).ok())
+        .and_then(|response| vdfs_body_of(response).ok())
         .and_then(|content| content.text)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.get("last_seq").and_then(Value::as_u64))
@@ -802,12 +803,13 @@ impl AgentPlugin {
 
     /// 装配后的恢复：把已有房间里还没接上的成员重新排一轮。
     ///
-    /// 房间清单没有专用动作：群聊根地址上的标准 `vdfs.list` 就是唯一来源。
+    /// 房间清单没有专用动作：群聊根地址上的标准 `vdfs.read` 就是唯一来源。
     pub(crate) async fn recover_group_rooms(self: &Arc<Self>, ctx: &Arc<dyn PluginInvokeRequest>) {
         let Ok(router) = self.group_router() else {
             return;
         };
-        let Ok(response) = action_call(&router, "chat", vdfs_list::Request::default(), ctx).await
+        let Ok(response) =
+            action_call(&router, "chat", vdfs_read::Request::children_only(), ctx).await
         else {
             return;
         };
@@ -1067,13 +1069,12 @@ async fn read_room(
         router,
         room_adr,
         symbio_plugin_api::vdfs_read::ACTION_KEY,
-        json!({}),
+        json!({ "parts": ["body"] }),
         ctx,
     )
     .await
     .map_err(|e| format!("读取群聊快照失败：{e}"))?;
-    let content =
-        payload_as::<VdfsContent>(response).map_err(|e| format!("读取群聊快照失败：{e}"))?;
+    let content = vdfs_body_of(response).map_err(|e| format!("读取群聊快照失败：{e}"))?;
     let text = content.text.unwrap_or_default();
     serde_json::from_str(&text).map_err(|e| format!("解析群聊快照失败：{e}"))
 }

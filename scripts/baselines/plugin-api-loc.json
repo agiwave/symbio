@@ -49,8 +49,8 @@
     }
   ],
   "total": {
-    "lines": 977,
-    "why": "门面总行数跟随实测同步收紧，不留余量（embedding 服务转出随该域删除退场；engine_control 转出随契约退役退场；task_table 行为名随工具归位 task 插件、不再经共享词汇转手而退场）"
+    "lines": 975,
+    "why": "门面总行数跟随实测同步收紧，不留余量（embedding 服务转出随该域删除退场；engine_control 转出随契约退役退场；task_table 行为名随工具归位 task 插件、不再经共享词汇转手而退场；vdfs-read 合读批：读族三合一把 `vdfs_list` / `vdfs_stat` 两个模块撤出门面，新增的两个取面助手以 `rustfmt::skip` 单行承载，净减 2 行）"
   },
   "total_note": "门面总行数跟随实测同步收紧，不留余量。"
 }

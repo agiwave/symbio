@@ -119,7 +119,7 @@ async function bootSide(label, { heartbeatEnabled }) {
   });
 
   const root = async () => {
-    const resp = await cli.actionInvoke('', 'vdfs.list');
+    const resp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
     const path = resp.body?.data?.path;
     assert(typeof path === 'string' && path.length > 0, 'vdfs/root 应返回根地址');
     return trimAddr(path);
@@ -305,9 +305,9 @@ export default defineCase(
       // ── 反向对照：停用侧确实**有**心跳数据，缺的是执行它的插件 ─────────
       //
       // 上面三条读数合起来排除了「没配置所以没触发」：配置在、插件不在 ⇒ 能力不在。
-      const stat = await disabled.cli.actionInvoke(addrOff, 'vdfs.stat');
-      const hb = stat.body?.data?.metadata?.heartbeat;
-      assertEq(stat.status, 200, `vdfs/stat 应受理（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
+      const stat = await disabled.cli.actionInvoke(addrOff, 'vdfs.read', { parts: ['node'] });
+      const hb = stat.body?.data?.node?.metadata?.heartbeat;
+      assertEq(stat.status, 200, `vdfs.read 自述面应受理（${JSON.stringify(stat.body)?.slice(0, 200)}）`);
       assertEq(hb?.prompt, PROMPT, '停用侧会话里的心跳配置必须在（缺的只是执行它的插件）');
       assertEq(hb?.enabled, true, '停用侧的心跳配置必须是启用态（否则「没触发」另有原因）');
     } finally {

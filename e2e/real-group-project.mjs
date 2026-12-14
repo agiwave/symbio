@@ -163,9 +163,9 @@ try {
   console.error(`[real-project] 房间 ${room}`);
 
   const snapshot = async () => {
-    const r = await api.actionInvoke(room, 'vdfs.read');
+    const r = await api.actionInvoke(room, 'vdfs.read', { parts: ['body'] });
     assertEq(r.status, 200, `读取房间快照应受理（${JSON.stringify(r.body)?.slice(0, 200)}）`);
-    return JSON.parse(r.body.data.text);
+    return JSON.parse(r.body.data.body?.content?.text);
   };
   const summary = (snap) =>
     JSON.stringify(
@@ -212,10 +212,10 @@ try {
       // 读游标是成员状态资源：地址由快照给出。
       const member = snap.members.find((item) => item.principal.principal_adr === address);
       const response = member?.state_ref
-        ? await api.actionInvoke(member.state_ref, 'vdfs.read')
+        ? await api.actionInvoke(member.state_ref, 'vdfs.read', { parts: ['body'] })
         : null;
       if (response?.status === 200) {
-        watermarks[address] = JSON.parse(response.body.data.text).last_seq;
+        watermarks[address] = JSON.parse(response.body.data.body?.content?.text).last_seq;
       }
     }
     lastIssues = settlementIssues(snap, observed, expected, watermarks, lastSeq);
@@ -274,9 +274,9 @@ try {
   for (const [name, principal] of [['lead', LEAD], ['designer', DESIGNER], ['developer', DEVELOPER]]) {
     const stateRef = settled.members
       .find((item) => item.principal.principal_adr === principal)?.state_ref;
-    const wm = stateRef ? await api.actionInvoke(stateRef, 'vdfs.read') : { status: 0 };
+    const wm = stateRef ? await api.actionInvoke(stateRef, 'vdfs.read', { parts: ['body'] }) : { status: 0 };
     assertEq(wm.status, 200, `${name} 水位应可读`);
-    const cursor = JSON.parse(wm.body.data.text).last_seq;
+    const cursor = JSON.parse(wm.body.data.body?.content?.text).last_seq;
     assert(cursor >= lastSeq, `${name} 水位应覆盖末条（${cursor} < ${lastSeq}）`);
   }
   for (const aid of ['lead', 'designer', 'developer']) {

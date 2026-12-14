@@ -4,7 +4,7 @@ use super::*;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use symbio_plugin_api::{
-    action_call, payload_as, IntoPayload, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
+    action_call, IntoPayload, PluginInvokeResponse, PluginPayload, PluginSimpleRequest,
 };
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -77,7 +77,7 @@ async fn write_profile(
 }
 
 async fn read_profile(plugin: &Arc<ProfilePlugin>) -> Value {
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs(plugin, &vctx(), "me/profile.json", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -137,15 +137,19 @@ async fn default_profile_is_created_once_and_preserves_existing_values() {
     assert_eq!(read_profile(&plugin).await["name"], "保留我");
     assert_eq!(read_profile(&plugin).await["bio"], "已有介绍");
 
-    let listed = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "me", vdfs_list::Request::default())
+    // 「我的」是表单叶子（`rw`，没有 `l`）：读一次给自述与正文，**不给子项面**。
+    // 它的旧子地址（`profile.json` / `avatar`）是兼容别名，按地址仍可达——下面
+    // 那一条就是按别名读到定义。
+    let me = symbio_plugin_api::payload_as::<vdfs_read::Response>(
+        vdfs(&plugin, &vctx(), "me", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(listed.len(), 2);
-    let stat = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "me/profile.json", vdfs_stat::ACTION_KEY)
+    assert!(me.children.is_none(), "表单叶子没有子项面");
+    assert!(!me.node.access.list, "访问位如实声明「不可列」");
+    let stat = symbio_plugin_api::vdfs_node_of(
+        vdfs(&plugin, &vctx(), "me/profile.json", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )
@@ -302,7 +306,7 @@ async fn avatar_upload_checks_mime_magic_and_round_trips_supported_formats() {
     for (index, (mime, bytes, ext, read_mime)) in cases.iter().enumerate() {
         upload(&plugin, mime, bytes).await.unwrap();
         assert_eq!(read_profile(&plugin).await["avatar_ext"], *ext);
-        let content = payload_as::<VdfsContent>(
+        let content = symbio_plugin_api::vdfs_body_of(
             vdfs(&plugin, &vctx(), "me/avatar", vdfs_read::ACTION_KEY)
                 .await
                 .unwrap(),
@@ -384,7 +388,7 @@ async fn profile_write_cannot_replace_avatar_extension_and_exact_size_limit_is_a
     .await
     .unwrap();
     assert_eq!(read_profile(&plugin).await["avatar_ext"], "png");
-    let content = payload_as::<VdfsContent>(
+    let content = symbio_plugin_api::vdfs_body_of(
         vdfs(&plugin, &vctx(), "me/avatar", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
@@ -402,8 +406,8 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
     let dir = TestDir::new();
     let plugin = plugin_in(&dir);
 
-    let items = payload_as::<Vec<VdfsItem>>(
-        vdfs(&plugin, &vctx(), "", vdfs_list::Request::default())
+    let items = symbio_plugin_api::vdfs_list_items(
+        vdfs(&plugin, &vctx(), "", vdfs_read::Request::children_only())
             .await
             .unwrap(),
     )
@@ -428,8 +432,8 @@ async fn root_lists_the_profile_as_a_ready_to_edit_form() {
     assert_eq!(fields, ["name", "bio"]);
 
     // 同一份形状在 stat 上也成立（选中项与详情页不能各说各话）
-    let stat = payload_as::<VdfsNode>(
-        vdfs(&plugin, &vctx(), "me", vdfs_stat::ACTION_KEY)
+    let stat = symbio_plugin_api::vdfs_node_of(
+        vdfs(&plugin, &vctx(), "me", vdfs_read::ACTION_KEY)
             .await
             .unwrap(),
     )

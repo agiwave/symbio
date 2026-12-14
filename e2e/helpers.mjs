@@ -703,10 +703,10 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
      *
      * 判据是**两条**，缺一条都不算就绪：
      * 1. `GET /api/v1/health` 通（网关进程在监听）；
-     * 2. `vdfs.list` 能取到根地址（**插件树能回答 VDFS 路由**）。
+     * 2. `vdfs.read` 能取到根地址（**插件树能回答 VDFS 路由**）。
      *
      * 第 2 条是必须的：用例的就绪后第一个动作几乎都是取根地址，而"进程在监听"与
-     * "树能路由"之间有一段窗口——曾出现 `health` 通过、紧接着 `vdfs.list` 无返回的
+     * "树能路由"之间有一段窗口——曾出现 `health` 通过、紧接着 `vdfs.read` 无返回的
      * 偶发（`t15`，392ms 即失败）。就绪判据必须抬到用例真正需要的那**一个能力**上，
      * 否则窗口只是被搬到下一行。真要坏了，这里仍会超时并带上 stderr。
      *
@@ -725,13 +725,14 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
               return false;
             }
             try {
-              const inv = await api.actionInvoke('', 'vdfs.list');
+              // 只取自述面：就绪判据要的是「树能路由」，不是「根里有什么」。
+              const inv = await api.actionInvoke('', 'vdfs.read', { parts: ['node'] });
               return inv.status === 200 && typeof inv.body?.data?.path === 'string' && inv.body.data.path.length > 0;
             } catch {
               return false;
             }
           },
-          { what: `gateway /api/v1/health + vdfs.list（${label}）`, timeoutMs },
+          { what: `gateway /api/v1/health + vdfs.read（${label}）`, timeoutMs },
         );
       } catch (e) {
         // 超时必带诊断：网关绑定失败/插件装配失败的线索都在 stderr
@@ -764,7 +765,7 @@ export function startLongLivedCli({ homedir, workdir, agentAdr: givenAgentAdr = 
     },
     /**
      * adr「地址 + 动作」信封调用——与前端 `adrRouteOf`、后端契约 ACTION_KEY 逐字对齐：
-     * **地址就是 route**（空地址 = 体系根，即不给地址的 `vdfs.list`；容器按地址首段
+     * **地址就是 route**（空地址 = 体系根，即不给地址的 `vdfs.read`；容器按地址首段
      * 把动作交给属主，中间没有转发层），动作标识进 `metadata.action`，
      * body = 对应动作的契约字段（无字段动作发空对象）。
      * 其余 metadata（`agent_adr` / `workdir`…）与 headers 透传给 {@link invoke}。
@@ -816,7 +817,7 @@ export const SEG_MESSAGES = 'message';
  */
 export async function subscribeAgentRealtime(cli, { agentAdr, gatewayPort }) {
   // ① 根地址锚点（前端 `main.ts` 启动期 `ensureVdfsRoot` 同款引导）
-  const rootResp = await cli.actionInvoke('', 'vdfs.list');
+  const rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
   const root = rootResp.body?.data?.path;
   assert(
     typeof root === 'string' && root.length > 0,
@@ -934,7 +935,7 @@ const REALTIME_QUIET_MS = 250;
 /**
  * 等实时面**静止**：连续 {@link REALTIME_QUIET_MS} 没有新帧才算到了。
  *
- * 为什么必须等：实时面（事件总线订阅）是**投递**，权威运行态是**读**（`vdfs.stat`）。
+ * 为什么必须等：实时面（事件总线订阅）是**投递**，权威运行态是**读**（`vdfs.read`）。
  * 两者不同步——读口说「已空闲」的那一刻，上一轮的收尾帧可能还在投递队列里。此时
  * 发下一句并取水位线，那条**上一轮的**收尾帧就落在水位线之后，被
  * {@link settledAfterWorking} 当成本轮的收尾 ⇒ 函数在模型还没被叫到时就返回
@@ -1000,7 +1001,7 @@ export async function sendAndSettle(cli, sub, message, { timeoutMs = 60_000 } = 
 // ---------- 会话读出口（生产路由，不落盘读数） ----------
 //
 // 转写 / 元数据的读数只走两条**用户可见**的出口（与前端同构）：
-// - 消息集合：`vdfs.list` → `vdfs.read`（地址 `<根>/agent/<aid>`）→ `JSON.parse(text).messages`
+// - 消息集合：`vdfs.read`（地址 `<根>/agent/<aid>`，取 `body` 面）→ `JSON.parse(text).messages`
 //   （前端 `loadMessages` 走的同一条地址）；
 // - 其余列：gateway `invoke` 的其它路由（`agent/stats` 等）。
 //
@@ -1071,9 +1072,10 @@ export async function startRealtimeAgent({
  * 会以 TypeError 失败——同样是失败，不会静默变绿。
  */
 export async function readTranscriptAt(cli, addr) {
-  const resp = await cli.actionInvoke(addr, 'vdfs.read');
+  const resp = await cli.actionInvoke(addr, 'vdfs.read', { parts: ['body'] });
   if (resp.status !== 200) return null;
-  const text = resp.body?.data?.text;
+  // 正文面住在 `body.content` 里（读只有一个动作，三面各占各的槽）。
+  const text = resp.body?.data?.body?.content?.text;
   if (typeof text !== 'string' || text.length === 0) return null;
   const leaf = JSON.parse(text);
   return leaf?.messages ?? null;
@@ -1082,7 +1084,7 @@ export async function readTranscriptAt(cli, addr) {
 /**
  * 读某个会话的消息集合（生产读出口版的「转写读数」）。
  *
- * 先取根地址（`vdfs.list`，前端 `ensureVdfsRoot` 同款），再按
+ * 先取根地址（`vdfs.read` 的自述面，前端 `ensureVdfsRoot` 同款），再按
  * `<根>/agent/<aid>` 读叶子——这条地址就是前端加载历史用的那一条。
  */
 export async function readAgentMessages(cli, aid) {
@@ -1091,13 +1093,13 @@ export async function readAgentMessages(cli, aid) {
 }
 
 /**
- * 取 VDFS 根地址（`vdfs.list`——**唯一的「不给地址」入口**）。
+ * 取 VDFS 根地址（`vdfs.read`——**唯一的「不给地址」入口**）。
  *
  * 根叫什么**归 vdfs 插件**，使用方不写死：问一次，之后一律从父地址往下拼。与前端
  * `ensureVdfsRoot`、CLI 的 `fetch_root_addr` 同款。
  */
 export async function vdfsRoot(cli) {
-  const rootResp = await cli.actionInvoke('', 'vdfs.list');
+  const rootResp = await cli.actionInvoke('', 'vdfs.read', { parts: ['node'] });
   const root = rootResp.body?.data?.path;
   assert(
     typeof root === 'string' && root.length > 0,
