@@ -1,7 +1,7 @@
 # 插件清单（scripts/facts/ 读取；不是运行期 VDFS 配置）。
 # 装配位（装第几位 / 可否停用 / 是否市场可选）不在这里——它在 src/lib.rs 的 submit_plugin_decl!。
 plugin_id: task
-plugin_comment: 任务表：清单声明成事实、独立验证与返工、就绪集调度与调度段
+plugin_comment: 任务清单工具、任务表声明成事实、独立验证与返工、就绪集调度与调度段
 # 本插件导出给别的插件命名的跨插件事件名（scripts/facts/events-rs.mjs 读取 →
 # crates/symbio-plugin-api/src/events.rs）。格位仍住 decl::EVENTS。
 # task.assigned（租约）不在此列： 后无外部消费方，名字随 owner 走（CS-007）。
@@ -13,3 +13,8 @@ shared_events: task.asserted, task.held, task.opened
 # 授权行：调度者只持 `assign.work`——发放的权威动作是派活，
 # 不立任务（`define.work`）、不发言（`reply`）。
 principal_scheduler: vap://scheduler/main|assign.work|thread_private
+
+# 本插件**工具主体**的命名空间（scripts/facts/tool-namespaces.mjs 读取 →
+# crates/symbio-platform/src/kernel/chat/tool_namespaces.gen.rs）。工具名 `<ns>_<tool>`
+# 因此合成为 `<ns>/<tool>`；未声明的插件，其工具一律落 `legacy/<name>`。
+tool_namespace: task

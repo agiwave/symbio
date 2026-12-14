@@ -36,7 +36,7 @@ async fn route_does_not_execute_tools_by_name() {
     let ctx: Arc<dyn PluginInvokeRequest> =
         Arc::new(PluginSimpleRequest::from_parts(json!({}), None));
 
-    let resp = plugin.route("todo_write".to_string(), ctx).await;
+    let resp = plugin.route("content_search".to_string(), ctx).await;
 
     assert!(
         matches!(resp, Err(PluginError::NotFound(_))),

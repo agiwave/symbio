@@ -1,6 +1,7 @@
 //! 本地工具插件模块
 //!
-//! 提供文件操作、Shell 命令等本地相关工具
+//! 提供 Shell 命令与文件内容搜索等本地相关工具。任务清单工具归 `task` 插件
+//! （工具与它落的任务表事实同属一个能力包）。
 
 mod content_search;
 mod local_config;
@@ -9,7 +10,6 @@ mod policy;
 mod process_tree;
 mod shell;
 mod system;
-mod todo_write;
 
 // 装配声明：装在第几位、能不能被停用 / 卸载、是不是市场可选。
 // 读侧是 `symbio_platform::deploy` 的投影函数；本 crate 是这条事实的唯一 owner。

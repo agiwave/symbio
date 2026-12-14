@@ -20,6 +20,10 @@ serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 
+# 清单工具的进程内存储用 `tokio::sync::{OnceCell, RwLock}`（纯内存、会话作用域）；
+# `#[tokio::test]` 另需 macros + rt。
+tokio = { workspace = true, features = ["sync", "macros", "rt"] }
+
 # 日志宏在调用站点展开，宏体里的 `tracing::warn!` 按调用方作用域解析 ⇒ 本 crate 的
 # 真实依赖（与其余插件同一条理由）。
 tracing = { workspace = true }

@@ -15,7 +15,7 @@ impl: done
 ## 工具
 
 清单的 owner 是本篇的列表标记区（`lists: [local-tools=owner]`）；`docs/004-ref/003-ROUTES.md`
-§Local 插件是它的 `view`（只指路，不抄表）。共 3 个原生工具：
+§Local 插件是它的 `view`（只指路，不抄表）。共 2 个原生工具：
 
 <!-- list:local-tools owner -->
 
@@ -23,7 +23,6 @@ impl: done
 |------|------|
 | `local/cmd`（Windows）/ `local/sh`（macOS / Linux） | 执行 Shell 命令（受工作目录约束）；工具名按操作系统取 |
 | `local/content_search` | 文件内容正则搜索（ripgrep） |
-| `local/todo_write` | 会话级任务清单（id/content/status/priority），支持 merge；返回紧凑确认（count+message），**不回显全量清单**——最新一次调用经 `LastOnly` 保留策略始终完整，避免每轮全量回显的 token 冗余 |
 
 > **文件编辑类能力由 VDFS 端口提供**：`read` / `edit` / `write` / `delete` / `list` / `search` 统一走
 > `vdfs_*` 工具；物理文件层不在本插件，本插件只挂一份配置文档（`<根>/local/PLUGIN.yml`）。

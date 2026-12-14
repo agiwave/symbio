@@ -23,9 +23,6 @@ pub const PORT_TOOL: &str = "tool";
 /// 模型端口；与 [`PORT_TOOL`] 同属多义拼写，消费方应 import 常量。
 pub const PORT_MODEL: &str = "model";
 
-/// `todo_write` 的落格行为：`local` 声明工具，`task` 实现行为。
-pub const BEHAVIOR_TASK_TABLE: &str = "task_table";
-
 /// 子智能体启动端口：`agent` 调用，宿主为每个 worker 请求装配执行体。
 pub const PORT_AGENT_SUBAGENT: &str = "agent.subagent";
 

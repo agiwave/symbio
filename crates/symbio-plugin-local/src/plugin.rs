@@ -2,7 +2,7 @@
 
 pub use super::local_config::LocalConfig;
 use super::policy::{AutonomyLevel, SecurityPolicy};
-use super::{content_search::ContentSearchTool, shell::ShellTool, todo_write::TodoWriteTool};
+use super::{content_search::ContentSearchTool, shell::ShellTool};
 use crate::PLUGIN_ID_LOCAL;
 // 审批闸门的判定住在能力注册收口点（`register_tool` 写端口绑定时裹上的
 // `GatedExecutor`）；本插件只交声明，不再有第二条路径去判闸。
@@ -182,10 +182,6 @@ impl LocalPlugin {
         let config_lock = Arc::new(RwLock::new(config));
         let shell = Arc::new(ShellTool::new(Arc::clone(&security), shell_timeout));
         let content_search = Arc::new(ContentSearchTool::new(Arc::clone(&security)));
-        // 本工具**不持策略**（「没有可判的路径」）：审批闸门由收口点
-        // `DefaultToolVisitor::put` 统一加壳（见 `sdk/collectors/approval.rs`），
-        // 理由见结构体文档。
-        let todo_write = Arc::new(TodoWriteTool);
 
         // 文件编辑类能力（read/edit/write/delete/list/search）已迁入 VDFS 的物理层
         // （见 crates/symbio-plugin-vdfs/src/physical.rs），由 `vdfs` 插件以 `vdfs_*` 工具统一暴露，
@@ -257,13 +253,6 @@ impl LocalPlugin {
                 facts: Some(search_facts.clone()),
                 approval: None,
                 executor: content_search,
-            },
-            ToolEntry {
-                meta: todo_write.meta(),
-                risk: None,
-                facts: None,
-                approval: None,
-                executor: todo_write,
             },
         ];
 

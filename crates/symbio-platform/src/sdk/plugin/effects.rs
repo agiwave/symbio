@@ -65,7 +65,7 @@ use serde_json::Value;
 /// 收集它，`DerivedFacts` 运送它，写口求值。
 #[derive(Debug, Clone)]
 pub struct EffectInput {
-    /// 线上全名（`local/todo_write` 这种形态）。
+    /// 线上全名（`task/todo_write` 这种形态）。
     pub tool: String,
     /// 本次调用在转写里的 ToolCall 节点 id（承诺号据此成格）。
     pub call_id: String,
@@ -215,7 +215,7 @@ impl EffectInput {
 /// 「本轮已落格的草稿」都还不存在；它要看的是「这次调用以谁的名义、在什么结论下发起」。
 #[derive(Debug, Clone, Copy)]
 pub struct BeforeRequest<'a> {
-    /// 线上全名（`local/todo_write` 这种形态）。
+    /// 线上全名（`task/todo_write` 这种形态）。
     pub tool: &'a str,
     /// 本次调用在转写里的 ToolCall 节点 id。
     pub call_id: &'a str,

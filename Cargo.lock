@@ -4439,6 +4439,7 @@ dependencies = [
  "serde",
  "serde_json",
  "symbio-plugin-api",
+ "tokio",
  "tracing",
 ]
 

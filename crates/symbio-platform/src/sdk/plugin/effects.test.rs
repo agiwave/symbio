@@ -60,7 +60,7 @@ fn env() -> EffectEnv<'static> {
 
 fn input(declared: &'static [&'static str]) -> EffectInput {
     EffectInput {
-        tool: "local/todo_write".into(),
+        tool: "task/todo_write".into(),
         call_id: "call-1".into(),
         args: serde_json::json!({}),
         success: true,
@@ -137,7 +137,7 @@ fn annotations_follow_the_declaration() {
     let got = annotations(&declared);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, "test_tool");
-    assert_eq!(got[0].1, serde_json::json!("local/todo_write"));
+    assert_eq!(got[0].1, serde_json::json!("task/todo_write"));
 }
 
 /// 富化只需要「发生了什么」，因此**不**要求宿主面：调用收口就能算（ 第 1 条）。

@@ -146,7 +146,7 @@ lists: [route-contracts=owner]
 
 ## Local 插件
 
-> **路由按工具名动态分发**：`local/<工具短名>`，与 LLM 工具是**同一份集合**（`route` 里 `tool_impls.iter.find(|t| t.name == path)`）——成员清单与风险等级见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")（工具面），本文不列第二遍。`shell` 族工具名按操作系统取（Windows = `cmd`），静态抽取只见占位名。
+> **工具不经路由**：工具只在 `traverse("available_tools")` 时注册成能力，执行走 `port.tool` 契约；按工具名 `route` 一律 `NotFound`。成员清单与风险等级见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")（工具面），本文不列第二遍。`shell` 族工具名按操作系统取（Windows = `cmd`），静态抽取只见占位名。
 
 > **文件编辑类原生工具归 VDFS 物理层**，由 `vdfs` 插件以`vdfs_read` / `vdfs_write` 等统一暴露，本插件不提供。需要用户动作的恢复机制只有审批卡（`needs_approval`）与子智能体冒泡（`needs_interaction`），与本插件无关。
 
@@ -155,6 +155,12 @@ lists: [route-contracts=owner]
 工具调用先由 sandbox 档案求值，平台的 `GatedExecutor` 再强制消费审批结论。交互模式需用户
 批准，自动模式返回 `PERMISSION_DENIED`；策略缺席时失败关闭。沙箱选择、阈值、动态规则与
 永久授权的职责见 [DE-058-沙箱机制](../003-design/058-沙箱机制.md)。
+
+---
+
+## Task 插件
+
+**无对外路由**：本插件贡献一个 LLM 可见工具 `todo_write`（会话级任务清单）与任务族的四条链接期扩展面——行为 `task_table`（工具声明、本插件实现）、就绪集上下文段、收束调度贡献、`task.overview` / `task.readyset` 报表。工具与它落的事实同属一个能力包，停用本插件即两者同时消失。工具清单与语义见 [RE-006 §2.1](006-当前事实表.md "RE-006-当前事实表")。
 
 ---
 

@@ -133,8 +133,8 @@ fn tool_principal_maps_wire_tool_names() {
 
     // 限定名原样（含 MCP 的斜杠形态）
     assert_eq!(
-        Principal::tool_principal("local/todo_write").principal_adr,
-        crate::vap_addr!("local/todo_write")
+        Principal::tool_principal("task/todo_write").principal_adr,
+        crate::vap_addr!("task/todo_write")
     );
     assert_eq!(
         Principal::tool_principal("mcp/github/create_issue").principal_adr,

@@ -10,7 +10,7 @@
 //! | 收束调度 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献（[`ScheduleContributor`]） |
 //!
 //! 任务不是另开一份存储：任务就是事实源里的 `task.*` 事件（ 同族纪律）。清单本身
-//! （`local/todo_write`）是纯内存、智能体作用域的；本模块只**转写观察到的声明**，
+//! （[`crate::todo_write`]）是纯内存、智能体作用域的；本模块只**转写观察到的声明**，
 //! 不自己维护任务图。
 //!
 //! ## 六条口径（为什么是这样）
@@ -72,13 +72,20 @@ use crate::readyset::{ready_view, ReadySetView};
 // 写侧（[`TaskTable`]）与落/读侧（本模块的折叠）同属本插件，没有第二个消费方。
 // `todo_write` 只声明行为名，不交记录类型——声明随效果端口走（DE-025 ）。
 
+/// 未声明 id 时的兜底格式（`task_{序号}`，序号从 1 起）。
+///
+/// 工具写的清单与本模块读的声明**共用这一个函数**：两边各写一份的后果是事实源的
+/// id 与工具清单对不上，调度段会念出模型不认识的 id。同属一个能力包，所以没有
+/// 「跨插件契约」要维护。
+pub(crate) fn default_task_id(index: usize) -> String {
+    format!("task_{}", index + 1)
+}
+
 /// 一项任务的声明态（一次 `todo_write` 调用里的一项）。
 #[derive(Debug, Clone)]
 pub(crate) struct TaskItem {
-    /// 任务 id。**缺席时按 `task_{i+1}` 兜底**，与 `local/todo_write` 的默认同一条
-    /// 格式——两处各写一次是跨插件契约（E-009 禁止本插件直引 local，所以没有
-    /// 共享函数可用）：改名必须两处一起改，否则事实源的 id 会与工具清单对不上，
-    /// 调度段就会念出模型不认识的 id。
+    /// 任务 id。**缺席时按 [`default_task_id`] 兜底**——工具侧填默认值，本模块对
+    /// 已经成形的载荷再兜一次底，两处同一函数。
     pub id: String,
     /// 任务内容（入 `task.opened` 的 `goal`）。
     pub goal: String,
@@ -89,7 +96,7 @@ pub(crate) struct TaskItem {
     pub status: TaskStatus,
 }
 
-/// 任务状态（与 `local/todo_write` 的 `status` 枚举同集）。
+/// 任务状态（与 [`crate::todo_write`] 的 `status` 枚举同集）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum TaskStatus {
     /// 未开始。
@@ -480,14 +487,14 @@ fn drafts(call: &EffectCall<'_>, items: &[TaskItem]) -> Vec<FactDraft> {
     out
 }
 
-/// 本行为管辖的名字。**由本 crate 自报**：工具（`todo_write`）在
-/// `CapabilityMeta.behaviors` 里声明同一个常量，宿主只做收集。
+/// 任务表行为名。**本 crate 自报**：工具 [`crate::todo_write::TodoWriteTool`] 在
+/// `CapabilityMeta.behaviors` 里声明它，本模块的 [`TaskTable`] 实现它，宿主只做收集。
 ///
-/// 名字住 `plugin-api` 的词汇面，声明方 `symbio-plugin-local` 与本实现 import
-/// 同一常量；插件之间仍不互相依赖（E-009）。
-pub(crate) use symbio_plugin_api::vocab::BEHAVIOR_TASK_TABLE as TASK_TABLE_BEHAVIOR;
+/// 声明方与实现方同属一个能力包，所以名字住这里而不是 `plugin-api` 的共享词汇——
+/// 只有一个 owner 的名字不跨 crate 转手（`vocab` 的判据：出现在两个插件里才搬进去）。
+pub(crate) const TASK_TABLE_BEHAVIOR: &str = "task_table";
 
-/// 从 `todo_write` 的参数里读出声明项（形状是跨插件契约，见 [`TASK_TABLE_BEHAVIOR`]）。
+/// 从 `todo_write` 的参数里读出声明项（形状即 [`TASK_TABLE_BEHAVIOR`] 的契约）。
 ///
 /// 只认 `todos[]` 里的 `id` / `content` / `status` / `depends_on`：其余字段（`priority`
 /// 之类）是给模型看的提示，不落事实。`content` 为空的项跳过——没有目标的任务开出来
@@ -512,7 +519,7 @@ fn declared_items(args: &serde_json::Value) -> Vec<TaskItem> {
                     .get("id")
                     .and_then(serde_json::Value::as_str)
                     .map(String::from)
-                    .unwrap_or_else(|| format!("task_{}", i + 1)),
+                    .unwrap_or_else(|| default_task_id(i)),
                 goal: goal.to_string(),
                 depends_on: t
                     .get("depends_on")

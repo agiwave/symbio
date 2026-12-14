@@ -4,36 +4,53 @@ id: crates/symbio-plugin-task/README
 title: 任务能力包（task）
 status: active
 created: 2026-11-13
+lists: [task-tools=owner]
 impl: done
 ---
 
 # 任务能力包（task）
 
-任务清单 → 任务事实 → 三个消费方。它拥有「任务」这条能力在一个回合里的三个时点：
+任务清单 → 任务事实 → 三个消费方。它拥有「任务」这条能力在一个回合里的四个时点，
+以及声明清单的那个工具：
 
 | 时点 | 形态 | 扩展面 |
 |---|---|---|
+| 模型调用 | `todo_write` 交一份清单声明 | 工具端口（`todo_write::TodoWriteTool`） |
 | 工具执行之后 | `todo_write` 声明 → `task.*` 事实草稿（含返工节点） | 效果端口（`task::TaskTable`） |
 | 请求组装之前 | 就绪集渲染成一段提示（段身份 `READYSET`，prio 70） | 上下文 provider |
 | 本轮收束之后 | 就绪集 → `task.ready` / `task.assigned` | 收束贡献 |
 | 只读导出 | 完整任务概览 → `agent/stats.tasks` 与 owner 面板分区 | 报表登记（`task.overview`） |
 
-执行侧三者都只**交草稿**：写口仍是宿主的唯一写入口（I1），判断与成格住本插件。`core` / `kernel`
+**工具与效果同属一个能力包**：工具声明 `task_table` 行为（`CapabilityMeta.behaviors`），实现该
+行为的折叠在 `task::TaskTable`，两者同 crate ⇒ 行为名住 `task::TASK_TABLE_BEHAVIOR`，不经
+`plugin-api` 的共享词汇转手。停用本插件 ⇒ 工具从模型工具面消失、行为无消费者、就绪集为空。
+
+执行侧都只**交草稿**：写口仍是宿主的唯一写入口（I1），判断与成格住本插件。`core` / `kernel`
 不认识「任务」这个词——格位、角色与名字都在 `decl`，读侧按 `TASK_VOCAB` 认名字，
 跨插件消费经 `PLUGIN.yml` 的 `shared_events` 投影（`task.asserted` / `task.held` /
 `task.opened`；`task.assigned` 的租约无外部消费方，名字随 owner 走）。
+
+## 工具
+
+<!-- list:task-tools owner -->
+
+| 工具 | 说明 |
+|------|------|
+| `task/todo_write` | 会话级任务清单（id/content/status/priority/depends_on），支持 merge；返回紧凑确认（count+message），**不回显全量清单**——最新一次调用经 `LastOnly` 保留策略始终完整，避免每轮全量回显的 token 冗余 |
 
 ## 域内分工
 
 | 文件 | 职责 |
 |---|---|
 | `decl` | 事件声明、角色（`CountsRework`）、词汇表与 `task.readyset` / `task.overview` 的报表登记 |
+| `todo_write` | 唯一的 LLM 可见工具：清单的合并语义、作用域（会话 = 智能体地址）与参数校验 |
 | `readyset` | 就绪集折叠：谁就绪、什么序；容量是**读者**套上的预算 |
 | `task` | 声明 → 事实的折叠（开 / 推进 / 终态 / 返工）、任务概览、调度判据、调度段排版、收束贡献 |
 | `context` | 把调度段交给请求视图 |
-| `plugin` | 插件本体：无工具、无路由，只是装配挂载点 |
+| `plugin` | 插件本体：注册工具与配置，不提供路由 |
 
-内部依赖单向：`context` / `task` / `readyset` 只读 `decl` 的名字，`plugin` 不认识其余模块。
+内部依赖单向：`context` / `readyset` 只读 `decl` 的名字，`plugin` 不认识其余模块；
+`todo_write` 与 `task` 共用行为名与 id 兜底函数（`task::default_task_id`）。
 
 ## 六条口径（为什么是这样）
 

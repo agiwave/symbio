@@ -106,7 +106,7 @@ fn write_all(store: &EventStore, round: u64, decls: &[Decl]) {
     };
     let items: Vec<TaskItem> = decls.iter().flat_map(|d| d.0.clone()).collect();
     let input = EffectInput {
-        tool: "local/todo_write".into(),
+        tool: "task/todo_write".into(),
         call_id: format!("call-{round}"),
         args: args_of(&items),
         success: true,
@@ -638,7 +638,7 @@ fn a_spec_without_assign_work_writes_nothing() {
 /// 一次调用的效果输入（生产里由 `record_effect` 从注册表元数据抄出 `declared`）。
 fn effect(call_id: &str, args: serde_json::Value, success: bool) -> EffectInput {
     EffectInput {
-        tool: "local/todo_write".into(),
+        tool: "task/todo_write".into(),
         call_id: call_id.into(),
         args,
         success,
@@ -842,7 +842,7 @@ fn event_ids_stay_unique_across_two_calls_in_one_turn() {
 
 fn judgement<'a>(args: &'a serde_json::Value, principal: &'a str) -> BeforeRequest<'a> {
     BeforeRequest {
-        tool: "local/todo_write",
+        tool: "task/todo_write",
         call_id: "call-1",
         args,
         principal,

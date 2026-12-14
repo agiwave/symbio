@@ -125,7 +125,7 @@ impl Principal {
     ///
     /// 工具的结果节点归**工具自己**（`Tool` 族「工具的响应节点
     /// 归属它自己，不是调用它的 agent」）。地址仍按 `<namespace>/<name>` 规范合成：
-    /// - 已带 `/` 段的限定名（`local/todo_write`、`mcp/github/create_issue`）原样；
+    /// - 已带 `/` 段的限定名（`task/todo_write`、`mcp/github/create_issue`）原样；
     /// - MCP 双下划线拼接名（`mcp__server__tool`）⇒ `mcp/server/tool`；
     /// - 首段是归属插件（vdfs / web / local / agent）⇒ `ns/其余`
     ///   （`vdfs_write` → `vdfs.write`，与 `crate::sdk::authz` 登记的主体行逐一对齐）；

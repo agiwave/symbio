@@ -448,7 +448,7 @@ pub struct ResumeRequest {
 }
 impl ChatNode {
     /// 读 `meta.tool_name`——工具名的**唯一**读写入口（替代已退役的
-    /// 顶层 `name` 字段）。值是 LLM 可见工具名（可能是限定形态 `local/todo_write`，
+    /// 顶层 `name` 字段）。值是 LLM 可见工具名（可能是限定形态 `task/todo_write`，
     /// 也可能裸名，取决于产地）。
     pub fn tool_name(&self) -> Option<&str> {
         self.meta

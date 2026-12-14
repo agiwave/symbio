@@ -8,7 +8,7 @@
 
 /// 工具主体的命名空间：`<ns>_<tool>` 合成为 `<ns>/<tool>`（授权表按这个地址判）。
 #[rustfmt::skip]
-pub const TOOL_NAMESPACES: &[&str] = &["local", "vdfs", "web"];
+pub const TOOL_NAMESPACES: &[&str] = &["local", "task", "vdfs", "web"];
 
 /// 工具名拼接规则合成的命名空间：`mcp__server__tool` 与兜底段（不是部署事实）。
 #[rustfmt::skip]

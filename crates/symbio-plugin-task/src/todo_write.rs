@@ -1,7 +1,11 @@
-//! 任务清单工具 —— 工具端口执行体（等价于 Trae 的 TodoWrite）
+//! 任务清单工具 —— 工具端口执行体（本插件唯一的 LLM 可见工具）
 //!
 //! 以会话（主体地址）为作用域维护一份结构化任务清单，
-//! 帮助 Agent 跟踪复杂多步任务的进度。纯内存状态，不落盘。
+//! 帮助 Agent 跟踪复杂多步任务的进度。纯内存状态，不落盘：**持久真相是
+//! `task.*` 事实**，由本插件的 [`crate::task::TaskTable`] 从观察到的声明转写。
+//!
+//! 工具与效果同属一个能力包：声明「我写任务表」（`behaviors`）与实现该行为
+//! 的折叠都在本 crate，中间没有跨插件的名字桥。
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -14,12 +18,9 @@ use symbio_plugin_api::{
 };
 use tokio::sync::{OnceCell, RwLock};
 
-/// 任务表行为名：本 crate 是**声明方**，实现（以及名字的登记）在
-/// `symbio-plugin-task`。
-///
-/// 名字住 `plugin-api` 的词汇面，两侧 import 同一常量；插件之间仍不互相依赖
-/// （E-009）。
-use symbio_plugin_api::vocab::BEHAVIOR_TASK_TABLE as TASK_TABLE;
+/// 任务表行为名：本 crate 既声明（本工具）又实现（[`crate::task::TaskTable`]），
+/// 因此名字住 [`crate::task`]，不再经 `plugin-api` 的共享词汇转手。
+use crate::task::TASK_TABLE_BEHAVIOR;
 
 /// 会话级任务清单存储：智能体地址 -> 任务数组
 static TODO_STORE: OnceCell<RwLock<HashMap<String, Vec<Value>>>> = OnceCell::const_new();
@@ -68,7 +69,7 @@ impl TodoWriteTool {
                 .get("id")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("task_{}", i + 1));
+                .unwrap_or_else(|| crate::task::default_task_id(i));
             // 依赖：任务图是**数据不是机制**（`-多步任务与返工` §2），所以它必须
             // 由调用方声明在清单里，而不是由框架推断。省略 ⇒ `[]`（默认无依赖，日常
             // 调用不受影响；成环由 `acyclic_deps` 在读侧报，不在这里拦——拦下它就变成
@@ -174,7 +175,7 @@ impl TodoWriteTool {
             ]),
             // 行为名自声明：任务表写侧资格闸与任务声明记账的管辖对象。
             // 执行器读这个名字判，不认工具名——与风险同一条自声明纪律。
-            behaviors: &[TASK_TABLE],
+            behaviors: &[TASK_TABLE_BEHAVIOR],
         }
     }
 

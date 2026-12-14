@@ -9,10 +9,12 @@ use async_trait::async_trait;
 use std::sync::Arc;
 use symbio_plugin_api::{
     plugin_dir_from_ctx, DetailDefinition, DetailField, Plugin, PluginConfigFile, PluginDir,
-    PluginError, PluginInvokeRequest, PluginInvokeResponse, PluginMeta, PluginPayload,
+    PluginError, PluginInvokeRequest, PluginInvokeRequestExt, PluginInvokeResponse, PluginMeta,
+    PluginPayload, CAPABILITY_VISITOR, TRAVERSE_AVAILABLE_TOOLS,
 };
 
 use crate::config::TaskConfig;
+use crate::todo_write::TodoWriteTool;
 
 /// 插件的展示标题（元数据一处定义）。
 pub const PLUGIN_TITLE: &str = "任务";
@@ -47,7 +49,7 @@ impl TaskPlugin {
 
     pub fn metadata() -> PluginMeta {
         PluginMeta::new(PLUGIN_ID_TASK, PLUGIN_TITLE)
-            .with_description("任务表声明、独立验证与返工、就绪集调度")
+            .with_description("任务清单工具、任务表声明、独立验证与返工、就绪集调度")
             .with_version("0.1.14")
             .with_icon(r#"<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>"#)
     }
@@ -59,7 +61,7 @@ impl Plugin for TaskPlugin {
         Self::metadata()
     }
 
-    /// 本插件不占用路由面：行为 / 声明 / 段 / 贡献都走链接期收集。
+    /// 工具走能力收集，事实走宿主写口。
     async fn route(
         self: Arc<Self>,
         path: String,
@@ -72,9 +74,16 @@ impl Plugin for TaskPlugin {
 
     async fn traverse(
         self: Arc<Self>,
-        _path: String,
+        path: String,
         ctx: Arc<dyn PluginInvokeRequest>,
     ) -> PluginInvokeResponse<PluginPayload> {
+        // 工具是实例提供的：停用本插件 ⇒ 实例不构造 ⇒ 这里不注册 ⇒ 工具从模型工具面
+        // 消失，`task_table` 行为也再没有声明方。功能与插件同生共死，不靠调用方自觉。
+        if path == TRAVERSE_AVAILABLE_TOOLS && ctx.get(CAPABILITY_VISITOR).is_some() {
+            let tool = TodoWriteTool;
+            let meta = tool.meta();
+            symbio_plugin_api::collectors::register_tool(&ctx, meta, None, Arc::new(tool)).await;
+        }
         // 本轮配置快照贡献：容量是本能力的知识，由本能力交值；宿主只按
         // owner 合并，不认识键名。卸载 ⇒ 该格缺席 ⇒ 读方按 TASK_CAP 收敛。
         symbio_plugin_api::capability_announce_config_snapshot(
